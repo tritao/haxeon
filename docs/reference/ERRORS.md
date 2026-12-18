@@ -308,7 +308,8 @@ class Main {
 
 ## E1034: Closure parameter escapes
 
-A function-typed parameter does not outlive the call unless it is marked `@:escaping`. The function may call it,
+In the standard library and packages with `closureParameters = "borrowed"`, a required, non-nullable
+function parameter is borrowed for the call unless marked `@:escaping`. The function may call it,
 compare it with null, pass it to another parameter that does not keep it, or capture it in a lambda that is itself so
 passed and only does those things. This one is kept: stored, returned, thrown, bound to a local, converted, passed where it
 may be kept, or captured by a lambda that may outlive the call. Mark the parameter `@:escaping` (the error's fix), or stop
@@ -418,6 +419,21 @@ than where it is used. Read it as `Null<String>` and check it, or say it is mean
 check). A type with a natural default (`Int`, `Bool`, `Null<T>`, `Dynamic`) and code that is not `Strict` do not warn.
 Converting a `Dynamic` to a bare type parameter (`T`) in `Strict` code is the null-safety error `E1005` instead: the body
 shared by the types `T` stands for cannot tell `String` from `Null<String>`, so no check can reject the null there.
+
+## W1010: Throwing a value that is not an Exception
+
+Code checked by `Strict` null safety throws a value that is not statically an `Exception` (a `String`, an `Int`, an
+anonymous record, `Dynamic`). A catch of `Exception` wraps such a value in a `ValueException`, so it loses its own stack and
+the catch sees a wrapper. Throw an `Exception` subclass instead, or return a `Result` for a failure the caller is expected
+to handle. Code that is not `Strict` keeps to Haxe, where throwing any value is usual, and does not warn; `haxeon lint
+--only throw-non-exception` lists every such throw whatever the mode.
+
+## W1011: Catching Dynamic
+
+Code checked by `Strict` null safety catches `Dynamic` (`catch (e:Dynamic)`, or `catch (_:Dynamic)`). Catch `Exception`
+instead: it catches every thrown value too, wrapping one that is no exception in a `ValueException` whose `value` is the
+thrown value, and its binding has a type. A bare `catch (e)` catches `Exception`, as in Haxe 4.2. Code that is not `Strict`
+does not warn.
 
 ## W4001: Shader compilation warning
 

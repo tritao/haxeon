@@ -182,7 +182,7 @@ class AudioCue implements Disposable {
 			voice.start();
 			active.push(voice);
 			return voice;
-		} catch (error:Dynamic) {
+		} catch (error:Exception) {
 			if (!voice.isDisposed() && !available.contains(voice))
 				available.push(voice);
 			throw error;
@@ -192,13 +192,13 @@ class AudioCue implements Disposable {
 	/** Stops every active cue voice and makes it available for reuse. */
 	public function stopAll():Void {
 		ensureLive();
-		var failure:Dynamic = null;
+		var failure:Null<Exception> = null;
 		var voice = active.pop();
 		while (voice != null) {
 			try {
 				if (!voice.isDisposed())
 					voice.stop();
-			} catch (error:Dynamic) {
+			} catch (error:Exception) {
 				if (failure == null)
 					failure = error;
 			}
@@ -222,7 +222,7 @@ class AudioCue implements Disposable {
 		try {
 			if (!voice.isDisposed())
 				voice.stop();
-		} catch (error:Dynamic) {
+		} catch (error:Exception) {
 			if (!voice.isDisposed())
 				available.push(voice);
 			throw error;
@@ -251,19 +251,19 @@ class AudioCue implements Disposable {
 		if (disposed)
 			return;
 		subscription.dispose();
-		var failure:Dynamic = null;
+		var failure:Null<Exception> = null;
 		for (voice in voices) {
 			try {
 				if (!voice.isDisposed())
 					voice.stop();
-			} catch (error:Dynamic) {
+			} catch (error:Exception) {
 				if (failure == null)
 					failure = error;
 			}
 			try {
 				if (!voice.isDisposed())
 					voice.dispose();
-			} catch (error:Dynamic) {
+			} catch (error:Exception) {
 				if (failure == null)
 					failure = error;
 			}
@@ -340,7 +340,7 @@ class AudioCue implements Disposable {
 		try {
 			if (!candidate.isDisposed())
 				candidate.stop();
-		} catch (error:Dynamic) {
+		} catch (error:Exception) {
 			active.insert(0, candidate);
 			throw error;
 		}

@@ -65,7 +65,7 @@ class ClipPlayer {
 	/** Starts a clip from its beginning, fading from the current one. Replaying the current clip is a no-op. */
 	public function play(index:Int, fadeSeconds:Float = 0.2, loop:Bool = true, startSeconds:Float = 0.0):Void {
 		if (index < 0 || index >= instance.asset.clipNames.length)
-			throw 'Clip index $index is out of range';
+			throw new Exception('Clip index $index is out of range');
 		if (index == clip)
 			return;
 		if (clip >= 0 && fadeSeconds > 0.0) {
@@ -91,7 +91,7 @@ class ClipPlayer {
 	 */
 	public function restart(index:Int, loop:Bool = true):Void {
 		if (index < 0 || index >= instance.asset.clipNames.length)
-			throw 'Clip index $index is out of range';
+			throw new Exception('Clip index $index is out of range');
 		outgoing.truncate(0);
 		fadeDuration = 0.0;
 		fadeElapsed = 0.0;
@@ -110,7 +110,7 @@ class ClipPlayer {
 	 */
 	public function setOverlay(index:Int, weight:Float, ?hold:Float):Void {
 		if (index >= instance.asset.clipNames.length)
-			throw 'Clip index $index is out of range';
+			throw new Exception('Clip index $index is out of range');
 		if (index >= 0 && index != overlayClip) {
 			overlayClip = index;
 			overlayTime = 0.0;

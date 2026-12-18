@@ -27,7 +27,7 @@ class TextSink implements Sink {
 		defer lock.release();
 		try {
 			_ = output.writeText(text);
-		} catch (_:Dynamic) {}
+		} catch (_:Exception) {}
 	}
 
 	/** The line `record` is written as, without its newline. */

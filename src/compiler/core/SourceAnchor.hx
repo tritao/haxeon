@@ -388,7 +388,7 @@ class SourceAnchors {
 			o[slot] = offset;
 			lock.release();
 			return offset;
-		} catch (error:Dynamic) {
+		} catch (error:haxe.Exception) {
 			lock.release();
 			throw error;
 		}

@@ -17,7 +17,7 @@ class ReactiveRuntime {
 	// The queue has one owner and cannot be flushed recursively. Keeping its cursor with
 	// the queue also lets exception recovery see it without allocating a captured cell.
 	static var flushIndex:Int = 0;
-	static var flushFirstError:Dynamic = null;
+	static var flushFirstError:Null<Exception> = null;
 	static var flushHasError:Bool = false;
 	/** Additional failures from the last non-empty flush, after the first error. */
 	public static var lastFlushSuppressedErrors(default, null):Int = 0;
@@ -99,7 +99,8 @@ class ReactiveRuntime {
 	/** Reactive subscriptions and observed writes belong to the application thread. */
 	@:allow(std.reactive.ReactiveDependencySet) static function claimSubscriptionOwner(source:ReactiveSource,
 			fieldBit:Int):Void {
-		if (!isOwnerThread()) throw 'Cannot subscribe to reactive field $fieldBit from a non-owner thread';
+		if (!isOwnerThread())
+			throw new Exception('Cannot subscribe to reactive field $fieldBit from a non-owner thread');
 	}
 
 	static function isOwnerThread():Bool {
@@ -128,7 +129,7 @@ class ReactiveRuntime {
 
 	/** Enter tracking for a direct method call; callers restore the returned value on success and failure. */
 	public static function enterTracking(collector:ReactiveCollector):TrackingFrame {
-		if (collector == null) throw "Reactive tracking requires a collector";
+		if (collector == null) throw new Exception("Reactive tracking requires a collector");
 		var previous = currentCollector();
 		var log = currentCreationLog();
 		var previousStart = log == null ? 0 : log.start;
@@ -151,13 +152,13 @@ class ReactiveRuntime {
 	 * back after, also when `run` throws.
 	 */
 	public static function withTracking<T>(collector:ReactiveCollector, run:Void->T):T {
-		if (run == null) throw "Reactive tracking requires a computation";
+		if (run == null) throw new Exception("Reactive tracking requires a computation");
 		var frame = enterTracking(collector);
 		try {
 			var result = run();
 			leaveTracking(frame);
 			return result;
-		} catch (error:Dynamic) {
+		} catch (error:Exception) {
 			leaveTracking(frame);
 			throw error;
 		}
@@ -172,7 +173,7 @@ class ReactiveRuntime {
 			var result = run();
 			setCollector(previous);
 			return result;
-		} catch (error:Dynamic) {
+		} catch (error:Exception) {
 			setCollector(previous);
 			throw error;
 		}
@@ -189,7 +190,7 @@ class ReactiveRuntime {
 		try {
 			run(value);
 			setCollector(previous);
-		} catch (error:Dynamic) {
+		} catch (error:Exception) {
 			setCollector(previous);
 			throw error;
 		}
@@ -207,9 +208,10 @@ class ReactiveRuntime {
 
 	/** Signal writes are forbidden in every tracking invocation. */
 	public static function assertSignalWritable(source:ReactiveSource, ?operation:String):Void {
-		if (isTracking()) throw "Cannot write " + (operation
-			== null ? "a signal, State or Observable field" : operation) + " inside a reactive tracking scope";
-		if (source.hasFieldReaders(0) && !isOwnerThread()) throw "Cannot write Signal.value from a non-owner thread";
+		if (isTracking()) throw new Exception("Cannot write " + (operation
+			== null ? "a signal, State or Observable field" : operation) + " inside a reactive tracking scope");
+		if (source.hasFieldReaders(0)
+			&& !isOwnerThread()) throw new Exception("Cannot write Signal.value from a non-owner thread");
 	}
 
 	/** 0 permits a write, 1 rejects a tracked write, and 2 rejects a write by another thread. */
@@ -255,7 +257,7 @@ class ReactiveRuntime {
 			try {
 				effect.pending = false;
 				if (!effect.disposed && effect.dirty) effect.run();
-			} catch (error:Dynamic) {
+			} catch (error:Exception) {
 				// Validation can throw before runBody marks the effect as failed.
 				effect.markFailed();
 				if (!flushHasError) {
@@ -271,7 +273,8 @@ class ReactiveRuntime {
 			var first = flushFirstError;
 			flushFirstError = null;
 			flushHasError = false;
-			throw first;
+			if (first != null)
+				throw first.unwrap();
 		}
 	}
 }

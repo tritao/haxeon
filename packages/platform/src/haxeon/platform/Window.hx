@@ -129,7 +129,7 @@ class Window implements Disposable {
 		try {
 			children.releaseAll();
 			NativeKit.nk_window_destroy_checked(value);
-		} catch (error:Dynamic) {
+		} catch (error:Exception) {
 			disposing = false;
 			throw error;
 		}

@@ -68,7 +68,7 @@ class NativeKitLifetimeTests {
 		// A failed native cancellation must propagate and leave completion retryable.
 		var cancellationFailed = false;
 		var retry = requests.trackTask(task, bytes -> bytes.length);
-		try retry.cancel() catch (_:Dynamic) cancellationFailed = true;
+		try retry.cancel() catch (_:Exception) cancellationFailed = true;
 		if (!cancellationFailed || retry.isComplete() || retry.isCancellationRequested()
 			|| !retry.canCancel()) return false;
 		requests.complete(TaskComplete(source, std.bytes.Bytes.alloc(1)));
@@ -145,13 +145,13 @@ class NativeKitLifetimeTests {
 		var promise = new Promise<Int>();
 		var observed = false;
 		promise.future.onComplete(_ -> {
-			throw "observer failed";
+			throw new Exception("observer failed");
 		});
 		promise.future.onComplete(_ -> {
 			observed = true;
 		});
 		var observerFailed = false;
-		try promise.complete(1) catch (_:Dynamic) observerFailed = true;
+		try promise.complete(1) catch (_:Exception) observerFailed = true;
 		if (!observed || !observerFailed || !promise.future.isComplete()) return false;
 
 		var registry = new DisposalRegistry();
@@ -163,11 +163,11 @@ class NativeKitLifetimeTests {
 		});
 		var shouldFail = true;
 		registry.register(() -> {
-			if (shouldFail) throw "busy";
+			if (shouldFail) throw new Exception("busy");
 			order += "b";
 		});
 		var releaseFailed = false;
-		try registry.releaseAll() catch (_:Dynamic) releaseFailed = true;
+		try registry.releaseAll() catch (_:Exception) releaseFailed = true;
 		if (!releaseFailed || order != "a" || registry.count() != 1) return false;
 		shouldFail = false;
 		registry.releaseAll();
@@ -197,7 +197,7 @@ class NativeKitLifetimeTests {
 		var pending = requests.trackTask(task, bytes -> bytes.length);
 		pending.onComplete(outcome -> switch outcome {
 			case Cancelled: shutdownCompleted = true;
-				throw "shutdown observer";
+				throw new Exception("shutdown observer");
 			case _:
 		});
 		var secondTask = Task.adopt(new TaskHandle(900002));

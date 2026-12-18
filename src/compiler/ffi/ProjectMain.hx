@@ -11,7 +11,7 @@ import sys.io.File;
  * it prints is what a build compiles. With `--calls` it prints instead how each C function is called: its arguments' types
  * and modes, and whether HashLink calls it directly or through the runtime's dispatch (ADR 0017).
  */
-class FfiProjectMain {
+class ProjectMain {
 	static function main():Void
 		Sys.exit(run(Sys.args()));
 

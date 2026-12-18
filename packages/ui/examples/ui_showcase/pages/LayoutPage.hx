@@ -8,21 +8,21 @@ import UiExplorer;
 import haxeon.ui.LayoutAxis;
 import haxeon.ui.LayoutStyle;
 import haxeon.ui.core.View;
-import haxeon.ui.widgets.KeyedView;
+import haxeon.ui.widgets.Keyed;
 import haxeon.ui.widgets.layout.Align;
 import haxeon.ui.widgets.layout.Column;
 import haxeon.ui.widgets.layout.Row;
 
 /** Demonstrations of the framework's compositional layout widgets. */
 class LayoutPage {
-	public static function build(explorer:UiExplorer, items:Array<KeyedView>):Void {
+	public static function build(explorer:UiExplorer, items:Array<Keyed>):Void {
 		explorer.pageHeading(items, "Layout",
 			"Resize the window to watch the native layout transaction reflow these Haxe compositions.");
-		var layoutCards:Array<KeyedView> = [
+		var layoutCards:Array<Keyed> = [
 			explorer.keyed("row-column", explorer.panel("row-column", [
 				explorer.keyed("heading", explorer.heading("Weighted grow")),
 				explorer.keyed("copy", explorer.caption("Relative space with min/max-ready grow policies")),
-				explorer.keyed("row", new Row("sample-row", [
+				explorer.keyed("row", new Row([
 					explorer.keyed("one",
 						explorer.colorTile("Navigation · 1", UiExplorer.color(0.24, 0.48, 0.77), 1.0)),
 					explorer.keyed("two", explorer.colorTile("Editor · 3", UiExplorer.color(0.39, 0.34, 0.72), 3.0)),
@@ -32,17 +32,17 @@ class LayoutPage {
 			])),
 			explorer.keyed("padding-align", explorer.panel("padding-align", [
 				explorer.keyed("heading", explorer.heading("Padding + Align")),
-				explorer.keyed("aligned", new Align("centered-content",
-					explorer.colorTile("Centered in a padded box", UiExplorer.color(0.30, 0.40, 0.59)),
+				explorer.keyed("aligned",
+					new Align(explorer.colorTile("Centered in a padded box", UiExplorer.color(0.30, 0.40, 0.59)),
 					LayoutAlignmentX.Center, LayoutAlignmentY.Center, explorer.fixedBoxStyle(270.0, 90.0)))
 			]))
 		];
 		var layoutPrimitives:View;
 		if (explorer.width < 900.0) {
 			var stackedStyle = new LayoutStyle {width = LayoutAxis.grow(), height = LayoutAxis.fit(), childGap = 14.0};
-			layoutPrimitives = new Column("layout-primitives", layoutCards, stackedStyle);
+			layoutPrimitives = new Column(layoutCards, stackedStyle);
 		} else
-			layoutPrimitives = new Row("layout-primitives", layoutCards, explorer.rowStyle(14.0));
+			layoutPrimitives = new Row(layoutCards, explorer.rowStyle(14.0));
 		items.push(explorer.keyed("layout-primitives", layoutPrimitives));
 		items.push(explorer.keyed("application-patterns", applicationPatterns(explorer)));
 		items.push(explorer.keyed("layout-stack", explorer.panel("stack-demo", [
@@ -95,26 +95,25 @@ class LayoutPage {
 			explorer.keyed("heading", explorer.heading("Application shell patterns")),
 			explorer.keyed("copy",
 				explorer.caption("Distribution, baseline alignment, wrapped flow, and bounded aspect-ratio content compose without spacer nodes.")),
-			explorer.keyed("distributed-toolbar", new Row("distributed-toolbar", [
+			explorer.keyed("distributed-toolbar", new Row([
 				explorer.keyed("back", explorer.button("Back", "layout-back", () -> {})),
 				explorer.keyed("toolbar-label", explorer.label("SpaceBetween toolbar")),
 				explorer.keyed("save", explorer.button("Save", "layout-save", () -> {}))
 			], toolbarStyle)),
-			explorer.keyed("baseline-row", new Row("baseline-row", [
+			explorer.keyed("baseline-row", new Row([
 				explorer.keyed("large", explorer.heading("Aa")),
 				explorer.keyed("label", explorer.label("Shared baseline")),
 				explorer.keyed("caption", explorer.caption("mixed text metrics")),
 				explorer.keyed("control", explorer.button("Apply", "baseline-apply", () -> {}))
 			], baselineStyle)),
-			explorer.keyed("wrapped-flow", new Row("wrapped-flow", [
+			explorer.keyed("wrapped-flow", new Row([
 				explorer.keyed("new", explorer.button("New file", "flow-new", () -> {})),
 				explorer.keyed("recent", explorer.button("Open recent", "flow-recent", () -> {})),
 				explorer.keyed("share", explorer.button("Share", "flow-share", () -> {})),
 				explorer.keyed("export", explorer.button("Export", "flow-export", () -> {})),
 				explorer.keyed("settings", explorer.button("Settings", "flow-settings", () -> {}))
 			], flowStyle)),
-			explorer.keyed("aspect-preview", new Align("aspect-preview",
-				explorer.caption("2:1 surface · min 160 · max 420"),
+			explorer.keyed("aspect-preview", new Align(explorer.caption("2:1 surface · min 160 · max 420"),
 				LayoutAlignmentX.Center, LayoutAlignmentY.Center, aspectStyle))
 		]);
 	}

@@ -3,6 +3,7 @@ package compiler.ir.reuse;
 import compiler.core.Symbol.SymbolMap;
 import compiler.core.Symbol.SymbolTable;
 import compiler.ir.IrFunction;
+import compiler.ir.analysis.IrEdges;
 import compiler.ir.passes.cleanup.IrUninstantiatedTypeNulls.IrTypeCreationCache;
 import compiler.ir.passes.cleanup.IrWholeProgramNullFold.IrNullFoldBuild;
 import compiler.ir.pipeline.IrFunctionPass.IrStageRequest;
@@ -170,9 +171,9 @@ class IrStageMemos {
 	/** The functions a query store holds, which the stages' kinds write their values and inputs by (ADR 0025). */
 	public final table:compiler.ir.codec.IrFunctionTable;
 
-	/** Each function's walk summary, which every walk of the session reads (`walkSummary`). */
+	/** Each function's edges, which every type-aware walk of the session reads (`edgesOf`). */
 	@:allow(compiler.ir.reuse)
-	final walkSummaries:IrFunctionValues<compiler.ir.analysis.IrTypeAwareWalk.IrWalkSummary>;
+	final edgeLists:IrFunctionValues<IrEdges>;
 
 	/**
 	 * The session's memos in `database`, every kind registered now, as `declarations` (the pipeline's) and the session's own say, so
@@ -187,18 +188,16 @@ class IrStageMemos {
 			inputs);
 		stageFacts = database.register(new IrStageFacts(table));
 		namedHelpers = new IrNamedHelpers(database, table, "ir-helpers");
-		walkSummaries = new IrFunctionValues<compiler.ir.analysis.IrTypeAwareWalk.IrWalkSummary>(database,
-			"ir-walk-summaries",
-			compiler.ir.analysis.IrTypeAwareWalk.IrWalkSummary.same)
-			.persistAs(table,
-			new compiler.query.QueryStore.QueryValueCodec<compiler.ir.analysis.IrTypeAwareWalk.IrWalkSummary>((summary,
-			_,
-			output) -> compiler.ir.analysis.IrTypeAwareWalk.IrWalkSummary.write(summary, table, output),
-			(input, _) -> compiler.ir.analysis.IrTypeAwareWalk.IrWalkSummary.readStored(table, input)));
+		edgeLists = new IrFunctionValues<IrEdges>(database,
+			"ir-edges",
+			IrEdges.same)
+			.persistAs(table, new compiler.query.QueryStore.QueryValueCodec<IrEdges>((edges, _,
+			output) -> IrEdges.write(edges, table, output),
+			(input, _) -> IrEdges.read(table, input)));
 		for (key in declarations.contributions)
 			contributions.set(SymbolTable.intern(key.name()), key.register(database, table));
 		for (key in declarations.steps) {
-			var made = key.registerStep(database, table, walkSummaries, contributions);
+			var made = key.registerStep(database, table, edgeLists, contributions);
 			var keyId = SymbolTable.intern(key.name());
 			contributions.set(keyId, made);
 			walks.set(keyId, made);
@@ -355,11 +354,11 @@ class IrStageMemos {
 		return inlineQueries;
 
 	/**
-	 * The walk summary of `fn` (`IrWalkSummary`) the session's walks read, kept by the function with the store: read from its body
-	 * only when the session has none for it.
+	 * The edges of `fn` the session's type-aware walks follow, kept by the function with the store: read from its body only when
+	 * the session has none for it.
 	 */
-	public inline function walkSummary(fn:IrFunction):compiler.ir.analysis.IrTypeAwareWalk.IrWalkSummary
-		return walkSummaries.made(fn, compiler.ir.analysis.IrTypeAwareWalk.IrWalkSummary.read);
+	public inline function edgesOf(fn:IrFunction):IrEdges
+		return edgeLists.made(fn, fn -> IrEdges.ofTypes(fn));
 
 	/** The summary named `name`, one of the declared (`IrSummaryKey.of`). */
 	public function summaryNamed(name:String):IrContributionSummary<Dynamic> {
@@ -1394,7 +1393,7 @@ class IrKeptKey<V> implements IrContributionDeclaration {
 interface IrStepDeclaration {
 	function name():String;
 	function registerStep(database:compiler.query.QueryDatabase, table:compiler.ir.codec.IrFunctionTable,
-			walkSummaries:IrFunctionValues<compiler.ir.analysis.IrTypeAwareWalk.IrWalkSummary>,
+			edgeLists:IrFunctionValues<IrEdges>,
 			contributions:SymbolMap<compiler.query.QueryKind.QueryKindBase>):IrWalkMemo<Dynamic, Dynamic>;
 }
 
@@ -1539,7 +1538,7 @@ class IrStepKey<S, R> implements IrStepDeclaration {
 		return kindName;
 
 	public function registerStep(database:compiler.query.QueryDatabase, table:compiler.ir.codec.IrFunctionTable,
-			walkSummaries:IrFunctionValues<compiler.ir.analysis.IrTypeAwareWalk.IrWalkSummary>,
+			edgeLists:IrFunctionValues<IrEdges>,
 			contributions:SymbolMap<compiler.query.QueryKind.QueryKindBase>):IrWalkMemo<Dynamic, Dynamic> {
 		var made = database.register(new IrWalkMemo<S, R>(kindName, same)),
 			stored = codec,
@@ -1563,20 +1562,20 @@ class IrStepKey<S, R> implements IrStepDeclaration {
 }
 
 /**
- * A whole-program walk that follows each function's edges (`IrWalkSummary`) or signatures alone, declared once by the step that
- * runs it. Persisted through `IrWalkMemo.persistResultAs` using the session's persisted `walkSummaries` (ADR 0025 decision 9).
+ * A whole-program walk that follows each function's edges (`IrEdges`) or signatures alone, declared once by the step that
+ * runs it. Persisted through `IrWalkMemo.persistResultAs` using the session's persisted `edgeLists` (ADR 0025 decision 9).
  */
 class IrWalkKey<R> implements IrStepDeclaration {
 	final kindName:String;
 	final resultCodec:IrResultCodec<R>;
-	final usesWalkSummaries:Bool;
-	final inert:Null<compiler.ir.analysis.IrTypeAwareWalk.IrWalkSummary->Bool>;
+	final usesEdges:Bool;
+	final inert:Null<IrEdges->Bool>;
 
-	public function new(kindName:String, resultCodec:IrResultCodec<R>, usesWalkSummaries:Bool = true,
-			?inert:compiler.ir.analysis.IrTypeAwareWalk.IrWalkSummary->Bool) {
+	public function new(kindName:String, resultCodec:IrResultCodec<R>, usesEdges:Bool = true,
+			?inert:IrEdges->Bool) {
 		this.kindName = kindName;
 		this.resultCodec = resultCodec;
-		this.usesWalkSummaries = usesWalkSummaries;
+		this.usesEdges = usesEdges;
 		this.inert = inert;
 	}
 
@@ -1584,21 +1583,21 @@ class IrWalkKey<R> implements IrStepDeclaration {
 		return kindName;
 
 	public function registerStep(database:compiler.query.QueryDatabase, table:compiler.ir.codec.IrFunctionTable,
-			walkSummaries:IrFunctionValues<compiler.ir.analysis.IrTypeAwareWalk.IrWalkSummary>,
+			edgeLists:IrFunctionValues<IrEdges>,
 			contributions:SymbolMap<compiler.query.QueryKind.QueryKindBase>):IrWalkMemo<Dynamic, Dynamic> {
 		var made =
-			database.register(new IrWalkMemo<compiler.ir.analysis.IrTypeAwareWalk.IrWalkSummary, R>(kindName,
-			compiler.ir.analysis.IrTypeAwareWalk.IrWalkSummary.same)),
+			database.register(new IrWalkMemo<IrEdges, R>(kindName,
+			IrEdges.same)),
 			quiet = inert;
 		if (quiet != null)
 			made.inertWhen(quiet);
-		made.persistResultAs(table, usesWalkSummaries ? walkSummaries.of : null, resultCodec.writeResult,
+		made.persistResultAs(table, usesEdges ? edgeLists.of : null, resultCodec.writeResult,
 			resultCodec.readResult);
 		return cast made;
 	}
 
 	/** The session's memo of this walk. */
-	public inline function of(memos:IrStageMemos):IrWalkMemo<compiler.ir.analysis.IrTypeAwareWalk.IrWalkSummary, R>
+	public inline function of(memos:IrStageMemos):IrWalkMemo<IrEdges, R>
 		return cast memos.contribution(kindName);
 }
 

@@ -7,8 +7,8 @@ import std.reactive.ReactiveRuntime;
 
 /**
  * Each widget's routed input states (hovered, pressed, focused), as reactive sources. A build that reads a widget's states
- * depends on the ones it read, so a change wakes exactly those readers; the store also keeps the net changes since the last
- * submission, so the frame repaints custom paint that reads them.
+ * depends on the ones it read, so a change wakes exactly those readers, painters among them; the store also keeps the net
+ * changes since the last submission, so a frame whose only changes are hovers can keep the submitted tree.
  */
 class InteractionStateStore implements Disposable {
 	/** Every state a widget can have. */
@@ -35,13 +35,13 @@ class InteractionStateStore implements Disposable {
 	public function new() {}
 
 	/** The widget `id`'s states; a build that calls this depends on all of them. */
-	public function get(id:Null<WidgetId>):StyleState return read(id, Every);
+	public function get(id:Null<NodeId>):StyleState return read(id, Every);
 
 	/**
 	 * The widget `id`'s states, of which a build that calls this depends only on `dependsOn`. The others are returned to be
 	 * recorded, as on `RenderNode.states`, which routing keeps current without a rebuild.
 	 */
-	public function read(id:Null<WidgetId>, dependsOn:StyleState):StyleState {
+	public function read(id:Null<NodeId>, dependsOn:StyleState):StyleState {
 		if (id == null) return StyleState.empty();
 		var entry = values.get(id.value);
 		if (dependsOn.isEmpty() || !ReactiveRuntime.isTracking())
@@ -53,15 +53,15 @@ class InteractionStateStore implements Disposable {
 	}
 
 	/** The widget `id`'s states, without depending on them. */
-	public function peek(id:Null<WidgetId>):StyleState {
+	public function peek(id:Null<NodeId>):StyleState {
 		if (id == null) return StyleState.empty();
 		var entry = values.get(id.value);
 		return entry == null ? StyleState.empty() : entry.after;
 	}
 
 	/** Sets the widget `id`'s states, waking the builds that read the ones that changed. */
-	public function set(id:Null<WidgetId>, value:StyleState):Void {
-		if (id == null) throw "Interaction state requires a widget ID";
+	public function set(id:Null<NodeId>, value:StyleState):Void {
+		if (id == null) throw new Exception("Interaction state requires a widget ID");
 		var entry = values.get(id.value);
 		if (entry == null) {
 			if (value.isEmpty()) return;
@@ -78,7 +78,7 @@ class InteractionStateStore implements Disposable {
 		entry.after = value;
 		revision++;
 		for (field in 0...InteractionEntry.FieldCount)
-			if ((changed & InteractionEntry.fieldStates(field).rawValue) != 0) entry.invalidateField(field);
+			if ((changed & InteractionEntry.fieldStates(field).rawValue) != 0) entry.wakeFieldReaders(field);
 	}
 
 	function add(id:Int):InteractionEntry {
@@ -153,6 +153,15 @@ class InteractionStateStore implements Disposable {
 	public function new(id:Int) {
 		super(FieldCount);
 		this.id = id;
+	}
+
+	/**
+	 * A field's version is its states, so a reader wakes only when those differ from what it saw: a pointer that crosses a
+	 * widget between two frames leaves it as it was.
+	 */
+	override public function versionAt(fieldBit:Int):Int {
+		checkRange(fieldBit);
+		return (after & fieldStates(fieldBit)).rawValue;
 	}
 
 	/** Whether only the hover flag changed. */

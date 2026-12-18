@@ -1,9 +1,9 @@
 # Arenas
 
 `std.memory.Arena` hands out scratch memory by moving a position: bytes, 32-bit integers, 64-bit floats and flat
-structs, given back all at once rather than one by one. An allocation makes no object, so a loop that allocates from an
-arena and resets it allocates nothing from the collector, does not move the next collection nearer, and adds nothing to
-its pauses. The arena is the same on HashLink, C, wasm32 and Wasm GC.
+structs, given back all at once rather than one by one. Growing the arena allocates chunks. Once it has enough
+space, a loop can reuse those chunks with `reset()` without allocating a new object per view.
+The arena is the same on HashLink, C, wasm32 and Wasm GC.
 
 ```haxe
 import std.memory.Arena;
@@ -32,8 +32,8 @@ function smooth(arena:Arena, samples:Array<Float>):Float {
 | `alloc<T>(count)` | an `ArenaSlice<T>` of `count` values of the flat type `T`, each `Bytes.sizeOf<T>()` bytes, aligned to `Bytes.alignOf<T>()` |
 | `usedBytes()`, `capacityBytes()` | the bytes allocated (with alignment padding) and the bytes the chunks hold |
 
-The views are structs: a chunk, an offset and a length. Held in locals and passed to calls, they are not allocated; put
-in an array, captured by a closure or converted to `Dynamic`, a view is boxed as any struct is. `ArenaBytes` reads and
+The views are struct values: a chunk, an offset and a length. Copying a view, including into a typed array, copies
+those fields, not the bytes. Converting a view to `Dynamic` boxes it. `ArenaBytes` reads and
 writes as `Bytes` do (`get`, `set`, `getInt32`, `setInt32`, `getDouble`, `setDouble`, `fill`, `blit`, `view` for part of
 it, `toBytes` for a copy); `ArenaInts` and `ArenaFloats` read and write by index as an array does (`get`, `set`, `fill`,
 `length`). A position or index outside a view throws, even where its chunk goes on.
@@ -44,9 +44,10 @@ when it is made; memory used again keeps what was written there last.
 
 ## Flat structs
 
-A flat type is a number, a `Bool`, an abstract of one, or a non-generic struct whose fields are all flat: nothing the
-collector traces, laid out as `sizeof` and `offsetof` say, the same on every target. `Bytes` reads and writes one in
-place, and an arena keeps arrays of them:
+`Arena.alloc<T:Portable>` requires a target-independent layout. `Flat` alone is not enough: a raw pointer is
+flat but not portable. The `Bytes` operations underlying the slice also need a supported representation:
+fixed-width numbers, `Bool`, abstracts over them or non-generic structs made of these, nested structs included.
+The layout follows `sizeof` and `offsetof`.
 
 ```haxe
 struct Particle {

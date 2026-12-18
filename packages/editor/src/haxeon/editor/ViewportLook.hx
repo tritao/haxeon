@@ -24,7 +24,7 @@ class ViewportLight {
 	public function new(direction:Array<Float>, intensity:Float, color:Array<Float>, radius:Float) {
 		var length = (direction[0] * direction[0] + direction[1] * direction[1] + direction[2] * direction[2]).sqrt();
 		if (direction.length != 3 || !(length > 0) || color.length != 3 || !(intensity >= 0) || !(radius >= 0))
-			throw "Invalid viewport light";
+			throw new Exception("Invalid viewport light");
 		this.direction = [direction[0] / length, direction[1] / length, direction[2] / length];
 		this.intensity = intensity;
 		this.color = color;
@@ -160,7 +160,7 @@ class ViewportLook {
 
 	static function checked(preset:Int):Int {
 		if (preset < Studio || preset > Contrast)
-			throw "Unknown viewport lighting preset: " + preset;
+			throw new Exception("Unknown viewport lighting preset: " + preset);
 		return preset;
 	}
 }

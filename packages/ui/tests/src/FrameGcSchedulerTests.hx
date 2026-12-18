@@ -1,8 +1,8 @@
-import haxeon.ui.host.FrameGcScheduler;
 import haxeon.ui.host.UiHostOptions;
 import std.memory.CollectorMode;
 import std.test.Expect;
 #if !wasm
+import haxeon.ui.host.FrameGcScheduler;
 import std.memory.Collector;
 #end
 

@@ -1,11 +1,10 @@
 package haxeon.ui.widgets.controls;
-import haxeon.ui.core.View;
+import haxeon.ui.core.Stateful;
 import haxeon.ui.core.ViewRoot;
 import haxeon.ui.style.StyleIdentity;
 import haxeon.ui.style.StyleType;
 
 import haxeon.ui.LayoutAxis;
-import haxeon.ui.LayoutNode;
 import haxeon.ui.LayoutStyle;
 import haxeon.ui.Rect;
 import haxeon.ui.ResolvedLayoutItem;
@@ -29,26 +28,27 @@ import haxeon.ui.theme.ThemeTokens;
  * The caller owns the value: an edit updates the slider's adopted state, which reruns the slider's scope at once,
  * and reports it through `onChange`; a parent that builds again with another value replaces it.
  */
-class Slider implements View {
+struct Slider implements Stateful<SliderState> implements Equatable {
 	/** The style type of Slider's nodes, "slider". */
-	public static final WidgetType = new StyleType("slider");
+	public static final Kind = new StyleType("slider");
+
+	/** The ID style rules select it by, or null. */
+	public final styleId:Null<String>;
 
 	/** The theme's rules for sliders, over its tokens. */
 	public static final Rules:Array<StyleRule> = [
-		ThemeRules.rule(ThemeRules.select(WidgetType), [
+		ThemeRules.rule(ThemeRules.select(Kind), [
 			StyleValue.colorToken(StyleProperty.SliderTrackColor, \ThemeTokens.borderStrong),
 			StyleValue.colorToken(StyleProperty.SliderFillColor, \ThemeTokens.accent),
 			StyleValue.colorToken(StyleProperty.SliderThumbColor, \ThemeTokens.textPrimary)
 		]),
-		ThemeRules.rule(ThemeRules.select(WidgetType, null, StyleState.Disabled), [
+		ThemeRules.rule(ThemeRules.select(Kind, null, StyleState.Disabled), [
 			StyleValue.colorToken(StyleProperty.SliderTrackColor, \ThemeTokens.border),
 			StyleValue.colorToken(StyleProperty.SliderFillColor, \ThemeTokens.border),
 			StyleValue.colorToken(StyleProperty.SliderThumbColor, \ThemeTokens.textDisabled)
 		])
 	];
 
-	/** Identifies the slider among its siblings, so its state survives rebuilds: required, and never empty. */
-	public final key:String;
 
 	/** The name assistive technology announces; not drawn. */
 	public final accessibleName:String;
@@ -77,50 +77,52 @@ class Slider implements View {
 	 * A slider from `minimum` to `maximum` showing `value`, clamped into that range. Throws when a number is not finite,
 	 * the range is empty, or `step` is not positive.
 	 */
-	public function new(key:String,
-			accessibleName:String,
+	public function new(accessibleName:String,
 			value:Float,
 			minimum:Float = 0.0,
 			maximum:Float = 1.0,
 			step:Float = 0.01,
 			?onChange:Float->Void,
 			?style:LayoutStyle,
-			enabled:Bool = true) {
-		if (key == null || key.isEmpty()
-			|| !finite(minimum) || !finite(maximum) || !finite(value) || !finite(step) || maximum <= minimum || step
+			enabled:Bool = true, ?styleId:String) {
+		this.styleId = styleId;
+		if (!finite(minimum) || !finite(maximum) || !finite(value) || !finite(step) || maximum <= minimum || step
 			<= 0.0)
-			throw 'Slider "$key" values and range are invalid: value $value, range $minimum to $maximum, step $step';
-		this.key = key;
+			throw new Exception('Slider values and range are invalid: value $value, range $minimum to $maximum, step $step');
 		this.accessibleName = accessibleName == null ? "" : accessibleName;
 		this.minimum = minimum;
 		this.maximum = maximum;
 		this.step = step;
-		this.value = clamp(value, minimum, maximum);
+		this.value = value.clamp(minimum, maximum);
 		this.onChange = onChange;
 		this.style = style;
 		this.enabled = enabled;
 	}
 
-	public function scopeKey():Null<String> return key;
+	public function kind():StyleType
+		return Kind;
 
-	public function inputsEqual(previous:View):Bool {
-		if (!(previous is Slider)) return false;
-		var other:Slider = cast previous;
-		return key == other.key && accessibleName == other.accessibleName && value == other.value
+	/** Whether `other` describes the same Slider. */
+	public function equals(other:Slider):Bool {
+		return styleId == other.styleId && accessibleName == other.accessibleName && value == other.value
 			&& minimum == other.minimum && maximum == other.maximum && step == other.step && enabled == other.enabled
 			&& (onChange == null) == (other.onChange == null) && style == other.style;
 	}
 
 
-	public function body(context:BuildContext):ViewRoot return buildControl(context, context.rootId("slider"));
+	public function createState(context:BuildContext):SliderState
+		return new SliderState(value);
 
-	function buildControl(context:BuildContext, nodeId:haxeon.ui.core.WidgetId):RenderNode {
+	public function updateState(state:SliderState):Void
+		state.adopt(value);
+
+	public function body(context:BuildContext, state:SliderState):ViewRoot {
+		var nodeId = context.rootId("slider");
 		var style = defaultStyle(context.theme.tokens).overriddenBy(this.style);
 		// The user's last setting, until the caller gives a different value; the handlers below change it between builds.
-		var chosen = context.adopted("value", this.value);
-		var value = chosen.value;
+		var value = state.value;
 		var authored = enabled ? StyleState.empty() : StyleState.Disabled;
-		var identity = new StyleIdentity(WidgetType, key, key);
+		var identity = new StyleIdentity(Kind, styleId);
 		var computed = context.resolveStyled(nodeId, identity, style, authored, null);
 		var node = context.createResolvedNode(nodeId, LayoutVisualKind.Custom, computed.toNodeStyle());
 		context.applyStyled(node, identity, computed, authored);
@@ -136,16 +138,15 @@ class Slider implements View {
 		if (!enabled) semantics.states |= haxeon.ui.semantics.Semantics.AccessibilityState.Disabled;
 		node.semantics = semantics;
 
-		var drag = context.lazyState(context.id("drag"), () -> new SliderDrag()).value;
-		var latest = context.latestOf(this);
+		var latest:Void->Slider = context.latest();
 		var setValue = (next:Float) -> {
 			if (!enabled || !finite(next)) return false;
-			var bounded = clamp(next, minimum, maximum);
+			var bounded = next.clamp(minimum, maximum);
 			var snapped = minimum + ((bounded - minimum) / step + 0.5).toInt() * step;
-			bounded = clamp(snapped, minimum, maximum);
+			bounded = snapped.clamp(minimum, maximum);
 			if (bounded == value) return false;
 			value = bounded;
-			chosen.set(bounded);
+			state.value = bounded;
 			var handler = latest().onChange;
 			if (handler != null) handler(value);
 			return true;
@@ -155,7 +156,7 @@ class Slider implements View {
 			var geometry:ResolvedLayoutItem = cast node.resolved;
 			var point = geometry.viewportToLayout(event.x, event.y);
 			var usableWidth = (geometry.width - 20.0).max(1.0);
-			var fraction = clamp((point.x - geometry.x - 10.0) / usableWidth, 0.0, 1.0);
+			var fraction = ((point.x - geometry.x - 10.0) / usableWidth).clamp(0.0, 1.0);
 			return setValue(minimum + fraction * (maximum - minimum));
 		};
 		node.onPaint((canvas, geometry) -> {
@@ -170,23 +171,23 @@ class Slider implements View {
 			canvas.fillRect(new Rect(start, y - 2.0, end - start, 4.0), muted);
 			canvas.fillRect(new Rect(start, y - 2.0, (knob - start).max(1.0), 4.0), accent);
 			canvas.fillRect(new Rect(knob - 6.0, y - 8.0, 12.0, 16.0), foreground);
-		}, "value:" + value + ":" + minimum + ":" + maximum);
+		});
 		node.on(UiEventKind.PointerDown, event -> {
 			if (enabled && event.button == 0) {
 				event.capturePointer();
-				drag.active = true;
+				state.dragging = true;
 				valueAtPointer(event);
 				event.preventDefault();
 			}
 		});
 		node.on(UiEventKind.PointerMove, event -> {
-			if (drag.active) valueAtPointer(event);
+			if (state.dragging) valueAtPointer(event);
 		});
 		node.on(UiEventKind.PointerUp, _ -> {
-			drag.active = false;
+			state.dragging = false;
 		});
 		node.on(UiEventKind.PointerCancel, _ -> {
-			drag.active = false;
+			state.dragging = false;
 		});
 
 		var handleKey = (event:UiEvent) -> {
@@ -207,14 +208,8 @@ class Slider implements View {
 				if (parsed != null) setValue(parsed);
 			}
 		});
-		node.on(UiEventKind.AccessibilityIncrement, event -> {
-			var action:AccessibilityActionData = cast event.data;
-			setValue(value + step * (action != null && action.granularity > 1 ? action.granularity : 1));
-		});
-		node.on(UiEventKind.AccessibilityDecrement, event -> {
-			var action:AccessibilityActionData = cast event.data;
-			setValue(value - step * (action != null && action.granularity > 1 ? action.granularity : 1));
-		});
+		node.on(UiEventKind.AccessibilityIncrement, event -> setValue(value + step * event.accessibilitySteps()));
+		node.on(UiEventKind.AccessibilityDecrement, event -> setValue(value - step * event.accessibilitySteps()));
 		return node;
 	}
 
@@ -226,8 +221,6 @@ class Slider implements View {
 		return result;
 	}
 
-	static inline function clamp(value:Float,
-			minimum:Float, maximum:Float):Float return value < minimum ? minimum : value > maximum ? maximum : value;
 
 	static inline function finite(value:Float):Bool return value == value && value - value == 0.0;
 
@@ -238,9 +231,24 @@ class Slider implements View {
 		}
 }
 
-/** Whether a pointer is dragging the thumb; scope state, so it survives the reruns the drag causes. */
-private class SliderDrag {
-	public var active = false;
+/** A slider's state while it is mounted: the value the user set, and whether a pointer is dragging the thumb. */
+class SliderState implements Observable {
+	internal var value:Float;
 
-	public function new() {}
+	/** The caller's last value, which only a different value replaces. */
+	@:unobservable var given:Float;
+
+	@:unobservable internal var dragging = false;
+
+	internal function new(value:Float) {
+		this.value = value;
+		given = value;
+	}
+
+	/** Takes the caller's `value` where it differs from the last one it gave. */
+	internal function adopt(value:Float):Void {
+		if (value == given) return;
+		given = value;
+		this.value = value;
+	}
 }

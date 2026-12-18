@@ -42,7 +42,7 @@ class NativeKitHttpTransport implements HttpTransport {
 			outgoing.body = Bytes.ofString(request.body);
 			outgoing.streaming = true;
 			return new NativeKitStreamRequest(client.send(outgoing), sink);
-		} catch (error:Dynamic) {
+		} catch (error:Exception) {
 			return NativeKitStreamRequest.deferredFailure(events, sink, "Could not start the HTTP request: " + error);
 		}
 	}

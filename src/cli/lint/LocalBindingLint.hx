@@ -100,7 +100,7 @@ class LocalBindingLint extends BindingWalker {
 					.parseProgram(),
 					inactive:conditional.inactive
 			};
-		} catch (_:Dynamic) null;
+		} catch (_:haxe.Exception) null;
 		if (parsed == null)
 			return null;
 		var lint = new LocalBindingLint(file, parsed.inactive);

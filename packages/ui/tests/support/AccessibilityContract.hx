@@ -1,16 +1,15 @@
 import haxeon.ui.FontCollection;
 import haxeon.ui.LayoutAxis;
 import haxeon.ui.LayoutFrame;
-import haxeon.ui.LayoutNode;
 import haxeon.ui.LayoutSession;
 import haxeon.ui.LayoutStyle;
 import haxeon.ui.ResolvedLayoutItem;
 import haxeon.ui.core.Key;
+import haxeon.ui.core.NodeId;
 import haxeon.ui.core.RenderNode;
 import haxeon.ui.core.UiContext;
 import haxeon.ui.core.UiEvent;
 import haxeon.ui.core.UiKey;
-import haxeon.ui.core.WidgetId;
 import haxeon.ui.semantics.AccessibilityAudit;
 import haxeon.ui.semantics.AccessibilityBridge;
 import haxeon.ui.semantics.AccessibilityRequest;
@@ -20,7 +19,7 @@ import haxeon.ui.semantics.Semantics.AccessibilityAction;
 import haxeon.ui.semantics.Semantics.AccessibilityOrientation;
 import haxeon.ui.semantics.Semantics.AccessibilityRole;
 import haxeon.ui.semantics.Semantics.AccessibilityState;
-import haxeon.ui.widgets.KeyedView;
+import haxeon.ui.widgets.Keyed;
 import haxeon.ui.widgets.collections.VirtualList;
 import haxeon.ui.widgets.controls.Button;
 import haxeon.ui.widgets.controls.ComboBox;
@@ -43,7 +42,7 @@ class AccessibilityContract {
 		context.verifyRetentionEvery = 1;
 		var frame = new LayoutFrame(256.0, 192.0);
 		var changes = 0;
-		var tabs = new Tabs("accessibility-tabs", [
+		var tabs = new Tabs([
 			new TabItem("first", "First", new Text("First content")),
 			new TabItem("second", "Second", new Text("Second content"))
 		], "first", _ -> {
@@ -64,8 +63,7 @@ class AccessibilityContract {
 		var firstTabSelected = firstTabRecord.states.contains(AccessibilityState.Selected);
 		if (tabOrientation != expectedTabOrientation || !tabHasSelect || !firstTabSelected) return 1;
 		if (!context.accessibilityAction(secondTabNode.id.value,
-			AccessibilityRequestAction.Select, null, -1, -1, 1) || tabs.selectedKey != "second"
-			|| changes != 1) return 2;
+			AccessibilityRequestAction.Select, null, -1, -1, 1) || changes != 1) return 2;
 		tabsRoot = context.submit(tabs, frame);
 		var selectedTab:Null<Semantics> = cast findAccessibleNode(tabsRoot, AccessibilityRole.Tab, "Second").semantics;
 		if (selectedTab == null || !selectedTab.states.contains(AccessibilityState.Selected)) return 3;
@@ -109,7 +107,7 @@ class AccessibilityContract {
 		if (changedUpdate.nativeUpdate.get_node_count() != 1 || changedUpdate.removedNodeCount != 0) return 49;
 
 		var dismissals = 0;
-		var dialog = new Dialog("accessibility-dialog", "Preferences", new Button("Apply"), () -> {
+		var dialog = new Dialog("Preferences", new Button("Apply"), () -> {
 			dismissals++;
 		});
 		var dialogRoot = context.submit(dialog, frame);
@@ -127,7 +125,7 @@ class AccessibilityContract {
 
 		var selectedMenu = "";
 		var menuDismissals = 0;
-		var menu = new Menu("accessibility-menu", [new MenuItem("save", "Save", () -> {
+		var menu = new Menu([new MenuItem("save", "Save", () -> {
 			selectedMenu = "save";
 		})], 8.0, 8.0, () -> {
 			menuDismissals++;
@@ -155,7 +153,7 @@ class AccessibilityContract {
 		// The caller controls the value: it starts on a disabled option and keeps what the select reports.
 		var selectedSelectValue = "", selectInput = "blocked";
 		function selectView():Select<String>
-			return new Select("accessibility-select", [
+			return new Select([
 				new SelectOption("one", "Öne", "one"),
 				new SelectOption("blocked", "Blocked", "blocked", false),
 				new SelectOption("two", "Two", "two")
@@ -225,7 +223,7 @@ class AccessibilityContract {
 		if (!checkComboBox(context)) return 32;
 
 		var toggles = 0;
-		var toggle = new Toggle("accessibility-switch", "Enabled", false, value -> {
+		var toggle = new Toggle("Enabled", false, value -> {
 			if (value) toggles++;
 		});
 		var toggleRoot = context.submit(toggle, frame);
@@ -237,9 +235,9 @@ class AccessibilityContract {
 			null,
 			-1,
 			-1,
-			1) || !toggle.checked || toggles != 1) return 9;
+			1) || toggles != 1) return 9;
 
-		var progressRoot = context.submit(new ProgressBar("accessibility-progress", 7.0, 2.0, 10.0, "Transfer"), frame);
+		var progressRoot = context.submit(new ProgressBar(7.0, 2.0, 10.0, "Transfer"), frame);
 		var progressSemantics:Semantics = cast progressRoot.semantics;
 		if (progressSemantics.role != AccessibilityRole.ProgressBar || progressSemantics.numericValue != 7.0
 			|| progressSemantics.numericMinimum != 2.0 || progressSemantics.numericMaximum != 10.0
@@ -247,8 +245,7 @@ class AccessibilityContract {
 
 		var listStyle = new LayoutStyle {width = LayoutAxis.fixed(256.0), height = LayoutAxis.fixed(320.0)};
 		var controller = new haxeon.ui.widgets.scroll.ScrollController();
-		var logicalRows = new VirtualList("accessibility-large-list",
-			10000,
+		var logicalRows = new VirtualList(10000,
 			20.0,
 			index -> new Text('Row $index'),
 			listStyle,
@@ -365,17 +362,16 @@ class AccessibilityContract {
 
 	static function checkSelectOverlay(context:UiContext):Bool {
 		var style = new LayoutStyle {width = LayoutAxis.fixed(96.0), height = LayoutAxis.fixed(36.0)};
-		var positioned = new Select("positioned-select",
-			[
-				new SelectOption("one", "One", "one"),
-				new SelectOption("two", "Two", "two"),
-				new SelectOption("three", "Three", "three")
-			],
+		var positioned = new Select([
+			new SelectOption("one", "One", "one"),
+			new SelectOption("two", "Two", "two"),
+			new SelectOption("three", "Three", "three")
+		],
 			"one",
 			null,
 			style);
-		var stack = new Stack("positioned-select-stack",
-			[new StackChild("select", positioned, 220.0, 150.0, 1, LayoutAxis.fixed(96.0), LayoutAxis.fixed(36.0),
+		var stack = new Stack([new StackChild("select", positioned, 220.0, 150.0, 1, LayoutAxis.fixed(96.0),
+			LayoutAxis.fixed(36.0),
 			false)]);
 		var frame = new LayoutFrame(256.0, 192.0);
 		var root = context.submit(stack, frame);
@@ -405,14 +401,14 @@ class AccessibilityContract {
 	static function checkSelectOverlap(context:UiContext):Bool {
 		var selected = "compact";
 		var underlyingClicks = 0;
-		var select = new Select("overlap-select", [
+		var select = new Select([
 			new SelectOption("comfortable", "Comfortable", "comfortable"),
 			new SelectOption("compact", "Compact", "compact")
 		], selected, value -> {
 			selected = value;
 		});
-		var column = new Column("overlap-column",
-			[new KeyedView("select", select), new KeyedView("underlying", new Button("Underlying", null, () -> {
+		var column = new Column([new Keyed("select", select),
+			new Keyed("underlying", new Button("Underlying", null, () -> {
 				underlyingClicks++;
 			}))]);
 		var frame = new LayoutFrame(256.0, 192.0);
@@ -422,7 +418,7 @@ class AccessibilityContract {
 		context.key(UiEventKind.KeyDown, UiKey.Enter);
 		root = context.submit(column, frame);
 		var selectRoot = root.children[0];
-		if (selectRoot.children.length != 2 || selectRoot.layout.style.zIndex <= 0) return false;
+		if (selectRoot.children.length != 2 || selectRoot.style.zIndex <= 0) return false;
 		var option:ResolvedLayoutItem = cast popupOptions(selectRoot.children[1])[0].resolved;
 		var x = option.x + 3.0;
 		var y = option.y + option.height * 0.5;
@@ -433,8 +429,7 @@ class AccessibilityContract {
 
 	static function checkMovingHover(context:UiContext):Bool {
 		var frame = new LayoutFrame(256.0, 192.0);
-		var initial = new Stack("moving-hover-stack",
-			[new StackChild("target",
+		var initial = new Stack([new StackChild("target",
 			new Button("Moving target"),
 			8.0,
 			8.0,
@@ -445,8 +440,7 @@ class AccessibilityContract {
 		var targetId = root.children[0].id;
 		context.pointerMove(12.0, 12.0);
 		if (context.events.hoveredId() == null || !context.events.hoveredId().equals(targetId)) return false;
-		var moved = new Stack("moving-hover-stack",
-			[new StackChild("target",
+		var moved = new Stack([new StackChild("target",
 			new Button("Moving target"),
 			140.0,
 			8.0,
@@ -461,9 +455,9 @@ class AccessibilityContract {
 		var options:Array<SelectOption<String>> = [];
 		for (index in 0...12) options.push(new SelectOption("item-" + index, "Item " + index, "item-" + index));
 		var style = new LayoutStyle {width = LayoutAxis.fixed(120.0), height = LayoutAxis.fixed(36.0)};
-		var select = new Select("scrolling-select", options, "item-0", null, style);
-		var stack = new Stack("scrolling-select-stack",
-			[new StackChild("select", select, 8.0, 8.0, 1, LayoutAxis.fixed(120.0), LayoutAxis.fixed(36.0), false)]);
+		var select = new Select(options, "item-0", null, style);
+		var stack = new Stack([new StackChild("select", select, 8.0, 8.0, 1, LayoutAxis.fixed(120.0),
+			LayoutAxis.fixed(36.0), false)]);
 		var frame = new LayoutFrame(256.0, 192.0);
 		var root = context.submit(stack, frame);
 		var selectRoot = root.children[0];
@@ -517,7 +511,7 @@ class AccessibilityContract {
 		var changes = 0;
 		var selected = "one";
 		function comboView():ComboBox<String>
-			return new ComboBox("accessibility-combo", [
+			return new ComboBox([
 				new SelectOption("one", "One", "one"),
 				new SelectOption("two", "Two", "two"),
 				new SelectOption("blocked", "Blocked", "blocked", false)
@@ -599,7 +593,7 @@ class AccessibilityContract {
 			var semantics:Null<Semantics> = cast node.semantics;
 			if (semantics != null && semantics.role == role && semantics.label == label) found = node;
 		});
-		if (found == null) throw "Missing accessible node: " + label;
+		if (found == null) throw new Exception("Missing accessible node: " + label);
 		return cast found;
 	}
 
@@ -615,57 +609,57 @@ class AccessibilityContract {
 	}
 
 	static function makeAuditTree():RenderNode {
-		var root = new RenderNode(new WidgetId(900000));
-		var dialog = new RenderNode(new WidgetId(900001));
+		var root = new RenderNode(new NodeId(900000));
+		var dialog = new RenderNode(new NodeId(900001));
 		var dialogSemantics = new Semantics(AccessibilityRole.Dialog, "");
 		dialogSemantics.states |= AccessibilityState.Modal;
 		dialog.semantics = dialogSemantics;
 		root.add(dialog);
-		var menuItem = new RenderNode(new WidgetId(900002));
+		var menuItem = new RenderNode(new NodeId(900002));
 		menuItem.semantics = new Semantics(AccessibilityRole.MenuItem, " ");
 		root.add(menuItem);
-		var tabList = new RenderNode(new WidgetId(900003));
+		var tabList = new RenderNode(new NodeId(900003));
 		tabList.semantics = new Semantics(AccessibilityRole.TabList, "Options");
-		var tab = new RenderNode(new WidgetId(900004));
+		var tab = new RenderNode(new NodeId(900004));
 		tab.semantics = new Semantics(AccessibilityRole.Tab, "First");
 		tabList.add(tab);
 		root.add(tabList);
-		var toggle = new RenderNode(new WidgetId(900005));
+		var toggle = new RenderNode(new NodeId(900005));
 		toggle.semantics = new Semantics(AccessibilityRole.Switch, "Sound");
 		root.add(toggle);
-		var treeItem = new RenderNode(new WidgetId(900006));
+		var treeItem = new RenderNode(new NodeId(900006));
 		treeItem.semantics = new Semantics(AccessibilityRole.TreeItem, "Folder");
-		treeItem.add(new RenderNode(new WidgetId(900007)));
+		treeItem.add(new RenderNode(new NodeId(900007)));
 		root.add(treeItem);
 		var sliderSemantics = new Semantics(AccessibilityRole.Slider, "Level") {
 			numericMinimum = 0.0,
 			numericMaximum = 1.0,
 			numericValue = 2.0
 		};
-		var slider = new RenderNode(new WidgetId(900008));
+		var slider = new RenderNode(new NodeId(900008));
 		slider.semantics = sliderSemantics;
 		root.add(slider);
-		var collectionItem = new RenderNode(new WidgetId(900009));
+		var collectionItem = new RenderNode(new NodeId(900009));
 		var collectionSemantics = new Semantics(AccessibilityRole.CollectionItem) {setSize = 16, positionInSet = 17};
 		collectionItem.semantics = collectionSemantics;
 		root.add(collectionItem);
-		var grid = new RenderNode(new WidgetId(900010));
+		var grid = new RenderNode(new NodeId(900010));
 		var gridSemantics = new Semantics(AccessibilityRole.Grid) {rowCount = 2, columnCount = 2};
 		grid.semantics = gridSemantics;
-		var cell = new RenderNode(new WidgetId(900011));
+		var cell = new RenderNode(new NodeId(900011));
 		var cellSemantics = new Semantics(AccessibilityRole.Cell) {rowIndex = 2, columnIndex = 1};
 		cell.semantics = cellSemantics;
 		grid.add(cell);
 		root.add(grid);
-		var disabledParent = new RenderNode(new WidgetId(900012));
+		var disabledParent = new RenderNode(new NodeId(900012));
 		disabledParent.enabled = false;
-		var disabledFocus = new RenderNode(new WidgetId(900013)) {
+		var disabledFocus = new RenderNode(new NodeId(900013)) {
 			focusable = true,
 			semantics = new Semantics(AccessibilityRole.Button, "Unavailable")
 		};
 		disabledParent.add(disabledFocus);
 		root.add(disabledParent);
-		var invalidText = new RenderNode(new WidgetId(900014));
+		var invalidText = new RenderNode(new NodeId(900014));
 		var invalidTextSemantics = new Semantics(AccessibilityRole.TextField, "Invalid text", "value") {
 			documentLength = 0,
 			selectionStart = 3,
@@ -680,14 +674,14 @@ class AccessibilityContract {
 private class DisabledSemanticContainer implements haxeon.ui.core.View {
 	public function new() {}
 
-	public function body(context:haxeon.ui.core.BuildContext):haxeon.ui.core.ViewRoot {
+	public function build(context:haxeon.ui.core.BuildContext):haxeon.ui.core.ViewRoot {
 		var style = new LayoutStyle {width = LayoutAxis.grow(), height = LayoutAxis.grow()};
 		var root = new RenderNode(context.id("disabled-container"), LayoutVisualKind.Box, style) {
 			enabled = false,
 			semantics = new Semantics(AccessibilityRole.Group, "Unavailable controls")
 		};
 		var child = new Button("Unavailable action");
-		root.add(context.withScope(new Key("child"), () -> child.build(context)));
+		root.add(context.buildKeyed(new Key("child"), child));
 		return root;
 	}
 }
@@ -695,7 +689,7 @@ private class DisabledSemanticContainer implements haxeon.ui.core.View {
 private class AccessibilityMetadataView implements haxeon.ui.core.View {
 	public function new() {}
 
-	public function body(context:haxeon.ui.core.BuildContext):haxeon.ui.core.ViewRoot {
+	public function build(context:haxeon.ui.core.BuildContext):haxeon.ui.core.ViewRoot {
 		var rootStyle = new LayoutStyle {
 			width = LayoutAxis.fixed(256.0),
 			height = LayoutAxis.fixed(192.0),

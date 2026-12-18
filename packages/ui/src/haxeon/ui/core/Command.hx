@@ -30,7 +30,7 @@ class Command {
 	public function new(id:String, label:String, @:escaping action:Void->Void,
 			?shortcut:Shortcut, ?enabled:Void->Bool, ?checked:Void->Bool) {
 		if (id == null || id.isEmpty() || label == null || label.isEmpty() || action == null)
-			throw "Commands require a stable ID, label, and action";
+			throw new Exception("Commands require a stable ID, label, and action");
 		this.id = id;
 		this.label = label;
 		this.action = action;
@@ -46,7 +46,7 @@ class Command {
 	/** Adds another chord for the same command without duplicating it in menus or palettes. */
 	public function addShortcut(value:Shortcut):Command {
 		if (value == null)
-			throw "Alternate shortcuts cannot be null";
+			throw new Exception("Alternate shortcuts cannot be null");
 		if ((shortcut == null || !shortcut.equals(value))
 			&& !Lambda.exists(alternateShortcuts, existing -> existing.equals(value)))
 			alternateShortcuts.push(value);
@@ -77,7 +77,7 @@ class Command {
 			enabled:CommandContext->Bool = null,
 			checked:CommandContext->Bool = null):Command {
 		if (action == null)
-			throw "Contextual commands require an action";
+			throw new Exception("Contextual commands require an action");
 		var result = new Command(id, label, () -> {}, shortcut) {
 			contextualAction = action,
 			contextualEnabledPredicate = enabled,
@@ -122,7 +122,7 @@ class Command {
 		try {
 			var result = contextualAction(actual);
 			return result == null ? CommandResult.failed("Command returned no result") : result;
-		} catch (error:Dynamic) {
+		} catch (error:Exception) {
 			return CommandResult.failed(error);
 		}
 	}
@@ -133,7 +133,8 @@ class CommandParameters {
 	final values:Map<String, Dynamic>;
 
 	/** No parameters. */
-	public function new() {values = new Map();
+	public function new() {
+		values = new Map();
 	}
 
 	/** Whether a value named `name` is set. */
@@ -143,7 +144,7 @@ class CommandParameters {
 	/** Sets the value named `name`. Throws when `name` is empty. */
 	public function set(name:String, value:Dynamic):Void {
 		if (name == null || name.isEmpty())
-			throw "Command parameter names require a stable name";
+			throw new Exception("Command parameter names require a stable name");
 		values.set(name, value);
 	}
 

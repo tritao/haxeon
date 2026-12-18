@@ -305,7 +305,7 @@ Everything below keeps results across builds outside the engine. Lines are the f
 | ~~`IrLineage`, `IrFunctionSlots`~~ | (above), 95 | slot → function object and version; a version is never given twice; slots swept when cells exceed twice the functions | every stage (`settle`, `versionOf`), `IrStage` | done (slice 3): a version is the function object's own number (`IrFunction.version`), settling is early cutoff in the stages' kinds |
 | ~~`IrFacts`, `IrFactReader`, `IrAnswerSource`~~ | 275, 85 | space, kind, key text → value or answer, and a print; dropped when unread a build | passes, `IrVerifyMemo`, `HlLoweringView` | derived kinds digested by value (the prints are digests); the passes' facts are done (slice 3: `IrStageFacts`, `IrFactReader` reads it), the inliner's (slice 5); verification's (slice 6); lowering's (slice 7), with which `IrFacts` and `IrAnswerSource` went |
 | Contribution memos, `lastResult`/`keepResult`, kept helpers (in `IrStageMemos.hx`) | (above) | function version → contribution; whole-program results checked by `holds`; helpers by name for one build | ~12 passes (`IrClosedEnumTagAbi.ESCAPES`, `IrScalarArguments.CLOSURE_NAMES`, ...) | contribution queries, summary queries over them, helpers as derived queries by name; helpers done (slice 3, a kind put by name), the requests and enum mentions done (summaries, slice 3), the walk summaries done (`IrWalkMemo`), the enum dispatch's encodings a kind by type id; `lastResult` and the memos the choices and escape reaches read done (slice 4, steps); the inliner's done (slice 5: its call edges a step's summaries, its forms a kind); the array types and the value array lane check done ("The value array rewrite as built"); left: the runtime needs, closure uses, initialization calls and stores (4), the verifier's (6) |
-| `IrWalkRecord` with `IrWalkSummary`, `IrBodyEdges` comparison | 209 | copies of six program tables, given inputs, read functions and their summaries; one per walk | `IrTypeAwareWalk.runKept`, `IrEntryPrune`, `IrEnumEscapeReach`, `IrScalarArguments`, `IrNullableScalarFlow`, `HlPlainBuild.reachable` | a kind per walk (`IrWalkMemo`); done for the walks before the encode point (slice 3), past it (slice 4, steps) and the plain build's (slice 6); the record is gone |
+| `IrWalkRecord` with `IrEdges`, `IrEdges` comparison | 209 | copies of six program tables, given inputs, read functions and their summaries; one per walk | `IrTypeAwareWalk.runKept`, `IrEntryPrune`, `IrEnumEscapeReach`, `IrScalarArguments`, `IrNullableScalarFlow`, `HlPlainBuild.reachable` | a kind per walk (`IrWalkMemo`); done for the walks before the encode point (slice 3), past it (slice 4, steps) and the plain build's (slice 6); the record is gone |
 | Reuse code inside passes | ~750 lines naming the above in 49 files; est. 1,000–1,400 with the code around them | — | — | query declarations (est. a third of it); fact reads stay as engine reads |
 | ~~`IrGeneratedFunctions` (structure printers, initializers)~~ | 95 | key and identity of the input objects; swept when untouched | `FrontendCompilation`, `IrProgramAssembler` | done (slice 2): results in the generation kind with their reads |
 | ~~`objectCache`, `canonicalObjectCache` (`SessionState`)~~ | ~40 in `FrontendCompilation` | class name; while the declaration is unchanged | frontend, walks' table copies | done (slice 2): objects by name in a computed kind, one made the same is last build's; the object set stays state (below) |
@@ -734,7 +734,7 @@ The whole-program memos of the stages before the encode point, and the held path
 - **Walks as kinds.** The dispatch walk, the entry prune's walk, the enum dispatch's dropped equalities and escape reach and the
   tag lowering's called equalities are each an `IrWalkMemo`: what the walk reads is settled once per build into change revisions
   (key 0: what its caller gives it, the program's tables, `IrWalkTables`, and its functions' names, order and declarations; a key
-  per function for its edges, `IrWalkSummary`, compared only where the function is not the object it was), and the memo of its
+  per function for its edges, `IrEdges`, compared only where the function is not the object it was), and the memo of its
   result holds while none of the keys its walk read changed since it was verified. Walks at different places share the summary of
   a function they are given as the same object, as the summary memo by version did (a summary per walk held 28 MB more).
   `--check-reuse` walks a held memo again and compares, and reads each summary a walk reads again from its function: the edit
@@ -794,7 +794,7 @@ remaining contribution keys) serves the stages past the encode point and goes wi
 
 The whole-program steps past the encode point that chose from what every function gives them, and the escape reaches, are steps of
 the session's database: the kind of the walks (`IrWalkMemo`), whose summary of a function is now a type of the step's own (`S`,
-compared by the step's `same`). The edge walks share `IrWalkSummary` as before (`IrStageMemos.walk`); a step reads a summary of its
+compared by the step's `same`). The edge walks share `IrEdges` as before (`IrStageMemos.walk`); a step reads a summary of its
 own (`IrStageMemos.step`), read again only of a function that is not the object it was, and its result holds while none of the
 keys it read changed.
 
@@ -1216,7 +1216,7 @@ Verification and the HashLink backend's steps over the final IR are on the sessi
 - **The runtime ABI's declarations** (objects, interfaces, enums) keep their text while each is the same object
   (`RuntimeAbiTexts`), and a table equal to the last description's is that table, found without building a map.
 - **The plain build's walk and trim are a step** (`HlFunctionQueries.plainReach`, an `IrWalkMemo` whose summary of a function is
-  `IrBodyEdges`), whose names a build takes while no key it read changed: the tables, the entry, each function's role, the summaries
+  `IrEdges`), whose names a build takes while no key it read changed: the tables, the entry, each function's role, the summaries
   and signatures of the functions it reached. A function in blocks names itself in its edges, which then equal only its own.
 - **A walk makes a function's summary the first time a walk reads it** (`IrWalkMemo.summary`), not as it settles: a function no walk
   reached has none, so the walks keep no summaries of unreached functions, and a function given as another object is compared

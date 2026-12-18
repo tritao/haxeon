@@ -5,6 +5,22 @@ If the runtime refuses a patch, the running code stays as it was. A watch sessio
 the module when an edit cannot patch. See [Live editing](../guides/02-live-editing.md) for how to start
 a session and carry state across a reload.
 
+## Host entry points
+
+For a development build, `haxeon run --watch` looks for five functions in the entry file
+before compiling. Declare them at module level or as static methods on the entry class.
+Keep them visible without conditional defines: the host selection parses the entry
+source with no defines set. If any name is missing, the watch relaunches the app instead.
+
+- **Start:** `start(arguments:String):Void` receives the command-line arguments as a JSON array encoded
+  in a string. Put shared initialization here or in a helper: the live host skips `main`.
+- **Run:** `tick():Int` returns nonzero to continue or zero to finish. The host applies patches between
+  ticks and calls `close():Int` for the exit status when the loop ends.
+- **Reload:** the old module calls `saveState():String` and then `close()`; the replacement runs
+  `start` and then `restoreState(state:String):Void`. Return a non-null string (empty is fine).
+  If saving throws or returns null, the host keeps the old revision. A process restart does not
+  transfer this state.
+
 ## What a patch can add
 
 A patch can change a function body and add functions, string constants, classes and interfaces.
@@ -31,10 +47,11 @@ Deleting a function or changing its signature incompatibly can patch after the a
 stored closures that refer to it. A refusal names the affected function and, where available, what
 holds the closure.
 
-An entry class can provide `liveRelease()` to release callbacks before a patch checks for retained
-closures and `liveRebuild()` to rebuild afterward. The rebuild hook also runs after a refused patch.
-A Haxeon UI app releases its retained render tree and handlers, keeps focus, presses and widget state
-by ID, and requests a new frame. Hook exceptions are reported as warnings.
+Two optional static hooks surround **every runtime patch attempt**, even a body edit with no closure
+checks. In `liveRelease():Void`, drop retained handlers and render caches that the app can recreate.
+In `liveRebuild():Void`, reconstruct them from the code now running, or request a fresh frame. This
+runs even after a refused patch, when the old code is still running. A hook exception is a warning;
+it neither cancels the patch nor prevents the other hook from running.
 
 ### Lambda names
 
@@ -91,7 +108,7 @@ Ordinary builds assemble the module from the current source. A build in a warm c
 produces the same module bytes as a cold build with the same inputs. A live session retains build
 history so future patches can apply to the running module.
 
-`haxeon run --watch` uses patchable builds when the entry class has the live host entry points.
+`haxeon run --watch` uses patchable builds for [host entry points](#host-entry-points).
 Use `haxeon run --watch --restart` to rebuild the artifact and relaunch on each edit. If your own
 host applies patches, use `haxeon build --compiler-only --patchable`. A watch session keeps the
 compiler it started with. Restart the session to pick up a compiler change. See the

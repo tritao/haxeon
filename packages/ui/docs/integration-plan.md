@@ -151,7 +151,7 @@ The Haxe framework lives in `src/haxeon/ui/`, its subpackages above the binding 
 root. Its current foundation includes:
 
 - rebuilt `View` trees, one `RenderNode` per visual/interactive identity,
-  scoped keys, duplicate-ID checks, and persistent `State<T>` storage;
+  scoped keys, duplicate-ID checks, and component state kept with its mount;
 - NativeKit pointer, touch, scroll, keyboard, committed-text, IME, and clipboard
   adaptation, with capture/target/bubble routing, pointer capture, hover paths,
   focus traversal, and modal focus restoration;

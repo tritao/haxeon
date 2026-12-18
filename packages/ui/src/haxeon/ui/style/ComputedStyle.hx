@@ -205,7 +205,7 @@ class ComputedStyle {
 				case NumberValue: Hashing.hash((cast property:StyleNumberProperty).readPath.get(this));
 				case ColorValue: Hashing.hash((cast property:StyleColorProperty).readPath.get(this));
 				case IntegerValue: (cast property:StyleIntegerProperty).readPath.get(this);
-				case _: throw 'Inherited property ${property.name} is not a number, a color or an integer';
+				case _: throw new Exception('Inherited property ${property.name} is not a number, a color or an integer');
 			});
 		}
 		// 0 marks the hash as not made yet.
@@ -230,7 +230,7 @@ class ComputedStyle {
 			case IntegerValue:
 				var path = (cast property:StyleIntegerProperty).readPath;
 				path.get(this) == path.get(other);
-			case _: throw 'Inherited property ${property.name} is not a number, a color or an integer';
+			case _: throw new Exception('Inherited property ${property.name} is not a number, a color or an integer');
 		};
 	}
 
@@ -418,34 +418,35 @@ class StyleDiff {
 		for (property in properties) {
 			var probe = property.probe();
 			if (property.record == StyleRecord.Own) {
-				if (probe != null) throw 'Style property ${property.name} is a field of its own';
+				if (probe != null) throw new Exception('Style property ${property.name} is a field of its own');
 				continue;
 			}
-			if (probe == null) throw 'Style property ${property.name} has no probe';
+			if (probe == null) throw new Exception('Style property ${property.name} has no probe');
 			var builder = new StyleBuilder();
 			probe.applyTo(builder, null);
 			var probed = builder.build();
 			if (changedField(property, start, probed) != property.bit)
-				throw 'Style property ${property.name} does not write the field its bit names';
+				throw new Exception('Style property ${property.name} does not write the field its bit names');
 			// What it reads back, written again on the defaults, changes that field the same way.
 			for (read in [property.declarationIn(probed), property.declarationInBuilder(builder)]) {
 				var back = new StyleBuilder();
 				read.applyTo(back, null);
 				if (changedField(property, start, back.build()) != property.bit)
-					throw 'Style property ${property.name} does not read the field it writes';
+					throw new Exception('Style property ${property.name} does not read the field it writes');
 			}
 			if (property.record == StyleRecord.Node) {
-				if ((node & property.bit) != 0) throw 'Style property ${property.name} shares its field';
+				if ((node & property.bit) != 0) throw new Exception('Style property ${property.name} shares its field');
 				node |= property.bit;
 			} else {
-				if ((paint & property.bit) != 0) throw 'Style property ${property.name} shares its field';
+				if ((paint & property.bit) != 0)
+					throw new Exception('Style property ${property.name} shares its field');
 				paint |= property.bit;
 			}
 		}
 		if (node != haxeon.Diff.all<NodeStyle>())
-			throw "Every field of NodeStyle needs its style property";
+			throw new Exception("Every field of NodeStyle needs its style property");
 		if (paint != haxeon.Diff.all<PaintStyle>())
-			throw "Every field of PaintStyle needs its style property";
+			throw new Exception("Every field of PaintStyle needs its style property");
 	}
 
 	/* The fields of `property`'s record that differ between `left` and `right`, as `Diff` bits. */
@@ -527,7 +528,8 @@ class StyleSource {
 				+ source.selector + source.rule + ":" + source.layer;
 			var found = byContent.get(content);
 			if (found == null) {
-				if (known.length >= 0xffff - 2) throw "Styles name more distinct sources than a code can hold";
+				if (known.length >= 0xffff - 2)
+					throw new Exception("Styles name more distinct sources than a code can hold");
 				found = known.length;
 				known.push(source);
 				byContent.set(content, found);
@@ -572,10 +574,10 @@ class StyleInspectionEntry {
 				var axis:Null<LayoutAxis> = cast value;
 				axis == null ? "null" : axis.sizing + "(" + axis.value + ")";
 			case "effects" | "backdropEffects":
-				var effects:EffectChain = cast value;
+				var effects:Null<EffectChain> = cast value;
 				effects == null ? "null" : effects.toString();
 			case "mask":
-				var mask:Mask = cast value;
+				var mask:Null<Mask> = cast value;
 				mask == null ? "null" : mask.toString();
 			default:
 				'$value';

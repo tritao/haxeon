@@ -2,7 +2,9 @@ package build.execution;
 
 import haxe.io.Path;
 import sys.FileSystem;
+#if !haxeon
 import sys.io.File;
+#end
 
 /**
  * Files published whole: written under a name of their own beside the destination and renamed into place, so a concurrent
@@ -26,10 +28,10 @@ class AtomicFile {
 		while (true) {
 			try {
 				if (Sys.systemName() == "Windows" && FileSystem.exists(destination))
-					try FileSystem.deleteFile(destination) catch (_:Dynamic) {}
+					try FileSystem.deleteFile(destination) catch (_:haxe.Exception) {}
 				FileSystem.rename(source, destination);
 				return;
-			} catch (error:Dynamic) {
+			} catch (error:haxe.Exception) {
 				if (Sys.time() >= deadline)
 					throw error;
 			}
@@ -38,19 +40,30 @@ class AtomicFile {
 		}
 	}
 
-	/** Writes `content` to `path` whole, creating its directory; the temporary file is removed when anything fails. */
+	/**
+	 * Writes `content` to `path` whole, creating its directory; the temporary file is removed when anything fails. Haxeon
+	 * writes through `std.fs.Files.writeAtomicText`, which names its own temporary file, so `tag` is for stock Haxe only.
+	 */
 	public static function writeText(path:String, content:String, tag:String = "tmp"):Void {
 		Directories.ensure(Path.directory(path));
+		#if haxeon
+		switch std.fs.Files.writeAtomicText(std.fs.Path.of(path), content) {
+			case Ok():
+			case Err(error):
+				throw new haxe.Exception('cannot write "$path": ${error.describe()}');
+		}
+		#else
 		var temporary = uniqueTemp(path, tag);
 		try {
 			File.saveContent(temporary, content);
 			replaceFile(temporary, path);
-		} catch (error:Dynamic) {
+		} catch (error:haxe.Exception) {
 			try
 				if (FileSystem.exists(temporary))
 					FileSystem.deleteFile(temporary)
-			catch (_:Dynamic) {}
+			catch (_:haxe.Exception) {}
 			throw error;
 		}
+		#end
 	}
 }

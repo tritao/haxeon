@@ -26,7 +26,7 @@ class PropertyBinding {
 	public function new(descriptor:PropertyDescriptor, context:CommandContext,
 			?registry:PropertyEditorRegistry) {
 		if (descriptor == null)
-			throw "Property bindings require a descriptor";
+			throw new Exception("Property bindings require a descriptor");
 		this.descriptor = descriptor;
 		this.context = context == null ? new CommandContext() : context;
 		this.registry = registry == null ? new PropertyEditorRegistry() : registry;
@@ -60,7 +60,7 @@ class PropertyBinding {
 				var commit:PropertyCommitter = descriptor.commit;
 				result = commit(context, value, coalesceKey);
 			}
-				catch (error:Dynamic) {
+				catch (error:Exception) {
 				result = Rejected('$error');
 			}
 			if (result == null) result = Rejected("Property committer returned no result");
@@ -81,7 +81,7 @@ class PropertyBinding {
 		if (!descriptor.recordHistory) {
 			try {
 				descriptor.write(context, value);
-			} catch (error:Dynamic) {
+			} catch (error:Exception) {
 				return report(value,
 					PropertyEditResult.Rejected(error == null ? "Property edit failed" : '$error'));
 			}
@@ -103,7 +103,7 @@ class PropertyBinding {
 			}, value);
 		try {
 			context.document.apply(operation, key);
-		} catch (error:Dynamic) {
+		} catch (error:Exception) {
 			return report(value,
 				PropertyEditResult.Rejected(error == null ? "Property edit failed" : '$error'));
 		}

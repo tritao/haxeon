@@ -71,9 +71,9 @@ properties. Five things in its shape cost more than they should.
    restyles its label; the special case that let only non-framework font sizes reach a label goes with it. Colour
    precedence is the text's own colour, then its override's, then the cascade's.
 4. **Style identities are declared values.** A widget type (`StyleType`) and a class (`StyleClass`) are declared once, as
-   statics of the widget or component that gives them (`Button.WidgetType`, `Button.SecondaryClass`,
+   statics of the widget or component that gives them (`Button.Kind`, `Button.SecondaryClass`,
    `Dialog.BackdropType`), and selectors, targets and identities take only those values: there is no conversion from
-   `String`, so a misspelt name is a compile error. A widget's own type is `WidgetType`, not `Type`, which names the
+   `String`, so a misspelt name is a compile error. A widget's own type is `Kind`, not `Type`, which names the
    standard reflection class. Keys and IDs stay strings: they are data, not declarations. Tags go: no rule selected on
    one, and every tag a widget gave repeated its type or named its family, which a type or a class says as well; matching,
    hashing and the cache compare one list fewer. Naming any static of a class makes that class's static initialisers part

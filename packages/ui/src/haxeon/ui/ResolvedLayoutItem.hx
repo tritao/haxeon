@@ -1,7 +1,18 @@
 package haxeon.ui;
 
-/** Frame-scoped layout, clipping, content, visibility, and transform geometry. */
+/**
+ * Frame-scoped layout, clipping, content, visibility, and transform geometry. A custom painter reads where its node is
+ * through the viewport mappings here (`localToViewport`, `viewportToLocal`, `viewportBounds`, `clippedViewportBounds`),
+ * its own or another node's, and what of it is visible through `visibleLocalBounds`: its list is then kept only while
+ * what it read is the same.
+ */
 class ResolvedLayoutItem {
+	/** While a painter paints, the items it mapped between their node and the viewport. */
+	@:allow(haxeon.ui.core.CustomPaintCache) static var placementReads:Null<Array<ResolvedLayoutItem>> = null;
+
+	/** Set when a painter asks what of its node is visible. */
+	@:allow(haxeon.ui.core.CustomPaintCache) static var visibleBoundsRead:Bool = false;
+
 	/** The node it is the layout of. */
 	public final id:Int;
 	internal final flags:Int;
@@ -31,7 +42,7 @@ class ResolvedLayoutItem {
 	public final baseline:Float;
 
 	/**
-	 * The text it shows instead of its node's, cut with an ellipsis to the width layout gave it (`LayoutNode.truncation`);
+	 * The text it shows instead of its node's, cut with an ellipsis to the width layout gave it (`RenderNode.truncation`);
 	 * null when it shows all of it.
 	 */
 	public final shownText:Null<String>;
@@ -72,7 +83,8 @@ class ResolvedLayoutItem {
 	/** Converts a point from this node's local space into viewport space. */
 	public function localToViewport(point:Point):Point {
 		if (point == null)
-			throw "Local points cannot be null";
+			throw new Exception("Local points cannot be null");
+		readPlacement();
 		var absoluteX = x + point.x, absoluteY = y + point.y;
 		return new Point(transform.transformedX(absoluteX, absoluteY), transform.transformedY(absoluteX, absoluteY));
 	}
@@ -82,8 +94,10 @@ class ResolvedLayoutItem {
 		return transform.isInvertible();
 
 	/** Allocation-free viewportToLocal for callers that checked canMapViewport(). */
-	public inline function viewportToLocalX(viewportX:Float, viewportY:Float):Float
+	public inline function viewportToLocalX(viewportX:Float, viewportY:Float):Float {
+		readPlacement();
 		return transform.inverseTransformedX(viewportX, viewportY) - x;
+	}
 
 	internal inline function viewportToLocalY(viewportX:Float, viewportY:Float):Float
 		return transform.inverseTransformedY(viewportX, viewportY) - y;
@@ -91,7 +105,7 @@ class ResolvedLayoutItem {
 	/** Attempts to convert a viewport point into this node's local space. */
 	public function tryViewportToLocal(point:Point):Null<Point> {
 		if (point == null)
-			throw "Viewport points cannot be null";
+			throw new Exception("Viewport points cannot be null");
 		if (!canMapViewport())
 			return null;
 		return new Point(viewportToLocalX(point.x, point.y), viewportToLocalY(point.x, point.y));
@@ -101,12 +115,13 @@ class ResolvedLayoutItem {
 	public function viewportToLocal(point:Point):Point {
 		var result = tryViewportToLocal(point);
 		if (result == null)
-			throw "Resolved layout transform is not invertible";
+			throw new Exception("Resolved layout transform is not invertible");
 		return result;
 	}
 
 	/** Returns the axis-aligned viewport bounds of this transformed node. */
 	public function viewportBounds():Rect {
+		readPlacement();
 		var farX = x + width, farY = y + height;
 		var topLeftX = transform.transformedX(x, y), topLeftY = transform.transformedY(x, y);
 		var topRightX = transform.transformedX(farX, y), topRightY = transform.transformedY(farX, y);
@@ -132,6 +147,20 @@ class ResolvedLayoutItem {
 
 	/** Conservative visible rectangle in node-local coordinates for custom painters. */
 	public function visibleLocalBounds():Rect {
+		var reads = placementReads;
+		placementReads = null;
+		var result = computeVisibleLocalBounds();
+		placementReads = reads;
+		visibleBoundsRead = true;
+		return result;
+	}
+
+	inline function readPlacement():Void {
+		var reads = placementReads;
+		if (reads != null && reads.indexOf(this) < 0) reads.push(this);
+	}
+
+	function computeVisibleLocalBounds():Rect {
 		var visible = clippedViewportBounds();
 		if (visible.width <= 0.0 || visible.height <= 0.0)
 			return new Rect(0.0, 0.0, 0.0, 0.0);
@@ -163,7 +192,7 @@ class ResolvedLayoutItem {
 	/** Converts a viewport point back to this node's pre-transform layout space. */
 	public function viewportToLayout(x:Float, y:Float):Point {
 		if (!transform.isInvertible())
-			throw "Resolved layout transform is not invertible";
+			throw new Exception("Resolved layout transform is not invertible");
 		return new Point(transform.inverseTransformedX(x, y), transform.inverseTransformedY(x, y));
 	}
 

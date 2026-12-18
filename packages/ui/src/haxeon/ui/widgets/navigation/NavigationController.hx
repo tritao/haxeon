@@ -25,7 +25,7 @@ class NavigationController implements Observable {
 
 	/** A stack of one screen, `root`. Throws without a root. */
 	public function new(root:NavigationEntry) {
-		if (root == null) throw "A navigation controller requires a root entry";
+		if (root == null) throw new Exception("A navigation controller requires a root entry");
 		check(root);
 		entries = [root];
 		revision = 0;
@@ -87,7 +87,7 @@ class NavigationController implements Observable {
 
 	static function check(entry:NavigationEntry):Void {
 		if (entry == null || entry.id == null || entry.id.isEmpty() || entry.build == null)
-			throw "Navigation entries require an id and a builder";
+			throw new Exception("Navigation entries require an id and a builder");
 	}
 }
 

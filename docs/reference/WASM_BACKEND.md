@@ -3,25 +3,31 @@
 ## Executable targets
 
 - `wasm32` stores managed values in WebAssembly linear memory and exports `main` and `memory` by default.
-- `wasm-gc` (also spelled `wasmgc`) uses the engine's WebAssembly GC. It exports `main` and only needs
+- `wasm-gc` uses the engine's WebAssembly GC. It exports `main` and only needs
   linear memory when native bindings require it.
 
-Build either target from your project directory.
+Build either target from your project directory. For an app, enable `web` in `[app].platforms`.
+
+**Counter template:** run `haxeon create . --eject web` once before building. The SDK supplies a page by default,
+but its counter reads `Main.renderedCount` from the module. The compiler reads extra exports only from
+`web/exports.txt` in the project, not the SDK-managed copy. Ejecting supplies that list alongside `web/index.html`.
+When replacing the counter, update both files together.
 
 ```sh
 haxeon build --target wasm32
 haxeon build --target wasm-gc
 ```
 
-For an app with a `web/` runner, serve `build/web/wasm32/` or `build/web/wasm-gc/` over HTTP and open
-its `index.html`. The Wasm GC bundle needs a browser with WebAssembly GC support. See
-[Shipping](../guides/05-shipping.md#the-web) for the bundle layout and native package limits. For a standalone module, provide the imports it
+For an app, serve `build/web/wasm32/` or `build/web/wasm-gc/`
+over HTTP and open its `index.html`; `haxeon run` does not launch a Wasm target. The Wasm GC bundle needs a
+browser with WebAssembly GC support. See [Shipping](../guides/05-shipping.md#the-web) for bundle contents
+and when native packages need Emscripten. For a standalone module, provide the imports it
 requires and call its exported `main`. The [Haxe migration example](../coming-from/haxe.md) shows a module
 run from Node.
 
 Use `--build-mode release` to omit development patch metadata from a distributed build.
 Both targets define `wasm` for conditional compilation. Wasm32 also defines `wasm32` and
-Wasm GC defines `wasmgc`.
+Wasm GC defines `wasmgc`. Use `wasm-gc`, with the hyphen, for the project target.
 
 Both targets support objects and inheritance, enums, arrays, maps, iterators, closures, dynamic values,
 strings, bytes and exceptions. Unsupported operations and native signatures produce a compile error.

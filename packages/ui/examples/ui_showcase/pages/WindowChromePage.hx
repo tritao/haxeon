@@ -3,12 +3,12 @@ package pages;
 import UiExplorer;
 import haxeon.ui.LayoutAxis;
 import haxeon.ui.LayoutStyle;
-import haxeon.ui.widgets.KeyedView;
+import haxeon.ui.widgets.Keyed;
 import haxeon.ui.widgets.layout.Row;
 
 /** Explains and launches the interactive multi-window custom chrome demo. */
 class WindowChromePage {
-	public static function build(explorer:UiExplorer, items:Array<KeyedView>):Void {
+	public static function build(explorer:UiExplorer, items:Array<Keyed>):Void {
 		explorer.pageHeading(items, "Custom window chrome",
 			"Compose a borderless native window from ordinary Haxe UI views and explicit hit-test regions.");
 
@@ -16,8 +16,8 @@ class WindowChromePage {
 			[explorer.keyed("heading", explorer.heading("Open a real second window")),
 			explorer.keyed("description",
 			explorer.caption("The demo window is created by NativeKit, rendered by the UI framework, and routed through the same event pump as this explorer.")),
-			explorer.keyed("actions", new Row("window-chrome-actions",
-			[explorer.keyed("open", explorer.button("Open Window Chrome Demo", "open-window-chrome",
+			explorer.keyed("actions",
+			new Row([explorer.keyed("open", explorer.button("Open Window Chrome Demo", "open-window-chrome",
 			() -> {
 				explorer.openWindowChromeDemo();
 			})),
@@ -30,7 +30,7 @@ class WindowChromePage {
 			direction = LayoutDirection.LeftToRight,
 			childGap = 14.0
 		};
-		items.push(explorer.keyed("window-chrome-regions", new Row("window-chrome-regions", [
+		items.push(explorer.keyed("window-chrome-regions", new Row([
 			explorer.keyed("drag", explorer.panel("drag-region", [
 				explorer.keyed("title", explorer.heading("Drag region")),
 				explorer.keyed("copy",

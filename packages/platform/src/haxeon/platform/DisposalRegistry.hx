@@ -36,19 +36,17 @@ class DisposalRegistry {
 
 	/** Runs every registered release, latest first; one that throws stays registered, and the first error is rethrown. */
 	public function releaseAll():Void {
-		var failure:Dynamic = null, failed = false;
+		var failure:Null<Exception> = null;
 		var current = tail;
 		while (current != null) {
 			var previous = current.prev;
-			try current.release() catch (error:Dynamic) {
-				if (!failed) {
-					failed = true;
+			try current.release() catch (error:Exception) {
+				if (failure == null)
 					failure = error;
-				}
 			}
 			current = previous;
 		}
-		if (failed) throw failure;
+		if (failure != null) throw failure;
 	}
 
 	/** How many registrations are still held. */

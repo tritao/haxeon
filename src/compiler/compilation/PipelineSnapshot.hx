@@ -2,11 +2,11 @@ package compiler.compilation;
 
 import compiler.compilation.BackendSession.BackendAssemblyResult;
 import compiler.core.InternalError;
-import compiler.ir.codec.CanonicalIrCodec;
-import compiler.ir.codec.IrFunctionStateEquality;
 import compiler.ir.Ir.IrProgram;
 import compiler.ir.IrDeclarationEquality;
 import compiler.ir.IrFunction;
+import compiler.ir.codec.CanonicalIrCodec;
+import compiler.ir.codec.IrFunctionStateEquality;
 import compiler.ir.pipeline.ProgramFacts;
 import compiler.ir.pipeline.TargetProfile;
 import haxe.io.Bytes;
@@ -222,30 +222,36 @@ class PipelineSnapshot {
 		return "length";
 	}
 
-	static function count(functions:Array<IrFunction>, name:String):Int {
-		var total = 0;
-		for (fn in functions)
-			if (fn.name == name)
-				total++;
-		return total;
+	/** How many of `functions` have each name, by its number (`IrSymbol.functionKey`). */
+	static function listings(functions:Array<IrFunction>):Map<Int, Int> {
+		var listed:Map<Int, Int> = [];
+		for (fn in functions) {
+			var key = fn.symbol.functionKey();
+			listed.set(key, (listed.get(key) ?? 0) + 1);
+		}
+		return listed;
+	}
+
+	/** The names of the first few of `functions` whose name's number `matches`. */
+	static function firstNames(functions:Array<IrFunction>, matches:Int->Bool):String {
+		var names:Array<String> = [];
+		for (fn in functions) {
+			if (names.length == 3)
+				break;
+			if (matches(fn.symbol.functionKey()) && names.indexOf(fn.name) < 0)
+				names.push(fn.name);
+		}
+		return names.join(", ");
 	}
 
 	static function differingFunction(previous:Array<IrFunction>, next:Array<IrFunction>):Null<String> {
 		if (previous.length != next.length) {
-			var before:Map<String, Bool> = [for (fn in previous) fn.name => true],
-				after:Map<String, Bool> = [for (fn in next) fn.name => true];
-			var removed = [for (fn in previous) if (!after.exists(fn.name)) fn.name],
-				added = [for (fn in next) if (!before.exists(fn.name)) fn.name];
-			var repeated:Array<String> = [], seen:Map<String, Bool> = [];
-			for (fn in previous.concat(next)) {
-				if (seen.exists(fn.name) && repeated.indexOf(fn.name) < 0
-					&& (count(previous, fn.name) > 1 || count(next, fn.name) > 1))
-					repeated.push(fn.name);
-				seen.set(fn.name, true);
-			}
-			return "count " + previous.length + " -> " + next.length + " (removed: " + removed.slice(0,
-				3).join(", ") + "; added: "
-				+ added.slice(0, 3).join(", ") + "; listed twice: " + repeated.slice(0, 3).join(", ") + ")";
+			var before = listings(previous), after = listings(next);
+			return "count " + previous.length + " -> " + next.length + " (removed: "
+				+ firstNames(previous, key -> !after.exists(key)) + "; added: "
+				+ firstNames(next, key -> !before.exists(key)) + "; listed twice: "
+				+ firstNames(previous.concat(next),
+				key -> (before.get(key) ?? 0) > 1 || (after.get(key) ?? 0) > 1) + ")";
 		}
 		for (index in 0...previous.length)
 			if (!IrFunctionStateEquality.same(previous[index], next[index]))

@@ -47,6 +47,10 @@ function create(path:Path, content:Bytes):Result<Void, FileError>
 function writeAtomic(path:Path, content:Bytes):Result<Void, FileError>
 	return Operations.writeAtomic(null, path, content);
 
+/** Replaces the file `path` with `text` as UTF-8 in one step, as `writeAtomic` does. */
+function writeAtomicText(path:Path, text:String):Result<Void, FileError>
+	return Operations.writeAtomic(null, path, Bytes.ofString(text));
+
 /** What is at `path`, following a symbolic link to what it points to. */
 function metadata(path:Path):Result<Metadata, FileError>
 	return Operations.metadata(null, path, true);
@@ -148,3 +152,20 @@ function rename(path:Path, target:Path):Result<Void, FileError>
 /** Copies the bytes of the file `path` to the file `target`, creating it or replacing what it held. */
 function copy(path:Path, target:Path):Result<Void, FileError>
 	return Operations.copy(null, path, target);
+
+/**
+ * Everything beneath the directory `path`, at any depth, each named relative to `path` (`a/b.txt`): a directory comes
+ * before its entries, otherwise in no particular order. A symbolic link is listed but not followed. When `enter` is
+ * given it is asked, with the directory's full path, before each directory is descended into; `false` lists the
+ * directory but not what it holds.
+ */
+function walk(path:Path, ?enter:Path->Bool):Result<Array<Entry>, FileError>
+	return Operations.walk(null, path, enter);
+
+/**
+ * Copies the directory `path` and everything beneath it to `target`, creating `target` and its directories and
+ * replacing files already there. `NotADirectory` when `path` is not a directory; a symbolic link is copied as the file
+ * it points to, and `Unsupported` when it points to anything else or the tree holds a device, pipe or socket.
+ */
+function copyTree(path:Path, target:Path):Result<Void, FileError>
+	return Operations.copyTree(null, path, target);

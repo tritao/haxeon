@@ -119,12 +119,12 @@ class AudioBank implements Disposable {
 	/** Unloads every registered entry. */
 	public function clear():Void {
 		ensureLive();
-		var failure:Dynamic = null;
+		var failure:Null<Exception> = null;
 		var entry = entries.pop();
 		while (entry != null) {
 			try {
 				entry.dispose();
-			} catch (error:Dynamic) {
+			} catch (error:Exception) {
 				if (failure == null)
 					failure = error;
 			}
@@ -138,12 +138,12 @@ class AudioBank implements Disposable {
 	public function dispose():Void {
 		if (disposed)
 			return;
-		var failure:Dynamic = null;
+		var failure:Null<Exception> = null;
 		var entry = entries.pop();
 		while (entry != null) {
 			try {
 				entry.dispose();
-			} catch (error:Dynamic) {
+			} catch (error:Exception) {
 				if (failure == null)
 					failure = error;
 			}

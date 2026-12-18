@@ -1,6 +1,7 @@
 package haxeon.ui.widgets.text;
 
 import haxeon.platform.input.TextEdit;
+import haxeon.ui.core.NodeId;
 import haxeon.ui.TextLayout.TextPosition;
 import haxeon.ui.TextLayout.TextRangeRect;
 import haxeon.editor.TextDocument;
@@ -217,7 +218,7 @@ class TextEditorState implements SemanticsValueSource implements Disposable {
 	public function new(fonts:FontCollection, text:String, ?textStyle:TextStyle,
 			?paragraphStyle:ParagraphStyle, ?document:TextDocument) {
 		if (fonts == null || fonts.isDisposed())
-			throw "Text editor requires a live font collection";
+			throw new Exception("Text editor requires a live font collection");
 		var initialText = text == null ? "" : text;
 		sharedDocument = document;
 		offsets = document == null ? new TextDocumentBuffer(initialText) : document.storage();
@@ -323,7 +324,7 @@ class TextEditorState implements SemanticsValueSource implements Disposable {
 
 	internal function syncDocument(document:TextDocument, ?deferHistoryClear:Bool = false):Bool {
 		if (document == null)
-			throw "Text editor document cannot be null";
+			throw new Exception("Text editor document cannot be null");
 		sharedDocument = document;
 		return syncBuffer(document.storage(), document.revision, deferHistoryClear);
 	}
@@ -346,8 +347,8 @@ class TextEditorState implements SemanticsValueSource implements Disposable {
 			setSelection(caret, caret);
 			clearComposition();
 		} else {
-			setSelection(clamp(selectionStart, 0, offsets.codepointCount),
-				clamp(selectionEnd, 0, offsets.codepointCount));
+			setSelection(selectionStart.clamp(0, offsets.codepointCount),
+				selectionEnd.clamp(0, offsets.codepointCount));
 			clearComposition();
 		}
 		if (sameDocument)
@@ -405,7 +406,7 @@ class TextEditorState implements SemanticsValueSource implements Disposable {
 	public function updateStyle(nextTextStyle:TextStyle, nextParagraphStyle:ParagraphStyle):Bool {
 		ensureLive();
 		if (nextTextStyle == null || nextParagraphStyle == null)
-			throw "Text editor styles cannot be null";
+			throw new Exception("Text editor styles cannot be null");
 		var changed = textStyle.font != nextTextStyle.font || textStyle.fontSize != nextTextStyle.fontSize
 			|| textStyle.letterSpacing != nextTextStyle.letterSpacing || paragraphStyle.wrap != nextParagraphStyle.wrap
 			|| paragraphStyle.alignment != nextParagraphStyle.alignment || paragraphStyle.lineHeight
@@ -435,8 +436,8 @@ class TextEditorState implements SemanticsValueSource implements Disposable {
 			kind:TextEditorHistoryKind = TextEditorHistoryKind.Generic):Bool {
 		ensureLive();
 		var count = offsets.codepointCount;
-		var first = clamp(start, 0, count);
-		var last = clamp(end, 0, count);
+		var first = start.clamp(0, count);
+		var last = end.clamp(0, count);
 		if (last < first) {
 			var swap = first;
 			first = last;
@@ -455,8 +456,8 @@ class TextEditorState implements SemanticsValueSource implements Disposable {
 		var historyBefore = new TextSelection(selectionAnchor, selectionFocus, selectionAnchorAffinity,
 			selectionFocusAffinity);
 		var count = offsets.codepointCount;
-		var first = clamp(transaction.replacementStart, 0, count);
-		var last = clamp(transaction.replacementEnd, 0, count);
+		var first = (transaction.replacementStart:Int).clamp(0, count);
+		var last = (transaction.replacementEnd:Int).clamp(0, count);
 		if (last < first) {
 			var swap = first;
 			first = last;
@@ -625,7 +626,7 @@ class TextEditorState implements SemanticsValueSource implements Disposable {
 	/** Imports an external anchored selection only when its logical value differs. */
 	public function setAnchoredSelection(value:TextSelection, ?deferHistoryBreak:Bool = false):Bool {
 		ensureLive();
-		if (value == null) throw "Anchored selection is required";
+		if (value == null) throw new Exception("Anchored selection is required");
 		if (value.anchor == selectionAnchor && value.focus == selectionFocus
 			&& value.anchorAffinity == selectionAnchorAffinity && value.focusAffinity == selectionFocusAffinity)
 			return false;
@@ -639,8 +640,8 @@ class TextEditorState implements SemanticsValueSource implements Disposable {
 	public function setSelection(start:Int, end:Int, ?focusAffinity:Int = 0):Bool {
 		ensureLive();
 		var count = offsets.codepointCount;
-		var first = clamp(start, 0, count);
-		var last = clamp(end, 0, count);
+		var first = start.clamp(0, count);
+		var last = end.clamp(0, count);
 		if (first > last) {
 			var swap = first;
 			first = last;
@@ -671,7 +672,7 @@ class TextEditorState implements SemanticsValueSource implements Disposable {
 			case nativekit.ffi.NativeKitTypes.TextEditHistoryKind.Autocorrect: TextEditorHistoryKind.Autocorrect;
 			case nativekit.ffi.NativeKitTypes.TextEditHistoryKind.Composition: TextEditorHistoryKind.Composition;
 			case nativekit.ffi.NativeKitTypes.TextEditHistoryKind.Generic: TextEditorHistoryKind.Generic;
-			default: throw "Invalid native text edit history kind";
+			default: throw new Exception("Invalid native text edit history kind");
 		};
 	}
 
@@ -700,8 +701,7 @@ class TextEditorState implements SemanticsValueSource implements Disposable {
 		ensureLive();
 		breakHistoryGroup(deferHistoryBreak);
 		resetVerticalNavigation();
-		var next = clamp(layout.alignGrapheme(clamp(offset, 0, offsets.codepointCount)),
-			0, offsets.codepointCount);
+		var next = (layout.alignGrapheme(offset.clamp(0, offsets.codepointCount))).clamp(0, offsets.codepointCount);
 		var previousFocusLayoutOffset = selectionFocusLayoutOffset;
 		var previousAnchorLayoutOffset = selectionAnchorLayoutOffset;
 		var previousAnchorAffinity = selectionAnchorAffinity;
@@ -876,7 +876,7 @@ class TextEditorState implements SemanticsValueSource implements Disposable {
 		if (paragraphStyle.wrap != TextWrap.None || viewportWidth <= 0.0)
 			return false;
 		var maximum = (layout.measure().width - viewportWidth).max(0.0);
-		var next = clampFloat(scrollOffsetX + delta, 0.0, maximum);
+		var next = (scrollOffsetX + delta).clamp(0.0, maximum);
 		if (next == scrollOffsetX)
 			return false;
 		scrollOffsetX = next;
@@ -890,7 +890,7 @@ class TextEditorState implements SemanticsValueSource implements Disposable {
 		if (viewportHeight <= 0.0)
 			return false;
 		var maximum = (layout.measure().height - viewportHeight).max(0.0);
-		var next = clampFloat(scrollOffsetY + delta, 0.0, maximum);
+		var next = (scrollOffsetY + delta).clamp(0.0, maximum);
 		if (next == scrollOffsetY)
 			return false;
 		scrollOffsetY = next;
@@ -969,7 +969,7 @@ class TextEditorState implements SemanticsValueSource implements Disposable {
 		else if (bottom > next + height)
 			next = bottom - height;
 		var maximum = (contentHeight - height).max(0.0);
-		next = clampFloat(next, 0.0, maximum);
+		next = next.clamp(0.0, maximum);
 		if (next == scrollOffsetY)
 			return false;
 		scrollOffsetY = next;
@@ -1016,7 +1016,7 @@ class TextEditorState implements SemanticsValueSource implements Disposable {
 	/** Deletes a selection or one shaped word as a single edit. */
 	public function deleteWord(direction:Int, macStyle:Bool = false):Bool {
 		ensureLive();
-		if (direction != -1 && direction != 1) throw "Word deletion direction must be -1 or 1";
+		if (direction != -1 && direction != 1) throw new Exception("Word deletion direction must be -1 or 1");
 		if (selectionStart != selectionEnd) return replace(selectionStart, selectionEnd, "");
 		var other = layout.moveWord(selectionFocus, direction, macStyle);
 		return replace(other.min(selectionFocus),
@@ -1230,19 +1230,19 @@ class TextEditorState implements SemanticsValueSource implements Disposable {
 	function clampScrollOffset():Void {
 		if (viewportHeight > 0.0) {
 			var maximumY = (layout.measure().height - viewportHeight).max(0.0);
-			scrollOffsetY = clampFloat(scrollOffsetY, 0.0, maximumY);
+			scrollOffsetY = scrollOffsetY.clamp(0.0, maximumY);
 		}
 		if (paragraphStyle.wrap != TextWrap.None) {
 			scrollOffsetX = 0.0;
 		} else if (viewportWidth > 0.0) {
 			var maximumX = (layout.measure().width - viewportWidth).max(0.0);
-			scrollOffsetX = clampFloat(scrollOffsetX, 0.0, maximumX);
+			scrollOffsetX = scrollOffsetX.clamp(0.0, maximumX);
 		}
 	}
 
 	function ensureLive():Void {
 		if (disposed)
-			throw "Text editor state has been disposed";
+			throw new Exception("Text editor state has been disposed");
 	}
 
 	static inline function finite(value:Float):Bool
@@ -1304,14 +1304,8 @@ class TextEditorState implements SemanticsValueSource implements Disposable {
 		return semanticsRevision;
 	}
 
-	static inline function clamp(value:Int, minimum:Int, maximum:Int):Int
-		return value < minimum ? minimum : value > maximum ? maximum : value;
-
 	static inline function absolute(value:Float):Float
 		return value < 0.0 ? -value : value;
-
-	static inline function clampFloat(value:Float, minimum:Float, maximum:Float):Float
-		return value < minimum ? minimum : value > maximum ? maximum : value;
 }
 
 private class FieldHistoryEdit {
@@ -1351,7 +1345,7 @@ class TextSelection {
 
 	/** A selection from `anchor` to `focus`. */
 	public function new(anchor:Int, focus:Int, anchorAffinity:Int = 0, focusAffinity:Int = 0) {
-		if (anchor < 0 || focus < 0) throw "Selection offsets must be non-negative";
+		if (anchor < 0 || focus < 0) throw new Exception("Selection offsets must be non-negative");
 		this.anchor = anchor;
 		this.focus = focus;
 		this.anchorAffinity = anchorAffinity;
@@ -1395,8 +1389,8 @@ enum TextEditorHistoryKind {
 
 /** Frame-local text and IME state exposed by an active TextField. */
 class TextEditorDiagnostics {
-	/** The field's key. */
-	public final key:String;
+	/** The field's node. */
+	public final id:NodeId;
 	/** The field's accessible name. */
 	public final label:String;
 	/** Whether the field has focus. */
@@ -1421,11 +1415,11 @@ class TextEditorDiagnostics {
 	public final platformActive:Bool;
 
 	/** A snapshot of a field's editing state. */
-	public function new(key:String, label:String, focused:Bool, selectionStart:Int,
+	public function new(id:NodeId, label:String, focused:Bool, selectionStart:Int,
 			selectionEnd:Int, caretOffset:Int, compositionStart:Int, compositionEnd:Int,
 			compositionText:String, caretRect:Null<Rect>, platformSupported:Bool,
 			platformActive:Bool) {
-		this.key = key;
+		this.id = id;
 		this.label = label;
 		this.focused = focused;
 		this.selectionStart = selectionStart;

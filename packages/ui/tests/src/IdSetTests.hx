@@ -1,4 +1,4 @@
-import haxeon.ui.core.WidgetId;
+import haxeon.ui.core.NodeId;
 import std.test.Expect;
 
 /**

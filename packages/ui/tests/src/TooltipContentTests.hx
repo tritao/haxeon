@@ -2,7 +2,6 @@ import haxeon.platform.Runtime;
 import haxeon.ui.FontCollection;
 import haxeon.ui.LayoutAxis;
 import haxeon.ui.LayoutFrame;
-import haxeon.ui.LayoutNode;
 import haxeon.ui.LayoutStyle;
 import haxeon.ui.ResolvedLayoutItem;
 import haxeon.ui.animation.Animation;
@@ -14,24 +13,25 @@ import haxeon.ui.core.UiContext;
 import haxeon.ui.core.View;
 import haxeon.ui.core.ViewRoot;
 import haxeon.ui.host.UiHostRuntime.UiHostFrameState;
-import haxeon.ui.widgets.KeyedView;
+import haxeon.ui.widgets.Keyed;
 import haxeon.ui.widgets.controls.Button;
 import haxeon.ui.widgets.layout.Column;
 import haxeon.ui.widgets.overlays.Tooltip;
 import haxeon.ui.widgets.text.Text;
 import std.reactive.Signal;
 
-/** A box whose root writes its resolved width into a State its build read, so the next frame runs its scope again. */
+/** A box whose root writes its resolved width into a signal its build read, so the next frame runs its scope again. */
 class WidthBox implements View {
-	public function new() {}
+	final width:Signal<Float>;
 
-	public function body(context:BuildContext):ViewRoot {
-		var width = context.state(context.id("box-width"), -1.0);
+	public function new(width:Signal<Float>) this.width = width;
+
+	public function build(context:BuildContext):ViewRoot {
 		var style = new LayoutStyle {width = LayoutAxis.stretch(), height = LayoutAxis.fixed(20)};
-		var root = new RenderNode(context.id("box"), LayoutVisualKind.Box, style);
+		var root = context.createNode(context.rootId("box"), LayoutVisualKind.Box, style);
 		root.add(new Text("width " + width.value).build(context));
 		root.onResolved(geometry -> {
-			if (width.value != geometry.width) width.update(geometry.width);
+			if (width.value != geometry.width) width.value = geometry.width;
 		});
 		return root;
 	}
@@ -63,7 +63,7 @@ class TooltipContentTests {
 	static function hints(root:RenderNode):Int {
 		var count = 0;
 		root.walk(node -> {
-			if (node.layout.text == "Hint") count++;
+			if (node.text == "Hint") count++;
 		});
 		return count;
 	}
@@ -99,28 +99,28 @@ class TooltipContentTests {
 	/**
 	 * A TrackedScope that runs again alone (no root build) builds its positioned tooltip in its anchor again. The overlay
 	 * host must lift it in the place of the one it lifted before, or the next submit has two nodes with one ID.
-	 * `mode`: "signal" reruns for a signal written between frames, "feedback" for a State written in onResolved,
+	 * `mode`: "signal" reruns for a signal written between frames, "feedback" for one written in onResolved,
 	 * "content" makes the scope the host's content itself, so its rerun replaces the overlay's root.
 	 */
 	static function checkScopedTooltip(ui:UiContext, frame:LayoutFrame, mode:String):Void {
-		var bump = new Signal<Int>(0);
+		var bump = new Signal<Int>(0), width = new Signal<Float>(-1.0);
 		var bodyRuns = 0, viewBuilds = 0;
 		function content():View {
 			bump.value;
 			bodyRuns++;
-			var tip = new Tooltip("scoped-tip", new Button("Anchor", null, () -> {}, "scoped-anchor"),
+			var tip = new Tooltip(new Button("Anchor", null, () -> {}),
 				new Text("Hint"), placement: TooltipPlacement.Above, fillAnchor: true);
-			return mode == "feedback" ? new Column("scoped", [
-				new KeyedView("box", new WidthBox()),
-				new KeyedView("tip", tip)
-			]) : new Column("scoped", [new KeyedView("tip", tip)]);
+			return mode == "feedback" ? new Column([
+				new Keyed("box", new WidthBox(width)),
+				new Keyed("tip", tip)
+			]) : new Column([new Keyed("tip", tip)]);
 		}
 		var scope = new TrackedScope("scoped-" + mode, content);
 		var view = function():View {
 			viewBuilds++;
-			return new TooltipOverlayHost(mode == "content" ? scope : new Column("host", [
-				new KeyedView("outside", new Text("Outside")),
-				new KeyedView("scope", scope)
+			return new TooltipOverlayHost(mode == "content" ? scope : new Column([
+				new Keyed("outside", new Text("Outside")),
+				new Keyed("scope", scope)
 			]));
 		};
 		var key = "scoped-tooltip-" + mode;
@@ -151,7 +151,7 @@ class TooltipContentTests {
 		var frame = new LayoutFrame(256.0, 192.0);
 
 		// Inline tooltip: the node exists while hidden, with no content.
-		var inlineTip = new Tooltip("inline", new Button("Anchor"), new Text("Hint"));
+		var inlineTip = new Tooltip(new Button("Anchor"), new Text("Hint"));
 		var root = ui.submit(inlineTip, frame);
 		check(root.children.length == 2, "an inline tooltip is an anchor and a tooltip node");
 		check(!visible(root.children[1]), "the inline tooltip starts hidden");
@@ -169,11 +169,11 @@ class TooltipContentTests {
 
 		// An inline tooltip overlapping the previous row must not trap hover or clicks.
 		var clicks = 0;
-		var target = new Tooltip("previous", new Button("Previous", null, () -> clicks++), new Text("Previous hint"));
-		var source = new Tooltip("overlap", new Button("Next"), new Text("Hint"));
-		var pair = new haxeon.ui.widgets.layout.Column("pair", [
-			new haxeon.ui.widgets.KeyedView("target", target),
-			new haxeon.ui.widgets.KeyedView("source", source)
+		var target = new Tooltip(new Button("Previous", null, () -> clicks++), new Text("Previous hint"));
+		var source = new Tooltip(new Button("Next"), new Text("Hint"));
+		var pair = new haxeon.ui.widgets.layout.Column([
+			new haxeon.ui.widgets.Keyed("target", target),
+			new haxeon.ui.widgets.Keyed("source", source)
 		]);
 		root = ui.submit(pair, frame);
 		var sourceBounds = root.children[1].children[0].globalBounds();
@@ -203,7 +203,7 @@ class TooltipContentTests {
 
 		// Side-placed tooltip: shown after its hover delay, placed inside the viewport.
 		for (placement in [TooltipPlacement.Below, TooltipPlacement.Above, TooltipPlacement.Right]) {
-			var side = new Tooltip("side-" + placement, new Button("Anchor"), new Text("Hint"),
+			var side = new Tooltip(new Button("Anchor"), new Text("Hint"),
 				placement:, delaySeconds: 0.5);
 			root = ui.submit(side, frame);
 			check(hints(root) == 0, "a hidden " + placement + " tooltip built its content");
@@ -238,7 +238,7 @@ class TooltipContentTests {
 			root = ui.submit(side, frame);
 			check(hints(root) == 0, "the tooltip stayed visible after keyboard focus left");
 		}
-		var suppressed = new Tooltip("suppressed", new Button("Anchor"), new Text("Hint"),
+		var suppressed = new Tooltip(new Button("Anchor"), new Text("Hint"),
 			placement: TooltipPlacement.Right, showWhen: () -> false);
 		root = ui.submit(suppressed, frame);
 		anchor = cast root.children[0].resolved;

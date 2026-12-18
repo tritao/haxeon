@@ -1,9 +1,10 @@
 package components;
 
 import haxeon.ui.core.BuildContext;
+import haxeon.ui.core.Component;
 import haxeon.ui.core.Shared;
-import haxeon.ui.core.ValueView;
 import haxeon.ui.core.ViewRoot;
+import haxeon.ui.style.StyleType;
 
 /** The explorer's live readings a caption can show (ExplorerState.live). */
 enum LiveReading {
@@ -18,7 +19,9 @@ enum LiveReading {
  * A caption showing one of the explorer's live readings: a component of its own, so a new sample (UiExplorer.
  * sampleLiveReadings) builds it again and not the page it is on, which is built by the explorer's root.
  */
-struct LiveCaption implements ValueView {
+struct LiveCaption implements Component implements Equatable {
+	public static final Kind = new StyleType("live-caption");
+
 	final explorer:Shared<UiExplorer>;
 	final reading:LiveReading;
 
@@ -27,8 +30,8 @@ struct LiveCaption implements ValueView {
 		this.reading = reading;
 	}
 
-	public function scopeKey():Null<String>
-		return "live-caption";
+	public function kind():StyleType
+		return Kind;
 
 	public function body(context:BuildContext):ViewRoot {
 		var live = explorer.value.state.live;

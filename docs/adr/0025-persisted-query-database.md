@@ -181,12 +181,12 @@ and none survives a restart:
 
 - `QuerySummary`: key sets in the database, not persisted;
 - `IrContributionMemo`: per function version, in memory;
-- `IrWalkMemo`: the walk's edges (`IrBodyEdges`), per function version, in memory;
+- `IrWalkMemo`: the walk's edges (`IrEdges`), per function version, in memory;
 - `ModuleFunctionEdges`: retention entries and helper edges, per module, in memory;
 - `DeclarationPrints`' canonical contributions;
 - `ProgramPurity`'s dependency edges.
 
-So a restart makes every contribution again, decoding every stored body to do so (`typeMentions`, `IrBodyEdges.of`). The
+So a restart makes every contribution again, decoding every stored body to do so (`typeMentions`, `IrEdges.of`). The
 rule:
 
 - **A contribution is the value of a persisted computed kind, keyed by its unit** (a function by its key, a module, a

@@ -24,8 +24,9 @@ class MeshSurface extends GraphicsSurface {
 	 */
 	public function setView(modelView:Array<Float>, verticalFieldOfView:Float, nearPlane:Float, farPlane:Float):Void {
 		if (isDisposed())
-			throw "meshSurface.setView requires a live surface";
-		CanvasResult.check(NativeKitCanvas.nkcanvas_mesh_surface_set_view(nativeHandle(), modelView, verticalFieldOfView, nearPlane,
+			throw new Exception("meshSurface.setView requires a live surface");
+		CanvasResult.check(NativeKitCanvas.nkcanvas_mesh_surface_set_view(nativeHandle(), modelView,
+			verticalFieldOfView, nearPlane,
 			farPlane), "meshSurface.setView");
 	}
 }

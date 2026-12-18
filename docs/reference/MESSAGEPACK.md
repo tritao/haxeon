@@ -99,8 +99,8 @@ from the constructor name string to its array of arguments. Integer keys
 identify the original numbered shapes. Each declaration uses a single key
 mode. If any member has an ID, every member must have a positive, unique ID.
 Unknown record keys are skipped in either mode. Missing integers, floats, and booleans receive `0`, `0.0`, and
-`false`; missing strings receive their existing empty-string default, nullable
-values receive `null`, and missing arrays and maps receive empty collections.
+`false`; missing strings and `Bytes` are empty, nullable values receive `null`,
+and missing arrays and maps receive empty collections.
 A missing non-null record or enum fails the decode with `Malformed`, unless the field has a supported
 initializer. Supported field initializers are literals, `null`, enum
 constructors, and simple array/map literals; the generated decoder evaluates
@@ -111,10 +111,15 @@ initializer expressions are rejected by the compiler. Recursive record schemas
 are rejected because the value codec does not represent object identity or
 cycles.
 
+On HashLink, decoding a record with a required scalar abstract field such as
+`abstract Distance(Float) from Float to Float {}` can throw `NullAccess` before
+reading the field, even if present. This affects both MessagePack and JsonWire.
+Use `Float` in the wire record and convert to `Distance` after decoding.
+
 `Map<String, T>` and `Map<Int, T>` are also supported for the same value
 profile. String keys are encoded as UTF-8 and ordered by lexicographic
 comparison of those UTF-8 bytes; integer keys are encoded and sorted
-numerically. `Map<Enum, T>` is supported when every enum constructor is nullary
+numerically. `Map<Enum, T>` is supported when the enum is non-generic, every constructor is nullary
 and its codec is inferred along with the map. Enum keys use constructor names
 or explicit IDs, ordered by UTF-8 bytes or numeric ID, respectively. All three map forms produce
 deterministic output, while missing map fields receive an empty map.

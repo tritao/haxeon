@@ -48,7 +48,7 @@ class SettingsStore implements Observable {
 	/** A store over `registry`, loading `file` when given. */
 	public function new(registry:SettingsRegistry, ?file:String) {
 		if (registry == null)
-			throw "Settings stores require a registry";
+			throw new Exception("Settings stores require a registry");
 		this.registry = registry;
 		this.file = file;
 		revision = 0;
@@ -94,28 +94,28 @@ class SettingsStore implements Observable {
 	public function getBool(path:String):Bool
 		return switch (get(path)) {
 			case Bool(value): value;
-			default: throw 'Setting "$path" is not a Bool';
+			default: throw new Exception('Setting "$path" is not a Bool');
 		};
 
 	/** An Int setting's value. Throws when the setting is not an Int. */
 	public function getInt(path:String):Int
 		return switch (get(path)) {
 			case Int(value): value;
-			default: throw 'Setting "$path" is not an Int';
+			default: throw new Exception('Setting "$path" is not an Int');
 		};
 
 	/** A Float setting's value. Throws when the setting is not a Float. */
 	public function getFloat(path:String):Float
 		return switch (get(path)) {
 			case Float(value): value;
-			default: throw 'Setting "$path" is not a Float';
+			default: throw new Exception('Setting "$path" is not a Float');
 		};
 
 	/** The text of a Text setting or the option key of an Enum setting. */
 	public function getString(path:String):String
 		return switch (get(path)) {
 			case Text(value) | Enum(value): value;
-			default: throw 'Setting "$path" is not Text or Enum';
+			default: throw new Exception('Setting "$path" is not Text or Enum');
 		};
 
 	/** Stores the value and returns null, or returns why it was refused and leaves the setting alone. */
@@ -169,7 +169,7 @@ class SettingsStore implements Observable {
 	 */
 	public function onChanged(prefix:String, @:escaping listener:String->Void):Void->Void {
 		if (listener == null)
-			throw "Settings listeners cannot be null";
+			throw new Exception("Settings listeners cannot be null");
 		var entry = new SettingsListener(prefix == null ? "" : prefix, listener);
 		listeners.push(entry);
 		return () -> listeners.remove(entry);
@@ -182,7 +182,7 @@ class SettingsStore implements Observable {
 	/** Saves application state under the key; null (or a JSON `Null`) removes it. Listeners are not told. */
 	public function setState(key:String, value:Null<JsonValue>):Void {
 		if (key == null || key.isEmpty())
-			throw "State keys cannot be empty";
+			throw new Exception("State keys cannot be empty");
 		if (value == null || value.match(JsonValue.Null))
 			state.remove(key);
 		else
@@ -197,7 +197,7 @@ class SettingsStore implements Observable {
 		batchDepth++;
 		try {
 			work();
-		} catch (error:Dynamic) {
+		} catch (error:Exception) {
 			batchDepth--;
 			if (batchDepth == 0 && dirty)
 				save();
@@ -241,7 +241,7 @@ class SettingsStore implements Observable {
 			FileSystem.rename(temporary, file);
 			lastError = null;
 			return true;
-		} catch (error:Dynamic) {
+		} catch (error:Exception) {
 			lastError = 'Could not save settings to "$file": $error';
 			return false;
 		}
@@ -257,7 +257,7 @@ class SettingsStore implements Observable {
 			return;
 		// A damaged or unreadable file only resets these conveniences; the next save replaces it.
 		var content:String;
-		try content = File.getContent(file) catch (error:Dynamic) {
+		try content = File.getContent(file) catch (error:Exception) {
 			lastError = 'Could not read settings from "$file": $error';
 			return;
 		}
@@ -308,7 +308,7 @@ class SettingsStore implements Observable {
 	function require(path:String):SettingDefinition {
 		var definition = registry.get(path);
 		if (definition == null)
-			throw 'Unknown setting "$path"';
+			throw new Exception('Unknown setting "$path"');
 		return definition;
 	}
 

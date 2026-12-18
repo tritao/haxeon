@@ -3,13 +3,12 @@ import haxeon.ui.style.StyleIdentity;
 import haxeon.ui.style.StyleType;
 
 import haxeon.ui.Color;
-import haxeon.ui.LayoutNode;
 import haxeon.ui.LayoutStyle;
 import haxeon.ui.core.BuildContext;
 import haxeon.ui.core.Key;
+import haxeon.ui.core.NodeId;
 import haxeon.ui.core.RenderNode;
 import haxeon.ui.core.TextStyleOverride;
-import haxeon.ui.core.WidgetId;
 import haxeon.ui.widgets.text.Text;
 
 /** Phone design tokens (docs/phone-ui/CONTRACTS.md) and small node builders shared by the navigation widgets. */
@@ -33,9 +32,9 @@ internal class NavUi {
 	}
 
 	/** A styled box node under the current scope with the given widget type. */
-	public static function box(context:BuildContext, id:WidgetId, type:StyleType, key:String,
+	public static function box(context:BuildContext, id:NodeId, type:StyleType, styleId:Null<String>,
 			style:LayoutStyle):RenderNode {
-		var identity = new StyleIdentity(type, key, key);
+		var identity = new StyleIdentity(type, styleId);
 		var computed = context.resolveStyled(id, identity, style);
 		var node = context.createResolvedNode(id, LayoutVisualKind.Box, computed.toNodeStyle());
 		context.applyStyled(node, identity, computed);
@@ -44,13 +43,13 @@ internal class NavUi {
 
 	/** A box under its own sub-scope, so several can share a parent. */
 	public static function child(context:BuildContext, local:String, type:StyleType, style:LayoutStyle):RenderNode {
-		return context.withScope(new Key(local), () -> box(context, context.rootId(type.name), type, local, style));
+		return context.withSlot(new Key(local), () -> box(context, context.rootId(type.name), type, local, style));
 	}
 
 	/** A single-line text node built under its own sub-scope. */
 	public static function label(context:BuildContext, local:String, value:String, size:Float, color:Color,
 			?letterSpacing:Float):RenderNode {
-		return context.withScope(new Key(local), () -> {
+		return context.withSlot(new Key(local), () -> {
 			var textOverride = new TextStyleOverride(null, size, letterSpacing);
 			return new Text(value, null, color, textOverride).makeNode(context);
 		});

@@ -32,7 +32,7 @@ private class ThrowingTool extends AgentTool {
 		super("boom", "Always throws", new ToolSchema(), ReadOnly);
 
 	override function execute(input:JsonObject, context:ToolContext, done:ToolResult->Void):Void
-		throw "exploded";
+		throw new Exception("exploded");
 }
 
 private class AskAll implements ToolPolicy {
@@ -113,7 +113,7 @@ class AgentKitTests {
 	static function check(ok:Bool, label:String):Void {
 		checks++;
 		if (!ok)
-			throw "FAILED: " + label;
+			throw new Exception("FAILED: " + label);
 	}
 
 	static function call(id:String, name:String, json:String):ToolCall

@@ -13,7 +13,7 @@ struct Shortcut implements Hashable {
 	/** The chord `key` with `modifiers`, lock states dropped. Throws when `key` is `Unknown`. */
 	public function new(key:UiKey, modifiers:UiModifier = UiModifier.empty()) {
 		if (key.rawValue <= 0)
-			throw "Shortcuts require a known key";
+			throw new Exception("Shortcuts require a known key");
 		this.key = key;
 		this.modifiers = normalizeModifiers(modifiers);
 	}

@@ -45,13 +45,8 @@ class AppRunner {
 		if (app.platforms.indexOf(platform) < 0)
 			throw new UsageError('This app does not build for $platform ([app].platforms is [${app.platforms.join(", ")}]); '
 				+ 'add "$platform" to [app].platforms in haxeon.toml');
-		var directory = Path.join([project.root, platform]);
-		var entry = switch platform {
-			case "android": "settings.gradle";
-			case "web": "index.html";
-			case _: "CMakeLists.txt";
-		};
-		if (FileSystem.exists(Path.join([directory, entry]))) {
+		var directory = ejectedRunner(project, platform);
+		if (directory != null) {
 			checkRunnerVersion(directory, platform);
 			return directory;
 		}
@@ -63,6 +58,17 @@ class AppRunner {
 		]);
 		ProjectCreator.materializeRunner(project, app, home, platform, managed);
 		return managed;
+	}
+
+	/** The app's ejected runner of `platform`, its `<platform>/` directory, or null when the SDK manages it. */
+	public static function ejectedRunner(project:ResolvedProject, platform:String):Null<String> {
+		var directory = Path.join([project.root, platform]);
+		var entry = switch platform {
+			case "android": "settings.gradle";
+			case "web": "index.html";
+			case _: "CMakeLists.txt";
+		};
+		return FileSystem.exists(Path.join([directory, entry])) ? directory : null;
 	}
 
 	/**

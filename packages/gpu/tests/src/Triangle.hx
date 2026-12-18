@@ -68,31 +68,31 @@ class Triangle {
 		loop.pending = token;
 		runtime.events.dispatch(PlatformEvent.SurfaceFrameComplete(source, token, Err(Cancelled)));
 		if (loop.pending != null || loop.stopped || loop.failure != null || loop.firstFramePresented)
-			throw "A canceled submission stopped the loop or marked a frame as presented";
+			throw new Exception("A canceled submission stopped the loop or marked a frame as presented");
 		var deadline = Instant.now().after(5.0);
 		while (redraws == 0 && Instant.now().isBefore(deadline))
 			if (!runtime.events.poll()) runtime.events.wait(0.01);
 		if (redraws == 0)
-			throw "A canceled submission did not request another on-demand frame";
+			throw new Exception("A canceled submission did not request another on-demand frame");
 		runtime.events.dispatch(PlatformEvent.SurfaceLost(source));
 		loop.pending = token;
 		runtime.events.dispatch(PlatformEvent.SurfaceFrameComplete(source, token, Err(SurfaceLost)));
 		if (!loop.surfaceLost || loop.stopped || loop.pending != null)
-			throw "Surface loss did not pause the loop and release the pending frame";
+			throw new Exception("Surface loss did not pause the loop and release the pending frame");
 		loop.draw(1, 1);
 		if (loop.lastFrameAt != null)
-			throw "The loop tried to draw while its surface was lost";
+			throw new Exception("The loop tried to draw while its surface was lost");
 		runtime.events.dispatch(PlatformEvent.SurfaceReady(source));
 		if (loop.surfaceLost || loop.stopped)
-			throw "Surface readiness did not resume the loop";
+			throw new Exception("Surface readiness did not resume the loop");
 		loop.pending = token;
 		runtime.events.dispatch(PlatformEvent.SurfaceFrameComplete(source, token, Ok()));
 		if (loop.pending != null || loop.stopped || !loop.firstFramePresented)
-			throw "The loop did not accept a successful frame after cancellation";
+			throw new Exception("The loop did not accept a successful frame after cancellation");
 		loop.pending = token;
 		runtime.events.dispatch(PlatformEvent.SurfaceFrameComplete(source, token, Err(Failed(-1, "unknown"))));
 		if (loop.pending != null || !loop.stopped || loop.failure == null)
-			throw "The loop did not stop on an unexpected rendering error";
+			throw new Exception("The loop did not stop on an unexpected rendering error");
 	}
 
 	static function verifyGeneratedEnumMembers():Void {
@@ -100,7 +100,7 @@ class Triangle {
 		var floatUniform:UniformType = UniformType.Float;
 		var intUniform:UniformType = UniformType.Int;
 		if (vertexFormat != VertexFormat.Float || floatUniform != UniformType.Float || intUniform != UniformType.Int)
-			throw "generated GPU enum members changed values";
+			throw new Exception("generated GPU enum members changed values");
 	}
 
 	static function verifyStructuredErrors():Void {
@@ -110,20 +110,21 @@ class Triangle {
 		catch (error:haxeon.platform.BindingError) {
 			misuse = error.kind == haxeon.platform.BindingErrorKind.Disposed && error.operation == "test.invalidHandle";
 		}
-		if (!misuse) throw "GPU misuse statuses must throw BindingError with their operation";
+		if (!misuse) throw new Exception("GPU misuse statuses must throw BindingError with their operation");
 		var lost = false;
 		try haxeon.gpu.GpuResult.check(GpuStatus.ErrorDeviceLost, "test.deviceLost")
 		catch (error:haxeon.gpu.GpuException) {
 			lost = error.error.match(DeviceLost) && error.domain == "nativekit-gpu" && error.code == -5
 				&& error.operation == "test.deviceLost";
 		}
-		if (!lost) throw "GPU device statuses must throw GpuException with their GpuError, status and operation";
+		if (!lost)
+			throw new Exception("GPU device statuses must throw GpuException with their GpuError, status and operation");
 		var argument = false;
 		try GpuSurfaceOptions.forGpu(0, 0) catch (error:haxeon.platform.BindingError) {
 			argument = error.kind == haxeon.platform.BindingErrorKind.InvalidArgument
 				&& error.operation == "SurfaceOptions.forGpu";
 		}
-		if (!argument) throw "GPU argument errors must use BindingError";
+		if (!argument) throw new Exception("GPU argument errors must use BindingError");
 	}
 
 	static function createVertexBuffer(renderer:Renderer):Buffer {
@@ -225,7 +226,7 @@ class Triangle {
 		var features = renderer.features();
 		var limits = renderer.limits();
 		if (features.mrtCount < 1 || limits.maxTextureSize <= 0 || limits.maxColorAttachments < 1)
-			throw "GPU capability envelope returned invalid limits";
+			throw new Exception("GPU capability envelope returned invalid limits");
 
 		if (features.imageReadback) {
 			var readbackDesc = new ImageDesc(1, 1, ImageFormat.Rgba8,
@@ -242,11 +243,11 @@ class Triangle {
 			var readback = Readback.begin(readbackImage, 0, 0, 1, 1);
 			var info = settle(readback.query, info -> info.state == ReadbackState.Pending);
 			if (info.state != ReadbackState.Ready || info.size != 4 || info.rowPitch != 4)
-				throw "GPU image readback did not become a packed RGBA8 result";
+				throw new Exception("GPU image readback did not become a packed RGBA8 result");
 			var pixel = Bytes.alloc(info.size);
 			var readSize = readback.read(pixel);
 			if (readSize != 4 || pixel.get(3) != 255)
-				throw "GPU image readback returned an invalid packed pixel";
+				throw new Exception("GPU image readback returned an invalid packed pixel");
 			readback.dispose();
 			readbackImage.dispose();
 		}
@@ -262,10 +263,10 @@ class Triangle {
 			var readback = Readback.beginBuffer(buffer, 2, 4);
 			var info = settle(readback.query, info -> info.state == ReadbackState.Pending);
 			if (info.state != ReadbackState.Ready || info.size != 4 || info.rowPitch != 4)
-				throw "GPU buffer readback did not become a packed range";
+				throw new Exception("GPU buffer readback did not become a packed range");
 			var actual = Bytes.alloc(info.size);
 			if (readback.read(actual) != 4 || actual.get(0) != 33 || actual.get(3) != 66)
-				throw "GPU buffer readback returned the wrong range";
+				throw new Exception("GPU buffer readback returned the wrong range");
 			readback.dispose();
 			buffer.dispose();
 		}
@@ -276,10 +277,10 @@ class Triangle {
 			timestamp.end();
 			renderer.endFrame();
 			if (timestamp.label() != "triangle")
-				throw "GPU timestamp label was not retained";
+				throw new Exception("GPU timestamp label was not retained");
 			var timestampInfo = settle(timestamp.query, info -> info.state == TimestampState.Pending);
 			if (timestampInfo.state != TimestampState.Ready)
-				throw "GPU timestamp did not become ready";
+				throw new Exception("GPU timestamp did not become ready");
 			timestamp.dispose();
 		}
 
@@ -306,7 +307,7 @@ class Triangle {
 				if (computeInfo.state != ReadbackState.Ready || computeInfo.size != 4
 					|| computeReadback.read(computeBytes) != 4 || computeBytes.get(0) != 1 || computeBytes.get(1) != 0
 					|| computeBytes.get(2) != 0 || computeBytes.get(3) != 0)
-					throw "GPU compute buffer readback returned the wrong value";
+					throw new Exception("GPU compute buffer readback returned the wrong value");
 				computeReadback.dispose();
 			}
 			computeBuffer.dispose();
@@ -333,7 +334,7 @@ class Triangle {
 		});
 		var second = surface.onFrameTick(frame -> {
 			if (frame.timeSeconds < lastTime || frame.width <= 0 || frame.height <= 0)
-				throw "Invalid frame callback payload";
+				throw new Exception("Invalid frame callback payload");
 			lastTime = frame.timeSeconds;
 			timing = surface.captureFrameTiming(frame.timeSeconds);
 			renderer.withFrame(() -> {});
@@ -342,9 +343,9 @@ class Triangle {
 		});
 		pumpEvents(runtime, 0.25);
 		if (!first.isDisposed() || staleCalls != 0 || calls < 2 || lastTime <= 0.0)
-			throw "Continuous GPU frame callback did not replace its predecessor";
+			throw new Exception("Continuous GPU frame callback did not replace its predecessor");
 		if (timing == null || timing.callbackSeconds != lastTime || (timing.submittedSeconds ?? 0.0) < lastTime)
-			throw "Frame timing did not record callback and submission in the same clock domain";
+			throw new Exception("Frame timing did not record callback and submission in the same clock domain");
 		timing.presentationSeconds();
 
 		surface.setFrameMode(SurfaceFrameMode.OnDemand);
@@ -352,17 +353,17 @@ class Triangle {
 		var idleCalls = calls;
 		pumpEvents(runtime, 0.1);
 		if (calls != idleCalls)
-			throw "On-demand frame callback kept running without a request";
+			throw new Exception("On-demand frame callback kept running without a request");
 		surface.requestFrame();
 		pumpEvents(runtime, 0.25);
 		if (calls != idleCalls + 1)
-			throw "GPU frame request did not deliver one frame";
+			throw new Exception("GPU frame request did not deliver one frame");
 
 		second.dispose();
 		surface.requestFrame();
 		pumpEvents(runtime, 0.1);
 		if (!second.isDisposed() || calls != idleCalls + 1)
-			throw "Disposed GPU frame subscription still received callbacks";
+			throw new Exception("Disposed GPU frame subscription still received callbacks");
 		return surface.onFrameTick(_ -> {});
 	}
 
@@ -420,7 +421,7 @@ class Triangle {
 				scoped var reflectedShader = Fixture.create(renderer, FixtureVariant.Default).unwrap();
 				scoped var previewShader = Fixture.create(renderer, FixtureVariant.Preview).unwrap();
 				if (Fixture.vsParams.slot != 0 || Fixture.vsParams.size != 48)
-					throw "Reflected uniform block slot or size changed";
+					throw new Exception("Reflected uniform block slot or size changed");
 				commandBuffer = renderer.commandBuffer(64);
 
 				buffer = createVertexBuffer(renderer);
@@ -433,14 +434,14 @@ class Triangle {
 				var peerRenderer = Renderer.create(surface).unwrap();
 				var wrongShaderRendererRejected = false;
 				try Pipeline.begin(peerRenderer, shader,
-					vertexLayout) catch (_:Dynamic) wrongShaderRendererRejected = true;
+					vertexLayout) catch (_:Exception) wrongShaderRendererRejected = true;
 				if (!wrongShaderRendererRejected)
-					throw "GPU pipeline accepted a shader from another renderer";
+					throw new Exception("GPU pipeline accepted a shader from another renderer");
 				peerRenderer.beginFrame();
 				var wrongCommandRendererRejected = false;
-				try peerRenderer.submit(commandBuffer) catch (_:Dynamic) wrongCommandRendererRejected = true;
+				try peerRenderer.submit(commandBuffer) catch (_:Exception) wrongCommandRendererRejected = true;
 				if (!wrongCommandRendererRejected)
-					throw "GPU renderer accepted a command buffer from another renderer";
+					throw new Exception("GPU renderer accepted a command buffer from another renderer");
 				peerRenderer.endFrame();
 				peerRenderer.dispose();
 
@@ -460,9 +461,9 @@ class Triangle {
 				renderer.viewport(0, 0, 32, 32);
 				renderer.scissor(true, 0, 0, 32, 32);
 				var resourceCreationRejected = false;
-				try Sampler.create(renderer) catch (_:Dynamic) resourceCreationRejected = true;
+				try Sampler.create(renderer) catch (_:Exception) resourceCreationRejected = true;
 				if (!resourceCreationRejected)
-					throw "GPU resource creation succeeded during an active pass";
+					throw new Exception("GPU resource creation succeeded during an active pass");
 				applyFrameBindings(pipeline, buffer, indexBuffer, image, sampler);
 				renderer.uniforms(16).writeFloat(0, 0).writeFloat(4, 0).apply(0);
 				renderer.draw(0, 6);
@@ -475,7 +476,7 @@ class Triangle {
 					&& retainedImage.api != GraphicsApi.OpenglEs
 					&& retainedImage.api != GraphicsApi.D3d11
 					&& retainedImage.api != GraphicsApi.Metal))
-					throw "offscreen target image metadata mismatch";
+					throw new Exception("offscreen target image metadata mismatch");
 				var copyDesc = new ImageDesc(32, 32, ImageFormat.Rgba8,
 					ImageUsage.Sampled | ImageUsage.RenderTarget);
 				var copyDestination = Image.create(renderer, copyDesc);
@@ -511,9 +512,9 @@ class Triangle {
 				renderBatch.dispose();
 				var sealedBatch = renderer.batch().windowPass(800, 600).commands(commandBuffer).seal();
 				var batchMutationRejected = false;
-				try sealedBatch.copyPass() catch (_:Dynamic) batchMutationRejected = true;
+				try sealedBatch.copyPass() catch (_:Exception) batchMutationRejected = true;
 				if (!batchMutationRejected)
-					throw "GPU sealed batch accepted a new pass";
+					throw new Exception("GPU sealed batch accepted a new pass");
 				var windowFrame = surface.acquireFrame();
 				sealedBatch.submit(windowFrame);
 				windowFrame.present();
@@ -530,8 +531,8 @@ class Triangle {
 						runtime.events.wait(0.01);
 				}
 				if (!queuedDone || queuedError != null)
-					throw "Queued GPU window frame failed: "
-						+ (queuedError == null ? "no completion" : queuedError.describe());
+					throw new Exception("Queued GPU window frame failed: "
+						+ (queuedError == null ? "no completion" : queuedError.describe()));
 				targetColor.dispose();
 				targetDepth.dispose();
 				ready = true;
@@ -541,7 +542,7 @@ class Triangle {
 				renderer.beginFrame();
 				if (frames == 0 && NativeKitGpu.nkgpu_submit_commands(renderer.nativeHandle(), Bytes.alloc(4), 4)
 					!= GpuStatus.ErrorInvalidArgument)
-					throw "truncated command stream was accepted";
+					throw new Exception("truncated command stream was accepted");
 				var started = Date.now().getTime();
 				if (frames < 12) {
 					applyFrameBindings(pipeline, buffer, indexBuffer, image, sampler);
@@ -562,14 +563,14 @@ class Triangle {
 		renderer.beginFrame();
 		renderer.abortFrame();
 		renderer.abortFrame();
-		var originalError = "draw failed";
-		var frameError:Dynamic = null;
+		var originalError = new Exception("draw failed");
+		var frameError:Null<Exception> = null;
 		try renderer.withFrame(() -> {
 			throw originalError;
 		})
-			catch (error:Dynamic) frameError = error;
+			catch (error:Exception) frameError = error;
 		if (frameError != originalError)
-			throw "Frame scope did not preserve the draw error";
+			throw new Exception("Frame scope did not preserve the draw error");
 		renderer.withFrame(() -> {});
 		var frameSubscription = verifyFrameCallbacks(runtime, surface, renderer);
 
@@ -579,18 +580,18 @@ class Triangle {
 		image.dispose();
 		pipeline.dispose();
 		if (NativeKitGpu.nkgpu_pipeline_destroy(renderer.nativeHandle(), stalePipeline) != GpuStatus.ErrorInvalidHandle)
-			throw "stale pipeline handle was accepted";
+			throw new Exception("stale pipeline handle was accepted");
 		shader.dispose();
 		indexBuffer.dispose();
 		renderer.dispose();
 		if (!buffer.isDisposed())
-			throw "GPU renderer did not dispose its remaining resources";
+			throw new Exception("GPU renderer did not dispose its remaining resources");
 		buffer.dispose();
 		buffer.dispose();
 		var blockedRuntimeShutdown = false;
-		try runtime.dispose() catch (_:Dynamic) blockedRuntimeShutdown = true;
+		try runtime.dispose() catch (_:Exception) blockedRuntimeShutdown = true;
 		if (!blockedRuntimeShutdown || runtime.isDisposed())
-			throw "runtime shut down with a retained graphics image";
+			throw new Exception("runtime shut down with a retained graphics image");
 		retainedImage.dispose();
 		var resizeCalls = 0;
 		var resizeSubscription = surface.onResize((_, _, _, _) -> resizeCalls++);
@@ -600,7 +601,7 @@ class Triangle {
 		runtime.events.dispatch(resize);
 		if (!frameSubscription.isDisposed() || !readySubscription.isDisposed() || !completeSubscription.isDisposed()
 			|| !resizeSubscription.isDisposed() || resizeCalls != 1)
-			throw "Surface disposal did not detach its subscriptions";
+			throw new Exception("Surface disposal did not detach its subscriptions");
 		var keyCalls = 0;
 		var keySubscription = window.onKey((_, _, _, _) -> {
 			keyCalls++;
@@ -613,7 +614,7 @@ class Triangle {
 		window.dispose();
 		runtime.events.dispatch(windowKey);
 		if (!keySubscription.isDisposed() || !closeSubscription.isDisposed() || keyCalls != 1)
-			throw "Window key routing persisted after disposal";
+			throw new Exception("Window key routing persisted after disposal");
 		{
 			scoped var retryWindow = runtime.createWindowNative(windowOptions);
 			var retrySurface = retryWindow.createSurface(GpuSurfaceOptions.forGpu(800, 600));
@@ -629,17 +630,17 @@ class Triangle {
 			var launched = new TriangleLoopApp(loopSurface);
 			active.drive(loopSurface, new FrameRecorder(timing -> {
 				if (timing.submittedSeconds == null || timing.submittedSeconds < timing.callbackSeconds)
-					throw "Frame recorder returned out-of-order timestamps";
+					throw new Exception("Frame recorder returned out-of-order timestamps");
 				recorded++;
 			}));
 			app = launched;
 			return launched;
 		});
 		if (app == null)
-			throw "The launch factory did not run";
+			throw new Exception("The launch factory did not run");
 		app.verify();
 		if (recorded != 1)
-			throw "Frame recorder must report the submitted frame and skip the canceled frame";
+			throw new Exception("Frame recorder must report the submitted frame and skip the canceled frame");
 
 		println("draws_per_frame=400");
 		println("immediate_cpu_ms_per_frame=" + immediateMs / 12.0);
@@ -693,7 +694,7 @@ private class TriangleLoopApp implements App {
 
 	public function frame(tick:FrameTick, frame:SurfaceFrame):Void {
 		if (renderer == null || tick.timeSeconds <= 0.0)
-			throw "The app drew before its surface was ready";
+			throw new Exception("The app drew before its surface was ready");
 		frames++;
 		if (frames == 1) {
 			var rejected = false;
@@ -701,11 +702,11 @@ private class TriangleLoopApp implements App {
 				rejected = error.kind == haxeon.platform.BindingErrorKind.InvalidArgument;
 			}
 			if (!rejected || frame.isFinished())
-				throw "NativeKit did not reject an empty submission and leave the frame open";
+				throw new Exception("NativeKit did not reject an empty submission and leave the frame open");
 			return;
 		}
 		if (afterFrames != 1)
-			throw "The loop did not run post-frame work before drawing again";
+			throw new Exception("The loop did not run post-frame work before drawing again");
 		batch = renderer.batch().windowPass(tick.width, tick.height).seal();
 		var step = batch.frameStep();
 		defer step.dispose();
@@ -727,6 +728,6 @@ private class TriangleLoopApp implements App {
 
 	public function verify():Void {
 		if (frames != 2 || afterFrames != 2 || completions != 1 || !disposed)
-			throw "The loop quit without completing the submitted frame and disposing the app";
+			throw new Exception("The loop quit without completing the submitted frame and disposing the app");
 	}
 }

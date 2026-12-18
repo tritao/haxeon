@@ -49,8 +49,6 @@ internal class SubmittedTree {
 
 	public final paintNodes:Array<RenderNode> = [];
 
-	/** Nodes with painters whose interaction state changed, invalidated after the frame's comparison. */
-	public final interactionPaintNodes:Array<RenderNode> = [];
 
 	/** The last hit-test path, reused while all of its nodes are still the tree's: the dispatcher treats paths as immutable. */
 	public var hitPath:Null<Array<RenderNode>> = null;

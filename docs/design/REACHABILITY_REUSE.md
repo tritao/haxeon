@@ -1,0 +1,77 @@
+# Keeping reachability walks across edits
+
+Status: steps 1 to 3 done. What each walk follows is in [REACHABILITY_WALK.md](REACHABILITY_WALK.md),
+[DEMAND_TYPING.md](DEMAND_TYPING.md) and [PROGRAM_UNITS.md](PROGRAM_UNITS.md). This note is about how a session keeps their results.
+
+## The problem
+
+A build asks "what does the program reach?" five times. An edit that moves one call makes most of them walk the whole program again.
+
+| walk | reads | why it is there | new private method | private parameter |
+|---|---|---|---|---|
+| `DemandedBodies` | syntax | which library bodies to type | 124 ms | 130 ms |
+| `ProgramUnits` | units | which units to lower | 93 ms | 98 ms |
+| `IrTypeAwareWalk` | IR before the passes | which functions the passes see | 173 ms | kept |
+| `IrWholeProgramNullFold`'s prune | IR after inlining | what inlining and folding left unused (release) | kept | 75 ms |
+| `HlPlainBuild.reachable` | final IR | what the module holds | kept | 58 ms |
+
+Times are on the compiler's own sources before step 1. All walks together, with the prune at the entry, were 412 of 1,044 ms for the new
+method and 364 of 1,369 ms for the parameter.
+
+## One rule, not one result
+
+The five cannot share a result. Each reads the program in a form that does not exist yet when the one before it runs, and each finds less
+than the last: typing and lowering must not wait for IR, and inlining removes calls. The last is not redundant either: in a
+release build of the compiler it still drops 44 of 16,190 functions, whose last callers later passes removed.
+
+What they can share is the rule for keeping a result:
+
+1. **What an edit adds extends the last result.** Every walk is a least fixpoint of edges that only add, so following the
+   added edges from what was reached gives what a walk of the new program gives.
+2. **What an edit takes away matters only if something was reached through it.** Each walk notes, for everything it reaches, its
+   *reason*: the edge that reached it first. A reason was itself reached before, so reasons lead back to the roots without a cycle.
+   While every reason stands, everything reached is still reached, whatever other edges went.
+3. **When a reason is gone, walk afresh**, as today.
+
+Rule 3 is deliberate. Deleting what lost its reason and looking for another one is possible, but it is a second algorithm beside the
+walk, for the case where an edit removes the first call of something. That case then costs what it costs now.
+
+## Steps
+
+**1. The walks before lowering (done).** Both already extended their last result, but any changed declaration made them start afresh.
+Now only a change that can take something away does (`PrintsUpdate.beyondFunctions`): a declaration gone, or a field, an initializer,
+a type, an enum or a library's own declaration changed. The walk sees everything a changed function names, so adding a function or
+changing a signature extends. The front end takes about half as long for such an edit, and the edit 0.1 to 0.2 s less.
+
+**2. The walks over IR hold while their reasons stand (done).** Both read a function as one list of edges (`IrEdges`), each a number,
+and follow each distinct edge once, noting the function that gave it first (`IrEdgeGivers`). That function is the edge's reason. When an
+edit changes a function the walk read, `IrWalkMemo` compares the old list with the new one: if every new edge was already followed, and the
+function still gives each edge it gave first, the result is last build's and nothing is walked. The rule is in the memo, so one
+change served all five walks: the two of `IrTypeAwareWalk`, the two of the null fold's prune, and the plain build's, whose trim reads
+the same edges.
+
+Adding a call of a function already reached went from 588 to 375 ms, and undoing it from 787 to 556 ms. Two walks over the program's
+types, one after inlining and one in the backend had taken about 228 ms of it.
+
+**3. The walks over IR go on with what an edit adds (done).** A walk hands `IrWalkMemo` a function that goes on from where it ended
+(`end`). When a program only adds to what the walk read, the memo calls it with what is new (`IrWalkGrowth`): the functions and classes
+that joined, and the functions read that give new edges. The walk follows those and gives a new result; the callers see a kept one, so
+`--check-reuse` compares it as it does any other.
+
+It starts afresh when something may have lost its place:
+
+- an edge lost the function that gave it first, or a function the walk read left;
+- a class, native, global or enum row changed, which a method added to a class is when its row lists it;
+- a name the walk had gone to, finding no function or class, has one now; or a provider joined.
+
+A new closure went from 1,270 to 1,082 ms and a new method with its call from 1,289 to 1,141 ms. Taking them back still walks afresh. The
+kept walks hold about 5 MB in the server.
+
+The steps that choose representations (inline enums, closed tags, scalar arguments) still run again for a new closure, though they find
+what they found. What they read of a function is a set of facts too, so the rules of steps 2 and 3 could serve them.
+
+## What keeps it right
+
+- `--check-reuse` walks again for every held result and compares the sets.
+- Results are sets. Nothing may read their order, which an edit can change while the walk holds.
+- `WarmEditCatalogueMain` applies each kind of edit and undoes it, so it covers both the extension and the lost reason.

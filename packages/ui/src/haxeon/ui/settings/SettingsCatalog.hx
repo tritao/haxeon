@@ -23,7 +23,7 @@ class SettingsCatalog {
 	/** A catalog of `store`'s settings. */
 	public function new(store:SettingsStore) {
 		if (store == null)
-			throw "Settings catalogs require a store";
+			throw new Exception("Settings catalogs require a store");
 		this.store = store;
 		descriptors = new Map();
 	}
@@ -193,7 +193,7 @@ class SettingsCatalog {
 			definition.type, () -> target.get(path), (_, value:PropertyValue) -> {
 				var error = target.set(path, value);
 				if (error != null)
-					throw error;
+					throw new Exception(error);
 			}, options);
 		descriptors.set(path, created);
 		return created;

@@ -4,7 +4,6 @@ import haxeon.ui.style.StyleIdentity;
 import haxeon.ui.style.StyleType;
 
 import haxeon.ui.LayoutAxis;
-import haxeon.ui.LayoutNode;
 import haxeon.ui.LayoutStyle;
 import haxeon.ui.core.BuildContext;
 import haxeon.ui.core.Key;
@@ -15,9 +14,11 @@ import haxeon.ui.core.View;
 /** Parent-relative positioned composition with native rendering and Haxe hit testing. */
 class Stack implements View {
 	/** The style type of its node, "stack". */
-	public static final WidgetType = new StyleType("stack");
+	public static final Kind = new StyleType("stack");
 
-	final key:Key;
+	static final SlotKey = new Key("stack");
+
+	final styleId:Null<String>;
 	final layers:Array<StackChild>;
 
 	/** The stack's box, which its layers are positioned in. */
@@ -26,20 +27,20 @@ class Stack implements View {
 	static final EmptyLayers:Array<StackChild> = [];
 
 	/** Layers placed at their own positions within one box, later and higher `zIndex` layers on top. */
-	public function new(key:String, layers:Array<StackChild>, ?style:LayoutStyle) {
-		this.key = new Key(key);
+	public function new(layers:Array<StackChild>, ?style:LayoutStyle, ?styleId:String) {
+		this.styleId = styleId;
 		this.layers = layers == null ? EmptyLayers : layers.copy();
 		this.style = defaultStyle().overriddenBy(style);
 	}
 
-	public function body(context:BuildContext):ViewRoot {
-		return context.withScope(key, () -> {
+	public function build(context:BuildContext):ViewRoot {
+		return context.withSlot(SlotKey, () -> {
 			var id = context.rootId("stack");
 			var root = context.styledLocal(id, LayoutVisualKind.Box,
-				new StyleIdentity(WidgetType, key.rawValue, key.rawValue), style);
+				new StyleIdentity(Kind, styleId), style);
 			var computed = root.computedStyle;
 			for (layer in layers) {
-				var buildLayer = () -> context.withScope(new Key(layer.key), () -> {
+				var buildLayer = () -> context.withSlot(new Key(layer.key), () -> {
 					var placement = new RootModifier {
 						positioning = LayoutPositioning.Absolute,
 						positionX = layer.x,
@@ -89,7 +90,7 @@ class StackChild {
 			clipToParent:Bool = true) {
 		if (key == null || key.isEmpty() || view == null || !finite(x) || !finite(y) || zIndex < -32768
 			|| zIndex > 32767)
-			throw "Stack children require a key, finite position, view, and valid z-index";
+			throw new Exception("Stack children require a key, finite position, view, and valid z-index");
 		this.key = key;
 		this.view = view;
 		this.x = x;

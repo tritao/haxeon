@@ -21,6 +21,7 @@ import haxeon.ui.LayoutFrame;
 import haxeon.ui.LayoutStyle;
 import haxeon.ui.Renderer;
 import haxeon.ui.animation.AnimationController;
+import haxeon.ui.core.NodeId;
 import haxeon.ui.core.TextStyleOverride;
 import haxeon.ui.core.UiContext;
 import haxeon.ui.core.UiDiagnostics;
@@ -28,7 +29,6 @@ import haxeon.ui.core.UiEvent;
 import haxeon.ui.core.UiFrameMetrics;
 import haxeon.ui.core.UiKey;
 import haxeon.ui.core.View;
-import haxeon.ui.core.WidgetId;
 import haxeon.ui.host.UiSurfaceBinding;
 import haxeon.ui.semantics.AccessibilityAudit.AccessibilityIssue;
 import haxeon.ui.semantics.Semantics;
@@ -37,7 +37,7 @@ import haxeon.ui.semantics.Semantics.AccessibilityState;
 import haxeon.ui.style.StyleSheet;
 import haxeon.ui.style.StyleValue;
 import haxeon.ui.theme.Theme;
-import haxeon.ui.widgets.KeyedView;
+import haxeon.ui.widgets.Keyed;
 import haxeon.ui.widgets.WindowChrome;
 import haxeon.ui.widgets.collections.ListView;
 import haxeon.ui.widgets.controls.Button;
@@ -85,6 +85,7 @@ class UiExplorer implements Disposable {
 	static inline var WINDOW_RESIZE_EDGE:Float = 6.0;
 	static inline var LIST_COUNT:Int = 10000;
 	static inline var LIST_ROW_HEIGHT:Float = 32.0;
+	static inline var LIST_HEIGHT:Float = 350.0;
 
 	final context:UiContext;
 	final state:ExplorerState;
@@ -120,7 +121,7 @@ class UiExplorer implements Disposable {
 			?demoImagePath:String,
 			?onOpenWindowDemo:Void->Bool, ?onThemeChanged:Bool->Void, ?ownsFonts:Bool) {
 		if (fonts == null || fonts.isDisposed())
-			throw "UI Explorer requires a live font collection";
+			throw new Exception("UI Explorer requires a live font collection");
 		this.fonts = fonts;
 		this.ownsFonts = ownsFonts != false;
 		state = new ExplorerState();
@@ -128,7 +129,7 @@ class UiExplorer implements Disposable {
 		this.onOpenWindowDemo = onOpenWindowDemo;
 		this.onThemeChanged = onThemeChanged;
 		context = new UiContext(null, fonts, makeTheme(state.lightTheme));
-		context.buildContext.styleSheet.rule(StyleSelector.key("retained-layer"), [
+		context.buildContext.styleSheet.rule(StyleSelector.id("retained-layer"), [
 			StyleValue.opacity(0.86)
 		]);
 		width = INITIAL_WIDTH;
@@ -171,7 +172,7 @@ class UiExplorer implements Disposable {
 			state.windowChromeStatus = onOpenWindowDemo()
 				? "Demo window opened — drag the header and resize its edges."
 				: "The demo window is already open.";
-		} catch (error:Dynamic) {
+		} catch (error:Exception) {
 			state.windowChromeStatus = "Could not open the demo window: " + error;
 		}
 	}
@@ -214,7 +215,7 @@ class UiExplorer implements Disposable {
 		state.selectedPage = "lists";
 		state.scrollMeasureFillerRows = fillerRows;
 		state.inspector.open = false;
-		state.listController.jumpTo(0.0, frame * 24.0);
+		state.listScroll.jumpTo(0.0, frame * 24.0);
 	}
 
 	/**
@@ -325,7 +326,7 @@ class UiExplorer implements Disposable {
 			webView = view;
 			view.show(false);
 			view.setHtml(webViewDemoHtml());
-		} catch (_:Dynamic) {
+		} catch (_:Exception) {
 			webView = null;
 		}
 	}
@@ -452,7 +453,7 @@ class UiExplorer implements Disposable {
 		if (path != null && path.length > 0) {
 			try {
 				return Image.loadFile(path);
-			} catch (_:Dynamic) {}
+			} catch (_:Exception) {}
 		}
 		return createDemoImage(160, 96);
 	}
@@ -487,12 +488,12 @@ class UiExplorer implements Disposable {
 			if (findExpandedCombo() == null) {
 				var combo = findCombo();
 				if (combo == null || !context.focusWidget(combo))
-					throw "UI smoke test could not focus the Select control";
+					throw new Exception("UI smoke test could not focus the Select control");
 				context.key(UiEventKind.KeyDown, UiKey.Enter);
 				resubmitted = submitRoot(frame);
 			}
 			if (findExpandedCombo() == null)
-				throw "UI smoke test could not open the Select control";
+				throw new Exception("UI smoke test could not open the Select control");
 		} else if (findExpandedCombo() != null) {
 			context.key(UiEventKind.KeyDown, UiKey.Escape);
 			resubmitted = submitRoot(frame);
@@ -501,8 +502,8 @@ class UiExplorer implements Disposable {
 		return resubmitted;
 	}
 
-	function findCombo():Null<WidgetId> {
-		var result:Null<WidgetId> = null;
+	function findCombo():Null<NodeId> {
+		var result:Null<NodeId> = null;
 		var root = context.root;
 		if (root != null)
 			root.walk(node -> {
@@ -514,8 +515,8 @@ class UiExplorer implements Disposable {
 		return result;
 	}
 
-	function findExpandedCombo():Null<WidgetId> {
-		var result:Null<WidgetId> = null;
+	function findExpandedCombo():Null<NodeId> {
+		var result:Null<NodeId> = null;
 		var root = context.root;
 		if (root != null)
 			root.walk(node -> {
@@ -677,12 +678,12 @@ class UiExplorer implements Disposable {
 		var inspection = state.inspector;
 		for (id in [inspection.hoveredNodeId, inspection.selectedNodeId])
 			if (id != 0) {
-				var node = root.find(new WidgetId(id));
+				var node = root.find(new NodeId(id));
 				if (node != null)
 					return node;
 			}
 		if (focusTarget != 0) {
-			var node = root.find(new WidgetId(focusTarget));
+			var node = root.find(new NodeId(focusTarget));
 			if (node != null && inspector.InspectionOverlay.isNodeInPreview(this, node))
 				return node;
 		}
@@ -756,7 +757,7 @@ class UiExplorer implements Disposable {
 		];
 		OverlayHost.appendLayers(this, layers);
 		InspectionOverlay.addHighlight(this, layers);
-		return new Stack("showcase-root", layers, rootStyle);
+		return new Stack(layers, rootStyle);
 	}
 
 	function buildWindowResizeZones():Column {
@@ -773,47 +774,47 @@ class UiExplorer implements Disposable {
 		};
 		var columnStyle = new LayoutStyle {width = LayoutAxis.grow(), height = LayoutAxis.grow()};
 
-		var north = new Row("window-chrome-north", [
-			new KeyedView("northwest", resizeZone("northwest", WindowDecorationRegionKind.ResizeNorthwest,
+		var north = new Row([
+			new Keyed("northwest", resizeZone("northwest", WindowDecorationRegionKind.ResizeNorthwest,
 				LayoutAxis.fixed(edge), LayoutAxis.fixed(edge))),
-			new KeyedView("north", resizeZone("north", WindowDecorationRegionKind.ResizeNorth,
+			new Keyed("north", resizeZone("north", WindowDecorationRegionKind.ResizeNorth,
 				LayoutAxis.grow(), LayoutAxis.fixed(edge))),
-			new KeyedView("northeast", resizeZone("northeast", WindowDecorationRegionKind.ResizeNortheast,
+			new Keyed("northeast", resizeZone("northeast", WindowDecorationRegionKind.ResizeNortheast,
 				LayoutAxis.fixed(edge), LayoutAxis.fixed(edge)))
 		], rowStyle);
-		var middle = new Row("window-chrome-middle", [
-			new KeyedView("west", resizeZone("west", WindowDecorationRegionKind.ResizeWest,
+		var middle = new Row([
+			new Keyed("west", resizeZone("west", WindowDecorationRegionKind.ResizeWest,
 				LayoutAxis.fixed(edge), LayoutAxis.grow())),
-			new KeyedView("center", new SizedBox("window-chrome-center", new Text(""),
+			new Keyed("center", new SizedBox(new Text(""),
 				LayoutAxis.grow(), LayoutAxis.grow())),
-			new KeyedView("east", resizeZone("east", WindowDecorationRegionKind.ResizeEast,
+			new Keyed("east", resizeZone("east", WindowDecorationRegionKind.ResizeEast,
 				LayoutAxis.fixed(edge), LayoutAxis.grow()))
 		], middleStyle);
-		var south = new Row("window-chrome-south", [
-			new KeyedView("southwest", resizeZone("southwest", WindowDecorationRegionKind.ResizeSouthwest,
+		var south = new Row([
+			new Keyed("southwest", resizeZone("southwest", WindowDecorationRegionKind.ResizeSouthwest,
 				LayoutAxis.fixed(edge), LayoutAxis.fixed(edge))),
-			new KeyedView("south", resizeZone("south", WindowDecorationRegionKind.ResizeSouth,
+			new Keyed("south", resizeZone("south", WindowDecorationRegionKind.ResizeSouth,
 				LayoutAxis.grow(), LayoutAxis.fixed(edge))),
-			new KeyedView("southeast", resizeZone("southeast", WindowDecorationRegionKind.ResizeSoutheast,
+			new Keyed("southeast", resizeZone("southeast", WindowDecorationRegionKind.ResizeSoutheast,
 				LayoutAxis.fixed(edge), LayoutAxis.fixed(edge)))
 		], rowStyle);
-		return new Column("window-chrome-zones", [
-			new KeyedView("north", north),
-			new KeyedView("middle", middle),
-			new KeyedView("south", south)
+		return new Column([
+			new Keyed("north", north),
+			new Keyed("middle", middle),
+			new Keyed("south", south)
 		], columnStyle);
 	}
 
 	function resizeZone(key:String, kind:WindowDecorationRegionKind,
 			width:LayoutAxis, height:LayoutAxis):View
-		return new WindowChrome(key, kind, new SizedBox(key + "-box", new Text(""), width, height));
+		return new WindowChrome(kind, new SizedBox(new Text(""), width, height));
 
 	function buildShell():View {
 		return ExplorerShell.build(this);
 	}
 
 	function buildPage():View {
-		var items:Array<KeyedView> = [];
+		var items:Array<Keyed> = [];
 		var page = ExplorerCatalog.find(state.selectedPage);
 		if (page == null)
 			page = ExplorerCatalog.find("overview");
@@ -822,12 +823,12 @@ class UiExplorer implements Disposable {
 		var style = new LayoutStyle {width = LayoutAxis.grow(), height = LayoutAxis.fit(), childGap = 16.0};
 		// The scroll view's gutter, which its overlay scrollbar draws in (ExplorerShell).
 		style.padding = new Insets(0.0, 0.0, 22.0, 0.0);
-		var pageContent = new Column("page-content-" + (page == null ? "overview" : page.id), items, style);
+		var pageContent = new Column(items, style);
 		return new DefaultTextStyle(pageContent,
 			TextStyleOverride.paragraph(TextWrap.WordCharacter));
 	}
 
-	function pageHeading(items:Array<KeyedView>, title:String, description:String):Void {
+	function pageHeading(items:Array<Keyed>, title:String, description:String):Void {
 		PageHeader.append(items, title, description);
 	}
 
@@ -845,7 +846,7 @@ class UiExplorer implements Disposable {
 	function focusTextEditor(label:String):Bool {
 		for (record in context.inspect())
 			if (record.visible && record.enabled && record.focusable && record.label == label)
-				return context.focusWidget(new WidgetId(record.id));
+				return context.focusWidget(new NodeId(record.id));
 		return false;
 	}
 
@@ -867,7 +868,7 @@ class UiExplorer implements Disposable {
 		// Published as the editor is laid out: kept here, and shown once sampled (sampleLiveReadings).
 		if (value.focused)
 			textDiagnostics = value;
-		else if (textDiagnostics != null && textDiagnostics.key == value.key)
+		else if (textDiagnostics != null && textDiagnostics.id.equals(value.id))
 			textDiagnostics = null;
 	}
 
@@ -886,7 +887,7 @@ class UiExplorer implements Disposable {
 	function disabledButton(label:String):Button
 		return ShowcaseKit.disabledButton(this, label);
 
-	function panel(key:String, children:Array<KeyedView>):Column
+	function panel(key:String, children:Array<Keyed>):Column
 		return ShowcaseKit.panel(this, key, children);
 
 	function panelStyle(?fixedWidth:Float):LayoutStyle
@@ -907,7 +908,7 @@ class UiExplorer implements Disposable {
 	function stackDemo():View
 		return ShowcaseKit.stackDemo(this);
 
-	function keyed(key:String, view:View):KeyedView
+	function keyed(key:String, view:View):Keyed
 		return ShowcaseKit.keyed(key, view);
 
 	function text(value:String, ?color:Color):Text
@@ -939,9 +940,6 @@ class UiExplorer implements Disposable {
 
 	static inline function color(red:Float, green:Float, blue:Float, alpha:Float = 1.0):Color
 		return ShowcaseKit.color(red, green, blue, alpha);
-
-	static inline function clamp(value:Float, minimum:Float, maximum:Float):Float
-		return value < minimum ? minimum : value > maximum ? maximum : value;
 
 	static function containsInsensitive(value:String, needle:String):Bool {
 		if (needle.length == 0)

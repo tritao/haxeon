@@ -441,7 +441,7 @@ class ConversionResolver {
 		var contextName = session.currentContext.name,
 			adapterId = session.counters.nextFunctionAdapter(contextName);
 		var adapterName = '$' + 'function-adapter:$contextName:$adapterId',
-			environmentName = '$' + 'function-adapter-env:$contextName:$adapterId',
+			environmentName = compiler.semantic.LambdaName.ADAPTER_ENVIRONMENT_PREFIX + '$contextName:$adapterId',
 			captureName = '__adapted_callable',
 			captureLocal = new TypedLocal(captureName),
 			arguments:Array<TypedArgument> = [for (index in 0...targetArguments.length)

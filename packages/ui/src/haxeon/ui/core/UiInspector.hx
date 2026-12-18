@@ -1,11 +1,9 @@
 package haxeon.ui.core;
 
-import haxeon.ui.LayoutNode;
+import haxeon.ui.core.RenderNode;
 import std.text.StringBuilder;
 import haxeon.ui.Rect;
-import haxeon.ui.widgets.text.Text;
-import haxeon.ui.core.RenderNode;
-import haxeon.ui.core.WidgetId;
+import haxeon.ui.core.NodeId;
 import haxeon.ui.semantics.Semantics;
 import haxeon.ui.style.EffectChain;
 import haxeon.ui.style.VisualEffect;
@@ -24,8 +22,8 @@ class UiInspector {
 	 * One node of the tree under `root`, without its descendants; `focused`, `hovered` and `pressed` mark interaction
 	 * state, and `styleDetails` asks for its style entries and matching rules, as in `snapshot`. Its depth is 0.
 	 */
-	public static function nodeSnapshot(root:RenderNode, node:RenderNode, focused:Null<WidgetId>,
-			hovered:Null<WidgetId> = null, pressed:Null<WidgetId> = null, styleDetails:Bool = true):UiNodeSnapshot {
+	public static function nodeSnapshot(root:RenderNode, node:RenderNode, focused:Null<NodeId>,
+			hovered:Null<NodeId> = null, pressed:Null<NodeId> = null, styleDetails:Bool = true):UiNodeSnapshot {
 		var result:Array<UiNodeSnapshot> = [];
 		append(node, node.parent == null ? 0 : node.parent.id.value, 0, focused, interactionOwner(root, hovered),
 			interactionOwner(root, pressed), result, false, styleDetails);
@@ -36,14 +34,14 @@ class UiInspector {
 	 * Records every node under `root`, in tree order, with style details; `focused`, `hovered` and `pressed` mark
 	 * interaction state.
 	 */
-	public static function snapshot(root:Null<RenderNode>, focused:Null<WidgetId>,
-			hovered:Null<WidgetId> = null, pressed:Null<WidgetId> = null,
+	public static function snapshot(root:Null<RenderNode>, focused:Null<NodeId>,
+			hovered:Null<NodeId> = null, pressed:Null<NodeId> = null,
 			styleDetails:Bool = true):Array<UiNodeSnapshot> {
 		return collect(root, focused, hovered, pressed, styleDetails);
 	}
 
-	static function collect(root:Null<RenderNode>, focused:Null<WidgetId>, hovered:Null<WidgetId>,
-			pressed:Null<WidgetId>, includeStyleDetails:Bool):Array<UiNodeSnapshot> {
+	static function collect(root:Null<RenderNode>, focused:Null<NodeId>, hovered:Null<NodeId>,
+			pressed:Null<NodeId>, includeStyleDetails:Bool):Array<UiNodeSnapshot> {
 		var result:Array<UiNodeSnapshot> = [];
 		if (root != null) {
 			var hoveredOwner = interactionOwner(root, hovered);
@@ -54,7 +52,7 @@ class UiInspector {
 	}
 
 	/** The tree under `root` as indented text, one line per node, leaving out `ignoredInteractionStates`. */
-	public static function dump(root:Null<RenderNode>, focused:Null<WidgetId>,
+	public static function dump(root:Null<RenderNode>, focused:Null<NodeId>,
 			ignoredInteractionStates:StyleState = StyleState.empty()):String {
 		// Dumps do not use inspection entries or rule provenance. Keep the full public snapshot unchanged.
 		return formatDump(collect(root, focused, null, null, false), ignoredInteractionStates);
@@ -115,7 +113,7 @@ class UiInspector {
 	}
 
 	static function append(node:RenderNode, parentId:Int, depth:Int,
-			focused:Null<WidgetId>, hovered:Null<WidgetId>, pressed:Null<WidgetId>,
+			focused:Null<NodeId>, hovered:Null<NodeId>, pressed:Null<NodeId>,
 			output:Array<UiNodeSnapshot>, recursive:Bool = true, includeStyleDetails:Bool = true):Void {
 		var semantics:Null<Semantics> = cast node.semantics;
 		var geometry = node.resolved;
@@ -219,13 +217,13 @@ class UiInspector {
 		return result;
 	}
 
-	static function interactionOwner(root:RenderNode, id:Null<WidgetId>):Null<WidgetId> {
+	static function interactionOwner(root:RenderNode, id:Null<NodeId>):Null<NodeId> {
 		if (id == null)
 			return null;
 		var node = root.find(id);
 		if (node == null)
 			return id;
-		var semantic:Null<WidgetId> = null;
+		var semantic:Null<NodeId> = null;
 		var current:Null<RenderNode> = node;
 		while (current != null) {
 			var present:RenderNode = cast current;

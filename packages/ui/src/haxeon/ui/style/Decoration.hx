@@ -90,7 +90,7 @@ class DecorationChain {
 		if (decorations != null)
 			for (decoration in decorations) {
 				if (decoration == null)
-					throw "Decoration chains cannot contain null decorations";
+					throw new Exception("Decoration chains cannot contain null decorations");
 				this.decorations.push(decoration.copy());
 			}
 	}
@@ -345,7 +345,7 @@ class ImageDecoration extends Decoration {
 	public function new(image:Image) {
 		super(DecorationKind.Image);
 		if (image == null || image.isDisposed())
-			throw "Image decorations require a live image";
+			throw new Exception("Image decorations require a live image");
 		this.image = image;
 	}
 
@@ -385,7 +385,7 @@ class NineSliceDecoration extends Decoration {
 	public function new(image:Image, left:Float, top:Float, right:Float, bottom:Float) {
 		super(DecorationKind.NineSlice);
 		if (image == null || image.isDisposed() || left < 0.0 || top < 0.0 || right < 0.0 || bottom < 0.0)
-			throw "Nine-slice decorations require a live image and non-negative insets";
+			throw new Exception("Nine-slice decorations require a live image and non-negative insets");
 		this.image = image;
 		this.left = left;
 		this.top = top;

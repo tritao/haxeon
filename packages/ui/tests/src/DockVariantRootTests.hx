@@ -15,7 +15,7 @@ class DockVariantRootMain {
 		fonts.add(TestFiles.TEXT_FONT);
 		var session = LayoutSession.create();
 		var ui = new UiContext(session, fonts);
-		if (!run(ui)) throw "Dock variant final model callback mismatch";
+		if (!run(ui)) throw new Exception("Dock variant final model callback mismatch");
 		ui.dispose();
 		session.dispose();
 		fonts.dispose();
@@ -24,8 +24,7 @@ class DockVariantRootMain {
 		var model = new DockWorkspaceModel();
 		for (id in ["pane-a", "pane-b"]) model.register(new DockPanelDescriptor(id, id));
 		model.setRoot(DockNode.Tabs(["pane-a", "pane-b"], "pane-a"));
-		var workspace = new DockWorkspace("pane-variants",
-			model,
+		var workspace = new DockWorkspace(model,
 			[
 				DockPanelContent.observing("pane-a", _ -> new Text("A content")),
 				DockPanelContent.observing("pane-b", _ -> new Text("B content"))
@@ -41,7 +40,7 @@ class DockVariantRootMain {
 		function hasText(root:RenderNode, value:String):Bool {
 			var found = false;
 			root.walk(node -> {
-				if (node.layout.text == value) found = true;
+				if (node.text == value) found = true;
 			});
 			return found;
 		}
@@ -51,7 +50,7 @@ class DockVariantRootMain {
 				if (node.semantics != null
 					&& node.semantics.role == AccessibilityRole.Tab && node.semantics.label == label) target = node;
 			});
-			if (target == null) throw "Dock variant stage 1";
+			if (target == null) throw new Exception("Dock variant stage 1");
 			var bounds = target.globalBounds();
 			uiContext.pointerDown(bounds.x + bounds.width * 0.5, bounds.y + bounds.height * 0.5, 0);
 			uiContext.pointerUp(bounds.x + bounds.width * 0.5, bounds.y + bounds.height * 0.5, 0);
@@ -60,30 +59,33 @@ class DockVariantRootMain {
 		var first = uiContext.submit(workspace, frame), firstTabs = tabs(first);
 		var originalNative:Array<RenderNode> = [];
 		var originalParents:Array<Null<RenderNode>> = [];
+		// The panes' scopes, not the workspace's own: a tab click changes its model, so its scope is replaced (its mount
+		// state is kept), while the pane it caches must stay as it was.
 		first.walk(node -> {
-			if (node.scopeOwner() != null) {
+			if (node != first && node.scopeOwner() != null) {
 				originalNative.push(node);
 				originalParents.push(node.parent);
 			}
 		});
 		if (firstTabs == null || !hasText(first, "A content")
-			|| !clickTab(first, "pane-b")) throw "Dock variant stage 2";
+			|| !clickTab(first, "pane-b")) throw new Exception("Dock variant stage 2");
 		var second = uiContext.submit(workspace, frame);
 		for (index in 0...originalNative.length) {
 			var node = originalNative[index];
 			var owner = node.scopeOwner();
-			if (owner == null || owner.disposed) throw "Cached pane native owner disposed by another variant";
+			if (owner == null
+				|| owner.disposed) throw new Exception("Cached pane native owner disposed by another variant");
 			var current = uiContext.buildContext.currentRoot(node);
 			var parent = originalParents[index];
 			if (parent != null) parent = uiContext.buildContext.currentRoot(parent);
-			if (current.parent != parent) throw "Cached native root redirected into a different pane";
+			if (current.parent != parent) throw new Exception("Cached native root redirected into a different pane");
 		}
-		if (!hasText(second, "B content") || !clickTab(second, "pane-a")) throw "Dock variant stage 3";
+		if (!hasText(second, "B content") || !clickTab(second, "pane-a")) throw new Exception("Dock variant stage 3");
 		var returned = uiContext.submit(workspace, frame);
-		if (tabs(returned) != firstTabs || !hasText(returned, "A content")) throw "Dock variant stage 4";
-		if (firstTabs.scopeOwner() == null) throw "Dock variant stage 5";
+		if (tabs(returned) != firstTabs || !hasText(returned, "A content")) throw new Exception("Dock variant stage 4");
+		if (firstTabs.scopeOwner() == null) throw new Exception("Dock variant stage 5");
 		uiContext.submit(workspace, frame);
-		if (uiContext.verifyRetention(frame) != null) throw "Dock variant stage 6";
+		if (uiContext.verifyRetention(frame) != null) throw new Exception("Dock variant stage 6");
 		// Moving retained panel content away invalidates any hidden pane that used its former parent.
 		model.setRoot(DockNode.Split(DockSplitAxis.Horizontal, 0.5, DockNode.Panel("pane-a"),
 			DockNode.Panel("pane-b")));
@@ -92,14 +94,13 @@ class DockVariantRootMain {
 		var moved = uiContext.submit(workspace, frame);
 		var movedText = hasText(moved, "A content");
 		var movedDiff = uiContext.verifyRetention(frame);
-		if (!movedText || movedDiff != null) throw "Dock variant stage 7: "
-			+ (movedText ? movedDiff : "the panel content is missing");
+		if (!movedText || movedDiff != null) throw new Exception("Dock variant stage 7: "
+			+ (movedText ? movedDiff : "the panel content is missing"));
 		// Matching panel names and revisions do not make callbacks from another model interchangeable.
 		var replacement = new DockWorkspaceModel();
 		for (id in ["pane-a", "pane-b"]) replacement.register(new DockPanelDescriptor(id, id));
 		replacement.setRoot(DockNode.Tabs(["pane-a", "pane-b"], "pane-a"));
-		var replacementWorkspace = new DockWorkspace("pane-variants",
-			replacement,
+		var replacementWorkspace = new DockWorkspace(replacement,
 			[
 				DockPanelContent.observing("pane-a", _ -> new Text("replacement A")),
 				DockPanelContent.observing("pane-b", _ -> new Text("replacement B"))
@@ -109,7 +110,7 @@ class DockVariantRootMain {
 			if (node.semantics != null
 				&& node.semantics.role == AccessibilityRole.Tab && node.semantics.label == "pane-b") target = node;
 		});
-		if (!hasText(replacementRoot, "replacement A") || target == null) throw "Dock variant stage 8";
+		if (!hasText(replacementRoot, "replacement A") || target == null) throw new Exception("Dock variant stage 8");
 		var bounds = target.globalBounds();
 		uiContext.pointerDown(bounds.x + bounds.width * 0.5, bounds.y + bounds.height * 0.5, 0);
 		uiContext.pointerUp(bounds.x + bounds.width * 0.5, bounds.y + bounds.height * 0.5, 0);

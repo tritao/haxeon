@@ -1,12 +1,12 @@
 package testing;
 
 import haxeon.platform.input.TextEdit;
+import haxeon.ui.widgets.text.TextField.TextFieldState;
 
 import haxeon.ui.widgets.text.TextField;
 
 import UiExplorer;
-import haxeon.ui.core.State;
-import haxeon.ui.core.WidgetId;
+import haxeon.ui.core.NodeId;
 import haxeon.ui.semantics.Semantics;
 import haxeon.ui.widgets.text.TextEditorState;
 import nativekit.ffi.NativeKitTypes.TextEditAction;
@@ -29,28 +29,28 @@ class ExplorerFocusSequence {
 		for (record in explorer.context.inspect())
 			if (!focused && ((targetLabel != null && record.label == targetLabel)
 				|| (targetLabel == null && record.role == AccessibilityRole.TextField))) {
-				var widgetId = new WidgetId(record.id);
-				focused = explorer.context.focusWidget(widgetId);
+				var nodeId = new NodeId(record.id);
+				focused = explorer.context.focusWidget(nodeId);
 				if (focused && (selectTextArea || showComposition)) {
-					var editorState:State<TextEditorState> =
-						explorer.context.buildContext.existingState(widgetId);
-					var editor:TextEditorState = cast editorState.value;
+					var editorState:TextFieldState =
+						explorer.context.mountState(nodeId, TextFieldState);
+					var editor:TextEditorState = cast editorState.editor;
 					if (selectTextArea && !editor.setSelection(6, 15))
-						throw "UI visual test could not select TextArea text";
+						throw new Exception("UI visual test could not select TextArea text");
 					if (showComposition) {
 						editor.setSelection(15, 15);
 						if (editor.selectionStart != 15 || editor.selectionEnd != 15)
-							throw "UI visual test could not place composition caret";
+							throw new Exception("UI visual test could not place composition caret");
 						var composition = new TextEdit(TextEditAction.SetComposition, null,
 							0, 0, 15, 15, 6, 15);
 						editor.applyTextEdit(composition);
 						if (editor.compositionStart != 6 || editor.compositionEnd != 15)
-							throw "UI visual test could not set composition range";
+							throw new Exception("UI visual test could not set composition range");
 					}
-					editorState.update(editor);
+					editor.changed();
 				}
 			}
 		if (!focused)
-			throw "UI smoke test could not focus a TextField";
+			throw new Exception("UI smoke test could not focus a TextField");
 	}
 }

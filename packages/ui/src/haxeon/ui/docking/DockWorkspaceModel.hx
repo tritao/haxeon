@@ -49,9 +49,9 @@ class DockWorkspaceModel implements Observable {
 	/** Registers `panel`. Throws when its id is taken. */
 	public function register(panel:DockPanelDescriptor):Void {
 		if (panel == null)
-			throw "Dock workspace cannot register a null panel";
+			throw new Exception("Dock workspace cannot register a null panel");
 		if (panels.exists(panel.id))
-			throw 'Dock panel ${panel.id} is already registered';
+			throw new Exception('Dock panel ${panel.id} is already registered');
 		var next = copyPanels(panels);
 		next.set(panel.id, panel);
 		panels = next;
@@ -209,6 +209,47 @@ class DockWorkspaceModel implements Observable {
 		return true;
 	}
 
+	/** Whether `panelId` may be docked along an outer edge of the whole workspace. */
+	public function canDockOuter(panelId:String, zone:DockDropZone):Bool {
+		if (get(panelId) == null || zone == null) return false;
+		return switch zone {
+			case Left | Right | Top | Bottom: !isOpen(panelId) || root.panelIds().length > 1;
+			case Center | TabBefore | TabAfter: false;
+		};
+	}
+
+	/** Docks `panelId` along an outer edge of the workspace and focuses it. */
+	public function dockOuter(panelId:String, zone:DockDropZone):Bool {
+		if (!canDockOuter(panelId, zone)) return false;
+		var next = root.dockOuter(panelId, zone);
+		if (next.validate(panelMap()) != null) return false;
+		root = next;
+		activePanelId = panelId;
+		touch();
+		return true;
+	}
+
+	/** Swaps the positions of two open panels while keeping split ratios and tab-group rules intact. */
+	public function swap(firstPanelId:String, secondPanelId:String):Bool {
+		if (firstPanelId == null || secondPanelId == null || firstPanelId == secondPanelId
+			|| !isOpen(firstPanelId) || !isOpen(secondPanelId))
+			return false;
+		var next = groupedLayout(root.swapPanels(firstPanelId, secondPanelId)).normalize();
+		if (next.validate(panelMap()) != null || root.same(next)) return false;
+		root = next;
+		touch();
+		return true;
+	}
+
+	/** Balances split ratios across the workspace (or only within splits matching `includePanel`). */
+	public function equalize(?includePanel:String->Bool):Bool {
+		var next = root.equalize(includePanel);
+		if (next.validate(panelMap()) != null || root.same(next)) return false;
+		root = next;
+		touch();
+		return true;
+	}
+
 	/** Sets the ratio of the split at `path`, child indices from the root. Returns false when nothing changed. */
 	public function setSplitRatio(path:Array<Int>, ratio:Float):Bool {
 		var next = root.setSplitRatio(path, ratio);
@@ -320,7 +361,7 @@ class DockWorkspaceModel implements Observable {
 	function validateLayout(layout:DockNode):Void {
 		var error = layout.validate(panelMap());
 		if (error != null)
-			throw error;
+			throw new Exception(error);
 	}
 
 	function chooseActive(preferred:Null<String>):Null<String>
@@ -354,7 +395,7 @@ class DockWorkspaceCommands {
 	public static function install(model:DockWorkspaceModel, registry:CommandRegistry,
 			prefix:String = "dock", scope:String = CommandRegistry.GlobalScope):Void {
 		if (model == null || registry == null || prefix == null || prefix.isEmpty())
-			throw "Dock commands require a workspace, registry, and stable prefix";
+			throw new Exception("Dock commands require a workspace, registry, and stable prefix");
 		registry.register(Command.contextual(prefix + ".close", "Close panel", context -> {
 			var panelId = context.parameters.getString("panel");
 			if (panelId == null)

@@ -1,6 +1,7 @@
 package compiler.ir.passes.objects;
 
 import compiler.ir.Ir;
+import compiler.semantic.LambdaName;
 
 /**
  * Dense class ids for the interface dispatch tables (docs/design/INTERFACE_VALUES.md).
@@ -13,6 +14,10 @@ import compiler.ir.Ir;
  * - a class without one takes the next free id, in the order of the stable class identity (its name), never in declaration order or the order
  *   a map happens to iterate;
  * - the id of a removed class leaves a hole and is never reused within the session (`next` only grows).
+ *
+ * What closures capture (`LambdaName.isCapture`) takes no id: nothing asks for its class, and a closure an edit adds then moves no
+ * class's id. The classes the compiler makes of a declared one, as a specialization, are numbered after all declared classes, so one
+ * an edit adds moves no declared class's.
  *
  * A live session's ids can therefore differ from a fresh build's; the check that a warm live build equals a fresh one starts the fresh build
  * from the same state (`Compiler.withClassIdsOf`).
@@ -48,7 +53,7 @@ class IrClassIds {
 	 */
 	public static function assignClasses(previous:Null<IrClassIdState>, objects:Array<IrObject>):IrClassIdState
 		return previous != null && !addsClass(objects, previous) ? previous : assign(previous,
-			BUILTIN_CLASSES.concat([for (object in objects) if (!object.isValue) object.name]));
+			BUILTIN_CLASSES.concat([for (object in objects) if (isClass(object)) object.name]));
 
 	/**
 	 * The ids of a build that keeps no running objects: the built-in classes and the classes among `objects` (not values) that
@@ -61,12 +66,12 @@ class IrClassIds {
 			numbered:String->Bool):IrClassIdState {
 		if (previous != null && sameProgram(previous, objects, numbered))
 			return previous;
-		var classes:Map<String, Bool> = [for (object in objects) if (!object.isValue) object.name => true],
+		var classes:Map<String, Bool> = [for (object in objects) if (isClass(object)) object.name => true],
 			children:Map<String, Array<String>> = [],
 			roots = BUILTIN_CLASSES.copy(),
 			parents:Map<String, String> = [];
 		for (object in objects)
-			if (!object.isValue) {
+			if (isClass(object)) {
 				var base = object.base;
 				parents.set(object.name, base ?? "");
 				if (base == null || !classes.exists(base))
@@ -97,8 +102,16 @@ class IrClassIds {
 		return {ids: ids, next: next, ofProgram: true, parents: parents, subtrees: subtrees};
 	}
 
-	static function byName(left:String, right:String):Int
-		return left < right ? -1 : left > right ? 1 : 0;
+	/** Whether `object` can take an id: a class, and not what closures capture. */
+	static inline function isClass(object:IrObject):Bool
+		return !object.isValue && !LambdaName.isCapture(object.name);
+
+	/** By name, the compiler's own classes (`$`) after the declared ones. */
+	static function byName(left:String, right:String):Int {
+		var made = StringTools.startsWith(left, "$");
+		return if (made != StringTools.startsWith(right, "$")) made ? 1 : -1 else left < right ? -1 : left > right
+			? 1 : 0;
+	}
 
 	/**
 	 * Whether `state` numbers the classes of `objects` that `numbered` keeps, and the built-in ones, from the same tree: every class has
@@ -110,7 +123,7 @@ class IrClassIds {
 			return false;
 		var classes = 0, kept = BUILTIN_CLASSES.length;
 		for (object in objects)
-			if (!object.isValue) {
+			if (isClass(object)) {
 				classes++;
 				if (parents.get(object.name) != (object.base ?? ""))
 					return false;
@@ -128,7 +141,7 @@ class IrClassIds {
 			if (!state.ids.exists(name))
 				return true;
 		for (object in objects)
-			if (!object.isValue && !state.ids.exists(object.name))
+			if (isClass(object) && !state.ids.exists(object.name))
 				return true;
 		return false;
 	}

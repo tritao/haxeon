@@ -222,10 +222,10 @@ class ProgramUnits {
 			var reach = build.wholeReach != null ? build.wholeReach : build.checkReuse ? build.checkedReach : null;
 			var fresh = afresh(build, builtMap, reach);
 			if (kept != null)
-				compare(build, kept, fresh);
+				compare(build, kept, fresh, "extended from the last build's");
 			else if (build.checkReuse && build.wholeReach == null && build.checkedReach != null) {
 				var unchecked = afresh(build, builtMap, null);
-				compare(build, unchecked, fresh);
+				compare(build, unchecked, fresh, "marked as a build that keeps unreached library bodies marks them");
 			}
 			mark = fresh;
 		}
@@ -305,8 +305,9 @@ class ProgramUnits {
 
 	/**
 	 * Whether the build can have taken out a unit of the last mark: the program reaches less, a module left the build, a specialized
-	 * owner is gone, a set-up unit that is no root by itself is no longer asked for, a unit of the mark is stale or lost its record, a record lost a `Unit` read, or a function
-	 * typed again no longer made something of the mark it made before. A unit without a fact counts when something was made for it.
+	 * owner is gone, a set-up unit that is no root by itself is no longer asked for, a unit of the mark is stale or lost its record,
+	 * a record lost a `Unit` read, or a unit typed again no longer made something of the mark it made before. A unit without a fact
+	 * counts when something was made for it.
 	 */
 	static function lost(build:ProgramUnitsBuild, last:ProgramUnitsMark, built:Map<String, Bool>):Bool {
 		if (build.wholeReach != null)
@@ -350,9 +351,16 @@ class ProgramUnits {
 			var module = build.owners.get(name);
 			return module == null ? null : modules.get(module);
 		}
+		// What the build typed again: functions, and the initializers of fields, which are no function but have a record of this build.
+		var retyped:Map<String, Null<ModuleState>> = [for (name in typedByName.keys()) name => holder(name)];
 		for (name in build.invalidated.keys())
-			if (!typedByName.exists(name) && counts(name, holder(name)))
-				return true;
+			if (!typedByName.exists(name)) {
+				var record = recordedAgain(facts, name);
+				if (record != null && compiler.semantic.InitializerUnit.ownerClass(name) != null)
+					retyped.set(name, modules.get(record.module));
+				else if (counts(name, holder(name)))
+					return true;
+			}
 		// A member its specialization no longer has leaves the program, and what it reached with it.
 		for (name in last.unitNotes.keys())
 			if (!build.memberDemands.stays(name))
@@ -377,8 +385,7 @@ class ProgramUnits {
 		if (lostRead)
 			return true;
 		var read:Map<String, Bool> = [];
-		for (name in typedByName.keys()) {
-			var state = holder(name);
+		for (state in retyped) {
 			if (state == null || read.exists(state.name))
 				continue;
 			read.set(state.name, true);
@@ -387,12 +394,19 @@ class ProgramUnits {
 				if (fn == null)
 					continue;
 				var origin = fn.origin;
-				if (origin != null && typedByName.exists(origin) && !typedByName.exists(child)
+				if (origin != null && retyped.exists(origin) && !typedByName.exists(child)
 					&& fn.originKind != FunctionOriginKind.Specialization && counts(child, state))
 					return true;
 			}
 		}
 		return false;
+	}
+
+	/** Unit `name`'s record when the build in progress made it, or null: a unit with one is not stale though it was invalidated. */
+	static function recordedAgain(facts:compiler.semantic.DeclarationFacts,
+			name:String):Null<compiler.semantic.DeclarationFacts.UnitReads> {
+		var record = facts.unitRecord(facts.existing(FactAspect.Unit, name));
+		return record != null && record.revision >= facts.buildRevision ? record : null;
 	}
 
 	/** Whether record `now` reads a `Unit` fact record `was` did not; any, when there was none. */
@@ -421,15 +435,26 @@ class ProgramUnits {
 		return false;
 	}
 
-	/** `--check-reuse`: the extended mark is the one marking afresh finds. */
-	static function compare(build:ProgramUnitsBuild, kept:ProgramUnitsMark, fresh:ProgramUnitsMark):Void {
+	/**
+	 * `--check-reuse`: mark `kept`, made as `how` says, is the one `fresh` found marking afresh with the reach `--check-reuse`
+	 * gives.
+	 */
+	static function compare(build:ProgramUnitsBuild, kept:ProgramUnitsMark, fresh:ProgramUnitsMark, how:String):Void {
 		var differences = kept.differences(fresh);
 		if (differences.length == 0)
 			return;
-		var facts = build.session.declarationFacts, id = differences[0], name = facts.name(id);
-		throw new InternalError('--check-reuse: the program\'s units, extended from the last build\'s, '
+		var facts = build.session.declarationFacts,
+			id = differences[0],
+			name = facts.name(id),
+			record = facts.unitRecord(id),
+			state = record == null ? null : build.session.modules.get(record.module),
+			fn = state == null ? null : state.units.typed(name),
+			where = (record == null ? "" : ' of module ${record.module}')
+				+ (fn == null || fn.origin == null ? "" : ', made for "${fn.origin}"');
+		throw new InternalError('--check-reuse: the program\'s units, $how, '
 			+ (kept.hasId(id)
-			? 'hold "$name", which marking afresh does not find' : 'leave out "$name", which marking afresh finds')
+			? 'hold "$name"$where, which marking afresh does not find'
+			: 'leave out "$name"$where, which marking afresh finds')
 			+ (differences.length > 1 ? ' (and ${differences.length - 1} more)' : ''));
 	}
 
@@ -655,10 +680,8 @@ class ProgramUnits {
 			return;
 		var id = facts.existing(FactAspect.Unit, name);
 		var record = id >= 0 ? facts.unitRecord(id) : null;
-		if (build.invalidated.exists(name) && !build.typedByName.exists(name)) {
-			if (record == null || record.revision < facts.buildRevision)
-				return;
-		}
+		if (build.invalidated.exists(name) && !build.typedByName.exists(name) && recordedAgain(facts, name) == null)
+			return;
 		if (!again && id >= 0 && last != null && last.hasId(id))
 			return;
 		visited.set(name, true);

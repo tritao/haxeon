@@ -1,26 +1,31 @@
 import haxeon.ui.LayoutAxis;
 import haxeon.ui.LayoutFrame;
-import haxeon.ui.LayoutNode;
 import haxeon.ui.LayoutSession;
 import haxeon.ui.LayoutStyle;
 import haxeon.ui.core.BuildContext;
+import haxeon.ui.core.Component;
 import haxeon.ui.core.RenderNode;
 import haxeon.ui.core.RootModifier;
 import haxeon.ui.core.UiContext;
 import haxeon.ui.core.UiEvent;
 import haxeon.ui.core.View;
 import haxeon.ui.core.ViewRoot;
+import haxeon.ui.style.StyleType;
 import std.reactive.Signal;
 import std.test.Expect;
 
-private class Body implements View {
+private struct Body implements Component implements Equatable {
+	public static final Kind = new StyleType("body");
+
 	final size:Signal<Int>;
 
 	public function new(size:Signal<Int>) this.size = size;
 
-	public function scopeKey():Null<String> return "body";
+	public function kind():StyleType
+		return Kind;
 
-	public function inputsEqual(previous:View):Bool return false;
+	public function equals(other:Body):Bool
+		return false;
 
 	public function body(context:BuildContext):ViewRoot {
 		var style = new LayoutStyle {width = LayoutAxis.fixed(size.value), height = LayoutAxis.fixed(20)};
@@ -39,7 +44,7 @@ private class Caller implements View {
 
 	public function new() {}
 
-	public function body(context:BuildContext):ViewRoot {
+	public function build(context:BuildContext):ViewRoot {
 		var style = new LayoutStyle {width = LayoutAxis.fixed(200 + outer.value), height = LayoutAxis.fixed(100)};
 		var root = context.createNode(context.rootId("caller"), LayoutVisualKind.Box, style);
 		var modifier = new RootModifier();
@@ -76,13 +81,13 @@ class RootModifierMain {
 		function build():View return caller;
 		ui.submit(new KeyedRoot("modifier", build), frame);
 		var first = body(ui);
-		if (first == null || first.layout.style.width.sizing != LayoutSizing.Grow
+		if (first == null || first.style.width.sizing != LayoutSizing.Grow
 			|| badges(first) != 1) return Expect.fail("check 1");
 		// The body reruns alone: the modifier moves to its new root once, with its listener and child.
 		caller.size.value = 40;
 		ui.submit(new KeyedRoot("modifier", build), frame);
 		var rerun = body(ui);
-		if (rerun == null || rerun.layout.style.width.sizing != LayoutSizing.Grow
+		if (rerun == null || rerun.style.width.sizing != LayoutSizing.Grow
 			|| badges(rerun) != 1) return Expect.fail("check 2");
 		var bounds = rerun.globalBounds();
 		ui.pointerDown(bounds.x + 2, bounds.y + 2, 0);
@@ -93,8 +98,8 @@ class RootModifierMain {
 		caller.outer.value = 1;
 		ui.submit(new KeyedRoot("modifier", build), frame);
 		var plain = body(ui);
-		if (plain == null || plain.layout.style.width.sizing != LayoutSizing.Fixed
-			|| plain.layout.style.width.value != 40
+		if (plain == null || plain.style.width.sizing != LayoutSizing.Fixed
+			|| plain.style.width.value != 40
 			|| badges(plain) != 1) return Expect.fail("check 4");
 		ui.dispose();
 	}

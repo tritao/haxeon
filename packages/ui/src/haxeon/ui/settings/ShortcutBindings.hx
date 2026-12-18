@@ -26,7 +26,7 @@ class ShortcutBindings {
 	/** Bindings over `commands`, applying those saved in `store`. */
 	public function new(commands:CommandRegistry, store:SettingsStore) {
 		if (commands == null || store == null)
-			throw "Shortcut bindings require a command registry and a settings store";
+			throw new Exception("Shortcut bindings require a command registry and a settings store");
 		this.commands = commands;
 		this.store = store;
 		load();
@@ -39,7 +39,7 @@ class ShortcutBindings {
 	 */
 	public function assign(id:String, shortcut:Shortcut):Array<String> {
 		if (shortcut == null)
-			throw "Assign a shortcut, or clear the command instead";
+			throw new Exception("Assign a shortcut, or clear the command instead");
 		var scope = commands.scopeOf(id);
 		var taken:Array<String> = [];
 		if (scope != null)

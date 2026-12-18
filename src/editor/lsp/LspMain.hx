@@ -44,7 +44,7 @@ class LspMain {
 					output.writeString('Content-Length: ${bytes.length}\r\n\r\n');
 					output.write(bytes);
 					output.flush();
-				} catch (error:Dynamic) {
+				} catch (error:haxe.Exception) {
 					outputMutex.release();
 					throw error;
 				}

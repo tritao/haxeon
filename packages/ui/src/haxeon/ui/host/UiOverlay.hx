@@ -13,6 +13,7 @@ import haxeon.ui.FontCollection;
 import haxeon.ui.FrameInfo;
 import haxeon.ui.LayoutFrame;
 import haxeon.ui.Renderer;
+import haxeon.ui.core.Child;
 import haxeon.ui.core.UiContext;
 import haxeon.ui.core.View;
 
@@ -92,7 +93,7 @@ class UiOverlay implements Disposable {
 		var logicalWidth:Float = fixedLogicalWidth ?? (surfaceLogicalWidth > 0 ? surfaceLogicalWidth : tick.width);
 		var scale = tick.width / logicalWidth;
 		var height = tick.height / scale;
-		if (dirty || lastView != view || ctx.isDirty() || ctx.needsAnimationFrame
+		if (dirty || !Child.same(lastView, view) || ctx.isDirty() || ctx.needsAnimationFrame
 			|| tick.width != lastWidth || tick.height != lastHeight) {
 			layout.setViewport(logicalWidth, height);
 			layout.deltaSeconds = tick.deltaSeconds;

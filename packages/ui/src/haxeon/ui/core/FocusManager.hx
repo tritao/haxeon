@@ -16,14 +16,14 @@ class FocusManager {
 	var collected:Bool = false;
 	var order:Array<RenderNode>;
 	var eligible:IntNodeMap<RenderNode>;
-	var activeTrapId:Null<WidgetId>;
-	var focusBeforeTrap:Null<WidgetId>;
+	var activeTrapId:Null<NodeId>;
+	var focusBeforeTrap:Null<NodeId>;
 
 	/**
 	 * The widget with keyboard focus, or null for none. `UiContext.focusWidget` and its neighbours move it, sending
 	 * the focus events.
 	 */
-	public var focusedId(default, null):Null<WidgetId>;
+	public var focusedId(default, null):Null<NodeId>;
 
 	internal function new() {
 		root = null;
@@ -178,7 +178,7 @@ class FocusManager {
 		eligible.clear();
 	}
 
-	internal function focus(id:Null<WidgetId>):Bool {
+	internal function focus(id:Null<NodeId>):Bool {
 		if (id == null) {
 			focusedId = null;
 			return true;
@@ -190,10 +190,10 @@ class FocusManager {
 		return true;
 	}
 
-	internal function focusNext():Null<WidgetId>
+	internal function focusNext():Null<NodeId>
 		return move(1);
 
-	internal function focusPrevious():Null<WidgetId>
+	internal function focusPrevious():Null<NodeId>
 		return move(-1);
 
 	/** The focused widget's render node in the current tree, or null. */
@@ -201,7 +201,7 @@ class FocusManager {
 		return focusedId == null ? null : find(focusedId);
 
 	/** Returns a currently eligible node without searching the render tree. */
-	public function eligibleNode(id:WidgetId):Null<RenderNode> {
+	public function eligibleNode(id:NodeId):Null<RenderNode> {
 		var nodes = nodesById;
 		var node = id == null || nodes == null ? null : nodes.get(id.value);
 		return node != null && eligibleNow(node) ? node : null;
@@ -232,10 +232,12 @@ class FocusManager {
 	}
 
 	/** Whether the widget `id` can take focus in the current tree. */
-	public function contains(id:WidgetId):Bool
+	public function contains(id:NodeId):Bool
 		return eligibleNode(id) != null;
 
-	function move(direction:Int):Null<WidgetId> {
+	function move(direction:Int):Null<NodeId> {
+		// A released tree keeps focus by ID for the rebuild; there is nothing to move it to until then.
+		if (root == null) return null;
 		ensureCollected();
 		if (order.length == 0) {
 			focusedId = null;
@@ -284,7 +286,7 @@ class FocusManager {
 		return left.tabIndex > 0 && right.tabIndex > 0 && left.tabIndex < right.tabIndex;
 	}
 
-	function find(id:WidgetId):Null<RenderNode> {
+	function find(id:NodeId):Null<RenderNode> {
 		var nodes = nodesById;
 		var node = id == null || nodes == null ? null : nodes.get(id.value);
 		return node != null && inTree(node) ? node : null;

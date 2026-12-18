@@ -30,7 +30,7 @@ class Scene {
 		this.fountain = fountain;
 		picture = fountain.image.graphicsImage();
 		content = new GraphicsSurfaceViewportContent(GraphicsSurface.fromImage(picture), Fountain.size, Fountain.size);
-		var viewport = new GpuViewport("fountain", content).fitToView(0.0);
+		var viewport = new GpuViewport(content).fitToView(0.0);
 		viewport.setAppearance(Color.rgba(0.03, 0.04, 0.07, 1.0), Color.rgba(0, 0, 0, 0), 1.0, false);
 		view = new FountainView(fountain, viewport);
 	}

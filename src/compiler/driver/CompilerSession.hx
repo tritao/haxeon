@@ -373,13 +373,13 @@ class CompilerSession {
 			path = LiveRefusal.path(published);
 		if (!FileSystem.exists(path))
 			return null;
-		var text:Null<String> = try File.getContent(path) catch (_:Dynamic) null;
+		var text:Null<String> = try File.getContent(path) catch (_:haxe.Exception) null;
 		try
 			FileSystem.deleteFile(path)
-		catch (_:Dynamic) {}
+		catch (_:haxe.Exception) {}
 		if (text == null)
 			return null;
-		var marker:Null<String> = try File.getContent(published + ".live.full") catch (_:Dynamic) null,
+		var marker:Null<String> = try File.getContent(published + ".live.full") catch (_:haxe.Exception) null,
 			expectedIdentity = marker != null ? marker.substring(0, marker.lastIndexOf(":")) : active.moduleIdentity(),
 			record = LiveRefusal.parse(text);
 		if (record == null || record.identity != expectedIdentity)
@@ -495,7 +495,7 @@ class CompilerSession {
 				new FfiConfiguration(interfaces, projections));
 			report("resuming the published live module " + File.getContent(published + ".live.full"));
 			return resumed;
-		} catch (error:Dynamic) {
+		} catch (error:haxe.Exception) {
 			report("live history could not be resumed (" + Std.string(error) + "); starting a new module");
 			return null;
 		}
@@ -636,7 +636,7 @@ class CompilerSession {
 				active.refreshLoadedSource(name, overlay.text);
 			}
 			analysis(active);
-		} catch (error:Dynamic) {
+		} catch (error:haxe.Exception) {
 			restore();
 			throw error;
 		}

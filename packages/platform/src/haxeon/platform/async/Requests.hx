@@ -188,7 +188,7 @@ class Requests {
 				outcome = decode(value, promise.future.isCancellationRequested());
 				if (outcome == null)
 					throw BindingError.invalidData("Requests.decode", "Decoder did not return an outcome");
-			} catch (error:Dynamic) {
+			} catch (error:Exception) {
 				promise.resolve(Stopped);
 				throw error;
 			}
@@ -246,14 +246,12 @@ class Requests {
 		var pending = [for (entry in entries) entry];
 		entries.clear();
 		pendingCount = 0;
-		var failure:Dynamic = null, failed = false;
-		for (entry in pending) try entry.shutdown() catch (error:Dynamic) {
-			if (!failed) {
-				failed = true;
+		var failure:Null<Exception> = null;
+		for (entry in pending) try entry.shutdown() catch (error:Exception) {
+			if (failure == null)
 				failure = error;
-			}
 		}
-		if (failed) throw failure;
+		if (failure != null) throw failure;
 	}
 
 	/** How many requests have not completed. */

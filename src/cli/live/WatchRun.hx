@@ -444,7 +444,7 @@ class WatchRun {
 			// it in the buffer.
 			Sys.stdout().flush();
 			return started;
-		} catch (error:Dynamic) {
+		} catch (error:haxe.Exception) {
 			Sys.setCwd(previous);
 			if (process != null)
 				stop(process);
@@ -469,7 +469,7 @@ class WatchRun {
 			input.seek(offset, sys.io.FileSeek.SeekBegin);
 			Sys.stdout().writeString(input.readString(size - offset));
 			Sys.stdout().flush();
-		} catch (error:Dynamic) {
+		} catch (error:haxe.Exception) {
 			input.close();
 			throw error;
 		}
@@ -648,7 +648,7 @@ class WatchRun {
 	static function statOrNull(path:String):Null<sys.FileStat> {
 		try {
 			return FileSystem.stat(path);
-		} catch (_:Dynamic) {
+		} catch (_:haxe.Exception) {
 			return null;
 		}
 	}
@@ -674,7 +674,7 @@ class WatchRun {
 	static function digestOrNull(path:String):Null<String> {
 		try {
 			return portable.ContentDigest.makeHex(File.getBytes(path));
-		} catch (_:Dynamic) {
+		} catch (_:haxe.Exception) {
 			return null;
 		}
 	}
@@ -741,7 +741,7 @@ class WatchRun {
 			if (FileSystem.exists(previous))
 				FileSystem.deleteFile(previous);
 			FileSystem.rename(path, previous);
-		} catch (_:Dynamic) {
+		} catch (_:haxe.Exception) {
 			WatchEvents.reset(path);
 		}
 	}
@@ -776,7 +776,7 @@ class WatchRun {
 			if (value.requiresReload == true && described.length == 0)
 				described.push("the build requires a reload");
 			return {revision: (value.revision: Int), reloadReasons: described};
-		} catch (_:Dynamic) {
+		} catch (_:haxe.Exception) {
 			return null;
 		}
 	}

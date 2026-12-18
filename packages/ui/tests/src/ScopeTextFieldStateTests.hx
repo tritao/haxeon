@@ -11,11 +11,12 @@ import haxeon.ui.widgets.text.TextField;
 	var fonts = FontCollection.create();
 	fonts.add(TestFiles.TEXT_FONT);
 	var context = new BuildContext(new StateStore(), fonts, null, null, Theme.light());
-	var view = new TrackedScope("editor", () -> new TextField("field", "Text"));
+	var view = new TrackedScope("editor", () -> new TextField("Text"));
 	for (_ in 0...3) {
 		context.beginFrame();
 		var root = view.build(context);
-		if (context.renderScopeAt(@:privateAccess root.node()) == null) throw "Editor root lost its scope owner";
+		if (context.componentScopeAt(@:privateAccess root.node()) == null)
+			throw new Exception("Editor root lost its scope owner");
 		context.stateStore.endFrame();
 	}
 	context.dispose();

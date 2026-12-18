@@ -71,7 +71,7 @@ class Buffer implements Disposable {
 			for (index in 0...values.length)
 				GpuResult.check(NativeKitGpu.nkgpu_buffer_write_u16(madeBuilder.out_builder, index * 2, values[index]),
 					"buffer.writeIndex");
-		} catch (error:Dynamic) {
+		} catch (error:Exception) {
 			var abandoned = NativeKitGpu.nkgpu_buffer_end(madeBuilder.out_builder);
 			if (abandoned.status == GpuStatus.Ok)
 				NativeKitGpu.nkgpu_buffer_destroy(renderer.nativeHandle(), abandoned.out_buffer);

@@ -87,7 +87,7 @@ class HxiProjectionProfile {
 		var value:Dynamic;
 		try {
 			value = Json.parse(source);
-		} catch (error:Dynamic) {
+		} catch (error:haxe.Exception) {
 			throw new InternalError('Invalid Haxe projection profile "$path": ${Std.string(error)}');
 		}
 		if (value == null || !Reflect.isObject(value) || (value is Array))

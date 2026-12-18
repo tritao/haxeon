@@ -1,6 +1,6 @@
 import haxeon.ui.LayoutFrame;
 import haxeon.ui.LayoutSession;
-import haxeon.ui.component.BoundText;
+import haxeon.ui.component.LiveText;
 import haxeon.ui.component.TrackedScope;
 import haxeon.ui.core.UiContext;
 import haxeon.ui.core.View;
@@ -25,12 +25,11 @@ class ComponentIdleParity {
 		ui.buildContext.setEnvironmentViewport(frame.width, frame.height);
 		source = new Signal<String>("one");
 		var view:View = mode == 0 ? new TrackedScope("value", () -> new Text(source.value))
-			: mode == 1 ? new BoundText("value", () -> source.value)
-			: new TrackedScope("structure", () -> new BoundText("value", () -> source.value));
+			: mode == 1 ? new LiveText("value", () -> source.value)
+			: new TrackedScope("structure", () -> new LiveText("value", () -> source.value));
 		body = () -> view;
 		ui.buildContext.beginFrame();
 		ui.submitted.root = ui.buildContext.trackReads(() -> view.build(ui.buildContext).node());
-		ui.buildContext.captureRootDependencies();
 		ui.stateStore.endFrame();
 		var nodes = 0;
 		ui.root.walk(_ -> nodes++);

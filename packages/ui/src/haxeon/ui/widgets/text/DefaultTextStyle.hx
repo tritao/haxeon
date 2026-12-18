@@ -20,15 +20,16 @@ class DefaultTextStyle implements View {
 	/** Applies `style` to the text `child` builds, over what it inherits. */
 	public function new(child:View, style:TextStyleOverride) {
 		if (child == null || style == null)
-			throw "Default text styles require a child and style";
+			throw new Exception("Default text styles require a child and style");
 		this.child = child;
 		this.style = style;
 	}
 
 	/** Builds `child` under the inherited style with `style`'s text properties set over it. */
-	public function body(context:BuildContext):ViewRoot {
+	public function build(context:BuildContext):ViewRoot {
 		var edited = context.inheritedOrRoot().edit();
-		for (declaration in style.declarations()) declaration.applyTo(edited, Source);
+		var changes = style;
+		for (declaration in changes.declarations()) declaration.applyTo(edited, Source);
 		return context.withStyleParent(edited.build(), () -> child.build(context));
 	}
 }

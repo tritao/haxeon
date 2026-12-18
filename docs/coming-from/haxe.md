@@ -10,17 +10,22 @@ Start with the [compatibility table](../reference/LANGUAGE_SUPPORT.md#compatibil
 [Not yet supported](../reference/LANGUAGE_SUPPORT.md#not-yet-supported). The standard library is a subset too.
 Check uses of `sys` and platform-specific imports even if your program uses familiar language features.
 
-If your source uses Haxe's null-safe access operator, `name?.toUpperCase() ?? "anonymous"` fails at the dot
-with `error[E0002]: Expected expression`. Use an explicit check such as
-`name == null ? "anonymous" : name.toUpperCase()`. The [null safety example](../learn/null-safety.md) shows the same
-check as an early return.
+Keep Haxe's null-safe access operator: `name?.toUpperCase() ?? "anonymous"` works under strict null safety,
+the default for a Haxeon manifest. When moving from an unchecked HXML build, use `nullSafety = "warn"` to
+see the findings before enforcing them. The [null safety example](../learn/null-safety.md) shows how an early
+return narrows a nullable value.
 
 `Std.string` is an ordinary function of a `Dynamic`, so `Std.string(price)` of an abstract with its own `toString` prints
 the underlying value, where Haxe calls the `toString`. Interpolation knows the type: write `'$price'` or `println(price)`.
 
 Arrays, strings and iterators have more methods than in Haxe, and a type's own method comes before a `using` extension of
 the same name. With `using Lambda`, `values.fold(combine, initial)` fails to type, because an array's own `fold` takes
-`(initial, combine)`. Write `Lambda.fold(values, combine, initial)`, or the array's `fold` with its arguments swapped.
+`(initial, combine)`. Write `Lambda.fold(values, combine, initial)` to keep the Haxe callback order, or
+`values.fold(initial, (acc, item) -> combine(item, acc))`. The array method passes the accumulator first.
+
+Guard both bounds before reading an array: `i >= 0 && i < a.length ? a[i] : null`. An out-of-range read or
+write throws, even a write at `a.length`. Append with `push`. For elements without a natural default, such as
+`String`, grow with `resize(length, fill)` and shrink with `truncate(length)`.
 
 ## Macros and generated code
 
@@ -28,7 +33,7 @@ the same name. With `using Lambda`, `values.fold(combine, initial)` fails to typ
 |---|---|
 | Expression macros | Unsupported. Move the behavior into ordinary code or generate the source before the build. |
 | Build and auto-build macros | Unsupported. Supply the fields or methods the build would have generated as ordinary source. |
-| Initialization macros | Unsupported except for the CLI's recognized `--macro nullSafety(...)` option. Use `nullSafety` in a manifest. |
+| Initialization macros | The CLI translates `--macro nullSafety(...)` into checker settings; it does not execute macros. An omitted mode or `Loose` means `Strict`. Use `nullSafety` in a manifest. |
 | `haxe.macro` APIs | Haxeon has no macro execution environment. If you keep a Haxe generation step, compile its output as ordinary `.hx` and check it against the supported subset. |
 
 [Haxe command lines](../reference/cli/build-run.md#filehxml) · [Null safety](../reference/MANIFEST.md#null-safety)
@@ -76,9 +81,9 @@ recreates module state, with app state carried over through `saveState` and `res
 An edit to the native runner or a compiler upgrade requires restarting the corresponding session.
 [HashLink bindings](../reference/LANGUAGE_SUPPORT.md#source-declared-hashlink-bindings) · [Live editing](../guides/02-live-editing.md) · [Live patching](../reference/LIVE_PATCHING.md)
 
-For desktop app releases, the runner builds a native executable. A Wasm module needs an engine and a host that supplies
-its imports. A browser UI runner and web packaging of app dependencies with C or C++ code are still missing from the
-project CLI. [Build targets](../reference/cli/build-run.md#targets-and-backends) · [Shipping](../guides/05-shipping.md) · [WebAssembly](../reference/WASM_BACKEND.md)
+Desktop app and console releases build native executables. A standalone Wasm module needs an engine and a host for its
+imports. A web app bundles the page and loader; native imports use a compatible SDK host or one built by the web
+runner with Emscripten. [Build targets](../reference/cli/build-run.md#targets-and-backends) · [Shipping](../guides/05-shipping.md) · [WebAssembly](../reference/WASM_BACKEND.md)
 
 ## Move a small program
 

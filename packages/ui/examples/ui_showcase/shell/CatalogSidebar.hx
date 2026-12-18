@@ -8,10 +8,11 @@ import haxeon.ui.Insets;
 import haxeon.ui.LayoutAxis;
 import haxeon.ui.LayoutStyle;
 import haxeon.ui.core.BuildContext;
+import haxeon.ui.core.Component;
 import haxeon.ui.core.Shared;
-import haxeon.ui.core.ValueView;
 import haxeon.ui.core.ViewRoot;
-import haxeon.ui.widgets.KeyedView;
+import haxeon.ui.style.StyleType;
+import haxeon.ui.widgets.Keyed;
 import haxeon.ui.widgets.controls.Button;
 import haxeon.ui.widgets.controls.SearchField;
 import haxeon.ui.widgets.layout.Column;
@@ -22,14 +23,16 @@ import haxeon.ui.widgets.scroll.ScrollView;
  * the search text, so opening a page builds it again (keeping the entries whose selection is unchanged) and not the
  * explorer's root.
  */
-struct CatalogSidebar implements ValueView {
+struct CatalogSidebar implements Component implements Equatable {
+	public static final Kind = new StyleType("catalog-sidebar");
+
 	final explorer:Shared<UiExplorer>;
 
 	public function new(explorer:UiExplorer)
 		this.explorer = new Shared(explorer);
 
-	public function scopeKey():Null<String>
-		return "catalog-sidebar";
+	public function kind():StyleType
+		return Kind;
 
 	public function body(context:BuildContext):ViewRoot
 		return content(explorer.value).build(context);
@@ -42,7 +45,7 @@ struct CatalogSidebar implements ValueView {
 			childGap = 8.0,
 			background = explorer.paletteSidebar()
 		};
-		var children:Array<KeyedView> = [explorer.keyed("catalog-label", explorer.label("COMPONENT CATALOG"))];
+		var children:Array<Keyed> = [explorer.keyed("catalog-label", explorer.label("COMPONENT CATALOG"))];
 		var searchStyle = new LayoutStyle {
 			width = LayoutAxis.grow(),
 			height = LayoutAxis.fixed(38.0),
@@ -54,11 +57,11 @@ struct CatalogSidebar implements ValueView {
 		searchStyle.background = explorer.state.lightTheme ? UiExplorer.color(0.91, 0.93, 0.97) : UiExplorer.color(0.09,
 			0.12,
 			0.18);
-		var search = new SearchField("catalog-search", explorer.state.searchText, value -> {
+		var search = new SearchField(explorer.state.searchText, value -> {
 			explorer.state.searchText = value;
 		}, searchStyle, "Search…", label: "Search components");
 		children.push(explorer.keyed("search", search));
-		var navItems:Array<KeyedView> = [];
+		var navItems:Array<Keyed> = [];
 		var lastGroup:Null<String> = null;
 		for (page in ExplorerCatalog.all()) {
 			if (explorer.state.searchText.length > 0
@@ -76,14 +79,13 @@ struct CatalogSidebar implements ValueView {
 			clipVertical = true
 		};
 		children.push(explorer.keyed("catalog-navigation",
-			new ScrollView("catalog-navigation-scroll",
-			new Column("catalog-navigation-items", navItems, navStyle),
+			new ScrollView(new Column(navItems, navStyle),
 			navScrollStyle,
 			ScrollAxis.Vertical)));
-		return new Column("component-catalog", children, style);
+		return new Column(children, style);
 	}
 
-	static function appendNav(explorer:UiExplorer, children:Array<KeyedView>, page:ExplorerPage):Void {
+	static function appendNav(explorer:UiExplorer, children:Array<Keyed>, page:ExplorerPage):Void {
 		var style = new LayoutStyle {
 			width = LayoutAxis.grow(),
 			height = LayoutAxis.fixed(36.0),
@@ -92,7 +94,7 @@ struct CatalogSidebar implements ValueView {
 		var navigationTitle = explorer.width < 760.0 ? page.compactTitle : page.title;
 		var item = new Button(navigationTitle, style, () -> {
 			explorer.openPage(page.id);
-		}, "nav-" + page.id, variant: ButtonVariant.Navigation, selected: explorer.state.selectedPage == page.id);
+		}, variant: ButtonVariant.Navigation, selected: explorer.state.selectedPage == page.id);
 		children.push(explorer.keyed("nav-" + page.id, item));
 	}
 }

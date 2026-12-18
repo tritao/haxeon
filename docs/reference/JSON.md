@@ -12,8 +12,11 @@ function main():Int {
 		case Ok(value): value;
 		case Err(_): return 1;
 	}
-	var size = settings.field("size").asInteger(); // 14, an Int64
-	var scale = settings.field("scale").asNumber(); // 1.5
+	var sizeField = settings.field("size"), scaleField = settings.field("scale");
+	if (sizeField == null || scaleField == null)
+		return 1;
+	var size = sizeField.asInteger(); // 14, an Int64
+	var scale = scaleField.asNumber(); // 1.5
 	return size == 14 && scale == 1.5 ? 0 : 1;
 }
 ```
@@ -39,7 +42,8 @@ through an index built on the first lookup in a large one; `fieldAt` and `for` r
 builds one and throws when a name repeats.
 
 `field`, `at`, `asBool`, `asInteger`, `asNumber`, `asText`, `asList` and `asObject` answer null when the value is not of
-that kind, so a reader of a document of a known shape chains them and checks the end.
+that kind. Check each nullable result before calling the next method. A missing field gives null; a field
+whose JSON value is `null` gives the enum case `JsonValue.Null`.
 
 ## Errors
 

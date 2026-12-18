@@ -4,11 +4,11 @@ import nativekit.ffi.NativeKitTypes.TouchTool;
 
 /** Routed event shared by capture, target, and bubble handlers. */
 class UiEvent {
-	/** What happened: one of `UiEventKind`'s names. */
-	public final kind:String;
+	/** What happened. */
+	public final kind:UiEventKind;
 
 	/** The widget the event is aimed at: the one under the pointer, or the focused one for keys and text. */
-	public final target:WidgetId;
+	public final target:NodeId;
 
 	/** The pointer's x in viewport coordinates, as `globalX`; 0 for keys, text and focus. */
 	public final x:Float;
@@ -43,11 +43,8 @@ class UiEvent {
 	/** For `TextInput`, the text typed; for `TextEdit`, the input method's text being composed. */
 	public final text:Null<String>;
 
-	/**
-	 * Details particular to the kind: `UiTouchData` for touch, the composition for `TextEdit`, the request for
-	 * accessibility events.
-	 */
-	public final data:Dynamic;
+	/** Details particular to the kind: touch for touch input, the composition for `TextEdit`, the request for accessibility. */
+	public final data:Null<UiEventData>;
 	/** Viewport coordinates retained under the explicit global names. */
 	public var globalX(get, never):Float;
 
@@ -60,7 +57,7 @@ class UiEvent {
 	public var localY(default, null):Float;
 
 	/** The widget whose handler is running now, as the event travels its path. */
-	public var currentTarget:Null<WidgetId>;
+	public var currentTarget:Null<NodeId>;
 
 	/** Where the event is on its path: going down to the target, at it, or coming back up. */
 	public var phase:UiEventPhase;
@@ -79,7 +76,7 @@ class UiEvent {
 
 	/** Whether a handler called `stopImmediatePropagation`: no further handler sees it, on this widget either. */
 	public var immediatePropagationStopped(default, null):Bool;
-	internal var pointerCaptureTarget(default, null):Null<WidgetId>;
+	internal var pointerCaptureTarget(default, null):Null<NodeId>;
 	internal var pointerNativeCaptureRequested(default, null):Bool;
 	internal var pointerReleaseRequested(default, null):Bool;
 	internal var pointerCancelRequested(default, null):Bool;
@@ -88,8 +85,8 @@ class UiEvent {
 	 * An event of `kind` aimed at `target`. The UI context makes these from platform input; a test or a synthetic
 	 * gesture can make its own. Throws without a kind or target.
 	 */
-	public function new(kind:String,
-			target:WidgetId,
+	public function new(kind:UiEventKind,
+			target:NodeId,
 			x:Float = 0.0,
 			y:Float = 0.0,
 			deltaX:Float = 0.0,
@@ -98,11 +95,11 @@ class UiEvent {
 			key:UiKey = UiKey.Unknown,
 			modifiers:UiModifier = UiModifier.empty(),
 			text:Null<String> = null,
-			data:Dynamic = null,
+			data:Null<UiEventData> = null,
 			scancode:Int = 0,
 			pointerId:Int = 0,
 			timestamp:Float = -1.0) {
-		if (kind == null || kind.isEmpty() || target == null) throw "Routed events require a kind and target";
+		if (kind == null || target == null) throw new Exception("Routed events require a kind and target");
 		this.kind = kind;
 		this.target = target;
 		this.x = x;
@@ -135,7 +132,7 @@ class UiEvent {
 	inline function get_globalY():Float return y;
 
 	@:allow(haxeon.ui.core.EventDispatcher) function setCurrentTarget(node:RenderNode):Void {
-		if (node == null) throw "Routed events require a current target";
+		if (node == null) throw new Exception("Routed events require a current target");
 		currentTarget = node.id;
 		var geometry = node.resolved;
 		if (geometry == null || !geometry.canMapViewport()) {
@@ -176,6 +173,13 @@ class UiEvent {
 		pointerReleaseRequested = false;
 	}
 
+	/** How many steps an accessibility increment or decrement asks for: its request's granularity, at least one. */
+	public function accessibilitySteps():Int
+		return switch data {
+			case Accessibility(action) if (action.granularity > 1): action.granularity;
+			default: 1;
+		};
+
 	/** Releases explicit pointer capture after the current event finishes dispatching. */
 	public function releasePointer():Void {
 		pointerCaptureTarget = null;
@@ -186,76 +190,88 @@ class UiEvent {
 	public function cancelPointerCapture():Void pointerCancelRequested = true;
 }
 
-/** Normalized event names routed within the Haxe widget tree. */
-class UiEventKind {
+/** What a routed event reports. */
+enum UiEventKind {
 	/** The pointer moved, over the widget or while it holds the pointer captured. */
-	public static inline var PointerMove:String = "pointerMove";
+	PointerMove;
 
 	/** A button was pressed or a touch began. */
-	public static inline var PointerDown:String = "pointerDown";
+	PointerDown;
 
 	/** A button was released or a touch ended. */
-	public static inline var PointerUp:String = "pointerUp";
+	PointerUp;
 
 	/** A press and release on the same widget, sent to the widget pressed. */
-	public static inline var Click:String = "click";
+	Click;
 
 	/** A wheel or touchpad scroll, by `deltaX` and `deltaY`. */
-	public static inline var Scroll:String = "scroll";
+	Scroll;
 
 	/** A key was pressed, sent to the focused widget. */
-	public static inline var KeyDown:String = "keyDown";
+	KeyDown;
 
 	/** A key was released. */
-	public static inline var KeyUp:String = "keyUp";
+	KeyUp;
 
 	/** A held key repeated. */
-	public static inline var KeyRepeat:String = "keyRepeat";
+	KeyRepeat;
 
 	/** The focused widget was activated from the keyboard, by Enter or Space: what a click does for a pointer. */
-	public static inline var Activate:String = "activate";
+	Activate;
 
 	/** Text was typed, with the text in `text`. */
-	public static inline var TextInput:String = "textInput";
+	TextInput;
 
 	/** An input method changed the text it is composing, before committing it with `TextInput`. */
-	public static inline var TextEdit:String = "textEdit";
+	TextEdit;
 
 	/** The pointer came over the widget. */
-	public static inline var HoverEnter:String = "hoverEnter";
+	HoverEnter;
 
 	/** The pointer left the widget. */
-	public static inline var HoverLeave:String = "hoverLeave";
+	HoverLeave;
 
 	/** The widget became the focused one. */
-	public static inline var Focus:String = "focus";
+	Focus;
 
 	/** The window lost focus while the widget held it; its focus comes back with the window's. */
-	public static inline var FocusLost:String = "focusLost";
+	FocusLost;
 
 	/** The widget stopped being the focused one. */
-	public static inline var Blur:String = "blur";
+	Blur;
 
 	/** The pointer sequence ended without a release, as when the window loses focus or a gesture takes it over. */
-	public static inline var PointerCancel:String = "pointerCancel";
+	PointerCancel;
 
 	/** Assistive technology asked to set the widget's value. */
-	public static inline var AccessibilitySetValue:String = "accessibilitySetValue";
+	AccessibilitySetValue;
 
 	/** Assistive technology asked to select a range of the widget's text. */
-	public static inline var AccessibilitySetSelection:String = "accessibilitySetSelection";
+	AccessibilitySetSelection;
 
 	/** Assistive technology asked to increase the widget's value, as by a slider step. */
-	public static inline var AccessibilityIncrement:String = "accessibilityIncrement";
+	AccessibilityIncrement;
 
 	/** Assistive technology asked to decrease the widget's value. */
-	public static inline var AccessibilityDecrement:String = "accessibilityDecrement";
+	AccessibilityDecrement;
 
 	/** Assistive technology asked the widget to move to its next item or page. */
-	public static inline var AccessibilityMoveNext:String = "accessibilityMoveNext";
+	AccessibilityMoveNext;
 
 	/** Assistive technology asked the widget to move to its previous item or page. */
-	public static inline var AccessibilityMovePrevious:String = "accessibilityMovePrevious";
+	AccessibilityMovePrevious;
+}
+
+/** What an event carries particular to its kind. */
+enum UiEventData {
+	/** Touch or pen input: the tool, its pressure and tilt. */
+	Touch(touch:UiTouchData);
+
+	/** For `TextEdit`, the input method's composition. */
+	Composition(edit:haxeon.platform.input.TextEdit);
+
+	/** For accessibility requests, what was asked. */
+	Accessibility(action:haxeon.ui.semantics.AccessibilityRequest.AccessibilityActionData);
 }
 
 /** Position of the current delivery in a routed event. Direct notifications use Target. */

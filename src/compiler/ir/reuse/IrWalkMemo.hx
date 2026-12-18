@@ -4,6 +4,8 @@ import compiler.core.InternalError;
 import compiler.ir.Ir;
 import compiler.ir.IrFunction;
 import compiler.ir.IrTypeIds;
+import compiler.ir.analysis.IrEdges;
+import compiler.ir.analysis.IrEdges.IrEdgeGivers;
 import compiler.query.QueryDatabase;
 import compiler.query.QueryKind.QueryKindBase;
 import compiler.query.QueryKind.QueryRead;
@@ -14,12 +16,24 @@ enum abstract IrProviderDependency(Int) {
 	var IgnoresProviders = 1;
 }
 
+/** What a program adds to what a held walk read of the one before, when it changes nothing else the walk read (`IrWalkMemo.end`). */
+typedef IrWalkGrowth = {
+	/** The functions the walk's list did not have. */
+	final joined:Array<IrFunction>;
+
+	/** The functions the walk read that now give edges it has not followed, and still give each they gave first. */
+	final changed:Array<IrFunction>;
+
+	/** The classes the tables did not have. */
+	final classes:Array<IrObject>;
+}
+
 /**
  * A whole-program walk or step at one place in the pipeline as a kind of the session's database (docs/design/QUERY_ENGINE.md,
  * Whole-program steps): what it reads, settled once per build (`settle`), and the memo of its result, whose reads are keys of the
  * kind. Key 0 is what its caller gave it, the program's tables (`IrWalkTables`) and the names, order, retention and provider rows
  * of the functions it may read; for the function whose name's number is `k`, key `2k + 1` is its summary `S` (its edges,
- * `IrWalkSummary`, or what a step reads of it), read where the walk follows it (`summary`) and made the first time a walk does,
+ * `IrEdges`, or what a step reads of it), read where the walk follows it (`summary`) and made the first time a walk does,
  * and key `2k + 2` its signature, read where the walk reads its arguments' or result's types (`signature`). Each changes when what it stands for does: a function given
  * as the same object as last build is not looked at, one that is not is compared by its role, its signature and, when a walk
  * read its summary, its summary (`same`). The memo holds while none of its reads changed since it was verified, and a build then
@@ -73,6 +87,20 @@ class IrWalkMemo<S, R> extends QueryKindBase {
 	final reads:Array<Int> = [];
 	var verified = 0;
 	var recording = false;
+
+	/**
+	 * The edges the walk followed, each with the function that gave it first, and those a summary gives (`followEdges`); null for a
+	 * step that reads more of a function than its edges, and for a memo a store gave.
+	 */
+	var followed:Null<IrEdgeGivers> = null;
+
+	var edgesOf:Null<S->IrEdges> = null;
+
+	/** How the walk goes on from where it ended with what an edit added, giving its new result, or null when it cannot (`end`). */
+	var goOn:Null<(IrProgram, IrWalkGrowth) -> Null<R>> = null;
+
+	/** What the program settled last adds to what the walk read, while it changes nothing else the walk read. */
+	var growth:Null<IrWalkGrowth> = null;
 
 	/** `--check-reuse` in the walk under way: each summary it reads is read again from its function and compared. */
 	var checking = false;
@@ -133,6 +161,9 @@ class IrWalkMemo<S, R> extends QueryKindBase {
 
 	inline function get_walkCount():Int
 		return walks;
+
+	/** How many times the walk went on from where it ended (`grown`), for tests. */
+	public var growCount(default, null) = 0;
 
 	/** How many times `--check-reuse` walked again a memo held across functions that joined or left, and found the same. */
 	public var checkedJoins(default, null) = 0;
@@ -220,7 +251,21 @@ class IrWalkMemo<S, R> extends QueryKindBase {
 			known = tables,
 			whole = false;
 		reader = read;
+		growth = goOn == null || result == null || maxChangedRevision > verified ? null : {
+			joined: [],
+			changed: [],
+			classes: []
+		};
 		if (known == null || !known.holds(program)) {
+			var grows = growth;
+			if (grows != null) {
+				var classes = known == null ? null : known.joinedClasses(program);
+				if (classes == null)
+					growth = null;
+				else
+					for (object in classes)
+						grows.classes.push(object);
+			}
 			var made = IrWalkTables.of(program), stored = storedTables;
 			tables = made;
 			storedTables = null;
@@ -235,6 +280,7 @@ class IrWalkMemo<S, R> extends QueryKindBase {
 			this.givenTypes = givenTypes;
 			changedIn = revision;
 			whole = true;
+			growth = null;
 		}
 		var order = this.order,
 			kept = this.functions,
@@ -267,35 +313,10 @@ class IrWalkMemo<S, R> extends QueryKindBase {
 						summaries.resize(kept.length);
 					var last = kept[key];
 					if (last != fn) {
-						if (last == null || !IrWalkTables.sameRole(fn, last))
+						if (settleFunction(key, fn, last, false, read, revision))
 							whole = true;
-						else if (!IrWalkTables.sameSignature(fn, last)) {
-							changes[2 * key + 2] = revision;
-							if (revision > maxChangedRevision)
-								maxChangedRevision = revision;
-						}
-						if (read != null) {
-							var before = summaries[key];
-							if (before == null && lookupSummary != null && last != null)
-								before = lookupSummary(last);
-							if (before == null) {
-								changes[2 * key + 1] = revision;
-								if (revision > maxChangedRevision)
-									maxChangedRevision = revision;
-							} else {
-								var now = read(fn);
-								summaries[key] = now;
-								if (!same(before, now)) {
-									changes[2 * key + 1] = revision;
-									if (revision > maxChangedRevision)
-										maxChangedRevision = revision;
-								}
-							}
-						}
-						kept[key] = fn;
 						if (!whole)
 							prevList[index] = fn;
-						changedIn = revision;
 					}
 				}
 			}
@@ -335,35 +356,8 @@ class IrWalkMemo<S, R> extends QueryKindBase {
 				if (last == fn)
 					continue;
 				// A function new to the walk joins it (`settleMembership`) when the walk declares inert summaries.
-				if (last == null ? !joins : !IrWalkTables.sameRole(fn, last))
+				if (settleFunction(key, fn, last, joins, read, revision))
 					whole = true;
-				else if (last != null && !IrWalkTables.sameSignature(fn, last)) {
-					changes[2 * key + 2] = revision;
-					if (revision > maxChangedRevision)
-						maxChangedRevision = revision;
-				}
-				// The summary is found before the function is kept: this walk's own, of the function it held, is not `fn`'s. A function
-				// whose summary no walk read gets one only when a walk reads it (`summary`): nothing read the one it had.
-				if (read != null) {
-					var before = summaries[key];
-					if (before == null && lookupSummary != null && last != null)
-						before = lookupSummary(last);
-					if (before == null) {
-						changes[2 * key + 1] = revision;
-						if (revision > maxChangedRevision)
-							maxChangedRevision = revision;
-					} else {
-						var now = read(fn);
-						summaries[key] = now;
-						if (!same(before, now)) {
-							changes[2 * key + 1] = revision;
-							if (revision > maxChangedRevision)
-								maxChangedRevision = revision;
-						}
-					}
-				}
-				kept[key] = fn;
-				changedIn = revision;
 			}
 		}
 		if (!whole && membership)
@@ -373,7 +367,16 @@ class IrWalkMemo<S, R> extends QueryKindBase {
 		changes[0] = revision;
 		if (revision > maxChangedRevision)
 			maxChangedRevision = revision;
-		var now = [for (fn in functions) fn.symbol.functionKey()];
+		var now = [for (fn in functions) fn.symbol.functionKey()], grows = growth;
+		if (grows != null) {
+			var held:Array<Int> = [];
+			QueryRead.extend(held, kept.length);
+			for (key in order)
+				held[key] = 1;
+			for (index in 0...count)
+				if (held[now[index]] == 0)
+					grows.joined.push(functions[index]);
+		}
 		// A function the program lost, in the old order and not in the new one, is let go.
 		if (order.length > 0) {
 			var lost:Array<Int> = [];
@@ -384,6 +387,8 @@ class IrWalkMemo<S, R> extends QueryKindBase {
 				lost[key] = 0;
 			for (key in order)
 				if (lost[key] != 0) {
+					if (wasRead(key, 3))
+						growth = null;
 					kept[key] = null;
 					if (key < summaries.length)
 						summaries[key] = null;
@@ -398,8 +403,66 @@ class IrWalkMemo<S, R> extends QueryKindBase {
 				distinct = false;
 				break;
 			}
+		if (!distinct)
+			growth = null;
 		lastFunctions = distinct ? functions.copy() : null;
 	}
+
+	/**
+	 * Takes `fn`, whose key is `key`, in place of `last`, the function settled there before (null for one that joins), and stamps what
+	 * it changes of what the walk read; whether that changes key 0 too.
+	 */
+	function settleFunction(key:Int, fn:IrFunction, last:Null<IrFunction>, joins:Bool, read:Null<IrFunction->S>,
+			revision:Int):Bool {
+		var whole = last == null ? !joins : !IrWalkTables.sameRole(fn, last);
+		if (last != null) {
+			if (whole)
+				growth = null;
+			else if (!IrWalkTables.sameSignature(fn, last)) {
+				stamp(2 * key + 2, revision);
+				if (wasRead(key, 2))
+					growth = null;
+			}
+		}
+		// The summary is found before the function is kept: this walk's own, of the function it held, is not `fn`'s. A function
+		// whose summary no walk read gets one only when a walk reads it (`summary`): nothing read the one it had.
+		if (read != null) {
+			var before = summaries[key];
+			if (before == null && lookupSummary != null && last != null)
+				before = lookupSummary(last);
+			if (before == null) {
+				stamp(2 * key + 1, revision);
+				if (wasRead(key, 1))
+					growth = null;
+			} else {
+				var now = read(fn);
+				summaries[key] = now;
+				if (mayChange(key, before, now)) {
+					stamp(2 * key + 1, revision);
+					var grows = growth, givers = followed, edges = edgesOf;
+					if (grows != null && wasRead(key, 1)) {
+						if (givers != null && edges != null && givers.keeps(key, edges(before), edges(now)))
+							grows.changed.push(fn);
+						else
+							growth = null;
+					}
+				}
+			}
+		}
+		functions[key] = fn;
+		changedIn = revision;
+		return whole;
+	}
+
+	inline function stamp(at:Int, revision:Int):Void {
+		changes[at] = revision;
+		if (revision > maxChangedRevision)
+			maxChangedRevision = revision;
+	}
+
+	/** Whether the walk read any of `what` of the function with the key `key` (`readMarks`). */
+	inline function wasRead(key:Int, what:Int):Bool
+		return key < readMarks.length && readMarks[key] >> 2 == walks && readMarks[key] & what != 0;
 
 	/**
 	 * Takes the functions that joined or left the walk's `functions` since it was settled, each with a summary `inert` accepts, as
@@ -535,7 +598,7 @@ class IrWalkMemo<S, R> extends QueryKindBase {
 		if (maxChangedRevision > verified)
 			for (key in reads)
 				if (changes[key] > verified)
-					return null;
+					return grown(database, program);
 		if (joinedInert && database.checkReuse && writeResult != null && table != null) {
 			// The walk again, whose result `end` compares with the one held.
 			heldAcrossJoins = known;
@@ -550,6 +613,55 @@ class IrWalkMemo<S, R> extends QueryKindBase {
 		verified = database.revision;
 		reader = null;
 		return known;
+	}
+
+	/**
+	 * The result of the walk gone on from where it ended, verified now, when the program only adds to what it read; else null. A walk
+	 * that cannot go on says so before it follows anything, and its caller walks afresh.
+	 */
+	function grown(database:QueryDatabase, program:IrProgram):Null<R> {
+		var grows = growth, more = goOn;
+		growth = null;
+		if (grows == null || more == null)
+			return null;
+		checking = database.checkReuse;
+		recording = true;
+		var value = more(program, grows);
+		recording = false;
+		if (value == null)
+			return null;
+		for (key in joinedReads)
+			reads.push(key);
+		joinedReads.truncate(0);
+		joinedInert = false;
+		growCount++;
+		result = value;
+		verified = database.revision;
+		changedIn = verified;
+		reader = null;
+		return value;
+	}
+
+	/**
+	 * Says that the walk under way reads nothing of a summary but its edges, `edgesOf`, and reads a function only once it is a root
+	 * or an edge it followed goes to it. The walk notes each edge it follows in what this returns, so an edit that only gives edges it
+	 * followed, and takes away none its function gave first (`IrEdgeGivers.hold`), leaves the memo as it is.
+	 */
+	public function followEdges(@:escaping edgesOf:S->IrEdges):IrEdgeGivers {
+		var made = new IrEdgeGivers();
+		followed = made;
+		this.edgesOf = edgesOf;
+		return made;
+	}
+
+	/** Whether the walk may find something else when the function with the key `key` has the summary `now` in place of `before`. */
+	function mayChange(key:Int, before:S, now:S):Bool {
+		if (same(before, now))
+			return false;
+		var givers = followed, edges = edgesOf;
+		if (givers == null || edges == null)
+			return true;
+		return !givers.hold(key, edges(before), edges(now));
 	}
 
 	/** The digest of `value` as `write` writes it to a store. */
@@ -579,11 +691,17 @@ class IrWalkMemo<S, R> extends QueryKindBase {
 		reads.truncate(0);
 		reads.push(0);
 		presenceReads.truncate(0);
+		followed = null;
+		goOn = null;
 		recording = true;
 	}
 
-	/** Ends the walk `begin` started, with its result. */
-	public function end(database:QueryDatabase, value:R):Void {
+	/**
+	 * Ends the walk `begin` started, with its result. `goOn` takes the walk on from there when a later program only adds to what it
+	 * read (`IrWalkGrowth`); without it such a program is walked afresh.
+	 */
+	public function end(database:QueryDatabase, value:R, @:escaping ?goOn:(IrProgram, IrWalkGrowth) -> Null<R>):Void {
+		this.goOn = goOn;
 		var held = heldAcrossJoins, write = writeResult, table = this.table;
 		heldAcrossJoins = null;
 		if (held != null && write != null && table != null
@@ -620,6 +738,12 @@ class IrWalkMemo<S, R> extends QueryKindBase {
 			reads.push(2 * key + 1);
 		}
 		return known;
+	}
+
+	/** The function settled last with the name `symbol`, if there is one. */
+	public function functionOf(symbol:compiler.ir.IrSymbol):Null<IrFunction> {
+		var key = symbol.functionKey();
+		return key < functions.length ? functions[key] : null;
 	}
 
 	/** Records that the walk under way reads the types of the arguments and result of `fn`, one of the functions settled. */
@@ -828,6 +952,9 @@ class IrWalkMemo<S, R> extends QueryKindBase {
 		presenceReads.truncate(0);
 		presenceMarks = [];
 		result = null;
+		followed = null;
+		goOn = null;
+		growth = null;
 		reader = null;
 		reads.truncate(0);
 		verified = 0;

@@ -2,7 +2,6 @@ import haxeon.ui.Color;
 import haxeon.ui.FontCollection;
 import haxeon.ui.LayoutAxis;
 import haxeon.ui.LayoutFrame;
-import haxeon.ui.LayoutNode;
 import haxeon.ui.LayoutSession;
 import haxeon.ui.LayoutStyle;
 import haxeon.ui.core.BuildContext;
@@ -44,10 +43,10 @@ class PopupOverlayTests {
 		var style = new LayoutStyle {width = LayoutAxis.fixed(160), height = LayoutAxis.fixed(40)};
 		var control:View;
 		if (useSelect)
-			control = new Select<String>("overlay-select", options, "one", onChange, style);
+			control = new Select<String>(options, "one", onChange, style);
 		else {
 			style.clipHorizontal = true;
-			control = new ComboBox<String>("overlay-combo", options, "one", onChange, style);
+			control = new ComboBox<String>(options, "one", onChange, style);
 		}
 		var view = new PopupDockScene(control);
 		var frame = new LayoutFrame(400, 280);
@@ -61,7 +60,7 @@ class PopupOverlayTests {
 		if (useSelect)
 			arrow = tree.children[0].children[0].children[0].children[0];
 		if (arrow == null)
-			throw "Missing popup trigger";
+			throw new Exception("Missing popup trigger");
 		var bounds = arrow.globalBounds();
 		ui.pointerDown(bounds.x + bounds.width / 2, bounds.y + bounds.height / 2, 0);
 		ui.pointerUp(bounds.x + bounds.width / 2, bounds.y + bounds.height / 2, 0);
@@ -74,13 +73,13 @@ class PopupOverlayTests {
 				option = node;
 		});
 		if (option == null)
-			throw "Missing dropdown option";
+			throw new Exception("Missing dropdown option");
 		bounds = option.globalBounds();
 		var x = bounds.x + bounds.width / 2, y = bounds.y + bounds.height / 2;
 		if (y <= 60)
-			throw "Dropdown fixture does not cross the clipped dock";
+			throw new Exception("Dropdown fixture does not cross the clipped dock");
 		if (session.hitTest(x, y).indexOf(option.id.value) < 0)
-			throw "Hit testing lost the overlay behind the console or ancestor clip";
+			throw new Exception("Hit testing lost the overlay behind the console or ancestor clip");
 		var hidden:RenderNode = null;
 		tree.walk(node -> {
 			if (node.semantics != null && node.semantics.role == AccessibilityRole.ListItem
@@ -88,22 +87,22 @@ class PopupOverlayTests {
 				hidden = node;
 		});
 		if (hidden == null)
-			throw "Missing offscreen option";
+			throw new Exception("Missing offscreen option");
 		var hiddenBounds = hidden.globalBounds();
 		if (session.hitTest(x, hiddenBounds.y + 16).indexOf(hidden.id.value) >= 0)
-			throw "Offscreen option escaped its own scroll viewport";
+			throw new Exception("Offscreen option escaped its own scroll viewport");
 		var optionId = option.id.value;
 		view.modal = true;
 		tree = ui.submit(view, frame);
 		if (session.hitTest(x, y).indexOf(optionId) >= 0)
-			throw "Background dropdown escaped a later modal dialog";
+			throw new Exception("Background dropdown escaped a later modal dialog");
 		view.modal = false;
 		tree = ui.submit(view, frame);
 		ui.pointerDown(x, y, 0);
 		ui.pointerUp(x, y, 0);
 		ui.submit(view, frame);
 		if (selected != "two" || changes != 1)
-			throw "Overlay click did not select exactly once";
+			throw new Exception("Overlay click did not select exactly once");
 		ui.dispose();
 	}
 }
@@ -116,7 +115,7 @@ private class PopupDockScene implements View {
 	public function new(control:View)
 		this.control = control;
 
-	public function body(context:BuildContext):ViewRoot {
+	public function build(context:BuildContext):ViewRoot {
 		var style = new LayoutStyle {width = LayoutAxis.grow(), height = LayoutAxis.grow()};
 		var root = new RenderNode(context.id("dock-root"), LayoutVisualKind.Box, style);
 		var dockStyle = new LayoutStyle {
@@ -142,7 +141,7 @@ private class PopupDockScene implements View {
 		};
 		root.add(new RenderNode(context.id("console"), LayoutVisualKind.Box, consoleStyle));
 		if (modal)
-			root.add(new Dialog("overlay-modal", "Modal", new Text("Modal content"), null, 200).build(context));
+			root.add(new Dialog("Modal", new Text("Modal content"), null, 200).build(context));
 		return root;
 	}
 }

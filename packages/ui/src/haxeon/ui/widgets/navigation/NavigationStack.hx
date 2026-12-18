@@ -1,4 +1,6 @@
 package haxeon.ui.widgets.navigation;
+import haxeon.ui.core.Component;
+import haxeon.ui.core.Stateful;
 import haxeon.ui.core.View;
 import haxeon.ui.core.ViewRoot;
 import haxeon.ui.style.StyleType;
@@ -12,9 +14,9 @@ import haxeon.ui.animation.AnimationController;
 import haxeon.ui.core.BuildCallbacks;
 import haxeon.ui.core.BuildContext;
 import haxeon.ui.core.Key;
+import haxeon.ui.core.NodeId;
 import haxeon.ui.core.RenderNode;
 import haxeon.ui.core.UiEvent;
-import haxeon.ui.core.WidgetId;
 import haxeon.ui.gestures.GestureRecognizer.VelocityTracker;
 import haxeon.ui.semantics.Semantics;
 import std.reactive.Signal;
@@ -25,9 +27,12 @@ import haxeon.ui.widgets.navigation.NavigationController;
  * old one out (220 ms) via style bindings so neither screen rebuilds during the slide. Dragging right from the left
  * edge interactively pops the top screen. Back is `NavigationController.handleBack`.
  */
-class NavigationStack implements View {
+struct NavigationStack implements Stateful<NavigationStackState> implements Equatable {
 	/** The style type of its root, "navigation-stack". */
-	public static final WidgetType = new StyleType("navigation-stack");
+	public static final Kind = new StyleType("navigation-stack");
+
+	/** The ID style rules select it by, or null. */
+	public final styleId:Null<String>;
 
 	/** The style type of its navigation entry, "navigation-entry". */
 	public static final EntryType = new StyleType("navigation-entry");
@@ -43,8 +48,6 @@ class NavigationStack implements View {
 	/** Duration in seconds for springing the top screen back after a cancelled swipe. */
 	static inline var SpringBackSeconds:Float = 0.18;
 
-	/** Identifies the stack among its siblings, so its state survives rebuilds: required, and never empty. */
-	public final key:String;
 
 	/** The screens and their changes. */
 	public final controller:NavigationController;
@@ -59,42 +62,47 @@ class NavigationStack implements View {
 	public final swipeBackEnabled:Bool;
 
 	/** A stack showing `controller`'s top screen. */
-	public function new(key:String, controller:NavigationController, ?style:LayoutStyle, ?onBack:Void->Void,
-			swipeBackEnabled:Bool = true) {
-		if (key == null || key.isEmpty() || controller == null)
-			throw "Navigation stacks require a stable key and a controller";
-		this.key = key;
+	public function new(controller:NavigationController, ?style:LayoutStyle, ?onBack:Void->Void,
+			swipeBackEnabled:Bool = true, ?styleId:String) {
+		this.styleId = styleId;
+		if (controller == null)
+			throw new Exception("Navigation stacks require a controller");
 		this.controller = controller;
 		this.style = style ?? new LayoutStyle();
 		this.onBack = onBack;
 		this.swipeBackEnabled = swipeBackEnabled;
 	}
 
-	public function scopeKey():Null<String> return key;
+	public function kind():StyleType
+		return Kind;
 
-	public function inputsEqual(previous:View):Bool {
+	/** Whether `other` describes the same NavigationStack. */
+	public function equals(other:NavigationStack):Bool {
 		// Screens come from callbacks that may read application state, so the stack is rebuilt with its parent
 		// while idle. While a push/pop slide is in flight, skip rebuilding both screens when the stack's own
 		// configuration did not change; style bindings move the sliding layer in place.
-		if (!(previous is NavigationStack)) return false;
-		var other:NavigationStack = cast previous;
 		if (controller.transitionKind == 0) return false;
-		return key == other.key && controller == other.controller
+		return controller == other.controller
 			&& swipeBackEnabled == other.swipeBackEnabled
 			&& (onBack == null) == (other.onBack == null)
 			&& haxeon.Diff.mask(style, other.style) == 0;
 	}
 
-	public function body(context:BuildContext):ViewRoot {
-		var id = context.rootId(WidgetType.name);
-		return buildStack(context, id);
+	public function createState(context:BuildContext):NavigationStackState
+		return new NavigationStackState();
+
+	public function body(context:BuildContext, slide:NavigationStackState):ViewRoot {
+		var shown:Array<String> = [];
+		var root = buildStack(context, context.rootId(Kind.name), slide, shown);
+		// The screens not shown stay mounted while they are on the stack: one popped back to has its state.
+		for (entry in controller.entries) if (shown.indexOf(entry.id) < 0)
+			context.withSlot(new Key("entry:" + entry.id), () -> context.keepAlive(NavigationScreen.Kind));
+		return root;
 	}
 
-
-	function buildStack(context:BuildContext, id:WidgetId):RenderNode {
-		var latest = context.latestOf(this);
-		var slide = context.resourceState(context.id("slide"), () -> new StackSlide(),
-			value -> value.dispose()).value;
+	function buildStack(context:BuildContext, id:NodeId, slide:NavigationStackState,
+			shown:Array<String>):RenderNode {
+		var latest:Void->NavigationStack = context.latest();
 		startTransition(context, slide);
 		var rootStyle = new LayoutStyle().overriddenBy(style);
 		rootStyle.width = LayoutAxis.grow();
@@ -102,7 +110,7 @@ class NavigationStack implements View {
 		rootStyle.clipHorizontal = true;
 		rootStyle.clipVertical = true;
 		rootStyle.background = context.theme.tokens.surface;
-		var root = NavUi.box(context, id, WidgetType, key, rootStyle);
+		var root = NavUi.box(context, id, Kind, styleId, rootStyle);
 		root.semantics = new Semantics(AccessibilityRole.Group, "Screens");
 		root.onResolved(geometry -> {
 			slide.measuredWidth = geometry.width;
@@ -117,15 +125,15 @@ class NavigationStack implements View {
 		var owner = controller;
 		if (kind != 0 && from != null && width > 0.0) {
 			if (kind > 0) {
-				root.add(layer(context, from, true, null));
-				root.add(layer(context, controller.top, true, node -> context.bindStyle(node, bound -> {
+				root.add(layer(context, shown, from, true, null));
+				root.add(layer(context, shown, controller.top, true, node -> context.bindStyle(node, bound -> {
 					var progress = owner.transitionProgress;
 					bound.value.transform = Transform2D.translation((1.0 - progress) * slide.slideWidth(fallbackWidth),
 						0.0);
 				})));
 			} else {
-				root.add(layer(context, controller.top, true, null));
-				root.add(layer(context, from, true, node -> context.bindStyle(node, bound -> {
+				root.add(layer(context, shown, controller.top, true, null));
+				root.add(layer(context, shown, from, true, node -> context.bindStyle(node, bound -> {
 					var progress = owner.transitionProgress;
 					bound.value.transform = Transform2D.translation(progress * slide.slideWidth(fallbackWidth), 0.0);
 				})));
@@ -134,18 +142,18 @@ class NavigationStack implements View {
 		}
 		if (swipeBackEnabled && slide.swipeActive.value && controller.depth > 1 && width > 0.0) {
 			var beneath = controller.entries[controller.depth - 2];
-			root.add(layer(context, beneath, true, null));
-			root.add(layer(context, controller.top, true, node -> context.bindStyle(node, bound -> {
+			root.add(layer(context, shown, beneath, true, null));
+			root.add(layer(context, shown, controller.top, true, node -> context.bindStyle(node, bound -> {
 				bound.value.transform = Transform2D.translation(slide.swipeX.value, 0.0);
 			})));
 			return root;
 		}
-		root.add(layer(context, controller.top, false, null));
+		root.add(layer(context, shown, controller.top, false, null));
 		return root;
 	}
 
 	/** Installs left-edge horizontal swipe-back listeners in Capture and Target phases so children do not swallow the edge drag and captured events still reach `root`. */
-	function attachSwipeBack(context:BuildContext, root:RenderNode, slide:StackSlide,
+	function attachSwipeBack(context:BuildContext, root:RenderNode, slide:NavigationStackState,
 			@:escaping latest:Void->NavigationStack):Void {
 		var owner = controller;
 		listenCaptureAndTarget(root, UiEventKind.PointerDown, event -> {
@@ -244,13 +252,13 @@ class NavigationStack implements View {
 		});
 	}
 
-	static function listenCaptureAndTarget(node:RenderNode, kind:String, @:escaping handler:UiEvent->Void):Void {
+	static function listenCaptureAndTarget(node:RenderNode, kind:UiEventKind, @:escaping handler:UiEvent->Void):Void {
 		node.on(kind, handler, UiEventPhase.Capture);
 		node.on(kind, handler, UiEventPhase.Target);
 	}
 
 	/** Starts the slide for a revision the first time the stack sees it, stopping one still running. */
-	function startTransition(context:BuildContext, slide:StackSlide):Void {
+	function startTransition(context:BuildContext, slide:NavigationStackState):Void {
 		if (slide.revision == controller.revision) return;
 		slide.revision = controller.revision;
 		slide.stopMotion();
@@ -278,9 +286,11 @@ class NavigationStack implements View {
 		motion.play(fromValue, 1.0, duration, Easing.EaseOut);
 	}
 
-	function layer(context:BuildContext, entry:NavigationEntry, sliding:Bool,
+	/** Builds `entry`'s layer, and adds its ID to `shown`. */
+	function layer(context:BuildContext, shown:Array<String>, entry:NavigationEntry, sliding:Bool,
 			bind:Null<RenderNode->Void>):RenderNode {
-		return context.withScope(new Key("entry:" + entry.id), () -> {
+		shown.push(entry.id);
+		return context.withSlot(new Key("entry:" + entry.id), () -> {
 			var layerStyle = new LayoutStyle {
 				width = LayoutAxis.stretch(),
 				height = LayoutAxis.stretch(),
@@ -291,56 +301,75 @@ class NavigationStack implements View {
 			if (sliding) layerStyle.positioning = LayoutPositioning.Absolute;
 			var node = NavUi.box(context, context.rootId(EntryType.name), EntryType, entry.id, layerStyle);
 			if (bind != null) bind(node);
-			var content = context.withStyleParent(node.computedStyle,
-				() -> context.withScope(new Key("content"),
-				() -> entry.build().build(context)));
-			node.add(content);
+			var screen:View = new NavigationScreen(entry);
+			node.add(context.withStyleParent(node.computedStyle, () -> screen.build(context)));
 			return node;
 		});
 	}
 }
 
-/** The stack's own slide and interactive edge-swipe state, kept across rebuilds. */
-private class StackSlide implements Disposable implements BuildCallbacks {
-	public var revision:Int = 0;
-	public var motion:Null<AnimationController> = null;
-	public var spring:Null<AnimationController> = null;
-	public var handoffProgress:Float = 0.0;
+/** A screen of the stack, a component in its entry's scope so the stack can keep it alive while it is not shown. */
+private struct NavigationScreen implements Component implements Equatable {
+	/** The kind of component it is, "navigation-screen". */
+	public static final Kind = new StyleType("navigation-screen");
 
-	public final swipeActive:Signal<Bool> = new Signal(false);
-	public final swipeX:Signal<Float> = new Signal(0.0);
-	public var tracking:Bool = false;
-	public var dragging:Bool = false;
-	public var pointer:Int = 0;
-	public var startX:Float = 0.0;
-	public var startY:Float = 0.0;
-	public var measuredWidth:Float = 0.0;
-	public var width:Float = 0.0;
-	public final velocity:VelocityTracker = new VelocityTracker();
+	final entry:NavigationEntry;
 
-	public function new() {}
+	public function new(entry:NavigationEntry)
+		this.entry = entry;
 
-	public inline function slideWidth(fallback:Float):Float
+	public function kind():StyleType
+		return Kind;
+
+	/** Never equal: its entry's view reads the caller's state as it is now. */
+	public function equals(other:NavigationScreen):Bool
+		return false;
+
+	public function body(context:BuildContext):ViewRoot
+		return entry.build().build(context);
+}
+
+/** The state of one mounted `NavigationStack` (ADR 0044): its slide and interactive edge swipe. */
+class NavigationStackState implements Disposable implements BuildCallbacks {
+	internal var revision:Int = 0;
+	internal var motion:Null<AnimationController> = null;
+	internal var spring:Null<AnimationController> = null;
+	internal var handoffProgress:Float = 0.0;
+
+	internal final swipeActive:Signal<Bool> = new Signal(false);
+	internal final swipeX:Signal<Float> = new Signal(0.0);
+	internal var tracking:Bool = false;
+	internal var dragging:Bool = false;
+	internal var pointer:Int = 0;
+	internal var startX:Float = 0.0;
+	internal var startY:Float = 0.0;
+	internal var measuredWidth:Float = 0.0;
+	internal var width:Float = 0.0;
+	internal final velocity:VelocityTracker = new VelocityTracker();
+
+	internal function new() {}
+
+	internal inline function slideWidth(fallback:Float):Float
 		return measuredWidth > 0.0 ? measuredWidth : fallback;
 
-	public function stopMotion():Void {
+	internal function stopMotion():Void {
 		if (motion != null) motion.stop();
 		motion = null;
 	}
 
-	public function stopSpring():Void {
+	internal function stopSpring():Void {
 		if (spring != null) spring.stop();
 		spring = null;
 	}
 
-	public function cancelDrag():Void {
+	internal function cancelDrag():Void {
 		tracking = false;
 		dragging = false;
 		swipeActive.value = false;
 		swipeX.value = 0.0;
 	}
 
-	public function springBack(scheduler:haxeon.ui.animation.AnimationScheduler, fromX:Float, duration:Float):Void {
+	internal function springBack(scheduler:haxeon.ui.animation.AnimationScheduler, fromX:Float, duration:Float):Void {
 		stopSpring();
 		if (fromX <= 0.0) {
 			swipeActive.value = false;
@@ -368,5 +397,6 @@ private class StackSlide implements Disposable implements BuildCallbacks {
 		revision = -1;
 	}
 
-	public function dispose():Void releaseBuild();
+	public function dispose():Void
+		releaseBuild();
 }

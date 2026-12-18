@@ -21,7 +21,7 @@ class ComponentStory {
 	public function new(id:String, title:String, group:String, description:String,
 			@:escaping factory:Void->View) {
 		if (id == null || id.isEmpty() || factory == null)
-			throw "Component stories require a stable ID and view factory";
+			throw new Exception("Component stories require a stable ID and view factory");
 		this.id = id;
 		this.title = title == null ? id : title;
 		this.group = group == null ? "Other" : group;

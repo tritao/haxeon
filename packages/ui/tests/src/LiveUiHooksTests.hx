@@ -1,8 +1,9 @@
+import haxeon.ui.style.StyleEnvironment.ScrollbarVisibility;
 import haxeon.ui.widgets.controls.Button;
 import haxeon.ui.Color;
 import haxeon.ui.LayoutAxis;
 import haxeon.ui.LayoutFrame;
-import haxeon.ui.LayoutNode.LayoutVisualKind;
+import haxeon.ui.core.RenderNode.LayoutVisualKind;
 import haxeon.ui.LayoutStyle;
 import haxeon.ui.animation.Animation;
 import haxeon.ui.animation.AnimationController;
@@ -21,7 +22,7 @@ import haxeon.ui.style.StyleSheet;
 import haxeon.ui.style.StyleState;
 import haxeon.ui.style.StyleValue;
 import haxeon.ui.widgets.CanvasView;
-import haxeon.ui.widgets.KeyedView;
+import haxeon.ui.widgets.Keyed;
 import haxeon.ui.widgets.controls.ProgressBar;
 import haxeon.ui.widgets.layout.Column;
 import haxeon.ui.widgets.scroll.ScrollController;
@@ -31,11 +32,11 @@ import haxeon.ui.widgets.scroll.ScrollView;
 @:access(haxeon.ui.core.ViewRoot) private class ButtonsView implements View {
 	public var handler:UiEvent->Void;
 	public function new(@:escaping handler:UiEvent->Void) this.handler = handler;
-	public function body(context:BuildContext):ViewRoot {
+	public function build(context:BuildContext):ViewRoot {
 		var style = new LayoutStyle {width = LayoutAxis.fixed(120), height = LayoutAxis.fixed(40)};
-		var root = new Column("buttons", [
-			new KeyedView("first", new CanvasView("first", (_, _) -> {}, style, "First")),
-			new KeyedView("second", new CanvasView("second", (_, _) -> {}, style, "Second"))
+		var root = new Column([
+			new Keyed("first", new CanvasView((_, _) -> {}, style, "First")),
+			new Keyed("second", new CanvasView((_, _) -> {}, style, "Second"))
 		]).build(context).node();
 		for (child in root.children) child.focusable = true;
 		root.children[0].on(UiEventKind.Click, handler);
@@ -102,9 +103,9 @@ class LiveUiHooksTests {
 		// Input between release and rebuild finds no target and must not reach the released handlers.
 		click(context);
 		context.scroll(10, 10, 0, 20);
-		context.key("down", UiKey.Tab);
-		context.key("up", UiKey.Tab);
-		context.text("commit", "x");
+		context.key(UiEventKind.KeyDown, UiKey.Tab);
+		context.key(UiEventKind.KeyUp, UiKey.Tab);
+		context.text(UiEventKind.TextInput, "x");
 		context.pointerLeave();
 		check(oldClicks == 1, "a released handler must not run");
 		check(context.focus.focusedId != null && context.focus.focusedId.equals(second),
@@ -138,8 +139,8 @@ class LiveUiHooksTests {
 		// 1. StyleResolver transitions must snap to their target, drop closures, and remain animatable after release.
 		var styleContext = new UiContext();
 		var sheet = new StyleSheet("LiveTransition");
-		sheet.rule(StyleSelector.widget(Button.WidgetType), [StyleValue.background(Color.rgba(0.0, 0.0, 0.0, 1.0))]);
-		sheet.rule(StyleSelector.widget(Button.WidgetType).state(StyleState.Selected),
+		sheet.rule(StyleSelector.widget(Button.Kind), [StyleValue.background(Color.rgba(0.0, 0.0, 0.0, 1.0))]);
+		sheet.rule(StyleSelector.widget(Button.Kind).state(StyleState.Selected),
 			[StyleValue.background(Color.rgba(1.0, 1.0, 1.0, 1.0))]);
 		sheet.transition(StyleProperty.Background, 0.4, Easing.Linear);
 		styleContext.setStyleSheet(sheet);
@@ -147,12 +148,12 @@ class LiveUiHooksTests {
 		frame.deltaSeconds = 0.0;
 		var transitionView = new TransitionBoxView(false);
 		var styleRoot = styleContext.submit(transitionView, frame);
-		check(styleRoot.layout.style.background.red == 0.0, "initial transition color must match unselected state");
+		check(styleRoot.style.background.red == 0.0, "initial transition color must match unselected state");
 		transitionView.selected = true;
 		styleContext.submit(transitionView, frame);
 		frame.deltaSeconds = 0.2;
 		styleRoot = styleContext.submit(transitionView, frame);
-		var midRed = styleRoot.layout.style.background.red;
+		var midRed = styleRoot.style.background.red;
 		check(midRed > 0.1 && midRed < 0.9, 'style transition must be in flight before release: red=$midRed');
 		check(styleContext.animations.activeCount > 0, "style transition must be tracked before release");
 		check(styleContext.buildContext.styleResolver.activeAnimations.keys().hasNext(),
@@ -165,14 +166,14 @@ class LiveUiHooksTests {
 
 		frame.deltaSeconds = 0.0;
 		styleRoot = styleContext.submit(transitionView, frame);
-		check(styleRoot.layout.style.background.red == 1.0,
-			'released style transition must snap to target instead of freezing mid-way: red=${styleRoot.layout.style.background.red}');
+		check(styleRoot.style.background.red == 1.0,
+			'released style transition must snap to target instead of freezing mid-way: red=${styleRoot.style.background.red}');
 		transitionView.selected = false;
 		styleContext.submit(transitionView, frame);
 		check(styleContext.animations.activeCount > 0, "style transitions must animate again after release");
 		frame.deltaSeconds = 0.45;
 		styleRoot = styleContext.submit(transitionView, frame);
-		check(styleRoot.layout.style.background.red == 0.0, "subsequent style transition must complete after release");
+		check(styleRoot.style.background.red == 0.0, "subsequent style transition must complete after release");
 		styleContext.dispose();
 
 		// 2. ScrollbarVisibilityController must resume and settle instead of freezing mid-fade across release.
@@ -181,8 +182,7 @@ class LiveUiHooksTests {
 		var scrollStyle = new LayoutStyle {width = LayoutAxis.fixed(180), height = LayoutAxis.fixed(80)};
 		var contentStyle = new LayoutStyle {width = LayoutAxis.fixed(180), height = LayoutAxis.fixed(600)};
 		var scrollController = new ScrollController();
-		var scrollView = new ScrollView("live-scroll",
-			new Column("content", [], contentStyle),
+		var scrollView = new ScrollView(new Column([], contentStyle),
 			scrollStyle,
 			ScrollAxis.Vertical,
 			scrollController);
@@ -223,13 +223,12 @@ class LiveUiHooksTests {
 		check(standaloneSpring.active && standaloneSpring.isScheduled(), "spring must be active before release");
 
 		frame.deltaSeconds = 0.0;
-		var progressNode = progressContext.submit(new ProgressBar("live-progress", 0.0, 0.0, 1.0,
+		var progressNode = progressContext.submit(new ProgressBar(0.0, 0.0, 1.0,
 			animationDuration: 0.4), frame);
-		var painterState:haxeon.ui.core.State<ProgressPainter> = progressContext.stateStore.handle(progressNode.id);
-		var painter = painterState.value;
-		progressContext.submit(new ProgressBar("live-progress", 1.0, 0.0, 1.0, animationDuration: 0.4), frame);
+		var painter:ProgressPainter = progressContext.mountState(progressNode.id, ProgressPainter);
+		progressContext.submit(new ProgressBar(1.0, 0.0, 1.0, animationDuration: 0.4), frame);
 		frame.deltaSeconds = 0.15;
-		progressContext.submit(new ProgressBar("live-progress", 1.0, 0.0, 1.0, animationDuration: 0.4), frame);
+		progressContext.submit(new ProgressBar(1.0, 0.0, 1.0, animationDuration: 0.4), frame);
 		check(painter.tween.value > 0.0 && painter.tween.value < 1.0 && painter.tween.isScheduled(),
 			'progress tween must be in flight before release: value=${painter.tween.value}');
 
@@ -242,18 +241,18 @@ class LiveUiHooksTests {
 			"release must clear ProgressBar tween active state");
 
 		frame.deltaSeconds = 0.0;
-		progressContext.submit(new ProgressBar("live-progress", 1.0, 0.0, 1.0, animationDuration: 0.4), frame);
+		progressContext.submit(new ProgressBar(1.0, 0.0, 1.0, animationDuration: 0.4), frame);
 		check(painter.tween.active && painter.tween.isScheduled() && progressContext.animations.activeCount > 0,
 			"rebuild after release must re-track an unfinished determinate ProgressBar tween");
 		frame.deltaSeconds = 0.5;
-		progressContext.submit(new ProgressBar("live-progress", 1.0, 0.0, 1.0, animationDuration: 0.4), frame);
+		progressContext.submit(new ProgressBar(1.0, 0.0, 1.0, animationDuration: 0.4), frame);
 		check(painter.tween.value == 1.0 && !painter.tween.active,
 			'determinate ProgressBar must finish reaching its target after release: value=${painter.tween.value}');
 		progressContext.dispose();
 	}
 
 	static function scrollbarThumbAlpha(root:RenderNode):Float {
-		var color = root.children[1].children[0].children[0].layout.style.background;
+		var color = root.children[1].children[0].children[0].style.background;
 		return color == null ? -1.0 : color.alpha;
 	}
 }
@@ -264,10 +263,10 @@ private class TransitionBoxView implements View {
 	public function new(selected:Bool)
 		this.selected = selected;
 
-	public function body(context:BuildContext):ViewRoot {
+	public function build(context:BuildContext):ViewRoot {
 		var style = new LayoutStyle {width = LayoutAxis.fixed(100), height = LayoutAxis.fixed(40)};
 		return context.styled(context.rootId("box"), LayoutVisualKind.Box,
-			new StyleIdentity(Button.WidgetType, "live-box", "live-box"), style,
+			new StyleIdentity(Button.Kind, "live-box"), style,
 			selected ? StyleState.Selected : StyleState.empty());
 	}
 }

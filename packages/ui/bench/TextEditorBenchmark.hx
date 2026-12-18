@@ -9,7 +9,6 @@ import haxeon.ui.LayoutSession;
 import haxeon.ui.LayoutStyle;
 import haxeon.ui.TextLayout.TextPosition;
 import haxeon.ui.TextStyle;
-import haxeon.ui.core.State;
 import haxeon.ui.core.UiContext;
 import haxeon.ui.core.UiEvent.UiEventKind;
 import haxeon.ui.core.UiFrameMetrics;
@@ -17,6 +16,7 @@ import haxeon.ui.core.UiKey;
 import haxeon.ui.widgets.text.TextDecoration;
 import haxeon.ui.widgets.text.TextEditorState;
 import haxeon.ui.widgets.text.TextField;
+import haxeon.ui.widgets.text.TextField.TextFieldState;
 import std.process.Environment;
 
 /**
@@ -101,30 +101,28 @@ class TextEditorBenchmark {
 			height = LayoutAxis.fixed(viewportHeight)
 		};
 		var frame = new LayoutFrame(viewportWidth, viewportHeight);
-		var field = new TextField(
-			'bench-editor-$modeName',
-			initialText,
-			style: style,
+		var field = new TextField(initialText,
+			style:,
 			label: 'Benchmark Editor ($modeName)',
 			textStyle: new TextStyle(14.0),
 			multiline: true,
-			wrap: wrapMode
-		);
+			wrap: wrapMode);
 
 		// Enable AccessibilityProjection on initial submit via verifyRetentionEvery = 1,
 		// then turn off retention double-builds while keeping AccessibilityProjection active.
 		var ui = new UiContext(LayoutSession.create(), fonts) {
 			verifyRetentionEvery = 1,
-			onRetentionMismatch = difference -> throw '[$modeName] retention/accessibility mismatch: $difference'
+			onRetentionMismatch =
+				difference -> throw new Exception('[$modeName] retention/accessibility mismatch: $difference')
 		};
 
 		var root = ui.submit(field, frame);
 		if (!ui.focusWidget(root.id))
-			throw '[$modeName] failed to focus TextField';
+			throw new Exception('[$modeName] failed to focus TextField');
 		ui.submit(field, frame);
 
-		var editorState:State<TextEditorState> = ui.buildContext.existingState(root.id);
-		var editor:TextEditorState = cast editorState.value;
+		var editorState:TextFieldState = ui.mountState(root.id, TextFieldState);
+		var editor:TextEditorState = cast editorState.editor;
 		editor.placeCaret(prefixCodepoints, false);
 		ui.submit(field, frame);
 
@@ -178,7 +176,7 @@ class TextEditorBenchmark {
 			inserted.push(ch);
 			var expectedCaret = prefixCodepoints + inserted.length;
 			if (editor.selectionStart != expectedCaret || editor.selectionEnd != expectedCaret)
-				throw '[$modeName] ASCII step $i caret mismatch: got (${editor.selectionStart}, ${editor.selectionEnd}), expected $expectedCaret';
+				throw new Exception('[$modeName] ASCII step $i caret mismatch: got (${editor.selectionStart}, ${editor.selectionEnd}), expected $expectedCaret');
 
 			var inMs = (t1 - t0) * 1000.0;
 			var subMs = (t2 - t1) * 1000.0;
@@ -211,7 +209,7 @@ class TextEditorBenchmark {
 			inserted.pop();
 			var expectedCaret = prefixCodepoints + inserted.length;
 			if (editor.selectionStart != expectedCaret || editor.selectionEnd != expectedCaret)
-				throw '[$modeName] Backspace step $i caret mismatch: got (${editor.selectionStart}, ${editor.selectionEnd}), expected $expectedCaret';
+				throw new Exception('[$modeName] Backspace step $i caret mismatch: got (${editor.selectionStart}, ${editor.selectionEnd}), expected $expectedCaret');
 
 			var inMs = (t1 - t0) * 1000.0;
 			var subMs = (t2 - t1) * 1000.0;
@@ -244,7 +242,7 @@ class TextEditorBenchmark {
 			inserted.push("\n");
 			var expectedCaret = prefixCodepoints + inserted.length;
 			if (editor.selectionStart != expectedCaret || editor.selectionEnd != expectedCaret)
-				throw '[$modeName] Enter step $i caret mismatch: got (${editor.selectionStart}, ${editor.selectionEnd}), expected $expectedCaret';
+				throw new Exception('[$modeName] Enter step $i caret mismatch: got (${editor.selectionStart}, ${editor.selectionEnd}), expected $expectedCaret');
 
 			var inMs = (t1 - t0) * 1000.0;
 			var subMs = (t2 - t1) * 1000.0;
@@ -267,7 +265,7 @@ class TextEditorBenchmark {
 		verifyDocumentAndSemantics(modeName, "after-enter", editor, prefix, inserted, suffix, "computeDelta");
 
 		if (axChangedFrames == 0)
-			throw '[$modeName] AccessibilityProjection recorded 0 changed frames across $totalEdits edits';
+			throw new Exception('[$modeName] AccessibilityProjection recorded 0 changed frames across $totalEdits edits');
 
 		// Final retention + accessibility projection full verification.
 		ui.verifyRetentionEvery = 1;
@@ -343,31 +341,29 @@ class TextEditorBenchmark {
 			height = LayoutAxis.fixed(viewportHeight)
 		};
 		var frame = new LayoutFrame(viewportWidth, viewportHeight);
-		var field = new TextField(
-			'bench-editor-$modeName',
-			style: style,
+		var field = new TextField(style:,
 			label: 'Benchmark Editor ($modeName)',
 			textStyle: new TextStyle(14.0),
 			multiline: true,
 			document: doc,
 			wrap: TextWrap.None,
 			codeWordBoundaries: true,
-			colorRangeProvider: colorRangeProvider,
-			decorationProvider: decorationProvider
-		);
+			colorRangeProvider:,
+			decorationProvider:);
 
 		var ui = new UiContext(LayoutSession.create(), fonts) {
 			verifyRetentionEvery = 1,
-			onRetentionMismatch = difference -> throw '[$modeName] retention/accessibility mismatch: $difference'
+			onRetentionMismatch =
+				difference -> throw new Exception('[$modeName] retention/accessibility mismatch: $difference')
 		};
 
 		var root = ui.submit(field, frame);
 		if (!ui.focusWidget(root.id))
-			throw '[$modeName] failed to focus TextField';
+			throw new Exception('[$modeName] failed to focus TextField');
 		ui.submit(field, frame);
 
-		var editorState:State<TextEditorState> = ui.buildContext.existingState(root.id);
-		var editor:TextEditorState = cast editorState.value;
+		var editorState:TextFieldState = ui.mountState(root.id, TextFieldState);
+		var editor:TextEditorState = cast editorState.editor;
 		editor.placeCaret(prefixCodepoints, false);
 		ui.submit(field, frame);
 
@@ -448,7 +444,7 @@ class TextEditorBenchmark {
 			inserted.push(ch);
 			var expectedCaret = prefixCodepoints + inserted.length;
 			if (editor.selectionStart != expectedCaret || editor.selectionEnd != expectedCaret)
-				throw '[$modeName] ASCII step $i caret mismatch: got (${editor.selectionStart}, ${editor.selectionEnd}), expected $expectedCaret';
+				throw new Exception('[$modeName] ASCII step $i caret mismatch: got (${editor.selectionStart}, ${editor.selectionEnd}), expected $expectedCaret');
 
 			var inMs = (t1 - t0) * 1000.0;
 			var subMs = (t2 - t1) * 1000.0;
@@ -486,7 +482,7 @@ class TextEditorBenchmark {
 			inserted.pop();
 			var expectedCaret = prefixCodepoints + inserted.length;
 			if (editor.selectionStart != expectedCaret || editor.selectionEnd != expectedCaret)
-				throw '[$modeName] Backspace step $i caret mismatch: got (${editor.selectionStart}, ${editor.selectionEnd}), expected $expectedCaret';
+				throw new Exception('[$modeName] Backspace step $i caret mismatch: got (${editor.selectionStart}, ${editor.selectionEnd}), expected $expectedCaret');
 
 			var inMs = (t1 - t0) * 1000.0;
 			var subMs = (t2 - t1) * 1000.0;
@@ -524,7 +520,7 @@ class TextEditorBenchmark {
 			inserted.push("\n");
 			var expectedCaret = prefixCodepoints + inserted.length;
 			if (editor.selectionStart != expectedCaret || editor.selectionEnd != expectedCaret)
-				throw '[$modeName] Enter step $i caret mismatch: got (${editor.selectionStart}, ${editor.selectionEnd}), expected $expectedCaret';
+				throw new Exception('[$modeName] Enter step $i caret mismatch: got (${editor.selectionStart}, ${editor.selectionEnd}), expected $expectedCaret');
 
 			var inMs = (t1 - t0) * 1000.0;
 			var subMs = (t2 - t1) * 1000.0;
@@ -550,11 +546,11 @@ class TextEditorBenchmark {
 		verifyDocumentAndSemantics(modeName, "after-enter", editor, prefix, inserted, suffix, "computeDelta");
 
 		if (axChangedFrames == 0)
-			throw '[$modeName] AccessibilityProjection recorded 0 changed frames across $totalEdits edits';
+			throw new Exception('[$modeName] AccessibilityProjection recorded 0 changed frames across $totalEdits edits');
 		if (colorProviderCalls == 0)
-			throw '[$modeName] colorRangeProvider was never called';
+			throw new Exception('[$modeName] colorRangeProvider was never called');
 		if (decorationProviderCalls == 0)
-			throw '[$modeName] decorationProvider was never called';
+			throw new Exception('[$modeName] decorationProvider was never called');
 
 		// Final retention + accessibility projection full verification.
 		ui.verifyRetentionEvery = 1;
@@ -695,7 +691,11 @@ class TextEditorBenchmark {
 				|| (c0 == 116 && c1 == 114 && c2 == 117 && c3 == 101); // true
 		}
 		if (len == 5) {
-			var c0 = codes[start], c1 = codes[start + 1], c2 = codes[start + 2], c3 = codes[start + 3], c4 = codes[start + 4];
+			var c0 = codes[start],
+				c1 = codes[start + 1],
+				c2 = codes[start + 2],
+				c3 = codes[start + 3],
+				c4 = codes[start + 4];
 			return (c0 == 102 && c1 == 97 && c2 == 108 && c3 == 115 && c4 == 101) // false
 				|| (c0 == 119 && c1 == 104 && c2 == 105 && c3 == 108 && c4 == 101); // while
 		}
@@ -734,7 +734,8 @@ class TextEditorBenchmark {
 				var decEnd = decStart + 10;
 				if (decEnd > lineRange.end) decEnd = lineRange.end;
 				if (decEnd > decStart)
-					result.push(new TextDecoration(decStart, decEnd, diagSquiggleColor, TextDecorationKind.WavyUnderline));
+					result.push(new TextDecoration(decStart, decEnd, diagSquiggleColor,
+						TextDecorationKind.WavyUnderline));
 			} else if (rem == 7) {
 				var decStart = lineRange.start + 4;
 				if (decStart > lineRange.end) decStart = lineRange.end;
@@ -751,13 +752,13 @@ class TextEditorBenchmark {
 			prefix:String, inserted:Array<String>, suffix:String, expectedNeedle:String):Void {
 		var expectedText = prefix + inserted.join("") + suffix;
 		if (editor.text != expectedText)
-			throw '[$modeName][$stage] document text mismatch (actual len=${editor.text.length}, expected len=${expectedText.length})';
+			throw new Exception('[$modeName][$stage] document text mismatch (actual len=${editor.text.length}, expected len=${expectedText.length})');
 		var sem = editor.semanticsValue();
 		var semCp = sem.codePointCount();
 		if (semCp <= 0 || semCp > 8192)
-			throw '[$modeName][$stage] semanticsValue codepoint count out of bounded window: $semCp';
+			throw new Exception('[$modeName][$stage] semanticsValue codepoint count out of bounded window: $semCp');
 		if (sem.indexOf(expectedNeedle) < 0)
-			throw '[$modeName][$stage] semanticsValue missing expected typed snippet "$expectedNeedle"';
+			throw new Exception('[$modeName][$stage] semanticsValue missing expected typed snippet "$expectedNeedle"');
 	}
 
 	static function printStats(modeName:String, label:String, samples:Array<Float>):Void {

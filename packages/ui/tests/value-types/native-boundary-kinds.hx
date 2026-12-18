@@ -50,7 +50,7 @@ function main():Int {
 	var rejected = false;
 	try {
 		nativeEvent.get_result();
-	} catch (_:Dynamic) {
+	} catch (_:Exception) {
 		rejected = true;
 	}
 	if (!rejected) return 11;

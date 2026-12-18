@@ -1,10 +1,11 @@
 package haxeon.ui.widgets.controls;
+
 import haxeon.ui.core.ViewRoot;
+import haxeon.ui.style.StyleType;
 
 import haxeon.ui.Canvas;
 import haxeon.ui.Color;
 import haxeon.ui.LayoutAxis;
-import haxeon.ui.LayoutNode;
 import haxeon.ui.LayoutStyle;
 import haxeon.ui.Paint.SolidPaint;
 import haxeon.ui.Path;
@@ -12,22 +13,21 @@ import haxeon.ui.ResolvedLayoutItem;
 import haxeon.ui.animation.Animation;
 import haxeon.ui.animation.AnimationScheduler;
 import haxeon.ui.core.BuildContext;
-import haxeon.ui.core.Key;
 import haxeon.ui.core.RenderNode;
-import haxeon.ui.core.State;
-import haxeon.ui.core.View;
+import haxeon.ui.core.Stateful;
 import haxeon.ui.semantics.Semantics;
 
 /** Indeterminate progress indicator rendered from reusable procedural paths. */
-class Spinner implements View {
-	/** Identifies the spinner among its siblings, so its animation carries on across rebuilds: required, and never empty. */
-	public final key:String;
+struct Spinner implements Stateful<SpinnerPainter> implements Equatable {
+	/** The kind of component it is, "spinner". */
+	public static final Kind = new StyleType("spinner");
+
 
 	/** What is loading, which assistive technology announces; "Loading" by default. */
 	public final label:String;
 
 	/** The animation drawn. */
-	public final kind:SpinnerKind;
+	public final variant:SpinnerKind;
 
 	/** The color drawn in; the theme's accent when null. */
 	public final color:Null<Color>;
@@ -40,47 +40,48 @@ class Spinner implements View {
 	/** When false, the spinner holds its current frame and is not scheduled. */
 	public final running:Bool;
 
-	/** A running spinner. Throws when `key` is empty or `speed` is not finite and positive. */
-	public function new(key:String,
-			?label:String,
+	/** A running spinner. Throws when `speed` is not finite and positive. */
+	public function new(?label:String,
 			?style:LayoutStyle,
-			kind:SpinnerKind = SpinnerKind.Ring,
+			variant:SpinnerKind = SpinnerKind.Ring,
 			?color:Color,
 			speed:Float = 1.0,
 			running:Bool = true) {
-		if (key == null || key.isEmpty()) throw "Spinners require a stable key";
-		if (!finite(speed) || speed <= 0.0) throw "Spinner speed must be finite and positive";
-		this.key = key;
+		if (!finite(speed) || speed <= 0.0) throw new Exception("Spinner speed must be finite and positive");
 		this.label = label == null || label.isEmpty() ? "Loading" : label;
-		this.kind = kind;
+		this.variant = variant;
 		this.color = color;
 		this.speed = speed;
 		this.style = style;
 		this.running = running;
 	}
 
-	public function body(context:BuildContext):ViewRoot {
-		var style = defaultStyle(context.theme.tokens).overriddenBy(this.style);
-		return context.withScope(new Key(key), () -> {
-			var node = context.createNode(context.rootId("spinner"), LayoutVisualKind.Custom, style);
-			var semantics = new Semantics(AccessibilityRole.ProgressBar, label, running ? "Indeterminate" : "Paused");
-			if (running) semantics.states = AccessibilityState.Busy;
-			node.semantics = semantics;
+	public function kind():StyleType
+		return Kind;
 
-			var resolvedColor = color == null ? context.theme.tokens.accent : color;
-			var stored:State<SpinnerPainter> = context.resourceState(node.id,
-				() -> new SpinnerPainter(context.animations,
-				resolvedColor,
-				speed,
-				kind), (painter:SpinnerPainter) -> {
-					painter.dispose();
-				});
-			var painter:SpinnerPainter = cast stored.value;
-			painter.configure(kind, resolvedColor, speed);
-			painter.setRunning(running);
-			node.onPaint((canvas, geometry) -> painter.paintFrame(canvas, geometry));
-			return node;
-		});
+	/** Whether `other` describes the same Spinner. */
+	public function equals(other:Spinner):Bool {
+		return label == other.label && variant == other.variant && color == other.color
+			&& speed == other.speed && running == other.running
+			&& (style == null
+			|| other.style == null ? style == other.style : haxeon.Diff.mask(style, other.style) == 0);
+	}
+
+	public function createState(context:BuildContext):SpinnerPainter
+		return new SpinnerPainter(context.animations, color ?? context.theme.tokens.accent, speed, variant);
+
+	public function body(context:BuildContext, painter:SpinnerPainter):ViewRoot {
+		var style = defaultStyle(context.theme.tokens).overriddenBy(this.style);
+		var node = context.createNode(context.rootId("spinner"), LayoutVisualKind.Custom, style);
+		var semantics = new Semantics(AccessibilityRole.ProgressBar, label, running ? "Indeterminate" : "Paused");
+		if (running) semantics.states = AccessibilityState.Busy;
+		node.semantics = semantics;
+
+		var resolvedColor = color == null ? context.theme.tokens.accent : color;
+		painter.configure(variant, resolvedColor, speed);
+		painter.setRunning(running);
+		node.onPaint((canvas, geometry) -> painter.paintFrame(canvas, geometry));
+		return node;
 	}
 
 	static function defaultStyle(tokens:haxeon.ui.theme.ThemeTokens):LayoutStyle {
@@ -106,11 +107,11 @@ enum SpinnerKind implements Hashable {
 	Pulse;
 }
 
-/** Owns the reusable resources and command encoding for a procedural spinner. */
-internal class SpinnerPainter implements Disposable {
+/** A spinner's state while it is mounted: its clock, and the resources it draws with. */
+class SpinnerPainter implements Disposable {
 	static inline var TwoPi:Float = 6.283185307179586;
 
-	public var kind(default, null):SpinnerKind;
+	internal var kind(default, null):SpinnerKind;
 	final animation:SpinnerClock;
 	final circle:Path;
 	final arc:Path;
@@ -122,12 +123,12 @@ internal class SpinnerPainter implements Disposable {
 	var registration:Null<AnimationHandle>;
 	var color:Color;
 
-	public function new(scheduler:AnimationScheduler, color:Color, speed:Float,
+	internal function new(scheduler:AnimationScheduler, color:Color, speed:Float,
 			kind:SpinnerKind = SpinnerKind.Ring) {
 		if (scheduler == null)
-			throw "Spinner painter requires an animation scheduler";
+			throw new Exception("Spinner painter requires an animation scheduler");
 		if (!finite(speed) || speed <= 0.0)
-			throw "Spinner speed must be finite and positive";
+			throw new Exception("Spinner speed must be finite and positive");
 		this.scheduler = scheduler;
 		this.color = color;
 		this.kind = kind;
@@ -144,7 +145,7 @@ internal class SpinnerPainter implements Disposable {
 			madeArc = createArc();
 			madeBar = createBar();
 			madePaint = SolidPaint.create(color);
-		} catch (error:Dynamic) {
+		} catch (error:Exception) {
 			if (madePaint != null)
 				madePaint.dispose();
 			if (madeBar != null)
@@ -162,11 +163,11 @@ internal class SpinnerPainter implements Disposable {
 	}
 
 	/** Updates paint, speed, and kind while retaining the resource identity. */
-	public function configure(nextKind:SpinnerKind, nextColor:Color, speed:Float):Void {
+	internal function configure(nextKind:SpinnerKind, nextColor:Color, speed:Float):Void {
 		if (nextColor == null)
-			throw "Spinner painter requires a color";
+			throw new Exception("Spinner painter requires a color");
 		if (!finite(speed) || speed <= 0.0)
-			throw "Spinner speed must be finite and positive";
+			throw new Exception("Spinner speed must be finite and positive");
 		kind = nextKind;
 		animation.setKind(kind);
 		animation.speed = speed;
@@ -180,7 +181,7 @@ internal class SpinnerPainter implements Disposable {
 	}
 
 	/** Starts or pauses scheduling without changing the current animation phase. */
-	public function setRunning(running:Bool):Void {
+	internal function setRunning(running:Bool):Void {
 		if (running) {
 			if (registration == null || !registration.active)
 				registration = scheduler.track(animationToken);
@@ -191,9 +192,9 @@ internal class SpinnerPainter implements Disposable {
 	}
 
 	/** Encodes the current spinner frame into a canvas command stream. */
-	public function paintFrame(canvas:Canvas, geometry:ResolvedLayoutItem):Void {
+	internal function paintFrame(canvas:Canvas, geometry:ResolvedLayoutItem):Void {
 		if (canvas == null || geometry == null)
-			throw "Spinner painting requires a canvas and geometry";
+			throw new Exception("Spinner painting requires a canvas and geometry");
 		var size = geometry.width.min(geometry.height);
 		if (size <= 0.0)
 			return;
@@ -306,20 +307,20 @@ internal class SpinnerPainter implements Disposable {
 }
 
 /** The ring follows display frames. The other indicators let the host sleep between fixed steps. */
-internal class SpinnerClock implements DelayedAnimation {
+internal class SpinnerClock implements DelayedAnimation implements Observable {
 	/** Visible steps per second; smooth enough for an indeterminate indicator. */
 	public static inline var StepsPerSecond:Float = 15.0;
 	/** A wake this close to a step boundary takes the step, so timer jitter does not cost an extra wake. */
 	static inline var Tolerance:Float = 0.002;
 
 	public var phase(default, null):Float = 0.0;
-	public var speed:Float;
+	@:unobservable public var speed:Float;
 	/** Steps taken; each one is a visible change. */
 	public var steps(default, null):Int = 0;
 	/** Seconds since the last step; slightly negative when a step was taken a little early. */
-	var pending:Float = 0.0;
+	@:unobservable var pending:Float = 0.0;
 
-	var continuous:Bool = false;
+	@:unobservable var continuous:Bool = false;
 
 	public function setKind(kind:SpinnerKind):Void {
 		continuous = kind == SpinnerKind.Ring;
@@ -328,14 +329,14 @@ internal class SpinnerClock implements DelayedAnimation {
 
 	public function new(speed:Float, kind:SpinnerKind) {
 		if (!(speed == speed && speed - speed == 0.0) || speed <= 0.0)
-			throw "Spinner speed must be finite and positive";
+			throw new Exception("Spinner speed must be finite and positive");
 		this.speed = speed;
 		setKind(kind);
 	}
 
 	public function advance(deltaSeconds:Float):Bool {
 		if (!(deltaSeconds == deltaSeconds && deltaSeconds - deltaSeconds == 0.0) || deltaSeconds < 0.0)
-			throw "Spinner time must be finite and non-negative";
+			throw new Exception("Spinner time must be finite and non-negative");
 		var elapsed = deltaSeconds;
 		var count = 1;
 		if (!continuous) {

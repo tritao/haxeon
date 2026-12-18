@@ -1,13 +1,13 @@
 package haxeon.ui.gestures;
 
 import haxeon.platform.PlatformClock;
+import haxeon.ui.core.NodeId;
 import haxeon.ui.core.RenderNode;
 import haxeon.ui.core.UiEvent;
-import haxeon.ui.core.WidgetId;
 import haxeon.ui.gestures.GestureRecognizer;
 
 private class GestureSequence {
-	public final target:WidgetId;
+	public final target:NodeId;
 	public final pointerId:Int;
 	public final startX:Float;
 	public final startY:Float;
@@ -23,7 +23,7 @@ private class GestureSequence {
 	public var pinch:Null<PinchState>;
 	public final tracker:VelocityTracker;
 
-	public function new(target:WidgetId, event:UiEvent, recognizers:Array<GestureRecognizer>) {
+	public function new(target:NodeId, event:UiEvent, recognizers:Array<GestureRecognizer>) {
 		this.target = target;
 		pointerId = event.pointerId;
 		x = event.x;
@@ -68,12 +68,12 @@ private class PinchState {
 }
 
 private class LastTap {
-	public final target:WidgetId;
+	public final target:NodeId;
 	public final x:Float;
 	public final y:Float;
 	public final time:Float;
 
-	public function new(target:WidgetId, x:Float, y:Float, time:Float) {
+	public function new(target:NodeId, x:Float, y:Float, time:Float) {
 		this.target = target;
 		this.x = x;
 		this.y = y;
@@ -88,17 +88,18 @@ class GestureArena {
 	var elapsedSeconds:Float;
 	internal var revision(default, null):Int;
 
-	internal function new() {active = new Map();
-	lastTaps = new Map();
-	elapsedSeconds = 0.0;
-	revision = 0;
+	internal function new() {
+		active = new Map();
+		lastTaps = new Map();
+		elapsedSeconds = 0.0;
+		revision = 0;
 	}
 
 	/** Monotonic UI time accumulated from submitted frame deltas. */
 	public function timeSeconds():Float
 		return elapsedSeconds;
 
-	internal function pointerDown(target:WidgetId, event:UiEvent,
+	internal function pointerDown(target:NodeId, event:UiEvent,
 			recognizers:Array<GestureRecognizer>):Void {
 		if (target == null || event == null || recognizers == null)
 			return;
@@ -228,7 +229,7 @@ class GestureArena {
 	/** Advances gesture timers by the current frame's non-negative delta time. */
 	public function advance(deltaSeconds:Float):Void {
 		if (!finite(deltaSeconds) || deltaSeconds < 0.0)
-			throw "Gesture time must be finite and non-negative";
+			throw new Exception("Gesture time must be finite and non-negative");
 		var hadActive = active.size() > 0;
 		elapsedSeconds += deltaSeconds;
 		if (hadActive) for (sequence in active) {

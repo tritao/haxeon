@@ -48,7 +48,7 @@ class SearchPickerTests {
 			if (node.semantics != null && node.semantics.role == AccessibilityRole.CollectionItem
 				&& node.semantics.label == label) found = node;
 		});
-		if (found == null) throw "Missing result: " + label;
+		if (found == null) throw new Exception("Missing result: " + label);
 		return found;
 	}
 	static function click(ui:UiContext, node:RenderNode, button:Int):Void {
@@ -80,7 +80,7 @@ class SearchPickerTests {
 		var ui = new UiContext(null, fonts);
 		ui.diagnose(Verified.everyFrame());
 		var model = new Results(), built = 0, rowBuildPasses = 0, previousBuildPass = -1;
-		var picker = new SearchPicker("results", model, (context, index, selected, hovered, revision) -> {
+		var picker = new SearchPicker(model, (context, index, selected, hovered, revision) -> {
 			built++;
 			if (context.buildFeedbackPass != previousBuildPass) {
 				rowBuildPasses++;
@@ -131,7 +131,7 @@ class SearchPickerTests {
 		commands.register(new Command("enabled", "Enabled command", () -> calls++));
 		commands.register(new Command("disabled", "Disabled command", () -> calls++, null,
 			() -> false));
-		var palette = new CommandPalette("palette", commands, null, 0, 0, "", () -> dismissals++, centered: true);
+		var palette = new CommandPalette(commands, null, 0, 0, "", () -> dismissals++, centered: true);
 		root = ui.submit(palette, new LayoutFrame(480, 360));
 		var panel = root.children[1].globalBounds();
 		check(panel.x >= 7 && panel.x + panel.width <= 473 && panel.y >= 7 && panel.y + panel.height <= 353,

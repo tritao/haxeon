@@ -1,13 +1,13 @@
-import haxeon.ui.LayoutNode;
 import haxeon.ui.core.BuildContext;
+import haxeon.ui.core.Component;
 import haxeon.ui.core.RenderNode;
 import haxeon.ui.core.RootModifier;
 import haxeon.ui.core.StateStore;
-import haxeon.ui.core.View;
 import haxeon.ui.core.ViewRoot;
 import haxeon.ui.icons.IconName;
 import haxeon.ui.semantics.Semantics;
 import haxeon.ui.style.StyleState;
+import haxeon.ui.style.StyleType;
 import haxeon.ui.theme.Theme;
 import haxeon.ui.widgets.controls.IconButton;
 import std.test.Expect;
@@ -21,29 +21,29 @@ import std.test.Expect;
 	var overlay = new RenderNode(context.id("caller-overlay"), LayoutVisualKind.Box);
 	modifier.add(overlay);
 	modifier.zIndex = 3;
-	var root = context.build(new IconButton("search", IconName.Search, "Search"), modifier).node();
+	var root = context.build(new IconButton(IconName.Search, "Search"), modifier).node();
 	store.endFrame();
 	if (root.children.length != 2 || root.children[1] != overlay
-		|| root.layout.style.zIndex != 3) return Expect.fail("check 1");
+		|| root.style.zIndex != 3) return Expect.fail("check 1");
 	var button = root;
 	if (button.semantics == null || button.semantics.role != AccessibilityRole.Button
 		|| button.semantics.label != "Search" || !button.semantics.actions.contains(AccessibilityAction.Activate)
 		|| !button.focusable || !button.enabled) return Expect.fail("check 2");
-	var scopeOwner = context.renderScopeAt(button);
+	var scopeOwner = context.componentScopeAt(button);
 	if (scopeOwner == null || scopeOwner.root != root) return Expect.fail("check 3");
 	context.interactionStates.set(button.id, StyleState.Pressed);
 	// The state write wakes the body that styled itself from it.
 	if (!scopeOwner.pending) return Expect.fail("check 31");
-	context.flushRenderScopes(root);
+	context.flushComponentScopes(root);
 	root = context.currentRoot(root);
 	var pressed = root;
 	if (pressed == button
 		|| !pressed.id.equals(button.id) || !pressed.states.contains(StyleState.Pressed)
 		|| root.children.length != 2
 		|| root.children[1] != overlay || overlay.parent != root
-		|| root.layout.style.zIndex != 3) return Expect.fail("check 4");
+		|| root.style.zIndex != 3) return Expect.fail("check 4");
 	context.beginFrame();
-	var disabled = new IconButton("disabled", IconName.Close, "Close", null, null, false).build(context).node();
+	var disabled = new IconButton(IconName.Close, "Close", null, null, false).build(context).node();
 	store.endFrame();
 	if (disabled.enabled || disabled.focusable
 		|| disabled.semantics == null || !disabled.semantics.states.contains(AccessibilityState.Disabled)
@@ -81,24 +81,26 @@ import std.test.Expect;
 }
 
 /** A component whose only input is the model its undo button calls. */
-@:access(haxeon.ui.core.ViewRoot) private class HistoryRow implements View {
+@:access(haxeon.ui.core.ViewRoot) private struct HistoryRow implements Component implements Equatable {
+	public static final Kind = new StyleType("history");
+
 	public static var builds = 0;
 	public static var button:Null<IconButton>;
 	final owner:HistoryOwner;
 
 	public function new(owner:HistoryOwner) this.owner = owner;
 
-	public function scopeKey():Null<String> return "history";
+	public function kind():StyleType
+		return Kind;
 
-	public function inputsEqual(previous:View):Bool {
-		return (previous is HistoryRow) && (cast previous:HistoryRow).owner == owner;
-	}
+	public function equals(other:HistoryRow):Bool
+		return owner == other.owner;
 
 
 	public function body(context:BuildContext):ViewRoot {
 		builds++;
 		var model = owner;
-		var undo = new IconButton("history", IconName.Undo, "Undo", () -> model.calls++);
+		var undo = new IconButton(IconName.Undo, "Undo", () -> model.calls++);
 		button = undo;
 		return undo.build(context).node();
 	}

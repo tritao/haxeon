@@ -4,7 +4,7 @@ package pages;
 
 import UiExplorer;
 import haxeon.ui.Insets;
-import haxeon.ui.widgets.KeyedView;
+import haxeon.ui.widgets.Keyed;
 import haxeon.ui.widgets.controls.Tabs;
 import haxeon.ui.widgets.layout.Padding;
 import haxeon.ui.widgets.layout.Row;
@@ -12,29 +12,27 @@ import haxeon.ui.widgets.overlays.Tooltip;
 
 /** Tabs and transient overlay demonstrations. */
 class OverlaysPage {
-	public static function build(explorer:UiExplorer, items:Array<KeyedView>):Void {
+	public static function build(explorer:UiExplorer, items:Array<Keyed>):Void {
 		explorer.pageHeading(items, "Navigation & Overlays",
 			"Tabs, menus, popups, tooltips and dialogs share focus, clipping and z-order rules.");
 		items.push(explorer.keyed("tabs-card",
 			explorer.panel("tabs-card", [explorer.keyed("heading", explorer.heading("Tabs")),
-			explorer.keyed("tabs", new Tabs("demo-tabs", [
+			explorer.keyed("tabs", new Tabs([
 				new TabItem("preview", "Preview",
-					new Padding("preview-caption",
-					explorer.caption("Selected content is built lazily and keeps a stable keyed identity."),
+					new Padding(explorer.caption("Selected content is built lazily and keeps a stable keyed identity."),
 					new Insets(0.0, 8.0, 0.0, 0.0))),
 				new TabItem("details", "Details",
-					new Padding("details-caption",
-					explorer.caption("Tab navigation supports arrow keys and visible focus."),
+					new Padding(explorer.caption("Tab navigation supports arrow keys and visible focus."),
 					new Insets(0.0, 8.0, 0.0, 0.0))),
-				new TabItem("disabled", "Disabled", new Padding("disabled-caption",
-					explorer.caption("This tab is not enabled."), new Insets(0.0, 8.0, 0.0, 0.0)), false)
+				new TabItem("disabled", "Disabled",
+					new Padding(explorer.caption("This tab is not enabled."), new Insets(0.0, 8.0, 0.0, 0.0)), false)
 			], explorer.state.controls.selectedTab, value -> {
 				explorer.state.controls.selectedTab = value;
 			}))])));
 		items.push(explorer.keyed("overlay-actions",
 			explorer.panel("overlay-actions", [explorer.keyed("heading", explorer.heading("Open an overlay")),
-			explorer.keyed("actions", new Row("overlay-buttons",
-			[explorer.keyed("dialog", explorer.button("Show dialog", "show-dialog", () -> {
+			explorer.keyed("actions",
+			new Row([explorer.keyed("dialog", explorer.button("Show dialog", "show-dialog", () -> {
 				explorer.state.overlays.dialogOpen = true;
 			})),
 				explorer.keyed("popup", explorer.button("Show popup", "show-popup", () -> {
@@ -60,8 +58,7 @@ class OverlaysPage {
 			explorer.state.overlays.menuOpen = true;
 		}))], explorer.rowStyle(10.0))),
 			explorer.keyed("menu-state", explorer.caption(explorer.state.controls.menuSelection)),
-			explorer.keyed("tooltip", new Tooltip("tooltip-demo",
-			explorer.button("Hover for tooltip", "tooltip-anchor", () -> {}),
+			explorer.keyed("tooltip", new Tooltip(explorer.button("Hover for tooltip", "tooltip-anchor", () -> {}),
 			explorer.caption("Tooltip content is positioned in a Stack layer."),
 			0.0, -32.0))])));
 	}

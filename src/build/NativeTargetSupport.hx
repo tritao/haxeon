@@ -22,7 +22,7 @@ class NativeTargetSupport {
 				try {
 					if (Target.parse(supportedTarget).equals(target))
 						supported = true;
-				} catch (_:Dynamic) {
+				} catch (_:haxe.Exception) {
 					// PackageManifest validates these values; keep this check defensive.
 				}
 			if (!supported)

@@ -9,7 +9,7 @@ class HlRequestAnswers {
 	/** The answer of a field without a slot, or of a native field with no narrow storage. */
 	public static inline final NONE = -1;
 
-	/** The answer of a function the layout does not have. */
+	/** The answer of a function, a static field or a method the program does not have. */
 	public static inline final GONE = -2;
 
 	public final keys:HlRequestKeys;
@@ -20,8 +20,8 @@ class HlRequestAnswers {
 	final values:Array<Int>;
 
 	/**
-	 * With `continued`, the answers of a build whose tables `symbols` extends, with the same function layout: what it answered
-	 * stays the answer (`HlLoweredTables`).
+	 * With `continued`, the answers of a build whose tables `symbols` extends, with a function layout that goes on from its own:
+	 * what it answered stays the answer but for what `refresh` finds (`HlLoweredTables`).
 	 */
 	public function new(keys:HlRequestKeys, symbols:HlSymbolTable, functions:Map<String, Int>,
 			?continued:HlRequestAnswers) {
@@ -53,6 +53,42 @@ class HlRequestAnswers {
 		return value;
 	}
 
+	/**
+	 * Asks again what the build these continue answered of the objects `objects`, which were defined again or are gone, and of the
+	 * static fields `fields` and the functions `names`, which one of the two builds lacks. Returns whether each request has another
+	 * answer, by its number, or null when none has.
+	 */
+	public function refresh(objects:Array<String>, fields:Array<String>, names:Array<String>):Null<Array<Bool>> {
+		var found:Null<Array<Bool>> = null;
+		function again(key:Int):Void {
+			if (key < 0 || key >= answered.length || !answered[key])
+				return;
+			var before = values[key], now = ask(keys.request(key));
+			if (now == before)
+				return;
+			values[key] = now;
+			var marks = found;
+			if (marks == null) {
+				marks = [];
+				marks.resize(answered.length);
+				found = marks;
+			}
+			marks[key] = true;
+		}
+		for (name in objects)
+			keys.eachOfObject(name, again);
+		for (name in fields)
+			again(keys.ofGlobal(name));
+		for (name in names)
+			again(keys.ofFunction(name));
+		return found;
+	}
+
+	/** Leaves `key` to be asked again when a function next has it: the tables no longer hold its answer. */
+	public function forget(key:Int):Void
+		if (key < answered.length)
+			answered[key] = false;
+
 	function ask(request:HlSymbolRequest):Int
 		return switch request {
 			case ConstInt(value, _): symbols.internInt(value);
@@ -65,7 +101,7 @@ class HlRequestAnswers {
 				var index = symbols.internNarrowStorage(type, layout);
 				index == null ? NONE : index;
 			case GlobalSlot(name, type, _): symbols.internGlobal(name, type);
-			case GlobalByName(name, _): symbols.requireGlobalIndex(name);
+			case GlobalByName(name, _): symbols.findGlobal(name) ?? GONE;
 			case StringLiteral(value, _): symbols.internStringConstant(value);
 			case EnumValue(enumName, constructor, _): symbols.internEnumConstant(enumName, constructor);
 			case FunctionRef(name, _):
@@ -74,7 +110,7 @@ class HlRequestAnswers {
 			case FieldSlot(owner, name, _):
 				var index = symbols.objectFieldIndex(owner, name);
 				index == null ? NONE : index;
-			case MethodSlot(typeName, name, _): symbols.requireObjectMethodIndex(typeName, name);
+			case MethodSlot(typeName, name, _): symbols.objectMethodIndex(typeName, name) ?? GONE;
 			case InterfaceType(interfaceName, _): symbols.interfaceType(interfaceName);
 			case MethodSlotKnown(typeName, name, _): HlSymbolRequest.HlRemap.methodSlotAnswer(symbols, typeName, name);
 		};

@@ -51,7 +51,7 @@ class IrTypeIds {
 			var result = intern(type);
 			lock.release();
 			return result;
-		} catch (error:Dynamic) {
+		} catch (error:haxe.Exception) {
 			lock.release();
 			throw error;
 		}

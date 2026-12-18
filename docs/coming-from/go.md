@@ -6,11 +6,11 @@ In Go, a deferred call captures its arguments when you register it and runs when
 therefore runs on each iteration that reaches it. [Go spec](https://go.dev/ref/spec#Defer_statements) · [Scoped cleanup](../reference/SCOPED_CLEANUP.md)
 
 An ordinary Haxeon interface requires a declaration such as `implements Named`. Some protocols, including iteration,
-use structural matching. Haxeon has no language-level goroutines or channels. An API that returns a Go value and error
-can be expressed as an enum with success and failure cases, or adapted to an API that throws exceptions.
+use structural matching. For worker threads and channels outside Wasm use [`std.thread`](../reference/THREADS.md).
+Translate a Go value and error to [`Result<T, E>`](../learn/errors.md); `try` without a catch propagates the error.
 [Types](../learn/types.md) · [Enums and pattern matching](../learn/enums-and-patterns.md) · [Iteration](../reference/ITERATION.md)
 
-For an executable, a Haxeon desktop app's release runner compiles the generated C. The ordinary project build produces
+For a desktop executable, both app and console release builds compile the generated C. The ordinary host build produces
 bytecode by default, which runs in Haxeon's VM. Go source packages and `go.mod` are specific to the Go toolchain. You
 can call a supported C interface with Haxeon's FFI. [Go module files](https://go.dev/doc/modules/gomod-ref) · [Build targets](../reference/cli/build-run.md#targets-and-backends) · [C and C++ interop](../guides/04-calling-c-and-cpp.md)
 

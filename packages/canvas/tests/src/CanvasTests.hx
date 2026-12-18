@@ -32,12 +32,12 @@ final TEST_FONT_PATH = "../../../vendor/nativekit/modules/canvas/vendor/skribidi
 		new GradientStop(1.0, Color.rgba(0.0, 0.0, 1.0, 1.0))
 	]);
 	if (path.isDisposed() || solid.isDisposed() || gradient.isDisposed())
-		throw "Freshly created canvas resources reported disposed";
+		throw new Exception("Freshly created canvas resources reported disposed");
 	path.dispose();
 	solid.dispose();
 	gradient.dispose();
 	if (!path.isDisposed() || !solid.isDisposed() || !gradient.isDisposed())
-		throw "Disposed canvas resources did not update isDisposed";
+		throw new Exception("Disposed canvas resources did not update isDisposed");
 }
 
 @:test function displayListRecordingAndClear():Void {
@@ -53,11 +53,11 @@ final TEST_FONT_PATH = "../../../vendor/nativekit/modules/canvas/vendor/skribidi
 	list.update(canvas);
 	var info = list.info();
 	if (info.commandBytes <= 0 || info.commandCount <= 0)
-		throw 'Expected non-empty display list, got bytes=${info.commandBytes} commands=${info.commandCount}';
+		throw new Exception('Expected non-empty display list, got bytes=${info.commandBytes} commands=${info.commandCount}');
 	list.clear();
 	var cleared = list.info();
 	if (cleared.commandBytes != 0 || cleared.commandCount != 0)
-		throw 'Expected empty display list after clear, got bytes=${cleared.commandBytes} commands=${cleared.commandCount}';
+		throw new Exception('Expected empty display list after clear, got bytes=${cleared.commandBytes} commands=${cleared.commandCount}');
 	list.dispose();
 	canvas.releaseRetained();
 }
@@ -70,7 +70,7 @@ final TEST_FONT_PATH = "../../../vendor/nativekit/modules/canvas/vendor/skribidi
 	var layout = TextLayout.create(fonts, "Hello NativeKit Canvas", 400.0, style, paragraph);
 	var metrics = layout.measure();
 	if (metrics.width <= 0.0 || metrics.height <= 0.0)
-		throw 'Expected positive text metrics, got ${metrics.width}x${metrics.height}';
+		throw new Exception('Expected positive text metrics, got ${metrics.width}x${metrics.height}');
 	layout.dispose();
 	fonts.dispose();
 }
@@ -81,18 +81,18 @@ final TEST_FONT_PATH = "../../../vendor/nativekit/modules/canvas/vendor/skribidi
 		pixels.set(i, 255);
 	var image = Image.create(4, 4, ImageFormat.Rgba8, pixels);
 	if (image.width != 4 || image.height != 4)
-		throw 'Expected 4x4 image, got ${image.width}x${image.height}';
+		throw new Exception('Expected 4x4 image, got ${image.width}x${image.height}');
 	image.dispose();
 	if (!image.isDisposed())
-		throw "Image was not marked disposed";
+		throw new Exception("Image was not marked disposed");
 }
 
 @:test function rendererLifecycle():Void {
 	var renderer = Renderer.create();
 	var stats = renderer.stats();
 	if (stats.pathPreparations != 0)
-		throw 'Expected fresh renderer pathPreparations == 0, got ${stats.pathPreparations}';
+		throw new Exception('Expected fresh renderer pathPreparations == 0, got ${stats.pathPreparations}');
 	renderer.dispose();
 	if (!renderer.isDisposed())
-		throw "Renderer was not marked disposed";
+		throw new Exception("Renderer was not marked disposed");
 }

@@ -5,10 +5,12 @@ import haxeon.ui.Insets;
 import haxeon.ui.LayoutAxis;
 import haxeon.ui.LayoutStyle;
 import haxeon.ui.core.BuildContext;
+import haxeon.ui.core.Component;
 import haxeon.ui.core.View;
 import haxeon.ui.core.View;
 import haxeon.ui.core.ViewRoot;
-import haxeon.ui.widgets.KeyedView;
+import haxeon.ui.style.StyleType;
+import haxeon.ui.widgets.Keyed;
 import haxeon.ui.widgets.collections.ListView;
 import haxeon.ui.widgets.layout.Column;
 import haxeon.ui.widgets.layout.Row;
@@ -19,24 +21,25 @@ class ListsPage {
 	public static function createListView(explorer:UiExplorer):ListView {
 		var listStyle = new LayoutStyle {
 			width = LayoutAxis.grow(),
-			height = LayoutAxis.fixed(350.0),
+			height = LayoutAxis.fixed(UiExplorer.LIST_HEIGHT),
 			clipVertical = true
 		};
-		return new ListView("ten-thousand-rows", new ShowcaseListModel(explorer),
-			listStyle, explorer.state.listController, 350.0);
+		return new ListView(new ShowcaseListModel(explorer),
+			listStyle, explorer.state.listScroll, UiExplorer.LIST_HEIGHT,
+			listController: explorer.state.listController);
 	}
 
-	public static function build(explorer:UiExplorer, items:Array<KeyedView>):Void {
+	public static function build(explorer:UiExplorer, items:Array<Keyed>):Void {
 		explorer.pageHeading(items, "Scrolling & Data",
 			"A model-backed ListView with a real 10,000-item data set, stable keys, semantics, and explicit visible-range reporting.");
 		items.push(explorer.keyed("list-status", explorer.panel("list-status",
-			[explorer.keyed("status", new ListRangeStatus(explorer)),
-			explorer.keyed("copy",
-			explorer.caption("Scroll inside the list. ListView materializes only the viewport window and a small overscan as Haxe widgets.")),
-			explorer.keyed("jump", explorer.button("Jump to row 415", "jump-row", () -> {
-				var list = explorer.listView;
-				if (list != null) list.scrollTo(414);
-			}))])));
+			[
+				explorer.keyed("status", new ListRangeStatus(explorer)),
+				explorer.keyed("copy",
+					explorer.caption("Scroll inside the list. ListView materializes only the viewport window and a small overscan as Haxe widgets.")),
+				explorer.keyed("jump", explorer.button("Jump to row 415", "jump-row",
+					() -> explorer.state.listController.scrollTo(414)))
+			])));
 		var list = explorer.listView;
 		if (list != null) items.push(explorer.keyed("list-view", list));
 		var fillerRows = explorer.state.scrollMeasureFillerRows;
@@ -45,14 +48,14 @@ class ListsPage {
 
 	/** `rows` rows of five labels each: content that stays still while the list scrolls. */
 	static function filler(rows:Int):View {
-		var lines:Array<KeyedView> = [];
+		var lines:Array<Keyed> = [];
 		for (row in 0...rows) {
-			var cells:Array<KeyedView> = [
-				for (cell in 0...5) new KeyedView('cell-$cell', new Text('Item ${row * 5 + cell}'))
+			var cells:Array<Keyed> = [
+				for (cell in 0...5) new Keyed('cell-$cell', new Text('Item ${row * 5 + cell}'))
 			];
-			lines.push(new KeyedView('row-$row', new Row('filler-row-$row', cells)));
+			lines.push(new Keyed('row-$row', new Row(cells)));
 		}
-		return new Column("measure-filler", lines);
+		return new Column(lines);
 	}
 }
 
@@ -100,24 +103,29 @@ private class ShowcaseListModel implements ListViewModel {
 }
 
 /** The rows the list shows, in a scope of its own: it follows the list's scroll, so scrolling reruns only it. */
-private class ListRangeStatus implements View {
+private struct ListRangeStatus implements Component implements Equatable {
+	public static final Kind = new StyleType("list-range-status");
+
 	final explorer:UiExplorer;
 
 	public function new(explorer:UiExplorer) {
 		this.explorer = explorer;
 	}
 
-	public function scopeKey():Null<String>
-		return "list-range-status";
+	public function kind():StyleType
+		return Kind;
 
-	public function inputsEqual(previous:View):Bool
-		return (previous is ListRangeStatus) && (cast previous:ListRangeStatus).explorer == explorer;
+	/** Whether `other` shows the same explorer. */
+	public function equals(other:ListRangeStatus):Bool
+		return explorer == other.explorer;
 
 	public function body(context:BuildContext):ViewRoot {
-		var controller = explorer.state.listController;
+		var controller = explorer.state.listScroll;
 		controller.revision;
 		var first = (controller.offsetY / UiExplorer.LIST_ROW_HEIGHT).toInt() + 1;
-		var last = ((controller.offsetY + controller.viewportHeight.max(0.0)) / UiExplorer.LIST_ROW_HEIGHT).toInt()
+		// Before its first layout the list's viewport is its fixed height.
+		var viewportHeight = controller.hasMetrics ? controller.viewportHeight : UiExplorer.LIST_HEIGHT;
+		var last = ((controller.offsetY + viewportHeight) / UiExplorer.LIST_ROW_HEIGHT).toInt()
 			+ 1;
 		if (last > UiExplorer.LIST_COUNT)
 			last = UiExplorer.LIST_COUNT;

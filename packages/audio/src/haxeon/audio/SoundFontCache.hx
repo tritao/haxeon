@@ -22,7 +22,7 @@ private typedef CachedBank = {
 	/** Why the load failed, which the requests that waited on it answer too. */
 	var failure:Null<SoundFontLoadError>;
 	/** What the load threw instead, which they throw too. */
-	var thrown:Dynamic;
+	var thrown:Null<Exception>;
 	var stamp:Float;
 }
 
@@ -123,7 +123,7 @@ class SoundFontCache implements Disposable {
 		var loaded:Result<SoundFont, SoundFontLoadError>;
 		try {
 			loaded = load(entry);
-		} catch (unexpected:Dynamic) {
+		} catch (unexpected:Exception) {
 			fail(entry, null, unexpected);
 			throw unexpected;
 		}
@@ -146,7 +146,7 @@ class SoundFontCache implements Disposable {
 			loads++;
 			condition.broadcast();
 			condition.release();
-		} catch (unexpected:Dynamic) {
+		} catch (unexpected:Exception) {
 			fail(entry, null, unexpected);
 			font.dispose();
 			throw unexpected;
@@ -230,7 +230,7 @@ class SoundFontCache implements Disposable {
 	}
 
 	/** Ends `entry`'s load as failed, for `failure` or with `thrown`, and gives back its reservation. */
-	function fail(entry:CachedBank, failure:Null<SoundFontLoadError>, thrown:Dynamic):Void {
+	function fail(entry:CachedBank, failure:Null<SoundFontLoadError>, thrown:Null<Exception>):Void {
 		condition.acquire();
 		entry.failure = failure;
 		entry.thrown = thrown;
@@ -304,14 +304,12 @@ class SoundFontCache implements Disposable {
 		closeFonts(victims);
 	}
 	static function closeFonts(fonts:Array<SoundFont>):Void {
-		var failure:Dynamic = null, failed = false;
-		for (font in fonts) try font.dispose() catch (error:Dynamic) {
-			if (!failed) {
-				failed = true;
+		var failure:Null<Exception> = null;
+		for (font in fonts) try font.dispose() catch (error:Exception) {
+			if (failure == null)
 				failure = error;
-			}
 		}
-		if (failed) throw failure;
+		if (failure != null) throw failure;
 	}
 }
 

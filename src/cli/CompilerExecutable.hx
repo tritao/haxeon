@@ -4,10 +4,10 @@ import build.AotCompiler;
 import build.HashLinkPath;
 import cli.diagnostics.ModuleStatCommand;
 import cli.lint.LintMain;
-import compiler.ffi.FfiAuditMain;
-import compiler.ffi.FfiCheckMain;
-import compiler.ffi.FfiImportMain;
-import compiler.ffi.FfiProjectMain;
+import compiler.ffi.AuditMain;
+import compiler.ffi.CheckMain;
+import compiler.ffi.ImportMain;
+import compiler.ffi.ProjectMain;
 import editor.lsp.LspMain;
 import haxe.io.Path;
 
@@ -19,10 +19,10 @@ import haxe.io.Path;
  *   haxeon-aot serve STATE    a compile server (`cli.CompilerServer`), as `hl worker.hl STATE`
  *   haxeon-aot lsp            the language server on standard input and output (`LspMain`), as `haxeon lsp`
  *   haxeon-aot lint ...       the lint rules that need the compiler's analysis (`LintMain`), as `haxeon lint` runs them
- *   haxeon-aot ffi-import ... the C and C++ header importer (`FfiImportMain`), as `haxeon ffi import`
- *   haxeon-aot ffi-audit ...  the cross-target C ABI auditor (`FfiAuditMain`), as `haxeon ffi audit`
- *   haxeon-aot ffi-check ...  the HXI direct-call report (`FfiCheckMain`), as `haxeon ffi check`
- *   haxeon-aot ffi-project ... the Haxe generated for HXI interfaces (`FfiProjectMain`), as `haxeon ffi project`
+ *   haxeon-aot ffi-import ... the C and C++ header importer (`ImportMain`), as `haxeon ffi import`
+ *   haxeon-aot ffi-audit ...  the cross-target C ABI auditor (`AuditMain`), as `haxeon ffi audit`
+ *   haxeon-aot ffi-check ...  the HXI direct-call report (`CheckMain`), as `haxeon ffi check`
+ *   haxeon-aot ffi-project ... the Haxe generated for HXI interfaces (`ProjectMain`), as `haxeon ffi project`
  *   haxeon-aot hl-stat ...    what a HashLink module is made of (`cli.diagnostics.ModuleStatCommand`), as `haxeon hl-stat`
  *   haxeon-aot ARGUMENTS      one compile (`compiler.driver.CompilerMain`), as `hl compiler.hl ARGUMENTS`
  *
@@ -47,13 +47,13 @@ class CompilerExecutable {
 			case "lint":
 				Sys.exit(LintMain.run(arguments.slice(1)));
 			case "ffi-import":
-				Sys.exit(FfiImportMain.run(arguments.slice(1)));
+				Sys.exit(ImportMain.run(arguments.slice(1)));
 			case "ffi-audit":
-				Sys.exit(FfiAuditMain.run(arguments.slice(1)));
+				Sys.exit(AuditMain.run(arguments.slice(1)));
 			case "ffi-check":
-				Sys.exit(FfiCheckMain.run(arguments.slice(1)));
+				Sys.exit(CheckMain.run(arguments.slice(1)));
 			case "ffi-project":
-				Sys.exit(FfiProjectMain.run(arguments.slice(1)));
+				Sys.exit(ProjectMain.run(arguments.slice(1)));
 			case "hl-stat":
 				Sys.exit(ModuleStatCommand.run(arguments.slice(1)));
 			case _:

@@ -1,5 +1,8 @@
 package haxeon.ui.widgets.commands;
+
+import haxeon.ui.core.Stateful;
 import haxeon.ui.core.ViewRoot;
+import haxeon.ui.style.StyleType;
 
 import haxeon.ui.Insets;
 import haxeon.ui.LayoutAxis;
@@ -11,7 +14,7 @@ import haxeon.ui.core.TextStyleOverride;
 import haxeon.ui.core.UiEvent;
 import haxeon.ui.core.UiKey;
 import haxeon.ui.core.View;
-import haxeon.ui.widgets.KeyedView;
+import haxeon.ui.widgets.Keyed;
 import haxeon.ui.widgets.collections.VirtualList;
 import haxeon.ui.widgets.layout.Column;
 import haxeon.ui.widgets.layout.Row;
@@ -22,8 +25,10 @@ import haxeon.ui.widgets.text.TextEditorState;
 import haxeon.ui.widgets.text.TextField;
 
 /** Search input and virtualized results with input-owned keyboard focus. Retain across builds. */
-class SearchPicker implements View {
-	final key:String;
+struct SearchPicker implements Stateful<SearchPickerState> implements Equatable {
+	/** The kind of component it is, "search-picker". */
+	public static final Kind = new StyleType("search-picker");
+
 
 	/** The results, query and selection. */
 	public final model:SearchPickerModel;
@@ -85,11 +90,10 @@ class SearchPicker implements View {
 	public final layerZIndex:Int;
 
 	/**
-	 * A picker over `model`'s results, `buildRow` building each. Throws when `key` is empty or there is no model or
+	 * A picker over `model`'s results, `buildRow` building each. Throws when there is no model or
 	 * row builder.
 	 */
-	public function new(key:String,
-			model:SearchPickerModel,
+	public function new(model:SearchPickerModel,
 			@:escaping buildRow:(BuildContext, Int, Bool, Bool, Int) -> View,
 			@:escaping onDismiss:Void->Void,
 			@:escaping onChanged:Void->Void,
@@ -108,9 +112,8 @@ class SearchPicker implements View {
 			dimBackdrop:Bool = false,
 			menuSurface:Bool = true,
 			layerZIndex:Int = 0) {
-		if (key == null || key.isEmpty()
-			|| model == null || buildRow == null) throw "SearchPicker requires a stable key, a model and a row builder";
-		this.key = key;
+		if (model == null
+			|| buildRow == null) throw new Exception("SearchPicker requires a model and a row builder");
 		this.model = model;
 		this.buildRow = buildRow;
 		this.onDismiss = onDismiss;
@@ -132,9 +135,18 @@ class SearchPicker implements View {
 		this.layerZIndex = layerZIndex;
 	}
 
-	public function body(context:BuildContext):ViewRoot {
-		var state = context.lazyState(context.id("search-picker:" + key),
-			() -> new SearchPickerState(selectQuery)).value;
+	public function kind():StyleType
+		return Kind;
+
+	/** Never equal: its row builder reads the caller's state as it is now. */
+	public function equals(other:SearchPicker):Bool
+		return false;
+
+	/** Never: the model may have changed in place, so each description builds the picker again. */
+	public function createState(context:BuildContext):SearchPickerState
+		return new SearchPickerState(selectQuery);
+
+	public function body(context:BuildContext, state:SearchPickerState):ViewRoot {
 		var tokens = context.theme.tokens;
 		var actualWidth = width.min(context.viewportWidth - 24).max(1);
 		var listHeight =
@@ -164,7 +176,7 @@ class SearchPicker implements View {
 		// became "uilds").
 		var release = () -> state.selectQuery = false;
 		var end = query.codePointCount();
-		var input = new TextField("cv-input", query, value -> {
+		var input = new TextField(query, value -> {
 			release();
 			model.setQuery(value);
 		}, inputStyle, placeholder, new TextStyle(15), tokens.textPrimary, placeholder:,
@@ -180,24 +192,24 @@ class SearchPicker implements View {
 				state.focusPending = false;
 			}
 		});
-		var inputChildren:Array<KeyedView> = [];
-		if (!prefix.isEmpty()) inputChildren.push(new KeyedView("prefix",
+		var inputChildren:Array<Keyed> = [];
+		if (!prefix.isEmpty()) inputChildren.push(new Keyed("prefix",
 			new Text(prefix, null, tokens.textSecondary, TextStyleOverride.text(15))));
-		inputChildren.push(new KeyedView("field", focusedInput));
+		inputChildren.push(new Keyed("field", focusedInput));
 		var inputRowStyle = new LayoutStyle {
 			width = LayoutAxis.grow(),
 			childAlignY = LayoutAlignmentY.Center,
 			childGap = 6
 		};
-		var rows = [new KeyedView("input", new Row("cv-input-row", inputChildren, inputRowStyle))];
+		var rows = [new Keyed("input", new Row(inputChildren, inputRowStyle))];
 		var listStyle = new LayoutStyle {width = LayoutAxis.grow(), height = LayoutAxis.fixed(listHeight)};
 		if (model.count() == 0) {
 			listStyle.padding = new Insets(10, 6, 10, 6);
-			rows.push(new KeyedView("empty",
+			rows.push(new Keyed("empty",
 				new Text(emptyText, listStyle, tokens.textSecondary, TextStyleOverride.text(14))));
 		} else {
-			rows.push(new KeyedView("list",
-				new VirtualList("cv-state.scroll", model.count(), rowHeight, index -> {
+			rows.push(new Keyed("list",
+				new VirtualList(model.count(), rowHeight, index -> {
 					var isSelected = model.enabledAt(index) && index == model.selectedIndex();
 					return new SearchPickerRow(buildRow(context, index, isSelected, index == state.hovered,
 						state.tooltipDismissRevision), model.labelAt(index), isSelected, model.enabledAt(index),
@@ -212,8 +224,7 @@ class SearchPicker implements View {
 		}
 		var contentStyle = new LayoutStyle {width = LayoutAxis.fixed((actualWidth - 12).max(1)), childGap = 6};
 		var panelStyle = new LayoutStyle {width = LayoutAxis.fixed(actualWidth), padding = new Insets(6, 6, 6, 6)};
-		var popup = new Popup(key,
-			new Column("cv-content", rows, contentStyle),
+		var popup = new Popup(new Column(rows, contentStyle),
 			centered ? ((context.viewportWidth - actualWidth) / 2).max(0) : x,
 			y,
 			panelStyle,
@@ -248,7 +259,7 @@ private class SearchPickerInput implements View {
 		this.input = input;
 		this.resolved = resolved;
 	}
-	public function body(context:BuildContext):ViewRoot {
+	public function build(context:BuildContext):ViewRoot {
 		var node = input.build(context);
 		resolved(context, node);
 		return node;
@@ -271,7 +282,7 @@ private class SearchPickerRow implements View {
 		this.activate = activate;
 		this.hover = hover;
 	}
-	public function body(context:BuildContext):ViewRoot {
+	public function build(context:BuildContext):ViewRoot {
 		var semantics = new haxeon.ui.semantics.Semantics(haxeon.ui.semantics.Semantics.AccessibilityRole.Button,
 			label);
 		semantics.states = selected
@@ -283,7 +294,7 @@ private class SearchPickerRow implements View {
 			: haxeon.ui.semantics.Semantics.AccessibilityAction.empty();
 		var modifier = new haxeon.ui.core.RootModifier {semantics = semantics, enabled = enabled};
 		// The handlers run after the build, when the row's root, and so its ID, is known.
-		var rowId:Null<haxeon.ui.core.WidgetId> = null;
+		var rowId:Null<haxeon.ui.core.NodeId> = null;
 		modifier.on(UiEventKind.Click, event -> {
 			if (event.button != 0) return;
 			activate();
@@ -328,17 +339,21 @@ interface SearchPickerModel extends haxeon.ui.widgets.collections.ListView.ListV
 }
 
 /** What a picker keeps between builds: its list's scroll, focus, hover, and what it last showed. */
-private class SearchPickerState {
-	public final scroll = new ScrollController();
-	public var focusPending:Bool = true;
-	public var previousQuery:String = "";
-	public var previousSelection:Int = -1;
-	public var previousRowHeight:Float = 0;
-	public var previousListHeight:Float = 0;
-	public var hovered:Int = -1;
-	public var tooltipDismissRevision:Int = 0;
+/**
+ * A picker's state while it is mounted: its list's scroll and hovered row, whether its field still has to take focus,
+ * and what it last showed.
+ */
+class SearchPickerState {
+	internal final scroll = new ScrollController();
+	internal var focusPending:Bool = true;
+	internal var previousQuery:String = "";
+	internal var previousSelection:Int = -1;
+	internal var previousRowHeight:Float = 0;
+	internal var previousListHeight:Float = 0;
+	internal var hovered:Int = -1;
+	internal var tooltipDismissRevision:Int = 0;
 	/** Whether the query is still selected, as the picker opens with `selectQuery`; the first edit clears it. */
-	public var selectQuery:Bool;
+	internal var selectQuery:Bool;
 
-	public function new(selectQuery:Bool) this.selectQuery = selectQuery;
+	internal function new(selectQuery:Bool) this.selectQuery = selectQuery;
 }

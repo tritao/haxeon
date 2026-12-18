@@ -3,8 +3,8 @@ package haxeon.ui.semantics;
 import haxeon.platform.Surface;
 import haxeon.ui.IntNodeMap;
 import haxeon.ui.Rect;
+import haxeon.ui.core.NodeId;
 import haxeon.ui.core.RenderNode;
-import haxeon.ui.core.WidgetId;
 import haxeon.ui.semantics.Semantics;
 import haxeon.ui.semantics.Semantics.AccessibilityAction;
 import haxeon.ui.semantics.Semantics.AccessibilityOrientation;
@@ -38,14 +38,14 @@ internal class AccessibilityBridge implements Disposable {
 	/** A bridge publishing to `surface`'s accessibility tree. */
 	public function new(surface:Surface) {
 		if (surface == null || surface.isDisposed())
-			throw "Accessibility projection requires a live NativeKit surface";
+			throw new Exception("Accessibility projection requires a live NativeKit surface");
 		this.surface = surface;
 		NativeKit.nk_surface_accessibility_clear_checked(surface.nativeHandle());
 		disposed = false;
 	}
 
 	/** Builds a stable, parent-first snapshot for the current resolved tree. */
-	public static function project(root:Null<RenderNode>, focused:Null<WidgetId>):Array<AccessibilitySnapshotNode> {
+	public static function project(root:Null<RenderNode>, focused:Null<NodeId>):Array<AccessibilitySnapshotNode> {
 		var projection = new AccessibilityProjection();
 		projection.update(root, focused, @:privateAccess haxeon.ui.core.FocusManager.searchTrap(root),
 			new IntNodeMap(16));
@@ -202,9 +202,9 @@ internal class AccessibilityBridge implements Disposable {
 
 	function ensureLive():Void {
 		if (disposed)
-			throw "Accessibility bridge has been disposed";
+			throw new Exception("Accessibility bridge has been disposed");
 		if (surface.isDisposed())
-			throw "Accessibility host surface has been disposed";
+			throw new Exception("Accessibility host surface has been disposed");
 	}
 
 

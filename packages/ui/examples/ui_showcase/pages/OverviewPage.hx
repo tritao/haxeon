@@ -12,7 +12,7 @@ import components.DemoCard;
 import components.DemoGrid;
 import haxeon.ui.LayoutAxis;
 import haxeon.ui.LayoutStyle;
-import haxeon.ui.widgets.KeyedView;
+import haxeon.ui.widgets.Keyed;
 import haxeon.ui.widgets.layout.Column;
 import haxeon.ui.widgets.layout.Row;
 
@@ -25,7 +25,7 @@ class OverviewPage {
 			: '${metrics.nodeCount} retained nodes in the most recently completed frame.';
 	}
 
-	public static function build(explorer:UiExplorer, items:Array<KeyedView>):Void {
+	public static function build(explorer:UiExplorer, items:Array<Keyed>):Void {
 		explorer.pageHeading(items, "Haxeon UI",
 			"A Haxe-native UI framework for stateful applications, accessible controls and rich graphics.");
 
@@ -46,7 +46,7 @@ class OverviewPage {
 			explorer.keyed("explore-title", explorer.heading("Explore Haxeon UI")),
 			explorer.keyed("explore-copy",
 				explorer.caption("Start with a capability, then use Inspect to examine its layout, style and accessibility semantics.")),
-			explorer.keyed("explore-row-one", new Row("explore-row-one", [
+			explorer.keyed("explore-row-one", new Row([
 				explorer.keyed("controls", destination(explorer, "Controls & state",
 					"Buttons, selection, ranges and progress.", "controls")),
 				explorer.keyed("divider-one", divider(explorer, "divider-one")),
@@ -56,7 +56,7 @@ class OverviewPage {
 				explorer.keyed("layout", destination(explorer, "Layout & data",
 					"Responsive composition, scrolling and virtualization.", "lists"))
 			], explorer.rowStyle(0.0))),
-			explorer.keyed("explore-row-two", new Row("explore-row-two", [
+			explorer.keyed("explore-row-two", new Row([
 				explorer.keyed("graphics", destination(explorer, "Graphics & 3D",
 					"Paths, gradients, images and live 3D surfaces.", "graphics-paths")),
 				explorer.keyed("divider-one", divider(explorer, "divider-one")),
@@ -87,7 +87,7 @@ class OverviewPage {
 
 	static function destination(explorer:UiExplorer, title:String, description:String,
 			page:String):Column {
-		return new Column("destination-" + page, [explorer.keyed("title", explorer.label(title)),
+		return new Column([explorer.keyed("title", explorer.label(title)),
 			explorer.keyed("description", explorer.caption(description)),
 			explorer.keyed("open", explorer.button("Open", "open-" + page, () -> {
 				explorer.state.selectedPage = page;
@@ -108,7 +108,7 @@ class OverviewPage {
 			height = LayoutAxis.grow(),
 			background = explorer.context.buildContext.theme.tokens.border
 		};
-		return new Column(key, [], style);
+		return new Column([], style);
 	}
 
 	static function stage(explorer:UiExplorer, eyebrow:String, title:String,

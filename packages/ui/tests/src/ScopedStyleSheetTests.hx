@@ -1,3 +1,4 @@
+import haxeon.ui.style.StyleType;
 import haxeon.ui.Color;
 import haxeon.ui.FontCollection;
 import haxeon.ui.LayoutFrame;
@@ -5,6 +6,7 @@ import haxeon.ui.LayoutSession;
 import haxeon.ui.core.BuildContext;
 import haxeon.ui.core.RenderNode;
 import haxeon.ui.core.UiContext;
+import haxeon.ui.core.Component;
 import haxeon.ui.core.View;
 import haxeon.ui.core.ViewRoot;
 import haxeon.ui.style.StyleProperty;
@@ -12,7 +14,7 @@ import haxeon.ui.style.StyleSheet;
 import haxeon.ui.style.StyleSheet.StyleSelector;
 import haxeon.ui.style.StyleValue;
 import haxeon.ui.theme.ThemeTokens;
-import haxeon.ui.widgets.KeyedView;
+import haxeon.ui.widgets.Keyed;
 import haxeon.ui.widgets.layout.Column;
 import haxeon.ui.widgets.layout.ScopedStyleSheet;
 import haxeon.ui.widgets.text.Text;
@@ -20,17 +22,20 @@ import std.reactive.Signal;
 import std.test.Expect;
 
 /** A component showing one text, counting its body's runs: a scope that is kept unless its context changes. */
-private class Label implements View {
+private struct Label implements Component implements Equatable {
+	public static final Kind = new StyleType("label");
+
 	public static var runs = 0;
 
 	final value:String;
 
 	public function new(value:String) this.value = value;
 
-	public function scopeKey():Null<String> return "label-" + value;
+	public function kind():StyleType
+		return Kind;
 
-	public function inputsEqual(previous:View):Bool
-		return previous is Label && (cast previous:Label).value == value;
+	public function equals(other:Label):Bool
+		return value == other.value;
 
 	public function body(context:BuildContext):ViewRoot {
 		runs++;
@@ -49,19 +54,19 @@ private class Page implements View {
 		this.inner = inner;
 	}
 
-	public function body(context:BuildContext):ViewRoot {
+	public function build(context:BuildContext):ViewRoot {
 		generation.value;
-		return new Column("page", [
-			new KeyedView("plain", new Text("plain")),
-			new KeyedView("outer", new ScopedStyleSheet(outer, new Column("outer-column", [
-				new KeyedView("in-outer", new Text("in-outer")),
-				new KeyedView("inner", new ScopedStyleSheet(inner, new Label("in-inner")))
+		return new Column([
+			new Keyed("plain", new Text("plain")),
+			new Keyed("outer", new ScopedStyleSheet(outer, new Column([
+				new Keyed("in-outer", new Text("in-outer")),
+				new Keyed("inner", new ScopedStyleSheet(inner, new Label("in-inner")))
 			])))
 		]).build(context);
 	}
 }
 
-function textColor(node:RenderNode):Color return node.layout.textColor;
+function textColor(node:RenderNode):Color return node.textColor;
 
 // Shapes text with NativeKit UI's fonts; a Wasm test run has no native libraries.
 #if !wasm
@@ -73,11 +78,11 @@ function textColor(node:RenderNode):Color return node.layout.textColor;
 	var red = Color.rgba(1.0, 0.0, 0.0, 1.0), blue = Color.rgba(0.0, 0.0, 1.0, 1.0);
 	var green = Color.rgba(0.0, 1.0, 0.0, 1.0);
 	var outer = new StyleSheet("Outer");
-	outer.rule(StyleSelector.widget(Text.WidgetType), [StyleValue.textColor(red), StyleValue.fontSize(30.0)]);
+	outer.rule(StyleSelector.widget(Text.Kind), [StyleValue.textColor(red), StyleValue.fontSize(30.0)]);
 	var inner = new StyleSheet("Inner");
-	inner.rule(StyleSelector.widget(Text.WidgetType), [StyleValue.textColor(blue)]);
+	inner.rule(StyleSelector.widget(Text.Kind), [StyleValue.textColor(blue)]);
 	var application = new StyleSheet("Application");
-	application.rule(StyleSelector.widget(Text.WidgetType), [StyleValue.textColor(green)]);
+	application.rule(StyleSelector.widget(Text.Kind), [StyleValue.textColor(green)]);
 
 	var ui = new UiContext(LayoutSession.create(), fonts);
 	ui.buildContext.setStyleSheet(application);
@@ -92,8 +97,8 @@ function textColor(node:RenderNode):Color return node.layout.textColor;
 	// Outside every scope the application's rule holds; a scope's rules win over it.
 	if (textColor(plain) != green || textColor(inOuter) != red) return Expect.fail("check 2");
 	// The nearer scope wins where both set a property; the outer one's other rules still apply.
-	if (textColor(inInner) != blue || inInner.layout.textStyle.fontSize != 30.0) return Expect.fail("check 3");
-	if (plain.layout.textStyle.fontSize == 30.0) return Expect.fail("check 4");
+	if (textColor(inInner) != blue || inInner.textStyle.fontSize != 30.0) return Expect.fail("check 3");
+	if (plain.textStyle.fontSize == 30.0) return Expect.fail("check 4");
 	if (Label.runs != 1) return Expect.fail("check 5");
 
 	// The page built again under the same sheets keeps the component's body.
@@ -102,16 +107,16 @@ function textColor(node:RenderNode):Color return node.layout.textColor;
 	if (Label.runs != 1) return Expect.fail("check 6");
 
 	// A rule added to a scoped sheet shows when the subtree builds again, kept bodies included.
-	inner.rule(StyleSelector.widget(Text.WidgetType), [StyleValue.fontSize(12.0)]);
+	inner.rule(StyleSelector.widget(Text.Kind), [StyleValue.fontSize(12.0)]);
 	page.generation.value++;
 	ui.submit(new KeyedRoot("scoped", build), frame);
 	root = ui.root;
-	if (root == null || Label.runs != 2 || root.children[1].children[1].layout.textStyle.fontSize != 12.0)
+	if (root == null || Label.runs != 2 || root.children[1].children[1].textStyle.fontSize != 12.0)
 		return Expect.fail("check 7");
 
 	// A token a scoped rule names restyles the subtree when it changes.
 	var tokened = new StyleSheet("Tokened");
-	tokened.rule(StyleSelector.widget(Text.WidgetType),
+	tokened.rule(StyleSelector.widget(Text.Kind),
 		[StyleValue.colorToken(StyleProperty.TextColor, \ThemeTokens.danger)]);
 	page.inner = tokened;
 	page.generation.value++;

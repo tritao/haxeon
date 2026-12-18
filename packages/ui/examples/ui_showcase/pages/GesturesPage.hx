@@ -13,14 +13,14 @@ import haxeon.ui.LayoutStyle;
 import haxeon.ui.core.View;
 import haxeon.ui.gestures.GestureRecognizer;
 import haxeon.ui.widgets.GestureDetector;
-import haxeon.ui.widgets.KeyedView;
+import haxeon.ui.widgets.Keyed;
 import haxeon.ui.widgets.layout.Padding;
 import haxeon.ui.widgets.layout.Row;
 import haxeon.ui.widgets.layout.Stack;
 
 /** Gesture arbitration and Haxe-owned tween/spring motion demonstrations. */
 class GesturesPage {
-	public static function build(explorer:UiExplorer, items:Array<KeyedView>):Void {
+	public static function build(explorer:UiExplorer, items:Array<Keyed>):Void {
 		explorer.pageHeading(items,
 			"Gestures & Motion",
 			"Haxe recognizers arbitrate taps, holds and drags; frame-ticked tween and spring controllers animate ordinary UI state.");
@@ -33,7 +33,7 @@ class GesturesPage {
 		var gestureCard = ShowcaseKit.button(explorer, "Touch, hold, or drag me", "gesture-card-button", () -> {
 			explorer.state.gestures.message = "Button activation routed through the child view.";
 		}, false, true, null, buttonStyle);
-		var detector = new GestureDetector("gesture-playground-detector", gestureCard, [new TapRecognizer(_ -> {
+		var detector = new GestureDetector(gestureCard, [new TapRecognizer(_ -> {
 			explorer.state.gestures.tapCount++;
 			explorer.state.gestures.message = "Tap recognized.";
 		}), new DoubleTapRecognizer(_ -> {
@@ -51,12 +51,8 @@ class GesturesPage {
 			var sidebar = explorer.width < 760.0 ? 176.0 : 212.0;
 			var inspectorWidth = explorer.state.inspector.open && explorer.width >= 880.0 ? 270.0 : 0.0;
 			var maxX = (explorer.width - sidebar - inspectorWidth - 300.0).max(8.0);
-			explorer.state.gestures.dragCardX = UiExplorer.clamp(explorer.state.gestures.dragOriginX + event.deltaX,
-				8.0,
-				maxX);
-			explorer.state.gestures.dragCardY = UiExplorer.clamp(explorer.state.gestures.dragOriginY + event.deltaY,
-				8.0,
-				96.0);
+			explorer.state.gestures.dragCardX = (explorer.state.gestures.dragOriginX + event.deltaX).clamp(8.0, maxX);
+			explorer.state.gestures.dragCardY = (explorer.state.gestures.dragOriginY + event.deltaY).clamp(8.0, 96.0);
 		}, _ -> {
 			explorer.state.gestures.message = "Drag ended.";
 		})], cardStyle);
@@ -67,8 +63,7 @@ class GesturesPage {
 				explorer.keyed("copy",
 					explorer.caption("Tap and double-tap the card, hold for a long press, or move past the drag threshold. A recognized drag cancels tap delivery.")),
 				explorer.keyed("stage",
-					new Stack("gesture-playground-stage",
-					[new StackChild("draggable-card",
+					new Stack([new StackChild("draggable-card",
 					detector,
 					explorer.state.gestures.dragCardX,
 					explorer.state.gestures.dragCardY,
@@ -91,15 +86,14 @@ class GesturesPage {
 			explorer.heading("Animated properties")), explorer.keyed("copy",
 			explorer.caption("These cards move by rebuilding positioned layout from Haxe-owned tween and spring values.")),
 			explorer.keyed("stage",
-			new Stack("motion-stage",
-			[
+			new Stack([
 				new StackChild("tween-marker", motionMarker("Tween", UiExplorer.color(0.20, 0.52, 0.82)), tweenX, 12.0,
 					1),
 				new StackChild("spring-marker", motionMarker("Spring", UiExplorer.color(0.24, 0.58, 0.48)), springX,
 					66.0, 1)
 			],
-			motionStyle)), explorer.keyed("actions", new Row("motion-actions",
-			[explorer.keyed("tween", explorer.button("Replay tween", "gesture-replay-tween", () -> {
+			motionStyle)), explorer.keyed("actions",
+			new Row([explorer.keyed("tween", explorer.button("Replay tween", "gesture-replay-tween", () -> {
 				explorer.tweenController.play(explorer.state.gestures.tweenValue,
 					explorer.state.gestures.tweenValue < 0.5 ? 1.0 : 0.0,
 					0.7);
@@ -118,8 +112,7 @@ class GesturesPage {
 		};
 		style.radiusTopLeft = style.radiusTopRight = 5.0;
 		style.radiusBottomLeft = style.radiusBottomRight = 5.0;
-		return new Padding("motion-marker-padding",
-			new haxeon.ui.widgets.text.Text(label, null, UiExplorer.color(1.0, 1.0, 1.0)),
+		return new Padding(new haxeon.ui.widgets.text.Text(label, null, UiExplorer.color(1.0, 1.0, 1.0)),
 			style.padding,
 			style);
 	}

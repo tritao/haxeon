@@ -1,0 +1,1 @@
+Before writing, reviewing, optimizing, debugging or migrating Haxeon code or projects, read [the Haxeon skill](skills/haxeon/SKILL.md). For compiler changes, preserve the stock-Haxe bootstrap path where it is still used. Resolve discrepancies against the implementation and regression tests.

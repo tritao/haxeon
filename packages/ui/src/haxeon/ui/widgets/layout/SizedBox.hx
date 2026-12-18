@@ -3,7 +3,6 @@ import haxeon.ui.core.ViewRoot;
 import haxeon.ui.style.StyleType;
 
 import haxeon.ui.LayoutAxis;
-import haxeon.ui.LayoutNode;
 import haxeon.ui.LayoutStyle;
 import haxeon.ui.core.BuildContext;
 import haxeon.ui.core.Key;
@@ -13,9 +12,11 @@ import haxeon.ui.core.View;
 /** Constrains a child's allocated width and height. */
 class SizedBox implements View {
 	/** The style type of its node, "sized-box". */
-	public static final WidgetType = new StyleType("sized-box");
+	public static final Kind = new StyleType("sized-box");
 
-	final key:Key;
+	static final SlotKey = new Key("sized-box");
+
+	final styleId:Null<String>;
 	final child:View;
 
 	/** The box, with the width and height given. */
@@ -25,9 +26,9 @@ class SizedBox implements View {
 	 * `child` sized by `width` and `height`; an axis left out fits the child. `style` lays the fields it assigns over that box
 	 * (a clip, say).
 	 */
-	public function new(key:String, child:View, ?width:LayoutAxis, ?height:LayoutAxis, ?style:LayoutStyle) {
-		if (child == null) throw "SizedBox requires a child view";
-		this.key = new Key(key);
+	public function new(child:View, ?width:LayoutAxis, ?height:LayoutAxis, ?style:LayoutStyle, ?styleId:String) {
+		if (child == null) throw new Exception("SizedBox requires a child view");
+		this.styleId = styleId;
 		this.child = child;
 		var box = new LayoutStyle {
 			width = width == null ? LayoutAxis.grow() : width,
@@ -37,6 +38,6 @@ class SizedBox implements View {
 	}
 
 
-	public function body(context:BuildContext):ViewRoot
-		return LinearLayout.buildSingleChild(context, key, WidgetType, style, child);
+	public function build(context:BuildContext):ViewRoot
+		return LinearLayout.buildSingleChild(context, SlotKey, Kind, styleId, style, child);
 }

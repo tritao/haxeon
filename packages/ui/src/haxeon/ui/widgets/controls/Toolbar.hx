@@ -1,6 +1,6 @@
 package haxeon.ui.widgets.controls;
 import haxeon.ui.core.ViewRoot;
-import haxeon.ui.widgets.KeyedView;
+import haxeon.ui.widgets.Keyed;
 import haxeon.ui.widgets.commands.CommandButton;
 import haxeon.ui.widgets.layout.Row;
 
@@ -15,8 +15,6 @@ import haxeon.ui.core.View;
 import haxeon.ui.widgets.controls.Button;
 /** Shared horizontal command surface for editor and simulation controls. */
 class Toolbar implements View {
-	/** Identifies the toolbar among its siblings: required, and never empty. */
-	public final key:String;
 
 	/** The commands shown, as buttons in this order; an id the registry does not know is left out. */
 	public final commandIds:Array<String>;
@@ -30,12 +28,9 @@ class Toolbar implements View {
 	/** The toolbar's row: always left to right, 4 pixels between buttons by default. */
 	public final style:LayoutStyle;
 
-	/** A toolbar of the commands named by `commandIds`. Throws when `key` is empty. */
-	public function new(key:String, commandIds:Array<String>, ?registry:CommandRegistry,
+	/** A toolbar of the commands named by `commandIds`. */
+	public function new(commandIds:Array<String>, ?registry:CommandRegistry,
 			?invocationContext:CommandContext, ?style:LayoutStyle) {
-		if (key == null || key.isEmpty())
-			throw "Toolbars require a stable key";
-		this.key = key;
 		this.commandIds = commandIds == null ? [] : commandIds.copy();
 		this.registry = registry;
 		this.invocationContext = invocationContext;
@@ -43,17 +38,17 @@ class Toolbar implements View {
 		this.style.direction = LayoutDirection.LeftToRight;
 	}
 
-	public function body(context:BuildContext):ViewRoot {
+	public function build(context:BuildContext):ViewRoot {
 		var commands = registry == null ? context.commands : registry;
-		var children:Array<KeyedView> = [];
+		var children:Array<Keyed> = [];
 		for (commandId in commandIds)
 			if (commandId != null && !commandId.isEmpty() && commands.get(commandId) != null)
 				{
-				var button = new CommandButton(commandId, commandId, registry, invocationContext,
+				var button = new CommandButton(commandId, registry, invocationContext,
 					variant: ButtonVariant.Navigation);
-				children.push(new KeyedView(commandId, button));
+				children.push(new Keyed(commandId, button));
 			}
-		return new Row(key, children, style).build(context);
+		return new Row(children, style).build(context);
 	}
 
 	static function defaultStyle():LayoutStyle {

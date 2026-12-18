@@ -204,14 +204,14 @@ class CompilationUnitCache {
 			var output = File.write(tempPath, true);
 			try {
 				encoded.writeTo(output);
-			} catch (error:Dynamic) {
+			} catch (error:haxe.Exception) {
 				output.close();
 				throw error;
 			}
 			output.close();
 			try {
 				FileSystem.rename(tempPath, finalPath);
-			} catch (_:Dynamic) {
+			} catch (_:haxe.Exception) {
 				// On platforms where rename does not overwrite an existing destination (e.g. Windows),
 				// replace explicitly and retry once.
 				if (FileSystem.exists(finalPath) && !FileSystem.isDirectory(finalPath))
@@ -219,11 +219,11 @@ class CompilationUnitCache {
 				FileSystem.rename(tempPath, finalPath);
 			}
 			return finalPath;
-		} catch (error:Dynamic) {
+		} catch (error:haxe.Exception) {
 			try {
 				if (FileSystem.exists(tempPath))
 					FileSystem.deleteFile(tempPath);
-			} catch (_:Dynamic) {}
+			} catch (_:haxe.Exception) {}
 			throw error;
 		}
 	}
@@ -272,7 +272,7 @@ class CompilationUnitCache {
 	static function loadFromPath(path:String, unitName:String, expectedKey:UnitDigest):Null<CompilationUnitArtifact> {
 		if (!FileSystem.exists(path) || FileSystem.isDirectory(path))
 			return null;
-		var bytes:Null<haxe.io.Bytes> = try File.getBytes(path) catch (_:Dynamic) null;
+		var bytes:Null<haxe.io.Bytes> = try File.getBytes(path) catch (_:haxe.Exception) null;
 		if (bytes == null)
 			return null;
 		var artifact = CompilationUnitCodec.tryDecode(bytes);
@@ -295,7 +295,7 @@ class CompilationUnitCache {
 		return try {
 			FileSystem.deleteFile(path);
 			true;
-		} catch (_:Dynamic) false;
+		} catch (_:haxe.Exception) false;
 	}
 
 	/**
@@ -314,7 +314,7 @@ class CompilationUnitCache {
 		if (cacheRoot == "" || !FileSystem.exists(cacheRoot) || !FileSystem.isDirectory(cacheRoot))
 			return 0;
 
-		var unitDirs:Null<Array<String>> = try FileSystem.readDirectory(cacheRoot) catch (_:Dynamic) null;
+		var unitDirs:Null<Array<String>> = try FileSystem.readDirectory(cacheRoot) catch (_:haxe.Exception) null;
 		if (unitDirs == null)
 			return 0;
 		unitDirs.sort(Reflect.compare);
@@ -325,11 +325,12 @@ class CompilationUnitCache {
 
 		for (unitDir in unitDirs) {
 			var dirPath = Path.join([cacheRoot, unitDir]);
-			var isDir = try FileSystem.exists(dirPath) && FileSystem.isDirectory(dirPath) catch (_:Dynamic) false;
+			var isDir = try FileSystem.exists(dirPath)
+				&& FileSystem.isDirectory(dirPath) catch (_:haxe.Exception) false;
 			if (!isDir)
 				continue;
 
-			var files:Null<Array<String>> = try FileSystem.readDirectory(dirPath) catch (_:Dynamic) null;
+			var files:Null<Array<String>> = try FileSystem.readDirectory(dirPath) catch (_:haxe.Exception) null;
 			if (files == null)
 				continue;
 			var unitEntries:Array<PruneEntry> = [];
@@ -339,7 +340,7 @@ class CompilationUnitCache {
 				var fullPath = Path.join([dirPath, fileName]);
 				var stat:Null<sys.FileStat> = try {
 					if (FileSystem.isDirectory(fullPath)) null else FileSystem.stat(fullPath);
-				} catch (_:Dynamic) null;
+				} catch (_:haxe.Exception) null;
 				if (stat == null)
 					continue;
 				unitEntries.push({
@@ -410,7 +411,7 @@ class CompilationUnitCache {
 				return false;
 			FileSystem.deleteFile(path);
 			true;
-		} catch (_:Dynamic) false;
+		} catch (_:haxe.Exception) false;
 	}
 
 	static function feedDigest(digest:WideDigest, value:UnitDigest):Void

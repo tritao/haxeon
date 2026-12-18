@@ -17,7 +17,7 @@ import compiler.ir.IrTypeIds;
 import compiler.ir.IrTypeTools;
 import compiler.ir.IrValueId;
 import compiler.ir.IrVerifier;
-import compiler.ir.analysis.IrTypeAwareWalk.IrWalkSummary;
+import compiler.ir.analysis.IrEdges;
 import compiler.ir.pipeline.IrFunctionIndex;
 import compiler.ir.pipeline.IrFunctionPass;
 import compiler.ir.pipeline.IrFunctionStages;
@@ -1800,7 +1800,7 @@ class IrEnumTagLoweringPass extends IrTagEscapeReader {
 			var equalities = new SymbolMap<IrFunction>(),
 				eqIds = new SymbolMap<Bool>(),
 				roots:Array<String> = [],
-				scratch = IrWalkSummary.scratch();
+				scratch = IrEdges.scratch();
 			for (pos in equalityIndices) {
 				var fn = functions[pos],
 					id = fn.symbol.symbolId();
@@ -1819,13 +1819,10 @@ class IrEnumTagLoweringPass extends IrTagEscapeReader {
 			for (fn in generated) {
 				if (fn.retention != Reachable)
 					root(fn.name);
-				var summary = IrWalkSummary.of(fn, scratch);
-				for (symbol in summary.calls)
-					root(symbol.name);
-				for (symbol in summary.staticClosures)
-					root(symbol.name);
-				for (symbol in summary.instanceClosures)
-					root(symbol.name);
+				var edges = IrEdges.ofTypes(fn, scratch);
+				for (index in 0...edges.length)
+					if (IrEdges.references(edges.at(index)))
+						root(IrEdges.nameOf(edges.at(index)));
 			}
 			for (object in program.objects)
 				for (method in object.methods)

@@ -83,7 +83,7 @@ with the widest effect: it reaches that class's methods at every reached method,
 
 The walk is a summary over per-function contributions, the shape QUERY_ENGINE.md gives whole-program steps:
 
-- **Contribution** of a function: what the walk reads of it now (`IrWalkSummary`: callees, method selectors, interface
+- **Contribution** of a function: what the walk reads of it now (`IrEdges`: callees, method selectors, interface
   calls, created types, typed operations, dynamic sites), a computed kind keyed by function symbol over the prune-point
   stage's output. It is made of the function alone, so `QuerySummary.holds` keeps it while that input is unchanged. The
   roots are one more contributor.

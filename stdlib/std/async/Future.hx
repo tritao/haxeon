@@ -47,7 +47,7 @@ class Future<T> {
 		var action = cancellation;
 		if (outcome != null || cancellationRequested || action == null) return false;
 		cancellationRequested = true;
-		try action() catch (error:Dynamic) {
+		try action() catch (error:Exception) {
 			if (outcome == null) cancellationRequested = false;
 			throw error;
 		}
@@ -76,22 +76,19 @@ class Future<T> {
 		cancellationRequested = false;
 		var pending = callbacks;
 		callbacks = null;
-		var failure:Dynamic = null, failed = false;
+		var failure:Null<Exception> = null;
 		if (beforeCallbacks != null)
-			try beforeCallbacks() catch (error:Dynamic) {
-				failed = true;
+			try beforeCallbacks() catch (error:Exception) {
 				failure = error;
 			}
 		if (pending != null) {
 			for (callback in pending) {
-				try callback(value) catch (error:Dynamic) {
-					if (!failed) {
-						failed = true;
+				try callback(value) catch (error:Exception) {
+					if (failure == null)
 						failure = error;
-					}
 				}
 			}
 		}
-		if (failed) throw failure;
+		if (failure != null) throw failure.unwrap();
 	}
 }

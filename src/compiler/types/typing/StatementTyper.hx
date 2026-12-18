@@ -39,9 +39,7 @@ import compiler.types.IterationProtocol;
 import compiler.types.analysis.Scope;
 import compiler.types.analysis.Scope.LocalFunction;
 import compiler.types.TypedAst.TypedCatchSubject;
-import compiler.types.TypedAst.TypedExpression;
 import compiler.types.TypedAst.TypedLocal;
-import compiler.types.TypedAst.TypedStatement;
 import compiler.types.typing.switches.SwitchTypingRules.SwitchArmId;
 import compiler.types.typing.switches.SwitchTypingRules.SwitchCoverageCaseId;
 import compiler.types.TypedBody.TypedBodyBuilder;
@@ -465,6 +463,14 @@ class StatementTyper {
 					var element = session.monomorphs.create("the type of the null it returns", span);
 					if (element != null)
 						compiler.types.Monomorphs.close(expected, TNullable(element));
+				} else if (expected == null && TypeRelations.equals(valueType, TNull)) {
+					// A lambda's first value fixes its result: a null makes it a nullable of what a later return fills, as an
+					// unannotated function's does, and Dynamic when nothing does, as in Haxe.
+					var element = session.monomorphs.create("the type of the null it returns", span);
+					if (element != null) {
+						expected = TNullable(element);
+						context.inferredResult = expected;
+					}
 				}
 				if (builder.exprKindAt(valueId) == KThrowExpression) {
 					builder.pushStmt(builder.emitThrowId(builder.exprArg0At(valueId), span));
@@ -575,8 +581,7 @@ class StatementTyper {
 		// The stored type decides, not a narrowed one: a `Null<Int>` incremented once reads as an Int but still holds a Null<Int>.
 		var isDynamicOrNullableNumber = if (binding != null && current != null)
 			sameType(current, TDynamic) || ExpressionTyper.isNullableNumber(scope.declaredTypeOf(binding))
-		else
-			current == null && root != null && sameType(root, TDynamic);
+			else current == null && root != null && sameType(root, TDynamic);
 		if (isDynamicOrNullableNumber) {
 			// Adding keeps an Int an Int; subtracting would give a Float, as `target -= 1` does.
 			var step = delta > 0 ? IntegerLiteral(1, span) : Negate(IntegerLiteral(1, span), span);
@@ -757,8 +762,8 @@ class StatementTyper {
 					return methodAssignmentId(bodyTyper.implicitReceiverId(span, scope), name, valueExpr, span, scope,
 						assigned);
 				if (owner != null && DynamicMethods.declaration(session, owner, name, true) != null)
-					return methodAssignmentId(
-						builder.emitClassRef(owner, CompilerTypes.classValue(DeclarationId.of(owner)), span),
+					return methodAssignmentId(builder.emitClassRef(owner,
+						CompilerTypes.classValue(DeclarationId.of(owner)), span),
 						name, valueExpr, span, scope, assigned);
 				var instanceField = thisType == null ? null : bodyTyper.findFieldType(thisType, name);
 				if (instanceField != null) {
@@ -776,7 +781,7 @@ class StatementTyper {
 							DiagnosticCode.ASSIGNMENT_OR_BINDING, Assignment(span)),
 							assignedType);
 					var receiverId = bodyTyper.typeVariableExpressionId("this", span, null, scope, null, null, false,
-							false),
+						false),
 						propertySetter = ClassProperties.instanceAccessorId(session, thisType, name, false, builder,
 							receiverId, span);
 					// `name = value` writes `this.name`, under the same rule as writing it through `this`.
@@ -925,7 +930,8 @@ class StatementTyper {
 					case TInt: false;
 					default: true;
 				}))
-					fail(DiagnosticCode.INDEX_OR_ITERATION, "Array index must be Int", builder.exprSpanAt(typedIndexId));
+					fail(DiagnosticCode.INDEX_OR_ITERATION, "Array index must be Int",
+					builder.exprSpanAt(typedIndexId));
 				var element = bodyTyper.arrayElementType(typedArrayType, span),
 					assignedId = bodyTyper.typeWrittenId(valueExpr, scope, element),
 					assignedType = builder.exprTypeAt(assignedId),
@@ -1036,8 +1042,8 @@ class StatementTyper {
 		var label = displayName != null ? displayName : fieldName;
 		var objectId = TypeParameterMembers.receiverId(session, bodyTyper, builder,
 			bodyTyper.writeReceiverId(declaredObjectId, fieldName,
-				receiverSpan != null ? receiverSpan : NullSafety.memberSpan(builder.exprSpanAt(declaredObjectId),
-				fieldName, span), scope),
+			receiverSpan != null ? receiverSpan : NullSafety.memberSpan(builder.exprSpanAt(declaredObjectId),
+			fieldName, span), scope),
 			fieldName, span);
 		var objectType = builder.exprTypeAt(objectId);
 		if (sameType(objectType, TDynamic))
@@ -1194,6 +1200,11 @@ class StatementTyper {
 							if (i != cCount - 1)
 								fail(DiagnosticCode.NATIVE_OR_CATCH, "Dynamic catch must be the final catch clause",
 									cSpan);
+							// Strict code only, as W1009: code that is not strict keeps to Haxe's `catch (e:Dynamic)`.
+							if (session.nullSafety.isStrictContext())
+								session.warn(new Diagnostic(DiagnosticCode.CATCH_DYNAMIC,
+									"Catching Dynamic; catch Exception instead (Exception catches every thrown value, wrapping non-exceptions in ValueException)",
+									cSpan, Warning));
 						case TInt, TFloat, TBool, TString:
 						case TInstance(kind, _, arguments):
 							if (Std.string(kind) != "class" && Std.string(kind) != "interface"
@@ -1717,7 +1728,8 @@ class StatementTyper {
 				if (sc.guardExpr != AstExprId.NONE) {
 					typedGuardId = bodyTyper.coerceId(bodyTyper.typeColumnarExpressionId(body, sc.guardExpr, caseScope),
 						TBool, "switch guard", DiagnosticCode.TYPE_CONSTRAINT, Condition("if"));
-					caseScope = FlowAnalysis.narrowedScopeId(caseScope, builder, typedGuardId, true, session.isPureCall);
+					caseScope = FlowAnalysis.narrowedScopeId(caseScope, builder, typedGuardId, true,
+						session.isPureCall);
 				}
 				var cMark = builder.markStmts();
 				bodyTyper.typeColumnarBlock(body, sc.stmtsStart, sc.stmtsCount, caseScope, result);

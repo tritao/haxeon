@@ -1,18 +1,18 @@
 package haxeon.ui.widgets.navigation;
+import haxeon.ui.core.Stateful;
 import haxeon.ui.core.View;
 import haxeon.ui.core.ViewRoot;
 import haxeon.ui.style.StyleType;
 
-import std.reactive.Signal;
 
 import haxeon.ui.Insets;
 import haxeon.ui.LayoutAxis;
 import haxeon.ui.LayoutStyle;
 import haxeon.ui.core.BuildContext;
 import haxeon.ui.core.Key;
+import haxeon.ui.core.NodeId;
 import haxeon.ui.core.RenderNode;
 import haxeon.ui.core.UiEvent;
-import haxeon.ui.core.WidgetId;
 import haxeon.ui.icons.IconName;
 import haxeon.ui.semantics.Semantics;
 import haxeon.ui.widgets.Icon;
@@ -20,9 +20,12 @@ import haxeon.ui.widgets.controls.SearchField;
 import haxeon.ui.widgets.scroll.ScrollView;
 
 /** A searchable list of choices for a sheet (single or multi select); items are indented by `depth`. */
-class ChoiceList implements View {
+struct ChoiceList implements Stateful<ChoiceListState> implements Equatable {
 	/** The style type of its root, "choice-list". */
-	public static final WidgetType = new StyleType("choice-list");
+	public static final Kind = new StyleType("choice-list");
+
+	/** The ID style rules select it by, or null. */
+	public final styleId:Null<String>;
 
 	/** The style type of its choice row, "choice-row". */
 	public static final ChoiceRowType = new StyleType("choice-row");
@@ -48,8 +51,6 @@ class ChoiceList implements View {
 	static inline var RowHeight:Float = 52.0;
 	static inline var IndentPerDepth:Float = 16.0;
 
-	/** Identifies the list among its siblings, so its state survives rebuilds: required, and never empty. */
-	public final key:String;
 
 	/** The choices, in order. */
 	public final items:Array<ChoiceItem>;
@@ -66,11 +67,10 @@ class ChoiceList implements View {
 	/** The hint in the search field while it is empty. */
 	public final searchPlaceholder:String;
 
-	/** A searchable list of `items` with `selected` chosen. Throws when `key` is empty. */
-	public function new(key:String, items:Array<ChoiceItem>, selected:Array<String>, multi:Bool,
-			@:escaping onChange:Array<String>->Void, ?searchPlaceholder:String) {
-		if (key == null || key.isEmpty()) throw "Choice lists require a stable key";
-		this.key = key;
+	/** A searchable list of `items` with `selected` chosen. */
+	public function new(items:Array<ChoiceItem>, selected:Array<String>, multi:Bool,
+			@:escaping onChange:Array<String>->Void, ?searchPlaceholder:String, ?styleId:String) {
+		this.styleId = styleId;
 		this.items = items == null ? [] : items.copy();
 		this.selected = selected == null ? [] : selected.copy();
 		this.multi = multi;
@@ -79,12 +79,12 @@ class ChoiceList implements View {
 			|| searchPlaceholder.isEmpty() ? "Search" : searchPlaceholder;
 	}
 
-	public function scopeKey():Null<String> return key;
+	public function kind():StyleType
+		return Kind;
 
-	public function inputsEqual(previous:View):Bool {
-		if (!(previous is ChoiceList)) return false;
-		var other:ChoiceList = cast previous;
-		if (key != other.key || multi != other.multi || onChange != other.onChange
+	/** Whether `other` describes the same ChoiceList. */
+	public function equals(other:ChoiceList):Bool {
+		if (styleId != other.styleId || multi != other.multi || onChange != other.onChange
 			|| searchPlaceholder != other.searchPlaceholder || items.length != other.items.length
 			|| selected.length != other.selected.length) return false;
 		for (index in 0...items.length) {
@@ -96,9 +96,12 @@ class ChoiceList implements View {
 		return true;
 	}
 
-	public function body(context:BuildContext):ViewRoot {
-		var id = context.rootId(WidgetType.name);
-		return buildList(context, id);
+	public function createState(context:BuildContext):ChoiceListState
+		return new ChoiceListState();
+
+	public function body(context:BuildContext, state:ChoiceListState):ViewRoot {
+		var id = context.rootId(Kind.name);
+		return buildList(context, id, state);
 	}
 
 
@@ -115,12 +118,12 @@ class ChoiceList implements View {
 		onChange(next);
 	}
 
-	function buildList(context:BuildContext, id:WidgetId):RenderNode {
-		var query = context.lazyState(context.id("query"), () -> new Signal<String>("")).value;
-		var needle = query.value.toLowerCase();
+	function buildList(context:BuildContext, id:NodeId, state:ChoiceListState):RenderNode {
+		var query = state.query;
+		var needle = query.toLowerCase();
 
 		var rootStyle = new LayoutStyle {width = LayoutAxis.grow(), direction = LayoutDirection.TopToBottom};
-		var root = NavUi.box(context, id, WidgetType, key, rootStyle);
+		var root = NavUi.box(context, id, Kind, styleId, rootStyle);
 		root.semantics = new Semantics(AccessibilityRole.Group, searchPlaceholder);
 
 		var searchBox = new LayoutStyle {width = LayoutAxis.grow(), padding = new Insets(16.0, 4.0, 16.0, 8.0)};
@@ -136,10 +139,10 @@ class ChoiceList implements View {
 			radiusBottomLeft = 10.0,
 			radiusBottomRight = 10.0
 		};
-		var search = new SearchField("search", query.value, (next:String) -> {
-			query.value = next;
+		var search = new SearchField(query, (next:String) -> {
+			state.query = next;
 		}, fieldStyle, searchPlaceholder);
-		searchWrap.add(context.withScope(new Key("search-field"), () -> search.build(context)));
+		searchWrap.add(context.buildKeyed(new Key("search-field"), search));
 		root.add(searchWrap);
 
 		var listStyle = new LayoutStyle {width = LayoutAxis.grow(), direction = LayoutDirection.TopToBottom};
@@ -151,7 +154,7 @@ class ChoiceList implements View {
 				|| (item.detail != null && item.detail.toLowerCase().contains(needle));
 			if (!matches) continue;
 			shown++;
-			list.add(context.withScope(new Key("item:" + item.id), () -> buildRow(context, item, shown)));
+			list.add(context.withSlot(new Key("item:" + item.id), () -> buildRow(context, item, shown)));
 		}
 		if (shown == 0) {
 			var emptyStyle = new LayoutStyle {width = LayoutAxis.grow(), padding = new Insets(16.0, 16.0, 16.0, 16.0)};
@@ -163,7 +166,7 @@ class ChoiceList implements View {
 			width = LayoutAxis.grow(),
 			height = LayoutAxis.fit(0.0, (context.viewportHeight * 0.55).max(160.0))
 		};
-		root.add(new ScrollView("scroll", new RenderNodeView(list), scrollStyle, ScrollAxis.Vertical).build(context));
+		root.add(new ScrollView(new RenderNodeView(list), scrollStyle, ScrollAxis.Vertical).build(context));
 		return root;
 	}
 
@@ -204,8 +207,7 @@ class ChoiceList implements View {
 		row.add(texts);
 
 		if (!multi && chosen)
-			row.add(context.withScope(new Key("check"),
-				() -> new Icon("check", IconName.Check, 18.0, NavUi.accent).build(context)));
+			row.add(context.buildKeyed(new Key("check"), new Icon(IconName.Check, 18.0, NavUi.accent)));
 		return row;
 	}
 
@@ -225,7 +227,7 @@ class ChoiceList implements View {
 			radiusBottomRight = 5.0
 		};
 		var node = NavUi.child(context, "checkbox", ChoiceCheckboxType, boxStyle);
-		if (checked) node.add(new Icon("tick", IconName.Check, 14.0, NavUi.white).build(context));
+		if (checked) node.add(new Icon(IconName.Check, 14.0, NavUi.white).build(context));
 		else {
 			var innerStyle = new LayoutStyle {
 				width = LayoutAxis.grow(),
@@ -248,7 +250,7 @@ private class RenderNodeView implements haxeon.ui.core.View {
 
 	public function new(node:RenderNode) this.node = node;
 
-	public function body(context:BuildContext):ViewRoot return node;
+	public function build(context:BuildContext):ViewRoot return node;
 }
 
 /** One option in a ChoiceList; `depth` indents nested options. */
@@ -258,3 +260,10 @@ typedef ChoiceItem = {
 	?detail:String,
 	?depth:Int
 };
+
+/** A choice list's state while it is mounted: the text its search filters by. */
+class ChoiceListState implements Observable {
+	internal var query:String = "";
+
+	internal function new() {}
+}

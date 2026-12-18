@@ -1,21 +1,21 @@
 package haxeon.ui.core;
 
-import haxeon.ui.core.RenderScope;
+import haxeon.ui.core.ComponentScope;
 
 /** Stable 31-bit identity used to reconnect ephemeral widgets across frames. */
-class WidgetId {
+class NodeId {
 	/** The id as a number, stable across frames for the same key path. */
 	public final value:Int;
 
-	/** The id `value`; `BuildContext.id` and `KeyScope.widgetId` make the ids of keyed widgets. */
+	/** The id `value`; `BuildContext.id` and `Slot.nodeId` make the ids of keyed widgets. */
 	public function new(value:Int) {
 		if (value <= 0)
-			throw "Widget IDs must be positive 31-bit values";
+			throw new Exception("Widget IDs must be positive 31-bit values");
 		this.value = value;
 	}
 
 	/** Whether `other` names the same widget. */
-	public inline function equals(other:WidgetId):Bool
+	public inline function equals(other:NodeId):Bool
 		return other != null && value == other.value;
 
 	/** The id as text, for diagnostics. */
@@ -27,7 +27,7 @@ class WidgetId {
 internal abstract ResourceId(Int) {
 	@:allow(haxeon.ui.core.StateStore) inline function new(value:Int) this = value;
 
-	public static inline function widget(id:WidgetId):ResourceId return new ResourceId(id.value << 1);
+	public static inline function widget(id:NodeId):ResourceId return new ResourceId(id.value << 1);
 	internal static inline function scope(id:ScopeResourceId):ResourceId return new ResourceId((id.rawValue << 1)
 		| 1);
 

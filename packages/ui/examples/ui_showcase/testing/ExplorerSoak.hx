@@ -2,6 +2,7 @@ package testing;
 
 import ExplorerCatalog;
 import haxeon.ui.Renderer.RendererStats;
+import haxeon.ui.core.UiEvent.UiEventKind;
 import haxeon.ui.core.UiEvent.UiModifier;
 import haxeon.ui.core.UiKey;
 import nativekit.ffi.NativeKitUI;
@@ -86,10 +87,10 @@ class ExplorerSoak {
 		} else if (roll < 79) {
 			var key = keys[below(keys.length)];
 			var modifiers = below(4) == 0 ? UiModifier.Shift : UiModifier.empty();
-			context.key("down", key, modifiers);
-			context.key("up", key, modifiers);
+			context.key(UiEventKind.KeyDown, key, modifiers);
+			context.key(UiEventKind.KeyUp, key, modifiers);
 		} else if (roll < 86) {
-			context.text("commit", typed[below(typed.length)]);
+			context.text(UiEventKind.TextInput, typed[below(typed.length)]);
 		} else if (roll < 95) {
 			openRandomPage(explorer);
 		} else if (roll < 97) {
@@ -108,8 +109,8 @@ class ExplorerSoak {
 			pressed = false;
 		}
 		for (_ in 0...3) {
-			context.key("down", UiKey.Escape);
-			context.key("up", UiKey.Escape);
+			context.key(UiEventKind.KeyDown, UiKey.Escape);
+			context.key(UiEventKind.KeyUp, UiKey.Escape);
 		}
 		context.pointerLeave();
 		var overlays = explorer.state.overlays;

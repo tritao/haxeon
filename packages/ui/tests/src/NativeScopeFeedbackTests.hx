@@ -1,47 +1,63 @@
 import haxeon.ui.FontCollection;
 import haxeon.ui.LayoutAxis;
 import haxeon.ui.LayoutFrame;
-import haxeon.ui.LayoutNode;
 import haxeon.ui.LayoutSession;
 import haxeon.ui.LayoutStyle;
-import haxeon.ui.component.BoundText;
+import haxeon.ui.component.LiveText;
 import haxeon.ui.component.TrackedScope;
 import haxeon.ui.core.BuildContext;
+import haxeon.ui.core.Component;
 import haxeon.ui.core.RenderNode;
+import haxeon.ui.core.Stateful;
 import haxeon.ui.core.UiContext;
 import haxeon.ui.core.View;
 import haxeon.ui.core.ViewRoot;
 import haxeon.ui.style.StyleState;
+import haxeon.ui.style.StyleType;
 import std.reactive.Signal;
 import std.test.Expect;
 
 /** A component the outer scope describes with equal inputs every time, so its body is kept. */
-class FeedbackBody implements View {
+struct FeedbackBody implements Stateful<FeedbackBar> implements Equatable {
+	public static final Kind = new StyleType("body");
+
 	final value:Int;
 	final revision:Signal<Int>;
 	public function new(value:Int, revision:Signal<Int>) {
 		this.value = value;
 		this.revision = revision;
 	}
-	public function scopeKey():Null<String> return "body";
-	public function inputsEqual(previous:View):Bool {
-		if (!(previous is FeedbackBody)) return false;
-		var other:FeedbackBody = cast previous;
+	public function kind():StyleType
+		return Kind;
+	/** Whether `other` describes the same FeedbackBody. */
+	public function equals(other:FeedbackBody):Bool {
 		return value == other.value && revision == other.revision;
 	}
-	public function body(context:BuildContext):ViewRoot return new FeedbackGeometry(revision).build(context);
+	public function createState(context:BuildContext):FeedbackBar
+		return new FeedbackBar();
+	public function body(context:BuildContext, bar:FeedbackBar):ViewRoot
+		return new FeedbackGeometry(revision, bar).build(context);
+}
+
+/** Whether the feedback bar shows: its body's mount state. */
+class FeedbackBar implements Observable {
+	public var value:Bool = false;
+	public function new() {}
 }
 
 class FeedbackGeometry implements View {
 	final revision:Signal<Int>;
-	public function new(revision:Signal<Int>) this.revision = revision;
-	public function body(context:BuildContext):ViewRoot {
+	final shown:FeedbackBar;
+	public function new(revision:Signal<Int>, shown:FeedbackBar) {
+		this.revision = revision;
+		this.shown = shown;
+	}
+	public function build(context:BuildContext):ViewRoot {
 		var style = new LayoutStyle {width = LayoutAxis.fixed(100), height = LayoutAxis.fixed(100)};
 		var root = context.createNode(context.rootId("viewport"), LayoutVisualKind.Box, style);
 		root.states = context.interactionStates.get(root.id);
 		var barStyle = new LayoutStyle();
 		// The bar shows once the first frame is built: its body reruns alone for it, and the outer scope after it.
-		var shown = context.state(context.id("bar-shown"), false);
 		barStyle.width = LayoutAxis.fixed(5);
 		barStyle.height = LayoutAxis.fixed(shown.value ? 40 : 0);
 		barStyle.positioning = LayoutPositioning.Absolute;
@@ -49,7 +65,7 @@ class FeedbackGeometry implements View {
 		barStyle.visible = shown.value;
 		root.add(context.createNode(context.rootId("bar"), LayoutVisualKind.Box, barStyle));
 		context.afterBuild(() -> {
-			if (!shown.value) shown.update(true);
+			if (!shown.value) shown.value = true;
 			if (revision.value == 0) revision.value = 1;
 		});
 		return root;
@@ -97,7 +113,7 @@ class NativeScopeFeedbackMain {
 		var session = LayoutSession.create(), ui = new UiContext(session, fonts);
 		ui.verifyRetentionEvery = 1;
 		var source = new Signal<String>("one"), frame = new LayoutFrame(200, 100);
-		var view:View = new BoundText("live", () -> source.value);
+		var view:View = new LiveText("live", () -> source.value);
 		// A component root, so frames that only update the binding keep the mounted node.
 		var root:View = new KeyedRoot("live", () -> view);
 		ui.submit(root, frame);
@@ -111,9 +127,9 @@ class NativeScopeFeedbackMain {
 			println("LIVE TEXT missing changed root");
 			return false;
 		}
-		if (mounted.layout.text != source.value || mounted.contentRevision != revision + 1) {
+		if (mounted.text != source.value || mounted.contentRevision != revision + 1) {
 			println("LIVE TEXT changed: text="
-				+ mounted.layout.text + " revision=" + revision + "->" + mounted.contentRevision);
+				+ mounted.text + " revision=" + revision + "->" + mounted.contentRevision);
 			return false;
 		}
 		revision = mounted.contentRevision;
@@ -127,27 +143,27 @@ class NativeScopeFeedbackMain {
 		}
 		// A binding's announced text must never hide an unrelated style mutation. On the root of a component it is caught as a
 		// caller's change to that root.
-		var width = mounted.layout.style.width;
-		var mountedStyle = mounted.layout.style;
+		var width = mounted.style.width;
+		var mountedStyle = mounted.style;
 		mountedStyle.width = LayoutAxis.fixed(111);
-		mounted.layout.style = mountedStyle;
+		mounted.style = mountedStyle;
 		source.value = "another value";
 		var rejected = false;
-		try ui.submit(root, frame) catch (error:Dynamic) {
+		try ui.submit(root, frame) catch (error:Exception) {
 			var message = '$error';
 			rejected = message.indexOf("changed outside a build") >= 0 || message.indexOf("A caller changed") >= 0;
 		}
-		var mountedStyle = mounted.layout.style;
+		var mountedStyle = mounted.style;
 		mountedStyle.width = width;
-		mounted.layout.style = mountedStyle;
+		mounted.style = mountedStyle;
 		// The rejected frame is built again before the next case.
 		ui.submit(root, frame);
 		mounted = ui.root;
 		if (mounted == null) return false;
-		mounted.layout.text = "unannounced text";
+		mounted.text = "unannounced text";
 		ui.buildContext.requestBindingFrame();
 		var textRejected = false;
-		try ui.submit(root, frame) catch (error:Dynamic) {
+		try ui.submit(root, frame) catch (error:Exception) {
 			textRejected = '$error'.indexOf("changed outside a build") >= 0;
 		}
 		ui.dispose();
@@ -227,29 +243,46 @@ class NativeScopeFeedbackMain {
 		var session = LayoutSession.create();
 		session.verifyTransactions = true;
 		var frame = new LayoutFrame(200, 200);
-		var root = RenderNode.box(51000, new LayoutStyle {width = LayoutAxis.fixed(200), height = LayoutAxis.fixed(200)});
-		var oldParent = RenderNode.box(51001, new LayoutStyle {width = LayoutAxis.fixed(100), height = LayoutAxis.fixed(50)});
-		var child = RenderNode.box(51002, new LayoutStyle {width = LayoutAxis.fixed(40), height = LayoutAxis.fixed(20)});
+		var root = RenderNode.box(51000,
+			new LayoutStyle {width = LayoutAxis.fixed(200), height = LayoutAxis.fixed(200)});
+		var oldParent = RenderNode.box(51001, new LayoutStyle {
+			width = LayoutAxis.fixed(100),
+			height = LayoutAxis.fixed(50)
+		});
+		var child = RenderNode.box(51002,
+			new LayoutStyle {width = LayoutAxis.fixed(40), height = LayoutAxis.fixed(20)});
 		oldParent.add(child);
 		root.add(oldParent);
 		session.submit(root, frame, true);
 
 		// Pass 0: move `child` under a brand-new (admitted) parent and solve so `child`'s layout box adopts `newParent`.
 		oldParent.remove(child);
-		var newParent = RenderNode.box(51003, new LayoutStyle {width = LayoutAxis.fixed(100), height = LayoutAxis.fixed(50)});
+		var newParent = RenderNode.box(51003, new LayoutStyle {
+			width = LayoutAxis.fixed(100),
+			height = LayoutAxis.fixed(50)
+		});
 		newParent.add(child);
-		newParent.add(RenderNode.box(51004, new LayoutStyle {width = LayoutAxis.fixed(10), height = LayoutAxis.fixed(10)}));
+		newParent.add(RenderNode.box(51004, new LayoutStyle {
+			width = LayoutAxis.fixed(10),
+			height = LayoutAxis.fixed(10)
+		}));
 		root.add(newParent);
 		session.solve(root, frame, true);
 
 		// Pass 1 (before publish): replace `child` in place with an identical-style replacement and solve again so
 		// `childReplacement.marks` settles to 0 while `childReplacement.replaced == child` and `newParent` is still admitted.
-		var childReplacement = RenderNode.box(51002, new LayoutStyle {width = LayoutAxis.fixed(40), height = LayoutAxis.fixed(20)});
+		var childReplacement = RenderNode.box(51002, new LayoutStyle {
+			width = LayoutAxis.fixed(40),
+			height = LayoutAxis.fixed(20)
+		});
 		newParent.replaceChild(child, childReplacement);
 		session.submit(root, frame, true);
 
 		// Next frame: mutating `newParent` must not re-admit `childReplacement` as an unknown node.
-		newParent.add(RenderNode.box(51005, new LayoutStyle {width = LayoutAxis.fixed(10), height = LayoutAxis.fixed(10)}));
+		newParent.add(RenderNode.box(51005, new LayoutStyle {
+			width = LayoutAxis.fixed(10),
+			height = LayoutAxis.fixed(10)
+		}));
 		session.submit(root, frame, true);
 		session.dispose();
 	}
@@ -262,7 +295,7 @@ private class TransientRemountView implements View {
 		this.showCard = showCard;
 		this.onAfterBuild = onAfterBuild;
 	}
-	public function body(context:BuildContext):ViewRoot {
+	public function build(context:BuildContext):ViewRoot {
 		var rootStyle = new LayoutStyle {width = LayoutAxis.fixed(200), height = LayoutAxis.fixed(200)};
 		var root = context.createNode(context.rootId("root"), LayoutVisualKind.Box, rootStyle);
 		var containerStyle = new LayoutStyle {width = LayoutAxis.fixed(180), height = LayoutAxis.fit()};
@@ -286,7 +319,7 @@ private class ZeroMarksLeafView implements View {
 	public function new(extraCount:Signal<Int>) {
 		this.extraCount = extraCount;
 	}
-	public function body(context:BuildContext):ViewRoot {
+	public function build(context:BuildContext):ViewRoot {
 		var rootStyle = new LayoutStyle {width = LayoutAxis.fixed(200), height = LayoutAxis.fixed(200)};
 		var root = context.createNode(context.rootId("root"), LayoutVisualKind.Box, rootStyle);
 		var containerStyle = new LayoutStyle {width = LayoutAxis.fixed(180), height = LayoutAxis.fixed(180)};

@@ -15,9 +15,9 @@ class OverlayHost {
 			layers:Array<StackChild>):Void {
 		if (explorer.state.overlays.dialogOpen) {
 			var contentStyle = new LayoutStyle {width = LayoutAxis.grow(), height = LayoutAxis.fit(), childGap = 12.0};
-			var dialog = new Dialog("showcase-dialog", "Haxeon dialog",
-				new Column("dialog-content",
-				[explorer.keyed("copy", explorer.caption("A modal overlay rendered in the same resolved UI tree.")),
+			var dialog = new Dialog("Haxeon dialog",
+				new Column([explorer.keyed("copy",
+				explorer.caption("A modal overlay rendered in the same resolved UI tree.")),
 				explorer.keyed("close", explorer.button("Done", "dialog-done", () -> {
 					explorer.state.overlays.dialogOpen = false;
 				}))], contentStyle), () -> {
@@ -36,17 +36,16 @@ class OverlayHost {
 				anchorTop = 142.0;
 				anchorBottom = 142.0;
 			}
-			var popupX = clamp(anchorX, edge,
-				edge.max(explorer.width - edge - popupWidth));
+			var popupX = anchorX.clamp(edge, edge.max(explorer.width - edge - popupWidth));
 			var belowY = anchorBottom + 6.0;
 			var popupY = belowY + popupHeight <= explorer.height - edge
 				? belowY : edge.max(anchorTop - 6.0 - popupHeight);
-			var popupContent = new Column("popup-content", [explorer.keyed("title", explorer.heading("Quick actions")),
+			var popupContent = new Column([explorer.keyed("title", explorer.heading("Quick actions")),
 				explorer.keyed("copy", explorer.caption("This popup escapes the page clip.")),
 				explorer.keyed("dismiss", explorer.button("Close popup", "popup-close", () -> {
 					explorer.state.overlays.popupOpen = false;
 				}))], explorer.panelStyle(250.0));
-			var popup = new Popup("showcase-popup", popupContent,
+			var popup = new Popup(popupContent,
 				popupX, popupY, null, () -> {
 					explorer.state.overlays.popupOpen = false;
 				}, label: "Quick actions", modal: false);
@@ -64,12 +63,11 @@ class OverlayHost {
 				anchorBottom = 159.0;
 			}
 			var openedWithoutPointer = explorer.state.overlays.menuAnchorX < 0.0;
-			var menuX = clamp(anchorX, edge,
-				edge.max(explorer.width - edge - menuWidth));
+			var menuX = anchorX.clamp(edge, edge.max(explorer.width - edge - menuWidth));
 			var belowY = anchorBottom + 6.0;
 			var menuY = belowY + menuHeight <= explorer.height - edge
 				? belowY : edge.max(anchorTop - 6.0 - menuHeight);
-			var menu = new Menu("showcase-menu", [new MenuItem("menu-new", "New document", () -> {
+			var menu = new Menu([new MenuItem("menu-new", "New document", () -> {
 				explorer.state.controls.menuSelection = "New document";
 			}),
 				new MenuItem("menu-copy", "Copy selection", () -> {
@@ -82,6 +80,4 @@ class OverlayHost {
 		}
 	}
 
-	static inline function clamp(value:Float, minimum:Float, maximum:Float):Float
-		return minimum.max(maximum.min(value));
 }

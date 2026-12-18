@@ -1,6 +1,6 @@
 package haxeon.ui.gestures;
 
-import haxeon.ui.core.WidgetId;
+import haxeon.ui.core.NodeId;
 
 /** Configurable callback and threshold shared by concrete gesture recognizers. */
 class GestureRecognizer {
@@ -26,7 +26,7 @@ class GestureRecognizer {
 		if (!finite(threshold) || !finite(interval)
 			|| threshold < 0.0 || interval < 0.0
 			|| ((kind == GestureKind.DoubleTap || kind == GestureKind.LongPress) && interval == 0.0))
-			throw "Gesture thresholds and intervals must be finite and valid";
+			throw new Exception("Gesture thresholds and intervals must be finite and valid");
 		this.kind = kind;
 		this.threshold = threshold;
 		this.interval = interval;
@@ -70,7 +70,7 @@ class GestureEvent {
 	public final kind:GestureKind;
 
 	/** The detector's widget. */
-	public final target:WidgetId;
+	public final target:NodeId;
 
 	/** The pointer that made the gesture. */
 	public final pointerId:Int;
@@ -111,7 +111,7 @@ class GestureEvent {
 	public final direction:Int;
 
 	/** An event for recognized `kind` on `target`. */
-	public function new(kind:GestureKind, target:WidgetId, pointerId:Int, startX:Float, startY:Float,
+	public function new(kind:GestureKind, target:NodeId, pointerId:Int, startX:Float, startY:Float,
 			x:Float, y:Float, deltaX:Float, deltaY:Float, elapsedSeconds:Float, velocityX:Float = 0.0,
 			velocityY:Float = 0.0, scale:Float = 1.0, focusX:Float = 0.0, focusY:Float = 0.0, direction:Int = 0) {
 		this.kind = kind;

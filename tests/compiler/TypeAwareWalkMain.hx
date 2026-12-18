@@ -6,8 +6,8 @@ import compiler.ir.IrFunction;
 import compiler.ir.IrFunction.IrFunctionKind;
 import compiler.ir.IrProviders;
 import compiler.ir.IrTypeIds;
+import compiler.ir.analysis.IrEdges;
 import compiler.ir.analysis.IrTypeAwareWalk;
-import compiler.ir.analysis.IrTypeAwareWalk.IrWalkSummary;
 import compiler.ir.codec.IrFunctionTable;
 import compiler.ir.passes.enums.IrEnumDynamicDispatch;
 import compiler.query.QueryStore.QueryStoreReader;
@@ -61,22 +61,21 @@ class TypeAwareWalkMain {
 		var table = new IrFunctionTable(), builder = new IrBuilder(), leaf = empty("leaf", Ordinary);
 		builder.call("leaf", [], Void);
 		builder.returnValue(builder.constVoid());
-		var caller = builder.finish("caller", Void, Ordinary), scratch = IrWalkSummary.scratch();
+		var caller = builder.finish("caller", Void, Ordinary), scratch = IrEdges.scratch();
 		var writer = @:privateAccess new QueryStoreWriter();
 		var section = writer.beginSection();
-		IrWalkSummary.write(IrWalkSummary.of(leaf, scratch), table, writer);
-		IrWalkSummary.write(IrWalkSummary.of(caller, scratch), table, writer);
+		IrEdges.write(IrEdges.ofTypes(leaf, scratch), table, writer);
+		IrEdges.write(IrEdges.ofTypes(caller, scratch), table, writer);
 		writer.endSection(section);
 		var bytes = @:privateAccess writer.finish([1]).bytes();
 		var reader = @:privateAccess QueryStoreReader.open(bytes);
 		if (reader == null)
 			throw "walk summaries failed to open";
 		reader.sectionLength();
-		var first = IrWalkSummary.readStored(table, reader), second = IrWalkSummary.readStored(table, reader);
-		expect(first.staticClosures == second.staticClosures, "empty stored columns should share storage");
-		expect(IrWalkSummary.same(first, IrWalkSummary.of(leaf, scratch)), "a leaf must have no calls");
-		expect(IrWalkSummary.same(second, IrWalkSummary.of(caller, scratch)), "the caller must retain its call");
-		expect(first.calls.length == 0 && second.calls.length == 1, "scratch changes must leave stored calls intact");
+		var first = IrEdges.read(table, reader), second = IrEdges.read(table, reader);
+		expect(IrEdges.same(first, IrEdges.ofTypes(leaf, scratch)), "a leaf must have no calls");
+		expect(IrEdges.same(second, IrEdges.ofTypes(caller, scratch)), "the caller must retain its call");
+		expect(!first.referencesAny() && second.referencesAny(), "scratch changes must leave stored calls intact");
 	}
 
 	static function storedWalkSnapshots():Void {

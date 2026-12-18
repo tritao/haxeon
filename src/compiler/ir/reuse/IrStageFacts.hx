@@ -286,6 +286,10 @@ class IrStageFacts extends QueryKindBase {
 		ensureLoaded();
 		if (key >= spaceOf.length || spaceOf[key] < 0)
 			return database.revision;
+		// A dropped fact's id is given to the next one made (`id`), which can be of a stage this build has not come to. The memo that
+		// read the dropped fact does not hold; one that read this fact is of that stage or a later one, and is checked after it ran.
+		if (sources[spaceOf[key]] == null)
+			return database.revision;
 		bring(database, key);
 		return changes[key];
 	}
@@ -726,7 +730,8 @@ class IrStageFacts extends QueryKindBase {
 
 	/**
 	 * Lets go of the stages that computed this build's facts, then drops the facts no build read since `since`, when they outnumber
-	 * those read, and the interned texts no fact kept has as its value.
+	 * those read, and the interned texts no fact kept has as its value. The facts of a stage that did not run since count as read: a
+	 * build that had nothing for it to do says nothing about them, and its memos still hold by them.
 	 */
 	override public function sweep(since:Int):Int {
 		for (space in 0...sources.length)
@@ -739,7 +744,7 @@ class IrStageFacts extends QueryKindBase {
 			live = liveCount;
 			read = readCount;
 			for (space in 0...spaceUnchangedBuild.length)
-				if (spaceUnchangedBuild[space] >= since)
+				if (keepsSpace(space, since))
 					read += spaceFacts[space].length;
 		} else {
 			live = 0;
@@ -748,7 +753,7 @@ class IrStageFacts extends QueryKindBase {
 				var space = spaceOf[id];
 				if (space >= 0) {
 					live++;
-					if (verifiedAt[id] >= since || spaceUnchangedBuild[space] >= since)
+					if (verifiedAt[id] >= since || keepsSpace(space, since))
 						read++;
 				}
 			}
@@ -760,7 +765,7 @@ class IrStageFacts extends QueryKindBase {
 			var space = spaceOf[id];
 			if (space < 0)
 				continue;
-			if (verifiedAt[id] >= since || spaceUnchangedBuild[space] >= since) {
+			if (verifiedAt[id] >= since || keepsSpace(space, since)) {
 				kept.set(values[id], true);
 				continue;
 			}
@@ -794,6 +799,10 @@ class IrStageFacts extends QueryKindBase {
 		}
 		return dropped;
 	}
+
+	/** Whether every fact of `space` is kept: its stage did not run since `since`, or ran and proved them unchanged. */
+	inline function keepsSpace(space:Int, since:Int):Bool
+		return runRevisions[space] < since || spaceUnchangedBuild[space] >= since;
 }
 
 /** The memos of a kind whose keys read a space's facts, which `IrStageFacts.markReaders` marks. */

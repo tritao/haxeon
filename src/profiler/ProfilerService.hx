@@ -201,7 +201,7 @@ class ProfilerService {
 								newRevision: change.newRevision
 							});
 						}
-					} catch (error:Dynamic) {
+					} catch (error:haxe.Exception) {
 						message = snapshot(current, true);
 						Reflect.setField(message, "error", Std.string(error));
 					}
@@ -212,7 +212,7 @@ class ProfilerService {
 						output({method: "haxeon/profilerMetadataChanged", params: change});
 				}
 			}
-		} catch (_:Dynamic) {}
+		} catch (_:haxe.Exception) {}
 		stopped.release();
 	}
 

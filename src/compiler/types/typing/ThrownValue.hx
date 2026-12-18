@@ -1,5 +1,6 @@
 package compiler.types.typing;
 
+import compiler.core.Diagnostic;
 import compiler.core.DiagnosticCode;
 import compiler.core.Source.SourceSpan;
 import compiler.core.StdlibNames;
@@ -16,12 +17,19 @@ class ThrownValue {
 			span:SourceSpan):TypedExprId {
 		var valueType = b.exprTypeAt(valueId);
 		session.nullSafety.checkThrowId(b, valueId, span);
-		if (!isException(session, valueType) && !inAbstractMethod(session))
+		if (!isException(session, valueType) && !inAbstractMethod(session)) {
+			var thrown = SemanticSignature.display(Monomorphs.follow(valueType));
 			session.output.records.lintFacts().nonExceptionThrows.push({
 				span: span,
-				thrown: SemanticSignature.display(Monomorphs.follow(valueType)),
+				thrown: thrown,
 				unit: session.currentContext.name
 			});
+			// Strict code only, as W1009: code that is not strict keeps to Haxe, where throwing any value is usual.
+			if (session.nullSafety.isStrictContext())
+				session.warn(new Diagnostic(DiagnosticCode.THROW_NON_EXCEPTION,
+					'Throwing a non-Exception value ($thrown); throw an Exception subclass instead (or use Result for expected failures)',
+					span, Warning));
+		}
 		return TypeRelations.equals(valueType, TNull) ? bodyTyper.coerceId(valueId, TDynamic, "thrown value",
 			DiagnosticCode.COVERAGE_THROW_OR_EXTERN) : valueId;
 	}

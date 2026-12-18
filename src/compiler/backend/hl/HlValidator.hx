@@ -15,6 +15,9 @@ typedef HlValidatedPrefix = {
 	final types:Int;
 	final globals:Int;
 	final changed:Null<Array<Int>>;
+
+	/** The types among the first `types` that are defined otherwise than in the module validated before. */
+	final redefined:Array<Int>;
 }
 
 /** Validates an in-memory HashLink module before serialization. */
@@ -25,93 +28,99 @@ class HlValidator {
 		if (code.types.length == 0)
 			throw new InternalError("HL module has no types");
 		var known = checkReuse && !allowSkipped ? null : since;
-		for (index in (known == null ? 0 : known.types)...code.types.length) {
-			switch code.types[index] {
-				case EnumTag(boxedType, cacheGlobals):
-					requireType(code, boxedType, "enum tag boxed type");
-					switch code.types[boxedType] {
-						case Enum(_, _, constructors):
-							if (constructors.length != cacheGlobals.length)
-								throw new InternalError("Enum tag case count mismatch");
-							for (i in 0...constructors.length) {
-								var global = cacheGlobals[i];
-								if (constructors[i].params.length != 0 || global < 0 || global >= code.globals.length
-									|| code.globals[global] != boxedType)
-									throw new InternalError("Invalid enum tag case global");
-							}
-						default: throw new InternalError("Enum tag requires a boxed enum descriptor");
-					}
-				case Flavored(kind, value):
-					if (!((kind == HlType.Ui8 || kind == HlType.Ui16) && value == HlValueKind.Signed)
-						&& !((kind == HlType.I32 || kind == HlType.I64) && value == HlValueKind.Unsigned))
-						throw new InternalError('Invalid flavored HashLink type $kind ($value)');
-				case Simple(kind):
-					if (kind == HlType.Ref || kind == HlType.Null || kind == HlType.Packed || kind == HlType.EnumTag)
-						throw new InternalError('HashLink type $kind requires a parameter');
-				case Parameterized(kind, parameter):
-					if (kind != HlType.Ref && kind != HlType.Null && kind != HlType.Packed)
-						throw new InternalError('Unsupported parameterized HashLink type $kind');
-					requireType(code, parameter, "parameterized type argument");
-				case Abstract(name):
-					requireString(code, name, "abstract name");
-				case Enum(name, global, constructors):
-					requireString(code, name, "enum name");
-					if (global < 0)
-						throw new InternalError('Invalid enum global $global');
-					for (constructor in constructors) {
-						requireString(code, constructor.name, "enum constructor name");
-						for (param in constructor.params)
-							requireType(code, param, "enum constructor parameter");
-					}
-				case Function(arguments, result), Method(arguments, result):
-					for (argument in arguments)
-						requireType(code, argument, "function type argument");
-					requireType(code, result, "function type result");
-				case Object(name, base, global, fields, methods, _, _, _):
-					requireString(code, name, "object name");
-					if (base >= 0)
-						requireType(code, base, "object base");
-					if (global > code.globals.length && global != 0)
-						throw new InternalError('Invalid object global $global');
-					for (field in fields) {
-						requireString(code, field.name, "object field name");
-						requireType(code, field.type, "object field type");
-					}
-					for (method in methods) {
-						requireString(code, method.name, "object method name");
-						requireFunctionIndex(code, method.functionIndex, "object method");
-						if (method.prototype < 0 && method.prototype != HlCode.TYPED_METHOD_PROTOTYPE)
-							throw new InternalError('Invalid object method prototype ${method.prototype}');
-						if (method.prototype == HlCode.TYPED_METHOD_PROTOTYPE
-							&& !StringTools.startsWith(code.strings[method.name], "$typed-method:"))
-							throw new InternalError("Invalid private typed method key");
-					}
-				case Structure(name, global, fields, methods, _):
-					requireString(code, name, "structure name");
-					if (global > code.globals.length && global != 0)
-						throw new InternalError('Invalid structure global $global');
-					for (field in fields) {
-						requireString(code, field.name, "structure field name");
-						requireType(code, field.type, "structure field type");
-					}
-					for (method in methods) {
-						requireString(code, method.name, "structure method name");
-						requireFunctionIndex(code, method.functionIndex, "structure method");
-						if (method.prototype < 0)
-							throw new InternalError('Invalid structure method prototype ${method.prototype}');
-					}
-				case Virtual(name, fields):
-					requireString(code, name, "virtual identity");
-					for (field in fields) {
-						requireString(code, field.name, "virtual field name");
-						requireType(code, field.type, "virtual field type");
-					}
-			}
-		}
+		for (index in (known == null ? 0 : known.types)...code.types.length)
+			validateType(code, index);
+		if (known != null)
+			for (index in known.redefined)
+				validateType(code, index);
 		for (global in (known == null ? 0 : known.globals)...code.globals.length)
 			requireType(code, code.globals[global], "global");
 		validateFunctions(code, cache, known == null ? null : known.changed, allowSkipped);
 		validateDebug(code, cache, checkReuse, knownSnapshots);
+	}
+
+	static function validateType(code:HlCode, index:Int):Void {
+		switch code.types[index] {
+			case EnumTag(boxedType, cacheGlobals):
+				requireType(code, boxedType, "enum tag boxed type");
+				switch code.types[boxedType] {
+					case Enum(_, _, constructors):
+						if (constructors.length != cacheGlobals.length)
+							throw new InternalError("Enum tag case count mismatch");
+						for (i in 0...constructors.length) {
+							var global = cacheGlobals[i];
+							if (constructors[i].params.length != 0 || global < 0 || global >= code.globals.length
+								|| code.globals[global] != boxedType)
+								throw new InternalError("Invalid enum tag case global");
+						}
+					default: throw new InternalError("Enum tag requires a boxed enum descriptor");
+				}
+			case Flavored(kind, value):
+				if (!((kind == HlType.Ui8 || kind == HlType.Ui16) && value == HlValueKind.Signed)
+					&& !((kind == HlType.I32 || kind == HlType.I64) && value == HlValueKind.Unsigned))
+					throw new InternalError('Invalid flavored HashLink type $kind ($value)');
+			case Simple(kind):
+				if (kind == HlType.Ref || kind == HlType.Null || kind == HlType.Packed || kind == HlType.EnumTag)
+					throw new InternalError('HashLink type $kind requires a parameter');
+			case Parameterized(kind, parameter):
+				if (kind != HlType.Ref && kind != HlType.Null && kind != HlType.Packed)
+					throw new InternalError('Unsupported parameterized HashLink type $kind');
+				requireType(code, parameter, "parameterized type argument");
+			case Abstract(name):
+				requireString(code, name, "abstract name");
+			case Enum(name, global, constructors):
+				requireString(code, name, "enum name");
+				if (global < 0)
+					throw new InternalError('Invalid enum global $global');
+				for (constructor in constructors) {
+					requireString(code, constructor.name, "enum constructor name");
+					for (param in constructor.params)
+						requireType(code, param, "enum constructor parameter");
+				}
+			case Function(arguments, result), Method(arguments, result):
+				for (argument in arguments)
+					requireType(code, argument, "function type argument");
+				requireType(code, result, "function type result");
+			case Object(name, base, global, fields, methods, _, _, _):
+				requireString(code, name, "object name");
+				if (base >= 0)
+					requireType(code, base, "object base");
+				if (global > code.globals.length && global != 0)
+					throw new InternalError('Invalid object global $global');
+				for (field in fields) {
+					requireString(code, field.name, "object field name");
+					requireType(code, field.type, "object field type");
+				}
+				for (method in methods) {
+					requireString(code, method.name, "object method name");
+					requireFunctionIndex(code, method.functionIndex, "object method");
+					if (method.prototype < 0 && method.prototype != HlCode.TYPED_METHOD_PROTOTYPE)
+						throw new InternalError('Invalid object method prototype ${method.prototype}');
+					if (method.prototype == HlCode.TYPED_METHOD_PROTOTYPE
+						&& !StringTools.startsWith(code.strings[method.name], "$typed-method:"))
+						throw new InternalError("Invalid private typed method key");
+				}
+			case Structure(name, global, fields, methods, _):
+				requireString(code, name, "structure name");
+				if (global > code.globals.length && global != 0)
+					throw new InternalError('Invalid structure global $global');
+				for (field in fields) {
+					requireString(code, field.name, "structure field name");
+					requireType(code, field.type, "structure field type");
+				}
+				for (method in methods) {
+					requireString(code, method.name, "structure method name");
+					requireFunctionIndex(code, method.functionIndex, "structure method");
+					if (method.prototype < 0)
+						throw new InternalError('Invalid structure method prototype ${method.prototype}');
+				}
+			case Virtual(name, fields):
+				requireString(code, name, "virtual identity");
+				for (field in fields) {
+					requireString(code, field.name, "virtual field name");
+					requireType(code, field.type, "virtual field type");
+				}
+		}
 	}
 
 	/** The function indices, and the code of the functions at `positions`, or of every function. */

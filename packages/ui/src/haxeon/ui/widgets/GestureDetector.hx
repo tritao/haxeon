@@ -1,7 +1,6 @@
 package haxeon.ui.widgets;
 import haxeon.ui.core.ViewRoot;
 
-import haxeon.ui.LayoutNode;
 import haxeon.ui.LayoutStyle;
 import haxeon.ui.core.BuildContext;
 import haxeon.ui.core.Key;
@@ -12,7 +11,8 @@ import haxeon.ui.gestures.GestureRecognizer;
 
 /** Attaches Haxe tap, double-tap, long-press, and drag recognizers to a child view. */
 class GestureDetector implements View {
-	final key:Key;
+	static final SlotKey = new haxeon.ui.core.Key("gesture-detector");
+
 	final child:View;
 	final recognizers:Array<GestureRecognizer>;
 
@@ -20,19 +20,18 @@ class GestureDetector implements View {
 	public final style:LayoutStyle;
 
 	/** Shows `child`, feeding its pointer events to `recognizers`. */
-	public function new(key:String, child:View, recognizers:Array<GestureRecognizer>, ?style:LayoutStyle) {
-		if (child == null) throw "GestureDetector requires a child view";
-		this.key = new Key(key);
+	public function new(child:View, recognizers:Array<GestureRecognizer>, ?style:LayoutStyle) {
+		if (child == null) throw new Exception("GestureDetector requires a child view");
 		this.child = child;
 		this.recognizers = recognizers == null ? [] : recognizers.copy();
 		this.style = style ?? new LayoutStyle();
 	}
 
-	public function body(context:BuildContext):ViewRoot {
-		return context.withScope(key, () -> {
+	public function build(context:BuildContext):ViewRoot {
+		return context.withSlot(SlotKey, () -> {
 			var node = context.createNode(context.rootId("gesture-detector"), LayoutVisualKind.Box, style);
 			node.hitTestSelf = false;
-			var content = context.withScope(new Key("content"), () -> child.build(context));
+			var content = context.buildKeyed(new Key("content"), child);
 			node.add(content);
 			var arena = context.gestures;
 			node.on(UiEventKind.PointerDown, event -> {

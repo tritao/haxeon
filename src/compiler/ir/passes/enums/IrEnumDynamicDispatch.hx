@@ -58,8 +58,7 @@ class IrEnumDynamicDispatch extends IrFunctionPass {
 	public static final DROPPED =
 		new IrWalkKey<compiler.core.Symbol.SymbolMap<Bool>>("enum-dispatch-dropped",
 		compiler.ir.reuse.IrStageMemos.IrResultCodec.symbolSet(), true,
-		summary -> summary.calls.length == 0 && summary.staticClosures.length == 0
-		&& summary.instanceClosures.length == 0);
+		edges -> !edges.referencesAny());
 
 	public static inline final EQUAL = "$enum-dynamic-equal";
 	public static inline final REFLECT = "$enum-dynamic-reflect";
@@ -461,7 +460,8 @@ class IrEnumDynamicDispatch extends IrFunctionPass {
 				case EnumEquality(reflective):
 					sensitiveNames.set(fn.symbol.symbolId(), true);
 					if (fn.arguments.length == 2 && isEnum(fn.arguments[0].type))
-						(reflective ? reflectiveEqualities : equalities).set(SymbolTable.intern(key(fn.arguments[0].type)),
+						(reflective
+							? reflectiveEqualities : equalities).set(SymbolTable.intern(key(fn.arguments[0].type)),
 							fn.name);
 				default:
 			}
@@ -777,7 +777,8 @@ class IrEnumDynamicDispatch extends IrFunctionPass {
 				&& compiler.ir.IrDeclarationEquality.sameStringArrays(unboxKeyNames, cache.finishUnboxNames)
 				&& compiler.ir.IrDeclarationEquality.sameStringArrays(testKeyNames, cache.finishTestNames)) {
 				var ok = true, dirty:Null<Array<Int>> = null;
-				var fastChanged = cache.finishedRun != 0 && cache.finishedRun == finishRunSince ? finishRunChanged : null;
+				var fastChanged = cache.finishedRun != 0
+					&& cache.finishedRun == finishRunSince ? finishRunChanged : null;
 				var scanCount = fastChanged != null ? fastChanged.length : functions.length;
 				for (pos in 0...scanCount) {
 					var i = fastChanged != null ? fastChanged[pos] : pos;
@@ -854,7 +855,8 @@ class IrEnumDynamicDispatch extends IrFunctionPass {
 				id.isNone() ? "" : inputs.get(id) ?? "";
 			};
 		var derivedStart = rewritten.length;
-		var enumDecls:Null<SymbolMap<IrEnum>> = reflectionProgram == null ? null : compiler.ir.IrProgramIndex.of(reflectionProgram)
+		var enumDecls:Null<SymbolMap<IrEnum>> = reflectionProgram == null
+			? null : compiler.ir.IrProgramIndex.of(reflectionProgram)
 			.enumsById();
 		for (entry in tests) {
 			var candidates = testCandidates(entry.test.type, requested, enumDecls);

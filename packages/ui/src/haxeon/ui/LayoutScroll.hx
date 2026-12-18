@@ -3,7 +3,7 @@ package haxeon.ui;
 /**
  * The offset a scroll container's content moves by, settled while it is laid out (ADR 0009): once the viewport's size and
  * the content's are known, so clamping the offset to them, or scrolling a node of the content into view, takes no second
- * layout. A `LayoutNode` with one is the content, and its parent the viewport.
+ * layout. A `RenderNode` with one is the content, and its parent the viewport.
  */
 interface LayoutScroll {
 	/**

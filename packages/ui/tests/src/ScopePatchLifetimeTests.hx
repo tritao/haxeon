@@ -15,7 +15,7 @@ import std.reactive.Signal;
 	var session = LayoutSession.create(), ui = new UiContext(session, fonts);
 	ui.verifyRetentionEvery = 1;
 	var value = new Signal<Int>(0);
-	var view = new TrackedScope("outer", () -> new Button('${value.value}', null, null, "button"));
+	var view = new TrackedScope("outer", () -> new Button('${value.value}', null, null));
 	var build = () -> view;
 	var frame = new LayoutFrame(200, 80);
 	ui.submit(new KeyedRoot("stable", build), frame);
@@ -24,7 +24,7 @@ import std.reactive.Signal;
 		value.value = i;
 		ui.submit(new KeyedRoot("stable", build), frame);
 		if (ui.buildContext.stateStore.diagnosticCounts().resources
-			!= baseline) throw "Native patch updates retained obsolete component owners";
+			!= baseline) throw new Exception("Native patch updates retained obsolete component owners");
 	}
 	ui.dispose();
 	session.dispose();

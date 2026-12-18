@@ -1,12 +1,13 @@
 package shell;
 
+import haxeon.ui.style.StyleType;
 import UiExplorer;
 import haxeon.ui.Insets;
 import haxeon.ui.LayoutAxis;
 import haxeon.ui.LayoutStyle;
 import haxeon.ui.core.BuildContext;
 import haxeon.ui.core.Shared;
-import haxeon.ui.core.ValueView;
+import haxeon.ui.core.Component;
 import haxeon.ui.core.ViewRoot;
 import haxeon.ui.core.TextStyleOverride;
 import haxeon.ui.core.View;
@@ -37,15 +38,15 @@ class ExplorerShell {
 			height = LayoutAxis.grow(),
 			clipVertical = true
 		};
-		var pageScroll = new ScrollView("page-scroll", new PageView(explorer), scrollStyle,
+		var pageScroll = new ScrollView(new PageView(explorer), scrollStyle,
 			ScrollAxis.Vertical);
-		var main:View = new Column("main-content", [explorer.keyed("page", pageScroll)], mainStyle);
+		var main:View = new Column([explorer.keyed("page", pageScroll)], mainStyle);
 		if (explorer.state.inspector.open && explorer.width >= 880.0) {
 			var dividerStyle = new LayoutStyle {
 				background = explorer.state.lightTheme
 					? UiExplorer.color(0.78, 0.82, 0.89) : UiExplorer.color(0.13, 0.17, 0.24)
 			};
-			main = new SplitView("main-inspector", main, explorer.buildInspector(), resizableSide: SplitSide.Trailing,
+			main = new SplitView(main, explorer.buildInspector(), resizableSide: SplitSide.Trailing,
 				extent: explorer.state.inspector.width, minimumExtent: 220.0, maximumExtent: 420.0, dividerExtent: 8.0,
 				dividerStyle:, onResize: value -> {
 					explorer.state.inspector.width = value;
@@ -56,8 +57,7 @@ class ExplorerShell {
 			background = explorer.state.lightTheme
 				? UiExplorer.color(0.78, 0.82, 0.89) : UiExplorer.color(0.13, 0.17, 0.24)
 		};
-		var shellContent:View = new SplitView("catalog-content",
-			new CatalogSidebar(explorer), main, resizableSide: SplitSide.Leading,
+		var shellContent:View = new SplitView(new CatalogSidebar(explorer), main, resizableSide: SplitSide.Leading,
 			extent: explorer.state.catalogWidth > 0.0
 			? explorer.state.catalogWidth : (explorer.width < 760.0 ? 176.0 : 212.0),
 			minimumExtent: explorer.width < 760.0 ? 160.0 : 176.0, maximumExtent: 300.0, dividerExtent: 8.0,
@@ -70,7 +70,7 @@ class ExplorerShell {
 			height = LayoutAxis.grow(),
 			background = explorer.paletteBackground()
 		};
-		var shell = new AppShell("app-shell", shellContent, TopBar.build(explorer),
+		var shell = new AppShell(shellContent, TopBar.build(explorer),
 			null, null, shellStyle);
 		return new DefaultTextStyle(shell, TextStyleOverride.text(15.0));
 	}
@@ -80,14 +80,16 @@ class ExplorerShell {
  * The selected page as a component of its own: it reads the selected page, so opening one builds the page again and not
  * the shell around it.
  */
-struct PageView implements ValueView {
+struct PageView implements Component implements Equatable {
+	public static final Kind = new StyleType("page");
+
 	final explorer:Shared<UiExplorer>;
 
 	public function new(explorer:UiExplorer)
 		this.explorer = new Shared(explorer);
 
-	public function scopeKey():Null<String>
-		return "page";
+	public function kind():StyleType
+		return Kind;
 
 	public function body(context:BuildContext):ViewRoot
 		return ExplorerShell.page(explorer.value).build(context);

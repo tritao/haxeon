@@ -6,7 +6,6 @@ import haxeon.ui.LayoutAnchor;
 import haxeon.ui.LayoutAxis;
 import haxeon.ui.LayoutContent;
 import haxeon.ui.LayoutFrame;
-import haxeon.ui.LayoutNode;
 import haxeon.ui.LayoutSession;
 import haxeon.ui.LayoutStyle;
 import haxeon.ui.LayoutTransaction;
@@ -16,11 +15,11 @@ import haxeon.ui.TextStyle;
 import haxeon.ui.Transform2D;
 import haxeon.ui.component.TrackedScope;
 import haxeon.ui.core.BuildContext;
+import haxeon.ui.core.NodeId;
 import haxeon.ui.core.RenderNode;
 import haxeon.ui.core.StateStore;
 import haxeon.ui.core.View;
 import haxeon.ui.core.ViewRoot;
-import haxeon.ui.core.WidgetId;
 import std.test.Expect;
 
 import haxe.io.Bytes;
@@ -28,11 +27,11 @@ import haxeon.ui.TextLayout;
 import haxeon.ui.TextLayout.TextPosition;
 
 class LayoutSessionSmoke {
-	static function rejectsTransaction(node:LayoutNode):Bool {
+	static function rejectsTransaction(node:RenderNode):Bool {
 		try {
 			LayoutTransaction.check(node);
 			return false;
-		} catch (_:Dynamic) {
+		} catch (_:Exception) {
 			return true;
 		}
 	}
@@ -51,7 +50,7 @@ class LayoutSessionSmoke {
 		if (precise.x != 0.1 || precise.width != 0.3 || precise.clipBounds.x != 0.1
 			|| precise.contentBounds.height != 0.8
 			|| precise.transform.a != 0.1
-			|| precise.baseline != 0.7) throw "Directly constructed geometry lost precision";
+			|| precise.baseline != 0.7) throw new Exception("Directly constructed geometry lost precision");
 	}
 
 	/**
@@ -67,7 +66,7 @@ class LayoutSessionSmoke {
 		rootStyle.height = LayoutAxis.fixed(100);
 		rootStyle.direction = LayoutDirection.LeftToRight;
 		root.style = rootStyle;
-		function absolute(id:Int, z:Int):LayoutNode {
+		function absolute(id:Int, z:Int):RenderNode {
 			var node = RenderNode.box(id);
 			var nodeStyle = node.style;
 			nodeStyle.positioning = LayoutPositioning.Absolute;
@@ -111,9 +110,9 @@ class LayoutSessionSmoke {
 			var path = session.hitTest(x, y);
 			return path.length == 0 ? 0 : path[path.length - 1];
 		}
-		if (top(10, 10) != 30004) throw "Equal z-index floating nodes did not keep tree order";
-		if (top(110, 10) != 30006) throw "A later sibling did not win the hit";
-		if (top(190, 90) != 30000) throw "The root did not take a point nothing else covers";
+		if (top(10, 10) != 30004) throw new Exception("Equal z-index floating nodes did not keep tree order");
+		if (top(110, 10) != 30006) throw new Exception("A later sibling did not win the hit");
+		if (top(190, 90) != 30000) throw new Exception("The root did not take a point nothing else covers");
 		// A clip keeps descendants from taking points outside it.
 		var flowStackStyle = flowStack.style;
 		flowStackStyle.clipHorizontal = flowStackStyle.clipVertical = true;
@@ -122,16 +121,18 @@ class LayoutSessionSmoke {
 		flowSecondStyle.transform = Transform2D.identity().translated(40, -50);
 		flowSecond.style = flowSecondStyle;
 		session.submit(root, frame);
-		if (top(145, 10) != 30006 || top(155, 10) != 30000) throw "A clipped child took a point outside its clip";
+		if (top(145, 10) != 30006
+			|| top(155, 10) != 30000) throw new Exception("A clipped child took a point outside its clip");
 		// Hit flags: a node that takes no hits itself passes them to its children; one whose children take none keeps them.
 		root.hitSelf = false;
 		session.submit(root, frame);
-		if (session.hitTest(190, 90).length != 0) throw "A node took a hit with its own hits off";
+		if (session.hitTest(190, 90).length != 0) throw new Exception("A node took a hit with its own hits off");
 		root.hitSelf = true;
 		root.hitChildren = false;
 		session.submit(root, frame);
 		var path = session.hitTest(10, 10);
-		if (path.length != 1 || path[0] != 30000) throw "Children took a hit with their parent's child hits off";
+		if (path.length != 1
+			|| path[0] != 30000) throw new Exception("Children took a hit with their parent's child hits off");
 		root.hitChildren = true;
 		// A transform moves where a node takes hits.
 		var flowStackStyle = flowStack.style;
@@ -143,7 +144,8 @@ class LayoutSessionSmoke {
 		moved.style = movedStyle;
 		root.add(moved);
 		session.submit(root, frame);
-		if (top(10, 60) != 30008 || top(10, 10) != 30004) throw "A transformed node took hits where it was not";
+		if (top(10, 60) != 30008
+			|| top(10, 10) != 30004) throw new Exception("A transformed node took hits where it was not");
 		session.dispose();
 	}
 
@@ -169,19 +171,20 @@ class LayoutSessionSmoke {
 		inline function item(items:Array<ResolvedLayoutItem>, id:Int):ResolvedLayoutItem {
 			var found:Null<ResolvedLayoutItem> = null;
 			for (each in items) if (each.id == id) found = each;
-			if (found == null) throw "A solve lost a node";
+			if (found == null) throw new Exception("A solve lost a node");
 			return found;
 		}
 		var before = session.submit(root, frame).copy();
 		var again = session.submit(root, frame);
-		for (index in 0...before.length) if (again[index] != before[index]) throw "Unchanged geometry was not reused";
+		for (index in 0...before.length) if (again[index] != before[index])
+			throw new Exception("Unchanged geometry was not reused");
 		var firstStyle = first.style;
 		firstStyle.width = LayoutAxis.fixed(60);
 		first.style = firstStyle;
 		var after = session.submit(root, frame);
 		if (item(after, 20001) == item(before, 20001) || item(after, 20001).width != 60
-			|| item(before, 20001).width != 40) throw "Changed geometry mutated a prior item";
-		if (item(after, 20002) == item(before, 20002)) throw "A moved sibling kept its old item";
+			|| item(before, 20001).width != 40) throw new Exception("Changed geometry mutated a prior item");
+		if (item(after, 20002) == item(before, 20002)) throw new Exception("A moved sibling kept its old item");
 		session.dispose();
 	}
 
@@ -205,25 +208,27 @@ class LayoutSessionSmoke {
 		var frame = new LayoutFrame(240, 160);
 		var first = session.submit(root, frame, true)[10];
 		var next = session.submit(root, frame, true);
-		if (next[10] != first) throw "An empty patch replaced unchanged geometry";
+		if (next[10] != first) throw new Exception("An empty patch replaced unchanged geometry");
 		var childrenStyle = root.children[900].style;
 		childrenStyle.width = LayoutAxis.fixed(30);
 		root.children[900].style = childrenStyle;
 		next = session.submit(root, frame, true);
-		if (next[10] != first || next[901].width != 30) throw "An input patch did not preserve unchanged items";
+		if (next[10] != first
+			|| next[901].width != 30) throw new Exception("An input patch did not preserve unchanged items");
 		var moved = root.children[0];
 		root.remove(moved);
 		root.add(moved);
 		next = session.submit(root, frame, true);
-		if (next[next.length - 1].id != moved.nodeId) throw "Child reordering did not reach native";
+		if (next[next.length - 1].id != moved.nodeId) throw new Exception("Child reordering did not reach native");
 		root.remove(root.children[10]);
 		var added = RenderNode.textNode(15000, "new text");
 		root.add(added);
 		next = session.submit(root, frame, true);
-		if (next.length != 1101 || next[next.length - 1].id != added.nodeId) throw "Added or removed identity was lost";
+		if (next.length != 1101
+			|| next[next.length - 1].id != added.nodeId) throw new Exception("Added or removed identity was lost");
 		var beforeFull = next[10];
 		var full = session.submit(root, frame);
-		if (full[10] != beforeFull) throw "An unchanged full update replaced geometry";
+		if (full[10] != beforeFull) throw new Exception("An unchanged full update replaced geometry");
 		session.submit(root, frame, true);
 		added.text = "日本語🙂 changed";
 		session.submit(root, frame, true);
@@ -240,9 +245,11 @@ class LayoutSessionSmoke {
 		var wrapper = RenderNode.box(17000);
 		wrapper.add(root);
 		next = session.submit(wrapper, frame, true);
-		if (next[0].id != wrapper.nodeId || next.length != 1102) throw "Changing the layout root was lost";
+		if (next[0].id != wrapper.nodeId
+			|| next.length != 1102) throw new Exception("Changing the layout root was lost");
 		next = session.submit(root, frame, true);
-		if (next[0].id != root.nodeId || next.length != 1101) throw "Removing the old layout root was lost";
+		if (next[0].id != root.nodeId
+			|| next.length != 1101) throw new Exception("Removing the old layout root was lost");
 		// A change whose mark is lost must fail verification.
 		var childrenStyle = root.children[20].style;
 		childrenStyle.background = Color.rgba(0.9, 0.1, 0.1, 1);
@@ -250,8 +257,8 @@ class LayoutSessionSmoke {
 		root.children[20].clearMarks();
 		var caught = false;
 		try session.submit(root, frame,
-			true) catch (error:Dynamic) caught = '$error'.indexOf("layoutSession.verifyIncrementalTree") >= 0;
-		if (!caught) throw "Verification accepted a native input change whose mark was lost";
+			true) catch (error:Exception) caught = '$error'.indexOf("layoutSession.verifyIncrementalTree") >= 0;
+		if (!caught) throw new Exception("Verification accepted a native input change whose mark was lost");
 		session.dispose();
 	}
 
@@ -271,7 +278,7 @@ class LayoutSessionSmoke {
 			return (state >> 8) % bound;
 		}
 		var nextId = 40000 + seed * 1000;
-		function randomStyle(node:LayoutNode):Void {
+		function randomStyle(node:RenderNode):Void {
 			var style = node.style;
 			switch next(8) {
 				case 0: style.width = next(2) == 0 ? LayoutAxis.fixed(next(60)) : LayoutAxis.grow();
@@ -292,7 +299,7 @@ class LayoutSessionSmoke {
 			}
 			node.style = style;
 		}
-		function fresh(id:Int):LayoutNode {
+		function fresh(id:Int):RenderNode {
 			var node = next(3) == 0 ? RenderNode.textNode(id, "t" + next(1000)) : RenderNode.box(id);
 			randomStyle(node);
 			return node;
@@ -303,16 +310,16 @@ class LayoutSessionSmoke {
 		rootStyle.height = LayoutAxis.fixed(200);
 		root.style = rootStyle;
 		for (_ in 0...20) {
-			var tree:Array<LayoutNode> = [];
+			var tree:Array<RenderNode> = [];
 			collectTree(root, tree);
 			tree[next(tree.length)].add(fresh(nextId++));
 		}
 		var frame = new LayoutFrame(300, 200);
 		session.submit(root, frame);
-		var detached:Array<LayoutNode> = [];
+		var detached:Array<RenderNode> = [];
 		for (round in 0...rounds) {
 			for (_ in 0...1 + next(5)) {
-				var tree:Array<LayoutNode> = [];
+				var tree:Array<RenderNode> = [];
 				collectTree(root, tree);
 				var node = tree[next(tree.length)];
 				var parent = node.parent;
@@ -370,20 +377,20 @@ class LayoutSessionSmoke {
 			// A frame may lay its tree out more than once before it publishes.
 			if (next(4) == 0) session.solve(root, frame, true);
 			try session.submit(root, frame,
-				true) catch (error:Dynamic) throw 'Mark fuzz seed $seed round $round: $error';
+				true) catch (error:Exception) throw new Exception('Mark fuzz seed $seed round $round: $error');
 			// Removed nodes kept across frames may come back later, as the tree no longer holds them.
 			if (detached.length > 12) detached.splice(0, detached.length - 12);
 		}
 		session.dispose();
 	}
 
-	static function collectTree(node:LayoutNode, out:Array<LayoutNode>):Void {
+	static function collectTree(node:RenderNode, out:Array<RenderNode>):Void {
 		out.push(node);
 		for (child in node.children) collectTree(child, out);
 	}
 
-	static function contains(ancestor:LayoutNode, node:LayoutNode):Bool {
-		var at:Null<LayoutNode> = node;
+	static function contains(ancestor:RenderNode, node:RenderNode):Bool {
+		var at:Null<RenderNode> = node;
 		while (at != null) {
 			if (at == ancestor) return true;
 			at = at.parent;
@@ -408,7 +415,7 @@ class LayoutSessionSmoke {
 		session.submit(node, frame, true);
 		var before = calls;
 		session.submit(node, frame, true);
-		if (calls <= before) throw "A measurement's new version was not submitted";
+		if (calls <= before) throw new Exception("A measurement's new version was not submitted");
 		session.verifyTree(node);
 		session.dispose();
 	}
@@ -458,16 +465,16 @@ class LayoutSessionSmoke {
 				if (item.id == 302) placed = new Rect(item.x, item.y, item.width, item.height);
 				if (item.id == 303) inner = new Rect(item.x, item.y, item.width, item.height);
 			}
-			if (placed == null || inner == null) throw "An anchored node or its child was not laid out";
+			if (placed == null || inner == null) throw new Exception("An anchored node or its child was not laid out");
 			return {popup: placed, child: inner};
 		}
 		function expect(label:String, anchor:LayoutAnchor, x:Float, y:Float, ?positionX:Float, ?positionY:Float):Void {
 			var placed = place(anchor, positionX, positionY);
 			if ((placed.popup.x - x).abs() > 0.01 || (placed.popup.y - y).abs() > 0.01)
-				throw 'Anchored $label at ${placed.popup.x}, ${placed.popup.y} instead of $x, $y';
+				throw new Exception('Anchored $label at ${placed.popup.x}, ${placed.popup.y} instead of $x, $y');
 			// The subtree moves with its node: the child keeps the popup's padding from it.
 			if ((placed.child.x - (x + 4.0)).abs() > 0.01 || (placed.child.y - (y + 6.0)).abs() > 0.01)
-				throw 'The child of anchored $label stayed at ${placed.child.x}, ${placed.child.y}';
+				throw new Exception('The child of anchored $label stayed at ${placed.child.x}, ${placed.child.y}');
 		}
 		var target = AnchorTarget.Node(301);
 		expect("below", new LayoutAnchor(target, side: AnchorSide.Below, gap: 4.0), 50.0, 74.0);
@@ -493,11 +500,11 @@ class LayoutSessionSmoke {
 		var rejectedLater = try {
 			place(new LayoutAnchor(AnchorTarget.Node(303)));
 			false;
-		} catch (_:Dynamic) true;
-		if (!rejectedLater) throw "An anchor naming a later node was accepted";
+		} catch (_:Exception) true;
+		if (!rejectedLater) throw new Exception("An anchor naming a later node was accepted");
 		var flowNode = RenderNode.box(310);
 		flowNode.anchor = new LayoutAnchor(target);
-		if (!rejectsTransaction(flowNode)) throw "An anchor on a node in the flow was accepted";
+		if (!rejectsTransaction(flowNode)) throw new Exception("An anchor on a node in the flow was accepted");
 		session.dispose();
 	}
 
@@ -506,22 +513,23 @@ class LayoutSessionSmoke {
 		session.verifyTransactions = true;
 		for (mode in 0...3) {
 			var parentStyle = new LayoutStyle {width = LayoutAxis.fixed(300), height = LayoutAxis.fixed(100)};
-			var parent = new RenderNode(new WidgetId(20000), LayoutVisualKind.Box, parentStyle);
+			var parent = new RenderNode(new NodeId(20000), LayoutVisualKind.Box, parentStyle);
 			var context = new BuildContext(new StateStore());
 			context.beginFrame();
 			var root = new TrackedScope("geometry", () -> new ScopeLayoutBody(mode)).build(context);
 			parent.add(root);
-			var items = session.submit(parent.layout, new LayoutFrame(300, 100));
+			var items = session.submit(parent, new LayoutFrame(300, 100));
 			var expectedWidth = mode == 0 ? 48.0 : mode == 1 ? 300.0 : 90.0;
 			var found = 0;
 			for (item in items) if (item.id == root.id.value) {
 				found++;
 				if (item.width != expectedWidth
-					|| item.height != 24) throw "Component element lost its fit/grow/fixed layout: mode="
-					+ mode + " width=" + item.width + " height=" + item.height;
+					|| item.height != 24) throw new Exception("Component element lost its fit/grow/fixed layout: mode="
+					+ mode + " width=" + item.width + " height=" + item.height);
 			}
-			if (found != 1 || items.length != 3) throw "A component must contribute exactly its body root and child";
-			session.verifyTree(parent.layout);
+			if (found != 1 || items.length != 3)
+				throw new Exception("A component must contribute exactly its body root and child");
+			session.verifyTree(parent);
 			context.dispose();
 		}
 		session.dispose();
@@ -556,17 +564,17 @@ class LayoutSessionSmoke {
 			}
 			var before = keys.copy();
 			if (!haxeon.ui.OrderKeys.order(keys))
-				throw 'Order keys seed $seed step $step: an unbounded list had no room';
+				throw new Exception('Order keys seed $seed step $step: an unbounded list had no room');
 			for (index in 0...keys.length) {
 				if (index > 0 && keys[index] <= keys[index - 1])
-					throw 'Order keys seed $seed step $step: keys do not increase at $index';
+					throw new Exception('Order keys seed $seed step $step: keys do not increase at $index');
 				if (keys[index] < 0 || keys[index] >= haxeon.ui.OrderKeys.Limit)
-					throw 'Order keys seed $seed step $step: key out of range at $index';
+					throw new Exception('Order keys seed $seed step $step: key out of range at $index');
 				if (before[index] != haxeon.ui.OrderKeys.Unordered && before[index] != keys[index]) changed++;
 			}
 		}
 		if (changed > inserted * 8)
-			throw 'Order keys seed $seed: $changed kept keys changed over $inserted insertions';
+			throw new Exception('Order keys seed $seed: $changed kept keys changed over $inserted insertions');
 	}
 
 	public static function checkLayoutSession():Void {
@@ -578,15 +586,15 @@ class LayoutSessionSmoke {
 			2, 3, 4) || rect == new Rect(1, 2, 3, 5) || padding != new Insets(1, 2, 3, 4) || padding == new Insets(1,
 			2,
 			3,
-			5)) throw "Geometry values must compare by field";
+			5)) throw new Exception("Geometry values must compare by field");
 		var optional:Null<Rect> = rect;
-		if (optional == null || optional != rect) throw "Present rectangle was lost";
+		if (optional == null || optional != rect) throw new Exception("Present rectangle was lost");
 		optional = null;
-		if (optional != null) throw "Absent rectangle was lost";
+		if (optional != null) throw new Exception("Absent rectangle was lost");
 		var optionalPadding:Null<Insets> = padding;
-		if (optionalPadding == null || optionalPadding != padding) throw "Present insets were lost";
+		if (optionalPadding == null || optionalPadding != padding) throw new Exception("Present insets were lost");
 		optionalPadding = null;
-		if (optionalPadding != null) throw "Absent insets were lost";
+		if (optionalPadding != null) throw new Exception("Absent insets were lost");
 		var color = Color.rgba(0.25, 0.5, 0.75, 1);
 		var axis = LayoutAxis.fixed(12);
 		var transform = Transform2D.translation(3, 4);
@@ -594,17 +602,18 @@ class LayoutSessionSmoke {
 			0.5, 1) || axis != LayoutAxis.fixed(12) || axis == LayoutAxis.fixed(13)
 			|| transform != Transform2D.translation(3,
 			4) || transform == Transform2D.translation(4,
-			3)) throw "Style values must compare by field";
+			3)) throw new Exception("Style values must compare by field");
 		var optionalColor:Null<Color> = color;
 		var optionalAxis:Null<LayoutAxis> = axis;
 		var optionalTransform:Null<Transform2D> = transform;
 		if (optionalColor != color
-			|| optionalAxis != axis || optionalTransform != transform) throw "Present style values were lost";
+			|| optionalAxis != axis
+			|| optionalTransform != transform) throw new Exception("Present style values were lost");
 		optionalColor = null;
 		optionalAxis = null;
 		optionalTransform = null;
 		if (optionalColor != null
-			|| optionalAxis != null || optionalTransform != null) throw "Absent style values were lost";
+			|| optionalAxis != null || optionalTransform != null) throw new Exception("Absent style values were lost");
 
 		var fonts = FontCollection.create();
 		fonts.add(TestFiles.TEXT_FONT);
@@ -620,7 +629,7 @@ class LayoutSessionSmoke {
 		duplicateRoot.add(sharedChild);
 		// A node has one place in the tree: adding it again is refused before any transaction sees it.
 		var secondPlaceRefused = false;
-		try duplicateRoot.add(sharedChild) catch (_:Dynamic) secondPlaceRefused = true;
+		try duplicateRoot.add(sharedChild) catch (_:Exception) secondPlaceRefused = true;
 		if (!secondPlaceRefused) return Expect.fail("check 47");
 		var repeatedIdRoot = RenderNode.box(82);
 		repeatedIdRoot.add(RenderNode.box(83));
@@ -707,7 +716,8 @@ class LayoutSessionSmoke {
 		var measureContent = new LayoutMeasuredContent((constraints:LayoutMeasureConstraints) -> {
 			measureCalls++;
 			if (constraints.maxWidth < constraints.minWidth
-				|| constraints.maxHeight < constraints.minHeight) throw "Invalid intrinsic measurement constraints";
+				|| constraints.maxHeight < constraints.minHeight)
+				throw new Exception("Invalid intrinsic measurement constraints");
 			return new LayoutMeasureResult(48.0, 20.0, 15.0, true);
 		});
 		var measuredNode = RenderNode.custom(103, measureContent);
@@ -772,7 +782,7 @@ class LayoutSessionSmoke {
 		var fallbackCalls = 0;
 		session.setMeasureCallback((nodeId:Int, constraints:LayoutMeasureConstraints) -> {
 			fallbackCalls++;
-			if (nodeId != 103) throw "Unexpected fallback measurement request";
+			if (nodeId != 103) throw new Exception("Unexpected fallback measurement request");
 			return new LayoutMeasureResult(32.0, 12.0);
 		});
 		resolved = session.submit(root, frame);
@@ -796,7 +806,7 @@ class LayoutSessionSmoke {
 private class ScopeLayoutBody implements View {
 	final mode:Int;
 	public function new(mode:Int) this.mode = mode;
-	public function body(context:BuildContext):ViewRoot {
+	public function build(context:BuildContext):ViewRoot {
 		var style = new LayoutStyle {
 			width = mode == 0 ? LayoutAxis.fit() : mode == 1 ? LayoutAxis.grow() : LayoutAxis.fixed(90),
 			height = LayoutAxis.fit(),

@@ -10,7 +10,7 @@ import haxeon.ui.core.RenderNode;
 import haxeon.ui.core.RootModifier;
 import haxeon.ui.core.TextStyleOverride;
 import haxeon.ui.core.View;
-import haxeon.ui.widgets.KeyedView;
+import haxeon.ui.widgets.Keyed;
 import haxeon.ui.widgets.layout.Row;
 import haxeon.ui.widgets.text.Text;
 
@@ -25,11 +25,11 @@ class ShortcutKeycaps implements View {
 		this.selected = selected;
 	}
 
-	public function body(context:BuildContext):ViewRoot {
-		var children:Array<KeyedView> = [];
+	public function build(context:BuildContext):ViewRoot {
+		var children:Array<Keyed> = [];
 		var color = selected ? context.theme.tokens.textOnAccent : context.theme.tokens.textSecondary;
 		for (alternative in shortcut.split(",")) {
-			if (children.length > 0) children.push(new KeyedView("or-" + children.length,
+			if (children.length > 0) children.push(new Keyed("or-" + children.length,
 				new Text("or", null, color, TextStyleOverride.text(11.0))));
 			var chords = ~/\s+/g.split(alternative.trim());
 			for (chord in chords) {
@@ -40,15 +40,15 @@ class ShortcutKeycaps implements View {
 					keys.pop();
 					keys[keys.length - 1] = "+";
 				}
-				var caps:Array<KeyedView> = [];
+				var caps:Array<Keyed> = [];
 				for (key in keys) {
 					if (key.isEmpty()) continue;
-					if (caps.length > 0) caps.push(new KeyedView("plus-" + caps.length,
+					if (caps.length > 0) caps.push(new Keyed("plus-" + caps.length,
 						new Text("+", null, color, TextStyleOverride.text(11.0))));
-					caps.push(new KeyedView("key-" + caps.length, new ShortcutKeycap(key, selected)));
+					caps.push(new Keyed("key-" + caps.length, new ShortcutKeycap(key, selected)));
 				}
 				var chordStyle = new LayoutStyle {childGap = 4.0, childAlignY = LayoutAlignmentY.Center};
-				children.push(new KeyedView("chord-" + children.length, new Row("shortcut-chord", caps, chordStyle)));
+				children.push(new Keyed("chord-" + children.length, new Row(caps, chordStyle)));
 			}
 		}
 		var style = new LayoutStyle {childGap = 10.0, childAlignY = LayoutAlignmentY.Center};
@@ -57,7 +57,7 @@ class ShortcutKeycaps implements View {
 				shortcut),
 			hitTestSelf = false
 		};
-		return context.build(new Row("shortcut-keycaps", children, style), modifier);
+		return context.build(new Row(children, style), modifier);
 	}
 }
 
@@ -69,7 +69,7 @@ private class ShortcutKeycap implements View {
 		this.selected = selected;
 	}
 
-	public function body(context:BuildContext):ViewRoot {
+	public function build(context:BuildContext):ViewRoot {
 		var tokens = context.theme.tokens;
 		var style = new LayoutStyle {
 			width = LayoutAxis.fit(24.0),
@@ -102,8 +102,7 @@ private class ShortcutKeycap implements View {
 			new TextStyleOverride(null, 12.0, null, haxeon.ui.TextStyle.TextWrap.None,
 			haxeon.ui.TextStyle.TextAlignment.Center,
 			16.0))
-			: new haxeon.ui.widgets.Icon("arrow",
-			arrow,
+			: new haxeon.ui.widgets.Icon(arrow,
 			14.0,
 			foreground);
 		var surfaceStyle = new LayoutStyle {
@@ -111,7 +110,8 @@ private class ShortcutKeycap implements View {
 			height = LayoutAxis.grow(),
 			positioning = haxeon.ui.LayoutStyle.LayoutPositioning.Absolute
 		};
-		var surface = context.createNode(context.rootId("keycap-surface"), haxeon.ui.LayoutNode.LayoutVisualKind.Custom,
+		var surface = context.createNode(context.rootId("keycap-surface"),
+			haxeon.ui.core.RenderNode.LayoutVisualKind.Custom,
 			surfaceStyle);
 		surface.hitTestSelf = false;
 		var border = blend(base, ink, selected ? 0.35 : 0.20);
@@ -128,7 +128,7 @@ private class ShortcutKeycap implements View {
 		});
 		var modifier = new RootModifier().add(surface);
 		modifier.hitTestSelf = false;
-		return context.build(new Row("keycap", [new KeyedView("label", content)], style), modifier);
+		return context.build(new Row([new Keyed("label", content)], style), modifier);
 	}
 
 	static function blend(base:Color, ink:Color, amount:Float):Color {

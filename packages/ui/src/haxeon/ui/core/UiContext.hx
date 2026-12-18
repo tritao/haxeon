@@ -24,6 +24,7 @@ import haxeon.ui.semantics.AccessibilityProjection;
 import haxeon.ui.semantics.AccessibilityRequest;
 import haxeon.ui.semantics.AccessibilityRequest.AccessibilityRequestAction;
 import haxeon.ui.semantics.Semantics;
+import haxeon.ui.theme.ThemeRules;
 import haxeon.ui.theme.Theme;
 import haxeon.ui.style.StyleSheet;
 import haxeon.ui.gestures.GestureArena;
@@ -141,10 +142,10 @@ class UiContext implements Disposable {
 	public var onInspectionPaint:Null<Int->Float->Void>;
 
 	var inspectionOverlayHook:Null<RenderNode->LayoutFrame->Void> = null;
-	var pendingFocus:Null<WidgetId> = null;
+	var pendingFocus:Null<NodeId> = null;
 	var pendingFocusLabel:Null<String> = null;
 	var windowFocused:Bool = true;
-	var focusBeforeWindowBlur:Null<WidgetId> = null;
+	var focusBeforeWindowBlur:Null<NodeId> = null;
 
 	/** Called when an active animation needs another host frame. */
 	public var onAnimationFrameRequested:Null<Void->Void>;
@@ -162,13 +163,14 @@ class UiContext implements Disposable {
 		if (handler != null) handler(value);
 	}
 
-	/**
-	 * The root `submit` is building, set only while it builds, and the factory that gives it, made once so an idle frame
-	 * allocates nothing.
-	 */
+	/** The root `submit` is building, set only while it builds. */
 	var submittingView:Null<View>;
 
-	final submittingRoot:Void->View;
+	/**
+	 * The component over the root `submit` builds: the frame's tree is its body (`BuildContext.frameRootNode`). Boxed
+	 * once, so a frame does not box it again.
+	 */
+	final rootView:ScopedView;
 	final hitTestIds:Array<Int>;
 
 	/** Picks the hit path from the submitted tree; made once, so a frame allocates no picker closure. */
@@ -223,7 +225,7 @@ class UiContext implements Disposable {
 	public var platformCoordinateScale:Float = 1.0;
 
 	/**
-	 * When true, off-focus `patchOnly` scroll frames defer accessibility projection and bridge sends until scroll
+	 * When true, off-focus scroll frames that keep the root defer accessibility projection and bridge sends until scroll
 	 * settles (`flushDeferredAccessibility`). Enabled automatically by `UiHost` on all platforms; off by default so
 	 * direct `UiContext.submit` callers without a host poll loop remain synchronous unless they opt in.
 	 */
@@ -242,11 +244,11 @@ class UiContext implements Disposable {
 	 */
 	public function new(?session:LayoutSession, ?fonts:FontCollection, ?theme:Theme) {
 		this.session = session == null ? LayoutSession.create() : session;
-		submittingRoot = () -> {
+		rootView = new RootView(() -> {
 			var view = submittingView;
-			if (view == null) throw "No active view is being submitted";
+			if (view == null) throw new Exception("No active view is being submitted");
 			return view;
-		};
+		});
 		stateStore = new StateStore();
 		clipboard = new ClipboardService();
 		textInput = new TextInputBridge();
@@ -338,7 +340,7 @@ class UiContext implements Disposable {
 	/** Sets fonts for text-aware widgets and the native layout session. */
 	public function setFonts(fonts:FontCollection):Void {
 		ensureLive();
-		if (fonts == null || fonts.isDisposed()) throw "UI context requires a live font collection";
+		if (fonts == null || fonts.isDisposed()) throw new Exception("UI context requires a live font collection");
 		session.setFonts(fonts);
 		buildContext.setFonts(fonts);
 		submitted.styleRevision = -1;
@@ -359,7 +361,8 @@ class UiContext implements Disposable {
 	/** Attaches the host surface used by platform text-input synchronization. */
 	public function attachPlatformSurface(surface:Surface):Void {
 		ensureLive();
-		if (surface == null || surface.isDisposed()) throw "UI context requires a live NativeKit surface";
+		if (surface == null
+			|| surface.isDisposed()) throw new Exception("UI context requires a live NativeKit surface");
 		buildContext.setPlatformSurface(surface);
 	}
 
@@ -372,7 +375,7 @@ class UiContext implements Disposable {
 	/** Attaches the NativeKit-owned window that receives declarative chrome regions. */
 	public function attachPlatformWindow(window:WindowHandle):Void {
 		ensureLive();
-		if (window == null || !window.isValid()) throw "UI context requires a live NativeKit window";
+		if (window == null || !window.isValid()) throw new Exception("UI context requires a live NativeKit window");
 		if (decorationWindow != null) clearWindowDecorations();
 		decorationWindow = window;
 		sentDecorations.truncate(0);
@@ -393,7 +396,7 @@ class UiContext implements Disposable {
 
 	/**
 	 * Builds `view` as the frame's root, resolves native layout, and reconnects geometry by stable ID. A root that is a
-	 * component equal to the last one submitted (`View.inputsEqual`) is submitted as unchanged: when nothing it read has
+	 * component equal to the last one submitted (`BuildContext.sameInputs`) is submitted as unchanged: when nothing it read has
 	 * changed since, the submitted frame is reused, and only components that did are built again. An application's root
 	 * is such a component over observed state (`UiApplication`); a plain view is built whole every time.
 	 */
@@ -401,8 +404,9 @@ class UiContext implements Disposable {
 		submittingView = view;
 		var focusBefore = focus.focusedId;
 		var previous = submitted.view;
-		var unchanged = view != null && view.scopeKey() != null && previous != null && view.inputsEqual(previous);
-		var result = submitInternal(frame, unchanged, submittingRoot, true, 0);
+		var unchanged = view != null && previous != null && isComponent(view)
+			&& BuildContext.sameInputs(previous, (cast view:ScopedView));
+		var result = submitInternal(frame, unchanged, true, 0);
 		submittingView = null;
 		submitted.view = view;
 		// Focus moved during this frame: the nodes take on their focused state in the next one, so this frame's tree is
@@ -456,7 +460,7 @@ class UiContext implements Disposable {
 		var difference = verifyRetention(frame);
 		if (difference != null) {
 			var report = onRetentionMismatch;
-			if (report == null) throw difference;
+			if (report == null) throw new Exception(difference);
 			report(difference);
 		}
 		return cast root;
@@ -482,8 +486,8 @@ class UiContext implements Disposable {
 		verifying = true;
 		buildContext.bypassRetention = true;
 		try {
-			submitInternal(frame, false, submittingRoot, false, 0);
-		} catch (error:Dynamic) {
+			submitInternal(frame, false, false, 0);
+		} catch (error:Exception) {
 			buildContext.bypassRetention = false;
 			verifying = false;
 			frame.deltaSeconds = delta;
@@ -510,7 +514,7 @@ class UiContext implements Disposable {
 		if (found.length == 0) return;
 		var difference = "Geometry callbacks edited nodes layout had already placed:\n  " + found.join("\n  ");
 		var report = onRetentionMismatch;
-		if (report == null) throw difference;
+		if (report == null) throw new Exception(difference);
 		report(difference);
 	}
 
@@ -536,7 +540,7 @@ class UiContext implements Disposable {
 		if (found.length == 0) return;
 		var difference = "Nodes of the submitted tree changed outside a build:\n  " + found.join("\n  ");
 		var report = onRetentionMismatch;
-		if (report == null) throw difference;
+		if (report == null) throw new Exception(difference);
 		report(difference);
 	}
 
@@ -545,7 +549,7 @@ class UiContext implements Disposable {
 		if (found.length == 0) return;
 		var difference = "The kept index or tree shape differs from the tree:\n  " + found.join("\n  ");
 		var report = onRetentionMismatch;
-		if (report == null) throw difference;
+		if (report == null) throw new Exception(difference);
 		report(difference);
 	}
 
@@ -555,6 +559,9 @@ class UiContext implements Disposable {
 	function comparableDump():String return UiInspector.dump(root,
 		focus.focusedId,
 		haxeon.ui.style.StyleState.Hovered | haxeon.ui.style.StyleState.Pressed);
+
+	static inline function isComponent(view:View):Bool
+		return view is ScopedView;
 
 	static function describeDifference(live:String, rebuilt:String):String {
 		var left = live.split("\n"), right = rebuilt.split("\n");
@@ -572,15 +579,14 @@ class UiContext implements Disposable {
 	// Every caller states whether it reconciles focus and which pass of the frame this is.
 	function submitInternal(frame:LayoutFrame,
 			rootUnchanged:Bool,
-			build:Void->View,
 			reconcileNewFocus:Bool,
 			buildFeedbackPass:Int):RenderNode {
 		try {
-			var result = submitFrame(frame, rootUnchanged, build, reconcileNewFocus, buildFeedbackPass);
+			var result = submitFrame(frame, rootUnchanged, reconcileNewFocus, buildFeedbackPass);
 			if (buildFeedbackPass == 0)
 				stopRecordingFeedbackWrites();
 			return result;
-		} catch (error:Dynamic) {
+		} catch (error:Exception) {
 			if (buildFeedbackPass == 0)
 				stopRecordingFeedbackWrites();
 			buildContext.retryBindings();
@@ -653,7 +659,6 @@ class UiContext implements Disposable {
 
 	function submitFrame(frame:LayoutFrame,
 			rootUnchanged:Bool,
-			build:Void->View,
 			reconcileNewFocus:Bool,
 			buildFeedbackPass:Int):RenderNode {
 		// The submit's own durations are on std's clock, which the VM reads without a native call, so an unchanged frame
@@ -662,7 +667,7 @@ class UiContext implements Disposable {
 		var submitStartedAt = RenderCost.time();
 		diagnosticStage = 1;
 		ensureLive();
-		if (frame == null || build == null) throw "A UI frame requires a view and layout frame";
+		if (frame == null) throw new Exception("A UI frame requires a layout frame");
 		@:privateAccess buildContext.buildFeedbackPass = buildFeedbackPass;
 		if (buildFeedbackPass == 0) {
 			frameLayoutSolves = 0;
@@ -677,29 +682,28 @@ class UiContext implements Disposable {
 		diagnosticStage = 2;
 		if (reconcileNewFocus && buildFeedbackPass == 0) gestures.advance(frame.deltaSeconds);
 		diagnosticStage = 3;
-		if (reconcileNewFocus && buildFeedbackPass == 0) animations.advance(frame.deltaSeconds);
+		if (reconcileNewFocus && buildFeedbackPass == 0) {
+			animations.advance(frame.deltaSeconds);
+			textInput.advanceCaretBlink(PlatformClock.now());
+		}
 		buildContext.setViewport(frame.width, frame.height);
 		buildContext.setEnvironmentViewport(frame.width, frame.height);
 		var hoverPaintNodes = -1;
-		var rootReactiveDirty = buildContext.rootDependenciesDirty();
 		var reuse = buildFeedbackPass == 0
-			&& reconcileNewFocus && rootUnchanged && !rootReactiveDirty && canReuseSubmittedFrame(frame);
+			&& reconcileNewFocus && rootUnchanged && canReuseSubmittedFrame(frame);
 		if (!reuse && buildFeedbackPass == 0 && reconcileNewFocus && rootUnchanged) {
 			hoverPaintNodes = reuseHoverPaint(frame);
 			reuse = hoverPaintNodes >= 0;
 		}
-		var localPatchPending = buildContext.hasPendingRenderScopes() && !rootReactiveDirty;
-		// A scroll within the materialized window only moves its layout anchor. Keep the
-		// submitted root and its claimed IDs while layout updates placement and hit testing.
-		var retainedWork = rootUnchanged && sameSubmittedInputs(frame) && !rootReactiveDirty
-			&& (buildContext.bindingRequestRevision != submitted.bindingRequestRevision
-			|| buildContext.layoutRequestRevision != submitted.layoutRequestRevision)
-			&& interactionStates.revision == submitted.interactionRevision
-			&& buildContext.styleRevision == submitted.styleRevision;
-		// A reference build (updateInPlace off) rebuilds the whole view on every submit, so it never runs only components.
-		var patchOnly = buildContext.updateInPlace && !reuse && (localPatchPending || retainedWork)
-			&& (!reconcileNewFocus || rootUnchanged);
+		// The root runs again, as any component whose reads changed does, when the frame's first build is of a new root
+		// description, a new style or viewport, or interaction state that builds read without depending on it, or for a
+		// reference build (updateInPlace off) or verification, which build the whole view; otherwise the frame runs just
+		// the components whose reads changed.
+		var rebuildRoot = buildFeedbackPass == 0
+			&& (!rootUnchanged || !sameSubmittedInputs(frame) || buildContext.styleRevision != submitted.styleRevision
+			|| interactionStates.revision != submitted.interactionRevision || !buildContext.updateInPlace || verifying);
 		if (reuse) {
+			if (hoverPaintNodes < 0) invalidateStalePaint();
 			if (accessibilityDeferred) {
 				var projection = submitted.accessibility;
 				if (projection != null && !projection.canDefer(root, focus.focusedId, focus.trap))
@@ -719,28 +723,18 @@ class UiContext implements Disposable {
 		// Building reparents retained children out of the old tree. Preserve that frame's complete membership before it moves.
 		// The kept index still holds the submitted tree's nodes; the comparison updates it.
 		buildContext.beginLayoutSubmission(submitted.nodesById);
-		// A patch-only frame keeps the submitted tree and runs just the pending components. Internal feedback can use that
-		// path without a cache key because its outer build already ran; a new uncached submission still builds its root.
+		// The frame runs the pending components, the root's among them when it must run (`rebuildRoot`); the tree is
+		// the root component's body.
 		buildContext.resetObserved();
-		if (!patchOnly) buildContext.beginFrame();
-		if (patchOnly || interactionStates.revision != submitted.interactionRevision) queueInteractionPaint();
 		// Announced edits precede component runs: a rerun must not replace their original priors with edited children.
 		buildContext.takeRetainedEdits(submitted.nodesById);
 		diagnosticStage = 4;
 		var recordTimings = measureFrameTimings || RenderCost.enabled;
 		var viewStartedAt = recordTimings ? PlatformClock.now() : 0.0;
-		var view = patchOnly ? null : buildContext.trackReads(build);
+		var next = buildContext.frameRootNode(rootView, rebuildRoot);
 		var viewBuiltAt = recordTimings ? PlatformClock.now() : 0.0;
-		var existingRoot = root;
-		var next = patchOnly ? (existingRoot == null
-			? null : buildContext.currentRoot(existingRoot))
-			: buildContext.trackReads(() -> buildContext.withScope(new haxeon.ui.core.Key("root"),
-			() -> view == null ? null : view.build(buildContext).node()));
-		if (!patchOnly) buildContext.captureRootDependencies();
-		if (next == null
-			|| (!patchOnly && next.parent != null)) throw "A view must produce one unparented render tree root";
 		buildContext.settlingStructure = true;
-		try next = settleStructure(next, patchOnly) catch (error:Dynamic) {
+		try next = settleStructure(next) catch (error:Exception) {
 			buildContext.settlingStructure = false;
 			throw error;
 		}
@@ -760,18 +754,16 @@ class UiContext implements Disposable {
 		var styleInvalidation = TreeDiff.compareFrame(next, submitted.nodesById, buildContext.patchedPriors(),
 			comparisonFrame, !touchedOnly);
 		submitted.keptRoot = next;
-		if (patchOnly) {
-			buildContext.settleDetachedScopes(submitted.nodesById, comparisonFrame.removed,
-				@:privateAccess comparisonFrame.replaced);
-			if (verifyRetentionEvery > 0 || buildContext.checkComponentRoots) buildContext.verifyComponentRoots();
-		}
+		buildContext.settleDetachedScopes(submitted.nodesById, comparisonFrame.removed,
+			@:privateAccess comparisonFrame.replaced);
+		if (!buildContext.frameRootRan && (verifyRetentionEvery > 0 || buildContext.checkComponentRoots))
+			buildContext.verifyComponentRoots();
 		if (touchedOnly && verifyRetentionEvery > 0)
 			reportKeptDifferences(comparisonFrame.differencesFromTree(next, submitted.nodesById));
 		buildContext.endPatchFrame();
-		// The comparison above resets paint revisions, so custom paint that only reacts to hover is invalidated after it. On a
-		// full rebuild a node may have been replaced by a fresh one, which paints anyway; invalidating the old one is harmless.
-		for (node in submitted.interactionPaintNodes) node.invalidatePaint();
-		submitted.interactionPaintNodes.truncate(0);
+		// The comparison above resets paint revisions, so painters whose reads changed are invalidated after it. A node the
+		// frame replaced paints anyway.
+		invalidateStalePaint();
 		if (submitted.accessibility == null
 			&& verifyRetentionEvery > 0) submitted.accessibility = new AccessibilityProjection();
 		var projection = submitted.accessibility;
@@ -834,15 +826,15 @@ class UiContext implements Disposable {
 		buildContext.runAfterBuild();
 		// Signal writes and explicit callback requests rebuild before another layout pass consumes stale view geometry; a
 		// write a binding read is applied before publishing too.
-		var resolvedBuildFeedback = buildContext.rootDependenciesDirty() || buildContext.hasPendingRenderScopes()
+		var resolvedBuildFeedback = buildContext.hasPendingComponentScopes()
 			|| buildContext.hasPendingBindings(next) || buildContext.consumeBuildFeedbackBeforeLayout();
 		var nativeLayoutEndedAt = recordTimings ? PlatformClock.now() : 0.0;
 		// Geometry callbacks run after the tracked build. If one updates a signal read by that tree, rebuild before
 		// returning so the first submitted frame reflects the synchronized value.
 		var callbackBuildFeedback = buildContext.consumeBuildFeedback();
 		var requestedBuildFeedback = resolvedBuildFeedback || callbackBuildFeedback;
-		if (requestedBuildFeedback || buildContext.rootDependenciesDirty() || buildContext.hasPendingRenderScopes()) {
-			if (buildFeedbackPass >= 7) throw unsettled("build");
+		if (requestedBuildFeedback || buildContext.hasPendingComponentScopes()) {
+			if (buildFeedbackPass >= 7) throw new Exception(unsettled("build"));
 			if (buildFeedbackPass + 1 >= RECORD_WRITES_FROM_PASS) recordFeedbackWrites();
 			// Commit layout for the next comparison, but keep focus requests and widget resources until children settle.
 			submitted.root = next;
@@ -853,7 +845,7 @@ class UiContext implements Disposable {
 				nativeLayoutEndedAt,
 				PlatformClock.now(),
 				nodeCount, frameLayoutSolves, buildFeedbackPass);
-			return submitInternal(frame, rootUnchanged, build, reconcileNewFocus, buildFeedbackPass + 1);
+			return submitInternal(frame, rootUnchanged, reconcileNewFocus, buildFeedbackPass + 1);
 		}
 		if (unpublished) {
 			session.verifyTransactions = verifyRetentionEvery > 0;
@@ -905,13 +897,13 @@ class UiContext implements Disposable {
 		// Reconcile focus before releasing resources owned by unmounted widgets.
 		// Blur is the old tree's final lifecycle event, so its handlers must still
 		// be able to access widget state while that event is being dispatched.
-		var fullFrame = stateStore.frameActive;
+		// What a component's run dropped goes now, unless a mounted component still holds it.
 		stateStore.beginDroppedSweep();
-		if (stateStore.frameActive) buildContext.retainRenderScopeState(nodesById);
+		buildContext.retainComponentScopeState(nodesById);
 		stateStore.endFrame();
 		buildContext.pruneRetainedEdits(nodesById);
-		if (patchOnly && !fullFrame && verifyRetentionEvery == 0) buildContext.pruneDisposedRenderScopes();
-		else buildContext.pruneRenderScopes(nodesById);
+		if (verifyRetentionEvery == 0) buildContext.pruneDisposedComponentScopes();
+		else buildContext.pruneComponentScopes(nodesById);
 		buildContext.pruneKeyCaches(nodesById);
 		submitted.interactionRevision = interactionStates.revision;
 		submitted.styleRevision = buildContext.styleRevision;
@@ -931,7 +923,7 @@ class UiContext implements Disposable {
 			var bridgeReady = bridge == null
 				|| (@:privateAccess bridge.sentOnce && @:privateAccess bridge.sentScale == platformCoordinateScale);
 			deferAx = coalesceScrollAccessibility
-				&& patchOnly && verifyRetentionEvery == 0 && !focusChanged
+				&& !rebuildRoot && verifyRetentionEvery == 0 && !focusChanged
 				&& bridgeReady
 				&& projection.canDefer(next, focus.focusedId, focus.trap);
 			if (deferAx) {
@@ -967,7 +959,7 @@ class UiContext implements Disposable {
 			|| (reconcileNewFocus
 			&& focusChanged && (nextFocus != null || (previousFocus != null && nodesById.exists(previousFocus.value)))))
 			{
-			if (buildFeedbackPass >= 7) throw unsettled("interaction");
+			if (buildFeedbackPass >= 7) throw new Exception(unsettled("interaction"));
 			if (buildFeedbackPass + 1 >= RECORD_WRITES_FROM_PASS) recordFeedbackWrites();
 			if (RenderCost.enabled) RenderCost.submit(submitStartedAt,
 				buildCostStartedAt,
@@ -975,10 +967,7 @@ class UiContext implements Disposable {
 				nativeLayoutEndedAt,
 				PlatformClock.now(),
 				nodeCount, frameLayoutSolves, buildFeedbackPass);
-			// Re-run the original factory: its conditional reads decide which views exist.
-			// A constant view here would replace root subscriptions with only View.build's
-			// reads, leaving later model changes unable to invalidate the cached tree.
-			return submitInternal(frame, rootUnchanged, build, false, buildFeedbackPass + 1);
+			return submitInternal(frame, rootUnchanged, false, buildFeedbackPass + 1);
 		}
 		// Routing can add changes after the build. Keep them until the feedback pass has patched their owners.
 		interactionStates.acknowledge();
@@ -1049,8 +1038,8 @@ class UiContext implements Disposable {
 		gestures.setRoot(null);
 		animations.cancelAll();
 		buildContext.releaseRetained();
-		// The painters may be new code: paint every node again instead of reusing its list by key.
-		if (customPaint != null) customPaint.forgetKeys();
+		// The painters may be new code: paint every node again.
+		if (customPaint != null) customPaint.forgetLists();
 	}
 
 	/** How far the last frame submission got before it stopped, for a crash report: 0 when it completed. */
@@ -1082,7 +1071,8 @@ class UiContext implements Disposable {
 	/** Publishes the submitted tree's accessibility projection to `surface`, deferring scroll churn when coalescing is enabled. */
 	public function updateAccessibility(surface:Surface):Void {
 		ensureLive();
-		if (surface == null || surface.isDisposed()) throw "Accessibility projection requires a live NativeKit surface";
+		if (surface == null
+			|| surface.isDisposed()) throw new Exception("Accessibility projection requires a live NativeKit surface");
 		#if !wasm
 		var bridge = accessibilityBridge;
 		if (accessibilitySurface != surface || bridge == null) {
@@ -1113,8 +1103,23 @@ class UiContext implements Disposable {
 	public function frameStep(renderer:Renderer, acquired:haxeon.platform.SurfaceFrame,
 			frame:FrameInfo):haxeon.platform.SurfaceFrameStep {
 		var step = prepareRender(renderer, null, acquired, frame);
-		if (step == null) throw "Surface frame step unavailable";
+		if (step == null) throw new Exception("Surface frame step unavailable");
 		return step;
+	}
+
+	/** Paints the submitted tree's custom painters whose lists are not kept, and returns their cache. */
+	function paintCustomNodes():Null<CustomPaintCache> {
+		var cache = customPaint;
+		if (cache == null && submitted.paintNodes.length > 0 && CustomPaintCache.factory != null) {
+			cache = CustomPaintCache.factory();
+			cache.onStale = () -> {
+				if (!disposed && onAnimationFrameRequested != null) onAnimationFrameRequested();
+			};
+			customPaint = cache;
+		}
+		if (cache != null) cache.update(session, submitted.paintNodes, submitted.nodesById, onInspectionPaint,
+			submitted.inspectionNode);
+		return cache;
 	}
 
 	function prepareRender(renderer:Renderer, surface:Null<Surface>, acquired:Null<haxeon.platform.SurfaceFrame>,
@@ -1124,18 +1129,12 @@ class UiContext implements Disposable {
 		var renderStartedAt = recordTimings ? PlatformClock.now() : 0.0;
 		diagnosticStage = 20;
 		ensureLive();
-		if (root == null) throw "Submit a view before rendering the UI context";
+		if (root == null) throw new Exception("Submit a view before rendering the UI context");
 		diagnosticStage = 21;
 		diagnosticStage = 22;
 		var paintedNodes = 0, paintSkippedNodes = 0, emptyPaintNodes = 0;
-		var cache = customPaint;
-		if (cache == null && submitted.paintNodes.length > 0 && CustomPaintCache.factory != null) {
-			cache = CustomPaintCache.factory();
-			customPaint = cache;
-		}
+		var cache = paintCustomNodes();
 		if (cache != null) {
-			cache.update(session, submitted.paintNodes, submitted.nodesById, onInspectionPaint,
-				submitted.inspectionNode);
 			paintedNodes = cache.painted;
 			paintSkippedNodes = cache.skipped;
 			emptyPaintNodes = cache.empty;
@@ -1144,7 +1143,7 @@ class UiContext implements Disposable {
 		var nativeRenderStartedAt = recordTimings ? PlatformClock.now() : 0.0;
 		var step = null;
 		if (acquired == null) {
-			if (surface == null) throw "Render surface is required";
+			if (surface == null) throw new Exception("Render surface is required");
 			session.render(renderer, surface, frame);
 		} else
 			step = session.frameStep(renderer, acquired, frame);
@@ -1176,8 +1175,21 @@ class UiContext implements Disposable {
 		render(renderer, surface, frame);
 	}
 
+	/**
+	 * The state, of type `type`, of the stateful component whose root is the node `id` in the last frame (ADR 0044), for
+	 * a test or tool that inspects it. Throws when there is no such node or no component rooted there has such a state.
+	 */
+	public function mountState<T>(id:NodeId, type:Class<T>):T {
+		var root = this.root;
+		var node = root == null ? null : root.find(id);
+		if (node == null) throw new Exception('No node $id in the last frame');
+		var state = buildContext.mountStateOf(node, type);
+		if (state == null) throw new Exception('Node $id is not the root of a component with that state');
+		return state;
+	}
+
 	/** Moves keyboard focus to the widget `id`, if it can take focus. Returns whether it did. */
-	public function focusWidget(id:WidgetId):Bool {
+	public function focusWidget(id:NodeId):Bool {
 		ensureLive();
 		var previous = focus.focusedId;
 		if (!focus.focus(id)) return false;
@@ -1186,7 +1198,7 @@ class UiContext implements Disposable {
 	}
 
 	/** Moves focus to the next focusable widget, as Tab does, and returns it; null when there is none. */
-	public function focusNext():Null<WidgetId> {
+	public function focusNext():Null<NodeId> {
 		ensureLive();
 		var previous = focus.focusedId;
 		var next = focus.focusNext();
@@ -1195,7 +1207,7 @@ class UiContext implements Disposable {
 	}
 
 	/** Moves focus to the previous focusable widget, as Shift+Tab does, and returns it; null when there is none. */
-	public function focusPrevious():Null<WidgetId> {
+	public function focusPrevious():Null<NodeId> {
 		ensureLive();
 		var previous = focus.focusedId;
 		var next = focus.focusPrevious();
@@ -1213,7 +1225,7 @@ class UiContext implements Disposable {
 	}
 
 	/** Returns the eligible keyboard target retained across window deactivation. */
-	public function keyboardFocusTarget():Null<WidgetId> {
+	public function keyboardFocusTarget():Null<NodeId> {
 		var active = focus.focusedId;
 		if (active != null) return active;
 		var suspendedId = focusBeforeWindowBlur;
@@ -1231,8 +1243,8 @@ class UiContext implements Disposable {
 		ensureLive();
 		var currentRoot = root;
 		if (currentRoot == null || id <= 0) return false;
-		var widgetId = new WidgetId(id);
-		var node = currentRoot.find(widgetId);
+		var nodeId = new NodeId(id);
+		var node = currentRoot.find(nodeId);
 		if (node == null || node.semantics == null || !node.isDrawn()) return false;
 		var semantics:Semantics = cast node.semantics;
 		var request = AccessibilityRequest.create(action, value, selectionStart, selectionEnd, granularity);
@@ -1242,9 +1254,9 @@ class UiContext implements Disposable {
 		if (!enabled) actions = haxeon.ui.semantics.Semantics.AccessibilityAction.empty();
 		if (!actions.contains(request.capability)) return false;
 		var geometry:ResolvedLayoutItem = cast node.resolved;
-		if (action == AccessibilityRequestAction.Focus) return focusWidget(widgetId);
+		if (action == AccessibilityRequestAction.Focus) return focusWidget(nodeId);
 		if (action == AccessibilityRequestAction.ClearFocus) {
-			if (focus.focusedId != null && focus.focusedId.equals(widgetId)) clearFocus();
+			if (focus.focusedId != null && focus.focusedId.equals(nodeId)) clearFocus();
 			return true;
 		}
 		var deltaX = 0.0;
@@ -1253,17 +1265,19 @@ class UiContext implements Disposable {
 		else if (action == AccessibilityRequestAction.ScrollBackward) deltaY = -geometry.height;
 		if (action == AccessibilityRequestAction.ScrollForward
 			|| action == AccessibilityRequestAction.ScrollBackward) return events.targetEvent(UiEventKind.Scroll,
-			widgetId,
+			nodeId,
 			null,
 			deltaX,
 			deltaY,
-			new AccessibilityActionData(action, selectionStart, selectionEnd, granularity));
-		return events.targetEvent(request.kind,
-			widgetId,
+			UiEventData.Accessibility(new AccessibilityActionData(action, selectionStart, selectionEnd, granularity)));
+		var kind = request.kind;
+		if (kind == null) return false;
+		return events.targetEvent(kind,
+			nodeId,
 			request.value,
 			0.0,
 			0.0,
-			new AccessibilityActionData(action, selectionStart, selectionEnd, granularity));
+			UiEventData.Accessibility(new AccessibilityActionData(action, selectionStart, selectionEnd, granularity)));
 	}
 
 	/** Clears transient pointer state and reports loss of platform window focus. */
@@ -1303,7 +1317,7 @@ class UiContext implements Disposable {
 			y:Float,
 			modifiers:UiModifier = UiModifier.empty(),
 			pointerId:Int = 0,
-			data:Dynamic = null):Void {
+			data:Null<UiEventData> = null):Void {
 		ensureLive();
 		updateModifiers(modifiers);
 		events.pointerMove(x, y, modifiers, pointerId, data);
@@ -1316,7 +1330,7 @@ class UiContext implements Disposable {
 			button:Int,
 			modifiers:UiModifier = UiModifier.empty(),
 			pointerId:Int = 0,
-			data:Dynamic = null,
+			data:Null<UiEventData> = null,
 			timestamp:Float = -1.0):Void {
 		ensureLive();
 		updateModifiers(modifiers);
@@ -1330,7 +1344,7 @@ class UiContext implements Disposable {
 			button:Int,
 			modifiers:UiModifier = UiModifier.empty(),
 			pointerId:Int = 0,
-			data:Dynamic = null):Void {
+			data:Null<UiEventData> = null):Void {
 		ensureLive();
 		updateModifiers(modifiers);
 		events.pointerUp(x, y, button, modifiers, pointerId, data);
@@ -1342,7 +1356,7 @@ class UiContext implements Disposable {
 			x:Float,
 			y:Float,
 			modifiers:UiModifier = UiModifier.empty(),
-			data:Dynamic = null):Void {
+			data:Null<UiEventData> = null):Void {
 		ensureLive();
 		events.pointerCancel(pointerId, x, y, modifiers, data);
 		updateCursor();
@@ -1386,7 +1400,7 @@ class UiContext implements Disposable {
 	 * Reports a key event (`UiEventKind.KeyDown`, `KeyUp` or `KeyRepeat`) for the focused widget. Returns whether the
 	 * UI used it, so the host can pass on a key it did not.
 	 */
-	public function key(kind:String, key:UiKey, modifiers:UiModifier = UiModifier.empty(), scancode:Int = 0):Bool {
+	public function key(kind:UiEventKind, key:UiKey, modifiers:UiModifier = UiModifier.empty(), scancode:Int = 0):Bool {
 		ensureLive();
 		updateModifiers(modifiers);
 		// NativeKit preserves the keypad key code; UI controls share Enter behavior.
@@ -1398,15 +1412,14 @@ class UiContext implements Disposable {
 	 * Reports typed text (`UiEventKind.TextInput`) or an input method's composition (`TextEdit`) for the focused
 	 * widget.
 	 */
-	public function text(kind:String, value:Null<String>, data:Dynamic = null):Void {
+	public function text(kind:UiEventKind, value:Null<String>, data:Null<UiEventData> = null):Void {
 		ensureLive();
 		events.text(kind, value, data);
 	}
 
 	/** True when nothing but pointer state moved since the submitted frame, so retained output may be updated instead of rebuilt. */
 	function steadyForInteractionReuse(frame:LayoutFrame):Bool {
-		return sameSubmittedInputs(frame) && !buildContext.rootDependenciesDirty()
-			&& submitted.styleRevision == buildContext.styleRevision;
+		return sameSubmittedInputs(frame) && submitted.styleRevision == buildContext.styleRevision;
 	}
 
 	/**
@@ -1422,8 +1435,9 @@ class UiContext implements Disposable {
 
 	/** Validate every changed widget before mutating retained paint; unknown behavior rebuilds. */
 	function reuseHoverPaint(frame:LayoutFrame):Int {
-		// A build that read a changed state depends on it, so it is dirty; what is left is custom paint reading hover.
-		if (!steadyForInteractionReuse(frame) || buildContext.hasRetainedEdits || buildContext.hasPendingRenderScopes()
+		// A build or painter that read a changed state depends on it; a hover change nothing built from is kept as it is.
+		if (!steadyForInteractionReuse(frame) || buildContext.hasRetainedEdits
+			|| buildContext.hasPendingComponentScopes()
 			|| buildContext.layoutRequestRevision != submitted.layoutRequestRevision
 			|| buildContext.bindingRequestRevision != submitted.bindingRequestRevision) return -1;
 		var changes = interactionStates.changes();
@@ -1431,50 +1445,46 @@ class UiContext implements Disposable {
 			if (!change.hoverOnly()) return -1;
 			if (submitted.nodesById.get(change.id) == null) return -1;
 		}
-		var painted = 0;
-		for (change in changes) {
-			var node:RenderNode = cast submitted.nodesById.get(change.id);
-			if (node.hasPaintHandler()) {
-				node.invalidatePaint();
-				painted++;
-			}
-		}
 		submitted.interactionRevision = interactionStates.revision;
 		interactionStates.acknowledge();
-		return painted;
+		// A painter that reads hover read it tracked, so it is among the stale ones.
+		return invalidateStalePaint();
 	}
 
 	/** Whether routing changed a state after the build that a build read: a component or the root then runs again. */
-	function routedInteractionNeedsBuild():Bool {
-		for (change in interactionStates.changes()) {
-			var node = submitted.nodesById.get(change.id);
-			// Layout is already submitted; only the custom paint list depends on a state its painter reads.
-			if (node != null && node.hasPaintHandler() && customPaint != null) customPaint.invalidate(node.id.value);
-		}
-		return buildContext.hasPendingRenderScopes() || buildContext.rootDependenciesDirty();
-	}
+	function routedInteractionNeedsBuild():Bool return buildContext.hasPendingComponentScopes();
 
-	function settleStructure(next:RenderNode, deferUnmount:Bool = false):RenderNode {
-		buildContext.flushRenderScopes(next, true);
-		next = buildContext.currentRoot(next);
-		buildContext.flushRenderScopes(next, deferUnmount);
-		if (!deferUnmount && (verifyRetentionEvery > 0 || buildContext.checkComponentRoots))
+	/** Runs the pending components, the root's among them; the scopes the others detach are settled after the comparison. */
+	function settleStructure(next:RenderNode):RenderNode {
+		buildContext.flushComponentScopes(next, true);
+		next = buildContext.frameTree();
+		// A run of the root may leave out any scope: settle them all, as the comparison names only what it met.
+		buildContext.flushComponentScopes(next, !buildContext.frameRootRan);
+		if (buildContext.frameRootRan && (verifyRetentionEvery > 0 || buildContext.checkComponentRoots))
 			buildContext.verifyComponentRoots();
-		return next;
+		return buildContext.frameTree();
 	}
 
-	/** Builds depend on the states they read; custom paint reads them as it paints, so a changed node with a painter repaints. */
-	function queueInteractionPaint():Void {
-		submitted.interactionPaintNodes.truncate(0);
-		for (change in interactionStates.changes()) {
-			var node = submitted.nodesById.get(change.id);
-			if (node != null && node.hasPaintHandler()) submitted.interactionPaintNodes.push(node);
-		}
+	/**
+	 * Moves the paint revision of each submitted node whose painter read a value that changed, so its list is painted again
+	 * and the layout session hears of it. Returns how many there were.
+	 */
+	function invalidateStalePaint():Int {
+		var cache = customPaint;
+		if (cache == null || !cache.hasStale()) return 0;
+		var count = 0;
+		cache.takeStale(nodeId -> {
+			var node = submitted.nodesById.get(nodeId);
+			if (node != null && node.hasPaintHandler()) {
+				node.invalidatePaint();
+				count++;
+			}
+		});
+		return count;
 	}
 
 	function canReuseSubmittedFrame(frame:LayoutFrame):Bool {
-		return sameSubmittedInputs(frame) && dirtyFlagsWithoutRootReads() == UiDirtyFlag.None
-			&& !buildContext.rootDependenciesDirty();
+		return sameSubmittedInputs(frame) && dirtyFlags == UiDirtyFlag.None;
 	}
 
 	/** Whether input or state changed something the next frame must show. */
@@ -1499,19 +1509,8 @@ class UiContext implements Disposable {
 	public var dirtyFlags(get, never):UiDirtyFlag;
 
 	function get_dirtyFlags():UiDirtyFlag {
-		var result = dirtyFlagsWithoutRootReads();
-		// Retained dependencies are validated against their tracked source versions.
-		if (buildContext.rootDependenciesDirty()) result |= UiDirtyFlag.NeedsBuild
-			| UiDirtyFlag.NeedsStyle | UiDirtyFlag.NeedsTextLayout | UiDirtyFlag.NeedsLayout
-			| UiDirtyFlag.NeedsPaint | UiDirtyFlag.NeedsComposite | UiDirtyFlag.NeedsSemantics
-			| UiDirtyFlag.NeedsHitGeometry;
-		return result;
-	}
-
-	/** Dirty categories other than dependency validation, which can run model getters. */
-	function dirtyFlagsWithoutRootReads():UiDirtyFlag {
 		var result = UiDirtyFlag.empty();
-		if (buildContext.hasPendingRenderScopes()) result |= UiDirtyFlag.NeedsBuild
+		if (buildContext.hasPendingComponentScopes()) result |= UiDirtyFlag.NeedsBuild
 			| UiDirtyFlag.NeedsLayout | UiDirtyFlag.NeedsPaint | UiDirtyFlag.NeedsSemantics
 			| UiDirtyFlag.NeedsHitGeometry;
 		if (interactionStates.revision != submitted.interactionRevision) result |= UiDirtyFlag.NeedsStyle
@@ -1523,6 +1522,8 @@ class UiContext implements Disposable {
 			| UiDirtyFlag.NeedsPaint | UiDirtyFlag.NeedsComposite | UiDirtyFlag.NeedsSemantics
 			| UiDirtyFlag.NeedsHitGeometry;
 		if (animations.needsFrame) result |= UiDirtyFlag.NeedsComposite;
+		var cache = customPaint;
+		if (cache != null && cache.hasStale()) result |= UiDirtyFlag.NeedsPaint;
 		if (buildContext.layoutRequestRevision != submitted.layoutRequestRevision) result |= UiDirtyFlag.NeedsLayout
 			| UiDirtyFlag.NeedsComposite | UiDirtyFlag.NeedsHitGeometry;
 		if (buildContext.retainedEditRevision != submitted.retainedEditRevision) result |= UiDirtyFlag.NeedsStyle
@@ -1535,7 +1536,12 @@ class UiContext implements Disposable {
 	}
 
 	function set_inspectionHighlight(value:Int):Int {
-		if (value != inspectionHighlight) submitted.forRoot = false;
+		if (value != inspectionHighlight) {
+			submitted.forRoot = false;
+			// The overlay reads the highlighted id as it paints, untracked.
+			var overlay = submitted.inspectionNode;
+			if (overlay != null) overlay.invalidatePaint();
+		}
 		if (value > 0) inspectionOverlayHook = appendInspectionOverlay;
 		return inspectionHighlight = value;
 	}
@@ -1550,15 +1556,15 @@ class UiContext implements Disposable {
 			zIndex = 32767,
 			clipToParent = false
 		};
-		var id = buildContext.withScope(new haxeon.ui.core.Key("__devtools_inspection"),
+		var id = buildContext.withSlot(new haxeon.ui.core.Key("__devtools_inspection"),
 			() -> buildContext.id("overlay"));
-		var node = new RenderNode(id, haxeon.ui.LayoutNode.LayoutVisualKind.Custom, style);
+		var node = new RenderNode(id, haxeon.ui.core.RenderNode.LayoutVisualKind.Custom, style);
 		node.setStyleIdentity(new StyleIdentity(DevtoolsOverlayType));
 		node.hitTestSelf = false;
 		node.onPaint((canvas, geometry) -> {
 			var currentRoot = root;
 			if (inspectionHighlight <= 0 || currentRoot == null) return;
-			var inspected = currentRoot.find(new WidgetId(inspectionHighlight));
+			var inspected = currentRoot.find(new NodeId(inspectionHighlight));
 			if (inspected == null || !inspected.isDrawn()) return;
 			var bounds = inspected.clippedViewportBounds();
 			var x = bounds.x - geometry.x, y = bounds.y - geometry.y;
@@ -1586,7 +1592,7 @@ class UiContext implements Disposable {
 	 * The node `id` of the most recently submitted tree, as `inspect` records it, or null. Its style details are left
 	 * empty unless asked for with `styleDetails`, as in `inspect`.
 	 */
-	public function inspectNode(id:WidgetId, styleDetails:Bool = false):Null<UiNodeSnapshot> {
+	public function inspectNode(id:NodeId, styleDetails:Bool = false):Null<UiNodeSnapshot> {
 		ensureLive();
 		var node = submitted.nodesById.get(id.value);
 		var currentRoot = root;
@@ -1769,7 +1775,7 @@ class UiContext implements Disposable {
 		try {
 			var window:WindowHandle = cast decorationWindow;
 			NativeKit.nk_window_set_decoration_regions_checked(window, []);
-		} catch (_:Dynamic) {
+		} catch (_:Exception) {
 			// Context disposal must remain best-effort if the host already destroyed the window.
 		}
 	}
@@ -1781,7 +1787,7 @@ class UiContext implements Disposable {
 		return decorationAvailable;
 	}
 
-	function dispatchFocusChange(previous:Null<WidgetId>, next:Null<WidgetId>):Void {
+	function dispatchFocusChange(previous:Null<NodeId>, next:Null<NodeId>):Void {
 		if (previous == null ? next == null : (next != null && previous.equals(next))) return;
 		if (previous != null) events.focusEvent(previous, UiEventKind.Blur);
 		if (next != null) events.focusEvent(next, UiEventKind.Focus);
@@ -1789,7 +1795,7 @@ class UiContext implements Disposable {
 	}
 
 	function ensureLive():Void {
-		if (disposed) throw "UI context has been disposed";
+		if (disposed) throw new Exception("UI context has been disposed");
 	}
 
 	static function enabledAlongPath(node:RenderNode):Bool {
@@ -1801,4 +1807,22 @@ class UiContext implements Disposable {
 		}
 		return true;
 	}
+}
+
+/**
+ * The frame's root component: its body builds the view `submit` was given, so what that reads and builds are a
+ * component's subscriptions and body, run again like any other.
+ */
+private struct RootView implements Component implements Equatable {
+	final submitting:Void->View;
+
+	public function new(@:escaping submitting:Void->View) this.submitting = submitting;
+
+	public function kind():StyleType return ThemeRules.RootType;
+
+	/** Always: a context has one, built again only when what its body read changes. */
+	public function equals(other:RootView):Bool
+		return true;
+
+	public function body(context:BuildContext):ViewRoot return submitting().build(context);
 }

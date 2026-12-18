@@ -21,8 +21,8 @@ class EventDispatcher {
 	var commandContext:Null<CommandContext>;
 	var hoverPaths:Map<Int, Array<RenderNode>>;
 	final pointerLocations:Array<PointerLocation>;
-	final pressedIds:Map<Int, WidgetId>;
-	final capturedIds:Map<Int, WidgetId>;
+	final pressedIds:Map<Int, NodeId>;
+	final capturedIds:Map<Int, NodeId>;
 	final nativeCapturedIds:Map<Int, Bool>;
 	final pressedButtons:Map<Int, Int>;
 	final suppressedClicks:Map<Int, Bool>;
@@ -98,7 +98,7 @@ class EventDispatcher {
 		hitTestProvider = null;
 	}
 
-	inline function findNode(id:WidgetId):Null<RenderNode>
+	inline function findNode(id:NodeId):Null<RenderNode>
 		return nodesById != null ? nodesById.get(id.value) : (root == null ? null : root.find(id));
 
 	internal function setRoot(root:Null<RenderNode>, ?nodesById:IntNodeMap<RenderNode>):Void {
@@ -144,7 +144,7 @@ class EventDispatcher {
 			y:Float,
 			modifiers:UiModifier = UiModifier.empty(),
 			pointerId:Int = 0,
-			data:Dynamic = null):Void {
+			data:Null<UiEventData> = null):Void {
 		rememberPointer(pointerId, x, y);
 		var path = hitPath(x, y);
 		var targetPath = capturedPath(pointerId);
@@ -178,7 +178,7 @@ class EventDispatcher {
 			button:Int,
 			modifiers:UiModifier = UiModifier.empty(),
 			pointerId:Int = 0,
-			data:Dynamic = null,
+			data:Null<UiEventData> = null,
 			timestamp:Float = -1.0):Void {
 		if (capturedIds.exists(pointerId)) pointerCancel(pointerId, x, y, modifiers, data);
 		// Suppression belongs to one press/release sequence, never a later one.
@@ -224,7 +224,7 @@ class EventDispatcher {
 			button:Int,
 			modifiers:UiModifier,
 			pointerId:Int,
-			data:Dynamic,
+			data:Null<UiEventData>,
 			timestamp:Float):Void {
 		var currentRoot = root;
 		if (currentRoot == null) return;
@@ -266,7 +266,7 @@ class EventDispatcher {
 			button:Int,
 			modifiers:UiModifier = UiModifier.empty(),
 			pointerId:Int = 0,
-			data:Dynamic = null):Void {
+			data:Null<UiEventData> = null):Void {
 		var probe = pointerUpProbe;
 		var stageStarted = probe == null ? 0.0 : PlatformClock.now();
 		rememberPointer(pointerId, x, y);
@@ -323,7 +323,7 @@ class EventDispatcher {
 			x:Float,
 			y:Float,
 			modifiers:UiModifier = UiModifier.empty(),
-			data:Dynamic = null):Void {
+			data:Null<UiEventData> = null):Void {
 		var path = capturedPath(pointerId);
 		var pressedP = pressedPath(pointerId);
 		if (path.length == 0) path = pressedP;
@@ -361,7 +361,8 @@ class EventDispatcher {
 			modifiers));
 	}
 
-	internal function key(kind:String, key:UiKey, modifiers:UiModifier = UiModifier.empty(), scancode:Int = 0):Bool {
+	internal function key(kind:UiEventKind, key:UiKey, modifiers:UiModifier = UiModifier.empty(),
+			scancode:Int = 0):Bool {
 		var node = focus.focusedNode();
 		if (node == null) {
 			if (kind == UiEventKind.KeyDown || kind == UiEventKind.KeyRepeat) {
@@ -420,7 +421,7 @@ class EventDispatcher {
 	}
 
 	/** Cancels a pointer drag when the focused widget explicitly requests it. */
-	function cancelCapturedPointerFor(id:WidgetId):Bool {
+	function cancelCapturedPointerFor(id:NodeId):Bool {
 		if (id == null) return false;
 		var active:Array<Int> = [];
 		for (pointerId in capturedIds.keys()) {
@@ -459,7 +460,7 @@ class EventDispatcher {
 		return lastCommandResult.succeeded;
 	}
 
-	internal function text(kind:String, text:Null<String>, data:Dynamic = null):Void {
+	internal function text(kind:UiEventKind, text:Null<String>, data:Null<UiEventData> = null):Void {
 		var node = focus.focusedNode();
 		if (node == null) return;
 		var path = HitTest.pathTo(node);
@@ -470,12 +471,12 @@ class EventDispatcher {
 	}
 
 	/** Dispatches a platform semantic action from its addressed node through capture and bubble. */
-	public function targetEvent(kind:String,
-			id:WidgetId,
+	public function targetEvent(kind:UiEventKind,
+			id:NodeId,
 			text:Null<String> = null,
 			deltaX:Float = 0.0,
 			deltaY:Float = 0.0,
-			data:Dynamic = null):Bool {
+			data:Null<UiEventData> = null):Bool {
 		if (root == null || id == null) return false;
 		var path = HitTest.pathTo(root.find(id));
 		if (path.length == 0) return false;
@@ -536,7 +537,7 @@ class EventDispatcher {
 		for (pointerId in hovering) clearPointer(pointerId);
 	}
 
-	internal function focusEvent(id:WidgetId, kind:String):Void {
+	internal function focusEvent(id:NodeId, kind:UiEventKind):Void {
 		var node = focus.eligibleNode(id);
 		if (node == null) node = findNode(id);
 		if (node == null) return;
@@ -545,19 +546,19 @@ class EventDispatcher {
 	}
 
 	/** Returns the deepest node currently under a pointer, if any. */
-	public function hoveredId(pointerId:Int = 0):Null<WidgetId> {
+	public function hoveredId(pointerId:Int = 0):Null<NodeId> {
 		var path = hoverPaths.get(pointerId);
 		return path == null || path.length == 0 ? null : path[path.length - 1].id;
 	}
 
 	/** Returns the deepest node pressed by a pointer, if any. */
-	public function pressedId(pointerId:Int = 0):Null<WidgetId> return pressedIds.get(pointerId);
+	public function pressedId(pointerId:Int = 0):Null<NodeId> return pressedIds.get(pointerId);
 
 	/**
 	 * Whether the widget `id` has captured the pointer `pointerId`: it gets the pointer's events wherever the pointer
 	 * goes, until it releases it.
 	 */
-	public function hasPointerCapture(id:WidgetId, pointerId:Int = 0):Bool {
+	public function hasPointerCapture(id:NodeId, pointerId:Int = 0):Bool {
 		var captured = capturedIds.get(pointerId);
 		return captured != null && id != null && captured.equals(id);
 	}
@@ -640,7 +641,7 @@ class EventDispatcher {
 	}
 
 	/** Skip constructing a routed event and path snapshot only when no node can observe it. */
-	static function pathHasHandler(path:Array<RenderNode>, last:Int, kind:String):Bool {
+	static function pathHasHandler(path:Array<RenderNode>, last:Int, kind:UiEventKind):Bool {
 		for (index in 0...(last + 1)) if (path[index].hasEventHandler(kind, index == last)) return true;
 		return false;
 	}
@@ -673,7 +674,7 @@ class EventDispatcher {
 			event.pointerNativeCaptureRequested);
 	}
 
-	function setPointerCapture(pointerId:Int, id:WidgetId, requestNativeCapture:Bool):Void {
+	function setPointerCapture(pointerId:Int, id:NodeId, requestNativeCapture:Bool):Void {
 		var previous = capturedIds.get(pointerId);
 		capturedIds.set(pointerId, id);
 		if (requestNativeCapture) nativeCapturedIds.set(pointerId, true);
@@ -683,7 +684,7 @@ class EventDispatcher {
 			notifyCaptureDisplaced(pointerId, previous);
 	}
 
-	function notifyCaptureDisplaced(pointerId:Int, previous:WidgetId):Void {
+	function notifyCaptureDisplaced(pointerId:Int, previous:NodeId):Void {
 		if (root == null) return;
 		var node = root.find(previous);
 		if (node == null) return;
@@ -750,7 +751,7 @@ class EventDispatcher {
 		pointerLocations.pop();
 	}
 
-	function changeFocus(id:WidgetId):Bool {
+	function changeFocus(id:NodeId):Bool {
 		var previous = focus.focusedId;
 		if (previous != null && previous.equals(id)) return true;
 		if (!focus.focus(id)) return false;
@@ -765,7 +766,7 @@ class EventDispatcher {
 		return next != null;
 	}
 
-	function notifyFocusChange(previous:Null<WidgetId>, next:Null<WidgetId>):Void {
+	function notifyFocusChange(previous:Null<NodeId>, next:Null<NodeId>):Void {
 		if (previous != null && (next == null || !previous.equals(next))) focusEvent(previous, UiEventKind.Blur);
 		if (next != null && (previous == null || !previous.equals(next))) focusEvent(next, UiEventKind.Focus);
 	}
@@ -791,7 +792,7 @@ class EventDispatcher {
 		node.invoke(event);
 	}
 
-	function updateDirectState(node:RenderNode, kind:String):Void {
+	function updateDirectState(node:RenderNode, kind:UiEventKind):Void {
 		if (kind == UiEventKind.Focus) setState(node, StyleState.Focused, true);
 		else if (kind == UiEventKind.Blur || kind == UiEventKind.FocusLost) setState(node, StyleState.Focused, false);
 	}
@@ -810,11 +811,11 @@ class EventDispatcher {
 			// Old paths can refer to a replaced body. Its authored flags stay local;
 			// input flags belong to the logical identity shared by both physical instances.
 			var oldFlags = node.states.remove(InteractionStateStore.Routed) | input;
-			if (oldFlags != node.states) node.routeStates(oldFlags);
+			if (oldFlags != node.states) node.states = oldFlags;
 			node = current;
 		}
 		var next = node.states.remove(InteractionStateStore.Routed) | input;
-		if (next != node.states) node.routeStates(next);
+		if (next != node.states) node.states = next;
 		// A cached body may already carry this flag even though the input store does not.
 		interactionStates.set(node.id, input);
 	}

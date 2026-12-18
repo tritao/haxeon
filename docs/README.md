@@ -31,10 +31,15 @@ Haxeon and the C and C++ toolchain:
 
 1. [Your first app](guides/01-first-app.md): create, run and change an app, then build it for shipping.
 2. [Live editing](guides/02-live-editing.md): what an edit to a running app can change, and how its state carries across.
+3. [UI basics](guides/03-ui-basics.md): build a task list with forms and navigation.
+4. [Calling a C or C++ library](guides/04-calling-c-and-cpp.md): import headers and link a native library.
+5. [Shipping](guides/05-shipping.md): package desktop, Android and web apps.
+6. [GPU basics](guides/06-gpu-basics.md): draw, run a compute shader and integrate with the UI.
 
 ## Reference
 
 See the [Reference index](reference/README.md) for language features, tools, libraries, targets and interop.
+For Haxe 4 developers and coding agents, the [Haxeon skill](../skills/haxeon/SKILL.md) collects the idioms and traps that differ from Haxe.
 
 ## Internals
 
@@ -93,6 +98,7 @@ Compiler (ADR 0003 and its follow-ups):
 - [WARM_REBUILD_REUSE.md](design/WARM_REBUILD_REUSE.md): reusing work across warm builds.
 - [IR_PASS_INVENTORY.md](design/IR_PASS_INVENTORY.md): the IR passes and the proposed pass interface.
 - [REACHABILITY_WALK.md](design/REACHABILITY_WALK.md): the type-aware reachability walk and prune.
+- [REACHABILITY_REUSE.md](design/REACHABILITY_REUSE.md): how a session keeps its reachability walks across edits.
 - [LIVE_PRUNING.md](design/LIVE_PRUNING.md): live builds pruned like one-shot builds, with incremental reachability.
 - [ENUM_PASS_PHASE_ORDER.md](design/ENUM_PASS_PHASE_ORDER.md): enum lowering order.
 - [DYNAMIC_SITE_BOUNDARIES.md](design/DYNAMIC_SITE_BOUNDARIES.md): typed dynamic sites.

@@ -20,15 +20,15 @@ class CredentialsSmoke {
 			stored = true;
 			read = Credentials.get(service, account).unwrap();
 			if (read == null || read.length != secret.length)
-				throw "credential round trip returned the wrong size";
+				throw new Exception("credential round trip returned the wrong size");
 			for (index in 0...secret.length)
 				if (read.get(index) != secret.get(index))
-					throw "credential round trip changed the stored bytes";
+					throw new Exception("credential round trip changed the stored bytes");
 			Credentials.delete(service, account).unwrap();
 			stored = false;
 			if (Credentials.get(service, account).unwrap() != null)
-				throw "deleted credential remained available";
-		} catch (error:Dynamic) {
+				throw new Exception("deleted credential remained available");
+		} catch (error:Exception) {
 			cleanup(service, account, stored, secret, read);
 			throw error;
 		}
@@ -39,7 +39,7 @@ class CredentialsSmoke {
 		try {
 			if (stored)
 				_ = Credentials.delete(service, account);
-		} catch (error:Dynamic) {
+		} catch (error:Exception) {
 			wipe(secret);
 			wipe(read);
 			throw error;

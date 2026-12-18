@@ -1,10 +1,10 @@
+import haxeon.ui.core.NodeId;
 import haxeon.ui.core.StateStore;
-import haxeon.ui.core.WidgetId;
 import std.test.Expect;
 
 @:test function stateStoreLifecycle():Void {
 	var store = new StateStore();
-	var a = new WidgetId(1), b = new WidgetId(2), c = new WidgetId(3), added = new WidgetId(4);
+	var a = new NodeId(1), b = new NodeId(2), c = new NodeId(3), added = new NodeId(4);
 	var countA = 0, countB = 0, countC = 0, countAdded = 0;
 	store.initialize(a, 0);
 	store.initialize(b, 0);
@@ -37,12 +37,12 @@ import std.test.Expect;
 	store.initialize(b, 0);
 	store.onUnmount(a, () -> {
 		countA++;
-		throw "expected";
+		throw new Exception("expected");
 	});
 	store.onUnmount(b, () -> countB++);
 	var failed = false;
 	store.beginFrame();
-	try store.endFrame() catch (_:Dynamic) failed = true;
+	try store.endFrame() catch (_:Exception) failed = true;
 	if (!failed || store.contains(a) || store.contains(b) || countA != 3 || countB != 2) return Expect.fail("check 5");
 	store.initialize(a, 0);
 	store.initialize(b, 0);

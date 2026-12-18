@@ -45,9 +45,8 @@ class IrLiveness {
 			default: Unreached;
 		});
 
-	/** The liveness of the function `name` in `walk`. */
-	public static function of(walk:IrWalkResult, name:String):IrLivenessState {
-		var sym = compiler.core.Symbol.SymbolTable.intern(name);
+	/** The liveness in `walk` of the function whose name is `sym`. */
+	static function of(walk:IrWalkResult, sym:compiler.core.Symbol.SymbolId):IrLivenessState {
 		return walk.reached.exists(sym) ? Reached : walk.declarationOnly.exists(sym) ? DeclarationOnly : Unreached;
 	}
 
@@ -114,7 +113,10 @@ class IrLiveness {
 		var made:Array<String> = [], now:Array<Int> = [];
 		now.resize(count);
 		for (index in 0...count) {
-			var fn = functions[index], id = fn.symbol.functionKey(), state = of(walk, fn.name), before = kind.kept(id);
+			var fn = functions[index],
+				id = fn.symbol.functionKey(),
+				state = of(walk, fn.symbol.symbolId()),
+				before = kind.kept(id);
 			now[index] = id;
 			var known = sameKeys || (previous == null ? before != null : previous.exists(id));
 			if (!known || before == null || before != state)

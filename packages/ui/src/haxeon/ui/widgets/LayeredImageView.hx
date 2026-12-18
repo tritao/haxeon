@@ -3,7 +3,6 @@ import haxeon.ui.core.ViewRoot;
 
 import haxeon.ui.Canvas;
 import haxeon.ui.Image;
-import haxeon.ui.LayoutNode;
 import haxeon.ui.LayoutStyle;
 import haxeon.ui.Rect;
 import haxeon.ui.ResolvedLayoutItem;
@@ -36,7 +35,8 @@ class ImageLayer {
 	/** A layer drawing `image` over the given fraction of the view. */
 	public function new(image:Image, x:Float, y:Float, width:Float, height:Float, opacity:Float = 1.0) {
 		if (image == null || image.isDisposed() || x < 0.0 || y < 0.0 || width <= 0.0 || height <= 0.0 || opacity < 0.0
-			|| opacity > 1.0) throw "Image layers require a live image, positive normalized bounds, and valid opacity";
+			|| opacity > 1.0)
+			throw new Exception("Image layers require a live image, positive normalized bounds, and valid opacity");
 		this.image = image;
 		this.x = x;
 		this.y = y;
@@ -48,8 +48,8 @@ class ImageLayer {
 
 /** Accessible retained composition of multiple image layers. */
 class LayeredImageView implements View {
-	/** Identifies the view among its siblings, so its state survives rebuilds: required, and never empty. */
-	public final key:String;
+	static final SlotKey = new haxeon.ui.core.Key("layered-image-view");
+
 
 	/** The layers, bottom first. */
 	public final layers:Array<ImageLayer>;
@@ -61,18 +61,17 @@ class LayeredImageView implements View {
 	public final style:LayoutStyle;
 
 	/** A view drawing `layers` one over another. */
-	public function new(key:String, layers:Array<ImageLayer>, ?label:String, ?style:LayoutStyle) {
-		if (key == null || key.isEmpty()
-			|| layers == null
-			|| layers.length == 0) throw "Layered image views require a stable key and at least one layer";
-		this.key = key;
+	public function new(layers:Array<ImageLayer>, ?label:String, ?style:LayoutStyle) {
+		if (layers == null
+			|| layers.length == 0)
+			throw new Exception("Layered image views require at least one layer");
 		this.layers = layers.copy();
 		this.label = label;
 		this.style = style ?? new LayoutStyle();
 	}
 
-	public function body(context:BuildContext):ViewRoot {
-		return context.withScope(new Key(key), () -> {
+	public function build(context:BuildContext):ViewRoot {
+		return context.withSlot(SlotKey, () -> {
 			var node = context.createNode(context.rootId("layered-image"), LayoutVisualKind.Custom, style);
 			if (label != null) node.semantics = new Semantics(AccessibilityRole.Image, label);
 			node.onPaint((canvas:Canvas, geometry:ResolvedLayoutItem) -> {

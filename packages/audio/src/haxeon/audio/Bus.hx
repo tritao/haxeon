@@ -271,11 +271,11 @@ class Bus implements Disposable {
 	public function dispose():Void {
 		if (disposed)
 			return;
-		var failure:Dynamic = null;
+		var failure:Null<Exception> = null;
 		for (send in sends) {
 			try {
 				send.dispose();
-			} catch (error:Dynamic) {
+			} catch (error:Exception) {
 				if (failure == null)
 					failure = error;
 			}
@@ -284,7 +284,7 @@ class Bus implements Disposable {
 		for (effect in effects) {
 			try {
 				effect.dispose();
-			} catch (error:Dynamic) {
+			} catch (error:Exception) {
 				if (failure == null)
 					failure = error;
 			}

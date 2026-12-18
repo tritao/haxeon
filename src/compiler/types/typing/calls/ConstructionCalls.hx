@@ -368,10 +368,8 @@ class ConstructionCalls {
 			table = session.types;
 		if (table != null)
 			table.alias(normalized, constructor);
-		var typedArguments = inferred != null ? inferred.arguments : [
-			for (index in 0...arguments.length)
-				bodyTyper.typeArgumentId(arguments, index, scope)
-		],
+		var typedArguments = inferred != null ? inferred.arguments : typeAbstractConstructorArgumentsId(constructor,
+			constructorName, arguments, substitutions, span, scope),
 			constructedId:TypedExprId;
 		try {
 			constructedId = genericInstantiation.specializeId(constructorName, normalized, typedArguments, span, scope,
@@ -381,6 +379,28 @@ class ConstructionCalls {
 		}
 		return session.representation.boundaryCastId(b, bodyTyper.coerceId(constructedId, representation,
 			'abstract constructor "$constructorName"', DiagnosticCode.TYPE_CONSTRAINT), valueType);
+	}
+
+	/**
+	 * The arguments of a call of an abstract's constructor, which is not generic or has its type arguments written, as a
+	 * function's are: named ones in their parameters' places, a parameter skipped before a named one its default, and each
+	 * typed with its parameter's type expected, so a lambda learns its parameters' types.
+	 */
+	function typeAbstractConstructorArgumentsId(constructor:AstFunction, constructorName:String, arguments:AstExprList,
+			substitutions:Map<String, CompilerType>, span:SourceSpan, scope:Scope):Array<TypedExprId> {
+		var bound = NamedArguments.bind(constructor.arguments, arguments, 0, constructorName),
+			expected = bodyTyper.argumentTypesOf(constructor, substitutions),
+			typed:Array<TypedExprId> = [];
+		for (index in 0...bound.length) {
+			var parameterType = index < expected.length && bound.kind(index) != KSpread ? expected[index] : null;
+			if (NamedArguments.isDefault(bound, index)) {
+				var parameter = constructor.arguments[index];
+				typed.push(parameter.defaultValue != null ? bodyTyper.typeDefaultExpressionId(parameter,
+					expected[index], constructorName) : bodyTyper.activeBuilder.emitNullLiteral(TNull, span));
+			} else
+				typed.push(bodyTyper.typeArgumentId(bound, index, scope, parameterType));
+		}
+		return typed;
 	}
 
 	function inferAbstractConstructionId(decl:compiler.syntax.Ast.AstAbstract, constructor:AstFunction,

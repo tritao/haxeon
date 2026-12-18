@@ -591,22 +591,42 @@ class IrValueAndArrayLowering {
 		return builder.load(resultLocal, Bool);
 	}
 
-	static function lowerObservableFieldReadValue(gen:IrGenerator, receiverValue:IrValue, field:String, fieldBit:Int,
-			resultType:IrType,
-			builder:IrBuilder, localTypes:IrLocalTypes):IrValue {
+	/**
+	 * The generic class an Observable field's owner is reached through when the receiver is a `Dyn` of one whose type
+	 * arguments are erased (`IrGenerator.isErasedGenericOwner`): its fields and methods are then reached through the erased
+	 * operations, which dispatch to the physical class. Null when the receiver is the object itself.
+	 */
+	static function erasedObservableOwner(gen:IrGenerator, receiver:IrValue, ownerType:CompilerType):Null<CompilerType>
+		return receiver.type.match(Dyn) && gen.isErasedGenericOwner(ownerType) ? ownerType : null;
+
+	static function observableOwnerGet(gen:IrGenerator, builder:IrBuilder, owner:IrValue, erased:Null<CompilerType>,
+			field:String, type:IrType):IrValue
+		return erased == null ? builder.fieldGet(owner, field, type) : builder.call(gen.erasedOwnerOperation(erased,
+			"get", field), [owner], type);
+
+	static function lowerObservableFieldReadValue(gen:IrGenerator, receiverValue:IrValue, ownerType:CompilerType,
+			field:String, fieldBit:Int, resultType:IrType, builder:IrBuilder, localTypes:IrLocalTypes):IrValue {
 		var serial = gen.scratch.observableAccessSerial++,
-			receiverLocal = new TypedLocal('$' + 'observable-read-owner:$serial');
+			receiverLocal = new TypedLocal('$' + 'observable-read-owner:$serial'),
+			erased = erasedObservableOwner(gen, receiverValue, ownerType);
 		localTypes.set(receiverLocal, receiverValue.type);
 		builder.store(receiverLocal, receiverValue);
 		var trackingBlock = builder.createBlock(),
 			readBlock = builder.createBlock();
 		builder.branch(builder.call(StdlibNames.IS_TRACKING, [], Bool), trackingBlock, readBlock);
 		builder.select(trackingBlock);
-		builder.methodCall(builder.load(receiverLocal, receiverValue.type), ObservableReadMethod,
-			[builder.constInt(fieldBit)], Void);
+		if (erased == null)
+			builder.methodCall(builder.load(receiverLocal, receiverValue.type), ObservableReadMethod,
+				[builder.constInt(fieldBit)], Void);
+		else
+			builder.call(gen.erasedOwnerOperation(erased, "call", ObservableReadMethod), [
+				builder.load(receiverLocal, receiverValue.type),
+				builder.constInt(fieldBit)
+			], Void);
 		builder.jump(readBlock);
 		builder.select(readBlock);
-		return builder.fieldGet(builder.load(receiverLocal, receiverValue.type), field, resultType);
+		return observableOwnerGet(gen, builder, builder.load(receiverLocal, receiverValue.type), erased, field,
+			resultType);
 	}
 
 	static function observableFieldChanged(gen:IrGenerator, type:CompilerType, before:IrValue, after:IrValue,
@@ -643,11 +663,11 @@ class IrValueAndArrayLowering {
 		};
 	}
 
-	static function lowerObservableFieldWrite(gen:IrGenerator, receiver:IrValue, field:String, fieldBit:Int,
-			fieldType:CompilerType,
-			before:IrValue, after:IrValue,
-			builder:IrBuilder, localTypes:IrLocalTypes):IrValue {
-		var serial = gen.scratch.observableAccessSerial++,
+	static function lowerObservableFieldWrite(gen:IrGenerator, receiver:IrValue, ownerType:CompilerType, field:String,
+			fieldBit:Int, fieldType:CompilerType, before:IrValue, after:IrValue, builder:IrBuilder,
+			localTypes:IrLocalTypes):IrValue {
+		var erased = erasedObservableOwner(gen, receiver, ownerType),
+			serial = gen.scratch.observableAccessSerial++,
 			receiverLocal = new TypedLocal('$' + 'observable-write-owner:$serial'),
 			beforeLocal = new TypedLocal('$' + 'observable-write-before:$serial'),
 			afterLocal = new TypedLocal('$' + 'observable-write-after:$serial'),
@@ -669,7 +689,8 @@ class IrValueAndArrayLowering {
 			sourceLocal = new TypedLocal('$' + 'observable-write-source:$serial');
 		localTypes.set(sourceLocal, sourceType);
 		builder.store(sourceLocal,
-			builder.fieldGet(builder.load(receiverLocal, receiver.type), ObservableStateField, sourceType));
+			observableOwnerGet(gen, builder, builder.load(receiverLocal, receiver.type), erased, ObservableStateField,
+			sourceType));
 		var statusLocal = new TypedLocal('$' + 'observable-write-status:$serial');
 		localTypes.set(statusLocal, I32);
 		builder.store(statusLocal, builder.call(StdlibNames.OBSERVABLE_WRITE_STATUS, [
@@ -696,7 +717,13 @@ class IrValueAndArrayLowering {
 		builder.throwValue(builder.toDyn(builder.constString("Cannot write Observable field " + field
 			+ " inside a reactive tracking scope")));
 		builder.select(allowedBlock);
-		builder.fieldSet(builder.load(receiverLocal, receiver.type), field, builder.load(afterLocal, afterType));
+		if (erased == null)
+			builder.fieldSet(builder.load(receiverLocal, receiver.type), field, builder.load(afterLocal, afterType));
+		else
+			builder.call(gen.erasedOwnerOperation(erased, "set", field), [
+				builder.load(receiverLocal, receiver.type),
+				builder.load(afterLocal, afterType)
+			], Void);
 		var invalidateBlock = builder.createBlock();
 		builder.branch(builder.load(changedLocal, Bool), invalidateBlock, doneBlock);
 		builder.select(invalidateBlock);

@@ -1174,7 +1174,7 @@ class ExpressionTyper {
 			return typeRecordLayoutQueryId(recordName, kind, field, span);
 		if (kind == OffsetOf)
 			fail(DiagnosticCode.NATIVE_OR_CATCH, "offsetof requires a flat struct or native value record type", span);
-		var hxiType = try NativeLayout.fieldType(resolved) catch (_:Dynamic) {
+		var hxiType = try NativeLayout.fieldType(resolved) catch (_:haxe.Exception) {
 			fail(DiagnosticCode.NATIVE_OR_CATCH, 'Type "$resolved" has no fixed native ABI layout', span);
 			cast null;
 		}, layout = HxiAbi.forTarget(session.nativeAbiTarget).layout(hxiType);
@@ -2096,7 +2096,7 @@ class ExpressionTyper {
 		var nativeType:compiler.ffi.hxi.HxiModel.HxiType;
 		try {
 			nativeType = NativeLayout.fieldType(type);
-		} catch (_:Dynamic) {
+		} catch (_:haxe.Exception) {
 			return null;
 		}
 		var layout = HxiAbi.forTarget(session.nativeAbiTarget).layout(nativeType);

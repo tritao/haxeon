@@ -1,6 +1,6 @@
 # Tests
 
-A package keeps its tests in a project of their own, `tests/haxeon.toml` beside its manifest. A test is a function at the
+A package keeps its tests in a project of their own, `tests/haxeon.toml` or `tests/haxeon.json`. A test is a function at the
 top of a module there, marked `@:test`, that takes no arguments and answers nothing. `haxeon test` finds them and runs
 them, by module and in the order they are written.
 
@@ -50,7 +50,8 @@ or it throws; the next test runs either way.
 | `Expect.that(condition, message)` | `condition` to hold; `message` says what it means |
 | `Expect.equal(actual, expected)` | the two to be `==` (an `Equatable` value); a failure writes both |
 | `Expect.ok(result)`, `Expect.err(result)` | a `Result` to be `Ok` or `Err`, answering its value or error (null when not) |
-| `Expect.throws(action)` | `action` to throw, answering what it threw |
+| `Expect.throws(action)` | `action` to throw, returning the caught `Exception` or null if nothing was thrown |
+| `Expect.noAllocations(name, action)` | no allocation during `action`; on failure, writes `build/NAME-census.json`. On Wasm the action runs without measuring allocations |
 | `Expect.fail(message)` | nothing: it records a failure |
 
 A fixture is a function the test calls, and what must be released is a scoped `Disposable`: there are no setup or
@@ -67,7 +68,8 @@ A test still running after `--timeout` seconds (120 unless given) ends the run: 
 report names it and the process exits with 1.
 
 With `--target wasm32` or `--target wasm-gc` the tests are a Wasm module that Node runs with the shipped host
-(`node` must be on PATH). It has no file system, processes or native libraries: the packages' native code is not built,
+(`node` must be on PATH). [Files](FILES.md) use the module's in-memory filesystem, not the host's files.
+There are no child processes or native libraries: the packages' native code is not built,
 and calling a native function fails the test that called it. A test that needs any of them is left out of a Wasm build by
 conditional compilation:
 

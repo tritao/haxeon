@@ -49,6 +49,10 @@ defaults:
     # With pipefail, so a piped guard's status is the step's.
     shell: bash
 
+# The builds here test the compile server, which a build in a CI job otherwise does without (CompilerClient.serverMode).
+env:
+  HAXEON_COMPILER_SERVER: "1"
+
 jobs:
   perf-guard:
     name: perf guard

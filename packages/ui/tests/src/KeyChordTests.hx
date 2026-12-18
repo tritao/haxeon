@@ -3,12 +3,12 @@ import haxeon.ui.FontCollection;
 import haxeon.ui.LayoutAxis;
 import haxeon.ui.LayoutFrame;
 import haxeon.ui.LayoutStyle;
+import haxeon.ui.core.NodeId;
 import haxeon.ui.core.RenderNode;
 import haxeon.ui.core.UiContext;
 import haxeon.ui.core.UiEvent;
 import haxeon.ui.core.UiKey;
 import haxeon.ui.core.View;
-import haxeon.ui.core.WidgetId;
 import haxeon.ui.semantics.Semantics;
 import haxeon.ui.widgets.collections.TreeView;
 import haxeon.ui.widgets.text.Text;
@@ -41,7 +41,7 @@ class KeyChordTests {
 				&& node.semantics.label == key)
 				y = node.globalBounds().y + 12;
 		});
-		if (y < 0) throw 'Row $key is not visible';
+		if (y < 0) throw new Exception('Row $key is not visible');
 		return y;
 	}
 
@@ -60,7 +60,7 @@ class KeyChordTests {
 	static function selectAll(fonts:FontCollection, modifiers:UiModifier):String {
 		var ui = new UiContext(null, fonts);
 		var frame = new LayoutFrame(240.0, 60.0);
-		var field = new TextField("name", "abc");
+		var field = new TextField("abc");
 		var root = ui.submit(field, frame);
 		check(ui.focusWidget(root.id), "The field did not take focus");
 		ui.key(UiEventKind.KeyDown, UiKey.A, modifiers);
@@ -84,13 +84,14 @@ class KeyChordTests {
 		ui.buildContext.environment.reducedMotion = true;
 		var style = new LayoutStyle {width = LayoutAxis.fixed(240.0), height = LayoutAxis.fixed(120.0)};
 		var items = new ChordItems();
-		var tree = new TreeView("items", items, style);
+		var expansion = new TreeController();
+		var tree = new TreeView(items, style, treeController: expansion);
 		var frame = new LayoutFrame(240.0, 120.0);
 		var root = ui.submit(tree, frame);
 		var activated:Array<String> = [];
 		var consume = true;
 		function enterOn(key:String):Void {
-			var id:Null<WidgetId> = null;
+			var id:Null<NodeId> = null;
 			root.walk(node -> {
 				var s = node.semantics;
 				if (s != null && s.role == AccessibilityRole.TreeItem && s.label == key) id = node.id;
@@ -101,21 +102,22 @@ class KeyChordTests {
 			root = ui.submit(tree, frame);
 		}
 		enterOn("item-0");
-		check(tree.isExpanded("item-0"), "Enter without a handler no longer toggles a branch");
-		tree.setExpanded("item-0", false);
-		tree = new TreeView("items", items, style, onActivate: (key, _) -> {
+		check(expansion.isExpanded("item-0"), "Enter without a handler no longer toggles a branch");
+		expansion.setExpanded("item-0", false);
+		tree = new TreeView(items, style, onActivate: (key, _) -> {
 			activated.push(key);
 			return consume;
-		});
+		}, treeController: expansion);
 		root = ui.submit(tree, frame);
 		enterOn("item-0");
-		check(activated.join(",") == "item-0" && !tree.isExpanded("item-0"),
+		check(activated.join(",") == "item-0" && !expansion.isExpanded("item-0"),
 			"Enter did not activate, or still toggled: " + activated.join(","));
 		enterOn("item-1");
 		check(activated.join(",") == "item-0,item-1", "Enter did not activate a leaf");
 		consume = false;
 		enterOn("item-0");
-		check(activated.length == 3 && tree.isExpanded("item-0"), "A declining handler did not fall back to toggling");
+		check(activated.length == 3 && expansion.isExpanded("item-0"),
+			"A declining handler did not fall back to toggling");
 		ui.dispose();
 		fonts.dispose();
 		runtime.dispose();

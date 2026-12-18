@@ -30,6 +30,10 @@ defaults:
   run:
     shell: bash
 
+# The builds here test the compile server, which a build in a CI job otherwise does without (CompilerClient.serverMode).
+env:
+  HAXEON_COMPILER_SERVER: "1"
+
 jobs:
   runtime-speed:
     runs-on: ubuntu-24.04

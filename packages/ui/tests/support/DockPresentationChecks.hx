@@ -22,7 +22,7 @@ class DockPresentationChecks {
 		for (id in ["nav", "main", "right"]) model.register(new DockPanelDescriptor(id, id));
 		// The workspace is described again for each set of panels it hides.
 		function view(hiddenPanels:Array<String>):DockWorkspace
-			return new DockWorkspace("presentation-test", model, [
+			return new DockWorkspace(model, [
 				new DockPanelContent("nav", _ -> new Text("NAV CONTENT")),
 				new DockPanelContent("main", _ -> new Text("MAIN CONTENT")),
 				new DockPanelContent("right", _ -> new Text("RIGHT CONTENT"))
@@ -40,7 +40,7 @@ class DockPresentationChecks {
 		root.walk(n -> {
 			if (n.styleType == "split-divider") divider = n;
 		});
-		if (divider == null) throw "Surviving dock split lost its divider";
+		if (divider == null) throw new Exception("Surviving dock split lost its divider");
 		var b = divider.globalBounds();
 		context.pointerDown(b.x + b.width / 2, b.y + 100, 0);
 		context.pointerMove(b.x + b.width / 2 - 40, b.y + 100);
@@ -48,7 +48,7 @@ class DockPresentationChecks {
 		switch model.root {
 			case Split(Horizontal, outer, _, Split(Horizontal, inner, _, _)):
 				require(outer == 0.25 && inner < 0.6, "Projected divider updated the wrong persisted split");
-			case _: throw "Projected divider changed the dock structure";
+			case _: throw new Exception("Projected divider changed the dock structure");
 		}
 		model.setRoot(Tabs(["main", "right"], "right"));
 		saved = model.snapshotJson();

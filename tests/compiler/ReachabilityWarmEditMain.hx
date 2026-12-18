@@ -8,10 +8,9 @@ import compiler.ir.reuse.IrStageMemos;
 
 /**
  * Each walk the prune reads publishes one liveness value per function (`IrLiveness`): reached, a declaration only, or unreached. A
- * warm build after an edit of a reached body that changes what the body calls but not what is reached walks again and changes the
- * liveness of no function, so the prune and the dispatch walk's unreached set are last build's objects; one after an edit that
- * leaves the body's edges walks nothing again; and one after an edit that makes functions live or dead changes the liveness of
- * those functions and of no other. Each warm module is a fresh build's, as it is and checking its reuse.
+ * warm build after an edit of a reached body that gives the walks no edge they had not followed, and still gives those it gave
+ * first (`IrEdgeGivers`), walks nothing again, so the prune and the dispatch walk's unreached set are last build's objects; and
+ * one after an edit that makes functions live or dead changes the liveness of those functions and of no other. Each warm module is a fresh build's, as it is and checking its reuse.
  *
  * An edit that makes a function of a loaded class live or dead, one that uses no enum, closure, value or nullable scalar, leaves the
  * steps after the prune that read every function held (`IrWalkMemo.inertWhen`): they walk nothing again, and checking reuse walks
@@ -98,7 +97,7 @@ class ReachabilityWarmEditMain {
 		checkOutputChanges();
 		var failures:Array<String> = [];
 		edit(failures, "a reached body that calls another reached function", files -> files.set("Used.hx",
-			StringTools.replace(usedSource, "one():Int return 1;", "one():Int return two() - 1;")), Walked, [],
+			StringTools.replace(usedSource, "one():Int return 1;", "one():Int return two() - 1;")), HeldWithEdges, [],
 			PrepareExpected.Kept(0, 0));
 		edit(failures, "a reached body whose calls stay the same", files -> files.set("Used.hx",
 			StringTools.replace(usedSource, "one():Int return 1;", "one():Int return 5;")), Held, [],
@@ -112,6 +111,10 @@ class ReachabilityWarmEditMain {
 		edit(failures, "a call that makes an unreached function of a loaded class live", files -> files.set("Main.hx",
 			StringTools.replace(mainSource, "Used.two();", "Used.two() + Used.three();")), Walked, ["Used.three"],
 			PrepareExpected.Kept(1, 0), true);
+		for (check in [false, true]) {
+			callsMove(check);
+			closureJoins(check);
+		}
 		if (failures.length > 0)
 			throw failures.join("\n");
 		Sys.println("PASS: a warm build changes the liveness of exactly the functions whose reach an edit changed");
@@ -243,6 +246,76 @@ class ReachabilityWarmEditMain {
 			}
 	}
 
+	/**
+	 * Edits in a row, in one session, that move a call from one reached function to another: the walks run again only when the
+	 * function that gave the call first drops it, whoever still makes it, and every module is a fresh build's.
+	 */
+	static function callsMove(check:Bool):Void {
+		var files = initialSources(), session = newCompiler(files, check);
+		session.compile("Main");
+		var memos = session.sessionScope.stageMemos;
+		function edited(label:String, path:String, text:String, walks:Int, reached:LivenessExpected):Void {
+			var before = [
+				for (walk in [IrEntryPrune.DISPATCH_WALK, IrEntryPrune.PRUNE_WALK]) walk.of(memos).walkCount
+			];
+			files.set(path, text);
+			session.update(path, text);
+			var warm = session.compile("Main").artifact.hashLink().hashLinkBytes().flatten(),
+				fresh = newCompiler(files, false).compile("Main").artifact.hashLink().hashLinkBytes().flatten();
+			if (warm.compare(fresh) != 0)
+				throw '$label: the warm module differs from a fresh one';
+			var after = [
+				for (walk in [IrEntryPrune.DISPATCH_WALK, IrEntryPrune.PRUNE_WALK]) walk.of(memos).walkCount
+			];
+			for (index in 0...after.length)
+				if (after[index] - before[index] != walks)
+					throw '$label: walk $index ran ${after[index] - before[index]} times, not $walks';
+			var live = memos.liveness(IrEntryPrune.PRUNE_LIVENESS).stateOf("Used.two") == Reached;
+			if (live != (reached == Live))
+				throw '$label: Used.two is ${live ? "" : "not "}reached';
+		}
+		var calling = StringTools.replace(usedSource, "one():Int return 1;", "one():Int return two() - 1;"),
+			without = StringTools.replace(mainSource, " + Used.two()", "");
+		edited("a second caller", "Used.hx", calling, 0, Live);
+		edited("the second caller gone", "Used.hx", usedSource, 0, Live);
+		edited("a second caller again", "Used.hx", calling, 0, Live);
+		edited("the first caller gone", "Main.hx", without, 1, Live);
+		edited("the last caller gone", "Used.hx", usedSource, 1, Dead);
+	}
+
+	/**
+	 * A closure added to a program that has one: the walks go on from where they ended with the function and the capture record that
+	 * joined, and start afresh when it goes. Every module is a fresh build's.
+	 */
+	static function closureJoins(check:Bool):Void {
+		var files = initialSources(),
+			first = StringTools.replace(usedSource, "one():Int return 1;",
+				"one():Int { var kept = two(); var read = () -> kept - 1; return read(); }"),
+			second = StringTools.replace(first, "var read =", "var other = () -> kept + 1; var read =");
+		files.set("Used.hx", first);
+		var session = newCompiler(files, check);
+		session.compile("Main");
+		var memos = session.sessionScope.stageMemos, walks = [IrEntryPrune.DISPATCH_WALK, IrEntryPrune.PRUNE_WALK];
+		function edited(label:String, text:String, grown:Int, walked:Int):Void {
+			var grew = [for (walk in walks) walk.of(memos).growCount],
+				ran = [for (walk in walks) walk.of(memos).walkCount];
+			files.set("Used.hx", text);
+			session.update("Used.hx", text);
+			var warm = session.compile("Main").artifact.hashLink().hashLinkBytes().flatten(),
+				fresh = newCompiler(files, false).compile("Main").artifact.hashLink().hashLinkBytes().flatten();
+			if (warm.compare(fresh) != 0)
+				throw '$label: the warm module differs from a fresh one';
+			for (index in 0...walks.length) {
+				var memo = walks[index].of(memos);
+				if (memo.growCount - grew[index] != grown || memo.walkCount - ran[index] != walked)
+					throw '$label: walk $index went on ${memo.growCount - grew[index]} times and ran ${memo.walkCount - ran[index]}, not $grown and $walked';
+			}
+		}
+		edited("a second closure", second, 1, 0);
+		edited("the second closure gone", first, 0, 1);
+		edited("a second closure again", second, 1, 0);
+	}
+
 	/** Inlining is off, so the program's functions are the sources' and each call stays a call. */
 	static function newCompiler(files:Map<String, String>, check:Bool):Compiler {
 		var session = new Compiler("stdlib");
@@ -262,8 +335,15 @@ enum PrepareExpected {
 	Prepared;
 }
 
-/** Whether a warm build walks again (the walk's reads changed) or holds the walk. */
+/** Whether a warm build walks again or holds the walk, whose edges the edit left the same or changed among those it followed. */
 enum WalkExpected {
 	Walked;
 	Held;
+	HeldWithEdges;
+}
+
+/** Whether a function is reached after an edit (`callsMove`). */
+enum LivenessExpected {
+	Live;
+	Dead;
 }

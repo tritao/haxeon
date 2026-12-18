@@ -1,4 +1,6 @@
 package haxeon.ui.widgets.text;
+import haxeon.ui.core.Child;
+import haxeon.ui.core.NodeId;
 import haxeon.ui.core.ViewRoot;
 import haxeon.ui.style.StyleClass;
 import haxeon.ui.style.StyleIdentity;
@@ -8,7 +10,7 @@ import haxeon.ui.widgets.text.Text;
 import haxeon.ui.TextLayout.TextPosition;
 import haxeon.ui.TextLayout.TextRangeRect;
 
-import haxeon.ui.LayoutNode;
+import haxeon.ui.core.RenderNode;
 
 import haxeon.ui.widgets.controls.ComboBox;
 
@@ -29,12 +31,11 @@ import haxeon.ui.core.BuildCallbacks;
 import haxeon.ui.core.BuildContext;
 import haxeon.ui.core.Key;
 import haxeon.ui.core.RootModifier;
-import haxeon.ui.core.RenderNode;
-import haxeon.ui.core.RenderScope;
-import haxeon.ui.core.State;
+import haxeon.ui.core.ComponentScope;
 import haxeon.ui.core.TextStyleOverride;
 import haxeon.ui.core.UiEvent;
 import haxeon.ui.core.UiKey;
+import haxeon.ui.core.Stateful;
 import haxeon.ui.core.View;
 import haxeon.ui.gestures.GestureRecognizer.VelocityTracker;
 import haxeon.ui.semantics.AccessibilityRequest;
@@ -59,24 +60,27 @@ import std.process.OperatingSystem;
 #end
 /**
  * A text editor composed from a Haxe box and a native text primitive. A component: its inputs are its
- * configuration, compared as `inputsEqual` says, and its body also depends on its editor state, which wakes it on
+ * configuration, compared as its `equals` says, and its body also depends on its editor state, which wakes it on
  * every change (`TextEditorState.version`). Callbacks run through the newest description; providers it calls while
  * building are inputs, compared by identity.
  */
-class TextField implements View {
+struct TextField implements Stateful<TextFieldState> implements Equatable {
 	/** The style type of text fields, "text-field"; `TextInput` gives its root it too. */
-	public static final WidgetType = new StyleType("text-field");
+	public static final Kind = new StyleType("text-field");
+
+	/** The ID style rules select it by, or null. */
+	public final styleId:Null<String>;
 
 	/** The theme's rules for text fields, over its tokens. */
 	public static final Rules:Array<StyleRule> = [
-		ThemeRules.rule(ThemeRules.select(WidgetType), [
+		ThemeRules.rule(ThemeRules.select(Kind), [
 			StyleValue.colorToken(StyleProperty.TextColor, \ThemeTokens.textPrimary),
 			StyleValue.colorToken(StyleProperty.Background, \ThemeTokens.surfaceSunken),
 			StyleValue.colorToken(StyleProperty.BorderColor, \ThemeTokens.border),
 			StyleValue.borderWidth(1.0)
 		]),
-		ThemeRules.textColor(WidgetType, \ThemeTokens.textDisabled, null, StyleState.Disabled),
-		ThemeRules.rule(ThemeRules.select(WidgetType, null, StyleState.Focused), [
+		ThemeRules.textColor(Kind, \ThemeTokens.textDisabled, null, StyleState.Disabled),
+		ThemeRules.rule(ThemeRules.select(Kind, null, StyleState.Focused), [
 			StyleValue.colorToken(StyleProperty.BorderColor, \ThemeTokens.focusRing)
 		])
 	];
@@ -92,7 +96,6 @@ class TextField implements View {
 	 * Identifies the field among its siblings, so its selection and history survive rebuilds: required, and never
 	 * empty.
 	 */
-	public final key:String;
 
 	/** The text; kept in sync with the document when the field edits one. */
 	public final value:String;
@@ -227,10 +230,9 @@ class TextField implements View {
 	/**
 	 * A field editing `value`, or `document` when given, which several editors may share; `onEdit` then receives each
 	 * transaction. Throws when `key` is empty, or with `onEdit` and no document. Every input is given here, the later ones
-	 * by name (`new TextField("name", placeholder: "Name", onSubmit: submit)`); none changes after.
+	 * by name (`new TextField(placeholder: "Name", onSubmit: submit)`); none changes after.
 	 */
-	public function new(key:String,
-			value:String = "",
+	public function new(value:String = "",
 			?onChange:String->Void,
 			?style:LayoutStyle,
 			?label:String,
@@ -274,10 +276,10 @@ class TextField implements View {
 			?decorationProvider:(Int, Int) -> Array<TextDecoration>,
 			?pageHeightProvider:Void->Float,
 			?leading:View,
-			?trailing:View) {
-		if (key == null || key.isEmpty()) throw "Text fields require a stable key";
-		if (onEdit != null && document == null) throw "Transaction callbacks require a shared EditorKit document";
-		this.key = key;
+			?trailing:View, ?styleId:String) {
+		this.styleId = styleId;
+		if (onEdit != null
+			&& document == null) throw new Exception("Transaction callbacks require a shared EditorKit document");
 		this.value = value == null ? "" : value;
 		this.onChange = onChange;
 		this.style = style ?? defaultStyle(multiline);
@@ -326,12 +328,12 @@ class TextField implements View {
 		this.pageHeightProvider = pageHeightProvider;
 	}
 
-	public function scopeKey():Null<String> return key;
+	public function kind():StyleType
+		return Kind;
 
-	public function inputsEqual(previous:View):Bool {
-		if (!(previous is TextField)) return false;
-		var other:TextField = cast previous;
-		if (key != other.key || value != other.value || renderWhitespace != other.renderWhitespace
+	/** Whether `other` describes the same TextField. */
+	public function equals(other:TextField):Bool {
+		if (styleId != other.styleId || value != other.value || renderWhitespace != other.renderWhitespace
 			|| !haxeon.Equality.equals(whitespaceColor, other.whitespaceColor) || label != other.label
 			|| placeholder != other.placeholder || ellipsizeWhenUnfocused != other.ellipsizeWhenUnfocused
 			|| multiline != other.multiline || imeAction != other.imeAction || haxeon.Diff.mask(style, other.style) != 0
@@ -343,10 +345,10 @@ class TextField implements View {
 			|| semanticActions != other.semanticActions
 			|| semanticStates != other.semanticStates || tabWidth != other.tabWidth || wrap != other.wrap
 			|| codeWordBoundaries != other.codeWordBoundaries || classes.length != other.classes.length
-			|| overlays.length != other.overlays.length || leading != other.leading
-			|| trailing != other.trailing) return false;
+			|| overlays.length != other.overlays.length || !Child.same(leading, other.leading)
+			|| !Child.same(trailing, other.trailing)) return false;
 		for (index in 0...classes.length) if (classes[index] != other.classes[index]) return false;
-		for (index in 0...overlays.length) if (overlays[index] != other.overlays[index]) return false;
+		for (index in 0...overlays.length) if (!Child.same(overlays[index], other.overlays[index])) return false;
 		// Called while building: inputs, by identity.
 		if (colorRangeProvider != other.colorRangeProvider || decorationProvider != other.decorationProvider
 			|| selectionProvider != other.selectionProvider
@@ -368,10 +370,14 @@ class TextField implements View {
 	}
 
 
-	public function body(context:BuildContext):ViewRoot return buildField(context, context.rootId("field"));
+	public function createState(context:BuildContext):TextFieldState
+		return new TextFieldState();
 
-	function buildField(context:BuildContext, id:haxeon.ui.core.WidgetId):RenderNode {
-		var latest = context.latestOf(this);
+	public function body(context:BuildContext, state:TextFieldState):ViewRoot
+		return buildField(context, context.rootId("field"), state);
+
+	function buildField(context:BuildContext, id:haxeon.ui.core.NodeId, state:TextFieldState):RenderNode {
+		var latest:Void->TextField = context.latest();
 		var inherited = context.resolveStyle(Text.roleTarget(TextRole.Body), null);
 		var resolvedTextStyle = textStyle != null ? textStyle : inherited.textStyle();
 		var resolvedTextColor = textColor == null ? inherited.getColor(StyleProperty.TextColor) : textColor;
@@ -379,8 +385,10 @@ class TextField implements View {
 		var paragraph = inherited.paragraphStyle();
 		if (tabWidth != null) paragraph = paragraph.withTabWidth(tabWidth);
 		paragraph = paragraph.withWrap(wrap == null ? (multiline ? TextWrap.WordCharacter : TextWrap.None) : wrap);
-		var stored:State<TextEditorState> = acquireState(context, id, value, resolvedTextStyle, paragraph, document);
-		var editor:TextEditorState = stored.value;
+		var fonts = context.fonts;
+		if (fonts == null
+			|| fonts.isDisposed()) throw new Exception("Text fields require fonts on their build context");
+		var editor = state.editorFor(fonts, value, resolvedTextStyle, paragraph, document);
 		// The editor is a mutable resource: the body depends on its version, which every change below bumps.
 		editor.version.value;
 		var refresh = () -> editor.changed();
@@ -406,13 +414,14 @@ class TextField implements View {
 		for (selection in additionalSelections) {
 			if (selection.anchor == selection.focus) hasAdditionalCaret = true;
 			if (selection.anchor > editor.documentLength()
-				|| selection.focus > editor.documentLength()) throw "Additional selection is outside the document";
+				|| selection.focus > editor.documentLength())
+				throw new Exception("Additional selection is outside the document");
 		}
 		editor.updateStyle(resolvedTextStyle, paragraph);
 		editor.configurePresentation(colorRangeProvider, decorationProvider, presentationRevision);
 
 		var authored = enabled ? StyleState.empty() : StyleState.Disabled;
-		var identity = new StyleIdentity(WidgetType, key, key, classes);
+		var identity = new StyleIdentity(Kind, styleId, classes);
 		var computed = context.resolveStyled(id, identity, style, authored, null);
 		if (textColor != null) {
 			var edited = computed.edit();
@@ -430,7 +439,7 @@ class TextField implements View {
 		context.applyStyled(node, identity, computed, authored);
 		node.focusable = enabled;
 		node.enabled = enabled;
-		var semantics = new Semantics(semanticRole, label == null ? key : label);
+		var semantics = new Semantics(semanticRole, label ?? "");
 		editor.writeSemanticsText(semantics);
 		semantics.actions = readOnly ? semanticActions.remove(AccessibilityAction.SetValue) : semanticActions;
 		semantics.states |= semanticStates;
@@ -569,8 +578,7 @@ class TextField implements View {
 		var colorSource = computed.source(StyleProperty.TextColor);
 		var textNodeColor = showsPlaceholder ? context.theme.tokens.textSecondary : (colorSource != null
 			&& colorSource.layer != "framework" ? computed.getColor(StyleProperty.TextColor) : resolvedTextColor);
-		if (showEllipsis) textNode = new MiddleEllipsisText("inactive-value",
-			editor.text,
+		if (showEllipsis) textNode = new MiddleEllipsisText(editor.text,
 			false,
 			new TextStyleOverride(textNodeTextStyle.font,
 			textNodeTextStyle.fontSize,
@@ -605,6 +613,8 @@ class TextField implements View {
 			paintNode.hitTestSelf = false;
 			paintNode.onPaint((canvas, _) -> {
 				if (!editor.isDisposed()) {
+					// Read so the caret paints again as it blinks.
+					context.textInput.caretBlink.value;
 					var now = PlatformClock.now();
 					var active = context.textInput.isOwner(id);
 					if (active && (editor.selectionStart == editor.selectionEnd
@@ -669,22 +679,24 @@ class TextField implements View {
 				} else if (editor.resolveCaretReveal(geometry.height)) refresh();
 			}
 		});
-		var drag = context.resourceState(context.id("selection-drag"),
-			() -> new SelectionDragController(),
-			value -> value.dispose()).value;
-		var touchPan:Null<ReadOnlyTouchPanController> = readOnly && multiline
-			? context.resourceState(context.id("touch-pan"), () -> new ReadOnlyTouchPanController(),
-			value -> value.dispose()).value : null;
+		var drag = state.drag;
+		var touchPan = readOnly && multiline ? state.touchPan() : null;
 		if (touchPan != null) touchPan.configure(context.animations, editor, refresh);
+		// Runs on every layout, so it reads the newest description in its box through the running scope, at each use: a
+		// local held across calls, or a closure argument as `latestHandler` passes it, would copy it each time.
+		final owner = context.runningScope();
 		textNode.onResolved(geometry -> {
 			editor.updateLayout(geometry.width);
 			drag.layoutResolved();
-			var resolvedHandler = latest().onLayoutResolved;
+			var resolvedHandler = (cast owner.latest:TextField).onLayoutResolved;
 			if (resolvedHandler != null) resolvedHandler(editor.layout, geometry);
 			if (multiline && !readOnly
 				&& editorContent.resolved != null
 				&& editor.resolveCaretReveal((cast editorContent.resolved:ResolvedLayoutItem).height)) refresh();
-			latest().syncCursor(editor, context, id, geometry);
+			// A call copies the description out of its box: make it only when the caret is used (see syncCursor).
+			if (editor.focused || (cast owner.latest:TextField).onCaretRect != null
+				|| (cast owner.latest:TextField).onDiagnostics != null)
+				(cast owner.latest:TextField).syncCursor(editor, context, id, geometry);
 		});
 		node.on(UiEventKind.Focus, _ -> {
 			if (!enabled) return;
@@ -694,7 +706,7 @@ class TextField implements View {
 			refresh();
 			if (!readOnly) context.textInput.activate(id);
 			if (textNode.resolved != null) latest().syncCursor(editor, context, id, cast textNode.resolved);
-			else latest().publishDiagnostics(editor, context, null);
+			else latest().publishDiagnostics(editor, context, id, null);
 		});
 		var blur = (event:UiEvent) -> {
 			if (!editor.focused && !editor.draggingSelection) return;
@@ -706,7 +718,7 @@ class TextField implements View {
 			semantics.states = semantics.states.remove(AccessibilityState.Focused);
 			refresh();
 			context.textInput.deactivate(id);
-			latest().publishDiagnostics(editor, context, null);
+			latest().publishDiagnostics(editor, context, id, null);
 		};
 		node.on(UiEventKind.Blur, blur);
 		node.on(UiEventKind.FocusLost, blur);
@@ -748,7 +760,7 @@ class TextField implements View {
 				}
 			}
 			if (!enabled || event.button != 0 || textNode.resolved == null) return;
-			if (pan != null && (event.data is UiTouchData)) {
+			if (pan != null && event.data.match(Touch(_))) {
 				if (pan.tracking && pan.panning && pan.pointer != event.pointerId) return;
 				pan.begin(event.pointerId, event.x, event.y);
 				return;
@@ -1055,8 +1067,11 @@ class TextField implements View {
 			#end
 		});
 		node.on(UiEventKind.TextEdit, event -> {
-			if (!enabled || readOnly || event.data == null) return;
-			var edit:TextEdit = cast event.data;
+			var edit = switch event.data {
+				case Composition(edit): edit;
+				default: null;
+			};
+			if (!enabled || readOnly || edit == null) return;
 			#if wasm
 			if (edit.historyKind == nativekit.ffi.NativeKitTypes.TextEditHistoryKind.Paste
 				&& edit.text != null && delegateEdit(Paste(edit.text))) return;
@@ -1083,8 +1098,11 @@ class TextField implements View {
 			}
 		});
 		node.on(UiEventKind.AccessibilitySetSelection, event -> {
-			if (!enabled || event.data == null) return;
-			var request:AccessibilityActionData = cast event.data;
+			var request = switch event.data {
+				case Accessibility(action): action;
+				default: null;
+			};
+			if (!enabled || request == null) return;
 			if (editor.setSelection(request.selectionStart, request.selectionEnd)) {
 				editor.resetCaretBlink(PlatformClock.now());
 				updateState();
@@ -1096,7 +1114,7 @@ class TextField implements View {
 	/** Publishes the focused caret and visible text-input geometry. */
 	function syncCursor(editor:TextEditorState,
 			context:BuildContext,
-			id:haxeon.ui.core.WidgetId,
+			id:haxeon.ui.core.NodeId,
 			geometry:ResolvedLayoutItem):Void {
 		// Resolved callbacks run on every frame: without a focused editor or a listener, nobody uses the caret.
 		if (!editor.focused && onCaretRect == null && onDiagnostics == null) return;
@@ -1123,7 +1141,7 @@ class TextField implements View {
 			caretHandler(visible ? caretRect : null);
 		}
 		// Passing an optional value to a listener is an escape boundary; avoid it when no listener exists.
-		if (onDiagnostics != null) publishDiagnostics(editor, context, caretRect);
+		if (onDiagnostics != null) publishDiagnostics(editor, context, id, caretRect);
 		if (!editor.focused
 			|| !context.textInput.isOwner(id) || context.platformSurface == null || context.platformSurface.isDisposed()
 			|| (context.textInput.platformChecked && !context.textInput.platformSupported)) return;
@@ -1197,7 +1215,7 @@ class TextField implements View {
 		return true;
 	}
 
-	function publishDiagnostics(editor:TextEditorState, context:BuildContext, caretRect:Null<Rect>):Void {
+	function publishDiagnostics(editor:TextEditorState, context:BuildContext, id:NodeId, caretRect:Null<Rect>):Void {
 		// The handler is read once: building the report calls into the editor, which may replace it.
 		var diagnostics = onDiagnostics;
 		if (diagnostics == null) return;
@@ -1205,8 +1223,8 @@ class TextField implements View {
 			&& editor.compositionEnd >= editor.compositionStart
 			? editor.documentOffsets().sliceCodepoints(editor.compositionStart,
 			editor.compositionEnd) : "";
-		diagnostics(new TextEditorDiagnostics(key,
-			label == null ? key : label,
+		diagnostics(new TextEditorDiagnostics(id,
+			label ?? "",
 			editor.focused,
 			editor.selectionStart,
 			editor.selectionEnd,
@@ -1237,23 +1255,6 @@ class TextField implements View {
 		var changed = editor.scrollBy(deltaY);
 		if (changed) editor.updateTailFollowing();
 		return changed;
-	}
-
-	static function acquireState(context:BuildContext,
-			id:haxeon.ui.core.WidgetId,
-			value:String,
-			textStyle:TextStyle,
-			paragraphStyle:ParagraphStyle,
-			document:Null<TextDocument>):State<TextEditorState> {
-		if (context.fonts == null
-			|| context.fonts.isDisposed()) throw "Text fields require fonts on their build context";
-		if (context.stateStore.contains(id)) return context.existingState(id);
-		var fonts = context.fonts;
-		return context.resourceState(id, () -> {
-			return new TextEditorState(cast fonts, value, textStyle, paragraphStyle, document);
-		}, (editor:TextEditorState) -> {
-			editor.dispose();
-		});
 	}
 
 	static function copySelection(clipboard:haxeon.ui.core.ClipboardService, editor:TextEditorState):Void {
@@ -1350,7 +1351,7 @@ class TextField implements View {
 
 	/** Builds an accessory with the field's style as its parent. */
 	static function buildAccessory(context:BuildContext, computed:ComputedStyle, slot:String, view:View):ViewRoot
-		return context.withStyleParent(computed, () -> context.withScope(new Key(slot), () -> view.build(context)));
+		return context.withStyleParent(computed, () -> context.buildKeyed(new Key(slot), view));
 
 	/**
 	 * The box a field has when it is given no style, a new one each call: 240 wide, 40 high (120 when `multiline`), padded,
@@ -1389,7 +1390,7 @@ class FieldControl implements View {
 	public function new(control:View)
 		this.control = control;
 
-	public function body(context:BuildContext):ViewRoot {
+	public function build(context:BuildContext):ViewRoot {
 		var modifier = new RootModifier();
 		for (kind in STOPS)
 			modifier.on(kind, event -> event.stopPropagation());
@@ -1398,7 +1399,7 @@ class FieldControl implements View {
 }
 
 /** Single-finger touch pan and exponential inertial fling for read-only multiline text fields. */
-private class ReadOnlyTouchPanController implements Animation implements Disposable implements BuildCallbacks {
+internal class ReadOnlyTouchPanController implements Animation implements Disposable implements BuildCallbacks {
 	public static inline var TouchSlop:Float = 8.0;
 
 	public var tracking:Bool = false;
@@ -1489,5 +1490,53 @@ private class ReadOnlyTouchPanController implements Animation implements Disposa
 
 	public function dispose():Void {
 		releaseBuild();
+	}
+}
+
+/** A text field's state while it is mounted: its editor, made by its first build, and its pointer gestures. */
+class TextFieldState implements Disposable implements BuildCallbacks {
+	/** The field's editor, with its text, selection, history and layout; null until the field's first build. */
+	public var editor(default, null):Null<TextEditorState> = null;
+
+	@:allow(haxeon.ui.widgets.text.TextField) final drag = new SelectionDragController();
+	var pan:Null<ReadOnlyTouchPanController> = null;
+
+	@:allow(haxeon.ui.widgets.text.TextField) function new() {}
+
+	/** The editor, made from the first build's text and style. */
+	@:allow(haxeon.ui.widgets.text.TextField)
+	function editorFor(fonts:haxeon.ui.FontCollection, value:String, textStyle:TextStyle, paragraph:ParagraphStyle,
+			document:Null<TextDocument>):TextEditorState {
+		var current = editor;
+		if (current != null) return current;
+		var made = new TextEditorState(fonts, value, textStyle, paragraph, document);
+		editor = made;
+		return made;
+	}
+
+	/** The touch pan of a read-only multiline field, made when one first asks. */
+	@:allow(haxeon.ui.widgets.text.TextField)
+	function touchPan():ReadOnlyTouchPanController {
+		var current = pan;
+		if (current != null) return current;
+		var made = new ReadOnlyTouchPanController();
+		pan = made;
+		return made;
+	}
+
+	public function releaseBuild():Void {
+		drag.releaseBuild();
+		var current = pan;
+		if (current != null) current.releaseBuild();
+	}
+
+	public function dispose():Void {
+		var current = editor;
+		if (current != null) current.dispose();
+		editor = null;
+		drag.dispose();
+		var touch = pan;
+		if (touch != null) touch.dispose();
+		pan = null;
 	}
 }

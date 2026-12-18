@@ -4,8 +4,10 @@ import haxeon.ui.LayoutAxis;
 import haxeon.ui.LayoutFrame;
 import haxeon.ui.LayoutStyle;
 import haxeon.ui.component.TrackedScope;
+import haxeon.ui.core.RenderNode;
 import haxeon.ui.core.UiContext;
 import haxeon.ui.core.View;
+import haxeon.ui.semantics.Semantics;
 import haxeon.ui.widgets.collections.TreeView;
 import haxeon.ui.widgets.collections.VirtualGrid;
 import haxeon.ui.widgets.collections.VirtualList;
@@ -32,13 +34,30 @@ private class ScrollItems implements TreeViewModel {
 
 class VirtualScrollTests {
 	static function check(value:Bool, message:String):Void if (!value) throw message;
+
+	/**
+	 * The rows a list, tree or grid built, read from the semantics of the rows in `root`: the first one's index, or the
+	 * index after the last one's with `after`. A list's rows are its collection items, a tree's its items (all roots
+	 * here) and a grid's its rows.
+	 */
+	static function builtRow(root:RenderNode, role:AccessibilityRole, after:Bool):Int {
+		var first = -1, last = -1;
+		root.walk(node -> {
+			var semantics:Null<Semantics> = node.semantics;
+			if (semantics == null || semantics.role != role) return;
+			var index = role == AccessibilityRole.Row ? semantics.rowIndex : semantics.positionInSet - 1;
+			if (first < 0 || index < first) first = index;
+			if (index + 1 > last) last = index + 1;
+		});
+		return after ? last : first;
+	}
 	/**
 	 * Scrolls the collection `make` makes, at a viewport height, through jumps, wheel and animated scrolls and a resize; `first`
-	 * and `last` read the rows the latest one materialized. The resize builds it again with a growing viewport, as a
+	 * and `last` read the rows the latest one materialized, from it or from the tree it built. The resize builds it again with a growing viewport, as a
 	 * rebuild does, on the same `controller`.
 	 */
 	static function exercise<T:View>(fonts:FontCollection, name:String, make:LayoutAxis->T, controller:ScrollController,
-			first:T->Int, last:T->Int):Void {
+			first:(T, RenderNode) -> Int, last:(T, RenderNode) -> Int):Void {
 		var ui = new UiContext(null, fonts);
 		ui.buildContext.environment.reducedMotion = true;
 		var builds = 0;
@@ -55,16 +74,16 @@ class VirtualScrollTests {
 		function covered():Void {
 			var top = (controller.offsetY / 24).floor().toInt();
 			var bottom = ((controller.offsetY + controller.viewportHeight) / 24).ceil().toInt();
-			check(first(view) <= top && last(view) >= bottom,
-				name + " left a blank visible range: offset=" + controller.offsetY + " rows=" + first(view) + ".."
-				+ last(view));
-			check(last(view) - first(view) < 40, name + " materialized the entire collection");
+			check(first(view, root) <= top && last(view, root) >= bottom,
+				name + " left a blank visible range: offset=" + controller.offsetY + " rows=" + first(view, root) + ".."
+				+ last(view, root));
+			check(last(view, root) - first(view, root) < 40, name + " materialized the entire collection");
 			var rowIndex = top + 1;
 			var columnIndex = (controller.offsetX / 120).floor().toInt() + 1;
 			var expected = name == "grid" ? rowIndex + ":" + columnIndex : "item-" + rowIndex;
 			var painted = false;
 			root.walk(node -> {
-				if (node.layout.text == expected && node.resolved != null) {
+				if (node.text == expected && node.resolved != null) {
 					var bounds = node.resolved.clippedViewportBounds();
 					if (bounds.width > 0 && bounds.height > 0) painted = true;
 				}
@@ -74,7 +93,8 @@ class VirtualScrollTests {
 		covered();
 		controller.jumpTo(0, 2400);
 		root = submit();
-		println(name + " after jump: offset=" + controller.offsetY + " rows=" + first(view) + ".." + last(view)
+		println(name + " after jump: offset=" + controller.offsetY + " rows=" + first(view, root) + ".." + last(view,
+			root)
 			+ " builds="
 			+ builds);
 		covered();
@@ -91,7 +111,7 @@ class VirtualScrollTests {
 		controller.jumpTo(0, 0);
 		root = submit();
 		covered();
-		check(first(view) == 0, name + " did not restore its first rows without a click");
+		check(first(view, root) == 0, name + " did not restore its first rows without a click");
 		view = make(LayoutAxis.grow());
 		retained = pane();
 		frame.height = 480;
@@ -106,7 +126,7 @@ class VirtualScrollTests {
 			covered();
 			var found = false;
 			root.walk(node -> {
-				if (node.layout.text == "100:4") found = true;
+				if (node.text == "100:4") found = true;
 			});
 			check(found, "horizontal grid scrolling kept the old column window");
 		}
@@ -121,25 +141,29 @@ class VirtualScrollTests {
 			return style;
 		}
 		var treeController = new ScrollController();
-		exercise(fonts, "tree", height -> new TreeView("tree", new ScrollItems(), viewport(height), treeController),
-			treeController, tree -> tree.materializedFirst, tree -> tree.materializedLast);
+		exercise(fonts, "tree", height -> new TreeView(new ScrollItems(), viewport(height), treeController),
+			treeController, (_, root) -> builtRow(root, AccessibilityRole.TreeItem, false),
+			(_, root) -> builtRow(root, AccessibilityRole.TreeItem, true));
 		var listController = new ScrollController();
 		exercise(fonts, "list",
-			height -> new VirtualList("list", 10000, 24, i -> new Text("item-" + i), viewport(height), null,
+			height -> new VirtualList(10000, 24, i -> new Text("item-" + i), viewport(height), null,
 			listController),
-			listController, list -> list.materializedFirst, list -> list.materializedLast);
+			listController, (_, root) -> builtRow(root, AccessibilityRole.CollectionItem, false),
+			(_, root) -> builtRow(root, AccessibilityRole.CollectionItem, true));
 		var gridController = new ScrollController();
 		exercise(fonts, "grid",
-			height -> new VirtualGrid("grid", 10000, 10, 24, 120, (r, c) -> new Text(r + ":" + c), viewport(height),
+			height -> new VirtualGrid(10000, 10, 24, 120, (r, c) -> new Text(r + ":" + c), viewport(height),
 			null,
 			gridController),
-			gridController, grid -> grid.materializedFirst, grid -> grid.materializedLast);
+			gridController, (_, root) -> builtRow(root, AccessibilityRole.Row, false),
+			(_, root) -> builtRow(root, AccessibilityRole.Row, true));
 		var style = viewport(LayoutAxis.fixed(240));
 		// Fully materialized content continues scrolling by moving its retained nodes.
 		var ui = new UiContext(null, fonts);
 		ui.buildContext.environment.reducedMotion = true;
-		var plain = new ScrollView("plain", new Spacer("document", LayoutAxis.fixed(200), LayoutAxis.fixed(10000)),
-			style);
+		var plainController = new ScrollController();
+		var plain = new ScrollView(new Spacer(LayoutAxis.fixed(200), LayoutAxis.fixed(10000)),
+			style, controller: plainController);
 		var builds = 0;
 		var retained = new TrackedScope("plain-pane", () -> {
 			builds++;
@@ -147,31 +171,25 @@ class VirtualScrollTests {
 		});
 		var frame = new LayoutFrame(240, 240);
 		ui.submit(new KeyedRoot("plain", () -> retained), frame);
-		plain.controller.jumpTo(0, 2400);
+		plainController.jumpTo(0, 2400);
 		ui.submit(new KeyedRoot("plain", () -> retained), frame);
 		check(builds == 1, "ordinary scrolling rebuilt fully materialized content");
-		check(plain.controller.offsetY == 2400, "ordinary scroll fixture did not actually move");
+		check(plainController.offsetY == 2400, "ordinary scroll fixture did not actually move");
 		ui.dispose();
 		// Shrinking data clamps the offset during layout; the same frame must rebuild the visible window.
 		var shrinkingUi = new UiContext(null, fonts);
 		shrinkingUi.buildContext.environment.reducedMotion = true;
 		var count = new Signal(10000);
 		var controller = new ScrollController();
-		var current:Null<VirtualList> = null;
-		var shrinking = new TrackedScope("shrinking-pane", () -> {
-			var list = new VirtualList("shrinking", count.value, 24, i -> new Text("item-" + i), style, null,
-				controller);
-			current = list;
-			return list;
-		});
+		var shrinking = new TrackedScope("shrinking-pane", () -> new VirtualList(count.value, 24,
+			i -> new Text("item-" + i), style, null, controller));
 		shrinkingUi.submit(new KeyedRoot("shrinking", () -> shrinking), frame);
 		controller.jumpTo(0, 2400);
 		shrinkingUi.submit(new KeyedRoot("shrinking", () -> shrinking), frame);
 		count.value = 5;
-		shrinkingUi.submit(new KeyedRoot("shrinking", () -> shrinking), frame);
-		var clamped = current;
-		if (clamped == null) throw "missing clamped collection";
-		check(controller.offsetY == 0 && clamped.materializedFirst == 0 && clamped.materializedLast == 5,
+		var clamped = shrinkingUi.submit(new KeyedRoot("shrinking", () -> shrinking), frame);
+		check(controller.offsetY == 0 && builtRow(clamped, AccessibilityRole.CollectionItem, false) == 0
+			&& builtRow(clamped, AccessibilityRole.CollectionItem, true) == 5,
 			"data shrink painted stale rows after clamping the offset");
 		shrinkingUi.dispose();
 		fonts.dispose();

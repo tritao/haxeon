@@ -186,7 +186,7 @@ class LoadedModule {
 		if (release != null)
 			try
 				callVoid(release)
-			catch (error:Dynamic)
+			catch (error:Exception)
 				hookFailed(false, Std.string(error));
 		var failure:Null<Exception> = null;
 		var result:Result<Void, CodeError> = Ok();
@@ -197,7 +197,7 @@ class LoadedModule {
 		if (rebuild != null)
 			try
 				callVoid(rebuild)
-			catch (error:Dynamic)
+			catch (error:Exception)
 				hookFailed(true, Std.string(error));
 		if (failure != null)
 			throw failure;
@@ -313,7 +313,7 @@ class LoadedModule {
 			var result = operation(current);
 			mutex.release();
 			return result;
-		} catch (error:Dynamic) {
+		} catch (error:Exception) {
 			mutex.release();
 			throw error;
 		}
@@ -336,7 +336,7 @@ class LoadedModule {
 			borrowers++;
 			mutex.release();
 			return result;
-		} catch (error:Dynamic) {
+		} catch (error:Exception) {
 			mutex.release();
 			throw error;
 		}
@@ -353,7 +353,7 @@ class LoadedModule {
 			var result = operation(current);
 			mutex.release();
 			return result;
-		} catch (error:Dynamic) {
+		} catch (error:Exception) {
 			mutex.release();
 			throw error;
 		}

@@ -216,6 +216,102 @@ enum DockNode {
 		return insert(without, panelId, targetPanelId, zone).normalize();
 	}
 
+	/** Docks `panelId` along an outer edge of the entire layout (full-height Left/Right or full-width Top/Bottom). */
+	public function dockOuter(panelId:String, zone:DockDropZone):DockNode {
+		if (panelId == null || panelId.isEmpty() || zone == null)
+			return normalize();
+		var without = contains(panelId) ? remove(panelId) : clone();
+		if (without == Empty)
+			return Panel(panelId);
+		return (switch (zone) {
+			case Left: Split(DockSplitAxis.Horizontal, 0.25, Panel(panelId), without);
+			case Right: Split(DockSplitAxis.Horizontal, 0.75, without, Panel(panelId));
+			case Top: Split(DockSplitAxis.Vertical, 0.25, Panel(panelId), without);
+			case Bottom: Split(DockSplitAxis.Vertical, 0.75, without, Panel(panelId));
+			case Center | TabBefore | TabAfter: normalize();
+		}).normalize();
+	}
+
+	/** Swaps the positions of two panels while keeping split axes, ratios, and tab groups intact. */
+	public function swapPanels(firstId:String, secondId:String):DockNode {
+		if (firstId == null || secondId == null || firstId == secondId || !contains(firstId) || !contains(secondId))
+			return normalize();
+		return swapRaw(this, firstId, secondId).normalize();
+	}
+
+	static function swapRaw(node:DockNode, firstId:String, secondId:String):DockNode {
+		return switch (node) {
+			case Empty: Empty;
+			case Panel(id):
+				Panel(id == firstId ? secondId : id == secondId ? firstId : id);
+			case Tabs(ids, active):
+				var next:Array<String> = [];
+				if (ids != null)
+					for (id in ids)
+						next.push(id == firstId ? secondId : id == secondId ? firstId : id);
+				var nextActive = active == firstId ? secondId : active == secondId ? firstId : active;
+				Tabs(next, nextActive);
+			case Split(axis, ratio, first, second):
+				Split(axis, ratio, swapRaw(first, firstId, secondId), swapRaw(second, firstId, secondId));
+		};
+	}
+
+	/** Balances split ratios so chains of splits along the same axis share space evenly. */
+	public function equalize(?includePanel:String->Bool):DockNode {
+		return switch (this) {
+			case Empty | Panel(_) | Tabs(_, _): clone();
+			case Split(axis, ratio, first, second):
+				var nextFirst = first.equalize(includePanel);
+				var nextSecond = second.equalize(includePanel);
+				if (includePanel != null && (!allPanelsMatch(first, includePanel) || !allPanelsMatch(second, includePanel)))
+					return Split(axis, ratio, nextFirst, nextSecond);
+				var leftWeight = axisWeight(first, axis);
+				var rightWeight = axisWeight(second, axis);
+				var total = leftWeight + rightWeight;
+				if (total <= 0) return Split(axis, ratio, nextFirst, nextSecond);
+				var nextRatio = clampRatio(leftWeight / total);
+				Split(axis, nextRatio, nextFirst, nextSecond);
+		};
+	}
+
+	static function allPanelsMatch(node:DockNode, predicate:String->Bool):Bool {
+		return switch (node) {
+			case Empty: false;
+			case Panel(id): predicate(id);
+			case Tabs(ids, _):
+				if (ids == null || ids.length == 0) false;
+				else {
+					var ok = true;
+					for (id in ids) if (!predicate(id)) { ok = false; break; }
+					ok;
+				}
+			case Split(_, _, first, second):
+				allPanelsMatch(first, predicate) && allPanelsMatch(second, predicate);
+		};
+	}
+
+	static function axisWeight(node:DockNode, axis:DockSplitAxis):Int {
+		return switch (node) {
+			case Split(childAxis, _, first, second) if (childAxis == axis):
+				axisWeight(first, axis) + axisWeight(second, axis);
+			case Empty: 0;
+			default: 1;
+		};
+	}
+
+	/** The leaf `Panel` or `Tabs` node containing `panelId`, or null when absent. */
+	public function subtreeFor(panelId:String):Null<DockNode> {
+		if (panelId == null) return null;
+		return switch (this) {
+			case Empty: null;
+			case Panel(id): id == panelId ? this : null;
+			case Tabs(ids, _): containsId(ids, panelId) ? this : null;
+			case Split(_, _, first, second):
+				var found = first.subtreeFor(panelId);
+				found != null ? found : second.subtreeFor(panelId);
+		};
+	}
+
 	/** Updates a split addressed by a child-index path from the root. */
 	public function setSplitRatio(path:Array<Int>, ratio:Float, depth:Int = 0):DockNode {
 		if (path == null || depth < 0)
@@ -397,7 +493,7 @@ enum DockNode {
 	static inline function clampRatio(value:Float):Float {
 		if (!finite(value))
 			return 0.5;
-		return value < 0.05 ? 0.05 : value > 0.95 ? 0.95 : value;
+		return value.clamp(0.05, 0.95);
 	}
 
 	static inline function finite(value:Float):Bool
@@ -445,7 +541,7 @@ class DockPanelGrouping {
 
 	/** Membership of `group`. */
 	public function new(group:String, shareTabs:Bool = true) {
-		if (group == null || group.isEmpty()) throw "Dock grouping requires a name";
+		if (group == null || group.isEmpty()) throw new Exception("Dock grouping requires a name");
 		this.group = group;
 		this.shareTabs = shareTabs;
 	}
@@ -492,7 +588,7 @@ class DockPanelDescriptor implements Observable {
 			?icon:IconName, headerMode:DockPanelHeaderMode = DockPanelHeaderMode.Dock,
 			?grouping:DockPanelGrouping) {
 		if (id == null || id.isEmpty() || title == null || title.isEmpty())
-			throw "Dock panels require a stable ID and title";
+			throw new Exception("Dock panels require a stable ID and title");
 		this.id = id;
 		this.title = title;
 		this.closable = closable;

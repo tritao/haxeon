@@ -30,9 +30,7 @@ class StyleSheet {
 	var indexRevision:Int = -1;
 	final rulesByType:Map<String, Array<StyleRule>> = new Map();
 	final wildcardRules:Array<StyleRule> = [];
-	final referencedKeys:Map<String, Bool> = new Map();
 	final referencedIds:Map<String, Bool> = new Map();
-	var hasKeyRules:Bool = false;
 	var hasIdRules:Bool = false;
 	var ownStates:Null<StateRuleIndex> = null;
 
@@ -57,7 +55,7 @@ class StyleSheet {
 	public function when(condition:EnvironmentCondition, selector:StyleSelector,
 			declarations:Array<StyleValue>):StyleRule {
 		if (condition == null)
-			throw "Conditional style rules require an environment condition";
+			throw new Exception("Conditional style rules require an environment condition");
 		var result = new StyleRule(name, selector, declarations, rules.length, condition);
 		rules.push(result);
 		revision++;
@@ -139,9 +137,7 @@ class StyleSheet {
 		indexRevision = revision;
 		rulesByType.clear();
 		wildcardRules.truncate(0);
-		referencedKeys.clear();
 		referencedIds.clear();
-		hasKeyRules = false;
 		hasIdRules = false;
 		for (rule in rules) {
 			var selector = rule.selector;
@@ -156,11 +152,6 @@ class StyleSheet {
 				}
 				bucket.push(rule);
 			}
-			var key = selector.keyValue;
-			if (key != null) {
-				referencedKeys.set(key, true);
-				hasKeyRules = true;
-			}
 			var id = selector.idValue;
 			if (id != null) {
 				referencedIds.set(id, true);
@@ -169,22 +160,16 @@ class StyleSheet {
 		}
 	}
 
-	/** Whether any rule in this sheet selects by key or ID. */
+	/** Whether any rule in this sheet selects by ID. */
 	internal function hasIdentityRules():Bool {
 		ensureRuleIndex();
-		return hasKeyRules || hasIdRules;
+		return hasIdRules;
 	}
 
 	/** Whether any rule or transition in this sheet can match a widget of `type`. */
 	internal function hasRulesForType(type:String):Bool {
 		ensureRuleIndex();
 		return wildcardRules.length > 0 || transitions.length > 0 || rulesByType.exists(type);
-	}
-
-	/** Whether any rule in this sheet selects on `key`. */
-	internal function referencesKey(key:String):Bool {
-		ensureRuleIndex();
-		return hasKeyRules && referencedKeys.exists(key);
 	}
 
 	/** Whether any rule in this sheet selects on `id`. */
@@ -223,7 +208,7 @@ class StyleRule {
 	public function new(stylesheet:String, selector:StyleSelector,
 			declarations:Array<StyleValue>, order:Int, ?condition:EnvironmentCondition) {
 		if (selector == null || declarations == null || declarations.length == 0)
-			throw "Style rules require a selector and declarations";
+			throw new Exception("Style rules require a selector and declarations");
 		this.stylesheet = stylesheet == null ? "" : stylesheet;
 		this.selector = selector;
 		this.declarations = declarations.copy();
@@ -271,8 +256,6 @@ class StyleRule {
 class StyleSelector {
 	/** The widget type it requires, or null for any. */
 	public final widgetType:Null<String>;
-	/** The key it requires, or null for any. */
-	public final keyValue:Null<String>;
 	/** The ID it requires, or null for any. */
 	public final idValue:Null<String>;
 	/** The classes it requires, all of them. */
@@ -281,12 +264,10 @@ class StyleSelector {
 	public var stateMask(default, null):StyleState;
 
 	function new(?widgetType:String,
-			?keyValue:String,
 			?idValue:String,
 			?classNames:Array<String>,
 			stateMask:StyleState = StyleState.empty()) {
 		this.widgetType = widgetType;
-		this.keyValue = keyValue;
 		this.idValue = idValue;
 		this.classNames = classNames == null ? [] : classNames;
 		this.stateMask = stateMask;
@@ -295,20 +276,14 @@ class StyleSelector {
 	/** Matches every box. */
 	public static function any():StyleSelector return new StyleSelector();
 
-	/** Matches widgets of `type`, such as `Button.WidgetType`. */
+	/** Matches widgets of `type`, such as `Button.Kind`. */
 	public static function widget(type:StyleType):StyleSelector
 		return new StyleSelector(type.name);
 
-	/** Matches the box keyed `value`. */
-	public static function key(value:String):StyleSelector {
-		if (value == null || value.isEmpty()) throw "Key selectors require a value";
-		return new StyleSelector(null, value);
-	}
-
 	/** Matches the box with the ID `value`. */
 	public static function id(value:String):StyleSelector {
-		if (value == null || value.isEmpty()) throw "ID selectors require a value";
-		return new StyleSelector(null, null, value);
+		if (value == null || value.isEmpty()) throw new Exception("ID selectors require a value");
+		return new StyleSelector(null, value);
 	}
 
 	/** Adds a class constraint and returns this selector for fluent composition. */
@@ -332,16 +307,14 @@ class StyleSelector {
 
 	/** Structural matching for queries about rules that may become active. */
 	public function matchesWithoutStates(target:StyleTarget):Bool {
-		return target != null && matchesIdentity(target.widgetType, target.key, target.id, target.classes);
+		return target != null && matchesIdentity(target.widgetType, target.id, target.classes);
 	}
 
 	/** Match an existing node's selector identity without allocating a temporary target. */
 	public function matchesIdentity(type:String,
-			key:Null<String>,
 			id:Null<String>,
 			classes:Array<String>):Bool {
 		if (widgetType != null && widgetType != type) return false;
-		if (keyValue != null && keyValue != key) return false;
 		if (idValue != null && idValue != id) return false;
 		for (name in classNames) if (classes.indexOf(name) < 0) return false;
 		return true;
@@ -355,7 +328,6 @@ class StyleSelector {
 	public function describe():String {
 		var result = widgetType == null ? "*" : widgetType;
 		if (idValue != null) result += "#" + idValue;
-		if (keyValue != null) result += "@" + keyValue;
 		for (name in classNames) result += "." + name;
 		var states:Array<String> = [];
 		if (stateMask.contains(StyleState.Hovered)) states.push("hovered");
@@ -395,7 +367,6 @@ internal class StateRuleIndex {
 
 	/** Select the states for inspection, returning only the ones that can change the resolved values. */
 	public function dependencies(theme:StyleSheet, application:Null<StyleSheet>, revision:Int, type:String,
-			key:Null<String>,
 			id:Null<String>, classes:Array<String>, ownsBackground:Bool):StyleState {
 		// Most types no stateful rule names: answered from the types the current sheets name, without matching.
 		if (this.revision != revision) {
@@ -432,8 +403,8 @@ internal class StateRuleIndex {
 			return StyleState.fromRaw(eff);
 		}
 		selected = StyleState.empty();
-		return StyleState.fromRaw(sheetStates(theme, type, key, id, classes, ownsBackground)
-			| (application == null ? 0 : sheetStates(application, type, key, id, classes, ownsBackground)));
+		return StyleState.fromRaw(sheetStates(theme, type, id, classes, ownsBackground)
+			| (application == null ? 0 : sheetStates(application, type, id, classes, ownsBackground)));
 	}
 
 	function collect(sheet:StyleSheet):Void {
@@ -450,7 +421,7 @@ internal class StateRuleIndex {
 					types.set(type, entry);
 				}
 				var bgOnly = rule.backgroundOnly();
-				if (selector.keyValue == null && selector.idValue == null) {
+				if (selector.idValue == null) {
 					if (selector.classNames.length == 0) {
 						entry.plainAllMask |= mask;
 						if (!bgOnly) entry.plainNonBgMask |= mask;
@@ -474,25 +445,25 @@ internal class StateRuleIndex {
 		}
 	}
 
-	function sheetStates(sheet:StyleSheet, type:String, key:Null<String>, id:Null<String>,
+	function sheetStates(sheet:StyleSheet, type:String, id:Null<String>,
 			classes:Array<String>, ownsBackground:Bool):Int {
 		if (sheet.isEmpty()) return 0;
 		var result = 0;
 		var typed = sheet.rulesForType(type);
 		if (typed != null)
-			result = collectSheetStates(typed, result, type, key, id, classes, ownsBackground);
+			result = collectSheetStates(typed, result, type, id, classes, ownsBackground);
 		var wildcards = sheet.anyTypeRules();
 		if (wildcards.length > 0)
-			result = collectSheetStates(wildcards, result, type, key, id, classes, ownsBackground);
+			result = collectSheetStates(wildcards, result, type, id, classes, ownsBackground);
 		return result;
 	}
 
-	function collectSheetStates(rules:Array<StyleRule>, result:Int, type:String, key:Null<String>, id:Null<String>,
+	function collectSheetStates(rules:Array<StyleRule>, result:Int, type:String, id:Null<String>,
 			classes:Array<String>, ownsBackground:Bool):Int {
 		for (rule in rules) {
 			var mask = rule.selector.stateMask.rawValue;
 			if (mask != 0 && (result | mask) != result
-				&& rule.selector.matchesIdentity(type, key, id, classes)) {
+				&& rule.selector.matchesIdentity(type, id, classes)) {
 				selected |= rule.selector.stateMask;
 				if (!(ownsBackground && rule.backgroundOnly())) result |= mask;
 			}

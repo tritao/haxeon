@@ -423,11 +423,11 @@ class ProfilerSession {
 			try {
 				if (started)
 					client.stop();
-			} catch (_:Dynamic) {}
+			} catch (_:haxe.Exception) {}
 			try {
 				if (capture != null)
 					capture.close(false);
-			} catch (_:Dynamic) {}
+			} catch (_:haxe.Exception) {}
 			capture = null;
 			throw error;
 		}
@@ -504,7 +504,7 @@ class ProfilerSession {
 			return;
 		try
 			pause()
-		catch (_:Dynamic) {}
+		catch (_:haxe.Exception) {}
 		stopCapture();
 		client.close();
 		state = Closed;
@@ -530,8 +530,8 @@ class ProfilerSession {
 			if (threadsFrame != null)
 				activeCapture.frame(threadsFrame);
 			capture = activeCapture;
-		} catch (error:Dynamic) {
-			try activeCapture.close(false) catch (_:Dynamic) {}
+		} catch (error:haxe.Exception) {
+			try activeCapture.close(false) catch (_:haxe.Exception) {}
 			capture = null;
 			capturePath = null;
 			throw error;
@@ -618,7 +618,7 @@ class ProfilerSession {
 			var data = DiagnosticsFrames.data(frame.payload);
 			records = DiagnosticsFrames.records(clock, data.threadId, data.records);
 			generatedBytes = Int64.add(generatedBytes, Int64.ofInt(data.rawLength));
-		} catch (_:Dynamic) {
+		} catch (_:haxe.Exception) {
 			malformedSegments++;
 			return 0;
 		}

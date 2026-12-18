@@ -1,5 +1,5 @@
 package haxeon.ui.widgets.navigation;
-import haxeon.ui.core.View;
+import haxeon.ui.core.Component;
 import haxeon.ui.core.ViewRoot;
 import haxeon.ui.style.StyleType;
 
@@ -15,15 +15,16 @@ import haxeon.ui.semantics.Semantics;
 import haxeon.ui.widgets.Icon;
 
 /** Pill chip: label, optional trailing chevron or clear (x); `active` uses the dark fill. */
-class Chip implements View {
+struct Chip implements Component implements Equatable {
 	/** The style type of its root, "chip". */
-	public static final WidgetType = new StyleType("chip");
+	public static final Kind = new StyleType("chip");
+
+	/** The ID style rules select it by, or null. */
+	public final styleId:Null<String>;
 
 	/** The style type of its clear, "chip-clear". */
 	public static final ClearType = new StyleType("chip-clear");
 
-	/** Identifies the chip among its siblings, so its state survives rebuilds: required, and never empty. */
-	public final key:String;
 
 	/** The text it shows. */
 	public final label:String;
@@ -41,10 +42,10 @@ class Chip implements View {
 	public final style:LayoutStyle;
 
 	/** A chip labelled `label`. */
-	public function new(key:String, label:String, @:escaping onClick:Void->Void, active:Bool = false,
-			trailing:ChipTrailing = None, ?style:LayoutStyle) {
-		if (key == null || key.isEmpty() || label == null) throw "Chips require a stable key and a label";
-		this.key = key;
+	public function new(label:String, @:escaping onClick:Void->Void, active:Bool = false,
+			trailing:ChipTrailing = None, ?style:LayoutStyle, ?styleId:String) {
+		this.styleId = styleId;
+		if (label == null) throw new Exception("Chips require a label");
 		this.label = label;
 		this.onClick = onClick;
 		this.active = active;
@@ -52,12 +53,12 @@ class Chip implements View {
 		this.style = style ?? new LayoutStyle();
 	}
 
-	public function scopeKey():Null<String> return key;
+	public function kind():StyleType
+		return Kind;
 
-	public function inputsEqual(previous:View):Bool {
-		if (!(previous is Chip)) return false;
-		var other:Chip = cast previous;
-		return key == other.key && label == other.label && (onClick == null) == (other.onClick == null)
+	/** Whether `other` describes the same Chip. */
+	public function equals(other:Chip):Bool {
+		return styleId == other.styleId && label == other.label && (onClick == null) == (other.onClick == null)
 			&& active == other.active
 			&& sameTrailing(trailing, other.trailing) && haxeon.Diff.mask(style, other.style) == 0;
 	}
@@ -71,10 +72,10 @@ class Chip implements View {
 		};
 	}
 
-	public function body(context:BuildContext):ViewRoot return buildChip(context, context.rootId(WidgetType.name));
+	public function body(context:BuildContext):ViewRoot return buildChip(context, context.rootId(Kind.name));
 
 
-	function buildChip(context:BuildContext, id:haxeon.ui.core.WidgetId):RenderNode {
+	function buildChip(context:BuildContext, id:haxeon.ui.core.NodeId):RenderNode {
 		var rootStyle = style;
 		rootStyle.direction = LayoutDirection.LeftToRight;
 		rootStyle.childAlignY = LayoutAlignmentY.Center;
@@ -87,7 +88,7 @@ class Chip implements View {
 		rootStyle.radiusTopRight = 18.0;
 		rootStyle.radiusBottomLeft = 18.0;
 		rootStyle.radiusBottomRight = 18.0;
-		var node = NavUi.box(context, id, WidgetType, key, rootStyle);
+		var node = NavUi.box(context, id, Kind, styleId, rootStyle);
 		node.focusable = true;
 		node.enabled = true;
 		var semantics = new Semantics(AccessibilityRole.Button, label);
@@ -95,7 +96,7 @@ class Chip implements View {
 		if (active) semantics.states |= AccessibilityState.Selected;
 		node.semantics = semantics;
 		if (onClick != null) {
-			var latest = context.latestOf(this);
+			var latest:Void->Chip = context.latest();
 			node.onActivate((_:UiEvent) -> {
 				var handler = latest().onClick;
 				if (handler != null) handler();
@@ -107,8 +108,7 @@ class Chip implements View {
 		switch trailing {
 			case None:
 			case Chevron:
-				node.add(context.withScope(new Key("trailing"),
-					() -> new Icon("chevron", IconName.ChevronDown, 14.0, foreground).build(context)));
+				node.add(context.buildKeyed(new Key("trailing"), new Icon(IconName.ChevronDown, 14.0, foreground)));
 			case Clear(onClear):
 				var clearStyle = new LayoutStyle {
 					width = LayoutAxis.fixed(24.0),
@@ -117,7 +117,7 @@ class Chip implements View {
 					childAlignY = LayoutAlignmentY.Center,
 					childDistribution = LayoutDistribution.Center
 				};
-				var clear = context.withScope(new Key("clear"), () -> {
+				var clear = context.withSlot(new Key("clear"), () -> {
 					var clearNode = NavUi.box(context, context.rootId(ClearType.name), ClearType, "clear", clearStyle);
 					clearNode.focusable = true;
 					clearNode.enabled = true;
@@ -128,7 +128,7 @@ class Chip implements View {
 						event.stopPropagation();
 						if (onClear != null) onClear();
 					});
-					clearNode.add(new Icon("x", IconName.Close, 12.0, foreground).build(context));
+					clearNode.add(new Icon(IconName.Close, 12.0, foreground).build(context));
 					return clearNode;
 				});
 				node.add(clear);

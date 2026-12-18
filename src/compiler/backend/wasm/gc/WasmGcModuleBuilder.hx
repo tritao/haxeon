@@ -352,7 +352,7 @@ class WasmGcModuleBuilder {
 						staticData.addresses, false, false, null, null));
 					deferredCompaction.set(functionIndex, true);
 				}
-			} catch (error:Dynamic) {
+			} catch (error:haxe.Exception) {
 				throw new InternalError('Wasm GC lowering failed in ${fn.name}: ${Std.string(error)}');
 			}
 		}
@@ -1068,7 +1068,7 @@ class WasmGcModuleBuilder {
 				case Value:
 					try
 						gcCNativeValueType(native.arguments[index])
-					catch (error:Dynamic)
+					catch (error:haxe.Exception)
 						throw new InternalError('Wasm GC C native "${native.name}" value argument $index is unsupported: $error');
 				case BytesInput(lengthArgument):
 					if ((switch (native.arguments[index]) {

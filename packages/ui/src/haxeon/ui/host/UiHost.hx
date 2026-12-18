@@ -137,7 +137,7 @@ internal class HostedUiApp implements App {
 		fonts = FontCollection.create();
 		try {
 			fonts.addDefaultFonts();
-		} catch (e:Dynamic) {
+		} catch (e:Exception) {
 			fonts.dispose();
 			surface.dispose();
 			throw e;
@@ -296,7 +296,7 @@ internal class HostedUiApp implements App {
 	function poll():Float {
 		var onPoll = context.onPoll;
 		if (onPoll != null && ui.isActive()) {
-			try onPoll() catch (error:Dynamic) ui.fail(UiHostStage.Frame, error);
+			try onPoll() catch (error:Exception) ui.fail(UiHostStage.Frame, error);
 		}
 		var now = PlatformClock.now();
 		#if !wasm
@@ -369,7 +369,22 @@ internal class HostedUiApp implements App {
 			if (trace != null) trace.failure(error, ui.app());
 			#end
 			var notify = options.onError;
-			defer if (notify != null) notify(error);
+			defer {
+				if (notify != null) notify(error);
+				#if !wasm
+				else {
+					var stderr = Sys.stderr();
+					stderr.writeString('UiHostError (${error.stage}): ${error.details()}\n');
+					stderr.flush();
+				}
+				if (ui.cleanupErrors.length > 0) {
+					var stderr = Sys.stderr();
+					for (cleanup in ui.cleanupErrors)
+						stderr.writeString('UiHostError cleanup (${cleanup.stage}): ${cleanup.details()}\n');
+					stderr.flush();
+				}
+				#end
+			}
 			throw error;
 		}
 		return !ui.isActive();
@@ -408,7 +423,18 @@ internal class HostedUiApp implements App {
 		if (disposed) return;
 		disposed = true;
 		defer fonts.dispose();
-		defer if (ui != null) ui.dispose();
+		defer if (ui != null) {
+			var hadError = ui.error != null;
+			ui.dispose();
+			#if !wasm
+			if (!hadError && ui.cleanupErrors.length > 0) {
+				var stderr = Sys.stderr();
+				for (cleanup in ui.cleanupErrors)
+					stderr.writeString('UiHostError cleanup (${cleanup.stage}): ${cleanup.details()}\n');
+				stderr.flush();
+			}
+			#end
+		}
 		defer for (load in loads)
 			load.cancel();
 		defer if (resize != null) resize.dispose();

@@ -4,14 +4,12 @@ import haxeon.ui.style.StyleIdentity;
 import haxeon.ui.style.StyleType;
 
 import haxeon.ui.Color;
-import haxeon.ui.LayoutNode;
+import haxeon.ui.core.RenderNode;
 import haxeon.ui.LayoutStyle;
 import haxeon.ui.TextStyle;
 import haxeon.ui.core.BuildContext;
-import haxeon.ui.core.RenderNode;
 import haxeon.ui.core.TextStyleOverride;
 import haxeon.ui.core.View;
-import haxeon.ui.core.WidgetId;
 import haxeon.ui.semantics.Semantics;
 import haxeon.ui.style.StyleProperty;
 import haxeon.ui.style.StyleState;
@@ -25,9 +23,9 @@ import haxeon.ui.style.StyleValue;
 import haxeon.ui.style.StyleSheet.StyleRule;
 
 /** Text view backed by the NativeUI/Skribidi text layout primitive. */
-class Text implements View {
+struct Text implements View implements Equatable {
 	/** The style type of Text's nodes, "text". */
-	public static final WidgetType = new StyleType("text");
+	public static final Kind = new StyleType("text");
 
 	/** The class of text in `TextRole.Heading`. */
 	public static final HeadingClass = new StyleClass("heading");
@@ -46,39 +44,39 @@ class Text implements View {
 	 * color of headings and labels included, is inherited.
 	 */
 	public static final Rules:Array<StyleRule> = [
-		ThemeRules.rule(ThemeRules.select(WidgetType, HeadingClass), [
+		ThemeRules.rule(ThemeRules.select(Kind, HeadingClass), [
 			StyleValue.numberToken(StyleProperty.FontSize, \ThemeTokens.headingFontSize),
 			StyleValue.lineHeight(0.0)
 		]),
-		ThemeRules.rule(ThemeRules.select(WidgetType, LabelClass), [
+		ThemeRules.rule(ThemeRules.select(Kind, LabelClass), [
 			StyleValue.numberToken(StyleProperty.FontSize, \ThemeTokens.labelFontSize),
 			StyleValue.textWrap(TextWrap.None),
 			StyleValue.lineHeight(0.0)
 		]),
-		ThemeRules.rule(ThemeRules.select(WidgetType, CaptionClass), [
+		ThemeRules.rule(ThemeRules.select(Kind, CaptionClass), [
 			StyleValue.numberToken(StyleProperty.FontSize, \ThemeTokens.captionFontSize),
 			StyleValue.colorToken(StyleProperty.TextColor, \ThemeTokens.textSecondary),
 			StyleValue.lineHeight(0.0)
 		]),
-		ThemeRules.rule(ThemeRules.select(WidgetType, ButtonLabelClass), [
+		ThemeRules.rule(ThemeRules.select(Kind, ButtonLabelClass), [
 			StyleValue.textWrap(TextWrap.None),
 			StyleValue.colorToken(StyleProperty.TextColor, \ThemeTokens.textOnAccent),
 			StyleValue.lineHeight(0.0)
 		])
 	];
 
-	static final BodyIdentity = new StyleIdentity(WidgetType);
-	static final HeadingIdentity = new StyleIdentity(WidgetType, null, null, [HeadingClass]);
-	static final LabelIdentity = new StyleIdentity(WidgetType, null, null, [LabelClass]);
-	static final CaptionIdentity = new StyleIdentity(WidgetType, null, null, [CaptionClass]);
-	static final ButtonLabelIdentity = new StyleIdentity(WidgetType, null, null, [ButtonLabelClass]);
+	static final BodyIdentity = new StyleIdentity(Kind);
+	static final HeadingIdentity = new StyleIdentity(Kind, null, [HeadingClass]);
+	static final LabelIdentity = new StyleIdentity(Kind, null, [LabelClass]);
+	static final CaptionIdentity = new StyleIdentity(Kind, null, [CaptionClass]);
+	static final ButtonLabelIdentity = new StyleIdentity(Kind, null, [ButtonLabelClass]);
 
 	static final RoleTargets:Array<StyleTarget> = [
-		new StyleTarget(WidgetType),
-		new StyleTarget(WidgetType, null, null, [HeadingClass]),
-		new StyleTarget(WidgetType, null, null, [LabelClass]),
-		new StyleTarget(WidgetType, null, null, [CaptionClass]),
-		new StyleTarget(WidgetType, null, null, [ButtonLabelClass])
+		new StyleTarget(Kind),
+		new StyleTarget(Kind, null, [HeadingClass]),
+		new StyleTarget(Kind, null, [LabelClass]),
+		new StyleTarget(Kind, null, [CaptionClass]),
+		new StyleTarget(Kind, null, [ButtonLabelClass])
 	];
 
 	/** The style target of text in `role`, for a widget that measures text before it builds it. */
@@ -147,22 +145,28 @@ class Text implements View {
 		this.role = role == null ? TextRole.Body : role;
 	}
 
-	public function body(context:BuildContext):ViewRoot return makeNode(context);
+	public function build(context:BuildContext):ViewRoot return makeNode(context);
 
 	/** The text node itself, for a widget that composes text into a node of its own, as highlighted or shortened text does. */
-	public function makeNode(context:BuildContext):RenderNode {
+	public function makeNode(context:BuildContext):RenderNode
+		return makeNodeOf(context, false);
+
+	/** The text node of a `LiveText`, which its binding writes the text of without a build. */
+	internal function makeLiveNode(context:BuildContext):RenderNode
+		return makeNodeOf(context, true);
+
+	function makeNodeOf(context:BuildContext, live:Bool):RenderNode {
 		var id = context.rootId("text");
 		var identity = roleIdentity(role);
 		var local = color != null ? color : (textStyle != null ? textStyle.color : null);
 		var computed = context.resolveStyledLocal(id, identity, style, StyleState.empty(), local);
-		var node = createNode(context, id, computed.toNodeStyle());
+		var nodeStyle = computed.toNodeStyle();
+		var node = live ? context.createLiveTextNode(id, nodeStyle, value)
+			: context.createResolvedNode(id, LayoutVisualKind.Text, nodeStyle);
 		context.applyStyledFlags(node, identity, computed);
 		node.text = value;
 		applyText(node, computed, textStyle);
 		node.semantics = new Semantics(AccessibilityRole.Text, value);
 		return node;
 	}
-
-	function createNode(context:BuildContext, id:WidgetId, style:NodeStyle):RenderNode
-		return context.createResolvedNode(id, LayoutVisualKind.Text, style);
 }

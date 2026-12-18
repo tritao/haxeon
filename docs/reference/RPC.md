@@ -5,6 +5,10 @@ Use `serve` and `of` on established `RpcConnection` instances. When using
 `RpcClient` for reconnect, use the connection supplied to its ready hook.
 
 ```haxe
+import haxeon.rpc.MemoryTransport;
+import haxeon.rpc.RpcConnection;
+import std.time.ManualTime;
+
 typedef Query = { var name:String; }
 typedef Answer = { var text:String; }
 
@@ -18,24 +22,30 @@ class MyGreeter implements Greeter {
         return {text: "Hello " + request.name};
 }
 
-// server and client are the two established connections.
-server.serve<Greeter>(new MyGreeter());
-var greeter = client.of<Greeter>(1000);
-var greeting = greeter.greet({name: "Ada"});
-greeting.onComplete(outcome -> switch outcome {
-    case Success(Ok(answer)): Sys.println(answer.text);
-    case Success(Err(error)): Sys.println('Greeting failed: ${error.code()}');
-    case Cancelled | Stopped:
-});
+function main():Void {
+    var pair = MemoryTransport.pair();
+    var time = new ManualTime();
+    var server = new RpcConnection(pair.server, time);
+    var client = new RpcConnection(pair.client, time);
+    server.serve<Greeter>(new MyGreeter());
+    var greeter = client.of<Greeter>(1000);
+    greeter.greet({name: "Ada"}).onComplete(outcome -> switch outcome {
+        case Success(Ok(answer)): Sys.println(answer.text);
+        case Success(Err(error)): Sys.println('Greeting failed: ${error.code()}');
+        case Cancelled | Stopped:
+    });
+    server.poll();
+    client.poll();
+}
 ```
 
-A service declares its own instance methods on a nonempty, non-generic
-interface. Each method takes one required request parameter and declares
-either a response type or `Future<Response>`. The request and response values
+A service is a nonempty, non-generic interface with no bases, fields or static methods.
+Each method is non-generic, takes one required, non-rest request parameter and returns
+either a non-`Void` response or `Future<Response>`. The request and response values
 use the compiler's [MessagePack wire profile](MESSAGEPACK.md). The compiler
 generates typed dispatch and a client stub whose methods take the request and
 return a [Future](ASYNC.md) of a `Result<Response, RpcError>` in both cases. The stub captures its connection and
-timeout, which defaults to 1000 milliseconds.
+timeout, a positive count of milliseconds (default 1000).
 
 Poll both connections to dispatch requests and deliver replies. A synchronous
 implementation returns the response during the server poll. An asynchronous
@@ -43,14 +53,12 @@ implementation returns a future and settles it on the server's event loop when
 the response is ready. For example, a method declared as
 `function greet(request:Query):Future<Answer>` can start work and return its
 promise's future. The server sends the response when that future succeeds.
-A failed future is a bug in the implementation, which the caller sees as
-`HandlerFailed`. A failure the service expects to report belongs in its
+A failure the service expects to report belongs in its
 response type: `Result<Answer, E>` with an error enum of the service's own, or
-an enum with a case for each answer. A call then answers
-`Result<Result<Answer, E>, RpcError>`: the outer `Err` is the call's failure,
+an enum with a case for each answer. In the `Result` case the call returns
+`Future<Result<Result<Answer, E>, RpcError>>`: the outer `Err` is the call's failure,
 the inner one the service's answer. A client cancellation requests cancellation
 on the server future when the server processes the cancellation message.
-Streaming can use a separate type in the future.
 
 The default wire identity is the qualified interface name followed by the
 method name, such as `Greeter.greet` or `example.Greeter.greet`. RPC protocol
@@ -86,7 +94,7 @@ adapter boundary. No privileged connection is exposed before negotiation succeed
 
 ```haxe
 var options = new RpcPeerOptions("workspace/1", ["files.read", "events"], ["files.read"]);
-var client = new RpcClient(connector, monotonicMilliseconds, randomUnit, options,
+var client = new RpcClient(connector, std.time.MonotonicTime.shared, randomUnit, options,
     function(connection, generation, capabilities) {
         // Explicitly attach resources or resume subscriptions using saved cursors.
         // Fence deferred application callbacks with client.isCurrent(generation).
@@ -103,7 +111,7 @@ or resource-creating subscriptions are automatically replayed.
 
 Poll from the host event loop, including on transport readiness. `nextWakeAt()`
 returns the next deadline, an `Instant`, for connection timeout, handshake,
-backoff or pending RPC work; the host owns timers and cancellation. Polling is
+backoff or pending RPC work, or null when none is scheduled. The host owns timers and cancellation. Polling is
 nonblocking and non-reentrant. Retry delay doubles to a configured cap with
 injected jitter in the upper half of each delay. A stable connected lifetime
 resets backoff. Explicit close cancels attempts and disables retry. Authentication,
@@ -205,7 +213,10 @@ requests. Mutations need application-owned operation IDs and reconciliation when
 their replies are lost.
 
 Unknown methods, overload and malformed request payloads fail without invoking
-the handler. A handler exception or a failed future becomes `HandlerFailed` at the caller.
+the handler. An exception escaping a handler during dispatch becomes `HandlerFailed`.
+A handler future that settles as `Cancelled` or `Stopped` while the request is active sends
+`HandlerCancelled` or `HandlerStopped`. There is no failed-future outcome: a later exception
+in the producer propagates where it is thrown and does not settle the future.
 A low-level handler returns an error of its own with `context.fail(Remote(code,
 message, mayHaveRun))`. Malformed envelopes or notifications close the
 connection; `closeError` says why (`ProtocolViolation(code)`). Application callback
@@ -230,8 +241,9 @@ its receive queues and native/socket buffers.
 `MessageTransport.send` transfers immutable buffer ownership on success; rejection
 leaves ownership with the caller. `receive` transfers it to its caller.
 `MemoryTransport` retains buffers without copying and can simulate accepted loss.
-For streams, `MessagePackFrameReader.feed` returns consumed bytes; retain and retry
-the unconsumed input after draining `take()`. The reader validates length before
+For streams, `MessagePackFrameReader.feed` returns `Result<Int, WireError>`.
+On `Ok(consumed)`, retain and retry the unconsumed input after draining `take()`;
+on `Err`, start a fresh stream and reader. The reader validates length before
 allocating a payload, and `take` transfers the assembled buffer without another
 framing copy. WebSocket adapters already provide message boundaries.
 

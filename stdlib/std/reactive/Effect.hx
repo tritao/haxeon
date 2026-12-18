@@ -15,7 +15,7 @@ class Effect extends ReactiveDependencySet implements Disposable {
 	public function new(@:escaping action:Void->Void) {
 		super();
 		if (action == null)
-			throw "Effect requires an action";
+			throw new Exception("Effect requires an action");
 		this.action = action;
 		run();
 	}
@@ -38,7 +38,7 @@ class Effect extends ReactiveDependencySet implements Disposable {
 			ReactiveRuntime.withTracking(this, action);
 			finishDependencies();
 			hasRun = true;
-		} catch (error:Dynamic) {
+		} catch (error:Exception) {
 			failDependencies();
 			throw error;
 		}

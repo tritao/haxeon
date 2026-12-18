@@ -33,7 +33,7 @@ haxeon install --locked
 ### Local path dependencies
 
 Host builds resolve local path dependencies declared by package name. A
-dependency can provide Haxe sources and optional C sources; C sources are
+dependency can provide Haxe sources and optional C or C++ sources; native sources are
 compiled into the HashLink native library requested by the build:
 
 ```toml
@@ -60,13 +60,14 @@ sourceRoots = ["src"]
 name = "foo"
 
 [native]
-sources = ["native/foo.c"]
+sources = ["native/foo.cpp"]
 includeDirs = ["native/include"]
 std = "c++20"
 ```
 
-The optional native `std` value controls compilation of package-owned C and
-C++ sources. It is separate from the `std` value in an FFI recipe, which
+The direct native build passes `native.std` only for C++ sources, not for `.c` files.
+The app runner's CMake helper applies a `c++` standard to C++ sources and, outside
+MSVC, a C standard to C sources. This is separate from `std` in an FFI recipe, which
 controls Clang's header import and generated thunk compilation. CMake-backed
 packages continue to declare their language standard in `CMakeLists.txt`.
 
@@ -79,10 +80,13 @@ cmake = { source = "native", target = "foo" }
 ```
 
 Native providers advertise their supported targets with `native.targets`; the
-default source and CMake providers support `host` and `android`. If a package
-has no provider for a requested target, planning stops with the package and
+default source and CMake providers support `host` and `android`. If a generated
+manifest says `supportedTargets`, rename that key to `targets` under `[native]`
+and list only the providers you supply. The parser ignores `supportedTargets`.
+If a package has no provider for a requested target, planning stops with the package and
 missing-provider chain—for example, `foo cannot be built for wasm32`—before
-compilation or linking begins.
+compilation or linking begins. A web app is different: the SDK host or a host built by the web runner provides
+its natives. Header import recipes still require a native target; use pre-generated HXI interfaces on Wasm.
 
 Packages can also gate resolution with compatibility metadata:
 

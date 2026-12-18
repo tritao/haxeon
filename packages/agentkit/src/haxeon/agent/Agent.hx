@@ -198,7 +198,7 @@ class Agent {
 		};
 		try
 			tool.execute(input, new ToolContext(call.id), done)
-		catch (error:Dynamic)
+		catch (error:Exception)
 			done(ToolResult.error("Tool failed: " + error));
 	}
 

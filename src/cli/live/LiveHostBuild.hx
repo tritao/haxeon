@@ -103,7 +103,7 @@ class LiveHostBuild {
 							for (method in declaration.methods)
 								if (method.isStatic)
 									declared.push(method.name);
-				} catch (_:Dynamic)
+				} catch (_:haxe.Exception)
 					declared = [];
 				break;
 			}

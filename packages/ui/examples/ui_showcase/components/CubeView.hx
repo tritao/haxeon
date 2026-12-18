@@ -1,12 +1,12 @@
 package components;
 import haxeon.ui.core.ViewRoot;
+import haxeon.ui.style.StyleType;
 
 import haxeon.ui.Image;
 
 import ShowcaseCube;
 import haxeon.ui.Canvas;
 import haxeon.ui.LayoutAxis;
-import haxeon.ui.LayoutNode;
 import haxeon.ui.LayoutStyle;
 import haxeon.ui.MeshSurface;
 import haxeon.ui.Rect;
@@ -14,14 +14,14 @@ import haxeon.ui.ResolvedLayoutItem;
 import haxeon.ui.animation.Animation;
 import haxeon.ui.animation.AnimationScheduler;
 import haxeon.ui.core.BuildContext;
-import haxeon.ui.core.Key;
 import haxeon.ui.core.RenderNode;
-import haxeon.ui.core.State;
-import haxeon.ui.core.View;
+import haxeon.ui.core.Stateful;
 import haxeon.ui.semantics.Semantics;
 
 /** Retained native 3D surface composited as an ordinary UI view. */
-class CubeView implements View {
+class CubeView implements Stateful<CubeViewPainter> {
+	public static final Kind = new StyleType("cube-view");
+
 	public final key:String;
 	public final style:LayoutStyle;
 	public final rotation:Float;
@@ -33,7 +33,7 @@ class CubeView implements View {
 			animated:Bool = false, speed:Float = 0.12) {
 		if (key == null || key.length == 0 || label == null || label.length == 0 || !rotation.isFinite()
 			|| !speed.isFinite() || speed <= 0.0)
-			throw "Cube views require a stable key, finite rotation, and accessible label";
+			throw new Exception("Cube views require a stable key, finite rotation, and accessible label");
 		this.key = key;
 		this.rotation = rotation;
 		this.label = label;
@@ -42,21 +42,19 @@ class CubeView implements View {
 		this.speed = speed;
 	}
 
-	public function body(context:BuildContext):ViewRoot {
-		return context.withScope(new Key(key), () -> {
-			var id = context.id("cube-view");
-			var painterState:State<CubeViewPainter> = context.resourceState(id,
-				() -> new CubeViewPainter(context.animations, rotation, speed),
-				(value:CubeViewPainter) -> {
-					value.dispose();
-				});
-			var painter = painterState.value;
-			painter.configure(rotation, speed, animated);
-			var node = new RenderNode(id, LayoutVisualKind.Custom, style);
-			node.semantics = new Semantics(AccessibilityRole.Image, label);
-			node.onPaint((canvas, geometry) -> painter.paint(canvas, geometry));
-			return node;
-		});
+	public function kind():StyleType
+		return Kind;
+
+	public function createState(context:BuildContext):CubeViewPainter
+		return new CubeViewPainter(context.animations, rotation, speed);
+
+	public function body(context:BuildContext, painter:CubeViewPainter):ViewRoot {
+		var id = context.rootId("cube-view");
+		painter.configure(rotation, speed, animated);
+		var node = context.createNode(id, LayoutVisualKind.Custom, style);
+		node.semantics = new Semantics(AccessibilityRole.Image, label);
+		node.onPaint((canvas, geometry) -> painter.paint(canvas, geometry));
+		return node;
 	}
 
 	static function defaultStyle():LayoutStyle {
@@ -65,7 +63,8 @@ class CubeView implements View {
 	}
 }
 
-private class CubeViewPainter implements Disposable {
+/** A cube view's state while it is mounted: its surface and its spin. */
+class CubeViewPainter implements Disposable {
 	static inline var TwoPi:Float = 6.283185307179586;
 	final surface:MeshSurface;
 	final scheduler:AnimationScheduler;

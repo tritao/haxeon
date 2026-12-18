@@ -125,12 +125,10 @@ patch never does that silently:
   `held by a native root` or `held by a running thread`.
 - A strict live host shows the refusal on its banner; the default host reloads.
 
-Apps rebuild some of what holds their callbacks, their UI above all, from their code. Nothing in Haxeon or exosuit did
-that after a patch, so a handler only the UI held would have stopped every patch that deleted it. A live host now calls
-two optional functions of the app's entry class (`LoadedModule.applyRebuilding`): `liveRelease()` before a patch that carries
-guards, to let go of what the app rebuilds, and `liveRebuild()` after every patch, applied or refused, to build it again
-(after a patch without guards, it only makes the new code show without waiting for the app's next input). The guard
-check then sees only what the app still holds. Nothing ever has to be rolled back: a refused patch changed nothing, and
+The host calls two optional entry functions around every runtime patch attempt (`LoadedModule.applyRebuilding`).
+`liveRelease()` drops what the app can rebuild, so closure guards see only what the app still holds. Even without
+guards, the release drops retained paint lists and caches that would otherwise hide a change to a painter's
+body. `liveRebuild()` runs afterward, whether the patch applied or not. A refused patch changed no code, and
 the app rebuilds from the code it had. (Applying first and scanning after would need a rollback, which is unsound once a
 patch has migrated objects or run initializers; see "Existing instances get the declaration initializer".)
 A Haxeon UI app's `liveRelease()` calls `UiContext.releaseRetained()`, which drops the render tree with its handlers, the
@@ -368,8 +366,9 @@ way, and HL assembly is about a tenth of a compile, so nothing meaningful is los
   uses it. Edits to Haxeon's own compiler sources do not reach a running session, and nothing warns about
   it: **restart the session after changing the compiler.** A new worker could not patch the running module
   anyway, since it has none of the session's history.
-- The compiler CLI accepts `--live` for `--target=hl`; the `Compiler` API keeps history by default
-  (`Compiler.livePatching`), and `CompilerDriver` sets it from the request.
+- `--live` is an internal compiler option for `--target=hl` development builds, not a `haxeon run` or `haxeon build`
+  option. A fresh `Compiler` defaults to `livePatching = false`; resuming from `identityState` enables it.
+  `CompilerDriver` sets it from the request.
 - The `<output>.hli` and `<output>.live.json` sidecars describe the session (module identity, revision), not
   the artifact, and still differ between sessions.
 - The live host finds the entry class's functions (`start`, `tick` and the rest) by name in the module it runs

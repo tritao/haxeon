@@ -10,7 +10,7 @@ import haxeon.ui.widgets.overlays.Menu;
 /** Menu width measurement uses only padding and typography, never the button's row alignment/gap. */
 @:test function menuMeasuresLikeItsButton():Void {
 	var context = new BuildContext(new StateStore(), null, null, null, Theme.light());
-	var target = new StyleTarget(Button.WidgetType, "item", "item", [Menu.ItemClass, Button.NavigationClass],
+	var target = new StyleTarget(Button.Kind, "item", [Menu.ItemClass, Button.NavigationClass],
 		StyleState.empty());
 	var button = new Button("Item");
 	var prior = context.resolveStyle(target, button.style);
@@ -19,7 +19,7 @@ import haxeon.ui.widgets.overlays.Menu;
 	if (a.padding.left != b.padding.left || a.padding.right != b.padding.right
 		|| prior.getNumber(StyleProperty.FontSize) != current.getNumber(StyleProperty.FontSize)
 		|| prior.getNumber(StyleProperty.LetterSpacing) != current.getNumber(StyleProperty.LetterSpacing))
-		throw "Menu's measurement padding or typography differs from its Button";
+		throw new Exception("Menu's measurement padding or typography differs from its Button");
 	context.dispose();
 	context.stateStore.dispose();
 }

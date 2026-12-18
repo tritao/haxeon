@@ -40,6 +40,20 @@ class LambdaName {
 	/** The prefix of the object name of a lambda's closure environment: `$lambda-env:<enclosing>:<identity>` (`ClosureTyper`). */
 	public static inline final ENVIRONMENT_PREFIX:String = "$lambda-env:";
 
+	/** The prefix of the object name of a function adapter's environment, which holds the function it adapts (`ConversionResolver`). */
+	public static inline final ADAPTER_ENVIRONMENT_PREFIX:String = "$function-adapter-env:";
+
+	/** The prefix of the object name of the cell of a local that closures share: `$cell:<lambda>:<local>` (`ClosureTyper`). */
+	public static inline final CELL_PREFIX:String = "$cell:";
+
+	/**
+	 * Whether object `name` only holds what a closure captures: an environment or a cell. No source can name its class, and no value
+	 * of it is converted to another type, so no type test, cast or method call ever asks for it.
+	 */
+	public static function isCapture(name:String):Bool
+		return StringTools.startsWith(name, ENVIRONMENT_PREFIX) || StringTools.startsWith(name, CELL_PREFIX)
+			|| StringTools.startsWith(name, ADAPTER_ENVIRONMENT_PREFIX);
+
 	public static function of(enclosing:String, identity:String):String
 		return PREFIX + enclosing + ":" + identity;
 

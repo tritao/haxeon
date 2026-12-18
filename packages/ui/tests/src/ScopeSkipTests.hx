@@ -1,20 +1,23 @@
 import haxeon.ui.LayoutAxis;
 import haxeon.ui.LayoutFrame;
-import haxeon.ui.LayoutNode;
 import haxeon.ui.LayoutSession;
 import haxeon.ui.LayoutStyle;
 import haxeon.ui.core.BuildContext;
+import haxeon.ui.core.Component;
 import haxeon.ui.core.RenderNode;
 import haxeon.ui.core.UiContext;
 import haxeon.ui.core.View;
 import haxeon.ui.core.ViewRoot;
 import haxeon.ui.icons.IconName;
+import haxeon.ui.style.StyleType;
 import haxeon.ui.widgets.controls.IconButton;
 import std.reactive.Signal;
 import std.test.Expect;
 
 /** A component that counts how often its body runs. */
-private class Counted implements View {
+private struct Counted implements Component implements Equatable {
+	public static final Kind = new StyleType("counted");
+
 	public static var runs = 0;
 
 	final label:String;
@@ -25,11 +28,11 @@ private class Counted implements View {
 		this.own = own;
 	}
 
-	public function scopeKey():Null<String> return "counted";
+	public function kind():StyleType
+		return Kind;
 
-	public function inputsEqual(previous:View):Bool {
-		if (!(previous is Counted)) return false;
-		var other:Counted = cast previous;
+	/** Whether `other` describes the same Counted. */
+	public function equals(other:Counted):Bool {
 		return label == other.label && own == other.own;
 	}
 
@@ -51,7 +54,7 @@ private class Parent implements View {
 
 	public function new() {}
 
-	public function body(context:BuildContext):ViewRoot {
+	public function build(context:BuildContext):ViewRoot {
 		builds++;
 		var style = new LayoutStyle {width = LayoutAxis.fixed(200 + outer.value), height = LayoutAxis.fixed(100)};
 		var root = context.createNode(context.rootId("parent"), LayoutVisualKind.Box, style);
@@ -68,11 +71,11 @@ private class ClickParent implements View {
 
 	public function new() {}
 
-	public function body(context:BuildContext):ViewRoot {
+	public function build(context:BuildContext):ViewRoot {
 		var run = ++generation;
 		var style = new LayoutStyle {width = LayoutAxis.fixed(200 + outer.value), height = LayoutAxis.fixed(100)};
 		var root = context.createNode(context.rootId("click-parent"), LayoutVisualKind.Box, style);
-		root.add(new IconButton("go", IconName.Check, "Go", () -> clicked = run).build(context));
+		root.add(new IconButton(IconName.Check, "Go", () -> clicked = run).build(context));
 		return root;
 	}
 }
@@ -100,7 +103,7 @@ class ScopeSkipMain {
 		parent.own.value = 5;
 		ui.submit(new KeyedRoot("skip", build), frame);
 		var rerun = counted(ui);
-		if (Counted.runs != 2 || rerun == null || rerun.layout.style.width.value != 25) return Expect.fail("check 4");
+		if (Counted.runs != 2 || rerun == null || rerun.style.width.value != 25) return Expect.fail("check 4");
 		parent.label = "b";
 		parent.outer.value = 2;
 		ui.submit(new KeyedRoot("skip", build), frame);

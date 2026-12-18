@@ -1,4 +1,4 @@
-import haxeon.ui.widgets.KeyedView;
+import haxeon.ui.widgets.Keyed;
 
 /** Searchable catalog metadata and builder for one Explorer page. */
 class ExplorerPage {
@@ -8,10 +8,10 @@ class ExplorerPage {
 	public final group:String;
 	public final description:String;
 	public final keywords:Array<String>;
-	public final builder:UiExplorer->Array<KeyedView>->Void;
+	public final builder:UiExplorer->Array<Keyed>->Void;
 
 	public function new(id:String, title:String, group:String, description:String,
-			keywords:Array<String>, @:escaping builder:UiExplorer->Array<KeyedView>->Void,
+			keywords:Array<String>, @:escaping builder:UiExplorer->Array<Keyed>->Void,
 			?compactTitle:String) {
 		this.id = id;
 		this.title = title;

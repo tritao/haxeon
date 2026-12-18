@@ -31,12 +31,13 @@ private class EmbeddedApp implements UiApplication {
 	public var submits = 0;
 	final ui:UiContext;
 
-	public function new(host:UiHostContext) {ui = new UiContext(null, host.fonts);
-	host.onBack = () -> {
-		backs++;
-		return true;
-	};
-	host.onPoll = () -> polls++;
+	public function new(host:UiHostContext) {
+		ui = new UiContext(null, host.fonts);
+		host.onBack = () -> {
+			backs++;
+			return true;
+		};
+		host.onPoll = () -> polls++;
 	}
 
 	public function context():UiContext return ui;
@@ -77,7 +78,7 @@ private class EmbeddedApp implements UiApplication {
 	Expect.that(rejected, "an invalid surface is a BindingError");
 	var failedStage:Null<UiHostStage> = null;
 	try EmbeddedUiHost.attach(_ -> {
-		throw "no application";
+		throw new Exception("no application");
 	}, surface.nativeHandle(), runtime.events, fonts, 320, 192)
 		catch (error:UiHostError) failedStage = error.stage;
 	Expect.that(failedStage == UiHostStage.ApplicationStart, "a failing factory is a UiHostError of the start");
@@ -187,7 +188,7 @@ private class EmbeddedApp implements UiApplication {
 	var failedPump:Null<EventPump> = null;
 	try EmbeddedUiHost.attach(created -> {
 		failedPump = created.events;
-		throw "no application";
+		throw new Exception("no application");
 	}, surface.nativeHandle(), null, fonts, 320, 192)
 		catch (_:UiHostError) {}
 	Expect.that(failedPump != null && failedPump.isDisposed(), "a failed start shuts down the pump it made");
@@ -227,7 +228,7 @@ private class EmbeddedApp implements UiApplication {
 	var pollApp:Null<EmbeddedApp> = null;
 	var pollHost = EmbeddedUiHost.attach(created -> {
 		var made = new EmbeddedApp(created);
-		created.onPoll = () -> throw "poll failed";
+		created.onPoll = () -> throw new Exception("poll failed");
 		pollApp = made;
 		return made;
 	}, surface.nativeHandle(), runtime.events, fonts, 320, 192);

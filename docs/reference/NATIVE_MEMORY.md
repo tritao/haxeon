@@ -4,18 +4,28 @@ Haxeon keeps GC-managed objects and native memory as separate representations.
 Ordinary Haxe classes are GC-managed references. Their object headers, identity,
 and lifetime belong to the HashLink runtime.
 
-An ordinary `@:value` class remains a HashLink value structure. It does not
-promise a C layout. Adding `@:repr("C")` to an `@:value` class instead declares
-a distinct native record:
+For a value you can copy in Haxeon and also access through a pointer, use a
+`struct` with a flat layout. Haxeon infers the layout from its fields; use
+`@:flat` to require a type without managed references or `@:portable` to also
+rule out pointers and target-dependent widths. Generic functions can require
+`T:Flat` or `T:Portable`. Use the latter for [arena scratch storage](ARENAS.md).
+
+For an **address-only** C record, add `@:repr("C")` to an `@:value` class instead:
 
 ```haxe
+@:nullSafety(Off)
 @:value
 @:repr("C")
+@:assertLayout(8, "y", 4)
 class Vec2 {
 	public var x:Float32;
 	public var y:Float32;
 }
 ```
+
+In a strict project, limit `@:nullSafety(Off)` to this address-only declaration.
+The checker otherwise requires initial values for these fields (`E1005`), but
+native value fields reject initializers (`E1022`). Initialize the memory before reading it.
 
 Native records have no HashLink object header, GC metadata, object identity,
 inheritance, or virtual dispatch. Their size, alignment, and field offsets are
@@ -27,12 +37,12 @@ Native records can be used only through pointers. They cannot be constructed,
 passed, returned, or stored by value as Haxe runtime values. Supported record
 fields are fixed-width scalars, target-defined C scalar aliases, `Int`, `Float`,
 `Bool`, pointers, and nested native records. Strings, arrays, ordinary classes,
-closures, `Dynamic`, and all other GC-managed references are rejected. Fixed
-arrays and automatic field syntax are not implemented yet.
+closures, `Dynamic`, and all other GC-managed references are rejected.
 
-A managed `Array<UInt32>` uses a bit-preserving 32-bit carrier. A field may hold a nullable reference to that array:
-`Null<Array<UInt32>>` represents either no array or the same managed array storage. This does not make a nullable
-`UInt32` scalar or arrays of other native-only scalar types into supported managed values.
+The fixed-width scalars `Int8`, `UInt8`, `Int16`, `UInt16`, `UInt32`, `UInt64` and
+`Float32` are also ordinary runtime values, including as array elements and
+nullable values. `Int32` and `Float64` are aliases for `Int` and `Float`.
+Target-specific C types such as `CLong` remain native-memory types.
 
 ## Raw pointers
 
@@ -42,16 +52,16 @@ the HashLink `Bytes` pointer ABI representation. The initial API is:
 ```haxe
 RawPtr.nullPtr()       // requires a RawPtr<T> result context
 p.isNull()
-p.load()               // scalar or pointer pointee only
-p.store(value)         // scalar or pointer pointee only
+p.load()               // scalar, pointer or flat struct, by value
+p.store(value)         // copy into native storage
 p.offset(elements)
 p.byteOffset(bytes)
 p.castTo()             // requires a RawPtr<U> result context
 ```
 
-Pointer offsets and memory accesses are explicit SSA instructions. HL lowering
-uses HashLink's existing untyped memory opcodes; byte offsets use its existing
-`std.bytes_offset` operation. Native record fields are accessed by adding the
+For a flat struct, `p.ref.child.x = 1` writes directly to a nested field.
+In contrast, `var copy = p.load(); copy.child.x = 1;` changes the copy;
+write it back with `p.store(copy)`. For an address-only record, access a field by adding the
 constant returned by `offsetof<T>("field")` and casting to a pointer to the
 field type. For a pointer-valued field, that means a `RawPtr<RawPtr<U>>` to load
 or store the `RawPtr<U>` value.
@@ -70,17 +80,17 @@ null for memory the collector does not own, such as an arena's.
 ```haxe
 var span = new Span<Int32>(pointer, count, RawPtr.nullPtr());
 span.length;
-span.get(index)         // bounds-checked read of a scalar element, in one operation
+span.get(index)         // bounds-checked read
+span.set(index, value)  // bounds-checked write to writable storage
 span.at(index)          // bounds-checked RawPtr<T>
 span.slice(start, count) // the same memory and owner
 span.toArray()          // a managed copy
 ```
 
 An index or range outside the span raises `RuntimeError(IndexOutOfBounds)`, as
-an array read does. `get` is expanded by the compiler at each call; `at`,
-`slice` and `toArray` are `SpanMethods`, static extensions of every span. Both
-read the element's layout where its type is known, so a generic class's own
-methods, whose type parameters are erased, cannot call them on a `Span<T>`.
+an array read does. The compiler expands `get` at each call. The `at`, `set`,
+`slice` and `toArray` extensions specialize where the element layout is known.
+For an erased class type parameter, move layout-dependent work to a generic function.
 
 ## Scoped spans
 
@@ -156,9 +166,8 @@ The guard costs a counter on entry and exit of each borrow of an owned span,
 none per read. FFI
 functions produce spans from `@span` pointer results and accept scoped spans
 through `_span` companions (see [Arrays](C_HEADER_FFI.md#arrays)), so a
-native span goes back to native code as `span.borrow(s -> lib.f_span(s))`. Native scalar element types such
-as `UInt16` can be viewed and passed on, but not yet read with `get`, since
-they cannot be returned as Haxe values.
+native span goes back to native code as `span.borrow(s -> lib.f_span(s))`.
+`get` can return sized scalars such as `UInt16` and copies of flat structs.
 
 ## Layout queries
 
@@ -188,10 +197,10 @@ profile unless the caller supplies a target.
 
 ```haxe
 final arena = new NativeArena();
+defer arena.dispose();
 var one:RawPtr<Vec2> = arena.alloc();
 var many:RawPtr<Vec2> = arena.alloc(32);
 arena.reset();
-arena.dispose();
 ```
 
 The pointee type is inferred from the expected `RawPtr<T>` type. `reset()` makes
@@ -200,37 +209,14 @@ releases every block and is safe to call repeatedly. Allocation count must be
 positive, and the current implementation supports alignments up to 16 bytes.
 There is no individual `free` operation, and nothing checks what still points
 into a block: a `RawPtr` kept past `reset()` or `dispose()` dangles, which is the
-caller's bug. (The compiler's managed `Arena`, any object with a checked release,
-is the other kind.)
-
-Haxeon performs layout-based alignment, bump advancement, block growth, and
-reset. The only new native runtime operations acquire and release raw backing
-blocks with `malloc` and `free`. This implementation currently targets
-HashLink; it does not change the HashLink fork. HXI-imported records already
-share the native ABI layout classifier, while unifying their public pointer and
-record projections is still future work.
+caller's bug. Unlike `std.memory.Arena`, this type does not implement `Disposable`:
+use `defer` rather than a `scoped var`.
 
 ## HashLink Strings
 
-On HashLink, a Haxeon `String` is the VM's `vstring`: its UTF-16 data, its length in code
-units, and a third field without a name holding the hash string maps use, 0 until a map first computes it. Natives see
-the same `_STRING` type as stock HashLink; signatures name only the data and the length, so a library built for stock
-Haxe output loads unchanged, and a stock Haxe program, whose `String` has two fields, runs on the fork and is hashed on
-every lookup instead.
-
-- A String's text never changes once it is visible, so the cached hash stays right. A native that builds a String fills
-  its data before any map sees it, and never writes into a String it did not just allocate.
-- A field without a name has storage but no lookup entry, so reflection and dynamic access see only `bytes` and
-  `length`, as on stock HashLink.
-- String maps take the String itself (`hl_hbget_s`, `hl_hbexists_s`, `hl_hbset_s`, `hl_hbremove_s`).
-- String constants list all three fields, the hash as 0; the loader also zeroes a constant object before filling it.
-
-## Deliberate exclusions
-
-The first foundation does not add general-purpose allocation, ownership or
-borrow checking beyond scoped span parameters, pinning, GC write barriers, atomics, TLS, executable memory,
-`unsafe {}` syntax, fixed arrays, automatic `p.ref.field` access, aggregate
-by-value calling conventions, or changes to the HashLink fork. The first
-acceptance point is a Haxe-declared, GC-free C record whose layout agrees with
-the ABI classifier, manipulated through `RawPtr<T>` in stable aligned arena
-storage, with corresponding HXI layouts calculated by that same classifier.
+Haxeon's HashLink runtime stores NUL-terminated UTF-8 in `vstring.bytes`, but
+`length` counts UTF-16 code units. Two unnamed fields hold the cached hash
+and the byte count (`byte_length`). A native must not interpret `bytes` as
+stock HashLink UTF-16 data, use `length` as a byte count, or mutate published
+strings. Native code supporting both layouts can test `hl_string_is_utf8()`
+before accessing the fourth field. Use [Bytes](BYTES.md) for binary content.

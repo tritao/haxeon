@@ -86,6 +86,10 @@ class Root implements Disposable {
 	public function writeAtomic(path:Path, content:Bytes):Result<Void, FileError>
 		return Operations.writeAtomic(live(), path, content);
 
+	/** Replaces the file `path` with `text` as UTF-8 in one step, as `Files.writeAtomic` does. */
+	public function writeAtomicText(path:Path, text:String):Result<Void, FileError>
+		return Operations.writeAtomic(live(), path, Bytes.ofString(text));
+
 	/** What is at `path` (`.` for the root itself), following a symbolic link that stays beneath the root. */
 	public function metadata(path:Path):Result<Metadata, FileError>
 		return Operations.metadata(live(), path, true);
@@ -121,6 +125,14 @@ class Root implements Disposable {
 	/** Copies the bytes of the file `path` to the file `target`. */
 	public function copy(path:Path, target:Path):Result<Void, FileError>
 		return Operations.copy(live(), path, target);
+
+	/** Everything beneath the directory `path`, named relative to it, as `Files.walk` gives it. */
+	public function walk(path:Path, ?enter:Path->Bool):Result<Array<Entry>, FileError>
+		return Operations.walk(live(), path, enter);
+
+	/** Copies the directory `path` and everything beneath it to `target`, both beneath the root, as `Files.copyTree` does. */
+	public function copyTree(path:Path, target:Path):Result<Void, FileError>
+		return Operations.copyTree(live(), path, target);
 
 	/** Opens the file `path` beneath the root as `mode` says, to read and write it a part at a time. */
 	public function openFile(path:Path, mode:OpenMode):Result<FileHandle, FileError>

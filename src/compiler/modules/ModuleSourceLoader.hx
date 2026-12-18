@@ -292,7 +292,7 @@ class ModuleSourceLoader {
 				for (entry in order)
 					names.set(entry, true);
 				result = {order: order, names: names};
-			} catch (_:Dynamic) {}
+			} catch (_:haxe.Exception) {}
 		}
 		listings.set(directory, result);
 		return result;

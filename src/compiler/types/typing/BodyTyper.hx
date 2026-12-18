@@ -57,8 +57,6 @@ import compiler.types.TypedAst.TypedSwitchStep;
 import compiler.types.TypedAst.TypedSwitchPredicate;
 import compiler.types.TypedAst.TypedSwitchCase;
 import compiler.types.TypedAst.TypedSwitchCoverageCase;
-import compiler.types.TypedAst.TypedSwitchArrayPattern;
-import compiler.types.TypedAst.TypedSwitchArrayElement;
 import compiler.core.Diagnostic;
 import compiler.core.UnresolvedNameKind;
 import compiler.core.Diagnostic.CompileError;
@@ -420,7 +418,7 @@ class BodyTyper implements BodyTyping {
 				physicalOwner, ownerTypeArguments, inference);
 			declarations.typingFunction = enclosingFunction;
 			return typed;
-		} catch (error:Dynamic) {
+		} catch (error:haxe.Exception) {
 			declarations.typingFunction = enclosingFunction;
 			// The editor indexes what the body's statements that type give (`TypingSession.typePartialBodies`): a declared body, as
 			// a specialization's is its generic function's. An unannotated one reads the signature the table settled then.
@@ -445,7 +443,7 @@ class BodyTyper implements BodyTyping {
 			var typed = type();
 			partialBody = false;
 			return typed;
-		} catch (error:Dynamic) {
+		} catch (error:haxe.Exception) {
 			partialBody = false;
 			throw error;
 		}
@@ -459,7 +457,7 @@ class BodyTyper implements BodyTyping {
 			var typed = type();
 			declarations.typingFunction = enclosingFunction;
 			return typed;
-		} catch (error:Dynamic) {
+		} catch (error:haxe.Exception) {
 			declarations.typingFunction = enclosingFunction;
 			throw error;
 		}
@@ -1369,7 +1367,7 @@ class BodyTyper implements BodyTyping {
 			var typed = typeFieldInitializerExpression(field, scope, type, label);
 			declarations.typingFunction = enclosingFunction;
 			return typed;
-		} catch (error:Dynamic) {
+		} catch (error:haxe.Exception) {
 			declarations.typingFunction = enclosingFunction;
 			throw error;
 		}
@@ -1413,7 +1411,7 @@ class BodyTyper implements BodyTyping {
 			var typed = typeInferredFieldInitializerExpression(declared, scope, owner, provisional);
 			declarations.typingFunction = enclosingFunction;
 			return typed;
-		} catch (error:Dynamic) {
+		} catch (error:haxe.Exception) {
 			declarations.typingFunction = enclosingFunction;
 			throw error;
 		}
@@ -2162,11 +2160,11 @@ class BodyTyper implements BodyTyping {
 				if (info.aliasName != null)
 					b.attachExprExtra(valueId, TypedExprId.NONE, null, info.aliasName);
 				{
-					valueId: valueId,
-					enumName: info.enumName,
-					index: info.index,
-					bindings: [],
-					predicates: []
+					valueId:valueId,
+						enumName:info.enumName,
+						index:info.index,
+						bindings:[],
+						predicates:[]
 				};
 			case Call(name, written, span, reference):
 				var info = patternConstructor(name, span, reference, expected, scope);
@@ -2187,11 +2185,11 @@ class BodyTyper implements BodyTyping {
 				if (info.aliasName != null)
 					b.attachExprExtra(valueId, TypedExprId.NONE, null, info.aliasName);
 				{
-					valueId: valueId,
-					enumName: info.enumName,
-					index: info.index,
-					bindings: bindings,
-					predicates: predicates
+					valueId:valueId,
+						enumName:info.enumName,
+						index:info.index,
+						bindings:bindings,
+						predicates:predicates
 				};
 			default: null;
 		};
@@ -3501,8 +3499,8 @@ class BodyTyper implements BodyTyping {
 			}
 		} else {
 			switch objType {
-				case TInstance(NominalKind.Class, className, _), TInstance(NominalKind.Interface, className, _):
-					if (DynamicMethods.declarationById(session, className, name, false) != null) {
+				case TInstance(NominalKind.Class, owner, _), TInstance(NominalKind.Interface, owner, _):
+					if (DynamicMethods.declarationById(session, owner, name, false) != null) {
 						var dynamicMethodId = DynamicMethods.readId(session, b, objId, name, span);
 						if (dynamicMethodId != TypedExprId.NONE)
 							return dynamicMethodId;
@@ -3752,7 +3750,10 @@ class BodyTyper implements BodyTyping {
 
 	/** An inline field's initializer, against its annotation `expected`, or giving an unannotated one (`expected` null) its type. */
 	public function typeInlineInitializer(field:compiler.syntax.Ast.AstField, owner:String, expected:Null<CompilerType>,
-			typeParameters:Array<String>):{initializer:TypedBody, value:Null<TypedExpression>} {
+			typeParameters:Array<String>):{
+				initializer:TypedBody,
+				value:Null<TypedExpression>
+			} {
 		var expression = requiredInitializer(field), name = field.name;
 		var body = enterBody(owner + ".__inline", declarationTypeSubstitutions(owner, typeParameters), owner);
 		body.resolution = session.syntaxResolutions.ofInitializer(field);
@@ -5318,7 +5319,8 @@ class BodyTyper implements BodyTyping {
 			return;
 		var valueId = predicate.valueId,
 			literal = valueId == TypedExprId.NONE ? null : enumLiteralId(b, valueId);
-		node.key = literal != null ? 'enum:${literal.index}' : valueId == TypedExprId.NONE ? null : constantPatternKeyId(b,
+		node.key = literal != null ? 'enum:${literal.index}' : valueId == TypedExprId.NONE
+			? null : constantPatternKeyId(b,
 			valueId);
 		if (node.key == null)
 			node.opaque = true;

@@ -1,9 +1,8 @@
 import haxeon.ui.FontCollection;
-import haxeon.ui.LayoutNode;
 import haxeon.ui.LayoutTransaction;
 import haxeon.ui.TextStyle;
+import haxeon.ui.core.NodeId;
 import haxeon.ui.core.RenderNode;
-import haxeon.ui.core.WidgetId;
 function main():Int {
 	var fonts = [FontFamily.Default, FontFamily.Emoji, FontFamily.Monospace];
 	var fontCodes = [0, 1, 4];
@@ -20,7 +19,7 @@ function main():Int {
 		var native = directions[i];
 		if (native.rawValue != i || native != directions[i]) return 3;
 	}
-	var node = new RenderNode(new WidgetId(1)) {
+	var node = new RenderNode(new NodeId(1)) {
 		textStyle = new TextStyle(16, FontFamily.Monospace),
 		paragraphStyle = new ParagraphStyle(TextWrap.WordCharacter, TextAlignment.Center, null, TextDirection.Rtl)
 	};

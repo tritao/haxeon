@@ -4,6 +4,9 @@ import compiler.backend.hl.HlCode.HlNative;
 import compiler.backend.hl.incremental.HlSymbolRequest.HlRemap;
 import compiler.backend.hl.incremental.HlSymbolTable.HlTableLengths;
 import compiler.core.InternalError;
+import compiler.core.Symbol.SymbolId;
+import compiler.core.Symbol.SymbolMap;
+import compiler.core.Symbol.SymbolTable;
 import compiler.ir.Ir;
 
 /**
@@ -33,7 +36,8 @@ class HlRelocations {
 
 	/**
 	 * The run of builds whose tables this build's extend (`HlLoweredTables.chain`): an index of a table names the same entry in
-	 * every build of one run, so what a section named in one it names in the others.
+	 * every build of one run, so what a section named in one it names in the others. Only an object's type can be defined otherwise
+	 * from one to the next (`redefined`).
 	 */
 	public final chain:Int;
 
@@ -48,13 +52,16 @@ class HlRelocations {
 
 	public final extended:Int;
 
-	/** Whether a function of `changed` may have another type than there: what imports it then reads another type. */
-	public final retyped:Bool;
+	/** The types that are defined otherwise than there, by index: a section that defines one reads otherwise. */
+	public final redefined:Array<Int>;
+
+	/** The globals there that nothing names any more, by index (`HlSymbolTable.dropped`): no section owns them. */
+	public final dropped:Array<Int>;
 
 	public function new(functions:Array<HlFunction>, lowered:Null<Array<HlLoweredFunction>>,
 			functionIndices:Array<Int>, functionTypes:Array<Int>,
 			moves:Array<Bool>, answers:Null<HlRequestAnswers>, chain:Int, serial:Int = 0, extended:Int = 0,
-			?changed:Array<Int>, retyped:Bool = true) {
+			?changed:Array<Int>, ?redefined:Array<Int>, ?dropped:Array<Int>) {
 		this.functions = functions;
 		this.chain = chain;
 		this.lowered = lowered;
@@ -65,7 +72,8 @@ class HlRelocations {
 		this.serial = serial;
 		this.extended = extended;
 		this.changed = changed;
-		this.retyped = retyped;
+		this.redefined = redefined ?? [];
+		this.dropped = dropped ?? [];
 	}
 
 	/**
@@ -75,14 +83,14 @@ class HlRelocations {
 	 */
 	public static function identity(functions:Array<HlFunction>, lowered:Null<Array<HlLoweredFunction>>,
 			chain:Int, serial:Int = 0, extended:Int = 0,
-			?changed:Array<Int>, retyped:Bool = true):HlRelocations {
+			?changed:Array<Int>):HlRelocations {
 		var indices:Array<Int> = [], types:Array<Int> = [], moves:Array<Bool> = [];
 		for (fn in functions) {
 			indices.push(fn.functionIndex);
 			types.push(fn.type);
 			moves.push(false);
 		}
-		return new HlRelocations(functions, lowered, indices, types, moves, null, chain, serial, extended, changed, retyped);
+		return new HlRelocations(functions, lowered, indices, types, moves, null, chain, serial, extended, changed);
 	}
 
 	/** Fills `remap` with where this build's tables hold each index the function at `position` uses. */
@@ -107,19 +115,22 @@ class HlRelocations {
 
 /**
  * The tables a build lowered and relocated its functions into, with the answers its requests got and its String
- * constants. A sectioned build names entries by key, so their order is no one's concern: the next build with the same settings,
- * metadata and function layout extends these tables instead of making its own, and every request answered here keeps its answer, so a
- * function kept from here asks nothing. Entries no function names any more stay until a build starts afresh.
+ * constants. A sectioned build names entries by key, so their order is no one's concern: the next build with the same settings
+ * extends these tables instead of making its own, defining again the objects whose declarations changed
+ * (`HlLoweredDeclarations.changes`), and every request answered here keeps its answer unless it is about one of those
+ * (`HlRequestAnswers.refresh`), so a function kept from here asks nothing. Entries no function names any more stay, but for the
+ * globals a section would still own (`HlLower.dropUnnamedGlobals`), until a build starts afresh, as it does once most of them may
+ * be such (`outgrown`).
  */
 class HlLoweredTables {
-	/** How long the tables were as the declarations left them, before any function's requests. */
-	public final metadata:HlTableLengths;
+	/** How long the tables of the first build of the run were. */
+	public final begun:HlTableLengths;
 
 	/** What lowering made of the declarations, or null for tables of a compile that keeps no session, which no build extends. */
 	public final declarations:Null<HlLoweredDeclarations>;
 
-	/** The function layout: the name in each slot. */
-	public final slots:Array<String>;
+	/** The function layout, which a build that extends these tables goes on from. */
+	public final slots:HlFunctionSlots;
 
 	/** The settings the functions were lowered with (`HlLower.settings`). */
 	final settings:String;
@@ -129,8 +140,8 @@ class HlLoweredTables {
 	public final constants:Array<compiler.backend.hl.HlCode.HlConstant>;
 
 	/**
-	 * Which run of builds extending one another's tables these are: within one, an index names the same entry in every build,
-	 * as nothing an entry is changes once made (`HlRelocations.chain`).
+	 * Which run of builds extending one another's tables these are: within one, an index names the same entry in every build
+	 * (`HlRelocations.chain`).
 	 */
 	public final chain:Int;
 
@@ -140,78 +151,92 @@ class HlLoweredTables {
 	 */
 	public final serial:Int;
 
-	/** The slot layout map (`name => slotIndex`) from the build that made these tables, reused when layout matches. */
-	public final slotLayout:Null<Map<String, Int>>;
-
 	/** The ordered function names (`code.functionNames`) of the build that made these tables. */
-	public final functionNames:Null<Array<String>>;
+	public final functionNames:Array<String>;
 
 	/** The ordered function indices (`relocations.functionIndices`) of the build that made these tables. */
 	public final functionIndices:Null<Array<Int>>;
 
 	/** The `IrFunction` list of the build that made these tables, for O(1)-per-function identity change detection. */
-	public final programFunctions:Null<Array<compiler.ir.IrFunction>>;
+	public final programFunctions:Array<compiler.ir.IrFunction>;
 
-	public function new(metadata:HlTableLengths, declarations:Null<HlLoweredDeclarations>, slots:Array<String>,
+	/** By position, the functions as that build lowered or kept them. */
+	public final lowered:Array<HlLoweredFunction>;
+
+	public function new(begun:HlTableLengths, declarations:Null<HlLoweredDeclarations>, slots:HlFunctionSlots,
 			settings:String, tables:HlSymbolTable, answers:HlRequestAnswers,
 			constants:Array<compiler.backend.hl.HlCode.HlConstant>,
-			chain:Int, serial:Int, ?slotLayout:Map<String, Int>, ?functionNames:Array<String>,
-			?functionIndices:Array<Int>, ?programFunctions:Array<compiler.ir.IrFunction>) {
+			chain:Int, serial:Int, functionNames:Array<String>, functionIndices:Null<Array<Int>>,
+			programFunctions:Array<compiler.ir.IrFunction>, lowered:Array<HlLoweredFunction>) {
 		this.chain = chain;
 		this.serial = serial;
 		this.settings = settings;
-		this.metadata = metadata;
+		this.begun = begun;
 		this.declarations = declarations;
 		this.slots = slots;
 		this.tables = tables;
 		this.answers = answers;
 		this.constants = constants;
-		this.slotLayout = slotLayout;
 		this.functionNames = functionNames;
 		this.functionIndices = functionIndices;
 		this.programFunctions = programFunctions;
+		this.lowered = lowered;
 	}
 
 	/**
-	 * Whether `symbols`, the tables as this build's metadata left them, the layout `slots` and `settings` are the ones these
-	 * extend.
+	 * What a build with the layout `slots` and `settings` lowers of its declarations to extend these tables, or null when it makes
+	 * its own.
 	 */
-	public function fits(symbols:HlSymbolTable, slots:Array<String>, settings:String):Bool
-		return symbols != tables && sameLayout(slots, settings)
-			&& HlSymbolTable.sameLengths(symbols.lengths(), metadata) && tables.startsWith(symbols);
-
-	/**
-	 * What lowering made of the declarations these tables start with, when a build with the layout `slots` and `settings` lowers
-	 * declarations that read the same (`HlLoweredDeclarations.holds`): it would make the same, so it extends these tables as they
-	 * are. Null otherwise.
-	 */
-	public function keptDeclarations(program:IrProgram,
-			runtimeEnums:Array<IrEnum>,
-			natives:Array<IrNative>, dispatchNatives:Array<IrNative>,
-			typedEntries:Map<String, Array<IrObjectMethod>>, slots:Array<String>,
-			settings:String):Null<HlLoweredDeclarations> {
+	public function changes(program:IrProgram, runtimeEnums:Array<IrEnum>, natives:Array<IrNative>,
+			dispatchNatives:Array<IrNative>, typedEntries:Map<String, Array<IrObjectMethod>>, slots:HlFunctionSlots,
+			settings:String):Null<HlDeclarationChanges> {
 		var kept = declarations;
-		return kept != null && sameLayout(slots, settings)
-			&& kept.holds(program, runtimeEnums, natives, dispatchNatives, typedEntries) ? kept : null;
+		return kept == null || settings != this.settings || !slots.continues(this.slots)
+			|| outgrown() ? null : kept.changes(program, runtimeEnums, natives, dispatchNatives, typedEntries);
 	}
 
-	function sameLayout(slots:Array<String>, settings:String):Bool
-		return settings == this.settings && (slots == this.slots || IrObjectTools.sameNames(slots, this.slots));
+	/** Whether the run added as much to the tables as it began with, which is mostly what no function names any more. */
+	function outgrown():Bool {
+		var now = tables.lengths();
+		return now.types > 2 * begun.types || now.strings > 2 * begun.strings || now.globals > 2 * begun.globals
+			|| now.ints > 2 * begun.ints + 1024 || now.floats > 2 * begun.floats + 1024;
+	}
+}
+
+/** What a build lowers of its declarations to extend another's tables (`HlLoweredDeclarations.changes`). */
+typedef HlDeclarationChanges = {
+	/** The objects to define: those that are new, read otherwise, or inherit from one that does. */
+	final objects:Array<IrObject>;
+
+	/** The names of the objects the program has no more. */
+	final retired:Array<String>;
+
+	/** The static fields the other build did not have, or had with another type. */
+	final staticFields:Array<IrStaticField>;
+
+	/** The names of the static fields the program has no more, or has with another type. */
+	final retiredFields:Array<String>;
+
+	/** Whether the module's natives are others. */
+	final natives:Bool;
+
+	/** Whether the two list the same declarations in the same order, with nothing to lower. */
+	final none:Bool;
 }
 
 /**
  * What lowering made of a program's declarations (enums, interfaces, objects, globals and natives) besides the entries of the
  * tables: the index of each object and enum type, the bases of each interface, the objects by name and the natives as the module
- * lists them. It depends on nothing but the declarations it was made from, the function layout and the settings, so a build whose
- * declarations read the same part by part (`IrDeclarationEquality`) keeps it, with the tables it filled, and lowers none of them.
- * Nothing changes any of it once made.
+ * lists them. It depends on nothing but the declarations it was made from, the function layout and the settings, so a build keeps
+ * what it holds of every declaration that reads the same (`IrDeclarationEquality`), with the tables it filled, and lowers only
+ * the others (`changes`). Nothing changes any of it once made.
  */
 class HlLoweredDeclarations {
 	public final objectTypes:Map<String, Int>;
 	public final enumTypes:Map<String, Int>;
 	public final interfaceBases:Map<String, Array<String>>;
-	public final objectsByName:compiler.core.Symbol.SymbolMap<IrObject>;
-	public final nativeVisible:compiler.core.Symbol.SymbolMap<Bool>;
+	public final objectsByName:SymbolMap<IrObject>;
+	public final nativeVisible:SymbolMap<Bool>;
 	public final natives:Array<HlNative>;
 	public final runtimeNatives:Array<IrNative>;
 	public final runtimeNativesByName:Map<String, IrNative>;
@@ -238,7 +263,7 @@ class HlLoweredDeclarations {
 			typedEntries:Map<String, Array<IrObjectMethod>>,
 			objectTypes:Map<String, Int>,
 			enumTypes:Map<String, Int>, interfaceBases:Map<String, Array<String>>,
-			objectsByName:compiler.core.Symbol.SymbolMap<IrObject>, nativeVisible:compiler.core.Symbol.SymbolMap<Bool>,
+			objectsByName:SymbolMap<IrObject>, nativeVisible:SymbolMap<Bool>,
 			natives:Array<HlNative>) {
 		enums = program.enums.copy();
 		this.runtimeEnums = runtimeEnums.copy();
@@ -267,28 +292,91 @@ class HlLoweredDeclarations {
 	public function holds(program:IrProgram, runtimeEnums:Array<IrEnum>,
 			natives:Array<IrNative>, dispatchNatives:Array<IrNative>,
 			typedEntries:Map<String, Array<IrObjectMethod>>):Bool {
-		return same(enums, program.enums, Equality.sameEnum) && same(this.runtimeEnums, runtimeEnums, Equality.sameEnum)
-			&& same(interfaces, program.interfaces, Equality.sameInterface)
-			&& same(objects, program.objects, Equality.sameObject)
-			&& same(staticFields, program.staticFields, Equality.sameStaticField)
-			&& same(runtimeNatives, natives, Equality.sameNative)
-			&& same(this.dispatchNatives, dispatchNatives, Equality.sameNative) && sameEntries(typedEntries)
-			&& sameClassIds(program.classIds.ids);
+		var found = changes(program, runtimeEnums, natives, dispatchNatives, typedEntries);
+		return found != null && found.none;
 	}
 
-	/** Whether `now` gives every class the id it had. A class id map is never written once made, so most builds share it. */
-	function sameClassIds(now:Map<String, Int>):Bool {
-		if (now == classIds)
-			return true;
-		var count = 0;
-		for (name => id in now) {
-			if (classIds.get(name) != id)
-				return false;
-			count++;
+	/**
+	 * What a build with these declarations lowers on top of what this holds. Null when one changed that the types of others are
+	 * made from (an enum, an interface, what is a value object): such a build lowers all of them.
+	 */
+	public function changes(program:IrProgram, runtimeEnums:Array<IrEnum>,
+			natives:Array<IrNative>, dispatchNatives:Array<IrNative>,
+			typedEntries:Map<String, Array<IrObjectMethod>>):Null<HlDeclarationChanges> {
+		if (!same(enums, program.enums, Equality.sameEnum) || !same(this.runtimeEnums, runtimeEnums, Equality.sameEnum)
+			|| !same(interfaces, program.interfaces, Equality.sameInterface))
+			return null;
+		var classIds = program.classIds.ids,
+			sameIds = classIds == this.classIds,
+			sameEntries = sameEntries(typedEntries);
+		var changed = new SymbolMap<Bool>(),
+			changes = 0,
+			known = 0,
+			sameOrder = objects.length == program.objects.length;
+		for (index in 0...program.objects.length) {
+			var object = program.objects[index],
+				was = index < objects.length && objects[index].name == object.name ? objects[index] : null;
+			if (was == null) {
+				sameOrder = false;
+				was = objectsByName.get(SymbolTable.intern(object.name));
+			}
+			if (was != null) {
+				known++;
+				if ((was == object || Equality.sameObject(was, object))
+					&& (sameIds || classIds.get(object.name) == this.classIds.get(object.name))
+					&& (sameEntries || sameMethods(typedEntries.get(object.name), this.typedEntries.get(object.name))))
+					continue;
+				if (was.isValue != object.isValue)
+					return null;
+			}
+			changed.set(SymbolTable.intern(object.name), true);
+			changes++;
 		}
-		for (_ in classIds)
-			count--;
-		return count == 0;
+		var retired:Array<String> = [];
+		if (known < objects.length) {
+			var present = new SymbolMap<Bool>();
+			for (object in program.objects)
+				present.set(SymbolTable.intern(object.name), true);
+			for (object in objects)
+				if (!present.exists(SymbolTable.intern(object.name)))
+					retired.push(object.name);
+		}
+		var addedFields = fieldsWithout(program.staticFields, staticFields),
+			retiredFields = fieldsWithout(staticFields, program.staticFields);
+		var sameNatives = same(runtimeNatives, natives, Equality.sameNative)
+			&& same(this.dispatchNatives, dispatchNatives, Equality.sameNative);
+		return {
+			objects: changes == 0 ? [] : withDescendants(program.objects, changed),
+			retired: retired,
+			staticFields: addedFields,
+			retiredFields: [for (field in retiredFields) field.name],
+			natives: !sameNatives,
+			none: sameOrder && sameIds && changes == 0 && addedFields.length == 0 && retiredFields.length == 0
+				&& sameNatives
+		};
+	}
+
+	/** The objects of `changed`, with those that inherit from one: a type lists its fields and methods after its base's. */
+	static function withDescendants(objects:Array<IrObject>, changed:SymbolMap<Bool>):Array<IrObject> {
+		var bases = new SymbolMap<SymbolId>();
+		for (object in objects)
+			if (object.base != null)
+				bases.set(SymbolTable.intern(object.name), SymbolTable.intern(Std.string(object.base)));
+		return [for (object in objects) if ({var at: Null<SymbolId> = SymbolTable.intern(object.name);
+		while (at != null && !changed.exists(at))
+			at = bases.get(at);
+		at != null;
+		}) object];
+	}
+
+	/** The fields of `fields` that `others` does not have, or has with another type. */
+	static function fieldsWithout(fields:Array<IrStaticField>, others:Array<IrStaticField>):Array<IrStaticField> {
+		if (same(fields, others, Equality.sameStaticField))
+			return [];
+		var byName:Map<String, IrStaticField> = [for (field in others) field.name => field];
+		return [for (field in fields) if ({var other = byName.get(field.name);
+		other == null || !Equality.sameStaticField(other, field);
+		}) field];
 	}
 
 	static function same<T>(kept:Array<T>, now:Array<T>, equal:(T, T) -> Bool):Bool {
@@ -305,17 +393,24 @@ class HlLoweredDeclarations {
 	function sameEntries(now:Map<String, Array<IrObjectMethod>>):Bool {
 		var count = 0;
 		for (name => methods in now) {
-			var kept = typedEntries.get(name);
-			if (kept == null || kept.length != methods.length)
+			if (!sameMethods(typedEntries.get(name), methods))
 				return false;
-			for (index in 0...kept.length)
-				if (kept[index].name != methods[index].name || kept[index].functionName != methods[index].functionName)
-					return false;
 			count++;
 		}
 		for (_ in typedEntries)
 			count--;
 		return count == 0;
+	}
+
+	static function sameMethods(kept:Null<Array<IrObjectMethod>>, now:Null<Array<IrObjectMethod>>):Bool {
+		if (kept == null || now == null)
+			return kept == now;
+		if (kept.length != now.length)
+			return false;
+		for (index in 0...kept.length)
+			if (kept[index].name != now[index].name || kept[index].functionName != now[index].functionName)
+				return false;
+		return true;
 	}
 }
 

@@ -23,9 +23,9 @@ abstract ViewRoot(RenderNode) {
 		return this;
 
 	/** The root's widget ID. */
-	public var id(get, never):WidgetId;
+	public var id(get, never):NodeId;
 
-	inline function get_id():WidgetId return this.id;
+	inline function get_id():NodeId return this.id;
 
 	/** Where layout placed the root, or null before layout. */
 	public var resolved(get, never):Null<ResolvedLayoutItem>;
@@ -41,7 +41,7 @@ abstract ViewRoot(RenderNode) {
 	public function walk(visit:NodeInfo->Void):Void this.walk(node -> visit(new NodeInfo(node)));
 
 	/** Whether the node `id` is the root or below it. */
-	public inline function contains(id:WidgetId):Bool return this.find(id) != null;
+	public inline function contains(id:NodeId):Bool return this.find(id) != null;
 
 	/** The root's bounds in viewport coordinates. Throws before layout. */
 	public inline function globalBounds():haxeon.ui.Rect return this.globalBounds();

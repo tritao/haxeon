@@ -1,7 +1,7 @@
 import haxeon.ui.Color;
-import haxeon.ui.LayoutNode;
 import haxeon.ui.core.BuildContext;
 import haxeon.ui.core.Key;
+import haxeon.ui.core.RenderNode;
 import haxeon.ui.core.StateStore;
 import haxeon.ui.core.TextStyleOverride;
 import haxeon.ui.icons.IconName;
@@ -19,34 +19,34 @@ import std.test.Expect;
 	var context = new BuildContext(store, null, null, null, Theme.light());
 	context.beginFrame();
 	var inherited = context.rootStyle().textStyle();
-	var plain = context.withScope(new Key("plain"), () -> new Text("plain").build(context).node());
-	if (plain.layout.text != "plain" || plain.semantics == null || plain.semantics.label != "plain"
-		|| plain.layout.textStyle.fontSize != inherited.fontSize
-		|| plain.layout.textStyle.letterSpacing != inherited.letterSpacing) return Expect.fail("check 1");
+	var plain = context.buildKeyed(new Key("plain"), new Text("plain")).node();
+	if (plain.text != "plain" || plain.semantics == null || plain.semantics.label != "plain"
+		|| plain.textStyle.fontSize != inherited.fontSize
+		|| plain.textStyle.letterSpacing != inherited.letterSpacing) return Expect.fail("check 1");
 
 	var sheet = new StyleSheet("leaf-typography");
-	sheet.rule(StyleSelector.widget(Text.WidgetType), [
+	sheet.rule(StyleSelector.widget(Text.Kind), [
 		StyleValue.fontSize(31.0),
 		StyleValue.letterSpacing(0.0),
 		StyleValue.textColor(Color.fromBytes(0, 0, 0, 0))
 	]);
 	context.setStyleSheet(sheet);
-	var authored = context.withScope(new Key("authored"), () -> new Text("authored").build(context).node());
-	if (authored.layout.textStyle.fontSize != 31.0 || authored.layout.textStyle.letterSpacing != 0.0
-		|| authored.layout.textColor.alpha != 0.0) return Expect.fail("check 2");
+	var authored = context.buildKeyed(new Key("authored"), new Text("authored")).node();
+	if (authored.textStyle.fontSize != 31.0 || authored.textStyle.letterSpacing != 0.0
+		|| authored.textColor.alpha != 0.0) return Expect.fail("check 2");
 
 	var blue = Color.fromBytes(0, 0, 255);
-	var local = context.withScope(new Key("local"), () -> new Text("local", null, blue,
-		TextStyleOverride.text(18.0, 2.0, Color.fromBytes(255, 0, 0))).build(context).node());
-	if (local.layout.textStyle.fontSize != 18.0 || local.layout.textStyle.letterSpacing != 2.0
-		|| local.layout.textColor.blue != 1.0 || local.layout.textColor.red != 0.0) return Expect.fail("check 3");
+	var local = context.buildKeyed(new Key("local"), new Text("local", null, blue,
+		TextStyleOverride.text(18.0, 2.0, Color.fromBytes(255, 0, 0)))).node();
+	if (local.textStyle.fontSize != 18.0 || local.textStyle.letterSpacing != 2.0
+		|| local.textColor.blue != 1.0 || local.textColor.red != 0.0) return Expect.fail("check 3");
 
-	var icon = new Icon("search", IconName.Search, 20.0, blue, "Search").build(context).node();
-	if (icon.layout.visualKind != LayoutVisualKind.Custom || icon.hitTestSelf
-		|| icon.layout.style.width.value != 20.0 || icon.layout.style.height.value != 20.0
+	var icon = context.buildKeyed(new Key("search"), new Icon(IconName.Search, 20.0, blue, "Search")).node();
+	if (icon.visualKind != LayoutVisualKind.Custom || icon.hitTestSelf
+		|| icon.style.width.value != 20.0 || icon.style.height.value != 20.0
 		|| icon.semantics == null || icon.semantics.role != AccessibilityRole.Image
 		|| icon.semantics.label != "Search") return Expect.fail("check 4");
-	var decorative = new Icon("decoration", IconName.Search).build(context).node();
+	var decorative = context.buildKeyed(new Key("decoration"), new Icon(IconName.Search)).node();
 	if (decorative.semantics != null || decorative.hitTestSelf) return Expect.fail("check 5");
 	store.endFrame();
 	context.dispose();

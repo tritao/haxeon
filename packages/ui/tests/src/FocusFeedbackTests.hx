@@ -34,8 +34,8 @@ class FocusFeedbackTests {
 		var frame = new LayoutFrame(400, 300);
 		var build = function():View {
 			if (!open.value)
-				return new Button("Add", null, () -> open.value = true, "add");
-			return new Menu("menu", [new MenuItem("item", "Item", () -> {})], 30, 40, () -> open.value = false);
+				return new Button("Add", null, () -> open.value = true);
+			return new Menu([new MenuItem("item", "Item", () -> {})], 30, 40, () -> open.value = false);
 		};
 		function submit():RenderNode
 			return ui.submit(new KeyedRoot("stable", build), frame);

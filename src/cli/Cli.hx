@@ -287,7 +287,7 @@ class Cli {
 			// Digests a command made outside a build (`doctor`, `lsp`, `dev aot-compiler`) are kept for the next.
 			DigestStore.saveShared();
 			Sys.exit(status);
-		} catch (error:Dynamic) {
+		} catch (error:haxe.Exception) {
 			Sys.stderr().writeString("haxeon: " + (expectedFailure(error) ? "" : "internal error: ") + Std.string(error)
 				+ "\n");
 			Sys.exit(exitStatus(error));
@@ -298,14 +298,14 @@ class Cli {
 	 * A failure the CLI reports for what the user asked or has (a usage error, a missing file, a failed step), not a bug in it:
 	 * the CLI's own errors and the runtime's I/O errors. Any other exception (a haxe.exceptions one, say) is a bug.
 	 */
-	static function expectedFailure(error:Dynamic):Bool
-		return !(error is haxe.Exception) || (error is UsageError)
+	static function expectedFailure(error:haxe.Exception):Bool
+		return (error is haxe.ValueException) || (error is UsageError)
 			|| (error is InternalError)
 			|| (error is compiler.core.Diagnostic.CompileError)
 			|| (error is compiler.formatter.TokenPreservation.TokenMismatch);
 
 	/** 2 for a usage error, 1 for a failure, 70 (EX_SOFTWARE) for an error the CLI did not expect. */
-	static function exitStatus(error:Dynamic):Int
+	static function exitStatus(error:haxe.Exception):Int
 		return (error is UsageError)
 			|| (error is compiler.formatter.TokenPreservation.TokenMismatch)
 			? 2 : (expectedFailure(error) ? 1 : 70);
@@ -486,7 +486,7 @@ class Cli {
 		}
 		var updated = lines.join("\n"), problem = "the result does not declare it";
 		var declares = try PackageManifest.parse(manifestPath,
-			updated).dependencies.exists(name) catch (error:Dynamic) {
+			updated).dependencies.exists(name) catch (error:haxe.Exception) {
 				problem = Std.string(error);
 				false;
 			}
@@ -890,10 +890,10 @@ class Cli {
 	static function ffi(arguments:Array<String>):Int {
 		var command = arguments.length == 0 ? "" : arguments.shift();
 		return switch command {
-			case "import": runCompilerRole("ffi-import", "compiler.ffi.FfiImportMain", arguments);
-			case "audit": runCompilerRole("ffi-audit", "compiler.ffi.FfiAuditMain", arguments);
-			case "check": runCompilerRole("ffi-check", "compiler.ffi.FfiCheckMain", arguments);
-			case "project": runCompilerRole("ffi-project", "compiler.ffi.FfiProjectMain", arguments);
+			case "import": runCompilerRole("ffi-import", "compiler.ffi.ImportMain", arguments);
+			case "audit": runCompilerRole("ffi-audit", "compiler.ffi.AuditMain", arguments);
+			case "check": runCompilerRole("ffi-check", "compiler.ffi.CheckMain", arguments);
+			case "project": runCompilerRole("ffi-project", "compiler.ffi.ProjectMain", arguments);
 			case _: throw new UsageError('Usage: haxeon ffi import|audit|check|project ... (unknown ffi command "$command")');
 		};
 	}
@@ -1348,7 +1348,7 @@ class Cli {
 							if (windows && savedRunPath != null)
 								Sys.putEnv("PATH", savedRunPath);
 							return status == 0 ? candidate : null;
-						} catch (error:Dynamic) {
+						} catch (error:haxe.Exception) {
 							if (windows && savedRunPath != null)
 								Sys.putEnv("PATH", savedRunPath);
 							Sys.stderr().writeString("haxeon: " + Std.string(error) + "\n");
@@ -1380,8 +1380,12 @@ class Cli {
 		}
 		if (targetInfo.isWasm()) {
 			var targetName = targetInfo.toString();
-			if (app != null && !options.compilerOnly)
-				AppRunner.runnerDirectory(project, app, home, "web");
+			// The runner's exports.txt names the functions its page calls. A compile alone writes no managed runner.
+			var webRunner:Null<String> = null;
+			if (app != null && options.compilerOnly)
+				webRunner = AppRunner.ejectedRunner(project, "web");
+			else if (app != null)
+				webRunner = AppRunner.runnerDirectory(project, app, home, "web");
 			var output = options.output == null ? Path.join([
 				ProjectBuild.outputDirectory(project, false),
 				targetName,
@@ -1408,6 +1412,7 @@ class Cli {
 				target: targetInfo,
 				style: options.style,
 				webHost: webHost,
+				webRunner: webRunner,
 				nativesFromHost: command == Test,
 				wasmMemoryStats: options.wasmMemoryStats,
 				wasmGcAllocationCount: options.wasmGcAllocationCount
@@ -1555,7 +1560,7 @@ class Cli {
 		if (manifest == null)
 			return null;
 		var started = Sys.time() * 1000.0,
-			project:Null<ResolvedProject> = try discoverProject(manifest) catch (_:Dynamic) null;
+			project:Null<ResolvedProject> = try discoverProject(manifest) catch (_:haxe.Exception) null;
 		if (project == null || project.manifest.entry == null)
 			return null;
 		var target = Target.parse(project.manifest.target);
@@ -1627,6 +1632,8 @@ class Cli {
 			target: target,
 			style: options.style,
 			webHost: webHost,
+			// An app's exports are checked as its build compiles them; a check writes no managed runner.
+			webRunner: project.manifest.app != null ? AppRunner.ejectedRunner(project, "web") : null,
 			api: api,
 			lint: lint
 		});
@@ -1801,14 +1808,14 @@ class Cli {
 					try {
 						output.writeBytes(bytes, 0, count);
 						output.flush();
-					} catch (error:Dynamic) {
+					} catch (error:haxe.Exception) {
 						outputLock.release();
 						throw error;
 					}
 					outputLock.release();
 					count = input.readBytes(bytes, 0, bytes.length);
 				}
-			} catch (_:Dynamic) {}
+			} catch (_:haxe.Exception) {}
 			done.release();
 		});
 	}
@@ -1841,7 +1848,7 @@ class Cli {
 		var profilerProcess:sys.io.Process;
 		try {
 			profilerProcess = new sys.io.Process(profiler, profile.recorderArguments());
-		} catch (error:Dynamic) {
+		} catch (error:haxe.Exception) {
 			app.kill();
 			ProcessStatus.wait(app);
 			app.close();

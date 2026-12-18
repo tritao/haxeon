@@ -14,7 +14,7 @@ import haxeon.ui.properties.PropertyDescriptor;
 import haxeon.ui.properties.PropertyInspector;
 import haxeon.ui.settings.SettingsCatalog;
 import haxeon.ui.settings.SettingsStore;
-import haxeon.ui.widgets.KeyedView;
+import haxeon.ui.widgets.Keyed;
 import haxeon.ui.widgets.collections.TreeView;
 import haxeon.ui.widgets.controls.SearchField;
 import haxeon.ui.widgets.controls.Toggle;
@@ -32,8 +32,6 @@ import haxeon.ui.widgets.text.Text;
  * onChanged so the host can rebuild.
  */
 class SettingsPanel implements View implements Observable implements Disposable {
-	/** Identifies the panel among its siblings, so its state survives rebuilds: required, and never empty. */
-	public final key:String;
 
 	/** The settings, their categories and their store. */
 	public final catalog:SettingsCatalog;
@@ -69,30 +67,34 @@ class SettingsPanel implements View implements Observable implements Disposable 
 	/** Whether it lays out for a narrow window: the header stacked, and labels above their controls. */
 	public final compact:Bool;
 
+	/** The store state where a settings panel remembers whether advanced settings are listed. */
+	static inline var AdvancedState = "settings-panel:advanced";
+
+	/** The store state where it remembers the selected category. */
+	static inline var CategoryState = "settings-panel:category";
+
 	@:unobservable final treeModel:SettingsTreeModel;
-	@:unobservable var inspector:Null<PropertyInspector>;
-	@:unobservable var inspectorKey:String;
+	@:unobservable var sections:Null<Array<PropertyInspectorSection>>;
+	@:unobservable var sectionsKey:String;
 	@:unobservable var unsubscribeStore:Null<Void->Void>;
 
-	/** A panel over the settings in `store`. Throws when `key` is empty. */
-	public function new(key:String, store:SettingsStore, ?onChanged:Void->Void, labelWidth:Float = 260.0,
+	/** A panel over the settings in `store`. */
+	public function new(store:SettingsStore, ?onChanged:Void->Void, labelWidth:Float = 260.0,
 			compact:Bool = false) {
-		if (key == null || key.isEmpty()) throw "Settings panels require a stable key";
-		this.key = key;
 		catalog = new SettingsCatalog(store);
 		filter = "";
-		var advanced = store.getState(key + ":advanced");
+		var advanced = store.getState(AdvancedState);
 		showAdvanced = advanced != null && advanced.asBool() == true;
 		selectedCategory = null;
 		this.onChanged = onChanged;
 		treeWidth = 220.0;
 		treeModel = new SettingsTreeModel();
-		inspector = null;
-		inspectorKey = "";
+		sections = null;
+		sectionsKey = "";
 		this.labelWidth = labelWidth;
 		this.compact = compact;
 		refresh();
-		var saved = store.getState(key + ":category");
+		var saved = store.getState(CategoryState);
 		var savedCategory = saved == null ? null : saved.asText();
 		if (savedCategory != null) {
 			var target = treeModel.categoryFor(savedCategory);
@@ -142,7 +144,7 @@ class SettingsPanel implements View implements Observable implements Disposable 
 	public function setShowAdvanced(value:Bool):Void {
 		if (value == showAdvanced) return;
 		showAdvanced = value;
-		catalog.store.setState(key + ":advanced", JsonValue.Bool(value));
+		catalog.store.setState(AdvancedState, JsonValue.Bool(value));
 		refresh();
 	}
 
@@ -158,7 +160,7 @@ class SettingsPanel implements View implements Observable implements Disposable 
 		var target = treeModel.categoryFor(key);
 		if (target == null || target == selectedCategory) return;
 		selectedCategory = target;
-		catalog.store.setState(this.key + ":category", JsonValue.Text(target));
+		catalog.store.setState(CategoryState, JsonValue.Text(target));
 		changed();
 	}
 
@@ -172,8 +174,11 @@ class SettingsPanel implements View implements Observable implements Disposable 
 		return count == null ? 0 : count;
 	}
 
-	/** The inspector for the selected category; rebuilt only when the category, filter or Advanced switch changes. */
-	public function currentInspector():Null<PropertyInspector> {
+	/**
+	 * The inspector's sections for the selected category, or for every category while searching; made again only when the
+	 * category, filter or switches change. Null when nothing is selected.
+	 */
+	public function currentSections():Null<Array<PropertyInspectorSection>> {
 		if (storeRevision != catalog.store.revision) refresh();
 		var selected = selectedCategory;
 		if (selected == null) return null;
@@ -181,30 +186,26 @@ class SettingsPanel implements View implements Observable implements Disposable 
 		var nextKey = selected + "|" + filter + "|" + showAdvanced
 			+ "|" + modifiedOnly + "|" + restartOnly + "|"
 			+ ((modifiedOnly || restartOnly) ? catalog.store.revision : 0);
-		if (inspector == null || inspectorKey != nextKey) {
-			var sections = [];
+		var current = sections;
+		if (current == null || sectionsKey != nextKey) {
+			var made:Array<PropertyInspectorSection> = [];
 			for (category in searching ? categories() : [selected]) {
 				for (section in catalog.sections(category, filter, showAdvanced, modifiedOnly)) {
-					sections.push(searching
+					made.push(searching
 						? new PropertyInspectorSection(section.id,
 						[for (part in category.split("/")) SettingsCatalog.labelOf(part)].join(" › ") + " — "
 						+ section.label,
 						section.descriptors) : section);
 				}
 			}
-			inspector = new PropertyInspector(key + ":inspector:" + selected,
-				null,
-				null,
-				editorRegistry,
-				sections,
-				null,
-				SettingsCatalog.labelOf(selected) + " settings", searchQuery: filter);
-			inspectorKey = nextKey;
+			current = made;
+			sections = made;
+			sectionsKey = nextKey;
 		}
-		return inspector;
+		return current.length == 0 ? null : current;
 	}
 
-	public function body(context:BuildContext):ViewRoot {
+	public function build(context:BuildContext):ViewRoot {
 		if (storeRevision != catalog.store.revision) refresh();
 		var headerStyle = new LayoutStyle {
 			width = LayoutAxis.grow(),
@@ -218,8 +219,8 @@ class SettingsPanel implements View implements Observable implements Disposable 
 		var searchNode:Null<ViewRoot> = null,
 			categoryNode:Null<ViewRoot> = null,
 			inspectorNode:Null<ViewRoot> = null;
-		function firstControl(node:Null<ViewRoot>):Null<haxeon.ui.core.WidgetId> {
-			var first:Null<haxeon.ui.core.WidgetId> = null;
+		function firstControl(node:Null<ViewRoot>):Null<haxeon.ui.core.NodeId> {
+			var first:Null<haxeon.ui.core.NodeId> = null;
 			if (node != null) node.walk((child:haxeon.ui.core.NodeInfo) -> {
 				if (first == null && child.focusable && child.enabled
 					&& !child.hasStyleClass(PropertyInspector.SectionHeaderClass)
@@ -232,21 +233,19 @@ class SettingsPanel implements View implements Observable implements Disposable 
 			var target = firstControl(node);
 			return target != null && context.requestFocus(target);
 		}
-		var search = new SearchField(key + ":filter", filter, setFilter, searchStyle, "Filter Settings",
+		var search = new SearchField(filter, setFilter, searchStyle, "Filter Settings",
 			onSubmit: _ -> focusRegion(inspectorNode));
-		var headerChildren:Array<KeyedView> = [
-			new KeyedView("filter", new SettingsFocusRegion(search, node -> searchNode = node)),
-			new KeyedView("modified", new Toggle(key + ":modified", "Modified only", modifiedOnly, setModifiedOnly)),
-			new KeyedView("advanced", new Toggle(key + ":advanced", "Advanced Settings", showAdvanced, setShowAdvanced))
+		var headerChildren:Array<Keyed> = [
+			new Keyed("filter", new SettingsFocusRegion(search, node -> searchNode = node)),
+			new Keyed("modified", new Toggle("Modified only", modifiedOnly, setModifiedOnly)),
+			new Keyed("advanced", new Toggle("Advanced Settings", showAdvanced, setShowAdvanced))
 		];
 		if (compact) headerStyle.direction = LayoutDirection.TopToBottom;
-		var header:View = compact ? new Column(key + ":header", headerChildren, headerStyle) : new Row(key + ":header",
-			headerChildren,
+		var header:View = compact ? new Column(headerChildren, headerStyle) : new Row(headerChildren,
 			headerStyle);
 
 		var treeStyle = fill();
-		var tree = new TreeView(key + ":tree:" + treeModel.cacheKey(),
-			treeModel,
+		var tree = new TreeView(treeModel,
 			treeStyle,
 			null,
 			400.0,
@@ -255,41 +254,40 @@ class SettingsPanel implements View implements Observable implements Disposable 
 			select);
 
 		var inspectorView:View;
-		var current = currentInspector();
-		if (current == null) {
+		var shown = currentSections(), selected = selectedCategory;
+		if (shown == null || selected == null) {
 			inspectorView = new Text(filter.isEmpty()
 				? (modifiedOnly ? "No modified settings." : "No settings.") : "No settings match \"" + filter + "\".");
 		} else {
-			current.setLabelLayout(compact ? 100 : labelWidth, compact);
 			var inspectorStyle = fill();
 			inspectorStyle.padding = new Insets(12.0, 0.0, 4.0, 0.0);
-			current.setStyle(inspectorStyle);
-			inspectorView = current;
+			inspectorView = new PropertyInspector(null, inspectorStyle, editorRegistry,
+				shown, null, SettingsCatalog.labelOf(selected) + " settings", labelWidth: compact ? 100 : labelWidth,
+				stackedRows: compact, searchQuery: filter);
 		}
 
 		var columnStyle = fill();
 		columnStyle.childGap = 8.0;
-		var children:Array<KeyedView> = [new KeyedView("header", header),
-			new KeyedView("body",
+		var children:Array<Keyed> = [new Keyed("header", header),
+			new Keyed("body",
 			compact ? compactBody(new SettingsFocusRegion(inspectorView, node -> inspectorNode = node),
-			node -> categoryNode = node) : new SplitView(key + ":keyboard-split",
-			new SettingsFocusRegion(tree, node -> categoryNode = node),
+			node -> categoryNode = node) : new SplitView(new SettingsFocusRegion(tree, node -> categoryNode = node),
 			new SettingsFocusRegion(inspectorView, node -> inspectorNode = node),
 			resizableSide: SplitSide.Leading, extent: treeWidth, minimumExtent: 140.0, maximumExtent: 420.0,
 			dividerVisualExtent: 1.0, style: fill(), onResize: width -> {
 				treeWidth = width;
 				changed();
 			})),
-				new KeyedView("status",
+				new Keyed("status",
 				new Text(catalog.store.lastError != null
 				? catalog.store.lastError
-				: (current == null ? "0 settings" : current.descriptors.length + " settings")
+				: (shown == null ? 0 : countDescriptors(shown)) + " settings"
 				+ " · Changes save automatically"))];
 		var restart = catalog.store.restartChanges();
 		if (restart.length > 0 || restartOnly) {
 			var summaryStyle = new LayoutStyle();
 			summaryStyle.width = LayoutAxis.grow();
-			if (restart.length > 0) children.push(new KeyedView("restart-summary",
+			if (restart.length > 0) children.push(new Keyed("restart-summary",
 				new Text("Restart required for " + restart.length + (restart.length
 				== 1 ? " changed setting: " : " changed settings: ")
 				+ [for (setting in restart) setting.label].join(", "),
@@ -297,12 +295,11 @@ class SettingsPanel implements View implements Observable implements Disposable 
 				null,
 				haxeon.ui.core.TextStyleOverride.paragraph(haxeon.ui.TextStyle.TextWrap.WordCharacter))));
 		}
-		if (restart.length > 0 || restartOnly) children.push(new KeyedView("restart-action",
+		if (restart.length > 0 || restartOnly) children.push(new Keyed("restart-action",
 			new haxeon.ui.widgets.controls.Button(restartOnly ? "Show all settings" : "Show changed settings",
 			null,
-			restartOnly ? showAllSettings : showRestartChanges,
-			key + ":restart-action")));
-		children.push(new KeyedView("keyboard-help",
+			restartOnly ? showAllSettings : showRestartChanges)));
+		children.push(new Keyed("keyboard-help",
 			new Text("F6 / Shift+F6: move between search, categories, and settings",
 			null,
 			context.theme.tokens.textSecondary,
@@ -343,7 +340,7 @@ class SettingsPanel implements View implements Observable implements Disposable 
 				break;
 			}
 		}, UiEventPhase.Capture);
-		var root = context.build(new Column(key, children, columnStyle), keys);
+		var root = context.build(new Column(children, columnStyle), keys);
 		if (focusSearchPending) {
 			var target = firstControl(searchNode);
 			if (target != null) {
@@ -354,21 +351,27 @@ class SettingsPanel implements View implements Observable implements Disposable 
 		return root;
 	}
 
+	static function countDescriptors(sections:Array<PropertyInspectorSection>):Int {
+		var count = 0;
+		for (section in sections) count += section.descriptors.length;
+		return count;
+	}
+
 	function compactBody(inspector:View, @:escaping onCategory:ViewRoot->Void):View {
 		var options = [for (category in categories()) new haxeon.ui.widgets.controls.Select.SelectOption(category,
 			[for (part in category.split("/")) SettingsCatalog.labelOf(part)].join(" › ")
 			+ " (" + categoryCount(category) + ")",
 			category)];
-		var children:Array<KeyedView> = [];
+		var children:Array<Keyed> = [];
 		var selected = selectedCategory;
-		if (options.length > 0 && selected != null) children.push(new KeyedView("category",
-			new SettingsFocusRegion(new haxeon.ui.widgets.controls.Select(key + ":category", options, selected,
+		if (options.length > 0 && selected != null) children.push(new Keyed("category",
+			new SettingsFocusRegion(new haxeon.ui.widgets.controls.Select(options, selected,
 			select),
 			onCategory)));
-		children.push(new KeyedView("inspector", inspector));
+		children.push(new Keyed("inspector", inspector));
 		var style = fill();
 		style.childGap = 8;
-		return new Column(key + ":compact", children, style);
+		return new Column(children, style);
 	}
 
 	/** Recomputes the tree after the filter or Advanced switch changed, keeping the selection when it still matches. */
@@ -454,7 +457,7 @@ private class SettingsTreeModel implements TreeViewModel {
 	}
 
 	public function rootKeyAt(index:Int):String {
-		if (index < 0 || index >= roots.length) throw "Settings tree root index is out of range";
+		if (index < 0 || index >= roots.length) throw new Exception("Settings tree root index is out of range");
 		return roots[index];
 	}
 
@@ -465,7 +468,8 @@ private class SettingsTreeModel implements TreeViewModel {
 
 	public function childKeyAt(parentKey:String, index:Int):String {
 		var under = children.get(parentKey);
-		if (under == null || index < 0 || index >= under.length) throw "Settings tree child index is out of range";
+		if (under == null || index < 0
+			|| index >= under.length) throw new Exception("Settings tree child index is out of range");
 		return under[index];
 	}
 
@@ -496,7 +500,7 @@ private class SettingsFocusRegion implements View {
 		this.child = child;
 		this.built = built;
 	}
-	public function body(context:BuildContext):ViewRoot {
+	public function build(context:BuildContext):ViewRoot {
 		var node = child.build(context);
 		built(node);
 		return node;

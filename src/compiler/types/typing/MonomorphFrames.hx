@@ -232,22 +232,26 @@ class MonomorphFrames {
 	/**
 	 * Whether nothing but the value written at `span` can carry the empty type variable `cell`: it was made in that expression (an
 	 * empty literal's element type), no local's type holds it, and no other type variable is filled with a type that mentions it.
-	 * Nothing after that value is used can then fill it, so it is Dynamic already, as settling its frame would make it.
+	 * Nothing after that value is used can then fill it, so it is Dynamic already, as settling its frame would make it. A variable
+	 * made in that expression too, such as the result a call opened for its callback, is typed already and fills nothing later;
+	 * one made outside it that it fills is checked through it.
 	 */
 	public function carriedOnlyBy(cell:MonomorphCell, span:SourceSpan):Bool {
-		if (cell.mustBeFixed || cell.localName != null || cell.span.file.origin != span.file.origin
-			|| cell.span.start < span.start
-			|| cell.span.end > span.end)
+		if (cell.mustBeFixed || cell.localName != null || !within(cell, span))
 			return false;
 		for (frame in frames) {
 			var added = frame.added();
 			if (added != null)
 				for (other in added.cells)
-					if (other != cell && other.bound != null && compiler.types.Monomorphs.mentions(cell, other.bound))
+					if (other != cell && !within(other, span) && other.bound != null
+						&& compiler.types.Monomorphs.mentions(cell, other.bound))
 						return false;
 		}
 		return true;
 	}
+
+	static inline function within(cell:MonomorphCell, span:SourceSpan):Bool
+		return cell.span.file.origin == span.file.origin && cell.span.start >= span.start && cell.span.end <= span.end;
 
 	/**
 	 * Whether a body being typed has made a type variable: only then can a type met mention one. A lambda's body can meet one of

@@ -4,6 +4,7 @@ import build.execution.ProcessStatus;
 import compiler.core.InternalError;
 import haxe.Json;
 import haxe.io.Path;
+import std.fs.TempDir;
 import sys.FileSystem;
 import sys.io.File;
 import sys.io.Process;
@@ -76,22 +77,12 @@ class HeapInspector {
 				throw new InternalError('Heap inspection input is missing: $file');
 		var reportPath = report == null
 			? Path.join([Path.directory(dump), "heap-report.txt"]) : FileSystem.fullPath(report);
-		var tmpDir = Sys.getEnv("TMPDIR");
-		var scratch = Path.join([
-			tmpDir == null ? "/tmp" : tmpDir,
-			"haxeon-hlmem-" + Std.random(0x7fffffff)
-		]);
-		FileSystem.createDirectory(scratch);
-		var analyzer = Path.join([scratch, "hlmem.hl"]);
-		var status = 1;
-		try {
-			status = inspect(haxe, hl, hlmem, format, home, analyzer, bytecode, dump, reportPath);
-		} catch (error:haxe.Exception) {
-			cleanup(scratch, analyzer);
-			throw error;
+		var scratch = switch TempDir.create("haxeon-hlmem-") {
+			case Ok(dir): dir;
+			case Err(error): throw new InternalError('Could not make a scratch directory: ${error.describe()}');
 		}
-		cleanup(scratch, analyzer);
-		return status;
+		defer scratch.dispose();
+		return inspect(haxe, hl, hlmem, format, home, scratch.path.join("hlmem.hl"), bytecode, dump, reportPath);
 	}
 
 	static function inspect(haxe:String, hl:String, hlmem:String, format:String, home:String, analyzer:String,
@@ -124,13 +115,6 @@ class HeapInspector {
 				Sys.println(line);
 		Sys.println('report=$reportPath');
 		return 0;
-	}
-
-	static function cleanup(scratch:String, analyzer:String):Void {
-		if (FileSystem.exists(analyzer))
-			FileSystem.deleteFile(analyzer);
-		if (FileSystem.exists(scratch))
-			FileSystem.deleteDirectory(scratch);
 	}
 
 	static function captureArtifact(directory:String, artifacts:Dynamic, name:String):String {

@@ -65,7 +65,7 @@ class CompilerSources {
 				return null;
 			var expected = workerStamp(home, source, digests);
 			return expected != null && sys.io.File.getContent(stamp) == expected ? program : null;
-		} catch (_:Dynamic) {
+		} catch (_:haxe.Exception) {
 			return null;
 		}
 	}

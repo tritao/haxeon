@@ -510,6 +510,9 @@ struct-optional-flow	42
 struct-phi-snapshots	42
 struct-linear-place-alias	42
 struct-fresh-receiver	42
+struct-immutable-receiver	42
+struct-nested-local-to-interface	42
+abstract-constructor-lambda-argument	42
 struct-nested-constructors	42
 struct-constructor-flow	42
 struct-structural-equality-flow	42
@@ -784,6 +787,7 @@ std-thread-stack-overflow	42
 map-walk-threads	42
 std-io	42
 std-json	42
+std-toml	42
 abstract-classes	42
 typedef-statics	42
 generic-base-specialized-by-subclass	42
@@ -806,6 +810,7 @@ text-graphemes	42
 other-names	42
 interface-defaults	42
 interface-equality	42
+capability-type-tests	42
 struct-argument-passing	42
 struct-setter-construction	42
 struct-accessor-expansion	42
@@ -894,6 +899,7 @@ jit-tracked-phi-renaming	42
 runtime-errors	42
 generic-extern-natives	42
 observable-interface-variable	42
+observable-generic-class	42
 structure-enum-tag-dynamic-set	42
 structure-generic-dynamic-open	42
 structure-generic-null-cast	42
@@ -915,3 +921,4 @@ legacy-to-strict-boundary	0
 readonly-empty-value-and-enum-arrays	42
 reflect-non-null-field	0
 sccp-constant-propagation	42
+std-bytes	42

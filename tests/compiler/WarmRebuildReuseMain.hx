@@ -148,7 +148,7 @@ class WarmRebuildReuseMain {
 			StringTools.replace(boxSource, "public function get():T return value;",
 			"public function get():T { spare = spare + 123456789; return value; }")));
 		edit(failures,
-			"after a new function early in the layout, which shifts the function indices of the functions after it",
+			"after a new function before the others, which keep their indices",
 			files -> {
 				files.set("Area.hx",
 					StringTools.replace(areaSource, "public static function of(",
@@ -232,17 +232,18 @@ class WarmRebuildReuseMain {
 
 	/**
 	 * An edit is built in a warm session twice: as it is, and checking its reuse, which also lowers every function afresh and compares.
-	 * `before` is an edit built in the session first. `indexSemantics` is the builds' (`Compiler.compile`).
+	 * `before` is an edit built in the session first. `indexSemantics` is the builds' (`Compiler.compile`). With `keepsIndices` every
+	 * function the edit leaves alone must keep the indices it was lowered with.
 	 */
 	static function edit(failures:Array<String>, label:String, change:Map<String, String>->Void,
-			shifts:Bool = false, ?before:Map<String, String>->Void, indexSemantics:Bool = true):Void {
-		attempt(failures, label, false, change, false, shifts, before, indexSemantics);
-		attempt(failures, label + ", checked", false, change, true, shifts, before, indexSemantics);
+			keepsIndices:Bool = false, ?before:Map<String, String>->Void, indexSemantics:Bool = true):Void {
+		attempt(failures, label, false, change, false, keepsIndices, before, indexSemantics);
+		attempt(failures, label + ", checked", false, change, true, keepsIndices, before, indexSemantics);
 	}
 
 	static function attempt(failures:Array<String>, label:String, expectReuse:Bool, change:Map<String, String>->Void,
 			?check:Bool = false,
-			?shifts:Bool = false, ?before:Map<String, String>->Void, indexSemantics:Bool = true):Void {
+			?keepsIndices:Bool = false, ?before:Map<String, String>->Void, indexSemantics:Bool = true):Void {
 		try {
 			var files = initialSources(), compiler = newCompiler(files);
 			compiler.options = new CompileOptions({checkReuse: check});
@@ -259,8 +260,8 @@ class WarmRebuildReuseMain {
 				throw 'expected reuse "$wanted" but the build reported "$reuse"';
 			if (!expectReuse && StringTools.startsWith(reuse, "ir"))
 				throw 'the build reused "$reuse" after an edit';
-			if (shifts && warm.metrics.movedFunctions == 0)
-				throw "the edit moves the function layout but no kept function was given other indices";
+			if (keepsIndices && warm.metrics.movedFunctions != 0)
+				throw '${warm.metrics.movedFunctions} kept functions were given other indices';
 			if (!expectReuse && warm.metrics.linkedFunctions == 0)
 				throw "no function was linked from the last build's lowering after an edit";
 			var warmTypes = anonymousTypes(compiler),
@@ -624,7 +625,12 @@ class WarmRebuildReuseMain {
 			+ "\tpublic static function traced(n:Int):Int { trace(\"traced\"); return n; }\n}";
 		var calleeSource =
 			"class Callee {\n\tpublic final value:Int;\n\tpublic function new(value:Int) this.value = value * 2;\n}";
-		var userSource = "class User { public static function use(n:Int):Int return new Callee(n).value + 1; }";
+		var userSource =
+			"class User { public static function use(n:Int):Int return new Callee(n).value + Held.LIMIT + new Held<Int>().next(n); }";
+		var heldSource =
+			"class Held<T> {\n\tpublic static inline final LIMIT = 4;\n\tpublic static var made = [for (i in 0...3) i * LIMIT];\n"
+			+ "\tpublic static var twice = (x:Int) -> x * made.length;\n\tpublic var next = (x:Int) -> twice(x) + LIMIT;\n"
+			+ "\tpublic var seen:Array<T> = [];\n\tpublic function new() {}\n}";
 		var mainSource =
 			"class Main { static function main():Int return Moved.above(1) + Moved.below(3) + Moved.traced(2) + User.use(4); }";
 		function calls(result:CompileResult, caller:String, callee:String):Bool {
@@ -648,6 +654,13 @@ class WarmRebuildReuseMain {
 				text: "// a comment\n\n" + calleeSource,
 				kept: ["Callee.new", "User.use", "Moved.below"],
 				changed: []
+			},
+			{
+				label: "lines inserted above initializers",
+				path: "Held.hx",
+				text: "// a comment\n\n" + heldSource,
+				kept: ["Callee.new", "Moved.below"],
+				changed: []
 			}
 		];
 		for (edit in edits)
@@ -657,6 +670,7 @@ class WarmRebuildReuseMain {
 						"Moved.hx" => movedSource,
 						"Callee.hx" => calleeSource,
 						"User.hx" => userSource,
+						"Held.hx" => heldSource,
 						"Main.hx" => mainSource
 					];
 					var compiler = newCompiler(files);

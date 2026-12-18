@@ -447,7 +447,7 @@ class CompilerServerProtocol {
 
 	/** The state a rendezvous file holds, or null when it does not describe a server a client can reach. */
 	public static function decodeState(text:String):Null<CompilerServerState> {
-		var value:Dynamic = try Json.parse(text) catch (_:Dynamic) null;
+		var value:Dynamic = try Json.parse(text) catch (_:haxe.Exception) null;
 		if (value == null || !(value.port is Int) || !(value.token is String))
 			return null;
 		var port:Int = value.port, token:String = cast value.token;

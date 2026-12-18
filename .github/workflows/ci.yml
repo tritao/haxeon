@@ -16,6 +16,10 @@ concurrency:
   group: compiler-and-runtime-${{ github.workflow }}-${{ github.ref }}-${{ (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') && github.run_id || 'push' }}
   cancel-in-progress: ${{ github.event_name != 'schedule' && github.event_name != 'workflow_dispatch' && github.ref != 'refs/heads/main' }}
 
+# The builds here test the compile server, which a build in a CI job otherwise does without (CompilerClient.serverMode).
+env:
+  HAXEON_COMPILER_SERVER: "1"
+
 jobs:
   platform:
     name: ${{ matrix.name }}

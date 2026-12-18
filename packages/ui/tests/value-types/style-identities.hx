@@ -7,7 +7,7 @@ final Card = new StyleType("card");
 final Raised = new StyleClass("raised");
 
 function main():Int {
-	var target = new StyleTarget(Card, "first", null, [Raised]);
+	var target = new StyleTarget(Card, "first", [Raised]);
 	if (!StyleSelector.widget(Card).className(Raised).matches(target)) return 1;
 	if (StyleSelector.widget(new StyleType("panel")).matches(target)) return 2;
 	if (!target.hasClass(Raised) || target.widgetType != Card.name) return 3;

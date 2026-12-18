@@ -90,14 +90,14 @@ struct Transform2D implements Hashable implements Diffable {
 	public function inverse():Transform2D {
 		var result = tryInverse();
 		if (result == null)
-			throw "Transform is not invertible";
+			throw new Exception("Transform is not invertible");
 		return result;
 	}
 
 	/** `point` transformed, translation included. */
 	public function transformPoint(point:Point):Point {
 		if (point == null)
-			throw "Transform points cannot be null";
+			throw new Exception("Transform points cannot be null");
 		return new Point(a * point.x + c * point.y + tx,
 			b * point.x + d * point.y + ty);
 	}
@@ -125,7 +125,7 @@ struct Transform2D implements Hashable implements Diffable {
 	/** `vector` transformed, without translation. */
 	public function transformVector(vector:Point):Point {
 		if (vector == null)
-			throw "Transform vectors cannot be null";
+			throw new Exception("Transform vectors cannot be null");
 		return new Point(a * vector.x + c * vector.y,
 			b * vector.x + d * vector.y);
 	}

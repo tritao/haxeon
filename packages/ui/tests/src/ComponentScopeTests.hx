@@ -1,28 +1,29 @@
 import haxeon.ui.Insets;
 import haxeon.ui.IntNodeMap;
 import haxeon.ui.LayoutAxis;
-import haxeon.ui.LayoutNode;
 import haxeon.ui.LayoutStyle;
 import haxeon.ui.core.BuildContext;
+import haxeon.ui.core.Component;
+import haxeon.ui.core.Key;
+import haxeon.ui.core.NodeId;
 import haxeon.ui.core.RenderNode;
 import haxeon.ui.core.RootModifier;
 import haxeon.ui.core.StateStore;
-import haxeon.ui.core.View;
 import haxeon.ui.core.ViewRoot;
-import haxeon.ui.core.WidgetId;
+import haxeon.ui.style.StyleType;
 import haxeon.ui.theme.Theme;
 import std.reactive.Signal;
 import std.test.Expect;
 
 /** Native structural ownership does not reconcile or redirect removed nodes. */
-@:access(haxeon.ui.core.ViewRoot) class RenderScopeMain {
-	static function node(id:Int):RenderNode return new RenderNode(new WidgetId(id));
+@:access(haxeon.ui.core.ViewRoot) class ComponentScopeMain {
+	static function node(id:Int):RenderNode return new RenderNode(new NodeId(id));
 	static function publish(context:BuildContext, root:RenderNode):Void {
 		var instances = new IntNodeMap<RenderNode>(16);
 		root.walk(node -> instances.set(node.id.value, node));
 		context.beginLayoutSubmission(instances);
 	}
-	public static function renderScopes():Void {
+	public static function componentScopes():Void {
 		var primary = new Signal<Bool>(true), first = new Signal<Int>(1), second = new Signal<Int>(2);
 		var context = new BuildContext(new StateStore(), null, null, null, Theme.light());
 		context.beginFrame();
@@ -31,12 +32,12 @@ import std.test.Expect;
 			var value = primary.value ? first.value : second.value;
 			runs++;
 			var result = build.createNode(build.rootId("body"));
-			result.layout.text = '${value + 10}';
+			result.text = '${value + 10}';
 			return result;
 		});
 		var modifier = new RootModifier();
 		modifier.add(decoration);
-		var root = context.build(component, modifier).node(), scope = context.renderScopeAt(root);
+		var root = component.place(context, modifier).node(), scope = context.componentScopeAt(root);
 		if (scope == null) return Expect.fail("check 15");
 		var old = root;
 		scope.refresh();
@@ -50,7 +51,7 @@ import std.test.Expect;
 		root = context.currentRoot(root);
 		if (runs != 2 || context.patchedPriors().get(root.id.value) != old
 			|| context.bindingRequestRevision != 1 || root.children.length != 1 || root.children[0] != decoration
-			|| old.parent != null || old.replacedBy != null || root.layout.text != "13"
+			|| old.parent != null || old.replacedBy != null || root.text != "13"
 			|| !root.id.equals(old.id)) return Expect.fail("check 3");
 		context.consumeBindingFrameRequest();
 		primary.value = false;
@@ -73,14 +74,14 @@ import std.test.Expect;
 			if (value == 1) {
 				// A retained child can be detached while constructing the next body, before a later child fails.
 				recoveryRoot.detach();
-				throw "Expected scope failure";
+				throw new Exception("Expected scope failure");
 			}
 			var result = build.createNode(build.rootId("body"));
-			result.layout.text = '${41 + value}';
+			result.text = '${41 + value}';
 			return result;
 		});
-		recoveryRoot = recoveryComponent.build(context).node();
-		var recovering = context.renderScopeAt(recoveryRoot);
+		recoveryRoot = recoveryComponent.place(context).node();
+		var recovering = context.componentScopeAt(recoveryRoot);
 		if (recovering == null) return Expect.fail("check 16");
 		context.consumeBindingFrameRequest();
 		var holder = node(40);
@@ -88,7 +89,7 @@ import std.test.Expect;
 		var installed = recoveryRoot;
 		recoverySource.value = 1;
 		var failed = false;
-		try recovering.refresh() catch (_:Dynamic) failed = true;
+		try recovering.refresh() catch (_:Exception) failed = true;
 		if (!failed
 			|| holder.children.length != 1 || holder.children[0] != installed
 			|| installed.parent != holder) return Expect.fail("check 8");
@@ -98,7 +99,7 @@ import std.test.Expect;
 		if (context.bindingRequestRevision <= failedRequests) return Expect.fail("check 9");
 		recovering.refresh();
 		recoveryRoot = context.currentRoot(recoveryRoot);
-		if (recoveryRoot.layout.text != "43" || installed.parent != null
+		if (recoveryRoot.text != "43" || installed.parent != null
 			|| holder.children[0] != recoveryRoot) return Expect.fail("check 10");
 		recovering.dispose();
 		if (recoverySource.hasFieldReaders(0)) return Expect.fail("check 11");
@@ -117,24 +118,24 @@ import std.test.Expect;
 		});
 		var placement = new RootModifier();
 		placement.zIndex = 9;
-		var elementRoot = context.build(elementComponent, placement).node(),
-			elementScope = context.renderScopeAt(elementRoot);
+		var elementRoot = elementComponent.place(context, placement).node(),
+			elementScope = context.componentScopeAt(elementRoot);
 		if (elementScope == null) return Expect.fail("check 17");
 		var element = elementRoot;
-		if (elementRoot.layout.style.width.value != 80 || elementRoot.layout.style.height.value != 24
-			|| elementRoot.layout.style.positioning != LayoutPositioning.Absolute
-			|| elementRoot.layout.style.positionX != 7 || !elementRoot.hitTestSelf
-			|| elementRoot.children.length != 0 || element.layout.style.padding.left != 4
-			|| elementRoot.layout.style.zIndex != 9) return Expect.fail("check 12");
+		if (elementRoot.style.width.value != 80 || elementRoot.style.height.value != 24
+			|| elementRoot.style.positioning != LayoutPositioning.Absolute
+			|| elementRoot.style.positionX != 7 || !elementRoot.hitTestSelf
+			|| elementRoot.children.length != 0 || element.style.padding.left != 4
+			|| elementRoot.style.zIndex != 9) return Expect.fail("check 12");
 		publish(context, elementRoot);
 		width.value = 100;
 		elementScope.refresh();
 		var previousElement = elementRoot;
 		elementRoot = context.currentRoot(elementRoot);
 		var prior = context.patchedPriors().get(elementRoot.id.value);
-		if (prior == null || prior != previousElement || prior == elementRoot || prior.layout.style.width.value != 80
-			|| elementRoot.layout.style.width.value != 100
-			|| elementRoot.layout.style.zIndex != 9) return Expect.fail("check 13");
+		if (prior == null || prior != previousElement || prior == elementRoot || prior.style.width.value != 80
+			|| elementRoot.style.width.value != 100
+			|| elementRoot.style.zIndex != 9) return Expect.fail("check 13");
 		context.endPatchFrame();
 		elementScope.refresh();
 		if (context.patchedPriors().get(elementRoot.id.value) != null) return Expect.fail("check 14");
@@ -145,29 +146,36 @@ import std.test.Expect;
 			var _ = first.value;
 			return build.createNode(build.rootId("body"));
 		});
-		var installedRoot = duplicate.build(context).node(), installedOwner = context.renderScopeAt(installedRoot);
+		var installedRoot = duplicate.place(context).node(), installedOwner = context.componentScopeAt(installedRoot);
 		var rejected = false;
-		try duplicate.build(context).node() catch (error:Dynamic) rejected =
-			'$error'.indexOf("Duplicate widget ID")
+		try duplicate.place(context).node() catch (error:Exception) rejected =
+			'$error'.indexOf("Two components of kind native-scope-fixture placed at")
 			>= 0;
 		if (!rejected || installedOwner == null || installedOwner.disposed
-			|| context.renderScopeAt(installedRoot) != installedOwner
+			|| context.componentScopeAt(installedRoot) != installedOwner
 			|| !first.hasFieldReaders(0)) return Expect.fail("check 18");
 		context.dispose();
 	}
 }
 
-@:test function renderScopes():Void
-	RenderScopeMain.renderScopes();
+@:test function componentScopes():Void
+	ComponentScopeMain.componentScopes();
 /** A test component supplies changing bodies; the native mount path supplies no callback adapters. */
-@:access(haxeon.ui.core.ViewRoot) private class NativeScopeFixture implements View {
+@:access(haxeon.ui.core.ViewRoot) private struct NativeScopeFixture implements Component implements Equatable {
+	public static final Kind = new StyleType("native-scope-fixture");
+
 	final key:String;
 	final make:BuildContext->RenderNode;
 	public function new(key:String, @:escaping make:BuildContext->RenderNode) {
 		this.key = key;
 		this.make = make;
 	}
-	public function scopeKey():Null<String> return key;
-	public function inputsEqual(previous:View):Bool return previous == this;
+	public function kind():StyleType
+		return Kind;
+	// Each fixture is placed at its own key, as a caller placing several would with `buildKeyed`.
+	public function place(context:BuildContext, ?modifier:RootModifier):ViewRoot
+		return context.buildKeyed(new Key(key), this, modifier);
+	public function equals(other:NativeScopeFixture):Bool
+		return key == other.key && make == other.make;
 	public function body(context:BuildContext):ViewRoot return make(context);
 }

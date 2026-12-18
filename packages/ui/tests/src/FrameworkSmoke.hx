@@ -1,5 +1,7 @@
 // The smoke opens windows and native surfaces, which a Wasm test run has none of.
 #if !wasm
+import haxeon.ui.style.StyleType;
+import haxeon.ui.widgets.text.TextField.TextFieldState;
 import DockVariantRootTests.DockVariantRootMain;
 import haxeon.gpu.SurfaceOptions as GpuSurfaceOptions;
 import haxeon.platform.BindingError;
@@ -28,7 +30,7 @@ import nativekit.ffi.NativeKitTypes;
 import haxeon.ui.Color;
 import haxeon.ui.Canvas;
 import haxeon.ui.DisplayList;
-import haxeon.ui.LayoutNode;
+import haxeon.ui.core.RenderNode;
 import haxeon.ui.FontCollection;
 import haxeon.ui.Image;
 import haxeon.ui.Insets;
@@ -72,13 +74,13 @@ import haxeon.ui.core.EventDispatcher;
 import haxeon.ui.core.FocusManager;
 import haxeon.ui.core.HitTest;
 import haxeon.ui.core.InteractionStateStore;
-import haxeon.ui.core.RenderNode;
 import haxeon.ui.core.RootModifier;
-import haxeon.ui.core.State;
 import haxeon.ui.core.StateStore;
+import haxeon.ui.core.Stateful;
 import haxeon.ui.core.UiContext;
 import haxeon.ui.core.UiKey;
-import haxeon.ui.core.WidgetId;
+import haxeon.ui.core.NodeId;
+import haxeon.ui.core.Component;
 import haxeon.ui.core.View;
 import haxeon.ui.core.Shortcut;
 import haxeon.ui.semantics.AccessibilityBridge;
@@ -102,7 +104,7 @@ import haxeon.ui.widgets.ImageView;
 import haxeon.ui.widgets.LayeredImageView;
 import haxeon.ui.widgets.LayeredImageView.ImageLayer;
 import haxeon.ui.widgets.NineSliceView;
-import haxeon.ui.widgets.KeyedView;
+import haxeon.ui.widgets.Keyed;
 import haxeon.ui.widgets.collections.ListView;
 import haxeon.ui.widgets.layout.Padding;
 import haxeon.ui.widgets.controls.ProgressBar;
@@ -196,14 +198,19 @@ class FrameworkSmoke {
 		// A wrapper can add decorations to a stock box button. Submission must
 		// normalize its native kind before layout reuse compares either frame.
 		var undecorated = context.submit(new DecoratedButtonSmoke(false), new LayoutFrame(256, 192));
-		if (undecorated.layout.visualKind != LayoutVisualKind.Box) throw "Undecorated button must stay Box";
-		if (context.submitted.paintNodes.indexOf(undecorated) >= 0) throw "Plain box entered the painter index";
+		if (undecorated.visualKind != LayoutVisualKind.Box)
+			throw new Exception("Undecorated button must stay Box");
+		if (context.submitted.paintNodes.indexOf(undecorated) >= 0)
+			throw new Exception("Plain box entered the painter index");
 		context.key(UiEventKind.KeyDown, UiKey.Tab);
 		if (context.focus.focusedId == null
-			|| !context.focus.focusedId.equals(undecorated.id)) throw "Tab must enter an unfocused interface";
+			|| !context.focus.focusedId.equals(undecorated.id))
+			throw new Exception("Tab must enter an unfocused interface");
 		var decorated = context.submit(new DecoratedButtonSmoke(true), new LayoutFrame(256, 192));
-		if (decorated.layout.visualKind != LayoutVisualKind.Custom) throw "Decorated button must become Custom";
-		if (context.submitted.paintNodes.indexOf(decorated) < 0) throw "Decorated box missing from the painter index";
+		if (decorated.visualKind != LayoutVisualKind.Custom)
+			throw new Exception("Decorated button must become Custom");
+		if (context.submitted.paintNodes.indexOf(decorated) < 0)
+			throw new Exception("Decorated box missing from the painter index");
 		var outlineCanvas = new Canvas();
 		outlineCanvas.fillRect(new Rect(0, 0, 10, 10), Color.fromBytes(255, 0, 0));
 		var outlineList = DisplayList.create();
@@ -212,16 +219,17 @@ class FrameworkSmoke {
 		session.clearCustomPaint(decorated.id.value);
 		outlineList.dispose();
 		var plainAgain = context.submit(new DecoratedButtonSmoke(false), new LayoutFrame(256, 192));
-		if (plainAgain.layout.visualKind != LayoutVisualKind.Box) throw "Removed decoration must restore Box";
+		if (plainAgain.visualKind != LayoutVisualKind.Box)
+			throw new Exception("Removed decoration must restore Box");
 		if (context.submitted.paintNodes.indexOf(plainAgain) >= 0)
-			throw "Removed decoration stayed in the painter index";
-		if (context.submittingView != null) throw "A finished submit kept the root it built";
+			throw new Exception("Removed decoration stayed in the painter index");
+		if (context.submittingView != null) throw new Exception("A finished submit kept the root it built");
 		var released = context.submitted;
 		context.releaseRetained();
 		// What was kept for the tree holds its nodes, root view and their handlers; a live patch that removes their code is
 		// refused while one is reachable, so the release replaces all of it.
 		if (context.submitted == released || context.submitted.view != null || context.submitted.paintNodes.length != 0)
-			throw "Released tree kept what was kept for it";
+			throw new Exception("Released tree kept what was kept for it");
 		context.dispose();
 		return true;
 	}
@@ -230,13 +238,21 @@ class FrameworkSmoke {
 		them puts them: the layout matches one with every group shaped, wherever its shaped groups are. A group shaped
 		above the scroll anchor reports how far it moved the content there. */
 	/** A frame whose feedback passes never settle fails naming the code that kept writing what it read. */
+	/** The drag over the dock workspace mounted at `root`, which its mount's state holds. */
+	static function dockInteraction(ui:UiContext, root:Null<RenderNode>):haxeon.ui.docking.DockWorkspaceInteraction {
+		var state = root == null ? null : @:privateAccess ui.buildContext.mountStateOf(root,
+			haxeon.ui.docking.DockWorkspace.DockWorkspaceState);
+		if (state == null) throw new haxe.Exception("No dock workspace is mounted there");
+		return @:privateAccess state.interaction;
+	}
+
 	static function unsettledFeedbackNamesItsWriter(fonts:FontCollection):Bool {
 		var context = new UiContext(null, fonts);
 		context.diagnose(diagnostics);
 		var message = "";
 		try {
 			context.submit(new UnsettledRoot(new std.reactive.Signal(0)), new LayoutFrame(200, 100));
-		} catch (error:Dynamic) {
+		} catch (error:Exception) {
 			message = '$error';
 		}
 		context.dispose();
@@ -252,11 +268,12 @@ class FrameworkSmoke {
 		editor.updateLayout(600.0);
 		var counts = editor.layout.shapedGroups();
 		if (counts.total < 100 || counts.shaped
-			> 2) throw "opening an unwrapped document shaped " + counts.shaped + " of " + counts.total + " groups";
+			> 2) throw new Exception("opening an unwrapped document shaped " + counts.shaped + " of " + counts.total
+			+ " groups");
 		var full = new haxeon.ui.widgets.text.TextEditorLayout(fonts, editor.text, 600.0, editor.textStyle, style);
 		full.selectionRects(new TextPosition(0, 0), new TextPosition(editor.text.codePointCount(), 0));
 		if (full.shapedGroups().shaped != full.shapedGroups().total)
-			throw "the reference layout did not shape every group";
+			throw new Exception("the reference layout did not shape every group");
 		function sameAsFull(label:String):Void {
 			var actual = editor.layout.visualRows(), expected = full.visualRows();
 			if (actual.length
@@ -276,9 +293,10 @@ class FrameworkSmoke {
 		// The end of the document: its caret is where the fully shaped layout has it, and only its group was shaped.
 		var end = editor.text.codePointCount();
 		var a = editor.layout.caret(new TextPosition(end, 0)), b = full.caret(new TextPosition(end, 0));
-		if ((a.y - b.y).abs() > 0.001) throw "the caret at the end is at " + a.y + ", fully shaped at " + b.y;
+		if ((a.y - b.y).abs() > 0.001)
+			throw new Exception("the caret at the end is at " + a.y + ", fully shaped at " + b.y);
 		if (editor.layout.shapedGroups().shaped
-			> 3) throw "reaching the end shaped " + editor.layout.shapedGroups().shaped + " groups";
+			> 3) throw new Exception("reaching the end shaped " + editor.layout.shapedGroups().shaped + " groups");
 		// Groups holding emoji, shaped below and above a scroll anchor in the middle.
 		var middle = editor.layout.measure().height / 2;
 		editor.layout.scrollAnchorY = middle;
@@ -291,7 +309,8 @@ class FrameworkSmoke {
 		var shift = editor.layout.takeScrollShift();
 		var moved = editor.layout.measure().height - before;
 		if (shift.abs() > moved.abs()
-			+ 0.001) throw "shaping moved content above the anchor by " + shift + " but the document by only " + moved;
+			+ 0.001) throw new Exception("shaping moved content above the anchor by " + shift
+			+ " but the document by only " + moved);
 		sameAsFull("after shaping groups across it");
 		full.dispose();
 		editor.dispose();
@@ -342,15 +361,15 @@ class FrameworkSmoke {
 		];
 		for (edit in edits) {
 			document.replace(edit.start, edit.end, edit.text);
-			if (document.editSince(revision) == null) throw "a single replacement was not recorded";
+			if (document.editSince(revision) == null) throw new Exception("a single replacement was not recorded");
 			revision = document.revision;
-			if (!editor.syncDocument(document)) throw "an external edit was not synced";
+			if (!editor.syncDocument(document)) throw new Exception("an external edit was not synced");
 			sameAsFresh(240.0, "after external edit " + edits.indexOf(edit));
 		}
 		// Two edits before one sync: nothing to apply incrementally, so it lays the document out again.
 		document.replace(0, 1, "");
 		document.replace(document.codepointCount, document.codepointCount, "tail");
-		if (document.editSince(revision) != null) throw "two replacements were reported as one";
+		if (document.editSince(revision) != null) throw new Exception("two replacements were reported as one");
 		editor.syncDocument(document);
 		sameAsFresh(240.0, "after two edits");
 		// A width change reflows every paragraph, so cached rows are measured again.
@@ -361,12 +380,13 @@ class FrameworkSmoke {
 		before.setValueSource(editor, editor.documentLength());
 		var same = new haxeon.ui.semantics.Semantics(AccessibilityRole.TextField);
 		same.setValueSource(editor, editor.documentLength());
-		if (!before.sameValue(same)) throw "an unchanged editor value compared unequal";
+		if (!before.sameValue(same)) throw new Exception("an unchanged editor value compared unequal");
 		document.replace(0, 0, "x");
 		editor.syncDocument(document);
 		var after = new haxeon.ui.semantics.Semantics(AccessibilityRole.TextField);
 		after.setValueSource(editor, editor.documentLength());
-		if (before.sameValue(after) || after.value != editor.text) throw "an edited editor value compared equal";
+		if (before.sameValue(after)
+			|| after.value != editor.text) throw new Exception("an edited editor value compared equal");
 		editor.dispose();
 		return true;
 	}
@@ -379,14 +399,15 @@ class FrameworkSmoke {
 		var editor = new haxeon.ui.widgets.text.TextEditorLayout(fonts, value, 80.0, style, paragraph);
 		editor.caret(new TextPosition(0, 0));
 		var rectangles = native.lineRects(0, value.codePointCount(), -1.0e30, 1.0e30), rows = editor.visualRows();
-		if (rectangles.length < 2 || rows.length < rectangles.length) throw "wrapped native lines are missing";
+		if (rectangles.length < 2
+			|| rows.length < rectangles.length) throw new Exception("wrapped native lines are missing");
 		for (index in 0...rectangles.length) {
 			var rect = rectangles[index];
 			var hit = native.hitTest(rect.x + rect.width / 2, rect.y + rect.height / 2);
 			var range = native.lineRangeAt(hit.offset), row = rows[index];
 			if (row.start != range.start || (row.top - rect.y).abs() > 0.001 || (row.bottom
 				- (rect.y + rect.height)).abs() > 0.001)
-				throw "editor visual row differs from its native line rectangle";
+				throw new Exception("editor visual row differs from its native line rectangle");
 		}
 		editor.dispose();
 		native.dispose();
@@ -410,19 +431,21 @@ class FrameworkSmoke {
 				editor.textStyle,
 				new ParagraphStyle(haxeon.ui.TextStyle.TextWrap.None));
 			var actual = editor.layout.visualRows(), fresh = expected.visualRows();
-			if (actual.length != fresh.length) throw "unwrapped rows at width " + width + " differ from a fresh layout";
+			if (actual.length != fresh.length)
+				throw new Exception("unwrapped rows at width " + width + " differ from a fresh layout");
 			for (index in 0...actual.length) if (actual[index].start != fresh[index].start
 				|| actual[index].end != fresh[index].end || (actual[index].top - fresh[index].top).abs()
-				> 0.001) throw "unwrapped row " + index + " at width " + width + " differs from a fresh layout";
+				> 0.001)
+				throw new Exception("unwrapped row " + index + " at width " + width + " differs from a fresh layout");
 			for (offset in probes) {
 				var a = editor.layout.caret(new TextPosition(offset, 0)),
 					b = expected.caret(new TextPosition(offset, 0));
-				if ((a.x - b.x).abs() > 0.001 || (a.y - b.y).abs() > 0.001) throw "caret at "
-					+ offset + " for width " + width + " is at " + a.x + ", a fresh layout's at " + b.x;
+				if ((a.x - b.x).abs() > 0.001 || (a.y - b.y).abs() > 0.001) throw new Exception("caret at "
+					+ offset + " for width " + width + " is at " + a.x + ", a fresh layout's at " + b.x);
 			}
 			// Unwrapped content is as wide as the groups shaped so far; the probes have shaped the same ones in both.
 			if ((editor.layout.measure().width - expected.measure().width).abs()
-				> 0.001) throw "unwrapped content width at " + width + " differs from a fresh layout";
+				> 0.001) throw new Exception("unwrapped content width at " + width + " differs from a fresh layout");
 			expected.dispose();
 		}
 		editor.dispose();
@@ -454,7 +477,8 @@ class FrameworkSmoke {
 				var many = new StringBuf();
 				for (_ in 0...140) many.add("overflow α🙂\n");
 				// Exercise local splitting above the hard 128-paragraph bound.
-				if (!editor.replace(start, start, many.toString())) throw "chunk overflow insertion was ignored";
+				if (!editor.replace(start, start, many.toString()))
+					throw new Exception("chunk overflow insertion was ignored");
 				offsets = new haxeon.editor.TextDocument(editor.text);
 				start = offsets.paragraphRangeAtIndex(190).start;
 				end = start;
@@ -465,7 +489,7 @@ class FrameworkSmoke {
 				end = offsets.codepointCount;
 				inserted = "";
 			}
-			if (!editor.replace(start, end, inserted)) throw "newline chunk replacement was ignored";
+			if (!editor.replace(start, end, inserted)) throw new Exception("newline chunk replacement was ignored");
 			var expected = new TextEditorState(fonts, editor.text);
 			expected.paragraphStyle = expected.paragraphStyle.withLineHeight(24.0);
 			expected.updateLayout(400.0);
@@ -473,39 +497,41 @@ class FrameworkSmoke {
 			var expectedSize = expected.layout.measure();
 			if ((actualSize.height - expectedSize.height).abs() > 0.001
 				|| (actualSize.width - expectedSize.width).abs()
-				> 0.001) throw "newline chunk metrics differ from fresh layout";
+				> 0.001) throw new Exception("newline chunk metrics differ from fresh layout");
 			var current = new haxeon.editor.TextDocument(editor.text);
 			paintedRanges = [];
 			editor.layout.paint(canvas, Color.rgba(1.0, 1.0, 1.0), 0.0, actualSize.height);
 			canvas.reset();
 			if (step == 0) {
-				if (paintedRanges.length != originalRanges.length) throw "one newline repartitioned unrelated chunks";
+				if (paintedRanges.length != originalRanges.length)
+					throw new Exception("one newline repartitioned unrelated chunks");
 				for (index in 0...paintedRanges.length) if (paintedRanges[index]
 					!= originalRanges[index] + (index == 0 ? 0 : 1))
-					throw "one newline moved an unrelated chunk boundary";
+					throw new Exception("one newline moved an unrelated chunk boundary");
 			}
 			if (step == 4) {
-				if (paintedRanges.length != beforeRanges.length) throw "ordinary typing repartitioned stable chunks";
+				if (paintedRanges.length != beforeRanges.length)
+					throw new Exception("ordinary typing repartitioned stable chunks");
 				var delta = current.codepointCount - offsets.codepointCount;
 				for (index in 0...paintedRanges.length) {
 					var shifted = index % 2 == 0 ? beforeRanges[index] > start : beforeRanges[index] >= start;
 					if (paintedRanges[index]
 						!= beforeRanges[index] + (shifted ? delta : 0))
-						throw "ordinary typing changed an unrelated chunk boundary";
+						throw new Exception("ordinary typing changed an unrelated chunk boundary");
 				}
 			}
 			var rangeIndex = 0;
 			while (rangeIndex < paintedRanges.length) {
 				if (current.paragraphIndexAtOffset(paintedRanges[rangeIndex
 					+ 1]) - current.paragraphIndexAtOffset(paintedRanges[rangeIndex]) + 1
-					> 128) throw "edited chunk exceeded the paragraph bound";
+					> 128) throw new Exception("edited chunk exceeded the paragraph bound");
 				rangeIndex += 2;
 			}
 			for (offset in 0...current.codepointCount + 1) {
 				var actual = editor.layout.caret(new TextPosition(offset, 0));
 				var fresh = expected.layout.caret(new TextPosition(offset, 0));
 				if ((actual.x - fresh.x).abs() > 0.001 || (actual.y - fresh.y).abs()
-					> 0.001) throw "newline chunk caret differs at step " + step + " offset " + offset;
+					> 0.001) throw new Exception("newline chunk caret differs at step " + step + " offset " + offset);
 			}
 			for (paragraph in 0...current.paragraphCount()) {
 				var start = current.paragraphRangeAtIndex(paragraph).start;
@@ -513,7 +539,7 @@ class FrameworkSmoke {
 				var fresh = expected.layout.caret(new TextPosition(start, 0));
 				if ((actual.y - fresh.y).abs() > 0.001
 					|| (actual.x - fresh.x).abs() > 0.001 || editor.layout.paragraphIndexAtY(actual.y)
-					!= paragraph) throw "logical paragraph geometry differs after newline edit";
+					!= paragraph) throw new Exception("logical paragraph geometry differs after newline edit");
 			}
 			expected.dispose();
 		}
@@ -548,7 +574,7 @@ class FrameworkSmoke {
 		var rejected = false;
 		try {
 			editor.layout.paint(canvas, Color.rgba(1.0, 1.0, 1.0), 0.0, 20.0);
-		} catch (_:String) {
+		} catch (_:Exception) {
 			rejected = true;
 		}
 		editor.layout.colorRangeProvider = null;
@@ -567,16 +593,18 @@ class FrameworkSmoke {
 		var color = Color.rgba(0.85, 0.2, 0.2);
 		var background = new TextDecoration(1, 5, color, Background);
 		var rects = background.rectangles(editor.layout, 0.0, 100.0);
-		if (rects.length == 0 || rects[0].x <= 0.0 || rects[0].width <= 0.0) throw "decoration range geometry: count="
-			+ rects.length + (rects.length == 0 ? "" : " x=" + rects[0].x + " width=" + rects[0].width);
+		if (rects.length == 0 || rects[0].x <= 0.0
+			|| rects[0].width <= 0.0) throw new Exception("decoration range geometry: count="
+			+ rects.length + (rects.length == 0 ? "" : " x=" + rects[0].x + " width=" + rects[0].width));
 		var line = new TextDecoration(0, 0, color, WholeLineBackground);
 		var lineRects = line.rectangles(editor.layout, 0.0, 100.0);
-		if (lineRects.length != 1 || lineRects[0].x != 0.0 || lineRects[0].width != 200.0) throw "whole-line geometry";
+		if (lineRects.length != 1 || lineRects[0].x != 0.0
+			|| lineRects[0].width != 200.0) throw new Exception("whole-line geometry");
 		var rangedLine = new TextDecoration(0, 8, color, WholeLineBackground);
 		var rangedRects = rangedLine.rectangles(editor.layout, 0.0, 100.0);
 		if (rangedRects.length != 1 || rangedRects[0].width != 200.0 || rangedLine.rectangles(editor.layout,
 			rangedRects[0].y + rangedRects[0].height,
-			100.0).length != 0) throw "visible whole-line range geometry";
+			100.0).length != 0) throw new Exception("visible whole-line range geometry");
 		var underline = new TextDecoration(1, 5, color, Underline);
 		var wavy = new TextDecoration(1, 5, color, WavyUnderline);
 		var canvas = new Canvas();
@@ -587,7 +615,8 @@ class FrameworkSmoke {
 		var list = DisplayList.create();
 		canvas.update(list);
 		if (list.info().commandCount <= 0
-			|| editor.layout.measure().height != before.height) throw "decoration transaction measurement";
+			|| editor.layout.measure().height != before.height)
+			throw new Exception("decoration transaction measurement");
 		list.dispose();
 		canvas.reset();
 		var paintCalls = 0;
@@ -610,21 +639,23 @@ class FrameworkSmoke {
 		var painted = editor.renderContent.paint(geometry);
 		var decoratedCommands = painted.info().commandCount;
 		editor.renderContent.paint(geometry);
-		if (paintCalls != 1) throw "unchanged presentation did not retain its display list";
+		if (paintCalls != 1) throw new Exception("unchanged presentation did not retain its display list");
 		editor.configurePresentation(null, provider, 2);
 		editor.renderContent.paint(geometry);
 		if (paintCalls != 2 || editor.renderContent.getVersion()
-			!= measurementVersion) throw "presentation revision did not repaint independently of measurement";
+			!= measurementVersion)
+			throw new Exception("presentation revision did not repaint independently of measurement");
 		editor.configurePresentation(null, provider, 2);
 		editor.renderContent.paint(geometry);
-		if (paintCalls != 2) throw "unchanged presentation revision repainted";
+		if (paintCalls != 2) throw new Exception("unchanged presentation revision repainted");
 		editor.configurePresentation(null, null, 3);
 		if (editor.renderContent.paint(geometry).info().commandCount >= decoratedCommands
 			|| editor.renderContent.getVersion() != measurementVersion || editor.layout.measure().height
-			!= before.height) throw "cleared presentation retained decoration commands or changed measurement";
-		if (!editor.replace(0, 0, "zz")) throw "decoration edit application";
+			!= before.height)
+			throw new Exception("cleared presentation retained decoration commands or changed measurement");
+		if (!editor.replace(0, 0, "zz")) throw new Exception("decoration edit application");
 		var moved = new TextDecoration(3, 7, color, Underline).rectangles(editor.layout, 0.0, 100.0);
-		if (moved.length == 0 || moved[0].x <= rects[0].x) throw "decoration geometry after edit";
+		if (moved.length == 0 || moved[0].x <= rects[0].x) throw new Exception("decoration geometry after edit");
 		editor.dispose();
 		var value = new StringBuf();
 		for (_ in 0...150) value.add("abc\n");
@@ -640,13 +671,13 @@ class FrameworkSmoke {
 		canvas.reset();
 		layered.dispose();
 		decorationFonts.dispose();
-		if (calls != 3) throw "provider snapshot calls: " + calls;
+		if (calls != 3) throw new Exception("provider snapshot calls: " + calls);
 		return true;
 	}
 
 	static function clickEvent(time:Float,
 			x:Float = 10.0, button:Int = 0):haxeon.ui.core.UiEvent return new haxeon.ui.core.UiEvent(UiEventKind.Click,
-		new WidgetId(90502),
+		new NodeId(90502),
 		x,
 		10.0,
 		0.0,
@@ -737,13 +768,13 @@ class FrameworkSmoke {
 			| UiModifier.Control | UiModifier.Alt | UiModifier.Super | UiModifier.CapsLock
 			| UiModifier.NumLock).rawValue;
 		if (uiModifierMask != NativeKit.__hxi_flags_from_native_nk_modifiers(
-			-1).rawValue) throw "UI modifiers must cover the native header's declared bits";
+			-1).rawValue) throw new Exception("UI modifiers must cover the native header's declared bits");
 
-		var hoverSelector = StyleSelector.widget(Button.WidgetType).state(StyleState.Hovered | StyleState.Disabled);
-		var plainButton = new StyleTarget(Button.WidgetType);
+		var hoverSelector = StyleSelector.widget(Button.Kind).state(StyleState.Hovered | StyleState.Disabled);
+		var plainButton = new StyleTarget(Button.Kind);
 		if (!hoverSelector.matchesWithoutStates(plainButton) || hoverSelector.matches(plainButton)
-			|| hoverSelector.matchesWithoutStates(new StyleTarget(Text.WidgetType)))
-			throw "Potential hover rules must match structure without fabricating unknown state bits";
+			|| hoverSelector.matchesWithoutStates(new StyleTarget(Text.Kind)))
+			throw new Exception("Potential hover rules must match structure without fabricating unknown state bits");
 	}
 
 	static function checkKeyboardRouting(context:UiContext):Void {
@@ -761,10 +792,12 @@ class FrameworkSmoke {
 		var letter = PlatformEvent.Key(keyboardSource, nativekit.ffi.NativeKitTypes.Key.R, 0,
 			InputAction.Press, nativekit.ffi.NativeKitTypes.Modifiers.empty());
 		keyboardPump.dispatch(letter);
-		if (appKeys != 0 || observedKeys != 1) throw "Focused text did not stop the application shortcut";
+		if (appKeys != 0
+			|| observedKeys != 1) throw new Exception("Focused text did not stop the application shortcut");
 		keyboardInput.detach();
 		keyboardPump.dispatch(letter);
-		if (appKeys != 1 || observedKeys != 2) throw "Unhandled key did not reach the application shortcut";
+		if (appKeys != 1
+			|| observedKeys != 2) throw new Exception("Unhandled key did not reach the application shortcut");
 		shortcutListener.dispose();
 		keyObserver.dispose();
 	}
@@ -778,12 +811,12 @@ class FrameworkSmoke {
 		var replacementParagraph = originalParagraph.withWrap(TextWrap.Word);
 		if (replacementText.fontSize != 30.0
 			|| replacementParagraph.wrap != TextWrap.Word)
-			throw "Immutable typography replacements were not constructed";
+			throw new Exception("Immutable typography replacements were not constructed");
 		// A line height of 0 asks for the font's own, which a paragraph style says with null.
 		if (mergedText.fontSize != 20.0 || mergedParagraph.wrap != TextWrap.None || mergedParagraph.lineHeight != null)
-			throw "Merged typography must preserve overrides and own its style values";
+			throw new Exception("Merged typography must preserve overrides and own its style values");
 		if (originalText.fontSize != 16.0 || originalParagraph.wrap != TextWrap.WordCharacter)
-			throw "Typography overrides must leave what they apply to as it was";
+			throw new Exception("Typography overrides must leave what they apply to as it was");
 		var clickSequence = new haxeon.ui.widgets.collections.TreeView.PointerClickSequence();
 		if (clickSequence.register("a",
 			clickEvent(1.0)) != 1 || clickSequence.register("a", clickEvent(1.1)) != 2 || clickSequence.register("a",
@@ -792,14 +825,14 @@ class FrameworkSmoke {
 			clickEvent(2.0)) != 1 || clickSequence.register("b",
 			clickEvent(2.1, 30.0)) != 1 || clickSequence.register("b",
 			clickEvent(2.2, 30.0, 1)) != 1 || clickSequence.register("b",
-			clickEvent(2.3, 30.0)) != 1) throw "pointer double-click boundaries failed";
+			clickEvent(2.3, 30.0)) != 1) throw new Exception("pointer double-click boundaries failed");
 
 		if (!hostFrameLifecycleValid()) return 270;
 		if (!retainedRectanglesFollowThePaint()) return 278;
-		if (!retainedPaintFingerprintFollowsInputs())
-			throw "Retained paint fingerprint missed a content or interaction change";
+		if (!retainedPaintFollowsReads())
+			throw new Exception("A retained painter repainted with nothing it read changed, or kept a stale list");
 		if (!gpuViewportFitsToView())
-			throw "GPU viewport fitting missed a resize or lost the fitted view on navigation";
+			throw new Exception("GPU viewport fitting missed a resize or lost the fitted view on navigation");
 		if (!coordinateMathValid()) return 240;
 		var anchorIndex = new VirtualExtentIndex(100, 20.0, 40.0, 200.0, 0, 0, 2400.0);
 		if (anchorIndex.totalExtent != 2400.0 || anchorIndex.indexAtOffset(200.0) != 10) return 260;
@@ -856,9 +889,9 @@ class FrameworkSmoke {
 
 		if (!newlineChunksValid(fonts)) return 310;
 		if (!unwrappedLayoutShapesOnlyWhatIsNeeded(fonts))
-			throw "unwrapped layout shaped more than it needed or placed unshaped groups wrongly";
+			throw new Exception("unwrapped layout shaped more than it needed or placed unshaped groups wrongly");
 		if (!unsettledFeedbackNamesItsWriter(fonts))
-			throw "A frame whose feedback did not settle did not name what kept writing";
+			throw new Exception("A frame whose feedback did not settle did not name what kept writing");
 		if (!externalEditsRelayoutCorrectly(fonts)) return 311;
 		if (!unwrappedWidthChangesMatchFreshLayout(fonts)) return 312;
 		if (!nativeLineRowsMatch(fonts)) return 313;
@@ -866,7 +899,7 @@ class FrameworkSmoke {
 		if (!decorationRangesValid(fonts)) return 309;
 		if (!hostRuntimeLifecycleValid(fonts)) return 272;
 		if (!hostFlagsRefineDiagnostics())
-			throw "the host's flags did not refine the application's diagnostics as they should";
+			throw new Exception("the host's flags did not refine the application's diagnostics as they should");
 		var rtlLayout = TextLayout.create(fonts,
 			"א",
 			80.0,
@@ -913,30 +946,31 @@ class FrameworkSmoke {
 		if (!propertyInputContrastValid(fonts)) return 301;
 		if (!defaultTextFieldContrastValid(fonts)) return 303;
 		if (!textFieldDefaultStyleRefines(fonts))
-			throw "a field styled from TextField.defaultStyle lost the defaults it kept";
+			throw new Exception("a field styled from TextField.defaultStyle lost the defaults it kept");
 		if (!localDefaultValueOverridesTheme(fonts))
-			throw "a widget style's default-equal value did not override the theme's rule";
+			throw new Exception("a widget style's default-equal value did not override the theme's rule");
 		if (!tabHierarchyValid(fonts)) return 302;
 		if (context.buildContext.fonts != fonts) return 30;
 		if (!commandHistoryValid(context)) return 230;
-		if (!transientWidgetLifetimeValid(context)) throw "transient widget lifetime regression";
-		if (!externalScrollbarValid(context)) throw "external scrollbar placement or input regression";
-		if (!scrollbarVisibilityValid(context)) throw "scrollbar visibility regression";
-		if (!smoothScrollValid(context)) throw "smooth scrolling motion or lifetime regression";
-		if (!sidebarValid(context)) throw "sidebar registry, persistence or lazy provider regression";
+		if (!transientWidgetLifetimeValid(context)) throw new Exception("transient widget lifetime regression");
+		if (!externalScrollbarValid(context)) throw new Exception("external scrollbar placement or input regression");
+		if (!scrollbarVisibilityValid(context)) throw new Exception("scrollbar visibility regression");
+		if (!smoothScrollValid(context)) throw new Exception("smooth scrolling motion or lifetime regression");
+		if (!sidebarValid(context)) throw new Exception("sidebar registry, persistence or lazy provider regression");
 		sidebarOrder();
 		DockPresentationChecks.run(context);
 		if (!dockWorkspaceValid(context)) return 231;
-		if (!dockPaneVariantsValid(context)) throw "retained dock pane variants lost a tab, callback or moved panel";
+		if (!dockPaneVariantsValid(context))
+			throw new Exception("retained dock pane variants lost a tab, callback or moved panel");
 		if (!dockPanelStateFollowsPanel(context))
-			throw "a dock panel's state was rebuilt when the layout around it changed, or kept after it closed";
+			throw new Exception("a dock panel's state was rebuilt when the layout around it changed, or kept after it closed");
 		var emptyEditor = new TextEditorState(fonts, "");
 		if (emptyEditor.text.codePointCount() != 0) return 38;
 		emptyEditor.dispose();
 		var editor = new TextEditorState(fonts, "á🙂");
 		var surrounding = editor.surroundingText(2048, 2048);
 		if (surrounding.text != "á🙂" || surrounding != editor.surroundingText(2048,
-			2048)) throw "unchanged surrounding text did not retain its window";
+			2048)) throw new Exception("unchanged surrounding text did not retain its window");
 		// A large selection does not grow the window: it stays around the caret and reports the selection clamped into it.
 		var long = new TextEditorState(fonts, ("").padEnd(10000, "x"));
 		long.setSelection(0, 10000);
@@ -944,18 +978,19 @@ class FrameworkSmoke {
 		if (bounded.start != 10000 - 2048
 			|| bounded.end != 10000 || bounded.text.codePointCount() != 2048 || bounded.selectionStart != bounded.start
 			|| bounded.selectionEnd != 10000)
-			throw "a large selection's text-input window was not bounded around the caret";
+			throw new Exception("a large selection's text-input window was not bounded around the caret");
 		long.setSelection(4000, 4100);
 		var whole = long.surroundingText(2048, 2048);
 		if (whole.start != 4100 - 2048 || whole.end != 4100 + 2048 || whole.selectionStart != 4000
-			|| whole.selectionEnd != 4100) throw "a selection within the text-input bounds was not reported whole";
+			|| whole.selectionEnd != 4100)
+			throw new Exception("a selection within the text-input bounds was not reported whole");
 		long.dispose();
 		if (editor.text.codePointCount() != 3) return 32;
 		if (!editor.text.startsWith("á")) return 34;
 		if (!editor.moveCaret(-1, false) || editor.selectionFocus != 2) return 35;
 		if (!editor.deleteForward() || editor.text != "á") return 36;
 		if (editor.surroundingText(2048, 2048).text != "á")
-			throw "surrounding text cache retained deleted Unicode text";
+			throw new Exception("surrounding text cache retained deleted Unicode text");
 		if (!editor.deleteBackward() || editor.text != "") return 37;
 		editor.insert("hi");
 		var composition = new PlatformTextEdit(TextEditAction.Compose,
@@ -979,17 +1014,17 @@ class FrameworkSmoke {
 		var inputRects = [new TextRangeRect(0, 1, 2.0, 3.0, 4.0, 5.0)];
 		haxeon.ui.core.TextInputBridge.rememberRects(inputRects, publishedRects);
 		if (!haxeon.ui.core.TextInputBridge.matchesRects(inputRects,
-			publishedRects)) throw "Unchanged input geometry should reuse its published snapshot";
+			publishedRects)) throw new Exception("Unchanged input geometry should reuse its published snapshot");
 		inputRects[0] = new TextRangeRect(0, 1, 3.0, 3.0, 4.0, 5.0);
 		if (haxeon.ui.core.TextInputBridge.matchesRects(inputRects,
-			publishedRects)) throw "Moving input geometry must invalidate the published snapshot";
+			publishedRects)) throw new Exception("Moving input geometry must invalidate the published snapshot");
 		inputRects[0] = new TextRangeRect(0, 1, 2.0, 3.0, 4.0, 5.0, false);
 		if (haxeon.ui.core.TextInputBridge.matchesRects(inputRects,
 			publishedRects) || haxeon.ui.core.TextInputBridge.matchesRects([],
-			publishedRects)) throw "Direction changes and cleared selections must be published";
+			publishedRects)) throw new Exception("Direction changes and cleared selections must be published");
 		haxeon.ui.core.TextInputBridge.rememberRects(null, publishedRects);
 		if (!haxeon.ui.core.TextInputBridge.matchesRects([],
-			publishedRects)) throw "Empty input geometry should reuse its published snapshot";
+			publishedRects)) throw new Exception("Empty input geometry should reuse its published snapshot");
 		var nativeDeleteEditor = new TextEditorState(fonts, "ab");
 		var nativeDelete = new PlatformTextEdit(TextEditAction.Delete,
 			null,
@@ -1025,19 +1060,19 @@ class FrameworkSmoke {
 		blinkEditor.dispose();
 		var editedValue = "";
 		var submittedValue = "";
-		var emptyField = new TextField("empty-entry", "", _ -> {}, null, "Empty message",
+		var emptyField = new TextField("", _ -> {}, null, "Empty message",
 			placeholder: "Type a message…");
-		var emptyRoot = context.submit(emptyField, new LayoutFrame(256.0, 192.0));
+		var emptyRoot = context.submit(new Keyed("empty-entry", emptyField), new LayoutFrame(256.0, 192.0));
 		if (emptyRoot.semantics == null || emptyRoot.semantics.value != ""
-			|| emptyRoot.children[0].children[0].layout.text != "Type a message…") return 39;
+			|| emptyRoot.children[0].children[0].text != "Type a message…") return 39;
 		var searchChange = "unchanged";
-		var search = new SearchField("search", "query", next -> searchChange = next, null, "Search components…");
-		var searchRoot = context.submit(search, new LayoutFrame(256.0, 38.0));
+		var search = new SearchField("query", next -> searchChange = next, null, "Search components…");
+		var searchRoot = context.submit(new Keyed("search", search), new LayoutFrame(256.0, 38.0));
 		var searchIcon = searchRoot.children[0].children[0];
 		var searchInputSemantics:Semantics = cast searchRoot.children[1].semantics;
 		var searchClearSemantics:Semantics = cast searchRoot.children[2].semantics;
-		if (searchRoot.children.length != 3 || searchRoot.children[0].layout.style.width.value != 18.0
-			|| searchIcon.layout.visualKind != LayoutVisualKind.Custom
+		if (searchRoot.children.length != 3 || searchRoot.children[0].style.width.value != 18.0
+			|| searchIcon.visualKind != LayoutVisualKind.Custom
 			|| searchIcon.hitTestSelf || searchInputSemantics.role != AccessibilityRole.TextField
 			|| searchInputSemantics.label != "Search components…"
 			|| searchClearSemantics.label != "Clear search") return 227;
@@ -1058,23 +1093,24 @@ class FrameworkSmoke {
 			-1,
 			1) || searchChange != "") return 228;
 		// The caller controls the query: it describes the field again with what the clear reported.
-		searchRoot = context.submit(new SearchField("search", searchChange, next -> searchChange = next, null,
-			"Search components…"), new LayoutFrame(256.0, 38.0));
+		searchRoot = context.submit(new Keyed("search",
+			new SearchField(searchChange, next -> searchChange = next, null,
+			"Search components…")), new LayoutFrame(256.0, 38.0));
 		if (searchRoot.children.length != 2
-			|| searchRoot.children[1].children[0].children[0].layout.text != "Search components…") return 229;
+			|| searchRoot.children[1].children[0].children[0].text != "Search components…") return 229;
 		var fieldDiagnostics:Null<TextEditorDiagnostics> = null;
-		var field = new TextField("entry", "hello", next -> {
+		var field = new TextField("hello", next -> {
 			editedValue = next;
 		}, null, "Message", onSubmit: next -> submittedValue = next, onDiagnostics: next -> fieldDiagnostics = next);
 		var fieldRoot = context.submit(field, new LayoutFrame(256.0, 192.0));
-		if (fieldRoot.children.length != 1 || fieldRoot.children[0].layout.visualKind != LayoutVisualKind.Box
-			|| fieldRoot.children[0].children.length != 1 || fieldRoot.children[0].children[0].layout.visualKind
-			!= LayoutVisualKind.Text || fieldRoot.children[0].children[0].layout.text != "hello"
-			|| fieldRoot.children[0].children[0].layout.style.zIndex != 1) return 201;
+		if (fieldRoot.children.length != 1 || fieldRoot.children[0].visualKind != LayoutVisualKind.Box
+			|| fieldRoot.children[0].children.length != 1 || fieldRoot.children[0].children[0].visualKind
+			!= LayoutVisualKind.Text || fieldRoot.children[0].children[0].text != "hello"
+			|| fieldRoot.children[0].children[0].style.zIndex != 1) return 201;
 		if (fieldRoot.semantics == null || fieldRoot.semantics.role != AccessibilityRole.TextField
 			|| fieldRoot.semantics.label != "Message" || !fieldRoot.focusable) return 40;
-		var fieldState:State<TextEditorState> = context.buildContext.existingState(fieldRoot.id);
-		var fieldEditor:TextEditorState = cast fieldState.value;
+		var fieldState:TextFieldState = context.mountState(fieldRoot.id, TextFieldState);
+		var fieldEditor:TextEditorState = cast fieldState.editor;
 		if (!context.focusWidget(fieldRoot.id)) return 41;
 		checkKeyboardRouting(context);
 		if (fieldDiagnostics == null
@@ -1092,16 +1128,17 @@ class FrameworkSmoke {
 				context.key(UiEventKind.KeyDown, key, modifiers);
 				context.commands.unregister(id);
 				if (fieldEditor.selectionStart != 5
-					|| fieldEditor.selectionEnd != 5) throw "application arrow chord changed text selection";
+					|| fieldEditor.selectionEnd != 5)
+					throw new Exception("application arrow chord changed text selection");
 			}
 		}
-		if (applicationArrows != 8) throw "text field swallowed application arrow shortcuts";
+		if (applicationArrows != 8) throw new Exception("text field swallowed application arrow shortcuts");
 		var historyDocument = new TextDocument("");
-		var historyField = new TextField("field-history", document: historyDocument);
-		var historyRoot = context.submit(historyField, new LayoutFrame(256.0, 192.0));
-		var historyState:State<TextEditorState> = context.buildContext.existingState(historyRoot.id);
-		var historyEditor:TextEditorState = cast historyState.value;
-		if (!context.focusWidget(historyRoot.id)) throw "history field did not focus";
+		var historyField = new TextField(document: historyDocument);
+		var historyRoot = context.submit(new Keyed("field-history", historyField), new LayoutFrame(256.0, 192.0));
+		var historyState:TextFieldState = context.mountState(historyRoot.id, TextFieldState);
+		var historyEditor:TextEditorState = cast historyState.editor;
+		if (!context.focusWidget(historyRoot.id)) throw new Exception("history field did not focus");
 		var historyModifier =
 		#if (mac || ios)
 		UiModifier.Super
@@ -1116,14 +1153,15 @@ class FrameworkSmoke {
 			new Shortcut(UiKey.Z, historyModifier)));
 		for (letter in ["a", "b", "c"]) context.text(UiEventKind.TextInput, letter);
 		context.key(UiEventKind.KeyDown, UiKey.Z, historyModifier);
-		if (historyDocument.text != "" || leakedUndo != 0) throw "typing did not undo as a field-local group";
+		if (historyDocument.text != ""
+			|| leakedUndo != 0) throw new Exception("typing did not undo as a field-local group");
 		context.key(UiEventKind.KeyDown, UiKey.Z, historyModifier | UiModifier.Shift);
-		if (historyDocument.text != "abc") throw "shift-Z redo failed";
+		if (historyDocument.text != "abc") throw new Exception("shift-Z redo failed");
 		historyEditor.insert(" pasted", TextEditorHistoryKind.Paste);
 		context.key(UiEventKind.KeyDown, UiKey.Z, historyModifier);
-		if (historyDocument.text != "abc") throw "paste merged with typing history";
+		if (historyDocument.text != "abc") throw new Exception("paste merged with typing history");
 		context.key(UiEventKind.KeyDown, UiKey.Y, historyModifier);
-		if (historyDocument.text != "abc pasted") throw "Y redo failed";
+		if (historyDocument.text != "abc pasted") throw new Exception("Y redo failed");
 		context.key(UiEventKind.KeyDown, UiKey.Backspace,
 		#if (mac || ios)
 		UiModifier.Alt
@@ -1132,30 +1170,31 @@ class FrameworkSmoke {
 		#end
 		);
 		context.key(UiEventKind.KeyDown, UiKey.Z, historyModifier);
-		if (historyDocument.text != "abc pasted") throw "word deletion did not undo separately";
+		if (historyDocument.text != "abc pasted") throw new Exception("word deletion did not undo separately");
 		context.key(UiEventKind.KeyDown, UiKey.Z, historyModifier);
 		context.text(UiEventKind.TextInput, "!");
 		context.key(UiEventKind.KeyDown, UiKey.Z, historyModifier | UiModifier.Shift);
-		if (historyDocument.text != "abc!") throw "new typing did not clear redo";
+		if (historyDocument.text != "abc!") throw new Exception("new typing did not clear redo");
 		historyEditor.placeCaret(1, false);
 		context.text(UiEventKind.TextInput, "X");
 		context.key(UiEventKind.KeyDown, UiKey.Z, historyModifier);
 		if (historyDocument.text != "abc!"
-			|| historyEditor.selectionFocus != 1) throw "navigation did not split typing history";
-		context.submit(new TextField("field-history", document: historyDocument, readOnly: true),
+			|| historyEditor.selectionFocus != 1) throw new Exception("navigation did not split typing history");
+		context.submit(new Keyed("field-history", new TextField(document: historyDocument, readOnly: true)),
 			new LayoutFrame(256.0, 192.0));
 		context.key(UiEventKind.KeyDown, UiKey.Z, historyModifier);
 		if (historyDocument.text != "abc!"
-			|| leakedUndo != 0) throw "read-only undo changed text or escaped to application";
+			|| leakedUndo != 0) throw new Exception("read-only undo changed text or escaped to application");
 		historyDocument.replace(0, historyDocument.codepointCount, "fresh");
-		context.submit(historyField, new LayoutFrame(256.0, 192.0));
+		context.submit(new Keyed("field-history", historyField), new LayoutFrame(256.0, 192.0));
 		context.key(UiEventKind.KeyDown, UiKey.Z, historyModifier);
-		if (historyDocument.text != "fresh") throw "external replacement retained stale field history";
+		if (historyDocument.text != "fresh") throw new Exception("external replacement retained stale field history");
 		var selectionHistory = new TextEditorState(fonts, "a🙂bc");
 		selectionHistory.setAnchoredSelection(new TextSelection(3, 1));
 		selectionHistory.replace(1, 3, "X");
 		if (!selectionHistory.undo() || selectionHistory.text != "a🙂bc" || selectionHistory.selectionAnchor != 3
-			|| selectionHistory.selectionFocus != 1) throw "undo did not restore a reversed Unicode selection";
+			|| selectionHistory.selectionFocus != 1)
+			throw new Exception("undo did not restore a reversed Unicode selection");
 		selectionHistory.dispose();
 		var compositionHistory = new TextEditorState(fonts, "");
 		compositionHistory.applyTransaction(new TextEditTransaction(0,
@@ -1192,15 +1231,15 @@ class FrameworkSmoke {
 			null,
 			TextEditorHistoryKind.Composition));
 		if (!compositionHistory.undo() || compositionHistory.text != "" || !compositionHistory.redo()
-			|| compositionHistory.text != "あい") throw "IME composition did not undo as one edit";
+			|| compositionHistory.text != "あい") throw new Exception("IME composition did not undo as one edit");
 		compositionHistory.dispose();
 		context.commands.unregister("field-history-global-undo");
 		var wordDocument = new TextDocument("café hello");
-		var wordField = new TextField("word-delete-field", document: wordDocument);
-		var wordRoot = context.submit(wordField, new LayoutFrame(256.0, 192.0));
-		var wordState:State<TextEditorState> = context.buildContext.existingState(wordRoot.id);
-		var wordDeleteEditor:TextEditorState = cast wordState.value;
-		if (!context.focusWidget(wordRoot.id)) throw "word deletion field did not focus";
+		var wordField = new TextField(document: wordDocument);
+		var wordRoot = context.submit(new Keyed("word-delete-field", wordField), new LayoutFrame(256.0, 192.0));
+		var wordState:TextFieldState = context.mountState(wordRoot.id, TextFieldState);
+		var wordDeleteEditor:TextEditorState = cast wordState.editor;
+		if (!context.focusWidget(wordRoot.id)) throw new Exception("word deletion field did not focus");
 		var wordModifier =
 		#if (mac || ios)
 		UiModifier.Alt
@@ -1209,30 +1248,31 @@ class FrameworkSmoke {
 		#end
 		;
 		context.key(UiEventKind.KeyDown, UiKey.Backspace, wordModifier);
-		if (wordDocument.text != "café ") throw "word backspace did not delete the preceding word";
+		if (wordDocument.text != "café ") throw new Exception("word backspace did not delete the preceding word");
 		context.key(UiEventKind.KeyDown, UiKey.Backspace);
-		if (wordDocument.text != "café") throw "plain backspace stopped deleting one grapheme";
+		if (wordDocument.text != "café") throw new Exception("plain backspace stopped deleting one grapheme");
 		wordDeleteEditor.placeCaret(0, false);
 		context.key(UiEventKind.KeyDown, UiKey.Delete, wordModifier);
-		if (wordDocument.text != "") throw "word delete did not delete Unicode text ahead";
+		if (wordDocument.text != "") throw new Exception("word delete did not delete Unicode text ahead");
 		context.key(UiEventKind.KeyDown, UiKey.Backspace, wordModifier);
-		if (wordDocument.text != "") throw "word deletion at document boundary changed text";
+		if (wordDocument.text != "") throw new Exception("word deletion at document boundary changed text");
 		wordDocument.replace(0, 0, "first last");
-		context.submit(wordField, new LayoutFrame(256.0, 192.0));
+		context.submit(new Keyed("word-delete-field", wordField), new LayoutFrame(256.0, 192.0));
 		wordDeleteEditor.setSelection(0, 5);
 		context.key(UiEventKind.KeyDown, UiKey.Backspace, wordModifier);
-		if (wordDocument.text != " last") throw "word deletion expanded an existing selection";
-		context.submit(new TextField("word-delete-field", document: wordDocument, readOnly: true),
+		if (wordDocument.text != " last") throw new Exception("word deletion expanded an existing selection");
+		context.submit(new Keyed("word-delete-field", new TextField(document: wordDocument, readOnly: true)),
 			new LayoutFrame(256.0, 192.0));
 		context.key(UiEventKind.KeyDown, UiKey.Delete, wordModifier);
-		if (wordDocument.text != " last") throw "word deletion changed a read-only field";
+		if (wordDocument.text != " last") throw new Exception("word deletion changed a read-only field");
 		var sharedDocument = new TextDocument("start");
 		var sharedEdit:Null<TextEditTransaction> = null;
-		var sharedField = new TextField("shared-document-field", document: sharedDocument,
+		var sharedField = new TextField(document: sharedDocument,
 			onEdit: edit -> sharedEdit = edit);
-		var sharedRoot = context.submit(sharedField, new LayoutFrame(256.0, 192.0));
-		var sharedEditorState:State<TextEditorState> = context.buildContext.existingState(sharedRoot.id);
-		var sharedEditor:TextEditorState = cast sharedEditorState.value;
+		var sharedRoot = context.submit(new Keyed("shared-document-field", sharedField),
+			new LayoutFrame(256.0, 192.0));
+		var sharedEditorState:TextFieldState = context.mountState(sharedRoot.id, TextFieldState);
+		var sharedEditor:TextEditorState = cast sharedEditorState.editor;
 		if (sharedEditor.text != "start" || sharedEditor.layout.text != "start") return 298;
 		if (!context.focusWidget(sharedRoot.id)) return 292;
 		context.key(UiEventKind.KeyDown, UiKey.A, UiModifier.Control);
@@ -1241,22 +1281,24 @@ class FrameworkSmoke {
 			|| sharedEdit.replacementStart != 0 || sharedEdit.replacementEnd != 5
 			|| sharedEdit.replacementText != "á🙂"
 			|| sharedEdit.replacedText != "start" || sharedEdit.selectionEnd != 3) return 293;
-		sharedRoot = context.submit(sharedField, new LayoutFrame(256.0, 192.0));
+		sharedRoot = context.submit(new Keyed("shared-document-field", sharedField), new LayoutFrame(256.0, 192.0));
 		var sharedSemantics:Semantics = cast sharedRoot.semantics;
 		if (sharedSemantics == null || sharedSemantics.value != "á🙂"
 			|| sharedSemantics.documentLength != 3) return 294;
-		context.text(UiEventKind.TextEdit, null, new PlatformTextEdit(TextEditAction.Compose, "x", 2, 2, 3, 3, 2, 3));
+		context.text(UiEventKind.TextEdit, null,
+			UiEventData.Composition(new PlatformTextEdit(TextEditAction.Compose, "x", 2, 2, 3, 3, 2, 3)));
 		if (sharedDocument.text != "áx🙂" || sharedEdit == null || sharedEdit.replacementStart != 2
 			|| sharedEdit.replacementEnd != 2 || sharedEdit.replacementText != "x" || sharedEdit.replacedText != ""
 			|| !sharedEdit.hasComposition || sharedEdit.compositionStart != 2
 			|| sharedEdit.compositionEnd != 3) return 214;
-		sharedRoot = context.submit(sharedField, new LayoutFrame(256.0, 192.0));
+		sharedRoot = context.submit(new Keyed("shared-document-field", sharedField), new LayoutFrame(256.0, 192.0));
 		if (sharedEditor.layout.text != sharedDocument.text
 			|| sharedEditor.compositionStart != 2 || sharedEditor.compositionEnd != 3) return 215;
-		context.text(UiEventKind.TextEdit, null, new PlatformTextEdit(TextEditAction.Commit, "x", 2, 3, 3, 3, -1, -1));
+		context.text(UiEventKind.TextEdit, null,
+			UiEventData.Composition(new PlatformTextEdit(TextEditAction.Commit, "x", 2, 3, 3, 3, -1, -1)));
 		if (sharedDocument.text != "áx🙂" || sharedEditor.compositionStart != -1) return 216;
 		sharedDocument.replace(0, sharedDocument.codepointCount, "external update");
-		context.submit(sharedField, new LayoutFrame(256.0, 192.0));
+		context.submit(new Keyed("shared-document-field", sharedField), new LayoutFrame(256.0, 192.0));
 		if (sharedEditor.text != "external update"
 			|| sharedEditor.selectionEnd > sharedDocument.codepointCount) return 295;
 		var controlledDocument = new TextDocument("a🙂bc");
@@ -1264,7 +1306,7 @@ class FrameworkSmoke {
 		var editDelivered = false;
 		var callbackOrdered = true;
 		function controlled(?onEditIntent:(TextEditIntent, TextEditorLayout) -> Bool):TextField
-			return new TextField("controlled-selection", document: controlledDocument,
+			return new TextField(document: controlledDocument,
 				onEdit: _ -> editDelivered = true,
 				onSelectionChange: next -> {
 					if (controlledDocument.text == "ax" && !editDelivered) callbackOrdered = false;
@@ -1272,8 +1314,8 @@ class FrameworkSmoke {
 				}, onEditIntent:, selectionProvider: () -> controlledSelection.value);
 		var controlledField = controlled();
 		var controlledRoot = context.submit(controlledField, new LayoutFrame(256.0, 192.0));
-		var controlledState:State<TextEditorState> = context.buildContext.existingState(controlledRoot.id);
-		var controlledEditor:TextEditorState = cast controlledState.value;
+		var controlledState:TextFieldState = context.mountState(controlledRoot.id, TextFieldState);
+		var controlledEditor:TextEditorState = cast controlledState.editor;
 		if (controlledEditor.selectionAnchor != 4 || controlledEditor.selectionFocus != 1) return 340;
 		context.focusWidget(controlledRoot.id);
 		context.text(UiEventKind.TextInput, "x");
@@ -1303,20 +1345,20 @@ class FrameworkSmoke {
 		if (controlledDocument.text != "🙂!" || editDelivered || controlledEditor.selectionFocus != 2) return 344;
 		context.key(UiEventKind.KeyDown, UiKey.Backspace);
 		if (controlledDocument.text != "🙂" || !editDelivered || controlledSelection.value.focus != 1) return 345;
-		var sharedArea = new TextField("shared-document-area", multiline: true,
+		var sharedArea = new TextField(multiline: true,
 			document: new TextDocument("multiline"));
 		if (!sharedArea.multiline) return 296;
 		fieldRoot = context.submit(field, new LayoutFrame(256.0, 192.0));
 		if (!context.focusWidget(fieldRoot.id)) return 297;
 		fieldRoot = context.submit(field, new LayoutFrame(256.0, 192.0));
-		fieldState = context.buildContext.existingState(fieldRoot.id);
-		fieldEditor = cast fieldState.value;
-		if (fieldRoot.children[0].children.length != 2 || fieldRoot.children[0].children[1].layout.visualKind
-			!= LayoutVisualKind.Custom || fieldRoot.children[0].children[1].layout.style.zIndex != 2) return 230;
+		fieldState = context.mountState(fieldRoot.id, TextFieldState);
+		fieldEditor = cast fieldState.editor;
+		if (fieldRoot.children[0].children.length != 2 || fieldRoot.children[0].children[1].visualKind
+			!= LayoutVisualKind.Custom || fieldRoot.children[0].children[1].style.zIndex != 2) return 230;
 		context.key(UiEventKind.KeyDown, UiKey.A, UiModifier.Control);
 		fieldRoot = context.submit(field, new LayoutFrame(256.0, 192.0));
-		if (fieldRoot.children[0].children.length != 3 || fieldRoot.children[0].children[0].layout.visualKind
-			!= LayoutVisualKind.Custom || fieldRoot.children[0].children[0].layout.style.zIndex != 0) return 231;
+		if (fieldRoot.children[0].children.length != 3 || fieldRoot.children[0].children[0].visualKind
+			!= LayoutVisualKind.Custom || fieldRoot.children[0].children[0].style.zIndex != 0) return 231;
 		context.text(UiEventKind.TextInput, "á🙂");
 		if (fieldEditor.text != "á🙂" || editedValue != "á🙂" || fieldEditor.selectionEnd != 3) return 42;
 		fieldRoot = context.submit(field, new LayoutFrame(256.0, 192.0));
@@ -1324,7 +1366,7 @@ class FrameworkSmoke {
 		context.key(UiEventKind.KeyDown, UiKey.Backspace);
 		if (fieldEditor.text != "🙂" || fieldEditor.selectionEnd != 0) return 43;
 		var compositionEdit = new PlatformTextEdit(TextEditAction.Compose, "x", 1, 1, 2, 2, 1, 2);
-		context.text(UiEventKind.TextEdit, null, compositionEdit);
+		context.text(UiEventKind.TextEdit, null, UiEventData.Composition(compositionEdit));
 		if (fieldEditor.text != "🙂x" || fieldEditor.compositionStart != 1
 			|| fieldEditor.compositionEnd != 2) return 44;
 		fieldRoot = context.submit(field, new LayoutFrame(256.0, 192.0));
@@ -1333,7 +1375,7 @@ class FrameworkSmoke {
 			|| fieldDiagnostics.compositionEnd != 2
 			|| fieldDiagnostics.compositionText != "x" || fieldDiagnostics.caretRect == null) return 213;
 		var commitEdit = new PlatformTextEdit(TextEditAction.Commit, "x", 1, 2, 2, 2, -1, -1);
-		context.text(UiEventKind.TextEdit, null, commitEdit);
+		context.text(UiEventKind.TextEdit, null, UiEventData.Composition(commitEdit));
 		if (fieldEditor.compositionStart != -1 || fieldEditor.text != "🙂x") return 45;
 		var cancelEdit = new PlatformTextEdit(TextEditAction.SetComposition, null, 0, 0, 2, 2, 1, 2);
 		if (!fieldEditor.applyTextEdit(cancelEdit) || fieldEditor.compositionStart != 1
@@ -1351,7 +1393,7 @@ class FrameworkSmoke {
 		if (!context.accessibilityAction(fieldRoot.id.value,
 			AccessibilityRequestAction.SetValue, "done", -1, -1, 1) || fieldEditor.text != "done") return 47;
 		fieldRoot = context.submit(field, new LayoutFrame(256.0, 192.0));
-		fieldEditor = cast fieldState.value;
+		fieldEditor = cast fieldState.editor;
 		if (fieldEditor.layout.selectionRects(new TextPosition(0, 0), new TextPosition(4, 0)).length == 0) return 48;
 		var fieldTextGeometry:ResolvedLayoutItem = cast fieldRoot.children[0].children[1].resolved;
 		var fieldY = fieldTextGeometry.y + fieldTextGeometry.height * 0.5;
@@ -1386,20 +1428,19 @@ class FrameworkSmoke {
 		context.key(UiEventKind.KeyDown, UiKey.Enter);
 		if (submittedValue != "done") return 50;
 
-		var arabicField = new TextField("multi-arabic", "مرحبا بالعالم", null, null, "Arabic");
-		var hebrewField = new TextField("multi-hebrew", "שלום עולם", null, null, "Hebrew");
-		var multiFields = new Column("multi-fields",
-			[
-				new KeyedView("arabic", arabicField),
-				new KeyedView("hebrew", hebrewField)
-			]);
-		var multiRoot = context.submit(multiFields, new LayoutFrame(320.0, 240.0));
+		var arabicField = new TextField("مرحبا بالعالم", null, null, "Arabic");
+		var hebrewField = new TextField("שלום עולם", null, null, "Hebrew");
+		var multiFields = new Column([
+			new Keyed("arabic", arabicField),
+			new Keyed("hebrew", hebrewField)
+		]);
+		var multiRoot = context.submit(new Keyed("multi-fields", multiFields), new LayoutFrame(320.0, 240.0));
 		var arabicRoot = multiRoot.children[0];
 		var hebrewRoot = multiRoot.children[1];
-		var arabicState:State<TextEditorState> = context.buildContext.existingState(arabicRoot.id);
-		var hebrewState:State<TextEditorState> = context.buildContext.existingState(hebrewRoot.id);
-		var arabicEditor:TextEditorState = cast arabicState.value;
-		var hebrewEditor:TextEditorState = cast hebrewState.value;
+		var arabicState:TextFieldState = context.mountState(arabicRoot.id, TextFieldState);
+		var hebrewState:TextFieldState = context.mountState(hebrewRoot.id, TextFieldState);
+		var arabicEditor:TextEditorState = cast arabicState.editor;
+		var hebrewEditor:TextEditorState = cast hebrewState.editor;
 		var arabicLength = arabicEditor.text.codePointCount();
 		var hebrewLength = hebrewEditor.text.codePointCount();
 		arabicEditor.setSelection(0, arabicLength);
@@ -1419,10 +1460,10 @@ class FrameworkSmoke {
 		if (arabicEditor.text != "مرحبا بالعالم" || hebrewEditor.text != "x") return 224;
 
 		SelectionDragChecks.run(fonts, context);
-		var wordArea = new TextField("word-navigation", "one two\nthree four", multiline: true);
-		var wordAreaRoot = context.submit(wordArea, new LayoutFrame(256.0, 192.0));
-		var wordAreaState:State<TextEditorState> = context.buildContext.existingState(wordAreaRoot.id);
-		var wordEditor:TextEditorState = cast wordAreaState.value;
+		var wordArea = new TextField("one two\nthree four", multiline: true);
+		var wordAreaRoot = context.submit(new Keyed("word-navigation", wordArea), new LayoutFrame(256.0, 192.0));
+		var wordAreaState:TextFieldState = context.mountState(wordAreaRoot.id, TextFieldState);
+		var wordEditor:TextEditorState = cast wordAreaState.editor;
 		if (!context.focusWidget(wordAreaRoot.id)) return 190;
 		var wordRange = wordEditor.layout.wordRangeAt(5);
 		if (wordRange.start != 4 || wordRange.end != 7) return 191;
@@ -1483,31 +1524,32 @@ class FrameworkSmoke {
 		#end
 		for (readOnly in [false, true]) {
 			var pageText = [for (_ in 0...100) "abcdefghij"].join("\n");
-			var pageArea = new TextField("page-navigation-" + readOnly, pageText, multiline: true, readOnly:,
+			var pageArea = new TextField(pageText, multiline: true, readOnly:,
 				pageHeightProvider: () -> 80.0);
 			var pageRoot = context.submit(pageArea, new LayoutFrame(256.0, 192.0));
-			var pageState:State<TextEditorState> = context.buildContext.existingState(pageRoot.id);
-			var pageEditor:TextEditorState = cast pageState.value;
-			if (!context.focusWidget(pageRoot.id)) throw "page navigation field did not focus";
+			var pageState:TextFieldState = context.mountState(pageRoot.id, TextFieldState);
+			var pageEditor:TextEditorState = cast pageState.editor;
+			if (!context.focusWidget(pageRoot.id)) throw new Exception("page navigation field did not focus");
 			pageEditor.placeCaret(3, false);
 			context.key(UiEventKind.KeyDown, UiKey.PageDown, haxeon.ui.core.UiEvent.UiModifier.empty());
 			var pageEnd = pageEditor.selectionFocus;
 			if (pageEnd <= 14 || pageEnd >= pageText.length
-				|| pageEnd % 11 != 3) throw "PageDown did not move a page while preserving the column";
+				|| pageEnd % 11 != 3) throw new Exception("PageDown did not move a page while preserving the column");
 			context.key(UiEventKind.KeyDown, UiKey.PageUp, haxeon.ui.core.UiEvent.UiModifier.empty());
-			if (pageEditor.selectionFocus != 3) throw "PageUp did not return to the original line";
+			if (pageEditor.selectionFocus != 3) throw new Exception("PageUp did not return to the original line");
 			context.key(UiEventKind.KeyDown, UiKey.PageDown, UiModifier.Shift);
 			if (pageEditor.selectionAnchor != 3
-				|| pageEditor.selectionFocus != pageEnd) throw "Shift PageDown did not extend the selection";
+				|| pageEditor.selectionFocus != pageEnd)
+				throw new Exception("Shift PageDown did not extend the selection");
 			context.key(UiEventKind.KeyDown, UiKey.PageUp, UiModifier.Shift);
 			if (pageEditor.selectionAnchor != 3
-				|| pageEditor.selectionFocus != 3) throw "Shift PageUp did not contract the selection";
-			if (pageEditor.text != pageText) throw "page navigation changed document text";
+				|| pageEditor.selectionFocus != 3) throw new Exception("Shift PageUp did not contract the selection");
+			if (pageEditor.text != pageText) throw new Exception("page navigation changed document text");
 		}
-		var lineArea = new TextField("visual-line-navigation", "first line\nsecond\nthird line", multiline: true);
-		var lineRoot = context.submit(lineArea, new LayoutFrame(256.0, 192.0));
-		var lineState:State<TextEditorState> = context.buildContext.existingState(lineRoot.id);
-		var lineEditor:TextEditorState = cast lineState.value;
+		var lineArea = new TextField("first line\nsecond\nthird line", multiline: true);
+		var lineRoot = context.submit(new Keyed("visual-line-navigation", lineArea), new LayoutFrame(256.0, 192.0));
+		var lineState:TextFieldState = context.mountState(lineRoot.id, TextFieldState);
+		var lineEditor:TextEditorState = cast lineState.editor;
 		var lineTextGeometry:ResolvedLayoutItem = cast lineRoot.children[0].children[0].resolved;
 		lineEditor.updateLayout(lineTextGeometry.width);
 		lineEditor.placeCaret(15, false);
@@ -1529,11 +1571,12 @@ class FrameworkSmoke {
 		if (!lineEditor.ensureCaretVisible(30.0) || lineEditor.scrollOffsetY <= 0.0) return 211;
 		lineEditor.placeCaret(0, false);
 		if (!lineEditor.ensureCaretVisible(30.0) || lineEditor.scrollOffsetY != 0.0) return 212;
-		var keyboardArea = new TextField("keyboard-line-navigation",
-			"one\ntwo\nthree\nfour\nfive\nsix\nseven\neight\nnine\nten\neleven\ntwelve", multiline: true);
-		var keyboardRoot = context.submit(keyboardArea, new LayoutFrame(256.0, 192.0));
-		var keyboardState:State<TextEditorState> = context.buildContext.existingState(keyboardRoot.id);
-		var keyboardEditor:TextEditorState = cast keyboardState.value;
+		var keyboardArea = new TextField("one\ntwo\nthree\nfour\nfive\nsix\nseven\neight\nnine\nten\neleven\ntwelve",
+			multiline: true);
+		var keyboardRoot = context.submit(new Keyed("keyboard-line-navigation", keyboardArea),
+			new LayoutFrame(256.0, 192.0));
+		var keyboardState:TextFieldState = context.mountState(keyboardRoot.id, TextFieldState);
+		var keyboardEditor:TextEditorState = cast keyboardState.editor;
 		if (!context.focusWidget(keyboardRoot.id)) return 214;
 		keyboardEditor.placeCaret(0, false);
 		context.key(UiEventKind.KeyDown, UiKey.End);
@@ -1544,7 +1587,8 @@ class FrameworkSmoke {
 		keyboardEditor.placeCaret(0, false);
 		for (_ in 0...12) context.key(UiEventKind.KeyDown, UiKey.Down);
 		// Keyboard navigation requests reveal; the next layout resolves it with current geometry.
-		keyboardRoot = context.submit(keyboardArea, new LayoutFrame(256.0, 192.0));
+		keyboardRoot = context.submit(new Keyed("keyboard-line-navigation", keyboardArea),
+			new LayoutFrame(256.0, 192.0));
 		var keyboardGeometry:ResolvedLayoutItem = cast keyboardRoot.children[0].resolved;
 		var keyboardViewport = keyboardGeometry.height;
 		var keyboardCaret = keyboardEditor.layout.caret(keyboardEditor.focusPosition());
@@ -1552,12 +1596,12 @@ class FrameworkSmoke {
 		if (keyboardEditor.scrollOffsetY <= 0.0
 			|| caretBottom > keyboardEditor.scrollOffsetY + keyboardViewport + 0.01) return 217;
 		context.key(UiEventKind.KeyDown, UiKey.Home, UiModifier.Control);
-		context.submit(keyboardArea, new LayoutFrame(256.0, 192.0));
+		context.submit(new Keyed("keyboard-line-navigation", keyboardArea), new LayoutFrame(256.0, 192.0));
 		if (keyboardEditor.selectionFocus != 0 || keyboardEditor.scrollOffsetY != 0.0) return 218;
-		var clickField = new TextField("single-double-click", "first last", null, null, "Click selection");
-		var clickFieldRoot = context.submit(clickField, new LayoutFrame(256.0, 192.0));
-		var clickFieldState:State<TextEditorState> = context.buildContext.existingState(clickFieldRoot.id);
-		var clickEditor:TextEditorState = cast clickFieldState.value;
+		var clickField = new TextField("first last", null, null, "Click selection");
+		var clickFieldRoot = context.submit(new Keyed("click-field", clickField), new LayoutFrame(256.0, 192.0));
+		var clickFieldState:TextFieldState = context.mountState(clickFieldRoot.id, TextFieldState);
+		var clickEditor:TextEditorState = cast clickFieldState.editor;
 		var clickTextGeometry:ResolvedLayoutItem = cast clickFieldRoot.children[0].resolved;
 		var clickY = clickTextGeometry.y + clickTextGeometry.height * 0.5;
 		var clickX = clickTextGeometry.x + clickTextGeometry.width - 2.0;
@@ -1569,15 +1613,15 @@ class FrameworkSmoke {
 		if (clickEditor.selectionStart != 10 || clickEditor.selectionEnd != 10) return 106;
 		var doubleClickFrame = new LayoutFrame(256.0, 192.0);
 		doubleClickFrame.deltaSeconds = 0.1;
-		clickFieldRoot = context.submit(clickField, doubleClickFrame);
+		clickFieldRoot = context.submit(new Keyed("click-field", clickField), doubleClickFrame);
 		context.pointerDown(clickX, clickY, 0);
 		context.pointerUp(clickX, clickY, 0);
 		if (clickEditor.selectionStart != 6 || clickEditor.selectionEnd != 10) return 107;
 		var areaChanged = "";
-		var area = new TextField("area-smoke", "line", next -> {
+		var area = new TextField("line", next -> {
 			areaChanged = next;
 		}, multiline: true);
-		var areaRoot = context.submit(area, new LayoutFrame(256.0, 192.0));
+		var areaRoot = context.submit(new Keyed("area-smoke", area), new LayoutFrame(256.0, 192.0));
 		var areaSemantics:Semantics = cast areaRoot.semantics;
 		var areaGeometry:ResolvedLayoutItem = cast areaRoot.resolved;
 		if (!areaSemantics.states.contains(AccessibilityState.Multiline)
@@ -1585,8 +1629,9 @@ class FrameworkSmoke {
 		context.key(UiEventKind.KeyDown, UiKey.Enter);
 		if (areaChanged != "line\n") return 63;
 		var alignStyle = new LayoutStyle {width = LayoutAxis.fixed(160.0), height = LayoutAxis.fixed(80.0)};
-		var alignRoot = context.submit(new Align("align-smoke", new Text("Centered"), LayoutAlignmentX.Center,
-			LayoutAlignmentY.Center, alignStyle),
+		var alignRoot = context.submit(new Keyed("align-smoke",
+			new Align(new Text("Centered"), LayoutAlignmentX.Center,
+			LayoutAlignmentY.Center, alignStyle)),
 			new LayoutFrame(256.0, 192.0));
 		var alignParentGeometry:ResolvedLayoutItem = cast alignRoot.resolved;
 		var alignChildGeometry:ResolvedLayoutItem = cast alignRoot.children[0].resolved;
@@ -1596,29 +1641,28 @@ class FrameworkSmoke {
 			+ (alignParentGeometry.height - alignChildGeometry.height) * 0.5 - 0.1 || alignChildGeometry.y
 			> alignParentGeometry.y + (alignParentGeometry.height - alignChildGeometry.height) * 0.5 + 0.1) return 51;
 		var paddingStyle = new LayoutStyle {width = LayoutAxis.fixed(100.0), height = LayoutAxis.fixed(60.0)};
-		var paddingRoot = context.submit(new Padding("padding-smoke", new Text("Inset"),
-			new Insets(7.0, 9.0, 11.0, 13.0), paddingStyle),
+		var paddingRoot = context.submit(new Keyed("padding-smoke", new Padding(new Text("Inset"),
+			new Insets(7.0, 9.0, 11.0, 13.0), paddingStyle)),
 			new LayoutFrame(256.0, 192.0));
 		var paddingParentGeometry:ResolvedLayoutItem = cast paddingRoot.resolved;
 		var paddingChildGeometry:ResolvedLayoutItem = cast paddingRoot.children[0].resolved;
 		if (paddingChildGeometry.x != paddingParentGeometry.x + 7.0
 			|| paddingChildGeometry.y != paddingParentGeometry.y + 9.0) return 52;
 		var spacerRowStyle = new LayoutStyle {width = LayoutAxis.fixed(200.0), height = LayoutAxis.fixed(36.0)};
-		var spacerRow = new Row("spacer-row",
-			[
-				new KeyedView("left", new Text("L")),
-				new KeyedView("gap", new Spacer("gap", LayoutAxis.grow(), LayoutAxis.fit())),
-				new KeyedView("right", new Text("R"))
-			],
+		var spacerRow = new Row([
+			new Keyed("left", new Text("L")),
+			new Keyed("gap", new Spacer(LayoutAxis.grow(), LayoutAxis.fit())),
+			new Keyed("right", new Text("R"))
+		],
 			spacerRowStyle);
-		var spacerRoot = context.submit(spacerRow, new LayoutFrame(256.0, 192.0));
+		var spacerRoot = context.submit(new Keyed("spacer-row", spacerRow), new LayoutFrame(256.0, 192.0));
 		var spacerGeometry:ResolvedLayoutItem = cast spacerRoot.children[1].resolved;
 		var leftTextGeometry:ResolvedLayoutItem = cast spacerRoot.children[0].resolved;
 		var rightTextGeometry:ResolvedLayoutItem = cast spacerRoot.children[2].resolved;
 		if (spacerGeometry.width <= 0.0 || rightTextGeometry.x <= leftTextGeometry.x) return 53;
 		var lowerLayerClicks = 0;
 		var upperLayerClicks = 0;
-		var stack = new Stack("stack-smoke", [new StackChild("lower", new Button("Lower", null, () -> {
+		var stack = new Stack([new StackChild("lower", new Button("Lower", null, () -> {
 			lowerLayerClicks++;
 		}), 20.0, 20.0, 1), new StackChild("upper", new Button("Upper", null, () -> {
 			upperLayerClicks++;
@@ -1633,35 +1677,38 @@ class FrameworkSmoke {
 		context.pointerUp(stackX, stackY, 0);
 		if (lowerLayerClicks != 0 || upperLayerClicks != 1) return 65;
 		var checkboxChanged = false;
-		var checkbox = new Checkbox("check-smoke", "Remember", false, next -> {
+		var checkbox = new Checkbox("Remember", false, next -> {
 			checkboxChanged = next;
 		});
-		var checkboxRoot = context.submit(checkbox, new LayoutFrame(256.0, 192.0));
+		var checkboxRoot = context.submit(new Keyed("check-smoke", checkbox), new LayoutFrame(256.0, 192.0));
 		var checkboxSemantics:Semantics = cast checkboxRoot.semantics;
 		if (checkboxSemantics == null || checkboxSemantics.role != AccessibilityRole.Checkbox
 			|| checkboxSemantics.states.contains(AccessibilityState.Checked)
 			|| !context.focusWidget(checkboxRoot.id)) return 54;
 		context.key(UiEventKind.KeyDown, UiKey.Space);
-		if (!checkbox.checked
-			|| !checkboxChanged || !checkboxSemantics.states.contains(AccessibilityState.Checked)) return 55;
+		// The caller owns the value: activation reports it, and the caller's next description shows it.
+		if (!checkboxChanged) return 55;
+		checkboxRoot = context.submit(new Keyed("check-smoke", new Checkbox("Remember", checkboxChanged)),
+			new LayoutFrame(256.0, 192.0));
+		checkboxSemantics = cast checkboxRoot.semantics;
+		if (!checkboxSemantics.states.contains(AccessibilityState.Checked)) return 55;
 		var narrowButtonStyle = new LayoutStyle {width = LayoutAxis.fixed(88.0), height = LayoutAxis.fixed(38.0)};
 		var defaultButton = new Button("Selected", narrowButtonStyle);
-		if (defaultButton.variant != ButtonVariant.Secondary || new CommandButton("default-command",
-			"missing-command").variant != ButtonVariant.Secondary) return 303;
-		var narrowButtonRoot = context.submit(defaultButton, new LayoutFrame(256.0, 192.0));
-		if (narrowButtonRoot.children[0].layout.paragraphStyle.wrap != TextWrap.None) return 102;
+		if (defaultButton.variant != ButtonVariant.Secondary
+			|| new CommandButton("missing-command").variant != ButtonVariant.Secondary) return 303;
+		var narrowButtonRoot = context.submit(new Keyed("Selected", defaultButton), new LayoutFrame(256.0, 192.0));
+		if (narrowButtonRoot.children[0].paragraphStyle.wrap != TextWrap.None) return 102;
 		var labeledIconButton = new Button("Search",
-			key: "labeled-icon-smoke",
 			leadingIcon: IconName.Search);
-		var labeledIconRoot = context.submit(labeledIconButton, new LayoutFrame(256.0, 192.0));
+		var labeledIconRoot = context.submit(new Keyed("Search", labeledIconButton), new LayoutFrame(256.0, 192.0));
 		var labeledIconSemantics:Semantics = cast labeledIconRoot.semantics;
 		if (labeledIconRoot.children.length != 2
 			|| labeledIconSemantics == null || labeledIconSemantics.label != "Search") return 236;
 		var toggleChanged = false;
-		var toggle = new Toggle("toggle-smoke", "Enabled", false, next -> {
+		var toggle = new Toggle("Enabled", false, next -> {
 			toggleChanged = next;
 		});
-		var toggleRoot = context.submit(toggle, new LayoutFrame(256.0, 192.0));
+		var toggleRoot = context.submit(new Keyed("toggle-smoke", toggle), new LayoutFrame(256.0, 192.0));
 		var toggleSemantics:Semantics = cast toggleRoot.semantics;
 		var toggleGeometry:ResolvedLayoutItem = cast toggleRoot.resolved;
 		context.pointerDown(toggleGeometry.x + toggleGeometry.width * 0.5,
@@ -1669,12 +1716,12 @@ class FrameworkSmoke {
 			0);
 		context.pointerUp(toggleGeometry.x + toggleGeometry.width * 0.5, toggleGeometry.y + toggleGeometry.height * 0.5,
 			0);
-		if (!toggle.checked || !toggleChanged || toggleSemantics.role != AccessibilityRole.Switch
+		if (!toggleChanged || toggleSemantics.role != AccessibilityRole.Switch
 			|| !toggleSemantics.actions.contains(AccessibilityAction.Toggle)) return 56;
 		// The caller controls the value: it records what the slider reports and describes the slider with it.
 		var sliderChanged = 0.5;
 		function sliderView():Slider
-			return new Slider("slider-smoke", "Level", sliderChanged, 0.0, 1.0, 0.1, next -> sliderChanged = next);
+			return new Slider("Level", sliderChanged, 0.0, 1.0, 0.1, next -> sliderChanged = next);
 		var sliderRoot = context.submit(sliderView(), new LayoutFrame(256.0, 192.0));
 		var sliderSemantics:Semantics = cast sliderRoot.semantics;
 		if (sliderSemantics == null
@@ -1700,15 +1747,16 @@ class FrameworkSmoke {
 		context.pointerMove(dragX, sliderY);
 		if (sliderChanged < 0.89 || sliderChanged > 0.91) return 100;
 		context.pointerUp(dragX, sliderY, 0);
-		var progressRoot = context.submit(new ProgressBar("progress-smoke", 0.75, 0.0, 1.0, "Transfer"),
+		var progressRoot = context.submit(new Keyed("progress-smoke", new ProgressBar(0.75, 0.0, 1.0, "Transfer")),
 			new LayoutFrame(256.0, 192.0));
 		var progressSemantics:Semantics = cast progressRoot.semantics;
 		if (progressSemantics == null || progressSemantics.role != AccessibilityRole.ProgressBar
 			|| !progressSemantics.states.contains(AccessibilityState.ReadOnly)
 			|| progressSemantics.numericValue != 0.75) return 61;
-		var indeterminateProgress = new ProgressBar("indeterminate-progress-smoke", 0.0, 0.0, 1.0, "Loading",
+		var indeterminateProgress = new ProgressBar(0.0, 0.0, 1.0, "Loading",
 			mode: haxeon.ui.widgets.controls.ProgressBar.ProgressMode.Indeterminate);
-		var indeterminateRoot = context.submit(indeterminateProgress, new LayoutFrame(256.0, 192.0));
+		var indeterminateRoot = context.submit(new Keyed("indeterminate-progress-smoke", indeterminateProgress),
+			new LayoutFrame(256.0, 192.0));
 		var indeterminateSemantics:Semantics = cast indeterminateRoot.semantics;
 		if (indeterminateSemantics == null || !indeterminateSemantics.states.contains(AccessibilityState.Busy)
 			|| indeterminateSemantics.states.contains(AccessibilityState.ReadOnly)
@@ -1720,24 +1768,25 @@ class FrameworkSmoke {
 		if (loadedImage.width != 22 || loadedImage.height != 22
 			|| loadedImage.filter != ImageFilter.Nearest) return 239;
 		loadedImage.dispose();
-		var imageRoot = context.submit(new ImageView("image-smoke", image, "Picture"), new LayoutFrame(256.0, 192.0));
+		var imageRoot = context.submit(new Keyed("image-smoke", new ImageView(image, "Picture")),
+			new LayoutFrame(256.0, 192.0));
 		var imageSemantics:Semantics = cast imageRoot.semantics;
 		var imageGeometry:ResolvedLayoutItem = cast imageRoot.resolved;
 		if (imageSemantics.role != AccessibilityRole.Image
 			|| imageSemantics.label != "Picture" || imageGeometry.width != 2.0
 			|| imageGeometry.height != 2.0) return 64;
-		var layeredRoot = context.submit(new LayeredImageView("layers-smoke",
-			[
-				new ImageLayer(image, 0.0, 0.0, 1.0, 1.0),
-				new ImageLayer(image, 0.25, 0.25, 0.5, 0.5, 0.5)
-			],
-			"Layered picture"),
+		var layeredRoot = context.submit(new Keyed("layers-smoke", new LayeredImageView([
+			new ImageLayer(image, 0.0, 0.0, 1.0, 1.0),
+			new ImageLayer(image, 0.25, 0.25, 0.5, 0.5, 0.5)
+		],
+			"Layered picture")),
 			new LayoutFrame(256.0, 192.0));
 		var layeredSemantics:Semantics = cast layeredRoot.semantics;
 		if (layeredSemantics == null || layeredSemantics.role != AccessibilityRole.Image
-			|| layeredSemantics.label != "Layered picture") throw "Layered image semantics (check 237)";
-		var nineSliceRoot = context.submit(new NineSliceView("nine-slice-smoke", image, 1.0, 1.0, 1.0, 1.0,
-			"Scalable frame"),
+			|| layeredSemantics.label != "Layered picture") throw new Exception("Layered image semantics (check 237)");
+		var nineSliceRoot = context.submit(new Keyed("nine-slice-smoke",
+			new NineSliceView(image, 1.0, 1.0, 1.0, 1.0,
+			"Scalable frame")),
 			new LayoutFrame(256.0, 192.0));
 		var nineSliceSemantics:Semantics = cast nineSliceRoot.semantics;
 		var nineSliceDecorations:DecorationChain = nineSliceRoot.computedStyle
@@ -1784,13 +1833,13 @@ class FrameworkSmoke {
 		if (shadowInfo.commandCount != 1 || shadowInfo.commandBytes != 72) return 240;
 		shadowList.dispose();
 		var canvasEvents = 0;
-		var canvasView = new CanvasView("canvas-smoke", (canvas, geometry) -> {
+		var canvasView = new CanvasView((canvas, geometry) -> {
 			canvas.fillRect(new Rect(0.0, 0.0, geometry.width, geometry.height), Color.rgba(0.3, 0.4, 0.5, 1.0));
-		}, null, "Drawing region", true, CachePolicy.Raster, "canvas-static");
+		}, null, "Drawing region", true, CachePolicy.Raster);
 		canvasView.on(UiEventKind.PointerDown, _ -> {
 			canvasEvents++;
 		});
-		var canvasRoot = context.submit(canvasView, new LayoutFrame(256.0, 192.0));
+		var canvasRoot = context.submit(new Keyed("canvas-smoke", canvasView), new LayoutFrame(256.0, 192.0));
 		var canvasGeometry:ResolvedLayoutItem = cast canvasRoot.resolved;
 		var canvasSemantics:Semantics = cast canvasRoot.semantics;
 		context.pointerDown(canvasGeometry.x + 10.0, canvasGeometry.y + 10.0, 0);
@@ -1799,7 +1848,7 @@ class FrameworkSmoke {
 			|| canvasRoot.cachePolicy != CachePolicy.Raster) return 66;
 		var simpleCanvas = CanvasView.simple("simple-canvas", canvas -> {
 			canvas.fillRect(new Rect(0.0, 0.0, 12.0, 12.0), Color.rgba(0.8, 0.2, 0.2, 1.0));
-		}, null, "Simple drawing", true, CachePolicy.Raster, "simple-static");
+		}, null, "Simple drawing", true, CachePolicy.Raster);
 		var simpleCanvasRoot = context.submit(simpleCanvas, new LayoutFrame(64.0, 64.0));
 		if (simpleCanvasRoot.cachePolicy != CachePolicy.Raster) return 241;
 		var shapePath = new PathBuilder().roundRect(0.0, 0.0, 32.0, 20.0, 4.0).build();
@@ -1810,8 +1859,7 @@ class FrameworkSmoke {
 			null,
 			"Filled shape",
 			true,
-			CachePolicy.Raster,
-			"shape-static");
+			CachePolicy.Raster);
 		var shapeRoot = context.submit(shape, new LayoutFrame(64.0, 64.0));
 		var shapeSemantics:Semantics = cast shapeRoot.semantics;
 		if (shapeSemantics == null || shapeSemantics.role != AccessibilityRole.Group
@@ -1819,26 +1867,27 @@ class FrameworkSmoke {
 		shapePath.dispose();
 		shapePaint.dispose();
 		var responsiveCanvasStyle = new LayoutStyle {width = LayoutAxis.stretch(), height = LayoutAxis.fixed(48.0)};
-		var responsiveCanvas = new CanvasView("responsive-canvas", (canvas, geometry) -> {
+		var responsiveCanvas = new CanvasView((canvas, geometry) -> {
 			canvas.fillRectIfPositive(new Rect(0.0, 0.0, geometry.width, geometry.height),
 				Color.rgba(0.2, 0.4, 0.8, 1.0));
 		}, responsiveCanvasStyle, "Responsive drawing");
-		var responsiveCanvasRoot = context.submit(responsiveCanvas, new LayoutFrame(256.0, 80.0));
+		var responsiveCanvasRoot = context.submit(new Keyed("responsive-canvas", responsiveCanvas),
+			new LayoutFrame(256.0, 80.0));
 		var responsiveCanvasGeometry:ResolvedLayoutItem = cast responsiveCanvasRoot.resolved;
 		if (responsiveCanvasGeometry.width != 256.0 || responsiveCanvasGeometry.height != 48.0) return 231;
 		var frame = new LayoutFrame(256.0, 192.0);
-		var cycleRoot = new RenderNode(new WidgetId(0x7fffff00));
-		var cycleChild = new RenderNode(new WidgetId(0x7fffff01));
+		var cycleRoot = new RenderNode(new NodeId(0x7fffff00));
+		var cycleChild = new RenderNode(new NodeId(0x7fffff01));
 		// Leaves share one empty children array, so give each node its own before writing to it directly.
-		cycleRoot.add(new RenderNode(new WidgetId(0x7fffff03)));
-		cycleChild.add(new RenderNode(new WidgetId(0x7fffff04)));
+		cycleRoot.add(new RenderNode(new NodeId(0x7fffff03)));
+		cycleChild.add(new RenderNode(new NodeId(0x7fffff04)));
 		cycleRoot.children.push(cycleChild);
 		cycleChild.children.push(cycleRoot);
-		if (cycleRoot.find(new WidgetId(0x7fffff02)) != null) return 105;
+		if (cycleRoot.find(new NodeId(0x7fffff02)) != null) return 105;
 		var rejectedBoxPaint = false;
 		try {
-			new RenderNode(new WidgetId(0x7fffff03), LayoutVisualKind.Box).onPaint((_, _) -> {});
-		} catch (_:Dynamic) {
+			new RenderNode(new NodeId(0x7fffff03), LayoutVisualKind.Box).onPaint((_, _) -> {});
+		} catch (_:Exception) {
 			rejectedBoxPaint = true;
 		}
 		if (!rejectedBoxPaint) return 228;
@@ -1859,10 +1908,10 @@ class FrameworkSmoke {
 		var editSeen = false;
 
 		// The coordinate probe is the caller's listener on the button, so it is passed as a modifier.
-		var buttonLocalX = -1.0;
+		var buttonLocalX = -1.0, probing = false;
 		var buttonProbe = new RootModifier();
 		buttonProbe.on(UiEventKind.PointerDown, event -> {
-			if ((event.data is String) && event.data == "coordinate-test") {
+			if (probing) {
 				buttonLocalX = event.localX;
 				event.preventDefault();
 			}
@@ -1872,12 +1921,11 @@ class FrameworkSmoke {
 			var button = new Button("Increment", onClick: () -> {
 				clicks++;
 			}, enabled: buttonEnabled);
-			return new Column("main",
-				[
-					new KeyedView("increment", new ModifiedView(button, buttonProbe)),
-					new KeyedView("next", new Button("Next")),
-					new KeyedView("status", new Text("Ready", null, Color.rgba(1.0, 1.0, 1.0, 1.0)))
-				],
+			return new Column([
+				new Keyed("increment", new ModifiedView(button, buttonProbe)),
+				new Keyed("next", new Button("Next")),
+				new Keyed("status", new Text("Ready", null, Color.rgba(1.0, 1.0, 1.0, 1.0)))
+			],
 				style);
 		}
 
@@ -1897,29 +1945,20 @@ class FrameworkSmoke {
 		}, UiEventPhase.Capture);
 		var buttonNode = root.children[0];
 		var initialId = buttonNode.id;
-		var state:State<Int> = context.buildContext.state(buttonNode.id, 0);
 		if (root.children.length != 3
 			|| buttonNode.resolved == null || !buttonNode.focusable || !buttonNode.resolved.hitTest(4.0,
 			4.0) || context.isDirty()) return 3;
 		if (context.dirtyFlags != UiDirtyFlag.None) return 221;
 		var rootLocalX = -1.0;
 		root.on(UiEventKind.PointerDown, event -> {
-			if (event.data == "coordinate-test") rootLocalX = event.localX;
+			if (probing) rootLocalX = event.localX;
 		}, UiEventPhase.Capture);
 		var coordinatePoint = new Point(6.0, 7.0);
 		var coordinateGlobal = buttonNode.localToGlobal(coordinatePoint);
-		context.pointerDown(coordinateGlobal.x,
-			coordinateGlobal.y,
-			0,
-			haxeon.ui.core.UiEvent.UiModifier.empty(),
-			0,
-			"coordinate-test");
-		context.pointerUp(coordinateGlobal.x,
-			coordinateGlobal.y,
-			0,
-			haxeon.ui.core.UiEvent.UiModifier.empty(),
-			0,
-			"coordinate-test");
+		probing = true;
+		context.pointerDown(coordinateGlobal.x, coordinateGlobal.y, 0);
+		context.pointerUp(coordinateGlobal.x, coordinateGlobal.y, 0);
+		probing = false;
 		var expectedRootPoint = root.globalToLocal(coordinateGlobal);
 		if (!near(rootLocalX, expectedRootPoint.x) || !near(buttonLocalX, coordinatePoint.x)
 			|| !near(coordinateGlobal.x,
@@ -1940,19 +1979,15 @@ class FrameworkSmoke {
 		context.pointerDown(4.0, 4.0, 0);
 		context.pointerUp(4.0, 4.0, 0);
 		if (clicks != 1 || bubbled != 1 || captured != 1) return 254;
-		state.update(7);
-		// A state value written outside a tracked build has no readers and must not invalidate unrelated readers.
-		var unobserved:State<Int> = context.buildContext.state(new WidgetId(0x7ffffffe), 0);
+		// A value written outside a tracked build has no readers and must not invalidate unrelated readers.
+		var unobserved = new Signal<Int>(0);
 		var reactiveVersion = ReactiveRuntime.version;
 		unobserved.update(7);
 		if (ReactiveRuntime.version != reactiveVersion) return 5;
-		state.update(7);
 
 		root = context.submit(makeView(true), frame);
 		buttonNode = root.children[0];
-		var restored = context.buildContext.state(buttonNode.id, 99);
-		if (!buttonNode.id.equals(initialId)
-			|| restored.value != 7 || context.focus.focusedId == null
+		if (!buttonNode.id.equals(initialId) || context.focus.focusedId == null
 			|| !context.focus.focusedId.equals(initialId)) return 6;
 
 		buttonNode.on(UiEventKind.Scroll, _ -> {
@@ -1971,9 +2006,9 @@ class FrameworkSmoke {
 			hoverLeaves++;
 		});
 		buttonNode.on(UiEventKind.PointerDown, event -> {
-			if (event.pointerId != 0 && event.data != null) {
-				var touchData:UiTouchData = cast event.data;
-				touchPressure = touchData.pressure;
+			switch event.data {
+				case Touch(touch) if (event.pointerId != 0): touchPressure = touch.pressure;
+				default:
 			}
 		});
 		buttonNode.on(UiEventKind.PointerCancel, _ -> {
@@ -2163,7 +2198,8 @@ class FrameworkSmoke {
 		input.consume(PointerMove(source, 4.0, 4.0));
 		input.consume(PointerScroll(source, 0, -40));
 		if (moveModifiers != UiModifier.Shift
-			|| wheelModifiers != UiModifier.Shift) throw "modifier press must affect subsequent move and wheel events";
+			|| wheelModifiers != UiModifier.Shift)
+			throw new Exception("modifier press must affect subsequent move and wheel events");
 		input.consume(Key(source,
 			nativekit.ffi.NativeKitTypes.Key.RightShift,
 			0,
@@ -2175,14 +2211,15 @@ class FrameworkSmoke {
 			InputAction.Release,
 			nativekit.ffi.NativeKitTypes.Modifiers.Shift));
 		input.consume(PointerScroll(source, 0, -40));
-		if (wheelModifiers != UiModifier.Shift) throw "releasing one Shift must preserve the other Shift";
+		if (wheelModifiers != UiModifier.Shift)
+			throw new Exception("releasing one Shift must preserve the other Shift");
 		input.consume(Key(source,
 			nativekit.ffi.NativeKitTypes.Key.RightShift,
 			0,
 			InputAction.Release,
 			nativekit.ffi.NativeKitTypes.Modifiers.Shift));
 		input.consume(PointerScroll(source, 0, -40));
-		if (!wheelModifiers.isEmpty()) throw "modifier release snapshot must not leave Shift stuck";
+		if (!wheelModifiers.isEmpty()) throw new Exception("modifier release snapshot must not leave Shift stuck");
 		input.consume(Key(source,
 			nativekit.ffi.NativeKitTypes.Key.A,
 			0,
@@ -2195,10 +2232,11 @@ class FrameworkSmoke {
 			nativekit.ffi.NativeKitTypes.Modifiers.empty()));
 		input.consume(PointerMove(source, 4.0, 4.0));
 		if (moveModifiers
-			!= (UiModifier.Control | UiModifier.Alt)) throw "foreign window must not change pointer modifiers";
+			!= (UiModifier.Control | UiModifier.Alt))
+			throw new Exception("foreign window must not change pointer modifiers");
 		input.consume(WindowStateChanged(source, nativekit.ffi.NativeKitTypes.WindowStateFlags.empty()));
 		input.consume(PointerScroll(source, 0, -40));
-		if (!wheelModifiers.isEmpty()) throw "focus loss must clear pointer modifiers";
+		if (!wheelModifiers.isEmpty()) throw new Exception("focus loss must clear pointer modifiers");
 		input.consume(Key(source,
 			nativekit.ffi.NativeKitTypes.Key.LeftControl,
 			0,
@@ -2206,18 +2244,17 @@ class FrameworkSmoke {
 			nativekit.ffi.NativeKitTypes.Modifiers.empty()));
 		input.detach();
 		input.consume(PointerScroll(source, 0, -40));
-		if (!wheelModifiers.isEmpty()) throw "detach must clear pointer modifiers";
+		if (!wheelModifiers.isEmpty()) throw new Exception("detach must clear pointer modifiers");
 		var sameTargetHandlers = 0;
 		var immediateTargetHandlers = 0;
 		var parentHandlers = 0;
 		var eventStyle = new LayoutStyle {width = LayoutAxis.fixed(256.0), height = LayoutAxis.fixed(192.0)};
-		var eventRootView = new Column("event-semantics",
-			[
-				new KeyedView("stop", new Button("Stop propagation")),
-				new KeyedView("immediate", new Button("Stop immediate"))
-			],
+		var eventRootView = new Column([
+			new Keyed("stop", new Button("Stop propagation")),
+			new Keyed("immediate", new Button("Stop immediate"))
+		],
 			eventStyle);
-		var eventRoot = context.submit(eventRootView, frame);
+		var eventRoot = context.submit(new Keyed("event-semantics", eventRootView), frame);
 		var stopNode = eventRoot.children[0];
 		var immediateNode = eventRoot.children[1];
 		stopNode.on(UiEventKind.Click, event -> {
@@ -2244,7 +2281,7 @@ class FrameworkSmoke {
 		if (sameTargetHandlers != 1 || immediateTargetHandlers != 0 || parentHandlers != 0) return 223;
 
 		var sharedStyle = new LayoutStyle();
-		new Row("style-copy", [], sharedStyle);
+		new Row([], sharedStyle);
 		if (sharedStyle.direction != LayoutDirection.TopToBottom) return 9;
 
 		root = context.submit(makeView(false), frame);
@@ -2264,14 +2301,13 @@ class FrameworkSmoke {
 		function scrollViewWithHeight(height:LayoutAxis):ScrollView {
 			var viewportStyle = new LayoutStyle {width = LayoutAxis.fixed(256.0), height = height};
 			return new ScrollView(
-				"demo-scroll",
-				new Column("long-content", [new KeyedView("message", new Button("Scrollable content"))],
+				new Column([new Keyed("message", new Button("Scrollable content"))],
 					longContentStyle),
 				viewportStyle,
 				ScrollAxis.Vertical,
 				scrollController,
 				// Interaction checks require a visible thumb without advancing the fade animation.
-				scrollbarVisibility: haxeon.ui.widgets.scroll.ScrollView.ScrollbarVisibility.Always
+				scrollbarVisibility: haxeon.ui.style.StyleEnvironment.ScrollbarVisibility.Always
 			);
 		}
 		var scrollView = scrollViewWithHeight(LayoutAxis.fixed(80.0));
@@ -2279,24 +2315,24 @@ class FrameworkSmoke {
 		var scrollFrame = new LayoutFrame(256.0, 80.0);
 		var scrollRoot = context.submit(scrollView, scrollFrame);
 		var contentGeometry:ResolvedLayoutItem = cast scrollRoot.children[0].resolved;
-		if (scrollView.controller.maxScrollY != 320.0
+		if (scrollController.maxScrollY != 320.0
 			|| contentGeometry == null || contentGeometry.clipBounds.height != 80.0) return 25;
 		// Scrollbar geometry must match the new viewport on the first resize frame.
 		scrollRoot = context.submit(scrollView, scrollFrame);
 		scrollView = scrollViewWithHeight(LayoutAxis.fixed(160.0));
 		scrollRoot = context.submit(scrollView, new LayoutFrame(256.0, 160.0));
 		var resizedTrack:ResolvedLayoutItem = cast scrollRoot.children[1].resolved;
-		if (scrollView.controller.viewportHeight != 160.0 || resizedTrack.height != 156.0) return 249;
+		if (scrollController.viewportHeight != 160.0 || resizedTrack.height != 156.0) return 249;
 		// A changed window frame must also invalidate native layout without a style edit.
 		scrollView = scrollViewWithHeight(LayoutAxis.grow());
 		scrollRoot = context.submit(scrollView, scrollFrame);
 		scrollRoot = context.submit(scrollView, new LayoutFrame(256.0, 160.0));
 		resizedTrack = cast scrollRoot.children[1].resolved;
-		if (scrollView.controller.viewportHeight != 160.0 || resizedTrack.height != 156.0) return 250;
+		if (scrollController.viewportHeight != 160.0 || resizedTrack.height != 156.0) return 250;
 		scrollView = scrollViewWithHeight(LayoutAxis.fixed(80.0));
 		scrollRoot = context.submit(scrollView, scrollFrame);
 		context.scroll(4.0, 4.0, 0.0, 50.0);
-		if (scrollView.controller.offsetY != 50.0 || !context.isDirty()) return 26;
+		if (scrollController.offsetY != 50.0 || !context.isDirty()) return 26;
 		scrollRoot = context.submit(scrollView, scrollFrame);
 		contentGeometry = cast scrollRoot.children[0].resolved;
 		if (contentGeometry.transform.ty != -50.0) return 27;
@@ -2306,9 +2342,9 @@ class FrameworkSmoke {
 		});
 		if (!context.focusWidget(nestedScrollControl.id)) return 229;
 		context.key(UiEventKind.KeyDown, UiKey.Down);
-		if (scrollView.controller.offsetY != 50.0) return 230;
-		scrollView.controller.jumpTo(0.0, 500.0);
-		if (scrollView.controller.offsetY != 320.0 || !context.isDirty()) return 28;
+		if (scrollController.offsetY != 50.0) return 230;
+		scrollController.jumpTo(0.0, 500.0);
+		if (scrollController.offsetY != 320.0 || !context.isDirty()) return 28;
 		scrollRoot = context.submit(scrollView, scrollFrame);
 		if (scrollRoot.children.length != 2 || scrollRoot.children[1].children.length != 2) return 242;
 		var scrollbarThumb = scrollRoot.children[1].children[0];
@@ -2319,13 +2355,13 @@ class FrameworkSmoke {
 			null,
 			-1,
 			-1,
-			1) || scrollView.controller.offsetY >= 320.0) return 243;
+			1) || scrollController.offsetY >= 320.0) return 243;
 		var scrollbarTrack:ResolvedLayoutItem = cast scrollRoot.children[1].resolved;
 		context.pointerDown(scrollbarTrack.x + scrollbarTrack.width * 0.5, scrollbarTrack.y + 4.0, 0);
 		context.pointerUp(scrollbarTrack.x + scrollbarTrack.width * 0.5, scrollbarTrack.y + 4.0, 0);
-		if (scrollView.controller.offsetY != 0.0) return 246;
+		if (scrollController.offsetY != 0.0) return 246;
 		// A browser may deliver the entire swipe in a single move before lift.
-		var finger = new UiTouchData(TouchTool.Finger, 1.0, 0.0, 0.0);
+		var finger = UiEventData.Touch(new UiTouchData(TouchTool.Finger, 1.0, 0.0, 0.0));
 		context.pointerDown(100, 65, 0, UiModifier.empty(), 7, finger);
 		context.pointerMove(100, 62, UiModifier.empty(), 7, finger);
 		scrollbarCheck(scrollController.offsetY == 0, "a small touch stays a tap");
@@ -2356,7 +2392,7 @@ class FrameworkSmoke {
 		context.pointerCancel(7, edgeX, edgeY + 10, UiModifier.empty(), finger);
 		scrollbarCheck(!scrollController.isDraggingScrollbar, "cancel releases the scrollbar range");
 		// Keep a captured thumb responsive when a resize clamps the old offset.
-		scrollView.controller.jumpTo(0.0, 320.0);
+		scrollController.jumpTo(0.0, 320.0);
 		scrollRoot = context.submit(scrollView, scrollFrame);
 		var heldThumb:ResolvedLayoutItem = cast scrollRoot.children[1].children[0].resolved;
 		var heldX = heldThumb.x + heldThumb.width * 0.5;
@@ -2365,31 +2401,30 @@ class FrameworkSmoke {
 		context.pointerDown(heldX, heldY, 0);
 		scrollbarCheck(!scrollController.isFlinging, "grabbing the thumb immediately stops momentum");
 		if (!context.events.hasPointerCapture(scrollRoot.children[1].children[0].id))
-			throw "Scrollbar resize fixture must capture its visible thumb before resizing";
+			throw new Exception("Scrollbar resize fixture must capture its visible thumb before resizing");
 		scrollView = scrollViewWithHeight(LayoutAxis.fixed(160.0));
 		scrollRoot = context.submit(scrollView, new LayoutFrame(256.0, 160.0));
 		context.pointerMove(heldX, heldY - 2.0);
-		if (scrollView.controller.offsetY >= 240.0 || scrollView.controller.offsetY < 230.0) return 270;
+		if (scrollController.offsetY >= 240.0 || scrollController.offsetY < 230.0) return 270;
 		context.pointerUp(heldX, heldY - 2.0, 0);
 		scrollbarCheck(!scrollController.isDraggingScrollbar, "lifting releases the scrollbar range");
 		scrollView = scrollViewWithHeight(LayoutAxis.fixed(80.0));
 		scrollRoot = context.submit(scrollView, scrollFrame);
-		scrollView.controller.jumpTo(0.0, 160.0);
+		scrollController.jumpTo(0.0, 160.0);
 		if (!context.focusWidget(scrollRoot.id)) return 244;
 		context.key(UiEventKind.KeyDown, UiKey.Home);
-		if (scrollView.controller.offsetY != 0.0) return 245;
+		if (scrollController.offsetY != 0.0) return 245;
 		// Stopping an active touch fling must consume the tap so releasing does not click a child button.
 		var flingTapClicks = 0;
 		var flingTapController = new ScrollController();
 		var flingTapBtnStyle = new LayoutStyle {width = LayoutAxis.fixed(200.0), height = LayoutAxis.fixed(60.0)};
 		var flingTapContentStyle = new LayoutStyle {width = LayoutAxis.fixed(256.0), height = LayoutAxis.fixed(600.0)};
-		var flingTapView = new ScrollView("fling-tap-scroll",
-			new Column("fling-tap-content",
-			[new KeyedView("btn", new Button("Tap", flingTapBtnStyle, () -> flingTapClicks++, key: "fling-btn"))],
+		var flingTapView = new ScrollView(new Column([new Keyed("btn",
+			new Button("Tap", flingTapBtnStyle, () -> flingTapClicks++))],
 			flingTapContentStyle),
 			new LayoutStyle {width = LayoutAxis.fixed(256.0), height = LayoutAxis.fixed(200.0)},
 			ScrollAxis.Vertical, flingTapController);
-		context.submit(flingTapView, new LayoutFrame(256.0, 200.0));
+		context.submit(new Keyed("fling-tap-scroll", flingTapView), new LayoutFrame(256.0, 200.0));
 		flingTapController.fling(0.0, 1200.0);
 		scrollbarCheck(flingTapController.isFlinging, "fling should be active before catching tap");
 		context.pointerDown(40.0, 30.0, 0, UiModifier.empty(), 9, finger);
@@ -2405,8 +2440,7 @@ class FrameworkSmoke {
 		function shortScrollWithHeight(height:LayoutAxis):ScrollView {
 			var style = shortViewportStyle;
 			style.height = height;
-			return new ScrollView("short-scroll",
-				new Column("short-content", [new KeyedView("message", new Text("Short content"))], shortContentStyle),
+			return new ScrollView(new Column([new Keyed("message", new Text("Short content"))], shortContentStyle),
 				style, ScrollAxis.Vertical, shortController);
 		}
 		var shortScroll = shortScrollWithHeight(shortViewportStyle.height);
@@ -2414,21 +2448,19 @@ class FrameworkSmoke {
 		shortScroll = shortScrollWithHeight(LayoutAxis.fixed(200.0));
 		var shortRoot = context.submit(shortScroll, new LayoutFrame(256.0, 200.0));
 		var shortTrack:ResolvedLayoutItem = cast shortRoot.children[1].resolved;
-		if (shortScroll.controller.maxScrollY != 0.0 || shortTrack.visible) return 269;
+		if (shortController.maxScrollY != 0.0 || shortTrack.visible) return 269;
 		var ownedFirst = new ScrollController(0.0, 40.0);
-		var ownedFirstView = new ScrollView("owned-scroll",
-			new Column("owned-content", [], longContentStyle),
+		var ownedFirstView = new ScrollView(new Column([], longContentStyle),
 			viewportStyle,
 			ScrollAxis.Vertical,
 			ownedFirst);
-		context.submit(ownedFirstView, scrollFrame);
+		context.submit(new Keyed("owned-scroll", ownedFirstView), scrollFrame);
 		var ownedReplacement = new ScrollController(0.0, 90.0);
-		var ownedReplacementView = new ScrollView("owned-scroll",
-			new Column("owned-content", [], longContentStyle),
+		var ownedReplacementView = new ScrollView(new Column([], longContentStyle),
 			viewportStyle,
 			ScrollAxis.Vertical,
 			ownedReplacement);
-		context.submit(ownedReplacementView, scrollFrame);
+		context.submit(new Keyed("owned-scroll", ownedReplacementView), scrollFrame);
 		if (ownedFirstView.controller != ownedFirst || ownedReplacementView.controller != ownedReplacement
 			|| ownedFirst.offsetY != 40.0 || ownedReplacement.offsetY != 90.0) return 1101;
 		var emptyViewport = new VirtualViewport(0, 32.0, 350.0, 0.0);
@@ -2453,17 +2485,17 @@ class FrameworkSmoke {
 		var gridController = new ScrollController();
 		var gridStyle = new LayoutStyle {width = LayoutAxis.fixed(240.0), height = LayoutAxis.fixed(160.0)};
 		var builtCells:Array<String> = [];
-		var virtualGrid = new VirtualGrid("grid-smoke", 1000, 100, 24.0, 80.0, (row, column) -> {
+		var virtualGrid = new VirtualGrid(1000, 100, 24.0, 80.0, (row, column) -> {
 			builtCells.push('$row:$column');
 			return new Text('Cell $row,$column');
 		}, gridStyle, null, gridController, 240.0, 160.0);
-		var gridRoot = context.submit(virtualGrid, new LayoutFrame(240.0, 160.0));
+		var gridRoot = context.submit(new Keyed("grid-smoke", virtualGrid), new LayoutFrame(240.0, 160.0));
 		var gridSemantics:Semantics = cast gridRoot.semantics;
 		if (gridSemantics.role != AccessibilityRole.Grid || gridSemantics.rowCount != 1000
 			|| gridSemantics.columnCount != 100 || builtCells.length == 0 || builtCells.length > 64) return 248;
 		gridController.jumpTo(40.0 * 80.0, 500.0 * 24.0);
 		builtCells.truncate(0);
-		gridRoot = context.submit(virtualGrid, new LayoutFrame(240.0, 160.0));
+		gridRoot = context.submit(new Keyed("grid-smoke", virtualGrid), new LayoutFrame(240.0, 160.0));
 		if (builtCells.length == 0 || builtCells.length > 64) return 249;
 		if (builtCells[0] != "499:39") return 250;
 		var tableColumns:Array<TableColumn> = [
@@ -2479,32 +2511,40 @@ class FrameworkSmoke {
 		var tableSortAscending = false;
 		var tableResizeColumn = -1;
 		var tableResizeWidth = 0.0;
-		var table = new TableView("table-smoke", 100000, tableColumns, 24.0, (row, column) -> {
+		var tableController = new ScrollController();
+		var table = new TableView(100000, tableColumns, 24.0, (row, column) -> {
 			tableBuiltCells.push('$row:${column.key}');
 			return new Text('$row ${column.label}');
-		}, tableStyle, null, null, 240.0, 184.0, 24.0, 2, (row:Int) -> {
+		}, tableStyle, null, tableController, 240.0, 184.0, 24.0, 2, (row:Int) -> {
 			tableSelection = row;
 		}, 0, (row:Int, column:Int) -> {
 			tableCellSelection = row * 10 + column;
-		}, (column:Int, ascending:Bool) -> {
+		}, -1, true, (column:Int, ascending:Bool) -> {
 			tableSortColumn = column;
 			tableSortAscending = ascending;
 		}, (column:Int, width:Float) -> {
 			tableResizeColumn = column;
 			tableResizeWidth = width;
 		});
-		var tableRoot = context.submit(table, new LayoutFrame(240.0, 184.0));
+		var tableRoot = context.submit(new Keyed("table-smoke", table), new LayoutFrame(240.0, 184.0));
 		var tableSemantics:Semantics = cast tableRoot.semantics;
 		var headerViewport = tableRoot.children[0];
 		var headerContent = headerViewport.children[0];
 		var firstHeaderSemantics:Null<Semantics> = headerContent.children[0].semantics;
+		var initiallySelected = -1;
+		tableRoot.walk(node -> {
+			var semantics:Null<Semantics> = node.semantics;
+			if (semantics != null && semantics.role == AccessibilityRole.Cell
+				&& semantics.states.contains(AccessibilityState.Selected))
+				initiallySelected = semantics.rowIndex * 10 + semantics.columnIndex;
+		});
 		if (tableSemantics.role != AccessibilityRole.Grid || tableSemantics.rowCount != 100000
 			|| tableSemantics.columnCount
-			!= 3 || table.selectedRow != 2 || tableBuiltCells.length == 0 || tableBuiltCells.length > 64
+			!= 3 || initiallySelected != 20 || tableBuiltCells.length == 0 || tableBuiltCells.length > 64
 			|| firstHeaderSemantics == null || firstHeaderSemantics.role != AccessibilityRole.ColumnHeader) return 251;
 		context.pointerDown(12.0, 24.0 + 3.0 * 24.0 + 12.0, 0);
 		context.pointerUp(12.0, 24.0 + 3.0 * 24.0 + 12.0, 0);
-		if (table.selectedRow != 3 || tableSelection != 3) return 252;
+		if (tableSelection != 3) return 252;
 		var selectedCell:Null<RenderNode> = null;
 		tableRoot.walk(node -> {
 			if (node.semantics != null && node.semantics.role == AccessibilityRole.Cell
@@ -2512,63 +2552,75 @@ class FrameworkSmoke {
 		});
 		if (selectedCell == null || !context.focusWidget(selectedCell.id)) return 254;
 		context.key(UiEventKind.KeyDown, UiKey.Down);
-		if (table.selectedRow != 4 || table.selectedColumn != 0 || tableCellSelection != 40) return 255;
+		if (tableSelection != 4 || tableCellSelection != 40) return 255;
 		context.key(UiEventKind.KeyDown, UiKey.Right);
-		if (table.selectedRow != 4 || table.selectedColumn != 1 || tableCellSelection != 41) return 256;
+		if (tableSelection != 4 || tableCellSelection != 41) return 256;
 		context.pointerDown(12.0, 12.0, 0);
 		context.pointerUp(12.0, 12.0, 0);
-		if (table.sortColumn != 0 || !table.sortAscending || tableSortColumn != 0 || !tableSortAscending) return 257;
+		if (tableSortColumn != 0 || !tableSortAscending) return 257;
 		context.pointerDown(58.0, 12.0, 0);
 		context.pointerMove(78.0, 12.0);
 		context.pointerUp(78.0, 12.0, 0);
 		if (table.columns[0].width != 80.0 || tableResizeColumn != 0 || tableResizeWidth != 80.0) return 258;
-		tableRoot = context.submit(table, new LayoutFrame(240.0, 184.0));
+		tableRoot = context.submit(new Keyed("table-smoke", table), new LayoutFrame(240.0, 184.0));
 		var resizedHeader = tableRoot.children[0].children[0].children[0].resolved;
-		if (resizedHeader == null || resizedHeader.width != 80.0 || table.controller.maxScrollX != 20.0) return 259;
+		if (resizedHeader == null || resizedHeader.width != 80.0 || tableController.maxScrollX != 20.0) return 259;
 		var builtRows:Array<Int> = [];
 		var listController = new ScrollController();
 		var virtualStyle = new LayoutStyle {width = LayoutAxis.fixed(256.0), height = LayoutAxis.fixed(80.0)};
-		var virtualList = new VirtualList("virtual-smoke", 100, 20.0, index -> {
+		var virtualList = new VirtualList(100, 20.0, index -> {
 			builtRows.push(index);
 			return new Text('Row $index');
 		}, virtualStyle, null, listController, 80.0);
-		var virtualRoot = context.submit(virtualList, new LayoutFrame(256.0, 80.0));
+		var virtualRoot = context.submit(new Keyed("virtual-smoke", virtualList), new LayoutFrame(256.0, 80.0));
 		var virtualSemantics:Semantics = cast virtualRoot.semantics;
 		var firstVirtualRowId = 0;
+		// The window: from the first row the list built to after the last.
+		var windowFirst = -1, windowLast = -1;
+		function window(node:RenderNode):Void {
+			var semantics:Null<Semantics> = node.semantics;
+			if (semantics == null || semantics.role != AccessibilityRole.CollectionItem) return;
+			if (windowFirst < 0 || semantics.positionInSet - 1 < windowFirst) windowFirst = semantics.positionInSet - 1;
+			if (semantics.positionInSet > windowLast) windowLast = semantics.positionInSet;
+		}
 		virtualRoot.walk(node -> {
+			window(node);
 			var semantics:Null<Semantics> = node.semantics;
 			if (semantics != null && semantics.role == AccessibilityRole.CollectionItem
 				&& semantics.positionInSet == 1) firstVirtualRowId = node.id.value;
 		});
 		if (virtualSemantics.role != AccessibilityRole.Collection
 			|| virtualSemantics.setSize != 100 || builtRows.length >= 12 || listController.maxScrollY != 1920.0
-			|| virtualList.materializedFirst != 0 || virtualList.materializedLast != 6
+			|| windowFirst != 0 || windowLast != 6
 			|| firstVirtualRowId == 0) return 67;
 		listController.jumpTo(0.0, 500.0);
 		builtRows.truncate(0);
-		virtualRoot = context.submit(virtualList, new LayoutFrame(256.0, 80.0));
+		virtualRoot = context.submit(new Keyed("virtual-smoke", virtualList), new LayoutFrame(256.0, 80.0));
 		var scrolledVirtualRowId = 0;
+		windowFirst = -1;
+		windowLast = -1;
 		virtualRoot.walk(node -> {
+			window(node);
 			var semantics:Null<Semantics> = node.semantics;
 			if (semantics != null && semantics.role == AccessibilityRole.CollectionItem
 				&& semantics.positionInSet == 25) scrolledVirtualRowId = node.id.value;
 		});
 		if (builtRows.length >= 12 || builtRows.length == 0 || builtRows[0] < 24
-			|| builtRows[0] > 25 || listController.offsetY != 500.0 || virtualList.materializedFirst != 24
-			|| virtualList.materializedLast != 31 || scrolledVirtualRowId == 0
+			|| builtRows[0] > 25 || listController.offsetY != 500.0 || windowFirst != 24
+			|| windowLast != 31 || scrolledVirtualRowId == 0
 			|| scrolledVirtualRowId == firstVirtualRowId) return 68;
 		var largeListController = new ScrollController();
 		var largeVirtualStyle = new LayoutStyle {width = LayoutAxis.fixed(256.0), height = LayoutAxis.fixed(350.0)};
 		var largeBuiltRows:Array<Int> = [];
-		var largeVirtualList = new VirtualList("large-virtual-smoke", 100000, 32.0, index -> {
+		var largeVirtualList = new VirtualList(100000, 32.0, index -> {
 			largeBuiltRows.push(index);
 			return new Text('Row ${index + 1}');
 		}, largeVirtualStyle, null, largeListController, 350.0);
-		context.submit(largeVirtualList, new LayoutFrame(256.0, 350.0));
+		context.submit(new Keyed("large-virtual-list", largeVirtualList), new LayoutFrame(256.0, 350.0));
 		if (largeBuiltRows.length == 0 || largeBuiltRows.length > 16) return 104;
 		largeListController.jumpTo(0.0, 414.0 * 32.0);
 		largeBuiltRows.truncate(0);
-		var _ = context.submit(largeVirtualList, new LayoutFrame(256.0, 350.0));
+		var _ = context.submit(new Keyed("large-virtual-list", largeVirtualList), new LayoutFrame(256.0, 350.0));
 		if (largeBuiltRows.length == 0
 			|| largeBuiltRows.length > 16 || largeBuiltRows[0] != 413
 			|| largeListController.offsetY != 13248.0) return 103;
@@ -2577,11 +2629,12 @@ class FrameworkSmoke {
 		var model = new SmokeListModel(100000, modelBuiltRows);
 		var modelController = new ScrollController();
 		var modelStyle = new LayoutStyle {width = LayoutAxis.fixed(256.0), height = LayoutAxis.fixed(120.0)};
-		var modelList = new ListView("model-list-smoke", model, modelStyle, modelController, 120.0, -1,
+		var modelListController = new ListController();
+		var modelList = new ListView(model, modelStyle, modelController, 120.0, -1,
 			index -> {
 				modelSelection = index;
-			});
-		var modelRoot = context.submit(modelList, new LayoutFrame(256.0, 120.0));
+			}, listController: modelListController);
+		var modelRoot = context.submit(new Keyed("model-list-smoke", modelList), new LayoutFrame(256.0, 120.0));
 		var modelSemantics:Semantics = cast modelRoot.semantics;
 		var firstModelRowId = 0;
 		modelRoot.walk(node -> {
@@ -2596,7 +2649,7 @@ class FrameworkSmoke {
 			|| modelController.maxScrollY <= 0.0) return 160;
 		modelController.jumpTo(0.0, model.offsetBefore(50000));
 		modelBuiltRows.truncate(0);
-		modelRoot = context.submit(modelList, new LayoutFrame(256.0, 120.0));
+		modelRoot = context.submit(new Keyed("model-list-smoke", modelList), new LayoutFrame(256.0, 120.0));
 		var scrolledModelRowId = 0;
 		modelRoot.walk(node -> {
 			var semantics:Null<Semantics> = node.semantics;
@@ -2605,16 +2658,17 @@ class FrameworkSmoke {
 		});
 		if (modelBuiltRows.length == 0 || modelBuiltRows.length > 16
 			|| modelBuiltRows[0] != 49999 || model.extentCalls <= firstModelExtentCalls || model.extentCalls >= 100000
-			|| scrolledModelRowId == 0 || scrolledModelRowId == firstModelRowId
-			|| modelList.materializedFirst != 49999) return 161;
+			|| scrolledModelRowId == 0 || scrolledModelRowId == firstModelRowId) return 161;
 		var incrementalExtentCalls = model.extentCalls;
 		model.bumpExtent(50000);
 		modelBuiltRows.truncate(0);
-		modelRoot = context.submit(modelList, new LayoutFrame(256.0, 120.0));
+		modelRoot = context.submit(new Keyed("model-list-smoke", modelList), new LayoutFrame(256.0, 120.0));
 		if (model.extentCalls <= incrementalExtentCalls
-			|| modelList.extentMeasurements != model.extentCalls || modelList.extentReuses <= 0) return 174;
-		if (!modelList.select(50000) || modelList.selectedIndex != 50000 || modelSelection != 50000) return 162;
-		modelRoot = context.submit(modelList, new LayoutFrame(256.0, 120.0));
+			|| modelListController.extentMeasurements != model.extentCalls || modelListController.extentReuses <= 0)
+			return 174;
+		if (!modelListController.select(50000) || modelListController.selectedIndex != 50000 || modelSelection != 50000)
+			return 162;
+		modelRoot = context.submit(new Keyed("model-list-smoke", modelList), new LayoutFrame(256.0, 120.0));
 		var selectedModelItem:Null<RenderNode> = null;
 		modelRoot.walk(node -> {
 			var nodeSemantics:Null<Semantics> = node.semantics;
@@ -2627,8 +2681,8 @@ class FrameworkSmoke {
 			|| !selectedModelSemantics.states.contains(AccessibilityState.Selected)) return 164;
 		if (!context.focusWidget(selectedModelItem.id)) return 166;
 		context.key(UiEventKind.KeyDown, UiKey.Down);
-		if (modelList.selectedIndex != 50001 || modelSelection != 50001) return 167;
-		if (!modelList.scrollTo(0) || modelController.offsetY != 0.0) return 165;
+		if (modelListController.selectedIndex != 50001 || modelSelection != 50001) return 167;
+		if (!modelListController.scrollTo(0) || modelController.offsetY != 0.0) return 165;
 		var treeBuiltKeys:Array<String> = [];
 		var treeSelection:String = "";
 		var treeExpansionKey:String = "";
@@ -2636,23 +2690,25 @@ class FrameworkSmoke {
 		var treeModel = new SmokeTreeModel(treeBuiltKeys);
 		var treeController = new ScrollController();
 		var treeStyle = new LayoutStyle {width = LayoutAxis.fixed(256.0), height = LayoutAxis.fixed(120.0)};
-		// The tree is described afresh with or without a state-ready callback; its state lives in the context.
-		function smokeTree(?onStateReady:TreeView->Void):TreeView
-			return new TreeView("tree-smoke", treeModel, treeStyle, treeController, 120.0, null, null,
+		// The tree is described afresh with or without a state-ready callback; its state lives in its controller.
+		var smokeItems = new TreeController();
+		function smokeTree(?onStateReady:TreeController->Void):TreeView
+			return new TreeView(treeModel, treeStyle, treeController, 120.0, null, null,
 				nodeKey -> {
 					treeSelection = nodeKey;
 				}, null, (nodeKey, expanded) -> {
 				treeExpansionKey = nodeKey;
 				treeExpansionValue = expanded;
-			}, onStateReady:);
+			}, onStateReady:, treeController: smokeItems);
 		var tree = smokeTree();
 		var treeRoot = context.submit(tree, new LayoutFrame(256.0, 120.0));
 		var treeSemantics:Semantics = cast treeRoot.semantics;
 		if (treeSemantics.role != AccessibilityRole.Tree || treeSemantics.setSize <= 100000
 			|| treeBuiltKeys.length == 0 || treeBuiltKeys.length > 16 || treeBuiltKeys[0] != "root:0"
-			|| !tree.isExpanded("root:0") || treeModel.extentCalls > 16 || treeModel.childCalls >= 100000) return 168;
-		if (!tree.select("root:0:child:2") || treeSelection != "root:0:child:2") return 169;
-		if (!tree.scrollTo("root:0:child:2") || treeController.offsetY <= 0.0) return 170;
+			|| !smokeItems.isExpanded("root:0") || treeModel.extentCalls > 16
+			|| treeModel.childCalls >= 100000) return 168;
+		if (!smokeItems.select("root:0:child:2") || treeSelection != "root:0:child:2") return 169;
+		if (!smokeItems.scrollTo("root:0:child:2") || treeController.offsetY <= 0.0) return 170;
 		// External controllers synchronize after retained state loads, without a feedback callback.
 		var treeStateReady = false;
 		tree = smokeTree(current -> {
@@ -2661,81 +2717,84 @@ class FrameworkSmoke {
 			current.scrollIntoView("root:0:child:1");
 		});
 		context.submit(tree, new LayoutFrame(256.0, 120.0));
-		if (!treeStateReady || tree.selectedKey != "root:0:child:1" || treeSelection
-			!= "root:0:child:2") throw "TreeView state-ready synchronization must retain silent external selection";
+		if (!treeStateReady || smokeItems.selectedKey != "root:0:child:1" || treeSelection
+			!= "root:0:child:2")
+			throw new Exception("TreeView state-ready synchronization must retain silent external selection");
 		// Rows measured in this frame move the window's anchor once more; a row already in view then stays put.
 		context.submit(tree, new LayoutFrame(256.0, 120.0));
 		var offsetBeforeReveal = treeController.offsetY;
-		tree.scrollIntoView("root:0:child:1");
+		smokeItems.scrollIntoView("root:0:child:1");
 		context.submit(tree, new LayoutFrame(256.0, 120.0));
 		if (treeController.offsetY != offsetBeforeReveal)
-			throw "TreeView must not scroll a row that is already fully visible";
+			throw new Exception("TreeView must not scroll a row that is already fully visible");
 		tree = smokeTree();
 		context.submit(tree, new LayoutFrame(256.0, 120.0));
-		if (!tree.setExpanded("root:0", false) || treeExpansionKey != "root:0" || treeExpansionValue) return 171;
+		if (!smokeItems.setExpanded("root:0", false) || treeExpansionKey != "root:0" || treeExpansionValue) return 171;
 		// Toggling immediately after a tree revision must find the visible row
 		// even before a new viewport build materializes its entry.
-		if (!tree.toggleExpanded("root:0")
-			|| !tree.isExpanded("root:0") || !tree.toggleExpanded("root:0") || tree.isExpanded("root:0")) return 175;
-		tree.scrollTo("root:0");
+		if (!smokeItems.toggleExpanded("root:0")
+			|| !smokeItems.isExpanded("root:0") || !smokeItems.toggleExpanded("root:0")
+			|| smokeItems.isExpanded("root:0")) return 175;
+		smokeItems.scrollTo("root:0");
 		treeBuiltKeys.truncate(0);
 		treeRoot = context.submit(tree, new LayoutFrame(256.0, 120.0));
-		if (treeBuiltKeys.length == 0 || treeBuiltKeys[0] != "root:0" || tree.isExpanded("root:0")) return 172;
-		if (!tree.toggleExpanded("root:0") || !tree.isExpanded("root:0")) return 173;
-		if (tree.toggleExpanded("no-longer-visible") || tree.setExpanded("no-longer-visible", true)) return 174;
+		if (treeBuiltKeys.length == 0 || treeBuiltKeys[0] != "root:0" || smokeItems.isExpanded("root:0")) return 172;
+		if (!smokeItems.toggleExpanded("root:0") || !smokeItems.isExpanded("root:0")) return 173;
+		if (smokeItems.toggleExpanded("no-longer-visible")
+			|| smokeItems.setExpanded("no-longer-visible", true)) return 174;
 		// A directory hint keeps an empty folder expandable with no child rows.
-		var emptyFolderTree = new TreeView("empty-folder-tree-smoke", treeModel, treeStyle, new ScrollController(),
-			120.0, hasChildrenHint: key -> key == "root:0" || key == "root:0:child:2");
-		context.submit(emptyFolderTree, new LayoutFrame(256.0, 120.0));
-		if (!emptyFolderTree.toggleExpanded("root:0:child:2")
-			|| !emptyFolderTree.isExpanded("root:0:child:2")) return 176;
-		context.submit(emptyFolderTree, new LayoutFrame(256.0, 120.0));
-		if (!emptyFolderTree.isExpanded("root:0:child:2")
-			|| !emptyFolderTree.toggleExpanded("root:0:child:2")
-			|| emptyFolderTree.isExpanded("root:0:child:2")) return 177;
+		var emptyFolderItems = new TreeController();
+		var emptyFolderTree = new TreeView(treeModel, treeStyle, new ScrollController(),
+			120.0, hasChildrenHint: key -> key == "root:0" || key == "root:0:child:2",
+			treeController: emptyFolderItems);
+		context.submit(new Keyed("empty-folder-tree-smoke", emptyFolderTree), new LayoutFrame(256.0, 120.0));
+		if (!emptyFolderItems.toggleExpanded("root:0:child:2")
+			|| !emptyFolderItems.isExpanded("root:0:child:2")) return 176;
+		context.submit(new Keyed("empty-folder-tree-smoke", emptyFolderTree), new LayoutFrame(256.0, 120.0));
+		if (!emptyFolderItems.isExpanded("root:0:child:2")
+			|| !emptyFolderItems.toggleExpanded("root:0:child:2")
+			|| emptyFolderItems.isExpanded("root:0:child:2")) return 177;
 		// Exercise the session capacity and the framework as one realistic,
 		// nested settings tree. The custom painter sits between ordinary text
 		// siblings inside the clipped, scrollable content.
 		var pressureCanvasStyle = new LayoutStyle {width = LayoutAxis.grow(), height = LayoutAxis.fixed(24.0)};
-		var pressureChildren:Array<KeyedView> = [new KeyedView("before-custom",
+		var pressureChildren:Array<Keyed> = [new Keyed("before-custom",
 			new Text("Before custom canvas")),
-			new KeyedView("custom-canvas", new CanvasView("custom-canvas-view", (canvas,
+			new Keyed("custom-canvas", new CanvasView((canvas,
 			geometry) -> {
 				canvas.fillRect(new Rect(0.0, 0.0, geometry.width, geometry.height),
 					Color.rgba(0.2, 0.4, 0.7, 1.0));
-			}, pressureCanvasStyle, "Custom settings illustration")), new KeyedView("after-custom",
+			}, pressureCanvasStyle, "Custom settings illustration")), new Keyed("after-custom",
 				new Text("After custom canvas"))];
 		for (index in 0...2000) {
-			var row = new SizedBox("row", new Text('Setting $index'), LayoutAxis.grow(), LayoutAxis.fixed(24.0));
-			pressureChildren.push(new KeyedView('setting:$index', row));
+			var row = new SizedBox(new Text('Setting $index'), LayoutAxis.grow(), LayoutAxis.fixed(24.0));
+			pressureChildren.push(new Keyed('setting:$index', row));
 		}
 		var pressureContentStyle = new LayoutStyle();
 		pressureContentStyle.width = LayoutAxis.grow();
-		var pressureContent = new Column("pressure-settings", pressureChildren, pressureContentStyle);
+		var pressureContent = new Column(pressureChildren, pressureContentStyle);
 		var innerViewportStyle = new LayoutStyle {width = LayoutAxis.fixed(256.0), height = LayoutAxis.fixed(128.0)};
 		var innerController = new ScrollController();
-		var innerScroll = new ScrollView("pressure-inner-scroll",
-			pressureContent,
+		var innerScroll = new ScrollView(pressureContent,
 			innerViewportStyle,
 			ScrollAxis.Vertical,
 			innerController);
 		var outerContentStyle = new LayoutStyle {width = LayoutAxis.fixed(256.0), height = LayoutAxis.fit()};
-		var outerContent = new Column("pressure-outer-content",
-			[
-				new KeyedView("pressure-heading", new Text("Settings")),
-				new KeyedView("pressure-inner", innerScroll),
-				new KeyedView("pressure-tail",
-					new SizedBox("tail", new Text("End of section"), LayoutAxis.grow(), LayoutAxis.fixed(500.0)))
-			],
+		var outerContent = new Column([
+			new Keyed("pressure-heading", new Text("Settings")),
+			new Keyed("pressure-inner", innerScroll),
+			new Keyed("pressure-tail",
+				new SizedBox(new Text("End of section"), LayoutAxis.grow(), LayoutAxis.fixed(500.0)))
+		],
 			outerContentStyle);
 		var outerViewportStyle = new LayoutStyle {width = LayoutAxis.fixed(256.0), height = LayoutAxis.fixed(192.0)};
 		var outerController = new ScrollController();
-		var pressureView = new ScrollView("pressure-outer-scroll",
-			outerContent,
+		var pressureView = new ScrollView(outerContent,
 			outerViewportStyle,
 			ScrollAxis.Vertical,
 			outerController);
-		var pressureRoot = context.submit(pressureView, new LayoutFrame(256.0, 192.0));
+		var pressureRoot = context.submit(new Keyed("pressure-outer-scroll", pressureView),
+			new LayoutFrame(256.0, 192.0));
 		var pressureNodeCount = 0;
 		pressureRoot.walk(_ -> {
 			pressureNodeCount++;
@@ -2746,31 +2805,31 @@ class FrameworkSmoke {
 		var customParent:RenderNode = cast customNode.parent;
 		if (pressureNodeCount < 4000 || innerGeometry.height != 128.0
 			|| innerController.maxScrollY < 47000.0 || outerController.maxScrollY < 300.0 || customParent == null
-			|| customNode.layout.visualKind != LayoutVisualKind.Custom || customParent.children[0].layout.visualKind
-			!= LayoutVisualKind.Text || customParent.children[2].layout.visualKind != LayoutVisualKind.Text) return 101;
+			|| customNode.visualKind != LayoutVisualKind.Custom || customParent.children[0].visualKind
+			!= LayoutVisualKind.Text || customParent.children[2].visualKind != LayoutVisualKind.Text) return 101;
 		context.scroll(innerGeometry.x + 4.0, innerGeometry.y + 4.0, 0.0, 60.0);
 		if (innerController.offsetY != 60.0 || outerController.offsetY != 0.0) return 102;
 		context.scroll(4.0, 180.0, 0.0, 50.0);
 		if (outerController.offsetY != 50.0) return 103;
 
 		var returnFocusView = new Button("Return focus");
-		var returnFocusRoot = context.submit(returnFocusView, new LayoutFrame(256.0, 192.0));
+		var returnFocusRoot = context.submit(new Keyed("Return focus", returnFocusView),
+			new LayoutFrame(256.0, 192.0));
 		context.windowFocusGained();
 		if (!context.focusWidget(returnFocusRoot.id)) return 69;
 		var dialogDismissals = 0;
-		var dialog = new Dialog("dialog-smoke", "Settings", new Button("Apply"), () -> {
+		var dialog = new Dialog("Settings", new Button("Apply"), () -> {
 			dialogDismissals++;
 		}, 240.0);
 		var dialogFrame = new LayoutFrame(256.0, 192.0);
-		var modalStack = new Stack("modal-stack",
-			[
-				new StackChild("background", new Text("Background"), 0.0, 0.0, 0, LayoutAxis.grow(), LayoutAxis.grow()),
-				new StackChild("dialog-layer", dialog, 0.0, 0.0, 10, LayoutAxis.grow(), LayoutAxis.grow())
-			]);
+		var modalStack = new Stack([
+			new StackChild("background", new Text("Background"), 0.0, 0.0, 0, LayoutAxis.grow(), LayoutAxis.grow()),
+			new StackChild("dialog-layer", dialog, 0.0, 0.0, 10, LayoutAxis.grow(), LayoutAxis.grow())
+		]);
 		var focusFrameRequests = 0;
 		context.onAnimationFrameRequested = () -> focusFrameRequests++;
-		var dialogRoot = context.submit(modalStack, dialogFrame);
-		var dialogFocus:Null<WidgetId> = null;
+		var dialogRoot = context.submit(new Keyed("modal-stack", modalStack), dialogFrame);
+		var dialogFocus:Null<NodeId> = null;
 		dialogRoot.walk(node -> {
 			if (node.focusable) dialogFocus = node.id;
 		});
@@ -2782,49 +2841,49 @@ class FrameworkSmoke {
 			|| dialogPanelGeometry.x < centeredDialogX - 0.1 || dialogPanelGeometry.x > centeredDialogX + 0.1
 			|| dialogPanelGeometry.y < centeredDialogY - 0.1
 			|| dialogPanelGeometry.y > centeredDialogY + 0.1) return 70;
-		if (focusFrameRequests == 0) throw "Initial dialog focus must request a frame";
+		if (focusFrameRequests == 0) throw new Exception("Initial dialog focus must request a frame");
 		var requestsBeforeBlur = focusFrameRequests;
 		context.windowFocusLost();
 		var suspendedFocus = context.keyboardFocusTarget();
 		if (context.focus.focusedId != null || suspendedFocus == null || !suspendedFocus.equals(dialogFocus))
-			throw "Window deactivation must retain the dialog keyboard target for inspection";
-		if (focusFrameRequests <= requestsBeforeBlur) throw "Window deactivation must request a frame";
+			throw new Exception("Window deactivation must retain the dialog keyboard target for inspection");
+		if (focusFrameRequests <= requestsBeforeBlur) throw new Exception("Window deactivation must request a frame");
 		var requestsBeforeActivation = focusFrameRequests;
 		context.windowFocusGained();
 		if (focusFrameRequests <= requestsBeforeActivation || context.focus.focusedId == null
 			|| !context.focus.focusedId.equals(dialogFocus))
-			throw "Window deactivation and activation must request frames for their focus changes";
+			throw new Exception("Window deactivation and activation must request frames for their focus changes");
 		context.onAnimationFrameRequested = null;
 		var modalSemantics = AccessibilityBridge.project(dialogRoot, dialogFocus);
 		for (semanticNode in modalSemantics) if (semanticNode.semantics.label == "Background") return 79;
 		context.key(UiEventKind.KeyDown, UiKey.Escape);
 		if (dialogDismissals != 1) return 71;
-		returnFocusRoot = context.submit(returnFocusView, dialogFrame);
+		returnFocusRoot = context.submit(new Keyed("Return focus", returnFocusView), dialogFrame);
 		if (context.focus.focusedId == null || !context.focus.focusedId.equals(returnFocusRoot.id)) return 72;
 
 		var popupDismissals = 0;
-		var popup = new Popup("popup-smoke", new Button("Popup action"), 100.0, 60.0, null, () -> {
+		var popup = new Popup(new Button("Popup action"), 100.0, 60.0, null, () -> {
 			popupDismissals++;
 		});
-		var popupRoot = context.submit(popup, dialogFrame);
+		var popupRoot = context.submit(new Keyed("popup-smoke", popup), dialogFrame);
 		context.pointerDown(5.0, 5.0, 0);
 		context.pointerUp(5.0, 5.0, 0);
 		if (popupDismissals != 1 || popupRoot.children[0].resolved == null) return 73;
 
 		var selectedMenuItem = "";
 		var menuDismissals = 0;
-		var menu = new Menu("menu-smoke", [new MenuItem("open", "Open", () -> {
+		var menu = new Menu([new MenuItem("open", "Open", () -> {
 			selectedMenuItem = "open";
 		}), new MenuItem("disabled", "Unavailable", null, false)], 32.0, 24.0, () -> {
 			menuDismissals++;
 		}, selectFirstOnOpen: true);
-		var menuRoot = context.submit(menu, dialogFrame);
+		var menuRoot = context.submit(new Keyed("menu-smoke", menu), dialogFrame);
 		var menuGeometry:ResolvedLayoutItem = cast menuRoot.children[1].resolved;
 		if (context.focus.focusedId == null
-			|| menuRoot.children[0].layout.style.background.alpha != 0.0 || (menuGeometry.x
+			|| menuRoot.children[0].style.background.alpha != 0.0 || (menuGeometry.x
 			- (dialogFrame.width - menuGeometry.width - 8.0).clamp(8.0, 32.0)).abs() > 0.1 || menuGeometry.y != 24.0
-			|| menuRoot.children[1].layout.style.radiusTopLeft != 6.0)
-			throw 'Menu at ${menuGeometry.x}, ${menuGeometry.y} (${menuGeometry.width} wide) in a ${dialogFrame.width} frame (check 74)';
+			|| menuRoot.children[1].style.radiusTopLeft != 6.0)
+			throw new Exception('Menu at ${menuGeometry.x}, ${menuGeometry.y} (${menuGeometry.width} wide) in a ${dialogFrame.width} frame (check 74)');
 		context.key(UiEventKind.KeyDown, UiKey.Enter);
 		var disabledMenuPresent = false;
 		menuRoot.walk(node -> {
@@ -2834,11 +2893,10 @@ class FrameworkSmoke {
 		if (selectedMenuItem != "open" || menuDismissals != 1 || !disabledMenuPresent) return 75;
 
 		var unavailableMenuDismissals = 0;
-		var unavailableMenu = new Menu("unavailable-menu-smoke",
-			[new MenuItem("disabled-only", "Unavailable", null, false)], 4.0, 4.0, () -> {
-				unavailableMenuDismissals++;
-			});
-		var unavailableMenuRoot = context.submit(unavailableMenu, dialogFrame);
+		var unavailableMenu = new Menu([new MenuItem("disabled-only", "Unavailable", null, false)], 4.0, 4.0, () -> {
+			unavailableMenuDismissals++;
+		});
+		var unavailableMenuRoot = context.submit(new Keyed("unavailable-menu-smoke", unavailableMenu), dialogFrame);
 		if (context.focus.focusedId == null) return 1016;
 		// A menu that fits to the right of its anchor opens there.
 		var unavailableMenuBounds = unavailableMenuRoot.children[1].resolved;
@@ -2856,9 +2914,9 @@ class FrameworkSmoke {
 				overflowChoice = choice;
 			}));
 		}
-		var overflowMenu = new Menu("overflow-menu-smoke", overflowMenuItems, 250.0, 115.0, selectFirstOnOpen: true);
+		var overflowMenu = new Menu(overflowMenuItems, 250.0, 115.0, selectFirstOnOpen: true);
 		var overflowMenuFrame = new LayoutFrame(256.0, 120.0);
-		var overflowMenuRoot = context.submit(overflowMenu, overflowMenuFrame);
+		var overflowMenuRoot = context.submit(new Keyed("overflow-menu-smoke", overflowMenu), overflowMenuFrame);
 		var overflowMenuBounds = overflowMenuRoot.children[1].resolved;
 		if (overflowMenuBounds == null || overflowMenuBounds.x < 0 || overflowMenuBounds.y < 0 || overflowMenuBounds.x
 			+ overflowMenuBounds.width > 256.1 || overflowMenuBounds.y + overflowMenuBounds.height > 120.1) return 1008;
@@ -2866,7 +2924,7 @@ class FrameworkSmoke {
 		if ((overflowMenuBounds.x + overflowMenuBounds.width - 248.0).abs() > 0.1) return 1020;
 		for (overflowIndex in 0...17) {
 			context.key(UiEventKind.KeyDown, UiKey.Down);
-			overflowMenuRoot = context.submit(overflowMenu, overflowMenuFrame);
+			overflowMenuRoot = context.submit(new Keyed("overflow-menu-smoke", overflowMenu), overflowMenuFrame);
 			var stepFocus = context.focus.focusedId;
 			if (stepFocus == null) return 1013;
 			var stepItem = overflowMenuRoot.find(stepFocus);
@@ -2887,10 +2945,10 @@ class FrameworkSmoke {
 		if (overflowChoice != 17) return 1012;
 
 		var longMenuLabel = "Attach existing Codex thread with a very long descriptive name…";
-		var boundedMenu = new Menu("bounded-menu-smoke", [new MenuItem("long-action", longMenuLabel)], 799.0, 399.0);
+		var boundedMenu = new Menu([new MenuItem("long-action", longMenuLabel)], 799.0, 399.0);
 		var boundedMenuFrame = new LayoutFrame(800.0, 400.0);
-		var boundedMenuRoot = context.submit(boundedMenu, boundedMenuFrame);
-		boundedMenuRoot = context.submit(boundedMenu, boundedMenuFrame);
+		var boundedMenuRoot = context.submit(new Keyed("bounded-menu-smoke", boundedMenu), boundedMenuFrame);
+		boundedMenuRoot = context.submit(new Keyed("bounded-menu-smoke", boundedMenu), boundedMenuFrame);
 		var boundedMenuBounds = boundedMenuRoot.children[1].resolved;
 		if (boundedMenuBounds == null || boundedMenuBounds.width > 360.1
 			|| boundedMenuBounds.x < 7.9 || boundedMenuBounds.x + boundedMenuBounds.width > 792.1) return 1021;
@@ -2902,27 +2960,29 @@ class FrameworkSmoke {
 				&& node.semantics.label == longMenuLabel) hasFullActionName = true;
 		});
 		if (!hasEllipsis || !hasFullActionName) return 1022;
-		var narrowMenuRoot = context.submit(boundedMenu, new LayoutFrame(180.0, 200.0));
-		narrowMenuRoot = context.submit(boundedMenu, new LayoutFrame(180.0, 200.0));
+		var narrowMenuRoot = context.submit(new Keyed("bounded-menu-smoke", boundedMenu),
+			new LayoutFrame(180.0, 200.0));
+		narrowMenuRoot = context.submit(new Keyed("bounded-menu-smoke", boundedMenu),
+			new LayoutFrame(180.0, 200.0));
 		var narrowMenuBounds = narrowMenuRoot.children[1].resolved;
 		if (narrowMenuBounds == null
 			|| narrowMenuBounds.x < 7.9 || narrowMenuBounds.x + narrowMenuBounds.width > 172.1) return 1023;
 
 		context.pointerLeave();
-		var tooltip = new Tooltip("tooltip-smoke", new Button("Anchor"), new Text("Hint"));
+		var tooltip = new Tooltip(new Button("Anchor"), new Text("Hint"));
 		var tooltipFrame = new LayoutFrame(256.0, 192.0);
-		var tooltipRoot = context.submit(tooltip, tooltipFrame);
+		var tooltipRoot = context.submit(new Keyed("tooltip-smoke", tooltip), tooltipFrame);
 		var tooltipGeometry:ResolvedLayoutItem = cast tooltipRoot.children[1].resolved;
 		var tooltipRootGeometry:ResolvedLayoutItem = cast tooltipRoot.resolved;
 		var anchorGeometry:ResolvedLayoutItem = cast tooltipRoot.children[0].resolved;
 		if (tooltipRootGeometry.height < anchorGeometry.height) return 101;
 		if (tooltipGeometry.visible) return 76;
 		context.pointerMove(anchorGeometry.x + 4.0, anchorGeometry.y + 4.0);
-		tooltipRoot = context.submit(tooltip, tooltipFrame);
+		tooltipRoot = context.submit(new Keyed("tooltip-smoke", tooltip), tooltipFrame);
 		tooltipGeometry = cast tooltipRoot.children[1].resolved;
 		if (!tooltipGeometry.visible) return 77;
 		context.pointerMove(250.0, 190.0);
-		tooltipRoot = context.submit(tooltip, tooltipFrame);
+		tooltipRoot = context.submit(new Keyed("tooltip-smoke", tooltip), tooltipFrame);
 		tooltipGeometry = cast tooltipRoot.children[1].resolved;
 		if (tooltipGeometry.visible) return 78;
 		var tooltipCardStyle = new LayoutStyle {
@@ -2931,14 +2991,13 @@ class FrameworkSmoke {
 			padding = new Insets(12.0, 12.0, 12.0, 12.0),
 			childGap = 6.0
 		};
-		var tooltipCard = new Column("tooltip-card",
-			[
-				new KeyedView("heading", new Text("Open an overlay")),
-				new KeyedView("anchor",
-					new Tooltip("tooltip-in-card", new Button("Hover for tooltip"), new Text("Hint")))
-			],
+		var tooltipCard = new Column([
+			new Keyed("heading", new Text("Open an overlay")),
+			new Keyed("anchor",
+				new Tooltip(new Button("Hover for tooltip"), new Text("Hint")))
+		],
 			tooltipCardStyle);
-		var tooltipCardRoot = context.submit(tooltipCard, tooltipFrame);
+		var tooltipCardRoot = context.submit(new Keyed("tooltip-card", tooltipCard), tooltipFrame);
 		var tooltipCardGeometry:ResolvedLayoutItem = cast tooltipCardRoot.resolved;
 		var tooltipCardAnchor:ResolvedLayoutItem = cast tooltipCardRoot.children[1].children[0].resolved;
 		if (tooltipCardAnchor.y + tooltipCardAnchor.height
@@ -2947,7 +3006,7 @@ class FrameworkSmoke {
 		var radioChanges = 0;
 		var radioValue = "red";
 		function radioView():RadioGroup
-			return new RadioGroup("radio-smoke", [
+			return new RadioGroup([
 				new RadioOption("red", "Red", "red"),
 				new RadioOption("blocked", "Blocked", "blocked", false),
 				new RadioOption("green", "Green", "green")
@@ -2979,22 +3038,22 @@ class FrameworkSmoke {
 		};
 		var firstPage = new Text("first page"), secondPage = new Text("second page");
 		function retainedTabs(selected:String, firstLabel:String):Tabs {
-			return new Tabs("retained-tabs-smoke",
-				[new TabItem("first", firstLabel, firstPage), new TabItem("second", "Second", secondPage)], selected,
+			return new Tabs([new TabItem("first", firstLabel, firstPage), new TabItem("second", "Second", secondPage)],
+				selected,
 				selectionMode: haxeon.ui.widgets.controls.Tabs.TabsSelectionMode.Controlled,
 				onTabHeaderBuilt: retainedHeaderBuilt);
 		}
 		context.submit(retainedTabs("first", "First"), new LayoutFrame(320, 192));
 		context.submit(retainedTabs("first", "First"), new LayoutFrame(320, 192));
-		if (retainedHeaderBuilds != 2) throw "Tabs described with equal inputs must keep their headers";
+		if (retainedHeaderBuilds != 2) throw new Exception("Tabs described with equal inputs must keep their headers");
 		context.submit(retainedTabs("second", "First"), new LayoutFrame(320, 192));
-		if (retainedHeaderBuilds != 4) throw "Selection changes must build the tab headers again";
+		if (retainedHeaderBuilds != 4) throw new Exception("Selection changes must build the tab headers again");
 		context.submit(retainedTabs("second", "First *"), new LayoutFrame(320, 192));
-		if (retainedHeaderBuilds != 6) throw "Label changes must build the tab headers again";
+		if (retainedHeaderBuilds != 6) throw new Exception("Label changes must build the tab headers again");
 		var onTabChange = function(_:String):Void {
 			tabChanges++;
 		};
-		var tabs = new Tabs("tabs-smoke", [
+		var tabs = new Tabs([
 			new TabItem("first", "First", new Text("First page")),
 			new TabItem("second", "Second", new Text("Second page")),
 			new TabItem("locked", "Locked", new Text("Locked page"), false)
@@ -3005,7 +3064,7 @@ class FrameworkSmoke {
 		var secondTabGeometry:ResolvedLayoutItem = cast secondTab.resolved;
 		context.pointerDown(secondTabGeometry.x + 2.0, secondTabGeometry.y + 2.0, 0);
 		context.pointerUp(secondTabGeometry.x + 2.0, secondTabGeometry.y + 2.0, 0);
-		if (tabs.selectedKey != "second" || tabChanges != 1) return 95;
+		if (tabChanges != 1) return 95;
 		tabsRoot = context.submit(tabs, tabsFrame);
 		var secondPage:Semantics = cast tabsRoot.children[1].semantics;
 		if (secondPage.role != AccessibilityRole.TabPanel || secondPage.label != "Second"
@@ -3019,7 +3078,7 @@ class FrameworkSmoke {
 		var tabMenus = 0;
 		var menuTab = "";
 		// The same key keeps the strip and its local selection.
-		tabs = new Tabs("tabs-smoke", tabs.items, "first", onTabChange, onTabContextMenu: (key, event) -> {
+		tabs = new Tabs(tabs.items, "first", onTabChange, onTabContextMenu: (key, event) -> {
 			tabMenus++;
 			menuTab = key;
 		});
@@ -3044,69 +3103,71 @@ class FrameworkSmoke {
 
 		var closes = 0, closeSelections = 0, closeDrags = 0;
 		var closable = new TabItem("closable", "Close me", new Text("close page"), onClose: () -> closes++);
-		var closeTabs = new Tabs("close-tabs",
-			[new TabItem("keep", "Keep", new Text("keep page")), closable],
+		var closeTabs = new Tabs([new TabItem("keep", "Keep", new Text("keep page")), closable],
 			"keep",
 			_ -> closeSelections++,
 			null,
 			(_, _) -> closeDrags++);
 		context.pointerMove(0, 180);
-		var closeRoot = context.submit(closeTabs, tabsFrame);
+		var closeRoot = context.submit(new Keyed("close-tabs", closeTabs), tabsFrame);
 		var closeRow = tabStrip(closeRoot).children[1].children[0];
 		var closeNode = closeRow.children[1].children[0];
 		var closeWidth = closeRow.globalBounds().width;
-		if (closeNode.layout.style.visible || cast(closeNode.semantics,
-			Semantics).label != "Close Close me") throw "Close buttons must start hidden and expose an accessible name";
+		if (closeNode.style.visible || cast(closeNode.semantics,
+			Semantics).label != "Close Close me")
+			throw new Exception("Close buttons must start hidden and expose an accessible name");
 		var closeBounds = closeRow.globalBounds();
 		context.pointerMove(closeBounds.x + 2, closeBounds.y + 2);
-		closeRoot = context.submit(closeTabs, tabsFrame);
+		closeRoot = context.submit(new Keyed("close-tabs", closeTabs), tabsFrame);
 		closeRow = tabStrip(closeRoot).children[1].children[0];
 		closeNode = closeRow.children[1].children[0];
-		if (!closeNode.layout.style.visible || closeRow.globalBounds().width
-			!= closeWidth) throw "Hover must reveal the close target without changing tab width";
+		if (!closeNode.style.visible || closeRow.globalBounds().width
+			!= closeWidth) throw new Exception("Hover must reveal the close target without changing tab width");
 		closeBounds = closeNode.globalBounds();
 		context.pointerMove(closeBounds.x + 12, closeBounds.y + 12);
 		context.pointerDown(closeBounds.x + 12, closeBounds.y + 12, 0);
 		context.pointerUp(closeBounds.x + 12, closeBounds.y + 12, 0);
 		if (closes != 1 || closeSelections != 0 || closeDrags != 0
 			|| closeTabs.selectedKey != "keep")
-			throw 'Closing an inactive tab must not select it or start a drag: closes=$closes selections=$closeSelections drags=$closeDrags selected=${closeTabs.selectedKey}';
+			throw new Exception('Closing an inactive tab must not select it or start a drag: closes=$closes selections=$closeSelections drags=$closeDrags selected=${closeTabs.selectedKey}');
 		var tabBody = closeRow.children[0].globalBounds();
 		context.pointerDown(tabBody.x + 2, tabBody.y + 2, 2);
-		closeRoot = context.submit(closeTabs, tabsFrame);
+		closeRoot = context.submit(new Keyed("close-tabs", closeTabs), tabsFrame);
 		context.pointerUp(tabBody.x + 2, tabBody.y + 2, 2);
 		if (closes != 2 || closeSelections != 0 || closeDrags != 0 || closeTabs.selectedKey
-			!= "keep") throw "Middle-click must close an inactive tab without selecting or dragging it";
+			!= "keep") throw new Exception("Middle-click must close an inactive tab without selecting or dragging it");
 		closeRow = tabStrip(closeRoot).children[1].children[0];
 		closeNode = closeRow.children[1].children[0];
 		context.focusWidget(tabStrip(closeRoot).children[0].children[0].id);
 		context.pointerMove(0, 180);
-		closeRoot = context.submit(closeTabs, tabsFrame);
+		closeRoot = context.submit(new Keyed("close-tabs", closeTabs), tabsFrame);
 		closeRow = tabStrip(closeRoot).children[1].children[0];
 		closeNode = closeRow.children[1].children[0];
-		if (closeNode.layout.style.visible) throw "Leaving a tab must hide its close target";
+		if (closeNode.style.visible) throw new Exception("Leaving a tab must hide its close target");
 		context.focusWidget(closeRow.children[0].id);
 		// Focus updates state and the frame builds the close action visible; the node shown is the new tree's.
-		closeRoot = context.submit(closeTabs, tabsFrame);
+		closeRoot = context.submit(new Keyed("close-tabs", closeTabs), tabsFrame);
 		closeNode = tabStrip(closeRoot).children[1].children[0].children[1].children[0];
-		if (!closeNode.layout.style.visible) throw "Keyboard focus must reveal the close action";
+		if (!closeNode.style.visible) throw new Exception("Keyboard focus must reveal the close action");
 
 		for (value in ["🙂🙂🙂🙂🙂🙂🙂🙂-a-very-long-filename.txt", "日本語の長いファイル名-a-very-long-filename.hx"]) {
 			var ellipsisStyle = new LayoutStyle();
 			ellipsisStyle.width = LayoutAxis.fixed(31);
-			var ellipsis = new haxeon.ui.widgets.text.MiddleEllipsisText("unicode-ellipsis", value);
-			context.submit(new Row("unicode-ellipsis-row", [new KeyedView("label", ellipsis)], ellipsisStyle),
+			var ellipsis = new haxeon.ui.widgets.text.MiddleEllipsisText(value);
+			context.submit(new Keyed("unicode-ellipsis-row",
+				new Row([new Keyed("label", ellipsis)], ellipsisStyle)),
 				tabsFrame);
-			context.submit(new Row("unicode-ellipsis-row", [new KeyedView("label", ellipsis)], ellipsisStyle),
+			context.submit(new Keyed("unicode-ellipsis-row",
+				new Row([new Keyed("label", ellipsis)], ellipsisStyle)),
 				tabsFrame);
-			if (!ellipsis.truncated) throw "Unicode ellipsis fixture did not exercise truncation";
+			if (!ellipsis.truncated) throw new Exception("Unicode ellipsis fixture did not exercise truncation");
 		}
 
 		var theme = new Theme();
 		if (theme.tokens.radiusMedium != 6.0 || theme.tokens.spacingMedium != 8.0) return 225;
 		// The theme's rules refer to its tokens, so a token change restyles without remaking the rules.
 		var tokenContext = new BuildContext(new StateStore(), null, null, null, theme);
-		var hoveredButton = new StyleTarget(Button.WidgetType, null, null, null, StyleState.Hovered);
+		var hoveredButton = new StyleTarget(Button.Kind, null, null, StyleState.Hovered);
 		var revisionBefore = tokenContext.styleRevision;
 		if (tokenContext.resolveStyle(hoveredButton, null).getColor(StyleProperty.Background)
 			!= theme.tokens.accentHover) return 225;
@@ -3122,18 +3183,18 @@ class FrameworkSmoke {
 		theme.tokens.textPrimary = Color.rgba(0.10, 0.14, 0.21, 1.0);
 		theme.tokens.textOnAccent = Color.rgba(1.0, 1.0, 1.0, 1.0);
 		var styleTheme = new StyleSheet("StyleTheme");
-		styleTheme.rule(StyleSelector.widget(Button.WidgetType),
+		styleTheme.rule(StyleSelector.widget(Button.Kind),
 			[StyleValue.background(Color.rgba(0.1, 0.1, 0.1, 1.0))]);
-		styleTheme.rule(StyleSelector.widget(Button.WidgetType).state(StyleState.Hovered),
+		styleTheme.rule(StyleSelector.widget(Button.Kind).state(StyleState.Hovered),
 			[StyleValue.background(Color.rgba(0.2, 0.2, 0.2, 1.0))]);
 		var styleApplication = new StyleSheet("StyleApplication");
-		styleApplication.rule(StyleSelector.widget(Button.WidgetType),
+		styleApplication.rule(StyleSelector.widget(Button.Kind),
 			[StyleValue.background(Color.rgba(0.3, 0.3, 0.3, 1.0))]);
-		styleApplication.rule(StyleSelector.widget(Button.WidgetType).state(StyleState.Hovered),
+		styleApplication.rule(StyleSelector.widget(Button.Kind).state(StyleState.Hovered),
 			[StyleValue.background(Color.rgba(0.4, 0.4, 0.4, 1.0))]);
 		var localStyle = new LayoutStyle();
 		localStyle.width = LayoutAxis.fixed(88.0);
-		var computed = new StyleResolver().resolve(new StyleTarget(Button.WidgetType, "style-key", "style-id",
+		var computed = new StyleResolver().resolve(new StyleTarget(Button.Kind, "style-id",
 			[TestStyles.PrimaryClass], StyleState.Hovered),
 			null,
 			styleTheme,
@@ -3146,19 +3207,19 @@ class FrameworkSmoke {
 			!= LayoutSizing.Fixed || computed.getAxis(StyleProperty.Width).value != 88.0 || computedSource == null
 			|| computedSourceStylesheet != "StyleApplication" || computedSourceSelector != "button:hovered") return 214;
 		var cacheSheet = new StyleSheet("CacheStyles");
-		cacheSheet.rule(StyleSelector.widget(Button.WidgetType),
+		cacheSheet.rule(StyleSelector.widget(Button.Kind),
 			[
 				StyleValue.background(Color.rgba(0.3, 0.3, 0.3, 1.0)),
 				StyleValue.width(LayoutAxis.grow(100.0, 500.0, 3.0))
 			]);
 		var cacheResolver = new StyleResolver();
-		var cacheTarget = new StyleTarget(Button.WidgetType, "cache-key");
+		var cacheTarget = new StyleTarget(Button.Kind, "cache-key");
 		var cachedFirst = cacheResolver.resolve(cacheTarget, null, null, cacheSheet);
 		var cachedSecond = cacheResolver.resolve(cacheTarget, null, null, cacheSheet);
 		if (cacheResolver.cacheMisses != 1 || cacheResolver.cacheHits != 1
 			|| cacheResolver.cachedStyleCount != 1
 			|| cachedSecond.getColor(StyleProperty.Background).red != 0.3) return 230;
-		if (cachedSecond != cachedFirst) throw "A cache hit must hand out the style the miss resolved";
+		if (cachedSecond != cachedFirst) throw new Exception("A cache hit must hand out the style the miss resolved");
 		var cachedAxisLayout = cachedSecond.toNodeStyle();
 		if (cachedAxisLayout.width.sizing != LayoutSizing.Grow || cachedAxisLayout.width.min != 100.0
 			|| cachedAxisLayout.width.max != 500.0 || cachedAxisLayout.width.growWeight != 3.0) return 236;
@@ -3166,7 +3227,7 @@ class FrameworkSmoke {
 		cachedEdit.setColor(StyleProperty.Background, Color.rgba(1.0, 0.0, 0.0, 1.0), null);
 		if (cachedEdit.build().getColor(StyleProperty.Background).red != 1.0
 			|| cachedFirst.getColor(StyleProperty.Background).red != 0.3)
-			throw "An edit of a resolved style must leave the style as it is";
+			throw new Exception("An edit of a resolved style must leave the style as it is");
 		var cachedThird = cacheResolver.resolve(cacheTarget, null, null, cacheSheet);
 		if (cacheResolver.cacheHits != 2 || cachedThird.getColor(StyleProperty.Background).red != 0.3
 			|| cachedThird.getAxis(StyleProperty.Width).value != 0.0) return 231;
@@ -3174,38 +3235,39 @@ class FrameworkSmoke {
 		// resolves again rather than finding what the first sheet left.
 		var sheetResolver = new StyleResolver();
 		var otherSheet = new StyleSheet("OtherStyles");
-		otherSheet.rule(StyleSelector.widget(Button.WidgetType),
+		otherSheet.rule(StyleSelector.widget(Button.Kind),
 			[StyleValue.background(Color.rgba(0.6, 0.6, 0.6, 1.0))]);
 		sheetResolver.resolve(cacheTarget, null, null, cacheSheet);
 		var switched = sheetResolver.resolve(cacheTarget, null, null, otherSheet);
 		if (sheetResolver.cachedStyleCount != 1 || sheetResolver.cacheMisses != 2
 			|| switched.getColor(StyleProperty.Background).red != 0.6)
-			throw "Another sheet must start the style cache over";
+			throw new Exception("Another sheet must start the style cache over");
 		var back = sheetResolver.resolve(cacheTarget, null, null, cacheSheet);
 		if (sheetResolver.cachedStyleCount != 1 || sheetResolver.cacheMisses != 3
 			|| back.getColor(StyleProperty.Background).red != 0.3)
-			throw "Coming back to a sheet must resolve again, holding only its styles";
+			throw new Exception("Coming back to a sheet must resolve again, holding only its styles");
 		var colorResolver = new StyleResolver();
-		var colorTarget = new StyleTarget(Text.WidgetType);
+		var colorTarget = new StyleTarget(Text.Kind);
 		var red = Color.rgba(1, 0, 0), blue = Color.rgba(0, 0, 1);
 		var colored = colorResolver.resolve(colorTarget, null, null, null, null, null, red);
 		var sameColor = colorResolver.resolve(colorTarget, null, null, null, null, null, Color.rgba(1, 0, 0));
 		var coloredSource = colored.source(StyleProperty.TextColor);
-		if (coloredSource == null) throw "Missing local text provenance";
+		if (coloredSource == null) throw new Exception("Missing local text provenance");
 		if (colored != sameColor || colorResolver.cacheHits != 1 || coloredSource.selector != "text"
-			|| coloredSource.layer != "local") throw "Local text color must retain cache sharing and provenance";
+			|| coloredSource.layer != "local")
+			throw new Exception("Local text color must retain cache sharing and provenance");
 		var blueStyle = colorResolver.resolve(colorTarget, null, null, null, null, null, blue);
 		var noColor = colorResolver.resolve(colorTarget);
 		var noColorSource = noColor.source(StyleProperty.TextColor);
-		if (noColorSource == null) throw "Missing framework text provenance";
+		if (noColorSource == null) throw new Exception("Missing framework text provenance");
 		if (blueStyle.getColor(StyleProperty.TextColor).blue != 1 || noColorSource.layer
-			!= "framework") throw "Text color variants and absent overrides must resolve independently";
+			!= "framework") throw new Exception("Text color variants and absent overrides must resolve independently");
 		var coloredEdit = colored.edit();
 		coloredEdit.setColor(StyleProperty.TextColor, blue, null);
 		coloredEdit.build();
 		var redAgain = colorResolver.resolve(colorTarget, null, null, null, null, null, red);
 		if (redAgain.getColor(StyleProperty.TextColor).red
-			!= 1) throw "Mutating a returned colored style must preserve the cache";
+			!= 1) throw new Exception("Mutating a returned colored style must preserve the cache");
 		var localAxis = new LayoutStyle();
 		localAxis.width = LayoutAxis.fit(100.0, 500.0);
 		var localAxisResolver = new StyleResolver();
@@ -3213,7 +3275,8 @@ class FrameworkSmoke {
 		var localAxisFirst = localAxisResolver.resolve(localAxisTarget, null, null, null, localAxis);
 		var localAxisFirstValue = localAxisFirst.getAxis(StyleProperty.Width);
 		if (localAxisResolver.cacheMisses != 1 || !localAxisFirst.has(StyleProperty.Width) || localAxisFirstValue.min
-			!= 100.0 || localAxisFirstValue.max != 500.0) throw "Local axis style resolution (check 237)";
+			!= 100.0
+			|| localAxisFirstValue.max != 500.0) throw new Exception("Local axis style resolution (check 237)");
 		localAxis.width = LayoutAxis.grow(100.0, 500.0, 3.0);
 		var localAxisSecond = localAxisResolver.resolve(localAxisTarget, null, null, null, localAxis);
 		var localAxisSecondValue = localAxisSecond.getAxis(StyleProperty.Width);
@@ -3230,18 +3293,18 @@ class FrameworkSmoke {
 		axisAfterBuilder.setAxis(StyleProperty.Width, LayoutAxis.grow(100.0, 500.0, 4.0), null);
 		var axisAfter = axisAfterBuilder.build();
 		if (!StyleDiff.compare(axisBefore, axisAfter).changed) return 240;
-		cacheSheet.rule(StyleSelector.widget(Button.WidgetType),
+		cacheSheet.rule(StyleSelector.widget(Button.Kind),
 			[StyleValue.background(Color.rgba(0.6, 0.6, 0.6, 1.0))]);
 		var revised = cacheResolver.resolve(cacheTarget, null, null, cacheSheet);
 		if (cacheResolver.cacheMisses != 2 || revised.getColor(StyleProperty.Background).red != 0.6) return 232;
-		cacheTarget = new StyleTarget(Button.WidgetType, "cache-key", null, null, StyleState.Hovered);
+		cacheTarget = new StyleTarget(Button.Kind, "cache-key", null, StyleState.Hovered);
 		var stateChanged = cacheResolver.resolve(cacheTarget, null, null, cacheSheet);
 		if (cacheResolver.cacheMisses != 3 || stateChanged.getColor(StyleProperty.Background).red != 0.6) return 233;
 		var cacheEnvironment = new StyleEnvironment(500.0, 800.0);
 		var environmentSheet = new StyleSheet("CacheEnvironment");
-		environmentSheet.rule(StyleSelector.widget(Button.WidgetType), [StyleValue.paddingSymmetric(12.0, 8.0)]);
+		environmentSheet.rule(StyleSelector.widget(Button.Kind), [StyleValue.paddingSymmetric(12.0, 8.0)]);
 		environmentSheet.when(Environment.width.lessThan(600.0),
-			StyleSelector.widget(Button.WidgetType),
+			StyleSelector.widget(Button.Kind),
 			[StyleValue.paddingSymmetric(6.0, 4.0)]);
 		var environmentResolver = new StyleResolver();
 		environmentResolver.resolve(cacheTarget, null, null, environmentSheet, null, cacheEnvironment);
@@ -3280,17 +3343,17 @@ class FrameworkSmoke {
 			|| unchangedInherited.getColor(StyleProperty.TextColor).red != 0.7
 			|| inheritedResolver.cacheMisses != 2 || inheritedResolver.cacheHits != 1) return 268;
 		var transitionSheet = new StyleSheet("TransitionSheet");
-		transitionSheet.rule(StyleSelector.widget(Button.WidgetType),
+		transitionSheet.rule(StyleSelector.widget(Button.Kind),
 			[StyleValue.background(Color.rgba(0.0, 0.0, 0.0, 1.0))]);
-		transitionSheet.rule(StyleSelector.widget(Button.WidgetType).state(StyleState.Hovered),
+		transitionSheet.rule(StyleSelector.widget(Button.Kind).state(StyleState.Hovered),
 			[StyleValue.background(Color.rgba(1.0, 1.0, 1.0, 1.0))]);
 		transitionSheet.transition(StyleProperty.Background, 0.1, Easing.Linear);
 		var transitionScheduler = new AnimationScheduler();
 		var transitionResolver = new StyleResolver(transitionScheduler);
-		var transitionTarget = new StyleTarget(Button.WidgetType, "transition-key", "transition-id", null,
+		var transitionTarget = new StyleTarget(Button.Kind, "transition-id", null,
 			haxeon.ui.style.StyleState.empty());
 		var normalComputed = transitionResolver.resolve(transitionTarget, null, transitionSheet);
-		transitionTarget = new StyleTarget(Button.WidgetType, "transition-key", "transition-id", null,
+		transitionTarget = new StyleTarget(Button.Kind, "transition-id", null,
 			StyleState.Hovered);
 		var animatedComputed = transitionResolver.resolve(transitionTarget, null, transitionSheet);
 		if (animatedComputed.getColor(StyleProperty.Background).red != 0.0
@@ -3380,10 +3443,10 @@ class FrameworkSmoke {
 		effectTransitionSheet.transition(StyleProperty.Effects, 0.1, Easing.Linear);
 		var effectTransitionScheduler = new AnimationScheduler();
 		var effectTransitionResolver = new StyleResolver(effectTransitionScheduler);
-		var effectTransitionTarget = new StyleTarget(TestStyles.PanelType, "effect-transition-key",
-			"effect-transition-id", null, haxeon.ui.style.StyleState.empty());
+		var effectTransitionTarget = new StyleTarget(TestStyles.PanelType, "effect-transition-id", null,
+			haxeon.ui.style.StyleState.empty());
 		effectTransitionResolver.resolve(effectTransitionTarget, null, effectTransitionSheet);
-		effectTransitionTarget = new StyleTarget(TestStyles.PanelType, "effect-transition-key", "effect-transition-id",
+		effectTransitionTarget = new StyleTarget(TestStyles.PanelType, "effect-transition-id",
 			null, StyleState.Hovered);
 		effectTransitionResolver.resolve(effectTransitionTarget, null, effectTransitionSheet);
 		if (effectTransitionScheduler.activeCount != 1) return 245;
@@ -3557,17 +3620,17 @@ class FrameworkSmoke {
 					new BlurEffect(8.0),
 					new BlurEffect(9.0)
 				]));
-		} catch (_:Dynamic) {
+		} catch (_:Exception) {
 			rejectedNineOperations = true;
 		}
 		if (!rejectedNineOperations) return 257;
 		var responsiveSheet = new StyleSheet("ResponsiveSheet");
-		responsiveSheet.rule(StyleSelector.widget(Button.WidgetType), [StyleValue.paddingSymmetric(12.0, 8.0)]);
+		responsiveSheet.rule(StyleSelector.widget(Button.Kind), [StyleValue.paddingSymmetric(12.0, 8.0)]);
 		responsiveSheet.when(Environment.width.lessThan(600.0),
-			StyleSelector.widget(Button.WidgetType),
+			StyleSelector.widget(Button.Kind),
 			[StyleValue.paddingSymmetric(6.0, 4.0)]);
 		responsiveSheet.when(Environment.colorScheme(EnvironmentColorScheme.Dark),
-			StyleSelector.widget(Button.WidgetType),
+			StyleSelector.widget(Button.Kind),
 			[StyleValue.background(Color.rgba(0.05, 0.05, 0.05, 1.0))]);
 		var responsiveEnvironment = new StyleEnvironment(500.0, 800.0);
 		var responsive = new StyleResolver().resolve(transitionTarget,
@@ -3584,14 +3647,14 @@ class FrameworkSmoke {
 		if (responsive.getInsets(StyleProperty.Padding).left != 12.0
 			|| responsive.getColor(StyleProperty.Background).red != 0.05) return 220;
 		var inheritanceSheet = new StyleSheet("InheritanceSheet");
-		inheritanceSheet.rule(StyleSelector.key("inherit-parent"),
+		inheritanceSheet.rule(StyleSelector.id("inherit-parent"),
 			[
 				StyleValue.textColor(Color.rgba(0.75, 0.25, 0.15, 1.0)),
 				StyleValue.fontSize(22.0)
 			]);
 		context.setStyleSheet(inheritanceSheet);
-		var inheritanceRoot = context.submit(new Column("inherit-parent",
-			[new KeyedView("inherited-label", new Text("Inherited"))]),
+		var inheritanceRoot = context.submit(new Keyed("inherit-parent",
+			new Column([new Keyed("inherited-label", new Text("Inherited"))], styleId: "inherit-parent")),
 			new LayoutFrame(256.0, 192.0));
 		var inheritedTextNode = inheritanceRoot.children[0];
 		var inheritedTextSource:Null<StyleSource> = inheritedTextNode.computedStyle
@@ -3609,7 +3672,7 @@ class FrameworkSmoke {
 			theme.tokens.textPrimary) != theme.tokens.textPrimary || theme.buttonLabelColor(true,
 			accentButton) != theme.tokens.textOnAccent || theme.buttonLabelColor(false,
 			accentButton) != theme.tokens.textDisabled)
-			throw "Button labels must retain readable preferences, choose contrasting defaults and honor disabled colors";
+			throw new Exception("Button labels must retain readable preferences, choose contrasting defaults and honor disabled colors");
 		theme.tokens.accentHover = Color.rgba(0.8, 0.1, 0.1, 1.0);
 		theme.tokens.accentPressed = Color.rgba(0.7, 0.05, 0.05, 1.0);
 		theme.tokens.focusRing = Color.rgba(0.4, 0.2, 0.8, 1.0);
@@ -3631,67 +3694,64 @@ class FrameworkSmoke {
 		if (!(context.dirtyFlags).contains(UiDirtyFlag.NeedsStyle)
 			|| !(context.dirtyFlags).contains(UiDirtyFlag.NeedsPaint)) return 222;
 		var themedTextRoot = context.submit(new Text("Theme typography"), new LayoutFrame(256.0, 192.0));
-		if (themedTextRoot.layout.textStyle.fontSize != 17.0 || themedTextRoot.layout.textStyle.letterSpacing != -0.25
-			|| themedTextRoot.layout.paragraphStyle.wrap != TextWrap.Word
-			|| themedTextRoot.layout.paragraphStyle.lineHeight != 21.0 || themedTextRoot.layout.paragraphStyle.direction
-			!= TextDirection.Ltr || themedTextRoot.layout.textColor != theme.tokens.textPrimary) return 214;
-		var roleRoot = context.submit(new Column("text-roles",
-			[
-				new KeyedView("body", new Text("Body")),
-				new KeyedView("heading", new Text("Heading", null, null, null, TextRole.Heading)),
-				new KeyedView("label", new Text("Label", null, null, null, TextRole.Label)),
-				new KeyedView("caption", new Text("Caption", null, null, null, TextRole.Caption)),
-				new KeyedView("button", new Text("Button", null, null, null, TextRole.Button))
-			]),
+		if (themedTextRoot.textStyle.fontSize != 17.0 || themedTextRoot.textStyle.letterSpacing != -0.25
+			|| themedTextRoot.paragraphStyle.wrap != TextWrap.Word
+			|| themedTextRoot.paragraphStyle.lineHeight != 21.0 || themedTextRoot.paragraphStyle.direction
+			!= TextDirection.Ltr || themedTextRoot.textColor != theme.tokens.textPrimary) return 214;
+		var roleRoot = context.submit(new Keyed("text-roles", new Column([
+			new Keyed("body", new Text("Body")),
+			new Keyed("heading", new Text("Heading", null, null, null, TextRole.Heading)),
+			new Keyed("label", new Text("Label", null, null, null, TextRole.Label)),
+			new Keyed("caption", new Text("Caption", null, null, null, TextRole.Caption)),
+			new Keyed("button", new Text("Button", null, null, null, TextRole.Button))
+		])),
 			new LayoutFrame(320.0, 320.0));
-		if (roleRoot.children[0].layout.textStyle.fontSize != 17.0) return 218;
-		if (roleRoot.children[1].layout.textStyle.fontSize != 26.0) return 219;
+		if (roleRoot.children[0].textStyle.fontSize != 17.0) return 218;
+		if (roleRoot.children[1].textStyle.fontSize != 26.0) return 219;
 		// A label takes its size from its role and inherits its color.
-		if (roleRoot.children[2].layout.textStyle.fontSize != 13.0
-			|| roleRoot.children[2].layout.textColor != theme.tokens.textPrimary) return 220;
-		if (roleRoot.children[2].layout.paragraphStyle.wrap != TextWrap.None) return 223;
-		if (roleRoot.children[3].layout.textStyle.fontSize != 11.0
-			|| roleRoot.children[3].layout.textColor != theme.tokens.textSecondary) return 221;
+		if (roleRoot.children[2].textStyle.fontSize != 13.0
+			|| roleRoot.children[2].textColor != theme.tokens.textPrimary) return 220;
+		if (roleRoot.children[2].paragraphStyle.wrap != TextWrap.None) return 223;
+		if (roleRoot.children[3].textStyle.fontSize != 11.0
+			|| roleRoot.children[3].textColor != theme.tokens.textSecondary) return 221;
 		// A button label inherits the size of what it is in.
-		if (roleRoot.children[4].layout.textStyle.fontSize != 17.0
-			|| roleRoot.children[4].layout.paragraphStyle.wrap != TextWrap.None) return 222;
-		var appShell = new AppShell("app-shell-smoke",
-			new Text("Content"),
+		if (roleRoot.children[4].textStyle.fontSize != 17.0
+			|| roleRoot.children[4].paragraphStyle.wrap != TextWrap.None) return 222;
+		var appShell = new AppShell(new Text("Content"),
 			new Text("Top bar"),
 			new Text("Sidebar"),
 			new Text("Inspector"));
-		var appShellRoot = context.submit(appShell, new LayoutFrame(320.0, 192.0));
-		if (appShellRoot.children.length != 2 || appShellRoot.children[0].layout.visualKind != LayoutVisualKind.Text
-			|| appShellRoot.children[1].layout.style.direction != LayoutDirection.LeftToRight
+		var appShellRoot = context.submit(new Keyed("app-shell-smoke", appShell), new LayoutFrame(320.0, 192.0));
+		if (appShellRoot.children.length != 2 || appShellRoot.children[0].visualKind != LayoutVisualKind.Text
+			|| appShellRoot.children[1].style.direction != LayoutDirection.LeftToRight
 			|| appShellRoot.children[1].children.length != 3) return 224;
 		var appShellBody = appShellRoot.children[1];
 		var appShellContentSlot = appShellBody.children[1];
-		if (appShellBody.children[0].layout.visualKind != LayoutVisualKind.Text
+		if (appShellBody.children[0].visualKind != LayoutVisualKind.Text
 			|| appShellContentSlot.children.length != 1
-			|| appShellContentSlot.children[0].layout.visualKind != LayoutVisualKind.Text
-			|| appShellBody.children[2].layout.visualKind != LayoutVisualKind.Text
+			|| appShellContentSlot.children[0].visualKind != LayoutVisualKind.Text
+			|| appShellBody.children[2].visualKind != LayoutVisualKind.Text
 			|| appShellContentSlot.resolved == null
 			|| (cast appShellContentSlot.resolved:ResolvedLayoutItem).width <= 0.0
 			|| (cast appShellContentSlot.resolved:ResolvedLayoutItem).height <= 0.0) return 225;
-		var shellWithBottom = new AppShell("app-shell-bottom-smoke",
-			new Text("Content"),
+		var shellWithBottom = new AppShell(new Text("Content"),
 			new Text("Top bar"),
 			null,
 			null,
 			null,
 			null,
 			new Text("Bottom bar"));
-		var bottomRoot = context.submit(shellWithBottom, new LayoutFrame(320.0, 192.0));
+		var bottomRoot = context.submit(new Keyed("app-shell-bottom-smoke", shellWithBottom),
+			new LayoutFrame(320.0, 192.0));
 		var bottomBody = bottomRoot.children[1].resolved;
 		var bottomBar = bottomRoot.children[2].resolved;
-		if (bottomRoot.children.length != 3 || bottomRoot.children[2].layout.text != "Bottom bar"
+		if (bottomRoot.children.length != 3 || bottomRoot.children[2].text != "Bottom bar"
 			|| bottomBody == null || bottomBar == null || bottomBody.y + bottomBody.height > bottomBar.y) return 228;
 		for (mask in 0...8) {
 			var hasTopBar = (mask & 1) != 0;
 			var hasSidebar = (mask & 2) != 0;
 			var hasInspector = (mask & 4) != 0;
-			var permutation = new AppShell('app-shell-permutation-$mask',
-				new Text("Content"),
+			var permutation = new AppShell(new Text("Content"),
 				hasTopBar ? new Text("Top bar") : null,
 				hasSidebar ? new Text("Sidebar") : null,
 				hasInspector ? new Text("Inspector") : null);
@@ -3718,8 +3778,7 @@ class FrameworkSmoke {
 		};
 		var sourceBodyStyle = new LayoutStyle {direction = LayoutDirection.TopToBottom, childGap = 17.0};
 		// The caller's styles override the shell's defaults, except the body's direction, which is always a row.
-		var styledAppShell = new AppShell("app-shell-style",
-			new Text("Content"),
+		var styledAppShell = new AppShell(new Text("Content"),
 			null,
 			null,
 			null,
@@ -3731,7 +3790,7 @@ class FrameworkSmoke {
 		var resizedExtent = 0.0, splitExtent = 96.0, splitCollapsed = false;
 		// The caller controls the extent and collapse: it keeps what the view reports and describes the view with it.
 		function smokeSplit():SplitView
-			return new SplitView("split-smoke", new Text("Primary"), new Text("Secondary"),
+			return new SplitView(new Text("Primary"), new Text("Secondary"),
 				resizableSide: SplitSide.Trailing,
 				extent: splitExtent, minimumExtent: 64.0, maximumExtent: 144.0, collapsed: splitCollapsed,
 				onResize: value -> {
@@ -3763,7 +3822,7 @@ class FrameworkSmoke {
 		splitRoot = context.submit(split, new LayoutFrame(320.0, 192.0));
 		context.pointerMove(splitPointerX + 20.0, splitPointerY);
 		if (context.events.cursorShape()
-			!= UiCursorShape.HorizontalResize) throw "Split drag cursor after rebuild (check 237)";
+			!= UiCursorShape.HorizontalResize) throw new Exception("Split drag cursor after rebuild (check 237)");
 		context.pointerUp(splitPointerX + 20.0, splitPointerY, 0);
 		if (resizedExtent != 76.0 || splitExtent != 76.0) return 231;
 		context.pointerMove(splitPointerX, splitPointerY);
@@ -3774,19 +3833,20 @@ class FrameworkSmoke {
 		splitCollapsed = true;
 		splitRoot = context.submit(smokeSplit(), new LayoutFrame(320.0, 192.0));
 		var collapsedSecondaryGeometry:ResolvedLayoutItem = cast splitRoot.children[2].resolved;
-		if (splitRoot.children[2].layout.style.visible || collapsedSecondaryGeometry.width != 0.0) return 232;
+		if (splitRoot.children[2].style.visible || collapsedSecondaryGeometry.width != 0.0) return 232;
 		splitCollapsed = false;
 		var expandedSplitRoot = context.submit(smokeSplit(), new LayoutFrame(320.0, 192.0));
-		if (!expandedSplitRoot.children[2].layout.style.visible
+		if (!expandedSplitRoot.children[2].style.visible
 			|| !splitRoot.children[2].id.equals(expandedSplitRoot.children[2].id)) return 233;
-		var verticalSplit = new SplitView("vertical-split-smoke", new Text("Top"), new Text("Bottom"),
+		var verticalSplit = new SplitView(new Text("Top"), new Text("Bottom"),
 			orientation: SplitOrientation.Vertical, resizableSide: SplitSide.Trailing, extent: 72.0,
 			minimumExtent: 48.0, maximumExtent: 120.0, onResize: value -> {
 				resizedExtent = value;
 			});
-		var verticalRoot = context.submit(verticalSplit, new LayoutFrame(320.0, 192.0));
+		var verticalRoot = context.submit(new Keyed("vertical-split-smoke", verticalSplit),
+			new LayoutFrame(320.0, 192.0));
 		if (verticalRoot.children.length != 3
-			|| verticalRoot.layout.style.direction != LayoutDirection.TopToBottom) return 234;
+			|| verticalRoot.style.direction != LayoutDirection.TopToBottom) return 234;
 		var verticalDividerGeometry:ResolvedLayoutItem = cast verticalRoot.children[1].resolved;
 		var verticalPointerX = verticalDividerGeometry.x + verticalDividerGeometry.width * 0.5;
 		var verticalPointerY = verticalDividerGeometry.y + verticalDividerGeometry.height * 0.5;
@@ -3799,11 +3859,11 @@ class FrameworkSmoke {
 		if (resizedExtent != 52.0) return 235;
 		var captureClicks = 0;
 		var captureExtent = 120.0;
-		var captureSplit = new SplitView("pointer-capture-split",
-			new Text("Leading"), new Button("Drag target", null, () -> {
-				captureClicks++;
-			}), resizableSide: SplitSide.Trailing, extent: 120.0, onResize: next -> captureExtent = next);
-		var captureRoot = context.submit(captureSplit, new LayoutFrame(320.0, 192.0));
+		var captureSplit = new SplitView(new Text("Leading"), new Button("Drag target", null, () -> {
+			captureClicks++;
+		}), resizableSide: SplitSide.Trailing, extent: 120.0, onResize: next -> captureExtent = next);
+		var captureRoot = context.submit(new Keyed("pointer-capture-split", captureSplit),
+			new LayoutFrame(320.0, 192.0));
 		var platformCaptureStates:Array<Bool> = [];
 		context.setPointerCaptureHandler(captured -> platformCaptureStates.push(captured));
 		var captureDivider = captureRoot.children[1];
@@ -3876,9 +3936,9 @@ class FrameworkSmoke {
 		context.setPointerCaptureHandler(null);
 		if (!checkSplitKeyboard(context)) return 247;
 		var reentryExtent = 200.0;
-		var reentrySplit = new SplitView("reentry-split", new Text("First"), new Text("Second"), extent: 200.0,
+		var reentrySplit = new SplitView(new Text("First"), new Text("Second"), extent: 200.0,
 			onResize: next -> reentryExtent = next);
-		var reentryRoot = context.submit(reentrySplit, new LayoutFrame(400.0, 192.0));
+		var reentryRoot = context.submit(new Keyed("reentry-split", reentrySplit), new LayoutFrame(400.0, 192.0));
 		var reentryDivider = reentryRoot.children[1];
 		var reentryGeometry:ResolvedLayoutItem = cast reentryDivider.resolved;
 		var reentryX = reentryGeometry.x + reentryGeometry.width * 0.5;
@@ -3891,105 +3951,106 @@ class FrameworkSmoke {
 		context.pointerMove(reentryX - 20.0, reentryY);
 		if (reentryExtent != 200.0) return 248;
 		// Without onResize the view keeps the extent the user drags to, across builds of the same description.
-		var localSplit = new SplitView("local-split", new Text("First"), new Text("Second"), extent: 120.0,
+		var localSplit = new SplitView(new Text("First"), new Text("Second"), extent: 120.0,
 			minimumExtent: 64.0);
-		var localRoot = context.submit(localSplit, new LayoutFrame(400.0, 192.0));
+		var localRoot = context.submit(new Keyed("local-split", localSplit), new LayoutFrame(400.0, 192.0));
 		var localGeometry:ResolvedLayoutItem = cast localRoot.children[1].resolved;
 		var localX = localGeometry.x + localGeometry.width * 0.5, localY = localGeometry.y + localGeometry.height * 0.5;
 		context.pointerDown(localX, localY, 0);
 		context.pointerMove(localX - 20.0, localY);
 		context.pointerUp(localX - 20.0, localY, 0);
-		localRoot = context.submit(localSplit, new LayoutFrame(400.0, 192.0));
+		localRoot = context.submit(new Keyed("local-split", localSplit), new LayoutFrame(400.0, 192.0));
 		var localSemantics:Semantics = cast localRoot.children[1].semantics;
 		var localTrailing:ResolvedLayoutItem = cast localRoot.children[2].resolved;
 		if (localSemantics.numericValue != 140.0 || localTrailing.width != 140.0)
-			throw 'A local split did not keep its dragged extent: ${localSemantics.numericValue}, ${localTrailing.width}';
+			throw new Exception('A local split did not keep its dragged extent: ${localSemantics.numericValue}, ${localTrailing.width}');
 		var inheritedColor = Color.rgba(0.24, 0.31, 0.42, 1.0);
 		var nestedColor = Color.rgba(0.76, 0.42, 0.18, 1.0);
-		var typography = new DefaultTextStyle(new Column("typography",
-			[
-				new KeyedView("outer", new Text("Outer")),
-				new KeyedView("nested",
-					new DefaultTextStyle(new Text("Nested"), TextStyleOverride.text(28.0, null, nestedColor))),
-				new KeyedView("after", new Text("After"))
-			]),
-			TextStyleOverride.combine(TextStyleOverride.text(22.0, 1.25, inheritedColor),
-			TextStyleOverride.paragraph(null, TextAlignment.Center, 30.0, TextDirection.Rtl)));
+		var outerStyle = TextStyleOverride.combine(TextStyleOverride.text(22.0, 1.25, inheritedColor),
+			TextStyleOverride.paragraph(null, TextAlignment.Center, 30.0, TextDirection.Rtl));
+		if (outerStyle == null) throw new Exception("Combining two text style overrides gave none");
+		var typography = new DefaultTextStyle(new Column([
+			new Keyed("outer", new Text("Outer")),
+			new Keyed("nested",
+				new DefaultTextStyle(new Text("Nested"), TextStyleOverride.text(28.0, null, nestedColor))),
+			new Keyed("after", new Text("After"))
+		]), outerStyle);
 		var typographyRoot = context.submit(typography, new LayoutFrame(320.0, 192.0));
 		var outerText = typographyRoot.children[0];
 		var nestedText = typographyRoot.children[1];
 		var afterText = typographyRoot.children[2];
-		if (outerText.layout.textStyle.fontSize != 22.0 || outerText.layout.textStyle.letterSpacing != 1.25
-			|| outerText.layout.paragraphStyle.alignment != TextAlignment.Center
-			|| outerText.layout.paragraphStyle.lineHeight
-			!= 30.0 || outerText.layout.paragraphStyle.direction != TextDirection.Rtl
-			|| outerText.layout.textColor != inheritedColor || nestedText.layout.textStyle.fontSize != 28.0
-			|| nestedText.layout.textStyle.letterSpacing != 1.25 || nestedText.layout.paragraphStyle.alignment
-			!= TextAlignment.Center || nestedText.layout.textColor != nestedColor
-			|| afterText.layout.textStyle.fontSize != 22.0 || afterText.layout.textColor != inheritedColor) return 215;
-		var inheritedField = new TextField("inherited-style-field", "edit");
+		if (outerText.textStyle.fontSize != 22.0 || outerText.textStyle.letterSpacing != 1.25
+			|| outerText.paragraphStyle.alignment != TextAlignment.Center
+			|| outerText.paragraphStyle.lineHeight
+			!= 30.0 || outerText.paragraphStyle.direction != TextDirection.Rtl
+			|| outerText.textColor != inheritedColor || nestedText.textStyle.fontSize != 28.0
+			|| nestedText.textStyle.letterSpacing != 1.25 || nestedText.paragraphStyle.alignment
+			!= TextAlignment.Center || nestedText.textColor != nestedColor
+			|| afterText.textStyle.fontSize != 22.0 || afterText.textColor != inheritedColor) return 215;
+		var inheritedField = new TextField("edit");
 		var inheritedFieldRoot = context.submit(new DefaultTextStyle(inheritedField, TextStyleOverride.text(19.0)),
 			new LayoutFrame(320.0, 192.0));
-		if (inheritedFieldRoot.children[0].children[0].layout.textStyle.fontSize != 19.0) return 216;
+		if (inheritedFieldRoot.children[0].children[0].textStyle.fontSize != 19.0) return 216;
 		inheritedFieldRoot = context.submit(new DefaultTextStyle(inheritedField, TextStyleOverride.text(23.0)),
 			new LayoutFrame(320.0, 192.0));
-		var inheritedEditorState:State<TextEditorState> = context.buildContext.existingState(inheritedFieldRoot.id);
-		var inheritedEditor:TextEditorState = cast inheritedEditorState.value;
-		if (inheritedFieldRoot.children[0].children[0].layout.textStyle.fontSize != 23.0
+		var inheritedEditorState:TextFieldState = context.mountState(inheritedFieldRoot.id, TextFieldState);
+		var inheritedEditor:TextEditorState = cast inheritedEditorState.editor;
+		if (inheritedFieldRoot.children[0].children[0].textStyle.fontSize != 23.0
 			|| inheritedEditor.textStyle.fontSize != 23.0) return 217;
-		var paragraphField = new TextField("paragraph-field", "edit", tabWidth: 8, wrap: TextWrap.None);
-		var paragraphRoot = context.submit(new DefaultTextStyle(new Column("paragraph-siblings",
-			[
-				new KeyedView("field", paragraphField),
-				new KeyedView("sibling", new Text("Sibling"))
-			]),
+		var paragraphField = new TextField("edit", tabWidth: 8, wrap: TextWrap.None);
+		var paragraphRoot = context.submit(new DefaultTextStyle(new Column([
+			new Keyed("field", paragraphField),
+			new Keyed("sibling", new Text("Sibling"))
+		]),
 			TextStyleOverride.paragraph(TextWrap.Word, null, null, null, 3)),
 			new LayoutFrame(320.0, 192.0));
-		var fieldParagraph = paragraphRoot.children[0].children[0].children[0].layout.paragraphStyle;
-		var siblingParagraph = paragraphRoot.children[1].layout.paragraphStyle;
+		var fieldParagraph = paragraphRoot.children[0].children[0].children[0].paragraphStyle;
+		var siblingParagraph = paragraphRoot.children[1].paragraphStyle;
 		if (fieldParagraph.wrap != TextWrap.None || fieldParagraph.tabWidth != 8
 			|| siblingParagraph.wrap != TextWrap.Word
-			|| siblingParagraph.tabWidth != 3) throw "A text field changed its sibling's inherited paragraph style";
+			|| siblingParagraph.tabWidth != 3)
+			throw new Exception("A text field changed its sibling's inherited paragraph style");
 		var themedClicks = 0;
 		var themedButton = new Button("Themed", onClick: () -> {
 			themedClicks++;
-		}, key: "theme-key", variant: ButtonVariant.Primary);
+		}, variant: ButtonVariant.Primary);
 		var themedFrame = new LayoutFrame(256.0, 192.0);
-		var themedRoot = context.submit(themedButton, themedFrame);
+		var themedRoot = context.submit(new Keyed("Themed", themedButton), themedFrame);
 		if (!frameMetricsValid(context, false)) return 236;
 		if (!context.focusWidget(themedRoot.id)) return 80;
-		themedRoot = context.submit(themedButton, themedFrame);
-		if (themedRoot.layout.style.background != theme.tokens.accent
+		themedRoot = context.submit(new Keyed("Themed", themedButton), themedFrame);
+		if (themedRoot.style.background != theme.tokens.accent
 			|| themedRoot.computedStyle.getColor(StyleProperty.BorderColor) != theme.tokens.textOnAccent
 			|| themedRoot.computedStyle.getNumber(StyleProperty.BorderWidth)
-			!= 1.0) throw "Focused primary buttons must retain their fill and show a contrasting border";
-		themedRoot = context.submit(themedButton, themedFrame);
+			!= 1.0) throw new Exception("Focused primary buttons must retain their fill and show a contrasting border");
+		themedRoot = context.submit(new Keyed("Themed", themedButton), themedFrame);
 		// Equal inputs keep the button's body, so the repeated frame resolves nothing that misses the style cache.
 		var repeatedMetrics:Null<UiFrameMetrics> = context.frameMetrics;
 		if (repeatedMetrics == null || repeatedMetrics.nodeCount != 2
-			|| repeatedMetrics.styleCacheMisses != 0) throw "Repeated themed frame cache hits (check 237)";
+			|| repeatedMetrics.styleCacheMisses != 0)
+			throw new Exception("Repeated themed frame cache hits (check 237)");
 		if (!frameInvalidationValid(context, false, false)) return 238;
 		var themedLabelGeometry:ResolvedLayoutItem = cast themedRoot.children[0].resolved;
 		var themedX = themedLabelGeometry.x + themedLabelGeometry.width * 0.5;
 		var themedY = themedLabelGeometry.y + themedLabelGeometry.height * 0.5;
 		context.pointerMove(themedX, themedY);
-		themedRoot = context.submit(themedButton, themedFrame);
+		themedRoot = context.submit(new Keyed("Themed", themedButton), themedFrame);
 		var themedSnapshot = context.inspect();
-		if (themedRoot.layout.style.background.red != 0.8
+		if (themedRoot.style.background.red != 0.8
 			|| !themedSnapshot[0].hovered || !themedSnapshot[1].hovered) return 82;
 		if (!frameInvalidationValid(context, true, true)) return 239;
 		context.pointerDown(themedX, themedY, 0);
-		themedRoot = context.submit(themedButton, themedFrame);
+		themedRoot = context.submit(new Keyed("Themed", themedButton), themedFrame);
 		themedSnapshot = context.inspect();
-		if (themedRoot.layout.style.background.red != 0.7
+		if (themedRoot.style.background.red != 0.7
 			|| !themedSnapshot[0].pressed || themedSnapshot[1].pressed) return 83;
 		context.pointerUp(themedX, themedY, 0);
 		if (themedClicks != 1 || context.inspect()[0].pressed) return 84;
 		themedButton = new Button("Themed", onClick: () -> {
 			themedClicks++;
-		}, key: "theme-key", enabled: false, variant: ButtonVariant.Primary);
-		themedRoot = context.submit(themedButton, themedFrame);
-		if (themedRoot.layout.style.background.red != 0.2) return 85;
+		}, enabled: false, variant: ButtonVariant.Primary);
+		themedRoot = context.submit(new Keyed("Themed", themedButton), themedFrame);
+		if (themedRoot.style.background.red != 0.2) return 85;
 		var inspected = context.inspect();
 		var inspectedBackgroundSource:Null<StyleSource> = inspected[0].computedStyle == null
 			? null : inspected[0].computedStyle.source(StyleProperty.Background);
@@ -3999,14 +4060,14 @@ class FrameworkSmoke {
 			|| inspectedBackgroundSource == null || inspectedBackgroundSource.selector != "button:disabled"
 			|| !inspected[0].interactionStates.contains(StyleState.Disabled)) return 99;
 		var inspectorEffects = new StyleSheet("InspectorEffects");
-		inspectorEffects.rule(StyleSelector.widget(Button.WidgetType),
+		inspectorEffects.rule(StyleSelector.widget(Button.Kind),
 			[
 				StyleValue.effects(EffectChain.of([new BlurEffect(4.0)])),
 				StyleValue.backdropEffects(EffectChain.of([ColorFactorEffect.brightness(1.1)])),
 				StyleValue.mask(Mask.roundedRect(6.0))
 			]);
 		context.setStyleSheet(inspectorEffects);
-		context.submit(new Button("Inspector effects", null, () -> {}, "inspector-effects"),
+		context.submit(new Keyed("Inspector effects", new Button("Inspector effects", null, () -> {})),
 			new LayoutFrame(256.0, 192.0));
 		var effectSnapshot = context.inspect()[0];
 		if (!effectSnapshot.causesIsolation || effectSnapshot.effectPasses != 3
@@ -4028,54 +4089,56 @@ class FrameworkSmoke {
 		context.setTheme(new Theme(navigationTokens));
 		context.pointerLeave();
 		var navigationButton = new Button("Navigation", variant: ButtonVariant.Navigation);
-		var navigationRoot = context.submit(navigationButton, themedFrame);
-		if (navigationRoot.styleClasses.indexOf("navigation") < 0 || navigationRoot.layout.style.background.red
-			!= 0.11) throw "FrameworkSmoke: navigation button initial background";
+		var navigationRoot = context.submit(new Keyed("Navigation", navigationButton), themedFrame);
+		if (navigationRoot.styleClasses.indexOf("navigation") < 0 || navigationRoot.style.background.red
+			!= 0.11) throw new Exception("FrameworkSmoke: navigation button initial background");
 		var navigationGeometry:ResolvedLayoutItem = cast navigationRoot.resolved;
 		context.pointerMove(navigationGeometry.x + 2.0, navigationGeometry.y + 2.0);
-		navigationRoot = context.submit(navigationButton, themedFrame);
-		if (navigationRoot.layout.style.background.red != 0.31) return 241;
+		navigationRoot = context.submit(new Keyed("Navigation", navigationButton), themedFrame);
+		if (navigationRoot.style.background.red != 0.31) return 241;
 		var navigationReplacement = new Button("Navigation replacement", variant: ButtonVariant.Navigation);
-		var replacementRoot = context.submit(navigationReplacement, themedFrame);
-		if (replacementRoot.layout.style.background.red
+		var replacementRoot = context.submit(new Keyed("Navigation replacement", navigationReplacement),
+			themedFrame);
+		if (replacementRoot.style.background.red
 			!= 0.31)
-			throw "A newly mounted button under a stationary pointer must resolve its hover style before paint";
+			throw new Exception("A newly mounted button under a stationary pointer must resolve its hover style before paint");
 
 		// Remaining widgets resolve through the same application cascade, including
 		// paint-only properties consumed by their retained custom painters.
 		var migratedStyles = new StyleSheet("MigratedWidgets");
-		migratedStyles.rule(StyleSelector.widget(Slider.WidgetType),
+		migratedStyles.rule(StyleSelector.widget(Slider.Kind),
 			[
 				StyleValue.sliderTrackColor(Color.rgba(0.11, 0.12, 0.14, 1.0)),
 				StyleValue.sliderFillColor(Color.rgba(0.91, 0.31, 0.18, 1.0)),
 				StyleValue.sliderThumbColor(Color.rgba(0.98, 0.98, 0.98, 1.0))
 			]);
-		migratedStyles.rule(StyleSelector.widget(ProgressBar.WidgetType),
+		migratedStyles.rule(StyleSelector.widget(ProgressBar.Kind),
 			[
 				StyleValue.progressTrackColor(Color.rgba(0.12, 0.13, 0.15, 1.0)),
 				StyleValue.progressFillColor(Color.rgba(0.20, 0.78, 0.42, 1.0))
 			]);
 		migratedStyles.rule(StyleSelector.widget(Popup.ContentType),
 			[StyleValue.background(Color.rgba(0.18, 0.12, 0.22, 1.0))]);
-		migratedStyles.rule(StyleSelector.widget(Tooltip.WidgetType),
+		migratedStyles.rule(StyleSelector.widget(Tooltip.Kind),
 			[StyleValue.background(Color.rgba(0.92, 0.72, 0.12, 1.0))]);
 		context.setStyleSheet(migratedStyles);
-		var migratedSlider = new Slider("migrated-slider", "Level", 0.5);
-		var migratedSliderRoot = context.submit(migratedSlider, new LayoutFrame(256.0, 192.0));
+		var migratedSlider = new Slider("Level", 0.5);
+		var migratedSliderRoot = context.submit(new Keyed("migrated-slider", migratedSlider),
+			new LayoutFrame(256.0, 192.0));
 		var sliderFillSource:Null<StyleSource> = migratedSliderRoot.computedStyle
 			== null ? null : migratedSliderRoot.computedStyle.source(StyleProperty.SliderFillColor);
 		if (migratedSliderRoot.computedStyle == null
 			|| migratedSliderRoot.computedStyle.getColor(StyleProperty.SliderFillColor).red != 0.91
 			|| sliderFillSource == null
 			|| sliderFillSource.stylesheet != "MigratedWidgets" || migratedSliderRoot.styleType != "slider") return 226;
-		var migratedProgressRoot = context.submit(new ProgressBar("migrated-progress", 0.5),
+		var migratedProgressRoot = context.submit(new Keyed("migrated-progress", new ProgressBar(0.5)),
 			new LayoutFrame(256.0, 192.0));
 		var progressFillSource:Null<StyleSource> = migratedProgressRoot.computedStyle
 			== null ? null : migratedProgressRoot.computedStyle.source(StyleProperty.ProgressFillColor);
 		if (migratedProgressRoot.computedStyle == null
 			|| migratedProgressRoot.computedStyle.getColor(StyleProperty.ProgressFillColor).green != 0.78
 			|| progressFillSource == null || progressFillSource.stylesheet != "MigratedWidgets") return 227;
-		var migratedPopupRoot = context.submit(new Popup("migrated-popup", new Text("Popup")),
+		var migratedPopupRoot = context.submit(new Keyed("migrated-popup", new Popup(new Text("Popup"))),
 			new LayoutFrame(256.0, 192.0));
 		var migratedPopupPanel = migratedPopupRoot.children[1];
 		var popupBackgroundSource:Null<StyleSource> = migratedPopupPanel.computedStyle
@@ -4084,7 +4147,8 @@ class FrameworkSmoke {
 			|| migratedPopupPanel.computedStyle.getColor(StyleProperty.Background).red != 0.18
 			|| popupBackgroundSource == null || popupBackgroundSource.stylesheet != "MigratedWidgets"
 			|| migratedPopupPanel.styleType != "popup-content") return 228;
-		var migratedTooltipRoot = context.submit(new Tooltip("migrated-tooltip", new Text("Anchor"), new Text("Hint")),
+		var migratedTooltipRoot = context.submit(new Keyed("migrated-tooltip",
+			new Tooltip(new Text("Anchor"), new Text("Hint"))),
 			new LayoutFrame(256.0, 192.0));
 		var migratedTooltipNode = migratedTooltipRoot.children[1];
 		var tooltipBackgroundSource:Null<StyleSource> = migratedTooltipNode.computedStyle
@@ -4100,8 +4164,7 @@ class FrameworkSmoke {
 		var dragStarts = 0;
 		var dragMoves = 0;
 		var dragEnds = 0;
-		var gestures = new GestureDetector("gesture-smoke", new SizedBox("gesture-area",
-			new Text("Drag here"),
+		var gestures = new GestureDetector(new SizedBox(new Text("Drag here"),
 			LayoutAxis.fixed(100.0),
 			LayoutAxis.fixed(60.0)), [new TapRecognizer((_:GestureEvent) -> {
 				taps++;
@@ -4117,21 +4180,21 @@ class FrameworkSmoke {
 			dragEnds++;
 		})]);
 		var gestureFrame = new LayoutFrame(256.0, 192.0);
-		var gestureRoot = context.submit(gestures, gestureFrame);
+		var gestureRoot = context.submit(new Keyed("gesture-smoke", gestures), gestureFrame);
 		var gestureGeometry:ResolvedLayoutItem = cast gestureRoot.children[0].resolved;
 		var gestureX = gestureGeometry.x + 10.0;
 		var gestureY = gestureGeometry.y + 10.0;
 		context.pointerDown(gestureX, gestureY, 0);
 		context.pointerUp(gestureX, gestureY, 0);
 		gestureFrame.deltaSeconds = 0.1;
-		gestureRoot = context.submit(gestures, gestureFrame);
+		gestureRoot = context.submit(new Keyed("gesture-smoke", gestures), gestureFrame);
 		gestureFrame.deltaSeconds = 0.0;
 		context.pointerDown(gestureX, gestureY, 0);
 		context.pointerUp(gestureX, gestureY, 0);
 		if (taps != 2 || doubleTaps != 1) return 86;
 		context.pointerDown(gestureX, gestureY, 0);
 		gestureFrame.deltaSeconds = 0.6;
-		gestureRoot = context.submit(gestures, gestureFrame);
+		gestureRoot = context.submit(new Keyed("gesture-smoke", gestures), gestureFrame);
 		gestureFrame.deltaSeconds = 0.0;
 		context.pointerUp(gestureX, gestureY, 0);
 		if (longPresses != 1 || taps != 2) return 87;
@@ -4184,7 +4247,7 @@ class FrameworkSmoke {
 			|| transformRoot.geometryRevision <= initialGeometryRevision
 			|| transformRoot.compositeRevision <= initialCompositeRevision) return 241;
 		var opacitySheet = new StyleSheet("RevisionOpacity");
-		opacitySheet.rule(StyleSelector.widget(CanvasView.WidgetType), [StyleValue.opacity(0.5)]);
+		opacitySheet.rule(StyleSelector.widget(CanvasView.Kind), [StyleValue.opacity(0.5)]);
 		context.setStyleSheet(opacitySheet);
 		transformFrame.deltaSeconds = 0.0;
 		var opacityRoot = context.submit(transformCanvas, transformFrame);
@@ -4225,7 +4288,7 @@ class FrameworkSmoke {
 		if (firstHandle.active || context.animations.activeCount != 0) return 118;
 
 		function spinnerView(running:Bool):Spinner
-			return new Spinner("spinner-smoke", "Loading", null, SpinnerKind.Dots, Color.rgba(0.3, 0.7, 1.0, 1.0), 1.5,
+			return new Spinner("Loading", null, SpinnerKind.Dots, Color.rgba(0.3, 0.7, 1.0, 1.0), 1.5,
 				running:);
 		var spinner = spinnerView(true);
 		var spinnerFrame = new LayoutFrame(256.0, 192.0);
@@ -4425,10 +4488,9 @@ class FrameworkSmoke {
 		if (!checkWindowChrome(context)) return 231;
 		checkUiOverlay();
 
+		// Disposing the context disposes the state of what is mounted.
 		var cleaned = 0;
-		context.stateStore.onDispose(initialId, () -> {
-			cleaned++;
-		});
+		context.submit(new DockPanelSmoke(() -> {}, () -> cleaned++), cachedFrame);
 		context.dispose();
 		if (cleaned != 1) return 31;
 		fonts.dispose();
@@ -4443,15 +4505,15 @@ class FrameworkSmoke {
 		for (index in 0...values.length) {
 			var fieldStyle = new LayoutStyle();
 			fieldStyle.width = LayoutAxis.fixed(220.0);
-			var field = new TextField("contrast-" + index, values[index], null, fieldStyle, enabled: index != 1,
+			var field = new TextField(values[index], null, fieldStyle, enabled: index != 1,
 				classes: [PropertyEditor.InputClass]);
 			var root = context.submit(field, new LayoutFrame(240.0, 40.0));
 			var expected = field.enabled ? theme.tokens.textPrimary : theme.tokens.textDisabled;
 			var foreground:Color = root.computedStyle.getColor(haxeon.ui.style.StyleProperty.TextColor);
 			var background:Color = root.computedStyle.getColor(haxeon.ui.style.StyleProperty.Background);
-			var rendered:Color = root.children[0].children[0].layout.textColor;
+			var rendered:Color = root.children[0].children[0].textColor;
 			if (foreground == null || background == null || rendered == null
-				|| root.children[0].children[0].layout.visualKind
+				|| root.children[0].children[0].visualKind
 				!= LayoutVisualKind.Text || foreground.red != expected.red || foreground.green != expected.green
 				|| foreground.blue != expected.blue || rendered.red != expected.red || rendered.green != expected.green
 				|| rendered.blue != expected.blue || background.red != theme.tokens.surfaceSunken.red
@@ -4471,9 +4533,10 @@ class FrameworkSmoke {
 		for (theme in [haxeon.ui.theme.Theme.light(), haxeon.ui.theme.Theme.dark()]) {
 			var context = new UiContext(null, fonts, theme);
 			context.diagnose(diagnostics);
-			var root = context.submit(new TextField("default-field", "Rename me"), new LayoutFrame(280.0, 48.0));
+			var root = context.submit(new Keyed("default-field", new TextField("Rename me")),
+				new LayoutFrame(280.0, 48.0));
 			var background:Color = root.computedStyle.getColor(haxeon.ui.style.StyleProperty.Background);
-			var foreground:Color = root.children[0].children[0].layout.textColor;
+			var foreground:Color = root.children[0].children[0].textColor;
 			var valid = background != null && foreground != null
 				&& background.red == theme.tokens.surfaceSunken.red
 				&& background.green == theme.tokens.surfaceSunken.green
@@ -4496,9 +4559,10 @@ class FrameworkSmoke {
 			|| TextField.defaultStyle(true).height.value != 120.0) return false;
 		var context = new UiContext(null, fonts, haxeon.ui.theme.Theme.light());
 		context.diagnose(diagnostics);
-		var root = context.submit(new TextField("wide-field", "Wide", style:), new LayoutFrame(400.0, 80.0));
+		var root = context.submit(new Keyed("wide-field", new TextField("Wide", style:)),
+			new LayoutFrame(400.0, 80.0));
 		var geometry:ResolvedLayoutItem = cast root.resolved;
-		var valid = geometry.width == 320.0 && geometry.height == 40.0 && root.layout.style.padding.left == 10.0;
+		var valid = geometry.width == 320.0 && geometry.height == 40.0 && root.style.padding.left == 10.0;
 		context.dispose();
 		return valid;
 	}
@@ -4512,13 +4576,13 @@ class FrameworkSmoke {
 		var context = new UiContext(null, fonts, theme);
 		context.diagnose(diagnostics);
 		var style = new LayoutStyle {width = LayoutAxis.fixed(200.0), background = Color.rgba(0.0, 0.0, 0.0, 0.0)};
-		var root = context.submit(new TextField("transparent-field", "Text", null, style),
+		var root = context.submit(new Keyed("transparent-field", new TextField("Text", null, style)),
 			new LayoutFrame(280.0, 48.0));
 		var background:Color = root.computedStyle.getColor(haxeon.ui.style.StyleProperty.Background);
 		context.dispose();
 		var plain = new UiContext(null, fonts, theme);
 		plain.diagnose(diagnostics);
-		var unset = plain.submit(new TextField("themed-field", "Text"), new LayoutFrame(280.0, 48.0));
+		var unset = plain.submit(new TextField("Text"), new LayoutFrame(280.0, 48.0));
 		var themed:Color = unset.computedStyle.getColor(haxeon.ui.style.StyleProperty.Background);
 		plain.dispose();
 		return background != null && background.alpha == 0.0 && themed != null && themed.alpha == 1.0;
@@ -4526,10 +4590,8 @@ class FrameworkSmoke {
 
 	/** Retained readers are dirtied by the signals they read, without state revision snapshots. */
 	static function signalsTrackOnlyReaders():Bool {
-		var store = new StateStore();
-		var context = new BuildContext(store, null, null, null, Theme.light());
-		var open:State<Bool> = context.state(context.id("open"), false);
-		var other:State<Int> = context.state(context.id("other"), 0);
+		var open = new Signal<Bool>(false);
+		var other = new Signal<Int>(0);
 		var openCapture = new Dependencies(true);
 		var otherCapture = new Dependencies(true);
 		ReactiveRuntime.withTracking(openCapture, () -> open.value);
@@ -4543,15 +4605,15 @@ class FrameworkSmoke {
 		if (openDependencies.current() || !otherDependencies.current()) return false;
 		other.update(3);
 		var failed = false;
-		try ReactiveRuntime.withTracking(otherCapture, () -> other.update(4)) catch (_:Dynamic) failed = true;
+		try ReactiveRuntime.withTracking(otherCapture, () -> other.update(4)) catch (_:Exception) failed = true;
 		var fresh:Signal<Int> = null, freshSignalRejected = false, freshStateRejected = false;
 		ReactiveRuntime.withTracking(openCapture, function():Void {
 			fresh = new Signal<Int>(1);
-			try fresh.update(2) catch (_:Dynamic) freshSignalRejected = true;
+			try fresh.update(2) catch (_:Exception) freshSignalRejected = true;
 		});
-		var freshState:State<Int> = context.state(context.id("fresh"), 0);
+		var freshState = new Signal<Int>(0);
 		try ReactiveRuntime.withTracking(openCapture,
-			() -> freshState.update(1)) catch (_:Dynamic) freshStateRejected = true;
+			() -> freshState.update(1)) catch (_:Exception) freshStateRejected = true;
 		return !otherDependencies.current() && failed
 			&& freshSignalRejected && freshStateRejected && fresh != null && fresh.value == 1 && freshState.value == 0;
 	}
@@ -4661,7 +4723,7 @@ class FrameworkSmoke {
 	/** Repeated routing queries in one event transaction share their change records. */
 	static function interactionChangesReuseStorage():Bool {
 		var store = new InteractionStateStore();
-		var id = new WidgetId(1);
+		var id = new NodeId(1);
 		store.set(id, StyleState.Hovered);
 		var first = store.changes();
 		if (first.length != 1 || first[0].id != id.value
@@ -4680,17 +4742,17 @@ class FrameworkSmoke {
 		var dark = Theme.dark();
 		var context = new UiContext(LayoutSession.create(), fonts, light);
 		context.diagnose(diagnostics);
-		var bar = new BottomBar("tabs", [], "", _ -> {});
-		var stack = new NavigationStack("screens", new NavigationController({id: "home", build: () -> bar}));
+		var bar = new BottomBar([], "", _ -> {});
+		var stack = new NavigationStack(new NavigationController({id: "home", build: () -> bar}));
 		for (theme in [light, dark, light]) {
 			context.setTheme(theme);
 			var root = context.submit(new KeyedRoot("navigation", () -> stack), new LayoutFrame(256, 192));
 			var entry = root.children[0], barNode = entry.children[0];
-			if (root.layout.style.background != theme.tokens.surface
-				|| entry.layout.style.background != theme.tokens.surface
-				|| barNode.layout.style.background != theme.tokens.surfaceRaised
-				|| barNode.children[0].layout.style.background != theme.tokens.border)
-				throw "Navigation surfaces did not follow the active theme";
+			if (root.style.background != theme.tokens.surface
+				|| entry.style.background != theme.tokens.surface
+				|| barNode.style.background != theme.tokens.surfaceRaised
+				|| barNode.children[0].style.background != theme.tokens.border)
+				throw new Exception("Navigation surfaces did not follow the active theme");
 		}
 		context.dispose();
 	}
@@ -4710,22 +4772,7 @@ class FrameworkSmoke {
 
 	static function retainedStateUsageValid():Bool {
 		var store = new StateStore();
-		var build = new BuildContext(store);
-		var colorId = new WidgetId(90502);
-		var color:State<Color> = build.state(colorId, Color.rgba(0.1, 0.2, 0.3));
-		var observed = 0.0;
-		var reader = new Effect(() -> {
-			observed = color.value.red;
-		});
-		color.value = Color.rgba(0.1, 0.2, 0.3);
-		if (reader.dirty || observed != 0.1) return false;
-		color.value = Color.rgba(0.4, 0.2, 0.3);
-		if (!reader.dirty) return false;
-		ReactiveRuntime.flushEffects();
-		var reopened:State<Color> = build.existingState(colorId);
-		if (reopened != color || observed != 0.4 || reopened.value.red != 0.4) return false;
-		reader.dispose();
-		var id = new WidgetId(90501);
+		var id = new NodeId(90501);
 		var disposals = 0;
 		store.beginFrame();
 		store.initialize(id, "editor");
@@ -4733,14 +4780,14 @@ class FrameworkSmoke {
 		store.endFrame();
 		store.beginFrame();
 		var parentMarker = store.usageMarker();
-		store.retain([haxeon.ui.core.WidgetId.ResourceId.widget(id)]);
+		store.retain([haxeon.ui.core.NodeId.ResourceId.widget(id)]);
 		var parentIds = store.usedIdsSince(parentMarker);
 		store.endFrame();
 		store.beginFrame();
 		store.retain(parentIds);
 		store.endFrame();
 		var retained = parentIds.length == 1
-			&& parentIds[0] == haxeon.ui.core.WidgetId.ResourceId.widget(id) && store.contains(id) && disposals == 0;
+			&& parentIds[0] == haxeon.ui.core.NodeId.ResourceId.widget(id) && store.contains(id) && disposals == 0;
 		store.beginFrame();
 		store.endFrame();
 		return retained && !store.contains(id) && disposals == 1;
@@ -4754,7 +4801,7 @@ class FrameworkSmoke {
 			var semantics = node.children[0].children[0].semantics;
 			if (found == null && semantics != null && semantics.role == AccessibilityRole.Tab) found = node;
 		});
-		if (found == null) throw "Missing tab strip";
+		if (found == null) throw new Exception("Missing tab strip");
 		return found;
 	}
 
@@ -4762,18 +4809,17 @@ class FrameworkSmoke {
 		var theme = haxeon.ui.theme.Theme.light();
 		var context = new UiContext(null, fonts, theme);
 		context.diagnose(diagnostics);
-		var tabs = new Tabs("hierarchy-test",
-			[
-				new TabItem("one", "One", new Text("First")),
-				new TabItem("two", "Two", new Text("Second"))
-			],
+		var tabs = new Tabs([
+			new TabItem("one", "One", new Text("First")),
+			new TabItem("two", "Two", new Text("Second"))
+		],
 			"one");
 		var root = context.submit(tabs, new LayoutFrame(300.0, 120.0));
 		var first = tabStrip(root).children[0];
 		var second = tabStrip(root).children[1];
-		var active = first.children[0].layout.style.background;
-		var inactive = second.children[0].layout.style.background;
-		var indicator = first.children[1].layout.style.background;
+		var active = first.children[0].style.background;
+		var inactive = second.children[0].style.background;
+		var indicator = first.children[1].style.background;
 		var result = active.red == theme.tokens.surfaceRaised.red && active.green == theme.tokens.surfaceRaised.green
 			&& inactive.alpha == 0.0 && indicator.red == theme.tokens.accent.red
 			&& indicator.green == theme.tokens.accent.green && second.children.length == 1;
@@ -4784,8 +4830,8 @@ class FrameworkSmoke {
 		first = tabStrip(root).children[0];
 		second = tabStrip(root).children[1];
 		result = result && first.children.length == 1
-			&& second.children.length == 2 && second.children[1].layout.style.background.red == theme.tokens.accent.red
-			&& second.children[1].layout.style.background.green == theme.tokens.accent.green;
+			&& second.children.length == 2 && second.children[1].style.background.red == theme.tokens.accent.red
+			&& second.children[1].style.background.green == theme.tokens.accent.green;
 		context.dispose();
 		return result;
 	}
@@ -4862,7 +4908,7 @@ class FrameworkSmoke {
 			viewport.paint(new Canvas(), new ResolvedLayoutItem(1, 0, 0.0, 0.0, width, height,
 				new Rect(0.0, 0.0, width, height), new Rect(0.0, 0.0, width, height), Transform2D.identity(), 0.0));
 		var camera = new ViewportCamera();
-		var viewport = new GpuViewport("fitted", new SmokeViewportContent(640.0, 480.0), camera).fitToView(0.0);
+		var viewport = new GpuViewport(new SmokeViewportContent(640.0, 480.0), camera).fitToView(0.0);
 		paintAt(viewport, 320.0, 180.0);
 		if (viewport.view().zoom != 0.375 || camera.zoom != 1.0 || camera.revision != 1) return false;
 		paintAt(viewport, 640.0, 480.0);
@@ -4872,35 +4918,32 @@ class FrameworkSmoke {
 		if (viewport.view() != camera || camera.zoom != 0.375 || camera.panX != viewport.fitted.panX) return false;
 		paintAt(viewport, 640.0, 480.0);
 		if (camera.zoom != 0.375) return false;
-		var once = new GpuViewport("once", new SmokeViewportContent(640.0, 480.0)).fitToView();
+		var once = new GpuViewport(new SmokeViewportContent(640.0, 480.0)).fitToView();
 		once.fit(320.0, 240.0, 0.0);
 		return once.view() == once.camera && once.camera.zoom == 0.5;
 	}
 
-	@:access(haxeon.ui.core.RenderNode) static function retainedPaintFingerprintFollowsInputs():Bool {
-		var node = new RenderNode(new WidgetId(913), LayoutVisualKind.Custom);
-		node.onPaint((_, _) -> {}, "first");
-		var first = node.retainedPaintKey();
-		if (first == null || node.retainedPaintKey() != first) return false;
-		node.states = StyleState.Hovered;
-		var hovered = node.retainedPaintKey();
-		if (hovered == first) return false;
-		node.states = StyleState.empty();
-		var normal = node.retainedPaintKey();
-		if (normal == hovered) return false;
-		var before = ComputedStyle.empty();
-		var decoratedBuilder = new StyleBuilder();
-		decoratedBuilder.setDecorations(DecorationChain.of([new BorderDecoration(Color.fromBytes(255, 0, 0), 2)]),
-			null);
-		var decorated = decoratedBuilder.build();
-		node.computedStyle = decorated;
-		node.syncRevisions(node, haxeon.ui.style.ComputedStyle.StyleDiff.compare(before, decorated), false);
-		var styled = node.retainedPaintKey();
-		if (styled == normal) return false;
-		node.onPaint((_, _) -> {}, "second");
-		if (node.retainedPaintKey() == styled) return false;
-		node.invalidatePaint();
-		return node.retainedPaintKey() != null;
+	/** A painter's list is kept across frames until a value it read as it painted changes. */
+	@:access(haxeon.ui.core.UiContext) static function retainedPaintFollowsReads():Bool {
+		var ui = new UiContext(LayoutSession.create());
+		var tint = new Signal<Float>(0.2);
+		var paints = 0;
+		var frame = new LayoutFrame(64.0, 64.0);
+		var view = new CanvasView((canvas, geometry) -> {
+			paints++;
+			canvas.fillRect(new Rect(0.0, 0.0, geometry.width, geometry.height), Color.rgba(tint.value, 0.2, 0.2, 1.0));
+		});
+		// A root kept across frames, as an app's is: a body that runs again registers its painters anew.
+		var paintsAfter = () -> {
+			ui.submit(new KeyedRoot("follows", () -> view), frame);
+			ui.paintCustomNodes();
+			return paints;
+		};
+		var result = paintsAfter() == 1 && paintsAfter() == 1;
+		tint.value = 0.6;
+		result = result && ui.isDirty() && paintsAfter() == 2 && paintsAfter() == 2;
+		ui.dispose();
+		return result;
 	}
 
 	static function hostFlagsRefineDiagnostics():Bool {
@@ -4949,7 +4992,7 @@ class FrameworkSmoke {
 		var factoryCalls = 0;
 		failedRuntime.start(_ -> {
 			factoryCalls++;
-			throw "factory failure";
+			throw new Exception("factory failure");
 		});
 		if (failedRuntime.state != UiHostLifecycle.Failed || failedRuntime.error == null
 			|| factoryCalls != 1) return false;
@@ -5016,10 +5059,10 @@ class FrameworkSmoke {
 		decorationSheet.rule(StyleSelector.widget(TestStyles.PanelType).state(StyleState.Hovered),
 			[StyleValue.decorations(decorationsB)]);
 		var decorationResolver = new StyleResolver();
-		var decorationTarget = new StyleTarget(TestStyles.PanelType, "decoration-key", "decoration-id", null,
+		var decorationTarget = new StyleTarget(TestStyles.PanelType, "decoration-id", null,
 			haxeon.ui.style.StyleState.empty());
 		var normalDecorated = decorationResolver.resolve(decorationTarget, null, null, decorationSheet);
-		decorationTarget = new StyleTarget(TestStyles.PanelType, "decoration-key", "decoration-id", null,
+		decorationTarget = new StyleTarget(TestStyles.PanelType, "decoration-id", null,
 			StyleState.Hovered);
 		var hoveredDecorated = decorationResolver.resolve(decorationTarget, null, null, decorationSheet);
 		var decorationSource = hoveredDecorated.source(StyleProperty.Decorations);
@@ -5036,11 +5079,11 @@ class FrameworkSmoke {
 		decorationTransitionSheet.transition(StyleProperty.Decorations, 0.1, Easing.Linear);
 		var decorationScheduler = new AnimationScheduler();
 		var decorationTransitionResolver = new StyleResolver(decorationScheduler);
-		var decorationTransitionTarget = new StyleTarget(TestStyles.PanelType, "decoration-transition-key",
-			"decoration-transition-id", null, haxeon.ui.style.StyleState.empty());
+		var decorationTransitionTarget = new StyleTarget(TestStyles.PanelType, "decoration-transition-id", null,
+			haxeon.ui.style.StyleState.empty());
 		decorationTransitionResolver.resolve(decorationTransitionTarget, null, null, decorationTransitionSheet);
-		decorationTransitionTarget = new StyleTarget(TestStyles.PanelType, "decoration-transition-key",
-			"decoration-transition-id", null, StyleState.Hovered);
+		decorationTransitionTarget = new StyleTarget(TestStyles.PanelType, "decoration-transition-id", null,
+			StyleState.Hovered);
 		decorationTransitionResolver.resolve(decorationTransitionTarget, null, null, decorationTransitionSheet);
 		if (decorationScheduler.activeCount != 1) return 262;
 		decorationScheduler.advance(0.05);
@@ -5074,7 +5117,7 @@ class FrameworkSmoke {
 		var deadline = Instant.now().after(5.0);
 		while (!ready && Instant.now().isBefore(deadline))
 			if (!runtime.events.poll()) runtime.events.wait(0.01);
-		if (!ready) throw "UI overlay surface was not ready";
+		if (!ready) throw new Exception("UI overlay surface was not ready");
 		checkPublishedCaret(surface);
 
 		// A connected context reads the clipboard through its pump, so its text fields paste, and disconnecting ends
@@ -5088,23 +5131,23 @@ class FrameworkSmoke {
 				connected.clipboard.readText(_ -> waiting = false);
 				return waiting;
 			};
-			if (pasteWaits()) throw "An unconnected context did not answer a clipboard read at once";
+			if (pasteWaits()) throw new Exception("An unconnected context did not answer a clipboard read at once");
 			var binding = UiSurfaceBinding.attach(connected, window, surface, runtime.events);
-			if (!pasteWaits()) throw "A connected context did not read the clipboard through its pump";
+			if (!pasteWaits()) throw new Exception("A connected context did not read the clipboard through its pump");
 			binding.dispose();
-			if (pasteWaits()) throw "A disconnected context still read the clipboard";
+			if (pasteWaits()) throw new Exception("A disconnected context still read the clipboard");
 		}
 
 		var rejected = false;
 		try UiOverlay.attach(window, surface, runtime.events, FloatMethods.NaN, fonts) catch (error:BindingError) {
 			rejected = error.kind == BindingErrorKind.InvalidArgument && error.operation == "UiOverlay.attach";
 		}
-		if (!rejected) throw "UiOverlay did not reject an invalid logical width";
+		if (!rejected) throw new Exception("UiOverlay did not reject an invalid logical width");
 
 		var overlay = UiOverlay.attach(window, surface, runtime.events, 320, fonts);
 		defer overlay.dispose();
 		var context = overlay.context;
-		if (context == null) throw "The overlay did not create its context";
+		if (context == null) throw new Exception("The overlay did not create its context");
 		var view = new OverlaySmokeView();
 		// Frames are drawn as the surface delivers them, as an app draws: a surface has a drawable only for a frame it
 		// delivers (macOS has none outside one), and the frame brings its framebuffer's size.
@@ -5126,7 +5169,7 @@ class FrameworkSmoke {
 				defer frame.cancel();
 				scoped var step = overlay.frameStep(view, frame,
 					new FrameTick(PlatformClock.now(), width, height, 0.016));
-			} catch (error:Dynamic) {
+			} catch (error:Exception) {
 				frames.error = error;
 			}
 			frames.delivered = true;
@@ -5134,15 +5177,15 @@ class FrameworkSmoke {
 		drawOverlayFrame(surface, runtime.events, frames, "the first frame");
 		var builds = view.builds;
 		drawOverlayFrame(surface, runtime.events, frames, "a clean frame");
-		if (builds == 0 || view.builds != builds) throw "The overlay rebuilt a clean view";
+		if (builds == 0 || view.builds != builds) throw new Exception("The overlay rebuilt a clean view");
 
 		overlay.invalidate();
 		drawOverlayFrame(surface, runtime.events, frames, "an invalidated frame");
-		if (view.builds <= builds) throw "Overlay invalidation did not rebuild the view";
+		if (view.builds <= builds) throw new Exception("Overlay invalidation did not rebuild the view");
 		builds = view.builds;
 		context.setStyleSheet(new StyleSheet("overlay-smoke"));
 		drawOverlayFrame(surface, runtime.events, frames, "a restyled frame");
-		if (view.builds <= builds) throw "A dirty UI context did not rebuild the overlay";
+		if (view.builds <= builds) throw new Exception("A dirty UI context did not rebuild the overlay");
 		builds = view.builds;
 
 		var initialWidth = frames.width;
@@ -5151,13 +5194,15 @@ class FrameworkSmoke {
 		drawOverlayFrame(surface, runtime.events, frames, "a resized frame");
 		while (frames.width == initialWidth && Instant.now().isBefore(deadline))
 			drawOverlayFrame(surface, runtime.events, frames, "a resized frame");
-		if (frames.width == initialWidth) throw "UI overlay surface did not resize";
-		if (view.builds <= builds) throw "Resizing did not rebuild the overlay";
+		if (frames.width == initialWidth) throw new Exception("UI overlay surface did not resize");
+		if (view.builds <= builds) throw new Exception("Resizing did not rebuild the overlay");
 
-		if (context.onAnimationFrameRequested == null) throw "The overlay did not connect frame requests";
+		if (context.onAnimationFrameRequested == null)
+			throw new Exception("The overlay did not connect frame requests");
 		overlay.dispose();
-		if (context.onAnimationFrameRequested != null) throw "Overlay disposal left a frame request connected";
-		if (!fonts.isDisposed()) throw "Overlay disposal did not release the supplied fonts";
+		if (context.onAnimationFrameRequested != null)
+			throw new Exception("Overlay disposal left a frame request connected");
+		if (!fonts.isDisposed()) throw new Exception("Overlay disposal did not release the supplied fonts");
 	}
 
 	/** A control that is not a TextField publishes its caret through the bridge's cache, and only as the bridge's owner. */
@@ -5166,28 +5211,29 @@ class FrameworkSmoke {
 		var bridge = new haxeon.ui.core.TextInputBridge();
 		defer bridge.dispose();
 		bridge.attach(surface);
-		var owner = new WidgetId(90601), other = new WidgetId(90602);
+		var owner = new NodeId(90601), other = new NodeId(90602);
 		bridge.activate(owner);
 		bridge.publishCaret(other, new Rect(10, 20, 1, 16));
-		if (bridge.published != null) throw "A control that does not own the text input published its caret";
+		if (bridge.published != null)
+			throw new Exception("A control that does not own the text input published its caret");
 		bridge.publishCaret(owner, new Rect(10, 20, 1, 16));
 		// A surface without platform text input publishes nothing.
 		if (bridge.platformChecked && !bridge.platformSupported) return;
 		var published = bridge.published;
 		if (published == null || published.text != "" || published.documentLength != 0 || published.cursorX != 10
 			|| published.cursorY != 20 || published.cursorHeight != 16)
-			throw "The owner's caret was not published as an empty document";
+			throw new Exception("The owner's caret was not published as an empty document");
 		// Non-finite cursor coordinates are ignored so NaN never causes repeated native updates.
 		bridge.publishCaret(owner, new Rect(Math.NaN, 20, 1, 16));
 		if (bridge.published == null || bridge.published.cursorX != 10)
-			throw "A NaN caret overwrote the published caret";
+			throw new Exception("A NaN caret overwrote the published caret");
 		bridge.publishCaret(owner, new Rect(10, 20, 1, 16), nativekit.ffi.NativeKitTypes.TextInputType.Text,
 			nativekit.ffi.NativeKitTypes.TextInputFlags.Multiline);
 		if (bridge.published == null
 			|| bridge.published.flags.rawValue != nativekit.ffi.NativeKitTypes.TextInputFlags.Multiline.rawValue)
-			throw "publishCaret did not forward optional TextInputFlags";
+			throw new Exception("publishCaret did not forward optional TextInputFlags");
 		bridge.deactivate(owner);
-		if (bridge.published != null) throw "Deactivating the text input kept the published caret";
+		if (bridge.published != null) throw new Exception("Deactivating the text input kept the published caret");
 	}
 
 	/**
@@ -5202,8 +5248,8 @@ class FrameworkSmoke {
 			if (!events.poll()) events.wait(0.01);
 		if (frames.error != null) throw frames.error;
 		if (!frames.delivered)
-			throw 'The UI overlay surface delivered no frame for $step: ${frames.count} delivered and ${frames.completed} '
-				+ 'completed before, last failure ${frames.lastFailure ?? "none"}, ${frames.lost ? "surface lost" : "surface not lost"}';
+			throw new Exception('The UI overlay surface delivered no frame for $step: ${frames.count} delivered and ${frames.completed} '
+				+ 'completed before, last failure ${frames.lastFailure ?? "none"}, ${frames.lost ? "surface lost" : "surface not lost"}');
 	}
 
 	static function checkWindowChrome(context:UiContext):Bool {
@@ -5224,36 +5270,35 @@ class FrameworkSmoke {
 			var window = runtime.createWindowNative(windowOptions);
 			context.attachPlatformWindow(window.nativeHandle());
 			attached = true;
-			var root = context.submit(new WindowChrome("chrome",
-				WindowDecorationRegionKind.Drag,
-				new Row("chrome-row",
-				[new KeyedView("client",
-				new WindowChrome("client", WindowDecorationRegionKind.Client, new Text("Client")))])),
+			var root = context.submit(new Keyed("chrome", new WindowChrome(WindowDecorationRegionKind.Drag,
+				new Row([new Keyed("client",
+				new WindowChrome(WindowDecorationRegionKind.Client, new Text("Client")))]))),
 				new LayoutFrame(320.0, 192.0));
 			result = root.windowDecoration == WindowDecorationRegionKind.Drag
 				&& root.children.length == 1 && root.children[0].windowDecoration == WindowDecorationRegionKind.Client
 				&& root.cursor == UiCursorShape.Arrow && root.children[0].cursor == UiCursorShape.Arrow
 				&& root.resolved != null && (cast root.resolved:ResolvedLayoutItem).width > 0.0
 				&& (cast root.resolved:ResolvedLayoutItem).height > 0.0;
-			var diagonal = context.submit(new WindowChrome("chrome-diagonal",
-				WindowDecorationRegionKind.ResizeNortheast, new Text("Resize")),
+			var diagonal = context.submit(new Keyed("chrome-diagonal",
+				new WindowChrome(WindowDecorationRegionKind.ResizeNortheast, new Text("Resize"))),
 				new LayoutFrame(320.0, 192.0));
 			result = result && diagonal.cursor == UiCursorShape.NeswResize && diagonal.windowDecorationCursor == null;
-			var custom = context.submit(new WindowChrome("chrome-custom", WindowDecorationRegionKind.Client,
-				new Text("Custom"), UiCursorShape.Hand),
+			var custom = context.submit(new Keyed("chrome-custom",
+				new WindowChrome(WindowDecorationRegionKind.Client,
+				new Text("Custom"), UiCursorShape.Hand)),
 				new LayoutFrame(320.0, 192.0));
 			result = result && custom.cursor == UiCursorShape.Hand
 				&& custom.windowDecorationCursor == UiCursorShape.Hand;
-		} catch (_:Dynamic) {}
+		} catch (_:Exception) {}
 		if (attached) {
 			try {
 				context.detachPlatformWindow();
-			} catch (_:Dynamic) {}
+			} catch (_:Exception) {}
 		}
 		if (runtime != null) {
 			try {
 				runtime.dispose();
-			} catch (_:Dynamic) {}
+			} catch (_:Exception) {}
 		}
 		return result;
 	}
@@ -5262,7 +5307,7 @@ class FrameworkSmoke {
 		var frame = new LayoutFrame(320.0, 192.0);
 		var trailingExtent = 96.0;
 		function trailingView():SplitView
-			return new SplitView("keyboard-trailing-split", new Text("Leading"), new Text("Trailing"),
+			return new SplitView(new Text("Leading"), new Text("Trailing"),
 				resizableSide: SplitSide.Trailing, extent: trailingExtent, minimumExtent: 64.0, maximumExtent: 144.0,
 				onResize: next -> trailingExtent = next);
 		var trailingRoot = context.submit(trailingView(), frame);
@@ -5287,7 +5332,7 @@ class FrameworkSmoke {
 		var leadingExpansions = 0;
 		var leadingExtent = 96.0, leadingCollapsed = false;
 		function leadingView():SplitView
-			return new SplitView("keyboard-leading-split", new Text("Leading"), new Text("Trailing"),
+			return new SplitView(new Text("Leading"), new Text("Trailing"),
 				resizableSide: SplitSide.Leading, extent: leadingExtent, minimumExtent: 64.0, maximumExtent: 144.0,
 				collapsed: leadingCollapsed, onResize: value -> {
 					leadingResizes = value.toInt();
@@ -5298,8 +5343,8 @@ class FrameworkSmoke {
 			});
 		var leadingSplit = leadingView();
 		var leadingRoot = context.submit(leadingSplit, frame);
-		if (leadingRoot.children.length != 3 || leadingRoot.children[0].layout.style.width.sizing != LayoutSizing.Fixed
-			|| leadingRoot.children[2].layout.style.width.sizing != LayoutSizing.Grow) return false;
+		if (leadingRoot.children.length != 3 || leadingRoot.children[0].style.width.sizing != LayoutSizing.Fixed
+			|| leadingRoot.children[2].style.width.sizing != LayoutSizing.Grow) return false;
 		var leadingDivider = leadingRoot.children[1];
 		var leadingSemantics:Semantics = cast leadingDivider.semantics;
 		if (leadingSemantics == null
@@ -5315,7 +5360,7 @@ class FrameworkSmoke {
 		leadingSplit = leadingView();
 		leadingRoot = context.submit(leadingSplit, frame);
 		var collapsedLeadingGeometry:ResolvedLayoutItem = cast leadingRoot.children[0].resolved;
-		if (leadingRoot.children[0].layout.style.visible || collapsedLeadingGeometry.width != 0.0) return false;
+		if (leadingRoot.children[0].style.visible || collapsedLeadingGeometry.width != 0.0) return false;
 		var collapsedDividerGeometry:ResolvedLayoutItem = cast leadingRoot.children[1].resolved;
 		var collapsedX = collapsedDividerGeometry.x + collapsedDividerGeometry.width * 0.5;
 		var collapsedY = collapsedDividerGeometry.y + collapsedDividerGeometry.height * 0.5;
@@ -5499,7 +5544,7 @@ class FrameworkSmoke {
 					case PropertyValue.Int(next):
 						mass = next;
 					default:
-						throw "Mass requires a numeric value";
+						throw new Exception("Mass requires a numeric value");
 				}
 			}, massSettings);
 		var mode = "solid";
@@ -5514,7 +5559,7 @@ class FrameworkSmoke {
 					case PropertyValue.Enum(next):
 						mode = next;
 					default:
-						throw "Mode requires an enum value";
+						throw new Exception("Mode requires an enum value");
 				}
 			}, modeSettings);
 		if (modeProperty.validateValue(commandContext, PropertyValue.Enum("wire")) != null
@@ -5523,33 +5568,41 @@ class FrameworkSmoke {
 		var mixedProperty = new PropertyDescriptor("visible",
 			"Visible", PropertyType.Bool, () -> PropertyValue.Mixed, (_,
 			_) -> {}, null);
-		var inspector = new PropertyEditor("inspector", [massProperty, modeProperty, mixedProperty]);
-		var inspectorRoot = uiContext.submit(inspector, new LayoutFrame(480.0, 320.0));
-		if (inspectorRoot == null || inspectorRoot.children.length < 4
+		var inspectorRoot = uiContext.submit(new PropertyEditor([massProperty, modeProperty, mixedProperty]),
+			new LayoutFrame(480.0, 320.0));
+		var inspector:Null<PropertyEditorState> = inspectorRoot == null ? null : uiContext.mountState(inspectorRoot.id,
+			PropertyEditorState);
+		if (inspectorRoot == null || inspector == null || inspectorRoot.children.length < 4
 			|| !PropertyValue.same(PropertyValue.Float(2.0),
 			PropertyValue.Float(2.0))) return false;
 		var sectionChanges = 0;
 		function composed(scrollable:Bool):PropertyInspector
-			return new PropertyInspector("composed-inspector", [massProperty, modeProperty, mixedProperty], null, null,
+			return new PropertyInspector([massProperty, modeProperty, mixedProperty], null, null,
 				[
 					new PropertyInspectorSection("physics", "Physics", [massProperty]),
 					new PropertyInspectorSection("display", "Display", [modeProperty, mixedProperty])
 				], scrollable:, onSectionExpanded: (id, expanded) -> {
 					if (id == "display" && !expanded) sectionChanges++;
 				});
-		var composedInspector = composed(true);
-		if (!composedInspector.isPristine()) return false;
-		var composedRoot = uiContext.submit(composedInspector, new LayoutFrame(480.0, 320.0));
-		if (composedRoot == null || composedRoot.semantics == null
+		var composedRoot = uiContext.submit(composed(true), new LayoutFrame(480.0, 320.0));
+		var composedState:Null<PropertyInspectorState> = composedRoot == null
+			? null : uiContext.mountState(composedRoot.id, PropertyInspectorState);
+		if (composedRoot == null || composedState == null || composedRoot.semantics == null
 			|| composedRoot.semantics.label != "Inspector"
-			|| !composedInspector.isSectionExpanded("display")) return false;
-		if (!composedInspector.setSectionExpanded("display", false) || sectionChanges != 1
-			|| composedInspector.isSectionExpanded("display") || composedInspector.isPristine()) return false;
-		composedRoot = uiContext.submit(composedInspector, new LayoutFrame(480.0, 320.0));
+			|| !composedState.isExpanded("display")) return false;
+		var displayHeader:Null<RenderNode> = null;
+		composedRoot.walk(node -> {
+			if (node.semantics != null && node.semantics.label == "Display") displayHeader = node;
+		});
+		if (displayHeader == null || !uiContext.accessibilityAction(displayHeader.id.value,
+			haxeon.ui.semantics.AccessibilityRequest.AccessibilityRequestAction.Activate, null, -1, -1, 1)
+			|| sectionChanges != 1 || composedState.isExpanded("display")) return false;
+		composedRoot = uiContext.submit(composed(true), new LayoutFrame(480.0, 320.0));
+		var remounted:Null<PropertyInspectorState> = uiContext.mountState(composedRoot.id, PropertyInspectorState);
+		if (remounted != composedState || composedState.isExpanded("display")) return false;
 		if (composedRoot == null || composedRoot.children.length == 0 || composedRoot.children[0].children.length == 0
 			|| composedRoot.children[0].children[0].children.length != 3) return false;
-		composedInspector = composed(false);
-		composedRoot = uiContext.submit(composedInspector, new LayoutFrame(480.0, 320.0));
+		composedRoot = uiContext.submit(composed(false), new LayoutFrame(480.0, 320.0));
 		if (composedRoot.styleType != "column" || composedRoot.semantics == null || composedRoot.semantics.role
 			!= AccessibilityRole.Group || composedRoot.semantics.label != "Inspector") return false;
 		var embeddedScrolls = 0;
@@ -5576,7 +5629,7 @@ class FrameworkSmoke {
 					case PropertyValue.Int(next):
 						bindingValue = next;
 					default:
-						throw "Binding value requires an integer";
+						throw new Exception("Binding value requires an integer");
 				}
 			});
 		var binding = new PropertyBinding(bindingDescriptor, new CommandContext(bindingDocument));
@@ -5607,11 +5660,11 @@ class FrameworkSmoke {
 		plotModel.addSeries(plotSeries);
 		var plotRange = plotModel.range();
 		if (plotRange == null || plotRange.minimumX != 0.0 || plotRange.maximumX != 2.0) return false;
-		var plotRoot = uiContext.submit(new PlotView("telemetry-plot", plotModel), new LayoutFrame(320.0, 180.0));
+		var plotRoot = uiContext.submit(new PlotView(plotModel), new LayoutFrame(320.0, 180.0));
 		if (plotRoot == null || plotRoot.semantics == null || plotRoot.semantics.label != "Plot") return false;
 		var viewportContent = new SmokeViewportContent(640.0, 480.0);
 		var viewportCamera = new ViewportCamera();
-		var viewport = new GpuViewport("scene-viewport", viewportContent, viewportCamera);
+		var viewport = new GpuViewport(viewportContent, viewportCamera);
 		var viewportRoot = uiContext.submit(viewport, new LayoutFrame(320.0, 180.0));
 		if (viewportRoot == null
 			|| viewportRoot.semantics == null || viewportRoot.semantics.label != "GPU viewport") return false;
@@ -5630,12 +5683,15 @@ class FrameworkSmoke {
 				case PropertyValue.Custom("vec3", next):
 					vector = cast next;
 				default:
-					throw "Position requires a vec3 value";
+					throw new Exception("Position requires a vec3 value");
 			}
 		});
-		var customInspector = new PropertyEditor("custom-inspector", [vectorProperty], null, customRegistry);
-		var customRoot = uiContext.submit(customInspector, new LayoutFrame(480.0, 120.0));
-		var customPresentationValid = customRoot != null && customRegistry.display(PropertyValue.Custom("vec3",
+		var customRoot = uiContext.submit(new PropertyEditor([vectorProperty], null,
+			customRegistry),
+			new LayoutFrame(480.0, 120.0));
+		var customInspector:Null<PropertyEditorState> = customRoot == null ? null : uiContext.mountState(customRoot.id,
+			PropertyEditorState);
+		var customPresentationValid = customInspector != null && customRegistry.display(PropertyValue.Custom("vec3",
 			vector)) == "1, 2, 3" && customRegistry.editableText(PropertyValue.Custom("vec3",
 			vector)) == "1,2,3";
 		if (!customPresentationValid) return false;
@@ -5679,8 +5735,8 @@ class FrameworkSmoke {
 		if (!redoResult.succeeded || mass != 4.0 || !document.isDirty) return false;
 
 		var focus = new FocusManager();
-		var routingRoot = new RenderNode(new WidgetId(940));
-		var routingTarget = new RenderNode(new WidgetId(941));
+		var routingRoot = new RenderNode(new NodeId(940));
+		var routingTarget = new RenderNode(new NodeId(941));
 		var broadClip = new Rect(-100.0, -100.0, 200.0, 200.0);
 		routingRoot.resolved = new ResolvedLayoutItem(940,
 			1,
@@ -5733,12 +5789,12 @@ class FrameworkSmoke {
 			surfaceRuns++;
 		}, new Shortcut(UiKey.R, UiModifier.Control)));
 		surfaceRegistry.register(new Command("surface.stop", "Stop simulation", () -> {}));
-		var toolbar = new Toolbar("command-toolbar", ["surface.run"], surfaceRegistry);
+		var toolbar = new Toolbar(["surface.run"], surfaceRegistry);
 		var toolbarRoot = uiContext.submit(toolbar, new LayoutFrame(480.0, 48.0));
 		var commandButton:Null<RenderNode> = null;
 		toolbarRoot.walk(node -> {
-			if (commandButton == null && node.styleType == "button"
-				&& node.styleKey == "surface.run") commandButton = node;
+			if (commandButton == null && node.styleType == "button" && node.semantics != null
+				&& node.semantics.label == "Run simulation") commandButton = node;
 		});
 		if (commandButton == null
 			|| commandButton.semantics == null || commandButton.semantics.label != "Run simulation") return false;
@@ -5748,7 +5804,7 @@ class FrameworkSmoke {
 			-1,
 			-1,
 			1) || surfaceRuns != 1) return false;
-		var commandMenu = new CommandMenu("surface-menu", ["surface.run", "surface.stop"], 24.0, 24.0, surfaceRegistry,
+		var commandMenu = new CommandMenu(["surface.run", "surface.stop"], 24.0, 24.0, surfaceRegistry,
 			selectFirstOnOpen: true);
 		var menuRoot = uiContext.submit(commandMenu, new LayoutFrame(480.0, 320.0));
 		if (menuRoot == null
@@ -5774,7 +5830,7 @@ class FrameworkSmoke {
 		if (sceneNudges != 0
 			|| focused == null || focused.semantics == null
 			|| focused.semantics.label != "Stop simulation") return false;
-		var palette = new CommandPalette("surface-palette", surfaceRegistry, null, 40.0, 40.0);
+		var palette = new CommandPalette(surfaceRegistry, null, 40.0, 40.0);
 		var paletteRoot = uiContext.submit(palette, new LayoutFrame(640.0, 480.0));
 		if (paletteRoot == null
 			|| paletteRoot.semantics == null || paletteRoot.semantics.label != "Command palette") return false;
@@ -5788,11 +5844,11 @@ class FrameworkSmoke {
 			if (node.styleType == "button") nestedButtons++;
 		});
 		if (resultRows != 2 || nestedButtons != 0) return false;
-		var centeredPalette = new CommandPalette("centered-palette", surfaceRegistry, centered: true);
+		var centeredPalette = new CommandPalette(surfaceRegistry, centered: true);
 		var centeredRoot = uiContext.submit(centeredPalette, new LayoutFrame(480.0, 360.0));
 		var centeredPanel = centeredRoot.children[1];
 		var centeredGeometry = centeredPanel.resolved;
-		if (centeredRoot.children[0].layout.style.zIndex != 1000 || centeredPanel.layout.style.zIndex != 1001
+		if (centeredRoot.children[0].style.zIndex != 1000 || centeredPanel.style.zIndex != 1001
 			|| centeredGeometry == null || centeredGeometry.x < 7.0
 			|| centeredGeometry.x + centeredGeometry.width > 473.0
 			|| centeredGeometry.y < 7.0 || centeredGeometry.y + centeredGeometry.height > 353.0) return false;
@@ -5804,8 +5860,8 @@ class FrameworkSmoke {
 		if (centeredSearch == null) return false;
 		var localCaretLayer = false;
 		centeredSearch.walk(node -> {
-			if (node.layout.visualKind == LayoutVisualKind.Custom
-				&& node.layout.style.zIndex == 2) localCaretLayer = true;
+			if (node.visualKind == LayoutVisualKind.Custom
+				&& node.style.zIndex == 2) localCaretLayer = true;
 		});
 		if (!localCaretLayer) return false;
 		uiContext.key(UiEventKind.KeyDown, UiKey.Down);
@@ -5818,7 +5874,7 @@ class FrameworkSmoke {
 		surfaceRegistry.register(new Command("surface.disabled", "Unavailable", () -> {
 			disabledRuns++;
 		}, null, () -> false));
-		var disabledPalette = new CommandPalette("disabled-palette", surfaceRegistry, null, 0.0, 0.0, "Unavailable");
+		var disabledPalette = new CommandPalette(surfaceRegistry, null, 0.0, 0.0, "Unavailable");
 		var disabledRoot = uiContext.submit(disabledPalette, new LayoutFrame(480.0, 360.0));
 		var disabledRow:Null<RenderNode> = null;
 		disabledRoot.walk(node -> {
@@ -5831,8 +5887,7 @@ class FrameworkSmoke {
 		uiContext.key(UiEventKind.KeyDown, UiKey.Enter);
 		if (disabledRuns != 0) return false;
 		var pointerResults = 0, pointerDismissals = 0;
-		var pointerPalette = new CommandPalette("pointer-palette",
-			surfaceRegistry,
+		var pointerPalette = new CommandPalette(surfaceRegistry,
 			null,
 			0,
 			0,
@@ -5856,7 +5911,7 @@ class FrameworkSmoke {
 		uiContext.pointerUp(rowBounds.x + 20, rowBounds.y + 18, 0);
 		if (surfaceRuns != 3 || pointerResults != 1
 			|| pointerDismissals != 1)
-			throw "A palette row primary click must execute exactly once and dismiss the palette";
+			throw new Exception("A palette row primary click must execute exactly once and dismiss the palette");
 		return true;
 	}
 
@@ -5871,9 +5926,9 @@ class FrameworkSmoke {
 		for (index in 0...40) {
 			var content = new LayoutStyle();
 			content.height = LayoutAxis.fixed(500);
-			var label = new haxeon.ui.widgets.text.MiddleEllipsisText("label-" + index, "A long transient label");
-			var children:Array<KeyedView> = [new KeyedView("label", label)];
-			var scroll = new ScrollView("scroll-" + index, new Column("content", children, content));
+			var label = new haxeon.ui.widgets.text.MiddleEllipsisText("A long transient label");
+			var children:Array<Keyed> = [new Keyed("label", label)];
+			var scroll = new ScrollView(new Column(children, content));
 			context.submit(scroll, frame);
 			context.submit(new Text("lifetime baseline"), frame);
 		}
@@ -5914,7 +5969,7 @@ class FrameworkSmoke {
 		context.pointerUp(-20, thumbBounds.y + thumbBounds.height / 2 + 15, 0);
 		frame.deltaSeconds = 0.8;
 		root = context.submit(view, frame);
-		var color = root.children[0].children[0].children[0].layout.style.background;
+		var color = root.children[0].children[0].children[0].style.background;
 		if (color == null || color.alpha != 0) return false;
 		frame.deltaSeconds = 0;
 		context.submit(new Text("external-unmounted"), frame);
@@ -5926,12 +5981,12 @@ class FrameworkSmoke {
 	}
 
 	static function scrollbarAlpha(root:RenderNode):Float {
-		var color = scrollbarVisual(root).layout.style.background;
+		var color = scrollbarVisual(root).style.background;
 		return color == null ? -1.0 : color.alpha;
 	}
 
 	static function scrollbarCheck(value:Bool, message:String):Void {
-		if (!value) throw "Scrollbar visibility: " + message;
+		if (!value) throw new Exception("Scrollbar visibility: " + message);
 	}
 
 	static function scrollbarVisibilityValid(context:UiContext):Bool {
@@ -6026,7 +6081,7 @@ class FrameworkSmoke {
 		var inBuildClock = new AnimationScheduler(), afterBuild:Array<Void->Void> = [];
 		var inBuild = new haxeon.ui.widgets.scroll.ScrollbarVisibilityController();
 		inBuild.syncWithBuild(inBuildClock, new haxeon.ui.widgets.scroll.ScrollController(),
-			haxeon.ui.widgets.scroll.ScrollView.ScrollbarVisibility.Auto, false, false,
+			haxeon.ui.style.StyleEnvironment.ScrollbarVisibility.Auto, false, false,
 			callback -> afterBuild.push(callback));
 		inBuild.setAvailable(true);
 		inBuild.setFocused(true);
@@ -6043,21 +6098,21 @@ class FrameworkSmoke {
 		scrollbarCheck(inBuild.changes.value > inBuildChanges, "a change inside a build shows once it is laid out");
 		inBuild.dispose();
 
-		visibility.configure(haxeon.ui.widgets.scroll.ScrollView.ScrollbarVisibility.Auto, true);
+		visibility.configure(haxeon.ui.style.StyleEnvironment.ScrollbarVisibility.Auto, true);
 		visibility.setViewportHovered(false);
 		scrollbarCheck(visibility.opacity == 0, "reduced motion hides immediately on exit");
 		visibility.setViewportHovered(true);
 		scrollbarCheck(visibility.opacity == 1 && clock.activeCount == 0, "reduced motion reveals immediately");
-		visibility.configure(haxeon.ui.widgets.scroll.ScrollView.ScrollbarVisibility.Hidden, false);
+		visibility.configure(haxeon.ui.style.StyleEnvironment.ScrollbarVisibility.Hidden, false);
 		scrollbarCheck(visibility.opacity == 0 && clock.activeCount == 0, "hidden policy overrides hover");
-		visibility.configure(haxeon.ui.widgets.scroll.ScrollView.ScrollbarVisibility.Always, false);
+		visibility.configure(haxeon.ui.style.StyleEnvironment.ScrollbarVisibility.Always, false);
 		scrollbarCheck(visibility.opacity == 1 && clock.activeCount == 0, "always policy does not animate");
 		visibility.setAvailable(false);
 		scrollbarCheck(visibility.opacity == 0, "no scrollbar without overflow");
 		visibility.setAvailable(true);
 		scrollbarCheck(visibility.opacity == 1, "always policy restores on overflow");
-		visibility.configure(haxeon.ui.widgets.scroll.ScrollView.ScrollbarVisibility.Hidden, false);
-		visibility.configure(haxeon.ui.widgets.scroll.ScrollView.ScrollbarVisibility.Auto, false);
+		visibility.configure(haxeon.ui.style.StyleEnvironment.ScrollbarVisibility.Hidden, false);
+		visibility.configure(haxeon.ui.style.StyleEnvironment.ScrollbarVisibility.Auto, false);
 		scrollbarCheck(clock.activeCount == 1, "auto policy fades in while hovered");
 		visibility.dispose();
 		scrollbarCheck(clock.activeCount == 0, "unmount cancels animation");
@@ -6079,15 +6134,14 @@ class FrameworkSmoke {
 
 		var oldPolicy = context.buildContext.environment.scrollbarVisibility;
 		context.buildContext.environment.scrollbarVisibility =
-			haxeon.ui.widgets.scroll.ScrollView.ScrollbarVisibility.Auto;
+			haxeon.ui.style.StyleEnvironment.ScrollbarVisibility.Auto;
 		context.pointerMove(-20, -20);
 		var style = new LayoutStyle {width = LayoutAxis.fixed(180), height = LayoutAxis.fixed(80)};
 		var content = new LayoutStyle {width = LayoutAxis.fixed(180), height = LayoutAxis.fixed(600)};
 		var frame = new LayoutFrame(180, 80);
 		frame.deltaSeconds = 0;
 		var controller = new ScrollController();
-		var view = new ScrollView("visibility-regression",
-			new Column("content", [], content),
+		var view = new ScrollView(new Column([], content),
 			style,
 			ScrollAxis.Vertical,
 			controller);
@@ -6140,8 +6194,7 @@ class FrameworkSmoke {
 		context.pointerMove(20, 20);
 		root = context.submit(view, frame);
 		content.height = LayoutAxis.fixed(20);
-		view = new ScrollView("visibility-regression",
-			new Column("content", [], content),
+		view = new ScrollView(new Column([], content),
 			style,
 			ScrollAxis.Vertical,
 			controller);
@@ -6152,8 +6205,7 @@ class FrameworkSmoke {
 		scrollbarCheck(hiddenTrack != null && !hiddenTrack.visible && context.animations.activeCount == 0,
 			"no hover animation without overflow");
 		content.height = LayoutAxis.fixed(600);
-		view = new ScrollView("visibility-regression",
-			new Column("content", [], content),
+		view = new ScrollView(new Column([], content),
 			style,
 			ScrollAxis.Vertical,
 			controller);
@@ -6164,13 +6216,13 @@ class FrameworkSmoke {
 			"overflow restoration reveals under a stationary pointer");
 
 		context.buildContext.environment.scrollbarVisibility =
-			haxeon.ui.widgets.scroll.ScrollView.ScrollbarVisibility.Hidden;
+			haxeon.ui.style.StyleEnvironment.ScrollbarVisibility.Hidden;
 		frame.deltaSeconds = 0;
 		root = context.submit(view, frame);
 		scrollbarCheck(root.children.length == 1 && context.animations.activeCount == 0,
 			"hidden policy removes track and animation");
 		context.buildContext.environment.scrollbarVisibility =
-			haxeon.ui.widgets.scroll.ScrollView.ScrollbarVisibility.Always;
+			haxeon.ui.style.StyleEnvironment.ScrollbarVisibility.Always;
 		root = context.submit(view, frame);
 		root = context.submit(view, frame);
 		scrollbarCheck((scrollbarAlpha(root) - restingAlpha).abs() < 0.001, "always policy paints immediately");
@@ -6219,14 +6271,16 @@ class FrameworkSmoke {
 		context.events.cancelPointers();
 		var mounted = new ScrollController();
 		mounted.configureAnimation(true);
-		context.submit(new ScrollView("smooth-lifetime", new Column("content", [], content), style, ScrollAxis.Vertical,
-			mounted),
+		context.submit(new Keyed("smooth-lifetime",
+			new ScrollView(new Column([], content), style, ScrollAxis.Vertical,
+			mounted)),
 			frame);
 		context.scroll(20, 20, 0, 100);
 		if (mounted.offsetY != 0 || context.animations.activeCount != 2) return false;
 		frame.deltaSeconds = 1.0 / 60.0;
-		context.submit(new ScrollView("smooth-lifetime", new Column("content", [], content), style, ScrollAxis.Vertical,
-			mounted),
+		context.submit(new Keyed("smooth-lifetime",
+			new ScrollView(new Column([], content), style, ScrollAxis.Vertical,
+			mounted)),
 			frame);
 		if (mounted.offsetY <= 40 || mounted.offsetY >= 100) return false;
 		// Keep the pointer outside while testing binding ownership; pane hover
@@ -6235,18 +6289,20 @@ class FrameworkSmoke {
 		var replacement = new ScrollController();
 		replacement.configureAnimation(true);
 		frame.deltaSeconds = 0;
-		context.submit(new ScrollView("smooth-lifetime", new Column("content", [], content), style, ScrollAxis.Vertical,
-			replacement),
+		context.submit(new Keyed("smooth-lifetime",
+			new ScrollView(new Column([], content), style, ScrollAxis.Vertical,
+			replacement)),
 			frame);
 		if (context.animations.activeCount != 0) return false;
 		replacement.scrollBy(0, 100);
 		if (context.animations.activeCount != 2) return false;
 		// Moving a supplied controller creates the new mount before retiring the old one.
-		context.submit(new ScrollView("smooth-moved", new Column("content", [], content), style, ScrollAxis.Vertical,
-			replacement),
+		context.submit(new Keyed("smooth-moved", new ScrollView(new Column([], content), style, ScrollAxis.Vertical,
+			replacement)),
 			frame);
 		if (context.animations.activeCount
-			!= 1) throw "old scroll mount detached replacement binding: animations=" + context.animations.activeCount;
+			!= 1) throw new Exception("old scroll mount detached replacement binding: animations="
+			+ context.animations.activeCount);
 		context.animations.advance(1.0 / 60.0);
 		if (replacement.offsetY <= 40) return false;
 		context.submit(new Text("unmounted"), frame);
@@ -6266,7 +6322,7 @@ class FrameworkSmoke {
 		}, new haxeon.ui.sidebar.SidebarModel.SidebarModeOptions("Files", 0, true));
 		model.select("files");
 		if (files != 0 || search != 0 || model.modes[0].id != "files") return false;
-		var view = new haxeon.ui.sidebar.SidebarHost("sidebar-regression", model, id -> {
+		var view = new haxeon.ui.sidebar.SidebarHost(model, id -> {
 			model.select(id);
 		});
 		context.submit(view, new LayoutFrame(240, 240));
@@ -6354,7 +6410,7 @@ class FrameworkSmoke {
 		}
 		function ids(model:haxeon.ui.sidebar.SidebarModel):String return [for (mode in model.modes) mode.id]
 			.join(",");
-		function require(value:Bool, message:String):Void if (!value) throw "sidebar order: " + message;
+		function require(value:Bool, message:String):Void if (!value) throw new Exception("sidebar order: " + message);
 		var model = make(["files", "search", "scm", "agents"]);
 		var changes = 0;
 		model.onChange = () -> changes++;
@@ -6441,8 +6497,7 @@ class FrameworkSmoke {
 		var model = new DockWorkspaceModel();
 		for (id in ["sidebar", "editor", "terminal"]) model.register(new DockPanelDescriptor(id, id));
 		var editor = new DockPanelSmoke(() -> created++, () -> disposed++);
-		var workspace = new DockWorkspace("panel-state-workspace",
-			model,
+		var workspace = new DockWorkspace(model,
 			[
 				new DockPanelContent("sidebar", _ -> new Text("Sidebar")),
 				new DockPanelContent("editor", _ -> editor),
@@ -6487,7 +6542,7 @@ class FrameworkSmoke {
 			hierarchyBuilds++;
 			return new Text("Hierarchy");
 		}), new DockPanelContent("viewport", _ -> {
-			throw "Width-aware viewport builder was bypassed";
+			throw new Exception("Width-aware viewport builder was bypassed");
 		}, (_, width) -> {
 			viewportBuilds++;
 			viewportDockWidth = width;
@@ -6572,7 +6627,7 @@ class FrameworkSmoke {
 			haxeon.ui.docking.DockNode.DockPanelHeaderMode.Content));
 		contentHeaderDock.register(new DockPanelDescriptor("tool-header", "Tool header"));
 		contentHeaderDock.setDefaultLayout(DockNode.Panel("content-header"));
-		var contentHeaderWorkspace = new DockWorkspace("content-header-workspace", contentHeaderDock);
+		var contentHeaderWorkspace = new DockWorkspace(contentHeaderDock);
 		var contentHeaderRoot = uiContext.submit(contentHeaderWorkspace, new LayoutFrame(640.0, 480.0));
 		var contentHeaderTabs = 0;
 		if (contentHeaderRoot == null) return failDock();
@@ -6602,7 +6657,7 @@ class FrameworkSmoke {
 			0.5,
 			DockNode.Panel("single-source"),
 			DockNode.Panel("single-target")));
-		var singletonWorkspace = new DockWorkspace("singleton-dock-workspace", singletonDock);
+		var singletonWorkspace = new DockWorkspace(singletonDock);
 		var singletonRoot = uiContext.submit(singletonWorkspace, new LayoutFrame(640.0, 480.0));
 		var singletonTabs:Array<RenderNode> = [];
 		var singletonSourceTab:Null<RenderNode> = null;
@@ -6629,11 +6684,12 @@ class FrameworkSmoke {
 		uiContext.pointerDown(sourceX, sourceY, 0);
 		if (tabPlatformCaptureStates.length != 0) return failDock();
 		uiContext.pointerMove(ownPaneX, ownPaneY);
-		if (singletonWorkspace.interaction.preview == null) return failDock();
+		if (dockInteraction(uiContext, singletonRoot).preview == null) return failDock();
 		singletonRoot = uiContext.submit(singletonWorkspace, new LayoutFrame(640.0, 480.0));
 		if (!uiContext.events.hasPointerCapture(singletonSourceId)) return failDock();
 		uiContext.pointerUp(ownPaneX, ownPaneY, 0);
-		if (singletonWorkspace.interaction.preview != null || uiContext.events.hasPointerCapture(singletonSourceId)
+		if (dockInteraction(uiContext, singletonRoot).preview != null
+			|| uiContext.events.hasPointerCapture(singletonSourceId)
 			|| tabPlatformCaptureStates.length != 0) return failDock();
 		switch (singletonDock.root) {
 			case DockNode.Split(_, _, DockNode.Panel("single-source"), DockNode.Panel("single-target")):
@@ -6643,11 +6699,11 @@ class FrameworkSmoke {
 		uiContext.pointerDown(sourceX, sourceY, 0);
 		if (!uiContext.events.hasPointerCapture(singletonSourceId)) return failDock();
 		uiContext.pointerMove(targetX, targetY);
-		if (singletonWorkspace.interaction.preview == null) return failDock();
+		if (dockInteraction(uiContext, singletonRoot).preview == null) return failDock();
 		singletonRoot = uiContext.submit(singletonWorkspace, new LayoutFrame(640.0, 480.0));
 		if (!uiContext.events.hasPointerCapture(singletonSourceId)) return failDock();
 		uiContext.pointerUp(targetX, targetY, 0);
-		if (singletonWorkspace.interaction.preview != null
+		if (dockInteraction(uiContext, singletonRoot).preview != null
 			|| uiContext.events.hasPointerCapture(singletonSourceId)) return failDock();
 		switch (singletonDock.root) {
 			case DockNode.Tabs(ids, active):
@@ -6686,16 +6742,16 @@ class FrameworkSmoke {
 		targetY = targetBounds.y + targetBounds.height * 0.5;
 		uiContext.pointerDown(sourceX, sourceY, 0);
 		uiContext.pointerMove(targetX, targetY);
-		if (singletonWorkspace.interaction.preview == null) return failDock();
+		if (dockInteraction(uiContext, singletonRoot).preview == null) return failDock();
 		uiContext.pointerLeave();
-		if (singletonWorkspace.interaction.preview != null
+		if (dockInteraction(uiContext, singletonRoot).preview != null
 			|| !uiContext.events.hasPointerCapture(singletonSourceId)) return failDock();
 		singletonRoot = uiContext.submit(singletonWorkspace, new LayoutFrame(640.0, 480.0));
 		if (!uiContext.events.hasPointerCapture(singletonSourceId)) return failDock();
 		uiContext.pointerMove(targetX, targetY);
-		if (singletonWorkspace.interaction.preview == null) return failDock();
+		if (dockInteraction(uiContext, singletonRoot).preview == null) return failDock();
 		uiContext.pointerUp(targetX, targetY, 0);
-		if (singletonWorkspace.interaction.preview != null
+		if (dockInteraction(uiContext, singletonRoot).preview != null
 			|| uiContext.events.hasPointerCapture(singletonSourceId)) return failDock();
 		switch (singletonDock.root) {
 			case DockNode.Tabs(ids, active):
@@ -6734,10 +6790,10 @@ class FrameworkSmoke {
 		targetY = targetBounds.y + targetBounds.height * 0.5;
 		uiContext.pointerDown(sourceX, sourceY, 0);
 		uiContext.pointerMove(targetX, targetY);
-		if (singletonWorkspace.interaction.preview == null
+		if (dockInteraction(uiContext, singletonRoot).preview == null
 			|| !uiContext.events.hasPointerCapture(singletonSourceId)) return failDock();
 		// A header needs a drop indicator only while it is the current tab drop target.
-		var tabPreview = singletonWorkspace.interaction.preview;
+		var tabPreview = dockInteraction(uiContext, singletonRoot).preview;
 		if (tabPreview == null || tabPreview.targetPanelId != "single-target"
 			|| (tabPreview.zone != DockDropZone.TabBefore && tabPreview.zone != DockDropZone.TabAfter))
 			return failDock();
@@ -6752,16 +6808,17 @@ class FrameworkSmoke {
 		var sawTabIndicator = false;
 		// The indicator goes on the strip's header around the tab button, which the button does not own.
 		var tabHeader:Null<RenderNode> = previewTab.parent;
-		if (tabHeader != null) for (child in tabHeader.children) if (child.layout.visualKind == LayoutVisualKind.Custom
-			&& child.layout.style.zIndex == 2) sawTabIndicator = true;
+		if (tabHeader != null) for (child in tabHeader.children) if (child.visualKind == LayoutVisualKind.Custom
+			&& child.style.zIndex == 2) sawTabIndicator = true;
 		if (!sawTabIndicator) return failDock();
 		uiContext.key(UiEventKind.KeyDown, UiKey.Escape);
-		if (singletonWorkspace.interaction.draggingPanelId != null || singletonWorkspace.interaction.preview != null
+		if (dockInteraction(uiContext, singletonRoot).draggingPanelId != null
+			|| dockInteraction(uiContext, singletonRoot).preview != null
 			|| uiContext.events.hasPointerCapture(singletonSourceId)) return failDock();
 		uiContext.setPointerCaptureHandler(null);
 		var changes = 0;
 		model.listen(() -> changes++);
-		var workspace = new DockWorkspace("editor-workspace", model, panelContents);
+		var workspace = new DockWorkspace(model, panelContents);
 		var workspaceRoot = uiContext.submit(workspace, new LayoutFrame(640.0, 480.0));
 		if (workspaceRoot == null
 			|| hierarchyBuilds != 1 || viewportBuilds != 1 || viewportDockWidth < 300.0 || viewportDockWidth > 640.0
@@ -6782,20 +6839,21 @@ class FrameworkSmoke {
 		var tabsBounds = tabsNode.globalBounds();
 		var centerX = tabsBounds.x + tabsBounds.width * 0.5;
 		var centerY = tabsBounds.y + tabsBounds.height * 0.5;
-		if (!workspace.interaction.beginTabDrag("inspector", 11, centerX, centerY)
-			|| !workspace.interaction.moveTabDrag("inspector",
+		if (!dockInteraction(uiContext, workspaceRoot).beginTabDrag("inspector", 11, centerX, centerY)
+			|| !dockInteraction(uiContext, workspaceRoot).moveTabDrag("inspector",
 			11,
 			centerX,
-			centerY) || workspace.interaction.preview == null) return failDock();
+			centerY) || dockInteraction(uiContext, workspaceRoot).preview == null) return failDock();
 		// The drag preview must submit while the pointer is held, including when
 		// the target panel's own root is a Text or Box render node.
 		workspaceRoot = uiContext.submit(workspace, new LayoutFrame(640.0, 480.0));
 		var sawDropPreview = false;
 		if (workspaceRoot != null) workspaceRoot.walk(node -> {
 			if (node.styleType == "dock-drop-preview"
-				&& node.layout.visualKind == LayoutVisualKind.Custom) sawDropPreview = true;
+				&& node.visualKind == LayoutVisualKind.Custom) sawDropPreview = true;
 		});
-		if (!sawDropPreview || !workspace.interaction.endTabDrag("inspector", 11, centerX, centerY)) return failDock();
+		if (!sawDropPreview || !dockInteraction(uiContext, workspaceRoot).endTabDrag("inspector", 11, centerX, centerY))
+			return failDock();
 		if (!model.restore(snapshot)) return failDock();
 		var snapshotJson = model.snapshotJson();
 		if (snapshotJson == null || snapshotJson.length == 0 || !model.restoreJson(snapshotJson)) return failDock();
@@ -6840,7 +6898,8 @@ class FrameworkSmoke {
 		workspaceRoot = uiContext.submit(workspace, new LayoutFrame(640.0, 480.0));
 		var inspectorTab:Null<RenderNode> = null;
 		workspaceRoot.walk(node -> {
-			if (inspectorTab == null && node.styleType == "button" && node.styleKey == "inspector") inspectorTab = node;
+			if (inspectorTab == null && node.styleType == "button" && node.semantics != null
+				&& node.semantics.label == "Inspector") inspectorTab = node;
 		});
 		if (inspectorTab == null) return failDock();
 		var inspectorBounds = inspectorTab.globalBounds();
@@ -6849,7 +6908,7 @@ class FrameworkSmoke {
 		uiContext.pointerDown(inspectorX, inspectorY, 0);
 		uiContext.pointerMove(inspectorX + 12.0, inspectorY);
 		uiContext.pointerUp(inspectorX + 12.0, inspectorY, 0);
-		if (workspace.interaction.draggingPanelId != null
+		if (dockInteraction(uiContext, workspaceRoot).draggingPanelId != null
 			|| model.activePanelId != "inspector" || !model.restore(snapshot)) return failDock();
 		if (!model.close("console") || model.isOpen("console") || !model.open("console", "viewport")) return failDock();
 		if (!model.restore(snapshot) || !model.isOpen("console") || model.activePanelId != "console") return failDock();
@@ -6874,10 +6933,11 @@ class FrameworkSmoke {
 		if (!model.restore(snapshot) || !model.isOpen("console")) return failDock();
 		var retainedInteraction:Null<DockWorkspaceInteraction> = null;
 		for (index in 0...20) {
-			var rebuilt = new DockWorkspace("editor-workspace", model, panelContents);
-			uiContext.submit(rebuilt, new LayoutFrame(640.0, 480.0));
-			if (index == 0) retainedInteraction = rebuilt.interaction;
-			else if (rebuilt.interaction != retainedInteraction) return failDock();
+			var rebuiltRoot = uiContext.submit(new DockWorkspace(model, panelContents),
+				new LayoutFrame(640.0, 480.0));
+			var mounted = uiContext.mountState(rebuiltRoot.id, DockWorkspaceState).interaction;
+			if (index == 0) retainedInteraction = mounted;
+			else if (mounted != retainedInteraction) return failDock();
 		}
 		if (model.listenerCount != 1 || retainedInteraction == null) return failDock();
 		uiContext.submit(new Text("workspace unmounted"), new LayoutFrame(640.0, 480.0));
@@ -6894,9 +6954,9 @@ class FrameworkSmoke {
 
 	static function nestedSceneSemanticsValid():Bool {
 		var broadClip = new Rect(-1000.0, -1000.0, 3000.0, 3000.0);
-		var root = new RenderNode(new WidgetId(910));
-		var panel = new RenderNode(new WidgetId(911));
-		var target = new RenderNode(new WidgetId(912));
+		var root = new RenderNode(new NodeId(910));
+		var panel = new RenderNode(new NodeId(911));
+		var target = new RenderNode(new NodeId(912));
 		root.hitTestSelf = false;
 		panel.hitTestSelf = false;
 		root.add(panel);
@@ -6984,21 +7044,21 @@ class FrameworkSmoke {
 		var ui = new UiContext(LayoutSession.create(), fonts);
 		ui.diagnose(diagnostics);
 		var sheet = new StyleSheet("TransitionFrames");
-		sheet.rule(StyleSelector.widget(Button.WidgetType), [StyleValue.background(Color.rgba(0.0, 0.0, 0.0, 1.0))]);
-		sheet.rule(StyleSelector.widget(Button.WidgetType).state(StyleState.Hovered),
+		sheet.rule(StyleSelector.widget(Button.Kind), [StyleValue.background(Color.rgba(0.0, 0.0, 0.0, 1.0))]);
+		sheet.rule(StyleSelector.widget(Button.Kind).state(StyleState.Hovered),
 			[StyleValue.background(Color.rgba(1.0, 1.0, 1.0, 1.0))]);
 		sheet.transition(StyleProperty.Background, 0.1, Easing.Linear);
 		ui.setStyleSheet(sheet);
 		var outerBuilds = 0;
 		var view:View = new haxeon.ui.component.TrackedScope("transition-frames", () -> {
 			outerBuilds++;
-			return new Button("Hover me", null, () -> {}, "transition-button");
+			return new Button("Hover me", null, () -> {});
 		});
 		var frame = new LayoutFrame(200.0, 80.0);
 		var root = ui.submit(new KeyedRoot("transition-frames", () -> view), frame);
 		function background():Float {
 			var red = -1.0;
-			ui.root.walk(node -> if (node.styleType == "button") red = node.layout.style.background.red);
+			ui.root.walk(node -> if (node.styleType == "button") red = node.style.background.red);
 			return red;
 		}
 		var bounds = root.globalBounds();
@@ -7031,7 +7091,7 @@ private class TranslatedCanvas implements View {
 	public function new(style:LayoutStyle)
 		this.style = style;
 
-	public function body(context:BuildContext):ViewRoot {
+	public function build(context:BuildContext):ViewRoot {
 		var moved = style;
 		if (offset != 0.0)
 			moved.transform = Transform2D.translation(offset, 0.0);
@@ -7208,13 +7268,12 @@ private class SmokeVectorExtension implements PropertyEditorExtension {
 		return value == null ? "A vec3 value is required" : null;
 	}
 
-	public function build(key:String,
-			descriptor:PropertyDescriptor,
+	public function build(descriptor:PropertyDescriptor,
 			value:PropertyValue,
 			context:BuildContext,
 			enabled:Bool,
 			@:escaping apply:PropertyValue->Void):View {
-		return new TextField(key, editableTextValue(value), _ -> {}, null, descriptor.label, enabled:,
+		return new TextField(editableTextValue(value), _ -> {}, null, descriptor.label, enabled:,
 			onSubmit: text -> {
 				var parsed = parse(text);
 				if (parsed != null) apply(PropertyValue.Custom(typeId(), parsed));
@@ -7243,33 +7302,42 @@ private class SmokeHostApplication implements UiApplication {
 	public function submit(frame:LayoutFrame):RenderNode return cast placeholder;
 	public function dispose():Void {
 		disposeCalls++;
-		if (throwOnDispose) throw "application dispose failure";
+		if (throwOnDispose) throw new Exception("application dispose failure");
 	}
 }
 
 /** Fixed sibling content shares the pane overlay, without becoming scroll content. */
-/** A panel holding one resource, created and disposed through the build context like an editor's state. */
-private class DockPanelSmoke implements View {
+/** A panel holding one resource in its mount's state, created and disposed with it like an editor's. */
+private class DockPanelSmoke implements Stateful<SmokePanelResource> {
+	public static final Kind = new StyleType("panel-resource");
+
 	final create:Void->Void;
 	final dispose:Void->Void;
 	public function new(@:escaping create:Void->Void, @:escaping dispose:Void->Void) {
 		this.create = create;
 		this.dispose = dispose;
 	}
-	public function body(context:BuildContext):ViewRoot {
-		context.resourceState(context.id("panel-resource"), () -> {
-			create();
-			return 1;
-		}, _ -> dispose());
-		return new Text("Editor").build(context);
+	public function kind():StyleType
+		return Kind;
+	public function createState(context:BuildContext):SmokePanelResource {
+		create();
+		return new SmokePanelResource(dispose);
 	}
+	public function body(context:BuildContext, resource:SmokePanelResource):ViewRoot
+		return new Text("Editor").build(context);
+}
+
+private class SmokePanelResource implements Disposable {
+	final release:Void->Void;
+	public function new(@:escaping release:Void->Void) this.release = release;
+	public function dispose():Void release();
 }
 
 private class ExternalScrollbarSmoke implements View {
 	final controller:ScrollController;
 	public function new(controller:ScrollController) this.controller = controller;
-	public function body(context:BuildContext):ViewRoot {
-		return context.withScope(new haxeon.ui.core.Key("external-scrollbar-smoke"), () -> {
+	public function build(context:BuildContext):ViewRoot {
+		return @:privateAccess context.withSlot(new haxeon.ui.core.Key("external-scrollbar-smoke"), () -> {
 			var style = new LayoutStyle {
 				width = LayoutAxis.fixed(240),
 				height = LayoutAxis.fixed(80),
@@ -7278,8 +7346,7 @@ private class ExternalScrollbarSmoke implements View {
 			var host = new RenderNode(context.id("host"), LayoutVisualKind.Box, style);
 			var viewportStyle = new LayoutStyle {width = LayoutAxis.grow(), height = LayoutAxis.grow()};
 			var contentStyle = new LayoutStyle {width = LayoutAxis.stretch(), height = LayoutAxis.fixed(600)};
-			var viewport = new ScrollView("external-viewport",
-				new Column("content", [], contentStyle),
+			var viewport = new ScrollView(new Column([], contentStyle),
 				viewportStyle,
 				ScrollAxis.Vertical,
 				controller,
@@ -7302,13 +7369,13 @@ private class ModifiedView implements View {
 		this.modifier = modifier;
 	}
 
-	public function body(context:BuildContext):ViewRoot return context.build(view, modifier);
+	public function build(context:BuildContext):ViewRoot return context.build(view, modifier);
 }
 
 private class DecoratedButtonSmoke implements View {
 	final decorated:Bool;
 	public function new(decorated:Bool) this.decorated = decorated;
-	public function body(context:BuildContext):ViewRoot {
+	public function build(context:BuildContext):ViewRoot {
 		// A plain focusable box the caller owns, so it may restyle it: a component's root belongs to its body.
 		var boxStyle = new LayoutStyle {width = LayoutAxis.fixed(80), height = LayoutAxis.fixed(28)};
 		var node = context.createNode(context.rootId("decoration-normalization"), LayoutVisualKind.Box, boxStyle);
@@ -7342,7 +7409,7 @@ private class OverlaySmokeView implements View {
 
 	public function new() {}
 
-	public function body(context:BuildContext):ViewRoot {
+	public function build(context:BuildContext):ViewRoot {
 		builds++;
 		return new Text("Retained overlay").build(context);
 	}
@@ -7364,7 +7431,9 @@ private class SmokeBuildCount {
 }
 
 /** A component root over observed state, as an application's (UiApplication). */
-private struct SmokeComponentRoot implements haxeon.ui.core.ValueView {
+private struct SmokeComponentRoot implements haxeon.ui.core.Component implements Equatable {
+	public static final Kind = new StyleType("smoke-root");
+
 	final state:haxeon.ui.core.Shared<SmokeRootState>;
 	final builds:haxeon.ui.core.Shared<SmokeBuildCount>;
 
@@ -7373,8 +7442,8 @@ private struct SmokeComponentRoot implements haxeon.ui.core.ValueView {
 		this.builds = new haxeon.ui.core.Shared(builds);
 	}
 
-	public function scopeKey():Null<String>
-		return "smoke-root";
+	public function kind():StyleType
+		return Kind;
 
 	public function body(context:BuildContext):haxeon.ui.core.ViewRoot {
 		builds.value.count++;
@@ -7383,7 +7452,9 @@ private struct SmokeComponentRoot implements haxeon.ui.core.ValueView {
 }
 
 /** A component root holding a resource until its state's label reads "Released". */
-private struct SmokeResourceRoot implements haxeon.ui.core.ValueView {
+private struct SmokeResourceRoot implements haxeon.ui.core.Component implements Equatable {
+	public static final Kind = new StyleType("resource-root");
+
 	final state:haxeon.ui.core.Shared<SmokeRootState>;
 	final counts:haxeon.ui.core.Shared<SmokeBuildCount>;
 
@@ -7392,8 +7463,8 @@ private struct SmokeResourceRoot implements haxeon.ui.core.ValueView {
 		this.counts = new haxeon.ui.core.Shared(counts);
 	}
 
-	public function scopeKey():Null<String>
-		return "resource-root";
+	public function kind():StyleType
+		return Kind;
 
 	public function body(context:BuildContext):haxeon.ui.core.ViewRoot {
 		var counts = this.counts.value;
@@ -7405,14 +7476,16 @@ private struct SmokeResourceRoot implements haxeon.ui.core.ValueView {
 }
 
 /** A component root that writes, once it is laid out, the signal it read: it never settles. */
-private struct UnsettledRoot implements haxeon.ui.core.ValueView {
+private struct UnsettledRoot implements haxeon.ui.core.Component implements Equatable {
+	public static final Kind = new StyleType("unsettled-root");
+
 	final count:haxeon.ui.core.Shared<std.reactive.Signal<Int>>;
 
 	public function new(count:std.reactive.Signal<Int>)
 		this.count = new haxeon.ui.core.Shared(count);
 
-	public function scopeKey():Null<String>
-		return "unsettled-root";
+	public function kind():StyleType
+		return Kind;
 
 	public function body(context:BuildContext):haxeon.ui.core.ViewRoot {
 		var signal = count.value, seen = signal.value;

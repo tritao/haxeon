@@ -16,7 +16,7 @@ import haxeon.ui.host.UiHost;
 import haxeon.ui.host.UiHostContext;
 import haxeon.ui.host.UiHostOptions;
 import haxeon.ui.theme.Theme;
-import haxeon.ui.widgets.KeyedView;
+import haxeon.ui.widgets.Keyed;
 import std.json.JsonField;
 import std.json.JsonObject;
 import std.json.JsonValue;
@@ -43,9 +43,9 @@ class App implements UiApplication implements UiDiagnosticsProvider {
 		style.background = theme.tokens.surface;
 		style.padding = new Insets(24, 24, 24, 24);
 		style.childGap = 12;
-		return new Column("root", [
-			new KeyedView("count", new Text('You clicked ${Main.count.value} times')),
-			new KeyedView("button", new Button("Click me", null, () -> Main.count.value = Main.count.value + 1))
+		return new Column([
+			new Keyed("count", new Text('You clicked ${Main.count.value} times')),
+			new Keyed("button", new Button("Click me", null, () -> Main.count.value = Main.count.value + 1))
 		], style);
 	}
 

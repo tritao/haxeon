@@ -59,7 +59,7 @@ class JobServer {
 				removeFifo(fifo);
 				return null;
 			}
-		} catch (_:Dynamic) {
+		} catch (_:haxe.Exception) {
 			removeFifo(fifo);
 			return null;
 		}
@@ -80,7 +80,7 @@ class JobServer {
 		try
 			if (FileSystem.exists(fifo))
 				FileSystem.deleteFile(fifo)
-		catch (_:Dynamic) {}
+		catch (_:haxe.Exception) {}
 	}
 
 	/** Blocks until a token is available, and answers whether it got one. The caller must `release` it. */

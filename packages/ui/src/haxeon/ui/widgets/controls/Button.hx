@@ -5,15 +5,16 @@ import haxeon.ui.style.StyleIdentity;
 import haxeon.ui.style.StyleType;
 
 import haxeon.ui.Color;
-import haxeon.ui.LayoutNode;
+import haxeon.ui.core.RenderNode;
 import haxeon.ui.LayoutStyle;
 import haxeon.ui.TextStyle;
 import haxeon.ui.core.BuildContext;
+import haxeon.ui.core.Child;
 import haxeon.ui.core.Handler;
 import haxeon.ui.core.Key;
-import haxeon.ui.core.RenderNode;
 import haxeon.ui.core.TextStyleOverride;
 import haxeon.ui.core.UiEvent;
+import haxeon.ui.core.Component;
 import haxeon.ui.core.View;
 import haxeon.ui.icons.IconName;
 import haxeon.ui.semantics.Semantics;
@@ -30,9 +31,9 @@ import haxeon.ui.style.StyleValue;
 import haxeon.ui.theme.ThemeTokens;
 
 /** Compositional Haxe button; the native engine sees only box and text nodes. */
-class Button implements View {
+struct Button implements Component implements Equatable {
 	/** The style type of buttons, "button". */
-	public static final WidgetType = new StyleType("button");
+	public static final Kind = new StyleType("button");
 
 	/** The class of a `ButtonVariant.Secondary` button. */
 	public static final SecondaryClass = new StyleClass("secondary");
@@ -42,38 +43,38 @@ class Button implements View {
 
 	/** The theme's rules for buttons and their classes, over its tokens. */
 	public static final Rules:Array<StyleRule> = [
-		ThemeRules.rule(ThemeRules.select(WidgetType), [
+		ThemeRules.rule(ThemeRules.select(Kind), [
 			StyleValue.colorToken(StyleProperty.Background, \ThemeTokens.accent),
 			StyleValue.insetsToken(StyleProperty.Padding, \ThemeTokens.buttonPadding)
 		].concat(StyleValue.radiusAllToken(\ThemeTokens.radiusMedium))),
-		ThemeRules.background(WidgetType, \ThemeTokens.accentPressed, null, StyleState.Selected),
-		ThemeRules.border(WidgetType, \ThemeTokens.textOnAccent, 1.0, null, StyleState.Focused),
-		ThemeRules.background(WidgetType, \ThemeTokens.accentHover, null, StyleState.Hovered),
-		ThemeRules.background(WidgetType, \ThemeTokens.accentPressed, null, StyleState.Pressed),
-		ThemeRules.background(WidgetType, \ThemeTokens.surfaceSunken, null, StyleState.Disabled),
-		ThemeRules.background(WidgetType, \ThemeTokens.surfaceRaised, NavigationClass),
-		ThemeRules.background(WidgetType, \ThemeTokens.surfaceHover, NavigationClass, StyleState.Hovered),
-		ThemeRules.background(WidgetType, \ThemeTokens.surfaceSunken, NavigationClass, StyleState.Pressed),
-		ThemeRules.border(WidgetType, \ThemeTokens.focusRing, 1.0, NavigationClass, StyleState.Focused),
-		ThemeRules.background(WidgetType, \ThemeTokens.selection, NavigationClass, StyleState.Selected),
+		ThemeRules.background(Kind, \ThemeTokens.accentPressed, null, StyleState.Selected),
+		ThemeRules.border(Kind, \ThemeTokens.textOnAccent, 1.0, null, StyleState.Focused),
+		ThemeRules.background(Kind, \ThemeTokens.accentHover, null, StyleState.Hovered),
+		ThemeRules.background(Kind, \ThemeTokens.accentPressed, null, StyleState.Pressed),
+		ThemeRules.background(Kind, \ThemeTokens.surfaceSunken, null, StyleState.Disabled),
+		ThemeRules.background(Kind, \ThemeTokens.surfaceRaised, NavigationClass),
+		ThemeRules.background(Kind, \ThemeTokens.surfaceHover, NavigationClass, StyleState.Hovered),
+		ThemeRules.background(Kind, \ThemeTokens.surfaceSunken, NavigationClass, StyleState.Pressed),
+		ThemeRules.border(Kind, \ThemeTokens.focusRing, 1.0, NavigationClass, StyleState.Focused),
+		ThemeRules.background(Kind, \ThemeTokens.selection, NavigationClass, StyleState.Selected),
 		// A state rule outranks a class's resting rule, so each class says what it looks like disabled: its resting
 		// background, with the label dimmed, not the base button's sunken one.
-		ThemeRules.background(WidgetType, \ThemeTokens.surfaceRaised, NavigationClass, StyleState.Disabled),
-		ThemeRules.rule(ThemeRules.select(WidgetType, SecondaryClass), [
+		ThemeRules.background(Kind, \ThemeTokens.surfaceRaised, NavigationClass, StyleState.Disabled),
+		ThemeRules.rule(ThemeRules.select(Kind, SecondaryClass), [
 			StyleValue.colorToken(StyleProperty.Background, \ThemeTokens.surfaceRaised),
 			StyleValue.colorToken(StyleProperty.BorderColor, \ThemeTokens.border),
 			StyleValue.borderWidth(1.0)
 		]),
-		ThemeRules.rule(ThemeRules.select(WidgetType, SecondaryClass, StyleState.Hovered), [
+		ThemeRules.rule(ThemeRules.select(Kind, SecondaryClass, StyleState.Hovered), [
 			StyleValue.colorToken(StyleProperty.Background, \ThemeTokens.surfaceHover),
 			StyleValue.colorToken(StyleProperty.BorderColor, \ThemeTokens.borderStrong)
 		]),
-		ThemeRules.background(WidgetType, \ThemeTokens.surfaceSunken, SecondaryClass, StyleState.Pressed),
-		ThemeRules.rule(ThemeRules.select(WidgetType, SecondaryClass, StyleState.Focused), [
+		ThemeRules.background(Kind, \ThemeTokens.surfaceSunken, SecondaryClass, StyleState.Pressed),
+		ThemeRules.rule(ThemeRules.select(Kind, SecondaryClass, StyleState.Focused), [
 			StyleValue.colorToken(StyleProperty.BorderColor, \ThemeTokens.focusRing)
 		]),
-		ThemeRules.background(WidgetType, \ThemeTokens.selection, SecondaryClass, StyleState.Selected),
-		ThemeRules.background(WidgetType, \ThemeTokens.surfaceSunken, SecondaryClass, StyleState.Disabled)
+		ThemeRules.background(Kind, \ThemeTokens.selection, SecondaryClass, StyleState.Selected),
+		ThemeRules.background(Kind, \ThemeTokens.surfaceSunken, SecondaryClass, StyleState.Disabled)
 	];
 
 	static final NoClasses:Array<StyleClass> = [];
@@ -83,8 +84,6 @@ class Button implements View {
 	static final LabelKey = new Key("label");
 	static final TrailingViewKey = new Key("trailing-view");
 
-	/** Identifies the button among its siblings, so its state survives rebuilds; defaults to the label. */
-	public final key:String;
 
 	/** The visible text, and the accessible name unless `accessibilityLabel` gives one. */
 	public final label:String;
@@ -126,17 +125,18 @@ class Button implements View {
 	/** Event-aware activation, useful for positioning a menu by its trigger; when set, it runs instead of `onClick`. */
 	public final onClickEvent:Null<Handler<UiEvent->Void>>;
 
+	/** The ID style rules select it by, or null. */
+	public final styleId:Null<String>;
+
 	/**
-	 * A button showing `label` that calls `onClick` when activated, keyed by `key` (the label when null). Every other
-	 * input is optional and given by name, so a call names only what it changes:
-	 * `new Button("Save", onClick: save, key: "save", enabled: dirty, variant: ButtonVariant.Primary)`. `variant` picks
+	 * A button showing `label` that calls `onClick` when activated. Every other input is optional and given by name, so a
+	 * call names only what it changes: `new Button("Save", onClick: save, enabled: dirty, variant: ButtonVariant.Primary)`. `variant` picks
 	 * the theme's treatment (Secondary by default), and `semantics` replaces the accessible description the button
 	 * derives from its label and state.
 	 */
 	public function new(label:String,
 			?style:LayoutStyle,
 			?onClick:Void->Void,
-			?key:String,
 			?enabled:Bool,
 			?variant:ButtonVariant,
 			?selected:Bool,
@@ -150,10 +150,11 @@ class Button implements View {
 			?iconSize:Float,
 			?accessibilityLabel:String,
 			?onClickEvent:UiEvent->Void,
-			?semantics:Semantics) {
+			?semantics:Semantics,
+			?styleId:String) {
 		this.label = label == null ? "" : label;
 		this.accessibilityLabel = accessibilityLabel;
-		this.key = key == null || key.isEmpty() ? (this.label.isEmpty() ? "button" : this.label) : key;
+		this.styleId = styleId;
 		this.style = style == null ? new LayoutStyle() : style;
 		this.style.direction = LayoutDirection.LeftToRight;
 		this.style.childAlignY = LayoutAlignmentY.Center;
@@ -177,22 +178,24 @@ class Button implements View {
 		if (this.selected) semanticDescription.states |= AccessibilityState.Selected;
 	}
 
-	public function scopeKey():Null<String> return key;
+	public function kind():StyleType
+		return Kind;
 
-	public function inputsEqual(previous:View):Bool {
-		if (!(previous is Button)) return false;
-		var other:Button = cast previous;
-		if (classes.length != other.classes.length) return false;
+	/**
+	 * Whether `other` describes the same button: its views alike (`Child.same`), its semantics alike (`Semantics.same`) and
+	 * every other input equal. Callbacks always compare equal (`Handler`).
+	 */
+	public function equals(other:Button):Bool {
+		if (styleId != other.styleId || classes.length != other.classes.length) return false;
 		for (index in 0...classes.length) if (classes[index] != other.classes[index]) return false;
-		return label == other.label && key == other.key && accessibilityLabel == other.accessibilityLabel
-			&& labelView == other.labelView && ellipsizeLabel == other.ellipsizeLabel && haxeon.Diff.mask(style,
-			other.style) == 0
-			&& variant == other.variant && enabled == other.enabled && selected == other.selected
-			&& haxeon.Equality.equals(leadingIcon,
-			other.leadingIcon) && leadingView == other.leadingView && trailingView == other.trailingView
-			&& haxeon.Equality.equals(trailingIcon,
-			other.trailingIcon) && iconSize == other.iconSize && Semantics.same(semanticDescription,
-			other.semanticDescription) && onClick == other.onClick && onClickEvent == other.onClickEvent;
+		return label == other.label && accessibilityLabel == other.accessibilityLabel
+			&& Child.same(labelView, other.labelView) && ellipsizeLabel == other.ellipsizeLabel
+			&& haxeon.Diff.mask(style, other.style) == 0 && variant == other.variant && enabled == other.enabled
+			&& selected == other.selected && haxeon.Equality.equals(leadingIcon, other.leadingIcon)
+			&& Child.same(leadingView, other.leadingView) && Child.same(trailingView, other.trailingView)
+			&& haxeon.Equality.equals(trailingIcon, other.trailingIcon) && iconSize == other.iconSize
+			&& Semantics.same(semanticDescription, other.semanticDescription) && onClick == other.onClick
+			&& onClickEvent == other.onClickEvent;
 	}
 
 	public function body(context:BuildContext):ViewRoot return buildButton(context, context.rootId("button"));
@@ -211,7 +214,7 @@ class Button implements View {
 		}
 	}
 
-	function buildButton(context:BuildContext, id:haxeon.ui.core.WidgetId):RenderNode {
+	function buildButton(context:BuildContext, id:haxeon.ui.core.NodeId):RenderNode {
 		var identity = styleIdentity();
 		var authored = StyleState.empty();
 		if (selected) authored |= StyleState.Selected;
@@ -225,24 +228,7 @@ class Button implements View {
 		node.semantics = semanticDescription;
 		if (hasActivation()) {
 			// An equal description from a later parent run keeps this body: call its callback, not the one built here.
-			var owner = context.activeScopeFor(this);
-			if (owner != null) {
-				final scope = owner;
-				node.onActivate((event:UiEvent) -> {
-					var current:Button = cast scope.latest;
-					current.activate(event);
-				});
-			} else {
-				var eventHandler = onClickEvent;
-				if (eventHandler != null) node.onActivate(eventHandler.call);
-				else {
-					var clickHandler = onClick;
-					if (clickHandler != null) {
-						final call = clickHandler.call;
-						node.onActivate((_:UiEvent) -> call());
-					}
-				}
-			}
+			node.onActivate(context.latestHandler((button:Button, event:UiEvent) -> button.activate(event)));
 		}
 		var customLabel = labelView;
 		var leading = leadingView;
@@ -254,7 +240,7 @@ class Button implements View {
 			variant == ButtonVariant.Primary ? context.theme.tokens.textOnAccent : context.theme.tokens.textPrimary)
 			: context.theme.tokens.textPrimary;
 		if (leading != null) node.add(context.buildStyledChild(LeadingViewKey, computed, leading));
-		else if (leadingIcon != null) node.add(new Icon("leading-icon", leadingIcon, iconSize,
+		else if (leadingIcon != null) node.add(new Icon(leadingIcon, iconSize,
 			foreground).build(context));
 		if (customLabel != null) {
 			node.add(context.buildStyledChild(LabelKey, computed, customLabel));
@@ -263,18 +249,17 @@ class Button implements View {
 		}
 		var trailing = trailingView;
 		if (trailing != null) node.add(context.buildStyledChild(TrailingViewKey, computed, trailing));
-		else if (trailingIcon != null) node.add(new Icon("trailing-icon",
-			trailingIcon, iconSize, foreground).build(context));
+		else if (trailingIcon != null) node.add(new Icon(trailingIcon, iconSize, foreground).build(context));
 		return node;
 	}
 
 	// The label inherits the button's text style, size and spacing from its rules included, in the state's color.
 	function buildLabel(context:BuildContext, computed:ComputedStyle, foreground:Color):ViewRoot {
-		var previousScope = context.scope;
-		context.scope = previousScope.child(LabelKey);
-		defer context.scope = previousScope;
+		var previousSlot = context.slot;
+		context.slot = previousSlot.child(LabelKey);
+		defer context.slot = previousSlot;
 		if (ellipsizeLabel)
-			return context.withStyleParent(computed, () -> new MiddleEllipsisText("fitted-label", label, false,
+			return context.withStyleParent(computed, () -> new MiddleEllipsisText(label, false,
 				TextStyleOverride.foreground(foreground)).build(context));
 		var text = context.createNode(context.rootId("label"), LayoutVisualKind.Text);
 		text.text = label;
@@ -300,7 +285,7 @@ class Button implements View {
 		} else {
 			resolvedClasses = classes;
 		}
-		return new StyleIdentity(WidgetType, key, key, resolvedClasses);
+		return new StyleIdentity(Kind, styleId, resolvedClasses);
 	}
 }
 

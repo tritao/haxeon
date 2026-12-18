@@ -1,8 +1,8 @@
 import compiler.ir.Ir;
 import compiler.ir.IrBuilder;
 import compiler.ir.IrFunction;
-import compiler.ir.passes.objects.IrClassIds;
 import compiler.ir.inspect.IrInterpreter;
+import compiler.ir.passes.objects.IrClassIds;
 
 /** `ClassId` and the persistent class ids (docs/design/INTERFACE_VALUES.md): the instruction verifies, round trips and runs, and the ids are stable. */
 class ClassIdMain {
@@ -84,6 +84,15 @@ class ClassIdMain {
 		expect(IrClassIds.numberClasses(first, moved, ALL).ids.get("Zeta") == 3,
 			"a class given another base is numbered again, under its new base");
 		// A base no code creates takes no id, and its created subclasses still follow one another.
+		var made = [
+			object("$lambda-env:Main.run:run#0"),
+			object("$cell:run:count"),
+			object("$generic:$owner:Box[raw]<Int>")
+		],
+			extended = IrClassIds.numberClasses(first, tree.concat(made), ALL);
+		for (name => id in first.ids)
+			expect(extended.ids.get(name) == id, "a closure or a specialization moves no declared class's id");
+		expect(extended.next == first.next + 1, "what a closure captures takes no id");
 		var created = IrClassIds.numberClasses(null, tree, name -> name != "Animal");
 		expect(!created.ids.exists("Animal") && created.ids.get("Cat") == 0 && created.ids.get("Dog") == 1
 			&& created.ids.get("String") == 2, "an uncreated base leaves its subclasses one range");

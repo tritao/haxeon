@@ -27,3 +27,8 @@ elsewhere must post to the owner before settling the promise. For example,
 NativeKit delivers completion events through `EventPump.poll`, where the
 platform's `Requests` registry settles promises. Callbacks run on the owner
 as part of settlement or immediate registration.
+
+For repeated synchronous notifications use `std.events.EventEmitter<T>` instead. Keep the emitter private
+and expose its `event` so subscribers can `connect(handler)` or `connectOnce(handler)`. Both return a
+`Connection`: call `dispose()` to unsubscribe. During `emit(value)`, listeners disconnected before their turn
+are skipped and new listeners wait for the next emission.

@@ -76,7 +76,7 @@ class OutputCapture {
 			text = text.substr(0, text.length - 1);
 		try
 			target(text)
-		catch (_:Dynamic) {}
+		catch (_:haxe.Exception) {}
 	}
 
 	static inline function lock():Void {

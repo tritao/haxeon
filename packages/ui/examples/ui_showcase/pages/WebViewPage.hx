@@ -2,11 +2,11 @@ package pages;
 
 import UiExplorer;
 import components.WebViewSlot;
-import haxeon.ui.widgets.KeyedView;
+import haxeon.ui.widgets.Keyed;
 
 /** Native WebView embedded into Haxeon layout through a synchronized viewport slot. */
 class WebViewPage {
-	public static function build(explorer:UiExplorer, items:Array<KeyedView>):Void {
+	public static function build(explorer:UiExplorer, items:Array<Keyed>):Void {
 		explorer.pageHeading(items, "WebView",
 			"Embed platform web content while Haxeon owns layout, navigation and surrounding UI.");
 		if (!explorer.webViewAvailable()) {
@@ -24,6 +24,6 @@ class WebViewPage {
 			explorer.keyed("reload", explorer.button("Reload demo", "reload-webview", () -> {
 				explorer.reloadWebView();
 			}))])));
-		items.push(explorer.keyed("webview-slot", new WebViewSlot("catalog-webview")));
+		items.push(explorer.keyed("webview-slot", new WebViewSlot()));
 	}
 }

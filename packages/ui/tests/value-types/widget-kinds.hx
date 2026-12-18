@@ -58,7 +58,7 @@ function main():Int {
 	var reflected:ButtonVariant = cast Reflect.field(dynamicField, "button");
 	if (field.button != ButtonVariant.Navigation || reflected != field.button) return 5;
 	var rejected = false;
-	try Reflect.setField(dynamicField, "button", SpinnerKind.Ring) catch (_:Dynamic) rejected = true;
+	try Reflect.setField(dynamicField, "button", SpinnerKind.Ring) catch (_:Exception) rejected = true;
 	if (!rejected || field.button != ButtonVariant.Navigation) return 6;
 	return 42;
 }

@@ -33,7 +33,7 @@ class ProcessRunner {
 		var value:Null<String> = null;
 		try {
 			value = copyOf(Sys.getEnv(name));
-		} catch (error:Dynamic) {
+		} catch (error:haxe.Exception) {
 			launchMutex.release();
 			throw error;
 		}
@@ -59,7 +59,7 @@ class ProcessRunner {
 				if (value != null && Sys.getEnv(key) != value)
 					Sys.putEnv(key, value);
 			}
-		} catch (error:Dynamic) {
+		} catch (error:haxe.Exception) {
 			launchMutex.release();
 			throw error;
 		}
@@ -103,7 +103,7 @@ class ProcessRunner {
 					Sys.putEnv(key, value);
 				}
 			launched = new Process(command, arguments);
-		} catch (error:Dynamic) {
+		} catch (error:haxe.Exception) {
 			restore(previousDirectory, oldEnvironment);
 			launchMutex.release();
 			throw new InternalError('Could not start $command: ${Std.string(error)}');
@@ -237,7 +237,7 @@ class ProcessRunner {
 		var launchFailure:Null<String> = null;
 		try {
 			run("/bin/sh", [scriptPath], waveDirectory, new Map());
-		} catch (error:Dynamic) {
+		} catch (error:haxe.Exception) {
 			launchFailure = Std.string(error);
 		}
 		for (index in 0...tasks.length) {
@@ -295,7 +295,7 @@ class ProcessRunner {
 					Sys.setCwd(cwd);
 			}
 			process = new Process(command, arguments);
-		} catch (error:Dynamic) {
+		} catch (error:haxe.Exception) {
 			restoreDirectory(previousDirectory);
 			launchMutex.release();
 			return {
@@ -367,7 +367,7 @@ class ProcessRunner {
 					timedOut = true;
 					try
 						child.kill()
-					catch (_:Dynamic) {}
+					catch (_:haxe.Exception) {}
 					break;
 				}
 				waited++;
@@ -383,19 +383,19 @@ class ProcessRunner {
 					waited++;
 				}
 			} else {
-				status = try child.exitCode(false) catch (_:Dynamic) null;
+				status = try child.exitCode(false) catch (_:haxe.Exception) null;
 				while (status == null) {
 					var remaining = deadline - Sys.time();
 					if (remaining <= 0) {
 						timedOut = true;
 						try
 							child.kill()
-						catch (_:Dynamic) {}
+						catch (_:haxe.Exception) {}
 						reapChild(child, 0.15);
 						break;
 					}
 					Sys.sleep(remaining < 0.01 ? remaining : 0.01);
-					status = try child.exitCode(false) catch (_:Dynamic) null;
+					status = try child.exitCode(false) catch (_:haxe.Exception) null;
 				}
 			}
 			var shouldCloseNow = false;
@@ -426,7 +426,7 @@ class ProcessRunner {
 			status = child.exitCode();
 			try
 				child.close()
-			catch (_:Dynamic) {}
+			catch (_:haxe.Exception) {}
 		}
 		return {
 			status: timedOut ? 124 : (status == null ? 1 : status),
@@ -457,7 +457,7 @@ class ProcessRunner {
 				timedOut: false,
 				error: null
 			};
-		} catch (error:Dynamic) {
+		} catch (error:haxe.Exception) {
 			if (Path.normalize(FileSystem.fullPath(Sys.getCwd()))
 				!= Path.normalize(FileSystem.fullPath(previousDirectory)))
 				Sys.setCwd(previousDirectory);
@@ -486,12 +486,12 @@ class ProcessRunner {
 	}
 
 	static function readStream(input:haxe.io.Input):Bytes {
-		return try input.readAll() catch (_:Dynamic) emptyBytes;
+		return try input.readAll() catch (_:haxe.Exception) emptyBytes;
 	}
 
 	#if (target.threaded && !eval)
 	static function reapChild(child:Process, maxWaitSeconds:Float):Null<Int> {
-		var code:Null<Int> = try child.exitCode(false) catch (_:Dynamic) null;
+		var code:Null<Int> = try child.exitCode(false) catch (_:haxe.Exception) null;
 		if (code != null || maxWaitSeconds <= 0)
 			return code;
 		var deadline = Sys.time() + maxWaitSeconds;
@@ -500,7 +500,7 @@ class ProcessRunner {
 			if (remaining <= 0)
 				break;
 			Sys.sleep(remaining < 0.01 ? remaining : 0.01);
-			code = try child.exitCode(false) catch (_:Dynamic) null;
+			code = try child.exitCode(false) catch (_:haxe.Exception) null;
 		}
 		return code;
 	}
@@ -509,23 +509,23 @@ class ProcessRunner {
 		if (tryReap)
 			try
 				child.exitCode(false)
-			catch (_:Dynamic) {}
+			catch (_:haxe.Exception) {}
 		try
 			child.close()
-		catch (_:Dynamic) {}
+		catch (_:haxe.Exception) {}
 	}
 
 	static function restoreDirectory(previousDirectory:Null<String>):Void {
 		if (previousDirectory == null || previousDirectory == "")
 			return;
 		try {
-			var currentPath:Null<String> = try FileSystem.fullPath(Sys.getCwd()) catch (_:Dynamic) null;
-			var previousPath:Null<String> = try FileSystem.fullPath(previousDirectory) catch (_:Dynamic) null;
+			var currentPath:Null<String> = try FileSystem.fullPath(Sys.getCwd()) catch (_:haxe.Exception) null;
+			var previousPath:Null<String> = try FileSystem.fullPath(previousDirectory) catch (_:haxe.Exception) null;
 			if (currentPath == null || previousPath == null)
 				Sys.setCwd(previousDirectory);
 			else if (Path.normalize(currentPath) != Path.normalize(previousPath))
 				Sys.setCwd(previousDirectory);
-		} catch (_:Dynamic) {}
+		} catch (_:haxe.Exception) {}
 	}
 
 	static function restore(previousDirectory:Null<String>, oldEnvironment:Map<String, Null<String>>):Void {
@@ -533,7 +533,7 @@ class ProcessRunner {
 			var previous = oldEnvironment.get(key);
 			try
 				Sys.putEnv(key, cast previous)
-			catch (_:Dynamic) {}
+			catch (_:haxe.Exception) {}
 		}
 		restoreDirectory(previousDirectory);
 	}
@@ -566,7 +566,7 @@ class ProcessRunner {
 			}
 			if (output != null)
 				output.flush();
-		} catch (_:Dynamic) {}
+		} catch (_:haxe.Exception) {}
 	}
 	#end
 
@@ -594,7 +594,7 @@ class ProcessRunner {
 			try {
 				FileSystem.createDirectory(candidate);
 				return candidate;
-			} catch (_:Dynamic) {
+			} catch (_:haxe.Exception) {
 				if (!FileSystem.exists(candidate))
 					throw new InternalError('Could not create process wave directory $candidate');
 			}

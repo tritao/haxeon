@@ -48,7 +48,7 @@ class TestRun {
 				test.run();
 			} catch (thrown:Exception) {
 				recorded.push(new Failure('threw ${thrown.details()}', null));
-			} catch (thrown:Dynamic) {
+			} catch (thrown:Exception) {
 				recorded.push(new Failure('threw $thrown', null));
 			}
 			#if !wasm

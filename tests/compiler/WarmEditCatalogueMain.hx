@@ -899,6 +899,36 @@ class WarmEditCatalogueMain {
 				edit: ["Sizes.hx" => "class Sizes { public static function base(k:Int = 1):Int return k; }"]
 			},
 			{
+				kind: "replace the lambda a static initializer makes with a method",
+				files: [
+					"Rule.hx"
+						=> "class Rule { static function plain(n:Int):Int return n; public static var shared = (n:Int) -> n + 1; public var own = (n:Int) -> n * 2; public function new() {} }",
+					"Main.hx" => "class Main { static function main():Int return Rule.shared(2) + new Rule().own(3); }"
+				],
+				edit: ["Rule.hx"
+					=> "class Rule { static function plain(n:Int):Int return n; public static var shared = plain; public var own = (n:Int) -> n * 2; public function new() {} }"]
+			},
+			{
+				kind: "replace the lambda an instance field's initializer makes with a method",
+				files: [
+					"Rule.hx"
+						=> "class Rule { static function plain(n:Int):Int return n; public static var shared = (n:Int) -> n + 1; public var own = (n:Int) -> n * 2; public function new() {} }",
+					"Main.hx" => "class Main { static function main():Int return Rule.shared(2) + new Rule().own(3); }"
+				],
+				edit: ["Rule.hx"
+					=> "class Rule { static function plain(n:Int):Int return n; public static var shared = (n:Int) -> n + 1; public var own = plain; public function new() {} }"]
+			},
+			{
+				kind: "insert lines above initializers that make lambdas",
+				files: [
+					"Rule.hx"
+						=> "class Rule { static function plain(n:Int):Int return n; public static var shared = (n:Int) -> n + 1; public var own = (n:Int) -> n * 2; public function new() {} }",
+					"Main.hx" => "class Main { static function main():Int return Rule.shared(2) + new Rule().own(3); }"
+				],
+				edit: ["Rule.hx"
+					=> "// a comment\n\nclass Rule { static function plain(n:Int):Int return n; public static var shared = (n:Int) -> n + 1; public var own = (n:Int) -> n * 2; public function new() {} }"]
+			},
+			{
 				kind: "drop the lifetime group of an enum, whose module has no function, so its section reads the same but for the group",
 				files: [
 					"Shape.hx" => "@:lifetime(tree) enum Shape { Dot; Line(n:Int); }",
@@ -1294,8 +1324,37 @@ class WarmEditCatalogueMain {
 						=> "class Main { static function pick<T>(items:Array<Outer>, fallback:T):T return items.length > 0 ? fallback : fallback; static function main():Int return pick([{inner: {a: 1}, n: 2}], 3); }"
 				],
 				edit: ["Inner.hx" => "typedef Inner = {a:Int, ?b:Int}"]
-			}
+			},
+			names("take a library call out of a static field's initializer", "static var text = StringTools.hex(255);",
+				"static var text = \"ff\";"),
+			names("take a library type out of a field", "var held:Null<haxe.io.BytesBuffer> = null;",
+				"var held:Null<Int> = null;"),
+			names("take a library type out of an enum", "}\nenum Held { None; Buffer(b:haxe.io.BytesBuffer); ",
+				"}\nenum Held { None; "),
+			names("no longer keep the only function that calls a library one",
+				"@:keep static function kept():String return StringTools.hex(7);",
+				"static function kept():String return StringTools.hex(7);"),
+			names("remove an uncalled function that calls a library one",
+				"static function spare():String return StringTools.hex(7);", ""),
+			names("add an uncalled function above an initializer that calls a library one",
+				"\nstatic var text = StringTools.hex(255);",
+				"static function spare():Int return 1;\nstatic var text = StringTools.hex(255);")
 		];
+	}
+
+	/** An edit of one declaration of a class, `before`, to `after`: what the program reaches of the library follows. */
+	static function names(kind:String, before:String, after:String):CatalogueEdit {
+		function source(declaration:String):String
+			return "class Names { public static function seed():Int return 3; public function new() {} " + declaration
+				+ " }";
+		return {
+			kind: kind,
+			files: [
+				"Names.hx" => source(before),
+				"Main.hx" => "class Main { static function main():Int { new Names(); return Names.seed(); } }"
+			],
+			edit: ["Names.hx" => source(after)]
+		};
 	}
 
 	static function main():Void {

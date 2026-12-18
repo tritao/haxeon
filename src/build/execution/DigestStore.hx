@@ -91,7 +91,7 @@ class DigestStore {
 			var entry = findLocked(loaded(), key, signature, modified, changed, marginSeconds);
 			unlock();
 			return entry;
-		} catch (error:Dynamic) {
+		} catch (error:haxe.Exception) {
 			unlock();
 			throw error;
 		}
@@ -106,7 +106,7 @@ class DigestStore {
 		lock();
 		try {
 			recordLocked(loaded(), key, signature, modified, changed, digest, hashedAt, marginSeconds);
-		} catch (error:Dynamic) {
+		} catch (error:haxe.Exception) {
 			unlock();
 			throw error;
 		}
@@ -119,7 +119,7 @@ class DigestStore {
 		lock();
 		try {
 			return loaded();
-		} catch (error:Dynamic) {
+		} catch (error:haxe.Exception) {
 			unlock();
 			throw error;
 		}
@@ -193,14 +193,14 @@ class DigestStore {
 				text.add(key);
 				text.add("\n");
 			}
-		} catch (error:Dynamic) {
+		} catch (error:haxe.Exception) {
 			unlock();
 			throw error;
 		}
 		unlock();
 		try
 			AtomicFile.writeText(path, text.toString())
-		catch (_:Dynamic) {}
+		catch (_:haxe.Exception) {}
 	}
 
 	/** The entries, read from the file on first use; a missing or unreadable file is an empty store. */
@@ -210,7 +210,7 @@ class DigestStore {
 			return current;
 		var result = new Map<String, DigestEntry>();
 		entries = result;
-		var text:Null<String> = try File.getContent(path) catch (_:Dynamic) null;
+		var text:Null<String> = try File.getContent(path) catch (_:haxe.Exception) null;
 		if (text == null || !StringTools.startsWith(text, HEADER + "\n"))
 			return result;
 		// One line at a time, scanning tabs in place: the file holds tens of thousands of entries.

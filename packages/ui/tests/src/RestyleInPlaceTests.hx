@@ -4,13 +4,14 @@ import haxeon.ui.Color;
 import haxeon.ui.FontCollection;
 import haxeon.ui.LayoutAxis;
 import haxeon.ui.LayoutFrame;
-import haxeon.ui.LayoutNode;
 import haxeon.ui.LayoutStyle;
 import haxeon.ui.Rect;
 import haxeon.ui.ResolvedLayoutItem;
 import haxeon.ui.TextStyle;
 import haxeon.ui.component.TrackedScope;
 import haxeon.ui.core.BuildContext;
+import haxeon.ui.core.Component;
+import haxeon.ui.core.NodeId;
 import haxeon.ui.core.RenderNode;
 import haxeon.ui.core.RootModifier;
 import haxeon.ui.core.UiContext;
@@ -18,10 +19,11 @@ import haxeon.ui.core.UiEvent;
 import haxeon.ui.core.UiKey;
 import haxeon.ui.core.View;
 import haxeon.ui.core.ViewRoot;
-import haxeon.ui.core.WidgetId;
 import haxeon.ui.icons.IconName;
 import haxeon.ui.semantics.Semantics;
-import haxeon.ui.widgets.KeyedView;
+import haxeon.ui.style.StyleTarget;
+import haxeon.ui.style.StyleType;
+import haxeon.ui.widgets.Keyed;
 import haxeon.ui.widgets.controls.Button;
 import haxeon.ui.widgets.controls.Checkbox;
 import haxeon.ui.widgets.controls.IconButton;
@@ -40,17 +42,19 @@ import std.reactive.Signal;
 /** A control the way a container uses one: built, then given a listener, a style change and an overlay child by its caller. */
 /** Builds a view with a caller's additions: a listener, a placement and an overlay child, passed as a RootModifier. */
 /** Text whose equality can lie: a dishonest probe calls every description equal, so its body keeps a stale label. */
-private class LabelProbe implements View {
+private struct LabelProbe implements Component implements Equatable {
+	public static final Kind = new StyleType("labelled");
+
 	final label:String;
 	final honest:Bool;
 	public function new(label:String, honest:Bool) {
 		this.label = label;
 		this.honest = honest;
 	}
-	public function scopeKey():Null<String> return "labelled";
-	public function inputsEqual(previous:View):Bool {
-		return (previous is LabelProbe) && (!honest || (cast previous:LabelProbe).label == label);
-	}
+	public function kind():StyleType
+		return Kind;
+	public function equals(other:LabelProbe):Bool
+		return !honest || other.label == label;
 	public function body(context:BuildContext):ViewRoot return new haxeon.ui.widgets.text.Text(label)
 		.build(context);
 }
@@ -73,13 +77,13 @@ private class DecoratedControl implements View {
 	public static function ofNodes(key:String, @:escaping make:BuildContext->RenderNode):DecoratedControl
 		return new DecoratedControl(key, _ -> new NodeView(make));
 
-	public function body(context:BuildContext):ViewRoot {
+	public function build(context:BuildContext):ViewRoot {
 		var modifier = new RootModifier();
 		modifier.on(UiEventKind.PointerDown, _ -> presses++);
 		modifier.zIndex = 3;
 		// As a dock host does with a tab header: an overlay child added by the caller.
 		var overlayStyle = new LayoutStyle {width = LayoutAxis.fixed(5.5), height = LayoutAxis.fixed(7.5)};
-		modifier.add(new RenderNode(context.id("caller-overlay"), haxeon.ui.LayoutNode.LayoutVisualKind.Box,
+		modifier.add(new RenderNode(context.id("caller-overlay"), haxeon.ui.core.RenderNode.LayoutVisualKind.Box,
 			overlayStyle));
 		if (decorate != null) decorate(context, modifier);
 		var node = context.build(make(context), modifier);
@@ -103,7 +107,7 @@ private class NodeView implements View {
 
 	public function new(@:escaping make:BuildContext->RenderNode) this.make = make;
 
-	public function body(context:BuildContext):ViewRoot return make(context);
+	public function build(context:BuildContext):ViewRoot return make(context);
 }
 
 /** Registers listeners during routing to exercise hover preflight and the dispatcher snapshot. */
@@ -111,7 +115,7 @@ private class NodeView implements View {
 	public final events:Array<String> = [];
 	public var alternate:Bool = false;
 	public function new() {}
-	public function body(context:BuildContext):ViewRoot {
+	public function build(context:BuildContext):ViewRoot {
 		var rootStyle = new LayoutStyle {width = LayoutAxis.fixed(160), height = LayoutAxis.fixed(80)};
 		var childStyle = new LayoutStyle {width = LayoutAxis.fixed(80), height = LayoutAxis.fixed(40)};
 		var root = new RenderNode(context.id("hover-root"), LayoutVisualKind.Box, rootStyle);
@@ -148,7 +152,7 @@ private class InspectionDecoration extends haxeon.ui.style.Decoration {
 	public function new() super();
 	override public function copy():haxeon.ui.style.Decoration {
 		copies++;
-		if (fail) throw "inspection copy failed";
+		if (fail) throw new Exception("inspection copy failed");
 		return this;
 	}
 }
@@ -218,10 +222,10 @@ private class MotionRig {
 		ui.buildContext.environment.reducedMotion = false;
 		decorated = [
 			new DecoratedControl("slider-host",
-				_ -> new Slider("live-slider", "Live slider", 0.0, 0.0, 1.0, 0.05),
+				_ -> new Slider("Live slider", 0.0, 0.0, 1.0, 0.05),
 				decorate),
 			new DecoratedControl("progress-host",
-				_ -> new ProgressBar("live-progress", progressValue.value, animationDuration: 0.3), decorate)
+				_ -> new ProgressBar(progressValue.value, animationDuration: 0.3), decorate)
 		];
 		view = panel();
 	}
@@ -230,11 +234,10 @@ private class MotionRig {
 	function panel():View {
 		return new TrackedScope("motion-panel", () -> {
 			panelBuilds++;
-			return new Column("motion-column",
-				[
-					new KeyedView("slider-host", decorated[0]),
-					new KeyedView("progress-host", decorated[1])
-				]);
+			return new Column([
+				new Keyed("slider-host", decorated[0]),
+				new Keyed("progress-host", decorated[1])
+			]);
 		});
 	}
 
@@ -260,7 +263,7 @@ private class Rig {
 	public var panelBuilds = 0;
 	public var clicks = 0;
 	public final checked:Signal<Bool> = new Signal(false);
-	public var toggled = false;
+	public final toggled:Signal<Bool> = new Signal(false);
 	public var chosen = "";
 	/** Makes the panel; the reference rig calls it for every frame, so the panel never compares equal and always runs. */
 	final panel:Void->View;
@@ -280,45 +283,44 @@ private class Rig {
 		var rig = this;
 		decorated = controls ? [
 			new DecoratedControl("decorated-icon",
-				_ -> new IconButton("decorated-icon", IconName.Search, "Decorated icon", () -> rig.clicks++)),
+				_ -> new IconButton(IconName.Search, "Decorated icon", () -> rig.clicks++)),
 			new DecoratedControl("decorated-check",
-				_ -> new Checkbox("decorated-check", "Decorated check", false, _ -> rig.clicks++)),
+				_ -> new Checkbox("Decorated check", false, _ -> rig.clicks++)),
 			new DecoratedControl("decorated-radio",
-				_ -> new Radio("decorated-radio", "Decorated radio", "d", false, _ -> rig.clicks++))
-		] : [new DecoratedControl("decorated", _ -> new Button("Decorated", null, null, "decorated"))];
+				_ -> new Radio("Decorated radio", "d", false, _ -> rig.clicks++))
+		] : [new DecoratedControl("decorated", _ -> new Button("Decorated", null, null))];
 		this.restyleInPlace = restyleInPlace;
 		panel = () -> new TrackedScope("panel", () -> {
 			rig.panelBuilds++;
-			var items:Array<KeyedView> = controls ? [
-				new KeyedView("icon", new IconButton("icon", IconName.Close, "Close", () -> rig.clicks++)),
-				new KeyedView("check",
-					new Checkbox("check", "Check", rig.checked.value, value -> rig.checked.value = value)),
-				new KeyedView("toggle",
-					new Toggle("toggle", "Toggle", rig.toggled, value -> rig.toggled = value)),
-				new KeyedView("radio", new Radio("radio", "Radio", "r", false, _ -> rig.clicks++)),
-				new KeyedView("group",
-					new RadioGroup("group",
-					[
+			var items:Array<Keyed> = controls ? [
+				new Keyed("close", new IconButton(IconName.Close, "Close", () -> rig.clicks++)),
+				new Keyed("check",
+					new Checkbox("Check", rig.checked.value, value -> rig.checked.value = value)),
+				new Keyed("toggle",
+					new Toggle("Toggle", rig.toggled.value, value -> rig.toggled.value = value)),
+				new Keyed("radio", new Radio("Radio", "r", false, _ -> rig.clicks++)),
+				new Keyed("group",
+					new RadioGroup([
 						new RadioOption("alpha", "Alpha", "a"),
 						new RadioOption("beta", "Beta", "b")
 					],
 					"a",
 					value -> rig.chosen = value)),
-				new KeyedView("disabled",
-					new Radio("disabled", "Disabled", "x", false, _ -> rig.clicks++, null, false)),
+				new Keyed("disabled",
+					new Radio("Disabled", "x", false, _ -> rig.clicks++, null, false)),
 			] : [
-				new KeyedView("one", new Button("One", null, () -> rig.clicks++, "one")),
-				new KeyedView("two", new Button("Two", null, () -> rig.clicks++, "two")),
+				new Keyed("one", new Button("One", null, () -> rig.clicks++)),
+				new Keyed("two", new Button("Two", null, () -> rig.clicks++)),
 			];
-			for (control in rig.decorated) items.push(new KeyedView(control.key, control));
+			for (control in rig.decorated) items.push(new Keyed(control.key, control));
 			if (!controls) {
-				items.push(new KeyedView("three", new Button("Three", null, () -> rig.clicks++, "three")));
-				items.push(new KeyedView("four", new Button("Four", null, () -> rig.clicks++, "four")));
+				items.push(new Keyed("three", new Button("Three", null, () -> rig.clicks++)));
+				items.push(new Keyed("four", new Button("Four", null, () -> rig.clicks++)));
 			}
-			var column = new Column("column", items);
+			var column = new Column(items);
 			if (!scrolling) return column;
 			var style = new LayoutStyle {width = LayoutAxis.fixed(200.0), height = LayoutAxis.fixed(90.0)};
-			return new ScrollView("scroll", column, style, ScrollAxis.Vertical);
+			return new ScrollView(column, style, ScrollAxis.Vertical);
 		});
 		view = panel();
 	}
@@ -331,32 +333,47 @@ private class Rig {
 	}
 }
 
-/** A component whose label a caller edits in place between frames, announcing it, while its level makes it run again. */
-private class EditedGauge implements View {
-	final key:String;
-	public final level = new Signal(1);
+private class GaugeEdits {
 	public var offset = 0.0;
-	public function new(key:String) this.key = key;
-	public function scopeKey():Null<String> return key;
-	public function inputsEqual(previous:View):Bool return previous == this;
+
+	public function new() {}
+}
+
+/** A component whose label a caller edits in place between frames, announcing it, while its level makes it run again. */
+private struct EditedGauge implements Component implements Equatable {
+	public static final Kind = new StyleType("edited-gauge");
+
+	final key:String;
+	public final level:Signal<Int>;
+	/** What a caller edits in place between frames. */
+	public final edits:GaugeEdits;
+	public function new(key:String) {
+		this.key = key;
+		level = new Signal(1);
+		edits = new GaugeEdits();
+	}
+	public function kind():StyleType
+		return Kind;
+	public function equals(other:EditedGauge):Bool
+		return key == other.key && level == other.level && edits == other.edits;
 	public function body(context:BuildContext):ViewRoot {
 		var shown = level.value;
 		var style = new LayoutStyle {width = LayoutAxis.fixed(100.0), height = LayoutAxis.fixed(30.0), zIndex = shown};
 		var node = context.createNode(context.rootId("gauge"), LayoutVisualKind.Box, style);
 		var label = context.createNode(context.rootId("label"), LayoutVisualKind.Text);
-		label.layout.text = "level " + shown;
-		var labelStyle = label.layout.style;
-		labelStyle.transform = haxeon.ui.Transform2D.identity().translated(0, -offset);
-		label.layout.style = labelStyle;
+		label.text = "level " + shown;
+		var labelStyle = label.style;
+		labelStyle.transform = haxeon.ui.Transform2D.identity().translated(0, -edits.offset);
+		label.style = labelStyle;
 		node.add(label);
 		return node;
 	}
 	/** The label in `root`'s tree. */
 	public function label(root:RenderNode):RenderNode {
 		var found:Null<RenderNode> = null;
-		root.walk(node -> if (found == null && node.layout.text != null
-			&& node.layout.text.indexOf("level ") == 0) found = node);
-		if (found == null) throw "Missing composite child";
+		root.walk(node -> if (found == null && node.text != null
+			&& node.text.indexOf("level ") == 0) found = node);
+		if (found == null) throw new Exception("Missing composite child");
 		return found;
 	}
 }
@@ -371,7 +388,7 @@ private class FieldDecoration implements View {
 		this.onPress = onPress;
 	}
 
-	public function body(context:BuildContext):ViewRoot {
+	public function build(context:BuildContext):ViewRoot {
 		var modifier = new RootModifier();
 		modifier.on(UiEventKind.PointerDown, _ -> onPress());
 		return context.build(field, modifier);
@@ -405,7 +422,7 @@ private class TabsRig {
 		var disabled = new haxeon.ui.widgets.controls.Tabs.TabItem("disabled", "Disabled", new Text("Disabled page"),
 			false);
 		var style = new LayoutStyle {width = LayoutAxis.fixed(280), height = LayoutAxis.fixed(200)};
-		tabs = new haxeon.ui.widgets.controls.Tabs("local-tabs", [first, disabled, second], "first", _ -> changes++,
+		tabs = new haxeon.ui.widgets.controls.Tabs([first, disabled, second], "first", _ -> changes++,
 			style);
 		decorated = new DecoratedControl("tabs-host", _ -> tabs);
 		view = panel();
@@ -466,7 +483,7 @@ private class PopupRig implements View {
 			return this;
 		});
 	}
-	public function body(context:BuildContext):ViewRoot {
+	public function build(context:BuildContext):ViewRoot {
 		var style = new LayoutStyle {width = LayoutAxis.fixed(150), height = LayoutAxis.fixed(36),
 			clipToParent = false};
 		// The panel scope reserves its root identity for the node this returns.
@@ -501,28 +518,28 @@ private class PopupRig implements View {
 		return context.build(popup, modifier);
 	}
 	/** The node the popup opens against: the rig's root, built before the popup. */
-	var anchor:Null<haxeon.ui.core.WidgetId> = null;
+	var anchor:Null<haxeon.ui.core.NodeId> = null;
 
-	function anchorId():haxeon.ui.core.WidgetId {
+	function anchorId():haxeon.ui.core.NodeId {
 		var id = anchor;
-		if (id == null) throw "The popup's anchor is not built";
+		if (id == null) throw new Exception("The popup's anchor is not built");
 		return id;
 	}
 
 	/** The popup's current root. */
 	public function menu():RenderNode {
 		var root = submitted;
-		if (root == null) throw "Popup is not built";
+		if (root == null) throw new Exception("Popup is not built");
 		var found:Null<RenderNode> = null;
 		root.walk(node -> if (found == null && node.styleType == "selection-popup") found = node);
-		if (found == null) throw "Popup is not built";
+		if (found == null) throw new Exception("Popup is not built");
 		return found;
 	}
 	/** The popup's option row at `position`. */
 	public function option(position:Int):RenderNode {
 		var root = submitted;
 		var node = root == null ? null : root.find(link.optionIds[position]);
-		if (node == null) throw "Missing popup option " + position;
+		if (node == null) throw new Exception("Missing popup option " + position);
 		return node;
 	}
 	public function submit():RenderNode {
@@ -537,7 +554,7 @@ private class PopupRig implements View {
 private class PopupHost implements View {
 	final rig:PopupRig;
 	public function new(rig:PopupRig) this.rig = rig;
-	public function body(context:BuildContext):ViewRoot {
+	public function build(context:BuildContext):ViewRoot {
 		var style = new LayoutStyle {width = LayoutAxis.grow(), height = LayoutAxis.grow(), clipToParent = false};
 		var root = context.createNode(context.rootId("popup-host"), LayoutVisualKind.Box, style);
 		root.add(rig.describe(context));
@@ -592,7 +609,7 @@ private class PopupHost implements View {
 		check(Reflect.hasField(entries[0],
 			"value") && Reflect.fields(entries[0]).indexOf("value") >= 0 && reflected != null && reflected.value == 7,
 			"Reflection lost the inspected axis value");
-		var node = new RenderNode(new WidgetId(723), LayoutVisualKind.Box);
+		var node = new RenderNode(new NodeId(723), LayoutVisualKind.Box);
 		constructedEdit.setDecorations(haxeon.ui.style.Decoration.DecorationChain.of([new InspectionDecoration()]),
 			null);
 		constructed = constructedEdit.build();
@@ -609,8 +626,8 @@ private class PopupHost implements View {
 		check(InspectionDecoration.copies == snapshotCopies, "A tree dump skipped an inspection copy hook");
 		InspectionDecoration.fail = true;
 		var snapshotFailed = false, dumpFailed = false;
-		try haxeon.ui.core.UiInspector.snapshot(node, null) catch (_:Dynamic) snapshotFailed = true;
-		try haxeon.ui.core.UiInspector.dump(node, null) catch (_:Dynamic) dumpFailed = true;
+		try haxeon.ui.core.UiInspector.snapshot(node, null) catch (_:Exception) snapshotFailed = true;
+		try haxeon.ui.core.UiInspector.dump(node, null) catch (_:Exception) dumpFailed = true;
 		InspectionDecoration.fail = false;
 		check(snapshotFailed && dumpFailed, "A tree dump swallowed an inspection copy failure");
 		var undisturbedBuilder = new haxeon.ui.style.StyleBuilder();
@@ -631,7 +648,7 @@ private class PopupHost implements View {
 			transform = haxeon.ui.Transform2D.translation(5, 6)
 		};
 		var resolver = new haxeon.ui.style.StyleResolver();
-		var target = new haxeon.ui.style.StyleTarget(TestStyles.LocalSnapshotType);
+		var target = new StyleTarget(TestStyles.LocalSnapshotType);
 		var computed = resolver.resolve(target, null, null, null, local), fork = computed.edit().build();
 		resolver.clearCache();
 		// The same target resolved again with other local values, through the cache the first resolution filled.
@@ -671,8 +688,8 @@ private class PopupHost implements View {
 		positive.transform = haxeon.ui.Transform2D.translation(0.0, 5.0);
 		negative.transform = haxeon.ui.Transform2D.translation(minusZero, 5.0);
 		var signs = new haxeon.ui.style.StyleResolver();
-		signs.resolve(new haxeon.ui.style.StyleTarget(TestStyles.SignType, "positive"), null, null, null, positive);
-		var signed = signs.resolve(new haxeon.ui.style.StyleTarget(TestStyles.SignType,
+		signs.resolve(new StyleTarget(TestStyles.SignType, "positive"), null, null, null, positive);
+		var signed = signs.resolve(new StyleTarget(TestStyles.SignType,
 			"negative"), null, null, null, negative).toNodeStyle();
 		check(1.0 / signed.padding.left == Float.NEGATIVE_INFINITY
 			&& 1.0 / signed.background.red == Float.NEGATIVE_INFINITY
@@ -683,9 +700,9 @@ private class PopupHost implements View {
 	public static function checkStyleCacheTransitions():Void {
 		var background = haxeon.ui.style.StyleProperty.Background;
 		var sheet = new haxeon.ui.style.StyleSheet("TransitionCache");
-		sheet.rule(haxeon.ui.style.StyleSheet.StyleSelector.widget(Button.WidgetType),
+		sheet.rule(haxeon.ui.style.StyleSheet.StyleSelector.widget(Button.Kind),
 			[haxeon.ui.style.StyleValue.background(Color.rgba(0.0, 0.0, 0.0, 1.0))]);
-		sheet.rule(haxeon.ui.style.StyleSheet.StyleSelector.widget(Button.WidgetType)
+		sheet.rule(haxeon.ui.style.StyleSheet.StyleSelector.widget(Button.Kind)
 			.state(haxeon.ui.style.StyleState.Hovered),
 			[haxeon.ui.style.StyleValue.background(Color.rgba(1.0, 1.0, 1.0, 1.0))]);
 		sheet.rule(haxeon.ui.style.StyleSheet.StyleSelector.widget(TestStyles.LabelType),
@@ -697,10 +714,10 @@ private class PopupHost implements View {
 		sheet.transition(background, 0.1, haxeon.ui.animation.AnimationController.Easing.Linear);
 		var scheduler = new haxeon.ui.animation.AnimationScheduler();
 		var resolver = new haxeon.ui.style.StyleResolver(scheduler);
-		var label = new haxeon.ui.style.StyleTarget(TestStyles.LabelType, "cache-label");
-		var box = new haxeon.ui.style.StyleTarget(TestStyles.BoxType, "cache-box");
-		var button = new haxeon.ui.style.StyleTarget(Button.WidgetType, "cache-button");
-		var hovered = new haxeon.ui.style.StyleTarget(Button.WidgetType, "cache-button", null, null,
+		var label = new StyleTarget(TestStyles.LabelType, "cache-label");
+		var box = new StyleTarget(TestStyles.BoxType, "cache-box");
+		var button = new StyleTarget(Button.Kind, "cache-button");
+		var hovered = new StyleTarget(Button.Kind, "cache-button", null,
 			haxeon.ui.style.StyleState.Hovered);
 		resolver.resolve(label, null, sheet);
 		resolver.resolve(box, null, sheet);
@@ -736,9 +753,9 @@ private class PopupHost implements View {
 		check(settled.getColor(background).red == 0.0 && settledAgain.getColor(background).red == 0.0
 			&& resolver.cacheMisses == 8 && resolver.cacheHits == 6,
 			"A style settled after a transition was not cached again");
-		// Targets with one ID or key (or one type, without either) share an animation key: another target's change
+		// Targets with one ID (or one type, without one) share an animation key: another target's change
 		// makes the cached style stale.
-		var shared = new haxeon.ui.style.StyleTarget(TestStyles.LabelType, "cache-label", null,
+		var shared = new StyleTarget(TestStyles.LabelType, "cache-label",
 			[TestStyles.SharedClass]);
 		resolver.resolve(shared, null, sheet);
 		var misses = resolver.cacheMisses;
@@ -752,7 +769,7 @@ private class PopupHost implements View {
 	public static function checkStyleCacheEviction():Void {
 		var resolver = new haxeon.ui.style.StyleResolver();
 		var limit = haxeon.ui.style.StyleResolver.MaxCacheEntries;
-		var hot = new haxeon.ui.style.StyleTarget(Button.WidgetType, "hot");
+		var hot = new StyleTarget(Button.Kind, "hot");
 		var hotLocal = new LayoutStyle();
 		hotLocal.width = LayoutAxis.fixed(-1.0);
 		resolver.resolve(hot);
@@ -761,7 +778,7 @@ private class PopupHost implements View {
 		for (index in 0...limit * 3) {
 			var coldLocal = new LayoutStyle();
 			coldLocal.width = LayoutAxis.fixed(index);
-			resolver.resolve(new haxeon.ui.style.StyleTarget(TestStyles.BoxType, "cold-" + index), null, null, null,
+			resolver.resolve(new StyleTarget(TestStyles.BoxType, "cold-" + index), null, null, null,
 				coldLocal);
 			check(resolver.cachedStyleCount <= limit, "The style cache grew past its bound");
 			if (index >= limit >> 1)
@@ -783,7 +800,7 @@ private class PopupHost implements View {
 		var misses = resolver.cacheMisses;
 		var coldLocal = new LayoutStyle();
 		coldLocal.width = LayoutAxis.fixed(0);
-		resolver.resolve(new haxeon.ui.style.StyleTarget(TestStyles.BoxType, "cold-0"), null, null, null, coldLocal);
+		resolver.resolve(new StyleTarget(TestStyles.BoxType, "cold-0"), null, null, null, coldLocal);
 		check(resolver.cacheMisses == misses + 1, "A style unused for two generations was kept");
 		resolver.clearCache();
 		check(resolver.cachedStyleCount == 0, "clearCache kept styles");
@@ -795,12 +812,12 @@ private class PopupHost implements View {
 	static function signature(root:RenderNode):String {
 		var out = new StringBuf();
 		root.walk(node -> {
-			var style = node.layout.style, color = style.background, text = node.layout.textColor;
-			// State routed onto a node that no widget built from is invisible; a rebuilt node starts without it.
-			out.add(node.id.value + "|" + node.styleType + "|" + (node.recordsInteraction ? node.states.rawValue
-				: -1) + "|" + color.red + "," + color.green + "," + color.blue + "," + color.alpha + "|" + (text
+			var style = node.style, color = style.background, text = node.textColor;
+			// Interaction state shows through the style recorded here; routing keeps it on nodes no widget built from.
+			out.add(node.id.value + "|" + node.styleType + "|" + color.red + "," + color.green + "," + color.blue + ","
+				+ color.alpha + "|" + (text
 				== null ? "-" : text.red + "," + text.green + "," + text.blue + "," + text.alpha)
-				+ "|" + style.visible + "|" + style.zIndex + "|" + node.layout.text + "|" + node.children.length + "|");
+				+ "|" + style.visible + "|" + style.zIndex + "|" + node.text + "|" + node.children.length + "|");
 			var bounds = node.resolved == null ? null : node.globalBounds();
 			out.add(bounds == null ? "-" : bounds.x + "," + bounds.y + "," + bounds.width + "," + bounds.height);
 			out.add("\n");
@@ -808,11 +825,12 @@ private class PopupHost implements View {
 		return out.toString();
 	}
 
-	/** The node of a control that restyles itself, by its key. */
+	/** The node of a control that restyles itself, by its key: its accessible name is the key, capitalised, in words. */
 	static function control(root:RenderNode, key:String):RenderNode {
-		var found:Null<RenderNode> = null;
+		var found:Null<RenderNode> = null, words = key.split("-").join(" ");
+		var name = words.substr(0, 1).toUpperCase() + words.substr(1);
 		root.walk(node -> {
-			if (node.styleKey == key && (node.styleType == "button"
+			if (node.semantics != null && node.semantics.label == name && (node.styleType == "button"
 				|| node.styleType == "checkbox" || node.styleType == "toggle" || node.styleType == "radio")) found =
 				node;
 		});
@@ -878,7 +896,7 @@ private class PopupHost implements View {
 		if (scrolling) check(waitsChanged >= 3, "The scrollbar did not fade frame by frame (" + waitsChanged + ")");
 		check(patched.clicks == reference.clicks, "Clicks differ: " + patched.clicks + " vs " + reference.clicks);
 		check(patched.checked.value == reference.checked.value
-			&& patched.toggled == reference.toggled && patched.chosen == reference.chosen,
+			&& patched.toggled.value == reference.toggled.value && patched.chosen == reference.chosen,
 			name + ": activations differ from the full rebuild");
 		for (index in 0...patched.decorated.length) {
 			var key = patched.decorated[index].key;
@@ -898,10 +916,10 @@ private class PopupHost implements View {
 				if (node == decoratedNode) attached = true;
 			});
 			check(attached, "The node decorated by the caller was removed on " + key);
-			check(decoratedNode.layout.style.zIndex == 3, "A style change made after build was lost on " + key);
+			check(decoratedNode.style.zIndex == 3, "A style change made after build was lost on " + key);
 			var overlays = 0;
 			decoratedNode.walk(node -> {
-				if (node.layout.style.width.value == 5.5 && node.layout.style.height.value == 7.5) overlays++;
+				if (node.style.width.value == 5.5 && node.style.height.value == 7.5) overlays++;
 			});
 			check(overlays == 1, "A child added after build was lost or duplicated on " + key + " (" + overlays + ")");
 		}
@@ -916,7 +934,7 @@ private class PopupHost implements View {
 	static function find(root:RenderNode, text:String):Null<RenderNode> {
 		var found:Null<RenderNode> = null;
 		root.walk(node -> {
-			if (node.layout.text == text) found = node;
+			if (node.text == text) found = node;
 		});
 		return found;
 	}
@@ -981,8 +999,8 @@ private class PopupHost implements View {
 			check(painted.same(paintTrace(right.children[1], 1)), "Progress paint differs at step " + steps);
 			if (!painted.same(previousPaint)) animatedSteps++;
 			previousPaint = painted;
-			for (node in [slider, progress]) check(node.layout.style.zIndex == 3
-				&& node.layout.style.width.value == 180.0 && node.children.length == 1,
+			for (node in [slider, progress]) check(node.style.zIndex == 3
+				&& node.style.width.value == 180.0 && node.children.length == 1,
 				"Caller style or children were lost or duplicated");
 			for (index in 0...2) check(patched.decorated[index].presses == reference.decorated[index].presses,
 				"Caller listeners differ");
@@ -1031,7 +1049,7 @@ private class PopupHost implements View {
 	/** Typing reruns only the text field: the panel around it stays, the caller's additions stay, and it matches a full rebuild. */
 	static function textField(fonts:FontCollection):Void {
 		var ui = new UiContext(null, fonts);
-		var field = new TextField("name", "abc");
+		var field = new TextField("abc");
 		var presses = 0, panelBuilds = 0;
 		var decorated = new FieldDecoration(field, () -> presses++);
 		var view:View = new TrackedScope("field-panel", () -> {
@@ -1054,7 +1072,7 @@ private class PopupHost implements View {
 		}
 		var typed:Null<RenderNode> = null;
 		root.walk(child -> {
-			if (child.layout.text != null && child.layout.text.length == 6) typed = child;
+			if (child.text != null && child.text.length == 6) typed = child;
 		});
 		check(typed != null, "The typed text is not shown");
 		var bounds = root.globalBounds();
@@ -1067,13 +1085,15 @@ private class PopupHost implements View {
 	static function buildFeedbackFocus(fonts:FontCollection):Void {
 		var ui = new UiContext(null, fonts), frame = new LayoutFrame(240, 120);
 		ui.verifyRetentionEvery = 1;
-		var revealed = false, target = 0;
+		// The target is revealed by what the resolved layout writes, which the build reads.
+		var revealed = new Signal<Bool>(false);
+		var target = 0;
 		var view:View = DecoratedControl.ofNodes("feedback-focus", context -> {
 			var root = new RenderNode(context.id("feedback-root"),
 				LayoutVisualKind.Box);
 			var id = context.id("late-target");
 			target = id.value;
-			if (revealed) {
+			if (revealed.value) {
 				var style = new LayoutStyle {width = LayoutAxis.fixed(20), height = LayoutAxis.fixed(20)};
 				var child = new RenderNode(id, LayoutVisualKind.Box, style) {
 					focusable = true,
@@ -1083,8 +1103,7 @@ private class PopupHost implements View {
 			} else {
 				context.requestFocusAfterLayout(id);
 				root.onResolved(_ -> {
-					revealed = true;
-					context.requestBuildFeedback();
+					revealed.value = true;
 				});
 			}
 			return root;
@@ -1110,11 +1129,11 @@ private class PopupHost implements View {
 			style.width = LayoutAxis.grow();
 			var requested = inputs.height;
 			style.height = LayoutAxis.fixed(inputs.fractional ? requested / 3.14159 : requested);
-			return new haxeon.ui.widgets.collections.ListView("rows", new WindowItems(), style, controller, 300,
-				onSelectionChanged: index -> {
+			return new haxeon.ui.widgets.collections.ListView(new WindowItems(), style, controller, 300,
+				selected.value, index -> {
 					selected.value = index;
 					notifications++;
-				}, selectionProvider: () -> selected.value);
+				});
 		});
 		var build = () -> view;
 		for (nextHeight in [480, 137, 341, 1, 480]) {
@@ -1134,7 +1153,7 @@ private class PopupHost implements View {
 		controller.jumpTo(0, 240);
 		var scrolled = ui.submit(new KeyedRoot("list-height-480", build), frame), found = false;
 		scrolled.walk(node -> {
-			if (node.layout.text == "row-30") found = true;
+			if (node.text == "row-30") found = true;
 		});
 		check(found, "A retained list did not materialize the newly scrolled window");
 		controller.jumpTo(0, 0);
@@ -1151,7 +1170,7 @@ private class PopupHost implements View {
 			check(notifications == 0, "External list selection notified its owner");
 		}
 		var root = ui.root;
-		if (root == null) throw "Missing controlled list";
+		if (root == null) throw new Exception("Missing controlled list");
 		var row:Null<RenderNode> = null;
 		root.walk(node -> {
 			if (node.semantics != null
@@ -1159,7 +1178,7 @@ private class PopupHost implements View {
 				&& node.semantics.positionInSet == 1) row = node;
 		});
 		var target = row;
-		if (target == null) throw "Missing first list row";
+		if (target == null) throw new Exception("Missing first list row");
 		var bounds = target.globalBounds();
 		ui.pointerDown(bounds.x + 10, bounds.y + 10, 0);
 		ui.pointerUp(bounds.x + 10, bounds.y + 10, 0);
@@ -1260,14 +1279,15 @@ private class PopupHost implements View {
 		var written = new Signal(0);
 		var build = () -> new NodeView(context -> {
 			var style = new LayoutStyle {width = LayoutAxis.fixed(80.0), height = LayoutAxis.fixed(20.0)};
-			var node = new RenderNode(context.id("callback-target"), haxeon.ui.LayoutNode.LayoutVisualKind.Box, style);
+			var node = new RenderNode(context.id("callback-target"), haxeon.ui.core.RenderNode.LayoutVisualKind.Box,
+				style);
 			written.value;
 			node.onResolved(geometry -> {
 				seen = geometry.width;
 				if (mode == "edit") {
-					var edited = node.layout.style;
+					var edited = node.style;
 					edited.width = LayoutAxis.fixed(geometry.width + 1.0);
-					node.layout.style = edited;
+					node.style = edited;
 				}
 			});
 			context.afterBuild(() -> if (written.value == 0) written.value = 1);
@@ -1297,14 +1317,15 @@ private class PopupHost implements View {
 			columnStyle.direction = haxeon.ui.LayoutStyle.LayoutDirection.TopToBottom;
 			// A fixed width, so a wider label does not widen every row.
 			columnStyle.width = LayoutAxis.fixed(300.0);
-			var column = new RenderNode(context.id("rows"), haxeon.ui.LayoutNode.LayoutVisualKind.Box, columnStyle);
+			var column = new RenderNode(context.id("rows"), haxeon.ui.core.RenderNode.LayoutVisualKind.Box,
+				columnStyle);
 			for (index in 0...40) {
 				var rowStyle = new LayoutStyle {width = LayoutAxis.grow(), height = LayoutAxis.fixed(24.0)};
-				var row = new RenderNode(context.id("row-" + index), haxeon.ui.LayoutNode.LayoutVisualKind.Box,
+				var row = new RenderNode(context.id("row-" + index), haxeon.ui.core.RenderNode.LayoutVisualKind.Box,
 					rowStyle);
 				var text = index == 7 ? label.value : "row " + index;
-				row.add(context.withScope(new haxeon.ui.core.Key("row-" + index),
-					() -> new haxeon.ui.widgets.text.Text(text).build(context)));
+				row.add(context.buildKeyed(new haxeon.ui.core.Key("row-" + index),
+					new haxeon.ui.widgets.text.Text(text)));
 				column.add(row);
 			}
 			return column;
@@ -1340,7 +1361,7 @@ private class PopupHost implements View {
 		var shown = function():String {
 			var found = "";
 			ui.submit(new KeyedRoot("observed-" + (frameNumber++), build), frame).walk(node -> {
-				if (node.layout.text != null) found = node.layout.text;
+				if (node.text != null) found = node.text;
 			});
 			return found;
 		};
@@ -1359,16 +1380,15 @@ private class PopupHost implements View {
 			rightBuilds++;
 			return new haxeon.ui.widgets.text.Text(shared.title);
 		});
-		var pair:View = new haxeon.ui.widgets.layout.Row("observed-siblings",
-			[
-				new KeyedView("left", left),
-				new KeyedView("right", right)
-			]);
+		var pair:View = new haxeon.ui.widgets.layout.Row([
+			new Keyed("left", left),
+			new Keyed("right", right)
+		]);
 		siblings.submit(pair, frame);
 		shared.title = "b";
 		var pairRoot = siblings.submit(pair, frame), changedLabels = 0;
 		pairRoot.walk(node -> {
-			if (node.layout.text == "b") changedLabels++;
+			if (node.text == "b") changedLabels++;
 		});
 		check(leftBuilds == 2 && rightBuilds == 2 && changedLabels == 2,
 			"Sibling scopes did not independently subscribe to the same Observable field");
@@ -1382,8 +1402,7 @@ private class PopupHost implements View {
 		var frame = new LayoutFrame(240.0, 120.0);
 		// The edited text sits inside the scope's column: the scope's own root may only change through a modifier.
 		var view:View = new TrackedScope("edited",
-			() -> new Column("edited-column",
-			[new KeyedView("label", new haxeon.ui.widgets.text.Text("label"))]));
+			() -> new Column([new Keyed("label", new haxeon.ui.widgets.text.Text("label"))]));
 		var build = () -> view;
 		var reported:Null<String> = null;
 		ui.onRetentionMismatch = text -> reported = text;
@@ -1392,13 +1411,13 @@ private class PopupHost implements View {
 		var submit = () -> ui.submit(new KeyedRoot("edits-" + (frameNumber++), build), frame);
 		var text:Null<RenderNode> = null;
 		submit().walk(node -> {
-			if (node.layout.text == "label") text = node;
+			if (node.text == "label") text = node;
 		});
 		check(text != null, "No text node");
 		var node:RenderNode = cast text;
-		var nodeStyle = node.layout.style;
+		var nodeStyle = node.style;
 		nodeStyle.positionX = 7.0;
-		node.layout.style = nodeStyle;
+		node.style = nodeStyle;
 		submit();
 		check(reported != null && reported.indexOf("changed outside a build") >= 0,
 			"A change outside a build was not reported: " + reported);
@@ -1505,8 +1524,8 @@ private class PopupHost implements View {
 			else if (current is Bool) next = !current;
 			else if (current is Int) next = current + 1;
 			else if (current is Float) next = current + 1.0;
-			else throw "Semantics gained the field "
-				+ name + " of a type this test cannot change; extend it, and Semantics.same";
+			else throw new Exception("Semantics gained the field "
+				+ name + " of a type this test cannot change; extend it, and Semantics.same");
 			Reflect.setField(changed, name, next);
 			check(!Semantics.same(base, changed), "Semantics.same ignores " + name);
 			compared++;
@@ -1534,11 +1553,10 @@ private class PopupHost implements View {
 			return new Text("kept child");
 		});
 		var frame = new LayoutFrame(240, 160);
-		var build = () -> new Column("membership-host",
-			[
-				new KeyedView("kept", retained),
-				new KeyedView("other", new Text("other child"))
-			]);
+		var build = () -> new Column([
+			new Keyed("kept", retained),
+			new Keyed("other", new Text("other child"))
+		]);
 		var first = ui.submit(build(), frame), child = first.children[0];
 		for (_ in 0...4) {
 			var next = ui.submit(build(), frame), metrics = ui.frameMetrics;
@@ -1547,11 +1565,10 @@ private class PopupHost implements View {
 			check(metrics != null && metrics.styleChangedNodes == 0 && metrics.nativeLayoutReused,
 				"Reparenting while rebuilding treated unchanged nodes as new inputs or changed topology");
 		}
-		var reordered = () -> new Column("membership-host",
-			[
-				new KeyedView("other", new Text("other child")),
-				new KeyedView("kept", retained)
-			]);
+		var reordered = () -> new Column([
+			new Keyed("other", new Text("other child")),
+			new Keyed("kept", retained)
+		]);
 		var moved = ui.submit(reordered(), frame), metrics = ui.frameMetrics;
 		check(moved.children[1] == child && metrics != null && metrics.nativeLayoutSubmitted
 			&& metrics.styleChangedNodes == 0,
@@ -1569,24 +1586,24 @@ private class PopupHost implements View {
 			var left = patched.submit(), right = reference.submit();
 			steps++;
 			// The strip is a component: a rerun replaces its root node, and its modifier puts the caller's additions back.
-			check(left.id.equals(root.id) && left.children.indexOf(caller) >= 0 && left.layout.style.zIndex == 3,
+			check(left.id.equals(root.id) && left.children.indexOf(caller) >= 0 && left.style.zIndex == 3,
 				"Tabs lost their identity or caller additions at step " + steps);
 			check(signature(left) == signature(right), "Tabs differ from a full rebuild at step " + steps);
-			check(patched.tabs.selectedKey == reference.tabs.selectedKey && patched.changes == reference.changes
+			check(patched.changes == reference.changes
 				&& patched.closes == reference.closes && patched.decorated.presses == reference.decorated.presses,
 				"Tab callbacks or selection differ at step " + steps);
 		}
 		for (name in ["second", "first", "second"]) {
 			for (rig in [patched, reference]) {
 				var current = rig.ui.root;
-				if (current == null) throw "Missing tabs";
+				if (current == null) throw new Exception("Missing tabs");
 				var target = control(current, name), bounds = target.globalBounds();
 				rig.ui.pointerMove(bounds.x + 10, bounds.y + bounds.height / 2);
 			}
 			compareTabs();
 			for (rig in [patched, reference]) {
 				var current = rig.ui.root;
-				if (current == null) throw "Missing tabs";
+				if (current == null) throw new Exception("Missing tabs");
 				var bounds = control(current, name).globalBounds();
 				rig.ui.pointerDown(bounds.x + 10, bounds.y + bounds.height / 2, 0);
 				rig.ui.pointerUp(bounds.x + 10, bounds.y + bounds.height / 2, 0);
@@ -1613,7 +1630,7 @@ private class PopupHost implements View {
 			var left = popup.submit(), right = rebuilt.submit();
 			popupSteps++;
 			var node = popup.menu();
-			check(node.children.indexOf(cast popup.caller) >= 0 && node.layout.style.zIndex == 11,
+			check(node.children.indexOf(cast popup.caller) >= 0 && node.style.zIndex == 11,
 				"Popup lost its caller additions at step " + popupSteps);
 			check(signature(left) == signature(right),
 				"Popup differs from a full rebuild at step "
@@ -1639,7 +1656,7 @@ private class PopupHost implements View {
 		}
 		for (rig in [popup, rebuilt]) {
 			var option = rig.option(4), resolved = option.resolved;
-			if (resolved == null) throw "Missing popup option geometry";
+			if (resolved == null) throw new Exception("Missing popup option geometry");
 			var bounds = resolved.clippedViewportBounds();
 			rig.ui.pointerDown(bounds.x + bounds.width / 2, bounds.y + bounds.height / 2, 0);
 			rig.ui.pointerUp(bounds.x + bounds.width / 2, bounds.y + bounds.height / 2, 0);
@@ -1671,7 +1688,7 @@ private class PopupHost implements View {
 			variant: haxeon.ui.widgets.controls.Button.ButtonVariant.Navigation,
 			classes: callerClasses);
 		callerClasses[0] = TestStyles.CallerChangeClass;
-		var column = new Column("identity-test", [new KeyedView("left", left), new KeyedView("right", right)]);
+		var column = new Column([new Keyed("left", left), new Keyed("right", right)]);
 		var frame = new LayoutFrame(300, 100), root = ui.submit(column, frame);
 		check(root.children[0].styleClasses[0] == "owned-class", "Button did not snapshot its constructor classes");
 		root.children[0].styleClasses[0] = "node-change";
@@ -1679,8 +1696,7 @@ private class PopupHost implements View {
 		var replacement = new Button("Left",
 			variant: haxeon.ui.widgets.controls.Button.ButtonVariant.Navigation,
 			classes: callerClasses);
-		root = ui.submit(new Column("identity-test",
-			[new KeyedView("left", replacement), new KeyedView("right", right)]),
+		root = ui.submit(new Column([new Keyed("left", replacement), new Keyed("right", right)]),
 			frame);
 		check(root.children[0].styleClasses[0] == "caller-change",
 			"Replacement Button reused an obsolete selector snapshot");
@@ -1713,16 +1729,16 @@ private class PopupHost implements View {
 	static function editedComposite(fonts:FontCollection):Void {
 		var ui = new UiContext(null, fonts), gauge = new EditedGauge("gauge");
 		var view:View = new TrackedScope("edited-composite",
-			() -> new Column("edited-column", [new KeyedView("gauge", gauge)])),
+			() -> new Column([new Keyed("gauge", gauge)])),
 			frame = new LayoutFrame(200, 100);
 		var build = () -> view;
 		var root = ui.submit(new KeyedRoot("edited-composite", build), frame);
 		var label = gauge.label(root);
-		gauge.offset = 20;
+		gauge.edits.offset = 20;
 		@:privateAccess ui.buildContext.recordPrior(label);
-		var labelStyle = label.layout.style;
-		labelStyle.transform = haxeon.ui.Transform2D.identity().translated(0, -gauge.offset);
-		label.layout.style = labelStyle;
+		var labelStyle = label.style;
+		labelStyle.transform = haxeon.ui.Transform2D.identity().translated(0, -gauge.edits.offset);
+		label.style = labelStyle;
 		// The component runs again in the same frame as the announced edit to its child.
 		gauge.level.value = 2;
 		ui.submit(new KeyedRoot("edited-composite", build), frame);
@@ -1802,15 +1818,15 @@ private class PopupHost implements View {
 				wait,
 			]);
 		// Icon buttons, checkboxes, switches and radio options follow hover and press without rebuilding the panel. Pressing and
-		// releasing elsewhere activates nothing; only the last click, on a checkbox, changes what the panel shows, so it builds twice.
-		// The group's keyed options and the disabled option are covered as well.
+		// releasing elsewhere activates nothing, and the clicks change nothing the panel reads (the decorated checkbox's
+		// caller keeps it off), so it builds once. The group's keyed options and the disabled option are covered as well.
 		run(fonts,
 			"controls",
 			false,
 			true,
-			2,
+			1,
 			[
-				{action: "move", key: "icon"},
+				{action: "move", key: "close"},
 				{action: "move", key: "check"},
 				{action: "move", key: "toggle"},
 				{action: "move", key: "radio"},
@@ -1835,10 +1851,10 @@ private class PopupHost implements View {
 				{action: "move", key: "beta"},
 				{action: "down", key: "beta"},
 				{action: "release", key: "beta"},
-				{action: "away", key: "icon"},
-				{action: "move", key: "icon"},
-				{action: "down", key: "icon"},
-				{action: "up", key: "icon"},
+				{action: "away", key: "close"},
+				{action: "move", key: "close"},
+				{action: "down", key: "close"},
+				{action: "up", key: "close"},
 				{action: "move", key: "radio"},
 				{action: "down", key: "radio"},
 				{action: "up", key: "radio"},
@@ -1867,7 +1883,7 @@ private class PopupHost implements View {
 		check(haxeon.Diff.mask(copied, style) == 0 && styleFingerprint == haxeon.Diff.fingerprint(copied),
 			"A copied LayoutStyle is not equal to its source");
 		var resolver = new haxeon.ui.style.StyleResolver();
-		var target = new haxeon.ui.style.StyleTarget(TestStyles.BoxType, "snapshot-content");
+		var target = new StyleTarget(TestStyles.BoxType, "snapshot-content");
 		resolver.resolve(target, null, null, null, style);
 		resolver.resolve(target, null, null, null, copied);
 		check(resolver.cacheMisses == 1 && resolver.cacheHits == 1,

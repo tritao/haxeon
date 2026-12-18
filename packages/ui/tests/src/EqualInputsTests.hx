@@ -1,18 +1,21 @@
 import haxeon.ui.IntNodeMap;
-import haxeon.ui.LayoutNode;
-import haxeon.ui.component.BoundText;
+import haxeon.ui.component.LiveText;
 import haxeon.ui.component.TrackedScope;
 import haxeon.ui.core.BuildContext;
+import haxeon.ui.core.Component;
 import haxeon.ui.core.RenderNode;
 import haxeon.ui.core.StateStore;
 import haxeon.ui.core.View;
 import haxeon.ui.core.ViewRoot;
+import haxeon.ui.style.StyleType;
 import haxeon.ui.theme.Theme;
 import std.reactive.Signal;
 import std.test.Expect;
 
 /** A component kept while its key and value are equal, whatever builder each description brings. */
-@:access(haxeon.ui.core.ViewRoot) class PropsChild implements View {
+@:access(haxeon.ui.core.ViewRoot) struct PropsChild implements Component implements Equatable {
+	public static final Kind = new StyleType("props-child");
+
 	final key:String;
 	final value:Int;
 	final make:Void->View;
@@ -21,10 +24,10 @@ import std.test.Expect;
 		this.value = value;
 		this.make = make;
 	}
-	public function scopeKey():Null<String> return key;
-	public function inputsEqual(previous:View):Bool {
-		if (!(previous is PropsChild)) return false;
-		var other:PropsChild = cast previous;
+	public function kind():StyleType
+		return Kind;
+	/** Whether `other` describes the same PropsChild. */
+	public function equals(other:PropsChild):Bool {
 		return key == other.key && value == other.value;
 	}
 	public function body(context:BuildContext):ViewRoot return make().build(context).node();
@@ -34,7 +37,7 @@ import std.test.Expect;
 	final source:Signal<Int>;
 	public static var builds = 0;
 	public function new(source:Signal<Int>) this.source = source;
-	public function body(context:BuildContext):ViewRoot {
+	public function build(context:BuildContext):ViewRoot {
 		builds++;
 		var _ = source.value;
 		return context.createNode(context.rootId("leaf"), LayoutVisualKind.Box);
@@ -44,7 +47,7 @@ import std.test.Expect;
 @:access(haxeon.ui.core.ViewRoot) class ReparentContainer implements View {
 	final child:View;
 	public function new(child:View) this.child = child;
-	public function body(context:BuildContext):ViewRoot {
+	public function build(context:BuildContext):ViewRoot {
 		var root = context.createNode(context.rootId("container"), LayoutVisualKind.Box);
 		root.add(child.build(context).node());
 		return root;
@@ -53,14 +56,14 @@ import std.test.Expect;
 
 @:access(haxeon.ui.core.ViewRoot) class EmptyReparentBody implements View {
 	public function new() {}
-	public function body(context:BuildContext):ViewRoot return context.createNode(context.rootId("empty"),
+	public function build(context:BuildContext):ViewRoot return context.createNode(context.rootId("empty"),
 		LayoutVisualKind.Box);
 }
 
 @:access(haxeon.ui.core.ViewRoot) class PlainHost implements View {
 	final child:View;
 	public function new(child:View) this.child = child;
-	public function body(context:BuildContext):ViewRoot {
+	public function build(context:BuildContext):ViewRoot {
 		var root = context.createNode(context.rootId("plain-host"), LayoutVisualKind.Box);
 		root.add(child.build(context).node());
 		return root;
@@ -104,25 +107,25 @@ import std.test.Expect;
 		var revision = new Signal<Int>(0), value = new Signal<Int>(0);
 		var view = new TrackedScope("retained-binding", () -> {
 			var _ = revision.value;
-			return new PropsChild("stable", 1, () -> new BoundText("text", () -> '${value.value}'));
+			return new PropsChild("stable", 1, () -> new LiveText("text", () -> '${value.value}'));
 		});
 		context.beginFrame();
 		var root = context.trackReads(() -> view.build(context).node());
 		store.endFrame();
 		revision.value = 1;
 		context.beginFrame();
-		context.flushRenderScopes(root);
+		context.flushComponentScopes(root);
 		var mounted = new IntNodeMap<RenderNode>(16);
 		root.walk(node -> mounted.set(node.id.value, node));
-		context.retainRenderScopeState(mounted);
+		context.retainComponentScopeState(mounted);
 		store.endFrame();
 		// The cache hit must retain the leaf's binding owner beyond the frame that touched it.
 		context.beginFrame();
-		context.retainRenderScopeState(mounted);
+		context.retainComponentScopeState(mounted);
 		store.endFrame();
 		value.value = 1;
 		context.flushBindings(root);
-		var valid = value.hasFieldReaders(0) && root.layout.text == "1";
+		var valid = value.hasFieldReaders(0) && root.text == "1";
 		context.dispose();
 		return valid;
 	}
@@ -137,22 +140,19 @@ import std.test.Expect;
 		});
 		context.beginFrame();
 		var host = context.trackReads(() -> new PlainHost(view).build(context).node());
-		context.captureRootDependencies();
 		store.endFrame();
 		var count = Leaf.builds;
 		revision.value = 1;
-		context.flushRenderScopes(host);
-		if (Leaf.builds != count || context.rootDependenciesDirty()) {
-			println("Native read boundary cache refresh: builds="
-				+ Leaf.builds + " expected=" + count + " rootDirty=" + context.rootDependenciesDirty());
+		context.flushComponentScopes(host);
+		if (Leaf.builds != count) {
+			println("Native read boundary cache refresh: builds=" + Leaf.builds + " expected=" + count);
 			return false;
 		}
 		source.value = 1;
-		context.flushRenderScopes(host);
-		var valid = Leaf.builds == count + 1 && !context.rootDependenciesDirty() && !context.hasPendingRenderScopes();
+		context.flushComponentScopes(host);
+		var valid = Leaf.builds == count + 1 && !context.hasPendingComponentScopes();
 		if (!valid) println("Native read boundary source refresh: builds=" + Leaf.builds + " expected="
-			+ (count + 1) + " rootDirty=" + context.rootDependenciesDirty() + " pending="
-			+ context.hasPendingRenderScopes());
+			+ (count + 1) + " pending=" + context.hasPendingComponentScopes());
 		context.dispose();
 		return valid;
 	}
@@ -174,9 +174,9 @@ import std.test.Expect;
 			var root = context.trackReads(() -> view.build(context).node());
 			var mounted = new IntNodeMap<RenderNode>(16);
 			root.walk(node -> mounted.set(node.id.value, node));
-			context.retainRenderScopeState(mounted);
+			context.retainComponentScopeState(mounted);
 			store.endFrame();
-			context.pruneRenderScopes(mounted);
+			context.pruneComponentScopes(mounted);
 			return root;
 		}
 		var first = mount();
@@ -190,23 +190,23 @@ import std.test.Expect;
 			return false;
 		}
 		outerRevision.value = 1;
-		context.flushRenderScopes(second);
+		context.flushComponentScopes(second);
 		if (Leaf.builds != count || context.currentRoot(second).children.length != 1) {
 			println("Reparent retained refresh: builds=" + Leaf.builds + " expected=" + count);
 			return false;
 		}
 		source.value = 1;
-		context.flushRenderScopes(second);
+		context.flushComponentScopes(second);
 		var valid = Leaf.builds == count + 1 && source.hasFieldReaders(0);
 		valid = valid && context.currentRoot(innerRoot) != innerRoot
 			&& context.currentRoot(innerRoot) == context.currentRoot(second).children[0];
 		if (!valid) println("Reparent child refresh: builds="
 			+ Leaf.builds + " expected=" + (count + 1) + " readers=" + source.hasFieldReaders(0));
 		// Pruning swaps entries, so native storage order must not determine parent/child execution order.
-		context.renderScopes.reverse();
+		context.componentScopes.reverse();
 		outerRevision.value = 2;
 		source.value = 2;
-		context.flushRenderScopes(second);
+		context.flushComponentScopes(second);
 		valid = valid && Leaf.builds == count + 1 && !source.hasFieldReaders(0);
 		if (!valid) println("Reparent child removal: builds="
 			+ Leaf.builds + " expected=" + (count + 1) + " readers=" + source.hasFieldReaders(0));

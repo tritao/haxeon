@@ -1,15 +1,13 @@
 package haxeon.ui.widgets.controls;
-import haxeon.ui.core.View;
+import haxeon.ui.core.Component;
 import haxeon.ui.core.ViewRoot;
 import haxeon.ui.style.StyleIdentity;
 import haxeon.ui.style.StyleType;
 import haxeon.ui.widgets.text.Text;
 
 import haxeon.ui.LayoutAxis;
-import haxeon.ui.LayoutNode;
 import haxeon.ui.LayoutStyle;
 import haxeon.ui.core.BuildContext;
-import haxeon.ui.core.Key;
 import haxeon.ui.core.RenderNode;
 import haxeon.ui.core.UiEvent;
 import haxeon.ui.semantics.Semantics;
@@ -22,9 +20,12 @@ import haxeon.ui.theme.ThemeRules;
 import haxeon.ui.theme.ThemeTokens;
 
 /** Selectable radio option; use RadioGroup for exclusive selection and arrow keys. */
-class Radio implements View {
+struct Radio implements Component implements Equatable {
 	/** The style type of a radio button, "radio". */
-	public static final WidgetType = new StyleType("radio");
+	public static final Kind = new StyleType("radio");
+
+	/** The ID style rules select it by, or null. */
+	public final styleId:Null<String>;
 
 	/** The style type of its ring, "radio-indicator". */
 	public static final IndicatorType = new StyleType("radio-indicator");
@@ -37,8 +38,8 @@ class Radio implements View {
 
 	/** The theme's rules for radio buttons, over its tokens. */
 	public static final Rules:Array<StyleRule> = [
-		ThemeRules.rule(ThemeRules.select(WidgetType), ThemeRules.labelText()),
-		ThemeRules.textColor(WidgetType, \ThemeTokens.textDisabled, null, StyleState.Disabled),
+		ThemeRules.rule(ThemeRules.select(Kind), ThemeRules.labelText()),
+		ThemeRules.textColor(Kind, \ThemeTokens.textDisabled, null, StyleState.Disabled),
 		ThemeRules.background(IndicatorType, \ThemeTokens.borderStrong),
 		ThemeRules.background(IndicatorType, \ThemeTokens.accent, null, StyleState.Selected),
 		ThemeRules.background(IndicatorType, \ThemeTokens.border, null, StyleState.Disabled),
@@ -50,7 +51,6 @@ class Radio implements View {
 		])
 	];
 
-	final key:Key;
 	/** The text beside the button, and its accessible name. */
 	public final label:String;
 
@@ -68,20 +68,19 @@ class Radio implements View {
 
 	/** Called with `value` when the user chooses this button. */
 	public final onSelect:String->Void;
-	var hasSelectHandler:Bool;
+	final hasSelectHandler:Bool;
 
 	/**
 	 * A single radio button; `RadioGroup` lays out a set of them and keeps one chosen. Throws when `value` is empty.
 	 */
-	public function new(key:String,
-			label:String,
+	public function new(label:String,
 			value:String,
 			selected:Bool = false,
 			?onSelect:String->Void,
 			?style:LayoutStyle,
-			enabled:Bool = true) {
-		if (value == null || value.isEmpty()) throw "Radio value must be non-empty";
-		this.key = new Key(key);
+			enabled:Bool = true, ?styleId:String) {
+		this.styleId = styleId;
+		if (value == null || value.isEmpty()) throw new Exception("Radio value must be non-empty");
 		this.label = label == null ? "" : label;
 		this.value = value;
 		this.selected = selected;
@@ -92,12 +91,12 @@ class Radio implements View {
 			: onSelect;
 	}
 
-	public function scopeKey():Null<String> return key.rawValue;
+	public function kind():StyleType
+		return Kind;
 
-	public function inputsEqual(previous:View):Bool {
-		if (!(previous is Radio)) return false;
-		var other:Radio = cast previous;
-		return key == other.key && label == other.label && value == other.value && selected == other.selected
+	/** Whether `other` describes the same Radio. */
+	public function equals(other:Radio):Bool {
+		return styleId == other.styleId && label == other.label && value == other.value && selected == other.selected
 			&& enabled == other.enabled && hasSelectHandler == other.hasSelectHandler
 			&& style == other.style;
 	}
@@ -106,13 +105,13 @@ class Radio implements View {
 
 	// Hover and press change only how the option looks: they rerun this scope, and the panel around it stays cached.
 
-	function buildRadio(context:BuildContext, nodeId:haxeon.ui.core.WidgetId):RenderNode {
+	function buildRadio(context:BuildContext, nodeId:haxeon.ui.core.NodeId):RenderNode {
 		var style = defaultStyle(context.theme.tokens).overriddenBy(this.style);
 		// The indicator, its dot and its mark take the row's states.
 		var authored = StyleState.empty();
 		if (selected) authored |= StyleState.Selected;
 		if (!enabled) authored |= StyleState.Disabled;
-		var identity = new StyleIdentity(WidgetType, key.rawValue, key.rawValue);
+		var identity = new StyleIdentity(Kind, styleId);
 		var computed = context.resolveStyled(nodeId, identity, style, authored, null);
 		var node = context.createResolvedNode(nodeId, LayoutVisualKind.Box, computed.toNodeStyle());
 		context.applyStyled(node, identity, computed, authored);
@@ -129,7 +128,7 @@ class Radio implements View {
 		indicatorStyle.childAlignX = LayoutAlignmentX.Center;
 		indicatorStyle.childAlignY = LayoutAlignmentY.Center;
 		indicatorStyle.childDistribution = LayoutDistribution.Center;
-		var indicatorIdentity = new StyleIdentity(IndicatorType, key.rawValue + ":indicator");
+		var indicatorIdentity = new StyleIdentity(IndicatorType);
 		var indicatorComputed = context.resolveStyled(nodeId, indicatorIdentity, indicatorStyle, authored, null, false);
 		var indicator = context.createResolvedNode(context.rootId("indicator"),
 			LayoutVisualKind.Box, indicatorComputed.toNodeStyle());
@@ -140,14 +139,14 @@ class Radio implements View {
 		dotStyle.childAlignX = LayoutAlignmentX.Center;
 		dotStyle.childAlignY = LayoutAlignmentY.Center;
 		dotStyle.childDistribution = LayoutDistribution.Center;
-		var dotIdentity = new StyleIdentity(DotType, key.rawValue + ":dot");
+		var dotIdentity = new StyleIdentity(DotType);
 		var dotComputed = context.resolveStyled(nodeId, dotIdentity, dotStyle, authored, null, false);
 		var dot = context.createResolvedNode(context.rootId("dot"), LayoutVisualKind.Box, dotComputed.toNodeStyle());
 		context.applyStyled(dot, dotIdentity, dotComputed, authored, nodeId);
 		var markStyle = new LayoutStyle {width = LayoutAxis.fixed(6.0), height = LayoutAxis.fixed(6.0)};
 		markStyle.radiusTopLeft = markStyle.radiusTopRight = 3.0;
 		markStyle.radiusBottomLeft = markStyle.radiusBottomRight = 3.0;
-		var markIdentity = new StyleIdentity(MarkType, key.rawValue + ":mark");
+		var markIdentity = new StyleIdentity(MarkType);
 		var markComputed = context.resolveStyled(nodeId, markIdentity, markStyle, authored, null, false);
 		var mark = context.createResolvedNode(context.rootId("mark"), LayoutVisualKind.Box, markComputed.toNodeStyle());
 		context.applyStyled(mark, markIdentity, markComputed, authored, nodeId);
@@ -161,7 +160,7 @@ class Radio implements View {
 		Text.styleText(context, text, TextRole.Body, null, null, computed);
 		node.add(text);
 		if (enabled && hasSelectHandler) {
-			var latest = context.latestOf(this);
+			var latest:Void->Radio = context.latest();
 			var select = (_:UiEvent) -> {
 				latest().onSelect(value);
 			};

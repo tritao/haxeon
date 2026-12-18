@@ -32,6 +32,8 @@ class ReceiverMutationInference extends BindingWalker {
 
 	static function proveReadOnly(shape:ReceiverShape, fn:AstFunction, visiting:Map<String, Bool>):Bool {
 		if (fn.isExtern == true) return false;
+		// A value whose fields are all final cannot be written in place, by its methods or anything they call.
+		if (shape.immutable) return true;
 		// Struct methods dispatch to this declaration, so a recursive cycle is safe only if every body in it is safe.
 		if (visiting.exists(fn.name)) return true;
 		visiting.set(fn.name, true);
@@ -248,9 +250,13 @@ private class ReceiverShape {
 	/** Final fields of a scalar type: a method called on one works on a copy, so it cannot write the receiver. */
 	public final finalScalarFields:Map<String, Bool> = [];
 
+	/** Whether every instance field is final: the value can only be replaced whole (STRUCTS.md). */
+	public var immutable(default, null) = true;
+
 	public function new(declaration:AstClass, isScalar:AstType->Bool) {
 		for (field in declaration.fields) if (!field.isStatic) {
 			fields.set(field.name, true);
+			if (field.isFinal != true) immutable = false;
 			if (field.readAccess == GetAccess || field.readAccess == DynamicAccess) getters.set(field.name, true);
 			else if (field.type != null && isScalar(field.type)) {
 				scalarFields.set(field.name, true);

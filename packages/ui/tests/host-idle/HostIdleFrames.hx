@@ -1,11 +1,11 @@
 import haxeon.ui.Color;
 import haxeon.ui.LayoutAxis;
 import haxeon.ui.LayoutFrame;
-import haxeon.ui.LayoutNode.LayoutVisualKind;
 import haxeon.ui.LayoutStyle;
 import haxeon.ui.component.TrackedScope;
 import haxeon.ui.core.BuildContext;
 import haxeon.ui.core.RenderNode;
+import haxeon.ui.core.RenderNode.LayoutVisualKind;
 import haxeon.ui.core.UiContext;
 import haxeon.ui.core.View;
 import haxeon.ui.core.ViewRoot;
@@ -14,7 +14,7 @@ import haxeon.ui.host.UiHost;
 import haxeon.ui.host.UiHostContext;
 import haxeon.ui.host.UiHostOptions;
 import haxeon.ui.theme.Theme;
-import haxeon.ui.widgets.KeyedView;
+import haxeon.ui.widgets.Keyed;
 import haxeon.ui.widgets.controls.Button;
 import haxeon.ui.widgets.layout.Column;
 import haxeon.ui.widgets.text.Text;
@@ -28,7 +28,7 @@ import std.reactive.Signal;
 	public function new(shade:Signal<Float>)
 		this.shade = shade;
 
-	public function body(context:BuildContext):ViewRoot {
+	public function build(context:BuildContext):ViewRoot {
 		var style = new LayoutStyle {width = LayoutAxis.fixed(40.0), height = LayoutAxis.fixed(20.0)};
 		var node = context.createNode(context.rootId("shaded"), LayoutVisualKind.Box, style);
 		context.bindStyle(node, bound -> bound.value.background = Color.rgba(shade.value, 0.3, 0.3, 1.0));
@@ -55,10 +55,10 @@ class IdleApp implements UiApplication {
 				height = LayoutAxis.grow(),
 				background = theme.tokens.surface
 			};
-			new Column("root", [
-				new KeyedView("label", new Text("Nothing changes here")),
-				new KeyedView("button", new Button("Press", null, () -> {})),
-				new KeyedView("shaded", new ShadedBox(shade))
+			new Column([
+				new Keyed("label", new Text("Nothing changes here")),
+				new Keyed("button", new Button("Press", null, () -> {})),
+				new Keyed("shaded", new ShadedBox(shade))
 			], style);
 		});
 	}

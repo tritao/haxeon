@@ -6,25 +6,24 @@ import haxeon.ui.style.StyleType;
 import haxeon.ui.Canvas;
 import haxeon.ui.Color;
 import haxeon.ui.LayoutAxis;
-import haxeon.ui.LayoutNode;
 import haxeon.ui.LayoutStyle;
 import haxeon.ui.Path;
 import haxeon.ui.Rect;
 import haxeon.ui.ResolvedLayoutItem;
 import haxeon.ui.core.BuildContext;
-import haxeon.ui.core.Key;
 import haxeon.ui.core.RenderNode;
-import haxeon.ui.core.View;
+import haxeon.ui.core.Stateful;
 import haxeon.ui.plotting.PlotModel;
 import haxeon.ui.semantics.Semantics;
 
 /** Retained Canvas plot for telemetry, graphs, and simulation diagnostics. */
-class PlotView implements View {
+class PlotView implements Stateful<PlotPaintWatch> {
 	/** The style type of PlotView's nodes, "plot". */
-	public static final WidgetType = new StyleType("plot");
+	public static final Kind = new StyleType("plot");
 
-	/** Identifies the plot among its siblings, so its state survives rebuilds: required, and never empty. */
-	public final key:String;
+	/** The ID style rules select it by, or null. */
+	public final styleId:Null<String>;
+
 
 	/** The series plotted and their ranges. */
 	public final model:PlotModel;
@@ -53,10 +52,10 @@ class PlotView implements View {
 	/** Its accessible name; without one, assistive technology skips it. */
 	public final label:Null<String>;
 
-	/** A plot of `model`. Throws when `key` is empty or there is no model. */
-	public function new(key:String, model:PlotModel, ?style:LayoutStyle, ?label:String, enabled:Bool = true) {
-		if (key == null || key.isEmpty() || model == null) throw "Plots require a stable key and model";
-		this.key = key;
+	/** A plot of `model`. Throws when there is no model. */
+	public function new(model:PlotModel, ?style:LayoutStyle, ?label:String, enabled:Bool = true, ?styleId:String) {
+		this.styleId = styleId;
+		if (model == null) throw new Exception("Plots require model");
 		this.model = model;
 		this.style = defaultStyle().overriddenBy(style);
 		background = Color.rgba(0.045, 0.05, 0.065, 1.0);
@@ -77,7 +76,8 @@ class PlotView implements View {
 			axisColor:Color,
 			gridDivisions:Int = 8,
 			padding:Float = 12.0):Void {
-		if (gridDivisions < 1 || !finite(padding) || padding < 0.0) throw "Plot appearance values are invalid";
+		if (gridDivisions < 1 || !finite(padding)
+			|| padding < 0.0) throw new Exception("Plot appearance values are invalid");
 		this.background = background;
 		this.gridColor = gridColor;
 		this.axisColor = axisColor;
@@ -85,25 +85,25 @@ class PlotView implements View {
 		this.padding = padding;
 	}
 
-	public function body(context:BuildContext):ViewRoot {
-		return context.withScope(new Key(key), () -> {
-			var nodeId = context.rootId("plot");
-			var identity = new StyleIdentity(WidgetType, key, key);
-			var computed = context.resolveStyled(nodeId, identity, style);
-			var node = context.createResolvedNode(nodeId, LayoutVisualKind.Custom, computed.toNodeStyle());
-			context.applyStyled(node, identity, computed);
-			node.enabled = enabled;
-			node.hitTestSelf = enabled;
-			node.cachePolicy = CachePolicy.Raster;
-			node.semantics = new Semantics(AccessibilityRole.Group, label == null ? "Plot" : label);
-			var watch = context.resourceState(context.id("plot-paint-watch"),
-				() -> new PlotPaintWatch(model),
-				value -> value.dispose()).value;
-			watch.update(model, node);
-			var cacheKey = "plot:appearance:" + appearanceKey();
-			node.onPaint((canvas, geometry) -> paint(canvas, geometry), cacheKey);
-			return node;
-		});
+	public function kind():StyleType
+		return Kind;
+
+	public function createState(context:BuildContext):PlotPaintWatch
+		return new PlotPaintWatch(model);
+
+	public function body(context:BuildContext, watch:PlotPaintWatch):ViewRoot {
+		var nodeId = context.rootId("plot");
+		var identity = new StyleIdentity(Kind, styleId);
+		var computed = context.resolveStyled(nodeId, identity, style);
+		var node = context.createResolvedNode(nodeId, LayoutVisualKind.Custom, computed.toNodeStyle());
+		context.applyStyled(node, identity, computed);
+		node.enabled = enabled;
+		node.hitTestSelf = enabled;
+		node.cachePolicy = CachePolicy.Raster;
+		node.semantics = new Semantics(AccessibilityRole.Group, label == null ? "Plot" : label);
+		watch.update(model, node);
+		node.onPaint((canvas, geometry) -> paint(canvas, geometry));
+		return node;
 	}
 
 	function paint(canvas:Canvas, geometry:ResolvedLayoutItem):Void {
@@ -159,19 +159,15 @@ class PlotView implements View {
 
 	static inline function finite(value:Float):Bool return value == value && value - value == 0.0;
 
-	function appearanceKey():String return background.red
-		+ ":" + background.green + ":" + background.blue + ":" + background.alpha
-		+ ":" + gridColor.red + ":" + gridColor.green + ":" + gridColor.blue + ":" + gridColor.alpha + ":"
-		+ axisColor.red
-		+ ":" + axisColor.green + ":" + axisColor.blue + ":" + axisColor.alpha + ":" + gridDivisions + ":" + padding;
 }
 
-private class PlotPaintWatch implements Disposable {
+/** A plot's state while it is mounted: the effect that repaints it when its model's data changes. */
+class PlotPaintWatch implements Disposable {
 	var model:PlotModel;
 	var node:Null<RenderNode>;
 	final effect:std.reactive.Effect;
 
-	public function new(model:PlotModel) {
+	internal function new(model:PlotModel) {
 		this.model = model;
 		effect = new std.reactive.Effect(() -> {
 			this.model.trackPaintData();
@@ -180,7 +176,7 @@ private class PlotPaintWatch implements Disposable {
 		});
 	}
 
-	public function update(model:PlotModel, node:RenderNode):Void {
+	internal function update(model:PlotModel, node:RenderNode):Void {
 		this.node = node;
 		if (this.model != model) {
 			this.model = model;

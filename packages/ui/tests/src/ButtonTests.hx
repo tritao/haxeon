@@ -1,5 +1,4 @@
 import haxeon.ui.LayoutAxis;
-import haxeon.ui.LayoutNode;
 import haxeon.ui.LayoutStyle;
 import haxeon.ui.component.TrackedScope;
 import haxeon.ui.core.BuildContext;
@@ -25,13 +24,13 @@ import std.test.Expect;
 	var store = new StateStore();
 	var context = new BuildContext(store, null, null, null, Theme.light());
 	var sheet = new StyleSheet("button-layout");
-	sheet.rule(StyleSelector.widget(Button.WidgetType),
+	sheet.rule(StyleSelector.widget(Button.Kind),
 		[
 			StyleValue.width(LayoutAxis.fixed(120)),
 			StyleValue.height(LayoutAxis.fixed(32)),
 			StyleValue.positioning(LayoutPositioning.Absolute)
 		]);
-	sheet.rule(StyleSelector.widget(Button.WidgetType).state(StyleState.Hovered),
+	sheet.rule(StyleSelector.widget(Button.Kind).state(StyleState.Hovered),
 		[StyleValue.width(LayoutAxis.fixed(150))]);
 	context.setStyleSheet(sheet);
 	var semantics = new Semantics(AccessibilityRole.ComboBox, "Choose", "First");
@@ -46,14 +45,13 @@ import std.test.Expect;
 	var extra = context.createNode(context.rootId("caller-extra"), LayoutVisualKind.Box);
 	modifier.add(extra);
 	var root = context.build(new Button("First",
-		key: "choose",
 		trailingView: decoration,
 		semantics:), modifier).node();
 	store.endFrame();
 	var control = root;
-	if (root.layout.style.width.value != 120 || root.layout.style.height.value != 32
-		|| root.layout.style.positioning != LayoutPositioning.Absolute || !root.hitTestSelf
-		|| root.children.length != 3 || root.layout.style.zIndex != 9
+	if (root.style.width.value != 120 || root.style.height.value != 32
+		|| root.style.positioning != LayoutPositioning.Absolute || !root.hitTestSelf
+		|| root.children.length != 3 || root.style.zIndex != 9
 		|| !control.focusable || control.semantics != semantics
 		|| decoration.builds != 1) return Expect.fail("check 1");
 	var events = new EventDispatcher(new FocusManager(), context.interactionStates);
@@ -61,14 +59,14 @@ import std.test.Expect;
 	events.focusEvent(control.id, UiEventKind.Focus);
 	events.focusEvent(control.id, UiEventKind.Blur);
 	if (focuses != 1 || blurs != 1) return Expect.fail("check 6");
-	var owner = context.renderScopeAt(control);
+	var owner = context.componentScopeAt(control);
 	if (owner == null || owner.root != root) return Expect.fail("check 2");
-	if (context.renderScopeAt(extra) != null || owner.owns(extra)
+	if (context.componentScopeAt(extra) != null || owner.owns(extra)
 		|| !owner.owns(root.children[0])) return Expect.fail("check 13");
 	context.interactionStates.set(control.id, StyleState.Hovered);
 	// The state write wakes the body that styled itself from it.
 	if (!owner.pending) return Expect.fail("check 31");
-	context.flushRenderScopes(root);
+	context.flushComponentScopes(root);
 	root = context.currentRoot(root);
 	var refreshed = root;
 	var refreshedSemantics = refreshed.semantics;
@@ -78,48 +76,48 @@ import std.test.Expect;
 		|| refreshedSemantics.value != "First"
 		|| refreshedSemantics.actions != semantics.actions || !refreshed.states.contains(StyleState.Hovered)
 		|| decoration.builds != 2 || root.children.length != 3 || root.children[2] != extra
-		|| extra.parent != root || root.layout.style.width.value != 150
-		|| root.layout.style.zIndex != 9) return Expect.fail("check 3");
+		|| extra.parent != root || root.style.width.value != 150
+		|| root.style.zIndex != 9) return Expect.fail("check 3");
 	events.setRoot(root);
 	events.focusEvent(refreshed.id, UiEventKind.Focus);
 	events.focusEvent(refreshed.id, UiEventKind.Blur);
 	if (focuses != 2 || blurs != 2) return Expect.fail("check 7");
 	context.beginFrame();
-	var disabled = new Button("Disabled", key: "disabled", enabled: false).build(context).node();
+	var disabled = new Button("Disabled", enabled: false).build(context).node();
 	store.endFrame();
 	if (disabled.enabled || disabled.focusable
 		|| !disabled.states.contains(StyleState.Disabled)) return Expect.fail("check 4");
 	var parentBuilds = 0, parentEnabled = new Signal<Bool>(true);
 	var parent = new TrackedScope("cached-button-parent", () -> {
 		parentBuilds++;
-		return new Button("Cached", key: "cached-button", enabled: parentEnabled.value);
+		return new Button("Cached", enabled: parentEnabled.value);
 	});
 	context.beginFrame();
 	var cachedRoot = context.trackReads(() -> parent.build(context).node());
 	store.endFrame();
 	var cachedControl = cachedRoot;
-	var cachedOwner = context.renderScopeAt(cachedControl);
+	var cachedOwner = context.componentScopeAt(cachedControl);
 	if (cachedOwner == null) return Expect.fail("check 9");
 	context.interactionStates.set(cachedControl.id, StyleState.Hovered);
 	// The state write wakes the body that styled itself from it.
 	if (!cachedOwner.pending) return Expect.fail("check 31");
-	context.flushRenderScopes(cachedRoot);
+	context.flushComponentScopes(cachedRoot);
 	context.beginFrame();
 	var reusedRoot = context.trackReads(() -> parent.build(context).node());
 	store.endFrame();
 	if (parentBuilds != 1 || reusedRoot != context.currentRoot(cachedRoot)
 		|| !reusedRoot.states.contains(StyleState.Hovered)
-		|| reusedRoot.layout.style.width.value != 150) return Expect.fail("check 8");
+		|| reusedRoot.style.width.value != 150) return Expect.fail("check 8");
 	context.interactionStates.set(cachedControl.id, StyleState.Focused);
 	// The state write wakes the body that styled itself from it.
 	if (!cachedOwner.pending) return Expect.fail("check 31");
-	context.flushRenderScopes(reusedRoot);
+	context.flushComponentScopes(reusedRoot);
 	context.beginFrame();
 	reusedRoot = context.trackReads(() -> parent.build(context).node());
 	store.endFrame();
 	if (parentBuilds != 1 || reusedRoot != context.currentRoot(cachedRoot)
 		|| !reusedRoot.states.contains(StyleState.Focused)
-		|| reusedRoot.layout.style.width.value != 120) return Expect.fail("check 10");
+		|| reusedRoot.style.width.value != 120) return Expect.fail("check 10");
 	parentEnabled.value = false;
 	context.beginFrame();
 	var changedRoot = context.trackReads(() -> parent.build(context).node());
@@ -132,8 +130,8 @@ import std.test.Expect;
 @:access(haxeon.ui.core.ViewRoot) private class ButtonDecoration implements View {
 	public var builds = 0;
 	public function new() {}
-	public function body(context:BuildContext):ViewRoot {
-		if (context.inheritedStyle == null) throw "Button child did not inherit computed style";
+	public function build(context:BuildContext):ViewRoot {
+		if (context.inheritedStyle == null) throw new Exception("Button child did not inherit computed style");
 		builds++;
 		return context.createNode(context.rootId("decoration"), LayoutVisualKind.Box);
 	}

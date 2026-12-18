@@ -66,8 +66,9 @@ Run the picker interaction tests with the package's tests project:
 scripts/haxeon test --project packages/ui -- --filter SearchPicker
 ```
 
-Virtualized trees, lists and grids set `ScrollView.contentFollowsOffset`: offset
-changes invalidate their tracked content owner so the visible window is rebuilt.
+Virtualized trees, lists and grids describe their visible window from the
+offset and follow it (`ScrollController.follow`), so offset changes run their
+body again and the window is rebuilt.
 Ordinary scroll views move their retained content in place. Viewport resizing and
 offset clamping settle virtual content before painting. The regression tests in
 `tests/src/VirtualScrollTests.hx` cover cached views, wheel and animated scrolling,
@@ -109,7 +110,7 @@ Custom nodes can provide intrinsic dimensions and an optional baseline through
 their `LayoutContent`, or the session's measure callback. The solver keeps each
 node's last measurements while the same content at the same version measures it
 with the same constraints; changing the version invalidates only that node's
-measurements. Haxe callers can use `LayoutNode.custom` with
+measurements. Haxe callers can use `RenderNode.custom` with
 `LayoutMeasuredContent` for canvas, native-view, and editor surfaces, or
 `LayoutImageContent` for immutable image dimensions. For content that also
 paints, `LayoutRenderableContent` pairs a provider with a retained Canvas
@@ -173,14 +174,7 @@ The `nativekit_ui_layout_invariants` test runs 2,000 deterministic randomized
 trees by default. Increase coverage for sanitizer jobs with, for example,
 `NKUI_LAYOUT_FUZZ_CASES=100000 build-ui/nativekit_ui_layout_invariants_test`.
 
-With examples enabled, run the C API showcase with:
-
-```sh
-./build-ui/nativekit_ui_c_api
-```
-
-It supports `--smoke-test` for a bounded rendering run. The Haxe framework
-showcase lives under `examples/ui_showcase`, and its web app under
+The Haxe framework showcase lives under `examples/ui_showcase`, and its web app under
 `examples/ui_showcase_web`. The framework's tests are the tests
 project in `tests` (`@:test` functions in `tests/src`, helpers in
 `tests/support`), run with `scripts/haxeon test --project packages/ui`; on Linux
@@ -287,7 +281,7 @@ primitives rather than becoming one combined widget. `VirtualList` can remain
 as a small fixed-row primitive while callers migrate to a uniform ListView
 model where model semantics are needed.
 
-An application's root is a component (a `ValueView`) over observed state,
+An application's root is a component (a struct `Component`) over observed state,
 submitted with `UiContext.submit` every frame. When it equals the root submitted
 before and nothing it read has changed, the submitted tree and layout are reused
 whole; a change rebuilds only the components that read it. Reuse is invalidated
@@ -357,11 +351,12 @@ Mixed values are preserved for multi-selection; edits apply to the active
 `PropertyInspector` composes those editors into a scrollable, sectioned
 inspector. Pass descriptors directly to group them by descriptor category, or
 pass explicit `PropertyInspectorSection` values when the application needs a
-stable editor-specific order and section labels. Sections can be collapsed and
-their state persists on the inspector instance; `onSectionExpanded` can be
-used to persist that preference with the workspace. `PropertyInspector` also
-forwards `applyValue(...)` to the section editor, so programmatic edits use the
-same validation and undo path as visible controls.
+stable editor-specific order and section labels. Both are descriptions, made
+again each build: drafts, errors and edits in flight live with each editor's
+mount, and whether a section is open with the inspector's. A section opens as
+its `expanded` gives, and again when a later description gives a different
+value; `onSectionExpanded` reports the user's toggles, so the application can
+persist that preference with the workspace and give it back.
 
 Application types can extend that inspector without changing NativeKit's core
 property enum. Register a `PropertyEditorExtension` in a
@@ -420,10 +415,9 @@ the NativeKit window to the context once, then wrap any view in
 ```haxe
 context.attachPlatformWindow(window.nativeHandle());
 
-var titleBar = new WindowChrome("title-bar", WindowDecorationRegionKind.Drag,
-    new Row("title-bar-content", [
-        new KeyedView("close", new WindowChrome("close-client",
-            WindowDecorationRegionKind.Client, closeButton))
+var titleBar = new WindowChrome(WindowDecorationRegionKind.Drag,
+    new Row([
+        new Keyed("close", new WindowChrome(WindowDecorationRegionKind.Client, closeButton))
     ]));
 ```
 
@@ -435,7 +429,7 @@ and supplies the same defaults for regions that are outside the Haxe hit-test
 layer:
 
 ```haxe
-var customZone = new WindowChrome("custom-zone", WindowDecorationRegionKind.Client,
+var customZone = new WindowChrome(WindowDecorationRegionKind.Client,
     zoneContent, CursorShape.Hand);
 ```
 
@@ -527,7 +521,8 @@ or rejects it. Resolve cancellation when disposing the owner. The inspector
 blocks duplicate submissions for that row, retains drafts during pending work
 and rejection, and clears scalar drafts on acceptance. Observers receive both
 submission and eventual completion; queue acceptance is never reported as a
-committed mutation. Hosts can read `PropertyInspector.errorFor(id)` for diagnostics.
+committed mutation. A row's error is part of its editor's mount state
+(`PropertyEditorState.errorFor(id)`).
 
 Register `NumericVectorPropertyEditor`, `ListPropertyEditor` and `RecordPropertyEditor` in the inspector's
 `PropertyEditorRegistry`, using their `TYPE` constants with `PropertyType.Custom`

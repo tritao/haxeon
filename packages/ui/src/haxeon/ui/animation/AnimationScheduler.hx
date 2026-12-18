@@ -28,7 +28,7 @@ class AnimationScheduler {
 	 */
 	public function track(animation:Animation):AnimationHandle {
 		if (animation == null)
-			throw "Cannot track a null animation";
+			throw new Exception("Cannot track a null animation");
 		var existing:Null<AnimationHandle> = null;
 		for (handle in active)
 			if (handle.matches(animation)) {
@@ -73,7 +73,7 @@ class AnimationScheduler {
 
 	internal function advance(deltaSeconds:Float):Void {
 		if (!finite(deltaSeconds) || deltaSeconds < 0.0)
-			throw "Animation time must be finite and non-negative";
+			throw new Exception("Animation time must be finite and non-negative");
 		if (active.length == 0) return;
 		var deferFresh = deferFreshAnimations;
 		var current = advanceScratch;

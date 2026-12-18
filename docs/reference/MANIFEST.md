@@ -65,15 +65,14 @@ A nested group is a dotted section or an inline table, whichever reads better; b
 sources = ["native/foo.c"]
 includeDirs = ["native/include"]
 
-[native.cmake]          # or, under [native]: cmake = { source = "native", target = "foo" }
-source = "native"
-target = "foo"
-
 [instrument]
 minCallMicros = 1
 haxe = { include = ["app.*"], exclude = ["app.debug.*"] }
 boundary = { imports = "blocking", extra = ["kernel32.dll!Sleep"] }
 ```
+
+To delegate to CMake, replace the entire `[native]` example with `[native.cmake]` and its `source` and `target` keys.
+The loader rejects a package that combines `native.sources` and `native.cmake`.
 
 TOML has no null. Where a JSON manifest writes `null` (`"entry": null`), the TOML one leaves the key out, which means the
 same. Comments (`# ...`) are TOML's own; `haxeon add` keeps them when it adds a dependency.
@@ -91,14 +90,14 @@ Paths are relative to the manifest's directory.
 | `package.friends` | array of strings | `[]` | Packages that may use this package's `internal` declarations as its own code does, such as its tests built as a project of their own. Only the package can name its friends. |
 | `entry` | string | none | The entry module of a program; a library has none. |
 | `sourceRoots` | array of strings | `["src"]` | Source directories. |
-| `scopeSourceRoots` | boolean | `true` | A root holds only this package's modules. |
+| `scopeSourceRoots` | boolean | `true` | Prefix scoped modules with the package name: `X.hx` under a dependency's root is `pkg.X` for package `pkg`. The root project's roots are scoped only when its entry is the package or starts with the package name and a dot. Set false for a conventional multi-package source tree. |
 | `unscopedSourceRoots` | array of strings | `[]` | Roots (listed in `sourceRoots`) that may hold any package. |
 | `sources` | array of strings | `[]` | Compile exactly these files instead of every file under the roots. |
 | `workspace` | array of strings | `[]` | Member package directories ([Workspace](cli/build-run.md#workspace)). |
 | `target` | string | `"host"` | `host`, `android`, `wasm32`, `wasm-gc` or `OS-ARCH`. |
 | `defines` | array of strings | `[]` | Conditional compilation defines, `NAME` or `NAME=VALUE`. |
 | `inline` | boolean | inlining on | `false` builds with `--no-inline`. |
-| `nullSafety` | string | `"off"` | `"strict"`, `"loose"`, `"off"` or `"warn"`: the null-safety checker's mode for this package (below). |
+| `nullSafety` | string | `"strict"` | `"strict"`, `"strict-threaded"`, `"off"` or `"warn"`: the null-safety checker's mode for this package (below). |
 | `closureParameters` | string | `"escaping"` | `"escaping"` or `"borrowed"`: whether the package's function-typed parameters may be kept without `@:escaping` (below). |
 | `warnings` | table | every warning on | A warning's name, or `all`, to `"off"`, `"warn"` or `"error"`: how this package's warnings are reported (below). |
 | `outputDir` | string | `"build"` | Where builds go. |
@@ -106,7 +105,7 @@ Paths are relative to the manifest's directory.
 | `patch.REGISTRY.NAME` | table | | `{ path = "DIR" }`: resolve the registry package `NAME` from a local directory instead, without changing the dependencies that name it, as Cargo's `[patch]` (`[patch.haxeon]` below). Only the root project's patches apply. |
 | `native` | table | | C and C++ sources: `sources`, `includeDirs`, `std`, `targets`, or `cmake` (`source`, `target`, `inputs`, `library` or `libraries`). A CMake project finds those of the packages it depends on: in an app's graph their targets, otherwise their build directories in `CMAKE_PREFIX_PATH`, for `find_package` of a config each leaves there. |
 | `ffi` | table | | `imports`, `interfaces`, `projections`: FFI recipes, interface files and their projection maps ([C_HEADER_FFI.md](C_HEADER_FFI.md)). An `interfaces` entry is a path, loaded on every platform, or `{ "path": ..., "platforms": [...] }`, loaded only on the platforms it names (a portable interface serves native and Web builds alike). Each projection map names the interface it projects, so a build uses the maps of the interfaces it has, and a map of an interface no list declares is an error. |
-| `app` | table | | Makes the project an app: `name` (the package's by default), `id` (reverse-domain, required), `version` (`1.0.0`), `icon` and `platforms` (at least one of `linux`, `windows`, `macos`, `android`, `web`, `ios`). A project without it is a program, which builds to a module the VM runs; an app builds through its runner projects ([Build](cli/build-run.md#build)). |
+| `app` | table | | Enables platform runners: `name` (the package's by default), `id` (reverse-domain, required), `version` (`1.0.0`), `icon` and `platforms` (at least one of `linux`, `windows`, `macos`, `android`, `web`, `ios`; acceptance by the parser does not guarantee an SDK runner). Console programs omit this section and can also build native desktop releases ([Build](cli/build-run.md#build)). |
 | `format` | table | tabs, 120 columns | `indent` (`"tabs"` or `"spaces"`), `indentWidth`, `lineWidth` ([Formatter](cli/test-quality.md#fmt)). |
 | `compatibility` | table | | `haxeon` (a version range), `targets`, `runtimeAbi`, `nativeRequirements`, `features`. |
 | `publish` | `false` or table | published whole | How the package is published into a registry: `false` keeps it out of the registry; `exclude` lists files and directories left out (tests, vendored code that does not build), where a `*` segment matches any one (`libs/*/tests`), `vendor` maps a path in the published package to a directory outside it that is copied in (`{ nativekit = "../../shared/nativekit" }`). |
@@ -138,25 +137,24 @@ The directory's manifest must name the package as the dependency does (`ui`), as
 
 ### Null safety
 
-`nullSafety` turns on the null-safety checker for the package's own code, in one of Haxe's modes: `"strict"` or `"loose"`
-(`@:nullSafety(Strict)` and `@:nullSafety(Loose)`), or `"off"`, the default when the key is absent. `"warn"` checks as
-`"strict"` does and reports what it finds as warnings, so a project can see what is left to fix while it migrates; any other
-value is a manifest error. `haxeon create` writes `nullSafety = "strict"`, so a new project starts null safe.
+`nullSafety` defaults to `"strict"` even when the key is absent. `"strict-threaded"` also refuses to narrow mutable fields:
+copy a field to a local before testing it. `"warn"` runs the strict checks as warnings for migration; `"off"` disables
+the package rule. Other strings, including `"loose"`, are manifest errors.
 
-Each package uses its own setting: the root project's applies to its sources, each dependency's to its sources, and a Haxelib
-package without a Haxeon manifest is off. A package's setting reaches what its source roots hold: its package for a root that
+Each package uses its own setting: the root project's applies to its sources and each dependency's to its own.
+A package's setting reaches what its source roots hold: its package for a root that
 holds only the package (`scopeSourceRoots`), and each top-level package and module of a root that may hold any. As in Haxe,
 `@:nullSafety` metadata in the source applies on top of the setting: `@:nullSafety(Off)` turns the checker off for what it marks,
-and `Loose` cannot lower what `Strict` covers. What the checker reports is in
+and bare `@:nullSafety` and legacy `@:nullSafety(Loose)` both mean Strict. What the checker reports is in
 [LANGUAGE_SUPPORT.md](LANGUAGE_SUPPORT.md#null-safety), "Null safety".
 
 ### Closure parameters
 
 `closureParameters` says what the package's function-typed parameters may do without a mark. `"escaping"`, the
-default, lets a body keep each one past the call, storing it or capturing it in a closure that outlives the call, so a
-program's code needs no `@:escaping`. `"borrowed"` is the language's rule as the standard library and Haxeon's own packages
-use it: a parameter is borrowed for the call unless marked `@:escaping`, a body that keeps one fails with `E1034`, and a
-caller may rely on what each declaration says. Any other value is a manifest error.
+default, lets a body keep each one past the call unless an inherited contract forbids it.
+With `"borrowed"`, a required, non-null function parameter is borrowed for the call unless marked `@:escaping`.
+Keeping a borrowed callback fails with `E1034`. Optional and nullable callbacks are not subject to this borrowing
+rule. Any other setting is a manifest error.
 
 A package's setting covers the modules its source roots hold, and reads its function types the same way. The types
 stay the ones other packages write: `(Int, Int) -> Int` is one type in every package, the mark counting only on an argument
@@ -169,8 +167,8 @@ is checked against that method: its callers may pass a closure that lives only a
 `warnings` sets how the package's own code reports each warning: `"off"` leaves it out, `"warn"` (the default) reports it,
 and `"error"` fails the build with it. The names are those in [ERRORS.md](ERRORS.md) (`null-default` is `W1001`,
 `static-init-cycle` `W1002`, `null-safety` `W1003`, `lost-struct-change` `W1004`, `unused-local` `W1005`, `unused-private`
-`W1006`, `unreachable-code` `W1007`, `hidden-builtin-type` `W1008`, `dynamic-non-null` `W1009`, `shader` `W4001`), and `all`
-sets every warning before a named one refines it:
+`W1006`, `unreachable-code` `W1007`, `hidden-builtin-type` `W1008`, `dynamic-non-null` `W1009`, `throw-non-exception`
+`W1010`, `catch-dynamic` `W1011`, `shader` `W4001`), and `all` sets every warning before a named one refines it:
 
 ```toml
 [warnings]

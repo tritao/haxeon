@@ -18,12 +18,12 @@ class CommandScope implements View {
 	/** Shows `child`, with `scope`'s shortcuts first while focus is inside it. */
 	public function new(scope:String, child:View) {
 		if (scope == null || scope.isEmpty() || child == null)
-			throw "Command scopes require a stable name and child view";
+			throw new Exception("Command scopes require a stable name and child view");
 		this.scope = scope;
 		this.child = child;
 	}
 
-	public function body(context:BuildContext):ViewRoot {
+	public function build(context:BuildContext):ViewRoot {
 		var modifier = new RootModifier();
 		modifier.commandScope = scope;
 		return context.build(child, modifier);

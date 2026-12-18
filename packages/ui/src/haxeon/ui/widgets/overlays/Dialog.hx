@@ -5,7 +5,6 @@ import haxeon.ui.style.StyleType;
 
 import haxeon.ui.Insets;
 import haxeon.ui.LayoutAxis;
-import haxeon.ui.LayoutNode;
 import haxeon.ui.LayoutStyle;
 import haxeon.ui.core.BuildContext;
 import haxeon.ui.core.Key;
@@ -22,8 +21,13 @@ import haxeon.ui.theme.ThemeTokens;
 
 /** Centered modal composition with trapped keyboard focus and dismissal hooks. */
 class Dialog implements View {
+	static final SlotKey = new haxeon.ui.core.Key("dialog");
+
 	/** The style type of the dialog's root, "dialog". */
-	public static final WidgetType = new StyleType("dialog");
+	public static final Kind = new StyleType("dialog");
+
+	/** The ID style rules select it by, or null. */
+	public final styleId:Null<String>;
 
 	/** The style type of its backdrop, "dialog-backdrop". */
 	public static final BackdropType = new StyleType("dialog-backdrop");
@@ -48,7 +52,6 @@ class Dialog implements View {
 		ThemeRules.textColor(HeadingType, \ThemeTokens.textPrimary)
 	];
 
-	final key:Key;
 	final content:View;
 
 	/** The dialog's title, which also names it to assistive technology. */
@@ -68,11 +71,11 @@ class Dialog implements View {
 	internal var hasDismissHandler(default, null):Bool;
 
 	/** A modal dialog titled `title` showing `content`, `width` pixels wide. */
-	public function new(key:String, title:String, content:View, ?onDismiss:Void->Void, width:Float = 440.0,
-			dismissOnOutside:Bool = true, dismissOnEscape:Bool = true) {
+	public function new(title:String, content:View, ?onDismiss:Void->Void, width:Float = 440.0,
+			dismissOnOutside:Bool = true, dismissOnEscape:Bool = true, ?styleId:String) {
+		this.styleId = styleId;
 		if (content == null || !finite(width)
-			|| width <= 0.0) throw "Dialog requires content and a positive finite width";
-		this.key = new Key(key);
+			|| width <= 0.0) throw new Exception("Dialog requires content and a positive finite width");
 		this.title = title == null ? "" : title;
 		this.content = content;
 		this.width = width;
@@ -83,8 +86,8 @@ class Dialog implements View {
 		this.dismissOnEscape = dismissOnEscape;
 	}
 
-	public function body(context:BuildContext):ViewRoot {
-		return context.withScope(key, () -> {
+	public function build(context:BuildContext):ViewRoot {
+		return context.withSlot(SlotKey, () -> {
 			var rootStyle = new LayoutStyle {
 				width = LayoutAxis.grow(),
 				height = LayoutAxis.grow(),
@@ -93,7 +96,7 @@ class Dialog implements View {
 			};
 			var rootId = context.rootId("dialog");
 			var root = context.styled(rootId, LayoutVisualKind.Box,
-				new StyleIdentity(WidgetType, key.rawValue, key.rawValue), rootStyle);
+				new StyleIdentity(Kind, styleId), rootStyle);
 			root.focusTrap = true;
 			root.hitTestSelf = false;
 			var semantics = new Semantics(AccessibilityRole.Dialog, title);
@@ -108,7 +111,7 @@ class Dialog implements View {
 			};
 			var backdropId = context.id("backdrop");
 			var backdrop = context.styled(backdropId, LayoutVisualKind.Box,
-				new StyleIdentity(BackdropType, "backdrop", "backdrop"), backdropStyle);
+				new StyleIdentity(BackdropType, "backdrop"), backdropStyle);
 			if (dismissOnOutside && hasDismissHandler) backdrop.on(UiEventKind.Click, event -> {
 				onDismiss();
 				event.stopPropagation();
@@ -126,18 +129,18 @@ class Dialog implements View {
 			};
 			var centerId = context.id("dialog-center");
 			var center = context.styled(centerId, LayoutVisualKind.Box,
-				new StyleIdentity(CenterType, "center", "center"), centerStyle);
+				new StyleIdentity(CenterType, "center"), centerStyle);
 			var panelStyle = new LayoutStyle();
 			panelStyle.width = LayoutAxis.fixed(width);
 			var panelId = context.id("dialog-panel");
 			var panel = context.styled(panelId, LayoutVisualKind.Box,
-				new StyleIdentity(PanelType, "panel", "panel"), panelStyle);
+				new StyleIdentity(PanelType, "panel"), panelStyle);
 			var panelComputed = panel.computedStyle;
 			if (!title.isEmpty()) {
 				var heading = context.withStyleParent(panelComputed,
-					() -> context.withScope(new Key("title"), () -> {
+					() -> context.withSlot(new Key("title"), () -> {
 						var headingId = context.id("heading");
-						var headingIdentity = new StyleIdentity(HeadingType, "title", "title");
+						var headingIdentity = new StyleIdentity(HeadingType, "title");
 						var headingComputed = context.resolveStyled(headingId, headingIdentity, new LayoutStyle());
 						var node = context.createResolvedNode(headingId, LayoutVisualKind.Text,
 							headingComputed.toNodeStyle());
@@ -154,7 +157,7 @@ class Dialog implements View {
 				panel.add(heading);
 			}
 			var child = context.withStyleParent(panelComputed,
-				() -> context.withScope(new Key("content"), () -> content.build(context)));
+				() -> context.buildKeyed(new Key("content"), content));
 			panel.add(child);
 			center.add(panel);
 			root.add(center);

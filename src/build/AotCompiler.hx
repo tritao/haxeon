@@ -242,7 +242,7 @@ class SourcesDigest {
 				return null;
 			var known = value();
 			return known != null && StringTools.trim(File.getContent(stampPath)) == known ? known : null;
-		} catch (_:Dynamic) {
+		} catch (_:haxe.Exception) {
 			return null;
 		}
 	}

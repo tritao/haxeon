@@ -1,6 +1,5 @@
 import haxeon.ui.LayoutAxis;
 import haxeon.ui.LayoutFrame;
-import haxeon.ui.LayoutNode;
 import haxeon.ui.LayoutSession;
 import haxeon.ui.LayoutStyle;
 import haxeon.ui.component.TrackedScope;
@@ -28,8 +27,8 @@ import std.test.Expect;
 	var builds = view.builds;
 	width.value = 120;
 	var next = ui.submit(new KeyedRoot("scope-root", build), frame);
-	if (next == first || !next.id.equals(first.id) || next.layout.style.width.value != 120
-		|| next.layout.style.zIndex != 7 || next.children.length != 1 || view.builds != builds + 1
+	if (next == first || !next.id.equals(first.id) || next.style.width.value != 120
+		|| next.style.zIndex != 7 || next.children.length != 1 || view.builds != builds + 1
 		|| view.focuses != 1 || ui.focus.focusedId == null
 		|| !ui.focus.focusedId.equals(next.id)) return Expect.fail("check 2");
 	ui.dispose();
@@ -42,7 +41,7 @@ private class ScopeSubmissionView implements View {
 	public var builds = 0;
 	public var focuses = 0;
 	public function new(width:Signal<Int>) scope = new TrackedScope("width", () -> new SubmissionBox(width.value));
-	public function body(context:BuildContext):ViewRoot {
+	public function build(context:BuildContext):ViewRoot {
 		builds++;
 		var modifier = new RootModifier();
 		modifier.zIndex = 7;
@@ -55,7 +54,7 @@ private class ScopeSubmissionView implements View {
 private class SubmissionBox implements View {
 	final width:Int;
 	public function new(width:Int) this.width = width;
-	public function body(context:BuildContext):ViewRoot {
+	public function build(context:BuildContext):ViewRoot {
 		var id = context.rootId("body"), style = new LayoutStyle();
 		style.width = LayoutAxis.fixed(width);
 		style.height = LayoutAxis.fixed(24);

@@ -44,7 +44,7 @@ class FrameLimit {
 						continue;
 					case _:
 				}
-			throw 'Invalid --frames argument "$argument". Expected --frames=N with a positive 32-bit integer.';
+			throw new Exception('Invalid --frames argument "$argument". Expected --frames=N with a positive 32-bit integer.');
 		}
 		return count;
 	}

@@ -8,16 +8,16 @@ import haxeon.ui.widgets.scroll.ScrollController;
 import haxeon.ui.Insets;
 import haxeon.ui.LayoutAxis;
 import haxeon.ui.LayoutAnchor;
-import haxeon.ui.LayoutNode;
+import haxeon.ui.core.RenderNode;
 import haxeon.ui.TextStyle;
 import haxeon.ui.LayoutStyle;
 import haxeon.ui.core.BuildContext;
-import haxeon.ui.core.RenderNode;
 import haxeon.ui.core.RootModifier;
 import haxeon.ui.core.UiEvent;
 import haxeon.ui.core.UiKey;
+import haxeon.ui.core.Stateful;
 import haxeon.ui.core.View;
-import haxeon.ui.core.WidgetId;
+import haxeon.ui.core.NodeId;
 import haxeon.ui.semantics.Semantics;
 import haxeon.ui.theme.TextRole;
 import haxeon.ui.widgets.scroll.ScrollView;
@@ -32,7 +32,7 @@ import haxeon.ui.theme.ThemeTokens;
 
 /** What a popup's caller reads back from its last build: the IDs of its option rows, to move focus to them. */
 internal class SelectionPopupLink {
-	public final optionIds:Array<WidgetId> = [];
+	public final optionIds:Array<NodeId> = [];
 
 	public function new() {}
 }
@@ -41,23 +41,23 @@ internal class SelectionPopupLink {
  * The popup list shared by Select and ComboBox, as a controlled component: the caller owns the selected value and the
  * active option, and moving through the list or choosing an option reports to it.
  */
-internal class SelectionPopup implements View {
+internal struct SelectionPopup implements Stateful<SelectionPopupScrollState> implements Equatable {
 	/** The style type of the options list, "selection-popup". */
-	public static final WidgetType = new StyleType("selection-popup");
+	public static final Kind = new StyleType("selection-popup");
 
 	/** The class of each option's button. */
 	public static final OptionClass = new StyleClass("selection-option");
 
 	/** The theme's rules for the popup and its options, over its tokens. */
 	public static final Rules:Array<StyleRule> = [
-		ThemeRules.rule(ThemeRules.select(Button.WidgetType, OptionClass), [
+		ThemeRules.rule(ThemeRules.select(Button.Kind, OptionClass), [
 			StyleValue.background(ThemeRules.Clear),
 			StyleValue.padding(new Insets(28.0, 5.0, 10.0, 5.0))
 		]),
-		ThemeRules.background(Button.WidgetType, \ThemeTokens.surfaceHover, OptionClass, StyleState.Hovered),
-		ThemeRules.background(Button.WidgetType, \ThemeTokens.surfaceHover, OptionClass, StyleState.Focused),
-		ThemeRules.background(Button.WidgetType, \ThemeTokens.selection, OptionClass, StyleState.Selected),
-		ThemeRules.rule(ThemeRules.select(WidgetType), [
+		ThemeRules.background(Button.Kind, \ThemeTokens.surfaceHover, OptionClass, StyleState.Hovered),
+		ThemeRules.background(Button.Kind, \ThemeTokens.surfaceHover, OptionClass, StyleState.Focused),
+		ThemeRules.background(Button.Kind, \ThemeTokens.selection, OptionClass, StyleState.Selected),
+		ThemeRules.rule(ThemeRules.select(Kind), [
 			StyleValue.colorToken(StyleProperty.Background, \ThemeTokens.surface),
 			StyleValue.colorToken(StyleProperty.BorderColor, \ThemeTokens.border),
 			StyleValue.borderWidth(1.0),
@@ -74,7 +74,7 @@ internal class SelectionPopup implements View {
 	final selectedValue:Dynamic;
 	final activeIndex:Int;
 	/** The trigger the popup opens against. */
-	final trigger:WidgetId;
+	final trigger:NodeId;
 	final link:SelectionPopupLink;
 	final onSelect:Int->Void;
 	final onClose:Void->Void;
@@ -84,7 +84,7 @@ internal class SelectionPopup implements View {
 			visibleIndices:Array<Int>,
 			selectedValue:Dynamic,
 			activeIndex:Int,
-			trigger:WidgetId,
+			trigger:NodeId,
 			link:SelectionPopupLink,
 			@:escaping onSelect:Int->Void,
 			@:escaping onClose:Void->Void,
@@ -100,11 +100,11 @@ internal class SelectionPopup implements View {
 		this.onActive = onActive;
 	}
 
-	public function scopeKey():Null<String> return "options";
+	public function kind():StyleType
+		return Kind;
 
-	public function inputsEqual(previous:View):Bool {
-		if (!(previous is SelectionPopup)) return false;
-		var other:SelectionPopup = cast previous;
+	/** Whether `other` describes the same SelectionPopup. */
+	public function equals(other:SelectionPopup):Bool {
 		if (link != other.link || !sameValue(selectedValue, other.selectedValue) || activeIndex != other.activeIndex
 			|| !trigger.equals(other.trigger) || options.length != other.options.length
 			|| visibleIndices.length != other.visibleIndices.length)
@@ -115,12 +115,12 @@ internal class SelectionPopup implements View {
 	}
 
 
-	public function body(context:BuildContext):ViewRoot {
-		return buildControl(context, context.rootId("selection-popup"));
-	}
+	public function createState(context:BuildContext):SelectionPopupScrollState
+		return new SelectionPopupScrollState(activeIndex);
 
-	function buildControl(context:BuildContext, dropdownId:WidgetId):RenderNode {
-		var latest = context.latestOf(this);
+	public function body(context:BuildContext, scrollState:SelectionPopupScrollState):ViewRoot {
+		var dropdownId = context.rootId("selection-popup");
+		var latest:Void->SelectionPopup = context.latest();
 		link.optionIds.truncate(0);
 		var scrollController:Null<ScrollController> = null;
 		var edge = (context.viewportWidth * 0.5).min(8.0);
@@ -138,7 +138,7 @@ internal class SelectionPopup implements View {
 		dropdownStyle.childGap = 2.0;
 		dropdownStyle.radiusTopLeft = dropdownStyle.radiusTopRight = 5.0;
 		dropdownStyle.radiusBottomLeft = dropdownStyle.radiusBottomRight = 5.0;
-		var dropdownIdentity = new StyleIdentity(WidgetType, "options", "options");
+		var dropdownIdentity = new StyleIdentity(Kind, "options");
 		var dropdownComputed = context.resolveStyled(dropdownId, dropdownIdentity, dropdownStyle);
 		var dropdown = context.createResolvedNode(dropdownId, LayoutVisualKind.Box, dropdownComputed.toNodeStyle());
 		context.applyStyled(dropdown, dropdownIdentity, dropdownComputed);
@@ -161,8 +161,6 @@ internal class SelectionPopup implements View {
 		dropdown.on(UiEventKind.Scroll, ownWheel);
 		var optionParent:RenderNode;
 		{
-			var scrollState = context.scopedState(context.id("option-scroll"),
-				() -> new SelectionPopupScrollState(activeIndex)).value;
 			if (scrollState.activeIndex != activeIndex) {
 				scrollState.activeIndex = activeIndex;
 				scrollState.revealPending = true;
@@ -181,8 +179,7 @@ internal class SelectionPopup implements View {
 				childGap = 2.0
 			};
 			optionParent = context.createNode(context.rootId("option-content"), LayoutVisualKind.Box, contentStyle);
-			var scroll = new ScrollView("option-viewport",
-				new SelectionPopupContent(optionParent),
+			var scroll = new ScrollView(new SelectionPopupContent(optionParent),
 				viewportStyle,
 				ScrollAxis.Vertical,
 				controller,
@@ -217,10 +214,10 @@ internal class SelectionPopup implements View {
 			var optionButton = new Button(option.label, optionStyle, () -> {
 				var handler = latest().onSelect;
 				if (handler != null) handler(originalIndex);
-			}, option.key, enabled: optionEnabled, variant: ButtonVariant.Navigation, selected: optionSelected,
+			}, enabled: optionEnabled, variant: ButtonVariant.Navigation, selected: optionSelected,
 				classes: OptionClasses,
-				trailingView: optionSelected ? SelectionIndicator.check("option-check-" + originalIndex,
-				context.theme.tokens.textPrimary) : null, ellipsizeLabel: true, semantics: optionSemantics);
+				trailingView: optionSelected ? SelectionIndicator.check(context.theme.tokens.textPrimary) : null,
+				ellipsizeLabel: true, semantics: optionSemantics);
 			var optionPosition = position;
 			var optionModifier = new RootModifier();
 			optionModifier.on(UiEventKind.KeyDown, event -> {
@@ -246,7 +243,7 @@ internal class SelectionPopup implements View {
 					context.requestFocus(popup.link.optionIds[nextPosition]);
 				event.preventDefault();
 			});
-			var optionNode = context.withScope(new haxeon.ui.core.Key("option-" + option.key),
+			var optionNode = context.withSlot(new haxeon.ui.core.Key("option-" + option.key),
 				() -> context.build(optionButton, optionModifier));
 			link.optionIds.push(optionNode.id);
 			optionParent.add(optionNode);
@@ -295,12 +292,14 @@ internal class SelectionPopup implements View {
 private class SelectionPopupContent implements View {
 	final node:RenderNode;
 	public function new(node:RenderNode) this.node = node;
-	public function body(context:BuildContext):ViewRoot return node;
+	public function build(context:BuildContext):ViewRoot return node;
 }
 
-private class SelectionPopupScrollState {
+/** The popup's state while it is open: its options' scroll offset, and whether to reveal the active option. */
+internal class SelectionPopupScrollState {
 	public final controller = new ScrollController();
 	public var activeIndex:Int;
 	public var revealPending = true;
+
 	public function new(activeIndex:Int) this.activeIndex = activeIndex;
 }

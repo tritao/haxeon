@@ -10,8 +10,6 @@ import haxeon.ui.core.View;
 
 /** Popup menu projection of registered commands, including live enablement. */
 class CommandMenu implements View {
-	/** Identifies the menu among its siblings, so its state survives rebuilds. */
-	public final key:String;
 
 	/** The commands it lists, in order. */
 	public final commandIds:Array<String>;
@@ -38,13 +36,10 @@ class CommandMenu implements View {
 	public final selectFirstOnOpen:Bool;
 
 	/** A menu of the commands `commandIds` at (`x`, `y`). */
-	public function new(key:String, commandIds:Array<String>, x:Float = 0.0, y:Float = 0.0,
+	public function new(commandIds:Array<String>, x:Float = 0.0, y:Float = 0.0,
 			?registry:CommandRegistry, ?invocationContext:CommandContext,
 			?onDismiss:Void->Void, ?onResult:CommandResult->Void,
 			selectFirstOnOpen:Bool = false) {
-		if (key == null || key.isEmpty())
-			throw "Command menus require a stable key";
-		this.key = key;
 		this.commandIds = commandIds == null ? [] : commandIds.copy();
 		this.x = x;
 		this.y = y;
@@ -55,7 +50,7 @@ class CommandMenu implements View {
 		this.selectFirstOnOpen = selectFirstOnOpen;
 	}
 
-	public function body(context:BuildContext):ViewRoot {
+	public function build(context:BuildContext):ViewRoot {
 		var commands = registry == null ? context.commands : registry;
 		var actualContext = invocationContext == null ? context.commandContext : invocationContext;
 		var items:Array<MenuItem> = [];
@@ -70,7 +65,7 @@ class CommandMenu implements View {
 					onResult(result);
 			}, command.isEnabled(actualContext)));
 		}
-		var menu = new Menu(key, items, x, y, onDismiss, selectFirstOnOpen:);
+		var menu = new Menu(items, x, y, onDismiss, selectFirstOnOpen:);
 		return menu.build(context);
 	}
 }

@@ -128,7 +128,7 @@ class ContentDigestCache {
 				entries.set(key, stored);
 				return release(stored.digest);
 			}
-		} catch (error:Dynamic) {
+		} catch (error:haxe.Exception) {
 			unlock();
 			throw error;
 		}
@@ -139,7 +139,7 @@ class ContentDigestCache {
 			hashes++;
 			entries.set(key, {signature: signature, digest: digest, hashedAt: hashedAt});
 			store.record(key, signature, modified, changed, digest, hashedAt, racyMarginSeconds);
-		} catch (error:Dynamic) {
+		} catch (error:haxe.Exception) {
 			unlock();
 			throw error;
 		}
@@ -174,7 +174,7 @@ class ContentDigestCache {
 					changed: changed,
 					size: stat.size
 				});
-			} catch (_:Dynamic) {}
+			} catch (_:haxe.Exception) {}
 		}
 		if (statted.length == 0)
 			return resolved;
@@ -221,7 +221,7 @@ class ContentDigestCache {
 					}
 				}
 			}
-		} catch (error:Dynamic) {
+		} catch (error:haxe.Exception) {
 			if (storeEntries != null)
 				store.unlockBatch();
 			unlock();
@@ -263,13 +263,13 @@ class ContentDigestCache {
 									var item = order[slot];
 									try
 										missDigests[item] = ContentDigest.makeHex(File.getBytes(misses[item].path))
-									catch (_:Dynamic) {}
+									catch (_:haxe.Exception) {}
 								}
-							} catch (_:Dynamic) {}
+							} catch (_:haxe.Exception) {}
 							finished.release();
 						});
 						spawned++;
-					} catch (_:Dynamic) {
+					} catch (_:haxe.Exception) {
 						break;
 					}
 				}
@@ -289,7 +289,7 @@ class ContentDigestCache {
 			for (i in 0...misses.length)
 				try
 					missDigests[i] = ContentDigest.makeHex(File.getBytes(misses[i].path))
-				catch (_:Dynamic) {}
+				catch (_:haxe.Exception) {}
 		}
 		// Record every hashed miss in original deterministic order under a single lock acquisition.
 		acquire();
@@ -309,7 +309,7 @@ class ContentDigestCache {
 				for (index in miss.indices)
 					resolved[index] = resolvedDigest;
 			}
-		} catch (error:Dynamic) {
+		} catch (error:haxe.Exception) {
 			if (recordEntries != null)
 				store.unlockBatch();
 			unlock();

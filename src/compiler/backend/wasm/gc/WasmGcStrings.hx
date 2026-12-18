@@ -722,7 +722,7 @@ class WasmGcStrings {
 		}
 		var classes = [
 			for (object in program.objects)
-				if (!object.isValue && plan.hasObjectType(object.name)
+				if (plan.hasObjectType(object.name)
 				&& !WasmModuleSupport.isSyntheticRuntimeObject(object)
 				&& (reflectsClasses || constructed.exists(object.name))) object.name
 		];

@@ -21,7 +21,7 @@ final class StyleScope {
 	/** Whether a sheet in the chain animates a property. */
 	public final hasTransitions:Bool;
 
-	/** Whether a sheet in the chain has rules that select by key or ID. */
+	/** Whether a sheet in the chain has rules that select by ID. */
 	public final hasIdentityRules:Bool;
 
 	final revision:Int;
@@ -29,7 +29,7 @@ final class StyleScope {
 
 	/** `sheet` scoped within `outer`, its token values read from `tokens`, which a tracked build then depends on. */
 	public function new(sheet:StyleSheet, outer:Null<StyleScope>, tokens:ThemeTokens) {
-		if (sheet == null || tokens == null) throw "Style scopes require a sheet and theme tokens";
+		if (sheet == null || tokens == null) throw new Exception("Style scopes require a sheet and theme tokens");
 		this.sheet = sheet;
 		this.outer = outer;
 		revision = sheet.revision;
@@ -56,10 +56,6 @@ final class StyleScope {
 	/** Whether a sheet in the chain has a rule or transition that can match a widget of `type`. */
 	public function hasRulesForType(type:String):Bool
 		return sheet.hasRulesForType(type) || (outer != null && outer.hasRulesForType(type));
-
-	/** Whether a sheet in the chain selects on `key`. */
-	public function referencesKey(key:String):Bool
-		return sheet.referencesKey(key) || (outer != null && outer.referencesKey(key));
 
 	/** Whether a sheet in the chain selects on `id`. */
 	public function referencesId(id:String):Bool

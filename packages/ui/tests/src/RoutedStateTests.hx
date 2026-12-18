@@ -1,8 +1,8 @@
 import haxeon.ui.FontCollection;
 import haxeon.ui.LayoutFrame;
-import haxeon.ui.LayoutNode.LayoutVisualKind;
 import haxeon.ui.core.BuildContext;
 import haxeon.ui.core.RenderNode;
+import haxeon.ui.core.RenderNode.LayoutVisualKind;
 import haxeon.ui.core.UiContext;
 import haxeon.ui.core.View;
 import haxeon.ui.core.ViewRoot;
@@ -18,7 +18,7 @@ import std.test.Expect;
 
 	public function new(label:Signal<Int>) this.label = label;
 
-	public function body(context:BuildContext):ViewRoot {
+	public function build(context:BuildContext):ViewRoot {
 		var root = context.createNode(context.rootId("plain-root"), LayoutVisualKind.Box);
 		label.value;
 		var focusable = context.createNode(context.id("plain-focusable"), LayoutVisualKind.Box);
@@ -53,6 +53,31 @@ import std.test.Expect;
 	ui.submit(view, frame);
 	var built = PlainFocusable.node;
 	Expect.that(built != null && built.states.contains(StyleState.Focused), "the node built again is focused");
+	Expect.equal(mismatches.join("\n"), "");
+	ui.dispose();
+}
+#end
+
+// Shapes text with NativeKit UI's fonts; a Wasm test run has no native libraries.
+#if !wasm
+/**
+ * A part takes its control's states as its rules select them: focusing a check box, which no rule of its indicator
+ * selects on, builds nothing again, and the kept indicator equals a full build's.
+ */
+@:test function partKeepsOnlyTheStatesItsRulesSelect():Void {
+	var fonts = FontCollection.create();
+	fonts.addDefaultFonts();
+	var ui = new UiContext(null, fonts);
+	ui.verifyRetentionEvery = 1;
+	var mismatches:Array<String> = [];
+	ui.onRetentionMismatch = difference -> mismatches.push(difference);
+	var view = new KeyedRoot("parts", () -> new haxeon.ui.widgets.controls.Checkbox("Check", true));
+	var frame = new LayoutFrame(400.0, 300.0);
+	var root = ui.submit(view, frame);
+	var box:Null<RenderNode> = null;
+	root.walk(node -> if (node.styleType == "checkbox") box = node);
+	Expect.that(box != null && ui.focusWidget(box.id), "the check box takes focus");
+	ui.submit(view, frame);
 	Expect.equal(mismatches.join("\n"), "");
 	ui.dispose();
 }

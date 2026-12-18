@@ -19,15 +19,18 @@ function total(values:Iterable<Int>):Int {
     return result;
 }
 
-var counts:Map<String, Int> = ["first" => 2, "second" => 4];
-var matches = counts.iterator().count(value -> value > 2);
+function main():Int {
+    var counts:Map<String, Int> = ["first" => 2, "second" => 4];
+    var matches = counts.iterator().count(value -> value > 2);
+    return total([2, 4]) == 6 && matches == 1 ? 0 : 1;
+}
 ```
 
 ## Iteration methods
 
 An array, and an iterator (a built-in one or a structure of `hasNext` and `next`), have these methods. On an iterator
-`map` and `filter` are lazy: they answer an iterator that runs the source as it is read. The others run it, to its end
-or until they know, so the iterator is spent after them. A collection of its own reaches them through `iterator()`.
+`map` and `filter` are lazy: they answer an iterator that runs the source as it is read. The others consume the source
+to its end or until they know the answer: `find`, `any` and `all` can leave items unread.
 
 | Call | Answers | On |
 | --- | --- | --- |
@@ -48,9 +51,16 @@ function main():Int {
 }
 ```
 
-`Lambda` is Haxe's, in the compatibility package; the standard library does not call it. An array's own `fold` comes
-before `Lambda.fold`, as a member comes before a static extension, and takes its arguments in the other order: code
-written with `using Lambda` calls `Lambda.fold(values, combine, initial)` instead.
+An array's own `fold` takes precedence over `using Lambda`. Both argument orders change:
+`values.fold(initial, (acc, item) -> ...)` versus `Lambda.fold(values, (item, acc) -> ..., initial)`.
+
+## Map iteration
+
+Direct loops and comprehensions over a built-in `Map` walk entries in insertion order without copying the values.
+This includes `for (key => value in map)` and loops directly over `map.keys()`, `map.values()` or `map.iterator()`.
+They see each value when they reach it, skip removed entries, ignore additions (including reinsertions) and stop
+on `clear()`. Use `map.keyArray()` or `map.valueArray()` for a snapshot. Saving the iterator returned by
+`keys()` or `values()` before the loop also takes a snapshot.
 
 ## Representation and allocation
 
@@ -68,10 +78,6 @@ a concrete collection to that contract allocates an adapter record and captured
 callables once at the conversion boundary. Calling its `iterator()` can produce
 an iterator adapter as well. These allocations are not repeated for each element.
 A user-defined `iterator()` may allocate its own iterator independently.
-
-Map iteration keeps the existing snapshot behavior: value iteration materializes
-the values before entering the body. This change does not replace that snapshot
-with a live cursor. Key/value loops retain the existing array/map paths.
 
 Structural iteration works on HashLink, Wasm32 and Wasm GC. Malformed iterator protocols
 produce compile errors. A concrete iterator loop and a generic array loop can run without

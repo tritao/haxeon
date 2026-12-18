@@ -9,9 +9,9 @@ the questions that were settled along the way.
 The model is **declarative build over a retained tree**: authors write builds as if the whole UI were rebuilt each
 frame, and the framework skips what it can prove unchanged.
 
-- A component (a `View` with a `scopeKey`) keeps its body while its parent describes it with equal inputs and nothing
-  the body read changed; `TrackedScope` makes one from a plain body. The dock's pane and panel caches reuse built subtrees while
-  their recorded dependencies match: widget-state values and tracked reads, interaction states included.
+- A component (`Component` or `Stateful`, ADR 0044) keeps its body while its parent describes it with equal inputs
+  and nothing the body read changed, interaction states included; `TrackedScope` makes one from a plain body. Views that
+  show one of several children (the dock, `NavigationStack`, `Tabs`) keep the hidden ones alive with their state.
 - Components run alone when something their body read changes, and keep their body while their parent describes them
   with equal inputs; nothing changes a submitted node outside a build. A frame with only these builds no view.
   (Self-updating widgets and `RenderNode.reconcile`, the earlier mechanism, are deleted.)
@@ -21,7 +21,8 @@ frame, and the framework skips what it can prove unchanged.
 Same-machine headless numbers: hover and typing about 0.4 ms of UI work, a tab switch 1.2–1.7 ms, selection about 3 ms
 with two layout passes. Allocation per action: tab switch 112–165 KiB (from 301–362 on 2026-10-29), hover 13–25 KiB,
 typing 17.8 KiB, idle 0.2 KiB. The layout bridge (encode, parse, prepare, decode) fell 88% on interaction and 55% on tab
-switches. Details: `RETAINED_SUBTREES.md`, `LAYOUT_COST.md`.
+switches. Details: `LAYOUT_COST.md`, and the October retention logs in `RETAINED_SUBTREES.md`'s history, which now
+describes the current model.
 
 ## Input event phases
 
@@ -84,7 +85,8 @@ fields. Polling reads and owned revision adapters have been removed. The older q
 signals invalidate their readers directly.
 
 Most of these are one idea at different sizes: a scope records what it reads, re-runs when one of those values changes,
-and updates the existing nodes. That idea is what the ADR adopts.
+and updates the existing nodes. That idea is what the ADR adopts, and it has since replaced every mechanism listed here,
+custom painters' cache keys included ([RETAINED_SUBTREES.md](RETAINED_SUBTREES.md)).
 
 ## Designing from scratch
 
@@ -117,9 +119,9 @@ Decided 2026-11-27, after every widget became a component and the self-updating 
 
 **A component is an immutable description, built in one call.** Every input is a `final` field set by its constructor,
 which callers call with [named arguments](../../../docs/design/NAMED_ARGUMENTS.md); no configuration is set afterwards.
-The class has identity, which `latestOf`, a kept body's newest description and the same-instance fast path use.
-`inputsEqual` compares the inputs: values by `==` (arrays element by element), the style by `Diff.mask`, event
-callbacks by presence (called through the newest description) and callbacks the body calls while building by identity.
+It is an `Equatable` struct, whose `equals` compares the inputs: values by `==` (arrays element by element), the style
+by `Diff.mask`, child views by `Child.same`, event callbacks by presence (called through the newest description,
+`BuildContext.latest` and `latestHandler`) and callbacks the body calls while building by identity.
 
 ```haxe
 new TextField(key: "name", placeholder: "Name", onChange: next -> name = next);
@@ -129,7 +131,7 @@ This is the call shape of the [end state below](#beyond-the-end-state-descriptio
 an `Equatable` struct and its constructor the memberwise initializer, with the same names in the same order: callers
 change once. A separate inputs struct (`new TextField(new TextFieldProps(...))`) was considered and left out: callers
 would change to it and back, and the struct would be deleted when the component becomes one; its only gain meanwhile is
-a synthesized `inputsEqual`.
+synthesized equality.
 
 The rules the whole UI follows:
 
@@ -137,14 +139,18 @@ The rules the whole UI follows:
   view writes one afterwards, itself included (the compiler rejects a final field written by its bare name outside the
   constructor). A change takes effect when the caller describes the view again.
 - **A value both a caller and a user change is adopted.** A control shows the user's last choice until the caller gives
-  a different value than the last time, which it then takes (`BuildContext.adopted`, `AdoptedValue`; TextField's
-  `adoptExternal` for text). A caller that keeps the value in a plain field and passes it back unchanged keeps the
-  user's edit, shown at once; one that resets it is followed; one with no callback just lets the user change it. Slider,
-  Select, ComboBox, RadioGroup, SearchField and SplitView work this way; Tabs has its explicit selection mode.
-- **Retained objects say so.** A few views are objects their owner keeps, with methods it calls: TreeView (`select`,
-  `scrollTo`), PropertyInspector (`setStyle`, `setLabelLayout`, section state) and BinaryControl's `checked`, which
-  activation writes on the mounted instance. They are the next step's work: descriptions as values replace them with
-  bindings and the view's own state.
+  a different value than the last time, which it then takes: its `Stateful.updateState` compares the given value with
+  the one it last saw (`TextEditorState.adoptExternal` for text). A caller that keeps the value in a plain field and passes it back
+  unchanged keeps the user's edit, shown at once; one that resets it is followed; one with no callback just lets the
+  user change it. Slider, Select, ComboBox, RadioGroup, SearchField and SplitView work this way; Tabs has its explicit
+  selection mode. The user's edit lives with the control's mount (ADR 0044): a control mounted again starts from the
+  caller's value, so a value that must outlive the mount is the caller's to keep.
+  Checkbox and Toggle are controlled: activation reports the opposite of `checked`, and they show it once the caller
+  keeps it in tracked state and describes them again.
+- **No retained widgets.** A widget is described again each build; what it keeps lives with its mount (ADR 0044). The
+  property inspector's drafts, errors and open sections are its mounts' state. A caller that needs to act on a
+  collection passes a controller, as it passes a `ScrollController` for the offset (`ListController`,
+  `TreeController`), and without one the collection keeps its own for as long as its mount.
 - **State:** local state in signals the component holds, shared models `Observable`, caller-owned values controlled
   (the caller passes the value and is told of changes).
 - **Every read is a dependency, interaction states included.** A component runs again exactly when something it read
@@ -152,8 +158,9 @@ The rules the whole UI follows:
 - **Styling.** A widget gives its style identity once, as a `StyleIdentity` struct, to one styled-node factory
   (`BuildContext.styled`), which reads only the states some rule selects for it and resolves the style from exactly
   those and the widget's authored states. A part of a control (a check box's indicator) resolves from the control's
-  states (`resolveStyled` with the control's ID, `applyStyled` with `statesOf`). Routing owns `RenderNode.states`; the widget
-  supplies only its authored states (disabled, selected, checked). Small values (`TextSelection`, `Insets`, `Color`,
+  states (`resolveStyled` with the control's ID, `applyStyled` with `statesOf`), recording those its own rules select on,
+  so it is built again when they change. Routing owns a widget's own `RenderNode.states`; the widget supplies only its
+  authored states (disabled, selected, checked). Small values (`TextSelection`, `Insets`, `Color`,
   `Rect`) are structs; `LayoutStyle` becomes one only if measurements allow.
 - **Roots.** A view's build returns a `ViewRoot`, which a caller can place and read (`walk` gives read-only `NodeInfo`)
   but not change; it adds to it only through `RootModifier`, and `RootModifier.modify` applies one to a view something
@@ -161,9 +168,10 @@ The rules the whole UI follows:
   Widgets that compose a text primitive into a node of their own use its `makeNode` factory.
 - **The render tree is output-only.** Scroll offsets, fades and animated transforms are layer properties (ADR 0002
   stage 7); independent nodes are placed after layout without another solve (stage 6); `willEditRetained` goes.
-- **One kind of view.** `View` is the one interface: a view writes its `body`, and naming a `scopeKey` (with
-  `inputsEqual`) makes it a component with a scope of its own; without one it is the cheap plain form, built in its
-  parent's scope. `View.build`, a default, mounts a component or builds a plain body. (Done: `ScopeView` is gone.)
+- **Views and components.** A plain `View` writes `build` and builds in its parent's scope; a `Component` writes its
+  `body` and declares its `kind`, and its default `build` mounts it in a scope of its own at the slot of its kind (ADR
+  0044, which replaced the single interface whose nullable scope key chose the form). Two of one kind side by side each
+  get a slot of their own from their caller (`Keyed`, `buildKeyed`); two placed at one slot in a build throw.
 - **The frame is a pipeline of typed stages:** input, settle state, run components, settle structure, compare, layout
   and its feedback, paint and composite, semantics. Reference and verify modes are options of the pipeline.
 - **Events are typed enums**, not strings.
@@ -194,27 +202,39 @@ It needs, in this order:
 
 ### Converting to value descriptions
 
-Only a struct or an enum implements an interface that extends `Equatable`, so `View` cannot become one without every
-component converting at once. The conversion is per component instead:
+Only a struct or an enum implements an interface that extends `Equatable`, so `Component` does not extend it, and the
+conversion is per component:
 
-- **`ValueView extends View, Equatable`.** A component converts by becoming a struct implementing it, with its inputs
-  as fields and its constructor the memberwise initializer. Its default `inputsEqual` is `previous == this` (equality
-  through an interface: same dynamic type and equal fields), so it writes no comparison.
+- **A struct implementing `Component` and `Equatable`.** A component converts by becoming one, with its inputs as fields
+  and its constructor the memberwise initializer. The framework compares two `Equatable` descriptions by value
+  (`BuildContext.sameInputs`: same dynamic type and equal fields), so it writes no comparison.
 - **Fields, by kind.** A style is a `LayoutStyle` (a value); an event callback a `Null<Handler<F>>` (presence); a child
   a `Child`; a list of children an `Array<Child>` (element by element); anything else its type's equality.
-- **`Child`, a struct around a `View`.** Two are equal when both views are `ValueView`s and equal, or when they are the
-  same view: a class component still compares by identity, so a description holding one keeps its body only when the
-  child is the same instance, as today. As components convert, more children compare by value and more bodies keep.
+- **`Child`, a struct around a `View`.** Two are equal when both views are `Equatable` and equal, or when they are the
+  same view: a plain view class still compares by identity, so a description holding one keeps its body only when the
+  child is the same instance.
 - **Order.** Leaves first (`Text`, `Icon`, `Spacer`, `Divider`, `Button`), then the containers that hold them (`Row`,
   `Column`, `Padding`, `Stack`), so each conversion makes the next one's children comparable.
+- **A struct view has no identity.** It boxes anew each time it becomes a `View`, so `==` on two `View`s is false for
+  the same description passed twice. Code comparing views compares them with `Child.same`, as every `equals` that
+  holds a view does.
+- **Mounting from the view given.** `BuildContext.build` mounts a component from the view it is given, so no default
+  `build` copies a struct out of its box and boxes it again; a placement of a component's own is its caller's
+  (`Keyed`). The compiler builds a struct holding structs in place, so one held in a local before it is built is not
+  copied besides its box. A struct component then costs one box where the class cost one instance (measured on
+  `Button` with the showcase soak's allocation census).
 
 **Measured before and after each batch**, on the showcase's pages and the UI framework suite: the share of scope
 bodies kept on a parent rerun (the retention rate this is for), allocations per frame (a struct boxes when it becomes
 a `View`, as a class description allocates today), and frame time. A batch lands when retention rises and the other
 two do not regress.
 
-Until then each component writes `inputsEqual` by the rules above; a shared base class for its few common terms was
-considered and left out. The conversion changes no caller, since the constructor becomes the memberwise initializer.
+Done (ADR 0044 step 5): every component that compared its inputs is an `Equatable` struct with a written `equals`
+that compares what its `inputsEqual` did, and `inputsEqual` is gone. A description that is not `Equatable` is never
+equal to another, so its body runs whenever its parent's does: the few class components left (`ScrollView`,
+`TextInput`, `PlotView` among them) never compared their inputs, and converting them is where retention grows next.
+State a description kept (the dock's drag, `Tabs`' shown key) moved to the mount's state; `Checkbox` and `Toggle` are
+abstracts over `BinaryControl`, as a struct has no subclasses.
 
 ## Next steps
 
@@ -225,6 +245,7 @@ considered and left out. The conversion changes no caller, since the constructor
    [NAMED_ARGUMENTS.md](../../../docs/design/NAMED_ARGUMENTS.md)). Then every component an immutable description with a
    named-argument constructor (done, 2026-11-28: no view class has a writable input left).
 3. The `willEditRetained` survey, then ADR 0002 stages 6 and 7.
-4. The `View`/`ScopeView` merge (done: one `View`, components by `scopeKey`) and the frame pipeline.
-5. Descriptions as values ([above](#beyond-the-end-state-descriptions-as-values)), which replaces generating parts of
-   `inputsEqual`.
+4. The `View`/`ScopeView` merge (done, and split again by ADR 0044 into plain `View` and `Component`) and the frame
+   pipeline (the frame's root is a component, so every frame builds one way).
+5. Descriptions as values ([above](#beyond-the-end-state-descriptions-as-values)) (done but for the class components
+   that never compared their inputs).

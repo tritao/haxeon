@@ -1,5 +1,5 @@
+import haxeon.ui.core.NodeId;
 import haxeon.ui.core.RenderNode;
-import haxeon.ui.core.WidgetId;
 import nativekit.ffi.NativeKitTypes.NativeCursorShape;
 
 private class CursorShapeProbe {
@@ -28,7 +28,7 @@ private class CursorShapeProbe {
 			NativeCursorShape.NotAllowed,
 			NativeCursorShape.NeswResize
 		];
-		var node = new RenderNode(new WidgetId(1));
+		var node = new RenderNode(new NodeId(1));
 		if (node.cursor != null || node.windowDecorationCursor != null) return 1;
 		for (index in 0...shapes.length) {
 			var shape = shapes[index];

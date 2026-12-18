@@ -1,7 +1,7 @@
-# Realtime Haxe standard library
+# Haxeon standard library
 
-This directory contains the source-level standard library compiled by
-realtime-haxe. Sources under `haxe/` are selectively adapted from the Haxe
+This directory contains Haxeon's source-level standard library.
+Sources under `haxe/` are selectively adapted from the Haxe
 4.3.7 standard library rather than copied wholesale: the compiler currently
 uses a deliberately smaller language and runtime ABI than the official Haxe
 HashLink target.
@@ -19,7 +19,9 @@ The portable part of the standard library, which the compiler's own stock Haxe b
 `lib/portable` and is registered beside this directory: `portable.io`, and `portable.toml` (TOML 1.0 documents, read into the values
 `haxe.Json.parse` gives and written back).
 
-Register this directory with `Compiler.addSourceRoot("stdlib")`. Modules are
+When embedding the compiler, pass this directory to its constructor
+(`new Compiler("stdlib")` from the checkout root). It registers the standard
+and portable libraries; use `addSourceRoot` for application sources. Modules are
 then discovered from their imports and type references, loaded only when they
 enter the reachable dependency graph, and retained in the compiler's module
 cache. Explicitly supplied modules take precedence over files in source roots.
@@ -50,10 +52,10 @@ the frames calling them. `CallStack.toString` and `Exception.details()` print th
 `Next`). Frame names are Haxeon's: a static method is `Class.method` (Haxe's `$Class.method`), a lambda keeps its
 `$lambda:` name, and a function the inliner spliced into its caller has no frame of its own. On Wasm stacks are empty.
 
-`EReg` accepts both `new EReg(pattern, options)` and Haxe regex-literal syntax.
-The current deterministic subset treats patterns literally and supports `i`
-and `g`, match inspection, replacement, and splitting. Character classes,
-captures, anchors, and other advanced operators remain future work.
+`EReg` and `~/pattern/options` use [`std.regex.Regex`](../docs/reference/TEXT.md#regular-expressions).
+The engine supports character classes, captures and anchors, but rejects backreferences and
+lookaround. For a pattern supplied at runtime, `Regex.compile(pattern)` returns a
+`Result<Regex, RegexError>` instead of throwing as `new EReg(pattern, options)` does.
 
 Core `List<T>` values use the Array runtime representation. The compatibility
 surface includes construction with inferred or explicit element types, `add`,

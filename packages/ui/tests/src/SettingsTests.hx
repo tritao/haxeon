@@ -5,7 +5,6 @@ import haxeon.ui.core.UiKey;
 import haxeon.ui.core.UiEvent;
 import haxeon.ui.properties.PropertyBinding;
 import haxeon.ui.properties.PropertyDescriptor;
-import haxeon.ui.properties.PropertyInspector;
 import haxeon.ui.properties.PropertyValue;
 import haxeon.ui.settings.SettingDefinition;
 import haxeon.ui.settings.SettingsCatalog;
@@ -33,27 +32,25 @@ class SettingsTests {
 		explicit.preserveExplicitDefault = true;
 		registry.define("editor/indentation/width", PropertyType.Int, PropertyValue.Int(4), explicit);
 		var store = new SettingsStore(registry);
-		var panel = new SettingsPanel("improvements", store);
+		var panel = new SettingsPanel(store);
 		panel.select("editor/fonts");
-		var reopened = new SettingsPanel("improvements", store);
+		var reopened = new SettingsPanel(store);
 		check(reopened.selectedCategory == "editor/fonts", "reopening restores the selected category");
 		panel.setFilter("whole scale");
-		var help:PropertyInspector = cast panel.currentInspector();
-		var descriptor = help.descriptors[0];
+		var descriptor = descriptorsOf(panel)[0];
 		check(descriptor.description == options.tooltip && descriptor.restartRequired,
 			"help and restart metadata reach the row");
 		panel.setFilter("i");
-		var results:PropertyInspector = cast panel.currentInspector();
-		check(results.descriptors.length == 3, "search combines results across categories");
+		check(descriptorsOf(panel).length == 3, "search combines results across categories");
 		panel.setFilter("");
 		panel.setModifiedOnly(true);
-		check(panel.currentInspector() == null, "modified filter starts empty");
+		check(panel.currentSections() == null, "modified filter starts empty");
 		store.set("editor/indentation/width", PropertyValue.Int(4));
-		var modified:PropertyInspector = cast panel.currentInspector();
-		check(modified != null && modified.descriptors.length == 1, "explicit default override counts as modified");
-		var reset = modified.descriptors[0].reset;
+		var modified = descriptorsOf(panel);
+		check(modified.length == 1, "explicit default override counts as modified");
+		var reset = modified[0].reset;
 		if (reset != null) reset();
-		check(store.isDefault("editor/indentation/width") && panel.currentInspector() == null,
+		check(store.isDefault("editor/indentation/width") && panel.currentSections() == null,
 			"reset removes override and updates filtered results");
 	}
 
@@ -68,7 +65,7 @@ class SettingsTests {
 		registry.define("editor/fonts/fallback", PropertyType.Text, PropertyValue.Text(""), advanced);
 		registry.define("terminal/fonts/size", PropertyType.Int, PropertyValue.Int(15));
 		var store = new SettingsStore(registry);
-		var panel = new SettingsPanel("discovery", store);
+		var panel = new SettingsPanel(store);
 		check(panel.categoryCount("editor/fonts") == 2, "category counts hide advanced settings");
 		panel.setFilter("fonts");
 		check(panel.categoryCount("editor/fonts") == 3 && panel.categoryCount("terminal/fonts") == 1,
@@ -80,8 +77,7 @@ class SettingsTests {
 		check(store.restartChanges().length == 1, "restart summary detects changes from startup");
 		panel.setFilter("no matching setting");
 		panel.showRestartChanges();
-		var changed:PropertyInspector = cast panel.currentInspector();
-		check(panel.restartOnly && panel.filter == "" && !panel.modifiedOnly && changed.descriptors.length == 1,
+		check(panel.restartOnly && panel.filter == "" && !panel.modifiedOnly && descriptorsOf(panel).length == 1,
 			"restart action clears restrictive filters and reveals only pending changes");
 		var replacement = new SettingsStore(registry);
 		replacement.set("editor/fonts/path", PropertyValue.Text("changed.ttf"));
@@ -89,7 +85,7 @@ class SettingsTests {
 		check(replacement.restartChanges().length == 1, "reloading preserves the running restart baseline");
 		store.reset("editor/fonts/path");
 		check(store.restartChanges().length == 0, "reverting to the startup value clears the summary");
-		check(panel.currentInspector() == null, "reverting the last restart change empties the filtered view");
+		check(panel.currentSections() == null, "reverting the last restart change empties the filtered view");
 		panel.showAllSettings();
 		check(!panel.restartOnly && panel.categoryCount("editor/fonts") == 3, "show all restores ordinary categories");
 		var file = DIRECTORY + "/restart-summary.json";
@@ -100,10 +96,9 @@ class SettingsTests {
 		check(restarted.restartChanges().length == 0, "saved startup overrides do not request another restart");
 		restarted.reset("editor/fonts/path");
 		check(restarted.restartChanges().length == 1, "resetting a startup override to default requires a restart");
-		var resetPanel = new SettingsPanel("reset-restart", restarted);
+		var resetPanel = new SettingsPanel(restarted);
 		resetPanel.showRestartChanges();
-		var resetInspector:PropertyInspector = cast resetPanel.currentInspector();
-		check(restarted.isDefault("editor/fonts/path") && resetInspector.descriptors.length == 1,
+		check(restarted.isDefault("editor/fonts/path") && descriptorsOf(resetPanel).length == 1,
 			"restart filter includes resets to defaults that modified-only would hide");
 		FileSystem.deleteFile(file);
 		var ranges = haxeon.ui.widgets.text.HighlightedText.matches("😀 Font FONT", "font font on");
@@ -121,7 +116,7 @@ class SettingsTests {
 		var thrown = false;
 		try {
 			work();
-		} catch (_:Dynamic) {
+		} catch (_:Exception) {
 			thrown = true;
 		}
 		check(thrown, message);
@@ -481,14 +476,14 @@ class SettingsTests {
 			default: false;
 		};
 
-	/** The dialog's state: selection follows the filter, and the inspector is kept while nothing changes. */
+	/** The dialog's state: selection follows the filter, and the inspector's sections are kept while nothing changes. */
 	public static function checkPanel():Void {
 		var changes = 0;
-		var panel = new SettingsPanel("settings", new SettingsStore(catalogRegistry()), () -> changes++);
+		var panel = new SettingsPanel(new SettingsStore(catalogRegistry()), () -> changes++);
 		check(panel.selectedCategory == "interface/editor", "the first category starts selected");
-		var inspector = shown(panel);
-		check(inspector != null && inspector == panel.currentInspector(), "the inspector is kept between frames");
-		check(inspector.sections.length == 4, "the inspector shows the category's sections");
+		var sections = shown(panel);
+		check(sections == panel.currentSections(), "the sections are kept between frames");
+		check(sections.length == 4, "the inspector shows the category's sections");
 
 		panel.select("interface/theme");
 		check(panel.selectedCategory == "interface/theme" && changes > 0, "selecting a category reports a change");
@@ -500,25 +495,30 @@ class SettingsTests {
 		panel.setFilter("font");
 		check(panel.categories().join(",") == "interface/editor", "the filter narrows the tree");
 		check(panel.selectedCategory == "interface/editor", "a selection the filter hides moves to the first match");
-		check(panel.currentInspector() != inspector, "a new filter builds a new inspector");
-		check(shown(panel).sections[0].descriptors.length == 2, "and it shows the matches");
+		check(panel.currentSections() != sections, "a new filter makes new sections");
+		check(shown(panel)[0].descriptors.length == 2, "and it shows the matches");
 
 		panel.setFilter("nothing matches this");
-		check(panel.selectedCategory == null && panel.currentInspector() == null, "no match, nothing selected");
+		check(panel.selectedCategory == null && panel.currentSections() == null, "no match, nothing selected");
 		panel.setFilter("");
 		check(panel.selectedCategory == "interface/editor", "clearing the filter selects again");
 
-		var before = panel.currentInspector();
+		var before = panel.currentSections();
 		panel.setShowAdvanced(true);
-		check(panel.showAdvanced && panel.currentInspector() != before, "the Advanced switch rebuilds the inspector");
-		check(shown(panel).sections[1].descriptors.length == 2, "and shows advanced settings");
+		check(panel.showAdvanced && panel.currentSections() != before, "the Advanced switch makes new sections");
+		check(shown(panel)[1].descriptors.length == 2, "and shows advanced settings");
 	}
 
-	static function shown(panel:SettingsPanel):PropertyInspector {
-		var inspector:Null<PropertyInspector> = panel.currentInspector();
-		if (inspector == null)
-			throw "the panel shows no inspector";
-		return inspector;
+	static function shown(panel:SettingsPanel):Array<PropertyInspectorSection> {
+		var sections = panel.currentSections();
+		if (sections == null)
+			throw new Exception("the panel shows no inspector");
+		return sections;
+	}
+
+	static function descriptorsOf(panel:SettingsPanel):Array<PropertyDescriptor> {
+		var sections = panel.currentSections();
+		return sections == null ? [] : [for (section in sections) for (descriptor in section.descriptors) descriptor];
 	}
 
 	public static function checkShortcutNames():Void {
@@ -629,8 +629,7 @@ class SettingsTests {
 	public static function checkShortcutsPanel():Void {
 		var log:Array<String> = [];
 		var changes = 0;
-		var panel = new ShortcutsPanel("shortcuts",
-			new ShortcutBindings(sampleCommands(log), new SettingsStore(sampleRegistry())),
+		var panel = new ShortcutsPanel(new ShortcutBindings(sampleCommands(log), new SettingsStore(sampleRegistry())),
 			() -> changes++);
 		var groups = panel.groups();
 		check([for (group in groups) group.name].join(",") == "editor,scene,viewport",

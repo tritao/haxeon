@@ -122,7 +122,7 @@ class EventPump {
 			var polled:Event;
 			try {
 				polled = NativeKit.nk_poll_event_checked(lookaheadBuffer);
-			} catch (error:Dynamic) {
+			} catch (error:Exception) {
 				activeEvent.release();
 				throw error;
 			}
@@ -137,7 +137,7 @@ class EventPump {
 			var latest:Delivery;
 			try {
 				latest = activeEvent.take();
-			} catch (error:Dynamic) {
+			} catch (error:Exception) {
 				lookaheadEvent.release();
 				throw error;
 			}
@@ -313,10 +313,10 @@ class EventPump {
 		if (value == null)
 			return;
 		var snapshot = listeners;
-		var failure:Dynamic = null;
+		var failure:Null<Exception> = null;
 		try {
 			requests.handle(value);
-		} catch (error:Dynamic) {
+		} catch (error:Exception) {
 			failure = error;
 		}
 		var source = switch value {
@@ -338,7 +338,7 @@ class EventPump {
 					try {
 						if (route.listener(value) && keyEvent)
 							break;
-					} catch (error:Dynamic) {
+					} catch (error:Exception) {
 						if (failure == null)
 							failure = error;
 					}
@@ -348,7 +348,7 @@ class EventPump {
 		for (listener in snapshot) {
 			try {
 				listener(value);
-			} catch (error:Dynamic) {
+			} catch (error:Exception) {
 				if (failure == null)
 					failure = error;
 			}

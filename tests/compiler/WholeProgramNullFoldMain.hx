@@ -4,7 +4,9 @@ import compiler.ir.IrBuilder;
 import compiler.ir.IrFunction;
 import compiler.ir.IrOpcode;
 import compiler.ir.IrPassScratch;
-import compiler.ir.analysis.IrReachability.IrBodyEdges;
+import compiler.ir.IrTypeIds;
+import compiler.ir.analysis.IrEdges;
+import compiler.ir.analysis.IrEdges.IrEdgeKind;
 import compiler.ir.codec.IrFunctionStateEquality;
 import compiler.ir.passes.cleanup.IrWholeProgramNullFold;
 import compiler.ir.reuse.IrStageMemos;
@@ -61,27 +63,24 @@ class WholeProgramNullFoldMain {
 		b.methodCall(receiver, "handle", [], I32);
 		b.returnValue(b.call("after", [], I32));
 		var fn = b.finish("caller", I32, Ordinary);
-		var full = IrBodyEdges.of(fn);
-		var dispatch = IrBodyEdges.forDispatchWalk(fn.encodedBody());
-		var at = 0, mentioned = false;
-		for (_ in 0...full.count) {
-			if (full.kindAt(at) == IrBodyEdges.MENTION)
-				mentioned = true;
-			at = full.next(at);
-		}
-		if (!mentioned || dispatch.count != 3)
-			throw "invalid dispatch edge count or missing mention";
-		var first = 0, second = dispatch.next(first), third = dispatch.next(second);
-		if (dispatch.kindAt(first) != IrBodyEdges.CALL || dispatch.kindAt(second) != IrBodyEdges.CLASS_DISPATCH
-			|| dispatch.kindAt(third) != IrBodyEdges.CALL)
+		var module = IrEdges.ofModule(fn), dispatch = IrEdges.ofDispatch(fn.encodedBody());
+		if (!module.gives(IrEdges.edge(Value, IrTypeIds.id(I32))))
+			throw "a module's walk must see the types of values";
+		var kinds = [for (index in 0...dispatch.length) IrEdges.kindOf(dispatch.at(index))];
+		if (kinds.length != 3 || kinds[0] != Call || kinds[1] != ClassSite || kinds[2] != Call)
 			throw "invalid dispatch edge sequence";
-		if (dispatch.detailAt(first) != null || dispatch.detailAt(third) != null)
-			throw "call unexpectedly has a detail";
-		switch dispatch.detailAt(second) {
-			case Obj(sym) if (sym.name() == "handle"):
-			default: throw "missing dispatch method between ordinary calls";
-		}
-		if (!IrBodyEdges.same(full, IrBodyEdges.of(fn)))
+		if (IrEdges.siteType(dispatch.at(1)) != "Owner" || IrEdges.siteMethod(dispatch.at(1)) != "handle")
+			throw "missing dispatch method between ordinary calls";
+		// An iterator over structures reads through the element reader, which no call of the function names.
+		var iterating = new IrBuilder(),
+			iterator = iterating.iteratorNew(iterating.argument("items",
+				Array(Structure(compiler.core.Symbol.SymbolTable.intern("Named")))));
+		iterating.iteratorNext(iterator, Structure(compiler.core.Symbol.SymbolTable.intern("Named")));
+		iterating.returnValue(iterating.constVoid());
+		var reader = IrEdges.edge(Use, compiler.ir.IrSymbol.of("__array_get_any").id);
+		if (!IrEdges.ofDispatch(iterating.finish("iterating", Void, Ordinary).encodedBody()).gives(reader))
+			throw "an iterator over structures must use the element reader";
+		if (!IrEdges.same(module, IrEdges.ofModule(fn)))
 			throw "unstable full edge summary";
 	}
 

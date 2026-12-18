@@ -1,7 +1,6 @@
 package haxeon.ui.widgets.text;
 
 import haxeon.ui.LayoutAxis;
-import haxeon.ui.LayoutNode;
 import haxeon.ui.LayoutStyle;
 import haxeon.ui.TextStyle;
 import haxeon.ui.core.BuildContext;
@@ -13,11 +12,11 @@ import haxeon.ui.core.ViewRoot;
 
 /**
  * Fits a single-line label with an ellipsis, preserving both ends by default or only the prefix. Layout cuts the text at
- * the width it gives the label (`LayoutNode.truncation`); its accessible label stays the whole text.
+ * the width it gives the label (`RenderNode.truncation`); its accessible label stays the whole text.
  */
 class MiddleEllipsisText implements View {
-	/** Identifies the label among its siblings. */
-	public final key:String;
+	static final SlotKey = new haxeon.ui.core.Key("middle-ellipsis-text");
+
 
 	/** The full text. */
 	public final value:String;
@@ -34,8 +33,7 @@ class MiddleEllipsisText implements View {
 	var node:Null<RenderNode> = null;
 
 	/** A single line showing `value`, shortened with an ellipsis when it does not fit. */
-	public function new(key:String, value:String, middle:Bool = true, ?textStyle:TextStyleOverride) {
-		this.key = key;
+	public function new(value:String, middle:Bool = true, ?textStyle:TextStyleOverride) {
 		this.value = value;
 		this.middle = middle;
 		this.textStyle = textStyle;
@@ -47,11 +45,11 @@ class MiddleEllipsisText implements View {
 		return resolved != null && resolved.shownText != null;
 	}
 
-	public function body(context:BuildContext):ViewRoot return makeNode(context);
+	public function build(context:BuildContext):ViewRoot return makeNode(context);
 
 	/** The text node itself, for a widget that shows it as its own text, as an unfocused text field does. */
 	public function makeNode(context:BuildContext):RenderNode {
-		return context.withScope(new Key(key), () -> {
+		return context.withSlot(SlotKey, () -> {
 			var style = new LayoutStyle {width = LayoutAxis.grow(), clipHorizontal = true};
 			var labelOverride = TextStyleOverride.combine(textStyle, TextStyleOverride.paragraph(TextWrap.None));
 			var built = new Text(value, style, null, labelOverride).makeNode(context);

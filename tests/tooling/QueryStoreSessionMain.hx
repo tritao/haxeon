@@ -31,8 +31,11 @@ class QueryStoreSessionMain {
 				arguments.push("--define=" + define);
 			var request = CompilerArguments.parse(arguments.concat([main]));
 			if (stored != false && readOnly) {
-				request = Reflect.copy(request);
-				Reflect.setField(request, "queryStore", QueryStoreMode.Read(stores));
+				var copy = Reflect.copy(request);
+				if (copy != null) {
+					request = copy;
+					Reflect.setField(request, "queryStore", QueryStoreMode.Read(stores));
+				}
 			}
 			var result = CompilerDriver.compile(request, _ -> {}, session);
 			// What the one-shot compiler does once a build is answered; the compile server defers it to a pause.

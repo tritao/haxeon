@@ -1,10 +1,9 @@
 package haxeon.ui.core;
 
-import haxeon.ui.LayoutNode;
 import haxeon.ui.core.RenderNode;
 import haxeon.ui.style.ComputedStyle;
 
-/** Internal dependency owner for BoundText: the text of one live text node. */
+/** Internal dependency owner for LiveText: the text of one live text node. */
 internal class LiveTextBinding extends NodeBinding {
 	var read:Void->String;
 	var node:Null<LiveTextNode>;
@@ -16,7 +15,7 @@ internal class LiveTextBinding extends NodeBinding {
 	public function new(@:escaping read:Void->String, context:BuildContext) {
 		super(context);
 		this.read = read;
-		try evaluate(false) catch (error:Dynamic) {
+		try evaluate(false) catch (error:Exception) {
 			disposed = true;
 			clearDependencies();
 			throw error;
@@ -49,10 +48,10 @@ internal class LiveTextBinding extends NodeBinding {
 		var previousNode = node, previousRead = read;
 		node = null;
 		read = next;
-		try evaluate(false) catch (error:Dynamic) {
+		try evaluate(false) catch (error:Exception) {
 			node = previousNode;
 			read = previousRead;
-			try evaluate(false) catch (_:Dynamic) {}
+			try evaluate(false) catch (_:Exception) {}
 			throw error;
 		}
 	}
@@ -80,7 +79,7 @@ internal class LiveTextNode extends RenderNode {
 	var submittedText:String;
 	var announcedText:String;
 
-	public function new(id:WidgetId, style:haxeon.ui.NodeStyle, value:String) {
+	public function new(id:NodeId, style:haxeon.ui.NodeStyle, value:String) {
 		super(id, LayoutVisualKind.Text);
 		submittedText = value;
 		announcedText = value;
@@ -109,7 +108,6 @@ internal class LiveTextNode extends RenderNode {
 			if (contentRevision == beforeContent) contentRevision++;
 			if (paintRevision == beforePaint) paintRevision++;
 			if (geometryRevision == beforeGeometry) geometryRevision++;
-			paintKeyResolved = false;
 			invalidationFlags |= UiDirtyFlag.NeedsTextLayout | UiDirtyFlag.NeedsLayout | UiDirtyFlag.NeedsPaint
 				| UiDirtyFlag.NeedsSemantics;
 		}

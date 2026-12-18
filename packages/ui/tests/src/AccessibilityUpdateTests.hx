@@ -1,29 +1,36 @@
+import haxeon.ui.style.StyleType;
+import haxeon.gpu.SurfaceOptions as GpuSurfaceOptions;
 import haxeon.platform.Runtime;
+import haxeon.platform.WindowOptions;
 import haxeon.ui.FontCollection;
 import haxeon.ui.LayoutAxis;
 import haxeon.ui.LayoutFrame;
-import haxeon.ui.LayoutNode;
+import haxeon.ui.core.RenderNode;
 import haxeon.ui.LayoutStyle;
 import haxeon.ui.Transform2D;
 import haxeon.ui.core.BuildContext;
-import haxeon.ui.core.RenderNode;
 import haxeon.ui.core.UiContext;
 import haxeon.ui.core.UiEvent.UiEventKind;
 import haxeon.ui.core.UiKey;
+import haxeon.ui.core.Component;
 import haxeon.ui.core.View;
 import haxeon.ui.core.ViewRoot;
+import haxeon.ui.semantics.AccessibilityBridge.AccessibilitySnapshotNode;
+import haxeon.ui.semantics.AccessibilityProjection;
 import haxeon.ui.semantics.Semantics;
 import haxeon.ui.semantics.Semantics.AccessibilityRole;
 import haxeon.ui.widgets.scroll.ScrollController;
 import haxeon.ui.widgets.scroll.ScrollView;
 import haxeon.ui.widgets.scroll.ScrollView.ScrollAxis;
+import nativekit.ffi.NativeKitConstants;
+import nativekit.ffi.NativeKitTypes;
 import std.reactive.Signal;
 
 /** Rows taller together than the viewport scrolling them. */
 class Rows implements View {
 	public function new() {}
 
-	public function body(context:BuildContext):ViewRoot {
+	public function build(context:BuildContext):ViewRoot {
 		var column = AccessibilityUpdateTests.node(context, "rows", 180, 0, AccessibilityRole.List, "Rows");
 		for (index in 0...12) column.add(AccessibilityUpdateTests.item(context, "row " + index));
 		// A row under a transform has surface-local bounds, which a scroll above it moves.
@@ -44,9 +51,24 @@ class CountedRows implements View {
 		this.count = count;
 	}
 
-	public function body(context:BuildContext):ViewRoot {
+	public function build(context:BuildContext):ViewRoot {
 		var column = AccessibilityUpdateTests.node(context, "counted", 180, 0, AccessibilityRole.List, "Counted");
 		for (index in 0...count.value) column.add(AccessibilityUpdateTests.item(context, "counted " + index));
+		return column;
+	}
+}
+
+/** As many rows as `count` holds, in a column without semantics: a scroll projects it as a group of its own. */
+class PlainRows implements View {
+	final count:Signal<Int>;
+
+	public function new(count:Signal<Int>) {
+		this.count = count;
+	}
+
+	public function build(context:BuildContext):ViewRoot {
+		var column = AccessibilityUpdateTests.node(context, "plain", 180, 0, null, null);
+		for (index in 0...count.value) column.add(AccessibilityUpdateTests.item(context, "plain " + index));
 		return column;
 	}
 }
@@ -60,12 +82,13 @@ class Scene implements View {
 	public final shown = new Signal<Bool>(true);
 	public final scaled = new Signal<Bool>(false);
 	public final modal = new Signal<Bool>(false);
-	public final scroller = new ScrollController();
+	public final scroller:ScrollController = new ScrollController();
 	public final counted = new Signal<Int>(12);
+	public final plain = new Signal<Int>(3);
 
 	public function new() {}
 
-	public function body(context:BuildContext):ViewRoot {
+	public function build(context:BuildContext):ViewRoot {
 		var root = AccessibilityUpdateTests.node(context, "root", 600, 0, null, null);
 		// A fixed height, so an item coming at the end moves nothing else.
 		var first = AccessibilityUpdateTests.node(context, "first", 200, 240, AccessibilityRole.List, "First");
@@ -88,11 +111,16 @@ class Scene implements View {
 		scaledBox.add(AccessibilityUpdateTests.item(context, "inside a transform"));
 		root.add(scaledBox);
 		var viewport = AccessibilityUpdateTests.columnStyle(200, 60);
-		root.add(new ScrollView("scroll", new Rows(), viewport, ScrollAxis.Vertical, scroller, null,
-			false).build(context));
+		root.add(context.buildKeyed(new haxeon.ui.core.Key("scroll"),
+			new ScrollView(new Rows(), viewport, ScrollAxis.Vertical, scroller, null,
+			false)));
 		// Its scrollbar's placer hides the bar when there is nothing left to scroll.
-		root.add(new ScrollView("bars", new CountedRows(counted), AccessibilityUpdateTests.columnStyle(200, 60),
-			ScrollAxis.Vertical).build(context));
+		root.add(context.buildKeyed(new haxeon.ui.core.Key("bars"),
+			new ScrollView(new CountedRows(counted), AccessibilityUpdateTests.columnStyle(200, 60),
+			ScrollAxis.Vertical)));
+		root.add(context.buildKeyed(new haxeon.ui.core.Key("plain-scroll"),
+			new ScrollView(new PlainRows(plain), AccessibilityUpdateTests.columnStyle(200, 60),
+			ScrollAxis.Vertical)));
 		if (modal.value) {
 			var dialog = AccessibilityUpdateTests.node(context, "dialog", 200, 0, AccessibilityRole.Dialog, "Dialog");
 			dialog.focusTrap = true;
@@ -106,7 +134,9 @@ class Scene implements View {
 }
 
 /** A live-region component that patches independently so `patchOnly` reaches `canDefer`. */
-class LiveRegion implements View {
+struct LiveRegion implements Component implements Equatable {
+	public static final Kind = new StyleType("live-region");
+
 	final key:String;
 	final role:AccessibilityRole;
 	final label:Signal<String>;
@@ -117,11 +147,11 @@ class LiveRegion implements View {
 		this.label = label;
 	}
 
-	public function scopeKey():Null<String> return key;
+	public function kind():StyleType
+		return Kind;
 
-	public function inputsEqual(previous:View):Bool {
-		if (!(previous is LiveRegion)) return false;
-		var other:LiveRegion = cast previous;
+	/** Whether `other` describes the same LiveRegion. */
+	public function equals(other:LiveRegion):Bool {
 		return key == other.key && role == other.role && label == other.label;
 	}
 
@@ -134,16 +164,24 @@ class LiveRegion implements View {
 }
 
 /** A scene with a scroll view, a focusable control, and Status/Alert live regions for coalescing checks. */
-class CoalesceScene implements View {
-	public final scroller = new ScrollController();
-	public final status = new Signal<String>("Ready");
-	public final alert = new Signal<String>("None");
+struct CoalesceScene implements Component implements Equatable {
+	public static final Kind = new StyleType("coalesce-scene");
 
-	public function new() {}
+	public final scroller:ScrollController;
+	public final status:Signal<String>;
+	public final alert:Signal<String>;
 
-	public function scopeKey():Null<String> return "coalesce-scene";
+	public function new() {
+		scroller = new ScrollController();
+		status = new Signal<String>("Ready");
+		alert = new Signal<String>("None");
+	}
 
-	public function inputsEqual(previous:View):Bool return previous == this;
+	public function kind():StyleType
+		return Kind;
+
+	public function equals(other:CoalesceScene):Bool
+		return scroller == other.scroller && status == other.status && alert == other.alert;
 
 	public function body(context:BuildContext):ViewRoot {
 		var root = context.createNode(context.rootId("coalesce-root"), LayoutVisualKind.Box,
@@ -152,11 +190,14 @@ class CoalesceScene implements View {
 			"Action");
 		button.focusable = true;
 		root.add(button);
-		root.add(new LiveRegion("status-region", AccessibilityRole.Status, status).build(context));
-		root.add(new LiveRegion("alert-region", AccessibilityRole.Alert, alert).build(context));
+		root.add(context.buildKeyed(new haxeon.ui.core.Key("status-region"),
+			new LiveRegion("status-region", AccessibilityRole.Status, status)));
+		root.add(context.buildKeyed(new haxeon.ui.core.Key("alert-region"),
+			new LiveRegion("alert-region", AccessibilityRole.Alert, alert)));
 		var viewport = AccessibilityUpdateTests.columnStyle(200, 60);
-		root.add(new ScrollView("coalesce-scroll", new Rows(), viewport, ScrollAxis.Vertical, scroller, null,
-			false).build(context));
+		root.add(context.buildKeyed(new haxeon.ui.core.Key("coalesce-scroll"),
+			new ScrollView(new Rows(), viewport, ScrollAxis.Vertical, scroller, null,
+			false)));
 		return root;
 	}
 }
@@ -221,7 +262,7 @@ class AccessibilityUpdateTests {
 			change();
 			try {
 				ui.submit(scene, frame);
-			} catch (error:Dynamic) {
+			} catch (error:Exception) {
 				throw name + ": " + error;
 			}
 		}
@@ -246,6 +287,9 @@ class AccessibilityUpdateTests {
 		step("no transform", () -> scene.scaled.value = false);
 		step("a scrollbar hidden by its placer", () -> scene.counted.value = 1);
 		step("that scrollbar shown again", () -> scene.counted.value = 12);
+		// A search that matches nothing empties a scroll's content, a column without semantics.
+		step("a scroll's plain content emptied", () -> scene.plain.value = 0);
+		step("that content filled again", () -> scene.plain.value = 3);
 		step("a dialog trapping focus", () -> scene.modal.value = true);
 		step("the dialog closed", () -> scene.modal.value = false);
 		step("settled", () -> {});
@@ -308,7 +352,7 @@ class AccessibilityUpdateTests {
 		ui.flushDeferredAccessibility(settledFlushAt);
 		check(ui.nextAccessibilityFlushAt() < 0.0, "flush at deadline should clear deferred state");
 		var projection = @:privateAccess ui.submitted.accessibility;
-		if (projection == null) throw "expected accessibility projection";
+		if (projection == null) throw new Exception("expected accessibility projection");
 		check(projection.changedCount() == 2,
 			"settled scroll flush should update content and transformed row, got " + projection.changedCount());
 		var diff = projection.differenceFromFull();
@@ -351,6 +395,279 @@ class AccessibilityUpdateTests {
 		fonts.dispose();
 		trace("scroll accessibility coalescing: all checks passed");
 	}
+
+	/**
+	 * Collapsing a split pane reparents the surviving keyed panel out of the removed split container while its
+	 * intermediate child stays unchanged relative to the panel and a deeper grandchild changes. NativeKit removes the
+	 * split container's old subtree first, so the moved panel's entire surviving subtree must be re-sent.
+	 */
+	public static function checkSplitCollapseReparentDelta():Void {
+		scoped var runtime = Runtime.start();
+		var windowOptions = new WindowOptions(640, 480) {title = "Accessibility Delta Test",
+			flags = WindowFlags.Hidden};
+		var window = runtime.createWindow(windowOptions);
+		var surface = window.createSurface(GpuSurfaceOptions.forGpu(640, 480, SurfaceFlags.Hidden));
+		var fonts = FontCollection.create();
+		defer fonts.dispose();
+		fonts.addDefaultFonts();
+		var ui = new UiContext(null, fonts);
+		defer ui.dispose();
+		@:privateAccess ui.submitted.accessibility = new AccessibilityProjection();
+		var frame = new LayoutFrame(640.0, 480.0);
+		var scene = new SplitCollapseScene();
+		var mirror = new NativeAccessibilityMirror();
+		var first = true;
+		function step(name:String, change:Void->Void, checkMirror:Bool = true):Void {
+			change();
+			ui.submit(scene, frame);
+			if (first) ui.updateAccessibility(surface);
+			var projection = @:privateAccess ui.submitted.accessibility;
+			if (projection == null) throw new Exception('$name: expected accessibility projection');
+			if (checkMirror) mirror.applyDelta(projection, first, name);
+			var diff = projection.differenceFromFull();
+			if (diff != null) throw new Exception('$name: projection differs from full: $diff');
+			first = false;
+		}
+		step("split open", () -> {});
+		step("split collapsed with grandchild updated", () -> {
+			scene.split.value = false;
+			scene.rowLabel.value = "Updated after split close";
+		});
+		step("split reopened with panel reparented back", () -> {
+			scene.split.value = true;
+			scene.rowLabel.value = "Inside split again";
+		});
+		step("nested removal: ancestor hidden while grandchild unmounted", () -> {
+			scene.hideContainer.value = true;
+			scene.showLeaf.value = false;
+		});
+		step("nested removal restored", () -> {
+			scene.hideContainer.value = false;
+			scene.showLeaf.value = true;
+		});
+		step("synthesized clip loses old child while getting new child", () -> {
+			scene.moveOutOfClip.value = true;
+			scene.addReplacementInClip.value = true;
+		});
+		step("synthesized clip emptied while placed", () -> {
+			scene.addReplacementInClip.value = false;
+			scene.clipOffset.value = 12.0;
+		});
+		step("synthesized clip disabled while its last child hides (projectBelow)", () -> {
+			scene.addReplacementInClip.value = true;
+		});
+		step("synthesized clip disabled + child hidden together", () -> {
+			scene.clipDisabled.value = true;
+			scene.addReplacementInClip.value = false;
+		});
+		// Exercise `projectAll()` directly (as `deferredFullResync` does) while reparenting a surviving subtree out of
+		// a removed split container on the same frame.
+		step("projectAll split collapse reparent", () -> {
+			var projection = @:privateAccess ui.submitted.accessibility;
+			if (projection != null) @:privateAccess projection.everything = true;
+			scene.split.value = false;
+			scene.rowLabel.value = "Collapsed via projectAll";
+		});
+		// Also verify live NativeKit bridge across a 2-pass focus trap opening and closing.
+		step("split reopened before focus trap", () -> {
+			scene.split.value = true;
+			scene.rowLabel.value = "Before trap";
+		});
+		step("focus trap opened", () -> {
+			scene.modal.value = true;
+		}, false);
+		step("focus trap closed while collapsing split", () -> {
+			scene.modal.value = false;
+			scene.split.value = false;
+			scene.rowLabel.value = "After trap and split close";
+		}, false);
+		trace("split collapse reparent delta: all checks passed");
+	}
+}
+
+/** Mirrors NativeKit's `nk::core::AccessibilityTree` check/apply semantics to validate incremental deltas. */
+private class NativeAccessibilityMirror {
+	final nodes = new Map<Int, AccessibilitySnapshotNode>();
+	final children = new Map<Int, Array<Int>>();
+
+	public function new() {}
+
+	public function applyDelta(projection:AccessibilityProjection, first:Bool, stepName:String):Void {
+		var sent:Array<AccessibilitySnapshotNode> = [];
+		projection.parentFirst(first, sent);
+		var removed = first ? [] : projection.removed;
+		var removedSet = new Map<Int, Bool>();
+		for (id in removed) {
+			if (id == NativeKitConstants.NK_ACCESSIBILITY_ROOT || !nodes.exists(id) || removedSet.exists(id))
+				throw new Exception('$stepName: NativeKit rejected removal of unknown/duplicate node $id');
+			var pending = [id];
+			while (pending.length > 0) {
+				var next = pending.pop();
+				if (next == null || removedSet.exists(next)) continue;
+				removedSet.set(next, true);
+				var kids = children.get(next);
+				if (kids != null) for (kid in kids) pending.push(kid);
+			}
+		}
+		var setParents = new Map<Int, Int>();
+		function existsNow(id:Int):Bool
+			return setParents.exists(id) || (nodes.exists(id) && !removedSet.exists(id));
+		function parentOfNow(id:Int):Int {
+			var updated = setParents.get(id);
+			if (updated != null) return updated;
+			if (removedSet.exists(id)) return -1;
+			var kept = nodes.get(id);
+			return kept == null ? -1 : kept.parentId;
+		}
+		for (node in sent) {
+			if (node.parentId != NativeKitConstants.NK_ACCESSIBILITY_ROOT) {
+				if (!existsNow(node.parentId))
+					throw new Exception('$stepName: invalid parent chain for node ${node.id} -> missing parent ${node.parentId}');
+				var ancestor = node.parentId;
+				var steps = 0;
+				while (ancestor != NativeKitConstants.NK_ACCESSIBILITY_ROOT) {
+					if (ancestor == node.id || steps++ > 10000)
+						throw new Exception('$stepName: invalid parent chain (cycle) for node ${node.id} -> parent ${node.parentId}');
+					ancestor = parentOfNow(ancestor);
+					if (ancestor < 0) break;
+				}
+			}
+			setParents.set(node.id, node.parentId);
+		}
+		for (id in removedSet.keys()) {
+			var old = nodes.get(id);
+			if (old != null && !removedSet.exists(old.parentId)) {
+				var siblings = children.get(old.parentId);
+				if (siblings != null) siblings.remove(id);
+			}
+			nodes.remove(id);
+			children.remove(id);
+		}
+		for (node in sent) {
+			var old = nodes.get(node.id);
+			if (old != null && old.parentId != node.parentId) {
+				var oldSiblings = children.get(old.parentId);
+				if (oldSiblings != null) oldSiblings.remove(node.id);
+			}
+			if (old == null || old.parentId != node.parentId) {
+				var list = children.get(node.parentId);
+				if (list == null) {
+					list = [];
+					children.set(node.parentId, list);
+				}
+				list.push(node.id);
+			}
+			nodes.set(node.id, node);
+		}
+		var expectedCount = 0;
+		projection.records.forEach((id, record) -> {
+			expectedCount++;
+			var actual = nodes.get(id);
+			if (actual == null)
+				throw new Exception('$stepName: NativeKit mirror lost node $id (parent ${record.parentId})');
+			if (!actual.sameAs(record))
+				throw new Exception('$stepName: NativeKit mirror diverged on node $id: ${actual.describe()} vs ${record.describe()}');
+		});
+		var mirrorCount = 0;
+		for (_ in nodes.keys()) mirrorCount++;
+		if (mirrorCount != expectedCount)
+			throw new Exception('$stepName: NativeKit mirror has $mirrorCount nodes, projection has $expectedCount');
+	}
+}
+
+/** Mimics DockWorkspace collapsing a SplitView while keeping the leading panel's global scope key. */
+class SplitCollapseScene implements View {
+	public final split = new Signal<Bool>(true);
+	public final rowLabel = new Signal<String>("Initial row");
+	public final hideContainer = new Signal<Bool>(false);
+	public final showLeaf = new Signal<Bool>(true);
+	public final moveOutOfClip = new Signal<Bool>(false);
+	public final addReplacementInClip = new Signal<Bool>(false);
+	public final clipOffset = new Signal<Float>(0.0);
+	public final clipDisabled = new Signal<Bool>(false);
+	public final modal = new Signal<Bool>(false);
+
+	public function new() {}
+
+	function buildPanel(context:BuildContext):RenderNode {
+		return @:privateAccess context.withSlot(new haxeon.ui.core.Key("global-panel"), () -> {
+			var panel = AccessibilityUpdateTests.node(context, "panel", 300, 200, AccessibilityRole.Group, "Editor");
+			// Unchanged intermediate child relative to `panel`.
+			var content = AccessibilityUpdateTests.node(context, "content", 280, 160, AccessibilityRole.List, "Lines");
+			// Grandchild whose label changes on the same frame the split collapses.
+			var row = AccessibilityUpdateTests.node(context, "row", 260, 24, AccessibilityRole.ListItem,
+				rowLabel.value);
+			content.add(row);
+			panel.add(content);
+			return panel;
+		});
+	}
+
+	public function build(context:BuildContext):ViewRoot {
+		var root = AccessibilityUpdateTests.node(context, "root", 640, 480, null, null);
+		if (split.value) {
+			var splitBox = AccessibilityUpdateTests.node(context, "split-root", 640, 240, null, null);
+			// Synthesized clipping wrapper like SplitView's leadingPane.
+			var leadingStyle = AccessibilityUpdateTests.columnStyle(320, 240);
+			leadingStyle.clipHorizontal = true;
+			leadingStyle.clipVertical = true;
+			var leadingPane = new RenderNode(context.id("leading-pane"), LayoutVisualKind.Box, leadingStyle);
+			leadingPane.add(buildPanel(context));
+			splitBox.add(leadingPane);
+			var preview = AccessibilityUpdateTests.node(context, "preview-pane", 320, 240, AccessibilityRole.Group,
+				"Markdown Preview");
+			splitBox.add(preview);
+			root.add(splitBox);
+		} else {
+			root.add(buildPanel(context));
+		}
+
+		// Nested removal fixture: A (container) -> B (inner list) -> C (leaf).
+		var outerStyle = AccessibilityUpdateTests.columnStyle(200, 80);
+		outerStyle.visible = !hideContainer.value;
+		var outer = new RenderNode(context.id("nested-outer"), LayoutVisualKind.Box, outerStyle);
+		outer.semantics = new Semantics(AccessibilityRole.Group, "Outer");
+		var inner = AccessibilityUpdateTests.node(context, "nested-inner", 180, 60, AccessibilityRole.List, "Inner");
+		if (showLeaf.value)
+			inner.add(AccessibilityUpdateTests.node(context, "nested-leaf", 160, 20, AccessibilityRole.ListItem,
+				"Leaf"));
+		outer.add(inner);
+		root.add(outer);
+
+		// Spacer pushes `clip` downward so `clip` gets PlacementChanged on the same frame it empties.
+		var spacer = new RenderNode(context.id("clip-spacer"), LayoutVisualKind.Box,
+			AccessibilityUpdateTests.columnStyle(200, clipOffset.value > 0.0 ? clipOffset.value : 1.0));
+		root.add(spacer);
+
+		// Synthesized clip whose child moves out while optionally gaining a replacement or moving.
+		var clipStyle = AccessibilityUpdateTests.columnStyle(200, 40);
+		clipStyle.clipHorizontal = true;
+		var clip = new RenderNode(context.id("synth-clip"), LayoutVisualKind.Box, clipStyle);
+		clip.enabled = !clipDisabled.value;
+		if (!moveOutOfClip.value) {
+			clip.add(@:privateAccess context.withSlot(new haxeon.ui.core.Key("movable-item"),
+				() -> AccessibilityUpdateTests.node(context, "movable", 160, 20, AccessibilityRole.Button, "Movable")));
+		}
+		if (addReplacementInClip.value) {
+			clip.add(AccessibilityUpdateTests.node(context, "replacement", 160, 20, AccessibilityRole.Button,
+				"Replacement"));
+		}
+		root.add(clip);
+		if (moveOutOfClip.value) {
+			root.add(@:privateAccess context.withSlot(new haxeon.ui.core.Key("movable-item"),
+				() -> AccessibilityUpdateTests.node(context, "movable", 160, 20, AccessibilityRole.Button, "Movable")));
+		}
+		if (modal.value) {
+			var dialog = AccessibilityUpdateTests.node(context, "modal-dialog", 240, 120, AccessibilityRole.Dialog,
+				"Modal");
+			dialog.focusTrap = true;
+			var ok = AccessibilityUpdateTests.node(context, "modal-ok", 80, 24, AccessibilityRole.Button, "OK");
+			ok.focusable = true;
+			dialog.add(ok);
+			root.add(dialog);
+		}
+		return root;
+	}
 }
 
 // Starts a NativeKit runtime; a Wasm test run has no native libraries.
@@ -360,4 +677,7 @@ class AccessibilityUpdateTests {
 
 @:test function scrollAccessibilityCoalescing():Void
 	AccessibilityUpdateTests.checkScrollAccessibilityCoalescing();
+
+@:test function splitCollapseReparentDelta():Void
+	AccessibilityUpdateTests.checkSplitCollapseReparentDelta();
 #end

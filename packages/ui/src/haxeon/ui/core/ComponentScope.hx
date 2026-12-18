@@ -1,34 +1,35 @@
 package haxeon.ui.core;
 
-import haxeon.ui.LayoutNode;
 import haxeon.ui.LayoutStyle;
 import haxeon.ui.core.BuildContext;
 import haxeon.ui.core.RenderNode;
 import haxeon.ui.core.RootModifier.AppliedModifier;
-import haxeon.ui.core.View;
 import haxeon.ui.style.ComputedStyle;
 import haxeon.ui.style.StyleScope;
 import std.reactive.ReactiveDependencySet;
 
 import haxeon.ui.core.Key;
 import haxeon.ui.core.LiveTextBinding.LiveTextNode;
-import haxeon.ui.core.WidgetId;
+import haxeon.ui.core.NodeId;
 /** A structural computation whose identity is its actual body root. */
-internal class RenderScope extends ReactiveDependencySet implements Disposable {
+internal class ComponentScope extends ReactiveDependencySet implements Disposable {
 	public var root(default, null):Null<RenderNode> = null;
 
 	// A struct held by value and changed in place (a local copy would leave this one stale): the first run sets it, and it
 	// is read only once `root` is set.
 	@:nullSafety(Off) var boundary:ScopeRootBoundary;
-	@:allow(haxeon.ui.core.BuildContext) var parentScope:Null<RenderScope>;
+	@:allow(haxeon.ui.core.BuildContext) var parentScope:Null<ComponentScope>;
+
+	/** The body run that last placed this scope's component: a second placement in that run is a duplicate path. */
+	@:allow(haxeon.ui.core.BuildContext) var placedRun = -1;
 
 	/** The instance whose body is mounted: its reads are this scope's subscriptions. */
-	public final component:View;
+	public final component:ScopedView;
 
 	/** The newest equal description of it, whose callbacks a kept body calls. */
-	public var latest(default, null):View;
+	public var latest(default, null):ScopedView;
 
-	public var capturedScope(default, null):KeyScope;
+	public var capturedSlot(default, null):Slot;
 	public var capturedParent(default, null):Null<ComputedStyle>;
 	/** The scoped sheets the body builds under. */
 	public var capturedSheets(default, null):Null<StyleScope>;
@@ -48,6 +49,8 @@ internal class RenderScope extends ReactiveDependencySet implements Disposable {
 
 	public var disposed(default, null):Bool = false;
 	public var pending(default, null):Bool = false;
+	/** Set by `forceRun`: the next run happens whether or not what the body read changed. */
+	var forced:Bool = false;
 	@:allow(haxeon.ui.core.BuildContext) var queued:Bool = false;
 
 	/**
@@ -62,19 +65,20 @@ internal class RenderScope extends ReactiveDependencySet implements Disposable {
 	public function new(resourceId:ScopeResourceId,
 			identityId:Int,
 			context:BuildContext,
-			component:View,
-			scope:KeyScope,
+			component:ScopedView,
+			slot:Slot,
 			parent:Null<ComputedStyle>,
 			sheets:Null<StyleScope>) {
 		super();
 		if (resourceId.rawValue <= 0 || identityId <= 0 || context == null
-			|| component == null) throw "A render scope requires an identity, lifetime, context and component";
+			|| component == null)
+			throw new Exception("A render scope requires an identity, lifetime, context and component");
 		this.resourceId = resourceId;
 		this.identityId = identityId;
 		this.context = context;
 		this.component = component;
 		latest = component;
-		capturedScope = scope;
+		capturedSlot = slot;
 		capturedParent = parent;
 		capturedSheets = sheets;
 	}
@@ -83,13 +87,13 @@ internal class RenderScope extends ReactiveDependencySet implements Disposable {
 	public function owns(node:RenderNode):Bool return !disposed && root != null && boundary.owns(node);
 
 	/** Logical identity belongs to the store and scoped ID, without a separate identity-holder object. */
-	public function sameSlot(other:RenderScope):Bool return context.stateStore == other.context.stateStore
+	public function sameSlot(other:ComponentScope):Bool return context.stateStore == other.context.stateStore
 		&& identityId == other.identityId;
 
 	/** Old body references resolve through their logical native owners, never a global numeric-ID redirect. */
 	public function currentRoot(previous:RenderNode):RenderNode {
 		if (context.isBuildingRoot(previous)) return previous;
-		var owner:Null<RenderScope> = this;
+		var owner:Null<ComponentScope> = this;
 		while (owner != null) {
 			var current = owner.root;
 			if (current == null) break;
@@ -103,30 +107,31 @@ internal class RenderScope extends ReactiveDependencySet implements Disposable {
 	}
 
 	/** Checks derived inputs before running; unchanged inputs leave the tree untouched. */
-	public function mount(rootId:WidgetId):Void {
-		if (root != null || rootId == null) throw "A native scope mounts one initial body";
+	public function mount(rootId:NodeId):Void {
+		if (root != null || rootId == null) throw new Exception("A native scope mounts one initial body");
 		refreshBody(rootId);
 	}
 
 	public function refresh():Void {
-		if (root == null) throw "A native scope must be mounted before refresh";
+		if (root == null) throw new Exception("A native scope must be mounted before refresh");
 		refreshBody(root.id);
 	}
 
-	function refreshBody(rootId:WidgetId):Void {
+	function refreshBody(rootId:NodeId):Void {
 		pending = false;
 		if (disposed) return;
 		pending = true;
 		try {
-			if (!dirty) {
+			if (!dirty && !forced) {
 				pending = false;
 				return;
 			}
-		} catch (error:Dynamic) {
+		} catch (error:Exception) {
 			pending = false;
 			throw error;
 		}
 		pending = false;
+		forced = false;
 		var previous = root;
 		var parent = previous == null ? null : previous.parent;
 		var slot = previous == null || parent == null ? -1 : parent.children.indexOf(previous);
@@ -136,12 +141,16 @@ internal class RenderScope extends ReactiveDependencySet implements Disposable {
 		beginDependencies();
 		var next:Null<RenderNode> = null;
 		try {
-			if (previous != null) context.beforeRenderScopeChange(previous);
-			next = context.buildRenderScope(this, rootId);
-			if (next == null || !next.id.equals(rootId) || next.parent != null && !(next == previous
-				&& next.parent == parent)) throw "A render scope body must produce its reserved, unparented root";
+			if (previous != null) context.beforeComponentScopeChange(this, previous);
+			next = context.buildComponentScope(this, rootId);
+			// The frame's root may be any view, whose root takes whatever ID it builds.
+			if (next == null || !next.id.equals(rootId) && !context.isFrameRoot(this) || next.parent != null
+				&& !(next == previous && next.parent == parent))
+				throw new Exception("A render scope body must produce its reserved, unparented root");
 			var existing = next.scopeOwner();
-			if (existing == null || existing.disposed || existing.sameSlot(this)) next.setScopeOwner(this);
+			// The frame's root may be built by a plain view, as an ordinary node; nothing resolves the top through an owner.
+			if ((existing == null || existing.disposed || existing.sameSlot(this))
+				&& (next.canOwnScope() || !context.isFrameRoot(this))) next.setScopeOwner(this);
 			if (previous == null) boundary = new ScopeRootBoundary(next);
 			else if (next != previous) {
 				boundary.reset(next);
@@ -167,7 +176,7 @@ internal class RenderScope extends ReactiveDependencySet implements Disposable {
 				}
 			}
 			finishDependencies();
-		} catch (error:Dynamic) {
+		} catch (error:Exception) {
 			if (previous != null && parent != null && previous.parent != parent) {
 				previous.detach();
 				parent.insertChild(slot, previous);
@@ -179,7 +188,7 @@ internal class RenderScope extends ReactiveDependencySet implements Disposable {
 		// A rerun builds outside the enclosing view, like a patch: a view wrapper that moves nodes after building
 		// (TooltipOverlayHost lifts tooltips) must see what the body made, or the new nodes and the ones it moved
 		// before would carry one ID. The initial mount runs inside that view's build, which sees it.
-		if (previous != null) context.renderScopeRebuilt(next);
+		if (previous != null) context.componentScopeRebuilt(next);
 	}
 
 	/** What a caller changed on this root by hand, beside its modifiers; null when nothing. */
@@ -209,7 +218,7 @@ internal class RenderScope extends ReactiveDependencySet implements Disposable {
 		}
 		removeSharedModifiers(this, node);
 		node.style = style;
-		var scope:Null<RenderScope> = this;
+		var scope:Null<ComponentScope> = this;
 		while (scope != null && scope.root == node) {
 			scope.boundary.style = node.storedStyle;
 			for (modifier in scope.modifiers) scope.applied.push(modifier.apply(node));
@@ -244,7 +253,7 @@ internal class RenderScope extends ReactiveDependencySet implements Disposable {
 		applied.truncate(0);
 	}
 
-	static function removeSharedModifiers(scope:RenderScope, shared:RenderNode):Void {
+	static function removeSharedModifiers(scope:ComponentScope, shared:RenderNode):Void {
 		var outer = scope.parentScope;
 		if (outer != null && outer.root == shared) removeSharedModifiers(outer, shared);
 		scope.removeApplied();
@@ -252,7 +261,7 @@ internal class RenderScope extends ReactiveDependencySet implements Disposable {
 
 	/** This scope's modifiers, then each forwarding ancestor's, as their builds applied them. */
 	function applySharedModifiers(node:RenderNode):Void {
-		var scope:Null<RenderScope> = this;
+		var scope:Null<ComponentScope> = this;
 		while (scope != null && scope.root == node) {
 			for (modifier in scope.modifiers) scope.applied.push(modifier.apply(node));
 			scope = scope.parentScope;
@@ -267,6 +276,14 @@ internal class RenderScope extends ReactiveDependencySet implements Disposable {
 		requestRun();
 	}
 
+	/** Runs the body again at this frame's flush whether or not what it read changed. */
+	@:allow(haxeon.ui.core.BuildContext) function forceRun():Void {
+		if (disposed) return;
+		forced = true;
+		pending = true;
+		context.queueScope(this);
+	}
+
 	function requestRun():Void {
 		if (disposed || pending) return;
 		pending = true;
@@ -274,10 +291,10 @@ internal class RenderScope extends ReactiveDependencySet implements Disposable {
 	}
 
 	/** Keeps the body for a parent run that described this component with equal inputs, under its context. */
-	@:allow(haxeon.ui.core.BuildContext) function keep(description:View, scope:KeyScope,
+	@:allow(haxeon.ui.core.BuildContext) function keep(description:ScopedView, slot:Slot,
 			parent:Null<ComputedStyle>, sheets:Null<StyleScope>):Void {
 		latest = description;
-		capturedScope = scope;
+		capturedSlot = slot;
 		capturedParent = parent;
 		capturedSheets = sheets;
 	}
@@ -311,31 +328,33 @@ internal class RenderScope extends ReactiveDependencySet implements Disposable {
 
 /** A component's actual body root carries its native owner; ordinary descendants carry no owner field. */
 internal class ScopeRootNode extends RenderNode {
-	var owner:RenderScope;
+	var owner:ComponentScope;
 
-	public function new(id:WidgetId, kind:LayoutVisualKind, style:Null<LayoutStyle>, owner:RenderScope,
+	public function new(id:NodeId, kind:LayoutVisualKind, style:Null<LayoutStyle>, owner:ComponentScope,
 			?resolved:haxeon.ui.NodeStyle) {
 		super(id, kind, style, resolved);
 		this.owner = owner;
 		mayContainScope = true;
 	}
 
-	override public function scopeOwner():Null<RenderScope> return owner;
-	override public function setScopeOwner(owner:RenderScope):Void this.owner = owner;
+	override public function scopeOwner():Null<ComponentScope> return owner;
+	override public function setScopeOwner(owner:ComponentScope):Void this.owner = owner;
+	override function canOwnScope():Bool return true;
 }
 
 /** Live text keeps its submitted-value bookkeeping when it is also a component's body root. */
 internal class ScopeTextRootNode extends LiveTextNode {
-	var owner:RenderScope;
+	var owner:ComponentScope;
 
-	public function new(id:WidgetId, style:haxeon.ui.NodeStyle, value:String, owner:RenderScope) {
+	public function new(id:NodeId, style:haxeon.ui.NodeStyle, value:String, owner:ComponentScope) {
 		super(id, style, value);
 		this.owner = owner;
 		mayContainScope = true;
 	}
 
-	override public function scopeOwner():Null<RenderScope> return owner;
-	override public function setScopeOwner(owner:RenderScope):Void this.owner = owner;
+	override public function scopeOwner():Null<ComponentScope> return owner;
+	override public function setScopeOwner(owner:ComponentScope):Void this.owner = owner;
+	override function canOwnScope():Bool return true;
 }
 
 /** A component instance lifetime, independent of its widget identity. */

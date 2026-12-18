@@ -442,14 +442,14 @@ class HashMap<K:Hashable, V> {
 	/** The key at a position `walkNext` gave. */
 	@:noCompletion public function walkKey(position:Int):K {
 		var keys = keySlots;
-		if (keys == null) throw "Invalid map storage";
+		if (keys == null) throw new Exception("Invalid map storage");
 		return keys[position];
 	}
 
 	/** The value at a position `walkNext` gave. */
 	@:noCompletion public function walkValue(position:Int):V {
 		var values = valueSlots;
-		if (values == null) throw "Invalid map storage";
+		if (values == null) throw new Exception("Invalid map storage");
 		return values[position];
 	}
 

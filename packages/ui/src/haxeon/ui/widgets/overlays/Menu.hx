@@ -1,8 +1,11 @@
 package haxeon.ui.widgets.overlays;
 
+import haxeon.ui.style.StyleType;
+
+import haxeon.ui.core.Stateful;
 import haxeon.ui.style.StyleClass;
 import haxeon.ui.core.UiEvent;
-import haxeon.ui.widgets.KeyedView;
+import haxeon.ui.widgets.Keyed;
 import haxeon.ui.widgets.controls.Button;
 import haxeon.ui.widgets.layout.Column;
 import haxeon.ui.widgets.text.MiddleEllipsisText;
@@ -20,7 +23,7 @@ import haxeon.ui.Rect;
 import haxeon.ui.core.BuildContext;
 import haxeon.ui.core.RenderNode;
 import haxeon.ui.core.RootModifier;
-import haxeon.ui.core.WidgetId;
+import haxeon.ui.core.NodeId;
 import haxeon.ui.ResolvedLayoutItem;
 import haxeon.ui.core.UiKey;
 import haxeon.ui.core.View;
@@ -33,27 +36,29 @@ import haxeon.ui.style.StyleState;
 import haxeon.ui.theme.ThemeTokens;
 
 /** Keyboard-focusable popup menu composed from ordinary Haxe buttons. */
-class Menu implements View {
+struct Menu implements Stateful<MenuState> implements Equatable {
+	/** The kind of component it is, "menu". */
+	public static final Kind = new StyleType("menu");
+
 	/** The class of each item's button. */
 	public static final ItemClass = new StyleClass("menu-item");
 
 	/** The theme's rules for menu items, over its tokens. */
 	public static final Rules:Array<StyleRule> = [
-		ThemeRules.rule(ThemeRules.select(Button.WidgetType, ItemClass), [
+		ThemeRules.rule(ThemeRules.select(Button.Kind, ItemClass), [
 			StyleValue.width(LayoutAxis.grow()),
 			StyleValue.height(LayoutAxis.fit(30.0)),
 			StyleValue.padding(new Insets(12.0, 5.0, 12.0, 5.0)),
 			StyleValue.background(ThemeRules.Clear)
 		].concat(StyleValue.radiusAll(4.0))),
-		ThemeRules.clearBackground(Button.WidgetType, ItemClass, StyleState.Disabled),
-		ThemeRules.background(Button.WidgetType, \ThemeTokens.surfaceHover, ItemClass, StyleState.Hovered),
-		ThemeRules.background(Button.WidgetType, \ThemeTokens.surfaceHover, ItemClass, StyleState.Focused),
-		ThemeRules.background(Button.WidgetType, \ThemeTokens.surfaceRaised, ItemClass, StyleState.Pressed)
+		ThemeRules.clearBackground(Button.Kind, ItemClass, StyleState.Disabled),
+		ThemeRules.background(Button.Kind, \ThemeTokens.surfaceHover, ItemClass, StyleState.Hovered),
+		ThemeRules.background(Button.Kind, \ThemeTokens.surfaceHover, ItemClass, StyleState.Focused),
+		ThemeRules.background(Button.Kind, \ThemeTokens.surfaceRaised, ItemClass, StyleState.Pressed)
 	];
 
 	static final ItemClasses = [ItemClass, Button.NavigationClass];
 
-	final key:String;
 	final items:Array<MenuItem>;
 
 	/** Its left edge, in its parent's coordinates. */
@@ -66,14 +71,13 @@ class Menu implements View {
 
 	/** Called when the menu closes without a choice, by Escape or a click outside. */
 	public final onDismiss:Void->Void;
-	internal var hasDismissHandler(default, null):Bool;
+	internal final hasDismissHandler:Bool;
 	/** Keyboard invocation selects an item; pointer invocation focuses only the menu. */
 	public final selectFirstOnOpen:Bool;
 
 	/** A menu of `items` at (`x`, `y`). */
-	public function new(key:String, items:Array<MenuItem>, x:Float = 0.0, y:Float = 0.0, ?onDismiss:Void->Void,
+	public function new(items:Array<MenuItem>, x:Float = 0.0, y:Float = 0.0, ?onDismiss:Void->Void,
 			?onOutsideClick:haxeon.ui.core.UiEvent->Bool, selectFirstOnOpen:Bool = false) {
-		this.key = key;
 		this.items = items == null ? [] : items.copy();
 		this.x = x;
 		this.y = y;
@@ -84,10 +88,22 @@ class Menu implements View {
 		this.selectFirstOnOpen = selectFirstOnOpen;
 	}
 
-	public function body(context:BuildContext):haxeon.ui.core.ViewRoot {
-		var children:Array<KeyedView> = [];
-		var focusState:MenuFocusState = context.scopedState(context.id("menu-focus:" + key),
-			() -> new MenuFocusState()).value;
+	public function kind():StyleType
+		return Kind;
+
+	/** Whether `other` describes the same Menu. */
+	public function equals(other:Menu):Bool {
+		if (items.length != other.items.length) return false;
+		for (index in 0...items.length) if (items[index] != other.items[index]) return false;
+		return x == other.x && y == other.y && onDismiss == other.onDismiss
+			&& onOutsideClick == other.onOutsideClick && selectFirstOnOpen == other.selectFirstOnOpen;
+	}
+
+	public function createState(context:BuildContext):MenuState
+		return new MenuState();
+
+	public function body(context:BuildContext, state:MenuState):haxeon.ui.core.ViewRoot {
+		var children:Array<Keyed> = [];
 		var fonts = context.fonts;
 		var widthCacheKey = new haxeon.ui.core.Key.KeyHash();
 		widthCacheKey.addInt(context.styleRevision);
@@ -98,23 +114,22 @@ class Menu implements View {
 			if (item.shortcut != null) widthCacheKey.addString(item.shortcut);
 		}
 		var measureWidths = fonts != null
-			&& (focusState.cachedFonts != fonts || focusState.cachedWidthKeyA != widthCacheKey.a
-			|| focusState.cachedWidthKeyB != widthCacheKey.b);
-		var widestItem = measureWidths ? 160.0 : focusState.cachedWidestItem;
+			&& (state.cachedFonts != fonts || state.cachedWidthKeyA != widthCacheKey.a
+			|| state.cachedWidthKeyB != widthCacheKey.b);
+		var widestItem = measureWidths ? 160.0 : state.cachedWidestItem;
 		// The enabled items, in order, as their modifiers report them: the keyboard moves through these.
-		var itemIds:Array<Null<WidgetId>> = [];
+		var itemIds:Array<Null<NodeId>> = [];
 		var itemGeometry:Array<Null<ResolvedLayoutItem>> = [];
-		var rootId:Null<WidgetId> = null;
+		var rootId:Null<NodeId> = null;
 		// The pointer move an item handled; the menu's own handler then leaves it alone.
 		var itemMove:Null<haxeon.ui.core.UiEvent> = null;
 		for (item in items) {
 			if (item.separatorBefore && children.length > 0) {
-				var separator = new haxeon.ui.widgets.layout.Divider(item.key + "-separator");
+				var separator = new haxeon.ui.widgets.layout.Divider();
 				var separatorContainer = new LayoutStyle();
 				separatorContainer.width = LayoutAxis.grow();
-				children.push(new KeyedView(item.key + "-separator",
-					new haxeon.ui.widgets.layout.Padding(item.key + "-separator-spacing",
-					separator,
+				children.push(new Keyed(item.key + "-separator",
+					new haxeon.ui.widgets.layout.Padding(separator,
 					new Insets(8.0, 5.0, 8.0, 5.0),
 					separatorContainer)));
 			}
@@ -123,14 +138,14 @@ class Menu implements View {
 					width = LayoutAxis.grow(),
 					padding = new Insets(12.0, 5.0, 12.0, 4.0)
 				};
-				children.push(new KeyedView(item.key,
+				children.push(new Keyed(item.key,
 					new Text(item.label, headingStyle, context.theme.tokens.textSecondary,
 					TextStyleOverride.text(11.0))));
 				continue;
 			}
 			// Measurement consumes only padding and typography. Button row gap/direction/alignment do not
 			// contribute here; the final Button supplies those defaults when its body is built.
-			var computed = context.resolveStyle(new StyleTarget(Button.WidgetType, item.key, item.key, ItemClasses),
+			var computed = context.resolveStyle(new StyleTarget(Button.Kind, item.key, ItemClasses),
 				null);
 			var itemStyle = computed.toNodeStyle();
 			// The label inherits the item button's text style; measuring it takes the same style the label gets.
@@ -159,13 +174,13 @@ class Menu implements View {
 					+ itemStyle.padding.right);
 				measurement.dispose();
 			}
-			var label = new MiddleEllipsisText("menu-label", item.label, false, labelStyle);
+			var label = new MiddleEllipsisText(item.label, false, labelStyle);
 			var itemSemantics = new Semantics(AccessibilityRole.MenuItem, item.label);
 			itemSemantics.actions = AccessibilityAction.Select;
 			var button = new Button(item.label, onClick: () -> {
 				if (item.hasSelectHandler) item.onSelect();
 				if (hasDismissHandler) onDismiss();
-			}, key: item.key, enabled: item.enabled, variant: ButtonVariant.Navigation, classes: [ItemClass],
+			}, enabled: item.enabled, variant: ButtonVariant.Navigation, classes: [ItemClass],
 				trailingView: item.shortcut != null && !item.shortcut.isEmpty() ? new Text(item.shortcut,
 				null,
 				context.theme.tokens.textSecondary) : null, labelView: label,
@@ -182,27 +197,27 @@ class Menu implements View {
 					var id = itemIds[index];
 					if (id == null) return;
 					itemMove = event;
-					focusState.pointerSelection = true;
+					state.pointerSelection = true;
 					context.requestFocus(id);
 				});
 				anchor = itemModifier.modify(button);
 			}
-			var tooltip = new Tooltip("menu-label-tooltip", anchor, new Text(item.label), 0.0, 28.0, fillAnchor: true,
+			var tooltip = new Tooltip(anchor, new Text(item.label), 0.0, 28.0, fillAnchor: true,
 				showWhen: () -> label.truncated);
-			children.push(new KeyedView(item.key, tooltip));
+			children.push(new Keyed(item.key, tooltip));
 		}
 		if (measureWidths) {
-			focusState.cachedFonts = fonts;
-			focusState.cachedWidthKeyA = widthCacheKey.a;
-			focusState.cachedWidthKeyB = widthCacheKey.b;
-			focusState.cachedWidestItem = widestItem;
+			state.cachedFonts = fonts;
+			state.cachedWidthKeyA = widthCacheKey.a;
+			state.cachedWidthKeyB = widthCacheKey.b;
+			state.cachedWidestItem = widestItem;
 		}
 		var menuStyle = new LayoutStyle();
 		// Include popup padding in the 360px cap and leave 8px at each window edge.
 		var availableWidth = ((context.viewportWidth - 16.0).min(360.0) - 8.0).max(1.0);
 		menuStyle.width = LayoutAxis.fixed(widestItem.min(availableWidth));
 		menuStyle.childGap = 0.0;
-		var content = new Column("menu-items", children, menuStyle);
+		var content = new Column(children, menuStyle);
 		var popupStyle = new LayoutStyle {
 			background = Color.rgba(0.0, 0.0, 0.0, 0.0),
 			padding = new Insets(4.0, 4.0, 4.0, 4.0),
@@ -212,13 +227,13 @@ class Menu implements View {
 			width = menuStyle.width,
 			height = LayoutAxis.fit(0.0, (context.viewportHeight - 24.0).max(1.0))
 		};
-		var scroll = new ScrollView("menu-scroll", content, scrollStyle);
+		var scroll = new ScrollView(content, scrollStyle, controller: state.scroll);
 		// The menu is the keyboard owner, not its scroll area.
 		var viewportGeometry:Null<ResolvedLayoutItem> = null;
 		var scrollModifier = new RootModifier();
 		scrollModifier.focusable = false;
 		scrollModifier.onResolved(geometry -> viewportGeometry = geometry);
-		var popup = new Popup(key, scrollModifier.modify(scroll), x, y, popupStyle,
+		var popup = new Popup(scrollModifier.modify(scroll), x, y, popupStyle,
 			hasDismissHandler ? onDismiss : null, anchor: new Rect(x, y, 0.0, 0.0),
 			label: "Menu", modal: true, dimBackdrop: false, menuSurface: true, viewportMargin: 8.0,
 			flipHorizontally: true, onOutsideClick:);
@@ -228,16 +243,16 @@ class Menu implements View {
 		menu.focusable = true;
 		if (selectFirstOnOpen) menu.tabIndex = -1;
 		menu.onResolved(_ -> {
-			if (!focusState.initialFocusPending) return;
-			focusState.initialFocusPending = false;
+			if (!state.initialFocusPending) return;
+			state.initialFocusPending = false;
 			var initial = selectFirstOnOpen && itemIds.length > 0 ? itemIds[0] : rootId;
 			if (initial != null) context.requestFocusAfterLayout(initial);
 		});
 		// Blank space clears a pointer selection. Keyboard selection survives movement outside the items.
 		menu.on(UiEventKind.PointerMove, event -> {
 			var currentRootId = rootId;
-			if (itemMove == event || !focusState.pointerSelection || currentRootId == null) return;
-			focusState.pointerSelection = false;
+			if (itemMove == event || !state.pointerSelection || currentRootId == null) return;
+			state.pointerSelection = false;
 			context.requestFocus(currentRootId);
 		});
 		var navigate = (event:haxeon.ui.core.UiEvent) -> {
@@ -260,7 +275,7 @@ class Menu implements View {
 				var next = event.key == UiKey.Down ? current + 1 : current - 1;
 				if (next < 0) next = itemIds.length - 1;
 				if (next >= itemIds.length) next = 0;
-				focusState.pointerSelection = false;
+				state.pointerSelection = false;
 				var target = itemIds[next];
 				var targetGeometry = itemGeometry[next];
 				var viewportGeometry = viewportGeometry;
@@ -268,11 +283,11 @@ class Menu implements View {
 					var bounds = targetGeometry.viewportBounds();
 					var top = viewportGeometry.viewportToLocalY(bounds.x, bounds.y);
 					var bottom = viewportGeometry.viewportToLocalY(bounds.x + bounds.width, bounds.y + bounds.height);
-					var offset = scroll.controller.offsetY;
+					var offset = state.scroll.offsetY;
 					if (top < 0.0) offset += top;
-					else if (bottom > scroll.controller.viewportHeight) offset += bottom
-						- scroll.controller.viewportHeight;
-					scroll.controller.jumpTo(scroll.controller.offsetX, offset.max(0.0));
+					else if (bottom > state.scroll.viewportHeight) offset += bottom
+						- state.scroll.viewportHeight;
+					state.scroll.jumpTo(state.scroll.offsetX, offset.max(0.0));
 				}
 				if (target != null && !context.requestFocus(target)) context.requestFocusAfterLayout(target);
 			}
@@ -296,15 +311,20 @@ class Menu implements View {
 }
 
 
-private class MenuFocusState {
-	public var initialFocusPending:Bool = true;
-	public var pointerSelection:Bool = false;
-	public var cachedFonts:Null<haxeon.ui.FontCollection> = null;
-	public var cachedWidthKeyA:Int = 0;
-	public var cachedWidthKeyB:Int = 0;
-	public var cachedWidestItem:Float = 160.0;
+/**
+ * A menu's state while it is mounted: its scroll position, whether it still has to focus its first item, whether the
+ * pointer selects, and the widest item it measured.
+ */
+class MenuState {
+	internal final scroll = new haxeon.ui.widgets.scroll.ScrollController();
+	internal var initialFocusPending:Bool = true;
+	internal var pointerSelection:Bool = false;
+	internal var cachedFonts:Null<haxeon.ui.FontCollection> = null;
+	internal var cachedWidthKeyA:Int = 0;
+	internal var cachedWidthKeyB:Int = 0;
+	internal var cachedWidestItem:Float = 160.0;
 
-	public function new() {}
+	internal function new() {}
 }
 
 /** Immutable menu command description. */
@@ -331,8 +351,6 @@ class MenuItem {
 		this.shortcut = shortcut;
 		this.separatorBefore = separatorBefore;
 		this.isHeading = isHeading;
-		if (key == null || key.isEmpty())
-			throw "Menu items require stable non-empty keys";
 		this.key = key;
 		this.label = label == null ? "" : label;
 		hasSelectHandler = onSelect != null;

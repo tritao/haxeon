@@ -1,11 +1,12 @@
 package haxeon.ui.widgets.controls;
-import haxeon.ui.core.View;
+
+import haxeon.ui.core.Component;
 import haxeon.ui.core.ViewRoot;
 import haxeon.ui.style.StyleClass;
 import haxeon.ui.style.StyleIdentity;
+import haxeon.ui.style.StyleType;
 import haxeon.ui.widgets.controls.Button;
 
-import haxeon.ui.LayoutNode;
 import haxeon.ui.LayoutStyle;
 import haxeon.ui.core.BuildContext;
 import haxeon.ui.core.RenderNode;
@@ -16,14 +17,18 @@ import haxeon.ui.style.StyleState;
 import haxeon.ui.widgets.Icon;
 
 /** Accessible icon-only button with a required non-visual label. */
-class IconButton implements View {
-	/** The class an icon button adds to `Button.WidgetType`. */
+struct IconButton implements Component implements Equatable {
+	/** The kind of component it is, "icon-button". */
+	public static final Kind = new StyleType("icon-button");
+
+	/** The ID style rules select it by, or null. */
+	public final styleId:Null<String>;
+
+	/** The class an icon button adds to `Button.Kind`. */
 	public static final IconButtonClass = new StyleClass("icon-button");
 
 	static final IconClasses = [IconButtonClass];
 
-	/** Identifies the button among its siblings, so its state survives rebuilds: required, and never empty. */
-	public final key:String;
 
 	/** The icon shown. */
 	public final icon:IconName;
@@ -41,15 +46,14 @@ class IconButton implements View {
 	public final onClick:Null<Void->Void>;
 
 	/** A button showing `icon` and named `label`. Throws when `key` or `label` is empty. */
-	public function new(key:String,
-			icon:IconName,
+	public function new(icon:IconName,
 			label:String,
 			?onClick:Void->Void,
 			?style:LayoutStyle,
-			enabled:Bool = true) {
-		if (key == null || key.isEmpty()
-			|| label == null || label.isEmpty()) throw "Icon buttons require a stable key and accessible label";
-		this.key = key;
+			enabled:Bool = true, ?styleId:String) {
+		this.styleId = styleId;
+		if (label == null
+			|| label.isEmpty()) throw new Exception("Icon buttons require accessible label");
 		this.icon = icon;
 		this.label = label;
 		this.onClick = onClick;
@@ -57,12 +61,12 @@ class IconButton implements View {
 		this.enabled = enabled;
 	}
 
-	public function scopeKey():Null<String> return key;
+	public function kind():StyleType
+		return Kind;
 
-	public function inputsEqual(previous:View):Bool {
-		if (!(previous is IconButton)) return false;
-		var other:IconButton = cast previous;
-		return key == other.key && haxeon.Equality.equals(icon, other.icon) && label == other.label
+	/** Whether `other` describes the same IconButton. */
+	public function equals(other:IconButton):Bool {
+		return styleId == other.styleId && haxeon.Equality.equals(icon, other.icon) && label == other.label
 			&& haxeon.Diff.mask(style,
 			other.style) == 0 && enabled == other.enabled && (onClick == null) == (other.onClick == null);
 	}
@@ -71,9 +75,9 @@ class IconButton implements View {
 		context.rootId("icon-button"));
 
 
-	function buildButton(context:BuildContext, id:haxeon.ui.core.WidgetId):RenderNode {
+	function buildButton(context:BuildContext, id:haxeon.ui.core.NodeId):RenderNode {
 		var authored = enabled ? StyleState.empty() : StyleState.Disabled;
-		var identity = new StyleIdentity(Button.WidgetType, key, key, IconClasses);
+		var identity = new StyleIdentity(Button.Kind, styleId, IconClasses);
 		var computed = context.resolveStyled(id, identity, style, authored, null);
 		var node = context.createResolvedNode(id, LayoutVisualKind.Box, computed.toNodeStyle());
 		context.applyStyled(node, identity, computed, authored);
@@ -84,7 +88,7 @@ class IconButton implements View {
 		if (!enabled) semantics.states |= AccessibilityState.Disabled;
 		node.semantics = semantics;
 		if (enabled && onClick != null) {
-			var latest = context.latestOf(this);
+			var latest:Void->IconButton = context.latest();
 			var activate = (_:UiEvent) -> {
 				var handler = latest().onClick;
 				if (handler != null) handler();
@@ -92,7 +96,7 @@ class IconButton implements View {
 			node.onActivate(activate);
 		}
 		var foreground = context.theme.buttonLabelColor(enabled, node.style.background);
-		node.add(new Icon("glyph", icon, 16.0, foreground).build(context));
+		node.add(new Icon(icon, 16.0, foreground).build(context));
 		return node;
 	}
 }

@@ -6,6 +6,7 @@ import compiler.core.Parallel;
 import compiler.core.Symbol.SymbolId;
 import compiler.core.Symbol.SymbolMap;
 import compiler.core.Symbol.SymbolTable;
+import compiler.backend.hl.HlCode.HlNative;
 import compiler.backend.hl.HlCode.HlTypeDef;
 import compiler.backend.hl.HlWriter.HlSectionIndices;
 import compiler.backend.hl.incremental.HlRelocations;
@@ -137,6 +138,9 @@ class HlSectionWriter {
 	/** `globalHomes` of a global `placeGlobals` has not placed yet. */
 	static inline final UNPLACED = -2;
 
+	/** `globalHomes` of a global nothing names any more: it lost its name (`HlSymbolTable.retireGlobals`), or its object is gone. */
+	static inline final GONE = -3;
+
 	/**
 	 * The kinds of what a function's code names (`HlLoweredFunction.uses`): the tables of `HlRequestKeys`, then a debug name,
 	 * a string only a development build writes.
@@ -247,8 +251,11 @@ class HlSectionWriter {
 	/** By type index: its section, `STRUCTURAL` or `SHARED_DEFINITION`. */
 	var typeHomes:Array<Int> = [];
 
-	/** By global index: its section or `CONSTANT`. */
+	/** By global index: its section, `CONSTANT` or `GONE`. */
 	var globalHomes:Array<Int> = [];
+
+	/** Whether a shared definition is another than in the last write (`HlRelocations.redefined`), which any section may define. */
+	var sharedRedefined = false;
 
 	/** By function index: the position in `code.functions`, or -1 for a native. */
 	final functionPositions:Array<Int>;
@@ -333,7 +340,7 @@ class HlSectionWriter {
 		if (code.functionNames.length != code.functions.length)
 			throw new InternalError("A module of sections needs the name of every function");
 		var canReuseSlots = previousLayout != null && manifestPlan == null
-			&& relocations.extended == previousLayout.serial && code.natives.length == previousLayout.natives
+			&& relocations.extended == previousLayout.serial && sameNatives(code.natives, previousLayout.natives)
 			&& sameInts(relocations.functionIndices, previousLayout.functionIndices);
 		if (canReuseSlots && previousLayout != null) {
 			functionPositions = previousLayout.functionPositions;
@@ -372,7 +379,8 @@ class HlSectionWriter {
 				constOf[code.constants[index].global] = index;
 			constantOfGlobal = constOf;
 		}
-		if (canReuseGlobals && previousLayout != null && code.types.length == previousLayout.types)
+		if (canReuseGlobals && previousLayout != null && code.types.length == previousLayout.types
+			&& relocations.redefined.length == 0)
 			valueOfGlobal = previousLayout.valueOfGlobal;
 		else {
 			var valOf:Array<Int> = [];
@@ -499,20 +507,25 @@ class HlSectionWriter {
 			owned[index] = entries[order[index]];
 	}
 
-	/** The homes of the types from `from` on, by `section` of the module each belongs to. */
+	/** The home of the type at `index`, by `section` of the module it belongs to; an enum tag's is the one of its enum. */
+	function homeOfType(index:Int, section:String->Int, cache:HlSectionCache, modules:Map<String, Int>,
+			declarations:DeclarationOwners):Int
+		return switch code.types[index] {
+			case Object(name, _, _, _, _, _, _, _) | Structure(name, _, _, _, _):
+				HlSymbolTable.isSharedDefinition(code.strings[name])
+					? SHARED_DEFINITION : section(cache.homeOf(typeKey(index), declarations, modules));
+			case Enum(name, _, _) | Virtual(name, _):
+				section(cache.homeOf(code.strings[name], declarations, modules));
+			default: STRUCTURAL;
+		};
+
+	/** The homes of the types from `from` on (`homeOfType`). */
 	function placeTypes(from:Int, section:String->Int, cache:HlSectionCache, modules:Map<String, Int>,
 			declarations:DeclarationOwners):Void {
 		var types = code.types;
 		typeHomes.resize(types.length);
 		for (index in from...types.length)
-			typeHomes[index] = switch types[index] {
-				case Object(name, _, _, _, _, _, _, _) | Structure(name, _, _, _, _):
-					HlSymbolTable.isSharedDefinition(code.strings[name])
-						? SHARED_DEFINITION : section(cache.homeOf(typeKey(index), declarations, modules));
-				case Enum(name, _, _) | Virtual(name, _):
-					section(cache.homeOf(code.strings[name], declarations, modules));
-				default: STRUCTURAL;
-			};
+			typeHomes[index] = homeOfType(index, section, cache, modules, declarations);
 		for (index in from...types.length)
 			switch types[index] {
 				case EnumTag(boxed, _):
@@ -523,7 +536,8 @@ class HlSectionWriter {
 
 	/**
 	 * The homes of the globals from `globals` on: a type's value or enum constants go with it, a static with its declaration; a
-	 * literal constant is no one's. A type's globals are as old as it is, so only the types from `types` on can own them.
+	 * literal constant is no one's. A type's globals are as old as it is or its definition, so only the types from `types` on and
+	 * those defined otherwise can own them.
 	 */
 	function placeGlobals(types:Int, globals:Int, section:String->Int, cache:HlSectionCache, modules:Map<String, Int>,
 			declarations:DeclarationOwners):Void {
@@ -534,7 +548,7 @@ class HlSectionWriter {
 			if (global >= 0 && globalHomes[global] == UNPLACED)
 				globalHomes[global] = typeHomes[type] >= 0 ? typeHomes[type] : section(SHARED_SECTION);
 		}
-		for (index in types...code.types.length)
+		function ownedBy(index:Int):Void
 			switch code.types[index] {
 				case Object(_, _, global, _, _, _, _, _) | Structure(_, global, _, _, _) | Enum(_, global, _):
 					owner(global - 1, index);
@@ -543,9 +557,14 @@ class HlSectionWriter {
 						owner(global, index);
 				default:
 			}
+		for (index in types...code.types.length)
+			ownedBy(index);
+		for (index in relocations.redefined)
+			ownedBy(index);
 		for (global in globals...code.globals.length)
 			if (globalHomes[global] == UNPLACED)
-				globalHomes[global] = section(cache.homeOf(globalKey(global), declarations, modules));
+				globalHomes[global] = hasGlobalKey(global)
+					? section(cache.homeOf(globalKey(global), declarations, modules)) : GONE;
 	}
 
 	/** By content hash, the module of that text first in path order: a snapshot is of a module's file. */
@@ -567,21 +586,81 @@ class HlSectionWriter {
 	}
 
 	/**
-	 * Whether this module's homes are `last`'s, the last write's, with what it adds: its tables extend the ones `last` was
-	 * written from (`HlRelocations.extended`), so every index names what it named there, its functions are in the same places,
-	 * the homes are worked out from the same declarations and modules, and it only adds types and globals.
+	 * Whether this module's homes follow from `last`'s, the last write's (`continueHomes`): its tables extend the ones `last` was
+	 * written from (`HlRelocations.extended`), so every index names what it named there, what both have is at home where it was, and a
+	 * native both have is the same.
 	 */
-	function continues(last:HlSectionLayout, cache:HlSectionCache):Bool
-		return relocations.changed != null && relocations.extended == last.serial && cache.sameHomes
-			&& code.natives.length == last.natives && code.types.length >= last.types
-			&& code.globals.length >= last.globals && sameInts(relocations.functionIndices, last.functionIndices);
+	function continues(last:HlSectionLayout, sameHomes:Bool):Bool
+		return sameHomes && relocations.changed != null && relocations.extended == last.serial
+			&& code.types.length >= last.types && code.globals.length >= last.globals && keepsNatives(last);
+
+	/** Whether every index that is a native's in this module and in `last` is the same native's, and none is a function's in one. */
+	function keepsNatives(last:HlSectionLayout):Bool {
+		if (sameNatives(code.natives, last.natives))
+			return true;
+		if (patchable)
+			return false;
+		for (native in last.natives) {
+			var index = native.functionIndex;
+			if (index >= functionPositions.length)
+				continue;
+			var position = nativePositions[index];
+			if (functionPositions[index] >= 0 || position >= 0 && !sameNative(code.natives[position], native))
+				return false;
+		}
+		for (native in code.natives)
+			if (native.functionIndex < last.functionPositions.length
+				&& last.functionPositions[native.functionIndex] >= 0)
+				return false;
+		return true;
+	}
+
+	/** Whether nothing this module has is at another home than in the last build, as far as the homes known then say. */
+	function keepsHomes(cache:HlSectionCache, modules:Map<String, Int>):Bool {
+		var moved = cache.moved;
+		if (moved == null)
+			return false;
+		if (compiler.core.Maps.isEmpty(moved))
+			return true;
+		for (name in code.functionNames)
+			if (moved.exists(name))
+				return false;
+		for (index in 0...code.types.length)
+			switch code.types[index] {
+				case Object(_, _, _, _, _, _, _, _) | Structure(_, _, _, _, _) | Enum(_, _, _) | Virtual(_, _):
+					if (moved.exists(typeKey(index)))
+						return false;
+				default:
+			}
+		for (global in 0...code.globals.length)
+			if (hasGlobalKey(global) && moved.exists(globalKey(global)))
+				return false;
+		for (module in modules.keys())
+			if (moved.exists(module))
+				return false;
+		return true;
+	}
+
+	static inline function sameNative(a:HlNative, b:HlNative):Bool
+		return a == b || a.functionIndex == b.functionIndex && a.library == b.library && a.name == b.name
+			&& a.type == b.type;
+
+	static function sameNatives(left:Array<HlNative>, right:Array<HlNative>):Bool {
+		if (left.length != right.length)
+			return false;
+		for (index in 0...left.length)
+			if (!sameNative(left[index], right[index]))
+				return false;
+		return true;
+	}
 
 	/**
-	 * Takes the homes of `last`, which this module continues (`continues`), with homes for the types and globals it adds, and marks
-	 * the sections whose encoding may read otherwise than when `last` was written: those owning a function `HlRelocations.changed`
-	 * names, or a type or global this module adds, those whose functions' lines are in a file whose text changed (`HlSectionEntry.files`),
-	 * those whose snapshots changed, those defining a type whose lifetime group changed, and every one when a changed function may have another type (`HlRelocations.retyped`), which
-	 * its importers read. Null when what it adds needs a section `last` did not have: the homes are then assigned afresh.
+	 * Takes the homes of `last`, which this module continues (`continues`), with homes for what it adds and without what it has no
+	 * more, and marks the sections whose encoding may read otherwise than when `last` was written: those owning other functions, types
+	 * or globals than there, a function `HlRelocations.changed` names or a type `HlRelocations.redefined` does, those that import a
+	 * function whose type is another, those whose functions' lines are in a file whose text changed (`HlSectionEntry.files`), those
+	 * whose snapshots changed and those defining a type whose lifetime group changed. Null when a section is added or has nothing
+	 * left: the homes are then assigned afresh.
 	 */
 	function continueHomes(last:HlSectionLayout, cache:HlSectionCache, modules:Map<String, Int>,
 			declarations:DeclarationOwners):Null<Array<Bool>> {
@@ -603,52 +682,56 @@ class HlSectionWriter {
 			}
 			return id;
 		}
-		// What is added, to copies: a build that fails leaves `last` as it was.
-		function own(lists:Array<Array<Int>>, copied:Array<Bool>, home:Int, entry:Int):Void {
-			if (!copied[home]) {
-				lists[home] = lists[home].copy();
-				copied[home] = true;
-			}
-			lists[home].push(entry);
-			marks[home] = true;
-		}
-		if (code.types.length > last.types) {
+		if (!sameInts(relocations.functionIndices, last.functionIndices))
+			continueFunctions(last, marks,
+				position -> section(cache.homeOf(functionKey(position), declarations, modules)));
+		var redefined = relocations.redefined;
+		if (code.types.length > last.types || redefined.length > 0) {
 			typeHomes = typeHomes.copy();
 			placeTypes(last.types, section, cache, modules, declarations);
+			var lists = new HlOwnedLists(ownedTypes, marks);
+			for (type in redefined) {
+				typeHomes[type] = homeOfType(type, section, cache, modules, declarations);
+				lists.move(type, last.typeHomes[type], typeHomes[type]);
+				if (typeHomes[type] == SHARED_DEFINITION)
+					for (id in 0...marks.length)
+						marks[id] = true;
+			}
+			for (type in last.types...code.types.length)
+				lists.move(type, STRUCTURAL, typeHomes[type]);
+			ownedTypes = lists.ordered(typeKey);
 		}
-		if (code.globals.length > last.globals) {
+		var dropped = relocations.dropped;
+		if (code.globals.length > last.globals || dropped.length > 0) {
 			globalHomes = globalHomes.copy();
 			placeGlobals(last.types, last.globals, section, cache, modules, declarations);
+			var lists = new HlOwnedLists(ownedGlobals, marks);
+			for (global in dropped) {
+				globalHomes[global] = GONE;
+				lists.move(global, last.globalHomes[global], GONE);
+			}
+			for (global in last.globals...code.globals.length)
+				lists.move(global, GONE, globalHomes[global]);
+			ownedGlobals = lists.ordered(globalKey);
 		}
 		if (missing)
 			return null;
-		if (code.types.length > last.types) {
-			var copied = [for (_ in paths) false];
-			ownedTypes = ownedTypes.copy();
-			for (type in last.types...code.types.length)
-				if (typeHomes[type] >= 0)
-					own(ownedTypes, copied, typeHomes[type], type);
-			for (home in 0...copied.length)
-				if (copied[home])
-					orderByKey(ownedTypes[home], typeKey);
-		}
-		if (code.globals.length > last.globals) {
-			var copied = [for (_ in paths) false];
-			ownedGlobals = ownedGlobals.copy();
-			for (global in last.globals...code.globals.length)
-				if (globalHomes[global] >= 0)
-					own(ownedGlobals, copied, globalHomes[global], global);
-			for (home in 0...copied.length)
-				if (copied[home])
-					orderByKey(ownedGlobals[home], globalKey);
-		}
-		var changed = relocations.changed;
+		// What imports a function whose type is another reads that type.
+		var changed = relocations.changed, retyped:Map<Int, Bool> = [], anyRetyped = false;
 		if (changed != null)
-			for (position in changed)
+			for (position in changed) {
 				marks[functionHomes[position]] = true;
-		if (relocations.retyped)
+				var index = relocations.functionIndices[position],
+					was = index < last.functionPositions.length ? last.functionPositions[index] : -1;
+				if (was >= 0 && last.functionTypes[was] != functionType(position)) {
+					retyped.set(index, true);
+					anyRetyped = true;
+				}
+			}
+		if (anyRetyped)
 			for (id in 0...marks.length)
-				marks[id] = true;
+				if (!marks[id] && last.sections[id].importsAny(retyped))
+					marks[id] = true;
 		// A section writes the lifetime group of each type it defines: of a shared definition, every section defining it.
 		if (typeGroups.length > 0 || last.typeGroups.length > 0)
 			for (type in 0...last.types)
@@ -682,20 +765,14 @@ class HlSectionWriter {
 							break;
 						}
 		if (spans && (rehashed.length > 0 || !sameSnapshots(code.sourceSnapshots, last.snapshots))) {
-			var byHash = modulesByHash(modules), bare:Array<Int> = [];
+			var byHash = modulesByHash(modules);
 			snapshotHomes = snapshotHomes.copy();
-			// A section that loses a snapshot and owns nothing may be there for no other.
-			function lose(home:Int):Void {
-				marks[home] = true;
-				if (ownedFunctions[home].length == 0 && ownedTypes[home].length == 0 && ownedGlobals[home].length == 0)
-					bare.push(home);
-			}
 			function place(hash:Int):Void {
 				var home = snapshotSection(hash, byHash, section, cache, modules, declarations),
 					was = snapshotHomes.get(hash);
 				if (was != home) {
 					if (was != null)
-						lose(was);
+						marks[was] = true;
 					marks[home] = true;
 					snapshotHomes.set(hash, home);
 				}
@@ -714,7 +791,7 @@ class HlSectionWriter {
 				} else {
 					var home = snapshotHomes.get(old);
 					if (home != null)
-						lose(home);
+						marks[home] = true;
 					snapshotHomes.remove(old);
 					was++;
 				}
@@ -725,17 +802,47 @@ class HlSectionWriter {
 					place(hash);
 			if (missing)
 				return null;
-			// A fresh write has no section that owns nothing and carries no snapshot.
-			for (home in bare) {
+		}
+		// A fresh write has no section that owns nothing and carries no snapshot.
+		for (id in 0...marks.length)
+			if (marks[id] && ownedFunctions[id].length == 0 && ownedTypes[id].length == 0
+				&& ownedGlobals[id].length == 0) {
 				var carries = false;
-				for (section in snapshotHomes)
-					if (section == home)
+				for (home in snapshotHomes)
+					if (home == id)
 						carries = true;
 				if (!carries)
 					return null;
 			}
-		}
 		return marks;
+	}
+
+	/**
+	 * The homes of this module's functions, those of `last` with `homeOf` the position of each it did not have, marking the sections
+	 * that own other functions than there, or the same in another order.
+	 */
+	function continueFunctions(last:HlSectionLayout, marks:Array<Bool>, homeOf:Int->Int):Void {
+		var indices = relocations.functionIndices,
+			homes:Array<Int> = [],
+			owned:Array<Array<Int>> = [for (_ in paths)[]];
+		for (position in 0...indices.length) {
+			var index = indices[position],
+				was = index < last.functionPositions.length ? last.functionPositions[index] : -1,
+				home = was >= 0 ? last.functionHomes[was] : homeOf(position);
+			homes.push(home);
+			owned[home].push(position);
+		}
+		for (id in 0...owned.length) {
+			var now = owned[id], before = last.ownedFunctions[id], same = now.length == before.length, at = 0;
+			while (same && at < now.length) {
+				same = indices[now[at]] == last.functionIndices[before[at]];
+				at++;
+			}
+			if (!same)
+				marks[id] = true;
+		}
+		functionHomes = homes;
+		ownedFunctions = owned;
 	}
 
 	static function sameSnapshots(left:Array<compiler.backend.hl.HlCode.HlSourceSnapshot>,
@@ -818,20 +925,23 @@ class HlSectionWriter {
 			?manifestDigests:compiler.backend.hl.persistence.HlSectionManifest.HlManifestDigests):HlSectionOutput {
 		if (manifestPlan != null && manifestPlan.dirtyCount == 0)
 			return encodeZeroDirtyManifest(cache, manifestPlan.manifest, memoize);
-		var last = manifestPlan != null ? null : cache.layout;
-		if (last != null && !continues(last, cache))
+		var last = manifestPlan != null ? null : cache.layout,
+			sameHomes = manifestPlan != null ? cache.moved != null : keepsHomes(cache, modules);
+		if (last != null && !continues(last, sameHomes))
 			last = null;
 		if (manifestPlan != null)
 			HlValidator.validate(code, cache.validation, checkReuse, {
 				types: 0,
 				globals: 0,
-				changed: manifestPlan.dirtyPositions
+				changed: manifestPlan.dirtyPositions,
+				redefined: []
 			}, manifestPlan.manifest.allSnapshotHashes, true);
 		else
 			HlValidator.validate(code, cache.validation, checkReuse, last == null ? null : {
 				types: last.types,
 				globals: last.globals,
-				changed: relocations.changed
+				changed: relocations.changed,
+				redefined: relocations.redefined
 			});
 		var marks = manifestPlan != null ? null : (last == null ? null : continueHomes(last, cache, modules,
 			declarations));
@@ -839,6 +949,9 @@ class HlSectionWriter {
 			assignHomesFromManifest(manifestPlan.manifest, cache, modules, declarations);
 		else if (marks == null)
 			assignHomes(cache, modules, declarations);
+		for (type in relocations.redefined)
+			if (typeHomes[type] == SHARED_DEFINITION)
+				sharedRedefined = true;
 		sharedGroups = sharedGroupsOf();
 		// Most sections carry no snapshot, and share one empty list.
 		var none:Array<compiler.backend.hl.HlCode.HlSourceSnapshot> = [],
@@ -857,8 +970,11 @@ class HlSectionWriter {
 			written:Array<HlSectionEntry> = [],
 			encoded = 0,
 			changed = 0,
-			relinked = marks == null,
-			sameHomes = cache.sameHomes;
+			relinked = true;
+		if (marks != null && last != null) {
+			var indices = last.functionIndices, natives = last.natives;
+			relinked = !sameInts(relocations.functionIndices, indices) || !sameNatives(code.natives, natives);
+		}
 		var keptBySection:Array<Null<HlSectionEntry>> = [],
 			heldBySection:Array<Bool> = [],
 			results:Array<Null<EncodedSectionResult>> = [],
@@ -967,8 +1083,9 @@ class HlSectionWriter {
 		module.appendShared(prefix);
 		for (section in written)
 			module.appendShared(section.bytes);
-		var layout = laidOut ? new HlSectionLayout(relocations.serial, relocations.functionIndices, paths, sectionIds,
-			functionHomes, typeHomes, globalHomes, code.types.length, code.globals.length, code.natives.length,
+		var layout = laidOut ? new HlSectionLayout(relocations.serial, relocations.functionIndices,
+			relocations.functionTypes, paths, sectionIds,
+			functionHomes, typeHomes, globalHomes, code.types.length, code.globals.length, code.natives,
 			code.constants.length, functionPositions, nativePositions, constantOfGlobal, valueOfGlobal,
 			ownedFunctions, ownedTypes, ownedGlobals, snapshotHomes, code.sourceSnapshots, modules, written,
 			linked, typeGroups) : null;
@@ -1458,8 +1575,7 @@ private class SectionEncoder {
 		var entry = HlSectionEntry.of(own, named, fingerprint, {
 			chain: relocations.chain,
 			ownedTypes: ownedTypes,
-			// A live build can redefine a type it published (`unchanged`); otherwise a run of tables never does.
-			ownedDefinitions: laidOut && !writer.patchable ? null : [for (type in ownedTypes) code.types[type]],
+			ownedDefinitions: [for (type in ownedTypes) code.types[type]],
 			ownedGroups: ownedGroupsOf(ownedTypes),
 			sharedGroups: writer.sharedGroups,
 			ownedGlobals: ownedGlobals,
@@ -2050,7 +2166,8 @@ private class SectionEncoder {
 		var collected = kept.collected, own = kept.own;
 		if (collected == null || own == null)
 			return false;
-		if (collected.chain != relocations.chain || !sameHomes || own.functions() != owned.length
+		if (collected.chain != relocations.chain || writer.sharedRedefined || !sameHomes
+			|| own.functions() != owned.length
 			|| !HlSectionWriter.sameInts(collected.ownedTypes, ownedTypes)
 			|| !HlSectionWriter.sameInts(collected.ownedGlobals, ownedGlobals)
 			|| collected.sharedGroups != writer.sharedGroups)
@@ -2064,12 +2181,11 @@ private class SectionEncoder {
 			if (code.functions[position] != own.functionAt(index) || relocations.moves[position] && !relocatedAlike)
 				return false;
 		}
-		// A live build can redefine a type in its slot (a reserved slot named, a reserved type defined).
+		// A build can define a type of its own otherwise (`HlRelocations.redefined`).
 		var definitions = collected.ownedDefinitions;
-		if (definitions != null)
-			for (index in 0...ownedTypes.length)
-				if (!HlSymbolTable.sameType(code.types[ownedTypes[index]], definitions[index]))
-					return false;
+		for (index in 0...ownedTypes.length)
+			if (!HlSymbolTable.sameType(code.types[ownedTypes[index]], definitions[index]))
+				return false;
 		for (index in 0...collected.imports.length) {
 			var position = writer.functionPositions[collected.imports[index]];
 			if (position < 0 || writer.functionType(position) != collected.importTypes[index])
@@ -2485,8 +2601,11 @@ class HlSectionCache {
 	final declaredModules:SymbolMap<Bool>;
 	final moduleCount:Int;
 
-	/** Whether the homes are the last build's: its declarations and modules were the same. */
-	var sameHomes = false;
+	/**
+	 * The names whose home is another than in the last build, of those it asked: its declarations or modules were others. Null when
+	 * this follows no build, or one with declarations too different to tell.
+	 */
+	var moved:Null<Map<String, Bool>> = null;
 
 	/** The last file order of the sections (`orderOf`), with the set of them. */
 	var order:Array<String> = [];
@@ -2521,12 +2640,13 @@ class HlSectionCache {
 				&& alike ? previous.entries : new SymbolMap<HlSectionEntry>(),
 			layout = previous != null && alike ? previous.layout : null,
 			validation = previous == null ? new HlValidationMarks() : previous.validation;
-		if (previous != null && previous.declares(modules, declarations)) {
+		var changed = previous == null ? null : previous.changedNames(modules, declarations);
+		if (previous != null && changed != null && changed.length == 0) {
 			var result = new HlSectionCache(entries, validation, format, previous.homes, previous.declared,
 				previous.declaredRevision, previous.declaredModules, previous.moduleCount);
 			result.order = previous.order;
 			result.ordered = previous.ordered;
-			result.sameHomes = true;
+			result.moved = [];
 			result.layout = layout;
 			return result;
 		}
@@ -2537,8 +2657,32 @@ class HlSectionCache {
 		}
 		var result = new HlSectionCache(entries, validation, format, new SymbolMap<String>(), declarations.lineage,
 			declarations.revision(), declaredModules, moduleCount);
+		if (previous != null && changed != null && changed.length <= FEW_CHANGES)
+			result.keepHomes(previous, changed, declarations, modules);
 		result.layout = layout;
 		return result;
+	}
+
+	/** Past this many changed names, working the homes out again is as quick as looking for the names that mention one. */
+	static inline final FEW_CHANGES = 8;
+
+	/** Takes the homes `previous` knew but for those another declaration or module of `changed` decides, which are `moved`. */
+	function keepHomes(previous:HlSectionCache, changed:Array<String>, declarations:DeclarationOwners,
+			modules:Map<String, Int>):Void {
+		var others:Map<String, Bool> = [];
+		for (id => home in previous.homes) {
+			var name = id.name(), mentions = false;
+			for (declared in changed)
+				if (name.indexOf(declared) >= 0)
+					mentions = true;
+			if (mentions && HlSectionWriter.homeOf(name, declarations, modules) != home)
+				others.set(name, true);
+			else
+				homes.set(id, home);
+		}
+		order = previous.order;
+		ordered = previous.ordered;
+		moved = others;
 	}
 
 	/** Whether this cache holds a stored or in-memory section entry for `path`. */
@@ -2555,17 +2699,22 @@ class HlSectionCache {
 		return id == null ? null : last.sections[id];
 	}
 
-	/** Whether the declarations and modules are the ones the homes were worked out for. */
-	function declares(modules:Map<String, Int>, declarations:DeclarationOwners):Bool {
-		if (declarations.lineage != declared || declarations.revision() != declaredRevision)
-			return false;
+	/** The declarations and modules that are not as when the homes were worked out, or null when that is not known. */
+	function changedNames(modules:Map<String, Int>, declarations:DeclarationOwners):Null<Array<String>> {
+		var names = declarations.lineage == declared ? declarations.changedSince(declaredRevision) : null;
+		if (names == null)
+			return null;
 		var count = 0;
-		for (module in modules.keys()) {
-			if (!declaredModules.exists(SymbolTable.intern(module)))
-				return false;
-			count++;
-		}
-		return count == moduleCount;
+		for (module in modules.keys())
+			if (declaredModules.exists(SymbolTable.intern(module)))
+				count++;
+			else
+				names.push(module);
+		if (count < moduleCount)
+			for (id in declaredModules.keys())
+				if (!modules.exists(id.name()))
+					names.push(id.name());
+		return names;
 	}
 
 	/** The section `name` belongs to: the module that declares what it is named after, or the shared section. */
@@ -2663,6 +2812,51 @@ class HlSectionCache {
 }
 
 /**
+ * What each section owns, while a write that goes on from another's lists moves entries between sections: it copies the lists it
+ * changes, as a write that fails leaves the others as they were, and marks their sections.
+ */
+@:nullSafety(Strict)
+private class HlOwnedLists {
+	final lists:Array<Array<Int>>;
+	final marks:Array<Bool>;
+	final copied:Map<Int, Bool> = [];
+
+	public function new(lists:Array<Array<Int>>, marks:Array<Bool>) {
+		this.lists = lists.copy();
+		this.marks = marks;
+	}
+
+	/** Moves `entry` from the section `from` to `to`; one below 0 is no section. An entry that stays marks its section. */
+	public function move(entry:Int, from:Int, to:Int):Void {
+		if (to >= 0)
+			marks[to] = true;
+		if (from == to)
+			return;
+		if (from >= 0) {
+			marks[from] = true;
+			own(from).remove(entry);
+		}
+		if (to >= 0)
+			own(to).push(entry);
+	}
+
+	function own(id:Int):Array<Int> {
+		if (!copied.exists(id)) {
+			copied.set(id, true);
+			lists[id] = lists[id].copy();
+		}
+		return lists[id];
+	}
+
+	/** The lists, each in the order of its entries' keys. */
+	public function ordered(key:Int->String):Array<Array<Int>> {
+		for (id in copied.keys())
+			HlSectionWriter.orderByKey(lists[id], key);
+		return lists;
+	}
+}
+
+/**
  * Where a write put everything (`HlSectionWriter.assignHomes`) and what of its module the next write compares with its own to
  * tell which sections may read otherwise (`HlSectionWriter.continueHomes`): the number of the tables it was relocated into and
  * their lengths, the places of its functions, the hashes of the modules' texts, its snapshots, and the sections written, by
@@ -2671,6 +2865,7 @@ class HlSectionCache {
 private class HlSectionLayout {
 	public final serial:Int;
 	public final functionIndices:Array<Int>;
+	public final functionTypes:Array<Int>;
 	public final paths:Array<String>;
 	public final ids:SymbolMap<Int>;
 	public final functionHomes:Array<Int>;
@@ -2678,7 +2873,7 @@ private class HlSectionLayout {
 	public final globalHomes:Array<Int>;
 	public final types:Int;
 	public final globals:Int;
-	public final natives:Int;
+	public final natives:Array<HlNative>;
 	public final constants:Int;
 	public final functionPositions:Array<Int>;
 	public final nativePositions:Array<Int>;
@@ -2698,13 +2893,15 @@ private class HlSectionLayout {
 	/** By type index, its lifetime group (`HlSectionWriter.typeGroups`). */
 	public final typeGroups:Array<Null<String>>;
 
-	public function new(serial, functionIndices, paths, ids, functionHomes, typeHomes, globalHomes, types, globals,
+	public function new(serial, functionIndices, functionTypes, paths, ids, functionHomes, typeHomes, globalHomes,
+			types, globals,
 			natives, constants, functionPositions, nativePositions, constantOfGlobal, valueOfGlobal,
 			ownedFunctions, ownedTypes, ownedGlobals, snapshotHomes, snapshots, modules, sections, linked, typeGroups) {
 		this.linked = linked;
 		this.typeGroups = typeGroups;
 		this.serial = serial;
 		this.functionIndices = functionIndices;
+		this.functionTypes = functionTypes;
 		this.paths = paths;
 		this.ids = ids;
 		this.functionHomes = functionHomes;
@@ -2741,6 +2938,17 @@ private class HlSectionEntry {
 	public final named:Null<HlSectionReads>;
 	public final fingerprint:Null<HlSectionFingerprint>;
 	public final collected:Null<HlCollected>;
+
+	/** Whether the section imports a function of `indices`; one that does not know what it imports may. */
+	public function importsAny(indices:Map<Int, Bool>):Bool {
+		var known = collected;
+		if (known == null)
+			return true;
+		for (index in known.imports)
+			if (indices.exists(index))
+				return true;
+		return false;
+	}
 
 	/** The content hashes of the files the lines of the section's functions are in: a change to one may move them. */
 	public final files:Array<Int>;
@@ -2831,11 +3039,8 @@ private typedef HlCollected = {
 	final chain:Int;
 	final ownedTypes:Array<Int>;
 
-	/**
-	 * The definitions of `ownedTypes`, as the objects they were, which a live build can redefine in their slots; null for a
-	 * write that lays its sections out (`HlSectionLayout`), whose tables never change an entry once made.
-	 */
-	final ownedDefinitions:Null<Array<HlTypeDef>>;
+	/** The definitions of `ownedTypes`, which a later build can define otherwise in their slots. */
+	final ownedDefinitions:Array<HlTypeDef>;
 
 	/** The lifetime groups of `ownedTypes`, by position; null when none names one. */
 	final ownedGroups:Null<Array<Null<String>>>;

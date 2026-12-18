@@ -25,7 +25,7 @@ import std.test.Expect;
 	ui.submit(root, frame);
 	Expect.noAllocations("idle-submit", () -> ui.submit(root, frame));
 	var idleRoot = ui.root;
-	Expect.that(idleRoot != null && idleRoot.layout.text == "one", "the idle frame lost its root's text");
+	Expect.that(idleRoot != null && idleRoot.text == "one", "the idle frame lost its root's text");
 	var idle = ui.frameMetrics;
 	Expect.that(idle != null && idle.reusedSubmission && !idle.nativeLayoutSubmitted && idle.nativeLayoutReused
 		&& idle.frameNumber == firstNumber + 2 && idle.nodeCount == first.nodeCount
@@ -33,7 +33,7 @@ import std.test.Expect;
 	source.value = "two";
 	var changed = ui.submit(root, frame);
 	var current = ui.frameMetrics;
-	Expect.that(changed.layout.text == "two" && current != null && !current.reusedSubmission
+	Expect.that(changed.text == "two" && current != null && !current.reusedSubmission
 		&& first.frameNumber == firstNumber, "a changed frame reused the submission, or changed an earlier snapshot");
 	ui.dispose();
 	fonts.dispose();

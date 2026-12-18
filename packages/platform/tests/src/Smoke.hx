@@ -83,7 +83,7 @@ class Smoke {
 		try {
 			EventBytes.decodeClipboardFiles(std.bytes.Bytes.alloc(4), 0);
 			eventOk = false;
-		} catch (_:Dynamic) {}
+		} catch (_:Exception) {}
 		var payloadOk = true;
 		if (NativeKit.nk_clipboard_set_text("nativekit ffi") == Result.Ok) {
 			var completed = false;
@@ -257,16 +257,16 @@ class Smoke {
 			window.setDecorationRegions([]);
 			var childBusy = true;
 			window.registerDependent(() -> {
-				if (!window.nativeHandle().isValid()) throw "dependent lost its parent handle";
-				if (childBusy) throw "child is busy";
+				if (!window.nativeHandle().isValid()) throw new Exception("dependent lost its parent handle");
+				if (childBusy) throw new Exception("child is busy");
 			});
 			var refused = false;
-			try window.dispose() catch (_:Dynamic) refused = true;
+			try window.dispose() catch (_:Exception) refused = true;
 			windowOk = windowOk && refused && !window.isDisposed() && window.nativeHandle().isValid();
 			childBusy = false;
 			window.dispose();
 			windowOk = windowOk && window.isDisposed();
-		} catch (error:Dynamic) {
+		} catch (error:Exception) {
 			trace("NativeKit window/dialog smoke failed: " + error);
 			windowOk = !windowCreated && '$error'.indexOf("(-4)") >= 0;
 			if (windowCreated) dialogCancellationOk = false;
@@ -284,7 +284,7 @@ class Smoke {
 		var fileWatchOk = NativeKitFileWatchTests.run(events);
 		var lifetimeOk = NativeKitLifetimeTests.run(events);
 		var shutdownObserverError = false;
-		try runtime.dispose() catch (error:Dynamic) shutdownObserverError = '$error' == "shutdown observer";
+		try runtime.dispose() catch (error:Exception) shutdownObserverError = '$error' == "shutdown observer";
 		if (!shutdownObserverError) return 28;
 		if (!lifetimeOk || !NativeKitLifetimeTests.afterShutdown(events.requests)) return 27;
 		if (!events.isDisposed() || !lifetimeSubscription.isDisposed())

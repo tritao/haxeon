@@ -1,21 +1,21 @@
 import haxeon.ui.core.EventDispatcher;
 import haxeon.ui.core.FocusManager;
+import haxeon.ui.core.NodeId;
 import haxeon.ui.core.RenderNode;
 import haxeon.ui.core.UiEvent;
-import haxeon.ui.core.WidgetId;
 import std.test.Expect;
 
 /** Non-bubbling focus events capture through stable component ancestors and keep their original path. */
 @:test function focusCapture():Void {
-	var root = new RenderNode(new WidgetId(1)), wrapper = new RenderNode(new WidgetId(2));
-	var target = new RenderNode(new WidgetId(3)), seen:Array<String> = [], bubbles = 0;
+	var root = new RenderNode(new NodeId(1)), wrapper = new RenderNode(new NodeId(2));
+	var target = new RenderNode(new NodeId(3)), seen:Array<String> = [], bubbles = 0;
 	var detach = false, stop = false;
 	root.add(wrapper);
 	wrapper.add(target);
 	for (kind in [UiEventKind.Focus, UiEventKind.Blur]) {
 		root.on(kind, event -> {
 			if (!event.target.equals(target.id) || event.phase != UiEventPhase.Capture
-				|| !event.currentTarget.equals(root.id)) throw "Invalid captured focus event";
+				|| !event.currentTarget.equals(root.id)) throw new Exception("Invalid captured focus event");
 			seen.push("root");
 			if (detach) wrapper.detach();
 		}, UiEventPhase.Capture);
@@ -24,11 +24,12 @@ import std.test.Expect;
 			if (stop) event.stopPropagation();
 		}, UiEventPhase.Capture);
 		target.on(kind, event -> {
-			if (event.phase != UiEventPhase.Capture) throw "Target capture listener ran in the wrong phase";
+			if (event.phase != UiEventPhase.Capture)
+				throw new Exception("Target capture listener ran in the wrong phase");
 			seen.push("target-capture");
 		}, UiEventPhase.Capture);
 		target.on(kind, event -> {
-			if (event.phase != UiEventPhase.Target) throw "Target listener ran outside target delivery";
+			if (event.phase != UiEventPhase.Target) throw new Exception("Target listener ran outside target delivery");
 			seen.push("target");
 		});
 		root.on(kind, _ -> bubbles++);

@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# The UI's web builds: the C API example and NativeKit's browser tests (this tree's CMake project, with Emscripten), and the
+# The UI's web builds: NativeKit's browser tests (this tree's CMake project, with Emscripten), and the
 # showcase, a web app (examples/ui_showcase_web) that `haxeon build --target wasm32` or wasm-gc builds with its page, native
 # host and fonts into examples/ui_showcase_web/build/web/TARGET/.
 set -euo pipefail
@@ -29,7 +29,6 @@ emcmake cmake -S "$repo_dir/native" -B "$build_dir" -G Ninja \
     -DNKUI_HAXEON_DIR="$haxeon_dir" \
     -DNK_SOKOL_BACKEND=gles3
 cmake --build "$build_dir" --target \
-    nativekit_ui_c_api \
     nativekit_platform_parity \
     nativekit_web_accessibility \
     nativekit_web_system_equivalents
@@ -39,7 +38,6 @@ cmake --build "$build_dir" --target \
 
 echo
 echo "Web build complete:"
-echo "  $build_dir/nativekit_ui_c_api.html"
 echo "  $repo_dir/examples/ui_showcase_web/build/web/$haxeon_target/index.html"
 echo "  $build_dir/nativekit/tests/nativekit_platform_parity.html"
 echo "  $build_dir/nativekit/tests/nativekit_web_accessibility.html"

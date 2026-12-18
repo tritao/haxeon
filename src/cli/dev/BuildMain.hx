@@ -241,7 +241,7 @@ class BuildMain {
 		if (!inherit)
 			try {
 				return ProcessRunner.run(command, arguments, root(), new Map(), false);
-			} catch (_:Dynamic) {
+			} catch (_:haxe.Exception) {
 				return 127;
 			}
 		try {
@@ -251,7 +251,7 @@ class BuildMain {
 				Process(command, arguments, root(), new Map())),
 				result = new Executor(currentEnvironment(), 1).execute(new ExecutionPlan([action]));
 			return result.exitCode;
-		} catch (_:Dynamic) {
+		} catch (_:haxe.Exception) {
 			return 127;
 		}
 	}

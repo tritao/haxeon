@@ -390,7 +390,7 @@ class ProjectWorkspace {
 		for (file in configFiles)
 			try
 				configurations.push(parseConfiguration(file))
-			catch (failure:Dynamic)
+			catch (failure:haxe.Exception)
 				errors.push('$file: ${Std.string(failure)}');
 		for (configuration in configurations) {
 			if (configuration.libraries.length > 0)
@@ -438,13 +438,13 @@ class ProjectWorkspace {
 			var packageDir = normalize(Path.join([directory, name]));
 			if (!FileSystem.isDirectory(packageDir))
 				continue;
-			var manifestPath = try PackageManifest.find(packageDir) catch (_:Dynamic) null;
+			var manifestPath = try PackageManifest.find(packageDir) catch (_:haxe.Exception) null;
 			if (manifestPath == null)
 				continue;
 			try {
 				var manifest = PackageManifest.parse(manifestPath, File.getContent(manifestPath));
 				dependencies.set(manifest.packageName, project.sources.PackageSource.Path(packageDir));
-			} catch (_:Dynamic) {}
+			} catch (_:haxe.Exception) {}
 		}
 		if (!dependencies.keys().hasNext())
 			return null;
@@ -455,7 +455,7 @@ class ProjectWorkspace {
 				resolved = new PackageResolver(ProjectDiscovery.sourceAcquirer(true)).resolve(virtualFile, null, false,
 					null, program);
 			return configurationFromResolved(virtualFile, resolved, false, roots);
-		} catch (_:Dynamic) {
+		} catch (_:haxe.Exception) {
 			return null;
 		}
 	}
@@ -479,7 +479,7 @@ class ProjectWorkspace {
 				documentConfigurations.set(file, true);
 				configurations.push(configuration);
 				addSourceRoots(configuration.classPaths, sources, isOpen);
-			} catch (failure:Dynamic) {
+			} catch (failure:haxe.Exception) {
 				errors.push('$file: ${Std.string(failure)}');
 			}
 		}
@@ -822,12 +822,12 @@ class ProjectWorkspace {
 			var directory = pending.pop();
 			if (directory == null)
 				break;
-			var canonicalDir = try Paths.key(normalize(FileSystem.fullPath(directory))) catch (_:Dynamic)
+			var canonicalDir = try Paths.key(normalize(FileSystem.fullPath(directory))) catch (_:haxe.Exception)
 				Paths.key(normalize(directory));
 			if (visitedDirs.exists(canonicalDir))
 				continue;
 			visitedDirs.set(canonicalDir, true);
-			var names = try FileSystem.readDirectory(directory) catch (_:Dynamic) continue;
+			var names = try FileSystem.readDirectory(directory) catch (_:haxe.Exception) continue;
 			names.sort(Reflect.compare);
 			for (name in names) {
 				var path = normalize(Path.join([directory, name])),
@@ -839,14 +839,14 @@ class ProjectWorkspace {
 					|| (presumeOutputs && (name == "build" || name == "out")
 					&& !declaredSourceDirectories.exists(pathKey)))
 					continue;
-				var isDir = try FileSystem.isDirectory(path) catch (_:Dynamic) continue;
+				var isDir = try FileSystem.isDirectory(path) catch (_:haxe.Exception) continue;
 				if (isDir)
 					pending.push(path);
 				else if (StringTools.endsWith(name, ".hx")) {
 					var preferred = preferredSourceRootByKey(pathKey);
 					if (preferred == null || !Paths.equals(preferred, root))
 						continue;
-					var source = try FileVersion.readSource(path) catch (_:Dynamic) continue;
+					var source = try FileVersion.readSource(path) catch (_:haxe.Exception) continue;
 					var compilerPath = modulePath(root, path);
 					var existing = diskPathByCompiler.get(compilerPath);
 					if (existing != null && !Paths.equals(existing, path)) {

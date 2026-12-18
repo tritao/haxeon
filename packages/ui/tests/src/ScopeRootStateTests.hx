@@ -12,32 +12,33 @@ import std.reactive.Signal;
 		var context = new BuildContext(new StateStore(), null, null, null, Theme.light());
 		var view = new TrackedScope("stateful", () -> {
 			var value = reads.value;
-			return new Checkbox("check", "Check", value > 0, _ -> {});
+			return new Checkbox("Check", value > 0, _ -> {});
 		});
 		for (i in 0...3) {
 			context.beginFrame();
 			reads.value = i;
 			var root = view.build(context).node();
-			if (context.renderScopeAt(root) == null) throw "Stateful body lost its native owner";
+			if (context.componentScopeAt(root) == null) throw new Exception("Stateful body lost its native owner");
 			context.stateStore.endFrame();
 		}
 		context.dispose();
 		context.stateStore.dispose();
-		if (reads.hasFieldReaders(0)) throw "Disposed stateful scope retained a reader";
+		if (reads.hasFieldReaders(0)) throw new Exception("Disposed stateful scope retained a reader");
 	}
 	public static function installationFailure():Void {
 		var store = new RejectingScopeStore();
 		var context = new BuildContext(store, null, null, null, Theme.light());
 		var source = new Signal<Int>(0);
-		var view = new TrackedScope("rejected", () -> new Checkbox("check", '${source.value}'));
+		var view = new TrackedScope("rejected", () -> new Checkbox('${source.value}'));
 		context.beginFrame();
 		var failed = false;
-		try view.build(context).node() catch (error:Dynamic) {
+		try view.build(context).node() catch (error:Exception) {
 			if ('$error' != "Expected installation failure") throw error;
 			failed = true;
 		}
 		if (!failed || source.hasFieldReaders(0)
-			|| context.renderScopes.length != 0) throw "Failed installation retained a subscribed native owner";
+			|| context.componentScopes.length != 0)
+			throw new Exception("Failed installation retained a subscribed native owner");
 		context.dispose();
 		store.dispose();
 	}
@@ -46,8 +47,8 @@ import std.reactive.Signal;
 @:test function scopeRootState():Void
 	ScopeRootStateMain.scopeRootState();
 @:access(haxeon.ui.core.ViewRoot) private class RejectingScopeStore extends StateStore {
-	override public function installScope(owner:haxeon.ui.core.RenderScope):Void {
-		throw "Expected installation failure";
+	override public function installScope(owner:haxeon.ui.core.ComponentScope):Void {
+		throw new Exception("Expected installation failure");
 	}
 }
 

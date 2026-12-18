@@ -1,5 +1,5 @@
 package haxeon.ui.widgets.navigation;
-import haxeon.ui.core.View;
+import haxeon.ui.core.Component;
 import haxeon.ui.core.ViewRoot;
 import haxeon.ui.style.StyleType;
 
@@ -16,9 +16,12 @@ import haxeon.ui.semantics.Semantics;
 import haxeon.ui.widgets.Icon;
 
 /** Bottom navigation: equal items with icon 22 and label 12; the active item is accent and the bar clears the safe area. */
-class BottomBar implements View {
+struct BottomBar implements Component implements Equatable {
 	/** The style type of its root, "bottom-bar". */
-	public static final WidgetType = new StyleType("bottom-bar");
+	public static final Kind = new StyleType("bottom-bar");
+
+	/** The ID style rules select it by, or null. */
+	public final styleId:Null<String>;
 
 	/** The style type of its item, "bottom-bar-item". */
 	public static final ItemType = new StyleType("bottom-bar-item");
@@ -41,8 +44,6 @@ class BottomBar implements View {
 	 */
 	public static var defaultBottomInset:Float = 0.0;
 
-	/** Identifies the bar among its siblings, so its state survives rebuilds: required, and never empty. */
-	public final key:String;
 
 	/** The destinations, in order. */
 	public final items:Array<BottomBarItem>;
@@ -59,12 +60,11 @@ class BottomBar implements View {
 	/** Space kept below the items for the device's safe area, in logical pixels. */
 	public final bottomInset:Float;
 
-	/** A bottom bar over `items` with `selected` current. Throws when `key` is empty. */
-	public function new(key:String, items:Array<BottomBarItem>, selected:String, @:escaping onSelect:String->Void,
+	/** A bottom bar over `items` with `selected` current. */
+	public function new(items:Array<BottomBarItem>, selected:String, @:escaping onSelect:String->Void,
 			?style:LayoutStyle,
-			bottomInset:Float = defaultBottomInset) {
-		if (key == null || key.isEmpty()) throw "Bottom bars require a stable key";
-		this.key = key;
+			bottomInset:Float = defaultBottomInset, ?styleId:String) {
+		this.styleId = styleId;
 		this.items = items == null ? [] : items.copy();
 		this.selected = selected == null ? "" : selected;
 		this.onSelect = onSelect;
@@ -72,12 +72,12 @@ class BottomBar implements View {
 		this.bottomInset = bottomInset;
 	}
 
-	public function scopeKey():Null<String> return key;
+	public function kind():StyleType
+		return Kind;
 
-	public function inputsEqual(previous:View):Bool {
-		if (!(previous is BottomBar)) return false;
-		var other:BottomBar = cast previous;
-		if (key != other.key || selected != other.selected || onSelect != other.onSelect
+	/** Whether `other` describes the same BottomBar. */
+	public function equals(other:BottomBar):Bool {
+		if (styleId != other.styleId || selected != other.selected || onSelect != other.onSelect
 			|| bottomInset != other.bottomInset || items.length != other.items.length
 			|| haxeon.Diff.mask(style, other.style) != 0) return false;
 		for (index in 0...items.length) {
@@ -89,15 +89,15 @@ class BottomBar implements View {
 		return true;
 	}
 
-	public function body(context:BuildContext):ViewRoot return buildBar(context, context.rootId(WidgetType.name));
+	public function body(context:BuildContext):ViewRoot return buildBar(context, context.rootId(Kind.name));
 
 
-	function buildBar(context:BuildContext, id:haxeon.ui.core.WidgetId):RenderNode {
+	function buildBar(context:BuildContext, id:haxeon.ui.core.NodeId):RenderNode {
 		var rootStyle = style;
 		rootStyle.direction = LayoutDirection.TopToBottom;
 		rootStyle.width = LayoutAxis.grow();
 		rootStyle.background = context.theme.tokens.surfaceRaised;
-		var root = NavUi.box(context, id, WidgetType, key, rootStyle);
+		var root = NavUi.box(context, id, Kind, styleId, rootStyle);
 		var tabs = new Semantics(AccessibilityRole.TabList, "Navigation");
 		tabs.orientation = AccessibilityOrientation.Horizontal;
 		root.semantics = tabs;
@@ -117,7 +117,7 @@ class BottomBar implements View {
 		var row = NavUi.child(context, "items", ItemsType, rowStyle);
 		for (position in 0...items.length) {
 			var item = items[position];
-			row.add(context.withScope(new Key("item:" + item.id),
+			row.add(context.withSlot(new Key("item:" + item.id),
 				() -> buildItem(context, item, position)));
 		}
 		root.add(row);
@@ -163,8 +163,7 @@ class BottomBar implements View {
 			background = active ? Color.rgba(accent.red, accent.green, accent.blue, 0.14) : NavUi.transparent
 		};
 		var iconBox = NavUi.child(context, "icon-box", IconBoxType, iconBoxStyle);
-		iconBox.add(context.withScope(new Key("icon"),
-			() -> new Icon("glyph", item.icon, 22.0, foreground).build(context)));
+		iconBox.add(context.buildKeyed(new Key("icon"), new Icon(item.icon, 22.0, foreground)));
 		if (item.badge != null && item.badge > 0) {
 			var countText = item.badge > 99 ? "99+" : '${item.badge}';
 			var badgeStyle = new LayoutStyle {

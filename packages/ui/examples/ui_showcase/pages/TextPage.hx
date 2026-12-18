@@ -9,18 +9,18 @@ import haxeon.ui.Insets;
 import haxeon.ui.LayoutAxis;
 import haxeon.ui.LayoutStyle;
 import haxeon.ui.core.UiKey;
-import haxeon.ui.widgets.KeyedView;
+import haxeon.ui.widgets.Keyed;
 import haxeon.ui.widgets.layout.Row;
 import haxeon.ui.widgets.text.TextEditorState;
 import haxeon.ui.widgets.text.TextField;
 
 /** Interactive text editing, multilingual shaping, selection and IME diagnostics. */
 class TextPage {
-	public static function build(explorer:UiExplorer, items:Array<KeyedView>):Void {
+	public static function build(explorer:UiExplorer, items:Array<Keyed>):Void {
 		explorer.pageHeading(items, "Text & Input",
 			"Edit real text, exercise clipboard and focus traversal, and inspect the live IME transaction.");
 
-		items.push(explorer.keyed("text-editors", new Row("text-editors", [explorer.keyed("latin-and-rtl",
+		items.push(explorer.keyed("text-editors", new Row([explorer.keyed("latin-and-rtl",
 			explorer.panel("latin-and-rtl-card", [explorer.keyed("heading", explorer.heading("Latin, Arabic & Hebrew")),
 			explorer.keyed("latin-label", explorer.label("Display name · Enter submits")),
 			explorer.keyed("latin", editor(explorer, "demo-name", explorer.state.controls.nameValue,
@@ -60,8 +60,8 @@ class TextPage {
 			explorer.panel("text-actions-card", [explorer.keyed("heading", explorer.heading("Clipboard & focus tests")),
 			explorer.keyed("copy",
 			explorer.caption("The buttons focus Display name before invoking the same shortcuts used by the platform keyboard.")),
-			explorer.keyed("buttons", new Row("text-action-buttons",
-			[explorer.keyed("copy-button", explorer.button("Copy", "text-copy", () -> {
+			explorer.keyed("buttons",
+			new Row([explorer.keyed("copy-button", explorer.button("Copy", "text-copy", () -> {
 				if (explorer.textCommand("Display name", UiKey.C))
 					explorer.recordTextClipboardAction("Copy requested from Display name");
 			})),
@@ -77,8 +77,8 @@ class TextPage {
 			if (explorer.textCommand("Display name", UiKey.A))
 				explorer.recordTextClipboardAction("Select all requested in Display name");
 		}))], explorer.rowStyle(8.0))),
-			explorer.keyed("focus-buttons", new Row("text-focus-buttons",
-			[explorer.keyed("focus-latin", explorer.button("Focus Latin", "text-focus-latin", () -> {
+			explorer.keyed("focus-buttons",
+			new Row([explorer.keyed("focus-latin", explorer.button("Focus Latin", "text-focus-latin", () -> {
 			explorer.focusTextEditor("Display name");
 		})),
 			explorer.keyed("focus-notes", explorer.button("Focus notes", "text-focus-notes", () -> {
@@ -98,7 +98,7 @@ class TextPage {
 
 	static function editor(explorer:UiExplorer, key:String, value:String, label:String,
 			multiline:Bool, @:escaping onChange:String->Void):TextField {
-		return new TextField(key, value, onChange, editorStyle(explorer, multiline ? 142.0 : 42.0), label,
+		return new TextField(value, onChange, editorStyle(explorer, multiline ? 142.0 : 42.0), label,
 			multiline:, onSubmit: multiline ? null : _ -> explorer.recordTextSubmit(label),
 			onDiagnostics: explorer.recordTextDiagnostics);
 	}

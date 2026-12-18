@@ -1,7 +1,8 @@
 import haxeon.ui.core.BuildContext;
+import haxeon.ui.core.Component;
 import haxeon.ui.core.Shared;
-import haxeon.ui.core.ValueView;
 import haxeon.ui.core.ViewRoot;
+import haxeon.ui.style.StyleType;
 
 /**
  * The explorer's whole UI as one component: a frame submits it, and its body (UiExplorer.buildRoot) runs again only when
@@ -9,14 +10,16 @@ import haxeon.ui.core.ViewRoot;
  * come from observed state (ExplorerState) or from the build context; the explorer soak's retention check finds what does
  * not.
  */
-struct ExplorerRoot implements ValueView {
+struct ExplorerRoot implements Component implements Equatable {
+	public static final Kind = new StyleType("explorer");
+
 	final explorer:Shared<UiExplorer>;
 
 	public function new(explorer:UiExplorer)
 		this.explorer = new Shared(explorer);
 
-	public function scopeKey():Null<String>
-		return "explorer";
+	public function kind():StyleType
+		return Kind;
 
 	public function body(context:BuildContext):ViewRoot {
 		var explorer = this.explorer.value;

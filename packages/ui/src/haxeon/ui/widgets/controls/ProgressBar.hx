@@ -1,5 +1,5 @@
 package haxeon.ui.widgets.controls;
-import haxeon.ui.core.View;
+import haxeon.ui.core.Stateful;
 import haxeon.ui.core.ViewRoot;
 import haxeon.ui.style.StyleIdentity;
 import haxeon.ui.style.StyleType;
@@ -7,7 +7,6 @@ import haxeon.ui.style.StyleType;
 import haxeon.ui.Canvas;
 import haxeon.ui.Color;
 import haxeon.ui.LayoutAxis;
-import haxeon.ui.LayoutNode;
 import haxeon.ui.LayoutStyle;
 import haxeon.ui.Rect;
 import haxeon.ui.ResolvedLayoutItem;
@@ -16,25 +15,28 @@ import haxeon.ui.animation.AnimationController;
 import haxeon.ui.animation.AnimationScheduler;
 import haxeon.ui.core.BuildContext;
 import haxeon.ui.core.RenderNode;
-import haxeon.ui.core.State;
 import haxeon.ui.semantics.Semantics;
 import haxeon.ui.style.StyleProperty;
 import haxeon.ui.style.StyleSheet.StyleRule;
 import haxeon.ui.style.StyleValue;
 import haxeon.ui.theme.ThemeRules;
 import haxeon.ui.theme.ThemeTokens;
+import std.reactive.ReactiveRuntime;
 
 /**
  * Read-only progress indicator painted from a normalized numeric range. Its fields are observable: setting `value` or
  * `mode` reruns the bar's scope.
  */
-class ProgressBar implements View implements Observable {
+struct ProgressBar implements Stateful<ProgressPainter> implements Equatable {
 	/** The style type of ProgressBar's nodes, "progress-bar". */
-	public static final WidgetType = new StyleType("progress-bar");
+	public static final Kind = new StyleType("progress-bar");
+
+	/** The ID style rules select it by, or null. */
+	public final styleId:Null<String>;
 
 	/** The theme's rules for progress bars, over its tokens. */
 	public static final Rules:Array<StyleRule> = [
-		ThemeRules.rule(ThemeRules.select(WidgetType), [
+		ThemeRules.rule(ThemeRules.select(Kind), [
 			StyleValue.colorToken(StyleProperty.ProgressTrackColor, \ThemeTokens.surfaceSunken),
 			StyleValue.colorToken(StyleProperty.ProgressFillColor, \ThemeTokens.accent)
 		])
@@ -43,7 +45,6 @@ class ProgressBar implements View implements Observable {
 	/**
 	 * Identifies the bar among its siblings, so its animation carries on across rebuilds: required, and never empty.
 	 */
-	public final key:String;
 
 	/** What is in progress, which assistive technology announces. */
 	public final label:Null<String>;
@@ -69,20 +70,19 @@ class ProgressBar implements View implements Observable {
 	 * A bar showing `value` between `minimum` and `maximum`, clamped into that range. Throws when `key` is empty, a
 	 * number is not finite, or the range is empty.
 	 */
-	public function new(key:String,
-			value:Float,
+	public function new(value:Float,
 			minimum:Float = 0.0,
 			maximum:Float = 1.0,
 			?label:String,
 			?style:LayoutStyle,
 			mode:ProgressMode = ProgressMode.Determinate,
-			animationDuration:Float = 0.22) {
-		if (key == null || key.isEmpty() || !finite(value)
+			animationDuration:Float = 0.22, ?styleId:String) {
+		this.styleId = styleId;
+		if (!finite(value)
 			|| !finite(minimum) || !finite(maximum)
-			|| maximum <= minimum) throw "Progress values and range are invalid";
-		this.key = key;
+			|| maximum <= minimum) throw new Exception("Progress values and range are invalid");
 		this.label = label;
-		this.value = clamp(value, minimum, maximum);
+		this.value = value.clamp(minimum, maximum);
 		this.minimum = minimum;
 		this.maximum = maximum;
 		this.style = style;
@@ -90,22 +90,23 @@ class ProgressBar implements View implements Observable {
 		this.animationDuration = animationDuration;
 	}
 
-	public function scopeKey():Null<String> return key;
+	public function kind():StyleType
+		return Kind;
 
-	public function inputsEqual(previous:View):Bool {
-		if (!(previous is ProgressBar)) return false;
-		var other:ProgressBar = cast previous;
-		return key == other.key && label == other.label && value == other.value && minimum == other.minimum
+	/** Whether `other` describes the same ProgressBar. */
+	public function equals(other:ProgressBar):Bool {
+		return styleId == other.styleId && label == other.label && value == other.value && minimum == other.minimum
 			&& maximum == other.maximum && mode == other.mode && animationDuration == other.animationDuration
 			&& style == other.style;
 	}
 
-	public function body(context:BuildContext):ViewRoot return buildControl(context, context.rootId("progress"));
+	public function createState(context:BuildContext):ProgressPainter
+		return new ProgressPainter(context.animations, (value - minimum) / (maximum - minimum));
 
-
-	function buildControl(context:BuildContext, nodeId:haxeon.ui.core.WidgetId):RenderNode {
+	public function body(context:BuildContext, painter:ProgressPainter):ViewRoot {
+		var nodeId = context.rootId("progress");
 		var style = defaultStyle(context.theme.tokens).overriddenBy(this.style);
-		var identity = new StyleIdentity(WidgetType, key, key);
+		var identity = new StyleIdentity(Kind, styleId);
 		var computed = context.resolveStyled(nodeId, identity, style);
 		var node = context.createResolvedNode(nodeId, LayoutVisualKind.Custom, computed.toNodeStyle());
 		context.applyStyled(node, identity, computed);
@@ -121,10 +122,6 @@ class ProgressBar implements View implements Observable {
 		}
 		node.semantics = semantics;
 		var fraction = (value - minimum) / (maximum - minimum);
-		var stored:State<ProgressPainter> = context.resourceState(node.id,
-			() -> new ProgressPainter(context.animations, fraction),
-			(painter:ProgressPainter) -> painter.dispose());
-		var painter:ProgressPainter = cast stored.value;
 		painter.configure(mode, fraction, animationDuration, context.environment.reducedMotion);
 		node.onPaint((canvas, geometry) -> {
 			var liveStyle:haxeon.ui.style.ComputedStyle = cast node.computedStyle;
@@ -146,9 +143,6 @@ class ProgressBar implements View implements Observable {
 		return result;
 	}
 
-	static inline function clamp(value:Float,
-			minimum:Float, maximum:Float):Float return value < minimum ? minimum : value > maximum ? maximum : value;
-
 	static inline function finite(value:Float):Bool return value == value && value - value == 0.0;
 }
 
@@ -161,8 +155,8 @@ enum ProgressMode implements Hashable {
 	Indeterminate;
 }
 
-/** Retained animation state and drawing for determinate and indeterminate progress. */
-internal class ProgressPainter implements Disposable {
+/** A progress bar's state while it is mounted: its animation, determinate or not, and how it draws it. */
+class ProgressPainter implements Disposable {
 	final scheduler:AnimationScheduler;
 	final tween:AnimationController;
 	final loop:LoopAnimation;
@@ -172,9 +166,9 @@ internal class ProgressPainter implements Disposable {
 	var mode:ProgressMode;
 	var reducedMotion:Bool;
 
-	public function new(scheduler:AnimationScheduler, fraction:Float) {
+	internal function new(scheduler:AnimationScheduler, fraction:Float) {
 		this.scheduler = scheduler;
-		target = clamp(fraction);
+		target = fraction.clamp(0.0, 1.0);
 		tween = new AnimationController(scheduler);
 		tween.play(target, target, 0.0);
 		loop = new LoopAnimation(0.85);
@@ -184,8 +178,11 @@ internal class ProgressPainter implements Disposable {
 		reducedMotion = false;
 	}
 
-	public function configure(nextMode:ProgressMode, fraction:Float, duration:Float,
-			reduceMotion:Bool):Void {
+	/** Sets what the bar shows from a build, which does not depend on the animation it starts. */
+	internal function configure(nextMode:ProgressMode, fraction:Float, duration:Float, reduceMotion:Bool):Void
+		ReactiveRuntime.withoutTracking(() -> apply(nextMode, fraction, duration, reduceMotion));
+
+	function apply(nextMode:ProgressMode, fraction:Float, duration:Float, reduceMotion:Bool):Void {
 		var previousMode = mode;
 		mode = nextMode;
 		reducedMotion = reduceMotion;
@@ -198,7 +195,7 @@ internal class ProgressPainter implements Disposable {
 			return;
 		}
 		stopLoop();
-		var next = clamp(fraction);
+		var next = fraction.clamp(0.0, 1.0);
 		if (reduceMotion) {
 			target = next;
 			if (tween.value != next)
@@ -221,7 +218,7 @@ internal class ProgressPainter implements Disposable {
 			tween.play(tween.value, next, duration, Easing.EaseOut);
 	}
 
-	public function paint(canvas:Canvas, geometry:ResolvedLayoutItem,
+	internal function paint(canvas:Canvas, geometry:ResolvedLayoutItem,
 			track:Color, fill:Color):Void {
 		canvas.fillRectIfPositive(new Rect(0.0, 0.0, geometry.width, geometry.height), track);
 		if (mode == ProgressMode.Determinate) {
@@ -247,7 +244,4 @@ internal class ProgressPainter implements Disposable {
 			loopRegistration.cancel();
 		loopRegistration = null;
 	}
-
-	static inline function clamp(value:Float):Float
-		return value < 0.0 ? 0.0 : value > 1.0 ? 1.0 : value;
 }

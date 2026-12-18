@@ -762,13 +762,13 @@ private class SourceHasher {
 	function hashStream(path:String, buffer:Bytes):Void {
 		scoped var file = switch std.fs.FileHandle.open(path, Read) {
 			case Ok(handle): handle;
-			case Err(error): throw 'Cannot open $path ($error)';
+			case Err(error): throw new haxe.Exception('Cannot open $path ($error)');
 		};
 		reset();
 		while (true) {
 			var count = switch file.read(buffer) {
 				case Ok(n): n;
-				case Err(error): throw 'Cannot read $path ($error)';
+				case Err(error): throw new haxe.Exception('Cannot read $path ($error)');
 			};
 			if (count == 0)
 				break;

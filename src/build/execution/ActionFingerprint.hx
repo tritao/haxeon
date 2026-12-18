@@ -228,7 +228,7 @@ class ActionFingerprint {
 					} else
 						appendPath(fields, row[1], new Map(), buildRoot, digests);
 				}
-			} catch (_:Dynamic) {
+			} catch (_:haxe.Exception) {
 				fields.add("invalid-compiler-inputs");
 			}
 		}
@@ -273,7 +273,7 @@ class ActionFingerprint {
 			return null;
 		try {
 			return ManifestObject.parseJson(File.getContent(path), path).nullableString("fingerprint");
-		} catch (_:Dynamic) {
+		} catch (_:haxe.Exception) {
 			return null;
 		}
 	}
@@ -532,7 +532,7 @@ class ActionFingerprint {
 				}
 			}
 			return revision;
-		} catch (_:Dynamic) {
+		} catch (_:haxe.Exception) {
 			return null;
 		}
 	}

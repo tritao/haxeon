@@ -53,7 +53,7 @@ class VirtualListBenchmark {
 		var fullSubmissions = 0;
 		function fullRoot():View
 			return new KeyedRoot('submit-full:${fullSubmissions++}',
-				() -> new VirtualList('submit-full-$itemCount', itemCount, itemHeight,
+				() -> new VirtualList(itemCount, itemHeight,
 				index -> {
 					fullRows.push(index);
 					return new Text('Row $index');
@@ -81,7 +81,7 @@ class VirtualListBenchmark {
 		};
 		var retainedRows:Array<Int> = [];
 		var retainedContext = new UiContext(LayoutSession.create(), fonts);
-		var retainedList = new VirtualList('submit-retained-$itemCount', itemCount, itemHeight,
+		var retainedList = new VirtualList(itemCount, itemHeight,
 			index -> {
 				retainedRows.push(index);
 				return new Text('Row $index');
@@ -119,7 +119,7 @@ class VirtualListBenchmark {
 			height = LayoutAxis.fixed(viewportHeight)};
 		var builtRows:Array<Int> = [];
 		var context = new UiContext(LayoutSession.create(), fonts);
-		var list = new VirtualList('benchmark-$itemCount', itemCount, itemHeight,
+		var list = new VirtualList(itemCount, itemHeight,
 			index -> {
 				builtRows.push(index);
 				return new Text('Row $index');
@@ -184,8 +184,9 @@ class VirtualListBenchmark {
 		var builtRows:Array<Int> = [];
 		var model = new BenchmarkListModel(itemCount, builtRows);
 		var context = new UiContext(LayoutSession.create(), fonts);
-		var list = new ListView('model-list-$itemCount', model, style, controller,
-			viewportHeight);
+		var items = new ListController();
+		var list = new ListView(model, style, controller,
+			viewportHeight, listController: items);
 		var frame = new LayoutFrame(viewportWidth, viewportHeight);
 		var firstStart = PlatformClock.now();
 		context.submit(list, frame);
@@ -239,7 +240,7 @@ class VirtualListBenchmark {
 		var averageMicros = totalSeconds * 1000000.0 / samples;
 		println('model_items=$itemCount first_rows=$firstRows ' + 'avg_rows=$averageRows max_rows=$maxRows '
 			+ 'avg_nodes=$averageNodes max_nodes=$maxNodes '
-			+ 'extent_calls=${model.extentCalls} extent_reuses=${list.extentReuses} '
+			+ 'extent_calls=${model.extentCalls} extent_reuses=${items.extentReuses} '
 			+ 'first_us=${firstSeconds * 1000000.0} ' + 'avg_us=$averageMicros');
 
 		context.dispose();
@@ -253,7 +254,7 @@ class VirtualListBenchmark {
 		var builtKeys:Array<String> = [];
 		var model = new BenchmarkTreeModel(itemCount, builtKeys);
 		var context = new UiContext(LayoutSession.create(), fonts);
-		var tree = new TreeView('tree-$itemCount', model, style, controller, viewportHeight);
+		var tree = new TreeView(model, style, controller, viewportHeight);
 		var frame = new LayoutFrame(viewportWidth, viewportHeight);
 		var firstStart = Instant.now();
 		context.submit(tree, frame);

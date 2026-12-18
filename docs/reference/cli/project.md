@@ -2,12 +2,14 @@
 
 ## create
 
-`haxeon create DIRECTORY` makes a project from a template in the installation's `templates/`: `--template app` (the default) is a window with a counter and an
-`[app]` section ([MANIFEST.md](../MANIFEST.md)) that uses the UI package from the `haxeon` registry (`ui = "^0.3"`, with
-`compatibility.haxeon`). Use `--template console` (or `-t console`) for a console program without an `[app]` section.
-`--platforms` lists an app's
-platforms (by default every platform the template has a runner for: android, linux, macos, web and windows) and `--org` the prefix of its identifier (`com.example`). `haxeon create .` adds the
-template's files a project lacks and never overwrites one. Use `create . -t console` for a console program in the current directory.
+`haxeon create DIRECTORY` uses the SDK's `app` template by default: a desktop and web counter using the UI
+package, and a greeting on Android. Use `--template console` (or `-t console`) for a console program without an
+`[app]` section, or `package` or `native-package` for a library. In an existing directory, plain `haxeon create .`
+adds missing template files and keeps existing ones.
+
+For a new app, `--org` sets the identifier prefix (default `com.example`). `--platforms` takes a comma-separated
+list, defaulting to `android,linux,macos,web,windows`. For an existing app, edit [`[app].platforms`](../MANIFEST.md)
+in the manifest instead.
 
 ```sh
 haxeon create my_app
@@ -15,6 +17,19 @@ haxeon create my_tool --template console
 haxeon create .
 haxeon create mobile_app --platforms android
 ```
+
+The SDK manages platform runners under `build/generated/PLATFORM/runner/` at build time. To customize an
+existing app's runner, copy it into the project with `--eject` (one or more comma-separated platforms, or
+all enabled platforms if omitted). Commit the platform directory including `.haxeon-runner-version` and
+`.haxeon-runner-manifest`.
+
+```sh
+haxeon create . --eject linux,web
+haxeon create . --update-runner --platforms linux
+```
+
+`--update-runner` adds missing template files, updates unchanged ones and preserves local edits for review.
+Without `--platforms` it updates the app's ejected runners. SDK-managed runners need no update command.
 
 ## migrate
 
@@ -45,6 +60,12 @@ OpenGL and Fontconfig, which the UI package's window needs. When a tool is missi
 the toolchain on this system (`apt-get` on Debian and Ubuntu, `dnf` on Fedora, `xcode-select --install` and Homebrew on
 macOS, `winget` on Windows). It exits with 1 only when Haxeon's own installation is incomplete: a program builds without
 the toolchain.
+
+## setup
+
+`haxeon setup android` installs the Android toolchain that Android builds use: the pinned command-line tools (downloaded
+when absent), then the pinned platform-tools, Android platform, build-tools, NDK and CMake. They go into `ANDROID_HOME`
+(or `ANDROID_SDK_ROOT`), else into an Android SDK directory inside the Haxeon installation.
 
 ## platforms
 

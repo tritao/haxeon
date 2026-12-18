@@ -13,7 +13,9 @@ import compiler.ir.IrPassScratch;
 import compiler.ir.IrTypeTools;
 import compiler.ir.IrValueId;
 import compiler.ir.analysis.IrReachability;
-import compiler.ir.analysis.IrReachability.IrBodyEdges;
+import compiler.ir.analysis.IrReachability.IrReachabilitySession;
+import compiler.ir.analysis.IrReachability.IrReachabilityWalk;
+import compiler.ir.analysis.IrEdges;
 import compiler.ir.codec.IrFunctionStateEquality;
 import compiler.ir.reuse.IrStageMemos;
 import compiler.ir.reuse.IrStageMemos.IrStepKey;
@@ -22,23 +24,21 @@ import haxe.ds.ReadOnlyArray;
 /** Body-local facts only. Row numbers are valid for this exact frozen body. */
 class IrNullFoldFacts {
 	public final body:IrBody;
-	var walk:Null<IrBodyEdges>;
+	var walk:Null<IrEdges>;
 	@:processWide("shared immutable empty symbol list sentinel, never mutated")
 	static final NO_SYMBOLS:Array<SymbolId> = [];
 	@:processWide("shared immutable empty read list sentinel, never mutated")
 	static final NO_READS:Array<Int> = [];
 
-	public final methods:ReadOnlyArray<SymbolId>;
 	public final globals:ReadOnlyArray<SymbolId>;
 	public final fields:ReadOnlyArray<SymbolId>;
 	public final reads:ReadOnlyArray<Int>;
 	public final opaque:Bool;
 
 	/** The collector owns the mutable lists. Only completed summaries share empty lists. */
-	public function new(body:IrBody, methods:Array<SymbolId>, globals:Array<SymbolId>, fields:Array<SymbolId>,
+	public function new(body:IrBody, globals:Array<SymbolId>, fields:Array<SymbolId>,
 			reads:Array<Int>, opaque:Bool) {
 		this.body = body;
-		this.methods = methods.length == 0 ? NO_SYMBOLS : methods;
 		this.globals = globals.length == 0 ? NO_SYMBOLS : globals;
 		this.fields = fields.length == 0 ? NO_SYMBOLS : fields;
 		this.reads = reads.length == 0 ? NO_READS : reads;
@@ -54,19 +54,19 @@ class IrNullFoldFacts {
 		return true;
 	}
 
-	/** Whether a walk finds the same through both: the same edges, and calls of the same methods. */
+	/** Whether both give a walk the same edges. */
 	public static function sameWalked(a:IrNullFoldFacts, b:IrNullFoldFacts):Bool
-		return a == b || sameSymbols(a.methods, b.methods) && IrBodyEdges.same(a.edges(), b.edges());
+		return a == b || IrEdges.same(a.edges(), b.edges());
 
 	/** Whether both write values to the same globals and fields. */
 	public static function sameWrites(a:IrNullFoldFacts, b:IrNullFoldFacts):Bool
 		return a == b || a.opaque == b.opaque && sameSymbols(a.globals, b.globals) && sameSymbols(a.fields, b.fields);
 
-	/** One-shot builds walk directly and never need to materialize edges. */
-	public function edges():IrBodyEdges {
+	/** A walk outside a session reads the body itself. */
+	public function edges():IrEdges {
 		var result = walk;
 		if (result == null)
-			walk = result = IrBodyEdges.forDispatchWalk(body);
+			walk = result = IrEdges.ofDispatch(body);
 		return result;
 	}
 }
@@ -249,8 +249,15 @@ class IrNullFoldSession {
 			return kept;
 		}
 		memo.begin(database);
-		var made = IrWholeProgramNullFold.reach(program, exported, memo.summary);
-		memo.end(database, made);
+		var walk = IrWholeProgramNullFold.walk(program, exported, {
+			edges: fn -> memo.summary(fn).edges(),
+			find: memo.functionOf,
+			signature: memo.signature,
+			followed: memo.followEdges(facts -> facts.edges())
+		});
+		var made = IrWholeProgramNullFold.keeps(program, walk);
+		memo.end(database, made,
+			(grown, growth) -> walk.goOn(grown, growth) ? IrWholeProgramNullFold.keeps(grown, walk) : null);
 		return made;
 	}
 
@@ -419,47 +426,24 @@ class IrWholeProgramNullFold {
 			throw new InternalError("--check-reuse: the post-inline null folds reused from last build differ from folding the program now");
 	}
 
-	/**
-	 * What the walk of `program` keeps. `summary` gives a reached function's facts in place of its body, for a walk of a session; a
-	 * one-shot build reads the bodies, and makes no edges of them.
-	 */
-	public static function reach(program:IrProgram, exportedFunctions:Null<Array<String>>,
-			?summary:IrFunction->IrNullFoldFacts):IrFoldReach {
-		var read = summary,
-			edges:Null<IrFunction->IrBodyEdges> = null;
-		if (read != null) {
-			var facts:IrFunction->IrNullFoldFacts = read;
-			edges = fn -> facts(fn).edges();
-		}
-		var reachable = IrReachability.walkWithGeneratedRuntimeRoots(program, program.entryPoint, exportedFunctions,
-			false,
-			edges).reachable;
-		var called = new SymbolMap<Bool>();
-		for (fn in program.functions) {
-			if (!reachable.exists(fn.symbol.symbolId()))
-				continue;
-			if (read != null) {
-				for (id in read(fn).methods)
-					called.set(id, true);
-				continue;
-			}
-			var body = fn.encodedBody();
-			if (!body.mayContain(IrOpcode.MethodCall))
-				continue;
-			for (b in 0...body.blockCount()) {
-				var row = body.firstRow(b);
-				while (row >= 0) {
-					if (body.opcode(row) == IrOpcode.MethodCall)
-						called.set(body.symbol(row).symbolId(), true);
-					row = body.nextRow(row);
-				}
-			}
-		}
+	/** What a walk of `program` outside a session keeps. */
+	public static function reach(program:IrProgram, exportedFunctions:Null<Array<String>>):IrFoldReach
+		return keeps(program, walk(program, exportedFunctions));
+
+	/** The walk of `program`; `session` gives a session's the functions and their edges. */
+	public static function walk(program:IrProgram, exportedFunctions:Null<Array<String>>,
+			?session:IrReachabilitySession):IrReachabilityWalk
+		return IrReachability.walkWithGeneratedRuntimeRoots(program, program.entryPoint, exportedFunctions, false,
+			session);
+
+	/** What `walk`, of `program`, keeps. */
+	public static function keeps(program:IrProgram, walk:IrReachabilityWalk):IrFoldReach {
+		var reachable = walk.reachable;
 		var declared:Null<SymbolMap<Bool>> = null;
 		for (object in program.objects)
 			for (method in object.methods) {
 				var id = method.functionName.symbolId();
-				if (!reachable.exists(id) && called.exists(SymbolTable.intern(method.name))) {
+				if (!reachable.exists(id) && walk.callsMethod(method.name)) {
 					if (declared == null)
 						declared = new SymbolMap<Bool>();
 					declared.set(id, true);
@@ -498,7 +482,7 @@ class IrWholeProgramNullFold {
 	}
 
 	public static function collect(body:IrBody):IrNullFoldFacts {
-		var methods:Array<SymbolId> = [], globals:Array<SymbolId> = [], fields:Array<SymbolId> = [];
+		var globals:Array<SymbolId> = [], fields:Array<SymbolId> = [];
 		var reads:Array<Int> = [], opaque = false;
 		var constZeros = body.mayContain(IrOpcode.GlobalSet) || body.mayContain(IrOpcode.FieldSet)
 			? collectConstZeroValues(body) : [];
@@ -508,8 +492,6 @@ class IrWholeProgramNullFold {
 				switch body.opcode(row) {
 					case IrOpcode.GlobalGet | IrOpcode.FieldGet:
 						reads.push(row);
-					case IrOpcode.MethodCall:
-						methods.push(body.symbol(row).symbolId());
 					case IrOpcode.GlobalSet:
 						var val:Int = body.operand(row, 0);
 						if (val < 0 || val >= constZeros.length || !constZeros[val])
@@ -528,7 +510,7 @@ class IrWholeProgramNullFold {
 				row = body.nextRow(row);
 			}
 		}
-		return new IrNullFoldFacts(body, methods, globals, fields, reads, opaque);
+		return new IrNullFoldFacts(body, globals, fields, reads, opaque);
 	}
 
 	static function collectConstZeroValues(body:IrBody):Array<Bool> {

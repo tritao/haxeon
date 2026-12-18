@@ -8,15 +8,16 @@ import haxeon.ui.Point;
 import haxeon.ui.Rect;
 import haxeon.ui.ResolvedLayoutItem;
 import haxeon.ui.core.BuildContext;
+import haxeon.ui.core.Component;
 import haxeon.ui.core.HitTest;
+import haxeon.ui.core.NodeId;
 import haxeon.ui.core.RenderNode;
 import haxeon.ui.core.RootModifier;
 import haxeon.ui.core.Shared;
 import haxeon.ui.core.UiEvent;
 import haxeon.ui.core.UiInspector;
-import haxeon.ui.core.ValueView;
 import haxeon.ui.core.ViewRoot;
-import haxeon.ui.core.WidgetId;
+import haxeon.ui.style.StyleType;
 import haxeon.ui.widgets.CanvasView;
 import haxeon.ui.widgets.layout.Stack;
 
@@ -33,10 +34,10 @@ class InspectionOverlay {
 		var highlightId = explorer.state.inspector.hoveredNodeId
 			!= 0 ? explorer.state.inspector.hoveredNodeId : explorer.state.inspector.selectedNodeId;
 		var style = new LayoutStyle {width = LayoutAxis.grow(), height = LayoutAxis.grow()};
-		return new CanvasView("inspector-highlight", (canvas, overlayGeometry) -> {
+		return new CanvasView((canvas, overlayGeometry) -> {
 			if (highlightId == 0) return;
 			var root = explorer.context.root;
-			var node = root == null ? null : root.find(new WidgetId(highlightId));
+			var node = root == null ? null : root.find(new NodeId(highlightId));
 			drawHighlight(canvas, node == null ? null : node.resolved, overlayGeometry);
 		}, style, null, false);
 	}
@@ -80,7 +81,7 @@ class InspectionOverlay {
 		explorer.state.inspector.hoveredNodeId = path.length == 0 ? 0 : inspectionPathTargetId(path);
 	}
 
-	static function inspectionTargetId(explorer:UiExplorer, id:WidgetId):Int {
+	static function inspectionTargetId(explorer:UiExplorer, id:NodeId):Int {
 		var root = explorer.context.root;
 		if (root == null) return 0;
 		return inspectionPathTargetId(HitTest.pathTo(root.find(id)));
@@ -89,7 +90,7 @@ class InspectionOverlay {
 	static function inspectionPathTargetId(path:Array<RenderNode>):Int {
 		if (path.length == 0) return 0;
 		var id = path[path.length - 1].id;
-		var semantic:Null<WidgetId> = null;
+		var semantic:Null<NodeId> = null;
 		var index = path.length - 1;
 		while (index >= 0) {
 			var node = path[index];
@@ -154,14 +155,16 @@ class InspectionOverlay {
 }
 
 /** The inspector's highlight as a component of its own: hovering builds it again, not the explorer's root. */
-struct InspectionHighlight implements ValueView {
+struct InspectionHighlight implements Component implements Equatable {
+	public static final Kind = new StyleType("inspector-highlight");
+
 	final explorer:Shared<UiExplorer>;
 
 	public function new(explorer:UiExplorer)
 		this.explorer = new Shared(explorer);
 
-	public function scopeKey():Null<String>
-		return "inspector-highlight";
+	public function kind():StyleType
+		return Kind;
 
 	public function body(context:BuildContext):ViewRoot
 		return InspectionOverlay.highlight(explorer.value).build(context);

@@ -631,7 +631,7 @@ class TypeRepresentation {
 
 	/** Queues `owner`, which this session has, and its shape for the unit being typed. */
 	function requeue(owner:GenericOwnerRepresentation):GenericOwnerRepresentation {
-		session.output.requestOwner(owner);
+		session.requestOwner(owner);
 		requestShape(owner);
 		return owner;
 	}

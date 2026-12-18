@@ -16,7 +16,7 @@ its own conformance.
 - **Geometry and color:** `Rect`, `Insets`, `Color`, `LayoutAxis` and `Transform2D` are immutable `Hashable` structs.
   Their fields are final; change one by replacing the whole value.
 - **Text styles:** `TextStyle` and `ParagraphStyle` are immutable `Hashable` structs with whole-value replacement
-  helpers. A `LayoutNode` keeps both in one lazily created `LayoutTextStyles` holder, only when the node has text styling,
+  helpers. A `RenderNode` keeps both in one lazily created `LayoutTextStyles` holder, only when the node has text styling,
   so an ordinary node holds one pointer rather than two inline optional payloads.
 - **Keys and small records:** `DockTextWidthKey`, `Shortcut` and `InkOverflow` are `Hashable`; `EffectParameter` and
   `CustomEffectDefinition` are `Equatable`.

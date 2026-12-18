@@ -2,7 +2,6 @@ package haxeon.ui.widgets;
 import haxeon.ui.core.ViewRoot;
 
 import haxeon.ui.LayoutAxis;
-import haxeon.ui.LayoutNode;
 import haxeon.ui.LayoutStyle;
 import haxeon.ui.core.BuildContext;
 import haxeon.ui.core.Key;
@@ -13,13 +12,13 @@ import nativekit.ffi.NativeKitTypes.WindowDecorationRegionKind;
 
 /** Invisible native resize regions, disabled while maximized or fullscreen. */
 class WindowFrame implements View {
-	final key:String;
+	static final SlotKey = new haxeon.ui.core.Key("window-frame");
+
 	final child:View;
 	final controls:WindowControls;
 
 	/** Shows `child` with resize edges around it, for a window drawing its own frame. */
-	public function new(key:String, child:View, controls:WindowControls) {
-		this.key = key;
+	public function new(child:View, controls:WindowControls) {
 		this.child = child;
 		this.controls = controls;
 	}
@@ -48,8 +47,8 @@ class WindowFrame implements View {
 		return result;
 	}
 
-	public function body(context:BuildContext):ViewRoot {
-		return context.withScope(new Key(key), () -> {
+	public function build(context:BuildContext):ViewRoot {
+		return context.withSlot(SlotKey, () -> {
 			var style = new LayoutStyle {width = LayoutAxis.grow(), height = LayoutAxis.grow()};
 			var root = context.createNode(context.rootId("frame"), LayoutVisualKind.Box, style);
 			root.add(child.build(context));

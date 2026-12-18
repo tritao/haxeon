@@ -5,11 +5,10 @@
 Haxeon is both a focused Haxe-compatible language implementation and a live
 execution environment built on a patchable HashLink runtime.
 
-For the initial application load, the compiler emits a standard HashLink
-bytecode module—the same format normally stored in a `.hl` file. Compatible
-edits become compact Haxeon patch data containing only changed function bodies
-and the symbol additions they require. The runtime validates and JIT-compiles
-the entire patch privately before publishing it as one atomic transaction.
+For the initial HashLink load, the compiler emits bytecode as module sections.
+Compatible edits send changed sections and identify removed ones. The runtime
+links the patch against the running module, validates it and JIT-compiles the
+changed code before publishing the update as one transaction.
 
 Haxeon is not currently a drop-in replacement for the complete Haxe compiler.
 Language and standard-library coverage are still expanding, and edits that
@@ -39,16 +38,12 @@ Haxe-compatible source
 
 The implementation uses three short format names:
 
-- **HLB** is the standard serialized HashLink bytecode format. Its bytes begin
-  with the `HLB` signature and are normally written as a `.hl` file.
-- **HLI** is Haxeon's companion identity manifest. It binds a module identity
-  and stable Haxeon function IDs to the function slots in an initial HLB module.
-- **HLP** is Haxeon's versioned patch protocol. It carries validated symbol
-  additions and replacement function bodies between incremental builds and the
-  live runtime.
-
-HLI and HLP are Haxeon-specific data formats; neither changes the standard HLB
-module, so generated `.hl` files remain compatible with ordinary HashLink.
+- **HLB 9** stores the module sections in a `.hl` file, for both plain and
+  live builds. Use the bundled VM: its loader links these sections
+  (`vendor/hashlink/src/link.c`). Stock HashLink cannot read this format.
+- **HLI 4** records the module identity, revision and initializer name.
+- **HLP 12** carries the identity and revisions, changed and removed sections,
+  renames, stored-closure guards and migrations (`HlSectionPatch`).
 
 The frontend is divided into parsing, declaration and type checking, and IR
 generation. Modules retain their source, tokens, syntax trees, typed trees,
@@ -62,7 +57,7 @@ phi nodes. The HashLink backend eliminates those phis on incoming edges with
 parallel-copy snapshots, emits real `OLabel` block markers, and leaves no SSA
 constructs in the serialized bytecode module or patch.
 
-The same canonical IR can also be emitted as experimental `wasm32` or `wasm-gc`;
+The compiler can also lower the IR to C (`hlc`) or experimental `wasm32` or `wasm-gc`;
 see [`internals/WASM_BACKEND.md`](internals/WASM_BACKEND.md) for the representation
 boundary, linear-memory and collector contracts, GC target, and test commands.
 
@@ -73,21 +68,21 @@ boundary, linear-memory and collector contracts, GC target, and test commands.
 (`CancellationToken`, `CancellationError`) and the allocation and IR pass meters. Every other compiler package may import it, and it
 imports nothing else from the compiler.
 
-The other compiler packages depend in one direction: `core` <- `syntax` <- the front end (`types`, `semantic`, `modules`, `runtime`
-and `ffi`, which import each other) <- `ir` <- `abi` <- the backends <- `compilation` and the root `Compiler` <- `service` and
-`tools`. The backends are `compiler.backend.hl`, the one home of HashLink (lowering in `compiler.backend.hl.lower`, then the bytecode model, writer,
-incremental assembly, patches and persistence), and `compiler.backend.wasm`; both implement `compiler.backend.Backend` and neither
-imports the other. A name the IR and a backend both use, such as `IrProgramAssembler.LIVE_INITIALIZER` or
+The main path is `core` → `syntax` → the front end (`types`, `semantic`, `modules`, `runtime`
+and `ffi`) → `ir` → `abi` → the backends → `compilation` and the root `Compiler` → `service` and `driver`.
+The query engine (`compiler.query`) supports reuse across stages. The HashLink and Wasm backends
+implement `compiler.backend.Backend`; the C backend shares HashLink assembly through `HlcBackendSession`.
+A name the IR and a backend both use, such as `IrProgramAssembler.LIVE_INITIALIZER` or
 `IrReceiverCheck.CHECK_FIELD`, is declared in `ir` and read by the backend. Which value places can live in registers is
 answered in `ir` (`IrScalarValuePlaces`): `IrScalarArguments` and HashLink lowering (`HlScalarValueLocals`) both ask it, so `ir`
 no longer imports HashLink lowering. The exceptions that remain: `ir` imports
 `runtime` and `ffi` and is imported by `runtime`, `ffi`, `modules.ModuleState` and `semantic.SemanticAssembly`;
 `semantic.SemanticAssembly` and `modules.CodeIdentityTable` import `compilation.CompilationContext`, which refers back to the root
 `Compiler`; `runtime.CompilerIntrinsics` also names types declared beside the root `Compiler`; and
-`syntax.Parser` calls `types.analysis.LocalBindingChecker` and `BindingWalker`.
+`syntax.Parser` calls `types.analysis.LocalBindingChecker`, a `BindingWalker` subclass.
 
-`compiler.formatter` and `compiler.documentation` sit beside this chain. The formatter imports only `core` and `syntax`, and
-`service` uses it. Documentation imports `core`, `syntax` and `modules`, and `ffi`, `service` and `tools` use it.
+`compiler.formatter` and `compiler.doc` sit beside this chain. The language service uses the formatter;
+the editor and API documentation share the documentation model.
 
 ## Source map
 
@@ -98,10 +93,10 @@ Entry points under `src/`:
 | `compiler/driver/SimpleMain.hx` | The command-line compiler that produces a complete HashLink module. The test driver compiles its program cases with it. |
 | `editor/lsp/LspMain.hx` | The Language Server Protocol server, over stdio. |
 | `editor/EditorServiceMain.hx` | A JSON-lines language service for a Pragtical host process. |
-| `compiler/ffi/FfiImportMain.hx` | The C and C++ header importer, which writes HXI. |
-| `compiler/ffi/FfiAuditMain.hx` | The cross-target C ABI auditor. |
-| `compiler/ffi/FfiCheckMain.hx` | The HXI direct-call report. |
-| `compiler/ffi/FfiProjectMain.hx` | The Haxe generated for HXI interfaces. |
+| `compiler/ffi/ImportMain.hx` | The C and C++ header importer, which writes HXI. |
+| `compiler/ffi/AuditMain.hx` | The cross-target C ABI auditor. |
+| `compiler/ffi/CheckMain.hx` | The HXI direct-call report. |
+| `compiler/ffi/ProjectMain.hx` | The Haxe generated for HXI interfaces. |
 | `cli/lint/LintMain.hx` | The lint rules that need the compiler's analysis (`haxeon lint --only unbound-local`, `module-namespace` or `throw-non-exception`, and the part of `function-lambda`'s fix only a lambda's type settles; `cli.lint.TypedLint`), through the language service. |
 
 The project CLI (`tools.Cli`), the compiler CLI (`compiler.tools.CompilerMain`) and the build workflow
@@ -114,7 +109,7 @@ Folders of `src/`:
 |---|---|
 | `compiler/` | The compiler. Its packages are in the next table. |
 | `build/` | Project builds (`ProjectBuild`), build plans and the artifact cache, the client of the compiler worker, and the native CMake build. |
-| `project/` | `haxeon.json` manifests, package resolution, the lockfile, and source acquisition from paths, git, haxelib and the registry. |
+| `project/` | `haxeon.toml` and `haxeon.json` manifests, package resolution, the lockfile, and source acquisition from paths, git, haxelib and the registry. |
 | `tools/` | The project CLI (`Cli`), the live host, the Android build and patch commands, lint, the heap inspector, and `tools/dev`: the `haxeon dev` commands for this checkout, with the build and bootstrap workflow (`cli.dev.BuildMain`). |
 | `runtime/` | The host side of a reload domain: loaded modules and plugins, patch sets, the plugin lifecycle, and the native call API. |
 | `editor/` | Editor adapters: the JSON-lines protocol, and the LSP server's pieces (`lsp/`). |
@@ -133,19 +128,22 @@ Packages of `src/compiler/`, bottom layer first:
 | `ffi` | C and C++ header import through clang, HXI, projections, the C header emitter. |
 | `ir` | The SSA IR, `IrGenerator`, the whole-program passes and `IrPipeline`, the inliner, the verifier, the IR codec. |
 | `abi` | Descriptions of every runtime-visible declaration (`RuntimeAbi`) and `PatchPlanner`, which decides whether an edit can patch or needs a reload. |
-| `hl` | HashLink: lowering (`lower/`), the bytecode model and writer, incremental assembly (`incremental/`), patches (`patch/`). |
-| `backend` | The `Backend` interface, `BackendTargets` (the one parse of a target name), the linear-memory contract, and `wasm/`: the Wasm backend, with `linear/` for `wasm32` and `gc/` for `wasm-gc`. |
-| `compilation` | One build: `CompilationPipeline`, `FrontendCompilation`, the backend sessions (`HashLinkBackendSession`, `WasmBackendSession`), and the candidate and publication transactions. |
+| `query` | Session queries and dependency tracking (`QueryDatabase`, `ReadFilter`), persistent results (`QueryStore`, `StoredBackendUnits`). |
+| `backend` | The `Backend` interface, target parsing (`BackendTargets`) and the linear-memory contract. |
+| `backend/hl` | HashLink lowering (`lower/`), incremental assembly (`incremental/`), module sections and patches (`HlSectionWriter`, `HlSectionPatch`), persistence (`persistence/`). |
+| `backend/c` | C source emission (`HlcModule`, `HlcFunctionLower`) and build manifests. |
+| `backend/wasm` | Wasm lowering, linear memory (`linear/`, `wasm32`) and GC (`gc/`, `wasm-gc`). |
+| `compilation` | One build: `CompilationPipeline`, `FrontendCompilation`, backend sessions, candidate and publication transactions. |
 | root | `Compiler`, the session that holds the last successful build, and `Frontend`, a stateless path from source text to IR. |
 | `service` | The language service, the REPL, and the import lints. |
-| `tools` | The one-shot compiler CLI and driver, the compile session (`CompilerSession`) and the compile server's wire format (`CompilerServerProtocol`, shared with its clients), `BootstrapStatus`. The compile server itself is host code, in the top-level `tools` package. |
-| `formatter`, `documentation` | The source formatter; documentation comments and the Haxe XML writer. |
+| `driver` | One-shot compiler, `CompilerDriver`, `CompilerSession`, query store files and `CompilerServerProtocol`, shared with the server in `src/cli/`. |
+| `formatter`, `doc` | Source formatting; documentation comments, API model, JSON writer and coverage checks. |
 
 The rest of the repository:
 
 | Path | Holds |
 |---|---|
-| `stdlib/` | The standard library the compiler builds programs against: Haxe's own files and the `haxeon.*` packages. |
+| `stdlib/` | Standard library: Haxe compatibility APIs, `haxeon.*`, `std.*` (including modules and plugins in `std/code/` and dynamic calls in `std/ffi/`) and runtime support in `runtime/`. |
 | `lib/portable/` | A class path of the compiler (`common.hxml`) that both builds compile: `portable.io`, `portable.toml`, and the bridges through which the compiler core reaches the host (`portable.Collector`), `std.*` under Haxeon and natives under stock Haxe. Only it and `stdlib/` declare natives. |
 | `native/` | C sources: the runtime compiled into the HashLink VM (`runtime/`), the runtime linked into every `wasm32` module (`wasm/`), and code both share. |
 | `vendor/` | Pinned dependencies: the HashLink fork with the patchable runtime and JIT, the HashLink debugger, libffi, NativeKit, and the vendored `format` library. |
@@ -163,11 +161,13 @@ Everything after that switches on the enum; nothing compares target strings.
 
 A compilation session has one backend, `Compiler.backend` (`compiler.compilation.BackendSession`), chosen by the target. The pipeline
 gives the final IR to `backend.assemble`, and the result's `BackendArtifact` is `CompileResult.artifact`: a HashLink build's module,
-module sections, function indices, runtime identity (HLI) and patch (HLP), or a Wasm build's module. Callers that know the backend
-read it with `BackendArtifacts.hashLink` or `BackendArtifacts.wasm`.
+module sections, function indices, runtime identity (HLI) and patch (HLP), a Wasm module, or generated C files. Read the
+matching artifact with `BackendArtifacts.hashLink`, `BackendArtifacts.wasm` or `BackendArtifacts.c`.
 
 - `HashLinkBackendSession` owns the assembler of the last successful build (layout, stable ids, revisions) and the lowered-function
   cache. It plans and assembles the module and encodes the patch; a plain build writes what the entry reaches (`HlPlainBuild`).
+- `HlcBackendSession` reuses a matching C build manifest when possible. Otherwise it uses plain HashLink assembly
+  to decide layouts and slots, then lowers to C against that symbol table.
 - `WasmBackendSession` runs the Wasm backend on the final IR during the build; a Wasm build runs no HashLink assembly. It owns the
   module it built last (a build whose IR and options are the ones that module was built from gets the same bytes) and the Wasm patch
   state (`patchBase`, `patch`), which keeps its own identities for now. The request's Wasm options reach it through
@@ -190,9 +190,9 @@ passes that hand state to the module builder (the boundary scalar ABI, closure e
 rewrite, scalar replacement and the lane runtime) run next in the reference model's target layer, `WasmLinearTargetIr` or
 `WasmGcTargetIr`, which keeps their decisions; the module builder emits that IR and rewrites none of it.
 
-To add a pass, add a stage at its place in the list: `when` names the targets or inputs it runs for, `measured` gives it a line in the
-pass allocation report under the stage name, and `checksPrune` makes the early prune's check mode (`--check-reuse`) hold after
-it. The lists are built once; running one costs a predicate and a call per stage.
+To add a pass, insert a named stage in the appropriate list. `when` selects the targets or inputs it runs for.
+`IrPassMeter` records time and allocations under the stage name. On an assembly stage, `checksPrune` asks
+`--check-reuse` to check the early prune after the stage.
 
 ## Warm builds: what landed (M0 and M1 of ADR 0003)
 
@@ -222,13 +222,11 @@ verification, then HashLink lowering (`HlLower`), then the writer. Each stage ke
 
 ### What generation reads
 
-- `TargetProfile` (`HashLink` or `Wasm`): `packedValueFields`, `headerlessValueClasses`, `dynamicObjectLiterals`, `nativeArrayChecks`,
-  `nativeStringFastPaths`, `nativeReflectionDispatch`. Immutable; `key()` is part of every cache key that depends on the target.
-- `ProgramFacts.of(typed)`: enum constructor counts, value classes, class bases, generic owners, equatable and observable facts, interface
+- `ProgramFacts.of(typed)`: enum layouts, value classes, class bases, generic owners, equatable and observable facts, interface
   contracts. Derived on every build.
-- `IrGenerator` is an instance over `(facts, profile)`, with `withObjects(objects)` giving it the program's object tables as input and a
-  fresh `FunctionScratch` per function. No generator state outlives a build. Left static on purpose: the `HAXEON_*` switches, a debug-location
-  memo, and the Wasm caches (a follow-up).
+- `IrGenerator` starts from those facts. `withObjects(objects)` supplies the program's object tables for function generation.
+  Generated IR is target-independent. The first assembly pass, `IrTargetLowering`, applies the `TargetProfile`
+  (HashLink, also used by C, or Wasm).
 
 ### Session caches and the commit point
 

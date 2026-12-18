@@ -59,19 +59,19 @@ class SettingDefinition {
 	public function new(path:String, type:PropertyType, defaultValue:PropertyValue, ?settings:SettingOptions) {
 		var config = settings == null ? new SettingOptions() : settings;
 		if (!validPath(path))
-			throw 'Setting paths are slash-separated lowercase segments: "$path"';
+			throw new Exception('Setting paths are slash-separated lowercase segments: "$path"');
 		switch (type) {
 			case PropertyType.Custom(_):
-				throw 'Settings cannot use custom property types: "$path"';
+				throw new Exception('Settings cannot use custom property types: "$path"');
 			case PropertyType.Enum:
 				if (config.options == null || config.options.length == 0)
-					throw 'Enum settings require options: "$path"';
+					throw new Exception('Enum settings require options: "$path"');
 			default:
 		}
 		if (config.minimum != null && config.maximum != null && config.minimum > config.maximum)
-			throw 'Setting range is invalid: "$path"';
+			throw new Exception('Setting range is invalid: "$path"');
 		if (config.step != null && config.step <= 0.0)
-			throw 'Setting step must be positive: "$path"';
+			throw new Exception('Setting step must be positive: "$path"');
 		this.path = path;
 		this.segments = path.split("/");
 		this.label = config.label == null ? labelFor(segments[segments.length - 1]) : config.label;
@@ -89,16 +89,16 @@ class SettingDefinition {
 		var keys:Map<String, Bool> = new Map();
 		for (item in options) {
 			if (item == null || keys.exists(item.key))
-				throw 'Setting option keys must be unique: "$path"';
+				throw new Exception('Setting option keys must be unique: "$path"');
 			keys.set(item.key, true);
 		}
 		var normalized = normalizeAs(type, defaultValue);
 		if (normalized == null)
-			throw 'Default value has the wrong type: "$path"';
+			throw new Exception('Default value has the wrong type: "$path"');
 		this.defaultValue = normalized;
 		var error = validate(normalized);
 		if (error != null)
-			throw '$error: "$path"';
+			throw new Exception('$error: "$path"');
 	}
 
 	/** Returns why the value cannot be stored, or null when it can. */

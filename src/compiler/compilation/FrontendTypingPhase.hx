@@ -275,7 +275,7 @@ class FrontendTypingPhase {
 				repairedSyntax: repairedSyntax(build),
 				previousSpecialization: previousSpecialization(context.session),
 				invalidated: semanticAssembly.invalidated
-			}) catch (error:Dynamic) {
+			}) catch (error:haxe.Exception) {
 				semantic.declarations.bindTolerated(null, null);
 				semantic.declarations.tolerateUnresolvedReadOnly = (semantic.tolerated != null);
 				semantic.declarations.bindReads(null);
@@ -422,7 +422,7 @@ class FrontendTypingPhase {
 					repairedSyntax: repairedSyntax(build),
 					previousSpecialization: previousSpecialization(context.session),
 					invalidated: semanticAssembly.invalidated
-				}) catch (error:Dynamic) {
+				}) catch (error:haxe.Exception) {
 					semantic.declarations.bindTolerated(null, null);
 					semantic.declarations.tolerateUnresolvedReadOnly = (semantic.tolerated != null);
 					semantic.declarations.bindReads(null);

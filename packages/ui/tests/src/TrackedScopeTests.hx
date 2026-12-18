@@ -1,30 +1,42 @@
 import haxeon.ui.IntNodeMap;
-import haxeon.ui.LayoutNode;
 import haxeon.ui.component.TrackedScope;
 import haxeon.ui.core.BuildContext;
+import haxeon.ui.core.Key;
 import haxeon.ui.core.RenderNode;
 import haxeon.ui.core.RootModifier;
 import haxeon.ui.core.StateStore;
+import haxeon.ui.core.Stateful;
 import haxeon.ui.core.View;
 import haxeon.ui.core.ViewRoot;
+import haxeon.ui.style.StyleType;
 import haxeon.ui.theme.Theme;
+import haxeon.ui.widgets.Keyed;
 import std.reactive.Signal;
 import std.test.Expect;
 
 @:access(haxeon.ui.core.ViewRoot) class ScopeLeaf implements View {
 	public function new() {}
-	public function body(context:BuildContext):ViewRoot return context.createNode(context.rootId("leaf"),
+	public function build(context:BuildContext):ViewRoot return context.createNode(context.rootId("leaf"),
 		LayoutVisualKind.Box);
 }
 
-@:access(haxeon.ui.core.ViewRoot) class ScopeResourceLeaf implements View {
+/** A resource a leaf's mount holds, released with it. */
+class ScopeResource implements Disposable {
+	public function new() {}
+	public function dispose():Void ScopeResourceLeaf.released++;
+}
+
+@:access(haxeon.ui.core.ViewRoot) class ScopeResourceLeaf implements Stateful<ScopeResource> {
+	public static final Kind = new StyleType("scope-resource-leaf");
+
 	final key:String;
 	public static var released = 0;
 	public function new(key:String) this.key = key;
-	public function body(context:BuildContext):ViewRoot {
-		context.resourceState(context.id("resource-" + key), () -> key, _ -> released++);
+	public function kind():StyleType
+		return Kind;
+	public function createState(context:BuildContext):ScopeResource return new ScopeResource();
+	public function body(context:BuildContext, resource:ScopeResource):ViewRoot
 		return context.createNode(context.rootId("resource-leaf"), LayoutVisualKind.Box);
-	}
 }
 
 @:test function trackedScopes():Void @:privateAccess {
@@ -46,32 +58,32 @@ import std.test.Expect;
 	store.endFrame();
 	if (runs != 1 || !read.hasFieldReaders(0)) return Expect.fail("check 1");
 	unrelated.value = 1;
-	if (context.hasPendingRenderScopes() || runs != 1) return Expect.fail("check 2");
+	if (context.hasPendingComponentScopes() || runs != 1) return Expect.fail("check 2");
 	var instances = new IntNodeMap<RenderNode>(16);
 	root.walk(node -> instances.set(node.id.value, node));
 	context.beginLayoutSubmission(instances);
 	read.value = 2;
-	if (!context.hasPendingRenderScopes()) return Expect.fail("check 3");
+	if (!context.hasPendingComponentScopes()) return Expect.fail("check 3");
 	var previousChild = root;
-	context.flushRenderScopes(root);
+	context.flushComponentScopes(root);
 	root = context.currentRoot(root);
 	if (context.patchedPriors().get(previousChild.id.value) != previousChild) return Expect.fail("check 13");
 	if (runs != 2
-		|| context.hasPendingRenderScopes() || root.children.length != 1
+		|| context.hasPendingComponentScopes() || root.children.length != 1
 		|| decoration.parent != root) return Expect.fail("check 4");
 	primary.value = false;
-	context.flushRenderScopes(root);
+	context.flushComponentScopes(root);
 	if (runs != 3 || read.hasFieldReaders(0) || !alternate.hasFieldReaders(0)) return Expect.fail("check 6");
 	read.value = 3;
-	if (context.hasPendingRenderScopes() || runs != 3) return Expect.fail("check 7");
+	if (context.hasPendingComponentScopes() || runs != 3) return Expect.fail("check 7");
 	alternate.value = 11;
-	context.flushRenderScopes(root);
+	context.flushComponentScopes(root);
 	root = context.currentRoot(root);
 	if (runs != 4 || decoration.parent != root || root.children.length != 1) return Expect.fail("check 8");
 	var mounted = new IntNodeMap<RenderNode>(16);
 	context.beginFrame();
 	store.endFrame();
-	context.pruneRenderScopes(mounted);
+	context.pruneComponentScopes(mounted);
 	if (read.hasFieldReaders(0) || primary.hasFieldReaders(0)
 		|| alternate.hasFieldReaders(0)) return Expect.fail("check 5");
 	var visible = new Signal<Bool>(true), childSource = new Signal<Int>(0), childRuns = 0;
@@ -89,21 +101,25 @@ import std.test.Expect;
 	if (childRuns != 1 || !childSource.hasFieldReaders(0)) return Expect.fail("check 9");
 	childSource.value = 1;
 	visible.value = false;
-	context.flushRenderScopes(nestedRoot);
+	context.flushComponentScopes(nestedRoot);
 	if (childRuns != 1 || childSource.hasFieldReaders(0)
-		|| context.hasPendingRenderScopes()) return Expect.fail("check 10");
+		|| context.hasPendingComponentScopes()) return Expect.fail("check 10");
 	var resourceChoice = new Signal<Bool>(true);
 	context.beginFrame();
-	var resources = new TrackedScope("resources", () -> new ScopeResourceLeaf(resourceChoice.value ? "a" : "b"));
+	var resources = new TrackedScope("resources", () -> {
+		// Each leaf is placed at its own key, so another key is another mount with a resource of its own.
+		var key = resourceChoice.value ? "a" : "b";
+		return new Keyed(key, new ScopeResourceLeaf(key));
+	});
 	var resourceRoot = context.trackReads(() -> resources.build(context).node());
 	store.endFrame();
 	resourceChoice.value = false;
-	context.flushRenderScopes(resourceRoot);
+	context.flushComponentScopes(resourceRoot);
 	context.beginFrame();
 	resourceRoot = context.currentRoot(resourceRoot);
 	var resourceNodes = new IntNodeMap<RenderNode>(16);
 	resourceRoot.walk(node -> resourceNodes.set(node.id.value, node));
-	context.retainRenderScopeState(resourceNodes);
+	context.retainComponentScopeState(resourceNodes);
 	store.endFrame();
 	if (ScopeResourceLeaf.released != 1) return Expect.fail("check 11");
 	context.beginFrame();
@@ -114,7 +130,7 @@ import std.test.Expect;
 	// Each description has a new body, so a parent run builds it again rather than keeping the equal one.
 	function replacement():TrackedScope return new TrackedScope("replacement", () -> {
 		var _ = replacementSource.value;
-		if (rejectReplacement) throw "expected replacement failure";
+		if (rejectReplacement) throw new Exception("expected replacement failure");
 		replacementRuns++;
 		return new ScopeLeaf();
 	});
@@ -124,50 +140,47 @@ import std.test.Expect;
 	context.beginFrame();
 	rejectReplacement = true;
 	var failedReplacement = false;
-	try context.trackReads(() -> replacement().build(context).node()) catch (_:Dynamic) failedReplacement = true;
+	try context.trackReads(() -> replacement().build(context).node()) catch (_:Exception) failedReplacement = true;
 	store.endFrame();
 	rejectReplacement = false;
 	if (!failedReplacement || !replacementSource.hasFieldReaders(0)) return Expect.fail("check 21");
 	replacementSource.value = 1;
-	context.flushRenderScopes(replacementRoot);
+	context.flushComponentScopes(replacementRoot);
 	if (replacementRuns != 2) return Expect.fail("check 22");
 	context.beginFrame();
 	replacementRoot = context.trackReads(() -> replacement().build(context).node());
 	store.endFrame();
 	replacementSource.value = 2;
-	context.flushRenderScopes(replacementRoot);
+	context.flushComponentScopes(replacementRoot);
 	if (replacementRuns != 4) return Expect.fail("check 14");
-	// A dock cache retains the enclosing build's state IDs while its panel is hidden.
-	// The scope's current resources must remain reachable through that retained owner.
+	// A component kept alive while it is hidden keeps its resources through its owner.
 	context.beginFrame();
-	var cachedMark = context.stateUsageMarker();
 	var cachedSource = new Signal<Int>(0), cachedRuns = 0;
 	var cachedResource = new TrackedScope("cached-resource", () -> {
 		var _ = cachedSource.value;
 		cachedRuns++;
-		return new ScopeResourceLeaf("cached");
+		return new Keyed("cached", new ScopeResourceLeaf("cached"));
 	});
 	var cachedRoot = context.trackReads(() -> cachedResource.build(context).node());
-	var cachedIds = context.stateIdsUsedSince(cachedMark);
 	store.endFrame();
 	var releasedBeforeHide = ScopeResourceLeaf.released;
 	context.beginFrame();
-	context.retainStateIds(cachedIds);
+	if (context.keepAliveAt(new Key("cached-resource"), TrackedScope.Kind) != cachedRoot)
+		return Expect.fail("check 19");
 	store.endFrame();
-	context.pruneRenderScopes(new IntNodeMap(16));
+	context.pruneComponentScopes(new IntNodeMap(16));
 	if (ScopeResourceLeaf.released != releasedBeforeHide) return Expect.fail("check 15");
 	cachedSource.value = 1;
-	context.flushRenderScopes(null);
-	if (cachedRuns != 1 || context.hasPendingRenderScopes()) return Expect.fail("check 16");
+	context.flushComponentScopes(null);
+	if (cachedRuns != 1 || context.hasPendingComponentScopes()) return Expect.fail("check 16");
+	// Built again after what it read changed, it runs again.
 	context.beginFrame();
-	context.retainStateIds(cachedIds);
-	context.claimRetainedTree(cachedRoot);
-	context.flushRenderScopes(cachedRoot);
+	context.trackReads(() -> cachedResource.build(context).node());
 	store.endFrame();
 	if (cachedRuns != 2 || !cachedSource.hasFieldReaders(0)) return Expect.fail("check 17");
 	context.beginFrame();
 	store.endFrame();
-	context.pruneRenderScopes(new IntNodeMap(16));
+	context.pruneComponentScopes(new IntNodeMap(16));
 	if (cachedSource.hasFieldReaders(0)
 		|| ScopeResourceLeaf.released != releasedBeforeHide + 1) return Expect.fail("check 18");
 	context.dispose();
