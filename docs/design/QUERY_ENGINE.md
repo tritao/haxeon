@@ -1482,6 +1482,38 @@ the signature edit 20.21G → 20.18G, the no-op 336.5M → 336.6M; allocation, l
 self-compile 65.83G → 65.74G and byte-identical in release and development mode, the small project's builds and checks within
 0.4% and all lower but one at +0.03%.
 
+### The facts a table-changing edit brings
+
+An edit that changes no table and no signature brings no fact: each stage's pass says its facts hold (`factsUnchanged`) and the
+stage takes `markReadersUnchanged`. An edit that adds a closure, a class or a method changes the tables, and every stage then
+brings every fact a kept memo read. Counted on the compiler's own session, a closure added to one function and taken back in turn
+(`perf record -e instructions:u` on the server, the compile thread): 124,171 facts over 31 stages, of which 0 to 4 change, for
+296M of the edit's 3.15G instructions.
+
+| Stage | Facts brought | Of them |
+|---|---|---|
+| `hl-lowering` | 43,137 | a lowered function's typed key and proven arguments 16,152 each, proven results 4,609, objects 2,992, non-null fields 2,958 |
+| `scalar-arguments` | 21,570 | whether a called function is a candidate 17,566, method names 3,978 |
+| `enum-tag-lowering` | 15,994 | |
+| `pre-inline-finalize` | 13,080 | a method's receiver 6,727, a call's one target 5,635 and exact target 384 |
+| `post-inline-cleanup` | 12,944 | a method's receiver 6,722, whether an object is a value 3,130, an object's layout 3,092 |
+| `nullable-scalar-flow` | 7,633 | |
+| 25 more stages | 9,813 | |
+
+- **The cost is the count.** A fact costs 800 to 6,500 instructions to answer and nearly every answer is its own: the 6,041 texts
+  of devirtualized targets name 5,704 functions, so keeping an answer for the run saves nothing.
+- **Three answers did work that gave nothing**, and no longer do: a method's receiver compared a name with each method's and made
+  `Class.new` to compare with (now the name's symbol, compared by identity, `IrObjectTable.hasReceiver`); a scalar-argument
+  candidate looked its symbol up three times; the texts of a target and of a candidate made a text per argument type. A closure
+  added 3.148G → 3.112G instructions, taken back 3.612G → 3.575G.
+- **Skipping a fact needs what it read.** A pass cannot say which facts a table change leaves alone by their keys: an object's
+  layout reads the classes its fields name, a call's one target reads every subclass. A rule stated per kind is the shortcut that
+  keeps a function it should not. What is sound is a fact that records the rows it read and holds while they are the same
+  objects, as the inliner's forms do through `IrObjectTable.consulted`. The stages' inputs differ, so one tracked table covers
+  one or two of them: the object table alone covers `post-inline-cleanup` (about 1% of the edit); a target function's version as
+  the witness of its text covers the devirtualized targets (about 1%); `hl-lowering`'s facts read the non-null solve, whose
+  result is compared per function already. Not built: it belongs with the tables themselves becoming tracked queries.
+
 ## Prior art
 
 - salsa (rust-analyzer): revisions, red-green verification, early cutoff, durability.

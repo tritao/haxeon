@@ -1,6 +1,7 @@
 # Compile-server memory: keep what decides, recompute the rest
 
-Status: proposed; measured again (below), steps 1 to 3 built and step 4 in part ("As built", at the end).
+Status: proposed; measured again (below), steps 1 to 3 built and step 4 in part, the IR and HashLink bodies it keeps packed
+("As built", at the end).
 
 ## Where the live data is
 
@@ -282,3 +283,57 @@ another block of the same type repeats. At the last edit's `request-done` on the
 - **Duplicates are spread thin.** Equal blocks of the same type add up (equal `Int` arrays 35 MB, mostly short and empty
   columns; equal strings 7.7 MB), but no owner holds more than 2 MB of repeated strings, and whole bodies are not repeated:
   equal columns are different functions' equal shapes (a straight-line body's links). Interning would need a table for each.
+
+### Step 4, continued: kept function bodies are packed between builds
+
+Measured on the compiler's own session (perf-guard `--only=incremental`: a cold build, body edits, then a signature edit of a
+widely used function and two more body edits). Figures in MB are the guard's; figures in MiB are a census after each build of
+the same session with one IR thread. What a body edit reads of the
+functions it does not change is next to nothing, so a body the session keeps for a later edit is held packed and decoded when
+that edit comes.
+
+- **HashLink function bodies.** A lowered function holds its body packed (LZ4) once the build's sections are written
+  (`HlFunction.pack`, `HlModuleAssembler.wroteSections`); the section writer unpacks the functions of a section it encodes again.
+  Live data after body edits 823.7 → 805.7 MB. A body edit asks 16,151 functions to pack, of which all but its own already
+  are, and decodes 9; the loop is 0.1% of it. The line and call edits cost 0.6% more and a new method 1%: the blocks packing
+  frees leave holes that later allocation fills more slowly.
+- **The IR stages' forms.** A form a per-function stage made is held packed (`IrPackedBody`, an `IrBodySource` beside the query
+  store's): its rows and values written as differences from the ones before, then LZ4, sharing the pools of the body it came from.
+  A read decodes a new body and keeps nothing, so readers on several threads share no state; a stage about to hand a packed body
+  to its workers holds it decoded once (`IrStageMemos.unpack`) until the next pack. The stages note the forms they make
+  (`IrStageMemos.kept`), so packing walks no memo table. The server packs after the requester has its answer
+  (`CompilerSession.betweenBuilds`), before the collection between requests; a host that does not call it packs at the start of
+  its next build. Only one thread at a time changes how a function holds its body, while no other reads functions: the build's
+  thread before it starts a stage's workers, or the thread packing between builds once the compile thread is joined.
+  Of the kept forms, 120 MB raw are the stages' intermediate ones, 46.0 the ones the program ends with and 39.7 the generated
+  ones; differences and LZ4 keep 47% of a sample and about 57% in the session (LZ4 alone 59%, its slower levels 40% at a cost
+  that does not pay). Live data after body edits 776.0 → 746.5 MiB, after the later edits 809.9 → 776.3. A signature edit costs
+  1.3% more (the inliner decodes about 7,600 of its sources); the other edits and a cold build are within 0.1%. Packing takes
+  274 ms after a cold build (10,939 forms), 123 ms after the signature edit (2,636) and 0.4 ms after a body edit; a request that
+  arrives meanwhile waits, as it does for the collection.
+- **Which stages pack is one list** (`IrPipeline.packedStages`): from the type creation scan to the last stage before the
+  inliner, and the value array rewrite. Packing every stage's forms frees 14.7 MiB more (`IrBody`'s columns 209 → 177 MB) and
+  leaves the body, line, call and signature edits where they are, but a new method costs 7.7% more and a new closure 6.4%: an edit
+  that changes the set of functions reads the other stages' forms whole (the generated forms in the frontend's call and type
+  scans, those from the inliner on in inlining, argument clones, the null fold and lowering). Not adopted.
+- **What stays decoded** is therefore the larger part: the forms the program ends with (72 MB by first path) and the generated
+  ones (52 MB). They can be packed once the whole-program steps that read them when the set of functions changes read a
+  per-function summary kept with the function, as the reachability walks read `IrEdges`. That is also what those edits spend
+  their time on, so it is one piece of work, not two.
+- **Functions of earlier builds.** Kept lists that a step refreshed only when it ran in full held the functions of the last
+  build it did: the type descriptors' filters, the dispatch walk's cache, the contribution summaries and the walk of what the
+  functions need of the runtime. Each now keeps keys and versions, or is settled when its step's cache answers. After the
+  signature edit and two body edits the first two took the session 874.3 → 861.4 MB, and the last two 809.9 → 797.8 MiB, which
+  is what a fresh server compiling the edited program holds (798.0). The last two held the same 1,300 functions, so releasing
+  either alone freed nothing, and the census names only the nearest owner: found by dropping groups of the session's stores at
+  one build in a local build and counting `IrFunction` objects after it. The guard keeps the figure (`late_server_live_bytes`).
+- **Syntax trees, measured again.** On this session the function bodies are 35.5 MB: 28 the canonical declarations' under the
+  semantic program, 11.1 the parses' under the modules. Parsing a body again when a build reads it costs a signature edit 33%
+  more by module and 9% more by body, a line edit 9% and a new method 4%; letting only the parses' copies go means parsing every
+  file again when the names every module resolves against move, which a new type does ("What is left", above). LZ4 would keep
+  the bodies in 11 to 13 MB less. It needs what the IR has in `IrFunction.body`: one place where a reader takes a body, so that a
+  packed one is decoded there and never seen half made. A syntax body is a field of its declaration, read in place by typing,
+  the demand scan, purity and canonicalization from their workers. Not built.
+
+With this the session's live data after body edits is 777.1 MB (the guard's recorded figure before it: 823.0) and 799.7 MB after
+the later edits (872.8).
