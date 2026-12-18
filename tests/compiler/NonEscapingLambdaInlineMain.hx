@@ -12,7 +12,8 @@ import compiler.ir.inspect.IrInterpreter;
 /**
  * Verifies that non-escaping lambdas passed to `inline` higher-order functions (including `try/catch` helpers such as
  * `Locked.with` / `withGuard`) are devirtualized, inlined, and have their closure objects, capture environments, and
- * mutable capture cells completely elided with zero heap allocations.
+ * mutable capture cells completely elided with zero heap allocations. The functions it measures are `@:keep`: a plain
+ * build inlines a function called once into its caller and prunes it after inlining, which would leave nothing to measure.
  */
 class NonEscapingLambdaInlineMain {
 	static final source =
@@ -87,22 +88,22 @@ class NonEscapingLambdaInlineMain {
 				return fn(offset + 1);
 		}
 
-		function sumWithCapture(n:Int, scale:Int):Int {
+		@:keep function sumWithCapture(n:Int, scale:Int):Int {
 			var sum = 0;
 			Loops.forEach(n, i -> sum += i * scale);
 			return sum;
 		}
 
-		function directLambda(a:Int, b:Int):Int
+		@:keep function directLambda(a:Int, b:Int):Int
 			return ((x:Int) -> x + a)(b);
 
-		function nestedHigherOrder(k:Int):Int
+		@:keep function nestedHigherOrder(k:Int):Int
 			return Loops.withOffset(10, a -> Loops.withOffset(20, b -> a + b + k));
 
-		function boxedRead(box:Box<Counter>, extra:Int):Int
+		@:keep function boxedRead(box:Box<Counter>, extra:Int):Int
 			return box.with(c -> c.total + extra);
 
-		function guardedRead(guard:Guard<Counter>, extra:Int):Int
+		@:keep function guardedRead(guard:Guard<Counter>, extra:Int):Int
 			return guard.with(c -> c.total + extra);
 
 		function guardedThrow(guard:Guard<Counter>, extra:Int):Int {
@@ -122,7 +123,7 @@ class NonEscapingLambdaInlineMain {
 			public function new() {}
 		}
 
-		function capturedMutableClosure():Int {
+		@:keep function capturedMutableClosure():Int {
 			var holder = new CallbackHolder();
 			var release:Void->Int = function() return -1000;
 			holder.fn = function() {
@@ -145,7 +146,7 @@ class NonEscapingLambdaInlineMain {
 			return f != null ? f() : 11;
 		}
 
-		function conditionalHolderWrite(cond:Bool):Int
+		@:keep function conditionalHolderWrite(cond:Bool):Int
 			return runConditionalWrite(cond);
 
 		inline function runPhiEscape(cond:Bool):Int {
@@ -158,7 +159,7 @@ class NonEscapingLambdaInlineMain {
 			return h.fn();
 		}
 
-		function phiEscapedHolder(cond:Bool):Int
+		@:keep function phiEscapedHolder(cond:Bool):Int
 			return runPhiEscape(cond);
 
 		function mutateHolderInArray(arr:Array<IntCallbackHolder>):Void {
@@ -177,7 +178,7 @@ class NonEscapingLambdaInlineMain {
 			return h.fn();
 		}
 
-		function arrayEscapedHolder():Int
+		@:keep function arrayEscapedHolder():Int
 			return runArrayEscape();
 
 		function mutateHolderDirect(h:IntCallbackHolder, n:Int):Void {
@@ -195,7 +196,7 @@ class NonEscapingLambdaInlineMain {
 			return h.fn();
 		}
 
-		function callEscapedHolder(n:Int):Int
+		@:keep function callEscapedHolder(n:Int):Int
 			return runCallEscape(n);
 
 		inline function runCrossBlockRead(cond:Bool, extra:Int):Int {
@@ -206,7 +207,7 @@ class NonEscapingLambdaInlineMain {
 			return extra + 1;
 		}
 
-		function crossBlockHolderRead(cond:Bool, extra:Int):Int
+		@:keep function crossBlockHolderRead(cond:Bool, extra:Int):Int
 			return runCrossBlockRead(cond, extra);
 
 		function main():Int {
