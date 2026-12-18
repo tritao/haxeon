@@ -57,10 +57,6 @@ final class StyleScope {
 	public function hasRulesForType(type:String):Bool
 		return sheet.hasRulesForType(type) || (outer != null && outer.hasRulesForType(type));
 
-	/** Whether a sheet in the chain selects on `key`. */
-	public function referencesKey(key:String):Bool
-		return sheet.referencesKey(key) || (outer != null && outer.referencesKey(key));
-
 	/** Whether a sheet in the chain selects on `id`. */
 	public function referencesId(id:String):Bool
 		return sheet.referencesId(id) || (outer != null && outer.referencesId(id));

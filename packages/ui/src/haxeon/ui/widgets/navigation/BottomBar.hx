@@ -19,7 +19,7 @@ import haxeon.ui.widgets.Icon;
 /** Bottom navigation: equal items with icon 22 and label 12; the active item is accent and the bar clears the safe area. */
 class BottomBar implements Component {
 	/** The style type of its root, "bottom-bar". */
-	public static final WidgetType = new StyleType("bottom-bar");
+	public static final Kind = new StyleType("bottom-bar");
 
 	/** The style type of its item, "bottom-bar-item". */
 	public static final ItemType = new StyleType("bottom-bar-item");
@@ -90,7 +90,7 @@ class BottomBar implements Component {
 		return true;
 	}
 
-	public function body(context:BuildContext):ViewRoot return buildBar(context, context.rootId(WidgetType.name));
+	public function body(context:BuildContext):ViewRoot return buildBar(context, context.rootId(Kind.name));
 
 
 	function buildBar(context:BuildContext, id:haxeon.ui.core.WidgetId):RenderNode {
@@ -98,7 +98,7 @@ class BottomBar implements Component {
 		rootStyle.direction = LayoutDirection.TopToBottom;
 		rootStyle.width = LayoutAxis.grow();
 		rootStyle.background = context.theme.tokens.surfaceRaised;
-		var root = NavUi.box(context, id, WidgetType, key, rootStyle);
+		var root = NavUi.box(context, id, Kind, key, rootStyle);
 		var tabs = new Semantics(AccessibilityRole.TabList, "Navigation");
 		tabs.orientation = AccessibilityOrientation.Horizontal;
 		root.semantics = tabs;

@@ -18,7 +18,7 @@ import haxeon.ui.widgets.Icon;
 /** Pill chip: label, optional trailing chevron or clear (x); `active` uses the dark fill. */
 class Chip implements Component {
 	/** The style type of its root, "chip". */
-	public static final WidgetType = new StyleType("chip");
+	public static final Kind = new StyleType("chip");
 
 	/** The style type of its clear, "chip-clear". */
 	public static final ClearType = new StyleType("chip-clear");
@@ -73,7 +73,7 @@ class Chip implements Component {
 		};
 	}
 
-	public function body(context:BuildContext):ViewRoot return buildChip(context, context.rootId(WidgetType.name));
+	public function body(context:BuildContext):ViewRoot return buildChip(context, context.rootId(Kind.name));
 
 
 	function buildChip(context:BuildContext, id:haxeon.ui.core.WidgetId):RenderNode {
@@ -89,7 +89,7 @@ class Chip implements Component {
 		rootStyle.radiusTopRight = 18.0;
 		rootStyle.radiusBottomLeft = 18.0;
 		rootStyle.radiusBottomRight = 18.0;
-		var node = NavUi.box(context, id, WidgetType, key, rootStyle);
+		var node = NavUi.box(context, id, Kind, key, rootStyle);
 		node.focusable = true;
 		node.enabled = true;
 		var semantics = new Semantics(AccessibilityRole.Button, label);

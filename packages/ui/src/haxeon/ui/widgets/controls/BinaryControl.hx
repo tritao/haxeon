@@ -136,7 +136,7 @@ class BinaryControl implements Component {
 		var authored = StyleState.empty();
 		if (checked) authored |= StyleState.Checked;
 		if (!enabled) authored |= StyleState.Disabled;
-		var identity = new StyleIdentity(toggle ? ToggleType : CheckboxType, key, key);
+		var identity = new StyleIdentity(toggle ? ToggleType : CheckboxType, key);
 		var computed = context.resolveStyled(nodeId, identity, style, authored);
 		var node = context.createResolvedNode(nodeId, LayoutVisualKind.Box, computed.toNodeStyle());
 		context.applyStyled(node, identity, computed, authored);

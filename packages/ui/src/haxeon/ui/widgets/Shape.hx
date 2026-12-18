@@ -20,7 +20,7 @@ import haxeon.ui.semantics.Semantics;
  */
 class Shape implements View {
 	/** The style type of Shape's nodes, "shape". */
-	public static final WidgetType = new StyleType("shape");
+	public static final Kind = new StyleType("shape");
 
 	/** Identifies the shape among its siblings, so its state survives rebuilds: required, and never empty. */
 	public final key:String;
@@ -146,7 +146,7 @@ class Shape implements View {
 		return context.withScope(new Key(key), () -> {
 			var nodeId = context.rootId("shape");
 			var node = context.styled(nodeId, LayoutVisualKind.Custom,
-				new StyleIdentity(WidgetType, key, key), style);
+				new StyleIdentity(Kind, key), style);
 			node.hitTestSelf = hitTestSelf;
 			node.cachePolicy = cachePolicy;
 			if (label != null) node.semantics = new Semantics(AccessibilityRole.Group, label);

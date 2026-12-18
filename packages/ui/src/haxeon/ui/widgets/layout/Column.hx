@@ -12,7 +12,7 @@ import haxeon.ui.core.View;
 /** Vertical composition over a generic box render node. */
 class Column implements View {
 	/** The style type of its node, "column". */
-	public static final WidgetType = new StyleType("column");
+	public static final Kind = new StyleType("column");
 
 	final key:Key;
 	final children:Array<KeyedView>;
@@ -36,5 +36,5 @@ class Column implements View {
 
 	/** Build with an ID already claimed by a self-updating owner. */
 	public function buildWithId(context:BuildContext, id:haxeon.ui.core.WidgetId):RenderNode
-		return LinearLayout.build(context, key, WidgetType, style, children, id);
+		return LinearLayout.build(context, key, Kind, style, children, id);
 }

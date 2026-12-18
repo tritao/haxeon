@@ -26,7 +26,7 @@ import haxeon.ui.style.StyleSheet.StyleRule;
 /** Text view backed by the NativeUI/Skribidi text layout primitive. */
 class Text implements View {
 	/** The style type of Text's nodes, "text". */
-	public static final WidgetType = new StyleType("text");
+	public static final Kind = new StyleType("text");
 
 	/** The class of text in `TextRole.Heading`. */
 	public static final HeadingClass = new StyleClass("heading");
@@ -45,39 +45,39 @@ class Text implements View {
 	 * color of headings and labels included, is inherited.
 	 */
 	public static final Rules:Array<StyleRule> = [
-		ThemeRules.rule(ThemeRules.select(WidgetType, HeadingClass), [
+		ThemeRules.rule(ThemeRules.select(Kind, HeadingClass), [
 			StyleValue.numberToken(StyleProperty.FontSize, \ThemeTokens.headingFontSize),
 			StyleValue.lineHeight(0.0)
 		]),
-		ThemeRules.rule(ThemeRules.select(WidgetType, LabelClass), [
+		ThemeRules.rule(ThemeRules.select(Kind, LabelClass), [
 			StyleValue.numberToken(StyleProperty.FontSize, \ThemeTokens.labelFontSize),
 			StyleValue.textWrap(TextWrap.None),
 			StyleValue.lineHeight(0.0)
 		]),
-		ThemeRules.rule(ThemeRules.select(WidgetType, CaptionClass), [
+		ThemeRules.rule(ThemeRules.select(Kind, CaptionClass), [
 			StyleValue.numberToken(StyleProperty.FontSize, \ThemeTokens.captionFontSize),
 			StyleValue.colorToken(StyleProperty.TextColor, \ThemeTokens.textSecondary),
 			StyleValue.lineHeight(0.0)
 		]),
-		ThemeRules.rule(ThemeRules.select(WidgetType, ButtonLabelClass), [
+		ThemeRules.rule(ThemeRules.select(Kind, ButtonLabelClass), [
 			StyleValue.textWrap(TextWrap.None),
 			StyleValue.colorToken(StyleProperty.TextColor, \ThemeTokens.textOnAccent),
 			StyleValue.lineHeight(0.0)
 		])
 	];
 
-	static final BodyIdentity = new StyleIdentity(WidgetType);
-	static final HeadingIdentity = new StyleIdentity(WidgetType, null, null, [HeadingClass]);
-	static final LabelIdentity = new StyleIdentity(WidgetType, null, null, [LabelClass]);
-	static final CaptionIdentity = new StyleIdentity(WidgetType, null, null, [CaptionClass]);
-	static final ButtonLabelIdentity = new StyleIdentity(WidgetType, null, null, [ButtonLabelClass]);
+	static final BodyIdentity = new StyleIdentity(Kind);
+	static final HeadingIdentity = new StyleIdentity(Kind, null, [HeadingClass]);
+	static final LabelIdentity = new StyleIdentity(Kind, null, [LabelClass]);
+	static final CaptionIdentity = new StyleIdentity(Kind, null, [CaptionClass]);
+	static final ButtonLabelIdentity = new StyleIdentity(Kind, null, [ButtonLabelClass]);
 
 	static final RoleTargets:Array<StyleTarget> = [
-		new StyleTarget(WidgetType),
-		new StyleTarget(WidgetType, null, null, [HeadingClass]),
-		new StyleTarget(WidgetType, null, null, [LabelClass]),
-		new StyleTarget(WidgetType, null, null, [CaptionClass]),
-		new StyleTarget(WidgetType, null, null, [ButtonLabelClass])
+		new StyleTarget(Kind),
+		new StyleTarget(Kind, null, [HeadingClass]),
+		new StyleTarget(Kind, null, [LabelClass]),
+		new StyleTarget(Kind, null, [CaptionClass]),
+		new StyleTarget(Kind, null, [ButtonLabelClass])
 	];
 
 	/** The style target of text in `role`, for a widget that measures text before it builds it. */

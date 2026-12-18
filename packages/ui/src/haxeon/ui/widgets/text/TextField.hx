@@ -64,18 +64,18 @@ import std.process.OperatingSystem;
  */
 class TextField implements Stateful<TextFieldState> {
 	/** The style type of text fields, "text-field"; `TextInput` gives its root it too. */
-	public static final WidgetType = new StyleType("text-field");
+	public static final Kind = new StyleType("text-field");
 
 	/** The theme's rules for text fields, over its tokens. */
 	public static final Rules:Array<StyleRule> = [
-		ThemeRules.rule(ThemeRules.select(WidgetType), [
+		ThemeRules.rule(ThemeRules.select(Kind), [
 			StyleValue.colorToken(StyleProperty.TextColor, \ThemeTokens.textPrimary),
 			StyleValue.colorToken(StyleProperty.Background, \ThemeTokens.surfaceSunken),
 			StyleValue.colorToken(StyleProperty.BorderColor, \ThemeTokens.border),
 			StyleValue.borderWidth(1.0)
 		]),
-		ThemeRules.textColor(WidgetType, \ThemeTokens.textDisabled, null, StyleState.Disabled),
-		ThemeRules.rule(ThemeRules.select(WidgetType, null, StyleState.Focused), [
+		ThemeRules.textColor(Kind, \ThemeTokens.textDisabled, null, StyleState.Disabled),
+		ThemeRules.rule(ThemeRules.select(Kind, null, StyleState.Focused), [
 			StyleValue.colorToken(StyleProperty.BorderColor, \ThemeTokens.focusRing)
 		])
 	];
@@ -419,7 +419,7 @@ class TextField implements Stateful<TextFieldState> {
 		editor.configurePresentation(colorRangeProvider, decorationProvider, presentationRevision);
 
 		var authored = enabled ? StyleState.empty() : StyleState.Disabled;
-		var identity = new StyleIdentity(WidgetType, key, key, classes);
+		var identity = new StyleIdentity(Kind, key, classes);
 		var computed = context.resolveStyled(id, identity, style, authored, null);
 		if (textColor != null) {
 			var edited = computed.edit();

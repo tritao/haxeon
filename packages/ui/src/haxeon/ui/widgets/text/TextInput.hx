@@ -252,7 +252,7 @@ class TextInput implements Stateful<TextInputState> {
 
 		var authored = enabled ? StyleState.empty() : StyleState.Disabled;
 		var root = context.styledLocal(id, LayoutVisualKind.Box,
-			new StyleIdentity(TextField.WidgetType, key, key), style, authored);
+			new StyleIdentity(TextField.Kind, key), style, authored);
 		root.focusable = enabled;
 		root.enabled = enabled;
 

@@ -19,7 +19,7 @@ import haxeon.ui.semantics.Semantics;
 /** Retained Canvas plot for telemetry, graphs, and simulation diagnostics. */
 class PlotView implements Stateful<PlotPaintWatch> {
 	/** The style type of PlotView's nodes, "plot". */
-	public static final WidgetType = new StyleType("plot");
+	public static final Kind = new StyleType("plot");
 
 	/** Identifies the plot among its siblings, so its state survives rebuilds: required, and never empty. */
 	public final key:String;
@@ -92,7 +92,7 @@ class PlotView implements Stateful<PlotPaintWatch> {
 
 	public function body(context:BuildContext, watch:PlotPaintWatch):ViewRoot {
 		var nodeId = context.rootId("plot");
-		var identity = new StyleIdentity(WidgetType, key, key);
+		var identity = new StyleIdentity(Kind, key);
 		var computed = context.resolveStyled(nodeId, identity, style);
 		var node = context.createResolvedNode(nodeId, LayoutVisualKind.Custom, computed.toNodeStyle());
 		context.applyStyled(node, identity, computed);

@@ -16,7 +16,7 @@ import haxeon.ui.widgets.text.Text;
 /** Compact, decorative count inside the containing control's accessible label. */
 class CountBadge implements View {
 	/** The style type of CountBadge's nodes, "count-badge". */
-	public static final WidgetType = new StyleType("count-badge");
+	public static final Kind = new StyleType("count-badge");
 
 	final count:Int;
 	/** A badge showing `count`, for a control whose own accessible label already says it. */
@@ -34,7 +34,7 @@ class CountBadge implements View {
 		};
 		style.radiusTopLeft = style.radiusTopRight = style.radiusBottomLeft = style.radiusBottomRight = 9;
 		var node = context.createNode(context.rootId("count-badge"), LayoutVisualKind.Box, style);
-		node.setStyleIdentity(new StyleIdentity(WidgetType, "count-badge"));
+		node.setStyleIdentity(new StyleIdentity(Kind, "count-badge"));
 		node.add(new Text('$count',
 			null,
 			context.theme.tokens.textPrimary,

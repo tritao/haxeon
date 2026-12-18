@@ -24,7 +24,7 @@ import haxeon.ui.theme.ThemeTokens;
 /** Selectable radio option; use RadioGroup for exclusive selection and arrow keys. */
 class Radio implements Component {
 	/** The style type of a radio button, "radio". */
-	public static final WidgetType = new StyleType("radio");
+	public static final Kind = new StyleType("radio");
 
 	/** The style type of its ring, "radio-indicator". */
 	public static final IndicatorType = new StyleType("radio-indicator");
@@ -37,8 +37,8 @@ class Radio implements Component {
 
 	/** The theme's rules for radio buttons, over its tokens. */
 	public static final Rules:Array<StyleRule> = [
-		ThemeRules.rule(ThemeRules.select(WidgetType), ThemeRules.labelText()),
-		ThemeRules.textColor(WidgetType, \ThemeTokens.textDisabled, null, StyleState.Disabled),
+		ThemeRules.rule(ThemeRules.select(Kind), ThemeRules.labelText()),
+		ThemeRules.textColor(Kind, \ThemeTokens.textDisabled, null, StyleState.Disabled),
 		ThemeRules.background(IndicatorType, \ThemeTokens.borderStrong),
 		ThemeRules.background(IndicatorType, \ThemeTokens.accent, null, StyleState.Selected),
 		ThemeRules.background(IndicatorType, \ThemeTokens.border, null, StyleState.Disabled),
@@ -112,7 +112,7 @@ class Radio implements Component {
 		var authored = StyleState.empty();
 		if (selected) authored |= StyleState.Selected;
 		if (!enabled) authored |= StyleState.Disabled;
-		var identity = new StyleIdentity(WidgetType, key.rawValue, key.rawValue);
+		var identity = new StyleIdentity(Kind, key.rawValue);
 		var computed = context.resolveStyled(nodeId, identity, style, authored, null);
 		var node = context.createResolvedNode(nodeId, LayoutVisualKind.Box, computed.toNodeStyle());
 		context.applyStyled(node, identity, computed, authored);

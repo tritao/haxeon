@@ -31,16 +31,16 @@ import haxeon.ui.theme.ThemeTokens;
  */
 class Slider implements Stateful<SliderState> {
 	/** The style type of Slider's nodes, "slider". */
-	public static final WidgetType = new StyleType("slider");
+	public static final Kind = new StyleType("slider");
 
 	/** The theme's rules for sliders, over its tokens. */
 	public static final Rules:Array<StyleRule> = [
-		ThemeRules.rule(ThemeRules.select(WidgetType), [
+		ThemeRules.rule(ThemeRules.select(Kind), [
 			StyleValue.colorToken(StyleProperty.SliderTrackColor, \ThemeTokens.borderStrong),
 			StyleValue.colorToken(StyleProperty.SliderFillColor, \ThemeTokens.accent),
 			StyleValue.colorToken(StyleProperty.SliderThumbColor, \ThemeTokens.textPrimary)
 		]),
-		ThemeRules.rule(ThemeRules.select(WidgetType, null, StyleState.Disabled), [
+		ThemeRules.rule(ThemeRules.select(Kind, null, StyleState.Disabled), [
 			StyleValue.colorToken(StyleProperty.SliderTrackColor, \ThemeTokens.border),
 			StyleValue.colorToken(StyleProperty.SliderFillColor, \ThemeTokens.border),
 			StyleValue.colorToken(StyleProperty.SliderThumbColor, \ThemeTokens.textDisabled)
@@ -124,7 +124,7 @@ class Slider implements Stateful<SliderState> {
 		// The user's last setting, until the caller gives a different value; the handlers below change it between builds.
 		var value = state.value;
 		var authored = enabled ? StyleState.empty() : StyleState.Disabled;
-		var identity = new StyleIdentity(WidgetType, key, key);
+		var identity = new StyleIdentity(Kind, key);
 		var computed = context.resolveStyled(nodeId, identity, style, authored, null);
 		var node = context.createResolvedNode(nodeId, LayoutVisualKind.Custom, computed.toNodeStyle());
 		context.applyStyled(node, identity, computed, authored);

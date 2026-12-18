@@ -28,7 +28,7 @@ import haxeon.ui.style.StyleState;
 /** Clipped Haxe scroll container translated from its persistent controller offset. */
 class ScrollView implements Stateful<ScrollViewState> {
 	/** The style type of ScrollView's nodes, "scroll-view". */
-	public static final WidgetType = new StyleType("scroll-view");
+	public static final Kind = new StyleType("scroll-view");
 
 	/** The style type of a scrollbar's track, "scrollbar-track". */
 	public static final ScrollbarTrackType = new StyleType("scrollbar-track");
@@ -116,7 +116,7 @@ class ScrollView implements Stateful<ScrollViewState> {
 	public function body(context:BuildContext, state:ScrollViewState):ViewRoot {
 		var id = context.rootId("scroll");
 		var viewport = context.styled(id, LayoutVisualKind.Box,
-			new StyleIdentity(WidgetType, key, key), style);
+			new StyleIdentity(Kind, key), style);
 		var computed = viewport.computedStyle;
 		// The scrollbars follow hover through the listeners below; a build only starts them from the current state.
 		var hovered = context.interactionStates.peek(id).contains(StyleState.Hovered);
@@ -404,7 +404,7 @@ class ScrollView implements Stateful<ScrollViewState> {
 		// Layout places the track and the thumb from the controller, once the viewport and its content are laid out.
 		track.placer = new ScrollbarPlacer(controller, vertical, false, ScrollbarHitWidth + ThumbPadding,
 			ScrollbarInset);
-		track.setStyleIdentity(new StyleIdentity(ScrollbarTrackType, owner, owner));
+		track.setStyleIdentity(new StyleIdentity(ScrollbarTrackType, owner));
 		var thumbStyle = new LayoutStyle {positioning = LayoutPositioning.Absolute, zIndex = 5};
 		var thumbId = context.id(name + "-scrollbar-thumb");
 		var thumb = context.createNode(thumbId, LayoutVisualKind.Box, thumbStyle);
@@ -412,7 +412,7 @@ class ScrollView implements Stateful<ScrollViewState> {
 			ScrollbarInset);
 		// Focus skips it while its placer hides it, when there is nothing to scroll.
 		thumb.focusable = true;
-		thumb.setStyleIdentity(new StyleIdentity(ScrollbarThumbType, owner, owner));
+		thumb.setStyleIdentity(new StyleIdentity(ScrollbarThumbType, owner));
 		var semantics = new Semantics(AccessibilityRole.Slider,
 			vertical ? "Vertical scroll position" : "Horizontal scroll position") {
 				actions = AccessibilityAction.Increment | AccessibilityAction.Decrement,

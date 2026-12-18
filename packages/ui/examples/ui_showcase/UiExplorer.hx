@@ -129,7 +129,7 @@ class UiExplorer implements Disposable {
 		this.onOpenWindowDemo = onOpenWindowDemo;
 		this.onThemeChanged = onThemeChanged;
 		context = new UiContext(null, fonts, makeTheme(state.lightTheme));
-		context.buildContext.styleSheet.rule(StyleSelector.key("retained-layer"), [
+		context.buildContext.styleSheet.rule(StyleSelector.id("retained-layer"), [
 			StyleValue.opacity(0.86)
 		]);
 		width = INITIAL_WIDTH;

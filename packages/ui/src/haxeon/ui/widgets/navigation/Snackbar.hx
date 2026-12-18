@@ -16,7 +16,7 @@ import haxeon.ui.semantics.Semantics;
 /** A transient message bar with an optional action. The caller decides when to show and hide it. */
 class Snackbar implements Component {
 	/** The style type of its root, "snackbar". */
-	public static final WidgetType = new StyleType("snackbar");
+	public static final Kind = new StyleType("snackbar");
 
 	/** The style type of its action, "snackbar-action". */
 	public static final ActionType = new StyleType("snackbar-action");
@@ -57,7 +57,7 @@ class Snackbar implements Component {
 			&& haxeon.Diff.mask(style, other.style) == 0;
 	}
 
-	public function body(context:BuildContext):ViewRoot return buildBar(context, context.rootId(WidgetType.name));
+	public function body(context:BuildContext):ViewRoot return buildBar(context, context.rootId(Kind.name));
 
 
 	function buildBar(context:BuildContext, id:haxeon.ui.core.WidgetId):RenderNode {
@@ -72,7 +72,7 @@ class Snackbar implements Component {
 		rootStyle.radiusTopRight = 8.0;
 		rootStyle.radiusBottomLeft = 8.0;
 		rootStyle.radiusBottomRight = 8.0;
-		var node = NavUi.box(context, id, WidgetType, key, rootStyle);
+		var node = NavUi.box(context, id, Kind, key, rootStyle);
 		node.semantics = new Semantics(AccessibilityRole.Group, text);
 		var message = NavUi.label(context, "text", text, 14.0, NavUi.white);
 		var messageStyle = message.style;

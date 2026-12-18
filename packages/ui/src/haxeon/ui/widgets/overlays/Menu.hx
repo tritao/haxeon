@@ -40,16 +40,16 @@ class Menu implements Stateful<MenuState> {
 
 	/** The theme's rules for menu items, over its tokens. */
 	public static final Rules:Array<StyleRule> = [
-		ThemeRules.rule(ThemeRules.select(Button.WidgetType, ItemClass), [
+		ThemeRules.rule(ThemeRules.select(Button.Kind, ItemClass), [
 			StyleValue.width(LayoutAxis.grow()),
 			StyleValue.height(LayoutAxis.fit(30.0)),
 			StyleValue.padding(new Insets(12.0, 5.0, 12.0, 5.0)),
 			StyleValue.background(ThemeRules.Clear)
 		].concat(StyleValue.radiusAll(4.0))),
-		ThemeRules.clearBackground(Button.WidgetType, ItemClass, StyleState.Disabled),
-		ThemeRules.background(Button.WidgetType, \ThemeTokens.surfaceHover, ItemClass, StyleState.Hovered),
-		ThemeRules.background(Button.WidgetType, \ThemeTokens.surfaceHover, ItemClass, StyleState.Focused),
-		ThemeRules.background(Button.WidgetType, \ThemeTokens.surfaceRaised, ItemClass, StyleState.Pressed)
+		ThemeRules.clearBackground(Button.Kind, ItemClass, StyleState.Disabled),
+		ThemeRules.background(Button.Kind, \ThemeTokens.surfaceHover, ItemClass, StyleState.Hovered),
+		ThemeRules.background(Button.Kind, \ThemeTokens.surfaceHover, ItemClass, StyleState.Focused),
+		ThemeRules.background(Button.Kind, \ThemeTokens.surfaceRaised, ItemClass, StyleState.Pressed)
 	];
 
 	static final ItemClasses = [ItemClass, Button.NavigationClass];
@@ -144,7 +144,7 @@ class Menu implements Stateful<MenuState> {
 			}
 			// Measurement consumes only padding and typography. Button row gap/direction/alignment do not
 			// contribute here; the final Button supplies those defaults when its body is built.
-			var computed = context.resolveStyle(new StyleTarget(Button.WidgetType, item.key, item.key, ItemClasses),
+			var computed = context.resolveStyle(new StyleTarget(Button.Kind, item.key, ItemClasses),
 				null);
 			var itemStyle = computed.toNodeStyle();
 			// The label inherits the item button's text style; measuring it takes the same style the label gets.

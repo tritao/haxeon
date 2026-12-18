@@ -25,7 +25,7 @@ import std.test.Expect;
 		|| plain.textStyle.letterSpacing != inherited.letterSpacing) return Expect.fail("check 1");
 
 	var sheet = new StyleSheet("leaf-typography");
-	sheet.rule(StyleSelector.widget(Text.WidgetType), [
+	sheet.rule(StyleSelector.widget(Text.Kind), [
 		StyleValue.fontSize(31.0),
 		StyleValue.letterSpacing(0.0),
 		StyleValue.textColor(Color.fromBytes(0, 0, 0, 0))

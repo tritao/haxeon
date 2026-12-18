@@ -22,7 +22,7 @@ import haxeon.ui.theme.ThemeTokens;
 /** Centered modal composition with trapped keyboard focus and dismissal hooks. */
 class Dialog implements View {
 	/** The style type of the dialog's root, "dialog". */
-	public static final WidgetType = new StyleType("dialog");
+	public static final Kind = new StyleType("dialog");
 
 	/** The style type of its backdrop, "dialog-backdrop". */
 	public static final BackdropType = new StyleType("dialog-backdrop");
@@ -92,7 +92,7 @@ class Dialog implements View {
 			};
 			var rootId = context.rootId("dialog");
 			var root = context.styled(rootId, LayoutVisualKind.Box,
-				new StyleIdentity(WidgetType, key.rawValue, key.rawValue), rootStyle);
+				new StyleIdentity(Kind, key.rawValue), rootStyle);
 			root.focusTrap = true;
 			root.hitTestSelf = false;
 			var semantics = new Semantics(AccessibilityRole.Dialog, title);
@@ -107,7 +107,7 @@ class Dialog implements View {
 			};
 			var backdropId = context.id("backdrop");
 			var backdrop = context.styled(backdropId, LayoutVisualKind.Box,
-				new StyleIdentity(BackdropType, "backdrop", "backdrop"), backdropStyle);
+				new StyleIdentity(BackdropType, "backdrop"), backdropStyle);
 			if (dismissOnOutside && hasDismissHandler) backdrop.on(UiEventKind.Click, event -> {
 				onDismiss();
 				event.stopPropagation();
@@ -125,18 +125,18 @@ class Dialog implements View {
 			};
 			var centerId = context.id("dialog-center");
 			var center = context.styled(centerId, LayoutVisualKind.Box,
-				new StyleIdentity(CenterType, "center", "center"), centerStyle);
+				new StyleIdentity(CenterType, "center"), centerStyle);
 			var panelStyle = new LayoutStyle();
 			panelStyle.width = LayoutAxis.fixed(width);
 			var panelId = context.id("dialog-panel");
 			var panel = context.styled(panelId, LayoutVisualKind.Box,
-				new StyleIdentity(PanelType, "panel", "panel"), panelStyle);
+				new StyleIdentity(PanelType, "panel"), panelStyle);
 			var panelComputed = panel.computedStyle;
 			if (!title.isEmpty()) {
 				var heading = context.withStyleParent(panelComputed,
 					() -> context.withScope(new Key("title"), () -> {
 						var headingId = context.id("heading");
-						var headingIdentity = new StyleIdentity(HeadingType, "title", "title");
+						var headingIdentity = new StyleIdentity(HeadingType, "title");
 						var headingComputed = context.resolveStyled(headingId, headingIdentity, new LayoutStyle());
 						var node = context.createResolvedNode(headingId, LayoutVisualKind.Text,
 							headingComputed.toNodeStyle());

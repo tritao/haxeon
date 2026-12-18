@@ -121,7 +121,7 @@ class TreeHoverTests {
 		check(commands(rebuiltRows[2]) == 0, "Leaving the tree left a stale highlight");
 		// Theme hover rules can change text metrics; they must use the ordinary build path.
 		ui.buildContext.styleSheet
-			.rule(haxeon.ui.style.StyleSheet.StyleSelector.widget(Text.WidgetType)
+			.rule(haxeon.ui.style.StyleSheet.StyleSelector.widget(Text.Kind)
 			.state(haxeon.ui.style.StyleState.Hovered),
 			[haxeon.ui.style.StyleValue.number(haxeon.ui.style.StyleProperty.FontSize, 22.0)]);
 		root = present(ui, build, frame);

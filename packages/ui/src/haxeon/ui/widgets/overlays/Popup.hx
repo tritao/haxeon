@@ -29,7 +29,7 @@ import haxeon.ui.Insets;
 /** Parent-sized popup layer with optional modal focus and outside-click dismissal. */
 class Popup implements View {
 	/** The style type of the popup's root, "popup". */
-	public static final WidgetType = new StyleType("popup");
+	public static final Kind = new StyleType("popup");
 
 	/** The style type of its backdrop, "popup-backdrop". */
 	public static final BackdropType = new StyleType("popup-backdrop");
@@ -158,7 +158,7 @@ class Popup implements View {
 			};
 			var rootId = context.rootId("popup-layer");
 			var root = context.styled(rootId, LayoutVisualKind.Box,
-				new StyleIdentity(WidgetType, key.rawValue, key.rawValue), rootStyle);
+				new StyleIdentity(Kind, key.rawValue), rootStyle);
 			root.hitTestSelf = false;
 			root.focusTrap = modal;
 			if (label != null) root.semantics = new Semantics(AccessibilityRole.Group, label);
@@ -173,7 +173,7 @@ class Popup implements View {
 			var color = backdropColor == null ? context.theme.tokens.overlayBackdrop : cast backdropColor;
 			backdropStyle.background = modal && dimBackdrop ? color : Color.rgba(0.0, 0.0, 0.0, 0.0);
 			var backdropId = context.id("backdrop");
-			var backdropIdentity = new StyleIdentity(BackdropType, "backdrop", "backdrop");
+			var backdropIdentity = new StyleIdentity(BackdropType, "backdrop");
 			var backdropComputed = context.resolveStyled(backdropId, backdropIdentity, backdropStyle);
 			if (!modal || !dimBackdrop) {
 				var edited = backdropComputed.edit();
@@ -197,7 +197,7 @@ class Popup implements View {
 			panelStyle.positionY = anchor == null ? y : 0.0;
 			panelStyle.zIndex = layerZIndex + 1;
 			var panelId = context.id("popup-content");
-			var panelIdentity = new StyleIdentity(ContentType, key.rawValue, key.rawValue);
+			var panelIdentity = new StyleIdentity(ContentType, key.rawValue);
 			var panelComputed = context.resolveStyled(panelId, panelIdentity, panelStyle);
 			if (menuSurface) {
 				var source = MenuSurfaceSource;

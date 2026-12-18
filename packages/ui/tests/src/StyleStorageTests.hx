@@ -143,14 +143,14 @@ function describeStyle(style:ComputedStyle):String {
 /** What the cache hands out is what a fresh resolution makes, across targets, states, parents and local styles. */
 @:test function cacheMatchesFreshResolution():Void {
 	var sheet = new StyleSheet("Differential");
-	sheet.rule(StyleSelector.widget(Button.WidgetType), [StyleValue.background(Color.rgba(0.1, 0.2, 0.3, 1.0))]);
-	sheet.rule(StyleSelector.widget(Button.WidgetType).state(StyleState.Hovered), [StyleValue.opacity(0.5)]);
+	sheet.rule(StyleSelector.widget(Button.Kind), [StyleValue.background(Color.rgba(0.1, 0.2, 0.3, 1.0))]);
+	sheet.rule(StyleSelector.widget(Button.Kind).state(StyleState.Hovered), [StyleValue.opacity(0.5)]);
 	sheet.rule(StyleSelector.widget(TestStyles.LabelType), [StyleValue.textColor(Color.rgba(0.9, 0.8, 0.7, 1.0))]);
 	var local = new LayoutStyle();
 	local.padding = new Insets(3.0, 3.0, 3.0, 3.0);
 	var targets = [
-		new StyleTarget(Button.WidgetType),
-		new StyleTarget(Button.WidgetType, "hot", null, null, StyleState.Hovered),
+		new StyleTarget(Button.Kind),
+		new StyleTarget(Button.Kind, "hot", null, StyleState.Hovered),
 		new StyleTarget(TestStyles.LabelType)
 	];
 	var cached = new StyleResolver();

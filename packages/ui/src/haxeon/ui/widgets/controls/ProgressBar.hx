@@ -30,11 +30,11 @@ import std.reactive.ReactiveRuntime;
  */
 class ProgressBar implements Stateful<ProgressPainter> {
 	/** The style type of ProgressBar's nodes, "progress-bar". */
-	public static final WidgetType = new StyleType("progress-bar");
+	public static final Kind = new StyleType("progress-bar");
 
 	/** The theme's rules for progress bars, over its tokens. */
 	public static final Rules:Array<StyleRule> = [
-		ThemeRules.rule(ThemeRules.select(WidgetType), [
+		ThemeRules.rule(ThemeRules.select(Kind), [
 			StyleValue.colorToken(StyleProperty.ProgressTrackColor, \ThemeTokens.surfaceSunken),
 			StyleValue.colorToken(StyleProperty.ProgressFillColor, \ThemeTokens.accent)
 		])
@@ -106,7 +106,7 @@ class ProgressBar implements Stateful<ProgressPainter> {
 	public function body(context:BuildContext, painter:ProgressPainter):ViewRoot {
 		var nodeId = context.rootId("progress");
 		var style = defaultStyle(context.theme.tokens).overriddenBy(this.style);
-		var identity = new StyleIdentity(WidgetType, key, key);
+		var identity = new StyleIdentity(Kind, key);
 		var computed = context.resolveStyled(nodeId, identity, style);
 		var node = context.createResolvedNode(nodeId, LayoutVisualKind.Custom, computed.toNodeStyle());
 		context.applyStyled(node, identity, computed);

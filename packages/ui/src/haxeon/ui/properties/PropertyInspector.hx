@@ -37,12 +37,12 @@ class PropertyInspector implements Stateful<PropertyInspectorState> {
 
 	/** The theme's rules for section headers, over its tokens. */
 	public static final Rules:Array<StyleRule> = [
-		ThemeRules.rule(ThemeRules.select(Button.WidgetType, SectionHeaderClass), [
+		ThemeRules.rule(ThemeRules.select(Button.Kind, SectionHeaderClass), [
 			StyleValue.background(ThemeRules.Clear),
 			StyleValue.borderWidth(0.0)
 		]),
-		ThemeRules.background(Button.WidgetType, \ThemeTokens.surfaceHover, SectionHeaderClass, StyleState.Hovered),
-		ThemeRules.border(Button.WidgetType, \ThemeTokens.focusRing, 1.0, SectionHeaderClass, StyleState.Focused)
+		ThemeRules.background(Button.Kind, \ThemeTokens.surfaceHover, SectionHeaderClass, StyleState.Hovered),
+		ThemeRules.border(Button.Kind, \ThemeTokens.focusRing, 1.0, SectionHeaderClass, StyleState.Focused)
 	];
 
 	/** Identifies the inspector among its siblings, so its state survives rebuilds: required, and never empty. */

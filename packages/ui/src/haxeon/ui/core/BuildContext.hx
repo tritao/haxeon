@@ -432,12 +432,12 @@ class BuildContext implements Disposable {
 	/** The states of `id` that rules for `identity` select on, in the theme's and application's sheets and the scoped ones. */
 	function selectedStates(id:WidgetId, identity:StyleIdentity, ownsBackground:Bool):StyleState {
 		var dependencies = stateRules.dependencies(theme.styles, styleSheet, styleRevision, identity.type,
-			identity.key, identity.id, identity.classes, ownsBackground);
+			identity.id, identity.classes, ownsBackground);
 		var selected = stateRules.selected;
 		var scope = scopedSheets;
 		while (scope != null) {
 			var index = scope.sheet.stateIndex();
-			dependencies |= index.dependencies(scope.sheet, null, scope.sheet.revision, identity.type, identity.key,
+			dependencies |= index.dependencies(scope.sheet, null, scope.sheet.revision, identity.type,
 				identity.id, identity.classes, ownsBackground);
 			selected |= index.selected;
 			scope = scope.outer;

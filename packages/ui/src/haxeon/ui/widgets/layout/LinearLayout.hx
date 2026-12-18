@@ -21,7 +21,7 @@ internal class LinearLayout {
 		defer context.scope = previousScope;
 		var id = reserved == null ? context.rootId(type.name) : reserved;
 		var node = context.styledLocal(id, LayoutVisualKind.Box,
-			new StyleIdentity(type, key.rawValue, key.rawValue), style);
+			new StyleIdentity(type, key.rawValue), style);
 		var previousStyle = context.styleParent;
 		context.styleParent = node.computedStyle;
 		defer context.styleParent = previousStyle;
@@ -36,7 +36,7 @@ internal class LinearLayout {
 		defer context.scope = previousScope;
 		var id = context.rootId(type.name);
 		var node = context.styledLocal(id, LayoutVisualKind.Box,
-			new StyleIdentity(type, key.rawValue, key.rawValue), style);
+			new StyleIdentity(type, key.rawValue), style);
 		var previousStyle = context.styleParent;
 		context.styleParent = node.computedStyle;
 		defer context.styleParent = previousStyle;

@@ -45,7 +45,7 @@ class PropertyEditor implements Stateful<PropertyEditorState> {
 
 	/** The theme's rules for the inputs, over its tokens. */
 	public static final Rules:Array<StyleRule> = [
-		ThemeRules.rule(ThemeRules.select(TextField.WidgetType, InputClass), [
+		ThemeRules.rule(ThemeRules.select(TextField.Kind, InputClass), [
 			StyleValue.height(LayoutAxis.fixed(32.0)),
 			StyleValue.padding(new Insets(8.0, 5.0, 8.0, 5.0)),
 			StyleValue.colorToken(StyleProperty.TextColor, \ThemeTokens.textPrimary),
@@ -53,11 +53,11 @@ class PropertyEditor implements Stateful<PropertyEditorState> {
 			StyleValue.colorToken(StyleProperty.BorderColor, \ThemeTokens.border),
 			StyleValue.borderWidth(1.0)
 		]),
-		ThemeRules.textColor(TextField.WidgetType, \ThemeTokens.textDisabled, InputClass, StyleState.Disabled),
-		ThemeRules.rule(ThemeRules.select(TextField.WidgetType, InputClass, StyleState.Hovered), [
+		ThemeRules.textColor(TextField.Kind, \ThemeTokens.textDisabled, InputClass, StyleState.Disabled),
+		ThemeRules.rule(ThemeRules.select(TextField.Kind, InputClass, StyleState.Hovered), [
 			StyleValue.colorToken(StyleProperty.BorderColor, \ThemeTokens.borderStrong)
 		]),
-		ThemeRules.rule(ThemeRules.select(TextField.WidgetType, InputClass, StyleState.Focused), [
+		ThemeRules.rule(ThemeRules.select(TextField.Kind, InputClass, StyleState.Focused), [
 			StyleValue.colorToken(StyleProperty.BorderColor, \ThemeTokens.focusRing)
 		])
 	];
@@ -423,7 +423,7 @@ private class PropertyEditorRowContent implements View {
 		return context.withScope(RootKey, () -> {
 			var rootId = id == null ? context.id("column") : id;
 			var node = context.styled(rootId, LayoutVisualKind.Box,
-				new StyleIdentity(Column.WidgetType, "row", "row"), style);
+				new StyleIdentity(Column.Kind, "row"), style);
 			var computed = node.computedStyle;
 			for (child in children) node.add(context.withStyleParent(computed, () -> child.build(context)));
 			return node;

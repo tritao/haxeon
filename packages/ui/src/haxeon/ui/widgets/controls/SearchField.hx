@@ -30,7 +30,7 @@ class SearchField implements Stateful<ChosenValue<String>> {
 
 	/** The theme's rules for the input, over its tokens. */
 	public static final Rules:Array<StyleRule> = [
-		ThemeRules.rule(ThemeRules.select(TextField.WidgetType, InputClass), [
+		ThemeRules.rule(ThemeRules.select(TextField.Kind, InputClass), [
 			StyleValue.background(ThemeRules.Clear),
 			StyleValue.padding(new Insets(0.0, 0.0, 0.0, 0.0)),
 			StyleValue.borderWidth(0.0)

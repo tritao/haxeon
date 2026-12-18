@@ -453,9 +453,6 @@ class RenderNode {
 	/** The widget type its style rules select on, such as "button"; set with `setStyleIdentity`. */
 	public var styleType:Null<String>;
 
-	/** The widget's key, which a style rule can select on. */
-	public var styleKey:Null<String>;
-
 	/** The widget's style id, which a style rule can select on with `#id`. */
 	public var styleId:Null<String>;
 
@@ -533,7 +530,6 @@ class RenderNode {
 		parent = null;
 		cachePolicy = CachePolicy.None;
 		styleType = null;
-		styleKey = null;
 		styleId = null;
 		styleClasses = NoStrings;
 		commandScope = null;
@@ -645,7 +641,6 @@ class RenderNode {
 	/** Records what its style rules select on; `BuildContext.styled` does this for a styled node. */
 	public function setStyleIdentity(identity:haxeon.ui.style.StyleIdentity):RenderNode {
 		styleType = identity.type;
-		styleKey = identity.key;
 		styleId = identity.id;
 		styleClasses = identity.classes;
 		return this;
@@ -1080,7 +1075,7 @@ class RenderNode {
 		if (!hasPaintHandler() || visualKind == LayoutVisualKind.Custom) return;
 		if (visualKind
 			!= LayoutVisualKind.Box)
-			throw new Exception("Custom decorations require a Box or Custom render node (" + styleKey + ")");
+			throw new Exception("Custom decorations require a Box or Custom render node (" + styleType + ")");
 		visualKind = LayoutVisualKind.Custom;
 	}
 

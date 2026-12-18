@@ -178,7 +178,7 @@ internal class StyleResolver {
 		resolutionCount++;
 
 		keepCacheFor(theme, application, environment);
-		var useIdentity = identityMatters(target.key, target.id, theme, application, scoped);
+		var useIdentity = identityMatters(target.id, theme, application, scoped);
 		var selectorHash = useIdentity ? target.selectorHash : target.unkeyedHash;
 		var localHash = local == null || local.assigned == 0 ? 0 : localFingerprint(local);
 		var cacheFingerprint = mix(mix(mix(selectorHash, target.states.rawValue),
@@ -252,9 +252,9 @@ internal class StyleResolver {
 		resolutionCount++;
 
 		keepCacheFor(theme, application, environment);
-		var useIdentity = identityMatters(identity.key, identity.id, theme, application, scoped);
+		var useIdentity = identityMatters(identity.id, theme, application, scoped);
 		var selectorHash = useIdentity
-			? StyleTarget.computeSelectorHash(identity.type, identity.key, identity.id, identity.classes)
+			? StyleTarget.computeSelectorHash(identity.type, identity.id, identity.classes)
 			: unkeyedHash(identity.type, identity.classes);
 		var localHash = local == null || local.assigned == 0 ? 0 : localFingerprint(local);
 		var cacheFingerprint = mix(mix(mix(selectorHash, states.rawValue),
@@ -269,7 +269,7 @@ internal class StyleResolver {
 				var entry = youngBucket[index];
 				if (entry.identityKeyed == useIdentity
 					&& (useIdentity
-					? entry.target.matchesIdentity(identity.type, identity.key, identity.id, identity.classes)
+					? entry.target.matchesIdentity(identity.type, identity.id, identity.classes)
 					: matchesUnkeyed(entry.target, identity.type, identity.classes))
 					&& entry.states == states
 					&& entry.localTextColor == localTextColor && sameInherited(entry.parent, parent)
@@ -297,7 +297,7 @@ internal class StyleResolver {
 					var entry = oldBucket[index];
 					if (entry.identityKeyed == useIdentity
 						&& (useIdentity
-						? entry.target.matchesIdentity(identity.type, identity.key, identity.id, identity.classes)
+						? entry.target.matchesIdentity(identity.type, identity.id, identity.classes)
 						: matchesUnkeyed(entry.target, identity.type, identity.classes))
 						&& entry.states == states
 						&& entry.localTextColor == localTextColor && sameInherited(entry.parent, parent)
@@ -333,9 +333,9 @@ internal class StyleResolver {
 		resolutionCount++;
 
 		keepCacheFor(theme, application, environment);
-		var useIdentity = identityMatters(identity.key, identity.id, theme, application, scoped);
+		var useIdentity = identityMatters(identity.id, theme, application, scoped);
 		var selectorHash = useIdentity
-			? StyleTarget.computeSelectorHash(identity.type, identity.key, identity.id, identity.classes)
+			? StyleTarget.computeSelectorHash(identity.type, identity.id, identity.classes)
 			: unkeyedHash(identity.type, identity.classes);
 		var hasLocal = local.assigned != 0;
 		var localHash = hasLocal ? localFingerprint(local) : 0;
@@ -351,7 +351,7 @@ internal class StyleResolver {
 				var entry = youngBucket[index];
 				if (entry.identityKeyed == useIdentity
 					&& (useIdentity
-					? entry.target.matchesIdentity(identity.type, identity.key, identity.id, identity.classes)
+					? entry.target.matchesIdentity(identity.type, identity.id, identity.classes)
 					: matchesUnkeyed(entry.target, identity.type, identity.classes))
 					&& entry.states == states
 					&& entry.localTextColor == localTextColor && sameInherited(entry.parent, parent)
@@ -379,7 +379,7 @@ internal class StyleResolver {
 					var entry = oldBucket[index];
 					if (entry.identityKeyed == useIdentity
 						&& (useIdentity
-						? entry.target.matchesIdentity(identity.type, identity.key, identity.id, identity.classes)
+						? entry.target.matchesIdentity(identity.type, identity.id, identity.classes)
 						: matchesUnkeyed(entry.target, identity.type, identity.classes))
 						&& entry.states == states
 						&& entry.localTextColor == localTextColor && sameInherited(entry.parent, parent)
@@ -487,28 +487,26 @@ internal class StyleResolver {
 		return true;
 	}
 
-	/** Whether `key` or `id` can affect resolution under the current sheets and transitions. */
-	inline function identityMatters(key:Null<String>, id:Null<String>,
+	/** Whether `id` can affect resolution under the current sheets and transitions. */
+	inline function identityMatters(id:Null<String>,
 			theme:Null<StyleSheet>, application:Null<StyleSheet>, scoped:Null<StyleScope>):Bool {
-		return if (scoped == null) sheetIdentityMatters(key, id, theme, application)
-			else sheetIdentityMatters(key, id, theme, application) || scopedIdentityMatters(key, id, scoped);
+		return if (scoped == null) sheetIdentityMatters(id, theme, application)
+			else sheetIdentityMatters(id, theme, application) || scopedIdentityMatters(id, scoped);
 	}
 
-	inline function sheetIdentityMatters(key:Null<String>, id:Null<String>,
+	inline function sheetIdentityMatters(id:Null<String>,
 			theme:Null<StyleSheet>, application:Null<StyleSheet>):Bool {
 		if (hasTransitions) return true;
 		if (!hasIdentityRules) return false;
-		if (key != null && ((theme != null && theme.referencesKey(key))
-			|| (application != null && application.referencesKey(key)))) return true;
 		if (id != null && ((theme != null && theme.referencesId(id))
 			|| (application != null && application.referencesId(id)))) return true;
 		return false;
 	}
 
-	function scopedIdentityMatters(key:Null<String>, id:Null<String>, scoped:StyleScope):Bool {
+	function scopedIdentityMatters(id:Null<String>, scoped:StyleScope):Bool {
 		if (scheduler != null && scoped.hasTransitions) return true;
 		if (!scoped.hasIdentityRules) return false;
-		return (key != null && scoped.referencesKey(key)) || (id != null && scoped.referencesId(id));
+		return id != null && scoped.referencesId(id);
 	}
 
 	static inline function unkeyedHash(widgetType:String, classes:Array<String>):Int {
@@ -999,7 +997,7 @@ internal class StyleResolver {
 	}
 
 	static function animationKey(target:StyleTarget, property:StylePropertyBase):String {
-		var identity = target.id != null ? target.id : target.key != null ? target.key : target.widgetType;
+		var identity = target.id != null ? target.id : target.widgetType;
 		return identity + "|" + property.name;
 	}
 

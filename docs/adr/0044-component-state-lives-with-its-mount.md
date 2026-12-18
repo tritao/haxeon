@@ -172,7 +172,7 @@ accretion, and the review of 2026-12-17 found its shape, not its speed, to be th
 
 5. **A component's identity is its slot and its kind; widgets drop their own key.** Each component declares its kind,
    the `StyleType` it is styled by (typed identities, ADR 0043), as a static named `Kind` (`BottomBar.Kind`, today
-   `WidgetType`), so `Foo<T>` is one kind and a struct, which has no class at run time, still has one. The class keeps
+   `Kind`), so `Foo<T>` is one kind and a struct, which has no class at run time, still has one. The class keeps
    the name `StyleType`, since style sheets select by it. A component is placed at the parent's path plus its slot key: the one `Keyed` or
    `buildKeyed` gives it, or else its kind's name. The mount records the body run that last placed it, so two siblings
    that resolve to one path are an error in every build, reruns included: two components of one kind side by side need

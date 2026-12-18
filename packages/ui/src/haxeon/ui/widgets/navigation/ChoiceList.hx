@@ -22,7 +22,7 @@ import haxeon.ui.widgets.scroll.ScrollView;
 /** A searchable list of choices for a sheet (single or multi select); items are indented by `depth`. */
 class ChoiceList implements Stateful<ChoiceListState> {
 	/** The style type of its root, "choice-list". */
-	public static final WidgetType = new StyleType("choice-list");
+	public static final Kind = new StyleType("choice-list");
 
 	/** The style type of its choice row, "choice-row". */
 	public static final ChoiceRowType = new StyleType("choice-row");
@@ -100,7 +100,7 @@ class ChoiceList implements Stateful<ChoiceListState> {
 		return new ChoiceListState();
 
 	public function body(context:BuildContext, state:ChoiceListState):ViewRoot {
-		var id = context.rootId(WidgetType.name);
+		var id = context.rootId(Kind.name);
 		return buildList(context, id, state);
 	}
 
@@ -123,7 +123,7 @@ class ChoiceList implements Stateful<ChoiceListState> {
 		var needle = query.toLowerCase();
 
 		var rootStyle = new LayoutStyle {width = LayoutAxis.grow(), direction = LayoutDirection.TopToBottom};
-		var root = NavUi.box(context, id, WidgetType, key, rootStyle);
+		var root = NavUi.box(context, id, Kind, key, rootStyle);
 		root.semantics = new Semantics(AccessibilityRole.Group, searchPlaceholder);
 
 		var searchBox = new LayoutStyle {width = LayoutAxis.grow(), padding = new Insets(16.0, 4.0, 16.0, 8.0)};

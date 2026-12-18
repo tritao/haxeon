@@ -35,7 +35,7 @@ import haxeon.ui.theme.ThemeTokens;
  */
 class Tabs implements Stateful<TabsState> {
 	/** The style type of Tabs's nodes, "tabs". */
-	public static final WidgetType = new StyleType("tabs");
+	public static final Kind = new StyleType("tabs");
 
 	/** The class of each tab's button. */
 	public static final HeaderClass = new StyleClass("tab-header");
@@ -45,20 +45,20 @@ class Tabs implements Stateful<TabsState> {
 
 	/** The theme's rules for tab headers and close buttons, over its tokens. */
 	public static final Rules:Array<StyleRule> = [
-		ThemeRules.rule(ThemeRules.select(Button.WidgetType, HeaderClass), [
+		ThemeRules.rule(ThemeRules.select(Button.Kind, HeaderClass), [
 			StyleValue.numberToken(StyleProperty.FontSize, \ThemeTokens.tabHeaderFontSize),
 			StyleValue.background(ThemeRules.Clear),
 			StyleValue.padding(new Insets(10.0, 6.0, 10.0, 6.0))
 		].concat(StyleValue.radiusAll(0.0))),
-		ThemeRules.background(Button.WidgetType, \ThemeTokens.surfaceHover, HeaderClass, StyleState.Hovered),
-		ThemeRules.background(Button.WidgetType, \ThemeTokens.surfaceRaised, HeaderClass, StyleState.Selected),
-		ThemeRules.clearBackground(Button.WidgetType, HeaderClass, StyleState.Disabled),
-		ThemeRules.border(Button.WidgetType, \ThemeTokens.focusRing, 1.0, HeaderClass, StyleState.Focused),
-		ThemeRules.clearBackground(Button.WidgetType, CloseClass),
-		ThemeRules.clearBackground(Button.WidgetType, CloseClass, StyleState.Focused),
-		ThemeRules.clearBackground(Button.WidgetType, CloseClass, StyleState.Pressed),
-		ThemeRules.background(Button.WidgetType, \ThemeTokens.surfaceHover, CloseClass, StyleState.Hovered),
-		ThemeRules.clearBackground(Button.WidgetType, CloseClass, StyleState.Disabled)
+		ThemeRules.background(Button.Kind, \ThemeTokens.surfaceHover, HeaderClass, StyleState.Hovered),
+		ThemeRules.background(Button.Kind, \ThemeTokens.surfaceRaised, HeaderClass, StyleState.Selected),
+		ThemeRules.clearBackground(Button.Kind, HeaderClass, StyleState.Disabled),
+		ThemeRules.border(Button.Kind, \ThemeTokens.focusRing, 1.0, HeaderClass, StyleState.Focused),
+		ThemeRules.clearBackground(Button.Kind, CloseClass),
+		ThemeRules.clearBackground(Button.Kind, CloseClass, StyleState.Focused),
+		ThemeRules.clearBackground(Button.Kind, CloseClass, StyleState.Pressed),
+		ThemeRules.background(Button.Kind, \ThemeTokens.surfaceHover, CloseClass, StyleState.Hovered),
+		ThemeRules.clearBackground(Button.Kind, CloseClass, StyleState.Disabled)
 	];
 
 	/** Identifies the strip among its siblings, so its selection survives rebuilds: required, and never empty. */
@@ -181,7 +181,7 @@ class Tabs implements Stateful<TabsState> {
 			if (handler != null) handler(next);
 		};
 
-		var rootIdentity = new StyleIdentity(WidgetType, key, key);
+		var rootIdentity = new StyleIdentity(Kind, key);
 		var rootComputed = context.resolveStyled(rootId, rootIdentity, style);
 		var root = context.createResolvedNode(rootId, LayoutVisualKind.Box, rootComputed.toNodeStyle());
 		context.applyStyled(root, rootIdentity, rootComputed);

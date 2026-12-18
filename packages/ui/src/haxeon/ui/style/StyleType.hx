@@ -1,7 +1,7 @@
 package haxeon.ui.style;
 
 /**
- * The type of widget style rules select on, such as `Button.WidgetType`. A widget declares its type once, as a static of its own,
+ * The type of widget style rules select on, such as `Button.Kind`. A widget declares its type once, as a static of its own,
  * and its rules and its nodes name that static: a misspelt type is a compile error, not a rule that matches nothing. There
  * is no conversion from `String`.
  */

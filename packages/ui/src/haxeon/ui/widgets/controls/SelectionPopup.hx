@@ -43,21 +43,21 @@ internal class SelectionPopupLink {
  */
 internal class SelectionPopup implements Stateful<SelectionPopupScrollState> {
 	/** The style type of the options list, "selection-popup". */
-	public static final WidgetType = new StyleType("selection-popup");
+	public static final Kind = new StyleType("selection-popup");
 
 	/** The class of each option's button. */
 	public static final OptionClass = new StyleClass("selection-option");
 
 	/** The theme's rules for the popup and its options, over its tokens. */
 	public static final Rules:Array<StyleRule> = [
-		ThemeRules.rule(ThemeRules.select(Button.WidgetType, OptionClass), [
+		ThemeRules.rule(ThemeRules.select(Button.Kind, OptionClass), [
 			StyleValue.background(ThemeRules.Clear),
 			StyleValue.padding(new Insets(28.0, 5.0, 10.0, 5.0))
 		]),
-		ThemeRules.background(Button.WidgetType, \ThemeTokens.surfaceHover, OptionClass, StyleState.Hovered),
-		ThemeRules.background(Button.WidgetType, \ThemeTokens.surfaceHover, OptionClass, StyleState.Focused),
-		ThemeRules.background(Button.WidgetType, \ThemeTokens.selection, OptionClass, StyleState.Selected),
-		ThemeRules.rule(ThemeRules.select(WidgetType), [
+		ThemeRules.background(Button.Kind, \ThemeTokens.surfaceHover, OptionClass, StyleState.Hovered),
+		ThemeRules.background(Button.Kind, \ThemeTokens.surfaceHover, OptionClass, StyleState.Focused),
+		ThemeRules.background(Button.Kind, \ThemeTokens.selection, OptionClass, StyleState.Selected),
+		ThemeRules.rule(ThemeRules.select(Kind), [
 			StyleValue.colorToken(StyleProperty.Background, \ThemeTokens.surface),
 			StyleValue.colorToken(StyleProperty.BorderColor, \ThemeTokens.border),
 			StyleValue.borderWidth(1.0),
@@ -138,7 +138,7 @@ internal class SelectionPopup implements Stateful<SelectionPopupScrollState> {
 		dropdownStyle.childGap = 2.0;
 		dropdownStyle.radiusTopLeft = dropdownStyle.radiusTopRight = 5.0;
 		dropdownStyle.radiusBottomLeft = dropdownStyle.radiusBottomRight = 5.0;
-		var dropdownIdentity = new StyleIdentity(WidgetType, "options", "options");
+		var dropdownIdentity = new StyleIdentity(Kind, "options");
 		var dropdownComputed = context.resolveStyled(dropdownId, dropdownIdentity, dropdownStyle);
 		var dropdown = context.createResolvedNode(dropdownId, LayoutVisualKind.Box, dropdownComputed.toNodeStyle());
 		context.applyStyled(dropdown, dropdownIdentity, dropdownComputed);

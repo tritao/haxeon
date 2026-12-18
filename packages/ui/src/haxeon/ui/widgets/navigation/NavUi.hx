@@ -34,7 +34,7 @@ internal class NavUi {
 	/** A styled box node under the current scope with the given widget type. */
 	public static function box(context:BuildContext, id:WidgetId, type:StyleType, key:String,
 			style:LayoutStyle):RenderNode {
-		var identity = new StyleIdentity(type, key, key);
+		var identity = new StyleIdentity(type, key);
 		var computed = context.resolveStyled(id, identity, style);
 		var node = context.createResolvedNode(id, LayoutVisualKind.Box, computed.toNodeStyle());
 		context.applyStyled(node, identity, computed);

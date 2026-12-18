@@ -30,7 +30,7 @@ import std.reactive.ReactiveRuntime;
  */
 class GpuViewport implements View {
 	/** The style type of GpuViewport's nodes, "gpu-viewport". */
-	public static final WidgetType = new StyleType("gpu-viewport");
+	public static final Kind = new StyleType("gpu-viewport");
 
 	/** Identifies the viewport among its siblings, so its state survives rebuilds: required, and never empty. */
 	public final key:String;
@@ -174,7 +174,7 @@ class GpuViewport implements View {
 	public function build(context:BuildContext):ViewRoot {
 		return context.withScope(new Key(key), () -> {
 			var nodeId = context.rootId("viewport");
-			var identity = new StyleIdentity(WidgetType, key, key);
+			var identity = new StyleIdentity(Kind, key);
 			var computed = context.resolveStyled(nodeId, identity, style);
 			var node = context.createResolvedNode(nodeId, LayoutVisualKind.Custom, computed.toNodeStyle());
 			context.applyStyled(node, identity, computed);

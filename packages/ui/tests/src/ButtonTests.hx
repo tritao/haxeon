@@ -24,13 +24,13 @@ import std.test.Expect;
 	var store = new StateStore();
 	var context = new BuildContext(store, null, null, null, Theme.light());
 	var sheet = new StyleSheet("button-layout");
-	sheet.rule(StyleSelector.widget(Button.WidgetType),
+	sheet.rule(StyleSelector.widget(Button.Kind),
 		[
 			StyleValue.width(LayoutAxis.fixed(120)),
 			StyleValue.height(LayoutAxis.fixed(32)),
 			StyleValue.positioning(LayoutPositioning.Absolute)
 		]);
-	sheet.rule(StyleSelector.widget(Button.WidgetType).state(StyleState.Hovered),
+	sheet.rule(StyleSelector.widget(Button.Kind).state(StyleState.Hovered),
 		[StyleValue.width(LayoutAxis.fixed(150))]);
 	context.setStyleSheet(sheet);
 	var semantics = new Semantics(AccessibilityRole.ComboBox, "Choose", "First");

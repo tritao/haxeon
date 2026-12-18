@@ -55,7 +55,7 @@ class SheetMotion implements Observable implements Disposable {
  */
 class BottomSheet implements Stateful<SheetMotion> {
 	/** The style type of its root, "bottom-sheet". */
-	public static final WidgetType = new StyleType("bottom-sheet");
+	public static final Kind = new StyleType("bottom-sheet");
 
 	/** The style type of its scrim, "bottom-sheet-scrim". */
 	public static final ScrimType = new StyleType("bottom-sheet-scrim");
@@ -118,7 +118,7 @@ class BottomSheet implements Stateful<SheetMotion> {
 		motion.slideIn();
 
 	public function body(context:BuildContext, motion:SheetMotion):ViewRoot
-		return buildSheet(context, context.rootId(WidgetType.name), motion);
+		return buildSheet(context, context.rootId(Kind.name), motion);
 
 
 	function dismiss():Void {
@@ -134,7 +134,7 @@ class BottomSheet implements Stateful<SheetMotion> {
 		rootStyle.height = LayoutAxis.grow();
 		rootStyle.positioning = LayoutPositioning.Absolute;
 		rootStyle.overlay = true;
-		var root = NavUi.box(context, id, WidgetType, key, rootStyle);
+		var root = NavUi.box(context, id, Kind, key, rootStyle);
 		root.focusTrap = true;
 		root.hitTestSelf = false;
 		var semantics = new Semantics(AccessibilityRole.Dialog, title);

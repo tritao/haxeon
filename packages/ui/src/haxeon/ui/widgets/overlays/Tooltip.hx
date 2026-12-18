@@ -30,14 +30,14 @@ import haxeon.ui.theme.ThemeTokens;
 /** Informational tooltip layered above its anchor. Content never participates in pointer hit testing. */
 class Tooltip implements Stateful<TooltipState> {
 	/** The style type of the tip, "tooltip". */
-	public static final WidgetType = new StyleType("tooltip");
+	public static final Kind = new StyleType("tooltip");
 
 	/** The style type of the layer that holds the tip, "tooltip-layer". */
 	public static final LayerType = new StyleType("tooltip-layer");
 
 	/** The theme's rules for tooltips, over its tokens. */
 	public static final Rules:Array<StyleRule> = [
-		ThemeRules.rule(ThemeRules.select(WidgetType), [
+		ThemeRules.rule(ThemeRules.select(Kind), [
 			StyleValue.numberToken(StyleProperty.FontSize, \ThemeTokens.tooltipFontSize),
 			StyleValue.padding(new Insets(10.0, 7.0, 10.0, 7.0)),
 			StyleValue.colorToken(StyleProperty.Background, \ThemeTokens.surfaceRaised),
@@ -243,7 +243,7 @@ class Tooltip implements Stateful<TooltipState> {
 		var root = context.withScope(new Key("layers"), () -> {
 			var rootId = context.rootId("stack");
 			var result = context.styled(rootId, LayoutVisualKind.Box,
-				new StyleIdentity(LayerType, key.rawValue, key.rawValue), rootStyle);
+				new StyleIdentity(LayerType, key.rawValue), rootStyle);
 			var rootComputed = result.computedStyle;
 			var anchorNode = context.withStyleParent(rootComputed,
 				() -> context.withScope(new Key("anchor"),
@@ -336,7 +336,7 @@ class Tooltip implements Stateful<TooltipState> {
 			padding = new Insets(PADDING, 7, PADDING, 7)
 		};
 		var tipId = context.id("tooltip");
-		var identity = new StyleIdentity(WidgetType, key.rawValue, key.rawValue);
+		var identity = new StyleIdentity(Kind, key.rawValue);
 		var computed = context.resolveStyled(tipId, identity, tipStyle);
 		var tipNode = context.createResolvedNode(tipId, LayoutVisualKind.Custom, computed.toNodeStyle());
 		context.applyStyled(tipNode, identity, computed);
@@ -413,7 +413,7 @@ private class AnonymousTooltipContent implements View {
 	public function build(context:BuildContext):ViewRoot {
 		var nodeId = context.rootId("tooltip");
 		var node = context.styled(nodeId, LayoutVisualKind.Custom,
-			new StyleIdentity(Tooltip.WidgetType, "tooltip", "tooltip"), style);
+			new StyleIdentity(Tooltip.Kind, "tooltip"), style);
 		var computed = node.computedStyle;
 		if (showContent) {
 			var child = context.withStyleParent(computed,

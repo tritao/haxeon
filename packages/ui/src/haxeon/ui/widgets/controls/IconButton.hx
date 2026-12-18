@@ -17,7 +17,7 @@ import haxeon.ui.widgets.Icon;
 
 /** Accessible icon-only button with a required non-visual label. */
 class IconButton implements Component {
-	/** The class an icon button adds to `Button.WidgetType`. */
+	/** The class an icon button adds to `Button.Kind`. */
 	public static final IconButtonClass = new StyleClass("icon-button");
 
 	static final IconClasses = [IconButtonClass];
@@ -74,7 +74,7 @@ class IconButton implements Component {
 
 	function buildButton(context:BuildContext, id:haxeon.ui.core.WidgetId):RenderNode {
 		var authored = enabled ? StyleState.empty() : StyleState.Disabled;
-		var identity = new StyleIdentity(Button.WidgetType, key, key, IconClasses);
+		var identity = new StyleIdentity(Button.Kind, key, IconClasses);
 		var computed = context.resolveStyled(id, identity, style, authored, null);
 		var node = context.createResolvedNode(id, LayoutVisualKind.Box, computed.toNodeStyle());
 		context.applyStyled(node, identity, computed, authored);

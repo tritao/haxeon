@@ -20,27 +20,27 @@ import haxeon.ui.widgets.layout.Row;
 class DecorationsPage {
 	/** Registers the page examples as ordinary application style rules. */
 	public static function installStyles(explorer:UiExplorer):Void {
-		explorer.context.buildContext.styleSheet.rule(StyleSelector.key("decorations-card"), [
+		explorer.context.buildContext.styleSheet.rule(StyleSelector.id("decorations-card"), [
 			StyleValue.decorations(DecorationChain.of([
 				new ShadowDecoration(Color.rgba(0.04, 0.08, 0.16, 0.34), 0.0, 5.0, 10.0, 0.0),
 				new BackgroundDecoration(Color.rgba(0.97, 0.98, 1.0, 1.0)),
 				new BorderDecoration(Color.rgba(0.73, 0.80, 0.91, 1.0), 1.0)
 			]))
 		]);
-		explorer.context.buildContext.styleSheet.rule(StyleSelector.key("decorations-gradient"), [
+		explorer.context.buildContext.styleSheet.rule(StyleSelector.id("decorations-gradient"), [
 			StyleValue.decorations(DecorationChain.of([
 				new GradientDecoration(Color.rgba(0.10, 0.42, 0.84, 1.0),
 					Color.rgba(0.12, 0.72, 0.56, 1.0)),
 				new BorderDecoration(Color.rgba(0.68, 0.88, 1.0, 0.82), 2.0)
 			]))
 		]);
-		explorer.context.buildContext.styleSheet.rule(StyleSelector.key("decorations-image"), [
+		explorer.context.buildContext.styleSheet.rule(StyleSelector.id("decorations-image"), [
 			StyleValue.decorations(DecorationChain.of([
 				new ImageDecoration(explorer.demoImage),
 				new BorderDecoration(Color.rgba(1.0, 1.0, 1.0, 0.72), 2.0)
 			]))
 		]);
-		explorer.context.buildContext.styleSheet.rule(StyleSelector.key("decorations-nine-slice"), [
+		explorer.context.buildContext.styleSheet.rule(StyleSelector.id("decorations-nine-slice"), [
 			StyleValue.decorations(DecorationChain.of([
 				new ShadowDecoration(Color.rgba(0.03, 0.07, 0.14, 0.28), 0.0, 3.0, 6.0, 0.0),
 				new NineSliceDecoration(explorer.demoNineSliceImage, 10.0, 10.0, 10.0, 10.0)

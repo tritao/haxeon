@@ -32,15 +32,15 @@ class Select<T> implements Stateful<SelectState<T>> {
 
 	/** The theme's rules for the trigger, over its tokens. */
 	public static final Rules:Array<StyleRule> = [
-		ThemeRules.rule(ThemeRules.select(Button.WidgetType, TriggerClass), [
+		ThemeRules.rule(ThemeRules.select(Button.Kind, TriggerClass), [
 			StyleValue.colorToken(StyleProperty.Background, \ThemeTokens.surfaceSunken),
 			StyleValue.padding(new Insets(12.0, 8.0, 8.0, 8.0)),
 			StyleValue.colorToken(StyleProperty.BorderColor, \ThemeTokens.border),
 			StyleValue.borderWidth(1.0)
 		]),
-		ThemeRules.background(Button.WidgetType, \ThemeTokens.surfaceHover, TriggerClass, StyleState.Hovered),
-		ThemeRules.background(Button.WidgetType, \ThemeTokens.surfaceRaised, TriggerClass, StyleState.Pressed),
-		ThemeRules.rule(ThemeRules.select(Button.WidgetType, TriggerClass, StyleState.Focused), [
+		ThemeRules.background(Button.Kind, \ThemeTokens.surfaceHover, TriggerClass, StyleState.Hovered),
+		ThemeRules.background(Button.Kind, \ThemeTokens.surfaceRaised, TriggerClass, StyleState.Pressed),
+		ThemeRules.rule(ThemeRules.select(Button.Kind, TriggerClass, StyleState.Focused), [
 			StyleValue.colorToken(StyleProperty.Background, \ThemeTokens.surfaceSunken),
 			StyleValue.colorToken(StyleProperty.BorderColor, \ThemeTokens.accent),
 			StyleValue.borderWidth(2.0)

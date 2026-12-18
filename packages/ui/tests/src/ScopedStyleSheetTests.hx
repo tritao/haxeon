@@ -74,11 +74,11 @@ function textColor(node:RenderNode):Color return node.textColor;
 	var red = Color.rgba(1.0, 0.0, 0.0, 1.0), blue = Color.rgba(0.0, 0.0, 1.0, 1.0);
 	var green = Color.rgba(0.0, 1.0, 0.0, 1.0);
 	var outer = new StyleSheet("Outer");
-	outer.rule(StyleSelector.widget(Text.WidgetType), [StyleValue.textColor(red), StyleValue.fontSize(30.0)]);
+	outer.rule(StyleSelector.widget(Text.Kind), [StyleValue.textColor(red), StyleValue.fontSize(30.0)]);
 	var inner = new StyleSheet("Inner");
-	inner.rule(StyleSelector.widget(Text.WidgetType), [StyleValue.textColor(blue)]);
+	inner.rule(StyleSelector.widget(Text.Kind), [StyleValue.textColor(blue)]);
 	var application = new StyleSheet("Application");
-	application.rule(StyleSelector.widget(Text.WidgetType), [StyleValue.textColor(green)]);
+	application.rule(StyleSelector.widget(Text.Kind), [StyleValue.textColor(green)]);
 
 	var ui = new UiContext(LayoutSession.create(), fonts);
 	ui.buildContext.setStyleSheet(application);
@@ -103,7 +103,7 @@ function textColor(node:RenderNode):Color return node.textColor;
 	if (Label.runs != 1) return Expect.fail("check 6");
 
 	// A rule added to a scoped sheet shows when the subtree builds again, kept bodies included.
-	inner.rule(StyleSelector.widget(Text.WidgetType), [StyleValue.fontSize(12.0)]);
+	inner.rule(StyleSelector.widget(Text.Kind), [StyleValue.fontSize(12.0)]);
 	page.generation.value++;
 	ui.submit(new KeyedRoot("scoped", build), frame);
 	root = ui.root;
@@ -112,7 +112,7 @@ function textColor(node:RenderNode):Color return node.textColor;
 
 	// A token a scoped rule names restyles the subtree when it changes.
 	var tokened = new StyleSheet("Tokened");
-	tokened.rule(StyleSelector.widget(Text.WidgetType),
+	tokened.rule(StyleSelector.widget(Text.Kind),
 		[StyleValue.colorToken(StyleProperty.TextColor, \ThemeTokens.danger)]);
 	page.inner = tokened;
 	page.generation.value++;

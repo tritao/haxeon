@@ -29,7 +29,7 @@ import haxeon.ui.widgets.navigation.NavigationController;
  */
 class NavigationStack implements Stateful<NavigationStackState> {
 	/** The style type of its root, "navigation-stack". */
-	public static final WidgetType = new StyleType("navigation-stack");
+	public static final Kind = new StyleType("navigation-stack");
 
 	/** The style type of its navigation entry, "navigation-entry". */
 	public static final EntryType = new StyleType("navigation-entry");
@@ -92,7 +92,7 @@ class NavigationStack implements Stateful<NavigationStackState> {
 
 	public function body(context:BuildContext, slide:NavigationStackState):ViewRoot {
 		var shown:Array<String> = [];
-		var root = buildStack(context, context.rootId(WidgetType.name), slide, shown);
+		var root = buildStack(context, context.rootId(Kind.name), slide, shown);
 		// The screens not shown stay mounted while they are on the stack: one popped back to has its state.
 		for (entry in controller.entries) if (shown.indexOf(entry.id) < 0)
 			context.withScope(new Key("entry:" + entry.id), () -> context.keepAlive(NavigationScreen.ScopeKey));
@@ -109,7 +109,7 @@ class NavigationStack implements Stateful<NavigationStackState> {
 		rootStyle.clipHorizontal = true;
 		rootStyle.clipVertical = true;
 		rootStyle.background = context.theme.tokens.surface;
-		var root = NavUi.box(context, id, WidgetType, key, rootStyle);
+		var root = NavUi.box(context, id, Kind, key, rootStyle);
 		root.semantics = new Semantics(AccessibilityRole.Group, "Screens");
 		root.onResolved(geometry -> {
 			slide.measuredWidth = geometry.width;

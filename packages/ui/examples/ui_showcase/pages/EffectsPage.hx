@@ -22,26 +22,26 @@ import haxeon.ui.widgets.layout.Row;
 class EffectsPage {
 	/** Installs the examples as ordinary application stylesheet declarations. */
 	public static function installStyles(explorer:UiExplorer):Void {
-		explorer.context.buildContext.styleSheet.rule(StyleSelector.key("effects-blur"), [
+		explorer.context.buildContext.styleSheet.rule(StyleSelector.id("effects-blur"), [
 			StyleValue.effects(EffectChain.of([new BlurEffect(5.0)]))
 		]);
-		explorer.context.buildContext.styleSheet.rule(StyleSelector.key("effects-color"), [
+		explorer.context.buildContext.styleSheet.rule(StyleSelector.id("effects-color"), [
 			StyleValue.effects(EffectChain.of([
 				ColorFactorEffect.brightness(1.12), ColorFactorEffect.contrast(1.18),
 				ColorFactorEffect.saturate(1.35), new HueRotateEffect(10.0)
 			]))
 		]);
-		explorer.context.buildContext.styleSheet.rule(StyleSelector.key("effects-shadow"), [
+		explorer.context.buildContext.styleSheet.rule(StyleSelector.id("effects-shadow"), [
 			StyleValue.effects(EffectChain.of([
 				new DropShadowEffect(0.0, 8.0, 7.0, Color.rgba(0.02, 0.06, 0.14, 0.55))
 			]))
 		]);
-		explorer.context.buildContext.styleSheet.rule(StyleSelector.key("effects-mask"), [
+		explorer.context.buildContext.styleSheet.rule(StyleSelector.id("effects-mask"), [
 			StyleValue.effects(EffectChain.of([new DropShadowEffect(0.0, 4.0, 4.0,
 				Color.rgba(0.05, 0.10, 0.20, 0.35))])),
 			StyleValue.mask(Mask.linearGradient(0.0, 0.0, 1.0, 1.0, 0.28, 1.0))
 		]);
-		explorer.context.buildContext.styleSheet.rule(StyleSelector.key("effects-backdrop"), [
+		explorer.context.buildContext.styleSheet.rule(StyleSelector.id("effects-backdrop"), [
 			StyleValue.backdropEffects(EffectChain.of([new BlurEffect(7.0)]))
 		]);
 	}

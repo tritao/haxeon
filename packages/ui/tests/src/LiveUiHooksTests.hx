@@ -139,8 +139,8 @@ class LiveUiHooksTests {
 		// 1. StyleResolver transitions must snap to their target, drop closures, and remain animatable after release.
 		var styleContext = new UiContext();
 		var sheet = new StyleSheet("LiveTransition");
-		sheet.rule(StyleSelector.widget(Button.WidgetType), [StyleValue.background(Color.rgba(0.0, 0.0, 0.0, 1.0))]);
-		sheet.rule(StyleSelector.widget(Button.WidgetType).state(StyleState.Selected),
+		sheet.rule(StyleSelector.widget(Button.Kind), [StyleValue.background(Color.rgba(0.0, 0.0, 0.0, 1.0))]);
+		sheet.rule(StyleSelector.widget(Button.Kind).state(StyleState.Selected),
 			[StyleValue.background(Color.rgba(1.0, 1.0, 1.0, 1.0))]);
 		sheet.transition(StyleProperty.Background, 0.4, Easing.Linear);
 		styleContext.setStyleSheet(sheet);
@@ -267,7 +267,7 @@ private class TransitionBoxView implements View {
 	public function build(context:BuildContext):ViewRoot {
 		var style = new LayoutStyle {width = LayoutAxis.fixed(100), height = LayoutAxis.fixed(40)};
 		return context.styled(context.rootId("box"), LayoutVisualKind.Box,
-			new StyleIdentity(Button.WidgetType, "live-box", "live-box"), style,
+			new StyleIdentity(Button.Kind, "live-box"), style,
 			selected ? StyleState.Selected : StyleState.empty());
 	}
 }

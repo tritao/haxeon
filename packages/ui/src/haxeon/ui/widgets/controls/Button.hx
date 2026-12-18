@@ -32,7 +32,7 @@ import haxeon.ui.theme.ThemeTokens;
 /** Compositional Haxe button; the native engine sees only box and text nodes. */
 class Button implements Component {
 	/** The style type of buttons, "button". */
-	public static final WidgetType = new StyleType("button");
+	public static final Kind = new StyleType("button");
 
 	/** The class of a `ButtonVariant.Secondary` button. */
 	public static final SecondaryClass = new StyleClass("secondary");
@@ -42,38 +42,38 @@ class Button implements Component {
 
 	/** The theme's rules for buttons and their classes, over its tokens. */
 	public static final Rules:Array<StyleRule> = [
-		ThemeRules.rule(ThemeRules.select(WidgetType), [
+		ThemeRules.rule(ThemeRules.select(Kind), [
 			StyleValue.colorToken(StyleProperty.Background, \ThemeTokens.accent),
 			StyleValue.insetsToken(StyleProperty.Padding, \ThemeTokens.buttonPadding)
 		].concat(StyleValue.radiusAllToken(\ThemeTokens.radiusMedium))),
-		ThemeRules.background(WidgetType, \ThemeTokens.accentPressed, null, StyleState.Selected),
-		ThemeRules.border(WidgetType, \ThemeTokens.textOnAccent, 1.0, null, StyleState.Focused),
-		ThemeRules.background(WidgetType, \ThemeTokens.accentHover, null, StyleState.Hovered),
-		ThemeRules.background(WidgetType, \ThemeTokens.accentPressed, null, StyleState.Pressed),
-		ThemeRules.background(WidgetType, \ThemeTokens.surfaceSunken, null, StyleState.Disabled),
-		ThemeRules.background(WidgetType, \ThemeTokens.surfaceRaised, NavigationClass),
-		ThemeRules.background(WidgetType, \ThemeTokens.surfaceHover, NavigationClass, StyleState.Hovered),
-		ThemeRules.background(WidgetType, \ThemeTokens.surfaceSunken, NavigationClass, StyleState.Pressed),
-		ThemeRules.border(WidgetType, \ThemeTokens.focusRing, 1.0, NavigationClass, StyleState.Focused),
-		ThemeRules.background(WidgetType, \ThemeTokens.selection, NavigationClass, StyleState.Selected),
+		ThemeRules.background(Kind, \ThemeTokens.accentPressed, null, StyleState.Selected),
+		ThemeRules.border(Kind, \ThemeTokens.textOnAccent, 1.0, null, StyleState.Focused),
+		ThemeRules.background(Kind, \ThemeTokens.accentHover, null, StyleState.Hovered),
+		ThemeRules.background(Kind, \ThemeTokens.accentPressed, null, StyleState.Pressed),
+		ThemeRules.background(Kind, \ThemeTokens.surfaceSunken, null, StyleState.Disabled),
+		ThemeRules.background(Kind, \ThemeTokens.surfaceRaised, NavigationClass),
+		ThemeRules.background(Kind, \ThemeTokens.surfaceHover, NavigationClass, StyleState.Hovered),
+		ThemeRules.background(Kind, \ThemeTokens.surfaceSunken, NavigationClass, StyleState.Pressed),
+		ThemeRules.border(Kind, \ThemeTokens.focusRing, 1.0, NavigationClass, StyleState.Focused),
+		ThemeRules.background(Kind, \ThemeTokens.selection, NavigationClass, StyleState.Selected),
 		// A state rule outranks a class's resting rule, so each class says what it looks like disabled: its resting
 		// background, with the label dimmed, not the base button's sunken one.
-		ThemeRules.background(WidgetType, \ThemeTokens.surfaceRaised, NavigationClass, StyleState.Disabled),
-		ThemeRules.rule(ThemeRules.select(WidgetType, SecondaryClass), [
+		ThemeRules.background(Kind, \ThemeTokens.surfaceRaised, NavigationClass, StyleState.Disabled),
+		ThemeRules.rule(ThemeRules.select(Kind, SecondaryClass), [
 			StyleValue.colorToken(StyleProperty.Background, \ThemeTokens.surfaceRaised),
 			StyleValue.colorToken(StyleProperty.BorderColor, \ThemeTokens.border),
 			StyleValue.borderWidth(1.0)
 		]),
-		ThemeRules.rule(ThemeRules.select(WidgetType, SecondaryClass, StyleState.Hovered), [
+		ThemeRules.rule(ThemeRules.select(Kind, SecondaryClass, StyleState.Hovered), [
 			StyleValue.colorToken(StyleProperty.Background, \ThemeTokens.surfaceHover),
 			StyleValue.colorToken(StyleProperty.BorderColor, \ThemeTokens.borderStrong)
 		]),
-		ThemeRules.background(WidgetType, \ThemeTokens.surfaceSunken, SecondaryClass, StyleState.Pressed),
-		ThemeRules.rule(ThemeRules.select(WidgetType, SecondaryClass, StyleState.Focused), [
+		ThemeRules.background(Kind, \ThemeTokens.surfaceSunken, SecondaryClass, StyleState.Pressed),
+		ThemeRules.rule(ThemeRules.select(Kind, SecondaryClass, StyleState.Focused), [
 			StyleValue.colorToken(StyleProperty.BorderColor, \ThemeTokens.focusRing)
 		]),
-		ThemeRules.background(WidgetType, \ThemeTokens.selection, SecondaryClass, StyleState.Selected),
-		ThemeRules.background(WidgetType, \ThemeTokens.surfaceSunken, SecondaryClass, StyleState.Disabled)
+		ThemeRules.background(Kind, \ThemeTokens.selection, SecondaryClass, StyleState.Selected),
+		ThemeRules.background(Kind, \ThemeTokens.surfaceSunken, SecondaryClass, StyleState.Disabled)
 	];
 
 	static final NoClasses:Array<StyleClass> = [];
@@ -300,7 +300,7 @@ class Button implements Component {
 		} else {
 			resolvedClasses = classes;
 		}
-		return new StyleIdentity(WidgetType, key, key, resolvedClasses);
+		return new StyleIdentity(Kind, key, resolvedClasses);
 	}
 }
 

@@ -12,7 +12,7 @@ import haxeon.ui.core.View;
 /** Constrains a child's allocated width and height. */
 class SizedBox implements View {
 	/** The style type of its node, "sized-box". */
-	public static final WidgetType = new StyleType("sized-box");
+	public static final Kind = new StyleType("sized-box");
 
 	final key:Key;
 	final child:View;
@@ -37,5 +37,5 @@ class SizedBox implements View {
 
 
 	public function build(context:BuildContext):ViewRoot
-		return LinearLayout.buildSingleChild(context, key, WidgetType, style, child);
+		return LinearLayout.buildSingleChild(context, key, Kind, style, child);
 }

@@ -167,7 +167,7 @@ class SplitView implements Stateful<SplitState> {
 
 		if (dividerExtent > 0.0) {
 			var dividerId = context.id("divider");
-			var dividerIdentity = new StyleIdentity(DividerType, key.rawValue, key.rawValue + ":divider");
+			var dividerIdentity = new StyleIdentity(DividerType, key.rawValue + ":divider");
 			var dividerComputed = context.resolveStyled(dividerId, dividerIdentity, dividerLayoutStyle(horizontal));
 			var divider = context.createResolvedNode(dividerId, LayoutVisualKind.Box,
 				dividerComputed.toNodeStyle());

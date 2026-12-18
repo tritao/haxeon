@@ -7,9 +7,6 @@ class StyleTarget {
 	/** The widget type, such as "button". */
 	public final widgetType:String;
 
-	/** The box's key. */
-	public final key:Null<String>;
-
 	/** The box's ID. */
 	public final id:Null<String>;
 
@@ -20,7 +17,7 @@ class StyleTarget {
 	public final states:StyleState;
 	/** Hash of the selector inputs other than pseudo-state, computed without allocating. */
 	public final selectorHash:Int;
-	/** Hash of type and classes only (key, id and pseudo-state excluded). */
+	/** Hash of type and classes only (id and pseudo-state excluded). */
 	internal final unkeyedHash:Int;
 	/** Shared by every target without classes; never mutated. */
 	static final NoStrings:Array<String> = [];
@@ -57,25 +54,22 @@ class StyleTarget {
 		return shared(cast values);
 
 	/** What a box is, for matching against selectors. */
-	public function new(widgetType:StyleType, ?key:String, ?id:String,
-			?classes:Array<StyleClass>, states:StyleState = StyleState.empty()) {
+	public function new(widgetType:StyleType, ?id:String, ?classes:Array<StyleClass>,
+			states:StyleState = StyleState.empty()) {
 		this.widgetType = widgetType.name;
-		this.key = key;
 		this.id = id;
 		this.classes = sharedNames(classes);
 		this.states = states;
-		selectorHash = computeSelectorHash(widgetType, key, id, this.classes);
+		selectorHash = computeSelectorHash(widgetType, id, this.classes);
 		unkeyedHash = computeUnkeyedHash(widgetType, this.classes);
 	}
 
 	/** The target `identity` describes, in `states`; its names were declared as values when it was made. */
 	internal static inline function ofIdentity(identity:StyleIdentity, states:StyleState):StyleTarget
-		return new StyleTarget(cast identity.type, identity.key, identity.id, cast identity.classes, states);
+		return new StyleTarget(cast identity.type, identity.id, cast identity.classes, states);
 
-	internal static function computeSelectorHash(widgetType:String, key:Null<String>, id:Null<String>,
-			classes:Array<String>):Int {
+	internal static function computeSelectorHash(widgetType:String, id:Null<String>, classes:Array<String>):Int {
 		var hash = hashString(widgetType, -2128831035);
-		hash = hashString(key, hash * 31 + 1);
 		hash = hashString(id, hash * 31 + 2);
 		return hashValues(classes, hash * 31 + 3);
 	}
@@ -85,17 +79,17 @@ class StyleTarget {
 		return hashValues(classes, hash * 31 + 3);
 	}
 
-	/** Whether both targets select on identical type, key, id and classes (pseudo-state excluded). */
+	/** Whether both targets select on identical type, id and classes (pseudo-state excluded). */
 	public function sameSelector(other:StyleTarget):Bool
-		return this == other || matchesIdentity(other.widgetType, other.key, other.id, other.classes);
+		return this == other || matchesIdentity(other.widgetType, other.id, other.classes);
 
-	/** Whether both targets select on identical type and classes (key, id and pseudo-state excluded). */
+	/** Whether both targets select on identical type and classes (id and pseudo-state excluded). */
 	internal function sameUnkeyedSelector(other:StyleTarget):Bool
 		return this == other || matchesUnkeyedIdentity(other.widgetType, other.classes);
 
 	/** Whether this target selects on the given identity (pseudo-state excluded). */
-	internal function matchesIdentity(type:String, key:Null<String>, id:Null<String>, classes:Array<String>):Bool
-		return widgetType == type && this.key == key && this.id == id && sameValues(this.classes, classes);
+	internal function matchesIdentity(type:String, id:Null<String>, classes:Array<String>):Bool
+		return widgetType == type && this.id == id && sameValues(this.classes, classes);
 
 	/** Whether this target selects on the given type and classes (key, id and pseudo-state excluded). */
 	internal function matchesUnkeyedIdentity(type:String, classes:Array<String>):Bool
@@ -105,7 +99,7 @@ class StyleTarget {
 	public var selectorFingerprint(get, never):String;
 
 	function get_selectorFingerprint():String
-		return stringKey(widgetType) + "|key=" + stringKey(key) + "|id=" + stringKey(id) + "|classes="
+		return stringKey(widgetType) + "|id=" + stringKey(id) + "|classes="
 			+ valuesKey(classes);
 
 	static function hashString(value:Null<String>, seed:Int):Int {

@@ -14,7 +14,7 @@ import haxeon.ui.core.View;
 /** Parent-relative positioned composition with native rendering and Haxe hit testing. */
 class Stack implements View {
 	/** The style type of its node, "stack". */
-	public static final WidgetType = new StyleType("stack");
+	public static final Kind = new StyleType("stack");
 
 	final key:Key;
 	final layers:Array<StackChild>;
@@ -35,7 +35,7 @@ class Stack implements View {
 		return context.withScope(key, () -> {
 			var id = context.rootId("stack");
 			var root = context.styledLocal(id, LayoutVisualKind.Box,
-				new StyleIdentity(WidgetType, key.rawValue, key.rawValue), style);
+				new StyleIdentity(Kind, key.rawValue), style);
 			var computed = root.computedStyle;
 			for (layer in layers) {
 				var buildLayer = () -> context.withScope(new Key(layer.key), () -> {

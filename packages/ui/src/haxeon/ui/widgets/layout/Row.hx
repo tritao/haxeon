@@ -11,7 +11,7 @@ import haxeon.ui.core.View;
 /** Horizontal composition over a generic box render node. */
 class Row implements View {
 	/** The style type of its node, "row". */
-	public static final WidgetType = new StyleType("row");
+	public static final Kind = new StyleType("row");
 
 	final key:Key;
 	final children:Array<KeyedView>;
@@ -31,5 +31,5 @@ class Row implements View {
 
 
 	public function build(context:BuildContext):ViewRoot
-		return LinearLayout.build(context, key, WidgetType, style, children);
+		return LinearLayout.build(context, key, Kind, style, children);
 }

@@ -761,10 +761,10 @@ class FrameworkSmoke {
 		if (uiModifierMask != NativeKit.__hxi_flags_from_native_nk_modifiers(
 			-1).rawValue) throw new Exception("UI modifiers must cover the native header's declared bits");
 
-		var hoverSelector = StyleSelector.widget(Button.WidgetType).state(StyleState.Hovered | StyleState.Disabled);
-		var plainButton = new StyleTarget(Button.WidgetType);
+		var hoverSelector = StyleSelector.widget(Button.Kind).state(StyleState.Hovered | StyleState.Disabled);
+		var plainButton = new StyleTarget(Button.Kind);
 		if (!hoverSelector.matchesWithoutStates(plainButton) || hoverSelector.matches(plainButton)
-			|| hoverSelector.matchesWithoutStates(new StyleTarget(Text.WidgetType)))
+			|| hoverSelector.matchesWithoutStates(new StyleTarget(Text.Kind)))
 			throw new Exception("Potential hover rules must match structure without fabricating unknown state bits");
 	}
 
@@ -3161,7 +3161,7 @@ class FrameworkSmoke {
 		if (theme.tokens.radiusMedium != 6.0 || theme.tokens.spacingMedium != 8.0) return 225;
 		// The theme's rules refer to its tokens, so a token change restyles without remaking the rules.
 		var tokenContext = new BuildContext(new StateStore(), null, null, null, theme);
-		var hoveredButton = new StyleTarget(Button.WidgetType, null, null, null, StyleState.Hovered);
+		var hoveredButton = new StyleTarget(Button.Kind, null, null, StyleState.Hovered);
 		var revisionBefore = tokenContext.styleRevision;
 		if (tokenContext.resolveStyle(hoveredButton, null).getColor(StyleProperty.Background)
 			!= theme.tokens.accentHover) return 225;
@@ -3177,18 +3177,18 @@ class FrameworkSmoke {
 		theme.tokens.textPrimary = Color.rgba(0.10, 0.14, 0.21, 1.0);
 		theme.tokens.textOnAccent = Color.rgba(1.0, 1.0, 1.0, 1.0);
 		var styleTheme = new StyleSheet("StyleTheme");
-		styleTheme.rule(StyleSelector.widget(Button.WidgetType),
+		styleTheme.rule(StyleSelector.widget(Button.Kind),
 			[StyleValue.background(Color.rgba(0.1, 0.1, 0.1, 1.0))]);
-		styleTheme.rule(StyleSelector.widget(Button.WidgetType).state(StyleState.Hovered),
+		styleTheme.rule(StyleSelector.widget(Button.Kind).state(StyleState.Hovered),
 			[StyleValue.background(Color.rgba(0.2, 0.2, 0.2, 1.0))]);
 		var styleApplication = new StyleSheet("StyleApplication");
-		styleApplication.rule(StyleSelector.widget(Button.WidgetType),
+		styleApplication.rule(StyleSelector.widget(Button.Kind),
 			[StyleValue.background(Color.rgba(0.3, 0.3, 0.3, 1.0))]);
-		styleApplication.rule(StyleSelector.widget(Button.WidgetType).state(StyleState.Hovered),
+		styleApplication.rule(StyleSelector.widget(Button.Kind).state(StyleState.Hovered),
 			[StyleValue.background(Color.rgba(0.4, 0.4, 0.4, 1.0))]);
 		var localStyle = new LayoutStyle();
 		localStyle.width = LayoutAxis.fixed(88.0);
-		var computed = new StyleResolver().resolve(new StyleTarget(Button.WidgetType, "style-key", "style-id",
+		var computed = new StyleResolver().resolve(new StyleTarget(Button.Kind, "style-id",
 			[TestStyles.PrimaryClass], StyleState.Hovered),
 			null,
 			styleTheme,
@@ -3201,13 +3201,13 @@ class FrameworkSmoke {
 			!= LayoutSizing.Fixed || computed.getAxis(StyleProperty.Width).value != 88.0 || computedSource == null
 			|| computedSourceStylesheet != "StyleApplication" || computedSourceSelector != "button:hovered") return 214;
 		var cacheSheet = new StyleSheet("CacheStyles");
-		cacheSheet.rule(StyleSelector.widget(Button.WidgetType),
+		cacheSheet.rule(StyleSelector.widget(Button.Kind),
 			[
 				StyleValue.background(Color.rgba(0.3, 0.3, 0.3, 1.0)),
 				StyleValue.width(LayoutAxis.grow(100.0, 500.0, 3.0))
 			]);
 		var cacheResolver = new StyleResolver();
-		var cacheTarget = new StyleTarget(Button.WidgetType, "cache-key");
+		var cacheTarget = new StyleTarget(Button.Kind, "cache-key");
 		var cachedFirst = cacheResolver.resolve(cacheTarget, null, null, cacheSheet);
 		var cachedSecond = cacheResolver.resolve(cacheTarget, null, null, cacheSheet);
 		if (cacheResolver.cacheMisses != 1 || cacheResolver.cacheHits != 1
@@ -3229,7 +3229,7 @@ class FrameworkSmoke {
 		// resolves again rather than finding what the first sheet left.
 		var sheetResolver = new StyleResolver();
 		var otherSheet = new StyleSheet("OtherStyles");
-		otherSheet.rule(StyleSelector.widget(Button.WidgetType),
+		otherSheet.rule(StyleSelector.widget(Button.Kind),
 			[StyleValue.background(Color.rgba(0.6, 0.6, 0.6, 1.0))]);
 		sheetResolver.resolve(cacheTarget, null, null, cacheSheet);
 		var switched = sheetResolver.resolve(cacheTarget, null, null, otherSheet);
@@ -3241,7 +3241,7 @@ class FrameworkSmoke {
 			|| back.getColor(StyleProperty.Background).red != 0.3)
 			throw new Exception("Coming back to a sheet must resolve again, holding only its styles");
 		var colorResolver = new StyleResolver();
-		var colorTarget = new StyleTarget(Text.WidgetType);
+		var colorTarget = new StyleTarget(Text.Kind);
 		var red = Color.rgba(1, 0, 0), blue = Color.rgba(0, 0, 1);
 		var colored = colorResolver.resolve(colorTarget, null, null, null, null, null, red);
 		var sameColor = colorResolver.resolve(colorTarget, null, null, null, null, null, Color.rgba(1, 0, 0));
@@ -3287,18 +3287,18 @@ class FrameworkSmoke {
 		axisAfterBuilder.setAxis(StyleProperty.Width, LayoutAxis.grow(100.0, 500.0, 4.0), null);
 		var axisAfter = axisAfterBuilder.build();
 		if (!StyleDiff.compare(axisBefore, axisAfter).changed) return 240;
-		cacheSheet.rule(StyleSelector.widget(Button.WidgetType),
+		cacheSheet.rule(StyleSelector.widget(Button.Kind),
 			[StyleValue.background(Color.rgba(0.6, 0.6, 0.6, 1.0))]);
 		var revised = cacheResolver.resolve(cacheTarget, null, null, cacheSheet);
 		if (cacheResolver.cacheMisses != 2 || revised.getColor(StyleProperty.Background).red != 0.6) return 232;
-		cacheTarget = new StyleTarget(Button.WidgetType, "cache-key", null, null, StyleState.Hovered);
+		cacheTarget = new StyleTarget(Button.Kind, "cache-key", null, StyleState.Hovered);
 		var stateChanged = cacheResolver.resolve(cacheTarget, null, null, cacheSheet);
 		if (cacheResolver.cacheMisses != 3 || stateChanged.getColor(StyleProperty.Background).red != 0.6) return 233;
 		var cacheEnvironment = new StyleEnvironment(500.0, 800.0);
 		var environmentSheet = new StyleSheet("CacheEnvironment");
-		environmentSheet.rule(StyleSelector.widget(Button.WidgetType), [StyleValue.paddingSymmetric(12.0, 8.0)]);
+		environmentSheet.rule(StyleSelector.widget(Button.Kind), [StyleValue.paddingSymmetric(12.0, 8.0)]);
 		environmentSheet.when(Environment.width.lessThan(600.0),
-			StyleSelector.widget(Button.WidgetType),
+			StyleSelector.widget(Button.Kind),
 			[StyleValue.paddingSymmetric(6.0, 4.0)]);
 		var environmentResolver = new StyleResolver();
 		environmentResolver.resolve(cacheTarget, null, null, environmentSheet, null, cacheEnvironment);
@@ -3337,17 +3337,17 @@ class FrameworkSmoke {
 			|| unchangedInherited.getColor(StyleProperty.TextColor).red != 0.7
 			|| inheritedResolver.cacheMisses != 2 || inheritedResolver.cacheHits != 1) return 268;
 		var transitionSheet = new StyleSheet("TransitionSheet");
-		transitionSheet.rule(StyleSelector.widget(Button.WidgetType),
+		transitionSheet.rule(StyleSelector.widget(Button.Kind),
 			[StyleValue.background(Color.rgba(0.0, 0.0, 0.0, 1.0))]);
-		transitionSheet.rule(StyleSelector.widget(Button.WidgetType).state(StyleState.Hovered),
+		transitionSheet.rule(StyleSelector.widget(Button.Kind).state(StyleState.Hovered),
 			[StyleValue.background(Color.rgba(1.0, 1.0, 1.0, 1.0))]);
 		transitionSheet.transition(StyleProperty.Background, 0.1, Easing.Linear);
 		var transitionScheduler = new AnimationScheduler();
 		var transitionResolver = new StyleResolver(transitionScheduler);
-		var transitionTarget = new StyleTarget(Button.WidgetType, "transition-key", "transition-id", null,
+		var transitionTarget = new StyleTarget(Button.Kind, "transition-id", null,
 			haxeon.ui.style.StyleState.empty());
 		var normalComputed = transitionResolver.resolve(transitionTarget, null, transitionSheet);
-		transitionTarget = new StyleTarget(Button.WidgetType, "transition-key", "transition-id", null,
+		transitionTarget = new StyleTarget(Button.Kind, "transition-id", null,
 			StyleState.Hovered);
 		var animatedComputed = transitionResolver.resolve(transitionTarget, null, transitionSheet);
 		if (animatedComputed.getColor(StyleProperty.Background).red != 0.0
@@ -3437,10 +3437,10 @@ class FrameworkSmoke {
 		effectTransitionSheet.transition(StyleProperty.Effects, 0.1, Easing.Linear);
 		var effectTransitionScheduler = new AnimationScheduler();
 		var effectTransitionResolver = new StyleResolver(effectTransitionScheduler);
-		var effectTransitionTarget = new StyleTarget(TestStyles.PanelType, "effect-transition-key",
-			"effect-transition-id", null, haxeon.ui.style.StyleState.empty());
+		var effectTransitionTarget = new StyleTarget(TestStyles.PanelType, "effect-transition-id", null,
+			haxeon.ui.style.StyleState.empty());
 		effectTransitionResolver.resolve(effectTransitionTarget, null, effectTransitionSheet);
-		effectTransitionTarget = new StyleTarget(TestStyles.PanelType, "effect-transition-key", "effect-transition-id",
+		effectTransitionTarget = new StyleTarget(TestStyles.PanelType, "effect-transition-id",
 			null, StyleState.Hovered);
 		effectTransitionResolver.resolve(effectTransitionTarget, null, effectTransitionSheet);
 		if (effectTransitionScheduler.activeCount != 1) return 245;
@@ -3619,12 +3619,12 @@ class FrameworkSmoke {
 		}
 		if (!rejectedNineOperations) return 257;
 		var responsiveSheet = new StyleSheet("ResponsiveSheet");
-		responsiveSheet.rule(StyleSelector.widget(Button.WidgetType), [StyleValue.paddingSymmetric(12.0, 8.0)]);
+		responsiveSheet.rule(StyleSelector.widget(Button.Kind), [StyleValue.paddingSymmetric(12.0, 8.0)]);
 		responsiveSheet.when(Environment.width.lessThan(600.0),
-			StyleSelector.widget(Button.WidgetType),
+			StyleSelector.widget(Button.Kind),
 			[StyleValue.paddingSymmetric(6.0, 4.0)]);
 		responsiveSheet.when(Environment.colorScheme(EnvironmentColorScheme.Dark),
-			StyleSelector.widget(Button.WidgetType),
+			StyleSelector.widget(Button.Kind),
 			[StyleValue.background(Color.rgba(0.05, 0.05, 0.05, 1.0))]);
 		var responsiveEnvironment = new StyleEnvironment(500.0, 800.0);
 		var responsive = new StyleResolver().resolve(transitionTarget,
@@ -3641,7 +3641,7 @@ class FrameworkSmoke {
 		if (responsive.getInsets(StyleProperty.Padding).left != 12.0
 			|| responsive.getColor(StyleProperty.Background).red != 0.05) return 220;
 		var inheritanceSheet = new StyleSheet("InheritanceSheet");
-		inheritanceSheet.rule(StyleSelector.key("inherit-parent"),
+		inheritanceSheet.rule(StyleSelector.id("inherit-parent"),
 			[
 				StyleValue.textColor(Color.rgba(0.75, 0.25, 0.15, 1.0)),
 				StyleValue.fontSize(22.0)
@@ -4058,7 +4058,7 @@ class FrameworkSmoke {
 			|| inspectedBackgroundSource == null || inspectedBackgroundSource.selector != "button:disabled"
 			|| !inspected[0].interactionStates.contains(StyleState.Disabled)) return 99;
 		var inspectorEffects = new StyleSheet("InspectorEffects");
-		inspectorEffects.rule(StyleSelector.widget(Button.WidgetType),
+		inspectorEffects.rule(StyleSelector.widget(Button.Kind),
 			[
 				StyleValue.effects(EffectChain.of([new BlurEffect(4.0)])),
 				StyleValue.backdropEffects(EffectChain.of([ColorFactorEffect.brightness(1.1)])),
@@ -4103,20 +4103,20 @@ class FrameworkSmoke {
 		// Remaining widgets resolve through the same application cascade, including
 		// paint-only properties consumed by their retained custom painters.
 		var migratedStyles = new StyleSheet("MigratedWidgets");
-		migratedStyles.rule(StyleSelector.widget(Slider.WidgetType),
+		migratedStyles.rule(StyleSelector.widget(Slider.Kind),
 			[
 				StyleValue.sliderTrackColor(Color.rgba(0.11, 0.12, 0.14, 1.0)),
 				StyleValue.sliderFillColor(Color.rgba(0.91, 0.31, 0.18, 1.0)),
 				StyleValue.sliderThumbColor(Color.rgba(0.98, 0.98, 0.98, 1.0))
 			]);
-		migratedStyles.rule(StyleSelector.widget(ProgressBar.WidgetType),
+		migratedStyles.rule(StyleSelector.widget(ProgressBar.Kind),
 			[
 				StyleValue.progressTrackColor(Color.rgba(0.12, 0.13, 0.15, 1.0)),
 				StyleValue.progressFillColor(Color.rgba(0.20, 0.78, 0.42, 1.0))
 			]);
 		migratedStyles.rule(StyleSelector.widget(Popup.ContentType),
 			[StyleValue.background(Color.rgba(0.18, 0.12, 0.22, 1.0))]);
-		migratedStyles.rule(StyleSelector.widget(Tooltip.WidgetType),
+		migratedStyles.rule(StyleSelector.widget(Tooltip.Kind),
 			[StyleValue.background(Color.rgba(0.92, 0.72, 0.12, 1.0))]);
 		context.setStyleSheet(migratedStyles);
 		var migratedSlider = new Slider("migrated-slider", "Level", 0.5);
@@ -4243,7 +4243,7 @@ class FrameworkSmoke {
 			|| transformRoot.geometryRevision <= initialGeometryRevision
 			|| transformRoot.compositeRevision <= initialCompositeRevision) return 241;
 		var opacitySheet = new StyleSheet("RevisionOpacity");
-		opacitySheet.rule(StyleSelector.widget(CanvasView.WidgetType), [StyleValue.opacity(0.5)]);
+		opacitySheet.rule(StyleSelector.widget(CanvasView.Kind), [StyleValue.opacity(0.5)]);
 		context.setStyleSheet(opacitySheet);
 		transformFrame.deltaSeconds = 0.0;
 		var opacityRoot = context.submit(transformCanvas, transformFrame);
@@ -5054,10 +5054,10 @@ class FrameworkSmoke {
 		decorationSheet.rule(StyleSelector.widget(TestStyles.PanelType).state(StyleState.Hovered),
 			[StyleValue.decorations(decorationsB)]);
 		var decorationResolver = new StyleResolver();
-		var decorationTarget = new StyleTarget(TestStyles.PanelType, "decoration-key", "decoration-id", null,
+		var decorationTarget = new StyleTarget(TestStyles.PanelType, "decoration-id", null,
 			haxeon.ui.style.StyleState.empty());
 		var normalDecorated = decorationResolver.resolve(decorationTarget, null, null, decorationSheet);
-		decorationTarget = new StyleTarget(TestStyles.PanelType, "decoration-key", "decoration-id", null,
+		decorationTarget = new StyleTarget(TestStyles.PanelType, "decoration-id", null,
 			StyleState.Hovered);
 		var hoveredDecorated = decorationResolver.resolve(decorationTarget, null, null, decorationSheet);
 		var decorationSource = hoveredDecorated.source(StyleProperty.Decorations);
@@ -5074,11 +5074,11 @@ class FrameworkSmoke {
 		decorationTransitionSheet.transition(StyleProperty.Decorations, 0.1, Easing.Linear);
 		var decorationScheduler = new AnimationScheduler();
 		var decorationTransitionResolver = new StyleResolver(decorationScheduler);
-		var decorationTransitionTarget = new StyleTarget(TestStyles.PanelType, "decoration-transition-key",
-			"decoration-transition-id", null, haxeon.ui.style.StyleState.empty());
+		var decorationTransitionTarget = new StyleTarget(TestStyles.PanelType, "decoration-transition-id", null,
+			haxeon.ui.style.StyleState.empty());
 		decorationTransitionResolver.resolve(decorationTransitionTarget, null, null, decorationTransitionSheet);
-		decorationTransitionTarget = new StyleTarget(TestStyles.PanelType, "decoration-transition-key",
-			"decoration-transition-id", null, StyleState.Hovered);
+		decorationTransitionTarget = new StyleTarget(TestStyles.PanelType, "decoration-transition-id", null,
+			StyleState.Hovered);
 		decorationTransitionResolver.resolve(decorationTransitionTarget, null, null, decorationTransitionSheet);
 		if (decorationScheduler.activeCount != 1) return 262;
 		decorationScheduler.advance(0.05);
@@ -5791,7 +5791,7 @@ class FrameworkSmoke {
 		var commandButton:Null<RenderNode> = null;
 		toolbarRoot.walk(node -> {
 			if (commandButton == null && node.styleType == "button"
-				&& node.styleKey == "surface.run") commandButton = node;
+				&& node.styleId == "surface.run") commandButton = node;
 		});
 		if (commandButton == null
 			|| commandButton.semantics == null || commandButton.semantics.label != "Run simulation") return false;
@@ -6894,7 +6894,7 @@ class FrameworkSmoke {
 		workspaceRoot = uiContext.submit(workspace, new LayoutFrame(640.0, 480.0));
 		var inspectorTab:Null<RenderNode> = null;
 		workspaceRoot.walk(node -> {
-			if (inspectorTab == null && node.styleType == "button" && node.styleKey == "inspector") inspectorTab = node;
+			if (inspectorTab == null && node.styleType == "button" && node.styleId == "inspector") inspectorTab = node;
 		});
 		if (inspectorTab == null) return failDock();
 		var inspectorBounds = inspectorTab.globalBounds();
@@ -7039,8 +7039,8 @@ class FrameworkSmoke {
 		var ui = new UiContext(LayoutSession.create(), fonts);
 		ui.diagnose(diagnostics);
 		var sheet = new StyleSheet("TransitionFrames");
-		sheet.rule(StyleSelector.widget(Button.WidgetType), [StyleValue.background(Color.rgba(0.0, 0.0, 0.0, 1.0))]);
-		sheet.rule(StyleSelector.widget(Button.WidgetType).state(StyleState.Hovered),
+		sheet.rule(StyleSelector.widget(Button.Kind), [StyleValue.background(Color.rgba(0.0, 0.0, 0.0, 1.0))]);
+		sheet.rule(StyleSelector.widget(Button.Kind).state(StyleState.Hovered),
 			[StyleValue.background(Color.rgba(1.0, 1.0, 1.0, 1.0))]);
 		sheet.transition(StyleProperty.Background, 0.1, Easing.Linear);
 		ui.setStyleSheet(sheet);
