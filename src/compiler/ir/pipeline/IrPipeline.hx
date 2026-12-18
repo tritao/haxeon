@@ -222,6 +222,7 @@ class IrPipeline {
 			IrProgramAssembler.RUNTIME_NEEDS,
 			IrEntryPrune.INITIALIZER_SUMMARY
 		], steps, [
+			IrUninstantiatedTypeNulls.CREATIONS,
 			ENUM_MENTIONS,
 			IrProgramAssembler.RUNTIME_MENTIONS,
 			IrGenericOwnerErasure.REQUESTS,
@@ -316,8 +317,9 @@ class IrPipeline {
 	static function uninstantiatedTypeNulls(assembly:IrAssembly, context:IrPipelineContext):IrFunctionPass {
 		var memos = context.stageMemos;
 		return new IrUninstantiatedTypeNulls(context.passScratch,
-			assembly.dispatchWalk == null ? null : assembly.dispatchWalk.reached, assembly.objects,
-			assembly.interfaces, memos == null || memos.checks ? null : memos.typeCreationCache);
+			assembly.dispatchWalk == null ? null : assembly.dispatchWalk.reached, IrProgramIndex.ofAssembly(assembly),
+			memos == null ? null : memos.database,
+			memos == null ? null : IrUninstantiatedTypeNulls.CREATIONS.of(memos));
 	}
 
 	/** What the prune walks: the program as it stands, with `functions`. */

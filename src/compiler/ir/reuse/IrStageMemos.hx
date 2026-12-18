@@ -4,7 +4,6 @@ import compiler.core.Symbol.SymbolMap;
 import compiler.core.Symbol.SymbolTable;
 import compiler.ir.IrFunction;
 import compiler.ir.analysis.IrEdges;
-import compiler.ir.passes.cleanup.IrUninstantiatedTypeNulls.IrTypeCreationCache;
 import compiler.ir.passes.cleanup.IrWholeProgramNullFold.IrNullFoldBuild;
 import compiler.ir.pipeline.IrFunctionPass.IrStageRequest;
 import compiler.ir.reuse.IrWalkMemo.IrProviderDependency;
@@ -300,7 +299,6 @@ class IrStageMemos {
 		valueDynamicDispatchCache = new IrWarmCache<IrValueDynamicDispatchCache>(warmCaches,
 			"ir-warm value-dynamic-dispatch");
 		nullFoldCache = new IrWarmCache<IrNullFoldBuild>(warmCaches, "ir-warm post-inline null fold");
-		typeCreationCache = new IrWarmCache<IrTypeCreationCache>(warmCaches, "ir-warm type-creation");
 		overrideBridgesCache = new IrWarmCache<IrOverrideBridgesCache>(warmCaches, "ir-warm override-bridges");
 		staticNullChecksCache = new IrWarmCache<IrStaticNullChecksCache>(warmCaches, "ir-warm static-null-checks");
 		runtimeSurfaceCache = new IrWarmCache<IrRuntimeSurfaceCache>(warmCaches, "ir-warm runtime-surface");
@@ -555,9 +553,6 @@ class IrStageMemos {
 
 	/** The last build's post-inline null folds: what they read of each function, and each round's answers and folds. */
 	public final nullFoldCache:IrWarmCache<IrNullFoldBuild>;
-
-	/** Direct type creation facts for the last pre-prune null-folding run. */
-	public final typeCreationCache:IrWarmCache<IrTypeCreationCache>;
 
 	/** Cached prepared state of `IrOverrideBridges`. */
 	public final overrideBridgesCache:IrWarmCache<IrOverrideBridgesCache>;

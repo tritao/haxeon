@@ -5,21 +5,109 @@ import compiler.ir.IrBody;
 import compiler.ir.IrFunction;
 import compiler.ir.IrOpcode;
 import compiler.ir.IrPassScratch;
+import compiler.ir.IrSymbol;
 import compiler.ir.IrValueId;
 import compiler.ir.pipeline.IrFunctionIndex;
 import compiler.ir.pipeline.IrFunctionPass;
-import compiler.ir.pipeline.IrFunctionPass.IrStageRun;
 import compiler.ir.reuse.IrFactReader;
-import compiler.ir.reuse.IrStageMemos.IrWarmCache;
 
-/** Direct contributions only. Reachability and the class/interface closure belong to the current run. */
-class IrTypeCreationCache {
-	public var run:Int;
-	public final byPosition:Array<Null<Array<String>>>;
+/**
+ * One way a function lets the program create a type, read from the function alone: it makes `type` or takes one from a cast, a
+ * native call or a catch, or lets one in through its signature when code outside the program can call it; with `callee`, the
+ * result of a call could hold one, which counts while the callee is no function of the program; and with no `type`, it creates
+ * types by reflection, which makes every type created. Reachability, which functions the program defines and the class and
+ * interface closure belong to the run that reads these.
+ */
+class IrTypeCreation {
+	static final REFLECTION = new IrTypeCreation(null, null);
 
-	public function new(run:Int, count:Int) {
-		this.run = run;
-		byPosition = [for (_ in 0...count) null];
+	public final type:Null<String>;
+	public final callee:Null<IrSymbol>;
+
+	function new(type:Null<String>, callee:Null<IrSymbol>) {
+		this.type = type;
+		this.callee = callee;
+	}
+
+	/** What tells one from another: no name holds a line break, and none is empty. */
+	public static function text(creation:IrTypeCreation):String {
+		var type = creation.type, callee = creation.callee;
+		return type == null ? "" : callee == null ? type : callee.name + "\n" + type;
+	}
+
+	/** The creation `text` tells of. */
+	public static function ofText(text:String):IrTypeCreation {
+		if (text == "")
+			return REFLECTION;
+		var at = text.indexOf("\n");
+		return at < 0 ? new IrTypeCreation(text, null) : new IrTypeCreation(text.substr(at + 1),
+			IrSymbol.of(text.substr(0, at)));
+	}
+
+	static inline function isReflectionCreate(callee:String):Bool
+		return StringTools.startsWith(callee, "__reflect_create")
+			|| StringTools.startsWith(callee, "__type_create")
+			|| StringTools.startsWith(callee, "Type.create");
+
+	/**
+	 * Adds to `made` the creation of `name`, through `callee` when given. NewObject often names the same class as its output, and
+	 * a function calls one callee many times: the list stays as long as the rows that differ from the one before.
+	 */
+	static function add(made:Array<IrTypeCreation>, name:String, callee:Null<IrSymbol>):Void {
+		if (made.length > 0) {
+			var last = made[made.length - 1];
+			if (last.type == name && last.callee == callee)
+				return;
+		}
+		made.push(new IrTypeCreation(name, callee));
+	}
+
+	/** Adds to `made` the creation, through `callee` when given, of each type `type` names. */
+	static function addNamed(made:Array<IrTypeCreation>, type:IrType, callee:Null<IrSymbol>):Void
+		switch type {
+			case Enum(nameSym), EnumTag(nameSym), Obj(nameSym), Virtual(nameSym): var name = nameSym.name();
+				add(made, name, callee);
+			case Nullable(inner), Array(inner), Iterator(inner):
+				addNamed(made, inner, callee);
+			case Function(args, res):
+				for (arg in args)
+					addNamed(made, arg, callee);
+				addNamed(made, res, callee);
+			default:
+		}
+
+	public static function read(fn:IrFunction):haxe.ds.ReadOnlyArray<IrTypeCreation> {
+		var made:Array<IrTypeCreation> = [];
+		if (fn.retention != Reachable)
+			for (arg in fn.arguments)
+				addNamed(made, arg.type, null);
+		var body = fn.encodedBody();
+		for (row in body.rows())
+			switch body.opcode(row) {
+				case IrOpcode.MakeEnum:
+					add(made, body.symbol(row).name, null);
+				case IrOpcode.NewObject:
+					add(made, body.symbol(row).name, null);
+					var out = body.output(row);
+					if (out.exists())
+						addNamed(made, body.valueType(out), null);
+				case IrOpcode.SafeCast | IrOpcode.ExactCast | IrOpcode.CNativeCall | IrOpcode.TypeValue
+					| IrOpcode.TypeDescriptor | IrOpcode.Catch | IrOpcode.ValueInit | IrOpcode.MemoryLoad:
+					var out = body.output(row);
+					if (out.exists())
+						addNamed(made, body.valueType(out), null);
+				case IrOpcode.Call:
+					var callee = body.symbol(row);
+					if (isReflectionCreate(callee.name))
+						return [REFLECTION];
+					// A function the program does not define (an extern or a native) could return an instance of the enum or
+					// class: whether it defines this one is the reading run's to say.
+					var out = body.output(row);
+					if (out.exists())
+						addNamed(made, body.valueType(out), callee);
+				default:
+			}
+		return made;
 	}
 }
 
@@ -41,35 +129,45 @@ class IrTypeCreationCache {
 class IrUninstantiatedTypeNulls extends IrFunctionPass {
 	public static inline final STAGE = "uninstantiated-type-nulls";
 
-	@:processWide("shared immutable empty creation list sentinel, never mutated")
-	static final NO_CREATIONS:Array<String> = [];
+	/** How each function lets the program create a type (`IrTypeCreation`). */
+	@:processWide("a step's declaration, only ever read")
+	public static final CREATIONS =
+		new compiler.ir.reuse.IrStageMemos.IrSummaryKey<IrTypeCreation>("type-creations",
+		new compiler.ir.reuse.IrStageMemos.IrSummaryItems<IrTypeCreation>((_, _, _) -> {},
+		(_, _, text) -> IrTypeCreation.ofText(text)));
 
 	static inline final TYPE_CREATED = 0;
 	static inline final CLASS_CREATED = 1;
 	static inline final INTERFACE_CREATED = 2;
 
-	final cache:Null<IrWarmCache<IrTypeCreationCache>>;
+	/**
+	 * In a session, the creations of the reached functions as a summary of its database (`database`): a run reads the functions
+	 * that are new to it and takes the rest as kept.
+	 */
+	final creations:Null<compiler.ir.reuse.IrStageMemos.IrContributionSummary<IrTypeCreation>>;
+
+	final database:Null<compiler.query.QueryDatabase>;
 
 	var createdTypes:Map<String, Bool> = [];
-	var parentOf:Map<String, String> = [];
-	var objectInterfaces:Map<String, Array<String>> = [];
-	var interfaceBases:Map<String, Array<String>> = [];
-	var foldableClasses:Map<String, Bool> = [];
-	var foldableInterfaces:Map<String, Bool> = [];
 	var allTypesCreated = false;
+
+	/** The declarations by name as the run's step read them (`prepare`): the index's own maps, which nothing writes. */
+	var objectsByName:Map<String, IrObject> = [];
+
+	var interfacesByName:Map<String, IrInterface> = [];
 
 	final scratch:IrPassScratch;
 	final reached:Null<compiler.core.Symbol.SymbolMap<Bool>>;
-	final objects:Array<IrObject>;
-	final interfaces:Array<IrInterface>;
+	final index:compiler.ir.IrProgramIndex;
 
 	public function new(scratch:IrPassScratch, reached:Null<compiler.core.Symbol.SymbolMap<Bool>>,
-			objects:Array<IrObject>, interfaces:Array<IrInterface>, ?cache:IrWarmCache<IrTypeCreationCache>) {
-		this.cache = cache;
+			index:compiler.ir.IrProgramIndex, ?database:compiler.query.QueryDatabase,
+			?creations:compiler.ir.reuse.IrStageMemos.IrContributionSummary<IrTypeCreation>) {
+		this.database = database;
+		this.creations = creations;
 		this.scratch = scratch;
 		this.reached = reached;
-		this.objects = objects;
-		this.interfaces = interfaces;
+		this.index = index;
 	}
 
 	override public function parallel():Bool
@@ -80,11 +178,6 @@ class IrUninstantiatedTypeNulls extends IrFunctionPass {
 
 	override public function makesRequests():Bool
 		return false;
-
-	static inline function isReflectionCreate(callee:String):Bool
-		return StringTools.startsWith(callee, "__reflect_create")
-			|| StringTools.startsWith(callee, "__type_create")
-			|| StringTools.startsWith(callee, "Type.create");
 
 	// Only branches can be rewritten. Even a branchless function can create a type,
 	// so preparation collects contributions independently of the rewrite filter.
@@ -98,164 +191,74 @@ class IrUninstantiatedTypeNulls extends IrFunctionPass {
 		return 0;
 
 	override public function prepare(functions:Array<IrFunction>, summaries:Array<Int>, names:IrFunctionIndex):Void {
-		prepareTypes(functions, names, null);
-	}
-
-	override public function prepareRun(functions:Array<IrFunction>, summaries:Array<Int>, names:IrFunctionIndex,
-			run:IrStageRun):Void {
-		var store = cache;
-		if (store == null) {
-			prepare(functions, summaries, names);
-			return;
-		}
-		// A delta run preserves the ordered function names, so calls still resolve to the same
-		// internal/external boundary. Any other input (including restart) needs a fresh table.
-		var state = store.get(), changed = run.changed;
-		if (state == null || changed == null || state.run != run.since) {
-			state = new IrTypeCreationCache(run.number, functions.length);
-			store.set(state);
-		} else {
-			store.changeInPlace();
-			for (index in changed)
-				state.byPosition[index] = null;
-			state.run = run.number;
-		}
-		prepareTypes(functions, names, state);
-	}
-
-	function prepareTypes(functions:Array<IrFunction>, names:IrFunctionIndex,
-			state:Null<IrTypeCreationCache>):Void {
-		createdTypes = [];
-		parentOf = [];
-		objectInterfaces = [];
-		interfaceBases = [];
-		foldableClasses = [];
-		foldableInterfaces = [];
+		var createdTypes = this.createdTypes = [];
 		allTypesCreated = false;
-		for (iface in interfaces) {
-			foldableInterfaces.set(iface.name, true);
-			if (iface.bases.length > 0)
-				interfaceBases.set(iface.name, iface.bases);
-		}
-		for (obj in objects) {
-			if (obj.base != null)
-				parentOf.set(obj.name, obj.base);
-			if (obj.interfaces.length > 0)
-				objectInterfaces.set(obj.name, obj.interfaces);
-			if (!obj.isValue && obj.nativeLayout == null)
-				foldableClasses.set(obj.name, true);
-		}
-		function markInterfaceCreated(ifaceName:String):Void {
-			if (createdTypes.exists(ifaceName))
+		var objectsByName = this.objectsByName = index.objectsByName();
+		var interfacesByName = this.interfacesByName = index.interfacesByName();
+		function markInterfaceCreated(name:String):Void {
+			if (createdTypes.exists(name))
 				return;
-			createdTypes.set(ifaceName, true);
-			var bases = interfaceBases.get(ifaceName);
-			if (bases != null)
-				for (base in bases)
+			createdTypes.set(name, true);
+			var declared = interfacesByName.get(name);
+			if (declared != null)
+				for (base in declared.bases)
 					markInterfaceCreated(base);
 		}
 		function markCreated(name:String):Void {
-			if (foldableInterfaces.exists(name)) {
+			if (createdTypes.exists(name))
+				return;
+			if (interfacesByName.exists(name)) {
 				markInterfaceCreated(name);
 				return;
 			}
 			var cur:Null<String> = name;
 			while (cur != null && !createdTypes.exists(cur)) {
 				createdTypes.set(cur, true);
-				var ifaces = objectInterfaces.get(cur);
-				if (ifaces != null)
-					for (iface in ifaces)
-						markInterfaceCreated(iface);
-				cur = parentOf.get(cur);
+				var declared = objectsByName.get(cur);
+				if (declared == null)
+					break;
+				for (implemented in declared.interfaces)
+					markInterfaceCreated(implemented);
+				cur = declared.base;
 			}
 		}
 		// Value and native-layout objects can exist without NewObject; conservatively mark any interfaces they implement.
-		for (obj in objects)
+		for (obj in index.objects())
 			if ((obj.isValue || obj.nativeLayout != null) && obj.interfaces.length > 0)
 				for (iface in obj.interfaces)
 					markInterfaceCreated(iface);
-		var recording:Null<Array<String>> = null;
-		function contribute(name:String):Void {
-			if (state != null) {
-				// NewObject often names the same class as its output. Keep collection linear.
-				var list = recording;
-				if (list == null)
-					recording = [name];
-				else if (list[list.length - 1] != name)
-					list.push(name);
+		var reachedFunctions = functions, reached = this.reached;
+		if (reached != null)
+			reachedFunctions = [for (fn in functions) if (reached.exists(fn.symbol.symbolId())) fn];
+		var kept = creations, database = this.database;
+		var made:haxe.ds.ReadOnlyArray<IrTypeCreation> = kept == null || database == null ? [
+			for (fn in reachedFunctions)
+				for (creation in IrTypeCreation.read(fn))
+				creation
+		] : kept.collect(database, reachedFunctions, IrTypeCreation.read, IrTypeCreation.text, database.checkReuse,
+			"type creations");
+		for (creation in made) {
+			var type = creation.type, callee = creation.callee;
+			if (type == null) {
+				allTypesCreated = true;
+				return;
 			}
-			markCreated(name);
-		}
-		function markType(type:IrType):Void
-			switch type {
-				case Enum(nameSym), EnumTag(nameSym), Obj(nameSym), Virtual(nameSym): var name = nameSym.name();
-					contribute(name);
-				case Nullable(inner), Array(inner), Iterator(inner):
-					markType(inner);
-				case Function(args, res):
-					for (arg in args)
-						markType(arg);
-					markType(res);
-				default:
-			}
-		for (index in 0...functions.length) {
-			var fn = functions[index];
-			if (reached != null && !reached.exists(fn.symbol.symbolId()))
-				continue;
-			if (state != null) {
-				var known = state.byPosition[index];
-				if (known != null) {
-					for (name in known)
-						markCreated(name);
-					continue;
-				}
-				recording = null;
-			}
-			if (fn.retention != Reachable)
-				for (arg in fn.arguments)
-					markType(arg.type);
-			var body = fn.encodedBody();
-			for (row in body.rows())
-				switch body.opcode(row) {
-					case IrOpcode.MakeEnum:
-						contribute(body.symbol(row).name);
-					case IrOpcode.NewObject:
-						contribute(body.symbol(row).name);
-						var out = body.output(row);
-						if (out.exists())
-							markType(body.valueType(out));
-					case IrOpcode.SafeCast | IrOpcode.ExactCast | IrOpcode.CNativeCall | IrOpcode.TypeValue
-						| IrOpcode.TypeDescriptor | IrOpcode.Catch | IrOpcode.ValueInit | IrOpcode.MemoryLoad:
-						var out = body.output(row);
-						if (out.exists())
-							markType(body.valueType(out));
-					case IrOpcode.Call:
-						var called = body.symbol(row), callee = called.name;
-						if (isReflectionCreate(callee)) {
-							allTypesCreated = true;
-							// Leave this slot unknown. A partial list would miss reflection next run.
-							return;
-						}
-						// Any call to an external/native function (absent from the program's defined functions)
-						// could return an instance of the enum or class.
-						if (names.findSymbol(called) == null) {
-							var out = body.output(row);
-							if (out.exists())
-								markType(body.valueType(out));
-						}
-					default:
-				}
-			if (state != null)
-				state.byPosition[index] = recording ?? NO_CREATIONS;
+			if (callee == null || names.findSymbol(callee) == null)
+				markCreated(type);
 		}
 	}
 
 	override public function fact(kind:Int, key:String):Int {
 		// A declaration can become ineligible for folding without its callers changing.
-		if (kind == CLASS_CREATED && !foldableClasses.exists(key)
-			|| kind == INTERFACE_CREATED && !foldableInterfaces.exists(key))
+		if (kind == CLASS_CREATED && !foldableClass(key) || kind == INTERFACE_CREATED && !interfacesByName.exists(key))
 			return 1;
 		return allTypesCreated || createdTypes.exists(key) ? 1 : 0;
+	}
+
+	/** Whether `name` is a reference class, which exists only once something makes it: not a value or one of a native layout. */
+	function foldableClass(name:String):Bool {
+		var declared = objectsByName.get(name);
+		return declared != null && !declared.isValue && declared.nativeLayout == null;
 	}
 
 	override public function transform(fn:IrFunction, summary:Int, reader:IrFactReader):IrFunction {
