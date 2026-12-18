@@ -422,10 +422,10 @@ class LanguageService {
 	/** Optional explicit build cache override (`--build-cache=<dir>|off|on`), or null for env / project discovery. */
 	public final buildCache:Null<String>;
 
-	/** Optional explicit base cache override (`--base-cache=<dir>|off`), or null for env / SDK discovery. */
-	public final baseCache:Null<String>;
+	/** Optional explicit unit cache override (`--unit-cache=<dir>|off`), or null for env / SDK discovery. */
+	public final unitCache:Null<String>;
 
-	/** Whether the active compiler was warm-booted from a disk build cache or SDK base cache. */
+	/** Whether the active compiler was warm-booted from a disk build cache or compilation unit cache. */
 	public var storeLoaded(get, never):Bool;
 
 	inline function get_storeLoaded():Bool
@@ -441,11 +441,11 @@ class LanguageService {
 	public final readsSession:Bool;
 
 	public function new(stdlib:String, ?identityState:haxe.io.Bytes, analysisOnly = false, ?buildCache:String,
-			?baseCache:String, ?session:Compiler) {
+			?unitCache:String, ?session:Compiler) {
 		this.stdlib = stdlib;
 		this.analysisOnly = analysisOnly;
 		this.buildCache = buildCache;
-		this.baseCache = baseCache;
+		this.unitCache = unitCache;
 		readsSession = session != null;
 		compiler = session != null ? session : identityState == null
 			? createCompiler(null, null, BackendTargets.defines("hl"), null)
@@ -472,7 +472,7 @@ class LanguageService {
 
 	function createCompiler(identityState:Null<haxe.io.Bytes>, ffi:Null<compiler.ffi.FfiRegistry.FfiConfiguration>,
 			defines:Array<String>, projectCacheDirectories:Null<Array<String>>):Compiler {
-		var stored = BuildCacheLoader.load(stdlib, defines, ffi, buildCache, baseCache, projectCacheDirectories);
+		var stored = BuildCacheLoader.load(stdlib, defines, ffi, buildCache, unitCache, projectCacheDirectories);
 		if (stored != null) {
 			try {
 				var warm = new Compiler(stdlib, null, ffi, stored);

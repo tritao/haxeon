@@ -29,9 +29,6 @@ typedef ProjectBuildOptions = {
 	/** Build cache directory or `"off"` (`--build-cache=<dir>|off`); null uses the default under the build directory. */
 	final ?buildCache:String;
 
-	/** Optional read-only base build cache (`--base-cache=<dir>|off`) to seed cold builds. */
-	final ?baseCache:String;
-
 	/** Compilation unit cache directory or `"off"` (`--unit-cache=<dir>|off`); null uses the default under the build directory. */
 	final ?unitCache:String;
 
@@ -152,7 +149,6 @@ class ProjectBuild {
 				extraDefines: defines,
 				warnings: options.warnings,
 				buildCache: options.buildCache,
-				baseCache: options.baseCache,
 				unitCache: options.unitCache,
 				compilerProfilePort: options.compilerProfilePort,
 				selfHosted: options.selfHosted,

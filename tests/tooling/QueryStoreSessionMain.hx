@@ -10,7 +10,7 @@ import sys.io.File;
  * A compile session's query store on disk (`--build-cache`, ADR 0025): a session writes it after a build it answered (the compile
  * server once requests pause, `deferQueryStore`), a segment of what
  * changed while it is in step with the store; a session that starts again loads it and goes on adding segments; a session of
- * another configuration keeps a store of its own beside it. A store read only (`--base-cache`) is loaded, never written.
+ * another configuration keeps a store of its own beside it. A store read only (`QueryStoreMode.Read`) is loaded, never written.
  */
 class QueryStoreSessionMain {
 	static function main():Void {
@@ -26,10 +26,14 @@ class QueryStoreSessionMain {
 				+ "}\n");
 			var arguments = ["--target=hl", "--entry=Main", "--root=" + root, "--output=" + root + "/main.hl"];
 			if (stored != false)
-				arguments.push((readOnly ? "--base-cache=" : "--build-cache=") + stores);
+				arguments.push("--build-cache=" + stores);
 			if (define != null)
 				arguments.push("--define=" + define);
 			var request = CompilerArguments.parse(arguments.concat([main]));
+			if (stored != false && readOnly) {
+				request = Reflect.copy(request);
+				Reflect.setField(request, "queryStore", QueryStoreMode.Read(stores));
+			}
 			var result = CompilerDriver.compile(request, _ -> {}, session);
 			// What the one-shot compiler does once a build is answered; the compile server defers it to a pause.
 			if (deferred)

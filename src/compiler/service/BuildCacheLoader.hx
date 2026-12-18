@@ -4,6 +4,11 @@ import compiler.backend.BackendTargets;
 import compiler.core.Paths;
 import compiler.ffi.FfiRegistry.FfiConfiguration;
 import compiler.modules.CodeIdentityTable;
+import compiler.modules.CompilationUnitArtifact.CompilationUnitHeader;
+import compiler.modules.CompilationUnitArtifact.UnitDigest;
+import compiler.modules.CompilationUnitBuilder;
+import compiler.modules.CompilationUnitCache;
+import compiler.modules.CompilationUnitLoader;
 import compiler.query.QueryStore.StoredQueries;
 import compiler.query.QueryStoreIdentity;
 import compiler.driver.QueryStoreFiles;
@@ -19,22 +24,23 @@ private enum CacheSetting {
 
 /**
  * Discovers and validates a read-only disk build cache (`<project>/.haxeon/queries`, `--build-cache` / `HAXEON_BUILD_CACHE`)
- * or SDK base cache (`<sdk>/build-cache`, `--base-cache` / `HAXEON_BASE_CACHE`) so `LanguageService` can warm-boot a
- * `Compiler` without typing stdlib or unchanged project modules from scratch.
+ * or compilation unit cache (`<sdk>/unit-cache`, `--unit-cache` / `HAXEON_UNIT_CACHE` / `HAXEON_UNIT_CACHE_READONLY`)
+ * so `LanguageService` can warm-boot a `Compiler` without typing stdlib or unchanged project modules from scratch.
  *
- * Reads are strictly lock-free and read-only (`QueryStoreFiles.readOnly`), so warm-booting never blocks or contends with
- * concurrent `haxeon build` writes and never modifies or discards files on disk.
+ * Reads are strictly lock-free and read-only (`QueryStoreFiles.readOnly` / `CompilationUnitCache.loadFile`), so
+ * warm-booting never blocks or contends with concurrent `haxeon build` writes and never modifies or discards files on disk.
  */
 class BuildCacheLoader {
 	static inline final PROJECT_SEPARATOR = "\n--project--\n";
+	static inline final STDLIB_UNIT_NAME = "stdlib";
 
 	/**
-	 * Searches candidate project build cache directories, then the SDK base cache, for the most recently used compatible query
-	 * store, and returns its `StoredQueries` ready for `new Compiler(..., stored)`, or `null` when caching is disabled or no
-	 * compatible store exists.
+	 * Searches candidate project build cache directories, then the compilation unit cache (`stdlib/*.hxcu`), for the most
+	 * recently used compatible query store or stdlib unit, and returns its `StoredQueries` ready for
+	 * `new Compiler(..., stored)`, or `null` when caching is disabled or no compatible store exists.
 	 */
 	public static function load(stdlib:String, defines:Array<String>, ?ffi:FfiConfiguration, ?buildCache:String,
-			?baseCache:String, ?projectCacheDirectories:Array<String>):Null<StoredQueries> {
+			?unitCache:String, ?projectCacheDirectories:Array<String>):Null<StoredQueries> {
 		var compilerVersion = CodeIdentityTable.compilerVersion(),
 			target = targetFromDefines(defines),
 			effectiveDefines = normalizeDefines(defines, target),
@@ -50,19 +56,12 @@ class BuildCacheLoader {
 		var seenRoots:Map<String, Bool> = [];
 		for (root in projectRoots) {
 			var found = loadFromRoot(root, seenRoots, compilerVersion, target, effectiveDefines, ffiInterfaces,
-				ffiProjections, false);
+				ffiProjections);
 			if (found != null)
 				return found;
 		}
 
-		var baseRoot = resolveBaseCache(baseCache, stdlib);
-		if (baseRoot != null) {
-			var found = loadFromRoot(baseRoot, seenRoots, compilerVersion, target, effectiveDefines, ffiInterfaces,
-				ffiProjections, true);
-			if (found != null)
-				return found;
-		}
-		return null;
+		return loadFromUnitCache(unitCache, stdlib, compilerVersion, target, effectiveDefines);
 	}
 
 	static function resolveBuildCache(explicit:Null<String>):CacheSetting {
@@ -75,38 +74,145 @@ class BuildCacheLoader {
 		return Directory(value);
 	}
 
-	static function resolveBaseCache(explicit:Null<String>, stdlib:String):Null<String> {
-		var value = explicit != null ? StringTools.trim(explicit)
-			: firstNonEmptyEnv("HAXEON_BASE_CACHE", "HAXEON_QUERY_STORE_BASE");
-		if (value != null && value != "")
-			return value == "off" ? null : value;
-		if (stdlib == null || stdlib == "")
+	static function resolveUnitCacheRoots(explicit:Null<String>, stdlib:String):Null<Array<String>> {
+		var candidates:Array<String> = [];
+		if (explicit != null) {
+			var trimmed = StringTools.trim(explicit);
+			if (trimmed == "off")
+				return null;
+			if (trimmed != "" && trimmed != "on")
+				candidates.push(trimmed);
+		} else {
+			var envUnit = firstNonEmptyEnv("HAXEON_UNIT_CACHE");
+			if (envUnit == "off")
+				return null;
+			if (envUnit != null && envUnit != "on")
+				candidates.push(envUnit);
+		}
+		for (roRoot in CompilationUnitCache.parseReadOnlyRoots(Sys.getEnv(CompilationUnitCache.READONLY_ENV)))
+			candidates.push(roRoot);
+		var sdkEnv = firstNonEmptyEnv("HAXEON_SDK");
+		if (sdkEnv != null)
+			candidates.push(Path.join([Path.normalize(sdkEnv), "unit-cache"]));
+		if (stdlib != null && stdlib != "") {
+			try {
+				var sdkRoot = Path.directory(FileSystem.absolutePath(stdlib));
+				candidates.push(Path.join([sdkRoot, "unit-cache"]));
+			} catch (_:Dynamic) {}
+		}
+		var result:Array<String> = [];
+		var seen:Map<String, Bool> = [];
+		for (root in candidates) {
+			if (root == "")
+				continue;
+			try {
+				var absRoot = FileSystem.absolutePath(root);
+				if (!FileSystem.exists(absRoot) || !FileSystem.isDirectory(absRoot))
+					continue;
+				var key = Paths.key(absRoot);
+				if (seen.exists(key))
+					continue;
+				seen.set(key, true);
+				result.push(absRoot);
+			} catch (_:Dynamic) {}
+		}
+		return result;
+	}
+
+	static function loadFromUnitCache(explicit:Null<String>, stdlib:String, compilerVersion:String, target:String,
+			effectiveDefines:Array<String>):Null<StoredQueries> {
+		var roots = resolveUnitCacheRoots(explicit, stdlib);
+		if (roots == null || roots.length == 0)
 			return null;
-		try {
-			var sdkRoot = Path.directory(FileSystem.absolutePath(stdlib));
-			var sdkBuildCache = Path.join([sdkRoot, "build-cache"]);
-			if (FileSystem.exists(sdkBuildCache) && FileSystem.isDirectory(sdkBuildCache))
-				return sdkBuildCache;
-			var legacyQueries = Path.join([sdkRoot, "queries"]);
-			if (FileSystem.exists(legacyQueries) && FileSystem.isDirectory(legacyQueries))
-				return legacyQueries;
-		} catch (_:Dynamic) {}
+		var stdDigest:Null<UnitDigest> = null;
+		var digestComputed = false;
+		for (root in roots) {
+			var stdlibUnitDir = Path.join([root, STDLIB_UNIT_NAME]);
+			var files:Null<Array<String>> = try {
+				FileSystem.exists(stdlibUnitDir) && FileSystem.isDirectory(stdlibUnitDir)
+					? FileSystem.readDirectory(stdlibUnitDir) : null;
+			} catch (_:Dynamic) null;
+			if (files == null)
+				continue;
+			var candidates:Array<{path:String, mtime:Float}> = [];
+			for (entry in files) {
+				if (!StringTools.endsWith(entry, CompilationUnitCache.FILE_EXTENSION))
+					continue;
+				var fullPath = Path.join([stdlibUnitDir, entry]);
+				try {
+					if (FileSystem.isDirectory(fullPath))
+						continue;
+					candidates.push({path: fullPath, mtime: FileSystem.stat(fullPath).mtime.getTime()});
+				} catch (_:Dynamic) {}
+			}
+			if (candidates.length == 0)
+				continue;
+			candidates.sort((left, right) -> left.mtime > right.mtime ? -1 : left.mtime < right.mtime ? 1
+				: Reflect.compare(left.path, right.path));
+			if (!digestComputed) {
+				digestComputed = true;
+				stdDigest = try CompilationUnitBuilder.computeStdlibSourceDigest(stdlib) catch (_:Dynamic) null;
+			}
+			var expectedDigest = stdDigest;
+			if (expectedDigest == null)
+				return null;
+			for (candidate in candidates) {
+				var artifact = CompilationUnitCache.loadFile(candidate.path);
+				if (artifact == null)
+					continue;
+				var header = artifact.header;
+				if (header.unitName != STDLIB_UNIT_NAME || header.compilerVersion != compilerVersion)
+					continue;
+				if (!header.sourceDigest.equals(expectedDigest))
+					continue;
+				if (!isCompatibleUnit(header, target, effectiveDefines))
+					continue;
+				var segment = CompilationUnitLoader.extractSegmentBytes(artifact);
+				if (segment == null)
+					continue;
+				var identity = CompilationUnitBuilder.storeIdentityFor(header.unitName, header.compilerVersion,
+					header.targetProfileKey, header.optionsKey);
+				return new StoredQueries(identity, [segment], false, false);
+			}
+		}
 		return null;
 	}
 
-	static function firstNonEmptyEnv(primary:String, fallback:String):Null<String> {
+	static function isCompatibleUnit(header:CompilationUnitHeader, target:String,
+			effectiveDefines:Array<String>):Bool {
+		var colon = header.targetProfileKey.indexOf(":");
+		var storedTarget = colon < 0 ? header.targetProfileKey : header.targetProfileKey.substr(0, colon);
+		if (storedTarget == "" || BackendTargets.parse(storedTarget) != BackendTargets.parse(target))
+			return false;
+		var newline = header.optionsKey.indexOf("\n");
+		var storedDefines:Array<String> = [];
+		if (newline >= 0) {
+			var rest = header.optionsKey.substr(newline + 1);
+			if (rest != "")
+				for (define in rest.split("\n"))
+					if (define != "")
+						storedDefines.push(define);
+		}
+		var effectiveStoredDefines = normalizeDefines(storedDefines.concat(BackendTargets.defines(storedTarget)),
+			storedTarget);
+		return sameStrings(effectiveStoredDefines, effectiveDefines);
+	}
+
+	static function firstNonEmptyEnv(primary:String, ?fallback:String):Null<String> {
 		var value = Sys.getEnv(primary);
 		if (value != null && StringTools.trim(value) != "")
 			return StringTools.trim(value);
-		value = Sys.getEnv(fallback);
-		if (value != null && StringTools.trim(value) != "")
-			return StringTools.trim(value);
+		if (fallback != null && fallback != "") {
+			value = Sys.getEnv(fallback);
+			if (value != null && StringTools.trim(value) != "")
+				return StringTools.trim(value);
+		}
 		return null;
 	}
 
 	static function loadFromRoot(root:String, seenRoots:Map<String, Bool>, compilerVersion:String, target:String,
-			effectiveDefines:Array<String>, ffiInterfaces:Array<String>, ffiProjections:Array<String>,
-			isBase:Bool):Null<StoredQueries> {
+			effectiveDefines:Array<String>, ffiInterfaces:Array<String>,
+			ffiProjections:Array<String>):Null<StoredQueries> {
 		if (root == null || root == "")
 			return null;
 		var absRoot:String;
@@ -117,7 +223,7 @@ class BuildCacheLoader {
 		} catch (_:Dynamic) {
 			return null;
 		}
-		var rootKey = Paths.key(absRoot) + (isBase ? ":base" : ":project");
+		var rootKey = Paths.key(absRoot);
 		if (seenRoots.exists(rootKey))
 			return null;
 		seenRoots.set(rootKey, true);
@@ -143,8 +249,7 @@ class BuildCacheLoader {
 			var storedIdentity = QueryStoreIdentity.readIdentity(read.segments[0]);
 			if (storedIdentity == null)
 				continue;
-			if (!isCompatible(storedIdentity, compilerVersion, target, effectiveDefines, ffiInterfaces, ffiProjections,
-				isBase))
+			if (!isCompatible(storedIdentity, compilerVersion, target, effectiveDefines, ffiInterfaces, ffiProjections))
 				continue;
 			return new StoredQueries(storedIdentity, read.segments, false, false);
 		}
@@ -152,8 +257,7 @@ class BuildCacheLoader {
 	}
 
 	static function isCompatible(storedIdentity:String, compilerVersion:String, target:String,
-			effectiveDefines:Array<String>, ffiInterfaces:Array<String>, ffiProjections:Array<String>,
-			isBase:Bool):Bool {
+			effectiveDefines:Array<String>, ffiInterfaces:Array<String>, ffiProjections:Array<String>):Bool {
 		var newline = storedIdentity.indexOf("\n");
 		if (newline < 0)
 			return false;
@@ -186,8 +290,6 @@ class BuildCacheLoader {
 			storedProjections = extractUserFfiTexts(Reflect.field(base, "projections"));
 		if (storedInterfaces == null || storedProjections == null)
 			return false;
-		if (isBase)
-			return storedInterfaces.length == 0 && storedProjections.length == 0;
 		return sameStrings(storedInterfaces, ffiInterfaces) && sameStrings(storedProjections, ffiProjections);
 	}
 

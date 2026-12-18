@@ -293,13 +293,6 @@ class CompilerSession {
 			var created = resumed != null ? resumed : store != null ? storedCompiler(request, store, identity,
 				report) : new Compiler(request.stdlib);
 			var loadedFromStore = resumed == null && store != null && created.storeLoaded;
-			var queryStoreBase = request.queryStoreBase;
-			if (resumed == null && !loadedFromStore && queryStoreBase != null) {
-				var basePrefix = baseStorePrefix(request, interfaces, projections);
-				var seeded = seedFromBaseStore(request, queryStoreBase, basePrefix, report);
-				if (seeded != null)
-					created = seeded;
-			}
 			var unitCacheDir = request.unitCache;
 			if (resumed == null && !created.storeLoaded && unitCacheDir != null) {
 				var seededUnit = seedFromUnitCache(request, unitCacheDir, report);
@@ -735,41 +728,6 @@ class CompilerSession {
 	}
 
 	/**
-	 * Seeds a new compiler from a read-only base query store (`--base-cache`): scans `baseRoot` (itself or its store
-	 * subdirectories) for segments whose stored identity starts with `basePrefix` (same compiler build, target, build mode,
-	 * defines, options, stdlib, and FFI). Never modifies or discards `baseRoot`, and leaves `queryStoreTip = 0` so the
-	 * project's own `--build-cache` writes a complete self-contained segment.
-	 */
-	function seedFromBaseStore(request:CompilerRequest, baseRoot:String, basePrefix:String,
-			report:String->Void):Null<Compiler> {
-		var absRoot = FileSystem.absolutePath(baseRoot);
-		if (!FileSystem.exists(absRoot) || !FileSystem.isDirectory(absRoot))
-			return null;
-		var candidates:Array<String> = [absRoot];
-		for (entry in FileSystem.readDirectory(absRoot)) {
-			var sub = Path.join([absRoot, entry]);
-			if (FileSystem.isDirectory(sub))
-				candidates.push(sub);
-		}
-		for (dir in candidates) {
-			try {
-				var read = QueryStoreFiles.read(dir);
-				if (read.segments.length == 0)
-					continue;
-				var created = new Compiler(request.stdlib, null, null,
-					new StoredQueries(basePrefix, read.segments, request.options.shiftStoreIds, true));
-				queryStoreTip = 0;
-				if (created.storeLoaded)
-					return created;
-			} catch (error:StoreUnreadable) {
-				report("base query store ignored: " + error.message);
-				queryStoreTip = 0;
-			}
-		}
-		return null;
-	}
-
-	/**
 	 * Seeds a fresh compiler from a content-addressed compilation unit cache (`--unit-cache=`, ADR 0005 Migration Steps 2–3)
 	 * for `"stdlib"` and matching dependency package units when valid artifacts match the current compiler build, target
 	 * profile, options, and sources.
@@ -885,10 +843,6 @@ class CompilerSession {
 			packageRoots: request.packageRoots,
 			dependencyRoots: request.dependencyRoots
 		});
-
-	function baseStorePrefix(request:CompilerRequest, interfaces:Array<FfiInterfaceSource>,
-			projections:Array<FfiProjectionSource>):String
-		return program() + "\n" + baseIdentityOf(request, interfaces, projections) + "\n--project--\n";
 
 	/** Keeps `result`, the build of `request`, for the query store to answer the same build with (`storedBuild`). */
 	public function recordBuild(request:CompilerRequest, result:compiler.Compiler.CompileResult):Void {

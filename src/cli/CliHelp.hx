@@ -33,7 +33,6 @@ class CliHelp {
 		"  --jobs COUNT                 Run up to COUNT independent actions at once (default: a quarter of the processors, 4 to 8)",
 		"  --no-inline                  Compile without inlining, whatever the project says",
 		"  --build-cache=<dir>|off      Keep build cache in <dir> (or HAXEON_BUILD_CACHE), or off to disable",
-		"  --base-cache=<dir>|off       Seed cold builds from a read-only base cache (or HAXEON_BASE_CACHE, else <sdk>/build-cache)",
 		"  --self-hosted                Compile with bootstrap/compiler.hl",
 	];
 

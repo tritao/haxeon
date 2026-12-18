@@ -820,18 +820,14 @@ class CompilerClient {
 	 *
 	 * Build cache precedence: explicit `--build-cache=` flag > `HAXEON_BUILD_CACHE` env var
 	 * > `HAXEON_QUERY_STORE` env var > `<buildRoot>/.haxeon/queries`.
-	 * Base cache precedence: explicit `--base-cache=` flag > `HAXEON_BASE_CACHE` env var
-	 * > `HAXEON_QUERY_STORE_BASE` env var > `<home>/build-cache` when that directory exists.
 	 * Unit cache precedence: explicit `--unit-cache=` flag > `HAXEON_UNIT_CACHE` env var
 	 * > `<buildRoot>/.haxeon/unit-cache` (`--unit-cache=off` or `HAXEON_UNIT_CACHE=off` disables it).
 	 */
 	public static function withQueryStore(arguments:Array<String>, buildRoot:String, ?home:String):Array<String> {
-		var hasStore = false, hasBase = false, hasUnit = false, live = false;
+		var hasStore = false, hasUnit = false, live = false;
 		for (argument in arguments) {
 			if (argument == "--live")
 				live = true;
-			else if (StringTools.startsWith(argument, "--base-cache="))
-				hasBase = true;
 			else if (StringTools.startsWith(argument, "--build-cache="))
 				hasStore = true;
 			else if (StringTools.startsWith(argument, "--unit-cache="))
@@ -846,16 +842,6 @@ class CompilerClient {
 				result = result.concat(["--build-cache=" + envStore]);
 			else
 				result = result.concat(["--build-cache=" + Path.join([buildRoot, ".haxeon", "queries"])]);
-		}
-		if (!hasBase) {
-			var envBase = firstNonEmptyEnv("HAXEON_BASE_CACHE", "HAXEON_QUERY_STORE_BASE");
-			if (envBase != null)
-				result = result.concat(["--base-cache=" + envBase]);
-			else if (home != null && home != "") {
-				var sdkBase = build.Sdk.buildCache(home);
-				if (FileSystem.exists(sdkBase) && FileSystem.isDirectory(sdkBase))
-					result = result.concat(["--base-cache=" + sdkBase]);
-			}
 		}
 		if (!hasUnit) {
 			var resolved = resolvedUnitCache(null, buildRoot);

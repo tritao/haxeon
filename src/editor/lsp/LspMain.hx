@@ -13,19 +13,19 @@ class LspMain {
 	/**
 	 * Serves one client on standard input and output until it exits. `--stdlib=PATH` names the standard library, as `haxeon lsp`
 	 * does with its SDK's; without it, `stdlib` in the working directory. `--build-cache=PATH|off|on` (or `HAXEON_BUILD_CACHE`)
-	 * and `--base-cache=PATH|off` (or `HAXEON_BASE_CACHE`) configure read-only warm-boot loading from disk build caches.
+	 * and `--unit-cache=PATH|off` (or `HAXEON_UNIT_CACHE`) configure read-only warm-boot loading from disk caches.
 	 * `--no-server` keeps every analysis in this process, off the sessions `haxeon check` keeps (`editor.lsp.CheckSessions`).
 	 */
 	public static function run(arguments:Array<String>):Int {
 		ProcessMemory.languageServer();
-		var stdlib = "stdlib", buildCache:Null<String> = null, baseCache:Null<String> = null, checkSessions = true;
+		var stdlib = "stdlib", buildCache:Null<String> = null, unitCache:Null<String> = null, checkSessions = true;
 		for (argument in arguments)
 			if (StringTools.startsWith(argument, "--stdlib=") && argument.length > "--stdlib=".length)
 				stdlib = argument.substr("--stdlib=".length);
 			else if (StringTools.startsWith(argument, "--build-cache=") && argument.length > "--build-cache=".length)
 				buildCache = argument.substr("--build-cache=".length);
-			else if (StringTools.startsWith(argument, "--base-cache=") && argument.length > "--base-cache=".length)
-				baseCache = argument.substr("--base-cache=".length);
+			else if (StringTools.startsWith(argument, "--unit-cache=") && argument.length > "--unit-cache=".length)
+				unitCache = argument.substr("--unit-cache=".length);
 			else if (argument == "--no-server")
 				checkSessions = false;
 			else
@@ -33,7 +33,7 @@ class LspMain {
 		std.io.Stdio.setBinary();
 		// The editor's own compiler, and any cache it loads, is made only when a request no check session serves needs it.
 		var protocol = new LspProtocol(stdlib,
-			() -> new compiler.service.LanguageService(stdlib, null, true, buildCache, baseCache), checkSessions),
+			() -> new compiler.service.LanguageService(stdlib, null, true, buildCache, unitCache), checkSessions),
 			input = Sys.stdin(),
 			output = Sys.stdout(),
 			outputMutex = new sys.thread.Mutex(),

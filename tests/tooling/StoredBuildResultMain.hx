@@ -49,7 +49,6 @@ class StoredBuildResultMain {
 		expect(build(root, "main.hl").answered, "the build after the edit is answered");
 		expect(!build(root, "main.hl", ["--session=fresh"]).answered,
 			"a fresh-session build is not answered from the store");
-		testLayeredBaseStore(root);
 		testWithQueryStoreAutoDetection(root);
 		testStdlibStoreBuildSeeding(root);
 		testReleasePackageStdlibCache();
@@ -57,93 +56,35 @@ class StoredBuildResultMain {
 	}
 
 	/**
-	 * A new project seeded from a read-only `--base-cache` (ADR 0025 / ADR 0005) restores
-	 * unchanged shared/stdlib modules from the base cache, writes byte-identical output to a cold build, and saves a
-	 * self-contained project cache.
-	 */
-	static function testLayeredBaseStore(root:String):Void {
-		var appRoot = root + "/app";
-		FileSystem.createDirectory(appRoot);
-		File.saveContent(appRoot + "/App.hx",
-			"class App { public static function main():Int { var m = new Map<String, Int>(); m.set(\"k\", Lib.value()); return (m.get(\"k\") ?? 0) + 1; } }");
-		function runApp(output:String, extra:Array<String>):Array<String> {
-			var args = [
-				"--target=hl",
-				"--entry=App",
-				"--root=" + appRoot,
-				"--root=" + root,
-				"--root=stdlib",
-				"--verbosity=diagnostic",
-				"--output=" + appRoot + "/" + output
-			];
-			for (arg in extra)
-				args.push(arg);
-			args.push(appRoot + "/App.hx");
-			args.push(root + "/Lib.hx");
-			var request = CompilerArguments.parse(args), lines:Array<String> = [], session = new CompilerSession();
-			CompilerDriver.compileOnce(request, line -> lines.push(line), session, _ -> {});
-			session.saveOneShotQueryStore(request);
-			return lines;
-		}
-		runApp("cold.hl", ["--build-cache=off"]);
-		var coldBytes = File.getBytes(appRoot + "/cold.hl");
-		var layeredLines = runApp("layered.hl", [
-			"--base-cache=" + root + "/store",
-			"--build-cache=" + appRoot + "/app-store"
-		]);
-		var joined = layeredLines.join("\n");
-		expect(joined.indexOf("stored modules restored:") >= 0 && joined.indexOf("stored modules restored: 0 of") < 0,
-			"layered build restores shared/stdlib modules from --base-cache:\n" + joined);
-		expect(File.getBytes(appRoot + "/layered.hl").compare(coldBytes) == 0,
-			"layered build output is byte-identical to a cold build");
-		expect(Sys.command(Sys.getEnv("HAXEON_SDK") + "/bin/hl", [appRoot + "/layered.hl"]) == 3,
-			"layered build runs with expected exit code");
-		var selfContained = runApp("layered.hl", ["--build-cache=" + appRoot + "/app-store"]);
-		expect([for (line in selfContained) if (StringTools.endsWith(line, "(stored result)")) line].length > 0,
-			"project cache written after seeding from --base-cache is self-contained");
-	}
-
-	/**
-	 * `CompilerClient.withQueryStore` resolves the build cache and read-only base cache with precedence:
+	 * `CompilerClient.withQueryStore` resolves the build cache and unit cache with precedence:
 	 * - build cache: explicit `--build-cache=` > `HAXEON_BUILD_CACHE` > `HAXEON_QUERY_STORE` > `<buildRoot>/.haxeon/queries`
-	 * - base cache: explicit `--base-cache=` > `HAXEON_BASE_CACHE` > `HAXEON_QUERY_STORE_BASE` > `<home>/build-cache`
+	 * - unit cache: explicit `--unit-cache=` > `HAXEON_UNIT_CACHE` > `<buildRoot>/.haxeon/unit-cache`
 	 */
 	static function testWithQueryStoreAutoDetection(root:String):Void {
 		var buildRoot = Path.join([root, "client-build"]),
-			sdkWithCache = Path.join([root, "sdk-with-cache"]),
-			sdkBuildCache = Path.join([sdkWithCache, "build-cache"]),
-			sdkWithLegacyOnly = Path.join([root, "sdk-with-queries"]),
-			sdkLegacyQueries = Path.join([sdkWithLegacyOnly, "queries"]),
-			sdkWithoutCache = Path.join([root, "sdk-without-cache"]),
+			sdkDir = Path.join([root, "sdk-dir"]),
 			previousBuildCache = Sys.getEnv("HAXEON_BUILD_CACHE"),
 			previousQueryStore = Sys.getEnv("HAXEON_QUERY_STORE"),
-			previousBaseCache = Sys.getEnv("HAXEON_BASE_CACHE"),
-			previousQueryStoreBase = Sys.getEnv("HAXEON_QUERY_STORE_BASE");
-		FileSystem.createDirectory(sdkWithCache);
-		FileSystem.createDirectory(sdkBuildCache);
-		FileSystem.createDirectory(sdkWithLegacyOnly);
-		FileSystem.createDirectory(sdkLegacyQueries);
-		FileSystem.createDirectory(sdkWithoutCache);
+			previousUnitCache = Sys.getEnv("HAXEON_UNIT_CACHE");
+		FileSystem.createDirectory(sdkDir);
 		function cacheFlags(args:Array<String>):Array<String>
 			return [for (arg in args) if (StringTools.startsWith(arg, "--build-cache=")) arg];
-		function baseFlags(args:Array<String>):Array<String>
-			return [for (arg in args) if (StringTools.startsWith(arg, "--base-cache=")) arg];
+		function unitFlags(args:Array<String>):Array<String>
+			return [for (arg in args) if (StringTools.startsWith(arg, "--unit-cache=")) arg];
 		function clearEnv():Void {
 			Sys.putEnv("HAXEON_BUILD_CACHE", "");
 			Sys.putEnv("HAXEON_QUERY_STORE", "");
-			Sys.putEnv("HAXEON_BASE_CACHE", "");
-			Sys.putEnv("HAXEON_QUERY_STORE_BASE", "");
+			Sys.putEnv("HAXEON_UNIT_CACHE", "");
 		}
 		function restoreEnv():Void {
 			Sys.putEnv("HAXEON_BUILD_CACHE", previousBuildCache ?? "");
 			Sys.putEnv("HAXEON_QUERY_STORE", previousQueryStore ?? "");
-			Sys.putEnv("HAXEON_BASE_CACHE", previousBaseCache ?? "");
-			Sys.putEnv("HAXEON_QUERY_STORE_BASE", previousQueryStoreBase ?? "");
+			Sys.putEnv("HAXEON_UNIT_CACHE", previousUnitCache ?? "");
 		}
 		try {
 			clearEnv();
-			// Default build cache path + <home>/build-cache auto-detection.
-			var defaultResult = CompilerClient.withQueryStore(["--target=hl"], buildRoot, sdkWithCache);
+			// Default build cache path + unit cache path.
+			var defaultResult = CompilerClient.withQueryStore(["--target=hl"], buildRoot, sdkDir);
 			var defaultCache = cacheFlags(defaultResult);
 			expect(defaultCache.length == 1 && defaultCache[0] == "--build-cache=" + Path.join([
 				buildRoot,
@@ -151,84 +92,63 @@ class StoredBuildResultMain {
 				"queries"
 			]),
 				"defaults to <buildRoot>/.haxeon/queries: " + defaultCache.join(", "));
-			var autoDetected = baseFlags(defaultResult);
-			expect(autoDetected.length == 1 && autoDetected[0] == "--base-cache=" + sdkBuildCache,
-				"auto-detects <home>/build-cache: " + autoDetected.join(", "));
-
-			// Does not fall back to retired <home>/queries when <home>/build-cache is absent.
-			var legacyIgnored = baseFlags(CompilerClient.withQueryStore(["--target=hl"], buildRoot,
-				sdkWithLegacyOnly));
-			expect(legacyIgnored.length == 0,
-				"ignores retired <home>/queries when <home>/build-cache is absent: " + legacyIgnored.join(", "));
-
-			var missingSdk = baseFlags(CompilerClient.withQueryStore(["--target=hl"], buildRoot, sdkWithoutCache));
-			expect(missingSdk.length == 0,
-				"does not add --base-cache when <home>/build-cache does not exist: " + missingSdk.join(", "));
+			var defaultUnit = unitFlags(defaultResult);
+			expect(defaultUnit.length == 1 && defaultUnit[0] == "--unit-cache=" + Path.join([
+				buildRoot,
+				".haxeon",
+				"unit-cache"
+			]),
+				"defaults to <buildRoot>/.haxeon/unit-cache: " + defaultUnit.join(", "));
 
 			// Build cache env vars: HAXEON_BUILD_CACHE > HAXEON_QUERY_STORE.
 			Sys.putEnv("HAXEON_QUERY_STORE", "/legacy/env/cache");
-			var fromLegacyStoreEnv = cacheFlags(CompilerClient.withQueryStore(["--target=hl"], buildRoot,
-				sdkWithoutCache));
+			var fromLegacyStoreEnv = cacheFlags(CompilerClient.withQueryStore(["--target=hl"], buildRoot, sdkDir));
 			expect(fromLegacyStoreEnv.length == 1 && fromLegacyStoreEnv[0] == "--build-cache=/legacy/env/cache",
 				"HAXEON_QUERY_STORE sets build cache when HAXEON_BUILD_CACHE is unset: "
 				+ fromLegacyStoreEnv.join(", "));
 
 			Sys.putEnv("HAXEON_BUILD_CACHE", "/primary/env/cache");
-			var fromPrimaryStoreEnv = cacheFlags(CompilerClient.withQueryStore(["--target=hl"], buildRoot,
-				sdkWithoutCache));
+			var fromPrimaryStoreEnv = cacheFlags(CompilerClient.withQueryStore(["--target=hl"], buildRoot, sdkDir));
 			expect(fromPrimaryStoreEnv.length == 1 && fromPrimaryStoreEnv[0] == "--build-cache=/primary/env/cache",
 				"HAXEON_BUILD_CACHE takes precedence over HAXEON_QUERY_STORE: " + fromPrimaryStoreEnv.join(", "));
 
 			var explicitCache = cacheFlags(CompilerClient.withQueryStore([
 				"--target=hl",
 				"--build-cache=off"
-			], buildRoot, sdkWithoutCache));
+			], buildRoot, sdkDir));
 			expect(explicitCache.length == 1 && explicitCache[0] == "--build-cache=off",
 				"explicit --build-cache=off takes precedence over env: " + explicitCache.join(", "));
 
-			// Base cache env vars: HAXEON_BASE_CACHE > HAXEON_QUERY_STORE_BASE > SDK dir.
-			Sys.putEnv("HAXEON_QUERY_STORE_BASE", "/legacy/env/base");
-			var fromLegacyBaseEnv = baseFlags(CompilerClient.withQueryStore(["--target=hl"], buildRoot, sdkWithCache));
-			expect(fromLegacyBaseEnv.length == 1 && fromLegacyBaseEnv[0] == "--base-cache=/legacy/env/base",
-				"HAXEON_QUERY_STORE_BASE takes precedence over SDK dir: " + fromLegacyBaseEnv.join(", "));
+			// Unit cache env var and explicit flag.
+			Sys.putEnv("HAXEON_UNIT_CACHE", "/env/unit-cache");
+			var fromUnitEnv = unitFlags(CompilerClient.withQueryStore(["--target=hl"], buildRoot, sdkDir));
+			expect(fromUnitEnv.length == 1 && fromUnitEnv[0] == "--unit-cache=/env/unit-cache",
+				"HAXEON_UNIT_CACHE sets unit cache: " + fromUnitEnv.join(", "));
 
-			Sys.putEnv("HAXEON_BASE_CACHE", "/primary/env/base");
-			var fromPrimaryBaseEnv = baseFlags(CompilerClient.withQueryStore(["--target=hl"], buildRoot, sdkWithCache));
-			expect(fromPrimaryBaseEnv.length == 1 && fromPrimaryBaseEnv[0] == "--base-cache=/primary/env/base",
-				"HAXEON_BASE_CACHE takes precedence over HAXEON_QUERY_STORE_BASE and SDK dir: "
-				+ fromPrimaryBaseEnv.join(", "));
-
-			var explicitBase = baseFlags(CompilerClient.withQueryStore([
+			var explicitUnitOff = unitFlags(CompilerClient.withQueryStore([
 				"--target=hl",
-				"--base-cache=/explicit/base"
-			], buildRoot, sdkWithCache));
-			expect(explicitBase.length == 1 && explicitBase[0] == "--base-cache=/explicit/base",
-				"explicit --base-cache= takes precedence over env and SDK dir: " + explicitBase.join(", "));
+				"--unit-cache=off"
+			], buildRoot, sdkDir));
+			expect(explicitUnitOff.length == 1 && explicitUnitOff[0] == "--unit-cache=off",
+				"explicit --unit-cache=off takes precedence over env: " + explicitUnitOff.join(", "));
 
-			var explicitBaseOff = baseFlags(CompilerClient.withQueryStore([
-				"--target=hl",
-				"--base-cache=off"
-			], buildRoot, sdkWithCache));
-			expect(explicitBaseOff.length == 1 && explicitBaseOff[0] == "--base-cache=off",
-				"explicit --base-cache=off is preserved: " + explicitBaseOff.join(", "));
-
-			// CompilerArguments.parse accepts --build-cache and --base-cache, and rejects retired --query-store* flags.
+			// CompilerArguments.parse accepts --build-cache and --unit-cache, and rejects retired --base-cache / --query-store* flags.
 			var parsedPrimary = CompilerArguments.parse([
 				"--target=hl", "--entry=Main", "--root=" + root,
-				"--build-cache=" + root + "/c1", "--base-cache=" + root + "/b1",
+				"--build-cache=" + root + "/c1", "--unit-cache=" + root + "/u1",
 				root + "/Main.hx"
 			]);
-			expect(parsedPrimary.queryStore.match(ReadWrite(_)) && parsedPrimary.queryStoreBase == root + "/b1",
-				"CompilerArguments.parse accepts --build-cache and --base-cache");
+			expect(parsedPrimary.queryStore.match(ReadWrite(_)) && parsedPrimary.unitCache == root + "/u1",
+				"CompilerArguments.parse accepts --build-cache and --unit-cache");
 			var parsedPrimaryOff = CompilerArguments.parse([
 				"--target=hl", "--entry=Main", "--root=" + root,
-				"--build-cache=off", "--base-cache=off",
+				"--build-cache=off", "--unit-cache=off",
 				root + "/Main.hx"
 			]);
-			expect(parsedPrimaryOff.queryStore.match(Off) && parsedPrimaryOff.queryStoreBase == null,
-				"CompilerArguments.parse accepts --build-cache=off and --base-cache=off");
-			for (retired in ["--query-store=" + root + "/c2", "--query-store-read=" + root + "/c2",
-				"--query-store-base=" + root + "/b2"]) {
+			expect(parsedPrimaryOff.queryStore.match(Off) && parsedPrimaryOff.unitCache == null,
+				"CompilerArguments.parse accepts --build-cache=off and --unit-cache=off");
+			for (retired in ["--base-cache=" + root + "/b1", "--base-cache=off", "--query-store=" + root + "/c2",
+				"--query-store-read=" + root + "/c2", "--query-store-base=" + root + "/b2"]) {
 				var rejected = false;
 				try {
 					CompilerArguments.parse(["--target=hl", "--entry=Main", "--root=" + root, retired,
@@ -291,9 +211,8 @@ class StoredBuildResultMain {
 				var seedArgs = StdlibStoreBuild.seedCompileArguments(target, "release", seedDir, "stdlib", unitCache,
 					seedSource);
 				expect(seedArgs.indexOf("--build-cache=off") >= 0
-					&& seedArgs.indexOf("--base-cache=off") >= 0
 					&& seedArgs.indexOf("--unit-cache=" + unitCache) >= 0,
-					'seedCompileArguments for $target disables build/base cache and targets unit-cache: '
+					'seedCompileArguments for $target disables build cache and targets unit-cache: '
 					+ seedArgs.join(" "));
 				var seedRequest = CompilerArguments.parse(seedArgs);
 				var seedSession = new CompilerSession();
@@ -340,7 +259,6 @@ class StoredBuildResultMain {
 					seededOutput = Path.join([coldAppDir, 'seeded-$target$suffix']);
 				var coldLines = compileColdApp(target, coldOutput, [
 					"--build-cache=off",
-					"--base-cache=off",
 					"--unit-cache=off"
 				]);
 				var coldJoined = coldLines.join("\n");
@@ -349,7 +267,6 @@ class StoredBuildResultMain {
 					'cold $target build does not read any cache:\n' + coldJoined);
 				var seededLines = compileColdApp(target, seededOutput, [
 					"--build-cache=off",
-					"--base-cache=off",
 					"--unit-cache=" + unitCache
 				]);
 				var joined = seededLines.join("\n");

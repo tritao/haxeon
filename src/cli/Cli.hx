@@ -106,7 +106,6 @@ private typedef BuildOptions = {
 	 * to disable it; null keeps the default under the build directory so a restarted worker builds on prior work (ADR 0025).
 	 */
 	final buildCache:Null<String>;
-	final baseCache:Null<String>;
 
 	final gradleInputs:Null<String>;
 
@@ -1184,7 +1183,6 @@ class Cli {
 				defines: options.defines,
 				warnings: options.warnings,
 				buildCache: options.buildCache,
-				baseCache: options.baseCache,
 				compilerProfilePort: options.compilerProfilePort,
 				jobs: options.jobs,
 				planOnly: options.plan,
@@ -1335,7 +1333,6 @@ class Cli {
 								defines: options.defines,
 								warnings: options.warnings,
 								buildCache: options.buildCache,
-								baseCache: options.baseCache,
 								jobs: options.jobs,
 								selfHosted: options.selfHosted,
 								scope: change.compilerOnly ? Edit : app != null ? BuildScope.Module : Full,
@@ -1399,7 +1396,6 @@ class Cli {
 				defines: options.defines,
 				warnings: options.warnings,
 				buildCache: options.buildCache,
-				baseCache: options.baseCache,
 				compilerProfilePort: options.compilerProfilePort,
 				jobs: options.jobs,
 				planOnly: options.plan,
@@ -1454,7 +1450,6 @@ class Cli {
 			defines: options.defines,
 			warnings: options.warnings,
 			buildCache: options.buildCache,
-			baseCache: options.baseCache,
 			compilerProfilePort: options.compilerProfilePort,
 			jobs: options.jobs,
 			planOnly: options.plan,
@@ -1624,7 +1619,6 @@ class Cli {
 			defines: options.defines,
 			warnings: options.warnings,
 			buildCache: options.buildCache,
-			baseCache: options.baseCache,
 			jobs: options.jobs,
 			timings: options.timings,
 			resolutionMs: resolutionMs,
@@ -2048,7 +2042,7 @@ class Cli {
 		return resolvePath(value, Sys.getCwd());
 	}
 
-	/** A `--build-cache` or `--base-cache` value: `"off"`, `"on"` (for default build cache), or a directory path. */
+	/** A `--build-cache` value: `"off"`, `"on"` (for default build cache), or a directory path. */
 	static function parseCacheOption(option:String, value:String, allowOn:Bool):Null<String> {
 		if (value.length == 0)
 			throw new UsageError('Option "$option" requires a directory or "off"');
@@ -2082,7 +2076,6 @@ class Cli {
 			compilerOnly = false,
 			noInline = false,
 			buildCache:Null<String> = null,
-			baseCache:Null<String> = null,
 			gradleInputs:Null<String> = null,
 			standardLibrary = false,
 			projectGiven = false,
@@ -2129,12 +2122,6 @@ class Cli {
 				if (index >= arguments.length)
 					throw new UsageError('Option "$argument" requires a value');
 				buildCache = parseCacheOption(argument, arguments[index++], true);
-			} else if (StringTools.startsWith(argument, "--base-cache="))
-				baseCache = parseCacheOption("--base-cache", argument.substr("--base-cache=".length), false);
-			else if (argument == "--base-cache") {
-				if (index >= arguments.length)
-					throw new UsageError('Option "$argument" requires a value');
-				baseCache = parseCacheOption(argument, arguments[index++], false);
 			}
 				else if (argument == "--standard-library")
 				standardLibrary = true;
@@ -2312,7 +2299,6 @@ class Cli {
 			compilerOnly: compilerOnly,
 			noInline: noInline,
 			buildCache: buildCache,
-			baseCache: baseCache,
 			gradleInputs: gradleInputs,
 			standardLibrary: standardLibrary,
 			watch: watch,
@@ -2366,7 +2352,6 @@ class Cli {
 			compilerOnly: false,
 			noInline: false,
 			buildCache: null,
-			baseCache: null,
 			gradleInputs: null,
 			standardLibrary: false,
 			watch: false,

@@ -15,7 +15,7 @@ class CompilerArguments {
 	static final VALUED = [
 		"--output", "--api-json", "--api-source", "--target", "--build-mode", "--entry", "--ir-output",
 		"--inputs-output", "--baseline",
-		"--baseline-output", "--build-cache", "--base-cache", "--unit-cache", "--compile-unit",
+		"--baseline-output", "--build-cache", "--unit-cache", "--compile-unit",
 		"--root", "--sources-file", "--package-root", "--dependency-root", "--ffi-header", "--ffi-library",
 		"--ffi-interface",
 		"--ffi-projection", "--define", "--dump-function", "--session", "--verbosity", "--diagnostic-format", "--color",
@@ -36,7 +36,6 @@ class CompilerArguments {
 			baseline:Null<String> = null,
 			baselineOutput:Null<String> = null,
 			queryStore:QueryStoreMode = Off,
-			queryStoreBase:Null<String> = null,
 			unitCache:Null<String> = null,
 			compileUnit:Null<String> = null,
 			unitStamp:Null<String> = null,
@@ -103,9 +102,6 @@ class CompilerArguments {
 			else if (StringTools.startsWith(argument, "--build-cache=")) {
 				var directory = value(argument, "--build-cache=");
 				queryStore = directory == "off" ? Off : ReadWrite(directory);
-			} else if (StringTools.startsWith(argument, "--base-cache=")) {
-				var base = value(argument, "--base-cache=");
-				queryStoreBase = base == "off" ? null : base;
 			} else if (StringTools.startsWith(argument, "--unit-cache=")) {
 				var dir = value(argument, "--unit-cache=");
 				unitCache = dir == "off" ? null : dir;
@@ -276,7 +272,7 @@ class CompilerArguments {
 			optionFlags.push(compiler.CompileOptions.KEEP_IR);
 		// A query store is the session kept on disk, and it is written from a session that read whole declarations: one kept in
 		// memory. So a store keeps the session even where the compile would let it go (a one-shot compile).
-		if (!queryStore.match(Off) || queryStoreBase != null || unitCache != null)
+		if (!queryStore.match(Off) || unitCache != null)
 			while (optionFlags.remove(compiler.CompileOptions.NO_KEEP_SESSION)) {}
 		var options = compiler.CompileOptions.fromArguments(optionFlags);
 		return {
@@ -292,7 +288,6 @@ class CompilerArguments {
 			baseline: baseline,
 			baselineOutput: baselineOutput,
 			queryStore: queryStore,
-			queryStoreBase: queryStoreBase,
 			unitCache: unitCache,
 			compileUnit: compileUnit,
 			unitStamp: unitStamp,

@@ -25,7 +25,6 @@ typedef LoweringOptions = {
 	final ?extraDefines:Array<String>;
 	final ?warnings:Array<compiler.WarningRule>;
 	final ?buildCache:String;
-	final ?baseCache:String;
 	final ?unitCache:String;
 	final ?compilerProfilePort:Int;
 	final ?selfHosted:Bool;
@@ -66,7 +65,6 @@ class LoweringContext {
 
 	/** Build cache directory or `"off"` (`CompilerClient.withQueryStore`); null uses the default under the build directory. */
 	public final buildCache:Null<String>;
-	public final baseCache:Null<String>;
 
 	/** Compilation unit cache directory or `"off"` (`CompilerClient.withQueryStore`); null uses the default under the build directory. */
 	public final unitCache:Null<String>;
@@ -138,7 +136,6 @@ class LoweringContext {
 		this.extraDefines = given.extraDefines == null ? [] : given.extraDefines.copy();
 		this.warnings = given.warnings == null ? [] : given.warnings.copy();
 		this.buildCache = given.buildCache;
-		this.baseCache = given.baseCache;
 		this.unitCache = given.unitCache;
 		this.compilerProfilePort = given.compilerProfilePort;
 		this.selfHosted = given.selfHosted == true;

@@ -11,8 +11,8 @@ import sys.io.File;
 
 /**
  * Verifies that `LanguageService` warm-boots read-only from a disk build cache (`<project>/.haxeon/queries`,
- * `--build-cache` / `HAXEON_BUILD_CACHE`) or base cache (`--base-cache` / `HAXEON_BASE_CACHE`), reuses stored modules
- * (typing significantly fewer functions than a cold `LanguageService`), never writes or locks the store directory,
+ * `--build-cache` / `HAXEON_BUILD_CACHE`) or compilation unit cache (`--unit-cache` / `HAXEON_UNIT_CACHE`), reuses stored
+ * modules (typing significantly fewer functions than a cold `LanguageService`), never writes or locks the store directory,
  * and produces identical diagnostics, hover, go-to-definition, document symbols, references, and incremental edits.
  */
 class LanguageServiceBuildCacheMain {
@@ -26,6 +26,7 @@ class LanguageServiceBuildCacheMain {
 		var srcDir = Path.join([root, "src"]);
 		FileSystem.createDirectory(srcDir);
 		var stores = Path.join([root, ".haxeon", "queries"]);
+		var unitCache = Path.join([root, ".haxeon", "unit-cache"]);
 		var stdlib = FileSystem.fullPath("stdlib");
 
 		var mathSource = [
@@ -72,13 +73,14 @@ class LanguageServiceBuildCacheMain {
 				"--root=" + srcDir,
 				"--output=" + Path.join([root, "app.hl"]),
 				"--build-cache=" + stores,
-				"--base-cache=off",
+				"--unit-cache=" + unitCache,
 				mathPath,
 				helperPath,
 				mainPath
 			]);
 			CompilerDriver.compile(request, _ -> {}, session);
 			expect(session.saveQueryStore(request), "initial build should save query store");
+			session.saveUnitCache(request);
 			var storeDirs = QueryStoreFiles.stores(stores);
 			expect(storeDirs.length == 1, "expected 1 store directory in " + stores);
 			var storeDir = storeDirs[0];
@@ -99,7 +101,7 @@ class LanguageServiceBuildCacheMain {
 			cold.configure("test-project", "test-scope", defines, null, "", null, null, null, null, null, null,
 				[stores]);
 			expect(!cold.storeLoaded,
-				"cold LanguageService with --build-cache=off --base-cache=off must not load store");
+				"cold LanguageService with --build-cache=off --unit-cache=off must not load store");
 			var coldResult = cold.analyze("Main");
 			var coldTyped = coldResult.frontendTypedFunctions ?? 0;
 			expect(coldTyped > 5, "cold LanguageService should type stdlib + project functions, got " + coldTyped);
@@ -220,14 +222,14 @@ class LanguageServiceBuildCacheMain {
 			expect(extraHover != null && extraHover.indexOf("Int") >= 0,
 				"hover on edited local extra should report Int, got " + extraHover);
 
-			// 5. Base-cache fallback when project build cache is disabled (--build-cache=off --base-cache=<dir>).
-			var baseWarm = new LanguageService(stdlib, null, true, "off", stores);
-			loadSources(baseWarm);
-			baseWarm.configure("test-project", "test-scope", defines);
-			expect(baseWarm.storeLoaded, "LanguageService should fall back to --base-cache when --build-cache=off");
-			var baseResult = baseWarm.analyze("Main");
-			expect((baseResult.frontendTypedFunctions ?? 0) < coldTyped,
-				"base-cache warm LanguageService should type fewer functions than cold");
+			// 5. Unit-cache fallback when project build cache is disabled (--build-cache=off --unit-cache=<dir>).
+			var unitWarm = new LanguageService(stdlib, null, true, "off", unitCache);
+			loadSources(unitWarm);
+			unitWarm.configure("test-project", "test-scope", defines);
+			expect(unitWarm.storeLoaded, "LanguageService should fall back to --unit-cache when --build-cache=off");
+			var unitResult = unitWarm.analyze("Main");
+			expect((unitResult.frontendTypedFunctions ?? 0) < coldTyped,
+				"unit-cache warm LanguageService should type fewer functions than cold");
 
 			// 6. Fast single-file body-only edit accuracy, fallback, and latency on a multi-module workspace.
 			verifyFastBodyEdits(stdlib, defines);

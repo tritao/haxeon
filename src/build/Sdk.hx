@@ -103,10 +103,6 @@ class Sdk {
 	public static function includeDirectory(home:String):String
 		return Path.join([home, "include"]);
 
-	/** The SDK's optional prebuilt read-only base build cache (`build-cache/`). */
-	public static function buildCache(home:String):String
-		return Path.join([home, "build-cache"]);
-
 	/** The SDK's optional prebuilt read-only compilation unit cache (`unit-cache/`, built by `haxeon dev build-stdlib-cache`). */
 	public static function unitCache(home:String):String
 		return Path.join([home, "unit-cache"]);

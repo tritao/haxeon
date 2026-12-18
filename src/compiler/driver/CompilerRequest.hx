@@ -115,12 +115,6 @@ typedef CompilerRequest = {
 	final queryStore:QueryStoreMode;
 
 	/**
-	 * Optional read-only base query store (e.g. a shared stdlib or CI cache, ADR 0025 / ADR 0005): seeded when `queryStore`
-	 * has no segments yet, never written or discarded.
-	 */
-	final ?queryStoreBase:String;
-
-	/**
 	 * Optional content-addressed compilation unit cache directory (`--unit-cache=`, ADR 0005 Migration Step 2):
 	 * caches compiled stdlib/package unit artifacts (`.hxcu`) across cold sessions.
 	 */

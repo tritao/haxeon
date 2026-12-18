@@ -161,7 +161,6 @@ class StdlibStoreBuild {
 			"--stdlib=" + stdlib,
 			"--session=fresh",
 			"--build-cache=off",
-			"--base-cache=off",
 			"--unit-cache=" + unitCacheDir,
 			"--output=" + seedOutputPath(workDir, target, buildMode),
 			seedSource

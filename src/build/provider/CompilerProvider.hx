@@ -181,8 +181,6 @@ class CompilerProvider {
 		// compiler runs without a worker, and predates the mode.
 		if (context.buildCache != null && !context.selfHosted)
 			arguments.push("--build-cache=" + context.buildCache);
-		if (context.baseCache != null && !context.selfHosted)
-			arguments.push("--base-cache=" + context.baseCache);
 		if (context.unitCache != null && !context.selfHosted)
 			arguments.push("--unit-cache=" + context.unitCache);
 		if (unitInputs != null && !context.selfHosted)
