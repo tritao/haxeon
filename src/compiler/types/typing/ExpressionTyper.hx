@@ -3679,6 +3679,7 @@ class ExpressionTyper {
 	function compareTypedId(leftId:TypedExprId, rightId:TypedExprId, operation:Int, span:SourceSpan, reversed:Bool,
 			?scope:Scope):TypedExprId {
 		if (operation == 2) {
+			rejectEqualsOfItself(leftId, rightId, span);
 			var test = constructorComparisonId(leftId, rightId, span, scope);
 			if (test != TypedExprId.NONE)
 				return test;
@@ -3688,6 +3689,25 @@ class ExpressionTyper {
 		}
 		var resultId = compareOperandsId(leftId, rightId, operation, span, reversed);
 		return operation == 2 ? enumValueComparisonId(resultId) : resultId;
+	}
+
+	/** `==` on a struct calls its `equals`, so `this == other` inside that `equals` would call it again without end. */
+	function rejectEqualsOfItself(leftId:TypedExprId, rightId:TypedExprId, span:SourceSpan):Void {
+		var b = bodyTyper.activeBuilder,
+			receiverId = isReceiverId(leftId) ? leftId : isReceiverId(rightId) ? rightId : TypedExprId.NONE;
+		if (receiverId == TypedExprId.NONE
+			|| !StringTools.endsWith(session.currentContext.sourceFunctionName, ".equals"))
+			return;
+		var type = b.exprTypeAt(receiverId);
+		if (session.relations.isStruct(type) && usesOperatorEquality(type))
+			throw new CompileError(new Diagnostic(DiagnosticCode.LOGIC_OR_COMPARISON,
+				'`==` on ${SemanticSignature.display(type)} calls its equals, so comparing `this` with `==` inside it never returns: compare the fields',
+				span));
+	}
+
+	function isReceiverId(id:TypedExprId):Bool {
+		var b = bodyTyper.activeBuilder;
+		return b.exprKindAt(id) == KLocal && b.localAt(b.exprArg0At(id)) == TypedLocal.RECEIVER;
 	}
 
 	function enumValueComparisonId(comparisonId:TypedExprId):TypedExprId {
