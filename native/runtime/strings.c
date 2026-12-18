@@ -717,8 +717,9 @@ static int hx_string_find( vstring *value, vstring *needle, int start ) {
 			const vbyte *match = memchr(text + start, search[0], (size_t)(text_bytes - start));
 			return match == NULL ? -1 : (int)(match - text);
 		}
+		vbyte first = search[0];
 		for( int i = start; i <= text_bytes - search_bytes; i++ )
-			if( memcmp(text + i, search, (size_t)search_bytes) == 0 ) return i;
+			if( text[i] == first && memcmp(text + i, search, (size_t)search_bytes) == 0 ) return i;
 		return -1;
 	}
 	int half = 0;
@@ -906,8 +907,10 @@ static int hx_string_rfind( vstring *value, vstring *needle, int start ) {
 	int text_bytes = value->byte_length, search_bytes = needle->byte_length;
 	if( text_bytes == text_utf16 ) {
 		if( search_bytes != search_utf16 ) return -1;
+		/* Most positions differ in their first byte, which costs less to see than a call does. */
+		vbyte first = search[0];
 		for( int index = start; index >= 0; index-- )
-			if( memcmp(text + index, search, (size_t)search_bytes) == 0 ) return index;
+			if( text[index] == first && memcmp(text + index, search, (size_t)search_bytes) == 0 ) return index;
 		return -1;
 	}
 	/* Walk forward up to `start` UTF-16 units and remember the latest match. */
