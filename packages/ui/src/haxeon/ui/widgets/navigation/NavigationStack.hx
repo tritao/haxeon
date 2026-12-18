@@ -82,7 +82,7 @@ struct NavigationStack implements Stateful<NavigationStackState> implements Equa
 		// while idle. While a push/pop slide is in flight, skip rebuilding both screens when the stack's own
 		// configuration did not change; style bindings move the sliding layer in place.
 		if (controller.transitionKind == 0) return false;
-		return controller == other.controller
+		return controller == other.controller && styleId == other.styleId
 			&& swipeBackEnabled == other.swipeBackEnabled
 			&& (onBack == null) == (other.onBack == null)
 			&& haxeon.Diff.mask(style, other.style) == 0;
