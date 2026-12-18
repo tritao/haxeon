@@ -23,6 +23,18 @@ typedef GeneratedFfiInputs = {
 	final projectionManifest:Null<String>;
 }
 
+/** What one package's manifest says about its own modules, as compiler rules (`CompilerInputs.packageRules`). */
+typedef PackageRules = {
+	/** Its null-safety mode on its own paths, then the rules it lists. */
+	final nullSafety:Array<NullSafetyRule>;
+
+	/** Its warning levels on its own paths, for a local package (a path or a workspace member). */
+	final localWarnings:Array<compiler.WarningRule>;
+
+	/** Every warning silenced on its own paths, for a fetched package. */
+	final fetchedWarnings:Array<compiler.WarningRule>;
+}
+
 /**
  * What a resolved project gives the compiler, worked out in one place for every consumer: the build renders it as compiler
  * arguments (`build.provider.CompilerProvider`, for every target, Android's included) and the language server configures its
@@ -147,27 +159,17 @@ class CompilerInputs {
 					packageRoots.push({packageName: resolvedPackage.name, path: sourceRoot});
 				else
 					unscopedRoots.push(sourceRoot);
-			var paths = ownPaths(resolvedPackage, unscopedRoots.length < resolvedPackage.sourceRoots.length,
-				unscopedRoots),
-				mode = resolvedPackage.manifest.nullSafety;
-			if (mode != NullSafetyMode.Strict)
-				for (path in paths)
-					nullSafety.push(new NullSafetyRule(path, mode));
+			var rules = packageRules(resolvedPackage, unscopedRoots.length < resolvedPackage.sourceRoots.length,
+				unscopedRoots);
+			for (rule in rules.nullSafety)
+				nullSafety.push(rule);
+			for (rule in rules.localWarnings)
+				localWarnings.push(rule);
+			for (rule in rules.fetchedWarnings)
+				fetchedWarnings.push(rule);
 			if (resolvedPackage.manifest.closureParameters == ClosureParameters.Escaping)
 				for (sourceRoot in resolvedPackage.sourceRoots)
 					escapingClosures.push(sourceRoot);
-			switch resolvedPackage.source {
-				case Path(_), Workspace(_):
-					for (path in paths)
-						for (rule in resolvedPackage.manifest.warnings)
-							localWarnings.push(new compiler.WarningRule(rule.name, rule.level, path));
-				case Git(_, _), Registry(_, _, _), Haxelib(_, _):
-					for (path in paths)
-						fetchedWarnings.push(new compiler.WarningRule(compiler.WarningRule.ALL,
-							compiler.WarningRule.WarningLevel.Off, path));
-			}
-			for (rule in resolvedPackage.manifest.nullSafetyRules)
-				nullSafety.push(rule);
 			for (source in resolvedPackage.sources)
 				sources.push(source);
 			for (projection in resolvedPackage.ffiProjections)
@@ -198,6 +200,36 @@ class CompilerInputs {
 					new compiler.SourcePackages.SourcePackage(resolvedPackage.name, resolvedPackage.root,
 					resolvedPackage.manifest.friends)
 			], escapingClosures);
+	}
+
+	/**
+	 * What `resolvedPackage`'s manifest says about its own modules (`ownPaths`, with `scoped` and `unscopedRoots`) as
+	 * compiler rules: a whole program's compile and a package's compilation unit both state them, so a package's setting
+	 * holds however it is compiled. Strict, the default, needs no rule.
+	 */
+	public static function packageRules(resolvedPackage:ResolvedPackage, scoped:Bool,
+			unscopedRoots:Array<String>):PackageRules {
+		var paths = ownPaths(resolvedPackage, scoped, unscopedRoots),
+			mode = resolvedPackage.manifest.nullSafety,
+			nullSafety:Array<NullSafetyRule> = [],
+			localWarnings:Array<compiler.WarningRule> = [],
+			fetchedWarnings:Array<compiler.WarningRule> = [];
+		if (mode != NullSafetyMode.Strict)
+			for (path in paths)
+				nullSafety.push(new NullSafetyRule(path, mode));
+		for (rule in resolvedPackage.manifest.nullSafetyRules)
+			nullSafety.push(rule);
+		switch resolvedPackage.source {
+			case Path(_), Workspace(_):
+				for (path in paths)
+					for (rule in resolvedPackage.manifest.warnings)
+						localWarnings.push(new compiler.WarningRule(rule.name, rule.level, path));
+			case Git(_, _), Registry(_, _, _), Haxelib(_, _):
+				for (path in paths)
+					fetchedWarnings.push(new compiler.WarningRule(compiler.WarningRule.ALL,
+						compiler.WarningRule.WarningLevel.Off, path));
+		}
+		return {nullSafety: nullSafety, localWarnings: localWarnings, fetchedWarnings: fetchedWarnings};
 	}
 
 	/**

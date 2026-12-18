@@ -29,6 +29,7 @@ class NullSafetySettingMain {
 		testManifest();
 		testCompilerInputs();
 		testListedSources();
+		testUnits();
 		testHaxeMacro();
 		Sys.println("PASS: null-safety settings are read, derived per package, and passed to the compiler");
 	}
@@ -126,6 +127,50 @@ class NullSafetySettingMain {
 			configuration.scopeId, configuration.defines.copy(), configuration.ffi,
 			configuration.ffiIdentity, configuration.nullSafety.copy());
 		expect(service.compiler.options.nullSafety.length == 3, "the language service's compiler takes them");
+		FileTree.remove(root);
+	}
+
+	/**
+	 * A dependency compiles as a unit of its own, and its manifest's settings hold there as in a whole program's compile: a
+	 * kit set to "warn" is not compiled strict when a program builds it.
+	 */
+	static function testUnits():Void {
+		var root = temporaryDirectory("null-safety-units"),
+			app = Path.join([root, "app"]),
+			lib = Path.join([root, "lib"]);
+		write(app, "haxeon.json",
+			'{"version":1,"package":{"name":"app"},"entry":"Main","sourceRoots":["src"],"dependencies":{"lib":{"path":"../lib"}}}');
+		write(app, "src/Main.hx", "\n");
+		write(lib, "haxeon.json", '{"version":1,"package":{"name":"lib"},"sourceRoots":["src","examples"],'
+			+ '"unscopedSourceRoots":["examples"],"nullSafety":"warn","warnings":{"unused-local":"off"}}');
+		write(lib, "src/Value.hx", "\n");
+		write(lib, "examples/Example.hx", "\n");
+		var project = ProjectDiscovery.discover(Path.join([app, "haxeon.json"])),
+			environment = new BuildEnvironment(project.root, Path.join([project.root, "build"])),
+			layout = new TargetLayout(environment),
+			plan:ExecutionPlan = PlanLowerer.lower(BuildPlanner.project(project, BuildIntent.Build, environment.target,
+				NativeArtifactDemand.Shared),
+				new LoweringContext(environment, {
+					project: project,
+					output: layout.hashLinkModulePath("main"),
+					compilerHome: build.Sdk.current(),
+					selfHosted: false
+				})),
+			unit:Null<Array<String>> = null;
+		for (action in plan.actions)
+			if (StringTools.startsWith(action.id.value, "compile-unit:lib:"))
+				switch action.action {
+					case Compiler(_, arguments, _, _, _):
+						unit = arguments;
+					default:
+				}
+		var arguments = Needed.present(unit, "lib's unit compile");
+		function flags(prefix:String):String
+			return [for (argument in arguments) if (StringTools.startsWith(argument, prefix)) argument].join(" ");
+		expect(flags("--null-safety=") == "--null-safety=warn:lib --null-safety=warn:Example",
+			"the unit passes its package's null-safety rules: " + flags("--null-safety="));
+		expect(flags("--warning=") == "--warning=unused-local=off:lib --warning=unused-local=off:Example",
+			"the unit passes its package's warning levels: " + flags("--warning="));
 		FileTree.remove(root);
 	}
 

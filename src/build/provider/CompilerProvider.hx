@@ -294,7 +294,7 @@ class CompilerProvider {
 	 * `--compile-unit=<pkg> --unit-cache=<dir>` (ADR 0005 Migration Step 4).
 	 *
 	 * The action's command line and outputs depend only on `resolvedPackage`, its transitive dependency
-	 * packages, the target/build-mode, and `context.extraDefines` — never on whichever root project
+	 * packages, the target/build-mode, `context.extraDefines` and `context.warnings` — never on whichever root project
 	 * requested it — so `WorkspaceBuild.lower` (`ActionMerge.combine`) deduplicates shared library
 	 * unit compilations across workspace members.
 	 */
@@ -334,13 +334,25 @@ class CompilerProvider {
 			for (friend in srcPkg.friends)
 				arguments.push(CompileOptions.PACKAGE_FRIEND + srcPkg.name + "=" + friend);
 		}
+		var localWarnings:Array<compiler.WarningRule> = [], fetchedWarnings:Array<compiler.WarningRule> = [];
 		for (pkg in unitPackages) {
+			var unscopedRoots:Array<String> = [];
 			for (sourceRoot in pkg.sourceRoots) {
 				arguments.push("--root=" + sourceRoot);
 				arguments.push("--dependency-root=" + sourceRoot);
 				if (pkg.manifest.scopeSourceRoots && pkg.unscopedSourceRoots.indexOf(sourceRoot) < 0)
 					arguments.push('--package-root=${pkg.name}=$sourceRoot');
+				else
+					unscopedRoots.push(sourceRoot);
 			}
+			// Each package's settings hold in the unit as in a whole program's compile.
+			var rules = CompilerInputs.packageRules(pkg, unscopedRoots.length < pkg.sourceRoots.length, unscopedRoots);
+			for (rule in rules.nullSafety)
+				arguments.push(CompileOptions.NULL_SAFETY + rule.argument());
+			for (rule in rules.localWarnings)
+				localWarnings.push(rule);
+			for (rule in rules.fetchedWarnings)
+				fetchedWarnings.push(rule);
 			for (projection in pkg.ffiProjections) {
 				arguments.push("--ffi-projection=" + projection);
 				inputs.push(projection);
@@ -369,9 +381,10 @@ class CompilerProvider {
 			if (pkg.manifest.closureParameters == ClosureParameters.Escaping)
 				for (sourceRoot in pkg.sourceRoots)
 					arguments.push(CompileOptions.ESCAPING_CLOSURES + sourceRoot);
-			for (rule in pkg.manifest.nullSafetyRules)
-				arguments.push(CompileOptions.NULL_SAFETY + rule.argument());
 		}
+		// As `CompilerInputs.warnings` orders them: the packages' levels, the command line's, then the fetched silence.
+		for (rule in localWarnings.concat(context.warnings).concat(fetchedWarnings))
+			arguments.push(CompileOptions.WARNING + rule.argument());
 		sourcePaths.sort(Reflect.compare);
 		arguments.push("--sources-file=" + sourceManifest);
 		var defines:Array<String> = [];
