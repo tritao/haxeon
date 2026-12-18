@@ -1388,7 +1388,7 @@ class StatementTyper {
 			switch iterType {
 				case TArray(elem) if (!hasMapKey):
 					session.nullSafety.checkIterableId(builder, iterId);
-					LoopFlow.enterColumnar(session, scope, body, bodyStartSrc, bodyCountSrc, AstExprId.NONE, null,
+					LoopFlow.enterColumnar(session, scope, body, bodyStartSrc, bodyCountSrc, AstExprId.NONE, [name],
 						span);
 					var loopScope = new Scope(scope),
 						keyBinding = loopScope.define(name, elem, keySpan);
@@ -1403,7 +1403,7 @@ class StatementTyper {
 					return builder.emitForInId(keyBinding.local, null, iterId, bodyStart, bodyCount, span);
 				case TIterator(elem) if (builder.exprKindAt(iterId) == KRange):
 					session.nullSafety.checkIterableId(builder, iterId);
-					LoopFlow.enterColumnar(session, scope, body, bodyStartSrc, bodyCountSrc, AstExprId.NONE, null,
+					LoopFlow.enterColumnar(session, scope, body, bodyStartSrc, bodyCountSrc, AstExprId.NONE, [name],
 						span);
 					var loopScope = new Scope(scope),
 						keyBinding = loopScope.define(name, elem, keySpan);
