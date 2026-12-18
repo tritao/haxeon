@@ -10,6 +10,7 @@ import compiler.ir.IrDeclarationEquality;
 import compiler.ir.IrFunction;
 import compiler.ir.IrOpcode;
 import compiler.ir.IrPassScratch;
+import compiler.ir.IrTypeIds;
 import compiler.ir.IrTypeTools;
 import compiler.ir.IrValueId;
 import compiler.ir.analysis.IrReachability;
@@ -21,24 +22,40 @@ import compiler.ir.reuse.IrStageMemos;
 import compiler.ir.reuse.IrStageMemos.IrStepKey;
 import haxe.ds.ReadOnlyArray;
 
-/** Body-local facts only. Row numbers are valid for this exact frozen body. */
+/**
+ * What a function's body gives the folds, kept in place of the body: a session keeps these past the build, and a body held from
+ * here could not be let go while its function still stood.
+ */
 class IrNullFoldFacts {
-	public final body:IrBody;
-	var walk:Null<IrEdges>;
+	/** The function these were read from (`IrFunction.version`), whose body was frozen when a session kept them. */
+	public final version:Int;
+
+	/** The edges a walk follows, read with the rest for a session; null for a compile that walks the bodies themselves. */
+	final walk:Null<IrEdges>;
+
 	@:processWide("shared immutable empty symbol list sentinel, never mutated")
 	static final NO_SYMBOLS:Array<SymbolId> = [];
 	@:processWide("shared immutable empty read list sentinel, never mutated")
 	static final NO_READS:Array<Int> = [];
 
+	/** The integers of a read in `reads`: the symbol read, the type of the receiver (`GLOBAL` for a global), the type it gives. */
+	public static inline final READ_STRIDE = 3;
+
+	public static inline final GLOBAL = -1;
+
 	public final globals:ReadOnlyArray<SymbolId>;
 	public final fields:ReadOnlyArray<SymbolId>;
+
+	/** The distinct reads of a global, or of a field through an object of a class, which some answers may fold (`READ_STRIDE`). */
 	public final reads:ReadOnlyArray<Int>;
+
 	public final opaque:Bool;
 
 	/** The collector owns the mutable lists. Only completed summaries share empty lists. */
-	public function new(body:IrBody, globals:Array<SymbolId>, fields:Array<SymbolId>,
+	public function new(version:Int, walk:Null<IrEdges>, globals:Array<SymbolId>, fields:Array<SymbolId>,
 			reads:Array<Int>, opaque:Bool) {
-		this.body = body;
+		this.version = version;
+		this.walk = walk;
 		this.globals = globals.length == 0 ? NO_SYMBOLS : globals;
 		this.fields = fields.length == 0 ? NO_SYMBOLS : fields;
 		this.reads = reads.length == 0 ? NO_READS : reads;
@@ -62,11 +79,18 @@ class IrNullFoldFacts {
 	public static function sameWrites(a:IrNullFoldFacts, b:IrNullFoldFacts):Bool
 		return a == b || a.opaque == b.opaque && sameSymbols(a.globals, b.globals) && sameSymbols(a.fields, b.fields);
 
-	/** A walk outside a session reads the body itself. */
+	/** The class a receiver of `type` is an object of, or null when it is no object of a class. */
+	public static function classOf(type:IrType):Null<String>
+		return switch IrTypeTools.valueType(type) {
+			case Obj(owner): owner.name();
+			default: null;
+		};
+
+	/** The edges a session's walk follows. */
 	public function edges():IrEdges {
 		var result = walk;
 		if (result == null)
-			walk = result = IrEdges.ofDispatch(body);
+			throw new InternalError("The folds' facts of a compile without a session hold no edges");
 		return result;
 	}
 }
@@ -153,24 +177,33 @@ class IrNullFoldAnswers {
 			return IrWholeProgramNullFold.FOLD_NONE;
 		var id = body.symbol(row).symbolId();
 		if (op == IrOpcode.GlobalGet)
+			return kindOfRead(id, null, body.valueType(out));
+		var receiver = body.operand(row, 0),
+			owner = receiver.exists() ? IrNullFoldFacts.classOf(body.valueType(receiver)) : null;
+		return owner == null ? IrWholeProgramNullFold.FOLD_NONE : kindOfRead(id, owner, body.valueType(out));
+	}
+
+	/** What a read of the global `id`, or of the field `id` through a receiver of class `owner`, folds to when it gives a `type`. */
+	function kindOfRead(id:SymbolId, owner:Null<String>, type:IrType):Int {
+		if (owner == null)
 			return knownGlobals.exists(id) && !writtenGlobals.exists(id)
-				? foldableKind(body.valueType(out)) : IrWholeProgramNullFold.FOLD_NONE;
-		if (writtenFields.exists(id))
-			return IrWholeProgramNullFold.FOLD_NONE;
-		var receiver = body.operand(row, 0);
-		if (!receiver.exists())
-			return IrWholeProgramNullFold.FOLD_NONE;
-		return switch IrTypeTools.valueType(body.valueType(receiver)) {
-			case Obj(ownerSym) if (!excludedObjects.exists(ownerSym.name())): foldableKind(body.valueType(out));
-			default: IrWholeProgramNullFold.FOLD_NONE;
-		};
+				? foldableKind(type) : IrWholeProgramNullFold.FOLD_NONE;
+		return opaque || writtenFields.exists(id) || excludedObjects.exists(owner)
+			? IrWholeProgramNullFold.FOLD_NONE : foldableKind(type);
 	}
 
 	/** Whether a read of the function with these facts folds. */
 	public function folds(facts:IrNullFoldFacts):Bool {
-		for (row in facts.reads)
-			if (kindOf(facts.body, row) != IrWholeProgramNullFold.FOLD_NONE)
+		var reads = facts.reads, at = 0;
+		while (at < reads.length) {
+			var receiver = reads[at + 1],
+				owner = receiver == IrNullFoldFacts.GLOBAL ? null : IrNullFoldFacts.classOf(IrTypeIds.type(receiver));
+			if ((owner != null || receiver == IrNullFoldFacts.GLOBAL)
+				&& kindOfRead(compiler.core.Symbol.SymbolId.fromInt(reads[at]), owner,
+				IrTypeIds.type(reads[at + 2])) != IrWholeProgramNullFold.FOLD_NONE)
 				return true;
+			at += IrNullFoldFacts.READ_STRIDE;
+		}
 		return false;
 	}
 }
@@ -219,15 +252,17 @@ class IrNullFoldSession {
 		memos.nullFoldCache.set(current);
 	}
 
+	/** The facts of `fn`: the ones kept of that very function, which leave its body unread, else read from its body. */
 	public function facts(fn:IrFunction):IrNullFoldFacts {
-		var key = fn.symbol.symbolId(), body = fn.encodedBody();
-		var found = current.facts.get(key);
-		if (found != null && found.body == body)
+		var key = fn.symbol.symbolId(), found = current.facts.get(key);
+		if (found != null && found.version == fn.version)
 			return found;
 		var old = previous == null ? null : previous.facts.get(key);
-		var result = old != null && old.body == body ? old : IrWholeProgramNullFold.collect(body);
+		// Only the facts of a frozen body are kept, so the function they name has the body they were read from.
+		var kept = old != null && old.version == fn.version;
+		var result = old != null && kept ? old : IrWholeProgramNullFold.collect(fn, true);
 		// The first round's input: a later round gives the functions it folded, which that round keeps itself.
-		if (found == null && body.frozen)
+		if (found == null && (kept || fn.body.frozen))
 			current.facts.set(key, result);
 		return result;
 	}
@@ -346,7 +381,7 @@ class IrWholeProgramNullFold {
 				facts.push(last.facts[index]);
 				continue;
 			}
-			var read = session == null ? collect(fn.encodedBody()) : session.facts(fn);
+			var read = session == null ? collect(fn, false) : session.facts(fn);
 			facts.push(read);
 			if (last != null) {
 				changed.push(index);
@@ -414,7 +449,7 @@ class IrWholeProgramNullFold {
 	/** `--check-reuse`: the round folds what one that takes nothing from last build folds, to the same functions. */
 	static function check(round:IrNullFoldRound, knownGlobals:SymbolMap<Bool>, excludedObjects:Map<String, Bool>,
 			scratch:IrPassScratch):Void {
-		var facts = [for (fn in round.functions) collect(fn.encodedBody())],
+		var facts = [for (fn in round.functions) collect(fn, false)],
 			fresh = new IrNullFoldRound(round.functions, facts,
 				new IrNullFoldAnswers(knownGlobals, excludedObjects, facts));
 		for (place in 0...facts.length)
@@ -483,9 +518,12 @@ class IrWholeProgramNullFold {
 		return builder.finish(fn.name, fn.result, fn.kind);
 	}
 
-	public static function collect(body:IrBody):IrNullFoldFacts {
-		var globals:Array<SymbolId> = [], fields:Array<SymbolId> = [];
+	/** What the body of `fn` gives the folds, `walked` with the edges a session's walk follows. */
+	public static function collect(fn:IrFunction, walked:Bool):IrNullFoldFacts {
+		var body = fn.encodedBody(), globals:Array<SymbolId> = [], fields:Array<SymbolId> = [];
 		var reads:Array<Int> = [], opaque = false;
+		// By symbol, where the first read of it is noted: a body reads the same few globals and fields over and over.
+		var firsts:Null<SymbolMap<Int>> = null;
 		var constZeros = body.mayContain(IrOpcode.GlobalSet) || body.mayContain(IrOpcode.FieldSet)
 			? collectConstZeroValues(body) : [];
 		for (b in 0...body.blockCount()) {
@@ -493,7 +531,30 @@ class IrWholeProgramNullFold {
 			while (row >= 0) {
 				switch body.opcode(row) {
 					case IrOpcode.GlobalGet | IrOpcode.FieldGet:
-						reads.push(row);
+						var out = body.output(row), receiver = IrNullFoldFacts.GLOBAL, folds = out.exists();
+						if (folds && body.opcode(row) == IrOpcode.FieldGet) {
+							var object = body.operand(row, 0);
+							// A read through no object of a class never folds.
+							folds = object.exists() && IrNullFoldFacts.classOf(body.valueType(object)) != null;
+							if (folds)
+								receiver = body.valueTypeId(object);
+						}
+						if (folds) {
+							var symbol = body.symbol(row).symbolId(), type = body.valueTypeId(out);
+							if (firsts == null)
+								firsts = new SymbolMap<Int>();
+							var at = firsts.get(symbol) ?? reads.length;
+							if (at == reads.length)
+								firsts.set(symbol, at);
+							while (at < reads.length && (reads[at] != symbol.toInt() || reads[at + 1] != receiver
+								|| reads[at + 2] != type))
+								at += IrNullFoldFacts.READ_STRIDE;
+							if (at == reads.length) {
+								reads.push(symbol.toInt());
+								reads.push(receiver);
+								reads.push(type);
+							}
+						}
 					case IrOpcode.GlobalSet:
 						var val:Int = body.operand(row, 0);
 						if (val < 0 || val >= constZeros.length || !constZeros[val])
@@ -512,7 +573,8 @@ class IrWholeProgramNullFold {
 				row = body.nextRow(row);
 			}
 		}
-		return new IrNullFoldFacts(body, globals, fields, reads, opaque);
+		return new IrNullFoldFacts(fn.version, walked ? IrEdges.ofDispatch(body) : null, globals, fields, reads,
+			opaque);
 	}
 
 	static function collectConstZeroValues(body:IrBody):Array<Bool> {
