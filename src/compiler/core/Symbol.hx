@@ -102,7 +102,7 @@ class SymbolTable {
 		if (name.length == 0)
 			return SymbolId.NONE;
 		var shard = shardOf(name);
-		shard.lock.acquire();
+		shard.hold();
 		var existing = shard.byName.get(name);
 		if (existing != null) {
 			shard.lock.release();
@@ -142,7 +142,7 @@ class SymbolTable {
 		if (name.length == 0)
 			return SymbolId.NONE;
 		var shard = shardOf(name);
-		shard.lock.acquire();
+		shard.hold();
 		var existing = shard.byName.get(name);
 		shard.lock.release();
 		return existing != null ? SymbolId.fromInt(existing) : SymbolId.NONE;
@@ -182,6 +182,14 @@ private class SymbolShard {
 	public final byName:Map<String, Int> = [];
 
 	public function new() {}
+
+	/**
+	 * Takes `lock`. A lookup holds it for one map read and the shards keep the workers apart, so it is nearly always free: taking it
+	 * without waiting first skips what a wait tells the collector before and after.
+	 */
+	public inline function hold():Void
+		if (!lock.tryAcquire())
+			lock.acquire();
 }
 
 /**
