@@ -29,6 +29,21 @@ private class SelectionItems implements TreeViewModel {
 	public function buildItem(key:String):View return new Text(key);
 }
 
+/** Twenty collapsed groups of five leaves each, whose leaves are below the fold until a group opens. */
+private class NestedItems implements TreeViewModel {
+	public function new() {}
+	public function rootCount():Int return 20;
+	public function rootRange(start:Int, count:Int):Array<TreeRootMetadata>
+		return [for (i in start...(start + count)) new TreeRootMetadata("group-" + i, false)];
+	public function childCount(key:String):Int return StringTools.startsWith(key, "group-") && key.indexOf("/") < 0 ? 5 : 0;
+	public function childKeyAt(key:String, index:Int):String return key + "/leaf-" + index;
+	public function initiallyExpanded(key:String):Bool return false;
+	public function estimatedExtent():Float return 24.0;
+	public function extentIsUniform():Bool return true;
+	public function extentAt(key:String):Float return 24.0;
+	public function buildItem(key:String):View return new Text(key);
+}
+
 /** Shift and Control clicks build a multi-selection only when the tree opts in. */
 class TreeSelectionTests {
 	static function check(value:Bool, message:String):Void if (!value) throw message;
@@ -151,6 +166,25 @@ class TreeSelectionTests {
 			"Controlled input did not update its owner");
 		check(controlled.verifyRetention(frame) == null, "Controlled input differs from a fresh tree");
 		controlled.dispose();
+
+		// A selection given with its path opens the ancestors and scrolls the item into view, without telling the owner.
+		var followed = new UiContext(null, fonts);
+		followed.diagnose(Verified.everyFrame());
+		followed.buildContext.environment.reducedMotion = true;
+		var path = ["group-15", "group-15/leaf-3"], expansions = 0;
+		var followedBuild = function():View return new TreeView(new NestedItems(), style,
+			onExpandedChanged: (_, _) -> expansions++, selectedPath: path);
+		var shown = followed.submit(followedBuild(), frame);
+		shown = followed.submit(followedBuild(), frame);
+		check(selectedRows(shown) == "group-15/leaf-3", "A given path did not select its item: " + selectedRows(shown));
+		var leafY = rowY(shown, "group-15/leaf-3");
+		check(leafY > 0 && leafY < 320, "A given path did not scroll its item into view: " + leafY);
+		check(expansions == 0, "Opening a given path's ancestors notified the owner");
+		path = ["group-2", "group-2/leaf-0"];
+		shown = followed.submit(followedBuild(), frame);
+		shown = followed.submit(followedBuild(), frame);
+		check(selectedRows(shown) == "group-2/leaf-0", "A new path did not move the selection: " + selectedRows(shown));
+		followed.dispose();
 		ui.dispose();
 		fonts.dispose();
 		runtime.dispose();

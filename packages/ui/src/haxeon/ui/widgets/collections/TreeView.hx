@@ -75,6 +75,13 @@ struct TreeView implements Stateful<TreeViewState> implements Equatable {
 	 */
 	public final selectedKey:Null<String>;
 
+	/**
+	 * The item the caller selects, after its ancestors, root first, in place of `selectedKey`: when the caller gives a
+	 * different path the tree expands the ancestors, selects the item and scrolls it into view, as an editor's tree follows
+	 * a selection made elsewhere. The user's selection lasts until then.
+	 */
+	public final selectedPath:Null<Array<String>>;
+
 	/** The items expanded when the tree's controller starts, besides those the model expands. */
 	public final expandedKeys:Null<Array<String>>;
 
@@ -183,11 +190,17 @@ struct TreeView implements Stateful<TreeViewState> implements Equatable {
 			guidesOnInteraction:Bool = false,
 			compactLeafIndent:Bool = false,
 			multiSelect:Bool = false,
-			?treeController:TreeController) {
+			?treeController:TreeController,
+			?selectedPath:Array<String>) {
 		if (model == null || viewportHeight <= 0.0 || !finite(viewportHeight)
 			|| (selectedKey != null
 			&& selectedKey.isEmpty()))
 			throw new Exception("TreeView requires a model and a valid viewport height");
+		if (selectedPath != null && (selectedKey != null || selectedPath.length == 0))
+			throw new Exception("TreeView takes a non-empty selectedPath in place of selectedKey");
+		if (selectedPath != null) for (pathKey in selectedPath) if (pathKey == null || pathKey.isEmpty())
+			throw new Exception("TreeView selected path keys must be non-empty");
+		this.selectedPath = selectedPath == null ? null : selectedPath.copy();
 		this.model = model;
 		this.viewportStyle = viewportStyle ?? defaultViewportStyle(viewportHeight);
 		this.controller = controller;
@@ -229,6 +242,7 @@ struct TreeView implements Stateful<TreeViewState> implements Equatable {
 	public function equals(other:TreeView):Bool {
 		return model == other.model && controller == other.controller
 			&& treeController == other.treeController && selectedKey == other.selectedKey
+			&& sameKeys(selectedPath, other.selectedPath)
 			&& sameKeys(expandedKeys, other.expandedKeys) && onSelectionChanged == other.onSelectionChanged
 			&& onStateReady == other.onStateReady && onItemActivated == other.onItemActivated
 			&& onActivate == other.onActivate && onItemClicked == other.onItemClicked
@@ -244,7 +258,7 @@ struct TreeView implements Stateful<TreeViewState> implements Equatable {
 			&& haxeon.Diff.mask(viewportStyle, other.viewportStyle) == 0;
 	}
 
-	static function sameKeys(a:Null<Array<String>>, b:Null<Array<String>>):Bool {
+	internal static function sameKeys(a:Null<Array<String>>, b:Null<Array<String>>):Bool {
 		if (a == null || b == null) return a == b;
 		if (a.length != b.length) return false;
 		for (index in 0...a.length) if (a[index] != b[index]) return false;
@@ -267,7 +281,9 @@ struct TreeView implements Stateful<TreeViewState> implements Equatable {
 			|| guideVisibility.hasFocus(context));
 		guideVisibility.configure(!guidesOnInteraction || activeGuides,
 			!guidesOnInteraction || context.environment.reducedMotion, guidesOnInteraction ? 0.65 : 1.0);
-		tree.prepare(context, selectedKey, expandedKeys);
+		tree.prepare(context, selectedKey, selectedPath, expandedKeys);
+		// A path given anew reveals its item once the build has made its row: the scroll is not written during the build.
+		if (tree.revealing()) context.afterBuild(() -> if (tree.revealGiven()) context.requestBuildFeedbackBeforeLayout());
 		// The window is a scope of its own, the one part that reads the offset: a scroll runs it alone.
 		var viewport = new ScrollView(new VirtualWindow(new TreeRows(tree), tree.generation), viewportStyle,
 			ScrollAxis.Vertical, scroll);
@@ -367,6 +383,8 @@ class TreeController {
 	var selected:Null<String> = null;
 	/** The selection the tree's caller last gave, which only a different one replaces. */
 	var given:Null<String> = null;
+	var givenPath:Null<Array<String>> = null;
+	var pendingReveal:Null<String> = null;
 	var givenSeen:Bool = false;
 	/** Whether the caller's expanded keys were taken, once, when the controller started. */
 	var seeded:Bool = false;
@@ -470,7 +488,8 @@ class TreeController {
 	 * Brings the controller up to the build: takes the caller's selection where it differs from the last one given and
 	 * its expanded keys once, then indexes the branches the expansion shows.
 	 */
-	internal function prepare(context:BuildContext, givenKey:Null<String>, givenExpanded:Null<Array<String>>):Void {
+	internal function prepare(context:BuildContext, givenKey:Null<String>, path:Null<Array<String>>,
+			givenExpanded:Null<Array<String>>):Void {
 		revision.value;
 		if (!seeded) {
 			seeded = true;
@@ -479,6 +498,18 @@ class TreeController {
 				expansionRevision++;
 			}
 		}
+		if (path != null) {
+			givenKey = path[path.length - 1];
+			if (!givenSeen || !TreeView.sameKeys(path, givenPath)) {
+				givenPath = path;
+				// The ancestors open as the model's own expansion does, without a request or notification: they are given.
+				for (index in 0...path.length - 1) expandedKeys.set(path[index], true);
+				if (path.length > 1) expansionRevision++;
+				pendingReveal = givenKey;
+				givenSeen = false;
+			}
+		} else
+			givenPath = null;
 		if (!givenSeen || givenKey != given) {
 			givenSeen = true;
 			given = givenKey;
@@ -495,6 +526,19 @@ class TreeController {
 		itemIds = new Map();
 		requiredMount().drag.rows.clear();
 		generation++;
+	}
+
+	/** Whether a given path's item waits to be scrolled into view (`revealGiven`). */
+	internal function revealing():Bool
+		return pendingReveal != null;
+
+	/** Scrolls the given path's item into view when it has a row, reporting whether it asked the scroll to move. */
+	internal function revealGiven():Bool {
+		var key = pendingReveal;
+		pendingReveal = null;
+		if (key == null || indexOfKey(key) == null) return false;
+		scrollIntoView(key);
+		return true;
 	}
 
 	/** Runs `ready` on this controller; returns whether it moved the selection, expansion or offset. */
