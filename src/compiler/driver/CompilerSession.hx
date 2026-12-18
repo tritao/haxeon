@@ -841,7 +841,8 @@ class CompilerSession {
 			entry: request.entry,
 			roots: request.roots,
 			packageRoots: request.packageRoots,
-			dependencyRoots: request.dependencyRoots
+			dependencyRoots: request.dependencyRoots,
+			checkRoots: request.checkRoots
 		});
 
 	/** Keeps `result`, the build of `request`, for the query store to answer the same build with (`storedBuild`). */

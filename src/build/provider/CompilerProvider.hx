@@ -132,6 +132,11 @@ class CompilerProvider {
 			arguments.push('--package-root=${root.packageName}=${root.path}');
 		for (root in compilerInputs.dependencyRoots)
 			arguments.push("--dependency-root=" + root);
+		// A build compiles these packages whole, each as its own unit: a check types them whole too, reporting what the build would.
+		if (context.checkOnly && !describe)
+			for (unitPackage in build.BuildPlanner.unitPackages(project))
+				for (root in unitPackage.sourceRoots)
+					arguments.push("--check-root=" + root);
 		for (projection in compilerInputs.ffiProjections)
 			arguments.push("--ffi-projection=" + projection);
 		for (interfacePath in compilerInputs.ffiInterfaces)

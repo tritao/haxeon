@@ -151,17 +151,8 @@ class BuildPlanner {
 		// wired according to their package dependency DAG and FFI interface dependencies.
 		var unitArtifacts:Array<ArtifactId> = [];
 		if (kind != Diagnostics) {
-			var unitIds = new Map<String, ArtifactId>(), withProject = new Map<String, Bool>();
-			for (resolvedPackage in project.packages.packages) {
-				if (resolvedPackage.name == project.rootPackage.name || resolvedPackage.sources.length == 0)
-					continue;
-				// Shader modules are generated for the whole project, into its build directory: a package with shaders, and
-				// one that reads such a package, compile with the project, which has them.
-				if (ShaderInputs.packageRoots(resolvedPackage).length > 0
-					|| Lambda.exists(resolvedPackage.dependencies, name -> withProject.exists(name))) {
-					withProject.set(resolvedPackage.name, true);
-					continue;
-				}
+			var unitIds = new Map<String, ArtifactId>();
+			for (resolvedPackage in unitPackages(project)) {
 				var unitDeps:Array<ArtifactId> = [];
 				for (depName in resolvedPackage.dependencies) {
 					var depUnit = unitIds.get(depName);
@@ -187,6 +178,27 @@ class BuildPlanner {
 			return new BuildPlan([executable], artifacts);
 		}
 		return new BuildPlan([moduleId], artifacts);
+	}
+
+	/**
+	 * The dependency packages a build compiles each as a compilation unit of its own, every module of it, in topological order. A
+	 * package with shaders, and one that reads such a package, compile with the project instead: shader modules are generated for
+	 * the whole project, into its build directory. A check types the same packages whole (`--check-package`), so it reports what
+	 * the build would.
+	 */
+	public static function unitPackages(resolved:ResolvedProject):Array<project.ResolvedPackage> {
+		var units:Array<project.ResolvedPackage> = [], withProject = new Map<String, Bool>();
+		for (resolvedPackage in resolved.packages.packages) {
+			if (resolvedPackage.name == resolved.rootPackage.name || resolvedPackage.sources.length == 0)
+				continue;
+			if (ShaderInputs.packageRoots(resolvedPackage).length > 0
+				|| Lambda.exists(resolvedPackage.dependencies, name -> withProject.exists(name))) {
+				withProject.set(resolvedPackage.name, true);
+				continue;
+			}
+			units.push(resolvedPackage);
+		}
+		return units;
 	}
 
 	static function relativePath(root:String, path:String):String {

@@ -48,6 +48,20 @@ function main() {
 	write(work, "src/Main.hx", "function main():Int return 0;\n");
 	log = Path.join([work, "check.log"]);
 	expectStatus(haxeon(["check"], work, log), 0, log, "a check of a correct program");
+	// A build compiles a dependency package whole, as its own unit, so a check types it whole too: an error in a module the entry
+	// never reaches fails both.
+	var dependent = Path.join([work, "dependent"]), library = Path.join([work, "library"]);
+	write(library, "haxeon.json", '{"version": 1, "package": {"name": "library"}, "sourceRoots": ["src"]}\n');
+	write(library, "src/library/Unused.hx", "package library;\n\nfunction broken():Int return \"text\";\n");
+	write(dependent, "haxeon.json", '{"version": 1, "package": {"name": "dependent"}, "entry": "Main", "sourceRoots": ["src"], '
+		+ '"target": "host", "dependencies": {"library": {"path": "../library"}}}\n');
+	write(dependent, "src/Main.hx", "function main():Int return 0;\n");
+	for (command in ["check", "build"]) {
+		log = Path.join([work, 'dependency-$command.log']);
+		expectStatus(haxeon([command], dependent, log), 1, log, 'a $command of a dependency with an unreached error');
+		if (File.getContent(log).indexOf("library/Unused.hx:3:") < 0)
+			Script.fail('FAIL: the $command did not report the unreached module\'s error; its log:\n${File.getContent(log)}');
+	}
 	log = Path.join([work, "check-options.log"]);
 	expectStatus(haxeon(["check", "--watch"], work, log), 2, log, "a check with a build-only option");
 
