@@ -265,11 +265,14 @@ class NullSafetyMain {
 		compiler.update("Main.hx", source);
 		try {
 			var result = compiler.compile("Main");
-			// Haxe's probes keep locals they never read; only null safety's findings are compared.
+			// Haxe's probes keep locals they never read (W1005), and the standard library throws strings, which its lint
+			// reports (W1010); neither is null safety's finding, the only kind compared.
 			return {
 				failed: false,
-				diagnostics: [for (warning in compiler.warnings(result.moduleNames)) if (warning.code != "W1005")
-					warning]
+				diagnostics: [
+					for (warning in compiler.warnings(result.moduleNames))
+						if (warning.code != "W1005" && warning.code != "W1010") warning
+				]
 			};
 		} catch (error:CompileError) {
 			return {failed: true, diagnostics: error.diagnostics};
