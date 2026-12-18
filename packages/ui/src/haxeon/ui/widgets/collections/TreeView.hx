@@ -336,7 +336,7 @@ class TreeViewState implements Disposable {
 		var previous = attached;
 		if (previous != null && previous != tree) previous.detach(this);
 		attached = tree;
-		tree.attach(this, view, scroll);
+		tree.attach(this, view, scroll, context);
 		return tree;
 	}
 
@@ -369,6 +369,8 @@ class TreeController {
 	/** Whether the caller's expanded keys were taken, once, when the controller started. */
 	var seeded:Bool = false;
 	var mount:Null<TreeViewState> = null;
+	var attachedStore:Null<haxeon.ui.core.StateStore> = null;
+	var attachedFrame:Int = -1;
 	var described:Null<TreeView> = null;
 	var scrolled:Null<ScrollController> = null;
 	/** Rows selected besides `selected`, which stays the focused row of a multi-selection. */
@@ -433,10 +435,12 @@ class TreeController {
 	/** Tells the tree's body, outside a build, that the selection or expansion changed. */
 	function changed():Void revision.value++;
 
-	internal function attach(mount:TreeViewState, view:TreeView, scroll:ScrollController):Void {
+	internal function attach(mount:TreeViewState, view:TreeView, scroll:ScrollController, context:BuildContext):Void {
 		var current = this.mount;
-		if (current != null
-			&& current != mount) throw new Exception("A TreeController serves one mounted tree at a time");
+		var store = context.stateStore;
+		var frame = store.frameGeneration;
+		if (current != null && current != mount && attachedStore == store && attachedFrame == frame)
+			throw new Exception("A TreeController serves one mounted tree at a time");
 		var previous = described;
 		if (previous != null && previous.model != view.model) {
 			// Another model's items: the branch index is built again for it.
@@ -444,6 +448,8 @@ class TreeController {
 			itemIds = new Map();
 		}
 		this.mount = mount;
+		attachedStore = store;
+		attachedFrame = frame;
 		described = view;
 		scrolled = scroll;
 	}
@@ -451,6 +457,8 @@ class TreeController {
 	internal function detach(mount:TreeViewState):Void {
 		if (this.mount != mount) return;
 		this.mount = null;
+		attachedStore = null;
+		attachedFrame = -1;
 		described = null;
 		scrolled = null;
 		itemIds = new Map();
