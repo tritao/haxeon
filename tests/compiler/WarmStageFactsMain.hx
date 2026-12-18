@@ -19,6 +19,9 @@ import compiler.query.QueryDatabase;
  * Three edits change what such a fact describes along with the reader's IR or its lowering: a callee's arity (a call fills a new
  * optional argument), an enum tag that escapes to Dynamic (a release build then gives the enum a boxed descriptor, so the type
  * the lowering of its readers shares with Int parts from it), and a field's never-null status (which lowering reads).
+ *
+ * An edit of a class whose objects an unchanged reader makes (a field more, on the class or its base, a class that becomes a
+ * value, a method more) gives the bytes of a fresh build too (`objectEdit`): a field's slot follows the fields of its bases.
  */
 class WarmStageFactsMain {
 	static final calcSource =
@@ -43,6 +46,26 @@ class WarmStageFactsMain {
 		+ "static function pick(c:Color):Int return switch c { case Red: 1; case Green: 2; case Blue: 3; case _: 0; } "
 		+ "static function same(c:Color):Color return c; "
 		+ "static function size(cell:Cell):Int return cell.item.length; }";
+
+	static final baseSource = "class Base { public var tag:Int = 7; public function new() {} }";
+	static final boxSource =
+		"class Box extends Base { public var v:Int; public function new(v:Int) { super(); this.v = v; } public function get():Int return v; }";
+	static final partSource = "class Part { public var n:Int; public function new(n:Int) this.n = n; }";
+	static final holderSource =
+		"class Holder { public var part:Part; public function new(part:Part) this.part = part; }";
+	static final objectMainSource = "class Main { static function main():Int return boxed(3) + held(4); "
+		+ "static function boxed(x:Int):Int { var box = new Box(x); return box.get() + box.tag; } "
+		+ "static function held(x:Int):Int { var holder = new Holder(new Part(x)); return holder.part.n; } }";
+
+	/** A program whose `Main` makes objects the cleanup after inlining takes apart, so it reads their classes. */
+	static function objectSources():Map<String, String>
+		return [
+			"Base.hx" => baseSource,
+			"Box.hx" => boxSource,
+			"Part.hx" => partSource,
+			"Holder.hx" => holderSource,
+			"Main.hx" => objectMainSource
+		];
 
 	static function initialSources():Map<String, String>
 		return [
@@ -139,6 +162,17 @@ class WarmStageFactsMain {
 		edit(failures, "after another module stores null into a field a reader reads",
 			files -> files.set("Clear.hx",
 			StringTools.replace(clearSource, "return 0;", "{ cell.item = null; return 0; }")));
+		objectEdit(failures, "after a class a reader makes gains a field",
+			files -> files.set("Box.hx",
+			StringTools.replace(boxSource, "public var v:Int;", "public var v:Int; public var w:Int = 1;")));
+		objectEdit(failures, "after the base of a class a reader makes gains a field",
+			files -> files.set("Base.hx", StringTools.replace(baseSource, "public var tag:Int = 7;",
+			"public var tag:Int = 7; public var more:Int = 2;")));
+		objectEdit(failures, "after the class of a field a reader reads becomes a value",
+			files -> files.set("Part.hx", StringTools.replace(partSource, "class Part", "struct Part")));
+		objectEdit(failures, "after a class a reader calls gains a method",
+			files -> files.set("Box.hx", StringTools.replace(boxSource, "public function get():Int return v;",
+			"public function get():Int return v; public function twice():Int return v * 2;")));
 		for (release in [false, true])
 			try {
 				toggleTypeTest(release);
@@ -180,20 +214,34 @@ class WarmStageFactsMain {
 		}
 	}
 
-	/** An edit built warm in development and in release mode (which alone closes enum tags), each as it is and checking its reuse. */
-	static function edit(failures:Array<String>, label:String, change:Map<String, String>->Void):Void {
+	static function edit(failures:Array<String>, label:String, change:Map<String, String>->Void):Void
+		editOf(failures, label, initialSources, false, change);
+
+	/** An edit of a class, with inlining on: the stages after it then read the classes of the objects `Main` makes. */
+	static function objectEdit(failures:Array<String>, label:String, change:Map<String, String>->Void):Void
+		editOf(failures, label, objectSources, true, change);
+
+	/**
+	 * An edit of `sources` that leaves `Main` as it is, built warm in development and in release mode (which alone closes enum
+	 * tags), each as it is and checking its reuse, against a fresh build.
+	 */
+	static function editOf(failures:Array<String>, label:String, sources:() -> Map<String, String>, inlining:Bool,
+			change:Map<String, String>->Void):Void {
 		for (release in [false, true])
 			for (check in [false, true])
 				try {
-					var files = initialSources(), compiler = newCompiler(files, release, check);
+					var files = sources(),
+						reader = files.get("Main.hx"),
+						compiler = newCompiler(files, release, check, inlining);
 					compiler.compile("Main");
 					change(files);
-					if (files.get("Main.hx") != mainSource)
+					if (files.get("Main.hx") != reader)
 						throw "the edit changes the reader";
 					for (path => text in files)
 						compiler.update(path, text);
 					compiler.addSourceRoot("stdlib");
-					var warm = compiler.compile("Main"), fresh = newCompiler(files, release, false).compile("Main");
+					var warm = compiler.compile("Main"),
+						fresh = newCompiler(files, release, false, inlining).compile("Main");
 					if (StringTools.startsWith(warm.metrics.reuse, "ir"))
 						throw 'the build reused "${warm.metrics.reuse}" after an edit';
 					var warmBytes = warm.artifact.hashLink().hashLinkBytes().flatten(),
@@ -206,13 +254,15 @@ class WarmStageFactsMain {
 				}
 	}
 
-	/** Inlining is off, so no callee's body is copied into `Main`: what `Main` reads of its callees goes through the stages' facts. */
-	static function newCompiler(files:Map<String, String>, release:Bool, check:Bool):Compiler {
+	/**
+	 * With inlining off no callee's body is copied into `Main`: what `Main` reads of its callees goes through the stages' facts.
+	 */
+	static function newCompiler(files:Map<String, String>, release:Bool, check:Bool, inlining = false):Compiler {
 		var compiler = new Compiler("stdlib");
 		compiler.livePatching = false;
 		compiler.developmentMetadata = !release;
 		compiler.options = new CompileOptions({
-			inlining: false,
+			inlining: inlining,
 			checkReuse: check,
 			nullSafety: [new NullSafetyRule("", Off)]
 		});

@@ -54,25 +54,34 @@ class HlRequestAnswers {
 	}
 
 	/**
-	 * Asks again what the build these continue answered of the objects `objects`, which were defined again or are gone, and of the
-	 * static fields `fields` and the functions `names`, which one of the two builds lacks. Returns whether each request has another
-	 * answer, by its number, or null when none has.
+	 * Asks again every request about the objects `objects`, which were defined again or are gone, and about the static fields
+	 * `fields` and the functions `names`, which one of the two builds lacks. Returns, by its number, whether each request may have
+	 * another answer than in the build these continue, or null when none may.
+	 *
+	 * A request that build never answered here counts as one that may: the function that made it while it was lowered recorded the
+	 * answer itself (`HlLoweredFunction.answers`), which only relocating it again compares with this build's.
 	 */
 	public function refresh(objects:Array<String>, fields:Array<String>, names:Array<String>):Null<Array<Bool>> {
 		var found:Null<Array<Bool>> = null;
 		function again(key:Int):Void {
-			if (key < 0 || key >= answered.length || !answered[key])
+			if (key < 0)
 				return;
-			var before = values[key], now = ask(keys.request(key));
-			if (now == before)
+			var known = key < answered.length && answered[key], now = ask(keys.request(key));
+			if (known && now == values[key])
 				return;
+			if (key >= answered.length) {
+				answered.resize(keys.count);
+				values.resize(keys.count);
+			}
+			answered[key] = true;
 			values[key] = now;
 			var marks = found;
 			if (marks == null) {
 				marks = [];
-				marks.resize(answered.length);
 				found = marks;
 			}
+			if (key >= marks.length)
+				marks.resize(keys.count);
 			marks[key] = true;
 		}
 		for (name in objects)
