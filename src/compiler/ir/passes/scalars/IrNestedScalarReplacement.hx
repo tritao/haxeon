@@ -116,7 +116,10 @@ class IrNestedScalarReplacement {
 				row = body.nextRow(row);
 			}
 		}
-		if (!tryReplace(pass, root, typeName, home, allocation, hasHandlers, false, false)
+		// A value with value fields that is not replaced is a heap object on HashLink, so its phis pay for themselves.
+		var descriptor = objects.get(typeName),
+			forcePhis = descriptor != null && IrScalarReplacement.hasValueField(descriptor, objects);
+		if (!tryReplace(pass, root, typeName, home, allocation, hasHandlers, forcePhis, false)
 			|| body.definingRow(root) >= 0) {
 			body.rollback();
 			return false;
