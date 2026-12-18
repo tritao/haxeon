@@ -1,33 +1,36 @@
 {
 	"about": "scripts/perf-guard.py: the compiler, built in release mode from the checkout, compiling the frozen input (its sources at input_revision, the same for every checkout, with the checkout's standard library). Measured on Linux x86-64; scripts/perf-guard.py --update writes the metrics that improved beyond their tolerance, --raise=METRIC=REASON one that is higher on purpose with its reason (raise_reason), in the commit that moves it, and move input_revision only with a re-baseline. Tolerances are fractions of the value (tolerance) or counts (tolerance_abs).",
-	"input_revision": "810a13ef9a3b776ea360395a462b6f13bb7bc4d3",
+	"input_revision": "2150c644cba7617bf1b010b0400c48e832bb817e",
 	"metrics": {
 		"allocated_bytes": {
-			"value": 2254334352,
+			"value": 3688437528,
 			"tolerance": 0.02,
-			"why": "Deterministic for a given source tree; the slack absorbs ordinary code growth between deliberate updates."
+			"why": "Deterministic for a given source tree; the slack absorbs ordinary code growth between deliberate updates.",
+			"raise_reason": "frozen inputs moved to 2150c644cba7: universal strict null safety and the unit cache: the old frozen inputs no longer type-check"
 		},
 		"collections": {
-			"value": 10,
+			"value": 17,
 			"tolerance_abs": 1,
 			"why": "Phase-end collections (CompileOptions.phaseCollections) plus the byte trigger as a safety net; one extra collection can come from crossing a trigger boundary.",
-			"raise_reason": "A phase end compacts with a second collection (PhaseCollections), which takes a fifth off the self-compile's peak"
+			"raise_reason": "frozen inputs moved to 2150c644cba7: universal strict null safety and the unit cache: the old frozen inputs no longer type-check"
 		},
 		"live_bytes_tables": {
-			"value": 114504499,
-			"tolerance": 0.03,
-			"why": "Live data at the end of the phase, from a heap census there: deterministic to a fraction of a megabyte for a given source tree; the slack absorbs ordinary code growth."
-		},
-		"live_bytes_ir": {
-			"value": 139984896,
-			"tolerance": 0.03,
-			"why": "Live data at the end of the phase, from a heap census there: deterministic to a fraction of a megabyte for a given source tree; the slack absorbs ordinary code growth."
-		},
-		"live_bytes_backend": {
-			"value": 105277030,
+			"value": 173224755,
 			"tolerance": 0.03,
 			"why": "Live data at the end of the phase, from a heap census there: deterministic to a fraction of a megabyte for a given source tree; the slack absorbs ordinary code growth.",
-			"raise_reason": "incremental HL section/manifest metadata and ADR 0040 closed-structure tables retained through backend (+3.1%)"
+			"raise_reason": "frozen inputs moved to 2150c644cba7: universal strict null safety and the unit cache: the old frozen inputs no longer type-check"
+		},
+		"live_bytes_ir": {
+			"value": 232783872,
+			"tolerance": 0.03,
+			"why": "Live data at the end of the phase, from a heap census there: deterministic to a fraction of a megabyte for a given source tree; the slack absorbs ordinary code growth.",
+			"raise_reason": "frozen inputs moved to 2150c644cba7: universal strict null safety and the unit cache: the old frozen inputs no longer type-check"
+		},
+		"live_bytes_backend": {
+			"value": 175321907,
+			"tolerance": 0.03,
+			"why": "Live data at the end of the phase, from a heap census there: deterministic to a fraction of a megabyte for a given source tree; the slack absorbs ordinary code growth.",
+			"raise_reason": "frozen inputs moved to 2150c644cba7: universal strict null safety and the unit cache: the old frozen inputs no longer type-check"
 		},
 		"peak_rss_bytes": {
 			"value": 818151424,
@@ -35,10 +38,10 @@
 			"why": "An outcome of the collection schedule, not a measure of the work: reported and gated loosely, while allocation and the live data at the phase boundaries gate tightly."
 		},
 		"main_thread_instructions": {
-			"value": 83595653469,
+			"value": 143959967962,
 			"tolerance": 0.03,
 			"why": "Stable to well under a percent with perf; compared only where perf is installed and allowed.",
-			"raise_reason": "HashMap replacing native maps.c, IrSccp, ADR 0041 non-null IR, exact live intervals, IrFreshArgumentClones, and UTF-8 strings"
+			"raise_reason": "frozen inputs moved to 2150c644cba7: universal strict null safety and the unit cache: the old frozen inputs no longer type-check"
 		}
 	}
 }
