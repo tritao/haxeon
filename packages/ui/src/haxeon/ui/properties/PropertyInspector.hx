@@ -294,7 +294,13 @@ private class PropertyInspectorMount {
  * that selecting an object again shows it as it was left. One mounted inspector uses it at a time.
  */
 class PropertyInspectorController implements Observable {
-	var expanded:Map<String, Bool> = new Map();
+	/**
+	 * The sections the user opened or closed, each kept until its description changes. `setExpanded` replaces the map,
+	 * from input, so `isExpanded` readers track it; `take` only drops entries in place, during the build that the
+	 * description change makes anyway.
+	 */
+	var overrides:Map<String, Bool> = new Map();
+	/** What each described section's description says, as of the latest build. */
 	@:unobservable var given:Map<String, Bool> = new Map();
 	@:unobservable final editors:Map<String, PropertyEditorState> = new Map();
 
@@ -307,36 +313,32 @@ class PropertyInspectorController implements Observable {
 	}
 
 	/**
-	 * Opens or closes each section as its description gives, when that differs from what it gave last, and forgets the
-	 * sections it no longer describes.
+	 * Takes the sections a build describes: a section whose description changed, or that is gone, loses the user's
+	 * toggle, and one that is gone its edit state. It runs inside the build, so it writes no field a reader tracks.
 	 */
 	internal function take(sections:Array<PropertyInspectorSection>):Void {
-		var next:Map<String, Bool> = new Map(), nextGiven:Map<String, Bool> = new Map(), changed = false;
-		var current = expanded;
-		for (section in sections) {
-			nextGiven.set(section.id, section.expanded);
-			var open = current.get(section.id);
-			var value = open == null || given.get(section.id) != section.expanded ? section.expanded : open;
-			next.set(section.id, value);
-			if (open != value) changed = true;
-		}
-		for (id in current.keys()) if (!next.exists(id)) changed = true;
-		for (id in [for (id in editors.keys()) id]) if (!nextGiven.exists(id)) editors.remove(id);
-		given = nextGiven;
-		if (changed) expanded = next;
+		var next:Map<String, Bool> = new Map();
+		for (section in sections) next.set(section.id, section.expanded);
+		var toggled = overrides;
+		for (id in [for (id in toggled.keys()) id]) if (next.get(id) != given.get(id)) toggled.remove(id);
+		for (id in [for (id in editors.keys()) id]) if (!next.exists(id)) editors.remove(id);
+		given = next;
 	}
 
-	/** Whether the section `id` is open. */
-	public function isExpanded(id:String):Bool
-		return expanded.get(id) == true;
+	/** Whether the section `id` is open: as the user left it, or as described when they did not or it changed since. */
+	public function isExpanded(id:String):Bool {
+		var toggled = overrides.get(id);
+		var described = given.get(id);
+		return described != null && (toggled != null ? toggled : described);
+	}
 
 	/** Opens or closes the section `id`, reporting whether that changed it; one the inspector does not describe is unchanged. */
 	public function setExpanded(id:String, value:Bool):Bool {
-		var current = expanded;
-		if (!current.exists(id) || current.get(id) == value) return false;
-		var next = current.copy();
+		var described = given.get(id);
+		if (described == null || isExpanded(id) == value) return false;
+		var next = overrides.copy();
 		next.set(id, value);
-		expanded = next;
+		overrides = next;
 		return true;
 	}
 

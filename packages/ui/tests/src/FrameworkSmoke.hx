@@ -5701,6 +5701,21 @@ class FrameworkSmoke {
 		uiContext.submit(new Text("elsewhere"), new LayoutFrame(480.0, 320.0));
 		composedRoot = uiContext.submit(composed(true), new LayoutFrame(480.0, 320.0));
 		if (composedState.isExpanded("display")) return false;
+		// A description that changes what it says wins over the user's toggle, and mounting it writes nothing a build reads.
+		function described(open:Bool):PropertyInspector
+			return new PropertyInspector([massProperty, modeProperty, mixedProperty], null, null,
+				[
+					new PropertyInspectorSection("physics", "Physics", [massProperty]),
+					new PropertyInspectorSection("display", "Display", [modeProperty, mixedProperty], open)
+				], composedState);
+		uiContext.submit(described(false), new LayoutFrame(480.0, 320.0));
+		if (composedState.isExpanded("display")) return false;
+		uiContext.submit(described(true), new LayoutFrame(480.0, 320.0));
+		if (!composedState.isExpanded("display")) return false;
+		composedRoot = uiContext.submit(composed(true), new LayoutFrame(480.0, 320.0));
+		if (!composedState.isExpanded("display") || !composedState.setExpanded("display", false)) return false;
+		composedRoot = uiContext.submit(composed(true), new LayoutFrame(480.0, 320.0));
+		if (composedState.isExpanded("display")) return false;
 		if (composedRoot == null || composedRoot.children.length == 0 || composedRoot.children[0].children.length == 0
 			|| composedRoot.children[0].children[0].children.length != 3) return false;
 		composedRoot = uiContext.submit(composed(false), new LayoutFrame(480.0, 320.0));
