@@ -476,8 +476,8 @@ class DockWorkspace implements Stateful<DockWorkspaceState> {
 					.addInt(Type.enumIndex(descriptor.headerMode));
 			}
 		}
-		return new DockPaneView(this, panelIds, activePanelId, selected, nodeKey, availableWidth, labelWidths, keepable,
-			paneKeyHash.a, paneKeyHash.b);
+		return new DockPanePlacement(new DockPaneView(this, panelIds, activePanelId, selected, nodeKey, availableWidth,
+			labelWidths, keepable, paneKeyHash.a, paneKeyHash.b));
 	}
 
 	function panelView(panelId:String, availableWidth:Float):View {
@@ -486,12 +486,8 @@ class DockWorkspace implements Stateful<DockWorkspaceState> {
 		var descriptor = model.get(panelId);
 		var content = panelContents.get(panelId);
 		return descriptor == null ? new Text("Missing panel: " + panelId)
-			: content == null ? new Text("Missing panel content: " + panelId) : new DockPanelView(model,
-			descriptor,
-			content,
-			availableWidth,
-			scope,
-			PanelsKey);
+			: content == null ? new Text("Missing panel content: " + panelId)
+			: new DockPanelPlacement(new DockPanelView(model, descriptor, content, availableWidth, scope, PanelsKey));
 	}
 
 	static function defaultStyle():LayoutStyle {
@@ -565,8 +561,9 @@ private class DockPanelView implements Component {
 			&& descriptor.id == other.descriptor.id && availableWidth == other.availableWidth;
 	}
 
-	public function build(context:BuildContext):ViewRoot
-		return context.withSlotAt(workspaceSlot.child(panelsKey), () -> context.mountComponentAt(slot, this));
+	/** Mounts the panel at its slot in the workspace, the same in whichever pane shows it. */
+	internal function place(context:BuildContext):ViewRoot
+		return context.withSlotAt(workspaceSlot.child(panelsKey), () -> context.buildKeyed(slot, this));
 
 	public function body(context:BuildContext):ViewRoot {
 		var observed = context.buildProbe != null;
@@ -640,10 +637,11 @@ private class DockPaneView implements Stateful<DockPaneTargets> {
 			&& workspace.interaction == other.workspace.interaction;
 	}
 
-	public function build(context:BuildContext):ViewRoot {
+	/** Mounts the pane at the key of its node and selected panel, keeping its other panels' panes alive. */
+	internal function place(context:BuildContext):ViewRoot {
 		if (panelIds != null) for (panelId in panelIds) if (panelId != selected)
 			context.keepAliveAt(new Key(keyFor(nodeKey, panelId)), Kind);
-		return context.mountComponentAt(new Key(keyFor(nodeKey, selected)), this);
+		return context.buildKeyed(new Key(keyFor(nodeKey, selected)), this);
 	}
 
 	public function createState(context:BuildContext):DockPaneTargets
@@ -753,8 +751,6 @@ private class DockOuterDropOverlay implements Component {
 		var other:DockOuterDropOverlay = cast previous;
 		return interaction == other.interaction;
 	}
-
-	public function build(context:BuildContext):ViewRoot return context.mountComponent(this);
 
 	public function body(context:BuildContext):ViewRoot {
 		var preview = interaction.preview;
@@ -892,4 +888,26 @@ class DockPanelContent {
 		this.build = build;
 		this.buildWithWidth = buildWithWidth;
 	}
+}
+
+/** Places a dock pane at the key of its node and selected panel (`DockPaneView.place`), not at its caller's slot. */
+private class DockPanePlacement implements View {
+	final pane:DockPaneView;
+
+	public function new(pane:DockPaneView)
+		this.pane = pane;
+
+	public function build(context:BuildContext):ViewRoot
+		return pane.place(context);
+}
+
+/** Places a dock panel at its slot in the workspace (`DockPanelView.place`), so it keeps its state across panes. */
+private class DockPanelPlacement implements View {
+	final panel:DockPanelView;
+
+	public function new(panel:DockPanelView)
+		this.panel = panel;
+
+	public function build(context:BuildContext):ViewRoot
+		return panel.place(context);
 }

@@ -10,6 +10,7 @@ import haxeon.ui.core.View;
 import haxeon.ui.core.ViewRoot;
 import haxeon.ui.style.StyleType;
 import haxeon.ui.theme.Theme;
+import haxeon.ui.widgets.Keyed;
 import std.reactive.Signal;
 import std.test.Expect;
 
@@ -33,9 +34,6 @@ class ScopeResource implements Disposable {
 	public function new(key:String) this.key = key;
 	public function kind():StyleType
 		return Kind;
-	// Each leaf is placed at its own key, so another key is another mount with a resource of its own.
-	public function build(context:BuildContext):ViewRoot
-		return @:privateAccess context.mountComponentAt(new Key(key), this);
 	public function createState(context:BuildContext):ScopeResource return new ScopeResource();
 	public function body(context:BuildContext, resource:ScopeResource):ViewRoot
 		return context.createNode(context.rootId("resource-leaf"), LayoutVisualKind.Box);
@@ -108,7 +106,11 @@ class ScopeResource implements Disposable {
 		|| context.hasPendingComponentScopes()) return Expect.fail("check 10");
 	var resourceChoice = new Signal<Bool>(true);
 	context.beginFrame();
-	var resources = new TrackedScope("resources", () -> new ScopeResourceLeaf(resourceChoice.value ? "a" : "b"));
+	var resources = new TrackedScope("resources", () -> {
+		// Each leaf is placed at its own key, so another key is another mount with a resource of its own.
+		var key = resourceChoice.value ? "a" : "b";
+		return new Keyed(key, new ScopeResourceLeaf(key));
+	});
 	var resourceRoot = context.trackReads(() -> resources.build(context).node());
 	store.endFrame();
 	resourceChoice.value = false;
@@ -157,7 +159,7 @@ class ScopeResource implements Disposable {
 	var cachedResource = new TrackedScope("cached-resource", () -> {
 		var _ = cachedSource.value;
 		cachedRuns++;
-		return new ScopeResourceLeaf("cached");
+		return new Keyed("cached", new ScopeResourceLeaf("cached"));
 	});
 	var cachedRoot = context.trackReads(() -> cachedResource.build(context).node());
 	store.endFrame();

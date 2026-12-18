@@ -31,7 +31,7 @@ import haxeon.ui.style.StyleValue;
 import haxeon.ui.theme.ThemeTokens;
 
 /** Compositional Haxe button; the native engine sees only box and text nodes. */
-class Button implements Component {
+struct Button implements Component implements Equatable {
 	/** The style type of buttons, "button". */
 	public static final Kind = new StyleType("button");
 
@@ -181,22 +181,21 @@ class Button implements Component {
 	public function kind():StyleType
 		return Kind;
 
-	public function inputsEqual(previous:View):Bool {
-		if (!(previous is Button)) return false;
-		var other:Button = cast previous;
+	/**
+	 * Whether `other` describes the same button: its views alike (`Child.same`), its semantics alike (`Semantics.same`) and
+	 * every other input equal. Callbacks always compare equal (`Handler`).
+	 */
+	public function equals(other:Button):Bool {
 		if (styleId != other.styleId || classes.length != other.classes.length) return false;
 		for (index in 0...classes.length) if (classes[index] != other.classes[index]) return false;
 		return label == other.label && accessibilityLabel == other.accessibilityLabel
 			&& Child.same(labelView, other.labelView) && ellipsizeLabel == other.ellipsizeLabel
-			&& haxeon.Diff.mask(style,
-			other.style) == 0
-			&& variant == other.variant && enabled == other.enabled && selected == other.selected
-			&& haxeon.Equality.equals(leadingIcon,
-			other.leadingIcon) && Child.same(leadingView, other.leadingView)
-			&& Child.same(trailingView, other.trailingView)
-			&& haxeon.Equality.equals(trailingIcon,
-			other.trailingIcon) && iconSize == other.iconSize && Semantics.same(semanticDescription,
-			other.semanticDescription) && onClick == other.onClick && onClickEvent == other.onClickEvent;
+			&& haxeon.Diff.mask(style, other.style) == 0 && variant == other.variant && enabled == other.enabled
+			&& selected == other.selected && haxeon.Equality.equals(leadingIcon, other.leadingIcon)
+			&& Child.same(leadingView, other.leadingView) && Child.same(trailingView, other.trailingView)
+			&& haxeon.Equality.equals(trailingIcon, other.trailingIcon) && iconSize == other.iconSize
+			&& Semantics.same(semanticDescription, other.semanticDescription) && onClick == other.onClick
+			&& onClickEvent == other.onClickEvent;
 	}
 
 	public function body(context:BuildContext):ViewRoot return buildButton(context, context.rootId("button"));
@@ -229,24 +228,7 @@ class Button implements Component {
 		node.semantics = semanticDescription;
 		if (hasActivation()) {
 			// An equal description from a later parent run keeps this body: call its callback, not the one built here.
-			var owner = context.activeScopeFor(this);
-			if (owner != null) {
-				final scope = owner;
-				node.onActivate((event:UiEvent) -> {
-					var current:Button = cast scope.latest;
-					current.activate(event);
-				});
-			} else {
-				var eventHandler = onClickEvent;
-				if (eventHandler != null) node.onActivate(eventHandler.call);
-				else {
-					var clickHandler = onClick;
-					if (clickHandler != null) {
-						final call = clickHandler.call;
-						node.onActivate((_:UiEvent) -> call());
-					}
-				}
-			}
+			node.onActivate(context.latestHandler((button:Button, event:UiEvent) -> button.activate(event)));
 		}
 		var customLabel = labelView;
 		var leading = leadingView;

@@ -38,7 +38,7 @@ import std.test.Expect;
 		});
 		var modifier = new RootModifier();
 		modifier.add(decoration);
-		var root = context.build(component, modifier).node(), scope = context.componentScopeAt(root);
+		var root = component.place(context, modifier).node(), scope = context.componentScopeAt(root);
 		if (scope == null) return Expect.fail("check 15");
 		var old = root;
 		scope.refresh();
@@ -81,7 +81,7 @@ import std.test.Expect;
 			result.text = '${41 + value}';
 			return result;
 		});
-		recoveryRoot = recoveryComponent.build(context).node();
+		recoveryRoot = recoveryComponent.place(context).node();
 		var recovering = context.componentScopeAt(recoveryRoot);
 		if (recovering == null) return Expect.fail("check 16");
 		context.consumeBindingFrameRequest();
@@ -119,7 +119,7 @@ import std.test.Expect;
 		});
 		var placement = new RootModifier();
 		placement.zIndex = 9;
-		var elementRoot = context.build(elementComponent, placement).node(),
+		var elementRoot = elementComponent.place(context, placement).node(),
 			elementScope = context.componentScopeAt(elementRoot);
 		if (elementScope == null) return Expect.fail("check 17");
 		var element = elementRoot;
@@ -147,9 +147,9 @@ import std.test.Expect;
 			var _ = first.value;
 			return build.createNode(build.rootId("body"));
 		});
-		var installedRoot = duplicate.build(context).node(), installedOwner = context.componentScopeAt(installedRoot);
+		var installedRoot = duplicate.place(context).node(), installedOwner = context.componentScopeAt(installedRoot);
 		var rejected = false;
-		try duplicate.build(context).node() catch (error:Exception) rejected =
+		try duplicate.place(context).node() catch (error:Exception) rejected =
 			'$error'.indexOf("Two components of kind native-scope-fixture placed at")
 			>= 0;
 		if (!rejected || installedOwner == null || installedOwner.disposed
@@ -174,8 +174,8 @@ import std.test.Expect;
 	public function kind():StyleType
 		return Kind;
 	// Each fixture is placed at its own key, as a caller placing several would with `buildKeyed`.
-	public function build(context:BuildContext):ViewRoot
-		return @:privateAccess context.mountComponentAt(new Key(key), this);
+	public function place(context:BuildContext, ?modifier:RootModifier):ViewRoot
+		return context.buildKeyed(new Key(key), this, modifier);
 	public function inputsEqual(previous:View):Bool return previous == this;
 	public function body(context:BuildContext):ViewRoot return make(context);
 }

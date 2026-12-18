@@ -613,12 +613,11 @@ internal struct Scrollbar implements Stateful<ScrollbarDragState> implements Equ
 		var controller = this.controller.value, visibility = this.visibility.value;
 		var track = ScrollView.buildScrollbar(context, controller, visibility, vertical, drag);
 		if (forwardKey != null) {
-			var latest:Void->Scrollbar = context.latestDescription();
-			function key(event:UiEvent):Void {
-				var handler = latest().forwardKey;
+			var key = context.latestHandler((bar:Scrollbar, event:UiEvent) -> {
+				var handler = bar.forwardKey;
 				if (handler != null)
 					handler.call(event);
-			}
+			});
 			track.on(UiEventKind.KeyDown, key);
 			track.on(UiEventKind.KeyRepeat, key);
 			track.on(UiEventKind.Scroll, event -> {

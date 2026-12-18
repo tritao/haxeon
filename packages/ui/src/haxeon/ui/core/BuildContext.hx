@@ -1177,25 +1177,20 @@ class BuildContext {
 	 */
 	public function build(view:View, ?modifier:RootModifier):ViewRoot {
 		if (view == null) throw new Exception("A view is required");
+		if (view is ScopedView) {
+			// A component is mounted from the view given: its own `build` would pass a struct description on in a new box.
+			pendingModifier = modifier;
+			return mountComponent(cast view);
+		}
 		if (modifier == null) return view.build(this);
-		if (!(view is ScopedView)) {
-			var node = view.build(this).node();
-			// A plain view that returned a component's root unchanged, such as a wrapper: the component applies the
-			// modifier after each body run, with its direct caller's.
-			var owner = componentScopeAt(node);
-			if (owner != null) {
-				if (wasSubmitted(node)) recordPrior(node);
-				owner.addModifier(modifier);
-			} else modifier.apply(node);
-			return node;
-		}
-		// A component's build mounts it before building anything else, which takes the modifier.
-		pendingModifier = modifier;
-		var node = view.build(this);
-		if (pendingModifier != null) {
-			pendingModifier = null;
-			throw new Exception("A component's build must mount it with mountComponent");
-		}
+		var node = view.build(this).node();
+		// A plain view that returned a component's root unchanged, such as a wrapper: the component applies the
+		// modifier after each body run, with its direct caller's.
+		var owner = componentScopeAt(node);
+		if (owner != null) {
+			if (wasSubmitted(node)) recordPrior(node);
+			owner.addModifier(modifier);
+		} else modifier.apply(node);
 		return node;
 	}
 
@@ -1217,13 +1212,6 @@ class BuildContext {
 		}
 	}
 
-	/** Mounts `component` in the slot `key` of the slot building now: a component whose key is its slot, as TrackedScope. */
-	internal function mountComponentAt(key:Key, component:ScopedView):RenderNode {
-		var previous = slot;
-		slot = previous.child(key);
-		defer slot = previous;
-		return mountComponent(component);
-	}
 
 	/** Capture inherited values on the native owner, with no mount-path build closures or layout wrapper. */
 	public function mountComponent(component:ScopedView):RenderNode {
@@ -1385,16 +1373,17 @@ class BuildContext {
 
 
 	/**
-	 * For a struct component's body: the newest description of the component whose body is running, as handlers
-	 * that outlive this run must read callbacks. A struct description is a new box each time it is a `View`, so it is found by
-	 * the running scope, not by identity as `latestOf` finds a class instance.
+	 * For a component's body: a handler that calls `handle` with the newest description of the component whose body is
+	 * running, and its argument. A handler outlives the body run that made it, and a parent run with equal inputs keeps the
+	 * body while recording a new description, whose callbacks the handler must call. A struct description is a new box each
+	 * time it is a `View`, so it is found by the running scope, not by identity as `latestOf` finds a class instance.
 	 */
-	public function latestDescription<T:View>():Void->T {
+	public function latestHandler<T:View, A>(@:escaping handle:(T, A) -> Void):A->Void {
 		var current = activeComponentScope;
 		if (current == null)
-			throw new Exception("latestDescription is for a component's body");
+			throw new Exception("latestHandler is for a component's body");
 		final owner:ComponentScope = current;
-		return () -> cast owner.latest;
+		return argument -> handle(cast owner.latest, argument);
 	}
 
 	/**
@@ -1414,13 +1403,13 @@ class BuildContext {
 		return current != null && current.component == component ? current : null;
 	}
 
-	@:allow(haxeon.ui.component.TrackedScope) function deferRootIdentity():Null<NodeId> {
+	internal function deferRootIdentity():Null<NodeId> {
 		var reserved = pendingScopeRootId;
 		pendingScopeRootId = null;
 		return reserved;
 	}
 
-	@:allow(haxeon.ui.component.TrackedScope) function restoreRootIdentity(id:Null<NodeId>):Void pendingScopeRootId =
+	internal function restoreRootIdentity(id:Null<NodeId>):Void pendingScopeRootId =
 		id;
 
 	/**

@@ -23,7 +23,10 @@ interface ScopedView extends View {
 	function inputsEqual(previous:View):Bool
 		return false;
 
-	/** Mounts the component in its own scope. */
+	/**
+	 * Mounts the component in its own scope. `BuildContext.build` mounts a component itself, from the view it is given,
+	 * so a component does not override this: a placement of its own is its caller's (`Keyed`).
+	 */
 	function build(context:BuildContext):ViewRoot
 		return context.mountComponent(this);
 }
