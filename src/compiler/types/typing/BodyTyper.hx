@@ -616,8 +616,8 @@ class BodyTyper implements BodyTyping {
 		if (!compiler.core.Maps.isEmpty(written))
 			for (declaration in written.keys())
 				context.recordAssignedDeclaration(declaration);
-		for (declaration in DefaultArguments.filledDeclarations(fn.arguments, argumentTypes, session.relations))
-			context.recordAssignedDeclaration(declaration);
+		// A default-argument prologue's fill is no write a closure must share: it runs before the body can make one, so a parameter only it
+		// writes is captured by value, and reads typed before a capture agree with the storage the capture leaves.
 		if (!compiler.core.Maps.isEmpty(lexicalStorage.mutableCaptures))
 			for (binding => name in lexicalStorage.mutableCaptures)
 				context.storage.request(binding, '$' + 'cell:' + context.name + ':' + name, MutableCapture);
