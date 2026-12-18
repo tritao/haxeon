@@ -14,7 +14,6 @@ import compiler.types.Type.NominalKind;
 import compiler.types.TypedAst.TypedClass;
 import compiler.types.TypedAst.TypedEnum;
 import compiler.types.TypedAst.TypedEnumCase;
-import compiler.types.TypedAst.TypedExpression;
 import compiler.types.TypedAst.TypedLocal;
 import compiler.types.TypedAst.TypedField;
 import compiler.core.Provides.ProviderOperation;

@@ -16,7 +16,6 @@ import compiler.syntax.RpcServiceDeclaration;
 import compiler.types.Type.CompilerType;
 import compiler.types.Type.NominalKind;
 import compiler.types.TypedBody.TypedExprId;
-import compiler.types.TypedAst.TypedStatement;
 import compiler.types.analysis.Scope;
 import compiler.types.typing.BodyTyper;
 import compiler.types.typing.BodyTyping;
@@ -36,7 +35,8 @@ class RpcServiceTyping {
 		var owner:String = switch serviceType {
 			case TInstance(NominalKind.Interface, name, []): name.name;
 			default:
-				throw new compiler.core.Diagnostic.CompileError(new compiler.core.Diagnostic(DiagnosticCode.VALUE_CONVERSION,
+				throw new compiler.core.Diagnostic
+					.CompileError(new compiler.core.Diagnostic(DiagnosticCode.VALUE_CONVERSION,
 					'RpcConnection.$operation expects a service interface, got ${compiler.semantic.SemanticSignature.display(serviceType)}',
 					span));
 		};

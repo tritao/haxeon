@@ -223,7 +223,8 @@ class TypedProgramAssembler {
 			uses = keptOrMade(classDecl.name, classDecl.fields, kept, made, true);
 		}
 		var activeClasses = activeClassIndices;
-		if (trackingActive && activeClasses != null && index >= 0 && (isEquatableValue || (uses != null && !uses.isEmpty())))
+		if (trackingActive && activeClasses != null && index >= 0
+			&& (isEquatableValue || (uses != null && !uses.isEmpty())))
 			activeClasses.push(index);
 		registerClassUses(classDecl, uses);
 		return uses;
@@ -245,7 +246,8 @@ class TypedProgramAssembler {
 			var genericParameters = classDecl.genericParameters;
 			var type = TInstance(NominalKind.Class,
 				DeclarationId.of(classDecl.specializationOrigin ?? classDecl.name),
-				classDecl.specializationArguments ?? (genericParameters == null ? [] : [for (_ in genericParameters) TDynamic]));
+				classDecl.specializationArguments
+				?? (genericParameters == null ? [] : [for (_ in genericParameters) TDynamic]));
 			if (!session.representation.containsTypeParameter(type, [])
 				&& DeclaredConformance.has(session, type, StdlibNames.EQUATABLE))
 				ValueEqualityGenerator.request(session, type, classDecl.span);

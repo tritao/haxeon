@@ -35,7 +35,8 @@ class StructSyntaxMain {
 		var annotationSource = "@:annotation enum abstract Replicate(Int) { var all; var owner; }",
 			annotationProgram =
 				new Parser(new Lexer(new SourceFile("Annotation.hx", annotationSource)).tokenize()).parseProgram();
-		var annotationMetadata = annotationProgram.abstracts.length == 1 ? annotationProgram.abstracts[0].metadata : null;
+		var annotationMetadata = annotationProgram.abstracts.length == 1
+			? annotationProgram.abstracts[0].metadata : null;
 		if (annotationProgram.abstracts.length != 1 || annotationProgram.abstracts[0].values == null
 			|| annotationMetadata == null
 			|| annotationMetadata.length != 1

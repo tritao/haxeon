@@ -1,9 +1,9 @@
 package compiler.ir.passes.enums;
 
-import compiler.core.Symbol.SymbolTable;
 import compiler.core.InternalError;
 import compiler.core.Provides.ProviderOperation;
 import compiler.core.Provides.ProviderOperations;
+import compiler.core.Symbol.SymbolTable;
 import compiler.ir.Ir;
 import compiler.ir.IrBuilder;
 import compiler.ir.IrFunction;
@@ -39,7 +39,8 @@ class IrInlineEnumEscapes {
 		var made = derive ?? (_, _, make) -> make();
 		function converted(builder:IrBuilder, value:IrValue, logical:IrType, toStorage:Bool):IrValue {
 			var nested = switch logical {
-				case Enum(nameSym), Nullable(Enum(nameSym)): var name = nameSym.name(); declarations.get(name);
+				case Enum(nameSym), Nullable(Enum(nameSym)): var name = nameSym.name();
+					declarations.get(name);
 				default: null;
 			};
 			var nestedStorage = nested == null ? null : nested.inlineStorage;
@@ -60,7 +61,8 @@ class IrInlineEnumEscapes {
 			if (shape == null || storageName == null || shape.valueObject.name != storageName)
 				throw new InternalError('Invalid enum escape storage for "$name"');
 			IrInlineEnumStorage.validate(declaration, objects);
-			var storage:IrType = Obj(SymbolTable.intern(storageName)), access = new IrInlineEnumCaseAccess(shape, objects);
+			var storage:IrType = Obj(SymbolTable.intern(storageName)),
+				access = new IrInlineEnumCaseAccess(shape, objects);
 			result.push(made(boxName(name), name, () -> {
 				var box = new IrBuilder(),
 					value = box.argument("value", storage),

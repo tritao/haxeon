@@ -1,9 +1,9 @@
 package compiler.ir.passes.arrays;
 
 import compiler.core.Maps;
+import compiler.core.Provides.ProviderOperation;
 import compiler.core.Symbol.SymbolMap;
 import compiler.core.Symbol.SymbolTable;
-import compiler.core.Provides.ProviderOperation;
 import compiler.ir.Ir;
 import compiler.ir.IrBody;
 import compiler.ir.IrBodyBuilder;

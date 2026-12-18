@@ -226,7 +226,8 @@ class IrInlineEnumLayout {
 		if (kind != null)
 			table.consulted = consulted;
 		var lanes = new IrValueLaneLayout(table, pointerBits, target), wordBits = canonical ? 64 : 32;
-		for (entry in cases) if (lanes.shape(Obj(SymbolTable.intern(entry.object.name))).scalarWordBits == 64) wordBits = 64;
+		for (entry in cases) if (lanes.shape(Obj(SymbolTable.intern(entry.object.name))).scalarWordBits == 64)
+			wordBits = 64;
 		var payloads = [for (entry in cases) lanes.shape(Obj(SymbolTable.intern(entry.object.name)), wordBits)];
 		if (memos == null || kind == null)
 			return new IrInlineEnumLanes(wordBits, payloads, [], []);
@@ -258,9 +259,11 @@ class IrInlineEnumLayout {
 
 	/** Nested inline enum values contribute their complete tag and payload as value fields. */
 	public function payloadType(type:IrType):IrType return switch type {
-		case Enum(nameSym): var name = nameSym.name(); var nested = shape(name);
+		case Enum(nameSym): var name = nameSym.name();
+			var nested = shape(name);
 			nested == null ? type : Obj(SymbolTable.intern(nested.valueObject.name));
-		case Nullable(Enum(nameSym)): var name = nameSym.name(); var nested = shape(name);
+		case Nullable(Enum(nameSym)): var name = nameSym.name();
+			var nested = shape(name);
 			nested == null ? type : Obj(SymbolTable.intern(nested.valueObject.name));
 		// Containers and closures are reference leaves. Preserve their semantic element
 		// and call types; a private payload record must not become their public ABI.
@@ -320,8 +323,9 @@ class IrInlineEnumLayout {
 
 	function contains(root:String, type:IrType, seenEnums:Array<String>,
 			seenObjects:Array<String>):Bool return switch type {
-				case Enum(nameSym): var name = nameSym.name(); name == root
-					|| (seenEnums.indexOf(name) < 0 && recursive(root, name, seenEnums, seenObjects));
+				case Enum(nameSym): var name = nameSym.name();
+					name == root
+						|| (seenEnums.indexOf(name) < 0 && recursive(root, name, seenEnums, seenObjects));
 				case Nullable(inner): contains(root, inner, seenEnums, seenObjects);
 				case Obj(nameSym): var name = nameSym.name();
 					var object = objectOf(name), found = false;

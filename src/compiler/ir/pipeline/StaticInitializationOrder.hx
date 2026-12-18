@@ -1,10 +1,10 @@
 package compiler.ir.pipeline;
 
 import compiler.core.Diagnostic;
+import compiler.core.DiagnosticCode;
 import compiler.core.Symbol.SymbolId;
 import compiler.core.Symbol.SymbolMap;
 import compiler.core.Symbol.SymbolTable;
-import compiler.core.DiagnosticCode;
 import compiler.ir.IrFunction;
 import compiler.ir.IrOpcode;
 import compiler.semantic.LambdaName;

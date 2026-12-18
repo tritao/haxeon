@@ -1,5 +1,5 @@
-import compiler.core.Symbol.SymbolTable;
 import compiler.Frontend;
+import compiler.core.Symbol.SymbolTable;
 import compiler.ir.Ir;
 import compiler.ir.IrBuilder;
 import compiler.ir.IrFunction;
@@ -46,7 +46,10 @@ class IrEscapeSroaMain {
 			isValue: false,
 			interfaces: [],
 			methods: [],
-			fields: [{name: "inner", type: Obj(SymbolTable.intern("Pair"))}, {name: "next", type: Obj(SymbolTable.intern("Holder"))}]
+			fields: [
+				{name: "inner", type: Obj(SymbolTable.intern("Pair"))},
+				{name: "next", type: Obj(SymbolTable.intern("Holder"))}
+			]
 		};
 		var vec:IrObject = {
 			name: "Vec",
@@ -349,7 +352,10 @@ class IrEscapeSroaMain {
 		b.select(r);
 		b.jump(m);
 		b.select(m);
-		var merged = b.phi(Obj(SymbolTable.intern("Pair")), [{block: l.id, value: phiObj}, {block: r.id, value: existing}]);
+		var merged = b.phi(Obj(SymbolTable.intern("Pair")), [
+			{block: l.id, value: phiObj},
+			{block: r.id, value: existing}
+		]);
 		b.returnValue(b.fieldGet(merged, "x", I32));
 		var fPhi = b.finish("escPhi", I32, Ordinary);
 		expect(runPass(fPhi) == fPhi, "object flowing into phi must be preserved");
@@ -1048,7 +1054,10 @@ class IrEscapeSroaMain {
 		var d = pairOf(b2, b2.constInt(100), b2.constInt(200));
 		b2.jump(end);
 		b2.select(end);
-		var outer = b2.phi(Obj(SymbolTable.intern("Pair")), [{block: join.id, value: inner}, {block: third.id, value: d}]);
+		var outer = b2.phi(Obj(SymbolTable.intern("Pair")), [
+			{block: join.id, value: inner},
+			{block: third.id, value: d}
+		]);
 		b2.returnValue(b2.add(firstX, b2.fieldGet(outer, "y", I32)));
 		var nested = runPass(b2.finish("pairWeb", I32, Ordinary), false);
 		expect(IrRows.count(nested, IrOpcode.NewObject) == 0, "a web of two pair phis loses its three pairs");
@@ -1073,7 +1082,9 @@ class IrEscapeSroaMain {
 		var reused = diamondWeb("reusedLeaf", (b, merged, first) -> b.add(b.fieldGet(merged, "x", I32),
 			b.fieldGet(first, "y", I32)), true);
 		// 5. A phi merging a pair with an argument, and one merging two classes, are not exact.
-		var b5 = new IrBuilder(), c5 = b5.argument("cond", Bool), given = b5.argument("given", Obj(SymbolTable.intern("Pair")));
+		var b5 = new IrBuilder(),
+			c5 = b5.argument("cond", Bool),
+			given = b5.argument("given", Obj(SymbolTable.intern("Pair")));
 		var made5 = b5.createBlock(), passed5 = b5.createBlock(), merge5 = b5.createBlock();
 		b5.branch(c5, made5, passed5);
 		b5.select(made5);
@@ -1082,7 +1093,10 @@ class IrEscapeSroaMain {
 		b5.select(passed5);
 		b5.jump(merge5);
 		b5.select(merge5);
-		var mixed = b5.phi(Obj(SymbolTable.intern("Pair")), [{block: made5.id, value: own}, {block: passed5.id, value: given}]);
+		var mixed = b5.phi(Obj(SymbolTable.intern("Pair")), [
+			{block: made5.id, value: own},
+			{block: passed5.id, value: given}
+		]);
 		b5.returnValue(b5.fieldGet(mixed, "x", I32));
 		var mixedFn = b5.finish("mixedWeb", I32, Ordinary);
 		var b6 = new IrBuilder(), c6 = b6.argument("cond", Bool);
@@ -1095,7 +1109,10 @@ class IrEscapeSroaMain {
 		var base = pairOf(b6, b6.constInt(9), b6.constInt(10));
 		b6.jump(merge6);
 		b6.select(merge6);
-		var classes = b6.phi(Obj(SymbolTable.intern("Pair")), [{block: sub6.id, value: sub}, {block: base6.id, value: base}]);
+		var classes = b6.phi(Obj(SymbolTable.intern("Pair")), [
+			{block: sub6.id, value: sub},
+			{block: base6.id, value: base}
+		]);
 		b6.returnValue(b6.fieldGet(classes, "x", I32));
 		var classesFn = b6.finish("twoClassWeb", I32, Ordinary);
 		for (fn in [written, reused, mixedFn, classesFn])
@@ -1129,7 +1146,10 @@ class IrEscapeSroaMain {
 		var second = pairOf(b, b.constInt(20), b.constInt(20));
 		b.jump(merge);
 		b.select(merge);
-		var merged = b.phi(Obj(SymbolTable.intern("Pair")), [{block: left.id, value: leftValue}, {block: right.id, value: second}]);
+		var merged = b.phi(Obj(SymbolTable.intern("Pair")), [
+			{block: left.id, value: leftValue},
+			{block: right.id, value: second}
+		]);
 		b.returnValue(read(b, merged, leftValue));
 		return b.finish(name, I32, Ordinary);
 	}
@@ -1147,7 +1167,10 @@ class IrEscapeSroaMain {
 		var empty = b.makeEnum("Opt", 0, []);
 		b.jump(merge);
 		b.select(merge);
-		var merged = b.phi(Enum(SymbolTable.intern("Opt")), [{block: some.id, value: made}, {block: none.id, value: empty}]);
+		var merged = b.phi(Enum(SymbolTable.intern("Opt")), [
+			{block: some.id, value: made},
+			{block: none.id, value: empty}
+		]);
 		b.returnValue(read(b, merged));
 		return b.finish(name, result, Ordinary);
 	}
@@ -1188,13 +1211,19 @@ class IrEscapeSroaMain {
 		var eb = cb.makeEnum("Opt", 1, [cb.constInt(100), v]);
 		cb.jump(innerMerge);
 		cb.select(innerMerge);
-		var innerPhi = cb.phi(Enum(SymbolTable.intern("Opt")), [{block: innerA.id, value: ea}, {block: innerB.id, value: eb}]);
+		var innerPhi = cb.phi(Enum(SymbolTable.intern("Opt")), [
+			{block: innerA.id, value: ea},
+			{block: innerB.id, value: eb}
+		]);
 		cb.jump(merge);
 		cb.select(outerB);
 		var ec = cb.makeEnum("Opt", 0, []);
 		cb.jump(merge);
 		cb.select(merge);
-		var outerPhi = cb.phi(Enum(SymbolTable.intern("Opt")), [{block: innerMerge.id, value: innerPhi}, {block: outerB.id, value: ec}]);
+		var outerPhi = cb.phi(Enum(SymbolTable.intern("Opt")), [
+			{block: innerMerge.id, value: innerPhi},
+			{block: outerB.id, value: ec}
+		]);
 		var isNull = cb.equal(outerPhi, cb.constNull(Enum(SymbolTable.intern("Opt"))));
 		var nullBlock = cb.createBlock(), readBlock = cb.createBlock();
 		cb.branch(isNull, nullBlock, readBlock);
@@ -1227,7 +1256,10 @@ class IrEscapeSroaMain {
 		var found = lb.makeEnum("Opt", 1, [i, lb.add(i, i)]);
 		lb.jump(latch);
 		lb.select(latch);
-		var carried = lb.phi(Enum(SymbolTable.intern("Opt")), [{block: loopBody.id, value: s}, {block: hit.id, value: found}]);
+		var carried = lb.phi(Enum(SymbolTable.intern("Opt")), [
+			{block: loopBody.id, value: s},
+			{block: hit.id, value: found}
+		]);
 		var nextI = lb.add(i, lb.constInt(1));
 		iInputs.push({block: latch.id, value: nextI});
 		sInputs.push({block: latch.id, value: carried});
@@ -1383,7 +1415,10 @@ class IrEscapeSroaMain {
 		var noVec = vb.makeEnum("VecOpt", 0, []);
 		vb.jump(m);
 		vb.select(m);
-		var vecMerged = vb.phi(Enum(SymbolTable.intern("VecOpt")), [{block: l.id, value: someVec}, {block: r.id, value: noVec}]);
+		var vecMerged = vb.phi(Enum(SymbolTable.intern("VecOpt")), [
+			{block: l.id, value: someVec},
+			{block: r.id, value: noVec}
+		]);
 		vb.returnValue(vb.enumField(vecMerged, 1, 0, Obj(SymbolTable.intern("Vec"))));
 		var fVec = vb.finish("enumWebValueStruct", Obj(SymbolTable.intern("Vec")), Ordinary);
 		expect(runPass(fVec, false) == fVec, "enum web with a value-struct payload must be preserved");

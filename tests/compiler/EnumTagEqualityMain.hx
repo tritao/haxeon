@@ -1,8 +1,8 @@
-import compiler.core.Symbol.SymbolTable;
 import compiler.CompileOptions;
 import compiler.Compiler;
 import compiler.backend.BackendTarget;
 import compiler.backend.BackendTargets;
+import compiler.core.Symbol.SymbolTable;
 import compiler.ir.Ir;
 import compiler.ir.IrOpcode;
 import compiler.ir.inspect.IrInterpreter;

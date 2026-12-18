@@ -3,10 +3,10 @@ package compiler.ir.passes.arrays;
 import compiler.core.InternalError;
 import compiler.ir.Ir;
 import compiler.ir.IrBuilder;
+import compiler.ir.IrVerifier;
 import compiler.ir.passes.scalars.IrScalarWordBits;
 import compiler.ir.passes.values.IrValueLaneLayout.IrValueLaneSlot;
 import compiler.ir.passes.values.IrValueLaneReference;
-import compiler.ir.IrVerifier;
 
 /** Emit typed access to one leaf of an inline array element without materializing the containing value. */
 class IrValueArrayAccess {

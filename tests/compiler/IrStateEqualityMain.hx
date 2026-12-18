@@ -280,7 +280,8 @@ class IrStateEqualityMain {
 			OptionalField(Obj(SymbolTable.intern("Owner")), "field", [], IrOptionalFieldRole.PlaceRead(true)),
 			OptionalField(Obj(SymbolTable.intern("Owner")), "field", ["a", "b"], IrOptionalFieldRole.PlaceRead(false)),
 			OptionalField(Obj(SymbolTable.intern("Owner")), "field", ["a"], IrOptionalFieldRole.PlaceWrite),
-			OptionalField(Obj(SymbolTable.intern("Owner")), "field", ["a"], IrOptionalFieldRole.PlaceMethod("Value.method")),
+			OptionalField(Obj(SymbolTable.intern("Owner")), "field", ["a"],
+				IrOptionalFieldRole.PlaceMethod("Value.method")),
 			NullableScalar(I32, IrNullableScalarRole.Require),
 			NullableScalar(F64, IrNullableScalarRole.Equal),
 			NullableScalar(Bool, IrNullableScalarRole.Make),
@@ -322,7 +323,8 @@ class IrStateEqualityMain {
 		if (IrFunctionStateEquality.same(copyA, copyB))
 			throw "Copies of differently declared originals must differ";
 		compare(copyA, copyB);
-		var renamedSlot = body.copyAs(body.name, ValueArraySlot(4, Obj(SymbolTable.intern("Element")), Read(2, ["a"], true)));
+		var renamedSlot = body.copyAs(body.name,
+			ValueArraySlot(4, Obj(SymbolTable.intern("Element")), Read(2, ["a"], true)));
 		if (IrBodyCodec.codeFingerprint(slotA) != IrBodyCodec.codeFingerprint(renamedSlot))
 			throw "Slot linkage IDs must not change code fingerprints";
 

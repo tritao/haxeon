@@ -912,118 +912,120 @@ class WasmFunctionLower {
 						var obj = objectNamed(name);
 						(obj == null || !obj.isValue)
 							&& (ir.aux(row) == compiler.ir.IrBuilder.PROVEN_CAST
-								|| exactTypes.exactType(blockId, value.id) == name
-								|| exactTypes.isInstance(blockId, value.id, name));
+							|| exactTypes.exactType(blockId, value.id) == name
+							|| exactTypes.isInstance(blockId, value.id, name));
 					default: false;
 				};
 				if (provenExact)
 					emit(body, context.representation.values.exactCast(output, requiredLocal(values, output.id),
 						requiredLocal(values, value.id)));
 				else {
-				var represented = context.representation.values.safeCast(output,
-					value,
-					requiredLocal(values, output.id),
-					requiredLocal(values, value.id));
-				var closureCastName = output.type.match(Function(_, _))
-					? context.representation.model.closureCastName(output.type) : null;
-				if (emitIfHandled(body, represented)) {} else if (closureCastName != null) {
-					var castId = SymbolTable.known(closureCastName),
-						castIndex = castId.isNone() ? null : functions.get(castId);
-					if (castIndex == null)
-						throw new InternalError('Missing reachable Wasm32 closure cast helper for ${compiler.ir.IrTypeIdentity.text(output.type)}');
-					// A closure created with another representation is adapted (WasmLinearClosureAdapters).
-					emit(body,
-						[
-							LocalGet(requiredLocal(values, value.id)),
-							Call(castIndex),
-							LocalSet(requiredLocal(values, output.id))
-						]);
-				} else switch output.type {
-					case I32, F64 if ((switch (value.type) {
-						case Dyn:
-							true;
-						default:
-							false;
-					})):
-					// Any boxed number converts to Int or Float, as on HashLink: JSON gives an Int box for a whole number.
-					emit(body,
-						dynamicNumber(output.type, requiredLocal(values, value.id), requiredLocal(values, output.id)));
-					case F32 if (value.type.match(Dyn)):
-						// Any boxed number, rounded to Float32.
+					var represented = context.representation.values.safeCast(output,
+						value,
+						requiredLocal(values, output.id),
+						requiredLocal(values, value.id));
+					var closureCastName = output.type.match(Function(_, _))
+						? context.representation.model.closureCastName(output.type) : null;
+					if (emitIfHandled(body, represented)) {} else if (closureCastName != null) {
+						var castId = SymbolTable.known(closureCastName),
+							castIndex = castId.isNone() ? null : functions.get(castId);
+						if (castIndex == null)
+							throw new InternalError('Missing reachable Wasm32 closure cast helper for ${compiler.ir.IrTypeIdentity.text(output.type)}');
+						// A closure created with another representation is adapted (WasmLinearClosureAdapters).
 						emit(body,
-							dynamicNumber(F32, requiredLocal(values, value.id), requiredLocal(values, output.id)));
-					case I64 if (value.type.match(Dyn)):
-						// Any boxed integer, or a Float truncated, as on HashLink: a UInt32 box holds its Int64.
+							[
+								LocalGet(requiredLocal(values, value.id)),
+								Call(castIndex),
+								LocalSet(requiredLocal(values, output.id))
+							]);
+					} else switch output.type {
+						case I32, F64 if ((switch (value.type) {
+							case Dyn:
+								true;
+							default:
+								false;
+						})):
+						// Any boxed number converts to Int or Float, as on HashLink: JSON gives an Int box for a whole number.
 						emit(body,
-							dynamicNumber(I64, requiredLocal(values, value.id), requiredLocal(values, output.id)));
-					case Bool if ((switch (value.type) {
-						case Dyn:
-							true;
+							dynamicNumber(output.type, requiredLocal(values, value.id),
+							requiredLocal(values, output.id)));
+						case F32 if (value.type.match(Dyn)):
+							// Any boxed number, rounded to Float32.
+							emit(body,
+								dynamicNumber(F32, requiredLocal(values, value.id), requiredLocal(values, output.id)));
+						case I64 if (value.type.match(Dyn)):
+							// Any boxed integer, or a Float truncated, as on HashLink: a UInt32 box holds its Int64.
+							emit(body,
+								dynamicNumber(I64, requiredLocal(values, value.id), requiredLocal(values, output.id)));
+						case Bool if ((switch (value.type) {
+							case Dyn:
+								true;
+							default:
+								false;
+						})): emit(
+							body,
+							// Null reads as false, as HashLink's hl_dyn_casti does; a box of another type fails the cast (ADR 0033).
+							[
+								LocalGet(requiredLocal(values, value.id)),
+								I32Eqz,
+								If(null),
+								I32Const(0),
+								LocalSet(requiredLocal(values, output.id)),
+								Else,
+								LocalGet(requiredLocal(values, value.id)),
+								I32Load(0),
+								I32Const(typeId(output.type)),
+								I32Eq,
+								If(null),
+								LocalGet(requiredLocal(values, value.id)),
+								load(output.type, WasmLayout.DYN_PAYLOAD_OFFSET),
+								LocalSet(requiredLocal(values, output.id)),
+								Else
+							].concat(trapOrThrow(InvalidCast, 2)).concat([
+								End,
+								End
+							])
+						);
+						case _ if (isHandleScalar(output.type) && (switch (value.type) {
+							case Dyn:
+								true;
+							default:
+								false;
+						})): var source = requiredLocal(values, value.id),
+							destination = requiredLocal(values, output.id);
+						emit(body,
+							[
+								LocalGet(source),
+								I32Eqz,
+								If(null),
+								I32Const(0),
+								LocalSet(destination),
+								Else,
+								LocalGet(source),
+								I32Const(1),
+								I32And,
+								If(null)
+							].concat(trapOrThrow(InvalidCast, 2)).concat([
+								End,
+								LocalGet(source),
+								I32Load(0),
+								I32Const(typeId(output.type)),
+								I32Eq,
+								If(null),
+								LocalGet(source),
+								I32Load(WasmLayout.DYN_PAYLOAD_OFFSET),
+								LocalSet(destination),
+								Else
+							]).concat(trapOrThrow(InvalidCast, 2)).concat([
+								End,
+								End
+							]));
 						default:
-							false;
-					})): emit(
-						body,
-						// Null reads as false, as HashLink's hl_dyn_casti does; a box of another type fails the cast (ADR 0033).
-						[
-							LocalGet(requiredLocal(values, value.id)),
-							I32Eqz,
-							If(null),
-							I32Const(0),
-							LocalSet(requiredLocal(values, output.id)),
-							Else,
-							LocalGet(requiredLocal(values, value.id)),
-							I32Load(0),
-							I32Const(typeId(output.type)),
-							I32Eq,
-							If(null),
-							LocalGet(requiredLocal(values, value.id)),
-							load(output.type, WasmLayout.DYN_PAYLOAD_OFFSET),
-							LocalSet(requiredLocal(values, output.id)),
-							Else
-						].concat(trapOrThrow(InvalidCast, 2)).concat([
-							End,
-							End
-						])
-					);
-					case _ if (isHandleScalar(output.type) && (switch (value.type) {
-						case Dyn:
-							true;
-						default:
-							false;
-					})): var source = requiredLocal(values, value.id), destination = requiredLocal(values, output.id);
-					emit(body,
-						[
-							LocalGet(source),
-							I32Eqz,
-							If(null),
-							I32Const(0),
-							LocalSet(destination),
-							Else,
-							LocalGet(source),
-							I32Const(1),
-							I32And,
-							If(null)
-						].concat(trapOrThrow(InvalidCast, 2)).concat([
-							End,
-							LocalGet(source),
-							I32Load(0),
-							I32Const(typeId(output.type)),
-							I32Eq,
-							If(null),
-							LocalGet(source),
-							I32Load(WasmLayout.DYN_PAYLOAD_OFFSET),
-							LocalSet(destination),
-							Else
-						]).concat(trapOrThrow(InvalidCast, 2)).concat([
-							End,
-							End
-						]));
-					default:
-						emit(body, [
-							LocalGet(requiredLocal(values, value.id)),
-							LocalSet(requiredLocal(values, output.id))
-						]);
-				}
+							emit(body, [
+								LocalGet(requiredLocal(values, value.id)),
+								LocalSet(requiredLocal(values, output.id))
+							]);
+					}
 				}
 			case IrOpcode.BeginTry, IrOpcode.EndTry:
 				throw new InternalError('A try region is laid out by the structured lowering, not lowered as an instruction');

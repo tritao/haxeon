@@ -488,7 +488,8 @@ class IrEnumDynamicDispatch extends IrFunctionPass {
 			var roots:Array<Int> = [];
 			if (usedReflection) {
 				var reflectable = reflectableObjects;
-				if (reflectable != null) for (name in reflectable) roots.push(IrTypeIds.id(Obj(SymbolTable.intern(name))));
+				if (reflectable != null) for (name in reflectable)
+					roots.push(IrTypeIds.id(Obj(SymbolTable.intern(name))));
 				for (object in program.objects)
 					if (compiler.semantic.SemanticSignature.isAnonymousName(object.name))
 						roots.push(IrTypeIds.id(Obj(SymbolTable.intern(object.name))));
@@ -998,13 +999,15 @@ class IrEnumDynamicDispatch extends IrFunctionPass {
 	static function testCandidates(type:IrType, requested:Array<EnumDynamicRequest>,
 			enums:Null<SymbolMap<IrEnum>>):Array<IrType> {
 		var targetName = switch type {
-			case Enum(valueSym): var value = valueSym.name(); value;
+			case Enum(valueSym): var value = valueSym.name();
+				value;
 			default: "";
 		},
 			declaration = enumDeclarationOf(targetName, enums), family = declaration == targetName;
 		return [for (request in requested) {
 			var candidate = request.type, candidateName = switch candidate {
-				case Enum(valueSym): var value = valueSym.name(); value;
+				case Enum(valueSym): var value = valueSym.name();
+					value;
 				default: "";
 			};
 			if (IrVerifier.sameType(candidate, type)

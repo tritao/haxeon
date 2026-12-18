@@ -1,7 +1,7 @@
 package compiler.ir.passes.enums;
 
-import compiler.core.Symbol.SymbolTable;
 import compiler.core.Maps;
+import compiler.core.Symbol.SymbolTable;
 import compiler.ir.Ir;
 import compiler.ir.IrBody;
 import compiler.ir.IrBodyBuilder;
@@ -464,7 +464,8 @@ class IrInlineEnumEligibility {
 
 	function isSelectedEnumDescriptor(type:IrType):Bool
 		return switch type {
-			case Enum(nameSym): var name = nameSym.name(); planner.shape(name) != null;
+			case Enum(nameSym): var name = nameSym.name();
+				planner.shape(name) != null;
 			default: false;
 		};
 
@@ -482,8 +483,10 @@ class IrInlineEnumEligibility {
 	// layout: the enums that reach one are found once (`nativeEnums`), as a walk of each enum's paths would visit them again.
 	function nativePayload(type:IrType):Bool
 		return switch type {
-			case Enum(nameSym): var name = nameSym.name(); nativeEnumNames().exists(name);
-			case Obj(nameSym): var name = nameSym.name(); var object = objects.get(name);
+			case Enum(nameSym): var name = nameSym.name();
+				nativeEnumNames().exists(name);
+			case Obj(nameSym): var name = nameSym.name();
+				var object = objects.get(name);
 				object != null && object.isValue && (object.nativeLayout != null
 					|| Lambda.exists(object.fields, field -> nativePayload(IrTypeTools.valueType(field.type))));
 			case Nullable(inner): nativePayload(inner);
@@ -624,7 +627,8 @@ class IrInlineEnumEligibility {
 
 	function hasSelectedEnum(type:IrType, seenValues:Array<String>):Bool
 		return switch type {
-			case Enum(nameSym): var name = nameSym.name(); planner.shape(name) != null;
+			case Enum(nameSym): var name = nameSym.name();
+				planner.shape(name) != null;
 			case Nullable(inner), Array(inner), Iterator(inner): hasSelectedEnum(inner, seenValues);
 			case Function(arguments, result): Lambda.exists(arguments,
 				argument -> hasSelectedEnum(argument, seenValues)) || hasSelectedEnum(result, seenValues);

@@ -225,7 +225,8 @@ class LocalBindingChecker extends BindingWalker {
 		var isFunction = false;
 		if (initializerId != AstExprId.NONE && body.exprKindAt(initializerId) == KLambda) {
 			var coldData = body.cold;
-			var lam = coldData != null && coldData.lambdas != null ? coldData.lambdas[body.exprArg0At(initializerId)] : null;
+			var lam = coldData != null
+				&& coldData.lambdas != null ? coldData.lambdas[body.exprArg0At(initializerId)] : null;
 			if (lam != null) {
 				if (lam.isNamed == 2) {
 					functions.set(declaration, true);

@@ -327,7 +327,8 @@ class AnalysisTransaction {
 			dirtyState:ModuleState, startedAt:Float):Null<AnalysisResult> {
 		var oldAst = dirtyState.lastGoodAst,
 			oldModel = dirtyState.lastGoodSemanticModel;
-		if (oldAst == null || oldModel == null || dirtyState.packageCode || snapshot.canonicalOf(dirtyState.name) == null)
+		if (oldAst == null || oldModel == null || dirtyState.packageCode
+			|| snapshot.canonicalOf(dirtyState.name) == null)
 			return null;
 		if (hasReleasedUnits(dirtyState))
 			return null;

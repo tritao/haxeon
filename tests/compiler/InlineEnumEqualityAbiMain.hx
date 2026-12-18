@@ -1,5 +1,5 @@
-import compiler.core.Symbol.SymbolTable;
 import compiler.CompileOptions;
+import compiler.core.Symbol.SymbolTable;
 import compiler.ir.Ir;
 import compiler.ir.IrBuilder;
 import compiler.ir.IrFunction;
@@ -106,7 +106,8 @@ class InlineEnumEqualityAbiMain {
 			b.select(payload);
 			b.branch(b.equal(b.call(numberName, [a], I32), b.call(numberName, [z], I32)), owners, different);
 			b.select(owners);
-			b.returnValue(b.equal(b.call(ownerName, [a], Obj(SymbolTable.intern(owner.name))), b.call(ownerName, [z], Obj(SymbolTable.intern(owner.name)))));
+			b.returnValue(b.equal(b.call(ownerName, [a], Obj(SymbolTable.intern(owner.name))),
+				b.call(ownerName, [z], Obj(SymbolTable.intern(owner.name)))));
 			program.functions.push(b.finish(name, Bool, Provider(Enum(SymbolTable.intern(declaration.name)),
 				name == equality
 				? compiler.core.Provides.ProviderOperation.Equals
@@ -149,7 +150,8 @@ class InlineEnumEqualityAbiMain {
 					storage);
 			}
 			var ownerAlive = b.createBlock();
-			b.branch(b.equal(b.fieldGet(b.call(ownerName, [first], Obj(SymbolTable.intern(owner.name))), "id", I32), b.constInt(2)),
+			b.branch(b.equal(b.fieldGet(b.call(ownerName, [first], Obj(SymbolTable.intern(owner.name))), "id", I32),
+				b.constInt(2)),
 				ownerAlive, failure);
 			b.select(ownerAlive);
 			for (name in [equality, reflective]) {

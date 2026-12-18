@@ -1,9 +1,9 @@
 package compiler.ir.passes.values;
 
-import compiler.core.Symbol.SymbolTable;
 import compiler.core.InternalError;
 import compiler.core.Provides.ProviderOperation;
 import compiler.core.Provides.ProviderOperations;
+import compiler.core.Symbol.SymbolTable;
 import compiler.ir.Ir;
 import compiler.ir.IrBody;
 import compiler.ir.IrBuilder;
@@ -191,7 +191,8 @@ class IrValueInterfaceBoxes extends IrFunctionPass {
 
 	override public function request(kind:Int, type:IrType, name:Null<String>):Void {
 		var name = switch type {
-			case Obj(nameSym), Virtual(nameSym): var name = nameSym.name(); name;
+			case Obj(nameSym), Virtual(nameSym): var name = nameSym.name();
+				name;
 			default: "";
 		};
 		switch kind {
@@ -300,13 +301,15 @@ class IrValueInterfaceBoxes extends IrFunctionPass {
 
 	function objectKind(type:IrType, reader:IrFactReader):Int
 		return switch type {
-			case Obj(nameSym): var name = nameSym.name(); reader.read(OBJECT, name);
+			case Obj(nameSym): var name = nameSym.name();
+				reader.read(OBJECT, name);
 			default: 0;
 		};
 
 	static function valueName(type:IrType):String
 		return switch type {
-			case Obj(nameSym): var name = nameSym.name(); name;
+			case Obj(nameSym): var name = nameSym.name();
+				name;
 			default: throw new InternalError("A value interface conversion names no object");
 		};
 
@@ -331,7 +334,8 @@ class IrValueInterfaceBoxes extends IrFunctionPass {
 			case BOXED_CONVERSION:
 				var input = body.operand(row, 0), type = body.valueType(input), where = body.position(row);
 				reader.request(BOX, type);
-				var name = BOX_PREFIX + valueName(type), box = body.newValue("$interface-box", body.typeId(Obj(SymbolTable.intern(name))));
+				var name = BOX_PREFIX + valueName(type),
+					box = body.newValue("$interface-box", body.typeId(Obj(SymbolTable.intern(name))));
 				body.beginRow();
 				body.linkBefore(block, row, body.endRow(IrOpcode.NewObject, box, IrSymbol.of(name).id, where));
 				body.beginRow();
@@ -344,7 +348,8 @@ class IrValueInterfaceBoxes extends IrFunctionPass {
 				var out = body.valueType(body.output(row));
 				reader.request(CAST, out);
 				switch out {
-					case Virtual(nameSym): var name = nameSym.name(); body.setOperation(row, IrOpcode.Call, IrSymbol.of(CAST_PREFIX + name).id);
+					case Virtual(nameSym): var name = nameSym.name();
+						body.setOperation(row, IrOpcode.Call, IrSymbol.of(CAST_PREFIX + name).id);
 					default:
 				}
 			case UNBOXED_CAST:
@@ -395,7 +400,8 @@ class IrValueInterfaceBoxes extends IrFunctionPass {
 					for (value in byId.get(id) ?? []) {
 						var matched = builder.createBlock(), next = builder.createBlock();
 						builder.branch(builder.call("__std_is_exact_type",
-							[input, builder.typeValue(Obj(SymbolTable.intern(BOX_PREFIX + value)))], Bool), matched, next);
+							[input, builder.typeValue(Obj(SymbolTable.intern(BOX_PREFIX + value)))], Bool), matched,
+							next);
 						builder.select(matched);
 						builder.returnValue(builder.constInt(IrTypeIdentity.id(Obj(SymbolTable.intern(value)))));
 						builder.select(next);
@@ -559,10 +565,14 @@ class IrValueInterfaceBoxes extends IrFunctionPass {
 			var builder = new IrBuilder(), input = builder.argument("value", Dyn), resolvedBox = boxName;
 			if (resolvedBox != null) {
 				var boxed = builder.createBlock(), direct = builder.createBlock();
-				builder.branch(builder.call("__std_is_of_type", [input, builder.typeValue(Obj(SymbolTable.intern(resolvedBox)))], Bool),
+				builder.branch(builder.call("__std_is_of_type", [
+					input,
+					builder.typeValue(Obj(SymbolTable.intern(resolvedBox)))
+				], Bool),
 					boxed, direct);
 				builder.select(boxed);
-				builder.returnValue(builder.fieldGet(builder.safeCast(input, Obj(SymbolTable.intern(resolvedBox))), PAYLOAD,
+				builder.returnValue(builder.fieldGet(builder.safeCast(input, Obj(SymbolTable.intern(resolvedBox))),
+					PAYLOAD,
 					Obj(SymbolTable.intern(valueName))));
 				builder.select(direct);
 			}
@@ -587,15 +597,22 @@ class IrValueInterfaceBoxes extends IrFunctionPass {
 				input = builder.argument("value", Dyn),
 				resolvedBox = boxName;
 			if (resolvedBox == null) {
-				builder.returnValue(builder.call(intrinsic, [input, builder.typeValue(Obj(SymbolTable.intern(valueName)))], Bool));
+				builder.returnValue(builder.call(intrinsic, [
+					input,
+					builder.typeValue(Obj(SymbolTable.intern(valueName)))
+				], Bool));
 			} else {
 				var matched = builder.createBlock(), boxed = builder.createBlock();
-				builder.branch(builder.call(intrinsic, [input, builder.typeValue(Obj(SymbolTable.intern(valueName)))], Bool), matched,
+				builder.branch(builder.call(intrinsic, [input, builder.typeValue(Obj(SymbolTable.intern(valueName)))],
+					Bool), matched,
 					boxed);
 				builder.select(matched);
 				builder.returnValue(builder.constBool(true));
 				builder.select(boxed);
-				builder.returnValue(builder.call(intrinsic, [input, builder.typeValue(Obj(SymbolTable.intern(resolvedBox)))], Bool));
+				builder.returnValue(builder.call(intrinsic, [
+					input,
+					builder.typeValue(Obj(SymbolTable.intern(resolvedBox)))
+				], Bool));
 			}
 			builder.finish(name, Bool, Provider(Obj(SymbolTable.intern(valueName)),
 				ProviderOperations.detailed(ProviderOperation.InterfaceTypeTest, exact ? "exact" : "instance")));
@@ -637,15 +654,22 @@ class IrValueInterfaceBoxes extends IrFunctionPass {
 					checkValue = builder.createBlock(),
 					matched = builder.createBlock(),
 					next = builder.createBlock();
-				builder.branch(builder.call("__std_is_of_type", [input, builder.typeValue(Obj(SymbolTable.intern(boxName)))], Bool),
+				builder.branch(builder.call("__std_is_of_type", [
+					input,
+					builder.typeValue(Obj(SymbolTable.intern(boxName)))
+				], Bool),
 					existingBox, checkValue);
 				builder.select(existingBox);
 				builder.returnValue(builder.safeCast(input, Virtual(SymbolTable.intern(interfaceName))));
 				builder.select(checkValue);
-				builder.branch(builder.call("__std_is_of_type", [input, builder.typeValue(Obj(SymbolTable.intern(valueName)))], Bool),
+				builder.branch(builder.call("__std_is_of_type", [
+					input,
+					builder.typeValue(Obj(SymbolTable.intern(valueName)))
+				], Bool),
 					matched, next);
 				builder.select(matched);
-				var payload = builder.safeCast(input, Obj(SymbolTable.intern(valueName))), box = builder.newObject(boxName);
+				var payload = builder.safeCast(input, Obj(SymbolTable.intern(valueName))),
+					box = builder.newObject(boxName);
 				builder.fieldSet(box, PAYLOAD, payload);
 				builder.returnValue(builder.toVirtual(box, Virtual(SymbolTable.intern(interfaceName))));
 				builder.select(next);

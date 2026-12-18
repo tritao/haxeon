@@ -5,10 +5,10 @@ import compiler.ir.IrFunction;
 import compiler.ir.IrOpcode;
 import compiler.ir.IrPosition;
 import compiler.ir.IrSymbol;
+import compiler.ir.IrVerifier;
+import compiler.ir.inspect.IrInterpreter;
 import compiler.ir.passes.enums.IrInlineEnumCaseAccess.IrInlineEnumReferenceAccess;
 import compiler.ir.passes.values.IrValueLaneReference;
-import compiler.ir.inspect.IrInterpreter;
-import compiler.ir.IrVerifier;
 
 class InlineEnumReferenceMain {
 	static function tempRoot():String {

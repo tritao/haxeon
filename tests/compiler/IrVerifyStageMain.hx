@@ -1,15 +1,15 @@
-import compiler.core.Symbol.SymbolTable;
 import compiler.core.InternalError;
-import compiler.ir.codec.IrFunctionStateEquality;
+import compiler.core.Symbol.SymbolTable;
 import compiler.ir.Ir;
 import compiler.ir.IrBuilder;
 import compiler.ir.IrFunction;
 import compiler.ir.IrOpcode;
 import compiler.ir.IrPosition;
 import compiler.ir.IrTypeIds;
+import compiler.ir.IrVerifyStage;
+import compiler.ir.codec.IrFunctionStateEquality;
 import compiler.ir.pipeline.IrFunctionStages;
 import compiler.ir.reuse.IrStageMemos;
-import compiler.ir.IrVerifyStage;
 import compiler.query.ComputedQueryKind;
 import compiler.query.QueryDatabase;
 

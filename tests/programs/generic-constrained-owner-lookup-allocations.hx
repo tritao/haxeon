@@ -45,7 +45,8 @@ class ValueLookup<K:Hashable, V> {
 }
 
 class LookupCensus {
-	static var values:ValueLookup<LookupKey, LookupValue> = new ValueLookup<LookupKey, LookupValue>(new LookupKey(4), new LookupValue(7, new LookupOwner(9)));
+	static var values:ValueLookup<LookupKey, LookupValue> = new ValueLookup<LookupKey, LookupValue>(new LookupKey(4),
+		new LookupValue(7, new LookupOwner(9)));
 	static var owner:LookupOwner = new LookupOwner(9);
 	static var noise:Null<LookupOwner> = null;
 	public static function prepare():Void {

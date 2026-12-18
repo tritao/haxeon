@@ -1,6 +1,6 @@
-import compiler.core.Symbol.SymbolTable;
 import compiler.core.Provides.ProviderOperation;
 import compiler.core.Provides.ProviderOperations;
+import compiler.core.Symbol.SymbolTable;
 import compiler.ir.Ir;
 import compiler.ir.IrBuilder;
 import compiler.ir.IrFunction;

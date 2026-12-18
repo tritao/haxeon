@@ -50,7 +50,8 @@ class IrHlFrameStorage {
 
 	public static function isArea(type:IrType):Bool
 		return switch type {
-			case Abstract(nameSym): var name = nameSym.name(); name == AREA_TYPE_NAME;
+			case Abstract(nameSym): var name = nameSym.name();
+				name == AREA_TYPE_NAME;
 			default: false;
 		};
 }

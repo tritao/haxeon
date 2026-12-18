@@ -1,5 +1,5 @@
-import compiler.core.Symbol.SymbolTable;
 import compiler.backend.BackendTarget;
+import compiler.core.Symbol.SymbolTable;
 import compiler.ir.Ir;
 import compiler.ir.IrBuilder;
 import compiler.ir.IrFunction;

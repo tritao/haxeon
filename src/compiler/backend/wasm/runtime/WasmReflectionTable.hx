@@ -1,8 +1,8 @@
 package compiler.backend.wasm.runtime;
 
-import compiler.core.Symbol.SymbolTable;
 import compiler.backend.wasm.WasmTypeIdPlan;
 import compiler.core.Symbol.SymbolMap;
+import compiler.core.Symbol.SymbolTable;
 import compiler.ir.Ir.IrProgram;
 
 private typedef ReflectionRow = {

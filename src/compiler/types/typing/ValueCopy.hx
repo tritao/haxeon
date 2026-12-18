@@ -2,7 +2,6 @@ package compiler.types.typing;
 
 import compiler.types.Type.CompilerType;
 import compiler.types.Type.NominalKind;
-import compiler.types.TypedAst.TypedExpression;
 import compiler.types.TypedAst.ValueCopyLayout;
 import compiler.types.TypedBody.TypedBodyBuilder;
 import compiler.types.TypedBody.TypedExprId;

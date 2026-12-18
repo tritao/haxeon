@@ -184,7 +184,11 @@ class IrBodyMain {
 		var marks = new IrValueMarks();
 		function signature(types:Array<IrType>):IrFunction
 			return built("mentions", [for (i in 0...types.length) new IrValue(i, "arg" + i, types[i])], Void, []);
-		var both = signature([Enum(SymbolTable.intern("A")), Enum(SymbolTable.intern("A")), Enum(SymbolTable.intern("B"))]),
+		var both = signature([
+			Enum(SymbolTable.intern("A")),
+			Enum(SymbolTable.intern("A")),
+			Enum(SymbolTable.intern("B"))
+		]),
 			nested = signature([Function([Array(Enum(SymbolTable.intern("A")))], EnumTag(SymbolTable.intern("B")))]),
 			reversed = signature([Enum(SymbolTable.intern("B")), Enum(SymbolTable.intern("A"))]),
 			onlyA = signature([Enum(SymbolTable.intern("A"))]),
@@ -258,7 +262,8 @@ class IrBodyMain {
 			(rows, at) -> rows.endTry(2, false, at),
 			(rows, at) -> rows.plain(IrOpcode.Catch, value("caught", Dyn), 0, at),
 			(rows, at) -> rows.plain(IrOpcode.GlobalGet, value("global", I32), symbol("Main.counter"), at),
-			(rows, at) -> rows.plain(IrOpcode.TypeDescriptor, value("descriptor", Obj(SymbolTable.intern("runtime.TypeDescriptor"))),
+			(rows, at) -> rows.plain(IrOpcode.TypeDescriptor,
+				value("descriptor", Obj(SymbolTable.intern("runtime.TypeDescriptor"))),
 				symbol("Main"), at),
 			(rows, at) -> rows.store(IrOpcode.GlobalSet, [a], symbol("Main.counter"), at),
 			(rows, at) -> rows.binary(IrOpcode.Add, value("add", I32), a, b, at),
@@ -296,7 +301,8 @@ class IrBodyMain {
 			(rows, at) -> rows.unary(IrOpcode.ExactCast, value("exactCast", Obj(SymbolTable.intern("Base"))), o, at),
 			(rows, at) -> rows.methodCall(value("method", I32), o, "get", [a], false, at),
 			(rows, at) -> rows.methodCall(value("terminal", I32), o, "take", [], true, at),
-			(rows, at) -> rows.plain(IrOpcode.NewObject, value("object", Obj(SymbolTable.intern("Point"))), symbol("Point"), at),
+			(rows, at) -> rows.plain(IrOpcode.NewObject, value("object", Obj(SymbolTable.intern("Point"))),
+				symbol("Point"), at),
 			(rows, at) -> rows.plain(IrOpcode.ValueInit, value("init", Obj(SymbolTable.intern("Point"))), 0, at),
 			(rows, at) -> rows.unaryAux(IrOpcode.FieldGet, value("field", I32), o, symbol("x"), at),
 			(rows, at) -> rows.store(IrOpcode.FieldSet, [o, a], symbol("x"), at),
@@ -924,7 +930,9 @@ class IrBodyMain {
 			"Pair" => object("Pair", true, [field("x", I32), field("y", I32)]),
 			"Holder" => object("Holder", false, [field("pair", Obj(SymbolTable.intern("Pair")))])
 		]);
-		var holder = value("holder", Obj(SymbolTable.intern("Holder"))), pair = value("pair", Obj(SymbolTable.intern("Pair"))), x = value("x", I32);
+		var holder = value("holder", Obj(SymbolTable.intern("Holder"))),
+			pair = value("pair", Obj(SymbolTable.intern("Pair"))),
+			x = value("x", I32);
 		var construct = built("Main.construct", [holder, x], I32, [
 			{id: 0, rows: [valueInit(pair), fieldSet(pair, "x", x), fieldSet(holder, "pair", pair), returns(x)]}
 		]);

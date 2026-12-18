@@ -135,7 +135,8 @@ class IrNullFoldAnswers {
 
 	function isNullableReferenceType(type:IrType):Bool {
 		return switch IrTypeTools.valueType(type) {
-			case Obj(nameSym): var name = nameSym.name(); !excludedObjects.exists(name);
+			case Obj(nameSym): var name = nameSym.name();
+				!excludedObjects.exists(name);
 			case Virtual(_) | Function(_, _) | Dyn | Array(_) | Structure(_): true;
 			case Nullable(inner): isNullableReferenceType(inner);
 			default: false;
@@ -320,7 +321,8 @@ class IrWholeProgramNullFold {
 				excluded.set(object.name, true);
 		function exclude(result:IrType):Void
 			switch IrTypeTools.valueType(result) {
-				case Obj(nameSym): var name = nameSym.name(); excluded.set(name, true);
+				case Obj(nameSym): var name = nameSym.name();
+					excluded.set(name, true);
 				default:
 			}
 		for (native in program.natives)

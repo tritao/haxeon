@@ -721,7 +721,8 @@ class WasmGcRepresentation implements WasmValueRepresentation implements WasmAgg
 
 	public function toVirtual(value:IrValue, destination:Int, valueLocal:Int):WasmLoweringResult
 		return switch value.type {
-			case Abstract(sym) if (sym == compiler.ir.IrTypeTools.NATIVE_POINTER): throw new InternalError("Wasm GC cannot cast a borrowed native pointer to a virtual interface");
+			case Abstract(sym) if (sym == compiler.ir.IrTypeTools.NATIVE_POINTER)
+				: throw new InternalError("Wasm GC cannot cast a borrowed native pointer to a virtual interface");
 			case Obj(_), Enum(_), Array(_), Iterator(_), Function(_, _), Bytes, ManagedBytes, Dyn, Abstract(_),
 				Virtual(_), Structure(_):
 				[LocalGet(valueLocal), LocalSet(destination)];
@@ -1044,7 +1045,8 @@ class WasmGcRepresentation implements WasmValueRepresentation implements WasmAgg
 			// An object with a class id was answered by its id.
 			if (byClassId && plan.program.classIds.ids.exists(object.name))
 				continue;
-			appendTypeTest(body, valueLocal, typeLocal, outputLocal, Obj(SymbolTable.intern(object.name)), plan.objectType(object.name));
+			appendTypeTest(body, valueLocal, typeLocal, outputLocal, Obj(SymbolTable.intern(object.name)),
+				plan.objectType(object.name));
 			if (exact)
 				for (descendant in descendants(object.name)) {
 					if (!plan.hasObjectType(descendant))
@@ -2085,7 +2087,8 @@ class WasmGcRepresentation implements WasmValueRepresentation implements WasmAgg
 
 	static function isNamedAbstract(type:IrType, name:String):Bool
 		return switch type {
-			case Abstract(abstractNameSym): var abstractName = abstractNameSym.name(); abstractName == name;
+			case Abstract(abstractNameSym): var abstractName = abstractNameSym.name();
+				abstractName == name;
 			default: false;
 		};
 
@@ -2103,7 +2106,8 @@ class WasmGcRepresentation implements WasmValueRepresentation implements WasmAgg
 
 	static function requireEnumName(type:IrType):String
 		return switch type {
-			case Enum(nameSym): var name = nameSym.name(); name;
+			case Enum(nameSym): var name = nameSym.name();
+				name;
 			default: throw new InternalError('Wasm GC enum operation requires an enum, got ${IrTypeIdentity.text(type)}');
 		};
 
@@ -2117,7 +2121,8 @@ class WasmGcRepresentation implements WasmValueRepresentation implements WasmAgg
 
 	static function requireObjectName(type:IrType):String
 		return switch type {
-			case Obj(nameSym): var name = nameSym.name(); name;
+			case Obj(nameSym): var name = nameSym.name();
+				name;
 			default: throw new InternalError('Wasm GC field access requires an object reference, got ${IrTypeIdentity.text(type)}');
 		};
 

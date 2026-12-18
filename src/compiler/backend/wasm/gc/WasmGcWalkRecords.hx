@@ -1,11 +1,11 @@
 package compiler.backend.wasm.gc;
 
-import compiler.core.Symbol.SymbolTable;
 import compiler.backend.wasm.WasmModule.WasmFunction;
 import compiler.backend.wasm.WasmModule.WasmModule;
 import compiler.backend.wasm.WasmTypes.WasmInstruction;
 import compiler.backend.wasm.WasmTypes.WasmValueType;
 import compiler.core.InternalError;
+import compiler.core.Symbol.SymbolTable;
 import compiler.runtime.RuntimeType;
 
 /** The runtime's walk records on Wasm GC, which loops over a map walk with (ADR 0029). */

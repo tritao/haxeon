@@ -1070,7 +1070,8 @@ class CallResolver {
 			}
 			// As through an explicit `this`: the owner's parameters are the receiver's.
 			var preset:Map<String, CompilerType> = receiverId == TypedExprId.NONE
-				? [] : CallArguments.copyMap(session.representation.nominalSubstitutions(projectNominal(b.exprTypeAt(receiverId),
+				? [] : CallArguments.copyMap(session.representation
+				.nominalSubstitutions(projectNominal(b.exprTypeAt(receiverId),
 				methodInfo.owner))),
 				parameters = BodyTyper.functionTypeParameters(method);
 			// A Void expectation is a statement whose result is discarded, not a result of type Void.

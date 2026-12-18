@@ -28,7 +28,8 @@ class NativeClosurePatchMain {
 		var changed = compiler.compile("Main");
 		if (changed.requiresReload || changed.artifact.hashLink().patchBytes == null)
 			throw "A body edit did not produce a compatible patch";
-		live.apply(new Patch(first.revision, changed.revision, Needed.present(changed.artifact.hashLink().patchBytes, "patch bytes"),
+		live.apply(new Patch(first.revision, changed.revision,
+			Needed.present(changed.artifact.hashLink().patchBytes, "patch bytes"),
 			changed.changedFunctions)).unwrap();
 		if (live.callInt(mainId) != 6)
 			throw "The patched function kept its old body";

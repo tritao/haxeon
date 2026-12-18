@@ -1,10 +1,10 @@
 package compiler.ir.passes.arrays;
 
 import compiler.core.Provides.ProviderOperation;
-import compiler.ir.codec.IrTypeCodec;
 import compiler.ir.Ir;
 import compiler.ir.IrBuilder;
 import compiler.ir.IrFunction;
+import compiler.ir.codec.IrTypeCodec;
 import compiler.ir.passes.arrays.IrValueArrayProgramRewrite.IrValueArrayRequests;
 
 /**

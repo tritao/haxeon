@@ -156,7 +156,11 @@ class IrInterfaceDispatch {
 		if (!isEntry(name))
 			return null;
 		var parsed = parse(name);
-		return {receiver: parsed.isClass ? Obj(SymbolTable.intern(parsed.owner)) : Virtual(SymbolTable.intern(parsed.owner)), method: parsed.method};
+		return {
+			receiver: parsed.isClass
+				? Obj(SymbolTable.intern(parsed.owner)) : Virtual(SymbolTable.intern(parsed.owner)),
+			method: parsed.method
+		};
 	}
 
 	/**
@@ -509,7 +513,8 @@ class IrInterfaceDispatch {
 			var functionSymbol = byName.get(owner) != null ? declarations.findMethodSymbol(owner, method) : null,
 				found = functionSymbol == null ? null : byFunction.getSymbol(functionSymbol);
 			return found == null ? null : {
-				arguments: [Obj(SymbolTable.intern(owner))].concat([for (index in 1...found.arguments.length) found.arguments[index].type]),
+				arguments: [Obj(SymbolTable.intern(owner))]
+					.concat([for (index in 1...found.arguments.length) found.arguments[index].type]),
 				result: found.result
 			};
 		}
@@ -620,7 +625,9 @@ class IrInterfaceDispatch {
 		var classId = targets.length > 1 ? builder.classId(receiver) : null;
 		function search(low:Int, high:Int):Void {
 			if (high - low == 1) {
-				var target = targets[low], type:IrType = Obj(SymbolTable.intern(target.object)), matched = builder.createBlock();
+				var target = targets[low],
+					type:IrType = Obj(SymbolTable.intern(target.object)),
+					matched = builder.createBlock();
 				// The class id the search read proves the class where ids are the program's: no object of another layout has one.
 				var id = idsProveClasses ? classId : null;
 				if (id != null)
@@ -777,7 +784,8 @@ class IrInterfaceDispatch {
 		var named:Map<String, Bool> = [];
 		function note(type:IrType):Void
 			switch type {
-				case Obj(nameSym): var name = nameSym.name(); named.set(name, true);
+				case Obj(nameSym): var name = nameSym.name();
+					named.set(name, true);
 				case Nullable(inner): note(inner);
 				default:
 			}
@@ -1120,7 +1128,8 @@ class IrInterfaceCalls extends IrFunctionPass {
 		// A value the call carries, or an enum, which the inline enum storage decided after this may keep inline, or a nullable scalar.
 		function carries(type:IrType):Bool
 			return switch type {
-				case Obj(nameSym): var name = nameSym.name(); reader.read(VALUE, name) == 1;
+				case Obj(nameSym): var name = nameSym.name();
+					reader.read(VALUE, name) == 1;
 				case Enum(_): true;
 				case Nullable(inner): nullableScalars && IrNullableScalarFlow.inner(type) != null || carries(inner);
 				default: false;

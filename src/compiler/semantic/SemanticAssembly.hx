@@ -1200,7 +1200,8 @@ class SemanticAssembly {
 		if (!stayLazy) {
 			purity.update(session.canonicalOf, names, derivedClasses, derived, owners, keepPurityNodes);
 			if (context.options.checkReuse)
-				checkPurity(purity, keepPurityNodes, classes, interfaces, enums, abstracts, typeAliases, programFunctions);
+				checkPurity(purity, keepPurityNodes, classes, interfaces, enums, abstracts, typeAliases,
+					programFunctions);
 		}
 
 		var invalid:Map<String, Bool> = [],

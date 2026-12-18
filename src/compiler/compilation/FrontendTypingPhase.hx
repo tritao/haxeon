@@ -569,13 +569,13 @@ class FrontendTypingPhase {
 				for (n in expected)
 					inExpected.set(SymbolTable.intern(n), true);
 				var missing = [for (n in expected) {
-						var sym = SymbolTable.known(n);
-						if (sym.isNone() || !inActual.exists(sym)) n;
-					}],
+					var sym = SymbolTable.known(n);
+					if (sym.isNone() || !inActual.exists(sym)) n;
+				}],
 					extra = [for (n in actual) {
-						var sym = SymbolTable.known(n);
-						if (sym.isNone() || !inExpected.exists(sym)) n;
-					}];
+					var sym = SymbolTable.known(n);
+					if (sym.isNone() || !inExpected.exists(sym)) n;
+				}];
 				throw new InternalError('--check-reuse: settled $label count ${actual.length} != ${expected.length} (missing: ${missing.slice(0, 5)}, extra: ${extra.slice(0, 5)})');
 			}
 			for (i in 0...expected.length)

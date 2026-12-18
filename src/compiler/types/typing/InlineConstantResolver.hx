@@ -5,7 +5,6 @@ import compiler.core.Diagnostic.CompileError;
 import compiler.core.DiagnosticCode;
 import compiler.core.Source.SourceSpan;
 import compiler.syntax.Ast.AstField;
-import compiler.types.InlineConstantEvaluator;
 import compiler.types.typing.InlineConstantState.ResolvedInlineConstant;
 
 /** Resolves inline fields, detects cycles, and memoizes their typed constant values. */

@@ -9,10 +9,10 @@ import compiler.ir.IrFunction;
 import compiler.ir.IrObjectTable;
 import compiler.ir.IrProgramIndex;
 import compiler.ir.IrTypeIdentity;
+import compiler.ir.IrVerifier;
 import compiler.ir.passes.objects.IrGenericOwnerErasure;
 import compiler.ir.pipeline.IrDerivedHelpers;
 import compiler.ir.pipeline.IrFunctionIndex;
-import compiler.ir.IrVerifier;
 
 /**
  * Method values (`var f = b.name`), bound to their receiver with virtual dispatch, as in Haxe: the method that runs is the one of

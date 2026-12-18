@@ -275,8 +275,10 @@ class WasmScalarAbi {
 					continue;
 				seen.set(keyId, true);
 				var possible:haxe.ds.ReadOnlyArray<IrObject> = switch receiver {
-					case Obj(nameSym): var name = nameSym.name(); index.subtypesOf(name);
-					case Virtual(nameSym): var name = nameSym.name(); index.implementorsOf(name);
+					case Obj(nameSym): var name = nameSym.name();
+						index.subtypesOf(name);
+					case Virtual(nameSym): var name = nameSym.name();
+						index.implementorsOf(name);
 					default: [];
 				};
 				var targets:Array<WasmScalarVirtualTarget> = [],
@@ -517,14 +519,15 @@ class WasmScalarAbi {
 				// A typed virtual call transports the same closure reference. Its scalar callable ABI is safe
 				// only when every possible implementation accepts the exact declared signature at that position.
 				var index = IrProgramIndex.of(program),
-					targets:haxe.ds.ReadOnlyArray<compiler.ir.Ir.IrObject> = switch body.valueType(body.operand(row, 0)) {
-						case Obj(nameSym): index.subtypesOf(nameSym.name());
-						case Virtual(nameSym): index.implementorsOf(nameSym.name());
-						default: [];
-					},
-						method = body.symbol(row).name,
-						count = body.operandCount(row) - 1,
-						safe = targets.length > 0;
+					targets:haxe.ds.ReadOnlyArray<compiler.ir.Ir.IrObject> = switch body.valueType(body.operand(row,
+						0)) {
+							case Obj(nameSym): index.subtypesOf(nameSym.name());
+							case Virtual(nameSym): index.implementorsOf(nameSym.name());
+							default: [];
+						},
+							method = body.symbol(row).name,
+							count = body.operandCount(row) - 1,
+							safe = targets.length > 0;
 				for (object in targets) {
 					var name = index.findMethod(object.name, method),
 						target = name == null ? null : originalOf(name);
@@ -571,7 +574,8 @@ class WasmScalarAbi {
 
 	function lookupField(type:IrType, name:String):Null<IrObjectField> {
 		var owner:Null<String> = switch type {
-			case Obj(valueSym): var value = valueSym.name(); value;
+			case Obj(valueSym): var value = valueSym.name();
+				value;
 			default: null;
 		};
 		while (owner != null) {
@@ -1412,7 +1416,8 @@ class WasmScalarAbi {
 
 	static function objectName(type:IrType):String
 		return switch type {
-			case Obj(nameSym): var name = nameSym.name(); name;
+			case Obj(nameSym): var name = nameSym.name();
+				name;
 			default: throw new InternalError('Expected a value object, got $type');
 		};
 

@@ -1,6 +1,6 @@
-import compiler.core.Symbol.SymbolTable;
 import compiler.backend.hl.HlWriter;
 import compiler.backend.hl.lower.HlLower;
+import compiler.core.Symbol.SymbolTable;
 import compiler.ir.Ir.IrProgram;
 import compiler.ir.Ir.IrType;
 import compiler.ir.IrBuilder;

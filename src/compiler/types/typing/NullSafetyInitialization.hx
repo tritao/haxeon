@@ -5,12 +5,9 @@ import compiler.core.Maps;
 import compiler.core.Source.SourceSpan;
 import compiler.syntax.Ast.AstClass;
 import compiler.syntax.Ast.AstField;
-import compiler.types.TypedAst.TypedExpression;
 import compiler.types.TypedAst.TypedField;
 import compiler.types.TypedAst.TypedFunction;
-import compiler.types.TypedAst.TypedStatement;
 import compiler.types.TypedBody;
-import compiler.types.TypedChildren;
 
 /**
  * Haxe's null-safety rules for a checked class's fields (`check_var_fields` in `nullSafety.ml`): a field that does not take null

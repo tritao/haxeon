@@ -1,4 +1,3 @@
-import compiler.core.Symbol.SymbolTable;
 import compiler.CompileOptions;
 import compiler.backend.wasm.WasmLayout;
 import compiler.backend.wasm.WasmModule;
@@ -6,6 +5,7 @@ import compiler.backend.wasm.WasmTypeIdPlan;
 import compiler.backend.wasm.WasmTypes;
 import compiler.backend.wasm.linear.WasmLinearContext;
 import compiler.backend.wasm.linear.WasmLinearRuntime;
+import compiler.core.Symbol.SymbolTable;
 import compiler.ir.Ir;
 
 /** Nominal query signatures retain their checks but share one physical native operation. */
@@ -26,7 +26,10 @@ class WasmClosureReceiverRuntimeMain {
 				name: "query" + index,
 				library: "haxeon_runtime",
 				symbol: "__closure_receiver_if_match",
-				arguments: [Function([EnumTag(SymbolTable.intern(name))], EnumTag(SymbolTable.intern(name))), Function([I32], I32)],
+				arguments: [
+					Function([EnumTag(SymbolTable.intern(name))], EnumTag(SymbolTable.intern(name))),
+					Function([I32], I32)
+				],
 				result: Dyn
 			});
 		}

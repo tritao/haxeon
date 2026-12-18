@@ -100,7 +100,10 @@ class EnumReflection {
 
 	/** A local of `inner` holding `valueId`, read as `local`. */
 	static function bindId(bodyTyper:BodyTyping, b:TypedBodyBuilder, inner:Scope, name:String, valueId:TypedExprId,
-			type:CompilerType, span:SourceSpan):{statement:TypedStmtId, local:TypedExprId} {
+			type:CompilerType, span:SourceSpan):{
+				statement:TypedStmtId,
+				local:TypedExprId
+			} {
 		var binding = inner.define(name, type, span);
 		bodyTyper.bindCell(binding, type);
 		var id = binding.local;

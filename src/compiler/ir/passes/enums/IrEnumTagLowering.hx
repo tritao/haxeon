@@ -310,8 +310,10 @@ class IrTagEscapeReader extends IrFunctionPass {
 	/** The object type of a fact key: `O` for a class, `V` for an interface, then the name. */
 	static function typeKey(type:IrType):Null<String>
 		return switch type {
-			case Obj(nameSym): var name = nameSym.name(); "O" + name;
-			case Virtual(nameSym): var name = nameSym.name(); "V" + name;
+			case Obj(nameSym): var name = nameSym.name();
+				"O" + name;
+			case Virtual(nameSym): var name = nameSym.name();
+				"V" + name;
 			default: null;
 		};
 
@@ -429,7 +431,8 @@ class IrTagEscapeReader extends IrFunctionPass {
 
 	override public function request(kind:Int, type:IrType, name:Null<String>):Void
 		switch type {
-			case EnumTag(nameSym): var name = nameSym.name(); required.set(SymbolTable.intern(name), true);
+			case EnumTag(nameSym): var name = nameSym.name();
+				required.set(SymbolTable.intern(name), true);
 			default: throw new InternalError("An enum tag adapter request names no tag");
 		}
 
@@ -913,7 +916,8 @@ class IrBodyTagEscapes {
 
 	static function tagName(type:IrType):Null<String>
 		return switch type {
-			case EnumTag(nameSym): var name = nameSym.name(); name;
+			case EnumTag(nameSym): var name = nameSym.name();
+				name;
 			default: null;
 		};
 
@@ -1620,13 +1624,15 @@ class IrEnumTagLoweringPass extends IrTagEscapeReader {
 				physical = mapped(logical),
 				value = b.argument('argument$index', physical);
 			converted.push(switch physical {
-				case EnumTag(enumNameSym): var enumName = enumNameSym.name(); b.safeCast(b.call(IrEnumTagStorage.boxName(enumName), [value], Dyn), logical);
+				case EnumTag(enumNameSym): var enumName = enumNameSym.name();
+					b.safeCast(b.call(IrEnumTagStorage.boxName(enumName), [value], Dyn), logical);
 				default: value;
 			});
 		}
 		var called = cNative ? b.cNativeCall(name, converted, result) : b.call(name, converted, result);
 		var returned = switch mapped(result) {
-			case EnumTag(enumNameSym): var enumName = enumNameSym.name(); b.call(IrEnumTagStorage.unboxName(enumName), [b.toDyn(called)], mapped(result));
+			case EnumTag(enumNameSym): var enumName = enumNameSym.name();
+				b.call(IrEnumTagStorage.unboxName(enumName), [b.toDyn(called)], mapped(result));
 			default: called;
 		};
 		b.returnValue(returned);

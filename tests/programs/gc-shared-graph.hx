@@ -51,12 +51,14 @@ function main():Int {
 		#end
 		var link = links;
 		for (i in 0...128) {
-			if (link == null || link.index != 127 - i || link.root.value != link.size - 1 || link.root.common == null || link.root.common.value != 42)
+			if (link == null || link.index != 127 - i || link.root.value != link.size - 1 || link.root.common == null
+				|| link.root.common.value != 42)
 				return 5;
 			link = link.next;
 		}
 		var common = root.common;
-		if (common == null || common.value != 42 || common.left != common || common.right != common || common.common != common)
+		if (common == null || common.value != 42 || common.left != common || common.right != common
+			|| common.common != common)
 			return 1;
 		var cursor:Null<SharedCell> = root;
 		var count = 0;

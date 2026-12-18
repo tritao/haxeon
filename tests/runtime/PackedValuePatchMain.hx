@@ -48,7 +48,8 @@ class PackedValuePatchMain {
 			var next = compiler.compile('Main');
 			if (next.requiresReload || next.artifact.hashLink().patchBytes == null)
 				throw 'body edit did not produce a patch';
-			live.apply(new Patch(first.revision, next.revision, Needed.present(next.artifact.hashLink().patchBytes, "patch bytes"),
+			live.apply(new Patch(first.revision, next.revision,
+				Needed.present(next.artifact.hashLink().patchBytes, "patch bytes"),
 				next.changedFunctions)).unwrap();
 			if (live.callInt(id) != 42)
 				throw 'wrong patched value';

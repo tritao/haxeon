@@ -12,7 +12,7 @@ import runtime.memory.RawPtr;
  * Encapsulates raw allocation, immediate release, aligned size rounding, bulk copy/fill, and typed
  * `UInt8` / `Int` / `haxe.Int64` element access with identical inline codegen to direct `RawPtr` operations.
  */
-abstract AtomicSlab(RawPtr<UInt8>) from RawPtr<UInt8> to RawPtr<UInt8> {
+abstract AtomicSlab(RawPtr<UInt8>) from RawPtr < UInt8 > to RawPtr<UInt8> {
 	/** A null (unallocated) slab handle. */
 	public static inline function nullSlab():AtomicSlab {
 		var p:RawPtr<UInt8> = RawPtr.nullPtr();

@@ -306,10 +306,14 @@ class IrUninstantiatedTypeNulls extends IrFunctionPass {
 		if (row >= 0 && body.opcode(row) == IrOpcode.ConstNull)
 			return true;
 		return switch body.valueType(value) {
-			case Enum(nameSym) | EnumTag(nameSym) | Nullable(Enum(nameSym)) | Nullable(EnumTag(nameSym)): var name = nameSym.name(); reader.read(TYPE_CREATED,
-				name) == 0;
-			case Obj(nameSym): var name = nameSym.name(); reader.read(CLASS_CREATED, name) == 0;
-			case Virtual(nameSym): var name = nameSym.name(); reader.read(INTERFACE_CREATED, name) == 0;
+			case Enum(nameSym) | EnumTag(nameSym) | Nullable(Enum(nameSym))
+				| Nullable(EnumTag(nameSym)): var name = nameSym.name();
+				reader.read(TYPE_CREATED,
+					name) == 0;
+			case Obj(nameSym): var name = nameSym.name();
+				reader.read(CLASS_CREATED, name) == 0;
+			case Virtual(nameSym): var name = nameSym.name();
+				reader.read(INTERFACE_CREATED, name) == 0;
 			default: false;
 		};
 	}

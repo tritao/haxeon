@@ -22,7 +22,6 @@ import compiler.types.typing.BodyTyping;
 import compiler.types.typing.DeclaredConformance;
 import compiler.types.typing.TypingSession;
 import compiler.types.typing.enums.RawEnumGenerator;
-import compiler.types.typing.HelperRequests.MemberHelperRequest;
 import compiler.types.typing.BodyTyper;
 
 /** Closed integer sets have value-returning operations; no reader or mutation wrapper is needed. */
@@ -240,7 +239,7 @@ class FlagsGenerator {
 						continue;
 					seen.set(haxe.Int64.toStr(bit), true);
 					var separatorId = b.emitConditional(b.emitLocal(firstLocal, TBool, span), text(""), text(" | "),
-							TString, span),
+						TString, span),
 						combinedId = b.emitBinary(KAdd, b.emitLocal(textLocal, TString, span),
 							b.emitBinary(KAdd, separatorId, text(value.name), TString, span), TString, span),
 						thenMark = b.markStmts();

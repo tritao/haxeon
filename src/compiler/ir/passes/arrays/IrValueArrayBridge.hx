@@ -1,17 +1,16 @@
 package compiler.ir.passes.arrays;
 
-import compiler.core.Symbol.SymbolTable;
 import compiler.core.InternalError;
 import compiler.core.Provides.ProviderOperation;
-import compiler.ir.codec.IrTypeCodec;
+import compiler.core.Symbol.SymbolTable;
 import compiler.ir.Ir;
 import compiler.ir.IrBuilder;
 import compiler.ir.IrFunction;
 import compiler.ir.IrObjectTable;
 import compiler.ir.IrTypeTools;
+import compiler.ir.codec.IrTypeCodec;
 import compiler.ir.passes.enums.IrEnumTagStorage;
 import compiler.ir.passes.enums.IrInlineEnumEscapes;
-import compiler.ir.passes.enums.IrInlineEnumLayout;
 import compiler.ir.passes.values.IrValueLaneReference;
 
 private typedef IrValueArraySnapshot = {
@@ -83,8 +82,10 @@ class IrValueArrayBridge {
 			}
 			var loaded = readValue(read, readArray, readIndex, storage, []);
 			read.returnValue(switch valueType(element) {
-				case EnumTag(nameSym): var name = nameSym.name(); read.call(IrEnumTagStorage.boxName(name), [loaded], Dyn);
-				case Enum(nameSym): var name = nameSym.name(); read.call(IrInlineEnumEscapes.boxName(name), [loaded], Dyn);
+				case EnumTag(nameSym): var name = nameSym.name();
+					read.call(IrEnumTagStorage.boxName(name), [loaded], Dyn);
+				case Enum(nameSym): var name = nameSym.name();
+					read.call(IrInlineEnumEscapes.boxName(name), [loaded], Dyn);
 				default: read.toDyn(loaded);
 			});
 			provider(readName(), read, Dyn, ProviderOperation.ValueArrayBridgeRead);
@@ -100,8 +101,10 @@ class IrValueArrayBridge {
 				return provider(writeName(), write, Void, ProviderOperation.ValueArrayBridgeWrite);
 			}
 			var converted = switch valueType(element) {
-				case EnumTag(nameSym): var name = nameSym.name(); write.call(IrEnumTagStorage.unboxName(name), [input], storage);
-				case Enum(nameSym): var name = nameSym.name(); write.call(IrInlineEnumEscapes.unboxName(name), [input], storage);
+				case EnumTag(nameSym): var name = nameSym.name();
+					write.call(IrEnumTagStorage.unboxName(name), [input], storage);
+				case Enum(nameSym): var name = nameSym.name();
+					write.call(IrInlineEnumEscapes.unboxName(name), [input], storage);
 				default: write.safeCast(input, element);
 			};
 			var leaves = snapshot(write, converted, storage, []),
@@ -156,7 +159,8 @@ class IrValueArrayBridge {
 		var accepts = new IrBuilder(),
 			value = accepts.argument("value", Dyn),
 			logical = switch valueType(element) {
-				case EnumTag(nameSym): var name = nameSym.name(); Enum(SymbolTable.intern(name));
+				case EnumTag(nameSym): var name = nameSym.name();
+					Enum(SymbolTable.intern(name));
 				default: valueType(element);
 			},
 				type = accepts.typeValue(logical);
@@ -332,7 +336,8 @@ class IrValueArrayBridge {
 
 	function isValue(type:IrType):Bool
 		return switch type {
-			case Obj(nameSym): var name = nameSym.name(); var object = objects.get(name);
+			case Obj(nameSym): var name = nameSym.name();
+				var object = objects.get(name);
 				object != null && object.isValue;
 			default: false;
 		};

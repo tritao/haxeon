@@ -3,11 +3,11 @@ package compiler.backend.hl.incremental;
 import compiler.core.InternalError;
 import compiler.core.Symbol.SymbolMap;
 import compiler.core.Symbol.SymbolTable;
-import compiler.ir.codec.IrBodyCodec;
 import compiler.ir.Ir.IrType;
 import compiler.ir.IrBuilder;
 import compiler.ir.IrFunction;
 import compiler.ir.IrTypeIdentity;
+import compiler.ir.codec.IrBodyCodec;
 
 /** Serialized SSA body associated with a cached function name. */
 typedef HlCachedFunctionState = {
@@ -248,14 +248,12 @@ class HlFunctionCache {
 	}
 
 	public function ordered():Array<IrFunction>
-		return [
-			for (name in slots) {
-				var fn = functionOf(name);
-				if (fn == null)
-					throw new InternalError('Missing cached function $name');
-				fn;
-			}
-		];
+		return [for (name in slots) {
+			var fn = functionOf(name);
+			if (fn == null)
+				throw new InternalError('Missing cached function $name');
+			fn;
+		}];
 
 	/** `(a,b)->r` with each type's identity text (`IrTypeIdentity`), the same whichever compiler built the compiler. */
 	public static function signature(fn:IrFunction):String {

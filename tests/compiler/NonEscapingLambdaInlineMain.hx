@@ -268,7 +268,11 @@ class NonEscapingLambdaInlineMain {
 			var session = new Compiler("stdlib");
 			session.configure("non-escaping-lambda-inline", "non-escaping-lambda-inline",
 				compiler.backend.BackendTargets.defines("hl"));
-			session.options = new CompileOptions({inlining: inlining, checkReuse: true, nullSafety: [new NullSafetyRule("", Off)]});
+			session.options = new CompileOptions({
+				inlining: inlining,
+				checkReuse: true,
+				nullSafety: [new NullSafetyRule("", Off)]
+			});
 			session.livePatching = false;
 			session.developmentMetadata = false;
 			session.update("Main.hx", source);

@@ -6,9 +6,9 @@ import compiler.ir.IrBody;
 import compiler.ir.IrOpcode;
 import compiler.ir.IrPassScratch;
 import compiler.ir.IrPosition;
+import compiler.ir.IrReceiverCheck;
 import compiler.ir.IrTypeIds;
 import compiler.ir.IrValueId;
-import compiler.ir.IrReceiverCheck;
 import compiler.ir.IrVerifier;
 
 /**

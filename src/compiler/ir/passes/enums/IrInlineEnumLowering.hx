@@ -386,7 +386,8 @@ class IrInlineEnumLowering {
 
 	inline function selected(type:IrType):Null<String>
 		return switch type {
-			case Enum(nameSym) if (setup.selectedShapes.exists(nameSym)): var name = nameSym.name(); name;
+			case Enum(nameSym) if (setup.selectedShapes.exists(nameSym)): var name = nameSym.name();
+				name;
 			default: null;
 		};
 
@@ -618,7 +619,8 @@ class IrInlineEnumLowering {
 		if (mappedId(body.result) != body.result)
 			body.setResult(mappedId(body.result));
 		IrTypedDispatch.rewriteBodyValueCalls(body, type -> switch type {
-			case Obj(nameSym): var name = nameSym.name(); isValueObject(name, facts);
+			case Obj(nameSym): var name = nameSym.name();
+				isValueObject(name, facts);
 			default: false;
 		}, name -> isContract(name, facts), true);
 	}
@@ -836,7 +838,8 @@ class IrInlineEnumSetup {
 	/** Whether `type` names a selected enum where the lowering looks. */
 	public function containsMapped(type:IrType):Bool
 		return switch type {
-			case Enum(nameSym): var name = nameSym.name(); selectedShapes.exists(SymbolTable.intern(name));
+			case Enum(nameSym): var name = nameSym.name();
+				selectedShapes.exists(SymbolTable.intern(name));
 			case Array(inner), Iterator(inner), Nullable(inner): containsMapped(inner);
 			case Function(arguments, result): Lambda.exists(arguments, containsMapped) || containsMapped(result);
 			default: false;
@@ -845,7 +848,8 @@ class IrInlineEnumSetup {
 	/** Whether `mapped` changes `type`, for the selected enums `shapes`. */
 	static function willMap(shapes:SymbolMap<IrInlineEnumShape>, type:IrType):Bool
 		return switch type {
-			case Enum(nameSym): var name = nameSym.name(); shapes.exists(SymbolTable.intern(name));
+			case Enum(nameSym): var name = nameSym.name();
+				shapes.exists(SymbolTable.intern(name));
 			case Array(_), Iterator(_): false;
 			case Function(arguments, result):
 				if (willMap(shapes, result))
@@ -1343,7 +1347,8 @@ class IrInlineEnumLoweringPass extends IrFunctionPass {
 			return;
 		}
 		var enumName = switch type {
-			case Enum(enumNameSym): var enumName = enumNameSym.name(); enumName;
+			case Enum(enumNameSym): var enumName = enumNameSym.name();
+				enumName;
 			default: throw new InternalError('The inline enum helper $name is asked for $type');
 		};
 		wanted.set(SymbolTable.intern(name), {

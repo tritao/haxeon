@@ -128,7 +128,8 @@ class ProtocolMain {
 			|| mismatched.result.reason.acknowledgedRevision != 2)
 			throw "protocol reconnect accepted a stale runtime revision";
 		// An added field patches into a reserved slot; a field whose type changes cannot reuse its slot.
-		var structuralSource = StringTools.replace(editedSource, "public var active:Int = 0;", "public var active:Float = 0.0;");
+		var structuralSource = StringTools.replace(editedSource, "public var active:Int = 0;",
+			"public var active:Float = 0.0;");
 		assertOk(protocol.handle('{"id":81,"method":"update","path":"Main.hx","source":'
 			+ Json.stringify(structuralSource) + '}'));
 		var reload:Dynamic = Json.parse(protocol.handle('{"id":82,"method":"compile","entry":"Main"}'));

@@ -85,7 +85,8 @@ class EnumRuntimeRepresentations {
 		var name = EnumRuntimeType.name(instance), origin = name == null ? null : EnumRuntimeType.declaration(name);
 		// Non-regular recursive generic enums (e.g. E<T> -> Array<E<Array<T>>>) have an unbounded specialization
 		// graph and keep Dynamic payload slots; regular recursive generic enums (e.g. Tree<T> -> Tree<T>) stay typed.
-		if (parameters.length > 0 && origin != null && descriptorRecursion.isNonRegularRecursive(origin)) return TDynamic;
+		if (parameters.length > 0 && origin != null
+			&& descriptorRecursion.isNonRegularRecursive(origin)) return TDynamic;
 		return session.representation.enumParameterType(parameters, parameter, instance);
 	}
 

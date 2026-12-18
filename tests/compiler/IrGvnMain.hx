@@ -1,5 +1,4 @@
 import compiler.core.Symbol.SymbolTable;
-import compiler.ir.codec.IrBodyCodec;
 import compiler.ir.Ir;
 import compiler.ir.IrBody;
 import compiler.ir.IrBodyBuilder;
@@ -10,9 +9,10 @@ import compiler.ir.IrOpcode;
 import compiler.ir.IrPassScratch;
 import compiler.ir.IrProgramIndex;
 import compiler.ir.IrReceiverCheck;
-import compiler.ir.passes.cleanup.IrGvn;
-import compiler.ir.inspect.IrInterpreter;
 import compiler.ir.IrVerifier;
+import compiler.ir.codec.IrBodyCodec;
+import compiler.ir.inspect.IrInterpreter;
+import compiler.ir.passes.cleanup.IrGvn;
 
 class IrGvnMain {
 	static function expect(condition:Bool, message:String):Void {

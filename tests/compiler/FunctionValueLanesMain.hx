@@ -1,5 +1,5 @@
-import compiler.core.Symbol.SymbolTable;
 import compiler.backend.BackendTarget;
+import compiler.core.Symbol.SymbolTable;
 import compiler.ir.Ir;
 import compiler.ir.IrBuilder;
 import compiler.ir.IrFunction;
@@ -22,12 +22,14 @@ class FunctionValueLanesMain {
 				fields: [{name: "first", type: Function([I32], I32)}, {name: "second", type: Function([I32], I32)}]
 			};
 			var objects = IrObjectTable.of([object.name => object]);
-			var factory = new IrValueArrayFactory(objects, Obj(SymbolTable.intern(object.name)), target == HashLink ? 64 : 32, target, 0);
+			var factory = new IrValueArrayFactory(objects, Obj(SymbolTable.intern(object.name)),
+				target == HashLink ? 64 : 32, target, 0);
 			var copies = factory.helpers.copySlots(["first"], ["second"]);
 			if (copies.length != 1) throw "equal function fields must support value copies";
 			var builder = new IrBuilder(),
 				index = builder.constInt(0),
-				array = builder.call(factory.allocateName(), [builder.constInt(1)], Array(Obj(SymbolTable.intern(object.name))));
+				array = builder.call(factory.allocateName(), [builder.constInt(1)],
+					Array(Obj(SymbolTable.intern(object.name))));
 			var callback = builder.staticClosure("increment", Function([I32], I32)),
 				access = new IrValueArrayAccess(factory.layout.lanes.scalarWordBits);
 			access.write(builder, array, index, factory.layout.lanes.slots[0], callback);

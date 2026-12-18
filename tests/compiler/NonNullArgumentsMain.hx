@@ -1,10 +1,10 @@
-import compiler.core.Symbol.SymbolTable;
 import compiler.backend.hl.lower.HlLower;
-import compiler.ir.analysis.IrNonNullFields;
+import compiler.core.Symbol.SymbolTable;
 import compiler.ir.Ir;
 import compiler.ir.IrBuilder;
 import compiler.ir.IrFunction.IrRetention;
 import compiler.ir.IrSymbol;
+import compiler.ir.analysis.IrNonNullFields;
 
 /**
  * The arguments `IrNonNullFields` proves never null on entry, from every call of a function only called directly, and the null
@@ -153,7 +153,8 @@ class NonNullArgumentsMain {
 		var fresh = b.newObject("Box"), callee = shape == FORWARDED || shape == FORWARDED_NULL ? "forward" : name;
 		var given = switch shape {
 			case NULL, FORWARDED_NULL: b.constNull(Obj(SymbolTable.intern("Box")));
-			case DYNAMIC, FLOW_BRANCH, FLOW_DEREF: b.safeCast(b.call("unknown", [], Dyn), Obj(SymbolTable.intern("Box")));
+			case DYNAMIC, FLOW_BRANCH,
+				FLOW_DEREF: b.safeCast(b.call("unknown", [], Dyn), Obj(SymbolTable.intern("Box")));
 			default: fresh;
 		};
 		if (shape == CLOSURE)
@@ -222,7 +223,9 @@ class NonNullArgumentsMain {
 				fields: [{name: "label", type: Bytes}],
 				methods: []
 			});
-			var b = new IrBuilder(), receiver = b.argument("this", Obj(SymbolTable.intern("Holder"))), label = b.argument("label", Bytes);
+			var b = new IrBuilder(),
+				receiver = b.argument("this", Obj(SymbolTable.intern("Holder"))),
+				label = b.argument("label", Bytes);
 			b.fieldSet(receiver, "label", label);
 			b.returnValue(b.constVoid());
 			made.functions.push(b.finish("Holder.new", Void, Ordinary));
@@ -504,7 +507,10 @@ class NonNullArgumentsMain {
 		// 1. Negated `$reference:same(x, null) == false` proves `x` non-null on true branch.
 		var b = new IrBuilder();
 		var x = b.argument("x", Obj(SymbolTable.intern("Box")));
-		var sameNull = b.callSymbol(compiler.ir.IrReferenceIdentity.symbol(), [x, b.constNull(Obj(SymbolTable.intern("Box")))], Bool);
+		var sameNull = b.callSymbol(compiler.ir.IrReferenceIdentity.symbol(), [
+			x,
+			b.constNull(Obj(SymbolTable.intern("Box")))
+		], Bool);
 		var notNull = b.equal(sameNull, b.constBool(false));
 		var yes = b.createBlock(), no = b.createBlock();
 		b.branch(notNull, yes, no);
@@ -605,12 +611,14 @@ class NonNullArgumentsMain {
 		prog.functions.push(b.finish("__init", Void, Ordinary));
 
 		b = new IrBuilder();
-		var g1 = b.globalGet("Box.INSTANCE", Obj(SymbolTable.intern("Box"))), g2 = b.globalGet("Box.COPY", Obj(SymbolTable.intern("Box")));
+		var g1 = b.globalGet("Box.INSTANCE", Obj(SymbolTable.intern("Box"))),
+			g2 = b.globalGet("Box.COPY", Obj(SymbolTable.intern("Box")));
 		b.returnValue(b.add(b.fieldGet(g1, "value", I32), b.fieldGet(g2, "value", I32)));
 		prog.functions.push(b.finish("readProvenGlobals", I32, Ordinary));
 
 		b = new IrBuilder();
-		var g3 = b.globalGet("Box.MAYBE", Obj(SymbolTable.intern("Box"))), g4 = b.globalGet("Box.UNSET", Obj(SymbolTable.intern("Box")));
+		var g3 = b.globalGet("Box.MAYBE", Obj(SymbolTable.intern("Box"))),
+			g4 = b.globalGet("Box.UNSET", Obj(SymbolTable.intern("Box")));
 		b.returnValue(b.add(b.fieldGet(g3, "value", I32), b.fieldGet(g4, "value", I32)));
 		prog.functions.push(b.finish("readNullableGlobals", I32, Ordinary));
 
@@ -694,8 +702,10 @@ class NonNullArgumentsMain {
 		prog.functions.push(b.finish("main", Void, Ordinary));
 
 		var analysis = IrNonNullFields.of(prog);
-		expect(analysis.hasField("MultiHolder", "a"), "field set on both branches (one flow-narrowed) is proven non-null");
-		expect(analysis.hasField("MultiHolder", "b"), "field set after join and self-read of set field is proven non-null");
+		expect(analysis.hasField("MultiHolder", "a"),
+			"field set on both branches (one flow-narrowed) is proven non-null");
+		expect(analysis.hasField("MultiHolder", "b"),
+			"field set after join and self-read of set field is proven non-null");
 		expect(!analysis.hasField("MultiHolder", "c"), "field only set on one branch must remain nullable");
 		expect(!analysis.hasField("MultiHolder", "d"), "field set after `this` escapes must remain nullable");
 	}

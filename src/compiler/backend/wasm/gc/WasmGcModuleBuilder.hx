@@ -1210,7 +1210,8 @@ class WasmGcModuleBuilder {
 			case I64: I64;
 			case F32: F32;
 			case F64: F64;
-			case Abstract(sym) if (sym == compiler.ir.IrTypeTools.NATIVE_POINTER || sym == compiler.ir.IrTypeTools.NATIVE_CALLBACK): I32;
+			case Abstract(sym) if (sym == compiler.ir.IrTypeTools.NATIVE_POINTER
+				|| sym == compiler.ir.IrTypeTools.NATIVE_CALLBACK): I32;
 			case _: throw new InternalError('Wasm GC C ABI supports scalar arguments only, got ${compiler.ir.IrTypeIdentity.text(type)}');
 		};
 
@@ -1419,7 +1420,8 @@ class WasmGcModuleBuilder {
 			if (target == null || target.arguments.length == 0)
 				throw new InternalError('Wasm GC instance closure target "$targetName" has no receiver parameter');
 			var receiverType:Null<String> = switch target.arguments[0].type {
-				case Obj(nameSym): var name = nameSym.name(); name;
+				case Obj(nameSym): var name = nameSym.name();
+					name;
 				case Dyn | Virtual(_) | Structure(_): null;
 				default: throw new InternalError('Wasm GC instance closure target "$targetName" has unsupported receiver type ${compiler.ir.IrTypeIdentity.text(target.arguments[0].type)}');
 			}, thunkName = gcClosureThunkName(targetName), functionIndex = functions.get(targetName);

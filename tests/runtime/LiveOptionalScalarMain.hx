@@ -27,7 +27,8 @@ class LiveOptionalScalarMain {
 			if (next.requiresReload
 				|| next.artifact.hashLink().patchBytes == null)
 				throw "editing an optional scalar call unexpectedly required a reload";
-			live.apply(new Patch(first.revision, next.revision, Needed.present(next.artifact.hashLink().patchBytes, "patch bytes"),
+			live.apply(new Patch(first.revision, next.revision,
+				Needed.present(next.artifact.hashLink().patchBytes, "patch bytes"),
 				next.changedFunctions)).unwrap();
 			if (live.callInt(id) != 42) throw "live optional scalar clone retained its old body";
 			live.dispose();

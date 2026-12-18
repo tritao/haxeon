@@ -79,7 +79,8 @@ class IrScalarReplacement {
 	static function parentSlotTypeIsInline(destination:IrType, field:String, typeName:String,
 			objects:IrObjectTable):Bool {
 		var parentName = switch destination {
-			case Obj(nameSym): var name = nameSym.name(); name;
+			case Obj(nameSym): var name = nameSym.name();
+				name;
 			default: return false;
 		};
 		var parent = objects.get(parentName);
@@ -88,7 +89,8 @@ class IrScalarReplacement {
 		for (candidate in parent.fields)
 			if (candidate.name == field)
 				return switch candidate.type {
-					case Obj(nameSym): var name = nameSym.name(); name == typeName;
+					case Obj(nameSym): var name = nameSym.name();
+						name == typeName;
 					default: false;
 				};
 		return false;

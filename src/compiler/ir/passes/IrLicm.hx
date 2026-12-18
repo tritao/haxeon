@@ -252,28 +252,33 @@ class IrLicm extends IrFunctionPass {
 				switch body.opcode(row) {
 					case IrOpcode.FieldGet:
 						switch body.valueType(body.operand(row, 0)) {
-							case Obj(nameSym): var name = nameSym.name(); reader.read(objectIsValueKind, name);
+							case Obj(nameSym): var name = nameSym.name();
+								reader.read(objectIsValueKind, name);
 							default:
 						}
 						var out = body.output(row);
 						if (out.exists()) {
 							switch body.valueType(out) {
-								case Obj(nameSym): var name = nameSym.name(); reader.read(objectIsValueKind, name);
+								case Obj(nameSym): var name = nameSym.name();
+									reader.read(objectIsValueKind, name);
 								default:
 							}
 						}
 					case IrOpcode.FieldSet:
 						switch body.valueType(body.operand(row, 0)) {
-							case Obj(nameSym): var name = nameSym.name(); reader.read(objectIsValueKind, name);
+							case Obj(nameSym): var name = nameSym.name();
+								reader.read(objectIsValueKind, name);
 							default:
 						}
 						switch body.valueType(body.operand(row, 1)) {
-							case Obj(nameSym): var name = nameSym.name(); reader.read(objectIsValueKind, name);
+							case Obj(nameSym): var name = nameSym.name();
+								reader.read(objectIsValueKind, name);
 							default:
 						}
 					case IrOpcode.ArraySet:
 						switch body.valueType(body.operand(row, 2)) {
-							case Obj(nameSym): var name = nameSym.name(); reader.read(objectIsValueKind, name);
+							case Obj(nameSym): var name = nameSym.name();
+								reader.read(objectIsValueKind, name);
 							default:
 						}
 					default:

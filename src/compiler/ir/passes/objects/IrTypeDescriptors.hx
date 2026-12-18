@@ -267,7 +267,10 @@ class IrTypeDescriptors {
 
 	/** Implement the path lookups used by the program, before collecting the descriptors their bodies reference. */
 	public static function resolvers(natives:Array<IrNative>, namesFor:Bool->Array<String>,
-			?kept:IrTypeDescriptorsKept, checkReuse = false):Null<{natives:Array<IrNative>, functions:Array<IrFunction>}> {
+			?kept:IrTypeDescriptorsKept, checkReuse = false):Null<{
+				natives:Array<IrNative>,
+				functions:Array<IrFunction>
+			}> {
 		var classNative = nativeOf(natives, RESOLVE_CLASS), enumNative = nativeOf(natives, RESOLVE_ENUM);
 		if (classNative == null && enumNative == null)
 			return null;
@@ -365,7 +368,8 @@ class IrTypeDescriptors {
 					arms.set(SymbolTable.intern(layout.name), (builder, value) -> builder.constNull(result));
 			for (fn in programFunctions)
 				switch [fn.provides, fn.arguments.length == 1 ? fn.arguments[0].type : null] {
-					case [Serves(_, operation), Enum(nameSym)] if (IrProviders.base(operation) == ReflectParameters): var name = nameSym.name();
+					case [Serves(_, operation),
+						Enum(nameSym)] if (IrProviders.base(operation) == ReflectParameters): var name = nameSym.name();
 						var helper = fn.name, result = fn.result;
 						arms.set(SymbolTable.intern(name), (builder, value) -> builder.call(helper, [value], result));
 					default:
@@ -401,7 +405,10 @@ class IrTypeDescriptors {
 		});
 		for (name in names) {
 			var matched = builder.createBlock(), next = builder.createBlock();
-			builder.branch(builder.call("__std_is_exact_type", [value, builder.typeValue(Enum(SymbolTable.intern(name)))], Bool), matched,
+			builder.branch(builder.call("__std_is_exact_type", [
+				value,
+				builder.typeValue(Enum(SymbolTable.intern(name)))
+			], Bool), matched,
 				next);
 			builder.select(matched);
 			var armId = SymbolTable.known(name);
@@ -458,13 +465,11 @@ class IrTypeDescriptors {
 			}
 		if (!dropped)
 			return natives;
-		return [
-			for (native in natives)
-				if (!isGeneratedSymbol(native.symbol) || {
-					var id = SymbolTable.known(native.name);
-					!id.isNone() && called.exists(id);
-				}) native
-		];
+		return [for (native in natives)
+			if (!isGeneratedSymbol(native.symbol) || {
+				var id = SymbolTable.known(native.name);
+				!id.isNone() && called.exists(id);
+			}) native];
 	}
 
 	/**
@@ -553,7 +558,10 @@ class IrTypeDescriptors {
 		for (entry in tested) {
 			var matched = builder.createBlock(), next = builder.createBlock();
 			declarations.set(SymbolTable.intern(entry.declaration), true);
-			builder.branch(builder.call("__std_is_of_type", [value, builder.typeValue(Enum(SymbolTable.intern(entry.name)))], Bool),
+			builder.branch(builder.call("__std_is_of_type", [
+				value,
+				builder.typeValue(Enum(SymbolTable.intern(entry.name)))
+			], Bool),
 				matched,
 				next);
 			builder.select(matched);
@@ -596,7 +604,10 @@ class IrTypeDescriptors {
 			group.sort((left, right) -> Reflect.compare(left.name, right.name));
 			for (entry in group) {
 				var matched = builder.createBlock(), next = builder.createBlock();
-				builder.branch(builder.call("__std_is_exact_type", [value, builder.typeValue(Obj(SymbolTable.intern(entry.name)))], Bool),
+				builder.branch(builder.call("__std_is_exact_type", [
+					value,
+					builder.typeValue(Obj(SymbolTable.intern(entry.name)))
+				], Bool),
 					matched,
 					next);
 				builder.select(matched);
@@ -759,7 +770,8 @@ class IrTypeDescriptors {
 		part(descriptors.filter(descriptor -> descriptor.base != null), (builder, chunk) -> for (descriptor in chunk) {
 			var base = descriptor.base;
 			if (base != null)
-				builder.fieldSet(builder.globalGet(global(descriptor.name), Obj(SymbolTable.intern(StdlibNames.TYPE_DESCRIPTOR))), "base",
+				builder.fieldSet(builder.globalGet(global(descriptor.name),
+					Obj(SymbolTable.intern(StdlibNames.TYPE_DESCRIPTOR))), "base",
 					builder.globalGet(global(base), Obj(SymbolTable.intern(StdlibNames.TYPE_DESCRIPTOR))));
 		});
 		return parts;
@@ -1086,7 +1098,7 @@ class IrTypeDescriptorsKept {
 	// The type tests query these maps by name. Their iteration order can change as a warm build restores specializations.
 	static function sameSymbolSet(keys:Array<compiler.core.Symbol.SymbolId>,
 			map:compiler.core.Symbol.SymbolMap<Bool>):Bool {
-		if (Maps.size((cast map : Map<Int, Bool>)) != keys.length)
+		if (Maps.size((cast map:Map<Int, Bool>)) != keys.length)
 			return false;
 		for (key in keys)
 			if (!map.exists(key))
@@ -1137,7 +1149,7 @@ class IrTypeDescriptorsKept {
 					classCount++;
 				}
 			}
-			if (classCount != Maps.size((cast classOrigins : Map<Int, String>)))
+			if (classCount != Maps.size((cast classOrigins:Map<Int, String>)))
 				return false;
 		}
 		if (enumNative != null || indexNative != null || parametersNative != null) {

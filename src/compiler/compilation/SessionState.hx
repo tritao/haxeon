@@ -400,9 +400,8 @@ class SessionState {
 			queries = new QueryDatabase();
 			declarationFacts = new compiler.semantic.DeclarationFacts(queries);
 			var storedPurity = queries.register(new compiler.semantic.StoredPurity(queries, declarationFacts));
-			var purityAnswers = queries.register(
-				new compiler.query.WrittenQueryKind<compiler.semantic.ProgramPurity.PurityAnswers>(
-					"program-purity-answers"));
+			var purityAnswers = queries.register(new compiler.query
+				.WrittenQueryKind<compiler.semantic.ProgramPurity.PurityAnswers>("program-purity-answers"));
 			purity = new compiler.semantic.ProgramPurity(declarationFacts, storedPurity, purityAnswers);
 			inputs = new BuildInputs(queries);
 			var symbolName = (id:Int) -> IrSymbol.at(id).name;

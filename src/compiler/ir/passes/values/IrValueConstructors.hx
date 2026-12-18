@@ -1,10 +1,10 @@
 package compiler.ir.passes.values;
 
 import compiler.core.InternalError;
-import compiler.ir.Ir;
-import compiler.ir.IrBody;
 import compiler.core.Symbol.SymbolMap;
 import compiler.core.Symbol.SymbolTable;
+import compiler.ir.Ir;
+import compiler.ir.IrBody;
 import compiler.ir.IrFunction;
 import compiler.ir.IrObjectTable;
 import compiler.ir.IrOpcode;
@@ -134,7 +134,8 @@ class IrValueConstructors extends IrFunctionPass {
 		}
 		for (fn in functions) {
 			var owner = switch fn.result {
-				case Obj(nameSym): var name = nameSym.name(); objects.get(name);
+				case Obj(nameSym): var name = nameSym.name();
+					objects.get(name);
 				default: null;
 			};
 			if (owner == null || !owner.isValue || fn.name != owner.name + SUFFIX)
@@ -309,7 +310,8 @@ class IrValueConstructors extends IrFunctionPass {
 			|| body.valueName(body.argument(0)) != "this")
 			return false;
 		var owner = switch body.valueType(body.argument(0)) {
-			case Obj(nameSym) if (isValueStruct(nameSym.name())): var name = nameSym.name(); name;
+			case Obj(nameSym) if (isValueStruct(nameSym.name())): var name = nameSym.name();
+				name;
 			default: return false;
 		};
 		if (!StringTools.startsWith(body.name, owner + ".") || body.name == owner + SUFFIX)
@@ -340,7 +342,8 @@ class IrValueConstructors extends IrFunctionPass {
 		if (body.operandCount(row) == 0)
 			return null;
 		return switch body.valueType(body.operand(row, 0)) {
-			case Obj(nameSym) if (isValueStruct(nameSym.name())): var name = nameSym.name(); name + "." + body.symbol(row).name;
+			case Obj(nameSym) if (isValueStruct(nameSym.name())): var name = nameSym.name();
+				name + "." + body.symbol(row).name;
 			default: null;
 		};
 	}

@@ -10,8 +10,6 @@ import compiler.ir.passes.scalars.IrStoreNormalization;
 import compiler.ir.IrObjectTable;
 import compiler.ir.IrOpcode;
 import compiler.ir.IrPassScratch;
-import compiler.ir.IrReceiverCheck;
-import compiler.ir.IrReferenceIdentity;
 import compiler.ir.IrSymbol;
 import compiler.ir.IrValueId;
 import compiler.core.InternalError;
@@ -45,7 +43,8 @@ class IrLoadStoreForwarding {
 			}
 		} else {
 			switch type {
-				case Obj(valueSym): var value = valueSym.name(); objects.get(value);
+				case Obj(valueSym): var value = valueSym.name();
+					objects.get(value);
 				default: null;
 			}
 		};

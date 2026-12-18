@@ -1,7 +1,7 @@
-import compiler.core.Symbol.SymbolTable;
 import compiler.backend.wasm.WasmBackend;
 import compiler.backend.wasm.WasmTypeIdPlan;
 import compiler.backend.wasm.incremental.WasmPatch;
+import compiler.core.Symbol.SymbolTable;
 import compiler.ir.Ir.IrProgram;
 import compiler.ir.Ir.IrType;
 import compiler.ir.IrBuilder;

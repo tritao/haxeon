@@ -1,8 +1,8 @@
 package compiler.ir;
 
-import compiler.core.Symbol.SymbolTable;
 import compiler.core.InternalError;
 import compiler.core.Source.SourceSpan;
+import compiler.core.Symbol.SymbolTable;
 import compiler.ir.Ir;
 import compiler.ir.IrFunction.IrDebugBinding;
 import compiler.ir.IrFunction.IrFunctionKind;
@@ -781,7 +781,8 @@ class IrBuilder {
 	 */
 	static function requireRecord(object:IrValue, what:String):Void
 		switch object.type {
-			case Structure(shapeSym): var shape = shapeSym.name(); throw new InternalError('$what on the structure value of shape $shape');
+			case Structure(shapeSym): var shape = shapeSym.name();
+				throw new InternalError('$what on the structure value of shape $shape');
 			default:
 		}
 
@@ -900,7 +901,8 @@ class IrBuilder {
 		if (known == null || IrNullableScalarFlow.inner(type) == null)
 			return null;
 		return switch object.type {
-			case Obj(ownerSym): var owner = ownerSym.name(); IrNullableScalarFlow.splitScalar(known, owner, fieldName);
+			case Obj(ownerSym): var owner = ownerSym.name();
+				IrNullableScalarFlow.splitScalar(known, owner, fieldName);
 			default: null;
 		};
 	}

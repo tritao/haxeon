@@ -22,7 +22,7 @@ class TypedTypeMap {
 	final names:Null<Map<String, String>>;
 
 	/** The values written as provisional locals before what they are made of was known, by the local. */
-	final values:Null<Map<TypedLocal, TypedBodyBuilder->TypedExprId>>;
+	final values:Null<Map<TypedLocal, TypedBodyBuilder -> TypedExprId>>;
 
 	/** `settlement` is what settling a frame decided for code typed before it settled (`MonomorphFrames.settleUses`). */
 	public function new(@:escaping map:CompilerType->CompilerType,
@@ -324,8 +324,8 @@ class TypedTypeMap {
 			return list;
 		var out:Array<TypedBodySwitchPredicate> = [];
 		for (p in list) {
-			out.push(new TypedBodySwitchPredicate(
-				p.valueExpr == TypedExprId.NONE ? TypedExprId.NONE : rewriteExpr(src, p.valueExpr, dst),
+			out.push(new TypedBodySwitchPredicate(p.valueExpr == TypedExprId.NONE ? TypedExprId.NONE : rewriteExpr(src,
+				p.valueExpr, dst),
 				p.arrayLength, dst.internTypeId(map(src.types[p.type])),
 				dst.internTypeId(map(src.types[p.fieldStorageType])), p.index, steps(p.path),
 				p.nestedConstructorIndex));
@@ -517,7 +517,8 @@ class TypedTypeMap {
 						if (recordFields != null) {
 							var valType = dst.exprTypeAt(valId);
 							for (record in recordFields)
-								if (record.name == fName && record.optional && !TypeRelations.equals(valType, record.type)
+								if (record.name == fName && record.optional
+									&& !TypeRelations.equals(valType, record.type)
 									&& TypeRelations.equals(CompilerTypes.nullable(valType), record.type)) {
 									valId = dst.emitNullableWrapId(valId, record.type, dst.exprSpanAt(valId));
 									break;

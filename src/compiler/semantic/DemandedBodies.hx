@@ -192,7 +192,8 @@ class DemandedBodies {
 	 * changed, which are not settled.
 	 */
 	public static function of(program:AstProgram, functionList:Array<AstFunction>, derived:Array<AstFunction>,
-			owners:Map<String, String>, modules:Map<String, ModuleState>, @:escaping canonicalOf:String->Null<CanonicalModule>,
+			owners:Map<String, String>, modules:Map<String, ModuleState>,
+			@:escaping canonicalOf:String->Null<CanonicalModule>,
 			names:ProgramNames, entryPoint:Null<String>, exported:Array<String>,
 			rootModules:Array<String>, lowers:Bool, changed:Array<String>, invalid:Map<String, Bool>,
 			invalidModules:Map<String, Bool>, whole:Bool, ?scanned:Map<String, StoredReferences>,

@@ -145,7 +145,8 @@ class IrCheckedDynamicCasts extends IrFunctionPass {
 	/** The object whose declaration decides a cast to `type`; empty for a type that names none. */
 	static function castObject(type:IrType):String
 		return switch type {
-			case Obj(nameSym), Nullable(Obj(nameSym)): var name = nameSym.name(); name;
+			case Obj(nameSym), Nullable(Obj(nameSym)): var name = nameSym.name();
+				name;
 			default: "";
 		};
 
@@ -293,16 +294,22 @@ class IrCheckedDynamicCasts extends IrFunctionPass {
 			case Nullable(inner = Function(_, _)) if (checkFunctionCasts):
 				{checked: inner, name: IrTypeIdentity.text(inner), allowNull: true};
 			case Virtual(nameSym): var name = nameSym.name();
-				{checked: type, name: name, allowNull: true};
+				{
+					checked:type, name:name, allowNull:true
+				};
 			// Where the target checks no cast itself, every reference a Dynamic can hold is checked as an object is.
 			case Bytes if (checkObjects):
 				{checked: type, name: "String", allowNull: true};
 			case Nullable(Bytes) if (checkObjects):
 				{checked: Bytes, name: "String", allowNull: true};
 			case Enum(nameSym) if (checkObjects): var name = nameSym.name();
-				{checked: type, name: name, allowNull: true};
+				{
+					checked:type, name:name, allowNull:true
+				};
 			case Nullable(inner = Enum(nameSym)) if (checkObjects): var name = nameSym.name();
-				{checked: inner, name: name, allowNull: true};
+				{
+					checked:inner, name:name, allowNull:true
+				};
 			default: null;
 		};
 

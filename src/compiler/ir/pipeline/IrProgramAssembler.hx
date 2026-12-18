@@ -1,7 +1,7 @@
 package compiler.ir.pipeline;
 
-import compiler.core.Symbol.SymbolTable;
 import compiler.core.InternalError;
+import compiler.core.Symbol.SymbolTable;
 import compiler.ir.Ir.IrCNative;
 import compiler.ir.Ir.IrEnum;
 import compiler.ir.Ir.IrInterface;

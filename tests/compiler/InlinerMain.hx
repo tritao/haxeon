@@ -155,7 +155,8 @@ class InlinerMain {
 		expect(mainCalls.indexOf("P.twiceA") < 0, "a value class method should be inlined into main");
 		expect(mainCalls.indexOf(named("fib")) >= 0, "a recursive function must stay a call");
 		expect(mainCalls.indexOf(named("withTry")) >= 0, "a callee with exception handling must stay a call");
-		expect(callsIn(Needed.present(after.get(named("fib")), "after fib")).indexOf(named("fib")) >= 0, "recursion must not be unrolled away");
+		expect(callsIn(Needed.present(after.get(named("fib")), "after fib")).indexOf(named("fib")) >= 0,
+			"recursion must not be unrolled away");
 		expect(before.get(named("main")) != after.get(named("main")),
 			"the original main must be left untouched for the IR cache");
 		expect(callsIn(Needed.present(before.get(named("main")), "before main")).indexOf(named("twice")) >= 0,

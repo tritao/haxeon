@@ -81,7 +81,8 @@ class CompareGenerator {
 		builder.release();
 		var names = [for (name in generated.keys()) name];
 		names.sort(Reflect.compare);
-		return [for (name in names) generated.get(name) ?? throw new InternalError('Missing generated compare helper "$name"')];
+		return [for (name in names) generated.get(name)
+			?? throw new InternalError('Missing generated compare helper "$name"')];
 	}
 
 	static function compareFunction(session:TypingSession, req:EqualityRequest, b:TypedBodyBuilder):TypedFunction {

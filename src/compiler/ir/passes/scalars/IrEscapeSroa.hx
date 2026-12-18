@@ -358,7 +358,8 @@ class IrEscapeSroa extends IrFunctionPass {
 
 	static inline function objectTypeName(type:IrType):Null<String>
 		return switch type {
-			case Obj(nameSym): var name = nameSym.name(); name;
+			case Obj(nameSym): var name = nameSym.name();
+				name;
 			default: null;
 		};
 }

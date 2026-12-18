@@ -174,7 +174,8 @@ class IrValueConstructorJoins extends IrValueConstructors {
 
 	static inline function objectName(type:IrType):Null<String>
 		return switch type {
-			case Obj(nameSym): var name = nameSym.name(); name;
+			case Obj(nameSym): var name = nameSym.name();
+				name;
 			default: null;
 		};
 

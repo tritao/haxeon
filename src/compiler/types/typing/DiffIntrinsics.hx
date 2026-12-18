@@ -273,7 +273,8 @@ class DiffIntrinsics {
 						var substitutions:Map<String, CompilerType> = [];
 						for (index in 0...declaration.typeParameters.length) {
 							var parameter = declaration.typeParameters[index],
-								argument = index < arguments.length ? arguments[index] : TTypeParameter(name, parameter);
+								argument = index < arguments.length ? arguments[index] : TTypeParameter(name,
+									parameter);
 							substitutions.set(parameter, argument);
 							substitutions.set(name + "." + parameter, argument);
 						}

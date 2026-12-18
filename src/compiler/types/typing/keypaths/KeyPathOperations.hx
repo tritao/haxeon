@@ -7,7 +7,6 @@ import compiler.syntax.AstExprList;
 import compiler.types.Type.CompilerType;
 import compiler.types.TypeRelations;
 import compiler.types.TypedAst.DecisionShape;
-import compiler.types.TypedAst.TypedExpression;
 import compiler.types.TypedAst.TypedLocal;
 import compiler.types.TypedBody.TypedBodyBuilder;
 import compiler.types.TypedBody.TypedExprId;
@@ -115,7 +114,7 @@ class KeyPathOperations {
 						stmtMark = b.markStmts();
 					b.pushStmt(b.emitFieldAssignId(targetId, last.field.name,
 						session.representation.storedFieldId(b, b.exprTypeAt(targetId), last.field.name, assignedId,
-							span),
+						span),
 						span));
 					b.emitBlockSince(stmtMark, b.emitVoidLiteral(TVoid, span), TVoid, span);
 				} else {
@@ -126,9 +125,9 @@ class KeyPathOperations {
 					// A root of a type parameter is written back where what it stands for is a struct.
 					session.namesParameter(root)
 						? session.representId(b, [root, value], [receiverId, targetId, assignedId], SetsPath, TVoid,
-							span,
-							(tb, types, ids) -> writeThroughId(session, tb, ids[0], ids[1], ids[2], types[0], types[1],
-								span))
+						span,
+						(tb, types, ids) -> writeThroughId(session, tb, ids[0], ids[1], ids[2], types[0], types[1],
+						span))
 						: writeThroughId(session, b, receiverId, targetId, assignedId, root, value, span);
 				}
 			default: TypedExprId.NONE;

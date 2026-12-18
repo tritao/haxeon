@@ -1,7 +1,7 @@
 package compiler.ir.passes.values;
 
-import compiler.core.Symbol.SymbolTable;
 import compiler.core.InternalError;
+import compiler.core.Symbol.SymbolTable;
 import compiler.ir.Ir.IrObject;
 import compiler.ir.Ir.IrScalarStorage;
 import compiler.ir.Ir.IrType;
@@ -121,7 +121,8 @@ class IrValueLaneLayout {
 					scalarBits = aligned + size * 8;
 			}
 		var cLayout = switch type {
-			case Obj(nameSym): var name = nameSym.name(); isFlat(name);
+			case Obj(nameSym): var name = nameSym.name();
+				isFlat(name);
 			default: false;
 		};
 		var stride = cLayout ? scalarBits : align(scalarBits, wordBits);
@@ -222,7 +223,8 @@ class IrValueLaneLayout {
 			var fieldPath = path.concat([field.name]), offset = base + native.offset;
 			if (native.inlineRecord) {
 				var child = switch IrTypeTools.valueType(field.type) {
-					case Obj(nameSym): var name = nameSym.name(); requireValue(name);
+					case Obj(nameSym): var name = nameSym.name();
+						requireValue(name);
 					default: throw new InternalError('Invalid Flat field "${object.name}.${field.name}"');
 				};
 				if (child.nativeLayout == null) throw new InternalError('Missing Flat layout for "${child.name}"');

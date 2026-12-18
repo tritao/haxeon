@@ -1,8 +1,8 @@
 package compiler.ir.pipeline;
 
-import compiler.ir.analysis.IrEntryPrune;
 import compiler.ir.IrFunction;
 import compiler.ir.IrSymbol;
+import compiler.ir.analysis.IrEntryPrune;
 
 /**
  * A by-name view of a list of functions, a stage's input or a pass's own, kept in a column by the number of each function's name

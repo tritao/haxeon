@@ -106,7 +106,8 @@ class EnumTagPatchMain {
 		var changed = compiler.compile("Main");
 		if (changed.requiresReload || changed.artifact.hashLink().patchBytes == null)
 			throw "A body patch changed scalar enum layout";
-		live.apply(new Patch(first.revision, changed.revision, Needed.present(changed.artifact.hashLink().patchBytes, "patch bytes"),
+		live.apply(new Patch(first.revision, changed.revision,
+			Needed.present(changed.artifact.hashLink().patchBytes, "patch bytes"),
 			changed.changedFunctions)).unwrap();
 		hl.Gc.major();
 		if (live.callIntObject(live.requireFunctionId("Main.probe"), retained) != 42)

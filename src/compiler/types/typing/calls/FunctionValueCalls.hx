@@ -21,8 +21,6 @@ import compiler.syntax.AstPredicates;
 import compiler.types.Type.CompilerType;
 import compiler.types.analysis.Scope;
 import compiler.types.analysis.ClosureEffects;
-import compiler.types.TypedAst.TypedExpression;
-import compiler.types.TypedAst.TypedExpressionKind;
 import compiler.types.TypeRelations;
 import compiler.core.StdlibNames;
 import compiler.runtime.BuiltinMethods;
@@ -314,7 +312,10 @@ class FunctionValueCalls implements compiler.types.analysis.ClosureEffects.Closu
 
 	function functionValueArgumentsIds(arguments:AstExprList, parameters:Array<CompilerType>, flags:Array<Int>,
 			localParameters:Null<Array<AstArgument>>, scope:Scope, span:SourceSpan, callee:String,
-			coercionName:String):{start:Int, count:Int} {
+			coercionName:String):{
+				start:Int,
+				count:Int
+			} {
 		var b = bodyTyper.activeBuilder;
 		var restIndex = parameters.length - 1;
 		arguments = restIndex >= 0
@@ -552,7 +553,8 @@ class FunctionValueCalls implements compiler.types.analysis.ClosureEffects.Closu
 		}
 		return switch calleeType {
 			case TFunction(parameters, result, flags):
-				var typed = calls.callArguments.functionValueArgumentsId(arguments, parameters, flags, null, scope, span,
+				var typed = calls.callArguments.functionValueArgumentsId(arguments, parameters, flags, null, scope,
+					span,
 					'Function field "$name"', name);
 				session.invalidateUnknownCall(scope);
 				b.emitClosureCallIds(calleeId, b.commitExprIds(typed), typed.length, result, span);

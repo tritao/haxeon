@@ -91,12 +91,18 @@ class IrArrayFactory {
 			case U16: "u16";
 			case U32: "u32";
 			case U64: "u64";
-			case Obj(nameSym): var name = nameSym.name(); "obj:" + name;
-			case Enum(nameSym): var name = nameSym.name(); "enum:" + name;
-			case Abstract(nameSym): var name = nameSym.name(); "abs:" + name;
-			case Virtual(nameSym): var name = nameSym.name(); "virt:" + name;
-			case Structure(nameSym): var name = nameSym.name(); "struct:" + name;
-			case EnumTag(nameSym): var name = nameSym.name(); "etag:" + name;
+			case Obj(nameSym): var name = nameSym.name();
+				"obj:" + name;
+			case Enum(nameSym): var name = nameSym.name();
+				"enum:" + name;
+			case Abstract(nameSym): var name = nameSym.name();
+				"abs:" + name;
+			case Virtual(nameSym): var name = nameSym.name();
+				"virt:" + name;
+			case Structure(nameSym): var name = nameSym.name();
+				"struct:" + name;
+			case EnumTag(nameSym): var name = nameSym.name();
+				"etag:" + name;
 			case Nullable(element): "null<" + typeKey(element) + ">";
 			case Array(element): "arr<" + typeKey(element) + ">";
 			case Iterator(element): "iter<" + typeKey(element) + ">";
@@ -186,9 +192,9 @@ class IrArrayFactory {
 		},
 			globalName = emptyGlobalName(helperName),
 			element = switch arrayType {
-				case Array(element): element;
-				default: throw new InternalError('Empty read-only array helper "$helperName" requires an array type');
-			};
+			case Array(element): element;
+			default: throw new InternalError('Empty read-only array helper "$helperName" requires an array type');
+		};
 		var builder = new IrBuilder(),
 			entry = builder.currentBlock(),
 			makeBlock = builder.createBlock(),

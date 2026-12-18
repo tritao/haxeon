@@ -221,7 +221,8 @@ class WasmLinearModuleBuilder {
 		if (liveNamedObjects != null && usesDynamicArrays)
 			for (type in WasmLinearDynamicArrays.viewedElementTypes(program, reachable))
 				switch IrTypeTools.valueType(type) {
-					case Obj(nameSym): var name = nameSym.name(); liveNamedObjects.set(name, true);
+					case Obj(nameSym): var name = nameSym.name();
+						liveNamedObjects.set(name, true);
 					default:
 				}
 		for (value in ["null", "true", "false", "Object"]

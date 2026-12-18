@@ -2917,7 +2917,8 @@ final class TypedBodyBuilder {
 				for (sc in cases) {
 					var stmtsStart = encodeStmts(sc.statements);
 					var armsStart = encodeSwitchArms(sc.arms);
-					builtCases.push(new TypedBodySwitchCase(armsStart, sc.arms.length, stmtsStart, sc.statements.length));
+					builtCases.push(new TypedBodySwitchCase(armsStart, sc.arms.length, stmtsStart,
+						sc.statements.length));
 				}
 				var defStart = encodeStmts(defaultBranch);
 				emitSwitchId(encodeExpr(subject), builtCases, defStart, defaultBranch.length, hasDefault, span);
@@ -2957,8 +2958,7 @@ final class TypedBodyBuilder {
 		return start;
 	}
 
-	function encodeSwitchPredicateIds(
-			list:Array<compiler.types.typing.switches.SwitchTypingRules.SwitchPredicateId>):ReadOnlyArray<TypedBodySwitchPredicate> {
+	function encodeSwitchPredicateIds(list:Array<compiler.types.typing.switches.SwitchTypingRules.SwitchPredicateId>):ReadOnlyArray<TypedBodySwitchPredicate> {
 		if (list.length == 0)
 			return EMPTY_PREDICATES;
 		var out:Array<TypedBodySwitchPredicate> = [];

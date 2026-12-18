@@ -94,7 +94,8 @@ function main():Int {
 		return 2;
 	var parsed = Json.parse('{"name": "x", "n": 9007199254740993, "f": 3.5, "list": [10, 20]}').unwrap();
 	if (parsed.field("name")?.asText() != "x" || parsed.field("n")?.asInteger() != 9007199254740993
-		|| parsed.field("f")?.asInteger() != null || parsed.field("f")?.asNumber() != 3.5 || parsed.field("none") != null
+		|| parsed.field("f")?.asInteger() != null || parsed.field("f")?.asNumber() != 3.5
+		|| parsed.field("none") != null
 		|| parsed.field("list")?.at(1)?.asInteger() != 20 || parsed.field("list")?.at(2) != null
 		|| parsed.asList() != null)
 		return 3;

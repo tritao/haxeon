@@ -1,4 +1,3 @@
-import compiler.core.Symbol.SymbolTable;
 import compiler.CompileOptions;
 import compiler.Compiler;
 import compiler.Frontend;
@@ -24,6 +23,7 @@ import compiler.compilation.BackendArtifact.BackendArtifacts;
 import compiler.core.Diagnostic.CompileError;
 import compiler.core.InternalError;
 import compiler.core.Source.SourceFile;
+import compiler.core.Symbol.SymbolTable;
 import compiler.doc.Documentation.DocumentationTools;
 import compiler.driver.CompilerArguments;
 import compiler.ffi.clang.CHeaderEmitter;

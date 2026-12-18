@@ -74,7 +74,8 @@ class IrNullableScalarFields {
 
 	/** The fact of a store into `name` of an object of class `object`: 0 when it keeps no nullable scalar, else its storage. */
 	public function storageCode(object:String, name:String):Int {
-		var field = findField(Obj(SymbolTable.intern(object)), name), storage = field == null ? null : IrFieldStorage.nullable(field.type);
+		var field = findField(Obj(SymbolTable.intern(object)), name),
+			storage = field == null ? null : IrFieldStorage.nullable(field.type);
 		if (field == null || storage == null)
 			return 0;
 		var wide = switch IrTypeTools.valueType(field.type) {
@@ -159,7 +160,8 @@ class IrNullableScalarFields {
 
 	function findField(type:IrType, name:String):Null<IrObjectField> {
 		var objectName:Null<String> = switch type {
-			case Obj(valueSym): var value = valueSym.name(); value;
+			case Obj(valueSym): var value = valueSym.name();
+				value;
 			default: return null;
 		};
 		while (objectName != null) {

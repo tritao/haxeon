@@ -1199,15 +1199,15 @@ class HlSymbolTable {
 		return switch type {
 			case Obj(objId) if (valueObjects != null && !objId.isNone() && valueObjects.exists(objId)):
 				var parameter = internType(type), key = SymbolTable.intern('packed:obj:${objId.name()}');
-			var existing = typeIndices.get(key);
-			if (existing != null) existing;
-			else {
-				writable(TYPES);
-				var index = types.length;
-				types.push(Parameterized(HlType.Packed, parameter));
-				typeIndices.set(key, index);
-				index;
-			}
+				var existing = typeIndices.get(key);
+				if (existing != null) existing;
+				else {
+					writable(TYPES);
+					var index = types.length;
+					types.push(Parameterized(HlType.Packed, parameter));
+					typeIndices.set(key, index);
+					index;
+				}
 			default:
 				var held = IrTypeTools.valueType(type);
 				internNarrowStorage(held, nativeLayout) ?? internType(held);

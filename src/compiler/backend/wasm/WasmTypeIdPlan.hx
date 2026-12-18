@@ -1,8 +1,8 @@
 package compiler.backend.wasm;
 
-import compiler.core.Symbol.SymbolTable;
 import compiler.backend.wasm.incremental.WasmUnitCache;
 import compiler.core.InternalError;
+import compiler.core.Symbol.SymbolTable;
 import compiler.ir.Ir;
 import compiler.ir.IrOpcode;
 import compiler.ir.IrTypeIdentity;

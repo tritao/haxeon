@@ -1,5 +1,5 @@
-import compiler.core.Symbol.SymbolTable;
 import compiler.CompileOptions;
+import compiler.core.Symbol.SymbolTable;
 import compiler.ir.Ir;
 import compiler.ir.IrBuilder;
 import compiler.ir.IrFunction;
@@ -120,7 +120,10 @@ class ScalarClosureCarrierMain {
 			name = compiler.ir.passes.scalars.IrScalarArguments.PREFIX + "carrier-callback";
 		var p = new IrProgram("main");
 		p.objects = [owner];
-		p.staticFields = [{name: "owner", type: Obj(SymbolTable.intern(owner.name))}, {name: "callback", type: signature}];
+		p.staticFields = [
+			{name: "owner", type: Obj(SymbolTable.intern(owner.name))},
+			{name: "callback", type: signature}
+		];
 		var call = new IrBuilder(),
 			tag = call.argument("tag", I32),
 			reference = call.argument("reference", carrier),
@@ -153,7 +156,8 @@ class ScalarClosureCarrierMain {
 		b.branch(b.less(index, count), body, done);
 		b.select(body);
 		var fn = global(b, "callback", signature),
-			payload = b.call(IrValueLaneReference.PACK, [global(b, "owner", Obj(SymbolTable.intern(owner.name)))], carrier),
+			payload = b.call(IrValueLaneReference.PACK, [global(b, "owner", Obj(SymbolTable.intern(owner.name)))],
+				carrier),
 			result = b.callClosure(fn, [
 				b.constInt(2),
 				payload

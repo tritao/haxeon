@@ -107,14 +107,14 @@ class DynamicMethods {
 		var b = new TypedBodyBuilder();
 		b.begin();
 		var initId = if (method.isExtern == true)
-				b.emitNullLiteral(type, method.span);
-			else if (method.isStatic)
-				b.emitFunctionRef(target, type, method.span);
-			else {
-				var receiverId = b.emitLocal(TypedLocal.RECEIVER,
-					session.representation.receiverType(owner, substitutions), method.span);
-				b.emitMethodRef(receiverId, target, type, method.span, 2);
-			};
+			b.emitNullLiteral(type, method.span);
+		else if (method.isStatic)
+			b.emitFunctionRef(target, type, method.span);
+		else {
+			var receiverId = b.emitLocal(TypedLocal.RECEIVER,
+				session.representation.receiverType(owner, substitutions), method.span);
+			b.emitMethodRef(receiverId, target, type, method.span, 2);
+		};
 		return {
 			name: method.name,
 			metadata: method.metadata ?? [],

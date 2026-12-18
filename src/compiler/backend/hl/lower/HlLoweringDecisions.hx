@@ -1,7 +1,7 @@
 package compiler.backend.hl.lower;
 
-import compiler.core.Symbol.SymbolTable;
 import compiler.core.InternalError;
+import compiler.core.Symbol.SymbolTable;
 import compiler.ir.Ir.IrCNative;
 import compiler.ir.Ir.IrCNativeArgumentMode;
 import compiler.ir.Ir.IrNative;
@@ -576,7 +576,8 @@ class HlLoweringDecisions {
 				? '__c_native_utf8_invoke_${argumentCount}' : '__c_native_invoke_${argumentCount}',
 			strings: strings,
 			nullable: nullable,
-			result: pointerResult ? IrType.Abstract(compiler.ir.IrTypeTools.NATIVE_POINTER) : (bytesResult || aggregateResult)
+			result: pointerResult
+				? IrType.Abstract(compiler.ir.IrTypeTools.NATIVE_POINTER) : (bytesResult || aggregateResult)
 				? IrType.ManagedBytes : utf8Result ? IrType.Bytes : IrType.Dyn,
 			castsResult: !(pointerResult || bytesResult || aggregateResult || utf8Result),
 			isVoid: isVoid

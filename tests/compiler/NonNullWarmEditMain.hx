@@ -64,7 +64,8 @@ class NonNullWarmEditMain {
 		compiler.update("Main.hx", main);
 		compiler.addSourceRoot("stdlib");
 		var unchangedFacts = compiler.compile("Main").artifact.hashLink().hashLinkBytes().flatten();
-		if (unchangedFacts.compare(newCompiler(files).compile("Main").artifact.hashLink().hashLinkBytes().flatten()) != 0)
+		if (unchangedFacts.compare(newCompiler(files).compile("Main").artifact.hashLink().hashLinkBytes().flatten())
+			!= 0)
 			throw 'a literal edit with unchanged $what facts differs from a fresh build';
 		files.set(path, StringTools.replace(files.get(path) ?? "", from, to));
 		compiler.update(path, files.get(path) ?? "");

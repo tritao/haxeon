@@ -609,7 +609,8 @@ class IrScalarArguments extends compiler.ir.pipeline.IrFunctionPass {
 				return layouts(key);
 			case _:
 				var split = key.indexOf("\u0001");
-				return intern(resolveMethod(Obj(SymbolTable.intern(key.substr(0, split))), key.substr(split + 1)) ?? "");
+				return intern(resolveMethod(Obj(SymbolTable.intern(key.substr(0, split))),
+					key.substr(split + 1)) ?? "");
 		}
 	}
 
@@ -965,7 +966,8 @@ class IrScalarArguments extends compiler.ir.pipeline.IrFunctionPass {
 								&& !onlyForeign(specialized, out))
 								return true;
 						}
-						if (valueResult && Type.enumEq(resultType, Obj(SymbolTable.intern(name))) && !places.contains(out))
+						if (valueResult && Type.enumEq(resultType, Obj(SymbolTable.intern(name)))
+							&& !places.contains(out))
 							return true;
 					case IrOpcode.Call, IrOpcode.MethodCall:
 						if (valueResult && isValue(specialized.valueType(specialized.output(row))))
@@ -1747,7 +1749,8 @@ class IrScalarArguments extends compiler.ir.pipeline.IrFunctionPass {
 
 	function fieldOf(type:IrType, name:String):IrObjectField {
 		var objectName = switch type {
-			case Obj(valueSym): var value = valueSym.name(); value;
+			case Obj(valueSym): var value = valueSym.name();
+				value;
 			default: throw new InternalError("Invalid scalar field owner");
 		};
 		var object = objectTable().get(objectName);
@@ -1760,7 +1763,8 @@ class IrScalarArguments extends compiler.ir.pipeline.IrFunctionPass {
 
 	function resolveMethod(type:IrType, method:String):Null<String> {
 		var name = switch type {
-			case Obj(valueSym): var value = valueSym.name(); value;
+			case Obj(valueSym): var value = valueSym.name();
+				value;
 			default: return null;
 		};
 		var root = objectTable().get(name);

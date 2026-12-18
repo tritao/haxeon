@@ -23,7 +23,8 @@ class GdbPatchCoreMain {
 		var generationOne = compiler.compile("Main");
 		if (generationOne.requiresReload || generationOne.artifact.hashLink().patchBytes == null)
 			throw "first crash probe edit did not produce a hot patch";
-		live.apply(new Patch(initial.revision, generationOne.revision, Needed.present(generationOne.artifact.hashLink().patchBytes, "patch bytes"),
+		live.apply(new Patch(initial.revision, generationOne.revision,
+			Needed.present(generationOne.artifact.hashLink().patchBytes, "patch bytes"),
 			generationOne.changedFunctions)).unwrap();
 		if (live.callInt(runId) != 43)
 			throw "first crash probe patch returned the wrong value";

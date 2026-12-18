@@ -1,6 +1,6 @@
-import compiler.core.Symbol.SymbolTable;
 import compiler.CompileOptions;
 import compiler.Compiler;
+import compiler.core.Symbol.SymbolTable;
 import compiler.ir.Ir;
 import compiler.ir.IrBuilder;
 import compiler.ir.IrFunction;
@@ -93,7 +93,11 @@ class InlineEnumInvariantMain {
 					base: null,
 					interfaces: [],
 					methods: [],
-					fields: [{name: "callback", type: Function([Array(Enum(SymbolTable.intern("E"))), Iterator(Enum(SymbolTable.intern("E")))], I32)}]
+					fields: [{
+						name: "callback",
+						type: Function([Array(Enum(SymbolTable.intern("E"))), Iterator(Enum(SymbolTable.intern("E")))],
+							I32)
+					}]
 				});
 				IrVerifier.verify(containers);
 				for (kind in 0...14) {
@@ -105,14 +109,16 @@ class InlineEnumInvariantMain {
 						case 0:
 							b.constNull(Enum(SymbolTable.intern("E")));
 						case 1:
-							b.equal(new IrValue(1000, "left", Enum(SymbolTable.intern("E"))), new IrValue(1001, "right", Enum(SymbolTable.intern("E"))));
+							b.equal(new IrValue(1000, "left", Enum(SymbolTable.intern("E"))),
+								new IrValue(1001, "right", Enum(SymbolTable.intern("E"))));
 						case 2:
 							b.phi(Obj(SymbolTable.intern(inlineStorage)), [{
 								block: 0,
 								value: new IrValue(1000, "incoming", Enum(SymbolTable.intern("E")))
 							}]);
 						case 3:
-							b.argument("callback", Function([Nullable(Enum(SymbolTable.intern("E")))], Array(Enum(SymbolTable.intern("E")))));
+							b.argument("callback", Function([Nullable(Enum(SymbolTable.intern("E")))],
+								Array(Enum(SymbolTable.intern("E")))));
 						case 4:
 							result = Array(Function([Enum(SymbolTable.intern("E"))], I32));
 						case 5:
@@ -125,7 +131,10 @@ class InlineEnumInvariantMain {
 								fields: [{name: "value", type: Nullable(Enum(SymbolTable.intern("E")))}]
 							});
 						case 6:
-							bad.staticFields.push({name: "forgedGlobal", type: Function([], Enum(SymbolTable.intern("E")))});
+							bad.staticFields.push({
+								name: "forgedGlobal",
+								type: Function([], Enum(SymbolTable.intern("E")))
+							});
 						case 7:
 							bad.interfaces.push({
 								name: "ForgedContract",
@@ -141,7 +150,8 @@ class InlineEnumInvariantMain {
 								result: Enum(SymbolTable.intern("E"))
 							});
 						case 9:
-							b.call("__std_is_of_type", [b.constNull(Dyn), b.typeValue(Enum(SymbolTable.intern("E")))], Bool);
+							b.call("__std_is_of_type", [b.constNull(Dyn), b.typeValue(Enum(SymbolTable.intern("E")))],
+								Bool);
 						case 10:
 							b.returnValue(b.typeValue(Enum(SymbolTable.intern("E"))));
 							result = TypeRef;

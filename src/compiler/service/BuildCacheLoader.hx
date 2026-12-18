@@ -2,6 +2,7 @@ package compiler.service;
 
 import compiler.backend.BackendTargets;
 import compiler.core.Paths;
+import compiler.driver.QueryStoreFiles;
 import compiler.ffi.FfiRegistry.FfiConfiguration;
 import compiler.modules.CodeIdentityTable;
 import compiler.modules.CompilationUnitArtifact.CompilationUnitHeader;
@@ -11,7 +12,6 @@ import compiler.modules.CompilationUnitCache;
 import compiler.modules.CompilationUnitLoader;
 import compiler.query.QueryStore.StoredQueries;
 import compiler.query.QueryStoreIdentity;
-import compiler.driver.QueryStoreFiles;
 import haxe.Json;
 import haxe.io.Path;
 import sys.FileSystem;

@@ -1,9 +1,9 @@
 package compiler.ir.passes.values;
 
-import compiler.core.Symbol.SymbolTable;
 import compiler.core.InternalError;
 import compiler.core.Provides.ProviderOperation;
 import compiler.core.StdlibNames;
+import compiler.core.Symbol.SymbolTable;
 import compiler.ir.Ir;
 import compiler.ir.IrBody;
 import compiler.ir.IrBodyBuilder;
@@ -149,7 +149,8 @@ class IrValueDynamicDispatch extends IrFunctionPass {
 		var found:Array<IrValueDynamicRequest> = [];
 		function register(type:IrType, equality:Null<String>):Void {
 			var name = switch valueType(type) {
-				case Obj(nameSym): var name = nameSym.name(); name;
+				case Obj(nameSym): var name = nameSym.name();
+					name;
 				default: throw new InternalError('Dynamic struct boundary "${IrTypeIdentity.text(type)}" has no value type');
 			};
 			found.push({type: Obj(SymbolTable.intern(name)), equality: equality});
@@ -160,7 +161,8 @@ class IrValueDynamicDispatch extends IrFunctionPass {
 		for (fn in functions) if ((unreached == null || !unreached.exists(fn.name)) && isValueEquality(fn)
 			&& fn.arguments.length == 2
 			&& (switch fn.arguments[0].type {
-				case Obj(nameSym): var name = nameSym.name(); values.exists(name);
+				case Obj(nameSym): var name = nameSym.name();
+					values.exists(name);
 				default: false;
 			}))
 				register(fn.arguments[0].type, fn.name);
@@ -289,7 +291,8 @@ class IrValueDynamicDispatch extends IrFunctionPass {
 	function declaredEquatable(type:IrType):Bool {
 		var map = objectsMap();
 		var current = switch type {
-			case Obj(nameSym): var name = nameSym.name(); map.get(name);
+			case Obj(nameSym): var name = nameSym.name();
+				map.get(name);
 			default: null;
 		};
 		while (current != null) {

@@ -16,7 +16,6 @@ import compiler.types.TypedBody.TypedBodySwitchCase;
 import compiler.types.TypedBody.TypedExprId;
 import compiler.types.typing.BodyTyper;
 import compiler.types.typing.HelperRequests.HelperRequest;
-import compiler.types.typing.HelperRequests.MemberHelperRequest;
 import compiler.types.typing.HelperRequests;
 import compiler.types.typing.TypingSession;
 

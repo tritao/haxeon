@@ -131,7 +131,8 @@ class WasmLinearDynamicArrays {
 			var id = module.runtimeTypeId(type),
 				classIndex = id - WasmTypeIdPlan.CLASS_BASE,
 				inClassTable = classIndex >= 0 && classIndex < denseCount && (switch type {
-					case Obj(objectNameSym): var objectName = objectNameSym.name(); objectNames.exists(objectName);
+					case Obj(objectNameSym): var objectName = objectNameSym.name();
+						objectNames.exists(objectName);
 					default: false;
 				});
 			if (inClassTable)
@@ -250,8 +251,10 @@ class WasmLinearDynamicArrays {
 			case Dyn: "Dynamic";
 			case Array(_): "Array";
 			case Function(_, _): "Function";
-			case Obj(nameSym): var name = nameSym.name(); WasmLinearRuntime.runtimeClassName(name);
-			case Enum(nameSym), Virtual(nameSym), Abstract(nameSym): var name = nameSym.name(); name;
+			case Obj(nameSym): var name = nameSym.name();
+				WasmLinearRuntime.runtimeClassName(name);
+			case Enum(nameSym), Virtual(nameSym), Abstract(nameSym): var name = nameSym.name();
+				name;
 			default: "Object";
 		};
 
@@ -795,7 +798,8 @@ class WasmLinearDynamicArrays {
 	function nominal(type:IrType):Bool
 		return switch type {
 			case Obj(_): true;
-			case Virtual(nameSym): var name = nameSym.name(); Lambda.exists(program.interfaces, candidate -> candidate.name == name);
+			case Virtual(nameSym): var name = nameSym.name();
+				Lambda.exists(program.interfaces, candidate -> candidate.name == name);
 			default: false;
 		};
 

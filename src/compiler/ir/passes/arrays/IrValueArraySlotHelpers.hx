@@ -2,9 +2,9 @@ package compiler.ir.passes.arrays;
 
 import compiler.ir.IrBuilder;
 import compiler.ir.IrFunction;
+import compiler.ir.IrVerifier;
 import compiler.ir.passes.arrays.IrValueArrayProgramRewrite.IrValueArrayRequests;
 import compiler.ir.passes.values.IrValueLaneReference;
-import compiler.ir.IrVerifier;
 
 import compiler.core.InternalError;
 import compiler.core.Provides.ProviderOperation;

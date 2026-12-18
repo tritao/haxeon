@@ -45,7 +45,8 @@ class IrValueAndArrayLowering {
 
 	static function flatObjectName(gen:IrGenerator, type:IrType):Null<String>
 		return switch type {
-			case Obj(nameSym) if (gen.hasFlatValueObject(nameSym.name())): var name = nameSym.name(); name;
+			case Obj(nameSym) if (gen.hasFlatValueObject(nameSym.name())): var name = nameSym.name();
+				name;
 			case _: null;
 		};
 
@@ -70,7 +71,8 @@ class IrValueAndArrayLowering {
 	/** The class along `type`'s bases that declares `field` as an optional value (`Null` of a value class), or null. */
 	static function optionalStoredFieldOwner(gen:IrGenerator, type:IrType, field:String):Null<String> {
 		var name:Null<String> = switch type {
-			case Obj(valueSym): var value = valueSym.name(); value;
+			case Obj(valueSym): var value = valueSym.name();
+				value;
 			default: return null;
 		};
 		while (name != null) {
@@ -90,14 +92,17 @@ class IrValueAndArrayLowering {
 
 	static function isInlineAtomic(gen:IrGenerator, type:IrType):Bool
 		return switch type {
-			case Obj(nameSym): var name = nameSym.name(); !gen.facts.isValueClass(name);
-			case Nullable(Obj(nameSym)): var name = nameSym.name(); !gen.facts.isValueClass(name);
+			case Obj(nameSym): var name = nameSym.name();
+				!gen.facts.isValueClass(name);
+			case Nullable(Obj(nameSym)): var name = nameSym.name();
+				!gen.facts.isValueClass(name);
 			default: true;
 		};
 
 	static function optionalFieldOwner(gen:IrGenerator, type:IrType, field:String):String {
 		var name:Null<String> = switch type {
-			case Obj(valueSym): var value = valueSym.name(); value;
+			case Obj(valueSym): var value = valueSym.name();
+				value;
 			default: throw new InternalError('Optional field owner must be an object');
 		};
 		while (name != null) {
@@ -150,7 +155,8 @@ class IrValueAndArrayLowering {
 			}
 			if (index < pathParts.length) {
 				var name = switch fieldType {
-					case Obj(valueSym): var value = valueSym.name(); value;
+					case Obj(valueSym): var value = valueSym.name();
+						value;
 					default: throw new InternalError("Invalid optional field path");
 				}, object = gen.inlineValueObject(name), component = pathParts[index], next:Null<IrType> = null;
 				if (object == null || !object.isValue)
@@ -314,7 +320,8 @@ class IrValueAndArrayLowering {
 					builder.fieldSet(builder.load(copyLocal, objectType), field.name, builder.constNull(fieldType));
 					builder.jump(done);
 					builder.select(present);
-					var unwrapped = gen.abiBoundaryCast(builder, builder.load(valueLocal, fieldType), Obj(SymbolTable.intern(nested.name))),
+					var unwrapped = gen.abiBoundaryCast(builder, builder.load(valueLocal, fieldType),
+						Obj(SymbolTable.intern(nested.name))),
 						copied = copyFields(gen, builder, unwrapped, nested, localTypes);
 					builder.fieldSet(builder.load(copyLocal, objectType), field.name,
 						gen.abiBoundaryCast(builder, copied, fieldType));
@@ -708,7 +715,8 @@ class IrValueAndArrayLowering {
 			trackingBlock);
 		builder.select(wrongThreadBlock);
 		var sourceLabel = switch receiver.type {
-			case Obj(nameSym): var name = nameSym.name(); name + "." + field;
+			case Obj(nameSym): var name = nameSym.name();
+				name + "." + field;
 			default: field;
 		};
 		builder.throwValue(builder.toDyn(builder.constString("Cannot write Observable field " + sourceLabel

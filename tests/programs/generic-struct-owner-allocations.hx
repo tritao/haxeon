@@ -37,7 +37,8 @@ class AllocationMeter<T:AllocationMeasured> {
 
 class AllocationCensus {
 	static var owner:AllocationOwner = new AllocationOwner();
-	static var meter:AllocationMeter<AllocationValue> = new AllocationMeter<AllocationValue>(new AllocationValue(0, new AllocationOwner()));
+	static var meter:AllocationMeter<AllocationValue> = new AllocationMeter<AllocationValue>(new AllocationValue(0,
+		new AllocationOwner()));
 	public static function prepare():Void {
 		owner = new AllocationOwner();
 		meter = new AllocationMeter<AllocationValue>(new AllocationValue(0, owner));

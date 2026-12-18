@@ -1,5 +1,5 @@
-import compiler.core.Symbol.SymbolTable;
 import compiler.backend.wasm.WasmTarget;
+import compiler.core.Symbol.SymbolTable;
 import compiler.ir.Ir.IrObject;
 import compiler.ir.Ir.IrProgram;
 import compiler.ir.Ir.IrType;
@@ -8,6 +8,8 @@ import compiler.ir.IrFunction;
 import compiler.ir.IrObjectTable;
 import compiler.ir.IrOpcode;
 import compiler.ir.IrPosition;
+import compiler.ir.IrVerifier;
+import compiler.ir.inspect.IrInterpreter;
 import compiler.ir.passes.arrays.IrValueArrayAccess;
 import compiler.ir.passes.arrays.IrValueArrayLayout;
 import compiler.ir.passes.arrays.IrValueArraySlotHelpers;
@@ -16,8 +18,6 @@ import compiler.ir.passes.values.IrInlineValueLayout;
 import compiler.ir.passes.values.IrValueLaneLayout;
 import compiler.ir.passes.values.IrValueLaneLayout.IrValueLaneTarget;
 import compiler.ir.passes.values.IrValueLaneReference;
-import compiler.ir.inspect.IrInterpreter;
-import compiler.ir.IrVerifier;
 
 /** Inline nullable payloads retain every reference and nested presence flag in their holder's layout. */
 class InlineValueLayoutMain {
@@ -50,7 +50,8 @@ class InlineValueLayoutMain {
 			methods: [],
 			fields: [{name: "value", type: Obj(SymbolTable.intern("Value"))}]
 		});
-		var slots = new IrInlineValueLayout(IrObjectTable.of(objects)).slots(Nullable(Obj(SymbolTable.intern("Value"))));
+		var slots =
+			new IrInlineValueLayout(IrObjectTable.of(objects)).slots(Nullable(Obj(SymbolTable.intern("Value"))));
 		var expected = [
 			":present:Bool",
 			"child:present:Bool",
@@ -60,11 +61,13 @@ class InlineValueLayoutMain {
 		];
 		var actual = [
 			for (slot in slots)
-				slot.path.join(".") + (slot.isPresence ? ":present:" : ":value:") + compiler.ir.IrTypeIdentity.text(slot.type)
+				slot.path.join(".") + (slot.isPresence ? ":present:" : ":value:")
+				+ compiler.ir.IrTypeIdentity.text(slot.type)
 		];
 		if (actual.join(",") != expected.join(","))
 			throw 'Wrong inline value slots: ${actual.join(",")}';
-		var lanes = new IrValueLaneLayout(IrObjectTable.of(objects), 64, HashLink).shape(Nullable(Obj(SymbolTable.intern("Value"))));
+		var lanes = new IrValueLaneLayout(IrObjectTable.of(objects), 64,
+			HashLink).shape(Nullable(Obj(SymbolTable.intern("Value"))));
 		if (lanes.scalarWordBits != 32 || lanes.scalarWords != 2 || lanes.references != 2)
 			throw "nested optional values must share one scalar lane and one reference lane";
 		if (!lanes.slots[0].isPresence || lanes.slots[0].bitOffset != 0 || !lanes.slots[1].isPresence
@@ -108,7 +111,8 @@ class InlineValueLayoutMain {
 				{name: "owner", type: Bytes}
 			]
 		});
-		var mixed = new IrValueLaneLayout(IrObjectTable.of(objects), 64, HashLink).shape(Obj(SymbolTable.intern("Mixed")));
+		var mixed = new IrValueLaneLayout(IrObjectTable.of(objects), 64,
+			HashLink).shape(Obj(SymbolTable.intern("Mixed")));
 		if (mixed.scalarWordBits != 64 || mixed.scalarWords != 2 || mixed.references != 1
 			|| mixed.slots[0].bitWidth != 8 || mixed.slots[1].bitOffset != 8
 			|| !mixed.slots[1].signed || !mixed.slots[2].isPresence || mixed.slots[2].bitOffset != 24
@@ -278,8 +282,10 @@ class InlineValueLayoutMain {
 			methods: [],
 			fields: [{name: "address", type: RawPtr}, {name: "owner", type: Bytes}]
 		});
-		var pointer32 = new IrValueLaneLayout(IrObjectTable.of(objects), 32, Wasm32).shape(Obj(SymbolTable.intern("Pointers")));
-		var pointer64 = new IrValueLaneLayout(IrObjectTable.of(objects), 64, HashLink).shape(Obj(SymbolTable.intern("Pointers")));
+		var pointer32 = new IrValueLaneLayout(IrObjectTable.of(objects), 32,
+			Wasm32).shape(Obj(SymbolTable.intern("Pointers")));
+		var pointer64 = new IrValueLaneLayout(IrObjectTable.of(objects), 64,
+			HashLink).shape(Obj(SymbolTable.intern("Pointers")));
 		if (pointer32.scalarWordBits != 32 || pointer32.slots[0].bitWidth != 32 || pointer64.scalarWordBits != 64
 			|| pointer64.slots[0].bitWidth != 64
 			|| pointer64.references != 1)
@@ -295,8 +301,10 @@ class InlineValueLayoutMain {
 				{name: "type", type: TypeRef}
 			]
 		});
-		var hlHandles = new IrValueLaneLayout(IrObjectTable.of(objects), 64, HashLink).shape(Obj(SymbolTable.intern("NativeHandles")));
-		var wasmHandles = new IrValueLaneLayout(IrObjectTable.of(objects), 32, WasmGc).shape(Obj(SymbolTable.intern("NativeHandles")));
+		var hlHandles = new IrValueLaneLayout(IrObjectTable.of(objects), 64,
+			HashLink).shape(Obj(SymbolTable.intern("NativeHandles")));
+		var wasmHandles = new IrValueLaneLayout(IrObjectTable.of(objects), 32,
+			WasmGc).shape(Obj(SymbolTable.intern("NativeHandles")));
 		if (!hlHandles.slots[0].isReference || hlHandles.slots[1].bitWidth != 64 || hlHandles.references != 1
 			|| wasmHandles.slots[0].isReference
 			|| wasmHandles.slots[0].bitWidth != 32 || wasmHandles.slots[1].bitWidth != 32
@@ -310,7 +318,8 @@ class InlineValueLayoutMain {
 			methods: [],
 			fields: [{name: "a", type: Bytes}, {name: "b", type: Obj(SymbolTable.intern("Owner"))}]
 		});
-		var references = new IrValueLaneLayout(IrObjectTable.of(objects), 64, HashLink).shape(Obj(SymbolTable.intern("References")));
+		var references = new IrValueLaneLayout(IrObjectTable.of(objects), 64,
+			HashLink).shape(Obj(SymbolTable.intern("References")));
 		if (references.scalarWords != 0 || references.references != 2)
 			throw "reference-only values must not allocate an empty scalar lane";
 		if (IrValueLaneLayout.referenceStorageSlots(references, 17) != 34)
@@ -365,7 +374,8 @@ class InlineValueLayoutMain {
 				}
 			]
 		});
-		var flat = new IrValueLaneLayout(IrObjectTable.of(objects), 32, Wasm32).shape(Obj(SymbolTable.intern("FlatBytes")));
+		var flat = new IrValueLaneLayout(IrObjectTable.of(objects), 32,
+			Wasm32).shape(Obj(SymbolTable.intern("FlatBytes")));
 		if (!flat.cLayout || flat.scalarWordBits != 32 || flat.scalarStrideBits != 24 || flat.scalarWords != 1
 			|| flat.slots[1].bitOffset != 8
 			|| flat.slots[2].bitOffset != 16)
@@ -374,10 +384,13 @@ class InlineValueLayoutMain {
 			|| IrValueLaneLayout.scalarStorageWords(flat, 4) != 3
 			|| IrValueLaneLayout.scalarStorageWords(flat, 5) != 4)
 			throw "scalar lane capacity must account for Flat elements sharing words";
-		var flatArray = new IrValueArrayLayout(IrObjectTable.of(objects), Obj(SymbolTable.intern("FlatBytes")), 32, Wasm32);
-		var nullableFlatArray = new IrValueArrayLayout(IrObjectTable.of(objects), Nullable(Obj(SymbolTable.intern("FlatBytes"))), 32,
+		var flatArray = new IrValueArrayLayout(IrObjectTable.of(objects), Obj(SymbolTable.intern("FlatBytes")), 32,
 			Wasm32);
-		var referenceArray = new IrValueArrayLayout(IrObjectTable.of(objects), Obj(SymbolTable.intern("References")), 32, Wasm32);
+		var nullableFlatArray = new IrValueArrayLayout(IrObjectTable.of(objects),
+			Nullable(Obj(SymbolTable.intern("FlatBytes"))), 32,
+			Wasm32);
+		var referenceArray = new IrValueArrayLayout(IrObjectTable.of(objects), Obj(SymbolTable.intern("References")),
+			32, Wasm32);
 		if (!flatArray.hasValidity
 			|| flatArray.validityWordOffset(4) != 3
 			|| flatArray.scalarStorageWords(4) != 4
@@ -437,7 +450,8 @@ class InlineValueLayoutMain {
 				}
 			]
 		});
-		var padded = new IrValueLaneLayout(IrObjectTable.of(objects), 32, Wasm32).shape(Obj(SymbolTable.intern("FlatPadded")));
+		var padded = new IrValueLaneLayout(IrObjectTable.of(objects), 32,
+			Wasm32).shape(Obj(SymbolTable.intern("FlatPadded")));
 		if (padded.scalarStrideBits != 48 || padded.scalarWords != 2 || padded.slots[1].bitOffset != 16
 			|| padded.slots[2].index != 1
 			|| padded.slots[2].bitOffset != 0)
@@ -463,7 +477,8 @@ class InlineValueLayoutMain {
 				{name: "owner", type: Bytes}
 			]
 		});
-		var containing = new IrValueLaneLayout(IrObjectTable.of(objects), 32, Wasm32).shape(Obj(SymbolTable.intern("ContainingFlat")));
+		var containing = new IrValueLaneLayout(IrObjectTable.of(objects), 32,
+			Wasm32).shape(Obj(SymbolTable.intern("ContainingFlat")));
 		if (containing.cLayout || containing.scalarStrideBits != 96 || containing.references != 1
 			|| containing.slots[1].bitOffset != 16
 			|| containing.slots[2].index != 1 || containing.slots[2].bitOffset != 0 || containing.slots[3].index != 1
@@ -513,7 +528,8 @@ class InlineValueLayoutMain {
 				}
 			]
 		});
-		var nestedFlat = new IrValueLaneLayout(IrObjectTable.of(objects), 32, Wasm32).shape(Obj(SymbolTable.intern("FlatNested")));
+		var nestedFlat = new IrValueLaneLayout(IrObjectTable.of(objects), 32,
+			Wasm32).shape(Obj(SymbolTable.intern("FlatNested")));
 		if (nestedFlat.scalarStrideBits != 80 || nestedFlat.slots[1].bitOffset != 16 || nestedFlat.slots[2].index != 1
 			|| nestedFlat.slots[2].bitOffset != 0 || nestedFlat.slots[4].index != 2)
 			throw "nested Flat field offsets must accumulate within the enclosing C record";
@@ -536,7 +552,8 @@ class InlineValueLayoutMain {
 		builder.fieldSet(child, "x", builder.constInt(42));
 		builder.fieldSet(child, "label", builder.constString("kept"));
 		builder.fieldSet(holder, "child", builder.toDyn(child, Nullable(Obj(SymbolTable.intern("Child")))));
-		var read = builder.safeCast(builder.fieldGet(holder, "child", Nullable(Obj(SymbolTable.intern("Child")))), Obj(SymbolTable.intern("Child")));
+		var read = builder.safeCast(builder.fieldGet(holder, "child", Nullable(Obj(SymbolTable.intern("Child")))),
+			Obj(SymbolTable.intern("Child")));
 		var x = builder.fieldGet(read, "x", I32);
 		builder.fieldSet(holder, "child", builder.constNull(Nullable(Obj(SymbolTable.intern("Child")))));
 		var after = builder.fieldGet(holder, "child", Nullable(Obj(SymbolTable.intern("Child")))),
@@ -544,7 +561,8 @@ class InlineValueLayoutMain {
 			no = builder.createBlock();
 		builder.branch(builder.equal(after, builder.constNull(Nullable(Obj(SymbolTable.intern("Child"))))), yes, no);
 		builder.select(yes);
-		var childSlots = new IrInlineValueLayout(IrObjectTable.of(objects)).slots(Nullable(Obj(SymbolTable.intern("Child"))));
+		var childSlots =
+			new IrInlineValueLayout(IrObjectTable.of(objects)).slots(Nullable(Obj(SymbolTable.intern("Child"))));
 		var payloadX = builder.fieldGet(holder,
 			IrInlineValueLayout.slotName("child", childSlots[1].path, childSlots[1].isPresence), I32);
 		var cleared = builder.createBlock();
@@ -571,7 +589,8 @@ class InlineValueLayoutMain {
 			|| !IrValueLaneReference.canCarry(Abstract(SymbolTable.intern("native_callback"))))
 			throw "the internal lane carrier must remain distinct from managed abstract references";
 		var carrier = referenceBuilder.call(IrValueLaneReference.PACK, [original], IrValueLaneReference.type());
-		var restored = referenceBuilder.call(IrValueLaneReference.UNPACK, [carrier], Obj(SymbolTable.intern("LaneReferenceObject")));
+		var restored = referenceBuilder.call(IrValueLaneReference.UNPACK, [carrier],
+			Obj(SymbolTable.intern("LaneReferenceObject")));
 		var same = referenceBuilder.createBlock(),
 			different = referenceBuilder.createBlock();
 		referenceBuilder.branch(referenceBuilder.equal(original, restored), same, different);
@@ -706,7 +725,8 @@ class InlineValueLayoutMain {
 				allocationBuilder.constInt(0)
 			],
 				IrValueLaneReference.type()),
-			mixedOwner = allocationBuilder.call(IrValueLaneReference.UNPACK, [mixedCarrier], Obj(SymbolTable.intern("AllocationOwner"))),
+			mixedOwner = allocationBuilder.call(IrValueLaneReference.UNPACK, [mixedCarrier],
+				Obj(SymbolTable.intern("AllocationOwner"))),
 			referenceOwner = allocationBuilder.call(IrValueLaneReference.UNPACK, [referenceCarrier],
 				Obj(SymbolTable.intern("AllocationOwner")));
 		allocationBuilder.call("__value_array_resize", [arrays[2], allocationBuilder.constInt(1)], Void);
@@ -1036,7 +1056,8 @@ class InlineValueLayoutMain {
 			lazyBuilder.constInt(0)
 		],
 			IrValueLaneReference.type());
-		var lazyOwner = lazyBuilder.call(IrValueLaneReference.UNPACK, [lazyCarrier], Obj(SymbolTable.intern("AllocationOwner")));
+		var lazyOwner = lazyBuilder.call(IrValueLaneReference.UNPACK, [lazyCarrier],
+			Obj(SymbolTable.intern("AllocationOwner")));
 		var lazySuccess = lazyBuilder.createBlock(),
 			lazyFailure = lazyBuilder.createBlock();
 		lazyBuilder.branch(lazyBuilder.equal(lazyOwner, nullOwner), lazySuccess, lazyFailure);
@@ -1085,7 +1106,8 @@ class InlineValueLayoutMain {
 				scalarBuilder.constInt(0)
 			],
 				IrValueLaneReference.type());
-			var movedOwner = scalarBuilder.call(IrValueLaneReference.UNPACK, [movedCarrier], Obj(SymbolTable.intern("AllocationOwner")));
+			var movedOwner = scalarBuilder.call(IrValueLaneReference.UNPACK, [movedCarrier],
+				Obj(SymbolTable.intern("AllocationOwner")));
 			scalarChecks.push(scalarBuilder.equal(movedOwner, insertOwner));
 			var insertedEnd = scalarBuilder.call("__value_array_insert_empty", [
 				mixedInsert,
@@ -1115,7 +1137,8 @@ class InlineValueLayoutMain {
 				scalarBuilder.constInt(0)
 			],
 				IrValueLaneReference.type());
-			var copyOwner = scalarBuilder.call(IrValueLaneReference.UNPACK, [copyCarrier], Obj(SymbolTable.intern("AllocationOwner")));
+			var copyOwner = scalarBuilder.call(IrValueLaneReference.UNPACK, [copyCarrier],
+				Obj(SymbolTable.intern("AllocationOwner")));
 			scalarChecks.push(scalarBuilder.equal(copyOwner, insertOwner));
 			var concatenatedMixed = scalarBuilder.call("__value_array_concat", [mixedCopy, mixedCopy], allocationType);
 			var concatCarrier = scalarBuilder.call("__value_array_read_ref", [
@@ -1124,7 +1147,8 @@ class InlineValueLayoutMain {
 				scalarBuilder.constInt(0)
 			],
 				IrValueLaneReference.type());
-			var concatOwner = scalarBuilder.call(IrValueLaneReference.UNPACK, [concatCarrier], Obj(SymbolTable.intern("AllocationOwner")));
+			var concatOwner = scalarBuilder.call(IrValueLaneReference.UNPACK, [concatCarrier],
+				Obj(SymbolTable.intern("AllocationOwner")));
 			scalarChecks.push(scalarBuilder.equal(concatOwner, insertOwner));
 			var removedMixed = scalarBuilder.call("__value_array_splice", [
 				concatenatedMixed,
@@ -1139,7 +1163,8 @@ class InlineValueLayoutMain {
 					scalarBuilder.constInt(0)
 				],
 					IrValueLaneReference.type());
-				var keptOwner = scalarBuilder.call(IrValueLaneReference.UNPACK, [keptCarrier], Obj(SymbolTable.intern("AllocationOwner")));
+				var keptOwner = scalarBuilder.call(IrValueLaneReference.UNPACK, [keptCarrier],
+					Obj(SymbolTable.intern("AllocationOwner")));
 				scalarChecks.push(scalarBuilder.equal(keptOwner, insertOwner));
 			}
 			var empty = scalarBuilder.call("$value-array:test-allocate", [

@@ -121,14 +121,16 @@ class WasmModuleSupport {
 						var out = body.output(row);
 						if (out.exists())
 							switch IrTypeTools.valueType(body.valueType(out)) {
-								case Obj(nameSym): var name = nameSym.name(); constructedObjects.set(name, true);
+								case Obj(nameSym): var name = nameSym.name();
+									constructedObjects.set(name, true);
 								default:
 							}
 					case IrOpcode.MakeEnum:
 						var out = body.output(row);
 						if (out.exists())
 							switch IrTypeTools.valueType(body.valueType(out)) {
-								case Enum(nameSym): var name = nameSym.name(); constructedEnums.set(name, true);
+								case Enum(nameSym): var name = nameSym.name();
+									constructedEnums.set(name, true);
 								default:
 							}
 					case IrOpcode.GlobalGet, IrOpcode.GlobalSet:
@@ -412,7 +414,8 @@ class WasmModuleSupport {
 		if (module.classSubtreeEnds < 0 || subtrees == null)
 			return tests;
 		var index = compiler.ir.IrProgramIndex.ofTables(program.objects, program.interfaces),
-			types:Array<IrType> = [for (declaration in program.interfaces) Virtual(SymbolTable.intern(declaration.name))];
+			types:Array<IrType> =
+				[for (declaration in program.interfaces) Virtual(SymbolTable.intern(declaration.name))];
 		for (object in program.objects)
 			if (!object.isValue && !classIds.ids.exists(object.name))
 				types.push(Obj(SymbolTable.intern(object.name)));

@@ -491,7 +491,8 @@ class IrDevirtualization extends IrFunctionPass {
 
 		var receiverType = materialize ? IrTypeIds.type(exactType) : body.valueType(cur);
 		var owner:Null<String> = switch receiverType {
-			case Obj(nameSym): var name = nameSym.name(); name;
+			case Obj(nameSym): var name = nameSym.name();
+				name;
 			default: null;
 		};
 		var targetName:Null<String>;
@@ -501,7 +502,8 @@ class IrDevirtualization extends IrFunctionPass {
 			if (!isDispatchEntry || hasForeignInterfaceMethod)
 				return false;
 			var interfaceName:Null<String> = switch receiverType {
-				case Virtual(nameSym): var name = nameSym.name(); name;
+				case Virtual(nameSym): var name = nameSym.name();
+					name;
 				default: null;
 			};
 			if (interfaceName == null)
@@ -631,7 +633,8 @@ class IrDevirtualization extends IrFunctionPass {
 		if (IrTypeIdentity.same(actual, expected))
 			return true;
 		return switch [actual, expected] {
-			case [Obj(actualNameSym), Obj(expectedNameSym)]: var actualName = actualNameSym.name(); var expectedName = expectedNameSym.name();
+			case [Obj(actualNameSym), Obj(expectedNameSym)]: var actualName = actualNameSym.name();
+				var expectedName = expectedNameSym.name();
 				var cur:Null<String> = actualName;
 				var depth = 0;
 				var objMap = objectsMap();
@@ -642,7 +645,8 @@ class IrDevirtualization extends IrFunctionPass {
 					cur = obj == null ? null : obj.base;
 				}
 				false;
-			case [Virtual(actualNameSym), Virtual(expectedNameSym)]: var actualName = actualNameSym.name(); var expectedName = expectedNameSym.name();
+			case [Virtual(actualNameSym), Virtual(expectedNameSym)]: var actualName = actualNameSym.name();
+				var expectedName = expectedNameSym.name();
 				interfaceExtends(actualName, expectedName, 0);
 			case [Array(actualEl), Array(expectedEl)]:
 				switch expectedEl {

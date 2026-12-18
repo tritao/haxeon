@@ -1,7 +1,7 @@
 package compiler.ir.passes.enums;
 
-import compiler.core.Symbol.SymbolTable;
 import compiler.core.InternalError;
+import compiler.core.Symbol.SymbolTable;
 import compiler.ir.Ir;
 import compiler.ir.IrBuilder;
 import compiler.ir.IrFunction;
@@ -143,7 +143,8 @@ class IrEnumTagStorage {
 		unbox.returnValue(unbox.constNull(storage));
 		unbox.select(populated);
 		var accepted = unbox.createBlock(), rejected = unbox.createBlock();
-		unbox.branch(unbox.call("__std_is_exact_type", [input, unbox.typeValue(Enum(SymbolTable.intern(name)))], Bool), accepted, rejected);
+		unbox.branch(unbox.call("__std_is_exact_type", [input, unbox.typeValue(Enum(SymbolTable.intern(name)))], Bool),
+			accepted, rejected);
 		unbox.select(rejected);
 		unbox.throwValue(unbox.toDyn(unbox.constString("Invalid cast")));
 		unbox.select(accepted);

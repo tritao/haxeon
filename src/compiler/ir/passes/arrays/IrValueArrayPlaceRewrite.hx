@@ -1,13 +1,13 @@
 package compiler.ir.passes.arrays;
 
 import compiler.core.InternalError;
-import compiler.ir.gen.IrGenerator;
 import compiler.ir.Ir;
 import compiler.ir.IrBody;
 import compiler.ir.IrFunction;
 import compiler.ir.IrObjectTable;
 import compiler.ir.IrOpcode;
 import compiler.ir.IrValueId;
+import compiler.ir.gen.IrGenerator;
 
 private typedef ArrayPlace = {
 	final array:IrValueId;
@@ -90,7 +90,8 @@ class IrValueArrayPlaceRewrite {
 		}
 		function isValue(value:IrValueId):Bool
 			return switch body.valueType(value) {
-				case Obj(nameSym), Nullable(Obj(nameSym)): var name = nameSym.name(); var object = objects.get(name);
+				case Obj(nameSym), Nullable(Obj(nameSym)): var name = nameSym.name();
+					var object = objects.get(name);
 					object != null && object.isValue;
 				default: false;
 			};

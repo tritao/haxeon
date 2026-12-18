@@ -333,13 +333,15 @@ class IrGenerator {
 	/** Whether `source` is an object type extending the object type `target`, so the conversion cannot fail. */
 	function isUpcast(source:IrType, target:IrType):Bool {
 		var targetId = switch target {
-			case Obj(nameSym): var name = nameSym.name(); compiler.core.Symbol.SymbolTable.known(name);
+			case Obj(nameSym): var name = nameSym.name();
+				compiler.core.Symbol.SymbolTable.known(name);
 			default: return false;
 		};
 		if (targetId.isNone())
 			return false;
 		var current = switch source {
-			case Obj(nameSym): var name = nameSym.name(); facts.classBaseId(compiler.core.Symbol.SymbolTable.known(name));
+			case Obj(nameSym): var name = nameSym.name();
+				facts.classBaseId(compiler.core.Symbol.SymbolTable.known(name));
 			default: return false;
 		};
 		while (!current.isNone()) {
@@ -492,7 +494,8 @@ class IrGenerator {
 			IrBodyLowering.lowerRoot(this, body, builder, localTypes, fn.span.end);
 		if (!builder.isTerminated()) {
 			if (scratch.valueConstructor != null)
-				builder.returnValue(builder.load(TypedLocal.RECEIVER, Obj(SymbolTable.intern(scratch.valueConstructor))));
+				builder.returnValue(builder.load(TypedLocal.RECEIVER,
+					Obj(SymbolTable.intern(scratch.valueConstructor))));
 			else if ((switch (lowerType(fn.result)) {
 				case Void: true;
 				default: false;
@@ -501,7 +504,8 @@ class IrGenerator {
 			else
 				throw new InternalError('Function ${fn.name} does not return on every path');
 		}
-		var resultType = scratch.valueConstructor == null ? lowerResult(fn.result) : Obj(SymbolTable.intern(scratch.valueConstructor));
+		var resultType = scratch.valueConstructor == null
+			? lowerResult(fn.result) : Obj(SymbolTable.intern(scratch.valueConstructor));
 		if (strictFn && !fn.isConstructor
 			&& !compiler.types.typing.NullSafety.acceptsNull(fn.result)
 			&& compiler.ir.pipeline.IrProgramDeclarations.isNonNullReferenceIrType(resultType))
@@ -597,24 +601,34 @@ class IrGenerator {
 
 	function sameIrType(left:IrType, right:IrType):Bool
 		return switch left {
-			case Obj(nameSym): var name = nameSym.name(); switch right {
-					case Obj(otherSym): var other = otherSym.name(); name == other;
+			case Obj(nameSym): var name = nameSym.name();
+				switch right {
+					case Obj(otherSym): var other = otherSym.name();
+						name == other;
 					default: false;
 				};
-			case Enum(nameSym): var name = nameSym.name(); switch right {
-					case Enum(otherSym): var other = otherSym.name(); name == other;
+			case Enum(nameSym): var name = nameSym.name();
+				switch right {
+					case Enum(otherSym): var other = otherSym.name();
+						name == other;
 					default: false;
 				};
-			case Abstract(nameSym): var name = nameSym.name(); switch right {
-					case Abstract(otherSym): var other = otherSym.name(); name == other;
+			case Abstract(nameSym): var name = nameSym.name();
+				switch right {
+					case Abstract(otherSym): var other = otherSym.name();
+						name == other;
 					default: false;
 				};
-			case Virtual(nameSym): var name = nameSym.name(); switch right {
-					case Virtual(otherSym): var other = otherSym.name(); name == other;
+			case Virtual(nameSym): var name = nameSym.name();
+				switch right {
+					case Virtual(otherSym): var other = otherSym.name();
+						name == other;
 					default: false;
 				};
-			case Structure(nameSym): var name = nameSym.name(); switch right {
-					case Structure(otherSym): var other = otherSym.name(); name == other;
+			case Structure(nameSym): var name = nameSym.name();
+				switch right {
+					case Structure(otherSym): var other = otherSym.name();
+						name == other;
 					default: false;
 				};
 			case Nullable(element): switch right {
@@ -842,15 +856,18 @@ class IrGenerator {
 						var physical = arguments.length == 0
 							? null : ownerAlias(type);
 						physical == null
-							&& isErasedGenericOwner(type) ? Dyn : Obj(SymbolTable.intern(physical == null ? name.name : physical));
+							&& isErasedGenericOwner(type)
+							? Dyn : Obj(SymbolTable.intern(physical == null ? name.name : physical));
 					// `EnumValue` is an enum value boxed as for `Dynamic` (`TypeRelations.isEnumValueType`).
-					case NominalKind.Interface: name == DeclarationId.ENUM_VALUE ? Dyn : Virtual(SymbolTable.intern(name.name));
+					case NominalKind.Interface: name == DeclarationId.ENUM_VALUE
+						? Dyn : Virtual(SymbolTable.intern(name.name));
 					case NominalKind.Enum: Enum(SymbolTable.intern(enumRuntimeName(type)));
 					case NominalKind.NativeValue: throw new InternalError('Native value record "$name" cannot be lowered as a managed value');
 					default: throw new InternalError('Unknown nominal kind $kind');
 				}
 			case TMap(key, value): Obj(SymbolTable.intern(IrMapLowering.specializedMapOwner(this, key, value)));
-			case TKeyPath(root, value, _): Obj(SymbolTable.intern(compiler.types.KeyPathType.descriptorName(root, value)));
+			case TKeyPath(root, value,
+				_): Obj(SymbolTable.intern(compiler.types.KeyPathType.descriptorName(root, value)));
 			case TNull: Void;
 			// Preserve the payload type in IR so stored optionals can acquire a flag and inline layout. The
 			// existing backends still use the boxed dynamic representation until that lowering is implemented.
@@ -920,7 +937,8 @@ class IrGenerator {
 
 	function directBaseMethod(name:String, localTypes:IrLocalTypes):Bool {
 		var current = switch localTypes.get(TypedLocal.RECEIVER) {
-			case Obj(valueSym): var value = valueSym.name(); compiler.core.Symbol.SymbolTable.known(value);
+			case Obj(valueSym): var value = valueSym.name();
+				compiler.core.Symbol.SymbolTable.known(value);
 			default: compiler.core.Symbol.SymbolId.NONE;
 		};
 		while (!current.isNone()) {

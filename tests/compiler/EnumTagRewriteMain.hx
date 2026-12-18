@@ -3,9 +3,9 @@ import compiler.ir.Ir;
 import compiler.ir.IrBuilder;
 import compiler.ir.IrFunction;
 import compiler.ir.IrPosition;
+import compiler.ir.IrVerifier;
 import compiler.ir.passes.enums.IrEnumTagLowering;
 import compiler.ir.passes.enums.IrEnumTagStorage;
-import compiler.ir.IrVerifier;
 
 /** Tag storage rewrites only the values and escapes that change representation. */
 @:access(compiler.ir.passes.enums.IrInlineEnumEligibility)
@@ -28,14 +28,17 @@ class EnumTagRewriteMain {
 			var p = new IrProgram("plain0"), originals = [for (i in 0...size) plain("plain" + i, i)];
 			p.enums = [{name: "Mode", cases: [{name: "Off", params: []}, {name: "On", params: []}]}];
 			p.functions = originals.copy();
-			var b = new IrBuilder(), mode = b.argument("mode", Enum(SymbolTable.intern("Mode"))), number = b.argument("number", I32);
+			var b = new IrBuilder(),
+				mode = b.argument("mode", Enum(SymbolTable.intern("Mode"))),
+				number = b.argument("number", I32);
 			b.add(number, b.constInt(1));
 			b.returnValue(mode);
 			var mixed = b.finish("mixed", Enum(SymbolTable.intern("Mode")), Ordinary),
 				scalar = firstShape(mixed);
 			p.functions.push(mixed);
 			var descriptor = new IrBuilder();
-			descriptor.returnValue(descriptor.typeValue(Function([Enum(SymbolTable.intern("Mode"))], Array(Enum(SymbolTable.intern("Mode"))))));
+			descriptor.returnValue(descriptor.typeValue(Function([Enum(SymbolTable.intern("Mode"))],
+				Array(Enum(SymbolTable.intern("Mode"))))));
 			p.functions.push(descriptor.finish("descriptor", TypeRef, Ordinary));
 			var escape = new IrBuilder(), input = escape.argument("mode", Enum(SymbolTable.intern("Mode")));
 			escape.constInt(7);
@@ -91,7 +94,8 @@ class EnumTagRewriteMain {
 		if (eligibility.words != 0 || eligibility.allowed.keys().hasNext())
 			throw "A tags-only program needs no payload eligibility scan";
 
-		var edge = new IrValue(10, "edge", EnumTag(SymbolTable.intern("Missing"))), output = new IrValue(11, "phi", I32);
+		var edge = new IrValue(10, "edge", EnumTag(SymbolTable.intern("Missing"))),
+			output = new IrValue(11, "phi", I32);
 		var bad = new IrBuilder();
 		bad.rowsIn(bad.currentBlock()).phi(output, [{block: 0, value: edge}], IrPosition.generated("test"));
 		bad.returnValue(bad.constInt(42));

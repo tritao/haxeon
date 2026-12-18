@@ -1,17 +1,17 @@
 package compiler.ir.passes.nullability;
 
-import compiler.core.Symbol.SymbolTable;
 import compiler.core.InternalError;
 import compiler.core.Maps;
 import compiler.core.Provides.ProviderOperation;
+import compiler.core.Symbol.SymbolTable;
 import compiler.ir.Ir;
 import compiler.ir.IrBody;
 import compiler.ir.IrBodyBuilder;
 import compiler.ir.IrBuilder;
 import compiler.ir.IrFunction;
 import compiler.ir.IrObjectTable;
-import compiler.ir.IrProgramIndex;
 import compiler.ir.IrOpcode;
+import compiler.ir.IrProgramIndex;
 import compiler.ir.IrTypeTools;
 import compiler.ir.passes.values.IrInlineValueLayout;
 
@@ -169,7 +169,8 @@ class IrOptionalValueFlow {
 			{block: absentBlock.id, value: nil},
 			{block: presentBlock.id, value: boxed}
 		]));
-		return builder.finish(boxName(name), type, Provider(Obj(SymbolTable.intern(name)), ProviderOperation.OptionalBox));
+		return builder.finish(boxName(name), type,
+			Provider(Obj(SymbolTable.intern(name)), ProviderOperation.OptionalBox));
 	}
 
 	static function unboxHelper(name:String, objects:IrObjectTable, shapes:IrInlineValueLayout):IrFunction {
@@ -226,7 +227,8 @@ class IrOptionalValueFlow {
 
 	static function findField(objects:IrObjectTable, type:IrType, field:String):IrObjectField {
 		var name:Null<String> = switch type {
-			case Obj(valueSym): var value = valueSym.name(); value;
+			case Obj(valueSym): var value = valueSym.name();
+				value;
 			default: throw new InternalError("Invalid optional value field");
 		};
 		while (name != null) {

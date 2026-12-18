@@ -1,6 +1,6 @@
-import compiler.core.Symbol.SymbolTable;
 import compiler.CompileOptions;
 import compiler.Frontend;
+import compiler.core.Symbol.SymbolTable;
 import compiler.ir.Ir;
 import sys.io.File;
 
@@ -15,7 +15,8 @@ class GenericStructFunctionMain {
 		for (fn in program.functions) {
 			if (IrRows.has(fn, compiler.ir.IrOpcode.ToDyn, (body, row) -> {
 				var type = body.valueType(body.operand(row, 0));
-				Type.enumEq(type, Obj(SymbolTable.intern("ManagedPoint"))) || Type.enumEq(type, Obj(SymbolTable.intern("ManagedOther")));
+				Type.enumEq(type, Obj(SymbolTable.intern("ManagedPoint")))
+					|| Type.enumEq(type, Obj(SymbolTable.intern("ManagedOther")));
 			}))
 				throw "a generic struct call crossed an erased Dynamic ABI";
 			if (StringTools.startsWith(fn.name, "$generic:" + Frontend.functionName("identity") + "[layout]")) {

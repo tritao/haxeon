@@ -6,11 +6,11 @@ import compiler.ir.IrBuilder;
 import compiler.ir.IrFunction.IrInlineEnumCaseRole;
 import compiler.ir.IrObjectTable;
 import compiler.ir.IrTypeTools;
+import compiler.ir.IrVerifier;
 import compiler.ir.passes.enums.IrInlineEnumLayout.IrInlineEnumCaseShape;
 import compiler.ir.passes.enums.IrInlineEnumLayout.IrInlineEnumShape;
 import compiler.ir.passes.values.IrValueLaneLayout.IrValueLaneSlot;
 import compiler.ir.passes.values.IrValueLaneReference;
-import compiler.ir.IrVerifier;
 
 /** Construct and project one case through its overlapping scalar and reference lanes. */
 class IrInlineEnumCaseAccess {
@@ -188,7 +188,8 @@ class IrInlineEnumCaseAccess {
 
 	function isValue(type:IrType):Bool
 		return switch type {
-			case Obj(nameSym): var name = nameSym.name(); var object = objects.get(name);
+			case Obj(nameSym): var name = nameSym.name();
+				var object = objects.get(name);
 				object != null && object.isValue;
 			default: false;
 		};

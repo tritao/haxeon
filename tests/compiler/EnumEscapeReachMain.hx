@@ -1,5 +1,4 @@
 import compiler.core.Symbol.SymbolTable;
-import compiler.ir.analysis.IrEnumEscapeReach;
 import compiler.ir.Ir;
 import compiler.ir.IrBuilder;
 import compiler.ir.IrFunction;
@@ -7,6 +6,7 @@ import compiler.ir.IrOpcode;
 import compiler.ir.IrPosition;
 import compiler.ir.IrSymbol;
 import compiler.ir.IrTypeIds;
+import compiler.ir.analysis.IrEnumEscapeReach;
 import compiler.ir.passes.arrays.IrArrayFactory;
 
 /** Both enum storage decisions consume the same reference, container and capture reach. */
@@ -24,9 +24,13 @@ class EnumEscapeReachMain {
 	static function main():Void {
 		var program = new IrProgram("main");
 		program.objects = [
-			object("Leaf", [{name: "tag", type: EnumTag(SymbolTable.intern("Tag"))}, {name: "payload", type: Enum(SymbolTable.intern("Payload"))}]),
+			object("Leaf", [
+				{name: "tag", type: EnumTag(SymbolTable.intern("Tag"))},
+				{name: "payload", type: Enum(SymbolTable.intern("Payload"))}
+			]),
 			object("Branch", [{name: "children", type: Array(Obj(SymbolTable.intern("Leaf")))}]),
-			object("Impl", [{name: "extra", type: EnumTag(SymbolTable.intern("DerivedTag"))}], "Branch", ["ChildContract"]),
+			object("Impl", [{name: "extra", type: EnumTag(SymbolTable.intern("DerivedTag"))}], "Branch",
+				["ChildContract"]),
 			object("Capture", [{name: "leaf", type: Obj(SymbolTable.intern("Leaf"))}])
 		];
 		program.interfaces = [
@@ -68,7 +72,8 @@ class EnumEscapeReachMain {
 			throw "Inline eligibility ignored transitive escape";
 		var projected = compiler.ir.passes.enums.IrClosedEnumTagAbi.run(program);
 		if (!compiler.ir.IrVerifier.sameType(Needed.present(Lambda.find(projected.objects,
-			entry -> entry.name == "Leaf"), "the projected Leaf object").fields[0].type, EnumTag(SymbolTable.intern("Tag"))))
+			entry -> entry.name == "Leaf"), "the projected Leaf object").fields[0].type,
+			EnumTag(SymbolTable.intern("Tag"))))
 			throw "Closed-tag ABI ignored the same transitive escape";
 		var nativeRoots:Array<Int> = [];
 		IrEnumEscapeReach.addNativeRoot(nativeRoots, Abstract(SymbolTable.intern("probe-handle")));
@@ -89,11 +94,18 @@ class EnumEscapeReachMain {
 			program.enums.push({
 				name: "Shared" + index,
 				cases: [
-					{name: "Pair", params: [Enum(SymbolTable.intern("Shared" + (index + 1))), Enum(SymbolTable.intern("Shared" + (index + 1)))]}
+					{
+						name: "Pair",
+						params: [
+							Enum(SymbolTable.intern("Shared" + (index + 1))),
+							Enum(SymbolTable.intern("Shared" + (index + 1)))
+						]
+					}
 				]
 			});
 		program.enums.push({name: "Shared32", cases: [{name: "End", params: []}]});
-		var reached = new IrEnumEscapeReach(program).collect([IrTypeIds.id(Enum(SymbolTable.intern("Shared0")))], _ -> false);
+		var reached = new IrEnumEscapeReach(program).collect([IrTypeIds.id(Enum(SymbolTable.intern("Shared0")))],
+			_ -> false);
 		for (index in 0...33)
 			if (!reached.exists("Shared" + index))
 				throw "Lost shared value graph leaf " + index;

@@ -188,7 +188,8 @@ class IrInterpreter {
 						actual = closureView(actual, outType);
 					case Array(element) if (actual != null):
 						checkArrayCast(actual, element);
-					case Obj(targetSym) if (actual != null && !objectIsOfType(actual, targetSym.name())): var target = targetSym.name();
+					case Obj(targetSym) if (actual != null
+						&& !objectIsOfType(actual, targetSym.name())): var target = targetSym.name();
 						throw 'Cannot cast to "$target"';
 					case TypeRef if (actual != null && !(actual is InterpTypeRef)):
 						throw "Cannot cast to a type handle";
@@ -337,7 +338,8 @@ class IrInterpreter {
 				var reference:InterpTypeRef = cast input(1),
 					value:Dynamic = input(0);
 				switch reference.type {
-					case Obj(targetSym): var target = targetSym.name(); (value is InterpObject) && cast(value, InterpObject).type == target;
+					case Obj(targetSym): var target = targetSym.name();
+						(value is InterpObject) && cast(value, InterpObject).type == target;
 					default: false;
 				};
 			case IrOpcode.MakeEnum:
@@ -484,8 +486,10 @@ class IrInterpreter {
 				var reference:InterpTypeRef = cast arguments[1],
 					input:Dynamic = arguments[0];
 				switch reference.type {
-					case Obj(targetSym): var target = targetSym.name(); (input is InterpObject) && cast(input, InterpObject).type == target;
-					case Enum(targetSym): var target = targetSym.name(); (input is InterpEnum) && cast(input, InterpEnum).type == target;
+					case Obj(targetSym): var target = targetSym.name();
+						(input is InterpObject) && cast(input, InterpObject).type == target;
+					case Enum(targetSym): var target = targetSym.name();
+						(input is InterpEnum) && cast(input, InterpEnum).type == target;
 					// A boxed number is exactly its own type.
 					case I8 | U8 | I16 | U16 | I32 | U32 | I64 | U64 | F32 | F64:
 						var type = numberType(input);
@@ -497,9 +501,12 @@ class IrInterpreter {
 				var reference:InterpTypeRef = cast arguments[1],
 					input = arguments[0];
 				switch reference.type {
-					case Obj(targetSym): var target = targetSym.name(); objectIsOfType(input, target);
-					case Enum(targetSym): var target = targetSym.name(); (input is InterpEnum) && cast(input, InterpEnum).type == target;
-					case Virtual(targetSym): var target = targetSym.name(); objectImplements(input, target);
+					case Obj(targetSym): var target = targetSym.name();
+						objectIsOfType(input, target);
+					case Enum(targetSym): var target = targetSym.name();
+						(input is InterpEnum) && cast(input, InterpEnum).type == target;
+					case Virtual(targetSym): var target = targetSym.name();
+						objectImplements(input, target);
 					// A boxed number is each type its own widens to (ADR 0024 decision 5): an Int a Float and an Int64.
 					case I8 | U8 | I16 | U16 | I32 | U32 | I64 | U64 | F32 | F64:
 						var type = numberType(input);
@@ -635,7 +642,8 @@ class IrInterpreter {
 	function isInlineValue(type:IrType):Bool
 		return switch type {
 			case Nullable(element): isInlineValue(element);
-			case Obj(nameSym): var name = nameSym.name(); var declaration = objectDeclaration(name);
+			case Obj(nameSym): var name = nameSym.name();
+				var declaration = objectDeclaration(name);
 				declaration != null && declaration.isValue;
 			default: false;
 		};
@@ -666,7 +674,8 @@ class IrInterpreter {
 			initializeObjectFields(object, objectDeclaration(declaration.base));
 		for (field in declaration.fields)
 			object.fields.set(field.name, switch IrTypeTools.valueType(field.type) {
-				case Obj(nameSym): var name = nameSym.name(); var nested = objectDeclaration(name);
+				case Obj(nameSym): var name = nameSym.name();
+					var nested = objectDeclaration(name);
 					nested != null && nested.isValue ? newObject(name) : null;
 				default: defaultValue(IrTypeTools.valueType(field.type));
 			});
@@ -858,7 +867,8 @@ class IrInterpreter {
 			return switch type {
 				case Nullable(_) | Bytes | Array(_) | Enum(_) | Virtual(_) | Structure(_) | Function(_,
 					_) | Dyn | SharedRef: true;
-				case Obj(nameSym): var name = nameSym.name(); var object = objectDeclaration(name);
+				case Obj(nameSym): var name = nameSym.name();
+					var object = objectDeclaration(name);
 					object == null || !object.isValue;
 				default: false;
 			};
@@ -874,9 +884,12 @@ class IrInterpreter {
 			case I64: isInt64(input);
 			case Bytes: (input is String);
 			case ManagedBytes: isBytes(input);
-			case Obj(nameSym): var name = nameSym.name(); objectIsOfType(input, name);
-			case Virtual(nameSym): var name = nameSym.name(); objectImplements(input, name);
-			case Enum(nameSym): var name = nameSym.name(); (input is InterpEnum) && cast(input, InterpEnum).type == name;
+			case Obj(nameSym): var name = nameSym.name();
+				objectIsOfType(input, name);
+			case Virtual(nameSym): var name = nameSym.name();
+				objectImplements(input, name);
+			case Enum(nameSym): var name = nameSym.name();
+				(input is InterpEnum) && cast(input, InterpEnum).type == name;
 			case Array(_): (input is InterpArray);
 			case Function(_, _): (input is InterpClosure)
 				&& IrVerifier.sameType(cast(input, InterpClosure).type, type);

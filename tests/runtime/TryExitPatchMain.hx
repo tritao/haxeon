@@ -25,7 +25,8 @@ class TryExitPatchMain {
 		var changed = compiler.compile("Main");
 		if (changed.requiresReload || changed.artifact.hashLink().patchBytes == null)
 			throw "A body edit did not produce a compatible patch";
-		live.apply(new Patch(first.revision, changed.revision, Needed.present(changed.artifact.hashLink().patchBytes, "patch bytes"),
+		live.apply(new Patch(first.revision, changed.revision,
+			Needed.present(changed.artifact.hashLink().patchBytes, "patch bytes"),
 			changed.changedFunctions)).unwrap();
 		// The first run left Gate.open true again, so the patched body takes the early exit and then the late one.
 		if (live.callInt(mainId) != 304)

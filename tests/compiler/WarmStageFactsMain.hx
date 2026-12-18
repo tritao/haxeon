@@ -211,7 +211,11 @@ class WarmStageFactsMain {
 		var compiler = new Compiler("stdlib");
 		compiler.livePatching = false;
 		compiler.developmentMetadata = !release;
-		compiler.options = new CompileOptions({inlining: false, checkReuse: check, nullSafety: [new NullSafetyRule("", Off)]});
+		compiler.options = new CompileOptions({
+			inlining: false,
+			checkReuse: check,
+			nullSafety: [new NullSafetyRule("", Off)]
+		});
 		compiler.addSourceRoot("stdlib");
 		for (path => text in files)
 			compiler.update(path, text);

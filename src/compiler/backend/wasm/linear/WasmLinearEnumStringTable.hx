@@ -1,10 +1,10 @@
 package compiler.backend.wasm.linear;
 
-import compiler.core.Symbol.SymbolTable;
 import compiler.backend.wasm.WasmLayout;
 import compiler.backend.wasm.WasmModule.WasmModule;
 import compiler.backend.wasm.WasmStringPool;
 import compiler.backend.wasm.runtime.EnumStringDescriptors;
+import compiler.core.Symbol.SymbolTable;
 import compiler.ir.Ir.IrType;
 
 private typedef LinearEnumStringCase = {

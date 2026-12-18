@@ -36,7 +36,8 @@ class AddedStaticCallerMain {
 		if (changed.requiresReload || changed.artifact.hashLink().patchBytes == null)
 			throw 'The edit required a reload (requiresReload ${changed.requiresReload}, patch ${changed.artifact.hashLink().patchBytes != null}): '
 				+ [for (reason in changed.reloadReasons) Std.string(reason)].join(", ");
-		live.apply(new Patch(build.revision, changed.revision, Needed.present(changed.artifact.hashLink().patchBytes, "patch bytes"),
+		live.apply(new Patch(build.revision, changed.revision,
+			Needed.present(changed.artifact.hashLink().patchBytes, "patch bytes"),
 			changed.changedFunctions)).unwrap();
 		// "Close 3 Items (2)" twice.
 		var result = live.callInt(mainId);
@@ -48,7 +49,8 @@ class AddedStaticCallerMain {
 		if (undone.requiresReload || undone.artifact.hashLink().patchBytes == null)
 			throw 'Removing the function required a reload: '
 				+ [for (reason in undone.reloadReasons) Std.string(reason)].join(", ");
-		live.apply(new Patch(changed.revision, undone.revision, Needed.present(undone.artifact.hashLink().patchBytes, "patch bytes"),
+		live.apply(new Patch(changed.revision, undone.revision,
+			Needed.present(undone.artifact.hashLink().patchBytes, "patch bytes"),
 			undone.changedFunctions)).unwrap();
 		result = live.callInt(mainId);
 		if (result != 14)

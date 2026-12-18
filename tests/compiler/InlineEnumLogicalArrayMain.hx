@@ -1,5 +1,5 @@
-import compiler.core.Symbol.SymbolTable;
 import compiler.CompileOptions;
+import compiler.core.Symbol.SymbolTable;
 import compiler.ir.Ir;
 import compiler.ir.IrBuilder;
 import compiler.ir.IrFunction;
@@ -118,7 +118,8 @@ class InlineEnumLogicalArrayMain {
 			compiler.ir.IrFunction.IrRetention.Expose));
 		var mutation = new IrBuilder(), mutationOwner = mutation.newObject("Owner");
 		mutation.fieldSet(mutationOwner, "code", mutation.constInt(42));
-		var mutationValue = new compiler.ir.passes.enums.IrInlineEnumCaseAccess(Needed.present(planner.shape("Element"), "Element shape"),
+		var mutationValue = new compiler.ir.passes.enums.IrInlineEnumCaseAccess(Needed.present(planner.shape("Element"),
+			"Element shape"),
 			table).construct(mutation,
 			1, [
 				mutation.constInt(37),
@@ -166,7 +167,8 @@ class InlineEnumLogicalArrayMain {
 			bad = dynamicCheck.createBlock();
 		dynamicCheck.branch(dynamicCheck.equal(empty, dynamicCheck.constNull(Dyn)), good, bad);
 		dynamicCheck.select(good);
-		var caseAccess = new compiler.ir.passes.enums.IrInlineEnumCaseAccess(Needed.present(planner.shape("Element"), "Element shape"), table);
+		var caseAccess = new compiler.ir.passes.enums.IrInlineEnumCaseAccess(Needed.present(planner.shape("Element"),
+			"Element shape"), table);
 		var boxed = dynamicCheck.call(compiler.ir.passes.enums.IrInlineEnumEscapes.boxName("Element"),
 			[caseAccess.construct(dynamicCheck, 1, [
 				dynamicCheck.constInt(37),
@@ -229,7 +231,8 @@ class InlineEnumLogicalArrayMain {
 		var indices:Array<IrPhiInput>= [{block: initial.id, value: start}], position = build.phi(I32, indices);
 		build.branch(build.less(position, count), fillBody, filled);
 		build.select(fillBody);
-		var caseAccess = new compiler.ir.passes.enums.IrInlineEnumCaseAccess(Needed.present(planner.shape("Element"), "Element shape"), table),
+		var caseAccess = new compiler.ir.passes.enums.IrInlineEnumCaseAccess(Needed.present(planner.shape("Element"),
+			"Element shape"), table),
 			value = caseAccess.construct(build, 1, [
 				build.constInt(37),
 				ownerValue

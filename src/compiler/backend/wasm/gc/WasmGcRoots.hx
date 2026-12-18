@@ -1,13 +1,13 @@
 package compiler.backend.wasm.gc;
 
 import compiler.core.InternalError;
-import compiler.ir.IrBodyGraph;
-import compiler.ir.codec.IrTypeCodec;
 import compiler.ir.Ir.IrProgram;
 import compiler.ir.IrBody;
+import compiler.ir.IrBodyGraph;
 import compiler.ir.IrFunction;
 import compiler.ir.IrOpcode;
 import compiler.ir.IrValueId;
+import compiler.ir.codec.IrTypeCodec;
 import haxe.io.Bytes;
 import haxe.io.BytesOutput;
 
@@ -170,7 +170,8 @@ class WasmGcRoots {
 			case IrOpcode.MakeEnum: !body.valueType(body.output(row)).match(EnumTag(_));
 			case IrOpcode.FieldGet:
 				switch body.valueType(body.operand(row, 0)) {
-					case Obj(typeNameSym): var typeName = typeNameSym.name(); fields.exists(typeName + "." + body.symbol(row).name);
+					case Obj(typeNameSym): var typeName = typeNameSym.name();
+						fields.exists(typeName + "." + body.symbol(row).name);
 					default: false;
 				};
 			case IrOpcode.ToDyn:

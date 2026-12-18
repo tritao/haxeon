@@ -1,8 +1,8 @@
 import compiler.core.Symbol.SymbolTable;
-import compiler.ir.codec.IrFunctionDigest;
 import compiler.ir.Ir;
 import compiler.ir.IrBuilder;
 import compiler.ir.IrFunction;
+import compiler.ir.codec.IrFunctionDigest;
 import compiler.query.Digest;
 import compiler.query.QueryDatabase;
 import compiler.query.QueryKind;

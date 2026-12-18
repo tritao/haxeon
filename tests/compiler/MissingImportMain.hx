@@ -111,7 +111,11 @@ class MissingImportMain {
 				source: "class Panel { public static function make():Gadget return null; }",
 				missing: "Tools.Gadget"
 			}
-		]:Array<{module:String, source:String, missing:Null<String>}>)) {
+		]:Array<{
+			module:String,
+			source:String,
+			missing:Null<String>
+		}>)) {
 			var compiler = new Compiler("stdlib");
 			compiler.update("first/Controls.hx",
 				"package first; class Controls {} class Widget { public static final size = 1; }");

@@ -231,8 +231,7 @@ class ProgramPurity implements compiler.types.analysis.PurityInference.PurityNam
 		reset();
 		cacheVersion = 0;
 		var nextVersion = ++versionCounter;
-		answersKind.write(0, new PurityAnswers(
-			[for (key in pureKeys) key => true],
+		answersKind.write(0, new PurityAnswers([for (key in pureKeys) key => true],
 			[for (key in noReturnKeys) key => true],
 			[for (key in outsidePureKeys) key => true],
 			[for (key in outsideNoReturnKeys) key => true],
@@ -383,7 +382,8 @@ class ProgramPurity implements compiler.types.analysis.PurityInference.PurityNam
 	 * keeps a session (`StoredPurity` records per-node reads and dependencies in `QueryDatabase`); false for a one-shot compile,
 	 * which infers the answers once in parallel without recording node reads.
 	 */
-	public function update(canonicalOf:String->Null<CanonicalModule>, names:Array<String>, derived:Map<String, AstClass>,
+	public function update(canonicalOf:String->Null<CanonicalModule>, names:Array<String>,
+			derived:Map<String, AstClass>,
 			derivedMethods:Array<String>, owners:Map<String, String>, keepNodes:Bool):Void {
 		var prev = answersKind.value(0);
 		var canIncremental = prev != null && prev.version == cacheVersion && !prev.restoredAnswers && unique

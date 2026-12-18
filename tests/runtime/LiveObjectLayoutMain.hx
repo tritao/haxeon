@@ -237,7 +237,8 @@ class LiveObjectLayoutMain {
 		var failing = compiler.compile("Main");
 		if (failing.requiresReload || failing.artifact.hashLink().patchBytes == null)
 			throw "adding a field whose initializer throws required a reload";
-		var message = switch live.apply(new Patch(revision, failing.revision, Needed.present(failing.artifact.hashLink().patchBytes, "patch bytes"),
+		var message = switch live.apply(new Patch(revision, failing.revision,
+			Needed.present(failing.artifact.hashLink().patchBytes, "patch bytes"),
 			failing.changedFunctions)) {
 				case Err(MigrationFailed(message)): message;
 				case other: throw 'a throwing initializer must report MigrationFailed, not $other';
@@ -332,7 +333,8 @@ class LiveObjectLayoutMain {
 			throw '$label required a reload (requiresReload ${changed.requiresReload}, patch ${changed.artifact.hashLink().patchBytes != null}): '
 				+ [for (reason in changed.reloadReasons) Std.string(reason)].join(", ")
 				+ ' revision ${changed.revision} base ${changed.baseRevision} changed ${changed.changedFunctions.length} regenerated ${changed.regenerated.length}';
-		live.apply(new Patch(revision, changed.revision, Needed.present(changed.artifact.hashLink().patchBytes, "patch bytes"),
+		live.apply(new Patch(revision, changed.revision,
+			Needed.present(changed.artifact.hashLink().patchBytes, "patch bytes"),
 			changed.changedFunctions)).unwrap();
 		return changed.revision;
 	}

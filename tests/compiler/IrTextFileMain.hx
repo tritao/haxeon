@@ -135,8 +135,11 @@ class IrTextFileMain {
 	static function syntax():Void {
 		var types:Array<IrType> = [
 			Void, I32, I64, Bool, F32, F64, Bytes, I8, U8, I16, U16, U32, U64, RawPtr, ManagedBytes, Dyn, TypeRef,
-			Nullable(Obj(SymbolTable.intern("a.B"))), Array(EnumTag(SymbolTable.intern("E"))), Iterator(Enum(SymbolTable.intern("$e"))), Abstract(SymbolTable.intern("A")), Virtual(SymbolTable.intern("V")),
-			Function([I32, Obj(SymbolTable.intern("odd name<T>"))], Function([], Void)), Obj(SymbolTable.intern("\"quoted\"\n"))
+			Nullable(Obj(SymbolTable.intern("a.B"))), Array(EnumTag(SymbolTable.intern("E"))),
+			Iterator(Enum(SymbolTable.intern("$e"))), Abstract(SymbolTable.intern("A")),
+			Virtual(SymbolTable.intern("V")),
+			Function([I32, Obj(SymbolTable.intern("odd name<T>"))], Function([], Void)),
+			Obj(SymbolTable.intern("\"quoted\"\n"))
 		];
 		var builder = new IrBodyBuilder(), where = compiler.ir.IrPosition.generated("ir-text-test");
 		builder.beginBlock(0);

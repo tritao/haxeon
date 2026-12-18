@@ -1,5 +1,5 @@
-import compiler.core.Symbol.SymbolTable;
 import compiler.core.AllocationMeter;
+import compiler.core.Symbol.SymbolTable;
 import compiler.ir.Ir;
 import compiler.ir.IrBuilder;
 import compiler.ir.IrFunction;
@@ -89,7 +89,8 @@ class ValueArrayLoweringSelectionMain {
 			program = build(1, 64, false),
 			user = new IrBuilder(),
 			values = user.argument("values", Array(Obj(SymbolTable.intern("Record0"))));
-		user.returnValue(user.fieldGet(user.arrayGet(values, user.constInt(0), Obj(SymbolTable.intern("Record0"))), "x", I32));
+		user.returnValue(user.fieldGet(user.arrayGet(values, user.constInt(0), Obj(SymbolTable.intern("Record0"))), "x",
+			I32));
 		var original = user.finish("user", I32, Ordinary);
 		program.functions.push(original);
 		var count = program.functions.length,

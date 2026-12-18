@@ -1,12 +1,12 @@
 import compiler.core.Symbol.SymbolTable;
-import compiler.ir.codec.IrBodyCodec;
-import compiler.ir.codec.IrFunctionStateEquality;
 import compiler.ir.Ir;
 import compiler.ir.IrBuilder;
 import compiler.ir.IrFunction;
 import compiler.ir.IrOpcode;
 import compiler.ir.IrPosition;
 import compiler.ir.IrSymbol;
+import compiler.ir.codec.IrBodyCodec;
+import compiler.ir.codec.IrFunctionStateEquality;
 import compiler.ir.passes.nullability.IrStaticNullChecks;
 import compiler.ir.pipeline.IrFunctionStages;
 import compiler.ir.reuse.IrStageMemos;
@@ -141,7 +141,9 @@ class StaticNullCheckReuseMain {
 		var referenceChecked = build(sources, [referenceObject]);
 		expect(byName(referenceChecked).exists("__static$nonnull$S.a"),
 			"changing a value to a reference rewrites the functions that read one");
-		var b = new IrBuilder(), dst = new IrValue(100, "dst", Obj(SymbolTable.intern("Box"))), src = new IrValue(101, "src", Obj(SymbolTable.intern("Box")));
+		var b = new IrBuilder(),
+			dst = new IrValue(100, "dst", Obj(SymbolTable.intern("Box"))),
+			src = new IrValue(101, "src", Obj(SymbolTable.intern("Box")));
 		b.rowsIn(compiler.ir.IrBlockId.of(0)).plain(IrOpcode.GlobalGet, dst, IrSymbol.of("S.dst").id,
 			IrPosition.generated("test"));
 		b.rowsIn(compiler.ir.IrBlockId.of(0)).plain(IrOpcode.GlobalGet, src, IrSymbol.of("S.src").id,
@@ -150,7 +152,8 @@ class StaticNullCheckReuseMain {
 			Void);
 		b.returnValue(b.constVoid());
 		var init = b.finish("__init", Void, Ordinary),
-			checked = Needed.present(byName(IrStaticNullChecks.run([init], [referenceObject])).get("__init"), "checked");
+			checked = Needed.present(byName(IrStaticNullChecks.run([init], [referenceObject])).get("__init"),
+				"checked");
 		var checkedBody = checked.body,
 			checks:Array<String> = [
 				for (row in IrRows.of(checked, IrOpcode.Call))

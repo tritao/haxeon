@@ -1,9 +1,9 @@
-import compiler.core.Symbol.SymbolTable;
 import compiler.backend.wasm.WasmEncoder;
 import compiler.backend.wasm.WasmLayout;
 import compiler.backend.wasm.WasmModule.WasmModule;
 import compiler.backend.wasm.WasmTarget;
 import compiler.backend.wasm.linear.WasmLinearValueArrays;
+import compiler.core.Symbol.SymbolTable;
 import compiler.ir.Ir.IrNative;
 import compiler.ir.Ir.IrProgram;
 import compiler.ir.Ir.IrType;

@@ -1,15 +1,15 @@
-import compiler.core.Symbol.SymbolTable;
 import compiler.core.InternalError;
 import compiler.core.Provides.ProviderOperation;
 import compiler.core.Provides.ProviderOperations;
+import compiler.core.Symbol.SymbolTable;
 import compiler.ir.Ir;
 import compiler.ir.IrBuilder;
 import compiler.ir.IrObjectTable;
 import compiler.ir.IrTypeIdentity;
+import compiler.ir.IrVerifier;
 import compiler.ir.passes.enums.IrEnumTagStorage;
 import compiler.ir.passes.enums.IrInlineEnumEscapes;
 import compiler.ir.passes.enums.IrInlineEnumLayout;
-import compiler.ir.IrVerifier;
 
 /**
  * Every producer of an enum's Dynamic boundary calls the provider or adapter that serves it directly, by the name it is declared
@@ -99,7 +99,8 @@ class InlineRequestModelMain {
 			closureBuilder.finish("closure-main", targetSignature, Ordinary),
 			sourceBuilder.finish("closure-source", physical, Ordinary)
 		];
-		compiler.backend.wasm.linear.WasmLinearClosureAdapters.generate(closureProgram, new compiler.core.Symbol.SymbolMap(),
+		compiler.backend.wasm.linear.WasmLinearClosureAdapters.generate(closureProgram,
+			new compiler.core.Symbol.SymbolMap(),
 			"closure-main", []);
 		var closureBoxes = 0, closureUnboxes = 0;
 		for (fn in closureProgram.functions)

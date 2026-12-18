@@ -9,7 +9,6 @@ import compiler.semantic.SemanticSignature;
 import compiler.core.Diagnostic;
 import compiler.core.Diagnostic.CompileError;
 import compiler.types.TypedAst.DecisionShape;
-import compiler.types.TypedAst.TypedExpression;
 import compiler.types.TypedBody.TypedBodyBuilder;
 import compiler.types.TypedBody.TypedExprId;
 import compiler.types.typing.TypingSession;

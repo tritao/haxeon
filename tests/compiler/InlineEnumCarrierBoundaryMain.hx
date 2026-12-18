@@ -2,9 +2,9 @@ import compiler.core.Symbol.SymbolTable;
 import compiler.ir.Ir;
 import compiler.ir.IrBuilder;
 import compiler.ir.IrFunction;
+import compiler.ir.IrVerifier;
 import compiler.ir.passes.scalars.IrScalarArguments;
 import compiler.ir.passes.values.IrValueLaneReference;
-import compiler.ir.IrVerifier;
 
 /** Private payload references may cross only a verified scalar ABI. */
 class InlineEnumCarrierBoundaryMain {

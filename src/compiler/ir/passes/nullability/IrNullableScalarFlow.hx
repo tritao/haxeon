@@ -1044,7 +1044,8 @@ class IrBodyNullableScalars {
 	function methodCandidate(body:IrBody, row:Int):Null<IrFunction> {
 		var receiverVal = body.operand(row, 0);
 		var receiver = switch body.valueType(receiverVal) {
-			case Obj(nameSym): var name = nameSym.name(); name;
+			case Obj(nameSym): var name = nameSym.name();
+				name;
 			default: return null;
 		};
 		if (!mayCall())

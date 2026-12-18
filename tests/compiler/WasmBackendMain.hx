@@ -1,4 +1,3 @@
-import compiler.core.Symbol.SymbolTable;
 import compiler.Compiler;
 import compiler.Frontend;
 import compiler.abi.PatchPlanner.PatchDecision;
@@ -34,6 +33,7 @@ import compiler.backend.wasm.runtime.WasmRuntimeAbi;
 import compiler.backend.wasm.runtime.WasmScalarAbi;
 import compiler.core.InternalError;
 import compiler.core.Symbol.SymbolMap;
+import compiler.core.Symbol.SymbolTable;
 import compiler.ir.Ir.IrProgram;
 import compiler.ir.Ir.IrType;
 import compiler.ir.Ir.IrValue;
@@ -167,7 +167,8 @@ class WasmBackendMain {
 			}
 		if (!equalityClone)
 			throw "missing scalar nullable value equality";
-		var valueShapeProgram = Frontend.compile("@:nullSafety(Off) struct Leaf { public var x:Int; public var y:Int; } "
+		var valueShapeProgram =
+			Frontend.compile("@:nullSafety(Off) struct Leaf { public var x:Int; public var y:Int; } "
 			+ "@:nullSafety(Off) struct Nested { public var leaf:Leaf; public var tag:Int; } "
 			+ "@:nullSafety(Off) struct Standalone { public var value:Int; } "
 			+ "@:nullSafety(Off) class Holder { public var value:Nested; public var other:Standalone; } function main():Int return 42;");
@@ -180,7 +181,8 @@ class WasmBackendMain {
 			|| valueShape.isValue(Nullable(Obj(SymbolTable.intern("Nested")))))
 			throw "Wasm GC value layout must flatten nested fields in order and keep optionals distinct";
 		var valuePlan = new compiler.backend.wasm.gc.WasmGcTypePlan(valueShapeProgram),
-			signature = valuePlan.scalarFunctionType([I32, Obj(SymbolTable.intern("Nested"))], Obj(SymbolTable.intern("Leaf")));
+			signature = valuePlan.scalarFunctionType([I32, Obj(SymbolTable.intern("Nested"))],
+				Obj(SymbolTable.intern("Leaf")));
 		if (signature.parameters.length != 4 || signature.results.length != 2)
 			throw "Wasm GC value signatures must expand nested parameters and return every leaf";
 		if (valuePlan.usesBytePayload("Standalone") || !valuePlan.usesBytePayload("Nested")
@@ -942,7 +944,8 @@ class WasmBackendMain {
 		var repeatedPlan = new WasmGcTypePlan(program);
 		if (repeatedPlan.objectType("Node") != nodeIndex
 			|| repeatedPlan.enumConstructorType("Choice", 2) != plan.enumConstructorType("Choice", 2)
-			|| repeatedPlan.arrayStorageType(Obj(SymbolTable.intern("Node"))) != plan.arrayStorageType(Obj(SymbolTable.intern("Node"))))
+			|| repeatedPlan.arrayStorageType(Obj(SymbolTable.intern("Node")))
+			!= plan.arrayStorageType(Obj(SymbolTable.intern("Node"))))
 			throw "Wasm GC type indices must be stable for identical IR programs";
 		if (baseIndex >= nodeIndex
 			|| plan.objectFieldIndex("Node", "id") != WasmGcTypePlan.OBJECT_HEADER_FIELDS
@@ -1017,10 +1020,11 @@ class WasmBackendMain {
 			case Value(Ref(ref)): ref.nullable && isTypeHeap(ref.heap, nodesArrayIndex);
 			default: false;
 		};
-		var callbackUsesClosure = switch plan.valueType(Function([Obj(SymbolTable.intern("Node"))], Enum(SymbolTable.intern("Choice")))) {
-			case Ref(ref): ref.nullable && isTypeHeap(ref.heap, plan.closureTypeIndex);
-			default: false;
-		};
+		var callbackUsesClosure = switch plan.valueType(Function([Obj(SymbolTable.intern("Node"))],
+			Enum(SymbolTable.intern("Choice")))) {
+				case Ref(ref): ref.nullable && isTypeHeap(ref.heap, plan.closureTypeIndex);
+				default: false;
+			};
 		if (!headerIsClassId || !rootIsSupertype || !recursiveParent || !objectSubtype || !nodeElementType
 			|| !arrayDataType || !iteratorArrayType
 			|| !callbackUsesClosure || enumSubtype.supertypes[0] != enumIndex)
@@ -1034,11 +1038,13 @@ class WasmBackendMain {
 			callback = plan.wasmFunctionType([Obj(SymbolTable.intern("Node"))], Enum(SymbolTable.intern("Choice")));
 		if (module.typeIndex(signature) != first || module.typeIndex(callback) != first + 1
 			|| module.typeIndex(plan.wasmFunctionType([], I32)) != first
-			|| module.typeIndex(plan.wasmFunctionType([Obj(SymbolTable.intern("Node"))], Enum(SymbolTable.intern("Choice")))) != first + 1
+			|| module.typeIndex(plan.wasmFunctionType([Obj(SymbolTable.intern("Node"))],
+			Enum(SymbolTable.intern("Choice")))) != first + 1
 			|| module.typeCount() != first + 2)
 			throw "Wasm GC function signatures must be interned once on first use";
 		if (repeatedModule.typeIndex(repeatedPlan.wasmFunctionType([], I32)) != first
-			|| repeatedModule.typeIndex(repeatedPlan.wasmFunctionType([Obj(SymbolTable.intern("Node"))], Enum(SymbolTable.intern("Choice")))) != first + 1)
+			|| repeatedModule.typeIndex(repeatedPlan.wasmFunctionType([Obj(SymbolTable.intern("Node"))],
+			Enum(SymbolTable.intern("Choice")))) != first + 1)
 			throw "Wasm GC function type indices must be stable for identical IR programs";
 		module.addFunction(new WasmFunction("main", signature, [], [I32Const(42), Return]));
 		module.exports.push({name: "main", functionIndex: 0});

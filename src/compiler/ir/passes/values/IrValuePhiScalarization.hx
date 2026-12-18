@@ -4,9 +4,9 @@ import compiler.core.InternalError;
 import compiler.core.Maps;
 import compiler.core.Symbol.SymbolMap;
 import compiler.core.Symbol.SymbolTable;
-import compiler.ir.IrBodyGraph;
 import compiler.ir.Ir;
 import compiler.ir.IrBody;
+import compiler.ir.IrBodyGraph;
 import compiler.ir.IrFunction;
 import compiler.ir.IrObjectTable;
 import compiler.ir.IrOpcode;
@@ -309,7 +309,8 @@ private class IrBodyValuePhis {
 
 	function declared(type:IrType, field:String):IrObjectField {
 		var name:Null<String> = switch type {
-			case Obj(valueSym): var value = valueSym.name(); value;
+			case Obj(valueSym): var value = valueSym.name();
+				value;
 			default: throw new InternalError("Invalid value phi field");
 		};
 		while (name != null) {

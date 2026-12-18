@@ -1,6 +1,6 @@
-import compiler.core.Symbol.SymbolTable;
 import compiler.CompileOptions;
 import compiler.backend.BackendTarget;
+import compiler.core.Symbol.SymbolTable;
 import compiler.ir.Ir;
 import compiler.ir.IrBuilder;
 import compiler.ir.IrFunction;
@@ -29,7 +29,8 @@ class EnumTagStorageMain {
 			b.equal(first, first),
 			b.equal(b.equal(first, second), b.constBool(false)),
 			b.equal(b.call(IrScalarWordBits.PACK, [first], I32), b.constInt(1)),
-			b.equal(b.call(IrScalarWordBits.PACK, [b.constNull(EnumTag(SymbolTable.intern("Mode")))], I32), b.constInt(0))
+			b.equal(b.call(IrScalarWordBits.PACK, [b.constNull(EnumTag(SymbolTable.intern("Mode")))], I32),
+				b.constInt(0))
 		];
 		// The adapters are called before they exist: the escape rewrite adds what is called.
 		for (value in [first, second, b.constNull(EnumTag(SymbolTable.intern("Mode")))]) {
@@ -76,7 +77,11 @@ class EnumTagStorageMain {
 		b.rowsIn(b.currentBlock()).makeEnum(value, "Mode", 1, [], IrPosition.generated("test"));
 		b.rowsIn(b.currentBlock()).store(IrOpcode.ArraySet, [array, b.constInt(0), value], 0,
 			IrPosition.generated("test"));
-		b.rowsIn(b.currentBlock()).store(IrOpcode.ArraySet, [array, b.constInt(1), b.constNull(EnumTag(SymbolTable.intern("Mode")))], 0,
+		b.rowsIn(b.currentBlock()).store(IrOpcode.ArraySet, [
+			array,
+			b.constInt(1),
+			b.constNull(EnumTag(SymbolTable.intern("Mode")))
+		], 0,
 			IrPosition.generated("test"));
 		var loaded = b.freshValue("v", EnumTag(SymbolTable.intern("Mode"))),
 			nil = b.freshValue("v", EnumTag(SymbolTable.intern("Mode")));
@@ -96,7 +101,8 @@ class EnumTagStorageMain {
 				result: I32
 			});
 			var sized = b.createBlock(), wrongSize = b.createBlock();
-			b.branch(b.equal(b.call("nativeObjectSize", [b.typeValue(Obj(SymbolTable.intern("Holder")))], I32), b.constInt(16)), sized,
+			b.branch(b.equal(b.call("nativeObjectSize", [b.typeValue(Obj(SymbolTable.intern("Holder")))], I32),
+				b.constInt(16)), sized,
 				wrongSize);
 			b.select(wrongSize);
 			b.returnValue(b.constInt(3));
@@ -135,7 +141,8 @@ class EnumTagStorageMain {
 			arguments: [I32],
 			result: Array(EnumTag(SymbolTable.intern("Mode")))
 		});
-		compiler.ir.passes.arrays.IrValueArrayProgramRewrite.rewrite(p, EnumTag(SymbolTable.intern("Mode")), target == HashLink ? 64 : 32,
+		compiler.ir.passes.arrays.IrValueArrayProgramRewrite.rewrite(p, EnumTag(SymbolTable.intern("Mode")),
+			target == HashLink ? 64 : 32,
 			target);
 		IrVerifier.verifyValueArraysLowered(p);
 		return p;
@@ -241,14 +248,17 @@ class EnumTagStorageMain {
 		IrVerifier.verify(logical);
 		if (new compiler.ir.inspect.IrInterpreter(logical).run() != 42)
 			throw "Logical tag lowering failed";
-		if (IrVerifier.sameType(EnumTag(SymbolTable.intern("Mode")), I32) || IrVerifier.sameType(EnumTag(SymbolTable.intern("Mode")), EnumTag(SymbolTable.intern("Other"))))
+		if (IrVerifier.sameType(EnumTag(SymbolTable.intern("Mode")), I32)
+			|| IrVerifier.sameType(EnumTag(SymbolTable.intern("Mode")), EnumTag(SymbolTable.intern("Other"))))
 			throw "Tag identity erased";
-		var encoded = compiler.ir.codec.IrTypeCodec.encode(Function([Array(EnumTag(SymbolTable.intern("Mode")))], EnumTag(SymbolTable.intern("Mode"))));
+		var encoded = compiler.ir.codec.IrTypeCodec.encode(Function([Array(EnumTag(SymbolTable.intern("Mode")))],
+			EnumTag(SymbolTable.intern("Mode"))));
 		if (!IrVerifier.sameType(compiler.ir.codec.IrTypeCodec.decode(encoded),
 			Function([Array(EnumTag(SymbolTable.intern("Mode")))], EnumTag(SymbolTable.intern("Mode")))))
 			throw "Tag codec lost identity";
 		var nullCheck = program(), checkBody = new IrBuilder();
-		checkBody.call(compiler.ir.IrReceiverCheck.NAME, [checkBody.constNull(EnumTag(SymbolTable.intern("Mode")))], Void);
+		checkBody.call(compiler.ir.IrReceiverCheck.NAME, [checkBody.constNull(EnumTag(SymbolTable.intern("Mode")))],
+			Void);
 		checkBody.returnValue(checkBody.constInt(42));
 		nullCheck.functions.push(checkBody.finish("nullCheck", I32, Ordinary));
 		IrVerifier.verify(nullCheck);
@@ -293,7 +303,8 @@ class EnumTagStorageMain {
 					], 0, IrPosition.generated("test"));
 				case 2:
 					access.rowsIn(access.currentBlock()).unary(IrOpcode.IteratorNew,
-						access.freshValue("v", Iterator(EnumTag(SymbolTable.intern("Mode")))), array, IrPosition.generated("test"));
+						access.freshValue("v", Iterator(EnumTag(SymbolTable.intern("Mode")))), array,
+						IrPosition.generated("test"));
 			}
 			access.returnValue(access.constInt(42));
 			malformed.functions.push(access.finish("badLaneAccess", I32, Ordinary));

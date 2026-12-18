@@ -20,7 +20,8 @@ class StaticFieldMain {
 		var changed = compiler.compile("Main");
 		if (changed.requiresReload || changed.artifact.hashLink().patchBytes == null)
 			throw "Static field body edit did not produce a compatible patch";
-		live.apply(new Patch(first.revision, changed.revision, Needed.present(changed.artifact.hashLink().patchBytes, "patch bytes"),
+		live.apply(new Patch(first.revision, changed.revision,
+			Needed.present(changed.artifact.hashLink().patchBytes, "patch bytes"),
 			changed.changedFunctions)).unwrap();
 		if (live.callInt(mainId) != 43)
 			throw "Static global state was not retained across a body patch";

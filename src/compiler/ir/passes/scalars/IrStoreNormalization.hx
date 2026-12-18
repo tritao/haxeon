@@ -23,7 +23,8 @@ class IrStoreNormalization {
 			case IrOpcode.BitAnd:
 				for (i in 0...2) {
 					var mask = body.definingRow(body.resolve(body.operand(row, i)));
-					if (mask >= 0 && body.opcode(mask) == IrOpcode.ConstInt && body.aux(mask) >= 0 && body.aux(mask) < limit)
+					if (mask >= 0 && body.opcode(mask) == IrOpcode.ConstInt && body.aux(mask) >= 0
+						&& body.aux(mask) < limit)
 						return true;
 				}
 			default:

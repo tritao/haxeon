@@ -51,7 +51,8 @@ class StableLambdaPatchMain {
 			var changed = compiler.compile("Main");
 			if (changed.requiresReload || changed.artifact.hashLink().patchBytes == null)
 				throw 'Adding ${edit.label} required a reload: ${[for (reason in changed.reloadReasons) Std.string(reason)].join(", ")}';
-			live.apply(new Patch(build.revision, changed.revision, Needed.present(changed.artifact.hashLink().patchBytes, "patch bytes"),
+			live.apply(new Patch(build.revision, changed.revision,
+				Needed.present(changed.artifact.hashLink().patchBytes, "patch bytes"),
 				changed.changedFunctions)).unwrap();
 			if (live.callInt(mainId) != edit.expected)
 				throw 'After ${edit.label} the patched module did not run the edited code';

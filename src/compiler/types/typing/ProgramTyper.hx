@@ -1267,8 +1267,8 @@ class ProgramTyper implements DeclarationTypeTable.DeclarationTyping {
 				var sym = SymbolTable.known(note);
 				!sym.isNone() && (memberNotes.exists(sym) || asked.exists(sym));
 			},
-			wanted = new SymbolMap<Bool>(),
-			found = true;
+				wanted = new SymbolMap<Bool>(),
+				found = true;
 		while (found) {
 			found = false;
 			for (fn in typed.methods) {
@@ -1810,7 +1810,8 @@ class ProgramTyper implements DeclarationTypeTable.DeclarationTyping {
 			if (onDemand && !memberWanted(declaration, method, request.name))
 				continue;
 			var methodName = request.name + "." + method.name,
-				methodNameSym = prevMethods == null && prevOutputs == null ? SymbolId.NONE : SymbolTable.known(methodName),
+				methodNameSym = prevMethods == null
+					&& prevOutputs == null ? SymbolId.NONE : SymbolTable.known(methodName),
 				prevMethod = prevMethods == null || methodNameSym.isNone() ? null : prevMethods.get(methodNameSym),
 				prevOut = prevOutputs == null || methodNameSym.isNone() ? null : prevOutputs.get(methodNameSym);
 			if (prevMethod != null && previousAliases != null

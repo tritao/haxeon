@@ -56,7 +56,8 @@ class SwitchCaseTyper {
 			tupleTypes:Null<Array<CompilerType>>, constantType:Null<CompilerType>, outer:Scope, caseScope:Scope,
 			guarded:Bool, seenCases:Map<String, Bool>):Array<SwitchPatternMatch> {
 		var b = bodyTyper.activeBuilder,
-			matches:Array<SwitchPatternMatch> = [], firstNames:Array<PatternName> = [];
+			matches:Array<SwitchPatternMatch> = [],
+			firstNames:Array<PatternName> = [];
 		for (index in 0...patterns.length) {
 			var scope = index == 0 ? caseScope : Scope.alternative(outer),
 				names:Array<PatternName> = [],
@@ -112,7 +113,8 @@ class SwitchCaseTyper {
 				scope) : bodyTyper.switchTuplePattern(pattern, tupleTypes, caseSpan, scope),
 			enumPattern = classified.enumPattern,
 			valueId = classified.isCatchAll
-				|| classified.arrayPattern != null ? subjectId : enumPattern == null ? typeCaseConstantId(classified.value,
+				|| classified.arrayPattern != null ? subjectId : enumPattern == null
+				? typeCaseConstantId(classified.value,
 				subjectType, constantType, outer) : enumPattern.valueId,
 			enumName:Null<String> = enumPattern == null ? null : enumPattern.enumName,
 			constructorIndex = enumPattern == null ? -1 : enumPattern.index;
@@ -141,7 +143,7 @@ class SwitchCaseTyper {
 			scope:Scope):TypedExprId {
 		var b = bodyTyper.activeBuilder,
 			type = constantType == null
-			|| compiler.syntax.AstPredicates.isNullExpression(value) ? subjectType : constantType;
+				|| compiler.syntax.AstPredicates.isNullExpression(value) ? subjectType : constantType;
 		return bodyTyper.requireCaseConstantId(b, bodyTyper.coerceId(bodyTyper.typePatternValueId(value, scope, type),
 			type, "switch case", DiagnosticCode.PATTERN_OR_DEFER));
 	}

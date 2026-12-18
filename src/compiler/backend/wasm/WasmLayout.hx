@@ -229,7 +229,8 @@ class WasmLayout {
 		var logical = logicalObject(object.name), declared = logical == null ? object.fields : logical.fields;
 		for (field in declared) {
 			var valueObject = switch IrTypeTools.valueType(field.type) {
-				case Obj(nameSym): var name = nameSym.name(); logicalObject(name);
+				case Obj(nameSym): var name = nameSym.name();
+					logicalObject(name);
 				default: null;
 			},
 				isInline = valueObject != null && valueObject.isValue,

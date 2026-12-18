@@ -1,5 +1,5 @@
-import compiler.core.Symbol.SymbolTable;
 import compiler.core.Symbol.SymbolMap;
+import compiler.core.Symbol.SymbolTable;
 import compiler.ir.Ir;
 import compiler.ir.IrBuilder;
 import compiler.ir.IrFunction;
@@ -164,10 +164,13 @@ class UninstantiatedTypeNullsMain {
 
 		var checkUnusedEnum = buildNullCheck("checkUnusedEnum", Enum(SymbolTable.intern("UnusedIcon")), "deadEnum"),
 			checkUsedEnum = buildNullCheck("checkUsedEnum", Enum(SymbolTable.intern("UsedIcon")), "liveEnum"),
-			checkUnusedClass = buildNullCheck("checkUnusedClass", Obj(SymbolTable.intern("UnusedTooltip")), "deadClass"),
+			checkUnusedClass = buildNullCheck("checkUnusedClass", Obj(SymbolTable.intern("UnusedTooltip")),
+				"deadClass"),
 			checkBaseClass = buildNullCheck("checkBaseClass", Obj(SymbolTable.intern("BaseOverlay")), "liveBase"),
-			checkUnusedIface = buildNullCheck("checkUnusedIface", Virtual(SymbolTable.intern("UnusedDelegate")), "deadIface"),
-			checkBaseIface = buildNullCheck("checkBaseIface", Virtual(SymbolTable.intern("BaseDelegate")), "liveBaseIface");
+			checkUnusedIface = buildNullCheck("checkUnusedIface", Virtual(SymbolTable.intern("UnusedDelegate")),
+				"deadIface"),
+			checkBaseIface = buildNullCheck("checkBaseIface", Virtual(SymbolTable.intern("BaseDelegate")),
+				"liveBaseIface");
 
 		var functions = [
 			creator,

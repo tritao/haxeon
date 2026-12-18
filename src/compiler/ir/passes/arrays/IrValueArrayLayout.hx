@@ -36,7 +36,8 @@ class IrValueArrayLayout {
 				// Enum null is tag zero, not an additional optional wrapper or validity bit.
 				stored = resolved;
 				name = switch resolved {
-					case Obj(recordSym): var record = recordSym.name(); record;
+					case Obj(recordSym): var record = recordSym.name();
+						record;
 					default: throw new InternalError("Invalid enum value record");
 				};
 			default: throw new InternalError('A value array requires a struct element');

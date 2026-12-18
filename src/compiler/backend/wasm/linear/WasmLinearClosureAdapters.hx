@@ -108,7 +108,8 @@ class WasmLinearClosureAdapters {
 	/** Whether a value of `type` holds an inline enum's packet, which only a value of the storage itself converts. */
 	function holdsPacket(type:IrType):Bool
 		return switch type {
-			case Obj(nameSym): var name = nameSym.name(); packetHolders.exists(name);
+			case Obj(nameSym): var name = nameSym.name();
+				packetHolders.exists(name);
 			case Nullable(inner), Array(inner), Iterator(inner): holdsPacket(inner);
 			case Function(arguments, result): holdsPacket(result) || Lambda.exists(arguments, holdsPacket);
 			default: false;
@@ -577,7 +578,8 @@ class WasmLinearClosureAdapters {
 			default:
 		}
 		var enumName = switch value.type {
-			case Obj(nameSym): var name = nameSym.name(); inlineEnums.get(name);
+			case Obj(nameSym): var name = nameSym.name();
+				inlineEnums.get(name);
 			default: null;
 		};
 		return enumName == null ? builder.toDyn(value) : builder.call(IrInlineEnumEscapes.boxName(enumName), [value],
@@ -591,7 +593,8 @@ class WasmLinearClosureAdapters {
 			default:
 		}
 		var enumName = switch type {
-			case Obj(nameSym): var name = nameSym.name(); inlineEnums.get(name);
+			case Obj(nameSym): var name = nameSym.name();
+				inlineEnums.get(name);
 			default: null;
 		};
 		return enumName == null ? builder.safeCast(value, type) : builder.call(IrInlineEnumEscapes.unboxName(enumName),

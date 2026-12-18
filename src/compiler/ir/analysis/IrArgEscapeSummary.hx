@@ -3,10 +3,10 @@ package compiler.ir.analysis;
 import compiler.ir.Ir;
 import compiler.ir.IrBody;
 import compiler.ir.IrOpcode;
+import compiler.ir.IrReceiverCheck;
 import compiler.ir.IrSymbol;
 import compiler.ir.IrTypeIds;
 import compiler.ir.IrValueId;
-import compiler.ir.IrReceiverCheck;
 
 /**
  * Which values of a body stay local to it: every use only reads or writes through the value, so escape SRoA

@@ -3,12 +3,12 @@ package compiler.backend.hl.lower;
 import compiler.backend.hl.HlBody.HlBodyBuilder;
 import compiler.backend.hl.HlFunction.HlDebugAssignment;
 import compiler.backend.hl.HlFunction.HlDebugLocation;
-import compiler.ir.analysis.IrExactTypeFacts;
-import compiler.ir.IrBodyGraph;
-import compiler.ir.PhiEdges;
 import compiler.ir.IrBodyBuilder;
+import compiler.ir.IrBodyGraph;
 import compiler.ir.IrPassScratch.IrNonNullScratch;
 import compiler.ir.IrPassScratch.IrValueMarks;
+import compiler.ir.PhiEdges;
+import compiler.ir.analysis.IrExactTypeFacts;
 
 /**
  * The tables `HlLower` fills for each function it lowers, kept from one function to the next so that lowering a program

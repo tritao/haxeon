@@ -30,7 +30,8 @@ class ValueReaderImpl implements InheritedValueReader {
 class InterfaceValueCensus {
 	static function defaultRead():InterfaceValue return new InterfaceValue(0, new InterfaceValueOwner(0));
 	static function defaultEcho(value:InterfaceValue):InterfaceValue return value;
-	static function defaultOptional(value:InterfaceValue, present:Bool):Null<InterfaceValue> return present ? value : null;
+	static function defaultOptional(value:InterfaceValue, present:Bool):Null<InterfaceValue> return present
+		? value : null;
 	public static var reader:ValueReader = new ValueReaderImpl(defaultRead());
 	public static var inherited:InheritedValueReader = new ValueReaderImpl(defaultRead());
 	public static var readBound:Void->InterfaceValue = defaultRead;

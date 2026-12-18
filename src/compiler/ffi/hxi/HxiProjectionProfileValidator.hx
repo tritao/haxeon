@@ -111,7 +111,8 @@ class HxiProjectionProfileValidator {
 				HxiHaxeEmitter.profileError(path, '$entry references an unknown function in this interface');
 			else {
 				if (!HxiHaxeEmitter.isFunction(declaration) || HxiHaxeEmitter.isOmitted(omitted, name))
-					HxiHaxeEmitter.profileError(path, '$entry does not refer to a function projected by this interface');
+					HxiHaxeEmitter.profileError(path,
+						'$entry does not refer to a function projected by this interface');
 				var projected = profile.functionNames.get(name);
 				if (projected != null)
 					HxiHaxeEmitter.validateIdentifier(path, entry, projected);
@@ -147,7 +148,8 @@ class HxiProjectionProfileValidator {
 				HxiHaxeEmitter.profileError(path, '$entry references an unknown constant in this interface');
 			else {
 				if (!HxiHaxeEmitter.isConstant(declaration) || HxiHaxeEmitter.isOmitted(omitted, name))
-					HxiHaxeEmitter.profileError(path, '$entry does not refer to a constant projected by this interface');
+					HxiHaxeEmitter.profileError(path,
+						'$entry does not refer to a constant projected by this interface');
 				var projectedConstant = profile.constantNames.get(name);
 				if (projectedConstant != null)
 					HxiHaxeEmitter.validateIdentifier(path, entry, projectedConstant);

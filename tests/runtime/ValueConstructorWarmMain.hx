@@ -74,7 +74,8 @@ class ValueConstructorWarmMain {
 		var patch = live.compile('Main');
 		if (patch.requiresReload || patch.artifact.hashLink().patchBytes == null)
 			throw 'constructor body edit did not yield a patch';
-		module.apply(new std.code.Patch(initial.revision, patch.revision, Needed.present(patch.artifact.hashLink().patchBytes, "patch bytes"),
+		module.apply(new std.code.Patch(initial.revision, patch.revision,
+			Needed.present(patch.artifact.hashLink().patchBytes, "patch bytes"),
 			patch.changedFunctions)).unwrap();
 		if (module.callInt(id) != 42)
 			throw 'patched live result differs';

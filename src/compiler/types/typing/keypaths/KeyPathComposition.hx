@@ -1,17 +1,17 @@
 package compiler.types.typing.keypaths;
 
+import compiler.core.Source.SourceSpan;
+import compiler.semantic.SemanticSignature;
+import compiler.types.KeyPathType;
+import compiler.types.Type.CompilerType;
 import compiler.types.TypedAst.TypedArgument;
 import compiler.types.TypedAst.TypedCapture;
 import compiler.types.TypedAst.TypedFunctionRole;
 import compiler.types.TypedAst.TypedLocal;
 import compiler.types.TypedBody.TypedBodyBuilder;
 import compiler.types.TypedBody.TypedExprId;
-import compiler.core.Source.SourceSpan;
-import compiler.types.Type.CompilerType;
-import compiler.types.KeyPathType;
-import compiler.semantic.SemanticSignature;
-import compiler.types.typing.TypingSession;
 import compiler.types.typing.AnonymousTypeRegistry;
+import compiler.types.typing.TypingSession;
 
 /** Concatenation owns its closures; dispatch itself only passes typed values. */
 class KeyPathComposition {
@@ -21,8 +21,8 @@ class KeyPathComposition {
 		var leftType = b.exprTypeAt(leftId),
 			rightType = b.exprTypeAt(rightId),
 			name = "$keypath.compose:" + session.currentContext.functionName + ":" + span.start + ":"
-			+ compiler.core.TextDigest.sha256(SemanticSignature.type(leftType)
-			+ SemanticSignature.type(rightType)).substr(0, 16),
+				+ compiler.core.TextDigest.sha256(SemanticSignature.type(leftType)
+				+ SemanticSignature.type(rightType)).substr(0, 16),
 			environment = name + ":environment",
 			type = TKeyPath(root, value, writable),
 			stmtMark = b.markStmts(),

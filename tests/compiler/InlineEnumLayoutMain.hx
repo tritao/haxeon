@@ -1,10 +1,10 @@
 import compiler.core.Symbol.SymbolTable;
 import compiler.ir.Ir;
 import compiler.ir.IrObjectTable;
+import compiler.ir.IrVerifier;
 import compiler.ir.passes.enums.IrInlineEnumLayout;
 import compiler.ir.passes.values.IrValueLaneLayout;
 import compiler.ir.passes.values.IrValueLaneLayout.IrValueLaneTarget;
-import compiler.ir.IrVerifier;
 
 /** Representation decisions must agree across targets, even where pointers and scalar words differ. */
 class InlineEnumLayoutMain {
@@ -57,7 +57,8 @@ class InlineEnumLayoutMain {
 			declaration("RecursiveArray", [Array(Enum(SymbolTable.intern("RecursiveArray")))]),
 			declaration("RecursiveIterator", [Iterator(Enum(SymbolTable.intern("RecursiveIterator")))]),
 			declaration("RecursiveFunction", [Function([Enum(SymbolTable.intern("RecursiveFunction"))], Void)]),
-			declaration("MutualA", [Enum(SymbolTable.intern("MutualB"))]), declaration("MutualB", [Enum(SymbolTable.intern("MutualA"))]),
+			declaration("MutualA", [Enum(SymbolTable.intern("MutualB"))]),
+			declaration("MutualB", [Enum(SymbolTable.intern("MutualA"))]),
 			declaration("BoxedChild", [Enum(SymbolTable.intern("Recursive"))]),
 			declaration("EightWords", [for (_ in 0...16) I32]),
 			declaration("NineWords", [for (_ in 0...17) I32]),
@@ -110,7 +111,8 @@ class InlineEnumLayoutMain {
 			var containers = layout.shape("Containers"), value:IrType = Obj(SymbolTable.intern(paint.valueObject.name));
 			if (containers == null || containers.references != 2
 				|| !IrVerifier.sameType(containers.cases[1].parameters[0], Array(Enum(SymbolTable.intern("Paint"))))
-				|| !IrVerifier.sameType(containers.cases[1].parameters[1], Function([Enum(SymbolTable.intern("Paint"))], Enum(SymbolTable.intern("Paint")))))
+				|| !IrVerifier.sameType(containers.cases[1].parameters[1],
+				Function([Enum(SymbolTable.intern("Paint"))], Enum(SymbolTable.intern("Paint")))))
 				throw "reference payloads must retain their semantic array and closure types";
 			var optional = layout.shape("Optional");
 			if (optional == null || optional.references != 1 || optional.cases[1].payload.slots.length != 4

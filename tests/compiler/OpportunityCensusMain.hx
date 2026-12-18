@@ -1,5 +1,5 @@
-import compiler.core.Symbol.SymbolTable;
 import compiler.Frontend;
+import compiler.core.Symbol.SymbolTable;
 import compiler.ir.Ir;
 import compiler.ir.IrBuilder;
 import compiler.ir.IrFunction;
@@ -25,7 +25,8 @@ class OpportunityCensusMain {
 			b.select(leaf);
 			b.returnValue(b.newObject("Link"));
 			b.select(branch);
-			var parent = b.newObject("Link"), child = b.call(name, [b.constBool(true)], Obj(SymbolTable.intern("Link")));
+			var parent = b.newObject("Link"),
+				child = b.call(name, [b.constBool(true)], Obj(SymbolTable.intern("Link")));
 			b.fieldSet(parent, "next", child);
 			if (name == "leak")
 				b.globalSet("saved", child);
@@ -36,7 +37,8 @@ class OpportunityCensusMain {
 		// Follow the child through a recursive call, including an escape after the back edge.
 		for (name in ["visit", "publish"]) {
 			var b = new IrBuilder();
-			var link = b.argument("link", Obj(SymbolTable.intern("Link"))), next = b.fieldGet(link, "next", Obj(SymbolTable.intern("Link")));
+			var link = b.argument("link", Obj(SymbolTable.intern("Link"))),
+				next = b.fieldGet(link, "next", Obj(SymbolTable.intern("Link")));
 			b.fieldSet(link, "count", b.constInt(1));
 			b.call(name, [next], I32);
 			if (name == "publish")

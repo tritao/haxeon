@@ -1,5 +1,5 @@
-import compiler.core.Symbol.SymbolTable;
 import compiler.Frontend;
+import compiler.core.Symbol.SymbolTable;
 import compiler.ir.Ir;
 import compiler.ir.IrFunction.IrFunctionKind;
 import compiler.ir.IrFunction.IrNullableScalarRole;

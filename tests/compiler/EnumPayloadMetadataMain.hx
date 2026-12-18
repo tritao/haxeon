@@ -1,6 +1,6 @@
-import compiler.core.Symbol.SymbolTable;
 import compiler.Compiler;
 import compiler.Frontend;
+import compiler.core.Symbol.SymbolTable;
 import compiler.ir.Ir;
 import compiler.ir.IrVerifier;
 import compiler.ir.codec.CanonicalIrCodec;

@@ -508,8 +508,10 @@ class WasmGcDynamicArrays {
 			case Dyn: "Dynamic";
 			case Array(_): "Array";
 			case Function(_, _): "Function";
-			case Obj(nameSym): var name = nameSym.name(); WasmModuleSupport.runtimeClassName(name);
-			case Enum(nameSym), EnumTag(nameSym), Virtual(nameSym), Abstract(nameSym): var name = nameSym.name(); name;
+			case Obj(nameSym): var name = nameSym.name();
+				WasmModuleSupport.runtimeClassName(name);
+			case Enum(nameSym), EnumTag(nameSym), Virtual(nameSym), Abstract(nameSym): var name = nameSym.name();
+				name;
 			default: "Object";
 		};
 
@@ -587,12 +589,14 @@ class WasmGcDynamicArrays {
 				switch body.opcode(row) {
 					case IrOpcode.NewObject, IrOpcode.ValueInit:
 						switch IrTypeTools.valueType(body.valueType(body.output(row))) {
-							case Obj(nameSym): var name = nameSym.name(); objects.set(name, true);
+							case Obj(nameSym): var name = nameSym.name();
+								objects.set(name, true);
 							default:
 						}
 					case IrOpcode.MakeEnum:
 						switch IrTypeTools.valueType(body.valueType(body.output(row))) {
-							case Enum(nameSym): var name = nameSym.name(); enums.set(name, true);
+							case Enum(nameSym): var name = nameSym.name();
+								enums.set(name, true);
 							default:
 						}
 					case IrOpcode.Call, IrOpcode.CNativeCall:

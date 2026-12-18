@@ -58,7 +58,8 @@ class UnusedPrivatesMain {
 			if (warning.span.file.text.substring(warning.span.start, warning.span.end) != name)
 				throw 'the warning for $name is not at its name: ${warning.format()}';
 		}
-		compiler.options = compiler.options.withWarnings([Needed.present(WarningRule.parse("unused-private=off"), "unused-private=off")]);
+		compiler.options = compiler.options
+			.withWarnings([Needed.present(WarningRule.parse("unused-private=off"), "unused-private=off")]);
 		if (compiler.warnings(result.moduleNames).filter(warning -> warning.code == "W1006").length != 0)
 			throw "the rule unused-private=off did not silence W1006";
 		Sys.println("PASS: unused private declarations warn at their names; any other mention in the module keeps them quiet");

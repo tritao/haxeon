@@ -58,7 +58,8 @@ class IrInitializationCalls {
 		this.functions = functions;
 		this.find = find;
 		this.detail = detail;
-		objects = declarations == null ? compiler.ir.IrObjectTable.of([]) : compiler.ir.IrObjectTable.ofIndex(declarations);
+		objects = declarations == null
+			? compiler.ir.IrObjectTable.of([]) : compiler.ir.IrObjectTable.ofIndex(declarations);
 		objectList = declarations == null ? [] : declarations.objects();
 		var relevant:Array<Int> = [], flows:Array<Array<IrInitFlow>> = [];
 		for (index in 0...functions.length) {
@@ -611,7 +612,8 @@ class IrInitCalls {
 
 	static function ownerOf(receiver:IrType):Null<String>
 		return switch receiver {
-			case Obj(nameSym): var name = nameSym.name(); name;
+			case Obj(nameSym): var name = nameSym.name();
+				name;
 			case _: null;
 		};
 

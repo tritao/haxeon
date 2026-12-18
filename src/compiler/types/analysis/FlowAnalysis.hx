@@ -1,7 +1,6 @@
 package compiler.types.analysis;
 
 import compiler.types.Type.CompilerType;
-import compiler.types.TypedAst.TypeTestKind;
 import compiler.types.TypedBody.TypedBodyBuilder;
 import compiler.types.TypedBody.TypedExprId;
 import compiler.types.analysis.FlowPlace.FlowMapKey;

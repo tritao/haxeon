@@ -12,7 +12,8 @@ class WasmValueLaneRuntime {
 	public static function isLinked(functions:Map<String, Int>):Bool
 		return functions.exists(IrValueLaneRuntime.name(IrValueLaneRole.PrepareWrite));
 
-	public static function attach(program:IrProgram, reachable:compiler.core.Symbol.SymbolMap<Bool>, used:Map<String, Bool>):Void {
+	public static function attach(program:IrProgram, reachable:compiler.core.Symbol.SymbolMap<Bool>,
+			used:Map<String, Bool>):Void {
 		var needed = false;
 		for (native in program.natives) if (used.exists(native.name)
 			&& StringTools.startsWith(native.symbol, "__value_array_")) needed = true;

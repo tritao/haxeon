@@ -62,7 +62,8 @@ class WasmValueLayout {
 	function composedNativeLayout(field:IrObjectField,
 			slot:IrInlineValueSlot):Null<compiler.ir.Ir.IrObjectFieldNativeLayout> {
 		var root = switch IrTypeTools.valueType(field.type) {
-			case Obj(nameSym): var name = nameSym.name(); objectOf(name);
+			case Obj(nameSym): var name = nameSym.name();
+				objectOf(name);
 			default: null;
 		};
 		if (field.nativeLayout == null && (root == null || root.nativeLayout == null)) return slot.nativeLayout;
@@ -71,7 +72,8 @@ class WasmValueLayout {
 			leaf:Null<compiler.ir.Ir.IrObjectFieldNativeLayout> = null;
 		for (part in slot.path) {
 			var name = switch type {
-				case Obj(valueSym): var value = valueSym.name(); value;
+				case Obj(valueSym): var value = valueSym.name();
+					value;
 				default: throw new InternalError('Invalid native value path ${slot.path.join(".")}');
 			},
 				object = objectOf(name), found:Null<IrObjectField> = null;

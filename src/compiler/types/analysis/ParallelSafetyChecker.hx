@@ -290,110 +290,110 @@ class ParallelSafetyChecker {
 				threadSafeCaptures.set(capture.field, true);
 		var indexParam:Null<TypedLocal> = fn.arguments.length > 0 ? fn.arguments[0].local : null;
 		TypedAstTools.withBody(fn, body -> {
-		var strings = body.strings;
-		body.walk(stmtId -> switch body.stmtKindAt(stmtId) {
-			case SCapturedAssign:
-				var name = strings[body.stmtArg0At(stmtId)];
-				reportStmt(body, stmtId, 'Cannot assign captured variable "$name" inside a @:parallel closure');
-			case SCapturedIncrement:
-				var name = strings[body.stmtArg0At(stmtId)];
-				reportStmt(body, stmtId, 'Cannot mutate captured variable "$name" inside a @:parallel closure');
-			case SFieldAssign:
-				var cap = capturedRootId(body, body.stmtArg0At(stmtId));
-				if (cap != null && !threadSafeCaptures.exists(cap)) {
-					var field = strings[body.stmtArg1At(stmtId)];
-					reportStmt(body, stmtId,
-						'Cannot mutate field "$field" of captured "$cap" inside a @:parallel closure');
-				}
-			case SMapAssign:
-				var cap = capturedRootId(body, body.stmtArg0At(stmtId));
-				if (cap != null && !threadSafeCaptures.exists(cap))
-					reportStmt(body, stmtId, 'Cannot mutate captured map "$cap" inside a @:parallel closure');
-			case SIndexAssign:
-				var cap = capturedRootId(body, body.stmtArg0At(stmtId));
-				if (cap != null && !threadSafeCaptures.exists(cap)
-					&& !isDirectIndexParamId(body, body.stmtArg1At(stmtId), indexParam))
-					reportStmt(body, stmtId,
-						'Cannot write captured array "$cap" at a non-index offset inside a @:parallel closure');
-			case SForIn:
-				var iterId:TypedExprId = body.stmtArg0At(stmtId);
-				if (isMapType(body.types[body.exprTypeAt(iterId)])) {
-					var cap = capturedRootId(body, iterId, indexParam);
-					if (cap != null && !threadSafeCaptures.exists(cap))
+			var strings = body.strings;
+			body.walk(stmtId -> switch body.stmtKindAt(stmtId) {
+				case SCapturedAssign:
+					var name = strings[body.stmtArg0At(stmtId)];
+					reportStmt(body, stmtId, 'Cannot assign captured variable "$name" inside a @:parallel closure');
+				case SCapturedIncrement:
+					var name = strings[body.stmtArg0At(stmtId)];
+					reportStmt(body, stmtId, 'Cannot mutate captured variable "$name" inside a @:parallel closure');
+				case SFieldAssign:
+					var cap = capturedRootId(body, body.stmtArg0At(stmtId));
+					if (cap != null && !threadSafeCaptures.exists(cap)) {
+						var field = strings[body.stmtArg1At(stmtId)];
 						reportStmt(body, stmtId,
-							'Cannot iterate captured map "$cap" inside a @:parallel closure (map iteration mutates its walk list)');
-				}
-			default:
-		}, exprId -> switch body.exprKindAt(exprId) {
-			case KPostfixCaptured:
-				var name = strings[body.exprArg0At(exprId)];
-				reportExpr(body, exprId, 'Cannot mutate captured variable "$name" inside a @:parallel closure');
-			case KPostfixField:
-				var cap = capturedRootId(body, body.exprArg0At(exprId));
-				if (cap != null && !threadSafeCaptures.exists(cap)) {
-					var field = strings[body.exprArg1At(exprId)];
-					reportExpr(body, exprId,
-						'Cannot mutate field "$field" of captured "$cap" inside a @:parallel closure');
-				}
-			case KPostfixIndex:
-				var cap = capturedRootId(body, body.exprArg0At(exprId));
-				if (cap != null && !threadSafeCaptures.exists(cap)
-					&& !isDirectIndexParamId(body, body.exprArg1At(exprId), indexParam))
-					reportExpr(body, exprId, 'Cannot mutate captured array "$cap" inside a @:parallel closure');
-			case KArrayPush | KArrayUnshift | KArrayPop | KArraySort:
-				var cap = capturedRootId(body, body.exprArg0At(exprId));
-				if (cap != null && !threadSafeCaptures.exists(cap))
-					reportExpr(body, exprId, 'Cannot mutate captured array "$cap" inside a @:parallel closure');
-			case KCollectionCall:
-				var operation = strings[body.exprArg1At(exprId)];
-				if (isMutatingCollectionOp(operation)) {
+							'Cannot mutate field "$field" of captured "$cap" inside a @:parallel closure');
+					}
+				case SMapAssign:
+					var cap = capturedRootId(body, body.stmtArg0At(stmtId));
+					if (cap != null && !threadSafeCaptures.exists(cap))
+						reportStmt(body, stmtId, 'Cannot mutate captured map "$cap" inside a @:parallel closure');
+				case SIndexAssign:
+					var cap = capturedRootId(body, body.stmtArg0At(stmtId));
+					if (cap != null && !threadSafeCaptures.exists(cap)
+						&& !isDirectIndexParamId(body, body.stmtArg1At(stmtId), indexParam))
+						reportStmt(body, stmtId,
+							'Cannot write captured array "$cap" at a non-index offset inside a @:parallel closure');
+				case SForIn:
+					var iterId:TypedExprId = body.stmtArg0At(stmtId);
+					if (isMapType(body.types[body.exprTypeAt(iterId)])) {
+						var cap = capturedRootId(body, iterId, indexParam);
+						if (cap != null && !threadSafeCaptures.exists(cap))
+							reportStmt(body, stmtId,
+								'Cannot iterate captured map "$cap" inside a @:parallel closure (map iteration mutates its walk list)');
+					}
+				default:
+			}, exprId -> switch body.exprKindAt(exprId) {
+				case KPostfixCaptured:
+					var name = strings[body.exprArg0At(exprId)];
+					reportExpr(body, exprId, 'Cannot mutate captured variable "$name" inside a @:parallel closure');
+				case KPostfixField:
+					var cap = capturedRootId(body, body.exprArg0At(exprId));
+					if (cap != null && !threadSafeCaptures.exists(cap)) {
+						var field = strings[body.exprArg1At(exprId)];
+						reportExpr(body, exprId,
+							'Cannot mutate field "$field" of captured "$cap" inside a @:parallel closure');
+					}
+				case KPostfixIndex:
+					var cap = capturedRootId(body, body.exprArg0At(exprId));
+					if (cap != null && !threadSafeCaptures.exists(cap)
+						&& !isDirectIndexParamId(body, body.exprArg1At(exprId), indexParam))
+						reportExpr(body, exprId, 'Cannot mutate captured array "$cap" inside a @:parallel closure');
+				case KArrayPush | KArrayUnshift | KArrayPop | KArraySort:
 					var cap = capturedRootId(body, body.exprArg0At(exprId));
 					if (cap != null && !threadSafeCaptures.exists(cap))
-						reportExpr(body, exprId,
-							'Cannot call mutating "$operation" on captured "$cap" inside a @:parallel closure');
-				}
-			case KMethodCall:
-				var objId:TypedExprId = body.exprArg0At(exprId);
-				var functionName = strings[body.exprArg1At(exprId)];
-				var resolved = resolveMethodCalleeId(body, objId, functionName);
-				var cap = capturedRootId(body, objId);
-				if (cap != null && !threadSafeCaptures.exists(cap)) {
-					if (isMutatingMethod(resolved))
-						reportExpr(body, exprId,
-							'Cannot call mutating "$resolved" on captured "$cap" inside a @:parallel closure');
-					else if ((mutatedParamMask(resolved, true) & 1) != 0)
-						reportExpr(body, exprId,
-							'Cannot call mutating method "$resolved" on captured "$cap" inside a @:parallel closure');
-				}
-				var mask = mutatedParamMask(resolved, true);
-				var meta = body.exprAuxAt(exprId);
-				if (mask != 0 && meta >= 0) {
-					var aStart = body.poolAt(meta), aCount = body.poolAt(meta + 1);
-					for (index in 0...aCount)
-						if (index < 29 && (mask & (1 << (index + 1))) != 0) {
-							var argId:TypedExprId = body.poolAt(aStart + index);
-							var argCap = capturedRootId(body, argId, indexParam);
-							if (argCap != null && !threadSafeCaptures.exists(argCap))
-								reportExpr(body, argId,
-									'Cannot pass captured "$argCap" to mutating parameter of "$resolved" inside a @:parallel closure');
-						}
-				}
-			case KCall:
-				var functionName = strings[body.exprArg0At(exprId)];
-				var mask = mutatedParamMask(functionName, false);
-				if (mask != 0) {
-					var aStart = body.exprArg1At(exprId), aCount = body.exprAuxAt(exprId);
-					for (index in 0...aCount)
-						if (index < 30 && (mask & (1 << index)) != 0) {
-							var argId:TypedExprId = body.poolAt(aStart + index);
-							var argCap = capturedRootId(body, argId, indexParam);
-							if (argCap != null && !threadSafeCaptures.exists(argCap))
-								reportExpr(body, argId,
-									'Cannot pass captured "$argCap" to mutating parameter of "$functionName" inside a @:parallel closure');
-						}
-				}
-			default:
-		}, false);
+						reportExpr(body, exprId, 'Cannot mutate captured array "$cap" inside a @:parallel closure');
+				case KCollectionCall:
+					var operation = strings[body.exprArg1At(exprId)];
+					if (isMutatingCollectionOp(operation)) {
+						var cap = capturedRootId(body, body.exprArg0At(exprId));
+						if (cap != null && !threadSafeCaptures.exists(cap))
+							reportExpr(body, exprId,
+								'Cannot call mutating "$operation" on captured "$cap" inside a @:parallel closure');
+					}
+				case KMethodCall:
+					var objId:TypedExprId = body.exprArg0At(exprId);
+					var functionName = strings[body.exprArg1At(exprId)];
+					var resolved = resolveMethodCalleeId(body, objId, functionName);
+					var cap = capturedRootId(body, objId);
+					if (cap != null && !threadSafeCaptures.exists(cap)) {
+						if (isMutatingMethod(resolved))
+							reportExpr(body, exprId,
+								'Cannot call mutating "$resolved" on captured "$cap" inside a @:parallel closure');
+						else if ((mutatedParamMask(resolved, true) & 1) != 0)
+							reportExpr(body, exprId,
+								'Cannot call mutating method "$resolved" on captured "$cap" inside a @:parallel closure');
+					}
+					var mask = mutatedParamMask(resolved, true);
+					var meta = body.exprAuxAt(exprId);
+					if (mask != 0 && meta >= 0) {
+						var aStart = body.poolAt(meta), aCount = body.poolAt(meta + 1);
+						for (index in 0...aCount)
+							if (index < 29 && (mask & (1 << (index + 1))) != 0) {
+								var argId:TypedExprId = body.poolAt(aStart + index);
+								var argCap = capturedRootId(body, argId, indexParam);
+								if (argCap != null && !threadSafeCaptures.exists(argCap))
+									reportExpr(body, argId,
+										'Cannot pass captured "$argCap" to mutating parameter of "$resolved" inside a @:parallel closure');
+							}
+					}
+				case KCall:
+					var functionName = strings[body.exprArg0At(exprId)];
+					var mask = mutatedParamMask(functionName, false);
+					if (mask != 0) {
+						var aStart = body.exprArg1At(exprId), aCount = body.exprAuxAt(exprId);
+						for (index in 0...aCount)
+							if (index < 30 && (mask & (1 << index)) != 0) {
+								var argId:TypedExprId = body.poolAt(aStart + index);
+								var argCap = capturedRootId(body, argId, indexParam);
+								if (argCap != null && !threadSafeCaptures.exists(argCap))
+									reportExpr(body, argId,
+										'Cannot pass captured "$argCap" to mutating parameter of "$functionName" inside a @:parallel closure');
+							}
+					}
+				default:
+			}, false);
 		});
 	}
 
@@ -403,79 +403,79 @@ class ParallelSafetyChecker {
 		checkedStaticCallers.set(fn.name, true);
 		var callees:Array<String> = [];
 		TypedAstTools.withBody(fn, body -> {
-		var strings = body.strings;
-		body.walk(stmtId -> switch body.stmtKindAt(stmtId) {
-			case SStaticFieldAssign:
-				var key = strings[body.stmtArg0At(stmtId)] + "." + strings[body.stmtArg1At(stmtId)];
-				if (!threadSafeStatics.exists(key))
-					reportStmt(body, stmtId,
-						'Cannot write unsynchronized static field "$key" from @:parallel closure ($entryName)');
-			case SFieldAssign:
-				var stat = mutableFinalStaticRootId(body, body.stmtArg0At(stmtId));
-				if (stat != null) {
-					var field = strings[body.stmtArg1At(stmtId)];
-					reportStmt(body, stmtId,
-						'Cannot mutate field "$field" of static final "$stat" from @:parallel closure ($entryName)');
-				}
-			case SMapAssign:
-				var stat = mutableFinalStaticRootId(body, body.stmtArg0At(stmtId));
-				if (stat != null)
-					reportStmt(body, stmtId,
-						'Cannot mutate static final map "$stat" from @:parallel closure ($entryName)');
-			case SIndexAssign:
-				var stat = mutableFinalStaticRootId(body, body.stmtArg0At(stmtId));
-				if (stat != null)
-					reportStmt(body, stmtId,
-						'Cannot mutate static final array "$stat" from @:parallel closure ($entryName)');
-			default:
-		}, exprId -> switch body.exprKindAt(exprId) {
-			case KPostfixStaticField:
-				var key = strings[body.exprArg0At(exprId)] + "." + strings[body.exprArg1At(exprId)];
-				if (!threadSafeStatics.exists(key))
-					reportExpr(body, exprId,
-						'Cannot mutate unsynchronized static field "$key" from @:parallel closure ($entryName)');
-			case KStaticField:
-				var key = strings[body.exprArg0At(exprId)] + "." + strings[body.exprArg1At(exprId)];
-				if (mutableStatics.exists(key))
-					reportExpr(body, exprId,
-						'Cannot read mutable static var "$key" from @:parallel closure ($entryName)');
-			case KPostfixField:
-				var stat = mutableFinalStaticRootId(body, body.exprArg0At(exprId));
-				if (stat != null) {
-					var field = strings[body.exprArg1At(exprId)];
-					reportExpr(body, exprId,
-						'Cannot mutate field "$field" of static final "$stat" from @:parallel closure ($entryName)');
-				}
-			case KPostfixIndex:
-				var stat = mutableFinalStaticRootId(body, body.exprArg0At(exprId));
-				if (stat != null)
-					reportExpr(body, exprId,
-						'Cannot mutate static final array "$stat" from @:parallel closure ($entryName)');
-			case KArrayPush | KArrayUnshift | KArrayPop | KArraySort:
-				var stat = mutableFinalStaticRootId(body, body.exprArg0At(exprId));
-				if (stat != null)
-					reportExpr(body, exprId,
-						'Cannot mutate static final array "$stat" from @:parallel closure ($entryName)');
-			case KCollectionCall:
-				var operation = strings[body.exprArg1At(exprId)];
-				if (isMutatingCollectionOp(operation)) {
+			var strings = body.strings;
+			body.walk(stmtId -> switch body.stmtKindAt(stmtId) {
+				case SStaticFieldAssign:
+					var key = strings[body.stmtArg0At(stmtId)] + "." + strings[body.stmtArg1At(stmtId)];
+					if (!threadSafeStatics.exists(key))
+						reportStmt(body, stmtId,
+							'Cannot write unsynchronized static field "$key" from @:parallel closure ($entryName)');
+				case SFieldAssign:
+					var stat = mutableFinalStaticRootId(body, body.stmtArg0At(stmtId));
+					if (stat != null) {
+						var field = strings[body.stmtArg1At(stmtId)];
+						reportStmt(body, stmtId,
+							'Cannot mutate field "$field" of static final "$stat" from @:parallel closure ($entryName)');
+					}
+				case SMapAssign:
+					var stat = mutableFinalStaticRootId(body, body.stmtArg0At(stmtId));
+					if (stat != null)
+						reportStmt(body, stmtId,
+							'Cannot mutate static final map "$stat" from @:parallel closure ($entryName)');
+				case SIndexAssign:
+					var stat = mutableFinalStaticRootId(body, body.stmtArg0At(stmtId));
+					if (stat != null)
+						reportStmt(body, stmtId,
+							'Cannot mutate static final array "$stat" from @:parallel closure ($entryName)');
+				default:
+			}, exprId -> switch body.exprKindAt(exprId) {
+				case KPostfixStaticField:
+					var key = strings[body.exprArg0At(exprId)] + "." + strings[body.exprArg1At(exprId)];
+					if (!threadSafeStatics.exists(key))
+						reportExpr(body, exprId,
+							'Cannot mutate unsynchronized static field "$key" from @:parallel closure ($entryName)');
+				case KStaticField:
+					var key = strings[body.exprArg0At(exprId)] + "." + strings[body.exprArg1At(exprId)];
+					if (mutableStatics.exists(key))
+						reportExpr(body, exprId,
+							'Cannot read mutable static var "$key" from @:parallel closure ($entryName)');
+				case KPostfixField:
+					var stat = mutableFinalStaticRootId(body, body.exprArg0At(exprId));
+					if (stat != null) {
+						var field = strings[body.exprArg1At(exprId)];
+						reportExpr(body, exprId,
+							'Cannot mutate field "$field" of static final "$stat" from @:parallel closure ($entryName)');
+					}
+				case KPostfixIndex:
 					var stat = mutableFinalStaticRootId(body, body.exprArg0At(exprId));
 					if (stat != null)
 						reportExpr(body, exprId,
-							'Cannot call mutating "$operation" on static final "$stat" from @:parallel closure ($entryName)');
-				}
-			case KMethodCall:
-				var objId:TypedExprId = body.exprArg0At(exprId);
-				var resolved = resolveMethodCalleeId(body, objId, strings[body.exprArg1At(exprId)]);
-				var stat = mutableFinalStaticRootId(body, objId);
-				if (stat != null && isMutatingMethod(resolved))
-					reportExpr(body, exprId,
-						'Cannot call mutating "$resolved" on static final "$stat" from @:parallel closure ($entryName)');
-				callees.push(resolved);
-			case KCall | KLambda:
-				callees.push(strings[body.exprArg0At(exprId)]);
-			default:
-		}, false);
+							'Cannot mutate static final array "$stat" from @:parallel closure ($entryName)');
+				case KArrayPush | KArrayUnshift | KArrayPop | KArraySort:
+					var stat = mutableFinalStaticRootId(body, body.exprArg0At(exprId));
+					if (stat != null)
+						reportExpr(body, exprId,
+							'Cannot mutate static final array "$stat" from @:parallel closure ($entryName)');
+				case KCollectionCall:
+					var operation = strings[body.exprArg1At(exprId)];
+					if (isMutatingCollectionOp(operation)) {
+						var stat = mutableFinalStaticRootId(body, body.exprArg0At(exprId));
+						if (stat != null)
+							reportExpr(body, exprId,
+								'Cannot call mutating "$operation" on static final "$stat" from @:parallel closure ($entryName)');
+					}
+				case KMethodCall:
+					var objId:TypedExprId = body.exprArg0At(exprId);
+					var resolved = resolveMethodCalleeId(body, objId, strings[body.exprArg1At(exprId)]);
+					var stat = mutableFinalStaticRootId(body, objId);
+					if (stat != null && isMutatingMethod(resolved))
+						reportExpr(body, exprId,
+							'Cannot call mutating "$resolved" on static final "$stat" from @:parallel closure ($entryName)');
+					callees.push(resolved);
+				case KCall | KLambda:
+					callees.push(strings[body.exprArg0At(exprId)]);
+				default:
+			}, false);
 		});
 		for (callee in callees) {
 			var target = functionsByName.get(callee);
@@ -651,7 +651,8 @@ class ParallelSafetyChecker {
 
 	static function isMutatingCollectionOp(op:String):Bool
 		return switch op {
-			case "set", "push", "pop", "shift", "unshift", "remove", "clear", "resize", "truncate", "reserve", "reserveTable",
+			case "set", "push", "pop", "shift", "unshift", "remove", "clear", "resize", "truncate", "reserve",
+				"reserveTable",
 				"sort", "reverse", "splice", "insert", "blit", "fill", "add", "addChar", "addSub":
 				true;
 			default: false;

@@ -270,7 +270,8 @@ class IrOptionalFieldStorage extends IrFunctionPass {
 			helper(accessorName(plan, false), () -> accessor(plan, false));
 			helper(accessorName(plan, true), () -> accessor(plan, true));
 			var element = switch plan.type {
-				case Nullable(Obj(valueSym)): var value = valueSym.name(); value;
+				case Nullable(Obj(valueSym)): var value = valueSym.name();
+					value;
 				default: throw new InternalError("Invalid optional field plan");
 			};
 			var rootName = placeGetterName(plan.owner, plan.field, []);
@@ -279,7 +280,8 @@ class IrOptionalFieldStorage extends IrFunctionPass {
 					rootOwner = rootReader.argument("owner", Obj(SymbolTable.intern(plan.owner)));
 				rootReader.returnValue(readValue(rootReader, plan, rootOwner, Obj(SymbolTable.intern(element)), []));
 				rootReader.finish(rootName, Obj(SymbolTable.intern(element)),
-					OptionalField(Obj(SymbolTable.intern(plan.owner)), plan.field, [], IrOptionalFieldRole.PlaceRead(true)), null, true);
+					OptionalField(Obj(SymbolTable.intern(plan.owner)), plan.field, [],
+					IrOptionalFieldRole.PlaceRead(true)), null, true);
 			});
 			appendPlaceSetters(helper, plan, Obj(SymbolTable.intern(element)), []);
 		}
@@ -390,7 +392,8 @@ class IrOptionalFieldStorage extends IrFunctionPass {
 		var seen:Map<String, Bool> = [];
 		function values(type:IrType):Void
 			switch type {
-				case Obj(nameSym), Nullable(Obj(nameSym)) if (isValue(nameSym.name()) && !seen.exists(nameSym.name())): var name = nameSym.name();
+				case Obj(nameSym), Nullable(Obj(nameSym)) if (isValue(nameSym.name())
+					&& !seen.exists(nameSym.name())): var name = nameSym.name();
 					seen.set(name, true);
 					var object = objects.get(name);
 					if (object != null)
@@ -580,7 +583,8 @@ class IrOptionalFieldStorage extends IrFunctionPass {
 			return placeGetterName(plan.owner, plan.field, path);
 		var declared = pathType(plan, path);
 		return switch [declared, requested] {
-			case [Nullable(Obj(nameSym)), Obj(otherSym)] if (nameSym == otherSym): placeUnwrappedGetterName(plan.owner, plan.field,
+			case [Nullable(Obj(nameSym)), Obj(otherSym)] if (nameSym == otherSym): placeUnwrappedGetterName(plan.owner,
+				plan.field,
 				path);
 			default: placeGetterName(plan.owner, plan.field, path);
 		};
@@ -590,7 +594,8 @@ class IrOptionalFieldStorage extends IrFunctionPass {
 		var type = plan.type;
 		for (part in path) {
 			var name = switch type {
-				case Obj(valueSym), Nullable(Obj(valueSym)): var value = valueSym.name(); value;
+				case Obj(valueSym), Nullable(Obj(valueSym)): var value = valueSym.name();
+					value;
 				default: throw new InternalError('Invalid optional field path at "$part"');
 			};
 			var object = objects.get(name), found:Null<IrType> = null;
@@ -608,7 +613,8 @@ class IrOptionalFieldStorage extends IrFunctionPass {
 
 	function methodName(type:IrType, method:String):String {
 		var name:Null<String> = switch type {
-			case Obj(valueSym): var value = valueSym.name(); value;
+			case Obj(valueSym): var value = valueSym.name();
+				value;
 			default: throw new InternalError('Invalid value method receiver');
 		};
 		while (name != null) {
@@ -626,7 +632,8 @@ class IrOptionalFieldStorage extends IrFunctionPass {
 	/** Translate an already-lowered nested optional slot through a specialized receiver. */
 	function nestedPhysicalField(type:IrType, physicalName:String):Null<{path:Array<String>, presence:Bool}> {
 		var name = switch type {
-			case Obj(valueSym): var value = valueSym.name(); value;
+			case Obj(valueSym): var value = valueSym.name();
+				value;
 			default: return null;
 		}, object = objects.get(name);
 		if (object == null)
@@ -670,7 +677,8 @@ class IrOptionalFieldStorage extends IrFunctionPass {
 								helper(unwrappedGetter, () -> {
 									var unwrapped = new IrBuilder(),
 										sourceOwner = unwrapped.argument("owner", Obj(SymbolTable.intern(plan.owner)));
-									unwrapped.returnValue(readValue(unwrapped, plan, sourceOwner, Obj(SymbolTable.intern(child)),
+									unwrapped.returnValue(readValue(unwrapped, plan, sourceOwner,
+										Obj(SymbolTable.intern(child)),
 										childPath));
 									unwrapped.finish(unwrappedGetter, Obj(SymbolTable.intern(child)),
 										OptionalField(Obj(SymbolTable.intern(plan.owner)), plan.field, childPath,
@@ -686,7 +694,8 @@ class IrOptionalFieldStorage extends IrFunctionPass {
 							writeValue(builder, plan, owner, IrTypeTools.valueType(field.type), childPath, value);
 							builder.returnValue(builder.constVoid());
 							builder.finish(setter, Void,
-								OptionalField(Obj(SymbolTable.intern(plan.owner)), plan.field, childPath, IrOptionalFieldRole.PlaceWrite),
+								OptionalField(Obj(SymbolTable.intern(plan.owner)), plan.field, childPath,
+								IrOptionalFieldRole.PlaceWrite),
 								null, true);
 						});
 					}
@@ -698,7 +707,8 @@ class IrOptionalFieldStorage extends IrFunctionPass {
 
 	function isComposite(type:IrType):Bool
 		return switch type {
-			case Obj(nameSym), Nullable(Obj(nameSym)): var name = nameSym.name(); isValue(name);
+			case Obj(nameSym), Nullable(Obj(nameSym)): var name = nameSym.name();
+				isValue(name);
 			default: false;
 		};
 
@@ -757,7 +767,8 @@ class IrOptionalFieldStorage extends IrFunctionPass {
 								Obj(SymbolTable.intern(target.owner)),
 								destination, 0);
 						if (!Type.enumEq(body.valueType(origin), Obj(SymbolTable.intern(source.owner))))
-							origin = linkUnary(block, row, IrOpcode.Upcast, "$optional-copy-source", Obj(SymbolTable.intern(source.owner)),
+							origin = linkUnary(block, row, IrOpcode.Upcast, "$optional-copy-source",
+								Obj(SymbolTable.intern(source.owner)),
 								origin, 0);
 						var snapshot:Array<IrValueId> = [];
 						for (slot in source.slots)
@@ -869,7 +880,8 @@ class IrOptionalFieldStorage extends IrFunctionPass {
 				builder.jump(done);
 				builder.select(present);
 				builder.fieldSet(owner, physical(plan, path, true), builder.constBool(true));
-				writeValue(builder, plan, owner, Obj(SymbolTable.intern(name)), path, builder.safeCast(value, Obj(SymbolTable.intern(name))));
+				writeValue(builder, plan, owner, Obj(SymbolTable.intern(name)), path,
+					builder.safeCast(value, Obj(SymbolTable.intern(name))));
 				builder.jump(done);
 				builder.select(done);
 			case Obj(nameSym) if (isValue(nameSym.name())): var name = nameSym.name();
@@ -900,7 +912,8 @@ class IrOptionalFieldStorage extends IrFunctionPass {
 
 	function find(type:IrType, field:String):Null<OptionalFieldPlan> {
 		var name:Null<String> = switch type {
-			case Obj(valueSym): var value = valueSym.name(); value;
+			case Obj(valueSym): var value = valueSym.name();
+				value;
 			default: return null;
 		};
 		while (name != null) {

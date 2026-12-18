@@ -1,5 +1,5 @@
-import compiler.core.Symbol.SymbolTable;
 import compiler.CompileOptions;
+import compiler.core.Symbol.SymbolTable;
 import compiler.ir.Ir;
 import compiler.ir.IrBuilder;
 import compiler.ir.IrFunction;
@@ -50,7 +50,16 @@ class InlineEnumPayloadMain {
 				name: "Mixed",
 				cases: [
 					{name: "Empty", params: []},
-					{name: "Payload", params: [I32, Obj(SymbolTable.intern("Small")), Nullable(I32), Nullable(Obj(SymbolTable.intern("Small"))), F32]},
+					{
+						name: "Payload",
+						params: [
+							I32,
+							Obj(SymbolTable.intern("Small")),
+							Nullable(I32),
+							Nullable(Obj(SymbolTable.intern("Small"))),
+							F32
+						]
+					},
 					{name: "Wide", params: [F64, RawPtr, TypeRef, Abstract(SymbolTable.intern("native_callback"))]}
 				]
 			},

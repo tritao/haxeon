@@ -1,9 +1,9 @@
 package compiler.ir.passes.objects;
 
-import compiler.core.Symbol.SymbolTable;
 import compiler.core.InternalError;
 import compiler.core.Provides.ProviderOperation;
 import compiler.core.Provides.ProviderOperations;
+import compiler.core.Symbol.SymbolTable;
 import compiler.ir.IrBody;
 import compiler.ir.IrBodyBuilder;
 import compiler.ir.IrBodyCursor;
@@ -114,8 +114,10 @@ class IrClassTypeTests extends IrFunctionPass {
 
 	static function helperName(kind:Int, type:IrType):String
 		return PREFIX + TESTS[kind] + ":" + switch type {
-			case Obj(nameSym): var name = nameSym.name(); "class:" + name;
-			case Virtual(nameSym): var name = nameSym.name(); "interface:" + name;
+			case Obj(nameSym): var name = nameSym.name();
+				"class:" + name;
+			case Virtual(nameSym): var name = nameSym.name();
+				"interface:" + name;
 			default: throw new InternalError('No type test helper for ${compiler.ir.IrTypeIdentity.text(type)}');
 		};
 
@@ -132,8 +134,10 @@ class IrClassTypeTests extends IrFunctionPass {
 
 	static function keyOf(type:IrType):Null<String>
 		return switch type {
-			case Obj(nameSym): var name = nameSym.name(); "class:" + name;
-			case Virtual(nameSym): var name = nameSym.name(); "interface:" + name;
+			case Obj(nameSym): var name = nameSym.name();
+				"class:" + name;
+			case Virtual(nameSym): var name = nameSym.name();
+				"interface:" + name;
 			default: null;
 		};
 

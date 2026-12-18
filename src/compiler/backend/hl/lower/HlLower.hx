@@ -536,8 +536,10 @@ class HlLower {
 						IrType.RawPtr,
 						IrType.RawPtr
 					]).concat([for (_ in 0...arity) IrType.Dyn]),
-					result: pointerResult ? IrType.Abstract(compiler.ir.IrTypeTools.NATIVE_POINTER) : (bytesResult || aggregateResult)
-						? IrType.Abstract(compiler.ir.IrTypeTools.REALTIME_BYTES) : utf8Result ? IrType.Bytes : IrType.Dyn
+					result: pointerResult
+						? IrType.Abstract(compiler.ir.IrTypeTools.NATIVE_POINTER) : (bytesResult || aggregateResult)
+						? IrType.Abstract(compiler.ir.IrTypeTools.REALTIME_BYTES) : utf8Result
+						? IrType.Bytes : IrType.Dyn
 				});
 			}
 		}
@@ -701,9 +703,11 @@ class HlLower {
 				if (sizedNative != null)
 					ensureNative(runtimeNatives, sizedNative, [], IrType.TypeRef);
 			case IrOpcode.IteratorNew:
-				ensureNative(runtimeNatives, "__iterator_new", [IrType.Dyn], IrType.Abstract(compiler.ir.IrTypeTools.REALTIME_ITERATOR));
+				ensureNative(runtimeNatives, "__iterator_new", [IrType.Dyn],
+					IrType.Abstract(compiler.ir.IrTypeTools.REALTIME_ITERATOR));
 			case IrOpcode.IteratorHasNext:
-				ensureNative(runtimeNatives, "__iterator_has_next", [IrType.Abstract(compiler.ir.IrTypeTools.REALTIME_ITERATOR)],
+				ensureNative(runtimeNatives, "__iterator_has_next",
+					[IrType.Abstract(compiler.ir.IrTypeTools.REALTIME_ITERATOR)],
 					IrType.Bool);
 			case IrOpcode.Call if (body.aux(row) == valueArrayRead && body.operandCount(row) == 5
 				&& HlLoweringDecisions.readsInline(body.valueType(body.operand(row, 0)))):
@@ -717,7 +721,8 @@ class HlLower {
 					native.symbol);
 			case IrOpcode.IteratorNext:
 				var nextNative = HlLoweringDecisions.iteratorNextNative(body.valueType(body.output(row)));
-				ensureNative(runtimeNatives, nextNative.name, [IrType.Abstract(compiler.ir.IrTypeTools.REALTIME_ITERATOR)],
+				ensureNative(runtimeNatives, nextNative.name,
+					[IrType.Abstract(compiler.ir.IrTypeTools.REALTIME_ITERATOR)],
 					nextNative.result);
 			default:
 		}
@@ -2902,7 +2907,8 @@ class HlLower {
 				handle = temporaryRegister(handleType, registerTypes),
 				keyRegister = temporaryRegister(IrType.TypeRef, registerTypes),
 				receiver = temporaryRegister(IrType.Dyn, registerTypes),
-				entry = temporaryRegister(IrType.Abstract(SymbolTable.intern(HlTypedMethodTables.ENTRY_TYPE)), registerTypes),
+				entry = temporaryRegister(IrType.Abstract(SymbolTable.intern(HlTypedMethodTables.ENTRY_TYPE)),
+					registerTypes),
 				callable = temporaryRegister(IrType.Function([IrType.Dyn]
 					.concat([for (i in 1...argumentCount) body.valueType(body.argument(i))]), result),
 					registerTypes),

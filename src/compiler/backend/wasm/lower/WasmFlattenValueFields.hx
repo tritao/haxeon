@@ -12,11 +12,11 @@ import compiler.backend.wasm.WasmValueLayout;
 import compiler.core.InternalError;
 import compiler.core.Symbol.SymbolMap;
 import compiler.core.Symbol.SymbolTable;
-import compiler.ir.PhiEdges;
 import compiler.ir.Ir;
 import compiler.ir.IrFunction;
 import compiler.ir.IrObjectTable;
 import compiler.ir.IrReceiverCheck;
+import compiler.ir.PhiEdges;
 import compiler.ir.passes.scalars.IrScalarReplacement;
 
 private typedef FlattenedPlace = {
@@ -110,7 +110,8 @@ class WasmFlattenValueFields {
 	public function retainOriginals(reachable:compiler.core.Symbol.SymbolMap<Bool>, roots:Array<String>):Bool {
 		var added = false;
 		for (method in methods)
-			if (reachable.exists(compiler.core.Symbol.SymbolTable.intern(method.name)) && roots.indexOf(method.original) < 0) {
+			if (reachable.exists(compiler.core.Symbol.SymbolTable.intern(method.name))
+				&& roots.indexOf(method.original) < 0) {
 				roots.push(method.original);
 				added = true;
 			}
@@ -140,7 +141,8 @@ class WasmFlattenValueFields {
 					case IrOpcode.FieldGet if (values.isValue(split.valueType(split.output(row)))
 						&& !aliases.exists(out)):
 						var name = switch split.valueType(split.output(row)) {
-							case Obj(valueSym): var value = valueSym.name(); value;
+							case Obj(valueSym): var value = valueSym.name();
+								value;
 							default: throw new InternalError("Invalid value projection");
 						};
 						var owner = split.operand(row, 0), field = split.symbol(row).name, parent = aliases.get(owner);
@@ -225,7 +227,8 @@ class WasmFlattenValueFields {
 					owner = target == null ? object : target.owner,
 					path = target == null ? [field] : target.path.concat([field]),
 					source = aliases.get(value),
-					declared = findField(target == null ? body.valueType(object) : Obj(SymbolTable.intern(target.typeName)), field);
+					declared = findField(target == null
+						? body.valueType(object) : Obj(SymbolTable.intern(target.typeName)), field);
 				if (declared != null && values.isValue(declared.type)) {
 					if (!fresh.exists(owner))
 						cursor.emit(IrOpcode.FieldGet, cursor.value("$wasm-gc-holder-check", I32),
@@ -379,7 +382,8 @@ class WasmFlattenValueFields {
 
 	static function valueName(type:IrType):String
 		return switch type {
-			case Obj(nameSym): var name = nameSym.name(); name;
+			case Obj(nameSym): var name = nameSym.name();
+				name;
 			default: throw new InternalError('Expected an object type, got $type');
 		};
 
@@ -408,7 +412,8 @@ class WasmFlattenValueFields {
 
 	function findField(type:IrType, field:String):Null<IrObjectField> {
 		var name:Null<String> = switch type {
-			case Obj(valueSym): var value = valueSym.name(); value;
+			case Obj(valueSym): var value = valueSym.name();
+				value;
 			default: return null;
 		};
 		while (name != null) {

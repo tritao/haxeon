@@ -2,8 +2,8 @@ package compiler.driver;
 
 import compiler.core.EmbeddedText.EmbeddedInput;
 import compiler.core.InternalError;
-import compiler.modules.ModuleState;
 import compiler.driver.SourceManifestLoader.SourcePlaces;
+import compiler.modules.ModuleState;
 import haxe.Json;
 import haxe.io.Bytes;
 import haxe.io.BytesBuffer;

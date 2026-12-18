@@ -1,14 +1,14 @@
 import compiler.core.Symbol.SymbolTable;
-import compiler.ir.codec.IrBodyCodec;
 import compiler.ir.Ir;
 import compiler.ir.IrBuilder;
 import compiler.ir.IrFunction;
 import compiler.ir.IrOpcode;
 import compiler.ir.IrPosition;
 import compiler.ir.IrReceiverCheck;
-import compiler.ir.passes.cleanup.IrReceiverCheckElision;
-import compiler.ir.inspect.IrInterpreter;
 import compiler.ir.IrVerifier;
+import compiler.ir.codec.IrBodyCodec;
+import compiler.ir.inspect.IrInterpreter;
+import compiler.ir.passes.cleanup.IrReceiverCheckElision;
 
 class ReceiverCheckElisionMain {
 	/** The pass on a copy of `fn`'s body: `fn` itself when it changes nothing, else the function the edited copy is. */
@@ -31,7 +31,9 @@ class ReceiverCheckElisionMain {
 		return result;
 	}
 	static function main():Void {
-		var b = new IrBuilder(), receiver = b.argument("receiver", Obj(SymbolTable.intern("Box"))), fresh = b.newObject("Box");
+		var b = new IrBuilder(),
+			receiver = b.argument("receiver", Obj(SymbolTable.intern("Box"))),
+			fresh = b.newObject("Box");
 		check(b, fresh);
 		check(b, receiver);
 		check(b, receiver);

@@ -1,8 +1,8 @@
 package compiler.ir.passes.objects;
 
-import compiler.core.Symbol.SymbolTable;
 import compiler.core.InternalError;
 import compiler.core.StdlibNames;
+import compiler.core.Symbol.SymbolTable;
 import compiler.ir.Ir;
 import compiler.ir.IrBuilder;
 import compiler.ir.IrFieldStorage;
@@ -448,7 +448,8 @@ class IrObjectReflection {
 
 	static function needsLogicalReflection(type:IrType, values:Map<String, Bool>, projectValues:Bool):Bool
 		return switch type {
-			case Obj(nameSym): var name = nameSym.name(); values.exists(name);
+			case Obj(nameSym): var name = nameSym.name();
+				values.exists(name);
 			case EnumTag(_): false;
 			case Nullable(inner): needsLogicalReflection(inner, values, projectValues);
 			case Function(arguments, result): projectValues
@@ -491,7 +492,8 @@ class IrObjectReflection {
 							recordObservableCreation(inner, result);
 						if (entry.payload != null)
 							inner.fieldSet(result, IrValueInterfaceBoxes.PAYLOAD,
-								inner.fieldGet(source, IrValueInterfaceBoxes.PAYLOAD, Obj(SymbolTable.intern(entry.payload))));
+								inner.fieldGet(source, IrValueInterfaceBoxes.PAYLOAD,
+								Obj(SymbolTable.intern(entry.payload))));
 						else
 							for (field in entry.fields)
 								writeField(inner, entry, result, field, readField(inner, entry, source, field));
@@ -717,7 +719,8 @@ class IrObjectReflection {
 		var bit = bits == null || fid.isNone() ? null : bits.get(fid);
 		if (bit == null)
 			return;
-		var source = builder.fieldGet(object, "$haxeonObservableState", Obj(SymbolTable.intern(StdlibNames.OBSERVABLE_SOURCE)));
+		var source = builder.fieldGet(object, "$haxeonObservableState",
+			Obj(SymbolTable.intern(StdlibNames.OBSERVABLE_SOURCE)));
 		var status = builder.call(StdlibNames.OBSERVABLE_WRITE_STATUS, [
 			source,
 			builder.constInt(bit),
@@ -872,7 +875,8 @@ class IrObjectReflection {
 			reader.read(NATIVE, native.name);
 			reader.read(LAYOUT, layout.name);
 			var layoutBuilder = new IrBuilder(),
-				dynamicObject = layoutBuilder.argument("object", dynamicReceiver ? Dyn : Obj(SymbolTable.intern(layout.name))),
+				dynamicObject = layoutBuilder.argument("object",
+					dynamicReceiver ? Dyn : Obj(SymbolTable.intern(layout.name))),
 				layoutObject = dynamicReceiver ? layoutBuilder.safeCast(dynamicObject,
 					Obj(SymbolTable.intern(layout.name))) : dynamicObject;
 			body(layoutBuilder, layout, layoutObject, [

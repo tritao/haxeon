@@ -1,10 +1,10 @@
 package compiler.ir.passes.cleanup;
 
-import compiler.ir.analysis.IrNonNullFacts;
 import compiler.ir.IrBody;
 import compiler.ir.IrOpcode;
 import compiler.ir.IrPassScratch;
 import compiler.ir.IrReceiverCheck;
+import compiler.ir.analysis.IrNonNullFacts;
 
 /** Remove receiver checks only when a shared must-analysis proves the receiver non-null. */
 class IrReceiverCheckElision {

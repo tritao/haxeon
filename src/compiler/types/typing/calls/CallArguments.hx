@@ -15,8 +15,6 @@ import compiler.syntax.Ast.AstType;
 import compiler.syntax.AstPredicates;
 import compiler.types.Type.CompilerType;
 import compiler.types.analysis.Scope;
-import compiler.types.TypedAst.TypedExpression;
-import compiler.types.TypedAst.TypedExpressionKind;
 import compiler.types.TypedBody.TypedExprId;
 import compiler.semantic.SemanticSignature;
 import compiler.core.StdlibNames;
@@ -340,7 +338,8 @@ class CallArguments {
 				typed[offset + index] = argumentId;
 			}
 			lambdas.truncate(remaining);
-			if (remaining == pending && !settleFallbacks() && !genericInstantiation.settleNullArguments(substitutions)) {
+			if (remaining == pending && !settleFallbacks()
+				&& !genericInstantiation.settleNullArguments(substitutions)) {
 				var index = lambdas[0];
 				bodyTyper.typeArgumentId(arguments, index, scope);
 				fail(DiagnosticCode.TYPE_CONSTRAINT, "Cannot infer generic callback context", span);

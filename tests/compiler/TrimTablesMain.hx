@@ -1,8 +1,8 @@
 import compiler.core.Symbol.SymbolTable;
-import compiler.ir.analysis.IrReachability;
 import compiler.ir.Ir;
 import compiler.ir.IrBuilder;
 import compiler.ir.IrFunction;
+import compiler.ir.analysis.IrReachability;
 
 /**
  * `IrReachability.trimTables` writes a module from the reached program: a class a reached function names only through a type value stays, and an unreferenced

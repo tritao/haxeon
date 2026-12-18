@@ -1,20 +1,20 @@
 import compiler.core.Symbol.SymbolId;
 import compiler.core.Symbol.SymbolMap;
 import compiler.core.Symbol.SymbolTable;
-import compiler.ir.analysis.IrNonNullFacts;
-import compiler.ir.analysis.IrNonNullFields;
-import compiler.ir.analysis.IrNonNullFields.IrFieldKeys;
-import compiler.ir.analysis.IrNonNullFields.IrFieldStores;
-import compiler.query.QueryStore.QueryStoreReader;
-import compiler.query.QueryStore.QueryStoreWriter;
 import compiler.ir.Ir;
 import compiler.ir.IrBuilder;
 import compiler.ir.IrFunction;
 import compiler.ir.IrOpcode;
 import compiler.ir.IrPosition;
-import compiler.ir.IrSymbol;
 import compiler.ir.IrReceiverCheck;
+import compiler.ir.IrSymbol;
+import compiler.ir.analysis.IrNonNullFacts;
+import compiler.ir.analysis.IrNonNullFields;
+import compiler.ir.analysis.IrNonNullFields.IrFieldKeys;
+import compiler.ir.analysis.IrNonNullFields.IrFieldStores;
 import compiler.ir.passes.objects.IrStructureAccess;
+import compiler.query.QueryStore.QueryStoreReader;
+import compiler.query.QueryStore.QueryStoreWriter;
 
 class NonNullFactsMain {
 	static function expect(value:Bool, message:String):Void
@@ -120,7 +120,10 @@ class NonNullFactsMain {
 			var right = bothFresh ? b.newObject("Box") : maybe;
 			b.jump(join);
 			b.select(join);
-			var value = b.phi(Obj(SymbolTable.intern("Box")), [{block: yes.id, value: left}, {block: no.id, value: right}]);
+			var value = b.phi(Obj(SymbolTable.intern("Box")), [
+				{block: yes.id, value: left},
+				{block: no.id, value: right}
+			]);
 			var phiCheck = check(b, value);
 			b.returnValue(b.constInt(42));
 			facts = new IrNonNullFacts(b.finish("phi", I32, Ordinary));
@@ -162,7 +165,8 @@ class NonNullFactsMain {
 		b.returnValue(b.constInt(42));
 		facts = new IrNonNullFacts(b.finish("handler", I32, Ordinary));
 		expect(facts.has(onSuccess.block, onSuccess.index), "a successful check holds on the normal exit from try");
-		expect(!facts.has(onFailure.block, onFailure.index), "the check itself may have thrown before reaching the handler");
+		expect(!facts.has(onFailure.block, onFailure.index),
+			"the check itself may have thrown before reaching the handler");
 		expect(facts.has(freshInHandler.block, freshInHandler.index),
 			"fresh SSA values remain non-null across exception regions");
 
@@ -244,7 +248,10 @@ class NonNullFactsMain {
 			isValue: false,
 			base: null,
 			interfaces: [],
-			fields: [{name: "next", type: Obj(SymbolTable.intern("Box"))}, {name: "other", type: Obj(SymbolTable.intern("Box"))}],
+			fields: [
+				{name: "next", type: Obj(SymbolTable.intern("Box"))},
+				{name: "other", type: Obj(SymbolTable.intern("Box"))}
+			],
 			methods: [{name: "read", functionName: IrSymbol.of("Box.read")}]
 		};
 		var objects:Map<String, IrObject> = ["Box" => box],

@@ -1,5 +1,5 @@
-import compiler.core.Symbol.SymbolTable;
 import compiler.backend.wasm.WasmBackend;
+import compiler.core.Symbol.SymbolTable;
 import compiler.ir.Ir;
 import compiler.ir.IrBuilder;
 import compiler.ir.IrFunction;
@@ -47,7 +47,10 @@ class WasmHandleGcLeafMain {
 			main.finish("main", I32, Ordinary),
 			make.finish("make", Obj(SymbolTable.intern("Victim")), Ordinary)
 		];
-		for (entry in [{name: "holdType", type: TypeRef}, {name: "holdCallback", type: Abstract(SymbolTable.intern("native_callback"))}]) {
+		for (entry in [
+			{name: "holdType", type: TypeRef},
+			{name: "holdCallback", type: Abstract(SymbolTable.intern("native_callback"))}
+		]) {
 			var hold = new IrBuilder(), handle = hold.argument("handle", entry.type), boxed = hold.toDyn(handle);
 			hold.rowsIn(hold.currentBlock()).store(IrOpcode.GlobalSet, [boxed], IrSymbol.of("handle").id,
 				position);

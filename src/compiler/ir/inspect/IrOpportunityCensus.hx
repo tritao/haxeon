@@ -381,8 +381,10 @@ class IrOpportunityCensus {
 	/** 1 for a structure's record, 2 for a class instance, 0 for any other receiver. */
 	static function receiverKind(type:IrType):Int
 		return switch type {
-			case Obj(nameSym): var name = nameSym.name(); compiler.semantic.SemanticSignature.isAnonymousName(name) ? 1 : 2;
-			case Nullable(Obj(nameSym)): var name = nameSym.name(); compiler.semantic.SemanticSignature.isAnonymousName(name) ? 1 : 2;
+			case Obj(nameSym): var name = nameSym.name();
+				compiler.semantic.SemanticSignature.isAnonymousName(name) ? 1 : 2;
+			case Nullable(Obj(nameSym)): var name = nameSym.name();
+				compiler.semantic.SemanticSignature.isAnonymousName(name) ? 1 : 2;
 			default: 0;
 		};
 
@@ -477,7 +479,8 @@ class IrOpportunityCensus {
 					var nested = false, handlers = false;
 					for (field in object.fields) {
 						var child = switch IrTypeTools.valueType(field.type) {
-							case Obj(childNameSym): var childName = childNameSym.name(); objects.get(childName);
+							case Obj(childNameSym): var childName = childNameSym.name();
+								objects.get(childName);
 							default: null;
 						};
 						if (child != null && child.isValue)

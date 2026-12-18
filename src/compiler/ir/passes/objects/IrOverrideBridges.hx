@@ -235,7 +235,8 @@ class IrOverrideBridges extends IrFunctionPass {
 
 	function slotSignature(receiver:IrType, method:String):Null<IrFunction>
 		return switch receiver {
-			case Obj(nameSym): var name = nameSym.name(); signatureOf(byName.get(name), method);
+			case Obj(nameSym): var name = nameSym.name();
+				signatureOf(byName.get(name), method);
 			default: null;
 		};
 

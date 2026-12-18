@@ -1,10 +1,10 @@
-import compiler.core.Symbol.SymbolTable;
 import compiler.Frontend;
 import compiler.core.Diagnostic.CompileError;
-import compiler.ir.codec.IrBodyCodec;
+import compiler.core.Symbol.SymbolTable;
 import compiler.ir.IrBuilder;
 import compiler.ir.IrFunction;
 import compiler.ir.IrOpcode;
+import compiler.ir.codec.IrBodyCodec;
 
 class DeferControlMain {
 	static function reject(source:String):Void {

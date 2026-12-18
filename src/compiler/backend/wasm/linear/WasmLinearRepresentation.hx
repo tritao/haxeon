@@ -529,7 +529,8 @@ class WasmLinearRepresentation implements WasmValueRepresentation implements Was
 		if (receiver == null)
 			throw new InternalError('Scalar method "${ir.name}" has no receiver state');
 		var name = switch receiver.type {
-			case Obj(valueSym): var value = valueSym.name(); value;
+			case Obj(valueSym): var value = valueSym.name();
+				value;
 			default: throw new InternalError("Invalid scalar receiver");
 		}, candidate = scalarLocals == null ? null : scalarLocals.get(receiver), result:Array<WasmInstruction> = [];
 		for (field in physicalFields(name)) {
@@ -682,7 +683,8 @@ class WasmLinearRepresentation implements WasmValueRepresentation implements Was
 			return nativeFieldSet(field, objectLocal, valueLocal);
 		}
 		var valueName = switch IrTypeTools.valueType(field.type) {
-			case Obj(nameSym) if (valueObjects.exists(nameSym.name())): var name = nameSym.name(); name;
+			case Obj(nameSym) if (valueObjects.exists(nameSym.name())): var name = nameSym.name();
+				name;
 			default: null;
 		};
 		if (valueName != null)
@@ -737,7 +739,8 @@ class WasmLinearRepresentation implements WasmValueRepresentation implements Was
 		var next = visiting.concat([name]);
 		for (field in layout.object(name).fields) {
 			var childName = switch IrTypeTools.valueType(field.type) {
-				case Obj(childSym) if (valueObjects.exists(childSym.name())): var child = childSym.name(); child;
+				case Obj(childSym) if (valueObjects.exists(childSym.name())): var child = childSym.name();
+					child;
 				default: null;
 			};
 			if (childName != null)
@@ -869,7 +872,8 @@ class WasmLinearRepresentation implements WasmValueRepresentation implements Was
 		if (native == null)
 			throw new InternalError('Inline flat Wasm field "${field.name}" is missing layout metadata');
 		var childName = switch IrTypeTools.valueType(field.type) {
-			case Obj(nameSym): var name = nameSym.name(); name;
+			case Obj(nameSym): var name = nameSym.name();
+				name;
 			case _: throw new InternalError('Inline flat Wasm field "${field.name}" is not a source struct');
 		};
 		var body = newObject(childName, destination);
@@ -1138,7 +1142,8 @@ class WasmLinearRepresentation implements WasmValueRepresentation implements Was
 
 	function objectField(object:IrValue, name:String):WasmFieldLayout {
 		return switch object.type {
-			case Obj(objectNameSym): var objectName = objectNameSym.name(); layout.field(objectName, name);
+			case Obj(objectNameSym): var objectName = objectNameSym.name();
+				layout.field(objectName, name);
 			default: throw new InternalError('Wasm field access requires an object reference, got ${compiler.ir.IrTypeIdentity.text(object.type)}');
 		};
 	}

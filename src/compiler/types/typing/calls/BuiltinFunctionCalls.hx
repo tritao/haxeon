@@ -14,9 +14,7 @@ import compiler.types.Type.CompilerType;
 import compiler.types.Type.NominalKind;
 import compiler.types.analysis.Scope;
 import compiler.types.TypedAst.TypeTestKind;
-import compiler.types.TypedAst.TypedExpression;
 import compiler.types.TypedAst.TypedLocal;
-import compiler.types.TypedBody.TypedBodyBuilder;
 import compiler.types.TypedBody.TypedExprId;
 import compiler.types.TypedBody.TypedExprKind;
 import compiler.types.TypeRelations;
@@ -291,8 +289,8 @@ class BuiltinFunctionCalls {
 							inner));
 					}
 					var methodName = serviceMethod ? arguments.syntax(1) : NullLiteral(span);
-					constructorArgumentIds.push(bodyTyper.coerceArgumentId(
-						calls.callArguments.typeExpressionValueId(methodName, scope),
+					constructorArgumentIds.push(bodyTyper.coerceArgumentId(calls.callArguments
+						.typeExpressionValueId(methodName, scope),
 						TNullable(TString), name, 2));
 					var constructor = session.signatures.required(owner + ".new");
 					var typedIds = session.representation.adaptConstructorArgumentsId(b, expectedType, owner,
@@ -420,7 +418,7 @@ class BuiltinFunctionCalls {
 				arguments.toSyntax(), span,
 				argument -> b.exprTypeAt(calls.callArguments.typeExpressionValueId(argument, scope)),
 				argument -> compiler.types.typing.keypaths.KeyPathTyping.knownId(session, b,
-					calls.callArguments.typeExpressionValueId(argument, scope))),
+				calls.callArguments.typeExpressionValueId(argument, scope))),
 				scope, expectedType);
 		}
 		if (EnumCreation.handles(name)) {
@@ -674,7 +672,10 @@ class BuiltinFunctionCalls {
 		var typedId = calls.callArguments.typeExpressionValueId(argument, scope),
 			typedSpan = b.exprSpanAt(typedId);
 		if (b.exprKindAt(typedId) == KClassRef)
-			return {type: RuntimeTypes.of(session, b.stringAt(b.exprArg0At(typedId)), typedSpan), heldId: TypedExprId.NONE};
+			return {
+				type: RuntimeTypes.of(session, b.stringAt(b.exprArg0At(typedId)), typedSpan),
+				heldId: TypedExprId.NONE
+			};
 		if (TypeValues.descriptorKind(b.exprTypeAt(typedId)) == null)
 			throw new CompileError(new Diagnostic(DiagnosticCode.VALUE_CONVERSION,
 				"A type test expects a type as its second argument", typedSpan));

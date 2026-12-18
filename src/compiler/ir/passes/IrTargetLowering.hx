@@ -294,7 +294,8 @@ class IrTargetLowering extends IrFunctionPass {
 	/** The value class `type` holds (itself, or its `Null`), read through the fact; null for any other type. */
 	static function valueClassOf(type:IrType, reader:IrFactReader):Null<String>
 		return switch type {
-			case Obj(nameSym), Nullable(Obj(nameSym)): var name = nameSym.name(); reader.read(VALUE_CLASS, name) == 1 ? name : null;
+			case Obj(nameSym), Nullable(Obj(nameSym)): var name = nameSym.name();
+				reader.read(VALUE_CLASS, name) == 1 ? name : null;
 			default: null;
 		};
 

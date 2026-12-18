@@ -154,7 +154,8 @@ class IrNonNullFacts {
 	/** The class `body`'s first argument names, the one `isMethodReceiver` asks about; null for any other first argument. */
 	public static function receiverClass(body:IrBody):Null<String>
 		return body.argumentCount() == 0 ? null : switch body.valueType(body.argument(0)) {
-			case Obj(nameSym): var name = nameSym.name(); name;
+			case Obj(nameSym): var name = nameSym.name();
+				name;
 			default: null;
 		};
 

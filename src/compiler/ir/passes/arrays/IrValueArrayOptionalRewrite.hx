@@ -37,7 +37,8 @@ class IrValueArrayOptionalRewrite {
 	public static function rewriteBody(body:IrBody, element:IrType, components:IrValueArrayOptionalComponents,
 			uses:Array<Int>):Bool {
 		var name = switch element {
-			case Nullable(Obj(valueSym)): var value = valueSym.name(); value;
+			case Nullable(Obj(valueSym)): var value = valueSym.name();
+				value;
 			default: throw new InternalError("Expected a nullable struct element");
 		},
 			arrayType = body.typeId(Array(element)),

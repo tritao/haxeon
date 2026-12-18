@@ -6,7 +6,6 @@ import compiler.core.Source.SourceSpan;
 import compiler.types.Type.CompilerType;
 import compiler.types.TypedAst.TypedArgument;
 import compiler.types.TypedAst.TypedLocal;
-import compiler.types.TypedAst.TypedStatement;
 import compiler.types.TypedBody;
 import compiler.types.TypedBody.TypedBodyCapture;
 import compiler.types.TypedBody.TypedBodySwitchArm;
@@ -355,7 +354,8 @@ class LostStructChanges {
 								live = live.union(armReads(armTable[sc.armsStart + j]));
 						live = live.union(block(sc.stmtsStart, sc.stmtsCount, after));
 					}
-				live.union(body.stmtArg2At(id) != 0 ? block(body.poolAt(meta + 2), body.poolAt(meta + 3), after) : after);
+				live.union(body.stmtArg2At(id) != 0 ? block(body.poolAt(meta + 2), body.poolAt(meta + 3),
+					after) : after);
 			case SExpression:
 				var valId:TypedExprId = body.stmtArg0At(id);
 				switch body.exprKindAt(valId) {

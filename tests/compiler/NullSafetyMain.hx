@@ -107,7 +107,8 @@ class NullSafetyMain {
 		// Any module-level function, the entry's `main` too: it is named after its module (`pack.Mod.f`), as a member of a
 		// type of that name would be, whether the module declares one or not.
 		var helper = "function helper():Void { var s:String = null; }\n";
-		expectFindings("module-level function besides main checked by default", helper + "function main():Void helper();",
+		expectFindings("module-level function besides main checked by default",
+			helper + "function main():Void helper();",
 			["1:26 Cannot assign nullable value here."]);
 		expectFindings("module-level function beside its module's class checked by default",
 			helper + "class Main { static function main():Void helper(); }",

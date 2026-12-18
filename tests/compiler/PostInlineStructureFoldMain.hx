@@ -5,10 +5,10 @@ import compiler.ir.IrFunction;
 import compiler.ir.IrObjectTable;
 import compiler.ir.IrOpcode;
 import compiler.ir.IrPassScratch;
+import compiler.ir.IrVerifier;
+import compiler.ir.inspect.IrInterpreter;
 import compiler.ir.passes.cleanup.IrPostInlineCleanup;
 import compiler.ir.reuse.IrFactReader;
-import compiler.ir.inspect.IrInterpreter;
-import compiler.ir.IrVerifier;
 
 /**
  * Inlining a helper that takes a structure at a call passing a literal leaves the helper's accesses on the literal's record:
@@ -138,7 +138,10 @@ class PostInlineStructureFoldMain {
 		var second = literal(b, c, b.constInt(100));
 		b.jump(merge);
 		b.select(merge);
-		var point = b.phi(Structure(SymbolTable.intern("Point")), [{block: left.id, value: first}, {block: right.id, value: second}]);
+		var point = b.phi(Structure(SymbolTable.intern("Point")), [
+			{block: left.id, value: first},
+			{block: right.id, value: second}
+		]);
 		b.returnValue(b.add(get(b, point, "x", I32), get(b, point, "y", I32)));
 		var out = cleanup(b.finish("joined", I32, Ordinary));
 		for (opcode in [
@@ -217,7 +220,10 @@ class PostInlineStructureFoldMain {
 		var second = record(b, b.constInt(30), b.constInt(40));
 		b.jump(merge);
 		b.select(merge);
-		var records = b.phi(Obj(SymbolTable.intern("Point")), [{block: left.id, value: first}, {block: right.id, value: second}]);
+		var records = b.phi(Obj(SymbolTable.intern("Point")), [
+			{block: left.id, value: first},
+			{block: right.id, value: second}
+		]);
 		var point = structureOf(b, records);
 		b.returnValue(b.add(get(b, point, "x", I32), get(b, point, "y", I32)));
 		var out = cleanup(b.finish("converted", I32, Ordinary));
@@ -248,7 +254,10 @@ class PostInlineStructureFoldMain {
 		var second = literal(b, b.constInt(30), b.constInt(40));
 		b.jump(merge);
 		b.select(merge);
-		var point = b.phi(Structure(SymbolTable.intern("Point")), [{block: left.id, value: first}, {block: right.id, value: second}]);
+		var point = b.phi(Structure(SymbolTable.intern("Point")), [
+			{block: left.id, value: first},
+			{block: right.id, value: second}
+		]);
 		set(b, point, "x", b.constInt(5));
 		b.returnValue(b.add(get(b, point, "x", I32), get(b, point, "y", I32)));
 		var out = cleanup(b.finish("written", I32, Ordinary));
@@ -277,7 +286,10 @@ class PostInlineStructureFoldMain {
 		var none = b.constNull(Structure(SymbolTable.intern("Point")));
 		b.jump(merge);
 		b.select(merge);
-		var point = b.phi(Structure(SymbolTable.intern("Point")), [{block: left.id, value: made}, {block: right.id, value: none}]);
+		var point = b.phi(Structure(SymbolTable.intern("Point")), [
+			{block: left.id, value: made},
+			{block: right.id, value: none}
+		]);
 		b.returnValue(get(b, point, "x", I32));
 		var out = cleanup(b.finish("nullable", I32, Ordinary));
 		expect(IrRows.count(out, IrOpcode.StructureGet) == 1,
@@ -301,7 +313,10 @@ class PostInlineStructureFoldMain {
 		b.select(right);
 		b.jump(merge);
 		b.select(merge);
-		var point = b.phi(Structure(SymbolTable.intern("Point")), [{block: left.id, value: made}, {block: right.id, value: other}]);
+		var point = b.phi(Structure(SymbolTable.intern("Point")), [
+			{block: left.id, value: made},
+			{block: right.id, value: other}
+		]);
 		set(b, point, "y", b.constInt(3));
 		b.returnValue(get(b, point, "x", I32));
 		var out = cleanup(b.finish("mixed", I32, Ordinary));

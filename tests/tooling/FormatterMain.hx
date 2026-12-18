@@ -285,7 +285,7 @@ class FormatterMain {
 		if (syntaxCount == 0 || lexical[lexicalIndex].kind != TokenKind.Eof)
 			throw "lossless scanner changed syntax token sequence";
 		var formattedRoundTrip = Needed.present(Formatter.format(file.text, FormatConfigTools.make(2, true)),
-				"formatted round-trip"),
+			"formatted round-trip"),
 			reformattedLexical = new Lexer(new SourceFile("formatted.hx", formattedRoundTrip)).tokenize(),
 			originalLexical = new Lexer(file).tokenize();
 		lexicalIndex = 0;

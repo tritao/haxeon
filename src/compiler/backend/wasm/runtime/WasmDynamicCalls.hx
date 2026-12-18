@@ -227,7 +227,8 @@ class WasmDynamicCalls {
 				inlineEnums.set(declaration.inlineStorage, declaration.name);
 		function toDynamic(value:IrValue):IrValue
 			return switch value.type {
-				case EnumTag(nameSym): var name = nameSym.name(); b.call(IrEnumTagStorage.boxName(name), [value], Dyn);
+				case EnumTag(nameSym): var name = nameSym.name();
+					b.call(IrEnumTagStorage.boxName(name), [value], Dyn);
 				case Obj(storageSym): var storage = storageSym.name();
 					var enumName = inlineEnums.get(storage);
 					enumName != null ? b.call(IrInlineEnumEscapes.boxName(enumName), [value], Dyn) : b.toDyn(value);
@@ -235,10 +236,12 @@ class WasmDynamicCalls {
 			};
 		function fromDynamic(value:IrValue, target:IrType):IrValue
 			return switch target {
-				case EnumTag(nameSym): var name = nameSym.name(); b.call(IrEnumTagStorage.unboxName(name), [value], target);
+				case EnumTag(nameSym): var name = nameSym.name();
+					b.call(IrEnumTagStorage.unboxName(name), [value], target);
 				case Obj(storageSym): var storage = storageSym.name();
 					var enumName = inlineEnums.get(storage);
-					enumName != null ? b.call(IrInlineEnumEscapes.unboxName(enumName), [value], target) : b.safeCast(value, target);
+					enumName != null ? b.call(IrInlineEnumEscapes.unboxName(enumName), [value],
+						target) : b.safeCast(value, target);
 				default: b.safeCast(value, target);
 			};
 		switch type {

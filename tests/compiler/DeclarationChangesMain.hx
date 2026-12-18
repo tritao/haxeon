@@ -252,7 +252,8 @@ class DeclarationChangesMain {
 	/** An untaken build rolled back through `QueryDatabase` keeps `canonicalModules` and prints consistent. */
 	static function canonicalRollbackConsistency():Void {
 		var compiler = new Compiler("stdlib");
-		var useSource = "import Shapes; class Use { public static function size(value:Named):Int return value.name.length; }";
+		var useSource =
+			"import Shapes; class Use { public static function size(value:Named):Int return value.name.length; }";
 		var mainSource = "class Main { static function main():Int return Use.size({name: \"ab\"}); }";
 		compiler.update("Shapes.hx", "typedef Named = {name:String}; typedef Counted = {count:Int};");
 		compiler.update("Use.hx", useSource);

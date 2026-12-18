@@ -1,5 +1,4 @@
 import compiler.core.Symbol.SymbolTable;
-import compiler.ir.codec.IrBodyCodec;
 import compiler.ir.Ir;
 import compiler.ir.IrBodyBuilder;
 import compiler.ir.IrBuilder;
@@ -7,9 +6,10 @@ import compiler.ir.IrFunction;
 import compiler.ir.IrOpcode;
 import compiler.ir.IrPassScratch;
 import compiler.ir.IrPosition;
-import compiler.ir.passes.arrays.IrBoundsCheckElimination;
-import compiler.ir.inspect.IrInterpreter;
 import compiler.ir.IrVerifier;
+import compiler.ir.codec.IrBodyCodec;
+import compiler.ir.inspect.IrInterpreter;
+import compiler.ir.passes.arrays.IrBoundsCheckElimination;
 
 class IrBoundsCheckEliminationMain {
 	static function expect(condition:Bool, message:String):Void {

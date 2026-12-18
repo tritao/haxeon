@@ -523,7 +523,8 @@ class IrBodyLowering {
 	 */
 	static function provenReference(gen:IrGenerator, target:IrType):Bool
 		return switch target {
-			case Obj(nameSym): var name = nameSym.name(); !gen.facts.isValueClass(name);
+			case Obj(nameSym): var name = nameSym.name();
+				!gen.facts.isValueClass(name);
 			case Bytes, Virtual(_): true;
 			default: false;
 		};
@@ -535,7 +536,8 @@ class IrBodyLowering {
 	 */
 	static function isCheckableNonNullTarget(gen:IrGenerator, target:IrType):Bool
 		return switch target {
-			case Obj(nameSym): var name = nameSym.name(); !gen.facts.isValueClass(name);
+			case Obj(nameSym): var name = nameSym.name();
+				!gen.facts.isValueClass(name);
 			case Bytes, ManagedBytes, TypeRef, Array(_), Enum(_), Virtual(_), Structure(_), Iterator(_),
 				Function(_, _): true;
 			default: false;
@@ -679,7 +681,8 @@ class IrBodyLowering {
 						if (cellClass == null)
 							builder.store(local, loweredValue);
 						else
-							builder.fieldSet(builder.load(gen.scratch.cellLocal(local), Obj(SymbolTable.intern(cellClass))), "value",
+							builder.fieldSet(builder.load(gen.scratch.cellLocal(local),
+								Obj(SymbolTable.intern(cellClass))), "value",
 								loweredValue);
 				case SCapturedAssign:
 					var name = body.strings[sArg0];
@@ -687,7 +690,8 @@ class IrBodyLowering {
 						cellClass = gen.captureCell(name);
 					var loweredValue = lowerExpr(gen, body, sArg1, builder, localTypes);
 					if (!builder.isTerminated()) {
-						var cell = builder.fieldGet(builder.load(TypedLocal.RECEIVER, owner), name, Obj(SymbolTable.intern(cellClass)));
+						var cell = builder.fieldGet(builder.load(TypedLocal.RECEIVER, owner), name,
+							Obj(SymbolTable.intern(cellClass)));
 						builder.fieldSet(cell, "value", loweredValue);
 					}
 				case SFieldAssign:
@@ -758,7 +762,8 @@ class IrBodyLowering {
 						if (gen.scratch.valueConstructor == null)
 							builder.returnVoid();
 						else
-							builder.returnValue(builder.load(TypedLocal.RECEIVER, Obj(SymbolTable.intern(gen.scratch.valueConstructor))));
+							builder.returnValue(builder.load(TypedLocal.RECEIVER,
+								Obj(SymbolTable.intern(gen.scratch.valueConstructor))));
 					}
 				case SThrow:
 					var thrown = builder.toDyn(lowerExpr(gen, body, sArg0, builder, localTypes));
@@ -791,7 +796,8 @@ class IrBodyLowering {
 					var valueType = body.types[sArg1];
 					var delta = sArg2;
 					if (gen.scratch.cells.exists(local)) {
-						var cell = builder.load(gen.scratch.cellLocal(local), Obj(SymbolTable.intern(gen.scratch.cells.get(local) ?? ""))),
+						var cell = builder.load(gen.scratch.cellLocal(local),
+							Obj(SymbolTable.intern(gen.scratch.cells.get(local) ?? ""))),
 							value = builder.fieldGet(cell, "value", gen.lowerType(valueType)),
 							one = (switch valueType {
 								case TInt: true;
@@ -2671,7 +2677,8 @@ class IrBodyLowering {
 					var type = gen.localType(localTypes, local, "Missing typed local");
 					gen.abiBoundaryCast(builder, builder.load(local, type), gen.lowerType(exprType));
 				} else {
-					var cell = builder.load(gen.scratch.cellLocal(local), Obj(SymbolTable.intern(gen.scratch.cells.get(local) ?? "")));
+					var cell = builder.load(gen.scratch.cellLocal(local),
+						Obj(SymbolTable.intern(gen.scratch.cells.get(local) ?? "")));
 					var st = storageTypeOf(body, id);
 					gen.abiBoundaryCast(builder,
 						builder.fieldGet(cell, "value", gen.lowerType(st == null ? exprType : st)),
@@ -3218,7 +3225,8 @@ class IrBodyLowering {
 				var argsStart = meta < 0 ? 0 : body.poolAt(meta), argsCount = meta < 0 ? 0 : body.poolAt(meta + 1);
 				var resultType = gen.lowerType(exprType),
 					physicalName = switch resultType {
-						case Obj(nameSym): var name = nameSym.name(); name;
+						case Obj(nameSym): var name = nameSym.name();
+							name;
 						default: typeName;
 					};
 				if (gen.facts.isValueClass(physicalName)) {
@@ -3292,7 +3300,8 @@ class IrBodyLowering {
 							[builder.toDyn(builder.load(objectLocal, objectType))], Void);
 					var record = builder.load(objectLocal, objectType);
 					switch gen.lowerType(exprType) {
-						case Structure(nameSym) if (nameSym.name() == physicalName): var name = nameSym.name(); builder.toVirtual(record, Structure(SymbolTable.intern(name)));
+						case Structure(nameSym) if (nameSym.name() == physicalName): var name = nameSym.name();
+							builder.toVirtual(record, Structure(SymbolTable.intern(name)));
 						default: record;
 					}
 				}
@@ -3443,7 +3452,8 @@ class IrBodyLowering {
 				var receiverType = gen.requireLocalType(localTypes, TypedLocal.RECEIVER,
 					"A super call outside a method"),
 					physicalBase = switch receiverType {
-						case Obj(nameSym): var name = nameSym.name(); gen.facts.classBase(name);
+						case Obj(nameSym): var name = nameSym.name();
+							gen.facts.classBase(name);
 						default: owner;
 					};
 				builder.call(physicalBase + ".new",
@@ -3465,7 +3475,8 @@ class IrBodyLowering {
 					builder.store(local, gen.stepped(exprType, oldValue, one, delta, builder));
 					oldValue;
 				} else {
-					var cell = builder.load(gen.scratch.cellLocal(local), Obj(SymbolTable.intern(gen.scratch.cells.get(local) ?? ""))),
+					var cell = builder.load(gen.scratch.cellLocal(local),
+						Obj(SymbolTable.intern(gen.scratch.cells.get(local) ?? ""))),
 						oldValue = builder.fieldGet(cell, "value", gen.lowerType(exprType)),
 						one = gen.incrementOne(exprType, builder);
 					builder.fieldSet(cell, "value", gen.stepped(exprType, oldValue, one, delta, builder));

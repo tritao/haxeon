@@ -156,7 +156,8 @@ class IrTypedDispatch {
 							&& isContract(name.substr(0, separator)))
 							switch [body.valueType(body.operand(row, 0)), body.valueType(body.output(row))] {
 								case [Virtual(ownerSym), Function(arguments, result)]
-									if (isValue(result) || Lambda.exists(arguments, isValue)): var owner = ownerSym.name();
+									if (isValue(result)
+									|| Lambda.exists(arguments, isValue)): var owner = ownerSym.name();
 									changed = true;
 									if (edit)
 										body.setAux(row, IrSymbol.of(callName(owner, name.substr(separator + 1),
@@ -390,7 +391,8 @@ class IrTypedDispatch {
 		}
 		function isManagedReference(type:IrType):Bool {
 			return switch type {
-				case Obj(nameSym): var name = nameSym.name(); var object = byName.get(name);
+				case Obj(nameSym): var name = nameSym.name();
+					var object = byName.get(name);
 					object == null || !object.isValue;
 				case Nullable(I32 | I64 | F32 | F64 | Bool): true;
 				case Nullable(inner): isManagedReference(inner);
@@ -640,7 +642,8 @@ class IrTypedDispatch {
 			named:Map<String, Bool> = [];
 		function note(type:IrType):Void
 			switch type {
-				case Obj(nameSym): var name = nameSym.name(); named.set(name, true);
+				case Obj(nameSym): var name = nameSym.name();
+					named.set(name, true);
 				case Nullable(inner): note(inner);
 				default:
 			}
@@ -749,7 +752,8 @@ class IrTypedInterfaceCalls extends IrFunctionPass {
 	override public function transform(fn:IrFunction, summary:Int, reader:IrFactReader):IrFunction {
 		function isValue(type:IrType):Bool
 			return switch type {
-				case Obj(nameSym): var name = nameSym.name(); reader.read(VALUE, name) == 1;
+				case Obj(nameSym): var name = nameSym.name();
+					reader.read(VALUE, name) == 1;
 				default: false;
 			};
 		function isContract(name:String):Bool

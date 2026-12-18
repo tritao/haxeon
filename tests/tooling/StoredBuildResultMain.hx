@@ -1,12 +1,12 @@
 import build.execution.CompilerClient;
+import cli.dev.ReleasePackage;
+import cli.dev.StdlibStoreBuild;
 import compiler.driver.CompilerArguments;
 import compiler.driver.CompilerDriver;
 import compiler.driver.CompilerSession;
 import haxe.io.Path;
 import sys.FileSystem;
 import sys.io.File;
-import cli.dev.ReleasePackage;
-import cli.dev.StdlibStoreBuild;
 
 /**
  * A one-shot build with a query store keeps its result (`BuildResults`, ADR 0025 F3 d): the same build in a later process is
@@ -147,12 +147,22 @@ class StoredBuildResultMain {
 			]);
 			expect(parsedPrimaryOff.queryStore.match(Off) && parsedPrimaryOff.unitCache == null,
 				"CompilerArguments.parse accepts --build-cache=off and --unit-cache=off");
-			for (retired in ["--base-cache=" + root + "/b1", "--base-cache=off", "--query-store=" + root + "/c2",
-				"--query-store-read=" + root + "/c2", "--query-store-base=" + root + "/b2"]) {
+			for (retired in [
+				"--base-cache=" + root + "/b1",
+				"--base-cache=off",
+				"--query-store=" + root + "/c2",
+				"--query-store-read=" + root + "/c2",
+				"--query-store-base=" + root + "/b2"
+			]) {
 				var rejected = false;
 				try {
-					CompilerArguments.parse(["--target=hl", "--entry=Main", "--root=" + root, retired,
-						root + "/Main.hx"]);
+					CompilerArguments.parse([
+						"--target=hl",
+						"--entry=Main",
+						"--root=" + root,
+						retired,
+						root + "/Main.hx"
+					]);
 				} catch (_:compiler.core.UsageError) {
 					rejected = true;
 				}

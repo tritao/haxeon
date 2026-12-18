@@ -1,8 +1,8 @@
 package compiler.backend.wasm.runtime;
 
 import compiler.core.InternalError;
-import compiler.ir.IrBodyGraph;
 import compiler.ir.IrBody;
+import compiler.ir.IrBodyGraph;
 
 /**
  * A write of a wasm32 root frame: value `value`, or null when it is `WasmRootFrame.NONE`, into slot `slot`; or, when `slot`

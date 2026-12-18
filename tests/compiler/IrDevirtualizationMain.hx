@@ -450,14 +450,16 @@ class IrDevirtualizationMain {
 	 */
 	static function testExactPhiWebs():Void {
 		var b = new IrBuilder(), cond = b.argument("cond", Bool);
-		var merged = diamond(b, cond, Obj(SymbolTable.intern("Base")), b -> subOf(b, 10, Obj(SymbolTable.intern("Base"))), b -> subOf(b, 20, Obj(SymbolTable.intern("Base"))));
+		var merged = diamond(b, cond, Obj(SymbolTable.intern("Base")),
+			b -> subOf(b, 10, Obj(SymbolTable.intern("Base"))), b -> subOf(b, 20, Obj(SymbolTable.intern("Base"))));
 		b.returnValue(b.methodCall(merged, "poly", [], I32));
 		var classWeb = b.finish("classWeb", I32, Ordinary);
 
 		var entryName = IrInterfaceDispatch.entryName("IGet", "get");
 		b = new IrBuilder();
 		cond = b.argument("cond", Bool);
-		var views = diamond(b, cond, Virtual(SymbolTable.intern("IGet")), b -> subOf(b, 1, Virtual(SymbolTable.intern("IGet"))),
+		var views = diamond(b, cond, Virtual(SymbolTable.intern("IGet")),
+			b -> subOf(b, 1, Virtual(SymbolTable.intern("IGet"))),
 			b -> subOf(b, 2, Virtual(SymbolTable.intern("IGet"))));
 		b.returnValue(b.add(b.call(entryName, [views], I32), b.methodCall(views, "get", [], I32)));
 		var interfaceWeb = b.finish("interfaceWeb", I32, Ordinary);
@@ -484,24 +486,27 @@ class IrDevirtualizationMain {
 
 		b = new IrBuilder();
 		cond = b.argument("cond", Bool);
-		var twoClasses = diamond(b, cond, Obj(SymbolTable.intern("Base")), b -> subOf(b, 10, Obj(SymbolTable.intern("Base"))), b -> {
-			var base = b.newObject("Base");
-			b.fieldSet(base, "v", b.constInt(20));
-			base;
-		});
+		var twoClasses = diamond(b, cond, Obj(SymbolTable.intern("Base")),
+			b -> subOf(b, 10, Obj(SymbolTable.intern("Base"))), b -> {
+				var base = b.newObject("Base");
+				b.fieldSet(base, "v", b.constInt(20));
+				base;
+			});
 		b.returnValue(b.methodCall(twoClasses, "poly", [], I32));
 		var classesWeb = b.finish("twoClassesWeb", I32, Ordinary);
 
 		b = new IrBuilder();
 		cond = b.argument("cond", Bool);
 		var given = b.argument("given", Obj(SymbolTable.intern("Base")));
-		var withArgument = diamond(b, cond, Obj(SymbolTable.intern("Base")), b -> subOf(b, 10, Obj(SymbolTable.intern("Base"))), b -> given);
+		var withArgument = diamond(b, cond, Obj(SymbolTable.intern("Base")),
+			b -> subOf(b, 10, Obj(SymbolTable.intern("Base"))), b -> given);
 		b.returnValue(b.methodCall(withArgument, "poly", [], I32));
 		var argumentWeb = b.finish("argumentWeb", I32, Ordinary);
 
 		b = new IrBuilder();
 		cond = b.argument("cond", Bool);
-		var withNull = diamond(b, cond, Obj(SymbolTable.intern("Base")), b -> subOf(b, 10, Obj(SymbolTable.intern("Base"))), b -> b.constNull(Obj(SymbolTable.intern("Base"))));
+		var withNull = diamond(b, cond, Obj(SymbolTable.intern("Base")),
+			b -> subOf(b, 10, Obj(SymbolTable.intern("Base"))), b -> b.constNull(Obj(SymbolTable.intern("Base"))));
 		b.returnValue(b.methodCall(withNull, "poly", [], I32));
 		var nullWeb = b.finish("nullWeb", I32, Ordinary);
 
@@ -549,7 +554,8 @@ class IrDevirtualizationMain {
 	 */
 	static function testExactPhiWebInlinesAndScalarizes():Void {
 		var b = new IrBuilder(), cond = b.argument("cond", Bool);
-		var merged = diamond(b, cond, Obj(SymbolTable.intern("Base")), b -> subOf(b, 10, Obj(SymbolTable.intern("Base"))), b -> subOf(b, 30, Obj(SymbolTable.intern("Base"))));
+		var merged = diamond(b, cond, Obj(SymbolTable.intern("Base")),
+			b -> subOf(b, 10, Obj(SymbolTable.intern("Base"))), b -> subOf(b, 30, Obj(SymbolTable.intern("Base"))));
 		b.returnValue(b.methodCall(merged, "get", [], I32));
 		var program = makeProgram([b.finish("main", I32, Ordinary)]);
 		IrDevirtualization.runProgram(program);

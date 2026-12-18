@@ -1,14 +1,14 @@
-import compiler.core.Symbol.SymbolTable;
 import compiler.backend.hl.incremental.HlSymbolTable;
+import compiler.core.Symbol.SymbolTable;
 import compiler.ffi.clang.CHeaderEmitter;
-import compiler.ir.codec.CanonicalIrCodec;
-import compiler.ir.codec.IrBodyCodec;
-import compiler.ir.codec.IrTypeCodec;
 import compiler.ir.Ir.IrProgram;
 import compiler.ir.Ir.IrType;
 import compiler.ir.Ir.IrValue;
 import compiler.ir.IrBuilder;
 import compiler.ir.IrFunction;
+import compiler.ir.codec.CanonicalIrCodec;
+import compiler.ir.codec.IrBodyCodec;
+import compiler.ir.codec.IrTypeCodec;
 import haxe.io.BytesOutput;
 
 class ManagedBytesMain {

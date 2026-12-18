@@ -11,8 +11,6 @@ import compiler.syntax.Ast.AstAbstract;
 import compiler.syntax.Ast.AstFunction;
 import compiler.types.Type.CompilerType;
 import compiler.types.analysis.Scope;
-import compiler.types.TypedAst.TypedExpression;
-import compiler.types.TypedAst.TypedExpressionKind;
 import compiler.types.TypedBody.TypedExprId;
 import compiler.types.TypeRelations;
 import compiler.types.DeclarationIndex;
@@ -217,7 +215,8 @@ class AbstractCalls {
 			fail(DiagnosticCode.CALL_FORM, 'rawValue is a property: read it as `value.rawValue`', span);
 		if (rawDeclaration != null && !declaresMethod(rawDeclaration, name, false)) {
 			if (FlagsGenerator.conforms(session, rawDeclaration) && FlagsGenerator.isMember(name, false)) {
-				var info = FlagsGenerator.signature(abstractName, name, FlagsGenerator.storage(bodyTyper, rawDeclaration)),
+				var info = FlagsGenerator.signature(abstractName, name,
+					FlagsGenerator.storage(bodyTyper, rawDeclaration)),
 					typed = calls.callArguments.typeCallArgumentsId(arguments, info.arguments.slice(1), scope, name,
 						span);
 				var mark = b.markExprs();

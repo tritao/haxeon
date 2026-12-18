@@ -419,7 +419,10 @@ class StaticExtensionTable {
 					var resolvedKind:StaticExtensionOwnerKind = kind;
 					var name = ModuleCanonicalizer.typePath(module.name, ast.packageName, declaration.name,
 						declaration.isPrivate ? AstVisibility.Private : AstVisibility.Public);
-					owners.unshift({owner: {name: name, kind: resolvedKind}, key: ownerKey(name, declaration.statics, ast)});
+					owners.unshift({
+						owner: {name: name, kind: resolvedKind},
+						key: ownerKey(name, declaration.statics, ast)
+					});
 				}
 			}
 		if (subType != null && owners.length == 0 && !declares(ast, subType))

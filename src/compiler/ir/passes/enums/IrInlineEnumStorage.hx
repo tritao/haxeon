@@ -1,12 +1,12 @@
 package compiler.ir.passes.enums;
 
-import compiler.core.Symbol.SymbolTable;
 import compiler.core.InternalError;
+import compiler.core.Symbol.SymbolTable;
 import compiler.ir.Ir;
 import compiler.ir.IrObjectTable;
 import compiler.ir.IrTypeTools;
-import compiler.ir.passes.values.IrValueLaneReference;
 import compiler.ir.IrVerifier;
+import compiler.ir.passes.values.IrValueLaneReference;
 
 /** The logical enum remains public; only typed storage uses its private value record. */
 class IrInlineEnumStorage {

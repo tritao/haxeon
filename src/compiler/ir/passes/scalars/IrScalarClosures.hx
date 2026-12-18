@@ -1,7 +1,7 @@
 package compiler.ir.passes.scalars;
 
-import compiler.core.Symbol.SymbolTable;
 import compiler.core.Maps;
+import compiler.core.Symbol.SymbolTable;
 import compiler.ir.IrBody;
 import compiler.ir.IrBodyBuilder;
 import compiler.ir.IrBuilder;
@@ -659,7 +659,8 @@ class IrScalarClosures extends compiler.ir.pipeline.IrFunctionPass {
 
 	function inlineEnum(type:IrType, reader:compiler.ir.reuse.IrFactReader):Null<String>
 		return switch type {
-			case Obj(nameSym): var name = nameSym.name(); reader.read(INLINE_ENUM, name) == 0 ? null : inlineEnumMap().get(name);
+			case Obj(nameSym): var name = nameSym.name();
+				reader.read(INLINE_ENUM, name) == 0 ? null : inlineEnumMap().get(name);
 			default: null;
 		};
 
@@ -1069,7 +1070,8 @@ class IrScalarClosures extends compiler.ir.pipeline.IrFunctionPass {
 				unwrap = make.createBlock();
 			make.branch(make.equal(found, make.constNull(Dyn)), allocate, unwrap);
 			make.select(unwrap);
-			make.returnValue(make.fieldGet(make.safeCast(found, Obj(SymbolTable.intern(restoredEnvironment))), "closure",
+			make.returnValue(make.fieldGet(make.safeCast(found, Obj(SymbolTable.intern(restoredEnvironment))),
+				"closure",
 				erasedType(type)));
 			make.select(allocate);
 			var captured = make.newObject(environment);
@@ -1207,7 +1209,8 @@ class IrScalarClosures extends compiler.ir.pipeline.IrFunctionPass {
 				unwrap = make.createBlock();
 			make.branch(make.equal(found, make.constNull(Dyn)), allocate, unwrap);
 			make.select(unwrap);
-			make.returnValue(make.fieldGet(make.safeCast(found, Obj(SymbolTable.intern(erasedEnvironment))), "closure", physical));
+			make.returnValue(make.fieldGet(make.safeCast(found, Obj(SymbolTable.intern(erasedEnvironment))), "closure",
+				physical));
 			make.select(allocate);
 			var decoded = make.safeCast(boxed, erasedType(type)),
 				captured = make.newObject(environment);
@@ -1234,7 +1237,8 @@ class IrScalarClosures extends compiler.ir.pipeline.IrFunctionPass {
 				continue;
 			}
 			var name = switch argument {
-				case Obj(valueSym): var value = valueSym.name(); value;
+				case Obj(valueSym): var value = valueSym.name();
+					value;
 				default: throw new InternalError("Invalid scalar closure argument");
 			}, record = call.valueInit(name);
 			for (slot in slots(argument)) {
@@ -1319,7 +1323,8 @@ class IrScalarClosures extends compiler.ir.pipeline.IrFunctionPass {
 
 	function fieldOf(type:IrType, name:String):IrObjectField {
 		var objectName = switch type {
-			case Obj(valueSym): var value = valueSym.name(); value;
+			case Obj(valueSym): var value = valueSym.name();
+				value;
 			default: throw new InternalError("Invalid scalar closure field owner");
 		}, object = objectsMap().get(objectName);
 		if (object != null)

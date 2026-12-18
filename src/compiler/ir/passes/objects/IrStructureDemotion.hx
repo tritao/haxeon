@@ -1,7 +1,7 @@
 package compiler.ir.passes.objects;
 
-import compiler.core.Symbol.SymbolTable;
 import compiler.core.InternalError;
+import compiler.core.Symbol.SymbolTable;
 import compiler.ir.Ir;
 import compiler.ir.IrBody;
 import compiler.ir.IrBuilder;
@@ -82,7 +82,8 @@ class IrStructureDemotion {
 	/** The shape of the structure the access at `row` of `body` reads or writes a field of. */
 	public static function shape(body:IrBody, row:Int):String
 		return switch body.valueType(body.operand(row, 0)) {
-			case Structure(nameSym): var name = nameSym.name(); name;
+			case Structure(nameSym): var name = nameSym.name();
+				name;
 			default: throw new InternalError("A structure access on a value that is not a structure");
 		};
 

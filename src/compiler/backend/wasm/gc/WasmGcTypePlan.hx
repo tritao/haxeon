@@ -255,7 +255,8 @@ class WasmGcTypePlan {
 			if (object == null) throw new InternalError('Missing Wasm GC record "$name"');
 			for (field in object.fields) if (field.nativeLayout != null && field.nativeLayout.inlineRecord)
 				switch IrTypeTools.valueType(field.type) {
-				case Obj(childSym): var child = childSym.name(); pending.push(child);
+				case Obj(childSym): var child = childSym.name();
+					pending.push(child);
 				default: throw new InternalError('Invalid inline record ${field.name}');
 			}
 		}
@@ -443,15 +444,18 @@ class WasmGcTypePlan {
 			case F32: F32;
 			case F64: F64;
 			case TypeRef: I32;
-			case Obj(nameSym): var name = nameSym.name(); Ref(nullableType(objectType(name)));
-			case Enum(nameSym): var name = nameSym.name(); Ref(nullableType(enumType(name)));
+			case Obj(nameSym): var name = nameSym.name();
+				Ref(nullableType(objectType(name)));
+			case Enum(nameSym): var name = nameSym.name();
+				Ref(nullableType(enumType(name)));
 			case Array(element): Ref(nullableType(arrayType(element)));
 			case Iterator(element): Ref(nullableType(iteratorType(element)));
 			case Function(_, _): Ref(nullableType(closureTypeIndex));
 			case Bytes: Ref(nullableType(bytesTypeIndex));
 			case ManagedBytes: Ref(nullableType(managedBytesTypeIndex));
 			// Native pointer values wrap a raw host pointer with explicit ownership state.
-			case Abstract(sym) if (sym == compiler.ir.IrTypeTools.NATIVE_POINTER): Ref(nullableType(nativePointerTypeIndex));
+			case Abstract(sym) if (sym == compiler.ir.IrTypeTools.NATIVE_POINTER)
+				: Ref(nullableType(nativePointerTypeIndex));
 			// Abstracts and virtual interfaces retain Haxe's existing dispatch metadata and begin as opaque anyrefs; an interface or
 			// structure value is its object, held as any value is.
 			case Dyn, SharedRef, Nullable(_), Abstract(_), Virtual(_), Structure(_): Ref({nullable: true, heap: Any});
@@ -541,11 +545,16 @@ class WasmGcTypePlan {
 			case Dyn, SharedRef, Nullable(_), Structure(_): "D";
 			case TypeRef: "T";
 			case Array(element): "A" + segment(typeKey(element));
-			case Enum(nameSym): var name = nameSym.name(); "E" + segment(name);
-			case EnumTag(nameSym): var name = nameSym.name(); "e" + segment(name);
-			case Obj(nameSym): var name = nameSym.name(); "O" + segment(name);
-			case Abstract(nameSym): var name = nameSym.name(); "H" + segment(name);
-			case Virtual(nameSym): var name = nameSym.name(); "V" + segment(name);
+			case Enum(nameSym): var name = nameSym.name();
+				"E" + segment(name);
+			case EnumTag(nameSym): var name = nameSym.name();
+				"e" + segment(name);
+			case Obj(nameSym): var name = nameSym.name();
+				"O" + segment(name);
+			case Abstract(nameSym): var name = nameSym.name();
+				"H" + segment(name);
+			case Virtual(nameSym): var name = nameSym.name();
+				"V" + segment(name);
 			case Iterator(element): "R" + segment(typeKey(element));
 			case Function(arguments, result):
 				"F"

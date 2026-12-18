@@ -14,7 +14,11 @@ class IrTypeIdentityMain {
 			{type: Iterator(EnumTag(SymbolTable.intern("pkg.Color"))), text: "Iterator(EnumTag(pkg.Color))"},
 			{type: Function([], Void), text: "Function([],Void)"},
 			{
-				type: Function([I32, Obj(SymbolTable.intern("pkg.Name")), Function([Dyn, Virtual(SymbolTable.intern("pkg.Shape"))], Abstract(SymbolTable.intern("hl_x")))],
+				type: Function([
+					I32,
+					Obj(SymbolTable.intern("pkg.Name")),
+					Function([Dyn, Virtual(SymbolTable.intern("pkg.Shape"))], Abstract(SymbolTable.intern("hl_x")))
+				],
 					Nullable(Function([F32], Bytes))),
 				text: "Function([I32,Obj(pkg.Name),Function([Dyn,Virtual(pkg.Shape)],Abstract(hl_x))],Nullable(Function([F32],Bytes)))"
 			},
@@ -48,7 +52,8 @@ class IrTypeIdentityMain {
 			if (types.exists(type) || copy.get(type) != index)
 				throw 'type map lost its structural key for pkg.Type$index';
 		}
-		if (copy.get(Array(Enum(SymbolTable.intern("pkg.Type0")))) != 32 || copy.get(Array(Obj(SymbolTable.intern("pkg.Type0")))) != 33)
+		if (copy.get(Array(Enum(SymbolTable.intern("pkg.Type0")))) != 32
+			|| copy.get(Array(Obj(SymbolTable.intern("pkg.Type0")))) != 33)
 			throw "type map confused different kinds with the same name";
 	}
 }

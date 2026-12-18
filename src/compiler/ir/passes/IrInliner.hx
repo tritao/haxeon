@@ -2380,7 +2380,8 @@ class IrInliner extends IrFactSource implements compiler.ir.passes.cleanup.IrCop
 	/** `SymbolId` + `IrSymbol` variant of `resolveMethod` (zero string hashing when not recording object reads). */
 	function resolveMethodById(receiver:IrType, receiverId:SymbolId, methodSym:IrSymbol):Null<String> {
 		var typeName = switch receiver {
-			case Obj(nameSym): var name = nameSym.name(); name;
+			case Obj(nameSym): var name = nameSym.name();
+				name;
 			default: return null;
 		};
 		final resolved = methodResolution();
@@ -2407,7 +2408,8 @@ class IrInliner extends IrFactSource implements compiler.ir.passes.cleanup.IrCop
 	 */
 	public function resolveMethod(receiver:IrType, method:String):Null<String> {
 		var typeName = switch receiver {
-			case Obj(nameSym): var name = nameSym.name(); name;
+			case Obj(nameSym): var name = nameSym.name();
+				name;
 			default: return null;
 		};
 		// The answer comes from the shared table; what the walk used to read is recorded for the memo's dependencies: the class
@@ -2782,7 +2784,8 @@ class IrInliner extends IrFactSource implements compiler.ir.passes.cleanup.IrCop
 		if (body.opcode(call) != IrOpcode.MethodCall)
 			return false;
 		return switch body.valueType(body.operand(call, 0)) {
-			case Obj(nameSym): var name = nameSym.name(); var object = objectTable.get(name);
+			case Obj(nameSym): var name = nameSym.name();
+				var object = objectTable.get(name);
 				object == null || !object.isValue;
 			default: true;
 		};
@@ -2900,7 +2903,8 @@ class IrInliner extends IrFactSource implements compiler.ir.passes.cleanup.IrCop
 
 	function resolveMethodReadOnly(resolved:IrMethodResolution, receiver:IrType, method:String):Null<String> {
 		var typeName = switch receiver {
-			case Obj(nameSym): var name = nameSym.name(); name;
+			case Obj(nameSym): var name = nameSym.name();
+				name;
 			default: return null;
 		};
 		return resolved.subtreeSizeReadOnly(typeName) > MaxSubclassWalk
@@ -3419,7 +3423,8 @@ class IrInliner extends IrFactSource implements compiler.ir.passes.cleanup.IrCop
 	function resolveMethodMemoWaveById(resolved:IrMethodResolution, workerTable:IrObjectTable, receiver:IrType,
 			receiverId:SymbolId, methodSym:IrSymbol):Null<String> {
 		var typeName = switch receiver {
-			case Obj(nameSym): var name = nameSym.name(); name;
+			case Obj(nameSym): var name = nameSym.name();
+				name;
 			default: return null;
 		};
 		var consulted = workerTable.consulted;
@@ -3664,7 +3669,8 @@ private class IrMemoWaveCopyElisionCallees implements IrCopyElisionCallees {
 
 	public function resolveMethod(receiver:IrType, method:String):Null<String> {
 		var typeName = switch receiver {
-			case Obj(nameSym): var name = nameSym.name(); name;
+			case Obj(nameSym): var name = nameSym.name();
+				name;
 			default: return null;
 		};
 		var consulted = workerTable.consulted;
@@ -3744,7 +3750,8 @@ private class IrWaveCopyElisionCallees implements IrCopyElisionCallees {
 
 	public function resolveMethod(receiver:IrType, method:String):Null<String> {
 		var typeName = switch receiver {
-			case Obj(nameSym): var name = nameSym.name(); name;
+			case Obj(nameSym): var name = nameSym.name();
+				name;
 			default: return null;
 		};
 		return resolved.subtreeSizeReadOnly(typeName) > maxWalk

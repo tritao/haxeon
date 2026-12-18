@@ -1,7 +1,7 @@
 package compiler.ir.passes.values;
 
-import compiler.core.Symbol.SymbolTable;
 import compiler.core.InternalError;
+import compiler.core.Symbol.SymbolTable;
 import compiler.ir.Ir.IrObject;
 import compiler.ir.Ir.IrObjectFieldNativeLayout;
 import compiler.ir.Ir.IrType;

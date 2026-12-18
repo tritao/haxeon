@@ -473,7 +473,8 @@ class IrNestedScalarReplacement {
 
 	static function valueName(type:IrType, objects:IrObjectTable):Null<String>
 		return switch type {
-			case Obj(nameSym): var name = nameSym.name(); var object = objects.get(name);
+			case Obj(nameSym): var name = nameSym.name();
+				var object = objects.get(name);
 				object != null && object.isValue ? name : null;
 			default: null;
 		};

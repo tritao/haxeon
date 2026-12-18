@@ -17,9 +17,6 @@ import compiler.syntax.Ast.AstSwitchExpressionCase;
 import compiler.types.Type.CompilerType;
 import compiler.types.Type.NominalKind;
 import compiler.types.analysis.Scope;
-import compiler.types.TypedAst.TypedExpression;
-import compiler.types.TypedAst.TypedExpressionKind;
-import compiler.types.TypedBody.TypedBodyBuilder;
 import compiler.types.TypedBody.TypedExprId;
 import compiler.types.TypeRelations;
 import compiler.semantic.SemanticSignature;
@@ -83,7 +80,8 @@ class EnumCalls {
 		];
 		patterns.push(compiler.syntax.Parser.expressionSpan(pattern));
 		try {
-			var typedId = bodyTyper.typeExpressionId(BlockExpression([TemporaryDeclaration(matched, null, object, span)],
+			var typedId =
+				bodyTyper.typeExpressionId(BlockExpression([TemporaryDeclaration(matched, null, object, span)],
 				SwitchExpression(TemporaryVariable(matched, span), cases, BoolLiteral(false, span), span), span),
 				scope);
 			patterns.pop();
@@ -111,7 +109,7 @@ class EnumCalls {
 			typed:Array<TypedExprId> = [
 				for (index in 0...others.length)
 					bodyTyper.coerceId(bodyTyper.typeArgumentId(others, index, scope, valueType), valueType,
-						'$name value', DiagnosticCode.ASSIGNMENT_OR_BINDING)
+					'$name value', DiagnosticCode.ASSIGNMENT_OR_BINDING)
 			];
 		// On a type parameter's value (`T:EnumValue`), which enum it reads is the representation's: the elaboration pass chooses.
 		if (TypeRepresentation.mentionsTypeParameter(valueType)) {

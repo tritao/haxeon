@@ -1,12 +1,12 @@
 package compiler.ir.inspect;
 
-import compiler.ir.analysis.IrArgEscapeSummary;
 import compiler.ir.Ir.IrProgram;
 import compiler.ir.IrBody;
 import compiler.ir.IrFunction;
 import compiler.ir.IrOpcode;
-import compiler.ir.IrValueId;
 import compiler.ir.IrReceiverCheck;
+import compiler.ir.IrValueId;
+import compiler.ir.analysis.IrArgEscapeSummary;
 
 private enum GraphUse {
 	Local(crossesBlock:Bool);
@@ -87,7 +87,8 @@ class IrGraphLifetime {
 					var def = body.definingRow(value);
 					if (recursive(def))
 						linked = true;
-					else if (def < 0 || body.opcode(def) != IrOpcode.NewObject && body.opcode(def) != IrOpcode.ConstNull)
+					else if (def < 0 || body.opcode(def) != IrOpcode.NewObject
+						&& body.opcode(def) != IrOpcode.ConstNull)
 						return false;
 				default:
 					for (i in 0...body.operandCount(row))
@@ -241,7 +242,8 @@ class IrGraphLifetime {
 						if (cursor == 1 && block != null && b != block)
 							crossesBlock = true;
 						switch op {
-							case IrOpcode.Return if (block == null && cursor == 1 && origin(body, body.operand(row, i)) == root):
+							case IrOpcode.Return if (block == null && cursor == 1
+								&& origin(body, body.operand(row, i)) == root):
 							case IrOpcode.Phi:
 							case IrOpcode.ToDyn, IrOpcode.SafeCast if (!scalar(body, body.output(row))):
 							case IrOpcode.FieldGet, IrOpcode.ArrayGet, IrOpcode.ArraySize if (i == 0):
@@ -256,7 +258,7 @@ class IrGraphLifetime {
 								var source = body.definingRow(value);
 								if (!scalar(body, value) && !(source >= 0 && body.opcode(source) == IrOpcode.ConstNull)
 									&& !(origin(body, body.operand(row, 0)) == item.value && source >= 0
-										&& body.opcode(source) == IrOpcode.NewObject))
+									&& body.opcode(source) == IrOpcode.NewObject))
 									return Blocked("reference store in " + item.fn.name);
 							case IrOpcode.Call:
 								var sym = body.symbol(row), name = sym.name, callee = functions.findSymbol(sym);

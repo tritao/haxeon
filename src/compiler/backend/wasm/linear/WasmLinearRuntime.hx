@@ -273,7 +273,8 @@ class WasmLinearRuntime {
 					|| !compiler.ir.IrVerifier.sameType(native.arguments[0], Dyn)
 					|| !compiler.ir.IrVerifier.sameType(native.result, Bool))
 					throw new InternalError("Invalid Wasm32 enum kind query signature");
-				var ids = [for (declaration in program.enums) module.runtimeTypeId(Enum(SymbolTable.intern(declaration.name)))];
+				var ids = [for (declaration in program.enums)
+					module.runtimeTypeId(Enum(SymbolTable.intern(declaration.name)))];
 				ids.sort((left, right) -> left < right ? -1 : left > right ? 1 : 0);
 				var body:Array<WasmInstruction> = ids.length == 0 ? [] : [
 					LocalGet(0),
@@ -1864,7 +1865,8 @@ class WasmLinearRuntime {
 								builder.if_(builder -> {
 									builder.localGet(value);
 									builder.emit(I32Load(0));
-									builder.i32Const(module.runtimeTypeId(Abstract(compiler.ir.IrTypeTools.REALTIME_ITERATOR)));
+									builder.i32Const(module.runtimeTypeId(Abstract(compiler.ir.IrTypeTools
+										.REALTIME_ITERATOR)));
 									builder.emit(I32Eq);
 									builder.localGet(value);
 									builder.emit(I32Load(WasmLayout.ITERATOR_TYPE_OFFSET));
@@ -3856,7 +3858,8 @@ class WasmLinearRuntime {
 						}, builder -> {
 							// The other boxes with an i32 payload are equal when it is.
 							idIn(builder, builder -> builder.localGet(leftType), [
-								for (type in ([RawPtr, TypeRef, Abstract(compiler.ir.IrTypeTools.NATIVE_CALLBACK), Bool]:Array<IrType>))
+								for (type in ([RawPtr, TypeRef, Abstract(compiler.ir.IrTypeTools.NATIVE_CALLBACK),
+									Bool]:Array<IrType>))
 									module.runtimeTypeId(type)
 							]);
 							builder.ifElse(builder -> {

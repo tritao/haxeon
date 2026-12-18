@@ -802,7 +802,8 @@ class IrFreshArgumentClones extends IrFunctionPass {
 		}
 		// A callee whose parameter has the parameter's own class read only fields the class has.
 		var className = slots.isEnum || taken.typeId == slots.typeId ? null : switch IrTypeIds.type(slots.typeId) {
-			case Obj(nameSym): var name = nameSym.name(); name;
+			case Obj(nameSym): var name = nameSym.name();
+				name;
 			default: return false;
 		}
 		for (slot in 0...taken.keys.length) {

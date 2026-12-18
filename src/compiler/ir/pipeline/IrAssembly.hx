@@ -1,7 +1,5 @@
 package compiler.ir.pipeline;
 
-import compiler.ir.analysis.IrTypeAwareWalk.IrWalkResult;
-import compiler.ir.gen.IrGenerator;
 import compiler.ir.Ir.IrCNative;
 import compiler.ir.Ir.IrEnum;
 import compiler.ir.Ir.IrInterface;
@@ -10,6 +8,8 @@ import compiler.ir.Ir.IrObject;
 import compiler.ir.Ir.IrProgram;
 import compiler.ir.Ir.IrStaticField;
 import compiler.ir.IrFunction;
+import compiler.ir.analysis.IrTypeAwareWalk.IrWalkResult;
+import compiler.ir.gen.IrGenerator;
 
 /**
  * The program `IrProgramAssembler.assemble` builds while the stages of `IrPipeline.assembly` run: the functions and the tables, and

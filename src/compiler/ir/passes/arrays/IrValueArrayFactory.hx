@@ -1,12 +1,12 @@
 package compiler.ir.passes.arrays;
 
-import compiler.core.Symbol.SymbolTable;
 import compiler.core.Provides.ProviderOperation;
-import compiler.ir.codec.IrTypeCodec;
+import compiler.core.Symbol.SymbolTable;
 import compiler.ir.Ir;
 import compiler.ir.IrBuilder;
 import compiler.ir.IrFunction;
 import compiler.ir.IrObjectTable;
+import compiler.ir.codec.IrTypeCodec;
 import compiler.ir.passes.values.IrValueLaneLayout.IrValueLaneTarget;
 
 /** Per-element constructors for inline arrays and checked dynamic-array conversions. */
@@ -200,7 +200,8 @@ class IrValueArrayFactory {
 	function layoutArguments(builder:IrBuilder):Array<IrValue> {
 		var base = switch element {
 			case Nullable(inner): inner;
-			case EnumTag(nameSym): var name = nameSym.name(); Enum(SymbolTable.intern(name));
+			case EnumTag(nameSym): var name = nameSym.name();
+				Enum(SymbolTable.intern(name));
 			default: element;
 		}, shape = layout.lanes;
 		return [

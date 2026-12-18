@@ -1,11 +1,11 @@
 package compiler.backend.wasm.incremental;
 
 import compiler.backend.Backend.BackendOptions;
+import compiler.ir.Ir.IrProgram;
+import compiler.ir.IrFunction;
 import compiler.ir.codec.CanonicalIrCodec;
 import compiler.ir.codec.IrFunctionStateEquality;
 import compiler.ir.codec.IrFunctionTable;
-import compiler.ir.Ir.IrProgram;
-import compiler.ir.IrFunction;
 import compiler.query.QueryStore.QueryStoreReader;
 import compiler.query.QueryStore.QueryStoreWriter;
 import compiler.query.StoredBackendUnits;

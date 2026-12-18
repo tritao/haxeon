@@ -88,7 +88,8 @@ class EnumTextGenerator {
 		}
 		var names = [for (name in generated.keys()) name];
 		names.sort(Reflect.compare);
-		return [for (name in names) generated.get(name) ?? throw new InternalError('Missing generated enum text helper "$name"')];
+		return [for (name in names) generated.get(name)
+			?? throw new InternalError('Missing generated enum text helper "$name"')];
 	}
 
 	static function textFunction(session:TypingSession, name:String, req:EqualityRequest,
@@ -108,7 +109,7 @@ class EnumTextGenerator {
 			var fieldType = b.exprTypeAt(fieldId);
 			return prints(session, fieldType)
 				? b.emitCall1(session.helperNames.named(PREFIX, request(session, fieldType, span)), fieldId, TString,
-					span)
+				span)
 				: b.emitCall1("__std_string", b.emitToDynamicId(fieldId, span), TString, span);
 		}
 		switch type {

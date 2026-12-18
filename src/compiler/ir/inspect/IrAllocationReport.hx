@@ -263,7 +263,8 @@ private class Walker {
 							var type = body.valueType(body.operand(row, 0));
 							switch type {
 								case I32, I64, F32, F64, Bool:
-									found(row, IrAllocationReport.Alloc, "boxes " + compiler.ir.IrTypeIdentity.text(type));
+									found(row, IrAllocationReport.Alloc,
+										"boxes " + compiler.ir.IrTypeIdentity.text(type));
 								default:
 							}
 						case IrOpcode.InstanceClosure:

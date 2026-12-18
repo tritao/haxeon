@@ -130,7 +130,8 @@ class RuntimeType {
 	 * layout cannot keep each other's obsolete aliases alive after an edit. Other keys may use ObjectMap,
 	 * which needs the original value type until the typer's choice of owner is known.
 	 */
-	public static function mapOwnerKey(key:CompilerType, value:CompilerType, isValueClass:CompilerType->Bool):CompilerType
+	public static function mapOwnerKey(key:CompilerType, value:CompilerType,
+			isValueClass:CompilerType->Bool):CompilerType
 		return TMap(key, isBuiltinMapKey(key) ? mapStoredValue(value, isValueClass) : value);
 
 	public static function arrayName(element:CompilerType):Null<String>

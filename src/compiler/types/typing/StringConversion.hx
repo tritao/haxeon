@@ -8,7 +8,6 @@ import compiler.syntax.Ast.TemporaryLocal;
 import compiler.types.InlineConstantEvaluator;
 import compiler.types.Type.CompilerType;
 import compiler.types.Type.NominalKind;
-import compiler.types.TypedAst.TypedExpression;
 import compiler.types.TypedBody.TypedBodyBuilder;
 import compiler.types.TypedBody.TypedExprId;
 import compiler.types.TypedBody.TypedExprKind;
@@ -130,7 +129,8 @@ class StringConversion {
 		return b.emitBlockExpr(wStart, 1, cond, TString, span);
 	}
 
-	public static function convertValueId(session:TypingSession, valueId:TypedExprId, bodyTyper:BodyTyping):TypedExprId {
+	public static function convertValueId(session:TypingSession, valueId:TypedExprId,
+			bodyTyper:BodyTyping):TypedExprId {
 		var b = bodyTyper.activeBuilder;
 		var vt = b.exprTypeAt(valueId);
 		var span = b.exprSpanAt(valueId);

@@ -201,7 +201,8 @@ class IrOptionalFieldPlaces extends IrFunctionPass {
 			};
 		}
 		var owner = switch body.valueType(body.operand(row, 0)) {
-			case Obj(declaringSym): var declaring = declaringSym.name(); declaring;
+			case Obj(declaringSym): var declaring = declaringSym.name();
+				declaring;
 			default: throw new InternalError('The owner of the optional field place "$name" is no class');
 		};
 		return switch op {
@@ -227,7 +228,8 @@ class IrOptionalFieldPlaces extends IrFunctionPass {
 		var type = fieldType(owner, field);
 		for (part in path)
 			type = switch type {
-				case Obj(nameSym), Nullable(Obj(nameSym)): var name = nameSym.name(); fieldType(name, part);
+				case Obj(nameSym), Nullable(Obj(nameSym)): var name = nameSym.name();
+					fieldType(name, part);
 				default: throw new InternalError('Invalid optional field place path at "$part"');
 			};
 		return type;

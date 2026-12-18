@@ -1,10 +1,10 @@
 import compiler.Frontend;
 import compiler.ir.Ir;
+import compiler.ir.IrVerifier;
+import compiler.ir.inspect.IrInterpreter;
 import compiler.ir.passes.nullability.IrNullableScalarFlow;
 import compiler.ir.passes.values.IrInlineValueLayout;
 import compiler.ir.pipeline.IrObjectLayout;
-import compiler.ir.inspect.IrInterpreter;
-import compiler.ir.IrVerifier;
 
 class NullableScalarFlowMain {
 	static function checkLayout():Void {

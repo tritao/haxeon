@@ -508,7 +508,8 @@ class IrInlineEnumPayloads extends IrFunctionPass {
 					case IrOpcode.EnumField if (touchesPlan):
 						var input = body.operand(row, 0),
 							enumName = switch body.valueType(input) {
-								case Enum(nameSym): var name = nameSym.name(); name;
+								case Enum(nameSym): var name = nameSym.name();
+									name;
 								default: "";
 							},
 								constructor = body.auxInt(row, 0),
@@ -566,7 +567,8 @@ class IrInlineEnumPayloads extends IrFunctionPass {
 
 	function fieldOf(ownerType:IrType, name:String):IrObjectField {
 		var ownerName = switch ownerType {
-			case Obj(valueSym): var value = valueSym.name(); value;
+			case Obj(valueSym): var value = valueSym.name();
+				value;
 			default: throw new InternalError('Expected value object for inline enum payload field "$name"');
 		};
 		var object = table.get(ownerName);
@@ -689,7 +691,8 @@ class IrInlineEnumPayloads extends IrFunctionPass {
 		function mayReachIncluded(type:IrType):Bool
 			return switch type {
 				case Dyn: true;
-				case Enum(nameSym): var name = nameSym.name(); included.exists(name);
+				case Enum(nameSym): var name = nameSym.name();
+					included.exists(name);
 				case Array(inner) | Iterator(inner) | Nullable(inner): mayReachIncluded(inner);
 				default: false;
 			};
@@ -756,7 +759,8 @@ class IrInlineEnumPayloads extends IrFunctionPass {
 						paramValue = fn.enumField(input, caseIndex, physStart, valueType);
 					else {
 						var structName = switch valueType {
-							case Obj(nameSym): var name = nameSym.name(); name;
+							case Obj(nameSym): var name = nameSym.name();
+								name;
 							default: throw new InternalError('Expected value object for enum stringifier of "${entry.name}"');
 						};
 						var reconstructed = fn.valueInit(structName);
@@ -890,9 +894,11 @@ class IrInlineEnumPayloads extends IrFunctionPass {
 		fn.select(nonNull);
 		for (enumName in stringified) {
 			var matched = fn.createBlock(), next = fn.createBlock();
-			fn.branch(fn.call("__std_is_exact_type", [input, fn.typeValue(Enum(SymbolTable.intern(enumName)))], Bool), matched, next);
+			fn.branch(fn.call("__std_is_exact_type", [input, fn.typeValue(Enum(SymbolTable.intern(enumName)))], Bool),
+				matched, next);
 			fn.select(matched);
-			fn.returnValue(fn.call(ENUM_TEXT_PREFIX + enumName, [fn.safeCast(input, Enum(SymbolTable.intern(enumName)))], Bytes));
+			fn.returnValue(fn.call(ENUM_TEXT_PREFIX + enumName,
+				[fn.safeCast(input, Enum(SymbolTable.intern(enumName)))], Bytes));
 			fn.select(next);
 		}
 		if (isHashLink) {

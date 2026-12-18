@@ -1,11 +1,11 @@
 package compiler.backend.wasm.gc;
 
-import compiler.core.Symbol.SymbolTable;
 import compiler.backend.wasm.WasmRepresentation.WasmLoweringKind;
 import compiler.backend.wasm.WasmRepresentation.WasmLoweringResult;
 import compiler.backend.wasm.WasmTypes.WasmInstruction;
 import compiler.backend.wasm.runtime.WasmScalarAbi;
 import compiler.core.InternalError;
+import compiler.core.Symbol.SymbolTable;
 import compiler.ir.Ir.IrObjectField;
 import compiler.ir.Ir.IrType;
 import compiler.ir.Ir.IrValue;
@@ -469,7 +469,8 @@ class WasmGcAggregates {
 		if (native == null)
 			throw new InternalError('Inline flat Wasm GC field "${field.name}" is missing layout metadata');
 		var childName = switch field.type {
-			case Obj(nameSym): var name = nameSym.name(); name;
+			case Obj(nameSym): var name = nameSym.name();
+				name;
 			case _: throw new InternalError('Inline flat Wasm GC field "${field.name}" is not a source struct');
 		}, childType = plan.objectType(childName);
 		return [
@@ -497,7 +498,8 @@ class WasmGcAggregates {
 		if (native == null)
 			throw new InternalError('Inline flat Wasm GC field "${field.name}" is missing layout metadata');
 		var childName = switch field.type {
-			case Obj(nameSym): var name = nameSym.name(); name;
+			case Obj(nameSym): var name = nameSym.name();
+				name;
 			case _: throw new InternalError('Inline flat Wasm GC field "${field.name}" is not a source struct');
 		}, parentData = representation.allocateLocal(Ref({nullable: true, heap: Type(plan.byteArrayTypeIndex)})),
 			childData = representation.allocateLocal(Ref({

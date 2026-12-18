@@ -80,7 +80,7 @@ class PlanLowerer {
 			var lowerUnits = !context.selfHosted && !context.checkOnly && !context.live
 				&& !context.environment.target.isAndroid()
 				&& build.execution.CompilerClient.resolvedUnitCache(context.unitCache,
-					context.environment.buildRoot) != "off";
+				context.environment.buildRoot) != "off";
 			var aheadOfTimePlan = false;
 			for (artifact in plan.artifacts)
 				if (artifact.id.kind == ArtifactKind.CModule) {

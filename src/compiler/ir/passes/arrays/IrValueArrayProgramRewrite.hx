@@ -79,7 +79,7 @@ private class ValueArrayFunctionIndex {
 
 	public function new(elements:Array<IrType>, builder:IrBodyBuilder) {
 		this.builder = builder;
-		this.positions = [for (_ in 0...elements.length) []];
+		this.positions = [for (_ in 0...elements.length)[]];
 		for (index in 0...elements.length)
 			switch elements[index] {
 				case Obj(nameSym): var name = nameSym.name();
@@ -378,7 +378,8 @@ class IrValueArrayProgramRewrite {
 	 */
 	public static function holdsValueObjects(element:IrType, isValue:String->Bool):Bool
 		return switch element {
-			case Obj(nameSym), Nullable(Obj(nameSym)): var name = nameSym.name(); isValue(name);
+			case Obj(nameSym), Nullable(Obj(nameSym)): var name = nameSym.name();
+				isValue(name);
 			default: false;
 		};
 
@@ -950,14 +951,14 @@ class IrValueArrayProgramRewrite {
 				case EnumTag(_): shared.tagUnboxes;
 				default: new SymbolMap();
 			},
-			objects:IrObjectTable = cachedObjects != null && program.objects.length == beforeObjects
+				objects:IrObjectTable = cachedObjects != null && program.objects.length == beforeObjects
 				? cachedObjects : IrObjectTable.ofIndex(programIndex),
-			factory = new IrValueArrayFactory(objects, element, pointerBits, target, slotNamespace, program.enums),
-			elements = new IrValueArrayElements(element, factory.helpers, factory.bridge),
-			methods = new IrValueArrayPlaceMethods(objects, element, factory.helpers),
-			builder = scratch.bodyBuilder,
-			uses = scratch.firstInts,
-			rewritten:Null<Array<IrFunction>> = null;
+				factory = new IrValueArrayFactory(objects, element, pointerBits, target, slotNamespace, program.enums),
+				elements = new IrValueArrayElements(element, factory.helpers, factory.bridge),
+				methods = new IrValueArrayPlaceMethods(objects, element, factory.helpers),
+				builder = scratch.bodyBuilder,
+				uses = scratch.firstInts,
+				rewritten:Null<Array<IrFunction>> = null;
 		// The conversions a checked removal's result may go through, which give the element's storage.
 		var dynamicCasts = new SymbolMap<Bool>();
 		for (id => type in shared.dynamicCasts)

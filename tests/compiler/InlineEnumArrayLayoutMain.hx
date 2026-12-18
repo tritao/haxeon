@@ -1,15 +1,15 @@
 import compiler.core.Symbol.SymbolTable;
-import compiler.ir.codec.CanonicalIrCodec;
 import compiler.ir.Ir;
 import compiler.ir.IrBuilder;
 import compiler.ir.IrFunction;
 import compiler.ir.IrObjectTable;
 import compiler.ir.IrOpcode;
 import compiler.ir.IrPosition;
+import compiler.ir.IrVerifier;
+import compiler.ir.codec.CanonicalIrCodec;
 import compiler.ir.passes.arrays.IrValueArrayLayout;
 import compiler.ir.passes.enums.IrInlineEnumLayout;
 import compiler.ir.passes.values.IrValueLaneLayout.IrValueLaneTarget;
-import compiler.ir.IrVerifier;
 import compiler.types.DeclarationIndex.DeclarationId;
 
 class InlineEnumArrayLayoutMain {
@@ -63,7 +63,8 @@ class InlineEnumArrayLayoutMain {
 					var layout = new IrValueArrayLayout(objects, logical, target == HashLink ? 64 : 32, target,
 						candidate.enums);
 					if (!IrVerifier.sameType(layout.element, logical)
-						|| !IrVerifier.sameType(layout.storage, Obj(SymbolTable.intern(shape.valueObject.name))) || layout.hasValidity)
+						|| !IrVerifier.sameType(layout.storage, Obj(SymbolTable.intern(shape.valueObject.name)))
+						|| layout.hasValidity)
 						throw "A public enum array must retain its logical type and use tag zero for null";
 					if (layout.lanes.references != 1 || layout.scalarStorageWords(4) != 8
 						|| layout.referenceStorageSlots(4) != 4)
@@ -80,7 +81,8 @@ class InlineEnumArrayLayoutMain {
 				throw "Source Null<E> must use the enum's existing null-capable IR type";
 			var objectTable = IrObjectTable.of([for (object in program.objects) object.name => object]);
 			rejected(() -> {
-				new IrValueArrayLayout(objectTable, Nullable(Enum(SymbolTable.intern(declaration.name))), 64, target, program.enums);
+				new IrValueArrayLayout(objectTable, Nullable(Enum(SymbolTable.intern(declaration.name))), 64, target,
+					program.enums);
 			}, "canonical Enum IR type");
 			program.staticFields = [{name: "unrelatedOptional", type: Nullable(I32)}];
 			var erased = compiler.backend.wasm.lower.IrDynamicErasure.run(program);
@@ -89,9 +91,11 @@ class InlineEnumArrayLayoutMain {
 				throw "Nullable erasure must preserve enum recursion classification and storage";
 			IrVerifier.verify(erased);
 			var closures = CanonicalIrCodec.decode(CanonicalIrCodec.encode(program));
-			var callback = new IrBuilder(), payload = callback.argument("payload", Obj(SymbolTable.intern(shape.valueObject.name)));
+			var callback = new IrBuilder(),
+				payload = callback.argument("payload", Obj(SymbolTable.intern(shape.valueObject.name)));
 			callback.returnValue(callback.fieldGet(payload, "tag", I32));
-			var invoke = new IrBuilder(), argument = invoke.argument("payload", Obj(SymbolTable.intern(shape.valueObject.name)));
+			var invoke = new IrBuilder(),
+				argument = invoke.argument("payload", Obj(SymbolTable.intern(shape.valueObject.name)));
 			var closure = invoke.staticClosure("callback", Function([argument.type], I32));
 			invoke.returnValue(invoke.callClosure(closure, [argument], I32));
 			closures.functions = [
@@ -104,7 +108,8 @@ class InlineEnumArrayLayoutMain {
 				throw "Closure ABI rewriting must preserve enum layout classification and storage";
 			for (nullable in [false, true]) for (operation in 0...4) {
 				var bad = new IrBuilder(),
-					element:IrType = nullable ? Nullable(Enum(SymbolTable.intern(declaration.name))) : Enum(SymbolTable.intern(declaration.name));
+					element:IrType = nullable ? Nullable(Enum(SymbolTable.intern(declaration.name)))
+						: Enum(SymbolTable.intern(declaration.name));
 				var array = bad.argument("array", Array(element)),
 					index = bad.constInt(0),
 					value = bad.constNull(element);

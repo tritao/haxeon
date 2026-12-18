@@ -1,6 +1,5 @@
-import compiler.core.Symbol.SymbolTable;
 import compiler.CompileOptions;
-import compiler.ir.codec.IrBodyCodec;
+import compiler.core.Symbol.SymbolTable;
 import compiler.ir.Ir;
 import compiler.ir.IrBuilder;
 import compiler.ir.IrFunction;
@@ -9,6 +8,7 @@ import compiler.ir.IrObjectTable;
 import compiler.ir.IrOpcode;
 import compiler.ir.IrPosition;
 import compiler.ir.SourceProvenance;
+import compiler.ir.codec.IrBodyCodec;
 import compiler.ir.passes.cleanup.IrLoadStoreForwarding;
 
 class LoadStoreMain {
@@ -244,7 +244,9 @@ class LoadStoreMain {
 		});
 		var table = IrObjectTable.of(objects);
 		for (kind in 0...7) {
-			var b = new IrBuilder(), other = b.argument("other", Obj(SymbolTable.intern("Node"))), node = b.newObject("Node");
+			var b = new IrBuilder(),
+				other = b.argument("other", Obj(SymbolTable.intern("Node"))),
+				node = b.newObject("Node");
 			switch kind {
 				case 0: b.fieldSet(node, "left", b.constNull(Obj(SymbolTable.intern("Node"))));
 				case 1: b.fieldSet(node, "right", other);
@@ -390,7 +392,9 @@ class LoadStoreMain {
 				expect(loads(result) == (n >= low && n <= high ? 0 : 1), 'constant range $owner $n');
 			}
 			for (mask in [-1, high, high + 1]) {
-				var test = new IrBuilder(), box = test.argument("box", Obj(SymbolTable.intern(owner))), arg = test.argument("x", I32);
+				var test = new IrBuilder(),
+					box = test.argument("box", Obj(SymbolTable.intern(owner))),
+					arg = test.argument("x", I32);
 				test.fieldSet(box, "small", test.bitAnd(arg, test.constInt(mask)));
 				var result = forward(finish(test, test.fieldGet(box, "small", I32)), IrObjectTable.of(objects));
 				expect(loads(result) == (mask == high ? 0 : 1), 'masked range $owner $mask');

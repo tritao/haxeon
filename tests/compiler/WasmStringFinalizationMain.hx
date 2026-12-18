@@ -1,4 +1,3 @@
-import compiler.core.Symbol.SymbolTable;
 import compiler.CompileOptions;
 import compiler.backend.BackendTarget;
 import compiler.backend.wasm.WasmLayout;
@@ -8,6 +7,7 @@ import compiler.backend.wasm.WasmTypes;
 import compiler.backend.wasm.linear.WasmLinearContext;
 import compiler.backend.wasm.linear.WasmLinearRuntime;
 import compiler.backend.wasm.runtime.EnumStringDescriptors;
+import compiler.core.Symbol.SymbolTable;
 import compiler.ir.Ir;
 import compiler.ir.IrPosition;
 
