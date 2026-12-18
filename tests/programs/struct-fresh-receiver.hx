@@ -26,6 +26,45 @@ struct SnapshotValue {
 		return doubled() + label.text.length;
 	}
 }
+interface SnapshotSized {
+	function size():Int;
+}
+struct SnapshotOffset {
+	public final amount:Float;
+	public function new(amount:Float) this.amount = amount;
+}
+struct SnapshotPair implements SnapshotSized {
+	public final first:Int;
+	public final second:Int;
+	public final offset:SnapshotOffset;
+	public function new(first:Int, second:Int) {
+		this.first = first;
+		this.second = second;
+		offset = new SnapshotOffset(2);
+	}
+	public function size():Int return first + second;
+	@:noInline function spread(count:Int):Int {
+		var total = 0;
+		for (index in 0...count)
+			total += first + index + Std.int(offset.amount);
+		return total;
+	}
+	@:noInline function counted(extra:Int):Int return second + extra;
+	@:noInline public function mixed(count:Int):Int return spread(count) + counted(count);
+	@:noInline function noticed(callback:Void->Void):Int {
+		callback();
+		return first;
+	}
+	@:noInline public function observed(callback:Void->Void):Int return noticed(callback) + counted(0);
+}
+class SnapshotHolder {
+	public var latest:SnapshotSized;
+	public function new(latest:SnapshotSized) this.latest = latest;
+}
+class SnapshotPairBox {
+	public var pair:SnapshotPair;
+	public function new(pair:SnapshotPair) this.pair = pair;
+}
 class SnapshotBox {
 	public var value:SnapshotValue;
 	public function new(value:SnapshotValue) this.value = value;
@@ -61,6 +100,12 @@ function main():Int {
 	before = hostAllocatedBytes();
 	for (i in 0...10000) total += makeValue(5).inspect(callback);
 	if (total != 130000 || hostAllocatedBytes() - before > 4096) return 10;
+	// A copy out of an interface value, given to a method that calls two different ones on it, neither of which writes it.
+	var held = new SnapshotHolder(new SnapshotPair(5, 2));
+	total = 0;
+	before = hostAllocatedBytes();
+	for (i in 0...10000) total += (cast held.latest:SnapshotPair).mixed(2);
+	if (total != 190000 || hostAllocatedBytes() - before > 4096) return 11;
 	var box = new SnapshotBox(makeValue(4));
 	var temporary = makeValue(5).inspect(() -> {
 		box.value = makeValue(9);
@@ -75,6 +120,9 @@ function main():Int {
 		box.value = makeValue(8);
 	});
 	if (place != 19 || box.value.number != 8) return 3;
+	// A place receiver is not fresh: the second call sees what the first one's callback stored there.
+	var pairs = new SnapshotPairBox(new SnapshotPair(1, 1));
+	if (pairs.pair.observed(() -> pairs.pair = new SnapshotPair(7, 4)) != 11 || pairs.pair.first != 7) return 12;
 	if (makeValue(4).inspect(SnapshotEvents.reenter) != 11 || SnapshotEvents.calls != 1) return 4;
 	try {
 		makeValue(1).inspect(() -> {
