@@ -74,8 +74,8 @@ import haxeon.ui.core.FocusManager;
 import haxeon.ui.core.HitTest;
 import haxeon.ui.core.InteractionStateStore;
 import haxeon.ui.core.RootModifier;
-import haxeon.ui.core.State;
 import haxeon.ui.core.StateStore;
+import haxeon.ui.core.Stateful;
 import haxeon.ui.core.UiContext;
 import haxeon.ui.core.UiKey;
 import haxeon.ui.core.WidgetId;
@@ -1932,7 +1932,6 @@ class FrameworkSmoke {
 		}, UiEventPhase.Capture);
 		var buttonNode = root.children[0];
 		var initialId = buttonNode.id;
-		var state:State<Int> = context.buildContext.state(buttonNode.id, 0);
 		if (root.children.length != 3
 			|| buttonNode.resolved == null || !buttonNode.focusable || !buttonNode.resolved.hitTest(4.0,
 			4.0) || context.isDirty()) return 3;
@@ -1967,19 +1966,15 @@ class FrameworkSmoke {
 		context.pointerDown(4.0, 4.0, 0);
 		context.pointerUp(4.0, 4.0, 0);
 		if (clicks != 1 || bubbled != 1 || captured != 1) return 254;
-		state.update(7);
-		// A state value written outside a tracked build has no readers and must not invalidate unrelated readers.
-		var unobserved:State<Int> = context.buildContext.state(new WidgetId(0x7ffffffe), 0);
+		// A value written outside a tracked build has no readers and must not invalidate unrelated readers.
+		var unobserved = new Signal<Int>(0);
 		var reactiveVersion = ReactiveRuntime.version;
 		unobserved.update(7);
 		if (ReactiveRuntime.version != reactiveVersion) return 5;
-		state.update(7);
 
 		root = context.submit(makeView(true), frame);
 		buttonNode = root.children[0];
-		var restored = context.buildContext.state(buttonNode.id, 99);
-		if (!buttonNode.id.equals(initialId)
-			|| restored.value != 7 || context.focus.focusedId == null
+		if (!buttonNode.id.equals(initialId) || context.focus.focusedId == null
 			|| !context.focus.focusedId.equals(initialId)) return 6;
 
 		buttonNode.on(UiEventKind.Scroll, _ -> {
@@ -4489,10 +4484,9 @@ class FrameworkSmoke {
 		if (!checkWindowChrome(context)) return 231;
 		checkUiOverlay();
 
+		// Disposing the context disposes the state of what is mounted.
 		var cleaned = 0;
-		context.stateStore.onDispose(initialId, () -> {
-			cleaned++;
-		});
+		context.submit(new DockPanelSmoke(() -> {}, () -> cleaned++), cachedFrame);
 		context.dispose();
 		if (cleaned != 1) return 31;
 		fonts.dispose();
@@ -4590,10 +4584,8 @@ class FrameworkSmoke {
 
 	/** Retained readers are dirtied by the signals they read, without state revision snapshots. */
 	static function signalsTrackOnlyReaders():Bool {
-		var store = new StateStore();
-		var context = new BuildContext(store, null, null, null, Theme.light());
-		var open:State<Bool> = context.state(context.id("open"), false);
-		var other:State<Int> = context.state(context.id("other"), 0);
+		var open = new Signal<Bool>(false);
+		var other = new Signal<Int>(0);
 		var openCapture = new Dependencies(true);
 		var otherCapture = new Dependencies(true);
 		ReactiveRuntime.withTracking(openCapture, () -> open.value);
@@ -4613,7 +4605,7 @@ class FrameworkSmoke {
 			fresh = new Signal<Int>(1);
 			try fresh.update(2) catch (_:Exception) freshSignalRejected = true;
 		});
-		var freshState:State<Int> = context.state(context.id("fresh"), 0);
+		var freshState = new Signal<Int>(0);
 		try ReactiveRuntime.withTracking(openCapture,
 			() -> freshState.update(1)) catch (_:Exception) freshStateRejected = true;
 		return !otherDependencies.current() && failed
@@ -4774,21 +4766,6 @@ class FrameworkSmoke {
 
 	static function retainedStateUsageValid():Bool {
 		var store = new StateStore();
-		var build = new BuildContext(store);
-		var colorId = new WidgetId(90502);
-		var color:State<Color> = build.state(colorId, Color.rgba(0.1, 0.2, 0.3));
-		var observed = 0.0;
-		var reader = new Effect(() -> {
-			observed = color.value.red;
-		});
-		color.value = Color.rgba(0.1, 0.2, 0.3);
-		if (reader.dirty || observed != 0.1) return false;
-		color.value = Color.rgba(0.4, 0.2, 0.3);
-		if (!reader.dirty) return false;
-		ReactiveRuntime.flushEffects();
-		var reopened:State<Color> = build.existingState(colorId);
-		if (reopened != color || observed != 0.4 || reopened.value.red != 0.4) return false;
-		reader.dispose();
 		var id = new WidgetId(90501);
 		var disposals = 0;
 		store.beginFrame();
@@ -7326,21 +7303,27 @@ private class SmokeHostApplication implements UiApplication {
 }
 
 /** Fixed sibling content shares the pane overlay, without becoming scroll content. */
-/** A panel holding one resource, created and disposed through the build context like an editor's state. */
-private class DockPanelSmoke implements View {
+/** A panel holding one resource in its mount's state, created and disposed with it like an editor's. */
+private class DockPanelSmoke implements Stateful<SmokePanelResource> {
 	final create:Void->Void;
 	final dispose:Void->Void;
 	public function new(@:escaping create:Void->Void, @:escaping dispose:Void->Void) {
 		this.create = create;
 		this.dispose = dispose;
 	}
-	public function build(context:BuildContext):ViewRoot {
-		context.resourceState(context.id("panel-resource"), () -> {
-			create();
-			return 1;
-		}, _ -> dispose());
-		return new Text("Editor").build(context);
+	public function scopeKey():String return "panel-resource";
+	public function createState(context:BuildContext):SmokePanelResource {
+		create();
+		return new SmokePanelResource(dispose);
 	}
+	public function body(context:BuildContext, resource:SmokePanelResource):ViewRoot
+		return new Text("Editor").build(context);
+}
+
+private class SmokePanelResource implements Disposable {
+	final release:Void->Void;
+	public function new(@:escaping release:Void->Void) this.release = release;
+	public function dispose():Void release();
 }
 
 private class ExternalScrollbarSmoke implements View {

@@ -1,7 +1,3 @@
-import haxeon.ui.core.BuildContext;
-import haxeon.ui.core.State;
-import haxeon.ui.core.StateStore;
-import haxeon.ui.core.WidgetId;
 import std.test.Expect;
 
 class StateAllocationAnchor {
@@ -19,13 +15,18 @@ struct StateAllocationValue implements Equatable {
 	public function equals(other:StateAllocationValue):Bool return number == other.number && anchor == other.anchor;
 }
 
+/** A mount state holding a struct in an observable field. */
+class StateAllocationHolder implements Observable {
+	public var value:StateAllocationValue;
+	public function new(value:StateAllocationValue) this.value = value;
+}
+
 class StateAllocationCensus {
 	static var anchor:StateAllocationAnchor;
-	static var state:State<StateAllocationValue>;
+	static var state:StateAllocationHolder;
 	public static function prepare():Void {
 		anchor = new StateAllocationAnchor(7);
-		var build = new BuildContext(new StateStore());
-		state = build.state(new WidgetId(1), new StateAllocationValue(0, anchor));
+		state = new StateAllocationHolder(new StateAllocationValue(0, anchor));
 	}
 	public static function perform(n:Int):Int {
 		var total = 0;
@@ -39,7 +40,7 @@ class StateAllocationCensus {
 	}
 }
 
-/** Writing and reading a struct state value allocates nothing. */
+/** Writing and reading a struct in a state's observable field allocates nothing. */
 @:test function structStateAllocatesNothing():Void {
 	StateAllocationCensus.prepare();
 	var result = 0;

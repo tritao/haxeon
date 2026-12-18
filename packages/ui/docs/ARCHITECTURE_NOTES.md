@@ -139,13 +139,12 @@ The rules the whole UI follows:
   view writes one afterwards, itself included (the compiler rejects a final field written by its bare name outside the
   constructor). A change takes effect when the caller describes the view again.
 - **A value both a caller and a user change is adopted.** A control shows the user's last choice until the caller gives
-  a different value than the last time, which it then takes (`BuildContext.adopted`, `AdoptedValue`; TextField's
-  `adoptExternal` for text). A caller that keeps the value in a plain field and passes it back unchanged keeps the
-  user's edit, shown at once; one that resets it is followed; one with no callback just lets the user change it. Slider,
-  Select, ComboBox, RadioGroup, SearchField and SplitView work this way; Tabs has its explicit selection mode. The
-  user's edit lives with the control's mount (ADR 0044): a control mounted again starts from the caller's value, so a
-  value that must outlive the mount is the caller's to keep. SplitView and TextInput already work this way; the
-  controls still on `BuildContext.adopted` keep the edit by path until they are ported.
+  a different value than the last time, which it then takes: its `Stateful.updateState` compares the given value with
+  the one it last saw (`TextEditorState.adoptExternal` for text). A caller that keeps the value in a plain field and passes it back
+  unchanged keeps the user's edit, shown at once; one that resets it is followed; one with no callback just lets the
+  user change it. Slider, Select, ComboBox, RadioGroup, SearchField and SplitView work this way; Tabs has its explicit
+  selection mode. The user's edit lives with the control's mount (ADR 0044): a control mounted again starts from the
+  caller's value, so a value that must outlive the mount is the caller's to keep.
   Checkbox and Toggle are controlled: activation reports the opposite of `checked`, and they show it once the caller
   keeps it in tracked state and describes them again.
 - **No retained widgets.** A widget is described again each build; what it keeps lives with its mount (ADR 0044). The

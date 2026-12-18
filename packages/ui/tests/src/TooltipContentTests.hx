@@ -20,17 +20,18 @@ import haxeon.ui.widgets.overlays.Tooltip;
 import haxeon.ui.widgets.text.Text;
 import std.reactive.Signal;
 
-/** A box whose root writes its resolved width into a State its build read, so the next frame runs its scope again. */
+/** A box whose root writes its resolved width into a signal its build read, so the next frame runs its scope again. */
 class WidthBox implements View {
-	public function new() {}
+	final width:Signal<Float>;
+
+	public function new(width:Signal<Float>) this.width = width;
 
 	public function build(context:BuildContext):ViewRoot {
-		var width = context.state(context.id("box-width"), -1.0);
 		var style = new LayoutStyle {width = LayoutAxis.stretch(), height = LayoutAxis.fixed(20)};
-		var root = new RenderNode(context.id("box"), LayoutVisualKind.Box, style);
+		var root = context.createNode(context.rootId("box"), LayoutVisualKind.Box, style);
 		root.add(new Text("width " + width.value).build(context));
 		root.onResolved(geometry -> {
-			if (width.value != geometry.width) width.update(geometry.width);
+			if (width.value != geometry.width) width.value = geometry.width;
 		});
 		return root;
 	}
@@ -98,11 +99,11 @@ class TooltipContentTests {
 	/**
 	 * A TrackedScope that runs again alone (no root build) builds its positioned tooltip in its anchor again. The overlay
 	 * host must lift it in the place of the one it lifted before, or the next submit has two nodes with one ID.
-	 * `mode`: "signal" reruns for a signal written between frames, "feedback" for a State written in onResolved,
+	 * `mode`: "signal" reruns for a signal written between frames, "feedback" for one written in onResolved,
 	 * "content" makes the scope the host's content itself, so its rerun replaces the overlay's root.
 	 */
 	static function checkScopedTooltip(ui:UiContext, frame:LayoutFrame, mode:String):Void {
-		var bump = new Signal<Int>(0);
+		var bump = new Signal<Int>(0), width = new Signal<Float>(-1.0);
 		var bodyRuns = 0, viewBuilds = 0;
 		function content():View {
 			bump.value;
@@ -110,7 +111,7 @@ class TooltipContentTests {
 			var tip = new Tooltip("scoped-tip", new Button("Anchor", null, () -> {}, "scoped-anchor"),
 				new Text("Hint"), placement: TooltipPlacement.Above, fillAnchor: true);
 			return mode == "feedback" ? new Column("scoped", [
-				new KeyedView("box", new WidthBox()),
+				new KeyedView("box", new WidthBox(width)),
 				new KeyedView("tip", tip)
 			]) : new Column("scoped", [new KeyedView("tip", tip)]);
 		}

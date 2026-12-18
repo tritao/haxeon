@@ -8,6 +8,7 @@ import haxeon.ui.component.TrackedScope;
 import haxeon.ui.core.BuildContext;
 import haxeon.ui.core.Component;
 import haxeon.ui.core.RenderNode;
+import haxeon.ui.core.Stateful;
 import haxeon.ui.core.UiContext;
 import haxeon.ui.core.View;
 import haxeon.ui.core.ViewRoot;
@@ -16,7 +17,7 @@ import std.reactive.Signal;
 import std.test.Expect;
 
 /** A component the outer scope describes with equal inputs every time, so its body is kept. */
-class FeedbackBody implements Component {
+class FeedbackBody implements Stateful<FeedbackBar> {
 	final value:Int;
 	final revision:Signal<Int>;
 	public function new(value:Int, revision:Signal<Int>) {
@@ -29,19 +30,31 @@ class FeedbackBody implements Component {
 		var other:FeedbackBody = cast previous;
 		return value == other.value && revision == other.revision;
 	}
-	public function body(context:BuildContext):ViewRoot return new FeedbackGeometry(revision).build(context);
+	public function createState(context:BuildContext):FeedbackBar
+		return new FeedbackBar();
+	public function body(context:BuildContext, bar:FeedbackBar):ViewRoot
+		return new FeedbackGeometry(revision, bar).build(context);
+}
+
+/** Whether the feedback bar shows: its body's mount state. */
+class FeedbackBar implements Observable {
+	public var value:Bool = false;
+	public function new() {}
 }
 
 class FeedbackGeometry implements View {
 	final revision:Signal<Int>;
-	public function new(revision:Signal<Int>) this.revision = revision;
+	final shown:FeedbackBar;
+	public function new(revision:Signal<Int>, shown:FeedbackBar) {
+		this.revision = revision;
+		this.shown = shown;
+	}
 	public function build(context:BuildContext):ViewRoot {
 		var style = new LayoutStyle {width = LayoutAxis.fixed(100), height = LayoutAxis.fixed(100)};
 		var root = context.createNode(context.rootId("viewport"), LayoutVisualKind.Box, style);
 		root.states = context.interactionStates.get(root.id);
 		var barStyle = new LayoutStyle();
 		// The bar shows once the first frame is built: its body reruns alone for it, and the outer scope after it.
-		var shown = context.state(context.id("bar-shown"), false);
 		barStyle.width = LayoutAxis.fixed(5);
 		barStyle.height = LayoutAxis.fixed(shown.value ? 40 : 0);
 		barStyle.positioning = LayoutPositioning.Absolute;
@@ -49,7 +62,7 @@ class FeedbackGeometry implements View {
 		barStyle.visible = shown.value;
 		root.add(context.createNode(context.rootId("bar"), LayoutVisualKind.Box, barStyle));
 		context.afterBuild(() -> {
-			if (!shown.value) shown.update(true);
+			if (!shown.value) shown.value = true;
 			if (revision.value == 0) revision.value = 1;
 		});
 		return root;

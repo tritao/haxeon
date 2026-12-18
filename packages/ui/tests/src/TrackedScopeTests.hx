@@ -4,6 +4,7 @@ import haxeon.ui.core.BuildContext;
 import haxeon.ui.core.RenderNode;
 import haxeon.ui.core.RootModifier;
 import haxeon.ui.core.StateStore;
+import haxeon.ui.core.Stateful;
 import haxeon.ui.core.View;
 import haxeon.ui.core.ViewRoot;
 import haxeon.ui.theme.Theme;
@@ -16,14 +17,20 @@ import std.test.Expect;
 		LayoutVisualKind.Box);
 }
 
-@:access(haxeon.ui.core.ViewRoot) class ScopeResourceLeaf implements View {
+/** A resource a leaf's mount holds, released with it. */
+class ScopeResource implements Disposable {
+	public function new() {}
+	public function dispose():Void ScopeResourceLeaf.released++;
+}
+
+@:access(haxeon.ui.core.ViewRoot) class ScopeResourceLeaf implements Stateful<ScopeResource> {
 	final key:String;
 	public static var released = 0;
 	public function new(key:String) this.key = key;
-	public function build(context:BuildContext):ViewRoot {
-		context.resourceState(context.id("resource-" + key), () -> key, _ -> released++);
+	public function scopeKey():String return "resource-" + key;
+	public function createState(context:BuildContext):ScopeResource return new ScopeResource();
+	public function body(context:BuildContext, resource:ScopeResource):ViewRoot
 		return context.createNode(context.rootId("resource-leaf"), LayoutVisualKind.Box);
-	}
 }
 
 @:test function trackedScopes():Void @:privateAccess {

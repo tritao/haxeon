@@ -9,7 +9,7 @@ import haxeon.ui.core.WidgetId;
 
 /** Haxe-owned per-widget state retained while views are rebuilt. */
 class StateStore implements Disposable {
-	final handles:IntNodeMap<State<Dynamic>> = new IntNodeMap(64);
+	final handles:IntNodeMap<Dynamic> = new IntNodeMap(64);
 	/** A native scope is its own lifetime record, rather than a signal-valued state wrapper. */
 	final scopes:IntNodeMap<RenderScope> = new IntNodeMap(64);
 	// A cached alternative owns its component instances even when their widget IDs match the visible alternative.
@@ -92,10 +92,10 @@ class StateStore implements Disposable {
 		frameActive = false;
 	}
 
-	@:allow(haxeon.ui.core.BuildContext) function handle<T>(id:WidgetId):State<T> {
-		var result = handles.get(id.value);
-		if (result == null) throw new Exception('Widget state has not been initialized for ${describe(id)}');
-		return cast result;
+	/** The value stored for `id`: a mount's state or a node's binding. Throws when there is none. */
+	internal function value(id:WidgetId):Dynamic {
+		if (!handles.exists(id.value)) throw new Exception('Widget state has not been initialized for ${describe(id)}');
+		return handles.get(id.value);
 	}
 
 	/**
@@ -150,7 +150,7 @@ class StateStore implements Disposable {
 	 */
 	public function initialize<T>(id:WidgetId, initial:T):Void {
 		if (id == null) throw new Exception("State requires a widget ID");
-		if (!handles.exists(id.value)) handles.set(id.value, new State<T>(this, id, initial));
+		if (!handles.exists(id.value)) handles.set(id.value, initial);
 		markUsed(id);
 	}
 
@@ -309,11 +309,6 @@ class StateStore implements Disposable {
 		if (children != null) retain(children, false);
 	}
 
-	@:allow(haxeon.ui.core.State) function check(id:WidgetId):Void {
-		if (id == null || !handles.exists(id.value))
-			throw new Exception('Widget state has not been initialized for ${describe(id)}');
-	}
-
 	/** Releases resource-backed state that was absent from the completed tree. */
 	public function endFrame():Void {
 		if (!frameActive) return;
@@ -388,8 +383,7 @@ class StateStore implements Disposable {
 
 	/** Lets each state value that keeps a build's callbacks go of them (`BuildCallbacks`), for a release. */
 	internal function releaseBuildCallbacks():Void {
-		handles.forEachValue(state -> {
-			var value:Dynamic = state.value;
+		handles.forEachValue(value -> {
 			if (value is BuildCallbacks)(cast value:BuildCallbacks).releaseBuild();
 		});
 	}
@@ -408,14 +402,6 @@ class StateStore implements Disposable {
 		return path == null ? '${id.value}' : id.value + " (" + path.toString() + ")";
 	}
 
-	/** Registers one native-resource cleanup callback for persistent widget state. */
-	public function onDispose(id:WidgetId, @:escaping disposer:Void->Void):Void {
-		if (id == null || disposer == null || !handles.exists(id.value)
-			|| disposers.exists(id.value))
-			throw new Exception("State disposal requires initialized state and one callback per widget ID");
-		disposers.set(id.value, disposer);
-	}
-
 	/** Enables per-frame liveness cleanup for widget state without registering a disposer callback. */
 	public function trackUnmount(id:WidgetId):Void {
 		if (id == null || !handles.exists(id.value)) throw new Exception("State tracking requires initialized state");
@@ -424,7 +410,10 @@ class StateStore implements Disposable {
 
 	/** Registers a resource cleanup callback and enables per-frame liveness cleanup. */
 	public function onUnmount(id:WidgetId, @:escaping disposer:Void->Void):Void {
-		onDispose(id, disposer);
+		if (id == null || disposer == null || !handles.exists(id.value)
+			|| disposers.exists(id.value))
+			throw new Exception("State disposal requires initialized state and one callback per widget ID");
+		disposers.set(id.value, disposer);
 		managed.add(ResourceId.widget(id).rawValue);
 	}
 

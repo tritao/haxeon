@@ -1527,8 +1527,7 @@ class BuildContext implements Disposable {
 			return created;
 		}
 		stateStore.touch(id);
-		var handle:State<Dynamic> = stateStore.handle(id);
-		var state:Dynamic = handle.peek();
+		var state:Dynamic = stateStore.value(id);
 		if (owner.root == null) {
 			// Untracked, but a write may only go to the state itself: it counts as made by this computation.
 			var frame = ReactiveRuntime.enterTracking(DiscardedReads.instance);
@@ -1552,8 +1551,7 @@ class BuildContext implements Disposable {
 				var keys = owner.capturedScope, path = keys.widgetPath(MountStateKey);
 				var id = path.id ?? stateStore.resolveWidgetId(keys.localHash(MountStateKey), path);
 				if (stateStore.contains(id)) {
-					var handle:State<Dynamic> = stateStore.handle(id);
-					var state:Dynamic = handle.peek();
+					var state:Dynamic = stateStore.value(id);
 					if (Std.isOfType(state, type)) return cast state;
 				}
 			}
@@ -1873,30 +1871,6 @@ class BuildContext implements Disposable {
 		return build();
 	}
 
-	/** The state the widget `id` keeps across builds, made with `initial` on its first build. */
-	public function state<T>(id:WidgetId, initial:T):State<T> {
-		stateStore.initialize(id, initial);
-		return stateStore.handle(id);
-	}
-
-	/**
-	 * The value a control shows under `key` of a value its caller gives as `given` and its user changes: the user's last
-	 * choice, until the caller gives a different value (`AdoptedValue`). Reading it makes the build depend on its changes.
-	 */
-	public function adopted<T>(key:String, given:T):AdoptedValue<T> {
-		var revision:State<Int> = state(id(key + ":revision"), 0);
-		var held:AdoptedValue<T> = lazyState(id(key), () -> new AdoptedValue(given, revision)).value;
-		held.adopt(given);
-		return held;
-	}
-
-	/** Like `state`, but calls `create` only when the state is first initialized, so later builds allocate no discarded value. */
-	public function lazyState<T>(id:WidgetId, create:Void->T):State<T> {
-		if (stateStore.contains(id)) stateStore.touch(id);
-		else stateStore.initialize(id, create());
-		return stateStore.handle(id);
-	}
-
 	/** The read log of component bodies, the root's included: each takes its slice as its subscriptions. */
 	final observed:Dependencies = new Dependencies(true);
 
@@ -1966,14 +1940,6 @@ class BuildContext implements Disposable {
 		for (child in node.children) claimRetainedIds(child);
 	}
 
-	/** Opens an already initialized value without supplying an unused placeholder. */
-	public function existingState<T>(id:WidgetId):State<T> {
-		if (!stateStore.contains(id))
-			throw new Exception('Widget state has not been initialized for ${stateStore.describe(id)}');
-		stateStore.touch(id);
-		return stateStore.handle(id);
-	}
-
 	/**
 	 * Binds the style of `node`, which the body building now made, to `write` (ADR 0027): `write` gets the style the body
 	 * gave it, writes the fields that follow live state (`style.value.background = ...`), and what it reads is its own. A
@@ -1982,19 +1948,19 @@ class BuildContext implements Disposable {
 	 */
 	public function bindStyle(node:RenderNode, @:escaping write:BoundStyle->Void):Void {
 		if (node == null || write == null) throw new Exception("A style binding needs a node and a function");
-		var state:State<StyleBinding> = cast resourceStateRaw(id("style-binding:" + node.id.value),
+		var binding:StyleBinding = nodeBinding(id("style-binding:" + node.id.value),
 			() -> (new StyleBinding(this):Dynamic),
 			binding -> (cast binding:StyleBinding).dispose());
-		state.value.bind(node, write);
+		binding.bind(node, write);
 	}
 
 	/** Binds the accessibility label of `node` to `read`, updating it in place without rebuilding the component body. */
 	public function bindSemanticsLabel(node:RenderNode, @:escaping read:Void->String):Void {
 		if (node == null || read == null) throw new Exception("A semantics label binding needs a node and a getter");
-		var state:State<SemanticsLabelBinding> = cast resourceStateRaw(id("label-binding:" + node.id.value),
+		var binding:SemanticsLabelBinding = nodeBinding(id("label-binding:" + node.id.value),
 			() -> (new SemanticsLabelBinding(this):Dynamic),
 			binding -> (cast binding:SemanticsLabelBinding).dispose());
-		state.value.bind(node, read);
+		binding.bind(node, read);
 	}
 
 	/**
@@ -2002,30 +1968,16 @@ class BuildContext implements Disposable {
 	 * with its node: a per-node binding, which is not component state (ADR 0044).
 	 */
 	internal function liveTextBinding(key:String, @:escaping read:Void->String):LiveTextBinding {
-		var state:State<LiveTextBinding> = cast resourceStateRaw(id("bound-text:" + key),
+		return nodeBinding(id("bound-text:" + key),
 			() -> (new LiveTextBinding(read, this):Dynamic),
 			binding -> (cast binding:LiveTextBinding).dispose());
-		return state.value;
 	}
 
-	/** Lazily creates widget state that is released automatically when its widget unmounts (no disposer needed). */
-	public function scopedState<T>(id:WidgetId, create:Void->T):State<T> {
-		if (id == null || create == null) throw new Exception("Scoped state requires an ID and factory");
-		if (!stateStore.contains(id)) {
-			stateStore.initialize(id, create());
-			stateStore.trackUnmount(id);
-		} else stateStore.touch(id);
-		return stateStore.handle(id);
-	}
-
-	/** Lazily creates resource-backed state and releases it when its widget unmounts. */
-	public function resourceState<T>(id:WidgetId, create:Void->T, @:escaping dispose:T->Void):State<T> {
-		if (id == null || create == null
-			|| dispose == null) throw new Exception("Resource state requires an ID, factory, and disposer");
-		return cast resourceStateRaw(id, () -> (create():Dynamic), value -> dispose(cast value));
-	}
-
-	function resourceStateRaw(id:WidgetId, create:Void->Dynamic, @:escaping dispose:Dynamic->Void):State<Dynamic> {
+	/**
+	 * The per-node binding stored under `id`, made by `create` on its first build and disposed with `dispose` when no build
+	 * touches it: the one primitive behind style, label and live-text bindings (ADR 0044).
+	 */
+	function nodeBinding(id:WidgetId, create:Void->Dynamic, @:escaping dispose:Dynamic->Void):Dynamic {
 		if (!stateStore.contains(id)) {
 			var value = create();
 			stateStore.initialize(id, value);
@@ -2033,7 +1985,7 @@ class BuildContext implements Disposable {
 				dispose(value);
 			});
 		} else stateStore.touch(id);
-		return stateStore.handle(id);
+		return stateStore.value(id);
 	}
 
 	static inline function finite(value:Float):Bool return value == value && value - value == 0.0;
