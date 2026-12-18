@@ -1,4 +1,5 @@
 package haxeon.ui.widgets.commands;
+import haxeon.ui.core.Stateful;
 import haxeon.ui.core.ViewRoot;
 
 import haxeon.ui.Insets;
@@ -22,7 +23,7 @@ import haxeon.ui.widgets.text.TextEditorState;
 import haxeon.ui.widgets.text.TextField;
 
 /** Search input and virtualized results with input-owned keyboard focus. Retain across builds. */
-class SearchPicker implements View {
+class SearchPicker implements Stateful<SearchPickerState> {
 	final key:String;
 
 	/** The results, query and selection. */
@@ -133,9 +134,17 @@ class SearchPicker implements View {
 		this.layerZIndex = layerZIndex;
 	}
 
-	public function build(context:BuildContext):ViewRoot {
-		var state = context.lazyState(context.id("search-picker:" + key),
-			() -> new SearchPickerState(selectQuery)).value;
+	public function scopeKey():String
+		return key;
+
+	/** Never: the model may have changed in place, so each description builds the picker again. */
+	public function inputsEqual(previous:View):Bool
+		return false;
+
+	public function createState(context:BuildContext):SearchPickerState
+		return new SearchPickerState(selectQuery);
+
+	public function body(context:BuildContext, state:SearchPickerState):ViewRoot {
 		var tokens = context.theme.tokens;
 		var actualWidth = width.min(context.viewportWidth - 24).max(1);
 		var listHeight =
@@ -329,17 +338,21 @@ interface SearchPickerModel extends haxeon.ui.widgets.collections.ListView.ListV
 }
 
 /** What a picker keeps between builds: its list's scroll, focus, hover, and what it last showed. */
-private class SearchPickerState {
-	public final scroll = new ScrollController();
-	public var focusPending:Bool = true;
-	public var previousQuery:String = "";
-	public var previousSelection:Int = -1;
-	public var previousRowHeight:Float = 0;
-	public var previousListHeight:Float = 0;
-	public var hovered:Int = -1;
-	public var tooltipDismissRevision:Int = 0;
+/**
+ * A picker's state while it is mounted: its list's scroll and hovered row, whether its field still has to take focus,
+ * and what it last showed.
+ */
+class SearchPickerState {
+	internal final scroll = new ScrollController();
+	internal var focusPending:Bool = true;
+	internal var previousQuery:String = "";
+	internal var previousSelection:Int = -1;
+	internal var previousRowHeight:Float = 0;
+	internal var previousListHeight:Float = 0;
+	internal var hovered:Int = -1;
+	internal var tooltipDismissRevision:Int = 0;
 	/** Whether the query is still selected, as the picker opens with `selectQuery`; the first edit clears it. */
-	public var selectQuery:Bool;
+	internal var selectQuery:Bool;
 
-	public function new(selectQuery:Bool) this.selectQuery = selectQuery;
+	internal function new(selectQuery:Bool) this.selectQuery = selectQuery;
 }

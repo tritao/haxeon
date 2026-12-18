@@ -13,15 +13,14 @@ import haxeon.ui.LayoutStyle;
 import haxeon.ui.core.BuildContext;
 import haxeon.ui.core.Command;
 import haxeon.ui.core.CommandRegistry;
-import haxeon.ui.core.Key;
 import haxeon.ui.core.RenderNode;
-import haxeon.ui.core.State;
+import haxeon.ui.core.Stateful;
 import haxeon.ui.core.UiKey;
 import haxeon.ui.core.View;
 import haxeon.ui.widgets.commands.SearchPicker;
 
 /** Searchable, virtualized command launcher suitable for editor key palettes. */
-class CommandPalette implements View {
+class CommandPalette implements Stateful<CommandPaletteState> {
 	/** Identifies the palette among its siblings, so its state survives rebuilds. Required, and never empty. */
 	public final key:String;
 
@@ -65,28 +64,62 @@ class CommandPalette implements View {
 		this.onResult = onResult;
 	}
 
-	public function build(context:BuildContext):ViewRoot {
-		return context.withScope(new Key(key), () -> {
-			var commands = registry == null ? context.commands : registry;
-			var actualContext = invocationContext == null ? context.commandContext : invocationContext;
-			var queryState:State<String> = context.state(context.id("query"), query);
-			var query = queryState.value;
-			var selection:State<Int> = context.state(context.id("selection"), -1);
-			var model = new CommandPaletteModel(commands, actualContext, query, selection.value,
-				next -> {
-					queryState.update(next);
-					selection.update(-1);
-				},
-					next -> selection.update(next), onResult, onDismiss);
-			var listHeight = (context.viewportHeight - 80).clamp(36, 320).min((model.count() * 36).max(36));
-			return new SearchPicker(key, model,
-				(_, index, selected, hovered, _) -> model.buildItem(index, selected, hovered), () -> {
-					if (onDismiss != null) onDismiss();
-				}, () -> {}, width: 504, rowHeight: 36, maxListHeight: 320, x:,
-					y: centered ? ((context.viewportHeight - listHeight - 58) / 2).max(8) : y, centered:,
-					label: "Command palette", placeholder: "Search commands", dimBackdrop: true, menuSurface: false,
-					layerZIndex: centered ? 1000 : 0).build(context);
-		});
+	public function scopeKey():String
+		return key;
+
+	public function inputsEqual(previous:View):Bool {
+		if (!(previous is CommandPalette)) return false;
+		var other:CommandPalette = cast previous;
+		return key == other.key && registry == other.registry && invocationContext == other.invocationContext
+			&& x == other.x && y == other.y && query == other.query && centered == other.centered
+			&& onDismiss == other.onDismiss && onResult == other.onResult;
+	}
+
+	public function createState(context:BuildContext):CommandPaletteState
+		return new CommandPaletteState(query);
+
+	public function updateState(state:CommandPaletteState):Void
+		state.adopt(query);
+
+	public function body(context:BuildContext, state:CommandPaletteState):ViewRoot {
+		var commands = registry == null ? context.commands : registry;
+		var actualContext = invocationContext == null ? context.commandContext : invocationContext;
+		var model = new CommandPaletteModel(commands, actualContext, state.query, state.selection,
+			next -> {
+				state.query = next;
+				state.selection = -1;
+			},
+				next -> state.selection = next, onResult, onDismiss);
+		var listHeight = (context.viewportHeight - 80).clamp(36, 320).min((model.count() * 36).max(36));
+		return new SearchPicker(key, model,
+			(_, index, selected, hovered, _) -> model.buildItem(index, selected, hovered), () -> {
+				if (onDismiss != null) onDismiss();
+			}, () -> {}, width: 504, rowHeight: 36, maxListHeight: 320, x:,
+				y: centered ? ((context.viewportHeight - listHeight - 58) / 2).max(8) : y, centered:,
+				label: "Command palette", placeholder: "Search commands", dimBackdrop: true, menuSurface: false,
+				layerZIndex: centered ? 1000 : 0).build(context);
+	}
+}
+
+/** A palette's state while it is mounted: the query typed, from the one given, and the command selected. */
+class CommandPaletteState implements Observable {
+	internal var query:String;
+	internal var selection:Int = -1;
+
+	/** The caller's last query, which only a different query replaces. */
+	@:unobservable var given:String;
+
+	internal function new(query:String) {
+		this.query = query;
+		given = query;
+	}
+
+	/** Takes the caller's `query` where it differs from the last one it gave, selecting none. */
+	internal function adopt(query:String):Void {
+		if (query == given) return;
+		given = query;
+		this.query = query;
+		selection = -1;
 	}
 }
 

@@ -29,7 +29,8 @@ accretion, and the review of 2026-12-17 found its shape, not its speed, to be th
    with the given query; Select and ComboBox mount open when they were unmounted open; Tooltip shows at once on
    remount; TextInput's text layout leaks one per key;
    StructuredPropertyEditor keeps drafts with `retainDrafts=false`. (Tabs was thought to keep a pair of signals for
-   every tab key it had closed; it does not, since the store sweeps an entry no build touches.)
+   every tab key it had closed; it does not, since the store sweeps an entry no build touches. Step 3's regression tests
+   did not reproduce Tooltip's or SearchPicker's either, when they are unmounted for a frame.)
 3. **String ids and wrapping.** Each slot is addressed by `context.id("name")`, a node id or a concatenated key
    (`"..:" + tabKey`). Values arrive wrapped: a `State<T>` handle is itself a `Signal`, and four sites store a `Signal`
    inside one (`lazyState(id, () -> new Signal("")).value`). Hand-made revision counters, which ADR 0002 set out to

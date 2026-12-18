@@ -1,5 +1,6 @@
 package haxeon.ui.widgets.overlays;
 
+import haxeon.ui.core.Stateful;
 import haxeon.ui.style.StyleClass;
 import haxeon.ui.core.UiEvent;
 import haxeon.ui.widgets.KeyedView;
@@ -33,7 +34,7 @@ import haxeon.ui.style.StyleState;
 import haxeon.ui.theme.ThemeTokens;
 
 /** Keyboard-focusable popup menu composed from ordinary Haxe buttons. */
-class Menu implements View {
+class Menu implements Stateful<MenuFocusState> {
 	/** The class of each item's button. */
 	public static final ItemClass = new StyleClass("menu-item");
 
@@ -84,10 +85,23 @@ class Menu implements View {
 		this.selectFirstOnOpen = selectFirstOnOpen;
 	}
 
-	public function build(context:BuildContext):haxeon.ui.core.ViewRoot {
+	public function scopeKey():String
+		return key;
+
+	public function inputsEqual(previous:View):Bool {
+		if (!(previous is Menu)) return false;
+		var other:Menu = cast previous;
+		if (items.length != other.items.length) return false;
+		for (index in 0...items.length) if (items[index] != other.items[index]) return false;
+		return key == other.key && x == other.x && y == other.y && onDismiss == other.onDismiss
+			&& onOutsideClick == other.onOutsideClick && selectFirstOnOpen == other.selectFirstOnOpen;
+	}
+
+	public function createState(context:BuildContext):MenuFocusState
+		return new MenuFocusState();
+
+	public function body(context:BuildContext, focusState:MenuFocusState):haxeon.ui.core.ViewRoot {
 		var children:Array<KeyedView> = [];
-		var focusState:MenuFocusState = context.scopedState(context.id("menu-focus:" + key),
-			() -> new MenuFocusState()).value;
 		var fonts = context.fonts;
 		var widthCacheKey = new haxeon.ui.core.Key.KeyHash();
 		widthCacheKey.addInt(context.styleRevision);
@@ -296,15 +310,19 @@ class Menu implements View {
 }
 
 
-private class MenuFocusState {
-	public var initialFocusPending:Bool = true;
-	public var pointerSelection:Bool = false;
-	public var cachedFonts:Null<haxeon.ui.FontCollection> = null;
-	public var cachedWidthKeyA:Int = 0;
-	public var cachedWidthKeyB:Int = 0;
-	public var cachedWidestItem:Float = 160.0;
+/**
+ * A menu's state while it is mounted: whether it still has to focus its first item, whether the pointer selects, and
+ * the widest item it measured.
+ */
+class MenuFocusState {
+	internal var initialFocusPending:Bool = true;
+	internal var pointerSelection:Bool = false;
+	internal var cachedFonts:Null<haxeon.ui.FontCollection> = null;
+	internal var cachedWidthKeyA:Int = 0;
+	internal var cachedWidthKeyB:Int = 0;
+	internal var cachedWidestItem:Float = 160.0;
 
-	public function new() {}
+	internal function new() {}
 }
 
 /** Immutable menu command description. */

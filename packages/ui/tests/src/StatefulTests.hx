@@ -10,6 +10,7 @@ import haxeon.ui.core.Key;
 import haxeon.ui.core.RenderNode;
 import haxeon.ui.core.Stateful;
 import haxeon.ui.core.UiContext;
+import haxeon.ui.core.UiEvent.UiEventKind;
 import haxeon.ui.core.View;
 import haxeon.ui.core.ViewRoot;
 import haxeon.ui.semantics.Semantics;
@@ -18,10 +19,12 @@ import haxeon.ui.widgets.collections.ListView;
 import haxeon.ui.widgets.collections.TableView;
 import haxeon.ui.widgets.collections.TreeView;
 import haxeon.ui.widgets.collections.VirtualList;
+import haxeon.ui.widgets.commands.CommandPalette;
 import haxeon.ui.widgets.controls.ComboBox;
 import haxeon.ui.widgets.controls.Select;
 import haxeon.ui.widgets.controls.Tabs;
 import haxeon.ui.widgets.layout.SplitView;
+import haxeon.ui.widgets.overlays.Tooltip;
 import haxeon.ui.widgets.text.Text;
 import std.test.Expect;
 
@@ -440,6 +443,77 @@ class StatefulMain {
 	public static function comboBoxMountsClosed():Void
 		mountsClosed(() -> new ComboBox("fruit", fruits(), "apple"));
 
+	/** The text the field focused in `ui` shows, or null when no field has focus. */
+	static function focusedFieldText(ui:UiContext):Null<String> {
+		var node = ui.focus.focusedNode();
+		if (node == null || node.styleType != "text-field") return null;
+		var semantics:Null<Semantics> = node.semantics;
+		return semantics == null ? null : semantics.value ?? "";
+	}
+
+	/** A palette opened again takes focus in its field, and starts from its given query, not the one typed before. */
+	public static function paletteOpensAgainFresh():Void {
+		var fonts = FontCollection.create();
+		defer fonts.dispose();
+		fonts.addDefaultFonts();
+		var ui = new UiContext(null, fonts);
+		var frame = new LayoutFrame(640, 480), shown = true, frames = 0;
+		function submit():Void {
+			frames++;
+			ui.submit(new KeyedRoot('$frames', () -> shown ? new CommandPalette("palette", query: "go") : new Empty()),
+				frame);
+		}
+		submit();
+		submit();
+		if (focusedFieldText(ui) != "go") return Expect.fail('opened, the field shows ${focusedFieldText(ui)}');
+		ui.text(UiEventKind.TextInput, "x");
+		submit();
+		if (focusedFieldText(ui) != "gox") return Expect.fail('typed, the field shows ${focusedFieldText(ui)}');
+		shown = false;
+		submit();
+		shown = true;
+		submit();
+		submit();
+		var text = focusedFieldText(ui);
+		if (text == null) return Expect.fail("opened again, the field does not have focus");
+		if (text != "go") return Expect.fail('opened again, the field shows $text');
+		ui.dispose();
+	}
+
+	/** Whether the tooltip in `ui` shows. */
+	static function tooltipShown(ui:UiContext):Bool {
+		var root = ui.root, shown = false;
+		if (root == null) throw new Exception("no tooltip");
+		root.walk(node -> if (node.styleType == "tooltip" && node.style.visible) shown = true);
+		return shown;
+	}
+
+	/** A tooltip mounted again waits for the pointer, though the one before showed when it was unmounted. */
+	public static function tooltipMountsHidden():Void {
+		var fonts = FontCollection.create();
+		defer fonts.dispose();
+		fonts.addDefaultFonts();
+		var ui = new UiContext(null, fonts);
+		var frame = new LayoutFrame(300, 200), shown = true, frames = 0;
+		var anchorStyle = new LayoutStyle {width = LayoutAxis.fixed(100), height = LayoutAxis.fixed(40)};
+		function submit():Void {
+			frames++;
+			ui.submit(new KeyedRoot('$frames', () -> shown ? new Tooltip("tip", new Text("anchor", anchorStyle),
+				new Text("tip"), 0, 50) : new Empty()), frame);
+		}
+		submit();
+		ui.pointerMove(20, 20);
+		submit();
+		if (!tooltipShown(ui)) return Expect.fail("hovered, the tooltip does not show");
+		shown = false;
+		submit();
+		ui.pointerMove(250, 180);
+		shown = true;
+		submit();
+		if (tooltipShown(ui)) return Expect.fail("mounted again, the tooltip shows before the pointer comes back");
+		ui.dispose();
+	}
+
 	static function click(ui:UiContext, x:Float, y:Float):Void {
 		ui.pointerDown(x, y, 0);
 		ui.pointerUp(x, y, 0);
@@ -623,6 +697,12 @@ class StatefulMain {
 
 @:test function tableAdoptsOnlyANewSortAndSelection():Void
 	StatefulMain.tableAdoptsOnlyANewSortAndSelection();
+
+@:test function paletteOpensAgainFresh():Void
+	StatefulMain.paletteOpensAgainFresh();
+
+@:test function tooltipMountsHidden():Void
+	StatefulMain.tooltipMountsHidden();
 
 @:test function selectMountsClosed():Void
 	StatefulMain.selectMountsClosed();
