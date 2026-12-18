@@ -3,6 +3,8 @@ import std.json.Json;
 import haxeon.ui.editing.EditorDocument;
 import haxeon.ui.properties.*;
 import haxeon.ui.properties.PropertyEditor;
+import haxeon.ui.LayoutFrame;
+import haxeon.ui.FontCollection;
 
 /** The JSON value `text` holds. */
 function json(text:String):std.json.JsonValue
@@ -59,24 +61,7 @@ class PropertyTests {
 		var twice = false;
 		try ticket.resolve(Applied) catch (_:Exception) twice = true;
 		check(twice, "Completion is one-shot");
-		var context = new BuildContext(new StateStore());
-		context.setCommandContext(commands);
-		var editor = new PropertyEditor("editor", [descriptor]);
-		ticket = new PropertyPendingEdit();
-		check(!editor.applyValue(context, descriptor, PropertyValue.Int(3)), "Pending is not reported as applied");
-		var count = submissions;
-		editor.applyValue(context, descriptor, PropertyValue.Int(4));
-		check(submissions == count, "Duplicate row submission is blocked until acknowledgment");
-		var revision = editor.revision;
-		ticket.resolve(Rejected("Rejected"));
-		check(editor.revision > revision && value == 1, "Rejection invalidates row without changing model");
-		ticket = new PropertyPendingEdit();
-		editor.applyValue(context, descriptor, PropertyValue.Int(4));
-		value = 4;
-		revision = editor.revision;
-		ticket.resolve(Applied);
-		check(editor.revision > revision && document.history.undoCount == 0,
-			"Acceptance updates row without second undo stack");
+		var before = value;
 		var sync = new PropertyDescriptor("sync", "Sync", PropertyType.Int, () -> PropertyValue.Int(value),
 			(_, next) -> {
 				switch next {
@@ -86,7 +71,7 @@ class PropertyTests {
 			});
 		check(new PropertyBinding(sync, commands).apply(PropertyValue.Int(7)).isApplied(),
 			"Synchronous editing still applies");
-		check(document.history.undoCount == 1 && document.undo() && value == 4 && document.redo() && value == 7,
+		check(document.history.undoCount == 1 && document.undo() && value == before && document.redo() && value == 7,
 			"Synchronous undo and redo remain intact");
 		var vector = new NumericVectorPropertyEditor();
 		var list = new ListPropertyEditor();
@@ -105,6 +90,43 @@ class PropertyTests {
 		check(registry.parse(PropertyType.Custom(ListPropertyEditor.TYPE), "{}") == null,
 			"List import rejects objects");
 	}
+	/** An editor row blocks a second submission while an edit is pending, and shows the owner's rejection. */
+	public static function checkPendingEditorRows():Void {
+		var value = 1, submissions = 0;
+		var ticket = new PropertyPendingEdit();
+		var options = new PropertyDescriptorOptions {minimum = 0, maximum = 10, commit = (_, next, _) -> {
+			submissions++;
+			return Pending(ticket);
+		}
+		};
+		var descriptor = new PropertyDescriptor("size", "Size", PropertyType.Int,
+			() -> PropertyValue.Int(value), (_, _) -> {}, options);
+		var document = new EditorDocument("external");
+		var fonts = FontCollection.create();
+		defer fonts.dispose();
+		fonts.addDefaultFonts();
+		var ui = new UiContext(null, fonts);
+		defer ui.dispose();
+		ui.buildContext.setCommandContext(new CommandContext(document));
+		var root = ui.submit(new PropertyEditor("editor", [descriptor]), new LayoutFrame(320.0, 120.0));
+		var editor:Null<PropertyEditorState> = ui.mountState(root.id);
+		if (editor == null) throw new Exception("A property editor keeps its rows in its mount");
+		var context = ui.buildContext;
+		check(!editor.applyValue(context, descriptor, PropertyValue.Int(3)), "Pending is not reported as applied");
+		var count = submissions;
+		editor.applyValue(context, descriptor, PropertyValue.Int(4));
+		check(submissions == count, "Duplicate row submission is blocked until acknowledgment");
+		ticket.resolve(Rejected("Rejected"));
+		check(editor.errorFor(descriptor.id) == "Rejected" && value == 1,
+			"Rejection reaches the row without changing model");
+		ticket = new PropertyPendingEdit();
+		editor.applyValue(context, descriptor, PropertyValue.Int(4));
+		value = 4;
+		ticket.resolve(Applied);
+		check(editor.errorFor(descriptor.id) == null && document.history.undoCount == 0,
+			"Acceptance updates row without second undo stack");
+	}
+
 	public static function checkRecordControls():Void {
 		var editor = new RecordPropertyEditor(), options = new PropertyDescriptorOptions();
 		options.structure = Record([
@@ -229,6 +251,11 @@ class PropertyTests {
 
 @:test function asynchronousBindingAndHistory():Void
 	PropertyTests.checkAsynchronousBindingAndHistory();
+
+#if !wasm
+@:test function pendingEditorRows():Void
+	PropertyTests.checkPendingEditorRows();
+#end
 
 @:test function structuredControls():Void
 	PropertyTests.checkStructuredControls();

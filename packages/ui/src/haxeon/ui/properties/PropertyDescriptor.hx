@@ -322,7 +322,7 @@ class PropertyPendingEdit {
 }
 
 /** Stable grouping of descriptors rendered by a shared property inspector. */
-class PropertyInspectorSection implements Observable {
+class PropertyInspectorSection {
 	/** A stable identifier. */
 	public final id:String;
 
@@ -332,8 +332,8 @@ class PropertyInspectorSection implements Observable {
 	/** The properties it shows. */
 	public final descriptors:Array<PropertyDescriptor>;
 
-	/** Whether it is open. */
-	public var expanded(default, null):Bool;
+	/** Whether it opens: when the inspector first shows it, and again when this differs from what it gave last. */
+	public final expanded:Bool;
 
 	/** A section `id` of `descriptors`. Throws for a missing id or label, or duplicate descriptor ids. */
 	public function new(id:String, label:String, descriptors:Array<PropertyDescriptor>,
@@ -353,11 +353,12 @@ class PropertyInspectorSection implements Observable {
 		this.expanded = expanded;
 	}
 
-	/** Changes the section state and reports whether it changed. */
-	public function setExpanded(value:Bool):Bool {
-		if (expanded == value)
-			return false;
-		expanded = value;
+	/** Whether `other` describes the same section: its id, label, open state and descriptors. */
+	public function same(other:PropertyInspectorSection):Bool {
+		if (other == this) return true;
+		if (id != other.id || label != other.label || expanded != other.expanded
+			|| descriptors.length != other.descriptors.length) return false;
+		for (index in 0...descriptors.length) if (descriptors[index] != other.descriptors[index]) return false;
 		return true;
 	}
 }

@@ -70,8 +70,8 @@ class SettingsPanel implements View implements Observable implements Disposable 
 	public final compact:Bool;
 
 	@:unobservable final treeModel:SettingsTreeModel;
-	@:unobservable var inspector:Null<PropertyInspector>;
-	@:unobservable var inspectorKey:String;
+	@:unobservable var sections:Null<Array<PropertyInspectorSection>>;
+	@:unobservable var sectionsKey:String;
 	@:unobservable var unsubscribeStore:Null<Void->Void>;
 
 	/** A panel over the settings in `store`. Throws when `key` is empty. */
@@ -87,8 +87,8 @@ class SettingsPanel implements View implements Observable implements Disposable 
 		this.onChanged = onChanged;
 		treeWidth = 220.0;
 		treeModel = new SettingsTreeModel();
-		inspector = null;
-		inspectorKey = "";
+		sections = null;
+		sectionsKey = "";
 		this.labelWidth = labelWidth;
 		this.compact = compact;
 		refresh();
@@ -172,8 +172,11 @@ class SettingsPanel implements View implements Observable implements Disposable 
 		return count == null ? 0 : count;
 	}
 
-	/** The inspector for the selected category; rebuilt only when the category, filter or Advanced switch changes. */
-	public function currentInspector():Null<PropertyInspector> {
+	/**
+	 * The inspector's sections for the selected category, or for every category while searching; made again only when the
+	 * category, filter or switches change. Null when nothing is selected.
+	 */
+	public function currentSections():Null<Array<PropertyInspectorSection>> {
 		if (storeRevision != catalog.store.revision) refresh();
 		var selected = selectedCategory;
 		if (selected == null) return null;
@@ -181,27 +184,23 @@ class SettingsPanel implements View implements Observable implements Disposable 
 		var nextKey = selected + "|" + filter + "|" + showAdvanced
 			+ "|" + modifiedOnly + "|" + restartOnly + "|"
 			+ ((modifiedOnly || restartOnly) ? catalog.store.revision : 0);
-		if (inspector == null || inspectorKey != nextKey) {
-			var sections = [];
+		var current = sections;
+		if (current == null || sectionsKey != nextKey) {
+			var made:Array<PropertyInspectorSection> = [];
 			for (category in searching ? categories() : [selected]) {
 				for (section in catalog.sections(category, filter, showAdvanced, modifiedOnly)) {
-					sections.push(searching
+					made.push(searching
 						? new PropertyInspectorSection(section.id,
 						[for (part in category.split("/")) SettingsCatalog.labelOf(part)].join(" › ") + " — "
 						+ section.label,
 						section.descriptors) : section);
 				}
 			}
-			inspector = new PropertyInspector(key + ":inspector:" + selected,
-				null,
-				null,
-				editorRegistry,
-				sections,
-				null,
-				SettingsCatalog.labelOf(selected) + " settings", searchQuery: filter);
-			inspectorKey = nextKey;
+			current = made;
+			sections = made;
+			sectionsKey = nextKey;
 		}
-		return inspector;
+		return current.length == 0 ? null : current;
 	}
 
 	public function build(context:BuildContext):ViewRoot {
@@ -255,16 +254,16 @@ class SettingsPanel implements View implements Observable implements Disposable 
 			select);
 
 		var inspectorView:View;
-		var current = currentInspector();
-		if (current == null) {
+		var shown = currentSections(), selected = selectedCategory;
+		if (shown == null || selected == null) {
 			inspectorView = new Text(filter.isEmpty()
 				? (modifiedOnly ? "No modified settings." : "No settings.") : "No settings match \"" + filter + "\".");
 		} else {
-			current.setLabelLayout(compact ? 100 : labelWidth, compact);
 			var inspectorStyle = fill();
 			inspectorStyle.padding = new Insets(12.0, 0.0, 4.0, 0.0);
-			current.setStyle(inspectorStyle);
-			inspectorView = current;
+			inspectorView = new PropertyInspector(key + ":inspector:" + selected, null, inspectorStyle, editorRegistry,
+				shown, null, SettingsCatalog.labelOf(selected) + " settings", labelWidth: compact ? 100 : labelWidth,
+				stackedRows: compact, searchQuery: filter);
 		}
 
 		var columnStyle = fill();
@@ -283,7 +282,7 @@ class SettingsPanel implements View implements Observable implements Disposable 
 				new KeyedView("status",
 				new Text(catalog.store.lastError != null
 				? catalog.store.lastError
-				: (current == null ? "0 settings" : current.descriptors.length + " settings")
+				: (shown == null ? 0 : countDescriptors(shown)) + " settings"
 				+ " · Changes save automatically"))];
 		var restart = catalog.store.restartChanges();
 		if (restart.length > 0 || restartOnly) {
@@ -352,6 +351,12 @@ class SettingsPanel implements View implements Observable implements Disposable 
 			}
 		}
 		return root;
+	}
+
+	static function countDescriptors(sections:Array<PropertyInspectorSection>):Int {
+		var count = 0;
+		for (section in sections) count += section.descriptors.length;
+		return count;
 	}
 
 	function compactBody(inspector:View, @:escaping onCategory:ViewRoot->Void):View {

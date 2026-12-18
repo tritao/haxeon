@@ -13,6 +13,11 @@ import haxeon.ui.core.UiContext;
 import haxeon.ui.core.UiEvent.UiEventKind;
 import haxeon.ui.core.View;
 import haxeon.ui.core.ViewRoot;
+import haxeon.ui.properties.PropertyDescriptor;
+import haxeon.ui.properties.PropertyEditor;
+import haxeon.ui.properties.PropertyEditorRegistry;
+import haxeon.ui.properties.PropertyValue;
+import haxeon.ui.properties.StructuredPropertyEditor;
 import haxeon.ui.semantics.Semantics;
 import haxeon.ui.semantics.Semantics.AccessibilityState;
 import haxeon.ui.widgets.collections.ListView;
@@ -26,6 +31,7 @@ import haxeon.ui.widgets.controls.Tabs;
 import haxeon.ui.widgets.layout.SplitView;
 import haxeon.ui.widgets.overlays.Tooltip;
 import haxeon.ui.widgets.text.Text;
+import std.json.JsonValue;
 import std.test.Expect;
 
 /** A counter's state: kept per mount, disposed when the mount ends. */
@@ -480,6 +486,62 @@ class StatefulMain {
 		ui.dispose();
 	}
 
+	/** Whether the control labelled `label` in `ui` takes input; throws when there is none. */
+	static function controlEnabled(ui:UiContext, label:String):Bool
+		return findLabelled(ui, label).enabled;
+
+	/** A structured value's staged edit ends with its editor's mount unless its extension keeps drafts. */
+	public static function structuredDraftsEndWithTheirMount():Void {
+		var fonts = FontCollection.create();
+		defer fonts.dispose();
+		fonts.addDefaultFonts();
+		var ui = new UiContext(null, fonts);
+		var list = new ListPropertyEditor(), registry = new PropertyEditorRegistry();
+		registry.register(list);
+		var current = JsonValue.List([JsonValue.Bool(true)]);
+		var descriptor = new PropertyDescriptor("items", "Items", PropertyType.Custom(ListPropertyEditor.TYPE),
+			() -> PropertyValue.Custom(ListPropertyEditor.TYPE, current), (_, _) -> {});
+		var frame = new LayoutFrame(640, 480), shown = true, frames = 0;
+		function submit():Void {
+			frames++;
+			ui.submit(new KeyedRoot('$frames', () -> shown ? new PropertyEditor("properties", [descriptor], null,
+				registry) : new Empty()), frame);
+		}
+		submit();
+		ui.accessibilityAction(findLabelled(ui, "Items Add item").id.value,
+			haxeon.ui.semantics.AccessibilityRequest.AccessibilityRequestAction.Activate, null, -1, -1, 1);
+		submit();
+		if (!controlEnabled(ui, "Apply Items")) return Expect.fail("adding an item stages no draft");
+		shown = false;
+		submit();
+		shown = true;
+		submit();
+		if (controlEnabled(ui, "Apply Items")) return Expect.fail("mounted again, the editor keeps the old draft");
+		shown = false;
+		submit();
+		list.retainDrafts = true;
+		shown = true;
+		submit();
+		ui.accessibilityAction(findLabelled(ui, "Items Add item").id.value,
+			haxeon.ui.semantics.AccessibilityRequest.AccessibilityRequestAction.Activate, null, -1, -1, 1);
+		submit();
+		shown = false;
+		submit();
+		shown = true;
+		submit();
+		if (!controlEnabled(ui, "Apply Items") || !list.hasDrafts())
+			return Expect.fail("with retainDrafts, the extension keeps the draft across mounts");
+		ui.dispose();
+	}
+
+	static function findLabelled(ui:UiContext, label:String):RenderNode {
+		var root = ui.root, found:Null<RenderNode> = null;
+		if (root == null) throw new Exception("nothing is mounted");
+		root.walk(node -> if (node.semantics != null && node.semantics.label == label) found = node);
+		if (found == null) throw new Exception('no control is labelled $label');
+		return found;
+	}
+
 	/** Whether the tooltip in `ui` shows. */
 	static function tooltipShown(ui:UiContext):Bool {
 		var root = ui.root, shown = false;
@@ -700,6 +762,9 @@ class StatefulMain {
 
 @:test function paletteOpensAgainFresh():Void
 	StatefulMain.paletteOpensAgainFresh();
+
+@:test function structuredDraftsEndWithTheirMount():Void
+	StatefulMain.structuredDraftsEndWithTheirMount();
 
 @:test function tooltipMountsHidden():Void
 	StatefulMain.tooltipMountsHidden();

@@ -119,23 +119,31 @@ class StructuredPropertyEditor implements PropertyEditorExtension {
 			value:PropertyValue,
 			context:BuildContext,
 			enabled:Bool,
+			@:escaping apply:PropertyValue->Void):View
+		return new StructuredValueEditor(this, key, descriptor, value, enabled, apply);
+
+	/** The editor's controls for `value`, with the drafts staged in `state`'s mount or kept by this editor. */
+	@:allow(haxeon.ui.properties.StructuredValueEditor)
+	function describe(state:StructuredValueEditorState,
+			key:String,
+			descriptor:PropertyDescriptor,
+			value:PropertyValue,
+			enabled:Bool,
 			@:escaping apply:PropertyValue->Void):View {
 		var committed:JsonValue = switch value {
 			case Custom(_, data) if (data is JsonValue): data;
 			default: JsonValue.List([]);
 		};
 		var base = Json.print(committed), root = committed;
-		var draftRevision:State<Int> = context.lazyState(context.id(key + ":draft-revision"), () -> 0);
-		var _ = draftRevision.value;
-		var draftState:State<StructuredPropertyDrafts> = context.lazyState(context.id(key + ":drafts"),
-			() -> new StructuredPropertyDrafts(base, committed));
-		var found = retainDrafts ? retainedDrafts.get(descriptor.id) : draftState.value;
+		var _ = state.version;
+		var found = retainDrafts ? retainedDrafts.get(descriptor.id) : state.drafts;
 		if (found != null && found.base != base) {
 			found.reset(base, committed);
 		}
 		// Revert's closure replaces `local`, so it is declared non-null rather than null-checked.
 		var local:StructuredPropertyDrafts = found != null ? found : new StructuredPropertyDrafts(base, committed);
 		if (retainDrafts) retainedDrafts.set(descriptor.id, local);
+		else state.drafts = local;
 		var drafts = local.drafts;
 		if (!vector) root = local.current;
 		/** The value with every draft in place, or null when a draft is not JSON or its item is gone. */
@@ -157,8 +165,7 @@ class StructuredPropertyEditor implements PropertyEditorExtension {
 		function changed():Void {
 			var next = candidate();
 			local.dirty = next == null || Json.print(next) != base;
-			draftState.update(local);
-			draftRevision.update(draftRevision.value + 1);
+			state.changed();
 			if (onDraftChanged != null) onDraftChanged();
 		}
 		function commit():Void {
@@ -177,7 +184,7 @@ class StructuredPropertyEditor implements PropertyEditorExtension {
 			}) {
 				local.dirty = false;
 				if (retainDrafts) retainedDrafts.remove(descriptor.id);
-				draftRevision.update(draftRevision.value + 1);
+				state.changed();
 			}
 			if (onDraftChanged != null) onDraftChanged();
 		}
@@ -396,7 +403,7 @@ class StructuredPropertyEditor implements PropertyEditorExtension {
 				accessibilityLabel: "Apply " + descriptor.label);
 			var revert = new Button("Revert", onClick: () -> {
 				local.reset(base, committed);
-				draftRevision.update(draftRevision.value + 1);
+				state.changed();
 				if (onDraftChanged != null) onDraftChanged();
 			}, key: "revert", enabled: enabled && local.dirty,
 				accessibilityLabel: record ? "Revert record draft" : "Revert list draft");
@@ -504,7 +511,50 @@ private class StructuredDraft {
 	}
 }
 
-private class StructuredPropertyDrafts {
+/** A structured value's controls, as a component whose mount keeps the drafts staged in them. */
+internal class StructuredValueEditor implements Stateful<StructuredValueEditorState> {
+	final editor:StructuredPropertyEditor;
+	final key:String;
+	final descriptor:PropertyDescriptor;
+	final value:PropertyValue;
+	final enabled:Bool;
+	final apply:PropertyValue->Void;
+
+	public function new(editor:StructuredPropertyEditor, key:String, descriptor:PropertyDescriptor, value:PropertyValue,
+			enabled:Bool, @:escaping apply:PropertyValue->Void) {
+		this.editor = editor;
+		this.key = key;
+		this.descriptor = descriptor;
+		this.value = value;
+		this.enabled = enabled;
+		this.apply = apply;
+	}
+
+	public function scopeKey():String
+		return key;
+
+	public function createState(context:BuildContext):StructuredValueEditorState
+		return new StructuredValueEditorState();
+
+	public function body(context:BuildContext, state:StructuredValueEditorState):ViewRoot
+		return editor.describe(state, key, descriptor, value, enabled, apply).build(context);
+}
+
+/**
+ * A structured value editor's mount: the drafts it stages, unless its editor keeps them (`retainDrafts`), and a count of
+ * the changes to them, which its body reads since the drafts change in place.
+ */
+internal class StructuredValueEditorState implements Observable {
+	public var version(default, null):Int = 0;
+	@:unobservable public var drafts:Null<StructuredPropertyDrafts> = null;
+
+	public function new() {}
+
+	public function changed():Void
+		version++;
+}
+
+internal class StructuredPropertyDrafts {
 	public var base:String;
 	public var current:JsonValue;
 	public var dirty:Bool = false;

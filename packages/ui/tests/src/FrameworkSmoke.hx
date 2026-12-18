@@ -5587,9 +5587,11 @@ class FrameworkSmoke {
 		var mixedProperty = new PropertyDescriptor("visible",
 			"Visible", PropertyType.Bool, () -> PropertyValue.Mixed, (_,
 			_) -> {}, null);
-		var inspector = new PropertyEditor("inspector", [massProperty, modeProperty, mixedProperty]);
-		var inspectorRoot = uiContext.submit(inspector, new LayoutFrame(480.0, 320.0));
-		if (inspectorRoot == null || inspectorRoot.children.length < 4
+		var inspectorRoot = uiContext.submit(new PropertyEditor("inspector",
+			[massProperty, modeProperty, mixedProperty]),
+			new LayoutFrame(480.0, 320.0));
+		var inspector:Null<PropertyEditorState> = inspectorRoot == null ? null : uiContext.mountState(inspectorRoot.id);
+		if (inspectorRoot == null || inspector == null || inspectorRoot.children.length < 4
 			|| !PropertyValue.same(PropertyValue.Float(2.0),
 			PropertyValue.Float(2.0))) return false;
 		var sectionChanges = 0;
@@ -5601,19 +5603,25 @@ class FrameworkSmoke {
 				], scrollable:, onSectionExpanded: (id, expanded) -> {
 					if (id == "display" && !expanded) sectionChanges++;
 				});
-		var composedInspector = composed(true);
-		if (!composedInspector.isPristine()) return false;
-		var composedRoot = uiContext.submit(composedInspector, new LayoutFrame(480.0, 320.0));
-		if (composedRoot == null || composedRoot.semantics == null
+		var composedRoot = uiContext.submit(composed(true), new LayoutFrame(480.0, 320.0));
+		var composedState:Null<PropertyInspectorState> = composedRoot == null
+			? null : uiContext.mountState(composedRoot.id);
+		if (composedRoot == null || composedState == null || composedRoot.semantics == null
 			|| composedRoot.semantics.label != "Inspector"
-			|| !composedInspector.isSectionExpanded("display")) return false;
-		if (!composedInspector.setSectionExpanded("display", false) || sectionChanges != 1
-			|| composedInspector.isSectionExpanded("display") || composedInspector.isPristine()) return false;
-		composedRoot = uiContext.submit(composedInspector, new LayoutFrame(480.0, 320.0));
+			|| !composedState.isExpanded("display")) return false;
+		var displayHeader:Null<RenderNode> = null;
+		composedRoot.walk(node -> {
+			if (node.semantics != null && node.semantics.label == "Display") displayHeader = node;
+		});
+		if (displayHeader == null || !uiContext.accessibilityAction(displayHeader.id.value,
+			haxeon.ui.semantics.AccessibilityRequest.AccessibilityRequestAction.Activate, null, -1, -1, 1)
+			|| sectionChanges != 1 || composedState.isExpanded("display")) return false;
+		composedRoot = uiContext.submit(composed(true), new LayoutFrame(480.0, 320.0));
+		var remounted:Null<PropertyInspectorState> = uiContext.mountState(composedRoot.id);
+		if (remounted != composedState || composedState.isExpanded("display")) return false;
 		if (composedRoot == null || composedRoot.children.length == 0 || composedRoot.children[0].children.length == 0
 			|| composedRoot.children[0].children[0].children.length != 3) return false;
-		composedInspector = composed(false);
-		composedRoot = uiContext.submit(composedInspector, new LayoutFrame(480.0, 320.0));
+		composedRoot = uiContext.submit(composed(false), new LayoutFrame(480.0, 320.0));
 		if (composedRoot.styleType != "column" || composedRoot.semantics == null || composedRoot.semantics.role
 			!= AccessibilityRole.Group || composedRoot.semantics.label != "Inspector") return false;
 		var embeddedScrolls = 0;
@@ -5697,9 +5705,11 @@ class FrameworkSmoke {
 					throw new Exception("Position requires a vec3 value");
 			}
 		});
-		var customInspector = new PropertyEditor("custom-inspector", [vectorProperty], null, customRegistry);
-		var customRoot = uiContext.submit(customInspector, new LayoutFrame(480.0, 120.0));
-		var customPresentationValid = customRoot != null && customRegistry.display(PropertyValue.Custom("vec3",
+		var customRoot = uiContext.submit(new PropertyEditor("custom-inspector", [vectorProperty], null,
+			customRegistry),
+			new LayoutFrame(480.0, 120.0));
+		var customInspector:Null<PropertyEditorState> = customRoot == null ? null : uiContext.mountState(customRoot.id);
+		var customPresentationValid = customInspector != null && customRegistry.display(PropertyValue.Custom("vec3",
 			vector)) == "1, 2, 3" && customRegistry.editableText(PropertyValue.Custom("vec3",
 			vector)) == "1,2,3";
 		if (!customPresentationValid) return false;

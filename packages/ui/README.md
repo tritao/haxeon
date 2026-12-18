@@ -350,11 +350,12 @@ Mixed values are preserved for multi-selection; edits apply to the active
 `PropertyInspector` composes those editors into a scrollable, sectioned
 inspector. Pass descriptors directly to group them by descriptor category, or
 pass explicit `PropertyInspectorSection` values when the application needs a
-stable editor-specific order and section labels. Sections can be collapsed and
-their state persists on the inspector instance; `onSectionExpanded` can be
-used to persist that preference with the workspace. `PropertyInspector` also
-forwards `applyValue(...)` to the section editor, so programmatic edits use the
-same validation and undo path as visible controls.
+stable editor-specific order and section labels. Both are descriptions, made
+again each build: drafts, errors and edits in flight live with each editor's
+mount, and whether a section is open with the inspector's. A section opens as
+its `expanded` gives, and again when a later description gives a different
+value; `onSectionExpanded` reports the user's toggles, so the application can
+persist that preference with the workspace and give it back.
 
 Application types can extend that inspector without changing NativeKit's core
 property enum. Register a `PropertyEditorExtension` in a
@@ -520,7 +521,8 @@ or rejects it. Resolve cancellation when disposing the owner. The inspector
 blocks duplicate submissions for that row, retains drafts during pending work
 and rejection, and clears scalar drafts on acceptance. Observers receive both
 submission and eventual completion; queue acceptance is never reported as a
-committed mutation. Hosts can read `PropertyInspector.errorFor(id)` for diagnostics.
+committed mutation. A row's error is part of its editor's mount state
+(`PropertyEditorState.errorFor(id)`).
 
 Register `NumericVectorPropertyEditor`, `ListPropertyEditor` and `RecordPropertyEditor` in the inspector's
 `PropertyEditorRegistry`, using their `TYPE` constants with `PropertyType.Custom`
