@@ -343,8 +343,10 @@ class BuildCacheLoader {
 		var normalized = StringTools.replace(path, "\\", "/");
 		return StringTools.endsWith(normalized, "haxeon/wasm/HaxeonHost.hxi")
 			|| StringTools.endsWith(normalized, "haxeon/wasm/HaxeonCrypto.hxi")
+			|| StringTools.endsWith(normalized, "haxeon/wasm/HaxeonLz4.hxi")
 			|| StringTools.endsWith(normalized, "haxeon/wasm/HaxeonHost.hxmap")
-			|| StringTools.endsWith(normalized, "haxeon/wasm/HaxeonCrypto.hxmap");
+			|| StringTools.endsWith(normalized, "haxeon/wasm/HaxeonCrypto.hxmap")
+			|| StringTools.endsWith(normalized, "haxeon/wasm/HaxeonLz4.hxmap");
 	}
 
 	static function sortedFfiTexts(texts:Null<Array<String>>):Array<String> {

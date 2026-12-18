@@ -51,6 +51,14 @@ function writeAtomic(path:Path, content:Bytes):Result<Void, FileError>
 function writeAtomicText(path:Path, text:String):Result<Void, FileError>
 	return Operations.writeAtomic(null, path, Bytes.ofString(text));
 
+/** Replaces the file `path` with `data` in one step via a sibling temporary file and atomic rename. */
+function writeBytesAtomic(path:Path, data:Bytes):Result<Void, FileError>
+	return Operations.writeAtomic(null, path, data);
+
+/** Replaces the file `path` with `text` as UTF-8 in one step via a sibling temporary file and atomic rename. */
+function writeTextAtomic(path:Path, text:String):Result<Void, FileError>
+	return Operations.writeAtomic(null, path, Bytes.ofString(text));
+
 /** What is at `path`, following a symbolic link to what it points to. */
 function metadata(path:Path):Result<Metadata, FileError>
 	return Operations.metadata(null, path, true);

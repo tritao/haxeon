@@ -183,11 +183,13 @@ class CompilerSession {
 		case Wasm32 | WasmGc: {
 			interfaces: [
 				Path.join([stdlib, "haxeon/wasm/HaxeonHost.hxi"]),
-				Path.join([stdlib, "haxeon/wasm/HaxeonCrypto.hxi"])
+				Path.join([stdlib, "haxeon/wasm/HaxeonCrypto.hxi"]),
+				Path.join([stdlib, "haxeon/wasm/HaxeonLz4.hxi"])
 			],
 			projections: [
 				Path.join([stdlib, "haxeon/wasm/HaxeonHost.hxmap"]),
-				Path.join([stdlib, "haxeon/wasm/HaxeonCrypto.hxmap"])
+				Path.join([stdlib, "haxeon/wasm/HaxeonCrypto.hxmap"]),
+				Path.join([stdlib, "haxeon/wasm/HaxeonLz4.hxmap"])
 			]
 		};
 		case _: {interfaces: [], projections: []};

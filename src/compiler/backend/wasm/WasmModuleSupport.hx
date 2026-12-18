@@ -23,6 +23,7 @@ import compiler.backend.wasm.WasmModule.WasmModule;
 import compiler.backend.wasm.WasmModule.WasmDataSegment;
 import compiler.backend.wasm.runtime.WasmCAbi;
 import compiler.backend.wasm.runtime.WasmCryptoRuntime;
+import compiler.backend.wasm.runtime.WasmLz4Runtime;
 import compiler.backend.wasm.runtime.WasmScalarAbi;
 
 typedef WasmClosureTypes = {
@@ -240,7 +241,8 @@ class WasmModuleSupport {
 			used:compiler.core.Symbol.SymbolMap<Bool>):Void {
 		for (native in program.cNatives) {
 			var id = compiler.core.Symbol.SymbolTable.known(native.name);
-			if (id.isNone() || !used.exists(id) || native.library == WasmCryptoRuntime.LIBRARY)
+			if (id.isNone() || !used.exists(id) || native.library == WasmCryptoRuntime.LIBRARY
+				|| native.library == WasmLz4Runtime.LIBRARY)
 				continue;
 			var type:WasmFunctionType = WasmCAbi.of(native)
 				.importType([for (argument in native.arguments) requireValueType(argument)],

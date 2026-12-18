@@ -1,5 +1,8 @@
 package compiler.types.analysis;
 
+import compiler.core.Symbol.SymbolId;
+import compiler.core.Symbol.SymbolMap;
+import compiler.core.Symbol.SymbolTable;
 import compiler.semantic.DeclarationFacts;
 import compiler.semantic.DeclarationFacts.FactAspect;
 import compiler.semantic.DeclarationTable;
@@ -221,7 +224,7 @@ class PurityInference {
 		if (privateMaps != null)
 			for (name in privateMaps)
 				if (!hasArgument(arguments, name))
-					walker.privateMaps.set(name, true);
+					walker.privateMaps.set(SymbolTable.intern(name), true);
 		for (argument in arguments) {
 			if (argument.defaultValue != null && !walker.value(argument.defaultValue))
 				return null;
@@ -252,7 +255,7 @@ class PurityInference {
 				indexed:Bool
 			}> {
 		var walker = new PurityWalker(inference, functionName);
-		var stores:{fields:Map<String, Bool>, indexed:Bool} = {fields: [], indexed: false};
+		var stores:{fields:SymbolMap<Bool>, indexed:Bool} = {fields: new SymbolMap(), indexed: false};
 		walker.stores = stores;
 		walker.declare("this");
 		for (name in outerLocals)
@@ -260,14 +263,14 @@ class PurityInference {
 				outerMaps != null && outerMaps.indexOf(name) >= 0);
 		if (privateMaps != null)
 			for (name in privateMaps)
-				walker.privateMaps.set(name, true);
+				walker.privateMaps.set(SymbolTable.intern(name), true);
 		if (!walker.columnarStatements(body, start, count))
 			return null;
 		if (extraExprId != AstExprId.NONE && !walker.columnarExpressionPublic(body, extraExprId))
 			return null;
 		return {
 			dependencies: [for (key in walker.dependencies.keys()) key],
-			fields: [for (field in stores.fields.keys()) field],
+			fields: [for (field in stores.fields.keys()) field.name()],
 			indexed: stores.indexed
 		};
 	}
@@ -280,7 +283,7 @@ class PurityInference {
 				indexed:Bool
 			}> {
 		var walker = new PurityWalker(inference, functionName);
-		var stores:{fields:Map<String, Bool>, indexed:Bool} = {fields: [], indexed: false};
+		var stores:{fields:SymbolMap<Bool>, indexed:Bool} = {fields: new SymbolMap(), indexed: false};
 		walker.stores = stores;
 		walker.declare("this");
 		for (name in outerLocals)
@@ -288,12 +291,12 @@ class PurityInference {
 				outerMaps != null && outerMaps.indexOf(name) >= 0);
 		if (privateMaps != null)
 			for (name in privateMaps)
-				walker.privateMaps.set(name, true);
+				walker.privateMaps.set(SymbolTable.intern(name), true);
 		if (!walker.statements(body))
 			return null;
 		return {
 			dependencies: [for (key in walker.dependencies.keys()) key],
-			fields: [for (field in stores.fields.keys()) field],
+			fields: [for (field in stores.fields.keys()) field.name()],
 			indexed: stores.indexed
 		};
 	}
@@ -309,7 +312,7 @@ class PurityInference {
 				fields:Array<String>
 			}> {
 		var walker = new PurityWalker(inference, owner + "." + fn.name);
-		var stores:{fields:Map<String, Bool>, indexed:Bool} = {fields: [], indexed: false};
+		var stores:{fields:SymbolMap<Bool>, indexed:Bool} = {fields: new SymbolMap(), indexed: false};
 		walker.stores = stores;
 		walker.setterOf = {owner: owner, property: property};
 		walker.declare("this");
@@ -322,7 +325,7 @@ class PurityInference {
 			return null;
 		return {
 			dependencies: [for (key in walker.dependencies.keys()) key],
-			fields: [for (field in stores.fields.keys()) field]
+			fields: [for (field in stores.fields.keys()) field.name()]
 		};
 	}
 
@@ -442,10 +445,10 @@ class PurityInference {
 			enums:Map<String, AstEnum>, names:PurityNames,
 			?found:Map<String, Null<Map<String, Bool>>>):Map<String, Bool> {
 		var inference = new PurityInference(signatures, classes, enums, names),
-			dependencies:Map<String, Map<String, Bool>> = [],
+			dependencies = new SymbolMap<Map<String, Bool>>(),
 			receiverFacts:Map<String, Bool> = [],
-			operatorMethods:Array<String> = [],
-			stringMethods:Array<String> = [];
+			operatorMethods:Array<SymbolId> = [],
+			stringMethods:Array<SymbolId> = [];
 		// Receiver writes are a separate property from global purity and its abstract-operator restrictions.
 		for (name => fn in signatures)
 			if (readOnlyReceiver(name, fn, classes, abstracts, aliases))
@@ -458,56 +461,59 @@ class PurityInference {
 			if (key == null || (fn != null && fn.isExtern == true)) continue;
 			var needs = inference.constructionDependencies(name, declaration, fn);
 			if (found != null) found.set(key, needs);
-			if (needs != null) dependencies.set(key, needs);
+			if (needs != null) dependencies.set(SymbolTable.intern(key), needs);
 		}
 		for (name => fn in signatures) {
 			var role = inference.roleOf(name, fn, abstracts);
 			if (role == 0)
 				continue;
+			var nameSym = SymbolTable.intern(name);
 			if (role & OPERATOR != 0)
-				operatorMethods.push(name);
+				operatorMethods.push(nameSym);
 			if (role & STRING != 0)
-				stringMethods.push(name);
+				stringMethods.push(nameSym);
 			var needs = inference.dependenciesOf(fn, name);
 			if (found != null)
 				found.set(name, needs);
 			if (needs != null)
-				dependencies.set(name, needs);
+				dependencies.set(nameSym, needs);
 		}
-		for (name in operatorMethods)
-			if (!dependencies.exists(name))
+		for (nameSym in operatorMethods)
+			if (!dependencies.exists(nameSym))
 				return receiverFacts;
 		var stringsPure = true;
-		var stringMethodSet:Map<String, Bool> = [];
-		for (name in stringMethods) {
-			stringMethodSet.set(name, true);
-			if (!dependencies.exists(name))
+		var stringMethodSet = new SymbolMap<Bool>();
+		for (nameSym in stringMethods) {
+			stringMethodSet.set(nameSym, true);
+			if (!dependencies.exists(nameSym))
 				stringsPure = false;
 		}
 		// Greatest fixpoint via reverse-dependency worklist: recursive functions without effects remain pure.
-		var dependents:Map<String, Array<String>> = [];
-		var impureQueue:Array<String> = [];
-		for (name => needs in dependencies) {
+		var toStringSym = SymbolTable.intern(TO_STRING);
+		var dependents = new SymbolMap<Array<SymbolId>>();
+		var impureQueue:Array<SymbolId> = [];
+		for (nameSym => needs in dependencies) {
 			var impure = false;
 			for (dependency in needs.keys()) {
-				if (dependency == TO_STRING) {
+				var depSym = SymbolTable.intern(dependency);
+				if (depSym == toStringSym) {
 					if (!stringsPure) {
 						impure = true;
 						break;
 					}
-				} else if (!dependencies.exists(dependency) && !names.isAnnotatedPure(dependency)) {
+				} else if (!dependencies.exists(depSym) && !names.isAnnotatedPure(dependency)) {
 					impure = true;
 					break;
 				}
-				var list = dependents.get(dependency);
+				var list = dependents.get(depSym);
 				if (list == null) {
 					list = [];
-					dependents.set(dependency, list);
+					dependents.set(depSym, list);
 				}
-				list.push(name);
+				list.push(nameSym);
 			}
 			if (impure)
-				impureQueue.push(name);
+				impureQueue.push(nameSym);
 		}
 		var head = 0;
 		while (head < impureQueue.length) {
@@ -516,7 +522,7 @@ class PurityInference {
 				continue;
 			if (stringsPure && stringMethodSet.exists(dropped)) {
 				stringsPure = false;
-				var toStringUsers = dependents.get(TO_STRING);
+				var toStringUsers = dependents.get(toStringSym);
 				if (toStringUsers != null)
 					for (user in toStringUsers)
 						if (dependencies.exists(user))
@@ -528,13 +534,15 @@ class PurityInference {
 					if (dependencies.exists(user))
 						impureQueue.push(user);
 		}
-		for (name in operatorMethods)
-			if (!dependencies.exists(name))
+		for (nameSym in operatorMethods)
+			if (!dependencies.exists(nameSym))
 				return receiverFacts;
 		var result = receiverFacts;
-		for (name in dependencies.keys())
+		for (nameSym in dependencies.keys()) {
+			var name = nameSym.name();
 			if (StringTools.startsWith(name, FRESH_CONSTRUCTOR) || inference.isCandidate(name))
 				result.set(name, true);
+		}
 		return result;
 	}
 
@@ -629,14 +637,15 @@ class PurityInference {
 	public function freshConstructorKey(name:String):Null<String> {
 		// One walk up the base chain. It runs before declarations are validated, so a cyclic chain, which validation rejects,
 		// ends the walk with no fact instead of recursing.
-		var seen:Map<String, Bool> = [], current = name;
+		var seen = new SymbolMap<Bool>(), current = name;
 		while (true) {
 			note(FactAspect.Shape, current);
+			var currentSym = SymbolTable.intern(current);
 			var declaration = classOf(current);
 			if (declaration == null || declaration.isExtern == true || declaration.typeParameters.length != 0
-				|| seen.exists(current))
+				|| seen.exists(currentSym))
 				return null;
-			seen.set(current, true);
+			seen.set(currentSym, true);
 			var base = declaration.base;
 			if (base == null)
 				return constructorFact(name);
@@ -826,10 +835,10 @@ private class PurityWalker {
 	public final dependencies:Map<String, Bool> = [];
 
 	/** Outer locals that are maps nothing else can reach: operating on one changes no state anyone else can see. */
-	public final privateMaps:Map<String, Bool> = [];
+	public final privateMaps = new SymbolMap<Bool>();
 
 	/** When set, element and plain field stores are recorded here instead of rejected (see `localBodyStores`). */
-	public var stores:Null<{fields:Map<String, Bool>, indexed:Bool}> = null;
+	public var stores:Null<{fields:SymbolMap<Bool>, indexed:Bool}> = null;
 
 	/** When analyzing a setter (`setterStores`): its class and property, whose bare field stores it records. */
 	public var setterOf:Null<{owner:String, property:String}> = null;
@@ -841,7 +850,7 @@ private class PurityWalker {
 	final functionName:String;
 
 	/** Local name to what is known about it; see `LocalFact`. */
-	final scopes:Array<Map<String, LocalFact>> = [[]];
+	final scopes:Array<SymbolMap<LocalFact>> = [new SymbolMap()];
 	final ownerName:Null<String>;
 
 	public function new(inference:PurityInference, functionName:String) {
@@ -859,7 +868,7 @@ private class PurityWalker {
 	public function declare(name:String, numeric:Bool = false, ?className:String, iterable:Bool = false,
 			array:Bool = false, string:Bool = false,
 			stringArray:Bool = false, map:Bool = false):Void
-		scopes[scopes.length - 1].set(name, {
+		scopes[scopes.length - 1].set(SymbolTable.intern(name), {
 			numeric: numeric,
 			className: className,
 			iterable: iterable,
@@ -874,7 +883,8 @@ private class PurityWalker {
 	 * outer local declared, so these share their facts, which are never changed.
 	 */
 	public function declareOuter(name:String, array:Bool, map:Bool):Void
-		scopes[scopes.length - 1].set(name, array ? (map ? OUTER_ARRAY_MAP : OUTER_ARRAY) : map ? OUTER_MAP : OUTER);
+		scopes[scopes.length - 1].set(SymbolTable.intern(name),
+			array ? (map ? OUTER_ARRAY_MAP : OUTER_ARRAY) : map ? OUTER_MAP : OUTER);
 
 	static final OUTER:LocalFact = outerFact(false, false);
 	static final OUTER_ARRAY:LocalFact = outerFact(true, false);
@@ -921,11 +931,15 @@ private class PurityWalker {
 		};
 
 	function localFact(name:String):Null<LocalFact> {
+		var id = SymbolTable.known(name);
+		if (id.isNone())
+			return null;
 		var index = scopes.length;
 		while (index > 0) {
 			index--;
-			if (scopes[index].exists(name))
-				return scopes[index].get(name);
+			var found = scopes[index].get(id);
+			if (found != null)
+				return found;
 		}
 		return null;
 	}
@@ -976,14 +990,17 @@ private class PurityWalker {
 		return this.expression(expression);
 
 	function isLocal(name:String):Bool {
+		var id = SymbolTable.known(name);
+		if (id.isNone())
+			return false;
 		for (scope in scopes)
-			if (scope.exists(name))
+			if (scope.exists(id))
 				return true;
 		return false;
 	}
 
 	function scoped(action:() -> Bool):Bool {
-		scopes.push([]);
+		scopes.push(new SymbolMap());
 		var result = action();
 		scopes.pop();
 		return result;
@@ -1526,7 +1543,7 @@ private class PurityWalker {
 	function recordFieldStore(field:String):Void {
 		var recorded = stores;
 		if (recorded != null)
-			recorded.fields.set(field, true);
+			recorded.fields.set(SymbolTable.intern(field), true);
 	}
 
 	function recordIndexedStore():Void {
@@ -1540,12 +1557,13 @@ private class PurityWalker {
 	 * under the same name, which is a different variable.
 	 */
 	function isOuterPrivateMap(name:String):Bool {
-		if (!privateMaps.exists(name))
+		var id = SymbolTable.known(name);
+		if (id.isNone() || !privateMaps.exists(id))
 			return false;
 		var index = scopes.length;
 		while (index > 0) {
 			index--;
-			if (scopes[index].exists(name))
+			if (scopes[index].exists(id))
 				return index == 0;
 		}
 		return false;
@@ -1645,7 +1663,7 @@ private class PurityWalker {
 		return columnarStatements(b, b.rootStart, b.rootCount);
 
 	public function columnarStatements(b:AstBody, start:Int, count:Int):Bool {
-		scopes.push([]);
+		scopes.push(new SymbolMap());
 		var ok = true;
 		for (i in 0...count)
 			if (!columnarStatement(b, b.poolAt(start + i))) {
@@ -1775,7 +1793,7 @@ private class PurityWalker {
 					if (catchTable != null)
 						for (i in 0...cCount) {
 							var c = catchTable[cStart + i];
-							scopes.push([]);
+							scopes.push(new SymbolMap());
 							declare(b.strings[c.name]);
 							var ok = columnarStatements(b, c.stmtsStart, c.stmtsCount);
 							scopes.pop();
@@ -1804,7 +1822,7 @@ private class PurityWalker {
 				var meta = b.stmtArg1At(id);
 				var keyName = b.strings[b.poolAt(meta)];
 				var valNameId = b.poolAt(meta + 1);
-				scopes.push([]);
+				scopes.push(new SymbolMap());
 				declare(keyName, true);
 				if (valNameId >= 0)
 					declare(b.strings[valNameId]);
@@ -1823,7 +1841,7 @@ private class PurityWalker {
 				if (caseTable != null)
 					for (i in 0...cCount) {
 						var sc = caseTable[cStart + i];
-						scopes.push([]);
+						scopes.push(new SymbolMap());
 						bindCasePatternsCol(b, sc.patternsStart, sc.patternsCount);
 						var ok = (sc.guardExpr == AstExprId.NONE || columnarExpression(b, sc.guardExpr))
 							&& columnarStatements(b, sc.stmtsStart, sc.stmtsCount);
@@ -1911,7 +1929,7 @@ private class PurityWalker {
 			case KAssignmentValue:
 				columnarStatement(b, b.exprArg0At(id));
 			case KBlockExpression:
-				scopes.push([]);
+				scopes.push(new SymbolMap());
 				var ok = true;
 				var start = b.exprArg0At(id), count = b.exprArg1At(id);
 				for (i in 0...count)
@@ -1937,7 +1955,7 @@ private class PurityWalker {
 					if (caseTable != null)
 						for (i in 0...cCount) {
 							var sc = caseTable[cStart + i];
-							scopes.push([]);
+							scopes.push(new SymbolMap());
 							bindCasePatternsCol(b, sc.patternsStart, sc.patternsCount);
 							var ok = (sc.guardExpr == AstExprId.NONE || columnarExpression(b, sc.guardExpr))
 								&& columnarExpression(b, sc.resultExpr);
@@ -1971,7 +1989,7 @@ private class PurityWalker {
 				var keyName = b.strings[b.poolAt(meta)];
 				var valNameId = b.poolAt(meta + 1);
 				var filterId:AstExprId = b.poolAt(meta + 2);
-				scopes.push([]);
+				scopes.push(new SymbolMap());
 				declare(keyName);
 				if (valNameId >= 0)
 					declare(b.strings[valNameId]);

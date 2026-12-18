@@ -37,6 +37,7 @@ import compiler.backend.wasm.incremental.WasmUnitCache;
 import compiler.backend.wasm.lower.WasmExceptionLowering;
 import compiler.backend.wasm.lower.WasmOptimizer;
 import compiler.backend.wasm.runtime.WasmCryptoRuntime;
+import compiler.backend.wasm.runtime.WasmLz4Runtime;
 import compiler.backend.wasm.runtime.WasmReflectionTable;
 import compiler.backend.wasm.runtime.WasmScalarAbi;
 import compiler.backend.wasm.runtime.WasmTypedInterfaceTables;
@@ -454,6 +455,8 @@ class WasmLinearModuleBuilder {
 		}
 		linkRuntime();
 		WasmCryptoRuntime.link(module, functions, program, usedCNatives, options.standardLibrary,
+			runtimeNeutral ? requiredFuelFunction() : null);
+		WasmLz4Runtime.link(module, functions, program, usedCNatives, options.standardLibrary,
 			runtimeNeutral ? requiredFuelFunction() : null);
 		WasmLinearGc.build(context);
 		allocator = WasmLinearAllocator.build(context);

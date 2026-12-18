@@ -6,6 +6,9 @@ import compiler.core.Diagnostic.CompileError;
 import compiler.core.DiagnosticCode;
 import compiler.core.InternalError;
 import compiler.core.Source.SourceSpan;
+import compiler.core.Symbol.SymbolId;
+import compiler.core.Symbol.SymbolMap;
+import compiler.core.Symbol.SymbolTable;
 import compiler.ffi.NativeLayout;
 import compiler.runtime.PlatformAbi;
 import compiler.semantic.DeclarationReads;
@@ -101,11 +104,11 @@ private class ParameterEnumUsage extends compiler.types.analysis.GenericTypeWalk
  */
 private class ParameterStructureUsage extends compiler.types.analysis.BindingWalker {
 	final parameter:String;
-	final paramNames:Map<String, Bool>;
+	final paramNames:SymbolMap<Bool>;
 	var inObjectLiteral = 0;
 	var found = false;
 
-	public function new(parameter:String, fieldNames:Map<String, Bool>) {
+	public function new(parameter:String, fieldNames:SymbolMap<Bool>) {
 		super();
 		this.parameter = parameter;
 		this.paramNames = fieldNames.copy();
@@ -128,7 +131,7 @@ private class ParameterStructureUsage extends compiler.types.analysis.BindingWal
 	override function declared(name:String, declaration:Int, kind:compiler.types.analysis.BindingWalker.BindingKind,
 			type:Null<AstType>, initializer:Null<AstExpression>, nameSpan:Null<SourceSpan>):Void {
 		if (type != null && AstPredicates.containsSyntaxParameter(type, parameter))
-			paramNames.set(name, true);
+			paramNames.set(SymbolTable.intern(name), true);
 	}
 
 	override function expression(value:AstExpression):Void {
@@ -140,10 +143,11 @@ private class ParameterStructureUsage extends compiler.types.analysis.BindingWal
 				super.expression(value);
 				inObjectLiteral--;
 				return;
-			case Variable(name, _, _) if (inObjectLiteral > 0 && paramNames.exists(name)):
+			case Variable(name, _, _) if (inObjectLiteral > 0 && paramNames.exists(SymbolTable.known(name))):
 				found = true;
 				return;
-			case Member(Variable("this", _, _), fieldName, _) if (inObjectLiteral > 0 && paramNames.exists(fieldName)):
+			case Member(Variable("this", _, _), fieldName, _)
+				if (inObjectLiteral > 0 && paramNames.exists(SymbolTable.known(fieldName))):
 				found = true;
 				return;
 			default:
@@ -161,7 +165,7 @@ private class ParameterStructureUsage extends compiler.types.analysis.BindingWal
 				inObjectLiteral--;
 				return;
 			case KVariable:
-				if (inObjectLiteral > 0 && paramNames.exists(body.strings[body.exprArg0At(id)])) {
+				if (inObjectLiteral > 0 && paramNames.exists(SymbolTable.known(body.strings[body.exprArg0At(id)]))) {
 					found = true;
 					return;
 				}
@@ -169,7 +173,7 @@ private class ParameterStructureUsage extends compiler.types.analysis.BindingWal
 				if (inObjectLiteral > 0) {
 					var recv = body.exprArg0At(id);
 					if (body.exprKindAt(recv) == KVariable && body.strings[body.exprArg0At(recv)] == "this"
-						&& paramNames.exists(body.strings[body.exprArg1At(id)])) {
+						&& paramNames.exists(SymbolTable.known(body.strings[body.exprArg1At(id)]))) {
 						found = true;
 						return;
 					}
@@ -212,15 +216,15 @@ class TypeRepresentation {
 	static inline var MAX_OWNER_TYPE_NODES:Int = 4096;
 	final session:TypingSession;
 	/** `functionUsesGenericEnum` by function and parameter. */
-	final enumBodyUses:Map<String, KeptAnswer> = [];
+	final enumBodyUses = new SymbolMap<KeptAnswer>();
 	/** `ownerSignaturesHold` by question, owner and parameter. */
-	final signatureUses:Map<String, KeptAnswer> = [];
+	final signatureUses = new SymbolMap<KeptAnswer>();
 	/** `ownerUsesGenericEnum` by owner and parameter. */
-	final ownerEnumUses:Map<String, KeptAnswer> = [];
+	final ownerEnumUses = new SymbolMap<KeptAnswer>();
 	/** `keepsParameterExact` by owner and parameter, for the answers no question still under way decided. */
-	final exactParameters:Map<String, Bool> = [];
+	final exactParameters = new SymbolMap<Bool>();
 	/** The `keepsParameterExact` questions under way, innermost last, and whether one of them was asked again inside them. */
-	final exactAsked:Array<String> = [];
+	final exactAsked:Array<SymbolId> = [];
 	var exactCycle = false;
 	/** The body typer's conversions, which adapt a function value (`useConversions`). */
 	var conversions:Null<ConversionResolver> = null;
@@ -228,8 +232,8 @@ class TypeRepresentation {
 	final mapOwners = new SemanticTypeMap<{
 		owner:GenericOwnerRepresentation, aliases:Array<String>, recorder:Null<DeclarationReads>, facts:Array<Int>
 	}>();
-	final ownerRequests:Map<String, GenericOwnerRepresentation> = [];
-	final ownerAliases:Map<String, String> = [];
+	final ownerRequests = new SymbolMap<GenericOwnerRepresentation>();
+	final ownerAliases = new SymbolMap<String>();
 	var addedOwners:Null<Array<GenericOwnerRepresentation>> = null;
 	var addedOwnerAliases:Null<Array<{key:String, name:String}>> = null;
 
@@ -279,10 +283,11 @@ class TypeRepresentation {
 		if (delta == null)
 			return;
 		for (alias in delta.aliases)
-			ownerAliases.set(alias.key, alias.name);
+			ownerAliases.set(SymbolTable.intern(alias.key), alias.name);
 		for (owner in delta.owners) {
-			if (!ownerRequests.exists(owner.name))
-				ownerRequests.set(owner.name, owner);
+			var ownerSym = SymbolTable.intern(owner.name);
+			if (!ownerRequests.exists(ownerSym))
+				ownerRequests.set(ownerSym, owner);
 			requestShape(owner);
 		}
 	}
@@ -473,11 +478,12 @@ class TypeRepresentation {
 	 * working it out read (`KeptAnswer`); one kept where nothing recorded, or by another recorder (a parallel worker's, whose fact
 	 * ids are its own), is worked out again for a unit that records.
 	 */
-	function kept(table:Map<String, KeptAnswer>, key:String, work:() -> Bool):Bool {
+	function kept(table:SymbolMap<KeptAnswer>, key:String, work:() -> Bool):Bool {
 		var declarations = session.declarations,
 			reads = declarations == null ? null : declarations.reads,
 			recorder = reads != null && reads.recording ? reads : null,
-			known = table.get(key);
+			keySym = SymbolTable.intern(key),
+			known = table.get(keySym);
 		if (known != null && (recorder == null || known.recorder == recorder)) {
 			if (recorder != null)
 				recorder.replay(known.reads, 0, known.reads.length);
@@ -485,14 +491,14 @@ class TypeRepresentation {
 		}
 		if (recorder == null || !recorder.collect()) {
 			var found = work();
-			table.set(key, new KeptAnswer(found, [], null));
+			table.set(keySym, new KeptAnswer(found, [], null));
 			return found;
 		}
 		var found = try work() catch (error:haxe.Exception) {
 			recorder.collected();
 			throw error;
 		}
-		table.set(key, new KeptAnswer(found, recorder.collected(), recorder));
+		table.set(keySym, new KeptAnswer(found, recorder.collected(), recorder));
 		return found;
 	}
 
@@ -580,7 +586,8 @@ class TypeRepresentation {
 			rejectGenericStatics(declaration, arguments);
 		var specialization = session.genericSpecializations.request(compiler.semantic.GeneratedNames.ownerOrigin(name),
 			representations, policies),
-			existing = ownerRequests.get(specialization.name);
+			specSym = SymbolTable.known(specialization.name),
+			existing = specSym.isNone() ? null : ownerRequests.get(specSym);
 		var aliasKey = SemanticSignature.type(type);
 		alias(aliasKey, specialization.name, aliases);
 		// The class's own type in a shared body is its representation (`Slot<SharedReference>`), which names the same class.
@@ -611,7 +618,7 @@ class TypeRepresentation {
 
 	/** Names owner `name` by signature `key`, which `into` gets too when given. */
 	function alias(key:String, name:String, into:Null<Array<String>>):Void {
-		ownerAliases.set(key, name);
+		ownerAliases.set(SymbolTable.intern(key), name);
 		if (addedOwnerAliases != null)
 			addedOwnerAliases.push({key: key, name: name});
 		if (into != null)
@@ -620,10 +627,11 @@ class TypeRepresentation {
 
 	/** Queues `owner` and its shape, unless this session has an owner of its name already, which is queued again instead. */
 	function request(owner:GenericOwnerRepresentation):GenericOwnerRepresentation {
-		var existing = ownerRequests.get(owner.name);
+		var ownerSym = SymbolTable.intern(owner.name);
+		var existing = ownerRequests.get(ownerSym);
 		if (existing != null)
 			return requeue(existing);
-		ownerRequests.set(owner.name, owner);
+		ownerRequests.set(ownerSym, owner);
 		if (addedOwners != null)
 			addedOwners.push(owner);
 		return requeue(owner);
@@ -698,22 +706,23 @@ class TypeRepresentation {
 	 * answer, and an answer that assumed that is kept only for the question that started them.
 	 */
 	function keepsParameterExact(owner:AstClass, parameter:String):Bool {
-		var key = owner.name + ":" + parameter, known = exactParameters.get(key);
+		var keySym = SymbolTable.intern(owner.name + ":" + parameter),
+			known = exactParameters.get(keySym);
 		if (known != null)
 			return known;
-		if (exactAsked.indexOf(key) >= 0) {
+		if (exactAsked.indexOf(keySym) >= 0) {
 			exactCycle = true;
 			return false;
 		}
 		var enclosingCycle = exactCycle;
 		exactCycle = false;
-		exactAsked.push(key);
+		exactAsked.push(keySym);
 		var found = ownerSignaturesHold(owner, parameter, "function",
 			type -> functionHolds(type, owner.name, parameter))
 			|| signatureHolds(owner, parameter, type -> exactOwnerHolds(type, owner.name, parameter));
 		exactAsked.pop();
 		if (found || !exactCycle || exactAsked.length == 0)
-			exactParameters.set(key, found);
+			exactParameters.set(keySym, found);
 		exactCycle = exactCycle || enclosingCycle;
 		return found;
 	}
@@ -920,7 +929,7 @@ class TypeRepresentation {
 
 	public function genericOwnerAliases():Map<String, String> {
 		var result:Map<String, String> = [];
-		for (signature => name in ownerAliases) result.set(signature, name);
+		for (signature => name in ownerAliases) result.set(signature.name(), name);
 		return result;
 	}
 
@@ -953,7 +962,7 @@ class TypeRepresentation {
 
 	/** Preserve aliases referenced by unchanged cached callers during incremental typing. */
 	public function restoreGenericOwnerAliases(previous:Map<String, String>, retained:Map<String, Bool>):Void
-		for (signature => name in previous) if (retained.exists(name)) ownerAliases.set(signature, name);
+		for (signature => name in previous) if (retained.exists(name)) ownerAliases.set(SymbolTable.intern(signature), name);
 
 	/**
 	 * The signatures `previous` (a build's `genericOwnerAliases`) names each owner by, by the owner's name: what an owner a kept
@@ -977,7 +986,7 @@ class TypeRepresentation {
 		var signatures = byOwner.get(owner);
 		if (signatures != null)
 			for (signature in signatures)
-				ownerAliases.set(signature, owner);
+				ownerAliases.set(SymbolTable.intern(signature), owner);
 	}
 
 	/**
@@ -1151,10 +1160,10 @@ class TypeRepresentation {
 	 * holding `parameter`, recording body/initializer reads so warm rebuilds invalidate if they change.
 	 */
 	function inferredMemberNestsInStructure(owner:AstClass, parameter:String):Bool {
-		var paramFields:Map<String, Bool> = [];
+		var paramFields = new SymbolMap<Bool>();
 		for (field in owner.fields)
 			if (!field.isStatic && field.type != null && AstPredicates.containsSyntaxParameter(field.type, parameter))
-				paramFields.set(field.name, true);
+				paramFields.set(SymbolTable.intern(field.name), true);
 		for (field in owner.fields) {
 			var initializer = field.initializer;
 			if (!field.isStatic && (field.type == null || field.type.match(InferredType))
@@ -1606,7 +1615,9 @@ class TypeRepresentation {
 	function mapStorageName(key:CompilerType, value:CompilerType):Null<String>
 		return switch session.mapOwner(key, value) {
 			case StdlibNames.HASH_MAP: SemanticSignature.type(hashMapType(key, value));
-			case StdlibNames.OBJECT_MAP: ownerAliases.get(SemanticSignature.type(TMap(key, value)));
+			case StdlibNames.OBJECT_MAP:
+				var sigSym = SymbolTable.known(SemanticSignature.type(TMap(key, value)));
+				sigSym.isNone() ? null : ownerAliases.get(sigSym);
 			default: null;
 		};
 

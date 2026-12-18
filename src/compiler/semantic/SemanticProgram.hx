@@ -1,7 +1,6 @@
 package compiler.semantic;
 
 import compiler.core.InternalError;
-import compiler.core.Maps;
 import compiler.core.QualifiedName;
 import compiler.core.Symbol.SymbolId;
 import compiler.core.Symbol.SymbolMap;
@@ -25,8 +24,8 @@ typedef SemanticLifecycleMetrics = {
 }
 
 typedef DeclarationPositions = {
-	final classes:Map<String, Int>;
-	final abstracts:Map<String, Int>;
+	final classes:SymbolMap<Int>;
+	final abstracts:SymbolMap<Int>;
 }
 
 typedef SemanticMethodInfo = {
@@ -206,22 +205,25 @@ class SemanticProgram {
 			abstracts = program.abstracts,
 			changedSignatures:Array<{name:String, fn:AstFunction}> = [],
 			nextClassSources = classSources,
-			selectedClasses:Map<String, Bool> = [],
-			selectedAbstracts:Map<String, Bool> = [],
+			selectedClasses = new SymbolMap<Bool>(),
+			selectedAbstracts = new SymbolMap<Bool>(),
 			selectsFunctions = false;
 		for (name in selected.keys()) {
 			var info = methodInfo.get(name);
 			if (info == null)
 				selectsFunctions = true;
-			else if (declarationPositions().classes.exists(info.owner))
-				selectedClasses.set(info.owner, true);
-			else if (declarationPositions().abstracts.exists(info.owner))
-				selectedAbstracts.set(info.owner, true);
+			else if (declarationPositions().classes.exists(info.ownerSymbol))
+				selectedClasses.set(info.ownerSymbol, true);
+			else if (declarationPositions().abstracts.exists(info.ownerSymbol))
+				selectedAbstracts.set(info.ownerSymbol, true);
 		}
 		if (selectsFunctions) {
-			var currentByName:Map<String, AstFunction> = [for (fn in current.functions) fn.name => fn];
+			var currentByName = new SymbolMap<AstFunction>();
+			for (fn in current.functions)
+				currentByName.set(SymbolTable.intern(fn.name), fn);
 			functions = [for (fn in program.functions) {
-				var replacement = currentByName.get(fn.name);
+				var fnId = SymbolTable.known(fn.name);
+				var replacement = fnId.isNone() ? null : currentByName.get(fnId);
 				if (selected.exists(fn.name) && replacement != null) {
 					var next = withBody(fn, replacement);
 					changedSignatures.push({name: fn.name, fn: next});
@@ -232,24 +234,27 @@ class SemanticProgram {
 		}
 		// The current classes are in the validated program's order (`SemanticAssembly`, `InterfaceFieldAccessors.withAccessors`); a
 		// class not found at its position is looked up by name.
-		var currentClasses:Null<Map<String, AstClass>> = null;
+		var currentClasses:Null<SymbolMap<AstClass>> = null;
 		function currentClass(index:Int, name:String):Null<AstClass> {
 			var candidate = index < current.classes.length ? current.classes[index] : null;
 			if (candidate != null && candidate.name == name)
 				return candidate;
 			var map = currentClasses;
 			if (map == null) {
-				map = [for (decl in current.classes) decl.name => decl];
+				map = new SymbolMap<AstClass>();
+				for (decl in current.classes)
+					map.set(SymbolTable.intern(decl.name), decl);
 				currentClasses = map;
 			}
-			return map.get(name);
+			var id = SymbolTable.known(name);
+			return id.isNone() ? null : map.get(id);
 		}
 		for (index in 0...program.classes.length) {
 			var decl = program.classes[index],
 				replacement = currentClass(index, decl.name);
 			if (replacement == null
 				|| (index < classSources.length && sameRefreshedParts(replacement, classSources[index])
-				&& !selectedClasses.exists(decl.name)))
+				&& !selectedClasses.exists(SymbolTable.known(decl.name))))
 				continue;
 			if (classes == program.classes) {
 				classes = program.classes.copy();
@@ -273,14 +278,16 @@ class SemanticProgram {
 			classes[index] = next;
 			nextClassSources[index] = replacement;
 		}
-		if (!Maps.isEmpty(selectedAbstracts)) {
-			var currentAbstracts = [for (decl in current.abstracts) decl.name => decl];
+		if (!selectedAbstracts.isEmpty()) {
+			var currentAbstracts = new SymbolMap<AstAbstract>();
+			for (decl in current.abstracts)
+				currentAbstracts.set(SymbolTable.intern(decl.name), decl);
 			abstracts = program.abstracts.copy();
-			for (owner in selectedAbstracts.keys()) {
-				var index = declarationPositions().abstracts.get(owner)
-					?? throw new InternalError('Abstract $owner has no position'),
+			for (ownerSym in selectedAbstracts.keys()) {
+				var index = declarationPositions().abstracts.get(ownerSym)
+					?? throw new InternalError('Abstract ${ownerSym.name()} has no position'),
 					decl = program.abstracts[index],
-					replacement = currentAbstracts.get(owner);
+					replacement = currentAbstracts.get(ownerSym);
 				if (replacement != null) {
 					var methods = withSelectedBodies(decl.name, decl.methods, replacement.methods, selected,
 						changedSignatures,
@@ -302,13 +309,17 @@ class SemanticProgram {
 			functions: functions
 		};
 		// The enums are the current program's: those made again are other objects than the ones this program resolved.
-		var currentEnums:Map<String, compiler.syntax.Ast.AstEnum> = [for (decl in current.enums) decl.name => decl],
+		var currentEnums = new SymbolMap<compiler.syntax.Ast.AstEnum>(),
 			replacedEnums:Map<String, Bool> = [];
-		for (decl in program.enums)
-			if (currentEnums.get(decl.name) != decl) {
+		for (decl in current.enums)
+			currentEnums.set(SymbolTable.intern(decl.name), decl);
+		for (decl in program.enums) {
+			var declId = SymbolTable.known(decl.name);
+			if ((declId.isNone() ? null : currentEnums.get(declId)) != decl) {
 				declarations.declaredTypes.forgetEnum(decl);
 				replacedEnums.set(decl.name, true);
 			}
+		}
 		var nextSignatures = signatures,
 			nextMethodInfo = methodInfo,
 			nextSignaturesByOwner = signaturesByOwner,
@@ -327,8 +338,8 @@ class SemanticProgram {
 			nextSignaturesByOwnerId = signaturesByOwnerId.copy();
 			nextMethodsByOwner = methodsByOwner.copy();
 			nextMethodsByOwnerId = methodsByOwnerId.copy();
-			var copiedSigOwners:Map<String, Bool> = [],
-				copiedMethodOwners:Map<String, Bool> = [];
+			var copiedSigOwners = new SymbolMap<Bool>(),
+				copiedMethodOwners = new SymbolMap<Bool>();
 			for (changed in changedSignatures) {
 				nextSignatures.set(changed.name, changed.fn);
 				var prevInfo = methodInfo.get(changed.name);
@@ -346,25 +357,26 @@ class SemanticProgram {
 				if (separator < 0)
 					continue;
 				var owner = changed.name.substring(0, separator),
+					ownerSym = updatedInfo != null ? updatedInfo.ownerSymbol : SymbolTable.intern(owner),
 					memberName = changed.name.substring(separator + 1),
-					members = nextSignaturesByOwner.get(owner);
+					members = nextSignaturesByOwnerId.get(ownerSym);
 				if (members != null) {
-					if (!copiedSigOwners.exists(owner)) {
+					if (!copiedSigOwners.exists(ownerSym)) {
 						members = members.copy();
 						nextSignaturesByOwner.set(owner, members);
-						nextSignaturesByOwnerId.set(SymbolTable.intern(owner), members);
-						copiedSigOwners.set(owner, true);
+						nextSignaturesByOwnerId.set(ownerSym, members);
+						copiedSigOwners.set(ownerSym, true);
 					}
 					members.set(memberName, changed.fn);
 				}
 				if (updatedInfo != null) {
-					var methodMembers = nextMethodsByOwner.get(owner);
+					var methodMembers = nextMethodsByOwnerId.get(ownerSym);
 					if (methodMembers != null) {
-						if (!copiedMethodOwners.exists(owner)) {
+						if (!copiedMethodOwners.exists(ownerSym)) {
 							methodMembers = methodMembers.copy();
 							nextMethodsByOwner.set(owner, methodMembers);
-							nextMethodsByOwnerId.set(updatedInfo.ownerSymbol, methodMembers);
-							copiedMethodOwners.set(owner, true);
+							nextMethodsByOwnerId.set(ownerSym, methodMembers);
+							copiedMethodOwners.set(ownerSym, true);
 						}
 						methodMembers.set(memberName, updatedInfo);
 					}
@@ -409,14 +421,18 @@ class SemanticProgram {
 	static function withSelectedBodies(owner:String, methods:Array<AstFunction>, current:Array<AstFunction>,
 			selected:Map<String, Bool>, changed:Array<{name:String, fn:AstFunction}>,
 			ownerParameters:Null<Array<String>>):Array<AstFunction> {
-		var result = methods, currentMethods:Null<Map<String, AstFunction>> = null;
+		var result = methods, currentMethods:Null<SymbolMap<AstFunction>> = null;
 		for (index in 0...methods.length) {
 			var name = owner + "." + methods[index].name;
 			if (!selected.exists(name))
 				continue;
-			if (currentMethods == null)
-				currentMethods = [for (method in current) method.name => method];
-			var currentMethod = currentMethods.get(methods[index].name);
+			if (currentMethods == null) {
+				currentMethods = new SymbolMap<AstFunction>();
+				for (method in current)
+					currentMethods.set(SymbolTable.intern(method.name), method);
+			}
+			var methodId = SymbolTable.known(methods[index].name);
+			var currentMethod = methodId.isNone() ? null : currentMethods.get(methodId);
 			if (currentMethod == null)
 				continue;
 			if (result == methods)
@@ -436,7 +452,8 @@ class SemanticProgram {
 	 * program does not list (one a lazy program registered) is the index's, which has no older copy.
 	 */
 	public function currentClass(declaration:AstClass):AstClass {
-		var index = declarationPositions().classes.get(declaration.name);
+		var id = SymbolTable.known(declaration.name);
+		var index = id.isNone() ? null : declarationPositions().classes.get(id);
 		return index == null ? declaration : program.classes[index];
 	}
 
@@ -444,9 +461,14 @@ class SemanticProgram {
 	function declarationPositions():DeclarationPositions {
 		var known = positions;
 		if (known == null) {
+			var classes = new SymbolMap<Int>(), abstracts = new SymbolMap<Int>();
+			for (index in 0...program.classes.length)
+				classes.set(SymbolTable.intern(program.classes[index].name), index);
+			for (index in 0...program.abstracts.length)
+				abstracts.set(SymbolTable.intern(program.abstracts[index].name), index);
 			known = {
-				classes: [for (index in 0...program.classes.length) program.classes[index].name => index],
-				abstracts: [for (index in 0...program.abstracts.length) program.abstracts[index].name => index]
+				classes: classes,
+				abstracts: abstracts
 			};
 			positions = known;
 		}
@@ -455,9 +477,12 @@ class SemanticProgram {
 
 	static function withInitializers(fields:Array<compiler.syntax.Ast.AstField>,
 			current:Array<compiler.syntax.Ast.AstField>):Array<compiler.syntax.Ast.AstField> {
-		var currentByName = [for (field in current) field.name => field];
+		var currentByName = new SymbolMap<compiler.syntax.Ast.AstField>();
+		for (field in current)
+			currentByName.set(SymbolTable.intern(field.name), field);
 		return [for (field in fields) {
-			var replacement = currentByName.get(field.name);
+			var fieldId = SymbolTable.known(field.name);
+			var replacement = fieldId.isNone() ? null : currentByName.get(fieldId);
 			replacement == null ? field : {
 				name: field.name,
 				nameSpan: field.nameSpan,

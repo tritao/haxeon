@@ -922,3 +922,8 @@ readonly-empty-value-and-enum-arrays	42
 reflect-non-null-field	0
 sccp-constant-propagation	42
 std-bytes	42
+std-lz4	42
+std-segmented-bytes	42
+std-fs-tree-atomic	42
+std-worker-pool	42
+std-columns	42

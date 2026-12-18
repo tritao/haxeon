@@ -13,7 +13,8 @@
 
 set(_haxeon_wasm_clang_default "$ENV{HAXEON_WASM_CLANG}")
 if(NOT _haxeon_wasm_clang_default)
-  foreach(_candidate IN ITEMS "${CMAKE_SOURCE_DIR}/../nativekit/.tools/emsdk/upstream/bin/clang${CMAKE_EXECUTABLE_SUFFIX}"
+  foreach(_candidate IN ITEMS "${CMAKE_SOURCE_DIR}/vendor/nativekit/.tools/emsdk/upstream/bin/clang${CMAKE_EXECUTABLE_SUFFIX}"
+      "${CMAKE_SOURCE_DIR}/../nativekit/.tools/emsdk/upstream/bin/clang${CMAKE_EXECUTABLE_SUFFIX}"
       "${CMAKE_SOURCE_DIR}/../../materia/nativekit/.tools/emsdk/upstream/bin/clang${CMAKE_EXECUTABLE_SUFFIX}")
     if(EXISTS "${_candidate}")
       set(_haxeon_wasm_clang_default "${_candidate}")
@@ -24,7 +25,7 @@ endif()
 set(HAXEON_WASM_CLANG "${_haxeon_wasm_clang_default}" CACHE FILEPATH "A clang with a wasm32 target, for the wasm32 runtimes")
 
 set(_haxeon_wasm_committed "${CMAKE_SOURCE_DIR}/stdlib/haxeon/wasm")
-set(_haxeon_wasm_names linear-runtime crypto-runtime linear-runtime-neutral crypto-runtime-neutral)
+set(_haxeon_wasm_names linear-runtime crypto-runtime lz4-runtime linear-runtime-neutral crypto-runtime-neutral lz4-runtime-neutral)
 
 if(NOT HAXEON_WASM_CLANG OR NOT EXISTS "${HAXEON_WASM_CLANG}")
   add_custom_target(haxeon-wasm-runtime
@@ -42,6 +43,7 @@ endif()
 find_program(HAXEON_NODE node REQUIRED)
 file(GLOB _haxeon_wasm_sources CONFIGURE_DEPENDS "${CMAKE_SOURCE_DIR}/native/wasm/*.c")
 file(GLOB _haxeon_wasm_crypto_sources CONFIGURE_DEPENDS "${CMAKE_SOURCE_DIR}/native/wasm/crypto/*.c")
+file(GLOB _haxeon_wasm_lz4_sources CONFIGURE_DEPENDS "${CMAKE_SOURCE_DIR}/native/wasm/lz4/*.c")
 file(GLOB_RECURSE _haxeon_wasm_headers CONFIGURE_DEPENDS "${CMAKE_SOURCE_DIR}/native/wasm/*.h" "${CMAKE_SOURCE_DIR}/native/shared/*.h")
 set(_haxeon_wasm_flags --target=wasm32 -O2 -nostdlib -mbulk-memory -fno-exceptions -ffreestanding -Wall -Wextra -Werror
   -Wl,--no-entry -Wl,--import-memory -Wl,--strip-all)
@@ -51,6 +53,8 @@ set(_haxeon_wasm_built)
 foreach(_name IN LISTS _haxeon_wasm_names)
   if(_name MATCHES "^crypto")
     set(_sources ${_haxeon_wasm_crypto_sources})
+  elseif(_name MATCHES "^lz4")
+    set(_sources ${_haxeon_wasm_lz4_sources})
   else()
     set(_sources ${_haxeon_wasm_sources})
   endif()
@@ -58,8 +62,8 @@ foreach(_name IN LISTS _haxeon_wasm_names)
   if(_name MATCHES "neutral")
     list(APPEND _flags -DHAXEON_WASM_RUNTIME_NEUTRAL)
   endif()
-  # The standard crypto runtime calls nothing outside itself; the others call back into the guest.
-  if(NOT _name STREQUAL "crypto-runtime")
+  # The standard crypto/lz4 runtimes call nothing outside themselves; the others call back into the guest.
+  if(NOT _name STREQUAL "crypto-runtime" AND NOT _name STREQUAL "lz4-runtime")
     list(APPEND _flags -Wl,--allow-undefined)
   endif()
   set(_output "${_haxeon_wasm_work}/${_name}.wasm")
