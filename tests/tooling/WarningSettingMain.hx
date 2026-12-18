@@ -153,16 +153,19 @@ class WarningSettingMain {
 		expect(notDynamic.indexOf("noSuchField") >= 0,
 			'a bare catch binding is typed Exception, not Dynamic: $notDynamic');
 		// The rules set each warning's level by name.
-		expect(compileWarnings(throwsString, [WarningRule.parse("throw-non-exception=off")]).length == 0,
+		expect(compileWarnings(throwsString,
+			[Needed.present(WarningRule.parse("throw-non-exception=off"), "throw-non-exception=off")]).length == 0,
 			"throw-non-exception=off leaves W1010 out");
-		expect(compileWarnings(catchesDynamic, [WarningRule.parse("catch-dynamic=off")]).length == 0,
+		expect(compileWarnings(catchesDynamic,
+			[Needed.present(WarningRule.parse("catch-dynamic=off"), "catch-dynamic=off")]).length == 0,
 			"catch-dynamic=off leaves W1011 out");
-		var raised = compileWarnings(catchesDynamic, [WarningRule.parse("catch-dynamic=error")]);
+		var raised = compileWarnings(catchesDynamic,
+			[Needed.present(WarningRule.parse("catch-dynamic=error"), "catch-dynamic=error")]);
 		expect(raised.length == 2 && raised[0].severity.match(Error) && raised[0].code == "W1011",
 			"catch-dynamic=error raises W1011 to an error: " + describe(raised));
 		var raisedThrow = compileWarnings(throwsString, [
-			WarningRule.parse("all=off"),
-			WarningRule.parse("throw-non-exception=error")
+			Needed.present(WarningRule.parse("all=off"), "all=off"),
+			Needed.present(WarningRule.parse("throw-non-exception=error"), "throw-non-exception=error")
 		]);
 		expect(raisedThrow.length == 1 && raisedThrow[0].severity.match(Error) && raisedThrow[0].code == "W1010",
 			"throw-non-exception=error refines all=off: " + describe(raisedThrow));
