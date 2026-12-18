@@ -104,6 +104,23 @@ class NullSafetyRule {
 	public function matches(typePath:Array<String>):Bool
 		return matchPath(typePath, pattern, recursive);
 
+	/**
+	 * Whether the rule may reach a type of the module `modulePath`: whether, segment by segment, the one path begins with the
+	 * other. A type's path (`typePath`) begins with its module's, so a rule this refuses reaches none of the module's types. A
+	 * compilation unit holds its modules as typed, with what the checker found in them, so its key holds the rules that may
+	 * reach them (`compiler.driver.CompilationUnitSession`).
+	 */
+	public function mayReachModule(modulePath:String):Bool {
+		if (pattern.length == 0)
+			return true;
+		var segments = modulePath.split("."),
+			shared = segments.length < pattern.length ? segments.length : pattern.length;
+		for (index in 0...shared)
+			if (segments[index] != pattern[index])
+				return false;
+		return true;
+	}
+
 	/** Haxe's `match_path`: `path` (a type's segments) against `pattern` (a rule's). */
 	static function matchPath(path:Array<String>, pattern:Array<String>, recursive:Bool):Bool {
 		var index = 0;
