@@ -10,6 +10,7 @@ import haxeon.ui.core.StateStore;
 import haxeon.ui.core.UiEvent;
 import haxeon.ui.core.View;
 import haxeon.ui.core.ViewRoot;
+import haxeon.ui.icons.IconName;
 import haxeon.ui.semantics.Semantics;
 import haxeon.ui.style.StyleSheet;
 import haxeon.ui.style.StyleState;
@@ -18,6 +19,19 @@ import haxeon.ui.theme.Theme;
 import haxeon.ui.widgets.controls.Button;
 import std.reactive.Signal;
 import std.test.Expect;
+
+/** A button with a leading and a trailing icon builds each in its own slot: two icons, two ids. */
+@:test function buttonWithTwoIcons():Void @:privateAccess {
+	var store = new StateStore();
+	var context = new BuildContext(store, null, null, null, Theme.light());
+	context.beginFrame();
+	var root = context.build(new Button("Add", leadingIcon: IconName.Search, trailingIcon: IconName.ChevronDown)).node();
+	store.endFrame();
+	if (root.children.length != 3) return Expect.fail("icon, label and icon: " + root.children.length);
+	var leading = root.children[0], trailing = root.children[2];
+	if (leading.id.equals(trailing.id)) return Expect.fail("the icons share id " + leading.id);
+	context.dispose();
+}
 
 /** Constructor composition and resolved outer layout survive native interaction reruns. */
 @:test function buttons():Void @:privateAccess {

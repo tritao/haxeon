@@ -80,9 +80,10 @@ struct Button implements Component implements Equatable {
 	static final NoClasses:Array<StyleClass> = [];
 	static final SecondaryClasses:Array<StyleClass> = [SecondaryClass];
 	static final NavigationClasses:Array<StyleClass> = [NavigationClass];
-	static final LeadingViewKey = new Key("leading-view");
+	// The leading and trailing slots each hold the custom view or the icon, so a button with both icons keeps them apart.
+	static final LeadingKey = new Key("leading");
 	static final LabelKey = new Key("label");
-	static final TrailingViewKey = new Key("trailing-view");
+	static final TrailingKey = new Key("trailing");
 
 
 	/** The visible text, and the accessible name unless `accessibilityLabel` gives one. */
@@ -239,17 +240,16 @@ struct Button implements Component implements Equatable {
 			resolvedStyle.background,
 			variant == ButtonVariant.Primary ? context.theme.tokens.textOnAccent : context.theme.tokens.textPrimary)
 			: context.theme.tokens.textPrimary;
-		if (leading != null) node.add(context.buildStyledChild(LeadingViewKey, computed, leading));
-		else if (leadingIcon != null) node.add(new Icon(leadingIcon, iconSize,
-			foreground).build(context));
+		if (leading != null) node.add(context.buildStyledChild(LeadingKey, computed, leading));
+		else if (leadingIcon != null) node.add(context.buildKeyed(LeadingKey, new Icon(leadingIcon, iconSize, foreground)));
 		if (customLabel != null) {
 			node.add(context.buildStyledChild(LabelKey, computed, customLabel));
 		} else if (!label.isEmpty()) {
 			node.add(buildLabel(context, computed, foreground));
 		}
 		var trailing = trailingView;
-		if (trailing != null) node.add(context.buildStyledChild(TrailingViewKey, computed, trailing));
-		else if (trailingIcon != null) node.add(new Icon(trailingIcon, iconSize, foreground).build(context));
+		if (trailing != null) node.add(context.buildStyledChild(TrailingKey, computed, trailing));
+		else if (trailingIcon != null) node.add(context.buildKeyed(TrailingKey, new Icon(trailingIcon, iconSize, foreground)));
 		return node;
 	}
 
