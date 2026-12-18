@@ -15,6 +15,7 @@ import build.Artifact.ArtifactKind.WasmModule;
 import build.NativeArtifactDemand.NativeArtifactDemand;
 import compiler.core.InternalError;
 import project.ResolvedProject;
+import project.ShaderInputs;
 
 /** Pure entry points for producing the first logical build graphs. */
 class BuildPlanner {
@@ -150,10 +151,17 @@ class BuildPlanner {
 		// wired according to their package dependency DAG and FFI interface dependencies.
 		var unitArtifacts:Array<ArtifactId> = [];
 		if (kind != Diagnostics) {
-			var unitIds = new Map<String, ArtifactId>();
+			var unitIds = new Map<String, ArtifactId>(), withProject = new Map<String, Bool>();
 			for (resolvedPackage in project.packages.packages) {
 				if (resolvedPackage.name == project.rootPackage.name || resolvedPackage.sources.length == 0)
 					continue;
+				// Shader modules are generated for the whole project, into its build directory: a package with shaders, and
+				// one that reads such a package, compile with the project, which has them.
+				if (ShaderInputs.packageRoots(resolvedPackage).length > 0
+					|| Lambda.exists(resolvedPackage.dependencies, name -> withProject.exists(name))) {
+					withProject.set(resolvedPackage.name, true);
+					continue;
+				}
 				var unitDeps:Array<ArtifactId> = [];
 				for (depName in resolvedPackage.dependencies) {
 					var depUnit = unitIds.get(depName);
