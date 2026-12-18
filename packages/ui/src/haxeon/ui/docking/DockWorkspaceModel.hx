@@ -209,6 +209,47 @@ class DockWorkspaceModel implements Observable {
 		return true;
 	}
 
+	/** Whether `panelId` may be docked along an outer edge of the whole workspace. */
+	public function canDockOuter(panelId:String, zone:DockDropZone):Bool {
+		if (get(panelId) == null || zone == null) return false;
+		return switch zone {
+			case Left | Right | Top | Bottom: !isOpen(panelId) || root.panelIds().length > 1;
+			case Center | TabBefore | TabAfter: false;
+		};
+	}
+
+	/** Docks `panelId` along an outer edge of the workspace and focuses it. */
+	public function dockOuter(panelId:String, zone:DockDropZone):Bool {
+		if (!canDockOuter(panelId, zone)) return false;
+		var next = root.dockOuter(panelId, zone);
+		if (next.validate(panelMap()) != null) return false;
+		root = next;
+		activePanelId = panelId;
+		touch();
+		return true;
+	}
+
+	/** Swaps the positions of two open panels while keeping split ratios and tab-group rules intact. */
+	public function swap(firstPanelId:String, secondPanelId:String):Bool {
+		if (firstPanelId == null || secondPanelId == null || firstPanelId == secondPanelId
+			|| !isOpen(firstPanelId) || !isOpen(secondPanelId))
+			return false;
+		var next = groupedLayout(root.swapPanels(firstPanelId, secondPanelId)).normalize();
+		if (next.validate(panelMap()) != null || root.same(next)) return false;
+		root = next;
+		touch();
+		return true;
+	}
+
+	/** Balances split ratios across the workspace (or only within splits matching `includePanel`). */
+	public function equalize(?includePanel:String->Bool):Bool {
+		var next = root.equalize(includePanel);
+		if (next.validate(panelMap()) != null || root.same(next)) return false;
+		root = next;
+		touch();
+		return true;
+	}
+
 	/** Sets the ratio of the split at `path`, child indices from the root. Returns false when nothing changed. */
 	public function setSplitRatio(path:Array<Int>, ratio:Float):Bool {
 		var next = root.setSplitRatio(path, ratio);

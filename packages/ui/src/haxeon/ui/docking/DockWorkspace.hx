@@ -40,6 +40,9 @@ class DockWorkspace implements View {
 	/** The narrowest a pane in a side-by-side split can be dragged to, in logical pixels. */
 	public static inline final MinimumHorizontalExtent = 190.0;
 
+	/** The shortest a pane in a stacked split can be dragged to, in logical pixels. */
+	public static inline final MinimumVerticalExtent = 80.0;
+
 	/** Identifies the workspace among its siblings, so its state survives rebuilds. Required, and never empty. */
 	public final key:String;
 
@@ -71,6 +74,8 @@ class DockWorkspace implements View {
 	public final expandedGroup:Null<Array<String>>;
 	/** Presentation-only suppression; preserves the model, split paths and saved layout. */
 	public final hiddenPanels:Array<String>;
+	/** Presentation-only zoom onto one panel's pane; preserves the full underlying split tree. */
+	public final zoomedPanel:Null<String>;
 	final panelContents:Map<String, DockPanelContent>;
 	/** Scratch for `paneView`'s key; read straight after it fills, before any other pane's key is built. */
 	final paneKeyHash:KeyHash = new KeyHash();
@@ -90,7 +95,8 @@ class DockWorkspace implements View {
 			?headerActions:Array<String>->String->Null<View>,
 			headerActionsRevision:String = "",
 			?expandedGroup:Array<String>,
-			?hiddenPanels:Array<String>) {
+			?hiddenPanels:Array<String>,
+			?zoomedPanel:String) {
 		if (key == null || key.isEmpty()
 			|| model == null) throw new Exception("Dock workspaces require a stable key and model");
 		this.key = key;
@@ -109,6 +115,7 @@ class DockWorkspace implements View {
 		this.headerActionsRevision = headerActionsRevision;
 		this.expandedGroup = expandedGroup;
 		this.hiddenPanels = hiddenPanels == null ? [] : hiddenPanels.copy();
+		this.zoomedPanel = zoomedPanel;
 	}
 
 	public function build(context:BuildContext):ViewRoot {
@@ -124,8 +131,26 @@ class DockWorkspace implements View {
 		_interaction = mount.interaction;
 		var labelWidths:DockTextWidthCache = context.lazyState(context.id("tab-label-width-cache"),
 			() -> new DockTextWidthCache()).value;
-		workspaceScope = context.currentScope();
-		var content = buildNode(model.root,
+		var baseScope = context.currentScope();
+		workspaceScope = baseScope;
+		var effectiveRoot = model.root;
+		var isZoomed = false;
+		var zoomed = zoomedPanel;
+		if (zoomed != null && model.isOpen(zoomed) && hiddenPanels.indexOf(zoomed) < 0) {
+			var leaf = model.root.subtreeFor(zoomed);
+			if (leaf != null) {
+				effectiveRoot = leaf;
+				isZoomed = true;
+			}
+		}
+		if (isZoomed) {
+			var panelsKey = new Key("dock-panels:" + key);
+			context.withScopeUnder(baseScope, panelsKey, () -> {
+				for (id in model.root.panelIds())
+					if (!effectiveRoot.contains(id)) context.keepAlive("panel:" + id);
+			});
+		}
+		var content = buildNode(effectiveRoot,
 			context,
 			[],
 			"layout",
@@ -133,8 +158,12 @@ class DockWorkspace implements View {
 			availableHeight == null ? context.viewportHeight : availableHeight,
 			labelWidths);
 		var layout = new SizedBox("layout", content, LayoutAxis.grow(), LayoutAxis.grow());
-		var root = new Column(key, [new KeyedView("content", layout)], style).build(context);
-		interaction.dropTargets.setRoot(root.node());
+		var columnChildren:Array<KeyedView> = [new KeyedView("content", layout)];
+		if (interaction.draggingPanelId != null)
+			columnChildren.push(new KeyedView("outer-drop-preview", new DockOuterDropOverlay(key, interaction)));
+		var root = new Column(key, columnChildren, style).build(context);
+		var rootNode = root.node();
+		interaction.dropTargets.setRoot(rootNode);
 		// Includes the panels built inside it; subtract their own probes to get the chrome.
 		if (observed) context.reportBuild("dock-workspace", 0.0, PlatformClock.now() - started, root);
 		return root;
@@ -375,7 +404,7 @@ class DockWorkspace implements View {
 		var horizontal = axis == DockSplitAxis.Horizontal;
 		var available = horizontal ? availableWidth : availableHeight;
 		if (available <= 0.0) available = 1000.0;
-		var minimum = horizontal ? MinimumHorizontalExtent : 120.0;
+		var minimum = horizontal ? MinimumHorizontalExtent : MinimumVerticalExtent;
 		var divider = DividerExtent;
 		var maximum = available - minimum;
 		if (maximum < minimum) maximum = minimum;
@@ -624,7 +653,7 @@ private class DockDropTargetView implements View {
 		// The preview overlay goes on the child's root through a modifier: the child may be a component that owns it.
 		var modifier = new RootModifier();
 		var activePreview = interaction.preview;
-		if (activePreview != null && activePreview.targetPanelId == targetPanelId) {
+		if (activePreview != null && !activePreview.outer && activePreview.targetPanelId == targetPanelId) {
 			var previewStyle = new LayoutStyle {
 				width = LayoutAxis.grow(),
 				height = LayoutAxis.grow(),
@@ -638,15 +667,28 @@ private class DockDropTargetView implements View {
 			previewNode.hitTestSelf = false;
 			previewNode.onPaint((canvas, geometry) -> {
 				var preview = interaction.preview;
-				if (preview == null || preview.targetPanelId != targetPanelId) return;
-				canvas.fillRectIfPositive(previewRect(preview.zone, geometry.width, geometry.height),
-					Color.rgba(0.18, 0.52, 0.95, 0.22));
+				if (preview == null || preview.outer || preview.targetPanelId != targetPanelId) return;
+				paintDropOverlay(canvas, preview.zone, geometry.width, geometry.height);
 			});
 			modifier.add(previewNode);
 		}
 		var node = context.build(child, modifier);
 		targets.setTarget(new DockDropTarget(targetPanelId, node.node()));
 		return node;
+	}
+
+	public static function paintDropOverlay(canvas:haxeon.ui.Canvas, zone:DockDropZone, width:Float,
+			height:Float):Void {
+		var rect = previewRect(zone, width, height);
+		canvas.fillRectIfPositive(rect, Color.rgba(0.18, 0.52, 0.95, 0.22));
+		var border = 2.0;
+		var accent = Color.rgba(0.24, 0.60, 1.0, 0.85);
+		canvas.fillRectIfPositive(new Rect(rect.x, rect.y, rect.width, border), accent);
+		canvas.fillRectIfPositive(new Rect(rect.x, (rect.y + rect.height - border).max(rect.y), rect.width, border),
+			accent);
+		canvas.fillRectIfPositive(new Rect(rect.x, rect.y, border, rect.height), accent);
+		canvas.fillRectIfPositive(new Rect((rect.x + rect.width - border).max(rect.x), rect.y, border, rect.height),
+			accent);
 	}
 
 	static function previewRect(zone:DockDropZone, width:Float, height:Float):Rect {
@@ -666,6 +708,50 @@ private class DockDropTargetView implements View {
 			case DockDropZone.Bottom:
 				new Rect(0.0, height * 0.75, width, height * 0.25);
 		};
+	}
+}
+
+/** Component-isolated outer-edge drop overlay so `interaction.preview` only invalidates this overlay, never the whole workspace. */
+private class DockOuterDropOverlay implements Component {
+	final workspaceKey:String;
+	final interaction:DockWorkspaceInteraction;
+
+	public function new(workspaceKey:String, interaction:DockWorkspaceInteraction) {
+		this.workspaceKey = workspaceKey;
+		this.interaction = interaction;
+	}
+
+	public function scopeKey():String return "dock-outer-overlay:" + workspaceKey;
+
+	public function inputsEqual(previous:View):Bool {
+		if (!(previous is DockOuterDropOverlay)) return false;
+		var other:DockOuterDropOverlay = cast previous;
+		return workspaceKey == other.workspaceKey && interaction == other.interaction;
+	}
+
+	public function build(context:BuildContext):ViewRoot return context.mountComponent(this);
+
+	public function body(context:BuildContext):ViewRoot {
+		var preview = interaction.preview;
+		var activeZone:Null<DockDropZone> = preview != null && preview.outer ? preview.zone : null;
+		var style = new LayoutStyle {
+			width = LayoutAxis.grow(),
+			height = LayoutAxis.grow(),
+			positioning = LayoutPositioning.Absolute,
+			zIndex = 3
+		};
+		var node = context.createNode(context.rootId("outer-drop-preview:" + workspaceKey),
+			activeZone == null ? LayoutVisualKind.Box : LayoutVisualKind.Custom,
+			style);
+		node.setStyleIdentity(new StyleIdentity(DockWorkspace.DropPreviewType, "outer"));
+		node.hitTestSelf = false;
+		if (activeZone != null) {
+			final paintedZone:DockDropZone = activeZone;
+			node.onPaint((canvas, geometry) -> {
+				DockDropTargetView.paintDropOverlay(canvas, paintedZone, geometry.width, geometry.height);
+			});
+		}
+		return node;
 	}
 }
 

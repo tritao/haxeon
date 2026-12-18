@@ -49,6 +49,8 @@ internal class DockWorkspaceInteraction implements Observable {
 			return false;
 		// A drag released on its own header is still a valid activation. This
 		// keeps pointer-drag capture from swallowing the tab's normal selection.
+		if (selected.outer)
+			return model.dockOuter(selected.sourcePanelId, selected.zone);
 		return selected.sourcePanelId == selected.targetPanelId
 			? model.activate(selected.sourcePanelId)
 			: model.dock(selected.sourcePanelId, selected.targetPanelId, selected.zone);
@@ -80,6 +82,12 @@ internal class DockWorkspaceInteraction implements Observable {
 				}
 				if (next != null)
 					break;
+			}
+			// Outer workspace edge strip docks full-height Left/Right or full-width Top/Bottom.
+			if (next == null) {
+				var outerZone = dropTargets.outerZoneAt(x, y);
+				if (outerZone != null && model.canDockOuter(dragged, outerZone))
+					next = new DockDropPreview(dragged, dragged, outerZone, true);
 			}
 			if (next == null)
 				for (pane in dropTargets.panes) {
@@ -136,6 +144,29 @@ internal class DockDropTargets {
 			current = current.parent;
 		return current != null;
 	}
+
+	/** Outer-edge drop band width in logical pixels (full-height Left/Right, full-width Top/Bottom). */
+	public static inline final OuterEdgeBand:Float = 20.0;
+
+	public function outerZoneAt(x:Float, y:Float):Null<DockDropZone> {
+		var node = root;
+		if (node == null || !node.hasResolvedGeometry() || !node.containsGlobalPoint(new Point(x, y)))
+			return null;
+		var bounds = node.globalBounds();
+		if (bounds.width < OuterEdgeBand * 4.0 || bounds.height < OuterEdgeBand * 4.0)
+			return null;
+		var dl = x - bounds.x;
+		var dr = (bounds.x + bounds.width) - x;
+		var dt = y - bounds.y;
+		var db = (bounds.y + bounds.height) - y;
+		var bestDist = OuterEdgeBand;
+		var result:Null<DockDropZone> = null;
+		if (dl >= 0.0 && dl < bestDist) { bestDist = dl; result = DockDropZone.Left; }
+		if (dr >= 0.0 && dr < bestDist) { bestDist = dr; result = DockDropZone.Right; }
+		if (dt >= 0.0 && dt < bestDist) { bestDist = dt; result = DockDropZone.Top; }
+		if (db >= 0.0 && db < bestDist) { result = DockDropZone.Bottom; }
+		return result;
+	}
 }
 
 /** The drop targets one pane's build made: its panel area and its tab headers. Released with the pane. */
@@ -176,18 +207,20 @@ internal class DockDropPreview {
 	public final sourcePanelId:String;
 	public final targetPanelId:String;
 	public final zone:DockDropZone;
+	public final outer:Bool;
 
-	public function new(sourcePanelId:String, targetPanelId:String, zone:DockDropZone) {
+	public function new(sourcePanelId:String, targetPanelId:String, zone:DockDropZone, outer:Bool = false) {
 		if (sourcePanelId == null || targetPanelId == null || zone == null)
 			throw new Exception("Dock previews require source, target, and zone");
 		this.sourcePanelId = sourcePanelId;
 		this.targetPanelId = targetPanelId;
 		this.zone = zone;
+		this.outer = outer;
 	}
 
 	public function same(other:Null<DockDropPreview>):Bool
 		return other != null && sourcePanelId == other.sourcePanelId && targetPanelId == other.targetPanelId
-			&& zone == other.zone;
+			&& zone == other.zone && outer == other.outer;
 }
 
 /** Resolved render geometry that accepts a dock drop for one panel group. */
