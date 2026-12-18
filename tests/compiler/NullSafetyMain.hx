@@ -124,6 +124,16 @@ class NullSafetyMain {
 			[new NullSafetyRule("pack", Off)], packaged);
 		expectFindings("another package's Off rule leaves packaged module's function checked", callsPack,
 			['2:26 $assigned'], [new NullSafetyRule("other", Off)], packaged);
+		// A private type is its module's (`Mod.Type` to a rule), though its path holds the module as `_Mod`.
+		var privateType = "class Main { static function main():Void Other.f(); }\n"
+			+ "private class Other { public static function f():Void { var s:String = null; } }";
+		expectFindings("a private type checked by default", privateType, ['2:57 $assigned']);
+		expectFindings("its module's Off rule reaches a private type", privateType, [], [new NullSafetyRule("Main", Off)]);
+		var packagedPrivate = ["pack/Util.hx" => "package pack;\nclass Util { public static function call():Void Hidden.f(); }\n"
+			+ "private class Hidden { public static function f():Void { var s:String = null; } }"],
+			callsUtil = "class Main { static function main():Void pack.Util.call(); }";
+		expectFindings("its packaged module's Off rule reaches a private type", callsUtil, [],
+			[new NullSafetyRule("pack.Util", Off)], packagedPrivate);
 		// The standard library is checked strictly by default, and an empty-path Off rule leaves it strict; only a rule
 		// naming its path or its own `@:nullSafety(Off)` metadata opts it out.
 		var library = haxe.io.Path.join([Sys.getEnv("TMPDIR") ?? "/tmp", 'haxeon-null-safety-${Date.now().getTime()}']),
