@@ -311,15 +311,20 @@ that edit comes.
   1.3% more (the inliner decodes about 7,600 of its sources); the other edits and a cold build are within 0.1%. Packing takes
   274 ms after a cold build (10,939 forms), 123 ms after the signature edit (2,636) and 0.4 ms after a body edit; a request that
   arrives meanwhile waits, as it does for the collection.
-- **Which stages pack is one list** (`IrPipeline.packedStages`): from the type creation scan to the last stage before the
-  inliner, and the value array rewrite. Packing every stage's forms frees 14.7 MiB more (`IrBody`'s columns 209 → 177 MB) and
-  leaves the body, line, call and signature edits where they are, but a new method costs 7.7% more and a new closure 6.4%: an edit
-  that changes the set of functions reads the other stages' forms whole (the generated forms in the frontend's call and type
-  scans, those from the inliner on in inlining, argument clones, the null fold and lowering). Not adopted.
-- **What stays decoded** is therefore the larger part: the forms the program ends with (72 MB by first path) and the generated
-  ones (52 MB). They can be packed once the whole-program steps that read them when the set of functions changes read a
-  per-function summary kept with the function, as the reachability walks read `IrEdges`. That is also what those edits spend
-  their time on, so it is one piece of work, not two.
+- **Every stage packs the forms of its own kind.** At first only the stages from the type creation scan to the last one
+  before the inliner did: packing the rest freed 14.7 MiB more (`IrBody`'s columns 209 → 177 MB) and left the body, line, call
+  and signature edits where they were, but cost a new method 7.7% and a new closure 6.4%. One step was the whole of that: the
+  type creation scan (`IrUninstantiatedTypeNulls`) kept what it read by position in the function list, so an edit that
+  changed the list read every reached function's body again, 4,325 of them packed forms. It now keeps what the reached
+  functions create as a contribution summary and reads the class tables of the program's index, which costs those edits 4 to
+  5% less by itself, and with it packing every stage is free: new method, closure, class and parameter edits measure the same
+  with and without. The list of stages that pack is gone. Live data after the cold build 777.1 → 763.3 MB, after the later
+  edits 799.7 → 785.2.
+- **What stays decoded** is still the larger part: the forms the program ends with (72 MB by first path), which a build's
+  last stages and the backend read, and the generated ones (52 MB), kept by the kinds the stages share and read whole by the
+  frontend's call and type scans when the set of functions changes. They can be packed once the steps that read them read a
+  per-function summary kept with the function, as the reachability walks read `IrEdges` and the type creation scan now reads
+  its summary. That is also what those edits spend their time on, so it is one piece of work, not two.
 - **Functions of earlier builds.** Kept lists that a step refreshed only when it ran in full held the functions of the last
   build it did: the type descriptors' filters, the dispatch walk's cache, the contribution summaries and the walk of what the
   functions need of the runtime. Each now keeps keys and versions, or is settled when its step's cache answers. After the
@@ -335,5 +340,5 @@ that edit comes.
   packed one is decoded there and never seen half made. A syntax body is a field of its declaration, read in place by typing,
   the demand scan, purity and canonicalization from their workers. Not built.
 
-With this the session's live data after body edits is 777.1 MB (the guard's recorded figure before it: 823.0) and 799.7 MB after
+With this the session's live data after body edits is 763.3 MB (the guard's recorded figure before it: 823.0) and 785.2 MB after
 the later edits (872.8).
