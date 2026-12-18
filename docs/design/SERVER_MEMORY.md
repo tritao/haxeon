@@ -347,7 +347,22 @@ that edit comes.
   file again when the names every module resolves against move, which a new type does ("What is left", above). LZ4 would keep
   the bodies in 11 to 13 MB less. It needs what the IR has in `IrFunction.body`: one place where a reader takes a body, so that a
   packed one is decoded there and never seen half made. A syntax body is a field of its declaration, read in place by typing,
-  the demand scan, purity and canonicalization from their workers. Not built.
+  the demand scan, purity and canonicalization from their workers. Not built: each way to it is a step of its own.
+  - *A check where a body's columns are read.* The nine readers of the columns are inlined all through the typer. A worker
+    that finds a body packed can decode it under a lock, but a second worker that reads the new pointer without the lock has
+    no promise that the decoded bytes are there before the pointer is (ARM64 orders no two plain stores), and the runtime gives
+    compiled code no store that does promise it. Taking the lock at every read instead is some 800,000 locks in a signature
+    edit, by estimate 2% of it.
+  - *One place where a body is taken.* A function declaration is a flat record, so `fn.body` cannot become a call that decodes;
+    every reader in the 47 files that name a body would ask for it by a function instead.
+  - *No reader of an old body.* What the builds after the first read of a body they do not type again is little: whether it is
+    empty (161 bodies each build, already a field), and what the demand scan finds in it (1,329 of the 1,649 a signature edit
+    reads). The scan reads the declaration alone and its finding is kept by the module already
+    (`ModuleState.bodyReferencesOf`); the walk scans again every body that is to be typed again, though the body is the one
+    last scanned. Following the kept finding there leaves the signature edit 159 bodies to read and a body edit 3, each to be
+    typed, so a body can be let go once typed and parsed again by body when its function is typed again, which frees the
+    35 MB and not 11 to 13. A body another function's typing reads (a generic's, an inlined one's) stays, as it is read from
+    workers. This is the one to build, after the storage of `AstBody` settles.
 
 With this the session's live data after body edits is 749.7 MB (the guard's recorded figure before it: 823.0) and 771.8 MB after
 the later edits (872.8).
