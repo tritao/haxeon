@@ -207,6 +207,69 @@ class HlBody {
 		return copy ? new HlBody(body.opcodes, a, b, c, body.d, pool) : body;
 	}
 
+	/**
+	 * The bytes `writeTo` puts down: the opcodes padded to 4 bytes after their count, then each column, `pool` last, as its length
+	 * and its little-endian entries. The query store keeps a lowered function's body in this layout (`HlLoweredStore`), and a
+	 * kept function holds it compressed between builds (`HlFunction.pack`).
+	 */
+	public function storedSize():Int
+		return 4 + ((length + 3) & ~3) + 20 + (a.length + b.length + c.length + d.length + pool.length) * 4;
+
+	/** Writes this body's stored layout (`storedSize`) into `target` from `at`, which must have room; returns where it ends. */
+	public function writeTo(target:Bytes, at:Int):Int {
+		var count = length, padded = (count + 3) & ~3;
+		target.setInt32(at, count);
+		at += 4;
+		if (count > 0)
+			target.blit(at, opcodes, 0, count);
+		if (padded > count)
+			target.fill(at + count, padded - count, 0);
+		at += padded;
+		inline function put(column:IrColumn):Void {
+			target.setInt32(at, column.length);
+			at += 4;
+			if (column.length > 0) {
+				column.writeTo(target, at);
+				at += column.length * 4;
+			}
+		}
+		put(a);
+		put(b);
+		put(c);
+		put(d);
+		put(pool);
+		return at;
+	}
+
+	/**
+	 * The body `writeTo` wrote at `at` of `source`, no further than `limit`; it ends at `at + storedSize()`. With `viewOpcodes`, the
+	 * opcodes are a view of `source`, which must then outlive the body unchanged.
+	 */
+	public static function readFrom(source:Bytes, at:Int, limit:Int, viewOpcodes:Bool):HlBody {
+		inline function count(at:Int, width:Int):Int {
+			if (at + 4 > limit)
+				throw new InternalError("truncated HashLink body");
+			var value = source.getInt32(at);
+			if (value < 0 || at + 4 + value * width > limit)
+				throw new InternalError("truncated HashLink body");
+			return value;
+		}
+		var opcodeCount = count(at, 1), padded = (opcodeCount + 3) & ~3;
+		if (at + 4 + padded > limit)
+			throw new InternalError("truncated HashLink body");
+		var opcodes = #if haxeon viewOpcodes ? Bytes.view(source, at + 4,
+			opcodeCount) : source.sub(at + 4, opcodeCount) #else source.sub(at + 4, opcodeCount) #end;
+		at += 4 + padded;
+		var columns:Array<IrColumn> = [];
+		for (_ in 0...5) {
+			var entries = count(at, 4);
+			columns.push(entries == 0 ? EMPTY_COLUMN : IrColumn.ofBytes(source, at + 4, entries));
+			at += 4 + entries * 4;
+		}
+		return opcodeCount == 0 ? EMPTY : new HlBody(opcodes, columns[0], columns[1], columns[2], columns[3],
+			columns[4]);
+	}
+
 	/** Decodes the flat columns back into `Array<HlInstruction>` (for tests and diagnostics). */
 	public function decode():Array<HlInstruction> {
 		var result:Array<HlInstruction> = [];

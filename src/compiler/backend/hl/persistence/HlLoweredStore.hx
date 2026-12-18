@@ -6,7 +6,6 @@ import compiler.backend.hl.incremental.HlLoweredFunction;
 import compiler.backend.hl.incremental.HlRequestKeys;
 import compiler.backend.hl.incremental.HlSymbolRequest;
 import compiler.core.InternalError;
-import compiler.ir.IrColumn;
 import compiler.ir.IrTypeIds;
 import compiler.ir.codec.IrFunctionTable;
 import compiler.ir.codec.IrTypeCodec;
@@ -141,11 +140,9 @@ class HlLoweredStore extends QueryObjectTable {
 			debugRuns.push(end - at);
 			at = end;
 		}
-		var opcodesLen = body.opcodes.length, opcodesPadded = (opcodesLen + 3) & ~3;
 		var payloadSize = 8
 			+ 4 + fn.registers.length * 4
-			+ 4 + opcodesPadded
-			+ 20 + (body.a.length + body.b.length + body.c.length + body.d.length + body.pool.length) * 4
+			+ body.storedSize()
 			+ 4 + debugOrder.length * 36
 			+ 4 + debugRuns.length * 4
 			+ 4 + fn.debugAssignments.length * 12
@@ -163,27 +160,10 @@ class HlLoweredStore extends QueryObjectTable {
 			for (value in values)
 				putInt(value);
 		}
-		inline function putColumn(column:IrColumn):Void {
-			putInt(column.length);
-			if (column.length > 0) {
-				column.writeTo(buf, pos);
-				pos += column.length * 4;
-			}
-		}
 		putInt(fn.type);
 		putInt(fn.functionIndex);
 		putInts(fn.registers);
-		putInt(opcodesLen);
-		if (opcodesLen > 0)
-			buf.blit(pos, body.opcodes, 0, opcodesLen);
-		if (opcodesPadded > opcodesLen)
-			buf.fill(pos + opcodesLen, opcodesPadded - opcodesLen, 0);
-		pos += opcodesPadded;
-		putColumn(body.a);
-		putColumn(body.b);
-		putColumn(body.c);
-		putColumn(body.d);
-		putColumn(body.pool);
+		pos = body.writeTo(buf, pos);
 		putInt(debugOrder.length);
 		for (location in debugOrder) {
 			putInt(anchorNumbers.knownNumberOf(location.anchor));
@@ -261,11 +241,9 @@ class HlLoweredStore extends QueryObjectTable {
 			debugRuns.push(end - at);
 			at = end;
 		}
-		var opcodesLen = body.opcodes.length, opcodesPadded = (opcodesLen + 3) & ~3;
 		var payloadSize = 8
 			+ 4 + fn.registers.length * 4
-			+ 4 + opcodesPadded
-			+ 20 + (body.a.length + body.b.length + body.c.length + body.d.length + body.pool.length) * 4
+			+ body.storedSize()
 			+ 4 + debugOrder.length * 36
 			+ 4 + debugRuns.length * 4
 			+ 4 + fn.debugAssignments.length * 12
@@ -283,27 +261,10 @@ class HlLoweredStore extends QueryObjectTable {
 			for (value in values)
 				putInt(value);
 		}
-		inline function putColumn(column:IrColumn):Void {
-			putInt(column.length);
-			if (column.length > 0) {
-				column.writeTo(buf, pos);
-				pos += column.length * 4;
-			}
-		}
 		putInt(fn.type);
 		putInt(fn.functionIndex);
 		putInts(fn.registers);
-		putInt(opcodesLen);
-		if (opcodesLen > 0)
-			buf.blit(pos, body.opcodes, 0, opcodesLen);
-		if (opcodesPadded > opcodesLen)
-			buf.fill(pos + opcodesLen, opcodesPadded - opcodesLen, 0);
-		pos += opcodesPadded;
-		putColumn(body.a);
-		putColumn(body.b);
-		putColumn(body.c);
-		putColumn(body.d);
-		putColumn(body.pool);
+		pos = body.writeTo(buf, pos);
 		putInt(debugOrder.length);
 		for (location in debugOrder) {
 			putInt(anchors.numberOf(location.anchor));
@@ -392,25 +353,9 @@ class HlLoweredStore extends QueryObjectTable {
 			var out = [for (_ in 0...count) nextInt()];
 			return out;
 		}
-		inline function nextColumn():IrColumn {
-			var count = nextInt();
-			if (count < 0 || pos + count * 4 > limit)
-				throw new InternalError("truncated HL lowered column in query store");
-			if (count == 0)
-				return HlBody.EMPTY_COLUMN;
-			var col = IrColumn.ofBytes(payload, pos, count);
-			pos += count * 4;
-			return col;
-		}
 		var type = nextInt(), functionIndex = nextInt(), registers = nextInts();
-		var opcodesLen = nextInt(), opcodesPadded = (opcodesLen + 3) & ~3;
-		if (opcodesLen < 0 || pos + opcodesPadded > limit)
-			throw new InternalError("truncated HL lowered opcodes in query store");
-		var opcodes = #if haxeon uncompressedSize == 0 ? haxe.io.Bytes.view(payload, pos,
-			opcodesLen) : payload.sub(pos, opcodesLen) #else payload.sub(pos, opcodesLen) #end;
-		pos += opcodesPadded;
-		var a = nextColumn(), b = nextColumn(), c = nextColumn(), d = nextColumn(), pool = nextColumn();
-		var body = new HlBody(opcodes, a, b, c, d, pool);
+		var body = HlBody.readFrom(payload, pos, limit, uncompressedSize == 0);
+		pos += body.storedSize();
 		var orderCount = nextInt();
 		if (orderCount < 0)
 			throw new InternalError("invalid debug location count in query store");

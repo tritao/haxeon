@@ -1,6 +1,8 @@
 package compiler.backend.hl;
 
+import compiler.core.InternalError;
 import compiler.ir.IrPosition;
+import haxe.io.Bytes;
 
 /**
  * HashLink debugger location corresponding exactly to one encoded opcode, counted from its anchor as an IR location is
@@ -83,8 +85,19 @@ class HlFunction {
 	public final functionIndex:Int;
 	public final registers:Array<Int>;
 
-	/** Flat, pointer-free columnar instruction stream (`HlBody`). */
-	public final body:HlBody;
+	/**
+	 * Flat, pointer-free columnar instruction stream (`HlBody`). A function a session keeps holds it packed between builds
+	 * (`pack`): reading it then decodes the same columns again, each time, so readers on several threads share nothing.
+	 */
+	public var body(get, never):HlBody;
+
+	/** The columns, or null while the body is packed. */
+	var columns:Null<HlBody>;
+
+	/** The body's stored layout (`HlBody.writeTo`), LZ4-compressed when `packedSize` is not 0, once `pack` made it. */
+	var packed:Null<Bytes> = null;
+
+	var packedSize = 0;
 
 	/** Decoded symbolic instructions (for tests and diagnostics; compiler passes read `body` directly). */
 	public var opcodes(get, never):Array<HlInstruction>;
@@ -98,7 +111,7 @@ class HlFunction {
 		this.type = type;
 		this.functionIndex = functionIndex;
 		this.registers = registers;
-		this.body = body != null ? body : opcodes == null ? HlBody.EMPTY : HlBody.encode(opcodes);
+		this.columns = body != null ? body : opcodes == null ? HlBody.EMPTY : HlBody.encode(opcodes);
 		this.debugLocations = if (debugLocations == null || debugLocations.length == 0)[] else debugLocations;
 		this.debugAssignments = if (debugAssignments == null || debugAssignments.length == 0)[] else debugAssignments;
 	}
@@ -116,6 +129,54 @@ class HlFunction {
 
 	function get_opcodes():Array<HlInstruction>
 		return body.decode();
+
+	function get_body():HlBody {
+		var held = columns;
+		if (held != null)
+			return held;
+		var stored = packed;
+		if (stored == null)
+			throw new InternalError("A packed HashLink function has no body");
+		var size = packedSize;
+		if (size == 0)
+			return HlBody.readFrom(stored, 0, stored.length, true);
+		return HlBody.readFrom(portable.Lz4.decompress(stored, 0, stored.length, size), 0, size, false);
+	}
+
+	/**
+	 * Holds the body packed until a build reads it again: a session keeps every function it lowered between builds, and only
+	 * the few in a changed section are read again. The packed form is made once; a function whose columns a build took back
+	 * (`unpack`) only lets them go.
+	 */
+	public function pack(scratch:HlPackScratch):Void {
+		var held = columns;
+		if (held == null || held.length == 0)
+			return;
+		if (packed == null) {
+			var size = held.storedSize();
+			var raw = scratch.raw(size);
+			held.writeTo(raw, 0);
+			var room = portable.Lz4.maxCompressedSize(size),
+				target = scratch.compressed(room),
+				made = portable.Lz4.compressInto(raw, size, target, portable.Lz4.FAST);
+			if (made > 0 && made < size) {
+				packed = target.sub(0, made);
+				packedSize = size;
+			} else {
+				packed = raw.sub(0, size);
+				packedSize = 0;
+			}
+		}
+		columns = null;
+	}
+
+	/**
+	 * Holds the columns again until the next `pack`, for a build that reads the body several times. Only the thread that owns
+	 * the function for the build may call it.
+	 */
+	public function unpack():Void
+		if (columns == null)
+			columns = body;
 
 	/**
 	 * Whether a validation that keeps its marks (`HlValidator.validate` with marks) checked this function: a function never changes,
@@ -180,6 +241,27 @@ class HlFunction {
 		var anchored:haxe.ds.ReadOnlyArray<Int> = if (result.length == 0)[] else result;
 		textAnchors = anchored;
 		return anchored;
+	}
+}
+
+/** The buffers `HlFunction.pack` lays a body out and compresses it in, reused across functions by the one thread that packs. */
+@:nullSafety(Strict)
+class HlPackScratch {
+	var rawBytes = Bytes.alloc(0);
+	var compressedBytes = Bytes.alloc(0);
+
+	public function new() {}
+
+	public function raw(size:Int):Bytes {
+		if (rawBytes.length < size)
+			rawBytes = Bytes.alloc(size + (size >> 2));
+		return rawBytes;
+	}
+
+	public function compressed(size:Int):Bytes {
+		if (compressedBytes.length < size)
+			compressedBytes = Bytes.alloc(size + (size >> 2));
+		return compressedBytes;
 	}
 }
 

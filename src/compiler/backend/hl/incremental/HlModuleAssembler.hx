@@ -312,6 +312,14 @@ class HlModuleAssembler {
 		if (livePatching)
 			published.sections = cache;
 		sectionDigests = [for (section in written) section.path => section.digest];
+		// A session keeps every function it lowered for the builds that follow, which read only those of a changed section again.
+		// A live build's are left as they are: its patches read the published functions' code (`referencesAny`).
+		var tables = loweredTables;
+		if (queries != null && !livePatching && tables != null) {
+			var scratch = new compiler.backend.hl.HlFunction.HlPackScratch();
+			for (lowered in tables.lowered)
+				lowered.fn.pack(scratch);
+		}
 	}
 
 	/** Whether this assembler has published a module, so an object it published can take added fields. */

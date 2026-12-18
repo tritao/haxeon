@@ -1532,6 +1532,10 @@ private class SectionEncoder {
 			if (checkReuse && sectionBytes(snapshots).compare(bytes) != 0)
 				throw new InternalError('--check-reuse: section ${writer.paths[id]} kept from the last build differs from one encoded afresh');
 		} else {
+			// Encoding reads each of the section's functions several times, so a packed one (`HlFunction.pack`) is decoded once.
+			// They are this section's alone: no other encoder touches them.
+			for (position in owned)
+				code.functions[position].unpack();
 			if (memoize) {
 				own = new HlSectionReads();
 				named = new HlSectionReads();
