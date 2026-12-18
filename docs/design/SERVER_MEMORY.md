@@ -320,11 +320,16 @@ that edit comes.
   5% less by itself, and with it packing every stage is free: new method, closure, class and parameter edits measure the same
   with and without. The list of stages that pack is gone. Live data after the cold build 777.1 → 763.3 MB, after the later
   edits 799.7 → 785.2.
-- **What stays decoded** is still the larger part: the forms the program ends with (72 MB by first path), which a build's
-  last stages and the backend read, and the generated ones (52 MB), kept by the kinds the stages share and read whole by the
-  frontend's call and type scans when the set of functions changes. They can be packed once the steps that read them read a
-  per-function summary kept with the function, as the reachability walks read `IrEdges` and the type creation scan now reads
-  its summary. That is also what those edits spend their time on, so it is one piece of work, not two.
+- **What stays decoded** is still the larger part: the forms the program ends with (72 MB by first path) and the generated
+  ones (52 MB), kept by the kinds the stages share and read whole by the frontend's call and type scans when the set of
+  functions changes. On the HashLink target nothing reads the ending forms whole any more: with them packed too (6,089 forms
+  more after the cold build, 12.9 MiB less live), an edit to the compiler's sources decodes 0 forms for a new method, 2 for an
+  added call, 10 for a body, about 220 for a new closure, class or parameter, and 12,591 against 10,211 for the signature edit,
+  which is 0.4% of it. They stay decoded because the WebAssembly and C backends read every function of the program on each
+  build (`WasmModuleSupport.collectProgramUsage`, `stringifiableEnums`, `nullaryEnumKeys`, `reachableCNatives`, and their
+  lowering, which keeps nothing by the function). They can be packed once those scans read a per-function summary kept with the
+  function, as the reachability walks read `IrEdges` and the type creation scan reads its summary. Counted by noting the
+  callers of `IrPackedBody.body` in a local build.
 - **Functions of earlier builds.** Kept lists that a step refreshed only when it ran in full held the functions of the last
   build it did: the type descriptors' filters, the dispatch walk's cache, the contribution summaries and the walk of what the
   functions need of the runtime. Each now keeps keys and versions, or is settled when its step's cache answers. After the
