@@ -21,6 +21,10 @@ import compiler.query.QueryKind.QueryRead;
  *
  * A fact no build read since the last sweep is dropped, and its id given to the next new fact, which counts as changed when first
  * computed, so a memo that read the old fact does not hold over the new one.
+ *
+ * A fact worked out from the objects it looked up and nothing else (`IrFactSource.readsObjectsAlone`) keeps their names
+ * (`objectsRead`). A run that brings the facts its memos read (`markReaders`) then leaves such a fact as it is while each name
+ * still names the object it did, so an edit that adds or changes a class works out again the facts that read that class.
  */
 class IrStageFacts extends QueryKindBase {
 	/** A value never equal to itself: a fact the stage cannot state per key, so every memo that read it is computed again. */
@@ -81,6 +85,31 @@ class IrStageFacts extends QueryKindBase {
 
 	/** By space, the memos whose keys read its facts (`markReaders`). */
 	final readerKinds:Array<Null<IrFactReaders>> = [];
+
+	/**
+	 * By fact, the names of the objects its value was worked out from, for one worked out from them alone
+	 * (`IrFactSource.readsObjectsAlone`); null for any other fact, and past the end for one made since.
+	 */
+	final objectsRead:Array<Null<Array<SymbolId>>> = [];
+
+	/** The one list for each name a fact read alone: most facts read one object, many facts the same one. */
+	final readAlone:SymbolMap<Array<SymbolId>> = new SymbolMap();
+
+	/** Where the source's table records the lookups of the fact being worked out, and the table while it does. */
+	final lookedUp:Map<String, Bool> = [];
+
+	var recording:Null<compiler.ir.IrObjectTable> = null;
+
+	/**
+	 * By space, the table its facts were last brought or held against, and the run that did. Each fact of the space with readers
+	 * has, from then on, the value that table gives it.
+	 */
+	final spaceObjects:Array<Null<compiler.ir.IrObjectTable>> = [];
+
+	final spaceObjectsRun:Array<Int> = [];
+
+	/** By space, its run before the one under way, 0 for none. */
+	final runsBefore:Array<Int> = [];
 
 	final free:Array<Int> = [];
 	var lastRun = 0;
@@ -151,6 +180,9 @@ class IrStageFacts extends QueryKindBase {
 		spaceUnchangedBuild.push(0);
 		spaceHasUnknown.push(false);
 		readerKinds.push(null);
+		spaceObjects.push(null);
+		spaceObjectsRun.push(0);
+		runsBefore.push(0);
 		spaces.set(stageId, space);
 		return space;
 	}
@@ -163,8 +195,15 @@ class IrStageFacts extends QueryKindBase {
 	public function run(database:Null<QueryDatabase>, stage:String, source:IrFactSource):Int {
 		ensureLoaded();
 		var space = spaceFor(stage);
+		// A fact that threw while it was worked out left its table recording: the build it failed is over.
+		var left = recording;
+		if (left != null) {
+			left.consulted = null;
+			recording = null;
+		}
 		sources[space] = source;
 		source.space = space;
+		runsBefore[space] = runs[space];
 		runs[space] = ++lastRun;
 		if (database != null) {
 			previousRuns[space] = runRevisions[space];
@@ -265,6 +304,7 @@ class IrStageFacts extends QueryKindBase {
 			verifiedAt[made] = 0;
 			changes[made] = 0;
 			readerHead[made] = 0;
+			noteObjectsRead(made, null);
 		}
 		spaceFacts[space].push(made);
 		liveCount++;
@@ -317,7 +357,33 @@ class IrStageFacts extends QueryKindBase {
 			throw new compiler.core.InternalError("fact " + describe(id) + " is read before its stage ran");
 		var known = verifiedAt[id] != 0 || changes[id] != 0;
 		source.valueNamesFunction = false;
-		var value = source.factOf(id, kinds[id], keys[id], known, values[id]);
+		// A session's fact worked out from the objects it looks up keeps their names. A compile without a session reads it once.
+		var table = revision != 0 && source.readsObjectsAlone(kinds[id]) ? source.factObjects() : null, value:Int;
+		if (table == null) {
+			value = source.factOf(id, kinds[id], keys[id], known, values[id]);
+			noteObjectsRead(id, null);
+		} else {
+			var outer = table.consulted;
+			lookedUp.clear();
+			recording = table;
+			table.consulted = lookedUp;
+			value = source.factOf(id, kinds[id], keys[id], known, values[id]);
+			table.consulted = outer;
+			recording = null;
+			var names:Array<SymbolId> = [for (name in lookedUp.keys()) SymbolTable.intern(name)];
+			if (outer != null)
+				for (name in lookedUp.keys())
+					outer.set(name, true);
+			if (names.length == 1) {
+				var shared = readAlone.get(names[0]);
+				if (shared == null)
+					readAlone.set(names[0], names);
+				else
+					names = shared;
+			}
+			// A fact that looked nothing up in the table has no object to be held by.
+			noteObjectsRead(id, names.length == 0 ? null : names);
+		}
 		computedIn[id] = runs[space];
 		versionValued[id] = source.valueNamesFunction;
 		if (value == UNKNOWN)
@@ -407,22 +473,72 @@ class IrStageFacts extends QueryKindBase {
 			readCountExact = buildRev > maxVerifiedLoaded;
 		}
 		spaceUnchangedBuild[space] = buildRev;
+		heldAgainst(space);
 		return false;
+	}
+
+	inline function noteObjectsRead(id:Int, names:Null<Array<SymbolId>>):Void {
+		if (id < objectsRead.length)
+			objectsRead[id] = names;
+		else if (names != null) {
+			while (objectsRead.length < id)
+				objectsRead.push(null);
+			objectsRead.push(names);
+		}
+	}
+
+	/** Records that every fact of `space` with readers has the value the table of the run under way gives it. */
+	inline function heldAgainst(space:Int):Void {
+		var source = sources[space];
+		spaceObjects[space] = source == null ? null : source.factObjects();
+		spaceObjectsRun[space] = runs[space];
+	}
+
+	/**
+	 * Whether fact `id` has the value this run would work out: it was worked out from objects alone, and none of their names is
+	 * in `changed`, the names another object answers to than in the run its space last held its facts against.
+	 */
+	function holdsByObjects(id:Int, source:IrFactSource, changed:SymbolMap<Bool>):Bool {
+		var names = id < objectsRead.length ? objectsRead[id] : null;
+		if (names == null || values[id] == UNKNOWN || verifiedAt[id] == 0 && changes[id] == 0
+			|| !source.readsObjectsAlone(kinds[id]))
+			return false;
+		for (name in names)
+			if (changed.exists(name))
+				return false;
+		return true;
 	}
 
 	/**
 	 * Brings every fact of `space` that a memo of `stage` read up to date, at the start of the space's run, and marks the readers of
 	 * each that changed (`IrFactReaders.changed`): the keys of `stage` whose memos may not hold, which the run verifies, while
-	 * it takes the others as they are.
+	 * it takes the others as they are. A fact worked out from objects alone is left as it is when they are the ones it read
+	 * (`holdsByObjects`), where the space's last run brought or held its facts too; a build that checks its reuse works it out
+	 * all the same and compares.
 	 */
 	public function markReaders(database:QueryDatabase, space:Int, stage:IrFactReaders):Bool {
 		ensureLoaded();
 		readerKinds[space] = stage;
 		var revision = database.revision, run = runs[space], marked = false;
+		var source = sources[space], table = source == null ? null : source.factObjects(), last = spaceObjects[space];
+		var changed = source != null && table != null && last != null && runsBefore[space] != 0
+			&& spaceObjectsRun[space] == runsBefore[space] ? table.changedSince(last) : null;
 		for (id in spaceFacts[space]) {
 			var head = readerHead[id];
 			if (head == 0)
 				continue;
+			if (source != null && changed != null && holdsByObjects(id, source, changed)) {
+				if (!database.checkReuse) {
+					hold(database, id);
+					continue;
+				}
+				var held = values[id];
+				bring(database, id);
+				if (values[id] != held)
+					throw new compiler.core.InternalError("--check-reuse: fact " + describe(id)
+						+ " read none of the objects that changed, but is no longer what it was");
+				continue;
+			}
 			bring(database, id);
 			if (changes[id] != revision)
 				continue;
@@ -436,7 +552,25 @@ class IrStageFacts extends QueryKindBase {
 		}
 		if (edgeReader.length > 2 * edgesKept + 65536)
 			compactReaders();
+		heldAgainst(space);
 		return marked;
+	}
+
+	/** Takes fact `id` as brought up to date in its space's run without working it out: its value is the one the run would give. */
+	function hold(database:QueryDatabase, id:Int):Void {
+		var revision = database.revision, space = spaceOf[id];
+		usedAt = revision;
+		var buildRev = database.buildRevision;
+		if (buildRev != readBuildRevision) {
+			readBuildRevision = buildRev;
+			readCount = 0;
+			readCountExact = buildRev > maxVerifiedLoaded;
+		}
+		computedIn[id] = runs[space];
+		if (readCountExact && revision >= readBuildRevision && verifiedAt[id] < readBuildRevision
+			&& spaceUnchangedBuild[space] != readBuildRevision)
+			readCount++;
+		verifiedAt[id] = revision;
 	}
 
 	function compactReaders():Void {
@@ -784,6 +918,7 @@ class IrStageFacts extends QueryKindBase {
 			readerHead[id] = 0;
 			keys[id] = "";
 			verifiedAt[id] = 0;
+			noteObjectsRead(id, null);
 			free.push(id);
 			dropped++;
 		}

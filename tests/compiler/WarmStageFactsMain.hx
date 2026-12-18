@@ -2,11 +2,15 @@ using compiler.compilation.BackendArtifact.BackendArtifacts;
 import compiler.CompileOptions;
 import compiler.Compiler;
 import compiler.NullSafetyRule;
+import compiler.ir.Ir;
 import compiler.ir.IrBuilder;
 import compiler.ir.IrFunction;
+import compiler.ir.IrObjectTable;
+import compiler.ir.IrProgramIndex;
 import compiler.ir.pipeline.IrFunctionIndex;
 import compiler.ir.pipeline.IrFunctionPass.IrFactSource;
 import compiler.ir.reuse.IrStageFacts;
+import compiler.ir.reuse.IrStageFacts.IrFactVisits;
 import compiler.query.ComputedQueryKind;
 import compiler.query.QueryDatabase;
 
@@ -22,6 +26,8 @@ import compiler.query.QueryDatabase;
  *
  * An edit of a class whose objects an unchanged reader makes (a field more, on the class or its base, a class that becomes a
  * value, a method more) gives the bytes of a fresh build too (`objectEdit`): a field's slot follows the fields of its bases.
+ *
+ * A fact worked out from the objects it looked up is kept by a later run while they are the same objects (`heldByObjects`).
  */
 class WarmStageFactsMain {
 	static final calcSource =
@@ -139,9 +145,132 @@ class WarmStageFactsMain {
 			throw "A memo that read a dropped fact must not hold";
 	}
 
+	static function object(name:String, fieldNames:Array<String>, ?base:String, isValue = false):IrObject {
+		var fields:Array<IrObjectField> = [];
+		for (field in fieldNames)
+			fields.push({name: field, type: I32});
+		return {
+			name: name,
+			isValue: isValue,
+			base: base,
+			interfaces: [],
+			fields: fields,
+			methods: []
+		};
+	}
+
+	static function sameNames(left:Array<String>, right:Array<String>):Bool {
+		if (left.length != right.length)
+			return false;
+		for (name in left)
+			if (right.indexOf(name) < 0)
+				return false;
+		return true;
+	}
+
+	/** What `ObjectFacts` answers for `key`: ten for each field of the class and its bases, one more for a value; -1 for no class. */
+	public static function fieldsOf(key:String, lookup:String->Null<IrObject>):Int {
+		var found = lookup(key);
+		if (found == null)
+			return -1;
+		var total = found.isValue ? 1 : 0, current:Null<IrObject> = found;
+		while (current != null) {
+			total += 10 * current.fields.length;
+			var base = current.base;
+			current = base == null ? null : lookup(base);
+		}
+		return total;
+	}
+
+	/**
+	 * A fact worked out from the objects it looked up alone is worked out again by a later run only when one of them is another
+	 * object, and every fact has the value a run that works them all out gives: after a class it read or the base of one changes,
+	 * after a class it found missing comes, after one it never read comes or goes, across a run whose pass proved its facts
+	 * unchanged, and after a change taken back. A run that follows one that did not bring its facts works every fact out.
+	 * Checking reuse, every fact is worked out and compared, and one that read more than it says is reported.
+	 */
+	static function heldByObjects(check:Bool):Void {
+		var database = new QueryDatabase(),
+			facts = database.register(new IrStageFacts()),
+			memos = database.register(new ComputedQueryKind<Int>("object memo", (left, right) -> left == right)),
+			visits = new IrFactVisits<Int>(memos),
+			keys = ["A", "B", "Late", "Lone"];
+		// How a run starts: it brings the facts its memos read, its pass proved them unchanged, or it stops before either.
+		function run(label:String, objects:Array<IrObject>, start:Int, again:Null<Array<String>>):Void {
+			database.newRevision(check);
+			var source = new ObjectFacts(objects), space = facts.run(database, "objects", source);
+			if (start == 0)
+				facts.markReaders(database, space, visits);
+			else if (start == 1)
+				facts.markReadersUnchanged(database, space, visits);
+			var byName:Map<String, IrObject> = [for (entry in objects) entry.name => entry];
+			for (index in 0...keys.length + 1) {
+				var slot = memos.slotFor(index + 1);
+				memos.begin(database, slot);
+				var value = index < keys.length ? facts.read(database,
+					facts.id(space, 0, keys[index])) : facts.read(database,
+					facts.id(space, 1, "count")),
+					expected = index < keys.length ? fieldsOf(keys[index], name -> byName.get(name)) : objects.length;
+				memos.end(database, slot, value);
+				visits.readersOf(slot, facts);
+				if (value != expected)
+					throw '$label: fact ${index < keys.length ? keys[index] : "count"} is $value, a run that works it out gives $expected';
+			}
+			if (source.computed.indexOf("1:count") < 0)
+				throw '$label: a fact that reads more than objects was not worked out again';
+			var worked = [for (entry in source.computed) if (StringTools.startsWith(entry, "0:")) entry.substr(2)];
+			// Checking reuse works every fact out; so does a run that held none, as its memos read them here all the same.
+			var expectedWorked = check || again == null ? keys : again;
+			if (!sameNames(worked, expectedWorked))
+				throw '$label: worked out [${worked.join(", ")}], expected [${expectedWorked.join(", ")}]';
+		}
+		var a = object("A", ["x"]), b = object("B", ["y"], "A"), lone = object("Lone", ["z"]);
+		run("first run", [a, b, lone], 0, null);
+		run("the same objects in another list", [a, b, lone], 0, []);
+		run("an object made again with the same shape", [a, b, object("Lone", ["z"])], 0, []);
+		var wider = object("A", ["x", "w"]);
+		run("a class and the base of another gain a field", [wider, b, lone], 0, ["A", "B"]);
+		var late = object("Late", ["l"]);
+		run("a class a fact found missing comes", [wider, b, lone, late], 0, ["Late"]);
+		run("a class no fact read comes", [wider, b, lone, late, object("Other", [])], 0, []);
+		run("the pass proves its facts unchanged", [wider, b, lone, late, object("Other", [])], 1, null);
+		var value = object("B", ["y"], "A", true);
+		run("a class becomes a value after a run that proved the facts unchanged", [wider, value, lone, late], 0,
+			["B"]);
+		run("the change is taken back", [wider, b, lone, late], 0, ["B"]);
+		run("a class a fact read goes", [wider, b, late], 0, ["Lone"]);
+		// A run that stops before it brings its facts reads one from other objects; the next run finds the objects of the run before.
+		run("a run stops before it brings its facts", [a, b, late], 2, null);
+		run("the run after one that brought no facts", [wider, b, late], 0, null);
+		run("a run after a full one", [wider, b, late], 0, []);
+		if (!check)
+			return;
+		// A source that says a fact reads objects alone while it reads more is found out when reuse is checked.
+		database.newRevision(true);
+		var space = facts.run(database, "lying", new LyingFacts([a], 1));
+		facts.markReaders(database, space, visits);
+		var slot = memos.slotFor(100);
+		memos.begin(database, slot);
+		facts.read(database, facts.id(space, 0, "A"));
+		memos.end(database, slot, 0);
+		visits.readersOf(slot, facts);
+		database.newRevision(true);
+		space = facts.run(database, "lying", new LyingFacts([a], 2));
+		var caught = false;
+		try {
+			facts.markReaders(database, space, visits);
+		} catch (error:Dynamic) {
+			caught = Std.string(error).indexOf("read none of the objects that changed") >= 0;
+		}
+		if (!caught)
+			throw "a fact that read more than the objects it looked up was held without a report, checking reuse";
+	}
+
 	static function main():Void {
 		stablePositions();
 		droppedFact();
+		heldByObjects(false);
+		heldByObjects(true);
 		var failures:Array<String> = [];
 		edit(failures, "after the first callee a reader asks about stops being a nullable scalar candidate",
 			files -> files.set("Calc.hx",
@@ -271,6 +400,54 @@ class WarmStageFactsMain {
 			compiler.update(path, text);
 		return compiler;
 	}
+}
+
+/**
+ * Facts read off objects: of kind 0 the fields of a class and its bases (`WarmStageFactsMain.fieldsOf`), worked out from the
+ * objects it looks up alone; of kind 1 how many objects there are, which no lookup tells.
+ */
+private class ObjectFacts extends IrFactSource {
+	final table:IrObjectTable;
+	final count:Int;
+
+	/** The facts worked out, as `kind:key`. */
+	public final computed:Array<String> = [];
+
+	public function new(objects:Array<IrObject>) {
+		table = IrObjectTable.ofIndex(IrProgramIndex.ofTables(objects));
+		count = objects.length;
+	}
+
+	override public function factObjects():Null<IrObjectTable>
+		return table;
+
+	override public function readsObjectsAlone(kind:Int):Bool
+		return kind == 0;
+
+	override public function fact(kind:Int, key:String):Int {
+		computed.push(kind + ":" + key);
+		return kind == 0 ? WarmStageFactsMain.fieldsOf(key, name -> table.get(name)) : count;
+	}
+}
+
+/** A fact said to read objects alone that also reads a number of its source's. */
+private class LyingFacts extends IrFactSource {
+	final table:IrObjectTable;
+	final extra:Int;
+
+	public function new(objects:Array<IrObject>, extra:Int) {
+		table = IrObjectTable.ofIndex(IrProgramIndex.ofTables(objects));
+		this.extra = extra;
+	}
+
+	override public function factObjects():Null<IrObjectTable>
+		return table;
+
+	override public function readsObjectsAlone(kind:Int):Bool
+		return true;
+
+	override public function fact(kind:Int, key:String):Int
+		return table.get(key) == null ? -1 : extra;
 }
 
 /** Facts that all have the same value. */

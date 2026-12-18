@@ -66,7 +66,6 @@ class IrPostInlineCleanup extends IrFunctionPass {
 	}
 
 	final objects:IrObjectTable;
-	final layoutSignatures:Map<String, String> = [];
 	final scratch:IrPassScratch;
 	final memos:Null<IrStageMemos>;
 	final parallelTransform:Bool;
@@ -169,15 +168,22 @@ class IrPostInlineCleanup extends IrFunctionPass {
 		return p != null && stage.sameObjects(p.objects);
 	}
 
+	/** Every fact is read off the objects it names: an object's layout, whether it is a value, its methods, a field's storage. */
+	override public function factObjects():Null<IrObjectTable>
+		return memos == null ? null : objects;
+
+	override public function readsObjectsAlone(kind:Int):Bool
+		return true;
+
 	override public function fact(kind:Int, key:String):Int {
 		return switch kind {
 			case FACT_OBJECT_LAYOUT:
 				var stageMemos = memos;
+				// No signature is kept from one fact to the next: a fact names every object it was worked out from by looking it up.
 				if (stageMemos == null)
 					0;
 				else
-					stageMemos.stageFacts.intern(IrEscapeSroa.objectLayoutSignatureCached(key, objects,
-						layoutSignatures, 0));
+					stageMemos.stageFacts.intern(IrEscapeSroa.objectLayoutSignatureCached(key, objects, [], 0));
 			case FACT_OBJECT_IS_VALUE:
 				IrLicm.evalObjectIsValue(objects, key);
 			case FACT_METHOD_RECEIVER:

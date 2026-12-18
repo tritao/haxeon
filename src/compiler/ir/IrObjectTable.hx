@@ -98,6 +98,30 @@ class IrObjectTable {
 		return false;
 	}
 
+	/**
+	 * The names that `before` answers with another object than this table does (`IrObjectTools.sameShape`): every lookup recorded in
+	 * `consulted` that named none of them reads now what it read then. Null where the two cannot be compared by name alone: a
+	 * table with an overlay, with subclasses, or without its objects by their names' numbers.
+	 */
+	public function changedSince(before:IrObjectTable):Null<SymbolMap<Bool>> {
+		var now = objectsById, was = before.objectsById;
+		if (now == null || was == null || overlay != null || before.overlay != null || children.keys().hasNext()
+			|| before.children.keys().hasNext())
+			return null;
+		var changed = new SymbolMap<Bool>();
+		if (now == was)
+			return changed;
+		for (entry in now.keyValueIterator()) {
+			var old = was.get(entry.key);
+			if (old != entry.value && (old == null || !IrObjectTools.sameShape(old, entry.value)))
+				changed.set(entry.key, true);
+		}
+		for (id in was.keys())
+			if (!now.exists(id))
+				changed.set(id, true);
+		return changed;
+	}
+
 	/** The classes that extend `name` directly; what the answer is depends on `name`, so asking records it. */
 	public function subclassesOf(name:String):Null<Array<String>> {
 		if (consulted != null)

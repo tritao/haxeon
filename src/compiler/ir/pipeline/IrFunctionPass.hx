@@ -196,6 +196,21 @@ class IrFactSource {
 	public function factOf(id:Int, kind:Int, key:String, known:Bool, last:Int):Int
 		return fact(kind, key);
 
+	/**
+	 * The object table this source's facts look objects up in, when it has kinds worked out from those objects alone
+	 * (`readsObjectsAlone`); null for a source with none. Such a fact keeps the names it looked up, and a later run of the stage
+	 * works it out again only when one of them names another object (`IrStageFacts.markReaders`).
+	 */
+	public function factObjects():Null<compiler.ir.IrObjectTable>
+		return null;
+
+	/**
+	 * Whether a fact of `kind` is worked out from nothing of the program but the objects it looks up in `factObjects`, and of them
+	 * only what `IrObjectTools.sameShape` compares. A kind that reads anything else, or through a cache another fact filled, is not.
+	 */
+	public function readsObjectsAlone(kind:Int):Bool
+		return false;
+
 	/** Whether the value of the fact being worked out names a function (`functionValue`); `IrStageFacts` clears and reads it. */
 	@:allow(compiler.ir.reuse.IrStageFacts)
 	var valueNamesFunction = false;

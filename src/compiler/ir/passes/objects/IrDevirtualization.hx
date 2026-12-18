@@ -202,6 +202,13 @@ class IrDevirtualization extends IrFunctionPass {
 		return !signaturesChanged && sameT;
 	}
 
+	override public function factObjects():Null<IrObjectTable>
+		return memos == null ? null : objectsMap();
+
+	/** Whether a function takes a class as its receiver is read off the class. A call's target is read off more: the classes that extend it and the function it names. */
+	override public function readsObjectsAlone(kind:Int):Bool
+		return kind == METHOD_RECEIVER;
+
 	override public function fact(kind:Int, key:String):Int {
 		var stageMemos = memos;
 		if (stageMemos == null)

@@ -102,6 +102,16 @@ class IrPreInlineFinalize extends IrTagEscapesPass {
 			d.prepareParallel();
 	}
 
+	override public function factObjects():Null<compiler.ir.IrObjectTable> {
+		var d = devirt;
+		return d == null ? null : d.factObjects();
+	}
+
+	override public function readsObjectsAlone(kind:Int):Bool {
+		var d = devirt;
+		return d != null && kind >= DEVIRT_FACT_BASE && d.readsObjectsAlone(kind - DEVIRT_FACT_BASE);
+	}
+
 	override public function fact(kind:Int, key:String):Int {
 		if (kind < DEVIRT_FACT_BASE)
 			return super.fact(kind, key);
