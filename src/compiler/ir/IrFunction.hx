@@ -258,7 +258,10 @@ enum IrFunctionKind {
 	ValueLaneRuntime(role:IrValueLaneRole);
 }
 
-/** A stored function can answer opcode queries before decoding its frozen body. */
+/**
+ * How a function holds a frozen body it has not decoded: as a query store wrote it, decoded at the first read and then shared, or
+ * packed (`IrPackedBody`), decoded at each read. Either answers opcode queries without decoding.
+ */
 interface IrBodySource {
 	function body():IrBody;
 	function mayContain(opcode:IrOpcode):Bool;
@@ -270,6 +273,13 @@ interface IrBodySource {
  * Between the stages that read bodies a function's body is not frozen unless a cache holds the function (`freezeBody`): the
  * stage after the one that made it owns it (`ofOwnedBody`) and edits it in place, and a function made from the edited body
  * replaces this one, which is not read again. A stage given a frozen body edits a copy.
+ *
+ * A session keeps a function's body packed between builds (`holdPacked`), and a build's own thread may hold it decoded for the
+ * stage about to read it (`unpack`). Only one thread at a time writes which form a function holds, and only while no other thread
+ * reads functions: a build's thread before it starts a stage's workers, or the thread that packs between builds, after the build's
+ * thread is joined and before the next one is started. The locks that start and end the workers, and the join and start of a
+ * build's thread, order those writes before every read, so a reader sees one form whole. A read of a body only a source holds
+ * asks the source each time, and changes nothing here.
  */
 class IrFunction {
 	public final name:String;
@@ -278,33 +288,68 @@ class IrFunction {
 	public final result:IrType;
 
 	/**
-	 * The body this function is. A function a query store loaded has its body as the store wrote it until the first read, which
-	 * decodes it (`ofStored`): a restarted build reads the bodies of the functions it works on, not of every function it holds.
+	 * The body this function is. A function a query store loaded has its body as the store wrote it, which the first read decodes
+	 * (`ofStored`): a restarted build reads the bodies of the functions it works on, not of every function it holds. A packed one
+	 * (`holdPacked`) is decoded at each read, unless the build's thread holds it decoded (`unpack`).
 	 */
 	public var body(get, never):IrBody;
 
+	/** The body decoded, or null while only `storedBody` holds it. */
 	var knownBody:Null<IrBody>;
 
+	/** The body as a store or a pack holds it, or null for a function made from a body and never packed. */
 	var storedBody:Null<IrBodySource>;
 
 	inline function get_body():IrBody {
 		var known = knownBody;
-		return known != null ? known : decodeStored();
+		return known != null ? known : sourcedBody();
 	}
 
-	function decodeStored():IrBody {
+	function sourcedBody():IrBody {
 		var source = storedBody;
 		if (source == null)
 			throw new InternalError('IR function $name has no body');
-		var decoded = source.body();
-		knownBody = decoded;
-		storedBody = null;
-		return decoded;
+		return source.body();
 	}
 
-	/** Whether the body is decoded: false for a function a query store loaded whose body nothing has read yet. */
+	/** Whether the body is held decoded: false for one only a query store or a pack holds (`unpack`). */
 	public inline function bodyDecoded():Bool
 		return knownBody != null;
+
+	/** Whether the body is frozen, without decoding it: a body held undecoded always is. */
+	public inline function bodyFrozen():Bool {
+		var known = knownBody;
+		return known == null || known.frozen;
+	}
+
+	/**
+	 * Holds the body decoded until it is held packed again (`holdPacked`), for a stage whose workers are about to read it: they
+	 * then share one decode. Only the build's thread calls it, before the workers start.
+	 */
+	public function unpack():Void
+		if (knownBody == null)
+			knownBody = sourcedBody();
+
+	/**
+	 * The packed form of the body (`IrPackedBody`), made now: null when the function has one already, or its body is not one a
+	 * pack can stand for. It only reads the function, so the workers of a pack may call it for functions no stage is running on.
+	 */
+	public function packedForm(scratch:portable.Lz4Scratch):Null<IrPackedBody> {
+		var known = knownBody;
+		return known == null || storedBody != null ? null : IrPackedBody.of(known, scratch);
+	}
+
+	/**
+	 * Holds the body as `packed` (`packedForm`) has it, or as the source it already has, until a build reads it again: for a
+	 * session that keeps this function past its build. Called between builds (`IrStageMemos.pack`), when no other thread reads
+	 * functions.
+	 */
+	public function holdPacked(packed:Null<IrPackedBody>):Void {
+		if (packed != null && storedBody == null)
+			storedBody = packed;
+		if (storedBody != null)
+			knownBody = null;
+	}
 
 	/**
 	 * The stage census's marks (`IrPassMeter.census`): `CENSUS_INPUT` while the function is in the input of the stage being
@@ -425,8 +470,8 @@ class IrFunction {
 	 * rows of some opcodes skips a function that cannot hold them unread.
 	 */
 	public inline function mayContain(opcode:IrOpcode):Bool {
-		var source = storedBody;
-		return source == null ? body.mayContain(opcode) : source.mayContain(opcode);
+		var known = knownBody, source = storedBody;
+		return known != null || source == null ? body.mayContain(opcode) : source.mayContain(opcode);
 	}
 
 	/** This function's body, marked read for the stage census. */
@@ -436,8 +481,8 @@ class IrFunction {
 	}
 
 	/**
-	 * Freezes this function's body (`freezeBody`) for a cache that keeps the function past this compile. A body a query store holds
-	 * and nothing read yet is frozen as the store holds it, and stays undecoded.
+	 * Freezes this function's body (`freezeBody`) for a cache that keeps the function past this compile. A body a query store or a
+	 * pack holds is frozen as it is held, and stays undecoded.
 	 */
 	public function freeze(?builder:IrBodyBuilder):Void
 		if (knownBody != null)

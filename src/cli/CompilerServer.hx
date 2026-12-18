@@ -322,6 +322,7 @@ class CompilerServer {
 				}
 				// Only after a compile: a collection after pings would land on the next edit's path.
 				if (compiled) {
+					session.betweenBuilds();
 					// The pool's workers outlive the build parked, with its last pieces of work in their stack frames, which a
 					// collection scans conservatively: stopped, they keep none of it into the next edit.
 					Parallel.releaseWorkers();

@@ -196,7 +196,7 @@ class IrFunctionStages {
 	 * `--check-reuse` (`IrStageMemos.checks`) each reused memo is computed again and compared. A stage that runs once per part of
 	 * the program (an element type) names the `part`: its runs share the stage's kind, each with keys of its own.
 	 */
-	static inline final PARALLEL_MIN_FUNCTIONS = 64;
+	public static inline final PARALLEL_MIN_FUNCTIONS = 64;
 	static inline final PARALLEL_MEMOIZED_MIN_FUNCTIONS = 512;
 
 	public static function irThreads():Int
@@ -767,6 +767,7 @@ class IrFunctionStages {
 								rewritten.freeze(builder);
 							outFn = made ? kind.end(database, slot, rewritten) : kind.endChanged(database, slot,
 								rewritten);
+							memos.kept(stage, fn, outFn);
 							askedNow = reader.requests();
 							stage.made(slot, fn.version, summary, askedNow);
 							stage.visits.readersOf(slot, facts);
@@ -862,8 +863,7 @@ class IrFunctionStages {
 					summaries[index] = readSummaries ? stage.keptSummary(slot, fn, pass, checks, name) : 0;
 				} else {
 					slots[index] = ~slot;
-					if (!fn.bodyDecoded())
-						fn.body;
+					memos.unpack(fn);
 					if (toSummarize == null)
 						toSummarize = [];
 					toSummarize.push(index);
@@ -981,6 +981,7 @@ class IrFunctionStages {
 					if (rewritten != fn)
 						rewritten.freeze(builder);
 					var outFn = made ? kind.end(database, slot, rewritten) : kind.endChanged(database, slot, rewritten);
+					memos.kept(stage, fn, outFn);
 					if (outFn != fn) {
 						if (output == null)
 							output = copyOutput();
@@ -991,11 +992,8 @@ class IrFunctionStages {
 					stage.visits.readersOf(slot, facts);
 				}
 			} else {
-				for (idx in misses) {
-					var fn = functions[idx];
-					if (!fn.bodyDecoded())
-						fn.body;
-				}
+				for (idx in misses)
+					memos.unpack(functions[idx]);
 				if (pass.usesParallelIndex() && preparedNames != null)
 					preparedNames.materialize();
 				pass.prepareParallel();
@@ -1049,6 +1047,7 @@ class IrFunctionStages {
 					if (rewritten != fn)
 						rewritten.freeze(builder);
 					var outFn = made ? kind.end(database, slot, rewritten) : kind.endChanged(database, slot, rewritten);
+					memos.kept(stage, fn, outFn);
 					if (outFn != fn) {
 						if (output == null)
 							output = copyOutput();
@@ -1133,6 +1132,7 @@ class IrFunctionStages {
 				// Only what the stage makes again of the same input is compared with what it made before: of another input it is all
 				// but never the same.
 				var outFn = made ? kind.end(database, slot, rewritten) : kind.endChanged(database, slot, rewritten);
+				memos.kept(stage, fn, outFn);
 				if (outFn != fn) {
 					if (output == null)
 						output = copyOutput();

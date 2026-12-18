@@ -81,6 +81,16 @@ class CompilerSession {
 		this.compilerBuild = compilerBuild;
 
 	/**
+	 * Holds the IR forms the last build kept packed (`IrStageMemos.pack`), for a host with a moment between builds once the
+	 * requester has its answer: the work then stays off the edit's path. Else the next build packs them before it starts.
+	 */
+	public function betweenBuilds():Void {
+		var current = compiler;
+		if (current != null)
+			current.sessionScope.stageMemos.pack();
+	}
+
+	/**
 	 * The digest of the identity state this session last wrote (`writeBaseline`). A `baseline` request naming exactly that state
 	 * builds on the session, which holds it; any other baseline starts the session over from the file.
 	 */

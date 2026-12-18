@@ -39,6 +39,8 @@ class IrTypeCreationCache {
  * metadata across all targets.
  */
 class IrUninstantiatedTypeNulls extends IrFunctionPass {
+	public static inline final STAGE = "uninstantiated-type-nulls";
+
 	@:processWide("shared immutable empty creation list sentinel, never mutated")
 	static final NO_CREATIONS:Array<String> = [];
 

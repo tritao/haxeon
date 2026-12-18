@@ -1843,7 +1843,7 @@ class IrInliner extends IrFactSource implements compiler.ir.passes.cleanup.IrCop
 	 */
 	function sourceBody(fn:IrFunction):IrBody {
 		var body = fn.encodedBody();
-		return memoizes ? fn.freezeBody(passScratch.bodyBuilder) : body;
+		return memoizes && !body.frozen ? fn.freezeBody(passScratch.bodyBuilder) : body;
 	}
 
 	inline function ownsSource(id:Int):Bool {
@@ -3111,8 +3111,11 @@ class IrInliner extends IrFactSource implements compiler.ir.passes.cleanup.IrCop
 			resolved.subtreeOf(object.name);
 		for (parent in subclasses.keys())
 			resolved.subtreeOf(parent);
-		for (id in 0...count)
+		// The waves read each function's source: held decoded once here, before they start, and frozen.
+		for (id in 0...count) {
+			memos.unpack(functions[id]);
 			sourceBody(functions[id]);
+		}
 		var prePackets = packetNames();
 		var maxWaves = 8;
 		var levels:Array<Int> = [for (_ in 0...count) -1];

@@ -316,7 +316,7 @@ class HlModuleAssembler {
 		// A live build's are left as they are: its patches read the published functions' code (`referencesAny`).
 		var tables = loweredTables;
 		if (queries != null && !livePatching && tables != null) {
-			var scratch = new compiler.backend.hl.HlFunction.HlPackScratch();
+			var scratch = new portable.Lz4Scratch();
 			for (lowered in tables.lowered)
 				lowered.fn.pack(scratch);
 		}

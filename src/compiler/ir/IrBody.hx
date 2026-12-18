@@ -45,6 +45,7 @@ typedef IrBodyBlock = haxe.io.Bytes;
  */
 @:allow(compiler.ir.IrBodyBuilder)
 @:allow(compiler.ir.codec.IrBodyCodec)
+@:allow(compiler.ir.IrPackedBody)
 class IrBody #if haxeon extends runtime.memory.Span<Int> #end {
 	/**
 	 * The auxiliary field of an `ArraySet` into storage its function has just made with the array's own element type (a
@@ -257,12 +258,13 @@ class IrBody #if haxeon extends runtime.memory.Span<Int> #end {
 	/**
 	 * Copies the builder's columns into a block of their exact size; or, for a `draft`, into the draft builder's own block, taking
 	 * its pools as they are (`IrBodyBuilder.draft`); or, given a frozen body `shared`, takes its block and pools as they are; or
-	 * lays out the columns a store held (`ofColumns`) in a block of their exact size. Given `names`, a body whose value and
-	 * binding names the builder's are (a compaction of it), shares those pools with it instead of copying the builder's.
+	 * lays out the columns a store held (`ofColumns`) in a block of their exact size; or, given `packed`, decodes the columns it
+	 * holds into one, taking its pools. Given `names`, a body whose value and binding names the builder's are (a compaction of
+	 * it), shares those pools with it instead of copying the builder's.
 	 */
 	function new(builder:Null<IrBodyBuilder>, name:String, kind:IrFunctionKind, result:Int, inlineHint:Bool,
 			retention:IrRetention, ?shared:IrBody, ?draft:IrBodyBuilder, ?stored:IrBodyColumns, ?names:IrBody,
-			nonNullMask:Int = 0) {
+			nonNullMask:Int = 0, ?packed:IrPackedBody) {
 		#if haxeon
 		super(EMPTY_BLOCK.asInts(), 0, AtomicSlab.nullSlab().asOwner());
 		#end
@@ -288,6 +290,15 @@ class IrBody #if haxeon extends runtime.memory.Span<Int> #end {
 			if (shared.wideRanges.length > 0)
 				wideRanges = shared.wideRanges.copy();
 			useLayoutOf(shared);
+		} else if (packed != null) {
+			floats = packed.floats;
+			strings = packed.strings;
+			valueNames = packed.valueNames;
+			bindingIdentities = packed.bindingIdentities;
+			bindingNames = packed.bindingNames;
+			// Whatever else holds the pools (the packed form, the body it was made from) never writes them either.
+			sharedPools = ALL_POOLS;
+			packed.decodeInto(this);
 		} else if (stored != null) {
 			var rowCount = stored.opcodes.length,
 				blockCount = stored.blockIds.length,
@@ -488,6 +499,23 @@ class IrBody #if haxeon extends runtime.memory.Span<Int> #end {
 		owner = words == 0 ? AtomicSlab.nullSlab().asOwner() : block.asOwner();
 		length = words;
 	}
+
+	/** Copies the first `size` bytes of `block` to `target`. */
+	static inline function copyOut(block:IrBodyBlock, target:haxe.io.Bytes, size:Int):Void
+		block.copyToBytes(target, 0, 0, size);
+
+	/** `bytes` read and written as a block (`load`, `store`), for as long as they are. */
+	static inline function blockOf(bytes:haxe.io.Bytes):IrBodyBlock {
+		var data:runtime.memory.RawPtr<UInt8> = bytes.getData();
+		return data;
+	}
+
+	/** Fills the first `size` bytes of `block` with what `stored` holds: its bytes, or with `compressed` what its LZ4 block decodes to. */
+	static inline function copyIn(block:IrBodyBlock, stored:haxe.io.Bytes, compressed:Bool, size:Int):Void
+		if (compressed)
+			portable.Lz4.decompressTo(stored, 0, stored.length, cast block.asBytes(), size);
+		else
+			block.copyFrom(0, blockOf(stored), 0, size);
 	#else
 	inline function currentBlock():IrBodyBlock
 		return base;
@@ -529,6 +557,15 @@ class IrBody #if haxeon extends runtime.memory.Span<Int> #end {
 		base = block;
 		length = words;
 	}
+
+	static inline function copyOut(block:IrBodyBlock, target:haxe.io.Bytes, size:Int):Void
+		target.blit(0, block, 0, size);
+
+	static inline function blockOf(bytes:haxe.io.Bytes):IrBodyBlock
+		return bytes;
+
+	static inline function copyIn(block:IrBodyBlock, stored:haxe.io.Bytes, compressed:Bool, size:Int):Void
+		block.blit(0, compressed ? portable.Lz4.decompress(stored, 0, stored.length, size) : stored, 0, size);
 	#end
 
 	/**
@@ -669,7 +706,7 @@ class IrBody #if haxeon extends runtime.memory.Span<Int> #end {
 	function capacity(column:Int):Int
 		return column == OPCODES ? (length - opcodesAt) << 2 : columnAt(column + 1) - columnAt(column);
 
-	/** Whether the block has room past the entries of its columns, which `pack` would drop. */
+	/** Whether the block has room past the entries of its columns, which a packed form (`IrPackedBody`) would drop. */
 	function hasRoom():Bool
 		return length
 			!= rowDataLength + operandPoolLength + intsLength + blocksLength + valuesLength + argumentIdsLength

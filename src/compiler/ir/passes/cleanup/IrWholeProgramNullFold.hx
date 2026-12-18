@@ -262,7 +262,7 @@ class IrNullFoldSession {
 		var kept = old != null && old.version == fn.version;
 		var result = old != null && kept ? old : IrWholeProgramNullFold.collect(fn, true);
 		// The first round's input: a later round gives the functions it folded, which that round keeps itself.
-		if (found == null && (kept || fn.body.frozen))
+		if (found == null && (kept || fn.bodyFrozen()))
 			current.facts.set(key, result);
 		return result;
 	}

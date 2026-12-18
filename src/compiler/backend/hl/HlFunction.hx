@@ -148,7 +148,7 @@ class HlFunction {
 	 * the few in a changed section are read again. The packed form is made once; a function whose columns a build took back
 	 * (`unpack`) only lets them go.
 	 */
-	public function pack(scratch:HlPackScratch):Void {
+	public function pack(scratch:portable.Lz4Scratch):Void {
 		var held = columns;
 		if (held == null || held.length == 0)
 			return;
@@ -241,27 +241,6 @@ class HlFunction {
 		var anchored:haxe.ds.ReadOnlyArray<Int> = if (result.length == 0)[] else result;
 		textAnchors = anchored;
 		return anchored;
-	}
-}
-
-/** The buffers `HlFunction.pack` lays a body out and compresses it in, reused across functions by the one thread that packs. */
-@:nullSafety(Strict)
-class HlPackScratch {
-	var rawBytes = Bytes.alloc(0);
-	var compressedBytes = Bytes.alloc(0);
-
-	public function new() {}
-
-	public function raw(size:Int):Bytes {
-		if (rawBytes.length < size)
-			rawBytes = Bytes.alloc(size + (size >> 2));
-		return rawBytes;
-	}
-
-	public function compressed(size:Int):Bytes {
-		if (compressedBytes.length < size)
-			compressedBytes = Bytes.alloc(size + (size >> 2));
-		return compressedBytes;
 	}
 }
 

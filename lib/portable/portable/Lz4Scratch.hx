@@ -1,0 +1,26 @@
+package portable;
+
+import haxe.io.Bytes;
+
+/** The buffers a packer lays a body out and LZ4-compresses it in (`Lz4.compressInto`), reused across bodies by the one thread that packs. */
+@:nullSafety(Strict)
+class Lz4Scratch {
+	var rawBytes = Bytes.alloc(0);
+	var compressedBytes = Bytes.alloc(0);
+
+	public function new() {}
+
+	/** A buffer of at least `size` bytes to lay a body out in. */
+	public function raw(size:Int):Bytes {
+		if (rawBytes.length < size)
+			rawBytes = Bytes.alloc(size + (size >> 2));
+		return rawBytes;
+	}
+
+	/** A buffer of at least `size` bytes to compress into. */
+	public function compressed(size:Int):Bytes {
+		if (compressedBytes.length < size)
+			compressedBytes = Bytes.alloc(size + (size >> 2));
+		return compressedBytes;
+	}
+}

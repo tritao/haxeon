@@ -70,6 +70,22 @@ class Lz4 {
 		#end
 	}
 
+	#if hl
+	/**
+	 * Decodes the block at `bytes[position, position + length)` into the `size` bytes at `target`, which the caller owns and which
+	 * must hold them; throws on a malformed block.
+	 */
+	public static function decompressTo(bytes:Bytes, position:Int, length:Int, target:hl.Bytes, size:Int):Void {
+		if (position < 0 || length < 0 || size < 0 || length > bytes.length - position)
+			throw new Exception("Invalid LZ4 block");
+		var decoded = decompressNative(bytes.getData(), position, length, target, size);
+		if (decoded < 0)
+			throw new Exception("Invalid LZ4 block");
+		if (decoded != size)
+			throw new Exception("LZ4 block does not decode to its size");
+	}
+	#end
+
 	/** Pure-Haxe LZ4 block decoder used on non-HashLink targets and for cross-checking against the native decoder. */
 	public static function decompressPure(bytes:Bytes, position:Int, length:Int, size:Int):Bytes {
 		var end = position + length;
