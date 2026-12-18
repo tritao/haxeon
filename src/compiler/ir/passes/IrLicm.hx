@@ -198,16 +198,10 @@ class IrLicm extends IrFunctionPass {
 		if (sep < 0)
 			return 0;
 		var className = key.substr(0, sep);
-		var fnName = key.substr(sep + 1);
 		var obj = table.get(className);
 		if (obj == null || obj.isValue)
 			return 0;
-		if (fnName == className + ".new")
-			return 1;
-		for (method in obj.methods)
-			if (method.functionName.name == fnName)
-				return 1;
-		return 0;
+		return IrObjectTable.hasReceiver(obj, key.substr(sep + 1)) ? 1 : 0;
 	}
 
 	override public function transform(fn:IrFunction, summary:Int, reader:IrFactReader):IrFunction {

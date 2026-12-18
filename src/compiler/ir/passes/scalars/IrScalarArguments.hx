@@ -626,19 +626,27 @@ class IrScalarArguments extends compiler.ir.pipeline.IrFunctionPass {
 	 * redirected call is made from, its arguments' names and types and its result.
 	 */
 	function candidateText(name:String):Null<String> {
-		var pinned = pinnedOf(name), fn:Null<IrFunction> = candidateOf(name);
-		if (fn == null)
-			fn = pinned;
+		// Most functions asked for are no candidate: one look for the name's symbol answers for them.
+		var id = SymbolTable.known(name);
+		if (id.isNone())
+			return null;
+		var pinned = pinnedCandidates.get(id), candidate = candidates.get(id);
+		var fn:Null<IrFunction> = candidate != null ? candidate : pinned;
 		if (fn == null)
 			return null;
 		var text = new StringBuf();
-		text.add(hasCandidate(name) ? "c" : "-");
+		text.add(candidate != null ? "c" : "-");
 		text.add(pinned != null ? "p" : "-");
 		text.add(freshOnly.exists(name) ? "f" : "-");
 		text.add(terminalOnly.exists(name) ? "t" : "-");
-		for (argument in fn.arguments)
-			text.add("|" + argument.name + ":" + IrTypeIdentity.text(argument.type));
-		text.add("|" + IrTypeIdentity.text(fn.result));
+		for (argument in fn.arguments) {
+			text.add("|");
+			text.add(argument.name);
+			text.add(":");
+			IrTypeIdentity.write(text, argument.type);
+		}
+		text.add("|");
+		IrTypeIdentity.write(text, fn.result);
 		return text.toString();
 	}
 

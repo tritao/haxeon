@@ -80,6 +80,24 @@ class IrObjectTable {
 		return byName == null ? null : byName.get(id.name());
 	}
 
+	/**
+	 * Whether the function `functionName` takes an `object` as its receiver: its constructor or one of its methods. A method names
+	 * its function by the name's one symbol (`IrSymbol`), so a name no symbol has is no method's.
+	 */
+	public static function hasReceiver(object:IrObject, functionName:String):Bool {
+		var owner = object.name;
+		if (functionName.length == owner.length + 4 && StringTools.startsWith(functionName, owner)
+			&& StringTools.endsWith(functionName, ".new"))
+			return true;
+		var symbol = IrSymbol.known(functionName);
+		if (symbol == null)
+			return false;
+		for (method in object.methods)
+			if (method.functionName == symbol)
+				return true;
+		return false;
+	}
+
 	/** The classes that extend `name` directly; what the answer is depends on `name`, so asking records it. */
 	public function subclassesOf(name:String):Null<Array<String>> {
 		if (consulted != null)

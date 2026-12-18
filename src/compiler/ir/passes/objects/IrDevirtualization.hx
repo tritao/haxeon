@@ -214,12 +214,7 @@ class IrDevirtualization extends IrFunctionPass {
 			var object = objectsMap().get(owner);
 			if (object == null || object.isValue)
 				return 0;
-			if (name == owner + ".new")
-				return 1;
-			for (method in object.methods)
-				if (method.functionName.name == name)
-					return 1;
-			return 0;
+			return IrObjectTable.hasReceiver(object, name) ? 1 : 0;
 		}
 		if (kind == INTERFACE_UNIQUE_TARGET) {
 			if (hasForeignInterfaceMethod)
@@ -252,10 +247,10 @@ class IrDevirtualization extends IrFunctionPass {
 		for (index in 0...fn.arguments.length) {
 			if (index > 0)
 				buf.addChar(",".code);
-			buf.add(IrTypeIdentity.text(fn.arguments[index].type));
+			IrTypeIdentity.write(buf, fn.arguments[index].type);
 		}
 		buf.add(")->");
-		buf.add(IrTypeIdentity.text(fn.result));
+		IrTypeIdentity.write(buf, fn.result);
 		return buf.toString();
 	}
 
