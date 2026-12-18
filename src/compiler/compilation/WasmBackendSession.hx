@@ -49,6 +49,9 @@ class WasmBackendSession implements BackendSession {
 	public function wasm():Null<WasmBackendSession>
 		return this;
 
+	public function readsEveryFunction():Bool
+		return true;
+
 	public function forCandidate():BackendSession
 		return new WasmBackendSession(target, lastBytes, patchState);
 

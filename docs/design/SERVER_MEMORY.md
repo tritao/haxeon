@@ -320,16 +320,20 @@ that edit comes.
   5% less by itself, and with it packing every stage is free: new method, closure, class and parameter edits measure the same
   with and without. The list of stages that pack is gone. Live data after the cold build 777.1 → 763.3 MB, after the later
   edits 799.7 → 785.2.
-- **What stays decoded** is still the larger part: the forms the program ends with (72 MB by first path) and the generated
-  ones (52 MB), kept by the kinds the stages share and read whole by the frontend's call and type scans when the set of
-  functions changes. On the HashLink target nothing reads the ending forms whole any more: with them packed too (6,089 forms
-  more after the cold build, 12.9 MiB less live), an edit to the compiler's sources decodes 0 forms for a new method, 2 for an
-  added call, 10 for a body, about 220 for a new closure, class or parameter, and 12,591 against 10,211 for the signature edit,
-  which is 0.4% of it. They stay decoded because the WebAssembly and C backends read every function of the program on each
-  build (`WasmModuleSupport.collectProgramUsage`, `stringifiableEnums`, `nullaryEnumKeys`, `reachableCNatives`, and their
-  lowering, which keeps nothing by the function). They can be packed once those scans read a per-function summary kept with the
-  function, as the reachability walks read `IrEdges` and the type creation scan reads its summary. Counted by noting the
-  callers of `IrPackedBody.body` in a local build.
+- **The forms the program ends with** are packed too where the backend lowers again only what a build changed
+  (`BackendSession.readsEveryFunction`, false for HashLink, whose lowering keeps what it made of each function): 6,089 forms
+  more after the cold build, 12.9 MiB less live (733.4 → 720.5 after body edits, 752.1 → 739.2 after the later edits). With
+  them packed an edit to the compiler's sources decodes 0 forms for a new method, 2 for an added call, 10 for a body, about
+  220 for a new closure, class or parameter, and about 5,000 more for the signature edit, which measures 0.2 to 0.5% slower;
+  the other edits measure the same within the noise of two runs each. The WebAssembly and C backends read every function of
+  the program on each build (`WasmModuleSupport.collectProgramUsage`, `stringifiableEnums`, `nullaryEnumKeys`,
+  `reachableCNatives`, and their lowering, which keeps nothing by the function), so their sessions keep these forms decoded.
+  They can pack them once those scans read a per-function summary kept with the function, as the reachability walks read
+  `IrEdges` and the type creation scan reads its summary. Counted by noting the callers of `IrPackedBody.body` in a local
+  build.
+- **What stays decoded** is the generated functions (52 MB), kept by the kinds the stages share and read whole by the
+  frontend's call and type scans when the set of functions changes: packing them as well frees 4 MiB more and takes a body
+  edit from 10 decodes to 45 and the signature edit to three times as many.
 - **Functions of earlier builds.** Kept lists that a step refreshed only when it ran in full held the functions of the last
   build it did: the type descriptors' filters, the dispatch walk's cache, the contribution summaries and the walk of what the
   functions need of the runtime. Each now keeps keys and versions, or is settled when its step's cache answers. After the
@@ -345,5 +349,5 @@ that edit comes.
   packed one is decoded there and never seen half made. A syntax body is a field of its declaration, read in place by typing,
   the demand scan, purity and canonicalization from their workers. Not built.
 
-With this the session's live data after body edits is 763.3 MB (the guard's recorded figure before it: 823.0) and 785.2 MB after
+With this the session's live data after body edits is 749.7 MB (the guard's recorded figure before it: 823.0) and 771.8 MB after
 the later edits (872.8).

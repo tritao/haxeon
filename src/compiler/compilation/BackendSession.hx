@@ -86,6 +86,12 @@ interface BackendSession {
 	/** The session a candidate build works on. */
 	function forCandidate():BackendSession;
 
+	/**
+	 * Whether assembly reads every function of the program in each build. A backend that keeps what it made of each function reads
+	 * the functions a build changed alone, so the session holds the others packed between builds (`IrStageMemos.ended`).
+	 */
+	function readsEveryFunction():Bool;
+
 	/** What assembly reads besides the IR: equal keys and an equal IR give the same artifact (see `PipelineSnapshot`). */
 	function environmentKey(context:CompilationContext):String;
 

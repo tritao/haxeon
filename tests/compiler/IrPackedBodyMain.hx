@@ -8,9 +8,11 @@ import compiler.ir.IrPackedBody;
 import compiler.ir.codec.IrFunctionStateEquality;
 
 /**
- * A session holds the forms its packing IR stages made packed between builds (`IrStageMemos.pack`). Each packed form decodes to
- * the body it was made from, word for word, and the function then holds it undecoded, unless the program ended with it. A warm build after packing, of an edit to a
- * function body or to a value type many functions read, writes the module a fresh build does, as it is and checking its reuse.
+ * A session holds the forms its IR stages made packed between builds (`IrStageMemos.pack`). Each packed form decodes to the body
+ * it was made from, word for word, and the function then holds it undecoded: every one where the backend reads only the functions
+ * a build changed, all but the forms the program ended with where it reads every function in each build. A warm build after
+ * packing, of an edit to a function body or to a value type many functions read, writes the module a fresh build does, as it is
+ * and checking its reuse.
  */
 @:access(compiler.ir.IrBody)
 @:access(compiler.ir.reuse.IrStageMemos)
@@ -36,7 +38,8 @@ class IrPackedBodyMain {
 
 	static function main():Void {
 		for (check in [false, true]) {
-			roundTrip(check);
+			roundTrip(check, null);
+			roundTrip(check, "wasm-gc");
 			warmAfterPacking(check, "Sum.hx", StringTools.replace(sumSource, "p.x + p.y", "p.x + p.y + 1"));
 			warmAfterPacking(check, "Pos.hx",
 				StringTools.replace(posSource, "public final y:Int;", "public final y:Int; public final z:Int = 0;"));
@@ -45,11 +48,12 @@ class IrPackedBodyMain {
 	}
 
 	/**
-	 * Every form a build made to pack decodes from its packed form to the same body, and is held packed after `pack` unless the
-	 * program ended with it.
+	 * Every form a build made to pack decodes from its packed form to the same body, and is held packed after `pack`: also the
+	 * forms the program ended with for HashLink (`target` null), which lowers again only what changed, and all but those for a
+	 * `target` whose backend reads every function in each build.
 	 */
-	static function roundTrip(check:Bool):Void {
-		var session = newCompiler(initialSources(), check);
+	static function roundTrip(check:Bool, target:Null<String>):Void {
+		var session = newCompiler(initialSources(), check, target);
 		session.compile("Main");
 		var memos = session.sessionScope.stageMemos, made = memos.madeToPack.copy(), packable:Array<IrFunction> = [];
 		if (made.length == 0)
@@ -68,10 +72,9 @@ class IrPackedBodyMain {
 		}
 		if (packable.length == 0)
 			throw "no form the build made could be packed";
-		// The forms the program ended with stay decoded: lowering reads them again.
-		var ended = memos.endedWith.copy();
-		if (ended.length == 0)
-			throw "the build named no functions it ended with";
+		var ended = memos.endedWith.copy(), endedMade = 0;
+		if ((ended.length == 0) != (target == null))
+			throw '${target ?? "hl"}: the build ${target == null ? "named functions it ended with" : "named no function it ended with"}';
 		memos.pack();
 		var held = 0;
 		for (fn in made) {
@@ -80,9 +83,13 @@ class IrPackedBodyMain {
 				throw '${fn.name}: after packing, ${packs ? "a form to pack is held decoded" : "a form to leave decoded is held packed"}';
 			if (packs)
 				held++;
+			else if (packable.indexOf(fn) >= 0)
+				endedMade++;
 		}
 		if (held == 0)
 			throw "packing held no form packed";
+		if (target != null && endedMade == 0)
+			throw '$target: the program ended with no form the build made, so the test left none decoded';
 		if (memos.madeToPack.length != 0)
 			throw "packing left forms to pack";
 	}
@@ -114,10 +121,14 @@ class IrPackedBodyMain {
 		return true;
 	}
 
-	static function newCompiler(files:Map<String, String>, check:Bool):Compiler {
+	static function newCompiler(files:Map<String, String>, check:Bool, ?target:String):Compiler {
 		var session = new Compiler("stdlib");
 		session.livePatching = false;
 		session.options = new CompileOptions({checkReuse: check});
+		if (target != null) {
+			session.developmentMetadata = false;
+			session.configure("packed-body-" + target, "packed-body", compiler.backend.BackendTargets.defines(target));
+		}
 		session.addSourceRoot("stdlib");
 		for (path => text in files)
 			session.update(path, text);

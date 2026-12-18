@@ -135,12 +135,13 @@ class IrStageMemos {
 	/** The functions held packed that the build's thread holds decoded for a stage (`unpack`), which `pack` lets go again. */
 	final unpacked:Array<IrFunction> = [];
 
-	/** The functions the build's stages ended with (`ended`), until `pack`. */
+	/** The functions the build's stages ended with, where every build reads them all (`ended`), until `pack`. */
 	var endedWith:Array<IrFunction> = [];
 
 	/**
-	 * Notes the functions the build's stages ended with: the forms among them stay decoded, as lowering and the steps of the
-	 * whole program after the stages read every one of them again when the program's functions change.
+	 * Notes the functions the build's stages ended with, for a session whose backend reads every one of them in each build
+	 * (`BackendSession.readsEveryFunction`): the forms among them stay decoded. Not noted, they are packed like any other form, as
+	 * a backend that keeps what it made of each function reads the few it lowers again, decoding each.
 	 */
 	public function ended(functions:Array<IrFunction>):Void
 		endedWith = functions;

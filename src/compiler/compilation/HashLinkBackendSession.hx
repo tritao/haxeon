@@ -70,6 +70,10 @@ class HashLinkBackendSession implements BackendSession {
 	public function wasm():Null<WasmBackendSession>
 		return null;
 
+	/** Lowering keeps what it made of each function (`HlFunctionQueries`), and lowers again the ones a build changed. */
+	public function readsEveryFunction():Bool
+		return false;
+
 	/** The same assembler and last plain build, which the candidate build replaces in its own copy. */
 	public function forCandidate():BackendSession
 		return over(assembler);

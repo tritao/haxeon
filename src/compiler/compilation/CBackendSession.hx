@@ -31,6 +31,9 @@ class CBackendSession implements BackendSession {
 	public function wasm():Null<WasmBackendSession>
 		return null;
 
+	public function readsEveryFunction():Bool
+		return true;
+
 	public function forCandidate():BackendSession
 		return new CBackendSession();
 

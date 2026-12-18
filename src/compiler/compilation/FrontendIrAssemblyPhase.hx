@@ -1160,7 +1160,8 @@ class FrontendIrAssemblyPhase {
 				if (ir.functions == memos.runOutputsA || ir.functions == memos.runOutputsB)
 					ir.functions = ir.functions.copy();
 				memos.releaseRunBuffers();
-				memos.ended(ir.functions);
+				if (context.state.backend.readsEveryFunction())
+					memos.ended(ir.functions);
 			}
 			if (meter != null)
 				for (entry in meter.entries())
