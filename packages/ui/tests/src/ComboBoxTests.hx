@@ -56,7 +56,7 @@ class ComboBoxTests {
 				changes++;
 				comboValue = next;
 			}, comboStyle, enabled: comboEnabled);
-		var root:RenderNode = null;
+		var root = ui.submit(combo(), new LayoutFrame(400, 280));
 		function build():Void {
 			root = ui.submit(combo(), new LayoutFrame(400, 280));
 		}
@@ -90,7 +90,6 @@ class ComboBoxTests {
 			build();
 		}
 		build();
-		build();
 		var bounds = input().globalBounds(), toggleBounds = arrow().globalBounds();
 		check(arrowInside(bounds, toggleBounds), "Arrow is not inside the field against its right side");
 		var arrowSemantics:Semantics = cast arrow().semantics;
@@ -113,7 +112,8 @@ class ComboBoxTests {
 			check(after.selectionStart == before.selectionStart && after.selectionEnd == before.selectionEnd
 				&& after.value == "One",
 				"Arrow edited the query or selection");
-			check(ui.focus.focusedId.equals(input().id), "Closing did not restore editor focus");
+			var focused = ui.focus.focusedId;
+			check(focused != null && focused.equals(input().id), "Closing did not restore editor focus");
 		}
 		check(ui.accessibilityAction(arrow().id.value, AccessibilityRequestAction.Expand, null, -1, -1, 1),
 			"Accessible expand failed");

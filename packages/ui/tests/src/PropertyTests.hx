@@ -149,11 +149,12 @@ class PropertyTests {
 						default:
 					}
 				}).build(context).node();
-			var target:RenderNode = null;
+			var labelled:Null<RenderNode> = null;
 			root.walk(node -> {
-				if (node.semantics != null && node.semantics.label == label) target = node;
+				if (node.semantics != null && node.semantics.label == label) labelled = node;
 			});
-			check(target != null, "Record action exists: " + label);
+			var target = labelled;
+			if (target == null) throw new Exception("Record action exists: " + label);
 			var dispatcher = new EventDispatcher(new FocusManager());
 			dispatcher.setRoot(root);
 			dispatcher.targetEvent(UiEventKind.Activate, target.id);
@@ -201,14 +202,14 @@ class PropertyTests {
 					}
 				});
 			var root = view.build(context).node();
-			var target:Null<RenderNode> = null;
+			var labelled:Null<RenderNode> = null;
 			root.walk(node -> {
-				if (node.semantics != null && node.semantics.label == label) target = node;
+				if (node.semantics != null && node.semantics.label == label) labelled = node;
 			});
-			check(target != null, "Structured action has an accessible label: " + label);
+			var control = labelled;
+			if (control == null) throw new Exception("Structured action has an accessible label: " + label);
 			var dispatcher = new EventDispatcher(new FocusManager());
 			dispatcher.setRoot(root);
-			var control:RenderNode = target;
 			if (expectedEnabled != null) check(control.enabled == expectedEnabled,
 				"Draft action enabled state: " + label);
 			dispatcher.targetEvent(UiEventKind.Activate, control.id);

@@ -16,18 +16,19 @@ class NativeKitFileWatchTests {
 			for (directory in ["a", "a/b", "build", "build/inner", "gone"])
 				Files.createDirectory(root + "/" + directory).unwrap();
 			var received:Array<FileWatchEvent> = [];
-			watch = switch FileWatch.create(events, event -> received.push(event)) {
+			var opened = switch FileWatch.create(events, event -> received.push(event)) {
 				case Ok(created): created;
 				case Err(Unsupported):
 					deleteTree(root);
 					return true;
 				case Err(error): throw new Exception("FileWatch.create: " + error.describe());
 			};
-			if (!watch.exclude(root + "/build").isOk())
+			watch = opened;
+			if (!opened.exclude(root + "/build").isOk())
 				throw new Exception("a subtree could not be excluded");
-			if (!watch.add(root, true).isOk() || !watch.add(root + "/gone", false).isOk())
+			if (!opened.add(root, true).isOk() || !opened.add(root + "/gone", false).isOk())
 				throw new Exception("a directory could not be watched");
-			if (!watch.add(root + "/missing", false).match(Err(NotFound)))
+			if (!opened.add(root + "/missing", false).match(Err(NotFound)))
 				throw new Exception("a missing directory was not NotFound");
 
 			Files.writeText(root + "/build/inner/hidden.txt", "hidden").unwrap();
@@ -43,15 +44,15 @@ class NativeKitFileWatchTests {
 				case Lost(path): FileWatch.pathKey(path) == FileWatch.pathKey(root + "/gone");
 				case _: false;
 			}), "a deleted registration was not reported lost");
-			if (watch.directories().length != 1)
-				throw new Exception("a lost registration was kept: " + watch.directories());
+			if (opened.directories().length != 1)
+				throw new Exception("a lost registration was kept: " + opened.directories());
 
-			watch.remove(root);
-			if (watch.directories().length != 0)
+			opened.remove(root);
+			if (opened.directories().length != 0)
 				throw new Exception("removing the root left registrations");
-			watch.dispose();
-			watch.dispose();
-			if (!watch.isDisposed())
+			opened.dispose();
+			opened.dispose();
+			if (!opened.isDisposed())
 				throw new Exception("a disposed watch reports live");
 			deleteTree(root);
 			return true;

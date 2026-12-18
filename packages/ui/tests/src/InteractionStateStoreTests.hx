@@ -4,17 +4,13 @@ import haxeon.ui.style.StyleState;
 import std.test.Expect;
 
 class InteractionStateStoreMain {
-	static var store:InteractionStateStore;
-	static var first:NodeId;
-	static var second:NodeId;
+	final store = new InteractionStateStore();
+	final first = new NodeId(1);
+	final second = new NodeId(2);
 
-	public static function prepare():Void {
-		store = new InteractionStateStore();
-		first = new NodeId(1);
-		second = new NodeId(2);
-	}
+	public function new() {}
 
-	static function transaction():Int {
+	function transaction():Int {
 		var revision = store.revision;
 		store.set(first, StyleState.empty());
 		if (store.revision != revision) return -1;
@@ -47,7 +43,7 @@ class InteractionStateStoreMain {
 		return 1;
 	}
 
-	public static function perform(frames:Int):Int {
+	public function perform(frames:Int):Int {
 		for (_ in 0...frames) {
 			var result = transaction();
 			if (result != 1) return result;
@@ -56,13 +52,13 @@ class InteractionStateStoreMain {
 	}
 
 	public static function interactionStateStore():Void {
-		prepare();
+		var main = new InteractionStateStoreMain(), store = main.store, first = main.first;
 		if (!store.get(null).isEmpty()) return Expect.fail("check 1");
 		var rejected = false;
 		try store.set(null, StyleState.empty()) catch (_:Exception) rejected = true;
-		if (!rejected || perform(8) != 8) return Expect.fail("check 2");
+		if (!rejected || main.perform(8) != 8) return Expect.fail("check 2");
 		var performed = 0;
-		Expect.noAllocations("interaction-state-store", () -> performed = perform(1024));
+		Expect.noAllocations("interaction-state-store", () -> performed = main.perform(1024));
 		if (performed != 1024) return Expect.fail("check 3");
 		store.dispose();
 		if (!store.get(first).isEmpty() || store.changes().length != 0) return Expect.fail("check 5");

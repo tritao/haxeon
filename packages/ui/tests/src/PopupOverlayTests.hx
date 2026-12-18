@@ -52,7 +52,7 @@ class PopupOverlayTests {
 		var frame = new LayoutFrame(400, 280);
 		var tree = ui.submit(view, frame);
 		tree = ui.submit(view, frame);
-		var arrow:RenderNode = null;
+		var arrow:Null<RenderNode> = null;
 		tree.walk(node -> {
 			if (node.semantics != null && node.semantics.label == "Show options")
 				arrow = node;
@@ -66,12 +66,13 @@ class PopupOverlayTests {
 		ui.pointerUp(bounds.x + bounds.width / 2, bounds.y + bounds.height / 2, 0);
 		tree = ui.submit(view, frame);
 		tree = ui.submit(view, frame);
-		var option:RenderNode = null;
+		var listed:Null<RenderNode> = null;
 		tree.walk(node -> {
 			if (node.semantics != null && node.semantics.role == AccessibilityRole.ListItem
 				&& node.semantics.label == "Two")
-				option = node;
+				listed = node;
 		});
+		var option = listed;
 		if (option == null)
 			throw new Exception("Missing dropdown option");
 		bounds = option.globalBounds();
@@ -80,12 +81,13 @@ class PopupOverlayTests {
 			throw new Exception("Dropdown fixture does not cross the clipped dock");
 		if (session.hitTest(x, y).indexOf(option.id.value) < 0)
 			throw new Exception("Hit testing lost the overlay behind the console or ancestor clip");
-		var hidden:RenderNode = null;
+		var offscreen:Null<RenderNode> = null;
 		tree.walk(node -> {
 			if (node.semantics != null && node.semantics.role == AccessibilityRole.ListItem
 				&& node.semantics.label == "Item 39")
-				hidden = node;
+				offscreen = node;
 		});
+		var hidden = offscreen;
 		if (hidden == null)
 			throw new Exception("Missing offscreen option");
 		var hiddenBounds = hidden.globalBounds();

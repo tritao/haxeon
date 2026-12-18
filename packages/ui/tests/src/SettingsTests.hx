@@ -147,6 +147,13 @@ class SettingsTests {
 		check(thrown, message);
 	}
 
+	/** The definition registered at `path`; a missing one fails the check. */
+	static function defined(registry:SettingsRegistry, path:String):SettingDefinition {
+		var definition = registry.get(path);
+		if (definition == null) throw new Exception('Setting $path is not defined');
+		return definition;
+	}
+
 	static function range(minimum:Float, maximum:Float):SettingOptions {
 		var options = new SettingOptions {minimum = minimum, maximum = maximum};
 		return options;
@@ -468,8 +475,8 @@ class SettingsTests {
 		check(catalog.categories("nothing matches this", true).length == 0, "no match, no categories");
 		check(catalog.categories("placement", true).length == 0, "the filter never reveals internal settings");
 
-		check(catalog.descriptor(catalogRegistry().get("network/debug_port"))
-			== catalog.descriptor(catalogRegistry().get("network/debug_port")),
+		check(catalog.descriptor(defined(catalogRegistry(), "network/debug_port"))
+			== catalog.descriptor(defined(catalogRegistry(), "network/debug_port")),
 			"a setting keeps one descriptor, so its editor keeps its state");
 	}
 
@@ -477,7 +484,7 @@ class SettingsTests {
 	public static function checkEditing():Void {
 		var store = new SettingsStore(sampleRegistry());
 		var catalog = new SettingsCatalog(store);
-		var size = catalog.descriptor(store.registry.get("interface/editor/fonts/main_font_size"));
+		var size = catalog.descriptor(defined(store.registry, "interface/editor/fonts/main_font_size"));
 		check(!size.recordHistory, "settings stay out of undo history");
 		var context = new CommandContext();
 		check(context.document == null, "no document is open");

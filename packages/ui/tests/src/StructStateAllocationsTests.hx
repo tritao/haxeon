@@ -22,13 +22,14 @@ class StateAllocationHolder implements Observable {
 }
 
 class StateAllocationCensus {
-	static var anchor:StateAllocationAnchor;
-	static var state:StateAllocationHolder;
-	public static function prepare():Void {
-		anchor = new StateAllocationAnchor(7);
+	final anchor:StateAllocationAnchor;
+	final state:StateAllocationHolder;
+	public function new() {
+		var anchor = new StateAllocationAnchor(7);
+		this.anchor = anchor;
 		state = new StateAllocationHolder(new StateAllocationValue(0, anchor));
 	}
-	public static function perform(n:Int):Int {
+	public function perform(n:Int):Int {
 		var total = 0;
 		for (i in 0...n) {
 			state.value = new StateAllocationValue(i, anchor);
@@ -42,8 +43,8 @@ class StateAllocationCensus {
 
 /** Writing and reading a struct in a state's observable field allocates nothing. */
 @:test function structStateAllocatesNothing():Void {
-	StateAllocationCensus.prepare();
+	var census = new StateAllocationCensus();
 	var result = 0;
-	Expect.noAllocations("struct-state", () -> result = StateAllocationCensus.perform(1024));
+	Expect.noAllocations("struct-state", () -> result = census.perform(1024));
 	Expect.equal(result, 523776);
 }

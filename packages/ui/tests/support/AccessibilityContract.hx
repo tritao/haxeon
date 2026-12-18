@@ -162,7 +162,10 @@ class AccessibilityContract {
 				selectedSelectValue = next;
 				selectInput = next;
 			});
-		function shown(root:RenderNode):String return cast(root.children[0].semantics, Semantics).value;
+		function shown(root:RenderNode):Null<String> {
+			var semantics = root.children[0].semantics;
+			return semantics == null ? null : semantics.value;
+		}
 		var selectRoot = context.submit(selectView(), frame);
 		var selectTrigger = selectRoot.children[0];
 		var selectSemantics:Semantics = cast selectTrigger.semantics;
@@ -193,8 +196,8 @@ class AccessibilityContract {
 		if (selectedSelectValue != "two" || selectChanges != 1
 			|| context.focus.focusedId == null || !context.focus.focusedId.equals(selectRoot.children[0].id)) return 22;
 		selectRoot = context.submit(selectView(), frame);
-		if (selectRoot.children.length != 1 || (cast(selectRoot.children[0].semantics,
-			Semantics).value != "Two") || !AccessibilityAudit.isValid(selectRoot)) return 23;
+		if (selectRoot.children.length != 1 || shown(selectRoot) != "Two"
+			|| !AccessibilityAudit.isValid(selectRoot)) return 23;
 		context.key(UiEventKind.KeyDown, UiKey.Enter);
 		selectRoot = context.submit(selectView(), frame);
 		if (selectRoot.children.length != 2) return 24;
@@ -439,7 +442,8 @@ class AccessibilityContract {
 		var root = context.submit(initial, frame);
 		var targetId = root.children[0].id;
 		context.pointerMove(12.0, 12.0);
-		if (context.events.hoveredId() == null || !context.events.hoveredId().equals(targetId)) return false;
+		var hovered = context.events.hoveredId();
+		if (hovered == null || !hovered.equals(targetId)) return false;
 		var moved = new Stack([new StackChild("target",
 			new Button("Moving target"),
 			140.0,
@@ -448,7 +452,8 @@ class AccessibilityContract {
 			LayoutAxis.fixed(100.0),
 			LayoutAxis.fixed(36.0))]);
 		context.submit(moved, frame);
-		return context.events.hoveredId() == null || !context.events.hoveredId().equals(targetId);
+		hovered = context.events.hoveredId();
+		return hovered == null || !hovered.equals(targetId);
 	}
 
 	static function checkSelectScroll(context:UiContext):Bool {
@@ -549,8 +554,7 @@ class AccessibilityContract {
 		context.text(UiEventKind.TextInput, "Tw");
 		root = context.submit(combo, frame);
 		if (root.children.length != 2 || popupOptions(root.children[1]).length != 1
-			|| (cast(popupOptions(root.children[1])[0].semantics,
-			Semantics)).label != "Two") return false;
+			|| labelOf(popupOptions(root.children[1])[0]) != "Two") return false;
 		input = root.children[0];
 		context.key(UiEventKind.KeyDown, UiKey.A, UiModifier.Control);
 		context.text(UiEventKind.TextInput, "Zed");
@@ -585,6 +589,11 @@ class AccessibilityContract {
 		if (!context.accessibilityAction(input.id.value, AccessibilityRequestAction.SetValue,
 			"one", -1, -1, 1) || selected != "one" || changes != 2) return false;
 		return true;
+	}
+
+	static function labelOf(node:RenderNode):Null<String> {
+		var semantics = node.semantics;
+		return semantics == null ? null : semantics.label;
 	}
 
 	static function findAccessibleNode(root:RenderNode, role:AccessibilityRole, label:String):RenderNode {

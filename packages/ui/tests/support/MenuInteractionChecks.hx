@@ -1,4 +1,5 @@
 import haxeon.ui.LayoutFrame;
+import haxeon.ui.core.NodeId;
 import haxeon.ui.core.RenderNode;
 import haxeon.ui.core.UiContext;
 import haxeon.ui.core.UiEvent;
@@ -9,6 +10,11 @@ import haxeon.ui.widgets.overlays.Menu;
 
 /** Behavioral coverage for opening modality, navigation, activation and dismissal. */
 class MenuInteractionChecks {
+	static function focusedOn(context:UiContext, id:NodeId):Bool {
+		var focused = context.focus.focusedId;
+		return focused != null && focused.equals(id);
+	}
+
 	public static function run(context:UiContext):Void {
 		var dialogFrame = new LayoutFrame(320.0, 240.0);
 		var returnFocusView = new Button("Menu origin", null, null);
@@ -18,7 +24,7 @@ class MenuInteractionChecks {
 		var pointerChoice = "";
 		var menuFocusLabel = function():String {
 			var focused = context.focus.focusedNode();
-			return focused == null || focused.semantics == null ? "" : focused.semantics.label;
+			return focused == null || focused.semantics == null ? "" : (focused.semantics.label ?? "");
 		};
 		var pointerDismissals = 0;
 		function pointerMenuView(selectFirstOnOpen:Bool):Menu
@@ -53,10 +59,10 @@ class MenuInteractionChecks {
 		if (pointerChoice != "last"
 			|| pointerDismissals != 1) throw new Exception("Enter must activate the selected action exactly once");
 		origin = context.submit(returnFocusView, dialogFrame);
-		if (!origin.id.equals(context.focus.focusedId))
+		if (!focusedOn(context, origin.id))
 			throw new Exception("Menu dismissal must restore the originating focus");
 		pointerRoot = context.submit(pointerMenu, dialogFrame);
-		if (!pointerRoot.id.equals(context.focus.focusedId))
+		if (!focusedOn(context, pointerRoot.id))
 			throw new Exception("Reopening a pointer menu must clear the previous selection");
 		context.key(UiEventKind.KeyDown, UiKey.Up);
 		if (menuFocusLabel() != "Last")
@@ -70,7 +76,7 @@ class MenuInteractionChecks {
 		var firstItemId = firstPointerItem.id;
 		var firstBounds = firstPointerItem.globalBounds();
 		context.pointerMove(firstBounds.x + firstBounds.width / 2, firstBounds.y + firstBounds.height / 2);
-		if (!firstItemId.equals(context.focus.focusedId))
+		if (!focusedOn(context, firstItemId))
 			throw new Exception("Pointer movement must replace the keyboard selection");
 		context.key(UiEventKind.KeyDown, UiKey.Escape);
 		if (pointerDismissals != 2) throw new Exception("Escape must dismiss an unactivated menu");
@@ -93,7 +99,7 @@ class MenuInteractionChecks {
 		var emptyMenuRoot = context.submit(new Menu([], 16.0, 16.0, () -> {
 			emptyDismissals++;
 		}), dialogFrame);
-		if (!emptyMenuRoot.id.equals(context.focus.focusedId))
+		if (!focusedOn(context, emptyMenuRoot.id))
 			throw new Exception("Empty menus must own keyboard focus");
 		context.key(UiEventKind.KeyDown, UiKey.Down);
 		context.key(UiEventKind.KeyDown, UiKey.Enter);

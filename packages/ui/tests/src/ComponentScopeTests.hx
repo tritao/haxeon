@@ -68,25 +68,27 @@ import std.test.Expect;
 		scope.refresh();
 		if (context.bindingRequestRevision != before || runs != 3) return Expect.fail("check 7");
 		var recoverySource = new Signal<Int>(0);
-		var recoveryRoot:RenderNode = null;
+		var recoveryRoot:Null<RenderNode> = null;
 		var recoveryComponent = new NativeScopeFixture("recovering", build -> {
 			var value = recoverySource.value;
 			if (value == 1) {
 				// A retained child can be detached while constructing the next body, before a later child fails.
-				recoveryRoot.detach();
+				var placed = recoveryRoot;
+				if (placed == null) throw new Exception("The scope refreshed before it was placed");
+				placed.detach();
 				throw new Exception("Expected scope failure");
 			}
 			var result = build.createNode(build.rootId("body"));
 			result.text = '${41 + value}';
 			return result;
 		});
-		recoveryRoot = recoveryComponent.place(context).node();
-		var recovering = context.componentScopeAt(recoveryRoot);
+		var installed = recoveryComponent.place(context).node();
+		recoveryRoot = installed;
+		var recovering = context.componentScopeAt(installed);
 		if (recovering == null) return Expect.fail("check 16");
 		context.consumeBindingFrameRequest();
 		var holder = node(40);
-		holder.add(recoveryRoot);
-		var installed = recoveryRoot;
+		holder.add(installed);
 		recoverySource.value = 1;
 		var failed = false;
 		try recovering.refresh() catch (_:Exception) failed = true;
@@ -98,9 +100,10 @@ import std.test.Expect;
 		recoverySource.value = 2;
 		if (context.bindingRequestRevision <= failedRequests) return Expect.fail("check 9");
 		recovering.refresh();
-		recoveryRoot = context.currentRoot(recoveryRoot);
-		if (recoveryRoot.text != "43" || installed.parent != null
-			|| holder.children[0] != recoveryRoot) return Expect.fail("check 10");
+		var recovered = context.currentRoot(installed);
+		recoveryRoot = recovered;
+		if (recovered.text != "43" || installed.parent != null
+			|| holder.children[0] != recovered) return Expect.fail("check 10");
 		recovering.dispose();
 		if (recoverySource.hasFieldReaders(0)) return Expect.fail("check 11");
 		context.endPatchFrame();

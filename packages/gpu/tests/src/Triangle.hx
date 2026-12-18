@@ -328,7 +328,7 @@ class Triangle {
 		var staleCalls = 0;
 		var calls = 0;
 		var lastTime = 0.0;
-		var timing:haxeon.platform.SurfaceFrameTiming = null;
+		var timing:Null<haxeon.platform.SurfaceFrameTiming> = null;
 		var first = surface.onFrameTick(_ -> {
 			staleCalls++;
 		});
@@ -336,9 +336,10 @@ class Triangle {
 			if (frame.timeSeconds < lastTime || frame.width <= 0 || frame.height <= 0)
 				throw new Exception("Invalid frame callback payload");
 			lastTime = frame.timeSeconds;
-			timing = surface.captureFrameTiming(frame.timeSeconds);
+			var captured = surface.captureFrameTiming(frame.timeSeconds);
+			timing = captured;
 			renderer.withFrame(() -> {});
-			timing.markSubmitted();
+			captured.markSubmitted();
 			calls++;
 		});
 		pumpEvents(runtime, 0.25);
@@ -539,6 +540,9 @@ class Triangle {
 			}
 
 			if (ready && running) {
+				if (renderer == null || pipeline == null || buffer == null || indexBuffer == null || image == null
+					|| sampler == null || commandBuffer == null)
+					throw new Exception("The scene drew without its resources");
 				renderer.beginFrame();
 				if (frames == 0 && NativeKitGpu.nkgpu_submit_commands(renderer.nativeHandle(), Bytes.alloc(4), 4)
 					!= GpuStatus.ErrorInvalidArgument)
@@ -560,6 +564,9 @@ class Triangle {
 			}
 		}
 
+		if (renderer == null || pipeline == null || buffer == null || indexBuffer == null || image == null
+			|| sampler == null || shader == null || retainedImage == null)
+			throw new Exception("The window closed before the scene was set up");
 		renderer.beginFrame();
 		renderer.abortFrame();
 		renderer.abortFrame();
@@ -673,9 +680,9 @@ class Triangle {
 
 private class TriangleLoopApp implements App {
 	final surface:Surface;
-	var renderer:Renderer;
-	var batch:haxeon.gpu.Batch;
-	var token:Int64;
+	var renderer:Null<Renderer> = null;
+	var batch:Null<haxeon.gpu.Batch> = null;
+	var token:Null<Int64> = null;
 	var frames = 0;
 	var afterFrames = 0;
 	var completions = 0;

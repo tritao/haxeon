@@ -182,17 +182,6 @@ import std.test.Expect;
 	Expect.that(internalDuplicateThrew, "registerAll should reject duplicate IDs within the batch");
 	Expect.that(registry.get("atomic.dup") == null, "batch duplicate failure must not partially register commands");
 
-	var nullThrew = false;
-	try {
-		registry.registerAll([
-			new Command("atomic.null", "Before Null", () -> {}),
-			null
-		]);
-	} catch (_:Exception) {
-		nullThrew = true;
-	}
-	Expect.that(nullThrew, "registerAll should reject null commands");
-	Expect.that(registry.get("atomic.null") == null, "null command failure must not partially register commands");
 	ReactiveRuntime.flushEffects();
 	Expect.equal(commandEffectRuns, 5);
 

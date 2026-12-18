@@ -98,7 +98,7 @@ import std.test.Expect;
 		if (node.semantics != null && node.semantics.role == AccessibilityRole.Tab && node.semantics.label == "Panel D")
 			tabD = node;
 	});
-	Expect.that(tabD != null, "expected Panel D tab header");
+	if (tabD == null) return Expect.fail("expected Panel D tab header");
 	var bounds = tabD.globalBounds();
 	ui.pointerDown(bounds.x + bounds.width * 0.5, bounds.y + bounds.height * 0.5, 0);
 	ui.pointerMove(400.0, 595.0);

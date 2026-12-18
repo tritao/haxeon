@@ -10,15 +10,16 @@ import std.test.Expect;
 
 /** Event construction and listener setup precede the measured dispatch interval. */
 @:access(haxeon.ui.core.EventDispatcher) class FocusDispatchCensus {
-	static var dispatcher:EventDispatcher;
-	static var target:RenderNode;
-	static var focused:UiEvent;
-	static var blurred:UiEvent;
-	static var deliveries:Int;
+	final dispatcher:EventDispatcher;
+	final target:RenderNode;
+	final focused:UiEvent;
+	final blurred:UiEvent;
+	var deliveries = 0;
 
-	public static function prepare():Void {
+	public function new() {
 		var root = new RenderNode(new NodeId(1)), wrapper = new RenderNode(new NodeId(2));
-		target = new RenderNode(new NodeId(3));
+		var target = new RenderNode(new NodeId(3));
+		this.target = target;
 		root.add(wrapper);
 		wrapper.add(target);
 		for (node in [root, wrapper, target]) {
@@ -43,10 +44,9 @@ import std.test.Expect;
 		blurred = new UiEvent(UiEventKind.Blur, target.id);
 		dispatcher = new EventDispatcher(new FocusManager());
 		dispatcher.setRoot(root);
-		deliveries = 0;
 	}
 
-	public static function perform(count:Int):Int {
+	public function perform(count:Int):Int {
 		deliveries = 0;
 		for (_ in 0...count) {
 			dispatcher.dispatchPreparedDirect(target, focused);
@@ -58,9 +58,9 @@ import std.test.Expect;
 
 /** Dispatching prepared focus and blur events through capture, target and bubble allocates nothing. */
 @:test function focusDispatchAllocatesNothing():Void {
-	FocusDispatchCensus.prepare();
-	Expect.equal(FocusDispatchCensus.perform(8), 48);
+	var census = new FocusDispatchCensus();
+	Expect.equal(census.perform(8), 48);
 	var deliveries = 0;
-	Expect.noAllocations("focus-dispatch", () -> deliveries = FocusDispatchCensus.perform(1024));
+	Expect.noAllocations("focus-dispatch", () -> deliveries = census.perform(1024));
 	Expect.equal(deliveries, 6144);
 }

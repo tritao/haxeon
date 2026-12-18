@@ -4,16 +4,13 @@ import haxeon.ui.core.StateStore;
 import std.test.Expect;
 
 class KeyValueMain {
-	static var context:BuildContext;
-	static var body:Void->Int;
+	final context = new BuildContext(new StateStore());
+	final body:Void->Int = answer;
 	static function answer():Int return 42;
-	public static function prepare():Void {
-		if (context != null) context.dispose();
-		context = new BuildContext(new StateStore());
-		body = answer;
+	public function new() {
 		@:privateAccess context.withSlot(new Key("known"), body);
 	}
-	public static function perform(count:Int):Int {
+	public function perform(count:Int):Int {
 		var done = 0;
 		for (_ in 0...count) if (@:privateAccess context.withSlot(new Key("known"), body) == 42) done++;
 		return done;
@@ -34,10 +31,10 @@ class KeyValueMain {
 			}
 			if (!rejected) throw new Exception("Invalid key accepted");
 		}
-		prepare();
-		perform(8);
+		var main = new KeyValueMain();
+		main.perform(8);
 		var done = 0;
-		Expect.noAllocations("scoped-keys", () -> done = perform(1024));
+		Expect.noAllocations("scoped-keys", () -> done = main.perform(1024));
 		Expect.equal(done, 1024);
 	}
 }

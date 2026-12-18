@@ -169,29 +169,29 @@ class MixerTests {
 		var init = new InitOptions();
 		init.set_api_version(NativeKit.nk_api_version());
 		var runtime = Runtime.startNative(init);
-		var bus:Bus = null;
-		var lowPass:BusEffect = null;
-		var highPass:BusEffect = null;
-		var delay:BusEffect = null;
-		var parentBus:Bus = null;
-		var baseSnapshot:MixSnapshot = null;
-		var duckSnapshot:MixSnapshot = null;
-		var clip:Clip = null;
-		var cue:AudioCue = null;
-		var cueVoice:Voice = null;
-		var polyCue:AudioCue = null;
-		var polyVoice:Voice = null;
-		var emitter:AudioEmitter = null;
-		var emitterVoice:Voice = null;
-		var trackPlayer:AudioTrackPlayer = null;
-		var first:Voice = null;
-		var second:Voice = null;
-		var completion:Voice = null;
-		var transitionSubscription:EventSubscription = null;
-		var completionSubscription:EventSubscription = null;
-		var resourceCache:ResourceCache = null;
-		var audioBank:AudioBank = null;
-		var bankEntry:AudioBankEntry = null;
+		var bus:Null<Bus> = null;
+		var lowPass:Null<BusEffect> = null;
+		var highPass:Null<BusEffect> = null;
+		var delay:Null<BusEffect> = null;
+		var parentBus:Null<Bus> = null;
+		var baseSnapshot:Null<MixSnapshot> = null;
+		var duckSnapshot:Null<MixSnapshot> = null;
+		var clip:Null<Clip> = null;
+		var cue:Null<AudioCue> = null;
+		var cueVoice:Null<Voice> = null;
+		var polyCue:Null<AudioCue> = null;
+		var polyVoice:Null<Voice> = null;
+		var emitter:Null<AudioEmitter> = null;
+		var emitterVoice:Null<Voice> = null;
+		var trackPlayer:Null<AudioTrackPlayer> = null;
+		var first:Null<Voice> = null;
+		var second:Null<Voice> = null;
+		var completion:Null<Voice> = null;
+		var transitionSubscription:Null<EventSubscription> = null;
+		var completionSubscription:Null<EventSubscription> = null;
+		var resourceCache:Null<ResourceCache> = null;
+		var audioBank:Null<AudioBank> = null;
+		var bankEntry:Null<AudioBankEntry> = null;
 		var stolenTransition = false;
 		var virtualizedTransition = false;
 		var resumedTransition = false;
@@ -440,13 +440,14 @@ class MixerTests {
 			}
 			if (!rejected)
 				throw new Exception("Haxe audio bus concurrency limit did not reject a voice");
+			var firstHandle = first.nativeHandle(), secondHandle = second.nativeHandle();
 			transitionSubscription = runtime.events.listen(value -> {
 				switch value {
-					case AudioVoiceStolen(source) if (source.rawValue == first.nativeHandle().rawValue):
+					case AudioVoiceStolen(source) if (source.rawValue == firstHandle.rawValue):
 						stolenTransition = true;
-					case AudioVoiceVirtualized(source) if (source.rawValue == second.nativeHandle().rawValue):
+					case AudioVoiceVirtualized(source) if (source.rawValue == secondHandle.rawValue):
 						virtualizedTransition = true;
-					case AudioVoiceResumed(source) if (source.rawValue == second.nativeHandle().rawValue):
+					case AudioVoiceResumed(source) if (source.rawValue == secondHandle.rawValue):
 						resumedTransition = true;
 					case _:
 				}
@@ -524,7 +525,8 @@ class MixerTests {
 				|| reusedCueVoice.volume() != 0.5 || reusedCueVoice.pitch() != 1.25 || reusedCueVoice.priority() != 1)
 				throw new Exception("Haxe audio cue did not select its next variant or range values");
 			var nextCueVoice = cue.play();
-			if (nextCueVoice != cueVoice || cue.variantIndex(nextCueVoice) != 0 || cue.voiceCount() != 2)
+			if (nextCueVoice == null || nextCueVoice != cueVoice || cue.variantIndex(nextCueVoice) != 0
+				|| cue.voiceCount() != 2)
 				throw new Exception("Haxe audio cue did not round-robin and reuse the matching variant pool");
 			cue.stopAll();
 			var polyOptions = new AudioCueOptions();
@@ -715,9 +717,10 @@ class MixerTests {
 			if (!bus.isPlaying())
 				throw new Exception("Haxe audio bus did not observe playback");
 			var completed = false;
+			var completionHandle = completion.nativeHandle();
 			completionSubscription = runtime.events.listen(value -> {
 				switch value {
-					case AudioVoiceComplete(source) if (source.rawValue == completion.nativeHandle().rawValue):
+					case AudioVoiceComplete(source) if (source.rawValue == completionHandle.rawValue):
 						completed = true;
 					case _:
 						completed = completed;

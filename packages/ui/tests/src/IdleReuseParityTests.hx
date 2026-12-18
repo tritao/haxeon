@@ -10,19 +10,20 @@ import std.test.Expect;
 @:access(haxeon.ui.LayoutSession)
 @:access(haxeon.ui.core.UiContext)
 class IdleReuseParity {
-	static var ui:UiContext;
-	static var frame:LayoutFrame;
-	static var body:Void->View;
-	static var root:View;
-	public static function prepare():Void {
+	final ui:UiContext;
+	final frame:LayoutFrame;
+	final root:View;
+	public function new() {
 		var session = new LayoutSession(cast 0);
-		ui = new UiContext(session);
-		frame = new LayoutFrame(300, 80);
+		var ui = new UiContext(session), frame = new LayoutFrame(300, 80);
+		this.ui = ui;
+		this.frame = frame;
 		ui.buildContext.setViewport(frame.width, frame.height);
 		ui.buildContext.setEnvironmentViewport(frame.width, frame.height);
-		body = () -> null;
 		ui.submitted.root = new RenderNode(new NodeId(1), LayoutVisualKind.Box);
-		root = new KeyedRoot("idle", body);
+		// The seeded frame is reused, so the body never runs.
+		var root:View = new KeyedRoot("idle", () -> throw new Exception("An unchanged root ran its body"));
+		this.root = root;
 		ui.submitted.view = root;
 		ui.submitted.forRoot = true;
 		ui.submitted.nodeCount = 1;
@@ -36,7 +37,7 @@ class IdleReuseParity {
 		ui.verifyRetentionEvery = 1;
 		ui.submit(root, frame);
 	}
-	public static function perform(count:Int):Int {
+	public function perform(count:Int):Int {
 		for (_ in 0...count) if (ui.submit(root, frame) != ui.root) return -1;
 		return count;
 	}
@@ -46,9 +47,9 @@ class IdleReuseParity {
 #if !wasm
 /** An unchanged root submitted again reuses the frame without allocating. */
 @:test function unchangedReuseAllocatesNothing():Void {
-	IdleReuseParity.prepare();
+	var parity = new IdleReuseParity();
 	var result = 0;
-	Expect.noAllocations("idle-reuse", () -> result = IdleReuseParity.perform(1024));
+	Expect.noAllocations("idle-reuse", () -> result = parity.perform(1024));
 	Expect.equal(result, 1024);
 }
 #end

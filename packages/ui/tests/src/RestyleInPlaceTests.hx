@@ -808,6 +808,13 @@ private class PopupHost implements View {
 
 	static function check(value:Bool, message:String):Void if (!value) throw message;
 
+	/** The semantics a control's node must carry. */
+	static function semanticsOf(node:RenderNode):Semantics {
+		var semantics = node.semantics;
+		if (semantics == null) throw new Exception("A control node has no semantics");
+		return semantics;
+	}
+
 	/** Everything a user could see or interact with, per node. */
 	static function signature(root:RenderNode):String {
 		var out = new StringBuf();
@@ -946,8 +953,9 @@ private class PopupHost implements View {
 	static function paintTrace(node:RenderNode, expected:Int = 2):PaintTrace {
 		var trace = new PaintTrace();
 		var paintData:Dynamic = Reflect.field(node, "paintData");
-		var handlers:Array<Dynamic> = paintData == null ? null : Reflect.field(paintData, "handlers");
-		check(handlers != null && handlers.length == expected, "Builder or caller paint was lost or duplicated");
+		var handlers:Null<Array<Dynamic>> = paintData == null ? null : Reflect.field(paintData, "handlers");
+		if (handlers == null || handlers.length != expected)
+			throw new Exception("Builder or caller paint was lost or duplicated");
 		for (handler in handlers) {
 			var paint:Canvas->ResolvedLayoutItem->Void = cast handler;
 			paint(trace, cast node.resolved);
@@ -980,8 +988,7 @@ private class PopupHost implements View {
 			check(slider.children[0] == overlaySlider && progress.children[0] == overlayProgress,
 				"The caller's child was replaced at step " + steps);
 			check(signature(left) == signature(right), "Motion step " + steps + " differs from a full rebuild");
-			check(cast(slider.semantics, Semantics).numericValue == cast(right.children[0].semantics,
-				Semantics).numericValue,
+			check(semanticsOf(slider).numericValue == semanticsOf(right.children[0]).numericValue,
 				"Slider values differ after a drag");
 			var sliderSemantics:Semantics = cast slider.semantics,
 				otherSlider:Semantics = cast right.children[0].semantics;
@@ -1014,7 +1021,7 @@ private class PopupHost implements View {
 				else rig.ui.pointerMove(x, y);
 			}
 			compare();
-			check((cast(patched.submit().children[0].semantics, Semantics).numericValue - fraction).abs() < 0.000001,
+			check((semanticsOf(patched.submit().children[0]).numericValue - fraction).abs() < 0.000001,
 				"The drag stopped using live geometry");
 		}
 		for (rig in [patched, reference]) rig.ui.pointerUp(-10.0, -10.0, 0);

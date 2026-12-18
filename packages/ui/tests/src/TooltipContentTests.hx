@@ -76,12 +76,13 @@ class TooltipContentTests {
 	/** Submits frames of `seconds` each until `done` holds or `limit` frames pass; returns the last tree. */
 	static function settle(ui:UiContext, view:View, frame:LayoutFrame, seconds:Float, limit:Int,
 			done:RenderNode->Bool):RenderNode {
-		var root:RenderNode = null;
+		var root:Null<RenderNode> = null;
 		for (_ in 0...limit) {
 			frame.deltaSeconds = seconds;
 			root = ui.submit(view, frame);
 			if (done(root)) break;
 		}
+		if (root == null) throw new Exception("Settling submitted no frame");
 		return root;
 	}
 

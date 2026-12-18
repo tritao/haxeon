@@ -129,17 +129,21 @@ class NativeKitLifetimeTests {
 		if (!errorPreserved || !malformed.isComplete() || requests.pending() != 0) return false;
 
 		// Reusing a native ID while decoding must not let the old future detach its replacement.
-		var previous:std.async.Future<Int> = null;
-		var replacement:std.async.Future<Int> = null;
-		previous = requests.trackNative(id, function(_):Outcome<Int> {
+		var previous:Null<std.async.Future<Int>> = null;
+		var replacement:Null<std.async.Future<Int>> = null;
+		var first = requests.trackNative(id, function(_):Outcome<Int> {
 			replacement = requests.trackNative(id, function(_):Outcome<Int> return Success(2));
-			previous.stopObserving();
+			var tracked = previous;
+			if (tracked == null) throw new Exception("the first future was decoded before it was tracked");
+			tracked.stopObserving();
 			return Success(1);
 		});
+		previous = first;
 		requests.handle(rawAnswer(id, "first"));
-		if (!previous.isComplete() || replacement.isComplete() || requests.pending() != 1) return false;
+		var second = replacement;
+		if (second == null || !first.isComplete() || second.isComplete() || requests.pending() != 1) return false;
 		requests.handle(rawAnswer(id, "second"));
-		if (!replacement.isComplete() || requests.pending() != 0) return false;
+		if (!second.isComplete() || requests.pending() != 0) return false;
 
 		// One throwing observer must not starve other completion observers.
 		var promise = new Promise<Int>();

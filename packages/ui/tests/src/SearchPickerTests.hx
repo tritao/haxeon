@@ -43,7 +43,7 @@ private class Results implements SearchPickerModel {
 class SearchPickerTests {
 	static function check(value:Bool, message:String):Void if (!value) throw message;
 	static function row(root:RenderNode, label:String):RenderNode {
-		var found:RenderNode = null;
+		var found:Null<RenderNode> = null;
 		root.walk(node -> {
 			if (node.semantics != null && node.semantics.role == AccessibilityRole.CollectionItem
 				&& node.semantics.label == label) found = node;

@@ -6,17 +6,14 @@ import std.test.Expect;
 
 /** Claiming an existing tree needs no temporary visitor or per-node storage. */
 @:access(haxeon.ui.core.BuildContext) class RetainedClaimMain {
-	static var context:BuildContext;
-	static var root:RenderNode;
+	final context = new BuildContext(new StateStore());
+	final root = new RenderNode(new NodeId(1));
 
-	public static function prepare():Void {
-		if (context != null) context.dispose();
-		context = new BuildContext(new StateStore());
-		root = new RenderNode(new NodeId(1));
+	public function new() {
 		for (index in 2...18) root.add(new RenderNode(new NodeId(index)));
 	}
 
-	public static function perform(count:Int):Int {
+	public function perform(count:Int):Int {
 		for (_ in 0...count) {
 			context.claimed.clear();
 			context.claimRetainedTree(root);
@@ -25,16 +22,16 @@ import std.test.Expect;
 	}
 
 	public static function claimingATreeAllocatesNothing():Void {
-		prepare();
-		if (perform(8) != 8) return Expect.fail("check 1");
+		var main = new RetainedClaimMain();
+		if (main.perform(8) != 8) return Expect.fail("check 1");
 		var rejected = false;
-		try context.claimRetainedTree(root) catch (error:Exception) {
+		try main.context.claimRetainedTree(main.root) catch (error:Exception) {
 			if ('$error' != "Duplicate retained widget ID 1") throw error;
 			rejected = true;
 		}
 		if (!rejected) throw new Exception("Duplicate retained IDs were accepted");
 		var claimed = 0;
-		Expect.noAllocations("retained-claims", () -> claimed = perform(1024));
+		Expect.noAllocations("retained-claims", () -> claimed = main.perform(1024));
 		Expect.equal(claimed, 1024);
 	}
 }

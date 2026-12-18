@@ -44,10 +44,10 @@ import nativekit.ffi.NativeKitAudioTypes;
 @:test function engine():Void {
 	// Engines are created through NativeKit, which a runtime initializes.
 	scoped var runtime = Runtime.start();
-	var engine:DspEngine = null;
-	var patch:DspPatch = null;
-	var instrument:DspInstrument = null;
-	var wavetable:DspWavetable = null;
+	var engine:Null<DspEngine> = null;
+	var patch:Null<DspPatch> = null;
+	var instrument:Null<DspInstrument> = null;
+	var wavetable:Null<DspWavetable> = null;
 	try {
 		var options = new DspEngineOptions {sampleRate = 48000, channels = 1, blockSize = 64, maxVoices = 4};
 		engine = DspEngine.create(options);

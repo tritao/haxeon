@@ -29,7 +29,8 @@ import std.test.Expect;
 	if (seen.join(",") != "bubble") return Expect.fail("check 4");
 	var outside = 0;
 	node.onPointerDownOutside(delivery -> {
-		if (delivery.phase != UiEventPhase.Target || !delivery.currentTarget.equals(node.id)
+		var current = delivery.currentTarget;
+		if (delivery.phase != UiEventPhase.Target || current == null || !current.equals(node.id)
 			|| !delivery.target.equals(target.id)) throw new Exception("Invalid outside notification delivery");
 		outside++;
 	});

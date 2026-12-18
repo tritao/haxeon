@@ -80,7 +80,10 @@ import std.test.Expect;
 	var posed = new AnimationInstance(human);
 	var pose = new HumanPose(rig, posed.readJointMatrices());
 	var head = pose.bonePosition(HumanBone.Head);
-	Expect.that((head[2] - 0.3).abs() < 0.001, "humanoid landmark axis conversion");
+	if (head == null)
+		Expect.fail("missing head position");
+	else
+		Expect.that((head[2] - 0.3).abs() < 0.001, "humanoid landmark axis conversion");
 	var hand = pose.boneFrame(HumanBone.HandR);
 	if (hand == null)
 		Expect.fail("missing hand frame");
