@@ -415,15 +415,20 @@ class ConversionResolver {
 			return rebuilt != TypedExprId.NONE ? rebuilt : b.emitCastId(valueId, expected, span,
 				checkNonNull && actual.match(TDynamic) && requiresNonNullDynamicCast(expected));
 		}
-		if (isNullable(actual) && functionSignaturesDiffer(actual, expected)) {
-			var contextName = session.currentContext.name,
-				adapterId = session.counters.peekFunctionAdapter(contextName),
-				localName = new TypedLocal('$' + 'nullable-function-adapter:$contextName:$adapterId');
+		var sourceArguments = sourceSignature.arguments,
+			sourceResult = sourceSignature.result,
+			targetArguments = targetSignature.arguments,
+			targetResult = targetSignature.result;
+		if (sourceArguments.length != targetArguments.length
+			|| sameFunctionSignatureAbi(sourceArguments, sourceResult, targetArguments, targetResult))
+			return TypeRelations.equals(actual, expected) ? valueId : b.emitCastId(valueId, expected, span);
+		if (isNullable(actual)) {
+			var localName = new TypedLocal(session.temporaryName('$' + 'nullable-function-adapter:'));
 			var stmtMark = b.markStmts();
 			b.pushStmt(b.emitVarId(localName, valueId, span));
 			var stmtStart = b.commitStmts(stmtMark);
 			var local = b.emitLocal(localName, actual, span),
-				sourceType = TFunction(sourceSignature.arguments, sourceSignature.result, []),
+				sourceType = TFunction(sourceArguments, sourceResult, []),
 				nonNull = b.emitCastId(local, sourceType, span),
 				adapted = functionAdapterId(b, nonNull, expected, span, false),
 				nullValue = b.emitNullableWrapId(b.emitNullLiteral(TNull, span), actual, span),
@@ -432,18 +437,29 @@ class ConversionResolver {
 				result = b.emitConditional(condition, nullResult, adapted, expected, span);
 			return b.emitBlockExpr(stmtStart, 1, result, expected, span);
 		}
-		var sourceArguments = sourceSignature.arguments,
-			sourceResult = sourceSignature.result,
-			targetArguments = targetSignature.arguments,
-			targetResult = targetSignature.result;
-		if (sourceArguments.length != targetArguments.length || TypeRelations.equals(actual, expected))
+		if (!targetResult.match(TVoid) && sourceResult.match(TVoid))
 			return b.emitCastId(valueId, expected, span);
 		var contextName = session.currentContext.name,
-			adapterId = session.counters.nextFunctionAdapter(contextName);
-		var adapterName = '$' + 'function-adapter:$contextName:$adapterId',
-			environmentName = compiler.semantic.LambdaName.ADAPTER_ENVIRONMENT_PREFIX + '$contextName:$adapterId',
 			captureName = '__adapted_callable',
 			captureLocal = new TypedLocal(captureName),
+			sourceType = TFunction(sourceArguments, sourceResult, []),
+			targetType = TFunction(targetArguments, targetResult, []),
+			cacheKey = functionAdapterCacheKey(contextName, sourceType, targetType);
+		if (cacheKey != null) {
+			var cachedId = session.counters.cachedFunctionAdapter(cacheKey);
+			if (cachedId != null) {
+				var cachedAdapterName = '$' + 'function-adapter:$contextName:$cachedId',
+					cachedEnvironmentName = compiler.semantic.LambdaName.ADAPTER_ENVIRONMENT_PREFIX
+						+ '$contextName:$cachedId';
+				return b.emitLambdaCaptureExprId(cachedAdapterName, cachedEnvironmentName, captureName, captureLocal,
+					sourceType, sourceType, valueId, expected, span);
+			}
+		}
+		var adapterId = session.counters.nextFunctionAdapter(contextName);
+		if (cacheKey != null)
+			session.counters.cacheFunctionAdapter(cacheKey, adapterId);
+		var adapterName = '$' + 'function-adapter:$contextName:$adapterId',
+			environmentName = compiler.semantic.LambdaName.ADAPTER_ENVIRONMENT_PREFIX + '$contextName:$adapterId',
 			arguments:Array<TypedArgument> = [for (index in 0...targetArguments.length)
 				{
 					local: new TypedLocal('$' + 'adapter_arg_$index'),
@@ -453,15 +469,15 @@ class ConversionResolver {
 				{
 					field: captureName,
 					local: captureLocal,
-					type: actual,
-					storageType: actual,
+					type: sourceType,
+					storageType: sourceType,
 					source: CaptureLocal(captureLocal)
 				}
 			];
 		var ab = new TypedBodyBuilder();
 		ab.begin();
-		var callableId = ab.emitCaptured(captureName, actual, span);
-		ab.attachExprExtra(callableId, TypedExprId.NONE, actual);
+		var callableId = ab.emitCaptured(captureName, sourceType, span);
+		ab.attachExprExtra(callableId, TypedExprId.NONE, sourceType);
 		var argMark = ab.markExprs();
 		for (index in 0...arguments.length)
 			ab.pushExpr(adaptFunctionValueId(ab, ab.emitLocal(arguments[index].local, arguments[index].type, span),
@@ -474,12 +490,9 @@ class ConversionResolver {
 			ab.pushStmt(ab.emitExpressionStmtId(callId, span));
 			ab.pushStmt(ab.emitReturnVoid(span));
 			rootCount = 2;
-		} else if (!sourceResult.match(TVoid)) {
+		} else {
 			ab.pushStmt(ab.emitReturnId(adaptFunctionValueId(ab, callId, targetResult, span), span));
 			rootCount = 1;
-		} else {
-			ab.abort();
-			return b.emitCastId(valueId, expected, span);
 		}
 		var rootStart = ab.commitStmts(rootMark);
 		var compactBody = ab.finishDirect(rootStart, rootCount);
@@ -498,8 +511,114 @@ class ConversionResolver {
 			cellCaptures: [],
 			span: span
 		});
-		return b.emitLambdaCaptureExprId(adapterName, environmentName, captureName, captureLocal, actual, actual,
-			valueId, expected, span);
+		return b.emitLambdaCaptureExprId(adapterName, environmentName, captureName, captureLocal, sourceType,
+			sourceType, valueId, expected, span);
+	}
+
+	/** Whether two function signatures share the exact same runtime ABI across HL, wasm32, and wasm-gc. */
+	function sameFunctionSignatureAbi(sourceArguments:Array<CompilerType>, sourceResult:CompilerType,
+			targetArguments:Array<CompilerType>, targetResult:CompilerType):Bool {
+		if (sourceArguments.length != targetArguments.length || !sameRuntimeAbi(sourceResult, targetResult))
+			return false;
+		for (index in 0...sourceArguments.length)
+			if (!sameRuntimeAbi(targetArguments[index], sourceArguments[index]))
+				return false;
+		return true;
+	}
+
+	/** Whether `left` and `right` lower to the exact same runtime ABI so no conversion is required. */
+	function sameRuntimeAbi(left:CompilerType, right:CompilerType):Bool {
+		left = Monomorphs.follow(left);
+		right = Monomorphs.follow(right);
+		if (TypeRelations.equals(left, right))
+			return true;
+		return switch [left, right] {
+			case [TFunction(leftArguments, leftResult, _), TFunction(rightArguments, rightResult, _)]:
+				sameFunctionSignatureAbi(leftArguments, leftResult, rightArguments, rightResult);
+			case [TNullable(leftElement), TNullable(rightElement)]:
+				sameRuntimeAbi(leftElement, rightElement);
+			case [TNullable(leftElement), _] if (isUnboxedReferenceAbi(leftElement)):
+				sameRuntimeAbi(leftElement, right);
+			case [_, TNullable(rightElement)] if (isUnboxedReferenceAbi(rightElement)):
+				sameRuntimeAbi(left, rightElement);
+			case [TInstance(NominalKind.Class, leftName, _), TInstance(NominalKind.Class, rightName, _)]
+				if (leftName == rightName && isNonGenericClass(leftName)):
+				true;
+			case [TInstance(NominalKind.Interface, leftName, _), TInstance(NominalKind.Interface, rightName, _)]
+				if (leftName == rightName):
+				true;
+			case [TInstance(NominalKind.Enum, leftName, _), TInstance(NominalKind.Enum, rightName, _)]
+				if (leftName == rightName && EnumRuntimeType.name(left) == EnumRuntimeType.name(right)):
+				true;
+			case [TKeyPath(leftRoot, leftValue, _), TKeyPath(rightRoot, rightValue, _)]:
+				TypeRelations.equals(leftRoot, rightRoot) && TypeRelations.equals(leftValue, rightValue);
+			default:
+				false;
+		};
+	}
+
+	function isNonGenericClass(name:DeclarationId):Bool {
+		var declaration = session.classDecls.getById(name.symbol);
+		return declaration != null && !compiler.semantic.GenericSpecializationPolicy.isGeneric(declaration);
+	}
+
+	function isUnboxedReferenceAbi(type:CompilerType):Bool
+		return switch Monomorphs.follow(type) {
+			case TString | TBytes | THlBytes | TFunction(_, _, _) | TArray(_) | TIterator(_) | TMap(_, _)
+				| TKeyPath(_, _, _) | TInstance(NominalKind.Interface, _, _):
+				true;
+			case TInstance(NominalKind.Class, _, _):
+				!session.relations.isValueClass(type);
+			default:
+				false;
+		};
+
+	static function functionAdapterCacheKey(contextName:String, sourceType:CompilerType,
+			targetType:CompilerType):Null<String> {
+		if (!isCacheableAdapterType(sourceType) || !isCacheableAdapterType(targetType))
+			return null;
+		return contextName + "\n" + SemanticSignature.type(sourceType) + "\n" + SemanticSignature.type(targetType);
+	}
+
+	static function isCacheableAdapterType(type:CompilerType,
+			?visiting:Array<Array<compiler.types.Type.AnonymousField>>):Bool {
+		type = Monomorphs.follow(type);
+		return switch type {
+			case TMonomorph(_) | TTypeParameter(_, _):
+				false;
+			case TNullable(element) | TArray(element) | TIterator(element):
+				isCacheableAdapterType(element, visiting);
+			case TMap(key, value):
+				isCacheableAdapterType(key, visiting) && isCacheableAdapterType(value, visiting);
+			case TKeyPath(root, value, _):
+				isCacheableAdapterType(root, visiting) && isCacheableAdapterType(value, visiting);
+			case TFunction(arguments, result, _):
+				if (!isCacheableAdapterType(result, visiting))
+					return false;
+				for (argument in arguments)
+					if (!isCacheableAdapterType(argument, visiting))
+						return false;
+				true;
+			case TInstance(_, _, arguments) | TAbstract(_, arguments, _):
+				for (argument in arguments)
+					if (!isCacheableAdapterType(argument, visiting))
+						return false;
+				true;
+			case TAnonymous(name, fields):
+				if (Monomorphs.isOpenStructureName(name))
+					return false;
+				var seen = visiting == null ? [] : visiting;
+				for (existing in seen)
+					if (existing == fields)
+						return true;
+				seen.push(fields);
+				for (field in fields)
+					if (!isCacheableAdapterType(field.type, seen))
+						return false;
+				true;
+			default:
+				true;
+		};
 	}
 
 	function adaptFunctionValueId(b:TypedBodyBuilder, valueId:TypedExprId, target:CompilerType,

@@ -845,6 +845,8 @@ class ModuleAnalyzer {
 	static function scanFunctionBodies(functions:Array<AstFunction>, ownerParameters:Array<String>,
 			dependencies:ScannedDependencies):Void {
 		for (fn in functions) {
+			if (fn.isAsync == true)
+				DependencyScanner.scanAsyncDependencies(dependencies);
 			var parameters = ownerParameters.length == 0 ? fn.typeParameters
 				: ownerParameters.concat(fn.typeParameters ?? []);
 			DependencyScanner.scanBody(fn.body, dependencies, parameters);

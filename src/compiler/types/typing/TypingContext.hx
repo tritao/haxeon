@@ -124,6 +124,15 @@ class TypingContext {
 
 	public var loopDepth:Int = 0;
 
+	/** True while typing the compiler-lowered state machine of an `async` function or lambda (ADR 0045). */
+	public var inAsyncLowering = false;
+
+	/** Expected `std.async.Promise<T>` type for the synthetic promise allocated by `AsyncLowerer`. */
+	public var asyncPromiseType:Null<CompilerType> = null;
+
+	/** Expected `Array<T>` type for the inferred return-value slot allocated by `AsyncLowerer`. */
+	public var asyncResultArrayType:Null<CompilerType> = null;
+
 	/**
 	 * Typed for the editor alone, after the body failed (`TypingSession.typePartialBodies`): a block keeps the statements that
 	 * typed and goes on past one that failed, and the checks of the body as a whole are left out. Its lambdas are typed so too.

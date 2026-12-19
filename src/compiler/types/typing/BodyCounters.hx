@@ -19,6 +19,9 @@ class BodyCounters {
 	/** Function adapters (and other generated locals sharing their numbering) already made in each body. */
 	var functionAdapters:Null<Map<String, Int>> = null;
 
+	/** Function adapter ordinals already made in each body, keyed by context and normalized source/target signature. */
+	var functionAdapterCache:Null<Map<String, Int>> = null;
+
 	/** The temporaries a built-in method call binds its receiver and arguments to (`substr`, an optional argument). */
 	var builtinTemporaries:Null<Map<String, Int>> = null;
 
@@ -26,7 +29,8 @@ class BodyCounters {
 
 	/** Whether no lambda caches or generated-name counters were recorded: a table is only made for an entry. */
 	public function isEmpty():Bool
-		return lambdaCache == null && lambdaVariants == null && functionAdapters == null && builtinTemporaries == null;
+		return lambdaCache == null && lambdaVariants == null && functionAdapters == null
+			&& functionAdapterCache == null && builtinTemporaries == null;
 
 	/** The lambda typed at `key`, if any. */
 	public function cachedLambda(key:String):Null<LocalLambdaParts> {
@@ -59,6 +63,10 @@ class BodyCounters {
 				target.cacheLambda(key, lambda);
 		target.lambdaVariants = raise(lambdaVariants, target.lambdaVariants);
 		target.functionAdapters = raise(functionAdapters, target.functionAdapters);
+		var adapters = functionAdapterCache;
+		if (adapters != null)
+			for (key => id in adapters)
+				target.cacheFunctionAdapter(key, id);
 		target.builtinTemporaries = raise(builtinTemporaries, target.builtinTemporaries);
 	}
 
@@ -112,6 +120,20 @@ class BodyCounters {
 	public function peekFunctionAdapter(context:String):Int {
 		var counts = functionAdapters, count = counts == null ? null : counts.get(context);
 		return count == null ? 0 : count;
+	}
+
+	/** The cached function adapter ordinal for `key`, if one was already generated in this body. */
+	public function cachedFunctionAdapter(key:String):Null<Int> {
+		var cache = functionAdapterCache;
+		return cache == null ? null : cache.get(key);
+	}
+
+	/** Records `adapterId` as the generated function adapter for `key` in this body. */
+	public function cacheFunctionAdapter(key:String, adapterId:Int):Void {
+		var cache = functionAdapterCache;
+		if (cache == null)
+			functionAdapterCache = cache = [];
+		cache.set(key, adapterId);
 	}
 
 	/** The next number of a built-in method call's temporaries in body `context`. */

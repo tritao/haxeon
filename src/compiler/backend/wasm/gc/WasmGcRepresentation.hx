@@ -2041,6 +2041,9 @@ class WasmGcRepresentation implements WasmValueRepresentation implements WasmAgg
 	public function arraySize(array:IrValue, destination:Int, arrayLocal:Int):WasmLoweringResult
 		return aggregates.arraySize(array, destination, arrayLocal);
 
+	public function arrayFromData(element:IrType, length:Int, dataIndex:Int, destination:Int):WasmLoweringResult
+		return aggregates.arrayFromData(element, length, dataIndex, destination);
+
 	public function iteratorNew(array:IrValue, destination:Int, arrayLocal:Int):WasmLoweringResult
 		return aggregates.iteratorNew(array, destination, arrayLocal);
 

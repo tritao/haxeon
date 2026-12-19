@@ -618,6 +618,10 @@ class WasmGcStrings {
 				Call(formatter),
 				LocalSet(outputLocal), End
 			]);
+		else
+			body = body.concat([
+				LocalGet(read.kind), I32Const(WasmNumberBoxes.FLOAT), I32Eq, If(null), Unreachable, End
+			]);
 		if (int64Formatter != null)
 			body = body.concat([
 				LocalGet(read.kind), I32Const(WasmNumberBoxes.INTEGER), I32Eq, If(null), LocalGet(read.integer),

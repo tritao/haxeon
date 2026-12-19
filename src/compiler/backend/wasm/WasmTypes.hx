@@ -94,6 +94,8 @@ enum WasmInstruction {
 	Call(functionIndex:Int);
 	CallIndirect(typeIndex:Int);
 	MemoryCopy;
+	MemoryInit(dataIndex:Int);
+	DataDrop(dataIndex:Int);
 	MemoryFill;
 	MemorySize;
 	MemoryGrow;

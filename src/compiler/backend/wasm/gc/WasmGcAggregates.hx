@@ -549,6 +549,18 @@ class WasmGcAggregates {
 		return body;
 	}
 
+	/** Constructs a fresh mutable primitive array initialized from passive data segment `dataIndex`. */
+	public function arrayFromData(element:IrType, length:Int, dataIndex:Int, destination:Int):WasmLoweringResult
+		return [
+			I32Const(length),
+			I32Const(0),
+			I32Const(length),
+			ArrayNewData(plan.arrayStorageType(element), dataIndex),
+			I32Const(plan.runtimeTypeIds.id(element)),
+			StructNew(plan.arrayType(element)),
+			LocalSet(destination)
+		];
+
 	function arrayCopy(element:IrType, arrayLocal:Int, destination:Int):Array<WasmInstruction> {
 		var wrapperType = plan.arrayType(element),
 			length = representation.allocateLocal(I32),

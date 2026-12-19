@@ -392,6 +392,17 @@ class WasmValidator {
 						pop(stack, I32, fn);
 						pop(stack, I32, fn);
 					}
+				case MemoryInit(dataIndex):
+					if (dataIndex < 0 || dataIndex >= module.data.length || module.data[dataIndex].passive != true)
+						throw new InternalError('Wasm function ${fn.name} uses memory.init with invalid passive data segment $dataIndex');
+					if (reachable) {
+						pop(stack, I32, fn);
+						pop(stack, I32, fn);
+						pop(stack, I32, fn);
+					}
+				case DataDrop(dataIndex):
+					if (dataIndex < 0 || dataIndex >= module.data.length || module.data[dataIndex].passive != true)
+						throw new InternalError('Wasm function ${fn.name} uses data.drop with invalid passive data segment $dataIndex');
 				case MemoryFill:
 					if (reachable) {
 						pop(stack, I32, fn);

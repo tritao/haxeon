@@ -492,16 +492,65 @@ class BodyTyper implements BodyTyping {
 			functionContext = enterBody(functionName, substitutions, specializedName == null ? null : owner,
 				specializedName == null ? null : owner == null ? fn.name : owner + "." + fn.name);
 		functionContext.keepsPartial = partial;
+		var isAsync = fn.isAsync == true;
+		var bodyFn = fn;
+		var monomorphs:Null<MonomorphFrame> = frame;
+		if (isAsync) {
+			var declaredResult:Null<AstType> = switch fn.result {
+				case InferredType: null;
+				default: fn.result;
+			};
+			var isVoid = false;
+			var innerType:CompilerType = TVoid;
+			if (declaredResult != null) {
+				var followedResult = compiler.types.Monomorphs.follow(signature.result);
+				switch followedResult {
+					case TInstance(NominalKind.Class, decl, args)
+						if (decl.name == StdlibNames.ASYNC_FUTURE && args.length == 1):
+						innerType = args[0];
+						isVoid = compiler.types.Monomorphs.follow(innerType).match(TVoid);
+					default:
+						leaveBody(functionContext);
+						fail(DiagnosticCode.TYPE_CONSTRAINT,
+							'An `async` function must return `std.async.Future<T>`, got `${SemanticSignature.type(followedResult)}`',
+							fn.span);
+				}
+			} else {
+				isVoid = !AsyncLowerer.hasValueReturn(fn.body.decode());
+				if (monomorphs == null)
+					monomorphs = session.monomorphs.begin(session.closureConversion.mark());
+				if (!isVoid) {
+					var created = session.monomorphs.create("async return value", fn.span);
+					innerType = created != null ? created : TDynamic;
+				}
+			}
+			var isInferredValue = declaredResult == null && !isVoid;
+			var loweredStmts = AsyncLowerer.lower(fn.body.decode(), fn.span, isVoid, isInferredValue,
+				functionContext.temporaries);
+			var loweredBody = AstBody.encode(loweredStmts);
+			bodyFn = compiler.syntax.AstFunctions.withSignatureBody(fn, fn.name, fn.typeConstraints, fn.arguments,
+				fn.result, loweredBody);
+			var table = session.types;
+			if (table != null)
+				table.alias(bodyFn, declaration);
+			functionContext.inAsyncLowering = true;
+			functionContext.asyncPromiseType = TInstance(NominalKind.Class,
+				DeclarationId.of(StdlibNames.ASYNC_PROMISE), [innerType]);
+			if (isInferredValue)
+				functionContext.asyncResultArrayType = TArray(innerType);
+		}
+		if (monomorphs == null)
+			monomorphs = session.monomorphs.begin(session.closureConversion.mark());
 		// A specialization's body is the generic function's own, which its other specializations share.
-		var opened = openBody(fn, owner, isStatic, substitutions, functionName, abstractReceiver,
-			specializedName != null || fn.typeParameters != null && fn.typeParameters.length > 0, signature);
+		var opened = openBody(bodyFn, owner, isStatic, substitutions, functionName, abstractReceiver,
+			!isAsync && (specializedName != null || fn.typeParameters != null && fn.typeParameters.length > 0),
+			signature);
 		var argumentTypes = opened.argumentTypes,
 			result = opened.result,
 			arguments = opened.arguments,
 			closureParameters = opened.closureParameters,
 			scopedParameters = opened.scopedParameters;
-		var monomorphs = frame == null ? session.monomorphs.begin(session.closureConversion.mark()) : frame;
-		var typedBody = typeOpenedBody(fn, opened, specializedName == null);
+		var typedBody = typeOpenedBody(bodyFn, opened, specializedName == null);
 		var compactBody = typedBody.compact;
 		// Once per source function, on the body as typed (`ClosureEscapes`, `ScopedSpans`).
 		if (specializedName == null && !partial && (closureParameters.length > 0 || scopedParameters.length > 0)) {

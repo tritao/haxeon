@@ -1,0 +1,1557 @@
+package compiler.types.typing;
+
+import compiler.core.Source.SourceSpan;
+import compiler.core.StdlibNames;
+import compiler.syntax.Ast;
+import compiler.syntax.Ast.AstArgument;
+import compiler.syntax.Ast.AstExpression;
+import compiler.syntax.Ast.AstStatement;
+import compiler.syntax.Ast.AstSwitchCase;
+import compiler.syntax.Ast.AstType;
+import compiler.syntax.Ast.TemporaryLocal;
+import compiler.syntax.Ast.TemporaryNumbers;
+
+/**
+ * Target-agnostic stackless state-machine lowerer for `async` functions and lambdas (ADR 0045).
+ *
+ * Rewrites an `async` body into an ordinary synchronous function body returning `std.async.Future<T>`
+ * via `std.async.Promise<T>`, a local `__step()` trampoline loop over an integer `__state`, cooperative
+ * cancellation forwarding through `promise.setControls`, and lifted 1-element array slots for locals and
+ * awaited values that live across suspension points. Zero backend changes are required.
+ */
+class AsyncLowerer {
+	final span:SourceSpan;
+	final isVoid:Bool;
+	final isInferredValue:Bool;
+	final temporaries:TemporaryNumbers;
+
+	final promiseLocal:TemporaryLocal;
+	final resultSlotLocal:TemporaryLocal;
+	final settleFnLocal:TemporaryLocal;
+	final cancelPromiseFnLocal:TemporaryLocal;
+	final stopPromiseFnLocal:TemporaryLocal;
+	final stateLocal:TemporaryLocal;
+	final cancelledLocal:TemporaryLocal;
+	final cancelActiveLocal:TemporaryLocal;
+	final runningLocal:TemporaryLocal;
+	final pendingLocal:TemporaryLocal;
+	final stepLocal:TemporaryLocal;
+
+	final hoistedDecls:Array<AstStatement> = [];
+	final states:Array<Array<AstStatement>> = [];
+	var currentState:Int = 0;
+	var nextId:Int = 0;
+
+	function new(span:SourceSpan, isVoid:Bool, isInferredValue:Bool, temporaries:TemporaryNumbers) {
+		this.span = span;
+		this.isVoid = isVoid;
+		this.isInferredValue = isInferredValue;
+		this.temporaries = temporaries;
+		this.promiseLocal = temporaries.make("__async_promise");
+		this.resultSlotLocal = temporaries.make("__async_resultSlot");
+		this.settleFnLocal = temporaries.make("__async_settleFn");
+		this.cancelPromiseFnLocal = temporaries.make("__async_cancelPromiseFn");
+		this.stopPromiseFnLocal = temporaries.make("__async_stopPromiseFn");
+		this.stateLocal = temporaries.make("__async_state");
+		this.cancelledLocal = temporaries.make("__async_cancelled");
+		this.cancelActiveLocal = temporaries.make("__async_cancelActive");
+		this.runningLocal = temporaries.make("__async_running");
+		this.pendingLocal = temporaries.make("__async_pending");
+		this.stepLocal = temporaries.make("__async_step");
+		this.states.push([]);
+		this.currentState = 0;
+	}
+
+	/**
+	 * Lowers `statements` (the body of an `async` function or lambda) into synchronous statements that
+	 * allocate a `std.async.Promise`, drive the state machine via `__step()`, and return `promise.future`.
+	 */
+	public static function lower(statements:Array<AstStatement>, span:SourceSpan, isVoid:Bool,
+			isInferredValue:Bool, temporaries:TemporaryNumbers):Array<AstStatement> {
+		var lowerer = new AsyncLowerer(span, isVoid, isInferredValue, temporaries);
+		return lowerer.build(statements);
+	}
+
+	/** Returns true if `statements` contains any value-returning `return expr;` outside nested lambdas. */
+	public static function hasValueReturn(statements:Array<AstStatement>):Bool {
+		for (stmt in statements)
+			if (stmtHasValueReturn(stmt))
+				return true;
+		return false;
+	}
+
+	static function stmtHasValueReturn(stmt:AstStatement):Bool {
+		return switch stmt {
+			case Return(_, _): true;
+			case AnnotatedStatement(_, inner, _): stmtHasValueReturn(inner);
+			case If(_, thenBranch, elseBranch, _): hasValueReturn(thenBranch) || hasValueReturn(elseBranch);
+			case While(_, body, _), DoWhile(body, _, _), ForIn(_, _, _, body, _, _, _): hasValueReturn(body);
+			case Switch(_, cases, defaultBranch, _, _):
+				for (c in cases)
+					if (hasValueReturn(c.statements))
+						return true;
+				hasValueReturn(defaultBranch);
+			case Try(tryBranch, catches, _):
+				if (hasValueReturn(tryBranch))
+					return true;
+				for (c in catches)
+					if (hasValueReturn(c.statements))
+						return true;
+				false;
+			case Defer(body, _): hasValueReturn(body);
+			default: false;
+		};
+	}
+
+	function genSpan(tag:String, ?base:SourceSpan):SourceSpan {
+		var s = base == null ? span : base;
+		return SourceSpan.generatedIn(s.file, s.start, s.end, 'async:$tag:${nextId++}');
+	}
+
+	inline function newState():Int {
+		var id = states.length;
+		states.push([]);
+		return id;
+	}
+
+	inline function emit(stmt:AstStatement):Void
+		states[currentState].push(stmt);
+
+	function stateTerminated():Bool {
+		var body = states[currentState];
+		if (body.length == 0)
+			return false;
+		return switch body[body.length - 1] {
+			case Return(_, _) | ReturnVoid(_) | Break(_) | Continue(_) | Throw(_, _): true;
+			default: false;
+		};
+	}
+
+	function emitJump(targetState:Int, s:SourceSpan):Void {
+		if (stateTerminated())
+			return;
+		emit(TemporaryAssignment(stateLocal, IntegerLiteral(targetState, s), s));
+		emit(Continue(s));
+	}
+
+	function emitStoreSlot(slot:TemporaryLocal, value:AstExpression, s:SourceSpan):Void {
+		var tmp = temporaries.make('__async_tmp_${nextId++}');
+		emit(TemporaryDeclaration(tmp, null, value, s));
+		emit(storeSlotStmt(slot, TemporaryVariable(tmp, s), s));
+	}
+
+	static function storeSlotStmt(slot:TemporaryLocal, value:AstExpression, s:SourceSpan):AstStatement {
+		var slotVar = TemporaryVariable(slot, s);
+		var isEmpty = Equal(Member(slotVar, "length", s), IntegerLiteral(0, s), s);
+		var pushStmt = Expression(MethodCall(slotVar, "push", [value], s), s);
+		var setStmt = IndexAssignment(slotVar, IntegerLiteral(0, s), value, s);
+		return If(isEmpty, [pushStmt], [setStmt], s);
+	}
+
+	static inline function readSlot(slot:TemporaryLocal, s:SourceSpan):AstExpression
+		return Index(TemporaryVariable(slot, s), IntegerLiteral(0, s), s);
+
+	/**
+	 * Resolves a possibly dotted name like `"p.a.b"` when its root `"p"` is a lifted local in `env`,
+	 * returning `{owner: AstExpression, tail: String}` for the final member/method or `null` if not lifted.
+	 */
+	static function resolveLiftedDotted(name:String, env:Map<String, TemporaryLocal>,
+			s:SourceSpan):Null<{
+				owner:AstExpression,
+				tail:String
+			}> {
+		var dot = name.indexOf(".");
+		if (dot <= 0)
+			return null;
+		var slot = env.get(name.substr(0, dot));
+		if (slot == null)
+			return null;
+		var parts = name.substr(dot + 1).split(".");
+		var cur:AstExpression = readSlot(slot, s);
+		for (i in 0...parts.length - 1)
+			cur = Member(cur, parts[i], s);
+		return {owner: cur, tail: parts[parts.length - 1]};
+	}
+
+	function allocSlot(prefix:String, elementType:Null<AstType>, s:SourceSpan):TemporaryLocal {
+		var slot = temporaries.make('__async_${prefix}_${nextId++}');
+		var arrayType:Null<AstType> = elementType == null ? null : ArrayType(elementType);
+		hoistedDecls.push(TemporaryDeclaration(slot, arrayType, ArrayLiteral([], s), s));
+		return slot;
+	}
+
+	static function copyEnv(env:Map<String, TemporaryLocal>):Map<String, TemporaryLocal> {
+		var copy:Map<String, TemporaryLocal> = [];
+		for (k => v in env)
+			copy.set(k, v);
+		return copy;
+	}
+
+	function emitCancelPromiseStmt(s:SourceSpan):AstStatement {
+		return isInferredValue
+			? Expression(ClosureCall(TemporaryVariable(cancelPromiseFnLocal, s), [], s), s)
+			: Expression(MethodCall(TemporaryVariable(promiseLocal, s), "cancel", [], s), s);
+	}
+
+	function emitStopPromiseStmt(s:SourceSpan):AstStatement {
+		var stoppedExpr = Variable(StdlibNames.ASYNC_OUTCOME + ".Stopped", s);
+		return isInferredValue
+			? Expression(ClosureCall(TemporaryVariable(stopPromiseFnLocal, s), [], s), s)
+			: Expression(MethodCall(TemporaryVariable(promiseLocal, s), "resolve", [stoppedExpr], s), s);
+	}
+
+	function emitCompleteValueStmts(valExpr:AstExpression, s:SourceSpan, out:Array<AstStatement>):Void {
+		out.push(TemporaryAssignment(runningLocal, BoolLiteral(false, s), s));
+		if (isInferredValue) {
+			var tmp = temporaries.make('__async_ret_${nextId++}');
+			out.push(TemporaryDeclaration(tmp, null, valExpr, s));
+			out.push(storeSlotStmt(resultSlotLocal, TemporaryVariable(tmp, s), s));
+			out.push(Expression(ClosureCall(TemporaryVariable(settleFnLocal, s), [], s), s));
+		} else {
+			out.push(Expression(MethodCall(TemporaryVariable(promiseLocal, s), "complete", [valExpr], s), s));
+		}
+		out.push(ReturnVoid(s));
+	}
+
+	function build(statements:Array<AstStatement>):Array<AstStatement> {
+		var s = genSpan("root");
+		var env:Map<String, TemporaryLocal> = [];
+		lowerStatements(statements, env, -1, -1);
+
+		// Finish the final fallthrough state.
+		if (!stateTerminated()) {
+			if (isVoid) {
+				emit(TemporaryAssignment(runningLocal, BoolLiteral(false, s), s));
+				emit(Expression(MethodCall(TemporaryVariable(promiseLocal, s), "complete", [], s), s));
+				emit(ReturnVoid(s));
+			} else {
+				emit(Break(s));
+			}
+		}
+
+		// Build switch (__state) cases.
+		var switchCases:Array<AstSwitchCase> = [];
+		for (i in 0...states.length) {
+			var body = states[i];
+			if (body.length == 0)
+				body.push(Break(s));
+			switchCases.push({
+				patterns: [IntegerLiteral(i, s)],
+				guard: null,
+				statements: body,
+				span: s
+			});
+		}
+
+		var innerLoopBody:Array<AstStatement> = [
+			If(TemporaryVariable(cancelledLocal, s), [
+				TemporaryAssignment(runningLocal, BoolLiteral(false, s), s),
+				emitCancelPromiseStmt(s),
+				ReturnVoid(s)
+			], [], s),
+			Switch(TemporaryVariable(stateLocal, s), switchCases, [Break(s)], true, s)
+		];
+
+		var outerLoopBody:Array<AstStatement> = [
+			TemporaryAssignment(pendingLocal, BoolLiteral(false, s), s),
+			While(BoolLiteral(true, s), innerLoopBody, s),
+			If(Not(TemporaryVariable(pendingLocal, s), s), [
+				TemporaryAssignment(runningLocal, BoolLiteral(false, s), s),
+				ReturnVoid(s)
+			], [], s)
+		];
+
+		var stepBody:Array<AstStatement> = [
+			If(TemporaryVariable(runningLocal, s), [
+				TemporaryAssignment(pendingLocal, BoolLiteral(true, s), s),
+				ReturnVoid(s)
+			], [], s),
+			TemporaryAssignment(runningLocal, BoolLiteral(true, s), s),
+			While(BoolLiteral(true, s), outerLoopBody, s)
+		];
+
+		var voidFnType = FunctionType([], VoidType, []);
+		var promiseInit = isVoid
+			? NewGeneric(StdlibNames.ASYNC_PROMISE, [VoidType], [], s)
+			: New(StdlibNames.ASYNC_PROMISE, [], s);
+
+		var cancelSpan = genSpan("setControls");
+		var cancelFnLocal = temporaries.make("__async_cancelFn");
+		var cancelCallback = Lambda([], [
+			TemporaryAssignment(cancelledLocal, BoolLiteral(true, cancelSpan), cancelSpan),
+			TemporaryDeclaration(cancelFnLocal, null, TemporaryVariable(cancelActiveLocal, cancelSpan), cancelSpan),
+			If(NotEqual(TemporaryVariable(cancelFnLocal, cancelSpan), NullLiteral(cancelSpan), cancelSpan), [
+				TemporaryAssignment(cancelActiveLocal, NullLiteral(cancelSpan), cancelSpan),
+				Expression(ClosureCall(TemporaryVariable(cancelFnLocal, cancelSpan), [], cancelSpan), cancelSpan)
+			], [], cancelSpan)
+		], 'async_cancel_${nextId++}', cancelSpan);
+
+		var dummyStepSpan = genSpan("stepDummy");
+		var stepSpan = genSpan("step");
+
+		var out:Array<AstStatement> = [];
+		if (isInferredValue) {
+			var resSlotSpan = genSpan("resultSlot");
+			out.push(TemporaryDeclaration(resultSlotLocal, null, ArrayLiteral([], resSlotSpan), resSlotSpan));
+			out.push(TemporaryDeclaration(settleFnLocal, voidFnType,
+				Lambda([], [], 'async_settle_init_${nextId++}', genSpan("settleInit")), s));
+			out.push(TemporaryDeclaration(cancelPromiseFnLocal, voidFnType,
+				Lambda([], [], 'async_cancelp_init_${nextId++}', genSpan("cancelPInit")), s));
+			out.push(TemporaryDeclaration(stopPromiseFnLocal, voidFnType,
+				Lambda([], [], 'async_stopp_init_${nextId++}', genSpan("stopPInit")), s));
+		} else {
+			out.push(TemporaryDeclaration(promiseLocal, null, promiseInit, s));
+		}
+
+		out.push(TemporaryDeclaration(stateLocal, IntType, IntegerLiteral(0, s), s));
+		out.push(TemporaryDeclaration(cancelledLocal, BoolType, BoolLiteral(false, s), s));
+		out.push(TemporaryDeclaration(cancelActiveLocal, NullableType(voidFnType), NullLiteral(s), s));
+		out.push(TemporaryDeclaration(runningLocal, BoolType, BoolLiteral(false, s), s));
+		out.push(TemporaryDeclaration(pendingLocal, BoolType, BoolLiteral(false, s), s));
+		if (!isInferredValue)
+			out.push(Expression(MethodCall(TemporaryVariable(promiseLocal, s), "setControls", [cancelCallback], s), s));
+
+		for (decl in hoistedDecls)
+			out.push(decl);
+
+		out.push(TemporaryDeclaration(stepLocal, voidFnType,
+			Lambda([], [], 'async_step_init_${nextId++}', dummyStepSpan), s));
+		out.push(TemporaryAssignment(stepLocal,
+			Lambda([], stepBody, 'async_step_${nextId++}', stepSpan), s));
+
+		if (isInferredValue) {
+			// Now __step has been typed and bound `resultSlotLocal`'s element type monomorph to concrete T!
+			out.push(TemporaryDeclaration(promiseLocal, null, promiseInit, s));
+			var settleSpan = genSpan("settle");
+			out.push(TemporaryAssignment(settleFnLocal, Lambda([], [
+				Expression(MethodCall(TemporaryVariable(promiseLocal, settleSpan), "complete",
+					[readSlot(resultSlotLocal, settleSpan)], settleSpan), settleSpan)
+			], 'async_settle_${nextId++}', settleSpan), settleSpan));
+			var cancelPSpan = genSpan("cancelP");
+			out.push(TemporaryAssignment(cancelPromiseFnLocal, Lambda([], [
+				Expression(MethodCall(TemporaryVariable(promiseLocal, cancelPSpan), "cancel", [], cancelPSpan),
+					cancelPSpan)
+			], 'async_cancelp_${nextId++}', cancelPSpan), cancelPSpan));
+			var stopPSpan = genSpan("stopP");
+			var stoppedExpr = Variable(StdlibNames.ASYNC_OUTCOME + ".Stopped", stopPSpan);
+			out.push(TemporaryAssignment(stopPromiseFnLocal, Lambda([], [
+				Expression(MethodCall(TemporaryVariable(promiseLocal, stopPSpan), "resolve", [stoppedExpr], stopPSpan),
+					stopPSpan)
+			], 'async_stopp_${nextId++}', stopPSpan), stopPSpan));
+			out.push(Expression(MethodCall(TemporaryVariable(promiseLocal, s), "setControls", [cancelCallback], s), s));
+		}
+
+		out.push(Expression(ClosureCall(TemporaryVariable(stepLocal, s), [], s), s));
+		out.push(Return(Member(TemporaryVariable(promiseLocal, s), "future", s), s));
+		return out;
+	}
+
+	function lowerStatements(statements:Array<AstStatement>, env:Map<String, TemporaryLocal>, breakState:Int,
+			continueState:Int):Void {
+		for (stmt in statements)
+			lowerStatement(stmt, env, breakState, continueState);
+	}
+
+	function lowerStatement(stmt:AstStatement, env:Map<String, TemporaryLocal>, breakState:Int,
+			continueState:Int):Void {
+		switch stmt {
+			case AnnotatedStatement(_, inner, _):
+				lowerStatement(inner, env, breakState, continueState);
+
+			case ErrorStatement(s):
+				emit(ErrorStatement(s));
+
+			case UninitializedDeclaration(name, type, s, _):
+				var slot = allocSlot(name, type, s);
+				env.set(name, slot);
+
+			case VarDeclaration(name, type, initializer, s, _):
+				var initExpr = hoistExpr(initializer, env);
+				var slot = allocSlot(name, type, s);
+				env.set(name, slot);
+				emitStoreSlot(slot, initExpr, s);
+
+			case ScopedDeclaration(name, type, initializer, s, nameSpan):
+				var initExpr = hoistExpr(initializer, env);
+				emit(ScopedDeclaration(name, type, initExpr, s, nameSpan));
+
+			case TemporaryDeclaration(local, type, initializer, s):
+				var initExpr = hoistExpr(initializer, env);
+				emit(TemporaryDeclaration(local, type, initExpr, s));
+
+			case TemporaryAssignment(local, expression, s):
+				var valExpr = hoistExpr(expression, env);
+				emit(TemporaryAssignment(local, valExpr, s));
+
+			case DeclaredAssignment(name, declaration, expression, s):
+				var valExpr = hoistExpr(expression, env);
+				emit(DeclaredAssignment(name, declaration, valExpr, s));
+
+			case Assignment(name, expression, s, compound, reference):
+				var valExpr = hoistExpr(expression, env);
+				var slot = env.get(name);
+				if (slot != null)
+					emitStoreSlot(slot, valExpr, s);
+				else {
+					var dotted = resolveLiftedDotted(name, env, s);
+					if (dotted != null)
+						emit(FieldAssignment(dotted.owner, dotted.tail, valExpr, s));
+					else
+						emit(Assignment(name, valExpr, s, compound, reference));
+				}
+
+			case IndexAssignment(array, idx, expression, s):
+				var arrExpr = hoistExpr(array, env);
+				if (containsAwaitExpr(idx) || containsAwaitExpr(expression)) {
+					var arrSlot = allocSlot("arr", null, s);
+					emitStoreSlot(arrSlot, arrExpr, s);
+					arrExpr = readSlot(arrSlot, s);
+				}
+				var idxExpr = hoistExpr(idx, env);
+				if (containsAwaitExpr(expression)) {
+					var idxSlot = allocSlot("idx", null, s);
+					emitStoreSlot(idxSlot, idxExpr, s);
+					idxExpr = readSlot(idxSlot, s);
+				}
+				var valExpr = hoistExpr(expression, env);
+				emit(IndexAssignment(arrExpr, idxExpr, valExpr, s));
+
+			case FieldAssignment(object, field, expression, s):
+				var objExpr = hoistExpr(object, env);
+				if (containsAwaitExpr(expression)) {
+					var objSlot = allocSlot("obj", null, s);
+					emitStoreSlot(objSlot, objExpr, s);
+					objExpr = readSlot(objSlot, s);
+				}
+				var valExpr = hoistExpr(expression, env);
+				emit(FieldAssignment(objExpr, field, valExpr, s));
+
+			case Increment(name, delta, s, reference):
+				var slot = env.get(name);
+				if (slot != null) {
+					var cur = readSlot(slot, s);
+					var next = delta >= 0 ? Add(cur, IntegerLiteral(delta, s), s)
+						: Sub(cur, IntegerLiteral(-delta, s), s);
+					emit(IndexAssignment(TemporaryVariable(slot, s), IntegerLiteral(0, s), next, s));
+				} else {
+					emit(Increment(name, delta, s, reference));
+				}
+
+			case Return(expression, s):
+				if (isVoid) {
+					switch expression {
+						case Await(inner, awaitSpan):
+							var futExpr = hoistExpr(inner, env);
+							emitAwaitVoid(futExpr, awaitSpan);
+							emit(TemporaryAssignment(runningLocal, BoolLiteral(false, s), s));
+							emit(Expression(MethodCall(TemporaryVariable(promiseLocal, s), "complete", [], s), s));
+							emit(ReturnVoid(s));
+							return;
+						default:
+					}
+				}
+				var valExpr = hoistExpr(expression, env);
+				emitCompleteValueStmts(valExpr, s, states[currentState]);
+
+			case ReturnVoid(s):
+				emit(TemporaryAssignment(runningLocal, BoolLiteral(false, s), s));
+				emit(Expression(MethodCall(TemporaryVariable(promiseLocal, s), "complete", [], s), s));
+				emit(ReturnVoid(s));
+
+			case Throw(expression, s):
+				var valExpr = hoistExpr(expression, env);
+				emit(Throw(valExpr, s));
+
+			case Defer(body, s):
+				emit(Defer(rewriteSyncStmts(body, env, -1, -1), s));
+
+			case Try(tryBranch, catches, s):
+				emit(Try(rewriteSyncStmts(tryBranch, env, breakState, continueState), [for (c in catches) {
+					var catchEnv = copyEnv(env);
+					catchEnv.remove(c.name);
+					{
+						name:c.name,
+							nameSpan:c.nameSpan,
+							type:c.type,
+							statements:rewriteSyncStmts(c.statements, catchEnv, breakState, continueState),
+							span:c.span
+					};
+				}], s));
+
+			case If(cond, thenBranch, elseBranch, s):
+				var condExpr = hoistExpr(cond, env);
+				if (!containsAwaitStmts(thenBranch) && !containsAwaitStmts(elseBranch)) {
+					emit(If(condExpr, rewriteSyncStmts(thenBranch, copyEnv(env), breakState, continueState),
+						rewriteSyncStmts(elseBranch, copyEnv(env), breakState, continueState), s));
+				} else {
+					var thenState = newState();
+					var afterState = newState();
+					var elseState = elseBranch.length > 0 ? newState() : afterState;
+					emit(If(condExpr, [
+						TemporaryAssignment(stateLocal, IntegerLiteral(thenState, s), s),
+						Continue(s)
+					], [
+						TemporaryAssignment(stateLocal, IntegerLiteral(elseState, s), s),
+						Continue(s)
+					], s));
+
+					currentState = thenState;
+					lowerStatements(thenBranch, copyEnv(env), breakState, continueState);
+					emitJump(afterState, s);
+
+					if (elseBranch.length > 0) {
+						currentState = elseState;
+						lowerStatements(elseBranch, copyEnv(env), breakState, continueState);
+						emitJump(afterState, s);
+					}
+
+					currentState = afterState;
+				}
+
+			case While(cond, body, s):
+				if (!containsAwaitExpr(cond) && !containsAwaitStmts(body)) {
+					emit(While(rewriteExpr(cond, env), rewriteSyncStmts(body, copyEnv(env), -1, -1), s));
+				} else {
+					var condState = newState();
+					var afterState = newState();
+					emitJump(condState, s);
+
+					currentState = condState;
+					var condExpr = hoistExpr(cond, env);
+					emit(If(Not(condExpr, s), [
+						TemporaryAssignment(stateLocal, IntegerLiteral(afterState, s), s),
+						Continue(s)
+					], [], s));
+					lowerStatements(body, copyEnv(env), afterState, condState);
+					emitJump(condState, s);
+
+					currentState = afterState;
+				}
+
+			case DoWhile(body, cond, s):
+				if (!containsAwaitExpr(cond) && !containsAwaitStmts(body)) {
+					emit(DoWhile(rewriteSyncStmts(body, copyEnv(env), -1, -1), rewriteExpr(cond, env), s));
+				} else {
+					var bodyState = newState();
+					var condState = newState();
+					var afterState = newState();
+					emitJump(bodyState, s);
+
+					currentState = bodyState;
+					lowerStatements(body, copyEnv(env), afterState, condState);
+					emitJump(condState, s);
+
+					currentState = condState;
+					var condExpr = hoistExpr(cond, env);
+					emit(If(condExpr, [
+						TemporaryAssignment(stateLocal, IntegerLiteral(bodyState, s), s),
+						Continue(s)
+					], [
+						TemporaryAssignment(stateLocal, IntegerLiteral(afterState, s), s),
+						Continue(s)
+					], s));
+
+					currentState = afterState;
+				}
+
+			case ForIn(keyName, valueName, iterable, body, s, keySpan, valueSpan):
+				if (!containsAwaitExpr(iterable) && !containsAwaitStmts(body)) {
+					var loopEnv = copyEnv(env);
+					loopEnv.remove(keyName);
+					if (valueName != null)
+						loopEnv.remove(valueName);
+					emit(ForIn(keyName, valueName, rewriteExpr(iterable, env), rewriteSyncStmts(body, loopEnv, -1, -1),
+						s, keySpan, valueSpan));
+				} else {
+					lowerForIn(keyName, valueName, iterable, body, s, keySpan, valueSpan, env);
+				}
+
+			case Break(s):
+				if (breakState >= 0)
+					emitJump(breakState, s);
+				else
+					emit(Break(s));
+
+			case Continue(s):
+				if (continueState >= 0)
+					emitJump(continueState, s);
+				else
+					emit(Continue(s));
+
+			case Switch(expression, cases, defaultBranch, hasDefault, s):
+				var subjExpr = hoistExpr(expression, env);
+				emit(Switch(subjExpr, [
+					for (c in cases)
+						{
+							patterns: c.patterns,
+							guard: c.guard == null ? null : rewriteExpr(c.guard, env),
+							statements: rewriteSyncStmts(c.statements, copyEnv(env), breakState, continueState),
+							span: c.span
+						}
+				], rewriteSyncStmts(defaultBranch, copyEnv(env), breakState, continueState), hasDefault, s));
+
+			case Expression(Await(inner, awaitSpan), _):
+				var futExpr = hoistExpr(inner, env);
+				emitAwaitVoid(futExpr, awaitSpan);
+
+			case Expression(expression, s):
+				var expr = hoistExpr(expression, env);
+				emit(Expression(expr, s));
+		}
+	}
+
+	function lowerForIn(keyName:String, valueName:Null<String>, iterable:AstExpression, body:Array<AstStatement>,
+			s:SourceSpan, keySpan:SourceSpan, valueSpan:Null<SourceSpan>, env:Map<String, TemporaryLocal>):Void {
+		switch iterable {
+			case Range(startExpr, endExpr, rSpan) if (valueName == null):
+				var startVal = hoistExpr(startExpr, env);
+				if (containsAwaitExpr(endExpr)) {
+					var tmpStart = allocSlot("for_start", null, rSpan);
+					emitStoreSlot(tmpStart, startVal, rSpan);
+					startVal = readSlot(tmpStart, rSpan);
+				}
+				var endVal = hoistExpr(endExpr, env);
+				var idxSlot = allocSlot("for_i", IntType, rSpan);
+				var endSlot = allocSlot("for_end", IntType, rSpan);
+				emitStoreSlot(idxSlot, startVal, rSpan);
+				emitStoreSlot(endSlot, endVal, rSpan);
+
+				var condState = newState();
+				var afterState = newState();
+				emitJump(condState, s);
+
+				currentState = condState;
+				emit(If(Not(Less(readSlot(idxSlot, rSpan), readSlot(endSlot, rSpan), rSpan), rSpan), [
+					TemporaryAssignment(stateLocal, IntegerLiteral(afterState, s), s),
+					Continue(s)
+				], [], s));
+
+				var loopEnv = copyEnv(env);
+				var keySlot = allocSlot(keyName, IntType, keySpan);
+				loopEnv.set(keyName, keySlot);
+				emitStoreSlot(keySlot, readSlot(idxSlot, rSpan), keySpan);
+				emit(IndexAssignment(TemporaryVariable(idxSlot, rSpan), IntegerLiteral(0, rSpan),
+					Add(readSlot(idxSlot, rSpan), IntegerLiteral(1, rSpan), rSpan), rSpan));
+
+				lowerStatements(body, loopEnv, afterState, condState);
+				emitJump(condState, s);
+				currentState = afterState;
+
+			default:
+				var iterVal = hoistExpr(iterable, env);
+				var iterSlot = allocSlot("for_it", null, s);
+				var iterMethod = valueName != null ? "keyValueIterator" : "iterator";
+				emitStoreSlot(iterSlot, MethodCall(iterVal, iterMethod, [], s), s);
+
+				var condState = newState();
+				var afterState = newState();
+				emitJump(condState, s);
+
+				currentState = condState;
+				emit(If(Not(MethodCall(readSlot(iterSlot, s), "hasNext", [], s), s), [
+					TemporaryAssignment(stateLocal, IntegerLiteral(afterState, s), s),
+					Continue(s)
+				], [], s));
+
+				var loopEnv = copyEnv(env);
+				if (valueName != null) {
+					var kvLocal = temporaries.make('__async_kv_${nextId++}');
+					emit(TemporaryDeclaration(kvLocal, null, MethodCall(readSlot(iterSlot, s), "next", [], s), s));
+					var keySlot = allocSlot(keyName, null, keySpan);
+					var valSlot = allocSlot(valueName, null, valueSpan ?? s);
+					loopEnv.set(keyName, keySlot);
+					loopEnv.set(valueName, valSlot);
+					emitStoreSlot(keySlot, Member(TemporaryVariable(kvLocal, s), "key", s), keySpan);
+					emitStoreSlot(valSlot, Member(TemporaryVariable(kvLocal, s), "value", s), valueSpan ?? s);
+				} else {
+					var keySlot = allocSlot(keyName, null, keySpan);
+					loopEnv.set(keyName, keySlot);
+					emitStoreSlot(keySlot, MethodCall(readSlot(iterSlot, s), "next", [], s), keySpan);
+				}
+
+				lowerStatements(body, loopEnv, afterState, condState);
+				emitJump(condState, s);
+				currentState = afterState;
+		}
+	}
+
+	function emitAwaitVoid(futExpr:AstExpression, awaitSpan:SourceSpan):Void {
+		var resumeState = newState();
+		emitAwaitCore(futExpr, null, resumeState, awaitSpan);
+		currentState = resumeState;
+	}
+
+	function emitAwaitValue(futExpr:AstExpression, awaitSpan:SourceSpan):AstExpression {
+		var slot = allocSlot("await", null, awaitSpan);
+		var resumeState = newState();
+		emitAwaitCore(futExpr, slot, resumeState, awaitSpan);
+		currentState = resumeState;
+		return readSlot(slot, awaitSpan);
+	}
+
+	function emitAwaitCore(futExpr:AstExpression, valueSlot:Null<TemporaryLocal>, resumeState:Int,
+			awaitSpan:SourceSpan):Void {
+		var id = nextId++;
+		var futLocal = temporaries.make('__async_fut_$id');
+		var cancelSpan = genSpan('awaitCancel_$id', awaitSpan);
+		var cbSpan = genSpan('awaitCb_$id', awaitSpan);
+		var outcomeName = '__async_outcome_$id';
+		var valName = '__async_val_$id';
+
+		// Keep the Await wrapper so ExpressionTyper validates that `futExpr` is `std.async.Future<U>`.
+		emit(TemporaryDeclaration(futLocal, null, Await(futExpr, awaitSpan), awaitSpan));
+		emit(TemporaryAssignment(cancelActiveLocal, Lambda([], [
+			Expression(MethodCall(TemporaryVariable(futLocal, cancelSpan), "cancel", [], cancelSpan), cancelSpan)
+		], 'async_cancel_child_$id', cancelSpan), cancelSpan));
+		emit(TemporaryAssignment(stateLocal, IntegerLiteral(resumeState, awaitSpan), awaitSpan));
+
+		var outcomeLocal = temporaries.make(outcomeName);
+		var outcomeVar = TemporaryVariable(outcomeLocal, cbSpan);
+		var cancelledCase:AstSwitchCase = {
+			patterns: [Variable("Cancelled", cbSpan, AstReference.BARE)],
+			guard: null,
+			statements: [emitCancelPromiseStmt(cbSpan)],
+			span: cbSpan
+		};
+		var stoppedCase:AstSwitchCase = {
+			patterns: [Variable("Stopped", cbSpan, AstReference.BARE)],
+			guard: null,
+			statements: [emitStopPromiseStmt(cbSpan)],
+			span: cbSpan
+		};
+
+		var switchStmt:AstStatement;
+		if (valueSlot != null) {
+			var successCase:AstSwitchCase = {
+				patterns: [Call("Success", [Variable(valName, cbSpan, AstReference.BARE)], cbSpan, AstReference.BARE)],
+				guard: null,
+				statements: [
+					storeSlotStmt(valueSlot, Variable(valName, cbSpan, AstReference.BARE), cbSpan),
+					Expression(ClosureCall(TemporaryVariable(stepLocal, cbSpan), [], cbSpan), cbSpan)
+				],
+				span: cbSpan
+			};
+			switchStmt = Switch(outcomeVar, [successCase, cancelledCase, stoppedCase], [], false, cbSpan);
+		} else {
+			// Void/discard mode: use wildcard default so both Outcome<Void> and Outcome<T> match cleanly.
+			switchStmt = Switch(outcomeVar, [cancelledCase, stoppedCase], [
+				Expression(ClosureCall(TemporaryVariable(stepLocal, cbSpan), [], cbSpan), cbSpan)
+			], true, cbSpan);
+		}
+
+		var outcomeArg:AstArgument = {
+			name: outcomeLocal.name,
+			type: InferredType,
+			span: cbSpan,
+			nameSpan: cbSpan,
+			optional: false,
+			local: outcomeLocal
+		};
+		var cbLambda = Lambda([outcomeArg], [
+			TemporaryAssignment(cancelActiveLocal, NullLiteral(cbSpan), cbSpan),
+			switchStmt
+		], 'async_cb_$id', cbSpan);
+
+		emit(Expression(MethodCall(TemporaryVariable(futLocal, awaitSpan), "onComplete", [cbLambda], awaitSpan),
+			awaitSpan));
+		emit(Break(awaitSpan));
+	}
+
+	/** Hoists any `await` sub-expressions inside `expr` into preceding states and rewrites lifted locals. */
+	function hoistExpr(expr:AstExpression, env:Map<String, TemporaryLocal>):AstExpression {
+		if (!containsAwaitExpr(expr))
+			return rewriteExpr(expr, env);
+
+		return switch expr {
+			case Await(value, s):
+				var futExpr = hoistExpr(value, env);
+				emitAwaitValue(futExpr, s);
+
+			case AnnotatedExpression(metadata, inner, s):
+				AnnotatedExpression(metadata, hoistExpr(inner, env), s);
+
+			case Member(object, name, s):
+				Member(hoistExpr(object, env), name, s);
+
+			case Negate(value, s):
+				Negate(hoistExpr(value, env), s);
+
+			case Not(value, s):
+				Not(hoistExpr(value, env), s);
+
+			case TextOf(value, s):
+				TextOf(hoistExpr(value, env), s);
+
+			case Propagate(value, s):
+				Propagate(hoistExpr(value, env), s);
+
+			case Cast(value, target, s):
+				Cast(hoistExpr(value, env), target, s);
+
+			case CheckType(value, type, s):
+				CheckType(hoistExpr(value, env), type, s);
+
+			case IsType(value, type, s):
+				IsType(hoistExpr(value, env), type, s);
+
+			case ThrowExpression(value, s):
+				ThrowExpression(hoistExpr(value, env), s);
+
+			case Spread(value, s):
+				Spread(hoistExpr(value, env), s);
+
+			case NamedArgument(name, value, s):
+				NamedArgument(name, hoistExpr(value, env), s);
+
+			case Add(l, r, s): hoistBinary(l, r, s, env, (a, b) -> Add(a, b, s));
+			case Sub(l, r, s): hoistBinary(l, r, s, env, (a, b) -> Sub(a, b, s));
+			case Mul(l, r, s): hoistBinary(l, r, s, env, (a, b) -> Mul(a, b, s));
+			case Div(l, r, s): hoistBinary(l, r, s, env, (a, b) -> Div(a, b, s));
+			case Mod(l, r, s): hoistBinary(l, r, s, env, (a, b) -> Mod(a, b, s));
+			case BitAnd(l, r, s): hoistBinary(l, r, s, env, (a, b) -> BitAnd(a, b, s));
+			case BitXor(l, r, s): hoistBinary(l, r, s, env, (a, b) -> BitXor(a, b, s));
+			case BitOr(l, r, s): hoistBinary(l, r, s, env, (a, b) -> BitOr(a, b, s));
+			case ShiftLeft(l, r, s): hoistBinary(l, r, s, env, (a, b) -> ShiftLeft(a, b, s));
+			case ShiftRight(l, r, s): hoistBinary(l, r, s, env, (a, b) -> ShiftRight(a, b, s));
+			case UnsignedShiftRight(l, r, s): hoistBinary(l, r, s, env, (a, b) -> UnsignedShiftRight(a, b, s));
+			case Less(l, r, s): hoistBinary(l, r, s, env, (a, b) -> Less(a, b, s));
+			case LessEqual(l, r, s): hoistBinary(l, r, s, env, (a, b) -> LessEqual(a, b, s));
+			case Greater(l, r, s): hoistBinary(l, r, s, env, (a, b) -> Greater(a, b, s));
+			case GreaterEqual(l, r, s): hoistBinary(l, r, s, env, (a, b) -> GreaterEqual(a, b, s));
+			case Equal(l, r, s): hoistBinary(l, r, s, env, (a, b) -> Equal(a, b, s));
+			case NotEqual(l, r, s): hoistBinary(l, r, s, env, (a, b) -> NotEqual(a, b, s));
+			case Index(l, r, s): hoistBinary(l, r, s, env, (a, b) -> Index(a, b, s));
+			case Range(l, r, s): hoistBinary(l, r, s, env, (a, b) -> Range(a, b, s));
+
+			case And(l, r, s):
+				if (!containsAwaitExpr(r)) {
+					And(hoistExpr(l, env), rewriteExpr(r, env), s);
+				} else {
+					var resSlot = allocSlot("and", BoolType, s);
+					var lVal = hoistExpr(l, env);
+					emitStoreSlot(resSlot, lVal, s);
+					var rightState = newState();
+					var afterState = newState();
+					emit(If(readSlot(resSlot, s), [
+						TemporaryAssignment(stateLocal, IntegerLiteral(rightState, s), s),
+						Continue(s)
+					], [
+						TemporaryAssignment(stateLocal, IntegerLiteral(afterState, s), s),
+						Continue(s)
+					], s));
+					currentState = rightState;
+					var rVal = hoistExpr(r, env);
+					emitStoreSlot(resSlot, rVal, s);
+					emitJump(afterState, s);
+					currentState = afterState;
+					readSlot(resSlot, s);
+				}
+
+			case Or(l, r, s):
+				if (!containsAwaitExpr(r)) {
+					Or(hoistExpr(l, env), rewriteExpr(r, env), s);
+				} else {
+					var resSlot = allocSlot("or", BoolType, s);
+					var lVal = hoistExpr(l, env);
+					emitStoreSlot(resSlot, lVal, s);
+					var rightState = newState();
+					var afterState = newState();
+					emit(If(readSlot(resSlot, s), [
+						TemporaryAssignment(stateLocal, IntegerLiteral(afterState, s), s),
+						Continue(s)
+					], [
+						TemporaryAssignment(stateLocal, IntegerLiteral(rightState, s), s),
+						Continue(s)
+					], s));
+					currentState = rightState;
+					var rVal = hoistExpr(r, env);
+					emitStoreSlot(resSlot, rVal, s);
+					emitJump(afterState, s);
+					currentState = afterState;
+					readSlot(resSlot, s);
+				}
+
+			case Conditional(cond, whenTrue, whenFalse, s):
+				var condVal = hoistExpr(cond, env);
+				if (!containsAwaitExpr(whenTrue) && !containsAwaitExpr(whenFalse)) {
+					Conditional(condVal, rewriteExpr(whenTrue, env), rewriteExpr(whenFalse, env), s);
+				} else {
+					var resSlot = allocSlot("cond", null, s);
+					var trueState = newState();
+					var falseState = newState();
+					var afterState = newState();
+					emit(If(condVal, [
+						TemporaryAssignment(stateLocal, IntegerLiteral(trueState, s), s),
+						Continue(s)
+					], [
+						TemporaryAssignment(stateLocal, IntegerLiteral(falseState, s), s),
+						Continue(s)
+					], s));
+					currentState = trueState;
+					emitStoreSlot(resSlot, hoistExpr(whenTrue, env), s);
+					emitJump(afterState, s);
+					currentState = falseState;
+					emitStoreSlot(resSlot, hoistExpr(whenFalse, env), s);
+					emitJump(afterState, s);
+					currentState = afterState;
+					readSlot(resSlot, s);
+				}
+
+			case Call(name, arguments, s, reference):
+				var hoistedArgs = hoistExprList(arguments, env, s);
+				var slot = env.get(name);
+				if (slot != null)
+					ClosureCall(readSlot(slot, s), hoistedArgs, s);
+				else {
+					var dotted = resolveLiftedDotted(name, env, s);
+					if (dotted != null)
+						MethodCall(dotted.owner, dotted.tail, hoistedArgs, s);
+					else
+						Call(name, hoistedArgs, s, reference);
+				}
+
+			case ClosureCall(callee, arguments, s):
+				var calleeVal = hoistExpr(callee, env);
+				if (anyContainsAwait(arguments)) {
+					var calleeSlot = allocSlot("callee", null, s);
+					emitStoreSlot(calleeSlot, calleeVal, s);
+					calleeVal = readSlot(calleeSlot, s);
+				}
+				ClosureCall(calleeVal, hoistExprList(arguments, env, s), s);
+
+			case MethodCall(object, name, arguments, s):
+				var objVal = hoistExpr(object, env);
+				if (anyContainsAwait(arguments)) {
+					var objSlot = allocSlot("recv", null, s);
+					emitStoreSlot(objSlot, objVal, s);
+					objVal = readSlot(objSlot, s);
+				}
+				MethodCall(objVal, name, hoistExprList(arguments, env, s), s);
+
+			case GenericCall(innerCall, typeArguments, s):
+				GenericCall(hoistExpr(innerCall, env), typeArguments, s);
+
+			case New(typeName, arguments, s):
+				New(typeName, hoistExprList(arguments, env, s), s);
+
+			case NewGeneric(typeName, typeArguments, arguments, s):
+				NewGeneric(typeName, typeArguments, hoistExprList(arguments, env, s), s);
+
+			case NewArray(element, length, s):
+				NewArray(element, hoistExpr(length, env), s);
+
+			case ArrayLiteral(values, s):
+				ArrayLiteral(hoistExprList(values, env, s), s);
+
+			case ObjectLiteral(fields, s):
+				var values = hoistExprList([for (f in fields) f.value], env, s);
+				ObjectLiteral([
+					for (i in 0...fields.length)
+						{name: fields[i].name, value: values[i], span: fields[i].span}
+				], s);
+
+			case ObjectInitializer(target, fields, s):
+				var targetVal = hoistExpr(target, env);
+				var fieldValues = [for (f in fields) f.value];
+				if (anyContainsAwait(fieldValues)) {
+					var targetSlot = allocSlot("init", null, s);
+					emitStoreSlot(targetSlot, targetVal, s);
+					targetVal = readSlot(targetSlot, s);
+				}
+				var hoistedFields = hoistExprList(fieldValues, env, s);
+				ObjectInitializer(targetVal, [
+					for (i in 0...fields.length)
+						{name: fields[i].name, value: hoistedFields[i], span: fields[i].span}
+				], s);
+
+			case MapLiteral(entries, s):
+				var flat:Array<AstExpression> = [];
+				for (e in entries) {
+					flat.push(e.key);
+					flat.push(e.value);
+				}
+				var hoisted = hoistExprList(flat, env, s);
+				MapLiteral([
+					for (i in 0...entries.length)
+						{key: hoisted[i * 2], value: hoisted[i * 2 + 1], span: entries[i].span}
+				], s);
+
+			case BlockExpression(statements, result, _):
+				var blockEnv = copyEnv(env);
+				lowerStatements(statements, blockEnv, -1, -1);
+				hoistExpr(result, blockEnv);
+
+			default:
+				rewriteExpr(expr, env);
+		};
+	}
+
+	function hoistBinary(left:AstExpression, right:AstExpression, s:SourceSpan, env:Map<String, TemporaryLocal>,
+			combine:(AstExpression, AstExpression) -> AstExpression):AstExpression {
+		var lVal = hoistExpr(left, env);
+		if (containsAwaitExpr(right)) {
+			var lSlot = allocSlot("lhs", null, s);
+			emitStoreSlot(lSlot, lVal, s);
+			lVal = readSlot(lSlot, s);
+		}
+		var rVal = hoistExpr(right, env);
+		return combine(lVal, rVal);
+	}
+
+	function hoistExprList(exprs:Array<AstExpression>, env:Map<String, TemporaryLocal>,
+			s:SourceSpan):Array<AstExpression> {
+		var lastAwait = -1;
+		for (i in 0...exprs.length)
+			if (containsAwaitExpr(exprs[i]))
+				lastAwait = i;
+		var out:Array<AstExpression> = [];
+		for (i in 0...exprs.length) {
+			var v = hoistExpr(exprs[i], env);
+			if (i < lastAwait) {
+				var slot = allocSlot("arg", null, s);
+				emitStoreSlot(slot, v, s);
+				v = readSlot(slot, s);
+			}
+			out.push(v);
+		}
+		return out;
+	}
+
+	/** Rewrites a synchronous statement list (no `await`), replacing lifted locals, `return`, and loop jumps. */
+	function rewriteSyncStmts(statements:Array<AstStatement>, env:Map<String, TemporaryLocal>, breakState:Int,
+			continueState:Int):Array<AstStatement> {
+		var out:Array<AstStatement> = [];
+		for (stmt in statements)
+			rewriteSyncStmtInto(stmt, env, breakState, continueState, out);
+		return out;
+	}
+
+	function rewriteSyncStmtInto(stmt:AstStatement, env:Map<String, TemporaryLocal>, breakState:Int,
+			continueState:Int, out:Array<AstStatement>):Void {
+		switch stmt {
+			case AnnotatedStatement(metadata, inner, s):
+				var innerOut:Array<AstStatement> = [];
+				rewriteSyncStmtInto(inner, env, breakState, continueState, innerOut);
+				if (innerOut.length == 1)
+					out.push(AnnotatedStatement(metadata, innerOut[0], s));
+				else
+					for (st in innerOut)
+						out.push(AnnotatedStatement(metadata, st, s));
+
+			case UninitializedDeclaration(name, type, s, nameSpan):
+				env.remove(name);
+				out.push(UninitializedDeclaration(name, type, s, nameSpan));
+
+			case VarDeclaration(name, type, initializer, s, nameSpan):
+				var initExpr = rewriteExpr(initializer, env);
+				env.remove(name);
+				out.push(VarDeclaration(name, type, initExpr, s, nameSpan));
+
+			case ScopedDeclaration(name, type, initializer, s, nameSpan):
+				var initExpr = rewriteExpr(initializer, env);
+				env.remove(name);
+				out.push(ScopedDeclaration(name, type, initExpr, s, nameSpan));
+
+			case TemporaryDeclaration(local, type, initializer, s):
+				out.push(TemporaryDeclaration(local, type, rewriteExpr(initializer, env), s));
+
+			case TemporaryAssignment(local, expression, s):
+				out.push(TemporaryAssignment(local, rewriteExpr(expression, env), s));
+
+			case DeclaredAssignment(name, declaration, expression, s):
+				out.push(DeclaredAssignment(name, declaration, rewriteExpr(expression, env), s));
+
+			case Assignment(name, expression, s, compound, reference):
+				var valExpr = rewriteExpr(expression, env);
+				var slot = env.get(name);
+				if (slot != null) {
+					var tmp = temporaries.make('__async_tmp_${nextId++}');
+					out.push(TemporaryDeclaration(tmp, null, valExpr, s));
+					out.push(storeSlotStmt(slot, TemporaryVariable(tmp, s), s));
+				} else {
+					var dotted = resolveLiftedDotted(name, env, s);
+					if (dotted != null)
+						out.push(FieldAssignment(dotted.owner, dotted.tail, valExpr, s));
+					else
+						out.push(Assignment(name, valExpr, s, compound, reference));
+				}
+
+			case IndexAssignment(array, idx, expression, s):
+				out.push(IndexAssignment(rewriteExpr(array, env), rewriteExpr(idx, env),
+					rewriteExpr(expression, env), s));
+
+			case FieldAssignment(object, field, expression, s):
+				out.push(FieldAssignment(rewriteExpr(object, env), field, rewriteExpr(expression, env), s));
+
+			case Increment(name, delta, s, reference):
+				var slot = env.get(name);
+				if (slot != null) {
+					var cur = readSlot(slot, s);
+					var next = delta >= 0 ? Add(cur, IntegerLiteral(delta, s), s)
+						: Sub(cur, IntegerLiteral(-delta, s), s);
+					out.push(IndexAssignment(TemporaryVariable(slot, s), IntegerLiteral(0, s), next, s));
+				} else {
+					out.push(Increment(name, delta, s, reference));
+				}
+
+			case Return(expression, s):
+				emitCompleteValueStmts(rewriteExpr(expression, env), s, out);
+
+			case ReturnVoid(s):
+				out.push(TemporaryAssignment(runningLocal, BoolLiteral(false, s), s));
+				out.push(Expression(MethodCall(TemporaryVariable(promiseLocal, s), "complete", [], s), s));
+				out.push(ReturnVoid(s));
+
+			case Throw(expression, s):
+				out.push(Throw(rewriteExpr(expression, env), s));
+
+			case Defer(body, s):
+				out.push(Defer(rewriteSyncStmts(body, copyEnv(env), -1, -1), s));
+
+			case Try(tryBranch, catches, s):
+				out.push(Try(rewriteSyncStmts(tryBranch, copyEnv(env), breakState, continueState), [for (c in catches) {
+					var catchEnv = copyEnv(env);
+					catchEnv.remove(c.name);
+					{
+						name:c.name,
+							nameSpan:c.nameSpan,
+							type:c.type,
+							statements:rewriteSyncStmts(c.statements, catchEnv, breakState, continueState),
+							span:c.span
+					};
+				}], s));
+
+			case If(cond, thenBranch, elseBranch, s):
+				out.push(If(rewriteExpr(cond, env),
+					rewriteSyncStmts(thenBranch, copyEnv(env), breakState, continueState),
+					rewriteSyncStmts(elseBranch, copyEnv(env), breakState, continueState), s));
+
+			case While(cond, body, s):
+				out.push(While(rewriteExpr(cond, env), rewriteSyncStmts(body, copyEnv(env), -1, -1), s));
+
+			case DoWhile(body, cond, s):
+				out.push(DoWhile(rewriteSyncStmts(body, copyEnv(env), -1, -1), rewriteExpr(cond, env), s));
+
+			case ForIn(keyName, valueName, iterable, body, s, keySpan, valueSpan):
+				var loopEnv = copyEnv(env);
+				loopEnv.remove(keyName);
+				if (valueName != null)
+					loopEnv.remove(valueName);
+				out.push(ForIn(keyName, valueName, rewriteExpr(iterable, env),
+					rewriteSyncStmts(body, loopEnv, -1, -1), s, keySpan, valueSpan));
+
+			case Break(s):
+				if (breakState >= 0) {
+					out.push(TemporaryAssignment(stateLocal, IntegerLiteral(breakState, s), s));
+					out.push(Continue(s));
+				} else {
+					out.push(Break(s));
+				}
+
+			case Continue(s):
+				if (continueState >= 0) {
+					out.push(TemporaryAssignment(stateLocal, IntegerLiteral(continueState, s), s));
+					out.push(Continue(s));
+				} else {
+					out.push(Continue(s));
+				}
+
+			case Switch(expression, cases, defaultBranch, hasDefault, s):
+				out.push(Switch(rewriteExpr(expression, env), [
+					for (c in cases)
+						{
+							patterns: c.patterns,
+							guard: c.guard == null ? null : rewriteExpr(c.guard, env),
+							statements: rewriteSyncStmts(c.statements, copyEnv(env), breakState, continueState),
+							span: c.span
+						}
+				], rewriteSyncStmts(defaultBranch, copyEnv(env), breakState, continueState), hasDefault, s));
+
+			case Expression(expression, s):
+				out.push(Expression(rewriteExpr(expression, env), s));
+
+			case ErrorStatement(s):
+				out.push(ErrorStatement(s));
+		}
+	}
+
+	/** Rewrites references to lifted outer locals inside `expr` (without hoisting `await`). */
+	function rewriteExpr(expr:AstExpression, env:Map<String, TemporaryLocal>):AstExpression {
+		if (compiler.core.Maps.isEmpty(env))
+			return expr;
+		return switch expr {
+			case Variable(name, s, _):
+				var slot = env.get(name);
+				if (slot != null)
+					readSlot(slot, s);
+				else {
+					var dotted = resolveLiftedDotted(name, env, s);
+					dotted != null ? Member(dotted.owner, dotted.tail, s) : expr;
+				}
+
+			case AnnotatedExpression(metadata, inner, s):
+				AnnotatedExpression(metadata, rewriteExpr(inner, env), s);
+
+			case Member(object, name, s):
+				Member(rewriteExpr(object, env), name, s);
+
+			case Add(l, r, s): Add(rewriteExpr(l, env), rewriteExpr(r, env), s);
+			case Sub(l, r, s): Sub(rewriteExpr(l, env), rewriteExpr(r, env), s);
+			case Mul(l, r, s): Mul(rewriteExpr(l, env), rewriteExpr(r, env), s);
+			case Div(l, r, s): Div(rewriteExpr(l, env), rewriteExpr(r, env), s);
+			case Mod(l, r, s): Mod(rewriteExpr(l, env), rewriteExpr(r, env), s);
+			case BitAnd(l, r, s): BitAnd(rewriteExpr(l, env), rewriteExpr(r, env), s);
+			case BitXor(l, r, s): BitXor(rewriteExpr(l, env), rewriteExpr(r, env), s);
+			case BitOr(l, r, s): BitOr(rewriteExpr(l, env), rewriteExpr(r, env), s);
+			case ShiftLeft(l, r, s): ShiftLeft(rewriteExpr(l, env), rewriteExpr(r, env), s);
+			case ShiftRight(l, r, s): ShiftRight(rewriteExpr(l, env), rewriteExpr(r, env), s);
+			case UnsignedShiftRight(l, r, s): UnsignedShiftRight(rewriteExpr(l, env), rewriteExpr(r, env), s);
+			case Less(l, r, s): Less(rewriteExpr(l, env), rewriteExpr(r, env), s);
+			case LessEqual(l, r, s): LessEqual(rewriteExpr(l, env), rewriteExpr(r, env), s);
+			case Greater(l, r, s): Greater(rewriteExpr(l, env), rewriteExpr(r, env), s);
+			case GreaterEqual(l, r, s): GreaterEqual(rewriteExpr(l, env), rewriteExpr(r, env), s);
+			case Equal(l, r, s): Equal(rewriteExpr(l, env), rewriteExpr(r, env), s);
+			case NotEqual(l, r, s): NotEqual(rewriteExpr(l, env), rewriteExpr(r, env), s);
+			case And(l, r, s): And(rewriteExpr(l, env), rewriteExpr(r, env), s);
+			case Or(l, r, s): Or(rewriteExpr(l, env), rewriteExpr(r, env), s);
+			case Index(l, r, s): Index(rewriteExpr(l, env), rewriteExpr(r, env), s);
+			case Range(l, r, s): Range(rewriteExpr(l, env), rewriteExpr(r, env), s);
+
+			case Negate(v, s): Negate(rewriteExpr(v, env), s);
+			case Not(v, s): Not(rewriteExpr(v, env), s);
+			case TextOf(v, s): TextOf(rewriteExpr(v, env), s);
+			case Propagate(v, s): Propagate(rewriteExpr(v, env), s);
+			case Await(v, s): Await(rewriteExpr(v, env), s);
+			case ThrowExpression(v, s): ThrowExpression(rewriteExpr(v, env), s);
+			case Spread(v, s): Spread(rewriteExpr(v, env), s);
+			case NamedArgument(name, v, s): NamedArgument(name, rewriteExpr(v, env), s);
+			case Cast(v, target, s): Cast(rewriteExpr(v, env), target, s);
+			case CheckType(v, type, s): CheckType(rewriteExpr(v, env), type, s);
+			case IsType(v, type, s): IsType(rewriteExpr(v, env), type, s);
+			case PostfixIncrement(target, delta, s): PostfixIncrement(rewriteExpr(target, env), delta, s);
+
+			case Conditional(c, t, f, s):
+				Conditional(rewriteExpr(c, env), rewriteExpr(t, env), rewriteExpr(f, env), s);
+
+			case BlockExpression(stmts, result, s):
+				var blockEnv = copyEnv(env);
+				BlockExpression(rewriteSyncStmts(stmts, blockEnv, -1, -1), rewriteExpr(result, blockEnv), s);
+
+			case Call(name, arguments, s, reference):
+				var rewrittenArgs = [for (a in arguments) rewriteExpr(a, env)];
+				var slot = env.get(name);
+				if (slot != null)
+					ClosureCall(readSlot(slot, s), rewrittenArgs, s);
+				else {
+					var dotted = resolveLiftedDotted(name, env, s);
+					if (dotted != null)
+						MethodCall(dotted.owner, dotted.tail, rewrittenArgs, s);
+					else
+						Call(name, rewrittenArgs, s, reference);
+				}
+
+			case ClosureCall(callee, arguments, s):
+				ClosureCall(rewriteExpr(callee, env), [for (a in arguments) rewriteExpr(a, env)], s);
+
+			case MethodCall(object, name, arguments, s):
+				MethodCall(rewriteExpr(object, env), name, [for (a in arguments) rewriteExpr(a, env)], s);
+
+			case GenericCall(innerCall, typeArguments, s):
+				GenericCall(rewriteExpr(innerCall, env), typeArguments, s);
+
+			case New(typeName, arguments, s):
+				New(typeName, [for (a in arguments) rewriteExpr(a, env)], s);
+
+			case NewGeneric(typeName, typeArguments, arguments, s):
+				NewGeneric(typeName, typeArguments, [for (a in arguments) rewriteExpr(a, env)], s);
+
+			case NewArray(element, length, s):
+				NewArray(element, rewriteExpr(length, env), s);
+
+			case ArrayLiteral(values, s):
+				ArrayLiteral([for (v in values) rewriteExpr(v, env)], s);
+
+			case ObjectLiteral(fields, s):
+				ObjectLiteral([for (f in fields) {name: f.name, value: rewriteExpr(f.value, env), span: f.span}], s);
+
+			case ObjectInitializer(target, fields, s):
+				ObjectInitializer(rewriteExpr(target, env), [
+					for (f in fields) {name: f.name, value: rewriteExpr(f.value, env), span: f.span}
+				], s);
+
+			case MapLiteral(entries, s):
+				MapLiteral([
+					for (e in entries)
+						{key: rewriteExpr(e.key, env), value: rewriteExpr(e.value, env), span: e.span}
+				], s);
+
+			case SwitchExpression(subject, cases, defaultExpr, s):
+				SwitchExpression(rewriteExpr(subject, env), [
+					for (c in cases)
+						{
+							patterns: c.patterns,
+							guard: c.guard == null ? null : rewriteExpr(c.guard, env),
+							result: rewriteExpr(c.result, env),
+							span: c.span
+						}
+				], defaultExpr == null ? null : rewriteExpr(defaultExpr, env), s);
+
+			case ArrayComprehension(keyName, valueName, iterable, cond, value, flattened, s, keySpan, valueSpan):
+				var compEnv = copyEnv(env);
+				compEnv.remove(keyName);
+				if (valueName != null)
+					compEnv.remove(valueName);
+				ArrayComprehension(keyName, valueName, rewriteExpr(iterable, env),
+					cond == null ? null : rewriteExpr(cond, compEnv), rewriteExpr(value, compEnv), flattened,
+					s, keySpan, valueSpan);
+
+			case MapComprehension(keyName, valueName, iterable, cond, key, value, s, keySpan, valueSpan):
+				var compEnv = copyEnv(env);
+				compEnv.remove(keyName);
+				if (valueName != null)
+					compEnv.remove(valueName);
+				MapComprehension(keyName, valueName, rewriteExpr(iterable, env),
+					cond == null ? null : rewriteExpr(cond, compEnv), rewriteExpr(key, compEnv),
+					rewriteExpr(value, compEnv), s, keySpan, valueSpan);
+
+			case AssignmentValue(assignStmt, s):
+				var rewritten:Array<AstStatement> = [];
+				rewriteSyncStmtInto(assignStmt, env, -1, -1, rewritten);
+				rewritten.length == 1 ? AssignmentValue(rewritten[0], s) : expr;
+
+			case Lambda(arguments, statements, identity, s, isInline, isNamed, generic, isAsync):
+				// Do NOT rewrite Return/ReturnVoid/Break/Continue inside a nested lambda!
+				// Only rewrite free variable references to outer lifted locals, shadowing lambda params/locals.
+				var lamEnv = copyEnv(env);
+				for (arg in arguments)
+					lamEnv.remove(arg.name);
+				Lambda(arguments, rewriteNestedLambdaStmts(statements, lamEnv), identity, s, isInline, isNamed, generic,
+					isAsync);
+
+			default:
+				expr;
+		};
+	}
+
+	/** Rewrites only free outer lifted-local references inside a nested lambda (leaving returns/loops intact). */
+	function rewriteNestedLambdaStmts(statements:Array<AstStatement>,
+			env:Map<String, TemporaryLocal>):Array<AstStatement> {
+		if (compiler.core.Maps.isEmpty(env))
+			return statements;
+		var out:Array<AstStatement> = [];
+		for (stmt in statements)
+			switch stmt {
+				case AnnotatedStatement(metadata, inner, s):
+					var innerOut = rewriteNestedLambdaStmts([inner], env);
+					for (st in innerOut)
+						out.push(AnnotatedStatement(metadata, st, s));
+				case UninitializedDeclaration(name, type, s, nameSpan):
+					env.remove(name);
+					out.push(UninitializedDeclaration(name, type, s, nameSpan));
+				case VarDeclaration(name, type, initializer, s, nameSpan):
+					var initExpr = rewriteExpr(initializer, env);
+					env.remove(name);
+					out.push(VarDeclaration(name, type, initExpr, s, nameSpan));
+				case ScopedDeclaration(name, type, initializer, s, nameSpan):
+					var initExpr = rewriteExpr(initializer, env);
+					env.remove(name);
+					out.push(ScopedDeclaration(name, type, initExpr, s, nameSpan));
+				case TemporaryDeclaration(local, type, initializer, s):
+					out.push(TemporaryDeclaration(local, type, rewriteExpr(initializer, env), s));
+				case TemporaryAssignment(local, expression, s):
+					out.push(TemporaryAssignment(local, rewriteExpr(expression, env), s));
+				case DeclaredAssignment(name, declaration, expression, s):
+					out.push(DeclaredAssignment(name, declaration, rewriteExpr(expression, env), s));
+				case Assignment(name, expression, s, compound, reference):
+					var valExpr = rewriteExpr(expression, env);
+					var slot = env.get(name);
+					if (slot != null)
+						out.push(IndexAssignment(TemporaryVariable(slot, s), IntegerLiteral(0, s), valExpr, s));
+					else {
+						var dotted = resolveLiftedDotted(name, env, s);
+						if (dotted != null)
+							out.push(FieldAssignment(dotted.owner, dotted.tail, valExpr, s));
+						else
+							out.push(Assignment(name, valExpr, s, compound, reference));
+					}
+				case IndexAssignment(array, idx, expression, s):
+					out.push(IndexAssignment(rewriteExpr(array, env), rewriteExpr(idx, env),
+						rewriteExpr(expression, env), s));
+				case FieldAssignment(object, field, expression, s):
+					out.push(FieldAssignment(rewriteExpr(object, env), field, rewriteExpr(expression, env), s));
+				case Increment(name, delta, s, reference):
+					var slot = env.get(name);
+					if (slot != null) {
+						var cur = readSlot(slot, s);
+						var next = delta >= 0 ? Add(cur, IntegerLiteral(delta, s), s)
+							: Sub(cur, IntegerLiteral(-delta, s), s);
+						out.push(IndexAssignment(TemporaryVariable(slot, s), IntegerLiteral(0, s), next, s));
+					} else {
+						out.push(Increment(name, delta, s, reference));
+					}
+				case Return(expression, s):
+					out.push(Return(rewriteExpr(expression, env), s));
+				case ReturnVoid(s):
+					out.push(ReturnVoid(s));
+				case Throw(expression, s):
+					out.push(Throw(rewriteExpr(expression, env), s));
+				case Defer(body, s):
+					out.push(Defer(rewriteNestedLambdaStmts(body, copyEnv(env)), s));
+				case Try(tryBranch, catches, s):
+					out.push(Try(rewriteNestedLambdaStmts(tryBranch, copyEnv(env)), [for (c in catches) {
+						var cEnv = copyEnv(env);
+						cEnv.remove(c.name);
+						{
+							name:c.name,
+								nameSpan:c.nameSpan,
+								type:c.type,
+								statements:rewriteNestedLambdaStmts(c.statements, cEnv),
+								span:c.span
+						};
+					}], s));
+				case If(cond, t, f, s):
+					out.push(If(rewriteExpr(cond, env), rewriteNestedLambdaStmts(t, copyEnv(env)),
+						rewriteNestedLambdaStmts(f, copyEnv(env)), s));
+				case While(cond, body, s):
+					out.push(While(rewriteExpr(cond, env), rewriteNestedLambdaStmts(body, copyEnv(env)), s));
+				case DoWhile(body, cond, s):
+					out.push(DoWhile(rewriteNestedLambdaStmts(body, copyEnv(env)), rewriteExpr(cond, env), s));
+				case ForIn(k, v, iter, body, s, kSpan, vSpan):
+					var lEnv = copyEnv(env);
+					lEnv.remove(k);
+					if (v != null)
+						lEnv.remove(v);
+					out.push(ForIn(k, v, rewriteExpr(iter, env), rewriteNestedLambdaStmts(body, lEnv), s, kSpan,
+						vSpan));
+				case Switch(expr, cases, def, hasDef, s):
+					out.push(Switch(rewriteExpr(expr, env), [
+						for (c in cases)
+							{
+								patterns: c.patterns,
+								guard: c.guard == null ? null : rewriteExpr(c.guard, env),
+								statements: rewriteNestedLambdaStmts(c.statements, copyEnv(env)),
+								span: c.span
+							}
+					], rewriteNestedLambdaStmts(def, copyEnv(env)), hasDef, s));
+				case Expression(e, s):
+					out.push(Expression(rewriteExpr(e, env), s));
+				case Break(_) | Continue(_) | ErrorStatement(_):
+					out.push(stmt);
+			}
+		return out;
+	}
+
+	static function containsAwaitStmts(statements:Array<AstStatement>):Bool {
+		for (stmt in statements)
+			if (containsAwaitStmt(stmt))
+				return true;
+		return false;
+	}
+
+	static function containsAwaitStmt(stmt:AstStatement):Bool {
+		return switch stmt {
+			case AnnotatedStatement(_, inner, _): containsAwaitStmt(inner);
+			case VarDeclaration(_, _, e, _, _), ScopedDeclaration(_, _, e, _, _),
+				TemporaryDeclaration(_, _, e, _), TemporaryAssignment(_, e, _),
+				DeclaredAssignment(_, _, e, _), Assignment(_, e, _, _, _),
+				Return(e, _), Throw(e, _), Expression(e, _):
+				containsAwaitExpr(e);
+			case IndexAssignment(a, i, e, _):
+				containsAwaitExpr(a) || containsAwaitExpr(i) || containsAwaitExpr(e);
+			case FieldAssignment(o, _, e, _):
+				containsAwaitExpr(o) || containsAwaitExpr(e);
+			case If(c, t, f, _):
+				containsAwaitExpr(c) || containsAwaitStmts(t) || containsAwaitStmts(f);
+			case While(c, b, _), DoWhile(b, c, _):
+				containsAwaitExpr(c) || containsAwaitStmts(b);
+			case ForIn(_, _, iter, b, _, _, _):
+				containsAwaitExpr(iter) || containsAwaitStmts(b);
+			case Switch(e, cases, def, _, _):
+				if (containsAwaitExpr(e) || containsAwaitStmts(def))
+					return true;
+				for (c in cases)
+					if ((c.guard != null && containsAwaitExpr(c.guard)) || containsAwaitStmts(c.statements))
+						return true;
+				false;
+			case Try(t, catches, _):
+				if (containsAwaitStmts(t))
+					return true;
+				for (c in catches)
+					if (containsAwaitStmts(c.statements))
+						return true;
+				false;
+			case Defer(b, _):
+				containsAwaitStmts(b);
+			case UninitializedDeclaration(_, _, _, _) | ReturnVoid(_) | Break(_) | Continue(_) | Increment(_, _, _, _)
+				| ErrorStatement(_):
+				false;
+		};
+	}
+
+	static function anyContainsAwait(exprs:Array<AstExpression>):Bool {
+		for (e in exprs)
+			if (containsAwaitExpr(e))
+				return true;
+		return false;
+	}
+
+	static function containsAwaitExpr(expr:AstExpression):Bool {
+		return switch expr {
+			case Await(_, _): true;
+			// Never cross into nested lambdas: their own `await`s belong to them (or error if non-async).
+			case Lambda(_, _, _, _, _, _, _, _): false;
+			case AnnotatedExpression(_, e, _), Member(e, _, _), Negate(e, _), Not(e, _), TextOf(e, _),
+				Propagate(e, _), ThrowExpression(e, _), Spread(e, _), NamedArgument(_, e, _),
+				Cast(e, _, _), CheckType(e, _, _), IsType(e, _, _), PostfixIncrement(e, _, _),
+				GenericCall(e, _, _), NewArray(_, e, _):
+				containsAwaitExpr(e);
+			case Add(l, r, _), Sub(l, r, _), Mul(l, r, _), Div(l, r, _), Mod(l, r, _),
+				BitAnd(l, r, _), BitXor(l, r, _), BitOr(l, r, _), ShiftLeft(l, r, _),
+				ShiftRight(l, r, _), UnsignedShiftRight(l, r, _), Less(l, r, _), LessEqual(l, r, _),
+				Greater(l, r, _), GreaterEqual(l, r, _), Equal(l, r, _), NotEqual(l, r, _),
+				And(l, r, _), Or(l, r, _), Index(l, r, _), Range(l, r, _):
+				containsAwaitExpr(l) || containsAwaitExpr(r);
+			case Conditional(c, t, f, _):
+				containsAwaitExpr(c) || containsAwaitExpr(t) || containsAwaitExpr(f);
+			case BlockExpression(stmts, res, _):
+				containsAwaitStmts(stmts) || containsAwaitExpr(res);
+			case Call(_, args, _, _), New(_, args, _), NewGeneric(_, _, args, _), ArrayLiteral(args, _):
+				anyContainsAwait(args);
+			case ClosureCall(callee, args, _), MethodCall(callee, _, args, _):
+				containsAwaitExpr(callee) || anyContainsAwait(args);
+			case ObjectLiteral(fields, _):
+				for (f in fields)
+					if (containsAwaitExpr(f.value))
+						return true;
+				false;
+			case ObjectInitializer(target, fields, _):
+				if (containsAwaitExpr(target))
+					return true;
+				for (f in fields)
+					if (containsAwaitExpr(f.value))
+						return true;
+				false;
+			case MapLiteral(entries, _):
+				for (e in entries)
+					if (containsAwaitExpr(e.key) || containsAwaitExpr(e.value))
+						return true;
+				false;
+			case SwitchExpression(subj, cases, def, _):
+				if (containsAwaitExpr(subj) || (def != null && containsAwaitExpr(def)))
+					return true;
+				for (c in cases)
+					if ((c.guard != null && containsAwaitExpr(c.guard)) || containsAwaitExpr(c.result))
+						return true;
+				false;
+			case ArrayComprehension(_, _, iter, cond, val, _, _, _, _):
+				containsAwaitExpr(iter) || (cond != null && containsAwaitExpr(cond)) || containsAwaitExpr(val);
+			case MapComprehension(_, _, iter, cond, key, val, _, _, _):
+				containsAwaitExpr(iter) || (cond != null && containsAwaitExpr(cond)) || containsAwaitExpr(key)
+					|| containsAwaitExpr(val);
+			case AssignmentValue(stmt, _):
+				containsAwaitStmt(stmt);
+			default:
+				false;
+		};
+	}
+}

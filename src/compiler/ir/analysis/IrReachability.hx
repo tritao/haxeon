@@ -101,7 +101,9 @@ class IrReachability {
 				if (native.generatedFunctionDependencies != null)
 					for (dependency in native.generatedFunctionDependencies)
 						if (!dependenciesDone.exists(dependency)
-							&& walk.layoutMayHaveInstances(native.name, dependency)) {
+							&& walk.layoutMayHaveInstances(native.name, dependency)
+							&& (dependency != compiler.core.StdlibNames.FLOAT_TEXT_FORMAT
+							|| walk.mayFormatFloat(program))) {
 							dependenciesDone.set(dependency, true);
 							walk.visit(dependency);
 						}
@@ -385,6 +387,11 @@ class IrReachabilityWalk {
 
 	var reflectsMethods = false;
 
+	/** Whether any reached function can send a Float/Float32 value into Dynamic or enum payload formatting. */
+	var floatMayEscape = false;
+
+	final floatEscapeChecked = new compiler.core.Symbol.SymbolMap<Bool>();
+
 	/**
 	 * Classes that can have instances: those a reached function constructs (`NewObject`) or a reached native returns. Value classes,
 	 * anonymous records and interface boxes are created in other ways (copies, literals, boxing), so they always count.
@@ -460,8 +467,10 @@ class IrReachabilityWalk {
 		for (object in growth.classes)
 			if (IrConstructed.withoutConstruction(object.name, object))
 				construct(object.name, pending);
-		for (fn in growth.changed)
+		for (fn in growth.changed) {
+			floatEscapeChecked.remove(fn.symbol.symbolId());
 			followEdges(fn, pending);
+		}
 		for (fn in growth.joined)
 			if (fn.retention != Reachable)
 				pending.push(fn.symbol);
@@ -609,6 +618,104 @@ class IrReachabilityWalk {
 				return true;
 		return false;
 	}
+
+	/**
+	 * Whether any reached function can pass a `Float`/`Float32` value into `__std_string` / `Dynamic` formatting
+	 * (via boxing `ToDyn`, enum payloads `MakeEnum`, `Array<Float>`-to-`Array<Dynamic>` casts, reflection, or exported
+	 * `Dynamic` parameters). When false, `runtime.FloatText.format` and its 11.2 KiB power-of-ten table are dead.
+	 */
+	public function mayFormatFloat(program:IrProgram):Bool {
+		if (floatMayEscape)
+			return true;
+		if (uses("__reflect_field") || uses("__reflect_get_property") || uses("__reflect_call_method")
+			|| uses("__reflect_copy") || uses("__type_enum_parameters") || uses("__type_create_enum")
+			|| uses("__type_create_enum_index") || uses("__string_from_f64")) {
+			floatMayEscape = true;
+			return true;
+		}
+		var enumFloats:Null<Map<String, Bool>> = null;
+		var enumByName:Null<Map<String, compiler.ir.Ir.IrEnum>> = null;
+		function enumHasFloat(name:String):Bool {
+			var cache = enumFloats;
+			if (cache == null) {
+				cache = [];
+				enumFloats = cache;
+			}
+			var cached = cache.get(name);
+			if (cached != null)
+				return cached;
+			// Break cycles on recursive enum definitions before inspecting fields.
+			cache.set(name, false);
+			var table = enumByName;
+			if (table == null) {
+				table = [for (en in program.enums) en.name => en];
+				enumByName = table;
+			}
+			var en = table.get(name);
+			if (en == null)
+				return false;
+			for (c in en.cases)
+				for (param in c.params)
+					if (typeMayCarryFloat(param, enumHasFloat)) {
+						cache.set(name, true);
+						return true;
+					}
+			return false;
+		}
+		for (fn in program.functions) {
+			var id = fn.symbol.symbolId();
+			if (!reachable.exists(id) || floatEscapeChecked.exists(id))
+				continue;
+			floatEscapeChecked.set(id, true);
+			var body = fn.encodedBody();
+			for (row in body.rows())
+				switch body.opcode(row) {
+					case IrOpcode.ToDyn:
+						if (typeMayCarryFloat(body.valueType(body.operand(row, 0)), enumHasFloat)) {
+							floatMayEscape = true;
+							return true;
+						}
+					case IrOpcode.MakeEnum:
+						for (i in 0...body.operandCount(row))
+							if (typeMayCarryFloat(body.valueType(body.operand(row, i)), enumHasFloat)) {
+								floatMayEscape = true;
+								return true;
+							}
+					case IrOpcode.SafeCast:
+						var dst = body.valueType(body.output(row));
+						if (dst.match(Dyn | SharedRef | Array(Dyn))
+							&& typeMayCarryFloat(body.valueType(body.operand(row, 0)), enumHasFloat)) {
+							floatMayEscape = true;
+							return true;
+						}
+					default:
+				}
+		}
+		return false;
+	}
+
+	static function typeMayCarryFloat(type:IrType, enumHasFloat:String->Bool):Bool
+		return switch type {
+			case F64 | F32: true;
+			case Nullable(inner) | Array(inner) | Iterator(inner): typeMayCarryFloat(inner, enumHasFloat);
+			case Function(args, result):
+				if (typeMayCarryFloat(result, enumHasFloat)) true;
+				else {
+					var found = false;
+					for (arg in args)
+						if (typeMayCarryFloat(arg, enumHasFloat)) {
+							found = true;
+							break;
+						}
+					found;
+				}
+			case Enum(name): enumHasFloat(name.name());
+			case Structure(_):
+				// A structure's fields are formatted by its generated `toString`, which `followGenerated` visits
+				// and scans for `ToDyn(F64/F32)` directly.
+				false;
+			default: false;
+		};
 
 	function mention(type:IrType, pending:Array<IrSymbol>):Void
 		switch type {

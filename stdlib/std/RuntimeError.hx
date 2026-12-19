@@ -35,8 +35,11 @@ class RuntimeError extends Exception {
 		throws a `RuntimeError`. HashLink's runtime throws through it; the Wasm backends call `raise` from each check and
 		take nothing here.
 	**/
-	@:noCompletion @:keep public static function install():Void
+	@:noCompletion @:keep public static function install():Void {
+		#if !wasm
 		installNative(raise);
+		#end
+	}
 
 	static function defaultMessage(kind:RuntimeErrorKind):String
 		return switch kind {

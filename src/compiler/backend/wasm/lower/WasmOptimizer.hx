@@ -351,7 +351,8 @@ class WasmOptimizer {
 				| F64Min | F64Max | F32Eq | F32Lt | F32Le | F64Eq | F64Lt | F64Le | RefEq | ArrayNew(_)
 				| ArrayNewData(_, _) | ArrayGet(_) | ArrayGetSigned(_) | ArrayGetUnsigned(_):
 				effect(2, 1);
-			case MemoryCopy | MemoryFill | ArraySet(_): effect(3, 0);
+			case MemoryCopy | MemoryFill | MemoryInit(_) | ArraySet(_): effect(3, 0);
+			case DataDrop(_): effect(0, 0);
 			case ArrayFill(_): effect(4, 0);
 			case ArrayCopy(_, _): effect(5, 0);
 			case StructNew(typeIndex) if (structFieldCount != null):

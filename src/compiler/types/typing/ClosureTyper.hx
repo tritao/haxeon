@@ -59,7 +59,8 @@ class ClosureTyper {
 	function lambdaFacts(arguments:Array<AstArgument>,
 			resolved:Null<compiler.types.analysis.BodyResolution.LambdaFacts>,
 			built:() -> Array<AstStatement>, scope:Scope):compiler.types.analysis.BodyResolution.LambdaFacts
-		return resolved != null ? resolved : BodyResolution.of(arguments, built(), scope.visibleDeclarations()).bodyFacts();
+		return resolved != null ? resolved : BodyResolution.of(arguments, built(),
+			scope.visibleDeclarations()).bodyFacts();
 
 	/** Whether the last statement of a typed body is an expression of type Void, whose value an arrow returning it is nothing. */
 	static function endsInVoid(statements:Array<compiler.types.TypedAst.TypedStatement>):Bool
@@ -73,9 +74,9 @@ class ClosureTyper {
 			span:SourceSpan, scope:Scope,
 			expectedType:Null<CompilerType>, inferDynamicLambdaResult:Bool,
 			outerContext:TypingContext, ?generic:LocalGenericFunction,
-			?variantSubstitutions:Map<String, CompilerType>):TypedExprId {
+			?variantSubstitutions:Map<String, CompilerType>, isAsync:Bool = false):TypedExprId {
 		var parts = typeLambdaParts(arguments, body, start, count, identity, span, scope, expectedType,
-			inferDynamicLambdaResult, outerContext, generic, variantSubstitutions);
+			inferDynamicLambdaResult, outerContext, generic, variantSubstitutions, isAsync);
 		return bodyTyper.activeBuilder.emitLambda(parts.name, parts.environment, parts.captures, parts.type,
 			parts.span);
 	}
@@ -84,7 +85,7 @@ class ClosureTyper {
 			span:SourceSpan, scope:Scope,
 			expectedType:Null<CompilerType>, inferDynamicLambdaResult:Bool,
 			outerContext:TypingContext, ?generic:LocalGenericFunction,
-			?variantSubstitutions:Map<String, CompilerType>):{
+			?variantSubstitutions:Map<String, CompilerType>, isAsync:Bool = false):{
 				name:String,
 				environment:Null<String>,
 				captures:Array<TypedCapture>,
@@ -105,6 +106,52 @@ class ClosureTyper {
 				case TDynamic: true;
 				default: false;
 			}) && inferDynamicLambdaResult;
+		var asyncPromiseType:Null<CompilerType> = null;
+		var asyncResultArrayType:Null<CompilerType> = null;
+		if (isAsync) {
+			var decoded = body.decodeBlock(start, count);
+			var isVoid = false;
+			var isInferredValue = false;
+			var innerType:CompilerType = TVoid;
+			if (expectedFunction != null) {
+				var followedRes = compiler.types.Monomorphs.follow(expectedFunction.result);
+				switch followedRes {
+					case TDynamic | TMonomorph(_):
+						isVoid = !AsyncLowerer.hasValueReturn(decoded);
+						isInferredValue = !isVoid;
+						if (!isVoid) {
+							var created = session.monomorphs.create("async lambda return value", span);
+							innerType = created != null ? created : TDynamic;
+						}
+					case TInstance(compiler.types.Type.NominalKind.Class, decl, args)
+						if (decl.name == compiler.core.StdlibNames.ASYNC_FUTURE && args.length == 1):
+						innerType = args[0];
+						isVoid = compiler.types.Monomorphs.follow(innerType).match(TVoid);
+					default:
+						fail(DiagnosticCode.TYPE_CONSTRAINT,
+							'An `async` function must return `std.async.Future<T>`, got `${compiler.semantic.SemanticSignature.type(followedRes)}`',
+							span);
+				}
+			} else {
+				isVoid = !AsyncLowerer.hasValueReturn(decoded);
+				isInferredValue = !isVoid;
+				if (!isVoid) {
+					var created = session.monomorphs.create("async lambda return value", span);
+					innerType = created != null ? created : TDynamic;
+				}
+			}
+			asyncPromiseType = TInstance(compiler.types.Type.NominalKind.Class,
+				compiler.types.DeclarationIndex.DeclarationId.of(compiler.core.StdlibNames.ASYNC_PROMISE),
+				[innerType]);
+			if (isInferredValue)
+				asyncResultArrayType = TArray(innerType);
+			var lowered = AsyncLowerer.lower(decoded, span, isVoid, isInferredValue, outerContext.temporaries);
+			var encoded = AstBody.encode(lowered);
+			body = encoded;
+			start = encoded.rootStart;
+			count = encoded.rootCount;
+			span = SourceSpan.generatedIn(span.file, span.start, span.end, 'async:lambda:${span.start}');
+		}
 		if (expectedFunction != null)
 			arguments = VoidArguments.fill(arguments, expectedFunction.arguments,
 				({optional: false, name: "_", type: InferredType, span: span}:AstArgument));
@@ -328,6 +375,15 @@ class ClosureTyper {
 			elaboration = generic == null ? null : new GenericElaboration([generic.owner], generic.erased, bodyTyper);
 		// A lambda of a body typed for the editor is typed as far as it types too.
 		context.keepsPartial = outerContext.keepsPartial;
+		if (isAsync) {
+			context.inAsyncLowering = true;
+			context.asyncPromiseType = asyncPromiseType;
+			context.asyncResultArrayType = asyncResultArrayType;
+		} else if (outerContext.inAsyncLowering) {
+			var reason = span.generatedReason;
+			if (reason != null && StringTools.startsWith(reason, "async:step:"))
+				context.inAsyncLowering = true;
+		}
 		if (session.immediateLambda != span)
 			context.nullSafetyClosure = true;
 		session.immediateLambda = null;
@@ -355,10 +411,14 @@ class ClosureTyper {
 			outerContext.parameters, span.start,
 			session.mayHoldValue, session.mayBeKeyPath);
 		// Syntax the typer built has no place in the body's resolution.
-		if (lambdaStorage == null)
-			lambdaStorage = StorageRequirements.ofBody(BodyResolution.of(arguments, built()), arguments,
+		if (lambdaStorage == null) {
+			var builtResolution = BodyResolution.of(arguments, built(), scope.visibleDeclarations());
+			if (isAsync)
+				context.resolution = builtResolution;
+			lambdaStorage = StorageRequirements.ofBody(builtResolution, arguments,
 				session.mayHoldValue,
 				session.mayBeKeyPath);
+		}
 		for (binding in lambdaStorage.closureWrites.keys())
 			context.storage.addClosureWrite(binding);
 		for (capture in captures) {

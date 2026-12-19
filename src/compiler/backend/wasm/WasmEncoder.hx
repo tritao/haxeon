@@ -487,6 +487,15 @@ class WasmEncoder {
 					writeU32(output, 10);
 					writeU32(output, 0);
 					writeU32(output, 0);
+				case MemoryInit(dataIndex):
+					output.writeByte(0xfc);
+					writeU32(output, 8);
+					writeU32(output, dataIndex);
+					writeU32(output, 0);
+				case DataDrop(dataIndex):
+					output.writeByte(0xfc);
+					writeU32(output, 9);
+					writeU32(output, dataIndex);
 				case MemoryFill:
 					output.writeByte(0xfc);
 					writeU32(output, 11);

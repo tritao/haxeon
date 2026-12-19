@@ -7,6 +7,7 @@ import compiler.modules.ModuleRecordCodec.ModuleRecordReader;
 import compiler.modules.ModuleRecordCodec.ModuleRecordWriter;
 import compiler.query.QueryStore.QueryStoreReader;
 import compiler.query.QueryStore.QueryStoreWriter;
+import compiler.syntax.AstFunctions;
 import compiler.types.TypedAst.TypedAstTools;
 import compiler.types.TypeDescriptorContents.StoredTypeDescriptor;
 import compiler.types.TypedAst.NativeConvention;
@@ -108,6 +109,8 @@ class StoredModuleCodec {
 				|| lf.isDynamicMethod != rf.isDynamicMethod || lf.readAccess != rf.readAccess
 				|| lf.writeAccess != rf.writeAccess || lf.isStatic != rf.isStatic || lf.isInline != rf.isInline
 				|| TypedAstTools.hasInitializer(lf) != TypedAstTools.hasInitializer(rf)
+				|| compiler.types.typing.NullSafety.turnsOff(lf.metadata)
+				!= compiler.types.typing.NullSafety.turnsOff(rf.metadata)
 				|| lf.isFinal != rf.isFinal || !sameSpan(lf.span, rf.span))
 				return false;
 		}
@@ -242,7 +245,10 @@ class StoredModuleCodec {
 			output.flag(field.isStatic);
 			output.flag(field.isInline);
 			output.flag(field.isFinal);
-			writer.texts([for (meta in field.metadata) meta.name]);
+			writer.texts([
+				for (meta in field.metadata)
+					AstFunctions.isNullSafetyOff(meta) ? "nullSafety:Off" : meta.name
+			]);
 			output.flag(TypedAstTools.hasInitializer(field));
 			writer.span(field.span);
 			var fieldWarnings = field.warnings;
@@ -301,7 +307,18 @@ class StoredModuleCodec {
 				warnings = reader.diagnostics();
 			{
 				name:fieldName,
-					metadata:[for (metaName in metaNames) {name: metaName, arguments: [], span: at}],
+					metadata:[
+						for (metaName in metaNames)
+							metaName == "nullSafety:Off" ? {
+								name: "nullSafety",
+								arguments: AstFunctions.NULL_SAFETY_OFF_ARGUMENTS,
+								span: at
+							} : {
+								name: metaName,
+								arguments: [],
+								span: at
+							}
+					],
 					type:type,
 					initializer:null,
 					inlineValue:null,

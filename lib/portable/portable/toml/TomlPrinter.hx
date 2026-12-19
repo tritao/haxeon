@@ -64,7 +64,7 @@ class TomlPrinter {
 		else if ((value is Int) || (value is Float))
 			output.add(number(value));
 		else if (value is Array) {
-			var items:Array<Dynamic> = value;
+			var items:Array<Dynamic> = cast value;
 			output.add("[");
 			for (index in 0...items.length) {
 				if (items[index] == null)

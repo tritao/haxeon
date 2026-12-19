@@ -484,6 +484,8 @@ class DemandedBodies {
 		var result = fn.result;
 		if (result != null)
 			DependencyScanner.scanType(result, null, null, typeParameters, references.types);
+		if (fn.isAsync == true)
+			DependencyScanner.scanAsyncDependencies(dependencies);
 		DependencyScanner.scanBody(fn.body, dependencies, typeParameters);
 		var stored = StoredReferences.of(references);
 		dependencies.clear();
@@ -505,6 +507,8 @@ class DemandedBodies {
 		var result = fn.result;
 		if (result != null)
 			DependencyScanner.scanType(result, null, null, typeParameters, references.types);
+		if (fn.isAsync == true)
+			DependencyScanner.scanAsyncDependencies(dependencies);
 		DependencyScanner.scanBody(fn.body, dependencies, typeParameters);
 		if (retainScanned) {
 			var stored = StoredReferences.of(references);

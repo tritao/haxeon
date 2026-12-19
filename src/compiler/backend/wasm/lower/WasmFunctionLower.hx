@@ -138,6 +138,8 @@ class WasmFunctionLower {
 	final exactTypes:compiler.ir.analysis.IrExactTypeFacts;
 	final nullValues:Map<Int, Bool> = [];
 	final typeValues:Map<Int, IrType> = [];
+	final constArrays:Map<Int, {element:IrType, length:Int, bytes:haxe.io.Bytes}> = [];
+	final skippedConstArrayRows:Map<Int, Bool> = [];
 
 	function new(context:WasmFunctionLowerContext) {
 		this.context = context;
@@ -160,6 +162,146 @@ class WasmFunctionLower {
 					nullValues.set(ir.output(row), true);
 				else if (opcode == IrOpcode.TypeValue)
 					typeValues.set(ir.output(row), ir.typeOperand(row));
+				row = ir.nextRow(row);
+			}
+		}
+		if (!context.runtimeNeutral)
+			detectConstantPrimitiveArrays();
+	}
+
+	static function isConstDataElement(element:IrType):Bool
+		return switch element {
+			case I8 | U8 | I16 | U16 | I32 | U32 | Bool | I64 | U64 | F32 | F64: true;
+			default: false;
+		};
+
+	static function isPureConstOpcode(opcode:IrOpcode):Bool
+		return opcode == IrOpcode.ConstInt || opcode == IrOpcode.ConstBool || opcode == IrOpcode.ConstInt64
+			|| opcode == IrOpcode.ConstFloat;
+
+	function isConstForElement(element:IrType, valRow:Int):Bool
+		return switch element {
+			case I8 | U8 | I16 | U16 | I32 | U32: ir.opcode(valRow) == IrOpcode.ConstInt;
+			case Bool: ir.opcode(valRow) == IrOpcode.ConstBool || ir.opcode(valRow) == IrOpcode.ConstInt;
+			case I64 | U64: ir.opcode(valRow) == IrOpcode.ConstInt64 || ir.opcode(valRow) == IrOpcode.ConstInt;
+			case F32 | F64: ir.opcode(valRow) == IrOpcode.ConstFloat;
+			default: false;
+		};
+
+	function writeConstElement(bytes:haxe.io.Bytes, element:IrType, index:Int, valRow:Int):Void {
+		var stride = WasmLayout.arrayStride(element), off = index * stride;
+		switch element {
+			case I8 | U8:
+				bytes.set(off, ir.aux(valRow) & 0xFF);
+			case I16 | U16:
+				var v = ir.aux(valRow);
+				bytes.set(off, v & 0xFF);
+				bytes.set(off + 1, (v >> 8) & 0xFF);
+			case I32 | U32:
+				bytes.setInt32(off, ir.aux(valRow));
+			case Bool:
+				bytes.setInt32(off, ir.aux(valRow) != 0 ? 1 : 0);
+			case I64 | U64:
+				if (ir.opcode(valRow) == IrOpcode.ConstInt64) {
+					bytes.setInt32(off, ir.auxInt(valRow, 1));
+					bytes.setInt32(off + 4, ir.auxInt(valRow, 0));
+				} else {
+					var v = ir.aux(valRow);
+					bytes.setInt32(off, v);
+					bytes.setInt32(off + 4, v < 0 ? -1 : 0);
+				}
+			case F32:
+				bytes.setFloat(off, ir.float(valRow));
+			case F64:
+				bytes.setDouble(off, ir.float(valRow));
+			default:
+		}
+	}
+
+	/**
+	 * Detects fixed-length primitive array allocations (`__array_alloc_*`) immediately initialized by constant
+	 * `ArraySet` writes in the same block, packing their bytes for passive Wasm data initialization (`array.new_data`
+	 * on Wasm GC, `memory.init` on linear32).
+	 */
+	function detectConstantPrimitiveArrays():Void {
+		var foundAny = false;
+		for (block in 0...ir.blockCount()) {
+			var terminator = ir.terminatorRow(block), row = ir.firstRow(block);
+			while (row >= 0 && row != terminator) {
+				if (ir.opcode(row) == IrOpcode.Call
+					&& ir.operandCount(row) == 1
+					&& StringTools.startsWith(ir.symbol(row).name, "__array_alloc_")) {
+					var arrId = ir.output(row);
+					switch ir.valueType(arrId) {
+						case Array(elem) if (isConstDataElement(elem)):
+							var lenRow = ir.definingRow(ir.operand(row, 0));
+							if (lenRow >= 0 && ir.opcode(lenRow) == IrOpcode.ConstInt) {
+								var length = ir.aux(lenRow);
+								if (length >= 4) {
+									var writes:Array<{row:Int, index:Int, valRow:Int}> = [],
+										seen:Map<Int, Bool> = [],
+										distinct = 0,
+										scan = ir.nextRow(row);
+									while (scan >= 0 && scan != terminator) {
+										var op = ir.opcode(scan);
+										if (op == IrOpcode.ArraySet && ir.operand(scan, 0) == arrId) {
+											var idxRow = ir.definingRow(ir.operand(scan, 1)),
+												valRow = ir.definingRow(ir.operand(scan, 2));
+											if (idxRow < 0 || ir.opcode(idxRow) != IrOpcode.ConstInt || valRow < 0)
+												break;
+											var idx = ir.aux(idxRow);
+											if (idx < 0 || idx >= length || !isConstForElement(elem, valRow))
+												break;
+											if (!seen.exists(idx)) {
+												seen.set(idx, true);
+												distinct++;
+											}
+											writes.push({row: scan, index: idx, valRow: valRow});
+											scan = ir.nextRow(scan);
+										} else if (isPureConstOpcode(op)) {
+											scan = ir.nextRow(scan);
+										} else {
+											break;
+										}
+									}
+									if (distinct >= 4 && distinct * 2 >= length) {
+										var stride = WasmLayout.arrayStride(elem),
+											bytes = haxe.io.Bytes.alloc(length * stride);
+										for (w in writes) {
+											writeConstElement(bytes, elem, w.index, w.valRow);
+											skippedConstArrayRows.set(w.row, true);
+										}
+										constArrays.set(row, {element: elem, length: length, bytes: bytes});
+										foundAny = true;
+									}
+								}
+							}
+						default:
+					}
+				}
+				row = ir.nextRow(row);
+			}
+		}
+		if (!foundAny)
+			return;
+		// Skip pure constant definitions whose values were only consumed by the folded ArraySets/alloc length.
+		var used:Map<Int, Bool> = [];
+		for (block in 0...ir.blockCount()) {
+			var row = ir.firstRow(block);
+			while (row >= 0) {
+				if (!skippedConstArrayRows.exists(row) && !constArrays.exists(row))
+					for (i in 0...ir.operandCount(row))
+						used.set(ir.operand(row, i), true);
+				row = ir.nextRow(row);
+			}
+		}
+		for (i in 0...ir.bindingCount())
+			used.set(ir.bindingValue(i), true);
+		for (block in 0...ir.blockCount()) {
+			var terminator = ir.terminatorRow(block), row = ir.firstRow(block);
+			while (row >= 0 && row != terminator) {
+				if (isPureConstOpcode(ir.opcode(row)) && !used.exists(ir.output(row)))
+					skippedConstArrayRows.set(row, true);
 				row = ir.nextRow(row);
 			}
 		}
@@ -552,6 +694,43 @@ class WasmFunctionLower {
 							GlobalSet(requiredPendingExceptionValue())
 						]);
 					var start = covered.length;
+					if (skippedConstArrayRows.exists(row)) {
+						row = ir.nextRow(row);
+						index++;
+						continue;
+					}
+					var constArray = constArrays.get(row);
+					if (constArray != null) {
+						context.module.data.push({
+							offset: 0,
+							bytes: constArray.bytes,
+							passive: true,
+							censusCategory: "const arrays"
+						});
+						var dataIndex = context.module.data.length - 1,
+							destination = requiredLocal(state.values, ir.output(row));
+						switch context.representation.aggregates.arrayFromData(constArray.element, constArray.length,
+							dataIndex, destination) {
+							case Handled(instructions):
+								emit(covered, instructions);
+							case UseDefault:
+								var allocFn = state.functions.get(ir.symbol(row).symbolId());
+								if (allocFn == null)
+									throw new InternalError('Missing linear array allocator ${ir.symbol(row).name}');
+								emit(covered, [
+									I32Const(constArray.length),
+									Call(allocFn),
+									LocalTee(destination),
+									I32Load(WasmLayout.ARRAY_DATA_POINTER_OFFSET),
+									I32Const(0),
+									I32Const(constArray.bytes.length),
+									MemoryInit(dataIndex)
+								]);
+						}
+						row = ir.nextRow(row);
+						index++;
+						continue;
+					}
 					lowerInstruction(covered, block, row, state.values, state.functions, state.layout, state.allocator,
 						state.globals, state.closureTypes, nonNull.has(row));
 					if (neutral && containsCall(covered.slice(start)))

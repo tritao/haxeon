@@ -147,7 +147,8 @@ class CompilerDriver {
 			wasmHostStacks: request.options.wasmHostStacks,
 			checkReuse: request.options.checkReuse,
 			exports: request.exports,
-			standardLibrary: request.stdlib
+			standardLibrary: request.stdlib,
+			irCensus: request.options.irCensus
 		} : null;
 		var preparedAt = run.preparedAt;
 		var allocationAfterPrepare = AllocationMeter.sample();

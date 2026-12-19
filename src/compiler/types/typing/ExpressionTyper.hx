@@ -267,9 +267,10 @@ class ExpressionTyper {
 			case KObjectInitializer:
 				typeColumnarObjectInitializerId(body, id, scope, expectedType);
 			case KLambda:
+				var isAsyncLambda = AstBody.decodeOptBool(body.lambdaAt(id).isAsync) == true;
 				typedValueId(closureTyper.typeLambdaId(body.decodeLambdaArguments(id), body,
 					body.exprArg1At(id), body.exprAuxAt(id), body.strings[body.lambdaAt(id).identity], span, scope,
-					expectedType, inferDynamicLambdaResult, session.currentContext));
+					expectedType, inferDynamicLambdaResult, session.currentContext, null, null, isAsyncLambda));
 			case KSwitchExpression:
 				typedValueId(typeSwitchExpressionId(body, id, scope, expectedType));
 			case KAssignmentValue:
@@ -490,6 +491,11 @@ class ExpressionTyper {
 			expectedType:Null<CompilerType>):TypedExprId {
 		var b = bodyTyper.activeBuilder;
 		var startSrc = body.exprArg0At(id), countSrc = body.exprArg1At(id), span = body.exprSpanAt(id);
+		if (expectedType == null && countSrc == 0 && session.currentContext.asyncResultArrayType != null) {
+			var reason = span.generatedReason;
+			if (reason != null && StringTools.startsWith(reason, "async:resultSlot:"))
+				expectedType = session.currentContext.asyncResultArrayType;
+		}
 		var expectedMap = mapExpectation(expectedType);
 		if (countSrc == 0 && expectedMap != null) {
 			DeclaredConformance.requireMapRuntime(session, expectedMap.key, expectedMap.value, span);
@@ -668,6 +674,16 @@ class ExpressionTyper {
 		var typeName = body.strings[body.exprArg0At(id)];
 		var argStartSrc = body.exprArg1At(id), argCount = body.exprAuxAt(id);
 		var span = body.exprSpanAt(id);
+		if (expectedType == null && typeName == StdlibNames.ASYNC_PROMISE
+			&& session.currentContext.asyncPromiseType != null) {
+			var reason = span.generatedReason;
+			if (reason != null && StringTools.startsWith(reason, "async:"))
+				expectedType = switch session.currentContext.asyncPromiseType {
+					case TInstance(kind, decl, args) if (args.length == 1):
+						TInstance(kind, decl, [compiler.types.Monomorphs.follow(args[0])]);
+					case other: other;
+				};
+		}
 		var fast = tryFastNewId(typeName, body, argStartSrc, argCount,
 			!hasColumnarNamedOrSpreadArgs(body, argStartSrc, argCount), span, scope);
 		if (fast != TypedExprId.NONE)
@@ -1039,9 +1055,26 @@ class ExpressionTyper {
 		switch body.decodeExpression(id) {
 			case Propagate(value, span):
 				return typedValueId(propagateId(value, span, scope, expectedType));
-			case Await(_, span):
-				throw new CompileError(new Diagnostic(DiagnosticCode.RUNTIME_SUPPORT,
-					"await is not yet lowered (async/await Stage 2)", span));
+			case Await(value, span):
+				if (!session.currentContext.inAsyncLowering)
+					throw new CompileError(new Diagnostic(DiagnosticCode.DECLARATION_OR_MODIFIER,
+						"`await` can only be used inside an `async` function", span));
+				var futId = bodyTyper.typeExpressionId(value, scope);
+				var futType = compiler.types.Monomorphs.follow(bodyTyper.activeBuilder.exprTypeAt(futId));
+				switch futType {
+					case TInstance(NominalKind.Class, decl, args)
+						if (decl.name == StdlibNames.ASYNC_FUTURE && args.length == 1):
+						return typedValueId(futId);
+					case TMonomorph(cell):
+						var elem = session.monomorphs.create("awaited future value", span);
+						var expectedFuture = TInstance(NominalKind.Class, DeclarationId.of(StdlibNames.ASYNC_FUTURE),
+							[elem != null ? elem : TDynamic]);
+						cell.bound = expectedFuture;
+						return typedValueId(futId);
+					default:
+						throw new CompileError(new Diagnostic(DiagnosticCode.TYPE_CONSTRAINT,
+							'`await` expects `std.async.Future<T>`, got `${SemanticSignature.type(futType)}`', span));
+				}
 			case Capture(_, _, span):
 				throw new CompileError(new Diagnostic(DiagnosticCode.PATTERN_OR_DEFER,
 					"A capture `name = pattern` binds only where the pattern itself is matched", span));

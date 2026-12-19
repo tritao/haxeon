@@ -1119,6 +1119,9 @@ class WasmLinearRepresentation implements WasmValueRepresentation implements Was
 	public function arraySize(array:IrValue, destination:Int, arrayLocal:Int):WasmLoweringResult
 		return UseDefault;
 
+	public function arrayFromData(element:IrType, length:Int, dataIndex:Int, destination:Int):WasmLoweringResult
+		return UseDefault;
+
 	public function iteratorNew(array:IrValue, destination:Int, arrayLocal:Int):WasmLoweringResult
 		return UseDefault;
 

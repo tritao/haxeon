@@ -54,7 +54,8 @@ class WasmBackendMain {
 	static function main():Void {
 		var deadClosure = Frontend.compile("function deadSource(value:String):String return value; "
 			+ "function dead():Int { var erased:Dynamic = deadSource; var casted:Bool->Bool = cast erased; return 0; } "
-			+ "function main():Int return 42;");
+			+ "function main():Int return 42;",
+			"wasm32");
 		compiler.backend.wasm.linear.WasmLinearClosureAdapters.generate(deadClosure, new SymbolMap<Bool>(),
 			deadClosure.entryPoint, []);
 		for (fn in deadClosure.functions)
@@ -321,7 +322,7 @@ class WasmBackendMain {
 			debugNames: true
 		}).bytes);
 		var generatedNativeBuilder = new IrBuilder(),
-			generatedNativeArgument = generatedNativeBuilder.constInt(1);
+			generatedNativeArgument = generatedNativeBuilder.toDyn(generatedNativeBuilder.constFloat(1.5));
 		generatedNativeBuilder.call("__std_string", [generatedNativeArgument], Bytes);
 		generatedNativeBuilder.returnValue(generatedNativeBuilder.constInt(0));
 		var generatedNativeProgram = Frontend.compile("function main():Int return 42;");
@@ -340,6 +341,26 @@ class WasmBackendMain {
 		var generatedNativeReachable = IrReachability.withGeneratedRuntimeRoots(generatedNativeProgram, "main");
 		if (!generatedNativeReachable.exists(compiler.core.Symbol.SymbolTable.intern("runtime.FloatText.format")))
 			throw "Wasm reachability must retain runtime helpers called by generated native wrappers";
+		var intOnlyStringBuilder = new IrBuilder(),
+			intOnlyArg = intOnlyStringBuilder.toDyn(intOnlyStringBuilder.constInt(1));
+		intOnlyStringBuilder.call("__std_string", [intOnlyArg], Bytes);
+		intOnlyStringBuilder.returnValue(intOnlyStringBuilder.constInt(0));
+		var intOnlyProgram = Frontend.compile("function main():Int return 42;");
+		intOnlyProgram.functions = [
+			intOnlyStringBuilder.finish("main", I32, Ordinary),
+			floatTextFormat()
+		];
+		intOnlyProgram.natives.push({
+			name: "__std_string",
+			library: "haxeon_runtime",
+			symbol: "__std_string",
+			arguments: [Dyn],
+			result: Bytes,
+			generatedFunctionDependencies: ["runtime.FloatText.format"]
+		});
+		if (IrReachability.withGeneratedRuntimeRoots(intOnlyProgram,
+			"main").exists(compiler.core.Symbol.SymbolTable.intern("runtime.FloatText.format")))
+			throw "Wasm reachability must omit runtime.FloatText.format when no Float can reach __std_string";
 		var unusedRuntimeProgram = Frontend.compile("function main():Int return 42;");
 		unusedRuntimeProgram.functions.push(floatTextFormat());
 		if (IrReachability.withGeneratedRuntimeRoots(unusedRuntimeProgram,

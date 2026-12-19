@@ -27,6 +27,13 @@ class DependencyScanner {
 	static function scanTryDependencies(dependencies:ScannedDependencies):Void
 		dependencies.optional.set(StdlibNames.RUNTIME_ERROR, true);
 
+	/** What an `async` function or lambda depends on for state-machine lowering (ADR 0045). */
+	public static function scanAsyncDependencies(dependencies:ScannedDependencies):Void {
+		dependencies.required.set(StdlibNames.ASYNC_FUTURE, true);
+		dependencies.required.set(StdlibNames.ASYNC_PROMISE, true);
+		dependencies.required.set(StdlibNames.ASYNC_OUTCOME, true);
+	}
+
 	static function scanColumnarBlock(body:AstBody, start:Int, count:Int, dependencies:ScannedDependencies,
 			typeParameters:Null<Array<String>>):Void {
 		for (i in 0...count)
@@ -356,6 +363,8 @@ class DependencyScanner {
 				var lamTable = coldData == null ? null : coldData.lambdas;
 				if (lamTable != null) {
 					var lam = lamTable[body.exprArg0At(id)];
+					if (AstBody.decodeOptBool(lam.isAsync) == true)
+						scanAsyncDependencies(dependencies);
 					var generic = lam.generic;
 					if (generic != null) {
 						typeParameters = typeParameters == null
@@ -666,7 +675,9 @@ class DependencyScanner {
 					dependencies.companionOwners.set("Map", true);
 				scanAnnotation(key, dependencies, typeParameters);
 				scanAnnotation(value, dependencies, typeParameters);
-			case Lambda(arguments, statements, _, _, _, _, generic):
+			case Lambda(arguments, statements, _, _, _, _, generic, isAsync):
+				if (isAsync == true)
+					scanAsyncDependencies(dependencies);
 				if (generic != null) {
 					typeParameters = typeParameters == null
 						? generic.parameters : typeParameters.concat(generic.parameters);

@@ -1,9 +1,5 @@
 package runtime;
 
-#if wasm
-import runtime.FloatText;
-#end
-
 /*
  * Values as text, where the static type does not say how: string interpolation and `+` on a Float or a Dynamic value call
  * `ValueText.of` (`StringConversion`), and a map's `toString` formats its entries with `ValueText.ofEntries`.
@@ -13,15 +9,8 @@ import runtime.FloatText;
  * `value` as text: a string itself, `"null"` for null, a number as Haxe prints it, an object through its `toString` when
  * it has one.
  */
-function of(value:Dynamic):String {
-	#if wasm
-	if (value is Float)
-		return FloatText.format(cast value);
-	if (value is Array)
-		return ofArray(cast value);
-	#end
+function of(value:Dynamic):String
 	return __std_string(value);
-}
 
 /**
  * The UInt64 whose 64 bits are `value`, in decimal. One at or above 2^63, a negative Int64, prints as its tenth, an unsigned

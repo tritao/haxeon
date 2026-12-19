@@ -141,6 +141,11 @@ class StdlibNames {
 	/** Where a call was written, which the compiler fills in for an optional argument of the type. */
 	public static inline final SOURCE_LOCATION = "std.SourceLocation";
 
+	/** Stackless `async` / `await` runtime types (ADR 0045). */
+	public static inline final ASYNC_FUTURE = "std.async.Future";
+	public static inline final ASYNC_PROMISE = "std.async.Promise";
+	public static inline final ASYNC_OUTCOME = "std.async.Outcome";
+
 	/**
 	 * The prelude (ADR 0007, section 2): the declarations every module sees by their simple names without an import, below its
 	 * own declarations, its imports, its package's types and the root package's, so a program's own name shadows them.

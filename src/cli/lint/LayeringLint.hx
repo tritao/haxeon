@@ -160,7 +160,7 @@ class LayeringLint {
 
 	/** Gives each unit its layer and returns the `applicationOnly` units; throws on a policy that names a unit wrongly. */
 	function applyPolicy(policyPath:String):Array<LayeringUnit> {
-		var document:Dynamic = try Json.parse(File.getContent(policyPath)) catch (error:Dynamic)
+		var document:Dynamic = try Json.parse(File.getContent(policyPath)) catch (error:haxe.Exception)
 			throw new InternalError('Invalid layering policy $policyPath: $error'),
 			policy:Dynamic = Reflect.field(document, "layering");
 		if (policy == null)
@@ -413,7 +413,7 @@ class LayeringLint {
 	static function tokenize(path:String, file:SourceFile):Null<Array<Token>> {
 		try {
 			return new Lexer(file).tokenize();
-		} catch (_:Dynamic) {}
+		} catch (_:haxe.Exception) {}
 		var bytes = file.bytes.sub(0, file.bytes.length);
 		try {
 			for (offset in 0...bytes.length)
@@ -421,7 +421,7 @@ class LayeringLint {
 					for (index in offset...ConditionalCompilation.directiveEnd(file, offset))
 						bytes.set(index, " ".code);
 			return new Lexer(new SourceFile(path, bytes.toString())).tokenize();
-		} catch (_:Dynamic) {
+		} catch (_:haxe.Exception) {
 			return null;
 		}
 	}

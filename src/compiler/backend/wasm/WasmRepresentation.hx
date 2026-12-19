@@ -62,6 +62,9 @@ interface WasmAggregateRepresentation {
 	public function arraySet(array:IrValue, index:IrValue, value:IrValue, arrayLocal:Int, indexLocal:Int,
 			valueLocal:Int):WasmLoweringResult;
 	public function arraySize(array:IrValue, destination:Int, arrayLocal:Int):WasmLoweringResult;
+
+	/** Constructs a fresh mutable primitive array of `length` elements initialized from passive data segment `dataIndex`. */
+	public function arrayFromData(element:IrType, length:Int, dataIndex:Int, destination:Int):WasmLoweringResult;
 	public function iteratorNew(array:IrValue, destination:Int, arrayLocal:Int):WasmLoweringResult;
 	public function iteratorHasNext(iterator:IrValue, destination:Int, iteratorLocal:Int):WasmLoweringResult;
 	public function iteratorNext(iterator:IrValue, output:IrValue, destination:Int,
