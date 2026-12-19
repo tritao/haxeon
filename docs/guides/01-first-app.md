@@ -38,7 +38,6 @@ my_app/
 version = 1
 entry = "Main"
 sourceRoots = ["src"]
-nullSafety = "strict"
 
 [package]
 name = "my_app"
@@ -57,7 +56,8 @@ haxeon = "^0.3"
 ```
 
 - `entry` is the class whose `main` starts the program, and `sourceRoots` the directories that hold the code.
-- `nullSafety = "strict"` makes the compiler reject code that could use a `null` where a value is required.
+- Null safety is strict unless the manifest says otherwise (`nullSafety`): the compiler rejects code that could use a
+  `null` where a value is required.
 - The `[app]` section makes the project an app rather than a command-line program: its display name, its identifier
   (`--org` on `haxeon create` sets the part before the name), its version and the platforms it is built for.
 - The desktop and web runners use the SDK’s UI package. The same `UiApplication` receives a `UiHostContext` on both,
