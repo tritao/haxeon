@@ -58,7 +58,7 @@ class ReadOnlyPropertyMain {
 		for (operation in ['item.value = 1;', 'item.value += 1;', '++item.value;', 'item.value++;'])
 			Frontend.compile(classes + 'function main():Void { var item = new Item(); @:privateAccess ' + operation
 				+ ' }');
-		Frontend.compile('class Item { public var value = @:privateAccess 42; } '
+		Frontend.compile('class Item { public var value = @:privateAccess 42; public function new() {} } '
 			+ 'function inferred() return @:privateAccess 42; '
 			+ 'function main():Int return new Item().value + inferred() - 42;');
 		Frontend.compile('function consume(value:{values:Array<Int>}):Int return value.values.length; '
