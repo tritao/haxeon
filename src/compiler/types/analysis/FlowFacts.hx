@@ -79,6 +79,9 @@ class FlowFacts {
 	/** How many expression-place facts this branch refined: with none along its chain, no expression place resolves. */
 	var expressionRefinements = 0;
 
+	/** Whether this is a try's summary of invalidations (`trackInvalidations`), which keeps each one whatever it holds. */
+	var summarizes = false;
+
 	public function new(?parent:FlowFacts) {
 		this.parent = parent;
 		invalidationSink = parent == null ? null : parent.invalidationSink;
@@ -97,6 +100,7 @@ class FlowFacts {
 	/** Keep all invalidations, including those later hidden by a new refinement, for exceptional exits. */
 	public function trackInvalidations():FlowFacts {
 		var summary = new FlowFacts();
+		summary.summarizes = true;
 		summary.invalidationSink = invalidationSink;
 		invalidationSink = summary;
 		return summary;
@@ -206,6 +210,10 @@ class FlowFacts {
 
 	/** Whether an expression place may resolve here: false when no branch along the chain refined one, so callers skip naming it. */
 	public function mayResolveExpressions():Bool {
+		// A summary holds no fact of its own, but records every invalidation the branches it summarizes make: the facts it
+		// replays them into are the try's, which it does not see.
+		if (summarizes)
+			return true;
 		var current:Null<FlowFacts> = this;
 		while (current != null) {
 			if (current.expressionRefinements > 0)
