@@ -608,17 +608,22 @@ class TypeRepresentation {
 
 	/**
 	 * Asks again for `owner`, which a type resolved to at the same declarations (`ProgramTypeUses.register`), known by the
-	 * signatures `aliases` (`genericOwner`'s): what `genericOwner` asking for it then did, without deciding it again.
+	 * signatures `aliases` (`genericOwner`'s), whose symbols are `symbols`, as `ownerSymbol` is its name's: what `genericOwner` asking for it then did, without deciding it again.
 	 */
-	public function askAgain(owner:GenericOwnerRepresentation, aliases:Array<String>, from:Int, to:Int):Void {
+	public function askAgain(owner:GenericOwnerRepresentation, ownerSymbol:SymbolId, aliases:Array<String>,
+			symbols:Array<SymbolId>, from:Int, to:Int):Void {
 		for (index in from...to)
-			alias(aliases[index], owner.name, null);
-		request(owner);
+			aliasAs(symbols[index], aliases[index], owner.name, null);
+		requestAs(ownerSymbol, owner);
 	}
 
 	/** Names owner `name` by signature `key`, which `into` gets too when given. */
-	function alias(key:String, name:String, into:Null<Array<String>>):Void {
-		ownerAliases.set(SymbolTable.intern(key), name);
+	inline function alias(key:String, name:String, into:Null<Array<String>>):Void
+		aliasAs(SymbolTable.intern(key), key, name, into);
+
+	/** `alias`, for a signature whose symbol `symbol` the caller holds. */
+	function aliasAs(symbol:SymbolId, key:String, name:String, into:Null<Array<String>>):Void {
+		ownerAliases.set(symbol, name);
 		if (addedOwnerAliases != null)
 			addedOwnerAliases.push({key: key, name: name});
 		if (into != null)
@@ -626,8 +631,11 @@ class TypeRepresentation {
 	}
 
 	/** Queues `owner` and its shape, unless this session has an owner of its name already, which is queued again instead. */
-	function request(owner:GenericOwnerRepresentation):GenericOwnerRepresentation {
-		var ownerSym = SymbolTable.intern(owner.name);
+	inline function request(owner:GenericOwnerRepresentation):GenericOwnerRepresentation
+		return requestAs(SymbolTable.intern(owner.name), owner);
+
+	/** `request`, for an owner whose name's symbol `ownerSym` the caller holds. */
+	function requestAs(ownerSym:SymbolId, owner:GenericOwnerRepresentation):GenericOwnerRepresentation {
 		var existing = ownerRequests.get(ownerSym);
 		if (existing != null)
 			return requeue(existing);

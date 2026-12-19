@@ -1,6 +1,8 @@
 package compiler.types.typing;
 
 import compiler.core.InternalError;
+import compiler.core.Symbol.SymbolId;
+import compiler.core.Symbol.SymbolTable;
 import compiler.types.Monomorphs;
 import compiler.types.Type.AnonymousField;
 import compiler.types.Type.CompilerType;
@@ -512,6 +514,14 @@ private class ResolvedOwners {
 	/** Per request, where its signatures end in `aliases`. */
 	final aliasEnds:Array<Int> = [];
 
+	/**
+	 * The symbols of `aliases` and of each owner's name (none for a request without one): a kept declaration asks again in
+	 * every build, and naming a symbol by its text takes the symbol table's lock each time.
+	 */
+	final aliasSymbols:Array<SymbolId> = [];
+
+	final ownerSymbols:Array<SymbolId> = [];
+
 	public function new(version:Int)
 		this.version = version;
 
@@ -519,6 +529,9 @@ private class ResolvedOwners {
 	public function add(mapClass:Null<String>, owner:Null<GenericOwnerRepresentation>):Void {
 		classes.push(mapClass);
 		owners.push(owner);
+		ownerSymbols.push(owner == null ? SymbolId.NONE : SymbolTable.intern(owner.name));
+		for (index in aliasSymbols.length...aliases.length)
+			aliasSymbols.push(SymbolTable.intern(aliases[index]));
 		aliasEnds.push(aliases.length);
 	}
 
@@ -530,7 +543,7 @@ private class ResolvedOwners {
 			if (mapClass != null && origin != null)
 				session.runtimeDependencyTracker.record(origin, mapClass);
 			if (owner != null)
-				session.representation.askAgain(owner, aliases, from, to);
+				session.representation.askAgain(owner, ownerSymbols[index], aliases, aliasSymbols, from, to);
 			from = to;
 		}
 	}
