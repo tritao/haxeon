@@ -34,10 +34,16 @@ function main():Int {
 		concrete:WasmGcDynamicConcrete = cast(original, WasmGcDynamicConcrete),
 		adder:WasmGcDynamicAdder = cast(original, WasmGcDynamicAdder),
 		derived:Dynamic = new WasmGcDynamicOverride(),
-		overridden:WasmGcDynamicAdder = cast(derived, WasmGcDynamicAdder),
-		nullValue:Dynamic = null,
-		nullAdder:WasmGcDynamicAdder = cast(nullValue, WasmGcDynamicAdder);
+		overridden:WasmGcDynamicAdder = cast(derived, WasmGcDynamicAdder);
 	return number == sameNumber && number != otherNumber && recoveredNumber == 40 && recoveredFlag
 		&& recoveredFloat == 1.5 && !(nanValue == nanValue)
-		&& concrete != null && nullAdder == null && adder.add(41) == 42 && overridden.add(40) == 42 ? 42 : 0;
+		&& concrete != null && nullCastIsNull() && adder.add(41) == 42 && overridden.add(40) == 42 ? 42 : 0;
+}
+
+/** A checked cast passes null through to an interface. Off, since strict code rejects the null (ADR 0041). */
+@:nullSafety(Off)
+function nullCastIsNull():Bool {
+	var nullValue:Dynamic = null,
+		nullAdder:WasmGcDynamicAdder = cast(nullValue, WasmGcDynamicAdder);
+	return nullAdder == null;
 }
