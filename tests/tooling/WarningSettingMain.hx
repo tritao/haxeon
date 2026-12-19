@@ -59,16 +59,16 @@ class WarningSettingMain {
 		var root = temporaryDirectory("warning-inputs"),
 			app = Path.join([root, "app"]),
 			lib = Path.join([root, "lib"]);
-		// The root package is unscoped (its entry is outside it): a rule per top-level entry of its root.
+		// A package's rules cover the packages its files declare (CompilerInputs): a file that declares none is its own module.
 		write(app, "haxeon.toml",
 			'version = 1\nentry = "Main"\nsourceRoots = ["src"]\n\n[warnings]\nunused-local = "off"\n\n[package]\nname = "app"\n\n'
 			+ '[dependencies]\nlib = { path = "../lib" }\n');
-		for (file in ["src/Main.hx", "src/ui/Button.hx"])
-			write(app, file, "\n");
-		// A local dependency's own setting applies to its own package.
+		write(app, "src/Main.hx", "\n");
+		write(app, "src/ui/Button.hx", "package ui;\n");
+		// A local dependency's own setting applies to the package its files declare.
 		write(lib, "haxeon.toml",
 			'version = 1\nsourceRoots = ["src"]\n\n[package]\nname = "lib"\n\n[warnings]\nall = "error"\n');
-		write(lib, "src/Value.hx", "\n");
+		write(lib, "src/Value.hx", "package lib;\n");
 		var project = ProjectDiscovery.discover(Path.join([app, "haxeon.toml"])),
 			environment = new BuildEnvironment(project.root, Path.join([project.root, "build"])),
 			layout = new TargetLayout(environment),
@@ -134,14 +134,14 @@ class WarningSettingMain {
 			"throwing a String in strict code warns W1010: " + describe(thrown));
 		expect(compileWarnings(strict('    if (Sys.args().length > 99) throw new haxe.Exception("bad");')).length == 0,
 			"throwing an Exception does not warn");
-		expect(compileWarnings('class Main { public static function main():Int { if (Sys.args().length > 99) throw "bad"; return 0; } }')
+		expect(compileWarnings('@:nullSafety(Off) class Main { public static function main():Int { if (Sys.args().length > 99) throw "bad"; return 0; } }')
 			.length == 0, "code that is not strict does not warn");
 		var catchesDynamic =
 			strict('    try Sys.args() catch (e:Dynamic) trace(e);\n    try Sys.args() catch (_:Dynamic) {}'),
 			caught = compileWarnings(catchesDynamic);
 		expect(codes(caught) == "W1011 W1011" && caught[0].message.indexOf("Catching Dynamic") >= 0,
 			"a catch of Dynamic warns W1011, ignored binding or not: " + describe(caught));
-		expect(compileWarnings('class Main { public static function main():Int { try Sys.args() catch (e:Dynamic) trace(e); return 0; } }')
+		expect(compileWarnings('@:nullSafety(Off) class Main { public static function main():Int { try Sys.args() catch (e:Dynamic) trace(e); return 0; } }')
 			.length == 0, "a catch of Dynamic in code that is not strict does not warn");
 		// A bare catch is an Exception catch: it reads Exception's fields, and a String throw it catches warns only as a throw.
 		expect(codes(compileWarnings(strict('    var message:String = try throw new haxe.Exception("x") catch (e) e.message;\n'
