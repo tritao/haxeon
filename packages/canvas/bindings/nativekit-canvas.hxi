@@ -668,6 +668,21 @@ interface NativeKitCanvas @target("portable") @library("nativekit_canvas") @depe
 		out_layout: ptr<nkcanvas_resource> @out
 	) -> nkcanvas_result;
 	/**
+	 * Creates a text layout from shaping runs. The runs cover the text in order, each nonempty; an
+	 * empty text takes one run from 0 to 0, which gives its style. Neighbours of equal style shape as
+	 * one, and the paragraph style applies to every run. A layout of more than one distinct style
+	 * cannot be edited in place: nkcanvas_text_layout_edit fails on it. Null text is empty.
+	 */
+	extern fn nkcanvas_text_layout_create_runs(
+		fonts: nkcanvas_resource,
+		text: nullable<utf8>,
+		width: f32,
+		runs: ptr<const<nkcanvas_text_run>> @in_array("run_count"),
+		run_count: u32,
+		paragraph_style: ptr<const<nkcanvas_paragraph_style>>,
+		out_layout: ptr<nkcanvas_resource> @out
+	) -> nkcanvas_result;
+	/**
 	 * Creates a text layout using the shared semantic text and paragraph styles; null text is empty.
 	 */
 	extern fn nkcanvas_text_layout_create_styled(
@@ -827,7 +842,7 @@ interface NativeKitCanvas @target("portable") @library("nativekit_canvas") @depe
 	) -> nkcanvas_result;
 	/**
 	 * Re-shapes an existing layout with new UTF-8 text while retaining its handle and style; null text
-	 * is empty.
+	 * is empty. A layout made from runs keeps its first run's style for the new text.
 	 */
 	extern fn nkcanvas_text_layout_set_text(layout: nkcanvas_resource, text: nullable<utf8>) -> nkcanvas_result;
 	/**
@@ -838,6 +853,18 @@ interface NativeKitCanvas @target("portable") @library("nativekit_canvas") @depe
 		text: nullable<utf8>,
 		width: f32,
 		text_style: ptr<const<nkcanvas_text_style>>,
+		paragraph_style: ptr<const<nkcanvas_paragraph_style>>
+	) -> nkcanvas_result;
+	/**
+	 * Re-shapes an existing layout from shaping runs, as nkcanvas_text_layout_create_runs makes one,
+	 * retaining its native resource handle.
+	 */
+	extern fn nkcanvas_text_layout_update_runs(
+		layout: nkcanvas_resource,
+		text: nullable<utf8>,
+		width: f32,
+		runs: ptr<const<nkcanvas_text_run>> @in_array("run_count"),
+		run_count: u32,
 		paragraph_style: ptr<const<nkcanvas_paragraph_style>>
 	) -> nkcanvas_result;
 	/**
@@ -1628,6 +1655,15 @@ interface NativeKitCanvas @target("portable") @library("nativekit_canvas") @depe
 		y: f32;
 		width: f32;
 		height: f32;
+	}
+	/**
+	 * A half-open code point range of a text shaped with its own font, size, weight, slant and
+	 * spacing.
+	 */
+	struct nkcanvas_text_run {
+		start: i32;
+		end: i32;
+		style: nkcanvas_text_style;
 	}
 	/**
 	 * Text layout and glyph-atlas counters.
