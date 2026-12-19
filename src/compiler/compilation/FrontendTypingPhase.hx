@@ -961,8 +961,13 @@ class FrontendTypingPhase {
 					continue;
 				if (inProgram(modState, unitName, fn))
 					select(unitName, fn);
-				else
+				else {
 					invalidated.set(unitName, true);
+					// A shared helper this build's typing did not ask for is the program's while a kept unit uses it: that unit
+					// is typed again below and asks for it again, and without one the helper leaves.
+					if (ModuleFunctionEdges.shared(fn))
+						staleHelpers.set(SymbolTable.intern(unitName), true);
+				}
 			}
 		}
 		var facts = context.state.declarationFacts,

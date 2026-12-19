@@ -116,6 +116,7 @@ class SharedHelperOwnershipMain {
 			otherEntry(check, temp + "/shared-helper-ownership-other-entry.hl");
 			switchingEntries(check, temp + "/shared-helper-ownership-switching.hl");
 			withoutEntry(check);
+			staleHelperOfKeptUser(check);
 		}
 		Sys.println("PASS: a shared helper belongs to its subject, whichever code asks for it and in whichever order");
 	}
@@ -294,6 +295,24 @@ class SharedHelperOwnershipMain {
 				throw 'the restarted module differs from a fresh one: $where';
 			run(module, path, where);
 		}
+	}
+
+	/**
+	 * A class creator is asked for by the one function that calls the creating native, for every class at once. An edit that
+	 * leaves that function as it was and makes some creators' code stale (here, a function added to the entry module) types the
+	 * function again, which asks for them again: they stay in the program, as a fresh build has them.
+	 */
+	static function staleHelperOfKeptUser(check:Bool):Void {
+		var source = "class Plugin { public var name:String; public function new(name:String) this.name = name; }\n"
+			+ "function held():Class<Dynamic> return Plugin;\n"
+			+ "function main():Int { var made:Dynamic = Type.createInstance(held(), [\"p\"]); return made.name == \"p\" ? 42 : 1; }\n";
+		var files = ["Main.hx" => source], compiler = newCompiler(files, check);
+		compiler.compile("Main");
+		files.set("Main.hx", source + "function unused():Int return 1;\n");
+		compiler.update("Main.hx", Needed.present(files.get("Main.hx"), "Main.hx"));
+		var where = 'a function added beside a held class made by its creator (check: $check)';
+		if (bytes(compiler.compile("Main")).compare(bytes(newCompiler(files, false).compile("Main"))) != 0)
+			throw 'the warm module differs from a fresh one: $where';
 	}
 
 	/** That the last build joined no module outside it to its own for the shared helpers it holds (`ProgramUnitsMark.joined`). */
