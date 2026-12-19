@@ -68,6 +68,7 @@ class Script {
 	 * Runs `jobs` with up to `parallel` at a time and returns their exit statuses, in their order. Each one's output goes to
 	 * its `options.log`, or passes through, interleaved with the others', without one.
 	 */
+	@:noWarning("throw-non-exception")
 	public static function runAll(jobs:Array<ScriptJob>, parallel:Int):Array<Int> {
 		var statuses = [for (_ in jobs) -1], running:Array<{index:Int, program:RunningProgram}> = [], next = 0;
 		try {
@@ -214,7 +215,7 @@ private class RunningProgram {
 			case Err(error):
 				if (logFile != null)
 					logFile.close();
-				throw '$launch could not be started: ${error.describe()}';
+				throw new haxe.Exception('$launch could not be started: ${error.describe()}');
 		};
 	}
 
@@ -251,7 +252,7 @@ private class RunningProgram {
 				target.flush();
 				read;
 			case Err(TimedOut): -1;
-			case Err(error): throw 'reading a program\'s output failed: ${error.describe()}';
+			case Err(error): throw new haxe.Exception('reading a program\'s output failed: ${error.describe()}');
 		}
 	}
 
@@ -268,6 +269,7 @@ private class RunningProgram {
 	}
 
 	/** Copies the pipes until the program exits, closes it and returns its status. */
+	@:noWarning("throw-non-exception")
 	public function finish():Int {
 		try {
 			var status = -1;

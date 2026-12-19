@@ -1,4 +1,5 @@
 /** Haxe's DateTools: formatting and arithmetic on Date values. */
+@:noWarning("throw-non-exception")
 class DateTools {
 	static final dayNames = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"];
 	static final monthNames = [

@@ -13,6 +13,7 @@ private typedef ERegMatch = {
  * remembers its last match, which `matched` and the others read. With the `g` option, `replace`, `split` and `map` act on
  * every match, not the first. Positions count UTF-16 units, as `String.length` does.
  */
+@:noWarning("throw-non-exception")
 class EReg {
 	final regex:Regex;
 	final threads:SearchThreads;

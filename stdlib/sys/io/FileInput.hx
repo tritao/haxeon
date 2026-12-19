@@ -13,6 +13,7 @@ import std.io.Reader;
  * `readLine` cost a system call per buffer rather than per byte. A failed read throws `haxe.io.Error.Custom` holding
  * the `std.io.IoError`.
  */
+@:noWarning("throw-non-exception")
 class FileInput extends haxe.io.Input {
 	final source:Reader;
 

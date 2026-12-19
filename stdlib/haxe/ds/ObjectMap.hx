@@ -25,6 +25,7 @@ internal inline final FIRST_OBJECT_BUCKETS = 8;
  * `Float`, `Bool` or struct value is stored unboxed, on every target.
  */
 @:generic
+@:noWarning("throw-non-exception")
 class ObjectMap<K, V> implements IMap<K, V> {
 	var keySlots:Null<Array<K>>;
 	var valueSlots:Null<Array<V>>;

@@ -3,6 +3,7 @@ package haxe.crypto;
 import haxe.io.Bytes;
 
 /** Haxe's Base64, over `std.encoding.Base64`: a decode that fails throws, as Haxe's does. */
+@:noWarning("throw-non-exception")
 class Base64 {
 	/** The 64 characters of the standard alphabet, in the order of the values they stand for. */
 	public static inline var CHARS = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";

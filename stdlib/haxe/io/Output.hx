@@ -4,6 +4,7 @@ package haxe.io;
  * A stream of bytes to write, as in Haxe. A subclass writes one byte with `writeByte` and may write many at once by overriding
  * `writeBytes`; everything else is built on them.
  */
+@:noWarning("throw-non-exception")
 class Output {
 	/** Whether multi-byte numbers are written most significant byte first. */
 	public var bigEndian:Bool = false;

@@ -887,9 +887,19 @@ class WasmGcTypePlan {
 
 	function reserveGenericTypes():Void {
 		var wrapperTypeIndex = arrayElements.length == 0 ? -1 : reserveType();
+		var sharedIteratorTypeIndex = iteratorElements.length == 0 ? -1 : reserveType();
+		for (element in iteratorElements)
+			iteratorTypeIndices.set(canonicalTypeId(element), sharedIteratorTypeIndex);
+		var storageByKey:Map<String, Int> = [];
 		for (element in arrayElements) {
-			var key = canonicalTypeId(element);
-			arrayTypes.set(key, {storageTypeIndex: reserveType(), wrapperTypeIndex: wrapperTypeIndex});
+			var key = canonicalTypeId(element),
+				storageKey = arrayElementStorageKey(element, wrapperTypeIndex),
+				storageTypeIndex = storageByKey.get(storageKey);
+			if (storageTypeIndex == null) {
+				storageTypeIndex = reserveType();
+				storageByKey.set(storageKey, storageTypeIndex);
+			}
+			arrayTypes.set(key, {storageTypeIndex: storageTypeIndex, wrapperTypeIndex: wrapperTypeIndex});
 		}
 		var needsValueArrays = false;
 		for (native in program.natives) if (native.symbol == "__value_array_alloc") needsValueArrays = true;
@@ -901,8 +911,20 @@ class WasmGcTypePlan {
 			valueArrayReferenceLaneTypeIndex = reserveType();
 			valueArrayForwardLaneTypeIndex = reserveType();
 		}
-		for (element in iteratorElements)
-			iteratorTypeIndices.set(canonicalTypeId(element), reserveType());
+	}
+
+	function arrayElementStorageKey(element:IrType, wrapperTypeIndex:Int):String {
+		return switch element {
+			case I8, U8: "i8";
+			case I16, U16: "i16";
+			case Array(_): 'ref_null_type:$wrapperTypeIndex';
+			default:
+				var vt = valueType(compiler.ir.IrTypeTools.valueType(element));
+				switch vt {
+					case Ref(r): (r.nullable ? "ref_null_" : "ref_") + Std.string(r.heap);
+					default: Std.string(vt);
+				}
+		};
 	}
 
 	function reserveFunctionTypes():Void {
@@ -1026,9 +1048,13 @@ class WasmGcTypePlan {
 	}
 
 	function defineGenericTypes():Void {
+		var definedStorage:Map<Int, Bool> = [];
 		for (element in arrayElements) {
 			var plan = arrayPlan(element);
-			setType(plan.storageTypeIndex, true, [], Array({type: arrayElementStorage(element), mutable: true}));
+			if (!definedStorage.exists(plan.storageTypeIndex)) {
+				definedStorage.set(plan.storageTypeIndex, true);
+				setType(plan.storageTypeIndex, true, [], Array({type: arrayElementStorage(element), mutable: true}));
+			}
 		}
 		if (arrayElements.length != 0) {
 			var wrapper = arrayPlan(arrayElements[0]).wrapperTypeIndex,
@@ -1094,9 +1120,9 @@ class WasmGcTypePlan {
 				}));
 			}
 		}
-		for (element in iteratorElements) {
-			var arrayIndex = arrayType(element),
-				iteratorIndex = iteratorType(element);
+		if (iteratorElements.length != 0) {
+			var arrayIndex = arrayType(iteratorElements[0]),
+				iteratorIndex = iteratorType(iteratorElements[0]);
 			// Haxe arrays are nullable references, so iterators preserve that in their source field.
 			setType(iteratorIndex, true, [], Struct([
 				{type: Value(Ref({nullable: true, heap: Type(arrayIndex)})), mutable: true},

@@ -881,10 +881,18 @@ class WasmLinearDynamicArrays {
 	function dispatchEncoded(builder:WasmFunctionBuilder, operation:String, array:WasmLocalRef,
 			before:Array<WasmLocalRef>, value:WasmLocalRef,
 			elementType:WasmLocalRef, ?result:WasmValueType):Void {
+		var encodedLocals:Map<String, WasmLocalRef> = [];
+		function encodedLocal(valueType:WasmValueType):WasmLocalRef {
+			var key = Std.string(valueType), existing = encodedLocals.get(key);
+			if (existing != null)
+				return existing;
+			var created = builder.local('encoded_$key', valueType);
+			encodedLocals.set(key, created);
+			return created;
+		}
 		forStorage(builder, elementType, (builder, stored) -> {
 			var kind = encodedKind(stored),
-				encoded = builder.local('encoded_${IrArrayNatives.kindOf(stored)}',
-					WasmLinearArrays.elementValue(stored));
+				encoded = encodedLocal(WasmLinearArrays.elementValue(stored));
 			pushEncoded(builder, kind, stored.match(Dyn), array, value);
 			if (stored.match(F32))
 				builder.emit(F32DemoteF64);

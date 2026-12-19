@@ -3,6 +3,7 @@
 package haxe.io;
 
 /** An input reading a range of a `Bytes` in place, as in Haxe; reading past its end throws `haxe.io.Eof`. */
+@:noWarning("throw-non-exception")
 class BytesInput extends Input {
 	final b:Bytes;
 	final totlen:Int;

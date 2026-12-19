@@ -188,6 +188,7 @@ class RpcClient {
 			default: false;
 		}
 
+	@:noWarning("throw-non-exception")
 	function failed(error:RpcError):Void {
 		lastError = error;
 		if (!retryable(error)) {
@@ -226,6 +227,7 @@ class RpcClient {
 			transport.close();
 	}
 
+	@:noWarning("throw-non-exception")
 	function start():Void {
 		if (generation == 0x7fffffff) {
 			failed(GenerationExhausted);

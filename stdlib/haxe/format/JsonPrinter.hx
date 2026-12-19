@@ -27,6 +27,7 @@ internal function jsonArrayGet(value:Dynamic, index:Int):Dynamic
 #end
 
 /** The JSON writer `haxe.Json.stringify` uses. */
+@:noWarning("throw-non-exception")
 class JsonPrinter {
 	/** `value` as JSON text, as `haxe.Json.stringify` writes it. Throws for a value that contains itself. */
 	public static function print(value:Dynamic, ?replacer:(key:Dynamic, value:Dynamic) -> Dynamic,

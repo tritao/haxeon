@@ -282,7 +282,223 @@ class WasmOptimizer {
 					module.tableElements[i] = oldToNew[target];
 			}
 		}
+		totalRemoved += foldParameterizedFunctions(module);
 		return totalRemoved;
+	}
+
+	static inline final MAX_PARAM_ICF_CONSTS = 4;
+
+	/**
+	 * Outlines defined functions that share the exact same Wasm signature, locals, and instruction skeleton
+	 * except for up to `MAX_PARAM_ICF_CONSTS` distinct `i32.const` columns into one shared helper with
+	 * appended `i32` parameters. Each original function stays at its existing index as a tiny forwarding stub,
+	 * preserving function indices, table slots, exports, and patch metadata.
+	 */
+	public static function foldParameterizedFunctions(module:WasmModule):Int {
+		var importCount = module.imports.length;
+		var count = module.functions.length;
+		if (count < 2)
+			return 0;
+		var typeIndices:Array<Int> = [for (i in 0...count) module.typeIndex(module.functions[i].type)];
+		var skeletons:Array<Null<haxe.io.Bytes>> = [for (_ in 0...count) null];
+		var constPositions:Array<Null<Array<Int>>> = [for (_ in 0...count) null];
+		var constValues:Array<Null<Array<Int>>> = [for (_ in 0...count) null];
+		var buckets:Map<Int, Array<Int>> = [];
+		for (i in 0...count) {
+			var fn = module.functions[i];
+			if (fn.encodedBody != null || fn.body.length < 16)
+				continue;
+			var body = fn.body;
+			var positions:Array<Int> = [];
+			var values:Array<Int> = [];
+			var masked:Array<WasmInstruction> = [for (p in 0...body.length)
+				switch body[p] {
+					case I32Const(v):
+						positions.push(p);
+						values.push(v);
+						I32Const(0);
+					default:
+						body[p];
+				}];
+			if (positions.length == 0)
+				continue;
+			var skeleton = WasmEncoder.encodeFunctionBody(new WasmFunction(fn.name, fn.type, fn.locals, masked));
+			skeletons[i] = skeleton;
+			constPositions[i] = positions;
+			constValues[i] = values;
+			var hash = bodyHash(typeIndices[i], skeleton);
+			var bucket = buckets.get(hash);
+			if (bucket == null)
+				buckets.set(hash, [i]);
+			else
+				bucket.push(i);
+		}
+		var outlined = 0;
+		var helperSerial = 0;
+		for (bucket in buckets) {
+			if (bucket.length < 2)
+				continue;
+			// Split hash collisions into exact skeleton equivalence classes.
+			var classes:Array<Array<Int>> = [];
+			for (idx in bucket) {
+				var skel = skeletons[idx];
+				var pos = constPositions[idx];
+				var fn = module.functions[idx];
+				if (skel == null || pos == null)
+					continue;
+				var placed = false;
+				for (cls in classes) {
+					var rep = cls[0];
+					var repSkel = skeletons[rep];
+					var repPos = constPositions[rep];
+					if (typeIndices[rep] == typeIndices[idx]
+						&& module.functions[rep].body.length == fn.body.length
+						&& repPos != null && repPos.length == pos.length
+						&& repSkel != null && repSkel.length == skel.length && repSkel.compare(skel) == 0) {
+						var samePos = true;
+						for (k in 0...pos.length)
+							if (repPos[k] != pos[k]) {
+								samePos = false;
+								break;
+							}
+						if (samePos) {
+							cls.push(idx);
+							placed = true;
+							break;
+						}
+					}
+				}
+				if (!placed)
+					classes.push([idx]);
+			}
+			for (cls in classes) {
+				if (cls.length < 2)
+					continue;
+				var used:Array<Bool> = [for (_ in 0...cls.length) false];
+				for (seedIndex in 0...cls.length) {
+					if (used[seedIndex])
+						continue;
+					var group:Array<Int> = [cls[seedIndex]];
+					used[seedIndex] = true;
+					var columns = computeVaryingColumns(group, constValues);
+					for (candIndex in (seedIndex + 1)...cls.length) {
+						if (used[candIndex])
+							continue;
+						group.push(cls[candIndex]);
+						var nextColumns = computeVaryingColumns(group, constValues);
+						if (nextColumns.length <= MAX_PARAM_ICF_CONSTS) {
+							columns = nextColumns;
+							used[candIndex] = true;
+						} else {
+							group.pop();
+						}
+					}
+					if (group.length < 2 || columns.length == 0 || columns.length > MAX_PARAM_ICF_CONSTS)
+						continue;
+					var repIdx = group[0];
+					var repFn = module.functions[repIdx];
+					var repPos = constPositions[repIdx];
+					if (repPos == null)
+						continue;
+					var baseParamCount = repFn.type.parameters.length;
+					var paramCount = columns.length;
+					var posToCol:Map<Int, Int> = [];
+					for (col in 0...paramCount)
+						for (constSlot in columns[col])
+							posToCol.set(repPos[constSlot], col);
+					var sharedParams = repFn.type.parameters.copy();
+					for (_ in 0...paramCount)
+						sharedParams.push(I32);
+					var sharedType:WasmFunctionType = {parameters: sharedParams, results: repFn.type.results};
+					var sharedBody:Array<WasmInstruction> = [for (p in 0...repFn.body.length) {
+						var col = posToCol.get(p);
+						if (col != null)
+							LocalGet(baseParamCount + col);
+						else
+							switch repFn.body[p] {
+								case LocalGet(l): LocalGet(l >= baseParamCount ? l + paramCount : l);
+								case LocalSet(l): LocalSet(l >= baseParamCount ? l + paramCount : l);
+								case LocalTee(l): LocalTee(l >= baseParamCount ? l + paramCount : l);
+								default: repFn.body[p];
+							}
+					}];
+					var sharedIndex = importCount + module.functions.length;
+					var sharedFn = new WasmFunction("$icf:" + helperSerial, sharedType, repFn.locals.copy(),
+						sharedBody);
+					var oldBytes = 0;
+					var stubs:Array<WasmFunction> = [];
+					var stubBytes = 0;
+					for (memberIdx in group) {
+						var memberFn = module.functions[memberIdx];
+						var memberVals = constValues[memberIdx];
+						if (memberVals == null)
+							continue;
+						oldBytes += WasmEncoder.encodeFunctionBody(memberFn).length;
+						var stubBody:Array<WasmInstruction> = [for (p in 0...baseParamCount) LocalGet(p)];
+						for (col in 0...paramCount)
+							stubBody.push(I32Const(memberVals[columns[col][0]]));
+						stubBody.push(Call(sharedIndex));
+						var stubFn = new WasmFunction(memberFn.name, memberFn.type, [], stubBody);
+						stubBytes += WasmEncoder.encodeFunctionBody(stubFn).length;
+						stubs.push(stubFn);
+					}
+					var newBytes = WasmEncoder.encodeFunctionBody(sharedFn).length + stubBytes + 16;
+					if (newBytes >= oldBytes)
+						continue;
+					helperSerial++;
+					module.functions.push(sharedFn);
+					for (k in 0...group.length)
+						module.functions[group[k]] = stubs[k];
+					outlined += group.length - 1;
+				}
+			}
+		}
+		return outlined;
+	}
+
+	/**
+	 * Groups `i32.const` slots whose values vary across `group` into deduplicated parameter columns
+	 * (two slots that carry the same constant value in every group member share one parameter).
+	 */
+	static function computeVaryingColumns(group:Array<Int>,
+			constValues:Array<Null<Array<Int>>>):Array<Array<Int>> {
+		var firstVals = constValues[group[0]];
+		if (firstVals == null)
+			return [];
+		var columns:Array<Array<Int>> = [];
+		for (slot in 0...firstVals.length) {
+			var v0 = firstVals[slot];
+			var varies = false;
+			for (m in 1...group.length) {
+				var mv = constValues[group[m]];
+				if (mv != null && mv[slot] != v0) {
+					varies = true;
+					break;
+				}
+			}
+			if (!varies)
+				continue;
+			var matched = false;
+			for (col in columns) {
+				var repSlot = col[0];
+				var same = true;
+				for (m in 0...group.length) {
+					var mv = constValues[group[m]];
+					if (mv == null || mv[slot] != mv[repSlot]) {
+						same = false;
+						break;
+					}
+				}
+				if (same) {
+					col.push(slot);
+					matched = true;
+					break;
+				}
+			}
+			if (!matched)
+				columns.push([slot]);
+		}
+		return columns;
 	}
 
 	static function bodyHash(typeIndex:Int, bytes:haxe.io.Bytes):Int {

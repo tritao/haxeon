@@ -10,6 +10,7 @@ internal function jsonDynamicObject():Dynamic
 #end
 
 /** The JSON reader `haxe.Json.parse` uses. */
+@:noWarning("throw-non-exception")
 class JsonParser {
 	/**
 	 * The value the JSON `text` holds: objects as anonymous objects, arrays as `Array<Dynamic>`. Throws when `text` is

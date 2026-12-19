@@ -4,6 +4,7 @@ package haxe.io;
  * A stream of bytes to read, as in Haxe. A subclass reads one byte with `readByte`, which throws `haxe.io.Eof` at the end,
  * and may read many at once by overriding `readBytes`; everything else is built on them.
  */
+@:noWarning("throw-non-exception")
 class Input {
 	/** Whether multi-byte numbers are read most significant byte first. */
 	public var bigEndian:Bool = false;

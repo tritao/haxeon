@@ -30,6 +30,7 @@ import std.fs.FileObservation;
  * creating, deleting and moving them, throwing where an operation fails. It runs on `std.fs`, which answers the same
  * operations with a `Result` instead; on Wasm the files are the session's in-memory filesystem.
  */
+@:noWarning("throw-non-exception")
 class FileSystem {
 	/** Whether a file or directory exists at `path`. While `std.build.InputFiles` records, the answer is noted. */
 	public static function exists(path:String):Bool {

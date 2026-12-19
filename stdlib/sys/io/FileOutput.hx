@@ -11,6 +11,7 @@ import std.io.Writer;
  * holds nothing back: each write reaches it, so a file left unclosed loses nothing, and many single bytes are better
  * gathered in a `haxe.io.BytesBuffer` first. A failed write throws `haxe.io.Error.Custom` holding the `std.io.IoError`.
  */
+@:noWarning("throw-non-exception")
 class FileOutput extends haxe.io.Output {
 	final sink:Writer;
 

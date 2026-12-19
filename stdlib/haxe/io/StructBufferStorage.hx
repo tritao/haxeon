@@ -15,7 +15,7 @@ class StructBufferStorage {
 	 */
 	public function new(length:Int, stride:Int, structSizeOffset:Int) {
 		if (stride <= 0 || length < 0 || length > 268435456 / stride)
-			throw "HXI packed buffer exceeds the 256 MiB safety limit";
+			throw new Exception("HXI packed buffer exceeds the 256 MiB safety limit");
 		this.length = length;
 		this.stride = stride;
 		bytes = Bytes.alloc(length * stride);
@@ -25,7 +25,7 @@ class StructBufferStorage {
 
 	/** Where the struct `index` starts in `bytes`. Throws when `index` is outside the buffer. */
 	public function offset(index:Int):Int {
-		if (index < 0 || index >= length) throw "HXI packed buffer index out of bounds";
+		if (index < 0 || index >= length) throw new Exception("HXI packed buffer index out of bounds");
 		return index * stride;
 	}
 }

@@ -11,6 +11,7 @@ import std.net.NetNatives.SocketHandle;
 import std.net.SocketAddress;
 
 /** Throws for a read or a write that failed: one that would block or timed out is `Blocked`, as Haxe's is; any other is the end. */
+@:noWarning("throw-non-exception")
 internal function failed(error:IoError):Void
 	switch error {
 		case TimedOut:
@@ -20,6 +21,7 @@ internal function failed(error:IoError):Void
 	}
 
 /** What a socket receives. A closed connection is the end of the input. */
+@:noWarning("throw-non-exception")
 private class SocketInput extends haxe.io.Input {
 	final socket:Socket;
 	final single = Bytes.alloc(1);
@@ -51,6 +53,7 @@ private class SocketInput extends haxe.io.Input {
 }
 
 /** What a socket sends. */
+@:noWarning("throw-non-exception")
 private class SocketOutput extends haxe.io.Output {
 	final socket:Socket;
 	final single = Bytes.alloc(1);
@@ -78,6 +81,7 @@ private class SocketOutput extends haxe.io.Output {
  * A TCP socket, as in Haxe's sys.net.Socket (without `waitForRead`), over `std.net`'s sockets: an IPv4 socket, opened
  * when it is first used, then bound and listened on, or connected, with its options set at any point as Haxe's are.
  */
+@:noWarning("throw-non-exception")
 class Socket {
 	#if !wasm
 	var handle:Null<SocketHandle> = null;

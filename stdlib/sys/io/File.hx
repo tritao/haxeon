@@ -34,6 +34,7 @@ import std.fs.OpenMode;
  * throwing where an operation fails. Whole files go through `std.fs`, which answers the same operations with a
  * `Result` instead; on Wasm the files are the session's in-memory filesystem.
  */
+@:noWarning("throw-non-exception")
 class File {
 	/**
 	 * The text of the file `path`, read as UTF-8. Throws when it cannot be read. While `std.build.InputFiles` records,

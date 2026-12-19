@@ -13,6 +13,7 @@ import std.process.ChildOutput;
 import std.process.Command;
 
 /** What the child writes to its standard output or error; the end of the input once it closes the stream. */
+@:noWarning("throw-non-exception")
 private class ProcessOutput extends haxe.io.Input {
 	final stream:ChildOutput;
 	final single = Bytes.alloc(1);
@@ -59,6 +60,7 @@ private class ProcessOutput extends haxe.io.Input {
 }
 
 /** What the program writes to the child's standard input. */
+@:noWarning("throw-non-exception")
 private class ProcessInput extends haxe.io.Output {
 	final stream:ChildInput;
 	final single = Bytes.alloc(1);
@@ -90,6 +92,7 @@ private class ProcessInput extends haxe.io.Output {
  * A child process, as Haxe's sys.io.Process, over `std.process`, which new code uses directly: a `Command` sets up its
  * environment, directory and streams, and its failures are values.
  */
+@:noWarning("throw-non-exception")
 class Process {
 	final child:Child;
 
