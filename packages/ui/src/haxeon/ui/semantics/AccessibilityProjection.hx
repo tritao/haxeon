@@ -38,11 +38,13 @@ internal class AccessibilityProjection {
 	/** Node flags: bounds relative to the parent node. */
 	public static inline final RelativeBounds:Int = 1;
 
-	/** Node flags: relative descendants clipped at its left and right edges. */
-	public static inline final ClipsChildrenHorizontally:Int = 2;
+	/** Node flags: it and its relative descendants clipped at its clip's left and right edges. */
+	public static inline final ClipsHorizontally:Int = 2;
 
-	/** Node flags: relative descendants clipped at its top and bottom edges. */
-	public static inline final ClipsChildrenVertically:Int = 4;
+	/** Node flags: it and its relative descendants clipped at its clip's top and bottom edges. */
+	public static inline final ClipsVertically:Int = 4;
+
+	static final NoClip:Rect = new Rect(0.0, 0.0, 0.0, 0.0);
 
 	/** The parent id of a top-level node. */
 	static inline final Top:Int = NativeKitConstants.NK_ACCESSIBILITY_ROOT;
@@ -482,27 +484,30 @@ internal class AccessibilityProjection {
 		return diff;
 	}
 
-	/** Where NativeKit places `record` on the surface, as `accessibility_bounds` resolves it. */
+	/** Where NativeKit places `record` on the surface, as `accessibility_bounds` resolves it: clipped by its own clip and by each ancestor's it is relative through. */
 	static function resolvedBounds(record:AccessibilitySnapshotNode,
 			records:IntNodeMap<AccessibilitySnapshotNode>):Rect {
 		var space = spaceOf(record, records);
 		var spaceX = space.x, spaceY = space.y;
 		var left = Float.NEGATIVE_INFINITY, top = Float.NEGATIVE_INFINITY;
 		var right = Float.POSITIVE_INFINITY, bottom = Float.POSITIVE_INFINITY;
+		// Its own clip, then each ancestor's it is relative through.
 		var at = record;
-		while (at.flags & RelativeBounds != 0) {
+		var origin = space;
+		while (true) {
+			if (at.flags & ClipsHorizontally != 0) {
+				left = left.max(origin.x + at.bounds.x + at.clip.x);
+				right = right.min(origin.x + at.bounds.x + at.clip.x + at.clip.width);
+			}
+			if (at.flags & ClipsVertically != 0) {
+				top = top.max(origin.y + at.bounds.y + at.clip.y);
+				bottom = bottom.min(origin.y + at.bounds.y + at.clip.y + at.clip.height);
+			}
+			if (at.flags & RelativeBounds == 0) break;
 			var parent = records.get(at.parentId);
 			if (parent == null) break;
 			at = parent;
-			var origin = spaceOf(at, records);
-			if (at.flags & ClipsChildrenHorizontally != 0) {
-				left = left.max(origin.x + at.bounds.x);
-				right = right.min(origin.x + at.bounds.x + at.bounds.width);
-			}
-			if (at.flags & ClipsChildrenVertically != 0) {
-				top = top.max(origin.y + at.bounds.y);
-				bottom = bottom.min(origin.y + at.bounds.y + at.bounds.height);
-			}
+			origin = spaceOf(at, records);
 		}
 		var x = (spaceX + record.bounds.x).max(left), y = (spaceY + record.bounds.y).max(top);
 		return new Rect(x, y, ((spaceX + record.bounds.x + record.bounds.width).min(right) - x).max(0.0),
@@ -932,8 +937,9 @@ internal class AccessibilityProjection {
 	function makeRecord(node:RenderNode, parent:Int, key:Int, world:Rect, originX:Float, originY:Float, enabled:Bool,
 			surfaceLocal:Bool, semantics:Semantics, kept:Null<AccessibilitySnapshotNode>):AccessibilitySnapshotNode {
 		var style = node.storedStyle;
-		var clips = (style.clipHorizontal ? ClipsChildrenHorizontally : 0)
-			| (style.clipVertical ? ClipsChildrenVertically : 0);
+		var floats = floatsClipped(node);
+		var clipsX = floats || style.clipHorizontal, clipsY = floats || style.clipVertical;
+		var clips = (clipsX ? ClipsHorizontally : 0) | (clipsY ? ClipsVertically : 0);
 		var states = semantics.states;
 		if (node.focusable && enabled)
 			states |= AccessibilityState.Focusable;
@@ -950,25 +956,66 @@ internal class AccessibilityProjection {
 			actions = AccessibilityAction.empty();
 		// Pass each rectangle directly so Wasm can keep its four coordinates unboxed.
 		if (surfaceLocal)
-			return recordAt(node, parent, key, states, actions, node.clippedViewportBounds(), clips, semantics, kept);
+			return recordAt(node, parent, key, states, actions, node.clippedViewportBounds(), clips,
+				clips == 0 ? NoClip : clipOf(node, node.clippedViewportBounds(), floats, clipsX, clipsY), semantics,
+				kept);
 		return recordAt(node, parent, key, states, actions,
-			new Rect(world.x - originX, world.y - originY, world.width, world.height),
-			RelativeBounds | clips, semantics, kept);
+			new Rect(world.x - originX, world.y - originY, world.width, world.height), RelativeBounds | clips,
+			clips == 0 ? NoClip : clipOf(node, world, floats, clipsX, clipsY), semantics, kept);
+	}
+
+	/**
+	 * Whether `node` floats clipped to its parent: layout then clips it and its subtree at its parent's bounds, on both
+	 * axes, whether or not the parent is projected.
+	 */
+	static function floatsClipped(node:RenderNode):Bool {
+		var style = node.storedStyle;
+		return style.positioning == LayoutPositioning.Absolute && style.clipToParent && node.parent != null;
+	}
+
+	/**
+	 * The clip of `node`'s record, relative to `own`, the record's rectangle in the space of its parent's bounds, as
+	 * layout clips the node and its subtree: at its parent's bounds when it floats clipped to it, and at its own edges on
+	 * the axes it clips itself; on an axis it does not clip, nothing.
+	 */
+	static function clipOf(node:RenderNode, own:Rect, floats:Bool, clipsX:Bool, clipsY:Bool):Rect {
+		var style = node.storedStyle;
+		var left = Float.NEGATIVE_INFINITY, top = Float.NEGATIVE_INFINITY;
+		var right = Float.POSITIVE_INFINITY, bottom = Float.POSITIVE_INFINITY;
+		var parent = node.parent;
+		if (floats && parent != null) {
+			var container = parent.viewportBounds();
+			left = container.x;
+			top = container.y;
+			right = container.x + container.width;
+			bottom = container.y + container.height;
+		}
+		if (style.clipHorizontal) {
+			left = left.max(own.x);
+			right = right.min(own.x + own.width);
+		}
+		if (style.clipVertical) {
+			top = top.max(own.y);
+			bottom = bottom.min(own.y + own.height);
+		}
+		return new Rect(clipsX ? left - own.x : 0.0, clipsY ? top - own.y : 0.0,
+			clipsX ? (right - left).max(0.0) : 0.0, clipsY ? (bottom - top).max(0.0) : 0.0);
 	}
 
 	static function recordAt(node:RenderNode, parent:Int, key:Int, states:AccessibilityState,
-			actions:AccessibilityAction, bounds:Rect, flags:Int, semantics:Semantics,
+			actions:AccessibilityAction, bounds:Rect, flags:Int, clip:Rect, semantics:Semantics,
 			kept:Null<AccessibilitySnapshotNode>):AccessibilitySnapshotNode {
-		return kept != null && kept.projects(parent, key, states, actions, bounds, flags, semantics) ? kept
+		return kept != null && kept.projects(parent, key, states, actions, bounds, flags, clip, semantics) ? kept
 			: new AccessibilitySnapshotNode(node.id.value, parent, key, semantics.role, states, actions, bounds, flags,
-			semantics);
+			clip, semantics);
 	}
 
 	/** The semantics `node` is projected with: its own, a scroll area's or group's for a scroll or clip, or none. */
 	static function semanticsOf(node:RenderNode):Null<Semantics> {
 		if (node.semantics != null) return cast node.semantics;
 		var style = node.storedStyle;
-		if (!style.clipHorizontal && !style.clipVertical && node.scroll == null) return null;
+		// One that clips is projected for its content, which NativeKit clips by its record.
+		if (!style.clipHorizontal && !style.clipVertical && node.scroll == null && !floatsClipped(node)) return null;
 		for (child in node.children)
 			if (child.scroll != null) return scrollAreaSemantics;
 		return groupSemantics;

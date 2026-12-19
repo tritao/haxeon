@@ -180,6 +180,10 @@ internal class AccessibilityBridge implements Disposable {
 		node.y = item.bounds.y * coordinateScale;
 		node.width = item.bounds.width * coordinateScale;
 		node.height = item.bounds.height * coordinateScale;
+		node.clip_x = item.clip.x * coordinateScale;
+		node.clip_y = item.clip.y * coordinateScale;
+		node.clip_width = item.clip.width * coordinateScale;
+		node.clip_height = item.clip.height * coordinateScale;
 		node.label = item.label;
 		node.value = item.value;
 		node.numeric_value = item.numericValue;
@@ -239,6 +243,12 @@ internal class AccessibilitySnapshotNode {
 
 	/** Its NativeKit node flags (`AccessibilityBridge.RelativeBounds` and the clips). */
 	public final flags:Int;
+
+	/**
+	 * What it and its relative descendants are clipped to, on the axes its clip flags name, relative to its top-left
+	 * corner: its own edges for a node that clips, its parent's for one floating clipped to it.
+	 */
+	public final clip:Rect;
 
 	/** The semantics it was projected from. */
 	public final semantics:Semantics;
@@ -300,7 +310,8 @@ internal class AccessibilitySnapshotNode {
 
 	/** A projected node. */
 	public function new(id:Int, parentId:Int, childIndex:Int, role:AccessibilityRole,
-			states:AccessibilityState, actions:AccessibilityAction, bounds:Rect, flags:Int, semantics:Semantics) {
+			states:AccessibilityState, actions:AccessibilityAction, bounds:Rect, flags:Int, clip:Rect,
+			semantics:Semantics) {
 		this.id = id;
 		this.parentId = parentId;
 		this.childIndex = childIndex;
@@ -309,6 +320,7 @@ internal class AccessibilitySnapshotNode {
 		this.actions = actions;
 		this.bounds = bounds;
 		this.flags = flags;
+		this.clip = clip;
 		this.semantics = semantics;
 		setSize = semantics.setSize;
 		positionInSet = semantics.positionInSet;
@@ -337,18 +349,21 @@ internal class AccessibilitySnapshotNode {
 	/** The fields a difference is likely in, for a verification report. */
 	public function describe():String {
 		return "parent " + parentId + " role " + role + " states " + states + " flags " + flags + " bounds " + bounds.x
-			+ "," + bounds.y + " " + bounds.width + "x" + bounds.height + " label " + label;
+			+ "," + bounds.y + " " + bounds.width + "x" + bounds.height + " clip " + clip.x + "," + clip.y + " "
+			+ clip.width + "x" + clip.height + " label " + label;
 	}
 
 	/** This record under another order key among its siblings. */
 	public function withChildIndex(childIndex:Int):AccessibilitySnapshotNode {
-		return new AccessibilitySnapshotNode(id, parentId, childIndex, role, states, actions, bounds, flags, semantics);
+		return new AccessibilitySnapshotNode(id, parentId, childIndex, role, states, actions, bounds, flags, clip,
+			semantics);
 	}
 
 	/** Whether projecting `semantics` with these values would make this record again. */
 	public function projects(parentId:Int, childIndex:Int, states:AccessibilityState, actions:AccessibilityAction,
-			bounds:Rect, flags:Int, semantics:Semantics):Bool {
-		return this.parentId == parentId && this.flags == flags && this.childIndex == childIndex
+			bounds:Rect, flags:Int, clip:Rect, semantics:Semantics):Bool {
+		return this.parentId == parentId && this.flags == flags && haxeon.Equality.equals(this.clip, clip)
+			&& this.childIndex == childIndex
 			&& role == semantics.role
 			&& this.states == states && this.actions == actions && std.Equality.equals(this.bounds, bounds)
 			&& label == semantics.label && sameValueAs(semantics) && sameFloat(numericValue, semantics.numericValue)
@@ -365,7 +380,8 @@ internal class AccessibilitySnapshotNode {
 
 	/** Whether the native node for `other` would be this one's: then it need not be sent again. */
 	public function sameAs(other:AccessibilitySnapshotNode):Bool {
-		return id == other.id && flags == other.flags && parentId == other.parentId && childIndex == other.childIndex
+		return id == other.id && flags == other.flags && haxeon.Equality.equals(clip, other.clip)
+			&& parentId == other.parentId && childIndex == other.childIndex
 			&& role == other.role
 			&& states == other.states && actions == other.actions && std.Equality.equals(bounds, other.bounds)
 			&& label == other.label && sameSnapshotValue(other) && sameFloat(numericValue, other.numericValue)

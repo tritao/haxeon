@@ -190,13 +190,15 @@ interface NativeKit @target("portable") @library("nativekit") {
 		 */
 		NK_ACCESSIBILITY_NODE_RELATIVE_BOUNDS = 1;
 		/**
-		 * Descendants with relative bounds are clipped at this node's left and right edges.
+		 * The node and its descendants with relative bounds are clipped at its clip rectangle's left
+		 * and right.
 		 */
-		NK_ACCESSIBILITY_NODE_CLIPS_CHILDREN_HORIZONTALLY = 2;
+		NK_ACCESSIBILITY_NODE_CLIPS_HORIZONTALLY = 2;
 		/**
-		 * Descendants with relative bounds are clipped at this node's top and bottom edges.
+		 * The node and its descendants with relative bounds are clipped at its clip rectangle's top
+		 * and bottom.
 		 */
-		NK_ACCESSIBILITY_NODE_CLIPS_CHILDREN_VERTICALLY = 4;
+		NK_ACCESSIBILITY_NODE_CLIPS_VERTICALLY = 4;
 	}
 	/**
 	 * Generic orientation for collections and other directional semantics.
@@ -4973,6 +4975,26 @@ interface NativeKit @target("portable") @library("nativekit") {
 		 * Generic collection orientation.
 		 */
 		orientation: nk_accessibility_orientation;
+		/**
+		 * The rectangle the node and its descendants with relative bounds are clipped
+		 * to, on the axes the NK_ACCESSIBILITY_NODE_CLIPS_* flags name, relative to
+		 * this node's top-left corner: (0, 0, width, height) clips its descendants at
+		 * its own edges. It may be another, as for a node clipped to the bounds of a
+		 * container that is not itself projected. Width and height must be non-negative.
+		 */
+		clip_x: f32;
+		/**
+		 * Top edge of the clip rectangle, relative to this node's top edge.
+		 */
+		clip_y: f32;
+		/**
+		 * Width of the clip rectangle in logical pixels.
+		 */
+		clip_width: f32;
+		/**
+		 * Height of the clip rectangle in logical pixels.
+		 */
+		clip_height: f32;
 	}
 	/**
 	 * Screen-reader geometry for one non-empty text range in a node's value.

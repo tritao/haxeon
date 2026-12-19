@@ -140,6 +140,26 @@ its key, and nodes coming in take keys in the gaps beside their neighbours, so a
 the rows that come and go rather than every row that moved up a place. A scroll then sends the scrolled content's
 node and the rows entering the window.
 
+#### 4, amended: a clip is a rectangle
+
+As first landed, a node clipped its relative descendants at its own edges. Layout clips more than that: a node
+floating clipped to its parent (`Absolute` with `clipToParent`) is clipped, with its subtree, to its parent's bounds
+on both axes, and that parent need be neither projected nor clipping. Its records then kept what layout cut: a panel
+whose content was 4 pixels wider than the container it floats in was read 4 pixels too wide.
+
+- **The node carries its clip.** `nk_accessibility_node` gains `clip_x`, `clip_y`, `clip_width` and `clip_height`,
+  relative to the node's top-left corner and used on the axes its flags name. A node clipping at its own edges sends
+  (0, 0, width, height).
+- **The clip covers the node too.** The flags are `NK_ACCESSIBILITY_NODE_CLIPS_HORIZONTALLY` and `_VERTICALLY`: the
+  rectangle clips the node as well as its relative descendants. A node clipped to a container's bounds needs that,
+  and a clip at the node's own edges leaves the node as it was. `accessibility_bounds` applies the node's own clip,
+  then each ancestor's it is relative through; Android's Java rule does the same.
+- **Haxe sends the clip layout makes.** A floating node clipped to its parent is projected (a group, when it has no
+  semantics) with its parent's bounds as its clip, narrowed to its own edges on the axes it clips itself. Layout marks
+  a node placed when its clip changes, so a resize of the parent alone reaches the record.
+- **The web host clips by the rectangle.** A clip at the node's own edges stays CSS overflow per axis; any other is a
+  `clip-path` polygon, unbounded on an axis the node does not clip.
+
 ### 5. The render plan is kept, and a frame visits what changed
 
 With rendering translation-independent, a scroll frame on the large scene compiles 2 of 1,387 segments and prepares 4

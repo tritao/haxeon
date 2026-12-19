@@ -6,7 +6,9 @@ import haxeon.ui.FontCollection;
 import haxeon.ui.LayoutAxis;
 import haxeon.ui.LayoutFrame;
 import haxeon.ui.core.RenderNode;
+import haxeon.ui.Insets;
 import haxeon.ui.LayoutStyle;
+import haxeon.ui.LayoutStyle.LayoutPositioning;
 import haxeon.ui.Transform2D;
 import haxeon.ui.core.BuildContext;
 import haxeon.ui.core.UiContext;
@@ -314,6 +316,39 @@ class AccessibilityUpdateTests {
 		trace("accessibility updates: all checks passed");
 	}
 
+	/**
+	 * Panels floating clipped to containers that clip nothing themselves: layout clips each panel and its content at its
+	 * container's bounds, and so must the records, whether or not the container has one.
+	 */
+	/**
+	 * Panels floating clipped to containers that clip nothing themselves: layout clips each panel and its content at its
+	 * container's bounds, and so must the records, whether or not the container has one.
+	 */
+	public static function checkFloatingClipToParent():Void {
+		scoped var runtime = Runtime.start();
+		var fonts = FontCollection.create();
+		fonts.addDefaultFonts();
+		var ui = new UiContext(null, fonts) {
+			verifyRetentionEvery = 1,
+			onRetentionMismatch = difference -> throw difference
+		};
+		var scene = new FloatingClipScene();
+		function step(name:String, width:Float, change:Void->Void):Void {
+			change();
+			try {
+				ui.submit(scene, new LayoutFrame(width, 480.0));
+			} catch (error:Exception) {
+				throw name + ": " + error;
+			}
+		}
+		// The containers are 200 narrower than the frame, the panels 270 into them.
+		step("content overflowing the containers", 430.0, () -> {});
+		// Nothing is built again and the panels keep their boxes: only the containers' bounds, which clip them, change.
+		step("the containers narrowed", 400.0, () -> {});
+		step("the containers moved", 400.0, () -> scene.offset.value = 40.0);
+		step("the content fitting", 600.0, () -> {});
+	}
+
 	public static function checkScrollAccessibilityCoalescing():Void {
 		scoped var runtime = Runtime.start();
 		var fonts = FontCollection.create();
@@ -576,6 +611,53 @@ private class NativeAccessibilityMirror {
 }
 
 /** Mimics DockWorkspace collapsing a SplitView while keeping the leading panel's global scope key. */
+/**
+ * Lists in panels floating clipped to containers without clips of their own: one without semantics, so not projected,
+ * and one projected, whose record a resize changes but not the panel's box.
+ */
+class FloatingClipScene implements View {
+	public final offset = new Signal<Float>(1.0);
+
+	public function new() {}
+
+	public function build(context:BuildContext):ViewRoot {
+		var root = new RenderNode(context.id("root"), LayoutVisualKind.Box,
+			new LayoutStyle {
+				direction = LayoutDirection.TopToBottom,
+				width = LayoutAxis.grow(),
+				height = LayoutAxis.fit(),
+				// Short of the surface's edges, which clip every record, so that only the containers clip the panels.
+				padding = new Insets(100.0, 100.0, 100.0, 100.0)
+			});
+		root.add(AccessibilityUpdateTests.node(context, "offset", 10, offset.value, null, null));
+		root.add(container(context, "plain", null));
+		root.add(container(context, "named", AccessibilityRole.Group));
+		return root;
+	}
+
+	/** A container as wide as the frame's padded width, with a panel floating clipped to it, wider than it at first. */
+	function container(context:BuildContext, key:String, role:Null<AccessibilityRole>):RenderNode {
+		var result = new RenderNode(context.id(key), LayoutVisualKind.Box,
+			new LayoutStyle {
+				direction = LayoutDirection.TopToBottom,
+				width = LayoutAxis.grow(),
+				height = LayoutAxis.fixed(100)
+			});
+		if (role != null) result.semantics = new Semantics(role, "Container");
+		var panelStyle = AccessibilityUpdateTests.columnStyle(260, 60);
+		panelStyle.positioning = LayoutPositioning.Absolute;
+		panelStyle.positionX = 10.0;
+		panelStyle.positionY = 20.0;
+		panelStyle.clipToParent = true;
+		var panel = new RenderNode(context.id(key + " panel"), LayoutVisualKind.Box, panelStyle);
+		var list = AccessibilityUpdateTests.node(context, key + " list", 260, 0, AccessibilityRole.List, "Lines");
+		list.add(AccessibilityUpdateTests.node(context, key + " line", 250, 20, AccessibilityRole.ListItem, "A line"));
+		panel.add(list);
+		result.add(panel);
+		return result;
+	}
+}
+
 class SplitCollapseScene implements View {
 	public final split = new Signal<Bool>(true);
 	public final rowLabel = new Signal<String>("Initial row");
@@ -680,4 +762,7 @@ class SplitCollapseScene implements View {
 
 @:test function splitCollapseReparentDelta():Void
 	AccessibilityUpdateTests.checkSplitCollapseReparentDelta();
+
+@:test function floatingClipToParent():Void
+	AccessibilityUpdateTests.checkFloatingClipToParent();
 #end
