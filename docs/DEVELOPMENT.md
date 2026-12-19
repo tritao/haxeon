@@ -137,14 +137,18 @@ edit (`--edit body:1`, one function's body in the middle unit) made and taken ba
 body edit's main-thread instructions at each size (`generated_300_body_edit_instructions`, `generated_1200_body_edit_instructions`)
 and the slope between them, the instructions each unit more adds (`generated_body_edit_per_unit_instructions`, a primary metric):
 the edit retypes and regenerates the same few functions at every size, so the slope is the per-build work over the whole program,
-which a change that makes a whole-program floor follow what changed lowers. The program is the checkout's generator's, which is
-deterministic, with the checkout's standard library; a change to what the generator writes for Haxe re-records the three metrics
-in its commit. The session is skipped where perf is not available. This part adds about three minutes, and a stale `haxeon-aot`
+which a change that makes a whole-program floor follow what changed lowers. At 1,200 units the session also makes the generator's
+signature edit (`--edit signature:1`, a field added to the declaration every unit uses) and gates the bytes that edit and the
+cold build allocate (`generated_1200_signature_edit_allocated_bytes`, `generated_1200_cold_allocated_bytes`): the edit builds
+every unit again with no collection on the way, so what it allocates is what the server grows by while it answers, the memory the
+compile-speed benchmark reports for an edit. The program is the checkout's generator's, which is deterministic, with the
+checkout's standard library; a change to what the generator writes for Haxe re-records these metrics in its commit. The session
+is skipped where perf is not available. This part adds about three minutes, and a stale `haxeon-aot`
 its build.
 
 `--quick` runs only that second session, without its signature edit, and the edit-scaling session: the cold build, the no-ops
 and the three body edits, compared on the same metrics and tolerances (the no-op and body-edit instructions, the body edit's
-collections), and the slope. It takes a few minutes, and is the check for a change to the IR, the backends or the typer between
+collections), and the slope and the two allocation metrics. It takes a few minutes, and is the check for a change to the IR, the backends or the typer between
 full runs.
 
 The small-project part runs the CLI as a user does: a cold `haxeon build` and `haxeon check` of `tests/perf/small-project`, from

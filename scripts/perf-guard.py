@@ -839,11 +839,28 @@ def generated_program(units, tree, edit=None):
     return os.path.join(tree, "haxe")
 
 
+def edit_changes(tree, edited):
+    """The files of the generated program at `tree` that its form at `edited` changes, as (path, before, after)."""
+    changed = []
+    for directory, _, names in os.walk(os.path.join(tree, "src")):
+        for name in names:
+            path = os.path.relpath(os.path.join(directory, name), tree)
+            with open(os.path.join(tree, path)) as left, open(os.path.join(edited, path)) as right:
+                before, after = left.read(), right.read()
+            if before != after:
+                changed.append((path, before, after))
+    return changed
+
+
 def measure_edit_scaling(hl, server, out):
     """How a body edit's cost grows with the program, which the frozen input, one size, cannot show: main-thread instructions of
     a body edit (the median of LATENCY_REPEATS, made and taken back) in a development-mode session, the mode `haxeon build` asks
     for, on the generated program at each of SCALING_UNITS, and what each unit more adds (the slope between the two). An edit
-    retypes and regenerates the same few functions at every size, so the slope is the per-build work over the whole program."""
+    retypes and regenerates the same few functions at every size, so the slope is the per-build work over the whole program.
+
+    At the larger size it also takes the bytes the cold build allocates and those of the generator's signature edit, a field
+    added to the declaration every unit uses. That edit builds every unit again with no collection on the way, so what it
+    allocates is what the server grows by while it answers: the memory the compile-speed benchmark reports for an edit."""
     skip = perf_unavailable()
     if skip is not None:
         print(f"perf-guard: edit scaling skipped: {skip}")
@@ -852,32 +869,36 @@ def measure_edit_scaling(hl, server, out):
     metrics = {}
     for units in SCALING_UNITS:
         tree = generated_program(units, os.path.join(MEASURED, f"scaling-{units}"))
-        edited = generated_program(units, os.path.join(MEASURED, f"scaling-{units}-edited"), "body:1")
-        # The files the edit changes, as (path, before, after).
-        changed = []
-        for directory, _, names in os.walk(os.path.join(tree, "src")):
-            for name in names:
-                path = os.path.relpath(os.path.join(directory, name), tree)
-                with open(os.path.join(tree, path)) as left, open(os.path.join(edited, path)) as right:
-                    before, after = left.read(), right.read()
-                if before != after:
-                    changed.append((path, before, after))
+        changed = edit_changes(tree, generated_program(units, os.path.join(MEASURED, f"scaling-{units}-edited"), "body:1"))
+        largest = units == SCALING_UNITS[-1]
+        declaration = edit_changes(tree, generated_program(
+            units, os.path.join(MEASURED, f"scaling-{units}-signature"), "signature:1")) if largest else []
         session = CompileServer(pin + [hl, server], tree, generated_request(tree, measured_stdlib(), REPORTS),
                                 os.path.join(out, f"scaling-{units}-server.log"), reports=False)
-        body = []
+        body, signature = [], None
         try:
-            session.compile(f"scaling {units} cold")
+            cold = session.compile(f"scaling {units} cold")
             session.compile(f"scaling {units} first no-op")
             for index in range(LATENCY_REPEATS):
                 for path, original, after in changed:
                     with open(os.path.join(tree, path), "w") as target:
                         target.write(after if index % 2 == 0 else original)
                 body.append(counted_build(session, f"scaling {units} body edit {index + 1}", prefix, out))
+            if largest:
+                # The body edit is taken back in the same build, so that the tree is the generator's signature edit.
+                for path, original, after in [(path, original, original) for path, original, _ in changed] + declaration:
+                    with open(os.path.join(tree, path), "w") as target:
+                        target.write(after)
+                signature = session.compile(f"scaling {units} signature edit")
         finally:
             session.stop()
         for build in body:
             report_build(build)
         metrics[f"generated_{units}_body_edit_instructions"] = median([build["instructions"] for build in body])
+        if signature is not None:
+            report_build(signature)
+            metrics[f"generated_{units}_cold_allocated_bytes"] = cold["allocated_bytes"]
+            metrics[f"generated_{units}_signature_edit_allocated_bytes"] = signature["allocated_bytes"]
     small, large = SCALING_UNITS
     metrics["generated_body_edit_per_unit_instructions"] = round(
         (metrics[f"generated_{large}_body_edit_instructions"] - metrics[f"generated_{small}_body_edit_instructions"])

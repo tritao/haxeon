@@ -178,6 +178,16 @@
 			"value": 150800,
 			"tolerance": 0.03,
 			"why": "The body edit's instructions per generated unit, (1,200-unit edit - 300-unit edit) / 900: the per-build whole-program floors, which a change that makes them follow what changed lowers. The target of the edit-latency work; the frozen input, one size, cannot show it. Runs repeat it within 0.2%; the slack is the other instruction metrics'."
+		},
+		"generated_1200_cold_allocated_bytes": {
+			"value": 1546192624,
+			"tolerance": 0.02,
+			"why": "Bytes the cold build of the edit-scaling session allocates on the generated program at 1,200 units, in development mode. What a first build peaks at and leaves resident follows what it allocates. Runs repeat it within 0.1%."
+		},
+		"generated_1200_signature_edit_allocated_bytes": {
+			"value": 384125000,
+			"tolerance": 0.02,
+			"why": "Bytes the generator's signature edit allocates in that session: a field added to the declaration every unit uses, so every unit is typed, lowered and written again, with no collection on the way. They are what the server grows by while it answers, the memory the compile-speed benchmark reports for an edit. Runs repeat it within 0.2%."
 		}
 	}
 }
