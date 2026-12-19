@@ -417,16 +417,27 @@ class HlWriter {
 	/** Encode the locations that lowering already keeps grouped by function: one mapping per opcode. */
 	public static function encodeOpcodeSourceSpanGroups(groups:Array<HlOpcodeSourceSpanGroup>,
 			sources:SourceAnchors):SegmentedBytes {
-		var writer = new HlWriter(),
-			files:Array<String> = [],
-			fileIndices:Map<String, Int> = [],
-			seenFunctions:Map<Int, Bool> = [];
+		var writer = new HlWriter();
 		writer.sources = sources;
+		writer.writeOpcodeSourceSpanGroups(groups);
+		return writer.output.finish();
+	}
+
+	/**
+	 * Writes what `encodeOpcodeSourceSpanGroups` encodes, for locations whose anchors are of this writer's `sources`. A writer kept
+	 * for the payloads it writes one after the other grows its buffers once.
+	 */
+	public function writeOpcodeSourceSpanGroups(groups:Array<HlOpcodeSourceSpanGroup>):Void {
+		var files:Array<String> = [],
+			fileIndices:Map<String, Int> = [],
+			rising = true;
 		var previousAnchor = -1;
-		for (group in groups) {
-			if (group.index < 0 || seenFunctions.exists(group.index))
+		for (position in 0...groups.length) {
+			var group = groups[position];
+			if (group.index < 0)
 				throw new InternalError("Invalid HLB opcode source-span function");
-			seenFunctions.set(group.index, true);
+			if (position > 0 && group.index <= groups[position - 1].index)
+				rising = false;
 			for (location in group.locations) {
 				var validRange = location.start == -1 && location.end == -1 || location.start >= 0
 					&& location.end >= location.start;
@@ -452,15 +463,21 @@ class HlWriter {
 				}
 			}
 		}
-		writer.writeUnsignedIndex(files.length);
+		// Lowering and a section's encoder give the groups by rising function index: only another order is sorted.
+		var ordered = groups;
+		if (!rising) {
+			ordered = groups.copy();
+			ordered.sort((left, right) -> left.index - right.index);
+			for (position in 1...ordered.length)
+				if (ordered[position].index == ordered[position - 1].index)
+					throw new InternalError("Invalid HLB opcode source-span function");
+		}
+		writeUnsignedIndex(files.length);
 		for (file in files)
-			writer.writeSizedString(file);
-		var ordered = groups.copy();
-		ordered.sort((left, right) -> left.index - right.index);
-		writer.writeUnsignedIndex(ordered.length);
+			writeSizedString(file);
+		writeUnsignedIndex(ordered.length);
 		for (group in ordered)
-			writer.writeSpanGroup(group, fileIndices);
-		return writer.output.finish();
+			writeSpanGroup(group, fileIndices);
 	}
 
 	function writeSpanGroup(group:HlOpcodeSourceSpanGroup, fileIndices:Map<String, Int>):Void {
@@ -500,35 +517,51 @@ class HlWriter {
 	public static function encodeLifetimes(groups:Array<compiler.backend.hl.HlCode.HlTypeLifetimes>,
 			index:Int->Int):SegmentedBytes {
 		var writer = new HlWriter();
-		writer.writeUnsignedIndex(groups.length);
-		for (entry in groups) {
-			var name = HaxeBytes.ofString(entry.group);
-			writer.writeUnsignedIndex(name.length);
-			writer.writeShared(name);
-			writer.writeUnsignedIndex(entry.types.length);
-			for (type in entry.types)
-				writer.writeUnsignedIndex(index(type));
-		}
+		writer.writeLifetimes(groups, index);
 		return writer.output.finish();
 	}
 
-	public static function encodeSourceSnapshots(snapshots:Array<compiler.backend.hl.HlCode.HlSourceSnapshot>):SegmentedBytes {
-		var writer = new HlWriter(),
-			ordered = snapshots.copy(),
-			seen:Map<Int, HaxeBytes> = [];
-		ordered.sort((left, right) -> left.sourceHash < right.sourceHash ? -1 : left.sourceHash > right.sourceHash
-			? 1 : 0);
-		writer.writeUnsignedIndex(ordered.length);
-		for (snapshot in ordered) {
-			if (snapshot.sourceHash == 0 || seen.exists(snapshot.sourceHash))
-				throw new InternalError("Invalid HLB source snapshot");
-			seen.set(snapshot.sourceHash, snapshot.content);
-			writer.output.writeInt32(snapshot.sourceHash);
-			writer.writeUnsignedIndex(snapshot.content.length);
-			// Source contents are never changed after they are read, so the section takes them without copying them.
-			writer.writeShared(snapshot.content);
+	/** Writes what `encodeLifetimes` encodes. */
+	public function writeLifetimes(groups:Array<compiler.backend.hl.HlCode.HlTypeLifetimes>, index:Int->Int):Void {
+		writeUnsignedIndex(groups.length);
+		for (entry in groups) {
+			writeSizedString(entry.group);
+			writeUnsignedIndex(entry.types.length);
+			for (type in entry.types)
+				writeUnsignedIndex(index(type));
 		}
+	}
+
+	public static function encodeSourceSnapshots(snapshots:Array<compiler.backend.hl.HlCode.HlSourceSnapshot>):SegmentedBytes {
+		var writer = new HlWriter();
+		writer.writeSourceSnapshots(snapshots, true);
 		return writer.output.finish();
+	}
+
+	/**
+	 * Writes what `encodeSourceSnapshots` encodes. Source contents are never changed after they are read, so a result that is kept
+	 * takes them `shared`, without copying them; a writer that is emptied into another one copies them, which leaves it its buffer.
+	 */
+	public function writeSourceSnapshots(snapshots:Array<compiler.backend.hl.HlCode.HlSourceSnapshot>,
+			shared:Bool):Void {
+		var ordered = snapshots;
+		if (snapshots.length > 1) {
+			ordered = snapshots.copy();
+			ordered.sort((left, right) -> left.sourceHash < right.sourceHash ? -1 : left.sourceHash > right.sourceHash
+				? 1 : 0);
+		}
+		writeUnsignedIndex(ordered.length);
+		for (position in 0...ordered.length) {
+			var snapshot = ordered[position];
+			if (snapshot.sourceHash == 0 || position > 0 && ordered[position - 1].sourceHash == snapshot.sourceHash)
+				throw new InternalError("Invalid HLB source snapshot");
+			output.writeInt32(snapshot.sourceHash);
+			writeUnsignedIndex(snapshot.content.length);
+			if (shared)
+				writeShared(snapshot.content);
+			else
+				output.write(snapshot.content);
+		}
 	}
 
 	function writeSizedString(value:String):Void {

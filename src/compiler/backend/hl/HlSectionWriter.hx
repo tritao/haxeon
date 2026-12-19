@@ -1411,6 +1411,15 @@ private class SectionEncoder {
 	final sectionWriter = new HlWriter();
 
 	/**
+	 * The writer of a section's debug payloads (`writeDebugSections`), each written here first because its length goes before it,
+	 * and the lists a section's payloads are written from: kept for every section, so that their buffers are grown once.
+	 */
+	final debugWriter = new HlWriter();
+
+	final spanGroups:Array<compiler.backend.hl.HlWriter.HlOpcodeSourceSpanGroup> = [];
+	final lifetimeGroups:Array<compiler.backend.hl.HlCode.HlTypeLifetimes> = [];
+
+	/**
 	 * A compressed section's payload and its LZ4 block while it is encoded (`sectionBytes`), grown to the largest section this
 	 * encoder writes; the encoder, and with it these, lasts one `HlSectionWriter.encode`.
 	 */
@@ -2352,61 +2361,61 @@ private class SectionEncoder {
 	static function grownScratch(scratch:Bytes, length:Int):Bytes
 		return scratch.length >= length ? scratch : Bytes.alloc(length + (length >> 2));
 
-	/** The section's opcode source spans, by its function index, and the snapshots it carries. */
+	/** The section's opcode source spans, by its function index, the lifetime groups of its types, and the snapshots it carries. */
 	function writeDebugSections(w:HlWriter, snapshots:Array<compiler.backend.hl.HlCode.HlSourceSnapshot>):Void {
-		var sections:Array<{kind:Int, version:Int, payload:Bytes}> = [];
-		if (writer.spans) {
-			var groups:Array<compiler.backend.hl.HlWriter.HlOpcodeSourceSpanGroup> = [];
+		var spans = spanGroups, lifetimes = lifetimeGroups;
+		spans.truncate(0);
+		if (writer.spans)
 			for (position in 0...tables.functions.length) {
 				var fn = code.functions[tables.functions[position]];
 				if (fn.debugLocations.length > 0)
-					groups.push({index: position, locations: fn.debugLocations, body: fn.body});
+					spans.push({index: position, locations: fn.debugLocations, body: fn.body});
 			}
-			if (groups.length > 0)
-				sections.push({
-					kind: HlWriter.OPCODE_SOURCE_SPANS,
-					version: 2,
-					payload: HlWriter.encodeOpcodeSourceSpanGroups(groups, code.sources).flatten()
-				});
-		}
 		// The groups of the types the section defines, by their local indices.
-		if (code.typeLifetimes.length > 0) {
-			var typeImports = tables.typeImports.length,
-				groups:Array<compiler.backend.hl.HlCode.HlTypeLifetimes> = [];
-			for (entry in code.typeLifetimes) {
-				var types:Null<Array<Int>> = null;
-				for (type in entry.types)
-					if (local.types[type] >= typeImports) {
-						if (types == null)
-							types = [];
-						types.push(type);
-					}
-				if (types != null) {
-					var nonNullTypes:Array<Int> = types;
-					groups.push({group: entry.group, types: nonNullTypes});
+		lifetimes.truncate(0);
+		var typeImports = tables.typeImports.length;
+		for (entry in code.typeLifetimes) {
+			var types:Null<Array<Int>> = null;
+			for (type in entry.types)
+				if (local.types[type] >= typeImports) {
+					if (types == null)
+						types = [];
+					types.push(type);
 				}
+			if (types != null) {
+				var nonNullTypes:Array<Int> = types;
+				lifetimes.push({group: entry.group, types: nonNullTypes});
 			}
-			if (groups.length > 0)
-				sections.push({
-					kind: HlWriter.LIFETIME_GROUPS,
-					version: 1,
-					payload: HlWriter.encodeLifetimes(groups, type -> local.types[type]).flatten()
-				});
 		}
-		if (snapshots.length > 0)
-			sections.push({
-				kind: HlWriter.SOURCE_SNAPSHOTS,
-				version: 1,
-				payload: HlWriter.encodeSourceSnapshots(snapshots).flatten()
-			});
-		w.writeUnsignedIndex(sections.length);
-		for (section in sections) {
-			w.writeUnsignedIndex(section.kind);
-			w.writeUnsignedIndex(section.version);
-			w.writeUnsignedIndex(0);
-			w.writeUnsignedIndex(section.payload.length);
-			w.writeShared(section.payload);
+		w.writeUnsignedIndex((spans.length > 0 ? 1 : 0) + (lifetimes.length > 0 ? 1 : 0)
+			+ (snapshots.length > 0 ? 1 : 0));
+		var payload = debugWriter;
+		if (spans.length > 0) {
+			payload.sources = code.sources;
+			payload.writeOpcodeSourceSpanGroups(spans);
+			writeDebugSection(w, HlWriter.OPCODE_SOURCE_SPANS, 2);
 		}
+		if (lifetimes.length > 0) {
+			payload.writeLifetimes(lifetimes, type -> local.types[type]);
+			writeDebugSection(w, HlWriter.LIFETIME_GROUPS, 1);
+		}
+		if (snapshots.length > 0) {
+			payload.writeSourceSnapshots(snapshots, false);
+			writeDebugSection(w, HlWriter.SOURCE_SNAPSHOTS, 1);
+		}
+		// The functions' locations and bodies are the module's: the lists name them only while the section is written.
+		spans.truncate(0);
+		lifetimes.truncate(0);
+	}
+
+	/** One debug section of `w`: its kind and version, then the payload `debugWriter` holds, which is left empty for the next. */
+	function writeDebugSection(w:HlWriter, kind:Int, version:Int):Void {
+		var payload = debugWriter.output;
+		w.writeUnsignedIndex(kind);
+		w.writeUnsignedIndex(version);
+		w.writeUnsignedIndex(0);
+		w.writeUnsignedIndex(payload.length);
+		payload.flushTo(w.output);
 	}
 
 	/** The bytes of string `index` of the dense table, encoded once per worker for every section that names it. */
