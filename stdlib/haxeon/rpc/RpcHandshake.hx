@@ -196,7 +196,7 @@ class RpcHandshake {
 					var decision:Result<Void, RpcError>;
 					try
 						decision = policy(application, negotiated.copy())
-					catch (_:Dynamic) {
+					catch (_:Exception) {
 						reject(AuthorizationFailed("the authorization policy failed"));
 						return;
 					}

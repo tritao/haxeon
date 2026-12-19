@@ -116,6 +116,7 @@ class CompilerSources {
 	public static function selfHostedFlags(mainClass:String, ?source:String):Array<String> {
 		var flags = [
 			"--build-mode=" + cli.dev.ToolArtifacts.BUILD_MODE,
+			"--compat=haxe",
 			"--entry=" + mainClass,
 			"--root=src",
 			"--root=stdlib"

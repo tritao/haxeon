@@ -1,6 +1,5 @@
 package haxeon.ui.style;
 
-import haxe.io.Bytes;
 import haxeon.ui.Color;
 import haxeon.ui.Insets;
 import haxeon.ui.LayoutAxis;
@@ -18,6 +17,7 @@ import haxeon.ui.style.StyleProperty.StyleNumberProperty;
 import haxeon.ui.style.StyleProperty.StylePropertyBase;
 import haxeon.ui.style.StyleProperty.StyleTransformProperty;
 import haxeon.ui.style.StyleProperty.StyleTypedProperty;
+import std.bytes.Bytes;
 
 /**
  * A style being made: the resolver's cascade, or other values for a resolved style (`ComputedStyle.edit`). `build`

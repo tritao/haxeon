@@ -29,11 +29,11 @@ def main():
             "entry": "Main", "sourceRoots": ["src"], "target": "host", "outputDir": "build"}))
         (root / "src/Main.hx").write_text('''class Main {
   static function main():Int {
-    haxeon.ProfileSpan.begin("check-é");
+    std.profile.ProfileSpan.begin("check-é");
     var until = Sys.time() + 0.25;
     var count = 0;
     while (Sys.time() < until) count++;
-    haxeon.ProfileSpan.end("check-é");
+    std.profile.ProfileSpan.end("check-é");
     until = Sys.time() + 0.25;
     while (Sys.time() < until) count++;
     return count == 0 ? 1 : 0;

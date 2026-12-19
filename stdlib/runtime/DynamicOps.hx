@@ -110,7 +110,7 @@ class DynamicOps {
 			return integer;
 		}
 		if (value is haxe.Int64) {
-			var wide:haxe.Int64 = value;
+			var wide:Int64 = value;
 			return wide.toFloat();
 		}
 		if (value is UInt64) {
@@ -133,7 +133,7 @@ class DynamicOps {
 		}
 		// A UInt64's box reads as the Int64 of its bits.
 		if ((value is haxe.Int64) || (value is UInt64)) {
-			var wide:haxe.Int64 = value;
+			var wide:Int64 = value;
 			return wide.toInt();
 		}
 		return Std.int(number(value));

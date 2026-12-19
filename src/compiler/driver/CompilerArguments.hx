@@ -16,11 +16,12 @@ class CompilerArguments {
 		"--output", "--api-json", "--api-source", "--target", "--build-mode", "--entry", "--ir-output",
 		"--inputs-output", "--baseline",
 		"--baseline-output", "--build-cache", "--unit-cache", "--compile-unit",
-		"--root", "--sources-file", "--package-root", "--dependency-root", "--check-root", "--ffi-header", "--ffi-library",
+		"--root", "--sources-file", "--package-root", "--dependency-root", "--check-root", "--ffi-header",
+		"--ffi-library",
 		"--ffi-interface",
 		"--ffi-projection", "--define", "--dump-function", "--session", "--verbosity", "--diagnostic-format", "--color",
 		"--diagnostic-directory", "--stdlib", "--wasm-memory-base", "--wasm-memory-contract", "--export",
-		"--null-safety"
+		"--null-safety", "--compat", "--no-compat"
 	];
 
 	public static function parse(arguments:Array<String>):CompilerRequest {
@@ -69,7 +70,9 @@ class CompilerArguments {
 			diagnosticFormat = DiagnosticFormat.Short,
 			color = false,
 			diagnosticDirectory:Null<String> = null;
-		var packageRoots:Array<PackageSourceRoot> = [], dependencyRoots:Array<String> = [], checkRoots:Array<String> = [];
+		var packageRoots:Array<PackageSourceRoot> = [],
+			dependencyRoots:Array<String> = [],
+			checkRoots:Array<String> = [];
 		var index = 0;
 		while (index < arguments.length) {
 			var argument = arguments[index++];
@@ -305,6 +308,7 @@ class CompilerArguments {
 			wasmGcStress: wasmGcStress,
 			wasmRuntimeNeutral: wasmRuntimeNeutral,
 			options: options,
+			compatHaxe: options.compatHaxe,
 			session: session,
 			verbosity: verbosity,
 			diagnosticFormat: diagnosticFormat,

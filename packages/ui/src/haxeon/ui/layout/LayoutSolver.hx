@@ -2142,7 +2142,7 @@ internal class LayoutSolver {
 	}
 
 	internal static inline function single(value:Float):Float
-		return haxe.io.FPHelper.i32ToFloat(haxe.io.FPHelper.floatToI32(value));
+		return runtime.FloatBits.fromInt32(runtime.FloatBits.toInt32(value));
 
 	final placement:LayoutPlacement = new LayoutPlacement();
 	/** The scroll content being settled, whose descendants `locator` finds; their positions are still relative there. */

@@ -1,9 +1,9 @@
 package haxeon.canvas;
 
 /** Collection of fonts used to create text layouts. */
-import haxe.io.Bytes;
 import nativekit.ffi.NativeKitCanvas;
 import nativekit.ffi.NativeKitCanvas.nkcanvas_resource;
+import std.bytes.Bytes;
 
 /** The fonts text is shaped with, loaded from files and grouped by family. */
 class FontCollection extends CanvasResource {

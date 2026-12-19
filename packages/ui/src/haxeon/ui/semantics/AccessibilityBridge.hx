@@ -15,6 +15,7 @@ import nativekit.ffi.NativeKitConstants;
 import nativekit.ffi.NativeKitTypes.AccessibilityNode;
 import nativekit.ffi.NativeKitTypes.AccessibilityUpdate;
 import nativekit.ffi.NativeKitTypes.AccessibilityUpdateFlags;
+import std.bytes.Bytes;
 
 /** Projects Haxe semantics and resolved geometry into NativeKit's virtual tree. */
 internal class AccessibilityBridge implements Disposable {
@@ -32,7 +33,7 @@ internal class AccessibilityBridge implements Disposable {
 	// Only synchronous sends borrow this storage. Publicly returned batches own their records.
 	final nativeNodes:Array<AccessibilityNode> = [];
 	final nativeUpdate = new AccessibilityUpdate();
-	var removedIds = haxe.io.Bytes.alloc(0);
+	var removedIds = Bytes.alloc(0);
 	var disposed:Bool;
 
 	/** A bridge publishing to `surface`'s accessibility tree. */
@@ -130,10 +131,10 @@ internal class AccessibilityBridge implements Disposable {
 		update.reserved = 0;
 	}
 
-	static function packRemoved(removed:Array<Int>, previous:Null<haxe.io.Bytes>):haxe.io.Bytes {
+	static function packRemoved(removed:Array<Int>, previous:Null<Bytes>):Bytes {
 		// The native caller infers the count from the exact byte length.
 		var size = removed.length * 4;
-		var removedBytes = previous != null && previous.length == size ? previous : haxe.io.Bytes.alloc(size);
+		var removedBytes = previous != null && previous.length == size ? previous : Bytes.alloc(size);
 		for (index in 0...removed.length) {
 			var offset = index * 4;
 			var id = removed[index];
@@ -399,14 +400,14 @@ internal class AccessibilityUpdateBatch {
 	/** The update passed to NativeKit. */
 	public final nativeUpdate:AccessibilityUpdate;
 	/** Packed little-endian 32-bit node IDs consumed by the core binding helper. */
-	public final removedNodeIds:haxe.io.Bytes;
+	public final removedNodeIds:Bytes;
 
 	/** How many ids `removedNodeIds` holds. */
 	public final removedNodeCount:Int;
 
 	/** A batch for one update call. */
 	public function new(nativeUpdate:AccessibilityUpdate,
-			removedNodeIds:haxe.io.Bytes, removedNodeCount:Int) {
+			removedNodeIds:Bytes, removedNodeCount:Int) {
 		this.nativeUpdate = nativeUpdate;
 		this.removedNodeIds = removedNodeIds;
 		this.removedNodeCount = removedNodeCount;

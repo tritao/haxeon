@@ -62,6 +62,7 @@ class AotBuild {
 			arguments = [
 				'--build-mode=${ToolArtifacts.BUILD_MODE}',
 				"--entry=cli.CompilerExecutable",
+				compiler.CompileOptions.COMPAT_HAXE,
 				'--sources-file=$sourcesFile',
 				"--target=hlc",
 				'--output=$output'

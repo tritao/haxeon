@@ -62,6 +62,9 @@ typedef CompilerRequest = {
 	/** The passes and self-checks the compile runs (`--no-inline`, `--check-reuse`, ...). */
 	final options:compiler.CompileOptions;
 
+	/** Whether legacy Haxe 4 compatibility APIs (`--compat=haxe`, ADR 0047) are enabled; mirrors `options.compatHaxe`. */
+	final ?compatHaxe:Bool;
+
 	/** Whether a compile server builds on its session or starts it over (`--session=reuse` or `--session=fresh`). */
 	final session:CompileSessionMode;
 

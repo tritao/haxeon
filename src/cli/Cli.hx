@@ -103,6 +103,9 @@ private typedef BuildOptions = {
 	/** `--no-inline`: compile without inlining, whatever the project's `inline` says, as a check that code does not rely on it. */
 	final noInline:Bool;
 
+	/** `--compat=haxe` / `--no-compat=haxe`: override the project's Haxe 4 compatibility setting (ADR 0047); null keeps the manifest's. */
+	final compatHaxe:Null<Bool>;
+
 	/**
 	 * `--build-cache=<dir>|off`: where the compile worker keeps its build cache, or `"off"`
 	 * to disable it; null keeps the default under the build directory so a restarted worker builds on prior work (ADR 0025).
@@ -1045,6 +1048,9 @@ class Cli {
 			if (options.noInline || options.debugPort != null)
 				resolved = ProjectDiscovery.resolve(projectConfigPath, requestedTarget, false,
 					resolved.manifest.withInlining(false));
+			if (options.compatHaxe != null)
+				resolved = ProjectDiscovery.resolve(projectConfigPath, requestedTarget, false,
+					resolved.manifest.withCompatHaxe(options.compatHaxe));
 			if (options.buildDirectory != null)
 				resolved = resolved.withBuildDirectory(options.buildDirectory);
 			// A tests project that names no entry runs the functions its sources mark @:test, from an entry written for them.
@@ -1129,7 +1135,7 @@ class Cli {
 		ProfileCapture.minCallMicros = options.profileControls.minCallMicros != null
 			? options.profileControls.minCallMicros : project.manifest.instrument.minCallMicros;
 		if (options.profile && options.profileControls.start == "manual")
-			Sys.println("haxeon: recording starts paused; the program starts it with haxeon.ProfileRecording.start() or toggle()");
+			Sys.println("haxeon: recording starts paused; the program starts it with std.profile.ProfileRecording.start() or toggle()");
 		// The runtime installs the boundary hooks this asks for; the launched app inherits it.
 		if (instrument)
 			Sys.putEnv("HL_PROF_BOUNDARY", ProfileCapture.boundaryConfiguration(project.manifest.instrument));
@@ -1788,9 +1794,9 @@ class Cli {
 			program = new ProgramProject(
 				ProgramProject.directory("hxml", "HAXEON_HXML_CACHE",
 					ContentDigest.makeHex(Bytes.ofString(key)).substr(0, 16)),
-				// A class path holds any package, as Haxe's do.
+				// A class path holds any package, as Haxe's do, and legacy Haxe CLI invocations enable Haxe 4 compat.
 				PackageManifest.program(main, main, sources, compilation.classPaths, false, compilation.defines,
-					compilation.noInline ? false : null, dependencies, compilation.nullSafety),
+					compilation.noInline ? false : null, dependencies, compilation.nullSafety, false, ["haxe"]),
 				output
 			),
 			options = programOptions(compilation.debug ? "development" : "release",
@@ -2065,6 +2071,12 @@ class Cli {
 	}
 
 	/** A `--build-cache` value: `"off"`, `"on"` (for default build cache), or a directory path. */
+	static function parseCompatOption(option:String, value:String, enabled:Bool):Bool {
+		if (value != "haxe")
+			throw new UsageError('Option "$option" takes haxe, not "$value"');
+		return enabled;
+	}
+
 	static function parseCacheOption(option:String, value:String, allowOn:Bool):Null<String> {
 		if (value.length == 0)
 			throw new UsageError('Option "$option" requires a directory or "off"');
@@ -2098,6 +2110,7 @@ class Cli {
 			quiet = false,
 			compilerOnly = false,
 			noInline = false,
+			compatHaxe:Null<Bool> = null,
 			buildCache:Null<String> = null,
 			gradleInputs:Null<String> = null,
 			standardLibrary = false,
@@ -2139,7 +2152,20 @@ class Cli {
 				compilerOnly = true;
 			else if (argument == "--no-inline")
 				noInline = true;
-			else if (StringTools.startsWith(argument, "--build-cache="))
+			else if (StringTools.startsWith(argument, "--compat="))
+				compatHaxe = parseCompatOption("--compat", argument.substr("--compat=".length), true);
+			else if (argument == "--compat") {
+				if (index >= arguments.length)
+					throw new UsageError('Option "$argument" requires a value');
+				compatHaxe = parseCompatOption(argument, arguments[index++], true);
+			} else if (StringTools.startsWith(argument, "--no-compat="))
+				compatHaxe = parseCompatOption("--no-compat", argument.substr("--no-compat=".length), false);
+			else if (argument == "--no-compat") {
+				if (index >= arguments.length)
+					throw new UsageError('Option "$argument" requires a value');
+				compatHaxe = parseCompatOption(argument, arguments[index++], false);
+			}
+				else if (StringTools.startsWith(argument, "--build-cache="))
 				buildCache = parseCacheOption("--build-cache", argument.substr("--build-cache=".length), true);
 			else if (argument == "--build-cache") {
 				if (index >= arguments.length)
@@ -2328,6 +2354,7 @@ class Cli {
 			quiet: quiet,
 			compilerOnly: compilerOnly,
 			noInline: noInline,
+			compatHaxe: compatHaxe,
 			buildCache: buildCache,
 			gradleInputs: gradleInputs,
 			standardLibrary: standardLibrary,
@@ -2382,6 +2409,7 @@ class Cli {
 			quiet: quiet,
 			compilerOnly: false,
 			noInline: false,
+			compatHaxe: null,
 			buildCache: null,
 			gradleInputs: null,
 			standardLibrary: false,

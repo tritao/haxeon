@@ -29,6 +29,7 @@ typedef CompileOptionsInit = {
 	final ?escapingClosures:Array<String>;
 	final ?sourcePackages:Array<SourcePackage>;
 	final ?scriptModule:String;
+	final ?compatHaxe:Bool;
 }
 
 /**
@@ -179,8 +180,16 @@ class CompileOptions {
 	/** The single module compiled with script grammar, when invoked as a script. */
 	public final scriptModule:Null<String>;
 
+	/**
+	 * Whether legacy Haxe 4 compatibility APIs (`haxe.*`, `sys.*`, ADR 0047) are enabled (`--compat=haxe`).
+	 * Disabled by default for Haxeon projects; included in `key()` and `baseKey()` so sessions, query stores,
+	 * and `.hxcu` compilation unit caches stay sound.
+	 */
+	public final compatHaxe:Bool;
+
 	public function new(?init:CompileOptionsInit) {
 		scriptModule = init == null ? null : init.scriptModule;
+		compatHaxe = init != null && init.compatHaxe == true;
 		inlining = init == null || init.inlining != false;
 		loadStoreForwarding = init == null || init.loadStoreForwarding != false;
 		strengthReduction = init == null || init.strengthReduction != false;
@@ -256,9 +265,13 @@ class CompileOptions {
 	public function withLambdaTrailingValues(value:Bool):CompileOptions
 		return copy(inlining, nullSafety, warnings, sourcePackages, value);
 
+	/** These options with `compatHaxe` set, the others kept: what the language server takes from the project. */
+	public function withCompatHaxe(value:Bool):CompileOptions
+		return copy(inlining, nullSafety, warnings, sourcePackages, lambdaTrailingValues, null, value);
+
 	function copy(inlining:Bool, nullSafety:Array<NullSafetyRule>, warnings:Array<WarningRule>,
 			sourcePackages:Array<SourcePackage>, lambdaTrailingValues:Bool,
-			?escapingClosures:Array<String>):CompileOptions
+			?escapingClosures:Array<String>, ?compatHaxe:Bool):CompileOptions
 		return new CompileOptions({
 			inlining: inlining,
 			loadStoreForwarding: loadStoreForwarding,
@@ -282,7 +295,8 @@ class CompileOptions {
 			warnings: warnings,
 			escapingClosures: escapingClosures ?? this.escapingClosures,
 			sourcePackages: sourcePackages,
-			scriptModule: scriptModule
+			scriptModule: scriptModule,
+			compatHaxe: compatHaxe ?? this.compatHaxe
 		});
 
 	/** The command-line flags that state these options, the defaults left out; `CompilerArguments` reads them back. */
@@ -328,6 +342,8 @@ class CompileOptions {
 			flags.push(LAMBDA_TRAILING_VALUES);
 		if (scriptModule != null)
 			flags.push(SCRIPT_MODULE + scriptModule);
+		if (compatHaxe)
+			flags.push(COMPAT_HAXE);
 		for (rule in nullSafety)
 			flags.push(NULL_SAFETY + rule.argument());
 		for (rule in warnings)
@@ -343,6 +359,15 @@ class CompileOptions {
 	}
 
 	public static inline final SCRIPT_MODULE = "--script-module=";
+
+	/** Enables legacy Haxe 4 compatibility APIs (`compatHaxe`, ADR 0047). */
+	public static inline final COMPAT_HAXE = "--compat=haxe";
+
+	/** Disables legacy Haxe 4 compatibility APIs (`compatHaxe`, ADR 0047). */
+	public static inline final NO_COMPAT_HAXE = "--no-compat=haxe";
+
+	static inline final COMPAT_PREFIX = "--compat=";
+	static inline final NO_COMPAT_PREFIX = "--no-compat=";
 
 	static inline final PARSE_THREADS = "--parse-threads=";
 
@@ -452,7 +477,9 @@ class CompileOptions {
 				|| StringTools.startsWith(argument, WARNING) || StringTools.startsWith(argument, SOURCE_PACKAGE)
 				|| StringTools.startsWith(argument, PACKAGE_FRIEND)
 				|| StringTools.startsWith(argument, ESCAPING_CLOSURES)
-				|| StringTools.startsWith(argument, SCRIPT_MODULE);
+				|| StringTools.startsWith(argument, SCRIPT_MODULE)
+				|| StringTools.startsWith(argument, COMPAT_PREFIX)
+				|| StringTools.startsWith(argument, NO_COMPAT_PREFIX);
 		};
 
 	/** The options the flags among `arguments` state, the others left at their defaults. */
@@ -481,7 +508,8 @@ class CompileOptions {
 			warnings: warningsFrom(arguments),
 			escapingClosures: escapingClosuresFrom(arguments),
 			sourcePackages: sourcePackagesFrom(arguments),
-			scriptModule: scriptModuleFrom(arguments)
+			scriptModule: scriptModuleFrom(arguments),
+			compatHaxe: compatHaxeFrom(arguments)
 		});
 
 	/** The packages of the `--source-package=` flags among `arguments`, in order. A malformed one is a usage error. */
@@ -518,6 +546,25 @@ class CompileOptions {
 			if (StringTools.startsWith(argument, SCRIPT_MODULE))
 				return argument.substr(SCRIPT_MODULE.length);
 		return null;
+	}
+
+	/** Whether `--compat=haxe` is enabled among `arguments` (last `--compat=` / `--no-compat=` wins). */
+	static function compatHaxeFrom(arguments:Array<String>):Bool {
+		var enabled = false;
+		for (argument in arguments) {
+			if (StringTools.startsWith(argument, COMPAT_PREFIX)) {
+				var value = argument.substr(COMPAT_PREFIX.length);
+				if (value != "haxe")
+					throw new compiler.core.UsageError('Compiler option "$COMPAT_PREFIX" takes haxe, not "$value"');
+				enabled = true;
+			} else if (StringTools.startsWith(argument, NO_COMPAT_PREFIX)) {
+				var value = argument.substr(NO_COMPAT_PREFIX.length);
+				if (value != "haxe")
+					throw new compiler.core.UsageError('Compiler option "$NO_COMPAT_PREFIX" takes haxe, not "$value"');
+				enabled = false;
+			}
+		}
+		return enabled;
 	}
 
 	/** The rules of the `--null-safety=` flags among `arguments`, in order. A malformed one is a usage error. */

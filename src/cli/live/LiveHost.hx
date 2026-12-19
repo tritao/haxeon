@@ -4,10 +4,10 @@ import cli.live.LivePublication.LiveDescription;
 import compiler.core.InternalError;
 import haxe.Json;
 import haxe.crypto.Base64;
-import haxeon.ProfileSpan;
 import std.code.CodeError;
 import std.code.LoadedModule;
 import std.code.Patch;
+import std.profile.ProfileSpan;
 import sys.FileSystem;
 import sys.io.File;
 

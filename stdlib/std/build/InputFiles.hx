@@ -4,12 +4,11 @@ import std.bytes.Bytes;
 import std.crypto.Sha256;
 import std.fs.FileObservation;
 import std.fs.FileObservation.FileObserver;
+import std.fs.Files;
 import std.fs.Path;
 import std.json.Json;
 import std.json.JsonValue;
 import std.thread.Mutex;
-import sys.FileSystem;
-import sys.io.File;
 
 /**
  * The files a program reads while it runs, for caches whose entries are only valid while those files are unchanged.
@@ -197,7 +196,7 @@ class InputFiles {
 			return;
 		var text = report();
 		state = Stopped;
-		File.saveContent(path, text);
+		Files.writeText(path, text).unwrap();
 	}
 
 	/** Whether every noted file still answers as it did. Any doubt (an unreadable list) is a no. */
@@ -219,24 +218,48 @@ class InputFiles {
 	}
 
 	static function answer(path:String, kind:String):String {
-		try {
-			return switch kind {
-				case "bytes": FileSystem.exists(path)
-					&& !FileSystem.isDirectory(path) ? digest(File.getBytes(path)) : "missing";
-				case "text": FileSystem.exists(path)
-					&& !FileSystem.isDirectory(path) ? digest(Bytes.ofString(File.getContent(path))) : "missing";
-				case "exists": FileSystem.exists(path) ? "1" : "0";
-				case "directory": FileSystem.exists(path) && FileSystem.isDirectory(path) ? "1" : "0";
-				case "listing":
-					if (!FileSystem.exists(path) || !FileSystem.isDirectory(path)) "missing" else {
-						var names = FileSystem.readDirectory(path);
-						names.sort((a, b) -> a < b ? -1 : a > b ? 1 : 0);
-						digest(Bytes.ofString(names.join("\n")));
-					}
-				default: "unknown kind";
-			}
-		} catch (_:Exception) {
-			return "unreadable";
+		return switch kind {
+			case "bytes":
+				switch Files.metadata(path) {
+					case Ok(meta) if (!meta.isDirectory()):
+						switch Files.read(path) {
+							case Ok(bytes): digest(bytes);
+							case Err(_): "unreadable";
+						}
+					case _: "missing";
+				}
+			case "text":
+				switch Files.metadata(path) {
+					case Ok(meta) if (!meta.isDirectory()):
+						switch Files.readText(path) {
+							case Ok(content): digest(Bytes.ofString(content));
+							case Err(_): "unreadable";
+						}
+					case _: "missing";
+				}
+			case "exists":
+				switch Files.metadata(path) {
+					case Ok(_): "1";
+					case Err(_): "0";
+				}
+			case "directory":
+				switch Files.metadata(path) {
+					case Ok(meta) if (meta.isDirectory()): "1";
+					case _: "0";
+				}
+			case "listing":
+				switch Files.metadata(path) {
+					case Ok(meta) if (meta.isDirectory()):
+						switch Files.list(path) {
+							case Ok(entries):
+								var names = [for (entry in entries) entry.name];
+								names.sort((a, b) -> a < b ? -1 : a > b ? 1 : 0);
+								digest(Bytes.ofString(names.join("\n")));
+							case Err(_): "unreadable";
+						}
+					case _: "missing";
+				}
+			default: "unknown kind";
 		}
 	}
 

@@ -1,0 +1,127 @@
+import compiler.CompileOptions;
+import compiler.Compiler;
+import compiler.core.Diagnostic.CompileError;
+import compiler.core.DiagnosticCode;
+import compiler.core.UsageError;
+import compiler.driver.CompilerArguments;
+import project.PackageManifest;
+
+/**
+ * ADR 0047: legacy Haxe 4 compatibility APIs (`haxe.*`, `sys.*`) are opt-in via `--compat=haxe` / `compat = ["haxe"]`.
+ */
+class CompatHaxeMain {
+	static function main():Void {
+		testRejectedWithoutCompat("import haxe.Json;\nfunction main():Void { Json.parse(\"{}\"); }\n", "std.json.Json");
+		testRejectedWithoutCompat("import sys.FileSystem;\nfunction main():Bool return FileSystem.exists(\".\");\n",
+			"std.fs.Files");
+		testRejectedWithoutCompat("function main():Void { haxe.Json.parse(\"{}\"); }\n", "std.json.Json");
+		testAllowedWithCompat();
+		testPureStdAllowedByDefault();
+		testArgumentsAndCacheKeys();
+		testManifestParsing();
+		Sys.println("PASS: --compat=haxe and compat = [\"haxe\"] gate legacy haxe.*/sys.* cleanly");
+	}
+
+	static function testRejectedWithoutCompat(source:String, expectedReplacement:String):Void {
+		var compiler = new Compiler("stdlib");
+		compiler.update("Main.hx", source);
+		var failed = false;
+		try {
+			compiler.compile("Main");
+		} catch (error:CompileError) {
+			failed = true;
+			var diag = error.diagnostic;
+			if (diag.code != DiagnosticCode.MISSING_MODULE)
+				throw new haxe.Exception('Expected ${DiagnosticCode.MISSING_MODULE}, got ${diag.code}: ${diag.message}');
+			if (diag.message.indexOf("compat") < 0)
+				throw new haxe.Exception('Expected diagnostic to mention compat, got: ${diag.message}');
+			if (diag.message.indexOf(expectedReplacement) < 0)
+				throw new haxe.Exception('Expected diagnostic to mention $expectedReplacement, got: ${diag.message}');
+		}
+		if (!failed)
+			throw new haxe.Exception('Expected compile without --compat=haxe to fail for:\n$source');
+	}
+
+	static function testAllowedWithCompat():Void {
+		var compiler = new Compiler("stdlib");
+		compiler.options = new CompileOptions({compatHaxe: true});
+		compiler.update("Main.hx", [
+			"import haxe.Json;",
+			"import sys.FileSystem;",
+			"function main():Int {",
+			"  var parsed = Json.parse(\"{\\\"ok\\\":true}\");",
+			"  return parsed != null && FileSystem.exists(\".\") ? 0 : 1;",
+			"}"
+		].join("\n"));
+		compiler.compile("Main");
+	}
+
+	static function testPureStdAllowedByDefault():Void {
+		var compiler = new Compiler("stdlib");
+		compiler.update("Main.hx", [
+			"import std.json.Json;",
+			"function main():Int {",
+			"  return switch Json.parse(\"{\\\"ok\\\":true}\") {",
+			"    case Ok(v): v.field(\"ok\") != null ? 0 : 1;",
+			"    case Err(_): 1;",
+			"  };",
+			"}"
+		].join("\n"));
+		compiler.compile("Main");
+	}
+
+	static function testArgumentsAndCacheKeys():Void {
+		var defaultReq = CompilerArguments.parse(["--entry=Main", "Main.hx"]);
+		if (defaultReq.compatHaxe == true || defaultReq.options.compatHaxe)
+			throw new haxe.Exception("Default CompilerArguments should have compatHaxe == false");
+
+		var enabledReq = CompilerArguments.parse(["--compat=haxe", "--entry=Main", "Main.hx"]);
+		if (enabledReq.compatHaxe != true || !enabledReq.options.compatHaxe)
+			throw new haxe.Exception("--compat=haxe should set compatHaxe == true");
+
+		var spacedReq = CompilerArguments.parse(["--compat", "haxe", "--entry=Main", "Main.hx"]);
+		if (spacedReq.compatHaxe != true || !spacedReq.options.compatHaxe)
+			throw new haxe.Exception("--compat haxe should set compatHaxe == true");
+
+		var disabledReq = CompilerArguments.parse(["--compat=haxe", "--no-compat=haxe", "--entry=Main", "Main.hx"]);
+		if (disabledReq.compatHaxe == true || disabledReq.options.compatHaxe)
+			throw new haxe.Exception("--no-compat=haxe should override earlier --compat=haxe");
+
+		if (defaultReq.options.key() == enabledReq.options.key())
+			throw new haxe.Exception("CompileOptions.key() must differ when compatHaxe changes");
+		if (defaultReq.options.baseKey() == enabledReq.options.baseKey())
+			throw new haxe.Exception("CompileOptions.baseKey() must differ when compatHaxe changes");
+
+		var rejected = false;
+		try {
+			CompilerArguments.parse(["--compat=unknown", "--entry=Main", "Main.hx"]);
+		} catch (_:UsageError) {
+			rejected = true;
+		}
+		if (!rejected)
+			throw new haxe.Exception("Unknown --compat= value should throw UsageError");
+	}
+
+	static function testManifestParsing():Void {
+		var defaultManifest = PackageManifest.parse("demo/haxeon.toml", 'version = 1\nentry = "Main"\n');
+		if (defaultManifest.compatHaxe)
+			throw new haxe.Exception("Manifest without compat should default to compatHaxe == false");
+
+		var compatManifest = PackageManifest.parse("demo/haxeon.toml",
+			'version = 1\nentry = "Main"\ncompat = ["haxe"]\n');
+		if (!compatManifest.compatHaxe)
+			throw new haxe.Exception('Manifest with compat = ["haxe"] should set compatHaxe == true');
+
+		if (compatManifest.withCompatHaxe(false).compatHaxe)
+			throw new haxe.Exception("withCompatHaxe(false) should disable compatHaxe");
+
+		var rejected = false;
+		try {
+			PackageManifest.parse("demo/haxeon.toml", 'version = 1\nentry = "Main"\ncompat = ["bogus"]\n');
+		} catch (_:UsageError) {
+			rejected = true;
+		}
+		if (!rejected)
+			throw new haxe.Exception('Unknown compat profile in haxeon.toml should throw UsageError');
+	}
+}

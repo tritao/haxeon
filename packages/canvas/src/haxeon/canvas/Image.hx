@@ -1,8 +1,8 @@
 package haxeon.canvas;
 
-import haxe.io.Bytes;
 import nativekit.ffi.NativeKitCanvas;
 import nativekit.ffi.NativeKitCanvas.nkcanvas_resource;
+import std.bytes.Bytes;
 
 /** An immutable image resource uploaded to the UI renderer. */
 class Image extends CanvasResource {

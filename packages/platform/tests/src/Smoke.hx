@@ -43,7 +43,7 @@ class Smoke {
 		initOptions.set_api_version(NativeKitConstants.NK_API_VERSION);
 		initOptions.set_event_queue_capacity(32);
 		var runtime = Runtime.startNative(initOptions);
-		if (!haxeon.ProfileNativeTrace.install("nativekit"))
+		if (!std.profile.ProfileNativeTrace.install("nativekit"))
 			return 28;
 		if (runtime.isDisposed())
 			return 2;

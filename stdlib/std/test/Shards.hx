@@ -1,4 +1,4 @@
-package haxeon.test;
+package std.test;
 
 /** One named part of a test program. `weight` is roughly how long it takes relative to the others, to balance the shards. */
 typedef TestGroup = {
@@ -60,7 +60,7 @@ class Shards {
 			else
 				try
 					group.run()
-				catch (error:Dynamic) {
+				catch (error:Exception) {
 					failures.push(group.name);
 					Sys.println('  FAIL ${group.name}: ${Std.string(error)}');
 					continue;
@@ -100,17 +100,19 @@ class Shards {
 		var parts = pattern.split("*");
 		if (parts.length == 1)
 			return pattern == name;
-		if (!StringTools.startsWith(name, parts[0]))
+		if (!name.startsWith(parts[0]))
 			return false;
-		var at = parts[0].length;
+		var rest = name.removePrefix(parts[0]);
 		for (index in 1...parts.length - 1) {
-			var found = name.indexOf(parts[index], at);
-			if (found < 0)
+			var part = parts[index];
+			if (part == "")
+				continue;
+			var found = rest.find(part);
+			if (found == null)
 				return false;
-			at = found + parts[index].length;
+			rest = rest.slice(found).removePrefix(part);
 		}
-		var last = parts[parts.length - 1];
-		return name.length - last.length >= at && StringTools.endsWith(name, last);
+		return rest.endsWith(parts[parts.length - 1]);
 	}
 
 	/** The names of the groups shard `shard` (1 to `count`) runs. Heavier groups are placed first, each on the lightest shard so far. */

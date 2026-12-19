@@ -1,4 +1,4 @@
-package haxeon;
+package std.profile;
 
 /**
   Frame boundaries recorded in a profiler capture. A frame set's frames run from one `mark` to the next; `idle` ends the

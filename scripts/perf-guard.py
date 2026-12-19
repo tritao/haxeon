@@ -232,7 +232,7 @@ def hashlink():
 def compiler_arguments(sources, output, entry=ENTRY):
     """The arguments that build the program `entry` of the compiler's sources (SOURCE_ROOTS, listed in `sources`) in release
     mode, as the compiler's own build does: the guard's tools, not a request it measures (cli_request)."""
-    return ["--build-mode=release", f"--entry={entry}"] + [f"--root={root}" for root in SOURCE_ROOTS] + [
+    return ["--build-mode=release", f"--entry={entry}", "--compat=haxe"] + [f"--root={root}" for root in SOURCE_ROOTS] + [
         f"--sources-file={sources}", f"--output={output}"]
 
 
@@ -294,7 +294,7 @@ def frozen_request(tree):
     """The request for the frozen input at `tree` (a copy of it): the compiler's program as one package, in release mode, the
     mode its baselines are taken in."""
     return cli_request(tree, "compiler", INPUT_ENTRY, program_roots(tree),
-                       measured_stdlib(), "release", verbosity=REPORTS)
+                       measured_stdlib(), "release", verbosity=REPORTS) + ["--compat=haxe"]
 
 
 def list_sources(tree, listing_path):
@@ -1853,11 +1853,11 @@ def check_inputs(out):
                                                         ENTRY]).strip()
     checks = [
         ("compiler", f"the compiler's sources at {revision[:12]}",
-         [hashlink(), tool, "--no-output", f"--entry={INPUT_ENTRY}"] + [f"--root={root}" for root in roots]
+         [hashlink(), tool, "--no-output", f"--entry={INPUT_ENTRY}", "--compat=haxe"] + [f"--root={root}" for root in roots]
          + [f"--sources-file={sources}"]),
         ("ui", f"the UI library at {ui_revision[:12]}",
          [os.path.join(ROOT, "scripts", "haxeon"), "check", "--project", os.path.join(ui_tree, "packages", "ui"),
-          "--color", "never", "--diagnostic-format", "short"]),
+          "--compat=haxe", "--color", "never", "--diagnostic-format", "short"]),
     ]
     status = 0
     for key, name, command in checks:

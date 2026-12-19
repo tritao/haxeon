@@ -8,6 +8,7 @@ import haxeon.ui.core.UiEvent;
 import nativekit.ffi.NativeKit;
 import nativekit.ffi.NativeKitTypes;
 import nativekit.ffi.NativeKitTypes.NativeCursorShape;
+import std.bytes.Bytes;
 
 /** Routes decoded NativeKit window input into one Haxe UiContext. Hosts connect a context with `UiSurfaceBinding`. */
 internal class NativeInputAdapter {
@@ -290,7 +291,7 @@ internal class NativeInputAdapter {
 	static function fromCodepoint(codepoint:Int):String {
 		if (codepoint < 0 || codepoint > 0x10ffff || (codepoint >= 0xd800 && codepoint <= 0xdfff))
 			codepoint = 0xfffd;
-		var bytes = haxe.io.Bytes.alloc(codepoint <= 0x7f ? 1 : codepoint <= 0x7ff ? 2 : codepoint <= 0xffff ? 3 : 4);
+		var bytes = Bytes.alloc(codepoint <= 0x7f ? 1 : codepoint <= 0x7ff ? 2 : codepoint <= 0xffff ? 3 : 4);
 		if (bytes.length == 1)
 			bytes.set(0, codepoint);
 		else if (bytes.length == 2) {

@@ -32,10 +32,10 @@ class Main {
 	static function main():Void {
 		var total = 0;
 		for (frame in 0...10) {
-			haxeon.ProfileFrame.mark();
+			std.profile.ProfileFrame.mark();
 			total += slow(1000);
 		}
-		haxeon.ProfileFrame.idle();
+		std.profile.ProfileFrame.idle();
 		Sys.println('min call test $total');
 	}
 }

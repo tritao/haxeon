@@ -45,7 +45,7 @@ class IdentityPath {
 		if (status != 0)
 			return status;
 		if (!FileSystem.exists(graph)) {
-			Sys.println("The program does not read code identities (haxeon.build.CodeIdentity), so no graph was made.");
+			Sys.println("The program does not read code identities (std.build.CodeIdentity), so no graph was made.");
 			return 1;
 		}
 		Sys.println(report(File.getContent(graph), names[0], names[1]));

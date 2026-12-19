@@ -30,7 +30,7 @@ class WorkspaceProject {
 
 	/**
 	 * How many processes the project's tests are split across. Each runs the program with `--shard I/N` (see
-	 * `haxeon.test.Shards`), so a suite of independent groups takes as long as its slowest shard. One means the program runs
+	 * `std.test.Shards`), so a suite of independent groups takes as long as its slowest shard. One means the program runs
 	 * once, with no arguments.
 	 */
 	public final shards:Int;

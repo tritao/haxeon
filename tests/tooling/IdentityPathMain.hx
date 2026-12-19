@@ -1,10 +1,10 @@
+import cli.IdentityPath;
 import compiler.driver.CompilerArguments;
 import compiler.driver.CompilerDriver;
 import compiler.driver.CompilerSession;
 import portable.io.FileTree;
 import sys.FileSystem;
 import sys.io.File;
-import cli.IdentityPath;
 
 /**
  * `haxeon identity-path`: the import graph the compiler makes identities from (written when `HAXEON_IDENTITY_GRAPH` is set) and
@@ -20,7 +20,7 @@ class IdentityPathMain {
 		FileSystem.createDirectory(root);
 		var files = [
 			"Main"
-				=> 'import haxeon.build.CodeIdentity;
+				=> 'import std.build.CodeIdentity;
 class Main {
 	static function main():Int {
 		Sys.println(CodeIdentity.ofModule("Main"));

@@ -69,13 +69,30 @@ compile_with() {
 	local compiler_hl="$1"
 	local output_hl="$2"
 	echo "[bootstrap] $haxeon_hl $compiler_hl -> $output_hl"
-	(cd "$root_dir" && "$haxeon_hl" "$compiler_hl" \
+	local err_log="$work_dir/compile-err.log"
+	if (cd "$root_dir" && "$haxeon_hl" "$compiler_hl" \
 		--output="$output_hl" \
 		--build-mode=release \
 		--entry=compiler.driver.CompilerMain \
+		--compat=haxe \
 		--root=src \
 		--root=stdlib \
-		--sources-file="$sources_file")
+		--sources-file="$sources_file") 2>"$err_log"; then
+		cat "$err_log" >&2
+		return 0
+	fi
+	if grep -q 'Unknown compiler option "--compat=haxe"' "$err_log"; then
+		(cd "$root_dir" && "$haxeon_hl" "$compiler_hl" \
+			--output="$output_hl" \
+			--build-mode=release \
+			--entry=compiler.driver.CompilerMain \
+			--root=src \
+			--root=stdlib \
+			--sources-file="$sources_file")
+	else
+		cat "$err_log" >&2
+		return 1
+	fi
 }
 
 checked="$root_dir/bootstrap/compiler.hl"
@@ -138,6 +155,7 @@ if [[ -n "$c_bootstrap_out" ]]; then
 		--target=hlc \
 		--build-mode=release \
 		--entry=compiler.driver.CompilerMain \
+		--compat=haxe \
 		--root=src \
 		--root=stdlib \
 		--sources-file="$sources_file" \

@@ -1,9 +1,9 @@
-package haxeon.build;
+package std.build;
 
-import haxe.crypto.Sha256;
-import haxe.io.Path;
-import sys.FileSystem;
-import sys.io.File;
+import std.bytes.Bytes;
+import std.crypto.Sha256;
+import std.fs.Files;
+import std.fs.Path;
 
 /**
  * Which code and native libraries a running program was built from, for caches whose entries are only valid for the code that
@@ -28,18 +28,25 @@ class CodeIdentity {
 		#if wasm
 		return [];
 		#else
-		if (Sys.systemName() != "Linux" || !FileSystem.exists("/proc/self/maps"))
+		if (Sys.systemName() != "Linux")
 			return [];
+		var maps = switch Files.readText("/proc/self/maps") {
+			case Ok(text): text;
+			case Err(_): return [];
+		};
 		var seen = new Map<String, Bool>();
 		var paths:Array<String> = [];
-		for (line in File.getContent("/proc/self/maps").split("\n")) {
-			var slash = line.indexOf("/");
-			if (slash < 0)
+		for (line in maps.split("\n")) {
+			var slash = line.find("/");
+			if (slash == null)
 				continue;
-			var path = line.substr(slash);
-			if (!StringTools.startsWith(Path.withoutDirectory(path), namePrefix) || seen.exists(path)
-				|| !FileSystem.exists(path))
+			var path = line.slice(slash);
+			if (!Path.of(path).name().startsWith(namePrefix) || seen.exists(path))
 				continue;
+			switch Files.metadata(path) {
+				case Err(_): continue;
+				case Ok(_):
+			}
 			seen.set(path, true);
 			paths.push(path);
 		}
@@ -57,16 +64,12 @@ class CodeIdentity {
 		var paths = mappedLibraries(namePrefix);
 		if (paths.length == 0)
 			return null;
-		var entries = [for (path in paths) Path.withoutDirectory(path) + ":" + fileDigest(path)];
+		var entries = [for (path in paths) Path.of(path).name() + ":" + fileDigest(path)];
 		entries.sort(Reflect.compare);
-		return Sha256.encode(entries.join("\n"));
+		return Sha256.digest(Bytes.ofString(entries.join("\n"))).toHex();
 	}
 
 	/** The SHA-256 digest of the file `path`'s bytes, in lowercase hexadecimal. */
-	public static function fileDigest(path:String):String {
-		var digest = Sha256.make(File.getBytes(path)), hex = "";
-		for (index in 0...digest.length)
-			hex += StringTools.hex(digest.get(index), 2);
-		return hex.toLowerCase();
-	}
+	public static function fileDigest(path:String):String
+		return Sha256.digest(Files.read(path).unwrap()).toHex();
 }

@@ -41,7 +41,7 @@ class TypedMetadataMergeMain {
 			+ (edit ? "Edit.sum(node)" : "3")
 			+ " != 4) return 1; Other.make().cancel(); "
 			+ (promise ? "Binder.bind(Maker.make())(); " : "")
-			+ "return haxeon.build.CodeIdentity.ofModule('Main') == null ? 1 : read(1)"
+			+ "return std.build.CodeIdentity.ofModule('Main') == null ? 1 : read(1)"
 			+ (extra ? " + Extra.value()" : "")
 			+ "; } }";
 

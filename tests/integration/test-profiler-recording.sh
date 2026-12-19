@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Recording controls: --profile-start=manual opens the session paused, haxeon.ProfileRecording starts, pauses and
+# Recording controls: --profile-start=manual opens the session paused, std.profile.ProfileRecording starts, pauses and
 # resumes it, and the capture holds only the calls made while recording.
 set -euo pipefail
 
@@ -24,7 +24,7 @@ class Main {
 	static function frames(count:Int):Int {
 		var total = 0;
 		for (i in 0...count) {
-			haxeon.ProfileFrame.mark();
+			std.profile.ProfileFrame.mark();
 			total += work(20000);
 			Sys.sleep(0.005);
 		}
@@ -33,14 +33,14 @@ class Main {
 
 	static function main():Void {
 		var total = frames(20);
-		var started = haxeon.ProfileRecording.start();
+		var started = std.profile.ProfileRecording.start();
 		total += frames(25);
-		var paused = haxeon.ProfileRecording.pause();
+		var paused = std.profile.ProfileRecording.pause();
 		total += frames(20);
-		var resumed = haxeon.ProfileRecording.toggle();
+		var resumed = std.profile.ProfileRecording.toggle();
 		total += frames(20);
-		haxeon.ProfileFrame.idle();
-		Sys.println('recording test $total $started $paused $resumed ${haxeon.ProfileRecording.recording()}');
+		std.profile.ProfileFrame.idle();
+		Sys.println('recording test $total $started $paused $resumed ${std.profile.ProfileRecording.recording()}');
 	}
 }
 HAXE

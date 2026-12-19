@@ -10,7 +10,7 @@ import sys.io.File;
 
 /**
  * Code identities for the program being compiled, published to the running program through the stdlib module
- * `haxeon.build.CodeIdentityTable`.
+ * `std.build.CodeIdentityTable`.
  *
  * The identity of a module is a hash of its own source, the identities of the modules it imports (so, transitively, of its
  * whole dependency closure) and the compiler salt. Import cycles are condensed first: every module of a cycle shares one

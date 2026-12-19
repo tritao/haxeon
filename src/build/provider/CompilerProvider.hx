@@ -167,6 +167,8 @@ class CompilerProvider {
 			arguments.push(CompileOptions.SCRIPT_MODULE + context.scriptModule);
 		if (!compilerInputs.inlineEnabled)
 			arguments.push("--no-inline");
+		if (compilerInputs.compatHaxe && !context.selfHosted)
+			arguments.push(CompileOptions.COMPAT_HAXE);
 		for (rule in compilerInputs.nullSafety)
 			arguments.push(CompileOptions.NULL_SAFETY + rule.argument());
 		for (rule in compilerInputs.warnings(context.warnings))
@@ -400,6 +402,12 @@ class CompilerProvider {
 				defines.push(d);
 		for (d in defines)
 			arguments.push("--define=" + d);
+		var unitCompatHaxe = false;
+		for (pkg in unitPackages)
+			if (pkg.manifest.compatHaxe)
+				unitCompatHaxe = true;
+		if (unitCompatHaxe)
+			arguments.push(CompileOptions.COMPAT_HAXE);
 		arguments.push("--stdlib=" + stdlib);
 
 		var prebuilt = source == null ? AotCompiler.program(home) : null,

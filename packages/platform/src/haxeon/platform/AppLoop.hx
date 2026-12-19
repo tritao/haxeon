@@ -43,7 +43,7 @@ class AppLoop implements Disposable {
 	var redrawDeferred = false;
 	var disposed = false;
 	var disposalRequested = false;
-	var failure:Null<haxe.Exception>;
+	var failure:Null<Exception>;
 
 	/** Whether a frame has reached the screen yet. */
 	public var firstFramePresented(default, null) = false;
@@ -87,7 +87,7 @@ class AppLoop implements Disposable {
 					requestRedraw();
 				}
 			});
-		} catch (error:haxe.Exception) {
+		} catch (error:Exception) {
 			#if !wasm
 			if (publications != null) publications.dispose();
 			#end
@@ -238,7 +238,7 @@ class AppLoop implements Disposable {
 				requestRedraw();
 			}
 			stopped = stopped || app.shouldQuit();
-		} catch (error:haxe.Exception) {
+		} catch (error:Exception) {
 			fail(error);
 		}
 		if (!stopped || pending != null)
@@ -266,7 +266,7 @@ class AppLoop implements Disposable {
 				#end
 				if (limit.needsFrames()) surface.requestFrame();
 			}
-		} catch (error:haxe.Exception) fail(error);
+		} catch (error:Exception) fail(error);
 	}
 
 	function draw(width:Int, height:Int, ?timeSeconds:Float):Void {
@@ -303,7 +303,7 @@ class AppLoop implements Disposable {
 			frameRan = true;
 			lastFrameAt = now;
 			app.frame(tick, frame);
-		} catch (error:haxe.Exception) fail(error);
+		} catch (error:Exception) fail(error);
 	}
 
 	function requestRedraw():Void {
@@ -323,7 +323,7 @@ class AppLoop implements Disposable {
 		if (limit.reached) stopped = true;
 	}
 
-	function fail(error:haxe.Exception):Void {
+	function fail(error:Exception):Void {
 		if (failure == null)
 			failure = error;
 		stopped = true;

@@ -3,7 +3,6 @@ package std.memory;
 #if wasmgc
 #error "std.memory.Collector is not available on Wasm GC, which leaves collection to the engine"
 #end
-import haxe.Int64;
 #if !wasm
 // Only the HashLink presets read it, and the module is not available on Wasm.
 import std.process.Environment;
@@ -170,7 +169,7 @@ class Collector {
 		switch mode {
 			case Throughput:
 				var cm = presetConcurrentMark(false);
-				setMinimumTriggerBytes(Int64.ofInt(64 * 1024 * 1024));
+				setMinimumTriggerBytes(64 * 1024 * 1024);
 				setLiveTriggerRatio(1.0);
 				if (cm) {
 					presetEvacuationDisable();
@@ -183,12 +182,12 @@ class Collector {
 				// Evacuation and concurrent marking are mutually exclusive in the runtime: disable evacuation first so
 				// `setConcurrentMark(true)` can turn concurrent marking on when threads are available.
 				presetEvacuationDisable();
-				setMinimumTriggerBytes(Int64.ofInt(32 * 1024 * 1024));
+				setMinimumTriggerBytes(32 * 1024 * 1024);
 				setLiveTriggerRatio(0.75);
 				setConcurrentMark(presetConcurrentMark(true));
 			case LowMemory:
 				var cm = presetConcurrentMark(false);
-				setMinimumTriggerBytes(Int64.ofInt(16 * 1024 * 1024));
+				setMinimumTriggerBytes(16 * 1024 * 1024);
 				setLiveTriggerRatio(0.50);
 				if (cm) {
 					presetEvacuationDisable();

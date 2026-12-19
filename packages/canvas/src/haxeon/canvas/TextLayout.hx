@@ -3,6 +3,7 @@ package haxeon.canvas;
 import haxeon.canvas.TextStyle.*;
 
 import nativekit.ffi.NativeKitCanvas;
+import std.bytes.Bytes;
 
 /** A shaped text layout resource with a stable handle and mutable UTF-8 content. */
 class TextLayout extends CanvasResource {
@@ -165,7 +166,7 @@ class TextLayout extends CanvasResource {
 	 */
 	public function setGridPositions(positions:Array<Float>):Void {
 		if (positions == null) throw new Exception("Text grid positions cannot be null");
-		var bytes = haxe.io.Bytes.alloc(positions.length * 4);
+		var bytes = Bytes.alloc(positions.length * 4);
 		for (index in 0...positions.length) bytes.setFloat(index * 4, positions[index]);
 		CanvasResult.check(NativeKitCanvas.nkcanvas_text_layout_set_grid_positions(nativeHandle(), bytes),
 			"textLayout.setGridPositions");
@@ -311,7 +312,7 @@ class TextLayout extends CanvasResource {
 		nativeEnd.set_affinity(end.affinity);
 		var result = NativeKitCanvas.nkcanvas_text_layout_get_selection_rects(nativeHandle(), nativeStart, nativeEnd);
 		CanvasResult.check(result.status, "textLayout.selectionRects");
-		var bytes:haxe.io.Bytes = result.out_buffer;
+		var bytes:Bytes = result.out_buffer;
 		var recordBytes = 20;
 		if (bytes.length % recordBytes != 0)
 			throw new Exception("Text selection geometry contains a truncated rectangle");
@@ -340,12 +341,12 @@ class TextLayout extends CanvasResource {
 	static inline final lineRectRecordBytes:Int = 20;
 
 	@:allow(haxeon.ui.widgets.text.TextEditorLayout)
-	function lineRectBuffer(start:Int, end:Int, minY:Float, maxY:Float):haxe.io.Bytes {
+	function lineRectBuffer(start:Int, end:Int, minY:Float, maxY:Float):Bytes {
 		if (start < 0 || end < start || !minY.isFinite() || !maxY.isFinite() || maxY < minY)
 			throw new Exception("Text line rectangle arguments are invalid");
 		var result = NativeKitCanvas.nkcanvas_text_layout_get_line_rects(nativeHandle(), start, end, minY, maxY);
 		CanvasResult.check(result.status, "textLayout.lineRects");
-		var bytes:haxe.io.Bytes = result.out_buffer;
+		var bytes:Bytes = result.out_buffer;
 		if (bytes.length % lineRectRecordBytes != 0)
 			throw new Exception("Text line geometry contains a truncated rectangle");
 		for (index in 0...(bytes.length / lineRectRecordBytes).toInt())
@@ -355,7 +356,7 @@ class TextLayout extends CanvasResource {
 	}
 
 	@:allow(haxeon.ui.widgets.text.TextEditorLayout)
-	static inline function lineRectAt(bytes:haxe.io.Bytes, offset:Int):Rect
+	static inline function lineRectAt(bytes:Bytes, offset:Int):Rect
 		return new Rect(readFloat(bytes, offset + 4), readFloat(bytes, offset + 8),
 			readFloat(bytes, offset + 12), readFloat(bytes, offset + 16));
 
@@ -492,7 +493,7 @@ class TextLayout extends CanvasResource {
 		return result.out_offset;
 	}
 
-	static inline function readFloat(bytes:haxe.io.Bytes, offset:Int):Float {
+	static inline function readFloat(bytes:Bytes, offset:Int):Float {
 		var value = bytes.getFloat(offset);
 		if (!value.isFinite())
 			throw new Exception("Text selection geometry contains a non-finite value");

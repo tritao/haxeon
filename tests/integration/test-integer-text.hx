@@ -4,8 +4,8 @@
  * editor packages, but the two modules that implement the model on integer positions. The integer-text suite runs it, and the
  * pre-push hook when a push changes a file under one of its roots.
  */
-import haxe.io.Path;
 import haxeon.Script;
+import std.fs.Path;
 
 final ROOTS = ["stdlib/std", "packages/ui/src", "packages/editor/src"];
 final IMPLEMENTATION = [
@@ -15,7 +15,10 @@ final IMPLEMENTATION = [
 ];
 
 function main() {
-	Sys.setCwd(Path.directory(Path.directory(Script.directory())));
+	final parent = Path.of(Script.directory()).parent();
+	final root = parent != null ? parent.parent() : null;
+	if (root != null)
+		Sys.setCwd(root.toString());
 	var files = [
 		for (root in ROOTS)
 			for (file in Script.files(root, ".hx"))

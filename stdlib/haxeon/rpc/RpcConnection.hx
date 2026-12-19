@@ -188,7 +188,7 @@ class RpcConnection {
 		return promise.future;
 	}
 
-	@:noWarning("throw-non-exception")
+	@:noWarning("catch-dynamic", "throw-non-exception")
 	function sendCancellation(id:Int, settle:Void->Void):Void {
 		try
 			enqueue(Cancel(id))
@@ -258,7 +258,7 @@ class RpcConnection {
 		closeWith(Disconnected(false));
 
 	/** `close`, recording `error` as why. */
-	@:noWarning("throw-non-exception")
+	@:noWarning("catch-dynamic", "throw-non-exception")
 	function closeWith(error:RpcError):Void {
 		if (!open)
 			return;
@@ -427,7 +427,7 @@ class RpcConnection {
 						activeCount--;
 						state.finish(false);
 					}
-				} catch (_:Dynamic) {
+				} catch (_:Exception) {
 					try
 						finish(state, Bytes.alloc(0), HandlerFailed)
 					catch (_:RpcMessageTooLarge) {

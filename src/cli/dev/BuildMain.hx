@@ -200,21 +200,30 @@ class BuildMain {
 	}
 
 	static function compileWith(compiler:String, output:String, sourcesFile:String):Int {
-		var status = run(hashlink(), [compiler].concat(compilerArguments(output, sourcesFile)));
+		var status = run(hashlink(), [compiler].concat(compilerArguments(output, sourcesFile, true)));
+		if (status != 0) {
+			// A pre-compat stage0 seed does not yet accept --compat=haxe; retry without it.
+			status = run(hashlink(), [compiler].concat(compilerArguments(output, sourcesFile, false)));
+		}
 		if (status != 0)
 			Sys.stderr().writeString('HashLink compiler failed ($status): $compiler -> $output\n');
 		return status;
 	}
 
-	static function compilerArguments(output:String, sourcesFile:String):Array<String>
-		return [
+	static function compilerArguments(output:String, sourcesFile:String, compatHaxe:Bool):Array<String> {
+		var args = [
 			'--output=$output',
 			'--build-mode=${ToolArtifacts.BUILD_MODE}',
-			"--entry=compiler.driver.CompilerMain",
+			"--entry=compiler.driver.CompilerMain"
+		];
+		if (compatHaxe)
+			args.push(compiler.CompileOptions.COMPAT_HAXE);
+		return args.concat([
 			"--root=src",
 			"--root=stdlib",
 			'--sources-file=$sourcesFile'
-		];
+		]);
+	}
 
 	static function sourceManifest():Array<String> {
 		var result = [];

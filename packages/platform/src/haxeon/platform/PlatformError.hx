@@ -1,7 +1,7 @@
 package haxeon.platform;
 
 /** Structured package failure. Codes are scoped to domain. */
-class PlatformError extends haxe.Exception {
+class PlatformError extends Exception {
 	/** The library the code comes from, such as `nativekit`. */
 	public final domain:String;
 

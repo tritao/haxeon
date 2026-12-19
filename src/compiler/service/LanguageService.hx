@@ -241,6 +241,7 @@ class LanguageService {
 	var activeWarnings:Array<compiler.WarningRule> = [];
 	var activeEscapingClosures:Array<String> = [];
 	var activeLambdaTrailingValues = false;
+	var activeCompatHaxe = false;
 	var activeSourceScope:Null<Array<String>> = null;
 
 	/**
@@ -572,7 +573,7 @@ class LanguageService {
 			ffiIdentity:String = "", ?nullSafety:Array<compiler.NullSafetyRule>,
 			?sourcePackages:Array<compiler.SourcePackages.SourcePackage>, ?documentedPackage:String,
 			?warnings:Array<compiler.WarningRule>, ?escapingClosures:Array<String>,
-			?sourceScope:Array<String>, ?buildCacheDirectories:Array<String>):Void {
+			?sourceScope:Array<String>, ?buildCacheDirectories:Array<String>, compatHaxe:Bool = false):Void {
 		requireOwnCompiler();
 		var key = scopeIdentity + "\n" + ffiIdentity,
 			nextNullSafety = nullSafety == null ? [] : nullSafety,
@@ -584,6 +585,7 @@ class LanguageService {
 				&& activeIdentity == identity
 				&& this.documentedPackage == documentedPackage
 				&& activeLambdaTrailingValues == recordsLambdaTrailingValues
+				&& activeCompatHaxe == compatHaxe
 				&& sameStrings(activeDefines, defines)
 				&& sameNullSafety(activeNullSafety, nextNullSafety)
 				&& sameSourcePackages(activeSourcePackages, nextSourcePackages)
@@ -660,6 +662,7 @@ class LanguageService {
 		activeWarnings = nextWarnings.copy();
 		activeEscapingClosures = nextEscapingClosures.copy();
 		activeLambdaTrailingValues = recordsLambdaTrailingValues;
+		activeCompatHaxe = compatHaxe;
 		activeSourceScope = nextScope;
 		editorDefines = [for (define in defines) define => "1"];
 		workspaceIndex.clear();
@@ -671,7 +674,8 @@ class LanguageService {
 			.withSourcePackages(nextSourcePackages)
 			.withLambdaTrailingValues(recordsLambdaTrailingValues)
 			.withWarnings(nextWarnings)
-			.withEscapingClosures(nextEscapingClosures);
+			.withEscapingClosures(nextEscapingClosures)
+			.withCompatHaxe(compatHaxe);
 	}
 
 	function replayScopedSources(target:Compiler, scope:Null<Array<String>>):Int {

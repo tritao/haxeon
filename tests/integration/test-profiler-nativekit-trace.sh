@@ -25,7 +25,7 @@ import nativekit.ffi.NativeKitTypes;
 class TraceProbe {
 	static function main():Int {
 		var runtime = Runtime.start();
-		if (!haxeon.ProfileNativeTrace.install("nativekit"))
+		if (!std.profile.ProfileNativeTrace.install("nativekit"))
 			return 3;
 		var options = new WindowOptions();
 		options.set_width(400);

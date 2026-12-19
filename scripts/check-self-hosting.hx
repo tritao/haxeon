@@ -36,7 +36,8 @@ function main() {
 	// program cases further down still build in development mode, which covers its metadata.
 	var toolMode = "--build-mode=" + StringTools.trim(Script.output(Script.haxeon(), ["dev", "tool-build-mode"]));
 	var arguments = [
-		toolMode, "--entry=compiler.driver.CompilerMain", "--root=src", "--root=stdlib", '--sources-file=$sources'
+		toolMode, "--compat=haxe", "--entry=compiler.driver.CompilerMain", "--root=src", "--root=stdlib",
+		'--sources-file=$sources'
 	];
 
 	var previous = haxeBuiltCompiler;

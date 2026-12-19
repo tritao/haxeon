@@ -1,4 +1,4 @@
-import haxeon.ProfileSpan;
+import std.profile.ProfileSpan;
 
 function main():Int {
 	ProfileSpan.begin("outer");

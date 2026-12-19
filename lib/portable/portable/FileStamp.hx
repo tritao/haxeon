@@ -28,7 +28,7 @@ class FileStamp {
 		var stat;
 		try {
 			stat = sys.FileSystem.stat(path);
-		} catch (_:Dynamic) {
+		} catch (_:haxe.Exception) {
 			return null;
 		}
 		var stamp = Bytes.alloc(BYTES);

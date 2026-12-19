@@ -243,6 +243,18 @@ class PackageManifest {
 	 */
 	public final warnings:Array<compiler.WarningRule>;
 
+	/**
+	 * Compatibility profiles enabled for this package (`compat = ["haxe"]`, ADR 0047).
+	 * Empty by default, so legacy Haxe 4 `haxe.*` and `sys.*` modules are opt-in.
+	 */
+	public final compat:Array<String>;
+
+	/** Whether Haxe 4 compatibility (`"haxe"` in `compat`, ADR 0047) is enabled for this package. */
+	public var compatHaxe(get, never):Bool;
+
+	function get_compatHaxe():Bool
+		return compat.indexOf("haxe") >= 0;
+
 	public final outputDir:String;
 
 	/** Shader module names mapped to named preprocessor define sets. */
@@ -279,10 +291,11 @@ class PackageManifest {
 			?app:AppManifest, ?packageVersion:String, ?publish:PublishManifest,
 			?patches:Map<String, Map<String, String>>, ?shaderVariants:Map<String, Map<String, Array<String>>>,
 			?friends:Array<String>, documentationRequired:Bool = false, ?warnings:Array<compiler.WarningRule>,
-			?closureParameters:ClosureParameters) {
+			?closureParameters:ClosureParameters, ?compat:Array<String>) {
 		this.version = version;
 		this.closureParameters = closureParameters ?? ClosureParameters.Escaping;
 		this.warnings = warnings == null ? [] : warnings.copy();
+		this.compat = compat == null ? [] : compat.copy();
 		this.packageName = packageName;
 		this.friends = friends == null ? [] : friends.copy();
 		this.documentationRequired = documentationRequired;
@@ -321,14 +334,25 @@ class PackageManifest {
 			native, ffi,
 			compatibility, inlineEnabled, nullSafety, nullSafetyRules, instrument, app, packageVersion, publish,
 			patches,
-			shaderVariants, friends, documentationRequired, warnings, closureParameters);
+			shaderVariants, friends, documentationRequired, warnings, closureParameters, compat);
 
 	/** This manifest with inlining on or off, as `inline` sets it. */
 	public function withInlining(enabled:Bool):PackageManifest
 		return new PackageManifest(version, packageName, entry, legacySources, sourceRoots, unscopedSourceRoots,
 			scopeSourceRoots, workspace, target, defines, outputDir, dependencies, native, ffi, compatibility, enabled,
 			nullSafety, nullSafetyRules, instrument, app, packageVersion, publish, patches, shaderVariants, friends,
-			documentationRequired, warnings, closureParameters);
+			documentationRequired, warnings, closureParameters, compat);
+
+	/** This manifest with Haxe 4 compatibility (`compat = ["haxe"]`, ADR 0047) enabled or disabled. */
+	public function withCompatHaxe(enabled:Bool):PackageManifest {
+		var next = [for (profile in compat) if (profile != "haxe") profile];
+		if (enabled)
+			next.push("haxe");
+		return new PackageManifest(version, packageName, entry, legacySources, sourceRoots, unscopedSourceRoots,
+			scopeSourceRoots, workspace, target, defines, outputDir, dependencies, native, ffi, compatibility,
+			inlineEnabled, nullSafety, nullSafetyRules, instrument, app, packageVersion, publish, patches,
+			shaderVariants, friends, documentationRequired, warnings, closureParameters, next);
+	}
 
 	/** The manifest `haxeon create` writes and every lookup prefers. */
 	public static inline final TOML_NAME = "haxeon.toml";
@@ -380,7 +404,7 @@ class PackageManifest {
 	static final FIELD_ORDER = [
 		"version", "name", "entry", "sources", "sourceRoots", "unscopedSourceRoots", "scopeSourceRoots", "workspace",
 		"target",
-		"defines", "inline", "nullSafety", "closureParameters", "warnings", "outputDir", "package", "app",
+		"defines", "compat", "inline", "nullSafety", "closureParameters", "warnings", "outputDir", "package", "app",
 		"dependencies", "patch", "native",
 		"ffi",
 		"format", "compatibility", "publish", "instrument", "shaderVariants"
@@ -537,7 +561,22 @@ class PackageManifest {
 			parsePublish(raw, path), parsePatches(raw, path), parseShaderVariants(raw, path),
 			packageData == null ? [] : packageData.stringArray("friends", []),
 			packageData != null && parseDocumentation(packageData, path), parseWarnings(raw, path),
-			parseClosureParameters(raw, path));
+			parseClosureParameters(raw, path), parseCompat(raw, path));
+	}
+
+	static final COMPAT_VALUES = ["haxe"];
+
+	/** `compat`: an array of compatibility profiles (`["haxe"]`, ADR 0047). */
+	static function parseCompat(raw:ManifestObject, path:String):Array<String> {
+		var values = raw.stringArray("compat", []);
+		var result:Array<String> = [];
+		for (value in values) {
+			if (COMPAT_VALUES.indexOf(value) < 0)
+				throw new UsageError('$path "compat" contains unknown profile "$value" (valid: ${COMPAT_VALUES.join(", ")})');
+			if (result.indexOf(value) < 0)
+				result.push(value);
+		}
+		return result;
 	}
 
 	/** The `[package]` table, named by the manifest's path in errors, or null when it is left out. */
@@ -684,7 +723,7 @@ class PackageManifest {
 	public static function program(name:String, entry:Null<String>, sources:Array<String>, sourceRoots:Array<String>,
 			scopeSourceRoots:Bool, defines:Array<String>, inlineEnabled:Null<Bool>,
 			dependencies:Map<String, project.sources.PackageSource>, ?nullSafetyRules:Array<NullSafetyRule>,
-			documentationRequired:Bool = false):PackageManifest {
+			documentationRequired:Bool = false, ?compat:Array<String>):PackageManifest {
 		var declared:Map<String, PackageDependency> = [];
 		for (dependency => source in dependencies)
 			declared.set(dependency, new PackageDependency(new PackageId(dependency), source));
@@ -693,7 +732,7 @@ class PackageManifest {
 			declared, null, null, new PackageCompatibility(), inlineEnabled,
 			NullSafetyMode.Off,
 			nullSafetyRules == null ? [] : nullSafetyRules, null, null, null, null, null, null, null,
-			documentationRequired);
+			documentationRequired, null, null, compat);
 	}
 
 	/** A Java package name with at least two parts, as Android requires of an application ID. */

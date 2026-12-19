@@ -269,18 +269,18 @@ class WasmStrings {
 
 	/** Formats a signed 32-bit integer in decimal, including `-2147483648`. */
 	public static function intToString(value:Int):String
-		return int64ToString(haxe.Int64.ofInt(value));
+		return int64ToString((value:Int64));
 
 	/** Formats a signed 64-bit integer in decimal, including `-9223372036854775808`. */
-	public static function int64ToString(value:haxe.Int64):String
+	public static function int64ToString(value:Int64):String
 		return formatUInt64(value < 0 ? -value : value, value < 0);
 
 	/** Formats a 64-bit integer's bits as an unsigned decimal integer. */
-	public static function uint64ToString(value:haxe.Int64):String
+	public static function uint64ToString(value:Int64):String
 		return formatUInt64(value, false);
 
-	static function formatUInt64(magnitude:haxe.Int64, negative:Bool):String {
-		var high:haxe.Int64 = magnitude;
+	static function formatUInt64(magnitude:Int64, negative:Bool):String {
+		var high:Int64 = magnitude;
 		var hasTail = magnitude < 0;
 		var tail = 0;
 		if (hasTail) {

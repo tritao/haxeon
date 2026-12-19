@@ -11,8 +11,8 @@ trap 'rm -rf -- "$workspace_dir" "$source_cache"' EXIT
 mkdir -p "$workspace_dir/suite/src"
 printf '%s\n' '{"version":1,"package":{"name":"suite"},"entry":"Main","sourceRoots":["src"]}' > "$workspace_dir/suite/haxeon.json"
 cat > "$workspace_dir/suite/src/Main.hx" <<'HX'
-import haxeon.test.Shards;
-import haxeon.test.Shards.TestGroup;
+import std.test.Shards;
+import std.test.Shards.TestGroup;
 
 function main():Int {
 	var groups:Array<TestGroup> = [

@@ -18,7 +18,7 @@ class Main {
   }
 
   static function main():Void {
-    haxeon.ProfileCounter.set("capture.test.counter", 7);
+    std.profile.ProfileCounter.set("capture.test.counter", 7);
     std.thread.Thread.spawn("capture.worker", () -> measured(1000)).join();
     Sys.println("profile capture test " + measured(1000));
   }

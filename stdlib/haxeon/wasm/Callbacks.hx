@@ -64,6 +64,7 @@ class Callbacks {
 	}
 
 	/** Registers a closure and returns the handle native code calls it through. */
+	@:noWarning("catch-dynamic", "throw-non-exception")
 	public static function create(entry:String, signature:String, closure:Dynamic):hl.Abstract<"native_callback"> {
 		var id = freeIds.pop() ?? closures.length;
 		if (id == closures.length) {

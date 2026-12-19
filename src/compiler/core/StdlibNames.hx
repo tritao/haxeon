@@ -356,7 +356,7 @@ class StdlibNames {
 	public static inline final FUTURE = "std.async.Future";
 
 	/** The module the compiler rewrites with each compile's code identities. */
-	public static inline final CODE_IDENTITY_TABLE = "haxeon.build.CodeIdentityTable";
+	public static inline final CODE_IDENTITY_TABLE = "std.build.CodeIdentityTable";
 
 	public static inline final WASM_HOST_ERROR = "haxeon.wasm.HostError";
 	public static inline final WASM_UNCAUGHT = "haxeon.wasm.Uncaught";

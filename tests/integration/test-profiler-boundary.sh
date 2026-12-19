@@ -40,11 +40,11 @@ class Main {
 		sys.io.File.saveContent(path, "hello boundary");
 		var total = 0;
 		for (i in 0...5) {
-			haxeon.ProfileFrame.mark();
+			std.profile.ProfileFrame.mark();
 			pause();
 			total += readBack(path);
 		}
-		haxeon.ProfileFrame.idle();
+		std.profile.ProfileFrame.idle();
 		Sys.println("boundary test " + total);
 	}
 }

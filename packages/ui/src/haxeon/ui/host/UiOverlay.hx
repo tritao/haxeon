@@ -100,7 +100,7 @@ class UiOverlay implements Disposable {
 			dirty = false;
 			try {
 				ctx.submit(view, layout);
-			} catch (error:haxe.Exception) {
+			} catch (error:Exception) {
 				dirty = true;
 				throw error;
 			}

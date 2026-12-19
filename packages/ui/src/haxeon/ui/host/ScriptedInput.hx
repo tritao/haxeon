@@ -5,10 +5,10 @@ import haxeon.platform.event.PlatformEvent;
 
 import nativekit.ffi.NativeKit;
 import nativekit.ffi.NativeKitTypes;
+import std.fs.Files;
 import std.json.Json;
 import std.json.JsonValue;
 import std.time.Instant;
-import sys.io.File;
 
 /** Timed, window-local logical input through the normal managed event pump.
     Times are seconds after the first content-ready frame; coordinates are window logical pixels.
@@ -36,7 +36,7 @@ internal class ScriptedInput {
 	function get_complete():Bool return index == events.length;
 
 	public function new(path:String) {
-		var script = switch Json.parse(File.getContent(path)) {
+		var script = switch Json.parse(Files.readText(path).unwrap()) {
 			case Ok(value): value;
 			case Err(error): throw new Exception('Input script is not JSON: $error');
 		}

@@ -1,6 +1,5 @@
 package haxeon.ui.style;
 
-import haxe.io.Bytes;
 import haxeon.Hashing;
 import haxeon.ui.Color;
 import haxeon.ui.Insets;
@@ -18,6 +17,7 @@ import haxeon.ui.style.StyleProperty.StyleRecord;
 import haxeon.ui.style.StyleProperty.StyleTransformProperty;
 import haxeon.ui.style.StyleProperty.StyleTypedProperty;
 import haxeon.ui.style.StyleProperty.StyleValueKind;
+import std.bytes.Bytes;
 
 /**
  * The resolved style of a node: every property's value and where it came from. It never changes once made, so a resolver

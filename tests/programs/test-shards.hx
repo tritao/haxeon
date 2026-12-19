@@ -1,5 +1,5 @@
-import haxeon.test.Shards;
-import haxeon.test.Shards.TestGroup;
+import std.test.Shards;
+import std.test.Shards.TestGroup;
 
 function expect(condition:Bool, message:String):Void {
 	if (!condition)

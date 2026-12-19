@@ -1,4 +1,4 @@
-package haxeon.build;
+package std.build;
 
 /**
  * The code identity of every module the program was built from. The compiler rewrites the text between the markers on each
@@ -17,9 +17,9 @@ class CodeIdentityTable {
 		if (known == null) {
 			known = [];
 			for (line in data.split("\n")) {
-				var tab = line.indexOf("\t");
-				if (tab > 0)
-					known.set(line.substr(0, tab), line.substr(tab + 1));
+				var parts = line.split("\t");
+				if (parts.length >= 2 && parts[0] != "")
+					known.set(parts[0], parts.slice(1).join("\t"));
 			}
 			index = known;
 		}

@@ -7,7 +7,7 @@ import sys.io.File;
 import sys.io.Process;
 
 /**
- * Code identities (`haxeon.build.CodeIdentity.ofModule`): editing a module changes its identity and its dependants' and
+ * Code identities (`std.build.CodeIdentity.ofModule`): editing a module changes its identity and its dependants' and
  * nothing else; clean and incremental builds agree; builds are deterministic; the compiler version and the defines are part of
  * every identity; import cycles share one identity.
  *
@@ -21,7 +21,7 @@ class CodeIdentityMain {
 	static function sources(edits:Map<String, String>):Map<String, String> {
 		var files = [
 			"Main"
-				=> 'import haxeon.build.CodeIdentity;
+				=> 'import std.build.CodeIdentity;
 class Main {
 	static function main():Int {
 		var seen = [A.value(), D.value(), E.value(), Z.value()];

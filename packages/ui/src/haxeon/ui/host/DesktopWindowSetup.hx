@@ -11,6 +11,7 @@ import std.bytes.Bytes;
 import std.fs.FileHandle;
 import std.fs.Files;
 import std.fs.OpenMode;
+import std.fs.Path;
 import std.json.Json;
 import std.json.JsonField;
 import std.json.JsonObject;
@@ -211,8 +212,8 @@ internal class EventRecording {
 			events:EventPump):Null<EventRecording> {
 		var path = diagnostics.recordPath;
 		if (path == null) return null;
-		var directory = haxe.io.Path.directory(path);
-		if (directory != "") switch Files.createDirectory(directory) {
+		var directory = Path.of(path).parent();
+		if (directory != null) switch Files.createDirectory(directory) {
 			case Ok(_):
 			case Err(error): throw new Exception('Event recording directory failed: $error');
 		}

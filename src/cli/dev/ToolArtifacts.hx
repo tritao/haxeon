@@ -152,6 +152,7 @@ class ToolArtifacts {
 				builder,
 				'--build-mode=$BUILD_MODE',
 				"--verbosity=quiet",
+				"--compat=haxe",
 				'--entry=${request.main}',
 				'--stdlib=${absolutePath("stdlib")}',
 				'--output=$built'

@@ -9,6 +9,7 @@ import haxeon.ui.TextLayout.TextRangeRect;
 import nativekit.ffi.NativeKitTypes.Result;
 import nativekit.ffi.NativeKitTypes.TextInputFlags;
 import nativekit.ffi.NativeKitTypes.TextInputType;
+import std.bytes.Bytes;
 import std.reactive.Signal;
 
 /** Synchronizes Haxe editor state with NativeKit's custom-surface IME API. */
@@ -317,14 +318,14 @@ class TextInputBridge implements Disposable {
 		}
 	}
 
-	static final EmptyRangeBytes:haxe.io.Bytes = haxe.io.Bytes.alloc(0);
+	static final EmptyRangeBytes:Bytes = Bytes.alloc(0);
 
-	static function encodeRangeRects(rects:Null<Array<TextRangeRect>>):haxe.io.Bytes {
+	static function encodeRangeRects(rects:Null<Array<TextRangeRect>>):Bytes {
 		if (rects == null || rects.length == 0)
 			return EmptyRangeBytes;
 		if (rects.length > (0x7fffffff / 32).toInt())
 			throw new Exception("Text input geometry contains too many rectangles");
-		var bytes = haxe.io.Bytes.alloc(rects.length * 32);
+		var bytes = Bytes.alloc(rects.length * 32);
 		for (index in 0...rects.length) {
 			var rect = rects[index];
 			if (rect == null || rect.start < 0 || rect.end < rect.start || !finite(rect.x) || !finite(rect.y)

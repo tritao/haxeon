@@ -1,14 +1,13 @@
 package haxeon.ui.settings;
 
-import haxe.io.Path;
 import haxeon.ui.properties.PropertyValue;
+import std.fs.Files;
+import std.fs.Path;
 import std.json.Json;
 import std.json.JsonField;
 import std.json.JsonObject;
 import std.json.JsonValue;
 import std.reactive.Signal;
-import sys.FileSystem;
-import sys.io.File;
 
 import haxeon.ui.settings.SettingDefinition;
 /**
@@ -239,16 +238,22 @@ class SettingsStore implements Observable {
 			new JsonField("values", JsonValue.Object(JsonObject.of(values))),
 			new JsonField("state", JsonValue.Object(JsonObject.of(saved)))
 		]));
-		var temporary = file + ".tmp";
-		try {
-			createDirectories(Path.directory(file));
-			File.saveContent(temporary, Json.print(document, "\t"));
-			FileSystem.rename(temporary, file);
-			lastError = null;
-			return true;
-		} catch (error:Exception) {
-			lastError = 'Could not save settings to "$file": $error';
-			return false;
+		var parent = Path.of(file).parent();
+		if (parent != null) {
+			switch Files.createDirectory(parent) {
+				case Ok():
+				case Err(error):
+					lastError = 'Could not save settings to "$file": $error';
+					return false;
+			}
+		}
+		switch Files.writeAtomicText(file, Json.print(document, "\t")) {
+			case Ok():
+				lastError = null;
+				return true;
+			case Err(error):
+				lastError = 'Could not save settings to "$file": $error';
+				return false;
 		}
 	}
 
@@ -258,14 +263,16 @@ class SettingsStore implements Observable {
 
 	function load():Void {
 		var file = this.file;
-		if (file == null || !FileSystem.exists(file))
+		if (file == null)
 			return;
 		// A damaged or unreadable file only resets these conveniences; the next save replaces it.
-		var content:String;
-		try content = File.getContent(file) catch (error:Exception) {
-			lastError = 'Could not read settings from "$file": $error';
-			return;
-		}
+		var content = switch Files.readText(file) {
+			case Ok(text): text;
+			case Err(NotFound): return;
+			case Err(error):
+				lastError = 'Could not read settings from "$file": $error';
+				return;
+		};
 		var raw = switch Json.parse(content) {
 			case Ok(value): value;
 			case Err(error):
@@ -360,13 +367,6 @@ class SettingsStore implements Observable {
 		var keys = [for (key in map.keys()) key];
 		keys.sort((first, second) -> Reflect.compare(first, second));
 		return keys;
-	}
-
-	static function createDirectories(directory:String):Void {
-		if (directory == null || directory.isEmpty() || FileSystem.exists(directory))
-			return;
-		createDirectories(Path.directory(directory));
-		FileSystem.createDirectory(directory);
 	}
 }
 

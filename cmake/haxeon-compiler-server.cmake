@@ -30,7 +30,7 @@
 # The old stamp is removed first and the new one written last, so no moment pairs a stamp with bytecode it does not
 # describe.
 
-set(HAXEON_WORKER_ARGUMENTS --build-mode=release --entry=cli.CompilerServer --root=src --root=stdlib)
+set(HAXEON_WORKER_ARGUMENTS --build-mode=release --compat=haxe --entry=cli.CompilerServer --root=src --root=stdlib)
 if(DEFINED CHECKOUT)
   if(EXISTS "${CHECKOUT}/lib/portable")
     list(APPEND HAXEON_WORKER_ARGUMENTS --root=lib/portable)

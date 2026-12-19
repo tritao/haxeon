@@ -102,13 +102,16 @@ class CompilerInputs {
 	 */
 	public final escapingClosures:Array<String>;
 
+	/** Whether legacy Haxe 4 compatibility APIs (`compat = ["haxe"]`, ADR 0047) are enabled for this build. */
+	public final compatHaxe:Bool;
+
 	function new(target:String, entry:Null<String>, roots:Array<String>, packageRoots:Array<PackageSourceRoot>,
 			dependencyRoots:Array<String>, sources:Array<String>, ffiInterfaces:Array<String>,
 			ffiProjections:Array<String>,
 			generatedFfi:Array<GeneratedFfiInputs>, defines:Array<String>, inlineEnabled:Bool,
 			nullSafety:Array<NullSafetyRule>, localWarnings:Array<compiler.WarningRule>,
 			fetchedWarnings:Array<compiler.WarningRule>, sourcePackages:Array<compiler.SourcePackages.SourcePackage>,
-			escapingClosures:Array<String>) {
+			escapingClosures:Array<String>, compatHaxe:Bool) {
 		this.target = target;
 		this.entry = entry;
 		this.roots = roots;
@@ -125,6 +128,7 @@ class CompilerInputs {
 		this.fetchedWarnings = fetchedWarnings;
 		this.sourcePackages = sourcePackages;
 		this.escapingClosures = escapingClosures;
+		this.compatHaxe = compatHaxe;
 	}
 
 	/** The compiler inputs of `project` built for `layout`'s target, with generated files at `layout`'s paths. */
@@ -189,13 +193,17 @@ class CompilerInputs {
 		var defines = buildTarget.isAndroid() ? ["android"] : [];
 		for (define in project.manifest.defines)
 			defines.push(define);
+		var compatHaxe = project.manifest.compatHaxe;
+		for (resolvedPackage in project.packages.packages)
+			if (resolvedPackage.manifest.compatHaxe)
+				compatHaxe = true;
 		return new CompilerInputs(compilerTarget(buildTarget), entry, roots, packageRoots, dependencyRoots, sources,
 			ffiInterfaces, ffiProjections, generatedFfi, defines, project.manifest.inlineEnabled != false, nullSafety,
 			localWarnings, fetchedWarnings, [
 				for (resolvedPackage in project.packages.packages)
 					new compiler.SourcePackages.SourcePackage(resolvedPackage.name, resolvedPackage.root,
 					resolvedPackage.manifest.friends)
-			], escapingClosures);
+			], escapingClosures, compatHaxe);
 	}
 
 	/**

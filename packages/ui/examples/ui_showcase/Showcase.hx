@@ -1,4 +1,3 @@
-import haxe.io.Bytes;
 import haxeon.ui.Canvas;
 import haxeon.ui.Color;
 import haxeon.ui.DisplayList;
@@ -25,6 +24,7 @@ import nativekit.ffi.NativeKit;
 import nativekit.ffi.NativeKitConstants;
 import nativekit.ffi.NativeKitTypes;
 import nativekit.ffi.NativeKitUI;
+import std.bytes.Bytes;
 
 /**
  * NativeKit Graphics Lab.

@@ -100,7 +100,7 @@ class Runtime implements Disposable {
 		var renderThread = renderThreadArgument(launched);
 		if (renderThread != null) configured.render_thread = renderThread;
 		NativeKit.nk_init_checked(configured);
-		haxeon.ProfileNativeTrace.install("nativekit");
+		std.profile.ProfileNativeTrace.install("nativekit");
 		return new Runtime(launched);
 	}
 

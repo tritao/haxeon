@@ -106,10 +106,10 @@ class Main {
 	static function main():Void {
 		var total = 0;
 		for (i in 0...20) {
-			haxeon.ProfileFrame.mark();
+			std.profile.ProfileFrame.mark();
 			total += plain.Plain.value() + cm.Cm.value();
 		}
-		haxeon.ProfileFrame.idle();
+		std.profile.ProfileFrame.idle();
 		Sys.println("native instrument test " + total);
 	}
 }

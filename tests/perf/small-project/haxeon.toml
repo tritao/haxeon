@@ -2,6 +2,7 @@ version = 1
 entry = "Main"
 sourceRoots = ["src"]
 target = "host"
+compat = ["haxe"]
 outputDir = "build"
 
 [package]

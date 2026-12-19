@@ -98,8 +98,8 @@ class JsonWireWriter {
 		writeLiteral('$value');
 
 	/** Writes `value` as a string `"i64:..."`, which a JSON number could not hold exactly. */
-	public function writeInt64(value:haxe.Int64):Void
-		writeString("i64:" + haxe.Int64.toStr(value));
+	public function writeInt64(value:Int64):Void
+		writeString('i64:$value');
 
 	/**
 	 * Writes `value` as a JSON number, or as `"float:NaN"`, `"float:+Infinity"` or `"float:-Infinity"`, which JSON has

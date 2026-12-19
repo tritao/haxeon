@@ -25,7 +25,6 @@ import std.memory.Collector;
 import std.process.Command;
 import std.process.Environment;
 import std.process.OperatingSystem;
-import sys.io.File;
 
 /** Records desktop UI frame timing and writes capture artifacts. */
 internal class DesktopFrameRecorder {
@@ -103,9 +102,10 @@ internal class DesktopFrameRecorder {
 	var frameRequestReason = "none";
 	var frameRequestSerial = 0;
 
-	public function new(diagnostics:HostDiagnostics) {capture = diagnostics.capture;
-	eventHistoryLimit = diagnostics.eventHistoryLimit;
-	enabled = capture != null;
+	public function new(diagnostics:HostDiagnostics) {
+		capture = diagnostics.capture;
+		eventHistoryLimit = diagnostics.eventHistoryLimit;
+		enabled = capture != null;
 	}
 
 	public function attach(pump:EventPump, window:WindowHandle):Null<EventSubscription> {
@@ -370,10 +370,10 @@ internal class DesktopFrameRecorder {
 			stopCensus();
 			Collector.writeCensus(directory + "/allocations.json");
 		}
-		File.saveContent(directory + "/ui-tree.txt", application.context().dumpTree() + "\n");
-		File.saveContent(directory + "/layout.json",
-			Json.print(List([for (node in application.context().inspect(true)) nodeJson(node)]), "  ") + "\n");
-		File.saveContent(directory + "/app-state.json", Json.print(diagnosticState(application), "  ") + "\n");
+		Files.writeText(directory + "/ui-tree.txt", application.context().dumpTree() + "\n").unwrap();
+		Files.writeText(directory + "/layout.json",
+			Json.print(List([for (node in application.context().inspect(true)) nodeJson(node)]), "  ") + "\n").unwrap();
+		Files.writeText(directory + "/app-state.json", Json.print(diagnosticState(application), "  ") + "\n").unwrap();
 		var metrics = application.context().frameMetrics;
 		var stats = renderer.stats();
 		var frameData = object([
@@ -424,25 +424,26 @@ internal class DesktopFrameRecorder {
 				field("unixSeconds", number(std.time.Clock.unixTime()))
 			]))
 		]);
-		File.saveContent(directory + "/frame-metrics.json", Json.print(frameData, "  ") + "\n");
-		File.saveContent(directory + "/events.jsonl",
-			[for (event in eventHistory) Json.print(object([field("event", Text(event))]))].join("\n") + "\n");
-		File.saveContent(directory + "/frame-timeline.jsonl",
-			[for (frame in frameHistory) Json.print(frameJson(frame))].join("\n") + "\n");
+		Files.writeText(directory + "/frame-metrics.json", Json.print(frameData, "  ") + "\n").unwrap();
+		Files.writeText(directory + "/events.jsonl",
+			[for (event in eventHistory) Json.print(object([field("event", Text(event))]))].join("\n") + "\n").unwrap();
+		Files.writeText(directory + "/frame-timeline.jsonl",
+			[for (frame in frameHistory) Json.print(frameJson(frame))].join("\n") + "\n").unwrap();
 		if (Environment.operatingSystem() == OperatingSystem.Linux) {
 			var nativeWindow = NativeKit.nk_window_get_native(window);
 			if (nativeWindow.status != Result.Ok) {
-				File.saveContent(directory + "/screenshot-error.txt", NativeKit.nk_last_error() + "\n");
+				Files.writeText(directory + "/screenshot-error.txt", NativeKit.nk_last_error() + "\n").unwrap();
 			} else if (nativeWindow.out_native.get_kind() == NativeWindowKind.X11) {
 				var xid = nativeWindow.out_native.get_window();
 				switch new Command("import").args(["-window", '$xid', directory + "/frame.png"]).status() {
 					case Ok(status) if (status.succeeded()):
 					case Ok(status):
-						File.saveContent(directory + "/screenshot-error.txt",
-							'ImageMagick import could not capture the application window (${status.describe()}).\n');
+						Files.writeText(directory + "/screenshot-error.txt",
+							'ImageMagick import could not capture the application window (${status.describe()}).\n')
+							.unwrap();
 					case Err(error):
-						File.saveContent(directory + "/screenshot-error.txt",
-							'ImageMagick import could not run: $error\n');
+						Files.writeText(directory + "/screenshot-error.txt",
+							'ImageMagick import could not run: $error\n').unwrap();
 				}
 			}
 		}

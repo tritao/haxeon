@@ -6,13 +6,13 @@ class Metadata {
 	public final kind:EntryKind;
 
 	/** The size in bytes, of a file; 0 for a directory. */
-	public final size:haxe.Int64;
+	public final size:Int64;
 
 	/** The last modification, in seconds since 1970-01-01 UTC, with the fraction the system keeps. */
 	public final modified:Float;
 
 	/** Metadata of a `kind` of `size` bytes, last modified at `modified`. */
-	public function new(kind:EntryKind, size:haxe.Int64, modified:Float) {
+	public function new(kind:EntryKind, size:Int64, modified:Float) {
 		this.kind = kind;
 		this.size = size;
 		this.modified = modified;

@@ -140,6 +140,7 @@ class TestRunner {
 		var arguments = [
 			"--target=hl",
 			"--entry=" + Path.withoutExtension(Path.withoutDirectory(source)),
+			"--compat=haxe",
 			"--output=" + output
 		];
 		for (root in roots)
@@ -438,7 +439,13 @@ class TestRunner {
 			output = Path.join([directory, name + ".hl"]);
 		FileSystem.createDirectory(directory);
 		File.saveContent(source, mainsSource(name, mains));
-		var arguments = ["--target=hl", "--entry=" + name, "--output=" + output, "--root=" + directory];
+		var arguments = [
+			"--target=hl",
+			"--entry=" + name,
+			"--compat=haxe",
+			"--output=" + output,
+			"--root=" + directory
+		];
 		for (path in [
 			"src",
 			"lib/portable",
@@ -657,6 +664,7 @@ class TestRunner {
 			var arguments = [
 				"--target=" + build.target,
 				"--entry=" + name,
+				"--compat=haxe",
 				"--output=" + Path.join([directory, '$name-${build.target}.wasm']),
 				"--root=" + Path.join([root, "tests", "programs"])
 			];

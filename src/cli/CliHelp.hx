@@ -32,6 +32,8 @@ class CliHelp {
 		"  --diagnostic-format FORMAT   full (default) or short, one line per diagnostic",
 		"  --jobs COUNT                 Run up to COUNT independent actions at once (default: a quarter of the processors, 4 to 8)",
 		"  --no-inline                  Compile without inlining, whatever the project says",
+		"  --compat=haxe                Enable legacy Haxe 4 compatibility APIs (haxe.*, sys.*)",
+		"  --no-compat=haxe             Disable legacy Haxe 4 compatibility APIs (override manifest)",
 		"  --build-cache=<dir>|off      Keep build cache in <dir> (or HAXEON_BUILD_CACHE), or off to disable",
 		"  --self-hosted                Compile with bootstrap/compiler.hl",
 	];

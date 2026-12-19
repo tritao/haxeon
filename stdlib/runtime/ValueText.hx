@@ -16,15 +16,15 @@ function of(value:Dynamic):String
  * The UInt64 whose 64 bits are `value`, in decimal. One at or above 2^63, a negative Int64, prints as its tenth, an unsigned
  * division as a signed one, and its last digit.
  */
-function ofUnsigned(value:haxe.Int64):String {
+function ofUnsigned(value:Int64):String {
 	if (value >= 0)
-		return haxe.Int64.toStr(value);
+		return '$value';
 	var tenth = (value >>> 1) / 5;
-	return haxe.Int64.toStr(tenth) + haxe.Int64.toStr(value - tenth * 10);
+	return '$tenth${value - tenth * 10}';
 }
 
 /** A Null<UInt64> in decimal, as `ofUnsigned` prints one, or `"null"`. */
-function ofNullableUnsigned(value:Null<haxe.Int64>):String
+function ofNullableUnsigned(value:Null<Int64>):String
 	return value == null ? "null" : ofUnsigned(value);
 
 /**
