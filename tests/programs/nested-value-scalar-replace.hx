@@ -38,14 +38,19 @@ struct Small {
 }
 
 struct SmallHolder {
-	public var value:Small = new Small();
-	public function new() {}
+	public var value:Small;
+	public function new() {
+		value = new Small();
+	}
 }
 
 struct Pair {
-	public var first:Insets = new Insets();
-	public var second:Insets = new Insets();
-	public function new() {}
+	public var first:Insets;
+	public var second:Insets;
+	public function new() {
+		first = new Insets();
+		second = new Insets();
+	}
 }
 
 struct Constructed {
