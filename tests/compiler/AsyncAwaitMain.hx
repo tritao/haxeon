@@ -75,6 +75,24 @@ class AsyncAwaitMain {
 			+ "} "
 			+ "function main():Int { stage3(); return 0; }");
 
+		// Valid Stage 4 features: 0-await synchronous fast-path, Future.resolved/cancelled/stopped, AsyncScope.spawn.
+		Frontend.compile("import std.async.AsyncScope; import std.async.Future; "
+			+ "class Res implements Disposable { public function new() {} public function dispose():Void {} } "
+			+ "function syncRes(v:Int):Result<Int, String> return Ok(v); "
+			+ "async function zeroAwaitVal(x:Int):Future<Int> { return x + 1; } "
+			+ "async function zeroAwaitVoid():Future<Void> { scoped var r = new Res(); defer {} } "
+			+ "async function zeroAwaitInferred(x:Int) { return x * 2; } "
+			+ "async function zeroAwaitResult(x:Int):Future<Result<Int, String>> { var v = try syncRes(x); return Ok(v); } "
+			+ "async function fastAwait():Future<Int> { await Future.resolvedVoid(); return await Future.resolved(42); } "
+			+ "function main():Int { "
+			+ "  final s = new AsyncScope(); "
+			+ "  s.spawn<Int>(async (_) -> await zeroAwaitVal(41)); "
+			+ "  zeroAwaitVoid(); zeroAwaitInferred(21); zeroAwaitResult(1); fastAwait(); "
+			+ "  final c:Future<Int> = Future.cancelled(); "
+			+ "  final st:Future<Int> = Future.stopped(); "
+			+ "  return c.isComplete() && st.isComplete() ? 0 : 1; "
+			+ "}");
+
 		Sys.println("PASS: async/await typing and diagnostics");
 	}
 

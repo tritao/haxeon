@@ -11,22 +11,57 @@ class Future<T> {
 	var detach:Null<Void->Void>;
 	var cancellationRequested:Bool = false;
 	var callbacks:Null<Array<Outcome<T>->Void>> = null;
-	var outcome:Null<Outcome<T>>;
+	/** The settled outcome once complete, or `null` while pending. */
+	public var outcome(default, null):Null<Outcome<T>>;
 
 	@:allow(std.async.Promise)
 	private function new() {}
+
+	/** Returns an already-settled `Future<T>` with `Success(value)`, without allocating a `Promise`. */
+	public static function resolved<T>(value:T):Future<T> {
+		final future = new Future<T>();
+		future.outcome = Success(value);
+		return future;
+	}
+
+	/** Returns an already-settled `Future<Void>` with `Success()`, without allocating a `Promise`. */
+	public static function resolvedVoid():Future<Void> {
+		final future = new Future<Void>();
+		future.outcome = Success();
+		return future;
+	}
+
+	/** Returns an already-settled `Future<T>` with `outcome`, without allocating a `Promise`. */
+	public static function fromOutcome<T>(outcome:Outcome<T>):Future<T> {
+		if (outcome == null) throw new Exception("Future outcome cannot be null");
+		final future = new Future<T>();
+		future.outcome = outcome;
+		return future;
+	}
+
+	/** Returns an already-settled `Future<T>` with `Cancelled`, without allocating a `Promise`. */
+	public static function cancelled<T>():Future<T> {
+		final future = new Future<T>();
+		future.outcome = Cancelled;
+		return future;
+	}
+
+	/** Returns an already-settled `Future<T>` with `Stopped`, without allocating a `Promise`. */
+	public static function stopped<T>():Future<T> {
+		final future = new Future<T>();
+		future.outcome = Stopped;
+		return future;
+	}
 
 	/**
 	 * Settles with every future's value in input order once all succeed, or immediately with the first
 	 * non-success outcome (`Cancelled` or `Stopped`). An empty array settles immediately with `[]`.
 	 */
 	public static function all<T>(futures:Array<Future<T>>):Future<Array<T>> {
-		final promise = new Promise<Array<T>>();
 		final count = futures.length;
-		if (count == 0) {
-			promise.complete([]);
-			return promise.future;
-		}
+		if (count == 0)
+			return resolved([]);
+		final promise = new Promise<Array<T>>();
 		final results:Array<Null<T>> = [];
 		for (_ in 0...count)
 			results.push(null);
@@ -90,12 +125,10 @@ class Future<T> {
 	 * if every future settled as `Stopped`).
 	 */
 	public static function any<T>(futures:Array<Future<T>>):Future<T> {
-		final promise = new Promise<T>();
 		final count = futures.length;
-		if (count == 0) {
-			promise.cancel();
-			return promise.future;
-		}
+		if (count == 0)
+			return cancelled();
+		final promise = new Promise<T>();
 		var remaining = count;
 		var sawCancelled = false;
 		promise.setControls(() -> {

@@ -33,8 +33,8 @@ std-thread	native-only	std.thread starts threads, and a Wasm module runs on one
 std-thread-stack-overflow	native-only	std.thread starts threads, and a Wasm module runs on one
 map-walk-threads	native-only	std.thread starts threads, and a Wasm module runs on one
 gc-stats	native-only	hl.Gc is HashLink's, and not available on Wasm
-nested-call-stack	skip	haxe.CallStack natives are not implemented on Wasm
-package-stack-trace	skip	haxe.CallStack natives are not implemented on Wasm
+nested-call-stack	gc-linear-memory	Sys.println hands UTF-8 text to the host through linear scratch memory on the GC backend
+package-stack-trace	gc-linear-memory	Sys.println hands UTF-8 text to the host through linear scratch memory on the GC backend
 std-net	native-only	std.net opens host sockets, which a Wasm module cannot
 prelude-print	gc-linear-memory	print hands its UTF-8 text to the host through linear scratch memory on the GC backend
 std-log	gc-linear-memory	the default TextSink writes to the standard error, which hands text to the host through linear scratch memory on the GC backend

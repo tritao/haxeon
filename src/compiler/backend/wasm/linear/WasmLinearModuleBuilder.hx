@@ -176,6 +176,8 @@ class WasmLinearModuleBuilder {
 		if (unitCache == null || unitCache.reusedFunctions == 0)
 			WasmOptimizer.foldIdenticalFunctions(module);
 		WasmOpportunityCensus.report(module, "wasm32", options.irCensus == true);
+		if (unitCache == null || unitCache.reusedFunctions == 0)
+			WasmOptimizer.coalesceDataSegments(module);
 		var reused:Int = unitCache == null ? 0 : unitCache.reusedFunctions;
 		return {
 			artifact: {target: options.target, bytes: WasmEncoder.encode(module)},

@@ -277,10 +277,9 @@ class CompilerDriver {
 				File.saveBytes(request.output + ".functions", session == null
 					? functionMap(outputIndices) : session.functionMap.of(outputIndices, functionMap));
 			}
-			if (publishes) {
+			if (publishes && !deferFullModule) {
 				File.saveBytes(request.output + ".hli", BackendArtifacts.hashLink(result.artifact).runtimeIdentity);
-				if (!deferFullModule)
-					publishPatch();
+				publishPatch();
 			}
 			// After the publication is acknowledged, so the state is the published module's.
 			var baselineOutput = request.baselineOutput;
@@ -308,6 +307,8 @@ class CompilerDriver {
 						throw new InternalError("Missing HashLink function indices");
 					File.saveBytes(request.output + ".functions", activeSession == null
 						? functionMap(indices) : activeSession.functionMap.of(indices, functionMap));
+					if (publishes)
+						File.saveBytes(request.output + ".hli", build.runtimeIdentity);
 				}
 				if (!intactOutput) {
 					var buildId = if (isWasm) {

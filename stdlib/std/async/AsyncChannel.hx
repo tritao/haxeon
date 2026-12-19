@@ -28,22 +28,18 @@ class AsyncChannel<T> {
 	 * delivery.
 	 */
 	public function send(value:T):Future<Void> {
-		final promise = new Promise<Void>();
-		if (closed) {
-			promise.cancel();
-			return promise.future;
-		}
+		if (closed)
+			return Future.cancelled();
 		final receiver = nextReceiver();
 		if (receiver != null) {
 			receiver.complete(value);
-			promise.complete();
-			return promise.future;
+			return Future.resolvedVoid();
 		}
 		if (capacity == 0 || buffer.length < capacity) {
 			buffer.pushBack(value);
-			promise.complete();
-			return promise.future;
+			return Future.resolvedVoid();
 		}
+		final promise = new Promise<Void>();
 		senders.pushBack(new PendingSend<T>(value, promise));
 		return promise.future;
 	}
@@ -71,17 +67,14 @@ class AsyncChannel<T> {
 	 * the channel is closed and every buffered value has been drained.
 	 */
 	public function receive():Future<Null<T>> {
-		final promise = new Promise<Null<T>>();
 		if (!buffer.isEmpty()) {
 			final value = buffer.popFront();
 			promoteSender();
-			promise.complete(value);
-			return promise.future;
+			return Future.resolved(value);
 		}
-		if (closed) {
-			promise.complete(null);
-			return promise.future;
-		}
+		if (closed)
+			return Future.resolved(null);
+		final promise = new Promise<Null<T>>();
 		receivers.pushBack(promise);
 		return promise.future;
 	}

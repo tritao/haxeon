@@ -43,13 +43,14 @@ class WasmOptimizer {
 	 */
 	public static function compactLocals(body:Array<WasmInstruction>, locals:Array<WasmLocal>, parameters:Int,
 			arena:Arena,
-			functionType:Int->WasmFunctionType, ?structFieldCount:Int->Int):{
+			functionType:Int->WasmFunctionType, ?structFieldCount:Int->Int,
+			?callIndirectType:Int->Null<WasmFunctionType>):{
 				body:Array<WasmInstruction>,
 				locals:Array<WasmLocal>
 			} {
 		var current = body;
 		while (true) {
-			var next = forward(current, functionType, structFieldCount);
+			var next = forward(current, functionType, structFieldCount, callIndirectType);
 			if (next == null)
 				break;
 			current = next;
@@ -98,8 +99,9 @@ class WasmOptimizer {
 		compactAndOptimizeModule(module, null);
 
 	/**
-	 * Runs local compaction (`compactLocals`) on every function index marked in `compactIndices` and target-level
-	 * `optimize` on every non-pre-encoded function body in `module`, parallelized across worker threads.
+	 * Runs target-level `optimize` and local compaction (`compactLocals`) on every non-pre-encoded function body in
+	 * `module`, parallelized across worker threads. `compactIndices` is accepted for callers that track lowered
+	 * functions, while runtime and adapter helpers are also compacted so their locals coalesce and stackify.
 	 */
 	public static function compactAndOptimizeModule(module:WasmModule, ?compactIndices:Map<Int, Bool>):Void {
 		var count = module.functions.length;
@@ -110,26 +112,23 @@ class WasmOptimizer {
 		var importCount = module.imports.length;
 		var functionTypes = [for (i in 0...module.functionCount()) module.functionType(i)];
 		var structFieldCounts = [for (i in 0...module.knownTypeCount()) module.knownStructFieldCount(i)];
-		var needsCompact = [for (i in 0...count) compactIndices != null && compactIndices.exists(importCount + i)];
+		var callIndirectTypes:Array<Null<WasmFunctionType>> = [for (i in 0...module.knownTypeCount())
+			switch module.knownTypeAt(i).composite {
+				case Func(type): type;
+				default: null;
+			}];
 		if (threads <= 1) {
 			var arena = new Arena();
 			for (index in 0...count) {
 				var fn = module.functions[index];
 				if (fn.encodedBody != null || fn.body.length == 0)
 					continue;
-				if (needsCompact[index]) {
-					var body = optimize(fn.body);
-					recycle(arena);
-					var compacted = compactLocals(body, fn.locals, fn.type.parameters.length, arena,
-						idx -> functionTypes[idx], idx -> structFieldCounts[idx]);
-					module.setFunction(importCount + index,
-						new WasmFunction(fn.name, fn.type, compacted.locals, compacted.body));
-				} else {
-					var optimized = optimize(fn.body);
-					if (optimized != fn.body)
-						module.setFunction(importCount + index,
-							new WasmFunction(fn.name, fn.type, fn.locals, optimized));
-				}
+				var body = optimize(fn.body);
+				recycle(arena);
+				var compacted = compactLocals(body, fn.locals, fn.type.parameters.length, arena,
+					idx -> functionTypes[idx], idx -> structFieldCounts[idx], idx -> callIndirectTypes[idx]);
+				module.setFunction(importCount + index,
+					new WasmFunction(fn.name, fn.type, compacted.locals, compacted.body));
 			}
 			return;
 		}
@@ -139,17 +138,11 @@ class WasmOptimizer {
 			var fn = functions[index];
 			if (fn.encodedBody != null || fn.body.length == 0)
 				return;
-			if (needsCompact[index]) {
-				var body = optimize(fn.body);
-				recycle(arena);
-				var compacted = compactLocals(body, fn.locals, fn.type.parameters.length, arena,
-					idx -> functionTypes[idx], idx -> structFieldCounts[idx]);
-				results[index] = new WasmFunction(fn.name, fn.type, compacted.locals, compacted.body);
-			} else {
-				var optimized = optimize(fn.body);
-				if (optimized != fn.body)
-					results[index] = new WasmFunction(fn.name, fn.type, fn.locals, optimized);
-			}
+			var body = optimize(fn.body);
+			recycle(arena);
+			var compacted = compactLocals(body, fn.locals, fn.type.parameters.length, arena,
+				idx -> functionTypes[idx], idx -> structFieldCounts[idx], idx -> callIndirectTypes[idx]);
+			results[index] = new WasmFunction(fn.name, fn.type, compacted.locals, compacted.body);
 		}, 16);
 		for (index in 0...count) {
 			var updated = results[index];
@@ -299,9 +292,94 @@ class WasmOptimizer {
 		return hash;
 	}
 
+	/**
+	 * Merges adjacent active data segments (including <= 8-byte alignment gaps) even when the module also carries
+	 * passive data segments, remapping passive segment indices in `memory.init`, `data.drop`, and `array.new_data`.
+	 */
+	public static function coalesceDataSegments(module:WasmModule):Int {
+		var data = module.data;
+		if (data.length <= 1)
+			return 0;
+		var merged:Array<compiler.backend.wasm.WasmModule.WasmDataSegment> = [],
+			oldToNew:Array<Int> = [for (_ in 0...data.length) -1],
+			index = 0,
+			passiveMoved = false;
+		while (index < data.length) {
+			var first = data[index];
+			if (first.passive == true) {
+				var target = merged.length;
+				oldToNew[index] = target;
+				if (target != index)
+					passiveMoved = true;
+				merged.push(first);
+				index++;
+				continue;
+			}
+			var end = first.offset + first.bytes.length,
+				last = index;
+			while (last + 1 < data.length) {
+				var next = data[last + 1];
+				if (next.passive == true)
+					break;
+				var gap = next.offset - end;
+				if (gap < 0 || gap > 8)
+					break;
+				end = next.offset + next.bytes.length;
+				last++;
+			}
+			var target = merged.length;
+			if (last == index) {
+				oldToNew[index] = target;
+				merged.push(first);
+			} else {
+				var combined = haxe.io.Bytes.alloc(end - first.offset);
+				for (i in index...(last + 1)) {
+					oldToNew[i] = target;
+					var seg = data[i];
+					combined.blit(seg.offset - first.offset, seg.bytes, 0, seg.bytes.length);
+				}
+				merged.push({offset: first.offset, bytes: combined, censusCategory: first.censusCategory});
+			}
+			index = last + 1;
+		}
+		var removed = data.length - merged.length;
+		if (removed == 0)
+			return 0;
+		if (passiveMoved) {
+			for (i in 0...module.functions.length) {
+				var fn = module.functions[i];
+				if (fn.encodedBody != null)
+					continue;
+				var body = fn.body,
+					changed = false;
+				for (k in 0...body.length)
+					switch body[k] {
+						case MemoryInit(d) | DataDrop(d) | ArrayNewData(_, d) if (oldToNew[d] != d):
+							changed = true;
+							break;
+						default:
+					}
+				if (changed) {
+					var rewritten = [for (ins in body) switch ins {
+						case MemoryInit(d): MemoryInit(oldToNew[d]);
+						case DataDrop(d): DataDrop(oldToNew[d]);
+						case ArrayNewData(t, d): ArrayNewData(t, oldToNew[d]);
+						default: ins;
+					}];
+					module.functions[i] = new WasmFunction(fn.name, fn.type, fn.locals, rewritten);
+				}
+			}
+		}
+		data.splice(0, data.length);
+		for (seg in merged)
+			data.push(seg);
+		return removed;
+	}
+
 	/** One round of `compactLocals`' rewrites, or null when none applies. */
 	static function forward(body:Array<WasmInstruction>, functionType:Int->WasmFunctionType,
-			structFieldCount:Null<Int->Int>):Null<Array<WasmInstruction>> {
+			structFieldCount:Null<Int->Int>,
+			callIndirectType:Null<Int->Null<WasmFunctionType>>):Null<Array<WasmInstruction>> {
 		var readCounts:Map<Int, Int> = [], writes:Map<Int, Int> = [];
 		for (instruction in body)
 			switch instruction {
@@ -328,13 +406,14 @@ class WasmOptimizer {
 						result[index] = Drop;
 						changed = true;
 					} else if (readCount == 1 && writes.get(local) == 1) {
-						var read = onlyRead(body, index, local, functionType, structFieldCount);
+						var read = onlyRead(body, index, local, functionType, structFieldCount, callIndirectType);
 						if (read >= 0) {
 							removed[index] = removed[read] = true;
 							settled = read;
 							changed = true;
 						} else {
-							var sunk = sinkToRead(body, index, local, settled, functionType, structFieldCount);
+							var sunk = sinkToRead(body, index, local, settled, functionType, structFieldCount,
+								callIndirectType);
 							if (sunk != null) {
 								for (position in sunk.start...index + 1)
 									removed[position] = true;
@@ -381,13 +460,14 @@ class WasmOptimizer {
 	 * as it found it without reaching below it, or -1.
 	 */
 	static function onlyRead(body:Array<WasmInstruction>, write:Int, local:Int,
-			functionType:Int->WasmFunctionType, structFieldCount:Null<Int->Int>):Int {
+			functionType:Int->WasmFunctionType, structFieldCount:Null<Int->Int>,
+			callIndirectType:Null<Int->Null<WasmFunctionType>>):Int {
 		var height = 0, end = Std.int(Math.min(body.length, write + 1 + FORWARD_WINDOW));
 		for (index in write + 1...end) {
 			var instruction = body[index];
 			if (reads(instruction, local))
 				return height == 0 ? index : -1;
-			var effect = stackEffect(instruction, functionType, structFieldCount);
+			var effect = stackEffect(instruction, functionType, structFieldCount, callIndirectType);
 			if (effect < 0)
 				return -1;
 			height -= effect >> 8;
@@ -404,7 +484,8 @@ class WasmOptimizer {
 	 * and nothing on the way writes a local it reads. Null otherwise.
 	 */
 	static function sinkToRead(body:Array<WasmInstruction>, write:Int, local:Int, settled:Int,
-			functionType:Int->WasmFunctionType, structFieldCount:Null<Int->Int>):Null<{
+			functionType:Int->WasmFunctionType, structFieldCount:Null<Int->Int>,
+			callIndirectType:Null<Int->Null<WasmFunctionType>>):Null<{
 				start:Int,
 				read:Int
 			}> {
@@ -421,7 +502,8 @@ class WasmOptimizer {
 					inputs.set(index, true);
 				default:
 			}
-			var effect = stackEffect(instruction, functionType, structFieldCount), pushes = effect & 0xff;
+			var effect = stackEffect(instruction, functionType, structFieldCount, callIndirectType),
+				pushes = effect & 0xff;
 			if (pushes > needed)
 				return null;
 			needed += (effect >> 8) - pushes;
@@ -431,7 +513,7 @@ class WasmOptimizer {
 			var instruction = body[index];
 			if (reads(instruction, local))
 				return {start: start, read: index};
-			if (stackEffect(instruction, functionType, structFieldCount) < 0)
+			if (stackEffect(instruction, functionType, structFieldCount, callIndirectType) < 0)
 				return null;
 			switch instruction {
 				case LocalSet(written) | LocalTee(written) if (inputs.exists(written)):
@@ -459,7 +541,7 @@ class WasmOptimizer {
 
 	/** A straight-line instruction's operands popped (high byte) and results pushed (low byte), or -1 when unknown. */
 	static function stackEffect(instruction:WasmInstruction, functionType:Int->WasmFunctionType,
-			structFieldCount:Null<Int->Int>):Int {
+			structFieldCount:Null<Int->Int>, callIndirectType:Null<Int->Null<WasmFunctionType>>):Int {
 		inline function effect(pops:Int, pushes:Int):Int
 			return (pops << 8) | pushes;
 		return switch instruction {
@@ -496,6 +578,10 @@ class WasmOptimizer {
 				var type = functionType(index);
 				type.parameters.length < 256 && type.results.length < 256 ? effect(type.parameters.length,
 					type.results.length) : -1;
+			case CallIndirect(typeIndex) if (callIndirectType != null):
+				var type = callIndirectType(typeIndex);
+				type != null && type.parameters.length + 1 < 256 && type.results.length < 256
+					? effect(type.parameters.length + 1, type.results.length) : -1;
 			default: -1;
 		};
 	}
@@ -574,6 +660,39 @@ class WasmOptimizer {
 						continue;
 					case [producer, I32Eqz, I32Eqz] if (isBoolProducer(producer)):
 						next.push(producer);
+						index += 3;
+						changed = true;
+						continue;
+					case [RefNull(_), LocalGet(local), RefEq]:
+						next.push(LocalGet(local));
+						next.push(RefIsNull);
+						index += 3;
+						changed = true;
+						continue;
+					case [I32Const(0), LocalGet(local), I32Eq]:
+						next.push(LocalGet(local));
+						next.push(I32Eqz);
+						index += 3;
+						changed = true;
+						continue;
+					case [I32Const(0), GlobalGet(global), I32Eq]:
+						next.push(GlobalGet(global));
+						next.push(I32Eqz);
+						index += 3;
+						changed = true;
+						continue;
+					case [I32Const(0), LocalGet(local), I32Add | I32Or | I32Xor]:
+						next.push(LocalGet(local));
+						index += 3;
+						changed = true;
+						continue;
+					case [I32Const(1), LocalGet(local), I32Mul]:
+						next.push(LocalGet(local));
+						index += 3;
+						changed = true;
+						continue;
+					case [I32Const(-1), LocalGet(local), I32And]:
+						next.push(LocalGet(local));
 						index += 3;
 						changed = true;
 						continue;
@@ -667,6 +786,13 @@ class WasmOptimizer {
 					next.push(instruction);
 					index++;
 				case Loop(result):
+					var endPos = findControlBounds(body, index).endPos;
+					if (endPos >= 0 && !hasBranchTo(body, index + 1, endPos, 0)) {
+						emitShifted(next, body, index + 1, endPos, -1);
+						index = endPos + 1;
+						changed = true;
+						continue;
+					}
 					frames.push({kind: KLoop, result: result});
 					next.push(instruction);
 					index++;
@@ -1013,14 +1139,15 @@ class WasmOptimizer {
 			case [LocalTee(a), Drop]: ReplacePair(LocalSet(a));
 			case [LocalTee(a), LocalSet(b)] if (a == b): ReplacePair(LocalSet(a));
 			case [LocalTee(a), LocalTee(b)] if (a == b): ReplacePair(LocalTee(a));
+			case [GlobalGet(a), GlobalSet(b)] if (a == b): RemovePair;
 			case [I32Const(0), BrIf(_)]: RemovePair;
 			case [I32Const(value), BrIf(depth)] if (value != 0): ReplacePair(Br(depth));
-			case [I32Const(0), I32Eq]: ReplacePair(I32Eqz);
+			case [I32Const(0), I32Eq | I32LeU]: ReplacePair(I32Eqz);
 			case [I32Const(value), I32Eqz]: ReplacePair(I32Const(value == 0 ? 1 : 0));
 			case [I32Const(0), I32Add | I32Sub | I32Or | I32Xor | I32Shl | I32ShrS | I32ShrU]: RemovePair;
 			case [I32Const(1), I32Mul | I32DivS | I32DivU]: RemovePair;
 			case [I32Const(-1), I32And]: RemovePair;
-			case [I64Const(value), I64Eq] if (isI64Zero(value)): ReplacePair(I64Eqz);
+			case [I64Const(value), I64Eq | I64LeU] if (isI64Zero(value)): ReplacePair(I64Eqz);
 			case [I64Const(value), I64Eqz]: ReplacePair(I32Const(isI64Zero(value) ? 1 : 0));
 			case [I64Const(value), I64Add | I64Sub | I64Or | I64Xor | I64Shl | I64ShrS | I64ShrU] if (isI64Zero(value)):
 				RemovePair;
@@ -1031,6 +1158,7 @@ class WasmOptimizer {
 			case [I64Const(value), I32WrapI64]: ReplacePair(I32Const(value.low));
 			case [I32Const(value), F64ConvertI32S]: ReplacePair(F64Const(value * 1.0));
 			case [RefNull(_), RefIsNull]: ReplacePair(I32Const(1));
+			case [RefNull(_), RefEq]: ReplacePair(RefIsNull);
 			case [RefNull(heap), RefCast(target)] if (target.nullable && WasmTypeEquality.heapTypes(heap, target.heap)):
 				ReplacePair(left);
 			case [RefCast(a),

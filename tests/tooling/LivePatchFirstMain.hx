@@ -1,3 +1,4 @@
+import cli.live.LiveHost;
 import compiler.driver.CompilerArguments;
 import compiler.driver.CompilerDriver;
 import compiler.driver.CompilerDriver.FullModuleWrite;
@@ -12,6 +13,7 @@ import sys.io.File;
  * full module's writes (`finishLater`, as the compile server does to answer first) gets the compile back with the patch
  * published and the module, build id and marker still unwritten.
  */
+@:access(cli.live.LiveHost)
 class LivePatchFirstMain {
 	static function main():Void {
 		var root = FileSystem.fullPath(".") + "/out/live-patch-first-test-" + Std.random(0x3fffffff);
@@ -74,7 +76,9 @@ class LivePatchFirstMain {
 			"marker and stamp must agree after the build");
 		expect(File.getBytes(output + ".hli").length > 0
 			&& File.getContent(output + ".build-id").length > 0, "side files must follow the module");
-		var buildId = File.getContent(output + ".build-id"), moduleBytes = File.getBytes(output);
+		var buildId = File.getContent(output + ".build-id"),
+			moduleBytes = File.getBytes(output),
+			hliBytes = File.getBytes(output + ".hli");
 		var third = build(3, true);
 		expect(third.patchAvailable == true && third.requiresReload == false, "a second body edit must patch");
 		var finish = deferred.write;
@@ -82,14 +86,29 @@ class LivePatchFirstMain {
 		expect(File.getContent(output + ".live.stamp") == third.moduleIdentity + ":" + Std.string(third.revision),
 			"the stamp must be published when the compile returns");
 		expect(!FileSystem.exists(output + ".live.full"), "the marker must stay absent until the module is written");
-		expect(File.getBytes(output).compare(moduleBytes) == 0 && File.getContent(output + ".build-id") == buildId,
-			"the module and its build id must be unwritten when the compile returns");
+		expect(File.getBytes(output).compare(moduleBytes) == 0 && File.getContent(output + ".build-id") == buildId
+			&& File.getBytes(output + ".hli").compare(hliBytes) == 0,
+			"the module, its identity and its build id must be unwritten when the compile returns");
+		var thirdDescription = LiveHost.readDescription(output);
+		expect(LiveHost.readFullModule(output, thirdDescription, true) == null,
+			"LiveHost must not load a stale module while .live.stamp exists and .live.full is absent");
 		if (finish != null)
 			finish();
-		expect(File.getBytes(output).compare(moduleBytes) != 0 && File.getContent(output + ".build-id") != buildId,
-			"the deferred writes must write the module and its build id");
+		expect(File.getBytes(output).compare(moduleBytes) != 0 && File.getContent(output + ".build-id") != buildId
+			&& File.getBytes(output + ".hli").compare(hliBytes) != 0,
+			"the deferred writes must write the module, its identity and its build id");
 		expect(File.getContent(output + ".live.full") == File.getContent(output + ".live.stamp"),
 			"the deferred writes must end with the marker at the stamp");
+		expect(LiveHost.readFullModule(output, thirdDescription, false) != null,
+			"LiveHost must load the full module once .live.full matches");
+		// A legacy compiler writes neither .live.stamp nor .live.full: trustMissing only accepts when .hli matches.
+		FileSystem.deleteFile(output + ".live.full");
+		FileSystem.deleteFile(output + ".live.stamp");
+		expect(LiveHost.readFullModule(output, thirdDescription, true) != null,
+			"LiveHost must accept a legacy markerless module when .hli matches");
+		File.saveBytes(output + ".hli", hliBytes);
+		expect(LiveHost.readFullModule(output, thirdDescription, true) == null,
+			"LiveHost must refuse a legacy markerless module whose .hli is stale");
 		for (path in FileSystem.readDirectory(root))
 			FileSystem.deleteFile(root + "/" + path);
 		FileSystem.deleteDirectory(root);

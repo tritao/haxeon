@@ -3,6 +3,7 @@ package cli.live;
 import cli.live.LivePublication.LiveDescription;
 import compiler.core.InternalError;
 import haxe.Json;
+import haxe.crypto.Base64;
 import haxeon.ProfileSpan;
 import std.code.CodeError;
 import std.code.LoadedModule;
@@ -60,6 +61,7 @@ class LiveHost {
 			loadedBytes = readFullModule(path, description, false);
 		while (loadedBytes == null) {
 			Sys.sleep(0.02);
+			stamp = readStamp(path);
 			description = readDescription(path);
 			loadedBytes = readFullModule(path, description, Sys.time() - waitingSince > 1.0);
 		}
@@ -347,7 +349,9 @@ class LiveHost {
 	/**
 	 * The full module and its identity when the compiler's `.live.full` marker says they belong to `target`, checking the
 	 * marker again after reading; null when they don't yet (a newer build may be landing). With `trustMissing`, files with
-	 * no marker at all are taken as they are, which is what a compiler that writes no marker leaves. Never waits.
+	 * no marker and no `.live.stamp` at all are taken when `.hli` matches `target`, which is what a compiler that writes no
+	 * marker leaves; a compiler that writes `.live.stamp` deletes `.live.full` while writing the full module after a patch,
+	 * so its missing marker is never trusted. Never waits.
 	 */
 	static function readFullModule(path:String, target:LiveDescription, trustMissing:Bool):Null<FullModule> {
 		var wanted = publicationKey(target), marker = readMarker(path);
@@ -357,9 +361,18 @@ class LiveHost {
 				return bytes;
 			return null;
 		}
-		if (marker == null && trustMissing)
-			return {module: File.getBytes(path), identity: File.getBytes(path + ".hli")};
+		if (marker == null && trustMissing && readStamp(path) == null) {
+			var bytes:FullModule = {module: File.getBytes(path), identity: File.getBytes(path + ".hli")};
+			if (identityMatches(bytes.identity, target))
+				return bytes;
+		}
 		return null;
+	}
+
+	static function identityMatches(identity:haxe.io.Bytes, target:LiveDescription):Bool {
+		if (identity.length < 24 || identity.getString(0, 3) != "HLI" || identity.get(3) != 4)
+			return false;
+		return Base64.encode(identity.sub(4, 16)) == target.moduleIdentity && identity.getInt32(20) == target.revision;
 	}
 
 	static function readMarker(path:String):Null<String> {

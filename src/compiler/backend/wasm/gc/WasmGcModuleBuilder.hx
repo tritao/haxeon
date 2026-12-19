@@ -401,6 +401,8 @@ class WasmGcModuleBuilder {
 		if (unitCache == null || unitCache.reusedFunctions == 0)
 			WasmOptimizer.foldIdenticalFunctions(module);
 		WasmOpportunityCensus.report(module, "wasm-gc", options.irCensus == true);
+		if (unitCache == null || unitCache.reusedFunctions == 0)
+			WasmOptimizer.coalesceDataSegments(module);
 		return {
 			artifact: {target: options.target, bytes: WasmEncoder.encode(module)},
 			runtimeTypeIds: plan.runtimeTypeIds,

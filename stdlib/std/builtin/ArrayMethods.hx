@@ -89,12 +89,8 @@ class ArrayMethods {
 	}
 
 	/** `values.map(transform)`: a new array of what `transform` gives for each value, in order. */
-	public static function map<T, S>(values:Array<T>, transform:T->S):Array<S> {
-		var result:Array<S> = [];
-		for (value in values)
-			result.push(transform(value));
-		return result;
-	}
+	public static function map<T, S>(values:Array<T>, transform:T->S):Array<S>
+		return [for (value in values) transform(value)];
 
 	/**
 		The last index at which `value` is found, searching back from `fromIndex` (the end by default; a negative one counts
@@ -119,12 +115,8 @@ class ArrayMethods {
 		return new ArrayKeyValueIterator(values);
 
 	/** Joins elements that are not Strings (which the runtime joins directly) as interpolation writes them. */
-	public static function join<T>(values:Array<T>, separator:String):String {
-		var parts:Array<String> = [];
-		for (value in values)
-			parts.push('$value');
-		return parts.join(separator);
-	}
+	public static function join<T>(values:Array<T>, separator:String):String
+		return [for (value in values) '$value'].join(separator);
 
 	/** `values.fold(initial, combine)`: `combine` applied to each element and the result so far, from `initial`, in order. */
 	public static function fold<T, R>(values:Array<T>, initial:R, combine:(R, T) -> R):R {

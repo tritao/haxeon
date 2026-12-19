@@ -3941,6 +3941,19 @@ class IrBodyLowering {
 	static function appendFlattenedComprehensionInBody(gen:IrGenerator, body:TypedBody, valId:TypedExprId,
 			resultLocal:TypedLocal, resultType:IrType, resultElement:CompilerType, builder:IrBuilder,
 			localTypes:IrLocalTypes):Void {
+		if (body.exprKindAt(valId) == KArrayComprehension) {
+			var innerElement = switch body.types[body.exprTypeAt(valId)] {
+				case TArray(element): element;
+				default: null;
+			};
+			if (innerElement != null
+				&& gen.sameIrType(gen.lowerType(innerElement), gen.lowerType(resultElement))
+				&& gen.sameIrType(gen.lowerArrayElement(innerElement), gen.lowerArrayElement(resultElement))) {
+				lowerArrayComprehensionIntoInBody(gen, body, valId, resultLocal, resultType, resultElement, builder,
+					localTypes);
+				return;
+			}
+		}
 		var sourceType = gen.lowerType(body.types[body.exprTypeAt(valId)]),
 			sourceLocal = builder.internalLocal('flattened-comprehension'),
 			indexLocal = new TypedLocal(sourceLocal.text + ":index");
@@ -3966,6 +3979,19 @@ class IrBodyLowering {
 
 	static function lowerArrayComprehensionInBody(gen:IrGenerator, body:TypedBody, id:TypedExprId,
 			exprType:CompilerType, builder:IrBuilder, localTypes:IrLocalTypes):IrValue {
+		var resultElement = switch exprType {
+			case TArray(element): element;
+			default: throw new InternalError("Array comprehension requires an array result");
+		},
+			resultType:IrType = Array(gen.lowerArrayElement(resultElement));
+		var resultLocal = lowerArrayComprehensionIntoInBody(gen, body, id, null, resultType, resultElement, builder,
+			localTypes);
+		return builder.load(resultLocal, resultType);
+	}
+
+	static function lowerArrayComprehensionIntoInBody(gen:IrGenerator, body:TypedBody, id:TypedExprId,
+			targetResultLocal:Null<TypedLocal>, resultType:IrType, resultElement:CompilerType, builder:IrBuilder,
+			localTypes:IrLocalTypes):TypedLocal {
 		var meta = body.exprAuxAt(id);
 		var kId = body.poolAt(meta), vId = body.poolAt(meta + 1), condId:TypedExprId = body.poolAt(meta + 2);
 		var keyLocal:Null<TypedLocal> = kId < 0 ? null : body.locals[kId];
@@ -3984,7 +4010,7 @@ class IrBodyLowering {
 		var walkNames = gen.mapWalkNames(builder),
 			itemLocal = keyLocal ?? builder.internalLocal('comprehension-item');
 		var inputLocal = builder.internalLocal('comprehension-input'),
-			resultLocal = builder.internalLocal('comprehension-result'),
+			resultLocal = targetResultLocal ?? builder.internalLocal('comprehension-result'),
 			indexLocal = builder.internalLocal('comprehension-index'),
 			iterator = switch iterType {
 				case TIterator(_): true;
@@ -3996,14 +4022,10 @@ class IrBodyLowering {
 			case TRange: TInt;
 			default: throw new InternalError("Array comprehension requires an array or iterator iterable");
 		},
-			inputType:IrType = iterator ? gen.lowerType(iterType) : Array(gen.lowerArrayElement(keyType)),
-			resultElement = switch exprType {
-			case TArray(element): element;
-			default: throw new InternalError("Array comprehension requires an array result");
-		},
-			resultType:IrType = Array(gen.lowerArrayElement(resultElement));
+			inputType:IrType = iterator ? gen.lowerType(iterType) : Array(gen.lowerArrayElement(keyType));
 		localTypes.set(inputLocal, inputType);
-		localTypes.set(resultLocal, resultType);
+		if (targetResultLocal == null)
+			localTypes.set(resultLocal, resultType);
 		localTypes.set(indexLocal, I32);
 		if (!isWalk)
 			localTypes.set(itemLocal, gen.lowerType(keyType));
@@ -4026,8 +4048,7 @@ class IrBodyLowering {
 			builder.store(rangeLengthLocal, builder.constInt(0));
 			builder.jump(lengthKnown);
 			builder.select(positiveLength);
-			builder.store(rangeLengthLocal,
-				builder.sub(builder.load(endLocal, I32), builder.load(rangeStartLocal, I32)));
+			builder.store(rangeLengthLocal, difference);
 			builder.jump(lengthKnown);
 			builder.select(lengthKnown);
 		} else if (walkKey != null && walkVal != null) {
@@ -4041,15 +4062,25 @@ class IrBodyLowering {
 			|| (condId != TypedExprId.NONE && containsLoopJumpInBody(body, condId));
 		// Without a condition, a nested `for` or a jump, the result has one element per input, preallocated and set by index;
 		// an iterator's length is not known up front, so its elements are pushed.
-		var preallocated = !iterator && condId == TypedExprId.NONE && !flattened && !jumps;
-		var capacity = preallocated
-			? (isRange ? builder.load(rangeLengthLocal, I32)
-			: (walkKey != null && walkVal != null)
-			? gen.lowerMapWalkCallByTypes(builder, walkKey, walkVal, "size",
-			[builder.load(walkNames.map, mapIrType)], I32)
-			: builder.arraySize(builder.load(inputLocal, inputType)))
-			: builder.constInt(0);
-		builder.store(resultLocal, gen.lowerArrayAllocation(builder, resultElement, capacity));
+		var preallocated = targetResultLocal == null && !iterator && condId == TypedExprId.NONE && !flattened && !jumps;
+		var inputLengthLocal:Null<TypedLocal> = null;
+		if (targetResultLocal == null) {
+			var capacity = if (preallocated) {
+				if (isRange)
+					builder.load(rangeLengthLocal, I32);
+				else if (walkKey != null && walkVal != null)
+					gen.lowerMapWalkCallByTypes(builder, walkKey, walkVal, "size",
+						[builder.load(walkNames.map, mapIrType)], I32);
+				else {
+					inputLengthLocal = builder.internalLocal('comprehension-input-length');
+					localTypes.set(inputLengthLocal, I32);
+					builder.store(inputLengthLocal, builder.arraySize(builder.load(inputLocal, inputType)));
+					builder.load(inputLengthLocal, I32);
+				}
+			} else
+				builder.constInt(0);
+			builder.store(resultLocal, gen.lowerArrayAllocation(builder, resultElement, capacity));
+		}
 		builder.store(indexLocal, builder.constInt(0));
 		var conditionBlock = builder.createOpenBlock(),
 			bodyBlock = builder.createBlock(),
@@ -4065,6 +4096,8 @@ class IrBodyLowering {
 			gen.stepMapWalkByTypes(walkKey, walkVal, mapIrType, walkNames, bodyBlock, afterBlock, builder);
 		else if (iterator)
 			builder.branch(builder.iteratorHasNext(builder.load(inputLocal, inputType)), bodyBlock, afterBlock);
+		else if (inputLengthLocal != null)
+			builder.branch(builder.less(index, builder.load(inputLengthLocal, I32)), bodyBlock, afterBlock);
 		else
 			builder.branch(builder.less(index, builder.arraySize(builder.load(inputLocal, inputType))), bodyBlock,
 				afterBlock);
@@ -4118,7 +4151,7 @@ class IrBodyLowering {
 		builder.store(indexLocal, builder.add(builder.load(indexLocal, I32), builder.constInt(1)));
 		builder.jump(conditionBlock);
 		builder.select(afterBlock);
-		return builder.load(resultLocal, resultType);
+		return resultLocal;
 	}
 
 	/** Integer literals carry the key itself, strings an index in the body's interned strings. */

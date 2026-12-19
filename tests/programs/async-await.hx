@@ -10,21 +10,15 @@ import std.thread.Semaphore;
 #end
 
 function resolvedInt(value:Int):Future<Int> {
-	final p = new Promise<Int>();
-	p.complete(value);
-	return p.future;
+	return Future.resolved(value);
 }
 
 function resolvedString(value:String):Future<String> {
-	final p = new Promise<String>();
-	p.complete(value);
-	return p.future;
+	return Future.resolved(value);
 }
 
 function resolvedVoid():Future<Void> {
-	final p = new Promise<Void>();
-	p.complete();
-	return p.future;
+	return Future.resolvedVoid();
 }
 
 function deferredInt(scheduler:TrampolineScheduler, value:Int):Future<Int> {
@@ -410,6 +404,103 @@ async function nestedLoopsBreakContinue(scheduler:TrampolineScheduler):Future<In
 	return total;
 }
 
+// --- Stage 4 synchronous fast-path & std.async ergonomics tests ---
+
+// 18. Zero-await async functions (value, void, inferred, try/catch + defer/scoped var, Result try).
+async function syncZeroAwaitValue(x:Int):Future<Int> {
+	return x + 2;
+}
+
+async function syncZeroAwaitVoid(log:Array<String>):Future<Void> {
+	log.push("syncVoid");
+}
+
+async function syncZeroAwaitInferred(x:Int) {
+	return x * 2;
+}
+
+async function syncZeroAwaitTryDefer(shouldThrow:Bool, log:Array<String>):Future<Int> {
+	scoped var r = new TrackedResource("sz", log);
+	defer log.push("szDefer");
+	try {
+		if (shouldThrow)
+			throw new CustomAsyncError(40, "sync-boom");
+		return 42;
+	} catch (e:CustomAsyncError) {
+		log.push('szCatch:${e.code}');
+		return e.code + 2;
+	}
+}
+
+async function syncZeroAwaitResult(fail:Bool, log:Array<String>):Future<Result<Int, String>> {
+	scoped var r = new TrackedResource("szr", log);
+	defer log.push("szrDefer");
+	var v = try syncResult(fail ? -1 : 42);
+	return Ok(v);
+}
+
+// 19. Already-settled await fast-path (value, void, inferred, try/catch, defer, Result, Cancelled, Stopped).
+async function fastPathResolvedAwaits(log:Array<String>):Future<Int> {
+	var acc = 0;
+	scoped var r = new TrackedResource("fp", log);
+	defer log.push('fpDefer:$acc');
+	try {
+		await Future.resolvedVoid();
+		acc += await Future.resolved(12);
+		throw new CustomAsyncError(30, "fp-err");
+	} catch (e:CustomAsyncError) {
+		acc += await Future.resolved(e.code);
+	}
+	return acc;
+}
+
+async function fastPathInferred() {
+	var v = await Future.resolved(21);
+	return v * 2;
+}
+
+async function fastPathVoid(log:Array<String>):Future<Void> {
+	var v = await Future.resolved(7);
+	await Future.resolvedVoid();
+	log.push('fpVoid:$v');
+}
+
+async function fastPathResult(fail:Bool, log:Array<String>):Future<Result<Int, String>> {
+	scoped var r = new TrackedResource("fpr", log);
+	defer log.push("fprDefer");
+	try await Future.resolved((Ok():Result<Void, String>));
+	var a = try await Future.resolved(fail ? (Err("fp-fail"):Result<Int, String>) : Ok(20));
+	var b = try await Future.resolved((Ok(22):Result<Int, String>));
+	return Ok(a + b);
+}
+
+async function fastPathExternal(fut:Future<Int>, log:Array<String>):Future<Int> {
+	scoped var r = new TrackedResource("fpe", log);
+	defer log.push("fpeDefer");
+	var v = await fut;
+	return v + 1;
+}
+
+async function fastPathVoidExternal(fut:Future<Int>, log:Array<String>):Future<Void> {
+	defer log.push("fpveDefer");
+	await fut;
+	log.push("fpveAfter");
+}
+
+async function fastPathInferredExternal(fut:Future<Int>) {
+	var v = await fut;
+	return v + 1;
+}
+
+// 20. Mixed fast-path then pending await (lazy Promise allocation + cancellation on pending await).
+async function mixedFastThenPending(pendingFut:Future<Int>, log:Array<String>):Future<Int> {
+	scoped var r = new TrackedResource("mix", log);
+	defer log.push("mixDefer");
+	var a = await Future.resolved(10);
+	var b = await pendingFut;
+	return a + b;
+}
+
 function main():Int {
 	final scheduler = new TrampolineScheduler();
 
@@ -760,6 +851,138 @@ function main():Int {
 	scheduler.drain();
 	if (nestedRes != 42 || nestedLoopRes != 22)
 		return 27;
+
+	// 18. Zero-await synchronous fast-path.
+	final szVal = syncZeroAwaitValue(40);
+	if (!szVal.isComplete() || szVal.outcome == null || !szVal.outcome.match(Success(42)))
+		return 28;
+	final szVoidLog:Array<String> = [];
+	final szVoid = syncZeroAwaitVoid(szVoidLog);
+	if (!szVoid.isComplete() || szVoid.outcome == null || !szVoid.outcome.match(Success())
+		|| szVoidLog.join(",") != "syncVoid")
+		return 29;
+	final szInf = syncZeroAwaitInferred(21);
+	if (!szInf.isComplete() || szInf.outcome == null || !szInf.outcome.match(Success(42)))
+		return 30;
+	final szLam = async (n: Int) -> n + 1;
+	final szLamFut = szLam(41);
+	if (!szLamFut.isComplete() || szLamFut.outcome == null || !szLamFut.outcome.match(Success(42)))
+		return 31;
+	final szTryLog:Array<String> = [];
+	final szTryFut = syncZeroAwaitTryDefer(true, szTryLog);
+	if (!szTryFut.isComplete() || szTryFut.outcome == null || !szTryFut.outcome.match(Success(42))
+		|| szTryLog.join(",") != "open:sz,szCatch:40,szDefer,close:sz")
+		return 32;
+	final szResOkLog:Array<String> = [];
+	final szResOk = syncZeroAwaitResult(false, szResOkLog);
+	final szResErrLog:Array<String> = [];
+	final szResErr = syncZeroAwaitResult(true, szResErrLog);
+	var szOkMatch = switch szResOk.outcome {
+		case Success(Ok(42)): true;
+		default: false;
+	};
+	var szErrMatch = switch szResErr.outcome {
+		case Success(Err("neg")): true;
+		default: false;
+	};
+	if (!szResOk.isComplete() || !szOkMatch || szResOkLog.join(",") != "open:szr,szrDefer,close:szr"
+		|| !szResErr.isComplete() || !szErrMatch || szResErrLog.join(",") != "open:szr,szrDefer,close:szr")
+		return 33;
+
+	// 19. Already-settled await synchronous fast-path (no scheduler drain needed).
+	final fpLog:Array<String> = [];
+	final fpFut = fastPathResolvedAwaits(fpLog);
+	if (!fpFut.isComplete() || fpFut.outcome == null || !fpFut.outcome.match(Success(42))
+		|| fpLog.join(",") != "open:fp,fpDefer:42,close:fp")
+		return 34;
+
+	final fpInfFut = fastPathInferred();
+	if (!fpInfFut.isComplete() || fpInfFut.outcome == null || !fpInfFut.outcome.match(Success(42)))
+		return 35;
+
+	final fpVoidLog:Array<String> = [];
+	final fpVoidFut = fastPathVoid(fpVoidLog);
+	if (!fpVoidFut.isComplete() || fpVoidFut.outcome == null || !fpVoidFut.outcome.match(Success())
+		|| fpVoidLog.join(",") != "fpVoid:7")
+		return 36;
+
+	final fpResOkLog:Array<String> = [];
+	final fpResOk = fastPathResult(false, fpResOkLog);
+	final fpResErrLog:Array<String> = [];
+	final fpResErr = fastPathResult(true, fpResErrLog);
+	var fpOkMatch = switch fpResOk.outcome {
+		case Success(Ok(42)): true;
+		default: false;
+	};
+	var fpErrMatch = switch fpResErr.outcome {
+		case Success(Err("fp-fail")): true;
+		default: false;
+	};
+	if (!fpResOk.isComplete() || !fpOkMatch || fpResOkLog.join(",") != "open:fpr,fprDefer,close:fpr"
+		|| !fpResErr.isComplete() || !fpErrMatch || fpResErrLog.join(",") != "open:fpr,fprDefer,close:fpr")
+		return 37;
+
+	// Cancelled & Stopped fast paths (value, void, inferred).
+	final fpCancLog:Array<String> = [];
+	final fpCancFut = fastPathExternal(Future.cancelled(), fpCancLog);
+	if (!fpCancFut.isComplete() || fpCancFut.outcome == null || !fpCancFut.outcome.match(Cancelled)
+		|| fpCancLog.join(",") != "open:fpe,fpeDefer,close:fpe")
+		return 38;
+
+	final fpStopLog:Array<String> = [];
+	final fpStopFut = fastPathExternal(Future.stopped(), fpStopLog);
+	if (!fpStopFut.isComplete() || fpStopFut.outcome == null || !fpStopFut.outcome.match(Stopped)
+		|| fpStopLog.join(",") != "open:fpe,fpeDefer,close:fpe")
+		return 39;
+
+	final fpvcLog:Array<String> = [];
+	final fpvcFut = fastPathVoidExternal(Future.cancelled(), fpvcLog);
+	final fpvsLog:Array<String> = [];
+	final fpvsFut = fastPathVoidExternal(Future.stopped(), fpvsLog);
+	final fpicFut = fastPathInferredExternal(Future.cancelled());
+	final fpisFut = fastPathInferredExternal(Future.stopped());
+	if (!fpvcFut.isComplete() || !fpvcFut.outcome.match(Cancelled) || fpvcLog.join(",") != "fpveDefer"
+		|| !fpvsFut.isComplete() || !fpvsFut.outcome.match(Stopped) || fpvsLog.join(",") != "fpveDefer"
+		|| !fpicFut.isComplete() || !fpicFut.outcome.match(Cancelled)
+		|| !fpisFut.isComplete() || !fpisFut.outcome.match(Stopped))
+		return 40;
+
+	// 20. Mixed fast-path then pending await + lazy Promise cancellation + AsyncScope.spawn + Future.fromOutcome.
+	final mixLog:Array<String> = [];
+	final mixInner = new Promise<Int>();
+	mixInner.setControls(() -> mixInner.cancel());
+	final mixScope = new AsyncScope();
+	final mixFut = mixScope.spawn<Int>(async (_) -> await mixedFastThenPending(mixInner.future, mixLog));
+	if (mixFut.isComplete())
+		return 41;
+	mixScope.cancel();
+	if (!mixFut.isComplete() || mixFut.outcome == null || !mixFut.outcome.match(Cancelled)
+		|| mixLog.join(",") != "open:mix,mixDefer,close:mix")
+		return 43;
+
+	// AsyncScope.spawn on already-cancelled scope does not invoke work.
+	var spawnedRan = false;
+	final cancelledSpawn = mixScope.spawn(async (_) -> {
+		spawnedRan = true;
+		return 1;
+	});
+	if (spawnedRan || !cancelledSpawn.isComplete() || cancelledSpawn.outcome == null
+		|| !cancelledSpawn.outcome.match(Cancelled))
+		return 44;
+
+	// AsyncScope.spawn with synchronously completing async lambda + Future.fromOutcome + AsyncChannel fast-path.
+	final liveScope = new AsyncScope();
+	final syncSpawn = liveScope.spawn<Int>(async (_) -> await Future.fromOutcome(Success(42)));
+	if (!syncSpawn.isComplete() || syncSpawn.outcome == null || !syncSpawn.outcome.match(Success(42))
+		|| liveScope.activeCount() != 0)
+		return 45;
+
+	final fastCh = new AsyncChannel<Int>(2);
+	final sendFut = fastCh.send(42);
+	final recvFut = fastCh.receive();
+	if (!sendFut.isComplete() || !recvFut.isComplete() || recvFut.outcome == null
+		|| !recvFut.outcome.match(Success(42)))
+		return 46;
 
 	return 42;
 }

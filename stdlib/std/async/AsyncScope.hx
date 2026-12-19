@@ -69,18 +69,31 @@ class AsyncScope {
 	}
 
 	/**
+	 * Starts an asynchronous task `work` under this scope, passing the scope's `CancellationToken` and tracking the
+	 * returned `Future<T>`.
+	 *
+	 * If the scope is already cancelled, returns `Future.cancelled()` without invoking `work`.
+	 */
+	public function spawn<T>(work:CancellationToken->Future<T>):Future<T> {
+		if (isCancelled()) {
+			source.cancel();
+			return Future.cancelled();
+		}
+		return track(work(token()));
+	}
+
+	/**
 	 * Schedules `work` on `scheduler` under this scope, tracking the returned `Future<T>`.
 	 *
 	 * If the scope is already cancelled before `work` runs, the future settles as `Cancelled` without invoking `work`.
 	 */
 	public function launch<T>(scheduler:Scheduler, @:escaping work:CancellationToken->T):Future<T> {
-		final promise = new Promise<T>();
-		promise.setControls(() -> promise.cancel());
 		if (isCancelled()) {
 			source.cancel();
-			promise.cancel();
-			return promise.future;
+			return Future.cancelled();
 		}
+		final promise = new Promise<T>();
+		promise.setControls(() -> promise.cancel());
 		final future = track(promise.future);
 		final scopeToken = token();
 		scheduler.schedule(() -> {
@@ -107,11 +120,9 @@ class AsyncScope {
 	 * or settles immediately if `activeCount() == 0`.
 	 */
 	public function awaitAll():Future<Void> {
+		if (active.length == 0)
+			return Future.resolvedVoid();
 		final promise = new Promise<Void>();
-		if (active.length == 0) {
-			promise.complete();
-			return promise.future;
-		}
 		waiters.push(promise);
 		return promise.future;
 	}
