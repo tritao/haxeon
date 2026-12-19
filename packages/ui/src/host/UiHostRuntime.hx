@@ -190,7 +190,6 @@ internal class UiHostRuntime implements Disposable {
 				phaseStarted = measuring ? PlatformClock.now() : 0.0;
 				phaseAllocated = measuring ? AllocationProbe.now() : 0.0;
 				context.repaintOnly = repaintOnly;
-				app.context().buildContext.environment.pixelDensity = frameState.renderScale;
 				{
 					ProfileSpan.begin("ui.submit");
 					defer ProfileSpan.end("ui.submit");

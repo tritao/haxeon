@@ -1095,10 +1095,10 @@ class FrameworkSmoke {
 		var clearButton = searchRoot.children[2];
 		var clearBounds:ResolvedLayoutItem = cast clearButton.resolved;
 		var clearIconBounds:ResolvedLayoutItem = cast clearButton.children[0].resolved;
-		if (clearButton.children.length != 1 || !near(searchIconBounds.y + searchIconBounds.height / 2.0,
-			searchInput.y + searchInput.height / 2.0) || !near(searchInput.y + searchInput.height / 2.0,
-			clearBounds.y + clearBounds.height / 2.0) || !near(clearIconBounds.y + clearIconBounds.height / 2.0,
-			clearBounds.y + clearBounds.height / 2.0) || !near(clearIconBounds.x + clearIconBounds.width / 2.0,
+		if (clearButton.children.length != 1 || !nearPixel(searchIconBounds.y + searchIconBounds.height / 2.0,
+			searchInput.y + searchInput.height / 2.0) || !nearPixel(searchInput.y + searchInput.height / 2.0,
+			clearBounds.y + clearBounds.height / 2.0) || !nearPixel(clearIconBounds.y + clearIconBounds.height / 2.0,
+			clearBounds.y + clearBounds.height / 2.0) || !nearPixel(clearIconBounds.x + clearIconBounds.width / 2.0,
 			clearBounds.x + clearBounds.width / 2.0)) return 227;
 		if (!context.accessibilityAction(searchRoot.children[2].id.value,
 			haxeon.ui.semantics.AccessibilityRequest.AccessibilityRequestAction.Activate,
@@ -7159,6 +7159,9 @@ class FrameworkSmoke {
 	}
 
 	static inline function near(left:Float, right:Float):Bool return (left - right).abs() < 0.00001;
+
+	/** Centered alike to within half a pixel: boxes' edges are on whole pixels, so an odd extent's center is off by half. */
+	static inline function nearPixel(left:Float, right:Float):Bool return (left - right).abs() <= 0.50001;
 
 	/**
 	 * A transition's steps rebuild only what resolved the style they move: a hovered button's background moves across

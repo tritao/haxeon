@@ -87,7 +87,7 @@ internal class LayoutSolver {
 			at = at.parentBox;
 		}
 		if (at == null) return false;
-		out.set(x, y, box.outWidth, box.outHeight);
+		out.set(x, y, single(box.width), single(box.height));
 		return true;
 	}
 
@@ -99,12 +99,14 @@ internal class LayoutSolver {
 	}
 
 	/**
-	 * Lays `root` out in a `width` by `height` viewport. With `retain`, it lays out again only what the nodes' marks reach
-	 * (ADR 0009, decision 3; ADR 0011, section 6): a subtree none of whose nodes changed keeps its sizes when it is given
-	 * the size it had, and its arrangement when given both. Without it, or when the viewport or fonts changed, it lays
-	 * everything out.
+	 * Lays `root` out in a `width` by `height` viewport of `pixelScale` device pixels per layout unit. With `retain`, it
+	 * lays out again only what the nodes' marks reach (ADR 0009, decision 3; ADR 0011, section 6): a subtree none of whose
+	 * nodes changed keeps its sizes when it is given the size it had, and its arrangement when given both. Without it, or
+	 * when the viewport or fonts changed, it lays everything out; when the pixel scale changed, it places everything.
 	 */
-	internal function solve(root:RenderNode, width:Float, height:Float, retain:Bool = false):Void {
+	internal function solve(root:RenderNode, width:Float, height:Float, retain:Bool = false,
+			pixelScale:Float = 1.0):Void {
+		if (!pixelScale.isFinite() || pixelScale <= 0.0) throw new Exception("Layout pixel scale must be positive");
 		var timing = session != null && session.measureCost;
 		textSeconds = 0.0;
 		measureRequests = 0;
@@ -148,7 +150,8 @@ internal class LayoutSolver {
 		// World geometry composed before this placement is out of date; what placing reads is composed again.
 		worldEpoch++;
 		placementChanges = 0;
-		var all = everything || !ownsNodes;
+		var all = everything || !ownsNodes || pixelScale != this.pixelScale;
+		this.pixelScale = pixelScale;
 		if (!all) for (box in special) stampPath(box);
 		// Placed subtrees go after everything else, so their placers read scroll offsets settled anywhere in the tree.
 		placedLater.truncate(0);
@@ -242,6 +245,9 @@ internal class LayoutSolver {
 
 	/** How many boxes the last solve placed differently from before. */
 	public var placementChanges(default, null):Int = 0;
+
+	/** Device pixels per layout unit: the grid placement puts every box's edges on (`settleOutputs`). */
+	var pixelScale:Float = 1.0;
 
 	/** Moved by each solve's placement: world geometry composed at another epoch is composed again when read. */
 	var worldEpoch:Int = 0;
@@ -2041,9 +2047,9 @@ internal class LayoutSolver {
 	 * from before is marked placed, for the encoder and hit testing. Placer subtrees wait for `placedLater`.
 	 */
 	function placeTree(box:LayoutBox, all:Bool):Void {
-		var x = box.x, y = box.y, hidden = box.hidden;
+		var x = box.layoutX, y = box.layoutY, hidden = box.hidden;
 		placeBox(box);
-		var moved = all || !box.laidOut || box.x != x || box.y != y || box.hidden != hidden
+		var moved = all || !box.laidOut || box.layoutX != x || box.layoutY != y || box.hidden != hidden
 			|| box.arrangedStamp == solveStamp;
 		box.laidOut = true;
 		for (childBox in box.children) {
@@ -2088,21 +2094,22 @@ internal class LayoutSolver {
 		var placer = box.node.placer;
 		var parent = box.parentBox;
 		box.hidden = parent != null && parent.hidden;
-		box.x = box.relX;
-		box.y = box.relY;
+		box.layoutX = box.relX;
+		box.layoutY = box.relY;
 		if (placer != null && parent != null && box.node.storedStyle.positioning == LayoutPositioning.Absolute) {
 			placement.x = placement.y = placement.width = placement.height = 0.0;
 			placement.shown = true;
-			placer.place(parent.outWidth, parent.outHeight, placement);
+			placer.place(single(parent.width), single(parent.height), placement);
 			if (!placement.shown) box.hidden = true;
 			if (placement.width != box.width || placement.height != box.height)
 				layOut(box, placement.width.max(0.0), placement.height.max(0.0), false);
-			box.x = placement.x;
-			box.y = placement.y;
+			box.layoutX = placement.x;
+			box.layoutY = placement.y;
 		}
 		if (parent != null) {
-			box.x += parent.x;
-			box.y += parent.y;
+			// From the parent's own unsnapped position, so a child flush with an edge of its parent snaps to that edge.
+			box.layoutX += parent.layoutX;
+			box.layoutY += parent.layoutY;
 		}
 		settleOutputs(box);
 		box.scrollX = box.scrollY = 0.0;
@@ -2110,21 +2117,22 @@ internal class LayoutSolver {
 		if (scroll != null && parent != null) {
 			// The content's extent: its own size, or as far as its children reach past it; they are still relative to it.
 			var style = box.node.storedStyle;
-			var right = box.outWidth, bottom = box.outHeight;
+			var right = single(box.width), bottom = single(box.height);
 			for (childBox in box.children) {
-				right = right.max(childBox.relX - style.padding.left + childBox.outWidth);
-				bottom = bottom.max(childBox.relY - style.padding.top + childBox.outHeight);
+				right = right.max(childBox.relX - style.padding.left + single(childBox.width));
+				bottom = bottom.max(childBox.relY - style.padding.top + single(childBox.height));
 			}
 			locatingIn = box;
 			try {
-				scroll.settle(parent.outWidth, parent.outHeight, right, bottom, locator);
+				scroll.settle(single(parent.width), single(parent.height), right, bottom, locator);
 			} catch (error:Exception) {
 				locatingIn = null;
 				throw error;
 			}
 			locatingIn = null;
-			box.scrollX = single(scroll.scrollX());
-			box.scrollY = single(scroll.scrollY());
+			// The controller keeps its precise offset; the content is drawn at it on the pixel grid.
+			box.scrollX = single(snap(scroll.scrollX()));
+			box.scrollY = single(snap(scroll.scrollY()));
 		}
 		box.composeLocal();
 		box.worldEpoch = -1;
@@ -2134,16 +2142,33 @@ internal class LayoutSolver {
 
 	/**
 	 * Fixes a placed box's outputs: the size it was given, which the next solve compares (`lastWidth`, `lastHeight`), and
-	 * its position as 32-bit floats, the precision NativeKit's scene records and painting have, so hit testing and
-	 * painting agree on every edge. Its size, text placement and baseline stay as layout computed them, since a later
-	 * solve that keeps the box arranges its siblings and parent from them; they are published through `outWidth` and
-	 * the like, at 32 bits.
+	 * the box it is drawn and hit-tested as, with each edge snapped to the device pixel grid on its own (`snap`) and held
+	 * as 32-bit floats, the precision NativeKit's scene records and painting have, so hit testing and painting agree on
+	 * every edge. A box that sits between pixels, placed from a pointer, a ratio or a drag, would spread its edges and
+	 * borders over two pixels each and look soft. Its edges are snapped from where layout put it (`layoutX`, `layoutY`),
+	 * not from its snapped parent, so boxes that meet share the pixel edge they meet at and nothing drifts with depth. A
+	 * box with an extent snaps to at least one pixel of it. Its size, text placement and baseline stay as layout computed
+	 * them, since a later solve that keeps the box arranges its siblings and parent from them; text and baseline are
+	 * published through `outTextX` and the like, relative to the snapped box.
 	 */
-	static function settleOutputs(box:LayoutBox):Void {
+	function settleOutputs(box:LayoutBox):Void {
 		box.lastWidth = box.width;
 		box.lastHeight = box.height;
-		box.x = single(box.x);
-		box.y = single(box.y);
+		var left = snap(box.layoutX), top = snap(box.layoutY);
+		box.x = single(left);
+		box.y = single(top);
+		box.outWidth = single(snappedExtent(box.layoutX, box.width, left));
+		box.outHeight = single(snappedExtent(box.layoutY, box.height, top));
+	}
+
+	/** `value` on the nearest device pixel boundary. */
+	inline function snap(value:Float):Float
+		return (value * pixelScale).round() / pixelScale;
+
+	/** The extent from the snapped `snappedStart` to the snapped far edge of `start + size`; one pixel when it has some. */
+	function snappedExtent(start:Float, size:Float, snappedStart:Float):Float {
+		var extent = snap(start + size) - snappedStart;
+		return extent == 0.0 && size > 0.0 ? 1.0 / pixelScale : extent;
 	}
 
 	internal static inline function single(value:Float):Float
@@ -2249,9 +2274,10 @@ internal class LayoutSolver {
 			dy = layoutY;
 		}
 		if (dx == 0.0 && dy == 0.0) return;
-		// Its descendants are placed after it, from its new position.
-		box.x = single(box.x + dx);
-		box.y = single(box.y + dy);
+		// Its descendants are placed after it, from its new position: the shift is from where it is drawn.
+		box.layoutX = box.x + dx;
+		box.layoutY = box.y + dy;
+		settleOutputs(box);
 		box.composeLocal();
 		box.worldEpoch = -1;
 	}
@@ -2466,7 +2492,10 @@ internal class LayoutBox {
 	/** Where its parent arranged it, relative to the parent's origin. */
 	public var relX:Float = 0.0;
 	public var relY:Float = 0.0;
-	/** Where it is, in layout coordinates. */
+	/** Where layout put it, in layout coordinates: its children are placed from it. */
+	public var layoutX:Float = 0.0;
+	public var layoutY:Float = 0.0;
+	/** Where it is drawn and hit-tested, in layout coordinates: `layoutX` and `layoutY` on the device pixel grid. */
 	public var x:Float = 0.0;
 	public var y:Float = 0.0;
 	/**
@@ -2511,16 +2540,15 @@ internal class LayoutBox {
 	public var textY:Float = 0.0;
 	public var textWidth:Float = 0.0;
 	public var textHeight:Float = 0.0;
-	/** Its size, text placement and baseline as published and painted: at 32 bits, as NativeKit's scene records hold them. */
-	public var outWidth(get, never):Float;
-	public var outHeight(get, never):Float;
+	/**
+	 * Its size, text placement and baseline as published and painted: at 32 bits, as NativeKit's scene records hold them;
+	 * its size from edges on the device pixel grid (`LayoutSolver.settleOutputs`).
+	 */
+	public var outWidth:Float = 0.0;
+	public var outHeight:Float = 0.0;
 	public var outTextX(get, never):Float;
 	public var outTextY(get, never):Float;
 	public var outBaseline(get, never):Float;
-
-	inline function get_outWidth():Float return LayoutSolver.single(width);
-
-	inline function get_outHeight():Float return LayoutSolver.single(height);
 
 	inline function get_outTextX():Float return LayoutSolver.single(textX);
 
@@ -2619,7 +2647,7 @@ internal class LayoutBox {
 		measuredWidth = measuredHeight = contentBaseline = baseline = 0.0;
 		textX = textY = textWidth = textHeight = 0.0;
 		line = lines = 0;
-		scrollX = scrollY = x = y = relX = relY = 0.0;
+		scrollX = scrollY = x = y = layoutX = layoutY = relX = relY = outWidth = outHeight = 0.0;
 		hidden = false;
 		hitX = hitY = hitWidth = hitHeight = 0.0;
 	}

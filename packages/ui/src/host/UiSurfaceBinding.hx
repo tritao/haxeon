@@ -113,6 +113,7 @@ internal class UiSurfaceFrame {
 			scale:Float, deltaSeconds:Float):Void {
 		layout.setViewport(width, height);
 		layout.deltaSeconds = deltaSeconds;
+		layout.pixelScale = scale;
 		dimensions.set(width, height, framebufferWidth, framebufferHeight, scale);
 	}
 

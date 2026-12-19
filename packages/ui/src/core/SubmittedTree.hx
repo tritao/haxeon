@@ -38,6 +38,7 @@ internal class SubmittedTree {
 	public var nodeCount:Int = 0;
 	public var frameWidth:Float = -1.0;
 	public var frameHeight:Float = -1.0;
+	public var framePixelScale:Float = -1.0;
 	public var theme:Null<Theme> = null;
 	public var styleSheet:Null<StyleSheet> = null;
 

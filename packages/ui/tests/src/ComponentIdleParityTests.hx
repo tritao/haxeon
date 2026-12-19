@@ -39,6 +39,7 @@ class ComponentIdleParity {
 		ui.submitted.nodeCount = nodes;
 		ui.submitted.frameWidth = frame.width;
 		ui.submitted.frameHeight = frame.height;
+		ui.submitted.framePixelScale = frame.pixelScale;
 		ui.submitted.interactionRevision = ui.interactionStates.revision;
 		ui.submitted.styleRevision = ui.buildContext.styleRevision;
 		ui.submitted.gestureRevision = ui.gestures.revision;

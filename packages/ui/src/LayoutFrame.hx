@@ -15,6 +15,17 @@ class LayoutFrame {
 	/** The time since the previous frame, for animations. */
 	public var deltaSeconds:Float;
 
+	/**
+	 * Device pixels per layout unit: the window's content scale times the application's zoom. Layout puts every box's
+	 * edges on this grid, so borders, rows and dividers render crisp; the build reads it as `pixelDensity`.
+	 */
+	public var pixelScale(default, set):Float = 1.0;
+
+	function set_pixelScale(value:Float):Float {
+		if (!value.isFinite() || value <= 0.0) throw new Exception("Layout frame pixel scale must be positive");
+		return pixelScale = value;
+	}
+
 	/** A frame of a `width` by `height` viewport. */
 	public function new(width:Float, height:Float) {
 		if (width <= 0.0 || height <= 0.0)

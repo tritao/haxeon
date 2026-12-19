@@ -202,6 +202,7 @@ class WindowChromeDemo implements Disposable {
 			|| info == null || target == null || framebufferWidth <= 0 || framebufferHeight <= 0) return;
 		frame.setViewport(width, height);
 		frame.deltaSeconds = 1.0 / 60.0;
+		frame.pixelScale = scale;
 		info.set(width, height, framebufferWidth, framebufferHeight, scale);
 		ctx.submit(buildRoot(), frame);
 		ctx.render(activeRenderer, target, info);

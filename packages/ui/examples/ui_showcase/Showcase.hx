@@ -401,7 +401,7 @@ class Showcase implements Disposable {
 	public function caretDirection():Int
 		return multilingual.caret(caretPosition).direction.rawValue;
 
-	function submitLayoutFrame(logicalWidth:Float, logicalHeight:Float):Void {
+	function submitLayoutFrame(logicalWidth:Float, logicalHeight:Float, pixelScale:Float):Void {
 		var layoutRootStyle = layoutRoot.style;
 		layoutRootStyle.width = LayoutAxis.fixed(logicalWidth);
 		layoutRootStyle.height = LayoutAxis.fixed(logicalHeight);
@@ -416,6 +416,7 @@ class Showcase implements Disposable {
 		layoutFrame.width = logicalWidth;
 		layoutFrame.height = logicalHeight;
 		layoutFrame.deltaSeconds = 1.0 / TARGET_FPS;
+		layoutFrame.pixelScale = pixelScale;
 		layoutSession.submit(layoutRoot, layoutFrame);
 		sidebarBounds = layoutSession.item(layoutSidebar);
 		buttonBounds = layoutSession.item(layoutButton);
@@ -454,7 +455,7 @@ class Showcase implements Disposable {
 		previousAnimationTime = seconds;
 		ShowcaseCube.setRotation(cubeSurface, cubeRotation);
 		setViewport(logicalWidth, logicalHeight);
-		submitLayoutFrame(logicalWidth, logicalHeight);
+		submitLayoutFrame(logicalWidth, logicalHeight, pixelScale);
 		var replacedCaret:Null<Path> = null;
 		var sizeChanged = framebufferWidth != statusFramebufferWidth || framebufferHeight != statusFramebufferHeight
 			|| pixelScale != statusPixelScale;

@@ -113,7 +113,7 @@ class LayoutSession implements Disposable {
 		if (frame == null) throw new Exception("Layout session frame cannot be null");
 		var started = measureCost ? PlatformClock.now() : 0.0;
 		solver.attach(this, measureFunction);
-		solver.solve(root, frame.width, frame.height, retain);
+		solver.solve(root, frame.width, frame.height, retain, frame.pixelScale);
 		measureRequests += solver.measureRequests;
 		measureHits += solver.measureHits;
 		measureCalls += solver.measureCalls;
@@ -122,7 +122,7 @@ class LayoutSession implements Disposable {
 			var reference = referenceSolver;
 			if (reference == null) referenceSolver = reference = new haxeon.ui.layout.LayoutSolver(false);
 			reference.attach(this, measureFunction);
-			reference.solve(root, frame.width, frame.height);
+			reference.solve(root, frame.width, frame.height, false, frame.pixelScale);
 			var difference = solver.differenceFrom(reference);
 			if (difference != null) throw new Exception("The retained layout differs from a full solve: " + difference);
 		}

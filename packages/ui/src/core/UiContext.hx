@@ -692,6 +692,7 @@ class UiContext implements Disposable {
 		}
 		buildContext.setViewport(frame.width, frame.height);
 		buildContext.setEnvironmentViewport(frame.width, frame.height);
+		buildContext.environment.pixelDensity = frame.pixelScale;
 		var hoverPaintNodes = -1;
 		var reuse = buildFeedbackPass == 0
 			&& reconcileNewFocus && rootUnchanged && canReuseSubmittedFrame(frame);
@@ -786,7 +787,7 @@ class UiContext implements Disposable {
 		var nativeLayoutReused = !verifying && !styleInvalidation.nativeLayoutRequired
 			&& buildContext.layoutRequestRevision == submitted.layoutRequestRevision
 			&& submitted.frameWidth == frame.width && submitted.frameHeight == frame.height
-			&& next.isLaidOut();
+			&& submitted.framePixelScale == frame.pixelScale && next.isLaidOut();
 		var nativeLayoutStartedAt = recordTimings ? PlatformClock.now() : 0.0;
 		var resolvedGeometryChangedNodes = 0;
 		if (!nativeLayoutReused) {
@@ -919,6 +920,7 @@ class UiContext implements Disposable {
 		submitted.nodeCount = nodeCount;
 		submitted.frameWidth = frame.width;
 		submitted.frameHeight = frame.height;
+		submitted.framePixelScale = frame.pixelScale;
 		submitted.forRoot = true;
 		submitted.theme = buildContext.theme;
 		submitted.styleSheet = buildContext.styleSheet;
@@ -1434,7 +1436,7 @@ class UiContext implements Disposable {
 	 */
 	function sameSubmittedInputs(frame:LayoutFrame):Bool {
 		return root != null && submitted.forRoot && submitted.frameWidth == frame.width
-			&& submitted.frameHeight == frame.height
+			&& submitted.frameHeight == frame.height && submitted.framePixelScale == frame.pixelScale
 			&& gestures.revision == submitted.gestureRevision && buildContext.theme == submitted.theme
 			&& buildContext.styleSheet == submitted.styleSheet;
 	}

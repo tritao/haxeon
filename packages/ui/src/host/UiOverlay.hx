@@ -94,8 +94,9 @@ class UiOverlay implements Disposable {
 		var scale = tick.width / logicalWidth;
 		var height = tick.height / scale;
 		if (dirty || !Child.same(lastView, view) || ctx.isDirty() || ctx.needsAnimationFrame
-			|| tick.width != lastWidth || tick.height != lastHeight) {
+			|| tick.width != lastWidth || tick.height != lastHeight || scale != layout.pixelScale) {
 			layout.setViewport(logicalWidth, height);
+			layout.pixelScale = scale;
 			layout.deltaSeconds = tick.deltaSeconds;
 			dirty = false;
 			try {
