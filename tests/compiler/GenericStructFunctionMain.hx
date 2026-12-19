@@ -13,12 +13,15 @@ class GenericStructFunctionMain {
 		var program = Frontend.compile(source);
 		var point = false, other = false, reference = false, constrained = false;
 		for (fn in program.functions) {
-			if (IrRows.has(fn, compiler.ir.IrOpcode.ToDyn, (body, row) -> {
-				var type = body.valueType(body.operand(row, 0));
-				Type.enumEq(type, Obj(SymbolTable.intern("ManagedPoint")))
-					|| Type.enumEq(type, Obj(SymbolTable.intern("ManagedOther")));
-			}))
-				throw "a generic struct call crossed an erased Dynamic ABI";
+			// A layout's reflection helpers (`__reflect_set_field.ManagedPoint`, IrObjectReflection) take and give fields as
+			// Dynamic by design: no generic call goes through them.
+			if (!StringTools.startsWith(fn.name, "__reflect_")
+				&& IrRows.has(fn, compiler.ir.IrOpcode.ToDyn, (body, row) -> {
+					var type = body.valueType(body.operand(row, 0));
+					Type.enumEq(type, Obj(SymbolTable.intern("ManagedPoint")))
+						|| Type.enumEq(type, Obj(SymbolTable.intern("ManagedOther")));
+				}))
+					throw 'a generic struct call crossed an erased Dynamic ABI in ${fn.name}';
 			if (StringTools.startsWith(fn.name, "$generic:" + Frontend.functionName("identity") + "[layout]")) {
 				if (fn.arguments.length != 1 || !Type.enumEq(fn.arguments[0].type, fn.result))
 					throw "generic value identity lost its concrete ABI";
@@ -52,11 +55,12 @@ class GenericStructFunctionMain {
 	}
 
 	static function checkWasmGcAllocations():Void {
+		// Census's statics are set by `prepare`, which the host calls first: they have no initial value, outside null safety.
 		var source = 'class Owner { public function new() {} } '
 			+ 'struct Value { public var number:Int; public var owner:Owner; public function new(number:Int, owner:Owner) '
 			+ '{ this.number=number; this.owner=owner; } } function identity<T>(value:T):T return value; '
 			+ 'function apply<T>(value:T, operation:T->Int):Int return operation(value); '
-			+ 'class Census { public static var owner:Owner; public static var operation:Value->Int; '
+			+ '@:nullSafety(Off) class Census { public static var owner:Owner; public static var operation:Value->Int; '
 			+ 'static function number(value:Value):Int return value.number; '
 			+ 'public static function prepare():Void { owner=new Owner(); operation=number; } '
 			+ 'public static function perform(n:Int):Int { var sum=0; for(i in 0...n) { var value=identity(new Value(i,owner)); '
