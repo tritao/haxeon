@@ -794,16 +794,18 @@ internal class LayoutTransaction {
 			}
 		for (run in runs.paint) {
 			var entry:RawPtr<LayoutTextPaintRun> = into.runs.at(cursor).castTo();
-			var flags = run.decoration.bits;
-			if (run.color != null) flags |= CanvasTextPaintFlag.Color.rawValue;
-			if (run.decorationColor != null) flags |= CanvasTextPaintFlag.DecorationColor.rawValue;
-			if (run.mark != null) flags |= CanvasTextPaintFlag.Mark.rawValue;
+			var paint = run.paint;
+			var color = paint.color, decorationColor = paint.decorationColor, mark = paint.mark;
+			var flags = paint.decoration.bits;
+			if (color != null) flags |= CanvasTextPaintFlag.Color.rawValue;
+			if (decorationColor != null) flags |= CanvasTextPaintFlag.DecorationColor.rawValue;
+			if (mark != null) flags |= CanvasTextPaintFlag.Mark.rawValue;
 			entry.ref.start = run.start;
 			entry.ref.end = run.end;
 			entry.ref.flags = flags;
-			entry.ref.color = run.color == null ? 0 : run.color.toRgbaInt();
-			entry.ref.decorationColor = run.decorationColor == null ? 0 : run.decorationColor.toRgbaInt();
-			entry.ref.markColor = run.mark == null ? 0 : run.mark.toRgbaInt();
+			entry.ref.color = color == null ? 0 : color.toRgbaInt();
+			entry.ref.decorationColor = decorationColor == null ? 0 : decorationColor.toRgbaInt();
+			entry.ref.markColor = mark == null ? 0 : mark.toRgbaInt();
 			cursor += LayoutSceneStore.PaintRunWords;
 		}
 		runsUsed = cursor;

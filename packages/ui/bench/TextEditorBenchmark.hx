@@ -308,13 +308,13 @@ class TextEditorBenchmark {
 		var doc = new TextDocument(initialText);
 
 		var defaultTextColor = Color.fromBytes(220, 224, 232);
-		var keywordColor = Color.fromBytes(198, 120, 221);
-		var identColor = Color.fromBytes(171, 178, 191);
-		var typeColor = Color.fromBytes(229, 192, 123);
-		var operatorColor = Color.fromBytes(86, 182, 194);
-		var stringColor = Color.fromBytes(152, 195, 121);
-		var numberColor = Color.fromBytes(209, 154, 102);
-		var commentColor = Color.fromBytes(92, 99, 112);
+		var keywordPaint = TextPaint.colored(Color.fromBytes(198, 120, 221));
+		var identPaint = TextPaint.colored(Color.fromBytes(171, 178, 191));
+		var typePaint = TextPaint.colored(Color.fromBytes(229, 192, 123));
+		var operatorPaint = TextPaint.colored(Color.fromBytes(86, 182, 194));
+		var stringPaint = TextPaint.colored(Color.fromBytes(152, 195, 121));
+		var numberPaint = TextPaint.colored(Color.fromBytes(209, 154, 102));
+		var commentPaint = TextPaint.colored(Color.fromBytes(92, 99, 112));
 
 		var activeLineBgColor = Color.fromBytes(44, 49, 60, 128);
 		var diagSquiggleColor = Color.fromBytes(224, 108, 117);
@@ -326,8 +326,8 @@ class TextEditorBenchmark {
 		var paintRunProvider = (start:Int, end:Int) -> {
 			colorProviderCalls++;
 			return tokenizeCodeChunk(doc, start, end,
-				keywordColor, identColor, typeColor, operatorColor,
-				stringColor, numberColor, commentColor);
+				keywordPaint, identPaint, typePaint, operatorPaint,
+				stringPaint, numberPaint, commentPaint);
 		};
 
 		var decorationProvider = (start:Int, end:Int) -> {
@@ -584,8 +584,8 @@ class TextEditorBenchmark {
 	}
 
 	static function tokenizeCodeChunk(doc:TextDocument, start:Int, end:Int,
-			keywordColor:Color, identColor:Color, typeColor:Color, operatorColor:Color,
-			stringColor:Color, numberColor:Color, commentColor:Color):Array<TextPaintRun> {
+			keywordPaint:TextPaint, identPaint:TextPaint, typePaint:TextPaint, operatorPaint:TextPaint,
+			stringPaint:TextPaint, numberPaint:TextPaint, commentPaint:TextPaint):Array<TextPaintRun> {
 		var result:Array<TextPaintRun> = [];
 		var docLen = doc.codepointCount;
 		var clampedEnd = end > docLen ? docLen : end;
@@ -610,7 +610,7 @@ class TextEditorBenchmark {
 			if (c == 47 && i + 1 < n && codes[i + 1] == 47) {
 				i += 2;
 				while (i < n && codes[i] != 10) i++;
-				result.push(TextPaintRun(clampedStart + tokStart, clampedStart + i, commentColor));
+				result.push(TextPaintRun(clampedStart + tokStart, clampedStart + i, commentPaint));
 				continue;
 			}
 			// Block comment: /* ... */
@@ -619,7 +619,7 @@ class TextEditorBenchmark {
 				while (i + 1 < n && !(codes[i] == 42 && codes[i + 1] == 47)) i++;
 				if (i + 1 < n) i += 2;
 				else i = n;
-				result.push(TextPaintRun(clampedStart + tokStart, clampedStart + i, commentColor));
+				result.push(TextPaintRun(clampedStart + tokStart, clampedStart + i, commentPaint));
 				continue;
 			}
 			// String literal: "..."
@@ -630,7 +630,7 @@ class TextEditorBenchmark {
 					else i++;
 				}
 				if (i < n && codes[i] == 34) i++;
-				result.push(TextPaintRun(clampedStart + tokStart, clampedStart + i, stringColor));
+				result.push(TextPaintRun(clampedStart + tokStart, clampedStart + i, stringPaint));
 				continue;
 			}
 			// Number literal: 0-9 (with optional decimal part)
@@ -641,17 +641,17 @@ class TextEditorBenchmark {
 					i += 2;
 					while (i < n && codes[i] >= 48 && codes[i] <= 57) i++;
 				}
-				result.push(TextPaintRun(clampedStart + tokStart, clampedStart + i, numberColor));
+				result.push(TextPaintRun(clampedStart + tokStart, clampedStart + i, numberPaint));
 				continue;
 			}
 			// Identifier / keyword / type
 			if (isIdentStart(c)) {
 				i++;
 				while (i < n && isIdentContinue(codes[i])) i++;
-				var color = isKeywordToken(codes, tokStart, i)
-					? keywordColor
-					: (c >= 65 && c <= 90 ? typeColor : identColor);
-				result.push(TextPaintRun(clampedStart + tokStart, clampedStart + i, color));
+				var paint = isKeywordToken(codes, tokStart, i)
+					? keywordPaint
+					: (c >= 65 && c <= 90 ? typePaint : identPaint);
+				result.push(TextPaintRun(clampedStart + tokStart, clampedStart + i, paint));
 				continue;
 			}
 			// Operator / punctuation (group common multi-char operators)
@@ -662,7 +662,7 @@ class TextEditorBenchmark {
 				else if ((c == 38 && next == 38) || (c == 124 && next == 124)) i++;
 				else if (c == 46 && next == 46 && i + 1 < n && codes[i + 1] == 46) i += 2;
 			}
-			result.push(TextPaintRun(clampedStart + tokStart, clampedStart + i, operatorColor));
+			result.push(TextPaintRun(clampedStart + tokStart, clampedStart + i, operatorPaint));
 		}
 		return result;
 	}

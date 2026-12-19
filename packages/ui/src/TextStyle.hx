@@ -6,6 +6,9 @@ typedef TextStyle = haxeon.canvas.TextStyle;
 /** Re-exported from `haxeon.canvas.TextStyle.ParagraphStyle`. */
 typedef ParagraphStyle = haxeon.canvas.TextStyle.ParagraphStyle;
 
+/** Re-exported from `haxeon.canvas.TextStyle.TextPaint`. */
+typedef TextPaint = haxeon.canvas.TextStyle.TextPaint;
+
 /** Re-exported from `haxeon.canvas.TextStyle.TextPaintRun`. */
 typedef TextPaintRun = haxeon.canvas.TextStyle.TextPaintRun;
 

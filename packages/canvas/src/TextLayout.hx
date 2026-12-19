@@ -150,20 +150,21 @@ class TextLayout extends CanvasResource {
 			var nativeRun = pooledPaintRun(index);
 			nativeRun.set_start(run.start);
 			nativeRun.set_end(run.end);
-			var flags = run.decoration.bits;
-			var color = run.color;
+			var paint = run.paint;
+			var flags = paint.decoration.bits;
+			var color = paint.color;
 			if (color != null) {
 				flags |= NativeKitCanvas.CanvasTextPaintFlag.Color.rawValue;
 				writeColor(colorScratch, color);
 				nativeRun.set_color(colorScratch);
 			}
-			var decorationColor = run.decorationColor;
+			var decorationColor = paint.decorationColor;
 			if (decorationColor != null) {
 				flags |= NativeKitCanvas.CanvasTextPaintFlag.DecorationColor.rawValue;
 				writeColor(colorScratch, decorationColor);
 				nativeRun.set_decoration_color(colorScratch);
 			}
-			var mark = run.mark;
+			var mark = paint.mark;
 			if (mark != null) {
 				flags |= NativeKitCanvas.CanvasTextPaintFlag.Mark.rawValue;
 				writeColor(colorScratch, mark);

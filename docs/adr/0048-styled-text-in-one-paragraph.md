@@ -108,8 +108,9 @@ through the text path from measurement to the scene record and both engines, and
      again with them.
 
    This is the only way text is styled within a node. `setColorRanges` and `setColorRangesPacked` go, replaced by the
-   canvas layout's `setPaintRuns` (`TextPaintRun`, with `TextDecorationLine`) and, for the editor's token colours,
-   `setColorRunsPacked`, which writes paint runs that only colour without allocating.
+   canvas layout's `setPaintRuns` (a `TextPaintRun` is a range and a shared, immutable `TextPaint`: colour,
+   `TextDecorationLine`, line colour, mark; a run holds no colour itself, so making one boxes nothing) and, for the
+   editor's token colours, `setColorRunsPacked`, which writes paint runs that only colour without allocating.
 5. **Runs go through the text path, plain text unchanged.** `LayoutSession.measureText` and
    `nkui_layout_session_measure_text` take the shaping runs; paint runs do not reach measurement. The solver's measure
    keys add weight and style, and the shaping runs' equality. Truncation cuts the text and its runs together, keeping

@@ -77,10 +77,12 @@ final class TextRuns {
 		for (run in shaping)
 			hash = hash * 31 + run.start * 7 + run.end + std.Hashing.hash(run.style);
 		for (run in paint) {
-			hash = hash * 31 + run.start * 7 + run.end + run.decoration.bits;
-			if (run.color != null) hash = hash * 31 + run.color.toRgbaInt();
-			if (run.decorationColor != null) hash = hash * 31 + run.decorationColor.toRgbaInt();
-			if (run.mark != null) hash = hash * 31 + run.mark.toRgbaInt();
+			var paint = run.paint;
+			var color = paint.color, decorationColor = paint.decorationColor, mark = paint.mark;
+			hash = hash * 31 + run.start * 7 + run.end + paint.decoration.bits;
+			if (color != null) hash = hash * 31 + color.toRgbaInt();
+			if (decorationColor != null) hash = hash * 31 + decorationColor.toRgbaInt();
+			if (mark != null) hash = hash * 31 + mark.toRgbaInt();
 		}
 		return hash;
 	}

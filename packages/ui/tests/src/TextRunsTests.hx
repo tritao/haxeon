@@ -14,7 +14,10 @@ import std.test.Expect;
 
 final regular = TextStyle(16.0);
 final large = TextStyle(32.0);
-final underline = TextPaintRun(2, 6, null, TextDecorationLine.Underline);
+/** Paints nothing over the layout's own color. */
+final plain = TextPaint();
+
+final underline = TextPaintRun(2, 6, TextPaint(null, TextDecorationLine.Underline));
 
 /** Two shaping runs over ten characters, regular then large, and an underline across their boundary. */
 function tenCharacterRuns():TextRuns
@@ -39,7 +42,8 @@ function shapingRange(runs:TextRuns, index:Int):String {
 	if (shapingRange(leading, 0) != "0-1L" || leading.shaping.length != 2 || leading.paint.length != 0)
 		return Expect.fail("check 3");
 	// A cut inside the first run keeps it, and the suffix's paint moves with it.
-	var early = TextRuns([TextShapingRun(0, 10, regular)], [TextPaintRun(8, 10, Color.rgba(1, 0, 0))]);
+	var early = TextRuns([TextShapingRun(0, 10, regular)],
+		[TextPaintRun(8, 10, TextPaint.colored(Color.rgba(1, 0, 0)))]);
 	var middle = early.cut(2, 7, 10);
 	if (middle.shaping.length != 3 || middle.paint.length != 1 || middle.paint[0].start != 4
 		|| middle.paint[0].end != 6) return Expect.fail("check 4");
@@ -53,7 +57,8 @@ function shapingRange(runs:TextRuns, index:Int):String {
 	var runs = tenCharacterRuns(), again = tenCharacterRuns();
 	if (!TextRuns.same(runs, again) || TextRuns.same(runs, null) || !TextRuns.same(null, null))
 		return Expect.fail("check 1");
-	var repainted = TextRuns(runs.shaping, [TextPaintRun(2, 6, null, TextDecorationLine.Strikethrough)]);
+	var repainted = TextRuns(runs.shaping,
+		[TextPaintRun(2, 6, TextPaint(null, TextDecorationLine.Strikethrough))]);
 	if (!TextRuns.sameShaping(runs, repainted) || TextRuns.samePaint(runs, repainted)) return Expect.fail("check 2");
 	// Paint alone shapes as plain text does.
 	if (!TextRuns.sameShaping(TextRuns(null, [underline]), null)) return Expect.fail("check 3");
@@ -62,7 +67,7 @@ function shapingRange(runs:TextRuns, index:Int):String {
 	for (make in [
 		() -> TextRuns([TextShapingRun(0, 4, regular), TextShapingRun(5, 10, large)]),
 		() -> TextRuns([TextShapingRun(1, 4, regular)]),
-		() -> TextRuns(null, [TextPaintRun(4, 6), TextPaintRun(2, 5)])
+		() -> TextRuns(null, [TextPaintRun(4, 6, plain), TextPaintRun(2, 5, plain)])
 	]) {
 		try {
 			make();
@@ -75,9 +80,9 @@ function shapingRange(runs:TextRuns, index:Int):String {
 	var node = RenderNode.textNode(1, "short");
 	node.textRuns = runs;
 	if (!rejects(node)) return Expect.fail("check 6");
-	node.textRuns = TextRuns(null, [TextPaintRun(2, 9)]);
+	node.textRuns = TextRuns(null, [TextPaintRun(2, 9, plain)]);
 	if (!rejects(node)) return Expect.fail("check 7");
-	node.textRuns = TextRuns([TextShapingRun(0, 5, large)], [TextPaintRun(2, 5)]);
+	node.textRuns = TextRuns([TextShapingRun(0, 5, large)], [TextPaintRun(2, 5, plain)]);
 	if (rejects(node)) return Expect.fail("check 8");
 }
 
@@ -133,8 +138,9 @@ function rejects(node:RenderNode):Bool {
 
 	// Paint alone lays nothing out again and measures nothing.
 	var measured = session.textMeasurements;
-	var painted = TextRuns(sized.shaping, [TextPaintRun(0, 15, null, TextDecorationLine.Underline, null,
-		Color.rgba(1.0, 1.0, 0.0))]);
+	var painted = TextRuns(sized.shaping,
+		[TextPaintRun(0, 15, TextPaint(null, TextDecorationLine.Underline, null,
+		Color.rgba(1.0, 1.0, 0.0)))]);
 	label.textRuns = painted;
 	cut.textRuns = painted;
 	session.submit(root, frame, true);

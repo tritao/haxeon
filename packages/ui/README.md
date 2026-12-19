@@ -209,9 +209,10 @@ includes trailing whitespace; macOS forward movement stops at the run end.
 Changing this policy does not reshape text or invalidate glyph geometry.
 
 A retained `TextLayout` is painted with `setPaintRuns`: sorted, disjoint
-`TextPaintRun` values, each a code point range with an optional glyph color,
-`TextDecorationLine.Underline` or `Strikethrough` lines (in their own color if
-given), and an optional mark behind the glyphs. Each shaped cluster takes the
+`TextPaintRun` values, each a code point range painted with a `TextPaint`: an
+optional glyph color, `TextDecorationLine.Underline` or `Strikethrough` lines
+(in their own color if given), and an optional mark behind the glyphs. Paints
+are immutable and shared, so a highlighter makes one for each token kind. Each shaped cluster takes the
 run at its first code point. Lines sit where the glyphs' faces put underlines
 and strikeouts, and marks span their line's height; in bidi text both follow
 each visual piece. Paint runs never reshape the text: colors recolor prepared

@@ -64,13 +64,13 @@ import std.bytes.Bytes;
 		!= TextDirection.Rtl || textStyle.fontSize != 30.0 || paragraphStyle.wrap != TextWrap.None)
 		return Expect.fail("check 19");
 	var beforeColors = text.measure();
-	text.setPaintRuns([TextPaintRun(0, 3, Color.rgba(1.0, 0.0, 0.0))]);
+	text.setPaintRuns([TextPaintRun(0, 3, TextPaint.colored(Color.rgba(1.0, 0.0, 0.0)))]);
 	text.setColor(Color.rgba(0.0, 0.0, 1.0));
 	var overlapRejected = false;
 	try {
 		text.setPaintRuns([
-			TextPaintRun(0, 3, Color.rgba(1.0, 0.0, 0.0)),
-			TextPaintRun(2, 4, Color.rgba(0.0, 1.0, 0.0))
+			TextPaintRun(0, 3, TextPaint.colored(Color.rgba(1.0, 0.0, 0.0))),
+			TextPaintRun(2, 4, TextPaint.colored(Color.rgba(0.0, 1.0, 0.0)))
 		]);
 	} catch (_:Exception) {
 		overlapRejected = true;
@@ -78,7 +78,7 @@ import std.bytes.Bytes;
 	if (!overlapRejected)
 		return Expect.fail("check 20");
 	text.setPaintRuns([]);
-	text.setPaintRuns([TextPaintRun(0, 7, Color.rgba(0.0, 0.85, 0.0))]);
+	text.setPaintRuns([TextPaintRun(0, 7, TextPaint.colored(Color.rgba(0.0, 0.85, 0.0)))]);
 	var metrics = text.measure();
 	if (metrics.width != beforeColors.width || metrics.height != beforeColors.height)
 		return Expect.fail("check 21");

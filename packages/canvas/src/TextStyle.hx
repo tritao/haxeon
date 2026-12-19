@@ -121,14 +121,10 @@ abstract TextDecorationLine(Int) {
 }
 
 /**
- * An immutable half-open code point range painted over a retained layout's shaped glyphs: its glyphs' color, lines
- * under or through them, and a mark behind them. Painting never shapes the text again.
+ * How a paint run paints its glyphs: their color, lines under or through them, and a mark behind them. Immutable, so
+ * runs share one: make a highlighter's paints once, not one for each run.
  */
-class TextPaintRun {
-	/** The first character painted. */
-	public final start:Int;
-	/** The character after the last. */
-	public final end:Int;
+class TextPaint {
 	/** The glyphs' color, or null for the layout's. */
 	public final color:Null<Color>;
 	/** The lines drawn with the glyphs. */
@@ -138,31 +134,52 @@ class TextPaintRun {
 	/** A solid mark behind the glyphs, the height of their line, or null for none. */
 	public final mark:Null<Color>;
 
-	/** Paints the characters from `start` to `end`. */
-	public function new(start:Int, end:Int, ?color:Color, ?decoration:TextDecorationLine, ?decorationColor:Color,
-			?mark:Color) {
-		if (start < 0 || end <= start)
-			throw Exception("Text paint runs require a nonempty range");
-		this.start = start;
-		this.end = end;
+	/** Paints glyphs with `color`, `decoration` lines in `decorationColor`, and a `mark` behind them. */
+	public function new(?color:Color, ?decoration:TextDecorationLine, ?decorationColor:Color, ?mark:Color) {
 		this.color = color;
 		this.decoration = decoration == null ? TextDecorationLine.None : decoration;
 		this.decorationColor = decorationColor;
 		this.mark = mark;
 	}
 
-	/** A run that only colors its glyphs. */
-	public static function colored(start:Int, end:Int, color:Color):TextPaintRun
-		return TextPaintRun(start, end, color);
+	/** A paint that only colors glyphs. */
+	public static function colored(color:Color):TextPaint
+		return TextPaint(color);
+
+	/** Whether `other` paints the same way. */
+	public function same(other:TextPaint):Bool
+		return this == other || (decoration.bits == other.decoration.bits && std.Equality.equals(color, other.color)
+			&& std.Equality.equals(decorationColor, other.decorationColor) && std.Equality.equals(mark, other.mark));
+}
+
+/**
+ * An immutable half-open code point range painted over a retained layout's shaped glyphs with a `TextPaint`. Painting
+ * never shapes the text again.
+ */
+class TextPaintRun {
+	/** The first character painted. */
+	public final start:Int;
+	/** The character after the last. */
+	public final end:Int;
+	/** How they are painted. */
+	public final paint:TextPaint;
+
+	/** Paints the characters from `start` to `end` with `paint`. */
+	public function new(start:Int, end:Int, paint:TextPaint) {
+		if (start < 0 || end <= start)
+			throw Exception("Text paint runs require a nonempty range");
+		this.start = start;
+		this.end = end;
+		this.paint = paint;
+	}
 
 	/** The same paint over `start` to `end`. */
 	public function withRange(start:Int, end:Int):TextPaintRun
-		return TextPaintRun(start, end, color, decoration, decorationColor, mark);
+		return TextPaintRun(start, end, paint);
 
 	/** Whether `other` paints the same way, whatever its range. */
-	public function samePaint(other:TextPaintRun):Bool
-		return decoration.bits == other.decoration.bits && std.Equality.equals(color, other.color)
-			&& std.Equality.equals(decorationColor, other.decorationColor) && std.Equality.equals(mark, other.mark);
+	public inline function samePaint(other:TextPaintRun):Bool
+		return paint.same(other.paint);
 }
 
 /**

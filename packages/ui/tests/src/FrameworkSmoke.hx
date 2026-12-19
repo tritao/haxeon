@@ -558,7 +558,7 @@ class FrameworkSmoke {
 		editor.layout.paintRunProvider = (start, end) -> {
 			calls++;
 			requestedEnd = end;
-			return [TextPaintRun(0, 600, tint)];
+			return [TextPaintRun(0, 600, TextPaint.colored(tint))];
 		};
 		var canvas = new Canvas();
 		editor.layout.paint(canvas, Color.rgba(1.0, 1.0, 1.0), 0.0, 20.0);
@@ -568,7 +568,7 @@ class FrameworkSmoke {
 		var afterColors = editor.layout.measure();
 		if (calls != 2 || measured.width != afterColors.width || measured.height != afterColors.height) return false;
 		editor.layout.paintRunProvider = (start, end) -> {
-			return [TextPaintRun(0, 3, tint), TextPaintRun(2, 4, tint)];
+			return [TextPaintRun(0, 3, TextPaint.colored(tint)), TextPaintRun(2, 4, TextPaint.colored(tint))];
 		};
 		var rejected = false;
 		try {
