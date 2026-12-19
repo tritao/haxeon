@@ -27,9 +27,16 @@ else
 fi
 mkdir -p "$scratch/app/src/app" "$scratch/plain/src/plain" "$scratch/plain/native" "$scratch/cm/src/cm" "$scratch/cm/native/vendor"
 
-cat > "$scratch/plain/haxeon.json" <<'JSON'
-{"version":1,"package":{"name":"plain"},"sourceRoots":["src"],"native":{"sources":["native/plain.c"]}}
-JSON
+cat > "$scratch/plain/haxeon.toml" <<'TOML'
+version = 1
+sourceRoots = ["src"]
+
+[package]
+name = "plain"
+
+[native]
+sources = ["native/plain.c"]
+TOML
 cat > "$scratch/plain/native/plain.c" <<'C'
 #define HL_NAME(n) plain_##n
 #include <hl.h>
@@ -57,9 +64,17 @@ package plain;
 extern function value():Int;
 HAXE
 
-cat > "$scratch/cm/haxeon.json" <<'JSON'
-{"version":1,"package":{"name":"cm"},"sourceRoots":["src"],"native":{"cmake":{"source":"native","target":"cm"}}}
-JSON
+cat > "$scratch/cm/haxeon.toml" <<'TOML'
+version = 1
+sourceRoots = ["src"]
+
+[package]
+name = "cm"
+
+[native.cmake]
+source = "native"
+target = "cm"
+TOML
 cat > "$scratch/cm/native/CMakeLists.txt" <<CMAKE
 cmake_minimum_required(VERSION 3.24)
 project(cm C)
@@ -94,11 +109,23 @@ package cm;
 extern function value():Int;
 HAXE
 
-cat > "$scratch/app/haxeon.json" <<'JSON'
-{"version":1,"package":{"name":"app"},"entry":"app.Main","sourceRoots":["src"],"target":"host","outputDir":"build",
- "dependencies":{"plain":{"path":"../plain"},"cm":{"path":"../cm"}},
- "instrument":{"native":{"exclude":["vendor/skipped.c"]}}}
-JSON
+cat > "$scratch/app/haxeon.toml" <<'TOML'
+version = 1
+entry = "app.Main"
+sourceRoots = ["src"]
+target = "host"
+outputDir = "build"
+
+[package]
+name = "app"
+
+[dependencies]
+plain = { path = "../plain" }
+cm = { path = "../cm" }
+
+[instrument.native]
+exclude = ["vendor/skipped.c"]
+TOML
 cat > "$scratch/app/src/app/Main.hx" <<'HAXE'
 package app;
 
@@ -116,7 +143,7 @@ class Main {
 HAXE
 
 # Every call is kept: the native calls checked here take nanoseconds.
-haxeon_timeout 600s "$repo_dir/scripts/haxeon" run --project "$scratch/app/haxeon.json" --profile --profile-min-call=0 \
+haxeon_timeout 600s "$repo_dir/scripts/haxeon" run --project "$scratch/app/haxeon.toml" --profile --profile-min-call=0 \
 	--profile-output "$scratch/capture/profile.hlpc" > "$scratch/run.log" 2>&1 || {
 	cat "$scratch/run.log" >&2
 	exit 1

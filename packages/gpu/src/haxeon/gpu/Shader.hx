@@ -19,7 +19,7 @@ import haxeon.gpu.Enums.UniformType;
 /** Renderer-owned shader resource. */
 class Shader implements Disposable {
 	final renderer:Renderer;
-	final registration:haxeon.platform.DisposalRegistration;
+	final registration:haxeon.platform.interop.DisposalRegistration;
 	final value:nkgpu_shader;
 	var disposed:Bool = false;
 
@@ -100,7 +100,7 @@ class Shader implements Disposable {
 /** Configures shader bindings before creating the immutable shader resource. */
 class ShaderBuilder {
 	final renderer:Renderer;
-	final registration:haxeon.platform.DisposalRegistration;
+	final registration:haxeon.platform.interop.DisposalRegistration;
 	final value:nkgpu_shader_builder;
 	var consumed:Bool = false;
 

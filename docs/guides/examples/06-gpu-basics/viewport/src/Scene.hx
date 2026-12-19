@@ -1,6 +1,6 @@
 import haxeon.gpu.GpuError;
 import haxeon.gpu.Renderer;
-import haxeon.platform.GraphicsImageRef;
+import haxeon.platform.interop.GraphicsImageRef;
 import haxeon.platform.window.FrameTick;
 import haxeon.platform.window.Surface;
 import haxeon.platform.window.SurfaceFrame;

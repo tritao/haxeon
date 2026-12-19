@@ -54,11 +54,11 @@ fi
 
 # A project build starts a compile server that is the executable: no worker bytecode is built in the session directory.
 mkdir -p "$work/app/src"
-printf '%s\n' '{"version":1,"package":{"name":"app"},"entry":"Main","sourceRoots":["src"],"outputDir":"build"}' > "$work/app/haxeon.json"
+printf 'version = 1\nentry = "Main"\nsourceRoots = ["src"]\noutputDir = "build"\n\n[package]\nname = "app"\n' > "$work/app/haxeon.toml"
 printf '%s\n' 'class Main { public static function main():Int { Sys.println("built ahead of time"); return 3; } }' > "$work/app/src/Main.hx"
 export HAXEON_COMPILER_SESSION_DIR=$work/sessions
 status=0
-HAXEON_COMPILER_IDLE_SECONDS=5 "$root_dir/scripts/haxeon" run --project "$work/app/haxeon.json" > "$work/run.log" 2>&1 || status=$?
+HAXEON_COMPILER_IDLE_SECONDS=5 "$root_dir/scripts/haxeon" run --project "$work/app/haxeon.toml" > "$work/run.log" 2>&1 || status=$?
 if [[ $status != 3 ]] || ! grep -q "built ahead of time" "$work/run.log"; then
 	cat "$work/run.log"
 	echo "FAIL: the project did not build and run (exit $status)" >&2

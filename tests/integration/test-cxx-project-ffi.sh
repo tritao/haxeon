@@ -27,15 +27,17 @@ case "$(uname -s)" in
 		;;
 esac
 
-cat > "$project_dir/haxeon.json" <<JSON
-{
-	"version": 1,
-	"package": { "name": "app" },
-	"entry": "Main",
-	"sourceRoots": ["src"],
-	"ffi": { "imports": ["ffi/cxx_project.ffi.json"] }
-}
-JSON
+cat > "$project_dir/haxeon.toml" <<'TOML'
+version = 1
+entry = "Main"
+sourceRoots = ["src"]
+
+[package]
+name = "app"
+
+[ffi]
+imports = ["ffi/cxx_project.ffi.json"]
+TOML
 cat > "$project_dir/ffi/cxx_project.ffi.json" <<JSON
 {
 	"version": 1,
@@ -74,7 +76,7 @@ run_cli() {
 	HAXEON_SDK="$sdk" HAXEON_COMPILER_SOURCE="$repo_dir/src" haxeon_source_cli "$@"
 }
 
-first_output=$(run_cli build --verbosity normal --project "$project_dir/haxeon.json")
+first_output=$(run_cli build --verbosity normal --project "$project_dir/haxeon.toml")
 [[ "$first_output" == *"Import c++ FFI cxx-project"* ]]
 [[ "$first_output" == *"Compile Haxe package"* ]]
 test -s "$project_dir/build/host/native/app/ffi/cxx-project/cxx-project.hxi"
@@ -84,7 +86,7 @@ test ! -e "$project_dir/build/host/native/app/ffi/cxx-project/cxx-project-thunks
 
 test -s "$project_dir/build/host/main.hl"
 set +e
-run_cli run --verbosity normal --project "$project_dir/haxeon.json"
+run_cli run --verbosity normal --project "$project_dir/haxeon.toml"
 run_status=$?
 set -e
 if [[ $run_status -ne 42 ]]; then
@@ -92,11 +94,11 @@ if [[ $run_status -ne 42 ]]; then
 	exit 1
 fi
 
-second_output=$(run_cli build --verbosity normal --project "$project_dir/haxeon.json")
+second_output=$(run_cli build --verbosity normal --project "$project_dir/haxeon.toml")
 grep -Eq '^\[ffi-import:[^]]+\] clean \(fingerprint match\)$' <<<"$second_output"
 
 printf '\n// invalidate the project FFI import\n' >> "$project_dir/ffi/cxx_runtime_fixture.hpp"
-changed_output=$(run_cli build --verbosity normal --project "$project_dir/haxeon.json")
+changed_output=$(run_cli build --verbosity normal --project "$project_dir/haxeon.toml")
 [[ "$changed_output" == *"Import c++ FFI cxx-project"* ]]
 if grep -Eq '^\[ffi-import:[^]]+\] clean \(fingerprint match\)$' <<<"$changed_output"; then
 	echo "expected the changed C++ header to rerun the FFI import" >&2

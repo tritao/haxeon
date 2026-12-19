@@ -12,13 +12,13 @@ import haxeon.gpu.GpuResult;
 import nativekit.ffi.NativeKitGpu;
 import nativekit.ffi.NativeKitTypes;
 
-import haxeon.platform.GraphicsImageRef;
+import haxeon.platform.interop.GraphicsImageRef;
 import std.bytes.Bytes;
 
 /** Renderer-owned RGBA8 sampled image. */
 class Image implements Disposable {
 	final renderer:Renderer;
-	final registration:haxeon.platform.DisposalRegistration;
+	final registration:haxeon.platform.interop.DisposalRegistration;
 	final value:nkgpu_image;
 
 	/** Its width, in pixels. */

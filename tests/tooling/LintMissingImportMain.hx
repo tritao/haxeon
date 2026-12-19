@@ -15,8 +15,8 @@ import sys.io.File;
 class LintMissingImportMain {
 	static function main():Void {
 		var base = Path.join([FileSystem.absolutePath("out"), "lint-missing-import-" + Std.random(0x7fffffff)]);
-		write(base, "app/haxeon.json",
-			'{"version":1,"package":{"name":"app"},"entry":"app.Main","sourceRoots":["src"]}');
+		write(base, "app/haxeon.toml",
+			'version = 1\nentry = "app.Main"\nsourceRoots = ["src"]\n\n[package]\nname = "app"\n');
 		write(base, "app/src/app/Controls.hx", [
 			'package app;',
 			'',

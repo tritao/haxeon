@@ -2,7 +2,7 @@
 /**
  * `haxeon check`, `haxeon test` and `haxeon clean` on a project: a check reports a type error and a missing entry point
  * (status 1) and writes no module, then passes once they are fixed; `test` builds and runs the project in tests (a haxeon.toml
- * beside the root's haxeon.json), 0 when it passes and 1 when it fails, and names the file it looked for when there is none; `clean` removes the project's and its tests'
+ * beside the root's haxeon.toml), 0 when it passes and 1 when it fails, and names the file it looked for when there is none; `clean` removes the project's and its tests'
  * build directories and nothing else. Each command has its own help.
  */
 import haxe.io.Path;
@@ -21,8 +21,8 @@ function main() {
 		Script.check("cmake", ["-E", "rm", "-rf", work]);
 	for (directory in ["src", "tests/src"])
 		FileSystem.createDirectory(Path.join([work, directory]));
-	write(work, "haxeon.json",
-		'{"version": 1, "package": {"name": "verbs"}, "entry": "Main", "sourceRoots": ["src"], "target": "host"}\n');
+	write(work, "haxeon.toml",
+		'version = 1\nentry = "Main"\nsourceRoots = ["src"]\ntarget = "host"\n\n[package]\nname = "verbs"\n');
 	write(work, "src/Main.hx", "function main():Int {\n\tvar x:Int = \"text\";\n\treturn 0;\n}\n");
 	write(work, "notes.txt", "kept\n");
 
@@ -51,11 +51,11 @@ function main() {
 	// A build compiles a dependency package whole, as its own unit, so a check types it whole too: an error in a module the entry
 	// never reaches fails both.
 	var dependent = Path.join([work, "dependent"]), library = Path.join([work, "library"]);
-	write(library, "haxeon.json", '{"version": 1, "package": {"name": "library"}, "sourceRoots": ["src"]}\n');
+	write(library, "haxeon.toml", 'version = 1\nsourceRoots = ["src"]\n\n[package]\nname = "library"\n');
 	write(library, "src/library/Unused.hx", "package library;\n\nfunction broken():Int return \"text\";\n");
-	write(dependent, "haxeon.json",
-		'{"version": 1, "package": {"name": "dependent"}, "entry": "Main", "sourceRoots": ["src"], '
-		+ '"target": "host", "dependencies": {"library": {"path": "../library"}}}\n');
+	write(dependent, "haxeon.toml",
+		'version = 1\nentry = "Main"\nsourceRoots = ["src"]\ntarget = "host"\n\n[package]\nname = "dependent"\n\n'
+		+ '[dependencies]\nlibrary = { path = "../library" }\n');
 	write(dependent, "src/Main.hx", "function main():Int return 0;\n");
 	for (command in ["check", "build"]) {
 		log = Path.join([work, 'dependency-$command.log']);
@@ -91,7 +91,7 @@ function main() {
 	for (removed in ["build", "tests/build"])
 		if (FileSystem.exists(Path.join([work, removed])))
 			Script.fail('FAIL: clean left $removed');
-	for (kept in ["haxeon.json", "src/Main.hx", "notes.txt", "tests/haxeon.toml"])
+	for (kept in ["haxeon.toml", "src/Main.hx", "notes.txt", "tests/haxeon.toml"])
 		if (!FileSystem.exists(Path.join([work, kept])))
 			Script.fail('FAIL: clean removed $kept');
 	Sys.println("PASS: check, test and clean work on a project");

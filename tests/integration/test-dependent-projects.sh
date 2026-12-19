@@ -9,7 +9,7 @@ parent_dir=$(cd "$root_dir/.." && pwd)
 status=0
 checked=0
 
-for project in "$parent_dir/app/haxeon.json"; do
+for project in "$parent_dir/app/haxeon.toml"; do
 	[[ -f "$project" ]] || continue
 	checked=$((checked + 1))
 	echo "Type-checking $project"

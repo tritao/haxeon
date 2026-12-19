@@ -2,7 +2,6 @@ package project.sources;
 
 import build.execution.ProcessRunner;
 import compiler.core.InternalError;
-import haxe.Json;
 import haxe.io.Path;
 import project.ManifestSchema.ManifestObject;
 import project.PackageId;
@@ -63,8 +62,7 @@ class HaxelibSourceAcquirer implements SourceAcquirer {
 	function adaptIfNeeded(root:String, name:String, version:String, packageId:PackageId):Void {
 		if (PackageManifest.find(root) != null)
 			return;
-		// The adapted manifest is machine-written, so it stays JSON.
-		var manifestPath = Path.join([root, PackageManifest.JSON_NAME]);
+		var manifestPath = Path.join([root, PackageManifest.TOML_NAME]);
 		var haxelibPath = Path.join([root, "haxelib.json"]);
 		if (!FileSystem.exists(haxelibPath))
 			throw new InternalError('Haxelib cache entry for "$packageId" has neither a Haxeon manifest nor haxelib.json: $root');
@@ -95,7 +93,7 @@ class HaxelibSourceAcquirer implements SourceAcquirer {
 			dependencies: dependencies
 		};
 		Reflect.setField(generated, "package", {name: declaredName});
-		File.saveContent(manifestPath, Json.stringify(generated, null, "\t") + "\n");
+		File.saveContent(manifestPath, PackageManifest.toToml(generated));
 	}
 
 	function findManifestRoot(root:String):Null<String> {

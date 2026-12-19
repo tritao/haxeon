@@ -1,8 +1,5 @@
 package haxeon.ui.host;
 
-import haxeon.ProfileCounter;
-import haxeon.ProfileRecording;
-import haxeon.ProfileSpan;
 import haxeon.platform.app.PlatformClock;
 import haxeon.platform.window.Surface;
 import haxeon.platform.window.SurfaceFrame;
@@ -14,6 +11,9 @@ import haxeon.ui.host.UiHostError.UiHostStage;
 import haxeon.ui.host.UiSurfaceBinding;
 import haxeon.ui.style.Density;
 import nativekit.ffi.NativeKitTypes;
+import std.profile.ProfileCounter;
+import std.profile.ProfileRecording;
+import std.profile.ProfileSpan;
 
 /**
  * A hosted application's lifetime, input, frames and disposal, apart from the platform's loop (`HostedUiApp`), so it

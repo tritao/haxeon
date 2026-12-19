@@ -9,9 +9,16 @@ scratch=$(mktemp -d)
 trap 'rm -rf "$scratch"' EXIT
 mkdir -p "$scratch/src"
 
-cat > "$scratch/haxeon.json" <<'JSON'
-{"version":1,"package":{"name":"rec"},"entry":"Main","sourceRoots":["src"],"target":"host","outputDir":"build"}
-JSON
+cat > "$scratch/haxeon.toml" <<'TOML'
+version = 1
+entry = "Main"
+sourceRoots = ["src"]
+target = "host"
+outputDir = "build"
+
+[package]
+name = "rec"
+TOML
 cat > "$scratch/src/Main.hx" <<'HAXE'
 class Main {
 	static function work(n:Int):Int {
@@ -45,7 +52,7 @@ class Main {
 }
 HAXE
 
-haxeon_timeout 600s "$repo_dir/scripts/haxeon" run --project "$scratch/haxeon.json" --profile-start=manual \
+haxeon_timeout 600s "$repo_dir/scripts/haxeon" run --project "$scratch/haxeon.toml" --profile-start=manual \
 	--profile-output "$scratch/capture/profile.hlpc" > "$scratch/run.log" 2>&1 || {
 	cat "$scratch/run.log" >&2
 	exit 1

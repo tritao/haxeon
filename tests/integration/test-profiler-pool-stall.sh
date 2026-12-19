@@ -24,9 +24,16 @@ cleanup() {
 }
 trap cleanup EXIT
 mkdir -p "$scratch/src"
-cat > "$scratch/haxeon.json" <<'JSON'
-{"version":1,"package":{"name":"profiler-pool-stall"},"entry":"Main","sourceRoots":["src"],"target":"host","outputDir":"build"}
-JSON
+cat > "$scratch/haxeon.toml" <<'TOML'
+version = 1
+entry = "Main"
+sourceRoots = ["src"]
+target = "host"
+outputDir = "build"
+
+[package]
+name = "profiler-pool-stall"
+TOML
 cat > "$scratch/src/Main.hx" <<'HAXE'
 class Main {
 	static function tiny(i:Int):Int {
@@ -65,7 +72,7 @@ class Main {
 HAXE
 
 # Builds the instrumented flavor; a run of no work records next to nothing.
-haxeon_timeout 300s "$repo_dir/scripts/haxeon" run --project "$scratch/haxeon.json" --profile=instrument \
+haxeon_timeout 300s "$repo_dir/scripts/haxeon" run --project "$scratch/haxeon.toml" --profile=instrument \
 	--profile-output "$scratch/build-capture/profile.hlpc" -- 0 > "$scratch/build.log" 2>&1 || {
 	cat "$scratch/build.log" >&2
 	exit 1

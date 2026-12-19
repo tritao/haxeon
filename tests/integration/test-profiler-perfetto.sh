@@ -17,9 +17,16 @@ trap 'rm -rf "$scratch"' EXIT
 capture=${1:-}
 if [[ -z $capture ]]; then
   mkdir -p "$scratch/src"
-  cat > "$scratch/haxeon.json" <<'JSON'
-{"version":1,"package":{"name":"profiler-perfetto-test"},"entry":"Main","sourceRoots":["src"],"target":"host","outputDir":"build"}
-JSON
+  cat > "$scratch/haxeon.toml" <<'TOML'
+version = 1
+entry = "Main"
+sourceRoots = ["src"]
+target = "host"
+outputDir = "build"
+
+[package]
+name = "profiler-perfetto-test"
+TOML
   cat > "$scratch/src/Main.hx" <<'HAXE'
 class Main {
   static function main():Void {
@@ -36,7 +43,7 @@ class Main {
 }
 HAXE
   capture="$scratch/capture/profile.hlpc"
-  haxeon_timeout 60s "$root/scripts/haxeon" run --project "$scratch/haxeon.json" --profile=sampling,alloc \
+  haxeon_timeout 60s "$root/scripts/haxeon" run --project "$scratch/haxeon.toml" --profile=sampling,alloc \
     --profile-output "$capture" > "$scratch/run.log" 2>&1 || {
       cat "$scratch/run.log" >&2
       exit 1

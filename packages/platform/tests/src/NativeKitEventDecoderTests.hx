@@ -243,79 +243,12 @@ class NativeKitEventDecoderTests {
 			case Answered(TaskComplete(source, data)): source.rawValue == 21 && data == taskPayload;
 			case _: false;
 		};
-		var audioContext = new EventSnapshot(EventKind.AudioVoiceComplete,
-			handle(16), zero, Result.Ok, 0, 0, empty);
-		var audioOk = switch happened(audioContext) {
-			case AudioVoiceComplete(source): source.rawValue == 16;
-			case _: false;
-		};
-		var audioTransitionEventsOk = switch [
-			happened(new EventSnapshot(EventKind.AudioVoiceStolen,
-				handle(21), zero, Result.Ok, 0, 0, empty)),
-			happened(new EventSnapshot(EventKind.AudioVoiceVirtualized,
-				handle(22), zero, Result.Ok, 0, 0, empty)),
-			happened(new EventSnapshot(EventKind.AudioVoiceResumed,
-				handle(23), zero, Result.Ok, 0, 0, empty))
-		] {
-			case [AudioVoiceStolen(stolen), AudioVoiceVirtualized(virtualized), AudioVoiceResumed(resumed)]:
-				stolen.rawValue == 21 && virtualized.rawValue == 22 && resumed.rawValue == 23;
-			case _: false;
-		};
-		var audioReadyContext = new EventSnapshot(EventKind.AudioVoiceReady,
-			handle(17), zero, Result.Ok, 0, 0, empty);
-		var audioReadyOk = switch happened(audioReadyContext) {
-			case AudioVoiceReady(source): source.rawValue == 17;
-			case _: false;
-		};
-		var audioFailedContext = new EventSnapshot(EventKind.AudioVoiceLoadFailed,
-			handle(18), zero, Result.ErrorUnknown, 0, 0, empty);
-		var audioFailedOk = switch happened(audioFailedContext) {
-			case AudioVoiceLoadFailed(source, error):
-				source.rawValue == 18 && isUnknown(error);
-			case _: false;
-		};
-		var audioClipReadyContext = new EventSnapshot(EventKind.AudioClipReady,
-			handle(19), 19, Result.Ok, 0, 0, empty);
-		var audioClipReadyOk = switch happened(audioClipReadyContext) {
-			case AudioClipReady(source, request):
-				source.rawValue == 19 && '$request' == "19";
-			case _: false;
-		};
-		var audioClipFailedContext = new EventSnapshot(EventKind.AudioClipLoadFailed,
-			handle(20), 20, Result.ErrorUnknown, 0, 0, empty);
-		var audioClipFailedOk = switch happened(audioClipFailedContext) {
-			case AudioClipLoadFailed(source, request, error):
-				source.rawValue == 20 && '$request' == "20" && isUnknown(error);
-			case _: false;
-		};
-		var audioStreamFailedContext = new EventSnapshot(EventKind.AudioVoiceStreamFailed,
-			handle(24), zero, Result.ErrorUnknown, 0, 0, empty);
-		var audioStreamFailedOk = switch happened(audioStreamFailedContext) {
-			case AudioVoiceStreamFailed(source, error):
-				source.rawValue == 24 && isUnknown(error);
-			case _: false;
-		};
-		var audioDeviceEventsOk = switch [
-			happened(new EventSnapshot(EventKind.AudioDeviceStarted, handle(0), zero, Result.Ok, 0, 0,
-				empty)),
-			happened(new EventSnapshot(EventKind.AudioDeviceStopped, handle(0), zero, Result.Ok, 0, 0,
-				empty)),
-			happened(new EventSnapshot(EventKind.AudioDeviceRerouted, handle(0), zero, Result.Ok, 0,
-				0, empty)),
-			happened(new EventSnapshot(EventKind.AudioDeviceInterruptionBegan, handle(0), zero,
-				Result.Ok, 0, 0, empty)),
-			happened(new EventSnapshot(EventKind.AudioDeviceInterruptionEnded, handle(0), zero,
-				Result.Ok, 0, 0, empty))
-		] {
-			case [
-				AudioDeviceStarted,
-				AudioDeviceStopped,
-				AudioDeviceRerouted,
-				AudioDeviceInterruptionBegan,
-				AudioDeviceInterruptionEnded
-			]: true;
-			case _: false;
-		};
+		var audioFallsThroughToRaw = switch happened(new EventSnapshot(EventKind.AudioVoiceComplete,
+			handle(16), zero, Result.Ok, 0, 0, empty)) {
+				case Raw(kind, source, _, _, _, _, _):
+					kind == EventKind.AudioVoiceComplete && source.rawValue == 16;
+				case _: false;
+			};
 
 		if (!messageOk) throw new Exception("message completion decoding failed");
 		if (!resourcesOk) throw new Exception("resource completion decoding failed");
@@ -323,12 +256,7 @@ class NativeKitEventDecoderTests {
 		return decodedResourceIsReusable() && unknownRejected && rawOk && nonMatch && editOk && extraButtonsOk
 			&& invalidButtonRejected && typedKeyOk && typedHatOk && typedNavigationOk && accessibilityOk
 			&& newerAccessibilityOk && taskOk && notificationsOk
-			&& audioOk
-			&& audioReadyOk && audioFailedOk
-			&& audioClipReadyOk && audioClipFailedOk
-			&& audioTransitionEventsOk
-			&& audioStreamFailedOk
-			&& audioDeviceEventsOk
+			&& audioFallsThroughToRaw
 			&& throws(() -> {
 				EventBytes.requireSize(std.bytes.Bytes.alloc(3), 4);
 			})

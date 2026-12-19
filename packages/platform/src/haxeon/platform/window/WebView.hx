@@ -1,8 +1,8 @@
 package haxeon.platform.window;
 
 import haxeon.platform.BindingError;
-import haxeon.platform.DisposalRegistration;
 import haxeon.platform.NativeKitStatus;
+import haxeon.platform.interop.DisposalRegistration;
 import haxeon.platform.window.Window;
 import nativekit.ffi.NativeKit;
 import nativekit.ffi.NativeKitTypes.Handle;

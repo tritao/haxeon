@@ -28,7 +28,13 @@ class LintCompilerServerMain {
 		var base = Path.join([FileSystem.absolutePath("out"), "lint-compiler-server-" + Std.random(0x7fffffff)]),
 			app = Path.join([base, "app"]);
 		FileSystem.createDirectory(Path.join([app, "src/app"]));
-		write(app, "haxeon.json", ['{"version":1,"package":{"name":"app"},"entry":"app.Main","sourceRoots":["src"]}']);
+		write(app, "haxeon.toml", [
+			'version = 1',
+			'entry = "app.Main"',
+			'sourceRoots = ["src"]',
+			'[package]',
+			'name = "app"'
+		]);
 		write(app, "src/app/Settings.hx", [
 			'package app;',
 			'',

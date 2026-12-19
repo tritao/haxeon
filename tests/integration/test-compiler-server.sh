@@ -22,8 +22,8 @@ def stop(state):
 with tempfile.TemporaryDirectory(prefix='haxeon-compiler-server-') as directory:
     root = pathlib.Path(directory)
     (root / 'src').mkdir()
-    manifest = root / 'haxeon.json'
-    manifest.write_text(json.dumps({'version': 1, 'package': {'name': 'fixture'}, 'entry': 'Main', 'sourceRoots': ['src'], 'outputDir': 'build'}))
+    manifest = root / 'haxeon.toml'
+    manifest.write_text('version = 1\nentry = "Main"\nsourceRoots = ["src"]\noutputDir = "build"\n\n[package]\nname = "fixture"\n')
     main = root / 'src/Main.hx'
     states = root / 'sessions'
     env['HAXEON_COMPILER_SESSION_DIR'] = str(states)

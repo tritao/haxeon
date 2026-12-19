@@ -13,8 +13,8 @@ class LintThrowNonExceptionMain {
 	static function main():Void {
 		var base = Path.join([FileSystem.absolutePath("out"), "lint-throw-non-exception-" + Std.random(0x7fffffff)]);
 		FileSystem.createDirectory(Path.join([base, "app/src/app"]));
-		write(base, "app/haxeon.json",
-			'{"version":1,"package":{"name":"app"},"entry":"app.Main","sourceRoots":["src"]}');
+		write(base, "app/haxeon.toml",
+			'version = 1\nentry = "app.Main"\nsourceRoots = ["src"]\n\n[package]\nname = "app"\n');
 		write(base, "app/src/app/Main.hx", [
 			'package app;',
 			'',

@@ -16,8 +16,8 @@ class LintFunctionLambdaMain {
 	static function main():Void {
 		var base = Path.join([FileSystem.absolutePath("out"), "lint-function-lambda-" + Std.random(0x7fffffff)]);
 		FileSystem.createDirectory(Path.join([base, "app/src/app"]));
-		File.saveContent(Path.join([base, "app/haxeon.json"]),
-			'{"version":1,"package":{"name":"app"},"entry":"app.Main","sourceRoots":["src"]}');
+		File.saveContent(Path.join([base, "app/haxeon.toml"]),
+			'version = 1\nentry = "app.Main"\nsourceRoots = ["src"]\n\n[package]\nname = "app"\n');
 		var path = Path.join([base, "app/src/app/Main.hx"]);
 		function source(lines:Array<String>):String
 			return [

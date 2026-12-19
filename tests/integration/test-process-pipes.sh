@@ -17,9 +17,16 @@ source "$repo_dir/scripts/lib/env.sh"
 scratch=$(mktemp -d "${TMPDIR:-/tmp}/hpp-XXXXXX")
 trap 'rm -rf "$scratch"' EXIT
 mkdir -p "$scratch/app/src/app"
-cat > "$scratch/app/haxeon.json" <<'JSON'
-{"version":1,"package":{"name":"app"},"entry":"app.Main","sourceRoots":["src"],"target":"host","outputDir":"build"}
-JSON
+cat > "$scratch/app/haxeon.toml" <<'TOML'
+version = 1
+entry = "app.Main"
+sourceRoots = ["src"]
+target = "host"
+outputDir = "build"
+
+[package]
+name = "app"
+TOML
 cat > "$scratch/app/src/app/Main.hx" <<'HAXE'
 package app;
 
@@ -36,7 +43,7 @@ class Main {
 	}
 }
 HAXE
-haxeon_timeout 300s "$repo_dir/scripts/haxeon" run --project "$scratch/app/haxeon.json" > "$scratch/run.log" 2>&1 || {
+haxeon_timeout 300s "$repo_dir/scripts/haxeon" run --project "$scratch/app/haxeon.toml" > "$scratch/run.log" 2>&1 || {
 	cat "$scratch/run.log" >&2
 	exit 1
 }

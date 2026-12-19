@@ -1,9 +1,9 @@
 package haxeon.ui.host;
 
 import haxeon.platform.BindingError;
-import haxeon.platform.DisposalRegistration;
 import haxeon.platform.event.EventPump;
 import haxeon.platform.event.EventSubscription;
+import haxeon.platform.interop.DisposalRegistration;
 import haxeon.platform.window.FrameTick;
 import haxeon.platform.window.Surface;
 import haxeon.platform.window.SurfaceFrame;

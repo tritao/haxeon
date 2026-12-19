@@ -43,9 +43,9 @@ class NullSafetySettingMain {
 			"TOML strict-threaded");
 		expect(mode("app/haxeon.toml", toml + 'nullSafety = "warn"\n') == NullSafetyMode.Warn, "TOML warn");
 		expect(mode("app/haxeon.toml", toml) == NullSafetyMode.Strict, "an absent setting defaults to strict");
-		expect(mode("app/haxeon.json", json + ',"nullSafety":"off"}') == NullSafetyMode.Off, "JSON off");
+		expect(mode("app/haxeon.toml", toml + 'nullSafety = "off"\n') == NullSafetyMode.Off, "TOML off");
 		for (bad in ['"loose"', '"strict-all"', '"yes"', 'true'])
-			expect(failure(() -> mode("app/haxeon.json", json + ',"nullSafety":$bad}'))
+			expect(failure(() -> mode("app/haxeon.toml", toml + 'nullSafety = $bad\n'))
 				.indexOf('"nullSafety" must be one of "strict", "strict-threaded", "off", "warn"') >= 0,
 				'a manifest refuses nullSafety $bad, naming the valid values');
 		var migrated = PackageManifest.migrateToToml("app/haxeon.json", json + ',"inline":false,"nullSafety":"warn"}');
@@ -69,18 +69,18 @@ class NullSafetySettingMain {
 			write(app, file, "\n");
 		// A dependency's rules cover each top-level entry of each of its roots, scoped or not: rules match the package a type
 		// declares, which scoping does not change.
-		write(lib, "haxeon.json",
-			'{"version":1,"package":{"name":"lib"},"sourceRoots":["src","examples"],"unscopedSourceRoots":["examples"],"nullSafety":"warn"}');
+		write(lib, "haxeon.toml",
+			'version = 1\nsourceRoots = ["src", "examples"]\nunscopedSourceRoots = ["examples"]\nnullSafety = "warn"\n\n[package]\nname = "lib"\n');
 		write(lib, "src/Value.hx", "\n");
 		// A root that is its package's directory: the rule follows the package its files declare.
 		write(lib, "src/ui/Widget.hx", "package lib.ui;\n");
 		write(lib, "examples/Example.hx", "\n");
-		write(plain, "haxeon.json",
-			'{"version":1,"package":{"name":"plain-kit"},"sourceRoots":["src"],"nullSafety":"off"}');
+		write(plain, "haxeon.toml",
+			'version = 1\nsourceRoots = ["src"]\nnullSafety = "off"\n\n[package]\nname = "plain-kit"\n');
 		write(plain, "src/Plain.hx", "\n");
 		// A package's name need be no dot path: its rules are on what its roots hold, not on its name.
 		// A native provider has no sources, so no paths of its own, though its name is no dot path.
-		write(native, "haxeon.json", '{"version":1,"package":{"name":"app-native"},"sourceRoots":["."]}');
+		write(native, "haxeon.toml", 'version = 1\nsourceRoots = ["."]\n\n[package]\nname = "app-native"\n');
 		write(native, "CMakeLists.txt", "\n");
 		var project = ProjectDiscovery.discover(Path.join([app, "haxeon.toml"])),
 			environment = new BuildEnvironment(project.root, Path.join([project.root, "build"])),
@@ -142,14 +142,14 @@ class NullSafetySettingMain {
 		var root = temporaryDirectory("null-safety-units"),
 			app = Path.join([root, "app"]),
 			lib = Path.join([root, "lib"]);
-		write(app, "haxeon.json",
-			'{"version":1,"package":{"name":"app"},"entry":"Main","sourceRoots":["src"],"dependencies":{"lib":{"path":"../lib"}}}');
+		write(app, "haxeon.toml",
+			'version = 1\nentry = "Main"\nsourceRoots = ["src"]\n\n[package]\nname = "app"\n\n[dependencies]\nlib = { path = "../lib" }\n');
 		write(app, "src/Main.hx", "\n");
-		write(lib, "haxeon.json", '{"version":1,"package":{"name":"lib"},"sourceRoots":["src","examples"],'
-			+ '"unscopedSourceRoots":["examples"],"nullSafety":"warn","warnings":{"unused-local":"off"}}');
+		write(lib, "haxeon.toml",
+			'version = 1\nsourceRoots = ["src", "examples"]\nunscopedSourceRoots = ["examples"]\nnullSafety = "warn"\n\n[package]\nname = "lib"\n\n[warnings]\nunused-local = "off"\n');
 		write(lib, "src/Value.hx", "\n");
 		write(lib, "examples/Example.hx", "\n");
-		var project = ProjectDiscovery.discover(Path.join([app, "haxeon.json"])),
+		var project = ProjectDiscovery.discover(Path.join([app, "haxeon.toml"])),
 			environment = new BuildEnvironment(project.root, Path.join([project.root, "build"])),
 			layout = new TargetLayout(environment),
 			plan:ExecutionPlan = PlanLowerer.lower(BuildPlanner.project(project, BuildIntent.Build, environment.target,
@@ -184,14 +184,13 @@ class NullSafetySettingMain {
 	 */
 	static function testListedSources():Void {
 		var root = temporaryDirectory("null-safety-listed"), app = Path.join([root, "app"]);
-		write(app, "haxeon.json",
-			'{"version":1,"package":{"name":"app"},"entry":"Main","sources":["src/Main.hx"],"sourceRoots":["src","../shared"],'
-			+ '"nullSafety":"warn"}');
+		write(app, "haxeon.toml",
+			'version = 1\nentry = "Main"\nsources = ["src/Main.hx"]\nsourceRoots = ["src", "../shared"]\nnullSafety = "warn"\n\n[package]\nname = "app"\n');
 		write(app, "src/Main.hx", "\n");
 		write(app, "src/Helper.hx", "\n");
 		write(root, "shared/Fixture.hx", "\n");
 		write(root, "shared/parts/Part.hx", "package parts;\n");
-		var project = ProjectDiscovery.discover(Path.join([app, "haxeon.json"])),
+		var project = ProjectDiscovery.discover(Path.join([app, "haxeon.toml"])),
 			layout = new TargetLayout(new BuildEnvironment(project.root, Path.join([project.root, "build"]))),
 			rules = [for (rule in CompilerInputs.of(project, layout).nullSafety) rule.argument()];
 		rules.sort(Reflect.compare);

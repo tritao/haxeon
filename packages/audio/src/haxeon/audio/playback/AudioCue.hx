@@ -1,13 +1,14 @@
 package haxeon.audio.playback;
 
+import haxeon.audio.AudioEvent;
+import haxeon.audio.AudioEventSubscription;
+import haxeon.audio.AudioEvents;
 import haxeon.audio.Bus;
 import haxeon.audio.Clip;
 import haxeon.audio.Voice;
 import haxeon.audio.VoiceOptions;
 import haxeon.platform.BindingError;
 import haxeon.platform.event.EventPump;
-import haxeon.platform.event.EventSubscription;
-import haxeon.platform.event.PlatformEvent;
 
 import haxeon.audio.Enums.AudioCueOverflow;
 import haxeon.audio.Enums.AudioCueSelection;
@@ -33,7 +34,7 @@ class AudioCue implements Disposable {
 	final voiceVariants:Array<Int> = [];
 	final available:Array<Voice> = [];
 	final active:Array<Voice> = [];
-	final subscription:EventSubscription;
+	final subscription:AudioEventSubscription;
 	var nextVariant:Int = 0;
 	final random = Random.fromEntropy();
 	var disposed:Bool = false;
@@ -99,7 +100,7 @@ class AudioCue implements Disposable {
 		this.pitchMin = options.pitchMin;
 		this.pitchMax = options.pitchMax;
 		this.priority = options.priority;
-		this.subscription = events.listen(onEvent);
+		this.subscription = AudioEvents.listen(events, onEvent);
 	}
 
 	/** Returns the number of clip variants in this cue. */
@@ -285,12 +286,12 @@ class AudioCue implements Disposable {
 	public function isDisposed():Bool
 		return disposed;
 
-	function onEvent(value:PlatformEvent):Void {
+	function onEvent(value:AudioEvent):Void {
 		switch value {
-			case AudioVoiceComplete(source): release(source);
-			case AudioVoiceStolen(source): release(source);
-			case AudioVoiceLoadFailed(source, _): discard(source);
-			case AudioVoiceStreamFailed(source, _): discard(source);
+			case VoiceComplete(source): release(source);
+			case VoiceStolen(source): release(source);
+			case VoiceLoadFailed(source, _): discard(source);
+			case VoiceStreamFailed(source, _): discard(source);
 			case _: return;
 		}
 	}

@@ -7,19 +7,23 @@ fixture=$(mktemp -d "${TMPDIR:-/tmp}/haxeon-cmake-libraries.XXXXXX")
 trap 'rm -rf -- "$fixture"' EXIT
 mkdir -p "$fixture/tiny/native" "$fixture/tiny/ffi" "$fixture/tiny/src" "$fixture/app/src"
 
-cat > "$fixture/tiny/haxeon.json" <<'JSON'
-{
-  "version": 1,
-  "package": {"name": "tiny"},
-  "sourceRoots": ["src"],
-  "ffi": {"interfaces": ["ffi/alpha.hxi", "ffi/beta.hxi"]},
-  "native": {"cmake": {
-    "source": "native", "target": "tiny_native", "libraries": ["tiny_alpha", "tiny_beta"],
-    "inputs": ["native/CMakeLists.txt", "native/alpha.c", "native/beta.c"]
-  }},
-  "target": "host"
-}
-JSON
+cat > "$fixture/tiny/haxeon.toml" <<'TOML'
+version = 1
+sourceRoots = ["src"]
+target = "host"
+
+[package]
+name = "tiny"
+
+[ffi]
+interfaces = ["ffi/alpha.hxi", "ffi/beta.hxi"]
+
+[native.cmake]
+source = "native"
+target = "tiny_native"
+libraries = ["tiny_alpha", "tiny_beta"]
+inputs = ["native/CMakeLists.txt", "native/alpha.c", "native/beta.c"]
+TOML
 cat > "$fixture/tiny/native/CMakeLists.txt" <<'CMAKE'
 cmake_minimum_required(VERSION 3.21)
 project(tiny_native LANGUAGES C)
@@ -41,12 +45,18 @@ interface TinyBeta @target("portable-abi64") @library("tiny_beta") {
   extern fn tiny_beta() -> i32;
 }
 HXI
-cat > "$fixture/app/haxeon.json" <<'JSON'
-{
-  "version": 1, "package": {"name": "tiny-app"}, "entry": "Main", "sourceRoots": ["src"],
-  "dependencies": {"tiny": {"path": "../tiny"}}, "target": "host"
-}
-JSON
+cat > "$fixture/app/haxeon.toml" <<'TOML'
+version = 1
+entry = "Main"
+sourceRoots = ["src"]
+target = "host"
+
+[package]
+name = "tiny-app"
+
+[dependencies]
+tiny = { path = "../tiny" }
+TOML
 cat > "$fixture/app/src/Main.hx" <<'HX'
 class Main {
   static function main():Int {
@@ -59,7 +69,7 @@ HX
 run_expected() {
   local expected=$1
   set +e
-  "$repo_dir/scripts/haxeon" run --verbosity=normal --project="$fixture/app/haxeon.json" >"$fixture/run.log" 2>&1
+  "$repo_dir/scripts/haxeon" run --verbosity=normal --project="$fixture/app/haxeon.toml" >"$fixture/run.log" 2>&1
   local status=$?
   set -e
   if [[ $status -ne $expected ]]; then
@@ -74,7 +84,7 @@ output="$fixture/app/build/host/native/tiny"
 test -s "$output/$(haxeon_shared_library tiny_alpha)"
 test -s "$output/$(haxeon_shared_library tiny_beta)"
 test ! -e "$output/tiny.hdll"
-"$repo_dir/scripts/haxeon" build --verbosity=normal --project="$fixture/app/haxeon.json" >"$fixture/rebuild.log" 2>&1
+"$repo_dir/scripts/haxeon" build --verbosity=normal --project="$fixture/app/haxeon.toml" >"$fixture/rebuild.log" 2>&1
 if ! grep -q 'native-cmake-configure:tiny.*clean (fingerprint match)' "$fixture/rebuild.log" ||
     ! grep -q 'compile-project:tiny-app.*clean (fingerprint match)' "$fixture/rebuild.log"; then
   cat "$fixture/rebuild.log" >&2
@@ -94,8 +104,8 @@ grep -q 'compile-project:tiny-app.*clean (fingerprint match)' "$fixture/run.log"
 
 # A target that succeeds without producing a promised library is a failed build.
 # perl, not sed -i: macOS's sed takes the next argument as a backup suffix.
-perl -pi -e 's/"tiny_alpha", "tiny_beta"/"tiny_alpha", "tiny_beta", "never_built"/' "$fixture/tiny/haxeon.json"
-if "$repo_dir/scripts/haxeon" build --verbosity=normal --project="$fixture/app/haxeon.json" >"$fixture/missing.log" 2>&1; then
+perl -pi -e 's/"tiny_alpha", "tiny_beta"/"tiny_alpha", "tiny_beta", "never_built"/' "$fixture/tiny/haxeon.toml"
+if "$repo_dir/scripts/haxeon" build --verbosity=normal --project="$fixture/app/haxeon.toml" >"$fixture/missing.log" 2>&1; then
   echo "expected a missing declared library to fail the build" >&2
   exit 1
 fi

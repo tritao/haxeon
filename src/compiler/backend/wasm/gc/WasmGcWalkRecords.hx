@@ -2,6 +2,7 @@ package compiler.backend.wasm.gc;
 
 import compiler.backend.wasm.WasmModule.WasmFunction;
 import compiler.backend.wasm.WasmModule.WasmModule;
+import compiler.backend.wasm.WasmRuntimeSupport;
 import compiler.backend.wasm.WasmTypes.WasmInstruction;
 import compiler.backend.wasm.WasmTypes.WasmValueType;
 import compiler.core.InternalError;
@@ -77,34 +78,12 @@ class WasmGcWalkRecords {
 				If(null),
 				I32Const(0),
 				Return,
-				End,
-				Block(null),
-				Loop(null),
-				LocalGet(3),
+				End
+			].concat(WasmRuntimeSupport.emitWalkTranslateLoop(3, 1, [
 				LocalGet(2),
-				ArrayLen,
-				I32LtS,
-				I32Eqz,
-				BrIf(1),
-				LocalGet(2),
-				LocalGet(3),
-				ArrayGet(indexType),
-				LocalGet(1),
-				I32LtS,
-				I32Eqz,
-				BrIf(1),
-				LocalGet(3),
-				I32Const(1),
-				I32Add,
-				LocalSet(3),
-				Br(0),
-				End,
-				End,
-				LocalGet(1),
-				LocalGet(3),
-				I32Sub,
-				Return
-			]));
+				ArrayLen
+			],
+				[LocalGet(2), LocalGet(3), ArrayGet(indexType)]))));
 			case "successor": module.addFunction(new WasmFunction(name, {parameters: [record], results: [record]},
 				[], [
 					LocalGet(0),

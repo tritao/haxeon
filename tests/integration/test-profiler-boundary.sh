@@ -15,9 +15,16 @@ scratch=$(mktemp -d)
 trap 'rm -rf "$scratch"' EXIT
 mkdir -p "$scratch/src"
 
-cat > "$scratch/haxeon.json" <<'JSON'
-{"version":1,"package":{"name":"boundary"},"entry":"Main","sourceRoots":["src"],"target":"host","outputDir":"build"}
-JSON
+cat > "$scratch/haxeon.toml" <<'TOML'
+version = 1
+entry = "Main"
+sourceRoots = ["src"]
+target = "host"
+outputDir = "build"
+
+[package]
+name = "boundary"
+TOML
 cat > "$scratch/src/Main.hx" <<'HAXE'
 class Main {
 	// Loops keep these from being inlined into main, so each is a probed call the boundary slices nest under.
@@ -53,7 +60,7 @@ HAXE
 record() {
 	local name=$1 trace=$2
 	shift 2
-	BOUNDARY_DIR="$scratch" haxeon_timeout 600s "$repo_dir/scripts/haxeon" run --project "$scratch/haxeon.json" --profile "$@" \
+	BOUNDARY_DIR="$scratch" haxeon_timeout 600s "$repo_dir/scripts/haxeon" run --project "$scratch/haxeon.toml" --profile "$@" \
 		--profile-output "$scratch/$name/profile.hlpc" > "$scratch/$name.log" 2>&1 || {
 		cat "$scratch/$name.log" >&2
 		exit 1
@@ -96,15 +103,11 @@ assert any("Main.readBack" in ancestors[name] and "Main.main" in ancestors[name]
 PY
 
 # With "imports": "none", nothing is hooked: the same run has no boundary slices.
-python3 - "$scratch/haxeon.json" <<'PY'
-import json
-import sys
+cat >> "$scratch/haxeon.toml" <<'TOML'
 
-path = sys.argv[1]
-manifest = json.load(open(path))
-manifest["instrument"] = {"boundary": {"imports": "none"}}
-json.dump(manifest, open(path, "w"))
-PY
+[instrument.boundary]
+imports = "none"
+TOML
 record unhooked trace-none.json
 python3 - "$scratch/trace-none.json" <<'PY'
 import json

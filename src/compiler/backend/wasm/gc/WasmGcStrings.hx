@@ -1,19 +1,19 @@
 package compiler.backend.wasm.gc;
 
 import compiler.backend.wasm.WasmModuleSupport;
-import compiler.backend.wasm.WasmRuntimeSupport;
-import compiler.backend.wasm.runtime.WasmNumberBoxes;
-import compiler.core.InternalError;
-import compiler.ir.analysis.IrReachability;
-import compiler.ir.Ir.IrType;
-import compiler.ir.Ir.IrValue;
-import compiler.backend.wasm.WasmTypes.WasmInstruction;
-import compiler.backend.wasm.runtime.EnumStringDescriptors;
 import compiler.backend.wasm.WasmRepresentation.WasmLoweringKind;
 import compiler.backend.wasm.WasmRepresentation.WasmLoweringResult;
-import compiler.core.StdlibNames;
+import compiler.backend.wasm.WasmRuntimeSupport;
+import compiler.backend.wasm.WasmStringSupport;
+import compiler.backend.wasm.WasmTypes.WasmInstruction;
+import compiler.backend.wasm.runtime.EnumStringDescriptors;
 import compiler.backend.wasm.runtime.WasmUtf16Strings.Utf8String;
 import compiler.backend.wasm.runtime.WasmUtf16Strings;
+import compiler.core.InternalError;
+import compiler.core.StdlibNames;
+import compiler.ir.Ir.IrType;
+import compiler.ir.Ir.IrValue;
+import compiler.ir.analysis.IrReachability;
 
 /** Wasm GC strings: string runtime calls and Std.string conversion, for WasmGcRepresentation. */
 @:allow(compiler.backend.wasm.gc.WasmGcAggregates)
@@ -33,134 +33,81 @@ class WasmGcStrings {
 	/** Lowers a String runtime call inline (or via shared helper when outlined), or returns UseDefault for any other call. */
 	function lowerRuntimeCall(name:String, output:IrValue, arguments:Array<IrValue>, outputLocal:Int,
 			argumentLocals:Array<Int>):WasmLoweringResult {
-		if (name == "__string_utf8_length") {
-			if (!compiler.ir.IrVerifier.sameType(output.type, I32)
-				|| arguments.length != 1
-				|| !compiler.ir.IrVerifier.sameType(arguments[0].type, Bytes)
-				|| argumentLocals.length != 1)
-				throw new InternalError("Invalid Wasm GC String UTF-8 length signature");
-			return [
-				LocalGet(argumentLocals[0]),
-				StructGet(plan.bytesTypeIndex, 2),
-				LocalSet(outputLocal)
-			];
-		}
-		// std.text.Storage reads a string at its byte offsets, which are what a TextIndex holds on Wasm (ADR 0012).
-		if (name == "__string_byte_at") {
-			if (!compiler.ir.IrVerifier.sameType(output.type, I32)
-				|| arguments.length != 2
-				|| !compiler.ir.IrVerifier.sameType(arguments[0].type, Bytes)
-				|| !compiler.ir.IrVerifier.sameType(arguments[1].type, I32)
-				|| argumentLocals.length != 2)
-				throw new InternalError("Invalid Wasm GC String byte signature");
-			var text = argumentLocals[0], offset = argumentLocals[1];
-			// -1 outside the string, which no byte is.
-			return [
-				LocalGet(offset),
-				I32Const(0),
-				I32LtS,
-				LocalGet(text),
-				StructGet(plan.bytesTypeIndex, 2),
-				LocalGet(offset),
-				I32LeS,
-				I32Or,
-				If(null),
-				I32Const(-1),
-				LocalSet(outputLocal),
-				Else
-			].concat(stringByteAt(text, offset)).concat([
-				LocalSet(outputLocal),
-				End
-			]);
-		}
-		if (name == "__string_byte_slice") {
-			if (!compiler.ir.IrVerifier.sameType(output.type, Bytes)
-				|| arguments.length != 3
-				|| !compiler.ir.IrVerifier.sameType(arguments[0].type, Bytes)
-				|| !compiler.ir.IrVerifier.sameType(arguments[1].type, I32)
-				|| !compiler.ir.IrVerifier.sameType(arguments[2].type, I32)
-				|| argumentLocals.length != 3)
-				throw new InternalError("Invalid Wasm GC String byte slice signature");
-			// A copy, as substring makes: a slice sharing the bytes would keep a long text alive for a short piece of it.
-			var text = argumentLocals[0],
-				start = argumentLocals[1],
-				end = argumentLocals[2],
-				storage = representation.allocateLocal(Ref({nullable: false, heap: Type(plan.byteArrayTypeIndex)}));
-			return [
-				LocalGet(end),
-				LocalGet(start),
-				I32Sub,
-				ArrayNewDefault(plan.byteArrayTypeIndex),
-				LocalSet(storage),
-				LocalGet(storage),
-				I32Const(0),
-				LocalGet(text),
-				StructGet(plan.bytesTypeIndex, 0),
-				LocalGet(text),
-				StructGet(plan.bytesTypeIndex, 1),
-				LocalGet(start),
-				I32Add,
-				LocalGet(end),
-				LocalGet(start),
-				I32Sub,
-				ArrayCopy(plan.byteArrayTypeIndex, plan.byteArrayTypeIndex),
-				LocalGet(storage),
-				I32Const(0),
-				LocalGet(end),
-				LocalGet(start),
-				I32Sub,
-				I32Const(0),
-				StructNew(plan.bytesTypeIndex),
-				LocalSet(outputLocal)
-			].concat(countUnits(outputLocal, text));
-		}
-		if (name == "__string_length") {
-			if ((switch (output.type) {
-				case I32: false;
-				default: true;
-			}) || arguments.length != 1 || argumentLocals.length != 1 || (switch (arguments[0].type) {
-				case Bytes: false;
-				default: true;
-			}))
-				throw new InternalError("Invalid Wasm GC string length signature");
-			return WasmUtf16Strings.length(utf8String(argumentLocals[0]),
-				() -> representation.allocateLocal(I32),
-				outputLocal);
-		}
-		if (name == "__string_char_code_at")
-			return stringCharCodeAt(output, arguments, outputLocal, argumentLocals);
-		if (name == "__string_concat")
-			return stringConcat(output, arguments, outputLocal, argumentLocals);
-		if (name == "__string_equal") {
-			if ((switch (output.type) {
-				case Bool: false;
-				default: true;
-			})
-				|| arguments.length != 2
-				|| argumentLocals.length != 2
-				|| (switch (arguments[0].type) {
-				case Bytes: false;
-				default: true;
-			})
-				|| (switch (arguments[1].type) {
-				case Bytes: false;
-				default: true;
-			}))
-				throw new InternalError("Invalid Wasm GC string equality signature");
-			return bytesEqual(outputLocal, argumentLocals[0], argumentLocals[1]);
-		}
-		if (name == "__string_hash") {
-			if ((switch (output.type) {
-				case I32: false;
-				default: true;
-			}) || arguments.length != 1 || argumentLocals.length != 1 || (switch (arguments[0].type) {
-				case Bytes: false;
-				default: true;
-			}))
-				throw new InternalError("Invalid Wasm GC string hash signature");
-			return bytesHash(outputLocal, argumentLocals[0]);
-		}
-		return UseDefault;
+		return switch name {
+			case "__string_utf8_length":
+				WasmRuntimeSupport.expectSignature(output, arguments, argumentLocals, I32, [Bytes],
+					"Invalid Wasm GC String UTF-8 length signature");
+				[
+					LocalGet(argumentLocals[0]),
+					StructGet(plan.bytesTypeIndex, 2),
+					LocalSet(outputLocal)
+				];
+			// std.text.Storage reads a string at its byte offsets, which are what a TextIndex holds on Wasm (ADR 0012).
+			case "__string_byte_at":
+				WasmRuntimeSupport.expectSignature(output, arguments, argumentLocals, I32, [Bytes, I32],
+					"Invalid Wasm GC String byte signature");
+				// -1 outside the string, which no byte is.
+				WasmStringSupport.emitStringByteAt(argumentLocals[1], stringByteLength(argumentLocals[0]),
+					stringByteAt(argumentLocals[0], argumentLocals[1]), outputLocal);
+			case "__string_byte_slice":
+				WasmRuntimeSupport.expectSignature(output, arguments, argumentLocals, Bytes, [Bytes, I32, I32],
+					"Invalid Wasm GC String byte slice signature");
+				// A copy, as substring makes: a slice sharing the bytes would keep a long text alive for a short piece of it.
+				var text = argumentLocals[0],
+					start = argumentLocals[1],
+					end = argumentLocals[2],
+					storage = representation.allocateLocal(Ref({nullable: false, heap: Type(plan.byteArrayTypeIndex)}));
+				[
+					LocalGet(end),
+					LocalGet(start),
+					I32Sub,
+					ArrayNewDefault(plan.byteArrayTypeIndex),
+					LocalSet(storage),
+					LocalGet(storage),
+					I32Const(0),
+					LocalGet(text),
+					StructGet(plan.bytesTypeIndex, 0),
+					LocalGet(text),
+					StructGet(plan.bytesTypeIndex, 1),
+					LocalGet(start),
+					I32Add,
+					LocalGet(end),
+					LocalGet(start),
+					I32Sub,
+					ArrayCopy(plan.byteArrayTypeIndex, plan.byteArrayTypeIndex),
+					LocalGet(storage),
+					I32Const(0),
+					LocalGet(end),
+					LocalGet(start),
+					I32Sub,
+					I32Const(0),
+					StructNew(plan.bytesTypeIndex),
+					LocalSet(outputLocal)
+				].concat(countUnits(outputLocal, text));
+			case "__string_length":
+				WasmRuntimeSupport.expectSignature(output, arguments, argumentLocals, I32, [Bytes],
+					"Invalid Wasm GC string length signature");
+				WasmUtf16Strings.length(utf8String(argumentLocals[0]),
+					() -> representation.allocateLocal(I32), outputLocal);
+			case "__string_char_code_at":
+				WasmRuntimeSupport.expectSignature(output, arguments, argumentLocals, I32, [Bytes, I32],
+					"Invalid Wasm GC string charCodeAt signature");
+				WasmUtf16Strings.charCodeAt(utf8String(argumentLocals[0]),
+					() -> representation.allocateLocal(I32), argumentLocals[1], outputLocal);
+			case "__string_concat":
+				WasmRuntimeSupport.expectSignature(output, arguments, argumentLocals, Bytes, [Bytes, Bytes],
+					"Invalid Wasm GC string concatenation signature");
+				concatStrings(argumentLocals[0], argumentLocals[1], outputLocal);
+			case "__string_equal":
+				WasmRuntimeSupport.expectSignature(output, arguments, argumentLocals, Bool, [Bytes, Bytes],
+					"Invalid Wasm GC string equality signature");
+				bytesEqual(outputLocal, argumentLocals[0], argumentLocals[1]);
+			case "__string_hash":
+				WasmRuntimeSupport.expectSignature(output, arguments, argumentLocals, I32, [Bytes],
+					"Invalid Wasm GC string hash signature");
+				bytesHash(outputLocal, argumentLocals[0]);
+			default: UseDefault;
+		};
 	}
 
 	/** Shared concatenation for enum stringification, kept outside each constructor arm. */
@@ -274,9 +221,7 @@ class WasmGcStrings {
 			Else,
 			LocalGet(valueLocal),
 			RefTest({nullable: false, heap: Type(plan.bytesTypeIndex)}),
-			If(null)
-		]);
-		body = body.concat([
+			If(null),
 			LocalGet(valueLocal),
 			RefCast({nullable: false, heap: Type(plan.bytesTypeIndex)}),
 			LocalSet(outputLocal),
@@ -303,8 +248,7 @@ class WasmGcStrings {
 			]);
 		}
 		body = body.concat(dynamicEnumString(valueLocal, outputLocal));
-		body = body.concat([End, End]);
-		return body;
+		return body.concat([End, End]);
 	}
 
 	/** One formatter reads constructor metadata and calls a typed field accessor. */
@@ -370,9 +314,7 @@ class WasmGcStrings {
 			LocalSet(remaining),
 			Br(0),
 			End,
-			End
-		];
-		body = body.concat([
+			End,
 			LocalGet(row),
 			I32Const(0),
 			I32LtS,
@@ -386,13 +328,9 @@ class WasmGcStrings {
 			GlobalSet(table.cacheGlobal),
 			End,
 			LocalGet(valueLocal),
-			RefCast({
-				nullable: false,
-				heap: Type(plan.enumRootTypeIndex)
-			}),
+			RefCast({nullable: false, heap: Type(plan.enumRootTypeIndex)}),
 			StructGet(plan.enumRootTypeIndex, 0),
-			LocalSet(caseIndex),
-			LocalGet(caseIndex),
+			LocalTee(caseIndex),
 			I32Const(0),
 			I32LtS,
 			I32Eqz,
@@ -420,7 +358,7 @@ class WasmGcStrings {
 			getData,
 			Call(name),
 			LocalSet(outputLocal)
-		]);
+		];
 		if ((gc.enumStringDescriptors != null && gc.enumStringDescriptors.hasPayload)) {
 			var concat = WasmModuleSupport.requiredFunctionIndex(gc.functions, "__dynamic_text_concat"),
 				recursive = WasmModuleSupport.requiredFunctionIndex(gc.functions, "__std_string"),
@@ -476,8 +414,7 @@ class WasmGcStrings {
 				GlobalGet(table.dataGlobal),
 				LocalGet(cursor),
 				getData,
-				LocalSet(kind),
-				LocalGet(kind),
+				LocalTee(kind),
 				I32Const(EnumStringDescriptors.TAG),
 				I32Eq,
 				If(null)
@@ -582,76 +519,28 @@ class WasmGcStrings {
 
 	/** The text of a number, by the box reader (`WasmNumberBoxes`): an integer past the Int64 range unsigned. */
 	function dynamicNumberString(valueLocal:Int, outputLocal:Int):Array<WasmInstruction> {
-		var read = representation.numberLocals(),
-			formatter = gc.functions.get(StdlibNames.FLOAT_TEXT_FORMAT),
-			int64Formatter = gc.functions.get(StdlibNames.WASM_STRINGS_INT64_TO_STRING),
-			uint64Formatter = gc.functions.get(StdlibNames.WASM_STRINGS_UINT64_TO_STRING);
-		var body = representation.readNumberBox(valueLocal, read.kind, read.integer, read.number);
-		if (formatter != null)
-			body = body.concat([
-				LocalGet(read.kind), I32Const(WasmNumberBoxes.FLOAT), I32Eq, If(null), LocalGet(read.number),
-				Call(formatter),
-				LocalSet(outputLocal), End
-			]);
-		else
-			body = body.concat([
-				LocalGet(read.kind), I32Const(WasmNumberBoxes.FLOAT), I32Eq, If(null), Unreachable, End
-			]);
-		if (int64Formatter != null)
-			body = body.concat([
-				LocalGet(read.kind), I32Const(WasmNumberBoxes.INTEGER), I32Eq, If(null), LocalGet(read.integer),
-				Call(int64Formatter),
-				LocalSet(outputLocal), End
-			]);
-		if (uint64Formatter != null)
-			body = body.concat([
-				LocalGet(read.kind), I32Const(WasmNumberBoxes.UNSIGNED), I32Eq, If(null), LocalGet(read.integer),
-				Call(uint64Formatter),
-				LocalSet(outputLocal), End
-			]);
-		return body;
+		var read = representation.numberLocals();
+		return representation.readNumberBox(valueLocal, read.kind, read.integer, read.number)
+			.concat(WasmStringSupport.emitNumberBoxString(read.kind, read.integer, read.number,
+			gc.functions.get(StdlibNames.FLOAT_TEXT_FORMAT),
+			gc.functions.get(StdlibNames.WASM_STRINGS_INT64_TO_STRING),
+			gc.functions.get(StdlibNames.WASM_STRINGS_UINT64_TO_STRING), outputLocal));
 	}
 
 	function dynamicBooleanString(valueLocal:Int, outputLocal:Int):Array<WasmInstruction> {
-		var boxType = plan.boxedPrimitiveType(Bool),
-			body:Array<WasmInstruction> = [
-				LocalGet(valueLocal),
-				RefTest({nullable: false, heap: Type(boxType)}),
-				If(null)
-			];
-		body = body.concat([
+		var boxType = plan.boxedPrimitiveType(Bool);
+		return [
+			LocalGet(valueLocal),
+			RefTest({nullable: false, heap: Type(boxType)}),
+			If(null),
 			LocalGet(valueLocal),
 			RefCast({nullable: false, heap: Type(boxType)}),
 			StructGet(boxType, 0),
 			If(null)
-		]);
-		body = body.concat(gc.stringLiteral("true", outputLocal));
-		body = body.concat([Else]);
-		body = body.concat(gc.stringLiteral("false", outputLocal));
-		body = body.concat([End, End]);
-		return body;
-	}
-
-	function stringCharCodeAt(output:IrValue, arguments:Array<IrValue>, destination:Int,
-			argumentLocals:Array<Int>):Array<WasmInstruction> {
-		if ((switch (output.type) {
-			case I32: false;
-			default: true;
-		})
-			|| arguments.length != 2
-			|| argumentLocals.length != 2
-			|| (switch (arguments[0].type) {
-			case Bytes: false;
-			default: true;
-		})
-			|| (switch (arguments[1].type) {
-			case I32: false;
-			default: true;
-		}))
-			throw new InternalError("Invalid Wasm GC string charCodeAt signature");
-		return WasmUtf16Strings.charCodeAt(utf8String(argumentLocals[0]),
-			() -> representation.allocateLocal(I32),
-			argumentLocals[1], destination);
+		].concat(gc.stringLiteral("true", outputLocal))
+			.concat([Else])
+			.concat(gc.stringLiteral("false", outputLocal))
+			.concat([End, End]);
 	}
 
 	/** The string in local `source` for WasmUtf16Strings, with the count of UTF-16 units its last field holds. */
@@ -666,24 +555,11 @@ class WasmGcStrings {
 	 * Sets the count of UTF-16 units of the string just made in local `target`: its byte length when it is part of
 	 * `asciiSource` and that string is ASCII, else counted from its bytes.
 	 */
-	function countUnits(target:Int, ?asciiSource:Int):Array<WasmInstruction> {
-		var units = representation.allocateLocal(I32),
-			body = WasmUtf16Strings.count(stringByteLength(target),
-				index -> stringByteAt(target, index), () -> representation.allocateLocal(I32), units);
-		if (asciiSource != null)
-			body = [
-				LocalGet(asciiSource),
-				StructGet(plan.bytesTypeIndex, 3),
-				LocalGet(asciiSource),
-				StructGet(plan.bytesTypeIndex, 2),
-				I32Eq,
-				If(null)
-			].concat(stringByteLength(target)).concat([
-				LocalSet(units),
-				Else
-			]).concat(body).concat([End]);
-		return body.concat([LocalGet(target), LocalGet(units), StructSet(plan.bytesTypeIndex, 3)]);
-	}
+	function countUnits(target:Int, ?asciiSource:Int):Array<WasmInstruction>
+		return WasmStringSupport.countUnits(target, stringByteLength,
+			s -> [LocalGet(s), StructGet(plan.bytesTypeIndex, 3)], stringByteAt,
+			(t, units) -> [LocalGet(t), LocalGet(units), StructSet(plan.bytesTypeIndex, 3)],
+			() -> representation.allocateLocal(I32), asciiSource);
 
 	function stringByteLength(source:Int):Array<WasmInstruction>
 		return [LocalGet(source), StructGet(plan.bytesTypeIndex, 2)];
@@ -698,26 +574,6 @@ class WasmGcStrings {
 			I32Add,
 			ArrayGetUnsigned(plan.byteArrayTypeIndex)
 		];
-
-	function stringConcat(output:IrValue, arguments:Array<IrValue>, destination:Int,
-			argumentLocals:Array<Int>):Array<WasmInstruction> {
-		if ((switch (output.type) {
-			case Bytes: false;
-			default: true;
-		})
-			|| arguments.length != 2
-			|| argumentLocals.length != 2
-			|| (switch (arguments[0].type) {
-			case Bytes: false;
-			default: true;
-		})
-			|| (switch (arguments[1].type) {
-			case Bytes: false;
-			default: true;
-		}))
-			throw new InternalError("Invalid Wasm GC string concatenation signature");
-		return concatStrings(argumentLocals[0], argumentLocals[1], destination);
-	}
 
 	/** Concatenates two strings; a null operand is written as "null", as Haxe does. The operand locals are left as they are. */
 	function concatStrings(leftOperand:Int, rightOperand:Int, destination:Int):Array<WasmInstruction> {
@@ -734,9 +590,7 @@ class WasmGcStrings {
 				LocalGet(pair.local),
 				RefIsNull,
 				If(null)
-			]);
-			operands = operands.concat(gc.stringLiteral("null", pair.local));
-			operands.push(End);
+			]).concat(gc.stringLiteral("null", pair.local)).concat([End]);
 		}
 		var leftLength = representation.allocateLocal(I32),
 			rightLength = representation.allocateLocal(I32),
@@ -744,48 +598,47 @@ class WasmGcStrings {
 			storage = representation.allocateLocal(Ref({
 				nullable: false,
 				heap: Type(plan.byteArrayTypeIndex)
-			})),
-			body:Array<WasmInstruction> = [
-				LocalGet(leftLocal),
-				StructGet(plan.bytesTypeIndex, 2),
-				LocalSet(leftLength),
-				LocalGet(rightLocal),
-				StructGet(plan.bytesTypeIndex, 2),
-				LocalSet(rightLength),
-				LocalGet(leftLength),
-				LocalGet(rightLength),
-				I32Add,
-				LocalTee(totalLength),
-				ArrayNewDefault(plan.byteArrayTypeIndex),
-				LocalSet(storage),
-				LocalGet(storage),
-				I32Const(0),
-				LocalGet(leftLocal),
-				StructGet(plan.bytesTypeIndex, 0),
-				LocalGet(leftLocal),
-				StructGet(plan.bytesTypeIndex, 1),
-				LocalGet(leftLength),
-				ArrayCopy(plan.byteArrayTypeIndex, plan.byteArrayTypeIndex),
-				LocalGet(storage),
-				LocalGet(leftLength),
-				LocalGet(rightLocal),
-				StructGet(plan.bytesTypeIndex, 0),
-				LocalGet(rightLocal),
-				StructGet(plan.bytesTypeIndex, 1),
-				LocalGet(rightLength),
-				ArrayCopy(plan.byteArrayTypeIndex, plan.byteArrayTypeIndex),
-				LocalGet(storage),
-				I32Const(0),
-				LocalGet(totalLength),
-				LocalGet(leftLocal),
-				StructGet(plan.bytesTypeIndex, 3),
-				LocalGet(rightLocal),
-				StructGet(plan.bytesTypeIndex, 3),
-				I32Add,
-				StructNew(plan.bytesTypeIndex),
-				LocalSet(destination)
-			];
-		return operands.concat(body);
+			}));
+		return operands.concat([
+			LocalGet(leftLocal),
+			StructGet(plan.bytesTypeIndex, 2),
+			LocalSet(leftLength),
+			LocalGet(rightLocal),
+			StructGet(plan.bytesTypeIndex, 2),
+			LocalSet(rightLength),
+			LocalGet(leftLength),
+			LocalGet(rightLength),
+			I32Add,
+			LocalTee(totalLength),
+			ArrayNewDefault(plan.byteArrayTypeIndex),
+			LocalSet(storage),
+			LocalGet(storage),
+			I32Const(0),
+			LocalGet(leftLocal),
+			StructGet(plan.bytesTypeIndex, 0),
+			LocalGet(leftLocal),
+			StructGet(plan.bytesTypeIndex, 1),
+			LocalGet(leftLength),
+			ArrayCopy(plan.byteArrayTypeIndex, plan.byteArrayTypeIndex),
+			LocalGet(storage),
+			LocalGet(leftLength),
+			LocalGet(rightLocal),
+			StructGet(plan.bytesTypeIndex, 0),
+			LocalGet(rightLocal),
+			StructGet(plan.bytesTypeIndex, 1),
+			LocalGet(rightLength),
+			ArrayCopy(plan.byteArrayTypeIndex, plan.byteArrayTypeIndex),
+			LocalGet(storage),
+			I32Const(0),
+			LocalGet(totalLength),
+			LocalGet(leftLocal),
+			StructGet(plan.bytesTypeIndex, 3),
+			LocalGet(rightLocal),
+			StructGet(plan.bytesTypeIndex, 3),
+			I32Add,
+			StructNew(plan.bytesTypeIndex),
+			LocalSet(destination)
+		]);
 	}
 
 	/** `__string_hash`: FNV-1a over the text's UTF-8 bytes, 0 for null. */
@@ -822,90 +675,8 @@ class WasmGcStrings {
 	function bytesEqual(output:Int, leftLocal:Int, rightLocal:Int):Array<WasmInstruction> {
 		var leftLength = representation.allocateLocal(I32),
 			rightLength = representation.allocateLocal(I32),
-			index = representation.allocateLocal(I32),
-			body:Array<WasmInstruction> = [
-				LocalGet(leftLocal),
-				RefIsNull,
-				If(null),
-				I32Const(0),
-				LocalSet(leftLength),
-				Else,
-				LocalGet(leftLocal),
-				StructGet(plan.bytesTypeIndex, 2),
-				LocalSet(leftLength),
-				End,
-				LocalGet(rightLocal),
-				RefIsNull,
-				If(null),
-				I32Const(0),
-				LocalSet(rightLength),
-				Else,
-				LocalGet(rightLocal),
-				StructGet(plan.bytesTypeIndex, 2),
-				LocalSet(rightLength),
-				End,
-				I32Const(0),
-				LocalSet(output),
-				LocalGet(leftLength),
-				LocalGet(rightLength),
-				I32Eq,
-				If(null),
-				I32Const(1),
-				LocalSet(output),
-				I32Const(0),
-				LocalSet(index),
-				Block(null),
-				Loop(null),
-				LocalGet(index),
-				LocalGet(leftLength),
-				I32LtS,
-				I32Eqz,
-				BrIf(1),
-				LocalGet(leftLocal),
-				StructGet(plan.bytesTypeIndex, 0),
-				LocalGet(leftLocal),
-				StructGet(plan.bytesTypeIndex, 1),
-				LocalGet(index),
-				I32Add,
-				ArrayGetUnsigned(plan.byteArrayTypeIndex),
-				LocalGet(rightLocal),
-				StructGet(plan.bytesTypeIndex, 0),
-				LocalGet(rightLocal),
-				StructGet(plan.bytesTypeIndex, 1),
-				LocalGet(index),
-				I32Add,
-				ArrayGetUnsigned(plan.byteArrayTypeIndex),
-				I32Eq,
-				I32Eqz,
-				If(null),
-				I32Const(0),
-				LocalSet(output),
-				Br(2),
-				End,
-				LocalGet(index),
-				I32Const(1),
-				I32Add,
-				LocalSet(index),
-				Br(0),
-				End,
-				End,
-				End
-			];
-		// Handle null before comparing lengths: null and "" both have length zero.
-		return [
-			LocalGet(leftLocal),
-			RefIsNull,
-			LocalGet(rightLocal),
-			RefIsNull,
-			I32Or,
-			If(null),
-			LocalGet(leftLocal),
-			RefIsNull,
-			LocalGet(rightLocal),
-			RefIsNull,
-			I32And,
-			LocalSet(output),
-			Else
-		].concat(body).concat([End]);
+			index = representation.allocateLocal(I32);
+		return WasmStringSupport.emitStringEqual(leftLocal, rightLocal, leftLength, rightLength, index, output,
+			l -> [LocalGet(l), RefIsNull], stringByteLength, stringByteAt);
 	}
 }

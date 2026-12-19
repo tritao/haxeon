@@ -19,9 +19,16 @@ scratch=$(mktemp -d "${TMPDIR:-/tmp}/hpms-XXXXXX")
 trap 'rm -rf "$scratch"' EXIT
 mkdir -p "$scratch/app/src/app" "$scratch/mixed/src/mixed" "$scratch/mixed/native"
 
-cat > "$scratch/mixed/haxeon.json" <<'JSON'
-{"version":1,"package":{"name":"mixed"},"sourceRoots":["src"],"native":{"sources":["native/mixed.c"]}}
-JSON
+cat > "$scratch/mixed/haxeon.toml" <<'TOML'
+version = 1
+sourceRoots = ["src"]
+
+[package]
+name = "mixed"
+
+[native]
+sources = ["native/mixed.c"]
+TOML
 cat > "$scratch/mixed/native/mixed.c" <<'C'
 #define HL_NAME(n) mixed_##n
 #include <hl.h>
@@ -86,10 +93,19 @@ extern function spin(seconds:Float):Int;
 extern function wait(seconds:Float):Void;
 HAXE
 
-cat > "$scratch/app/haxeon.json" <<'JSON'
-{"version":1,"package":{"name":"app"},"entry":"app.Main","sourceRoots":["src"],"target":"host","outputDir":"build",
- "dependencies":{"mixed":{"path":"../mixed"}}}
-JSON
+cat > "$scratch/app/haxeon.toml" <<'TOML'
+version = 1
+entry = "app.Main"
+sourceRoots = ["src"]
+target = "host"
+outputDir = "build"
+
+[package]
+name = "app"
+
+[dependencies]
+mixed = { path = "../mixed" }
+TOML
 cat > "$scratch/app/src/app/Main.hx" <<'HAXE'
 package app;
 
@@ -122,7 +138,7 @@ class Main {
 }
 HAXE
 
-haxeon_timeout 600s "$repo_dir/scripts/haxeon" run --project "$scratch/app/haxeon.json" --profile=sampling \
+haxeon_timeout 600s "$repo_dir/scripts/haxeon" run --project "$scratch/app/haxeon.toml" --profile=sampling \
 	--profile-output "$scratch/capture/profile.hlpc" > "$scratch/run.log" 2>&1 || {
 	cat "$scratch/run.log" >&2
 	exit 1

@@ -453,4 +453,129 @@ class WasmArraySemantics {
 		return if (suffix == "i32")[LocalGet(widthLocal), I32Const(32), I32LeS, I32Eqz, I32Or];
 	else if (suffix == "ptr" || suffix == "type")[LocalGet(widthLocal), I32Const(32), I32Eq, I32Eqz, I32Or];
 	else [];
+
+	/** Validates `__value_array_alloc` arguments (0=len, 2=scalarStride, 3=refStride, 4=wordBits), trapping on invalid metadata. */
+	public static function validateValueArrayAllocMetadata(onInvalid:Array<WasmInstruction>):Array<WasmInstruction>
+		return [
+			LocalGet(0),
+			I32Const(0),
+			I32LtS,
+			LocalGet(2),
+			I32Const(0),
+			I32LtS,
+			I32Or,
+			LocalGet(2),
+			I32Const(7),
+			I32And,
+			I32Or,
+			LocalGet(3),
+			I32Const(0),
+			I32LtS,
+			I32Or
+		].concat(validWordBits(4)).concat([
+			I32Eqz,
+			I32Or,
+			If(null)
+		]).concat(onInvalid).concat([End]);
+
+	/** Sets `capacityLocal = max(VALUE_ARRAY_MIN_INITIAL_CAPACITY, arg0)`. */
+	public static function initialValueArrayCapacity(capacityLocal:Int):Array<WasmInstruction>
+		return [
+			LocalGet(0),
+			I32Const(VALUE_ARRAY_MIN_INITIAL_CAPACITY),
+			I32LtS,
+			If(I32),
+			I32Const(VALUE_ARRAY_MIN_INITIAL_CAPACITY),
+			Else,
+			LocalGet(0),
+			End,
+			LocalSet(capacityLocal)
+		];
+
+	/** Pushes `ceil(countExpr / wordBits)` in i64; when `wordBitsExpr` is null, uses 32-bit words. */
+	public static function ceilWordsI64(countExpr:Array<WasmInstruction>,
+			?wordBitsExpr:Array<WasmInstruction>):Array<WasmInstruction>
+		return if (wordBitsExpr == null)
+			countExpr.concat([I64Const(31), I64Add, I64Const(32), I64DivS]);
+	else
+		countExpr.concat(wordBitsExpr)
+			.concat([I64Const(1), I64Sub, I64Add])
+			.concat(wordBitsExpr)
+			.concat([I64DivS]);
+
+	/** Emits `onTooLarge` if `totalLocal > maxSize` (signed i64). */
+	public static function checkMaxI64(totalLocal:Int, maxSize:Int,
+			onTooLarge:Array<WasmInstruction>):Array<WasmInstruction>
+		return [LocalGet(totalLocal), I64Const(maxSize), I64LeS, I32Eqz, If(null)]
+			.concat(onTooLarge)
+			.concat([End]);
+
+	/** Checks null receiver and logical index bounds `[0, length)` (plus optional `extraInvalid` predicate). */
+	public static function checkValueArrayHeaderAndIndex(isNull:Array<WasmInstruction>,
+			extraInvalid:Array<WasmInstruction>, loadLength:Array<WasmInstruction>,
+			onNull:Array<WasmInstruction>, onOutOfBounds:Array<WasmInstruction>):Array<WasmInstruction> {
+		var bounds:Array<WasmInstruction> = [LocalGet(1), I32Const(0), I32LtS];
+		if (extraInvalid.length > 0)
+			bounds = extraInvalid.concat(bounds).concat([I32Or]);
+		return isNull.concat([If(null)])
+			.concat(onNull)
+			.concat([End])
+			.concat(bounds)
+			.concat(loadLength)
+			.concat([LocalGet(1), I32LeS, I32Or, If(null)])
+			.concat(onOutOfBounds)
+			.concat([End]);
+	}
+
+	/** Validates every element `[0, sizeLocal)` via `callAccept` during `__value_array_retype`. */
+	public static function retypeValidateLoop(indexLocal:Int, sizeLocal:Int, loadItem:Array<WasmInstruction>,
+			callAccept:Array<WasmInstruction>, onMismatch:Array<WasmInstruction>):Array<WasmInstruction>
+		return [
+			Block(null),
+			Loop(null),
+			LocalGet(indexLocal),
+			LocalGet(sizeLocal),
+			I32Eq,
+			BrIf(1)
+		].concat(loadItem)
+			.concat(callAccept)
+			.concat([I32Eqz, If(null)])
+			.concat(onMismatch)
+			.concat([
+				End,
+				LocalGet(indexLocal),
+				I32Const(1),
+				I32Add,
+				LocalSet(indexLocal),
+				Br(0),
+				End,
+				End
+			]);
+
+	/** Copies every element `[0, sizeLocal)` into `candidateLocal` via `callWrite` during `__value_array_retype`. */
+	public static function retypeCopyLoop(indexLocal:Int, sizeLocal:Int, candidateLocal:Int,
+			loadItem:Array<WasmInstruction>, callWrite:Array<WasmInstruction>):Array<WasmInstruction>
+		return [
+			I32Const(0),
+			LocalSet(indexLocal),
+			Block(null),
+			Loop(null),
+			LocalGet(indexLocal),
+			LocalGet(sizeLocal),
+			I32Eq,
+			BrIf(1),
+			LocalGet(candidateLocal),
+			LocalGet(indexLocal)
+		].concat(loadItem)
+			.concat([I32Const(0)])
+			.concat(callWrite)
+			.concat([
+				LocalGet(indexLocal),
+				I32Const(1),
+				I32Add,
+				LocalSet(indexLocal),
+				Br(0),
+				End,
+				End
+			]);
 }

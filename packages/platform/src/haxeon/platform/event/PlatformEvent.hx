@@ -143,46 +143,4 @@ enum PlatformEvent {
 	/** A resource cache asset failed to load. */
 	ResourceAssetLoadFailed(source:Handle, request:Int64, error:NativeKitError);
 
-	/** An audio clip loaded. */
-	AudioClipReady(source:Handle, request:Int64);
-
-	/** An audio clip failed to load. */
-	AudioClipLoadFailed(source:Handle, request:Int64, error:NativeKitError);
-
-	/** An audio voice finished loading. */
-	AudioVoiceReady(source:Handle);
-
-	/** An audio voice failed to load. */
-	AudioVoiceLoadFailed(source:Handle, error:NativeKitError);
-
-	/** An audio voice reached its end. */
-	AudioVoiceComplete(source:Handle);
-
-	/** An audio voice was stopped to make room for another. */
-	AudioVoiceStolen(source:Handle);
-
-	/** An audio voice went silent to make room, keeping its place. */
-	AudioVoiceVirtualized(source:Handle);
-
-	/** A virtualized audio voice became audible again. */
-	AudioVoiceResumed(source:Handle);
-
-	/** A streaming audio voice failed to read its source. */
-	AudioVoiceStreamFailed(source:Handle, error:NativeKitError);
-
-	/** The audio device started. */
-	AudioDeviceStarted;
-
-	/** The audio device stopped. */
-	AudioDeviceStopped;
-
-	/** The audio device's output route changed. */
-	AudioDeviceRerouted;
-
-	/** Another app or a call interrupted audio. */
-	AudioDeviceInterruptionBegan;
-
-	/** The audio interruption ended. */
-	AudioDeviceInterruptionEnded;
-
 }

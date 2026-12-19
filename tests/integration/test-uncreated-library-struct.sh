@@ -12,19 +12,15 @@ trap 'rm -rf -- "$work"' EXIT
 cli="$repo_dir/scripts/haxeon"
 
 mkdir -p "$work/shapes/src/shapes" "$work/app/src"
-cat > "$work/shapes/haxeon.json" <<'JSON'
-{
-  "version": 1,
-  "package": {
-    "name": "shapes"
-  },
-  "sourceRoots": [
-    "src"
-  ],
-  "scopeSourceRoots": false,
-  "target": "host"
-}
-JSON
+cat > "$work/shapes/haxeon.toml" <<'TOML'
+version = 1
+sourceRoots = ["src"]
+scopeSourceRoots = false
+target = "host"
+
+[package]
+name = "shapes"
+TOML
 cat > "$work/shapes/src/shapes/Shape.hx" <<'HX'
 package shapes;
 
@@ -47,25 +43,19 @@ struct Square implements Shape {
 		return side * side;
 }
 HX
-cat > "$work/app/haxeon.json" <<'JSON'
-{
-  "version": 1,
-  "package": {
-    "name": "uncreated-app"
-  },
-  "entry": "Main",
-  "sourceRoots": [
-    "src"
-  ],
-  "scopeSourceRoots": false,
-  "dependencies": {
-    "shapes": {
-      "path": "../shapes"
-    }
-  },
-  "target": "host"
-}
-JSON
+cat > "$work/app/haxeon.toml" <<'TOML'
+version = 1
+entry = "Main"
+sourceRoots = ["src"]
+scopeSourceRoots = false
+target = "host"
+
+[package]
+name = "uncreated-app"
+
+[dependencies]
+shapes = { path = "../shapes" }
+TOML
 cat > "$work/app/src/Main.hx" <<'HX'
 import shapes.Shape;
 

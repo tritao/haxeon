@@ -1,29 +1,29 @@
 package compiler.backend.wasm.gc;
 
-import compiler.core.InternalError;
-import compiler.ir.Ir.IrProgram;
-import compiler.ir.Ir.IrNative;
-import compiler.ir.Ir.IrType;
 import compiler.backend.wasm.WasmArraySemantics;
 import compiler.backend.wasm.WasmModule.WasmFunction;
 import compiler.backend.wasm.WasmModule.WasmLocal;
 import compiler.backend.wasm.WasmModule.WasmModule;
 import compiler.backend.wasm.WasmModuleSupport;
-import compiler.backend.wasm.runtime.WasmRuntimeFailure;
 import compiler.backend.wasm.WasmTypes.WasmInstruction;
 import compiler.backend.wasm.WasmTypes.WasmValueType;
-
+import compiler.backend.wasm.runtime.WasmRuntimeFailure;
+import compiler.core.InternalError;
+import compiler.ir.Ir.IrNative;
+import compiler.ir.Ir.IrProgram;
 
 /** Fails a runtime check with a failure: the instructions that throw its message, or a trap. */
 typedef WasmGcFailure = WasmRuntimeFailure->Array<WasmInstruction>;
+
 /** Runtime operations over the GC value-array wrapper and its scalar/reference lanes. */
 class WasmGcValueArrays {
+	static inline var MAX_GC_ELEMENTS = 0x7fffffff;
+
 	public static function supports(symbol:String):Bool
 		return WasmArraySemantics.isValueArrayOperation(symbol);
 
 	public static function register(gc:WasmGcContext, module:WasmModule, functions:Map<String, Int>,
-			plan:WasmGcTypePlan,
-			program:IrProgram, used:Map<String, Bool>,
+			plan:WasmGcTypePlan, program:IrProgram, used:Map<String, Bool>,
 			?accessors:Map<String, WasmGcValueArrayAccessors.WasmGcValueArrayScalarAccess>):Void {
 		if (accessors == null) accessors = [];
 		var fail = failures(gc, WasmModuleSupport.hasExceptions(program)), dynamicStore = false, dynamicInsert = false;
@@ -79,8 +79,12 @@ class WasmGcValueArrays {
 
 	static function field(wrapper:Int, index:Int):Array<WasmInstruction>
 		return [LocalGet(0), RefCast({nullable: false, heap: Type(wrapper)}), StructGet(wrapper, index)];
+
 	static function fieldAt(wrapper:Int, index:Int, array:Int):Array<WasmInstruction>
 		return [LocalGet(array), RefCast({nullable: false, heap: Type(wrapper)}), StructGet(wrapper, index)];
+
+	static function wordBitsI64(wrapper:Int):Array<WasmInstruction>
+		return field(wrapper, WasmGcTypePlan.VALUE_ARRAY_WORD_BITS_FIELD).concat([I64ExtendI32U]);
 
 	/** Resolve only forwarding headers; ordinary arrays and direct inline wrappers are left unchanged. */
 	public static function resolveForward(plan:WasmGcTypePlan, array:Int):Array<WasmInstruction> {
@@ -116,14 +120,10 @@ class WasmGcValueArrays {
 	public static function syncForwardLength(plan:WasmGcTypePlan):Array<WasmInstruction> {
 		var w = plan.valueArrayWrapperTypeIndex, base = plan.arrayType(plan.arrayElementTypes()[0]);
 		return field(w, WasmGcTypePlan.VALUE_ARRAY_FORWARD_HEADER_FIELD).concat([RefIsNull, I32Eqz, If(null)])
-			.concat(field(w, WasmGcTypePlan.VALUE_ARRAY_FORWARD_HEADER_FIELD)).concat([RefCast({
-				nullable: false,
-				heap: Type(base)
-			})])
-			.concat(field(w, WasmGcTypePlan.arrayLengthFieldIndex())).concat([
-				StructSet(base, WasmGcTypePlan.arrayLengthFieldIndex()),
-				End
-			]);
+			.concat(field(w, WasmGcTypePlan.VALUE_ARRAY_FORWARD_HEADER_FIELD))
+			.concat([RefCast({nullable: false, heap: Type(base)})])
+			.concat(field(w, WasmGcTypePlan.arrayLengthFieldIndex()))
+			.concat([StructSet(base, WasmGcTypePlan.arrayLengthFieldIndex()), End]);
 	}
 
 	/** A checked view of an already-inline array retains the original wrapper and checks its complete layout. */
@@ -144,15 +144,11 @@ class WasmGcValueArrays {
 			sourceType = 15,
 			readKind = 16,
 			acceptSignature = module.typeIndex(plan.wasmFunctionType([Dyn], Bool)),
-			writeSignature = module.typeIndex(plan.wasmFunctionType([
-				Array(Dyn),
-				I32,
-				Dyn,
-				Bool
-			], Void));
+			writeSignature = module.typeIndex(plan.wasmFunctionType([Array(Dyn), I32, Dyn, Bool], Void));
 		var enumStorage:Array<{id:Int, storage:Int}> = [];
 		for (element in plan.arrayElementTypes()) switch element {
-			case Enum(nameSym): var name = nameSym.name();
+			case Enum(nameSym):
+				var name = nameSym.name();
 				for (declaration in plan.program.enums) if (declaration.name == name
 					&& declaration.inlineStorage != null)
 					enumStorage.push({id: plan.runtimeTypeIds.id(element), storage: plan.arrayStorageType(element)});
@@ -165,9 +161,12 @@ class WasmGcValueArrays {
 				LocalGet(index),
 				ArrayGet(storageType),
 				LocalSet(item)
+			]) : instructions.concat([
+				RefTest({nullable: false, heap: Type(storageType)}),
+				I32Eqz,
+				If(null)
 			])
-				: instructions.concat([RefTest({nullable: false, heap: Type(storageType)}), I32Eqz,
-				If(null)]).concat(fail(ElementTypeMismatch)).concat([End]);
+				.concat(fail(ElementTypeMismatch)).concat([End]);
 		}
 		function sourceElement(read:Bool):Array<WasmInstruction> {
 			var instructions = backing(storage, read);
@@ -178,6 +177,7 @@ class WasmGcValueArrays {
 			}
 			return instructions;
 		}
+		var loadElement = sourceElement(true).concat([LocalGet(item)]);
 		var body:Array<WasmInstruction> = [
 			LocalGet(0),
 			RefIsNull,
@@ -187,12 +187,11 @@ class WasmGcValueArrays {
 			End,
 			LocalGet(0),
 			LocalSet(resolved)
-		]
-			.concat(resolveForward(plan, resolved)).concat([
-				LocalGet(resolved),
-				RefTest({nullable: false, heap: Type(w)}),
-				If(null)
-			]);
+		].concat(resolveForward(plan, resolved)).concat([
+			LocalGet(resolved),
+			RefTest({nullable: false, heap: Type(w)}),
+			If(null)
+		]);
 		for (pair in [
 			{field: WasmGcTypePlan.arrayElementTypeFieldIndex(), arg: 1},
 			{field: WasmGcTypePlan.VALUE_ARRAY_SCALAR_STRIDE_FIELD, arg: 2},
@@ -200,24 +199,24 @@ class WasmGcValueArrays {
 			{field: WasmGcTypePlan.VALUE_ARRAY_WORD_BITS_FIELD, arg: 4},
 			{field: WasmGcTypePlan.VALUE_ARRAY_VALIDITY_FIELD, arg: 5}
 		])
-			body = body.concat(fieldAt(w, pair.field, resolved)).concat([LocalGet(pair.arg), I32Eq, I32Eqz,
-				If(null)]).concat(fail(ElementTypeMismatch)).concat([End]);
+			body = body.concat(fieldAt(w, pair.field, resolved))
+				.concat([LocalGet(pair.arg), I32Eq, I32Eqz, If(null)])
+				.concat(fail(ElementTypeMismatch)).concat([End]);
 		body = body.concat([LocalGet(0), Return, End]);
 		// Native enum arrays already contain Dynamic-header-bearing values in enum-typed reference storage.
 		// Validate both the logical element and the actual GC array type before reading or changing either header.
-		body = body.concat(fieldAt(base, WasmGcTypePlan.arrayElementTypeFieldIndex(), 0))
-			.concat([
-				LocalSet(sourceType),
-				I32Const(-1),
-				LocalSet(readKind),
-				LocalGet(sourceType),
-				I32Const(plan.runtimeTypeIds.id(Dyn)),
-				I32Eq,
-				If(null),
-				I32Const(0),
-				LocalSet(readKind),
-				End
-			]);
+		body = body.concat(fieldAt(base, WasmGcTypePlan.arrayElementTypeFieldIndex(), 0)).concat([
+			LocalSet(sourceType),
+			I32Const(-1),
+			LocalSet(readKind),
+			LocalGet(sourceType),
+			I32Const(plan.runtimeTypeIds.id(Dyn)),
+			I32Eq,
+			If(null),
+			I32Const(0),
+			LocalSet(readKind),
+			End
+		]);
 		for (offset in 0...enumStorage.length) {
 			var entry = enumStorage[offset];
 			body = body.concat([
@@ -234,47 +233,29 @@ class WasmGcValueArrays {
 				End
 			]);
 		}
-		body = body.concat([LocalGet(readKind), I32Const(0), I32LtS,
-			If(null)]).concat(fail(ElementTypeMismatch)).concat([End])
-			.concat(sourceElement(false));
-		for (i in [6, 7, 8]) body = body.concat([LocalGet(i), RefIsNull,
-			If(null)]).concat(fail(InvalidValueArrayLayout)).concat([End]);
-		body = body.concat(fieldAt(base, WasmGcTypePlan.arrayLengthFieldIndex(), 0)).concat([
-			LocalSet(length),
-			Block(null),
-			Loop(null),
-			LocalGet(index),
-			LocalGet(length),
-			I32Eq,
-			BrIf(1)
-		]).concat(sourceElement(true)).concat([
-			LocalGet(item),
-			LocalGet(8),
-			RefCast({nullable: false, heap: Type(plan.closureTypeIndex)}),
-			StructGet(plan.closureTypeIndex, 0),
-			I32Const(1),
-			I32ShrU,
-			CallIndirect(acceptSignature),
-			I32Eqz,
-			If(null)
-		]).concat(fail(ElementTypeMismatch)).concat([
-			End,
-			LocalGet(index),
-			I32Const(1),
-			I32Add,
-			LocalSet(index),
-			Br(0),
-			End,
-			End,
-			LocalGet(length),
-			LocalGet(1),
-			LocalGet(2),
-			LocalGet(3),
-			LocalGet(4),
-			LocalGet(5),
-			Call(allocator),
-			LocalSet(candidate)
-		]);
+		body = body.concat([LocalGet(readKind), I32Const(0), I32LtS, If(null)])
+			.concat(fail(ElementTypeMismatch)).concat([End]).concat(sourceElement(false));
+		for (i in [6, 7, 8])
+			body = body.concat([LocalGet(i), RefIsNull, If(null)]).concat(fail(InvalidValueArrayLayout)).concat([End]);
+		body = body.concat(fieldAt(base, WasmGcTypePlan.arrayLengthFieldIndex(), 0)).concat([LocalSet(length)])
+			.concat(WasmArraySemantics.retypeValidateLoop(index, length, loadElement, [
+				LocalGet(8),
+				RefCast({nullable: false, heap: Type(plan.closureTypeIndex)}),
+				StructGet(plan.closureTypeIndex, 0),
+				I32Const(1),
+				I32ShrU,
+				CallIndirect(acceptSignature)
+			], fail(ElementTypeMismatch)))
+			.concat([
+				LocalGet(length),
+				LocalGet(1),
+				LocalGet(2),
+				LocalGet(3),
+				LocalGet(4),
+				LocalGet(5),
+				Call(allocator),
+				LocalSet(candidate)
+			]);
 		for (pair in [
 			{field: WasmGcTypePlan.VALUE_ARRAY_READ_BRIDGE_FIELD, arg: 6},
 			{field: WasmGcTypePlan.VALUE_ARRAY_WRITE_BRIDGE_FIELD, arg: 7},
@@ -286,63 +267,46 @@ class WasmGcValueArrays {
 				LocalGet(pair.arg),
 				StructSet(w, pair.field)
 			]);
-		body = body.concat([
+		body = body.concat(WasmArraySemantics.retypeCopyLoop(index, length, candidate, loadElement, [
+			LocalGet(7),
+			RefCast({nullable: false, heap: Type(plan.closureTypeIndex)}),
+			StructGet(plan.closureTypeIndex, 0),
+			I32Const(1),
+			I32ShrU,
+			CallIndirect(writeSignature)
+		])).concat([
+			I32Const(1),
+			ArrayNewDefault(marker),
+			LocalSet(forward),
+			LocalGet(forward),
+			RefCast({nullable: false, heap: Type(marker)}),
 			I32Const(0),
-			LocalSet(index),
-			Block(null),
-			Loop(null),
-			LocalGet(index),
-			LocalGet(length),
-			I32Eq,
-			BrIf(1)
-		])
-			.concat(sourceElement(true)).concat([
-				LocalGet(candidate),
-				LocalGet(index),
-				LocalGet(item),
-				I32Const(0),
-				LocalGet(7),
-				RefCast({nullable: false, heap: Type(plan.closureTypeIndex)}),
-				StructGet(plan.closureTypeIndex, 0),
-				I32Const(1),
-				I32ShrU,
-				CallIndirect(writeSignature),
-				LocalGet(index),
-				I32Const(1),
-				I32Add,
-				LocalSet(index),
-				Br(0),
-				End,
-				End,
-				I32Const(1),
-				ArrayNewDefault(marker),
-				LocalSet(forward),
-				LocalGet(forward),
-				RefCast({nullable: false, heap: Type(marker)}),
-				I32Const(0),
-				LocalGet(candidate),
-				RefCast({nullable: false, heap: Type(w)}),
-				ArraySet(marker),
-				LocalGet(candidate),
-				RefCast({nullable: false, heap: Type(w)}),
-				LocalGet(0),
-				StructSet(w, WasmGcTypePlan.VALUE_ARRAY_FORWARD_HEADER_FIELD),
-				LocalGet(0),
-				LocalGet(forward),
-				RefCast({nullable: false, heap: Type(marker)}),
-				StructSet(base, WasmGcTypePlan.arrayDataFieldIndex()),
-				LocalGet(0),
-				LocalGet(1),
-				StructSet(base, WasmGcTypePlan.arrayElementTypeFieldIndex()),
-				LocalGet(0),
-				Return
-			]);
+			LocalGet(candidate),
+			RefCast({nullable: false, heap: Type(w)}),
+			ArraySet(marker),
+			LocalGet(candidate),
+			RefCast({nullable: false, heap: Type(w)}),
+			LocalGet(0),
+			StructSet(w, WasmGcTypePlan.VALUE_ARRAY_FORWARD_HEADER_FIELD),
+			LocalGet(0),
+			LocalGet(forward),
+			RefCast({nullable: false, heap: Type(marker)}),
+			StructSet(base, WasmGcTypePlan.arrayDataFieldIndex()),
+			LocalGet(0),
+			LocalGet(1),
+			StructSet(base, WasmGcTypePlan.arrayElementTypeFieldIndex()),
+			LocalGet(0),
+			Return
+		]);
 		return new WasmFunction(native.name, plan.wasmFunctionType(native.arguments, native.result), [
-			{type: I32}, {type: I32}, {type: plan.valueType(Array(Dyn))}, {type: Ref({
-				nullable: true,
-				heap: Type(marker)
-			})},
-			{type: plan.valueType(Dyn)}, {type: plan.valueType(Array(Dyn))}, {type: I32}, {type: I32}
+			{type: I32},
+			{type: I32},
+			{type: plan.valueType(Array(Dyn))},
+			{type: Ref({nullable: true, heap: Type(marker)})},
+			{type: plan.valueType(Dyn)},
+			{type: plan.valueType(Array(Dyn))},
+			{type: I32},
+			{type: I32}
 		], body);
 	}
 
@@ -351,34 +315,26 @@ class WasmGcValueArrays {
 			writeSignature:Int):WasmFunction {
 		var w = plan.valueArrayWrapperTypeIndex, closure = 3;
 		var body = field(w, WasmGcTypePlan.VALUE_ARRAY_WRITE_BRIDGE_FIELD).concat([
-			LocalSet(closure),
-			LocalGet(closure),
+			LocalTee(closure),
 			RefIsNull,
 			If(null)
-		])
-			.concat(fail(InvalidValueArrayLayout)).concat([
-				End,
-				LocalGet(0),
-				LocalGet(1),
-				LocalGet(2),
-				I32Const(inserting ? 1 : 0),
-				LocalGet(closure),
-				RefCast({nullable: false, heap: Type(plan.closureTypeIndex)}),
-				StructGet(plan.closureTypeIndex, 0),
-				I32Const(1),
-				I32ShrU,
-				CallIndirect(writeSignature),
-				Return
-			]);
+		]).concat(fail(InvalidValueArrayLayout)).concat([
+			End,
+			LocalGet(0),
+			LocalGet(1),
+			LocalGet(2),
+			I32Const(inserting ? 1 : 0),
+			LocalGet(closure),
+			RefCast({nullable: false, heap: Type(plan.closureTypeIndex)}),
+			StructGet(plan.closureTypeIndex, 0),
+			I32Const(1),
+			I32ShrU,
+			CallIndirect(writeSignature),
+			Return
+		]);
 		return new WasmFunction(inserting ? "$value-array:runtime:insert-value" : "$value-array:runtime:store-value",
-			plan.wasmFunctionType([
-				Array(Dyn),
-				I32,
-				Dyn
-			], Void), [{type: Ref({
-				nullable: true,
-				heap: Type(plan.closureTypeIndex)
-			})}], body);
+			plan.wasmFunctionType([Array(Dyn), I32, Dyn], Void),
+			[{type: Ref({nullable: true, heap: Type(plan.closureTypeIndex)})}], body);
 	}
 
 	/** Allocate the same lane layout and retain the shared dynamic bridge closures. */
@@ -399,8 +355,8 @@ class WasmGcValueArrays {
 			WasmGcTypePlan.VALUE_ARRAY_WRITE_BRIDGE_FIELD,
 			WasmGcTypePlan.VALUE_ARRAY_ACCEPTS_BRIDGE_FIELD
 		])
-			body = body.concat([LocalGet(result), RefCast({nullable: false, heap: Type(w)})]).concat(field(w,
-				index)).concat([StructSet(w, index)]);
+			body = body.concat([LocalGet(result), RefCast({nullable: false, heap: Type(w)})])
+				.concat(field(w, index)).concat([StructSet(w, index)]);
 		body = body.concat([LocalGet(result), Return]);
 		return new WasmFunction(name, plan.wasmFunctionType([Array(Dyn), I32], Array(Dyn)),
 			[{type: plan.valueType(Array(Dyn))}], body);
@@ -424,33 +380,27 @@ class WasmGcValueArrays {
 			oldData = 10,
 			newData = 11,
 			oldRef = 12,
-			newRef = 13;
-		var arrayType:WasmValueType = Ref({nullable: true, heap: Array});
+			newRef = 13,
+			wordBits = wordBitsI64(w),
+			tooLarge = fail(ValueArrayTooLarge),
+			arrayType:WasmValueType = Ref({nullable: true, heap: Array});
 		var locals:Array<WasmLocal> = [
-			{type: I32},
-			{type: I32},
-			{type: I32},
-			{type: I32},
-			{type: I32},
-			{type: I32},
-			{type: I64},
-			{type: arrayType},
-			{type: arrayType},
-			{type: arrayType},
-			{type: arrayType}
+			{type: I32}, {type: I32}, {type: I32}, {type: I32}, {type: I32}, {type: I32},
+			{type: I64}, {type: arrayType}, {type: arrayType}, {type: arrayType}, {type: arrayType}
 		];
-		var body:Array<WasmInstruction> = field(w, WasmGcTypePlan.VALUE_ARRAY_CAPACITY_FIELD)
-			.concat([
-				LocalSet(oldCap),
-				LocalGet(1),
-				LocalSet(newCap),
-				LocalGet(oldCap),
-				LocalGet(newCap),
-				I32Eq,
-				If(null),
-				LocalGet(2)
-			])
-			.concat(field(w, WasmGcTypePlan.VALUE_ARRAY_REFERENCE_FIELD)).concat([RefIsNull, I32And])
+		var body:Array<WasmInstruction> = field(w, WasmGcTypePlan.VALUE_ARRAY_CAPACITY_FIELD).concat([
+			LocalSet(oldCap),
+			LocalGet(1),
+			LocalSet(newCap),
+			LocalGet(oldCap),
+			LocalGet(newCap),
+			I32Eq,
+			If(null),
+			LocalGet(2)
+		]).concat(field(w, WasmGcTypePlan.VALUE_ARRAY_REFERENCE_FIELD)).concat([
+			RefIsNull,
+			I32And
+		])
 			.concat(field(w, WasmGcTypePlan.VALUE_ARRAY_REFERENCE_STRIDE_FIELD)).concat([I32Eqz, I32Eqz,
 			I32And]) // Reference-only wrappers already use their inherited data lane.
 			.concat(field(w, WasmGcTypePlan.VALUE_ARRAY_SCALAR_STRIDE_FIELD))
@@ -463,9 +413,9 @@ class WasmGcValueArrays {
 				LocalGet(newCap),
 				I64ExtendI32U
 			]).concat(field(w, WasmGcTypePlan.VALUE_ARRAY_REFERENCE_STRIDE_FIELD))
-			.concat([I64ExtendI32U, I64Mul, LocalTee(total), I64Const(0x7fffffff), I64LeS, I32Eqz, If(null)])
-			.concat(fail(ValueArrayTooLarge)).concat([
-				End,
+			.concat([I64ExtendI32U, I64Mul, LocalSet(total)])
+			.concat(WasmArraySemantics.checkMaxI64(total, MAX_GC_ELEMENTS, tooLarge))
+			.concat([
 				LocalGet(0),
 				RefCast({nullable: false, heap: Type(w)}),
 				LocalGet(total),
@@ -478,28 +428,16 @@ class WasmGcValueArrays {
 			]);
 		// Compute rounded payload words and validate both new lane sizes before allocating.
 		for (pair in [{cap: oldCap, out: oldPayload}, {cap: newCap, out: newPayload}]) {
-			body = body.concat([LocalGet(pair.cap), I64ExtendI32U]).concat(field(w,
-				WasmGcTypePlan.VALUE_ARRAY_SCALAR_STRIDE_FIELD))
-				.concat([I64ExtendI32U, I64Mul]).concat(field(w, WasmGcTypePlan.VALUE_ARRAY_WORD_BITS_FIELD))
-				.concat([I64ExtendI32U, I64Const(1), I64Sub, I64Add]).concat(field(w,
-				WasmGcTypePlan.VALUE_ARRAY_WORD_BITS_FIELD))
-				.concat([I64ExtendI32U, I64DivS, LocalTee(total), I64Const(0x7fffffff), I64LeS, I32Eqz, If(null)])
-				.concat(fail(ValueArrayTooLarge)).concat([End, LocalGet(total), I32WrapI64, LocalSet(pair.out)]);
+			body = body.concat(WasmArraySemantics.ceilWordsI64([LocalGet(pair.cap), I64ExtendI32U]
+				.concat(field(w, WasmGcTypePlan.VALUE_ARRAY_SCALAR_STRIDE_FIELD))
+				.concat([I64ExtendI32U, I64Mul]), wordBits))
+				.concat([LocalSet(total)])
+				.concat(WasmArraySemantics.checkMaxI64(total, MAX_GC_ELEMENTS, tooLarge))
+				.concat([LocalGet(total), I32WrapI64, LocalSet(pair.out)]);
 		}
-		body = body.concat(field(w, WasmGcTypePlan.VALUE_ARRAY_VALIDITY_FIELD)).concat([
-			If(null),
-			LocalGet(newCap),
-			I64ExtendI32U
-		])
-			.concat(field(w, WasmGcTypePlan.VALUE_ARRAY_WORD_BITS_FIELD)).concat([
-				I64ExtendI32U,
-				I64Const(1),
-				I64Sub,
-				I64Add
-			])
-			.concat(field(w, WasmGcTypePlan.VALUE_ARRAY_WORD_BITS_FIELD)).concat([
-				I64ExtendI32U,
-				I64DivS,
+		body = body.concat(field(w, WasmGcTypePlan.VALUE_ARRAY_VALIDITY_FIELD)).concat([If(null)])
+			.concat(WasmArraySemantics.ceilWordsI64([LocalGet(newCap), I64ExtendI32U], wordBits))
+			.concat([
 				LocalGet(newPayload),
 				I64ExtendI32U,
 				I64Add,
@@ -508,20 +446,15 @@ class WasmGcValueArrays {
 				LocalGet(newPayload),
 				I64ExtendI32U,
 				LocalSet(total),
-				End,
-				LocalGet(total),
-				I64Const(0x7fffffff),
-				I64LeS,
-				I32Eqz,
-				If(null)
-			]).concat(fail(ValueArrayTooLarge)).concat([
-				End,
-				LocalGet(newCap),
-				I64ExtendI32U
-			]).concat(field(w, WasmGcTypePlan.VALUE_ARRAY_REFERENCE_STRIDE_FIELD))
-			.concat([I64ExtendI32U, I64Mul, LocalTee(total), I64Const(0x7fffffff), I64LeS, I32Eqz, If(null)])
-			.concat(fail(ValueArrayTooLarge)).concat([End, LocalGet(total), I32WrapI64, LocalSet(refCount)]);
-		body = body.concat(field(w, WasmGcTypePlan.arrayDataFieldIndex())).concat([LocalSet(oldData)])
+				End
+			])
+			.concat(WasmArraySemantics.checkMaxI64(total, MAX_GC_ELEMENTS, tooLarge))
+			.concat([LocalGet(newCap), I64ExtendI32U])
+			.concat(field(w, WasmGcTypePlan.VALUE_ARRAY_REFERENCE_STRIDE_FIELD))
+			.concat([I64ExtendI32U, I64Mul, LocalSet(total)])
+			.concat(WasmArraySemantics.checkMaxI64(total, MAX_GC_ELEMENTS, tooLarge))
+			.concat([LocalGet(total), I32WrapI64, LocalSet(refCount)])
+			.concat(field(w, WasmGcTypePlan.arrayDataFieldIndex())).concat([LocalSet(oldData)])
 			.concat(field(w, WasmGcTypePlan.VALUE_ARRAY_REFERENCE_FIELD)).concat([LocalSet(oldRef)]);
 		// Reference-only arrays use the inherited data lane. Mixed arrays keep the reference lane lazy.
 		body = body.concat(field(w, WasmGcTypePlan.VALUE_ARRAY_SCALAR_STRIDE_FIELD)).concat([I32Eqz])
@@ -541,39 +474,27 @@ class WasmGcValueArrays {
 				RefCast({nullable: false, heap: Type(refs)}),
 				I32Const(0),
 				LocalGet(oldCap)
-			])
-			.concat(field(w, WasmGcTypePlan.VALUE_ARRAY_REFERENCE_STRIDE_FIELD)).concat([
+			]).concat(field(w, WasmGcTypePlan.VALUE_ARRAY_REFERENCE_STRIDE_FIELD)).concat([
 				I32Mul,
 				ArrayCopy(refs, refs),
 				Else
 			]);
 		// Scalar arrays: allocate payload plus bitmap and relocate the bitmap to its new offset.
-		body = body.concat(field(w, WasmGcTypePlan.VALUE_ARRAY_VALIDITY_FIELD)).concat([
-			If(I32),
-			LocalGet(newCap),
-			I64ExtendI32U
-		])
-			.concat(field(w, WasmGcTypePlan.VALUE_ARRAY_WORD_BITS_FIELD)).concat([
-				I64ExtendI32U,
-				I64Const(1),
-				I64Sub,
-				I64Add
-			])
-			.concat(field(w, WasmGcTypePlan.VALUE_ARRAY_WORD_BITS_FIELD)).concat([
-				I64ExtendI32U,
-				I64DivS,
+		body = body.concat(field(w, WasmGcTypePlan.VALUE_ARRAY_VALIDITY_FIELD)).concat([If(I32)])
+			.concat(WasmArraySemantics.ceilWordsI64([LocalGet(newCap), I64ExtendI32U], wordBits))
+			.concat([
 				I32WrapI64,
 				Else,
 				I32Const(0),
 				End,
-				LocalSet(bitmap),
 				LocalGet(newPayload),
-				LocalGet(bitmap),
 				I32Add,
 				LocalSet(bitmap)
-			])
-			.concat(field(w, WasmGcTypePlan.VALUE_ARRAY_WORD_BITS_FIELD)).concat([I32Const(32), I32Eq,
-			If(null)]);
+			]).concat(field(w, WasmGcTypePlan.VALUE_ARRAY_WORD_BITS_FIELD)).concat([
+				I32Const(32),
+				I32Eq,
+				If(null)
+			]);
 		for (lane in [l32, l64]) {
 			body = body.concat([
 				LocalGet(bitmap),
@@ -587,31 +508,22 @@ class WasmGcValueArrays {
 				I32Const(0),
 				LocalGet(oldPayload),
 				ArrayCopy(lane, lane)
-			])
-				.concat(field(w, WasmGcTypePlan.VALUE_ARRAY_VALIDITY_FIELD)).concat([
-					If(null),
-					LocalGet(newData),
-					RefCast({nullable: false, heap: Type(lane)}),
-					LocalGet(newPayload),
-					LocalGet(oldData),
-					RefCast({nullable: false, heap: Type(lane)}),
-					LocalGet(oldPayload),
-					LocalGet(oldCap),
-					I64ExtendI32U
-				])
-				.concat(field(w, WasmGcTypePlan.VALUE_ARRAY_WORD_BITS_FIELD)).concat([
-					I64ExtendI32U,
-					I64Const(1),
-					I64Sub,
-					I64Add
-				])
-				.concat(field(w, WasmGcTypePlan.VALUE_ARRAY_WORD_BITS_FIELD)).concat([
-					I64ExtendI32U,
-					I64DivS,
-					I32WrapI64,
-					ArrayCopy(lane, lane),
-					End
-				]);
+			]).concat(field(w, WasmGcTypePlan.VALUE_ARRAY_VALIDITY_FIELD)).concat([
+				If(null),
+				LocalGet(newData),
+				RefCast({nullable: false, heap: Type(lane)}),
+				LocalGet(newPayload),
+				LocalGet(oldData),
+				RefCast({nullable: false, heap: Type(lane)}),
+				LocalGet(oldPayload)
+			]).concat(WasmArraySemantics.ceilWordsI64([
+				LocalGet(oldCap),
+				I64ExtendI32U
+			], wordBits)).concat([
+				I32WrapI64,
+				ArrayCopy(lane, lane),
+				End
+			]);
 			if (lane == l32) body.push(Else);
 		}
 		body = body.concat([
@@ -636,9 +548,12 @@ class WasmGcValueArrays {
 			RefCast({nullable: false, heap: Type(refs)}),
 			I32Const(0),
 			LocalGet(oldCap)
-		]).concat(field(w, WasmGcTypePlan.VALUE_ARRAY_REFERENCE_STRIDE_FIELD))
-			.concat([I32Mul, ArrayCopy(refs, refs), End, End, End]);
-		body = body.concat([
+		]).concat(field(w, WasmGcTypePlan.VALUE_ARRAY_REFERENCE_STRIDE_FIELD)).concat([
+			I32Mul,
+			ArrayCopy(refs, refs),
+			End,
+			End,
+			End,
 			LocalGet(0),
 			RefCast({nullable: false, heap: Type(w)}),
 			LocalGet(newData),
@@ -659,12 +574,14 @@ class WasmGcValueArrays {
 
 	/** Index of the element's bitmap word, following the capacity-sized payload. */
 	public static function bitmapWordIndex(wrapper:Int):Array<WasmInstruction> {
-		var bits = field(wrapper, WasmGcTypePlan.VALUE_ARRAY_WORD_BITS_FIELD);
-		return field(wrapper, WasmGcTypePlan.VALUE_ARRAY_CAPACITY_FIELD).concat([I64ExtendI32U])
-			.concat(field(wrapper, WasmGcTypePlan.VALUE_ARRAY_SCALAR_STRIDE_FIELD)).concat([I64ExtendI32U, I64Mul])
-			.concat(bits).concat([I64ExtendI32U, I64Const(1), I64Sub, I64Add])
-			.concat(bits).concat([I64ExtendI32U, I64DivS, LocalGet(1), I64ExtendI32U])
-			.concat(bits).concat([I64ExtendI32U, I64DivS, I64Add, I32WrapI64]);
+		var wordBits = wordBitsI64(wrapper);
+		return WasmArraySemantics.ceilWordsI64(field(wrapper,
+			WasmGcTypePlan.VALUE_ARRAY_CAPACITY_FIELD).concat([I64ExtendI32U])
+			.concat(field(wrapper, WasmGcTypePlan.VALUE_ARRAY_SCALAR_STRIDE_FIELD))
+			.concat([I64ExtendI32U, I64Mul]), wordBits)
+			.concat([LocalGet(1), I64ExtendI32U])
+			.concat(wordBits)
+			.concat([I64DivS, I64Add, I32WrapI64]);
 	}
 
 	public static function bitmapBit(wrapper:Int):Array<WasmInstruction>
@@ -678,28 +595,24 @@ class WasmGcValueArrays {
 		var wrapper = plan.valueArrayWrapperTypeIndex,
 			lane32 = plan.valueArrayI32LaneTypeIndex,
 			lane64 = plan.valueArrayI64LaneTypeIndex;
-		var body = field(wrapper, WasmGcTypePlan.VALUE_ARRAY_VALIDITY_FIELD).concat([If(I32)])
+		return field(wrapper, WasmGcTypePlan.VALUE_ARRAY_VALIDITY_FIELD).concat([If(I32)])
 			.concat(field(wrapper, WasmGcTypePlan.VALUE_ARRAY_WORD_BITS_FIELD)).concat([I32Const(32), I32Eq, If(I64)])
-			.concat(field(wrapper, WasmGcTypePlan.arrayDataFieldIndex())).concat([RefCast({
-				nullable: false,
-				heap: Type(lane32)
-			})])
+			.concat(field(wrapper, WasmGcTypePlan.arrayDataFieldIndex()))
+			.concat([RefCast({nullable: false, heap: Type(lane32)})])
 			.concat(bitmapWordIndex(wrapper)).concat([ArrayGet(lane32), I64ExtendI32U, Else])
-			.concat(field(wrapper, WasmGcTypePlan.arrayDataFieldIndex())).concat([RefCast({
-				nullable: false,
-				heap: Type(lane64)
-			})])
-			.concat(bitmapWordIndex(wrapper)).concat([ArrayGet(lane64), End]);
-		return body.concat(bitmapBit(wrapper)).concat([
-			I64ShrU,
-			I64Const(1),
-			I64And,
-			I64Eqz,
-			I32Eqz,
-			Else,
-			I32Const(1),
-			End
-		]);
+			.concat(field(wrapper, WasmGcTypePlan.arrayDataFieldIndex()))
+			.concat([RefCast({nullable: false, heap: Type(lane64)})])
+			.concat(bitmapWordIndex(wrapper)).concat([ArrayGet(lane64), End])
+			.concat(bitmapBit(wrapper)).concat([
+				I64ShrU,
+				I64Const(1),
+				I64And,
+				I64Eqz,
+				I32Eqz,
+				Else,
+				I32Const(1),
+				End
+			]);
 	}
 
 	static function validityOperation(plan:WasmGcTypePlan, native:IrNative, fail:WasmGcFailure):WasmFunction {
@@ -708,15 +621,8 @@ class WasmGcValueArrays {
 		var wrapper = plan.valueArrayWrapperTypeIndex,
 			lane32 = plan.valueArrayI32LaneTypeIndex,
 			lane64 = plan.valueArrayI64LaneTypeIndex;
-		var body:Array<WasmInstruction> = [LocalGet(0), RefIsNull, If(null)];
-		body = body.concat(fail(NullAccess)).concat([End, LocalGet(1), I32Const(0), I32LtS]);
-		body = body.concat(field(wrapper, WasmGcTypePlan.arrayLengthFieldIndex())).concat([
-			LocalGet(1),
-			I32LeS,
-			I32Or,
-			If(null)
-		]);
-		body = body.concat(fail(IndexOutOfBounds)).concat([End]);
+		var body = WasmArraySemantics.checkValueArrayHeaderAndIndex([LocalGet(0), RefIsNull], [],
+			field(wrapper, WasmGcTypePlan.arrayLengthFieldIndex()), fail(NullAccess), fail(IndexOutOfBounds));
 		if (native.symbol == "__value_array_mark") {
 			body = body.concat(field(wrapper, WasmGcTypePlan.VALUE_ARRAY_VALIDITY_FIELD)).concat([If(null)])
 				.concat(field(wrapper, WasmGcTypePlan.VALUE_ARRAY_WORD_BITS_FIELD)).concat([
@@ -725,15 +631,11 @@ class WasmGcValueArrays {
 					If(null)
 				]);
 			for (lane in [lane32, lane64]) {
-				body = body.concat(field(wrapper, WasmGcTypePlan.arrayDataFieldIndex())).concat([RefCast({
-					nullable: false,
-					heap: Type(lane)
-				})])
+				body = body.concat(field(wrapper, WasmGcTypePlan.arrayDataFieldIndex()))
+					.concat([RefCast({nullable: false, heap: Type(lane)})])
 					.concat(bitmapWordIndex(wrapper))
-					.concat(field(wrapper, WasmGcTypePlan.arrayDataFieldIndex())).concat([RefCast({
-						nullable: false,
-						heap: Type(lane)
-					})])
+					.concat(field(wrapper, WasmGcTypePlan.arrayDataFieldIndex()))
+					.concat([RefCast({nullable: false, heap: Type(lane)})])
 					.concat(bitmapWordIndex(wrapper)).concat([ArrayGet(lane)]);
 				if (lane == lane32) body.push(I64ExtendI32U);
 				body = body.concat([I64Const(1)]).concat(bitmapBit(wrapper)).concat([I64Shl, I64Or]);
@@ -744,8 +646,8 @@ class WasmGcValueArrays {
 			body = body.concat([End, End]);
 		} else if (native.symbol != "__value_array_check_index") {
 			body = body.concat(initialized(plan));
-			if (native.symbol == "__value_array_validate") body = body.concat([I32Eqz,
-				If(null)]).concat(fail(NullAccess)).concat([End]);
+			if (native.symbol == "__value_array_validate")
+				body = body.concat([I32Eqz, If(null)]).concat(fail(NullAccess)).concat([End]);
 		}
 		body.push(Return);
 		return new WasmFunction(native.name, plan.wasmFunctionType(native.arguments, native.result), [], body);
@@ -754,165 +656,93 @@ class WasmGcValueArrays {
 	public static function allocate(plan:WasmGcTypePlan, native:IrNative, fail:WasmGcFailure):WasmFunction {
 		if (native.arguments.length != WasmArraySemantics.VALUE_ARRAY_ALLOC_ARITY)
 			throw new InternalError("Invalid Wasm GC value-array allocator");
-		var layoutError = fail(InvalidValueArrayLayout),
-			sizeError = fail(ValueArrayTooLarge),
+		var sizeError = fail(ValueArrayTooLarge),
 			data = 9,
 			references = 10,
+			wordBitsArg:Array<WasmInstruction> = [LocalGet(4), I64ExtendI32U],
 			arrayReference:WasmValueType = Ref({nullable: true, heap: Array}),
 			locals:Array<WasmLocal> = [
-				{type: I32},
-				{type: I64},
-				{type: I64},
-				{type: arrayReference},
-				{type: arrayReference}
-			],
-			body:Array<WasmInstruction> = [];
-		// Reject invalid metadata before allocating any object. Length and strides are non-negative and scalar strides are byte aligned.
-		body = body.concat([
-			LocalGet(0),
-			I32Const(0),
-			I32LtS,
-			LocalGet(2),
-			I32Const(0),
-			I32LtS,
-			I32Or,
-			LocalGet(3),
-			I32Const(0),
-			I32LtS,
-			I32Or,
-			LocalGet(2),
-			I32Const(7),
-			I32And,
-			I32Or
-		].concat(WasmArraySemantics.validWordBits(4)).concat([
-			I32Eqz,
-			I32Or,
-			If(null)
-		]));
-		body = body.concat(layoutError).concat([End]);
-		// Capacity starts at four and otherwise equals the requested length.
-		body = body.concat([
-			LocalGet(0),
-			I32Const(WasmArraySemantics.VALUE_ARRAY_MIN_INITIAL_CAPACITY),
-			I32LtS,
-			If(I32),
-			I32Const(WasmArraySemantics.VALUE_ARRAY_MIN_INITIAL_CAPACITY),
-			Else,
-			LocalGet(0),
-			End,
-			LocalSet(6)
-		]);
-		// Scalar words = ceil(capacity * strideBits / wordBits) plus the optional validity bitmap.
-		body = body.concat([
-			LocalGet(6),
-			I64ExtendI32U,
-			LocalGet(2),
-			I64ExtendI32U,
-			I64Mul,
-			LocalGet(4),
-			I64ExtendI32U,
-			I64Const(1),
-			I64Sub,
-			I64Add,
-			LocalGet(4),
-			I64ExtendI32U,
-			I64DivS,
-			LocalSet(7),
-			LocalGet(5),
-			If(null),
-			LocalGet(7),
-			LocalGet(6),
-			I64ExtendI32U,
-			LocalGet(4),
-			I64ExtendI32U,
-			I64Const(1),
-			I64Sub,
-			I64Add,
-			LocalGet(4),
-			I64ExtendI32U,
-			I64DivS,
-			I64Add,
-			LocalSet(7),
-			End,
-			LocalGet(6),
-			I64ExtendI32U,
-			LocalGet(3),
-			I64ExtendI32U,
-			I64Mul,
-			LocalSet(8),
-			LocalGet(7),
-			I64Const(0x7fffffff),
-			I64LeS,
-			I32Eqz,
-			LocalGet(8),
-			I64Const(0x7fffffff),
-			I64LeS,
-			I32Eqz,
-			I32Or,
-			If(null)
-		]);
-		body = body.concat(sizeError).concat([End]);
-		// The common data field is always non-null: it holds the scalar lane, or the reference lane when that is the only lane.
-		body = body.concat([
-			LocalGet(7),
-			I64Eqz,
-			If(null),
-			LocalGet(8),
-			I64Eqz,
-			If(null),
-			LocalGet(4),
-			I32Const(32),
-			I32Eq,
-			If(null),
-			I32Const(0),
-			ArrayNewDefault(plan.valueArrayI32LaneTypeIndex),
-			LocalSet(data),
-			Else,
-			I32Const(0),
-			ArrayNewDefault(plan.valueArrayI64LaneTypeIndex),
-			LocalSet(data),
-			End,
-			Else,
-			LocalGet(8),
-			I32WrapI64,
-			ArrayNewDefault(plan.valueArrayReferenceLaneTypeIndex),
-			LocalSet(data),
-			End,
-			Else,
-			LocalGet(4),
-			I32Const(32),
-			I32Eq,
-			If(null),
-			LocalGet(7),
-			I32WrapI64,
-			ArrayNewDefault(plan.valueArrayI32LaneTypeIndex),
-			LocalSet(data),
-			Else,
-			LocalGet(7),
-			I32WrapI64,
-			ArrayNewDefault(plan.valueArrayI64LaneTypeIndex),
-			LocalSet(data),
-			End,
-			End
-		]);
-		body = body.concat([
-			LocalGet(0),
-			LocalGet(data),
-			RefCast({nullable: false, heap: Array}),
-			LocalGet(1),
-			LocalGet(references),
-			LocalGet(2),
-			LocalGet(3),
-			LocalGet(4),
-			LocalGet(5),
-			RefNull(Type(plan.closureTypeIndex)),
-			RefNull(Type(plan.closureTypeIndex)),
-			RefNull(Type(plan.closureTypeIndex)),
-			LocalGet(6),
-			RefNull(Type(plan.arrayType(plan.arrayElementTypes()[0]))),
-			StructNew(plan.valueArrayWrapperTypeIndex),
-			Return
-		]);
+				{type: I32}, {type: I64}, {type: I64}, {type: arrayReference}, {type: arrayReference}
+			];
+		// Reject invalid metadata before allocating any object. Capacity starts at four and otherwise equals length.
+		var body = WasmArraySemantics.validateValueArrayAllocMetadata(fail(InvalidValueArrayLayout))
+			.concat(WasmArraySemantics.initialValueArrayCapacity(6)) // Scalar words = ceil(capacity * strideBits / wordBits) plus the optional validity bitmap.
+			.concat(WasmArraySemantics.ceilWordsI64([LocalGet(6), I64ExtendI32U, LocalGet(2), I64ExtendI32U, I64Mul],
+			wordBitsArg))
+			.concat([LocalSet(7), LocalGet(5), If(null), LocalGet(7)])
+			.concat(WasmArraySemantics.ceilWordsI64([LocalGet(6), I64ExtendI32U], wordBitsArg))
+			.concat([
+				I64Add,
+				LocalSet(7),
+				End,
+				LocalGet(6),
+				I64ExtendI32U,
+				LocalGet(3),
+				I64ExtendI32U,
+				I64Mul,
+				LocalSet(8)
+			])
+			.concat(WasmArraySemantics.checkMaxI64(7, MAX_GC_ELEMENTS, sizeError))
+			.concat(WasmArraySemantics.checkMaxI64(8, MAX_GC_ELEMENTS,
+			sizeError)) // The common data field is always non-null: it holds the scalar lane, or the reference lane when sole.
+			.concat([
+				LocalGet(7),
+				I64Eqz,
+				If(null),
+				LocalGet(8),
+				I64Eqz,
+				If(null),
+				LocalGet(4),
+				I32Const(32),
+				I32Eq,
+				If(null),
+				I32Const(0),
+				ArrayNewDefault(plan.valueArrayI32LaneTypeIndex),
+				LocalSet(data),
+				Else,
+				I32Const(0),
+				ArrayNewDefault(plan.valueArrayI64LaneTypeIndex),
+				LocalSet(data),
+				End,
+				Else,
+				LocalGet(8),
+				I32WrapI64,
+				ArrayNewDefault(plan.valueArrayReferenceLaneTypeIndex),
+				LocalSet(data),
+				End,
+				Else,
+				LocalGet(4),
+				I32Const(32),
+				I32Eq,
+				If(null),
+				LocalGet(7),
+				I32WrapI64,
+				ArrayNewDefault(plan.valueArrayI32LaneTypeIndex),
+				LocalSet(data),
+				Else,
+				LocalGet(7),
+				I32WrapI64,
+				ArrayNewDefault(plan.valueArrayI64LaneTypeIndex),
+				LocalSet(data),
+				End,
+				End,
+				LocalGet(0),
+				LocalGet(data),
+				RefCast({nullable: false, heap: Array}),
+				LocalGet(1),
+				LocalGet(references),
+				LocalGet(2),
+				LocalGet(3),
+				LocalGet(4),
+				LocalGet(5),
+				RefNull(Type(plan.closureTypeIndex)),
+				RefNull(Type(plan.closureTypeIndex)),
+				RefNull(Type(plan.closureTypeIndex)),
+				LocalGet(6),
+				RefNull(Type(plan.arrayType(plan.arrayElementTypes()[0]))),
+				StructNew(plan.valueArrayWrapperTypeIndex),
+				Return
+			]);
 		return new WasmFunction(native.name, plan.wasmFunctionType(native.arguments, native.result), locals, body);
 	}
 
@@ -929,8 +759,7 @@ class WasmGcValueArrays {
 			RefIsNull,
 			I32Or,
 			If(null)
-		];
-		body = body.concat(fail(InvalidValueArrayLayout)).concat([End]);
+		].concat(fail(InvalidValueArrayLayout)).concat([End]);
 		for (field in 0...3) body = body.concat([
 			LocalGet(0),
 			RefCast({nullable: false, heap: Type(plan.valueArrayWrapperTypeIndex)}),
@@ -941,7 +770,6 @@ class WasmGcValueArrays {
 		return new WasmFunction(native.name, plan.wasmFunctionType(native.arguments, native.result), [], body);
 	}
 
-
 	static function referenceSlot(plan:WasmGcTypePlan, native:IrNative, fail:WasmGcFailure, write:Bool,
 			clear:Bool):WasmFunction {
 		if (native.arguments.length != (write && !clear ? 4 : 3))
@@ -949,78 +777,35 @@ class WasmGcValueArrays {
 		var wrapper = plan.valueArrayWrapperTypeIndex,
 			lane = plan.valueArrayReferenceLaneTypeIndex,
 			laneLocal = native.arguments.length,
-			laneType:WasmValueType = Ref({nullable: true, heap: Type(lane)}),
-			body:Array<WasmInstruction> = [LocalGet(0), RefIsNull, If(null)];
-		body = body.concat(fail(NullAccess)).concat([End]);
+			laneType:WasmValueType = Ref({nullable: true, heap: Type(lane)});
 		// Check the logical element and field bounds before indexing either backing array.
-		body = body.concat([
-			LocalGet(1),
-			I32Const(0),
-			I32LtS,
-			LocalGet(0),
-			RefCast({nullable: false, heap: Type(wrapper)}),
-			StructGet(wrapper, WasmGcTypePlan.arrayLengthFieldIndex()),
-			LocalGet(1),
-			I32LeS,
-			I32Or,
+		var body = WasmArraySemantics.checkValueArrayHeaderAndIndex([LocalGet(0), RefIsNull], [
 			LocalGet(2),
 			I32Const(0),
-			I32LtS,
-			I32Or,
-			LocalGet(0),
-			RefCast({nullable: false, heap: Type(wrapper)}),
-			StructGet(wrapper, WasmGcTypePlan.VALUE_ARRAY_REFERENCE_STRIDE_FIELD),
+			I32LtS
+		].concat(field(wrapper, WasmGcTypePlan.VALUE_ARRAY_REFERENCE_STRIDE_FIELD)).concat([
 			LocalGet(2),
 			I32LeS,
-			I32Or,
-			If(null)
-		]);
-		body = body.concat(fail(IndexOutOfBounds)).concat([End]);
-		if (!write) body = body.concat(initialized(plan)).concat([I32Eqz,
-			If(null)]).concat(fail(NullAccess)).concat([End]);
+			I32Or
+		]), field(wrapper, WasmGcTypePlan.arrayLengthFieldIndex()), fail(NullAccess), fail(IndexOutOfBounds));
+		if (!write)
+			body = body.concat(initialized(plan)).concat([I32Eqz, If(null)]).concat(fail(NullAccess)).concat([End]);
 		// With no scalar payload or validity bitmap, the inherited data field holds the sole reference lane.
-		body = body.concat([
-			LocalGet(0),
-			RefCast({nullable: false, heap: Type(wrapper)}),
-			StructGet(wrapper, WasmGcTypePlan.VALUE_ARRAY_SCALAR_STRIDE_FIELD),
-			I32Eqz,
-			LocalGet(0),
-			RefCast({nullable: false, heap: Type(wrapper)}),
-			StructGet(wrapper, WasmGcTypePlan.VALUE_ARRAY_VALIDITY_FIELD),
-			I32Eqz,
-			I32And,
-			If(null),
-			LocalGet(0),
-			RefCast({nullable: false, heap: Type(wrapper)}),
-			StructGet(wrapper, WasmGcTypePlan.arrayDataFieldIndex()),
-			RefCast({nullable: false, heap: Type(lane)}),
-			LocalSet(laneLocal),
-			Else,
-			LocalGet(0),
-			RefCast({nullable: false, heap: Type(wrapper)}),
-			StructGet(wrapper, WasmGcTypePlan.VALUE_ARRAY_REFERENCE_FIELD),
-			RefCast({nullable: true, heap: Type(lane)}),
-			LocalSet(laneLocal),
-			End
-		]);
+		body = body.concat(field(wrapper, WasmGcTypePlan.VALUE_ARRAY_SCALAR_STRIDE_FIELD)).concat([I32Eqz])
+			.concat(field(wrapper, WasmGcTypePlan.VALUE_ARRAY_VALIDITY_FIELD)).concat([I32Eqz, I32And, If(null)])
+			.concat(field(wrapper, WasmGcTypePlan.arrayDataFieldIndex()))
+			.concat([RefCast({nullable: false, heap: Type(lane)}), LocalSet(laneLocal), Else])
+			.concat(field(wrapper, WasmGcTypePlan.VALUE_ARRAY_REFERENCE_FIELD))
+			.concat([RefCast({nullable: true, heap: Type(lane)}), LocalSet(laneLocal), End]);
 		// A mixed array starts without a reference lane. Null reads and clears need no allocation; the first
 		// non-null reference allocates one backing array for the whole collection.
 		body = body.concat([LocalGet(laneLocal), RefIsNull, If(null)]);
 		if (!write) body = body.concat([RefNull(Any), Return]);
 		else if (clear) body.push(Return);
-		else {
-			body = body.concat([
-				LocalGet(3),
-				RefIsNull,
-				If(null),
-				Return,
-				End,
-				LocalGet(0),
-				RefCast({nullable: false, heap: Type(wrapper)}),
-				StructGet(wrapper, WasmGcTypePlan.VALUE_ARRAY_CAPACITY_FIELD),
-				LocalGet(0),
-				RefCast({nullable: false, heap: Type(wrapper)}),
-				StructGet(wrapper, WasmGcTypePlan.VALUE_ARRAY_REFERENCE_STRIDE_FIELD),
+		else body = body.concat([LocalGet(3), RefIsNull, If(null), Return, End])
+			.concat(field(wrapper, WasmGcTypePlan.VALUE_ARRAY_CAPACITY_FIELD))
+			.concat(field(wrapper, WasmGcTypePlan.VALUE_ARRAY_REFERENCE_STRIDE_FIELD))
+			.concat([
 				I32Mul,
 				ArrayNewDefault(lane),
 				LocalSet(laneLocal),
@@ -1029,15 +814,12 @@ class WasmGcValueArrays {
 				LocalGet(laneLocal),
 				StructSet(wrapper, WasmGcTypePlan.VALUE_ARRAY_REFERENCE_FIELD)
 			]);
-		}
 		body = body.concat([
 			End,
 			LocalGet(laneLocal),
 			RefCast({nullable: false, heap: Type(lane)}),
-			LocalGet(1),
-			LocalGet(0),
-			RefCast({nullable: false, heap: Type(wrapper)}),
-			StructGet(wrapper, WasmGcTypePlan.VALUE_ARRAY_REFERENCE_STRIDE_FIELD),
+			LocalGet(1)
+		]).concat(field(wrapper, WasmGcTypePlan.VALUE_ARRAY_REFERENCE_STRIDE_FIELD)).concat([
 			I32Mul,
 			LocalGet(2),
 			I32Add
@@ -1047,7 +829,7 @@ class WasmGcValueArrays {
 			body.push(ArraySet(lane));
 		} else body.push(ArrayGet(lane));
 		body.push(Return);
-		return new WasmFunction(native.name, plan.wasmFunctionType(native.arguments, native.result), [{type: laneType}],
-			body);
+		return new WasmFunction(native.name, plan.wasmFunctionType(native.arguments, native.result),
+			[{type: laneType}], body);
 	}
 }

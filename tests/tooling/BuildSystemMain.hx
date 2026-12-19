@@ -191,7 +191,7 @@ class BuildSystemMain {
 		var manifest = '{"version":1,"package":{"name":"aggregate"},"entry":"Main","sourceRoots":["src"],'
 			+ '"native":{"cmake":{"source":"native","target":"aggregate_native","libraries":["alpha","beta"]}}}';
 		writePackage(root, manifest, ["src/Main.hx", "native/CMakeLists.txt"]);
-		var project = ProjectDiscovery.discover(Path.join([root, "haxeon.json"]));
+		var project = ProjectDiscovery.discover(Path.join([root, "haxeon.toml"]));
 		for (triple in ["linux-x86_64-gnu", "macos-arm64", "windows-x86_64-msvc"])
 			for (shared in [false, true]) {
 				var target = Target.parse(triple),
@@ -1074,7 +1074,7 @@ class BuildSystemMain {
 	static function testLiveEntryPoints():Void {
 		var root = temporaryDirectory("live-entry-points");
 		writePackage(root, '{"version":1,"package":{"name":"entry"},"entry":"app.Main","sourceRoots":["src"]}', []);
-		var project = ProjectDiscovery.discover(Path.join([root, "haxeon.json"])),
+		var project = ProjectDiscovery.discover(Path.join([root, "haxeon.toml"])),
 			main = Path.join([root, "src", "app", "Main.hx"]);
 		function missing(source:Null<String>):String {
 			if (source != null) {
@@ -1119,14 +1119,14 @@ class BuildSystemMain {
 				"src/folder.hx/C.hx"
 			]);
 		ensureDirectory(Path.join([root, "src", "empty"]));
-		var project = ProjectDiscovery.discover(Path.join([root, "haxeon.json"])),
+		var project = ProjectDiscovery.discover(Path.join([root, "haxeon.toml"])),
 			files = WatchRun.snapshot(project),
 			names = [
 				for (path in files.keys())
 					path.split("\\").join("/").substr(root.split("\\").join("/").length + 1)
 			];
 		names.sort(Reflect.compare);
-		expect(names.join(",") == "haxeon.json,src/Main.hx,src/deep/er/B.hx,src/folder.hx/C.hx",
+		expect(names.join(",") == "haxeon.toml,src/Main.hx,src/deep/er/B.hx,src/folder.hx/C.hx",
 			"the snapshot holds the manifest and the Haxe files, not directories or other files: " + names.join(","));
 		for (path => stamp in files) {
 			var stat = FileSystem.stat(path);
@@ -1154,7 +1154,7 @@ class BuildSystemMain {
 		var root = temporaryDirectory("watch-during-build");
 		writePackage(root, '{"version":1,"package":{"name":"watched"},"entry":"Main","sourceRoots":["src"]}',
 			["src/Main.hx"]);
-		var project = ProjectDiscovery.discover(Path.join([root, "haxeon.json"])),
+		var project = ProjectDiscovery.discover(Path.join([root, "haxeon.toml"])),
 			source = Path.join([
 				root,
 				"src",
@@ -1267,28 +1267,28 @@ class BuildSystemMain {
 	}
 
 	static function testWatchChangeClassification():Void {
-		var before = ["src/A.hx" => "1:10", "src/B.hx" => "1:20", "haxeon.json" => "1:30"];
-		var edited = ["src/A.hx" => "2:11", "src/B.hx" => "1:20", "haxeon.json" => "1:30"];
+		var before = ["src/A.hx" => "1:10", "src/B.hx" => "1:20", "haxeon.toml" => "1:30"];
+		var edited = ["src/A.hx" => "2:11", "src/B.hx" => "1:20", "haxeon.toml" => "1:30"];
 		var change = WatchRun.classify(before, edited);
 		expect(change.compilerOnly && !change.structural, "editing a Haxe file's contents keeps the resolved project");
 		var added = [
 			"src/A.hx" => "1:10",
 			"src/B.hx" => "1:20",
 			"src/C.hx" => "2:5",
-			"haxeon.json" => "1:30"
+			"haxeon.toml" => "1:30"
 		];
 		change = WatchRun.classify(before, added);
 		expect(change.compilerOnly && change.structural, "a new Haxe file changes the project's sources");
-		var removed = ["src/A.hx" => "1:10", "haxeon.json" => "1:30"];
+		var removed = ["src/A.hx" => "1:10", "haxeon.toml" => "1:30"];
 		change = WatchRun.classify(before, removed);
 		expect(change.compilerOnly && change.structural, "a deleted Haxe file changes the project's sources");
-		var manifest = ["src/A.hx" => "1:10", "src/B.hx" => "1:20", "haxeon.json" => "2:31"];
+		var manifest = ["src/A.hx" => "1:10", "src/B.hx" => "1:20", "haxeon.toml" => "2:31"];
 		change = WatchRun.classify(before, manifest);
 		expect(!change.compilerOnly && change.structural, "a manifest edit forces a new resolution");
 		var native = [
 			"src/A.hx" => "1:10",
 			"src/B.hx" => "1:20",
-			"haxeon.json" => "1:30",
+			"haxeon.toml" => "1:30",
 			"native/x.c" => "1:1"
 		];
 		change = WatchRun.classify(before, native);
@@ -1850,7 +1850,7 @@ class BuildSystemMain {
 		writePackage(lost,
 			'{"version":1,"package":{"name":"lost"},"sourceRoots":["src"],"native":{"sources":["native/lost.c"]}}',
 			["src/Lost.hx", "native/lost.c"]);
-		var project = ProjectDiscovery.discover(Path.join([app, "haxeon.json"])),
+		var project = ProjectDiscovery.discover(Path.join([app, "haxeon.toml"])),
 			environment = new BuildEnvironment(project.root, Path.join([project.root, "build"])),
 			layout = new TargetLayout(environment),
 			context = new LoweringContext(environment, {
@@ -1951,7 +1951,7 @@ class BuildSystemMain {
 			'{"version":1,"package":{"name":"app"},"entry":"Main","sourceRoots":["src"],"dependencies":{"lib":{"path":"../lib"}},'
 			+ '"native":{"cmake":{"source":"native","target":"app_native"}}}',
 			["src/Main.hx", "native/CMakeLists.txt"]);
-		var project = ProjectDiscovery.discover(Path.join([app, "haxeon.json"])),
+		var project = ProjectDiscovery.discover(Path.join([app, "haxeon.toml"])),
 			environment = new BuildEnvironment(project.root, Path.join([project.root, "build"])),
 			context = new LoweringContext(environment, {
 				project: project,
@@ -2093,7 +2093,7 @@ class BuildSystemMain {
 				"native/foo.h"
 			]);
 		writePackage(bar, '{"version":1,"package":{"name":"bar"},"sourceRoots":["src"]}', ["src/Bar.hx"]);
-		var project = ProjectDiscovery.discover(Path.join([app, "haxeon.json"]));
+		var project = ProjectDiscovery.discover(Path.join([app, "haxeon.toml"]));
 		expect(project.rootPackage.name == "app", "root package should be identified");
 		expect(project.packages.names().join(",") == "bar,foo,app",
 			"nested packages should be ordered dependency-first");
@@ -2204,7 +2204,7 @@ class BuildSystemMain {
 		writePackage(missing,
 			'{"version":1,"package":{"name":"missing-app"},"entry":"Main","dependencies":{"foo":{"path":"../absent"}}}',
 			["src/Main.hx"]);
-		expectThrows(() -> ProjectDiscovery.discover(Path.join([missing, "haxeon.json"])),
+		expectThrows(() -> ProjectDiscovery.discover(Path.join([missing, "haxeon.toml"])),
 			"missing dependency paths should be reported");
 
 		var duplicate = Path.join([root, "duplicate"]),
@@ -2218,14 +2218,14 @@ class BuildSystemMain {
 			'{"version":1,"package":{"name":"foo"},"dependencies":{"shared":{"path":"../../second-shared"}}}', []);
 		writePackage(first, '{"version":1,"package":{"name":"shared"}}', []);
 		writePackage(second, '{"version":1,"package":{"name":"shared"}}', []);
-		expectThrows(() -> ProjectDiscovery.discover(Path.join([duplicate, "haxeon.json"])),
+		expectThrows(() -> ProjectDiscovery.discover(Path.join([duplicate, "haxeon.toml"])),
 			"duplicate package names should be reported");
 
 		var cycle = Path.join([root, "cycle"]),
 			child = Path.join([cycle, "child"]);
 		writePackage(cycle, '{"version":1,"package":{"name":"cycle"},"dependencies":{"child":{"path":"child"}}}', []);
 		writePackage(child, '{"version":1,"package":{"name":"child"},"dependencies":{"cycle":{"path":".."}}}', []);
-		expectThrows(() -> ProjectDiscovery.discover(Path.join([cycle, "haxeon.json"])),
+		expectThrows(() -> ProjectDiscovery.discover(Path.join([cycle, "haxeon.toml"])),
 			"path dependency cycles should be reported");
 		FileTree.remove(root);
 	}
@@ -2246,7 +2246,7 @@ class BuildSystemMain {
 		writePackage(app,
 			'{"version":1,"package":{"name":"app"},"entry":"Main","sourceRoots":["src"],"dependencies":{"plain":{"path":"../plain"},"scene":{"path":"../scene"}}}',
 			["src/Main.hx"]);
-		var project = ProjectDiscovery.discover(Path.join([app, "haxeon.json"])),
+		var project = ProjectDiscovery.discover(Path.join([app, "haxeon.toml"])),
 			environment = new BuildEnvironment(project.root, Path.join([project.root, "build"])),
 			plan = BuildPlanner.project(project, BuildIntent.Build, environment.target, NativeArtifactDemand.Shared),
 			units = [for (a in plan.artifacts) if (a.id.kind == ArtifactKind.CompilationUnit) a.id.packageId];
@@ -2267,7 +2267,7 @@ class BuildSystemMain {
 		writePackage(app,
 			'{"version":1,"package":{"name":"app"},"entry":"Main","sourceRoots":["src"],"dependencies":{"alpha":{"path":"../alpha"}}}',
 			["src/Main.hx"]);
-		var project = ProjectDiscovery.discover(Path.join([app, "haxeon.json"])),
+		var project = ProjectDiscovery.discover(Path.join([app, "haxeon.toml"])),
 			environment = new BuildEnvironment(project.root, Path.join([project.root, "build"])),
 			plan = BuildPlanner.project(project, BuildIntent.Build, environment.target, NativeArtifactDemand.Shared),
 			execution = PlanLowerer.lower(plan, new LoweringContext(environment, {
@@ -2310,7 +2310,7 @@ class BuildSystemMain {
 			'{"version":1,"package":{"name":"app2"},"entry":"Main","sourceRoots":["src"],"dependencies":{"core":{"path":"../core"}}}',
 			["src/Main.hx"]);
 
-		var project = ProjectDiscovery.discover(Path.join([app, "haxeon.json"])),
+		var project = ProjectDiscovery.discover(Path.join([app, "haxeon.toml"])),
 			environment = new BuildEnvironment(project.root, Path.join([project.root, "build"])),
 			plan = BuildPlanner.project(project, BuildIntent.Build, environment.target, NativeArtifactDemand.Shared);
 
@@ -2380,8 +2380,8 @@ class BuildSystemMain {
 			version: 1,
 			buildDir: "ws-build",
 			projects: [
-				{name: "app", path: "app/haxeon.json", tags: []},
-				{name: "app2", path: "app2/haxeon.json", tags: []}
+				{name: "app", path: "app/haxeon.toml", tags: []},
+				{name: "app2", path: "app2/haxeon.toml", tags: []}
 			]
 		}));
 		var wsManifest = build.WorkspaceManifest.load(wsPath);
@@ -2425,7 +2425,7 @@ class BuildSystemMain {
 		File.saveContent(headerPath, "namespace fixture { class Widget { public: void reset() noexcept; }; }\n");
 		File.saveContent(manifestPath,
 			'{"version":1,"name":"fixture","language":"c++","profile":"direct","header":"../headers/fixture.hpp","std":"c++20","library":"fixture","interface":"Fixture","select":["fixture::Widget::reset"],"projection":true}\n');
-		var project = ProjectDiscovery.discover(Path.join([app, "haxeon.json"]));
+		var project = ProjectDiscovery.discover(Path.join([app, "haxeon.toml"]));
 		expect(project.rootPackage.ffiImports.length == 1
 			&& project.rootPackage.ffiImports[0].config.name == "fixture"
 			&& project.rootPackage.ffiImports[0].config.profile == "direct"
@@ -2467,7 +2467,7 @@ class BuildSystemMain {
 		writePackage(lib,
 			'{"version":1,"package":{"name":"lib"},"sourceRoots":["src","examples"],"unscopedSourceRoots":["examples"]}',
 			["src/Value.hx", "examples/Example.hx"]);
-		var project = ProjectDiscovery.discover(Path.join([app, "haxeon.json"])),
+		var project = ProjectDiscovery.discover(Path.join([app, "haxeon.toml"])),
 			hostLayout = new TargetLayout(new BuildEnvironment(project.root, Path.join([project.root, "build"]))),
 			host = CompilerInputs.of(project, hostLayout),
 			appRoot = Needed.present(project.packages.get("app"), "project.packages.get(\"app\")").sourceRoots[0],
@@ -2502,7 +2502,7 @@ class BuildSystemMain {
 		expect(android.target == "hl" && android.defines.join(",") == "android,app-flag",
 			"an Android build compiles HashLink code with the android define");
 		// The CLI builds wasm32 through the structured build, whatever target the manifest names.
-		expect(BuildPlanner.project(ProjectDiscovery.discover(Path.join([lib, "haxeon.json"])), BuildIntent.Build,
+		expect(BuildPlanner.project(ProjectDiscovery.discover(Path.join([lib, "haxeon.toml"])), BuildIntent.Build,
 			Target.parse("wasm32"), NativeArtifactDemand.Shared)
 			.toDebugString()
 			.indexOf("lib:WasmModule") >= 0, "a wasm32 build plans a Wasm module");
@@ -2597,7 +2597,7 @@ class BuildSystemMain {
 			writePackage(app,
 				'{"version":1,"package":{"name":"app"},"entry":"Main","sourceRoots":["src"],"dependencies":{"dep":{"git":"$repository","rev":"$commit"}}}',
 				["src/Main.hx"]);
-			var manifest = Path.join([app, "haxeon.json"]);
+			var manifest = Path.join([app, "haxeon.toml"]);
 			expectThrows(() -> ProjectDiscovery.resolve(manifest, null, true),
 				"offline resolution must not clone a dependency missing from the source cache");
 			expect(ProjectDiscovery.resolve(manifest).packages.get("dep") != null,
@@ -2623,8 +2623,8 @@ class BuildSystemMain {
 	}
 
 	static function testPackageSourceModel():Void {
-		var manifest = PackageManifest.parse("/tmp/example/haxeon.json",
-			'{"package":{"name":"app"},"sourceRoots":["src","examples"],"unscopedSourceRoots":["examples"],"dependencies":{"git-dependency":{"git":"https://example.invalid/foo.git","rev":"main"},"path-dependency":{"path":"../path-dependency"}}}');
+		var manifest = PackageManifest.parse("/tmp/example/haxeon.toml",
+			'sourceRoots = ["src", "examples"]\nunscopedSourceRoots = ["examples"]\n\n[package]\nname = "app"\n\n[dependencies]\ngit-dependency = { git = "https://example.invalid/foo.git", rev = "main" }\npath-dependency = { path = "../path-dependency" }\n');
 		expect(manifest.packageId.equals(new project.PackageId("app")),
 			"package manifests should expose stable package identity");
 		expect(manifest.unscopedSourceRoots.length == 1 && manifest.unscopedSourceRoots[0] == "examples",
@@ -2646,24 +2646,24 @@ class BuildSystemMain {
 			app = Path.join([root, "app"]);
 		// One directory, two packages: its default manifest and a named one beside it.
 		writePackage(tools, '{"version":1,"package":{"name":"tools"},"sourceRoots":["src"]}', ["src/Tools.hx"]);
-		File.saveContent(Path.join([tools, "haxeon.preview.json"]),
-			'{"version":1,"package":{"name":"tools-preview"},"sourceRoots":["preview"]}\n');
+		File.saveContent(Path.join([tools, "haxeon.preview.toml"]),
+			'version = 1\nsourceRoots = ["preview"]\n\n[package]\nname = "tools-preview"\n');
 		ensureDirectory(Path.join([tools, "preview"]));
 		writePackage(app,
-			'{"version":1,"package":{"name":"app"},"entry":"Main","sourceRoots":["src"],"dependencies":{"tools":{"path":"../tools"},"tools-preview":{"path":"../tools/haxeon.preview.json"}}}',
+			'{"version":1,"package":{"name":"app"},"entry":"Main","sourceRoots":["src"],"dependencies":{"tools":{"path":"../tools"},"tools-preview":{"path":"../tools/haxeon.preview.toml"}}}',
 			["src/Main.hx"]);
-		var project = ProjectDiscovery.resolve(Path.join([app, "haxeon.json"]));
+		var project = ProjectDiscovery.resolve(Path.join([app, "haxeon.toml"]));
 		var preview = project.packages.get("tools-preview"), plain = project.packages.get("tools");
-		expect(preview != null && preview.manifestPath == FileSystem.fullPath(Path.join([tools, "haxeon.preview.json"]))
+		expect(preview != null && preview.manifestPath == FileSystem.fullPath(Path.join([tools, "haxeon.preview.toml"]))
 			&& preview.sourceRoots.length == 1 && StringTools.endsWith(preview.sourceRoots[0], "/preview"),
 			"a path dependency naming a manifest file resolves that manifest");
 		expect(plain != null && preview != null
-			&& plain.manifestPath == FileSystem.fullPath(Path.join([tools, "haxeon.json"]))
+			&& plain.manifestPath == FileSystem.fullPath(Path.join([tools, "haxeon.toml"]))
 			&& plain.root == preview.root,
 			"the directory's default manifest stays a package of its own");
-		File.saveContent(Path.join([app, "haxeon.json"]),
-			'{"version":1,"package":{"name":"app"},"entry":"Main","sourceRoots":["src"],"dependencies":{"tools-preview":{"path":"../tools/missing.json"}}}\n');
-		expectThrows(() -> ProjectDiscovery.resolve(Path.join([app, "haxeon.json"])),
+		File.saveContent(Path.join([app, "haxeon.toml"]),
+			'version = 1\nentry = "Main"\nsourceRoots = ["src"]\n\n[package]\nname = "app"\n\n[dependencies]\ntools-preview = { path = "../tools/missing.toml" }\n');
+		expectThrows(() -> ProjectDiscovery.resolve(Path.join([app, "haxeon.toml"])),
 			"a path dependency naming a missing manifest file is an error");
 		FileTree.remove(root);
 	}
@@ -2700,8 +2700,8 @@ class BuildSystemMain {
 	}
 
 	static function testPackageCompatibility():Void {
-		var manifest = PackageManifest.parse("/tmp/compatible/haxeon.json",
-			'{"package":{"name":"compatible"},"compatibility":{"haxeon":">=0.3","targets":["host"],"runtimeAbi":"2"}}');
+		var manifest = PackageManifest.parse("/tmp/compatible/haxeon.toml",
+			'[package]\nname = "compatible"\n\n[compatibility]\nhaxeon = ">=0.3"\ntargets = ["host"]\nruntimeAbi = "2"\n');
 		manifest.compatibility.validate("compatible", Target.detectHost());
 		var rejected:Null<String> = null;
 		try {
@@ -2711,8 +2711,8 @@ class BuildSystemMain {
 		}
 		expect(rejected != null && rejected.indexOf("does not support target wasm32") >= 0,
 			"package compatibility should reject unsupported targets before compilation");
-		var badVersion = PackageManifest.parse("/tmp/incompatible/haxeon.json",
-			'{"package":{"name":"incompatible"},"compatibility":{"haxeon":">=0.4"}}');
+		var badVersion = PackageManifest.parse("/tmp/incompatible/haxeon.toml",
+			'[package]\nname = "incompatible"\n\n[compatibility]\nhaxeon = ">=0.4"\n');
 		rejected = null;
 		try {
 			badVersion.compatibility.validate("incompatible", Target.detectHost());
@@ -2734,11 +2734,11 @@ class BuildSystemMain {
 		File.saveContent(Path.join([foo, "haxelib.json"]),
 			'{"name":"foo","version":"1.0.0","classPath":"src","dependencies":{}}\n');
 		File.saveContent(Path.join([foo, "src", "Foo.hx"]), "class Foo {}\n");
-		var project = new PackageResolver(new HaxelibSourceAcquirer(cache)).resolve(Path.join([app, "haxeon.json"]));
+		var project = new PackageResolver(new HaxelibSourceAcquirer(cache)).resolve(Path.join([app, "haxeon.toml"]));
 		expect(Needed.present(project.packages.get("foo"), "project.packages.get(\"foo\")").source != null
 			&& FileSystem.exists(Path.join([
 				foo,
-				"haxeon.json"
+				"haxeon.toml"
 			])),
 			"Haxelib metadata should be adapted into a cached Haxeon manifest");
 		var bad = Path.join([cache, "bad", "1.0.0"]);
@@ -2750,7 +2750,7 @@ class BuildSystemMain {
 			'{"package":{"name":"bad-app"},"dependencies":{"bad":{"haxelib":"bad","version":"1.0.0"}}}', []);
 		expectThrows(() -> new PackageResolver(new HaxelibSourceAcquirer(cache)).resolve(Path.join([
 			badApp,
-			"haxeon.json"
+			"haxeon.toml"
 		])),
 			"unsupported Haxelib compiler parameters should be diagnosed");
 		FileTree.remove(root);
@@ -2766,7 +2766,7 @@ class BuildSystemMain {
 		writePackage(app, '{"package":{"name":"app"},"dependencies":{"foo":{"registry":"local","version":"^1.0"}}}',
 			[]);
 		ensureDirectory(foo);
-		File.saveContent(Path.join([foo, "haxeon.json"]), '{"package":{"name":"foo"},"sourceRoots":["src"]}\n');
+		File.saveContent(Path.join([foo, "haxeon.toml"]), 'sourceRoots = ["src"]\n\n[package]\nname = "foo"\n');
 		ensureDirectory(Path.join([foo, "src"]));
 		File.saveContent(Path.join([foo, "src", "Foo.hx"]), "class Foo {}\n");
 		File.saveContent(Path.join([foo, ".haxeon-checksum"]), checksum + "\n");
@@ -2774,15 +2774,15 @@ class BuildSystemMain {
 		File.saveContent(Path.join([registryDirectory, "index.json"]),
 			'{"version":1,"packages":{"foo":{"versions":[{"version":"1.2.0","checksum":"yanked","yanked":true},{"version":"1.1.0","checksum":"$checksum","targets":["host"]},{"version":"0.9.0","checksum":"old"}]}}}\n');
 		var resolver = new PackageResolver(new RegistrySourceAcquirer(cache)),
-			project = resolver.resolve(Path.join([app, "haxeon.json"])),
+			project = resolver.resolve(Path.join([app, "haxeon.toml"])),
 			entry = project.lockfile.get("foo");
 		expect(entry != null && entry.resolvedRevision == "1.1.0" && entry.checksum == checksum,
 			"registry resolution should select the highest non-yanked SemVer release and lock its checksum");
-		var locked = resolver.resolve(Path.join([app, "haxeon.json"]), project.lockfile, true);
+		var locked = resolver.resolve(Path.join([app, "haxeon.toml"]), project.lockfile, true);
 		expect(Needed.present(locked.packages.get("foo"), "locked.packages.get(\"foo\")").source != null,
 			"locked registry releases should resolve through the same adapter");
 		File.saveContent(Path.join([foo, ".haxeon-checksum"]), "tampered\n");
-		expectThrows(() -> resolver.resolve(Path.join([app, "haxeon.json"])),
+		expectThrows(() -> resolver.resolve(Path.join([app, "haxeon.toml"])),
 			"registry source checksums should be verified on every use");
 		FileTree.remove(root);
 	}
@@ -2795,13 +2795,15 @@ class BuildSystemMain {
 			foo = Path.join([registryDirectory, "foo", "1.1.0"]),
 			checksum = "release-checksum";
 		ensureDirectory(Path.join([foo, "src"]));
-		File.saveContent(Path.join([foo, "haxeon.json"]), '{"package":{"name":"foo"},"sourceRoots":["src"]}\n');
+		File.saveContent(Path.join([foo, "haxeon.toml"]), 'sourceRoots = ["src"]\n\n[package]\nname = "foo"\n');
 		File.saveContent(Path.join([foo, "src", "Foo.hx"]), "class Foo {}\n");
 		File.saveContent(Path.join([foo, ".haxeon-checksum"]), checksum + "\n");
 		File.saveContent(Path.join([registryDirectory, "index.json"]),
 			'{"version":1,"packages":{"foo":{"versions":[{"version":"1.1.0","checksum":"$checksum"}]}}}\n');
 		var json = Path.join([root, "json"]), toml = Path.join([root, "toml"]);
-		writePackage(json, '{"package":{"name":"app"},"dependencies":{"foo":"^1.0"}}', []);
+		ensureDirectory(Path.join([json, "src"]));
+		File.saveContent(Path.join([json, "haxeon.json"]),
+			'{"package":{"name":"app"},"dependencies":{"foo":"^1.0"}}\n');
 		ensureDirectory(Path.join([toml, "src"]));
 		File.saveContent(Path.join([toml, "haxeon.toml"]), '[package]\nname = "app"\n\n[dependencies]\nfoo = "^1.0"\n');
 		var resolver = new PackageResolver(new RegistrySourceAcquirer(cache));
@@ -2823,13 +2825,13 @@ class BuildSystemMain {
 		writePackage(packageRoot,
 			'{"package":{"name":"published"},"sourceRoots":["src"],"compatibility":{"targets":["host"]}}',
 			["src/Published.hx"]);
-		var checksum = RegistryPublisher.publish(Path.join([packageRoot, "haxeon.json"]), registryRoot, "published",
+		var checksum = RegistryPublisher.publish(Path.join([packageRoot, "haxeon.toml"]), registryRoot, "published",
 			"1.0.0",
 			[]),
 			destination = Path.join([registryRoot, "published", "1.0.0"]);
 		expect(checksum.length == 64 && FileSystem.exists(Path.join([destination, ".haxeon-checksum"])),
 			"registry publication should create a checksum-marked immutable release");
-		expectThrows(() -> RegistryPublisher.publish(Path.join([packageRoot, "haxeon.json"]), registryRoot, "published",
+		expectThrows(() -> RegistryPublisher.publish(Path.join([packageRoot, "haxeon.toml"]), registryRoot, "published",
 			"1.0.0", []),
 			"registry publication should reject replacing an existing version");
 		FileTree.remove(root);
@@ -2856,7 +2858,7 @@ class BuildSystemMain {
 			'{"version":1,"packages":{"foo":{"versions":[{"version":"0.3.0","path":"../../packages/foo"}]},'
 			+ '"bar":{"versions":[{"version":"0.3.0","path":"../../packages/bar"}]}}}\n');
 		var resolver = new PackageResolver(new RegistrySourceAcquirer(Path.join([root, "cache"]), registry)),
-			manifest = Path.join([app, "haxeon.json"]),
+			manifest = Path.join([app, "haxeon.toml"]),
 			project = resolver.resolve(manifest),
 			entry = project.lockfile.get("foo");
 		expect(project.packages.get("foo") != null && project.packages.get("bar") != null
@@ -2875,21 +2877,23 @@ class BuildSystemMain {
 		expect(kept != null && kept.resolvedRevision == "0.3.7" && kept.checksum == "released-checksum",
 			"a live registry package should keep a lockfile's entry in range as it is");
 		var loadedIndex = Needed.present(RegistryIndex.load(registry), "RegistryIndex.load");
-		var published = Json.parse(RegistryPublisher.publishedManifest(Path.join([foo, "haxeon.json"]), "foo", "0.3.0",
+		var published = PackageManifest.decode(Path.join([foo, "haxeon.toml"]),
+			RegistryPublisher.publishedManifest(Path.join([foo, "haxeon.toml"]), "foo", "0.3.0",
 			loadedIndex.liveDirectories()));
 		expect(Reflect.field(published, "package").name == "foo"
 			&& Reflect.field(published, "package").version == "0.3.0"
 			&& Reflect.field(published.dependencies, "bar") == "^0.3" && Reflect.field(published, "publish") == null,
 			"publishing should rename the package and turn its path dependency into a registry range");
-		var publishedBar = Json.parse(RegistryPublisher.publishedManifest(Path.join([bar, "haxeon.json"]), "bar",
+		var publishedBar = PackageManifest.decode(Path.join([bar, "haxeon.toml"]),
+			RegistryPublisher.publishedManifest(Path.join([bar, "haxeon.toml"]), "bar",
 			"0.3.0",
 			loadedIndex.liveDirectories()));
 		expect((Reflect.field(publishedBar, "package").friends:Array<String>).join(",") == "foo,foo-tests",
 			"publishing should name a friend that is a registry package by its registry name, and keep any other friend's name");
 		var release = Path.join([root, "release-registry"]),
 			directories = Needed.present(RegistryIndex.load(registry), "RegistryIndex.load").liveDirectories();
-		RegistryPublisher.publish(Path.join([bar, "haxeon.json"]), release, "bar", "0.3.0", directories);
-		RegistryPublisher.publish(Path.join([foo, "haxeon.json"]), release, "foo", "0.3.0", directories);
+		RegistryPublisher.publish(Path.join([bar, "haxeon.toml"]), release, "bar", "0.3.0", directories);
+		RegistryPublisher.publish(Path.join([foo, "haxeon.toml"]), release, "foo", "0.3.0", directories);
 		expect(FileSystem.exists(Path.join([release, "foo", "0.3.0", "src", "Foo.hx"]))
 			&& !FileSystem.exists(Path.join([release, "foo", "0.3.0", "tests"]))
 			&& FileSystem.exists(Path.join([release, "foo", "0.3.0", "vendor", "lib", "src", "Lib.hx"]))
@@ -2915,7 +2919,7 @@ class BuildSystemMain {
 		File.saveContent(Path.join([registry, "index.json"]),
 			'{"version":1,"packages":{"foo":{"versions":[{"version":"1.1.0","checksum":"new"}]}}}\n');
 		writePackage(app, '{"package":{"name":"app"},"dependencies":{"foo":"^1.0"}}', []);
-		var manifest = Path.join([app, "haxeon.json"]),
+		var manifest = Path.join([app, "haxeon.toml"]),
 			resolver = new PackageResolver(new RegistrySourceAcquirer(Path.join([root, "cache"]), registry)),
 			current = resolver.resolve(manifest).lockfile,
 			old = new PackageLockfile([
@@ -2959,7 +2963,7 @@ class BuildSystemMain {
 		writePackage(app, '{"package":{"name":"app"},"dependencies":{"foo":{"path":"../foo"}}}', []);
 		writePackage(foo, '{"package":{"name":"foo"}}', []);
 		var acquirer = new RecordingSourceAcquirer(),
-			project = new PackageResolver(acquirer).resolve(Path.join([app, "haxeon.json"]));
+			project = new PackageResolver(acquirer).resolve(Path.join([app, "haxeon.toml"]));
 		expect(acquirer.calls == 1
 			&& Needed.present(project.packages.get("foo"), "project.packages.get(\"foo\")").source != null,
 			"package resolution should delegate source acquisition and retain the source identity");
@@ -2969,9 +2973,9 @@ class BuildSystemMain {
 	static function testAlternateRootManifest():Void {
 		var root = temporaryDirectory("alternate-root-manifest"),
 			app = Path.join([root, "app"]),
-			alternate = Path.join([app, "test.haxeon.json"]);
+			alternate = Path.join([app, "test.haxeon.toml"]);
 		writePackage(app, '{"package":{"name":"app"},"entry":"app.Main"}', ["src/Main.hx"]);
-		File.saveContent(alternate, '{"package":{"name":"app"},"entry":"app.TestMain","sourceRoots":["src"]}\n');
+		File.saveContent(alternate, 'entry = "app.TestMain"\nsourceRoots = ["src"]\n\n[package]\nname = "app"\n');
 		var project = new PackageResolver(new PathSourceAcquirer()).resolve(alternate);
 		expect(project.manifestPath == FileSystem.fullPath(alternate)
 			&& project.manifest.entry == "app.TestMain"
@@ -3020,7 +3024,7 @@ class BuildSystemMain {
 	static function writePackage(root:String, manifest:String, files:Array<String>):Void {
 		ensureDirectory(root);
 		ensureDirectory(Path.join([root, "src"]));
-		File.saveContent(Path.join([root, "haxeon.json"]), manifest + "\n");
+		File.saveContent(Path.join([root, "haxeon.toml"]), PackageManifest.toToml(Json.parse(manifest)));
 		for (path in files) {
 			var absolute = Path.join([root, path]);
 			ensureDirectory(Path.directory(absolute));

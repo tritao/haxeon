@@ -14,21 +14,21 @@ def main():
         root = Path(directory)
         (root / 'src').mkdir()
         (root / 'src/Main.hx').write_text('class Main { static function main():Int return 42; }\n')
-        (root / 'haxeon.json').write_text(json.dumps({'version': 1, 'package': {'name': 'build-mode-test'},
-                                                     'entry': 'Main', 'sourceRoots': ['src'], 'target': 'host'}))
         (root / 'native').mkdir()
         (root / 'native/CMakeLists.txt').write_text('cmake_minimum_required(VERSION 3.20)\nproject(profile_probe C)\nadd_library(profile_probe SHARED probe.c)\n')
         (root / 'native/probe.c').write_text('int profile_probe(void) { return 42; }\n')
-        manifest = json.loads((root / 'haxeon.json').read_text())
-        manifest['native'] = {'cmake': {'source': 'native', 'target': 'profile_probe', 'library': 'profile_probe'}}
-        (root / 'haxeon.json').write_text(json.dumps(manifest))
+        (root / 'haxeon.toml').write_text(
+            'version = 1\nentry = "Main"\nsourceRoots = ["src"]\ntarget = "host"\n\n'
+            '[package]\nname = "build-mode-test"\n\n'
+            '[native.cmake]\nsource = "native"\ntarget = "profile_probe"\nlibrary = "profile_probe"\n'
+        )
         output = root / 'main.hl'
         env = {**os.environ, 'HAXEON_COMPILER_SERVER': '0', 'XDG_CACHE_HOME': str(root / 'cache'), 'HAXEON_NATIVE_CACHE': str(root / 'native-cache')}
         def build(mode):
             # Ask for release bytecode explicitly so hl-stat can read its sections' metadata.
             subprocess.run([str(ROOT / 'scripts/haxeon'), 'build'] +
                            ([] if mode is None else ['--build-mode', mode]) +
-                           (['--compiler-only'] if mode == 'release' else []) + ['--project', str(root / 'haxeon.json'), '--output', str(output)],
+                           (['--compiler-only'] if mode == 'release' else []) + ['--project', str(root / 'haxeon.toml'), '--output', str(output)],
                            cwd=ROOT, env=env, check=True, capture_output=True, text=True)
             caches = list((root / 'native-cache').rglob('CMakeCache.txt'))
             assert caches, 'Native CMake probe did not configure'

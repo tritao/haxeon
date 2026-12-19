@@ -10,8 +10,8 @@ import compiler.driver.ReportStyle;
 import compiler.syntax.ConditionalCompilation;
 import compiler.syntax.Lexer;
 import compiler.syntax.Parser;
-import haxe.Json;
 import haxe.io.Path;
+import project.PackageManifest;
 import project.ProjectDiscovery;
 import project.ResolvedProject;
 import sys.FileSystem;
@@ -48,9 +48,12 @@ class LiveHostBuild {
 			?style:ReportStyle):String {
 		var source = Sdk.requireSource(home, "Building the live development host"),
 			root = Path.join([source, "out", "live-host"]),
-			manifestPath = Path.join([root, "haxeon.json"]);
+			manifestPath = Path.join([root, PackageManifest.TOML_NAME]),
+			legacyManifestPath = Path.join([root, PackageManifest.JSON_NAME]);
 		FileSystem.createDirectory(root);
-		var manifest = Json.stringify({
+		if (FileSystem.exists(legacyManifestPath))
+			FileSystem.deleteFile(legacyManifestPath);
+		var manifest = PackageManifest.toToml({
 			version: 1,
 			"package": {name: "haxeon-live-host"},
 			entry: "cli.live.LiveHost",
@@ -58,7 +61,7 @@ class LiveHostBuild {
 			scopeSourceRoots: false,
 			target: "host",
 			outputDir: "build"
-		}, null, "  ");
+		});
 		if (!FileSystem.exists(manifestPath) || File.getContent(manifestPath) != manifest)
 			File.saveContent(manifestPath, manifest);
 		var project = ProjectDiscovery.resolve(manifestPath),

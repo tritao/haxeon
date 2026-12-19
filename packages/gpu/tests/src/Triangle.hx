@@ -36,7 +36,7 @@ import haxeon.platform.app.App;
 import haxeon.platform.app.AppLoop;
 import haxeon.platform.window.FrameRecorder;
 import haxeon.platform.window.FrameTick;
-import haxeon.platform.GraphicsImageRef;
+import haxeon.platform.interop.GraphicsImageRef;
 import haxeon.platform.app.Runtime;
 import haxeon.platform.app.RuntimeOptions;
 import haxeon.platform.window.Surface;

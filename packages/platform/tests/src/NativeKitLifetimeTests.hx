@@ -1,4 +1,3 @@
-import haxeon.platform.DisposalRegistry;
 import haxeon.platform.app.RuntimeOptions;
 import haxeon.platform.async.Completion;
 import haxeon.platform.async.Requests;
@@ -8,6 +7,7 @@ import haxeon.platform.dialog.FileDialogOptions;
 import haxeon.platform.dialog.MessageDialogOptions;
 import haxeon.platform.event.EventPump;
 import haxeon.platform.event.PlatformEvent;
+import haxeon.platform.interop.DisposalRegistry;
 import haxeon.platform.window.SurfaceOptions;
 import haxeon.platform.window.WebViewOptions;
 import haxeon.platform.window.WindowOptions;

@@ -357,7 +357,7 @@ class PackageManifest {
 	/** The manifest `haxeon create` writes and every lookup prefers. */
 	public static inline final TOML_NAME = "haxeon.toml";
 
-	/** The original manifest format, still read everywhere a TOML one is. */
+	/** Legacy manifest format, kept for `haxeon migrate` and frozen legacy inputs. */
 	public static inline final JSON_NAME = "haxeon.json";
 
 	/** Whether a file named `name` is a project manifest. */

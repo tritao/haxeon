@@ -35,9 +35,11 @@ def main():
         # A language null access throws and retains the pending stdout tail.
         compile_body('Sys.println("before-crash"); var box:Box = null; Sys.println(box.value);',
             'class Box { public var value:Int; public function new() { value = 1; } }')
-        config = project / "haxeon.json"
-        config.write_text(json.dumps({"version": 1, "package": {"name": "stdout-check"},
-            "entry": "Main", "sourceRoots": ["src"], "target": "host", "outputDir": "build"}))
+        config = project / "haxeon.toml"
+        config.write_text(
+            'version = 1\nentry = "Main"\nsourceRoots = ["src"]\ntarget = "host"\noutputDir = "build"\n\n'
+            '[package]\nname = "stdout-check"\n'
+        )
         subprocess.run([str(ROOT / "scripts/haxeon"), "build", "--compiler-only",
             "--project", str(config), "--output", str(project / "main.hl")], check=True, capture_output=True)
         command = [str(HASHLINK_DIR / "hl"), str(project / "main.hl")]

@@ -145,11 +145,11 @@ with tempfile.TemporaryDirectory(prefix='descriptor-invalidation-', dir=outputs)
     src = root / 'src'
     (src / 'schema').mkdir(parents=True)
     (src / 'model').mkdir()
-    manifest = root / 'haxeon.json'
-    manifest.write_text(json.dumps({
-        'version': 1, 'package': {'name': 'descriptor-invalidation'}, 'entry': 'Main',
-        'sourceRoots': ['src'], 'target': 'host', 'outputDir': 'build'
-    }))
+    manifest = root / 'haxeon.toml'
+    manifest.write_text(
+        'version = 1\nentry = "Main"\nsourceRoots = ["src"]\ntarget = "host"\noutputDir = "build"\n\n'
+        '[package]\nname = "descriptor-invalidation"\n'
+    )
     resource = src / 'schema/Resource.hx'
     base = src / 'schema/BaseResource.hx'
     item = src / 'model/Item.hx'

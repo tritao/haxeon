@@ -8,9 +8,16 @@ scratch=$(mktemp -d "${TMPDIR:-/tmp}/haxeon-profiler-census-XXXXXX")
 trap 'rm -rf "$scratch"' EXIT
 mkdir -p "$scratch/src"
 cc -shared -fPIC -O2 "$repo_dir/tests/native/profiler_registry_delay.c" -ldl -o "$scratch/delay.so"
-cat > "$scratch/haxeon.json" <<'JSON'
-{"version":1,"package":{"name":"profiler-census-sampling"},"entry":"Main","sourceRoots":["src"],"target":"host","outputDir":"build"}
-JSON
+cat > "$scratch/haxeon.toml" <<'TOML'
+version = 1
+entry = "Main"
+sourceRoots = ["src"]
+target = "host"
+outputDir = "build"
+
+[package]
+name = "profiler-census-sampling"
+TOML
 cat > "$scratch/src/Main.hx" <<'HAXE'
 class Main {
   static function allocate(n:Int):Array<Int> {
@@ -32,9 +39,9 @@ class Main {
 }
 HAXE
 # Build separately so LD_PRELOAD applies to the sampled runtime, not the compiler.
-haxeon_timeout 180s "$repo_dir/scripts/haxeon" build --project "$scratch/haxeon.json" > "$scratch/build.log" 2>&1 || { cat "$scratch/build.log" >&2; exit 1; }
+haxeon_timeout 180s "$repo_dir/scripts/haxeon" build --project "$scratch/haxeon.toml" > "$scratch/build.log" 2>&1 || { cat "$scratch/build.log" >&2; exit 1; }
 export LD_LIBRARY_PATH="$repo_dir/out:$("$repo_dir/scripts/hashlink-path.sh")${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
-HL_TEST_REGISTRY_DELAY_MARKER="$scratch/entered" LD_PRELOAD="$scratch/delay.so${LD_PRELOAD:+:$LD_PRELOAD}" haxeon_timeout 40s "$repo_dir/scripts/haxeon" run --project "$scratch/haxeon.json" \
+HL_TEST_REGISTRY_DELAY_MARKER="$scratch/entered" LD_PRELOAD="$scratch/delay.so${LD_PRELOAD:+:$LD_PRELOAD}" haxeon_timeout 40s "$repo_dir/scripts/haxeon" run --project "$scratch/haxeon.toml" \
   --profile=sampling --profile-output "$scratch/capture/profile.hlpc" -- "$scratch/census.json" > "$scratch/run.log" 2>&1 || { cat "$scratch/run.log" >&2; echo 'FAIL: sampled census did not finish' >&2; exit 1; }
 grep -q 'census finished 30' "$scratch/run.log"
 test -s "$scratch/capture/profile.hlpc"

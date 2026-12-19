@@ -13,11 +13,11 @@ class LintProjectRootsMain {
 		var base = Path.join([FileSystem.absolutePath("out"), "lint-project-roots-" + Std.random(0x7fffffff)]);
 		for (directory in ["dep/src/kit", "app/src/app", "app/src/other"])
 			FileSystem.createDirectory(Path.join([base, directory]));
-		write(base, "dep/haxeon.json", '{"version":1,"package":{"name":"kit"},"sourceRoots":["src"]}');
+		write(base, "dep/haxeon.toml", 'version = 1\nsourceRoots = ["src"]\n\n[package]\nname = "kit"\n');
 		write(base, "dep/src/kit/Shapes.hx",
 			"package kit; class Circle { public function new() {} } class Square { public function new() {} }");
-		write(base, "app/haxeon.json",
-			'{"version":1,"package":{"name":"app"},"sourceRoots":["src"],"dependencies":{"kit":{"path":"../dep"}}}');
+		write(base, "app/haxeon.toml",
+			'version = 1\nsourceRoots = ["src"]\n\n[package]\nname = "app"\n\n[dependencies]\nkit = { path = "../dep" }\n');
 		write(base, "app/src/other/Circle.hx", "package other; class Circle { public function new() {} }");
 		var main = "package app;\n\nimport other.Circle;\nimport kit.Shapes;\n\nfunction main() {}\n";
 		write(base, "app/src/app/Main.hx", main);

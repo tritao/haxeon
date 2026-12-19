@@ -1,6 +1,6 @@
 package haxeon.canvas;
 
-import haxeon.platform.GraphicsImageRef;
+import haxeon.platform.interop.GraphicsImageRef;
 import nativekit.ffi.NativeKit;
 import nativekit.ffi.NativeKitCanvas;
 import nativekit.ffi.NativeKitTypes;

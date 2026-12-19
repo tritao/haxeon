@@ -1,12 +1,13 @@
 package haxeon.audio.spatial;
 
+import haxeon.audio.AudioEvent;
+import haxeon.audio.AudioEventSubscription;
+import haxeon.audio.AudioEvents;
 import haxeon.audio.Voice;
 import haxeon.audio.playback.AudioCue;
 import haxeon.audio.playback.AudioPlayOptions;
 import haxeon.platform.BindingError;
 import haxeon.platform.event.EventPump;
-import haxeon.platform.event.EventSubscription;
-import haxeon.platform.event.PlatformEvent;
 
 import nativekit.ffi.NativeKit;
 import nativekit.ffi.NativeKitTypes;
@@ -21,7 +22,7 @@ import nativekit.ffi.NativeKitTypes;
 class AudioEmitter implements Disposable {
 	final cue:AudioCue;
 	final voices:Array<Voice> = [];
-	final subscription:EventSubscription;
+	final subscription:AudioEventSubscription;
 	var position:Vector3 = Vector3.zero();
 	var direction:Vector3 = new Vector3(0.0, 0.0, -1.0);
 	var velocity:Vector3 = Vector3.zero();
@@ -34,7 +35,7 @@ class AudioEmitter implements Disposable {
 		if (events == null)
 			throw BindingError.invalidArgument("AudioEmitter.new", "Audio emitter event pump must not be null");
 		this.cue = cue;
-		this.subscription = events.listen(onEvent);
+		this.subscription = AudioEvents.listen(events, onEvent);
 	}
 
 	/** Starts a cue voice with the current transform, or null when the cue is full. */
@@ -160,12 +161,12 @@ class AudioEmitter implements Disposable {
 	public function isDisposed():Bool
 		return disposed;
 
-	function onEvent(value:PlatformEvent):Void {
+	function onEvent(value:AudioEvent):Void {
 		switch value {
-			case AudioVoiceComplete(source): release(source);
-			case AudioVoiceStolen(source): release(source);
-			case AudioVoiceLoadFailed(source, _): release(source);
-			case AudioVoiceStreamFailed(source, _): release(source);
+			case VoiceComplete(source): release(source);
+			case VoiceStolen(source): release(source);
+			case VoiceLoadFailed(source, _): release(source);
+			case VoiceStreamFailed(source, _): release(source);
 			case _:
 		}
 	}

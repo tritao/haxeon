@@ -1,6 +1,7 @@
 package compiler.backend.wasm.runtime;
 
 import compiler.backend.wasm.WasmTypeIdPlan;
+import compiler.backend.wasm.WasmTypes.WasmInstruction;
 import compiler.core.Symbol.SymbolMap;
 import compiler.core.Symbol.SymbolTable;
 import compiler.ir.Ir.IrProgram;
@@ -24,6 +25,8 @@ class WasmReflectionTable {
 		"__reflect_object_field_name",
 		"__reflect_object_delete_field"
 	];
+
+	public static inline final ENTRY_FUNCTION = "__reflect_object_entry";
 
 	/** Class id, then one slot for each of OPERATIONS. */
 	public static inline final ROW_SIZE = 24;
@@ -103,4 +106,81 @@ class WasmReflectionTable {
 			}
 		}
 	}
+
+	/**
+	 * Shared dispatch body for `__reflect_object_*`: looks up the value's row via `entryFn`, loads the function-table
+	 * slot for the requested column, and tail-calls it through `CallIndirect(callType)` or returns `fallback`.
+	 */
+	public static function emitDispatch(entryFn:Int, argCount:Int, callType:Int, rowLocal:Int, slotLocal:Int,
+			rowMissingCond:Array<WasmInstruction>, loadSlot:Array<WasmInstruction>,
+			fallback:Array<WasmInstruction>):Array<WasmInstruction> {
+		var body:Array<WasmInstruction> = [LocalGet(0), Call(entryFn), LocalTee(rowLocal)]
+			.concat(rowMissingCond)
+			.concat([If(null)])
+			.concat(fallback)
+			.concat([Return, End])
+			.concat(loadSlot)
+			.concat([LocalTee(slotLocal), I32Const(0), I32LtS, If(null)])
+			.concat(fallback)
+			.concat([Return, End]);
+		for (index in 0...argCount)
+			body.push(LocalGet(index));
+		body.push(LocalGet(slotLocal));
+		body.push(CallIndirect(callType));
+		body.push(Return);
+		return body;
+	}
+
+	/**
+	 * Shared binary-search loop over `count` sorted rows for `idLocal`. `loadKeyAtMiddle` reads row `middleLocal`'s
+	 * key into `keyLocal`; `foundValue` pushes the value to return on match; `notFoundValue` is returned otherwise.
+	 */
+	public static function emitBinarySearch(idLocal:Int, lowLocal:Int, highLocal:Int, middleLocal:Int, keyLocal:Int,
+			count:Int, loadKeyAtMiddle:Array<WasmInstruction>, foundValue:Array<WasmInstruction>,
+			notFoundValue:WasmInstruction):Array<WasmInstruction>
+		return [
+			I32Const(0),
+			LocalSet(lowLocal),
+			I32Const(count),
+			LocalSet(highLocal),
+			Block(null),
+			Loop(null),
+			LocalGet(lowLocal),
+			LocalGet(highLocal),
+			I32LtS,
+			I32Eqz,
+			BrIf(1),
+			LocalGet(lowLocal),
+			LocalGet(highLocal),
+			I32Add,
+			I32Const(1),
+			I32ShrU,
+			LocalSet(middleLocal)
+		].concat(loadKeyAtMiddle).concat([
+			LocalSet(keyLocal),
+			LocalGet(keyLocal),
+			LocalGet(idLocal),
+			I32Eq,
+			If(null)
+		]).concat(foundValue).concat([
+			Return,
+			End,
+			LocalGet(keyLocal),
+			LocalGet(idLocal),
+			I32LtS,
+			If(null),
+			LocalGet(middleLocal),
+			I32Const(1),
+			I32Add,
+			LocalSet(lowLocal),
+			Else,
+			LocalGet(middleLocal),
+			LocalSet(highLocal),
+			End,
+			Br(0),
+			End,
+			End,
+			notFoundValue,
+			Return
+		]);
 }

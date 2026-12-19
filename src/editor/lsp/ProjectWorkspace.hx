@@ -130,7 +130,7 @@ class ProjectWorkspace {
 	/**
 		Source roots that are a project's own directory, where a directory named `build` or `out` is presumed to hold generated
 		output rather than a package: an unconfigured workspace root, a class path that is its configuration's directory (named
-		or implied), and a haxeon.json root other than its source folders. A class path below its configuration's directory
+		or implied), and a haxeon.toml root other than its source folders. A class path below its configuration's directory
 		(`-cp src`) is a package root, so `src/build` is the `build` package; outputs there are only those a configuration names
 		(`outputDirectories`).
 	**/

@@ -1,7 +1,6 @@
-package haxeon.platform;
+package haxeon.platform.interop;
 
 import haxeon.platform.BindingError;
-import haxeon.platform.DisposalRegistration;
 
 /**
  * The cleanups of what one owner (a renderer, a window) has created: each is registered when its resource is made and run
@@ -52,7 +51,7 @@ class DisposalRegistry {
 	/** How many registrations are still held. */
 	public function count():Int return entryCount;
 
-	@:allow(haxeon.platform.DisposalRegistration)
+	@:allow(haxeon.platform.interop.DisposalRegistration)
 	function remove(entry:DisposalRegistration):Void {
 		var prev = entry.prev;
 		var next = entry.next;

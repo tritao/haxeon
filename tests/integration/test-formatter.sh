@@ -6,8 +6,8 @@ cli="$repo_dir/scripts/haxeon"
 project_dir=$(mktemp -d "${TMPDIR:-/tmp}/haxeon-formatter.XXXXXX")
 trap 'rm -rf -- "$project_dir"' EXIT
 
-# The project's haxeon.json sets the style: two spaces and 40 columns here, so the wrapping below is visible.
-printf '{"version": 1, "format": {"indent": "spaces", "indentWidth": 2, "lineWidth": 40}}\n' > "$project_dir/haxeon.json"
+# The project's haxeon.toml sets the style: two spaces and 40 columns here, so the wrapping below is visible.
+printf 'version = 1\n\n[format]\nindent = "spaces"\nindentWidth = 2\nlineWidth = 40\n' > "$project_dir/haxeon.toml"
 cd "$project_dir"
 
 source='function main():Int { var value=compute(firstArgument,secondArgument,thirdArgument); return value; }'
@@ -82,9 +82,9 @@ if [[ $manifest_status -ne 1 ]]; then
 	exit 1
 fi
 
-# A nested haxeon.json without a "format" section (a package's tests) takes the enclosing project's setting.
+# A nested haxeon.toml without a "format" section (a package's tests) takes the enclosing project's setting.
 mkdir -p "$project_dir/tests"
-printf '{"version": 1}\n' > "$project_dir/tests/haxeon.json"
+printf 'version = 1\n' > "$project_dir/tests/haxeon.toml"
 printf '%s\n' "$source" > "$project_dir/tests/Nested.hx"
 "$cli" fmt "$project_dir/tests/Nested.hx"
 cmp -s "$project_dir/tests/Nested.hx" "$source_path"
@@ -97,7 +97,7 @@ printf 'class Plain {\nfunction f():Int {\nreturn 1;\n}\n}\n' > "$plain_dir/Plai
 grep -q $'^\t\treturn 1;$' "$plain_dir/Plain.hx"
 
 # A malformed setting is an error naming the manifest, never ignored, and the old flags are gone.
-printf '{"version": 1, "format": {"indent": "wide"}}\n' > "$plain_dir/haxeon.json"
+printf 'version = 1\n\n[format]\nindent = "wide"\n' > "$plain_dir/haxeon.toml"
 if "$cli" fmt --check "$plain_dir/Plain.hx" >/dev/null 2>"$plain_dir/error.txt" || ! grep -q 'format.indent' "$plain_dir/error.txt"; then
 	echo "expected a malformed format setting to fail with its key" >&2
 	exit 1

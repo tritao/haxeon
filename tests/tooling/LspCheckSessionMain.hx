@@ -174,8 +174,8 @@ class LspCheckSessionMain {
 		var base = Path.join([FileSystem.absolutePath("out"), "lsp-check-session-" + Std.random(0x7fffffff)]),
 			app = Path.join([base, "app"]);
 		FileSystem.createDirectory(Path.join([app, "src/app"]));
-		var manifest = '{"version":1,"package":{"name":"app"},"entry":"app.Main","sourceRoots":["src"]}';
-		write(app, "haxeon.json", [manifest]);
+		var manifest = 'version = 1\nentry = "app.Main"\nsourceRoots = ["src"]\n\n[package]\nname = "app"\n';
+		write(app, "haxeon.toml", [manifest]);
 		write(app, "src/app/Util.hx", UTIL);
 		write(app, "src/app/Main.hx", MAIN);
 		write(app, "src/app/Shape.hx", SHAPE);
@@ -837,7 +837,7 @@ class LspCheckSessionMain {
 
 		// A manifest edited after the check: the link describes another configuration until a check writes it again.
 		Sys.sleep(1.1);
-		write(app, "haxeon.json", [manifest]);
+		write(app, "haxeon.toml", [manifest]);
 		// Each edit moves the error, so the pass publishes it again.
 		unsaved[7] = '	var caption:String = count;';
 		expectPublishedError("a stale link", change(protocol, uri, 4, unsaved.join("\n")), uri, unsaved, "String");
@@ -869,8 +869,8 @@ class LspCheckSessionMain {
 	 */
 	static function documentedLibrary(base:String):Void {
 		var library = Path.join([base, "lib"]);
-		write(library, "haxeon.json",
-			['{"version":1,"package":{"name":"lib","documentation":"required"},"sourceRoots":["src"]}']);
+		write(library, "haxeon.toml",
+			['version = 1', 'sourceRoots = ["src"]', '[package]', 'name = "lib"', 'documentation = "required"']);
 		write(library, "src/lib/Tool.hx", UNDOCUMENTED_TOOL);
 		write(library, "src/lib/Uses.hx", USES);
 		var tool = Path.join([library, "src/lib/Tool.hx"]),

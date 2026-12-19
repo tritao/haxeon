@@ -38,15 +38,16 @@ class WarningSettingMain {
 		var toml = 'version = 1\nentry = "Main"\n', json = '{"version":1,"entry":"Main"';
 		expect(rules("app/haxeon.toml", toml + '\n[warnings]\nunused-local = "off"\nall = "error"\n')
 			== "all=error unused-local=off", "TOML: all comes first, so a named warning refines it");
-		expect(rules("app/haxeon.json", json + ',"warnings":{"null-default":"warn"}}') == "null-default=warn", "JSON");
+		expect(rules("app/haxeon.toml", toml + '\n[warnings]\nnull-default = "warn"\n') == "null-default=warn",
+			"TOML single warning");
 		expect(rules("app/haxeon.toml", toml) == "", "an absent setting has no rules");
-		expect(failure(() -> rules("app/haxeon.json", json + ',"warnings":{"unused-locals":"off"}}'))
+		expect(failure(() -> rules("app/haxeon.toml", toml + '\n[warnings]\nunused-locals = "off"\n'))
 			.indexOf('names no warning "unused-locals"') >= 0, "an unknown warning is a manifest error");
-		expect(failure(() -> rules("app/haxeon.json", json + ',"warnings":{"all":"loud"}}'))
+		expect(failure(() -> rules("app/haxeon.toml", toml + '\n[warnings]\nall = "loud"\n'))
 			.indexOf('"warnings.all" must be one of "off", "warn", "error"') >= 0,
 			"an unknown level is a manifest error");
-		expect(failure(() -> rules("app/haxeon.json",
-			json + ',"warnings":"off"}')).indexOf('"warnings" must be a table') >= 0,
+		expect(failure(() -> rules("app/haxeon.toml",
+			toml + 'warnings = "off"\n')).indexOf('"warnings" must be a table') >= 0,
 			"the setting is a table");
 		var migrated = PackageManifest.migrateToToml("app/haxeon.json",
 			json + ',"nullSafety":"warn","warnings":{"all":"error"}}');
@@ -65,8 +66,8 @@ class WarningSettingMain {
 		for (file in ["src/Main.hx", "src/ui/Button.hx"])
 			write(app, file, "\n");
 		// A local dependency's own setting applies to its own package.
-		write(lib, "haxeon.json",
-			'{"version":1,"package":{"name":"lib"},"sourceRoots":["src"],"warnings":{"all":"error"}}');
+		write(lib, "haxeon.toml",
+			'version = 1\nsourceRoots = ["src"]\n\n[package]\nname = "lib"\n\n[warnings]\nall = "error"\n');
 		write(lib, "src/Value.hx", "\n");
 		var project = ProjectDiscovery.discover(Path.join([app, "haxeon.toml"])),
 			environment = new BuildEnvironment(project.root, Path.join([project.root, "build"])),
@@ -153,16 +154,19 @@ class WarningSettingMain {
 		expect(notDynamic.indexOf("noSuchField") >= 0,
 			'a bare catch binding is typed Exception, not Dynamic: $notDynamic');
 		// The rules set each warning's level by name.
-		expect(compileWarnings(throwsString, [WarningRule.parse("throw-non-exception=off")]).length == 0,
+		expect(compileWarnings(throwsString,
+			[Needed.present(WarningRule.parse("throw-non-exception=off"), "warning rule")]).length == 0,
 			"throw-non-exception=off leaves W1010 out");
-		expect(compileWarnings(catchesDynamic, [WarningRule.parse("catch-dynamic=off")]).length == 0,
+		expect(compileWarnings(catchesDynamic,
+			[Needed.present(WarningRule.parse("catch-dynamic=off"), "warning rule")]).length == 0,
 			"catch-dynamic=off leaves W1011 out");
-		var raised = compileWarnings(catchesDynamic, [WarningRule.parse("catch-dynamic=error")]);
+		var raised = compileWarnings(catchesDynamic,
+			[Needed.present(WarningRule.parse("catch-dynamic=error"), "warning rule")]);
 		expect(raised.length == 2 && raised[0].severity.match(Error) && raised[0].code == "W1011",
 			"catch-dynamic=error raises W1011 to an error: " + describe(raised));
 		var raisedThrow = compileWarnings(throwsString, [
-			WarningRule.parse("all=off"),
-			WarningRule.parse("throw-non-exception=error")
+			Needed.present(WarningRule.parse("all=off"), "warning rule"),
+			Needed.present(WarningRule.parse("throw-non-exception=error"), "warning rule")
 		]);
 		expect(raisedThrow.length == 1 && raisedThrow[0].severity.match(Error) && raisedThrow[0].code == "W1010",
 			"throw-non-exception=error refines all=off: " + describe(raisedThrow));

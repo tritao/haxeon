@@ -1,7 +1,7 @@
 package haxeon.platform.event;
 
-import haxeon.platform.DisposalRegistration;
-import haxeon.platform.DisposalRegistry;
+import haxeon.platform.interop.DisposalRegistration;
+import haxeon.platform.interop.DisposalRegistry;
 
 /** One registration in the runtime event pump. */
 class EventSubscription implements Disposable {

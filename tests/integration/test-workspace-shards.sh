@@ -9,7 +9,7 @@ source_cache=$(mktemp -d "${TMPDIR:-/tmp}/haxeon-shards-cache.XXXXXX")
 trap 'rm -rf -- "$workspace_dir" "$source_cache"' EXIT
 
 mkdir -p "$workspace_dir/suite/src"
-printf '%s\n' '{"version":1,"package":{"name":"suite"},"entry":"Main","sourceRoots":["src"]}' > "$workspace_dir/suite/haxeon.json"
+printf 'version = 1\nentry = "Main"\nsourceRoots = ["src"]\n\n[package]\nname = "suite"\n' > "$workspace_dir/suite/haxeon.toml"
 cat > "$workspace_dir/suite/src/Main.hx" <<'HX'
 import std.test.Shards;
 import std.test.Shards.TestGroup;
@@ -29,7 +29,7 @@ function main():Int {
 HX
 
 write_workspace() {
-	printf '%s\n' "{\"version\":1,\"buildDir\":\"build/workspace\",\"projects\":[{\"path\":\"suite/haxeon.json\",\"name\":\"suite\",\"shards\":$1}]}" > "$workspace_dir/workspace.json"
+	printf '%s\n' "{\"version\":1,\"buildDir\":\"build/workspace\",\"projects\":[{\"path\":\"suite/haxeon.toml\",\"name\":\"suite\",\"shards\":$1}]}" > "$workspace_dir/workspace.json"
 }
 
 run_cli() {

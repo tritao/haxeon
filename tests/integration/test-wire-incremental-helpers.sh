@@ -4,9 +4,16 @@ repo_dir=$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)
 project_dir=$(mktemp -d "${TMPDIR:-/tmp}/haxeon-wire-incremental.XXXXXX")
 trap 'rm -rf -- "$project_dir"' EXIT
 mkdir -p "$project_dir/src"
-cat > "$project_dir/haxeon.json" <<'JSON'
-{"version":1,"package":{"name":"wire-incremental-test"},"entry":"Main","sourceRoots":["src"],"target":"host","outputDir":"build"}
-JSON
+cat > "$project_dir/haxeon.toml" <<'TOML'
+version = 1
+entry = "Main"
+sourceRoots = ["src"]
+target = "host"
+outputDir = "build"
+
+[package]
+name = "wire-incremental-test"
+TOML
 cat > "$project_dir/src/Protocol.hx" <<'HX'
 import haxe.io.Bytes;
 import std.wire.MessagePack;
@@ -37,13 +44,13 @@ class Main {
  }
 }
 HX
-"$repo_dir/scripts/haxeon" run --project "$project_dir/haxeon.json" > "$project_dir/first.log" 2>&1 || { cat "$project_dir/first.log"; exit 1; }
+"$repo_dir/scripts/haxeon" run --project "$project_dir/haxeon.toml" > "$project_dir/first.log" 2>&1 || { cat "$project_dir/first.log"; exit 1; }
 python3 - "$project_dir/src/Main.hx" <<'PY'
 import pathlib, sys
 path = pathlib.Path(sys.argv[1])
 path.write_text(path.read_text().replace('first generation', 'second generation'))
 PY
-"$repo_dir/scripts/haxeon" run --project "$project_dir/haxeon.json" > "$project_dir/second.log" 2>&1 || { cat "$project_dir/second.log"; exit 1; }
+"$repo_dir/scripts/haxeon" run --project "$project_dir/haxeon.toml" > "$project_dir/second.log" 2>&1 || { cat "$project_dir/second.log"; exit 1; }
 rg -q 'PASS: second generation' "$project_dir/second.log"
 echo 'PASS: persisted incremental builds retain nested wire helpers across caller edits'
 
@@ -84,7 +91,7 @@ run_schema() {
   server=0
  fi
  HAXEON_COMPILER_SERVER="$server" HAXEON_COMPILER_SESSION_DIR="$project_dir/session" \
-  "$repo_dir/scripts/haxeon" run --quiet --project "$project_dir/haxeon.json" > "$project_dir/$1.out"
+  "$repo_dir/scripts/haxeon" run --quiet --project "$project_dir/haxeon.toml" > "$project_dir/$1.out"
 }
 
 compare_builds() {
@@ -159,7 +166,7 @@ write_unserialized ' var x:Int;' ' var y:String;'
 
 build_with_stats() {
  HAXEON_COMPILER_SERVER=1 HAXEON_COMPILER_SESSION_DIR="$project_dir/session" \
-  "$repo_dir/scripts/haxeon" build --verbosity=detailed --project "$project_dir/haxeon.json" \
+  "$repo_dir/scripts/haxeon" build --verbosity=detailed --project "$project_dir/haxeon.toml" \
   > "$project_dir/stats.log" 2>&1 || { cat "$project_dir/stats.log"; exit 1; }
 }
 

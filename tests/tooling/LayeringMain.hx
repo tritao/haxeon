@@ -16,7 +16,7 @@ class LayeringMain {
 		expect(base, "clean", _ -> {}, []);
 		expect(base, "a dependency on a higher layer", root -> {
 			library(root, "mid", ["low", "high"]);
-		}, ["mid/haxeon.json:6: mid (layer 2) depends on high (layer 3), a higher layer"]);
+		}, ["mid/haxeon.toml:6: mid (layer 2) depends on high (layer 3), a higher layer"]);
 		expect(base, "an import that reaches a higher layer through an unconstrained unit", root -> {
 			library(root, "bridge", ["high"]);
 			library(root, "low", ["bridge"]);
@@ -40,7 +40,7 @@ class LayeringMain {
 		]);
 		expect(base, "a package two libraries define", root -> {
 			source(root, "high", "low/Extra.hx", "package low;\n\nclass Extra {}\n");
-		}, ["low/src/low/Low.hx:1: package low is split across high (${root}/high/haxeon.json), low (${root}/low/haxeon.json)"]);
+		}, ["low/src/low/Low.hx:1: package low is split across high (${root}/high/haxeon.toml), low (${root}/low/haxeon.toml)"]);
 		expect(base, "access to a unit outside the closure", root -> {
 			source(root, "low", "low/Low.hx",
 				"package low;\n\n@:access(mid.Mid, low.Sibling)\n@:allow(high.High) class Low {}\n");
@@ -50,7 +50,7 @@ class LayeringMain {
 		]);
 		expect(base, "a library on an application-only unit", root -> {
 			library(root, "high", ["mid", "umbrella"]);
-		}, ["high/haxeon.json:6: library high depends on umbrella, which only applications may depend on: declare the units it uses"]);
+		}, ["high/haxeon.toml:6: library high depends on umbrella, which only applications may depend on: declare the units it uses"]);
 		expectError(base, "a stale policy name", '"layering":{"layers":[["low"],["ghost"]]}',
 			'"ghost" matches no unit');
 		expectError(base, "a unit in two layers", '"layering":{"layers":[["low"],["lo*"]]}',
@@ -92,21 +92,21 @@ class LayeringMain {
 			"package high;\n\nimport mid.Mid;\n\n@:allow(low.Low, mid.Mid) class High {}\n");
 		library(root, "umbrella", ["high"]);
 		source(root, "umbrella", "umbrella/Umbrella.hx", "package umbrella;\n\nclass Umbrella {}\n");
-		write(root, "app/haxeon.json",
-			'{"version":1,"package":{"name":"app"},"entry":"app.Main","dependencies":{"umbrella":{"path":"../umbrella"}}}');
+		write(root, "app/haxeon.toml",
+			'version = 1\nentry = "app.Main"\n\n[package]\nname = "app"\n\n[dependencies]\numbrella = { path = "../umbrella" }\n');
 		source(root, "app", "app/Main.hx",
 			"package app;\n\nimport high.High;\nimport low.Low;\n\nfunction main() {}\n");
 		// A program's sources may share a library's package: a test beside its subject.
 		source(root, "app", "mid/MidCheck.hx", "package mid;\n\n@:access(high.High) class MidCheck {}\n");
-		write(root, "workspace.json", '{"version":1,"projects":[{"path":"app/haxeon.json","name":"app"}],$policy}');
+		write(root, "workspace.json", '{"version":1,"projects":[{"path":"app/haxeon.toml","name":"app"}],$policy}');
 		return root;
 	}
 
 	/** A library manifest, one dependency a line so that a finding names its line. */
 	static function library(root:String, name:String, dependencies:Array<String>):Void {
-		var lines = [for (dependency in dependencies) '    "$dependency": {"path": "../$dependency"}'];
-		write(root, '$name/haxeon.json',
-			'{\n  "version": 1,\n  "package": {"name": "$name"},\n  "dependencies": {\n${lines.join(",\n")}\n  }\n}\n');
+		var lines = [for (dependency in dependencies) '$dependency = { path = "../$dependency" }'];
+		write(root, '$name/haxeon.toml',
+			'version = 1\n[package]\nname = "$name"\n[dependencies]\n${lines.join("\n")}\n');
 	}
 
 	static function source(root:String, unit:String, relative:String, text:String):Void

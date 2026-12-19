@@ -6,10 +6,10 @@ import json, os, pathlib, selectors, signal, subprocess, sys, tempfile, time
 repo = pathlib.Path(sys.argv[1])
 with tempfile.TemporaryDirectory(prefix='haxeon-run-output-') as temporary:
     project = pathlib.Path(temporary); (project/'src').mkdir()
-    (project/'haxeon.json').write_text(json.dumps({'version':1,'package':{'name':'run-output-test'},'entry':'Main','sourceRoots':['src'],'target':'host','outputDir':'build'}))
+    (project/'haxeon.toml').write_text('version = 1\nentry = "Main"\nsourceRoots = ["src"]\ntarget = "host"\noutputDir = "build"\n\n[package]\nname = "run-output-test"\n')
     (project/'src/Main.hx').write_text('class Main { static function main():Void { Sys.println("CHILD_READY"); Sys.stdout().flush(); while (!sys.FileSystem.exists(Sys.args()[0])) Sys.sleep(0.01); Sys.println("CHILD_DONE"); Sys.stdout().flush(); } }')
     release = project/'release'
-    process = subprocess.Popen([str(repo/'scripts/haxeon'),'run','--project',str(project/'haxeon.json'),'--',str(release)],stdout=subprocess.PIPE,stderr=subprocess.STDOUT,start_new_session=True)
+    process = subprocess.Popen([str(repo/'scripts/haxeon'),'run','--project',str(project/'haxeon.toml'),'--',str(release)],stdout=subprocess.PIPE,stderr=subprocess.STDOUT,start_new_session=True)
     output = b''
     try:
         with selectors.DefaultSelector() as selector:

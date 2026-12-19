@@ -7,6 +7,7 @@ closureParameters = "borrowed"
 [package]
 name = "haxeon-audio"
 documentation = "required"
+friends = ["audio-tests"]
 
 [dependencies]
 haxeon-nativekit = { path = "../nativekit" }

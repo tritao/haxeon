@@ -20,7 +20,7 @@ private typedef CommandGroup = {
 /** The CLI's help: the global overview, grouped by task, and each command's own (`haxeon help build`, `haxeon build --help`). */
 class CliHelp {
 	static final BUILD_OPTIONS = [
-		"  --project PATH               The manifest to build, or its directory (default: this directory's haxeon.toml or haxeon.json)",
+		"  --project PATH               The manifest to build, or its directory (default: this directory's haxeon.toml)",
 		"  --target TARGET              host, android, wasm32, wasm-gc or OS-ARCH (default: the project's; see haxeon platforms)",
 		"  --build-mode MODE            development (default) or release",
 		"  --define NAME[=VALUE]        Add a conditional compilation define (repeatable)",
@@ -140,7 +140,7 @@ class CliHelp {
 			commands: [
 				{
 					name: "build",
-					summary: "Build the project in haxeon.toml (or haxeon.json)",
+					summary: "Build the project in haxeon.toml",
 					details: [
 						"Usage: haxeon build [options]",
 						""
@@ -272,7 +272,7 @@ class CliHelp {
 						"",
 						"  --check                      Report files that would change instead of rewriting them",
 						"  --stdin                      Format standard input to standard output",
-						"The style comes from the [format] section of haxeon.toml or haxeon.json (default: tabs, 120 columns)."
+						"The style comes from the [format] section of haxeon.toml (default: tabs, 120 columns)."
 					]
 				},
 				{
@@ -295,7 +295,7 @@ class CliHelp {
 						"  --no-server                  Run unbound-local, module-namespace, throw-non-exception and integer-text",
 						"                               in a process of their own, not in the compile server haxeon check",
 						"                               keeps for the files' project",
-						"  --manifest FILE              A haxeon.toml or haxeon.json whose source roots resolve imports",
+						"  --manifest FILE              A haxeon.toml whose source roots resolve imports",
 						"  --workspace FILE             The workspace whose units rule layering checks",
 						"  --layering FILE              Read the layering policy from FILE instead of the workspace file",
 						"  --fix --pin-wire TYPE FILE   Add permanent wire IDs to one declaration"

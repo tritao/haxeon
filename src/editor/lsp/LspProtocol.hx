@@ -1842,7 +1842,7 @@ class LspProtocol {
 
 	function formatting(request:Dynamic, token:CancellationToken, ranged:Bool):Array<Dynamic> {
 		token.check();
-		// The editor's tabSize and insertSpaces are ignored: the project's haxeon.json decides (ProjectFormat), so a file formats the
+		// The editor's tabSize and insertSpaces are ignored: the project's haxeon.toml decides (ProjectFormat), so a file formats the
 		// same from every editor and from `haxeon fmt`. Read fresh per request, so an edit to the setting takes effect at once.
 		var document = document(request),
 			params = required(request, "params"),

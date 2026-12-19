@@ -32,17 +32,20 @@ cp "$repo_dir/tests/ffi/cxx_owned_cmake_fixture.hpp" "$project_dir/foo/native/cx
 cp "$repo_dir/tests/ffi/cxx_owned_cmake_fixture.cpp" "$project_dir/foo/native/cxx_owned_cmake_fixture.cpp"
 cp "$repo_dir/tests/ffi/cxx_cmake_fixture.hpp" "$project_dir/foo/native/cxx_cmake_fixture.hpp"
 
-cat > "$project_dir/foo/haxeon.json" <<'JSON'
-{
-  "version": 1,
-  "package": { "name": "foo" },
-  "sourceRoots": ["src"],
-  "native": {
-    "cmake": { "source": "native", "target": "foo" }
-  },
-  "ffi": { "imports": ["ffi/cxx_thunk_project.ffi.json"] }
-}
-JSON
+cat > "$project_dir/foo/haxeon.toml" <<'TOML'
+version = 1
+sourceRoots = ["src"]
+
+[package]
+name = "foo"
+
+[native.cmake]
+source = "native"
+target = "foo"
+
+[ffi]
+imports = ["ffi/cxx_thunk_project.ffi.json"]
+TOML
 cat > "$project_dir/foo/native/CMakeLists.txt" <<'CMAKE'
 cmake_minimum_required(VERSION 3.16)
 project(foo LANGUAGES CXX)
@@ -92,15 +95,17 @@ cat > "$project_dir/foo/ffi/cxx_thunk_project.ffi.json" <<'JSON'
   "projection": true
 }
 JSON
-cat > "$project_dir/app/haxeon.json" <<'JSON'
-{
-  "version": 1,
-  "package": { "name": "app" },
-  "entry": "Main",
-  "sourceRoots": ["src"],
-  "dependencies": { "foo": { "path": "../foo" } }
-}
-JSON
+cat > "$project_dir/app/haxeon.toml" <<'TOML'
+version = 1
+entry = "Main"
+sourceRoots = ["src"]
+
+[package]
+name = "app"
+
+[dependencies]
+foo = { path = "../foo" }
+TOML
 cat > "$project_dir/app/src/Main.hx" <<'HX'
 import Counter;
 import CxxCmakeThunkProject;
@@ -137,7 +142,7 @@ run_cli() {
 	HAXEON_SDK="$sdk" HAXEON_COMPILER_SOURCE="$repo_dir/src" haxeon_source_cli "$@"
 }
 
-if ! first_output=$(run_cli build --verbosity normal --project "$project_dir/app/haxeon.json"); then
+if ! first_output=$(run_cli build --verbosity normal --project "$project_dir/app/haxeon.toml"); then
 	echo "CMake-backed project build failed; captured output:" >&2
 	printf '%s\n' "$first_output" >&2
 	echo "Produced native files:" >&2
@@ -168,7 +173,7 @@ grep -q 'callback: __cxx_cxxthunk__BinaryCallback @retained' "$project_dir/app/b
 grep -q 'return OwnedManagedWidget.adopt' "$project_dir/app/build/host/native/foo/ffi/cxx-cmake-thunk-project/projection/CxxCmakeThunkProjectFunctions.hx"
 
 set +e
-run_cli run --verbosity normal --project "$project_dir/app/haxeon.json"
+run_cli run --verbosity normal --project "$project_dir/app/haxeon.toml"
 run_status=$?
 set -e
 if [[ $run_status -ne 42 ]]; then
@@ -176,12 +181,12 @@ if [[ $run_status -ne 42 ]]; then
 	exit 1
 fi
 
-second_output=$(run_cli build --verbosity normal --project "$project_dir/app/haxeon.json")
+second_output=$(run_cli build --verbosity normal --project "$project_dir/app/haxeon.toml")
 [[ "$second_output" == *"native-cmake-build:foo"*"clean (fingerprint match)"* ]]
 [[ "$second_output" == *"native-link:foo:FfiNativeSharedLibrary"*"clean (fingerprint match)"* ]]
 
 printf '\n// invalidate the CMake-backed C++ thunk import\n' >> "$project_dir/foo/native/cxx_thunk_fixture.hpp"
-changed_output=$(run_cli build --verbosity normal --project "$project_dir/app/haxeon.json")
+changed_output=$(run_cli build --verbosity normal --project "$project_dir/app/haxeon.toml")
 [[ "$changed_output" == *"Import c++ FFI cxx-cmake-thunk-project"* ]]
 [[ "$changed_output" == *"Compile C++"* ]]
 [[ "$changed_output" == *"Link shared library foo FFI cxx-cmake-thunk-project"* ]]

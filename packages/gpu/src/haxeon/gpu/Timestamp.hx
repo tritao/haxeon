@@ -14,7 +14,7 @@ import nativekit.ffi.NativeKitGpu;
 /** Owns one asynchronous GPU timestamp interval. */
 class Timestamp implements Disposable {
 	final renderer:Renderer;
-	final registration:haxeon.platform.DisposalRegistration;
+	final registration:haxeon.platform.interop.DisposalRegistration;
 	final value:nkgpu_timestamp;
 	var disposed:Bool = false;
 

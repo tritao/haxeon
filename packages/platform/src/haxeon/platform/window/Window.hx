@@ -1,11 +1,11 @@
 package haxeon.platform.window;
 
 import haxeon.platform.BindingError;
-import haxeon.platform.DisposalRegistration;
-import haxeon.platform.DisposalRegistry;
 import haxeon.platform.app.Runtime;
 import haxeon.platform.event.EventPump;
 import haxeon.platform.event.EventSubscription;
+import haxeon.platform.interop.DisposalRegistration;
+import haxeon.platform.interop.DisposalRegistry;
 import haxeon.platform.window.Surface;
 import haxeon.platform.window.SurfaceOptions;
 import haxeon.platform.window.WebView;

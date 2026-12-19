@@ -1,7 +1,8 @@
 import haxeon.platform.app.Runtime;
-import haxeon.platform.event.EventSubscription;
-import haxeon.platform.event.PlatformEvent;
 
+import haxeon.audio.AudioEvent;
+import haxeon.audio.AudioEventSubscription;
+import haxeon.audio.AudioEvents;
 import haxeon.audio.Bus;
 import haxeon.audio.BusConcurrencyOptions;
 import haxeon.audio.BusEffect;
@@ -187,8 +188,8 @@ class MixerTests {
 		var first:Null<Voice> = null;
 		var second:Null<Voice> = null;
 		var completion:Null<Voice> = null;
-		var transitionSubscription:Null<EventSubscription> = null;
-		var completionSubscription:Null<EventSubscription> = null;
+		var transitionSubscription:Null<AudioEventSubscription> = null;
+		var completionSubscription:Null<AudioEventSubscription> = null;
 		var resourceCache:Null<ResourceCache> = null;
 		var audioBank:Null<AudioBank> = null;
 		var bankEntry:Null<AudioBankEntry> = null;
@@ -444,13 +445,13 @@ class MixerTests {
 			if (!rejected)
 				throw new Exception("Haxe audio bus concurrency limit did not reject a voice");
 			var firstHandle = first.nativeHandle(), secondHandle = second.nativeHandle();
-			transitionSubscription = runtime.events.listen(value -> {
+			transitionSubscription = AudioEvents.listen(runtime.events, value -> {
 				switch value {
-					case AudioVoiceStolen(source) if (source.rawValue == firstHandle.rawValue):
+					case VoiceStolen(source) if (source.rawValue == firstHandle.rawValue):
 						stolenTransition = true;
-					case AudioVoiceVirtualized(source) if (source.rawValue == secondHandle.rawValue):
+					case VoiceVirtualized(source) if (source.rawValue == secondHandle.rawValue):
 						virtualizedTransition = true;
-					case AudioVoiceResumed(source) if (source.rawValue == secondHandle.rawValue):
+					case VoiceResumed(source) if (source.rawValue == secondHandle.rawValue):
 						resumedTransition = true;
 					case _:
 				}
@@ -721,9 +722,9 @@ class MixerTests {
 				throw new Exception("Haxe audio bus did not observe playback");
 			var completed = false;
 			var completionHandle = completion.nativeHandle();
-			completionSubscription = runtime.events.listen(value -> {
+			completionSubscription = AudioEvents.listen(runtime.events, value -> {
 				switch value {
-					case AudioVoiceComplete(source) if (source.rawValue == completionHandle.rawValue):
+					case VoiceComplete(source) if (source.rawValue == completionHandle.rawValue):
 						completed = true;
 					case _:
 						completed = completed;

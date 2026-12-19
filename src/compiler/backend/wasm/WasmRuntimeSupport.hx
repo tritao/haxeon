@@ -266,6 +266,46 @@ class WasmRuntimeSupport {
 		return {objects: objects, enums: enums, reflects: reflects};
 	}
 
+	/** Validates a runtime call's output type, argument types, and lowered local count. */
+	public static function expectSignature(output:IrValue, arguments:Array<IrValue>, argumentLocals:Array<Int>,
+			expectedResult:IrType, expectedArgs:Array<IrType>, message:String):Void {
+		if (!IrVerifier.sameType(output.type, expectedResult)
+			|| arguments.length != expectedArgs.length
+			|| argumentLocals.length != expectedArgs.length)
+			throw new InternalError(message);
+		for (i in 0...expectedArgs.length)
+			if (!IrVerifier.sameType(arguments[i].type, expectedArgs[i]))
+				throw new InternalError(message);
+	}
+
+	/**
+	 * Shared `translate(record, position)` scan loop for map walk records (ADR 0029): counts dropped positions strictly
+	 * before `positionLocal` (arg 1) and returns `positionLocal - indexLocal`.
+	 */
+	public static function emitWalkTranslateLoop(indexLocal:Int, positionLocal:Int,
+			loadCount:Array<WasmInstruction>, loadDropAtIndex:Array<WasmInstruction>):Array<WasmInstruction>
+		return [Block(null), Loop(null), LocalGet(indexLocal)]
+			.concat(loadCount)
+			.concat([I32LtS, I32Eqz, BrIf(1)])
+			.concat(loadDropAtIndex)
+			.concat([
+				LocalGet(positionLocal),
+				I32LtS,
+				I32Eqz,
+				BrIf(1),
+				LocalGet(indexLocal),
+				I32Const(1),
+				I32Add,
+				LocalSet(indexLocal),
+				Br(0),
+				End,
+				End,
+				LocalGet(positionLocal),
+				LocalGet(indexLocal),
+				I32Sub,
+				Return
+			]);
+
 	/** Inheritance depth of each object class in `program`, for base-first or derived-first dispatch ordering. */
 	public static function objectInheritanceDepth(program:IrProgram):String->Int {
 		var bases:Map<String, Null<String>> = [for (object in program.objects) object.name => object.base];

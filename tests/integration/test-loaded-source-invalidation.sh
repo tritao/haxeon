@@ -6,9 +6,16 @@ haxeon_require_hashlink
 project_dir=$(mktemp -d "${TMPDIR:-/tmp}/haxeon-loaded-sources.XXXXXX")
 trap 'rm -rf -- "$project_dir"' EXIT
 mkdir -p "$project_dir/src"
-cat > "$project_dir/haxeon.json" <<'JSON'
-{"version":1,"package":{"name":"app"},"entry":"Main","sources":["src/Main.hx"],"sourceRoots":["src"],"scopeSourceRoots":false}
-JSON
+cat > "$project_dir/haxeon.toml" <<'TOML'
+version = 1
+entry = "Main"
+sources = ["src/Main.hx"]
+sourceRoots = ["src"]
+scopeSourceRoots = false
+
+[package]
+name = "app"
+TOML
 cat > "$project_dir/src/Main.hx" <<'HX'
 function main():Int return Dependency.answer();
 HX
@@ -16,7 +23,7 @@ write_dependency() {
 	printf 'class Dependency { public static function answer():Int return %s; }\n' "$1" > "$project_dir/src/Dependency.hx"
 }
 build_project() {
-	HAXEON_SDK="$root_dir/out/sdk" HAXEON_COMPILER_SOURCE="$root_dir/src" haxeon_source_cli build --verbosity normal --project "$project_dir/haxeon.json"
+	HAXEON_SDK="$root_dir/out/sdk" HAXEON_COMPILER_SOURCE="$root_dir/src" haxeon_source_cli build --verbosity normal --project "$project_dir/haxeon.toml"
 }
 check_exit() {
 	local status=0

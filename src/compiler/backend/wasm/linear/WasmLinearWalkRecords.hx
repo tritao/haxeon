@@ -4,6 +4,7 @@ import compiler.core.Symbol.SymbolTable;
 import compiler.core.InternalError;
 import compiler.ir.Ir.IrType;
 import compiler.backend.wasm.WasmLayout;
+import compiler.backend.wasm.WasmRuntimeSupport;
 import compiler.backend.wasm.lower.WasmFunctionBuilder.WasmFunctionBuilder;
 import compiler.backend.wasm.WasmTypes.WasmInstruction;
 import compiler.backend.wasm.WasmTypes.WasmValueType;
@@ -43,36 +44,15 @@ class WasmLinearWalkRecords {
 					End,
 					LocalGet(2),
 					I32Load(WasmLayout.MAP_WALK_DROPS_COUNT_OFFSET),
-					LocalSet(4),
-					Block(null),
-					Loop(null),
-					LocalGet(3),
-					LocalGet(4),
-					I32LtS,
-					I32Eqz,
-					BrIf(1),
+					LocalSet(4)
+				].concat(WasmRuntimeSupport.emitWalkTranslateLoop(3, 1, [LocalGet(4)], [
 					LocalGet(2),
 					LocalGet(3),
 					I32Const(4),
 					I32Mul,
 					I32Add,
-					I32Load(WasmLayout.MAP_WALK_DROPS_DATA_OFFSET),
-					LocalGet(1),
-					I32LtS,
-					I32Eqz,
-					BrIf(1),
-					LocalGet(3),
-					I32Const(1),
-					I32Add,
-					LocalSet(3),
-					Br(0),
-					End,
-					End,
-					LocalGet(1),
-					LocalGet(3),
-					I32Sub,
-					Return
-				]));
+					I32Load(WasmLayout.MAP_WALK_DROPS_DATA_OFFSET)
+				]))));
 			case "successor": module.addFunction(WasmFunctionBuilder.fromRaw(name,
 				{parameters: [I32], results: [I32]}, [], [
 					LocalGet(0),

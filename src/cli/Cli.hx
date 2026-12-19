@@ -372,7 +372,7 @@ class Cli {
 			else if (argument == "--stdin")
 				stdin = true;
 			else if (StringTools.startsWith(argument, "-"))
-				throw new UsageError('Unknown fmt option "$argument" (indentation and line width come from the [format] section of haxeon.toml or haxeon.json)');
+				throw new UsageError('Unknown fmt option "$argument" (indentation and line width come from the [format] section of haxeon.toml)');
 			else
 				paths.push(argument);
 		if (stdin && paths.length > 0)

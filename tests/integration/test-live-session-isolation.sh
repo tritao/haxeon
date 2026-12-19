@@ -15,17 +15,16 @@ with tempfile.TemporaryDirectory(prefix='haxeon-live-session-') as directory:
     first, second = root / 'first', root / 'second'
     for project in (first, second):
         (project / 'src').mkdir(parents=True)
-        (project / 'haxeon.json').write_text(json.dumps({
-            'version': 1, 'package': {'name': 'fixture'}, 'entry': 'Main',
-            'sourceRoots': ['src'], 'outputDir': 'build',
-        }))
+        (project / 'haxeon.toml').write_text(
+            'version = 1\nentry = "Main"\nsourceRoots = ["src"]\noutputDir = "build"\n\n[package]\nname = "fixture"\n'
+        )
     def edit(project, value):
         (project / 'src/Main.hx').write_text(
             f'class Main {{ public static function main():Int {{ return {value}; }} }}\n')
     def build(project, name):
         output = project / 'build' / (name + '.hl')
         result = subprocess.run([str(repo / 'scripts/haxeon'), 'build', '--compiler-only', '--patchable',
-                                 '--verbosity=normal', '--jobs=2', '--project', str(project / 'haxeon.json'),
+                                 '--verbosity=normal', '--jobs=2', '--project', str(project / 'haxeon.toml'),
                                  '--output=' + str(output)], env=env, capture_output=True, text=True, timeout=180)
         assert result.returncode == 0, result.stdout + result.stderr
         assert 'using one-shot compilation' not in result.stdout, result.stdout

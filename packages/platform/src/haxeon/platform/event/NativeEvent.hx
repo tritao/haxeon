@@ -67,13 +67,26 @@ internal class NativeEvent {
 			return answer;
 		var value = WindowEventDecoder.decode(context);
 		if (value == null) value = InputEventDecoder.decode(context);
-		if (value == null) value = AudioEventDecoder.decode(context);
 		return Happened(value != null ? value : Raw(context.kind, context.source, context.request,
 			context.result, context.flags, context.dataCount, context.data));
 	}
 
+	static function isAudioKind(kind:EventKind):Bool
+		return switch kind {
+			case EventKind.AudioClipReady | EventKind.AudioClipLoadFailed
+				| EventKind.AudioVoiceReady | EventKind.AudioVoiceLoadFailed
+				| EventKind.AudioVoiceComplete | EventKind.AudioVoiceStolen
+				| EventKind.AudioVoiceVirtualized | EventKind.AudioVoiceResumed
+				| EventKind.AudioVoiceStreamFailed | EventKind.AudioDeviceStarted
+				| EventKind.AudioDeviceStopped | EventKind.AudioDeviceRerouted
+				| EventKind.AudioDeviceInterruptionBegan | EventKind.AudioDeviceInterruptionEnded:
+				true;
+			case _: false;
+		}
+
 	/** Decodes the held event, without releasing it. */
-	public function decode(?httpHandler:Event->Null<Void->Void>):Delivery {
+	public function decode(?httpHandler:Event->Null<Void->Void>,
+			?audioHandler:Event->Null<Void->Void>):Delivery {
 		if (kind == EventKind.HttpHeaders || kind == EventKind.HttpComplete || kind == EventKind.HttpDataAvailable
 			|| kind == EventKind.HttpProgress) {
 			if (httpHandler != null) {
@@ -82,13 +95,19 @@ internal class NativeEvent {
 				return deliver == null ? Nothing : Handled(deliver);
 			}
 		}
+		if (audioHandler != null && isAudioKind(kind)) {
+			ensureOpen();
+			var deliver = audioHandler(event);
+			return deliver == null ? Nothing : Handled(deliver);
+		}
 		return decodeSnapshot(snapshot());
 	}
 
 	/** Decodes and releases the held event, including when decoding throws. */
-	public function take(?httpHandler:Event->Null<Void->Void>):Delivery {
+	public function take(?httpHandler:Event->Null<Void->Void>,
+			?audioHandler:Event->Null<Void->Void>):Delivery {
 		defer release();
-		return decode(httpHandler);
+		return decode(httpHandler, audioHandler);
 	}
 
 	/** Releases the native payload. Returns false when nothing is held. */

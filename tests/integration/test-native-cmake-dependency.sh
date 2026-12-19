@@ -11,14 +11,22 @@ trap 'rm -rf -- "$fixture"' EXIT
 export HAXEON_NATIVE_CACHE="$fixture/native-cache"
 mkdir -p "$fixture/base/native" "$fixture/base/src" "$fixture/top/native" "$fixture/top/src" "$fixture/app/src"
 
-cat > "$fixture/base/haxeon.json" <<'JSON'
-{
-  "version": 1, "package": {"name": "base"}, "sourceRoots": ["src"],
-  "ffi": {"interfaces": ["base.hxi"]},
-  "native": {"cmake": {"source": "native", "target": "base_count", "library": "base_count"}},
-  "target": "host"
-}
-JSON
+cat > "$fixture/base/haxeon.toml" <<'TOML'
+version = 1
+sourceRoots = ["src"]
+target = "host"
+
+[package]
+name = "base"
+
+[ffi]
+interfaces = ["base.hxi"]
+
+[native.cmake]
+source = "native"
+target = "base_count"
+library = "base_count"
+TOML
 cat > "$fixture/base/native/CMakeLists.txt" <<'CMAKE'
 cmake_minimum_required(VERSION 3.21)
 project(base_native LANGUAGES C)
@@ -34,15 +42,25 @@ interface Base @target("portable-abi64") @library("base_count") {
 }
 HXI
 
-cat > "$fixture/top/haxeon.json" <<'JSON'
-{
-  "version": 1, "package": {"name": "top"}, "sourceRoots": ["src"],
-  "dependencies": {"base": {"path": "../base"}},
-  "ffi": {"interfaces": ["top.hxi"]},
-  "native": {"cmake": {"source": "native", "target": "top_count", "library": "top_count"}},
-  "target": "host"
-}
-JSON
+cat > "$fixture/top/haxeon.toml" <<'TOML'
+version = 1
+sourceRoots = ["src"]
+target = "host"
+
+[package]
+name = "top"
+
+[dependencies]
+base = { path = "../base" }
+
+[ffi]
+interfaces = ["top.hxi"]
+
+[native.cmake]
+source = "native"
+target = "top_count"
+library = "top_count"
+TOML
 cat > "$fixture/top/native/CMakeLists.txt" <<'CMAKE'
 cmake_minimum_required(VERSION 3.21)
 project(top_native LANGUAGES C)
@@ -57,12 +75,19 @@ interface Top @target("portable-abi64") @library("top_count") {
 }
 HXI
 
-cat > "$fixture/app/haxeon.json" <<'JSON'
-{
-  "version": 1, "package": {"name": "dependency-app"}, "entry": "Main", "sourceRoots": ["src"],
-  "dependencies": {"top": {"path": "../top"}, "base": {"path": "../base"}}, "target": "host"
-}
-JSON
+cat > "$fixture/app/haxeon.toml" <<'TOML'
+version = 1
+entry = "Main"
+sourceRoots = ["src"]
+target = "host"
+
+[package]
+name = "dependency-app"
+
+[dependencies]
+top = { path = "../top" }
+base = { path = "../base" }
+TOML
 cat > "$fixture/app/src/Main.hx" <<'HX'
 class Main {
   static function main():Int {
@@ -74,7 +99,7 @@ HX
 
 # 1 + (40 + 2): the second call counts on in the same copy of base_count.
 set +e
-"$repo_dir/scripts/haxeon" run --project="$fixture/app/haxeon.json" >"$fixture/run.log" 2>&1
+"$repo_dir/scripts/haxeon" run --project="$fixture/app/haxeon.toml" >"$fixture/run.log" 2>&1
 status=$?
 set -e
 if [[ $status -ne 43 ]]; then

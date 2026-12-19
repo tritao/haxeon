@@ -17,7 +17,7 @@ import std.bytes.Bytes;
 /** Owns one asynchronous image or buffer readback request. */
 class Readback implements Disposable {
 	final renderer:Renderer;
-	final registration:haxeon.platform.DisposalRegistration;
+	final registration:haxeon.platform.interop.DisposalRegistration;
 	final value:nkgpu_readback;
 	var disposed:Bool = false;
 

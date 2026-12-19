@@ -24,20 +24,22 @@ mkdir -p "$project_dir/ffi" "$project_dir/native" "$project_dir/src"
 cp "$repo_dir/tests/ffi/cxx_thunk_fixture.hpp" "$project_dir/ffi/cxx_thunk_fixture.hpp"
 cp "$repo_dir/tests/ffi/cxx_thunk_fixture.cpp" "$project_dir/native/cxx_thunk_fixture.cpp"
 
-cat > "$project_dir/haxeon.json" <<'JSON'
-{
-  "version": 1,
-  "package": { "name": "app" },
-  "entry": "Main",
-  "sourceRoots": ["src"],
-  "native": {
-    "sources": ["native/cxx_thunk_fixture.cpp"],
-    "includeDirs": ["ffi"],
-    "std": "c++20"
-  },
-  "ffi": { "imports": ["ffi/cxx_thunk_project.ffi.json"] }
-}
-JSON
+cat > "$project_dir/haxeon.toml" <<'TOML'
+version = 1
+entry = "Main"
+sourceRoots = ["src"]
+
+[package]
+name = "app"
+
+[native]
+sources = ["native/cxx_thunk_fixture.cpp"]
+includeDirs = ["ffi"]
+std = "c++20"
+
+[ffi]
+imports = ["ffi/cxx_thunk_project.ffi.json"]
+TOML
 cat > "$project_dir/ffi/cxx_thunk_project.ffi.json" <<'JSON'
 {
   "version": 1,
@@ -78,7 +80,7 @@ run_cli() {
 	HAXEON_SDK="$sdk" HAXEON_COMPILER_SOURCE="$repo_dir/src" haxeon_source_cli "$@"
 }
 
-first_output=$(run_cli build --verbosity normal --project "$project_dir/haxeon.json")
+first_output=$(run_cli build --verbosity normal --project "$project_dir/haxeon.toml")
 [[ "$first_output" == *"Import c++ FFI cxx-thunk-project"* ]]
 [[ "$first_output" == *"Compile C++"* ]]
 [[ "$first_output" == *"Link shared library app"* ]]
@@ -92,7 +94,7 @@ test -s "$project_dir/build/host/native/app/ffi/cxx-thunk-project/projection/Cxx
 grep -q 'haxeon_cxx_thunk_last_error' "$project_dir/build/host/native/app/ffi/cxx-thunk-project/cxx-thunk-project-thunks.cpp"
 
 set +e
-run_cli run --verbosity normal --project "$project_dir/haxeon.json"
+run_cli run --verbosity normal --project "$project_dir/haxeon.toml"
 run_status=$?
 set -e
 if [[ $run_status -ne 42 ]]; then
@@ -100,13 +102,13 @@ if [[ $run_status -ne 42 ]]; then
 	exit 1
 fi
 
-second_output=$(run_cli build --verbosity normal --project "$project_dir/haxeon.json")
+second_output=$(run_cli build --verbosity normal --project "$project_dir/haxeon.toml")
 [[ "$second_output" == *"ffi-import:"*"clean (fingerprint match)"* ]]
 [[ "$second_output" == *"native-compile:"*"clean (fingerprint match)"* ]]
 [[ "$second_output" == *"native-link:"*"clean (fingerprint match)"* ]]
 
 printf '\n// invalidate the project C++ thunk import\n' >> "$project_dir/ffi/cxx_thunk_fixture.hpp"
-changed_output=$(run_cli build --verbosity normal --project "$project_dir/haxeon.json")
+changed_output=$(run_cli build --verbosity normal --project "$project_dir/haxeon.toml")
 [[ "$changed_output" == *"Import c++ FFI cxx-thunk-project"* ]]
 [[ "$changed_output" == *"Compile C++"* ]]
 [[ "$changed_output" == *"Link shared library app"* ]]

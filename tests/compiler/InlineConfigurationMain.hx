@@ -20,16 +20,16 @@ class InlineConfigurationMain {
 	}
 
 	static function main():Void {
-		var base = '{"version":1,"package":{"name":"test"},"entry":"Main"';
-		expect(PackageManifest.parse("test/haxeon.json", base + '}').inlineEnabled == null,
+		var base = 'version = 1\nentry = "Main"\n\n[package]\nname = "test"\n';
+		expect(PackageManifest.parse("test/haxeon.toml", base).inlineEnabled == null,
 			"inherit omitted inline setting");
-		expect(PackageManifest.parse("test/haxeon.json", base + ',"inline":false}').inlineEnabled == false,
+		expect(PackageManifest.parse("test/haxeon.toml", 'inline = false\n' + base).inlineEnabled == false,
 			"parse inline false");
-		expect(PackageManifest.parse("test/haxeon.json", base + ',"inline":true}').inlineEnabled == true,
+		expect(PackageManifest.parse("test/haxeon.toml", 'inline = true\n' + base).inlineEnabled == true,
 			"parse inline true");
 		var rejected = false;
 		try
-			PackageManifest.parse("test/haxeon.json", base + ',"inline":"false"}')
+			PackageManifest.parse("test/haxeon.toml", 'inline = "false"\n' + base)
 		catch (_:Dynamic)
 			rejected = true;
 		expect(rejected, "reject nonboolean inline setting");

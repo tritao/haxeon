@@ -1,10 +1,10 @@
 package haxeon.http;
 
 import haxeon.platform.BindingError;
-import haxeon.platform.DisposalRegistration;
 import haxeon.platform.NativeKitError;
 import haxeon.platform.NativeKitStatus;
 import haxeon.platform.event.EventPump;
+import haxeon.platform.interop.DisposalRegistration;
 import nativekit.ffi.NativeKit;
 import nativekit.ffi.NativeKitNet;
 import nativekit.ffi.NativeKitNetConstants;

@@ -1,12 +1,13 @@
 package haxeon.audio.playback;
 
+import haxeon.audio.AudioEvent;
+import haxeon.audio.AudioEventSubscription;
+import haxeon.audio.AudioEvents;
 import haxeon.audio.Bus;
 import haxeon.audio.Mixer;
 import haxeon.audio.Voice;
 import haxeon.platform.BindingError;
 import haxeon.platform.event.EventPump;
-import haxeon.platform.event.EventSubscription;
-import haxeon.platform.event.PlatformEvent;
 
 import haxeon.platform.NativeKitError;
 import nativekit.ffi.NativeKit;
@@ -22,7 +23,7 @@ import nativekit.ffi.NativeKitTypes;
 class AudioTrackPlayer implements Disposable {
 	final events:EventPump;
 	final bus:Null<Bus>;
-	final subscription:EventSubscription;
+	final subscription:AudioEventSubscription;
 	var currentTrackValue:Null<AudioTrack>;
 	var currentVoiceValue:Null<Voice>;
 	var outgoingTrackValue:Null<AudioTrack>;
@@ -57,7 +58,7 @@ class AudioTrackPlayer implements Disposable {
 			throw BindingError.invalidArgument("AudioTrackPlayer.new", "Audio track player bus must be live");
 		this.events = events;
 		this.bus = bus;
-		this.subscription = events.listen(onNativeEvent);
+		this.subscription = AudioEvents.listen(events, onNativeEvent);
 	}
 
 	/** Starts a track, replacing the current track; supplied timing enables a transition-style start. */
@@ -251,12 +252,12 @@ class AudioTrackPlayer implements Disposable {
 	public function isDisposed():Bool
 		return disposed;
 
-	function onNativeEvent(value:PlatformEvent):Void {
+	function onNativeEvent(value:AudioEvent):Void {
 		switch value {
-			case AudioVoiceComplete(source): handleVoiceEnded(source);
-			case AudioVoiceStolen(source): handleVoiceEnded(source);
-			case AudioVoiceLoadFailed(source, error): handleVoiceFailed(source, error);
-			case AudioVoiceStreamFailed(source, error): handleVoiceFailed(source, error);
+			case VoiceComplete(source): handleVoiceEnded(source);
+			case VoiceStolen(source): handleVoiceEnded(source);
+			case VoiceLoadFailed(source, error): handleVoiceFailed(source, error);
+			case VoiceStreamFailed(source, error): handleVoiceFailed(source, error);
 			case _: return;
 		}
 	}

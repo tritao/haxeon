@@ -1,5 +1,7 @@
-package haxeon.platform;
+package haxeon.platform.interop;
 
+import haxeon.platform.BindingError;
+import haxeon.platform.NativeKitStatus;
 import nativekit.ffi.NativeKit;
 import nativekit.ffi.NativeKitTypes.GraphicsApi;
 import nativekit.ffi.NativeKitTypes.GraphicsImage;

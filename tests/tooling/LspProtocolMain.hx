@@ -1667,7 +1667,7 @@ class LspProtocolMain {
 			method: "textDocument/formatting",
 			params: {textDocument: {uri: formattingUri}, options: {tabSize: 2, insertSpaces: true}}
 		}));
-		// The editor's options ask for two spaces, but the project setting decides (ProjectFormat): no haxeon.json here, so tabs.
+		// The editor's options ask for two spaces, but the project setting decides (ProjectFormat): no haxeon.toml here, so tabs.
 		if (formattingResponse.result.length != 1
 			|| applyLspEdit(formattingDocument, formattingResponse.result[0]).indexOf("\n\t\treturn 42;\n") < 0)
 			throw "LSP document formatting did not map the compiler edit";
@@ -2143,8 +2143,8 @@ class LspProtocolMain {
 		try {
 			sys.FileSystem.createDirectory(base + "/loose");
 			sys.FileSystem.createDirectory(base + "/sdk/packages/demo/src/demo");
-			sys.io.File.saveContent(base + "/sdk/packages/demo/haxeon.json",
-				'{"version":1,"package":{"name":"demo"},"sourceRoots":["src"],"scopeSourceRoots":false}');
+			sys.io.File.saveContent(base + "/sdk/packages/demo/haxeon.toml",
+				'version = 1\nsourceRoots = ["src"]\nscopeSourceRoots = false\n\n[package]\nname = "demo"\n');
 			sys.io.File.saveContent(base + "/sdk/packages/demo/src/demo/Thing.hx",
 				"package demo; class Thing { public static function ok():Int return 7; }");
 			var loosePath = base + "/loose/Main.hx",
@@ -2273,8 +2273,8 @@ class LspProtocolMain {
 				+ "\t/* caf\u00e9 😀 */ public static function invoke():Int return OpenEntry.entry() + OpenEntry.entry();\r\n"
 				+ "}\r\n";
 		sys.FileSystem.createDirectory(base + "/src");
-		sys.io.File.saveContent(base + "/haxeon.json",
-			'{"version":1,"package":{"name":"closedpos"},"entry":"OpenEntry","sourceRoots":["src"]}');
+		sys.io.File.saveContent(base + "/haxeon.toml",
+			'version = 1\nentry = "OpenEntry"\nsourceRoots = ["src"]\n\n[package]\nname = "closedpos"\n');
 		sys.io.File.saveContent(openPath, openSource);
 		sys.io.File.saveContent(closedPath, closedSource);
 		var closedDoc = new LspDocument(closedUri, closedPath, 0, closedSource),
@@ -2602,10 +2602,10 @@ class LspProtocolMain {
 			sys.FileSystem.createDirectory(directory);
 		if (Sys.command("ln", ["-s", target, base]) != 0)
 			throw "could not link the workspace";
-		sys.io.File.saveContent(base + "/app/haxeon.json",
-			'{"version":1,"package":{"name":"demo"},"entry":"app.Main","sourceRoots":["src"],"dependencies":{"helper":{"path":"../lib"}}}');
-		sys.io.File.saveContent(base + "/lib/haxeon.json",
-			'{"version":1,"package":{"name":"helper"},"sourceRoots":["code"]}');
+		sys.io.File.saveContent(base + "/app/haxeon.toml",
+			'version = 1\nentry = "app.Main"\nsourceRoots = ["src"]\n\n[package]\nname = "demo"\n\n[dependencies]\nhelper = { path = "../lib" }\n');
+		sys.io.File.saveContent(base + "/lib/haxeon.toml",
+			'version = 1\nsourceRoots = ["code"]\n\n[package]\nname = "helper"\n');
 		sys.io.File.saveContent(base + "/lib/code/Value.hx",
 			"class Value { public static function answer():Int return 42; }");
 		var mainPath = base + "/app/src/app/Main.hx",
@@ -2635,10 +2635,10 @@ class LspProtocolMain {
 		var base = haxe.io.Path.normalize(sys.FileSystem.fullPath("out")) + "/lsp-internal-" + Std.random(0x7fffffff);
 		sys.FileSystem.createDirectory(base + "/app/src");
 		sys.FileSystem.createDirectory(base + "/lib/src/lib");
-		sys.io.File.saveContent(base + "/app/haxeon.json",
-			'{"version":1,"package":{"name":"app"},"entry":"Main","sourceRoots":["src"],"dependencies":{"lib":{"path":"../lib"}}}');
-		sys.io.File.saveContent(base + "/lib/haxeon.json",
-			'{"version":1,"package":{"name":"lib"},"sourceRoots":["src"]}');
+		sys.io.File.saveContent(base + "/app/haxeon.toml",
+			'version = 1\nentry = "Main"\nsourceRoots = ["src"]\n\n[package]\nname = "app"\n\n[dependencies]\nlib = { path = "../lib" }\n');
+		sys.io.File.saveContent(base + "/lib/haxeon.toml",
+			'version = 1\nsourceRoots = ["src"]\n\n[package]\nname = "lib"\n');
 		sys.io.File.saveContent(base + "/lib/src/lib/Cache.hx",
 			"package lib; internal class Cache { public static function size():Int return 1; }");
 		var mainPath = base + "/app/src/Main.hx",
@@ -2682,8 +2682,8 @@ class LspProtocolMain {
 	static function documentedManifestWorkspace():Void {
 		var base = haxe.io.Path.normalize(sys.FileSystem.fullPath("out")) + "/lsp-documented-" + Std.random(0x7fffffff);
 		sys.FileSystem.createDirectory(base + "/src");
-		sys.io.File.saveContent(base + "/haxeon.json",
-			'{"version":1,"package":{"name":"app","documentation":"required"},"entry":"Main","sourceRoots":["src"]}');
+		sys.io.File.saveContent(base + "/haxeon.toml",
+			'version = 1\nentry = "Main"\nsourceRoots = ["src"]\n\n[package]\nname = "app"\ndocumentation = "required"\n');
 		var main =
 			"/** The program. */ class Main { /** Runs it. */ public static function main():Int return Tool.answer(); }",
 			undocumented = "/** A tool. */ class Tool { public static function answer():Int return 42; }",
@@ -2742,8 +2742,8 @@ class LspProtocolMain {
 		var base = haxe.io.Path.normalize(sys.FileSystem.fullPath("out")) + "/lsp-offline-" + Std.random(0x7fffffff),
 			previousCache = Sys.getEnv("HAXEON_SOURCE_CACHE");
 		sys.FileSystem.createDirectory(base + "/src");
-		sys.io.File.saveContent(base + "/haxeon.json",
-			'{"version":1,"package":{"name":"app"},"entry":"Main","sourceRoots":["src"],"dependencies":{"dep":{"git":"https://example.invalid/dep.git","rev":"0123456789012345678901234567890123456789"}}}');
+		sys.io.File.saveContent(base + "/haxeon.toml",
+			'version = 1\nentry = "Main"\nsourceRoots = ["src"]\n\n[package]\nname = "app"\n\n[dependencies]\ndep = { git = "https://example.invalid/dep.git", rev = "0123456789012345678901234567890123456789" }\n');
 		sys.io.File.saveContent(base + "/src/Main.hx", "class Main { public static function main():Int return 0; }");
 		Sys.putEnv("HAXEON_SOURCE_CACHE", base + "/cache");
 		var protocol = LspProtocol.over(new compiler.service.LanguageService("stdlib", null, true)),
@@ -2777,7 +2777,7 @@ class LspProtocolMain {
 	}
 
 	/**
-	 * Without a haxeon.json, `build` and `out` are presumed to be outputs only in a project's own directory: here a class path
+	 * Without a haxeon.toml, `build` and `out` are presumed to be outputs only in a project's own directory: here a class path
 	 * that is the HXML's directory (an unconfigured workspace root is one too). Below a class path such as `-cp src` they are packages
 	 * (this repository's src/build), and the outputs there are the targets the HXML names.
 	 */
@@ -2878,10 +2878,10 @@ class LspProtocolMain {
 			base + "/lib/code/build"
 		])
 			sys.FileSystem.createDirectory(directory);
-		sys.io.File.saveContent(base + "/app/haxeon.json",
-			'{"version":1,"package":{"name":"demo"},"entry":"app.Main","sourceRoots":["src"],"outputDir":"src/generated","scopeSourceRoots":false,"dependencies":{"helper":{"path":"../lib"}}}');
-		sys.io.File.saveContent(base + "/lib/haxeon.json",
-			'{"version":1,"package":{"name":"helper"},"sourceRoots":["code"],"sources":["code/dep/Value.hx"],"scopeSourceRoots":false}');
+		sys.io.File.saveContent(base + "/app/haxeon.toml",
+			'version = 1\nentry = "app.Main"\nsourceRoots = ["src"]\noutputDir = "src/generated"\nscopeSourceRoots = false\n\n[package]\nname = "demo"\n\n[dependencies]\nhelper = { path = "../lib" }\n');
+		sys.io.File.saveContent(base + "/lib/haxeon.toml",
+			'version = 1\nsourceRoots = ["code"]\nsources = ["code/dep/Value.hx"]\nscopeSourceRoots = false\n\n[package]\nname = "helper"\n');
 		// A package directory named build is source when the manifest names its output elsewhere, even beside listed sources.
 		sys.io.File.saveContent(base + "/lib/code/build/Digest.hx", "package build; class Digest {} ");
 		sys.io.File.saveContent(base + "/lib/code/dep/Value.hx",
@@ -2906,7 +2906,7 @@ class LspProtocolMain {
 			|| !protocol.project.hasDiskSource(base + "/app/src/build/BuildDiagnostic.hx")
 			|| !protocol.project.hasDiskSource(base + "/lib/code/build/Digest.hx")
 			|| protocol.project.hasDiskSource(base + "/app/src/generated/Artifact.hx"))
-			throw "haxeon.json source roots and local package dependencies were not discovered";
+			throw "haxeon.toml source roots and local package dependencies were not discovered";
 		var broken = StringTools.replace(source, "var answer = Value.answer()", 'var answer:Int = "wrong"'),
 			messages = protocol.handle(Json.stringify({
 				jsonrpc: "2.0",
@@ -2990,7 +2990,7 @@ class LspProtocolMain {
 				throw "nested workspace did not publish document diagnostics";
 			if (roots.length == 3 && nested.project.configurations.length != 1)
 				throw "overlapping source folders duplicated the manifest configuration";
-			if (!nested.project.isConfiguration(base + "/app/haxeon.json"))
+			if (!nested.project.isConfiguration(base + "/app/haxeon.toml"))
 				throw "manifest edits are not watched";
 		}
 		var deferred = LspProtocol.over(new compiler.service.LanguageService("stdlib", null, true)),
@@ -3080,8 +3080,8 @@ class LspProtocolMain {
 			'interface fixture @target("portable-abi64") @library("fixture") { const VALUE = 17; }');
 		sys.io.File.saveContent(base + "/app/fixture.hxmap",
 			'{"interface":"fixture","package":"projected","modules":{"functions":"Fixture","types":"FixtureTypes","constants":"FixtureConstants"}}');
-		sys.io.File.saveContent(base + "/app/haxeon.json",
-			'{"version":1,"package":{"name":"demo"},"sourceRoots":["src"],"scopeSourceRoots":false,"ffi":{"interfaces":["fixture.hxi"],"projections":["fixture.hxmap"]}}');
+		sys.io.File.saveContent(base + "/app/haxeon.toml",
+			'version = 1\nsourceRoots = ["src"]\nscopeSourceRoots = false\n\n[package]\nname = "demo"\n\n[ffi]\ninterfaces = ["fixture.hxi"]\nprojections = ["fixture.hxmap"]\n');
 		var ffiProtocol = LspProtocol.over(new compiler.service.LanguageService("stdlib", null, true)),
 			ffiSource =
 				"package app; import projected.FixtureConstants; class Main { public static function main():Int { var value = FixtureConstants.VALUE; return value; } }";

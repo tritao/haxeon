@@ -24,9 +24,10 @@ def main():
     with tempfile.TemporaryDirectory(prefix="haxeon-profile-span-") as directory:
         root = Path(directory)
         (root / "src").mkdir()
-        (root / "haxeon.json").write_text(json.dumps({
-            "version": 1, "package": {"name": "profile-span-check"},
-            "entry": "Main", "sourceRoots": ["src"], "target": "host", "outputDir": "build"}))
+        (root / "haxeon.toml").write_text(
+            'version = 1\nentry = "Main"\nsourceRoots = ["src"]\ntarget = "host"\noutputDir = "build"\n\n'
+            '[package]\nname = "profile-span-check"\n'
+        )
         (root / "src/Main.hx").write_text('''class Main {
   static function main():Int {
     std.profile.ProfileSpan.begin("check-é");
@@ -42,7 +43,7 @@ def main():
 ''', encoding="utf-8")
         bytecode = root / "main.hl"
         run(ROOT / "scripts" / ("haxeon.cmd" if os.name == "nt" else "haxeon"), "build", "--compiler-only", "--project",
-            root / "haxeon.json", "--output", bytecode)
+            root / "haxeon.toml", "--output", bytecode)
         environment = os.environ.copy()
         library_path = "PATH" if os.name == "nt" else "LD_LIBRARY_PATH"
         environment[library_path] = os.pathsep.join(

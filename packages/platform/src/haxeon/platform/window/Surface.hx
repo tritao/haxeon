@@ -1,6 +1,7 @@
 package haxeon.platform.window;
 
-import haxeon.platform.DisposalRegistration;
+import haxeon.platform.interop.DisposalRegistration;
+import haxeon.platform.interop.DisposalRegistry;
 import haxeon.platform.NativeKitError;
 import haxeon.platform.window.SurfaceFrameSubscription;
 import haxeon.platform.window.SurfaceFrameTiming;
@@ -27,7 +28,7 @@ class Surface implements Disposable {
 	final ownsHandle:Bool;
 	var disposed:Bool = false;
 	var owner:Null<DisposalRegistration>;
-	final dependents = new haxeon.platform.DisposalRegistry();
+	final dependents = new DisposalRegistry();
 	var frameSubscription:Null<SurfaceFrameSubscription>;
 
 	/** The step handles a frame of this surface submits, kept so a frame makes no array. */

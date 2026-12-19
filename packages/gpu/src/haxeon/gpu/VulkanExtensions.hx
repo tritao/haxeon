@@ -1,4 +1,4 @@
-package haxeon.platform.interop;
+package haxeon.gpu;
 
 import haxeon.platform.BindingError;
 import haxeon.platform.NativeKitStatus;

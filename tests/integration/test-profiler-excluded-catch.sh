@@ -8,10 +8,22 @@ source "$repo_dir/scripts/lib/env.sh"
 scratch=$(mktemp -d /tmp/haxeon-excluded-catch-XXXXXX)
 trap 'rm -rf "$scratch"' EXIT
 mkdir -p "$scratch/src"
-cat > "$scratch/haxeon.json" <<'JSON'
-{"version":1,"package":{"name":"excluded-catch-test"},"entry":"Main","sourceRoots":["src"],"target":"host","outputDir":"build",
- "instrument":{"haxe":{"exclude":["Main.catcher"]},"minCallMicros":0}}
-JSON
+cat > "$scratch/haxeon.toml" <<'TOML'
+version = 1
+entry = "Main"
+sourceRoots = ["src"]
+target = "host"
+outputDir = "build"
+
+[package]
+name = "excluded-catch-test"
+
+[instrument]
+minCallMicros = 0
+
+[instrument.haxe]
+exclude = ["Main.catcher"]
+TOML
 cat > "$scratch/src/Main.hx" <<'HAXE'
 class Main {
   static var sink = 0;
@@ -48,7 +60,7 @@ class Main {
 }
 HAXE
 
-haxeon_timeout 60s "$repo_dir/scripts/haxeon" run --project "$scratch/haxeon.json" --profile \
+haxeon_timeout 60s "$repo_dir/scripts/haxeon" run --project "$scratch/haxeon.toml" --profile \
   --profile-output "$scratch/capture/profile.hlpc" > "$scratch/run.log" 2>&1 || {
     cat "$scratch/run.log" >&2
     exit 1

@@ -16,9 +16,10 @@ def main():
     with tempfile.TemporaryDirectory(prefix="haxeon-condition-") as directory:
         project = Path(directory)
         (project / "src").mkdir()
-        (project / "haxeon.json").write_text(json.dumps({
-            "version": 1, "package": {"name": "condition-check"},
-            "entry": "Main", "sourceRoots": ["src"], "target": "host", "outputDir": "build"}))
+        (project / "haxeon.toml").write_text(
+            'version = 1\nentry = "Main"\nsourceRoots = ["src"]\ntarget = "host"\noutputDir = "build"\n\n'
+            '[package]\nname = "condition-check"\n'
+        )
         (project / "src/Main.hx").write_text('''import sys.thread.Condition;
 import sys.thread.Thread;
 class Main {
@@ -46,7 +47,7 @@ class Main {
 ''')
         bytecode = project / "main.hl"
         subprocess.run([str(ROOT / "scripts/haxeon"), "build", "--compiler-only",
-                        "--project", str(project / "haxeon.json"), "--output", str(bytecode)],
+                        "--project", str(project / "haxeon.toml"), "--output", str(bytecode)],
                        check=True, capture_output=True, text=True)
         environment = os.environ.copy()
         environment["LD_LIBRARY_PATH"] = os.pathsep.join(

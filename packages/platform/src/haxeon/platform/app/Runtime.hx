@@ -2,8 +2,8 @@ package haxeon.platform.app;
 
 import haxeon.platform.BindingError;
 import haxeon.platform.BrowserHost;
-import haxeon.platform.DisposalRegistry;
 import haxeon.platform.event.EventPump;
+import haxeon.platform.interop.DisposalRegistry;
 import haxeon.platform.window.FrameLimit;
 import haxeon.platform.window.FrameRecorder;
 import haxeon.platform.window.Surface;

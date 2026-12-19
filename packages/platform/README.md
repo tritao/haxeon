@@ -176,8 +176,7 @@ lives in the `haxeon-http` package (`packages/http`, `package haxeon.http`), whi
 
 Shared error, lifecycle, and cross-cutting types live directly in `haxeon.platform`:
 `PlatformError`, `NativeKitError`, `NativeKitException`, `NativeKitStatus`,
-`BindingError`, `BindingErrorKind`, `NetworkError`, `DisposalRegistration`,
-`DisposalRegistry`, `GraphicsImageRef`, and `BrowserHost`. Public APIs are grouped
+`BindingError`, `BindingErrorKind`, `NetworkError`, and `BrowserHost`. Public APIs are grouped
 by domain:
 
 - `app`: `App`, `AppLaunch`, `AppLoop`, `EventLoop`, `PlatformClock`, `Runtime`, and `RuntimeOptions`.
@@ -190,7 +189,7 @@ by domain:
 - `dialog`: dialog options and filters.
 - `input`: `TextInput`, `TextInputState`, and `TextEdit`.
 - `resource`: `Resource`, `ResourceAsset`, `ResourceCache`, and `ResourceCacheLoad`.
-- `interop`: `TransportInterop`, `TransportSendQueue`, and `VulkanExtensions`.
+- `interop`: `TransportInterop`, `TransportSendQueue`, `GraphicsImageRef`, `DisposalRegistry`, and `DisposalRegistration`.
 
 Each public type has its own matching file. `internal` contains disposal machinery
 and native event decoding; it is excluded from the public API reference and is

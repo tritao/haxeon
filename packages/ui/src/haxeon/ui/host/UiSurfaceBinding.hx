@@ -1,7 +1,7 @@
 package haxeon.ui.host;
 
-import haxeon.platform.DisposalRegistration;
 import haxeon.platform.event.EventPump;
+import haxeon.platform.interop.DisposalRegistration;
 import haxeon.platform.window.Surface;
 import haxeon.platform.window.SurfaceFrame;
 import haxeon.platform.window.SurfaceFrameStep;

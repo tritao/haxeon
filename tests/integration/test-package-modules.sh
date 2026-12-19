@@ -29,7 +29,7 @@ check() {
 
 check standard-library --standard-library
 check standard-library-wasm32 --standard-library --target wasm32
-for manifest in "$haxeon_root"/packages/*/haxeon.json "$haxeon_root"/packages/*/haxeon.toml; do
+for manifest in "$haxeon_root"/packages/*/haxeon.toml; do
 	[[ -f $manifest ]] || continue
 	package=$(dirname "$manifest")
 	# A package whose Haxe sources are all tests or examples has no modules of its own to check.
