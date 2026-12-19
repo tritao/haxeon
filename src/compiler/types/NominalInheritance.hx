@@ -172,24 +172,31 @@ class NominalInheritance {
 			default: false;
 		};
 
+	/**
+	 * The interfaces `type` implements or extends, directly or through its bases, each instantiation once: an interface reached
+	 * twice with other arguments is listed twice, so a check that an interface is inherited one way sees both.
+	 */
 	public function inheritedInterfaces(type:CompilerType):Array<CompilerType> {
 		var result:Array<CompilerType> = [];
-		var seen:Map<Int, Bool> = [];
+		var seen:Map<Int, Array<CompilerType>> = [];
 		collectInterfaces(type, result, seen);
 		return result;
 	}
 
-	function collectInterfaces(type:CompilerType, result:Array<CompilerType>, seen:Map<Int, Bool>):Void {
+	function collectInterfaces(type:CompilerType, result:Array<CompilerType>,
+			seen:Map<Int, Array<CompilerType>>):Void {
 		switch type {
-			case TInstance(Interface, name, _):
-				if (seen.exists(name.index))
+			case TInstance(kind, name, arguments):
+				var instances = seen.get(name.index);
+				if (instances == null)
+					seen.set(name.index, [type]);
+				else if (arguments.length == 0
+					|| Lambda.exists(instances, instance -> TypeRelations.equals(instance, type)))
 					return;
-				seen.set(name.index, true);
-				result.push(type);
-			case TInstance(_, name, _):
-				if (seen.exists(name.index))
-					return;
-				seen.set(name.index, true);
+				else
+					instances.push(type);
+				if (kind == Interface)
+					result.push(type);
 			default:
 		}
 		for (parent in parents(type))
