@@ -27,8 +27,14 @@ class LanguageServiceProtocol {
 	final activeRequestsMutex = new Mutex();
 	final serviceMutex = new Mutex();
 
+	/**
+	 * The protocol delivers the runtime a patch for each edit, which addresses the running module by its slots, so the service's
+	 * compiler is a live session (`Compiler.livePatching`, off by default): a plain compile assembles a fresh module every build,
+	 * which no patch can name, and reports no changed function.
+	 */
 	public function new(service:LanguageService) {
 		this.service = service;
+		this.service.compiler.livePatching = true;
 		this.service.compiler.enablePublicationTracking();
 	}
 
