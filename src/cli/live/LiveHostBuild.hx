@@ -59,6 +59,8 @@ class LiveHostBuild {
 			entry: "cli.live.LiveHost",
 			sourceRoots: [Path.join([source, "src"])],
 			scopeSourceRoots: false,
+			// The compiler's sources, which the host is built from, use Haxe 4's modules (ADR 0047).
+			compat: ["haxe"],
 			target: "host",
 			outputDir: "build"
 		});
