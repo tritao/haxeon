@@ -116,7 +116,8 @@ class StringEscapesMain {
 		];
 		var source = "";
 		for (index in 0...cases.length)
-			source += 'function case$index():Int return ${cases[index].body};\n';
+			// Each case is called by name, so it is kept; the build would otherwise inline it into main and drop it.
+			source += '@:keep function case$index():Int return ${cases[index].body};\n';
 		source += "function main():Int return " + [for (index in 0...cases.length) 'case$index()'].join(" + ") + ";";
 		var compiler = new Compiler("stdlib");
 		compiler.update("Main.hx", source);
