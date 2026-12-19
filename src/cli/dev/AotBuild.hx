@@ -19,7 +19,8 @@ import sys.io.File;
  * generation is its own, though, not the sources', so the executable built from that C compiles them again, and only the C
  * files that differ are rebuilt: what is published is what the sources make of themselves, whatever was left in `out/aot`.
  * When there is no executable, or it or the one it built rejects the sources (they use what it does not have, or it
- * compiled them wrongly), the checkout's compiler built to bytecode compiles them instead. `cmake/aot` builds the C with the
+ * compiled them wrongly), or the C it generated does not build (it calls the runtime by names this checkout's no longer
+ * has), the checkout's compiler built to bytecode compiles them instead. `cmake/aot` builds the C with the
  * SDK's CMake package (`haxeon_add_c_executable`).
  * `--toolchain` is the C compiler CMake builds with (`CMAKE_C_COMPILER`: `gcc`, `clang`, `clang-cl`, `cl`, or a path); without
  * it CMake chooses, except that an SDK built with MSVC is built with clang-cl, as the Windows release is. The C sources and
@@ -87,6 +88,16 @@ class AotBuild {
 					return status;
 			}
 			status = cmake();
+			// The C of the previous executable's code generation need not build against this checkout's runtime, whose names
+			// it calls natives by: the bytecode compiler, which generates what the sources do, then compiles them instead.
+			if (status != 0 && byPrevious) {
+				Sys.stderr()
+					.writeString('note: the C that $previous generated did not build; compiling the sources with the bytecode compiler\n');
+				byPrevious = false;
+				status = compileWithBytecode(home, sdk, arguments, environment);
+				if (status == 0)
+					status = cmake();
+			}
 			if (status != 0)
 				return status;
 			// The previous executable generated the C with its own code generation, which need not be what these sources
