@@ -336,8 +336,7 @@ class CompilerServer {
 						&& CompilerMemoryCensus.run(session))
 						running = false;
 					if (!once && running) {
-						ProcessMemory.betweenRequests();
-						compacts = true;
+						compacts = !ProcessMemory.betweenRequests();
 					}
 				}
 				if (activity)

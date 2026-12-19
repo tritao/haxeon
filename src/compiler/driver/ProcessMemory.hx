@@ -15,7 +15,9 @@ import portable.CollectorMode;
  * A compile server keeps its session live across requests, so its memory is that session plus what a request allocates. It
  * collects once after each compile's response, off the edit's path, and during a request only once it has allocated a fixed
  * fraction of what that collection found alive: a small edit then runs without a collection, and the peak stays a bounded
- * multiple of the session. A heap-sized trigger would instead grow with the garbage the heap keeps pages for.
+ * multiple of the session. A heap-sized trigger would instead grow with the garbage the heap keeps pages for. A request that
+ * allocated a large part of the heap leaves the session scattered over sparse pages, so the collection after it also moves
+ * the session together (`betweenRequests`); a small edit leaves the pages as they were, and its collection moves nothing.
  *
  * A compile server and a language server mark concurrently: a full collection pauses only twice and briefly while worker
  * threads mark, for a write barrier while they do, so an edit never waits on a whole mark of the session. A language server,
@@ -36,6 +38,12 @@ class ProcessMemory {
 	static inline final IDLE_COPY_LIMIT_BYTES = 256.0 * MEGABYTE;
 	static inline final SERVER_MIN_TRIGGER_BYTES = 64.0 * MEGABYTE;
 
+	/** The part of the heap a request allocates from which the collection after it compacts: a build of much of the program. */
+	static inline final LARGE_REQUEST_HEAP_FRACTION = 0.25;
+
+	@:processWide("the collector's count of allocated bytes at the last request's end, which is the process's")
+	static var allocatedAtRequestEnd = 0.0;
+
 	/** Sets the policy of a process that compiles once and exits: called first, as only then may the phase ends compact. */
 	public static function oneShotCompile():Void {
 		Collector.allowMoving();
@@ -50,7 +58,7 @@ class ProcessMemory {
 
 	/**
 	 * Gives back the pages the last builds left sparse, once no request has come for a while (`CompilerServer`): the process stops
-	 * for it, which an edit must not wait on.
+	 * for it, which a small edit must not wait on.
 	 */
 	public static function whileIdle():Void {
 		Collector.compact(IDLE_COPY_LIMIT_BYTES);
@@ -65,11 +73,21 @@ class ProcessMemory {
 	 * Collects between a server's requests, once a compile's response is out, so the next request starts from a fresh
 	 * trigger: fully, or only what the request allocated when young collections are on and no full collection is due. The
 	 * worker pool is stopped first: its parked threads' stack frames still hold the request's last pieces of work.
+	 *
+	 * After a request that allocated a large part of the heap it compacts as well, and returns true: the stop is longer, after a
+	 * build that was long, and the server holds the session's size from then on and not only once it has been idle.
 	 */
-	public static function betweenRequests():Void {
+	public static function betweenRequests():Bool {
 		Parallel.releaseWorkers();
-		Collector.collect();
+		var allocated = Collector.allocatedBytes(),
+			large = allocated - allocatedAtRequestEnd >= Collector.heapBytes() * LARGE_REQUEST_HEAP_FRACTION;
+		allocatedAtRequestEnd = allocated;
+		if (large)
+			Collector.compact(IDLE_COPY_LIMIT_BYTES);
+		else
+			Collector.collect();
 		Collector.trim();
+		return large;
 	}
 
 	static function applyProfile(defaultProfile:String):Void {
