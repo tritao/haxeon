@@ -111,7 +111,8 @@ class LanguageServiceMain {
 		}
 		if (!foundClass || !foundMethod || !foundAlias || !foundInterface || !foundEnum || !foundStruct)
 			throw "language service did not expose document symbols";
-		if (symbols[0].revision != 1 || symbols[0].stale == true)
+		var firstRevision = moduleState(service, "Main").revision;
+		if (symbols[0].revision != firstRevision || symbols[0].stale == true)
 			throw "language service did not tag the current semantic snapshot";
 		var source = moduleState(service, "Main").source.text,
 			completion = service.complete("Main.hx", source.length),
@@ -773,7 +774,7 @@ class LanguageServiceMain {
 			staleRename = service.rename("Main.hx", methodPosition, "display");
 		if (recoveredSymbols.length == 0 || recoveredCompletion.length == 0)
 			throw "failed edit discarded the last good language-service snapshot";
-		if (recoveredSymbols[0].stale != true || recoveredSymbols[0].revision != 1
+		if (recoveredSymbols[0].stale != true || recoveredSymbols[0].revision != firstRevision
 			|| recoveredCompletion[0].stale != true)
 			throw "failed edit did not identify stale semantic query results";
 		if (staleRename.length != 2 || staleRename[0].stale != true || staleRename[1].stale != true)
