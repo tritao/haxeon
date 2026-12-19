@@ -51,7 +51,9 @@ class UnusedLocalsMain {
 			"  #end",
 			"}"
 		].join("\n"));
-		var warnings = compile(compiler), source = sourceOf(warnings);
+		// The case's strict `throw 'x'` also warns throw-non-exception (W1010); only the unused-local warnings are compared.
+		var warnings = [for (warning in compile(compiler)) if (warning.code != "W1010") warning],
+			source = sourceOf(warnings);
 		var expected = [
 			"Unused local unused",
 			"Local assigned is assigned but never read",
