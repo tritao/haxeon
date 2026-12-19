@@ -362,7 +362,7 @@ internal class AccessibilitySnapshotNode {
 	/** Whether projecting `semantics` with these values would make this record again. */
 	public function projects(parentId:Int, childIndex:Int, states:AccessibilityState, actions:AccessibilityAction,
 			bounds:Rect, flags:Int, clip:Rect, semantics:Semantics):Bool {
-		return this.parentId == parentId && this.flags == flags && haxeon.Equality.equals(this.clip, clip)
+		return this.parentId == parentId && this.flags == flags && std.Equality.equals(this.clip, clip)
 			&& this.childIndex == childIndex
 			&& role == semantics.role
 			&& this.states == states && this.actions == actions && std.Equality.equals(this.bounds, bounds)
@@ -380,7 +380,7 @@ internal class AccessibilitySnapshotNode {
 
 	/** Whether the native node for `other` would be this one's: then it need not be sent again. */
 	public function sameAs(other:AccessibilitySnapshotNode):Bool {
-		return id == other.id && flags == other.flags && haxeon.Equality.equals(clip, other.clip)
+		return id == other.id && flags == other.flags && std.Equality.equals(clip, other.clip)
 			&& parentId == other.parentId && childIndex == other.childIndex
 			&& role == other.role
 			&& states == other.states && actions == other.actions && std.Equality.equals(bounds, other.bounds)

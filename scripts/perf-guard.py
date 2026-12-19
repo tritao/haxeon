@@ -115,6 +115,7 @@ import struct
 import subprocess
 import sys
 import time
+import tomllib
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 BASELINE = os.path.join(ROOT, "tests", "perf", "self-compile-baseline.json")
@@ -450,7 +451,11 @@ def measure_live(hl, compiler, tree, log_path):
 
 # The edits the incremental part makes to its copy of the sources: each `old` occurs exactly once in its file. When the code they
 # anchor on changes, pick another anchor of the same kind and update the incremental baseline.
-BODY_EDIT = ("src/compiler/driver/CompilerMain.hx", '"haxeon compiler: internal error: "', '"haxeon compiler! internal error: "')
+BODY_EDIT = (
+    "src/compiler/driver/CompilerMain.hx",
+    '"haxeon compiler: internal error: " + error.message + std.StackTrace',
+    '"haxeon compiler! internal error: " + error.message + std.StackTrace',
+)
 SIGNATURE_EDIT = ("src/compiler/core/InternalError.hx", "?previous:haxe.Exception) {",
                   "?previous:haxe.Exception, ?guardEdit:Int) {")
 # A comment line inside a method: no code changes, and everything below it in the file is a line further down.
@@ -1256,7 +1261,12 @@ def ui_input_packages(revision):
         if name in packages:
             continue
         packages.append(name)
-        manifest = json.loads(run(["git", "show", f"{revision}:packages/{name}/haxeon.json"]))
+        toml_check = subprocess.run(["git", "cat-file", "-e", f"{revision}:packages/{name}/haxeon.toml"],
+                                    cwd=ROOT, stderr=subprocess.DEVNULL)
+        if toml_check.returncode == 0:
+            manifest = tomllib.loads(run(["git", "show", f"{revision}:packages/{name}/haxeon.toml"]))
+        else:
+            manifest = json.loads(run(["git", "show", f"{revision}:packages/{name}/haxeon.json"]))
         pending += [os.path.basename(os.path.normpath(dependency["path"]))
                     for dependency in manifest.get("dependencies", {}).values() if "path" in dependency]
     return [os.path.join("packages", name) for name in sorted(packages)]
@@ -1295,6 +1305,27 @@ def name_as_registry(tree):
     between them stay paths, within the frozen input."""
     packages = os.path.join(tree, "packages")
     for name in os.listdir(packages):
+        toml_path = os.path.join(packages, name, "haxeon.toml")
+        if os.path.exists(toml_path):
+            with open(toml_path) as source:
+                lines = source.readlines()
+            section = ""
+            out = []
+            for line in lines:
+                stripped = line.strip()
+                if stripped.startswith("[") and stripped.endswith("]"):
+                    section = stripped[1:-1].strip()
+                elif section == "package" and re.match(r'^name\s*=', stripped):
+                    line = f'name = "{name}"\n'
+                elif section == "dependencies":
+                    match = re.match(r'^(\s*)([A-Za-z0-9_-]+)(\s*=\s*\{[^}]*path\s*=\s*"([^"]+)"[^}]*\}.*\n?)$', line)
+                    if match:
+                        dep_name = os.path.basename(os.path.normpath(match.group(4)))
+                        line = f"{match.group(1)}{dep_name}{match.group(3)}"
+                out.append(line)
+            with open(toml_path, "w") as target:
+                target.writelines(out)
+            continue
         path = os.path.join(packages, name, "haxeon.json")
         with open(path) as source:
             manifest = json.load(source)
