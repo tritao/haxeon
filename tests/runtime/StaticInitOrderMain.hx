@@ -134,7 +134,7 @@ class StaticInitOrderMain {
 		}
 		compiler = new Compiler("stdlib");
 		compiler.update("Main.hx",
-			'class Missing { public static final values:Array<Int> = null; } class Consumer { public static final count:Int = Missing.values.length; } function main():Int return Consumer.count;');
+			'@:nullSafety(Off) class Missing { public static final values:Array<Int> = null; } class Consumer { public static final count:Int = Missing.values.length; } function main():Int return Consumer.count;');
 		var nullResult = compiler.compile("Main");
 		var failed = runBytecode(SuiteOutput.path("static-init-null.hl"),
 			nullResult.artifact.hashLink().hashLinkBytes().flatten());
