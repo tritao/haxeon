@@ -4,6 +4,7 @@ import haxeon.platform.BindingError;
 import haxeon.platform.NativeKitStatus;
 import haxeon.platform.app.Runtime;
 import haxeon.platform.event.EventPump;
+import haxeon.platform.window.SurfaceFrameStep;
 import haxeon.platform.window.Window;
 import haxeon.ui.FontCollection;
 import haxeon.ui.Renderer;
@@ -71,8 +72,16 @@ class UiHostContext {
 	/** True only while delivering a frame requested exclusively for caret repaint. */
 	@:allow(haxeon.ui.host.UiHostRuntime)
 	public var repaintOnly(default, null):Bool = false;
-	/** The native renderer the last frame drew with, for an application that makes GPU resources compatible with it; 0 before it. */
+	/**
+	 * The native GPU renderer the UI draws with, for an application whose GPU work shares its device; 0 until it exists.
+	 * It belongs to the render executor, which may be a thread of its own: use it in frame steps (`submitFrameStep`),
+	 * not on the UI thread.
+	 */
 	public var gpuRendererId(default, null):Int = 0;
+
+	/** The frame steps queued for the frame being drawn; the host submits them ahead of the UI's own. */
+	@:allow(haxeon.ui.host.UiHostRuntime)
+	final frameSteps:Array<SurfaceFrameStep> = [];
 
 	/** A context over `fonts` and `events`; `close` closes the window, `scheduleFrame` asks the host for a frame. */
 	internal function new(fonts:FontCollection, events:EventPump,
@@ -150,6 +159,14 @@ class UiHostContext {
 
 	@:allow(haxeon.ui.host.UiHostRuntime)
 	function setGpuRenderer(value:Int):Void gpuRendererId = value;
+
+	/**
+	 * Queues GPU work for the frame being drawn, to run on the render executor before the UI draws: work whose result
+	 * the UI shows, such as an image a view paints. Call while the frame builds or paints. The host takes ownership:
+	 * it submits the step with the frame, or disposes of it when the frame is not submitted.
+	 */
+	public function submitFrameStep(step:SurfaceFrameStep):Void
+		frameSteps.push(step);
 
 	/** Begins the application-defined close-confirmation flow. */
 	public function requestClose():Void {
