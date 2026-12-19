@@ -55,6 +55,9 @@ private class ValueArrayFunctionIndex {
 	var summaries = new SymbolMap<ValueArraySummary>();
 	var dynamicDone = new SymbolMap<IrFunction>();
 
+	/** What the rewrites visited, when the caller asked (`IrValueArrayProgramRewrite.rewriteAll`). */
+	public var visits:Null<IrValueArrayVisits> = null;
+
 	/**
 	 * By element index, the positions in the program's functions of the functions whose types name an array of that element, in
 	 * the order they were placed; a position may be listed twice, and one whose function no longer names the element stays.
@@ -367,12 +370,6 @@ class IrValueArrayProgramRewrite {
 		compiler.ir.reuse.IrStageMemos.IrSummaryItems.typeIds());
 
 	/**
-	 * Discover every concrete value array in the assembled program before generating any helpers. A function that changes becomes
-	 * its edited body, owned by the next stage. With `stageMemos`, what each function names of the arrays is a summary kept while it is
-	 * the same object, and each element's rewrite and the allocation lowering, which checks what it lowers, reuse what they made of each
-	 * function the session has at the same version.
-	 */
-	/**
 	 * Whether an array of `element` keeps value objects inline, as a value array: `element` is a value object, or an
 	 * optional one. `isValue` says whether an object name is a value object's.
 	 */
@@ -446,9 +443,15 @@ class IrValueArrayProgramRewrite {
 		return false;
 	}
 
+	/**
+	 * Discover every concrete value array in the assembled program before generating any helpers. A function that changes becomes
+	 * its edited body, owned by the next stage. With `stageMemos`, what each function names of the arrays is a summary kept while it is
+	 * the same object, and each element's rewrite and the allocation lowering, which checks what it lowers, reuse what they made of each
+	 * function the session has at the same version. `visits` counts the functions the element rewrites selected and copied.
+	 */
 	public static function rewriteAll(program:IrProgram, pointerBits:Int, target:IrValueLaneTarget,
 			?scratch:IrPassScratch, ?stageMemos:compiler.ir.reuse.IrStageMemos,
-			?changes:compiler.ir.pipeline.IrFunctionStages.IrStageChanges):Void {
+			?changes:compiler.ir.pipeline.IrFunctionStages.IrStageChanges, ?visits:IrValueArrayVisits):Void {
 		// What the changes say of the functions given; the functions this leaves are told below.
 		var received = changes == null ? 0 : changes.producer,
 			told = changes != null && changes.previous != 0 ? changes.current : null,
@@ -654,6 +657,11 @@ class IrValueArrayProgramRewrite {
 				index.prepopulate(program.functions);
 				var dynIndices = index.dynamicOnlyIndices(program.functions),
 					threads = dynIndices.length >= 32 ? compiler.ir.pipeline.IrFunctionStages.irThreads() : 1;
+				if (visits != null) {
+					visits.selected += dynIndices.length;
+					visits.copied += dynIndices.length;
+					visits.dynamicViews += dynIndices.length;
+				}
 				if (dynIndices.length > 0) {
 					var fns = program.functions,
 						out:Array<Null<IrFunction>> = [];
@@ -690,6 +698,7 @@ class IrValueArrayProgramRewrite {
 						program.functions = copied;
 				}
 			}
+			index.visits = visits;
 			// In a session, the functions are placed by the array types its summary keeps of each; else each by its summary.
 			if (stageMemos != null)
 				index.placeNamed(program.functions, ARRAY_TYPES.of(stageMemos));
@@ -977,6 +986,12 @@ class IrValueArrayProgramRewrite {
 			var selected = index.has(fn, element),
 				current = fn;
 			if (selected || index.needsDynamic(fn)) {
+				var visits = index.visits;
+				if (visits != null) {
+					visits.copied++;
+					if (!selected)
+						visits.dynamicViews++;
+				}
 				// A copy: the function stays as it was for the place methods that clone it.
 				var source = index.bodyOf(fn),
 					body = source.frozen ? source.thaw(builder) : IrBodyBuilder.copy(source, builder),
@@ -1055,6 +1070,9 @@ class IrValueArrayProgramRewrite {
 				requests, currentFact),
 			output = compiler.ir.pipeline.IrFunctionStages.run(STAGE, pass, input, stageMemos, builder, part),
 			changed:Array<Int> = [];
+		var visits = index.visits;
+		if (visits != null)
+			visits.selected += input.length;
 		if (output.length != input.length)
 			throw new InternalError('The value array rewrite of ${part} added functions to its selection');
 		for (at in 0...input.length)
