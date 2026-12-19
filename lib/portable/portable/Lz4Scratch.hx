@@ -8,6 +8,7 @@ class Lz4Scratch {
 	var rawBytes = Bytes.alloc(0);
 	var compressedBytes = Bytes.alloc(0);
 
+	/** Empty buffers, which grow to the largest body asked for. */
 	public function new() {}
 
 	/** A buffer of at least `size` bytes to lay a body out in. */

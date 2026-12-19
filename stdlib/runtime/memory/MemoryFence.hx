@@ -7,6 +7,7 @@ package runtime.memory;
  */
 @:only(hl)
 class MemoryFence {
+	/** Puts the fence here: every write of this thread before it is seen ahead of those after it. */
 	public static inline function full():Void
 		MemoryFenceNatives.memory_fence();
 }
