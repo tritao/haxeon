@@ -9,9 +9,9 @@ import sys.FileSystem;
 import sys.io.File;
 
 /**
- * The formatting of a source file, from its project: the `format` section of the nearest manifest (haxeon.toml or haxeon.json) above
- * it that has one, else the standard style (tabs, 120 columns). `haxeon fmt`, `haxeon lint --fix` and the language server all ask
- * here, so a file formats the same from every tool and editor.
+ * The formatting of a source file, from its project: the nearest `format` section above it, else the standard style (tabs, 120
+ * columns). `haxeon fmt`, `haxeon lint --fix` and the language server all ask here, so a file formats the same from every tool and
+ * editor.
  *
  *   [format]
  *   indent = "tabs"  # or "spaces"
@@ -20,12 +20,21 @@ import sys.io.File;
  *
  * (`"format": {"indent": "tabs", "indentWidth": 4, "lineWidth": 120}` in JSON.)
  *
+ * The lookup walks up from the file's directory. In each directory a manifest (haxeon.toml or haxeon.json) with a `format` section
+ * decides; else a workspace file there (`NAME.workspace.json`, as `haxeon workspace --workspace` reads) with one; else the parent
+ * directory is asked. So a nested manifest without a `format` section (a package's tests) takes its enclosing project's, and a
+ * source in a directory no manifest with a `format` section encloses (a workspace's tools and docs) takes its workspace's. Two
+ * workspace files of one directory that give different settings are an error.
+ *
  * Every key is optional. `indentWidth` is the width of one indentation level: the number of spaces, or the columns a tab counts for
- * when lines are measured. A nested manifest without a `format` section (a package's tests) takes its enclosing project's.
+ * when lines are measured.
  */
 class ProjectFormat {
 	/** The manifest names, as project.PackageManifest.find looks for them (which also refuses a directory with both). */
 	static final MANIFESTS = ["haxeon.toml", "haxeon.json"];
+
+	/** The suffix of a workspace file's name: `materia.workspace.json`. */
+	static inline final WORKSPACE_SUFFIX = ".workspace.json";
 
 	/** Directory -> the configuration that applies to files in it, filled as lookups walk up. */
 	final cache = new Map<String, FormatConfig>();
@@ -50,6 +59,8 @@ class ProjectFormat {
 				if (config == null && FileSystem.exists(manifest))
 					config = read(manifest);
 			}
+			if (config == null)
+				config = workspaceFormat(directory);
 			if (config != null)
 				break;
 			var parent = Path.directory(directory);
@@ -64,7 +75,39 @@ class ProjectFormat {
 		return config;
 	}
 
-	/** The `format` section of a manifest, or null when it has none. Malformed settings are errors, never silently ignored. */
+	/**
+	 * The `format` section of the workspace files in `directory`, or null when none has one. Two that differ are an error: which
+	 * one a file follows would depend on the order the directory lists them in.
+	 */
+	static function workspaceFormat(directory:String):Null<FormatConfig> {
+		if (!FileSystem.isDirectory(directory))
+			return null;
+		var names = FileSystem.readDirectory(directory);
+		names.sort(Reflect.compare);
+		var config:Null<FormatConfig> = null, origin = "";
+		for (name in names) {
+			var path = Path.join([directory, name]);
+			if (!StringTools.endsWith(name, WORKSPACE_SUFFIX) || FileSystem.isDirectory(path))
+				continue;
+			var found = read(path);
+			if (found == null)
+				continue;
+			if (config != null && !same(config, found))
+				throw new InternalError('$path: its "format" differs from that of $origin, in the same directory');
+			config = found;
+			origin = path;
+		}
+		return config;
+	}
+
+	static function same(a:FormatConfig, b:FormatConfig):Bool
+		return a.useTabs == b.useTabs && a.indentWidth == b.indentWidth && a.lineWidth == b.lineWidth
+			&& a.continuationIndentWidth == b.continuationIndentWidth;
+
+	/**
+	 * The `format` section of a manifest or workspace file, or null when it has none. Malformed settings are errors, never silently
+	 * ignored.
+	 */
 	public static function read(manifest:String):Null<FormatConfig> {
 		var raw:Dynamic;
 		try

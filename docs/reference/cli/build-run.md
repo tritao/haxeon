@@ -489,6 +489,9 @@ The workspace file lists the member projects. Paths are relative to the file:
 ```
 
 - `tags` let a run skip projects that need something the machine may lack (`--skip-tag TAG`, `--only NAME`).
+- An optional `format` key, as in a manifest (`"format": {"indent": "spaces", "indentWidth": 2}`), is the style of the
+  sources under the file's directory that no manifest with a `format` section encloses
+  ([fmt](test-quality.md#fmt)). The formatter finds the file by its name, `NAME.workspace.json`.
 - An optional `layering` key holds the policy `haxeon lint --only layering` checks
   ([lint](test-quality.md#lint)); the workspace commands ignore it.
 - CMake packages are identified by (source, target), not package name, so projects that request the same native

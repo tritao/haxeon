@@ -270,7 +270,8 @@ class CliHelp {
 						"",
 						"  --check                      Report files that would change instead of rewriting them",
 						"  --stdin                      Format standard input to standard output",
-						"The style comes from the [format] section of haxeon.toml or haxeon.json (default: tabs, 120 columns)."
+						"The style comes from the nearest [format] section above a file, of haxeon.toml, haxeon.json",
+						"or NAME.workspace.json (default: tabs, 120 columns)."
 					]
 				},
 				{

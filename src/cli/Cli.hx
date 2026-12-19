@@ -353,8 +353,9 @@ class Cli {
 	}
 
 	/**
-	 * `haxeon fmt [--check] PATH... | --stdin`. Each file is formatted with its project's setting (ProjectFormat: the `format` section
-	 * of the nearest haxeon.toml or haxeon.json, else tabs and 120 columns); --stdin uses the current directory's.
+	 * `haxeon fmt [--check] PATH... | --stdin`. Each file is formatted with its project's setting (ProjectFormat: the nearest
+	 * `format` section of a haxeon.toml, haxeon.json or workspace file above it, else tabs and 120 columns); --stdin uses the
+	 * current directory's.
 	 */
 	static function fmt(arguments:Array<String>):Int {
 		var check = false, stdin = false, paths:Array<String> = [];
