@@ -321,6 +321,31 @@ interface NativeKitCanvas @target("portable") @library("nativekit_canvas") @depe
 		NKCANVAS_TEXT_NAVIGATION_BEHAVIOR_MACOS = 1;
 	}
 	/**
+	 * What a paint run draws, as bits of nkcanvas_text_paint_run::flags.
+	 */
+	enum nkcanvas_text_paint_flags : c_int {
+		/**
+		 * Its glyphs take `color` instead of the layout's color.
+		 */
+		NKCANVAS_TEXT_PAINT_COLOR = 1;
+		/**
+		 * A line under its glyphs, placed and sized by their faces' underline metrics.
+		 */
+		NKCANVAS_TEXT_PAINT_UNDERLINE = 2;
+		/**
+		 * A line through its glyphs, placed and sized by their faces' strikeout metrics.
+		 */
+		NKCANVAS_TEXT_PAINT_STRIKETHROUGH = 4;
+		/**
+		 * A solid mark of `mark_color` behind its glyphs, the height of their line.
+		 */
+		NKCANVAS_TEXT_PAINT_MARK = 8;
+		/**
+		 * Its lines take `decoration_color` instead of its glyphs' color.
+		 */
+		NKCANVAS_TEXT_PAINT_DECORATION_COLOR = 16;
+	}
+	/**
 	 * Word-breaking policy used by both explicit and automatic text layouts.
 	 */
 	enum nkcanvas_text_wrap : u32 {
@@ -820,29 +845,29 @@ interface NativeKitCanvas @target("portable") @library("nativekit_canvas") @depe
 	 */
 	extern fn nkcanvas_text_layout_set_color(layout: nkcanvas_resource, color: nkcanvas_color) -> nkcanvas_result;
 	/**
-	 * Replaces copied foreground ranges without reshaping or rasterizing text.
-	 * Ranges must be sorted, disjoint, nonempty and within the current text; colors
-	 * must contain finite components in [0,1]. A shaped cluster uses the color at
-	 * its first codepoint. Zero count clears overrides; null is valid only then.
-	 * Invalid input leaves the previous ranges unchanged. Updating text or layout
-	 * clears ranges; changing the base color preserves overrides.
-	 */
-	extern fn nkcanvas_text_layout_set_color_ranges(
-		layout: nkcanvas_resource,
-		ranges: ptr<const<nkcanvas_text_color_range>> @in_array("count"),
-		count: u32
-	) -> nkcanvas_result;
-	/**
 	 * Projects a single-row layout onto supplied physical x positions, one float32
 	 * little-endian value per logical codepoint boundary (text length + 1).
 	 * Positions must be finite, nonnegative and nondecreasing. Zero bytes restores
-	 * natural layout. Glyphs share the row's existing atlas and color ranges.
+	 * natural layout. Glyphs share the row's existing atlas and paint runs.
 	 * Updating text/layout clears the projection. Invalid input leaves it intact.
 	 */
 	extern fn nkcanvas_text_layout_set_grid_positions(
 		layout: nkcanvas_resource,
 		positions: ptr<const<u8>> @in_array("position_bytes"),
 		position_bytes: u32
+	) -> nkcanvas_result;
+	/**
+	 * Replaces the layout's copied paint runs without shaping the text again. Runs must be sorted,
+	 * disjoint, nonempty and within the current text, with only known flags; the colors a run's flags
+	 * use must have finite components in [0,1]. A shaped cluster takes the run at its first code
+	 * point. Marks are drawn under all glyphs and lines over them, in bidi text one piece per visual
+	 * run. Zero count clears the runs; null is valid only then. Invalid input leaves the previous runs
+	 * unchanged. Updating text or layout clears them; changing the base color keeps them.
+	 */
+	extern fn nkcanvas_text_layout_set_paint_runs(
+		layout: nkcanvas_resource,
+		runs: ptr<const<nkcanvas_text_paint_run>> @in_array("count"),
+		count: u32
 	) -> nkcanvas_result;
 	/**
 	 * Re-shapes an existing layout with new UTF-8 text while retaining its handle and style; null text
@@ -1602,14 +1627,6 @@ interface NativeKitCanvas @target("portable") @library("nativekit_canvas") @depe
 		direction: nkcanvas_text_direction;
 	}
 	/**
-	 * A half-open logical codepoint range with an overriding foreground color.
-	 */
-	struct nkcanvas_text_color_range {
-		start: i32;
-		end: i32;
-		color: nkcanvas_color;
-	}
-	/**
 	 * Bounding rectangle returned for a text layout.
 	 */
 	struct nkcanvas_text_metrics {
@@ -1633,6 +1650,20 @@ interface NativeKitCanvas @target("portable") @library("nativekit_canvas") @depe
 		 * Height of the laid-out text.
 		 */
 		height: f32;
+	}
+	/**
+	 * A half-open logical code point range painted over shaped glyphs.
+	 */
+	struct nkcanvas_text_paint_run {
+		start: i32;
+		end: i32;
+		/**
+		 * nkcanvas_text_paint_flags bits.
+		 */
+		flags: u32;
+		color: nkcanvas_color;
+		decoration_color: nkcanvas_color;
+		mark_color: nkcanvas_color;
 	}
 	/**
 	 * A text caret position measured in Unicode code points.

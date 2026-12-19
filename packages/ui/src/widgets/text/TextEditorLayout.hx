@@ -57,15 +57,15 @@ class TextEditorLayout implements Disposable {
 	 * Ranges may extend beyond the requested chunk and are clipped to it.
 	 * The provider is queried at paint time, so text edits can refresh styles.
 	 */
-	public var colorRangeProvider:Null<(Int, Int) -> Array<TextColorRange>>;
+	public var paintRunProvider:Null<(Int, Int) -> Array<TextPaintRun>>;
 
-	/** Zero-allocation alternative to `colorRangeProvider`: writes sorted, disjoint `(start, end, rgba32)`
+	/** Zero-allocation alternative to `paintRunProvider`: writes sorted, disjoint `(start, end, rgba32)`
 	 * triplets (absolute codepoint offsets and packed RGBA via `Color.toRgbaInt`) into the provided scratch
-	 * buffer for one visible chunk. When set, takes precedence over `colorRangeProvider`.
+	 * buffer for one visible chunk. When set, takes precedence over `paintRunProvider`.
 	 */
-	public var colorRangeBufferProvider:Null<(Int, Int, Array<Int>) -> Void>;
+	public var colorRunBufferProvider:Null<(Int, Int, Array<Int>) -> Void>;
 
-	/** Supplies the decorations of a range of the text, as `colorRangeProvider` its colors: queried at paint time. */
+	/** Supplies the decorations of a range of the text, as `paintRunProvider` its colors: queried at paint time. */
 	public var decorationProvider:Null<(Int, Int) -> Array<TextDecoration>>;
 
 	final scratchColorBuffer:Array<Int> = [];
@@ -100,8 +100,8 @@ class TextEditorLayout implements Disposable {
 		this.width = width;
 		this.textStyle = textStyle;
 		this.paragraphStyle = paragraphStyle;
-		colorRangeProvider = null;
-		colorRangeBufferProvider = null;
+		paintRunProvider = null;
+		colorRunBufferProvider = null;
 		decorationProvider = null;
 		paragraphs = [];
 		rangeGeometryCache = [];
@@ -832,19 +832,19 @@ class TextEditorLayout implements Disposable {
 	}
 
 	function applyForegroundRanges(record:TextEditorParagraphRecord):Void {
-		var bufferProvider = colorRangeBufferProvider;
+		var bufferProvider = colorRunBufferProvider;
 		if (bufferProvider != null) {
 			applyPackedForegroundRanges(record, bufferProvider);
 			return;
 		}
-		var provider = colorRangeProvider;
+		var provider = paintRunProvider;
 		var previous = record.renderRanges;
 		if (provider == null) {
 			var previousPacked = record.renderPackedRanges;
 			var hadPacked = record.hasRenderPackedRanges && previousPacked != null && previousPacked.length > 0;
 			if ((previous != null && previous.length > 0) || hadPacked) {
 				scratchColorBuffer.truncate(0);
-				record.layout.setColorRangesPacked(scratchColorBuffer);
+				record.layout.setColorRunsPacked(scratchColorBuffer);
 			}
 			record.renderRanges = null;
 			record.hasRenderPackedRanges = false;
@@ -872,7 +872,7 @@ class TextEditorLayout implements Disposable {
 					} else {
 						var before = previous[matched];
 						if (before.start != start - recordStart || before.end != end - recordStart
-							|| !std.Equality.equals(before.color, range.color))
+							|| !before.samePaint(range))
 							changed = true;
 					}
 				}
@@ -881,7 +881,7 @@ class TextEditorLayout implements Disposable {
 		}
 		if (!changed && previous != null && matched == previous.length)
 			return;
-		var ranges:Array<TextColorRange> = [];
+		var ranges:Array<TextPaintRun> = [];
 		for (range in supplied) {
 			var start = range.start.max(recordStart);
 			var end = range.end.min(recordEnd);
@@ -889,10 +889,10 @@ class TextEditorLayout implements Disposable {
 				if (recordStart == 0 && start == range.start && end == range.end)
 					ranges.push(range);
 				else
-					ranges.push(TextColorRange(start - recordStart, end - recordStart, range.color));
+					ranges.push(range.withRange(start - recordStart, end - recordStart));
 			}
 		}
-		record.layout.setColorRanges(ranges);
+		record.layout.setPaintRuns(ranges);
 		record.renderRanges = ranges;
 	}
 
@@ -946,7 +946,7 @@ class TextEditorLayout implements Disposable {
 			buffer.truncate(0);
 			return;
 		}
-		record.layout.setColorRangesPacked(buffer);
+		record.layout.setColorRunsPacked(buffer);
 		var target:Array<Int>;
 		if (cached == null) {
 			target = [];
@@ -1433,7 +1433,7 @@ internal class TextEditorParagraphRecord implements Disposable {
 	public var firstCaretY:Float = 0.0;
 	public var hasFirstCaretY:Bool = false;
 	public var renderColor:Null<Color>;
-	public var renderRanges:Null<Array<TextColorRange>>;
+	public var renderRanges:Null<Array<TextPaintRun>>;
 	/** Cached packed `(localStart, localEnd, rgba32)` triplets last uploaded to `layout`, reused in place. */
 	public var renderPackedRanges:Null<Array<Int>>;
 	/** Whether `renderPackedRanges` reflects the native layout's current foreground ranges. */

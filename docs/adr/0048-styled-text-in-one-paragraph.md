@@ -97,13 +97,19 @@ through the text path from measurement to the scene record and both engines, and
      run is built as exactly one content run, which keeps the ASCII edit path. The paragraph's line height, wrap,
      alignment, direction and tab width apply to every run.
    - **Paint runs** carry what is drawn over shaped glyphs: colour, decoration and mark. Both engines apply them when
-     they emit glyphs, as they apply colour ranges now. A decoration is drawn per layout run, intersected with the paint
-     range, at the underline or strikeout offset and thickness of that layout run's primary face, so fallback glyphs do
-     not step the line; in bidi text a logical range is several visual pieces, whose extents come from the selection
-     rectangle path. Paint order is mark, glyphs, decoration. Changing a paint run never lays the text out again.
+     they emit glyphs, as they applied colour ranges. Marks and decorations are quads in the glyph geometry itself,
+     sampling the fully covered middle of a solid pattern the atlas keeps resident, so they share the glyphs' batches,
+     rows, windows, publications and recolouring, and the canvas text command and the UI scene draw them with no
+     path of their own. A decoration sits where the faces of the glyphs it lies under put underlines and strikeouts,
+     placed as Skribidi places its own decorations (the underline below the lowest face's, the strikeout through the
+     faces' average), snapped to device pixels; its extents, like a mark's, are the visual pieces of its range on each
+     line, one per bidi run, from the selection rectangle path. Paint order is mark, glyphs, decoration. Changing a
+     paint run never lays the text out again: colours recolour prepared glyphs, and marks and decorations are prepared
+     again with them.
 
    This is the only way text is styled within a node. `setColorRanges` and `setColorRangesPacked` go, replaced by the
-   canvas layout's paint runs, and the editor gives its token colours as paint runs.
+   canvas layout's `setPaintRuns` (`TextPaintRun`, with `TextDecorationLine`) and, for the editor's token colours,
+   `setColorRunsPacked`, which writes paint runs that only colour without allocating.
 5. **Runs go through the text path, plain text unchanged.** `LayoutSession.measureText` and
    `nkui_layout_session_measure_text` take the shaping runs; paint runs do not reach measurement. The solver's measure
    keys add weight and style, and the shaping runs' equality. Truncation cuts the text and its runs together, keeping
@@ -145,7 +151,7 @@ need variation axes in Skribidi and the web engine and change nothing here when 
 2. Shaping and paint runs on native (decisions 4 and 5): canvas `TextLayout` and the layout session from runs, paint
    runs with decorations from face metrics, the scene record's run tables, truncation across runs; the editor's token
    colours as paint runs, and `setColorRanges` deleted.
-3. The same runs on the web engine (decision 5's web half). The caret parity test gains mixed-weight, mixed-size and
+3. The same runs on the web engine (decision 5's web half), marks and decorations included. The caret parity test gains mixed-weight, mixed-size and
    paint-split lines, and both engines pass it before this step lands.
 4. `StyledText` as `Text`'s content and span rules (decisions 2 and 3), restyling spans without a build, the theme's
    span classes, and `HighlightedText` on it (decision 8).

@@ -6,8 +6,11 @@ typedef TextStyle = haxeon.canvas.TextStyle;
 /** Re-exported from `haxeon.canvas.TextStyle.ParagraphStyle`. */
 typedef ParagraphStyle = haxeon.canvas.TextStyle.ParagraphStyle;
 
-/** Re-exported from `haxeon.canvas.TextStyle.TextColorRange`. */
-typedef TextColorRange = haxeon.canvas.TextStyle.TextColorRange;
+/** Re-exported from `haxeon.canvas.TextStyle.TextPaintRun`. */
+typedef TextPaintRun = haxeon.canvas.TextStyle.TextPaintRun;
+
+/** Re-exported from `haxeon.canvas.TextStyle.TextDecorationLine`. */
+typedef TextDecorationLine = haxeon.canvas.TextStyle.TextDecorationLine;
 
 /** Re-exported from `haxeon.canvas.TextStyle.FontWeight`. */
 typedef FontWeight = haxeon.canvas.TextStyle.FontWeight;

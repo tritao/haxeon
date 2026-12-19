@@ -319,13 +319,13 @@ class TextEditorState implements SemanticsValueSource implements Disposable {
 
 	/** Uses a caller-owned document as the source of truth for this editor. */
 	/** Presentation callbacks may change without text or measurement changing. */
-	public function configurePresentation(foreground:Null<(Int, Int) -> Array<TextColorRange>>,
+	public function configurePresentation(foreground:Null<(Int, Int) -> Array<TextPaintRun>>,
 			decorations:Null<(Int, Int) -> Array<TextDecoration>>, revision:Int):Void {
 		ensureLive();
-		if (revision != presentationRevision || foreground != layout.colorRangeProvider
+		if (revision != presentationRevision || foreground != layout.paintRunProvider
 			|| decorations != layout.decorationProvider)
 			renderContent.invalidatePaint();
-		layout.colorRangeProvider = foreground;
+		layout.paintRunProvider = foreground;
 		layout.decorationProvider = decorations;
 		presentationRevision = revision;
 	}

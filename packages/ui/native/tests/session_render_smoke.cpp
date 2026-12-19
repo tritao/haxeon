@@ -682,10 +682,10 @@ static int run_session_tests(nk_surface surface, int framebuffer_width, int fram
          */
         nkcanvas_resource text_layout{};
         nkcanvas_display_list text_list{};
-        const nkcanvas_text_color_range first_letter{0, 1, {0.0f, 0.85f, 0.0f, 1.0f}};
+        const nkcanvas_text_paint_run first_letter{0, 1, NKCANVAS_TEXT_PAINT_COLOR, {0.0f, 0.85f, 0.0f, 1.0f}, {}, {}};
         if (!result) {
             if (nkcanvas_text_layout_create(fonts, "Hg", 140.0f, 40.0f, &text_layout) != NKCANVAS_OK ||
-                nkcanvas_text_layout_set_color_ranges(text_layout, &first_letter, 1) != NKCANVAS_OK ||
+                nkcanvas_text_layout_set_paint_runs(text_layout, &first_letter, 1) != NKCANVAS_OK ||
                 nkcanvas_text_layout_set_color(text_layout, {0.0f, 0.0f, 0.85f, 1.0f}) != NKCANVAS_OK ||
                 nkcanvas_display_list_create(&text_list) != NKCANVAS_OK)
                 result = 37;
@@ -772,8 +772,8 @@ static int run_session_tests(nk_surface surface, int framebuffer_width, int fram
             }
         }
         // Recolor a retained layout after the node has a live raster cache.
-        const nkcanvas_text_color_range recolored_letter{0, 1, {0.85f, 0.0f, 0.0f, 1.0f}};
-        if (!result && (nkcanvas_text_layout_set_color_ranges(text_layout, &recolored_letter, 1) != NKCANVAS_OK ||
+        const nkcanvas_text_paint_run recolored_letter{0, 1, NKCANVAS_TEXT_PAINT_COLOR, {0.85f, 0.0f, 0.0f, 1.0f}, {}, {}};
+        if (!result && (nkcanvas_text_layout_set_paint_runs(text_layout, &recolored_letter, 1) != NKCANVAS_OK ||
             nkui_layout_session_render_frame(renderer, session, surface, &frame_info, 0) != NKCANVAS_OK))
             result = 43;
         if (!result) {

@@ -205,12 +205,16 @@ CamelCase and snake_case remain whole identifiers. Standard forward word movemen
 includes trailing whitespace; macOS forward movement stops at the run end.
 Changing this policy does not reshape text or invalidate glyph geometry.
 
-Retained `TextLayout` foreground overrides use `setColorRanges` with sorted,
-disjoint `TextColorRange` values. Offsets count Unicode codepoints, and each
-shaped cluster uses its first codepoint's color. Ranges reuse measured geometry
-and glyph atlas entries; an empty array clears them. Replacing text or updating
-the layout clears ranges, while `setColor` changes the fallback color and keeps
-overrides. Color changes invalidate the affected resource's raster cache.
+A retained `TextLayout` is painted with `setPaintRuns`: sorted, disjoint
+`TextPaintRun` values, each a code point range with an optional glyph color,
+`TextDecorationLine.Underline` or `Strikethrough` lines (in their own color if
+given), and an optional mark behind the glyphs. Each shaped cluster takes the
+run at its first code point. Lines sit where the glyphs' faces put underlines
+and strikeouts, and marks span their line's height; in bidi text both follow
+each visual piece. Paint runs never reshape the text: colors recolor prepared
+glyphs and reuse atlas entries, while marks and lines are prepared with them.
+An empty array clears them. Replacing text or updating the layout clears runs,
+while `setColor` changes the fallback color and keeps them.
 
 Single-row terminal layouts can use `TextLayout.setGridPositions` to supply a
 physical x coordinate for every codepoint boundary. Repeated positions represent

@@ -458,7 +458,7 @@ class FrameworkSmoke {
 		editor.paragraphStyle = editor.paragraphStyle.withLineHeight(24.0);
 		editor.updateLayout(400.0);
 		var paintedRanges:Array<Int> = [];
-		editor.layout.colorRangeProvider = (start, end) -> {
+		editor.layout.paintRunProvider = (start, end) -> {
 			paintedRanges.push(start);
 			paintedRanges.push(end);
 			return [];
@@ -555,10 +555,10 @@ class FrameworkSmoke {
 		var calls = 0;
 		var requestedEnd = 0;
 		var tint = Color.rgba(1.0, 0.0, 0.0);
-		editor.layout.colorRangeProvider = (start, end) -> {
+		editor.layout.paintRunProvider = (start, end) -> {
 			calls++;
 			requestedEnd = end;
-			return [new TextColorRange(0, 600, tint)];
+			return [TextPaintRun(0, 600, tint)];
 		};
 		var canvas = new Canvas();
 		editor.layout.paint(canvas, Color.rgba(1.0, 1.0, 1.0), 0.0, 20.0);
@@ -567,8 +567,8 @@ class FrameworkSmoke {
 		editor.layout.paint(canvas, Color.rgba(1.0, 1.0, 1.0), 0.0, 20.0);
 		var afterColors = editor.layout.measure();
 		if (calls != 2 || measured.width != afterColors.width || measured.height != afterColors.height) return false;
-		editor.layout.colorRangeProvider = (start, end) -> {
-			return [new TextColorRange(0, 3, tint), new TextColorRange(2, 4, tint)];
+		editor.layout.paintRunProvider = (start, end) -> {
+			return [TextPaintRun(0, 3, tint), TextPaintRun(2, 4, tint)];
 		};
 		var rejected = false;
 		try {
@@ -576,7 +576,7 @@ class FrameworkSmoke {
 		} catch (_:Exception) {
 			rejected = true;
 		}
-		editor.layout.colorRangeProvider = null;
+		editor.layout.paintRunProvider = null;
 		editor.layout.paint(canvas, Color.rgba(1.0, 1.0, 1.0), 0.0, 20.0);
 		editor.dispose();
 		return rejected;

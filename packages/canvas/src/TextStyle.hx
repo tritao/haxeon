@@ -91,32 +91,78 @@ struct ParagraphStyle implements Hashable {
 		return ParagraphStyle(wrap, alignment, lineHeight, direction, value);
 }
 
-/** Immutable half-open codepoint range overriding a retained layout's foreground. */
-class TextColorRange {
-	/** The first character colored. */
+/** The lines a paint run draws with its glyphs; combine them with `|`. */
+abstract TextDecorationLine(Int) {
+	/** No line. */
+	public static final None = TextDecorationLine(0);
+	/** A line under the glyphs, where their faces put underlines. */
+	public static final Underline = TextDecorationLine(NativeKitCanvas.CanvasTextPaintFlag.Underline.rawValue);
+	/** A line through the glyphs, where their faces put strikeouts. */
+	public static final Strikethrough =
+		TextDecorationLine(NativeKitCanvas.CanvasTextPaintFlag.Strikethrough.rawValue);
+
+	inline function new(bits:Int)
+		this = bits;
+
+	/** Both lines' bits. */
+	@:op(A | B)
+	public inline function with(other:TextDecorationLine):TextDecorationLine
+		return TextDecorationLine(this | other.bits);
+
+	/** Whether this draws every line `other` draws. */
+	public inline function has(other:TextDecorationLine):Bool
+		return this & other.bits == other.bits;
+
+	/** The nkcanvas_text_paint_flags bits. */
+	public var bits:Int {
+		inline get return this;
+	}
+
+}
+
+/**
+ * An immutable half-open code point range painted over a retained layout's shaped glyphs: its glyphs' color, lines
+ * under or through them, and a mark behind them. Painting never shapes the text again.
+ */
+class TextPaintRun {
+	/** The first character painted. */
 	public final start:Int;
 	/** The character after the last. */
 	public final end:Int;
-	/** Their color. */
-	public final color:Color;
+	/** The glyphs' color, or null for the layout's. */
+	public final color:Null<Color>;
+	/** The lines drawn with the glyphs. */
+	public final decoration:TextDecorationLine;
+	/** The lines' color, or null for the glyphs'. */
+	public final decorationColor:Null<Color>;
+	/** A solid mark behind the glyphs, the height of their line, or null for none. */
+	public final mark:Null<Color>;
 
-	/** Colors the characters from `start` to `end`. */
-	public function new(start:Int, end:Int, color:Color) {
+	/** Paints the characters from `start` to `end`. */
+	public function new(start:Int, end:Int, ?color:Color, ?decoration:TextDecorationLine, ?decorationColor:Color,
+			?mark:Color) {
 		if (start < 0 || end <= start)
-			throw Exception("Text color ranges require a nonempty range");
+			throw Exception("Text paint runs require a nonempty range");
 		this.start = start;
 		this.end = end;
 		this.color = color;
+		this.decoration = decoration == null ? TextDecorationLine.None : decoration;
+		this.decorationColor = decorationColor;
+		this.mark = mark;
 	}
 
-	@:allow(haxeon.canvas.TextLayout)
-	private function nativeValue():nkcanvas_text_color_range {
-		var result = new nkcanvas_text_color_range();
-		result.set_start(start);
-		result.set_end(end);
-		result.set_color(color.nativeValue());
-		return result;
-	}
+	/** A run that only colors its glyphs. */
+	public static function colored(start:Int, end:Int, color:Color):TextPaintRun
+		return TextPaintRun(start, end, color);
+
+	/** The same paint over `start` to `end`. */
+	public function withRange(start:Int, end:Int):TextPaintRun
+		return TextPaintRun(start, end, color, decoration, decorationColor, mark);
+
+	/** Whether `other` paints the same way, whatever its range. */
+	public function samePaint(other:TextPaintRun):Bool
+		return decoration.bits == other.decoration.bits && std.Equality.equals(color, other.color)
+			&& std.Equality.equals(decorationColor, other.decorationColor) && std.Equality.equals(mark, other.mark);
 }
 
 /**

@@ -139,7 +139,7 @@ struct TextField implements Stateful<TextFieldState> implements Equatable {
 	/** Use lexical identifier boundaries for code selection and word commands. */
 	public final codeWordBoundaries:Bool;
 	/** Sorted, disjoint absolute codepoint foreground ranges for a visible chunk. */
-	public final colorRangeProvider:Null<Builder<(Int, Int) -> Array<TextColorRange>>>;
+	public final paintRunProvider:Null<Builder<(Int, Int) -> Array<TextPaintRun>>>;
 	/** Backgrounds and underlines in absolute document codepoint coordinates. */
 	public final decorationProvider:Null<Builder<(Int, Int) -> Array<TextDecoration>>>;
 	/** Increment when state captured by presentation providers changes. */
@@ -275,7 +275,7 @@ struct TextField implements Stateful<TextFieldState> implements Equatable {
 			?selectionProvider:Void->Null<TextSelection>,
 			?additionalSelectionProvider:Void->Array<TextSelection>,
 			?selectionTextProvider:Void->Null<String>,
-			?colorRangeProvider:(Int, Int) -> Array<TextColorRange>,
+			?paintRunProvider:(Int, Int) -> Array<TextPaintRun>,
 			?decorationProvider:(Int, Int) -> Array<TextDecoration>,
 			?pageHeightProvider:Void->Float,
 			?leading:View,
@@ -327,7 +327,7 @@ struct TextField implements Stateful<TextFieldState> implements Equatable {
 		this.additionalSelectionProvider = additionalSelectionProvider == null
 			? null : Builder(additionalSelectionProvider);
 		this.selectionTextProvider = selectionTextProvider == null ? null : Handler(selectionTextProvider);
-		this.colorRangeProvider = colorRangeProvider == null ? null : Builder(colorRangeProvider);
+		this.paintRunProvider = paintRunProvider == null ? null : Builder(paintRunProvider);
 		this.decorationProvider = decorationProvider == null ? null : Builder(decorationProvider);
 		this.pageHeightProvider = pageHeightProvider == null ? null : Handler(pageHeightProvider);
 	}
@@ -347,7 +347,7 @@ struct TextField implements Stateful<TextFieldState> implements Equatable {
 		var document = this.document?.value;
 		var selectionProvider = this.selectionProvider?.call;
 		var additionalSelectionProvider = this.additionalSelectionProvider?.call;
-		var colorRangeProvider = this.colorRangeProvider?.call, decorationProvider = this.decorationProvider?.call;
+		var paintRunProvider = this.paintRunProvider?.call, decorationProvider = this.decorationProvider?.call;
 		var inherited = context.resolveStyle(Text.roleTarget(TextRole.Body), null);
 		var resolvedTextStyle = textStyle != null ? textStyle : inherited.textStyle();
 		var resolvedTextColor = textColor == null ? inherited.getColor(StyleProperty.TextColor) : textColor;
@@ -388,7 +388,7 @@ struct TextField implements Stateful<TextFieldState> implements Equatable {
 				throw Exception("Additional selection is outside the document");
 		}
 		editor.updateStyle(resolvedTextStyle, paragraph);
-		editor.configurePresentation(colorRangeProvider, decorationProvider, presentationRevision);
+		editor.configurePresentation(paintRunProvider, decorationProvider, presentationRevision);
 
 		var authored = enabled ? StyleState.empty() : StyleState.Disabled;
 		var identity = StyleIdentity(Kind, styleId, classes);
@@ -456,7 +456,7 @@ struct TextField implements Stateful<TextFieldState> implements Equatable {
 		// Unfocused, unselected fields need only their text node. State changes
 		// invalidate the frame before selection or caret decoration is painted.
 		var showEllipsis = ellipsizeWhenUnfocused && !multiline
-			&& !editor.focused && editor.documentLength() > 0 && colorRangeProvider == null
+			&& !editor.focused && editor.documentLength() > 0 && paintRunProvider == null
 			&& decorationProvider == null;
 		if (!showEllipsis && (editor.selectionStart != editor.selectionEnd || additionalSelections.length > 0)) {
 			var selectionStyle = LayoutStyle {
@@ -524,7 +524,7 @@ struct TextField implements Stateful<TextFieldState> implements Equatable {
 		var showsPlaceholder = editor.documentLength() == 0 && placeholder != null && !placeholder.isEmpty();
 		// Single-line fields use the text node so their full value and theme
 		// foreground update together as the editor content changes.
-		var useTextNode = showsPlaceholder || (!multiline && colorRangeProvider == null && decorationProvider == null);
+		var useTextNode = showsPlaceholder || (!multiline && paintRunProvider == null && decorationProvider == null);
 		// Absolute nodes paint in their own layers, after flow content: custom glyph content stays above decoration and
 		// selection layers, while a separate measurement-only node supplies their shared intrinsic size.
 		if (!showsPlaceholder && !useTextNode)

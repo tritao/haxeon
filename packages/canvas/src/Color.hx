@@ -58,7 +58,6 @@ struct Color implements Hashable implements Diffable {
 	@:allow(haxeon.canvas.Paint)
 	@:allow(haxeon.canvas.SolidPaint)
 	@:allow(haxeon.canvas.GradientStop)
-	@:allow(haxeon.canvas.TextColorRange)
 	@:allow(haxeon.canvas.TextLayout)
 	private function nativeValue():nkcanvas_color {
 		var result = new nkcanvas_color();

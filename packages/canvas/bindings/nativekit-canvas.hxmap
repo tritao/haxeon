@@ -13,6 +13,7 @@
     "nkcanvas_path_line_join": "CanvasLineJoin",
     "nkcanvas_font_family": "CanvasFontFamily",
     "nkcanvas_font_style": "CanvasFontStyle",
+    "nkcanvas_text_paint_flags": "CanvasTextPaintFlag",
     "nkcanvas_text_wrap": "CanvasTextWrap",
     "nkcanvas_text_alignment": "CanvasTextAlignment",
     "nkcanvas_text_direction": "CanvasTextDirection",

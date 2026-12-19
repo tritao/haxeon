@@ -21,9 +21,9 @@ class TextLayout extends CanvasResource {
 	// Canonical grapheme geometry is stable until shaping changes. Bound the cache
 	// for standalone long-line layouts as well as editor paragraph chunks.
 	static inline var maximumCachedGraphemes = 8192;
-	// Single-threaded FFI scratch buffers reused across calls so color range updates allocate nothing in steady state.
-	static final colorRangePool:Array<nkcanvas_text_color_range> = [];
-	static final colorRangeScratch:Array<nkcanvas_text_color_range> = [];
+	// Single-threaded FFI scratch buffers reused across calls so paint run updates allocate nothing in steady state.
+	static final paintRunPool:Array<nkcanvas_text_paint_run> = [];
+	static final paintRunScratch:Array<nkcanvas_text_paint_run> = [];
 	static final colorScratch:nkcanvas_color = new nkcanvas_color();
 	var graphemeGeometry:Null<Map<Int, TextRangeRect>> = null;
 	var cachedGraphemes = 0;
@@ -78,48 +78,63 @@ class TextLayout extends CanvasResource {
 			"textLayout.setColor");
 	}
 
-	/** Replaces sorted, disjoint foreground ranges without changing measured geometry.
-	 * Offsets are codepoints; shaped clusters use their first codepoint's color.
-	 * An empty array clears overrides. Updating text/layout also clears them.
+	/** Replaces the sorted, disjoint paint runs without shaping the text again. Offsets are code points; a shaped
+	 * cluster takes the run at its first code point. An empty array clears them; updating text or layout also does.
 	 */
-	public function setColorRanges(ranges:Array<TextColorRange>):Void {
-		if (ranges == null)
-			throw Exception("Text color ranges cannot be null");
-		colorRangeScratch.truncate(0);
+	public function setPaintRuns(runs:Array<TextPaintRun>):Void {
+		if (runs == null)
+			throw Exception("Text paint runs cannot be null");
+		paintRunScratch.truncate(0);
 		var previousEnd = 0;
-		for (index in 0...ranges.length) {
-			var range = ranges[index];
-			if (range == null || range.start < previousEnd) {
-				colorRangeScratch.truncate(0);
-				throw Exception("Text color ranges must be sorted and disjoint");
+		for (index in 0...runs.length) {
+			var run = runs[index];
+			if (run == null || run.start < previousEnd) {
+				paintRunScratch.truncate(0);
+				throw Exception("Text paint runs must be sorted and disjoint");
 			}
-			if (index == colorRangePool.length)
-				colorRangePool.push(new nkcanvas_text_color_range());
-			var nativeRange = colorRangePool[index];
-			nativeRange.set_start(range.start);
-			nativeRange.set_end(range.end);
-			writeColor(colorScratch, range.color);
-			nativeRange.set_color(colorScratch);
-			colorRangeScratch.push(nativeRange);
-			previousEnd = range.end;
+			var nativeRun = pooledPaintRun(index);
+			nativeRun.set_start(run.start);
+			nativeRun.set_end(run.end);
+			var flags = run.decoration.bits;
+			var color = run.color;
+			if (color != null) {
+				flags |= NativeKitCanvas.CanvasTextPaintFlag.Color.rawValue;
+				writeColor(colorScratch, color);
+				nativeRun.set_color(colorScratch);
+			}
+			var decorationColor = run.decorationColor;
+			if (decorationColor != null) {
+				flags |= NativeKitCanvas.CanvasTextPaintFlag.DecorationColor.rawValue;
+				writeColor(colorScratch, decorationColor);
+				nativeRun.set_decoration_color(colorScratch);
+			}
+			var mark = run.mark;
+			if (mark != null) {
+				flags |= NativeKitCanvas.CanvasTextPaintFlag.Mark.rawValue;
+				writeColor(colorScratch, mark);
+				nativeRun.set_mark_color(colorScratch);
+			}
+			nativeRun.set_flags(flags);
+			paintRunScratch.push(nativeRun);
+			previousEnd = run.end;
 		}
-		var status = NativeKitCanvas.nkcanvas_text_layout_set_color_ranges(nativeHandle(), colorRangeScratch);
-		colorRangeScratch.truncate(0);
-		CanvasResult.check(status, "textLayout.setColorRanges");
+		var status = NativeKitCanvas.nkcanvas_text_layout_set_paint_runs(nativeHandle(), paintRunScratch);
+		paintRunScratch.truncate(0);
+		CanvasResult.check(status, "textLayout.setPaintRuns");
 	}
 
-	/** Replaces sorted, disjoint foreground ranges from a flat buffer of `(start, end, rgba32)` triplets.
+	/** Replaces the paint runs with runs that only color, from a flat buffer of `(start, end, rgba32)` triplets.
 	 * Each color is packed as `(r << 24) | (g << 16) | (b << 8) | a` (see `Color.toRgbaInt`).
-	 * An empty array clears overrides. Updating text/layout also clears them.
+	 * An empty array clears them. Updating text/layout also clears them.
 	 */
-	public function setColorRangesPacked(packed:Array<Int>):Void {
+	public function setColorRunsPacked(packed:Array<Int>):Void {
 		if (packed == null)
-			throw Exception("Text color ranges cannot be null");
+			throw Exception("Text color runs cannot be null");
 		if (packed.length % 3 != 0)
-			throw Exception("Packed text color ranges must contain (start, end, rgba32) triplets");
-		colorRangeScratch.truncate(0);
+			throw Exception("Packed text color runs must contain (start, end, rgba32) triplets");
+		paintRunScratch.truncate(0);
 		var previousEnd = 0;
-		var rangeIndex = 0;
+		var runIndex = 0;
 		var offset = 0;
 		var length = packed.length;
 		while (offset < length) {
@@ -127,24 +142,32 @@ class TextLayout extends CanvasResource {
 			var end = packed[offset + 1];
 			var rgba32 = packed[offset + 2];
 			if (start < previousEnd || end <= start) {
-				colorRangeScratch.truncate(0);
-				throw Exception("Text color ranges must be sorted and disjoint");
+				paintRunScratch.truncate(0);
+				throw Exception("Text color runs must be sorted and disjoint");
 			}
-			if (rangeIndex == colorRangePool.length)
-				colorRangePool.push(new nkcanvas_text_color_range());
-			var nativeRange = colorRangePool[rangeIndex];
-			nativeRange.set_start(start);
-			nativeRange.set_end(end);
+			var nativeRun = pooledPaintRun(runIndex);
+			nativeRun.set_start(start);
+			nativeRun.set_end(end);
+			nativeRun.set_flags(NativeKitCanvas.CanvasTextPaintFlag.Color.rawValue);
 			writePackedColor(colorScratch, rgba32);
-			nativeRange.set_color(colorScratch);
-			colorRangeScratch.push(nativeRange);
+			nativeRun.set_color(colorScratch);
+			paintRunScratch.push(nativeRun);
 			previousEnd = end;
-			rangeIndex++;
+			runIndex++;
 			offset += 3;
 		}
-		var status = NativeKitCanvas.nkcanvas_text_layout_set_color_ranges(nativeHandle(), colorRangeScratch);
-		colorRangeScratch.truncate(0);
-		CanvasResult.check(status, "textLayout.setColorRangesPacked");
+		var status = NativeKitCanvas.nkcanvas_text_layout_set_paint_runs(nativeHandle(), paintRunScratch);
+		paintRunScratch.truncate(0);
+		CanvasResult.check(status, "textLayout.setColorRunsPacked");
+	}
+
+	// A pooled native run, its flags cleared, so a run reused from an earlier call carries no stale bits.
+	static function pooledPaintRun(index:Int):nkcanvas_text_paint_run {
+		if (index == paintRunPool.length)
+			paintRunPool.push(new nkcanvas_text_paint_run());
+		var run = paintRunPool[index];
+		run.set_flags(0);
+		return run;
 	}
 
 	static inline function writeColor(target:nkcanvas_color, value:Color):Void {
