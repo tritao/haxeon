@@ -1,7 +1,6 @@
 version = 1
 entry = "Main"
 sourceRoots = ["src"]
-nullSafety = "strict"
 
 [package]
 name = "my_app"
