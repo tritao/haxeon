@@ -1,4 +1,4 @@
-import haxe.io.Bytes;
+import std.bytes.Bytes;
 
 class ReusedObject {
 	public var value:Null<String>;
