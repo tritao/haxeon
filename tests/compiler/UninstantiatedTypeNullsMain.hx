@@ -10,7 +10,7 @@ import compiler.ir.passes.cleanup.IrUninstantiatedTypeNulls.IrTypeCreationCache;
 import compiler.ir.pipeline.IrFunctionIndex;
 import compiler.ir.pipeline.IrFunctionPass.IrStageRun;
 import compiler.ir.reuse.IrFactReader;
-import compiler.query.WrittenQueryKind;
+import compiler.ir.reuse.IrStageMemos.IrWarmCache;
 
 class UninstantiatedTypeNullsMain {
 	static function expect(condition:Bool, message:String):Void {
@@ -43,8 +43,8 @@ class UninstantiatedTypeNullsMain {
 	static function warmEdits(objects:Array<IrObject>, interfaces:Array<IrInterface>, creator:IrFunction,
 			dead:IrFunction):Void {
 		var db = new compiler.query.QueryDatabase();
-		var cache = new WrittenQueryKind<IrTypeCreationCache>("test type creation", true);
-		db.register(cache);
+		var cache = new IrWarmCache<IrTypeCreationCache>([], "test type creation");
+		cache.register(db);
 		var reached = new SymbolMap<Bool>();
 		reached.set(creator.symbol.symbolId(), true);
 		var functions = [creator, dead];

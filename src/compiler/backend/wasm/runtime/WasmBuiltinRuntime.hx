@@ -85,7 +85,8 @@ class WasmBuiltinRuntime {
 			linkLibrary(spec, module, functions, program, used, standardLibrary, fuelChargeFunction);
 	}
 
-	static function linkLibrary(spec:BuiltinLibrarySpec, module:WasmModule, functions:Map<String, Int>, program:IrProgram,
+	static function linkLibrary(spec:BuiltinLibrarySpec, module:WasmModule, functions:Map<String, Int>,
+			program:IrProgram,
 			used:compiler.core.Symbol.SymbolMap<Bool>, standardLibrary:Null<String>, ?fuelChargeFunction:Int):Void {
 		var needed = [for (native in program.cNatives) {
 			var id = compiler.core.Symbol.SymbolTable.known(native.name);

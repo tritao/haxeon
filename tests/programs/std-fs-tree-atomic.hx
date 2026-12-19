@@ -1,8 +1,8 @@
 // std.fs.Files (writeBytesAtomic, writeTextAtomic) and std.fs.FileTree (walk, removeAll, copyAll).
 import std.bytes.Bytes;
 import std.fs.FileError;
-import std.fs.Files;
 import std.fs.FileTree;
+import std.fs.Files;
 import std.fs.Path;
 
 final baseDir = "out/std-fs-tree-atomic-"

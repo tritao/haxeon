@@ -1220,7 +1220,8 @@ class SemanticAssembly {
 		var invalid:Map<String, Bool> = [],
 			recordInvalidations = context.session != null || context.options.checkReuse
 				|| Sys.getEnv("HAXEON_EXPLAIN_INVALIDATION") != null,
-			invalidationReasons:Null<SymbolMap<Array<InvalidationReason>>> = recordInvalidations ? new SymbolMap() : null,
+			invalidationReasons:Null<SymbolMap<Array<InvalidationReason>>> = recordInvalidations
+				? new SymbolMap() : null,
 			initialBuild = true;
 		for (moduleName in names) {
 			var state = modules.get(moduleName);

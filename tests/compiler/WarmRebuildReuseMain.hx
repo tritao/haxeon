@@ -1,8 +1,8 @@
 using compiler.compilation.BackendArtifact.BackendArtifacts;
 import compiler.CompileOptions;
 import compiler.Compiler;
-import compiler.core.Symbol.SymbolTable;
 import compiler.Compiler.CompileResult;
+import compiler.core.Symbol.SymbolTable;
 import compiler.semantic.DeclarationFacts.FactAspect;
 
 /**

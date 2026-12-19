@@ -962,7 +962,8 @@ class TypeRepresentation {
 
 	/** Preserve aliases referenced by unchanged cached callers during incremental typing. */
 	public function restoreGenericOwnerAliases(previous:Map<String, String>, retained:Map<String, Bool>):Void
-		for (signature => name in previous) if (retained.exists(name)) ownerAliases.set(SymbolTable.intern(signature), name);
+		for (signature => name in previous) if (retained.exists(name)) ownerAliases.set(SymbolTable.intern(signature),
+			name);
 
 	/**
 	 * The signatures `previous` (a build's `genericOwnerAliases`) names each owner by, by the owner's name: what an owner a kept

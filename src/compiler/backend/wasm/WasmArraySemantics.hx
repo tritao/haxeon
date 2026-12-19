@@ -1,11 +1,11 @@
 package compiler.backend.wasm;
 
+import compiler.backend.wasm.WasmTypes.WasmInstruction;
 import compiler.core.InternalError;
 import compiler.ir.Ir.IrNative;
 import compiler.ir.Ir.IrProgram;
 import compiler.ir.Ir.IrType;
 import compiler.ir.IrTypeTools;
-import compiler.backend.wasm.WasmTypes.WasmInstruction;
 
 /** Parsed metadata for a `__value_array_{read,write,clear}_*` runtime native. */
 typedef ValueArrayAccessInfo = {
