@@ -609,7 +609,7 @@ class FormatterMain {
 
 		// 2. Format and verify exact formatting & idempotence.
 		var config = FormatConfigTools.make(4, false);
-		var formatted = Formatter.format(asyncSource, config);
+		var formatted = Formatter.format(asyncSource, config) ?? "";
 		if (formatted != asyncSource)
 			throw "async/await formatting mismatch:\n" + formatted;
 		if (Formatter.format(formatted, config) != formatted)
