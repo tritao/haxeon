@@ -212,10 +212,8 @@ class IrCheckedDynamicCasts extends IrFunctionPass {
 						cursor.atPosition(block, row, edited.position(row));
 						var typeVal = cursor.value("type", TypeRef);
 						cursor.emit(IrOpcode.TypeValue, typeVal, edited.typeId(req.checked), []);
-						var msg = cursor.value("message", Bytes);
-						cursor.emit(IrOpcode.ConstString, msg, edited.addString("Invalid cast"), []);
 						cursor.emit(IrOpcode.Call, cursor.value("check", Void), IrSymbol.of(CHECK_NULLABLE).id,
-							[edited.operand(row, 0), typeVal, msg]);
+							[edited.operand(row, 0), typeVal]);
 					} else {
 						reader.request(0, type);
 						edited.setOperation(row, IrOpcode.Call, IrSymbol.of(PREFIX + IrTypeIdentity.text(type)).id);
@@ -252,7 +250,6 @@ class IrCheckedDynamicCasts extends IrFunctionPass {
 			var b = new IrBuilder(),
 				input = b.argument("value", Dyn),
 				expected = b.argument("expected", TypeRef),
-				message = b.argument("message", Bytes),
 				check = b.createBlock(),
 				accepted = b.createBlock(),
 				rejected = b.createBlock();
@@ -261,8 +258,10 @@ class IrCheckedDynamicCasts extends IrFunctionPass {
 			b.branch(b.call("__std_is_of_type", [input, expected], Bool), accepted, rejected);
 			b.select(accepted);
 			b.returnVoid();
+			// The message is made only when the cast fails: a cast that holds makes nothing, the first time too.
 			b.select(rejected);
-			b.call(IrRuntimeFailure.NAME, [b.constInt(IrRuntimeFailure.INVALID_CAST), message], Void);
+			b.call(IrRuntimeFailure.NAME, [b.constInt(IrRuntimeFailure.INVALID_CAST), b.constString("Invalid cast")],
+				Void);
 			b.unreachable();
 			return b.finish(CHECK_NULLABLE, Void, Provider(Dyn, ProviderOperation.NullableCastCheck));
 		}
