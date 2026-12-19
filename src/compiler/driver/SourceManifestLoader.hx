@@ -103,7 +103,7 @@ class SourceManifestLoader {
 				var place = places == null ? null : places.get(path);
 				if (place == null) {
 					var physical = canonicalPath(path),
-						located = locate(path, physical, resolvedRoots, resolvedPackages);
+						located = locate(path, physical, resolvedRoots, resolvedPackages, source);
 					place = {
 						module: ModulePath.fromFile(located),
 						path: located,
@@ -134,7 +134,12 @@ class SourceManifestLoader {
 	public static function projectPath(path:String, roots:Array<String>, ?packageRoots:Array<PackageSourceRoot>):String
 		return locate(path, canonicalPath(path), resolve(roots),
 			resolve(packageRoots == null ? [] : [for (root in packageRoots) root.path],
-			packageRoots == null ? [] : [for (root in packageRoots) root.packageName]));
+			packageRoots == null ? [] : [for (root in packageRoots) root.packageName]), readable(path));
+
+	/** The text of the file at `path`, or null when there is none to read. */
+	static function readable(path:String):Null<String>
+		return try FileSystem.exists(path)
+			&& !FileSystem.isDirectory(path) ? File.getContent(path) : null catch (_:haxe.Exception) null;
 
 	/** The roots in `paths` resolved once, so that placing each of many files does not canonicalize every root again. */
 	static function resolve(paths:Array<String>, ?packageNames:Array<String>):Array<ResolvedRoot> {
@@ -152,11 +157,23 @@ class SourceManifestLoader {
 	}
 
 	/**
-	 * The path of a file `relative` to a source root whose files belong to `packageName`: under the package's directory, whether
-	 * the root holds that directory (`ui/Button.hx`) or is it (`Button.hx`).
+	 * The path of a file `relative` to a source root whose files belong to `packageName`, as its module sees it: a file is the
+	 * module its package declaration names (`ModulePath.inPackageRoot`), so one that declares the package is under the package's
+	 * directory, whether the root holds that directory (`ui/Button.hx`) or is it (`Button.hx`), and one that declares no package
+	 * is where it is. Without its `source`, under the package's directory.
 	 */
-	public static function packagePath(relative:String, packageName:String):String
-		return packagedPath(relative, packageName.split(".").join("/") + "/");
+	public static function packagePath(relative:String, packageName:String, ?source:String):String
+		return scopedPath(relative, packageName.split(".").join("/") + "/", source);
+
+	static function scopedPath(relative:String, packagePrefix:String, source:Null<String>):String {
+		var packaged = packagedPath(relative, packagePrefix);
+		if (source == null || packaged == relative)
+			return packaged;
+		var relativeName = ModulePath.fromFile(relative),
+			packageName = packagePrefix.substr(0, packagePrefix.length - 1).split("/").join(".");
+		return ModulePath.inPackageRoot(relativeName, packageName, ModulePath.declaredPackage(source)) == relativeName
+			? relative : packaged;
+	}
 
 	static function packagedPath(relative:String, packagePrefix:String):String
 		return StringTools.startsWith(relative, packagePrefix) ? relative : packagePrefix + relative;
@@ -191,16 +208,20 @@ class SourceManifestLoader {
 			&& (packaged == null || packaged.prefix.length <= dependency.prefix.length);
 	}
 
-	/** The file's path relative to the innermost root holding it (a package root's under its package's directory). */
+	/**
+	 * The file's path relative to the innermost root holding it: a package root's under its package's directory when the file of
+	 * `source` declares the package (`scopedPath`).
+	 */
 	static function locate(path:String, canonicalFile:String, roots:Array<ResolvedRoot>,
-			packageRoots:Array<ResolvedRoot>):String {
+			packageRoots:Array<ResolvedRoot>, source:Null<String>):String {
 		var packaged = innermost(canonicalFile, packageRoots), plain = innermost(canonicalFile, roots);
 		// A package root wins over a plain root at the same place.
 		if (packaged != null && (plain == null || packaged.prefix.length >= plain.prefix.length)) {
 			var packagePrefix = packaged.packagePrefix;
 			if (packagePrefix == null)
 				throw new InternalError('Package source root "${packaged.prefix}" is missing a package prefix');
-			return packagedPath(canonicalFile.substring(packaged.prefix.length, canonicalFile.length), packagePrefix);
+			return scopedPath(canonicalFile.substring(packaged.prefix.length, canonicalFile.length), packagePrefix,
+				source);
 		}
 		if (plain != null)
 			return canonicalFile.substring(plain.prefix.length, canonicalFile.length);

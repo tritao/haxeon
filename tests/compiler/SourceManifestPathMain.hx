@@ -56,9 +56,10 @@ class SourceManifestPathMain {
 		expect(SourceManifestLoader.projectPath("tests/programs/pkg/Util.hx", ["tests/programs/pkg"], outerPackage),
 			"Util.hx",
 			"a plain root inside a package root");
+		// A file is the module its package declaration names: `add.hx` declares none, so the package does not prefix it.
 		expect(SourceManifestLoader.projectPath("tests/programs/add.hx", ["tests/programs/pkg"], outerPackage),
-			"lib/add.hx",
-			"a file of the outer package root only");
+			"add.hx",
+			"a file of the outer package root that declares no package");
 		Sys.println("PASS: source files resolve to their module under relative and absolute roots");
 	}
 }

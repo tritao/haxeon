@@ -2623,10 +2623,10 @@ class LspProtocolMain {
 			|| !protocol.project.hasDiskSource(mainPath)
 			|| !protocol.project.hasDiskSource(base + "/lib/code/Value.hx"))
 			throw "a manifest workspace opened through a symbolic link lost its sources";
-		// A dependency's root is scoped to its package (scopeSourceRoots, on by default), as the build passes it: its files are that
-		// package's modules.
-		if (protocol.project.compilerPath(base + "/lib/code/Value.hx") != "helper/Value.hx")
-			throw 'a dependency module is named ${protocol.project.compilerPath(base + "/lib/code/Value.hx")}, not helper/Value.hx';
+		// A dependency's root is scoped to its package (scopeSourceRoots, on by default), as the build passes it, and its files are
+		// the modules their package declarations name: `Value.hx` declares none, so it is `Value`, as the build names it.
+		if (protocol.project.compilerPath(base + "/lib/code/Value.hx") != "Value.hx")
+			throw 'a dependency module is named ${protocol.project.compilerPath(base + "/lib/code/Value.hx")}, not Value.hx';
 		Sys.println("PASS: a manifest workspace opened through a symbolic link keeps its sources and dependencies");
 	}
 
