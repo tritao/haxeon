@@ -66,9 +66,13 @@ function main() {
 		fixtures = Path.join([ui, "tests", "value-types"]),
 		hl = Script.vm(),
 		work = Path.join([root, "out", "ui-value-parity"]);
-	var compiler = Environment.variable("HAXEON_COMPILER_HL");
-	if (compiler == null || compiler == "")
-		compiler = Script.output(Script.haxeon(), ["dev", "tool-path", "compiler.driver.CompilerMain"]);
+	var configured = Environment.variable("HAXEON_COMPILER_HL");
+	// One non-null binding: the jobs below capture it.
+	final compiler:String = configured == null || configured == "" ? Script.output(Script.haxeon(), [
+		"dev",
+		"tool-path",
+		"compiler.driver.CompilerMain"
+	]) : configured;
 	FileSystem.createDirectory(work);
 	var memory = Path.join([work, "memory.json"]), runner = Path.join([work, "run-wasm.js"]);
 	File.saveContent(memory, Fixtures.MEMORY_CONTRACT + "\n");

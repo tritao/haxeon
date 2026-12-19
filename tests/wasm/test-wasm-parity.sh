@@ -615,7 +615,8 @@ const haxeonHost = {
   date_timezone_offset: time => -new Date(time).getTimezoneOffset()
 };
 
-async function run(name, target) {
+// `program` names the case's row in wasm-parity-skips.tsv when its build is named apart (an inline variant).
+async function run(name, target, program = name) {
 	const file = path.join(outputDir, `wasm-parity-${target}-${name}.wasm`);
   if (!fs.existsSync(file)) {
     const log = path.join(outputDir, "wasm-parity-logs", `${target}-${name}.log`);
@@ -678,7 +679,7 @@ async function run(name, target) {
   if (target === "wasm-gc") {
     const hasMemory = WebAssembly.Module.exports(module).some(entry => entry.name === "memory" && entry.kind === "memory");
     // Only cases that declare the gc-linear-memory mode use scratch memory.
-    const expectsMemory = modes.get(name) === "gc-linear-memory";
+    const expectsMemory = modes.get(program) === "gc-linear-memory";
     if (hasMemory !== expectsMemory)
       return {failure: expectsMemory ? "GC C-native module is missing scratch memory" : "GC module contains undeclared linear memory"};
     if (WebAssembly.Module.customSections(module, "haxeon.gc.roots").length !== 0)
@@ -753,7 +754,7 @@ async function run(name, target) {
   for (const inline of [0, 1]) {
     for (const name of inlineCases)
       for (const target of ["wasm32", "wasm-gc"]) {
-        const result = await run(`${name}-inline-${inline}`, target);
+        const result = await run(`${name}-inline-${inline}`, target, name);
         if (result.failure === undefined && result.exit !== 42)
           result.failure = `expected 42, got ${result.exit}`;
         if (result.failure !== undefined)
