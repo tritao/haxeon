@@ -144,7 +144,7 @@ class WasmLinearBytes {
 	static function addAsciiString(module:WasmModule, name:String, allocator:Int, failure:WasmLinearFailure):Int
 		return module.addFunction(WasmFunctionBuilder.fromRaw(name, {parameters: [I32], results: [I32]}, [{type: I32}],
 			[LocalGet(0), I32Const(0), I32LtS, If(null)]
-			.concat(failure.instructions(NegativeByteLength, []))
+			.concat(failure.instructions(NegativeByteLength, [I32]))
 			.concat([End])
 			.concat(allocStringHeader(module, allocator, [LocalGet(0)], 1, [LocalGet(0)]))
 			.concat([LocalGet(1), Return])));
@@ -348,7 +348,7 @@ class WasmLinearBytes {
 			failure:WasmLinearFailure):Int
 		return module.addFunction(WasmFunctionBuilder.fromRaw(name, {parameters: [I32, I32, I32], results: [I32]},
 			[{type: I32}], WasmBytesSupport.checkedByteRange(1, 2, loadBytesLength(0),
-			failure.instructions(BytesOutOfBounds, []))
+			failure.instructions(BytesOutOfBounds, [I32]))
 			.concat(allocManagedBytes(module, allocator, [LocalGet(2)], 3))
 			.concat([
 				LocalGet(3),
@@ -367,7 +367,7 @@ class WasmLinearBytes {
 	static function addBytesView(module:WasmModule, name:String, allocator:Int, failure:WasmLinearFailure):Int
 		return module.addFunction(WasmFunctionBuilder.fromRaw(name, {parameters: [I32, I32, I32], results: [I32]},
 			[for (_ in 0...4) {type: I32}], WasmBytesSupport.checkedByteRange(1, 2, loadBytesLength(0),
-			failure.instructions(BytesOutOfBounds, []))
+			failure.instructions(BytesOutOfBounds, [I32]))
 			.concat([
 				LocalGet(0),
 				I32Load(WasmLayout.BYTES_VIEW_MARKER_OFFSET),

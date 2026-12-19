@@ -73,7 +73,8 @@ class WasmLinearValueArrays {
 		End
 	];
 
-	static function checkLinearHeaderAndIndex(failure:WasmLinearFailure):Array<WasmInstruction>
+	static function checkLinearHeaderAndIndex(failure:WasmLinearFailure,
+			results:Array<WasmValueType>):Array<WasmInstruction>
 		return WasmArraySemantics.checkValueArrayHeaderAndIndex([LocalGet(0), I32Eqz], [
 			LocalGet(0),
 			I32Load(WasmLayout.VALUE_ARRAY_MARKER_OFFSET),
@@ -84,7 +85,7 @@ class WasmLinearValueArrays {
 			LocalGet(0),
 			I32Load(WasmLayout.ARRAY_LENGTH_OFFSET)
 		],
-			failure.instructions(NullAccess, []), failure.instructions(IndexOutOfBounds, []));
+			failure.instructions(NullAccess, results), failure.instructions(IndexOutOfBounds, results));
 
 	/** Clears the GC scan flag on a raw scalar payload block so the collector does not scan scalar bytes as pointers. */
 	static function clearScalarScanFlag(scalarLocal:Int):Array<WasmInstruction>
@@ -119,8 +120,8 @@ class WasmLinearValueArrays {
 			candidate = b.local("candidate", I32),
 			accept = module.typeIndex({parameters: [I32], results: [I32]}),
 			write = module.typeIndex({parameters: [I32, I32, I32, I32], results: []}),
-			mismatch = failure.instructions(ElementTypeMismatch, []),
-			invalidLayout = failure.instructions(InvalidValueArrayLayout, []);
+			mismatch = failure.instructions(ElementTypeMismatch, b.type.results),
+			invalidLayout = failure.instructions(InvalidValueArrayLayout, b.type.results);
 		var loadDynamicElement:Array<WasmInstruction> = [
 			LocalGet(0),
 			I32Load(WasmLayout.ARRAY_DATA_POINTER_OFFSET),
@@ -243,7 +244,7 @@ class WasmLinearValueArrays {
 			width = builder.local("width", I32), address = builder.local("address", I32),
 			bits = builder.local("bits", I64);
 		// Validate the array and logical element index before dereferencing the header.
-		builder.emitAll(checkLinearHeaderAndIndex(failure));
+		builder.emitAll(checkLinearHeaderAndIndex(failure, builder.type.results));
 		if (!write) appendValidityCheck(builder, failure);
 		if (reference) {
 			builder.emitAll([
@@ -541,9 +542,9 @@ class WasmLinearValueArrays {
 			header = b.local("header", I32),
 			scalar = b.local("scalar", I32),
 			references = b.local("references", I32),
-			tooLarge = failure.instructions(ValueArrayTooLarge, []);
+			tooLarge = failure.instructions(ValueArrayTooLarge, b.type.results);
 		b.emitAll(WasmArraySemantics.validateValueArrayAllocMetadata(failure.instructions(InvalidValueArrayLayout,
-			[])));
+			b.type.results)));
 		b.emitAll(WasmArraySemantics.initialValueArrayCapacity(capacity));
 		b.emitAll(alignedBytesI64([
 			LocalGet(capacity),
@@ -679,7 +680,7 @@ class WasmLinearValueArrays {
 				default: false;
 			}) ? [] : [I32]}),
 				address = builder.local("validity-address", I32), mask = builder.local("validity-mask", I32);
-		builder.emitAll(checkLinearHeaderAndIndex(failure));
+		builder.emitAll(checkLinearHeaderAndIndex(failure, builder.type.results));
 		if (native.symbol == "__value_array_check_index") {
 			builder.return_();
 			return builder.finish();

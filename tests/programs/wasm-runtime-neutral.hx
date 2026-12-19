@@ -1,3 +1,13 @@
+import std.bytes.Bytes;
+
+struct RuntimeNeutralPoint {
+	public var x:Int;
+
+	public function new(x:Int) {
+		this.x = x;
+	}
+}
+
 class RuntimeNeutralMarker {
 	public var value:Int;
 
@@ -45,6 +55,28 @@ class RuntimeNeutralProbe {
 		return value;
 	}
 
+	/**
+	 * Failed runtime checks in runtime functions that return a value: in this profile they set the pending exception and return
+	 * their result's zero, which the caller then throws on.
+	 */
+	static function failedChecksThrow():Bool {
+		var bytes = Bytes.alloc(4);
+		bytes.set(1, 7);
+		if (Bytes.view(bytes, 1, 2).get(0) != 7)
+			return false;
+		try {
+			Bytes.view(bytes, 2, 8);
+			return false;
+		} catch (_:Exception) {}
+		var points = [new RuntimeNeutralPoint(5), new RuntimeNeutralPoint(6)];
+		if (points[1].x != 6)
+			return false;
+		try {
+			return points[points.length + 3].x < 0;
+		} catch (_:Exception) {}
+		return true;
+	}
+
 	public static function fuelLoop(count:Int):Int {
 		var index = 0;
 		while (index < count)
@@ -81,6 +113,8 @@ class RuntimeNeutralProbe {
 			return 1;
 		if (loopChecksum(1000) != 499500)
 			return 2;
+		if (!failedChecksThrow())
+			return 3;
 		return 42;
 	}
 }
