@@ -1,10 +1,10 @@
-import compiler.core.AllocationMeter;
 import compiler.core.Symbol.SymbolTable;
 import compiler.ir.Ir;
 import compiler.ir.IrBuilder;
 import compiler.ir.IrFunction;
 import compiler.ir.IrPassScratch;
 import compiler.ir.passes.arrays.IrValueArrayProgramRewrite;
+import compiler.ir.passes.arrays.IrValueArrayVisits;
 import compiler.ir.pipeline.IrFunctionPass;
 import compiler.ir.pipeline.IrFunctionStages;
 import compiler.ir.pipeline.IrPipelineContext;
@@ -15,23 +15,14 @@ import compiler.query.ComputedQueryKind;
 import compiler.query.QueryDatabase;
 
 /**
- * Adding element shapes must not multiply the work or the allocation for bodies with no array operations: a shape's rewrite
- * visits only the functions whose types name arrays of it (`ValueArrayFunctionIndex.select`), not every function to learn it is
- * not selected.
+ * Adding element shapes must not multiply the work for bodies with no array operations: a shape's rewrite visits only the
+ * functions whose types name arrays of it (`ValueArrayFunctionIndex.select`), not every function to learn it is not selected. And
+ * arrays a function only names in its signature, of `Dynamic` or of reference objects, are no dynamic views: they must not make
+ * the rewrite copy its body for the Dynamic-view rewrite. Both are counted (`IrValueArrayVisits`), not measured in bytes.
  */
 class ValueArrayLoweringSelectionMain {
-	/**
-	 * Bytes one more element shape may cost per unrelated function (one with no array operation): none, since a shape's pass never
-	 * visits it. The bound only allows for the counter's granularity; visiting every function per shape cost about 95 bytes.
-	 */
-	static inline final MAX_BYTES_PER_FUNCTION_PER_SHAPE = 8.0;
-
-	/**
-	 * Enough unrelated functions that each measurement is far above the counter's granularity: with allocation buffers
-	 * hl.Gc.totalAllocated() counts a thread's reserved run of blocks (about 4 KB), not each object, and at 128 functions
-	 * one run moved the metadata ratio across its 1.25 bound (61016 against 65112 plain bytes, 78752 both times).
-	 */
-	static inline final FUNCTIONS = 512;
+	/** Unrelated functions (no array operation) added to the program; above `ValueArrayFunctionIndex.prepopulate`'s threshold. */
+	static inline final FUNCTIONS = 128;
 
 	static function main():Void {
 		selectionKeepsTheProgram();
@@ -39,23 +30,23 @@ class ValueArrayLoweringSelectionMain {
 			0) - (transformed(1, FUNCTIONS) - transformed(1, 0));
 		if (unrelatedVisits != 0)
 			throw 'Seven more element shapes transformed $unrelatedVisits more unrelated functions in a session';
-		// The first rewrite fills process-wide tables (type ids) the later ones read.
-		overhead(8);
-		var one = overhead(1), eight = overhead(8);
-		// The ratio alone passed while a per-shape cost sat behind a constant part (the operand arrays of the bodies): the slope is the measure.
-		var slope = (eight - one) / 7 / FUNCTIONS;
-		if (one <= 0 || eight > one * 3)
-			throw 'Unrelated bodies were rebuilt per element shape: one=$one eight=$eight';
-		if (slope > MAX_BYTES_PER_FUNCTION_PER_SHAPE)
-			throw 'An element shape costs $slope bytes per unrelated function, above ${MAX_BYTES_PER_FUNCTION_PER_SHAPE}: one=$one eight=$eight';
-		var metadataOnly = overhead(1, true);
-		if (metadataOnly > one * 1.25)
-			throw 'Unused array signatures triggered a Dynamic-view rewrite: plain=$one metadata=$metadataOnly';
-		Sys.println('PASS: unrelated body allocation stays bounded across element shapes ($one / $eight bytes, ${Math.round(slope)} bytes per function per shape; unused array metadata $metadataOnly bytes)');
+		var report = [];
+		for (shapes in [1, 8])
+			for (unusedArrayMetadata in [false, true]) {
+				var without = visits(shapes, 0, unusedArrayMetadata),
+					among = visits(shapes, FUNCTIONS, unusedArrayMetadata),
+					label = '$shapes element shape(s)${unusedArrayMetadata ? " and unused array signatures" : ""}';
+				// The two functions with array operations: one reading an array of Record0, one with a dynamic view.
+				if (without.copied != 2 || without.dynamicViews != 1)
+					throw 'The value array rewrite of $label copied ${without.copied} functions, ${without.dynamicViews} for dynamic views, not the two with array operations';
+				if (among.dynamicViews != without.dynamicViews)
+					throw 'Unused array signatures triggered a Dynamic-view rewrite: $label copied ${among.dynamicViews} functions for dynamic views with $FUNCTIONS unrelated functions, ${without.dynamicViews} without';
+				if (among.selected != without.selected || among.copied != without.copied)
+					throw 'The value array rewrite of $label visited unrelated functions: selected ${among.selected} and copied ${among.copied} with $FUNCTIONS of them, ${without.selected} and ${without.copied} without';
+				report.push('$label: ${among.selected} selected, ${among.copied} copied');
+			}
+		Sys.println('PASS: unrelated functions stay unvisited across element shapes and unused array signatures (${report.join("; ")})');
 	}
-
-	static function overhead(shapes:Int, unusedArrayMetadata:Bool = false):Float
-		return measure(shapes, FUNCTIONS, unusedArrayMetadata) - measure(shapes, 0, unusedArrayMetadata);
 
 	/**
 	 * How many functions the session's stages transformed rather than took from a memo (`IrStageMemos.rewrites`) in a first build of
@@ -115,19 +106,36 @@ class ValueArrayLoweringSelectionMain {
 		compiler.ir.IrVerifier.verify(program);
 	}
 
-	static function measure(shapes:Int, functions:Int, unusedArrayMetadata:Bool):Float {
-		var program = build(shapes, functions, unusedArrayMetadata);
-		var before = AllocationMeter.sample();
-		IrValueArrayProgramRewrite.rewriteAll(program, 64, HashLink);
-		var bytes = AllocationMeter.sample().bytes - before.bytes;
+	/**
+	 * What a cold rewrite of the program with `shapes` element shapes and `functions` unrelated functions visited, besides the two
+	 * functions with array operations (`build`).
+	 */
+	static function visits(shapes:Int, functions:Int, unusedArrayMetadata:Bool):IrValueArrayVisits {
+		var program = build(shapes, functions, unusedArrayMetadata, true), visits = new IrValueArrayVisits();
+		IrValueArrayProgramRewrite.rewriteAll(program, 64, HashLink, null, null, null, visits);
 		compiler.ir.IrVerifier.verify(program);
-		return bytes;
+		return visits;
 	}
 
-	static function build(shapes:Int, functions:Int, unusedArrayMetadata:Bool):IrProgram {
+	/**
+	 * A program with `shapes` value objects, a static array of each, and `functions` unrelated functions, which have no array
+	 * operation; with `unusedArrayMetadata` each also takes an `Array<Dynamic>` and an array of a reference object it never reads.
+	 * With `arrayOperations` it has a function reading an array of Record0 and one reading an `Array<Dynamic>` (a dynamic view).
+	 */
+	static function build(shapes:Int, functions:Int, unusedArrayMetadata:Bool, arrayOperations:Bool = false):IrProgram {
 		var program = new IrProgram("main"), entry = new IrBuilder();
 		entry.returnValue(entry.constInt(42));
 		program.functions.push(entry.finish("main", I32, Ordinary));
+		if (arrayOperations) {
+			var reader = new IrBuilder(), values = reader.argument("values", Array(Obj(SymbolTable.intern("Record0"))));
+			reader.returnValue(reader.fieldGet(reader.arrayGet(values, reader.constInt(0),
+				Obj(SymbolTable.intern("Record0"))),
+				"x", I32));
+			program.functions.push(reader.finish("readsRecords", I32, Ordinary));
+			var view = new IrBuilder(), items = view.argument("items", Array(Dyn));
+			view.returnValue(view.arrayGet(items, view.constInt(0), Dyn));
+			program.functions.push(view.finish("readsDynamic", Dyn, Ordinary));
+		}
 		for (i in 0...shapes) {
 			var name = "Record" + i;
 			program.objects.push({
