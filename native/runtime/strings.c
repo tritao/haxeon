@@ -725,6 +725,24 @@ HL_PRIM int HL_NAME(__string_hash)( vstring *value ) {
 }
 DEFINE_PRIM(_I32,__string_hash,_STRING);
 
+/*
+ * Whether `data` holds a lone surrogate (WTF-8's ED A0..BF): a String made from one half of a pair, as `charAt` gives.
+ * Such a needle matches half of a 4-byte sequence, which no byte comparison finds, so a search for it compares UTF-16
+ * units, as on a UTF-16 String.
+ */
+static bool realtime_utf8_has_surrogate( const vbyte *data, int byte_len ) {
+	for( int i = 0; i + 1 < byte_len; i++ )
+		if( data[i] == 0xED && data[i + 1] >= 0xA0 ) return true;
+	return false;
+}
+
+/* Whether the UTF-16 units of `needle` are those of `value` from unit `at`. */
+static bool realtime_utf16_matches_at( vstring *value, int at, vstring *needle ) {
+	for( int i = 0; i < needle->length; i++ )
+		if( realtime_utf16_unit_at(value, at + i) != realtime_utf16_unit_at(needle, i) ) return false;
+	return true;
+}
+
 static int realtime_string_find( vstring *value, vstring *needle, int start ) {
 	int value_utf16 = realtime_string_length(value);
 	int needle_utf16 = realtime_string_length(needle);
@@ -736,6 +754,11 @@ static int realtime_string_find( vstring *value, vstring *needle, int start ) {
 	const vbyte *search = realtime_string_data(needle);
 	int text_bytes = realtime_string_units(value);
 	int search_bytes = realtime_string_units(needle);
+	if( text_bytes != value_utf16 && realtime_utf8_has_surrogate(search, search_bytes) ) {
+		for( int at = start; at <= value_utf16 - needle_utf16; at++ )
+			if( realtime_utf16_matches_at(value, at, needle) ) return at;
+		return -1;
+	}
 	if( text_bytes == value_utf16 ) {
 		if( search_bytes != needle_utf16 ) return -1;
 		if( search_bytes == 1 ) {
@@ -929,6 +952,11 @@ static int realtime_string_rfind( vstring *value, vstring *needle, int start ) {
 	const vbyte *text = realtime_string_data(value);
 	const vbyte *search = realtime_string_data(needle);
 	int text_bytes = value->byte_length, search_bytes = needle->byte_length;
+	if( text_bytes != text_utf16 && realtime_utf8_has_surrogate(search, search_bytes) ) {
+		for( int at = start; at >= 0; at-- )
+			if( realtime_utf16_matches_at(value, at, needle) ) return at;
+		return -1;
+	}
 	if( text_bytes == text_utf16 ) {
 		if( search_bytes != search_utf16 ) return -1;
 		for( int index = start; index >= 0; index-- )
