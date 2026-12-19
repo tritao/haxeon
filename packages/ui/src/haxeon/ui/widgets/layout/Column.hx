@@ -10,7 +10,7 @@ import haxeon.ui.core.RenderNode;
 import haxeon.ui.core.View;
 
 /** Vertical composition over a generic box render node. */
-class Column implements View {
+struct Column implements View implements Equatable {
 	/** The style type of its node, "column". */
 	public static final Kind = new StyleType("column");
 
@@ -24,13 +24,22 @@ class Column implements View {
 
 	static final EmptyChildren:Array<Keyed> = [];
 
-	/** A column of `children`, each keyed so its state survives reordering; `styleId` is the ID style rules select it by. */
+	/**
+	 * A column of `children`, each keyed so its state survives reordering; `styleId` is the ID style rules select it by.
+	 * The column keeps `children` as its own: change the array after and a body holding an earlier column would compare equal
+	 * to it, keeping what it built. Pass a new array for new children.
+	 */
 	public function new(children:Array<Keyed>, ?style:LayoutStyle, ?styleId:String) {
 		this.styleId = styleId;
 		this.children = children == null ? EmptyChildren : children;
 		this.style = style ?? new LayoutStyle();
 		this.style.direction = LayoutDirection.TopToBottom;
 	}
+
+	/** Whether `other` describes the same column: its children alike, in order (`Keyed`), and its box and style ID equal. */
+	public function equals(other:Column):Bool
+		return styleId == other.styleId && haxeon.Diff.mask(style, other.style) == 0
+			&& LinearLayout.sameChildren(children, other.children);
 
 
 	public function build(context:BuildContext):ViewRoot

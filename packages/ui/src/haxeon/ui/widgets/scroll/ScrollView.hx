@@ -13,6 +13,7 @@ import haxeon.ui.ResolvedLayoutItem;
 import haxeon.ui.animation.AnimationScheduler;
 import haxeon.ui.core.BuildCallbacks;
 import haxeon.ui.core.BuildContext;
+import haxeon.ui.core.Child;
 import haxeon.ui.core.Handler;
 import haxeon.ui.core.Key;
 import haxeon.ui.core.RenderNode;
@@ -26,7 +27,7 @@ import haxeon.ui.semantics.Semantics;
 import haxeon.ui.style.StyleState;
 
 /** Clipped Haxe scroll container translated from its persistent controller offset. */
-class ScrollView implements Stateful<ScrollViewState> {
+struct ScrollView implements Stateful<ScrollViewState> implements Equatable {
 	/** The style type of ScrollView's nodes, "scroll-view". */
 	public static final Kind = new StyleType("scroll-view");
 
@@ -61,7 +62,7 @@ class ScrollView implements Stateful<ScrollViewState> {
 	public final controller:Null<ScrollController>;
 
 	/** Called with each scroll event the view handles. */
-	public final onScroll:Null<UiEvent->Void>;
+	public final onScroll:Null<Handler<UiEvent->Void>>;
 	/** Shows an interactive overlay scrollbar when vertical content overflows. */
 	public final showScrollbar:Bool;
 
@@ -76,9 +77,9 @@ class ScrollView implements Stateful<ScrollViewState> {
 	/** Optional non-scrolling ancestor with the same vertical extent. */
 	public final scrollbarOverlayHost:Null<RenderNode>;
 	/** Optional callback invoked when the user pulls down past the top edge (>= 64 dp) and releases. */
-	public final onPullRefresh:Null<Void->Void>;
+	public final onPullRefresh:Null<Handler<Void->Void>>;
 	/** Optional callback invoked once when a vertical touch drag passes scroll slop. */
-	public final onTouchScrollStart:Null<Void->Void>;
+	public final onTouchScrollStart:Null<Handler<Void->Void>>;
 
 	/** A viewport scrolling `child` along `axis`. Throws without a child or with an unknown axis. */
 	public function new(child:View,
@@ -101,19 +102,32 @@ class ScrollView implements Stateful<ScrollViewState> {
 		this.axis = axis;
 		this.style = style ?? new LayoutStyle();
 		this.controller = controller;
-		this.onScroll = onScroll;
+		this.onScroll = onScroll == null ? null : new Handler(onScroll);
 		this.showScrollbar = showScrollbar;
 		this.label = label;
 		this.fillViewport = fillViewport;
 		this.contentExtentProvider = contentExtentProvider;
 		this.scrollbarVisibility = scrollbarVisibility;
 		this.scrollbarOverlayHost = scrollbarOverlayHost;
-		this.onPullRefresh = onPullRefresh;
-		this.onTouchScrollStart = onTouchScrollStart;
+		this.onPullRefresh = onPullRefresh == null ? null : new Handler(onPullRefresh);
+		this.onTouchScrollStart = onTouchScrollStart == null ? null : new Handler(onTouchScrollStart);
 	}
 
 	public function kind():StyleType
 		return Kind;
+
+	/**
+	 * Whether `other` describes the same scroll view: its child alike (`Child.same`), the same controller, extent provider
+	 * and scrollbar host, and every other input equal. Callbacks always compare equal (`Handler`).
+	 */
+	public function equals(other:ScrollView):Bool {
+		return Child.same(child, other.child) && axis == other.axis && styleId == other.styleId
+			&& haxeon.Diff.mask(style, other.style) == 0 && controller == other.controller
+			&& showScrollbar == other.showScrollbar && label == other.label && fillViewport == other.fillViewport
+			&& contentExtentProvider == other.contentExtentProvider && scrollbarVisibility == other.scrollbarVisibility
+			&& scrollbarOverlayHost == other.scrollbarOverlayHost && onScroll == other.onScroll
+			&& onPullRefresh == other.onPullRefresh && onTouchScrollStart == other.onTouchScrollStart;
+	}
 
 	public function createState(context:BuildContext):ScrollViewState
 		return new ScrollViewState();
@@ -139,6 +153,8 @@ class ScrollView implements Stateful<ScrollViewState> {
 		// (`ScrollController.follow`).
 		var controller = this.controller ?? state.controller();
 		var binding = state.binding, visibility = state.visibility;
+		// An equal description from a later parent run keeps this body: its listeners call that one's callbacks.
+		var latest:Void->ScrollView = context.latest();
 		var policy:ScrollbarVisibility = scrollbarVisibility == null
 			? context.environment.scrollbarVisibility : scrollbarVisibility;
 		var scrollbar = showScrollbar && policy != ScrollbarVisibility.Hidden && axis != ScrollAxis.Horizontal;
@@ -220,7 +236,8 @@ class ScrollView implements Stateful<ScrollViewState> {
 		});
 
 		viewport.on(UiEventKind.Scroll, event -> {
-			if (onScroll != null) onScroll(event);
+			var scrolled = latest().onScroll;
+			if (scrolled != null) scrolled.call(event);
 			if (event.defaultPrevented) return;
 			var dx = axis == ScrollAxis.Horizontal || axis == ScrollAxis.Both ? event.deltaX : 0.0;
 			var dy = axis == ScrollAxis.Vertical || axis == ScrollAxis.Both ? event.deltaY : 0.0;
@@ -261,10 +278,12 @@ class ScrollView implements Stateful<ScrollViewState> {
 				var absY = movedY.abs();
 				if (movedX * movedX + movedY * movedY < TouchSlop * TouchSlop) return;
 				var verticalDrag = axis != ScrollAxis.Horizontal && absY >= absX;
-				var canPull = onPullRefresh != null && verticalDrag && touch.startedAtTop
+				var described = latest();
+				var started = described.onTouchScrollStart;
+				var canPull = described.onPullRefresh != null && verticalDrag && touch.startedAtTop
 					&& controller.offsetY <= 0.0 && movedY > 0.0;
 				if (canPull) {
-					if (onTouchScrollStart != null) onTouchScrollStart();
+					if (started != null) started.call();
 					touch.pulling = true;
 					touch.lastX = event.x;
 					touch.lastY = event.y;
@@ -280,7 +299,7 @@ class ScrollView implements Stateful<ScrollViewState> {
 					touch.tracking = false;
 					return;
 				}
-				if (verticalDrag && onTouchScrollStart != null) onTouchScrollStart();
+				if (verticalDrag && started != null) started.call();
 				// Keep the full first delta even when the browser batches a fast swipe into one move.
 				touch.scrolling = true;
 				event.capturePointer();
@@ -320,8 +339,9 @@ class ScrollView implements Stateful<ScrollViewState> {
 			touch.scrolling = false;
 			touch.pulling = false;
 			if (wasPulling) {
-				if (pullDistance >= PullRefreshThreshold && controller.offsetY <= 0.0 && onPullRefresh != null)
-					onPullRefresh();
+				var refresh = latest().onPullRefresh;
+				if (pullDistance >= PullRefreshThreshold && controller.offsetY <= 0.0 && refresh != null)
+					refresh.call();
 				event.preventDefault();
 				return;
 			}

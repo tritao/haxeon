@@ -29,6 +29,14 @@ internal class LinearLayout {
 		return node;
 	}
 
+	/** Whether `a` and `b` place the same children in the same order: each pair under one key, alike (`Keyed`). */
+	public static function sameChildren(a:Array<Keyed>, b:Array<Keyed>):Bool {
+		if (a == b) return true;
+		if (a.length != b.length) return false;
+		for (index in 0...a.length) if (a[index] != b[index]) return false;
+		return true;
+	}
+
 	public static function buildSingleChild(context:BuildContext, slot:Key, type:StyleType, styleId:Null<String>,
 			style:LayoutStyle, child:View):RenderNode {
 		var previousSlot = context.slot;
