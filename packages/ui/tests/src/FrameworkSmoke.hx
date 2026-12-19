@@ -1083,15 +1083,15 @@ class FrameworkSmoke {
 		var searchChange = "unchanged";
 		var search = new SearchField("query", next -> searchChange = next, null, "Search components…");
 		var searchRoot = context.submit(new Keyed("search", search), new LayoutFrame(256.0, 38.0));
-		var searchIcon = searchRoot.children[0].children[0];
-		var searchInputSemantics:Semantics = cast searchRoot.children[1].semantics;
+		// One text field: the search icon is its leading accessory and the clear button its trailing one.
+		var searchIcon = searchRoot.children[0];
 		var searchClearSemantics:Semantics = cast searchRoot.children[2].semantics;
-		if (searchRoot.children.length != 3 || searchRoot.children[0].style.width.value != 18.0
-			|| searchIcon.visualKind != LayoutVisualKind.Custom
-			|| searchIcon.hitTestSelf || searchInputSemantics.role != AccessibilityRole.TextField
-			|| searchInputSemantics.label != "Search components…"
+		if (searchRoot.children.length != 3 || searchIcon.visualKind != LayoutVisualKind.Custom
+			|| searchIcon.hitTestSelf || searchRoot.semantics == null
+			|| searchRoot.semantics.role != AccessibilityRole.TextField
+			|| searchRoot.semantics.label != "Search components…"
 			|| searchClearSemantics.label != "Clear search") return 227;
-		var searchInput:ResolvedLayoutItem = cast searchRoot.children[1].resolved;
+		var searchInput:ResolvedLayoutItem = cast searchRoot.resolved;
 		var searchIconBounds:ResolvedLayoutItem = cast searchIcon.resolved;
 		var clearButton = searchRoot.children[2];
 		var clearBounds:ResolvedLayoutItem = cast clearButton.resolved;
@@ -1100,7 +1100,8 @@ class FrameworkSmoke {
 			searchInput.y + searchInput.height / 2.0) || !near(searchInput.y + searchInput.height / 2.0,
 			clearBounds.y + clearBounds.height / 2.0) || !near(clearIconBounds.y + clearIconBounds.height / 2.0,
 			clearBounds.y + clearBounds.height / 2.0) || !near(clearIconBounds.x + clearIconBounds.width / 2.0,
-			clearBounds.x + clearBounds.width / 2.0)) return 227;
+			clearBounds.x + clearBounds.width / 2.0)
+			|| clearBounds.x + clearBounds.width > searchInput.x + searchInput.width) return 227;
 		if (!context.accessibilityAction(searchRoot.children[2].id.value,
 			haxeon.ui.semantics.AccessibilityRequest.AccessibilityRequestAction.Activate,
 			null,
@@ -1112,7 +1113,7 @@ class FrameworkSmoke {
 			new SearchField(searchChange, next -> searchChange = next, null,
 			"Search components…")), new LayoutFrame(256.0, 38.0));
 		if (searchRoot.children.length != 2
-			|| searchRoot.children[1].children[0].children[0].text != "Search components…") return 229;
+			|| searchRoot.children[1].children[0].text != "Search components…") return 229;
 		var fieldDiagnostics:Null<TextEditorDiagnostics> = null;
 		var field = new TextField("hello", next -> {
 			editedValue = next;

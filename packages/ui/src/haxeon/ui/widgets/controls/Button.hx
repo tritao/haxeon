@@ -74,7 +74,11 @@ struct Button implements Component implements Equatable {
 			StyleValue.colorToken(StyleProperty.BorderColor, \ThemeTokens.focusRing)
 		]),
 		ThemeRules.background(Kind, \ThemeTokens.selection, SecondaryClass, StyleState.Selected),
-		ThemeRules.background(Kind, \ThemeTokens.surfaceSunken, SecondaryClass, StyleState.Disabled)
+		// Disabled, it loses its outline as well as its raised fill, so it does not read as a control that can be pressed.
+		ThemeRules.rule(ThemeRules.select(Kind, SecondaryClass, StyleState.Disabled), [
+			StyleValue.colorToken(StyleProperty.Background, \ThemeTokens.surfaceSunken),
+			StyleValue.borderWidth(0.0)
+		])
 	];
 
 	static final NoClasses:Array<StyleClass> = [];
