@@ -9,7 +9,7 @@ class JsonWireMain {
 		compiler.update("Main.hx",
 			'import std.wire.JsonWire; import std.wire.MessagePack;
 @:wire enum State { @:id(1) Idle; @:id(2) Moving(steps:Array<Int>); }
-@:wire class Item { @:id(1) public var name:String = ""; @:id(2) public var state:State = Idle; @:id(3) public var note:Null<String> = null; @:id(4) public var scores:Map<String, Int> = []; public function new() {} }
+@:wire class Item { @:id(1) public var name:String; @:id(2) public var state:State; @:id(3) public var note:Null<String>; @:id(4) public var scores:Map<String, Int>; public function new() { name = ""; state = Idle; note = null; scores = []; } }
 @:wire typedef Point = { @:id(1) var x:Float; @:id(2) var y:Float; }
 abstract Distance(Float) from Float to Float {}
 @:wire typedef Frozen = { @:id(1) var values:haxe.ds.ReadOnlyArray<Int>; @:id(2) @:optional var extra:haxe.ds.ReadOnlyArray<Int>; }
