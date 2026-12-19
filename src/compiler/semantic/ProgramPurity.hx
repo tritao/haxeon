@@ -109,6 +109,7 @@ class PurityAnswers {
  * again, which gives the greatest fixpoint again, cycles included. `--check-reuse` compares the answers with `PurityInference.infer`'s.
  */
 class ProgramPurity implements compiler.types.analysis.PurityInference.PurityNames {
+	@:processWide("a shared empty answer, never added to: the work maps copy it before their first write")
 	static final EMPTY_MAP:Map<String, Bool> = [];
 
 	final facts:DeclarationFacts;
