@@ -136,7 +136,7 @@ struct ListView implements Stateful<ListViewState> implements Equatable {
 	public function body(context:BuildContext, state:ListViewState):ViewRoot {
 		var scroll = this.controller ?? state.scroll;
 		scroll.seedViewport(0.0, viewportStyle.height.sizing == LayoutSizing.Fixed ? viewportStyle.height.value : 0.0);
-		var list = state.attach(this, scroll);
+		var list = state.attach(this, scroll, context);
 		// A range revealed since the last frame moves the offset now, so the window is built where it lands.
 		scroll.revealBeforeBuild();
 		list.ensureModelMetrics(context);
@@ -183,7 +183,7 @@ class ListViewState implements Disposable {
 	internal function new() {}
 
 	/** Attaches the list's controller, the caller's or its own, to `view` and `scroll`. */
-	internal function attach(view:ListView, scroll:ScrollController):ListController {
+	internal function attach(view:ListView, scroll:ScrollController, context:BuildContext):ListController {
 		var list = view.listController;
 		if (list == null) {
 			list = own;
@@ -195,7 +195,7 @@ class ListViewState implements Disposable {
 		var previous = attached;
 		if (previous != null && previous != list) previous.detach(this);
 		attached = list;
-		list.attach(this, view, scroll);
+		list.attach(this, view, scroll, context);
 		return list;
 	}
 
@@ -228,6 +228,8 @@ class ListController {
 	var given:Int = -2;
 	var view:Null<ListView> = null;
 	var mount:Null<ListViewState> = null;
+	var attachedContext:Null<BuildContext> = null;
+	var attachedFrame:Int = -1;
 	var scroll:Null<ScrollController> = null;
 	internal var cachedCount:Int = -1;
 	var cachedUniform:Bool = false;
@@ -278,10 +280,13 @@ class ListController {
 		return scroll.jumpTo(scroll.offsetX, extentIndex == null ? 0.0 : requiredExtentIndex().startOffset(index));
 	}
 
-	internal function attach(mount:ListViewState, view:ListView, scroll:ScrollController):Void {
+	internal function attach(mount:ListViewState, view:ListView, scroll:ScrollController, context:BuildContext):Void {
+		// Another mount that attached in this frame shows the list too. One from an earlier frame is a list that moved:
+		// it mounts in its new place before its old mount is released, and the new mount takes the controller over.
 		var current = this.mount;
-		if (current != null
-			&& current != mount) throw new Exception("A ListController serves one mounted list at a time");
+		var frame = context.frameSerial;
+		if (current != null && current != mount && attachedContext == context && attachedFrame == frame)
+			throw new Exception("A ListController serves one mounted list at a time");
 		var previous = this.view;
 		if (previous != null && previous.model != view.model) {
 			// Another model's items: nothing measured for the old one holds.
@@ -292,6 +297,8 @@ class ListController {
 			itemIds.clear();
 		}
 		this.mount = mount;
+		attachedContext = context;
+		attachedFrame = frame;
 		this.view = view;
 		this.scroll = scroll;
 	}
@@ -299,6 +306,8 @@ class ListController {
 	internal function detach(mount:ListViewState):Void {
 		if (this.mount != mount) return;
 		this.mount = null;
+		attachedContext = null;
+		attachedFrame = -1;
 		view = null;
 		scroll = null;
 		itemIds.clear();

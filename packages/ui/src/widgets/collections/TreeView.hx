@@ -388,7 +388,7 @@ class TreeController {
 	/** Whether the caller's expanded keys were taken, once, when the controller started. */
 	var seeded:Bool = false;
 	var mount:Null<TreeViewState> = null;
-	var attachedStore:Null<haxeon.ui.core.StateStore> = null;
+	var attachedContext:Null<BuildContext> = null;
 	var attachedFrame:Int = -1;
 	var described:Null<TreeView> = null;
 	var scrolled:Null<ScrollController> = null;
@@ -455,10 +455,11 @@ class TreeController {
 	function changed():Void revision.value++;
 
 	internal function attach(mount:TreeViewState, view:TreeView, scroll:ScrollController, context:BuildContext):Void {
+		// Another mount that attached in this frame shows the tree too. One from an earlier frame is a tree that moved:
+		// it mounts in its new place before its old mount is released, and the new mount takes the controller over.
 		var current = this.mount;
-		var store = context.stateStore;
-		var frame = store.frameGeneration;
-		if (current != null && current != mount && attachedStore == store && attachedFrame == frame)
+		var frame = context.frameSerial;
+		if (current != null && current != mount && attachedContext == context && attachedFrame == frame)
 			throw new Exception("A TreeController serves one mounted tree at a time");
 		var previous = described;
 		if (previous != null && previous.model != view.model) {
@@ -467,7 +468,7 @@ class TreeController {
 			itemIds = new Map();
 		}
 		this.mount = mount;
-		attachedStore = store;
+		attachedContext = context;
 		attachedFrame = frame;
 		described = view;
 		scrolled = scroll;
@@ -476,7 +477,7 @@ class TreeController {
 	internal function detach(mount:TreeViewState):Void {
 		if (this.mount != mount) return;
 		this.mount = null;
-		attachedStore = null;
+		attachedContext = null;
 		attachedFrame = -1;
 		described = null;
 		scrolled = null;

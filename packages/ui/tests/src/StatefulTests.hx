@@ -29,6 +29,8 @@ import haxeon.ui.widgets.commands.CommandPalette;
 import haxeon.ui.widgets.controls.ComboBox;
 import haxeon.ui.widgets.controls.Select;
 import haxeon.ui.widgets.controls.Tabs;
+import haxeon.ui.widgets.Keyed;
+import haxeon.ui.widgets.layout.Column;
 import haxeon.ui.widgets.layout.SplitView;
 import haxeon.ui.widgets.overlays.Tooltip;
 import haxeon.ui.widgets.text.Text;
@@ -719,6 +721,55 @@ class StatefulMain {
 		ui.dispose();
 	}
 
+	/**
+	 * Moves a list or tree that a caller's controller serves under another parent, as opening a pane beside it does: its
+	 * new mount takes the controller over before the old mount goes after the build, and shows the selection. Two shown
+	 * at once with one controller are still refused.
+	 */
+	static function controllerFollowsTheMove(ui:UiContext, make:Void->View, selected:Void->String, expected:String,
+			what:String):Void {
+		var frame = new LayoutFrame(100, 200), wrapped = false, twice = false;
+		function build():View {
+			if (twice) return new Column([new Keyed("first", make()), new Keyed("second", make())]);
+			return wrapped ? new Column([new Keyed("moved", make())]) : make();
+		}
+		ui.submit(new KeyedRoot("1", build), frame);
+		click(ui, 50, 70);
+		wrapped = true;
+		try {
+			ui.submit(new KeyedRoot("2", build), frame);
+		} catch (error:Exception) {
+			return Expect.fail('moved under a column, the $what threw: ${error.message}');
+		}
+		if (selected() != expected) return Expect.fail('moved, the $what shows ${selected()}, not $expected');
+		twice = true;
+		var message = "";
+		try {
+			ui.submit(new KeyedRoot("3", build), frame);
+		} catch (error:Exception) {
+			message = error.message;
+		}
+		if (message.indexOf('serves one mounted $what at a time') < 0)
+			Expect.fail('two ${what}s shown with one controller were not refused: "$message"');
+	}
+
+	public static function listControllerFollowsTheMove():Void {
+		var ui = new UiContext(LayoutSession.create()), controller = new ListController(), model = new TwentyRows();
+		var viewport = new LayoutStyle {width = LayoutAxis.fixed(100), height = LayoutAxis.fixed(200)};
+		controllerFollowsTheMove(ui, () -> new ListView(model, viewport, null, 200, -1, listController: controller),
+			() -> '${selectedItem(ui)}', "3", "list");
+	}
+
+	public static function treeControllerFollowsTheMove():Void {
+		var fonts = FontCollection.create();
+		defer fonts.dispose();
+		fonts.addDefaultFonts();
+		var ui = new UiContext(null, fonts), controller = new TreeController(), model = new TenRoots();
+		var viewport = new LayoutStyle {width = LayoutAxis.fixed(100), height = LayoutAxis.fixed(200)};
+		controllerFollowsTheMove(ui, () -> new TreeView(model, viewport, treeController: controller),
+			() -> selectedTreeItem(ui), "item-3", "tree");
+	}
+
 	public static function treeSelectionLivesWithItsMount():Void treeSelection(false);
 
 	public static function callerControllerKeepsTheTreeSelection():Void treeSelection(true);
@@ -792,6 +843,12 @@ class StatefulMain {
 
 @:test function callerControllerKeepsTheListSelection():Void
 	StatefulMain.callerControllerKeepsTheListSelection();
+
+@:test function listControllerFollowsTheMove():Void
+	StatefulMain.listControllerFollowsTheMove();
+
+@:test function treeControllerFollowsTheMove():Void
+	StatefulMain.treeControllerFollowsTheMove();
 
 @:test function updateWritesOnlyItsState():Void
 	StatefulMain.updateWritesOnlyItsState();

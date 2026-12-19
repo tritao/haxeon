@@ -547,6 +547,7 @@ class BuildContext {
 		slot = rootSlot;
 		// What a frame builds outside any component body is one run of its own.
 		bodyRun = ++bodyRuns;
+		frameSerial++;
 		stateStore.beginFrame();
 	}
 
@@ -632,6 +633,12 @@ class BuildContext {
 	 * rebuild. Views that request feedback from geometry use it to settle within a bounded number of passes.
 	 */
 	internal var buildFeedbackPass(default, null):Int = 0;
+
+	/**
+	 * The number of the frame being built, one more each frame; its feedback passes share it. What a build attaches to
+	 * a shared controller can tell by it a second mount in the same frame from a mount left from an earlier one.
+	 */
+	internal var frameSerial(default, null):Int = 0;
 
 	/** Requests a rebuild before another layout pass can consume geometry from a view the callback just changed. */
 	public function requestBuildFeedbackBeforeLayout():Void {

@@ -674,6 +674,7 @@ class UiContext implements Disposable {
 		if (frame == null) throw new Exception("A UI frame requires a layout frame");
 		@:privateAccess buildContext.buildFeedbackPass = buildFeedbackPass;
 		if (buildFeedbackPass == 0) {
+			@:privateAccess buildContext.frameSerial++;
 			frameLayoutSolves = 0;
 			frameNodesLaidOut = 0;
 		}

@@ -79,7 +79,6 @@ class StateStore implements Disposable {
 	final seenScratch:IdSet = new IdSet(256);
 	final frameUseOrder:Array<ResourceId>;
 	var frameUseCount:Int = 0;
-	internal var frameGeneration(default, null):Int = 0;
 	internal var frameActive(default, null):Bool;
 
 	/** An empty store; `UiContext` makes the one its widgets share. */
@@ -212,7 +211,6 @@ class StateStore implements Disposable {
 
 	/** Starts liveness tracking for resource-backed widget state. */
 	public function beginFrame():Void {
-		frameGeneration++;
 		frameUsed.clear();
 		frameUseCount = 0;
 		frameActive = true;
