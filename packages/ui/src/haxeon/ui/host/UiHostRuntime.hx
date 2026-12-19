@@ -208,7 +208,7 @@ internal class UiHostRuntime implements Disposable {
 				{
 					ProfileSpan.begin("ui.render");
 					defer ProfileSpan.end("ui.render");
-					activeFrame.render(app.context(), activeRenderer, acquired);
+					activeFrame.render(app.context(), activeRenderer, context.frameSteps, acquired);
 				}
 			}
 			lastContextRenderSeconds = measuring ? PlatformClock.now() - phaseStarted : 0.0;

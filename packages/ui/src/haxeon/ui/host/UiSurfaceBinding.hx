@@ -1,5 +1,6 @@
 package haxeon.ui.host;
 
+import haxeon.platform.BindingError;
 import haxeon.platform.DisposalRegistration;
 import haxeon.platform.Surface;
 import haxeon.platform.SurfaceFrame;
@@ -118,17 +119,34 @@ internal class UiSurfaceFrame {
 	public function prepare(renderer:Renderer):Int
 		return renderer.prepare(target);
 
-	public function render(context:UiContext, renderer:Renderer, ?acquired:SurfaceFrame):Void {
+	/**
+	 * Draws the frame. `applicationSteps` are the steps the application queued while it built and painted
+	 * (`UiHostContext.submitFrameStep`); they run first, in order, and are taken either way.
+	 */
+	public function render(context:UiContext, renderer:Renderer, applicationSteps:Array<SurfaceFrameStep>,
+			?acquired:SurfaceFrame):Void {
 		if (acquired == null) {
+			defer disposeSteps(applicationSteps);
 			context.render(renderer, target, dimensions);
+			if (applicationSteps.length > 0)
+				throw BindingError.invalidState("UiHostContext.submitFrameStep",
+					"frame steps need a host that draws in acquired surface frames");
 		} else {
+			defer disposeSteps(applicationSteps);
 			var step = context.frameStep(renderer, acquired, dimensions);
 			defer {
-				submitted.truncate(0);
+				disposeSteps(submitted);
 				step.dispose();
 			}
+			for (queued in applicationSteps) submitted.push(queued);
 			submitted.push(step);
 			acquired.submit(submitted);
 		}
+	}
+
+	/** Disposes of the steps a submit did not consume (a consumed step ignores it) and empties the list. */
+	static function disposeSteps(steps:Array<SurfaceFrameStep>):Void {
+		for (step in steps) step.dispose();
+		steps.truncate(0);
 	}
 }

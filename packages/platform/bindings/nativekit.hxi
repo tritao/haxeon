@@ -3270,6 +3270,30 @@ interface NativeKit @target("portable") @library("nativekit") {
 	 */
 	extern fn nk_dispatch_to_app(fn: nk_task_fn, user_data: nullable<ptr<void>>) -> nk_result;
 	/**
+	 * Queues native work onto the render executor (NK_EXECUTOR_RENDER).
+	 *
+	 * Use it for work with render affinity outside a surface frame, such as
+	 * releasing GPU resources a module created on the render executor. Where
+	 * RENDER aliases the application executor (the web, or
+	 * nk_init_options.render_thread asking for the UI thread) the task queues like
+	 * nk_dispatch_to_app(). `fn` runs at most once; `cleanup`, when given, runs
+	 * exactly once after it, or in its place when the task is discarded at
+	 * nk_shutdown(), so it can free `user_data` either way.
+	 *
+	 * @param fn Non-null task function, run on the render executor.
+	 * @param cleanup Optional function that releases `user_data`.
+	 * @param user_data Optional opaque value passed to both functions.
+	 * @return NK_OK, NK_ERROR_INVALID_ARGUMENT for a null function,
+	 * NK_ERROR_NOT_INITIALIZED without an active runtime, or an error when
+	 * the bounded dispatch queue cannot accept the task. On failure
+	 * neither function runs.
+	 */
+	extern fn nk_dispatch_to_render(
+		fn: nk_task_fn,
+		cleanup: nullable<nk_task_fn>,
+		user_data: nullable<ptr<void>>
+	) -> nk_result;
+	/**
 	 * Returns one borrowed UTF-8 item from a drop event by zero-based index.
 	 */
 	extern fn nk_drop_event_item(
@@ -4038,6 +4062,22 @@ interface NativeKit @target("portable") @library("nativekit") {
 	 * Destroys a graphics surface; its handle becomes invalid.
 	 */
 	extern fn nk_surface_destroy(surface: nk_surface) -> nk_result;
+	/**
+	 * Creates a frame step from module work, for nk_surface_frame_submit().
+	 * Call on the platform executor. `release`, when given, runs exactly once when
+	 * NativeKit no longer needs `user_data`: after the step ran, or when it is
+	 * destroyed or its frame is dropped without running it. It may run on any
+	 * thread.
+	 *
+	 * @return NK_OK, NK_ERROR_INVALID_ARGUMENT for a null function or output, or
+	 * an executor-affinity error. On failure `release` does not run.
+	 */
+	extern fn nk_surface_frame_step_create(
+		execute: nk_surface_frame_step_fn,
+		release: nullable<nk_task_fn>,
+		user_data: nullable<ptr<void>>,
+		out_step: ptr<nk_surface_frame_step> @out
+	) -> nk_result;
 	/**
 	 * Releases an unsubmitted step on the platform executor.
 	 */
@@ -7308,6 +7348,18 @@ interface NativeKit @target("portable") @library("nativekit") {
 	 */
 	callback nk_surface_frame_callback = fn(arg0: nk_surface, arg1: i32, arg2: i32, arg3: nullable<ptr<void>>) -> void;
 	handle nk_surface_frame_step : u32;
+	/**
+	 * Frame work a module runs on the render executor, in submission order, while
+	 * the frame's target is bound. `target` is that frame's target, valid for the
+	 * call; pass it to nkgpu_bind_frame_target() or to work that takes one. A
+	 * result other than NK_OK fails the frame and skips the steps after it, so a
+	 * step whose own failure must not cost the frame reports it otherwise and
+	 * returns NK_OK.
+	 */
+	callback nk_surface_frame_step_fn = fn(
+		arg0: nullable<ptr<void>>,
+		arg1: ptr<const<nk_surface_frame_target>>
+	) -> nk_result;
 	/**
 	 * Generation-checked handle for a native resumable task.
 	 */
