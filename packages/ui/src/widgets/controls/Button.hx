@@ -179,8 +179,11 @@ struct Button implements Component implements Equatable {
 		this.iconSize = iconSize == null ? 16.0 : iconSize;
 		var described = semantics ?? new Semantics(AccessibilityRole.Button, accessibilityLabel ?? this.label,
 			actions: AccessibilityAction.Activate);
-		semanticDescription = this.selected ? described.with(states: described.states | AccessibilityState.Selected)
-			: described;
+		var states = described.states;
+		if (this.selected) states |= AccessibilityState.Selected;
+		// Disabled, it says so to assistive technology, as IconButton, Slider and TextField do; it already refuses focus.
+		if (!this.enabled) states |= AccessibilityState.Disabled;
+		semanticDescription = states == described.states ? described : described.with(states: states);
 	}
 
 	public function kind():StyleType
