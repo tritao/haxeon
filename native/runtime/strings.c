@@ -29,6 +29,29 @@ static inline int hx_utf8_seq_len( vbyte lead ) {
 	return lead < 0x80 ? 1 : lead < 0xE0 ? 2 : lead < 0xF0 ? 3 : lead < 0xF8 ? 4 : 1;
 }
 
+/*
+ * The bytes of `data` before its first malformed sequence: a byte that cannot lead one (a continuation byte, C0, C1 or
+ * F5 and above), a lead without its continuation bytes, or one cut short by the end. Text made from bytes stops there, as
+ * stock HashLink's decoder does, so a String holds well-formed UTF-8 (ADR 0012) and every decode stays inside it.
+ */
+static int hx_utf8_valid_prefix( const vbyte *data, int byte_len ) {
+	int pos = 0;
+	while( pos < byte_len ) {
+		vbyte lead = data[pos];
+		if( lead < 0x80 ) {
+			pos++;
+			continue;
+		}
+		if( lead < 0xC2 || lead > 0xF4 ) return pos;
+		int w = hx_utf8_seq_len(lead);
+		if( pos + w > byte_len ) return pos;
+		for( int i = 1; i < w; i++ )
+			if( (data[pos + i] & 0xC0) != 0x80 ) return pos;
+		pos += w;
+	}
+	return pos;
+}
+
 /* Decodes one UTF-8 sequence starting at `pos`, advancing `*next_pos`. */
 static int hx_utf8_decode_at( const vbyte *data, int byte_len, int pos, int *next_pos ) {
 	vbyte lead = data[pos];
@@ -252,12 +275,14 @@ vstring *hx_string_of_utf8( const vbyte *data, int length ) {
 		// Snapshot before allocating: GC/finalizers and allocation callbacks may invalidate or mutate the source.
 		vbyte snapshot[128];
 		if( length > 0 ) memcpy(snapshot, data, (size_t)length);
+		length = hx_utf8_valid_prefix(snapshot, length);
 		int utf16_len = hx_utf8_utf16_length(snapshot, length);
 		return hx_string_copy_utf8(snapshot, length, utf16_len);
 	}
 	vbyte *copy = (vbyte *)malloc((size_t)length);
 	if( copy == NULL ) hl_error("Could not allocate byte string");
 	memcpy(copy, data, (size_t)length);
+	length = hx_utf8_valid_prefix(copy, length);
 	int utf16_len = hx_utf8_utf16_length(copy, length);
 	vstring *result = hx_string_copy_utf8(copy, length, utf16_len);
 	free(copy);
