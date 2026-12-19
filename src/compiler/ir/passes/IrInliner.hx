@@ -44,12 +44,21 @@ import compiler.query.QueryKind.QueryRead;
 import compiler.query.WrittenQueryKind;
 import compiler.ir.reuse.IrStageMemos.IrStepKey;
 
-/** A function's inlined form as the inliner's kind keeps it (`IrInlineQueries.forms`): no body when no caller may splice it. */
+/**
+ * A function's inlined form as the inliner's kind keeps it (`IrInlineQueries.forms`): no body when no caller may splice it, and
+ * its function's body, not one of its own, when inlining left the function as it was.
+ */
 class IrInlinedForm {
 	@:processWide("the form of every function no caller may splice, only ever read")
-	public static final NONE = new IrInlinedForm(null, null, false, 0);
+	public static final NONE = new IrInlinedForm(null, null, null, false, 0);
 
 	var known:Null<IrBody>;
+
+	/**
+	 * The function the form was made from, when inlining left its body as it was: the form's body is that function's, read from
+	 * it each time, so the session holds it once and as the function does (packed between builds).
+	 */
+	final source:Null<IrFunction>;
 
 	/** How to decode the body of a form a store holds, until it is first read; null once read, or for a form made here. */
 	var stored:Null<() -> IrBody>;
@@ -62,25 +71,33 @@ class IrInlinedForm {
 	 */
 	public final allocationMask:Int;
 
-	function new(known:Null<IrBody>, stored:Null<() -> IrBody>, splices:Bool, allocationMask:Int) {
+	function new(known:Null<IrBody>, source:Null<IrFunction>, stored:Null<() -> IrBody>, splices:Bool,
+			allocationMask:Int) {
 		this.known = known;
+		this.source = source;
 		this.stored = stored;
 		this.splices = splices;
 		this.allocationMask = allocationMask;
 	}
 
-	public static function of(body:Null<IrBody>):IrInlinedForm
-		return body == null ? new IrInlinedForm(null, null, false, 0) : ofRule(body, IrInliner.spliceRuleOf(body));
+	/** The form of `fn`, whose body inlining left as it was: `body`, which is `fn`'s. */
+	public static function ofSource(fn:IrFunction, body:IrBody):IrInlinedForm {
+		var rule = IrInliner.spliceRuleOf(body);
+		return new IrInlinedForm(null, fn, null, rule == 1, rule < 0 ? -rule : 0);
+	}
 
-	/** The form of `body`, whose splice rule (`IrInliner.spliceRuleOf`) is `rule`. */
+	/** The form of `body`, a body inlining made, whose splice rule (`IrInliner.spliceRuleOf`) is `rule`. */
 	public static function ofRule(body:IrBody, rule:Int):IrInlinedForm
-		return new IrInlinedForm(body, null, rule == 1, rule < 0 ? -rule : 0);
+		return new IrInlinedForm(body, null, null, rule == 1, rule < 0 ? -rule : 0);
 
 	/** A form a store holds: its body is decoded when first read (`body`), which a restarted build does only for what it splices. */
 	public static function ofStored(@:escaping stored:() -> IrBody, splices:Bool, allocationMask:Int):IrInlinedForm
-		return new IrInlinedForm(null, stored, splices, allocationMask);
+		return new IrInlinedForm(null, null, stored, splices, allocationMask);
 
 	public function body():Null<IrBody> {
+		var from = source;
+		if (from != null)
+			return from.body;
 		var decode = stored;
 		if (decode != null) {
 			known = decode();
@@ -2242,7 +2259,7 @@ class IrInliner extends IrFactSource implements compiler.ir.passes.cleanup.IrCop
 		table.consulted = objectFrames.length > 0 ? objectFrames[objectFrames.length - 1] : null;
 		var form = IrInlinedForm.NONE;
 		if (result != null)
-			form = rule != 0 ? IrInlinedForm.ofRule(result, rule) : IrInlinedForm.of(result);
+			form = unchanged ? IrInlinedForm.ofSource(original, result) : IrInlinedForm.ofRule(result, rule);
 		if (queries != null && memos != null) {
 			if (held) {
 				// What the memo holds is what callers read of the form and the function's cleaned form, which a function no caller
@@ -3500,7 +3517,8 @@ class IrInliner extends IrFactSource implements compiler.ir.passes.cleanup.IrCop
 			formBody;
 		var form = IrInlinedForm.NONE;
 		if (result != null)
-			form = res.unchanged ? IrInlinedForm.of(result) : IrInlinedForm.ofRule(result, res.formRule);
+			form = res.unchanged ? IrInlinedForm.ofSource(original, result) : IrInlinedForm.ofRule(result,
+				res.formRule);
 		queries.end(memos.database, slot, original.version, res.unchanged, form, false);
 		done[id] = result;
 		finished[id] = true;
