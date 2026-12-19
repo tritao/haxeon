@@ -538,6 +538,7 @@ class CompilationUnitBuilder {
 		if (field.isInline) buf.add("I");
 		if (field.isFinal) buf.add("F");
 		if (field.isDynamicMethod == true) buf.add("D");
+		if (field.nullSafetyOff) buf.add("O");
 		buf.add("(");
 		buf.add(field.readAccess);
 		buf.add(",");
