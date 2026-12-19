@@ -14,9 +14,9 @@ method ID identifies the operation and is separate from field IDs. Here the call
 in-memory transports. Polling the server handles the request and polling the client delivers the response.
 
 ```haxe
-import haxeon.rpc.MemoryTransport;
-import haxeon.rpc.RpcConnection;
-import haxeon.rpc.RpcMethod;
+import std.rpc.MemoryTransport;
+import std.rpc.RpcConnection;
+import std.rpc.RpcMethod;
 import std.time.MonotonicTime;
 import std.wire.JsonWire;
 import std.wire.MessagePack;

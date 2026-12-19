@@ -50,4 +50,4 @@ function main() {
 }
 ```
 
-`haxeon.rpc` takes one for its connections, handshakes and clients.
+`std.rpc` takes one for its connections, handshakes and clients.

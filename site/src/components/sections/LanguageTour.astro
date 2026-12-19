@@ -111,8 +111,8 @@ Sys.println(json);`,
     title: 'Typed RPC',
     description:
       'Declare a service as an interface: the compiler writes the server dispatch, a typed client stub and the codecs. Methods are named on the wire, and numbered once with <code>haxeon lint --fix --pin-wire</code> when a protocol must stay stable. Handshake, cancellation and reconnect are built in; any transport carries it.',
-    code: `import haxeon.rpc.MemoryTransport;
-import haxeon.rpc.RpcConnection;
+    code: `import std.rpc.MemoryTransport;
+import std.rpc.RpcConnection;
 import std.time.ManualTime;
 
 typedef Query = {name:String};

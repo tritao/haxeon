@@ -5,8 +5,8 @@ Use `serve` and `of` on established `RpcConnection` instances. When using
 `RpcClient` for reconnect, use the connection supplied to its ready hook.
 
 ```haxe
-import haxeon.rpc.MemoryTransport;
-import haxeon.rpc.RpcConnection;
+import std.rpc.MemoryTransport;
+import std.rpc.RpcConnection;
 import std.time.ManualTime;
 
 typedef Query = { var name:String; }
