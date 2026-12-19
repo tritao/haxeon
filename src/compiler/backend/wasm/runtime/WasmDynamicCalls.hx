@@ -212,8 +212,11 @@ class WasmDynamicCalls {
 		return adapters;
 	}
 
+	/** What every varargs adapter's name starts with (`WasmClosureIdentity`). */
+	public static inline final VARARGS_ADAPTER_PREFIX = "__haxeon_varargs_adapter_";
+
 	public static function varargsAdapterName(type:IrType):String
-		return "__haxeon_varargs_adapter_" + IrTypeIdentity.text(type);
+		return VARARGS_ADAPTER_PREFIX + IrTypeIdentity.text(type);
 
 	public static function varargsAdapter(name:String, type:IrType, enums:Array<IrEnum>):IrFunction {
 		var b = new IrBuilder(),

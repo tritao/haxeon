@@ -2,6 +2,7 @@ package compiler.backend.wasm.linear;
 
 import compiler.backend.wasm.WasmClosureAdapterSupport;
 import compiler.backend.wasm.WasmClosureAdapterSupport.WasmClosureDynamicBoundary;
+import compiler.backend.wasm.WasmClosureIdentity;
 import compiler.backend.wasm.WasmLayout;
 import compiler.backend.wasm.WasmModule.WasmFunction;
 import compiler.backend.wasm.WasmModule.WasmModule;
@@ -141,6 +142,7 @@ class WasmLinearClosureAdapters {
 		if (adapters.boxesSized)
 			IrInstructions.declareSizedBoxes(program.natives);
 		program.functions.push(adapters.signatureQuery());
+		program.functions.push(identityQuery());
 		adapters.rewriteSignatureChecks();
 		program.functions.push(adapters.arityQuery(arities, byArity));
 		for (arity in arities) {
@@ -217,6 +219,70 @@ class WasmLinearClosureAdapters {
 		program.functions = rewritten;
 	}
 
+	/** The placeholder of `WasmClosureIdentity.FUNCTION`, whose body `defineIdentity` writes once table slots are known. */
+	static function identityQuery():IrFunction {
+		var builder = new IrBuilder();
+		builder.returnValue(builder.argument("closure", Dyn));
+		return builder.finish(WasmClosureIdentity.FUNCTION, Dyn, GeneratedHelper, null, false, Keep);
+	}
+
+	/** A value's identity (`WasmClosureIdentity`): while it is a bound closure in an adapter's slot, the closure it adapts. */
+	public function defineIdentity(module:WasmModule, functions:Map<String, Int>, tableSlots:Map<String, Int>):Void {
+		var index = functions.get(WasmClosureIdentity.FUNCTION);
+		if (index == null)
+			return;
+		var runs = WasmClosureIdentity.adapterSlots(tableSlots);
+		if (runs.length == 0) {
+			module.setFunction(index, new WasmFunction(WasmClosureIdentity.FUNCTION, module.functionType(index), [],
+				[LocalGet(0)]));
+			return;
+		}
+		// Null and static closures (tagged descriptor addresses) are themselves, as is any other object.
+		var body:Array<WasmInstruction> = [
+			Loop(null),
+			LocalGet(0),
+			I32Eqz,
+			LocalGet(0),
+			I32Const(1),
+			I32And,
+			I32Or,
+			If(null),
+			LocalGet(0),
+			Return,
+			End,
+			LocalGet(0),
+			I32Load(0),
+			I32Const(WasmLayout.CLOSURE_TYPE_ID),
+			I32Eq,
+			I32Eqz,
+			If(null),
+			LocalGet(0),
+			Return,
+			End
+		];
+		for (instruction in WasmClosureIdentity.isAdapterSlot(runs, [
+			LocalGet(0),
+			I32Load(WasmLayout.CLOSURE_FUNCTION_OFFSET)
+		], 1))
+			body.push(instruction);
+		var unwrap:Array<WasmInstruction> = [
+			I32Eqz,
+			If(null),
+			LocalGet(0),
+			Return,
+			End,
+			LocalGet(0),
+			I32Load(WasmLayout.CLOSURE_RECEIVER_OFFSET),
+			LocalSet(0),
+			Br(0),
+			End,
+			Unreachable
+		];
+		for (instruction in unwrap)
+			body.push(instruction);
+		module.setFunction(index, new WasmFunction(WasmClosureIdentity.FUNCTION, module.functionType(index), [], body));
+	}
+
 	function signatureQuery():IrFunction {
 		var builder = new IrBuilder();
 		builder.argument("closure", Dyn);
@@ -264,7 +330,8 @@ class WasmLinearClosureAdapters {
 	/** Return an already matching closure; adapt one of another signature with the same arity at the cast. */
 	function castFunction(targetType:IrType, varargs:Bool):IrFunction {
 		var builder = new IrBuilder(),
-			closure = builder.argument("closure", Dyn),
+			// A view is cast as the closure it adapts, so adapters never nest.
+			closure = builder.call(WasmClosureIdentity.FUNCTION, [builder.argument("closure", Dyn)], Dyn),
 			signature = builder.call(SIGNATURE_FUNCTION, [closure], I32);
 		var missing = builder.createBlock(), present = builder.createBlock();
 		builder.branch(builder.equal(closure, builder.constNull(Dyn)), missing, present);

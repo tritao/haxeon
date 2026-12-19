@@ -36,9 +36,13 @@ class WasmScalarClosureEscapes {
 	final builder = new IrBodyBuilder();
 
 	public static function rewrite(program:IrProgram, scalar:SymbolMap<Bool>, exports:Array<String>,
-			exportAdapters:Map<String, String>):IrProgram {
+			exportAdapters:Map<String, String>, ?targetGenerated:Array<IrFunction>):IrProgram {
 		var pass = new WasmScalarClosureEscapes(program, scalar),
 			result = new IrProgram(program.entryPoint);
+		// What the target generates besides the escapes is rewritten with them (`WasmGcClosureAdapters.argumentConversions`).
+		if (targetGenerated != null)
+			for (fn in targetGenerated)
+				pass.generatedFunctions.push(fn);
 		result.functions = [for (fn in program.functions) {
 			var rewritten = pass.rewriteFunction(fn);
 			// An exported function with an adapter is reached through it, so it must stay even when nothing calls it.

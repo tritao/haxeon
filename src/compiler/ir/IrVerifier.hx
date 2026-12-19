@@ -1639,10 +1639,10 @@ class IrVerifier {
 			case Function(_, result): result;
 			default: return false;
 		};
-		var receiver = body.argument(0);
+		var argument = body.argument(0);
 		for (row in body.rows()) {
 			if (body.opcode(row) != IrOpcode.InstanceClosure || body.output(row) != value
-				|| body.operand(row, 0) != receiver)
+				|| !castReceiver(body, body.operand(row, 0), argument, signatures))
 				continue;
 			var adapter = signatures.get(body.symbol(row).name);
 			if (adapter == null
@@ -1664,6 +1664,23 @@ class IrVerifier {
 				return true;
 		}
 		return false;
+	}
+
+	/**
+	 * Whether `receiver` is the closure a cast adapts: its argument, or what a Dynamic-to-Dynamic call makes of it (a
+	 * backend casts a view as the closure it adapts, `WasmClosureIdentity`).
+	 */
+	static function castReceiver(body:IrBody, receiver:IrValueId, argument:IrValueId,
+			signatures:IrVerifyTable<IrSignature>):Bool {
+		if (receiver == argument)
+			return true;
+		var row = body.definingRow(receiver);
+		if (row < 0 || body.opcode(row) != IrOpcode.Call || body.operandCount(row) != 1
+			|| body.operand(row, 0) != argument)
+			return false;
+		var callee = signatures.get(body.symbol(row).name);
+		return callee != null && callee.arguments.length == 1 && sameType(callee.arguments[0], Dyn)
+			&& sameType(callee.result, Dyn);
 	}
 
 	/** The name a call row calls, or null for another row. */

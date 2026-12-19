@@ -1,5 +1,6 @@
 package compiler.backend.wasm.linear;
 
+import compiler.backend.wasm.WasmClosureIdentity;
 import compiler.ir.IrTypeTools;
 import compiler.core.InternalError;
 import compiler.backend.Backend.BackendOptions;
@@ -518,6 +519,7 @@ class WasmLinearModuleBuilder {
 			record.bytes.setInt32(WasmLayout.STATIC_CLOSURE_FUNCTION_OFFSET, slot);
 		}
 		closureAdapters.defineSignatureQuery(module, functions);
+		closureAdapters.defineIdentity(module, functions, tableSlots);
 		WasmLinearReflection.finalize(context, tableSlots, usedNatives, reachable);
 		var exceptionTagType:Null<Int> = !runtimeNeutral
 			&& WasmModuleSupport.hasExceptions(program) ? module.typeIndex({
@@ -539,7 +541,8 @@ class WasmLinearModuleBuilder {
 		var metadata = WasmGcRoots.encodeAndVisit(program, (fn, rootPoints) -> {
 			if (!reachable.exists(fn.symbol.symbolId())
 				|| (fn.name == "__entry" && preferredEntry != "__entry")
-				|| fn.name == WasmLinearClosureAdapters.SIGNATURE_FUNCTION)
+				|| fn.name == WasmLinearClosureAdapters.SIGNATURE_FUNCTION
+				|| fn.name == WasmClosureIdentity.FUNCTION)
 				return;
 			var functionIndex = WasmModuleSupport.requiredFunctionIndex(functions, fn.name);
 			WasmModulePipeline.lowerFunctionWithCache(module, unitCache, deferredCompaction, fn, functionIndex,

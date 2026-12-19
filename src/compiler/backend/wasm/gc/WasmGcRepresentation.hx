@@ -13,6 +13,7 @@ import compiler.ir.Ir.IrType;
 import compiler.ir.Ir.IrValue;
 import compiler.backend.wasm.WasmTypes.WasmInstruction;
 import compiler.backend.wasm.WasmTypes.WasmValueType;
+import compiler.backend.wasm.WasmClosureIdentity;
 import compiler.backend.wasm.WasmModuleSupport;
 import compiler.backend.wasm.runtime.WasmDynamicCalls;
 import compiler.backend.wasm.runtime.WasmRuntimeFailure;
@@ -752,6 +753,8 @@ class WasmGcRepresentation implements WasmValueRepresentation implements WasmAgg
 
 	public function equal(output:Int, left:IrValue, right:IrValue, leftLocal:Int,
 			rightLocal:Int):Array<WasmInstruction> {
+		if (isClosureType(left.type) || isClosureType(right.type))
+			return identity(leftLocal).concat(identity(rightLocal)).concat([RefEq, LocalSet(output)]);
 		return switch left.type {
 			case Obj(_), Enum(_), Array(_), Iterator(_), Function(_, _), Bytes, ManagedBytes:
 				[LocalGet(leftLocal), LocalGet(rightLocal), RefEq, LocalSet(output)];
@@ -781,6 +784,23 @@ class WasmGcRepresentation implements WasmValueRepresentation implements WasmAgg
 			case I8, U8, I16, U16, U32, U64:
 				throw new InternalError("An integer storage type is only an array element");
 		};
+	}
+
+	static function isClosureType(type:IrType):Bool
+		return switch type {
+			case Function(_, _): true;
+			case Nullable(inner): isClosureType(inner);
+			default: false;
+		};
+
+	/** Pushes a value's identity as an eqref: an adapted closure's original (`WasmClosureIdentity`), else the value. */
+	function identity(local:Int):Array<WasmInstruction> {
+		var unwrap = gc.functions.get(WasmClosureIdentity.FUNCTION);
+		return unwrap == null ? [LocalGet(local), RefCast({nullable: true, heap: Eq})] : [
+			LocalGet(local),
+			Call(unwrap),
+			RefCast({nullable: true, heap: Eq})
+		];
 	}
 
 	public function dynamicEqual(output:Int, leftLocal:Int, rightLocal:Int):WasmLoweringResult {
@@ -823,12 +843,7 @@ class WasmGcRepresentation implements WasmValueRepresentation implements WasmAgg
 			LocalSet(rightBytes)
 		]);
 		instructions = instructions.concat(strings.bytesEqual(output, leftBytes, rightBytes));
-		instructions = instructions.concat([
-			Else,
-			LocalGet(leftLocal),
-			RefCast({nullable: true, heap: Eq}),
-			LocalGet(rightLocal),
-			RefCast({nullable: true, heap: Eq}),
+		instructions = instructions.concat([Else]).concat(identity(leftLocal)).concat(identity(rightLocal)).concat([
 			RefEq,
 			LocalSet(output)
 		]);

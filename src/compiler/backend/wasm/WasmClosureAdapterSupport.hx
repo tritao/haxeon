@@ -91,13 +91,16 @@ class WasmClosureAdapterSupport {
 	public static inline function castName(signatureId:Int):String
 		return '__haxeon_closure_cast_$signatureId';
 
+	/** What every cast adapter's name starts with, in either scheme (WasmClosureIdentity finds adapters by it). */
+	public static inline final ADAPTER_PREFIX = "__haxeon_closure_adapter_";
+
 	/** The single adapter of a target signature in the linear-in-signatures scheme. */
 	public static inline function adapterName(target:Int):String
-		return '__haxeon_closure_adapter_$target';
+		return ADAPTER_PREFIX + target;
 
 	/** The per-(source, target) adapter name in the Wasm GC scheme. */
 	public static inline function pairAdapterName(source:Int, target:Int):String
-		return '__haxeon_closure_adapter_${source}_$target';
+		return ADAPTER_PREFIX + '${source}_$target';
 
 	public static inline function invokerName(source:Int):String
 		return '__haxeon_closure_invoker_$source';

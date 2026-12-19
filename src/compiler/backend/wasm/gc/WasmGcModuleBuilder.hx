@@ -150,6 +150,8 @@ class WasmGcModuleBuilder {
 					fn.result) : plan.scalarSignatureType(scalarSignature);
 			functions.set(fn.name, module.addFunction(new WasmFunction(fn.name, type)));
 		}
+		// Before the runtime natives: equality among them compares closures by identity (WasmClosureIdentity).
+		var closureAdapters = WasmGcClosureAdapters.reserve(module, plan, functions, program, reachable);
 		addGcRuntimeNativeFunctions(module, functions, plan, gcRepresentation, program, usedNatives,
 			options.wasmHostStacks == true);
 		for (native in program.natives)
@@ -223,7 +225,6 @@ class WasmGcModuleBuilder {
 		}
 		var closureTypes = collectGcClosureTypes(module, plan, program, reachable);
 		addGcClosureThunks(module, plan, functions, program, reachable);
-		var closureAdapters = WasmGcClosureAdapters.reserve(module, plan, functions, program, reachable);
 		var tableSlots = WasmModuleSupport.buildTableSlots(module, functions);
 		gcContext.tableSlots = tableSlots;
 		if (usedNatives.exists("__std_string")) {

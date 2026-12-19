@@ -1,5 +1,6 @@
 package compiler.backend.wasm.linear;
 
+import compiler.backend.wasm.WasmClosureIdentity;
 import compiler.core.Symbol.SymbolTable;
 import compiler.core.InternalError;
 import compiler.ir.IrOpcode;
@@ -215,7 +216,8 @@ class WasmLinearRuntime {
 			case "__std_is_exact_type":
 				if (name == symbol) addTypeTest(module, name, program, true);
 				else context.runtimeFunction(symbol);
-			case "__dynamic_equal": addDynamicEqual(module, name, context.runtimeFunction("__string_equal"), program);
+			case "__dynamic_equal": addDynamicEqual(module, name, context.runtimeFunction("__string_equal"), program,
+				context.functions.get(WasmClosureIdentity.FUNCTION));
 			// Natives std and generated bindings declare: only reached for a declared native, which `native` is.
 			case "__reflect_is_enum":
 				if (native == null || native.arguments.length != 1
@@ -907,7 +909,19 @@ class WasmLinearRuntime {
 				Return
 			]));
 
-	public static function addDynamicEqual(module:WasmModule, name:String, stringEqual:Int, program:IrProgram):Int {
+	/** Replaces both arguments by their identities (`WasmClosureIdentity`), so a closure equals its casts. */
+	static function unwrapClosures(identity:Null<Int>):Array<WasmInstruction>
+		return identity == null ? [] : [
+			LocalGet(0),
+			Call(identity),
+			LocalSet(0),
+			LocalGet(1),
+			Call(identity),
+			LocalSet(1)
+		];
+
+	public static function addDynamicEqual(module:WasmModule, name:String, stringEqual:Int, program:IrProgram,
+			identity:Null<Int>):Int {
 		var builder = new WasmFunctionBuilder(name, {parameters: [I32, I32], results: [I32]}),
 			left = builder.parameter("left", 0),
 			right = builder.parameter("right", 1),
@@ -920,6 +934,7 @@ class WasmLinearRuntime {
 			rightKind = builder.local("rightKind", I32),
 			rightInteger = builder.local("rightInteger", I64),
 			rightNumber = builder.local("rightNumber", F64);
+		builder.emitAll(unwrapClosures(identity));
 		// Static closures are tagged addresses of immutable descriptors, not heap objects.
 		builder.localGet(left);
 		builder.i32Const(1);

@@ -1,5 +1,6 @@
 package compiler.backend.wasm.linear;
 
+import compiler.backend.wasm.WasmClosureIdentity;
 import compiler.core.Symbol.SymbolTable;
 import compiler.core.StdlibNames;
 import compiler.ir.IrTypeTools;
@@ -975,6 +976,9 @@ class WasmLinearRepresentation implements WasmValueRepresentation implements Was
 
 	public function equal(output:Int, left:IrValue, right:IrValue, leftLocal:Int,
 			rightLocal:Int):Array<WasmInstruction> {
+		var identity = runtime.functions.get(WasmClosureIdentity.FUNCTION);
+		if (identity != null && (isClosureType(left.type) || isClosureType(right.type)))
+			return [LocalGet(leftLocal), Call(identity), LocalGet(rightLocal), Call(identity), I32Eq, LocalSet(output)];
 		var instruction = switch left.type {
 			case I64: I64Eq;
 			case F32: F32Eq;
@@ -986,6 +990,13 @@ class WasmLinearRepresentation implements WasmValueRepresentation implements Was
 
 	public function dynamicEqual(output:Int, leftLocal:Int, rightLocal:Int):WasmLoweringResult
 		return UseDefault;
+
+	static function isClosureType(type:IrType):Bool
+		return switch type {
+			case Function(_, _): true;
+			case Nullable(inner): isClosureType(inner);
+			default: false;
+		};
 
 	public function lowerRuntimeCall(name:String, output:IrValue, arguments:Array<IrValue>, outputLocal:Int,
 			argumentLocals:Array<Int>):WasmLoweringResult {

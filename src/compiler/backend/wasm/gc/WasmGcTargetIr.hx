@@ -54,7 +54,7 @@ class WasmGcTargetIr {
 			boundaryPlan = new WasmScalarAbi(program, boundaryExports, true),
 			exportAdapters:Map<String, String> = [];
 		program = WasmScalarClosureEscapes.rewrite(program, boundaryPlan.scalarClosures, boundaryExports,
-			exportAdapters);
+			exportAdapters, WasmGcClosureAdapters.argumentConversions(program));
 		// Closure escapes need their explicit logical adapters before the verifier
 		// checks that inline values do not cross Dynamic boundaries unadapted.
 		IrVerifier.verify(program);
