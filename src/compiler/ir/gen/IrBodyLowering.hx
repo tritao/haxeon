@@ -1796,6 +1796,8 @@ class IrBodyLowering {
 							case Bytes: true;
 							default: false;
 						})) builder.call("__string_equal", [switchValue, caseValue], Bool);
+						else if (IrValueAndArrayLowering.isNullableScalar(switchValue.type))
+							gen.lowerNullableScalarEquality(switchValue, caseValue, builder, localTypes);
 						else builder.equal(switchValue, caseValue);
 						builder.branch(matches, predicateBlock, nextBlock);
 					}
@@ -2011,6 +2013,8 @@ class IrBodyLowering {
 						case Bytes: true;
 						default: false;
 					})) builder.call("__string_equal", [comparisonValue, caseValue], Bool);
+					else if (IrValueAndArrayLowering.isNullableScalar(comparisonValue.type))
+						gen.lowerNullableScalarEquality(comparisonValue, caseValue, builder, localTypes);
 					else builder.equal(comparisonValue, caseValue);
 					var predicateBlock = arm.predicates.length == 0 ? matchBlock : builder.createBlock();
 					builder.branch(matches, predicateBlock, nextBlock);

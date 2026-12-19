@@ -32,7 +32,7 @@ Build and run the desktop explorer with:
 tools/showcase.sh
 ```
 
-The example's `haxeon.json` describes the same desktop program as a package of
+The example's `haxeon.toml` describes the same desktop program as a package of
 its own, with the web host's diagnostic interface (`bindings/nativekit-ui-showcase.hxi`),
 so `haxeon build` and `haxeon run` here, the editor and `haxeon lint` build and
 type it as the script does. It is a friend of `haxeon-ui`, whose internals it

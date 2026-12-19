@@ -242,7 +242,7 @@ shared. Returned inventory records are copies. A definition obtained from a
 lease can create instruments only while that lease is live.
 
 ```haxe
-var assets = new haxeon.audio.SoundFontCache(4, 8 * 1024 * 1024);
+var assets = new haxeon.audio.soundfont.SoundFontCache(4, 8 * 1024 * 1024);
 var bank = try assets.acquire(path); // preparation thread; Err(SoundFontLoadError) says why not
 var instrument = bank.preset(0, 0.5).createInstrument(engine);
 bank.dispose(); // instrument retains its native sample data

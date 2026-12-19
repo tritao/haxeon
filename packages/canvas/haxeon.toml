@@ -1,0 +1,25 @@
+version = 1
+sourceRoots = ["src"]
+scopeSourceRoots = false
+target = "host"
+closureParameters = "borrowed"
+
+[package]
+name = "haxeon-canvas"
+documentation = "required"
+friends = ["haxeon-ui", "haxeon-ui-showcase", "haxeon-ui-showcase-web", "ui-tests"]
+
+[dependencies]
+haxeon-gpu = { path = "../gpu" }
+haxeon-nativekit = { path = "../nativekit" }
+haxeon-platform = { path = "../platform" }
+
+[native]
+cmake = { target = "nativekit_canvas", library = "nativekit_canvas", source = "native" }
+
+[ffi]
+interfaces = ["bindings/nativekit-canvas.hxi"]
+projections = ["bindings/nativekit-canvas.hxmap"]
+
+[publish]
+exclude = ["tests", "tools", "examples"]

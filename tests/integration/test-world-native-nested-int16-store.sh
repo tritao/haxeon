@@ -12,7 +12,7 @@ export HAXEON_CCACHE=0
 export HAXEON_COMPILER_SESSION_DIR="$output_dir/compiler-session"
 export HAXEON_SOURCE_CACHE="$output_dir/sources"
 
-if ! "$repo_dir/scripts/haxeon" run --project="$project_dir/haxeon.json" >"$output_dir/run.log" 2>&1; then
+if ! "$repo_dir/scripts/haxeon" run --project="$project_dir/haxeon.toml" >"$output_dir/run.log" 2>&1; then
 	cat "$output_dir/run.log" >&2
 	exit 1
 fi

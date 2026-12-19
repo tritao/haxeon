@@ -1,0 +1,13 @@
+version = 1
+entry = "AudioLabSmoke"
+sources = ["AudioLabSmoke.hx", "../src/audiolab/AudioLabEngine.hx", "../src/audiolab/AudioLabPreset.hx"]
+sourceRoots = [".", "../src"]
+scopeSourceRoots = false
+target = "host"
+outputDir = "build"
+
+[package]
+name = "audio-lab-smoke"
+
+[dependencies]
+haxeon-audio = { path = "../../.." }

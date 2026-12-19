@@ -1,0 +1,20 @@
+version = 1
+sourceRoots = ["src"]
+scopeSourceRoots = false
+target = "host"
+closureParameters = "borrowed"
+
+[package]
+name = "haxeon-gpu"
+documentation = "required"
+friends = ["gpu-tests"]
+
+[dependencies]
+haxeon-platform = { path = "../platform" }
+
+[ffi]
+interfaces = ["bindings/nativekit-gpu.hxi"]
+projections = ["bindings/nativekit-gpu.hxmap"]
+
+[publish]
+exclude = ["tests", "tools", "bench"]

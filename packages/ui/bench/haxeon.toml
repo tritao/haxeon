@@ -1,0 +1,11 @@
+version = 1
+entry = "VirtualListBenchmark"
+sourceRoots = [".", "../tests/support"]
+target = "host"
+outputDir = "build"
+
+[package]
+name = "ui-virtual-list-bench"
+
+[dependencies]
+haxeon-ui = { path = ".." }

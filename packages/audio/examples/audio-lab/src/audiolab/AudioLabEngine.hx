@@ -5,15 +5,15 @@ import haxeon.audio.Bus;
 import haxeon.audio.BusEffect;
 import haxeon.audio.BusSend;
 import haxeon.audio.DeviceOptions;
-import haxeon.audio.DspEngine;
-import haxeon.audio.DspEngineOptions;
-import haxeon.audio.DspEnums.DspParameter;
-import haxeon.audio.DspEvent;
-import haxeon.audio.DspInstrument;
-import haxeon.audio.DspPatchBuilder;
-import haxeon.audio.DspRenderTarget;
 import haxeon.audio.EffectParameter;
 import haxeon.audio.Mixer;
+import haxeon.audio.dsp.DspEngine;
+import haxeon.audio.dsp.DspEngineOptions;
+import haxeon.audio.dsp.DspEnums.DspParameter;
+import haxeon.audio.dsp.DspEvent;
+import haxeon.audio.dsp.DspInstrument;
+import haxeon.audio.dsp.DspPatchBuilder;
+import haxeon.audio.dsp.DspRenderTarget;
 import haxeon.platform.NativeKitException;
 
 private class PendingNote {

@@ -1,0 +1,8 @@
+version = 1
+sources = ["../src/compiler/Compiler.hx"]
+sourceRoots = ["../src"]
+scopeSourceRoots = false
+target = "host"
+
+[package]
+name = "haxeon-compiler"

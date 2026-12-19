@@ -981,8 +981,21 @@ function main():Int {
 	final sendFut = fastCh.send(42);
 	final recvFut = fastCh.receive();
 	if (!sendFut.isComplete() || !recvFut.isComplete() || recvFut.outcome == null
-		|| !recvFut.outcome.match(Success(42)))
+		|| !recvFut.outcome.match(Success(42)) || recvFut.outcome.match(Success(0))
+		|| recvFut.outcome.match(Success(null)))
 		return 46;
+
+	// Outcome<Null<Int>>.match(...) with zero and null payloads.
+	fastCh.send(0);
+	final zeroRecv = fastCh.receive();
+	fastCh.close();
+	final closedRecv = fastCh.receive();
+	if (zeroRecv.outcome == null || !zeroRecv.outcome.match(Success(0))
+		|| zeroRecv.outcome.match(Success(null)) || zeroRecv.outcome.match(Success(42)))
+		return 47;
+	if (closedRecv.outcome == null || !closedRecv.outcome.match(Success(null))
+		|| closedRecv.outcome.match(Success(0)))
+		return 48;
 
 	return 42;
 }

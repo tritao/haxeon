@@ -9,6 +9,6 @@ fi
 
 cd "$(dirname "${BASH_SOURCE[0]}")/../../.."
 for example in circuit-run; do
-    scripts/haxeon run --project "packages/gpu/examples/$example/haxeon.json" -- --frames=120
+    scripts/haxeon run --project "packages/gpu/examples/$example/haxeon.toml" -- --frames=120
     echo "PASS: $example presented 120 frames"
 done

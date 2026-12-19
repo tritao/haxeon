@@ -5,7 +5,7 @@
 `operators/src/Main.hx` exercises `@:op(A + B)`, `@:op(A * B)` and
 `@:op(A < B)` on an `abstract Millimetres(Float)`.
 
-Run `scripts/haxeon run --project tests/feasibility/operators/haxeon.json`.
+Run `scripts/haxeon run --project tests/feasibility/operators/haxeon.toml`.
 At `bd014aec`, compilation stopped at `a + b` with E1010, "Arithmetic requires
 matching numeric operands". H4 added dispatch through the abstract's declared
 `@:op` methods. The probe now compiles and runs; the runtime suite also covers

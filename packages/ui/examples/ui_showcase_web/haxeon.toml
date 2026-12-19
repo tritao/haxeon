@@ -1,0 +1,24 @@
+version = 1
+entry = "ShowcaseWeb"
+sourceRoots = ["../ui_showcase"]
+scopeSourceRoots = false
+outputDir = "build"
+
+[package]
+name = "haxeon-ui-showcase-web"
+
+[app]
+version = "1.0.0"
+name = "NativeKit UI Explorer"
+id = "dev.haxeon.ui.showcase"
+platforms = ["web"]
+
+[dependencies]
+haxeon-ui = { path = "../.." }
+
+[native]
+cmake = { target = "nkui_showcase_web", source = "native" }
+
+[ffi]
+interfaces = ["../ui_showcase/bindings/nativekit-ui-showcase.hxi"]
+projections = ["../ui_showcase/bindings/nativekit-ui-showcase.hxmap"]

@@ -274,14 +274,14 @@ registry = \"${HAXEON_SDK_DIR}/registry\"
 ")
 # The SDK's haxeon registry (docs/design/SDK_LAYOUT.md). A checkout's is this index: each package in packages/ at Haxeon's version,
 # resolved live from its directory (`path`), so an edit to a package shows on the next build; a release publishes the same
-# packages into its own (`haxeon dev package`). A package whose manifest says `"publish": false` is in neither.
-file(GLOB _registry_manifests CONFIGURE_DEPENDS "${CMAKE_SOURCE_DIR}/packages/*/haxeon.json")
+# packages into its own (`haxeon dev package`). A package whose manifest says `publish = false` is in neither.
+file(GLOB _registry_manifests CONFIGURE_DEPENDS "${CMAKE_SOURCE_DIR}/packages/*/haxeon.toml")
 set(_registry_index "{\"version\": 1, \"packages\": {}}")
 foreach(_registry_manifest IN LISTS _registry_manifests)
   set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${_registry_manifest}")
   file(READ "${_registry_manifest}" _registry_text)
-  string(JSON _registry_publish ERROR_VARIABLE _registry_no_publish GET "${_registry_text}" publish)
-  if(_registry_publish STREQUAL "OFF")
+  string(REGEX MATCH "(^|\n)[ \t]*publish[ \t]*=[ \t]*false([ \t\r#]|$)" _registry_no_publish "${_registry_text}")
+  if(_registry_no_publish)
     continue()
   endif()
   get_filename_component(_registry_root "${_registry_manifest}" DIRECTORY)

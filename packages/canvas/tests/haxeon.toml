@@ -1,0 +1,11 @@
+version = 1
+sourceRoots = ["src"]
+scopeSourceRoots = false
+target = "host"
+outputDir = "build"
+
+[package]
+name = "canvas-tests"
+
+[dependencies]
+haxeon-canvas = { path = ".." }

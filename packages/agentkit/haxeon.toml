@@ -1,0 +1,13 @@
+version = 1
+sourceRoots = ["src"]
+scopeSourceRoots = false
+target = "host"
+closureParameters = "borrowed"
+
+[package]
+name = "haxeon-agentkit"
+documentation = "required"
+friends = ["haxeon-agentkit-check"]
+
+[publish]
+exclude = ["tests"]

@@ -39,6 +39,6 @@ accessibility's semantic value, or subscribing to `onChange(String)` still
 materializes the full string on demand.
 
 Run the headless Unicode coordinate and edit check with
-`./scripts/haxeon run --project packages/editor/tests/haxeon.json` from the
+`./scripts/haxeon run --project packages/editor/tests/haxeon.toml` from the
 Haxeon root. It checks Unicode edits in both many-paragraph documents and a
 long paragraph that crosses multiple storage segments.

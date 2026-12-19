@@ -1,0 +1,23 @@
+version = 1
+sourceRoots = ["src"]
+scopeSourceRoots = false
+target = "host"
+closureParameters = "borrowed"
+
+[package]
+name = "haxeon-audio"
+documentation = "required"
+
+[dependencies]
+haxeon-nativekit = { path = "../nativekit" }
+haxeon-platform = { path = "../platform" }
+
+[native]
+cmake = { target = "nativekit_audio", library = "nativekit_audio", source = "native" }
+
+[ffi]
+interfaces = ["bindings/nativekit-audio.hxi"]
+projections = ["bindings/nativekit-audio.hxmap"]
+
+[publish]
+exclude = ["tests", "tools", "examples"]

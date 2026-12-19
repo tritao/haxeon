@@ -2,34 +2,34 @@ import haxeon.platform.Runtime;
 import haxeon.platform.event.EventSubscription;
 import haxeon.platform.event.PlatformEvent;
 
-import haxeon.audio.AudioBank;
-import haxeon.audio.AudioBankEntry;
-import haxeon.audio.AudioCue;
-import haxeon.audio.AudioCueOptions;
-import haxeon.audio.AudioEmitter;
-import haxeon.audio.AudioPlayOptions;
-import haxeon.audio.AudioTrack;
-import haxeon.audio.AudioTrackOptions;
-import haxeon.audio.AudioTrackPlayer;
-import haxeon.audio.AudioTransitionOptions;
 import haxeon.audio.Bus;
 import haxeon.audio.BusConcurrencyOptions;
 import haxeon.audio.BusEffect;
 import haxeon.audio.Clip;
-import haxeon.audio.Cone;
 import haxeon.audio.DeviceOptions;
-import haxeon.audio.DistanceLimits;
 import haxeon.audio.EffectParameter;
 import haxeon.audio.Enums.VoiceStealPolicy;
 import haxeon.audio.GainLimits;
 import haxeon.audio.MixSnapshot;
 import haxeon.audio.Mixer;
 import haxeon.audio.PcmFormat;
-import haxeon.audio.SoundFont;
-import haxeon.audio.SoundFontCache;
-import haxeon.audio.Vector3;
 import haxeon.audio.Voice;
 import haxeon.audio.VoiceOptions;
+import haxeon.audio.playback.AudioBank;
+import haxeon.audio.playback.AudioBankEntry;
+import haxeon.audio.playback.AudioCue;
+import haxeon.audio.playback.AudioCueOptions;
+import haxeon.audio.playback.AudioPlayOptions;
+import haxeon.audio.playback.AudioTrack;
+import haxeon.audio.playback.AudioTrackOptions;
+import haxeon.audio.playback.AudioTrackPlayer;
+import haxeon.audio.playback.AudioTransitionOptions;
+import haxeon.audio.soundfont.SoundFont;
+import haxeon.audio.soundfont.SoundFontCache;
+import haxeon.audio.spatial.AudioEmitter;
+import haxeon.audio.spatial.Cone;
+import haxeon.audio.spatial.DistanceLimits;
+import haxeon.audio.spatial.Vector3;
 import haxeon.platform.resource.Resource;
 import haxeon.platform.resource.ResourceCache;
 import nativekit.ffi.NativeKit;
@@ -394,8 +394,11 @@ class MixerTests {
 				throw new Exception("Haxe dynamics controls did not round-trip");
 			dynamics.reset();
 			dynamics.dispose();
-			var liveOptions = new haxeon.audio.DspEngineOptions {sampleRate = sampleRate, channels = Mixer.channels()};
-			var live = haxeon.audio.DspEngine.create(liveOptions);
+			var liveOptions = new haxeon.audio.dsp.DspEngineOptions {
+				sampleRate = sampleRate,
+				channels = Mixer.channels()
+			};
+			var live = haxeon.audio.dsp.DspEngine.create(liveOptions);
 			live.attachToDevice().unwrap();
 			live.setBus(bus);
 			live.setBus(null);
@@ -806,7 +809,7 @@ class MixerTests {
 /** Audio argument errors are BindingErrors, which name the operation. */
 @:test function argumentErrors():Void {
 	var argument = false;
-	try new haxeon.audio.DspRenderTarget(0, 2) catch (error:haxeon.platform.BindingError) {
+	try new haxeon.audio.dsp.DspRenderTarget(0, 2) catch (error:haxeon.platform.BindingError) {
 		argument = error.kind == haxeon.platform.BindingErrorKind.InvalidArgument
 			&& error.operation == "DspRenderTarget.new";
 	}

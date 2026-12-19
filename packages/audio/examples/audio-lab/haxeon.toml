@@ -1,0 +1,18 @@
+version = 1
+entry = "Main"
+sourceRoots = ["src"]
+scopeSourceRoots = false
+target = "host"
+outputDir = "build"
+
+[package]
+name = "haxeon-audio-lab"
+
+[app]
+name = "Audio Lab"
+id = "dev.haxeon.audiolab"
+platforms = ["linux", "macos", "web", "windows"]
+
+[dependencies]
+haxeon-audio = { path = "../.." }
+haxeon-ui = { path = "../../../ui" }

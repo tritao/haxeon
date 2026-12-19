@@ -1,0 +1,15 @@
+version = 1
+sourceRoots = ["."]
+scopeSourceRoots = false
+target = "host"
+closureParameters = "borrowed"
+
+[package]
+name = "haxeon-nativekit"
+
+[native]
+cmake = { target = "haxeon_nativekit", libraries = ["nativekit", "nativekit_gpu"], source = "." }
+
+[publish]
+exclude = ["nativekit/tests", "nativekit/examples", "nativekit/docs", "nativekit/vendor/*/tests", "nativekit/vendor/*/examples", "nativekit/modules/*/vendor/*/tests", "nativekit/modules/*/vendor/*/examples", "nativekit/modules/audio/vendor/miniaudio/extras", "nativekit/modules/canvas/vendor/harfbuzz/test", "nativekit/modules/canvas/vendor/harfbuzz/docs", "nativekit/modules/canvas/vendor/harfbuzz/perf", "nativekit/modules/canvas/vendor/skribidi/test", "nativekit/modules/canvas/vendor/skribidi/example", "nativekit/modules/canvas/vendor/sheenbidi/Tests", "nativekit/modules/canvas/vendor/sheenbidi/Tools", "nativekit/modules/canvas/vendor/sheenbidi/Docs", "nativekit/modules/canvas/vendor/nanovg/example"]
+vendor = { nativekit = "../../vendor/nativekit" }

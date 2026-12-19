@@ -665,6 +665,9 @@ class IrValueAndArrayLowering {
 				else builder.constBool(true);
 			case TString, TNullable(TString):
 				builder.equal(builder.call("__string_equal", [before, after], Bool), builder.constBool(false));
+			case _ if (isNullableScalar(before.type)):
+				builder.equal(lowerNullableScalarEquality(gen, before, after, builder, localTypes),
+					builder.constBool(false));
 			case _:
 				builder.equal(builder.equal(before, after), builder.constBool(false));
 		};

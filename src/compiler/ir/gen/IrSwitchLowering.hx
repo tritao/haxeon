@@ -95,6 +95,8 @@ class IrSwitchLowering {
 							elementValue,
 							expected
 						], Bool);
+					else if (IrValueAndArrayLowering.isNullableScalar(elementValue.type))
+						gen.lowerNullableScalarEquality(elementValue, expected, builder, localTypes);
 					else builder.equal(elementValue, expected);
 					builder.branch(matches, successBlock, nextBlock);
 				}
@@ -188,6 +190,9 @@ class IrSwitchLowering {
 					builder.call("__string_equal", [field, expected], Bool);
 				else if (isEnumType(gen, predicateType) && !IrBodyLowering.isNullExpr(body, patternValue))
 					builder.equal(builder.enumIndex(field), builder.enumIndex(expected));
+				else if (!IrBodyLowering.isNullExpr(body, patternValue)
+					&& IrValueAndArrayLowering.isNullableScalar(field.type))
+					gen.lowerNullableScalarEquality(field, expected, builder, localTypes);
 				else
 					builder.equal(field, expected);
 			}

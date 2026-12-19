@@ -1,0 +1,11 @@
+version = 1
+sourceRoots = ["src", "support"]
+scopeSourceRoots = false
+target = "host"
+outputDir = "build"
+
+[package]
+name = "ui-tests"
+
+[dependencies]
+haxeon-ui = { path = ".." }

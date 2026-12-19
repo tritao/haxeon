@@ -1,0 +1,12 @@
+version = 1
+sourceRoots = ["src"]
+scopeSourceRoots = false
+target = "host"
+outputDir = "build"
+
+[package]
+name = "haxeon-animation-tests"
+
+[dependencies]
+haxeon-animation = { path = ".." }
+haxeon-animation-native = { path = "../native" }

@@ -2,7 +2,7 @@
 set -euo pipefail
 
 root_dir=$(cd "$(dirname "$0")/../.." && pwd)
-project="$root_dir/tests/fixtures/native-u32-runtime-values/haxeon.json"
+project="$root_dir/tests/fixtures/native-u32-runtime-values/haxeon.toml"
 build_root="$root_dir/out/native-u32-runtime-values"
 
 export HAXEON_COMPILER_SESSION_DIR="$build_root/compiler-session"

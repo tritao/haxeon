@@ -1,0 +1,12 @@
+version = 1
+sourceRoots = ["src"]
+
+[package]
+name = "foo"
+
+[native]
+sources = ["native/foo.c", "native/extra.c"]
+includeDirs = ["native/include"]
+
+[ffi]
+imports = ["ffi/extra.ffi.json"]

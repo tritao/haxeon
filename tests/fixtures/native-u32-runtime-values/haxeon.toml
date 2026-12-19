@@ -1,0 +1,8 @@
+version = 1
+entry = "NativeU32RuntimeValues"
+sourceRoots = ["../../programs"]
+target = "host"
+outputDir = "../../../out/native-u32-runtime-values/project"
+
+[package]
+name = "native-u32-runtime-values"

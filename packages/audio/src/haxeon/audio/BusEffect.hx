@@ -1,5 +1,6 @@
 package haxeon.audio;
 
+import haxeon.audio.dsp.DspEngine;
 import haxeon.platform.BindingError;
 
 import haxeon.platform.NativeKitStatus;

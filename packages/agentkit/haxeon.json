@@ -1,9 +1,0 @@
-{
-	"version": 1,
-	"closureParameters": "borrowed",
-	"package": { "name": "haxeon-agentkit", "friends": ["haxeon-agentkit-check"], "documentation": "required" },
-	"sourceRoots": ["src"],
-	"scopeSourceRoots": false,
-	"publish": { "exclude": ["tests"] },
-	"target": "host"
-}

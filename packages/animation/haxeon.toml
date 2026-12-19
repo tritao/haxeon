@@ -1,0 +1,15 @@
+version = 1
+sourceRoots = ["src"]
+scopeSourceRoots = false
+target = "host"
+closureParameters = "borrowed"
+
+[package]
+name = "haxeon-animation"
+documentation = "required"
+
+[ffi]
+interfaces = ["native/bindings/animkit.hxi"]
+
+[publish]
+exclude = ["tests", "native/vendor", "native/src", "native/include", "native/tests", "native/tools", "native/CMakeLists.txt", "native/haxeon.toml", "native/THIRD_PARTY.md"]

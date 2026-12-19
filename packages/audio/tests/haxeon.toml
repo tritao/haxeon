@@ -1,0 +1,11 @@
+version = 1
+sourceRoots = ["src"]
+scopeSourceRoots = false
+target = "host"
+outputDir = "build"
+
+[package]
+name = "audio-tests"
+
+[dependencies]
+haxeon-audio = { path = ".." }

@@ -1,0 +1,20 @@
+version = 1
+sourceRoots = ["src"]
+scopeSourceRoots = false
+target = "host"
+closureParameters = "borrowed"
+
+[package]
+name = "haxeon-platform"
+documentation = "required"
+friends = ["platform-tests"]
+
+[dependencies]
+haxeon-nativekit = { path = "../nativekit" }
+
+[ffi]
+interfaces = ["bindings/nativekit.hxi", "bindings/nativekit-net.hxi", { path = "bindings/nativekit-vulkan.hxi", platforms = ["linux", "windows", "macos", "android", "ios"] }]
+projections = ["bindings/nativekit.hxmap", "bindings/nativekit-net.hxmap", "bindings/nativekit-vulkan.hxmap"]
+
+[publish]
+exclude = ["tests", "tools", "docs"]

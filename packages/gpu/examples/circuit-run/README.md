@@ -9,7 +9,7 @@ NativeKit supplies the window, keyboard events, and GPU backend.
 From the repository root on Linux with an X11 display and OpenGL 4.1:
 
 ```sh
-scripts/haxeon run --project packages/gpu/examples/circuit-run/haxeon.json
+scripts/haxeon run --project packages/gpu/examples/circuit-run/haxeon.toml
 ```
 
 If the launcher reports a stale HashLink runtime, run `scripts/build-native.sh`
@@ -41,7 +41,7 @@ For WebGL2, build the browser host with the NativeKit Emscripten SDK and serve
 the output over HTTP.
 
 ```sh
-scripts/haxeon build --target wasm32 --project packages/gpu/examples/circuit-run/haxeon.json
+scripts/haxeon build --target wasm32 --project packages/gpu/examples/circuit-run/haxeon.toml
 python3 -m http.server --directory packages/gpu/examples/circuit-run/build/web/wasm32 8080
 ```
 

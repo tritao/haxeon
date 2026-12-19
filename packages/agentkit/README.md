@@ -61,7 +61,7 @@ when a tool name says what a user would say.
 ## Tests
 
 ```sh
-./scripts/haxeon build --project packages/agentkit/tests/haxeon.json
+./scripts/haxeon build --project packages/agentkit/tests/haxeon.toml
 LD_LIBRARY_PATH=out:.tools/hashlink .tools/hashlink/hl packages/agentkit/tests/build/host/main.hl
 ```
 

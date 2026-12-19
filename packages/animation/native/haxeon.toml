@@ -1,0 +1,9 @@
+version = 1
+sourceRoots = ["."]
+target = "host"
+
+[package]
+name = "haxeon-animation-native"
+
+[native]
+cmake = { target = "animkit_core", inputs = ["CMakeLists.txt", "include/animkit.h", "src", "vendor/cgltf/cgltf.h", "vendor/stb/stb_image.h", "vendor/ozz-animation"], library = "animkit_core", source = "." }

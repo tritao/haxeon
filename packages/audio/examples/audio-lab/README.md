@@ -60,6 +60,6 @@ The previous NativeKit `tools/test-audio-lab.sh` is now this example-owned tool.
 Build and serve the WebGL2 app with the browser SDK:
 
 ```sh
-scripts/haxeon build --target wasm32 --project packages/audio/examples/audio-lab/haxeon.json
+scripts/haxeon build --target wasm32 --project packages/audio/examples/audio-lab/haxeon.toml
 python3 -m http.server --directory packages/audio/examples/audio-lab/build/web/wasm32 8080
 ```

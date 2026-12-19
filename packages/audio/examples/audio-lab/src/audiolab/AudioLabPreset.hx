@@ -1,15 +1,15 @@
 package audiolab;
 
-import haxeon.audio.DspEnums.DspFilterType;
-import haxeon.audio.DspEnums.DspLfoMode;
-import haxeon.audio.DspEnums.DspModulationDestination;
-import haxeon.audio.DspEnums.DspModulationPolarity;
-import haxeon.audio.DspEnums.DspModulationSource;
-import haxeon.audio.DspEnums.DspWaveform;
-import haxeon.audio.DspEnvelopeOptions;
-import haxeon.audio.DspNoiseOptions;
-import haxeon.audio.DspOscillatorOptions;
-import haxeon.audio.DspPatchBuilder;
+import haxeon.audio.dsp.DspEnums.DspFilterType;
+import haxeon.audio.dsp.DspEnums.DspLfoMode;
+import haxeon.audio.dsp.DspEnums.DspModulationDestination;
+import haxeon.audio.dsp.DspEnums.DspModulationPolarity;
+import haxeon.audio.dsp.DspEnums.DspModulationSource;
+import haxeon.audio.dsp.DspEnums.DspWaveform;
+import haxeon.audio.dsp.DspEnvelopeOptions;
+import haxeon.audio.dsp.DspNoiseOptions;
+import haxeon.audio.dsp.DspOscillatorOptions;
+import haxeon.audio.dsp.DspPatchBuilder;
 
 /** Presets used by Audio Lab. Each preset is materialized as a NativeKit DSP patch. */
 typedef AudioLabPresetId = String;

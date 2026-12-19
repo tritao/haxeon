@@ -1,0 +1,12 @@
+version = 1
+sourceRoots = ["src"]
+scopeSourceRoots = false
+target = "host"
+closureParameters = "borrowed"
+
+[package]
+name = "haxeon-editor"
+documentation = "required"
+
+[publish]
+exclude = ["tests"]

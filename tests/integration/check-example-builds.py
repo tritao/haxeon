@@ -3,19 +3,19 @@
 
 Each project builds from its own sources, as its users build it, with its build directory (`--build-dir`), its output
 and the build caches in a temporary directory."""
-import json
 import os
 from pathlib import Path
 import subprocess
 import sys
 import tempfile
+import tomllib
 
 root = Path(__file__).resolve().parents[2]
 
 
 def projects():
     # Package examples are tracked projects, the Showcase among them.
-    paths = subprocess.check_output(["git", "ls-files", "-z", "--", "packages/**/haxeon.json"], cwd=root)
+    paths = subprocess.check_output(["git", "ls-files", "-z", "--", "packages/**/haxeon.toml"], cwd=root)
     manifests = sorted(root / os.fsdecode(path) for path in paths.split(b"\0")
                        if path and "examples" in Path(os.fsdecode(path)).parts)
     if not manifests:
@@ -37,7 +37,7 @@ def main():
         (work / "tmp").mkdir()
         for index, source in enumerate(manifests):
             project = source.parent.relative_to(root)
-            manifest = json.loads(source.read_text())
+            manifest = tomllib.loads(source.read_text())
             declared = manifest.get("target")
             if declared is None:
                 platforms = manifest.get("app", {}).get("platforms", [])

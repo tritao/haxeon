@@ -1,0 +1,12 @@
+version = 1
+entry = "AgentKitTests"
+sourceRoots = ["src"]
+scopeSourceRoots = false
+target = "host"
+outputDir = "build"
+
+[package]
+name = "haxeon-agentkit-check"
+
+[dependencies]
+haxeon-agentkit = { path = ".." }

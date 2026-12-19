@@ -1,0 +1,12 @@
+version = 1
+entry = "DocCheck"
+sourceRoots = ["src"]
+scopeSourceRoots = false
+target = "host"
+outputDir = "build"
+
+[package]
+name = "haxeon-editor-check"
+
+[dependencies]
+haxeon-editor = { path = ".." }

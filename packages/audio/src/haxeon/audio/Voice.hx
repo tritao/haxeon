@@ -1,5 +1,8 @@
 package haxeon.audio;
 
+import haxeon.audio.spatial.Cone;
+import haxeon.audio.spatial.DistanceLimits;
+import haxeon.audio.spatial.Vector3;
 import haxeon.platform.BindingError;
 
 import haxeon.platform.NativeKitStatus;

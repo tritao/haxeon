@@ -81,7 +81,7 @@ NODE
 HAXEON_COMPILER_SESSION_DIR="$output_dir/schema-validation/compiler-session" \
 HAXEON_SOURCE_CACHE="$output_dir/schema-validation/source-cache" \
 HAXEON_DISABLE_ARTIFACT_CACHE=1 HAXEON_COMPILER_SERVER=0 HAXEON_CCACHE=0 \
-	"$repo_dir/scripts/haxeon" build --project="$repo_dir/tests/fixtures/messagepack-schema-validation/haxeon.json"
+	"$repo_dir/scripts/haxeon" build --project="$repo_dir/tests/fixtures/messagepack-schema-validation/haxeon.toml"
 schema_output="$output_dir/schema-validation/host/main.hl"
 node - "$schema_output.descriptors.json" <<'NODE'
 const assert = require('node:assert/strict');
