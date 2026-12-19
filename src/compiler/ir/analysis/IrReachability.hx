@@ -1,5 +1,6 @@
 package compiler.ir.analysis;
 
+import compiler.core.StdlibNames;
 import compiler.core.Symbol.SymbolTable;
 import compiler.ir.IrBody;
 import compiler.ir.IrFunction;
@@ -29,7 +30,8 @@ import compiler.semantic.SemanticSignature;
  *
  * The one walker: the Wasm builders use it to emit only what is reachable, and HashLink prunes with it too. Roots are the entry,
  * the functions declared `@:keep` or `@:expose` (`IrFunction.retention`), the toString implementations a dynamic stringification
- * calls, and the functions native declarations generate calls to; edges are calls, closures and dispatch. Dispatch (a method call
+ * calls, the functions native declarations generate calls to, and `RuntimeError.raise` once a reached function can fail a runtime
+ * check (`mayFailCheck`); edges are calls, closures and dispatch. Dispatch (a method call
  * through a class or interface type, or reflection by field name) reaches a class's methods only once a reached function constructs
  * that class (rapid type analysis): a class nothing constructs has no instance to receive the call.
  */
@@ -63,24 +65,36 @@ class IrReachability {
 	public static function walkWithGeneratedRuntimeRoots(program:IrProgram, entry:String,
 			?additionalRoots:Array<String>,
 			keepLiveClasses = false, ?session:IrReachabilitySession):IrReachabilityWalk {
-		var walk = new IrReachabilityWalk(program, keepLiveClasses, session);
-		walk.visit(entry);
+		var walk = new IrReachabilityWalk(program, keepLiveClasses, session), reports:Array<String> = [];
+		function root(name:String):Void
+			if (reportsToHost(name))
+				reports.push(name);
+			else
+				walk.visit(name);
+		root(entry);
 		if (additionalRoots != null)
-			for (root in additionalRoots)
-				walk.visit(root);
+			for (name in additionalRoots)
+				root(name);
 		// `@:keep` and `@:expose` functions stay even when nothing calls them.
 		for (fn in program.functions)
 			if (fn.retention != Reachable)
-				walk.visit(fn.name);
+				root(fn.name);
 		followGenerated(program, walk);
+		// The host calls these only with what the guest threw, or the text they gave it, which their checks hold for: what they
+		// reach does not make the program need `RuntimeError.raise`.
+		if (reports.length > 0) {
+			for (name in reports)
+				walk.visit(name);
+			followGenerated(program, walk, false);
+		}
 		if (session != null)
 			walk.rest();
 		return walk;
 	}
 
 	/** Follows `walk` into the functions that code generated for the natives it reached calls, until it reaches nothing more. */
-	public static function followGenerated(program:IrProgram, walk:IrReachabilityWalk):Void {
-		var stringRoots = false, dependenciesDone:Map<String, Bool> = [];
+	public static function followGenerated(program:IrProgram, walk:IrReachabilityWalk, failures = true):Void {
+		var stringRoots = false, failureRooted = !failures, dependenciesDone:Map<String, Bool> = [];
 		while (true) {
 			var before = walk.count;
 			for (native in program.natives) {
@@ -108,10 +122,76 @@ class IrReachability {
 							walk.visit(dependency);
 						}
 			}
+			// A failed check throws through `RuntimeError.raise` (ADR 0033), which the Wasm backends call from the check they emit:
+			// a root once a reached function has one. HashLink's entry reaches it through `install`.
+			if (!failureRooted && mayFailCheck(program, walk)) {
+				failureRooted = true;
+				walk.visit(StdlibNames.RUNTIME_ERROR_RAISE);
+			}
 			if (walk.count == before)
 				return;
 		}
 	}
+
+	/**
+	 * Whether `name` is a function of a module a Wasm host calls to report an exception that escaped the guest
+	 * (`CompilerSession.hostModules`): `haxeon.wasm.Uncaught`, `UncaughtStack` and `HostError`.
+	 */
+	static function reportsToHost(name:String):Bool
+		return name.length > 12 && StringTools.fastCodeAt(name, 0) == "h".code
+			&& StringTools.startsWith(name, "haxeon.wasm.")
+			&& (StringTools.startsWith(name, StdlibNames.WASM_UNCAUGHT + ".")
+			|| StringTools.startsWith(name, StdlibNames.WASM_UNCAUGHT_STACK + ".")
+			|| StringTools.startsWith(name, StdlibNames.WASM_HOST_ERROR + "."));
+
+	/**
+	 * Whether a function `walk` reached can fail a runtime check, so a program that has `RuntimeError.raise` needs it: false when
+	 * it is reached already, or when no function has it. Only what cannot fail on any target says no: constants, scalar
+	 * arithmetic, comparisons and conversions, globals, control flow, exceptions and calls of the program's functions, which the
+	 * walk reached too. Any other instruction may check (a null access, a cast, an index), and so may a call of a native, which
+	 * the runtime implements. It stops at the first such instruction.
+	 */
+	static function mayFailCheck(program:IrProgram, walk:IrReachabilityWalk):Bool {
+		var raise = IrSymbol.known(StdlibNames.RUNTIME_ERROR_RAISE);
+		if (raise == null || walk.reachable.exists(raise.symbolId()) || !walk.has(raise))
+			return false;
+		for (fn in program.functions)
+			if (walk.reachable.exists(fn.symbol.symbolId()) && bodyMayFailCheck(fn.encodedBody(), walk))
+				return true;
+		return false;
+	}
+
+	static function bodyMayFailCheck(body:IrBody, walk:IrReachabilityWalk):Bool {
+		for (row in body.rows())
+			switch body.opcode(row) {
+				case IrOpcode.Phi | IrOpcode.ConstVoid | IrOpcode.ConstInt | IrOpcode.ConstFloat | IrOpcode.ConstBool
+					| IrOpcode.ConstNull | IrOpcode.ConstInt64 | IrOpcode.GlobalGet | IrOpcode.GlobalSet
+					| IrOpcode.StaticClosure | IrOpcode.Upcast | IrOpcode.NewObject | IrOpcode.BeginTry
+					| IrOpcode.EndTry | IrOpcode.Catch | IrOpcode.Unreachable | IrOpcode.Return | IrOpcode.Throw
+					| IrOpcode.Rethrow | IrOpcode.Jump | IrOpcode.Branch | IrOpcode.Switch:
+				case IrOpcode.IntToFloat | IrOpcode.IntToInt64 | IrOpcode.Int64ToInt | IrOpcode.Int64ToFloat
+					| IrOpcode.FloatToFloat | IrOpcode.UnsignedToFloat | IrOpcode.Add | IrOpcode.Sub | IrOpcode.Mul
+					| IrOpcode.BitAnd | IrOpcode.BitXor | IrOpcode.BitOr | IrOpcode.ShiftLeft | IrOpcode.ShiftRight
+					| IrOpcode.UnsignedShiftRight | IrOpcode.Less | IrOpcode.LessEqual | IrOpcode.Equal
+					| IrOpcode.UnsignedLess | IrOpcode.UnsignedLessEqual:
+					// A string's `+` and `==` are the runtime's.
+					for (i in 0...body.operandCount(row))
+						if (!isScalar(body.valueType(body.operand(row, i))))
+							return true;
+				case IrOpcode.Call:
+					if (!walk.reachable.exists(body.symbol(row).symbolId()))
+						return true;
+				default:
+					return true;
+			}
+		return false;
+	}
+
+	static function isScalar(type:IrType):Bool
+		return switch type {
+			case I32 | I64 | Bool | F32 | F64 | I8 | U8 | I16 | U16 | U32 | U64: true;
+			default: false;
+		};
 
 	/**
 	 * Removes the functions that are not in `reachable` from `program`, and their methods from its classes' tables (a class with no
@@ -490,6 +570,10 @@ class IrReachabilityWalk {
 			throw new InternalError("a reachability walk looked at its program after it ended");
 		return known;
 	}
+
+	/** Whether the program walked has a function `symbol`, reached or not. */
+	public function has(symbol:IrSymbol):Bool
+		return find(symbol) != null;
 
 	function find(symbol:IrSymbol):Null<IrFunction> {
 		var named = functions, given = session;

@@ -1,6 +1,7 @@
 package compiler.ir.pipeline;
 
 import compiler.core.InternalError;
+import compiler.core.StdlibNames;
 import compiler.core.Symbol.SymbolTable;
 import compiler.ir.Ir.IrCNative;
 import compiler.ir.Ir.IrEnum;
@@ -222,6 +223,12 @@ class IrProgramAssembler {
 		if (exportedFunctions != null)
 			for (name in exportedFunctions)
 				pruneRoots.push(name);
+		// The runtime-failure hook (ADR 0033). HashLink's entry installs it (`IrRuntimeSurface.synthesizeEntry`), so every failed
+		// check throws through it. A Wasm check calls `raise` itself: the prune keeps it, as lowering may yet write a check, and
+		// the backend's own walk keeps it only for a program with a check that can fail (`IrReachability.mayFailCheck`).
+		pruneRoots.push(StdlibNames.RUNTIME_ERROR_RAISE);
+		if (!wasm)
+			pruneRoots.push(StdlibNames.RUNTIME_ERROR_INSTALL);
 		context.pruneRoots = pruneRoots;
 		// The passes and their order are `IrPipeline.assembly`; its `runtime-surface` stage is `finish`.
 		var input = new IrAssembly(generator, allFunctions, natives, objects, interfaces, enums, staticFields, cNatives,

@@ -903,8 +903,8 @@ class WasmGcTypePlan {
 		}
 		var needsValueArrays = false;
 		for (native in program.natives) if (native.symbol == "__value_array_alloc") needsValueArrays = true;
-		if (needsValueArrays) {
-			if (wrapperTypeIndex < 0) throw new InternalError("Inline value arrays require an array wrapper type");
+		// A program with no array has no value array either, though its natives may still declare the allocation.
+		if (needsValueArrays && wrapperTypeIndex >= 0) {
 			valueArrayWrapperTypeIndex = reserveType();
 			valueArrayI32LaneTypeIndex = reserveType();
 			valueArrayI64LaneTypeIndex = reserveType();
