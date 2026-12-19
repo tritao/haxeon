@@ -128,8 +128,10 @@ class NullSafetyMain {
 		var privateType = "class Main { static function main():Void Other.f(); }\n"
 			+ "private class Other { public static function f():Void { var s:String = null; } }";
 		expectFindings("a private type checked by default", privateType, ['2:57 $assigned']);
-		expectFindings("its module's Off rule reaches a private type", privateType, [], [new NullSafetyRule("Main", Off)]);
-		var packagedPrivate = ["pack/Util.hx" => "package pack;\nclass Util { public static function call():Void Hidden.f(); }\n"
+		expectFindings("its module's Off rule reaches a private type", privateType, [],
+			[new NullSafetyRule("Main", Off)]);
+		var packagedPrivate =
+			["pack/Util.hx" => "package pack;\nclass Util { public static function call():Void Hidden.f(); }\n"
 			+ "private class Hidden { public static function f():Void { var s:String = null; } }"],
 			callsUtil = "class Main { static function main():Void pack.Util.call(); }";
 		expectFindings("its packaged module's Off rule reaches a private type", callsUtil, [],
@@ -160,7 +162,8 @@ class NullSafetyMain {
 			throw 'a warn rule should build with one W1003 warning, got ${describe(warned.diagnostics)}';
 		// A constructor's initialization findings are its own: the array typed functions without warnings share stays empty, so
 		// each compile, in the same process, reports them once.
-		var early = "class Main {\n\tfinal name:String;\n\tfunction new() {\n\t\tvar early = name;\n\t\tthis.name = \"p\" + early;\n\t}\n"
+		var early =
+			"class Main {\n\tfinal name:String;\n\tfunction new() {\n\t\tvar early = name;\n\t\tthis.name = \"p\" + early;\n\t}\n"
 			+ "\tstatic function helper():Int return 1;\n\tstatic function main():Void {\n\t\tnew Main();\n\t\thelper();\n\t}\n}\n";
 		for (round in 0...2) {
 			var once = compile(early, [new NullSafetyRule("Main", Warn)]),
