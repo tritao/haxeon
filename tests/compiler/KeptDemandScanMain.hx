@@ -125,12 +125,33 @@ class KeptDemandScanMain {
 		step(compiler, files, true, "the base's constructor changes back", 0, 1);
 	}
 
+	/**
+	 * The constructor made for a class without one stands at the class's header, so it moves with the class and is typed again
+	 * over the declarations the session kept. Its parameters are all at that one place, told apart only by the identities they
+	 * were made with: typed again without them, each would name the last.
+	 */
+	static function inheritedConstructorMoves(check:Bool):Void {
+		var subSource = "class Sub extends Base {}";
+		var files = [
+			"Base.hx" => "class Base { public var v:Int; public var label:String; "
+				+ "public function new(v:Int, label:String) { this.v = v; this.label = label; } }",
+			"Sub.hx" => subSource,
+			"Main.hx" => "class Main { static function main():Int return new Sub(1, \"one\").v; }"
+		];
+		var compiler = newCompiler(files, check);
+		compiler.compile("Main");
+		files.set("Sub.hx", "\n" + subSource);
+		step(compiler, files, check, "a class with its base's constructor moves a line", 1, 0);
+	}
+
 	static function main():Void {
 		run(false);
 		run(true);
 		packedBodies(false);
 		packedBodies(true);
 		inheritedConstructor();
+		inheritedConstructorMoves(false);
+		inheritedConstructorMoves(true);
 		Sys.println("PASS: the demand walk reads a body it typed again only when the body changed, from the packed body the session holds");
 	}
 }

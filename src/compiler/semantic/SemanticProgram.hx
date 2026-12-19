@@ -519,7 +519,9 @@ class SemanticProgram {
 					defaultValue:current.defaultValue,
 					span:current.span,
 					metadata:argument.metadata,
-					escapesByDefault:argument.escapesByDefault
+					escapesByDefault:argument.escapesByDefault,
+					// The body refers to a parameter the compiler made by its identity, which is the current function's.
+					local:current.local
 			};
 		}];
 		return AstFunctions.copy(signature, signature.name, signature.isStatic, body.metadata, signature.typeParameters,
