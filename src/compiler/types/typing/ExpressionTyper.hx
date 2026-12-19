@@ -1998,6 +1998,10 @@ class ExpressionTyper {
 		if (recorder != null)
 			recorder.read(compiler.semantic.DeclarationFacts.FactAspect.Initializer, owner + "." + fieldName);
 		var value = descriptorDefaultConstant(type, initializer);
+		// A computed default runs in the struct's memberwise initializer, so the descriptor holds none; a literal it cannot hold is
+		// an error.
+		if (value == null && !isLiteralDefault(initializer))
+			return null;
 		if (value == null) {
 			var reason = switch initializer {
 				case NullLiteral(_) if (!isNullableDefaultType(type))
@@ -2082,6 +2086,12 @@ class ExpressionTyper {
 			case IntegerLiteral(value, _) | HexBitsLiteral(value, _): value;
 			case Negate(IntegerLiteral(value, _) | HexBitsLiteral(value, _), _): -value;
 			case _: null;
+		};
+
+	static function isLiteralDefault(initializer:AstExpression):Bool
+		return switch initializer {
+			case NullLiteral(_) | BoolLiteral(_, _) | StringLiteral(_, _): true;
+			case _: floatDefaultLiteral(initializer) != null;
 		};
 
 	static function isNullableDefaultType(type:CompilerType):Bool
