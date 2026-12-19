@@ -1,6 +1,7 @@
 import compiler.CompileOptions;
 import compiler.Compiler;
 import compiler.Frontend;
+import compiler.NullSafetyRule;
 import compiler.abi.PatchPlanner.PatchDecision;
 import compiler.backend.BackendTargets;
 import compiler.backend.hl.HlCode;
@@ -258,8 +259,11 @@ class TestMain {
 		if (new IrInterpreter(enumDependencyCompiler.compile("app.Main").ir).run("app.Main.main") != 42)
 			throw "the prelude's Equatable did not load for a packaged declaration";
 		Sys.println("PASS: package-scoped roots assign their package to package-less source modules");
-		expectCompileError('typedef OptionalHull = { @:optional hull:Array<Float>; } function hullLength(parts:Array<OptionalHull>, alias:Array<OptionalHull>):Int { if (parts[0].hull == null) return 0; alias[0] = {}; return parts[0].hull.length; } function main():Int return 0;',
-			'Field "length" requires an object');
+		expectCompileError(
+			'typedef OptionalHull = { @:optional hull:Array<Float>; } function hullLength(parts:Array<OptionalHull>, alias:Array<OptionalHull>):Int { if (parts[0].hull == null) return 0; alias[0] = {}; return parts[0].hull.length; } function main():Int return 0;',
+			// Strict by default: the refinement the store expired leaves a nullable read, which null safety rejects.
+			'Null safety: Cannot access "length" of a nullable value.'
+		);
 		Sys.println("PASS: array-element field refinements work and expire after indexed stores");
 		var switchExpressionBlockProgram =
 			Frontend.compile('function main():Int return switch (1) { case 1: { var prefix = 1; { var value = 1; prefix + value + 40; }; } default: 0; };');
@@ -379,11 +383,12 @@ class TestMain {
 		Frontend.compile('class MapPlan { public var wrapperTypeIndex:Int; public function new(index:Int) this.wrapperTypeIndex = index; } function main():Int { var values:Map<String, MapPlan> = []; var result = [for (key in values.keys()) values.get(key).wrapperTypeIndex]; return result.length; }');
 		Frontend.compile('class MapPlan { public var wrapperTypeIndex:Int; public function new(index:Int) this.wrapperTypeIndex = index; } class MapOwner { public var values:Map<String, MapPlan>; public function new(values:Map<String, MapPlan>) this.values = values; public function collect():Array<Int> return [for (key in values.keys()) values.get(key).wrapperTypeIndex]; } function main():Int return new MapOwner([]).collect().length;');
 		Frontend.compile('function consume(values:Iterator<Int>):Int { var total = 0; while (values.hasNext()) total += values.next(); return total; } function main():Int return consume([20, 22].iterator());');
-		// A missing map value read as Int is 0, as in Haxe: Null<Int> converts to Int with null as the default.
+		// A missing map value read as Int is 0, as in Haxe: outside null safety (strict rejects the
+		// read) Null<Int> converts to Int with null as the default.
 		for (source in [
-			'function main():Int { var values:Map<String, Int> = []; return values.get("answer"); }',
-			'function main():Int { var values:Map<String, Int> = ["answer" => 42]; if (values.exists("answer")) { values.remove("answer"); return values.get("answer"); } return 1; }',
-			'function main():Int { var values:Map<String, Int> = ["answer" => 42]; for (key in values.keys()) { values.remove(key); return values.get(key); } return 1; }'
+			'@:nullSafety(Off) function main():Int { var values:Map<String, Int> = []; return values.get("answer"); }',
+			'@:nullSafety(Off) function main():Int { var values:Map<String, Int> = ["answer" => 42]; if (values.exists("answer")) { values.remove("answer"); return values.get("answer"); } return 1; }',
+			'@:nullSafety(Off) function main():Int { var values:Map<String, Int> = ["answer" => 42]; for (key in values.keys()) { values.remove(key); return values.get(key); } return 1; }'
 		])
 			if (new IrInterpreter(Frontend.compile(source)).run("Main.main") != 0)
 				throw "a missing Map<String, Int> value did not read as 0";
@@ -395,17 +400,17 @@ class TestMain {
 		Frontend.compile('class Value { public final number:Int = 42; public function new() { } } @:noReturn function fail():Void throw "missing"; function main():Int { var value:Null<Value> = new Value(); if (value == null) fail(); return value.number; }');
 		Frontend.compile('class Value { public final number:Int = 42; public function new() { } } function main():Int { var value:Null<Value> = new Value(); if (value != null && value.number == 42) return value.number; return 0; }');
 		Frontend.compile('class Value { public final number:Int = 42; public function new() { } } class Holder { public var value:Null<Value> = null; public function new(value:Null<Value>) { this.value = value; } } function main():Int { var holder = new Holder(new Value()); if (holder.value != null) return holder.value.number; return 0; }');
-		expectCompileError('class Value { public final number:Int = 42; public function new() { } } class Holder { public var value:Null<Value> = null; public function new(value:Null<Value>) { this.value = value; } } function main():Int { var holder = new Holder(new Value()); if (holder.value != null) { holder.value = null; return holder.value.number; } return 0; }',
+		expectUncheckedError('class Value { public final number:Int = 42; public function new() { } } class Holder { public var value:Null<Value> = null; public function new(value:Null<Value>) { this.value = value; } } function main():Int { var holder = new Holder(new Value()); if (holder.value != null) { holder.value = null; return holder.value.number; } return 0; }',
 			'Field "number" requires an object: the null check on "holder.value" no longer holds after an assignment or call that may have changed it. Copy the checked value into a local ("var copy = value; if (copy != null) ...") and use the copy.');
 		// With no check to lose, the read is rejected because the value may be null, not because a check stopped holding.
-		expectCompileError('class Value { public final number:Int = 42; public function new() { } } class Holder { public var value:Null<Value> = null; public function new(value:Null<Value>) { this.value = value; } } function main():Int { var holder = new Holder(new Value()); return holder.value.number; }',
+		expectUncheckedError('class Value { public final number:Int = 42; public function new() { } } class Holder { public var value:Null<Value> = null; public function new(value:Null<Value>) { this.value = value; } } function main():Int { var holder = new Holder(new Value()); return holder.value.number; }',
 			'Field "number" requires an object: "holder.value" may be null. Check it first ("if (value != null) ...").');
 		// A generic struct may bound its type parameters (tests/programs/generic-struct-bounds.hx runs them).
 		Frontend.compile('struct Key<T:Equatable> { public final value:T; public function new(value:T) this.value = value; } function main():Int return 42;');
 		// A write through a value that may be null needs the same check as a read, for a class and for a struct held inline.
-		expectCompileError('class Value { public var number:Int = 0; public function new() { } } class Holder { public var value:Null<Value> = null; public function new() { } } function main():Int { var holder = new Holder(); holder.value.number = 1; return 42; }',
+		expectUncheckedError('class Value { public var number:Int = 0; public function new() { } } class Holder { public var value:Null<Value> = null; public function new() { } } function main():Int { var holder = new Holder(); holder.value.number = 1; return 42; }',
 			'Field "number" requires an object: "holder.value" may be null. Check it first ("if (value != null) ...").');
-		expectCompileError('struct Value { public var number:Int; public function new() number = 0; } class Holder { public final value:Null<Value>; public function new(?value:Value) { this.value = value; this.value.number = 1; } } function main():Int { new Holder(); return 42; }',
+		expectUncheckedError('struct Value { public var number:Int; public function new() number = 0; } class Holder { public final value:Null<Value>; public function new(?value:Value) { this.value = value; this.value.number = 1; } } function main():Int { new Holder(); return 42; }',
 			'Field "number" requires an object: the null check on "this.value" no longer holds after an assignment or call that may have changed it. Copy the checked value into a local ("var copy = value; if (copy != null) ...") and use the copy.');
 		Frontend.compile('struct Value { public var number:Int; public function new() number = 0; } class Holder { public var value:Null<Value> = null; public function new() { } } function main():Int { var holder = new Holder(); if (holder.value != null) holder.value.number = 1; return 42; }');
 		Frontend.compile('function make():String return "value"; function main():Int { var value = null; if (true) value = make(); return value == null ? 0 : 42; }');
@@ -563,17 +568,19 @@ class TestMain {
 		Frontend.compile('typedef Holder = { value:Null<String> }; function read(holder:Holder):Int return holder.value != null && holder.value.length > 0 ? 1 : 0; function main():Int return 0;');
 		Frontend.compile('typedef Location = { path:String, start:Null<Int> }; function contains(location:Location, path:String, minimum:Int):Bool return location.path == path && location.start != null && location.start >= minimum; function main():Int return 0;');
 		Frontend.compile('function nullablePrimitive(value:Int):Null<Int> return value; function main():Int return nullablePrimitive(42) == null ? 0 : 42;');
+		// The capture tests check a captured nullable's storage; strict null safety trusts no narrowing of a captured local
+		// in a lambda that may run later (TypingContext.nullSafetyClosure), so they are compiled outside it.
 		var nullablePrimitiveCaptureProgram =
-			Frontend.compile('function capture(value:Null<Int>):Int { var callback = function() { return value == null ? 0 : value; }; return callback(); } function main():Int return capture(42);');
+			Frontend.compile('@:nullSafety(Off) function capture(value:Null<Int>):Int { var callback = function() { return value == null ? 0 : value; }; return callback(); } function main():Int return capture(42);');
 		if (new IrInterpreter(nullablePrimitiveCaptureProgram).run("Main.main") != 42)
 			throw "A flow-narrowed nullable primitive capture used the wrong closure storage type";
 		var nullableMutableCaptureProgram =
 			Frontend.compile('function main():Int { var value:Null<Int> = null; var set = function() { value = 42; }; set(); if (value == null) return 0; return value; }');
 		if (new IrInterpreter(nullableMutableCaptureProgram).run("Main.main") != 42)
 			throw "A flow-narrowed nullable mutable capture used the wrong cell storage type";
-		Frontend.compile('function invoke(?done:Void->Void):Void { var outer = function() { var inner = function() { if (done != null) done(); }; inner(); }; outer(); } function main():Int { invoke(); return 0; }');
+		Frontend.compile('@:nullSafety(Off) function invoke(?done:Void->Void):Void { var outer = function() { var inner = function() { if (done != null) done(); }; inner(); }; outer(); } function main():Int { invoke(); return 0; }');
 		Frontend.compile('function main():Int { var value = 0; var update = function() { value = 42; }; update(); return value; }');
-		expectCompileError('function invoke(?done:Void->Void):Void { var outer = function() { done(); }; outer(); } function main():Int { invoke(); return 0; }',
+		expectUncheckedError('function invoke(?done:Void->Void):Void { var outer = function() { done(); }; outer(); } function main():Int { invoke(); return 0; }',
 			'Cannot call non-function "done"');
 		Frontend.compile('function main():Int { var values:Map<String, Array<Int>> = []; var found = values.get("key"); return found == null ? 0 : found.length; }');
 		Frontend.compile('function main():Int { var dynamicValue:Dynamic = "value"; var text:String = dynamicValue; dynamicValue = 42; var integer:Int = dynamicValue; return text.length + integer; }');
@@ -768,9 +775,9 @@ class TestMain {
 		Frontend.compile('function main():Int { var value; var nothing = null; return nothing == null ? 0 : 1; }');
 		expectCompileError('function main():Int { var value; value = 1; value = "text"; return 0; }',
 			'Type mismatch for local "value": expected Int, got String');
-		expectCompileError('class S { public static var cur:Null<P>; } class P { public var v = 1; public function new() {} } function f():Int { if (S.cur != null) { S.cur = null; return S.cur.v; } return 0; } function main():Int return f();',
+		expectUncheckedError('class S { public static var cur:Null<P>; } class P { public var v = 1; public function new() {} } function f():Int { if (S.cur != null) { S.cur = null; return S.cur.v; } return 0; } function main():Int return f();',
 			'Field "v" requires an object');
-		expectCompileError('class S { public static var cur:Null<P>; public static function clear():Void { cur = null; } } class P { public var v = 1; public function new() {} } function f():Int { if (S.cur != null) { S.clear(); return S.cur.v; } return 0; } function main():Int return f();',
+		expectUncheckedError('class S { public static var cur:Null<P>; public static function clear():Void { cur = null; } } class P { public var v = 1; public function new() {} } function f():Int { if (S.cur != null) { S.clear(); return S.cur.v; } return 0; } function main():Int return f();',
 			'Field "v" requires an object');
 		expectCompileError('function main():Int { var x:Int; var read = () -> x; x = 1; return read(); }',
 			'Local "x" may be used before assignment');
@@ -930,7 +937,7 @@ class TestMain {
 		expectCompileError('function main():Int { throw; }', 'Expected expression');
 		expectCompileError('function noop():Void { return; } function main():Int { throw noop(); }',
 			'Cannot throw a Void value');
-		Frontend.compile('function main():Int { try { throw null; } catch (error:Dynamic) { return error == null ? 42 : 0; } }');
+		Frontend.compile('@:nullSafety(Off) function main():Int { try { throw null; } catch (error:Dynamic) { return error == null ? 42 : 0; } }');
 		expectCompileError('function main():Int { try { return 42; } catch (error:Array<Int>) { return 0; } }',
 			'Unsupported catch binding type');
 		expectCompileError('function main():Int { try { return 42; } catch (error:Dynamic) { return 0; } catch (text:String) { return 1; } }',
@@ -1274,14 +1281,14 @@ class TestMain {
 			throw "Compiler identity state did not preserve nominal type IDs";
 		var abiCompiler = new Compiler("stdlib");
 		abiCompiler.livePatching = true;
-		abiCompiler.update("Main.hx", "class Box { public var value:Int; } function main():Int { return 42; }");
+		abiCompiler.update("Main.hx", "class Box { public var value:Int = 0; } function main():Int { return 42; }");
 		abiCompiler.compile("Main");
 		var abiState = abiCompiler.exportIdentityState();
 		if (abiState.compare(abiCompiler.exportIdentityState()) != 0)
 			throw "Published ABI persistence was not deterministic";
 		var resumedAbiCompiler = new Compiler("stdlib", abiState);
 		resumedAbiCompiler.update("Main.hx",
-			"class Box { public var value:String; } function main():Int { return 42; }");
+			"class Box { public var value:String = \"\"; } function main():Int { return 42; }");
 		if (!resumedAbiCompiler.compile("Main").requiresReload)
 			throw "Compiler restart lost the published ABI compatibility baseline";
 		var trailingAbiState = HaxeBytes.alloc(abiState.length + 1);
@@ -1348,7 +1355,7 @@ class TestMain {
 				path: "Helper.hx",
 				source: "class Helper { public static var count = 0; public static function check(v:Float):Bool { count++; return v > 0; } }"
 			},
-			"requires an object", "a pure helper's body gaining a field write");
+			"Cannot access \"value\" of a nullable value", "a pure helper's body gaining a field write");
 		expectDependentAnswerInvalidated([
 			{
 				path: "Base.hx",
@@ -1362,7 +1369,7 @@ class TestMain {
 		], {
 			path: "Sub.hx",
 			source: "class Sub extends Base { var c = 0; override public function m(v:Float):Bool { c++; return true; } }"
-		}, "requires an object",
+		}, "Cannot access \"value\" of a nullable value",
 			"a subclass overriding a previously-pure base method with an impure one");
 		expectDependentAnswerInvalidated([{
 			path: "Guard.hx",
@@ -1375,7 +1382,7 @@ class TestMain {
 			{
 				path: "Guard.hx",
 				source: "class Guard { public static function fail():Void {} }"
-			}, "requires an object",
+			}, "Cannot access \"value\" of a nullable value",
 			"a static helper no longer declared @:noReturn");
 		Sys.println("PASS: incremental recompiles retype callers whose purity or no-return dependency changed");
 		// A call never returns only when its target is declared @:noReturn, whatever its body: whether a caller type-checks
@@ -1384,7 +1391,7 @@ class TestMain {
 			"",
 			"class Sub extends Base { override public function fail():Void throw \"sub\"; }"
 		])
-			expectCompileError('class Bound { public final value:Float; public function new(value:Float) this.value = value; } class Base { public function new() {} public function fail():Void throw "no"; public function get(v:Null<Bound>):Float { if (v == null) this.fail(); return v.value + 1; } } $subclass function main():Int return Std.int(new Base().get(new Bound(41.0)));',
+			expectUncheckedError('class Bound { public final value:Float; public function new(value:Float) this.value = value; } class Base { public function new() {} public function fail():Void throw "no"; public function get(v:Null<Bound>):Float { if (v == null) this.fail(); return v.value + 1; } } $subclass function main():Int return Std.int(new Base().get(new Bound(41.0)));',
 				'Field "value" requires an object');
 		Frontend.compile('class Bound { public final value:Float; public function new(value:Float) this.value = value; } class Base { public function new() {} @:noReturn public function fail():Void throw "no"; public function get(v:Null<Bound>):Float { if (v == null) this.fail(); return v.value + 1; } } class Sub extends Base { @:noReturn override public function fail():Void throw "sub"; } function main():Int return Std.int(new Sub().get(new Bound(41.0)));');
 		expectCompileError('class Base { public function new() {} @:noReturn public function fail():Void throw "no"; } class Sub extends Base { override public function fail():Void {} } function main():Int { new Sub().fail(); return 0; }',
@@ -1404,7 +1411,7 @@ class TestMain {
 		// A base method is pure only once every concrete override is also pure - never merely
 		// because none happens to exist yet. A single impure override is enough to reject it, in
 		// one fresh compile, with no incremental edit involved.
-		expectCompileError("class Bound { public final value:Float; public function new(value:Float) this.value = value; } typedef Limits = {var lower:Null<Bound>;} class Base { public function new() {} public function m():Bool return true; public function ok(l:Limits):Bool return l.lower != null && this.m() && l.lower.value < 10; } class Sub extends Base { var c = 0; override public function m():Bool { c++; return true; } } function main():Int { var l:Limits = {lower: new Bound(1.0)}; return new Sub().ok(l) ? 42 : 0; }",
+		expectUncheckedError("class Bound { public final value:Float; public function new(value:Float) this.value = value; } typedef Limits = {var lower:Null<Bound>;} class Base { public function new() {} public function m():Bool return true; public function ok(l:Limits):Bool return l.lower != null && this.m() && l.lower.value < 10; } class Sub extends Base { var c = 0; override public function m():Bool { c++; return true; } } function main():Int { var l:Limits = {lower: new Bound(1.0)}; return new Sub().ok(l) ? 42 : 0; }",
 			'Field "value" requires an object: the null check on "l.lower" no longer holds after an assignment or call that may have changed it. Copy the checked value into a local ("var copy = value; if (copy != null) ...") and use the copy.');
 		Sys.println("PASS: a base method's purity requires every concrete override to also be pure");
 		var metadataProgram = new Parser(new Lexer(new SourceFile("Native.hx",
@@ -1420,34 +1427,32 @@ class TestMain {
 			throw "Class metadata and top-level visibility were not preserved";
 		var wireCollisionCompiler = new Compiler("stdlib");
 		wireCollisionCompiler.update("foo/Bar.hx",
-			"package foo; @:wire class Bar { public function new() {} @:id(1) public var value:Int; }");
+			"package foo; @:wire class Bar { public function new() {} @:id(1) public var value:Int = 0; }");
 		wireCollisionCompiler.update("foo_Bar.hx",
-			"@:wire class foo_Bar { public function new() {} @:id(1) public var value:Int; }");
+			"@:wire class foo_Bar { public function new() {} @:id(1) public var value:Int = 0; }");
 		wireCollisionCompiler.update("Main.hx",
 			"import foo.Bar; function main():Int { var left:Bar = new Bar(); var right:foo_Bar = new foo_Bar(); return std.wire.MessagePack.encode(left).length + std.wire.MessagePack.encode(right).length; }");
 		wireCollisionCompiler.compile("Main");
-		expectCompileError('@:wire class MissingId { public function new() {} @:id(1) public var numbered:Int; public var id:Int; } function main():Int { return std.wire.MessagePack.encode(new MissingId()).length; }',
-			'Wire member "MissingId.id" needs @:id(n): cannot mix named and numbered members', true);
+		expectUncheckedError('@:wire class MissingId { public function new() {} @:id(1) public var numbered:Int; public var id:Int; } function main():Int { return std.wire.MessagePack.encode(new MissingId()).length; }',
+			'Wire member "MissingId.id" needs @:id(n): cannot mix named and numbered members');
 		expectCompileError('typedef Mixed = { @:id(1) var first:Int; var second:Int; } function main():Int { var value:Mixed = {first: 1, second: 2}; return std.wire.MessagePack.encode(value).length; }',
 			'Wire member "Mixed.second" needs @:id(n): cannot mix named and numbered members', true);
 		expectCompileError('typedef Bad = { var content:Dynamic; } function main():Int { var value:Bad = {content: null}; return std.wire.MessagePack.encode(value).length; }',
 			'Wire record field "Bad.content" has unsupported type "TDynamic"', true);
 		expectCompileError('@:wire typedef First = { @:id(1) var value:Int; } @:wire typedef Second = { @:id(2) var value:Int; } function main():Int { var value:First = {value: 1}; return std.wire.MessagePack.encode(value).length; }',
 			'Wire typedefs "First" and "Second" have the same structural type', true);
-		expectCompileError('@:wire class DuplicateId { public function new() {} @:id(1) public var left:Int; @:id(1) public var right:Int; } function main():Int { return std.wire.MessagePack.encode(new DuplicateId()).length; }',
-			'MessagePack record fields "DuplicateId.left" and "DuplicateId.right" use duplicate @:id(1)', true);
+		expectUncheckedError('@:wire class DuplicateId { public function new() {} @:id(1) public var left:Int; @:id(1) public var right:Int; } function main():Int { return std.wire.MessagePack.encode(new DuplicateId()).length; }',
+			'MessagePack record fields "DuplicateId.left" and "DuplicateId.right" use duplicate @:id(1)');
 		expectCompileError('@:wire class UnsupportedWireDefault { public function new() {} @:id(1) public var value:Int = 1 + 2; } function main():Int { return std.wire.MessagePack.encode(new UnsupportedWireDefault()).length; }',
 			'MessagePack record field "UnsupportedWireDefault.value" has an unsupported wire default; use a literal, null, enum constructor, or simple array/map literal',
 			true);
 		expectCompileError('@:wire class RecursiveWire { public function new() {} @:id(1) public var child:Null<RecursiveWire>; } function main():Int { return std.wire.MessagePack.encode(new RecursiveWire()).length; }',
 			'MessagePack record schema cannot be recursive (class_RecursiveWire -> nullable_19:class_RecursiveWire -> class_RecursiveWire)',
 			true);
-		expectCompileError('@:wire class RecursiveArrayWire { public function new() {} @:id(1) public var children:Array<RecursiveArrayWire>; } function main():Int { return std.wire.MessagePack.encode(new RecursiveArrayWire()).length; }',
-			'MessagePack record schema cannot be recursive (class_RecursiveArrayWire -> array_24:class_RecursiveArrayWire -> class_RecursiveArrayWire)',
-			true);
-		expectCompileError('@:wire class RecursiveMapWire { public function new() {} @:id(1) public var children:Map<String, RecursiveMapWire>; } function main():Int { return std.wire.MessagePack.encode(new RecursiveMapWire()).length; }',
-			'MessagePack record schema cannot be recursive (class_RecursiveMapWire -> map_string_22:class_RecursiveMapWire -> class_RecursiveMapWire)',
-			true);
+		expectUncheckedError('@:wire class RecursiveArrayWire { public function new() {} @:id(1) public var children:Array<RecursiveArrayWire>; } function main():Int { return std.wire.MessagePack.encode(new RecursiveArrayWire()).length; }',
+			'MessagePack record schema cannot be recursive (class_RecursiveArrayWire -> array_24:class_RecursiveArrayWire -> class_RecursiveArrayWire)');
+		expectUncheckedError('@:wire class RecursiveMapWire { public function new() {} @:id(1) public var children:Map<String, RecursiveMapWire>; } function main():Int { return std.wire.MessagePack.encode(new RecursiveMapWire()).length; }',
+			'MessagePack record schema cannot be recursive (class_RecursiveMapWire -> map_string_22:class_RecursiveMapWire -> class_RecursiveMapWire)');
 		expectCompileError('function main():Int { var values:Map<Bool, Int> = []; return std.wire.MessagePack.encode(values).length; }',
 			'MessagePack does not support type "TMap(TBool,TInt)" in the current wire profile', true);
 		expectCompileError('@:wire enum MissingEnumId { @:id(1) First; Value; } function main():Int { return std.wire.MessagePack.encode(Value).length; }',
@@ -1534,7 +1539,7 @@ class TestMain {
 		expectCompileError('class Thing { public function new() {} } function main():Int return std.Comparison.compare(new Thing(), new Thing());',
 			'Type "Thing" does not conform to Comparable');
 		expectCompileError('function main():Int return std.Comparison.compare({x: 1}, {x: 2});',
-			'Type "{x:Int}" does not conform to Comparable');
+			'Type "{x:Int}" does not conform to Comparable (a structure compares by identity; use a struct that implements Comparable)');
 		expectCompileError('class Ranked implements Comparable { public var value:Int; public function new() value = 1; } function main():Int return 42;',
 			'Class "Ranked" cannot conform to Comparable; use a struct for value equality');
 		expectCompileError('struct Bag implements Comparable { public var items:Array<Int>; public function new() items = []; } function main():Int return 42;',
@@ -2138,13 +2143,13 @@ class TestMain {
 		if (new IrInterpreter(finalFieldFlow).run("Main.main") != 42)
 			throw "Final-field facts must survive continuing branch joins and later calls";
 		Sys.println("PASS: final-field facts preserve stability across guards, if, switch and loop joins");
-		expectCompileError('class Part { public var value:Int = 7; public function new() {} } class Machine { public var part:Null<Part>; var count:Int = 0; public function new() part = new Part(); function change():Void part = null; public function check(flag:Bool):Int { if (part == null) return 0; if (flag) count++ else count += 2; change(); return part.value; } } function main():Int return new Machine().check(true);',
+		expectUncheckedError('class Part { public var value:Int = 7; public function new() {} } class Machine { public var part:Null<Part>; var count:Int = 0; public function new() part = new Part(); function change():Void part = null; public function check(flag:Bool):Int { if (part == null) return 0; if (flag) count++ else count += 2; change(); return part.value; } } function main():Int return new Machine().check(true);',
 			'Field "value" requires an object: the null check on "this.part" no longer holds after an assignment or call that may have changed it. Copy the checked value into a local ("var copy = value; if (copy != null) ...") and use the copy.');
 		Sys.println("PASS: branch joins do not promote mutable-field facts to call-stable facts");
-		expectCompileError('class Service { public static var calls = 0; public static function touch(value:Float):Bool { calls++; return value > 0; } } class Bound { public final value:Float; public function new(value:Float) this.value = value; } typedef Limits = {var lower:Null<Bound>;}; function valid(limits:Limits):Bool return limits.lower != null && (Service.touch(limits.lower.value) || limits.lower.value < 0); function main():Int return valid({lower: new Bound(1.0)}) ? 1 : 0;',
+		expectUncheckedError('class Service { public static var calls = 0; public static function touch(value:Float):Bool { calls++; return value > 0; } } class Bound { public final value:Float; public function new(value:Float) this.value = value; } typedef Limits = {var lower:Null<Bound>;}; function valid(limits:Limits):Bool return limits.lower != null && (Service.touch(limits.lower.value) || limits.lower.value < 0); function main():Int return valid({lower: new Bound(1.0)}) ? 1 : 0;',
 			'Field "value" requires an object: the null check on "limits.lower" no longer holds after an assignment or call that may have changed it. Copy the checked value into a local ("var copy = value; if (copy != null) ...") and use the copy.');
 		Sys.println("PASS: impure calls invalidate nullable field refinements");
-		expectCompileError('class Service { public static var calls = 0; public static function touch(value:Float):Bool { calls++; return value > 0; } } class Bound { public final value:Float; public function new(value:Float) this.value = value; } typedef Limits = {var lower:Null<Bound>;}; function valid(limits:Limits):Bool return limits.lower != null && Service.touch(limits.lower.value) && limits.lower.value < 0; function main():Int return valid({lower: new Bound(1.0)}) ? 1 : 0;',
+		expectUncheckedError('class Service { public static var calls = 0; public static function touch(value:Float):Bool { calls++; return value > 0; } } class Bound { public final value:Float; public function new(value:Float) this.value = value; } typedef Limits = {var lower:Null<Bound>;}; function valid(limits:Limits):Bool return limits.lower != null && Service.touch(limits.lower.value) && limits.lower.value < 0; function main():Int return valid({lower: new Bound(1.0)}) ? 1 : 0;',
 			'Field "value" requires an object: the null check on "limits.lower" no longer holds after an assignment or call that may have changed it. Copy the checked value into a local ("var copy = value; if (copy != null) ...") and use the copy.');
 		Sys.println("PASS: an impure right operand invalidates facts from the left side of a condition");
 		var branchingSuperCompiler = new Compiler("stdlib");
@@ -2395,10 +2400,10 @@ class TestMain {
 			throw "Alias-equivalent function spelling changed the semantic ABI";
 		var semanticFieldCompiler = new Compiler("stdlib");
 		semanticFieldCompiler.update("Main.hx",
-			"typedef Score = Int; class Item { public var score:Score; } function main():Int { return 42; }");
+			"typedef Score = Int; class Item { public var score:Score = 0; } function main():Int { return 42; }");
 		semanticFieldCompiler.compile("Main");
 		semanticFieldCompiler.update("Main.hx",
-			"typedef Score = Int; class Item { public var score:Int; } function main():Int { return 42; }");
+			"typedef Score = Int; class Item { public var score:Int = 0; } function main():Int { return 42; }");
 		if (semanticFieldCompiler.compile("Main").requiresReload)
 			throw "Alias-equivalent field spelling changed the semantic layout";
 		Frontend.compile("function main():Int { var value = 40; var read = () -> { var value = 2; return value; }; return read() + value; }");
@@ -2411,7 +2416,7 @@ class TestMain {
 		Frontend.compile('function fallback():Bool return false; function read(values:Array<String>):String { var value:Null<String> = null, other:Null<String> = null; for (candidate in values) if (candidate == "ready") { value = candidate; break; } if (value == null) { try value = "fallback" catch (error:Dynamic) { fallback(); return "failed"; } } return value; } function main():Int return read([]).length;');
 		Frontend.compile('function load():String return "fallback"; function fallback():Bool return false; function read(values:Array<String>):String { var value:Null<String> = null, other:Null<String> = null; for (candidate in values) if (candidate == "ready") { value = candidate; break; } if (value == null) { try value = load() catch (error:Dynamic) { fallback(); return "failed"; } } return value; } function main():Int return read([]).length;');
 		Frontend.compile('interface Reader { function read(path:String):String; } class Owner { public final reader:Reader; public function new(reader:Reader) this.reader = reader; public function run(paths:Array<String>):Int { var value:Null<String> = null, other:Null<String> = null; for (path in paths) if (path == "ready") { value = path; break; } if (value == null) { try value = reader.read("file") catch (error:Dynamic) { consume(error); return 0; } } return value.length; } function consume(value:Dynamic):Void {} } class Concrete implements Reader { public function new() {} public function read(path:String):String return path; } function main():Int return new Owner(new Concrete()).run([]);');
-		expectCompileError('function load():String return "ready"; function consume(value:Dynamic):Void {} function main():Int { var value:Null<String> = null; if (value == null) { try value = load() catch (error:Dynamic) consume(error); } return value.length; }',
+		expectUncheckedError('function load():String return "ready"; function consume(value:Dynamic):Void {} function main():Int { var value:Null<String> = null; if (value == null) { try value = load() catch (error:Dynamic) consume(error); } return value.length; }',
 			'Field "length" requires an object');
 		Frontend.compile('function main():Int { while (true) { var value:Int; try { value = 42; } catch (error:Dynamic) { break; } return value; } return 0; }');
 		expectCompileError("class Math { public static function answer():Int return 42; } function main():Int return Math.answer();",
@@ -2611,7 +2616,10 @@ class TestMain {
 		if (!initialSpecialization.isNew || restoredSpecialization.isNew
 			|| restoredSpecialization.name != initialSpecialization.name)
 			throw "Generic specialization identity did not survive registry persistence";
-		if (initialSpecialization.name.indexOf("[legacy]") < 0 || firstGenericBodies[0].indexOf("[shape]") < 0)
+		// The program's generic bodies include the standard library's (HashMap's members, named "[layout,layout]"), which sort first.
+		if (initialSpecialization.name.indexOf("[legacy]") < 0
+			|| !Lambda.exists(firstGenericBodies,
+			name -> StringTools.startsWith(name, "$generic:Main.identity[shape]")))
 			throw "Generic specialization policy was not encoded in stable identity";
 		var corruptSpecializations = new haxe.io.BytesOutput();
 		corruptSpecializations.bigEndian = false;
@@ -2664,9 +2672,9 @@ class TestMain {
 			'Missing object field "right"');
 		Frontend.compile("function main():Int { var convert:(Int) -> Dynamic = (value:Int) -> { return value; }; convert(42); return 42; }");
 		Frontend.compile("function main():Int { var convert:(Int) -> Int = (value) -> { return value; }; return convert(42); }");
-		expectCompileError("class Box { public function new() {} public var value:Int; } function main():Int { var box:Null<Box> = new Box(); var clear = () -> { box = null; }; if (box != null) { clear(); return box.value; } return 0; }",
+		expectUncheckedError("class Box { public function new() {} public var value:Int; } function main():Int { var box:Null<Box> = new Box(); var clear = () -> { box = null; }; if (box != null) { clear(); return box.value; } return 0; }",
 			'Field "value" requires an object: "box" is assigned by a closure, so a call that may run an escaped closure clears its null check. Copy the checked value into a local ("var copy = value; if (copy != null) ...") and use the copy.');
-		expectCompileError("class Box { public function new() {} public var value:Int; } function main():Int { var box:Null<Box> = new Box(); if (box != null) { box = null; return box.value; } return 0; }",
+		expectUncheckedError("class Box { public function new() {} public var value:Int; } function main():Int { var box:Null<Box> = new Box(); if (box != null) { box = null; return box.value; } return 0; }",
 			'Field "value" requires an object');
 		var captureProgramFile = new SourceFile("capture.hx",
 			"function main():Int { var value = 40; var read = () -> { return value + 2; }; return read(); }"),
@@ -2686,7 +2694,7 @@ class TestMain {
 			throw "Exception-edge storage was confused with mutable capture storage";
 		Sys.println("PASS: declaration resolution rejects unknown types and cycles and resolves semantic signatures");
 		var classProgramFile = new SourceFile("Box.hx",
-			"package demo; class Box { public final value:Int; public var offset(get, never):Int; public function new(value:Int) { } public function get():Int { return 42; } function get_offset():Int { return value; } } function main():Int { return 42; }"),
+			"package demo; class Box { public final value:Int; public var offset(get, never):Int; public function new(value:Int) { this.value = value; } public function get():Int { return 42; } function get_offset():Int { return value; } } function main():Int { return 42; }"),
 			classProgram = parseFile(classProgramFile);
 		if (classProgram.classes.length != 1
 			|| classProgram.classes[0].fields[0].name != "value"
@@ -2844,6 +2852,24 @@ class TestMain {
 			compiler.compile("Main");
 			throw '$imports: X is not the one in package $winner';
 		} catch (_:CompileError) {}
+	}
+
+	/**
+	 * `expectCompileError` with null safety off, for an error strict null safety reports first in its own words: the typer's
+	 * explanation of a nullable receiver or callee (NullSafety.checkReceiverId), which code outside null safety sees, and the
+	 * wire-schema errors of records whose fields have no initializer.
+	 */
+	static function expectUncheckedError(source:String, expected:String):Void {
+		try {
+			var compiler = new Compiler("stdlib");
+			compiler.options = new CompileOptions({nullSafety: [new NullSafetyRule("", Off)]});
+			compiler.update("Main.hx", source);
+			compiler.compile("Main");
+			throw 'compiler accepted invalid source; expected "$expected"';
+		} catch (error:CompileError) {
+			if (error.diagnostic.message != expected)
+				throw error;
+		}
 	}
 
 	static function expectCompileError(source:String, expected:String, modules = false):Void {
