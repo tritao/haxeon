@@ -138,8 +138,8 @@ class Slot {
 		var divisor = 1;
 		while (divisor <= value / 10) divisor *= 10;
 		while (divisor > 0) {
-			hash = hashByte(hash, "0".code + Std.int(value / divisor) % 10);
-			divisor = Std.int(divisor / 10);
+			hash = hashByte(hash, "0".code + Math.trunc(value / divisor) % 10);
+			divisor = Math.trunc(divisor / 10);
 		}
 		return hash;
 	}

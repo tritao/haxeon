@@ -9,9 +9,9 @@ import compiler.ir.IrOpcode;
 import compiler.ir.IrPassScratch;
 import compiler.ir.IrSymbol;
 import compiler.ir.IrValueId;
+import compiler.ir.analysis.IrEffectQueries;
 import compiler.ir.analysis.IrLoopBounds;
 import compiler.ir.analysis.IrLoopForest;
-import compiler.ir.passes.scalars.IrScalarWordBits;
 import compiler.ir.pipeline.IrFunctionIndex;
 import compiler.ir.pipeline.IrFunctionPass;
 import compiler.ir.pipeline.IrPipelineContext;
@@ -898,44 +898,11 @@ class IrBodyBoundsCheckElimination {
 		return false;
 	}
 
-	function dominatesAllBackEdges(header:Int, arm:Int):Bool {
-		var foundBackEdge = false;
-		for (edge in 0...graph.predecessorCount(header)) {
-			var pred = graph.predecessor(header, edge);
-			if (!graph.isReachable(pred))
-				continue;
-			if (graph.dominates(header, pred)) {
-				foundBackEdge = true;
-				if (!graph.dominates(arm, pred))
-					return false;
-			}
-		}
-		return foundBackEdge;
-	}
+	inline function dominatesAllBackEdges(header:Int, arm:Int):Bool
+		return IrLoopBounds.dominatesAllBackEdgesOf(graph, header, arm);
 
-	/**
-	 * If `condRow` (when `!negated` is true, or when `negated` is false) proves `index < limit` (strict `<`),
-	 * returns `limit`; otherwise returns `IrValueId.of(-1)`.
-	 */
-	function extractUpperBound(body:IrBody, condRow:Int, index:IrValueId, negated:Bool):IrValueId {
-		if (body.operandCount(condRow) != 2)
-			return IrValueId.of(-1);
-		var op = body.opcode(condRow);
-		var a = body.operand(condRow, 0), b = body.operand(condRow, 1);
-		if (!isInt(body, a) || !isInt(body, b))
-			return IrValueId.of(-1);
-		if (!negated) {
-			// True arm: Less(index, limit) or UnsignedLess(index, limit)
-			if ((op == IrOpcode.Less || op == IrOpcode.UnsignedLess) && a == index)
-				return b;
-		} else {
-			// False arm: !(LessEqual(limit, index)) => index < limit
-			//            !(UnsignedLessEqual(limit, index)) => (unsigned)index < (unsigned)limit
-			if ((op == IrOpcode.LessEqual || op == IrOpcode.UnsignedLessEqual) && b == index)
-				return a;
-		}
-		return IrValueId.of(-1);
-	}
+	inline function extractUpperBound(body:IrBody, condRow:Int, index:IrValueId, negated:Bool):IrValueId
+		return IrLoopBounds.extractUpperBoundOf(body, condRow, index, negated);
 
 	/**
 	 * Proves `limit <= ArraySize(array) - minMargin` (with `minMargin >= 0`) at `(atBlock, atRow)` with no intervening
@@ -1264,34 +1231,8 @@ class IrBodyBoundsCheckElimination {
 
 	// ---- Dominating branch edge check ----
 
-	/**
-	 * Checks whether `(guard -> target)` is a single-entry dominating branch edge (every reachable predecessor of
-	 * `target` is either `guard` or dominated by `target`, and `guard`'s terminator is `Branch` with distinct arms).
-	 */
-	function dominatingBranchEdge(body:IrBody, guard:Int, target:Int):Null<{termRow:Int, negated:Bool}> {
-		var termRow = body.terminatorRow(graph.indexOf(guard));
-		if (termRow < 0 || body.opcode(termRow) != IrOpcode.Branch)
-			return null;
-		var yes = body.successor(termRow, 0), no = body.successor(termRow, 1);
-		if (yes == no)
-			return null;
-		var negated:Bool;
-		if (target == yes)
-			negated = false;
-		else if (target == no)
-			negated = true;
-		else
-			return null;
-
-		for (i in 0...graph.predecessorCount(target)) {
-			var pred = graph.predecessor(target, i);
-			if (!graph.isReachable(pred))
-				continue;
-			if (pred != guard && !graph.dominates(target, pred))
-				return null;
-		}
-		return {termRow: termRow, negated: negated};
-	}
+	inline function dominatingBranchEdge(body:IrBody, guard:Int, target:Int):Null<{termRow:Int, negated:Bool}>
+		return IrLoopBounds.dominatingBranchEdgeOf(body, graph, guard, target);
 
 	// ---- Non-negativity helpers ----
 
@@ -1531,90 +1472,20 @@ class IrBodyBoundsCheckElimination {
 			default: false;
 		};
 
-	static inline function isScalar(type:IrType):Bool
-		return switch type {
-			case F64, F32, I32, I64, Bool, EnumTag(_): true;
-			default: false;
-		};
-
-	static inline function isPureEqualType(type:IrType):Bool
-		return switch type {
-			case F64, F32, I32, I64, Bool, EnumTag(_), Bytes, TypeRef, Array(_), Enum(_): true;
-			case Nullable(inner):
-				switch inner {
-					case F64, F32, I32, I64, Bool, EnumTag(_), Bytes, TypeRef, Array(_), Enum(_): true;
-					default: false;
-				}
-			default: false;
-		};
-
-	static function isPureScalarMathCall(body:IrBody, row:Int, name:String):Bool {
-		switch name {
-			case "__math_sqrt", "__math_abs", "__math_floor", "__math_ceil", "__math_min", "__math_max",
-				"__math_is_finite", "__math_is_nan", "__math_fmod", "__std_int_f64":
-				var out = body.output(row);
-				if (out.exists() && !isScalar(body.valueType(out)))
-					return false;
-				for (i in 0...body.operandCount(row))
-					if (!isScalar(body.valueType(body.operand(row, i))))
-						return false;
-				return true;
-			default:
-				return false;
-		}
-	}
-
-	static function readsValueArray(sym:compiler.ir.IrSymbol):Bool {
-		if (IrScalarWordBits.isTransport(sym.intrinsic()))
-			return true;
-		var name = sym.name;
-		return StringTools.startsWith(name, "__value_array_read_") || name == "__value_array_validate"
-			|| name == "__value_array_check_index" || name == "__value_array_is_initialized";
-	}
-
 	/**
 	 * Returns true ONLY if `row` cannot run arbitrary user code and cannot shrink any array.
 	 * 100% conservative on all calls (except whitelisted pure scalar math / read-only or append-only runtime helpers),
 	 * `MethodCall`, `CallClosure`, `CNativeCall`, `MemoryStore`, `SafeCast`, `IteratorNext`, etc.
 	 */
-	static function keepsArrays(body:IrBody, row:Int):Bool
-		return switch body.opcode(row) {
-			case IrOpcode.Phi, IrOpcode.ConstVoid, IrOpcode.ConstInt, IrOpcode.ConstInt64, IrOpcode.ConstFloat,
-				IrOpcode.ConstString, IrOpcode.ConstBool, IrOpcode.ConstNull, IrOpcode.TypeValue,
-				IrOpcode.StaticDataAddress, IrOpcode.PointerOffset, IrOpcode.MemoryLoad, IrOpcode.SpanGet,
-				IrOpcode.ToDyn, IrOpcode.IntToFloat, IrOpcode.IntToInt64, IrOpcode.Int64ToInt, IrOpcode.Int64ToFloat,
-				IrOpcode.UnsignedToFloat, IrOpcode.FloatToInt, IrOpcode.FloatToFloat, IrOpcode.Upcast,
-				IrOpcode.ExactCast, IrOpcode.ClassId, IrOpcode.ExactTypeTest, IrOpcode.GlobalGet,
-				IrOpcode.TypeDescriptor, IrOpcode.GlobalSet,
-				IrOpcode.StaticClosure, IrOpcode.InstanceClosure, IrOpcode.NewObject, IrOpcode.ValueInit,
-				IrOpcode.FieldGet, IrOpcode.ArrayGet, IrOpcode.ArraySet, IrOpcode.ArraySize, IrOpcode.MakeEnum,
-				IrOpcode.EnumIndex, IrOpcode.EnumField, IrOpcode.BeginTry, IrOpcode.EndTry, IrOpcode.Catch,
-				IrOpcode.Unreachable, IrOpcode.Return,
-				IrOpcode.Throw, IrOpcode.Rethrow, IrOpcode.Jump, IrOpcode.Branch, IrOpcode.Switch:
-				true;
-			case IrOpcode.Add, IrOpcode.Sub, IrOpcode.Mul, IrOpcode.Div, IrOpcode.Mod, IrOpcode.BitAnd, IrOpcode.BitXor,
-				IrOpcode.BitOr, IrOpcode.ShiftLeft, IrOpcode.ShiftRight, IrOpcode.UnsignedShiftRight, IrOpcode.Less,
-				IrOpcode.LessEqual, IrOpcode.UnsignedLess, IrOpcode.UnsignedLessEqual,
-				IrOpcode.UnsignedDiv, IrOpcode.UnsignedMod:
-				isScalar(body.valueType(body.operand(row, 0))) && isScalar(body.valueType(body.operand(row, 1)));
-			case IrOpcode.Equal:
-				var a = body.operand(row, 0), b = body.operand(row, 1);
-				var ra = body.definingRow(a), rb = body.definingRow(b);
-				(ra >= 0 && body.opcode(ra) == IrOpcode.ConstNull)
-					|| (rb >= 0 && body.opcode(rb) == IrOpcode.ConstNull)
-					|| (isPureEqualType(body.valueType(a)) && isPureEqualType(body.valueType(b)));
-			case IrOpcode.FieldSet:
-				switch body.valueType(body.operand(row, 0)) {
-					case Obj(_): true;
-					default: false;
-				}
-			case IrOpcode.Call:
-				var sym = body.symbol(row);
-				sym.hasFlag(IrSymbol.FLAG_RECEIVER_CHECK | IrSymbol.FLAG_REFERENCE_IDENTITY
-					| IrSymbol.FLAG_ALLOCATES_ARRAY | IrSymbol.FLAG_STRING_LENGTH)
-					|| isPureScalarMathCall(body, row, sym.name) || readsValueArray(sym)
-					|| IrLoopBounds.isNonShrinkingRuntimeSymbol(sym.name);
-			default:
-				false;
-		};
+	static function keepsArrays(body:IrBody, row:Int):Bool {
+		if (body.opcode(row) == IrOpcode.Call) {
+			var sym = body.symbol(row);
+			return sym.hasFlag(IrSymbol.FLAG_RECEIVER_CHECK | IrSymbol.FLAG_REFERENCE_IDENTITY
+				| IrSymbol.FLAG_ALLOCATES_ARRAY | IrSymbol.FLAG_STRING_LENGTH)
+				|| IrEffectQueries.isPureScalarMathCall(body, row, sym.name)
+				|| IrEffectQueries.readsValueArray(sym)
+				|| IrLoopBounds.isNonShrinkingRuntimeSymbol(sym.name);
+		}
+		return IrEffectQueries.keepsArraysNonCall(body, row);
+	}
 }

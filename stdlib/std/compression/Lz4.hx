@@ -16,7 +16,7 @@ inline final HIGH = 9;
 
 /** The worst-case LZ4 block size for an input of `length` bytes (`LZ4_compressBound`). */
 inline function maxCompressedSize(length:Int):Int
-	return length < 0 ? 0 : length + Std.int(length / 255) + 16;
+	return length < 0 ? 0 : length + Math.trunc(length / 255) + 16;
 
 /** Compresses `input` into a raw LZ4 block at `level` (`FAST` = 0, or 1 to 12 for LZ4 HC). */
 function compress(input:Bytes, level:Int = 0):Result<Bytes, CompressionError> {

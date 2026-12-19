@@ -413,7 +413,7 @@ private class GridRows implements VirtualRows {
 	public function measureRows(context:BuildContext, range:VirtualRange):Void
 		@:privateAccess grid.measureRows(state, controller, range);
 
-	public function rowKey(index:Int):String return Std.string(index);
+	public function rowKey(index:Int):String return '$index';
 
 	public function rowView(index:Int, scopeKey:String):View return @:privateAccess grid.rowView(state, index);
 }

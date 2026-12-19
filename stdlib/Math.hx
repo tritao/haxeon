@@ -65,7 +65,7 @@ internal extern function mathRound(value:Float):Int;
 class Math {
 	/** Pseudo-random value in [0, 1), using the existing portable integer RNG. */
 	public static inline function random():Float
-		return (Std.random(4096) * 4096.0 + Std.random(4096)) / 16777216.0;
+		return (runtime.SystemRandom.next(4096) * 4096.0 + runtime.SystemRandom.next(4096)) / 16777216.0;
 
 	/** The ratio of a circle's circumference to its diameter, π. */
 	public static inline var PI:Float = 3.141592653589793;
@@ -177,6 +177,12 @@ class Math {
 	 */
 	@:pure public static inline function floor(value:Float):Int
 		return __math_floor(value);
+
+	/**
+	 * `value` truncated toward zero to an `Int`. A value outside the `Int` range, or NaN, gives an unspecified result.
+	 */
+	@:pure public static inline function trunc(value:Float):Int
+		return __std_int_f64(value);
 
 	/** Largest integral Float not above `value`; NaN, infinities, and values from 2^52 are already integral. */
 	@:pure public static function ffloor(value:Float):Float {

@@ -60,8 +60,8 @@ class NodeCostBenchmark {
 		}
 		context.dispose();
 		var built = widgets * frames;
-		println(StringTools.rpad(kind, " ", 10) + StringTools.lpad(Numbers.fixed(bytes / built, 0), " ", 11)
-			+ StringTools.lpad(Numbers.fixed(seconds * 1e9 / built, 0), " ", 10));
+		println(kind.padEnd(10) + Numbers.fixed(bytes / built, 0).padStart(11)
+			+ Numbers.fixed(seconds * 1e9 / built, 0).padStart(10));
 	}
 }
 

@@ -35,7 +35,7 @@ private class NestedItems implements TreeViewModel {
 	public function rootCount():Int return 20;
 	public function rootRange(start:Int, count:Int):Array<TreeRootMetadata>
 		return [for (i in start...(start + count)) new TreeRootMetadata("group-" + i, false)];
-	public function childCount(key:String):Int return StringTools.startsWith(key, "group-")
+	public function childCount(key:String):Int return key.startsWith("group-")
 		&& key.indexOf("/") < 0 ? 5 : 0;
 	public function childKeyAt(key:String, index:Int):String return key + "/leaf-" + index;
 	public function initiallyExpanded(key:String):Bool return false;

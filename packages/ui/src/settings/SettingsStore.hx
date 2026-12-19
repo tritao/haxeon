@@ -365,7 +365,7 @@ class SettingsStore implements Observable {
 
 	static function sortedKeys<T>(map:Map<String, T>):Array<String> {
 		var keys = [for (key in map.keys()) key];
-		keys.sort((first, second) -> Reflect.compare(first, second));
+		std.Comparison.sort(keys);
 		return keys;
 	}
 }

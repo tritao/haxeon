@@ -499,8 +499,8 @@ private class DockWorkspaceBuild {
 				var descriptor = model.get(panelId);
 				if (descriptor != null) hash.addString(panelId)
 					.addString(descriptor.title).addInt(descriptor.badgeCount).addInt(descriptor.icon == null ? -1
-					: Type.enumIndex(descriptor.icon)).addBool(descriptor.enabled)
-					.addInt(Type.enumIndex(descriptor.headerMode));
+					: std.Hashing.hash(descriptor.icon)).addBool(descriptor.enabled)
+					.addInt(std.Hashing.hash(descriptor.headerMode));
 			}
 		}
 		return new DockPanePlacement(new DockPaneView(this, panelIds, activePanelId, selected, nodeKey, availableWidth,

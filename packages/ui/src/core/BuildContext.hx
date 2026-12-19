@@ -1097,9 +1097,9 @@ class BuildContext {
 		var scopes = rootSlot.cachedEntries() - ids;
 		if (scopes < prunedScopeEntries) prunedScopeEntries = scopes;
 		if (ids < prunedIdCount) prunedIdCount = ids;
-		var quarter = Std.int(prunedIdCount / 4);
+		var quarter = Math.trunc(prunedIdCount / 4);
 		var allowance = quarter > ID_GROWTH_PRUNE ? quarter : ID_GROWTH_PRUNE;
-		var scopeQuarter = Std.int(prunedScopeEntries / 4);
+		var scopeQuarter = Math.trunc(prunedScopeEntries / 4);
 		var scopeAllowance = scopeQuarter > SCOPE_GROWTH_PRUNE ? scopeQuarter : SCOPE_GROWTH_PRUNE;
 		var grown = ids - prunedIdCount;
 		var scopesGrown = scopes - prunedScopeEntries;
@@ -1627,7 +1627,7 @@ class BuildContext {
 				var id = path.id ?? stateStore.resolveNodeId(keys.localHash(MountStateKey), path);
 				if (stateStore.contains(id)) {
 					var state:Dynamic = stateStore.value(id);
-					if (Std.isOfType(state, type)) return cast state;
+					if (type.isInstance(state)) return cast state;
 				}
 			}
 			owner = owner.parentScope;

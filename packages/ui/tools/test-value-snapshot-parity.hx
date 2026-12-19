@@ -85,7 +85,7 @@ function main() {
 	var rejected = [for (file in Script.files(fixtures, ".hx")) {
 		var name = file.substr(0, file.length - ".hx".length);
 		if (Fixtures.GROUPS.indexOf(name) < 0
-			&& Lambda.exists(groups, group -> name.startsWith(group + "-")))
+			&& groups.any(group -> name.startsWith(group + "-")))
 			name;
 	}];
 	var nativeLibraries = [

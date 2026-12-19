@@ -181,7 +181,7 @@ internal function layout(negative:Bool, d:Int64, exponent:Int):String {
 	var index = count;
 	while (index-- > 0) {
 		var digit = lower % 10;
-		lower = Std.int(lower / 10);
+		lower = Math.trunc(lower / 10);
 		if (count - index == 9)
 			lower = upper;
 		var at = scientific ? sign + (index == 0 ? 0 : index + 1) : point <= 0 ? sign + 2 - point + index : sign
@@ -197,9 +197,9 @@ internal function layout(negative:Bool, d:Int64, exponent:Int):String {
 		RuntimeData.setAscii(text, at++, "e".code);
 		RuntimeData.setAscii(text, at++, written < 0 ? "-".code : "+".code);
 		if (magnitude >= 100)
-			RuntimeData.setAscii(text, at++, "0".code + Std.int(magnitude / 100));
+			RuntimeData.setAscii(text, at++, "0".code + Math.trunc(magnitude / 100));
 		if (magnitude >= 10)
-			RuntimeData.setAscii(text, at++, "0".code + Std.int(magnitude / 10) % 10);
+			RuntimeData.setAscii(text, at++, "0".code + Math.trunc(magnitude / 10) % 10);
 		RuntimeData.setAscii(text, at, "0".code + magnitude % 10);
 	} else if (point <= 0) {
 		RuntimeData.setAscii(text, sign, "0".code);

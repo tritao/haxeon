@@ -16,7 +16,7 @@ internal inline final SCRATCH_SIZE = 16384;
 inline final DEFAULT_MAX_OUTPUT_BYTES = 67108864;
 
 internal inline function maxCompressedSize(length:Int):Int
-	return length <= 0 ? 2 : length + Std.int((length + 65534) / 65535) * 5;
+	return length <= 0 ? 2 : length + Math.trunc((length + 65534) / 65535) * 5;
 
 #if !wasm
 @:hlNative("haxeon_runtime", "__deflate_compress")
@@ -67,7 +67,7 @@ function decompress(input:Bytes, maxOutputBytes:Int = DEFAULT_MAX_OUTPUT_BYTES):
 				return Err(InvalidInput("decompressed output exceeds maxOutputBytes"));
 			if (cap == 0) {
 				cap = maxOutputBytes < 256 ? maxOutputBytes : 256;
-			} else if (cap > Std.int(maxOutputBytes / 2)) {
+			} else if (cap > Math.trunc(maxOutputBytes / 2)) {
 				cap = maxOutputBytes;
 			} else {
 				cap *= 2;

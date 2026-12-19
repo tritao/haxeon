@@ -1428,7 +1428,7 @@ private struct TreeViewRow implements Component implements Equatable {
 			var states = AccessibilityState.Focusable;
 			if (selected) states |= AccessibilityState.Selected;
 			if (entry.expanded) states |= AccessibilityState.Expanded;
-			var branchEntry:Null<TreeBranch> = Std.isOfType(entry, TreeBranch) ? cast entry : null;
+			var branchEntry:Null<TreeBranch> = entry is TreeBranch ? cast entry : null;
 			node.semantics = new Semantics(AccessibilityRole.TreeItem, itemKey, states:, actions:,
 				positionInSet: branchEntry != null
 				? (branchEntry.parentBranch == null ? branchEntry.rootIndex + 1 : branchEntry.siblingIndex + 1)

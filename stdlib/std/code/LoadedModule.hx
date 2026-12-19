@@ -187,7 +187,7 @@ class LoadedModule {
 			try
 				callVoid(release)
 			catch (error:Exception)
-				hookFailed(false, Std.string(error));
+				hookFailed(false, '$error');
 		var failure:Null<Exception> = null;
 		var result:Result<Void, CodeError> = Ok();
 		try
@@ -198,7 +198,7 @@ class LoadedModule {
 			try
 				callVoid(rebuild)
 			catch (error:Exception)
-				hookFailed(true, Std.string(error));
+				hookFailed(true, '$error');
 		if (failure != null)
 			throw failure;
 		return result;

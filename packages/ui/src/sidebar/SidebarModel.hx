@@ -199,7 +199,7 @@ class SidebarModel {
 		for (id in savedVisible.keys()) shown.set(id, savedVisible.get(id));
 		for (mode in modes) shown.set(mode.id, mode.visible);
 		var values = [for (id in shown.keys()) id + "," + (shown.get(id) ? "1" : "0")];
-		values.sort(Reflect.compare);
+		std.Comparison.sort(values);
 		return values.join(";");
 	}
 	/** `id,flag` rows separated by `;`, or null when malformed. */

@@ -1370,7 +1370,7 @@ class IrFreshArgumentClones extends IrFunctionPass {
 					body.pushInt(slots.fields[slot]);
 					emit(body.endRow(IrOpcode.EnumField, read, start, where));
 				} else
-					emit(IrBodyEscapeSroa.zeroRow(body, read, IrTypeIds.type(slots.types[slot]), where));
+					emit(IrStoreNormalization.zeroRow(body, read, IrTypeIds.type(slots.types[slot]), where));
 				operands.push(read);
 			}
 		}

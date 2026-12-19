@@ -32,5 +32,5 @@ abstract Rest<T>(Array<T>) from Array<T> {
 
 	/** The arguments as an array prints: `[a,b]`. */
 	public function toString():String
-		return Std.string(this);
+		return runtime.ValueText.of(this);
 }

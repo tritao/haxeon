@@ -53,7 +53,7 @@ class CodeIdentity {
 			seen.set(path, true);
 			paths.push(path);
 		}
-		paths.sort(Reflect.compare);
+		std.Comparison.sort(paths);
 		return paths;
 		#end
 	}
@@ -68,7 +68,7 @@ class CodeIdentity {
 		if (paths.length == 0)
 			return null;
 		var entries = [for (path in paths) Path.of(path).name() + ":" + fileDigest(path)];
-		entries.sort(Reflect.compare);
+		std.Comparison.sort(entries);
 		return Sha256.digest(Bytes.ofString(entries.join("\n"))).toHex();
 	}
 

@@ -1,5 +1,7 @@
 package runtime;
 
+import runtime.ValueText;
+
 /**
 	Operators whose operand is a Dynamic value: what the values are, Int, Float or String, is only known when the
 	program runs, so the typer calls these where an operand is Dynamic. The result types are Haxe's: `+` is Dynamic
@@ -10,7 +12,7 @@ class DynamicOps {
 	/** `left + right`: the strings joined when either is a string, an `Int` when both are, a `Float` otherwise. */
 	public static function add(left:Dynamic, right:Dynamic):Dynamic {
 		if ((left is String) || (right is String))
-			return Std.string(left) + Std.string(right);
+			return ValueText.of(left) + ValueText.of(right);
 		if (bothInts(left, right)) {
 			var first:Int = left, second:Int = right;
 			return first + second;
@@ -62,20 +64,79 @@ class DynamicOps {
 	public static function unsignedShiftRight(left:Dynamic, right:Dynamic):Int
 		return integer(left) >>> integer(right);
 
-	/** What `Reflect.compare` returns for values that do not order: NaN, or kinds that cannot be compared. */
+	/** What `compareDynamic` returns for values that do not order: NaN, or kinds that cannot be compared. */
 	static inline var UNORDERED = 0xAABBCCDD;
 
 	/** `left < right`; values that do not order compare false, as for the typed operators. */
 	public static function less(left:Dynamic, right:Dynamic):Bool {
-		var order = Reflect.compare(left, right);
+		var order = compareDynamic(left, right);
 		return order != UNORDERED && order < 0;
 	}
 
 	/** `left <= right`; values that do not order compare false. */
 	public static function lessEqual(left:Dynamic, right:Dynamic):Bool {
-		var order = Reflect.compare(left, right);
+		var order = compareDynamic(left, right);
 		return order != UNORDERED && order <= 0;
 	}
+
+	#if !wasm
+	@:hlNative("haxeon_runtime", "__reflect_compare")
+	static extern function compareDynamic(left:Dynamic, right:Dynamic):Int;
+	#else
+	@:hlNative("haxeon_runtime", "__reflect_is_enum")
+	static extern function isEnumDynamic(value:Dynamic):Bool;
+
+	static function compareDynamic(left:Dynamic, right:Dynamic):Int {
+		if (isEnumDynamic(left) || isEnumDynamic(right))
+			return UNORDERED;
+		if (left == null)
+			return right == null ? 0 : -1;
+		if (right == null)
+			return 1;
+		if ((left is String) || (right is String)) {
+			if (!(left is String) || !(right is String))
+				return UNORDERED;
+			var leftText:String = left, rightText:String = right;
+			return leftText < rightText ? -1 : leftText > rightText ? 1 : 0;
+		}
+		if (isInteger(left) && isInteger(right)) {
+			var leftHigh = isHighUnsigned(left), rightHigh = isHighUnsigned(right);
+			if (leftHigh != rightHigh)
+				return leftHigh ? 1 : -1;
+			var a = integerValue(left), b = integerValue(right);
+			return a < b ? -1 : a > b ? 1 : 0;
+		}
+		var leftNumber = isInteger(left) || (left is Float),
+			rightNumber = isInteger(right) || (right is Float);
+		if (leftNumber || rightNumber) {
+			if (!leftNumber || !rightNumber)
+				return UNORDERED;
+			var leftValue = number(left), rightValue = number(right);
+			return leftValue == rightValue ? 0 : leftValue > rightValue ? 1 : leftValue < rightValue ? -1 : UNORDERED;
+		}
+		if ((left is Bool) || (right is Bool)) {
+			if (!(left is Bool) || !(right is Bool))
+				return UNORDERED;
+			var leftValue:Bool = left, rightValue:Bool = right;
+			return leftValue == rightValue ? 0 : leftValue ? 1 : -1;
+		}
+		return left == right ? 0 : 1;
+	}
+
+	static function isInteger(value:Dynamic):Bool
+		return (value is Int) || (value is std.Int64.BuiltinInt64) || (value is UInt64);
+
+	static function isHighUnsigned(value:Dynamic):Bool
+		return (value is UInt64) && integerValue(value) < 0;
+
+	static function integerValue(value:Dynamic):Int64 {
+		if (value is Int) {
+			var integer:Int = value;
+			return integer;
+		}
+		return value;
+	}
+	#end
 
 	/**
 		`value[index]` on a Dynamic value, as Haxe reads it on HashLink: the element of the array `value` holds, or null past its
@@ -136,6 +197,6 @@ class DynamicOps {
 			var wide:Int64 = value;
 			return wide.toInt();
 		}
-		return Std.int(number(value));
+		return Math.trunc(number(value));
 	}
 }

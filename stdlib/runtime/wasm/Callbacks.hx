@@ -90,7 +90,7 @@ class Callbacks {
 
 	/** Records an exception thrown by the closure with this id. */
 	public static function fail(id:Int, error:Dynamic):Void
-		errors[id] = Std.string(error);
+		errors[id] = runtime.ValueText.of(error);
 
 	/**
 	 * Releases the handle `callback`: the host frees its table entry and the closure is dropped. False when it was

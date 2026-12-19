@@ -13,6 +13,7 @@ import compiler.ir.IrPassScratch;
 import compiler.ir.IrSymbol;
 import compiler.ir.IrTypeTools;
 import compiler.ir.IrValueId;
+import compiler.ir.analysis.IrDominanceTree;
 
 import compiler.core.InternalError;
 import compiler.ir.Ir;
@@ -156,21 +157,8 @@ class IrBodyScalarReplacement {
 
 	final rowTries:Array<Int> = [];
 
-	/**
-	 * Per block id, its dominance frontier in the order found, as a list of entries of `frontierTargets` from `frontierHead`
-	 * through `frontierNext`.
-	 */
-	final frontierHead:Array<Int> = [];
-
-	final frontierTail:Array<Int> = [];
-	final frontierNext:Array<Int> = [];
-	final frontierTargets:Array<Int> = [];
-
-	/** Per block id, its children in the dominator tree as a run of `childList`. */
-	final childStart:Array<Int> = [];
-
-	final childCount:Array<Int> = [];
-	final childList:Array<Int> = [];
+	/** Dominance frontiers and dominator-tree children, populated lazily per function (`prepareGraph`). */
+	final domTree = new IrDominanceTree();
 
 	/** The replaced object's fields: symbol ids, and whether each is read. */
 	final fieldSymbols:Array<Int> = [];
@@ -283,51 +271,7 @@ class IrBodyScalarReplacement {
 		if (graphReady)
 			return graph;
 		graphReady = true;
-		var body = requireBody();
-		graph.reset(body);
-		var size = 0;
-		for (block in 0...body.blockCount())
-			if (body.blockId(block) >= size)
-				size = body.blockId(block) + 1;
-		IrPassScratch.filledInts(frontierHead, size, -1);
-		IrPassScratch.filledInts(frontierTail, size, -1);
-		frontierNext.truncate(0);
-		frontierTargets.truncate(0);
-		var order = graph.order;
-		for (id in order) {
-			if (graph.predecessorCount(id) < 2)
-				continue;
-			for (index in 0...graph.predecessorCount(id)) {
-				var runner = graph.predecessor(id, index), guard = 0;
-				while (graph.isReachable(runner) && runner != graph.immediateDominator(id) && guard <= order.length) {
-					addFrontier(runner, id);
-					var parent = graph.immediateDominator(runner);
-					if (parent < 0 || parent == runner)
-						break;
-					runner = parent;
-					guard++;
-				}
-			}
-		}
-		IrPassScratch.filledInts(childStart, size, 0);
-		IrPassScratch.filledInts(childCount, size, 0);
-		for (id in order) {
-			var parent = graph.immediateDominator(id);
-			if (parent >= 0 && parent != id)
-				childCount[parent]++;
-		}
-		var offset = 0;
-		for (id in 0...size) {
-			childStart[id] = offset;
-			offset += childCount[id];
-			childCount[id] = 0;
-		}
-		childList.resize(offset);
-		for (id in order) {
-			var parent = graph.immediateDominator(id);
-			if (parent >= 0 && parent != id)
-				childList[childStart[parent] + childCount[parent]++] = id;
-		}
+		var size = domTree.reset(requireBody(), graph);
 		while (phisAt.length < size)
 			phisAt.push(null);
 		while (defined.length < size) {
@@ -335,23 +279,6 @@ class IrBodyScalarReplacement {
 			placed.push(0);
 		}
 		return graph;
-	}
-
-	function addFrontier(block:Int, target:Int):Void {
-		var entry = frontierHead[block];
-		while (entry >= 0) {
-			if (frontierTargets[entry] == target)
-				return;
-			entry = frontierNext[entry];
-		}
-		var added = frontierTargets.length;
-		frontierTargets.push(target);
-		frontierNext.push(-1);
-		if (frontierTail[block] >= 0)
-			frontierNext[frontierTail[block]] = added;
-		else
-			frontierHead[block] = added;
-		frontierTail[block] = added;
 	}
 
 	function findCandidates(replaceObjects:Bool):Int {
@@ -616,10 +543,10 @@ class IrBodyScalarReplacement {
 					break;
 				if (!graph.isReachable(current))
 					continue;
-				var entry = frontierHead[current];
+				var entry = domTree.frontierFirst(current);
 				while (entry >= 0) {
-					var target = frontierTargets[entry];
-					entry = frontierNext[entry];
+					var target = domTree.frontierTarget(entry);
+					entry = domTree.frontierStep(entry);
 					if (placed[target] == placedStamp || !dominates(homeId, target))
 						continue;
 					placed[target] = placedStamp;
@@ -711,9 +638,9 @@ class IrBodyScalarReplacement {
 						phiInputs.push(known >= 0 ? known : zeroFor(field, fields[field], objectName, provenance));
 					}
 			}
-			var index = childCount[id];
+			var index = domTree.childrenCount(id);
 			while (index > 0) {
-				work.push(childList[childStart[id] + --index]);
+				work.push(domTree.childAt(id, --index));
 				workParents.push(block);
 			}
 		}
@@ -746,19 +673,8 @@ class IrBodyScalarReplacement {
 	}
 
 	/** `IrScalarReplacement.dominates`. */
-	function dominates(ancestor:Int, block:Int):Bool {
-		var current = block, guard = 0, limit = graph.order.length;
-		while (guard <= limit) {
-			if (current == ancestor)
-				return true;
-			var parent = graph.immediateDominator(current);
-			if (parent < 0 || parent == current)
-				return false;
-			current = parent;
-			guard++;
-		}
-		return false;
-	}
+	inline function dominates(ancestor:Int, block:Int):Bool
+		return IrDominanceTree.dominates(graph, ancestor, block);
 
 	/** Whether block `id` can reach itself again, that is, whether it runs more than once per call. */
 	function inLoop(id:Int):Bool {
@@ -805,21 +721,10 @@ class IrBodyScalarReplacement {
 		var held = IrTypeTools.valueType(declared.type),
 			value = body.newValue(objectName + "." + declared.name, body.typeId(held));
 		zeros[field] = value;
-		var row = zeroRow(body, value, held, provenance);
+		var row = IrStoreNormalization.zeroRow(body, value, held, provenance);
 		body.linkAfter(zeroBlock, zeroAnchor, row);
 		zeroAnchor = row;
 		return value;
-	}
-
-	/** `IrScalarReplacement.zeroValue` as a row, unlinked. */
-	static function zeroRow(body:IrBody, output:IrValueId, type:IrType, provenance:IrPosition):Int {
-		body.beginRow();
-		return switch type {
-			case F32, F64: body.endRow(IrOpcode.ConstFloat, output, body.addFloat(0.0), provenance);
-			case Bool: body.endRow(IrOpcode.ConstBool, output, 0, provenance);
-			case I32, I64: body.endRow(IrOpcode.ConstInt, output, 0, provenance);
-			default: body.endRow(IrOpcode.ConstNull, output, 0, provenance);
-		};
 	}
 
 	function normalizeStore(block:Int, row:Int, value:IrValueId, field:IrObjectField):IrValueId
@@ -958,7 +863,8 @@ class IrBodyScalarReplacement {
 			if (value < 0) {
 				value = body.newValue(objectName + "." + field.name, body.typeId(IrTypeTools.valueType(field.type)));
 				body.linkBefore(block, store,
-					zeroRow(body, IrValueId.of(value), IrTypeTools.valueType(field.type), provenance));
+					IrStoreNormalization.zeroRow(body, IrValueId.of(value), IrTypeTools.valueType(field.type),
+					provenance));
 			}
 			body.beginRow();
 			body.pushOperand(slot);

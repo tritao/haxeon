@@ -161,7 +161,7 @@ internal class LayoutSceneStore {
 
 	static function inside(offset:Int, count:Int, size:Int, bytes:Int):Bool
 		return offset >= sizeof<LayoutSceneHeader>() && count >= 0 && offset <= bytes
-			&& count <= Std.int((bytes - offset) / size);
+			&& count <= Math.trunc((bytes - offset) / size);
 }
 
 /**

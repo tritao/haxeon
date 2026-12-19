@@ -1,6 +1,7 @@
 package compiler.ir.passes;
 
 import compiler.core.InternalError;
+import compiler.ir.analysis.IrEffectQueries;
 import compiler.ir.analysis.IrLoopBounds;
 import compiler.ir.analysis.IrLoopBounds.IrLoopBoundsTables;
 import compiler.ir.analysis.IrLoopForest;
@@ -17,8 +18,6 @@ import compiler.ir.IrProgramIndex;
 import compiler.ir.IrSymbol;
 import compiler.ir.IrValueId;
 import compiler.ir.IrReceiverCheck;
-import compiler.ir.passes.arrays.IrBoundsCheckElimination;
-import compiler.ir.passes.scalars.IrScalarWordBits;
 import compiler.ir.pipeline.IrFunctionIndex;
 import compiler.ir.pipeline.IrFunctionPass;
 import compiler.ir.pipeline.IrPipelineContext;
@@ -517,7 +516,7 @@ class IrBodyLicm {
 			while (row >= 0) {
 				if (currentBlock[row] == id) {
 					countLoopInputs(body, loops, loop, row, id == header);
-					if (arraysStable && !keepsArrayLengths(body, row))
+					if (arraysStable && !IrEffectQueries.keepsArrayLengths(body, row, false, false))
 						arraysStable = false;
 					if (!hasUnknownFieldWrite && recordFieldEffect(body, row, objects, writtenFields, writtenGlobals))
 						hasUnknownFieldWrite = true;
@@ -530,7 +529,7 @@ class IrBodyLicm {
 						var hRow = moveRow[k];
 						if (currentBlock[hRow] == id) {
 							countLoopInputs(body, loops, loop, hRow, false);
-							if (arraysStable && !keepsArrayLengths(body, hRow))
+							if (arraysStable && !IrEffectQueries.keepsArrayLengths(body, hRow, false, false))
 								arraysStable = false;
 							if (!hasUnknownFieldWrite
 								&& recordFieldEffect(body, hRow, objects, writtenFields, writtenGlobals))
@@ -673,16 +672,16 @@ class IrBodyLicm {
 
 		if (isPureNonTrapping(op)) {
 			if (op == IrOpcode.Equal) {
-				if (!isPureEqual(body, row))
+				if (!IrEffectQueries.isPureEqual(body, row))
 					return KIND_NONE;
-			} else if (isBinaryScalarOp(op)
-				&& !(isScalar(body.valueType(body.operand(row, 0))) && isScalar(body.valueType(body.operand(row, 1)))))
-				{
+			} else if (IrEffectQueries.isScalarBinary(op)
+				&& !(IrEffectQueries.isScalar(body.valueType(body.operand(row, 0)))
+				&& IrEffectQueries.isScalar(body.valueType(body.operand(row, 1))))) {
 				return KIND_NONE;
 			}
 			// Preserve fused comparison+Branch in HlLower (hoisting a branch condition breaks fused jumps
 			// and forces a live Bool register across the entire loop).
-			if (isOriginalInBlock && isComparison(op)) {
+			if (isOriginalInBlock && IrEffectQueries.isComparison(op)) {
 				var term = body.terminatorRow(graph.indexOf(blockId));
 				if (term >= 0 && body.opcode(term) == IrOpcode.Branch && body.operand(term, 0) == out)
 					return KIND_NONE;
@@ -738,7 +737,8 @@ class IrBodyLicm {
 					return KIND_PURE;
 				return KIND_NONE;
 			}
-			if (sym.hasFlag(IrSymbol.FLAG_STRING_EQUAL) || isPureScalarMathCall(body, row, sym.name)) {
+			if (sym.hasFlag(IrSymbol.FLAG_STRING_EQUAL)
+				|| IrEffectQueries.isPureScalarMathCall(body, row, sym.name)) {
 				if (!allOperandsInvariant(body, graph, loops, loop, preheader, row))
 					return KIND_NONE;
 				return KIND_PURE;
@@ -822,7 +822,7 @@ class IrBodyLicm {
 			if (currentBlock[row] == header) {
 				var op = body.opcode(row);
 				if (op != IrOpcode.Phi && !isConstOpcode(op)
-					&& (!isPureNonTrapping(op) || (op == IrOpcode.Equal && !isPureEqual(body, row))))
+					&& (!isPureNonTrapping(op) || (op == IrOpcode.Equal && !IrEffectQueries.isPureEqual(body, row))))
 					return false;
 			}
 			row = body.nextRow(row);
@@ -926,20 +926,15 @@ class IrBodyLicm {
 		var op = body.opcode(condRow);
 		if (op == IrOpcode.Equal && negated && body.operandCount(condRow) == 2) {
 			var a = body.operand(condRow, 0), b = body.operand(condRow, 1);
-			if (a == value && isConstNull(body, b))
+			if (a == value && IrEffectQueries.isConstNull(body, b))
 				return true;
-			if (b == value && isConstNull(body, a))
+			if (b == value && IrEffectQueries.isConstNull(body, a))
 				return true;
 		} else if (op == IrOpcode.ExactTypeTest && !negated && body.operandCount(condRow) == 2
 			&& body.operand(condRow, 0) == value) {
 			return true;
 		}
 		return false;
-	}
-
-	static inline function isConstNull(body:IrBody, value:IrValueId):Bool {
-		var def = body.definingRow(value);
-		return def >= 0 && body.opcode(def) == IrOpcode.ConstNull;
 	}
 
 	function isFieldWritten(fieldSym:Int):Bool {
@@ -968,15 +963,6 @@ class IrBodyLicm {
 			default: false;
 		};
 
-	static inline function isComparison(op:IrOpcode):Bool
-		return switch op {
-			case IrOpcode.Less, IrOpcode.LessEqual, IrOpcode.UnsignedLess, IrOpcode.UnsignedLessEqual, IrOpcode.Equal,
-				IrOpcode.ExactTypeTest:
-				true;
-			default:
-				false;
-		};
-
 	static function isConstOpcode(op:IrOpcode):Bool
 		return switch op {
 			case IrOpcode.ConstVoid, IrOpcode.ConstInt, IrOpcode.ConstInt64, IrOpcode.ConstFloat, IrOpcode.ConstBool,
@@ -1000,16 +986,6 @@ class IrBodyLicm {
 				false;
 		};
 
-	static inline function isBinaryScalarOp(op:IrOpcode):Bool
-		return switch op {
-			case IrOpcode.Add, IrOpcode.Sub, IrOpcode.Mul, IrOpcode.BitAnd, IrOpcode.BitXor, IrOpcode.BitOr,
-				IrOpcode.ShiftLeft, IrOpcode.ShiftRight, IrOpcode.UnsignedShiftRight, IrOpcode.Less,
-				IrOpcode.LessEqual, IrOpcode.UnsignedLess, IrOpcode.UnsignedLessEqual:
-				true;
-			default:
-				false;
-		};
-
 	static inline function plainObject(type:IrType):Bool
 		return switch type {
 			case Obj(_), Nullable(Obj(_)): true;
@@ -1021,33 +997,6 @@ class IrBodyLicm {
 			case Array(_), Nullable(Array(_)): true;
 			default: false;
 		};
-
-	static inline function isScalar(type:IrType):Bool
-		return switch type {
-			case F64, F32, I32, I64, Bool, EnumTag(_): true;
-			default: false;
-		};
-
-	/** Whether `IrOpcode.Equal` between values of `type` cannot invoke user code (`__compare` / `hl_dyn_compare`). */
-	static function isPureEqualType(type:IrType):Bool
-		return switch type {
-			case F64, F32, I32, I64, Bool, EnumTag(_), Bytes, ManagedBytes, RawPtr, TypeRef, Array(_), Enum(_): true;
-			case Nullable(inner):
-				switch inner {
-					case F64, F32, I32, I64, Bool, EnumTag(_), Bytes, ManagedBytes, RawPtr, TypeRef, Array(_),
-						Enum(_): true;
-					default: false;
-				}
-			default: false;
-		};
-
-	static function isPureEqual(body:IrBody, row:Int):Bool {
-		if (body.operandCount(row) != 2)
-			return false;
-		var a = body.operand(row, 0), b = body.operand(row, 1);
-		return isConstNull(body, a) || isConstNull(body, b)
-			|| (isPureEqualType(body.valueType(a)) && isPureEqualType(body.valueType(b)));
-	}
 
 	/** Whether `Div`/`Mod`/`UnsignedDiv`/`UnsignedMod` is guaranteed not to trap (float, or non-zero/non--1 constant divisor). */
 	static function isSafeNonTrappingDivMod(body:IrBody, row:Int, op:IrOpcode):Bool {
@@ -1081,133 +1030,6 @@ class IrBodyLicm {
 		}
 	}
 
-	static function isPureScalarMathCall(body:IrBody, row:Int, name:String):Bool {
-		switch name {
-			case "__math_sqrt", "__math_abs", "__math_floor", "__math_ceil", "__math_min", "__math_max",
-				"__math_is_finite", "__math_is_nan", "__math_fmod", "__std_int_f64":
-				var out = body.output(row);
-				if (out.exists() && !isScalar(body.valueType(out)))
-					return false;
-				for (i in 0...body.operandCount(row))
-					if (!isScalar(body.valueType(body.operand(row, i))))
-						return false;
-				return true;
-			default:
-				return false;
-		}
-	}
-
-	/**
-	 * `haxeon_runtime` C helpers guaranteed to run no user code, resize no existing array,
-	 * and write no Haxe object fields or globals.
-	 */
-	static function isLengthPreservingRuntimeCall(name:String):Bool {
-		if (name.length < 7 || StringTools.fastCodeAt(name, 0) != 95 || StringTools.fastCodeAt(name, 1) != 95)
-			return false;
-		if (StringTools.startsWith(name, "__string_"))
-			return switch name {
-				case "__string_length", "__string_equal", "__string_compare_full", "__string_hash",
-					"__string_index_of", "__string_index_of_from", "__string_last_index_of",
-					"__string_last_index_of_from", "__string_substring", "__string_substr", "__string_byte_slice",
-					"__string_from_char_code", "__string_char_at", "__string_char_code_at", "__string_concat",
-					"__string_concat3", "__string_concat4", "__string_concat5", "__string_concat6",
-					"__string_concat7", "__string_concat8", "__string_from_int", "__string_from_f64",
-					"__string_to_lower_case", "__string_to_upper_case", "__string_ltrim", "__string_rtrim",
-					"__string_trim", "__string_replace", "__string_split", "__string_from_bytes", "__string_bytes",
-					"__string_buffer_new", "__string_buffer_add", "__string_buffer_add_char",
-					"__string_buffer_add_sub", "__string_buffer_to_string", "__string_buffer_length":
-					true;
-				default:
-					false;
-			};
-		if (StringTools.startsWith(name, "__bytes_"))
-			return switch name {
-				case "__bytes_length", "__bytes_get", "__bytes_get_data", "__bytes_get_i32", "__bytes_get_float",
-					"__bytes_get_double", "__bytes_try_set", "__bytes_try_set_i32", "__bytes_try_set_float",
-					"__bytes_try_set_double", "__bytes_try_blit", "__bytes_compare", "__bytes_to_string",
-					"__bytes_alloc", "__bytes_of_string", "__bytes_sub", "__bytes_get_string", "__bytes_of_data":
-					true;
-				default:
-					false;
-			};
-		return false;
-	}
-
-	/**
-	 * `haxeon_runtime` array C helpers that may resize arrays (so NOT safe for `ArraySize` hoisting),
-	 * but run no user code and never write Haxe object fields or globals.
-	 */
-	static function isFieldPreservingArrayCall(name:String):Bool {
-		if (!StringTools.startsWith(name, "__array_"))
-			return false;
-		return StringTools.startsWith(name, "__array_push_")
-			|| StringTools.startsWith(name, "__array_pop_")
-			|| StringTools.startsWith(name, "__array_resize_")
-			|| StringTools.startsWith(name, "__array_copy_")
-			|| StringTools.startsWith(name, "__array_slice_")
-			|| StringTools.startsWith(name, "__array_concat_")
-			|| StringTools.startsWith(name, "__array_splice_")
-			|| StringTools.startsWith(name, "__array_shift_")
-			|| StringTools.startsWith(name, "__array_unshift_")
-			|| StringTools.startsWith(name, "__array_reverse_")
-			|| StringTools.startsWith(name, "__array_insert_")
-			|| StringTools.startsWith(name, "__array_get_")
-			|| StringTools.startsWith(name, "__array_set_");
-	}
-
-	static function readsValueArray(sym:compiler.ir.IrSymbol):Bool {
-		if (IrScalarWordBits.isTransport(sym.intrinsic()))
-			return true;
-		var name = sym.name;
-		return StringTools.startsWith(name, "__value_array_read_") || name == "__value_array_validate"
-			|| name == "__value_array_check_index" || name == "__value_array_is_initialized";
-	}
-
-	/**
-	 * Returns true ONLY if `row` cannot run arbitrary user code and cannot resize (shrink OR grow) any array.
-	 * Notably, unchecked `ArraySet` (`aux == 0`) can grow a Haxe array, so only BCE-proven in-bounds
-	 * `ArraySet` (`aux == UNCHECKED_AUX`) is considered length-preserving.
-	 */
-	static function keepsArrayLengths(body:IrBody, row:Int):Bool
-		return switch body.opcode(row) {
-			case IrOpcode.Phi, IrOpcode.ConstVoid, IrOpcode.ConstInt, IrOpcode.ConstInt64, IrOpcode.ConstFloat,
-				IrOpcode.ConstString, IrOpcode.ConstBool, IrOpcode.ConstNull, IrOpcode.TypeValue,
-				IrOpcode.StaticDataAddress, IrOpcode.PointerOffset, IrOpcode.MemoryLoad, IrOpcode.SpanGet,
-				IrOpcode.ToDyn, IrOpcode.IntToFloat, IrOpcode.IntToInt64, IrOpcode.Int64ToInt, IrOpcode.Int64ToFloat,
-				IrOpcode.UnsignedToFloat, IrOpcode.FloatToInt, IrOpcode.FloatToFloat, IrOpcode.Upcast,
-				IrOpcode.ExactCast, IrOpcode.ClassId, IrOpcode.ExactTypeTest, IrOpcode.GlobalGet,
-				IrOpcode.TypeDescriptor, IrOpcode.GlobalSet,
-				IrOpcode.StaticClosure, IrOpcode.InstanceClosure, IrOpcode.NewObject, IrOpcode.ValueInit,
-				IrOpcode.FieldGet, IrOpcode.StructureGet, IrOpcode.StructureSet, IrOpcode.ArrayGet, IrOpcode.ArraySize,
-				IrOpcode.MakeEnum, IrOpcode.EnumIndex, IrOpcode.EnumField, IrOpcode.BeginTry,
-				IrOpcode.EndTry, IrOpcode.Catch, IrOpcode.Unreachable, IrOpcode.Return, IrOpcode.Throw,
-				IrOpcode.Rethrow, IrOpcode.Jump, IrOpcode.Branch, IrOpcode.Switch:
-				true;
-			case IrOpcode.ArraySet:
-				IrBoundsCheckElimination.unchecked(body.aux(row));
-			case IrOpcode.Add, IrOpcode.Sub, IrOpcode.Mul, IrOpcode.Div, IrOpcode.Mod, IrOpcode.BitAnd, IrOpcode.BitXor,
-				IrOpcode.BitOr, IrOpcode.ShiftLeft, IrOpcode.ShiftRight, IrOpcode.UnsignedShiftRight, IrOpcode.Less,
-				IrOpcode.LessEqual, IrOpcode.UnsignedLess, IrOpcode.UnsignedLessEqual,
-				IrOpcode.UnsignedDiv, IrOpcode.UnsignedMod:
-				isScalar(body.valueType(body.operand(row, 0))) && isScalar(body.valueType(body.operand(row, 1)));
-			case IrOpcode.Equal:
-				isPureEqual(body, row);
-			case IrOpcode.FieldSet:
-				switch body.valueType(body.operand(row, 0)) {
-					case Obj(_), Nullable(Obj(_)): true;
-					default: false;
-				}
-			case IrOpcode.Call:
-				var sym = body.symbol(row);
-				sym.hasFlag(IrSymbol.FLAG_RECEIVER_CHECK | IrSymbol.FLAG_REFERENCE_IDENTITY
-					| IrSymbol.FLAG_ALLOCATES_ARRAY | IrSymbol.FLAG_STRING_LENGTH | IrSymbol.FLAG_STRING_EQUAL)
-					|| isPureScalarMathCall(body, row, sym.name)
-					|| readsValueArray(sym)
-					|| isLengthPreservingRuntimeCall(sym.name);
-			default:
-				false;
-		};
-
 	/**
 	 * Records field and global writes of `row`: adds `FieldSet` symbol to `written`, `GlobalSet` symbol
 	 * to `writtenGlobals`, or returns `true` for any instruction that could write an arbitrary object field
@@ -1233,10 +1055,10 @@ class IrBodyLicm {
 				IrOpcode.BitOr, IrOpcode.ShiftLeft, IrOpcode.ShiftRight, IrOpcode.UnsignedShiftRight, IrOpcode.Less,
 				IrOpcode.LessEqual, IrOpcode.UnsignedLess, IrOpcode.UnsignedLessEqual,
 				IrOpcode.UnsignedDiv, IrOpcode.UnsignedMod:
-				return !(isScalar(body.valueType(body.operand(row, 0)))
-					&& isScalar(body.valueType(body.operand(row, 1))));
+				return !(IrEffectQueries.isScalar(body.valueType(body.operand(row, 0)))
+					&& IrEffectQueries.isScalar(body.valueType(body.operand(row, 1))));
 			case IrOpcode.Equal:
-				return !isPureEqual(body, row);
+				return !IrEffectQueries.isPureEqual(body, row);
 			case IrOpcode.FieldGet:
 				return !plainObject(body.valueType(body.operand(row, 0)));
 			case IrOpcode.ArrayGet:
@@ -1267,10 +1089,10 @@ class IrBodyLicm {
 				var sym = body.symbol(row);
 				if (sym.hasFlag(IrSymbol.FLAG_RECEIVER_CHECK | IrSymbol.FLAG_REFERENCE_IDENTITY
 					| IrSymbol.FLAG_ALLOCATES_ARRAY | IrSymbol.FLAG_STRING_LENGTH | IrSymbol.FLAG_STRING_EQUAL)
-					|| isPureScalarMathCall(body, row, sym.name)
-					|| readsValueArray(sym)
-					|| isLengthPreservingRuntimeCall(sym.name)
-					|| isFieldPreservingArrayCall(sym.name))
+					|| IrEffectQueries.isPureScalarMathCall(body, row, sym.name)
+					|| IrEffectQueries.readsValueArray(sym)
+					|| IrEffectQueries.isLengthPreservingRuntimeCall(sym.name, false)
+					|| IrEffectQueries.isFieldPreservingArrayCall(sym.name))
 					return false;
 				return true;
 			default:

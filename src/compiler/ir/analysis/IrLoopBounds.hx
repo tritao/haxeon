@@ -7,7 +7,7 @@ import compiler.ir.IrOpcode;
 import compiler.ir.IrPassScratch;
 import compiler.ir.IrSymbol;
 import compiler.ir.IrValueId;
-import compiler.ir.passes.scalars.IrScalarWordBits;
+import compiler.ir.analysis.IrEffectQueries;
 
 /**
  * Read-only proofs for unit-step counted loops, including ascending post/pre-increment loops, descending
@@ -151,9 +151,9 @@ class IrLoopBounds {
 				switch native.symbol {
 					case "__math_sqrt", "__math_abs", "__math_floor", "__math_ceil", "__math_min", "__math_max",
 						"__math_is_finite", "__math_is_nan", "__math_fmod", "__std_int_f64":
-						var scalar = isScalar(native.result);
+						var scalar = IrEffectQueries.isScalar(native.result);
 						for (argument in native.arguments)
-							if (!isScalar(argument))
+							if (!IrEffectQueries.isScalar(argument))
 								scalar = false;
 						if (scalar)
 							result.set(IrSymbol.of(native.name).id, true);
@@ -184,25 +184,6 @@ class IrLoopBounds {
 		}
 		return StringTools.startsWith(symbol, "__array_push_") || StringTools.startsWith(symbol, "__array_alloc_");
 	}
-
-	/** Whether values of `type` are numbers, booleans or enum tags, held in place. */
-	static function isScalar(type:IrType):Bool
-		return switch type {
-			case F64, F32, I32, I64, Bool, EnumTag(_): true;
-			default: false;
-		};
-
-	/** Whether `IrOpcode.Equal` between values of `type` cannot invoke user code (`__compare` / `hl_dyn_compare`). */
-	static function isPureEqualType(type:IrType):Bool
-		return switch type {
-			case F64, F32, I32, I64, Bool, EnumTag(_), Bytes, TypeRef, Array(_), Enum(_): true;
-			case Nullable(inner):
-				switch inner {
-					case F64, F32, I32, I64, Bool, EnumTag(_), Bytes, TypeRef, Array(_), Enum(_): true;
-					default: false;
-				}
-			default: false;
-		};
 
 	/** How many loops hold block `id`. */
 	public function depth(id:Int):Int
@@ -601,7 +582,7 @@ class IrLoopBounds {
 		return false;
 	}
 
-	function dominatesAllBackEdges(header:Int, arm:Int):Bool {
+	public static function dominatesAllBackEdgesOf(graph:IrBodyGraph, header:Int, arm:Int):Bool {
 		var foundBackEdge = false;
 		for (edge in 0...graph.predecessorCount(header)) {
 			var pred = graph.predecessor(header, edge);
@@ -616,7 +597,11 @@ class IrLoopBounds {
 		return foundBackEdge;
 	}
 
-	function dominatingBranchEdge(guard:Int, target:Int):Null<{termRow:Int, negated:Bool}> {
+	public static function dominatingBranchEdgeOf(body:IrBody, graph:IrBodyGraph, guard:Int,
+			target:Int):Null<{
+				termRow:Int,
+				negated:Bool
+			}> {
 		var termRow = body.terminatorRow(graph.indexOf(guard));
 		if (termRow < 0 || body.opcode(termRow) != IrOpcode.Branch)
 			return null;
@@ -640,12 +625,12 @@ class IrLoopBounds {
 		return {termRow: termRow, negated: negated};
 	}
 
-	function extractUpperBound(condRow:Int, index:IrValueId, negated:Bool):IrValueId {
+	public static function extractUpperBoundOf(body:IrBody, condRow:Int, index:IrValueId, negated:Bool):IrValueId {
 		if (body.operandCount(condRow) != 2)
 			return IrValueId.of(-1);
 		var op = body.opcode(condRow);
 		var a = body.operand(condRow, 0), b = body.operand(condRow, 1);
-		if (!isInt(a) || !isInt(b))
+		if (!isIntValue(body, a) || !isIntValue(body, b))
 			return IrValueId.of(-1);
 		if (!negated) {
 			if ((op == IrOpcode.Less || op == IrOpcode.UnsignedLess) && a == index)
@@ -656,6 +641,21 @@ class IrLoopBounds {
 		}
 		return IrValueId.of(-1);
 	}
+
+	static inline function isIntValue(body:IrBody, value:IrValueId):Bool
+		return switch body.valueType(value) {
+			case I32: true;
+			default: false;
+		};
+
+	inline function dominatesAllBackEdges(header:Int, arm:Int):Bool
+		return dominatesAllBackEdgesOf(graph, header, arm);
+
+	inline function dominatingBranchEdge(guard:Int, target:Int):Null<{termRow:Int, negated:Bool}>
+		return dominatingBranchEdgeOf(body, graph, guard, target);
+
+	inline function extractUpperBound(condRow:Int, index:IrValueId, negated:Bool):IrValueId
+		return extractUpperBoundOf(body, condRow, index, negated);
 
 	/**
 	 * Proves `limit <= ArraySize(array) - minMargin` (with `minMargin >= 0`) at `(atBlock, atRow)` with no intervening
@@ -1175,18 +1175,6 @@ class IrLoopBounds {
 	}
 
 	/**
-	 * Calls that leave every array's size as it is: the runtime's value array reads and checks, and the conversions of a
-	 * scalar to and from its storage word (`IrScalarWordBits`).
-	 */
-	static function readsValueArray(sym:compiler.ir.IrSymbol):Bool {
-		if (IrScalarWordBits.isTransport(sym.intrinsic()))
-			return true;
-		var name = sym.name;
-		return StringTools.startsWith(name, "__value_array_read_") || name == "__value_array_validate"
-			|| name == "__value_array_check_index" || name == "__value_array_is_initialized";
-	}
-
-	/**
 	 * Whether row `row` of the body being read leaves every array at least as long as it is: it runs no code of the
 	 * program's and shrinks no array. Only the rows named here do; anything else, every other call included, may. Both the
 	 * loops' proofs and the HashLink backends' proofs within a block (`HlArrayBounds`) ask this.
@@ -1195,51 +1183,15 @@ class IrLoopBounds {
 	 * `ConstNull` or between non-object/non-dynamic types that cannot define `__compare`. A write of an array element or of
 	 * a class's field only ever grows an array, and a throw leaves the proofs with the code it leaves.
 	 */
-	public function keepsArrays(row:Int):Bool
-		return switch body.opcode(row) {
-			case IrOpcode.Phi, IrOpcode.ConstVoid, IrOpcode.ConstInt, IrOpcode.ConstInt64, IrOpcode.ConstFloat,
-				IrOpcode.ConstString,
-				IrOpcode.ConstBool, IrOpcode.ConstNull, IrOpcode.TypeValue, IrOpcode.StaticDataAddress,
-				IrOpcode.PointerOffset,
-				IrOpcode.MemoryLoad, IrOpcode.SpanGet, IrOpcode.ToDyn, IrOpcode.IntToFloat, IrOpcode.IntToInt64,
-				IrOpcode.Int64ToInt,
-				IrOpcode.Int64ToFloat, IrOpcode.UnsignedToFloat, IrOpcode.FloatToInt,
-				IrOpcode.FloatToFloat, IrOpcode.Upcast, IrOpcode.ExactCast, IrOpcode.ClassId, IrOpcode.ExactTypeTest,
-				IrOpcode.GlobalGet,
-				IrOpcode.TypeDescriptor,
-				IrOpcode.GlobalSet,
-				IrOpcode.StaticClosure, IrOpcode.InstanceClosure, IrOpcode.NewObject, IrOpcode.ValueInit,
-				IrOpcode.FieldGet,
-				IrOpcode.ArrayGet, IrOpcode.ArraySet, IrOpcode.ArraySize, IrOpcode.MakeEnum, IrOpcode.EnumIndex,
-				IrOpcode.EnumField, IrOpcode.BeginTry,
-				IrOpcode.EndTry,
-				IrOpcode.Catch, IrOpcode.Unreachable, IrOpcode.Return, IrOpcode.Throw, IrOpcode.Rethrow, IrOpcode.Jump,
-				IrOpcode.Branch, IrOpcode.Switch:
-				true;
-			case IrOpcode.Add, IrOpcode.Sub, IrOpcode.Mul, IrOpcode.Div, IrOpcode.Mod, IrOpcode.BitAnd, IrOpcode.BitXor,
-				IrOpcode.BitOr, IrOpcode.ShiftLeft, IrOpcode.ShiftRight, IrOpcode.UnsignedShiftRight, IrOpcode.Less,
-				IrOpcode.LessEqual, IrOpcode.UnsignedLess, IrOpcode.UnsignedLessEqual,
-				IrOpcode.UnsignedDiv,
-				IrOpcode.UnsignedMod:
-				isScalar(body.valueType(body.operand(row, 0))) && isScalar(body.valueType(body.operand(row, 1)));
-			case IrOpcode.Equal:
-				var a = body.operand(row, 0), b = body.operand(row, 1);
-				var ra = body.definingRow(a), rb = body.definingRow(b);
-				(ra >= 0 && body.opcode(ra) == IrOpcode.ConstNull)
-					|| (rb >= 0 && body.opcode(rb) == IrOpcode.ConstNull)
-					|| (isPureEqualType(body.valueType(a)) && isPureEqualType(body.valueType(b)));
-			case IrOpcode.FieldSet:
-				switch body.valueType(body.operand(row, 0)) {
-					case Obj(_): true;
-					default: false;
-				}
-			case IrOpcode.Call:
-				var sym = body.symbol(row);
-				sym.hasFlag(IrSymbol.FLAG_RECEIVER_CHECK | IrSymbol.FLAG_REFERENCE_IDENTITY
-					| IrSymbol.FLAG_ALLOCATES_ARRAY | IrSymbol.FLAG_STRING_LENGTH)
-					|| tables.pureCalls.exists(sym.id) || readsValueArray(sym);
-			default: false;
-		};
+	public function keepsArrays(row:Int):Bool {
+		if (body.opcode(row) == IrOpcode.Call) {
+			var sym = body.symbol(row);
+			return sym.hasFlag(IrSymbol.FLAG_RECEIVER_CHECK | IrSymbol.FLAG_REFERENCE_IDENTITY
+				| IrSymbol.FLAG_ALLOCATES_ARRAY | IrSymbol.FLAG_STRING_LENGTH)
+				|| tables.pureCalls.exists(sym.id) || IrEffectQueries.readsValueArray(sym);
+		}
+		return IrEffectQueries.keepsArraysNonCall(body, row);
+	}
 
 	inline function isArraySizeOf(value:IrValueId, array:IrValueId):Bool {
 		var row = body.definingRow(value);

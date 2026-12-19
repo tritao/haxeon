@@ -4,6 +4,7 @@ import compiler.ir.Ir;
 import compiler.ir.IrBody;
 import compiler.ir.IrFieldStorage;
 import compiler.ir.IrOpcode;
+import compiler.ir.IrPosition;
 import compiler.ir.IrValueId;
 
 /** Preserve storage semantics when replacing a field or array element with a register. */
@@ -30,6 +31,17 @@ class IrStoreNormalization {
 			default:
 		}
 		return false;
+	}
+
+	/** Creates an unlinked default zero/null constant row for `type`. */
+	public static function zeroRow(body:IrBody, output:IrValueId, type:IrType, provenance:IrPosition):Int {
+		body.beginRow();
+		return switch type {
+			case F32, F64: body.endRow(IrOpcode.ConstFloat, output, body.addFloat(0.0), provenance);
+			case Bool: body.endRow(IrOpcode.ConstBool, output, 0, provenance);
+			case I32, I64: body.endRow(IrOpcode.ConstInt, output, 0, provenance);
+			default: body.endRow(IrOpcode.ConstNull, output, 0, provenance);
+		};
 	}
 
 	public static function normalize(body:IrBody, block:Int, row:Int, value:IrValueId, declared:IrType,

@@ -186,7 +186,7 @@ struct VirtualList implements Stateful<VirtualListState> implements Equatable {
 	function rowKey(state:VirtualListState, index:Int):String {
 		if (slotBuilder != null) return state.slotKeys[state.slots[index - state.first]].rawValue;
 		var resolver = keyForIndex;
-		return resolver != null ? resolveCustomRowKey(resolver, index) : Std.string(index);
+		return resolver != null ? resolveCustomRowKey(resolver, index) : '$index';
 	}
 
 	function rowView(state:VirtualListState, index:Int, scopeKey:String):View {

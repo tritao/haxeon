@@ -70,7 +70,7 @@ class Shards {
 					group.run()
 				catch (error:Exception) {
 					failures.push(group.name);
-					println('  FAIL ${group.name}: ${Std.string(error)}');
+					println('  FAIL ${group.name}: $error');
 					continue;
 				}
 			println('  ${group.name}: ${round(groupStarted.elapsed())} s');
@@ -165,13 +165,13 @@ class Shards {
 
 	static function parse(text:String):{shard:Int, count:Int} {
 		var parts = text.split("/"),
-			shard = parts.length == 2 ? Std.parseInt(parts[0]) : null,
-			count = parts.length == 2 ? Std.parseInt(parts[1]) : null;
-		if (shard == null || count == null || count < 1 || shard < 1 || shard > count)
+			shard = parts.length == 2 ? Int.parse(parts[0]).unwrapOr(0) : 0,
+			count = parts.length == 2 ? Int.parse(parts[1]).unwrapOr(0) : 0;
+		if (count < 1 || shard < 1 || shard > count)
 			throw new Exception('Expected "--shard I/N" with 1 <= I <= N, got "$text"');
 		return {shard: shard, count: count};
 	}
 
 	static function round(seconds:Float):String
-		return Std.string(Math.round(seconds * 10) / 10);
+		return '${Math.round(seconds * 10) / 10}';
 }

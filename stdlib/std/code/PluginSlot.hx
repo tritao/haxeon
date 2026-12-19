@@ -90,7 +90,7 @@ class PluginSlot {
 			candidate.activation = GenerationActive;
 		} catch (error:Exception) {
 			if (!tryDisposeInactive(candidate))
-				fail('Initial candidate disposal failed after ${Std.string(error)}: $lastCleanupError');
+				fail('Initial candidate disposal failed after $error: $lastCleanupError');
 			throw error;
 		}
 		current = candidate;
@@ -127,7 +127,7 @@ class PluginSlot {
 		} catch (error:Exception) {
 			previous.activation = GenerationUnknown;
 			tryDisposeInactive(candidate);
-			fail('Previous generation deactivation failed: ${Std.string(error)}');
+			fail('Previous generation deactivation failed: $error');
 		}
 		try {
 			plugin.activate();
@@ -137,7 +137,7 @@ class PluginSlot {
 		} catch (error:Exception) {
 			if (!deactivateForRetirement(candidate)) {
 				retirementBacklog.push(candidate);
-				fail('Candidate cleanup failed after ${Std.string(error)}: $lastCleanupError');
+				fail('Candidate cleanup failed after $error: $lastCleanupError');
 			}
 			tryDisposeInactive(candidate);
 			recover(previous, error);
@@ -152,7 +152,7 @@ class PluginSlot {
 			dispose(previous.module)
 		catch (error:Exception) {
 			retirementBacklog.push(previous);
-			lastCleanupError = Std.string(error);
+			lastCleanupError = '$error';
 			throw new Exception('plugin slot "$name" started generation $generation but retiring the previous one failed: $lastCleanupError');
 		}
 	}
@@ -174,7 +174,7 @@ class PluginSlot {
 			try
 				dispose(owned.module)
 			catch (error:Exception) {
-				lastCleanupError = Std.string(error);
+				lastCleanupError = '$error';
 				fail('Module disposal failed: $lastCleanupError');
 			}
 			current = null;
@@ -186,7 +186,7 @@ class PluginSlot {
 			try
 				dispose(retired.module)
 			catch (error:Exception) {
-				lastCleanupError = Std.string(error);
+				lastCleanupError = '$error';
 				fail('Retired module disposal failed: $lastCleanupError');
 			}
 			retirementBacklog.shift();
@@ -202,7 +202,7 @@ class PluginSlot {
 			status = Active;
 		} catch (recovery:Exception) {
 			previous.activation = GenerationUnknown;
-			fail('Recovery failed after ${Std.string(cause)}: ${Std.string(recovery)}');
+			fail('Recovery failed after $cause: $recovery');
 		}
 	}
 
@@ -215,7 +215,7 @@ class PluginSlot {
 			return true;
 		} catch (error:Exception) {
 			owned.activation = GenerationUnknown;
-			lastCleanupError = Std.string(error);
+			lastCleanupError = '$error';
 			return false;
 		}
 	}
@@ -225,7 +225,7 @@ class PluginSlot {
 			dispose(owned.module)
 		catch (error:Exception) {
 			retirementBacklog.push(owned);
-			lastCleanupError = Std.string(error);
+			lastCleanupError = '$error';
 			return false;
 		}
 		return true;
