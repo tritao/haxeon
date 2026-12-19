@@ -55,6 +55,7 @@ class TestCatalog {
 		"SourceEnumTagMain",
 		"GeneratedDependencyCompletionMain",
 		"RetiredSourceClassMain",
+		"ReturningModuleWarmMain",
 		"KeyPathTypingMain",
 		"KeyPathSpecMain",
 		"InheritedMethodContractMain",

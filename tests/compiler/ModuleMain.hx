@@ -72,7 +72,8 @@ class ModuleMain {
 			throw "Adding a constant renumbered an existing constant";
 		var firstBytes = HlWriter.encodeFunction(functionNamed(added.artifact.hashLink().module, "Math.add")),
 			unchangedMain = moduleOf(compiler, "Main"),
-			addIr = moduleOf(compiler, "Math").units.ir("Math.add");
+			addIr = moduleOf(compiler, "Math").units.ir("Math.add"),
+			mathRevision = moduleOf(compiler, "Math").revision;
 		compiler.update("Math.hx", "function add(a:Int, b:Int):Int { var sum = a + b; return sum; }");
 		var result = compiler.compile("Main");
 		if (moduleOf(compiler, "Main") != unchangedMain)
@@ -83,8 +84,10 @@ class ModuleMain {
 			throw "Dependent module was reparsed";
 		if (moduleOf(compiler, "Main").typeVersion != 1)
 			throw "Body edit retyped dependent module";
-		if (moduleOf(compiler, "Main").units.typedAt("Main.main") != 1
-			|| moduleOf(compiler, "Math").units.typedAt("Math.add") != 2)
+		// A revision names a module's text: the edit gave Math another, and Main kept its own.
+		if (moduleOf(compiler, "Main").units.typedAt("Main.main") != unchangedMain.revision
+			|| moduleOf(compiler, "Math").revision == mathRevision
+			|| moduleOf(compiler, "Math").units.typedAt("Math.add") != moduleOf(compiler, "Math").revision)
 			throw "Typed functions were not tied to their source revision";
 		if (moduleOf(compiler, "Math").units.ir("Math.add") == addIr)
 			throw "Edited function IR was not regenerated";

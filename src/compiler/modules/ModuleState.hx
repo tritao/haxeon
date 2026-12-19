@@ -8,6 +8,7 @@ import compiler.syntax.Ast.AstProgram;
 import compiler.syntax.AstFunctions;
 import compiler.syntax.TokenTable;
 import compiler.types.DeclarationTypes.InferredSignature;
+import sys.thread.Mutex;
 
 /**
  * Incremental artifacts and last-known-good state owned by one source module.
@@ -29,7 +30,13 @@ class ModuleState {
 
 	/** The SHA-256 of `loadedText` once asked for (`loadedDigest`), kept until the caller supplies other text. */
 	var loadedTextDigest:Null<String> = null;
-	public var revision:Int = 1;
+	/**
+	 * Which text of the module this state holds, as what is made from a module is keyed (`CanonicalModule.validFor`, the units'
+	 * `typedAt`, editor models): no two texts of any module get the same one, so a module whose file is removed and comes back as
+	 * a new state is never taken for the one that left, whose text and source may be released (`Compiler.adoptCandidate`).
+	 * A copy (`copy`) keeps its state's.
+	 */
+	public var revision:Int = nextRevision();
 	public var parseVersion:Int = 0;
 	public var typeVersion:Int = 0;
 
@@ -194,6 +201,19 @@ class ModuleState {
 		return freed;
 	}
 
+	@:processWide("guards `lastRevision` across the threads that load and parse modules")
+	static final revisionLock = new Mutex();
+
+	@:processWide("the last `revision` handed out: unique in the process, as the session's caches outlive a module's states")
+	static var lastRevision = 0;
+
+	static function nextRevision():Int {
+		revisionLock.acquire();
+		var revision = ++lastRevision;
+		revisionLock.release();
+		return revision;
+	}
+
 	public function new(name, source) {
 		this.name = name;
 		this.source = source;
@@ -271,7 +291,7 @@ class ModuleState {
 	/** The compiler replaces the text it compiles; the text the caller supplied stays as it was. */
 	public function render(source:SourceFile):Void {
 		this.source = source;
-		revision++;
+		revision = nextRevision();
 		clearParsed();
 		diagnostics = [];
 		outline = null;
