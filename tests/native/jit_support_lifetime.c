@@ -67,7 +67,7 @@ static hl_runtime_module *load_fixture( const char *prefix, const char *label, i
 	if( status != HL_RUNTIME_OK ) {
 		fprintf(stderr,"%s: module load failed with status %d\n",label,(int)status);
 		module = NULL;
-	} else if( (*function_id = hl_runtime_module_function_id(module,"main")) < 0 ) {
+	} else if( (*function_id = hl_runtime_module_function_id(module,"Main.main")) < 0 ) {
 		fprintf(stderr,"%s: the module has no main function\n",label);
 		hl_runtime_module_release(module);
 		module = NULL;

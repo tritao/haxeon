@@ -22,7 +22,7 @@ function main():Int {
 	var build = compiler.compile("Probe");
 	var module = LoadedModule.load(BackendArtifacts.hashLinkBytes(BackendArtifacts.hashLink(build.artifact)).flatten(),
 		BackendArtifacts.hashLink(build.artifact).runtimeIdentity).unwrap();
-	var id = module.functionId("main");
+	var id = module.functionId("Probe.main");
 	if (id == null) throw "compiled entry has no stable function ID";
 	var answer = module.callInt(id);
 	module.dispose();
@@ -58,7 +58,7 @@ function main():Int {
 	var replacement =
 		LoadedModule.load(BackendArtifacts.hashLinkBytes(BackendArtifacts.hashLink(next.artifact)).flatten(),
 		BackendArtifacts.hashLink(next.artifact).runtimeIdentity).unwrap();
-	var nextId = replacement.functionId("main");
+	var nextId = replacement.functionId("Probe.main");
 	if (nextId == null) throw "incremental entry lost its function ID";
 	var updated = replacement.callInt(nextId);
 	replacement.dispose();
