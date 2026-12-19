@@ -497,6 +497,9 @@ class WasmScalarAbi {
 		var type = body.valueType(value), id:Int = value;
 		return switch body.opcode(row) {
 			case IrOpcode.ToDyn if (planningBoundaries && (body.operand(row, 0):Int) == id): true;
+			// A receiver check reads only whether the closure is null: it neither calls nor keeps it. Null safety puts one before
+			// a call through a field it stores as nullable, as it does every field of a `@:nullSafety(Off)` class.
+			case IrOpcode.Call if (body.symbol(row).hasFlag(IrSymbol.FLAG_RECEIVER_CHECK)): true;
 			case IrOpcode.Call:
 				var sym = body.symbol(row),
 					name = sym.name,

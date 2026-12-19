@@ -1,13 +1,15 @@
+using compiler.compilation.BackendArtifact.BackendArtifacts;
 import compiler.CompileOptions;
+import compiler.Compiler;
 import compiler.Frontend;
+import compiler.backend.BackendTargets;
+import compiler.backend.wasm.WasmBackend;
 import compiler.core.Symbol.SymbolTable;
 import compiler.ir.Ir;
 import sys.io.File;
 
 /** Managed values need their own generic ABI while ordinary references continue to share one. */
 class GenericStructFunctionMain {
-	static final scalarScratch = new compiler.ir.IrPassScratch();
-
 	static function main():Void {
 		var source = File.getContent("tests/programs/generic-struct-functions.hx");
 		var program = Frontend.compile(source);
@@ -50,12 +52,17 @@ class GenericStructFunctionMain {
 			if (GeneratedProgramRunner.exitCode(incremental.compile("Main")) != expected)
 				throw "generic struct specialization failed after an incremental edit";
 		}
-		checkWasmGcAllocations();
+		checkAllocations();
 		Sys.println("PASS: generic functions retain distinct managed value representations");
 	}
 
-	static function checkWasmGcAllocations():Void {
-		// Census's statics are set by `prepare`, which the host calls first: they have no initial value, outside null safety.
+	/**
+	 * A struct a generic function takes, and gives to a closure, allocates nothing per call. Compiled as a build compiles it,
+	 * for each target, so what is measured is what a program gets. Census's statics are set by `prepare`, which `main` calls
+	 * first: they have no initial value, outside null safety, which stores them as nullable. The closure is then read through a
+	 * receiver check, which must leave it the scalar callable ABI on Wasm (`WasmScalarAbi.safeClosureUse`).
+	 */
+	static function checkAllocations():Void {
 		var source = 'class Owner { public function new() {} } '
 			+ 'struct Value { public var number:Int; public var owner:Owner; public function new(number:Int, owner:Owner) '
 			+ '{ this.number=number; this.owner=owner; } } function identity<T>(value:T):T return value; '
@@ -63,44 +70,46 @@ class GenericStructFunctionMain {
 			+ '@:nullSafety(Off) class Census { public static var owner:Owner; public static var operation:Value->Int; '
 			+ 'static function number(value:Value):Int return value.number; '
 			+ 'public static function prepare():Void { owner=new Owner(); operation=number; } '
-			+ 'public static function perform(n:Int):Int { var sum=0; for(i in 0...n) { var value=identity(new Value(i,owner)); '
-			+ 'if(value.owner!=owner) return -1; sum+=apply(value,operation); } return sum; } } function main():Int return 42;';
-		for (inlineEnabled in [false, true]) {
-			// Typed for the target it lowers to: the standard library has a form for each (`std.thread.Mutex` has no natives on Wasm).
-			var program = Frontend.compile(source, "wasm-gc");
-			compiler.ir.passes.arrays.IrValueArrayProgramRewrite.rewriteAll(program, 32, WasmGc);
-			compiler.ir.passes.values.IrValueConstructors.rewrite(program);
-			compiler.ir.passes.values.IrValuePhiScalarization.rewrite(program);
-			compiler.ir.passes.scalars.IrScalarArguments.rewrite(program, true);
-			compiler.ir.passes.values.IrValuePhiScalarization.rewrite(program);
-			var objects = compiler.ir.IrObjectTable.of([for (object in program.objects) object.name => object]);
-			program.functions =
-				[for (fn in program.functions) compiler.ir.passes.scalars.IrScalarReplacement.rewriteBody(fn, objects,
-				scalarScratch,
-				false, true)];
-			compiler.ir.passes.nullability.IrNullableScalarFlow.rewrite(program);
-			compiler.ir.passes.IrInliner.run(program,
-				compiler.ir.pipeline.TargetProfile.wasm, new CompileOptions({inlining: inlineEnabled}));
-			var bytes = new compiler.backend.wasm.WasmBackend().compile(program, {
-				target: WasmGc,
-				debugNames: true,
-				wasmGcAllocationCount: true,
-				exports: ["Census.prepare", "Census.perform"]
-			}).bytes;
-			var directory = Sys.getCwd() + "/out/test-tools";
-			if (!sys.FileSystem.exists(directory)) sys.FileSystem.createDirectory(directory);
-			var path = directory + "/generic-struct-function-census-" + Std.random(0x7fffffff) + ".wasm";
-			File.saveBytes(path, bytes);
-			var script =
-				'const fs=require("fs"), i=new WebAssembly.Instance(new WebAssembly.Module(fs.readFileSync(process.argv[1]))); '
-				+ 'i.exports.main(); i.exports["Census.prepare"](); for(const n of [8,1024]) { const before=i.exports.__allocation_count(); '
-				+ 'const result=i.exports["Census.perform"](n), count=i.exports.__allocation_count()-before; '
-				+ 'if(result!==n*(n-1)/2 || count!==0) throw Error("n="+n+", result="+result+", allocations="+count); }';
-			var process = new sys.io.Process("node", ["-e", script, path]);
-			var error = process.stderr.readAll().toString(), status = process.exitCode();
-			process.close();
-			sys.FileSystem.deleteFile(path);
-			if (status != 0) throw 'Wasm GC generic value allocation census (inline=$inlineEnabled): $error';
-		}
+			+ '@:expose public static function perform(n:Int):Int { var sum=0; for(i in 0...n) { var value=identity(new Value(i,owner)); '
+			+ 'if(value.owner!=owner) return -1; sum+=apply(value,operation); } return sum; } } '
+			+ 'function main():Int { Census.prepare(); if (Census.perform(8) != 28) return 1; '
+			+ '#if !wasm for (count in [8, 1024]) { std.memory.Collector.startCensus(0); '
+			+ 'var before = std.memory.Collector.allocatedBytes(); var result = Census.perform(count); '
+			+ 'var allocated = std.memory.Collector.allocatedBytes() - before; std.memory.Collector.stopCensus(); '
+			+ 'if (result != (count * (count - 1) >> 1) || allocated != 0) return 2; } #end return 42; }';
+		for (target in ["hl", "wasm32", "wasm-gc"])
+			for (inlining in [false, true]) {
+				var compiler = new Compiler("stdlib");
+				compiler.configure("generic-struct-census-" + target + inlining, "generic-struct-census",
+					BackendTargets.defines(target));
+				compiler.options = new CompileOptions({inlining: inlining});
+				// A plain build, as `haxeon build` makes: a live one keeps reflection, which can box.
+				compiler.livePatching = false;
+				compiler.update("Main.hx", source);
+				var compiled = compiler.compile("Main");
+				var directory = Sys.getCwd() + "/out/test-tools";
+				if (!sys.FileSystem.exists(directory)) sys.FileSystem.createDirectory(directory);
+				var path = directory + "/generic-struct-census-" + target + "-" + inlining + "-"
+					+ Std.random(0x7fffffff)
+					+ (target == "hl" ? ".hl" : ".wasm");
+				File.saveBytes(path, target == "hl"
+					? compiled.artifact.hashLink().hashLinkBytes().flatten()
+					: new WasmBackend().compile(compiled.ir, {
+						target: target == "wasm32" ? Wasm32 : WasmGc,
+						debugNames: true,
+						wasmMemoryStats: target == "wasm32",
+						wasmGcAllocationCount: target == "wasm-gc"
+					}).bytes);
+				var script =
+					'const e=new WebAssembly.Instance(new WebAssembly.Module(require("fs").readFileSync(process.argv[1]))).exports;'
+					+ 'if(e.main()!==42)throw Error("result");const c=e.__allocation_count||e["haxeon.memory.allocation_count"];'
+					+ 'for(const n of [8,1024]){const before=c(),result=e["Census.perform"](n),count=c()-before;'
+					+ 'if(result!==n*(n-1)/2||count!==0)throw Error("n="+n+", result="+result+", allocations="+count);}';
+				var status = Sys.command(target == "hl" ? TestHashLink.vm() : "node",
+					target == "hl" ? [path] : ["-e", script, path]);
+				sys.FileSystem.deleteFile(path);
+				if (status != (target == "hl" ? 42 : 0))
+					throw 'Generic value allocation census failed on $target inline=$inlining ($status)';
+			}
 	}
 }
