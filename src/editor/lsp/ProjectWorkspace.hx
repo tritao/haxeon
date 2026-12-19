@@ -573,10 +573,17 @@ class ProjectWorkspace {
 		return modulePath;
 	}
 
-	/** The compiler's path of a file under a source root: relative to the root, under its package's directory for a package root. */
+	/**
+	 * The compiler's path of a file under a source root: relative to the root, under its package's directory for a package root
+	 * when the file declares the package (`SourceManifestLoader.packagePath`), as the build places it.
+	 */
 	function modulePath(root:String, path:String):String {
 		var relative = relativePath(root, path), packageName = packageRootNames.get(Paths.key(root));
-		return packageName == null ? relative : SourceManifestLoader.packagePath(relative, packageName);
+		if (packageName == null)
+			return relative;
+		var source:Null<String> = try sys.FileSystem.exists(path)
+			? sys.io.File.getContent(path) : null catch (_:haxe.Exception) null;
+		return SourceManifestLoader.packagePath(relative, packageName, source);
 	}
 
 	public function diskPath(path:String):String {

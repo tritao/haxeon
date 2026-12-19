@@ -20,7 +20,7 @@ description: Work on Haxeon .hx code, haxeon.toml/haxeon.json projects, Immix GC
 ## Projects and targets
 
 - `haxeon create demo -t console` writes TOML. Keep one manifest; equivalent minimal JSON: `{"entry":"Main"}` with `src/Main.hx`. Libraries omit `entry`. Preview `haxeon migrate --dry-run`; migration removes the JSON.
-- `sourceRoots` defaults to `["src"]`. Scoped dependency roots prefix the package name. For a multi-package tree set `scopeSourceRoots = false` or list exceptions in `unscopedSourceRoots`.
+- `sourceRoots` defaults to `["src"]`. A scoped dependency root's files belong to the package and may declare it without its directories (`package pkg;` in `X.hx` is `pkg.X`); a file that declares no package is `X`. For a multi-package tree set `scopeSourceRoots = false` or list exceptions in `unscopedSourceRoots`.
 - In `[dependencies]`, registry keys use the short name (`gpu = "^0.3"`, `ui = "^0.3"`); local paths are manifest-relative and keys match `package.name` (`haxeon-gpu = { path = "../gpu" }`).
 - Also supported: `git` + `rev`, or cached pure-Haxe `haxelib` + exact `version`. `haxeon install` writes `haxeon.lock`; `haxeon install --locked` verifies; `haxeon update` re-resolves. An `app` gets managed runners; `haxeon create . --eject windows` to customize one.
 

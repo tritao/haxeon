@@ -9,6 +9,10 @@ import build.execution.ExecutionPlan;
 import cli.HaxeArguments;
 import compiler.CompileOptions;
 import compiler.NullSafetyRule.NullSafetyMode;
+import compiler.driver.CompilationUnitSession;
+import compiler.driver.CompilerArguments;
+import compiler.driver.CompilerDriver;
+import compiler.driver.CompilerSession;
 import compiler.service.LanguageService;
 import editor.lsp.EditorSources;
 import editor.lsp.ProjectWorkspace;
@@ -30,6 +34,7 @@ class NullSafetySettingMain {
 		testCompilerInputs();
 		testListedSources();
 		testUnits();
+		testUndeclaredPackageModules();
 		testHaxeMacro();
 		Sys.println("PASS: null-safety settings are read, derived per package, and passed to the compiler");
 	}
@@ -175,6 +180,97 @@ class NullSafetySettingMain {
 			"the unit passes its package's null-safety rules: " + flags("--null-safety="));
 		expect(flags("--warning=") == "--warning=unused-local=off:Example --warning=unused-local=off:Value",
 			"the unit passes its package's warning levels: " + flags("--warning="));
+		FileTree.remove(root);
+	}
+
+	/**
+	 * A file of a dependency's scoped root that declares no package is the module its declaration names, `Value2`, in the unit
+	 * compile as in a whole program's (`ModulePath.inPackageRoot`): its package's settings, rules on that module, reach it either
+	 * way, and so the build reports the same with the unit cache on or off. The package's name is no dot path.
+	 */
+	static function testUndeclaredPackageModules():Void {
+		var root = temporaryDirectory("null-safety-undeclared"),
+			app = Path.join([root, "app"]),
+			kit = Path.join([root, "kit"]);
+		write(app, "haxeon.json",
+			'{"version":1,"package":{"name":"app"},"entry":"Main","sourceRoots":["src"],"dependencies":{"value-kit":{"path":"../kit"}}}');
+		write(app, "src/Main.hx", "class Main {\n\tstatic function main():Void\n\t\ttrace(Value2.get());\n}\n");
+		write(kit, "haxeon.json", '{"version":1,"package":{"name":"value-kit"},"sourceRoots":["src"],'
+			+ '"nullSafety":"warn","warnings":{"unused-local":"off"}}');
+		write(kit, "src/Value2.hx", "class Value2 {\n"
+			+ "\tpublic static function get():Int {\n"
+			+ "\t\tvar unused = 1;\n"
+			+ "\t\tvar text:Null<String> = maybe();\n"
+			+ "\t\treturn text.length;\n"
+			+ "\t}\n"
+			+ "\tstatic function maybe():Null<String>\n"
+			+ "\t\treturn null;\n"
+			+ "}\n");
+		var project = ProjectDiscovery.discover(Path.join([app, "haxeon.json"])),
+			environment = new BuildEnvironment(project.root, Path.join([project.root, "build"])),
+			layout = new TargetLayout(environment),
+			plan:ExecutionPlan = PlanLowerer.lower(BuildPlanner.project(project, BuildIntent.Build, environment.target,
+				NativeArtifactDemand.Shared),
+				new LoweringContext(environment, {
+					project: project,
+					output: layout.hashLinkModulePath("main"),
+					compilerHome: build.Sdk.current(),
+					selfHosted: false
+				})),
+			unit:Null<Array<String>> = null,
+			program:Null<Array<String>> = null;
+		for (action in plan.actions)
+			switch action.action {
+				case Compiler(_, arguments, _, _, _):
+					if (StringTools.startsWith(action.id.value, "compile-unit:value-kit:"))
+						unit = arguments;
+					else if (StringTools.startsWith(action.id.value, "compile-project:"))
+						program = arguments;
+				default:
+			}
+		var unitArguments = Needed.present(unit, "the kit's unit compile"),
+			programArguments = Needed.present(program, "the program's compile");
+		// The build writes each compile's list of sources as it runs it.
+		var kitSources = [Path.join([kit, "src/Value2.hx"])];
+		function writeSources(arguments:Array<String>, sources:Array<String>):Void
+			for (argument in arguments)
+				if (StringTools.startsWith(argument, "--sources-file=")) {
+					var manifest = argument.substr("--sources-file=".length);
+					FileSystem.createDirectory(Path.directory(manifest));
+					File.saveContent(manifest, sources.join("\n") + "\n");
+				}
+		writeSources(unitArguments, kitSources);
+		writeSources(programArguments, [Path.join([app, "src/Main.hx"])].concat(kitSources));
+		var discovered = CompilationUnitSession.discoverDependencyPackages(CompilerArguments.parse(unitArguments));
+		expect(discovered.length == 1 && discovered[0].moduleNames.join(" ") == "Value2",
+			"the unit names the file that declares no package by its declaration: "
+			+ [for (unit in discovered) unit.moduleNames.join(" ")].join(", "));
+		var uncached = [
+			for (argument in programArguments)
+				if (!StringTools.startsWith(argument, "--unit-")) argument
+		].concat(["--unit-cache=off"]);
+		for (what in [
+			"the unit compile",
+			"the program's compile with the unit cache",
+			"the program's compile without the unit cache"
+		]) {
+			var printed:Array<String> = [];
+			function diagnostics(text:String):Void
+				printed.push(text);
+			try {
+				if (what == "the unit compile")
+					CompilerDriver.compileUnit(CompilerArguments.parse(unitArguments), null, new CompilerSession(),
+						null,
+						diagnostics);
+				else
+					CompilerDriver.compile(CompilerArguments.parse(what == "the program's compile with the unit cache"
+						? programArguments : uncached), null, new CompilerSession(), null, null, diagnostics);
+			} catch (error:Dynamic)
+				throw '$what failed: ' + Std.string(error);
+			var text = printed.join("\n");
+			expect(text.indexOf("W1003") >= 0, '$what reports the kit\'s null-safety finding as a warning: $text');
+			expect(text.indexOf("W1005") < 0, '$what leaves out the unused local the kit turns off: $text');
+		}
 		FileTree.remove(root);
 	}
 

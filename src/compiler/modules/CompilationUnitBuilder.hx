@@ -648,16 +648,20 @@ class CompilationUnitBuilder {
 				if (!isModuleIdentifier(stem))
 					continue;
 				var relative = prefix + stem;
-				var moduleName = packagePrefix == null || packagePrefix == ""
-					|| StringTools.startsWith(relative, packagePrefix + ".") ? relative : packagePrefix + "."
-					+ relative;
+				// Under a package-scoped root a file is the module its package declaration names (`ModulePath.inPackageRoot`).
+				var scope = packagePrefix != null && packagePrefix != "" && relative != packagePrefix
+					&& !StringTools.startsWith(relative, packagePrefix + ".") ? packagePrefix : null;
+				var bytes = scope != null
+					|| (candidatePackages != null && referenced != null) ? File.getBytes(full) : null;
+				var moduleName = scope != null && bytes != null ? ModulePath.inPackageRoot(relative, scope,
+					ModulePath.declaredPackage(bytes.toString())) : relative;
 				if (seen.exists(moduleName))
 					continue;
 				seen.set(moduleName, true);
-				if (candidatePackages != null && referenced != null) {
-					var bytes = File.getBytes(full);
+				if (bytes != null) {
 					hasher.hashBytes(bytes);
-					scanReferencedPackages(bytes, candidatePackages, referenced);
+					if (candidatePackages != null && referenced != null)
+						scanReferencedPackages(bytes, candidatePackages, referenced);
 				} else
 					hasher.hashFile(full);
 				out.push({name: moduleName, first: hasher.first, second: hasher.second, length: hasher.length});

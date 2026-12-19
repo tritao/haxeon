@@ -107,18 +107,23 @@ class ModuleSourceLoader {
 		var segments = name.split(".");
 		var found:Null<{path:String, text:String, standard:Bool, packageCode:Bool}> = null;
 		for (root in roots) {
-			var path:Null<String> = null;
+			var path:Null<String> = null, stripped = false;
 			if (root.packagePrefix == null)
 				path = modulePath(root.path, segments, 0, root.excludedSubdir);
-			else if (inPackage(segments, root.prefixNames))
-				path = modulePath(root.path, segments, 0, root.excludedSubdir)
-					?? modulePath(root.path, segments, root.prefixNames.length, root.excludedSubdir);
+			else if (inPackage(segments, root.prefixNames)) {
+				path = modulePath(root.path, segments, 0, root.excludedSubdir);
+				if (path == null) {
+					path = modulePath(root.path, segments, root.prefixNames.length, root.excludedSubdir);
+					stripped = path != null;
+				}
+			}
 			if (path == null)
 				continue;
 			var text = FileVersion.readSource(path);
 			// A file is the module its package declaration names: under a package-scoped root, "Runner.hx" declaring
-			// `package app` is app.Runner, not a root-package Runner that a plain root would also reach.
-			if (declaresOther(text, packageOf(name)))
+			// `package app` is app.Runner, not a root-package Runner that a plain root would also reach; and one declaring no
+			// package is Runner alone (`ModulePath.inPackageRoot`), not app.Runner as well.
+			if (declaresOther(text, packageOf(name)) || stripped && !scopedAs(text, segments, root.prefixNames, name))
 				continue;
 			// The standard library overrides Haxe's std by design, so a second copy beside it is not a second root.
 			if (found != null && !Paths.equals(found.path, path) && !found.standard && !root.isStandardLibrary)
@@ -267,7 +272,9 @@ class ModuleSourceLoader {
 				if (!modules.exists(moduleName)) {
 					var path = directory + "/" + entry,
 						text = FileVersion.readSource(path);
-					if (declaresOther(text, packageName))
+					if (declaresOther(text, packageName)
+						|| root.packagePrefix != null && relativePackage != packageName
+						&& !scopedAs(text, moduleName.split("."), root.prefixNames, moduleName))
 						continue;
 					var state = new ModuleState(moduleName, new SourceFile(path, text, root.isStandardLibrary));
 					state.packageCode = root.packageCode;
@@ -280,6 +287,14 @@ class ModuleSourceLoader {
 		result.sort(Reflect.compare);
 		return result;
 	}
+
+	/**
+	 * Whether the file of `text`, found under a package-scoped root of the package `prefixNames` by the names of `segments` after
+	 * them, is the module `name` (`ModulePath.inPackageRoot`): only when its declaration names the package.
+	 */
+	static function scopedAs(text:String, segments:Array<String>, prefixNames:Array<String>, name:String):Bool
+		return ModulePath.inPackageRoot(segments.slice(prefixNames.length).join("."), prefixNames.join("."),
+			ModulePath.declaredPackage(text)) == name;
 
 	/** Whether `text` declares a package other than `expected` (a file without a declaration is taken as written). */
 	static function declaresOther(text:String, expected:String):Bool {

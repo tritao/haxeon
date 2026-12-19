@@ -25,6 +25,25 @@ class ModulePath {
 		return segments.join(".");
 	}
 
+	/**
+	 * The module a file of a package-scoped root is (`--package-root`), `relative` being its name relative to the root
+	 * (`ui.Button` for `ui/Button.hx`) and `declared` its package declaration (`declaredPackage`): a file is the module its
+	 * package declaration names, as `ModuleSourceLoader.load` finds it. The package's name (`packageName`, which need be no dot
+	 * path) prefixes a file whose declaration names it (`package app;` in `Runner.hx` is `app.Runner`); a file that declares no
+	 * package, or the package of its directories, is taken as written (`Runner`, `ui.Button`), as under a plain root and in Haxe.
+	 * A file whose declaration names neither keeps the prefixed name, which nothing resolves.
+	 */
+	public static function inPackageRoot(relative:String, packageName:String, declared:String):String {
+		if (relative == packageName || StringTools.startsWith(relative, packageName + "."))
+			return relative;
+		var prefixed = packageName + "." + relative,
+			dot = relative.lastIndexOf("."),
+			directories = dot < 0 ? "" : relative.substring(0, dot);
+		if (declared == (dot < 0 ? packageName : packageName + "." + directories))
+			return prefixed;
+		return declared == "" || declared == directories ? relative : prefixed;
+	}
+
 	/** The package a source declares (its leading `package a.b;`, after comments and a script's `#!` line), or "" for the root package. */
 	public static function declaredPackage(text:String):String {
 		var index = StringTools.startsWith(text, "#!") ? text.indexOf("\n") : 0, length = text.length;

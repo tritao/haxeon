@@ -488,8 +488,12 @@ class CompilationUnitSession {
 			var name = task.name;
 			var deps = [for (dep in scan.dependencies) if (dep != name) dep];
 			var prefix = task.packagePrefix;
-			var filter = prefix != null ? CompilationUnitBuilder.packagePrefixFilter(prefix)
-				: CompilationUnitBuilder.moduleNamesFilter(scan.moduleNames);
+			// A scoped root's file that declares no package is no module of the prefix (`ModulePath.inPackageRoot`): the unit
+			// holds the modules its roots hold, by the names they have, and what else its package's name prefixes.
+			var filter = prefix != null ? CompilationUnitBuilder.combineFilters([
+				CompilationUnitBuilder.packagePrefixFilter(prefix),
+				CompilationUnitBuilder.moduleNamesFilter(scan.moduleNames)
+			]) : CompilationUnitBuilder.moduleNamesFilter(scan.moduleNames);
 			byName.set(name, {
 				unitName: name,
 				roots: task.roots,

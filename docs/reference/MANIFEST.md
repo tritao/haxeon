@@ -90,7 +90,7 @@ Paths are relative to the manifest's directory.
 | `package.friends` | array of strings | `[]` | Packages that may use this package's `internal` declarations as its own code does, such as its tests built as a project of their own. Only the package can name its friends. |
 | `entry` | string | none | The entry module of a program; a library has none. |
 | `sourceRoots` | array of strings | `["src"]` | Source directories. |
-| `scopeSourceRoots` | boolean | `true` | Prefix scoped modules with the package name: `X.hx` under a dependency's root is `pkg.X` for package `pkg`. The root project's roots are scoped only when its entry is the package or starts with the package name and a dot. Set false for a conventional multi-package source tree. |
+| `scopeSourceRoots` | boolean | `true` | Scope the roots to the package: their files belong to it (ownership, `friends`, private access), and a file may declare the package without its directories (`package pkg;` in `X.hx` is `pkg.X`). A module's name follows its package declaration: a file that declares no package is `X`, as in Haxe. The root project's roots are scoped only when its entry is the package or starts with the package name and a dot. Set false for a conventional multi-package source tree. |
 | `rootPackage` | string | none | Dotted Haxe package prefix for this package's source roots (for example `"haxeon.ui"`), letting `src/layout/Box.hx` declare `package haxeon.ui.layout;` without nesting directories under `src/haxeon/ui/`. Applies to all roots not listed in `unscopedSourceRoots`, for both the root project and dependencies, overriding `scopeSourceRoots`. |
 | `unscopedSourceRoots` | array of strings | `[]` | Roots (listed in `sourceRoots`) that may hold any package. |
 | `sources` | array of strings | `[]` | Compile exactly these files instead of every file under the roots. |
@@ -143,8 +143,8 @@ copy a field to a local before testing it. `"warn"` runs the strict checks as wa
 the package rule. Other strings, including `"loose"`, are manifest errors.
 
 Each package uses its own setting: the root project's applies to its sources and each dependency's to its own.
-A package's setting reaches what its source roots hold: its package for a root that
-holds only the package (`scopeSourceRoots`), and each top-level package and module of a root that may hold any. As in Haxe,
+A package's setting reaches what its source roots hold, by the packages its files declare: each top-level package they
+declare, and the module of each file that declares none. As in Haxe,
 `@:nullSafety` metadata in the source applies on top of the setting: `@:nullSafety(Off)` turns the checker off for what it marks,
 and bare `@:nullSafety` and legacy `@:nullSafety(Loose)` both mean Strict. What the checker reports is in
 [LANGUAGE_SUPPORT.md](LANGUAGE_SUPPORT.md#null-safety), "Null safety".
