@@ -86,7 +86,7 @@ function describeStyle(style:ComputedStyle):String {
 @:test function manySourcesKeepTheirNames():Void {
 	var builder = new StyleBuilder();
 	var properties = StyleProperty.all();
-	var last:Array<StyleSource> = [for (_ in properties) null];
+	var last:Array<Null<StyleSource>> = [for (_ in properties) null];
 	for (round in 0...300) {
 		var index = round % properties.length, property = properties[index];
 		if (property != StyleProperty.Opacity && property != StyleProperty.FontSize) continue;
@@ -98,6 +98,7 @@ function describeStyle(style:ComputedStyle):String {
 	var style = builder.build();
 	for (property in [StyleProperty.Opacity, StyleProperty.FontSize]) {
 		var expected = last[properties.indexOf(property)];
+		if (expected == null) return Expect.fail("no source was set for " + property.name);
 		var named = style.source(property);
 		Expect.that(named != null && named.selector == expected.selector, "the last source of " + property.name);
 		Expect.that(style.getNumber(property) == expected.rule, "the last value of " + property.name);

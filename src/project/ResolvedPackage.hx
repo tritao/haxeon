@@ -9,6 +9,8 @@ class ResolvedPackage {
 	public final name:String;
 	public final root:String;
 	public final manifest:PackageManifest;
+	/** The file the manifest was read from: the default one in `root`, or the one a path dependency names. */
+	public final manifestPath:String;
 	public final source:PackageSource;
 	public final sourceRoots:Array<String>;
 	public final unscopedSourceRoots:Array<String>;
@@ -21,7 +23,8 @@ class ResolvedPackage {
 	public final ffiProjections:Array<String>;
 	public final ffiImports:Array<ResolvedFfiImport>;
 
-	public function new(name:String, root:String, manifest:PackageManifest, sourceRoots:Array<String>,
+	public function new(name:String, root:String, manifest:PackageManifest, manifestPath:String,
+			sourceRoots:Array<String>,
 			unscopedSourceRoots:Array<String>,
 			sources:Array<String>, dependencies:Array<String>, nativeSources:Array<String>, includeDirs:Array<String>,
 			nativeCMakeInputs:Array<String>,
@@ -31,6 +34,7 @@ class ResolvedPackage {
 		this.name = name;
 		this.root = root;
 		this.manifest = manifest;
+		this.manifestPath = manifestPath;
 		this.source = source == null ? PackageSource.Path(root) : source;
 		this.sourceRoots = sourceRoots.copy();
 		this.unscopedSourceRoots = unscopedSourceRoots.copy();

@@ -44,7 +44,8 @@ import sys.io.File;
  * `unbound-local`, `module-namespace`, `throw-non-exception`, `integer-text`, `unreachable` and `missing-import` (TypedLint) need the
  * compiler's analysis, so each runs only when `--only` names it, through `typedRules`, which runs it in a tool that links the
  * compiler, or, for the first four, in the compile server of the files' project (`cli.Cli.lintInCheckServer`, unless
- * `--no-server`); of those only `missing-import` has a fix.
+ * `--no-server`); of those only `missing-import` has a fix. The opt-in rule `layering` (`--only layering --workspace FILE
+ * [--layering FILE]`, see LayeringLint) checks a workspace's units against its layering policy and takes no files.
  *
  * Each file's imports resolve against its own project: the source roots of the nearest manifest (haxeon.toml or haxeon.json) and
  * of its path dependencies, the directory its package declaration implies, Haxeon's standard library, and any manifest given with `--manifest`. Never against the
@@ -68,7 +69,7 @@ class LintCommand {
 	static final RULES =
 		"unused-imports, import-order, redundant-argument-name, function-lambda, resize-to-empty, redundant-boolean, "
 		+ "object-initializer, shared-mutable-static, prefer-final, shadowed-local, "
-		+ "unbound-local, module-namespace, throw-non-exception, integer-text, unreachable, missing-import";
+		+ "unbound-local, module-namespace, throw-non-exception, integer-text, unreachable, missing-import, layering";
 
 	/**
 	 * Lints the files `arguments` names. `typedRules` runs a typed rule on the expanded files and returns its status: the
@@ -83,6 +84,8 @@ class LintCommand {
 			index = 0,
 			only:Null<String> = null,
 			typedRule:Null<String> = null,
+			workspace:Null<String> = null,
+			policy:Null<String> = null,
 			pinWire:Null<String> = null;
 		while (index < arguments.length) {
 			var argument = arguments[index++];
@@ -104,10 +107,18 @@ class LintCommand {
 						| "unreachable" | "missing-import":
 						only = rule;
 						typedRule = rule;
+					case rule = "layering":
+						only = rule;
 					case other: throw new UsageError('Unknown lint rule "$other" (known: $RULES)');
 				}
-			}
-				else if (argument == "--manifest") {
+			} else if (argument == "--workspace" || argument == "--layering") {
+				if (index >= arguments.length)
+					throw new UsageError('Option "$argument" requires a value');
+				if (argument == "--workspace")
+					workspace = arguments[index++];
+				else
+					policy = arguments[index++];
+			} else if (argument == "--manifest") {
 				if (index >= arguments.length)
 					throw new UsageError('Option "--manifest" requires a value');
 				manifests.push(arguments[index++]);
@@ -116,6 +127,16 @@ class LintCommand {
 			else
 				paths.push(argument);
 		}
+		if (only == "layering") {
+			if (fix)
+				throw new InternalError('Rule "layering" has no fix: move each reference it names, or the policy');
+			var workspaceFile = workspace;
+			if (workspaceFile == null || paths.length != 0 || manifests.length != 0 || pinWire != null)
+				throw new UsageError("Usage: haxeon lint --only layering --workspace FILE [--layering FILE]");
+			return LayeringLint.run(workspaceFile, policy ?? workspaceFile);
+		}
+		if (workspace != null || policy != null)
+			throw new UsageError('Options "--workspace" and "--layering" belong to rule "layering"');
 		if (paths.length == 0)
 			throw new UsageError("haxeon lint requires at least one file");
 		var checkUnused = only == null || only == "unused-imports",

@@ -9,16 +9,20 @@ import sys.FileSystem;
 class ShaderInputs {
 	public static function roots(project:ResolvedProject):Array<String> {
 		var roots = [];
-		for (item in project.packages.packages) {
-			for (sourceRoot in item.sourceRoots) {
-				var path = Path.join([sourceRoot, "shaders"]);
-				if (FileSystem.exists(path) && FileSystem.isDirectory(path))
-					if (roots.indexOf(path) < 0)
-						roots.push(path);
-			}
-		}
+		for (item in project.packages.packages)
+			for (path in packageRoots(item))
+				if (roots.indexOf(path) < 0)
+					roots.push(path);
 		return roots;
 	}
+
+	/** The shader directories of one package: a `shaders` directory in any of its source roots. */
+	public static function packageRoots(item:ResolvedPackage):Array<String>
+		return [for (sourceRoot in item.sourceRoots) {
+			var path = Path.join([sourceRoot, "shaders"]);
+			if (FileSystem.exists(path) && FileSystem.isDirectory(path))
+				path;
+		}];
 
 	public static function output(buildRoot:String, target:Target):String
 		return Path.join([buildRoot, TargetLayout.directoryFor(target), "generated"]);

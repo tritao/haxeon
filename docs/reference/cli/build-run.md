@@ -242,6 +242,19 @@ print (`haxeon script.hx` sets it, so a script's lines appear as they are printe
 
 ### Debugging
 
+`run --launch-plan PATH` builds a host development project and, instead of launching it, writes how to: a JSON object with
+`command`, `arguments`, `cwd`, `program` (the module), `classPaths`, `environment` (the variables to set over the caller's,
+such as the library path that finds the native packages' libraries), `libraryDirectories` (where the program finds its shared
+libraries, in the order the loader searches them: the library path's, and an app's own directory) and `identity`, the SHA-256
+of what runs: the module's build id, the executable and every shared library in those directories. A tool that keeps what a
+program made can key it on `identity` and reuse it until a build changes any of them; one that reports which build of a library
+ran takes the first directory in `libraryDirectories` that holds it.
+
+With `--debug-port PORT` or `--diagnostics-port PORT`, the plan's arguments make the program wait before its entry point,
+for a debugger or for `hlprof-live` on that loopback port: the VM's own options for a console program, the runner's
+`--vm-debug-port=PORT` and `--vm-diagnostics-port=PORT` for an app. A tool that runs the plan itself (to watch the
+process, say) records it as `run --profile` would, without knowing which executable runs the program.
+
 `run --debug-port PORT` builds a host development project and waits for a debugger on a loopback port
 before entering the program. The VS Code extension provides F5 launch and a local attach configuration.
 See [Debug in VS Code](../../guides/00-get-started.md#debug-in-vs-code).
@@ -476,6 +489,8 @@ The workspace file lists the member projects. Paths are relative to the file:
 ```
 
 - `tags` let a run skip projects that need something the machine may lack (`--skip-tag TAG`, `--only NAME`).
+- An optional `layering` key holds the policy `haxeon lint --only layering` checks
+  ([lint](test-quality.md#lint)); the workspace commands ignore it.
 - CMake packages are identified by (source, target), not package name, so projects that request the same native
   tree share one configure, one build, and one set of runtime libraries.
 - `--jobs N` (default: CPU count) sets the total job limit and `--compilers N` (default 3) bounds simultaneous

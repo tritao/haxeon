@@ -3,7 +3,6 @@ package haxeon.editor;
 import std.bytes.Bytes;
 
 /** Caller-owned editable text whose public revision participates in reactive builds. */
-@:allow(haxeon.ui.widgets.text.TextEditorState)
 class TextDocument implements Observable {
 	/** Counts the changes; a build that reads the document rebuilds when it moves. */
 	public var revision(default, null):Int;
@@ -22,7 +21,11 @@ class TextDocument implements Observable {
 		revision = buffer.revision;
 	}
 
-	private function storage():TextDocumentBuffer return buffer;
+	/**
+	 * The buffer that holds the text, shared rather than copied, for a view that keeps its own offsets over the document, such
+	 * as a text editor. Edit through `replace`: a change made on the buffer does not move `revision`.
+	 */
+	public function storage():TextDocumentBuffer return buffer;
 
 	function get_codepointCount():Int {
 		var _ = revision;

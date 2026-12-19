@@ -14,8 +14,9 @@ import std.test.Expect;
 	wrapper.add(target);
 	for (kind in [UiEventKind.Focus, UiEventKind.Blur]) {
 		root.on(kind, event -> {
+			var current = event.currentTarget;
 			if (!event.target.equals(target.id) || event.phase != UiEventPhase.Capture
-				|| !event.currentTarget.equals(root.id)) throw new Exception("Invalid captured focus event");
+				|| current == null || !current.equals(root.id)) throw new Exception("Invalid captured focus event");
 			seen.push("root");
 			if (detach) wrapper.detach();
 		}, UiEventPhase.Capture);

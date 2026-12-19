@@ -10,13 +10,11 @@ import std.test.Expect;
 
 @:access(haxeon.ui.core.BuildContext) @:access(haxeon.ui.core.ViewRoot) @:access(haxeon.ui.core.Key.Slot)
 class RetainedNodeIdMain {
-	static var context:BuildContext;
-	static var mounted:IntNodeMap<RenderNode>;
-	static var childId:NodeId;
-	static var childScope:haxeon.ui.core.Key.Slot;
-	static var abandonedScope:haxeon.ui.core.Key.Slot;
-	public static function prepare():Void {
-		context = new BuildContext(new StateStore());
+	final context = new BuildContext(new StateStore());
+	final mounted = new IntNodeMap<RenderNode>(16);
+	final childId:NodeId;
+	final childScope:haxeon.ui.core.Key.Slot;
+	public function new() {
 		context.beginFrame();
 		var root = new TrackedScope("cached", () -> new RetainedBody()).build(context).node();
 		var owner = context.componentScopeAt(root);
@@ -24,19 +22,18 @@ class RetainedNodeIdMain {
 		childId = root.children[0].id;
 		childScope = owner.capturedSlot;
 		context.id("abandoned");
-		abandonedScope = context.slot;
+		var abandonedScope = context.slot;
 		context.stateStore.endFrame();
 		context.beginFrame();
 		if (context.keepAliveAt(new haxeon.ui.core.Key("cached"), TrackedScope.Kind) != root)
 			throw new Exception("Keeping the body alive did not find it");
 		context.stateStore.endFrame();
-		mounted = new IntNodeMap(16);
 		context.pruneKeyCaches(mounted, true);
 		if (childScope.cachedNodeId("child") != childId)
 			throw new Exception("Pruning dropped a child ID of a retained native body");
 		if (abandonedScope.cachedNodeId("abandoned") != null) throw new Exception("Pruning retained an abandoned ID");
 	}
-	public static function perform(frames:Int):Int {
+	public function perform(frames:Int):Int {
 		for (_ in 0...frames) {
 			context.idKeep.mountedOrHeld(mounted, context.stateStore);
 			context.rootSlot.pruneIds(context.idKeep);
@@ -47,15 +44,15 @@ class RetainedNodeIdMain {
 		return frames;
 	}
 	public static function retainedNodeIds():Void {
-		prepare();
-		if (perform(8) != 8) return Expect.fail("check 1");
+		var main = new RetainedNodeIdMain(), context = main.context;
+		if (main.perform(8) != 8) return Expect.fail("check 1");
 		var performed = 0;
-		Expect.noAllocations("retained-widget-ids", () -> performed = perform(1024));
+		Expect.noAllocations("retained-widget-ids", () -> performed = main.perform(1024));
 		if (performed != 1024) return Expect.fail("check 2");
 		context.beginFrame();
 		context.stateStore.endFrame();
-		context.pruneKeyCaches(mounted, true);
-		if (childScope.cachedNodeId("child") != null)
+		context.pruneKeyCaches(main.mounted, true);
+		if (main.childScope.cachedNodeId("child") != null)
 			throw new Exception("Disposed native body kept its child ID cache");
 		context.dispose();
 	}

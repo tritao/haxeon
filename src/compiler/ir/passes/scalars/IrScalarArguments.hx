@@ -1267,7 +1267,7 @@ class IrScalarArguments extends compiler.ir.pipeline.IrFunctionPass {
 	/** Prove that a fresh value and its nested places do not escape. With a proven snapshot-only method, repeated calls
 	 * to that same method are safe; otherwise retain the one-call restriction. The fresh receiver is non-null.
 	 */
-	function freshReceiver(body:IrBody, receiver:IrValueId, ?safeMethod:String):Bool {
+	function freshReceiver(body:IrBody, receiver:IrValueId, repeatable:Bool = false):Bool {
 		if (!isValue(body.valueType(receiver)))
 			return false;
 		var aliases = aliasesOf(body, receiver), fresh = false, uses = 0;
@@ -1296,14 +1296,14 @@ class IrScalarArguments extends compiler.ir.pipeline.IrFunctionPass {
 							case IrOpcode.FieldGet if (aliases.exists(body.operand(row, 0))):
 							case IrOpcode.MethodCall if ((body.operand(row, 0):Int) == (receiver:Int)
 								&& !hasAlias(body, row, aliases)
-								&& (safeMethod == null
-								|| resolveMethod(body.valueType(body.operand(row, 0)), body.symbol(row).name)
-								== safeMethod)):
+								&& (!repeatable
+								|| leavesReceiver(resolveMethod(body.valueType(body.operand(row, 0)),
+								body.symbol(row).name)))):
 								uses++;
 							case IrOpcode.Call if (body.operandCount(row) > 0
 								&& (body.operand(row, 0):Int) == (receiver:Int)
 								&& !hasAlias(body, row, aliases)
-								&& (safeMethod == null || body.symbol(row).name == safeMethod)):
+								&& (!repeatable || leavesReceiver(body.symbol(row).name))):
 								uses++;
 							default:
 								return false;
@@ -1311,18 +1311,26 @@ class IrScalarArguments extends compiler.ir.pipeline.IrFunctionPass {
 				row = body.nextRow(row);
 			}
 		}
-		return fresh && (uses == 1 || safeMethod != null && uses > 1);
+		return fresh && (uses == 1 || repeatable && uses > 1);
 	}
 
 	/**
-	 * Repeated calls are safe only when every receiver use is the same proven snapshot-only method. The candidate is read by
-	 * its signature: its body may be another worker's to rewrite while this stage runs in parallel.
+	 * A fresh place nothing else can reach gives a method that never writes its receiver what a snapshot of it would, so it may
+	 * take any number of calls when each of them is to such a method, whichever.
 	 */
-	function freshForCandidate(body:IrBody, receiver:IrValueId, name:String):Bool {
+	inline function freshForCandidate(body:IrBody, receiver:IrValueId, name:String):Bool
+		return freshReceiver(body, receiver, leavesReceiver(name));
+
+	/**
+	 * Whether `name` is a candidate whose receiver is `this` and that never writes it: a read-only receiver, or a snapshot-only
+	 * one that is not terminal (`terminalOnly` may write it). Read by its signature: its body may be another worker's to rewrite
+	 * while this stage runs in parallel.
+	 */
+	function leavesReceiver(name:Null<String>):Bool {
+		if (name == null || terminalOnly.exists(name))
+			return false;
 		var candidate = candidateOf(name);
-		var safe = candidate != null && candidate.arguments.length > 0
-			&& candidate.arguments[0].name == "this" ? name : null;
-		return freshReceiver(body, receiver, safe);
+		return candidate != null && candidate.arguments.length > 0 && candidate.arguments[0].name == "this";
 	}
 
 	/** A terminal call has no surviving value place to receive its receiver mutations. Scoped disposal and a

@@ -205,6 +205,27 @@ class NavigationScopesMain {
 		if (panelY(ui) != 0.0) return Expect.fail('the patched sheet settles at ${panelY(ui)}');
 		ui.dispose();
 	}
+
+	/** A stack given another style id while a push slides restyles at once, its slide kept. */
+	public static function restyledMidSlide():Void {
+		var ui = new UiContext(LayoutSession.create());
+		var frame = new LayoutFrame(300, 400);
+		var controller = new NavigationController({id: "home", build: () -> new Screen("home")});
+		var styleId = "first";
+		function build():View return new NavigationStack(controller, styleId:);
+		ui.submit(new KeyedRoot("stack", build), frame);
+		controller.push({id: "detail", build: () -> new Screen("detail")});
+		frame.deltaSeconds = 0.05;
+		for (_ in 0...2) ui.submit(new KeyedRoot("stack", build), frame);
+		if (controller.transitionKind == 0) return Expect.fail("the push is not sliding");
+		styleId = "second";
+		ui.submit(new KeyedRoot("restyled", build), frame);
+		var restyled = false;
+		var root = ui.root;
+		if (root != null) root.walk(node -> if (node.styleId == "second") restyled = true);
+		if (!restyled) return Expect.fail("the sliding stack kept its old style id");
+		ui.dispose();
+	}
 }
 
 // Lays out through NativeKit UI's layout session; a Wasm test run has no native libraries.
@@ -220,4 +241,7 @@ class NavigationScopesMain {
 
 @:test function liveReleaseMidSlideResumes():Void
 	NavigationScopesMain.liveReleaseMidSlideResumes();
+
+@:test function restyledMidSlide():Void
+	NavigationScopesMain.restyledMidSlide();
 #end

@@ -53,19 +53,13 @@ class ClosureTyper {
 	/**
 	 * What the lambda sees of the locals around it and writes of its own (`BodyResolution.lambdaFacts`): from its function's
 	 * resolution, or, for a lambda the typer built (`resolved` null), from resolving its statements, prologue first, within the
-	 * locals `scope` makes visible. `filled` are the declarations of the parameters its default-argument prologue writes,
-	 * which the typer adds after the resolution.
+	 * locals `scope` makes visible. A source lambda's resolution leaves out its default-argument prologue, whose fills run before the
+	 * body can make a closure and are no write one must share (`BodyTyper.typeFunction`).
 	 */
 	function lambdaFacts(arguments:Array<AstArgument>,
 			resolved:Null<compiler.types.analysis.BodyResolution.LambdaFacts>,
-			built:() -> Array<AstStatement>, scope:Scope,
-			filled:Array<Int>):compiler.types.analysis.BodyResolution.LambdaFacts {
-		if (resolved == null)
-			return BodyResolution.of(arguments, built(), scope.visibleDeclarations()).bodyFacts();
-		for (declaration in filled)
-			resolved.assigned.set(declaration, true);
-		return resolved;
-	}
+			built:() -> Array<AstStatement>, scope:Scope):compiler.types.analysis.BodyResolution.LambdaFacts
+		return resolved != null ? resolved : BodyResolution.of(arguments, built(), scope.visibleDeclarations()).bodyFacts();
 
 	/** Whether the last statement of a typed body is an expression of type Void, whose value an arrow returning it is nothing. */
 	static function endsInVoid(statements:Array<compiler.types.TypedAst.TypedStatement>):Bool
@@ -179,8 +173,7 @@ class ClosureTyper {
 					body.decodeBlock(start, count), session.relations);
 			return statements;
 		}
-		var facts = lambdaFacts(arguments, resolved, built, scope,
-			DefaultArguments.filledDeclarations(arguments, argumentTypes, session.relations)),
+		var facts = lambdaFacts(arguments, resolved, built, scope),
 			freeVariables = facts.free,
 			lambdaAssignments:Map<Int, Bool> = [];
 		// The local a free name of the lambda refers to: its declaration's binding, or the receiver for `this`.

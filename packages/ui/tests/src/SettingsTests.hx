@@ -23,6 +23,31 @@ import sys.io.File;
 class SettingsTests {
 	static final DIRECTORY = "build/settings-test";
 
+	public static function checkTrackedReads():Void {
+		var registry = new SettingsRegistry();
+		registry.define("editor/fonts/size", PropertyType.Int, PropertyValue.Int(14));
+		registry.define("editor/fonts/family", PropertyType.Text, PropertyValue.Text("Mono"));
+		var store = new SettingsStore(registry);
+		var sizeRuns = 0, defaultRuns = 0;
+		var size = new std.reactive.Derived(() -> {
+			sizeRuns++;
+			return store.getInt("editor/fonts/size");
+		});
+		var atDefault = new std.reactive.Derived(() -> {
+			defaultRuns++;
+			return store.isDefault("editor/fonts/size");
+		});
+		check(size.value == 14 && atDefault.value && sizeRuns == 1 && defaultRuns == 1,
+			"a computation reads a setting");
+		check(store.set("editor/fonts/size", PropertyValue.Int(16)) == null, "the size is set");
+		check(size.value == 16 && !atDefault.value, "a read setting's change reaches what read it");
+		store.reset("editor/fonts/size");
+		check(size.value == 14 && atDefault.value, "a reset reaches what read the setting");
+		var runs = sizeRuns;
+		check(store.set("editor/fonts/family", PropertyValue.Text("Sans")) == null, "the family is set");
+		check(size.value == 14 && sizeRuns == runs, "another setting's change leaves the computation alone");
+	}
+
 	public static function checkSettingsImprovements():Void {
 		var registry = new SettingsRegistry();
 		var options = new SettingOptions {tooltip = "Scale the whole application", restartRequired = true};
@@ -120,6 +145,13 @@ class SettingsTests {
 			thrown = true;
 		}
 		check(thrown, message);
+	}
+
+	/** The definition registered at `path`; a missing one fails the check. */
+	static function defined(registry:SettingsRegistry, path:String):SettingDefinition {
+		var definition = registry.get(path);
+		if (definition == null) throw new Exception('Setting $path is not defined');
+		return definition;
 	}
 
 	static function range(minimum:Float, maximum:Float):SettingOptions {
@@ -443,8 +475,8 @@ class SettingsTests {
 		check(catalog.categories("nothing matches this", true).length == 0, "no match, no categories");
 		check(catalog.categories("placement", true).length == 0, "the filter never reveals internal settings");
 
-		check(catalog.descriptor(catalogRegistry().get("network/debug_port"))
-			== catalog.descriptor(catalogRegistry().get("network/debug_port")),
+		check(catalog.descriptor(defined(catalogRegistry(), "network/debug_port"))
+			== catalog.descriptor(defined(catalogRegistry(), "network/debug_port")),
 			"a setting keeps one descriptor, so its editor keeps its state");
 	}
 
@@ -452,7 +484,7 @@ class SettingsTests {
 	public static function checkEditing():Void {
 		var store = new SettingsStore(sampleRegistry());
 		var catalog = new SettingsCatalog(store);
-		var size = catalog.descriptor(store.registry.get("interface/editor/fonts/main_font_size"));
+		var size = catalog.descriptor(defined(store.registry, "interface/editor/fonts/main_font_size"));
 		check(!size.recordHistory, "settings stay out of undo history");
 		var context = new CommandContext();
 		check(context.document == null, "no document is open");
@@ -679,6 +711,9 @@ class SettingsTests {
 
 @:test function listeners():Void
 	SettingsTests.checkListeners();
+
+@:test function trackedReads():Void
+	SettingsTests.checkTrackedReads();
 
 @:test function persistence():Void
 	SettingsTests.checkPersistence();

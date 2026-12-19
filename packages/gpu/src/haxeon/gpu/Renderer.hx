@@ -51,7 +51,12 @@ class Renderer implements Disposable {
 		return GpuResult.made(made.status, "renderer.create", () -> new Renderer(surface, made.out_renderer));
 	}
 
-	internal function nativeHandle():nkgpu_renderer {
+	/**
+	 * The native renderer, for a library whose own native code draws through it (a scene renderer attached to the app's
+	 * GPU), as `Surface.nativeHandle` gives the surface. It stays the renderer's: the caller neither keeps it past the
+	 * renderer's disposal nor destroys it.
+	 */
+	public function nativeHandle():nkgpu_renderer {
 		ensureLive();
 		return value;
 	}

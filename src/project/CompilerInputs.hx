@@ -23,6 +23,18 @@ typedef GeneratedFfiInputs = {
 	final projectionManifest:Null<String>;
 }
 
+/** What one package's manifest says about its own modules, as compiler rules (`CompilerInputs.packageRules`). */
+typedef PackageRules = {
+	/** Its null-safety mode on its own paths, then the rules it lists. */
+	final nullSafety:Array<NullSafetyRule>;
+
+	/** Its warning levels on its own paths, for a local package (a path or a workspace member). */
+	final localWarnings:Array<compiler.WarningRule>;
+
+	/** Every warning silenced on its own paths, for a fetched package. */
+	final fetchedWarnings:Array<compiler.WarningRule>;
+}
+
 /**
  * What a resolved project gives the compiler, worked out in one place for every consumer: the build renders it as compiler
  * arguments (`build.provider.CompilerProvider`, for every target, Android's included) and the language server configures its
@@ -141,33 +153,19 @@ class CompilerInputs {
 				&& (resolvedPackage.name != project.rootPackage.name
 				|| entry == resolvedPackage.name
 				|| (entry != null && StringTools.startsWith(entry, resolvedPackage.name + ".")));
-			var unscopedRoots:Array<String> = [];
 			for (sourceRoot in resolvedPackage.sourceRoots)
 				if (scoped && resolvedPackage.unscopedSourceRoots.indexOf(sourceRoot) < 0)
 					packageRoots.push({packageName: resolvedPackage.name, path: sourceRoot});
-				else
-					unscopedRoots.push(sourceRoot);
-			var paths = ownPaths(resolvedPackage, unscopedRoots.length < resolvedPackage.sourceRoots.length,
-				unscopedRoots),
-				mode = resolvedPackage.manifest.nullSafety;
-			if (mode != NullSafetyMode.Strict)
-				for (path in paths)
-					nullSafety.push(new NullSafetyRule(path, mode));
+			var rules = packageRules(resolvedPackage);
+			for (rule in rules.nullSafety)
+				nullSafety.push(rule);
+			for (rule in rules.localWarnings)
+				localWarnings.push(rule);
+			for (rule in rules.fetchedWarnings)
+				fetchedWarnings.push(rule);
 			if (resolvedPackage.manifest.closureParameters == ClosureParameters.Escaping)
 				for (sourceRoot in resolvedPackage.sourceRoots)
 					escapingClosures.push(sourceRoot);
-			switch resolvedPackage.source {
-				case Path(_), Workspace(_):
-					for (path in paths)
-						for (rule in resolvedPackage.manifest.warnings)
-							localWarnings.push(new compiler.WarningRule(rule.name, rule.level, path));
-				case Git(_, _), Registry(_, _, _), Haxelib(_, _):
-					for (path in paths)
-						fetchedWarnings.push(new compiler.WarningRule(compiler.WarningRule.ALL,
-							compiler.WarningRule.WarningLevel.Off, path));
-			}
-			for (rule in resolvedPackage.manifest.nullSafetyRules)
-				nullSafety.push(rule);
 			for (source in resolvedPackage.sources)
 				sources.push(source);
 			for (projection in resolvedPackage.ffiProjections)
@@ -201,51 +199,77 @@ class CompilerInputs {
 	}
 
 	/**
-	 * The dot paths that reach `resolvedPackage`'s own modules, and nothing else's, where its manifest's settings apply: its
-	 * package name when its `scoped` roots hold sources, and for its `unscopedRoots` each top-level entry they hold among its
-	 * sources, a directory as a package and a file as a module (rules on them reach every module below). A package without
-	 * sources (a native provider, whose name need not be a dot path) has none.
+	 * What `resolvedPackage`'s manifest says about its own modules (`ownPaths`) as
+	 * compiler rules: a whole program's compile and a package's compilation unit both state them, so a package's setting
+	 * holds however it is compiled. Strict, the default, needs no rule.
 	 */
-	static function ownPaths(resolvedPackage:ResolvedPackage, scoped:Bool, unscopedRoots:Array<String>):Array<String> {
-		var scopedSources = false,
-			entries:Array<String> = [],
-			dirGroups:Map<String, Array<Array<String>>> = [],
-			roots = [for (root in unscopedRoots) Path.addTrailingSlash(Path.normalize(root))];
-		for (source in resolvedPackage.sources) {
-			var path = Path.normalize(source), owner:Null<String> = null;
-			// The innermost root holding the file, as nested roots would name its module.
-			for (root in roots)
-				if (StringTools.startsWith(path, root) && (owner == null || root.length > owner.length))
-					owner = root;
-			if (owner == null) {
-				scopedSources = true;
+	public static function packageRules(resolvedPackage:ResolvedPackage):PackageRules {
+		var paths = ownPaths(resolvedPackage),
+			mode = resolvedPackage.manifest.nullSafety,
+			nullSafety:Array<NullSafetyRule> = [],
+			localWarnings:Array<compiler.WarningRule> = [],
+			fetchedWarnings:Array<compiler.WarningRule> = [];
+		if (mode != NullSafetyMode.Strict)
+			for (path in paths)
+				nullSafety.push(new NullSafetyRule(path, mode));
+		for (rule in resolvedPackage.manifest.nullSafetyRules)
+			nullSafety.push(rule);
+		switch resolvedPackage.source {
+			case Path(_), Workspace(_):
+				for (path in paths)
+					for (rule in resolvedPackage.manifest.warnings)
+						localWarnings.push(new compiler.WarningRule(rule.name, rule.level, path));
+			case Git(_, _), Registry(_, _, _), Haxelib(_, _):
+				for (path in paths)
+					fetchedWarnings.push(new compiler.WarningRule(compiler.WarningRule.ALL,
+						compiler.WarningRule.WarningLevel.Off, path));
+		}
+		return {nullSafety: nullSafety, localWarnings: localWarnings, fetchedWarnings: fetchedWarnings};
+	}
+
+	/**
+	 * The dot paths that reach `resolvedPackage`'s own modules, and nothing else's, where its manifest's settings apply: for
+	 * each top-level package its files declare, the longest package they all share, and each file that declares none as a
+	 * module (rules on them reach every module below). Rules match the package a type declares, which neither the package's
+	 * name (no dot path, it may be) nor where its roots sit decides. A manifest that lists its `sources` compiles those, but
+	 * its roots still serve the modules they import, so what the roots hold counts as well. A package without sources (a
+	 * native provider) has none.
+	 */
+	static function ownPaths(resolvedPackage:ResolvedPackage):Array<String> {
+		var entries:Array<String> = [],
+			packageGroups:Map<String, Array<Array<String>>> = [],
+			files = resolvedPackage.sources;
+		if (resolvedPackage.manifest.legacySources.length > 0 && resolvedPackage.sources.length > 0) {
+			var listed:Map<String, Bool> = [for (source in resolvedPackage.sources) source => true];
+			files = resolvedPackage.sources.copy();
+			for (file in PackageResolver.collectSources(resolvedPackage.sourceRoots))
+				if (!listed.exists(file))
+					files.push(file);
+		}
+		for (source in files) {
+			var declared = compiler.modules.ModulePath.declaredPackage(sys.io.File.getContent(source));
+			if (declared == "") {
+				var module = Path.withoutExtension(Path.withoutDirectory(source));
+				if (entries.indexOf(module) < 0 && ~/^[A-Za-z_][A-Za-z0-9_]*$/.match(module))
+					entries.push(module);
 				continue;
 			}
-			var relative = path.substr(owner.length),
-				slash = relative.indexOf("/");
-			if (slash < 0) {
-				var entry = Path.withoutExtension(relative);
-				if (entries.indexOf(entry) < 0 && ~/^[A-Za-z_][A-Za-z0-9_]*$/.match(entry))
-					entries.push(entry);
-				continue;
-			}
-			var dirParts = relative.substr(0, relative.lastIndexOf("/")).split("/"),
-				valid = true;
-			for (part in dirParts)
+			var parts = declared.split("."), valid = true;
+			for (part in parts)
 				if (!~/^[A-Za-z_][A-Za-z0-9_]*$/.match(part)) {
 					valid = false;
 					break;
 				}
 			if (!valid)
 				continue;
-			var top = dirParts[0], group = dirGroups.get(top);
+			var group = packageGroups.get(parts[0]);
 			if (group == null) {
 				group = [];
-				dirGroups.set(top, group);
+				packageGroups.set(parts[0], group);
 			}
-			group.push(dirParts);
+			group.push(parts);
 		}
-		for (_ => group in dirGroups) {
+		for (_ => group in packageGroups) {
 			var prefix = group[0].copy();
 			for (i in 1...group.length) {
 				var parts = group[i], limit = prefix.length < parts.length ? prefix.length : parts.length, common = 0;
@@ -259,7 +283,7 @@ class CompilerInputs {
 				entries.push(dotted);
 		}
 		entries.sort(Reflect.compare);
-		return scoped && scopedSources ? [resolvedPackage.name].concat(entries) : entries;
+		return entries;
 	}
 
 	/** The compiler's name for what a build target runs: Wasm modules for a Wasm target, HashLink code otherwise. */

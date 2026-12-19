@@ -83,6 +83,17 @@ class UiHostContext {
 		this.scheduleFrame = scheduleFrame;
 	}
 
+	/**
+	 * A context no host stands behind, for running an application or its views without a window or a frame loop: tests and
+	 * offline tools. Closing does nothing, a frame request calls `onFrameRequest` when given, and there are no window
+	 * controls or placement.
+	 */
+	public static function detached(fonts:FontCollection, events:EventPump,
+			@:escaping ?onFrameRequest:Void->Void):UiHostContext {
+		var requested:Void->Void = onFrameRequest ?? () -> {};
+		return new UiHostContext(fonts, events, () -> {}, requested);
+	}
+
 	function set_pollIntervalSeconds(value:Float):Float {
 		if (value.isNaN() || value < 0.0)
 			throw BindingError.invalidArgument("UiHostContext.pollIntervalSeconds",

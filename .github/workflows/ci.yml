@@ -65,7 +65,7 @@ jobs:
       TEST_JOBS: ${{ matrix.test_jobs }}
       # The perf guard and the edit replay run in compiler-guards.yml, on the changes they guard.
       SKIP_COMPILER_GUARDS: 1
-      HAXEON_UNIT_CACHE: ${{ runner.temp }}/haxeon-unit-cache
+      HAXEON_UNIT_CACHE: ${{ github.workspace }}/out/unit-cache
     steps:
       - uses: actions/checkout@v4
         with:
@@ -84,7 +84,7 @@ jobs:
       - name: Restore compilation unit cache
         uses: actions/cache@v4
         with:
-          path: ${{ runner.temp }}/haxeon-unit-cache
+          path: ${{ github.workspace }}/out/unit-cache
           key: haxeon-unit-cache-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('src/compiler/**/*.hx', 'stdlib/**/*.hx', 'lib/portable/**/*.hx') }}
           restore-keys: |
             haxeon-unit-cache-${{ runner.os }}-${{ runner.arch }}-
@@ -265,7 +265,7 @@ jobs:
       ANDROID_API_LEVEL: '36'
       ANDROID_IMAGE_TARGET: google_apis
       ANDROID_IMAGE_ARCH: x86_64
-      HAXEON_UNIT_CACHE: ${{ runner.temp }}/haxeon-unit-cache
+      HAXEON_UNIT_CACHE: ${{ github.workspace }}/out/unit-cache
     steps:
       - uses: actions/checkout@v4
         with:
@@ -287,7 +287,7 @@ jobs:
       - name: Restore compilation unit cache
         uses: actions/cache@v4
         with:
-          path: ${{ runner.temp }}/haxeon-unit-cache
+          path: ${{ github.workspace }}/out/unit-cache
           key: haxeon-unit-cache-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('src/compiler/**/*.hx', 'stdlib/**/*.hx', 'lib/portable/**/*.hx') }}
           restore-keys: |
             haxeon-unit-cache-${{ runner.os }}-${{ runner.arch }}-

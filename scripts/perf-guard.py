@@ -129,7 +129,7 @@ PROGRAM_DIRECTORIES = ["src", "lib"]
 # The checkout's compiler entry, and the frozen input's: the input names its entry as it was at input_revision, so a rename in the
 # checkout moves INPUT_ENTRY (and BODY_EDIT's path) only with the input (--repin).
 ENTRY = "compiler.driver.CompilerMain"
-INPUT_ENTRY = "compiler.tools.HaxeonCompiler"
+INPUT_ENTRY = "compiler.driver.CompilerMain"
 SERVER_ENTRY = "cli.CompilerServer"
 # Where the measured programs and the trees they compile are written (measured_root), set by main. A compile's work follows the
 # length of the paths it reads and writes, so under the output directory, whose path is the checkout's, two checkouts would
@@ -323,13 +323,17 @@ def frozen_input(out):
     return tree
 
 
-def extract(repository, revision, paths, tree):
-    """Writes `paths` of `repository` at `revision` into `tree` (git archive), without the submodules in them. A shallow clone
-    (CI's) lacks the revision: it is fetched alone, without the submodules, whose pins it may not reach."""
+def fetch_revision(repository, revision):
     if subprocess.run(["git", "cat-file", "-e", revision + "^{tree}"], cwd=repository,
                       stderr=subprocess.DEVNULL).returncode != 0:
         subprocess.run(["git", "fetch", "--quiet", "--no-recurse-submodules", "--depth=1", "origin", revision], cwd=repository,
                        check=True)
+
+
+def extract(repository, revision, paths, tree):
+    """Writes `paths` of `repository` at `revision` into `tree` (git archive), without the submodules in them. A shallow clone
+    (CI's) lacks the revision: it is fetched alone, without the submodules, whose pins it may not reach."""
+    fetch_revision(repository, revision)
     archive = subprocess.run(["git", "archive", revision, "--"] + paths, cwd=repository, check=True,
                              stdout=subprocess.PIPE).stdout
     subprocess.run(["tar", "-x", "-C", tree], input=archive, check=True)
@@ -446,18 +450,18 @@ def measure_live(hl, compiler, tree, log_path):
 
 # The edits the incremental part makes to its copy of the sources: each `old` occurs exactly once in its file. When the code they
 # anchor on changes, pick another anchor of the same kind and update the incremental baseline.
-BODY_EDIT = ("src/compiler/tools/HaxeonCompiler.hx", '"haxeon compiler: internal error: "', '"haxeon compiler! internal error: "')
+BODY_EDIT = ("src/compiler/driver/CompilerMain.hx", '"haxeon compiler: internal error: "', '"haxeon compiler! internal error: "')
 SIGNATURE_EDIT = ("src/compiler/core/InternalError.hx", "?previous:haxe.Exception) {",
                   "?previous:haxe.Exception, ?guardEdit:Int) {")
 # A comment line inside a method: no code changes, and everything below it in the file is a line further down.
-LINE_EDIT = ("src/compiler/ir/passes/inlining/IrInliner.hx", "	static function fits(fn:IrBody):Bool {",
-             "	static function fits(fn:IrBody):Bool {\n\t\t// guard edit")
+LINE_EDIT = ("src/compiler/ir/passes/IrInliner.hx", "	static function isStraightLine(fn:IrBody):Bool {",
+             "	static function isStraightLine(fn:IrBody):Bool {\n\t\t// guard edit")
 # A call of a function the program reached already: the method calls something else, and the program is made of the same functions.
-CALL_EDIT = ("src/compiler/ir/passes/inlining/IrInliner.hx", "	static function fits(fn:IrBody):Bool {",
-             "	static function fits(fn:IrBody):Bool {\n\t\tif (fn.rowLimit() < 0)\n\t\t\treturn isStraightLine(fn);")
+CALL_EDIT = ("src/compiler/ir/passes/IrInliner.hx", "	static function isStraightLine(fn:IrBody):Bool {",
+             "	static function isStraightLine(fn:IrBody):Bool {\n\t\tif (fn.rowLimit() < 0)\n\t\t\treturn fitsWithin(fn, MaxBlocks, SmallBudget);")
 # A new method nothing calls yet: the program's functions are no longer the last build's, and nothing else is different.
-METHOD_EDIT = ("src/compiler/ir/passes/inlining/IrInliner.hx", "	static function fits(fn:IrBody):Bool {",
-               "	static function guardEdit(fn:IrBody):Int\n\t\treturn fn.rowLimit();\n\n	static function fits(fn:IrBody):Bool {")
+METHOD_EDIT = ("src/compiler/ir/passes/IrInliner.hx", "	static function isStraightLine(fn:IrBody):Bool {",
+               "	static function guardEdit(fn:IrBody):Int\n\t\treturn fn.rowLimit();\n\n	static function isStraightLine(fn:IrBody):Bool {")
 # The body edit is made and taken back this many times, before the signature edit: the session's live bytes settle within the
 # first few, and their growth is read over the last GROWTH_BUILDS, an even count so both ends build the same sources.
 BODY_EDITS = 6
@@ -1220,16 +1224,31 @@ def live_apps(work):
     return apps
 
 
-# What the ui app is made and built from, at the live baseline's `ui_input_revision`: the app template, the packages it compiles
-# (haxeon-ui and the packages it depends on by path, NativeKit's bindings among them) and NativeKit, with every submodule in them,
-# whose native libraries the app builds. The standard library is the checkout's: the compiler is built with it.
-UI_INPUT_ROOTS = [os.path.join("templates", "app")] + [os.path.join("packages", name)
-                                                      for name in ("ui", "platform", "gpu", "editor", "nativekit")] + [
-                     os.path.join("vendor", "nativekit")]
+def ui_input_packages(revision):
+    """haxeon-ui and every package it depends on by path at `revision`, as read from their manifests there: the packages the
+    ui app compiles, NativeKit's bindings among them."""
+    fetch_revision(ROOT, revision)
+    packages, pending = [], ["ui"]
+    while pending:
+        name = pending.pop()
+        if name in packages:
+            continue
+        packages.append(name)
+        manifest = json.loads(run(["git", "show", f"{revision}:packages/{name}/haxeon.json"]))
+        pending += [os.path.basename(os.path.normpath(dependency["path"]))
+                    for dependency in manifest.get("dependencies", {}).values() if "path" in dependency]
+    return [os.path.join("packages", name) for name in sorted(packages)]
+
+
+def ui_input_roots(revision):
+    """What the ui app is made and built from at `revision`: the app template, its packages (ui_input_packages) and NativeKit,
+    with every submodule in them, whose native libraries the app builds. The standard library is the checkout's: the compiler
+    is built with it."""
+    return [os.path.join("templates", "app")] + ui_input_packages(revision) + [os.path.join("vendor", "nativekit")]
 
 
 def frozen_ui_input(work):
-    """The tree of UI_INPUT_ROOTS at the live baseline's `ui_input_revision`, made once per revision, the layout of a checkout's,
+    """The tree of ui_input_roots at the live baseline's `ui_input_revision`, made once per revision, the layout of a checkout's,
     so the packages' paths to each other and to NativeKit hold."""
     with open(LIVE_BASELINE) as source:
         revision = json.load(source)["ui_input_revision"]
@@ -1240,8 +1259,9 @@ def frozen_ui_input(work):
             if name.startswith("ui-input-"):
                 shutil.rmtree(os.path.join(work, name))
         os.makedirs(tree)
-        extract(ROOT, revision, UI_INPUT_ROOTS, tree)
-        extract_submodules(ROOT, "", revision, UI_INPUT_ROOTS, tree, os.path.join(work, "ui-clones"))
+        roots = ui_input_roots(revision)
+        extract(ROOT, revision, roots, tree)
+        extract_submodules(ROOT, "", revision, roots, tree, os.path.join(work, "ui-clones"))
         name_as_registry(tree)
         open(complete, "w").close()
     return tree
@@ -1320,13 +1340,15 @@ def prepare_ui_project(project, frozen):
         os.remove(lock)
     template = os.path.join(frozen, "templates", "app")
     # `haxeon create`'s placeholders (cli.ProjectCreator), for the package the project's directory names, every platform the
-    # template has a runner for, and the CLI's version.
+    # template has a runner for, and the CLI's version and that of the runner it places beside the project.
     package = os.path.basename(project)
     version = re.match(r"haxeon (\d+\.\d+)\.", run([os.path.join(ROOT, "scripts", "haxeon"), "--version"])).group(1)
     platforms = sorted(name for name in os.listdir(template) if name in APP_PLATFORMS)
     values = {"package": package, "name": " ".join(word[:1].upper() + word[1:] for word in re.split(r"[-_]+", package) if word),
               "id": "com.example." + package.replace("-", "_").lower(), "haxeon_version": version,
               "platforms": "[" + ", ".join(f'"{name}"' for name in platforms) + "]"}
+    with open(os.path.join(ROOT, "src", "cli", "AppRunner.hx")) as runner:
+        values["runner_version"] = re.search(r"\bRUNNER_VERSION = (\d+);", runner.read()).group(1)
     for directory, _, names in os.walk(template):
         for name in names:
             source = os.path.join(directory, name)
@@ -1820,7 +1842,7 @@ def check_inputs(out):
     os.makedirs(ui_tree)
     extract(ROOT, revision, PROGRAM_DIRECTORIES, tree)
     # The packages alone: their Haxe sources and bindings, without the app template or NativeKit's native sources.
-    extract(ROOT, ui_revision, [root for root in UI_INPUT_ROOTS if root.startswith("packages" + os.sep)], ui_tree)
+    extract(ROOT, ui_revision, ui_input_packages(ui_revision), ui_tree)
     roots = program_roots(tree) + [os.path.join(ROOT, "stdlib")]
     sources = os.path.join(work, "sources.txt")
     with open(sources, "w") as listing:

@@ -1,0 +1,13 @@
+version = 1
+entry = "IdentityProbe"
+sourceRoots = ["src"]
+nullSafety = "strict"
+
+[package]
+name = "identity_probe"
+
+[app]
+name = "identity-probe"
+id = "org.example.identityprobe"
+version = "1.0.0"
+platforms = ["linux"]

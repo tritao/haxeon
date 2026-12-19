@@ -28,6 +28,8 @@ class NullSafetySettingMain {
 	static function main():Void {
 		testManifest();
 		testCompilerInputs();
+		testListedSources();
+		testUnits();
 		testHaxeMacro();
 		Sys.println("PASS: null-safety settings are read, derived per package, and passed to the compiler");
 	}
@@ -61,18 +63,22 @@ class NullSafetySettingMain {
 		// The root package is unscoped (its entry is outside it): a rule per top-level entry of its root.
 		write(app, "haxeon.toml",
 			'version = 1\nentry = "Main"\nsourceRoots = ["src"]\nnullSafety = "strict"\n\n[package]\nname = "app"\n\n'
-			+ '[dependencies]\nlib = { path = "../lib" }\nplain = { path = "../plain" }\n'
+			+ '[dependencies]\nlib = { path = "../lib" }\n"plain-kit" = { path = "../plain" }\n'
 			+ '"app-native" = { path = "../native" }\n');
 		for (file in ["src/Main.hx", "src/Util.hx", "src/ui/Button.hx", "src/ui/widgets/Slider.hx"])
 			write(app, file, "\n");
-		// A dependency is scoped: its package name, and each top-level entry of its unscoped root.
+		// A dependency's rules cover each top-level entry of each of its roots, scoped or not: rules match the package a type
+		// declares, which scoping does not change.
 		write(lib, "haxeon.json",
 			'{"version":1,"package":{"name":"lib"},"sourceRoots":["src","examples"],"unscopedSourceRoots":["examples"],"nullSafety":"warn"}');
 		write(lib, "src/Value.hx", "\n");
+		// A root that is its package's directory: the rule follows the package its files declare.
+		write(lib, "src/ui/Widget.hx", "package lib.ui;\n");
 		write(lib, "examples/Example.hx", "\n");
 		write(plain, "haxeon.json",
-			'{"version":1,"package":{"name":"plain"},"sourceRoots":["src"],"nullSafety":"off"}');
+			'{"version":1,"package":{"name":"plain-kit"},"sourceRoots":["src"],"nullSafety":"off"}');
 		write(plain, "src/Plain.hx", "\n");
+		// A package's name need be no dot path: its rules are on what its roots hold, not on its name.
 		// A native provider has no sources, so no paths of its own, though its name is no dot path.
 		write(native, "haxeon.json", '{"version":1,"package":{"name":"app-native"},"sourceRoots":["."]}');
 		write(native, "CMakeLists.txt", "\n");
@@ -82,7 +88,7 @@ class NullSafetySettingMain {
 			inputs = CompilerInputs.of(project, layout),
 			rules = [for (rule in inputs.nullSafety) rule.argument()];
 		// Packages come dependencies first; `app` uses default `"strict"`, so only non-strict packages emit rules.
-		expect(rules.join(" ") == "warn:lib warn:Example off:plain",
+		expect(rules.join(" ") == "warn:Example warn:Value warn:lib.ui off:Plain",
 			"each non-strict package's rules cover its own paths: " + rules.join(" "));
 		var output = layout.hashLinkModulePath("main");
 		function compileArguments(selfHosted:Bool):Array<String> {
@@ -109,9 +115,9 @@ class NullSafetySettingMain {
 				"--null-safety=")) argument];
 		var flags = nullSafetyFlags(false);
 		expect(flags.join(" ")
-			== "--null-safety=warn:lib --null-safety=warn:Example --null-safety=off:plain",
+			== "--null-safety=warn:Example --null-safety=warn:Value --null-safety=warn:lib.ui --null-safety=off:Plain",
 			"the compile request passes the rules: " + flags.join(" "));
-		expect(CompileOptions.fromArguments(flags).nullSafety.length == 3, "the compiler reads the flags back");
+		expect(CompileOptions.fromArguments(flags).nullSafety.length == 4, "the compiler reads the flags back");
 		expect(nullSafetyFlags(true).join(" ") == flags.join(" "),
 			"a self-hosted compile, by the bootstrap compiler, passes the same rules");
 		// The editor's compiler gets the same rules, so it reports what the build reports.
@@ -124,7 +130,73 @@ class NullSafetySettingMain {
 		service.configure(configuration.id,
 			configuration.scopeId, configuration.defines.copy(), configuration.ffi,
 			configuration.ffiIdentity, configuration.nullSafety.copy());
-		expect(service.compiler.options.nullSafety.length == 3, "the language service's compiler takes them");
+		expect(service.compiler.options.nullSafety.length == 4, "the language service's compiler takes them");
+		FileTree.remove(root);
+	}
+
+	/**
+	 * A dependency compiles as a unit of its own, and its manifest's settings hold there as in a whole program's compile: a
+	 * kit set to "warn" is not compiled strict when a program builds it.
+	 */
+	static function testUnits():Void {
+		var root = temporaryDirectory("null-safety-units"),
+			app = Path.join([root, "app"]),
+			lib = Path.join([root, "lib"]);
+		write(app, "haxeon.json",
+			'{"version":1,"package":{"name":"app"},"entry":"Main","sourceRoots":["src"],"dependencies":{"lib":{"path":"../lib"}}}');
+		write(app, "src/Main.hx", "\n");
+		write(lib, "haxeon.json", '{"version":1,"package":{"name":"lib"},"sourceRoots":["src","examples"],'
+			+ '"unscopedSourceRoots":["examples"],"nullSafety":"warn","warnings":{"unused-local":"off"}}');
+		write(lib, "src/Value.hx", "\n");
+		write(lib, "examples/Example.hx", "\n");
+		var project = ProjectDiscovery.discover(Path.join([app, "haxeon.json"])),
+			environment = new BuildEnvironment(project.root, Path.join([project.root, "build"])),
+			layout = new TargetLayout(environment),
+			plan:ExecutionPlan = PlanLowerer.lower(BuildPlanner.project(project, BuildIntent.Build, environment.target,
+				NativeArtifactDemand.Shared),
+				new LoweringContext(environment, {
+					project: project,
+					output: layout.hashLinkModulePath("main"),
+					compilerHome: build.Sdk.current(),
+					selfHosted: false
+				})),
+			unit:Null<Array<String>> = null;
+		for (action in plan.actions)
+			if (StringTools.startsWith(action.id.value, "compile-unit:lib:"))
+				switch action.action {
+					case Compiler(_, arguments, _, _, _):
+						unit = arguments;
+					default:
+				}
+		var arguments = Needed.present(unit, "lib's unit compile");
+		function flags(prefix:String):String
+			return [for (argument in arguments) if (StringTools.startsWith(argument, prefix)) argument].join(" ");
+		expect(flags("--null-safety=") == "--null-safety=warn:Example --null-safety=warn:Value",
+			"the unit passes its package's null-safety rules: " + flags("--null-safety="));
+		expect(flags("--warning=") == "--warning=unused-local=off:Example --warning=unused-local=off:Value",
+			"the unit passes its package's warning levels: " + flags("--warning="));
+		FileTree.remove(root);
+	}
+
+	/**
+	 * A manifest that lists its `sources` compiles those, but the modules they import come from its roots too, so the
+	 * package's setting covers what the roots hold, and not only the files listed.
+	 */
+	static function testListedSources():Void {
+		var root = temporaryDirectory("null-safety-listed"), app = Path.join([root, "app"]);
+		write(app, "haxeon.json",
+			'{"version":1,"package":{"name":"app"},"entry":"Main","sources":["src/Main.hx"],"sourceRoots":["src","../shared"],'
+			+ '"nullSafety":"warn"}');
+		write(app, "src/Main.hx", "\n");
+		write(app, "src/Helper.hx", "\n");
+		write(root, "shared/Fixture.hx", "\n");
+		write(root, "shared/parts/Part.hx", "package parts;\n");
+		var project = ProjectDiscovery.discover(Path.join([app, "haxeon.json"])),
+			layout = new TargetLayout(new BuildEnvironment(project.root, Path.join([project.root, "build"]))),
+			rules = [for (rule in CompilerInputs.of(project, layout).nullSafety) rule.argument()];
+		rules.sort(Reflect.compare);
+		expect(rules.join(" ") == "warn:Fixture warn:Helper warn:Main warn:parts",
+			"a listed package's rules cover what its roots hold: " + rules.join(" "));
 		FileTree.remove(root);
 	}
 

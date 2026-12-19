@@ -39,7 +39,9 @@ class ShowcaseWeb {
 			width = width,
 			height = height,
 			eventQueueCapacity = 64,
+			// Latin text and the line metrics come from the first face, as from the default font a native build embeds.
 			fonts = [
+				new UiFontAsset("IBMPlexSans-Regular", "host/fonts/IBMPlexSans-Regular.ttf", FontFamily.Default),
 				new UiFontAsset("IBMPlexSansArabic-Regular", "host/fonts/IBMPlexSansArabic-Regular.ttf",
 					FontFamily.Default),
 				new UiFontAsset("IBMPlexSansHebrew-Regular", "host/fonts/IBMPlexSansHebrew-Regular.ttf",
@@ -51,7 +53,7 @@ class ShowcaseWeb {
 		};
 		try {
 			UiHost.run(context -> {
-				var app = new ShowcaseApp(cast context, config);
+				var app = new ShowcaseApp(context, config);
 				active = app;
 				return app;
 			}, options);

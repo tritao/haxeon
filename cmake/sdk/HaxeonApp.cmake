@@ -14,7 +14,8 @@
 # HAXEON_MODULE), copied as <target>.hl, or, when the fragment gives HAXEON_MODULE_C (a release build), the program compiled
 # ahead of time: the C the compiler wrote there, built by haxeon_add_c_executable (docs/design/AOT_BACKEND.md).
 #
-# The fragment is data: HAXEON_MODULE or HAXEON_MODULE_C, HAXEON_APP_NAME/ID/VERSION, and per package in HAXEON_PACKAGES (dependencies first)
+# The fragment is data: HAXEON_MODULE or HAXEON_MODULE_C, HAXEON_BUILD_ID (the program's build id, kept beside it),
+# HAXEON_APP_NAME/ID/VERSION, and per package in HAXEON_PACKAGES (dependencies first)
 # HAXEON_PACKAGE_<name>_SOURCE and _TARGET.
 
 # Adds each native package the fragment lists to this graph, dependencies first, with their shared libraries in
@@ -255,6 +256,20 @@ function(haxeon_add_app target)
       VERBATIM)
   else()
     add_custom_command(TARGET ${target} POST_BUILD COMMAND "${CMAKE_COMMAND}" -E rm -f "${_module_copy}" VERBATIM)
+  endif()
+  # The program's build id beside the program (the module the VM runs, or the executable a release build is), where
+  # ProgramIdentity.current reads it.
+  if(HAXEON_BUILD_ID)
+    if(APP_MODULE)
+      set(_program "${_module_copy}")
+    else()
+      set(_program "$<TARGET_FILE:${target}>")
+    endif()
+    add_custom_target(${target}-build-id ALL
+      COMMAND "${CMAKE_COMMAND}" -E copy_if_different "${HAXEON_BUILD_ID}" "${_program}.build-id"
+      DEPENDS "${HAXEON_BUILD_ID}" ${target}
+      COMMENT "Copying the build id of ${target}"
+      VERBATIM)
   endif()
   # The native packages build before the app, their libraries in its directory (or its bundle's Frameworks).
   foreach(_native IN LISTS APP_NATIVE_TARGETS)

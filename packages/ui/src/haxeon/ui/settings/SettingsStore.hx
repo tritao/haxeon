@@ -6,6 +6,7 @@ import std.json.Json;
 import std.json.JsonField;
 import std.json.JsonObject;
 import std.json.JsonValue;
+import std.reactive.Signal;
 import sys.FileSystem;
 import sys.io.File;
 
@@ -42,6 +43,8 @@ class SettingsStore implements Observable {
 	final unknown:Map<String, JsonValue>;
 	final state:Map<String, JsonValue>;
 	final listeners:Array<SettingsListener>;
+	/** One per setting read so far, advanced when it changes: a view that read a setting runs again when it does. */
+	@:unobservable final versions:Map<String, Signal<Int>> = new Map();
 	var batchDepth:Int;
 	var dirty:Bool;
 
@@ -67,6 +70,7 @@ class SettingsStore implements Observable {
 	/** The setting's value, or its default. Throws for an undefined path. */
 	public function get(path:String):PropertyValue {
 		var definition = require(path);
+		observe(path);
 		adopt(definition);
 		var value = overrides.get(path);
 		var result = value == null ? definition.defaultValue : value;
@@ -159,6 +163,7 @@ class SettingsStore implements Observable {
 	/** Whether the setting holds its default. */
 	public function isDefault(path:String):Bool {
 		adopt(require(path));
+		observe(path);
 		return !overrides.exists(path);
 	}
 
@@ -295,8 +300,21 @@ class SettingsStore implements Observable {
 			overrides.set(definition.path, normalized);
 	}
 
+	/** Records that the running computation read the setting at `path`. */
+	function observe(path:String):Void {
+		var version = versions.get(path);
+		if (version == null) {
+			version = new Signal(0);
+			versions.set(path, version);
+		}
+		_ = version.value;
+	}
+
 	function changed(path:String):Void {
 		revision++;
+		var version = versions.get(path);
+		if (version != null)
+			version.update(revision);
 		dirty = true;
 		for (entry in listeners.copy())
 			if (SettingsRegistry.covers(entry.prefix, path))

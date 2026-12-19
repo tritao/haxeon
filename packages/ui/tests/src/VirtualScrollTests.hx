@@ -83,8 +83,9 @@ class VirtualScrollTests {
 			var expected = name == "grid" ? rowIndex + ":" + columnIndex : "item-" + rowIndex;
 			var painted = false;
 			root.walk(node -> {
-				if (node.text == expected && node.resolved != null) {
-					var bounds = node.resolved.clippedViewportBounds();
+				var geometry = node.resolved;
+				if (node.text == expected && geometry != null) {
+					var bounds = geometry.clippedViewportBounds();
 					if (bounds.width > 0 && bounds.height > 0) painted = true;
 				}
 			});

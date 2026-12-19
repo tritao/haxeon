@@ -122,7 +122,7 @@ class WasmLinearArrays {
 			index = builder.local("index", I32);
 		builder.local("unused_4", I32);
 		builder.local("unused_5", I32);
-		builder.i32Const(WasmLayout.STRING_DATA_OFFSET);
+		builder.i32Const(WasmLayout.STRING_BLOCK_OVERHEAD);
 		builder.call(builder.functionRef(allocator));
 		builder.localSet(result);
 		builder.localGet(result);

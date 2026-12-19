@@ -444,6 +444,26 @@ class CompilerDriver {
 		return matched;
 	}
 
+	/**
+	 * The modules of the dependency packages a build compiles whole (`CompilerRequest.checkRoots`), which a check types with its
+	 * entry: under their package's name where the root is a package's (`--package-root`), as their compilation unit names them.
+	 */
+	static function checkedPackageModules(request:CompilerRequest):Array<String> {
+		var modules:Array<String> = [], seen:Map<String, Bool> = [];
+		for (root in request.checkRoots) {
+			var prefix:Null<String> = null, key = haxe.io.Path.normalize(root);
+			for (packageRoot in request.packageRoots)
+				if (haxe.io.Path.normalize(packageRoot.path) == key)
+					prefix = packageRoot.packageName;
+			for (name in compiler.modules.CompilationUnitBuilder.scanPackageUnit([root], prefix, null).moduleNames)
+				if (!seen.exists(name)) {
+					seen.set(name, true);
+					modules.push(name);
+				}
+		}
+		return modules;
+	}
+
 	static function checkWithSession(request:CompilerRequest, @:escaping report:String->Void,
 			progressReport:String->Void, compilerSession:CompilerSession, cancellation:Null<CancellationToken>,
 			diagnostics:Null<String->Void>):compiler.Compiler.AnalysisResult {
@@ -453,7 +473,7 @@ class CompilerDriver {
 		// library's is typed as a root, or each of the standard library's when it is what is described. Without an entry, those
 		// roots are the whole program.
 		var describes = apiJsonOutput != null || request.options.requireDocumentation,
-			roots = !describes ? [] : request.apiStandardLibrary
+			roots = !describes ? checkedPackageModules(request) : request.apiStandardLibrary
 				? compiler.loadStandardLibrary() : describedModules(compiler,
 				request.apiSources);
 		var hasEntry = request.entry != ModuleReachability.NO_ENTRY;
@@ -583,6 +603,7 @@ class CompilerDriver {
 		var published = request.publishedOutput == null ? request.output : request.publishedOutput;
 		var files = BackendArtifacts.c(result.artifact).files, directory = published + ".c";
 		var changed = writeCSources(files, directory);
+		File.saveContent(published + ".build-id", cBuildId(files));
 		// What the program was compiled from, which a project build reads to know when to compile it again.
 		if (request.inputsOutput != null)
 			File.saveBytes(request.inputsOutput,
@@ -598,6 +619,17 @@ class CompilerDriver {
 		if (request.unitCache != null)
 			session.saveUnitCache(request);
 		return result;
+	}
+
+	/**
+	 * A C build's id, as `.build-id` beside a module holds a module's: the digest of every source's path and text, so two
+	 * builds share it exactly when they compile the same program.
+	 */
+	static function cBuildId(files:Array<HlcFile>):String {
+		var lines =
+			[for (file in files) file.path + " " + portable.ContentDigest.makeHex(Bytes.ofString(file.content))];
+		lines.sort(Reflect.compare);
+		return portable.ContentDigest.makeHex(Bytes.ofString("haxeon-c-build-v1\n" + lines.join("\n")));
 	}
 
 	/**

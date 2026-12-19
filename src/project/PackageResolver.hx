@@ -40,7 +40,7 @@ class PackageResolver {
 			requestedTarget:Target = target == null ? Target.parse(rootManifest.target) : target,
 			visited = new Map<String, ResolvedPackage>(),
 			active = new Map<String, Bool>(),
-			nameToRoot = new Map<String, String>(),
+			nameToManifest = new Map<String, String>(),
 			ordered:Array<ResolvedPackage> = [],
 			lockEntries:Array<PackageLockEntry> = [],
 			platform = requestedTarget.isWasm() ? "web" : Target.osName(requestedTarget.os),
@@ -73,23 +73,25 @@ class PackageResolver {
 			if (manifestValue == null)
 				manifestValue = acquired.manifest;
 			var resolvedRoot = Path.normalize(FileSystem.fullPath(acquired.root)),
-				manifestFile = manifestOverride == null ? PackageManifest.pathIn(resolvedRoot) : manifestOverride,
+				manifestFile = manifestOverride != null ? manifestOverride : acquired.manifestFile != null
+					? acquired.manifestFile : PackageManifest.pathIn(resolvedRoot),
 				resolvedManifest = manifestValue != null ? manifestFile : canonicalExistingFile(manifestFile,
 					'Project file not found: $manifestFile');
-			if (active.exists(resolvedRoot))
-				throw new InternalError('Package dependency cycle reaches "$resolvedRoot"');
-			var existing = visited.get(resolvedRoot);
+			// A package is its manifest: a directory may hold several, each its own package.
+			if (active.exists(resolvedManifest))
+				throw new InternalError('Package dependency cycle reaches "$resolvedManifest"');
+			var existing = visited.get(resolvedManifest);
 			if (existing != null)
 				return existing;
 			var manifest = manifestValue != null ? manifestValue : PackageManifest.parse(resolvedManifest,
 				File.getContent(resolvedManifest)),
-				priorRoot = nameToRoot.get(manifest.packageName);
+				priorManifest = nameToManifest.get(manifest.packageName);
 			if (acquired.compatibility != null)
 				compatibilities.set(manifest.packageName, acquired.compatibility);
-			if (priorRoot != null && priorRoot != resolvedRoot)
-				throw new InternalError('Duplicate package name "${manifest.packageName}" in $priorRoot and $resolvedRoot');
-			nameToRoot.set(manifest.packageName, resolvedRoot);
-			active.set(resolvedRoot, true);
+			if (priorManifest != null && priorManifest != resolvedManifest)
+				throw new InternalError('Duplicate package name "${manifest.packageName}" in $priorManifest and $resolvedManifest');
+			nameToManifest.set(manifest.packageName, resolvedManifest);
+			active.set(resolvedManifest, true);
 
 			var sourceRoots = [
 				for (sourceRoot in manifest.sourceRoots)
@@ -216,12 +218,13 @@ class PackageResolver {
 				if (dependency.platforms.length == 0 || dependency.platforms.contains(platform))
 					resolvedDependencies.push(resolved.name);
 			}
-			active.remove(resolvedRoot);
-			var resolvedPackage = new ResolvedPackage(manifest.packageName, resolvedRoot, manifest, sourceRoots,
+			active.remove(resolvedManifest);
+			var resolvedPackage = new ResolvedPackage(manifest.packageName, resolvedRoot, manifest, resolvedManifest,
+				sourceRoots,
 				unscopedSourceRoots, sources,
 				resolvedDependencies, nativeSources, includeDirs, nativeCMakeInputs, ffiInterfaces, ffiProjections,
 				ffiImports, acquired.source);
-			visited.set(resolvedRoot, resolvedPackage);
+			visited.set(resolvedManifest, resolvedPackage);
 			ordered.push(resolvedPackage);
 			// A live registry package keeps the lockfile's entry as it is: its version (in range) and the checksum a release wrote.
 			var kept = acquired.live && prior != null
@@ -239,7 +242,7 @@ class PackageResolver {
 		workspaceNames.sort(Reflect.compare);
 		for (workspaceName in workspaceNames) {
 			var member = workspaceMembers.get(workspaceName);
-			if (member != null && visited.get(member.root) == null)
+			if (member != null && !nameToManifest.exists(workspaceName))
 				resolvePackage(new AcquiredSource(member.root, project.sources.PackageSource.Workspace(member.path)),
 					project.sources.PackageSource.Workspace(member.path));
 		}
@@ -332,7 +335,8 @@ class PackageResolver {
 		return FileSystem.fullPath(path);
 	}
 
-	static function collectSources(sourceRoots:Array<String>):Array<String> {
+	/** Every `.hx` file under `sourceRoots`, as full paths, sorted. */
+	public static function collectSources(sourceRoots:Array<String>):Array<String> {
 		var result:Array<String> = [];
 		for (sourceRoot in sourceRoots)
 			collect(sourceRoot, result);

@@ -331,9 +331,10 @@ class Smoke {
 
 /** An app whose frame count is limited presents exactly that many frames, then shuts down. */
 @:test function frameLimit():Void {
-	var app:FrameLimitApp = null;
+	var app:Null<FrameLimitApp> = null;
 	Runtime.launch(runtime -> app = new FrameLimitApp(runtime));
-	Expect.that(app != null && app.disposed && app.presented == 3,
+	var launched = app;
+	Expect.that(launched != null && launched.disposed && launched.presented == 3,
 		"expected shutdown after exactly three presented frames");
 }
 

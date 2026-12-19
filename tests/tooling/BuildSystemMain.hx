@@ -127,10 +127,14 @@ class BuildSystemMain {
 		testTargetsAndToolchains();
 		testProjectDiscovery();
 		testCompilationUnitDagActions();
+		testCompilationUnitsAfterTheirDependencies();
+		testShaderPackagesCompileWithTheProject();
 		testFfiProjectIntegration();
 		testCompilerInputs();
 		testOfflineGitResolution();
 		testPackageSourceModel();
+		testPathDependencyManifestFile();
+		testLaunchIdentity();
 		testPackageCompatibility();
 		testHaxelibAdapter();
 		testRegistryAdapter();
@@ -2226,6 +2230,65 @@ class BuildSystemMain {
 		FileTree.remove(root);
 	}
 
+	/** A package with shaders, and one that reads it, take no unit: their generated modules are the project's. */
+	static function testShaderPackagesCompileWithTheProject():Void {
+		var root = temporaryDirectory("cu-shaders"),
+			plain = Path.join([root, "plain"]),
+			drawn = Path.join([root, "drawn"]),
+			scene = Path.join([root, "scene"]),
+			app = Path.join([root, "app"]);
+		writePackage(plain, '{"version":1,"package":{"name":"plain"},"sourceRoots":["src"]}', ["src/Plain.hx"]);
+		writePackage(drawn, '{"version":1,"package":{"name":"drawn"},"sourceRoots":["src"]}',
+			["src/Drawn.hx", "src/shaders/Quad.glsl"]);
+		writePackage(scene,
+			'{"version":1,"package":{"name":"scene"},"sourceRoots":["src"],"dependencies":{"drawn":{"path":"../drawn"}}}',
+			["src/Scene.hx"]);
+		writePackage(app,
+			'{"version":1,"package":{"name":"app"},"entry":"Main","sourceRoots":["src"],"dependencies":{"plain":{"path":"../plain"},"scene":{"path":"../scene"}}}',
+			["src/Main.hx"]);
+		var project = ProjectDiscovery.discover(Path.join([app, "haxeon.json"])),
+			environment = new BuildEnvironment(project.root, Path.join([project.root, "build"])),
+			plan = BuildPlanner.project(project, BuildIntent.Build, environment.target, NativeArtifactDemand.Shared),
+			units = [for (a in plan.artifacts) if (a.id.kind == ArtifactKind.CompilationUnit) a.id.packageId];
+		expect(units.join(",") == "plain", 'only plain should compile as a unit, got ${units.join(",")}');
+		FileTree.remove(root);
+	}
+
+	/** A unit is lowered after the units it reads, whatever their names: the plan keeps its artifacts in key order. */
+	static function testCompilationUnitsAfterTheirDependencies():Void {
+		var root = temporaryDirectory("cu-order"),
+			zeta = Path.join([root, "zeta"]),
+			alpha = Path.join([root, "alpha"]),
+			app = Path.join([root, "app"]);
+		writePackage(zeta, '{"version":1,"package":{"name":"zeta"},"sourceRoots":["src"]}', ["src/Zeta.hx"]);
+		writePackage(alpha,
+			'{"version":1,"package":{"name":"alpha"},"sourceRoots":["src"],"dependencies":{"zeta":{"path":"../zeta"}}}',
+			["src/Alpha.hx"]);
+		writePackage(app,
+			'{"version":1,"package":{"name":"app"},"entry":"Main","sourceRoots":["src"],"dependencies":{"alpha":{"path":"../alpha"}}}',
+			["src/Main.hx"]);
+		var project = ProjectDiscovery.discover(Path.join([app, "haxeon.json"])),
+			environment = new BuildEnvironment(project.root, Path.join([project.root, "build"])),
+			plan = BuildPlanner.project(project, BuildIntent.Build, environment.target, NativeArtifactDemand.Shared),
+			execution = PlanLowerer.lower(plan, new LoweringContext(environment, {
+				project: project,
+				output: new TargetLayout(environment).hashLinkModulePath("app"),
+				compilerHome: sdk(),
+				unitCache: Path.join([root, "unit-cache"])
+			}));
+		function findUnit(name:String):Null<ExecutionAction> {
+			for (a in execution.actions)
+				if (StringTools.startsWith(a.id.key(), 'compile-unit:$name:'))
+					return a;
+			return null;
+		}
+		var zetaAct = Needed.present(findUnit("zeta"), "zeta unit action"),
+			alphaAct = Needed.present(findUnit("alpha"), "alpha unit action");
+		expect([for (id in alphaAct.dependencies) id.key()].indexOf(zetaAct.id.key()) >= 0,
+			"alpha's unit must depend on zeta's, which sorts after it");
+		FileTree.remove(root);
+	}
+
 	static function testCompilationUnitDagActions():Void {
 		var root = temporaryDirectory("cu-dag"),
 			core = Path.join([root, "core"]),
@@ -2577,6 +2640,65 @@ class BuildSystemMain {
 		}, "path dependency metadata should remain a path source declaration");
 	}
 
+	static function testPathDependencyManifestFile():Void {
+		var root = temporaryDirectory("path-manifest-file"),
+			tools = Path.join([root, "tools"]),
+			app = Path.join([root, "app"]);
+		// One directory, two packages: its default manifest and a named one beside it.
+		writePackage(tools, '{"version":1,"package":{"name":"tools"},"sourceRoots":["src"]}', ["src/Tools.hx"]);
+		File.saveContent(Path.join([tools, "haxeon.preview.json"]),
+			'{"version":1,"package":{"name":"tools-preview"},"sourceRoots":["preview"]}\n');
+		ensureDirectory(Path.join([tools, "preview"]));
+		writePackage(app,
+			'{"version":1,"package":{"name":"app"},"entry":"Main","sourceRoots":["src"],"dependencies":{"tools":{"path":"../tools"},"tools-preview":{"path":"../tools/haxeon.preview.json"}}}',
+			["src/Main.hx"]);
+		var project = ProjectDiscovery.resolve(Path.join([app, "haxeon.json"]));
+		var preview = project.packages.get("tools-preview"), plain = project.packages.get("tools");
+		expect(preview != null && preview.manifestPath == FileSystem.fullPath(Path.join([tools, "haxeon.preview.json"]))
+			&& preview.sourceRoots.length == 1 && StringTools.endsWith(preview.sourceRoots[0], "/preview"),
+			"a path dependency naming a manifest file resolves that manifest");
+		expect(plain != null && preview != null
+			&& plain.manifestPath == FileSystem.fullPath(Path.join([tools, "haxeon.json"]))
+			&& plain.root == preview.root,
+			"the directory's default manifest stays a package of its own");
+		File.saveContent(Path.join([app, "haxeon.json"]),
+			'{"version":1,"package":{"name":"app"},"entry":"Main","sourceRoots":["src"],"dependencies":{"tools-preview":{"path":"../tools/missing.json"}}}\n');
+		expectThrows(() -> ProjectDiscovery.resolve(Path.join([app, "haxeon.json"])),
+			"a path dependency naming a missing manifest file is an error");
+		FileTree.remove(root);
+	}
+
+	static function testLaunchIdentity():Void {
+		var root = temporaryDirectory("launch-identity"),
+			command = Path.join([root, "hl"]),
+			module = Path.join([root, "main.hl"]),
+			libraries = Path.join([root, "native"]);
+		ensureDirectory(libraries);
+		File.saveContent(command, "vm");
+		File.saveContent(module, "module");
+		File.saveContent(module + ".build-id", "first-build\n");
+		File.saveContent(Path.join([libraries, "libkit.so.1"]), "kit");
+		File.saveContent(Path.join([libraries, "notes.txt"]), "notes");
+		function identity():String
+			return cli.LaunchIdentity.of(command, module, [libraries, Path.join([root, "missing"])]);
+		var first = identity();
+		expect(identity() == first, "an unchanged launch keeps its identity");
+		File.saveContent(Path.join([libraries, "notes.txt"]), "other notes");
+		expect(identity() == first, "a file that is not a library does not change the identity");
+		File.saveContent(Path.join([libraries, "libkit.so.1"]), "kit rebuilt");
+		var library = identity();
+		expect(library != first, "a library's content changes the identity");
+		File.saveContent(Path.join([libraries, "libextra.dylib"]), "extra");
+		var added = identity();
+		expect(added != library, "an added library changes the identity");
+		File.saveContent(module + ".build-id", "second-build\n");
+		var rebuilt = identity();
+		expect(rebuilt != added, "a module with another build id changes the identity");
+		File.saveContent(command, "another vm");
+		expect(identity() != rebuilt, "another executable changes the identity");
+		FileTree.remove(root);
+	}
+
 	static function testPackageCompatibility():Void {
 		var manifest = PackageManifest.parse("/tmp/compatible/haxeon.json",
 			'{"package":{"name":"compatible"},"compatibility":{"haxeon":">=0.3","targets":["host"],"runtimeAbi":"2"}}');
@@ -2727,7 +2849,7 @@ class BuildSystemMain {
 			'{"package":{"name":"repo-foo"},"dependencies":{"repo-bar":{"path":"../bar"}},'
 			+ '"publish":{"exclude":["tests","vendor/*/tests"]}}',
 			["src/Foo.hx", "tests/FooTest.hx", "vendor/lib/src/Lib.hx", "vendor/lib/tests/LibTest.hx"]);
-		writePackage(bar, '{"package":{"name":"repo-bar"}}', ["src/Bar.hx"]);
+		writePackage(bar, '{"package":{"name":"repo-bar","friends":["repo-foo","foo-tests"]}}', ["src/Bar.hx"]);
 		writePackage(app, '{"package":{"name":"app"},"dependencies":{"foo":"^0.3"}}', []);
 		ensureDirectory(registry);
 		File.saveContent(Path.join([registry, "index.json"]),
@@ -2759,6 +2881,11 @@ class BuildSystemMain {
 			&& Reflect.field(published, "package").version == "0.3.0"
 			&& Reflect.field(published.dependencies, "bar") == "^0.3" && Reflect.field(published, "publish") == null,
 			"publishing should rename the package and turn its path dependency into a registry range");
+		var publishedBar = Json.parse(RegistryPublisher.publishedManifest(Path.join([bar, "haxeon.json"]), "bar",
+			"0.3.0",
+			loadedIndex.liveDirectories()));
+		expect((Reflect.field(publishedBar, "package").friends:Array<String>).join(",") == "foo,foo-tests",
+			"publishing should name a friend that is a registry package by its registry name, and keep any other friend's name");
 		var release = Path.join([root, "release-registry"]),
 			directories = Needed.present(RegistryIndex.load(registry), "RegistryIndex.load").liveDirectories();
 		RegistryPublisher.publish(Path.join([bar, "haxeon.json"]), release, "bar", "0.3.0", directories);

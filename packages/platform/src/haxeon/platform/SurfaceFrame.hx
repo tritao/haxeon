@@ -81,8 +81,8 @@ class SurfaceFrame {
 			step.submitted();
 	}
 
-	@:allow(haxeon.gpu.Batch)
-	function nativeTarget():SurfaceFrameTarget {
+	/** Native render target of the frame, for a render executor that draws into it, such as a GPU batch. */
+	public function nativeTarget():SurfaceFrameTarget {
 		ensureOpen();
 		return target;
 	}

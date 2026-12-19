@@ -81,15 +81,6 @@ class DefaultArguments {
 			&& !AstPredicates.isNullExpression(argument.defaultValue)
 			&& holdsNull(type, relations);
 
-	/** The identities of the parameters `withPrologue`'s prologue fills, `types` being the arguments'. */
-	public static function filledDeclarations(arguments:Array<AstArgument>, types:Array<CompilerType>,
-			relations:TypeRelations):Array<Int>
-		return [
-			for (index in 0...arguments.length)
-				if (filledByCallee(arguments[index], types[index], relations))
-				compiler.types.analysis.BindingWalker.parameterIdentity(arguments[index])
-		];
-
 	/**
 	 * The statements a function's body is typed after, which replace each null argument the function fills itself with its
 	 * default, or null when it fills none; `types` are the arguments'. Every kind of function gets it, the same way: methods

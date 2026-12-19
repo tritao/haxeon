@@ -37,7 +37,8 @@ class SourceManifestPathMain {
 			"inner root listed first");
 		expect(SourceManifestLoader.projectPath("tests/programs/add.hx", [root, "tests/programs/pkg"]), "add.hx",
 			"file under the outer root only");
-		// A package root puts its files under the package, unless their path already starts with it, and wins over a plain root.
+		// A package root puts its files under the package, unless their path already starts with it, and wins over a plain root
+		// that holds it.
 		var packages:Array<PackageSourceRoot> = [{path: "tests/programs/pkg", packageName: "lib.util"}];
 		expect(SourceManifestLoader.projectPath("tests/programs/pkg/Util.hx", [root], packages), "lib/util/Util.hx",
 			"package root adds its package");
@@ -46,6 +47,18 @@ class SourceManifestPathMain {
 			"package root keeps a path already under the package");
 		expect(SourceManifestLoader.projectPath("tests/programs/add.hx", [root], packages), "add.hx",
 			"file outside the package root");
+		// Nested roots: the innermost root holding a file names its module, in either order and whatever kind of root it is.
+		expect(SourceManifestLoader.projectPath("tests/programs/pkg/Util.hx", [root, "tests/programs/pkg"]), "Util.hx",
+			"inner root after an outer one");
+		expect(SourceManifestLoader.projectPath("tests/programs/pkg/Util.hx", ["tests/programs/pkg", root]), "Util.hx",
+			"inner root before an outer one");
+		var outerPackage:Array<PackageSourceRoot> = [{path: root, packageName: "lib"}];
+		expect(SourceManifestLoader.projectPath("tests/programs/pkg/Util.hx", ["tests/programs/pkg"], outerPackage),
+			"Util.hx",
+			"a plain root inside a package root");
+		expect(SourceManifestLoader.projectPath("tests/programs/add.hx", ["tests/programs/pkg"], outerPackage),
+			"lib/add.hx",
+			"a file of the outer package root only");
 		Sys.println("PASS: source files resolve to their module under relative and absolute roots");
 	}
 }

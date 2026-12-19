@@ -113,6 +113,12 @@ struct PropertyEditor implements Stateful<PropertyEditorState> implements Equata
 	/** Whether category headings separate the rows. */
 	public final showCategories:Bool;
 
+	/**
+	 * The rows' drafts, errors and edits in flight, kept by the caller beyond the editor's mount (a `PropertyInspectorController`
+	 * keeps one per section); with none, the editor keeps its own while it is mounted.
+	 */
+	public final editState:Null<PropertyEditorState>;
+
 	/** An editor of `descriptors`, one row each. */
 	public function new(descriptors:Array<PropertyDescriptor>,
 			?style:LayoutStyle,
@@ -121,7 +127,8 @@ struct PropertyEditor implements Stateful<PropertyEditorState> implements Equata
 			labelWidth:Float = 140.0,
 			stackedRows:Bool = false,
 			searchQuery:String = "",
-			showCategories:Bool = true) {
+			showCategories:Bool = true,
+			?editState:PropertyEditorState) {
 		this.descriptors = descriptors == null ? [] : descriptors.copy();
 		var ids:Map<String, Bool> = new Map();
 		for (descriptor in this.descriptors) {
@@ -136,6 +143,7 @@ struct PropertyEditor implements Stateful<PropertyEditorState> implements Equata
 		this.stackedRows = stackedRows;
 		this.searchQuery = searchQuery;
 		this.showCategories = showCategories;
+		this.editState = editState;
 	}
 
 	public function kind():StyleType
@@ -145,7 +153,8 @@ struct PropertyEditor implements Stateful<PropertyEditorState> implements Equata
 	public function equals(other:PropertyEditor):Bool {
 		if (registry != other.registry || enabled != other.enabled || labelWidth != other.labelWidth
 			|| stackedRows != other.stackedRows || searchQuery != other.searchQuery
-			|| showCategories != other.showCategories || descriptors.length != other.descriptors.length
+			|| showCategories != other.showCategories || editState != other.editState
+			|| descriptors.length != other.descriptors.length
 			|| haxeon.Diff.mask(style, other.style) != 0) return false;
 		for (index in 0...descriptors.length) if (descriptors[index] != other.descriptors[index]) return false;
 		return true;
@@ -153,14 +162,21 @@ struct PropertyEditor implements Stateful<PropertyEditorState> implements Equata
 
 	public function createState(context:BuildContext):PropertyEditorState {
 		var state = new PropertyEditorState();
-		state.take(this);
+		rowsOf(state).take(this);
 		return state;
 	}
 
 	public function updateState(state:PropertyEditorState):Void
-		state.take(this);
+		rowsOf(state).take(this);
 
-	public function body(context:BuildContext, state:PropertyEditorState):ViewRoot {
+	/** The state the rows use: the caller's (`editState`), or the mount's own. */
+	inline function rowsOf(own:PropertyEditorState):PropertyEditorState {
+		var given = editState;
+		return given != null ? given : own;
+	}
+
+	public function body(context:BuildContext, own:PropertyEditorState):ViewRoot {
+		var state = rowsOf(own);
 		var children:Array<Keyed> = [];
 		var categoryKeys:Map<String, Bool> = new Map();
 		for (descriptor in descriptors) {

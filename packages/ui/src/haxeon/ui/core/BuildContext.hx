@@ -657,6 +657,10 @@ class BuildContext {
 		paths: rootSlot.cachedEntries()
 	};
 
+	/** Bounded-run diagnostics for the style resolver's retained styles, targets and animations. */
+	public function diagnosticStyleCounts():{styles:Int, targets:Int,
+		animations:Int} return styleResolver.diagnosticCounts();
+
 	/** Reports a measured subtree only when a diagnostic sink is installed. */
 	public function reportBuild(name:String, preparationSeconds:Float, buildSeconds:Float, root:ViewRoot):Void {
 		var probe = buildProbe;

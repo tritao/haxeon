@@ -252,6 +252,54 @@ functions are its API. Interface and enum methods and extern functions are not
 named. It exits with 1 when it names a function or a program does not compile,
 and has no `--fix`.
 
+The opt-in rule `layering` checks a workspace rather than files: it takes no file
+arguments, reads syntax and manifests only, and has no `--fix`.
+
+```bash
+haxeon lint --only layering --workspace materia.workspace.json
+haxeon lint --only layering --workspace materia.workspace.json --layering policy.json
+```
+
+Its units are the manifests the workspace's projects reach through path
+dependencies. The policy is the `layering` key of the workspace file, or of the file
+`--layering` names:
+
+```json
+"layering": {
+  "layers": [["projectkit", "kinematicskit", "scenekit"], ["collisionkit", "simkit"], ["robotkit-*"]],
+  "applicationOnly": ["robotkit"]
+}
+```
+
+Layers come lowest first and name units by package name; a trailing `*` matches any
+suffix. A unit no layer names is unconstrained. A name that matches no unit, or a
+unit that two layers match, is an error in the policy. Each source file belongs to
+one unit (a library before a program, then the longest source root). A reference
+is an import, a `using`, or a full name in code such as `pkg.sub.Type` (lower-case
+words up to the first capitalized one, not after a dot); it resolves as the compiler
+resolves an import, to the longest prefix that is a module, against the unit's own
+source roots, then those of its path dependencies, however deep. Only libraries (manifests without an
+`entry`) are checked, as a test or an application reaches what its subject does and
+more. The rule reports
+
+- a library's declared dependency, or reference, that reaches a higher layer than its own;
+- a reference to a unit the library does not declare as a dependency, which the
+  compiler accepts: every source root of a project's dependency graph is visible to
+  all of its sources;
+- an `@:allow` or `@:access` in a library naming a module or package of a unit
+  outside the library's dependency closure (a bare name is in the file's own package);
+- a package (a directory holding sources, relative to a source root) whose sources
+  belong to more than one library, once, naming each;
+- a library that declares a dependency on a unit `applicationOnly` names.
+
+```text
+mid/haxeon.json:6: mid (layer 2) depends on high (layer 3), a higher layer
+low/src/low/Low.hx:4: @:allow(high.High) in low names high, which low does not depend on
+```
+
+Conditional compilation keeps every branch, so an import under any `#if` counts. The
+command exits with 1 when it reports anything.
+
 ```sh
 haxeon lint --manifest haxeon.toml src/Main.hx
 haxeon lint --fix --manifest haxeon.toml src/Main.hx

@@ -18,8 +18,14 @@ class NativeKitHttpEventTests {
 			case Ok(child): child;
 			case Err(_): return true;
 		};
+		var stdout = fixture.stdout;
+		if (stdout == null) {
+			fixture.kill();
+			trace("the HTTP fixture has no stdout pipe");
+			return false;
+		}
 		var port = Bytes.alloc(16),
-			read = fixture.stdout.readWithin(10.0, port).unwrapOr(0),
+			read = stdout.readWithin(10.0, port).unwrapOr(0),
 			fixturePort = Int.parse(StringTools.trim(port.getString(0, read))).unwrapOr(0);
 		if (fixturePort <= 0) {
 			fixture.kill();

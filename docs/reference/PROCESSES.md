@@ -43,7 +43,8 @@ Three ways to run it:
 | `output(timeout)` | to its end, answering a `ProcessOutput`: the exit status and all it wrote | output and error piped, input empty |
 | `status(timeout)` | to its end, answering the `ExitStatus` | inherited |
 
-An `ExitStatus` is `Exited(code)` or, on POSIX, `Signaled(signal)`; `succeeded()` is `Exited(0)`.
+An `ExitStatus` is `Exited(code)` or, on POSIX, `Signaled(signal)`; `succeeded()` is `Exited(0)`. `describe()` says how it
+ended in a few words, `exit code 1` or `signal 9 (SIGKILL)`, naming the signals whose numbers POSIX fixes.
 A nonzero exit still returns `Ok`: the command started and the wait succeeded. Check the status separately.
 
 ## Children
@@ -75,7 +76,12 @@ stopping that group does not stop it. The working directory is `std.fs.Files.wor
 
 `operatingSystem()` is the system the program runs on, an `OperatingSystem`: `Windows`, `MacOs`, `Ios`, `Linux`,
 `Android`, `Bsd` or `Unknown`. `temporaryDirectory()` is the directory for temporary files as the system names it: on
-Windows the first of `TMP`, `TEMP` and `USERPROFILE` that is set, elsewhere `TMPDIR`, or `/tmp`. Haxe's
+Windows the first of `TMP`, `TEMP` and `USERPROFILE` that is set, elsewhere `TMPDIR`, or `/tmp`.
+`configurationDirectory()` is where the user's programs keep their configuration, each in a directory of its name: `APPDATA`
+on Windows, `Library/Application Support` in `HOME` on macOS and iOS, elsewhere `XDG_CONFIG_HOME` when it is absolute, else
+`.config` in `HOME`; null when that variable is unset or empty. `cacheDirectory()` is the same for caches, files a program
+can make again: `LOCALAPPDATA` on Windows, `Library/Caches` in `HOME` on macOS and iOS, elsewhere `XDG_CACHE_HOME` when it is
+absolute, else `.cache` in `HOME`. Haxe's
 `Sys.systemName()` keeps its coarser names (`"Mac"` for iOS too, `"Linux"` for Android).
 
 ## Haxe's API

@@ -233,7 +233,13 @@ class NullSafety {
 	/** A module's dot path from the type's package and its file's name, which holds wherever the file was loaded from. */
 	static function modulePathOf(owner:String, span:SourceSpan):String {
 		var file = fileModule(span), dot = owner.lastIndexOf(".");
-		return dot < 0 ? file : owner.substr(0, dot) + "." + file;
+		if (dot < 0)
+			return file;
+		// A private type's path holds its module as `_Module` (`pack._Module.Type`), which is no package of it.
+		var pack = owner.substr(0, dot), last = pack.lastIndexOf(".");
+		if (pack.substr(last + 1) == "_" + file)
+			pack = last < 0 ? "" : pack.substr(0, last);
+		return pack == "" ? file : pack + "." + file;
 	}
 
 	/** The module name of the file `span` is in: its file name without the directory or `.hx`. */

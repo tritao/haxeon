@@ -616,8 +616,8 @@ class BodyTyper implements BodyTyping {
 		if (!compiler.core.Maps.isEmpty(written))
 			for (declaration in written.keys())
 				context.recordAssignedDeclaration(declaration);
-		for (declaration in DefaultArguments.filledDeclarations(fn.arguments, argumentTypes, session.relations))
-			context.recordAssignedDeclaration(declaration);
+		// A default-argument prologue's fill is no write a closure must share: it runs before the body can make one, so a parameter only it
+		// writes is captured by value, and reads typed before a capture agree with the storage the capture leaves.
 		if (!compiler.core.Maps.isEmpty(lexicalStorage.mutableCaptures))
 			for (binding => name in lexicalStorage.mutableCaptures)
 				context.storage.request(binding, '$' + 'cell:' + context.name + ':' + name, MutableCapture);
@@ -812,7 +812,9 @@ class BodyTyper implements BodyTyping {
 			dispatchEntry = !isConstructor && !takesReceiver && arguments.length == fn.arguments.length
 				&& DefaultArguments.hasDispatchEntryForTyped(fn.arguments, arguments,
 				session.relations) ? DefaultArguments.dispatchName(name) : null,
-			keptWarnings = warnings.length == 0 ? EMPTY_WARNINGS : warnings.copy();
+			// A constructor's own array: the class's initialization check adds its findings to it after it is typed
+			// (`NullSafetyInitialization.check`), and the array every other function without warnings shares must stay empty.
+			keptWarnings = warnings.length == 0 && !isConstructor ? EMPTY_WARNINGS : warnings.copy();
 		if (origin == null)
 			return {
 				name: name,

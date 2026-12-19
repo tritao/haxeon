@@ -18,16 +18,12 @@ private class ParityKeep implements NodeIdKeep {
  * nothing, and windows that keep alternating keep the scope's size.
  */
 @:access(haxeon.ui.core.Key.Slot) class NodeIdCacheCensus {
-	static var scope:Slot;
-	static var localKeys:Array<String>;
-	static var ids:Array<NodeId>;
-	static var keep:ParityKeep;
+	final scope = Slot.root();
+	final localKeys:Array<String> = [];
+	final ids:Array<NodeId> = [];
+	final keep = new ParityKeep();
 
-	public static function prepare():Void {
-		scope = Slot.root();
-		localKeys = [];
-		ids = [];
-		keep = new ParityKeep();
+	public function new() {
 		for (i in 0...256) {
 			var localKey = "slot" + i;
 			localKeys.push(localKey);
@@ -55,7 +51,7 @@ private class ParityKeep implements NodeIdKeep {
 	}
 
 	/** Resolves the window's kept rows and prunes, `frames` times. */
-	public static function perform(frames:Int):Int {
+	public function perform(frames:Int):Int {
 		for (_ in 0...frames) {
 			for (i in 0...localKeys.length) {
 				var kept = scope.cachedNodeId(localKeys[i]);
@@ -70,9 +66,9 @@ private class ParityKeep implements NodeIdKeep {
 
 /** Widget IDs cached by key are found and pruned without allocating. */
 @:test function nodeIdCacheAllocatesNothing():Void {
-	NodeIdCacheCensus.prepare();
-	Expect.equal(NodeIdCacheCensus.perform(8), 8);
+	var census = new NodeIdCacheCensus();
+	Expect.equal(census.perform(8), 8);
 	var frames = 0;
-	Expect.noAllocations("widget-id-cache", () -> frames = NodeIdCacheCensus.perform(1024));
+	Expect.noAllocations("widget-id-cache", () -> frames = census.perform(1024));
 	Expect.equal(frames, 1024);
 }

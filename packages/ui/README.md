@@ -356,7 +356,12 @@ again each build: drafts, errors and edits in flight live with each editor's
 mount, and whether a section is open with the inspector's. A section opens as
 its `expanded` gives, and again when a later description gives a different
 value; `onSectionExpanded` reports the user's toggles, so the application can
-persist that preference with the workspace and give it back.
+persist that preference with the workspace and give it back. An application
+that keeps a `PropertyInspectorController` and gives it to each description
+(`controller`) owns that state instead: open sections, each row's draft, error
+and edit in flight, and the scroll position (`scroll`, which a parent that
+scrolls the inspector uses) outlive the mount, so an editor that keeps one per
+selected object shows an object selected again as it was left.
 
 Application types can extend that inspector without changing NativeKit's core
 property enum. Register a `PropertyEditorExtension` in a
@@ -404,7 +409,10 @@ bindings rather than the size of the glyph buffers.
 Desktop host diagnostic captures include monotonic callback, submission, and
 presentation timestamps in `frame-timeline.jsonl`. The backend frame ID
 correlates the timestamps. The presentation field can be empty when feedback
-is pending or the backend does not provide it.
+is pending or the backend does not provide it. The timestamps are on the
+platform clock (`PlatformClock.now()`); `frame-metrics.json` records one reading
+of it with the Unix time taken beside it (`clock.platformSeconds`,
+`clock.unixSeconds`), so a tool can place a time another process took on it.
 
 ## Custom native window chrome
 

@@ -15,6 +15,7 @@ import build.provider.FfiProvider;
 import build.provider.RuntimeProvider;
 import build.provider.ShaderProvider;
 import compiler.core.InternalError;
+import project.ResolvedProject;
 import project.ShaderInputs;
 
 /** Orchestrates provider lowering without owning provider-specific commands. */
@@ -77,8 +78,9 @@ class PlanLowerer {
 					actions.push(prune);
 			}
 
+			// A package type-checks whole only for the host: a Wasm build compiles what it reaches, so it takes no units.
 			var lowerUnits = !context.selfHosted && !context.checkOnly && !context.live
-				&& !context.environment.target.isAndroid()
+				&& !context.environment.target.isAndroid() && !context.environment.target.isWasm()
 				&& build.execution.CompilerClient.resolvedUnitCache(context.unitCache,
 				context.environment.buildRoot) != "off";
 			var aheadOfTimePlan = false;
@@ -89,26 +91,37 @@ class PlanLowerer {
 				}
 			var unitStamps:Array<String> = [];
 			if (lowerUnits) {
-				for (artifact in plan.artifacts)
-					if (artifact.id.kind == ArtifactKind.CompilationUnit) {
-						var resolvedPackage = project.packages.get(artifact.id.packageId);
-						if (resolvedPackage == null)
-							throw new InternalError('No resolved package "${artifact.id.packageId}" for compilation unit ${artifact.id}');
-						var unitDeps:Array<ActionId> = [];
-						for (dependency in artifact.dependencies) {
-							var loweredDependency = artifactActions.get(dependency.key());
-							if (loweredDependency == null)
-								throw new InternalError('No lowered action for required artifact $dependency');
-							if (dependency.kind == ArtifactKind.CompilationUnit
-								|| dependency.kind == ArtifactKind.FfiInterface)
-								unitDeps = unitDeps.concat(loweredDependency);
+				// A unit after the units it reads: the plan keeps its artifacts in key order, not in dependency order.
+				final unitProject:ResolvedProject = project;
+				function lowerUnit(artifact:Artifact):Void {
+					if (artifactActions.exists(artifact.id.key()))
+						return;
+					var resolvedPackage = unitProject.packages.get(artifact.id.packageId);
+					if (resolvedPackage == null)
+						throw new InternalError('No resolved package "${artifact.id.packageId}" for compilation unit ${artifact.id}');
+					var unitDeps:Array<ActionId> = [];
+					for (dependency in artifact.dependencies) {
+						if (dependency.kind == ArtifactKind.CompilationUnit) {
+							var unit = plan.artifact(dependency);
+							if (unit != null)
+								lowerUnit(unit);
 						}
-						var actionId = new ActionId('compile-unit:${artifact.id.key()}');
-						artifactActions.set(artifact.id.key(), [actionId]);
-						unitStamps.push(context.layout.compilationUnitStampPath(resolvedPackage.name));
-						actions.push(CompilerProvider.unitAction(resolvedPackage, project, context, actionId,
-							unitDeps, aheadOfTimePlan));
+						var loweredDependency = artifactActions.get(dependency.key());
+						if (loweredDependency == null)
+							throw new InternalError('No lowered action for required artifact $dependency');
+						if (dependency.kind == ArtifactKind.CompilationUnit
+							|| dependency.kind == ArtifactKind.FfiInterface)
+							unitDeps = unitDeps.concat(loweredDependency);
 					}
+					var actionId = new ActionId('compile-unit:${artifact.id.key()}');
+					artifactActions.set(artifact.id.key(), [actionId]);
+					unitStamps.push(context.layout.compilationUnitStampPath(resolvedPackage.name));
+					actions.push(CompilerProvider.unitAction(resolvedPackage, unitProject, context, actionId, unitDeps,
+						aheadOfTimePlan));
+				}
+				for (artifact in plan.artifacts)
+					if (artifact.id.kind == ArtifactKind.CompilationUnit)
+						lowerUnit(artifact);
 			}
 
 			for (artifact in plan.artifacts)

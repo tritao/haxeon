@@ -36,7 +36,7 @@ class DockPresentationChecks {
 		require(model.snapshotJson() == saved, "Presentation suppression changed the saved dock tree");
 		// Hiding the first branch keeps the surviving divider's original model path.
 		root = context.submit(view(["nav"]), new LayoutFrame(1000, 400));
-		var divider:RenderNode = null;
+		var divider:Null<RenderNode> = null;
 		root.walk(n -> {
 			if (n.styleType == "split-divider") divider = n;
 		});

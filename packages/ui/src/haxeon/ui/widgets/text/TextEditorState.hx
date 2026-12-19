@@ -244,8 +244,9 @@ class TextEditorState implements SemanticsValueSource implements Disposable {
 			this.paragraphStyle, offsets);
 		renderColor = Color.rgba(1.0, 1.0, 1.0, 1.0);
 		renderMeasurement = new LayoutMeasuredContent((constraints:LayoutMeasureConstraints) -> {
+			// Layout may measure at widths it does not keep; only the resolved width (`updateLayout`) moves the viewport.
 			if (constraints.maxWidth.isFinite() && constraints.maxWidth > 0.0)
-				updateLayout(constraints.maxWidth);
+				layoutAt(constraints.maxWidth);
 			return layout.measureForConstraints(constraints);
 		});
 		renderContent = new LayoutRenderableContent(renderMeasurement, (canvas, geometry) -> {
@@ -376,6 +377,15 @@ class TextEditorState implements SemanticsValueSource implements Disposable {
 	}
 
 	internal function updateLayout(width:Float):Void {
+		layoutAt(width);
+		// Groups shaped above the viewport since the last frame moved what it shows; follow them, then anchor there.
+		scrollOffsetY += layout.takeScrollShift();
+		clampScrollOffset();
+		layout.scrollAnchorY = scrollOffsetY;
+	}
+
+	/** Lays the current document out at `width`, leaving the viewport where it is. */
+	function layoutAt(width:Float):Void {
 		ensureLive();
 		var nextWidth = width.max(1.0);
 		if (nextWidth != lastLayoutWidth || offsets.revision != lastLayoutRevision) {
@@ -384,10 +394,6 @@ class TextEditorState implements SemanticsValueSource implements Disposable {
 			lastLayoutWidth = nextWidth;
 			lastLayoutRevision = offsets.revision;
 		}
-		// Groups shaped above the viewport since the last frame moved what it shows; follow them, then anchor there.
-		scrollOffsetY += layout.takeScrollShift();
-		clampScrollOffset();
-		layout.scrollAnchorY = scrollOffsetY;
 	}
 
 	/** Brings the layout of the current document up to its revision at `width`. One edit since the last layout, at the

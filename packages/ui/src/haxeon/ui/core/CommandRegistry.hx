@@ -64,8 +64,6 @@ class CommandRegistry implements Observable {
 		}
 		var pending:Map<String, Bool> = new Map();
 		for (command in entries) {
-			if (command == null)
-				throw new Exception("Command registry cannot register null commands");
 			if (commands.exists(command.id) || pending.exists(command.id))
 				throw new Exception('Command ${command.id} is already registered');
 			pending.set(command.id, true);

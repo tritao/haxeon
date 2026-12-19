@@ -43,23 +43,24 @@ import std.process.Environment;
 class UiHost {
 	/**
 	 * Opens a window with `options`, makes the application with `create` once the window and its fonts are ready, and
-	 * renders it until it quits. On the desktop it returns when the application has quit; in a browser, once the page
-	 * drives it. A desktop host also reads its flags from the command line (`HostDiagnostics.withArguments`) and
-	 * throws for one it cannot apply. A failure of the application is a
-	 * `UiHostError`, given to `options.onError` and then thrown.
+	 * renders it until it quits. The factory gets the desktop context, with the window and surface native dialogs name.
+	 * On the desktop it returns when the application has quit; in a browser, once the page drives it. A desktop host
+	 * also reads its flags from the command line (`HostDiagnostics.withArguments`) and throws for one it cannot apply. A
+	 * failure of the application is a `UiHostError`, given to `options.onError` and then thrown.
 	 */
-	public static function run(@:escaping create:UiHostContext->UiApplication, options:UiHostOptions):Void {
+	public static function run(@:escaping create:DesktopUiHostContext->UiApplication, options:UiHostOptions):Void {
 		var runtimeOptions = configure(create, options);
 		Runtime.launch(runtime -> new HostedUiApp(runtime, options, create), runtimeOptions);
 	}
 
 	/** Opens a UI application for a desktop runner that supplies ticks, such as live mode. */
-	public static function open(@:escaping create:UiHostContext->UiApplication, options:UiHostOptions):AppLaunch {
+	public static function open(@:escaping create:DesktopUiHostContext->UiApplication,
+			options:UiHostOptions):AppLaunch {
 		var runtimeOptions = configure(create, options);
 		return Runtime.openApp(runtime -> new HostedUiApp(runtime, options, create), runtimeOptions);
 	}
 
-	static function configure(create:UiHostContext->UiApplication, options:UiHostOptions):RuntimeOptions {
+	static function configure(create:DesktopUiHostContext->UiApplication, options:UiHostOptions):RuntimeOptions {
 		if (options == null || create == null)
 			throw BindingError.invalidArgument("UiHost.run", "UI options and an application factory are required");
 		options.validate();
@@ -75,7 +76,7 @@ class UiHost {
 /** Adapts a UI application to the platform's acquired-frame loop. */
 internal class HostedUiApp implements App {
 	final options:UiHostOptions;
-	final create:UiHostContext->UiApplication;
+	final create:DesktopUiHostContext->UiApplication;
 	final surface:Surface;
 	final fonts:FontCollection;
 	final context:DesktopUiHostContext;
@@ -107,7 +108,7 @@ internal class HostedUiApp implements App {
 	var recording:Null<EventRecording>;
 	#end
 
-	public function new(runtime:Runtime, options:UiHostOptions, @:escaping create:UiHostContext->UiApplication) {
+	public function new(runtime:Runtime, options:UiHostOptions, @:escaping create:DesktopUiHostContext->UiApplication) {
 		this.options = options;
 		this.create = create;
 		logicalWidth = options.width;
@@ -218,7 +219,9 @@ internal class HostedUiApp implements App {
 	function startApplication():Void {
 		if (!readyToStart || remaining != 0 || !ui.isActive() || ui.state == UiHostLifecycle.Running)
 			return;
-		ui.start(create, true);
+		// The runtime makes the application with the context it was made with, this host's desktop one.
+		final make = create, desktop = context;
+		ui.start(_ -> make(desktop), true);
 		var app = ui.app();
 		if (app != null) {
 			app.context().coalesceScrollAccessibility = true;
