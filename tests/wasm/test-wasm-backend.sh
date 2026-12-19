@@ -7,6 +7,8 @@ source "$root_dir/scripts/lib/env.sh"
 out_dir=$haxeon_suite_out # this suite's own directory: every file it writes and reads back goes there
 mkdir -p "$out_dir"
 source "$root_dir/scripts/lib/haxeon-compiler.sh"
+# The programs use Haxe 4 modules (haxe.*, sys.*), which a build enables (ADR 0047).
+haxeon_compile_options=(--compat=haxe)
 
 # The committed C runtime every wasm32 module links must match native/wasm (docs/design/WASM_LINEAR_RUNTIME.md); the check
 # says it is skipped without a clang that targets wasm32.

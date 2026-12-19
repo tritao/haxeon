@@ -19,14 +19,17 @@ haxeon_max_jobs=${TEST_JOBS:-$(nproc 2>/dev/null || echo 4)}
 # The queued compiles, dealt in turn to one batch file per process; the directory is made for the first.
 haxeon_queue=
 haxeon_queued=0
+# Options every compile of the sourcing script takes, before its own (a script whose programs use Haxe 4 modules sets
+# --compat=haxe, ADR 0047).
+haxeon_compile_options=()
 
 if [[ -z ${HAXEON_COMPILER_HL:-} || ! -f $HAXEON_COMPILER_HL ]]; then
 	export HAXEON_COMPILER_HL
 	HAXEON_COMPILER_HL=$("$root_dir/scripts/haxeon" dev tool-path compiler.driver.CompilerMain) || return 1
 fi
 
-# Compile with the prebuilt compiler; paths are relative to the repository root.
-haxeon_compile() {
+# Run the prebuilt compiler with exactly ARGS; paths are relative to the repository root.
+haxeon_run_compiler() {
 	(
 		cd "$root_dir"
 		LD_LIBRARY_PATH="$root_dir/out:$hashlink_dir${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}" \
@@ -35,10 +38,16 @@ haxeon_compile() {
 	)
 }
 
+# Compile with the prebuilt compiler and the script's `haxeon_compile_options`.
+haxeon_compile() {
+	haxeon_run_compiler ${haxeon_compile_options[@]+"${haxeon_compile_options[@]}"} "$@"
+}
+
 # Queue a request: haxeon_queue_request LOG ARGS..., with LOG empty for one whose output is printed.
 haxeon_queue_request() {
 	local log=$1
 	shift
+	set -- ${haxeon_compile_options[@]+"${haxeon_compile_options[@]}"} "$@"
 	if [[ -n $log && $log != /* ]]; then
 		log=$PWD/$log
 	fi
@@ -66,7 +75,7 @@ haxeon_compile_wait() {
 		return 0
 	fi
 	for batch in "$haxeon_queue"/*; do
-		haxeon_compile --batch "$batch" &
+		haxeon_run_compiler --batch "$batch" &
 		pids+=($!)
 	done
 	for pid in "${pids[@]}"; do

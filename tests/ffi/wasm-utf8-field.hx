@@ -1,4 +1,4 @@
-import haxe.io.Bytes;
+import std.bytes.Bytes;
 
 @:hlNative("haxeon_runtime", "structGetUtf8")
 extern function readUtf8Field(record:Bytes, offset:Int, nullable:Bool):Null<String>;
