@@ -145,18 +145,26 @@ class ReceiverCheckElisionMain {
 		optimized = elideChecks(fn);
 		expect(checks(optimized) == 1, "a debug-referenced check remains defined");
 
+		// A handler is entered from anywhere in its try region, before the check there may have run: no fact reaches it. The
+		// protected body's own successors still see the check.
 		b = new IrBuilder();
 		receiver = b.argument("receiver", Obj(SymbolTable.intern("Box")));
-		var next = b.createBlock();
+		var protectedBody = b.createBlock(), handler = b.createBlock(), afterTry = b.createBlock();
+		b.beginTry(handler, afterTry, false);
+		b.jump(protectedBody);
+		b.select(protectedBody);
 		check(b, receiver);
-		b.rowsIn(compiler.ir.IrBlockId.of(0)).endTry(0, false, IrPosition.generated("test"));
-		b.jump(next);
-		b.select(next);
+		b.jump(afterTry);
+		b.select(handler);
+		b.caught(Dyn);
+		check(b, receiver);
+		b.returnValue(b.constInt(1));
+		b.select(afterTry);
+		b.endTry(handler, false);
 		check(b, receiver);
 		b.returnValue(b.constInt(42));
 		fn = b.finish("main", I32, Ordinary);
-		expect(checks(elideChecks(fn)) == 2,
-			"handler-bearing functions do not propagate check facts across blocks");
+		expect(checks(elideChecks(fn)) == 2, "a catch handler does not inherit its try region's check facts");
 		Sys.println("PASS: receiver checks preserve null failures across control flow");
 	}
 }
