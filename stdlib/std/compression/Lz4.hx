@@ -26,7 +26,7 @@ function compress(input:Bytes, level:Int = 0):Result<Bytes, CompressionError> {
 	var block = Bytes.alloc(capacity);
 	#if wasm
 	var _ = level;
-	var size = haxeon.wasm.HaxeonLz4.compress(input, block, Bytes.alloc(16384));
+	var size = runtime.wasm.HaxeonLz4.compress(input, block, Bytes.alloc(16384));
 	#else
 	var size = compressNative(input.getData(), input.length, block.getData(), capacity, level);
 	#end
@@ -73,7 +73,7 @@ internal function decompressSlice(input:Bytes, offset:Int, length:Int,
 	var output = Bytes.alloc(uncompressedLength);
 	#if wasm
 	var slice = offset == 0 && length == input.length ? input : input.sub(offset, length);
-	var decoded = haxeon.wasm.HaxeonLz4.decompress(slice, output);
+	var decoded = runtime.wasm.HaxeonLz4.decompress(slice, output);
 	#else
 	var decoded = decompressNative(input.getData(), offset, length, output.getData(), uncompressedLength);
 	#end

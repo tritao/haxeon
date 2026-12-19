@@ -1,7 +1,7 @@
 // Runs a console Wasm module under Node with the shipped host (haxeon-host.js), as `haxeon test --target wasm32|wasm-gc`
 // does: `node test-runner.cjs MODULE.wasm`. It prints what the module prints and exits with main's status, Sys.exit's, or
 // 1 when an exception escapes, which it reports as HashLink does. The functions of native libraries the module imports are
-// not available here: calling one throws haxeon.wasm.HostError into the module, which fails the test that called it.
+// not available here: calling one throws runtime.wasm.HostError into the module, which fails the test that called it.
 "use strict";
 
 const fs = require("fs");

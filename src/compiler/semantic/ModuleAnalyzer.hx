@@ -1186,12 +1186,7 @@ class ModuleAnalyzer {
 			|| matchesCompatPath(path, "haxe.Int64")
 			|| matchesCompatPath(path, "haxe.Exception")
 			|| matchesCompatPath(path, "haxe.ValueException")
-			|| matchesCompatPath(path, "haxe.Rest")
-			|| matchesCompatPath(path, "haxe.EnumTools")
-			|| matchesCompatPath(path, "haxe.EnumValueTools")
-			|| matchesCompatPath(path, "haxe.StringCodes")
-			|| matchesCompatPath(path, "haxe.ds.ObjectMap")
-			|| matchesCompatPath(path, "haxe.io.StructBufferStorage");
+			|| matchesCompatPath(path, "haxe.Rest");
 
 	static inline function matchesCompatPath(path:String, prefix:String):Bool
 		return path == prefix || StringTools.startsWith(path, prefix + ".");

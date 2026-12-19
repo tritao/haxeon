@@ -1,8 +1,8 @@
 package std.async;
 
 #if wasm
-import haxeon.wasm.Callbacks;
-import haxeon.wasm.HaxeonHost;
+import runtime.wasm.Callbacks;
+import runtime.wasm.HaxeonHost;
 #else
 import std.thread.AtomicBool;
 import std.thread.Semaphore;
@@ -12,7 +12,7 @@ import std.thread.Thread;
 /**
  * Portable one-shot async timers returning `Future<Void>`.
  *
- * On Wasm targets, timers use the host's `setTimeout` / `clearTimeout` bridge (`haxeon.wasm.HaxeonHost`).
+ * On Wasm targets, timers use the host's `setTimeout` / `clearTimeout` bridge (`runtime.wasm.HaxeonHost`).
  * On native targets, each pending delay waits on a cancellable `std.thread.Semaphore` in a background
  * thread so `future.cancel()` wakes immediately without waiting for the full delay duration.
  */

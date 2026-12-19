@@ -10,7 +10,6 @@ import compiler.compilation.BuildResults.StoredBuild;
 import compiler.core.FileVersion;
 import compiler.core.InternalError;
 import compiler.core.Paths;
-import compiler.core.StdlibNames;
 import compiler.ffi.FfiRegistry.FfiConfiguration;
 import compiler.ffi.FfiRegistry.FfiInterfaceSource;
 import compiler.ffi.FfiRegistry.FfiProjectionSource;
@@ -196,10 +195,10 @@ class CompilerSession {
 	} {
 		return switch target {
 			case Wasm32 | WasmGc:
-				var interfaces = [Path.join([stdlib, "haxeon/wasm/HaxeonHost.hxi"])];
-				var projections = [Path.join([stdlib, "haxeon/wasm/HaxeonHost.hxmap"])];
+				var interfaces = [Path.join([stdlib, "runtime/wasm/HaxeonHost.hxi"])];
+				var projections = [Path.join([stdlib, "runtime/wasm/HaxeonHost.hxmap"])];
 				for (file in WasmBuiltinRuntime.hostInterfaceFiles()) {
-					var full = Path.join([stdlib, "haxeon/wasm/" + file]);
+					var full = Path.join([stdlib, "runtime/wasm/" + file]);
 					if (StringTools.endsWith(file, ".hxi"))
 						interfaces.push(full);
 					else
@@ -214,19 +213,22 @@ class CompilerSession {
 	}
 
 	/**
-	 * Stdlib modules a Wasm host calls into: haxeon.wasm.Uncaught in every guest, which reports an exception that escapes;
-	 * with host stacks haxeon.wasm.UncaughtStack, which gives its stack; and in a guest that shares linear memory with its
-	 * host haxeon.wasm.HostError, which reads its message from that memory (wasm32 always, wasm-gc when it imports memory).
+	 * Stdlib modules a Wasm host calls into: runtime.wasm.Uncaught in every guest, which reports an exception that escapes;
+	 * with host stacks runtime.wasm.UncaughtStack, which gives its stack; and in a guest that shares linear memory with its
+	 * host runtime.wasm.HostError, which reads its message from that memory (wasm32 always, wasm-gc when it imports memory).
 	 */
 	static function hostModules(request:CompilerRequest):Array<String> {
 		var modules = switch BackendTargets.parse(request.target) {
-			case Wasm32: [StdlibNames.WASM_UNCAUGHT, StdlibNames.WASM_HOST_ERROR];
-			case WasmGc if (request.importMemory == true): [StdlibNames.WASM_UNCAUGHT, StdlibNames.WASM_HOST_ERROR];
-			case WasmGc: [StdlibNames.WASM_UNCAUGHT];
+			case Wasm32: [compiler.core.StdlibNames.WASM_UNCAUGHT, compiler.core.StdlibNames.WASM_HOST_ERROR];
+			case WasmGc if (request.importMemory == true): [
+				compiler.core.StdlibNames.WASM_UNCAUGHT,
+				compiler.core.StdlibNames.WASM_HOST_ERROR
+			];
+			case WasmGc: [compiler.core.StdlibNames.WASM_UNCAUGHT];
 			case _: return [];
 		};
 		if (request.options.wasmHostStacks)
-			modules.push(StdlibNames.WASM_UNCAUGHT_STACK);
+			modules.push(compiler.core.StdlibNames.WASM_UNCAUGHT_STACK);
 		return modules;
 	}
 

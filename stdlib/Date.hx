@@ -43,7 +43,7 @@ class Date {
 
 	/** The current date and time. */
 	public static function now():Date
-		return fromTime(haxeon.wasm.HaxeonHost.date_now());
+		return fromTime(runtime.wasm.HaxeonHost.date_now());
 
 	/** The date `t` milliseconds after the Unix epoch. */
 	public static function fromTime(t:Float):Date {
@@ -122,7 +122,7 @@ class Date {
 
 	/** How far the host's local time is ahead of UTC at `t`, in milliseconds. */
 	static function offsetAt(t:Float):Float
-		return haxeon.wasm.HaxeonHost.date_timezone_offset(t) * MINUTE;
+		return runtime.wasm.HaxeonHost.date_timezone_offset(t) * MINUTE;
 
 	static function days(t:Float):Float
 		return Math.floor(t / DAY);

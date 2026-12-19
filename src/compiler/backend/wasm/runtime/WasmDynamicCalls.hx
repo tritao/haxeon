@@ -1,5 +1,6 @@
 package compiler.backend.wasm.runtime;
 
+import compiler.backend.wasm.WasmClosureAdapterSupport;
 import compiler.core.InternalError;
 import compiler.core.Symbol.SymbolMap;
 import compiler.core.Symbol.SymbolTable;
@@ -13,8 +14,6 @@ import compiler.ir.IrSymbol;
 import compiler.ir.IrTypeIdentity;
 import compiler.ir.IrTypeTools;
 import compiler.ir.IrValueId;
-import compiler.ir.passes.enums.IrEnumTagStorage;
-import compiler.ir.passes.enums.IrInlineEnumEscapes;
 
 /**
  * Normalize calls before either Wasm representation is chosen, without modifying cached frontend IR.
@@ -221,29 +220,7 @@ class WasmDynamicCalls {
 			original = b.argument("closure", Dyn),
 			params:Array<IrType> = [],
 			result:IrType = Void,
-			inlineEnums:Map<String, String> = [];
-		for (declaration in enums)
-			if (declaration.inlineStorage != null)
-				inlineEnums.set(declaration.inlineStorage, declaration.name);
-		function toDynamic(value:IrValue):IrValue
-			return switch value.type {
-				case EnumTag(nameSym): var name = nameSym.name();
-					b.call(IrEnumTagStorage.boxName(name), [value], Dyn);
-				case Obj(storageSym): var storage = storageSym.name();
-					var enumName = inlineEnums.get(storage);
-					enumName != null ? b.call(IrInlineEnumEscapes.boxName(enumName), [value], Dyn) : b.toDyn(value);
-				default: b.toDyn(value);
-			};
-		function fromDynamic(value:IrValue, target:IrType):IrValue
-			return switch target {
-				case EnumTag(nameSym): var name = nameSym.name();
-					b.call(IrEnumTagStorage.unboxName(name), [value], target);
-				case Obj(storageSym): var storage = storageSym.name();
-					var enumName = inlineEnums.get(storage);
-					enumName != null ? b.call(IrInlineEnumEscapes.unboxName(enumName), [value],
-						target) : b.safeCast(value, target);
-				default: b.safeCast(value, target);
-			};
+			inlineEnums = WasmClosureAdapterSupport.inlineEnumMap(enums);
 		switch type {
 			case Function(a, r):
 				params = a;
@@ -257,17 +234,14 @@ class WasmDynamicCalls {
 			var index = b.constInt(i), value = (switch (values[i].type) {
 				case Dyn: true;
 				default: false;
-			}) ? values[i] : toDynamic(values[i]);
+			}) ? values[i] : WasmClosureAdapterSupport.toDynamic(b, values[i], inlineEnums);
 			b.arraySet(array, index, value);
 		}
 		var called = b.call(VARARGS_CALL, [original, array], Dyn);
-		b.returnValue((switch (result) {
-			case Void: true;
-			default: false;
-		}) ? b.constVoid() : (switch (result) {
+		b.returnValue(WasmClosureAdapterSupport.isVoid(result) ? b.constVoid() : (switch (result) {
 			case Dyn: true;
 			default: false;
-		}) ? called : fromDynamic(called, IrTypeTools.valueType(result)));
+		}) ? called : WasmClosureAdapterSupport.fromDynamic(b, called, IrTypeTools.valueType(result), inlineEnums));
 		return b.finish(name, result, ClosureVarargs(type), null, false, Keep);
 	}
 

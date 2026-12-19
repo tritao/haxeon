@@ -113,7 +113,7 @@ function decompress(input:Bytes,
 /** Computes the IEEE 802.3 CRC32 checksum of `input`. */
 function crc32(input:Bytes):Int {
 	#if wasm
-	return haxeon.wasm.HaxeonDeflate.crc32(input);
+	return runtime.wasm.HaxeonDeflate.crc32(input);
 	#else
 	return nativeCrc32(input);
 	#end

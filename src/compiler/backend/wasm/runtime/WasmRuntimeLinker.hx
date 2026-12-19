@@ -27,11 +27,11 @@ class WasmRuntimeLinker {
 	static final shippedLock = new sys.thread.Mutex();
 
 	/**
-	 * A runtime shipped in the standard library at `standardLibrary` (`haxeon/wasm/NAME`; `stdlib` in the working directory when
+	 * A runtime shipped in the standard library at `standardLibrary` (`runtime/wasm/NAME`; `stdlib` in the working directory when
 	 * null), which the native build's haxeon-wasm-runtime target builds. Read once.
 	 */
 	public static function shipped(standardLibrary:Null<String>, name:String):Bytes {
-		var path = haxe.io.Path.join([standardLibrary == null ? "stdlib" : standardLibrary, "haxeon", "wasm", name]);
+		var path = haxe.io.Path.join([standardLibrary == null ? "stdlib" : standardLibrary, "runtime", "wasm", name]);
 		shippedLock.acquire();
 		var known = shippedRuntimes.get(path);
 		shippedLock.release();

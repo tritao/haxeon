@@ -1,7 +1,7 @@
 import HostErrorProbe;
-import haxeon.wasm.HostError;
+import runtime.wasm.HostError;
 
-// A call the host cannot provide throws haxeon.wasm.HostError into the guest, which a typed catch handles.
+// A call the host cannot provide throws runtime.wasm.HostError into the guest, which a typed catch handles.
 function main():Int {
 	try {
 		HostErrorProbe.missingCall(1);

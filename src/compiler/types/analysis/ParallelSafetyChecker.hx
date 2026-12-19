@@ -5,6 +5,7 @@ import compiler.core.Diagnostic.CompileError;
 import compiler.core.DiagnosticCode;
 import compiler.core.Maps;
 import compiler.core.Source.SourceSpan;
+import compiler.core.StdlibNames;
 import compiler.core.Symbol.SymbolId;
 import compiler.core.Symbol.SymbolMap;
 import compiler.core.Symbol.SymbolTable;
@@ -630,7 +631,8 @@ class ParallelSafetyChecker {
 			case TMap(_, _): true;
 			case TInstance(NominalKind.Class, name, _):
 				name.name == "haxe.ds.StringMap" || name.name == "haxe.ds.IntMap"
-					|| name.name == "haxe.ds.ObjectMap" || name.name == "haxe.ds.EnumValueMap";
+					|| name.name == StdlibNames.OBJECT_MAP || name.name == "haxe.ds.ObjectMap"
+					|| name.name == "haxe.ds.EnumValueMap";
 			default: false;
 		};
 

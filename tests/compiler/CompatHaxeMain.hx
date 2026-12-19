@@ -28,9 +28,16 @@ class CompatHaxeMain {
 			"Array or std.collections.Deque");
 		testRejectedWithoutCompat("function main():String { var b = new StringBuf(); b.add(\"hi\"); return b.toString(); }\n",
 			"std.text.StringBuilder or std.bytes.BytesBuffer");
+		testRejectedWithoutCompat("import haxe.ds.ObjectMap;\nclass Key { public function new() {} }\nfunction main():Void { var m = new ObjectMap<Key, Int>(); }\n",
+			"std.*");
+		testRejectedWithoutCompat("import haxe.StringCodes;\nfunction main():Void {}\n", "std.*");
+		testRejectedWithoutCompat("import haxe.EnumTools;\nfunction main():Void {}\n", "std.*");
+		testRejectedWithoutCompat("using haxe.EnumTools;\nenum Color { Red; }\nfunction main():String return Color.getName();\n",
+			"std.*");
 		testAllowedWithCompat();
 		testCompatPrefixNotExposed();
 		testPureStdAllowedByDefault();
+		testRuntimeInternalsAllowedByDefault();
 		testStdStackTraceAllowedByDefault();
 		testArgumentsAndCacheKeys();
 		testManifestParsing();
@@ -62,7 +69,11 @@ class CompatHaxeMain {
 		compiler.options = new CompileOptions({compatHaxe: true});
 		compiler.update("Main.hx", [
 			"import haxe.Json;",
+			"import haxe.ds.ObjectMap;",
 			"import sys.FileSystem;",
+			"using haxe.EnumTools;",
+			"class Key { public function new() {} }",
+			"enum Color { Red; Blue(v:Int); }",
 			"function main():Int {",
 			"  var parsed = Json.parse(\"{\\\"ok\\\":true}\");",
 			"  var re = new EReg(\"a+\", \"\");",
@@ -72,7 +83,12 @@ class CompatHaxeMain {
 			"  list.add(1);",
 			"  var buf = new StringBuf();",
 			"  buf.add(\"ok\");",
-			"  return parsed != null && FileSystem.exists(\".\") && re.match(\"aaa\") && sec > 0 && xml != null && list.length == 1 && buf.toString() == \"ok\" ? 0 : 1;",
+			"  var objMap = new ObjectMap<Key, Int>();",
+			"  var key = new Key();",
+			"  objMap.set(key, 7);",
+			"  var enumName = Color.getName();",
+			"  var caseName = haxe.EnumTools.EnumValueTools.getName(Red);",
+			"  return parsed != null && FileSystem.exists(\".\") && re.match(\"aaa\") && sec > 0 && xml != null && list.length == 1 && buf.toString() == \"ok\" && objMap.get(key) == 7 && enumName == \"Color\" && caseName == \"Red\" ? 0 : 1;",
 			"}"
 		].join("\n"));
 		compiler.compile("Main");
@@ -106,6 +122,23 @@ class CompatHaxeMain {
 			"    case Ok(v): v.field(\"ok\") != null ? 0 : 1;",
 			"    case Err(_): 1;",
 			"  };",
+			"}"
+		].join("\n"));
+		compiler.compile("Main");
+	}
+
+	static function testRuntimeInternalsAllowedByDefault():Void {
+		var compiler = new Compiler("stdlib");
+		compiler.update("Main.hx", [
+			"class Key { public function new() {} }",
+			"enum Color { Red; Blue(v:Int); }",
+			"function main():Int {",
+			"  var map = new Map<Key, Int>();",
+			"  var k = new Key();",
+			"  map.set(k, 42);",
+			"  var ch = String.fromCharCode(65);",
+			"  var c:Color = Blue(3);",
+			"  return map.get(k) == 42 && ch == \"A\" && c.getName() == \"Blue\" && c.getIndex() == 1 && c.equals(Blue(3)) ? 0 : 1;",
 			"}"
 		].join("\n"));
 		compiler.compile("Main");

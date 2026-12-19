@@ -93,7 +93,7 @@ internal function sysArgs():Array<String>
 	return [];
 #elseif wasm
 internal function sysArgs():Array<String>
-	return [for (index in 0...haxeon.wasm.HaxeonHost.argument_count()) haxeon.wasm.HaxeonHost.argument(index)];
+	return [for (index in 0...runtime.wasm.HaxeonHost.argument_count()) runtime.wasm.HaxeonHost.argument(index)];
 #else
 @:hlNative("haxeon_runtime", "__sys_args")
 internal extern function sysArgs():Array<String>;
@@ -130,7 +130,7 @@ internal extern function sysGetChar(echo:Bool):Int;
 
 #if wasm
 internal function sysPrint(value:String):Void
-	haxeon.wasm.HaxeonHost.print(value);
+	runtime.wasm.HaxeonHost.print(value);
 #else
 internal function sysPrint(value:String):Void
 	__sys_print(value);

@@ -84,7 +84,7 @@ class WasmBuiltinRuntime {
 		return false;
 	}
 
-	/** Interface and projection filenames (`<HxiBase>.hxi`, `<HxiBase>.hxmap`) under `stdlib/haxeon/wasm/`. */
+	/** Interface and projection filenames (`<HxiBase>.hxi`, `<HxiBase>.hxmap`) under `stdlib/runtime/wasm/`. */
 	public static function hostInterfaceFiles():Array<String> {
 		var files:Array<String> = [];
 		for (spec in LIBRARIES) {
@@ -97,8 +97,8 @@ class WasmBuiltinRuntime {
 	/** Whether `normalizedPath` (forward slashes) refers to one of the built-in runtime HXI or HXMAP files. */
 	public static function isBuiltinHostFfiPath(normalizedPath:String):Bool {
 		for (spec in LIBRARIES)
-			if (StringTools.endsWith(normalizedPath, 'haxeon/wasm/${spec.hxiBase}.hxi')
-				|| StringTools.endsWith(normalizedPath, 'haxeon/wasm/${spec.hxiBase}.hxmap'))
+			if (StringTools.endsWith(normalizedPath, 'runtime/wasm/${spec.hxiBase}.hxi')
+				|| StringTools.endsWith(normalizedPath, 'runtime/wasm/${spec.hxiBase}.hxmap'))
 				return true;
 		return false;
 	}

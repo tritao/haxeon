@@ -594,7 +594,7 @@ const runtime = {
 class ExitSignal {
   constructor(code) { this.code = code; }
 }
-// The clocks, as the shipped host gives them (stdlib/haxeon/wasm/haxeon-host.js): no CPU clock, and a sleep that cannot
+// The clocks, as the shipped host gives them (stdlib/runtime/wasm/haxeon-host.js): no CPU clock, and a sleep that cannot
 // block the host's thread.
 const std = {
   sys_exit: code => { throw new ExitSignal(code); },
@@ -655,7 +655,7 @@ async function run(name, target) {
       const id = nextTimerId++;
       const handle = setTimeout(() => {
         timers.delete(id);
-        const dispatch = instance && instance.exports && instance.exports["haxeon.wasm.Callbacks.invokeHost"];
+        const dispatch = instance && instance.exports && instance.exports["runtime.wasm.Callbacks.invokeHost"];
         if (typeof dispatch === "function") dispatch(callbackId);
       }, Math.max(0, delayMs | 0));
       timers.set(id, handle);

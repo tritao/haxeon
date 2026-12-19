@@ -1,7 +1,7 @@
 package runtime.native;
 
 #if wasm
-#error "runtime.native.CallbackTable is for native code calling the VM and HL/C: Wasm callbacks use haxeon.wasm.Callbacks"
+#error "runtime.native.CallbackTable is for native code calling the VM and HL/C: Wasm callbacks use runtime.wasm.Callbacks"
 #end
 
 import runtime.memory.RawPtr;

@@ -749,10 +749,10 @@ class HxiHaxeEmitter {
 						if (wasmEntry == null)
 							output.add('\tpublic inline function new(callback:$projectedName) this = throw "HXI callback $name has arguments Wasm cannot pass";\n');
 						else
-							output.add('\tpublic inline function new(callback:$projectedName) this = haxeon.wasm.Callbacks.create("$callbackEntryModule.__hxi_callback_entry_$name", "${wasmEntry.signature}", callback);\n');
-						output.add('\tpublic inline function close():Bool return haxeon.wasm.Callbacks.close(cast this);\n');
-						output.add('\tpublic inline function errorKind():$callbackErrorType return ${model.name}.__hxi_callback_error_from_native(haxeon.wasm.Callbacks.errorKind(cast this));\n');
-						output.add('\tpublic inline function takeError():Null<std.bytes.Bytes> return haxeon.wasm.Callbacks.takeError(cast this);\n');
+							output.add('\tpublic inline function new(callback:$projectedName) this = runtime.wasm.Callbacks.create("$callbackEntryModule.__hxi_callback_entry_$name", "${wasmEntry.signature}", callback);\n');
+						output.add('\tpublic inline function close():Bool return runtime.wasm.Callbacks.close(cast this);\n');
+						output.add('\tpublic inline function errorKind():$callbackErrorType return ${model.name}.__hxi_callback_error_from_native(runtime.wasm.Callbacks.errorKind(cast this));\n');
+						output.add('\tpublic inline function takeError():Null<std.bytes.Bytes> return runtime.wasm.Callbacks.takeError(cast this);\n');
 						output.add('#else\n');
 						output.add('\tpublic inline function new(callback:$projectedName) this = ${model.name}.__hxi_callback_create(std.bytes.Bytes.ofString("$signature"), std.bytes.Bytes.ofString("${pointerSizes.join(",")}"), std.bytes.Bytes.ofString("${pointerNullable.join(",")}"), $registeredCallback);\n');
 						output.add('\tpublic inline function close():Bool return ${model.name}.__hxi_callback_close_$name(this);\n');
@@ -1164,9 +1164,9 @@ class HxiHaxeEmitter {
 					}
 					output.add('}\n');
 					if (pointerFree) {
-						output.add('/** Owned contiguous records. The typed wrapper is erased; storage and bounds logic are shared. */\n@:forward(length) abstract ${projectedName}Buffer(haxe.io.StructBufferStorage) {\n');
+						output.add('/** Owned contiguous records. The typed wrapper is erased; storage and bounds logic are shared. */\n@:forward(length) abstract ${projectedName}Buffer(runtime.StructBufferStorage) {\n');
 						var bufferSizeOffset = sizeField == null ? -1 : abi.fieldOffset(name, sizeField.name);
-						output.add('\tpublic function new(length:Int) { this = new haxe.io.StructBufferStorage(length, $size, $bufferSizeOffset); }\n');
+						output.add('\tpublic function new(length:Int) { this = new runtime.StructBufferStorage(length, $size, $bufferSizeOffset); }\n');
 						output.add('\tpublic inline function __hxi_bytes():std.bytes.Bytes return this.bytes;\n');
 						output.add('\tpublic function copy(index:Int):$projectedName return cast ${model.name}.__hxi_struct_slice(this.bytes, this.offset(index), $size);\n');
 						output.add('\tpublic function set(index:Int, value:$projectedName):Void ${model.name}.__hxi_struct_copy(this.bytes, this.offset(index), value, $size);\n');
@@ -3106,9 +3106,9 @@ class HxiHaxeEmitter {
 				body = 'return $call;';
 				fallback = ' return cast 0;';
 		}
-		statements.unshift('var __callback:$projectedName = cast haxeon.wasm.Callbacks.closure(id);');
+		statements.unshift('var __callback:$projectedName = cast runtime.wasm.Callbacks.closure(id);');
 		return {
-			source: '@:expose function __hxi_callback_entry_$name(${rawParameters.join(", ")}):$returnType { try { ${statements.join(" ")} $body } catch (error:Dynamic) haxeon.wasm.Callbacks.fail(id, error);$fallback }\n',
+			source: '@:expose function __hxi_callback_entry_$name(${rawParameters.join(", ")}):$returnType { try { ${statements.join(" ")} $body } catch (error:Dynamic) runtime.wasm.Callbacks.fail(id, error);$fallback }\n',
 			signature: resultLetter + letters.join("")
 		};
 	}
@@ -3126,10 +3126,10 @@ class HxiHaxeEmitter {
 		if (wasmSignature == null)
 			output.add('\tpublic inline function new(callback:$projectedName) this = throw "HXI callback $name has arguments Wasm cannot pass";\n');
 		else
-			output.add('\tpublic inline function new(callback:$projectedName) this = haxeon.wasm.Callbacks.create("$entryModule.__hxi_callback_entry_$name", "$wasmSignature", callback);\n');
-		output.add('\tpublic inline function close():Bool return haxeon.wasm.Callbacks.close(cast this);\n');
-		output.add('\tpublic inline function errorKind():$callbackErrorType return $module.__hxi_callback_error_from_native(haxeon.wasm.Callbacks.errorKind(cast this));\n');
-		output.add('\tpublic inline function takeError():Null<std.bytes.Bytes> return haxeon.wasm.Callbacks.takeError(cast this);\n');
+			output.add('\tpublic inline function new(callback:$projectedName) this = runtime.wasm.Callbacks.create("$entryModule.__hxi_callback_entry_$name", "$wasmSignature", callback);\n');
+		output.add('\tpublic inline function close():Bool return runtime.wasm.Callbacks.close(cast this);\n');
+		output.add('\tpublic inline function errorKind():$callbackErrorType return $module.__hxi_callback_error_from_native(runtime.wasm.Callbacks.errorKind(cast this));\n');
+		output.add('\tpublic inline function takeError():Null<std.bytes.Bytes> return runtime.wasm.Callbacks.takeError(cast this);\n');
 		output.add('\t/** The function pointer native code calls. */\n');
 		output.add('\tpublic inline function functionPointer():runtime.memory.RawPtr<Dynamic> return $module.__hxi_callback_pointer(this);\n');
 		output.add('\t/** The `user_data` native code passes back, which the host\'s table entry does not need. */\n');

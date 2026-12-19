@@ -342,9 +342,14 @@ class BuildCacheLoader {
 
 	static function isWasmHostFfiPath(path:String):Bool {
 		var normalized = StringTools.replace(path, "\\", "/");
-		return StringTools.endsWith(normalized, "haxeon/wasm/HaxeonHost.hxi")
-			|| StringTools.endsWith(normalized, "haxeon/wasm/HaxeonHost.hxmap")
-			|| WasmBuiltinRuntime.isBuiltinHostFfiPath(normalized);
+		if (StringTools.endsWith(normalized, "runtime/wasm/HaxeonHost.hxi")
+			|| StringTools.endsWith(normalized, "runtime/wasm/HaxeonHost.hxmap")
+			|| WasmBuiltinRuntime.isBuiltinHostFfiPath(normalized))
+			return true;
+		for (file in WasmBuiltinRuntime.hostInterfaceFiles())
+			if (StringTools.endsWith(normalized, "runtime/wasm/" + file))
+				return true;
+		return false;
 	}
 
 	static function sortedFfiTexts(texts:Null<Array<String>>):Array<String> {

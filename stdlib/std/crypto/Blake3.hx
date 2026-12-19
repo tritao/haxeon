@@ -31,7 +31,7 @@ function digest(input:Bytes):Bytes {
 	#if wasm
 	var output = Bytes.alloc(DIGEST_SIZE);
 	var scratch = Bytes.alloc(STATE_SIZE);
-	haxeon.wasm.HaxeonBlake3.digest(input, output, scratch);
+	runtime.wasm.HaxeonBlake3.digest(input, output, scratch);
 	return output;
 	#else
 	return nativeDigest(input);
@@ -67,7 +67,7 @@ class Hasher {
 			return;
 		#if wasm
 		var slice = offset == 0 && length == input.length ? input : input.sub(offset, length);
-		haxeon.wasm.HaxeonBlake3.update(state, slice);
+		runtime.wasm.HaxeonBlake3.update(state, slice);
 		#else
 		nativeUpdate(state, input, offset, length);
 		#end
@@ -77,7 +77,7 @@ class Hasher {
 	public function finalize():Bytes {
 		#if wasm
 		var output = Bytes.alloc(DIGEST_SIZE);
-		haxeon.wasm.HaxeonBlake3.finalize(state, output);
+		runtime.wasm.HaxeonBlake3.finalize(state, output);
 		return output;
 		#else
 		return nativeFinalize(state);
@@ -94,7 +94,7 @@ class Hasher {
 	/** Resets the hasher back to the empty input. */
 	public function reset():Void {
 		#if wasm
-		haxeon.wasm.HaxeonBlake3.init(state);
+		runtime.wasm.HaxeonBlake3.init(state);
 		#else
 		nativeInit(state);
 		#end

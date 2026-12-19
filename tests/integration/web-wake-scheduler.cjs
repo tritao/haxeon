@@ -5,7 +5,7 @@ const fs = require("node:fs");
 const path = require("node:path");
 const vm = require("node:vm");
 
-const source = fs.readFileSync(path.join(__dirname, "../../stdlib/haxeon/wasm/haxeon-host.js"), "utf8");
+const source = fs.readFileSync(path.join(__dirname, "../../stdlib/runtime/wasm/haxeon-host.js"), "utf8");
 
 function start({supported = true, wakeOnDemand = true} = {}) {
     const frames = new Map();

@@ -1,6 +1,6 @@
 const fs = require("fs");
 const vm = require("vm");
-vm.runInThisContext(fs.readFileSync("stdlib/haxeon/wasm/haxeon-host.js", "utf8"));
+vm.runInThisContext(fs.readFileSync("stdlib/runtime/wasm/haxeon-host.js", "utf8"));
 
 (async () => {
   const memory = new WebAssembly.Memory({initial: 32});

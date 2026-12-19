@@ -8,7 +8,6 @@ import compiler.core.Symbol.SymbolMap;
 import compiler.core.Symbol.SymbolTable;
 import compiler.ir.analysis.IrReachability;
 import compiler.backend.Backend.BackendOptions;
-import compiler.backend.MemoryContract.MemoryContractCodec;
 import compiler.ir.IrBody;
 import compiler.ir.IrOpcode;
 import compiler.ir.IrArrayNatives;
@@ -19,12 +18,10 @@ import compiler.ir.Ir.IrCNative;
 import compiler.ir.IrFunction;
 import compiler.ir.IrIntrinsic;
 import compiler.ir.IrBodyGraph;
+import compiler.backend.wasm.WasmModulePipeline;
 import compiler.backend.wasm.WasmModuleSupport.WasmClosureTypes;
 import compiler.backend.wasm.lower.WasmFunctionLower;
 import compiler.backend.wasm.runtime.EnumStringDescriptors;
-import compiler.backend.wasm.WasmEncoder;
-import compiler.backend.wasm.WasmOpportunityCensus;
-import compiler.backend.wasm.lower.WasmExceptionLowering;
 import compiler.backend.wasm.gc.WasmGcTypePlan;
 import compiler.backend.wasm.gc.WasmGcContext;
 import compiler.backend.wasm.gc.WasmGcFunctionContext;
@@ -33,7 +30,6 @@ import compiler.backend.wasm.WasmModule.WasmFunction;
 import compiler.backend.wasm.WasmModule.WasmLocal;
 import compiler.backend.wasm.runtime.WasmFmod;
 import compiler.backend.wasm.WasmModule.WasmModule;
-import compiler.backend.wasm.incremental.WasmPatch;
 import compiler.backend.wasm.gc.WasmGcRepresentation;
 import compiler.backend.wasm.WasmRepresentation.WasmLoweringKind;
 import compiler.backend.wasm.WasmRepresentation.WasmRepresentationSet;
@@ -44,7 +40,6 @@ import compiler.backend.wasm.WasmModule.WasmDataSegment;
 import compiler.backend.wasm.WasmTypes.WasmValueType;
 import compiler.runtime.RuntimeType;
 import compiler.backend.wasm.incremental.WasmUnitCache;
-import compiler.backend.wasm.lower.WasmOptimizer;
 import compiler.backend.wasm.runtime.WasmBuiltinRuntime;
 import compiler.backend.wasm.runtime.WasmReflectionTable;
 import compiler.backend.wasm.runtime.WasmTypedInterfaceTables;
@@ -55,18 +50,12 @@ class WasmGcModuleBuilder {
 	public static function compile(lowered:WasmGcTargetIr, options:BackendOptions, patchChanged:Null<Array<String>>,
 			scalarAccessors:Map<String, WasmGcValueArrayAccessors.WasmGcValueArrayScalarAccess>,
 			?unitStore:compiler.query.StoredBackendUnits):compiler.backend.wasm.WasmCompilation {
-		var importMemory = options.importMemory == true,
-			contract = options.memoryContract,
-			memoryBase = contract == null ? (options.memoryBase == null ? 0 : options.memoryBase) : contract.guestBase;
 		if (options.wasmMemoryStats == true)
 			throw new InternalError("Wasm GC lowering does not export linear-memory allocator statistics");
-		if (contract != null) {
-			if (!importMemory)
-				throw new InternalError("A Wasm memory contract requires imported memory");
-			MemoryContractCodec.validate(contract);
-		}
-		if (memoryBase < 0 || (memoryBase & 7) != 0)
-			throw new InternalError('Wasm memory base must be a non-negative 8-byte-aligned value, got $memoryBase');
+		var memoryConfig = WasmModulePipeline.validateMemoryConfig(options),
+			importMemory = memoryConfig.importMemory,
+			contract = memoryConfig.contract,
+			memoryBase = memoryConfig.memoryBase;
 		var program = lowered.program,
 			enumDeclarations = lowered.enumDeclarations,
 			scalarAbi = lowered.scalarAbi,
@@ -130,13 +119,7 @@ class WasmGcModuleBuilder {
 			enumDeclarations);
 		module.runtimeTypeIds = plan.runtimeTypeIds;
 		plan.addTo(module);
-		module.importMemory = importMemory;
-		module.sharedMemory = options.sharedMemory == true;
-		if (module.sharedMemory) {
-			if (!importMemory || contract == null)
-				throw new InternalError("Shared Wasm memory requires imported memory and a bounded contract");
-			module.memoryMax = WasmModuleSupport.memoryPages(contract.memorySize);
-		}
+		WasmModulePipeline.configureModuleMemory(module, options, memoryConfig);
 		// Static data lives in an immutable GC array rather than linear memory, so a module
 		// needs linear memory only for C FFI scratch space or an imported memory contract.
 		var staticData = WasmModuleSupport.layoutStaticData(program, 8, reachable, module),
@@ -156,9 +139,7 @@ class WasmGcModuleBuilder {
 		addGcRuntimeImports(module, functions, program, usedNatives, options.wasmHostStacks == true);
 		// The program's functions come before the runtime's, so a runtime function calls any of them by index: a failed
 		// check calls `std.RuntimeError.raise` (ADR 0033).
-		for (object in program.objects)
-			for (method in object.methods)
-				methods.set(object.name + "." + method.name, method.functionName.name);
+		WasmModulePipeline.populateMethods(program, methods);
 		for (fn in program.functions) {
 			if (!reachable.exists(fn.symbol.symbolId()))
 				continue;
@@ -309,12 +290,8 @@ class WasmGcModuleBuilder {
 				plan.objectRootTypeIndex,
 				plan.staticDataTypeIndex
 			], gcContext.closureProbeQueryTargets);
-		var functionsById = new SymbolMap<Int>(),
-			globalsById = new SymbolMap<Int>();
-		for (name => index in gcContext.functions)
-			functionsById.set(SymbolTable.intern(name), index);
-		for (name => index in gcContext.globals)
-			globalsById.set(SymbolTable.intern(name), index);
+		var functionsById = WasmModulePipeline.symbolIndexMap(gcContext.functions),
+			globalsById = WasmModulePipeline.symbolIndexMap(gcContext.globals);
 		var deferredCompaction:Map<Int, Bool> = [];
 		for (index in 0...program.functions.length) {
 			var fn = program.functions[index], body = lowered.bodies[index];
@@ -322,36 +299,12 @@ class WasmGcModuleBuilder {
 				continue;
 			var functionIndex = WasmModuleSupport.requiredFunctionIndex(functions, fn.name);
 			try {
-				if (unitCache != null) {
-					var fnType = module.functionType(functionIndex),
-						fp = unitCache.fingerprint(body, functionIndex, []),
-						reused = unitCache.tryReuse(body, functionIndex, fnType, fp);
-					if (reused != null) {
-						module.setFunction(functionIndex, reused);
-						continue;
-					}
-					var beforeFuncs = module.functions.length,
-						beforeTypes = module.types.length,
-						beforeGlobals = module.globals.length,
-						beforeData = module.data.length,
-						beforeStrings = gcContext.stringLiteralTouches;
-					module.setFunction(functionIndex,
-						WasmFunctionLower.lower(module, body, functionsById, fnType, (cast null:WasmLayout),
-						-1, 0, 0, 0, globalsById, [],
-						closureTypes, tableSlots, exceptionTag, [], program, representation,
-						staticData.addresses, false, false, null, null));
-					deferredCompaction.set(functionIndex, true);
-					if (gcContext.stringLiteralTouches == beforeStrings)
-						unitCache.noteLowered(body, functionIndex, fp, module, beforeFuncs, beforeTypes, beforeGlobals,
-							beforeData);
-				} else {
-					module.setFunction(functionIndex,
-						WasmFunctionLower.lower(module, body, functionsById, module.functionType(functionIndex),
-						(cast null:WasmLayout), -1, 0, 0, 0, globalsById, [],
-						closureTypes, tableSlots, exceptionTag, [], program, representation,
-						staticData.addresses, false, false, null, null));
-					deferredCompaction.set(functionIndex, true);
-				}
+				var beforeStrings = gcContext.stringLiteralTouches;
+				WasmModulePipeline.lowerFunctionWithCache(module, unitCache, deferredCompaction, body, functionIndex,
+					[], fnType -> WasmFunctionLower.lower(module, body, functionsById, fnType, (cast null:WasmLayout),
+					-1, 0, 0, 0, globalsById, [], closureTypes, tableSlots, exceptionTag, [], program,
+					representation, staticData.addresses, false, false, null, null),
+					() -> gcContext.stringLiteralTouches == beforeStrings);
 			} catch (error:haxe.Exception) {
 				throw new InternalError('Wasm GC lowering failed in ${fn.name}: ${Std.string(error)}');
 			}
@@ -359,19 +312,7 @@ class WasmGcModuleBuilder {
 		WasmTypedInterfaceTables.lower(module, program, functions, tableSlots, plan.objectRootTypeIndex);
 		// Only a patch replaces table entries from outside; a release module keeps its table to itself.
 		module.exportTable = module.tableMin != null && options.developmentMetadata != false;
-		if (options.developmentMetadata != false) {
-			module.customSections.push({name: "haxeon.patch",
-				bytes: WasmPatch.manifest(lowered.source, patchChanged)});
-			module.customSections.push({name: "haxeon.patch.slots", bytes: WasmPatch.tableManifest(tableSlots)});
-		}
-		if (contract != null)
-			module.customSections.push({
-				name: MemoryContractCodec.SECTION_NAME,
-				bytes: MemoryContractCodec.encode(contract)
-			});
-		var entry = functions.get(preferredEntry);
-		if (entry == null)
-			throw new InternalError('Wasm GC entry point $preferredEntry was not emitted');
+		WasmModulePipeline.publishCommonMetadata(module, options, lowered.source, patchChanged, tableSlots, contract);
 		var init = WasmModuleSupport.hasFunction(program, "__init") ? functions.get("__init") : null;
 		var startInit:Null<Array<WasmInstruction>> = staticDataInit;
 		if (reflectionTable != null)
@@ -380,34 +321,10 @@ class WasmGcModuleBuilder {
 		if (stringPoolInit != null)
 			startInit = (startInit == null ? [] : startInit).concat(stringPoolInit);
 		module.start = startInit == null ? init : addGcStartFunction(module, startInit, init);
-		var entryIndex:Int = entry;
-		module.exports.push({name: "main", functionIndex: entryIndex});
-		for (exported in exportedFunctions) {
-			var exportName = exportAdapters.get(exported) ?? exported,
-				exportIndex = functions.get(exportName);
-			if (exportIndex == null)
-				throw new InternalError('Wasm GC export "$exported" is not a reachable function');
-			var index:Int = exportIndex;
-			module.exports.push({name: exported, functionIndex: index});
-		}
-		WasmOptimizer.compactAndOptimizeModule(module, deferredCompaction);
-		// The legacy form stays available for engines without try_table, such as WAMR's interpreter.
-		if (options.wasmLegacyExceptions != true)
-			WasmExceptionLowering.lower(module);
-		if (options.wasmGcAllocationCount == true)
-			instrumentGcAllocations(module);
-		if (unitCache != null)
-			unitCache.finalize(module);
-		if (unitCache == null || unitCache.reusedFunctions == 0)
-			WasmOptimizer.foldIdenticalFunctions(module);
-		WasmOpportunityCensus.report(module, "wasm-gc", options.irCensus == true);
-		if (unitCache == null || unitCache.reusedFunctions == 0)
-			WasmOptimizer.coalesceDataSegments(module);
-		return {
-			artifact: {target: options.target, bytes: WasmEncoder.encode(module)},
-			runtimeTypeIds: plan.runtimeTypeIds,
-			reusedFunctions: unitCache == null ? 0 : unitCache.reusedFunctions
-		};
+		WasmModulePipeline.addStandardExports(module, functions, preferredEntry, exportedFunctions, exportAdapters,
+			" GC");
+		return WasmModulePipeline.finalizeAndEncode(module, options, deferredCompaction, unitCache,
+			plan.runtimeTypeIds, "wasm-gc", options.wasmGcAllocationCount == true ? instrumentGcAllocations : null);
 	}
 
 	static function instrumentGcAllocations(module:WasmModule):Void {

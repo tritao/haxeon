@@ -35,7 +35,7 @@ function compress(input:Bytes):Bytes {
 	var capacity = maxCompressedSize(input.length);
 	var output = Bytes.alloc(capacity);
 	var scratch = Bytes.alloc(SCRATCH_SIZE);
-	var written = haxeon.wasm.HaxeonDeflate.compress(input, output, scratch);
+	var written = runtime.wasm.HaxeonDeflate.compress(input, output, scratch);
 	if (written < 0)
 		throw new RuntimeError(RuntimeErrorKind.InvalidState, "DEFLATE compression failed");
 	return written == capacity ? output : output.sub(0, written);
@@ -59,7 +59,7 @@ function decompress(input:Bytes, maxOutputBytes:Int = DEFAULT_MAX_OUTPUT_BYTES):
 		cap = maxOutputBytes;
 	while (true) {
 		var output = Bytes.alloc(cap);
-		var decoded = haxeon.wasm.HaxeonDeflate.decompress(input, output, scratch);
+		var decoded = runtime.wasm.HaxeonDeflate.decompress(input, output, scratch);
 		if (decoded >= 0)
 			return Ok(decoded == cap ? output : output.sub(0, decoded));
 		if (decoded == -2) {
@@ -131,7 +131,7 @@ function decompressZlib(input:Bytes, maxOutputBytes:Int = DEFAULT_MAX_OUTPUT_BYT
 /** Computes the RFC 1950 Adler32 checksum of `input`. */
 function adler32(input:Bytes):Int {
 	#if wasm
-	return haxeon.wasm.HaxeonDeflate.adler32(input);
+	return runtime.wasm.HaxeonDeflate.adler32(input);
 	#else
 	return nativeAdler32(input);
 	#end

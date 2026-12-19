@@ -189,22 +189,22 @@ class StdlibNames {
 	bySimpleName;
 	};
 
-	public static inline final OBJECT_MAP = "haxe.ds.ObjectMap";
+	public static inline final OBJECT_MAP = "runtime.ObjectMap";
 
 	/** The module that implements `String.fromCharCode` in Haxe on a target whose runtime does not (Wasm). */
-	public static inline final STRING_CODES = "haxe.StringCodes";
+	public static inline final STRING_CODES = "runtime.StringCodes";
 
-	public static inline final STRING_CODES_FROM_CHAR_CODE = "haxe.StringCodes.fromCharCode";
+	public static inline final STRING_CODES_FROM_CHAR_CODE = "runtime.StringCodes.fromCharCode";
 	public static inline final STRING_FROM_CHAR_CODE = "std.builtin.StringMethods.fromCharCode";
 
-	/** The module of Haxe's enum extensions, which a call of one of their names loads (`ENUM_VALUE_TOOL_NAMES`). */
-	public static inline final ENUM_TOOLS = "haxe.EnumTools";
+	/** The module of enum extensions, which a call of one of their names loads (`ENUM_VALUE_TOOL_NAMES`). */
+	public static inline final ENUM_TOOLS = "runtime.EnumTools";
 
-	/** The extensions every enum value has without a `using` (`haxe.EnumValueTools`). */
+	/** The extensions every enum value has without a `using` (`runtime.EnumValueTools`). */
 	public static final ENUM_VALUE_TOOL_NAMES:Array<String> = ["getName", "getParameters", "getIndex", "equals"];
 
-	/** The class `haxe.EnumTools.EnumValueTools` is, as the compiler names a module's secondary type. */
-	public static inline final ENUM_VALUE_TOOLS = "haxe.EnumValueTools";
+	/** The class `runtime.EnumTools.EnumValueTools` is, as the compiler names a module's secondary type. */
+	public static inline final ENUM_VALUE_TOOLS = "runtime.EnumValueTools";
 
 	// hl
 
@@ -358,9 +358,9 @@ class StdlibNames {
 	/** The module the compiler rewrites with each compile's code identities. */
 	public static inline final CODE_IDENTITY_TABLE = "std.build.CodeIdentityTable";
 
-	public static inline final WASM_HOST_ERROR = "haxeon.wasm.HostError";
-	public static inline final WASM_UNCAUGHT = "haxeon.wasm.Uncaught";
-	public static inline final WASM_UNCAUGHT_STACK = "haxeon.wasm.UncaughtStack";
+	public static inline final WASM_HOST_ERROR = "runtime.wasm.HostError";
+	public static inline final WASM_UNCAUGHT = "runtime.wasm.Uncaught";
+	public static inline final WASM_UNCAUGHT_STACK = "runtime.wasm.UncaughtStack";
 
 	/**
 	 * The functions the compiler expands at each call. The standard library declares each as an `extern` without a body or

@@ -1,13 +1,12 @@
 package compiler.backend.wasm.gc;
 
 import compiler.core.InternalError;
-import compiler.ir.IrOpcode;
-import compiler.ir.IrTypeIdentity;
 import compiler.ir.IrTypeTools;
 
 import compiler.ir.Ir.IrProgram;
 import compiler.ir.Ir.IrType;
 import compiler.ir.Ir.IrValue;
+import compiler.backend.wasm.WasmClosureAdapterSupport;
 import compiler.backend.wasm.WasmModule.WasmFunction;
 import compiler.backend.wasm.runtime.WasmDynamicCalls;
 import compiler.backend.wasm.WasmModule.WasmLocal;
@@ -43,10 +42,10 @@ class WasmGcClosureAdapters {
 	}
 
 	public static inline function castName(signature:Int):String
-		return '__haxeon_closure_cast_$signature';
+		return WasmClosureAdapterSupport.castName(signature);
 
 	static inline function adapterName(source:Int, target:Int):String
-		return '__haxeon_closure_adapter_${source}_$target';
+		return WasmClosureAdapterSupport.pairAdapterName(source, target);
 
 	/** The Wasm function type a closure of this type is called with, which identifies its signature. */
 	public static function signature(module:WasmModule, plan:WasmGcTypePlan, type:IrType):Int
@@ -96,27 +95,12 @@ class WasmGcClosureAdapters {
 			adapters.targetTypes.set(key, type);
 			castTo.set(key, true);
 		}
-		for (fn in program.functions)
-			if (reachable.exists(fn.symbol.symbolId())) {
-				var body = fn.encodedBody();
-				for (row in body.rows())
-					switch body.opcode(row) {
-						case IrOpcode.InstanceClosure if (body.symbol(row).name == WasmDynamicCalls.VARARGS_TARGET):
-							adapters.types.set(-1, body.valueType(body.output(row)));
-							created.set(-1, true);
-						case IrOpcode.StaticClosure | IrOpcode.InstanceClosure:
-							var type = body.valueType(body.output(row));
-							// Scalar closures reach Dynamic through a generated erased wrapper, not this boxed adapter ABI.
-							var typeId = compiler.core.Symbol.SymbolTable.known(IrTypeIdentity.text(type));
-							if (typeId.isNone() || !plan.scalarClosures.exists(typeId))
-								note(type, created);
-						case IrOpcode.SafeCast:
-							var type = body.valueType(body.output(row));
-							if (type.match(Function(_, _)))
-								noteTarget(type);
-						default:
-					}
-			}
+		WasmClosureAdapterSupport.scanProgramClosures(program, reachable, plan.scalarClosures, {onVarargs: type -> {
+			adapters.types.set(-1, type);
+			created.set(-1, true);
+		},
+			onCreated: type -> note(type, created),
+			onCastTarget: noteTarget});
 		// An adapted closure has its target's signature and may be cast again.
 		for (key in castTo.keys())
 			note(adapters.requireTargetType(key), created);
@@ -166,16 +150,10 @@ class WasmGcClosureAdapters {
 		];
 
 	function targetArity(key:Int):Int
-		return switch targetTypes.get(key) {
-			case Function(arguments, _): arguments.length;
-			default: -1;
-		};
+		return WasmClosureAdapterSupport.closureArity(targetTypes.get(key));
 
 	function arity(key:Int):Int
-		return switch types.get(key) {
-			case Function(arguments, _): arguments.length;
-			default: -1;
-		};
+		return WasmClosureAdapterSupport.closureArity(types.get(key));
 
 	public function define(functions:Map<String, Int>, representation:WasmGcRepresentation,
 			tableSlots:Map<String, Int>):Void
@@ -281,22 +259,14 @@ class WasmGcClosureAdapters {
 			for (index in 0...sourceArguments.length)
 				convert(lowering, allocateLocal, body, targetArguments[index], sourceArguments[index], index + 1)
 		];
-		var result = (switch (sourceResult) {
-			case Void: true;
-			default: false;
-		}) ? -1 : allocateLocal(plan.valueType(IrTypeTools.valueType(sourceResult)));
+		var result = WasmClosureAdapterSupport.isVoid(sourceResult)
+			? -1 : allocateLocal(plan.valueType(IrTypeTools.valueType(sourceResult)));
 		var sourceType = requireType(source);
 		body = body.concat(handled(lowering.callClosure(signature(module, plan, sourceType),
 			instanceType(module, plan, sourceType),
 			[for (argument in sourceArguments) value(argument)], closure, result, converted)));
-		if ((switch (targetResult) {
-			case Void: false;
-			default: true;
-		})) {
-			if ((switch (sourceResult) {
-				case Void: true;
-				default: false;
-			}))
+		if (!WasmClosureAdapterSupport.isVoid(targetResult)) {
+			if (WasmClosureAdapterSupport.isVoid(sourceResult))
 				body = body.concat(lowering.zeroValue(targetResult));
 			else
 				body.push(LocalGet(convert(lowering, allocateLocal, body, sourceResult,
@@ -314,13 +284,7 @@ class WasmGcClosureAdapters {
 		var width = from;
 		from = IrTypeTools.valueType(from);
 		to = IrTypeTools.valueType(to);
-		if ((switch (from) {
-			case I32: true;
-			default: false;
-		}) && (switch (to) {
-			case Bool: true;
-			default: false;
-		})) {
+		if (WasmClosureAdapterSupport.isI32ToBool(from, to)) {
 			var result = allocateLocal(plan.valueType(Bool));
 			body.push(LocalGet(local));
 			body.push(I32Eqz);

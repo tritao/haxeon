@@ -1,6 +1,6 @@
 {
   "interface": "HaxeonHost",
-  "package": "haxeon.wasm",
+  "package": "runtime.wasm",
   "modules": {
     "functions": "HaxeonHost"
   }

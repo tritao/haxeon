@@ -593,7 +593,7 @@ class Compiler {
 	function removedFfiModule(path:String):Void
 		remove(path);
 
-	/** Modules compiled with every entry, whatever it imports: what a host calls into (haxeon.wasm.HostError). */
+	/** Modules compiled with every entry, whatever it imports: what a host calls into (runtime.wasm.HostError). */
 	public final rootModules:Array<String> = [];
 
 	/** Compiles a loaded module with every entry, so its exposed functions reach the output. */
@@ -667,7 +667,7 @@ class Compiler {
 
 	/**
 	 * Loads every module the standard library holds for this compiler's target, which no entry reaches in full, and returns their
-	 * names, sorted. The Wasm host's interface (`haxeon.wasm`) is the standard library's only on a Wasm target, which generates
+	 * names, sorted. The Wasm host's interface (`runtime.wasm`) is the standard library's only on a Wasm target, which generates
 	 * the host modules it imports (`CompilerSession.hostInterfaces`).
 	 */
 	public function loadStandardLibrary():Array<String> {

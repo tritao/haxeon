@@ -1,12 +1,12 @@
-package haxeon.wasm;
+package runtime.wasm;
 
 #if !wasm
-#error "haxeon.wasm is the Wasm host's: only a Wasm module has it"
+#error "runtime.wasm is the Wasm host's: only a Wasm module has it"
 #end
 import haxe.CallStack;
 
 /**
- * The stack lines a host prints under "Uncaught exception: " (haxeon.wasm.Uncaught), compiled into a guest with host stacks
+ * The stack lines a host prints under "Uncaught exception: " (runtime.wasm.Uncaught), compiled into a guest with host stacks
  * (`--wasm-host-stacks`) only, as it brings the call-stack code with it.
  */
 class UncaughtStack {

@@ -72,7 +72,7 @@ write_fragment "$generated_ui" nativekit canvas ui
 
 EMSDK_QUIET=1 source "$nativekit/.tools/emsdk/emsdk_env.sh"
 mkdir -p "$destination/.."
-cp "$root/stdlib/haxeon/wasm/haxeon-host.js" "$destination/../"
+cp "$root/stdlib/runtime/wasm/haxeon-host.js" "$destination/../"
 
 build_profile() {
     local profile=$1

@@ -4,7 +4,7 @@ import haxeon.ui.FontCollection;
 import haxeon.ui.core.RenderNode;
 import haxeon.ui.host.UiHost;
 import haxeon.ui.host.UiHostOptions;
-import haxeon.wasm.HaxeonHost;
+import runtime.wasm.HaxeonHost;
 import nativekit.ffi.NativeKitTypes;
 import std.StackTrace;
 

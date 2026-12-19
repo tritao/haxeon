@@ -16,7 +16,7 @@ internal extern function nativeDigest(input:Bytes):Bytes;
 function digest(input:Bytes):Bytes {
 	#if wasm
 	var output = Bytes.alloc(32);
-	haxeon.wasm.HaxeonCrypto.sha256(input, output, Bytes.alloc(416));
+	runtime.wasm.HaxeonCrypto.sha256(input, output, Bytes.alloc(416));
 	return output;
 	#else
 	return nativeDigest(input);

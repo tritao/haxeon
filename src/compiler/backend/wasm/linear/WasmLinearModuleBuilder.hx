@@ -4,18 +4,15 @@ import compiler.ir.IrTypeTools;
 import compiler.core.InternalError;
 import compiler.backend.Backend.BackendOptions;
 import compiler.backend.MemoryContract.MemoryContract;
-import compiler.backend.MemoryContract.MemoryContractCodec;
+import compiler.backend.wasm.WasmModulePipeline;
 import compiler.backend.wasm.WasmModuleSupport.WasmClosureTypes;
 import compiler.backend.wasm.lower.WasmFunctionLower;
-import compiler.backend.wasm.WasmEncoder;
-import compiler.backend.wasm.WasmOpportunityCensus;
 import compiler.backend.wasm.gc.WasmGcRoots;
 import compiler.backend.wasm.WasmLayout;
 import compiler.backend.wasm.runtime.EnumStringDescriptors;
 import compiler.backend.wasm.WasmModule.WasmFunction;
 import compiler.backend.wasm.WasmModule.WasmModule;
 import compiler.backend.wasm.WasmStringPool;
-import compiler.backend.wasm.incremental.WasmPatch;
 import compiler.backend.wasm.lower.WasmFuelMetering;
 import compiler.backend.wasm.runtime.WasmRuntimeLinker;
 import compiler.backend.wasm.runtime.WasmRuntimeNeutralProfile;
@@ -34,8 +31,6 @@ import compiler.ir.IrOpcode;
 import compiler.ir.Ir.IrProgram;
 import compiler.ir.Ir.IrEnum;
 import compiler.backend.wasm.incremental.WasmUnitCache;
-import compiler.backend.wasm.lower.WasmExceptionLowering;
-import compiler.backend.wasm.lower.WasmOptimizer;
 import compiler.backend.wasm.runtime.WasmBuiltinRuntime;
 import compiler.backend.wasm.runtime.WasmReflectionTable;
 import compiler.backend.wasm.runtime.WasmScalarAbi;
@@ -166,47 +161,20 @@ class WasmLinearModuleBuilder {
 		var gcRootMetadata = lowerFunctions();
 		publishMetadata(gcRootMetadata);
 		finalizeExports();
-		WasmOptimizer.compactAndOptimizeModule(module, deferredCompaction);
-		if (options.wasmLegacyExceptions != true)
-			WasmExceptionLowering.lower(module);
-		if (runtimeNeutral)
-			WasmFuelMetering.instrument(module, requiredFuelFunction(), [pendingExport]);
-		if (unitCache != null)
-			unitCache.finalize(module);
-		if (unitCache == null || unitCache.reusedFunctions == 0)
-			WasmOptimizer.foldIdenticalFunctions(module);
-		WasmOpportunityCensus.report(module, "wasm32", options.irCensus == true);
-		if (unitCache == null || unitCache.reusedFunctions == 0)
-			WasmOptimizer.coalesceDataSegments(module);
-		var reused:Int = unitCache == null ? 0 : unitCache.reusedFunctions;
-		return {
-			artifact: {target: options.target, bytes: WasmEncoder.encode(module)},
-			runtimeTypeIds: runtimeTypeIds,
-			reusedFunctions: reused
-		};
+		return WasmModulePipeline.finalizeAndEncode(module, options, deferredCompaction, unitCache, runtimeTypeIds,
+			"wasm32",
+			runtimeNeutral ? m -> WasmFuelMetering.instrument(m, requiredFuelFunction(), [pendingExport]) : null);
 	}
 
 	function prepareModule():Void {
 		runtimeNeutral = options.wasmRuntimeNeutral == true;
 		hasHaxeExceptions = WasmModuleSupport.hasExceptions(program);
-		importMemory = options.importMemory == true;
-		contract = options.memoryContract;
-		var memoryBase = contract == null ? (options.memoryBase == null ? 0 : options.memoryBase) : contract.guestBase;
+		var memoryConfig = WasmModulePipeline.validateMemoryConfig(options);
+		importMemory = memoryConfig.importMemory;
+		contract = memoryConfig.contract;
+		var memoryBase = memoryConfig.memoryBase;
 		exportedFunctions = boundaryExportNames;
-		if (contract != null) {
-			if (!importMemory)
-				throw new InternalError("A Wasm memory contract requires imported memory");
-			MemoryContractCodec.validate(contract);
-		}
-		if (memoryBase < 0 || (memoryBase & 7) != 0)
-			throw new InternalError('Wasm memory base must be a non-negative 8-byte-aligned value, got $memoryBase');
-		module.importMemory = importMemory;
-		module.sharedMemory = options.sharedMemory == true;
-		if (module.sharedMemory) {
-			if (!importMemory || contract == null)
-				throw new InternalError("Shared Wasm memory requires imported memory and a bounded contract");
-			module.memoryMax = WasmModuleSupport.memoryPages(contract.memorySize);
-		}
+		WasmModulePipeline.configureModuleMemory(module, options, memoryConfig);
 		stringifiableEnums = usedNatives.exists("__std_string") ? WasmModuleSupport.stringifiableEnums(program,
 			reachable) : [];
 		var enumStringDescriptors = new EnumStringDescriptors(program, stringifiableEnums, enumDeclarations);
@@ -500,9 +468,7 @@ class WasmLinearModuleBuilder {
 
 	function declareFunctions():Void {
 		methods = [];
-		for (object in program.objects)
-			for (method in object.methods)
-				methods.set(object.name + "." + method.name, method.functionName.name);
+		WasmModulePipeline.populateMethods(program, methods);
 		for (fn in program.functions) {
 			if (!reachable.exists(fn.symbol.symbolId()))
 				continue;
@@ -563,49 +529,19 @@ class WasmLinearModuleBuilder {
 	function lowerFunctions():haxe.io.Bytes {
 		var context = requiredLinear();
 		var rep = requiredRepresentation();
-		var functionsById = new compiler.core.Symbol.SymbolMap<Int>(),
-			globalsById = new compiler.core.Symbol.SymbolMap<Int>();
-		for (name => index in functions)
-			functionsById.set(compiler.core.Symbol.SymbolTable.intern(name), index);
-		for (name => index in globals)
-			globalsById.set(compiler.core.Symbol.SymbolTable.intern(name), index);
+		var functionsById = WasmModulePipeline.symbolIndexMap(functions),
+			globalsById = WasmModulePipeline.symbolIndexMap(globals);
 		var metadata = WasmGcRoots.encodeAndVisit(program, (fn, rootPoints) -> {
 			if (!reachable.exists(fn.symbol.symbolId())
 				|| (fn.name == "__entry" && preferredEntry != "__entry")
 				|| fn.name == WasmLinearClosureAdapters.SIGNATURE_FUNCTION)
 				return;
 			var functionIndex = WasmModuleSupport.requiredFunctionIndex(functions, fn.name);
-			var cache = unitCache;
-			if (cache != null) {
-				var fnType = module.functionType(functionIndex),
-					fp = cache.fingerprint(fn, functionIndex, rootPoints),
-					reused = cache.tryReuse(fn, functionIndex, fnType, fp);
-				if (reused != null) {
-					module.setFunction(functionIndex, reused);
-					return;
-				}
-				var beforeFuncs = module.functions.length,
-					beforeTypes = module.types.length,
-					beforeGlobals = module.globals.length,
-					beforeData = module.data.length;
-				module.setFunction(functionIndex,
-					WasmFunctionLower.lower(module, fn, functionsById, fnType, layout, allocator,
-					rootTop, rootFrameTop, rootLimit,
-					globalsById, strings, closureTypes, tableSlots, exceptionTag, rootPoints, program,
-					rep, staticDataAddresses,
-					runtimeNeutral, hasHaxeExceptions, pendingExceptionFlag, pendingExceptionValue));
-				deferredCompaction.set(functionIndex, true);
-				cache.noteLowered(fn, functionIndex, fp, module, beforeFuncs, beforeTypes, beforeGlobals, beforeData);
-			} else {
-				module.setFunction(functionIndex,
-					WasmFunctionLower.lower(module, fn, functionsById, module.functionType(functionIndex), layout,
-					allocator,
-					rootTop, rootFrameTop, rootLimit,
-					globalsById, strings, closureTypes, tableSlots, exceptionTag, rootPoints, program,
-					rep, staticDataAddresses,
-					runtimeNeutral, hasHaxeExceptions, pendingExceptionFlag, pendingExceptionValue));
-				deferredCompaction.set(functionIndex, true);
-			}
+			WasmModulePipeline.lowerFunctionWithCache(module, unitCache, deferredCompaction, fn, functionIndex,
+				rootPoints, fnType -> WasmFunctionLower.lower(module, fn, functionsById, fnType, layout, allocator,
+				rootTop, rootFrameTop, rootLimit, globalsById, strings, closureTypes, tableSlots, exceptionTag,
+				rootPoints, program, rep, staticDataAddresses, runtimeNeutral, hasHaxeExceptions,
+				pendingExceptionFlag, pendingExceptionValue));
 		});
 		WasmLinearGc.wrapRuntimeFunctions(context, context.runtimePositions);
 		WasmTypedInterfaceTables.lower(module, program, functions, tableSlots);
@@ -620,15 +556,7 @@ class WasmLinearModuleBuilder {
 				name: WasmRuntimeNeutralProfile.SECTION_NAME,
 				bytes: WasmRuntimeNeutralProfile.sectionBytes()
 			});
-		if (options.developmentMetadata != false) {
-			module.customSections.push({name: "haxeon.patch", bytes: WasmPatch.manifest(program, patchChanged)});
-			module.customSections.push({name: "haxeon.patch.slots", bytes: WasmPatch.tableManifest(tableSlots)});
-		}
-		if (contract != null)
-			module.customSections.push({
-				name: MemoryContractCodec.SECTION_NAME,
-				bytes: MemoryContractCodec.encode(contract)
-			});
+		WasmModulePipeline.publishCommonMetadata(module, options, program, patchChanged, tableSlots, contract);
 	}
 
 	function requiredFuelFunction():Int {
@@ -641,26 +569,11 @@ class WasmLinearModuleBuilder {
 		return [I32Const(heapState), I32Load(offset)];
 
 	function finalizeExports():Void {
-		var entry = functions.get(preferredEntry);
-		if (entry == null)
-			throw new InternalError('Wasm entry point $preferredEntry was not emitted');
 		var initializer = WasmModuleSupport.hasFunction(program, "__init") ? functions.get("__init") : null;
 		if (initializer != null)
 			module.start = runtimeNeutral ? addNeutralStart(initializer) : initializer;
-		module.exports.push({
-			name: "main",
-			functionIndex: runtimeNeutral ? addNeutralBoundary("__haxeon_export_main", entry) : entry
-		});
-		for (exported in exportedFunctions) {
-			var exportIndex = functions.get(boundaryExportAdapters.get(exported) ?? exported);
-			if (exportIndex == null)
-				throw new InternalError('Wasm export "$exported" is not a reachable function');
-			module.exports.push({
-				name: exported,
-				functionIndex: runtimeNeutral ? addNeutralBoundary('__haxeon_export_$exported',
-					exportIndex) : exportIndex
-			});
-		}
+		WasmModulePipeline.addStandardExports(module, functions, preferredEntry, exportedFunctions,
+			boundaryExportAdapters, "", runtimeNeutral ? addNeutralBoundary : null);
 		if (runtimeNeutral) {
 			var pendingFlag = pendingExceptionFlag;
 			pendingExport = module.addFunction(new WasmFunction(WasmRuntimeNeutralProfile.PENDING_EXPORT,

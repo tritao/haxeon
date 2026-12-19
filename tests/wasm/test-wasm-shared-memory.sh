@@ -41,7 +41,7 @@ for target in wasm32 wasm-gc; do
 done
 node - "$root_dir" "$build_dir" <<'JS'
 const fs=require('fs'),vm=require('vm'),[root,dir]=process.argv.slice(2);
-vm.runInThisContext(fs.readFileSync(root+'/stdlib/haxeon/wasm/haxeon-host.js','utf8'));
+vm.runInThisContext(fs.readFileSync(root+'/stdlib/runtime/wasm/haxeon-host.js','utf8'));
 (async()=>{
  for(const target of ['wasm32','wasm-gc']) {
   const memory=new WebAssembly.Memory({initial:64,maximum:64,shared:true});

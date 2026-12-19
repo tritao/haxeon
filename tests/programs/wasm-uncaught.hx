@@ -1,4 +1,4 @@
-// What a host reports for an exception that escapes the guest (haxeon.wasm.Uncaught): the harness calls each export,
+// What a host reports for an exception that escapes the guest (runtime.wasm.Uncaught): the harness calls each export,
 // catches what escapes, and checks the text haxeon-host.js's uncaughtText gives for it.
 function main():Int
 	return 42;

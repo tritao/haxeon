@@ -1,5 +1,7 @@
 package compiler.backend.wasm.linear;
 
+import compiler.backend.wasm.WasmClosureAdapterSupport;
+import compiler.backend.wasm.WasmClosureAdapterSupport.WasmClosureDynamicBoundary;
 import compiler.backend.wasm.WasmLayout;
 import compiler.backend.wasm.WasmModule.WasmFunction;
 import compiler.backend.wasm.WasmModule.WasmModule;
@@ -22,10 +24,6 @@ import compiler.ir.IrSymbol;
 import compiler.ir.IrTypeIdentity;
 import compiler.ir.IrTypeTools;
 import compiler.ir.analysis.IrReachability;
-import compiler.ir.analysis.IrReachability;
-import compiler.ir.passes.enums.IrEnumTagStorage;
-import compiler.ir.passes.enums.IrInlineEnumEscapes;
-import compiler.ir.passes.scalars.IrScalarArguments;
 
 /**
  * Casts linear-memory closures by semantic signature. Static closures refer to immutable module
@@ -37,38 +35,17 @@ class WasmLinearClosureAdapters {
 	static inline final ARITY_FUNCTION = "__haxeon_closure_arity";
 
 	public static function staticDescriptorKey(name:String, type:IrType):String
-		return haxe.Json.stringify([name, IrTypeIdentity.text(type)]);
+		return WasmClosureAdapterSupport.staticDescriptorKey(name, type);
 
 	final program:IrProgram;
+	final boundary:WasmClosureDynamicBoundary;
 	final signatureIds:Map<String, Int> = [];
 	/** Signature ids run from 1 to this count. */
 	var signatureCount = 0;
-	final inlineEnums:Map<String, String> = [];
-
-	/**
-	 * The objects that hold an inline enum's packet: its storage, and each value object with a field that holds one. Only the
-	 * storage itself has a Dynamic form, through its enum's escape providers (`toDynamic`, `fromDynamic`).
-	 */
-	final packetHolders:Map<String, Bool> = [];
 
 	function new(program:IrProgram) {
 		this.program = program;
-		for (declaration in program.enums)
-			if (declaration.inlineStorage != null)
-				inlineEnums.set(declaration.inlineStorage, declaration.name);
-		for (object in program.objects)
-			if (object.inlineEnum != null)
-				packetHolders.set(object.name, true);
-		var changed = true;
-		while (changed) {
-			changed = false;
-			for (object in program.objects)
-				if (object.isValue && !packetHolders.exists(object.name)
-					&& Lambda.exists(object.fields, field -> holdsPacket(IrTypeTools.valueType(field.type)))) {
-					packetHolders.set(object.name, true);
-					changed = true;
-				}
-		}
+		boundary = new WasmClosureDynamicBoundary(program);
 	}
 
 	public function signatureId(type:IrType):Int {
@@ -79,56 +56,7 @@ class WasmLinearClosureAdapters {
 	}
 
 	public function castName(type:IrType):String
-		return '__haxeon_closure_cast_${signatureId(type)}';
-
-	/** The one adapter of a target signature, whatever the source. */
-	static function adapterName(target:Int):String
-		return '__haxeon_closure_adapter_$target';
-
-	static function invokerName(source:Int):String
-		return '__haxeon_closure_invoker_$source';
-
-	static function dispatcherName(arity:Int):String
-		return '__haxeon_closure_invoke_$arity';
-
-	/**
-	 * Whether a closure of `type` can be boxed, and so reach a dispatcher: not a scalar closure, nor one that takes or gives
-	 * one, nor one with a part that has no Dynamic form (a struct holding an inline enum's packet), which the verifier keeps
-	 * from crossing a Dynamic or cast boundary. Such a signature has no invoker or adapter.
-	 */
-	function crossesDynamic(type:IrType):Bool
-		return switch type {
-			case Function(arguments, result):
-				!IrScalarArguments.isPrivateClosureType(type) && crossesDynamic(result)
-					&& !Lambda.exists(arguments, argument -> !crossesDynamic(argument));
-			case Obj(nameSym) if (inlineEnums.exists(nameSym.name())): true;
-			case _: !holdsPacket(type);
-		};
-
-	/** Whether a value of `type` holds an inline enum's packet, which only a value of the storage itself converts. */
-	function holdsPacket(type:IrType):Bool
-		return switch type {
-			case Obj(nameSym): var name = nameSym.name();
-				packetHolders.exists(name);
-			case Nullable(inner), Array(inner), Iterator(inner): holdsPacket(inner);
-			case Function(arguments, result): holdsPacket(result) || Lambda.exists(arguments, holdsPacket);
-			default: false;
-		};
-
-	static function closureKey(type:IrType):String
-		return IrTypeIdentity.text(type);
-
-	static function arguments(type:IrType):Array<IrType>
-		return switch type {
-			case Function(arguments, _): arguments;
-			default: [];
-		};
-
-	static function result(type:IrType):IrType
-		return switch type {
-			case Function(_, result): result;
-			default: Void;
-		};
+		return WasmClosureAdapterSupport.castName(signatureId(type));
 
 	/**
 	 * Plans the closure casts of a program, in code linear in its closure signatures rather than in their pairs.
@@ -159,49 +87,18 @@ class WasmLinearClosureAdapters {
 		// Every semantic signature a closure may have at runtime, which is also every signature cast to.
 		var planned:Map<String, IrType> = [];
 		var signatureTypes:Map<String, Bool> = [];
-		function noteType(type:IrType):Void {
-			switch type {
-				case Function(args, result):
-					var text = IrTypeIdentity.text(type);
-					if (signatureTypes.exists(text))
-						return;
-					signatureTypes.set(text, true);
-					for (arg in args)
-						noteType(arg);
-					noteType(result);
-				case Array(element) | Iterator(element) | Nullable(element):
-					noteType(element);
-				default:
-			}
-		}
 		var reachable = IrReachability.withGeneratedRuntimeRoots(program, entry, roots);
-		for (fn in program.functions) {
-			var body = fn.encodedBody();
-			for (row in body.rows())
-				switch body.opcode(row) {
-					case IrOpcode.InstanceClosure if (body.symbol(row).name == WasmDynamicCalls.VARARGS_TARGET):
-					case IrOpcode.StaticClosure | IrOpcode.InstanceClosure:
-						var type = body.valueType(body.output(row));
-						noteType(type);
-						var typeId = compiler.core.Symbol.SymbolTable.known(IrTypeIdentity.text(type));
-						if (reachable.exists(fn.symbol.symbolId())
-							&& (typeId.isNone() || !scalarClosures.exists(typeId))
-							&& adapters.crossesDynamic(type))
-							planned.set(closureKey(type), type);
-					case IrOpcode.SafeCast:
-						var type = body.valueType(body.output(row));
-						if (type.match(Function(_, _))) {
-							noteType(type);
-							if (reachable.exists(fn.symbol.symbolId()) && adapters.crossesDynamic(type))
-								planned.set(closureKey(type), type);
-						}
-					case IrOpcode.TypeValue:
-						var type = body.typeOperand(row);
-						if (type.match(Function(_, _)))
-							noteType(type);
-					default:
-				}
+		WasmClosureAdapterSupport.scanProgramClosures(program, reachable, scalarClosures,
+			{onSignatureType: type -> WasmClosureAdapterSupport.noteClosureSignatureTypes(type, signatureTypes),
+			onCreated: type -> {
+				if (adapters.boundary.crossesDynamic(type))
+					planned.set(WasmClosureAdapterSupport.closureKey(type), type);
+			},
+				onCastTarget: type -> {
+			if (adapters.boundary.crossesDynamic(type))
+				planned.set(WasmClosureAdapterSupport.closureKey(type), type);
 		}
+		});
 		var orderedSignatures = [for (key in signatureTypes.keys()) key];
 		orderedSignatures.sort(Reflect.compare);
 		for (index in 0...orderedSignatures.length)
@@ -210,54 +107,28 @@ class WasmLinearClosureAdapters {
 		// Generated bodies cast nested function arguments and results, and an invoker casts its receiver: those
 		// targets need their own cast, adapter and invoker. Each round builds only the signatures added since the last.
 		var invokers = new SymbolMap<IrFunction>(), targetAdapters = new SymbolMap<IrFunction>();
-		function noteCasts(fn:IrFunction):Bool {
-			var added = false, body = fn.encodedBody();
-			for (row in body.rows())
-				if (body.opcode(row) == IrOpcode.SafeCast) {
-					var type = body.valueType(body.output(row));
-					if (type.match(Function(_, _))) {
-						var key = closureKey(type);
-						if (!planned.exists(key) && adapters.crossesDynamic(type)) {
-							planned.set(key, type);
-							added = true;
-						}
-					}
-				}
-			return added;
-		}
-		var changed = true;
-		while (changed) {
-			changed = false;
-			var keys = [for (key in planned.keys()) key];
-			keys.sort(Reflect.compare);
-			for (key in keys) {
-				var type = planned.get(key);
-				if (type == null)
-					continue;
-				var keyId = SymbolTable.intern(key);
+		var keys = WasmClosureAdapterSupport.expandPlannedSignatures(planned, adapters.boundary.crossesDynamic,
+			(key, type) -> {
+				var keyId = SymbolTable.intern(key), added:Array<IrFunction> = [];
 				if (!invokers.exists(keyId)) {
 					var fn = adapters.invoker(type);
 					invokers.set(keyId, fn);
-					if (noteCasts(fn))
-						changed = true;
+					added.push(fn);
 				}
 				if (!targetAdapters.exists(keyId)) {
 					var fn = adapters.adapter(type);
 					targetAdapters.set(keyId, fn);
-					if (noteCasts(fn))
-						changed = true;
+					added.push(fn);
 				}
-			}
-		}
-		var keys = [for (key in planned.keys()) key];
-		keys.sort(Reflect.compare);
+				return added;
+			});
 		var varargs = reachable.exists(compiler.core.Symbol.SymbolTable.intern(WasmDynamicCalls.VARARGS_TARGET)),
 			byArity:Map<Int, Array<IrType>> = [];
 		for (key in keys) {
 			var type = planned.get(key);
 			if (type == null)
 				continue;
-			var arity = arguments(type).length;
+			var arity = WasmClosureAdapterSupport.closureArguments(type).length;
 			var list = byArity.get(arity);
 			if (list == null) {
 				list = [];
@@ -413,10 +284,9 @@ class WasmLinearClosureAdapters {
 				() -> builder.returnValue(builder.toDyn(builder.instanceClosure(WasmDynamicCalls.varargsAdapterName(targetType),
 				closure, targetType))));
 		var arity = builder.call(ARITY_FUNCTION, [signature], I32);
-		when(builder.equal(arity, builder.constInt(arguments(targetType).length)),
-			() -> builder.returnValue(builder.toDyn(builder.instanceClosure(adapterName(signatureId(targetType)),
-			closure,
-			targetType))));
+		when(builder.equal(arity, builder.constInt(WasmClosureAdapterSupport.closureArguments(targetType).length)),
+			() -> builder.returnValue(builder.toDyn(builder.instanceClosure(WasmClosureAdapterSupport.adapterName(signatureId(targetType)),
+			closure, targetType))));
 		builder.throwValue(builder.toDyn(builder.constString("Cannot cast to a function")));
 		return builder.finish(castName(targetType), Dyn, ClosureCast(targetType), null, false, Reachable);
 	}
@@ -459,12 +329,14 @@ class WasmLinearClosureAdapters {
 		for (type in sources) {
 			var block = builder.createBlock();
 			builder.select(block);
-			builder.returnValue(builder.call(invokerName(signatureId(type)), [closure].concat(boxed), Dyn));
+			builder.returnValue(builder.call(WasmClosureAdapterSupport.invokerName(signatureId(type)),
+				[closure].concat(boxed), Dyn));
 			targets[signatureId(type)] = block;
 		}
 		builder.select(start);
 		builder.switchOn(signature, targets, otherwise);
-		return builder.finish(dispatcherName(arity), Dyn, GeneratedHelper, null, false, Reachable);
+		return builder.finish(WasmClosureAdapterSupport.dispatcherName(arity), Dyn, GeneratedHelper, null, false,
+			Reachable);
 	}
 
 	/** Unboxes the arguments to the source signature, calls the closure at it and boxes the result (null for Void). */
@@ -474,7 +346,7 @@ class WasmLinearClosureAdapters {
 	function invoker(sourceType:IrType):IrFunction {
 		var builder = new IrBuilder(),
 			original = builder.argument("closure", Dyn),
-			sourceArguments = arguments(sourceType),
+			sourceArguments = WasmClosureAdapterSupport.closureArguments(sourceType),
 			boxed = [
 				for (index in 0...sourceArguments.length)
 					builder.argument('argument$index', Dyn)
@@ -482,16 +354,17 @@ class WasmLinearClosureAdapters {
 			callee = builder.safeCast(original, sourceType),
 			converted = [
 				for (index in 0...sourceArguments.length)
-					unbox(builder, boxed[index], sourceArguments[index])
+					WasmClosureAdapterSupport.unbox(builder, boxed[index], sourceArguments[index], boundary.inlineEnums)
 			],
-			sourceResult = result(sourceType),
+			sourceResult = WasmClosureAdapterSupport.closureResult(sourceType),
 			sized = IrTypeTools.isIntegerStorage(sourceResult),
 			value = builder.callClosure(callee, converted, sourceResult);
 		if (sized)
 			boxesSized = true;
-		builder.returnValue(isVoid(sourceResult) ? builder.constNull(Dyn) : IrTypeTools.isIntegerStorage(sourceResult)
-			? IrInstructions.toDynSized(builder, value, sourceResult) : convert(builder, value, Dyn));
-		return builder.finish(invokerName(signatureId(sourceType)), Dyn,
+		builder.returnValue(WasmClosureAdapterSupport.isVoid(sourceResult) ? builder.constNull(Dyn) : sized
+			? IrInstructions.toDynSized(builder, value, sourceResult)
+			: WasmClosureAdapterSupport.convert(builder, value, Dyn, boundary.inlineEnums));
+		return builder.finish(WasmClosureAdapterSupport.invokerName(signatureId(sourceType)), Dyn,
 			ClosureAdapter(sourceType, Function([for (_ in sourceArguments) Dyn], Dyn)), null, false, Reachable);
 	}
 
@@ -499,15 +372,19 @@ class WasmLinearClosureAdapters {
 	function adapter(targetType:IrType):IrFunction {
 		var builder = new IrBuilder(),
 			original = builder.argument("closure", Dyn),
-			targetArguments = arguments(targetType),
+			targetArguments = WasmClosureAdapterSupport.closureArguments(targetType),
 			values = [
 				for (index in 0...targetArguments.length)
 					builder.argument('argument$index', targetArguments[index])
 			],
-			boxed = [for (value in values) convert(builder, value, Dyn)],
+			boxed = [
+				for (value in values)
+					WasmClosureAdapterSupport.convert(builder, value, Dyn, boundary.inlineEnums)
+			],
 			// A sized result is returned in its compute type (IrTypeTools.valueType).
-			targetResult = IrTypeTools.valueType(result(targetType)),
-			value = builder.call(dispatcherName(targetArguments.length), [original].concat(boxed), Dyn);
+			targetResult = IrTypeTools.valueType(WasmClosureAdapterSupport.closureResult(targetType)),
+			value = builder.call(WasmClosureAdapterSupport.dispatcherName(targetArguments.length),
+				[original].concat(boxed), Dyn);
 		switch targetResult {
 			case Void:
 				builder.returnValue(builder.constVoid());
@@ -518,95 +395,16 @@ class WasmLinearClosureAdapters {
 				var missing = builder.createBlock(), present = builder.createBlock();
 				builder.branch(builder.equal(value, builder.constNull(Dyn)), missing, present);
 				builder.select(missing);
-				builder.returnValue(zero(builder, targetResult));
+				builder.returnValue(WasmClosureAdapterSupport.zero(builder, targetResult));
 				builder.select(present);
-				builder.returnValue(unbox(builder, value, targetResult));
+				builder.returnValue(WasmClosureAdapterSupport.unbox(builder, value, targetResult,
+					boundary.inlineEnums));
 			default:
 				// Int and Float unbox null to 0, Bool (below) to false and references to null.
-				builder.returnValue(unbox(builder, value, targetResult));
+				builder.returnValue(WasmClosureAdapterSupport.unbox(builder, value, targetResult,
+					boundary.inlineEnums));
 		}
-		return builder.finish(adapterName(signatureId(targetType)), result(targetType), ClosureVarargs(targetType),
-			null,
-			false, Reachable);
+		return builder.finish(WasmClosureAdapterSupport.adapterName(signatureId(targetType)),
+			WasmClosureAdapterSupport.closureResult(targetType), ClosureVarargs(targetType), null, false, Reachable);
 	}
-
-	/**
-	 * Converts a boxed value to a typed one. Bool goes through Int, which accepts Bool, Int and Float boxes and null:
-	 * a per-pair adapter converted an Int argument or result to Bool by comparing it with 0, which this keeps.
-	 */
-	function unbox(builder:IrBuilder, value:IrValue, type:IrType):IrValue
-		return switch type {
-			case Dyn: value;
-			case Bool: builder.equal(builder.equal(builder.safeCast(value, I32), builder.constInt(0)),
-				builder.constBool(false));
-			default: fromDynamic(builder, value, type);
-		};
-
-	static function isVoid(type:IrType):Bool
-		return switch type {
-			case Void: true;
-			default: false;
-		};
-
-	function convert(builder:IrBuilder, value:IrValue, type:IrType):IrValue {
-		if (Type.enumEq(value.type, type))
-			return value;
-		if ((switch (value.type) {
-			case I32: true;
-			default: false;
-		}) && (switch (type) {
-			case Bool: true;
-			default: false;
-		}))
-			return builder.equal(builder.equal(value, builder.constInt(0)), builder.constBool(false));
-		var dynamicValue = (switch (value.type) {
-			case Dyn: true;
-			default: false;
-		}) ? value : toDynamic(builder, value);
-		if ((switch (type) {
-			case Dyn: true;
-			default: false;
-		}))
-			return dynamicValue;
-		return fromDynamic(builder, dynamicValue, type);
-	}
-
-	function toDynamic(builder:IrBuilder, value:IrValue):IrValue {
-		switch value.type {
-			case EnumTag(nameSym): var name = nameSym.name();
-				return builder.call(IrEnumTagStorage.boxName(name), [value], Dyn);
-			default:
-		}
-		var enumName = switch value.type {
-			case Obj(nameSym): var name = nameSym.name();
-				inlineEnums.get(name);
-			default: null;
-		};
-		return enumName == null ? builder.toDyn(value) : builder.call(IrInlineEnumEscapes.boxName(enumName), [value],
-			Dyn);
-	}
-
-	function fromDynamic(builder:IrBuilder, value:IrValue, type:IrType):IrValue {
-		switch type {
-			case EnumTag(nameSym): var name = nameSym.name();
-				return builder.call(IrEnumTagStorage.unboxName(name), [value], type);
-			default:
-		}
-		var enumName = switch type {
-			case Obj(nameSym): var name = nameSym.name();
-				inlineEnums.get(name);
-			default: null;
-		};
-		return enumName == null ? builder.safeCast(value, type) : builder.call(IrInlineEnumEscapes.unboxName(enumName),
-			[value], type);
-	}
-
-	static function zero(builder:IrBuilder, type:IrType):IrValue
-		return switch type {
-			case I32: builder.constInt(0);
-			case I64: builder.constInt(0, I64);
-			case Bool: builder.constBool(false);
-			case F32 | F64: builder.constFloat(0, type);
-			default: builder.constNull(type);
-		};
 }

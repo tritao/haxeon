@@ -1,9 +1,9 @@
 # The C runtimes Haxeon links into wasm32 modules (docs/design/WASM_LINEAR_RUNTIME.md): linear-runtime.wasm from
 # native/wasm/*.c and crypto-runtime.wasm from native/wasm/crypto/*.c, each with a runtime-neutral variant, which imports
-# only a module-local fuel-charge helper besides linear memory. They are committed in stdlib/haxeon/wasm, so compiling for
+# only a module-local fuel-charge helper besides linear memory. They are committed in stdlib/runtime/wasm, so compiling for
 # Wasm needs no clang.
 #
-#   cmake --build <build> --target haxeon-wasm-runtime        rebuild them into stdlib/haxeon/wasm
+#   cmake --build <build> --target haxeon-wasm-runtime        rebuild them into stdlib/runtime/wasm
 #   cmake --build <build> --target haxeon-wasm-runtime-check  fail if a committed one differs from a fresh build
 #
 # Building them needs a clang with a wasm32 target: HAXEON_WASM_CLANG (the cache variable, or the environment variable when
@@ -24,7 +24,7 @@ if(NOT _haxeon_wasm_clang_default)
 endif()
 set(HAXEON_WASM_CLANG "${_haxeon_wasm_clang_default}" CACHE FILEPATH "A clang with a wasm32 target, for the wasm32 runtimes")
 
-set(_haxeon_wasm_committed "${CMAKE_SOURCE_DIR}/stdlib/haxeon/wasm")
+set(_haxeon_wasm_committed "${CMAKE_SOURCE_DIR}/stdlib/runtime/wasm")
 set(_haxeon_wasm_names linear-runtime crypto-runtime lz4-runtime blake3-runtime chacha20-runtime deflate-runtime
   linear-runtime-neutral crypto-runtime-neutral lz4-runtime-neutral blake3-runtime-neutral chacha20-runtime-neutral deflate-runtime-neutral)
 

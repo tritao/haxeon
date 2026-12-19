@@ -1,7 +1,7 @@
-package haxeon.wasm;
+package runtime.wasm;
 
 #if !wasm
-#error "haxeon.wasm is the Wasm host's: only a Wasm module has it"
+#error "runtime.wasm is the Wasm host's: only a Wasm module has it"
 #end
 
 /**

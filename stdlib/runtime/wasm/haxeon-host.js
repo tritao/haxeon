@@ -42,25 +42,25 @@ var HaxeonWasmHost = (() => {
 
   /**
    * What HashLink prints for an exception that escaped the guest: "Uncaught exception: " and the text of the value thrown
-   * (haxeon.wasm.Uncaught, compiled into every guest), or null when `error` is not the guest's exception.
+   * (runtime.wasm.Uncaught, compiled into every guest), or null when `error` is not the guest's exception.
    */
   function uncaughtText(exports, error) {
-    const tag = exports && exports.__haxeon_exception, text = exports && exports["haxeon.wasm.Uncaught.text"];
+    const tag = exports && exports.__haxeon_exception, text = exports && exports["runtime.wasm.Uncaught.text"];
     if (!(error instanceof WebAssembly.Exception) || !tag || !error.is(tag) || typeof text !== "function") return null;
     const thrown = error.getArg(tag, 0);
     // A null string is 0 from a wasm32 guest and null from a wasm-gc one.
     const isNull = value => value === null || value === 0;
     let value = text(thrown);
     // Uncaught does not know HostError, which is not an Exception; the guest exports its text when it includes it.
-    if (isNull(value)) value = exports["haxeon.wasm.HostError.text"]?.(thrown) ?? null;
+    if (isNull(value)) value = exports["runtime.wasm.HostError.text"]?.(thrown) ?? null;
     if (isNull(value)) return "Uncaught exception";
     const read = text => {
-      const length = exports["haxeon.wasm.Uncaught.byteLength"](text), bytes = new Uint8Array(length);
-      for (let index = 0; index < length; index++) bytes[index] = exports["haxeon.wasm.Uncaught.byteAt"](text, index);
+      const length = exports["runtime.wasm.Uncaught.byteLength"](text), bytes = new Uint8Array(length);
+      for (let index = 0; index < length; index++) bytes[index] = exports["runtime.wasm.Uncaught.byteAt"](text, index);
       return new TextDecoder().decode(bytes);
     };
     // A guest with host stacks (--wasm-host-stacks) also gives the stack's lines, "\n  at <frame>" each.
-    const stack = exports["haxeon.wasm.UncaughtStack.text"];
+    const stack = exports["runtime.wasm.UncaughtStack.text"];
     return "Uncaught exception: " + read(value) + (typeof stack === "function" ? read(stack(thrown)) : "");
   }
 
@@ -111,7 +111,7 @@ var HaxeonWasmHost = (() => {
    *   allocate    optional size => address of shared memory for native arenas and host errors, with release(address);
    *   release     both default to the Emscripten module's malloc and free when it exports them
    * Returns {instance, exports, unavailable, flush}, where unavailable lists the import modules the host could not
-   * provide and flush() emits both streams' partial lines. Calling one of their functions throws haxeon.wasm.HostError into the guest, which Haxe code catches
+   * provide and flush() emits both streams' partial lines. Calling one of their functions throws runtime.wasm.HostError into the guest, which Haxe code catches
    * like its own exceptions; a guest without exceptions gets a JavaScript Error, which stops it.
    */
   async function instantiate(source, {emscripten, memory, contract, print = line => console.log(line), printError = line => console.error(line), wrap = null,
@@ -215,7 +215,7 @@ var HaxeonWasmHost = (() => {
           const id = nextTimerId++;
           const handle = setTimeout(() => {
             timers.delete(id);
-            const dispatch = exports && exports["haxeon.wasm.Callbacks.invokeHost"];
+            const dispatch = exports && exports["runtime.wasm.Callbacks.invokeHost"];
             if (typeof dispatch === "function") dispatch(callbackId);
           }, Math.max(0, delayMs | 0));
           timers.set(id, handle);
@@ -272,9 +272,9 @@ var HaxeonWasmHost = (() => {
       }
       return argumentAddresses[index];
     };
-    // Throws `message` as a haxeon.wasm.HostError with the guest's exception tag when it can.
+    // Throws `message` as a runtime.wasm.HostError with the guest's exception tag when it can.
     const fail = message => {
-      const tag = exports && exports.__haxeon_exception, create = exports && exports["haxeon.wasm.HostError.fromLinear"];
+      const tag = exports && exports.__haxeon_exception, create = exports && exports["runtime.wasm.HostError.fromLinear"];
       if (tag && create && allocate && release) {
         const bytes = encoder.encode(message), address = allocate(bytes.length || 1);
         if (address) {

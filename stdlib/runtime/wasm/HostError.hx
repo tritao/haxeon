@@ -1,9 +1,9 @@
-package haxeon.wasm;
+package runtime.wasm;
 
 #if !wasm
-#error "haxeon.wasm is the Wasm host's: only a Wasm module has it"
+#error "runtime.wasm is the Wasm host's: only a Wasm module has it"
 #end
-import haxe.io.Bytes;
+import std.bytes.Bytes;
 
 /** Copies `length` bytes of the shared linear memory at `pointer`; both Wasm backends implement it. */
 @:hlNative("haxeon_runtime", "structFromLinear")
@@ -33,7 +33,7 @@ class HostError {
 
 	/**
 	 * The message of a thrown `value` that is a HostError, null for any other value. The host reads it when an uncaught
-	 * exception has no text from haxeon.wasm.Uncaught, which does not know this class (haxeon-host.js `uncaughtText`).
+	 * exception has no text from runtime.wasm.Uncaught, which does not know this class (haxeon-host.js `uncaughtText`).
 	 */
 	@:expose public static function text(value:Dynamic):Null<String>
 		return value is HostError ? (value:HostError).message : null;

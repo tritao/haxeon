@@ -75,7 +75,7 @@ class Runtime implements Disposable {
 		// The host's arguments are strings in linear memory, which a Wasm GC program does not have.
 		return [];
 		#elseif wasm
-		return [for (index in 0...haxeon.wasm.HaxeonHost.argument_count()) haxeon.wasm.HaxeonHost.argument(index)];
+		return [for (index in 0...runtime.wasm.HaxeonHost.argument_count()) runtime.wasm.HaxeonHost.argument(index)];
 		#else
 		return Environment.arguments();
 		#end

@@ -32,12 +32,12 @@ typedef BackendOptions = {
 	final ?irCensus:Bool;
 	final ?exports:Array<String>;
 
-	/** The C runtime linked into wasm32 modules; defaults to `haxeon/wasm/linear-runtime.wasm` of `standardLibrary`. */
+	/** The C runtime linked into wasm32 modules; defaults to `runtime/wasm/linear-runtime.wasm` of `standardLibrary`. */
 	final ?wasmLinearRuntime:haxe.io.Bytes;
 
 	/**
 	 * The standard library the program was compiled with, which holds the Wasm runtimes the backend links
-	 * (`haxeon/wasm/*.wasm`); `stdlib` in the working directory when not given.
+	 * (`runtime/wasm/*.wasm`); `stdlib` in the working directory when not given.
 	 */
 	final ?standardLibrary:String;
 

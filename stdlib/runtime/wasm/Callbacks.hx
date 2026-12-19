@@ -1,10 +1,10 @@
-package haxeon.wasm;
+package runtime.wasm;
 
 #if !wasm
-#error "haxeon.wasm is the Wasm host's: only a Wasm module has it"
+#error "runtime.wasm is the Wasm host's: only a Wasm module has it"
 #end
-import haxe.io.Bytes;
-import haxeon.wasm.HaxeonHost;
+import runtime.wasm.HaxeonHost;
+import std.bytes.Bytes;
 
 /** A callback handle is the host function-table index it was given; both Wasm backends keep it as an i32. */
 @:hlNative("haxeon_runtime", "nativeCallbackFromIndex")

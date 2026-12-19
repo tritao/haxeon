@@ -21,7 +21,7 @@ class SecureRandom {
 	public static function bytes(count:Int):Bytes {
 		var result = Bytes.alloc(count);
 		#if wasm
-		if (count > 0 && haxeon.wasm.HaxeonHost.randomBytes(result) == 0)
+		if (count > 0 && runtime.wasm.HaxeonHost.randomBytes(result) == 0)
 			throw new RuntimeError(RuntimeErrorKind.InvalidState,
 				"host CSPRNG (haxeon_host_random_bytes) failed");
 		#else

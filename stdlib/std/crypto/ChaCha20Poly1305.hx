@@ -42,7 +42,7 @@ function seal(key:Bytes, nonce:Bytes, plaintext:Bytes, ?aad:Bytes):Bytes {
 	var aadBytes = aad ?? Bytes.alloc(0);
 	#if wasm
 	var output = Bytes.alloc(plaintext.length + TAG_SIZE);
-	if (haxeon.wasm.HaxeonChaCha20.seal(key, nonce, aadBytes, plaintext, output) != 1)
+	if (runtime.wasm.HaxeonChaCha20.seal(key, nonce, aadBytes, plaintext, output) != 1)
 		throw new RuntimeError(RuntimeErrorKind.InvalidLength, "ChaCha20-Poly1305 seal failed");
 	return output;
 	#else
@@ -68,7 +68,7 @@ function open(key:Bytes, nonce:Bytes, ciphertextAndTag:Bytes, ?aad:Bytes):Result
 	var aadBytes = aad ?? Bytes.alloc(0);
 	#if wasm
 	var output = Bytes.alloc(ciphertextAndTag.length - TAG_SIZE);
-	if (haxeon.wasm.HaxeonChaCha20.open(key, nonce, aadBytes, ciphertextAndTag, output) != 1)
+	if (runtime.wasm.HaxeonChaCha20.open(key, nonce, aadBytes, ciphertextAndTag, output) != 1)
 		return Err("ChaCha20-Poly1305 authentication failed");
 	return Ok(output);
 	#else

@@ -359,7 +359,7 @@ include(cmake/haxeon-platforms.cmake)
 
 add_subdirectory(tests/native)
 
-# The wasm32 runtimes committed in stdlib/haxeon/wasm: haxeon-wasm-runtime and haxeon-wasm-runtime-check.
+# The wasm32 runtimes committed in stdlib/runtime/wasm: haxeon-wasm-runtime and haxeon-wasm-runtime-check.
 include(cmake/haxeon-wasm-runtime.cmake)
 
 # The haxeon command: the VM with an entry point that runs the Haxeon CLI's bytecode (native/haxeon_main.c), which is

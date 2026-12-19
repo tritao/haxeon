@@ -3,7 +3,7 @@ set(_web_stage "${HAXEON_SDK_DIR}/platforms/web")
 add_custom_target(haxeon-platforms
   COMMAND "${CMAKE_COMMAND}" -E make_directory "${_android_stage}" "${_web_stage}"
   COMMAND "${CMAKE_COMMAND}" -E copy_if_different "${CMAKE_SOURCE_DIR}/native/android/versions.txt" "${_android_stage}"
-  COMMAND "${CMAKE_COMMAND}" -E copy_if_different "${CMAKE_SOURCE_DIR}/stdlib/haxeon/wasm/haxeon-host.js" "${_web_stage}"
+  COMMAND "${CMAKE_COMMAND}" -E copy_if_different "${CMAKE_SOURCE_DIR}/stdlib/runtime/wasm/haxeon-host.js" "${_web_stage}"
   VERBATIM)
 add_dependencies(haxeon-sdk haxeon-platforms)
 

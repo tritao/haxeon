@@ -255,7 +255,7 @@ const root = process.argv[2], out = process.argv[3];
 // The shipped host's scalar runtime services (haxeon-host.js), which every case is given.
 const scalarHost = (() => {
   const vm = require("vm"), context = vm.createContext({WebAssembly, TextDecoder, TextEncoder, Uint8Array, performance});
-  vm.runInContext(fs.readFileSync(`${root}/stdlib/haxeon/wasm/haxeon-host.js`, "utf8")
+  vm.runInContext(fs.readFileSync(`${root}/stdlib/runtime/wasm/haxeon-host.js`, "utf8")
     + "\nglobalThis.host = HaxeonWasmHost;", context);
   return context.host;
 })();
@@ -925,7 +925,7 @@ const cases = [
   }
   // Exercise the shipped browser adapter, including partial-line flush and separated streams.
   const vm = require("vm"), path = require("path");
-  const adapterSource = fs.readFileSync(path.join(root, "stdlib/haxeon/wasm/haxeon-host.js"), "utf8");
+  const adapterSource = fs.readFileSync(path.join(root, "stdlib/runtime/wasm/haxeon-host.js"), "utf8");
   const context = vm.createContext({WebAssembly, TextDecoder, TextEncoder, Uint8Array, Date, performance, console});
   vm.runInContext(adapterSource + "\nglobalThis.adapter = HaxeonWasmHost;", context);
   for (const target of ["wasm32", "wasm-gc"]) {
@@ -1134,7 +1134,7 @@ if (!hasSection(defaultModule, 13) || defaultModule.customs.has("haxeon.runtime.
 console.log(`PASS: WAMR profile driver, precise exceptions/roots, entry/back-edge/start fuel (${charges} accepted charges)`);
 JS
 
-# haxeon-host.js throws haxeon.wasm.HostError into a guest that calls an import it cannot provide.
+# haxeon-host.js throws runtime.wasm.HostError into a guest that calls an import it cannot provide.
 for target in wasm32 wasm-gc; do
 	haxeon_compile_async \
 		--target="$target" --output="$out_dir/wasm-host-error-$target.wasm" --entry=wasm-host-error --wasm-import-memory \
@@ -1144,7 +1144,7 @@ haxeon_compile_wait
 node - "$root_dir" "$out_dir" <<'JS'
 const fs = require("fs"), path = require("path"), vm = require("vm");
 const root = process.argv[2], out = process.argv[3];
-vm.runInThisContext(fs.readFileSync(path.join(root, "stdlib/haxeon/wasm/haxeon-host.js"), "utf8"));
+vm.runInThisContext(fs.readFileSync(path.join(root, "stdlib/runtime/wasm/haxeon-host.js"), "utf8"));
 (async () => {
   for (const target of ["wasm32", "wasm-gc"]) {
     const module = new WebAssembly.Module(fs.readFileSync(path.join(out, `wasm-host-error-${target}.wasm`)));

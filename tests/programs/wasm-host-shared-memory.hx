@@ -1,4 +1,4 @@
-import haxeon.wasm.HaxeonHost;
+import runtime.wasm.HaxeonHost;
 
 function callback(id:Int, value:Int):Int
 	return id + value;

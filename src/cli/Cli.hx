@@ -1452,7 +1452,7 @@ class Cli {
 			// left out of Wasm builds by conditional compilation.
 			if (HostCommand.text("node", ["--version"]) == null)
 				throw new UsageError('"haxeon test --target $target" runs the module under Node, which is not on PATH');
-			var runner = Path.join([Sdk.stdlib(home), "haxeon", "wasm", "test-runner.cjs"]);
+			var runner = Path.join([Sdk.stdlib(home), "runtime", "wasm", "test-runner.cjs"]);
 			return testStatus(options, ProcessRunner.run("node", [runner, output], project.root, launchEnvironment()));
 		}
 		if (!targetInfo.isAndroid())

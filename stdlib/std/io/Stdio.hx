@@ -118,7 +118,7 @@ private class StandardOutput implements Writer {
 		bytes.blit(pending.length, buffer, offset, length);
 		var whole = wholeCharacters(bytes);
 		if (whole > 0)
-			haxeon.wasm.HaxeonHost.write_output(bytes.getString(0, whole), stream - 1);
+			runtime.wasm.HaxeonHost.write_output(bytes.getString(0, whole), stream - 1);
 		pending = bytes.sub(whole, bytes.length - whole);
 		return Ok();
 		#else
@@ -129,9 +129,9 @@ private class StandardOutput implements Writer {
 	public function flush():Result<Void, IoError> {
 		#if wasm
 		if (pending.length > 0)
-			haxeon.wasm.HaxeonHost.write_output(pending.toString(), stream - 1);
+			runtime.wasm.HaxeonHost.write_output(pending.toString(), stream - 1);
 		pending = Bytes.alloc(0);
-		haxeon.wasm.HaxeonHost.flush_output(stream - 1);
+		runtime.wasm.HaxeonHost.flush_output(stream - 1);
 		return Ok();
 		#else
 		return standardFlush(stream) ? Ok() : Err(FileNatives.lastStreamError());
