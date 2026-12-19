@@ -13,6 +13,7 @@ private typedef BuiltinKernelSpec = {
 
 private typedef BuiltinLibrarySpec = {
 	final library:String;
+	final hxiBase:String;
 	final wasmFile:String;
 	final neutralWasmFile:String;
 	final kernels:Array<BuiltinKernelSpec>;
@@ -23,12 +24,14 @@ class WasmBuiltinRuntime {
 	static final LIBRARIES:Array<BuiltinLibrarySpec> = [
 		{
 			library: "haxeon_crypto",
+			hxiBase: "HaxeonCrypto",
 			wasmFile: "crypto-runtime.wasm",
 			neutralWasmFile: "crypto-runtime-neutral.wasm",
 			kernels: [{symbol: "haxeon_sha256", params: 6, results: 0}]
 		},
 		{
 			library: "haxeon_lz4",
+			hxiBase: "HaxeonLz4",
 			wasmFile: "lz4-runtime.wasm",
 			neutralWasmFile: "lz4-runtime-neutral.wasm",
 			kernels: [
@@ -38,6 +41,7 @@ class WasmBuiltinRuntime {
 		},
 		{
 			library: "haxeon_blake3",
+			hxiBase: "HaxeonBlake3",
 			wasmFile: "blake3-runtime.wasm",
 			neutralWasmFile: "blake3-runtime-neutral.wasm",
 			kernels: [
@@ -49,6 +53,7 @@ class WasmBuiltinRuntime {
 		},
 		{
 			library: "haxeon_chacha20",
+			hxiBase: "HaxeonChaCha20",
 			wasmFile: "chacha20-runtime.wasm",
 			neutralWasmFile: "chacha20-runtime-neutral.wasm",
 			kernels: [
@@ -58,6 +63,7 @@ class WasmBuiltinRuntime {
 		},
 		{
 			library: "haxeon_deflate",
+			hxiBase: "HaxeonDeflate",
 			wasmFile: "deflate-runtime.wasm",
 			neutralWasmFile: "deflate-runtime-neutral.wasm",
 			kernels: [
@@ -74,6 +80,25 @@ class WasmBuiltinRuntime {
 			return false;
 		for (spec in LIBRARIES)
 			if (spec.library == library)
+				return true;
+		return false;
+	}
+
+	/** Interface and projection filenames (`<HxiBase>.hxi`, `<HxiBase>.hxmap`) under `stdlib/haxeon/wasm/`. */
+	public static function hostInterfaceFiles():Array<String> {
+		var files:Array<String> = [];
+		for (spec in LIBRARIES) {
+			files.push(spec.hxiBase + ".hxi");
+			files.push(spec.hxiBase + ".hxmap");
+		}
+		return files;
+	}
+
+	/** Whether `normalizedPath` (forward slashes) refers to one of the built-in runtime HXI or HXMAP files. */
+	public static function isBuiltinHostFfiPath(normalizedPath:String):Bool {
+		for (spec in LIBRARIES)
+			if (StringTools.endsWith(normalizedPath, 'haxeon/wasm/${spec.hxiBase}.hxi')
+				|| StringTools.endsWith(normalizedPath, 'haxeon/wasm/${spec.hxiBase}.hxmap'))
 				return true;
 		return false;
 	}

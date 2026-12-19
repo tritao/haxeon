@@ -29,6 +29,39 @@ class Callbacks {
 	static final freeIds:Array<Int> = [];
 	/** The id behind each live function-table index, so a null closure is still found and released. */
 	static final idsByIndex:Map<Int, Int> = new Map();
+	static final hostCallbacks:Array<Null<Void->Void>> = [null];
+	static final freeHostIds:Array<Int> = [];
+
+	/** Registers a one-shot host callback (such as a timer) and returns its positive id. */
+	public static function registerHost(@:escaping callback:Void->Void):Int {
+		var id = freeHostIds.pop() ?? hostCallbacks.length;
+		if (id == hostCallbacks.length)
+			hostCallbacks.push(null);
+		hostCallbacks[id] = callback;
+		return id;
+	}
+
+	/** Removes a previously registered host callback without invoking it. */
+	public static function unregisterHost(id:Int):Bool {
+		if (id <= 0 || id >= hostCallbacks.length || hostCallbacks[id] == null)
+			return false;
+		hostCallbacks[id] = null;
+		freeHostIds.push(id);
+		return true;
+	}
+
+	/** Invokes and removes the registered host callback with `id`. Called by the JS host. */
+	@:expose
+	public static function invokeHost(id:Int):Void {
+		if (id <= 0 || id >= hostCallbacks.length)
+			return;
+		final callback = hostCallbacks[id];
+		if (callback == null)
+			return;
+		hostCallbacks[id] = null;
+		freeHostIds.push(id);
+		callback();
+	}
 
 	/** Registers a closure and returns the handle native code calls it through. */
 	public static function create(entry:String, signature:String, closure:Dynamic):hl.Abstract<"native_callback"> {

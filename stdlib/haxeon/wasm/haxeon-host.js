@@ -152,6 +152,8 @@ var HaxeonWasmHost = (() => {
       flushOutput(0);
       flushOutput(1);
     };
+    let nextTimerId = 1;
+    const timers = new Map();
     const imports = {
       env: {memory},
       haxeon_host: {
@@ -182,7 +184,50 @@ var HaxeonWasmHost = (() => {
           stackBytes = encoder.encode(wasmFrames().join("\n"));
           return stackBytes.length;
         },
-        stack_byte: index => stackBytes[index] ?? 0
+        stack_byte: index => stackBytes[index] ?? 0,
+        // Cryptographically secure random bytes from Web Crypto (browsers and Node 22+).
+        haxeon_host_random_bytes: (outPtr, len) => {
+          const count = len >>> 0;
+          if (count === 0) return 1;
+          const cryptoObj = globalThis.crypto;
+          if (!cryptoObj || typeof cryptoObj.getRandomValues !== "function") return 0;
+          if (!memory) return 0;
+          const start = outPtr >>> 0;
+          const buffer = memory.buffer;
+          if (start + count > buffer.byteLength) return 0;
+          const isShared = typeof SharedArrayBuffer !== "undefined" && buffer instanceof SharedArrayBuffer;
+          // Web Crypto getRandomValues has a 65536-byte per-call quota.
+          const MAX_CHUNK = 65536;
+          for (let offset = 0; offset < count; offset += MAX_CHUNK) {
+            const chunk = Math.min(MAX_CHUNK, count - offset);
+            if (isShared) {
+              const tmp = new Uint8Array(chunk);
+              cryptoObj.getRandomValues(tmp);
+              new Uint8Array(buffer, start + offset, chunk).set(tmp);
+            } else {
+              cryptoObj.getRandomValues(new Uint8Array(buffer, start + offset, chunk));
+            }
+          }
+          return 1;
+        },
+        // One-shot host timers backed by setTimeout/clearTimeout, dispatching back through Callbacks.invokeHost.
+        haxeon_host_set_timeout: (delayMs, callbackId) => {
+          const id = nextTimerId++;
+          const handle = setTimeout(() => {
+            timers.delete(id);
+            const dispatch = exports && exports["haxeon.wasm.Callbacks.invokeHost"];
+            if (typeof dispatch === "function") dispatch(callbackId);
+          }, Math.max(0, delayMs | 0));
+          timers.set(id, handle);
+          return id;
+        },
+        haxeon_host_clear_timeout: timerId => {
+          const handle = timers.get(timerId);
+          if (handle !== undefined) {
+            timers.delete(timerId);
+            clearTimeout(handle);
+          }
+        }
       },
       std: {
         sys_time: () => Date.now() / 1000,

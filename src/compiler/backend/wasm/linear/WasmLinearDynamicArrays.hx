@@ -349,7 +349,7 @@ class WasmLinearDynamicArrays {
 				I32,
 				I32
 			], [I32]);
-			case "__array_reverse_any": addStorageOperation(name, "reverse", IrValueLaneRole.Reverse, [I32], []);
+			case "__array_reverse_any": addReverse(name);
 			case "__array_resize_any": addResize(name);
 			default: throw new InternalError('Unknown dynamic array operation "$name"');
 		};
@@ -458,8 +458,8 @@ class WasmLinearDynamicArrays {
 	function typeTest():Int
 		return context.runtimeFunction("__std_is_of_type");
 
-	function intToString():Int
-		return context.runtimeFunction("__haxeon_i32_to_string");
+	function intToString():Null<Int>
+		return context.functions.get(StdlibNames.WASM_STRINGS_INT_TO_STRING);
 
 	/** Calls `std.RuntimeError.raise` with a message and a failure's kind, or traps when the program cannot throw. */
 	function fail():Int
@@ -1052,8 +1052,13 @@ class WasmLinearDynamicArrays {
 				builder.i32Eqz();
 				builder.if_(builder -> {
 					var indexText = (builder:WasmFunctionBuilder) -> {
-						builder.localGet(index);
-						builder.call(builder.functionRef(digits));
+						var intString = digits;
+						if (intString == null)
+							builder.emit(Unreachable);
+						else {
+							builder.localGet(index);
+							builder.call(builder.functionRef(intString));
+						}
 					};
 					concatenate(builder, [
 						literal(WasmArraySemantics.MSG_ELEMENT_TYPE_MISMATCH),
@@ -1343,12 +1348,85 @@ class WasmLinearDynamicArrays {
 			if (!positioned) builder.emitAll([LocalGet(array), I32Load(WasmLayout.ARRAY_LENGTH_OFFSET)]);
 			builder.emitAll([Return, End]);
 		}
-		loadElementType(builder, array);
-		builder.localSet(elementType);
-		dispatchEncoded(builder, operation, array, position == null ? [] : [position], value, elementType,
-			positioned ? null : I32);
-		if (!positioned)
+		if (operation == "push") {
+			loadElementType(builder, array);
+			builder.localSet(elementType);
+			dispatchEncoded(builder, operation, array, [], value, elementType, I32);
 			builder.return_();
+			return module.addFunction(builder.finish());
+		}
+		var length = builder.local("length", I32),
+			target = builder.local("target", I32),
+			nextTarget = builder.local("nextTarget", I32),
+			strideLocal = builder.local("stride", I32),
+			newLength = builder.local("newLength", I32);
+		builder.localGet(array);
+		builder.emit(I32Load(WasmLayout.ARRAY_LENGTH_OFFSET));
+		builder.localSet(length);
+		builder.localGet(array);
+		builder.localGet(value);
+		builder.call(builder.functionRef(concrete("__array_push_any")));
+		builder.localSet(newLength);
+		if (positioned) {
+			if (position == null)
+				throw new InternalError("Positioned array insertion requires an index");
+			builder.localGet(position);
+			builder.localSet(target);
+			builder.localGet(target);
+			builder.i32Const(0);
+			builder.emit(I32LtS);
+			builder.if_(builder -> {
+				builder.localGet(target);
+				builder.localGet(length);
+				builder.i32Add();
+				builder.localSet(target);
+			});
+			builder.localGet(target);
+			builder.i32Const(0);
+			builder.emit(I32LtS);
+			builder.if_(builder -> {
+				builder.i32Const(0);
+				builder.localSet(target);
+			});
+			builder.localGet(length);
+			builder.localGet(target);
+			builder.emit(I32LtS);
+			builder.if_(builder -> {
+				builder.localGet(length);
+				builder.localSet(target);
+			});
+		} else {
+			builder.i32Const(0);
+			builder.localSet(target);
+		}
+		builder.localGet(target);
+		builder.localGet(length);
+		builder.emit(I32LtS);
+		builder.if_(builder -> {
+			builder.localGet(array);
+			builder.call(builder.functionRef(stride()));
+			builder.localSet(strideLocal);
+			builder.localGet(target);
+			builder.i32Const(1);
+			builder.i32Add();
+			builder.localSet(nextTarget);
+			slotAddress(builder, array, nextTarget, strideLocal);
+			slotAddress(builder, array, target, strideLocal);
+			builder.localGet(length);
+			builder.localGet(target);
+			builder.i32Sub();
+			builder.localGet(strideLocal);
+			builder.emit(I32Mul);
+			builder.emit(MemoryCopy);
+			builder.localGet(array);
+			builder.localGet(target);
+			builder.localGet(value);
+			builder.call(builder.functionRef(concrete("__array_set_any")));
+		});
+		if (!positioned) {
+			builder.localGet(newLength);
+			builder.return_();
+		}
 		return module.addFunction(builder.finish());
 	}
 
@@ -1403,21 +1481,27 @@ class WasmLinearDynamicArrays {
 			]);
 			builder.emitAll([LocalGet(value), Return, End]);
 		}
-		// f64 and i32 variants move eight- and four-byte slots respectively; the result is dropped.
-		var strideOf = stride();
-		builder.localGet(array);
-		builder.call(builder.functionRef(strideOf));
-		builder.i32Const(8);
-		builder.emit(I32Eq);
-		builder.ifElse(builder -> {
+		if (first) {
 			builder.localGet(array);
-			builder.call(builder.functionRef(concrete('__array_${operation}_f64')));
-			builder.emit(Drop);
-		}, builder -> {
+			builder.i32Const(0);
+			builder.call(builder.functionRef(concrete("__array_remove_at_any")));
+		} else {
+			// f64 and i32 variants move eight- and four-byte slots respectively; the result is dropped.
+			var strideOf = stride();
 			builder.localGet(array);
-			builder.call(builder.functionRef(concrete('__array_${operation}_i32')));
-			builder.emit(Drop);
-		});
+			builder.call(builder.functionRef(strideOf));
+			builder.i32Const(8);
+			builder.emit(I32Eq);
+			builder.ifElse(builder -> {
+				builder.localGet(array);
+				builder.call(builder.functionRef(concrete('__array_${operation}_f64')));
+				builder.emit(Drop);
+			}, builder -> {
+				builder.localGet(array);
+				builder.call(builder.functionRef(concrete('__array_${operation}_i32')));
+				builder.emit(Drop);
+			});
+		}
 		builder.localGet(value);
 		builder.return_();
 		return module.addFunction(builder.finish());
@@ -1594,7 +1678,72 @@ class WasmLinearDynamicArrays {
 		return module.addFunction(builder.finish());
 	}
 
-	/** copy, slice, splice and reverse move element bytes, so the stride-compatible operation serves. */
+	function addReverse(name:String):Int {
+		var builder = new WasmFunctionBuilder(name, {parameters: [I32], results: []}),
+			array = builder.parameter("array", 0),
+			left = builder.local("left", I32),
+			right = builder.local("right", I32),
+			leftVal = builder.local("leftVal", I32),
+			rightVal = builder.local("rightVal", I32);
+		if (context.functions.exists(IrValueLaneRuntime.name(IrValueLaneRole.Reverse))) {
+			builder.emitAll(WasmLinearValueArrays.resolveForward(array));
+			builder.emitAll([
+				LocalGet(array),
+				I32Load(WasmLayout.VALUE_ARRAY_MARKER_OFFSET),
+				I32Const(WasmLayout.VALUE_ARRAY_MARKER),
+				I32Eq,
+				If(null),
+				LocalGet(array),
+				Call(concrete(IrValueLaneRuntime.name(IrValueLaneRole.Reverse))),
+				Return,
+				End
+			]);
+		}
+		builder.i32Const(0);
+		builder.localSet(left);
+		builder.localGet(array);
+		builder.emit(I32Load(WasmLayout.ARRAY_LENGTH_OFFSET));
+		builder.i32Const(1);
+		builder.i32Sub();
+		builder.localSet(right);
+		builder.block(builder -> {
+			builder.loop(builder -> {
+				builder.localGet(left);
+				builder.localGet(right);
+				builder.emit(I32LtS);
+				builder.i32Eqz();
+				builder.emit(BrIf(1));
+				builder.localGet(array);
+				builder.localGet(left);
+				builder.call(builder.functionRef(box()));
+				builder.localSet(leftVal);
+				builder.localGet(array);
+				builder.localGet(right);
+				builder.call(builder.functionRef(box()));
+				builder.localSet(rightVal);
+				builder.localGet(array);
+				builder.localGet(left);
+				builder.localGet(rightVal);
+				builder.call(builder.functionRef(concrete("__array_set_any")));
+				builder.localGet(array);
+				builder.localGet(right);
+				builder.localGet(leftVal);
+				builder.call(builder.functionRef(concrete("__array_set_any")));
+				builder.localGet(left);
+				builder.i32Const(1);
+				builder.i32Add();
+				builder.localSet(left);
+				builder.localGet(right);
+				builder.i32Const(1);
+				builder.i32Sub();
+				builder.localSet(right);
+				builder.emit(Br(0));
+			});
+		});
+		return module.addFunction(builder.finish());
+	}
+
+	/** copy, slice and splice move element bytes, so the stride-compatible operation serves. */
 	function addStorageOperation(name:String, operation:String, lane:IrValueLaneRole,
 			parameters:Array<WasmValueType>,
 			results:Array<WasmValueType>):Int {

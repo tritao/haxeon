@@ -8,6 +8,7 @@ import std.text.TextIterators.TextIndexIterator;
 import std.text.TextIterators.Utf16UnitIterator;
 import std.text.unicode.CaseMapping;
 
+#if !wasm
 /** The runtime's lowercasing of ASCII letters, every other code point kept: `toLowerCase` for ASCII text. */
 @:hlNative("haxeon_runtime", "__string_to_lower_case")
 internal extern function asciiLowerCase(text:String):String;
@@ -15,6 +16,31 @@ internal extern function asciiLowerCase(text:String):String;
 /** The runtime's uppercasing of ASCII letters, every other code point kept. */
 @:hlNative("haxeon_runtime", "__string_to_upper_case")
 internal extern function asciiUpperCase(text:String):String;
+#else
+/** Lowercases ASCII letters in `text`, copying every other byte unchanged. */
+internal function asciiLowerCase(text:String):String {
+	var len = Storage.end(text), bytes = std.bytes.Bytes.alloc(len);
+	for (index in 0...len) {
+		var code = Storage.byteAt(text, index);
+		if (code >= 65 && code <= 90)
+			code += 32;
+		bytes.set(index, code);
+	}
+	return bytes.toString();
+}
+
+/** Uppercases ASCII letters in `text`, copying every other byte unchanged. */
+internal function asciiUpperCase(text:String):String {
+	var len = Storage.end(text), bytes = std.bytes.Bytes.alloc(len);
+	for (index in 0...len) {
+		var code = Storage.byteAt(text, index);
+		if (code >= 97 && code <= 122)
+			code -= 32;
+		bytes.set(index, code);
+	}
+	return bytes.toString();
+}
+#end
 
 /**
 	The String methods, receiver first (ADR 0020). The compiler implements those declared `extern`; a call of any other,

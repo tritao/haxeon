@@ -206,6 +206,55 @@ class WasmLocalCompactionMain {
 			gcCast = WasmOptimizer.optimize(gcCastBody);
 		if (Lambda.exists(gcCast, i -> i.match(RefCast(_))))
 			throw 'Redundant ref.cast after struct.new was not removed: $gcCast';
+		// Extended peepholes: pure producer + drop, constant br_if, constant if, empty if,
+		// boolean materialization if, fallthrough br_if, i64 folding/identities, unary const conversions,
+		// ref.null + ref.is_null, and triple i32.eqz.
+		var extPeepBody:Array<WasmInstruction> = [
+			LocalGet(0), Drop,
+			I32Const(99), Drop,
+			I64Const(haxe.Int64.ofInt(5)), I64Const(haxe.Int64.ofInt(0)), I64Add, I64Const(haxe.Int64.ofInt(1)), I64Mul,
+			I64Const(haxe.Int64.ofInt(3)), I64Add, I32WrapI64, Drop,
+			RefNull(Any), RefIsNull, Drop,
+			Block(null),
+			I32Const(0), BrIf(0),
+			LocalGet(0), I32Const(-1), I32And, I32Const(1), I32DivS,
+			If(null), End,
+			LocalGet(0), BrIf(0),
+			End,
+			I32Const(0), If(null), I32Const(999), Return, End,
+			I32Const(1), If(I32),
+			LocalGet(0), I32Const(10), I32LtS, If(I32), I32Const(1), Else, I32Const(0), End,
+			Else,
+			I32Const(777),
+			End,
+			I32Eqz, I32Eqz, I32Eqz,
+			Return
+		],
+			extPeep = WasmOptimizer.optimize(extPeepBody);
+		if (Lambda.exists(extPeep, i -> i.match(Drop) || i.match(If(_)) || i.match(BrIf(_)) || i.match(Block(_))
+			|| i.match(I64Add) || i.match(I64Mul) || i.match(I32WrapI64) || i.match(RefIsNull)))
+			throw 'Extended peepholes did not fold redundant instructions: $extPeep';
+		// Constant non-zero br_if -> br + dead tail removal.
+		var constBrBody:Array<WasmInstruction> = [
+			Block(null),
+			I32Const(1), BrIf(0),
+			I32Const(999), Return,
+			End,
+			I32Const(7), I64ExtendI32S, I64Const(haxe.Int64.ofInt(3)), I64Add, I32WrapI64,
+			LocalGet(0), I32Add, Return
+		],
+			constBr = WasmOptimizer.optimize(constBrBody);
+		if (Lambda.exists(constBr, i -> i.match(BrIf(_)) || i.match(Br(_)) || i.match(Block(_)) || i.match(I64Add)))
+			throw 'Constant br_if + i64 const folding did not simplify: $constBr';
+		// Empty-then if/else and void if boolean assignment.
+		var boolSetBody:Array<WasmInstruction> = [
+			LocalGet(0), I32Const(0), I32LtS,
+			If(null), I32Const(0), LocalSet(1), Else, I32Const(1), LocalSet(1), End,
+			LocalGet(1), Return
+		],
+			boolSet = WasmOptimizer.optimize(boolSetBody);
+		if (Lambda.exists(boolSet, i -> i.match(If(_)) || i.match(Else)))
+			throw 'Boolean assignment if/else did not fold to i32.eqz: $boolSet';
 		module.addFunction(new WasmFunction("main", mainType, compact.locals, compact.body));
 		module.addFunction(new WasmFunction("trap", trapType, compactTrap.locals, compactTrap.body));
 		module.exceptionTagType = module.typeIndex({parameters: [I32], results: []});
@@ -231,10 +280,16 @@ class WasmLocalCompactionMain {
 		module.addFunction(new WasmFunction("cf", mainType, [{type: I32}], cf));
 		module.addFunction(new WasmFunction("grouped", mainType, grouped.locals, grouped.body));
 		module.addFunction(new WasmFunction("gcCast", mainType, [], gcCast));
+		module.addFunction(new WasmFunction("extPeep", mainType, [], extPeep));
+		module.addFunction(new WasmFunction("constBr", mainType, [], constBr));
+		module.addFunction(new WasmFunction("boolSet", mainType, [{type: I32}], boolSet));
 		module.exports.push({name: "peep", functionIndex: 10});
 		module.exports.push({name: "cf", functionIndex: 11});
 		module.exports.push({name: "grouped", functionIndex: 12});
 		module.exports.push({name: "gcCast", functionIndex: 13});
+		module.exports.push({name: "extPeep", functionIndex: 14});
+		module.exports.push({name: "constBr", functionIndex: 15});
+		module.exports.push({name: "boolSet", functionIndex: 16});
 		var root = Sys.getEnv("TMPDIR");
 		if (root == null || root == "")
 			throw "TMPDIR is required";
@@ -248,7 +303,7 @@ class WasmLocalCompactionMain {
 		try {
 			sys.io.File.saveBytes(path, WasmEncoder.encode(module));
 			var js =
-				'let e=new WebAssembly.Instance(new WebAssembly.Module(require("fs").readFileSync(process.argv[1]))).exports;for(let x of [-7,0,4])if(e.main(x)!==(x+5)*2)throw Error("local value changed");if(e.exception()!==26||e.pair(20,3)!==21||e.reference()!==1)throw Error("local changed across exception, parameters or reference");for(let x of [-2,0,5])if(e.across(x)!==x*3)throw Error("value kept on the stack changed: "+e.across(x));for(let x of [-3,0,9])if(e.sink(x)!==2*x+65)throw Error("sunk value changed: "+e.sink(x));for(let x of [1,3,5])if(e.shared(x)!==2*(x+1)*(x+1)||e.loop(x)!==2*(x+7)*x+3*x*(x+1)||e.handler(x)!==5*x+20)throw Error("coalesced locals changed a value: "+[e.shared(x),e.loop(x),e.handler(x)]);for(let x of [-4,0,7])if(e.peep(x)!==(x===0?100:x+10)||e.cf(x)!==(x<0?x-10:x+5)||e.grouped(x)!==7*x+12||e.gcCast(x)!==x)throw Error("optimized Wasm changed behavior for "+x+": "+[e.peep(x),e.cf(x),e.grouped(x),e.gcCast(x)]);let trapped=false;try{e.trap()}catch(e){if(e instanceof WebAssembly.RuntimeError)trapped=true;else throw e}if(!trapped)throw Error("trap removed")';
+				'let e=new WebAssembly.Instance(new WebAssembly.Module(require("fs").readFileSync(process.argv[1]))).exports;for(let x of [-7,0,4])if(e.main(x)!==(x+5)*2)throw Error("local value changed");if(e.exception()!==26||e.pair(20,3)!==21||e.reference()!==1)throw Error("local changed across exception, parameters or reference");for(let x of [-2,0,5])if(e.across(x)!==x*3)throw Error("value kept on the stack changed: "+e.across(x));for(let x of [-3,0,9])if(e.sink(x)!==2*x+65)throw Error("sunk value changed: "+e.sink(x));for(let x of [1,3,5])if(e.shared(x)!==2*(x+1)*(x+1)||e.loop(x)!==2*(x+7)*x+3*x*(x+1)||e.handler(x)!==5*x+20)throw Error("coalesced locals changed a value: "+[e.shared(x),e.loop(x),e.handler(x)]);for(let x of [-4,0,7,12])if(e.peep(x)!==(x===0?100:x+10)||e.cf(x)!==(x<0?x-10:x+5)||e.grouped(x)!==7*x+12||e.gcCast(x)!==x||e.extPeep(x)!==(x<10?0:1)||e.constBr(x)!==x+10||e.boolSet(x)!==(x<0?0:1))throw Error("optimized Wasm changed behavior for "+x+": "+[e.peep(x),e.cf(x),e.grouped(x),e.gcCast(x),e.extPeep(x),e.constBr(x),e.boolSet(x)]);let trapped=false;try{e.trap()}catch(e){if(e instanceof WebAssembly.RuntimeError)trapped=true;else throw e}if(!trapped)throw Error("trap removed")';
 			if (Sys.command("node", ["-e", js, path]) != 0)
 				throw "Compacted Wasm changed behavior";
 		} catch (error:Dynamic) {

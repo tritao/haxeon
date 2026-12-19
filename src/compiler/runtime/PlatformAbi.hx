@@ -107,11 +107,11 @@ class PlatformAbi {
 		"getFloat" => platformMethod([TInt], TFloat, StdlibNames.BYTES_GET_FLOAT),
 		"getDouble" => platformMethod([TInt], TFloat, StdlibNames.BYTES_GET_DOUBLE),
 		"set" => platformMethod([TInt, TInt], TVoid, "__bytes_try_set"),
-		"setInt32" => platformMethod([TInt, TInt], TVoid, "__bytes_try_set_i32"),
-		"setFloat" => platformMethod([TInt, TFloat], TVoid, "__bytes_try_set_float"),
-		"setDouble" => platformMethod([TInt, TFloat], TVoid, "__bytes_try_set_double"),
+		"setInt32" => platformMethod([TInt, TInt], TVoid, StdlibNames.BYTES_SET_INT32),
+		"setFloat" => platformMethod([TInt, TFloat], TVoid, StdlibNames.BYTES_SET_FLOAT),
+		"setDouble" => platformMethod([TInt, TFloat], TVoid, StdlibNames.BYTES_SET_DOUBLE),
 		"blit" => platformMethod([TInt, TBytes, TInt, TInt], TVoid, "__bytes_try_blit"),
-		"compare" => platformMethod([TBytes], TInt, "__bytes_compare"),
+		"compare" => platformMethod([TBytes], TInt, StdlibNames.BYTES_COMPARE),
 		"toString" => platformMethod([], TString, "__bytes_to_string"),
 		// Haxe source in the stdlib (std/bytes/BytesBounds.hx), the same on every target.
 		"sub" => platformMethod([TInt, TInt], TBytes, StdlibNames.BYTES_SUB),
@@ -132,8 +132,7 @@ class PlatformAbi {
 	 */
 	public static function signalsOutsideBounds(nativeName:String):Bool
 		return switch nativeName {
-			case "__bytes_try_set", "__bytes_try_set_i32", "__bytes_try_set_float", "__bytes_try_set_double",
-				"__bytes_try_blit": true;
+			case "__bytes_try_set", "__bytes_try_blit": true;
 			default: false;
 		};
 

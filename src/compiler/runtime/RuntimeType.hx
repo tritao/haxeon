@@ -45,9 +45,13 @@ class RuntimeType {
 				if (intrinsics || (module != StdlibNames.DYNAMIC_OPS && module != StdlibNames.DYNAMIC_ACCESS
 				&& module != StdlibNames.VALUE_TEXT)) module
 		];
-		// Only targets without native dynamic objects allocate the stdlib's class for a Dynamic object literal.
-		if (wasm)
+		// Only targets without native dynamic objects allocate the stdlib's class for a Dynamic object literal,
+		// and Wasm targets share String and Array algorithms in Haxeon (`runtime.WasmStrings`, `runtime.WasmArrays`).
+		if (wasm) {
 			modules.push(StdlibNames.DYNAMIC_OBJECT);
+			modules.push(StdlibNames.WASM_STRINGS);
+			modules.push(StdlibNames.WASM_ARRAYS);
+		}
 		return modules;
 	}
 

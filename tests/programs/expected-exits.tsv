@@ -929,7 +929,11 @@ std-fs-tree-atomic	42
 std-worker-pool	42
 std-columns	42
 std-aead	42
+std-async-combinators	42
+std-async-scope	42
+std-async-timers	42
 std-crypto	42
 std-deflate	42
 std-kdf	42
 std-parallel-primitives	42
+std-seq	42

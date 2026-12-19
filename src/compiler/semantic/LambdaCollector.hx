@@ -155,7 +155,8 @@ class LambdaCollector {
 					for (i in 0...aCount)
 						collectColumnarExpr(body, body.poolAt(aStart + i), functionName, module, generatedByModule);
 				}
-			case KMember | KNot | KPropagate | KNegate | KThrowExpression | KSpread | KCast | KCheckType | KIsType
+			case KMember | KNot | KPropagate | KAwait | KNegate | KThrowExpression | KSpread | KCast | KCheckType
+				| KIsType
 				| KTextOf | KGenericCall | KPostfixIncrement:
 				collectColumnarExpr(body, body.exprArg0At(id), functionName, module, generatedByModule);
 			case KCapture | KNamedArgument | KNewArray:
@@ -335,7 +336,7 @@ class LambdaCollector {
 				NotEqual(left, right, _):
 				collectLambdaExpression(left, functionName, module, generatedByModule);
 				collectLambdaExpression(right, functionName, module, generatedByModule);
-			case Not(value, _), Propagate(value, _):
+			case Not(value, _), Propagate(value, _), Await(value, _):
 				collectLambdaExpression(value, functionName, module, generatedByModule);
 			case Negate(value, _):
 				collectLambdaExpression(value, functionName, module, generatedByModule);

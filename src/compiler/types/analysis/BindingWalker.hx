@@ -645,7 +645,8 @@ class BindingWalker implements AstChildVisitor {
 				columnarExpression(body, body.exprArg1At(id));
 				columnarExpression(body, body.poolAt(meta + 3));
 				leaveScope(scope);
-			case KMember | KNegate | KNot | KPropagate | KThrowExpression | KCast | KCheckType | KIsType | KTextOf
+			case KMember | KNegate | KNot | KPropagate | KAwait | KThrowExpression | KCast | KCheckType | KIsType
+				| KTextOf
 				| KGenericCall | KSpread:
 				columnarExpression(body, body.exprArg0At(id));
 			case KNewArray | KCapture | KNamedArgument:

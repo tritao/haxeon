@@ -1039,6 +1039,9 @@ class ExpressionTyper {
 		switch body.decodeExpression(id) {
 			case Propagate(value, span):
 				return typedValueId(propagateId(value, span, scope, expectedType));
+			case Await(_, span):
+				throw new CompileError(new Diagnostic(DiagnosticCode.RUNTIME_SUPPORT,
+					"await is not yet lowered (async/await Stage 2)", span));
 			case Capture(_, _, span):
 				throw new CompileError(new Diagnostic(DiagnosticCode.PATTERN_OR_DEFER,
 					"A capture `name = pattern` binds only where the pattern itself is matched", span));
@@ -3877,7 +3880,12 @@ class ExpressionTyper {
 			b.pushExpr(leftId);
 			b.pushExpr(rightId);
 			var argsStart = b.commitExprs(mark);
-			var order = b.emitCallIds("__string_compare_full", argsStart, 2, TInt, span);
+			var compareTarget = "__string_compare_full";
+			if (session.signatureOf(StdlibNames.WASM_STRINGS_COMPARE) != null) {
+				session.runtimeDependencyTracker.record(session.currentContext.name, StdlibNames.WASM_STRINGS);
+				compareTarget = StdlibNames.WASM_STRINGS_COMPARE;
+			}
+			var order = b.emitCallIds(compareTarget, argsStart, 2, TInt, span);
 			var zero = b.emitIntLiteral(0, TInt, span);
 			var first = reversed ? zero : order, second = reversed ? order : zero;
 			return b.emitBinary(operation == 0 ? KLess : KLessEqual, first, second, TBool, span);

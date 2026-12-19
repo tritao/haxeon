@@ -699,7 +699,8 @@ class IrRuntimeSurface {
 				library: "haxeon_runtime",
 				symbol: "__array_check_cast",
 				arguments: [Array(Dyn), TypeRef],
-				result: Array(Dyn)
+				result: Array(Dyn),
+				generatedFunctionDependencies: [StdlibNames.WASM_STRINGS_INT_TO_STRING]
 			});
 		var arrayKinds = IrArrayNatives.KINDS.copy();
 		// Array<Dynamic> views may alias any storage; emitted for targets with exact array storage.
@@ -724,7 +725,8 @@ class IrRuntimeSurface {
 				library: "haxeon_runtime",
 				symbol: "__array_set_any",
 				arguments: [Array(Dyn), I32, Dyn],
-				result: Void
+				result: Void,
+				generatedFunctionDependencies: [StdlibNames.WASM_STRINGS_INT_TO_STRING]
 			});
 		}
 		for (entry in arrayKinds) {
@@ -745,12 +747,14 @@ class IrRuntimeSurface {
 					arguments: [arrayType, Bytes],
 					result: Bytes
 				});
+			var anyIndexDep = entry.name == "any" ? [StdlibNames.WASM_STRINGS_INT_TO_STRING] : null;
 			program.natives.push({
 				name: '__array_concat_${entry.name}',
 				library: "haxeon_runtime",
 				symbol: '__array_concat_${entry.name}',
 				arguments: [arrayType, arrayType],
-				result: arrayType
+				result: arrayType,
+				generatedFunctionDependencies: anyIndexDep
 			});
 			program.natives.push({
 				name: '__array_slice_${entry.name}',
@@ -779,21 +783,24 @@ class IrRuntimeSurface {
 				library: "haxeon_runtime",
 				symbol: '__array_push_${entry.name}',
 				arguments: [arrayType, value],
-				result: I32
+				result: I32,
+				generatedFunctionDependencies: anyIndexDep
 			});
 			program.natives.push({
 				name: '__array_unshift_${entry.name}',
 				library: "haxeon_runtime",
 				symbol: '__array_unshift_${entry.name}',
 				arguments: [arrayType, value],
-				result: I32
+				result: I32,
+				generatedFunctionDependencies: anyIndexDep
 			});
 			program.natives.push({
 				name: '__array_insert_${entry.name}',
 				library: "haxeon_runtime",
 				symbol: '__array_insert_${entry.name}',
 				arguments: [arrayType, I32, value],
-				result: Void
+				result: Void,
+				generatedFunctionDependencies: anyIndexDep
 			});
 			program.natives.push({
 				name: '__array_pop_${entry.name}',

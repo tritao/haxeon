@@ -4,7 +4,10 @@ import compiler.formatter.FormatScanner;
 import compiler.formatter.FormatToken.FormatTokenKind;
 import compiler.formatter.Formatter;
 import compiler.formatter.ProjectFormat;
+import compiler.syntax.Ast.AstExpression;
+import compiler.syntax.Ast.AstStatement;
 import compiler.syntax.Lexer;
+import compiler.syntax.Parser;
 import compiler.syntax.Token.TokenKind;
 
 class FormatterMain {
@@ -510,6 +513,112 @@ class FormatterMain {
 		if (Formatter.format(constructorSource, FormatConfigTools.make(4, false)) != constructorSource)
 			throw "formatter read a constructor body that starts with an assignment as an object initializer";
 
+		assertAsyncAwaitSyntaxAndFormatting();
+
 		Sys.println("PASS: lossless width-aware formatter");
+	}
+
+	static function assertAsyncAwaitSyntaxAndFormatting():Void {
+		var asyncSource = [
+			"package std.async;",
+			"",
+			"import std.async.Future;",
+			"",
+			"class Service {",
+			"\tpublic async function fetch(id:Int):Future<Int> {",
+			"\t\tvar x = await load(id);",
+			"\t\tvar y = await (x + 1);",
+			"\t\tvar z = await a + await b;",
+			"\t\tvar r = try await fetchResult();",
+			"\t\tvar fn1 = async (v) -> await g(v);",
+			"\t\tvar fn2 = async v -> await g(v);",
+			"\t\tvar fn3 = async function(v:Int) return await g(v);",
+			"\t\tasync function local(v:Int):Future<Int> return await g(v);",
+			"\t\treturn x + y + z;",
+			"\t}",
+			"",
+			"\tstatic function await(a:Int, b:Int):Int {",
+			"\t\tvar async = 1;",
+			"\t\treturn async + a + b;",
+			"\t}",
+			"",
+			"\tpublic function callLegacy():Int {",
+			"\t\treturn await(1, 2);",
+			"\t}",
+			"}",
+			"",
+			"async function topLevel():Future<Int> {",
+			"\treturn await getIt();",
+			"}",
+			""
+		].join("\n");
+
+		// 1. Parse and verify AST nodes.
+		var file = new SourceFile("AsyncStage1.hx", asyncSource);
+		var tokens = new Lexer(file).tokenizeTable();
+		var program = new Parser(tokens).parseProgram();
+		if (program.packageName != "std.async")
+			throw "expected package std.async, got " + program.packageName;
+		if (program.functions.length != 1 || program.functions[0].isAsync != true)
+			throw "expected top-level async function to set isAsync";
+		var service = program.classes[0];
+		if (service.methods[0].name != "fetch" || service.methods[0].isAsync != true)
+			throw "expected Service.fetch to set isAsync";
+		if (service.methods[1].name != "await" || service.methods[1].isAsync == true)
+			throw "expected Service.await to parse as ordinary non-async method";
+		var fetchStmts = service.methods[0].body.decode();
+		switch fetchStmts[0] {
+			case VarDeclaration("x", _, Await(Call("load", _, _), _), _, _):
+			default: throw "expected `var x = await load(id)` to parse as Await(Call(...))";
+		}
+		switch fetchStmts[1] {
+			case VarDeclaration("y", _, Await(Add(_, _, _), _), _, _):
+			default: throw "expected `var y = await (x + 1)` to parse as Await(Add(...))";
+		}
+		switch fetchStmts[2] {
+			case VarDeclaration("z", _, Add(Await(Variable("a", _), _), Await(Variable("b", _), _), _), _, _):
+			default: throw "expected `await a + await b` to parse as Add(Await(a), Await(b))";
+		}
+		switch fetchStmts[3] {
+			case VarDeclaration("r", _, Propagate(Await(Call("fetchResult", _, _), _), _), _, _):
+			default: throw "expected `try await fetchResult()` to parse as Propagate(Await(...))";
+		}
+		switch fetchStmts[4] {
+			case VarDeclaration("fn1", _, Lambda(_, [Return(Await(Call("g", _, _), _), _)], _, _, _, _, _, true), _, _):
+			default: throw "expected `async (v) -> await g(v)` to parse as async Lambda";
+		}
+		switch fetchStmts[5] {
+			case VarDeclaration("fn2", _, Lambda(_, [Return(Await(Call("g", _, _), _), _)], _, _, _, _, _, true), _, _):
+			default: throw "expected `async v -> await g(v)` to parse as async Lambda";
+		}
+		switch fetchStmts[6] {
+			case VarDeclaration("fn3", _, Lambda(_, [Return(Await(Call("g", _, _), _), _)], _, _, _, _, _, true), _, _):
+			default: throw "expected `async function(v:Int) return await g(v)` to parse as async Lambda";
+		}
+		switch fetchStmts[7] {
+			case VarDeclaration("local", _, Lambda(_, [Return(Await(Call("g", _, _), _), _)], _, _, _, true, _, true),
+				_,
+				_):
+			default: throw "expected local `async function local` to parse as named async Lambda";
+		}
+		var legacyStmts = service.methods[2].body.decode();
+		switch legacyStmts[0] {
+			case Return(Call("await", [IntegerLiteral(1, _), IntegerLiteral(2, _)], _), _):
+			default: throw "expected `await(1, 2)` to parse as Call(\"await\", [1, 2])";
+		}
+
+		// 2. Format and verify exact formatting & idempotence.
+		var config = FormatConfigTools.make(4, false);
+		var formatted = Formatter.format(asyncSource, config);
+		if (formatted != asyncSource)
+			throw "async/await formatting mismatch:\n" + formatted;
+		if (Formatter.format(formatted, config) != formatted)
+			throw "async/await formatting is not idempotent";
+
+		// Unspaced `async(v) ->` normalizes to `async (v) ->`.
+		var unspaced = "function f() {\n\tvar cb = async(v) -> await g(v);\n}\n";
+		var expectedSpaced = "function f() {\n\tvar cb = async (v) -> await g(v);\n}\n";
+		if (Formatter.format(unspaced, config) != expectedSpaced)
+			throw "expected `async(v) ->` to format with space after async";
 	}
 }

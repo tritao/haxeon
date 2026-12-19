@@ -19,6 +19,7 @@
  * FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS
  * IN THE SOFTWARE.
  */
+#if !wasm
 @:pure
 @:hlNative("haxeon_runtime", "__string_starts_with")
 internal extern function stringToolsStartsWith(s:String, start:String):Bool;
@@ -27,7 +28,6 @@ internal extern function stringToolsStartsWith(s:String, start:String):Bool;
 @:hlNative("haxeon_runtime", "__string_ends_with")
 internal extern function stringToolsEndsWith(s:String, end:String):Bool;
 
-#if !wasm
 @:hlNative("haxeon_runtime", "__string_replace")
 internal extern function stringToolsReplace(s:String, sub:String, by:String):String;
 
@@ -40,7 +40,38 @@ internal extern function stringToolsTrim(s:String):String;
 @:hlNative("haxeon_runtime", "__string_is_space")
 internal extern function stringToolsIsSpace(s:String, pos:Int):Bool;
 #else
+@:hlNative("haxeon_runtime", "__string_utf8_length")
+internal extern function stringToolsUtf8Length(text:String):Int;
+
+@:hlNative("haxeon_runtime", "__string_byte_at")
+internal extern function stringToolsByteAt(text:String, offset:Int):Int;
+
 // Wasm implements these in Haxe with the HashLink runtime's semantics.
+internal function stringToolsStartsWith(s:String, start:String):Bool {
+	var sNull:Null<String> = s, startNull:Null<String> = start;
+	var sLen = sNull == null ? 0 : stringToolsUtf8Length(sNull);
+	var startLen = startNull == null ? 0 : stringToolsUtf8Length(startNull);
+	if (startLen > sLen)
+		return false;
+	for (index in 0...startLen)
+		if (stringToolsByteAt(s, index) != stringToolsByteAt(start, index))
+			return false;
+	return true;
+}
+
+internal function stringToolsEndsWith(s:String, end:String):Bool {
+	var sNull:Null<String> = s, endNull:Null<String> = end;
+	var sLen = sNull == null ? 0 : stringToolsUtf8Length(sNull);
+	var endLen = endNull == null ? 0 : stringToolsUtf8Length(endNull);
+	if (endLen > sLen)
+		return false;
+	var offset = sLen - endLen;
+	for (index in 0...endLen)
+		if (stringToolsByteAt(s, offset + index) != stringToolsByteAt(end, index))
+			return false;
+	return true;
+}
+
 internal function stringToolsReplace(s:String, sub:String, by:String):String
 	return sub.length == 0 ? s.split("").join(by) : s.split(sub).join(by);
 

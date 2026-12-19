@@ -226,7 +226,7 @@ class WasmLinearModuleBuilder {
 					default:
 				}
 		for (value in ["null", "true", "false", "Object"]
-			.concat(usesDynamicString ? WasmLinearRuntime.dynamicStringConstants(program, enumStringDescriptors,
+			.concat(usesDynamicString ? WasmLinearStrings.dynamicStringConstants(program, enumStringDescriptors,
 			liveNamedObjects) : [])
 			.concat(WasmLinearDynamicArrays.runtimeStrings(program, liveNamedObjects, usedNatives, reachable)))
 			if (!strings.exists(value)) {
@@ -239,7 +239,7 @@ class WasmLinearModuleBuilder {
 		var pool = new WasmStringPool();
 		var enumStrings = WasmLinearEnumStringTable.place(module, enumStringDescriptors, layout, pool, nextData);
 		nextData = enumStrings.end;
-		var classNames = usesClassNames ? WasmLinearRuntime.placeClassNameTable(module, program, pool,
+		var classNames = usesClassNames ? WasmLinearStrings.placeClassNameTable(module, program, pool,
 			nextData, liveNamedObjects) : {
 				address: 0,
 				count: 0,

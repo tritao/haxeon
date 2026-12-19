@@ -95,6 +95,10 @@ class StdlibNames {
 	public static inline final BYTES_GET_INT32 = "std.bytes.BytesBounds.getInt32";
 	public static inline final BYTES_GET_FLOAT = "std.bytes.BytesBounds.getFloat";
 	public static inline final BYTES_GET_DOUBLE = "std.bytes.BytesBounds.getDouble";
+	public static inline final BYTES_SET_INT32 = "std.bytes.BytesBounds.setInt32";
+	public static inline final BYTES_SET_FLOAT = "std.bytes.BytesBounds.setFloat";
+	public static inline final BYTES_SET_DOUBLE = "std.bytes.BytesBounds.setDouble";
+	public static inline final BYTES_COMPARE = "std.bytes.BytesBounds.compare";
 	public static inline final BYTES_GET_STRING = "std.bytes.BytesBounds.getString";
 
 	/** The function that throws for a position or range outside the bytes. */
@@ -242,6 +246,29 @@ class StdlibNames {
 	public static inline final DYNAMIC_OBJECT = "runtime.DynamicObject";
 	public static inline final DYNAMIC_OBJECT_CREATE = "runtime.DynamicObject.create";
 	public static inline final DYNAMIC_OBJECT_INITIALIZE = "runtime.DynamicObject.initialize";
+
+	/** Shared Wasm String algorithms implemented on top of the minimal string representation primitives. */
+	public static inline final WASM_STRINGS = "runtime.WasmStrings";
+	public static inline final WASM_STRINGS_COMPARE = "runtime.WasmStrings.compare";
+	public static inline final WASM_STRINGS_SPLIT = "runtime.WasmStrings.split";
+	public static inline final WASM_STRINGS_CHAR_AT = "runtime.WasmStrings.charAt";
+	public static inline final WASM_STRINGS_SUBSTRING = "runtime.WasmStrings.substring";
+	public static inline final WASM_STRINGS_SUBSTRING_TO_END = "runtime.WasmStrings.substringToEnd";
+	public static inline final WASM_STRINGS_INDEX_OF = "runtime.WasmStrings.indexOf";
+	public static inline final WASM_STRINGS_LAST_INDEX_OF = "runtime.WasmStrings.lastIndexOf";
+	public static inline final WASM_STRINGS_INT_TO_STRING = "runtime.WasmStrings.intToString";
+	public static inline final WASM_STRINGS_INT64_TO_STRING = "runtime.WasmStrings.int64ToString";
+	public static inline final WASM_STRINGS_UINT64_TO_STRING = "runtime.WasmStrings.uint64ToString";
+
+	/** Shared Wasm Array algorithms implemented on top of the minimal array representation primitives. */
+	public static inline final WASM_ARRAYS = "runtime.WasmArrays";
+	public static inline final WASM_ARRAYS_JOIN_STRINGS = "runtime.WasmArrays.joinStrings";
+	public static inline final WASM_ARRAYS_INDEX_OF = "runtime.WasmArrays.indexOf";
+	public static inline final WASM_ARRAYS_REMOVE = "runtime.WasmArrays.remove";
+	public static inline final WASM_ARRAYS_REVERSE = "runtime.WasmArrays.reverse";
+	public static inline final WASM_ARRAYS_UNSHIFT = "runtime.WasmArrays.unshift";
+	public static inline final WASM_ARRAYS_INSERT = "runtime.WasmArrays.insert";
+	public static inline final WASM_ARRAYS_SHIFT = "runtime.WasmArrays.shift";
 
 	public static inline final NATIVE_SPAN = "runtime.memory.NativeSpan";
 	public static inline final RAW_PTR = "runtime.memory.RawPtr";
@@ -460,6 +487,10 @@ class StdlibNames {
 		BYTES_GET_INT32,
 		BYTES_GET_FLOAT,
 		BYTES_GET_DOUBLE,
+		BYTES_SET_INT32,
+		BYTES_SET_FLOAT,
+		BYTES_SET_DOUBLE,
+		BYTES_COMPARE,
 		BYTES_GET_STRING,
 		BYTES_OUTSIDE_BOUNDS,
 		BYTES_FILL,
@@ -514,6 +545,25 @@ class StdlibNames {
 		DYNAMIC_OBJECT,
 		DYNAMIC_OBJECT_CREATE,
 		DYNAMIC_OBJECT_INITIALIZE,
+		WASM_STRINGS,
+		WASM_STRINGS_COMPARE,
+		WASM_STRINGS_SPLIT,
+		WASM_STRINGS_CHAR_AT,
+		WASM_STRINGS_SUBSTRING,
+		WASM_STRINGS_SUBSTRING_TO_END,
+		WASM_STRINGS_INDEX_OF,
+		WASM_STRINGS_LAST_INDEX_OF,
+		WASM_STRINGS_INT_TO_STRING,
+		WASM_STRINGS_INT64_TO_STRING,
+		WASM_STRINGS_UINT64_TO_STRING,
+		WASM_ARRAYS,
+		WASM_ARRAYS_JOIN_STRINGS,
+		WASM_ARRAYS_INDEX_OF,
+		WASM_ARRAYS_REMOVE,
+		WASM_ARRAYS_REVERSE,
+		WASM_ARRAYS_UNSHIFT,
+		WASM_ARRAYS_INSERT,
+		WASM_ARRAYS_SHIFT,
 		NATIVE_SPAN,
 		RAW_PTR,
 		SPAN,

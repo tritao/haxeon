@@ -447,6 +447,10 @@ class CanonicalDigest {
 				digest.int(35);
 				astExpression(v0);
 				span(v1);
+			case Await(v0, v1):
+				digest.int(72);
+				astExpression(v0);
+				span(v1);
 			case And(v0, v1, v2):
 				digest.int(36);
 				astExpression(v0);
@@ -627,7 +631,7 @@ class CanonicalDigest {
 				digest.int(69);
 				astStatement(v0);
 				span(v1);
-			case Lambda(v0, v1, v2, v3, v4, v5, vg):
+			case Lambda(v0, v1, v2, v3, v4, v5, vg, v6):
 				digest.int(70);
 				array(v0, astArgument);
 				array(v1, astStatement);
@@ -640,6 +644,7 @@ class CanonicalDigest {
 					strings(vg.parameters);
 					array(vg.constraints, astTypeConstraint);
 				}
+				optionalBool(v6);
 		}
 
 	function astStatement(node:AstStatement):Void
@@ -997,6 +1002,7 @@ class CanonicalDigest {
 		visibility(node.visibility);
 		optionalBool(node.isExtern);
 		optionalBool(node.isInline);
+		optionalBool(node.isAsync);
 		optionalArray(node.metadata, astMetadata);
 		optionalStrings(node.typeParameters);
 		optionalArray(node.typeConstraints, astTypeConstraint);
@@ -1393,6 +1399,10 @@ class CanonicalDigest {
 				digest.int(35);
 				columnarExpression(body, body.exprArg0At(id));
 				span(sp);
+			case KAwait:
+				digest.int(72);
+				columnarExpression(body, body.exprArg0At(id));
+				span(sp);
 			case KAnd:
 				digest.int(36);
 				columnarExpression(body, body.exprArg0At(id));
@@ -1675,6 +1685,7 @@ class CanonicalDigest {
 						strings(vg.parameters);
 						array(vg.constraints, astTypeConstraint);
 					}
+					optionalBool(AstBody.decodeOptBool(lam.isAsync));
 				}
 		}
 	}

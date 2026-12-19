@@ -168,7 +168,7 @@ class DependencyScanner {
 				| KOr | KExtractor | KRange | KIndex:
 				scanColumnarExpr(body, body.exprArg0At(id), dependencies, typeParameters);
 				scanColumnarExpr(body, body.exprArg1At(id), dependencies, typeParameters);
-			case KNot | KPropagate | KNegate | KThrowExpression | KSpread | KTextOf | KPostfixIncrement:
+			case KNot | KPropagate | KAwait | KNegate | KThrowExpression | KSpread | KTextOf | KPostfixIncrement:
 				scanColumnarExpr(body, body.exprArg0At(id), dependencies, typeParameters);
 			case KCapture | KNamedArgument:
 				scanColumnarExpr(body, body.exprArg1At(id), dependencies, typeParameters);
@@ -498,7 +498,7 @@ class DependencyScanner {
 				NotEqual(a, b, _):
 				scanExpression(a, dependencies, typeParameters);
 				scanExpression(b, dependencies, typeParameters);
-			case Not(value, _), Propagate(value, _):
+			case Not(value, _), Propagate(value, _), Await(value, _):
 				scanExpression(value, dependencies, typeParameters);
 			case Negate(value, _):
 				scanExpression(value, dependencies, typeParameters);

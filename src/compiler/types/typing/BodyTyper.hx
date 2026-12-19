@@ -2943,10 +2943,16 @@ class BodyTyper implements BodyTyping {
 			&& expectedFunction.arguments.length == 2
 			&& sameType(expectedFunction.arguments[0], TString)
 			&& sameType(expectedFunction.arguments[1], TString)
-			&& sameType(expectedFunction.result, TInt))
-			return b.emitFunctionRef("__string_compare_full",
+			&& sameType(expectedFunction.result, TInt)) {
+			var compareTarget = "__string_compare_full";
+			if (session.signatureOf(StdlibNames.WASM_STRINGS_COMPARE) != null) {
+				session.runtimeDependencyTracker.record(session.currentContext.name, StdlibNames.WASM_STRINGS);
+				compareTarget = StdlibNames.WASM_STRINGS_COMPARE;
+			}
+			return b.emitFunctionRef(compareTarget,
 				CompilerTypes.fn([TString, TString], TInt, CompilerTypes.EMPTY_FLAGS), prefixSpan);
-		else if ((fn = session.signatureOf(functionName)) != null) {
+		}
+			else if ((fn = session.signatureOf(functionName)) != null) {
 			var sig:AstFunction = cast fn;
 			var methodInfo = session.methodInfoOf(functionName);
 			if (sig.isExtern == true && BuiltinMethodCalls.expandsEachCall(functionName))
@@ -4139,7 +4145,7 @@ class BodyTyper implements BodyTyping {
 					case "charAt" if (argCount == 1):
 						var idxId = coerceArgumentId(typeFastArgId(body, argStartSrc, 0, scope, TInt), TInt,
 							"charAt", 1);
-						return b.emitExprDirect(KStringCharAt, TString, span, objId, idxId, 0);
+						return callResolver.builtinMethods.emitStringCharAtId(objId, idxId, span);
 					case "charCodeAt" if (argCount == 1):
 						var idxId = coerceArgumentId(typeFastArgId(body, argStartSrc, 0, scope, TInt), TInt,
 							"charCodeAt", 1);
@@ -4147,7 +4153,8 @@ class BodyTyper implements BodyTyping {
 					case "indexOf" if (argCount == 1):
 						var needleId = coerceArgumentId(typeFastArgId(body, argStartSrc, 0, scope, TString),
 							TString, "indexOf", 1);
-						return b.emitExprDirect(KStringIndexOf, TInt, span, objId, needleId, 0);
+						return callResolver.builtinMethods.emitStringIndexOfId(objId, needleId,
+							compiler.types.TypedBody.TypedExprId.NONE, span);
 					case "substring" if (argCount == 1 || argCount == 2):
 						var startId = coerceArgumentId(typeFastArgId(body, argStartSrc, 0, scope, TInt),
 							TInt, "substring", 1);
@@ -4156,7 +4163,7 @@ class BodyTyper implements BodyTyping {
 						// An end that is not an Int, as one null at run time, converts as the declaration's optional one does.
 						if (argCount == 2 && !b.exprTypeAt(endId).match(TInt))
 							return callResolver.builtinMethods.stringSubstringId(objId, startId, endId, span, scope);
-						return b.emitExprDirect(KStringSubstring, TString, span, objId, startId, endId);
+						return callResolver.builtinMethods.emitStringSubstringId(objId, startId, endId, span);
 					default:
 				}
 			default:

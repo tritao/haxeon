@@ -28,9 +28,15 @@ class Int64 {
 		}
 	}
 
+	#if wasm
+	/** `value` in decimal. */
+	public static inline function toStr(value:haxe.Int64):String
+		return runtime.WasmStrings.int64ToString(value);
+	#else
 	/** `value` in decimal. */
 	@:hlNative("haxeon_runtime", "__int64_to_string")
 	public static extern function toStr(value:haxe.Int64):String;
+	#end
 
 	/** Converts to a Float; every integer with |value| < 2^53 is exact. */
 	public static inline function toFloat(value:haxe.Int64):Float

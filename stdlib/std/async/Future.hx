@@ -16,6 +16,116 @@ class Future<T> {
 	@:allow(std.async.Promise)
 	private function new() {}
 
+	/**
+	 * Settles with every future's value in input order once all succeed, or immediately with the first
+	 * non-success outcome (`Cancelled` or `Stopped`). An empty array settles immediately with `[]`.
+	 */
+	public static function all<T>(futures:Array<Future<T>>):Future<Array<T>> {
+		final promise = new Promise<Array<T>>();
+		final count = futures.length;
+		if (count == 0) {
+			promise.complete([]);
+			return promise.future;
+		}
+		final results:Array<Null<T>> = [];
+		for (_ in 0...count)
+			results.push(null);
+		var remaining = count;
+		var settled = false;
+		promise.setControls(() -> {
+			for (future in futures)
+				future.cancel();
+		});
+		for (i in 0...count) {
+			if (settled || promise.future.isComplete())
+				break;
+			final index = i;
+			futures[index].onComplete(outcome -> {
+				if (settled || promise.future.isComplete())
+					return;
+				switch outcome {
+					case Success(value):
+						results[index] = value;
+						remaining--;
+						if (remaining == 0) {
+							settled = true;
+							final ordered:Array<T> = [];
+							for (item in results)
+								ordered.push(cast item);
+							promise.complete(ordered);
+						}
+					case Cancelled:
+						settled = true;
+						promise.resolve(Cancelled);
+					case Stopped:
+						settled = true;
+						promise.resolve(Stopped);
+				}
+			});
+		}
+		return promise.future;
+	}
+
+	/**
+	 * Settles with the first outcome (`Success`, `Cancelled`, or `Stopped`) among `futures`, ignoring later
+	 * settlements. An empty array remains pending.
+	 */
+	public static function race<T>(futures:Array<Future<T>>):Future<T> {
+		final promise = new Promise<T>();
+		promise.setControls(() -> {
+			for (future in futures)
+				future.cancel();
+		});
+		for (future in futures) {
+			if (promise.future.isComplete())
+				break;
+			future.onComplete(outcome -> promise.resolve(outcome));
+		}
+		return promise.future;
+	}
+
+	/**
+	 * Settles with the first `Success` among `futures`, ignoring earlier `Cancelled` or `Stopped` outcomes.
+	 * When `futures` is empty or every future settles without succeeding, settles as `Cancelled` (or `Stopped`
+	 * if every future settled as `Stopped`).
+	 */
+	public static function any<T>(futures:Array<Future<T>>):Future<T> {
+		final promise = new Promise<T>();
+		final count = futures.length;
+		if (count == 0) {
+			promise.cancel();
+			return promise.future;
+		}
+		var remaining = count;
+		var sawCancelled = false;
+		promise.setControls(() -> {
+			for (future in futures)
+				future.cancel();
+		});
+		for (future in futures) {
+			if (promise.future.isComplete())
+				break;
+			future.onComplete(outcome -> {
+				if (promise.future.isComplete())
+					return;
+				switch outcome {
+					case Success(value):
+						promise.complete(value);
+					case Cancelled:
+						sawCancelled = true;
+						remaining--;
+						if (remaining == 0)
+							promise.resolve(Cancelled);
+					case Stopped:
+						remaining--;
+						if (remaining == 0)
+							promise.resolve(sawCancelled ? Cancelled : Stopped);
+				}
+			});
+		}
+		return promise.future;
+	}
+
 	/** Calls `callback` with the outcome once the future settles, or now when it has. Returns the future, to chain. */
 	public function onComplete(@:escaping callback:Outcome<T>->Void):Future<T> {
 		if (callback == null) throw new Exception("Future callback cannot be null");

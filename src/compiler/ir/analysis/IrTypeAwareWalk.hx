@@ -2,6 +2,7 @@ package compiler.ir.analysis;
 
 import compiler.core.Maps;
 import compiler.core.Provides.ProviderOperation;
+import compiler.core.StdlibNames;
 import compiler.core.Symbol.SymbolId;
 import compiler.core.Symbol.SymbolMap;
 import compiler.core.Symbol.SymbolTable;
@@ -776,13 +777,18 @@ private class IrTypeAwareWalkState {
 						reachNamed(dependency, false);
 				if (native.symbol == "__std_string")
 					stringUsed = true;
-			}
+			} else if (isArrayIndexStringNative(target.name))
+				reachNamed(StdlibNames.WASM_STRINGS_INT_TO_STRING, false);
 			var operations = dynamicSites.get(id);
 			if (operations != null)
 				for (operation in operations)
 					dynamicOperations.set(operation, true);
 		}
 	}
+
+	static function isArrayIndexStringNative(name:String):Bool
+		return name == "__array_check_cast" || name == "__array_set_any" || name == "__array_push_any"
+			|| name == "__array_unshift_any" || name == "__array_insert_any" || name == "__array_concat_any";
 
 	/**
 	 * A call or method value of a typed dispatcher (`IrTypedDispatch.callName`), which IR generation names for a generic

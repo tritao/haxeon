@@ -22,8 +22,12 @@ class StringBuilder {
 	}
 
 	/** Appends the character whose code is `code`. */
+	@:noWarning("throw-non-exception")
 	public function appendChar(code:Int):Void {
-		if (code < 0) return;
+		if ((code >= 0xD800 && code <= 0xDFFF) || code >= 0x110000)
+			throw "Invalid unicode char " + code;
+		if (code < 0)
+			return;
 		if (code < 0x80) {
 			buffer.addByte(code);
 			count++;

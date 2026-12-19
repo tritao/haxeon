@@ -318,7 +318,7 @@ class WasmOptimizer {
 				| F64Sub | F64Mul | F64Div | F64Ceil | F64Floor | F64Sqrt | F64Abs | F64Min | F64Max | F32Eq | F32Lt
 				| F32Le | F64Eq | F64Lt | F64Le | F64ConvertI32S | F64ConvertI64S | F64ConvertI32U | F64ConvertI64U
 				| I64ExtendI32S | I64ExtendI32U | F64PromoteF32 | F32DemoteF64 | I32WrapI64 | I32ReinterpretF32
-				| F32ReinterpretI32 | I64ReinterpretF64 | F64ReinterpretI64 | RefIsNull | RefEq:
+				| F32ReinterpretI32 | I64ReinterpretF64 | F64ReinterpretI64 | RefIsNull | RefEq | RefTest(_):
 				true;
 			default: false;
 		};
@@ -432,6 +432,16 @@ class WasmOptimizer {
 						index += 3;
 						changed = true;
 						continue;
+					case [I32Eqz, I32Eqz, I32Eqz]:
+						next.push(I32Eqz);
+						index += 3;
+						changed = true;
+						continue;
+					case [producer, I32Eqz, I32Eqz] if (isBoolProducer(producer)):
+						next.push(producer);
+						index += 3;
+						changed = true;
+						continue;
 					default:
 				}
 				var folded:Null<WasmInstruction> = fold(current[index], current[index + 1], current[index + 2]);
@@ -467,6 +477,32 @@ class WasmOptimizer {
 		while (index < length) {
 			var instruction = body[index];
 			switch instruction {
+				case I32Const(value) if (index + 1 < length && body[index + 1].match(If(_))):
+					var ifPos = index + 1,
+						bounds = findControlBounds(body, ifPos);
+					if (bounds.endPos >= 0) {
+						var result = switch body[ifPos] {
+							case If(r): r;
+							default: null;
+						};
+						if (value != 0) {
+							var thenEnd = bounds.elsePos >= 0 ? bounds.elsePos : bounds.endPos;
+							next.push(Block(result));
+							for (pos in ifPos + 1...thenEnd)
+								next.push(body[pos]);
+							next.push(End);
+						} else if (bounds.elsePos >= 0) {
+							next.push(Block(result));
+							for (pos in bounds.elsePos + 1...bounds.endPos)
+								next.push(body[pos]);
+							next.push(End);
+						}
+						index = bounds.endPos + 1;
+						changed = true;
+						continue;
+					}
+					next.push(instruction);
+					index++;
 				case I32Eqz if (index + 1 < length && body[index + 1].match(If(_))):
 					var ifPos = index + 1,
 						bounds = findControlBounds(body, ifPos);
@@ -484,7 +520,7 @@ class WasmOptimizer {
 					}
 					next.push(instruction);
 					index++;
-				case Block(null):
+				case Block(result):
 					var endPos = findControlBounds(body, index).endPos;
 					if (endPos >= 0 && !hasBranchTo(body, index + 1, endPos, 0)) {
 						emitShifted(next, body, index + 1, endPos, -1);
@@ -492,10 +528,6 @@ class WasmOptimizer {
 						changed = true;
 						continue;
 					}
-					frames.push({kind: KBlock, result: null});
-					next.push(instruction);
-					index++;
-				case Block(result):
 					frames.push({kind: KBlock, result: result});
 					next.push(instruction);
 					index++;
@@ -515,6 +547,57 @@ class WasmOptimizer {
 					var bounds = findControlBounds(body, index),
 						elsePos = bounds.elsePos,
 						endPos = bounds.endPos;
+					// Empty `if; end` -> `drop` (condition).
+					if (elsePos < 0 && endPos == index + 1) {
+						next.push(Drop);
+						index = endPos + 1;
+						changed = true;
+						continue;
+					}
+					// `if; else; <body>; end` -> `i32.eqz; if; <body>; end`
+					if (elsePos == index + 1 && endPos > elsePos + 1) {
+						next.push(I32Eqz);
+						next.push(If(null));
+						for (pos in elsePos + 1...endPos)
+							next.push(body[pos]);
+						next.push(End);
+						index = endPos + 1;
+						changed = true;
+						continue;
+					}
+					// `if; i32.const 1/0; local.set $x; else; i32.const 0/1; local.set $x; end`
+					// and `if; i32.const 1/0; return; else; i32.const 0/1; return; end`
+					if (elsePos == index + 3 && endPos == elsePos + 3) {
+						switch [body[index + 1], body[index + 2], body[elsePos + 1], body[elsePos + 2]] {
+							case [I32Const(1), LocalSet(a), I32Const(0), LocalSet(b)] if (a == b):
+								next.push(I32Eqz);
+								next.push(I32Eqz);
+								next.push(LocalSet(a));
+								index = endPos + 1;
+								changed = true;
+								continue;
+							case [I32Const(0), LocalSet(a), I32Const(1), LocalSet(b)] if (a == b):
+								next.push(I32Eqz);
+								next.push(LocalSet(a));
+								index = endPos + 1;
+								changed = true;
+								continue;
+							case [I32Const(1), Return, I32Const(0), Return]:
+								next.push(I32Eqz);
+								next.push(I32Eqz);
+								next.push(Return);
+								index = endPos + 1;
+								changed = true;
+								continue;
+							case [I32Const(0), Return, I32Const(1), Return]:
+								next.push(I32Eqz);
+								next.push(Return);
+								index = endPos + 1;
+								changed = true;
+								continue;
+							default:
+						}
+					}
 					// `if; br d; end` -> `br_if (d - 1)` when `d` targets a 0-arity enclosing label.
 					if (elsePos < 0 && endPos == index + 2) {
 						switch body[index + 1] {
@@ -558,6 +641,27 @@ class WasmOptimizer {
 					frames.push({kind: KIf, result: null});
 					next.push(instruction);
 					index++;
+				case If(I32):
+					var bounds = findControlBounds(body, index);
+					if (bounds.elsePos == index + 2 && bounds.endPos == bounds.elsePos + 2) {
+						switch [body[index + 1], body[bounds.elsePos + 1]] {
+							case [I32Const(1), I32Const(0)]:
+								next.push(I32Eqz);
+								next.push(I32Eqz);
+								index = bounds.endPos + 1;
+								changed = true;
+								continue;
+							case [I32Const(0), I32Const(1)]:
+								next.push(I32Eqz);
+								index = bounds.endPos + 1;
+								changed = true;
+								continue;
+							default:
+						}
+					}
+					frames.push({kind: KIf, result: I32});
+					next.push(instruction);
+					index++;
 				case If(result):
 					frames.push({kind: KIf, result: result});
 					next.push(instruction);
@@ -586,6 +690,10 @@ class WasmOptimizer {
 					}
 					next.push(instruction);
 					index = afterDead;
+				case BrIf(depth) if (isFallthroughBr(body, index, depth, frames)):
+					next.push(Drop);
+					index++;
+					changed = true;
 				case BrTable(_, _) | Return | Throw(_) | Unreachable:
 					next.push(instruction);
 					var afterDead = skipDeadTail(body, index + 1);
@@ -744,17 +852,54 @@ class WasmOptimizer {
 		}
 	}
 
+	static function isBoolProducer(instruction:WasmInstruction):Bool
+		return switch instruction {
+			case I32Eqz | I32Eq | I32LtS | I32LeS | I32LtU | I32LeU | I64Eqz | I64Eq | I64LtS | I64LeS | I64LtU
+				| I64LeU | F32Eq | F32Lt | F32Le | F64Eq | F64Lt | F64Le | RefIsNull | RefEq | RefTest(_):
+				true;
+			default: false;
+		};
+
+	static inline function isI64Zero(value:haxe.Int64):Bool
+		return value.high == 0 && value.low == 0;
+
+	static inline function isI64One(value:haxe.Int64):Bool
+		return value.high == 0 && value.low == 1;
+
+	static inline function isI64AllOnes(value:haxe.Int64):Bool
+		return value.high == -1 && value.low == -1;
+
 	static function rewritePair(left:WasmInstruction, right:WasmInstruction):Null<PairRewrite> {
 		return switch [left, right] {
+			case [_, Drop] if (pureProducer(left)): RemovePair;
 			case [LocalGet(a), LocalSet(b)] if (a == b): RemovePair;
 			case [LocalGet(a), LocalTee(b)] if (a == b): ReplacePair(LocalGet(a));
 			case [LocalSet(a), LocalGet(b)] if (a == b): ReplacePair(LocalTee(a));
 			case [LocalTee(a), Drop]: ReplacePair(LocalSet(a));
+			case [LocalTee(a), LocalSet(b)] if (a == b): ReplacePair(LocalSet(a));
+			case [LocalTee(a), LocalTee(b)] if (a == b): ReplacePair(LocalTee(a));
+			case [I32Const(0), BrIf(_)]: RemovePair;
+			case [I32Const(value), BrIf(depth)] if (value != 0): ReplacePair(Br(depth));
 			case [I32Const(0), I32Eq]: ReplacePair(I32Eqz);
 			case [I32Const(value), I32Eqz]: ReplacePair(I32Const(value == 0 ? 1 : 0));
 			case [I32Const(0), I32Add | I32Sub | I32Or | I32Xor | I32Shl | I32ShrS | I32ShrU]: RemovePair;
-			case [I32Const(1), I32Mul]: RemovePair;
-			case [RefCast(a), RefCast(b)] if (a.nullable == b.nullable && WasmTypeEquality.heapTypes(a.heap, b.heap)):
+			case [I32Const(1), I32Mul | I32DivS | I32DivU]: RemovePair;
+			case [I32Const(-1), I32And]: RemovePair;
+			case [I64Const(value), I64Eq] if (isI64Zero(value)): ReplacePair(I64Eqz);
+			case [I64Const(value), I64Eqz]: ReplacePair(I32Const(isI64Zero(value) ? 1 : 0));
+			case [I64Const(value), I64Add | I64Sub | I64Or | I64Xor | I64Shl | I64ShrS | I64ShrU] if (isI64Zero(value)):
+				RemovePair;
+			case [I64Const(value), I64Mul | I64DivS | I64DivU] if (isI64One(value)): RemovePair;
+			case [I64Const(value), I64And] if (isI64AllOnes(value)): RemovePair;
+			case [I32Const(value), I64ExtendI32S]: ReplacePair(I64Const(haxe.Int64.ofInt(value)));
+			case [I32Const(value), I64ExtendI32U]: ReplacePair(I64Const(haxe.Int64.make(0, value)));
+			case [I64Const(value), I32WrapI64]: ReplacePair(I32Const(value.low));
+			case [I32Const(value), F64ConvertI32S]: ReplacePair(F64Const(value * 1.0));
+			case [RefNull(_), RefIsNull]: ReplacePair(I32Const(1));
+			case [RefNull(heap), RefCast(target)] if (target.nullable && WasmTypeEquality.heapTypes(heap, target.heap)):
+				ReplacePair(left);
+			case [RefCast(a),
+				RefCast(b)] if ((!a.nullable || b.nullable) && WasmTypeEquality.heapTypes(a.heap, b.heap)):
 				ReplacePair(left);
 			case [
 				StructNew(t) | StructNewDefault(t) | ArrayNew(t) | ArrayNewDefault(t) | ArrayNewData(t, _),
@@ -770,25 +915,14 @@ class WasmOptimizer {
 
 	static function fold(left:WasmInstruction, right:WasmInstruction, operation:WasmInstruction):Null<WasmInstruction> {
 		return switch operation {
-			case I32Add: foldI32(left, right, I32Add);
-			case I32Sub: foldI32(left, right, I32Sub);
-			case I32Mul: foldI32(left, right, I32Mul);
-			case I32And: foldI32(left, right, I32And);
-			case I32Xor: foldI32(left, right, I32Xor);
-			case I32Or: foldI32(left, right, I32Or);
-			case I32Shl: foldI32(left, right, I32Shl);
-			case I32ShrS: foldI32(left, right, I32ShrS);
-			case I32ShrU: foldI32(left, right, I32ShrU);
-			case I32Eq: foldI32(left, right, I32Eq);
-			case I32LtS: foldI32(left, right, I32LtS);
-			case I32LeS: foldI32(left, right, I32LeS);
-			case F64Add: foldF64(left, right, F64Add);
-			case F64Sub: foldF64(left, right, F64Sub);
-			case F64Mul: foldF64(left, right, F64Mul);
-			case F64Div: foldF64(left, right, F64Div);
-			case F64Eq: foldF64(left, right, F64Eq);
-			case F64Lt: foldF64(left, right, F64Lt);
-			case F64Le: foldF64(left, right, F64Le);
+			case I32Add | I32Sub | I32Mul | I32DivS | I32RemS | I32And | I32Xor | I32Or | I32Shl | I32ShrS | I32ShrU
+				| I32Eq | I32LtS | I32LeS | I32LtU | I32LeU:
+				foldI32(left, right, operation);
+			case I64Add | I64Sub | I64Mul | I64And | I64Xor | I64Or | I64Shl | I64ShrS | I64ShrU | I64Eq | I64LtS
+				| I64LeS | I64LtU | I64LeU:
+				foldI64(left, right, operation);
+			case F64Add | F64Sub | F64Mul | F64Div | F64Eq | F64Lt | F64Le:
+				foldF64(left, right, operation);
 			default: null;
 		};
 	}
@@ -803,6 +937,8 @@ class WasmOptimizer {
 							case I32Add: I32Const(a + b);
 							case I32Sub: I32Const(a - b);
 							case I32Mul: I32Const(a * b);
+							case I32DivS if (b != 0 && !(a == (1 << 31) && b == -1)): I32Const(Std.int(a / b));
+							case I32RemS if (b != 0 && !(a == (1 << 31) && b == -1)): I32Const(a % b);
 							case I32And: I32Const(a & b);
 							case I32Xor: I32Const(a ^ b);
 							case I32Or: I32Const(a | b);
@@ -812,6 +948,37 @@ class WasmOptimizer {
 							case I32Eq: I32Const(a == b ? 1 : 0);
 							case I32LtS: I32Const(a < b ? 1 : 0);
 							case I32LeS: I32Const(a <= b ? 1 : 0);
+							case I32LtU: I32Const(((a < 0) != (b < 0) ? b < 0 : a < b) ? 1 : 0);
+							case I32LeU: I32Const((a == b || ((a < 0) != (b < 0) ? b < 0 : a < b)) ? 1 : 0);
+							default: null;
+						};
+					default: null;
+				}
+			default: null;
+		};
+	}
+
+	static function foldI64(left:WasmInstruction, right:WasmInstruction,
+			operation:WasmInstruction):Null<WasmInstruction> {
+		return switch left {
+			case I64Const(a):
+				switch right {
+					case I64Const(b):
+						switch operation {
+							case I64Add: I64Const(haxe.Int64.add(a, b));
+							case I64Sub: I64Const(haxe.Int64.sub(a, b));
+							case I64Mul: I64Const(haxe.Int64.mul(a, b));
+							case I64And: I64Const(haxe.Int64.and(a, b));
+							case I64Xor: I64Const(haxe.Int64.xor(a, b));
+							case I64Or: I64Const(haxe.Int64.or(a, b));
+							case I64Shl: I64Const(haxe.Int64.shl(a, b.low & 63));
+							case I64ShrS: I64Const(haxe.Int64.shr(a, b.low & 63));
+							case I64ShrU: I64Const(haxe.Int64.ushr(a, b.low & 63));
+							case I64Eq: I32Const(a.high == b.high && a.low == b.low ? 1 : 0);
+							case I64LtS: I32Const(haxe.Int64.compare(a, b) < 0 ? 1 : 0);
+							case I64LeS: I32Const(haxe.Int64.compare(a, b) <= 0 ? 1 : 0);
+							case I64LtU: I32Const(haxe.Int64.ucompare(a, b) < 0 ? 1 : 0);
+							case I64LeU: I32Const(haxe.Int64.ucompare(a, b) <= 0 ? 1 : 0);
 							default: null;
 						};
 					default: null;

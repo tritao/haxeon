@@ -1,11 +1,12 @@
 package std.build;
 
-import haxe.Json;
-import haxe.crypto.Sha256;
-import haxe.io.Bytes;
+import std.bytes.Bytes;
+import std.crypto.Sha256;
 import std.fs.FileObservation;
 import std.fs.FileObservation.FileObserver;
 import std.fs.Path;
+import std.json.Json;
+import std.json.JsonValue;
 import std.thread.Mutex;
 import sys.FileSystem;
 import sys.io.File;
@@ -175,15 +176,15 @@ class InputFiles {
 
 	/** The list of everything noted and not written, as JSON. */
 	public static function report():String {
-		var list:Array<Array<String>> = [], recording = current();
+		var list:Array<JsonValue> = [], recording = current();
 		if (recording != null) {
 			recording.lock.acquire();
 			for (entry in recording.entries)
 				if (!recording.written.exists(entry[0]))
-					list.push(entry);
+					list.push(List([Text(entry[0]), Text(entry[1]), Text(entry[2])]));
 			recording.lock.release();
 		}
-		return Json.stringify(list);
+		return Json.print(List(list));
 	}
 
 	/** Writes the list to the file the flag named (nothing when this run is not recording). Call it last. */
@@ -201,17 +202,20 @@ class InputFiles {
 
 	/** Whether every noted file still answers as it did. Any doubt (an unreadable list) is a no. */
 	public static function unchanged(text:String):Bool {
-		try {
-			var list:Null<Array<Array<String>>> = Json.parse(text);
-			if (list == null)
-				return false;
-			for (entry in list)
-				if (answer(entry[0], entry[1]) != entry[2])
-					return false;
-			return true;
-		} catch (_:Exception) {
-			return false;
+		var list = switch Json.parse(text) {
+			case Ok(List(items)): items;
+			case _: return false;
 		}
+		for (item in list) {
+			switch item {
+				case List([Text(path), Text(kind), Text(expected)]):
+					if (answer(path, kind) != expected)
+						return false;
+				case _:
+					return false;
+			}
+		}
+		return true;
 	}
 
 	static function answer(path:String, kind:String):String {
@@ -251,7 +255,7 @@ class InputFiles {
 	}
 
 	static function digest(bytes:Bytes):String
-		return Sha256.make(bytes).toHex();
+		return Sha256.digest(bytes).toHex();
 }
 
 /** Whether `InputFiles` records: decided on its first use, and stopped once it saved. */

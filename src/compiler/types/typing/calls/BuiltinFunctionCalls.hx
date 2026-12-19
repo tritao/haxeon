@@ -461,8 +461,14 @@ class BuiltinFunctionCalls {
 			var leftId = calls.callArguments.typeCallArgumentId(arguments, 0, scope),
 				leftType = b.exprTypeAt(leftId),
 				rightId = bodyTyper.typeArgumentId(arguments, 1, scope, leftType);
-			if (TypeRelations.equals(leftType, TString) && TypeRelations.equals(b.exprTypeAt(rightId), TString))
-				return b.emitCallIds("__string_compare_full", b.commitExprIds([leftId, rightId]), 2, TInt, span);
+			if (TypeRelations.equals(leftType, TString) && TypeRelations.equals(b.exprTypeAt(rightId), TString)) {
+				var compareTarget = "__string_compare_full";
+				if (session.signatureOf(StdlibNames.WASM_STRINGS_COMPARE) != null) {
+					session.runtimeDependencyTracker.record(session.currentContext.name, StdlibNames.WASM_STRINGS);
+					compareTarget = StdlibNames.WASM_STRINGS_COMPARE;
+				}
+				return b.emitCallIds(compareTarget, b.commitExprIds([leftId, rightId]), 2, TInt, span);
+			}
 			return TypedExprId.NONE;
 		}
 		if (name == StdlibNames.MATH_CEIL) {

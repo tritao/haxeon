@@ -2076,9 +2076,6 @@ class WasmGcRepresentation implements WasmValueRepresentation implements WasmAgg
 	public function stdStringBody(valueLocal:Int, outputLocal:Int):Array<WasmInstruction>
 		return strings.stdStringBody(valueLocal, outputLocal);
 
-	public function integerValueString(value:Int, outputLocal:Int):Array<WasmInstruction>
-		return strings.integerValueString(value, outputLocal);
-
 	static function requireHandled(result:WasmLoweringResult):Array<WasmInstruction>
 		return switch result {
 			case Handled(instructions): instructions;

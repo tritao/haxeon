@@ -7,8 +7,7 @@
 # mode: gc-linear-memory = supported C-native scratch memory; execution is still required.
 # name	mode	reason
 messagepack-interop	skip	Reads its vectors from fixture files through sys.io.File and Sys.args
-trace	skip	trace needs host output (wasm32 __sys_print import; no Wasm GC lowering)
-date-runtime	skip	Date natives are not implemented on Wasm
+trace	gc-linear-memory	trace prints UTF-8 text to the host through linear scratch memory on the GC backend
 sys-runtime	skip	Sys natives are not implemented on Wasm
 native-memory	skip	The native memory runtime is not implemented on Wasm
 span-get	native-only	Reads blocks of HashLink's collector (std alloc_bytes, hl.Gc); span-methods covers spans on both Wasm targets
@@ -18,7 +17,7 @@ native-memory-flat-struct	skip	The parity harness does not provide a native allo
 jit-stack-trace	skip	haxe.CallStack natives are not implemented on Wasm
 gc-compaction	native-only	Compaction is HashLink's; the engine owns Wasm GC's heap and wasm32's collector does not move blocks
 gc-controls	native-only	The collector's controls are HashLink's; Wasm GC has no Collector, wasm32 only collects and counts collections
-sys-println-dynamic	skip	Prints through the host print import, which this suite does not provide (covered by wasm-host-services)
+sys-println-dynamic	gc-linear-memory	Sys.println hands UTF-8 text to the host through linear scratch memory on the GC backend
 test-shards	skip	A harness for HashLink test programs: it reads Sys.args and times its groups, which the Wasm hosts do not provide
 sha256	gc-linear-memory	C crypto uses validated linear scratch memory on the GC backend
 sha256-string-digests	gc-linear-memory	C crypto uses validated linear scratch memory on the GC backend
@@ -29,7 +28,7 @@ stdlib-process	native-only	sys.io.Process starts host processes, which a Wasm mo
 std-input-files	native-only	std.build.InputFiles records a host program's reads, started again with std.process, which a Wasm module cannot
 std-process	native-only	std.process starts host processes, which a Wasm module cannot
 std-file-lock	native-only	std.fs.FileLock locks against other processes, which a Wasm module's filesystem has none of
-std-secure-random	native-only	std.random.SecureRandom reads the operating system's secure source
+std-secure-random	gc-linear-memory	SecureRandom fills bytes through HaxeonHost linear scratch memory on the GC backend
 std-thread	native-only	std.thread starts threads, and a Wasm module runs on one
 std-thread-stack-overflow	native-only	std.thread starts threads, and a Wasm module runs on one
 map-walk-threads	native-only	std.thread starts threads, and a Wasm module runs on one
@@ -49,3 +48,8 @@ long-frame-names	skip	haxe.CallStack natives are not implemented on Wasm
 std-text-parse-allocations	native-only	Counts allocations with the collector census, which is HashLink's; std-text parses on every target
 generic-extern-natives	native-only	Calls HashLink's object map natives (std hoalloc, hoset, hoget)
 jit-inline-allocation	wasm32-only	Forces collections between allocation refills through std.memory.Collector, which Wasm GC does not have: the engine collects
+std-lz4	gc-linear-memory	C LZ4 codec uses validated linear scratch memory on the GC backend
+std-aead	gc-linear-memory	C AEAD crypto uses validated linear scratch memory on the GC backend
+std-crypto	gc-linear-memory	C crypto and HaxeonHost CSPRNG use validated linear scratch memory on the GC backend
+std-deflate	gc-linear-memory	C Deflate codec uses validated linear scratch memory on the GC backend
+std-kdf	gc-linear-memory	C KDF crypto uses validated linear scratch memory on the GC backend

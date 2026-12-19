@@ -611,6 +611,7 @@ const haxeonHost = {
   write_output: () => { throw new Error("Unexpected Wasm parity output"); },
   flush_output: () => { throw new Error("Unexpected Wasm parity flush"); },
   // The host's own time zone, as HashLink's localtime uses the process's.
+  date_now: () => Date.now(),
   date_timezone_offset: time => -new Date(time).getTimezoneOffset()
 };
 
@@ -628,7 +629,47 @@ async function run(name, target) {
   const module = new WebAssembly.Module(fs.readFileSync(file));
   const imports = WebAssembly.Module.imports(module);
   // The runtime-neutral profile meters execution through the host; parity gives it fuel without limit.
-  const host = target === "neutral" ? {...haxeonHost, fuel_charge: () => 1} : haxeonHost;
+  let instance = null;
+  let nextTimerId = 1;
+  const timers = new Map();
+  const host = {
+    ...haxeonHost,
+    haxeon_host_random_bytes: (outPtr, len) => {
+      const count = len >>> 0;
+      if (count === 0) return 1;
+      const cryptoObj = globalThis.crypto;
+      if (!cryptoObj || typeof cryptoObj.getRandomValues !== "function") return 0;
+      const mem = instance && instance.exports && instance.exports.memory;
+      if (!mem) return 0;
+      const start = outPtr >>> 0;
+      const buffer = mem.buffer;
+      if (start + count > buffer.byteLength) return 0;
+      const MAX_CHUNK = 65536;
+      for (let offset = 0; offset < count; offset += MAX_CHUNK) {
+        const chunk = Math.min(MAX_CHUNK, count - offset);
+        cryptoObj.getRandomValues(new Uint8Array(buffer, start + offset, chunk));
+      }
+      return 1;
+    },
+    haxeon_host_set_timeout: (delayMs, callbackId) => {
+      const id = nextTimerId++;
+      const handle = setTimeout(() => {
+        timers.delete(id);
+        const dispatch = instance && instance.exports && instance.exports["haxeon.wasm.Callbacks.invokeHost"];
+        if (typeof dispatch === "function") dispatch(callbackId);
+      }, Math.max(0, delayMs | 0));
+      timers.set(id, handle);
+      return id;
+    },
+    haxeon_host_clear_timeout: timerId => {
+      const handle = timers.get(timerId);
+      if (handle !== undefined) {
+        timers.delete(timerId);
+        clearTimeout(handle);
+      }
+    },
+    ...(target === "neutral" ? {fuel_charge: () => 1} : {})
+  };
   const missing = imports.filter(entry => entry.module === "std" ? !(entry.name in std)
     : entry.module === "haxeon_runtime" ? !(entry.name in runtime)
     : entry.module === "haxeon_host" ? !(entry.name in host) : true);
@@ -644,7 +685,6 @@ async function run(name, target) {
       return {failure: "GC module contains custom root metadata"};
   }
   // Instantiating runs the static initializers, which are part of the program: a trap there fails its case as one in main does.
-  let instance = null;
   try {
     instance = await WebAssembly.instantiate(module, {haxeon_runtime: runtime, haxeon_host: host, std});
     return {exit: instance.exports.main()};

@@ -1207,6 +1207,7 @@ private class PurityWalker {
 				NotEqual(left, right, _),
 				And(left, right, _), Or(left, right, _), Range(left, right, _),
 				Index(left, right, _): expression(left) && expression(right);
+			case Await(_, _): false;
 			case Negate(value, _), Not(value, _), Propagate(value, _), ThrowExpression(value, _), Cast(value, _, _),
 				CheckType(value, _, _), IsType(value, _, _), GenericCall(value, _, _),
 				NewArray(_, value, _), Capture(_, value, _), Spread(value, _),
@@ -1918,6 +1919,7 @@ private class PurityWalker {
 				| KUnsignedShiftRight | KLess | KLessEqual | KGreater | KGreaterEqual | KEqual | KNotEqual | KAnd
 				| KOr | KRange | KIndex | KExtractor:
 				columnarExpression(b, b.exprArg0At(id)) && columnarExpression(b, b.exprArg1At(id));
+			case KAwait: false;
 			case KNegate | KNot | KPropagate | KThrowExpression | KCast | KCheckType | KIsType | KGenericCall
 				| KSpread:
 				columnarExpression(b, b.exprArg0At(id));

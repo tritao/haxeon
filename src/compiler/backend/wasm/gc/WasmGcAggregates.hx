@@ -30,24 +30,6 @@ class WasmGcAggregates {
 		// Dynamic array views are shared module functions (WasmGcDynamicArrays).
 		if (WasmGcDynamicArrays.isOperation(name))
 			return UseDefault;
-		if (name == "__array_join_bytes") {
-			if ((switch (output.type) {
-				case Bytes: false;
-				default: true;
-			})
-				|| arguments.length != 2
-				|| argumentLocals.length != 2
-				|| (switch (WasmGcRepresentation.requireArrayElement(arguments[0].type)) {
-				case Bytes: false;
-				default: true;
-			})
-				|| (switch (arguments[1].type) {
-				case Bytes: false;
-				default: true;
-			}))
-				throw new InternalError("Invalid Wasm GC Array<String>.join signature");
-			return representation.strings.arrayJoinBytes(argumentLocals[0], argumentLocals[1], outputLocal);
-		}
 		if (StringTools.startsWith(name, "__array_alloc_")) {
 			if (arguments.length != 1 || argumentLocals.length != 1)
 				throw new InternalError('Invalid Wasm GC array allocator signature for "$name"');
@@ -113,35 +95,6 @@ class WasmGcAggregates {
 			body = body.concat([LocalGet(lengthLocal), I32Const(1), I32Add, LocalSet(outputLocal)]);
 			return body;
 		}
-		if (StringTools.startsWith(name, "__array_unshift_")) {
-			if (arguments.length != 2 || argumentLocals.length != 2 || (switch (output.type) {
-				case I32: false;
-				default: true;
-			}))
-				throw new InternalError('Invalid Wasm GC array unshift signature for "$name"');
-			var element = WasmGcRepresentation.requireArrayElement(arguments[0].type),
-				suffix = WasmGcRepresentation.arrayNativeSuffix(element);
-			if (name != "__array_unshift_" + suffix
-				|| WasmGcTypePlan.typeKey(arguments[1].type) != WasmGcTypePlan.typeKey(IrTypeTools.valueType(element)))
-				throw new InternalError('Wasm GC array unshift "$name" does not match its $element array');
-			return arrayUnshift(element, argumentLocals[0], argumentLocals[1], outputLocal);
-		}
-		if (StringTools.startsWith(name, "__array_insert_")) {
-			if (arguments.length != 3 || argumentLocals.length != 3 || (switch (output.type) {
-				case Void: false;
-				default: true;
-			}) || (switch (arguments[1].type) {
-				case I32: false;
-				default: true;
-			}))
-				throw new InternalError('Invalid Wasm GC array insert signature for "$name"');
-			var element = WasmGcRepresentation.requireArrayElement(arguments[0].type),
-				suffix = WasmGcRepresentation.arrayNativeSuffix(element);
-			if (name != "__array_insert_" + suffix
-				|| WasmGcTypePlan.typeKey(arguments[2].type) != WasmGcTypePlan.typeKey(IrTypeTools.valueType(element)))
-				throw new InternalError('Wasm GC array insert "$name" does not match its $element array');
-			return arrayInsert(element, argumentLocals[0], argumentLocals[1], argumentLocals[2]);
-		}
 		if (StringTools.startsWith(name, "__array_pop_")) {
 			if (arguments.length != 1 || argumentLocals.length != 1)
 				throw new InternalError('Invalid Wasm GC array pop signature for "$name"');
@@ -150,18 +103,6 @@ class WasmGcAggregates {
 			if (name != "__array_pop_" + suffix)
 				throw new InternalError('Wasm GC array pop "$name" does not match its $element array');
 			return arrayPop(element, argumentLocals[0], outputLocal);
-		}
-		if (StringTools.startsWith(name, "__array_reverse_")) {
-			if (arguments.length != 1 || argumentLocals.length != 1 || (switch (output.type) {
-				case Void: false;
-				default: true;
-			}))
-				throw new InternalError('Invalid Wasm GC array reverse signature for "$name"');
-			var element = WasmGcRepresentation.requireArrayElement(arguments[0].type),
-				suffix = WasmGcRepresentation.arrayNativeSuffix(element);
-			if (name != "__array_reverse_" + suffix)
-				throw new InternalError('Wasm GC array reverse "$name" does not match its $element array');
-			return arrayReverse(element, argumentLocals[0]);
 		}
 		if (StringTools.startsWith(name, "__array_resize_")) {
 			if (arguments.length != 2 || argumentLocals.length != 2 || (switch (output.type) {
@@ -177,15 +118,6 @@ class WasmGcAggregates {
 			if (name != "__array_resize_" + suffix)
 				throw new InternalError('Wasm GC array resize "$name" does not match its $element array');
 			return arrayResize(element, argumentLocals[0], argumentLocals[1]);
-		}
-		if (StringTools.startsWith(name, "__array_shift_")) {
-			if (arguments.length != 1 || argumentLocals.length != 1)
-				throw new InternalError('Invalid Wasm GC array shift signature for "$name"');
-			var element = WasmGcRepresentation.requireArrayElement(arguments[0].type),
-				suffix = WasmGcRepresentation.arrayNativeSuffix(element);
-			if (name != "__array_shift_" + suffix)
-				throw new InternalError('Wasm GC array shift "$name" does not match its $element array');
-			return arrayShift(element, argumentLocals[0], outputLocal);
 		}
 		if (StringTools.startsWith(name, "__array_splice_")) {
 			if (arguments.length != 3 || argumentLocals.length != 3)
@@ -213,32 +145,6 @@ class WasmGcAggregates {
 			if (name != "__array_remove_at_" + WasmGcRepresentation.arrayNativeSuffix(element))
 				throw new InternalError('Invalid Wasm GC array remove-at type for "$name"');
 			return arrayRemoveAt(element, argumentLocals[0], argumentLocals[1]);
-		}
-		if (StringTools.startsWith(name, "__array_remove_")) {
-			if (arguments.length != 2 || argumentLocals.length != 2 || (switch (output.type) {
-				case Bool: false;
-				default: true;
-			}))
-				throw new InternalError('Invalid Wasm GC array remove signature for "$name"');
-			var element = WasmGcRepresentation.requireArrayElement(arguments[0].type),
-				suffix = WasmGcRepresentation.arrayNativeSuffix(element);
-			if (name != "__array_remove_" + suffix
-				|| WasmGcTypePlan.typeKey(arguments[1].type) != WasmGcTypePlan.typeKey(IrTypeTools.valueType(element)))
-				throw new InternalError('Wasm GC array remove "$name" does not match its $element array');
-			return arrayRemove(element, argumentLocals[0], argumentLocals[1], outputLocal);
-		}
-		if (StringTools.startsWith(name, "__array_index_of_")) {
-			if (arguments.length != 2 || argumentLocals.length != 2 || (switch (output.type) {
-				case I32: false;
-				default: true;
-			}))
-				throw new InternalError('Invalid Wasm GC array indexOf signature for "$name"');
-			var element = WasmGcRepresentation.requireArrayElement(arguments[0].type),
-				suffix = WasmGcRepresentation.arrayNativeSuffix(element);
-			if (name != "__array_index_of_" + suffix
-				|| WasmGcTypePlan.typeKey(arguments[1].type) != WasmGcTypePlan.typeKey(IrTypeTools.valueType(element)))
-				throw new InternalError('Wasm GC array indexOf "$name" does not match its $element array');
-			return arrayIndexOf(element, argumentLocals[0], argumentLocals[1], outputLocal);
 		}
 		if (StringTools.startsWith(name, "__array_slice_")) {
 			if (arguments.length != 3 || argumentLocals.length != 3)
@@ -585,107 +491,6 @@ class WasmGcAggregates {
 		return body;
 	}
 
-	function arrayIndexOf(element:IrType, arrayLocal:Int, valueLocal:Int, destination:Int):Array<WasmInstruction> {
-		var wrapperType = plan.arrayType(element),
-			storageType = plan.arrayStorageType(element),
-			length = representation.allocateLocal(I32),
-			index = representation.allocateLocal(I32),
-			value = representation.allocateLocal(representation.valueType(element)),
-			equal = representation.allocateLocal(I32),
-			body:Array<WasmInstruction> = [
-				LocalGet(arrayLocal),
-				StructGet(wrapperType, WasmGcTypePlan.arrayLengthFieldIndex()),
-				LocalSet(length),
-				I32Const(0),
-				LocalSet(index),
-				I32Const(-1),
-				LocalSet(destination),
-				Loop(null),
-				LocalGet(index),
-				LocalGet(length),
-				I32LtS,
-				If(null),
-				LocalGet(arrayLocal),
-				StructGet(wrapperType, WasmGcTypePlan.arrayDataFieldIndex()),
-				RefCast({
-					nullable: false,
-					heap: Type(storageType)
-				}),
-				LocalGet(index),
-				plan.arrayElementGet(element),
-				LocalSet(value)
-			];
-		body = body.concat(arrayValueEqual(element, value, valueLocal, equal));
-		body = body.concat([
-			LocalGet(equal),
-			If(null),
-			LocalGet(destination),
-			I32Const(-1),
-			I32Eq,
-			If(null),
-			LocalGet(index),
-			LocalSet(destination),
-			End,
-			End,
-			LocalGet(index),
-			I32Const(1),
-			I32Add,
-			LocalSet(index),
-			Br(1),
-			End,
-			End
-		]);
-		return body;
-	}
-
-	function arrayValueEqual(element:IrType, left:Int, right:Int, destination:Int):Array<WasmInstruction> {
-		if ((switch (element) {
-			case Bytes: true;
-			default: false;
-		})) {
-			var body:Array<WasmInstruction> = [
-				LocalGet(left),
-				LocalGet(right),
-				RefEq,
-				LocalSet(destination),
-				LocalGet(destination),
-				I32Eqz,
-				If(null),
-				LocalGet(left),
-				RefIsNull,
-				If(null),
-				LocalGet(right),
-				RefIsNull,
-				LocalSet(destination),
-				Else,
-				LocalGet(right),
-				RefIsNull,
-				If(null),
-				I32Const(0),
-				LocalSet(destination),
-				Else
-			];
-			body = body.concat(representation.strings.bytesEqual(destination, left, right));
-			body = body.concat([End, End, End]);
-			return body;
-		}
-		return switch representation.valueType(element) {
-			case F32: [LocalGet(left), LocalGet(right), F32Eq, LocalSet(destination)];
-			case F64: [LocalGet(left), LocalGet(right), F64Eq, LocalSet(destination)];
-			case I64: [LocalGet(left), LocalGet(right), I64Eq, LocalSet(destination)];
-			case Ref({heap: Any}): [
-				LocalGet(left), RefCast({nullable: true, heap: Eq}),
-				LocalGet(right), RefCast({
-					nullable: true,
-					heap: Eq
-				}),
-				RefEq, LocalSet(destination)
-			];
-			case Ref(_): [LocalGet(left), LocalGet(right), RefEq, LocalSet(destination)];
-			default: [LocalGet(left), LocalGet(right), I32Eq, LocalSet(destination)];
-		};
-	}
-
 	function arraySlice(element:IrType, arrayLocal:Int, startArgument:Int, endArgument:Int,
 			destination:Int):Array<WasmInstruction> {
 		var wrapperType = plan.arrayType(element),
@@ -858,270 +663,6 @@ class WasmGcAggregates {
 		return body;
 	}
 
-	function arrayReverse(element:IrType, arrayLocal:Int):Array<WasmInstruction> {
-		var wrapperType = plan.arrayType(element),
-			storageType = plan.arrayStorageType(element),
-			length = representation.allocateLocal(I32),
-			left = representation.allocateLocal(I32),
-			right = representation.allocateLocal(I32),
-			storage = representation.allocateLocal(Ref({
-				nullable: false,
-				heap: Type(storageType)
-			})),
-			leftValue = representation.allocateLocal(representation.valueType(element)),
-			rightValue = representation.allocateLocal(representation.valueType(element)),
-			body:Array<WasmInstruction> = [
-				LocalGet(arrayLocal),
-				StructGet(wrapperType, WasmGcTypePlan.arrayLengthFieldIndex()),
-				LocalSet(length),
-				I32Const(0),
-				LocalSet(left),
-				LocalGet(length),
-				I32Const(1),
-				I32Sub,
-				LocalSet(right),
-				LocalGet(arrayLocal),
-				StructGet(wrapperType, WasmGcTypePlan.arrayDataFieldIndex()),
-				RefCast({
-					nullable: false,
-					heap: Type(storageType)
-				}),
-				LocalSet(storage),
-				Loop(null),
-				LocalGet(left),
-				LocalGet(right),
-				I32LtS,
-				If(null),
-				LocalGet(storage),
-				LocalGet(left),
-				plan.arrayElementGet(element),
-				LocalSet(leftValue),
-				LocalGet(storage),
-				LocalGet(right),
-				plan.arrayElementGet(element),
-				LocalSet(rightValue),
-				LocalGet(storage),
-				LocalGet(left),
-				LocalGet(rightValue),
-				ArraySet(storageType),
-				LocalGet(storage),
-				LocalGet(right),
-				LocalGet(leftValue),
-				ArraySet(storageType),
-				LocalGet(left),
-				I32Const(1),
-				I32Add,
-				LocalSet(left),
-				LocalGet(right),
-				I32Const(1),
-				I32Sub,
-				LocalSet(right),
-				Br(1),
-				End,
-				End
-			];
-		return body;
-	}
-
-	function arrayUnshift(element:IrType, arrayLocal:Int, valueLocal:Int, destination:Int):Array<WasmInstruction> {
-		var wrapperType = plan.arrayType(element),
-			storageType = plan.arrayStorageType(element),
-			length = representation.allocateLocal(I32),
-			requiredLength = representation.allocateLocal(I32),
-			capacity = representation.allocateLocal(I32),
-			storage = representation.allocateLocal(Ref({
-				nullable: false,
-				heap: Type(storageType)
-			})),
-			newStorage = representation.allocateLocal(Ref({nullable: false, heap: Type(storageType)})),
-			body:Array<WasmInstruction> = [
-				LocalGet(arrayLocal),
-				StructGet(wrapperType, WasmGcTypePlan.arrayLengthFieldIndex()),
-				LocalSet(length),
-				LocalGet(arrayLocal),
-				StructGet(wrapperType, WasmGcTypePlan.arrayDataFieldIndex()),
-				RefCast({
-					nullable: false,
-					heap: Type(storageType)
-				}),
-				LocalSet(storage),
-				LocalGet(length),
-				I32Const(1),
-				I32Add,
-				LocalSet(requiredLength),
-				LocalGet(storage),
-				ArrayLen,
-				LocalSet(capacity),
-				LocalGet(capacity),
-				LocalGet(requiredLength),
-				I32LtS,
-				If(null),
-				LocalGet(capacity),
-				I32Const(2),
-				I32Mul,
-				LocalSet(capacity),
-				LocalGet(capacity),
-				LocalGet(requiredLength),
-				I32LtS,
-				If(null),
-				LocalGet(requiredLength),
-				LocalSet(capacity),
-				End,
-				LocalGet(capacity),
-				ArrayNewDefault(storageType),
-				LocalSet(newStorage),
-				LocalGet(newStorage),
-				I32Const(0),
-				LocalGet(storage),
-				I32Const(0),
-				LocalGet(length),
-				ArrayCopy(storageType, storageType),
-				LocalGet(newStorage),
-				LocalSet(storage),
-				End,
-				LocalGet(storage),
-				I32Const(1),
-				LocalGet(storage),
-				I32Const(0),
-				LocalGet(length),
-				ArrayCopy(storageType, storageType),
-				LocalGet(storage),
-				I32Const(0),
-				LocalGet(valueLocal),
-				ArraySet(storageType),
-				LocalGet(arrayLocal),
-				LocalGet(storage),
-				StructSet(wrapperType, WasmGcTypePlan.arrayDataFieldIndex()),
-				LocalGet(arrayLocal),
-				LocalGet(requiredLength),
-				StructSet(wrapperType, WasmGcTypePlan.arrayLengthFieldIndex()),
-				LocalGet(requiredLength),
-				LocalSet(destination)
-			];
-		return body;
-	}
-
-	function arrayInsert(element:IrType, arrayLocal:Int, indexArgument:Int, valueLocal:Int):Array<WasmInstruction> {
-		var wrapperType = plan.arrayType(element),
-			storageType = plan.arrayStorageType(element),
-			length = representation.allocateLocal(I32),
-			index = representation.allocateLocal(I32),
-			start = representation.allocateLocal(I32),
-			requiredLength = representation.allocateLocal(I32),
-			capacity = representation.allocateLocal(I32),
-			storage = representation.allocateLocal(Ref({
-				nullable: false,
-				heap: Type(storageType)
-			})),
-			newStorage = representation.allocateLocal(Ref({nullable: false, heap: Type(storageType)})),
-			body:Array<WasmInstruction> = [
-				LocalGet(arrayLocal),
-				StructGet(wrapperType, WasmGcTypePlan.arrayLengthFieldIndex()),
-				LocalSet(length),
-				LocalGet(indexArgument),
-				LocalSet(index),
-				LocalGet(arrayLocal),
-				StructGet(wrapperType, WasmGcTypePlan.arrayDataFieldIndex()),
-				RefCast({
-					nullable: false,
-					heap: Type(storageType)
-				}),
-				LocalSet(storage),
-				LocalGet(index),
-				I32Const(0),
-				I32LtS,
-				If(null),
-				LocalGet(index),
-				LocalGet(length),
-				I32Add,
-				LocalSet(index),
-				End,
-				LocalGet(index),
-				I32Const(0),
-				I32LtS,
-				If(null),
-				I32Const(0),
-				LocalSet(index),
-				End,
-				LocalGet(length),
-				LocalGet(index),
-				I32LtS,
-				If(null),
-				LocalGet(length),
-				LocalSet(index),
-				End,
-				LocalGet(index),
-				LocalSet(start),
-				LocalGet(length),
-				I32Const(1),
-				I32Add,
-				LocalSet(requiredLength),
-				LocalGet(storage),
-				ArrayLen,
-				LocalSet(capacity),
-				LocalGet(capacity),
-				LocalGet(requiredLength),
-				I32LtS,
-				If(null),
-				LocalGet(capacity),
-				I32Const(2),
-				I32Mul,
-				LocalSet(capacity),
-				LocalGet(capacity),
-				LocalGet(requiredLength),
-				I32LtS,
-				If(null),
-				LocalGet(requiredLength),
-				LocalSet(capacity),
-				End,
-				LocalGet(capacity),
-				ArrayNewDefault(storageType),
-				LocalSet(newStorage),
-				LocalGet(newStorage),
-				I32Const(0),
-				LocalGet(storage),
-				I32Const(0),
-				LocalGet(length),
-				ArrayCopy(storageType, storageType),
-				LocalGet(newStorage),
-				LocalSet(storage),
-				End,
-				LocalGet(length),
-				LocalSet(index),
-				Loop(null),
-				LocalGet(start),
-				LocalGet(index),
-				I32LtS,
-				If(null),
-				LocalGet(index),
-				I32Const(1),
-				I32Sub,
-				LocalSet(index),
-				LocalGet(storage),
-				LocalGet(index),
-				I32Const(1),
-				I32Add,
-				LocalGet(storage),
-				LocalGet(index),
-				I32Const(1),
-				ArrayCopy(storageType, storageType),
-				Br(1),
-				End,
-				End,
-				LocalGet(storage),
-				LocalGet(index),
-				LocalGet(valueLocal),
-				ArraySet(storageType),
-				LocalGet(arrayLocal),
-				LocalGet(storage),
-				StructSet(wrapperType, WasmGcTypePlan.arrayDataFieldIndex()),
-				LocalGet(arrayLocal),
-				LocalGet(requiredLength),
-				StructSet(wrapperType, WasmGcTypePlan.arrayLengthFieldIndex())
-			];
-		return body;
-	}
-
 	function arrayResize(element:IrType, arrayLocal:Int, requestedLength:Int):Array<WasmInstruction> {
 		var wrapperType = plan.arrayType(element),
 			storageType = plan.arrayStorageType(element),
@@ -1234,57 +775,6 @@ class WasmGcAggregates {
 		body = body.concat([
 			LocalGet(arrayLocal),
 			LocalGet(requestedLength),
-			StructSet(wrapperType, WasmGcTypePlan.arrayLengthFieldIndex())
-		]);
-		return body;
-	}
-
-	function arrayShift(element:IrType, arrayLocal:Int, destination:Int):Array<WasmInstruction> {
-		var wrapperType = plan.arrayType(element),
-			storageType = plan.arrayStorageType(element),
-			length = representation.allocateLocal(I32),
-			newLength = representation.allocateLocal(I32),
-			storage = representation.allocateLocal(Ref({
-				nullable: false,
-				heap: Type(storageType)
-			})),
-			body:Array<WasmInstruction> = [
-				LocalGet(arrayLocal),
-				StructGet(wrapperType, WasmGcTypePlan.arrayLengthFieldIndex()),
-				LocalSet(length),
-				LocalGet(length),
-				I32Eqz,
-				If(null)
-			];
-		body = body.concat(representation.bytes.trapInstructions(EmptyShift));
-		body = body.concat([
-			End,
-			LocalGet(arrayLocal),
-			StructGet(wrapperType, WasmGcTypePlan.arrayDataFieldIndex()),
-			RefCast({nullable: false, heap: Type(storageType)}),
-			LocalSet(storage),
-			LocalGet(storage),
-			I32Const(0),
-			plan.arrayElementGet(element),
-			LocalSet(destination),
-			LocalGet(length),
-			I32Const(1),
-			I32Sub,
-			LocalSet(newLength),
-			LocalGet(storage),
-			I32Const(0),
-			LocalGet(storage),
-			I32Const(1),
-			LocalGet(newLength),
-			ArrayCopy(storageType, storageType),
-			LocalGet(storage),
-			LocalGet(newLength)
-		]);
-		body = body.concat(representation.zeroValue(element));
-		body = body.concat([
-			ArraySet(storageType),
-			LocalGet(arrayLocal),
-			LocalGet(newLength),
 			StructSet(wrapperType, WasmGcTypePlan.arrayLengthFieldIndex())
 		]);
 		return body;
@@ -1441,27 +931,6 @@ class WasmGcAggregates {
 			LocalGet(newLength),
 			StructSet(wrapper, WasmGcTypePlan.arrayLengthFieldIndex())
 		]);
-	}
-
-	function arrayRemove(element:IrType, arrayLocal:Int, valueLocal:Int, destination:Int):Array<WasmInstruction> {
-		var index = representation.allocateLocal(I32),
-			count = representation.allocateLocal(I32),
-			removedArray = representation.allocateLocal(Ref({nullable: false, heap: Type(plan.arrayType(element))})),
-			body = arrayIndexOf(element, arrayLocal, valueLocal, index);
-		body = body.concat([
-			LocalGet(index),
-			I32Const(0),
-			I32LtS,
-			If(null),
-			I32Const(0),
-			LocalSet(destination),
-			Else,
-			I32Const(1),
-			LocalSet(count)
-		]);
-		body = body.concat(arraySplice(element, element, arrayLocal, index, count, removedArray));
-		body = body.concat([I32Const(1), LocalSet(destination), End]);
-		return body;
 	}
 
 	function normalizeSliceBound(bound:Int, length:Int):Array<WasmInstruction>

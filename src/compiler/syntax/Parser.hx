@@ -449,14 +449,24 @@ class Parser {
 					var start = spanOf(advance());
 					abstracts.push(parseAbstract(start, externDeclaration, metadata, false, declared));
 				} else if (script && !externDeclaration && !isInternal && !check(TokenKind.Function)
-					&& !(check(TokenKind.Inline) && peekKind(1) == TokenKind.Function)) {
+					&& !(check(TokenKind.Inline) && peekKind(1) == TokenKind.Function)
+					&& !isAsyncFunctionStart()) {
 					hasOtherStatements = true;
 					var first = statements.length;
 					parseStatementsToArray(statements);
 					applyStatementMetadataTree(statements, first, metadata);
 				} else {
 					var inlineFunction = match(TokenKind.Inline);
-					functions.push(parseFunction(false, externDeclaration, metadata, inlineFunction, declared));
+					var asyncFunction = check(TokenKind.Identifier) && textOf(current()) == "async"
+						&& (peekKind(1) == TokenKind.Function
+						|| (!inlineFunction && peekKind(1) == TokenKind.Inline && peekKind(2) == TokenKind.Function));
+					if (asyncFunction) {
+						advance();
+						if (!inlineFunction)
+							inlineFunction = match(TokenKind.Inline);
+					}
+					functions.push(parseFunction(false, externDeclaration, metadata, inlineFunction, declared,
+						asyncFunction));
 				}
 			} catch (error:CompileError) {
 				if (!recovering)
@@ -649,13 +659,17 @@ class Parser {
 				isFinal = false,
 				isPublic:Null<Bool> = null,
 				isExternMember = false,
-				isDynamic = false;
+				isDynamic = false,
+				isAsync = false;
 			var isInternalMember = false;
 			while (check(TokenKind.Public) || check(TokenKind.Private) || check(TokenKind.Inline)
 				|| check(TokenKind.Static) || check(TokenKind.Final) || isExternModifier() || isDynamicModifier()
-				|| isInternalModifier()) {
+				|| isInternalModifier() || isAsyncModifier()) {
 				if (isDynamicModifier()) {
 					isDynamic = true;
+					advance();
+				} else if (isAsyncModifier()) {
+					isAsync = true;
 					advance();
 				} else if (isInternalModifier()) {
 					isInternalMember = true;
@@ -675,7 +689,7 @@ class Parser {
 			var memberVisibility = writtenVisibility(isInternalMember, isPublic, memberStart);
 			if (values != null && rawEnum
 				&& isRawEnumCase(memberStart, isStatic || isInline || isFinal || isPublic != null
-				|| isInternalMember || isExternMember || isDynamic)) {
+				|| isInternalMember || isExternMember || isDynamic || isAsync)) {
 				var value = parseRawEnumCase(underlying, nextImplicitInt, methodMetadata);
 				nextImplicitInt = switch value.value {
 					case IntegerLiteral(literal, _) | HexBitsLiteral(literal, _): literal + 1;
@@ -697,14 +711,17 @@ class Parser {
 				// A property: what it may be is checked with its type (`AbstractProperties`), as Haxe does.
 				var field = parseField(methodMetadata, memberVisibility, isStatic, isInline, isFinal, memberStart);
 				rejectDynamicVariable(isDynamic, field.name, memberStart);
+				rejectAsyncVariable(isAsync, field.name, memberStart);
 				fields.push(field);
 				continue;
 			}
 			var functionStart = spanOf(consume(TokenKind.Function)),
 				methodName = check(TokenKind.New) ? textOf(advance()) : textOf(consume(TokenKind.Identifier));
+			if (isAsync && methodName == "new")
+				fail(previous(), "A constructor cannot be async");
 			var method = parseFunctionBody(functionStart, methodName, true, isStatic,
 				externBody(isExtern, isExternMember, isInline), methodMetadata, isInline, memberVisibility, false,
-				isDynamic);
+				isDynamic, false, isAsync);
 			if (isDynamic && !isStatic)
 				throw new CompileError(new Diagnostic(DiagnosticCode.DECLARATION_OR_MODIFIER,
 					"Invalid modifier: dynamic on method of abstract",
@@ -868,11 +885,15 @@ class Parser {
 				isStatic = false,
 				isInline = false,
 				isFinal = false,
+				isAsync = false,
 				isInternalMember = false,
 				isPublic:Null<Bool> = null;
 			while (true) {
 				if (isInternalModifier()) {
 					isInternalMember = true;
+					advance();
+				} else if (isAsyncModifier()) {
+					isAsync = true;
 					advance();
 				} else switch kindOf(current()) {
 					case TokenKind.Public, TokenKind.Private: isPublic = kindOf(advance()) == TokenKind.Public;
@@ -890,9 +911,11 @@ class Parser {
 				var functionStart = spanOf(previous()), methodName = textOf(consume(TokenKind.Identifier));
 				if (isFinal) fail(previous(), 'Method "$name.$methodName" cannot be final');
 				methods.push(parseFunctionBody(functionStart, methodName, false, isStatic, false, caseMetadata,
-					isInline, memberVisibility));
+					isInline, memberVisibility, false, false, false, isAsync));
 				continue;
 			}
+			if (isAsync)
+				failAt(memberStart, "Invalid modifier 'async' for enum member");
 			if (!isStatic && check(TokenKind.Var))
 				fail(current(), 'Enum "$name": a per-case constant is final, and a variable is static');
 			if (isFinal && !isStatic) {
@@ -1193,23 +1216,25 @@ class Parser {
 
 	function parseFunction(allowMissingReturn:Bool, isExtern:Bool = false,
 			?metadata:Array<compiler.syntax.Ast.AstMetadata>,
-			isInline:Bool = false, visibility:AstVisibility = AstVisibility.Unwritten):AstFunction {
+			isInline:Bool = false, visibility:AstVisibility = AstVisibility.Unwritten,
+			isAsync:Bool = false):AstFunction {
 		var start = spanOf(consume(TokenKind.Function)),
 			name = check(TokenKind.New) ? textOf(advance()) : textOf(consume(TokenKind.Identifier));
-		return parseFunctionBody(start, name, allowMissingReturn, false, isExtern, metadata, isInline, visibility);
+		return parseFunctionBody(start, name, allowMissingReturn, false, isExtern, metadata, isInline, visibility,
+			false, false, false, isAsync);
 	}
 
 	function parseFunctionBody(start:SourceSpan, name:String, allowMissingReturn:Bool, isStatic:Bool = false,
 			isExtern:Bool = false,
 			?metadata:Array<compiler.syntax.Ast.AstMetadata>, isInline:Bool = false,
 			visibility:AstVisibility = AstVisibility.Unwritten, isOverride:Bool = false,
-			isDynamic:Bool = false, isAbstract:Bool = false):AstFunction {
+			isDynamic:Bool = false, isAbstract:Bool = false, isAsync:Bool = false):AstFunction {
 		var outer = enterLambdaMember(name);
 		// Error recovery resumes outside this declaration, so the numbering is restored on errors too.
 		var parsed:AstFunction;
 		try {
 			parsed = parseFunctionDeclaration(start, name, allowMissingReturn, isStatic, isExtern, metadata, isInline,
-				visibility, isOverride, isDynamic, isAbstract);
+				visibility, isOverride, isDynamic, isAbstract, isAsync);
 		} catch (error:CompileError) {
 			leaveLambdaMember(outer);
 			throw error;
@@ -1302,7 +1327,7 @@ class Parser {
 	function parseFunctionDeclaration(start:SourceSpan, name:String, allowMissingReturn:Bool, isStatic:Bool,
 			isExtern:Bool,
 			metadata:Null<Array<compiler.syntax.Ast.AstMetadata>>, isInline:Bool, visibility:AstVisibility,
-			isOverride:Bool, isDynamic:Bool, isAbstract:Bool = false):AstFunction {
+			isOverride:Bool, isDynamic:Bool, isAbstract:Bool = false, isAsync:Bool = false):AstFunction {
 		// Every caller has just read the name.
 		var nameToken = previous(), nameSpan = textOf(nameToken) == name ? spanOf(nameToken) : null;
 		var typeConstraints:Array<AstTypeConstraint> = [],
@@ -1374,6 +1399,7 @@ class Parser {
 			// `@:hlNative` there (the Wasm runtime provides `haxeon_runtime`'s natives).
 			isExtern: isExtern || hasMetadataNamed(metadata, "hlNative"),
 			isInline: isInline,
+			isAsync: isAsync ? true : null,
 			metadata: metadata == null ? [] : metadata,
 			typeParameters: typeParameters,
 			typeConstraints: typeConstraints,
@@ -1498,7 +1524,8 @@ class Parser {
 					isOverride = false,
 					isExternMember = false,
 					isDynamic = false,
-					isAbstractMember = false;
+					isAbstractMember = false,
+					isAsync = false;
 				var isPublic:Null<Bool> = null, isInternalMember = false;
 				while (true) {
 					if (isAbstractMemberModifier()) {
@@ -1508,6 +1535,11 @@ class Parser {
 					}
 					if (isDynamicModifier()) {
 						isDynamic = true;
+						advance();
+						continue;
+					}
+					if (isAsyncModifier()) {
+						isAsync = true;
 						advance();
 						continue;
 					}
@@ -1550,21 +1582,25 @@ class Parser {
 					if (!isAbstract)
 						failAt(modifierStart,
 							'Class "$name" has an abstract method, so it must be declared abstract class');
-					if (isStatic || isInline || isFinal || isDynamic || isExternMember)
-						failAt(modifierStart, "An abstract method cannot be static, inline, final, dynamic or extern");
+					if (isStatic || isInline || isFinal || isDynamic || isExternMember || isAsync)
+						failAt(modifierStart,
+							"An abstract method cannot be static, inline, final, dynamic, extern or async");
 				}
 				if (match(TokenKind.Function)) {
 					var functionStart = spanOf(previous()),
 						methodName = check(TokenKind.New) ? textOf(advance()) : textOf(consume(TokenKind.Identifier));
 					if (isAbstractMember && methodName == "new")
 						fail(previous(), "A constructor cannot be abstract");
+					if (isAsync && methodName == "new")
+						fail(previous(), "A constructor cannot be async");
 					methods.push(parseFunctionBody(functionStart, methodName, true, isStatic,
 						externBody(isExtern, isExternMember, isInline), memberMetadata, isInline, memberVisibility,
-						isOverride, isDynamic, isAbstractMember));
+						isOverride, isDynamic, isAbstractMember, isAsync));
 				} else {
 					var field = parseField(memberMetadata, memberVisibility, isStatic, isInline, isFinal, null,
 						modifierStart);
 					rejectDynamicVariable(isDynamic, field.name, modifierStart);
+					rejectAsyncVariable(isAsync, field.name, modifierStart);
 					fields.push(field);
 				}
 			} catch (error:CompileError) {
@@ -1860,7 +1896,7 @@ class Parser {
 				true;
 			case TokenKind.Identifier:
 				switch textOf(ahead(1)) {
-					case "abstract", "extern", "override", "dynamic": true;
+					case "abstract", "extern", "override", "dynamic", "async": true;
 					case _: false;
 				}
 			case _: false;
@@ -1879,10 +1915,41 @@ class Parser {
 	function isDynamicModifier():Bool
 		return kindOf(current()) == TokenKind.Identifier && textOf(current()) == "dynamic";
 
+	/** Contextual `async` modifier before `function` or another method modifier. */
+	function isAsyncModifier():Bool {
+		if (kindOf(current()) != TokenKind.Identifier || textOf(current()) != "async")
+			return false;
+		return switch peekKind(1) {
+			case TokenKind.Function | TokenKind.Public | TokenKind.Private | TokenKind.Static | TokenKind.Inline
+				| TokenKind.Final: true;
+			case TokenKind.Identifier:
+				switch textOf(ahead(1)) {
+					case "override", "internal", "dynamic", "extern": true;
+					case _: false;
+				}
+			case _: false;
+		};
+	}
+
+	/** Whether the current position starts a top-level `async` (or `inline async` / `async inline`) function. */
+	function isAsyncFunctionStart():Bool {
+		if (check(TokenKind.Identifier) && textOf(current()) == "async")
+			return peekKind(1) == TokenKind.Function
+				|| (peekKind(1) == TokenKind.Inline && peekKind(2) == TokenKind.Function);
+		return check(TokenKind.Inline) && peekKind(1) == TokenKind.Identifier && textOf(ahead(1)) == "async"
+			&& peekKind(2) == TokenKind.Function;
+	}
+
 	static function rejectDynamicVariable(isDynamic:Bool, name:String, span:SourceSpan):Void {
 		if (isDynamic)
 			throw new CompileError(new Diagnostic(DiagnosticCode.DECLARATION_OR_MODIFIER,
 				"Invalid accessor 'dynamic' for variable " + name, span));
+	}
+
+	static function rejectAsyncVariable(isAsync:Bool, name:String, span:SourceSpan):Void {
+		if (isAsync)
+			throw new CompileError(new Diagnostic(DiagnosticCode.DECLARATION_OR_MODIFIER,
+				"Invalid modifier 'async' for variable " + name, span));
 	}
 
 	function parseInterface(metadata:Array<compiler.syntax.Ast.AstMetadata>,
@@ -1906,11 +1973,14 @@ class Parser {
 				isPublic:Null<Bool> = null,
 				isStatic = false,
 				isFinal = false,
-				isDynamic = false;
+				isDynamic = false,
+				isAsync = false;
 			while (check(TokenKind.Public) || check(TokenKind.Private) || check(TokenKind.Static)
-				|| check(TokenKind.Inline) || check(TokenKind.Final) || isDynamicModifier()) {
+				|| check(TokenKind.Inline) || check(TokenKind.Final) || isDynamicModifier() || isAsyncModifier()) {
 				if (isDynamicModifier())
 					isDynamic = true;
+				else if (isAsyncModifier())
+					isAsync = true;
 				else if (check(TokenKind.Public) || check(TokenKind.Private))
 					isPublic = kindOf(current()) == TokenKind.Public;
 				else if (check(TokenKind.Static))
@@ -1925,6 +1995,7 @@ class Parser {
 					isFinal,
 					null, memberStart);
 				rejectDynamicVariable(isDynamic, field.name, memberStart);
+				rejectAsyncVariable(isAsync, field.name, memberStart);
 				fields.push(field);
 				continue;
 			}
@@ -1998,6 +2069,7 @@ class Parser {
 				visibility: writtenVisibility(false, isPublic, memberStart),
 				isExtern: false,
 				isInline: false,
+				isAsync: isAsync ? true : null,
 				metadata: methodMetadata,
 				typeParameters: typeParameters,
 				typeConstraints: typeConstraints,
@@ -2053,11 +2125,26 @@ class Parser {
 			return b.emitScopedDeclaration(name, type, initializer, start.merge(expressionEndCol(initializer)),
 				spanOf(nameToken));
 		}
-		var inlined = check(TokenKind.Inline) && peekKind(1) == TokenKind.Function;
-		if (inlined)
+		var localFnStart = spanOf(current()),
+			inlined = false,
+			isAsync = false;
+		if (check(TokenKind.Inline) && (peekKind(1) == TokenKind.Function
+			|| (peekKind(1) == TokenKind.Identifier && textOf(ahead(1)) == "async"
+			&& peekKind(2) == TokenKind.Function))) {
+			inlined = true;
 			advance();
+		}
+		if (check(TokenKind.Identifier) && textOf(current()) == "async" && (peekKind(1) == TokenKind.Function
+			|| (!inlined && peekKind(1) == TokenKind.Inline && peekKind(2) == TokenKind.Function))) {
+			isAsync = true;
+			advance();
+			if (!inlined && check(TokenKind.Inline) && peekKind(1) == TokenKind.Function) {
+				inlined = true;
+				advance();
+			}
+		}
 		if (match(TokenKind.Function)) {
-			var start = inlined ? spanOf(ahead(-2)) : spanOf(previous()),
+			var start = (inlined || isAsync) ? localFnStart : spanOf(previous()),
 				nameToken = consume(TokenKind.Identifier),
 				name = textOf(nameToken),
 				constraints:Array<AstTypeConstraint> = [],
@@ -2103,7 +2190,8 @@ class Parser {
 				declared = result == null ? null : localFunctionType(argTypesForSig, result);
 			closeLambda();
 			var lamId = b.emitLambda(arguments, bodyStart, bodyCount, identity, span, inlined, true,
-				parameters.length == 0 ? null : {parameters: parameters, constraints: constraints});
+				parameters.length == 0 ? null : {parameters: parameters, constraints: constraints},
+				isAsync ? true : null);
 			return b.emitVarDeclaration(name, declared, lamId, span, spanOf(nameToken));
 		}
 		if (match(TokenKind.Defer)) {
@@ -2986,6 +3074,49 @@ class Parser {
 		}
 	}
 
+	/** Whether the parentheses at `offset` contain a single expression (not empty `()` and no top-level comma). */
+	function parenthesesHoldSingleExpression(offset:Int):Bool {
+		if (peekKind(offset) != TokenKind.LeftParen || peekKind(offset + 1) == TokenKind.RightParen)
+			return false;
+		var depth = 0, cursor = offset;
+		while (true) {
+			switch peekKind(cursor++) {
+				case LeftParen | LeftBracket | LeftBrace:
+					depth++;
+				case RightParen | RightBracket | RightBrace:
+					if (--depth == 0)
+						return true;
+				case Comma if (depth == 1):
+					return false;
+				case Eof:
+					return false;
+				default:
+			}
+		}
+	}
+
+	/**
+	 * Whether `await` at the current token begins a prefix `await expr` expression rather than referring to a variable or
+	 * function named `await` (e.g. `await(events, buffered)` or `var x = await + 1`).
+	 */
+	function isAwaitExpression():Bool {
+		if (!(check(TokenKind.Identifier) && textOf(current()) == "await"))
+			return false;
+		return switch peekKind(1) {
+			case TokenKind.LeftParen:
+				spanOf(current()).end < startOf(ahead(1)) && parenthesesHoldSingleExpression(1);
+			case TokenKind.Identifier:
+				textOf(ahead(1)) != "is";
+			case TokenKind.This | TokenKind.New | TokenKind.Try | TokenKind.Switch | TokenKind.If
+				| TokenKind.BoolTrue | TokenKind.BoolFalse | TokenKind.Integer | TokenKind.Float
+				| TokenKind.StringLiteral | TokenKind.RegexLiteral | TokenKind.At | TokenKind.Not
+				| TokenKind.BitNot | TokenKind.Minus | TokenKind.LeftBrace | TokenKind.Function:
+				true;
+			default:
+				false;
+		};
+	}
+
 	function parsePrimary():AstExprId {
 		var b = activeBuilder;
 		if (match(TokenKind.Backslash))
@@ -3015,6 +3146,12 @@ class Parser {
 			var value = parsePrimary();
 			return b.emitPropagate(value, start.merge(b.exprSpanAt(value)));
 		}
+		if (isAwaitExpression()) {
+			var start = spanOf(advance());
+			// Same prefix precedence as `try` (`Propagate`) and `!`: `await client.get(url)` awaits the call, `await a + await b` adds the results.
+			var value = parsePrimary();
+			return b.emitAwait(value, start.merge(b.exprSpanAt(value)));
+		}
 		if (match(TokenKind.Throw)) {
 			var start = spanOf(previous()), value = parseExpr();
 			return b.emitThrowExpr(value, start.merge(b.exprSpanAt(value)));
@@ -3036,8 +3173,13 @@ class Parser {
 			var value = parseExpr();
 			return b.emitCast(value, null, start.merge(b.exprSpanAt(value)));
 		}
-		if (match(TokenKind.Function)) {
-			var start = spanOf(previous()), identity = openLambda();
+		if (check(TokenKind.Function)
+			|| (check(TokenKind.Identifier) && textOf(current()) == "async" && peekKind(1) == TokenKind.Function)) {
+			var isAsync = !check(TokenKind.Function);
+			var start = spanOf(advance());
+			if (isAsync)
+				consume(TokenKind.Function);
+			var identity = openLambda();
 			consume(TokenKind.LeftParen);
 			var arguments:Array<AstBodyArgument> = [],
 				argTypesForSig:Array<AstArgument> = [];
@@ -3074,7 +3216,8 @@ class Parser {
 				end = statementEndCol(bodyStart, bodyCount),
 				span = start.merge(end);
 			closeLambda();
-			var lamId = b.emitLambda(arguments, bodyStart, bodyCount, identity, span);
+			var lamId = b.emitLambda(arguments, bodyStart, bodyCount, identity, span, null, null, null,
+				isAsync ? true : null);
 			if (result == null)
 				return lamId;
 			// Lambda carries no result type; bind it through a typed local like a named local function.
@@ -3082,12 +3225,44 @@ class Parser {
 			var decl = b.emitVarDeclaration(name, localFunctionType(argTypesForSig, result), lamId, span, span);
 			return b.emitBlockExpression(b.pushPool1(decl), 1, b.emitVariable(name, span), span);
 		}
-		if (check(TokenKind.Identifier) && peekKind(1) == TokenKind.Arrow) {
+		if (check(TokenKind.Identifier) && textOf(current()) == "async" && peekKind(1) == TokenKind.LeftParen
+			&& parenthesizedLambdaAheadAt(position + 1)) {
+			var start = spanOf(advance());
+			advance();
+			var arguments:Array<AstBodyArgument> = [];
+			if (!check(TokenKind.RightParen)) {
+				do {
+					var optional = match(TokenKind.Question),
+						argumentStart = spanOf(current()),
+						nameToken = consume(TokenKind.Identifier),
+						argumentName = textOf(nameToken);
+					var argumentType = match(TokenKind.Colon) ? parseType() : InferredType,
+						defaultValue:AstExprId = match(TokenKind.Assign) ? parseExpr() : AstExprId.NONE,
+						esc:Null<Bool> = escapingByDefault ? true : null;
+					arguments.push(new AstBodyArgument(b.internString(argumentName), b.internType(argumentType),
+						b.pushExtraSpan(spanTo(argumentStart, previous())), b.pushExtraSpan(spanOf(nameToken)),
+						optional, defaultValue, -1, null, null, AstBodyBuilder.encodeOptBool(esc)));
+				} while (match(TokenKind.Comma));
+			}
+			consume(TokenKind.RightParen);
+			consume(TokenKind.Arrow);
+			var identity = openLambda(), bodyCount = parseArrowFunctionBody(), bodyStart = lastSliceStart;
+			closeLambda();
+			return b.emitLambda(arguments, bodyStart, bodyCount, identity,
+				start.merge(statementEndCol(bodyStart, bodyCount)), null, null, null, true);
+		}
+		if ((check(TokenKind.Identifier) && peekKind(1) == TokenKind.Arrow)
+			|| (check(TokenKind.Identifier) && textOf(current()) == "async"
+			&& peekKind(1) == TokenKind.Identifier && peekKind(2) == TokenKind.Arrow)) {
+			var isAsync = peekKind(1) != TokenKind.Arrow;
+			var start = spanOf(current());
+			if (isAsync)
+				advance();
 			var argument = advance(),
-				start = spanOf(argument),
+				argSpan = spanOf(argument),
 				identity = openLambda();
 			advance();
-			var argSpanId = b.pushExtraSpan(start),
+			var argSpanId = b.pushExtraSpan(argSpan),
 				esc:Null<Bool> = escapingByDefault ? true : null,
 				arguments:Array<AstBodyArgument> = [
 					new AstBodyArgument(b.internString(textOf(argument)), b.internType(InferredType), argSpanId,
@@ -3097,7 +3272,7 @@ class Parser {
 				bodyStart = lastSliceStart;
 			closeLambda();
 			return b.emitLambda(arguments, bodyStart, bodyCount, identity,
-				start.merge(statementEndCol(bodyStart, bodyCount)));
+				start.merge(statementEndCol(bodyStart, bodyCount)), null, null, null, isAsync ? true : null);
 		}
 		if (match(TokenKind.If)) {
 			var start = spanOf(previous()),
@@ -3515,8 +3690,11 @@ class Parser {
 			default: false;
 		};
 
-	function parenthesizedLambdaAhead():Bool {
-		var depth = 0, cursor = position;
+	inline function parenthesizedLambdaAhead():Bool
+		return parenthesizedLambdaAheadAt(position);
+
+	function parenthesizedLambdaAheadAt(cursor:Int):Bool {
+		var depth = 0;
 		while (cursor < tokens.length) {
 			switch kindAt(cursor) {
 				case LeftParen:
@@ -5011,7 +5189,8 @@ class Parser {
 				NewArray(_, _, span), NewMap(_, _, span), Index(_, _, span),
 				PostfixIncrement(_, _, span), AssignmentValue(_, span), Lambda(_, _, _, span), And(_, _, span),
 				Or(_, _, span), Conditional(_, _, _, span), BlockExpression(_, _, span),
-				ThrowExpression(_, span), Propagate(_, span), BreakExpression(span), ContinueExpression(span),
+				ThrowExpression(_, span), Propagate(_, span), Await(_, span), BreakExpression(span),
+				ContinueExpression(span),
 				SwitchExpression(_, _, _, span), Cast(_, _, span), CheckType(_, _, span), IsType(_, _, span),
 				TextOf(_, span),
 				Capture(_, _, span), Extractor(_, _, span), Spread(_, span), NamedArgument(_, _, span),

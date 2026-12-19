@@ -24,7 +24,8 @@ class AstChildren {
 				NewMap(_, _, _), Lambda(_, _, _, _), DefaultArgument(_):
 			case AssignmentValue(store, _):
 				visitStatement(store, visitor);
-			case Member(value, _, _), Negate(value, _), Not(value, _), Propagate(value, _), ThrowExpression(value, _),
+			case Member(value, _, _), Negate(value, _), Not(value, _), Propagate(value, _), Await(value, _),
+				ThrowExpression(value, _),
 				Cast(value, _, _),
 				CheckType(value, _, _), IsType(value, _, _), TextOf(value, _), GenericCall(value, _, _),
 				NewArray(_, value, _),
@@ -131,7 +132,8 @@ class AstChildren {
 				KeyPathLiteral(_, _, _),
 				NewMap(_, _, _), Lambda(_, _, _, _), DefaultArgument(_): [];
 			case AssignmentValue(store, _): statementExpressions(store);
-			case Member(value, _, _), Negate(value, _), Not(value, _), Propagate(value, _), ThrowExpression(value, _),
+			case Member(value, _, _), Negate(value, _), Not(value, _), Propagate(value, _), Await(value, _),
+				ThrowExpression(value, _),
 				Cast(value, _, _),
 				CheckType(value, _, _), IsType(value, _, _), TextOf(value, _), GenericCall(value, _, _),
 				NewArray(_, value, _),

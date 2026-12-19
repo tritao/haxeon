@@ -3,6 +3,7 @@ package compiler.driver;
 import compiler.Compiler;
 import compiler.backend.BackendTarget;
 import compiler.backend.BackendTargets;
+import compiler.backend.wasm.runtime.WasmBuiltinRuntime;
 import compiler.compilation.BackendArtifact.HlArtifact;
 import compiler.compilation.BuildResults;
 import compiler.compilation.BuildResults.StoredBuild;
@@ -179,27 +180,25 @@ class CompilerSession {
 	static function hostInterfaces(target:Null<BackendTarget>, stdlib:String):{
 		interfaces:Array<String>,
 		projections:Array<String>
-	} return switch target {
-		case Wasm32 | WasmGc: {
-			interfaces: [
-				Path.join([stdlib, "haxeon/wasm/HaxeonHost.hxi"]),
-				Path.join([stdlib, "haxeon/wasm/HaxeonCrypto.hxi"]),
-				Path.join([stdlib, "haxeon/wasm/HaxeonLz4.hxi"]),
-				Path.join([stdlib, "haxeon/wasm/HaxeonBlake3.hxi"]),
-				Path.join([stdlib, "haxeon/wasm/HaxeonChaCha20.hxi"]),
-				Path.join([stdlib, "haxeon/wasm/HaxeonDeflate.hxi"])
-			],
-			projections: [
-				Path.join([stdlib, "haxeon/wasm/HaxeonHost.hxmap"]),
-				Path.join([stdlib, "haxeon/wasm/HaxeonCrypto.hxmap"]),
-				Path.join([stdlib, "haxeon/wasm/HaxeonLz4.hxmap"]),
-				Path.join([stdlib, "haxeon/wasm/HaxeonBlake3.hxmap"]),
-				Path.join([stdlib, "haxeon/wasm/HaxeonChaCha20.hxmap"]),
-				Path.join([stdlib, "haxeon/wasm/HaxeonDeflate.hxmap"])
-			]
+	} {
+		return switch target {
+			case Wasm32 | WasmGc:
+				var interfaces = [Path.join([stdlib, "haxeon/wasm/HaxeonHost.hxi"])];
+				var projections = [Path.join([stdlib, "haxeon/wasm/HaxeonHost.hxmap"])];
+				for (file in WasmBuiltinRuntime.hostInterfaceFiles()) {
+					var full = Path.join([stdlib, "haxeon/wasm/" + file]);
+					if (StringTools.endsWith(file, ".hxi"))
+						interfaces.push(full);
+					else
+						projections.push(full);
+				}
+				{
+					interfaces:interfaces, projections:projections
+				};
+			case _:
+				{interfaces: [], projections: []};
 		};
-		case _: {interfaces: [], projections: []};
-	};
+	}
 
 	/**
 	 * Stdlib modules a Wasm host calls into: haxeon.wasm.Uncaught in every guest, which reports an exception that escapes;

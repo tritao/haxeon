@@ -272,7 +272,7 @@ class WasmGcBytes {
 			}
 			return body;
 		}
-		if (name == "__bytes_get_i32" || name == "getI32") {
+		if (name == "getI32") {
 			if ((switch (output.type) {
 				case I32: false;
 				default: true;
@@ -287,15 +287,12 @@ class WasmGcBytes {
 				default: true;
 			})
 				|| argumentLocals.length != 2)
-				throw new InternalError("Invalid Wasm GC Bytes.getInt32 signature");
-			var body = managedByteGetI32(argumentLocals[0], argumentLocals[1], outputLocal);
-			return name == "getI32" ? body : insideBytes(argumentLocals[0], argumentLocals[1], 4, body, I32Const(0),
-				outputLocal);
+				throw new InternalError("Invalid Wasm GC HXI i32 getter signature");
+			return managedByteGetI32(argumentLocals[0], argumentLocals[1], outputLocal);
 		}
-		if (name == "__bytes_try_set_i32" || name == "setI32") {
+		if (name == "setI32") {
 			if ((switch (output.type) {
-				case Void: name != "setI32";
-				case Bool: name == "setI32";
+				case Void: false;
 				default: true;
 			})
 				|| arguments.length != 3
@@ -312,14 +309,12 @@ class WasmGcBytes {
 				default: true;
 			})
 				|| argumentLocals.length != 3)
-				throw new InternalError("Invalid Wasm GC Bytes.setInt32 signature");
-			return checkedWrite(name == "setI32", argumentLocals[0], argumentLocals[1], 4,
-				managedByteSetI32(argumentLocals[0], argumentLocals[1], argumentLocals[2]), outputLocal);
+				throw new InternalError("Invalid Wasm GC HXI i32 setter signature");
+			return managedByteSetI32(argumentLocals[0], argumentLocals[1], argumentLocals[2]);
 		}
-		if (name == "__bytes_try_set_float" || name == "setF32") {
+		if (name == "setF32") {
 			if ((switch (output.type) {
-				case Void: name != "setF32";
-				case Bool: name == "setF32";
+				case Void: false;
 				default: true;
 			})
 				|| arguments.length != 3
@@ -336,14 +331,14 @@ class WasmGcBytes {
 				default: true;
 			})
 				|| argumentLocals.length != 3)
-				throw new InternalError("Invalid Wasm GC Bytes.setFloat signature");
+				throw new InternalError("Invalid Wasm GC HXI f32 setter signature");
 			var floatBitsLocal = representation.allocateLocal(I32);
-			return checkedWrite(name == "setF32", argumentLocals[0], argumentLocals[1], 4, [
+			return [
 				LocalGet(argumentLocals[2]),
 				F32DemoteF64,
 				I32ReinterpretF32,
 				LocalSet(floatBitsLocal)
-			].concat(managedByteSetI32(argumentLocals[0], argumentLocals[1], floatBitsLocal)), outputLocal);
+			].concat(managedByteSetI32(argumentLocals[0], argumentLocals[1], floatBitsLocal));
 		}
 		if (name == "getI64") {
 			if ((switch (output.type) {
@@ -385,7 +380,7 @@ class WasmGcBytes {
 				throw new InternalError("Invalid Wasm GC HXI i64 setter signature");
 			return managedByteSetI64(argumentLocals[0], argumentLocals[1], argumentLocals[2]);
 		}
-		if (name == "__bytes_get_float" || name == "getF32") {
+		if (name == "getF32") {
 			if ((switch (output.type) {
 				case F64: false;
 				default: true;
@@ -401,13 +396,11 @@ class WasmGcBytes {
 			})
 				|| argumentLocals.length != 2)
 				throw new InternalError("Invalid Wasm GC HXI f32 getter signature");
-			var bits = representation.allocateLocal(I32),
-				body = managedByteGetI32(argumentLocals[0], argumentLocals[1], bits)
-					.concat([LocalGet(bits), F32ReinterpretI32, F64PromoteF32, LocalSet(outputLocal)]);
-			return name == "getF32" ? body : insideBytes(argumentLocals[0], argumentLocals[1], 4, body, F64Const(0),
-				outputLocal);
+			var bits = representation.allocateLocal(I32);
+			return managedByteGetI32(argumentLocals[0], argumentLocals[1], bits)
+				.concat([LocalGet(bits), F32ReinterpretI32, F64PromoteF32, LocalSet(outputLocal)]);
 		}
-		if (name == "__bytes_get_double" || name == "getF64") {
+		if (name == "getF64") {
 			if ((switch (output.type) {
 				case F64: false;
 				default: true;
@@ -423,16 +416,13 @@ class WasmGcBytes {
 			})
 				|| argumentLocals.length != 2)
 				throw new InternalError("Invalid Wasm GC HXI f64 getter signature");
-			var bits = representation.allocateLocal(I64),
-				body = managedByteGetI64(argumentLocals[0], argumentLocals[1], bits)
-					.concat([LocalGet(bits), F64ReinterpretI64, LocalSet(outputLocal)]);
-			return name == "getF64" ? body : insideBytes(argumentLocals[0], argumentLocals[1], 8, body, F64Const(0),
-				outputLocal);
+			var bits = representation.allocateLocal(I64);
+			return managedByteGetI64(argumentLocals[0], argumentLocals[1], bits)
+				.concat([LocalGet(bits), F64ReinterpretI64, LocalSet(outputLocal)]);
 		}
-		if (name == "__bytes_try_set_double" || name == "setF64") {
+		if (name == "setF64") {
 			if ((switch (output.type) {
-				case Void: name != "setF64";
-				case Bool: name == "setF64";
+				case Void: false;
 				default: true;
 			})
 				|| arguments.length != 3
@@ -451,12 +441,11 @@ class WasmGcBytes {
 				|| argumentLocals.length != 3)
 				throw new InternalError("Invalid Wasm GC HXI f64 setter signature");
 			var bits = representation.allocateLocal(I64);
-			return checkedWrite(name == "setF64", argumentLocals[0], argumentLocals[1], 8, [
+			return [
 				LocalGet(argumentLocals[2]),
 				I64ReinterpretF64,
 				LocalSet(bits)
-			].concat(managedByteSetI64(argumentLocals[0], argumentLocals[1], bits)),
-				outputLocal);
+			].concat(managedByteSetI64(argumentLocals[0], argumentLocals[1], bits));
 		}
 		if (name == "structCopy") {
 			if ((switch (output.type) {
@@ -675,7 +664,7 @@ class WasmGcBytes {
 			body = body.concat(managedByteSetI32(argumentLocals[0], argumentLocals[1], tokenLocal));
 			return body;
 		}
-		if (name == "__bytes_view" || name == "structSlice" || name == "__bytes_sub") {
+		if (name == "__bytes_view" || name == "structSlice") {
 			if ((switch (output.type) {
 				case ManagedBytes: false;
 				default: true;
@@ -695,27 +684,7 @@ class WasmGcBytes {
 			})
 				|| argumentLocals.length != 3)
 				throw new InternalError('Invalid Wasm GC $name signature');
-			return name == "__bytes_view"
-				|| name == "structSlice" ? managedBytesView(argumentLocals[0], argumentLocals[1], argumentLocals[2],
-				outputLocal) : managedBytesSub(argumentLocals[0], argumentLocals[1], argumentLocals[2], outputLocal);
-		}
-		if (name == "__bytes_compare") {
-			if ((switch (output.type) {
-				case I32: false;
-				default: true;
-			})
-				|| arguments.length != 2
-				|| (switch (arguments[0].type) {
-				case ManagedBytes: false;
-				default: true;
-			})
-				|| (switch (arguments[1].type) {
-				case ManagedBytes: false;
-				default: true;
-			})
-				|| argumentLocals.length != 2)
-				throw new InternalError("Invalid Wasm GC Bytes.compare signature");
-			return managedBytesCompare(argumentLocals[0], argumentLocals[1], outputLocal);
+			return managedBytesView(argumentLocals[0], argumentLocals[1], argumentLocals[2], outputLocal);
 		}
 		if (name == "__bytes_to_string") {
 			if ((switch (output.type) {
@@ -727,28 +696,6 @@ class WasmGcBytes {
 			}) || argumentLocals.length != 1)
 				throw new InternalError("Invalid Wasm GC Bytes.toString signature");
 			return managedBytesToString(argumentLocals[0], outputLocal);
-		}
-		if (name == "__bytes_get_string") {
-			if ((switch (output.type) {
-				case Bytes: false;
-				default: true;
-			})
-				|| arguments.length != 3
-				|| (switch (arguments[0].type) {
-				case ManagedBytes: false;
-				default: true;
-			})
-				|| (switch (arguments[1].type) {
-				case I32: false;
-				default: true;
-			})
-				|| (switch (arguments[2].type) {
-				case I32: false;
-				default: true;
-			})
-				|| argumentLocals.length != 3)
-				throw new InternalError("Invalid Wasm GC Bytes.getString signature");
-			return managedBytesGetString(argumentLocals[0], argumentLocals[1], argumentLocals[2], outputLocal);
 		}
 		return UseDefault;
 	}
@@ -988,33 +935,6 @@ class WasmGcBytes {
 		return body;
 	}
 
-	function managedBytesSub(bytesLocal:Int, offsetLocal:Int, lengthLocal:Int, destination:Int):Array<WasmInstruction> {
-		var body = checkedByteRange(plan.managedBytesTypeIndex, bytesLocal, offsetLocal, lengthLocal),
-			storage = representation.allocateLocal(Ref({nullable: false, heap: Type(plan.byteArrayTypeIndex)}));
-		body = body.concat([
-			LocalGet(lengthLocal),
-			ArrayNewDefault(plan.byteArrayTypeIndex),
-			LocalSet(storage),
-			LocalGet(storage),
-			I32Const(0),
-			LocalGet(bytesLocal),
-			StructGet(plan.managedBytesTypeIndex, 0),
-			LocalGet(bytesLocal),
-			StructGet(plan.managedBytesTypeIndex, 1),
-			LocalGet(offsetLocal),
-			I32Add,
-			LocalGet(lengthLocal),
-			ArrayCopy(plan.byteArrayTypeIndex, plan.byteArrayTypeIndex),
-			LocalGet(storage),
-			I32Const(0),
-			LocalGet(lengthLocal),
-			RefNull(Any),
-			StructNew(plan.managedBytesTypeIndex),
-			LocalSet(destination)
-		]);
-		return body;
-	}
-
 	function managedBytesCopy(destinationLocal:Int, destinationOffsetLocal:Int, sourceLocal:Int,
 			lengthLocal:Int):Array<WasmInstruction> {
 		var sourceOffsetLocal = representation.allocateLocal(I32),
@@ -1089,105 +1009,6 @@ class WasmGcBytes {
 		return body;
 	}
 
-	function managedBytesCompare(leftLocal:Int, rightLocal:Int, destination:Int):Array<WasmInstruction> {
-		var leftLength = representation.allocateLocal(I32),
-			rightLength = representation.allocateLocal(I32),
-			index = representation.allocateLocal(I32),
-			body:Array<WasmInstruction> = [
-				LocalGet(leftLocal),
-				StructGet(plan.managedBytesTypeIndex, 2),
-				LocalSet(leftLength),
-				LocalGet(rightLocal),
-				StructGet(plan.managedBytesTypeIndex, 2),
-				LocalSet(rightLength),
-				I32Const(0),
-				LocalSet(destination),
-				I32Const(0),
-				LocalSet(index),
-				Block(null),
-				Loop(null),
-				LocalGet(index),
-				LocalGet(leftLength),
-				I32LtS,
-				I32Eqz,
-				LocalGet(index),
-				LocalGet(rightLength),
-				I32LtS,
-				I32Eqz,
-				I32Or,
-				BrIf(1),
-				LocalGet(leftLocal),
-				StructGet(plan.managedBytesTypeIndex, 0),
-				LocalGet(leftLocal),
-				StructGet(plan.managedBytesTypeIndex, 1),
-				LocalGet(index),
-				I32Add,
-				ArrayGetUnsigned(plan.byteArrayTypeIndex),
-				LocalGet(rightLocal),
-				StructGet(plan.managedBytesTypeIndex, 0),
-				LocalGet(rightLocal),
-				StructGet(plan.managedBytesTypeIndex, 1),
-				LocalGet(index),
-				I32Add,
-				ArrayGetUnsigned(plan.byteArrayTypeIndex),
-				I32LtS,
-				If(null),
-				I32Const(-1),
-				LocalSet(destination),
-				Br(2),
-				End,
-				LocalGet(rightLocal),
-				StructGet(plan.managedBytesTypeIndex, 0),
-				LocalGet(rightLocal),
-				StructGet(plan.managedBytesTypeIndex, 1),
-				LocalGet(index),
-				I32Add,
-				ArrayGetUnsigned(plan.byteArrayTypeIndex),
-				LocalGet(leftLocal),
-				StructGet(plan.managedBytesTypeIndex, 0),
-				LocalGet(leftLocal),
-				StructGet(plan.managedBytesTypeIndex, 1),
-				LocalGet(index),
-				I32Add,
-				ArrayGetUnsigned(plan.byteArrayTypeIndex),
-				I32LtS,
-				If(null),
-				I32Const(1),
-				LocalSet(destination),
-				Br(2),
-				End,
-				LocalGet(index),
-				I32Const(1),
-				I32Add,
-				LocalSet(index),
-				Br(0),
-				End,
-				End
-			];
-		body = body.concat([
-			LocalGet(destination),
-			I32Eqz,
-			If(null),
-			LocalGet(leftLength),
-			LocalGet(rightLength),
-			I32LtS,
-			If(null),
-			I32Const(-1),
-			LocalSet(destination),
-			Else,
-			LocalGet(rightLength),
-			LocalGet(leftLength),
-			I32LtS,
-			If(null),
-			I32Const(1),
-			LocalSet(destination),
-			End,
-			End,
-			End
-		]);
-		return body;
-	}
-
 	function managedBytesToString(bytesLocal:Int, destination:Int):Array<WasmInstruction> {
 		var length = representation.allocateLocal(I32),
 			storage = representation.allocateLocal(Ref({nullable: false, heap: Type(plan.byteArrayTypeIndex)}));
@@ -1229,34 +1050,6 @@ class WasmGcBytes {
 			StructNew(plan.bytesTypeIndex),
 			LocalSet(destination)
 		]);
-	}
-
-	function managedBytesGetString(bytesLocal:Int, offsetLocal:Int, lengthLocal:Int,
-			destination:Int):Array<WasmInstruction> {
-		var body = checkedByteRange(plan.managedBytesTypeIndex, bytesLocal, offsetLocal, lengthLocal),
-			storage = representation.allocateLocal(Ref({nullable: false, heap: Type(plan.byteArrayTypeIndex)}));
-		body = body.concat([
-			LocalGet(lengthLocal),
-			ArrayNewDefault(plan.byteArrayTypeIndex),
-			LocalSet(storage),
-			LocalGet(storage),
-			I32Const(0),
-			LocalGet(bytesLocal),
-			StructGet(plan.managedBytesTypeIndex, 0),
-			LocalGet(bytesLocal),
-			StructGet(plan.managedBytesTypeIndex, 1),
-			LocalGet(offsetLocal),
-			I32Add,
-			LocalGet(lengthLocal),
-			ArrayCopy(plan.byteArrayTypeIndex, plan.byteArrayTypeIndex),
-			LocalGet(storage),
-			I32Const(0),
-			LocalGet(lengthLocal),
-			I32Const(0),
-			StructNew(plan.bytesTypeIndex),
-			LocalSet(destination)
-		]).concat(representation.strings.countUnits(destination));
-		return body;
 	}
 
 	function checkedByteRange(wrapperType:Int, bytesLocal:Int, offsetLocal:Int,
@@ -1329,18 +1122,6 @@ class WasmGcBytes {
 			destination:Int):Array<WasmInstruction>
 		return byteIndexOutside(bytesLocal, indexLocal, width).concat([If(null), outside, LocalSet(destination), Else])
 			.concat(body).concat([End]);
-
-	/**
-	 * A write of `width` bytes at `indexLocal`: an HXI accessor's traps outside the bytes; a Bytes writer's stores nothing there and
-	 * sets `destination` to whether it stored, for the caller to throw Haxe's OutsideBounds.
-	 */
-	function checkedWrite(trapping:Bool, bytesLocal:Int, indexLocal:Int, width:Int, body:Array<WasmInstruction>,
-			destination:Int):Array<WasmInstruction>
-		return trapping ? body : insideBytes(bytesLocal, indexLocal, width, body.concat([
-			I32Const(1),
-			LocalSet(destination)
-		]),
-			I32Const(0), destination);
 
 	function checkedByteIndex(wrapperType:Int, bytesLocal:Int, indexLocal:Int, width:Int):Array<WasmInstruction> {
 		var body:Array<WasmInstruction> = [LocalGet(indexLocal), I32Const(0), I32LtS, If(null)];

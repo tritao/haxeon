@@ -1,6 +1,7 @@
 package compiler.service;
 
 import compiler.backend.BackendTargets;
+import compiler.backend.wasm.runtime.WasmBuiltinRuntime;
 import compiler.core.Paths;
 import compiler.driver.QueryStoreFiles;
 import compiler.ffi.FfiRegistry.FfiConfiguration;
@@ -342,17 +343,8 @@ class BuildCacheLoader {
 	static function isWasmHostFfiPath(path:String):Bool {
 		var normalized = StringTools.replace(path, "\\", "/");
 		return StringTools.endsWith(normalized, "haxeon/wasm/HaxeonHost.hxi")
-			|| StringTools.endsWith(normalized, "haxeon/wasm/HaxeonCrypto.hxi")
-			|| StringTools.endsWith(normalized, "haxeon/wasm/HaxeonLz4.hxi")
-			|| StringTools.endsWith(normalized, "haxeon/wasm/HaxeonBlake3.hxi")
-			|| StringTools.endsWith(normalized, "haxeon/wasm/HaxeonChaCha20.hxi")
-			|| StringTools.endsWith(normalized, "haxeon/wasm/HaxeonDeflate.hxi")
 			|| StringTools.endsWith(normalized, "haxeon/wasm/HaxeonHost.hxmap")
-			|| StringTools.endsWith(normalized, "haxeon/wasm/HaxeonCrypto.hxmap")
-			|| StringTools.endsWith(normalized, "haxeon/wasm/HaxeonLz4.hxmap")
-			|| StringTools.endsWith(normalized, "haxeon/wasm/HaxeonBlake3.hxmap")
-			|| StringTools.endsWith(normalized, "haxeon/wasm/HaxeonChaCha20.hxmap")
-			|| StringTools.endsWith(normalized, "haxeon/wasm/HaxeonDeflate.hxmap");
+			|| WasmBuiltinRuntime.isBuiltinHostFfiPath(normalized);
 	}
 
 	static function sortedFfiTexts(texts:Null<Array<String>>):Array<String> {

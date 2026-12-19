@@ -1,6 +1,6 @@
 package std.fs;
 
-import haxe.io.Bytes;
+import std.bytes.Bytes;
 
 /** What takes the notes: `std.build.InputFiles`'s recorder. Each path is as `absolute` names it. */
 interface FileObserver {

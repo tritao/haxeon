@@ -80,7 +80,7 @@ class BuiltinMethodCalls {
 		if (nonNegativeConstant(positionId) && (lengthId == TypedExprId.NONE || nonNegativeConstant(lengthId))) {
 			var endId = lengthId == TypedExprId.NONE ? TypedExprId.NONE : b.emitBinary(KAdd, positionId, lengthId, TInt,
 				span);
-			return b.emitExprDirect(KStringSubstring, TString, span, receiverId, positionId, endId);
+			return emitStringSubstringId(receiverId, positionId, endId, span);
 		}
 		var contextName = session.currentContext.name,
 			id = session.counters.nextBuiltinTemporary(contextName);
@@ -110,8 +110,7 @@ class BuiltinMethodCalls {
 				TInt,
 				span);
 		}
-		return b.emitBlockSince(stmtMark, b.emitExprDirect(KStringSubstring, TString, span, receiverLocal, startLocal,
-			endId), TString, span);
+		return b.emitBlockSince(stmtMark, emitStringSubstringId(receiverLocal, startLocal, endId, span), TString, span);
 	}
 
 	static function isEnumValue(type:CompilerType):Bool
@@ -125,14 +124,26 @@ class BuiltinMethodCalls {
 	 * element's equality helper is requested here. The elaboration pass makes it for a type parameter's element.
 	 */
 	public function arraySearchId(name:String, receiverId:TypedExprId, valueId:TypedExprId, span:SourceSpan,
-			request:Bool = false):TypedExprId {
+			request:Bool = false, ?scope:Scope):TypedExprId {
 		var b = bodyTyper.activeBuilder,
-			element = searchedElement(b.exprTypeAt(receiverId));
+			element = searchedElement(b.exprTypeAt(receiverId)),
+			operation = indexOperation(element);
 		if (request)
 			requestArrayValueEquality(element, span);
-		if (name == "remove")
+		if (name == "remove") {
+			if (operation == "index_of") {
+				var wasm = wasmGenericArrayCallId(StdlibNames.WASM_ARRAYS_REMOVE, [receiverId, valueId], element, span,
+					scope ?? new Scope());
+				if (wasm != TypedExprId.NONE)
+					return wasm;
+			}
 			return collectionCallId(receiverId, "remove", [valueId], TBool, span);
-		var indexId = collectionCallId(receiverId, indexOperation(element), [valueId], TInt, span);
+		}
+		var indexId = if (operation == "index_of") {
+			var wasm = wasmGenericArrayCallId(StdlibNames.WASM_ARRAYS_INDEX_OF, [receiverId, valueId], element, span,
+				scope ?? new Scope());
+			wasm != TypedExprId.NONE ? wasm : collectionCallId(receiverId, operation, [valueId], TInt, span);
+		} else collectionCallId(receiverId, operation, [valueId], TInt, span);
 		return name == "indexOf" ? indexId : b.emitBinary(KLessEqual, b.emitIntLiteral(0, TInt, span), indexId, TBool,
 			span);
 	}
@@ -196,8 +207,12 @@ class BuiltinMethodCalls {
 		var build = ARRAY_INTRINSICS.get(name);
 		// `join` is written in Haxe for any element; the runtime joins Strings itself.
 		if (build == null && name == "join" && TypeRelations.equals(enumAbstractStorage(element), TString))
-			build = (methods, call, element) -> methods.collectionCallId(call.receiverId, "join", call.argumentIds,
-				TString, call.span);
+			build = (methods, call, element) -> {
+				var wasm = methods.wasmArrayCallId(StdlibNames.WASM_ARRAYS_JOIN_STRINGS,
+					[call.receiverId, call.argumentIds[0]], TString, call.span);
+				wasm != TypedExprId.NONE ? wasm : methods.collectionCallId(call.receiverId, "join", call.argumentIds,
+					TString, call.span);
+			};
 		if (build == null) {
 			var libraryId = typeBuiltinMethodId(StdlibNames.ARRAY_METHODS, "Array", receiverId, name, arguments, span,
 				scope);
@@ -239,18 +254,33 @@ class BuiltinMethodCalls {
 		"add" => (methods, call, element) -> methods.bodyTyper.activeBuilder.emitBinary(KArrayPush, call.receiverId,
 		call.argumentIds[0], TInt, call.span),
 		"unshift" => (methods, call, element) -> methods.movingEntries(call,
-		methods.bodyTyper.activeBuilder.emitBinary(KArrayUnshift, call.receiverId, call.argumentIds[0], TInt,
-		call.span)),
+		{var wasm = methods.wasmGenericArrayCallId(StdlibNames.WASM_ARRAYS_UNSHIFT,
+		[call.receiverId, call.argumentIds[0]], element, call.span, call.scope);
+	wasm != TypedExprId.NONE ? wasm : methods.bodyTyper.activeBuilder.emitBinary(KArrayUnshift, call.receiverId,
+		call.argumentIds[0], TInt, call.span);
+	}),
 		"pop" => (methods, call, element) -> methods.movingEntries(call, methods.takeOrNullId(call.receiverId, element,
 		arrayId -> methods.bodyTyper.activeBuilder.emitUnary(KArrayPop, arrayId, element, call.span), call.span)),
-		"shift" => (methods, call, element) -> methods.movingEntries(call, methods.takeOrNullId(call.receiverId,
-		element, arrayId -> methods.collectionCallId(arrayId, "shift", [], element, call.span), call.span)),
+		"shift" => (methods, call, element) -> methods.movingEntries(call,
+		{var wasm = methods.wasmGenericArrayCallId(StdlibNames.WASM_ARRAYS_SHIFT, [call.receiverId], element,
+		call.span, call.scope);
+	wasm != TypedExprId.NONE ? wasm : methods.takeOrNullId(call.receiverId, element,
+		arrayId -> methods.collectionCallId(arrayId, "shift", [], element, call.span), call.span);
+	}),
 		"insert" => (methods, call, element) -> methods.movingEntries(call,
-		methods.collectionCallId(call.receiverId, "insert", call.argumentIds, TVoid, call.span)),
+		{var wasm = methods.wasmGenericArrayCallId(StdlibNames.WASM_ARRAYS_INSERT,
+		[call.receiverId, call.argumentIds[0], call.argumentIds[1]], element, call.span, call.scope);
+	wasm != TypedExprId.NONE ? wasm : methods.collectionCallId(call.receiverId, "insert", call.argumentIds,
+		TVoid, call.span);
+	}),
 		"resize" => (methods, call, element) -> methods.movingEntries(call, methods.arrayResizeId(call, element)),
 		"truncate" => (methods, call, element) -> methods.movingEntries(call, methods.arrayTruncateId(call)),
 		"reverse" => (methods, call, element) -> methods.movingEntries(call,
-		methods.collectionCallId(call.receiverId, "reverse", [], TVoid, call.span)),
+		{var wasm = methods.wasmGenericArrayCallId(StdlibNames.WASM_ARRAYS_REVERSE, [call.receiverId], element,
+		call.span, call.scope);
+	wasm != TypedExprId.NONE ? wasm : methods.collectionCallId(call.receiverId, "reverse", [], TVoid,
+		call.span);
+	}),
 		"splice" => (methods, call, element) -> methods.movingEntries(call,
 		methods.collectionCallId(call.receiverId, "splice", call.argumentIds, CompilerTypes.array(element),
 		call.span)),
@@ -266,12 +296,12 @@ class BuiltinMethodCalls {
 		], CompilerTypes.array(element), call.span)),
 		"iterator" => (methods, call, element) -> methods.iteratorId(call.receiverId, element, call.span),
 		"sort" => (methods, call, element) -> {
-			methods.calls.functionValues.invalidateClosureWrites(call.written.syntax(0), null, call.scope);
-			call.scope.invalidateAllExpressions();
-			methods.movingEntries(call, methods.bodyTyper.activeBuilder.emitBinary(KArraySort, call.receiverId,
-				call.argumentIds[0], TVoid, call.span));
-		},
-			"exists" => (methods, call, element) -> {
+		methods.calls.functionValues.invalidateClosureWrites(call.written.syntax(0), null, call.scope);
+		call.scope.invalidateAllExpressions();
+		methods.movingEntries(call, methods.bodyTyper.activeBuilder.emitBinary(KArraySort, call.receiverId,
+			call.argumentIds[0], TVoid, call.span));
+	},
+		"exists" => (methods, call, element) -> {
 		methods.calls.functionValues.invalidateClosureWrites(call.written.syntax(0), null, call.scope);
 		call.scope.invalidateAllExpressions();
 		methods.arrayExistsId(call.receiverId, element, call.argumentIds[0], call.span);
@@ -285,25 +315,33 @@ class BuiltinMethodCalls {
 	 * The String methods the compiler implements, each building its operation from the typed call. `std.builtin.StringMethods`
 	 * declares exactly these as `extern` functions.
 	 */
-	static final STRING_INTRINSICS:Map<String, (BuiltinMethodCalls, BuiltinCall) -> TypedExprId> = [
-		"charAt" => (methods, call) -> methods.bodyTyper.activeBuilder.emitBinary(KStringCharAt, call.receiverId,
-			call.argumentIds[0], TString, call.span),
+	static final STRING_INTRINSICS:Map<String, (BuiltinMethodCalls, BuiltinCall) -> TypedExprId> =
+		["charAt" => (methods, call) -> methods.emitStringCharAtId(call.receiverId, call.argumentIds[0], call.span),
 		"charCodeAt" => (methods, call) -> methods.bodyTyper.activeBuilder.emitBinary(KStringCharCodeAt,
-			call.receiverId, call.argumentIds[0], TInt, call.span),
+		call.receiverId, call.argumentIds[0], TInt, call.span),
 		"indexOf" => (methods, call) -> methods.withOptionalId(call, 1, false,
-			(textId, needleId, startId) -> startId == TypedExprId.NONE
-			? methods.bodyTyper.activeBuilder.emitBinary(KStringIndexOf, textId, needleId, TInt, call.span)
-			: methods.callId("__string_index_of_from", [textId, needleId, startId], TInt, call.span)),
+		(textId, needleId, startId) -> methods.emitStringIndexOfId(textId, needleId, startId, call.span)),
 		"lastIndexOf" => (methods, call) -> methods.withOptionalId(call, 1, false,
-			(textId, needleId, startId) -> startId == TypedExprId.NONE
-			? methods.callId("__string_last_index_of", [textId, needleId], TInt, call.span)
-			: methods.callId("__string_last_index_of_from", [textId, needleId, startId], TInt, call.span)),
-		"substr" => (methods, call) -> methods.withOptionalId(call, 1, false,
+		(textId, needleId, startId) -> {
+			var wasm = methods.wasmStringCallId(StdlibNames.WASM_STRINGS_LAST_INDEX_OF, [
+				textId,
+				needleId,
+				startId == TypedExprId.NONE ? methods.bodyTyper.activeBuilder.emitIntLiteral(0x7fffffff, TInt,
+					call.span) : startId
+			], TInt, call.span);
+			wasm != TypedExprId.NONE ? wasm : startId == TypedExprId.NONE
+				? methods.callId("__string_last_index_of", [textId, needleId], TInt, call.span)
+				: methods.callId("__string_last_index_of_from", [textId, needleId, startId], TInt, call.span);
+		}),
+			"substr" => (methods, call) -> methods.withOptionalId(call, 1, false,
 			(textId, positionId, lengthId) -> methods.typeSubstrId(textId, positionId, lengthId, call.span)),
-		"substring" => (methods, call) -> methods.substringId(call),
-		"split" => (methods, call) -> methods.callId("__string_split", [call.receiverId, call.argumentIds[0]],
-			CompilerTypes.ARRAY_STRING, call.span)
-	];
+			"substring" => (methods, call) -> methods.substringId(call),
+			"split" => (methods, call) -> {
+		var wasm = methods.wasmStringCallId(StdlibNames.WASM_STRINGS_SPLIT, [call.receiverId, call.argumentIds[0]],
+			CompilerTypes.ARRAY_STRING, call.span);
+		wasm != TypedExprId.NONE ? wasm : methods.callId("__string_split", [call.receiverId, call.argumentIds[0]],
+			CompilerTypes.ARRAY_STRING, call.span);
+	}];
 
 	/**
 	 * Whether the compiler expands each call of the function `name` instead of calling it: an intrinsic (`StdlibNames`), or a
@@ -539,7 +577,7 @@ class BuiltinMethodCalls {
 				name == "indexOf" ? TInt : TBool, call.span);
 		}
 		requestArrayValueEquality(element, call.span);
-		return arraySearchId(name, call.receiverId, valueId, call.span);
+		return arraySearchId(name, call.receiverId, valueId, call.span, false, call.scope);
 	}
 
 	/**
@@ -561,8 +599,62 @@ class BuiltinMethodCalls {
 
 	function substringId(call:BuiltinCall):TypedExprId
 		return withOptionalId(call, 1, false,
-			(textId, startId, endId) -> bodyTyper.activeBuilder.emitExprDirect(KStringSubstring, TString, call.span,
-			textId, startId, endId));
+			(textId, startId, endId) -> emitStringSubstringId(textId, startId, endId, call.span));
+
+	public function emitStringCharAtId(textId:TypedExprId, indexId:TypedExprId, span:SourceSpan):TypedExprId {
+		var wasm = wasmStringCallId(StdlibNames.WASM_STRINGS_CHAR_AT, [textId, indexId], TString, span);
+		return wasm != TypedExprId.NONE ? wasm : bodyTyper.activeBuilder.emitBinary(KStringCharAt, textId, indexId,
+			TString, span);
+	}
+
+	public function emitStringIndexOfId(textId:TypedExprId, needleId:TypedExprId, startId:TypedExprId,
+			span:SourceSpan):TypedExprId {
+		var wasm = wasmStringCallId(StdlibNames.WASM_STRINGS_INDEX_OF, [
+			textId,
+			needleId,
+			startId == TypedExprId.NONE ? bodyTyper.activeBuilder.emitIntLiteral(0, TInt, span) : startId
+		], TInt, span);
+		return wasm != TypedExprId.NONE ? wasm : startId == TypedExprId.NONE
+			? bodyTyper.activeBuilder.emitBinary(KStringIndexOf, textId, needleId, TInt, span)
+			: callId("__string_index_of_from", [textId, needleId, startId], TInt, span);
+	}
+
+	public function emitStringSubstringId(textId:TypedExprId, startId:TypedExprId, endId:TypedExprId,
+			span:SourceSpan):TypedExprId {
+		var wasm = endId == TypedExprId.NONE ? wasmStringCallId(StdlibNames.WASM_STRINGS_SUBSTRING_TO_END,
+			[textId, startId], TString, span) : wasmStringCallId(StdlibNames.WASM_STRINGS_SUBSTRING,
+			[textId, startId, endId], TString, span);
+		return wasm != TypedExprId.NONE ? wasm : bodyTyper.activeBuilder.emitExprDirect(KStringSubstring, TString,
+			span, textId, startId, endId);
+	}
+
+	function wasmStringCallId(functionName:String, argumentIds:Array<TypedExprId>, resultType:CompilerType,
+			span:SourceSpan):TypedExprId {
+		if (session.signatureOf(functionName) == null)
+			return TypedExprId.NONE;
+		session.runtimeDependencyTracker.record(session.currentContext.name, StdlibNames.WASM_STRINGS);
+		return callId(functionName, argumentIds, resultType, span);
+	}
+
+	function wasmArrayCallId(functionName:String, argumentIds:Array<TypedExprId>, resultType:CompilerType,
+			span:SourceSpan):TypedExprId {
+		if (session.signatureOf(functionName) == null)
+			return TypedExprId.NONE;
+		session.runtimeDependencyTracker.record(session.currentContext.name, StdlibNames.WASM_ARRAYS);
+		return callId(functionName, argumentIds, resultType, span);
+	}
+
+	function wasmGenericArrayCallId(functionName:String, argumentIds:Array<TypedExprId>, element:CompilerType,
+			span:SourceSpan, scope:Scope):TypedExprId {
+		if (session.relations.isValueClass(ConversionResolver.nonNullable(element)))
+			return TypedExprId.NONE;
+		var method = session.signatureOf(functionName);
+		if (method == null)
+			return TypedExprId.NONE;
+		session.runtimeDependencyTracker.record(session.currentContext.name, StdlibNames.WASM_ARRAYS);
+		return genericInstantiation.specializeId(functionName, method, argumentIds, span, scope,
+			StdlibNames.WASM_ARRAYS, true, ["T" => element]);
+	}
 
 	/** Whether `id` is the null an omitted optional argument of a declared built-in method takes. */
 	static function isOmittedId(b:TypedBodyBuilder, id:TypedExprId):Bool

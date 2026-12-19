@@ -35,7 +35,10 @@ class CompilerIntrinsics {
 		definitions.push(native("__std_int_dynamic", "haxeon_runtime", "__std_int_dynamic", [TDynamic], TInt));
 		definitions.push(native("__std_string", "haxeon_runtime", "__std_string", [TDynamic], TString, [
 			StdlibNames.FLOAT_TEXT_FORMAT,
-			StdlibNames.VALUE_TEXT_OF_ARRAY
+			StdlibNames.VALUE_TEXT_OF_ARRAY,
+			StdlibNames.WASM_STRINGS_INT_TO_STRING,
+			StdlibNames.WASM_STRINGS_INT64_TO_STRING,
+			StdlibNames.WASM_STRINGS_UINT64_TO_STRING
 		]));
 		definitions.push(native("__dynamic_equal", "haxeon_runtime", "__dynamic_equal", [TDynamic, TDynamic], TBool));
 		// An anonymous object built field by field: lowering emits these for object literals with dynamic fields.

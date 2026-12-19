@@ -903,13 +903,10 @@ class WasmGcModuleBuilder {
 	@:allow(compiler.backend.wasm.gc.WasmGcRepresentation)
 	static function isOutlinedGcNative(symbol:String):Bool {
 		return switch (symbol) {
-			case "__string_compare_full", "__string_concat", "__string_equal", "__string_hash", "__string_length",
-				"__string_char_at", "__string_char_code_at", "__string_from_char_code", "__string_byte_slice",
-				"__string_starts_with", "__string_ends_with", "__string_index_of", "__string_index_of_from",
-				"__string_last_index_of", "__string_last_index_of_from", "__string_to_lower_case",
-				"__string_to_upper_case", "__string_split", "__string_substring", "__int64_to_string",
-				"__bytes_of_string", "__bytes_to_string", "__bytes_get_string", "__bytes_compare",
-				"__bytes_try_blit", "__bytes_set_utf8", "__bytes_sub",
+			case "__string_concat", "__string_equal", "__string_hash", "__string_length",
+				"__string_char_code_at", "__string_byte_slice",
+				"__bytes_of_string", "__bytes_to_string",
+				"__bytes_try_blit", "__bytes_set_utf8",
 				"__dynamic_equal", "__dynamic_object_type_id", "fun_compare", "__std_int_dynamic":
 				true;
 			default:
@@ -1001,7 +998,7 @@ class WasmGcModuleBuilder {
 			|| WasmGcDynamicArrays.isOperation(name))
 			return true;
 		return switch name {
-			case "__array_join_bytes", "__math_ceil", "__math_floor",
+			case "__math_ceil", "__math_floor",
 				"__math_pow", "__math_cos", "__math_sin", "__math_tan", "__math_sqrt", "__math_abs", "__math_min",
 				"__math_max", "__math_atan2",
 				"__math_fmod", "__math_round", "__math_exp", "__math_log",
@@ -1020,11 +1017,10 @@ class WasmGcModuleBuilder {
 				"__bytes_alloc", "__bytes_of_string", "__string_utf8_length", "__string_byte_at", "__string_byte_slice",
 				"__bytes_set_utf8", "__bytes_length",
 				"__bytes_get", "__bytes_try_set",
-				"__bytes_try_blit", "__bytes_get_i32", "__bytes_get_float", "__bytes_get_double", "__bytes_try_set_i32",
-				"__bytes_try_set_float", "__bytes_try_set_double", "getI8", "setI8",
+				"__bytes_try_blit", "getI8", "setI8",
 				"getU8", "setU8", "getI16", "setI16", "getU16", "setU16", "getI32", "setI32", "getI64", "setI64",
 				"getF32", "setF32", "getF64", "setF64",
-				"__bytes_view", "__bytes_sub", "__bytes_compare", "__bytes_to_string", "__bytes_get_string",
+				"__bytes_view", "__bytes_to_string",
 				"structCopy", "structCopyPointer",
 				"structSetBorrowedBytes", "structUtf8Copy", "structSetUtf8", "structSlice", "structStorage",
 				"structGetRoots", "structSetRoots", "structFromLinear",
@@ -1032,14 +1028,8 @@ class WasmGcModuleBuilder {
 				"nativeCallbackPointer",
 				"structGetPointer", "structGetUtf8",
 				"native_pointer_close", "native_pointer_is_closed", "native_pointer_owned_from_slot", "__string_length",
-				"__string_char_at",
-				"__string_char_code_at", "__string_concat", "__string_equal", "__string_hash", "__string_compare_full",
-				"__string_starts_with", "__string_ends_with",
-				"__int64_to_string", "__string_index_of", "__string_index_of_from",
-				"__string_last_index_of",
-				"__string_last_index_of_from", "__string_to_lower_case", "__string_to_upper_case", "__string_split",
-				"__string_substring",
-				"__string_from_char_code", "__wasm_memory_load_i32", "__runtime_ascii_string", "__runtime_set_ascii",
+				"__string_char_code_at", "__string_concat", "__string_equal", "__string_hash",
+				"__wasm_memory_load_i32", "__runtime_ascii_string", "__runtime_set_ascii",
 				WasmModuleSupport.HOST_STACK_CAPTURE, WasmModuleSupport.HOST_STACK_BYTE,
 				"sys_time",
 				"__sys_monotonic_time",

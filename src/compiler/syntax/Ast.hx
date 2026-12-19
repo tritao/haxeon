@@ -549,6 +549,12 @@ enum AstExpression {
 	 */
 	Propagate(value:AstExpression, span:SourceSpan);
 
+	/**
+	 * `await value`: suspends the enclosing `async` function or lambda until the `std.async.Future` `value` settles
+	 * (ADR 0045).
+	 */
+	Await(value:AstExpression, span:SourceSpan);
+
 	/** `break` or `continue` where a value is expected, as in `if (skip) continue else value`: it gives no value. */
 	BreakExpression(span:SourceSpan);
 	ContinueExpression(span:SourceSpan);
@@ -610,7 +616,7 @@ enum AstExpression {
 	 * holds is not in scope in its own initializer.
 	 */
 	Lambda(arguments:Array<AstArgument>, statements:Array<AstStatement>, identity:String, span:SourceSpan,
-		?isInline:Bool, ?isNamed:Bool, ?generic:AstLocalGenerics);
+		?isInline:Bool, ?isNamed:Bool, ?generic:AstLocalGenerics, ?isAsync:Bool);
 }
 
 /** Compile-time query over a fixed native ABI layout. */
@@ -740,6 +746,9 @@ typedef AstFunction = {
 
 	/** Declared `inline`; the inliner treats it as a strong hint. */
 	final ?isInline:Bool;
+
+	/** Declared `async`; lowered to a stackless state machine returning `std.async.Future<T>` (ADR 0045). */
+	final ?isAsync:Bool;
 
 	final ?metadata:Array<AstMetadata>;
 	final ?typeParameters:Array<String>;

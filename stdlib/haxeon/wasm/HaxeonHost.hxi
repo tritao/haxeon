@@ -39,4 +39,18 @@ interface HaxeonHost @target("portable-abi32") @library("haxeon_host") {
 	 * Removes a function-table entry made by callback_create.
 	 */
 	extern fn callback_close(callback: i32) -> void;
+	/**
+	 * Fills `out` with `len` cryptographically secure random bytes from the host's CSPRNG.
+	 * Returns 1 on success, 0 on failure.
+	 */
+	extern fn randomBytes(out: ptr<u8> @in_array("len"), len: u32) -> i32 @symbol("haxeon_host_random_bytes");
+	/**
+	 * Schedules a one-shot host timer to fire after `delay_ms` milliseconds, invoking the guest's
+	 * exported host callback dispatcher with `callback_id`. Returns a positive timer handle.
+	 */
+	extern fn setTimeout(delay_ms: i32, callback_id: i32) -> i32 @symbol("haxeon_host_set_timeout");
+	/**
+	 * Cancels a pending timer previously returned by `setTimeout`. Does nothing if already fired or cleared.
+	 */
+	extern fn clearTimeout(timer_id: i32) -> void @symbol("haxeon_host_clear_timeout");
 }

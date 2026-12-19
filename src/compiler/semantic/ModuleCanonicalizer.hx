@@ -1363,6 +1363,10 @@ class ModuleCanonicalizer {
 				var mark = changes.count,
 					next = rewriteExpression(value, module, locals, aliases, changes);
 				changes.count == mark ? e : Propagate(next, s);
+			case Await(value, s):
+				var mark = changes.count,
+					next = rewriteExpression(value, module, locals, aliases, changes);
+				changes.count == mark ? e : Await(next, s);
 			case And(a, b, s):
 				var mark = changes.count,
 					na = rewriteExpression(a, module, locals, aliases, changes),
@@ -1648,7 +1652,7 @@ class ModuleCanonicalizer {
 				var mark = changes.count,
 					next = rewriteExpression(target, module, locals, aliases, changes);
 				changes.count == mark ? e : PostfixIncrement(next, delta, s);
-			case Lambda(arguments, body, identity, s, isInline, isNamed, generic):
+			case Lambda(arguments, body, identity, s, isInline, isNamed, generic, isAsync):
 				var mark = changes.count;
 				if (generic != null && aliases != null) {
 					aliases = copyAliases(aliases);
@@ -1669,7 +1673,8 @@ class ModuleCanonicalizer {
 							constraints: nextConstraints ?? []
 						};
 				}
-				changes.count == mark ? e : Lambda(nextArgs, nextBody, identity, s, isInline, isNamed, nextGeneric);
+				changes.count == mark ? e : Lambda(nextArgs, nextBody, identity, s, isInline, isNamed, nextGeneric,
+					isAsync);
 		}
 
 	public static function canonicalOptionalExpression(e:Null<AstExpression>, module:String,
@@ -2197,7 +2202,7 @@ class ModuleCanonicalizer {
 				| KOr | KRange | KIndex | KExtractor:
 				patchColumnarExpr(p, body.exprArg0At(id), module, locals, aliases, changes);
 				patchColumnarExpr(p, body.exprArg1At(id), module, locals, aliases, changes);
-			case KNegate | KNot | KPropagate | KThrowExpression | KSpread | KTextOf | KPostfixIncrement:
+			case KNegate | KNot | KPropagate | KAwait | KThrowExpression | KSpread | KTextOf | KPostfixIncrement:
 				patchColumnarExpr(p, body.exprArg0At(id), module, locals, aliases, changes);
 			case KCapture | KNamedArgument:
 				patchColumnarExpr(p, body.exprArg1At(id), module, locals, aliases, changes);
@@ -2449,7 +2454,7 @@ class ModuleCanonicalizer {
 						lamGeneric.parameters, changes);
 					if (changes.count > markC)
 						p.patchLambda(lamIdx, new AstBodyLambda(lam.arguments, lam.identity, lam.isInline, lam.isNamed,
-							{parameters: lamGeneric.parameters, constraints: nextConstraints ?? []}));
+							{parameters: lamGeneric.parameters, constraints: nextConstraints ?? []}, lam.isAsync));
 				}
 			default:
 				p.needsRebuild = true;

@@ -146,6 +146,7 @@ class AstFunctions {
 			visibility: fn.visibility,
 			isExtern: isExtern ?? fn.isExtern,
 			isInline: fn.isInline,
+			isAsync: fn.isAsync,
 			metadata: metadata,
 			typeParameters: typeParameters,
 			typeConstraints: typeConstraints,

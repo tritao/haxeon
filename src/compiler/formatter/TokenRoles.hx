@@ -54,6 +54,9 @@ class TokenRoles {
 	/** A `+` or `-` that is a sign, not an addition: `-1`, `(-x)`, `for (...) -1`. */
 	public final unarySigns = new Map<Int, Bool>();
 
+	/** Contextual prefix keywords (`async` before `(...) ->`, `await` before ` (...)`) that take a space before `(`. */
+	public final spacedPrefixKeywords = new Map<Int, Bool>();
+
 	final tokens:Array<FormatToken>;
 	final syntax:TokenStructure;
 
@@ -94,6 +97,9 @@ class TokenRoles {
 				case TokenKind.Plus | TokenKind.Minus:
 					if (isUnary(index))
 						unarySigns.set(token.start, true);
+				case TokenKind.Identifier:
+					if (isSpacedPrefixKeyword(step))
+						spacedPrefixKeywords.set(token.start, true);
 				default:
 			}
 			if (endsMetadata(step))
@@ -159,6 +165,38 @@ class TokenRoles {
 		if (before >= 0 && (kind(before) == TokenKind.Identifier || kind(before) == TokenKind.New))
 			before--;
 		return before >= 0 && kind(before) == TokenKind.Function;
+	}
+
+	function isSpacedPrefixKeyword(step:Int):Bool {
+		if (step + 1 >= code.length || kind(step + 1) != TokenKind.LeftParen)
+			return false;
+		var token = tokens[code[step]];
+		if (token.text == "async") {
+			var close = matchOf(step + 1);
+			return close >= 0 && close + 1 < code.length && kind(close + 1) == TokenKind.Arrow;
+		}
+		if (token.text == "await") {
+			var open = tokens[code[step + 1]];
+			if (token.end == open.start)
+				return false;
+			var close = matchOf(step + 1);
+			if (close < 0 || close == step + 2)
+				return false;
+			var depth = 0;
+			for (cursor in (step + 2)...close) {
+				switch kind(cursor) {
+					case TokenKind.LeftParen | TokenKind.LeftBracket | TokenKind.LeftBrace:
+						depth++;
+					case TokenKind.RightParen | TokenKind.RightBracket | TokenKind.RightBrace:
+						depth--;
+					case TokenKind.Comma if (depth == 0):
+						return false;
+					default:
+				}
+			}
+			return true;
+		}
+		return false;
 	}
 
 	/** `?` is the conditional operator only right after an operand; elsewhere it marks an optional parameter or field. */

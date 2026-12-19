@@ -1,13 +1,9 @@
 package std.crypto;
 
-import std.bytes.Bytes;
-#if wasm
-import std.random.Random;
-#else
-import std.random.SecureRandom;
-#end
 import std.RuntimeError;
 import std.RuntimeErrorKind;
+import std.bytes.Bytes;
+import std.random.SecureRandom;
 import std.time.Clock;
 
 /*
@@ -15,35 +11,9 @@ import std.time.Clock;
  * `Uuid.parse(text)` after `import std.crypto.Uuid;`.
  */
 
-#if wasm
-internal var fallbackRng:Null<Random> = null;
-internal var fallbackCounter:Int = 0;
-
-internal function randomBytes16():Bytes {
-	var rng = fallbackRng;
-	if (rng == null) {
-		rng = Random.fromEntropy();
-		fallbackRng = rng;
-	}
-	fallbackCounter++;
-	var bytes = Bytes.alloc(16);
-	for (i in 0...4) {
-		var word = rng.nextInt() ^ (fallbackCounter * 0x9E3779B9 + i * 0x85EBCA6B);
-		bytes.set(i * 4, word & 0xFF);
-		bytes.set(i * 4 + 1, (word >>> 8) & 0xFF);
-		bytes.set(i * 4 + 2, (word >>> 16) & 0xFF);
-		bytes.set(i * 4 + 3, (word >>> 24) & 0xFF);
-	}
-	return bytes;
-}
-#else
-internal function randomBytes16():Bytes
-	return SecureRandom.bytes(16);
-#end
-
 /** A random UUID v4 (RFC 9562) in canonical 36-character lowercase hexadecimal form. */
 function v4():String {
-	var bytes = randomBytes16();
+	var bytes = SecureRandom.bytes(16);
 	bytes.set(6, (bytes.get(6) & 0x0F) | 0x40);
 	bytes.set(8, (bytes.get(8) & 0x3F) | 0x80);
 	return format(bytes);
@@ -51,7 +21,7 @@ function v4():String {
 
 /** A Unix-epoch millisecond time-ordered UUID v7 (RFC 9562) in canonical 36-character lowercase hexadecimal form. */
 function v7():String {
-	var bytes = randomBytes16();
+	var bytes = SecureRandom.bytes(16);
 	var msFloat = (Clock.unixTime() * 1000.0).floor();
 	if (msFloat < 0.0)
 		msFloat = 0.0;

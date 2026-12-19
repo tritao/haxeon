@@ -91,6 +91,7 @@ enum abstract AstExprKind(Int) from Int to Int {
 	var KAssignmentValue = 70;
 	var KLambda = 71;
 	var KObjectInitializer = 72;
+	var KAwait = 73;
 }
 
 /** Compact 1-byte discriminant for `AstStatement`. */
@@ -219,14 +220,16 @@ final class AstBodyLambda {
 	public final isInline:Int;
 	public final isNamed:Int;
 	public final generic:Null<AstLocalGenerics>;
+	public final isAsync:Int;
 
 	public function new(arguments:Array<AstBodyArgument>, identity:Int, isInline:Int, isNamed:Int,
-			generic:Null<AstLocalGenerics>) {
+			generic:Null<AstLocalGenerics>, isAsync:Int = -1) {
 		this.arguments = arguments;
 		this.identity = identity;
 		this.isInline = isInline;
 		this.isNamed = isNamed;
 		this.generic = generic;
+		this.isAsync = isAsync;
 	}
 }
 
@@ -680,7 +683,8 @@ final class AstBody {
 				| KNullLiteral | KUnreachable | KEmptyExpression | KErrorExpression | KVariable | KTemporaryVariable
 				| KDeclaredVariable | KDefaultArgument | KBreakExpression | KContinueExpression | KNativeLayoutQuery
 				| KKeyPathLiteral | KNewMap:
-			case KMember | KNegate | KNot | KSpread | KThrowExpression | KPropagate | KCast | KCheckType | KIsType
+			case KMember | KNegate | KNot | KSpread | KThrowExpression | KPropagate | KAwait | KCast | KCheckType
+				| KIsType
 				| KTextOf | KGenericCall | KPostfixIncrement:
 				onExpr(exprArg0At(id));
 			case KCapture | KNamedArgument | KNewArray:
@@ -1159,6 +1163,8 @@ final class AstBody {
 				ThrowExpression(decodeExpression(exprArg0At(id)), span);
 			case KPropagate:
 				Propagate(decodeExpression(exprArg0At(id)), span);
+			case KAwait:
+				Await(decodeExpression(exprArg0At(id)), span);
 			case KBreakExpression:
 				BreakExpression(span);
 			case KContinueExpression:
@@ -1304,7 +1310,7 @@ final class AstBody {
 				var lam = lambdaAt(id);
 				Lambda(decodeLambdaArguments(id), decodeBlock(exprArg1At(id), exprAuxAt(id)), strings[lam.identity],
 					span,
-					decodeOptBool(lam.isInline), decodeOptBool(lam.isNamed), lam.generic);
+					decodeOptBool(lam.isInline), decodeOptBool(lam.isNamed), lam.generic, decodeOptBool(lam.isAsync));
 			default:
 				throw new InternalError('Unknown AstBody expression kind ${exprKindAt(id)}');
 		};
@@ -1781,9 +1787,9 @@ final class AstBodyBuilder {
 	}
 
 	public function emitLambda(arguments:Array<AstBodyArgument>, bodyStart:Int, bodyCount:Int, identity:String,
-			span:SourceSpan, ?isInline:Bool, ?isNamed:Bool, ?generic:AstLocalGenerics):AstExprId {
+			span:SourceSpan, ?isInline:Bool, ?isNamed:Bool, ?generic:AstLocalGenerics, ?isAsync:Bool):AstExprId {
 		var lamId = addLambda(new AstBodyLambda(arguments, internString(identity), encodeOptBool(isInline),
-			encodeOptBool(isNamed), generic));
+			encodeOptBool(isNamed), generic, encodeOptBool(isAsync)));
 		return emitExprRow(KLambda, span, lamId, bodyStart, bodyCount);
 	}
 
@@ -1993,6 +1999,9 @@ final class AstBodyBuilder {
 
 	public inline function emitPropagate(value:AstExprId, span:SourceSpan):AstExprId
 		return emitExprRow(KPropagate, span, value, 0, 0);
+
+	public inline function emitAwait(value:AstExprId, span:SourceSpan):AstExprId
+		return emitExprRow(KAwait, span, value, 0, 0);
 
 	public inline function emitBreakExpr(span:SourceSpan):AstExprId
 		return emitExprRow(KBreakExpression, span, 0, 0, 0);
@@ -2450,6 +2459,8 @@ final class AstBodyBuilder {
 				emitExprRow(KThrowExpression, span, encodeExpression(expr), 0, 0);
 			case Propagate(value, span):
 				emitExprRow(KPropagate, span, encodeExpression(value), 0, 0);
+			case Await(value, span):
+				emitExprRow(KAwait, span, encodeExpression(value), 0, 0);
 			case BreakExpression(span):
 				emitExprRow(KBreakExpression, span, 0, 0, 0);
 			case ContinueExpression(span):
@@ -2584,7 +2595,7 @@ final class AstBodyBuilder {
 				emitExprRow(KPostfixIncrement, span, encodeExpression(target), delta, 0);
 			case AssignmentValue(store, span):
 				emitExprRow(KAssignmentValue, span, encodeStatement(store), 0, 0);
-			case Lambda(arguments, statements, identity, span, isInline, isNamed, generic):
+			case Lambda(arguments, statements, identity, span, isInline, isNamed, generic, isAsync):
 				var builtArgs:Array<AstBodyArgument> = [];
 				for (arg in arguments) {
 					var defId = arg.defaultValue == null ? AstExprId.NONE : encodeExpression(arg.defaultValue);
@@ -2599,7 +2610,7 @@ final class AstBodyBuilder {
 					lambdas = table = [];
 				var lamId = table.length;
 				table.push(new AstBodyLambda(builtArgs, internString(identity), encodeOptBool(isInline),
-					encodeOptBool(isNamed), generic));
+					encodeOptBool(isNamed), generic, encodeOptBool(isAsync)));
 				emitExprRow(KLambda, span, lamId, stmtsStart, statements.length);
 		};
 	}

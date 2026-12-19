@@ -130,7 +130,8 @@ class AstScan {
 				exprReturnsColumnar(body, body.exprArg1At(id), valueOnly);
 			case KAssignmentValue:
 				returnsColumnarStmt(body, body.exprArg0At(id), valueOnly);
-			case KMember | KNegate | KNot | KSpread | KThrowExpression | KPropagate | KCast | KCheckType | KIsType
+			case KMember | KNegate | KNot | KSpread | KThrowExpression | KPropagate | KAwait | KCast | KCheckType
+				| KIsType
 				| KTextOf | KGenericCall | KPostfixIncrement:
 				exprReturnsColumnar(body, body.exprArg0At(id), valueOnly);
 			case KAdd | KSub | KMul | KDiv | KMod | KBitAnd | KBitXor | KBitOr | KShiftLeft | KShiftRight
@@ -511,7 +512,8 @@ class AstScan {
 			case KContinueExpression: jump == LoopJump.Continue;
 			case KAnnotatedExpression | KNewArray | KCapture | KNamedArgument:
 				exprHasJumpColumnar(body, body.exprArg1At(eId), jump);
-			case KMember | KNegate | KNot | KPropagate | KThrowExpression | KCast | KCheckType | KIsType | KTextOf
+			case KMember | KNegate | KNot | KPropagate | KAwait | KThrowExpression | KCast | KCheckType | KIsType
+				| KTextOf
 				| KGenericCall | KPostfixIncrement | KSpread:
 				exprHasJumpColumnar(body, body.exprArg0At(eId), jump);
 			case KAdd | KSub | KMul | KDiv | KMod | KBitAnd | KBitXor | KBitOr | KShiftLeft | KShiftRight
@@ -760,7 +762,8 @@ class AstScan {
 				false;
 			case KAnnotatedExpression | KNewArray | KCapture | KNamedArgument:
 				exprMayRemoveMapEntriesColumnar(body, body.exprArg1At(eId), visitedKey);
-			case KMember | KNegate | KNot | KPropagate | KThrowExpression | KCast | KCheckType | KIsType | KTextOf
+			case KMember | KNegate | KNot | KPropagate | KAwait | KThrowExpression | KCast | KCheckType | KIsType
+				| KTextOf
 				| KGenericCall | KPostfixIncrement | KSpread:
 				exprMayRemoveMapEntriesColumnar(body, body.exprArg0At(eId), visitedKey);
 			case KAdd | KSub | KMul | KDiv | KMod | KBitAnd | KBitXor | KBitOr | KShiftLeft | KShiftRight
