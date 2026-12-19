@@ -10,7 +10,7 @@ class TypeConstructorCollisionMain {
 		compiler.update("nativekit/ui/widgets/Tabs.hx",
 			"package nativekit.ui.widgets; class Tabs { public function new() {} }");
 		compiler.update("nativekit/ui/widgets/Workspace.hx",
-			"package nativekit.ui.widgets; import nativekit.ui.core.DockNode; class Workspace { "
+			"package nativekit.ui.widgets; import nativekit.ui.core.DockNode; class Workspace { public function new() {} "
 			+ "public function make():DockNode return DockNode.Tabs([], 'active'); "
 			+ "public function render(node:DockNode):Void { switch (node) { "
 			+ "case DockNode.Empty: new Tabs(); case DockNode.Tabs(_, _): new Tabs(); "
