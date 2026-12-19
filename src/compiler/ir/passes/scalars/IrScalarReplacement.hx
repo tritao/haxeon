@@ -132,6 +132,31 @@ class IrBodyScalarReplacement {
 	final candidateTypes:Array<String> = [];
 
 	/**
+	 * Whether the tables of uses below are those of the body as it is: a replacement removes rows, adds some and turns reads
+	 * of its fields into the values that reach them, so it leaves them to be made again (`indexUses`).
+	 */
+	var usesReady = false;
+
+	/** Per value id, the candidate it is (an index), or -1. */
+	final candidateOf:Array<Int> = [];
+
+	/**
+	 * Per candidate, the rows that use it, each once, in layout order: a list of entries of `useRows` (the row) and `useBlocks`
+	 * (the index of its block) from `useHead` through `useNext`. A terminator uses only its first operand.
+	 */
+	final useHead:Array<Int> = [];
+
+	final useTail:Array<Int> = [];
+	final useNext:Array<Int> = [];
+	final useRows:Array<Int> = [];
+	final useBlocks:Array<Int> = [];
+
+	/** Per linked row, its position in its block, and how many `BeginTry` rows the block has up to it. */
+	final rowOrder:Array<Int> = [];
+
+	final rowTries:Array<Int> = [];
+
+	/**
 	 * Per block id, its dominance frontier in the order found, as a list of entries of `frontierTargets` from `frontierHead`
 	 * through `frontierNext`.
 	 */
@@ -227,6 +252,7 @@ class IrBodyScalarReplacement {
 		this.body = body;
 		this.objects = objects;
 		graphReady = false;
+		usesReady = false;
 		var changed = false;
 		if (findCandidates(replaceObjects) > 0) {
 			if (replaceObjects) {
@@ -391,17 +417,18 @@ class IrBodyScalarReplacement {
 			if (allocation < 0)
 				continue;
 			var descriptor = objects.get(typeName), replaced = false;
-			if (descriptor != null && IrScalarReplacement.hasValueField(descriptor, objects))
+			if (descriptor != null && IrScalarReplacement.hasValueField(descriptor, objects)) {
 				replaced = nested.tryReplace(this, object, typeName, home, allocation, hasHandlers, forcePhis, true);
-			else if (descriptor != null && knownFields(object, descriptor)
-				&& usesAreFieldAccesses(object, home, allocation, hasHandlers,
-				hasHandlers && !keepsRepresentation(descriptor)))
+				// A trial that is taken back writes rows too, so the uses are listed again either way.
+				usesReady = false;
+			} else if (descriptor != null && usesAreFieldAccesses(candidate, home, allocation, descriptor, hasHandlers))
 				replaced = replace(object, typeName, home, allocation, descriptor, forcePhis);
 			// A replaced object's reads became aliases of the values that reach them, and one may be a later candidate (an object
 			// stored in a field of this one): its uses are only seen through the rewritten operands.
 			if (replaced) {
 				changed = true;
 				body.sweepAliases();
+				usesReady = false;
 			}
 		}
 		return changed;
@@ -422,22 +449,55 @@ class IrBodyScalarReplacement {
 		return -1;
 	}
 
-	function knownFields(object:IrValueId, descriptor:IrObject):Bool {
-		var body = requireBody();
-		setFields(descriptor);
+	/**
+	 * Lists the uses of every candidate in one walk of the body, so that asking what uses one candidate costs its own uses
+	 * and not the body again.
+	 */
+	function indexUses():Void {
+		var body = requireBody(), count = candidateValues.length;
+		IrPassScratch.filledInts(candidateOf, body.valueLimit(), -1);
+		for (candidate in 0...count)
+			candidateOf[candidateValues[candidate]] = candidate;
+		IrPassScratch.filledInts(useHead, count, -1);
+		IrPassScratch.filledInts(useTail, count, -1);
+		useNext.truncate(0);
+		useRows.truncate(0);
+		useBlocks.truncate(0);
+		if (rowOrder.length < body.rowLimit()) {
+			rowOrder.resize(body.rowLimit());
+			rowTries.resize(body.rowLimit());
+		}
 		for (block in 0...body.blockCount()) {
-			var row = body.firstRow(block);
+			var row = body.firstRow(block), order = 0, tries = 0;
 			while (row >= 0) {
-				switch body.opcode(row) {
-					case IrOpcode.FieldGet, IrOpcode.FieldSet:
-						if (body.operand(row, 0) == object && fieldIndex(body.aux(row)) < 0)
-							return false;
-					default:
+				var opcode = body.opcode(row), operands = body.operandCount(row);
+				if (opcode == IrOpcode.BeginTry)
+					tries++;
+				rowOrder[row] = order++;
+				rowTries[row] = tries;
+				if (operands > 1 && opcode.isTerminator())
+					operands = 1;
+				for (index in 0...operands) {
+					var value:Int = body.operand(row, index), candidate = value < 0 ? -1 : candidateOf[value];
+					if (candidate < 0)
+						continue;
+					var last = useTail[candidate];
+					if (last >= 0 && useRows[last] == row)
+						continue;
+					var added = useRows.length;
+					useRows.push(row);
+					useBlocks.push(block);
+					useNext.push(-1);
+					if (last >= 0)
+						useNext[last] = added;
+					else
+						useHead[candidate] = added;
+					useTail[candidate] = added;
 				}
 				row = body.nextRow(row);
 			}
 		}
-		return true;
+		usesReady = true;
 	}
 
 	/** Whether every field of `descriptor` has the same representation in a register as in its storage. */
@@ -449,54 +509,48 @@ class IrBodyScalarReplacement {
 	}
 
 	/**
-	 * `IrScalarReplacement.usesAreFieldAccesses`: rows up to the allocation in its block count as before it. With `handlers`,
-	 * other blocks may only read the object, from blocks its block dominates; with `homeOnly`, no other block may use it.
+	 * `IrScalarReplacement.usesAreFieldAccesses` of candidate `candidate`, whose fields are `descriptor`'s: every use reads
+	 * or writes a field the descriptor has, and none stores the object itself. Rows up to the allocation in its block count
+	 * as before it. With `handlers`, other blocks may only read the object, from blocks its block dominates, and not when its
+	 * own block writes it after a `BeginTry`; with a field that does not keep its representation as well, no other block may
+	 * use it.
 	 */
-	function usesAreFieldAccesses(object:IrValueId, home:Int, allocation:Int, handlers:Bool, homeOnly:Bool):Bool {
-		var body = requireBody(), homeId = body.blockId(home), crossBlockRead = false, homeWriteAfterTry = false;
-		for (block in 0...body.blockCount()) {
-			var row = body.firstRow(block), after = false, seenTry = false;
-			while (row >= 0) {
-				var opcode = body.opcode(row), count = body.operandCount(row);
-				if (block == home && after && opcode == IrOpcode.BeginTry)
-					seenTry = true;
-				if (opcode.isTerminator()) {
-					if (count > 0 && body.operand(row, 0) == object)
-						return false;
-				} else if (opcode == IrOpcode.Phi) {
-					for (index in 0...count)
-						if (body.operand(row, index) == object)
-							return false;
-				} else {
-					var uses = 0;
-					for (index in 0...count)
-						if (body.operand(row, index) == object)
-							uses++;
-					if (uses > 0) {
-						if (block == home) {
-							if (!after)
-								return false;
-							if (handlers && seenTry && opcode == IrOpcode.FieldSet)
-								homeWriteAfterTry = true;
-						} else if (homeOnly || !graph.contains(body.blockId(block)))
-							return false;
-						else if (handlers) {
-							if (opcode != IrOpcode.FieldGet || !dominates(homeId, body.blockId(block)))
-								return false;
-							crossBlockRead = true;
-						}
-						switch opcode {
-							case IrOpcode.FieldGet:
-							case IrOpcode.FieldSet if (body.operand(row, 1) != object):
-							default:
-								return false;
-						}
-					}
-				}
-				if (row == allocation)
-					after = true;
-				row = body.nextRow(row);
+	function usesAreFieldAccesses(candidate:Int, home:Int, allocation:Int, descriptor:IrObject, handlers:Bool):Bool {
+		var body = requireBody(),
+			object = IrValueId.of(candidateValues[candidate]),
+			homeId = body.blockId(home),
+			homeOnly = handlers && !keepsRepresentation(descriptor),
+			crossBlockRead = false,
+			homeWriteAfterTry = false;
+		setFields(descriptor);
+		if (!usesReady)
+			indexUses();
+		var entry = useHead[candidate];
+		while (entry >= 0) {
+			var row = useRows[entry], block = useBlocks[entry], opcode = body.opcode(row);
+			if (opcode.isTerminator() || opcode == IrOpcode.Phi)
+				return false;
+			if (block == home) {
+				if (rowOrder[row] <= rowOrder[allocation])
+					return false;
+				if (handlers && opcode == IrOpcode.FieldSet && rowTries[row] > rowTries[allocation])
+					homeWriteAfterTry = true;
+			} else if (homeOnly || !graph.contains(body.blockId(block)))
+				return false;
+			else if (handlers) {
+				if (opcode != IrOpcode.FieldGet || !dominates(homeId, body.blockId(block)))
+					return false;
+				crossBlockRead = true;
 			}
+			switch opcode {
+				case IrOpcode.FieldGet:
+				case IrOpcode.FieldSet if (body.operand(row, 1) != object):
+				default:
+					return false;
+			}
+			if (body.operand(row, 0) == object && fieldIndex(body.aux(row)) < 0)
+				return false;
+			entry = useNext[entry];
 		}
 		return !(crossBlockRead && homeWriteAfterTry);
 	}
