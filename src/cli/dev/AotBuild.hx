@@ -4,6 +4,7 @@ import build.AotCompiler;
 import build.HashLinkPath;
 import build.execution.CompilerClient;
 import build.execution.ProcessRunner;
+import build.execution.ProcessStatus;
 import compiler.core.InternalError;
 import haxe.io.Path;
 import sys.FileSystem;
@@ -140,7 +141,7 @@ class AotBuild {
 		if (FileSystem.exists('$output.pdb'))
 			files.set('$output.pdb', Path.withoutExtension(published) + ".pdb");
 		for (from => to in files) {
-			status = Sys.command("cmake", [
+			status = ProcessStatus.run("cmake", [
 				'-DFROM=$from',
 				'-DTO=$to',
 				"-P",

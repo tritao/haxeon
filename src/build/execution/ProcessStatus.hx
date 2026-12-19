@@ -7,4 +7,31 @@ class ProcessStatus {
 	/** Waits for `process` to end and returns its exit code: a blocking `exitCode()`, which always has one. */
 	public static function wait(process:Process):Int
 		return process.exitCode() ?? throw new haxe.Exception("A process waited for has no exit code");
+
+	/**
+	 * Runs `program` with `arguments` in this process's directory and standard streams, waits for it and returns its exit
+	 * code: 128 plus the signal's number when a signal ended it, as a shell reports it; 127 when it cannot be found, and 126
+	 * when it cannot be started for another reason, after saying why on the standard error.
+	 *
+	 * Each argument reaches the program exactly as given, with no shell in between, so nothing needs quoting and the arguments
+	 * are bounded only by the system's limit on a program's arguments (on Linux, ARG_MAX for all of them together), not by
+	 * what one shell command line may hold (128 KB on Linux, which `Sys.command` with arguments is limited to, since it
+	 * joins them into the command line of `/bin/sh -c`).
+	 *
+	 * Built with stock Haxe (the bootstrap), which has no `std.process`, it runs through `Sys.command`; nothing the bootstrap
+	 * runs passes long arguments.
+	 */
+	public static function run(program:String, arguments:Array<String>):Int {
+		#if haxeon
+		return switch new std.process.Command(program).args(arguments).status() {
+			case Ok(Exited(code)): code;
+			case Ok(Signaled(signal)): 128 + signal;
+			case Err(error):
+				Sys.stderr().writeString('Could not start $program: ${error.describe()}\n');
+				error.match(NotFound) ? 127 : 126;
+		}
+		#else
+		return Sys.command(program, arguments);
+		#end
+	}
 }

@@ -64,7 +64,7 @@ class ToolArtifacts {
 	 * returns its exit status: `haxeon dev run`, `haxeon lsp` and `haxeon ffi`.
 	 */
 	public function run(request:ToolRequest, arguments:Array<String>):Int
-		return Sys.command(HashLinkPath.executable(Sdk.ofCheckout(home)), [resolve(request)].concat(arguments));
+		return ProcessStatus.run(HashLinkPath.executable(Sdk.ofCheckout(home)), [resolve(request)].concat(arguments));
 
 	/** The path of an up-to-date build of `request`, building it first when there is none. Throws when the build fails. */
 	public function resolve(request:ToolRequest):String {

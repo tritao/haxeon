@@ -472,7 +472,8 @@ class TestCatalog {
 		"AndroidBaselineMain",
 		"CompilerInputsMain",
 		"CompilerKeepAliveMain",
-		"MissingPathMain"
+		"MissingPathMain",
+		"ProcessRunMain"
 	];
 	static final runtimeMains = [
 		"EnumTagPatchMain",
