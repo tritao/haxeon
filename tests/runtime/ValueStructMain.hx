@@ -55,7 +55,7 @@ class ValueStructMain {
 		var nativeValue = new Compiler("stdlib");
 		nativeValue.livePatching = true;
 		nativeValue.update("Main.hx",
-			'@:value @:repr("C") class Point { public var x:Int32 = 0; } function main():Int return 42;');
+			'@:value @:repr("C") class Point { public var x:Int32; } function main():Int return 42;');
 		var nativeResult = nativeValue.compile("Main");
 		if ([for (object in nativeResult.ir.objects) if (object.name == "Point") object].length != 0)
 			throw "C-represented values must not produce HashLink object declarations";
