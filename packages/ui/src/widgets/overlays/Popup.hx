@@ -59,17 +59,17 @@ class Popup implements View {
 
 	final child:View;
 
-	/** Its left edge, in its parent's coordinates, on a whole unit (see `snap`). */
+	/** Its left edge, in its parent's coordinates. */
 	public final x:Float;
 
-	/** Its top edge, in its parent's coordinates, on a whole unit (see `snap`). */
+	/** Its top edge, in its parent's coordinates. */
 	public final y:Float;
 
 	/** The popup's box. */
 	public final style:LayoutStyle;
 	/**
 	 * The rectangle the popup opens at, in viewport coordinates, such as a pointer position; the layout places it below,
-	 * or above when there is more room there, from its measured size (`LayoutAnchor`). Its edges are on whole units.
+	 * or above when there is more room there, from its measured size (`LayoutAnchor`).
 	 */
 	public final anchor:Null<Rect>;
 
@@ -130,13 +130,13 @@ class Popup implements View {
 		if (child == null || !finite(x)
 			|| !finite(y)) throw new Exception("Popup requires content and a finite parent-relative position");
 		this.child = child;
-		this.x = snap(x);
-		this.y = snap(y);
+		this.x = x;
+		this.y = y;
 		this.style = style ?? new LayoutStyle();
 		hasDismissHandler = onDismiss != null;
 		this.onDismiss = onDismiss == null ? () -> {}
 			: onDismiss;
-		this.anchor = anchor == null ? null : snapRect(anchor);
+		this.anchor = anchor;
 		this.label = label;
 		this.modal = modal;
 		this.dimBackdrop = dimBackdrop;
@@ -148,20 +148,6 @@ class Popup implements View {
 		this.viewportMargin = viewportMargin;
 		this.flipHorizontally = flipHorizontally;
 		this.onOutsideClick = onOutsideClick;
-	}
-
-	/**
-	 * A position on a whole layout unit. A popup opened at a pointer gets a fractional one, and a panel there straddles
-	 * pixels: its border and its rows' edges are spread over two pixel rows each and look soft, where a popup opened at
-	 * a laid-out box's edge is crisp. Snapped, both are alike.
-	 */
-	static inline function snap(value:Float):Float
-		return Math.round(value);
-
-	/** `rect` with each edge on a whole layout unit. */
-	static function snapRect(rect:Rect):Rect {
-		var left = snap(rect.x), top = snap(rect.y);
-		return new Rect(left, top, snap(rect.x + rect.width) - left, snap(rect.y + rect.height) - top);
 	}
 
 	public function build(context:BuildContext):ViewRoot {

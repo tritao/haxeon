@@ -18,6 +18,7 @@ import haxeon.ui.docking.DockWorkspaceModel;
 import haxeon.ui.semantics.Semantics;
 import haxeon.ui.semantics.Semantics.AccessibilityRole;
 import haxeon.ui.widgets.layout.SplitView;
+import haxeon.ui.widgets.overlays.Popup;
 import haxeon.ui.widgets.scroll.ScrollController;
 import haxeon.ui.widgets.scroll.ScrollView;
 import haxeon.ui.widgets.text.Text;
@@ -25,7 +26,7 @@ import std.test.Expect;
 
 /**
  * Layout puts every box's edges on the device pixel grid, wherever its position comes from: a fractional style, a dock
- * split's ratio, a dragged divider or a scroll offset. Its borders and edges then cover whole pixels and render
+ * split's ratio, a dragged divider, a scroll offset or a pointer. Its borders and edges then cover whole pixels and render
  * crisp.
  */
 class PixelSnap {
@@ -264,5 +265,27 @@ private class TallList implements View {
 	var root = ui.submit(view, frame);
 	Expect.equal(controller.offsetY, 123.456);
 	PixelSnap.expectOnGrid(root, scale, "scrolled list");
+}
+
+@:test function popupAtAPointerEndsOnDevicePixels():Void {
+	scoped var runtime = Runtime.start();
+	var fonts = FontCollection.create();
+	defer fonts.dispose();
+	fonts.addDefaultFonts();
+	var ui = new UiContext(null, fonts);
+	defer ui.dispose();
+	for (scale in [1.0, 1.25]) {
+		var frame = PixelSnap.frame(400.0, 300.0, scale);
+		var popup = new Popup(new Marker("menu"), 100.4, 60.6, menuSurface: true);
+		var root = ui.submit(popup, frame);
+		PixelSnap.expectOnGrid(root, scale, "popup at a pointer");
+		var panel = PixelSnap.labelled(root, "menu").parent;
+		if (panel == null) throw new Exception("The menu has no panel");
+		var b = PixelSnap.bounds(panel);
+		Expect.that((b.x - 100.4).abs() <= 0.5 / scale + 0.0001 && (b.y - 60.6).abs() <= 0.5 / scale + 0.0001,
+			'panel at ${b.x},${b.y}, not near the pointer');
+		var anchored = new Popup(new Marker("menu"), anchor: new Rect(10.3, 20.7, 5.5, 0.4));
+		PixelSnap.expectOnGrid(ui.submit(anchored, frame), scale, "popup anchored at a pointer");
+	}
 }
 #end
