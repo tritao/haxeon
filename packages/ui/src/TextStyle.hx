@@ -9,6 +9,9 @@ typedef ParagraphStyle = haxeon.canvas.TextStyle.ParagraphStyle;
 /** Re-exported from `haxeon.canvas.TextStyle.TextPaintRun`. */
 typedef TextPaintRun = haxeon.canvas.TextStyle.TextPaintRun;
 
+/** Re-exported from `haxeon.canvas.TextStyle.TextShapingRun`. */
+typedef TextShapingRun = haxeon.canvas.TextStyle.TextShapingRun;
+
 /** Re-exported from `haxeon.canvas.TextStyle.TextDecorationLine`. */
 typedef TextDecorationLine = haxeon.canvas.TextStyle.TextDecorationLine;
 

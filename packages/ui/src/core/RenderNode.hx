@@ -8,6 +8,7 @@ import haxeon.ui.Color;
 import haxeon.ui.Paint;
 import haxeon.ui.TextLayout;
 import haxeon.ui.TextStyle;
+import haxeon.ui.TextRuns;
 import nativekit.ffi.NativeKitTypes.WindowDecorationRegionKind;
 import haxeon.ui.LayoutAnchor;
 import haxeon.ui.LayoutContent;
@@ -141,6 +142,21 @@ class RenderNode {
 		set(value) {
 			if (value != textColor) {
 				textColor = value;
+				markInputs();
+			}
+			return value;
+		}
+	}
+
+	/**
+	 * The runs of that text (ADR 0048): what shapes and paints it range by range, over its text style and color; null
+	 * for plain text. Runs that change only paint lay nothing out again.
+	 */
+	public var textRuns:Null<TextRuns> = null {
+		get;
+		set(value) {
+			if (!TextRuns.same(value, textRuns)) {
+				textRuns = value;
 				markInputs();
 			}
 			return value;
@@ -512,7 +528,7 @@ class RenderNode {
 	function sameInputs(other:RenderNode):Bool {
 		return visualKind == other.visualKind && style == other.style && text == other.text
 			&& truncation == other.truncation && textColor == other.textColor
-			&& peekTextStyle() == other.peekTextStyle()
+			&& TextRuns.same(textRuns, other.textRuns) && peekTextStyle() == other.peekTextStyle()
 			&& peekParagraphStyle() == other.peekParagraphStyle() && hitSelf == other.hitSelf
 			&& hitChildren == other.hitChildren && intrinsicContent == other.intrinsicContent && anchor == other.anchor
 			&& scroll == other.scroll && placer == other.placer && measureVersion == other.measureVersion
@@ -1006,6 +1022,8 @@ class RenderNode {
 			.addInt(measureVersion).addBool(hitTestSelf).addBool(focusable).addBool(enabled).addString(label);
 		var color = textColor;
 		if (color != null) hash.addInt(std.Hashing.hash(color));
+		var runs = textRuns;
+		if (runs != null) hash.addInt(runs.fingerprint());
 		hash.addInt(children.length);
 		return hash.a ^ (hash.b * 31);
 	}
@@ -1026,6 +1044,7 @@ class RenderNode {
 		prior.text = text;
 		prior.truncation = truncation;
 		prior.textColor = textColor;
+		prior.textRuns = textRuns;
 		prior.measureVersion = measureVersion;
 		prior.intrinsicContent = intrinsicContent;
 		prior.anchor = anchor;
@@ -1257,7 +1276,6 @@ class RenderNode {
 			throw Exception("Custom decorations require a Box or Custom render node (" + styleType + ")");
 		visualKind = LayoutVisualKind.Custom;
 	}
-
 
 
 

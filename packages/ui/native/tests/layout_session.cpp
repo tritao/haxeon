@@ -300,10 +300,10 @@ int main() {
     if (verify(large) != NKCANVAS_OK)
         return 21;
     const auto words_before = nkui_layout_session_scene_words(session);
-    if (nkui_layout_session_reserve_scene(session, NKUI_LAYOUT_SCENE_MAX_BYTES / sizeof(nkui_layout_scene_node), 0,
+    if (nkui_layout_session_reserve_scene(session, NKUI_LAYOUT_SCENE_MAX_BYTES / sizeof(nkui_layout_scene_node), 0, 0,
                                           0) != NKCANVAS_ERROR_OUT_OF_MEMORY ||
         nkui_layout_session_scene_words(session) != words_before ||
-        nkui_layout_session_reserve_scene(session, large_node_count + 1, 4096, 65536) != NKCANVAS_OK ||
+        nkui_layout_session_reserve_scene(session, large_node_count + 1, 4096, 65536, 512) != NKCANVAS_OK ||
         nkui_layout_session_scene_words(session) <= words_before || nkui_layout_session_verify(session) != NKCANVAS_OK)
         return 23;
     // Counts beyond what the store holds are refused, whatever the header says of its capacities.
@@ -321,10 +321,10 @@ int main() {
         if (nkui_layout_session_verify(session) != NKCANVAS_ERROR_INVALID_TRANSACTION)
             return 28;
         header->text_bytes = 0;
-        header->reserved1 = 1;
+        header->run_words = header->run_capacity + 1;
         if (nkui_layout_session_verify(session) != NKCANVAS_ERROR_INVALID_TRANSACTION)
             return 29;
-        header->reserved1 = 0;
+        header->run_words = 0;
         if (nkui_layout_session_verify(session) != NKCANVAS_OK)
             return 30;
     }
@@ -356,6 +356,70 @@ int main() {
     // A hidden panel is published undrawn, its text with it.
     if ((hidden.nodes[1].flags | hidden.nodes[2].flags) & NKUI_LAYOUT_NODE_DRAWN)
         return 15;
+
+    // A text's runs: shaping runs from the record's styles lay it out; tables outside what was written, a style the
+    // record lacks, runs short of the text and unknown paint flags are refused.
+    {
+        const nkui_layout_text_shaping_style regular{NKCANVAS_FONT_FAMILY_DEFAULT, 18.0f, 0.0f, 400,
+                                                     NKCANVAS_FONT_STYLE_NORMAL};
+        const nkui_layout_text_shaping_style large{NKCANVAS_FONT_FAMILY_DEFAULT, 36.0f, 0.0f, 400,
+                                                   NKCANVAS_FONT_STYLE_NORMAL};
+        const nkui_layout_text_paint_run underline{1, 4, NKCANVAS_TEXT_PAINT_UNDERLINE | NKCANVAS_TEXT_PAINT_COLOR,
+                                                   0xff0000ffu, 0, 0};
+        auto styled = bytes;
+        fixture::set_runs(styled, 2, {regular, large}, {{0, 2, NKUI_LAYOUT_TEXT_RUN_TEXT, 0}, {2, 5, NKUI_LAYOUT_TEXT_RUN_TEXT, 1}},
+                          {underline});
+        if (submit(styled) != NKCANVAS_OK || verify(styled) != NKCANVAS_OK)
+            return 40;
+        if (verify(bytes) != NKCANVAS_ERROR_INVALID_TRANSACTION)
+            return 41;
+        const auto refused = [&](auto change) {
+            auto scene = styled;
+            change(scene);
+            return submit(scene) == NKCANVAS_ERROR_INVALID_TRANSACTION;
+        };
+        if (!refused([](Scene &scene) { scene.nodes[2].paint_run_count = 40; }) ||
+            // Two styles of five words, then two runs of four: the second run's style and end, the first's kind, and
+            // then the paint run's flags.
+            !refused([](Scene &scene) { scene.runs[scene.nodes[2].run_offset + 10 + 4 + 3] = 2; }) ||
+            !refused([](Scene &scene) { scene.runs[scene.nodes[2].run_offset + 10 + 2] = 7; }) ||
+            !refused([](Scene &scene) { scene.runs[scene.nodes[2].run_offset + 10 + 4 + 1] = 4; }) ||
+            !refused([](Scene &scene) { scene.runs[scene.nodes[2].run_offset + 10 + 8 + 2] = 1u << 7; }))
+            return 42;
+        if (submit(bytes) != NKCANVAS_OK)
+            return 43;
+
+        // Measuring from runs: a larger run widens the text; one run measures as its style does.
+        nkcanvas_text_style style{sizeof(nkcanvas_text_style), NKCANVAS_FONT_FAMILY_DEFAULT, 18.0f, 0.0f, 400,
+                                  NKCANVAS_FONT_STYLE_NORMAL};
+        nkcanvas_text_style larger = style;
+        larger.font_size = 36.0f;
+        nkcanvas_paragraph_style paragraph{};
+        paragraph.struct_size = sizeof(paragraph);
+        const nkcanvas_text_run mixed[] = {{0, 2, style}, {2, 5, larger}};
+        const nkcanvas_text_run single[] = {{0, 5, style}};
+        const nkcanvas_text_run gap[] = {{0, 2, style}, {3, 5, larger}};
+        nkui_layout_text_measure plain{}, runs{}, one{}, empty{};
+        if (nkui_layout_session_measure_text(session, "Press", 0.0f, &style, nullptr, 0, &paragraph, &plain) !=
+                NKCANVAS_OK ||
+            nkui_layout_session_measure_text(session, "Press", 0.0f, &style, mixed, 2, &paragraph, &runs) !=
+                NKCANVAS_OK ||
+            nkui_layout_session_measure_text(session, "Press", 0.0f, &style, single, 1, &paragraph, &one) !=
+                NKCANVAS_OK ||
+            nkui_layout_session_measure_text(session, "Press", 0.0f, &style, gap, 2, &paragraph, &empty) !=
+                NKCANVAS_ERROR_INVALID_ARGUMENT)
+            return 44;
+        if (!(runs.width > plain.width) || !(runs.height > plain.height) || one.width != plain.width ||
+            one.height != plain.height)
+            return 45;
+        const nkcanvas_text_run nothing[] = {{0, 0, larger}};
+        if (nkui_layout_session_measure_text(session, "", 0.0f, &style, nothing, 1, &paragraph, &empty) !=
+                NKCANVAS_OK ||
+            nkui_layout_session_measure_text(session, "Press", 120.0f, &style, mixed, 2, &paragraph, &runs) !=
+                NKCANVAS_OK ||
+            !(runs.height > plain.height))
+            return 46;
+    }
 
     auto invalid = bytes;
     invalid.version = NKUI_LAYOUT_SCENE_VERSION + 1;

@@ -35,9 +35,9 @@ extern "C" {
 
 /** Layout bridge and scene store versions and limits. */
 enum {
-    NKUI_LAYOUT_API_VERSION = 31,
+    NKUI_LAYOUT_API_VERSION = 32,
     /** The layout of the scene store: its header, nkui_layout_scene_node and the regions after them. */
-    NKUI_LAYOUT_SCENE_VERSION = 1,
+    NKUI_LAYOUT_SCENE_VERSION = 2,
     /** The most a scene store may take, header and regions together. */
     NKUI_LAYOUT_SCENE_MAX_BYTES = 64 * 1024 * 1024
 };
@@ -95,6 +95,51 @@ enum NK_ENUM(nkui_layout_visual_kind) {
     NKUI_LAYOUT_VISUAL_IMAGE = 3,
     NKUI_LAYOUT_VISUAL_CUSTOM = 4
 };
+
+/** What a text run of a record's run table holds. */
+typedef uint32_t nkui_layout_text_run_kind;
+enum NK_ENUM(nkui_layout_text_run_kind) {
+    /** Text shaped with one of the record's shaping styles. */
+    NKUI_LAYOUT_TEXT_RUN_TEXT = 1
+};
+
+/** A distinct style a record's shaping runs use, in its run table: what nkcanvas_text_style gives a whole text. */
+typedef struct nkui_layout_text_shaping_style {
+    /** An nkcanvas_font_family. */
+    uint32_t font_family;
+    float font_size;
+    float letter_spacing;
+    /** From 100 to 900, and an nkcanvas_font_style. */
+    uint32_t font_weight;
+    uint32_t font_style;
+} nkui_layout_text_shaping_style;
+
+/**
+ * A shaping run of a record's text, in code points: its runs cover the text in order, an empty text with one run from 0
+ * to 0. Neighbours of equal style shape as one.
+ */
+typedef struct nkui_layout_text_run {
+    uint32_t start;
+    uint32_t end;
+    /** An nkui_layout_text_run_kind. */
+    uint32_t kind;
+    /** Its style: an index into the record's shaping styles. */
+    uint32_t style;
+} nkui_layout_text_run;
+
+/**
+ * A paint run of a record's text, in code points, as nkcanvas_text_paint_run paints a canvas text layout: sorted,
+ * disjoint and nonempty. Its colours are 8-bit RGBA, red in the high byte, as glyphs are tinted.
+ */
+typedef struct nkui_layout_text_paint_run {
+    uint32_t start;
+    uint32_t end;
+    /** nkcanvas_text_paint_flags. */
+    uint32_t flags;
+    uint32_t color;
+    uint32_t decoration_color;
+    uint32_t mark_color;
+} nkui_layout_text_paint_run;
 
 /** A 2D affine transform: x' = a x + c y + tx, y' = b x + d y + ty. */
 typedef struct nkui_layout_scene_transform {
@@ -195,6 +240,16 @@ typedef struct nkui_layout_scene_node {
      * so changes the clips of what refers to it without their records changing.
      */
     uint32_t clip_source;
+    /**
+     * Its text's runs (ADR 0048), from word `run_offset` of the store's run region: `shaping_style_count`
+     * nkui_layout_text_shaping_style, then `shaping_run_count` nkui_layout_text_run, then `paint_run_count`
+     * nkui_layout_text_paint_run. Without shaping runs its text style shapes all of its text, and without paint runs its
+     * text colour paints all of it; plain text has neither, and its offset is zero.
+     */
+    uint32_t run_offset;
+    uint32_t shaping_style_count;
+    uint32_t shaping_run_count;
+    uint32_t paint_run_count;
 } nkui_layout_scene_node;
 
 /**
@@ -226,9 +281,11 @@ typedef struct nkui_layout_scene_header {
     uint32_t final_count;
     /** The bytes of text written, from the start of the text region. */
     uint32_t text_bytes;
-    uint32_t reserved0;
-    uint32_t reserved1;
-    uint32_t reserved2;
+    /** uint32_t words of the records' run tables at `runs_offset`. */
+    uint32_t run_capacity;
+    uint32_t runs_offset;
+    /** The words of run tables written, from the start of the run region. */
+    uint32_t run_words;
 } nkui_layout_scene_header;
 
 /** Opaque retained layout session used by a Haxe-owned component tree. */
@@ -303,11 +360,14 @@ NKUI_API nkcanvas_result NK_CALL nkui_layout_session_set_font_collection(nkui_la
 
 /**
  * Measures `text` with the session's fonts: unwrapped when `width` is zero, else laid out at `width`. Laying it out at
- * the width its node is given also shapes it for that node's next submit.
+ * the width its node is given also shapes it for that node's next submit. With shaping runs, which cover the text as
+ * nkcanvas_text_layout_create_runs takes them, the runs shape it and `text_style` is not used; with none it shapes all
+ * of the text.
  */
 NKUI_API nkcanvas_result NK_CALL nkui_layout_session_measure_text(
     nkui_layout_session session, const char *text NKCANVAS_NULLABLE_UTF8, float width,
-    const nkcanvas_text_style *text_style, const nkcanvas_paragraph_style *paragraph_style,
+    const nkcanvas_text_style *text_style, const nkcanvas_text_run *runs NKCANVAS_IN_ARRAY(run_count),
+    uint32_t run_count, const nkcanvas_paragraph_style *paragraph_style,
     nkui_layout_text_measure *out_measure NKCANVAS_OUT);
 
 /** Clears all custom-paint display lists attached to the session. */
@@ -353,17 +413,19 @@ NKUI_API nkcanvas_result NK_CALL nkui_layout_session_set_cache_policy(nkui_layou
                                                                   nkui_layout_cache_policy policy);
 
 /**
- * Makes the session's scene store hold at least `nodes` records, `words` words and `text_bytes` bytes of text, keeping
- * what it holds. It may move: every address taken from nkui_layout_session_scene before is invalid after.
+ * Makes the session's scene store hold at least `nodes` records, `words` words, `text_bytes` bytes of text and
+ * `run_words` words of run tables, keeping what it holds. It may move: every address taken from
+ * nkui_layout_session_scene before is invalid after.
  */
 NKUI_API nkcanvas_result NK_CALL nkui_layout_session_reserve_scene(nkui_layout_session session, uint32_t nodes,
-                                                               uint32_t words, uint32_t text_bytes);
+                                                               uint32_t words, uint32_t text_bytes,
+                                                               uint32_t run_words);
 
 /** The size of the session's scene store in 32-bit words; zero for an invalid session. */
 NKUI_API size_t NK_CALL nkui_layout_session_scene_words(nkui_layout_session session);
 
 /**
- * The session's scene store: an nkui_layout_scene_header, then its records, words and text at the offsets the header
+ * The session's scene store: an nkui_layout_scene_header, then its records, words, text and run tables at the offsets the header
  * gives. The memory belongs to the session; it stays valid until the next nkui_layout_session_reserve_scene or the
  * session's destruction. The caller writes the scene into it in place, with nothing encoded or copied on the way, and
  * native code reads it there. Null for an invalid session.

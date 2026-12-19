@@ -298,6 +298,83 @@ int run_kept_draw_tests(nk_surface surface, int framebuffer_width, int framebuff
     std::printf("PASS: kept runs and batches match those made afresh\n");
     return 0;
 }
+/*
+ * A text record's runs (ADR 0048) as the scene draws them: a paint run's mark and underline in their own colours with
+ * the glyphs' left as they were, and a larger shaping run making the text's ink taller.
+ */
+int run_text_run_tests(nk_surface surface, int framebuffer_width, int framebuffer_height) {
+    const auto width = static_cast<float>(framebuffer_width), height = static_cast<float>(framebuffer_height);
+    const nkcanvas_frame_info frame_info{sizeof(frame_info), width, height, framebuffer_width, framebuffer_height, 1.0f};
+    const nkui_layout_frame_input frame{sizeof(frame), width, height, 1.0f / 60.0f};
+    nkcanvas_resource fonts{};
+    nkcanvas_renderer renderer{};
+    nkui_layout_session session{};
+    if (nkcanvas_font_collection_create(&fonts) != NKCANVAS_OK ||
+        nkcanvas_font_collection_add(fonts, NKUI_TEST_FONT_PATH, NKCANVAS_FONT_FAMILY_DEFAULT) != NKCANVAS_OK ||
+        nkcanvas_renderer_create(&renderer) != NKCANVAS_OK || nkui_layout_session_create(&session) != NKCANVAS_OK ||
+        nkui_layout_session_set_font_collection(session, fonts) != NKCANVAS_OK)
+        return 120;
+    struct Ink {
+        int glyphs = 0, glyph_rows = 0, marked = 0, underlined = 0;
+    };
+    std::vector<uint8_t> pixels(static_cast<std::size_t>(framebuffer_width) * framebuffer_height * 4);
+    const auto draw = [&](const Scene &scene, Ink &ink) {
+        if (fixture::commit(session, scene, &frame) != NKCANVAS_OK ||
+            nkui_layout_session_render_frame(renderer, session, surface, &frame_info, 0) != NKCANVAS_OK)
+            return false;
+        glReadPixels(0, 0, framebuffer_width, framebuffer_height, GL_RGBA, GL_UNSIGNED_BYTE, pixels.data());
+        for (int y = 0; y < framebuffer_height; ++y) {
+            bool row = false;
+            for (int x = 0; x < framebuffer_width; ++x) {
+                const uint8_t *rgba = pixels.data() + (static_cast<std::size_t>(y) * framebuffer_width + x) * 4;
+                if (rgba[0] > 150 && rgba[1] > 150 && rgba[2] > 150) {
+                    ++ink.glyphs;
+                    row = true;
+                }
+                if (rgba[1] > 150 && rgba[0] < 80 && rgba[2] < 80) ++ink.marked;
+                if (rgba[0] > 150 && rgba[1] < 80 && rgba[2] < 80) ++ink.underlined;
+            }
+            ink.glyph_rows += row;
+        }
+        return true;
+    };
+    const std::vector<TestNode> nodes{
+        {1, -1, 0, 0, width, height, 0, 0, 0, "", true},
+        {2, 0, 10, 10, 200, 60, 0, 0, 0, "Marked"},
+    };
+    const auto plain = full_transaction(nodes);
+    auto painted = plain;
+    const nkui_layout_text_shaping_style regular{NKCANVAS_FONT_FAMILY_DEFAULT, 18.0f, 0.0f, 400,
+                                                 NKCANVAS_FONT_STYLE_NORMAL};
+    const nkui_layout_text_shaping_style large{NKCANVAS_FONT_FAMILY_DEFAULT, 36.0f, 0.0f, 400,
+                                               NKCANVAS_FONT_STYLE_NORMAL};
+    fixture::set_runs(painted, 1, {}, {},
+                      {{0, 6, NKCANVAS_TEXT_PAINT_MARK | NKCANVAS_TEXT_PAINT_UNDERLINE | NKCANVAS_TEXT_PAINT_DECORATION_COLOR,
+                        0, 0xd00000ffu, 0x00c000ffu}});
+    auto shaped = plain;
+    fixture::set_runs(shaped, 1, {regular, large},
+                      {{0, 2, NKUI_LAYOUT_TEXT_RUN_TEXT, 0}, {2, 6, NKUI_LAYOUT_TEXT_RUN_TEXT, 1}});
+    Ink before, marked, larger, after;
+    int result = 0;
+    if (!draw(plain, before) || !draw(painted, marked) || !draw(shaped, larger) || !draw(plain, after))
+        result = 121;
+    else if (before.marked || before.underlined || !before.glyphs || !marked.marked || !marked.underlined)
+        result = 122;
+    else if (marked.glyph_rows > before.glyph_rows || !(larger.glyph_rows > before.glyph_rows))
+        result = 123;
+    else if (after.glyphs != before.glyphs || after.marked || after.underlined)
+        result = 124;
+    if (result)
+        std::fprintf(stderr,
+                     "text runs: glyphs %d/%d/%d/%d rows %d/%d/%d marked %d underlined %d\n", before.glyphs,
+                     marked.glyphs, larger.glyphs, after.glyphs, before.glyph_rows, marked.glyph_rows,
+                     larger.glyph_rows, marked.marked, marked.underlined);
+    nkui_layout_session_destroy(session);
+    nkcanvas_renderer_destroy(renderer);
+    nkcanvas_resource_destroy(fonts);
+    if (!result) std::printf("PASS: a text record's runs mark, underline and shape it\n");
+    return result;
+}
 } // namespace
 
 static int run_session_tests(nk_surface surface, int framebuffer_width, int framebuffer_height) {
@@ -1173,6 +1250,7 @@ static int run_session_tests(nk_surface surface, int framebuffer_width, int fram
     if (!result)
         std::printf("PASS: layout-session render path renders primitives, scales, and custom "
                     "paints\n");
+    if (!result) result = run_text_run_tests(surface, framebuffer_width, framebuffer_height);
     return result;
 }
 

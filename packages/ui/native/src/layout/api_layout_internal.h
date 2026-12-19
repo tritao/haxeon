@@ -112,8 +112,8 @@ struct LayoutSessionState : std::enable_shared_from_this<LayoutSessionState> {
     std::vector<RetainedNode *> scratch_removed;
     std::vector<const nkcanvas::LayoutNode *> scratch_set;
     uint64_t visit_epoch = 0;
-    /* The scene store the framework writes its records into (nkui_layout_session_scene): a header, then records, words
-       and text at the offsets it gives. Native owns it so that every target addresses it the same way; the capacities
+    /* The scene store the framework writes its records into (nkui_layout_session_scene): a header, then records, words,
+       text and run tables at the offsets it gives. Native owns it so that every target addresses it the same way; the capacities
        kept here, not the header's copies, bound what a commit reads. */
     struct SceneStore {
         std::unique_ptr<uint32_t[]> memory;
@@ -121,6 +121,7 @@ struct LayoutSessionState : std::enable_shared_from_this<LayoutSessionState> {
         uint32_t node_capacity = 0, nodes_offset = 0;
         uint32_t word_capacity = 0, words_offset = 0;
         uint32_t text_capacity = 0, text_offset = 0;
+        uint32_t run_capacity = 0, runs_offset = 0;
     } scene_store;
     std::vector<nkcanvas::LayoutNode> parsed_updates;
     nkcanvas::LayoutInputChanges input_changes;

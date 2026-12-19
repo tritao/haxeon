@@ -218,14 +218,15 @@ bool PaintScene::shape(PaintNode &node) {
     }
     const TextLayoutOptions options = text_options(record);
     if (node.text && node.shaped_fonts == fonts_ && node.shaped_width == width && node.shaped_options == options &&
-        node.text->text == record.text) {
-        // Colour and decoration are not shaped; they come from the record as it is now.
+        node.shaped_runs == record.shaping_runs && node.text->text == record.text) {
+        // Colour, paint runs and decoration are not shaped; they come from the record as it is now.
         node.text->text_style = record.text_style;
         node.text->paragraph_style = record.paragraph_style;
         return true;
     }
     TextLayoutResult shaped;
-    if (!text_.layout_utf8(record.text.c_str(), width, options, &shaped) || shaped.id == 0) return false;
+    if (!text_.layout_utf8(record.text.c_str(), width, options, record.shaping_runs, &shaped) || shaped.id == 0)
+        return false;
     LayoutTextLayout layout;
     layout.id = shaped.id;
     layout.node_id = record.id;
@@ -250,6 +251,7 @@ bool PaintScene::shape(PaintNode &node) {
     node.text = std::move(layout);
     node.shaped_width = width;
     node.shaped_options = options;
+    node.shaped_runs = record.shaping_runs;
     node.shaped_fonts = fonts_;
     return true;
 }
@@ -627,7 +629,8 @@ const char *PaintScene::difference(const LayoutNodeView &nodes) const {
                             record.placement.text_width > 0.0f;
         if (shaped != node->text.has_value() ||
             (shaped && (node->text->text != record.text || node->shaped_width != record.placement.text_width ||
-                        node->shaped_options != text_options(record) || node->shaped_fonts != fonts_)))
+                        node->shaped_options != text_options(record) || node->shaped_runs != record.shaping_runs ||
+                        node->shaped_fonts != fonts_)))
             return describe("shaped text", record.id);
         expected.push_back({record.paint.rank, record.paint.key, const_cast<PaintNode *>(node)});
     }

@@ -2,12 +2,16 @@ package haxeon.ui;
 
 import haxeon.ui.LayoutAxis;
 import haxeon.ui.LayoutStyle;
+import haxeon.ui.TextRuns;
+import haxeon.ui.TextStyle;
 import haxeon.ui.core.RenderNode;
+import nativekit.ffi.NativeKitCanvas.CanvasTextPaintFlag;
 import nativekit.ffi.NativeKitUI;
 import nativekit.ffi.NativeKitUI.NativeKitUIConstants;
 import nativekit.ffi.NativeKitUI.NkuiLayoutClipFlags;
 import nativekit.ffi.NativeKitUI.NkuiLayoutNodeFlags;
 import nativekit.ffi.NativeKitUI.UiLayoutSceneKind;
+import nativekit.ffi.NativeKitUI.UiLayoutTextRunKind;
 import runtime.memory.RawPtr;
 import runtime.memory.Span;
 
@@ -26,9 +30,9 @@ internal struct LayoutSceneHeader {
 	public var childWords:Int;
 	public var finalCount:Int;
 	public var textBytes:Int;
-	public var reserved0:Int;
-	public var reserved1:Int;
-	public var reserved2:Int;
+	public var runCapacity:Int;
+	public var runsOffset:Int;
+	public var runWords:Int;
 }
 
 /** `nkcanvas_color`, as a scene record holds it. */
@@ -103,6 +107,37 @@ internal struct LayoutSceneNode {
 	public var anchor:Int;
 	public var placed:LayoutSceneTransform;
 	public var clipSource:Int;
+	public var runOffset:Int;
+	public var shapingStyleCount:Int;
+	public var shapingRunCount:Int;
+	public var paintRunCount:Int;
+}
+
+/** `nkui_layout_text_shaping_style`: a distinct style of a record's shaping runs, in its run table. */
+internal struct LayoutTextShapingStyle {
+	public var fontFamily:Int;
+	public var fontSize:Float32;
+	public var letterSpacing:Float32;
+	public var fontWeight:Int;
+	public var fontStyle:Int;
+}
+
+/** `nkui_layout_text_run`: a shaping run of a record's text, in its run table. */
+internal struct LayoutTextRun {
+	public var start:Int;
+	public var end:Int;
+	public var kind:Int;
+	public var style:Int;
+}
+
+/** `nkui_layout_text_paint_run`: a paint run of a record's text, in its run table, its colours 8-bit RGBA. */
+internal struct LayoutTextPaintRun {
+	public var start:Int;
+	public var end:Int;
+	public var flags:Int;
+	public var color:Int;
+	public var decorationColor:Int;
+	public var markColor:Int;
 }
 
 /**
@@ -117,24 +152,43 @@ internal class LayoutSceneStore {
 	public private(set) var nodes:Span<LayoutSceneNode>;
 	public private(set) var words:Span<Int>;
 	public private(set) var text:Span<UInt8>;
+	/** The records' run tables (`nkui_layout_text_shaping_style`, `nkui_layout_text_run`, `nkui_layout_text_paint_run`). */
+	public private(set) var runs:Span<Int>;
 
 	public function new(final session:nkui_layout_session) {
 		// The records are written field by field from these declarations, so they must be the C ones.
 		if (sizeof<LayoutSceneHeader>() != nkui_layout_scene_header.byteSize()
 			|| sizeof<LayoutSceneNode>() != nkui_layout_scene_node.byteSize()
-			|| offsetof<LayoutSceneNode>("transform") != 208 || offsetof<LayoutSceneNode>("clipSource") != 292)
+			|| offsetof<LayoutSceneNode>("transform") != 208 || offsetof<LayoutSceneNode>("clipSource") != 292
+			|| offsetof<LayoutSceneNode>("runOffset") != 296
+			|| nkui_layout_text_shaping_style.byteSize() != ShapingStyleWords * 4
+			|| nkui_layout_text_run.byteSize() != ShapingRunWords * 4
+			|| nkui_layout_text_paint_run.byteSize() != PaintRunWords * 4
+			|| sizeof<LayoutTextShapingStyle>() != ShapingStyleWords * 4
+			|| sizeof<LayoutTextRun>() != ShapingRunWords * 4
+			|| sizeof<LayoutTextPaintRun>() != PaintRunWords * 4)
 			throw Exception("The scene store's records do not match nativekit_ui_layout.h");
 		header = RawPtr.nullPtr();
 		nodes = Span(RawPtr.nullPtr(), 0, RawPtr.nullPtr());
 		words = Span(RawPtr.nullPtr(), 0, RawPtr.nullPtr());
 		text = Span(RawPtr.nullPtr(), 0, RawPtr.nullPtr());
+		runs = Span(RawPtr.nullPtr(), 0, RawPtr.nullPtr());
 		locate();
 	}
 
-	/** Makes the store hold at least `nodes` records, `words` words and `textBytes` bytes of text, keeping its contents. */
-	public function reserve(nodes:Int, words:Int, textBytes:Int):Void {
-		if (nodes <= this.nodes.length && words <= this.words.length && textBytes <= text.length) return;
-		UiResult.check(NativeKitUI.nkui_layout_session_reserve_scene(session, nodes, words, textBytes),
+	/** The words of a run table's entries. */
+	public static inline final ShapingStyleWords = 5;
+	public static inline final ShapingRunWords = 4;
+	public static inline final PaintRunWords = 6;
+
+	/**
+	 * Makes the store hold at least `nodes` records, `words` words, `textBytes` bytes of text and `runWords` words of run
+	 * tables, keeping its contents.
+	 */
+	public function reserve(nodes:Int, words:Int, textBytes:Int, runWords:Int):Void {
+		if (nodes <= this.nodes.length && words <= this.words.length && textBytes <= text.length
+			&& runWords <= runs.length) return;
+		UiResult.check(NativeKitUI.nkui_layout_session_reserve_scene(session, nodes, words, textBytes, runWords),
 			"layoutSession.reserveScene");
 		locate();
 	}
@@ -149,12 +203,14 @@ internal class LayoutSceneStore {
 		var at = header.ref;
 		if (at.version != NativeKitUIConstants.NKUI_LAYOUT_SCENE_VERSION
 			|| !inside(at.nodesOffset, at.nodeCapacity, sizeof<LayoutSceneNode>(), bytes)
-			|| !inside(at.wordsOffset, at.wordCapacity, 4, bytes) || !inside(at.textOffset, at.textCapacity, 1, bytes))
+			|| !inside(at.wordsOffset, at.wordCapacity, 4, bytes) || !inside(at.textOffset, at.textCapacity, 1, bytes)
+			|| !inside(at.runsOffset, at.runCapacity, 4, bytes))
 			throw Exception("The layout session's scene store is not one this framework writes");
 		// Native memory: nothing the collector owns keeps it alive, so the spans have no owner.
 		nodes = Span(base.byteOffset(at.nodesOffset).castTo(), at.nodeCapacity, RawPtr.nullPtr());
 		words = Span(base.byteOffset(at.wordsOffset).castTo(), at.wordCapacity, RawPtr.nullPtr());
 		text = Span(base.byteOffset(at.textOffset).castTo(), at.textCapacity, RawPtr.nullPtr());
+		runs = Span(base.byteOffset(at.runsOffset).castTo(), at.runCapacity, RawPtr.nullPtr());
 	}
 
 	static function inside(offset:Int, count:Int, size:Int, bytes:Int):Bool
@@ -175,6 +231,8 @@ internal class LayoutTransaction {
 	/** The store the walk writes into, and how much of its text the records written so far take; null only for `check`. */
 	var store:Null<LayoutSceneStore> = null;
 	var textUsed:Int = 0;
+	/** How much of its run region the records written so far take. */
+	var runsUsed:Int = 0;
 	/** Identifies the current encode; a node stamped with it has already been appended, so it is duplicated or cyclic. */
 	static var encodeCounter:Int = 0;
 	var encodeStamp:Int = 0;
@@ -288,7 +346,7 @@ internal class LayoutTransaction {
 		if (patch) {
 			childWords = rootChanged ? 3 : 0;
 			for (parent in changedParents) childWords += 2 + parent.children.length;
-			store.reserve(nodeCount, removedIds.length + childWords, textUsed);
+			store.reserve(nodeCount, removedIds.length + childWords, textUsed, runsUsed);
 			var words = store.words, cursor = 0;
 			for (id in removedIds) words.set(cursor++, id);
 			if (rootChanged) {
@@ -310,9 +368,7 @@ internal class LayoutTransaction {
 		header.ref.childWords = childWords;
 		header.ref.finalCount = patch ? treeCount : 0;
 		header.ref.textBytes = textUsed;
-		header.ref.reserved0 = 0;
-		header.ref.reserved1 = 0;
-		header.ref.reserved2 = 0;
+		header.ref.runWords = runsUsed;
 	}
 
 	/**
@@ -327,6 +383,7 @@ internal class LayoutTransaction {
 		nodeCount = 0;
 		treeCount = 0;
 		textUsed = 0;
+		runsUsed = 0;
 		treeIndex.clear();
 		removedIds.truncate(0);
 		unsubmitted.truncate(0);
@@ -380,6 +437,15 @@ internal class LayoutTransaction {
 		if (node.anchor != null && positioning != LayoutPositioning.Absolute)
 			throw Exception("A layout anchor requires absolute positioning");
 		if (nodeParagraphStyle.tabWidth < 0) throw Exception("Tab width cannot be negative");
+		var runs = node.textRuns;
+		if (runs != null) {
+			var count = node.text == null ? 0 : node.text.codePointCount();
+			var shapingEnd = runs.shapingEnd();
+			if (shapingEnd >= 0 && shapingEnd != count)
+				throw Exception("A text node's shaping runs must cover its text");
+			if (runs.paint.length > 0 && runs.paint[runs.paint.length - 1].end > count)
+				throw Exception("A text node's paint runs must lie within its text");
+		}
 		var transform = style.transform;
 		var determinant = transform.a * transform.d - transform.b * transform.c;
 		if (!finite(transform.a) || !finite(transform.b) || !finite(transform.c) || !finite(transform.d)
@@ -674,11 +740,73 @@ internal class LayoutTransaction {
 		var shown = layout.shownText(node.nodeId);
 		var value = shown != null ? shown : node.text == null ? "" : node.text;
 		var length = value.byteLength();
-		into.reserve(nodeCount, 0, textUsed + length);
+		var runs = shown != null ? layout.shownRuns(node.nodeId) : node.textRuns;
+		styles.truncate(0);
+		var shapingRuns = 0, paintRuns = 0;
+		if (runs != null) {
+			// Runs that all shape with the node's own style write no shaping tables: the record's style shapes it.
+			if (runs.shapesApartFrom(node.peekTextStyle())) {
+				for (run in runs.shaping)
+					if (styles.indexOf(run.style) < 0) styles.push(run.style);
+				shapingRuns = runs.shaping.length;
+			}
+			paintRuns = runs.paint.length;
+		}
+		var runWords = styles.length * LayoutSceneStore.ShapingStyleWords + shapingRuns
+			* LayoutSceneStore.ShapingRunWords
+			+ paintRuns * LayoutSceneStore.PaintRunWords;
+		into.reserve(nodeCount, 0, textUsed + length, runsUsed + runWords);
 		if (length > 0 && value.writeUtf8(into.text, textUsed) != length)
 			throw Exception("Layout text does not match its UTF-8 length");
-		writeRecord(into.nodes.at(index), node, parent, textUsed, length, layout);
+		var record = into.nodes.at(index);
+		writeRecord(record, node, parent, textUsed, length, layout);
 		textUsed += length;
+		record.ref.runOffset = runWords == 0 ? 0 : runsUsed;
+		record.ref.shapingStyleCount = styles.length;
+		record.ref.shapingRunCount = shapingRuns;
+		record.ref.paintRunCount = paintRuns;
+		if (runs != null && runWords > 0) writeRuns(into, runs, shapingRuns > 0);
+	}
+
+	/** The distinct styles of the record being written, in the order its runs first use them. */
+	final styles:Array<TextStyle> = [];
+
+	/** Writes the run tables of the record being written, `styles` its distinct styles, after those written before. */
+	function writeRuns(into:LayoutSceneStore, runs:TextRuns, shaping:Bool):Void {
+		var cursor = runsUsed;
+		for (style in styles) {
+			var entry:RawPtr<LayoutTextShapingStyle> = into.runs.at(cursor).castTo();
+			entry.ref.fontFamily = style.font.rawValue;
+			entry.ref.fontSize = cast style.fontSize;
+			entry.ref.letterSpacing = cast style.letterSpacing;
+			entry.ref.fontWeight = style.fontWeight.value;
+			entry.ref.fontStyle = style.fontStyle.rawValue;
+			cursor += LayoutSceneStore.ShapingStyleWords;
+		}
+		if (shaping)
+			for (run in runs.shaping) {
+				var entry:RawPtr<LayoutTextRun> = into.runs.at(cursor).castTo();
+				entry.ref.start = run.start;
+				entry.ref.end = run.end;
+				entry.ref.kind = UiLayoutTextRunKind.Text.rawValue;
+				entry.ref.style = styles.indexOf(run.style);
+				cursor += LayoutSceneStore.ShapingRunWords;
+			}
+		for (run in runs.paint) {
+			var entry:RawPtr<LayoutTextPaintRun> = into.runs.at(cursor).castTo();
+			var flags = run.decoration.bits;
+			if (run.color != null) flags |= CanvasTextPaintFlag.Color.rawValue;
+			if (run.decorationColor != null) flags |= CanvasTextPaintFlag.DecorationColor.rawValue;
+			if (run.mark != null) flags |= CanvasTextPaintFlag.Mark.rawValue;
+			entry.ref.start = run.start;
+			entry.ref.end = run.end;
+			entry.ref.flags = flags;
+			entry.ref.color = run.color == null ? 0 : run.color.toRgbaInt();
+			entry.ref.decorationColor = run.decorationColor == null ? 0 : run.decorationColor.toRgbaInt();
+			entry.ref.markColor = run.mark == null ? 0 : run.mark.toRgbaInt();
+			cursor += LayoutSceneStore.PaintRunWords;
+		}
+		runsUsed = cursor;
 	}
 
 	static function finite(value:Float):Bool {

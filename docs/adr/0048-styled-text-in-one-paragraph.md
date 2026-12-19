@@ -113,10 +113,12 @@ through the text path from measurement to the scene record and both engines, and
 5. **Runs go through the text path, plain text unchanged.** `LayoutSession.measureText` and
    `nkui_layout_session_measure_text` take the shaping runs; paint runs do not reach measurement. The solver's measure
    keys add weight and style, and the shaping runs' equality. Truncation cuts the text and its runs together, keeping
-   each run's style up to the ellipsis, which takes the style of the run it follows. The scene record gains a run table
-   (each run's range, its kind, text or object, and an index into a per-record table of distinct shaping styles) and a
-   paint-run table the same way; a node of one shaping run and no paint runs writes neither, so its record and its
-   cache keys are what they are today. NativeKit's `TextEngine` lays the shaping runs out with
+   each run's style up to the ellipsis, which takes the style of the run it follows. A node holds its runs as
+   `RenderNode.textRuns`, an immutable `TextRuns` of both lists compared by value, null for plain text. The scene store
+   gains a run region, and a record gains its tables there: its distinct shaping styles, its shaping runs (each run's
+   range, its kind, text or object, and an index into those styles), then its paint runs with 8-bit colours. A node
+   whose shaping runs all take its own style writes no shaping tables, and plain text writes no tables at all, so its
+   record and its cache keys are what they are today. NativeKit's `TextEngine` lays the shaping runs out with
    `skb_layout_set_from_runs`. The web engine splits each line's visual runs at shaping-run boundaries as well as bidi
    levels, gives each piece its run's CSS font string, takes a line's ascent, descent and baseline as the largest over
    the runs on it, as Skribidi does, and measures grapheme edges per piece.
@@ -149,8 +151,8 @@ need variation axes in Skribidi and the web engine and change nothing here when 
    and the solver's measure keys; faces by weight and style on both engines (web descriptors, one CSS family per
    family), the faces in the web showcase, a system face's styles loaded with it; heading weight from a token.
 2. Shaping and paint runs on native (decisions 4 and 5): canvas `TextLayout` and the layout session from runs, paint
-   runs with decorations from face metrics, the scene record's run tables, truncation across runs; the editor's token
-   colours as paint runs, and `setColorRanges` deleted.
+   runs with decorations from face metrics, `RenderNode.textRuns` and the scene record's run tables, truncation across
+   runs; the editor's token colours as paint runs, and `setColorRanges` deleted.
 3. The same runs on the web engine (decision 5's web half), marks and decorations included. The caret parity test gains mixed-weight, mixed-size and
    paint-split lines, and both engines pass it before this step lands.
 4. `StyledText` as `Text`'s content and span rules (decisions 2 and 3), restyling spans without a build, the theme's
@@ -162,9 +164,9 @@ need variation axes in Skribidi and the web engine and change nothing here when 
 Each step keeps behaviour for plain text: retained frames equal full ones (the UI framework test, the marks fuzz), the
 soak's retention check, and the native and web visual checks, whose goldens change only for text that now uses a
 weight, a style or runs. The soak's `build_per_frame` and the census bound what a step may add for plain text: none of
-them should allocate more per frame or keep more live. Step 2 adds a render-cost scene of a long paragraph in mixed
-runs and keeps the editor's per-keystroke cost (its ASCII edit path and paint-only recolouring) where it is; steps 4
-and 5 add a showcase page of styled paragraphs with links, checked on both targets.
+them should allocate more per frame or keep more live. Step 2 keeps the editor's per-keystroke cost (its ASCII edit path
+and paint-only recolouring) where it is. Step 4, once `Text` takes styled text, adds a render-cost scene of a long
+paragraph in mixed runs; steps 4 and 5 add a showcase page of styled paragraphs with links, checked on both targets.
 
 ## Consequences
 

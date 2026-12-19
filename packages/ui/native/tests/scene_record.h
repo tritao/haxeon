@@ -30,6 +30,8 @@ struct Scene {
     uint32_t final_count = 0;
     /** The records' UTF-8 text, at their offsets. */
     std::string text;
+    /** The records' run tables, at their offsets. */
+    std::vector<uint32_t> runs;
     /** The header's version, which a test may set wrong. */
     uint32_t version = NKUI_LAYOUT_SCENE_VERSION;
 };
@@ -41,12 +43,33 @@ inline void set_text(Scene &scene, std::size_t index, const std::string &value) 
     scene.text += value;
 }
 
+/** Gives record `index` of `scene` run tables: its shaping styles and runs and its paint runs. */
+inline void set_runs(Scene &scene, std::size_t index, const std::vector<nkui_layout_text_shaping_style> &styles,
+                     const std::vector<nkui_layout_text_run> &runs,
+                     const std::vector<nkui_layout_text_paint_run> &paints = {}) {
+    auto &record = scene.nodes[index];
+    record.run_offset = static_cast<uint32_t>(scene.runs.size());
+    record.shaping_style_count = static_cast<uint32_t>(styles.size());
+    record.shaping_run_count = static_cast<uint32_t>(runs.size());
+    record.paint_run_count = static_cast<uint32_t>(paints.size());
+    const auto append = [&](const auto &values) {
+        const std::size_t words = values.size() * sizeof(values[0]) / sizeof(uint32_t);
+        const std::size_t at = scene.runs.size();
+        scene.runs.resize(at + words);
+        if (words) std::memcpy(scene.runs.data() + at, values.data(), words * sizeof(uint32_t));
+    };
+    append(styles);
+    append(runs);
+    append(paints);
+}
+
 /** Writes `scene` into `session`'s scene store, as the framework writes its own in place. */
 inline nkcanvas_result write(nkui_layout_session session, const Scene &scene) {
     const auto words = scene.removed.size() + scene.children.size();
     const nkcanvas_result reserved = nkui_layout_session_reserve_scene(session, static_cast<uint32_t>(scene.nodes.size()),
                                                                    static_cast<uint32_t>(words),
-                                                                   static_cast<uint32_t>(scene.text.size()));
+                                                                   static_cast<uint32_t>(scene.text.size()),
+                                                                   static_cast<uint32_t>(scene.runs.size()));
     if (reserved != NKCANVAS_OK) return reserved;
     auto *bytes = reinterpret_cast<uint8_t *>(nkui_layout_session_scene(session));
     auto *header = reinterpret_cast<nkui_layout_scene_header *>(bytes);
@@ -56,6 +79,8 @@ inline nkcanvas_result write(nkui_layout_session session, const Scene &scene) {
     std::copy(scene.removed.begin(), scene.removed.end(), out);
     std::copy(scene.children.begin(), scene.children.end(), out + scene.removed.size());
     if (!scene.text.empty()) std::memcpy(bytes + header->text_offset, scene.text.data(), scene.text.size());
+    if (!scene.runs.empty())
+        std::memcpy(bytes + header->runs_offset, scene.runs.data(), scene.runs.size() * sizeof(uint32_t));
     header->version = scene.version;
     header->kind = scene.kind;
     header->node_count = static_cast<uint32_t>(scene.nodes.size());
@@ -63,7 +88,7 @@ inline nkcanvas_result write(nkui_layout_session session, const Scene &scene) {
     header->child_words = static_cast<uint32_t>(scene.children.size());
     header->final_count = scene.final_count;
     header->text_bytes = static_cast<uint32_t>(scene.text.size());
-    header->reserved0 = header->reserved1 = header->reserved2 = 0;
+    header->run_words = static_cast<uint32_t>(scene.runs.size());
     return NKCANVAS_OK;
 }
 

@@ -1,6 +1,7 @@
 #ifndef NATIVEKIT_UI_LAYOUT_TYPES_H
 #define NATIVEKIT_UI_LAYOUT_TYPES_H
 
+#include "prepare/text_engine.h"
 #include "prepare/text_types.h"
 
 #include <algorithm>
@@ -156,6 +157,9 @@ struct LayoutNode {
     LayoutColor text_color{1.0f, 1.0f, 1.0f, 1.0f};
     TextStyle text_style{};
     ParagraphStyle paragraph_style{};
+    /** Its text's shaping runs, none when `text_style` shapes all of it, and its paint runs (ADR 0048). */
+    TextShapingRuns shaping_runs;
+    TextPaintRuns paint_runs;
     /** Where the framework laid it out (ADR 0009). */
     LayoutPlacement placement{};
     /** Paint/text revision supplied by the retained scene owner. */

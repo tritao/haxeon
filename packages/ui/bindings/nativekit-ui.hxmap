@@ -9,7 +9,8 @@
   "enumNames": {
     "nkui_layout_visual_kind": "UiLayoutVisualKind",
     "nkui_layout_cache_policy": "UiLayoutCachePolicy",
-    "nkui_layout_scene_kind": "UiLayoutSceneKind"
+    "nkui_layout_scene_kind": "UiLayoutSceneKind",
+    "nkui_layout_text_run_kind": "UiLayoutTextRunKind"
   },
   "typeNames": {
     "nk_handle": "nativekit.ffi.NativeKitTypes.Handle",

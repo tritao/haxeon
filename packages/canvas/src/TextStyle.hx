@@ -166,6 +166,36 @@ class TextPaintRun {
 }
 
 /**
+ * An immutable half-open code point range shaped with its own font, size, weight, slant and letter spacing. A text's
+ * shaping runs cover it in order, and neighbours of equal style shape as one; the paragraph style applies to them all.
+ */
+class TextShapingRun {
+	/** The first character shaped with `style`. */
+	public final start:Int;
+	/** The character after the last. */
+	public final end:Int;
+	/** What the range is shaped with. */
+	public final style:TextStyle;
+
+	/** Shapes the characters from `start` to `end` with `style`; only an empty text's one run is empty. */
+	public function new(start:Int, end:Int, style:TextStyle) {
+		if (start < 0 || end < start)
+			throw Exception("Text shaping runs require a range");
+		this.start = start;
+		this.end = end;
+		this.style = style;
+	}
+
+	/** The same style over `start` to `end`. */
+	public function withRange(start:Int, end:Int):TextShapingRun
+		return TextShapingRun(start, end, style);
+
+	/** Whether `other` shapes the same range the same way. */
+	public function same(other:TextShapingRun):Bool
+		return start == other.start && end == other.end && style == other.style;
+}
+
+/**
  * A font weight, from 100 to 900 as CSS numbers them. The named weights cover the usual faces; `new FontWeight(550)`
  * gives any other, which the engines match to the nearest face in steps of 100 until variable fonts.
  */

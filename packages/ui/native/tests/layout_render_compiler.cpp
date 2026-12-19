@@ -224,19 +224,29 @@ class Tree {
         std::abort();
     }
     const PaintNode &painted(uint32_t id) const { return *scene.find(id); }
+    /** The record the scene holds for node `id`, as the last submit left it, to change behind the scene's back. */
+    LayoutNode &submitted(uint32_t id) { return *stored_.at(id); }
 
-    /** Publishes every node and submits them all, or with `patch` only the records that changed since the last submit. */
+    /**
+     * Publishes every node and submits them all, or with `patch` only the records that changed since the last submit.
+     * The scene keeps the records it is given, so as a session does, each node's record stays where it is while the
+     * node does, whatever `nodes` does meanwhile: a patch only sets the records it changes.
+     */
     bool submit(bool patch = false) {
         publish();
         records_.clear();
-        for (const auto &value : nodes) records_.push_back(&value);
         std::vector<const LayoutNode *> set;
-        for (std::size_t index = 0; index < nodes.size(); ++index)
-            if (!patch || index >= last_.size() || !(nodes[index] == last_[index])) set.push_back(&nodes[index]);
+        for (const auto &value : nodes) {
+            auto &stored = stored_[value.id];
+            const bool changed = !patch || !stored || !(*stored == value);
+            if (!stored) stored = std::make_unique<LayoutNode>(value);
+            else if (changed) *stored = value;
+            records_.push_back(stored.get());
+            if (changed) set.push_back(stored.get());
+        }
         LayoutError error;
         const bool done = scene.update(LayoutNodeView(records_), set, {}, {}, !patch, width, height, &error);
         if (!done) std::cerr << "submit failed: " << (error.message ? error.message : "unknown") << "\n";
-        last_ = nodes;
         return done;
     }
 
@@ -283,7 +293,7 @@ class Tree {
     }
 
     std::vector<const LayoutNode *> records_;
-    std::vector<LayoutNode> last_;
+    std::unordered_map<uint32_t, std::unique_ptr<LayoutNode>> stored_;
 };
 
 /* A pass's commands as drawn: a run's placed where its anchor is this frame. */
@@ -416,9 +426,9 @@ int main() {
         if (!compile_retained() || !incremental.compiled_segments() || !incremental.reused_segments())
             return 105;
         // A record changed without a submit is caught: the kept runs differ from a full compile.
-        retained.node(2).style.background.green *= 0.5f;
+        retained.submitted(2).style.background.green *= 0.5f;
         if (compile_retained()) return 106;
-        retained.node(2).style.background.green *= 2.0f;
+        retained.submitted(2).style.background.green *= 2.0f;
         if (!retained.submit(true) || !compile_retained()) return 106;
         // Moving an anchor sends its record alone: its own rectangle is compiled, its text is drawn from its run and
         // placed where the anchor now is.

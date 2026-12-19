@@ -96,7 +96,9 @@ clips.
 
 The C layout bridge is a scene store the session owns: a header, fixed
 `nkui_layout_scene_node` records, a word array for a patch's removed IDs and
-child lists, and the records' UTF-8 text. Haxe reserves room with
+child lists, the records' UTF-8 text, and the run tables of text with runs
+(`RenderNode.textRuns`: its shaping styles, shaping runs and paint runs). Haxe
+reserves room with
 `nkui_layout_session_reserve_scene`, writes the records in place through the
 store's span, and commits them with `nkui_layout_session_commit`; nothing is
 encoded or copied between them. Capacity grows with the tree up to a 64 MiB
@@ -104,7 +106,8 @@ bound. The session validates the header, counts, text ranges, IDs, and geometry
 before replacing its tree. Each record is a scene record:
 how the node paints and where the solver placed it; no layout input reaches
 NativeKit. Text is measured for layout with `nkui_layout_session_measure_text`,
-on the session's fonts.
+on the session's fonts and from its shaping runs; paint runs never reach
+measurement.
 
 Custom nodes can provide intrinsic dimensions and an optional baseline through
 their `LayoutContent`, or the session's measure callback. The solver keeps each

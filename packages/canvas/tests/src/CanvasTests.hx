@@ -17,6 +17,7 @@ import haxeon.canvas.Renderer;
 import haxeon.canvas.TextLayout;
 import haxeon.canvas.TextStyle;
 import haxeon.canvas.TextStyle.ParagraphStyle;
+import haxeon.canvas.TextStyle.TextShapingRun;
 import haxeon.canvas.VisualEffect.BlurEffect;
 import std.bytes.Bytes;
 
@@ -72,6 +73,38 @@ final TEST_FONT_PATH = "../../../vendor/nativekit/modules/canvas/vendor/skribidi
 	if (metrics.width <= 0.0 || metrics.height <= 0.0)
 		throw new Exception('Expected positive text metrics, got ${metrics.width}x${metrics.height}');
 	layout.dispose();
+	fonts.dispose();
+}
+
+@:test function textLayoutFromShapingRuns():Void {
+	var fonts = FontCollection.create();
+	fonts.add(TEST_FONT_PATH, FontFamily.Default);
+	var small = TextStyle(16.0, FontFamily.Default);
+	var large = small.withFontSize(32.0);
+	var paragraph = ParagraphStyle();
+	var plain = TextLayout.create(fonts, "Hello runs", 400.0, small, paragraph);
+	var runs = TextLayout.createRuns(fonts, "Hello runs", 400.0,
+		[TextShapingRun(0, 6, small), TextShapingRun(6, 10, large)], paragraph);
+	var plainHeight = plain.measure().height, runHeight = runs.measure().height;
+	if (!(runHeight > plainHeight))
+		throw Exception('A larger run should make its line taller, got ${runHeight} against ${plainHeight}');
+	if (runs.textStyle != small)
+		throw Exception("A layout from runs takes its first run's style");
+	runs.updateRuns("Hello runs", 400.0, [TextShapingRun(0, 10, small)], paragraph);
+	if (runs.measure().height != plainHeight)
+		throw Exception("One run lays the text out as its style alone does");
+	var rejected = false;
+	try
+		runs.updateRuns("Hello runs", 400.0, [TextShapingRun(0, 4, small), TextShapingRun(5, 10, small)],
+			paragraph)
+	catch (_:Exception)
+		rejected = true;
+	if (!rejected)
+		throw Exception("Runs with a gap between them must be rejected");
+	var empty = TextLayout.createRuns(fonts, "", 400.0, [TextShapingRun(0, 0, large)], paragraph);
+	empty.dispose();
+	runs.dispose();
+	plain.dispose();
 	fonts.dispose();
 }
 

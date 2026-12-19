@@ -62,6 +62,61 @@ class TextLayout extends CanvasResource {
 		return TextLayout(made.out_layout, actualText, width, actualTextStyle, actualParagraphStyle);
 	}
 
+	/**
+	 * `text` shaped from `runs`, which cover it in order (an empty text takes one run from 0 to 0), and wrapped at
+	 * `width`. Its `textStyle` is the first run's. A layout of more than one style cannot be edited in place. Throws
+	 * when `width` is not positive.
+	 */
+	public static function createRuns(fonts:FontCollection, text:String, width:Float, runs:Array<TextShapingRun>,
+			?paragraphStyle:ParagraphStyle):TextLayout {
+		if (width <= 0.0 || runs == null || runs.length == 0)
+			throw Exception("Text layout arguments are invalid");
+		var actualText = text == null ? "" : text;
+		var actualParagraphStyle = paragraphStyle == null ? ParagraphStyle() : paragraphStyle;
+		var made = NativeKitCanvas.nkcanvas_text_layout_create_runs(fonts.nativeHandle(), actualText, width,
+			nativeShapingRuns(runs), nativeParagraphStyle(actualParagraphStyle));
+		CanvasResult.check(made.status, "textLayout.createRuns");
+		return TextLayout(made.out_layout, actualText, width, runs[0].style, actualParagraphStyle);
+	}
+
+	/** Re-shapes this layout from shaping runs, as `createRuns` makes one, keeping its native resource handle. */
+	public function updateRuns(value:String, newWidth:Float, runs:Array<TextShapingRun>,
+			paragraph:ParagraphStyle):Void {
+		if (newWidth <= 0.0 || runs == null || runs.length == 0 || paragraph == null)
+			throw Exception("Text layout update arguments are invalid");
+		var actualText = value == null ? "" : value;
+		CanvasResult.check(NativeKitCanvas.nkcanvas_text_layout_update_runs(nativeHandle(), actualText, newWidth,
+			nativeShapingRuns(runs), nativeParagraphStyle(paragraph)), "textLayout.updateRuns");
+		clearGraphemeGeometry();
+		text = actualText;
+		width = newWidth;
+		textStyle = runs[0].style;
+		paragraphStyle = paragraph;
+	}
+
+	// Single-threaded FFI scratch for shaping runs, as for paint runs: native reads them only during the call.
+	static final shapingRunPool:Array<nkcanvas_text_run> = [];
+	static final shapingRunScratch:Array<nkcanvas_text_run> = [];
+	static final shapingStyleScratch:nkcanvas_text_style = new nkcanvas_text_style();
+
+	/** `runs` as native runs, in a scratch array valid until the next call. */
+	@:allow(haxeon.ui.LayoutSession)
+	static function nativeShapingRuns(runs:Array<TextShapingRun>):Array<nkcanvas_text_run> {
+		shapingRunScratch.truncate(0);
+		for (index in 0...runs.length) {
+			var run = runs[index];
+			if (index == shapingRunPool.length)
+				shapingRunPool.push(new nkcanvas_text_run());
+			var nativeRun = shapingRunPool[index];
+			nativeRun.set_start(run.start);
+			nativeRun.set_end(run.end);
+			writeTextStyle(shapingStyleScratch, run.style);
+			nativeRun.set_style(shapingStyleScratch);
+			shapingRunScratch.push(nativeRun);
+		}
+		return shapingRunScratch;
+	}
+
 	/** Re-shapes this layout without replacing its native resource handle. */
 	public function setText(value:String):Void {
 		var actualText = value == null ? "" : value;

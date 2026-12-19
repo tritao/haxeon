@@ -17,6 +17,7 @@ import haxeon.ui.NodeStyle;
 import haxeon.ui.OrderKeys;
 import haxeon.ui.Rect;
 import haxeon.ui.ResolvedLayoutItem;
+import haxeon.ui.TextRuns;
 import haxeon.ui.TextStyle;
 import haxeon.ui.Transform2D;
 import haxeon.ui.FontCollection.FontFamily;
@@ -860,6 +861,13 @@ internal class LayoutSolver {
 		return text == null ? null : text.shown;
 	}
 
+	/** The runs of the cut text the node with ID `id` shows (`shownText`), or null when it shows all of its text. */
+	public function shownRuns(id:Int):Null<TextRuns> {
+		var box = laidOutBox(id);
+		var text = box == null ? null : box.text;
+		return text == null || text.shown == null ? null : text.shownRuns;
+	}
+
 	/**
 	 * Writes the geometry of the node with ID `id` into its scene record at `record`, as the last solve placed it, with
 	 * where it paints (ADR 0010, section 7): its paint rank and key, its anchor and its transform relative to it, the clip
@@ -1355,9 +1363,10 @@ internal class LayoutSolver {
 			|| size.fontStyle != textStyle.fontStyle || size.lineHeight != paragraph.lineHeight
 			|| size.wrap != paragraph.wrap || size.alignment != paragraph.alignment
 			|| size.direction != paragraph.direction || size.tabWidth != paragraph.tabWidth
-			|| size.truncation != node.truncation) {
+			|| size.truncation != node.truncation || !TextRuns.sameShaping(size.runs, node.textRuns)) {
 			size.text = node.text;
 			size.truncation = node.truncation;
+			size.runs = node.textRuns;
 			size.fontSize = textStyle.fontSize;
 			size.font = textStyle.font;
 			size.letterSpacing = textStyle.letterSpacing;
@@ -1370,9 +1379,20 @@ internal class LayoutSolver {
 			size.tabWidth = paragraph.tabWidth;
 			size.measured = false;
 			size.laidOutAt = -1.0;
+		} else if (size.runs != node.textRuns) {
+			// Only paint changed: the cut text keeps its cut, and its runs take the new paint.
+			var runs = node.textRuns;
+			size.runs = runs;
+			if (size.shown != null)
+				size.shownRuns = runs == null ? null : size.shown.isEmpty() ? runs.emptied()
+					: runs.cut(size.shownPrefix, size.shownSuffix, size.shownTotal);
 		}
 		return size;
 	}
+
+	/** The shaping runs `runs` gives measurement, null for none. */
+	static inline function shapingOf(runs:Null<TextRuns>):Null<Array<TextShapingRun>>
+		return runs == null || runs.shaping.length == 0 ? null : runs.shaping;
 
 	/** Measures a text node's unwrapped text, unless it was measured for the same text and styles; returns whether it was. */
 	function measureUnwrapped(box:LayoutBox):Bool {
@@ -1397,7 +1417,8 @@ internal class LayoutSolver {
 				if (entry.fontSize == size.fontSize && entry.letterSpacing == size.letterSpacing
 					&& entry.fontWeight == size.fontWeight && entry.fontStyle == size.fontStyle
 					&& entry.lineHeight == size.lineHeight && entry.font == size.font
-					&& entry.direction == size.direction && entry.tabWidth == size.tabWidth) {
+					&& entry.direction == size.direction && entry.tabWidth == size.tabWidth
+					&& TextRuns.sameShaping(entry.runs, size.runs)) {
 					hit = entry;
 					break;
 				}
@@ -1409,7 +1430,8 @@ internal class LayoutSolver {
 				size.unwrappedBaseline = hit.baseline;
 				size.unwrappedHasBaseline = hit.hasBaseline;
 			} else {
-				session.measureText(node.text, 0.0, node.peekTextStyle(), node.peekParagraphStyle(), measure);
+				session.measureText(node.text, 0.0, node.peekTextStyle(), node.peekParagraphStyle(), measure,
+					shapingOf(size.runs));
 				size.unwrappedWidth = measure.width;
 				size.unwrappedHeight = measure.height;
 				size.unwrappedBaseline = measure.baseline;
@@ -1421,7 +1443,7 @@ internal class LayoutSolver {
 				}
 				var cached = UnwrappedMeasure(size.fontSize, size.letterSpacing, size.fontWeight, size.fontStyle,
 					size.lineHeight, size.font,
-					size.direction, size.tabWidth, measure.width, measure.height, measure.baseline,
+					size.direction, size.tabWidth, size.runs, measure.width, measure.height, measure.baseline,
 					measure.hasBaseline, head);
 				unwrappedCache.set(key, cached);
 				unwrappedCacheCount++;
@@ -1446,8 +1468,12 @@ internal class LayoutSolver {
 			var timing = session != null && session.measureCost;
 			var started = timing ? PlatformClock.now() : 0.0;
 			var before = size.shown;
-			size.shown = node.truncation != TextTruncation.None && session != null && node.text != null
-				&& size.unwrappedWidth > box.textWidth + 0.5 ? truncate(node, box.textWidth, session) : null;
+			if (node.truncation != TextTruncation.None && session != null && node.text != null
+				&& size.unwrappedWidth > box.textWidth + 0.5) truncate(node, size, box.textWidth, session);
+			else {
+				size.shown = null;
+				size.shownRuns = null;
+			}
 			if (session == null || box.textWidth <= 0.0) {
 				size.height = size.lineHeight == null ? 0.0 : size.lineHeight;
 				size.hasBaseline = false;
@@ -1457,8 +1483,9 @@ internal class LayoutSolver {
 				size.hasBaseline = size.unwrappedHasBaseline;
 				size.baseline = size.unwrappedBaseline;
 			} else {
-				session.measureText(size.shown != null ? size.shown : node.text, box.textWidth, node.peekTextStyle(),
-					node.peekParagraphStyle(), measure);
+				var shown = size.shown != null;
+				session.measureText(shown ? size.shown : node.text, box.textWidth, node.peekTextStyle(),
+					node.peekParagraphStyle(), measure, shapingOf(shown ? size.shownRuns : size.runs));
 				size.height = measure.height;
 				size.hasBaseline = measure.hasBaseline;
 				size.baseline = measure.baseline;
@@ -1483,16 +1510,13 @@ internal class LayoutSolver {
 	}
 
 	/**
-	 * The longest cut of `node`'s text, with an ellipsis where it is cut, no wider than `width` unwrapped: its start, or
-	 * its start and end around the middle. Empty when not even the ellipsis fits.
+	 * Sets `size`'s shown text to the longest cut of `node`'s text, with an ellipsis where it is cut, no wider than
+	 * `width` unwrapped: its start, or its start and end around the middle; empty when not even the ellipsis fits. Its
+	 * runs are cut with it, each keeping its style up to the ellipsis, which takes the style of the run it follows.
 	 */
-	function truncate(node:RenderNode, width:Float, session:LayoutSession):String {
+	function truncate(node:RenderNode, size:TextSize, width:Float, session:LayoutSession):Void {
 		var textStyle = node.peekTextStyle(), paragraph = node.peekParagraphStyle();
-		inline function fits(candidate:String):Bool {
-			session.measureText(candidate, 0.0, textStyle, paragraph, measure);
-			return measure.width <= width;
-		}
-		if (!fits(Ellipsis)) return "";
+		var runs = node.textRuns;
 		var middle = node.truncation == TextTruncation.Middle;
 		var text = node.text;
 		var positions:Array<std.text.TextIndex> = [];
@@ -1501,18 +1525,36 @@ internal class LayoutSolver {
 		var end = text.endIndex();
 		positions.push(end);
 		var total = positions.length - 1;
-		inline function cut(count:Int):String {
-			var prefix = middle ? (count + 1) >> 1 : count;
-			var suffixStart = total - (count - prefix);
-			return text.slice(positions[0], positions[prefix]) + Ellipsis + text.slice(positions[suffixStart], end);
+		inline function prefixOf(count:Int):Int
+			return middle ? (count + 1) >> 1 : count;
+		function fits(count:Int):Bool {
+			var prefix = prefixOf(count), suffixStart = total - (count - prefixOf(count));
+			var candidate = text.slice(positions[0], positions[prefix]) + Ellipsis + text.slice(positions[suffixStart],
+				end);
+			var cutRuns = runs;
+			session.measureText(candidate, 0.0, textStyle, paragraph, measure,
+				cutRuns == null ? null : shapingOf(cutRuns.cut(prefix, suffixStart, total)));
+			return measure.width <= width;
+		}
+		size.shownTotal = total;
+		if (!fits(0)) {
+			size.shown = "";
+			size.shownRuns = runs == null ? null : runs.emptied();
+			size.shownPrefix = 0;
+			size.shownSuffix = total;
+			return;
 		}
 		var low = 0, high = total;
 		while (low < high) {
 			var count = (low + high + 1) >> 1;
-			if (fits(cut(count))) low = count;
+			if (fits(count)) low = count;
 			else high = count - 1;
 		}
-		return cut(low);
+		var prefix = prefixOf(low), suffixStart = total - (low - prefix);
+		size.shown = text.slice(positions[0], positions[prefix]) + Ellipsis + text.slice(positions[suffixStart], end);
+		size.shownRuns = runs == null ? null : runs.cut(prefix, suffixStart, total);
+		size.shownPrefix = prefix;
+		size.shownSuffix = suffixStart;
 	}
 
 	static inline final Ellipsis:String = "…";
@@ -2825,8 +2867,15 @@ private class TextSize {
 	public var direction:Null<TextDirection> = null;
 	public var tabWidth:Int = 0;
 	public var truncation:TextTruncation = TextTruncation.None;
-	/** The cut text layout shows at the width it was last laid out at, or null for all of it. */
+	/** What it shapes with: the node's runs, whose paint may since have changed. */
+	public var runs:Null<TextRuns> = null;
+	/** The cut text layout shows at the width it was last laid out at, or null for all of it, and its runs. */
 	public var shown:Null<String> = null;
+	public var shownRuns:Null<TextRuns> = null;
+	/** Where the shown text cuts the text: its first characters, where its end starts, and how many it has. */
+	public var shownPrefix:Int = 0;
+	public var shownSuffix:Int = 0;
+	public var shownTotal:Int = 0;
 	public var measured:Bool = false;
 	public var unwrappedWidth:Float = 0.0;
 	public var unwrappedHeight:Float = 0.0;
@@ -2847,7 +2896,8 @@ private class UnwrappedMeasure {
 	public function new(public final fontSize:Float, public final letterSpacing:Float, public final fontWeight:Int,
 			public final fontStyle:Null<FontStyle>,
 			public final lineHeight:Null<Float>, public final font:Null<FontFamily>,
-			public final direction:Null<TextDirection>, public final tabWidth:Int, public final width:Float,
+			public final direction:Null<TextDirection>, public final tabWidth:Int, public final runs:Null<TextRuns>,
+			public final width:Float,
 			public final height:Float, public final baseline:Float,
 			public final hasBaseline:Bool, public final next:Null<UnwrappedMeasure>) {}
 }

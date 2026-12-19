@@ -7,6 +7,7 @@ import haxeon.platform.window.SurfaceFrameStep;
 import haxeon.ui.LayoutContent;
 import haxeon.ui.LayoutTransaction.LayoutSceneStore;
 import haxeon.ui.TextStyle.ParagraphStyle;
+import haxeon.ui.TextStyle.TextShapingRun;
 import haxeon.ui.core.RenderNode;
 import haxeon.ui.core.UiFrameMetrics;
 import nativekit.ffi.NativeKit;
@@ -43,6 +44,9 @@ class LayoutSession implements Disposable {
 	var measureRequests:Int = 0;
 	var measureHits:Int = 0;
 	var measureCalls:Int = 0;
+
+	/** Texts this session has measured or laid out with its fonts, by its solves or by `measureText` itself. */
+	public private(set) var textMeasurements:Int = 0;
 
 	/** Nodes the last solve laid out again; the others kept their layout from the solve before. */
 	public private(set) var lastNodesLaidOut:Int = 0;
@@ -87,14 +91,21 @@ class LayoutSession implements Disposable {
 	final measureStyle = new nkcanvas_text_style();
 	final measureParagraph = new nkcanvas_paragraph_style();
 
-	/** Measures `text` with this session's fonts into `out`: unwrapped when `width` is zero, else laid out at `width`. */
+	static final noShapingRuns:Array<nkcanvas_text_run> = [];
+
+	/**
+	 * Measures `text` with this session's fonts into `out`: unwrapped when `width` is zero, else laid out at `width`.
+	 * With `shaping` runs, which cover the text in order, they shape it and `textStyle` is not used.
+	 */
 	public function measureText(text:Null<String>, width:Float, textStyle:TextStyle, paragraphStyle:ParagraphStyle,
-			out:haxeon.ui.layout.TextMeasure):Void {
+			out:haxeon.ui.layout.TextMeasure, ?shaping:Array<TextShapingRun>):Void {
 		ensureLive();
+		textMeasurements++;
 		TextLayout.writeTextStyle(measureStyle, textStyle);
 		TextLayout.writeParagraphStyle(measureParagraph, paragraphStyle);
+		var runs = shaping == null || shaping.length == 0 ? noShapingRuns : TextLayout.nativeShapingRuns(shaping);
 		var result = NativeKitUI.nkui_layout_session_measure_text(value, text == null ? "" : text, width,
-			measureStyle, measureParagraph);
+			measureStyle, runs, measureParagraph);
 		UiResult.check(result.status, "layoutSession.measureText");
 		var measured = result.out_measure;
 		out.width = measured.get_width();

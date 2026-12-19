@@ -1514,7 +1514,7 @@ bool LayoutRenderCompiler::compile(PaintScene &scene, ResourceId main_target, fl
                     const bool reusable = glyphs != nullptr;
                     if (!glyphs)
                         glyphs = text->published_glyphs_for_line(layout.id, line, 0.0f, 0.0f, raster_scale,
-                                                                 GlyphMode::Alpha, tint, {},
+                                                                 GlyphMode::Alpha, tint, record.paint_runs,
                                                                  GlyphPreparation::PreparedAtlas, window);
                     if (!glyphs)
                         return fail(error, record.id, "layout glyph preparation failed");
@@ -1533,6 +1533,15 @@ bool LayoutRenderCompiler::compile(PaintScene &scene, ResourceId main_target, fl
                             primitive.text_layout_id = layout.id;
                             primitive.text_line_index = line;
                             generation = primitive_content_generation(primitive, text, glyphs->publication_key, pixel_scale);
+                            for (const TextPaintRun &run : record.paint_runs) {
+                                hash_u32(generation, static_cast<uint32_t>(run.start));
+                                hash_u32(generation, static_cast<uint32_t>(run.end));
+                                hash_u32(generation, run.flags);
+                                for (const GlyphTint &color : {run.color, run.decoration_color, run.mark_color})
+                                    hash_u32(generation, (uint32_t{color.red} << 24) | (uint32_t{color.green} << 16) |
+                                                             (uint32_t{color.blue} << 8) | color.alpha);
+                            }
+                            if (!generation) generation = 1;
                         }
                         if (reusable && generation != part.command.content_generation)
                             return fail(error, record.id, "an unchanged node's text content changed");

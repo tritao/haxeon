@@ -22,14 +22,18 @@ namespace {
 
 static_assert(sizeof(nkui_layout_scene_header) == 64 && alignof(nkui_layout_scene_header) == 4,
               "the scene store header is sixteen words on every target");
-static_assert(sizeof(nkui_layout_scene_node) == 296 && alignof(nkui_layout_scene_node) == 4 &&
+static_assert(sizeof(nkui_layout_text_shaping_style) == 20 && sizeof(nkui_layout_text_run) == 16 &&
+                  sizeof(nkui_layout_text_paint_run) == 24,
+              "run table entries are whole words, read in place from the run region");
+static_assert(sizeof(nkui_layout_scene_node) == 312 && alignof(nkui_layout_scene_node) == 4 &&
                   offsetof(nkui_layout_scene_node, background) == 60 &&
                   offsetof(nkui_layout_scene_node, border_color) == 92 &&
                   offsetof(nkui_layout_scene_node, shadow_color) == 112 &&
                   offsetof(nkui_layout_scene_node, text_color) == 152 &&
                   offsetof(nkui_layout_scene_node, transform) == 208 &&
                   offsetof(nkui_layout_scene_node, placed) == 268 &&
-                  offsetof(nkui_layout_scene_node, clip_source) == 292,
+                  offsetof(nkui_layout_scene_node, clip_source) == 292 &&
+                  offsetof(nkui_layout_scene_node, run_offset) == 296,
               "a scene record is four-byte fields only, laid out alike on every target");
 
 using SceneStore = LayoutSessionState::SceneStore;
@@ -38,12 +42,13 @@ using SceneStore = LayoutSessionState::SceneStore;
 constexpr uint32_t kInitialSceneNodes = 64;
 constexpr uint32_t kInitialSceneWords = 256;
 constexpr uint32_t kInitialSceneText = 4096;
+constexpr uint32_t kInitialSceneRuns = 256;
 
 /* Grows `store` to hold at least the counts given, keeping each region's contents; false past the size limit or when
    memory runs out, leaving the store as it was. */
-bool reserve_scene(SceneStore &store, uint32_t nodes, uint32_t words, uint32_t text_bytes) {
+bool reserve_scene(SceneStore &store, uint32_t nodes, uint32_t words, uint32_t text_bytes, uint32_t run_words) {
     if (store.memory && nodes <= store.node_capacity && words <= store.word_capacity &&
-        text_bytes <= store.text_capacity)
+        text_bytes <= store.text_capacity && run_words <= store.run_capacity)
         return true;
     const auto grow = [](uint32_t current, uint32_t wanted, uint32_t initial) {
         uint64_t capacity = std::max(current, initial);
@@ -53,10 +58,12 @@ bool reserve_scene(SceneStore &store, uint32_t nodes, uint32_t words, uint32_t t
     const uint64_t node_capacity = grow(store.node_capacity, nodes, kInitialSceneNodes);
     const uint64_t word_capacity = grow(store.word_capacity, words, kInitialSceneWords);
     const uint64_t text_capacity = grow(store.text_capacity, text_bytes, kInitialSceneText);
+    const uint64_t run_capacity = grow(store.run_capacity, run_words, kInitialSceneRuns);
     const uint64_t nodes_offset = sizeof(nkui_layout_scene_header);
     const uint64_t words_offset = nodes_offset + node_capacity * sizeof(nkui_layout_scene_node);
     const uint64_t text_offset = words_offset + word_capacity * sizeof(uint32_t);
-    const uint64_t total = text_offset + ((text_capacity + 3) & ~uint64_t{3});
+    const uint64_t runs_offset = text_offset + ((text_capacity + 3) & ~uint64_t{3});
+    const uint64_t total = runs_offset + run_capacity * sizeof(uint32_t);
     if (total > NKUI_LAYOUT_SCENE_MAX_BYTES) return false;
     std::unique_ptr<uint32_t[]> memory(new (std::nothrow) uint32_t[total / sizeof(uint32_t)]());
     if (!memory) return false;
@@ -68,6 +75,7 @@ bool reserve_scene(SceneStore &store, uint32_t nodes, uint32_t words, uint32_t t
                     std::size_t{store.node_capacity} * sizeof(nkui_layout_scene_node));
         std::memcpy(bytes + words_offset, old + store.words_offset, std::size_t{store.word_capacity} * sizeof(uint32_t));
         std::memcpy(bytes + text_offset, old + store.text_offset, store.text_capacity);
+        std::memcpy(bytes + runs_offset, old + store.runs_offset, std::size_t{store.run_capacity} * sizeof(uint32_t));
     }
     store.memory = std::move(memory);
     store.words = static_cast<std::size_t>(total / sizeof(uint32_t));
@@ -77,6 +85,8 @@ bool reserve_scene(SceneStore &store, uint32_t nodes, uint32_t words, uint32_t t
     store.words_offset = static_cast<uint32_t>(words_offset);
     store.text_capacity = static_cast<uint32_t>(text_capacity);
     store.text_offset = static_cast<uint32_t>(text_offset);
+    store.run_capacity = static_cast<uint32_t>(run_capacity);
+    store.runs_offset = static_cast<uint32_t>(runs_offset);
     auto *header = reinterpret_cast<nkui_layout_scene_header *>(bytes);
     header->version = NKUI_LAYOUT_SCENE_VERSION;
     header->node_capacity = store.node_capacity;
@@ -85,6 +95,8 @@ bool reserve_scene(SceneStore &store, uint32_t nodes, uint32_t words, uint32_t t
     header->words_offset = store.words_offset;
     header->text_capacity = store.text_capacity;
     header->text_offset = store.text_offset;
+    header->run_capacity = store.run_capacity;
+    header->runs_offset = store.runs_offset;
     return true;
 }
 
@@ -94,6 +106,7 @@ struct SceneView {
     const nkui_layout_scene_node *nodes = nullptr;
     const uint32_t *words = nullptr;
     const uint8_t *text = nullptr;
+    const uint32_t *runs = nullptr;
 };
 
 bool read_scene(const SceneStore &store, SceneView &view, bool allow_patch) {
@@ -103,8 +116,8 @@ bool read_scene(const SceneStore &store, SceneView &view, bool allow_patch) {
     std::memcpy(&header, bytes, sizeof(header));
     const bool patch = header.kind == NKUI_LAYOUT_SCENE_PATCH;
     if (header.version != NKUI_LAYOUT_SCENE_VERSION ||
-        (header.kind != NKUI_LAYOUT_SCENE_FULL && !(allow_patch && patch)) || header.reserved0 ||
-        header.reserved1 || header.reserved2 || header.node_count > store.node_capacity ||
+        (header.kind != NKUI_LAYOUT_SCENE_FULL && !(allow_patch && patch)) ||
+        header.run_words > store.run_capacity || header.node_count > store.node_capacity ||
         header.removed_count > store.word_capacity || header.child_words > store.word_capacity - header.removed_count ||
         header.text_bytes > store.text_capacity ||
         (!patch && (!header.node_count || header.removed_count || header.child_words || header.final_count)))
@@ -112,7 +125,62 @@ bool read_scene(const SceneStore &store, SceneView &view, bool allow_patch) {
     view.nodes = reinterpret_cast<const nkui_layout_scene_node *>(bytes + store.nodes_offset);
     view.words = reinterpret_cast<const uint32_t *>(bytes + store.words_offset);
     view.text = bytes + store.text_offset;
+    view.runs = reinterpret_cast<const uint32_t *>(bytes + store.runs_offset);
     return true;
+}
+
+constexpr uint32_t kMaxRunOffset = static_cast<uint32_t>(std::numeric_limits<int32_t>::max());
+
+nkcanvas::GlyphTint tint_from_rgba(uint32_t rgba) {
+    return {static_cast<uint8_t>(rgba >> 24), static_cast<uint8_t>(rgba >> 16), static_cast<uint8_t>(rgba >> 8),
+            static_cast<uint8_t>(rgba)};
+}
+
+/* Reads a record's run tables into `node`'s runs, false when they lie outside what was written or a value is out of
+   range. That the shaping runs cover the text is the text engine's check, when it shapes them. */
+bool read_text_runs(const nkui_layout_scene_node &record, const SceneView &view, nkcanvas::LayoutNode &node) {
+    node.shaping_runs.clear();
+    node.paint_runs.clear();
+    const uint64_t words = uint64_t{record.shaping_style_count} * (sizeof(nkui_layout_text_shaping_style) / 4) +
+                           uint64_t{record.shaping_run_count} * (sizeof(nkui_layout_text_run) / 4) +
+                           uint64_t{record.paint_run_count} * (sizeof(nkui_layout_text_paint_run) / 4);
+    if (!words) return true;
+    if (record.run_offset > view.header.run_words || words > view.header.run_words - record.run_offset ||
+        (record.shaping_run_count && !record.shaping_style_count) ||
+        (record.shaping_style_count && !record.shaping_run_count))
+        return false;
+    const uint32_t *cursor = view.runs + record.run_offset;
+    const auto *styles = reinterpret_cast<const nkui_layout_text_shaping_style *>(cursor);
+    const auto *runs = reinterpret_cast<const nkui_layout_text_run *>(styles + record.shaping_style_count);
+    const auto *paints = reinterpret_cast<const nkui_layout_text_paint_run *>(runs + record.shaping_run_count);
+    node.shaping_runs.reserve(record.shaping_run_count);
+    for (uint32_t index = 0; index < record.shaping_run_count; ++index) {
+        const nkui_layout_text_run run = runs[index];
+        if (run.kind != NKUI_LAYOUT_TEXT_RUN_TEXT || run.style >= record.shaping_style_count ||
+            run.start > kMaxRunOffset || run.end > kMaxRunOffset)
+            return false;
+        const nkui_layout_text_shaping_style style = styles[run.style];
+        if ((style.font_family != NKCANVAS_FONT_FAMILY_DEFAULT && style.font_family != NKCANVAS_FONT_FAMILY_EMOJI &&
+             style.font_family != NKCANVAS_FONT_FAMILY_MONOSPACE) ||
+            !std::isfinite(style.font_size) || style.font_size <= 0.0f || !std::isfinite(style.letter_spacing) ||
+            style.font_weight < 100 || style.font_weight > 900 || style.font_style > NKCANVAS_FONT_STYLE_ITALIC)
+            return false;
+        node.shaping_runs.push_back({static_cast<int32_t>(run.start), static_cast<int32_t>(run.end), style.font_size,
+                                     style.letter_spacing, static_cast<uint16_t>(style.font_weight),
+                                     static_cast<nkcanvas::FontStyle>(style.font_style),
+                                     static_cast<nkcanvas::FontFamily>(style.font_family)});
+    }
+    node.paint_runs.reserve(record.paint_run_count);
+    for (uint32_t index = 0; index < record.paint_run_count; ++index) {
+        const nkui_layout_text_paint_run paint = paints[index];
+        if (paint.start > kMaxRunOffset || paint.end > kMaxRunOffset ||
+            paint.flags > 0xffu)
+            return false;
+        node.paint_runs.push_back({static_cast<int32_t>(paint.start), static_cast<int32_t>(paint.end),
+                                   static_cast<uint8_t>(paint.flags), tint_from_rgba(paint.color),
+                                   tint_from_rgba(paint.decoration_color), tint_from_rgba(paint.mark_color)});
+    }
+    return nkcanvas::valid_paint_runs(node.paint_runs);
 }
 
 /* Reads one record into `node`, false when a value is out of range. The record is copied first, so what is checked is
@@ -169,6 +237,7 @@ bool read_scene_node(const nkui_layout_scene_node &stored, const SceneView &view
         return false;
     if (record.text_offset > view.header.text_bytes || record.text_length > view.header.text_bytes - record.text_offset)
         return false;
+    if (!read_text_runs(record, view, node)) return false;
     node.id = record.id;
     node.parent = record.parent;
     node.visual_kind = static_cast<nkcanvas::LayoutVisualKind>(record.visual_kind);
@@ -296,7 +365,7 @@ extern "C" nkcanvas_result nkui_layout_session_create(nkui_layout_session *out_s
                 slot.session.reset();
                 return NKCANVAS_ERROR_RENDERING;
             }
-            if (!reserve_scene(slot.session->scene_store, 0, 0, 0)) {
+            if (!reserve_scene(slot.session->scene_store, 0, 0, 0, 0)) {
                 slot.session.reset();
                 return NKCANVAS_ERROR_OUT_OF_MEMORY;
             }
@@ -310,7 +379,7 @@ extern "C" nkcanvas_result nkui_layout_session_create(nkui_layout_session *out_s
         slot.session->scene = std::make_unique<nkcanvas::PaintScene>();
         if (!slot.session->scene->valid())
             return NKCANVAS_ERROR_RENDERING;
-        if (!reserve_scene(slot.session->scene_store, 0, 0, 0))
+        if (!reserve_scene(slot.session->scene_store, 0, 0, 0, 0))
             return NKCANVAS_ERROR_OUT_OF_MEMORY;
         layout_sessions.push_back(std::move(slot));
         out_session->id = make_handle(1, static_cast<uint16_t>(layout_sessions.size()));
@@ -357,12 +426,34 @@ extern "C" nkcanvas_result nkui_layout_session_set_font_collection(nkui_layout_s
 
 extern "C" nkcanvas_result nkui_layout_session_measure_text(nkui_layout_session session, const char *text,
                                                        float width, const nkcanvas_text_style *text_style,
+                                                       const nkcanvas_text_run *runs, uint32_t run_count,
                                                        const nkcanvas_paragraph_style *paragraph_style,
                                                        nkui_layout_text_measure *out_measure) {
     nkcanvas::TextLayoutOptions options;
-    if (!out_measure || !std::isfinite(width) || width < 0.0f ||
+    if (!out_measure || !std::isfinite(width) || width < 0.0f || (run_count && !runs) ||
         !text_options_from_api(text_style, paragraph_style, options))
         return NKCANVAS_ERROR_INVALID_ARGUMENT;
+    const char *value = text ? text : "";
+    nkcanvas::TextShapingRuns shaping;
+    shaping.reserve(run_count);
+    for (uint32_t index = 0; index < run_count; ++index) {
+        nkcanvas::TextLayoutOptions run_options;
+        if (!text_options_from_api(&runs[index].style, paragraph_style, run_options))
+            return NKCANVAS_ERROR_INVALID_ARGUMENT;
+        shaping.push_back({runs[index].start, runs[index].end, run_options.font_size, run_options.letter_spacing,
+                           run_options.font_weight, run_options.font_style, run_options.family});
+    }
+    // An empty text's one run gives its style, as nkcanvas_text_layout_create_runs takes it.
+    if (!*value && !shaping.empty()) {
+        if (shaping.size() != 1 || shaping[0].start != 0 || shaping[0].end != 0)
+            return NKCANVAS_ERROR_INVALID_ARGUMENT;
+        options.font_size = shaping[0].font_size;
+        options.letter_spacing = shaping[0].letter_spacing;
+        options.font_weight = shaping[0].font_weight;
+        options.font_style = shaping[0].font_style;
+        options.family = shaping[0].family;
+        shaping.clear();
+    }
     std::lock_guard<std::mutex> lock(layout_sessions_mutex);
     auto *state = resolve(session);
     if (!state)
@@ -371,14 +462,13 @@ extern "C" nkcanvas_result nkui_layout_session_measure_text(nkui_layout_session 
     auto *engine = state->scene->text_engine();
     if (!engine)
         return NKCANVAS_ERROR_INVALID_HANDLE;
-    const char *value = text ? text : "";
     nkui_layout_text_measure result{};
     result.struct_size = sizeof(result);
     const bool fixed_lines = options.line_height > 0.0f;
     if (width == 0.0f) {
         options.wrap = nkcanvas::TextWrapMode::None;
         nkcanvas::TextIntrinsicMetrics metrics;
-        if (*value && !engine->measure_intrinsic_utf8(value, options, &metrics))
+        if (*value && !engine->measure_intrinsic_utf8(value, options, shaping, &metrics))
             return NKCANVAS_ERROR_INVALID_ARGUMENT;
         // A requirement for the box, not ink bounds: rounded outwards, so padding cannot leave the text a fraction short.
         result.width = *value ? std::ceil(metrics.bounds.width) : 0.0f;
@@ -390,7 +480,7 @@ extern "C" nkcanvas_result nkui_layout_session_measure_text(nkui_layout_session 
         result.height = fixed_lines ? options.line_height : 0.0f;
         if (*value) {
             nkcanvas::TextLayoutResult shaped;
-            if (!engine->layout_utf8(value, width, options, &shaped) || shaped.id == 0)
+            if (!engine->layout_utf8(value, width, options, shaping, &shaped) || shaped.id == 0)
                 return NKCANVAS_ERROR_INVALID_ARGUMENT;
             result.height = shaped.bounds.height;
             result.has_baseline = shaped.has_baseline && std::isfinite(shaped.baseline);
@@ -789,11 +879,12 @@ std::shared_ptr<LayoutSessionState> pin_session(nkui_layout_session session) {
 } // namespace
 
 extern "C" nkcanvas_result nkui_layout_session_reserve_scene(nkui_layout_session session, uint32_t nodes, uint32_t words,
-                                                         uint32_t text_bytes) {
+                                                         uint32_t text_bytes, uint32_t run_words) {
     const auto state = pin_session(session);
     if (!state) return NKCANVAS_ERROR_INVALID_HANDLE;
     std::lock_guard<std::mutex> session_lock(state->mutex);
-    return reserve_scene(state->scene_store, nodes, words, text_bytes) ? NKCANVAS_OK : NKCANVAS_ERROR_OUT_OF_MEMORY;
+    return reserve_scene(state->scene_store, nodes, words, text_bytes, run_words) ? NKCANVAS_OK
+                                                                                 : NKCANVAS_ERROR_OUT_OF_MEMORY;
 }
 
 extern "C" size_t nkui_layout_session_scene_words(nkui_layout_session session) {

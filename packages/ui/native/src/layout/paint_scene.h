@@ -46,6 +46,7 @@ struct PaintNode {
     /** What its text was shaped from, so a record set again with the same text keeps the layout. */
     float shaped_width = 0.0f;
     TextLayoutOptions shaped_options{};
+    TextShapingRuns shaped_runs;
     uint64_t shaped_fonts = 0;
     /** Whether it has an entry in the paint order, at `rank` and `key`. */
     bool ordered = false;
