@@ -132,7 +132,7 @@ class ObjectMap<K, V> implements IMap<K, V> {
 			table = buckets;
 			mask = FIRST_OBJECT_BUCKETS * 2 - 2;
 		}
-		if (keys == null || values == null) throw "Invalid map storage";
+		if (keys == null || values == null) throw new std.RuntimeError(InvalidState, "Invalid map storage");
 		// One probe finds the key, or where it goes: the first removed entry's bucket on the way, else the empty one.
 		var hash = identityBucketHash(key), mask = this.mask, at = (hash << 1) & mask, vacant = -1, slot = buckets[at];
 		while (slot != 0) {
@@ -172,7 +172,7 @@ class ObjectMap<K, V> implements IMap<K, V> {
 		var at = bucketFor(key, identityBucketHash(key));
 		if (at < 0) return null;
 		var buckets = table, values = valueSlots;
-		if (buckets == null || values == null) throw "Invalid map storage";
+		if (buckets == null || values == null) throw new std.RuntimeError(InvalidState, "Invalid map storage");
 		return values[buckets[at] - 1];
 	}
 
@@ -184,7 +184,8 @@ class ObjectMap<K, V> implements IMap<K, V> {
 		var at = bucketFor(key, identityBucketHash(key));
 		if (at < 0) return false;
 		var keys = keySlots, values = valueSlots, buckets = table;
-		if (keys == null || values == null || buckets == null) throw "Invalid map storage";
+		if (keys == null || values == null || buckets == null) throw new std.RuntimeError(InvalidState,
+			"Invalid map storage");
 		var entry = buckets[at] - 1;
 		buckets[mask + 2 + entry] = 0;
 		__array_clear_slot(keys, entry);
@@ -199,7 +200,7 @@ class ObjectMap<K, V> implements IMap<K, V> {
 		var keys = keySlots, values = valueSlots, buckets = table, record = walk;
 		if (record != null) walk = record.cleared();
 		if (buckets == null) return;
-		if (keys == null || values == null) throw "Invalid map storage";
+		if (keys == null || values == null) throw new std.RuntimeError(InvalidState, "Invalid map storage");
 		clearTable(buckets, keys.length);
 		keys.truncate(0);
 		values.truncate(0);
@@ -300,14 +301,14 @@ class ObjectMap<K, V> implements IMap<K, V> {
 	/** The key at a position `walkNext` gave. */
 	@:noCompletion public function walkKey(position:Int):K {
 		var keys = keySlots;
-		if (keys == null) throw "Invalid map storage";
+		if (keys == null) throw new std.RuntimeError(InvalidState, "Invalid map storage");
 		return keys[position];
 	}
 
 	/** The value at a position `walkNext` gave. */
 	@:noCompletion public function walkValue(position:Int):V {
 		var values = valueSlots;
-		if (values == null) throw "Invalid map storage";
+		if (values == null) throw new std.RuntimeError(InvalidState, "Invalid map storage");
 		return values[position];
 	}
 
@@ -319,7 +320,7 @@ class ObjectMap<K, V> implements IMap<K, V> {
 	public function copy():ObjectMap<K, V> {
 		var result = new ObjectMap<K, V>(), keys = keySlots, values = valueSlots, buckets = table;
 		if (buckets == null) return result;
-		if (keys == null || values == null) throw "Invalid map storage";
+		if (keys == null || values == null) throw new std.RuntimeError(InvalidState, "Invalid map storage");
 		result.keySlots = keys.copy();
 		result.valueSlots = values.copy();
 		result.table = buckets.copy();

@@ -144,7 +144,7 @@ class ProcessOutputCapture {
 			if (length < 0)
 				break;
 			if (length == 0)
-				throw haxe.io.Error.Blocked;
+				throw new InternalError("a read of the process output returned no bytes, as a read that would block does");
 			if (limit == null) {
 				captured.addBytes(chunk, 0, length);
 				continue;

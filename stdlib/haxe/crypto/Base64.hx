@@ -30,7 +30,7 @@ class Base64 {
 	static function decoded(text:String, result:Result<Bytes, std.encoding.DecodeError>):Bytes
 		return switch result {
 			case Ok(bytes): bytes;
-			case Err(Invalid(at)): throw 'Invalid Base64 character at ${text.slice(text.startIndex(), at).codePointCount()}';
-			case Err(_): throw "Truncated Base64 text";
+			case Err(Invalid(at)): throw new Exception('Invalid Base64 character at ${text.slice(text.startIndex(), at).codePointCount()}');
+			case Err(_): throw new Exception("Truncated Base64 text");
 		};
 }

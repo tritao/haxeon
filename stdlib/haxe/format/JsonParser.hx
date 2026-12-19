@@ -204,8 +204,8 @@ class JsonParser {
 	}
 
 	/** The error for `message` at the current position, for the caller to throw. */
-	function invalid(message:String):String
-		return '$message at position $position';
+	function invalid(message:String):Exception
+		return new Exception('$message at position $position');
 
 	static function digit(code:Int):Bool return code >= 48 && code <= 57;
 	static function whitespace(code:Int):Bool return code == 32 || code == 9 || code == 10 || code == 13;

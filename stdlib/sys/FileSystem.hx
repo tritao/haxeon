@@ -111,7 +111,7 @@ class FileSystem {
 				continue;
 			var error = FileNatives.lastError();
 			if (FileNatives.kind(null, part, true) != 1)
-				throw 'Could not create directory "$part": ${error.describe()}';
+				throw new Exception('Could not create directory "$part": ${error.describe()}');
 		}
 	}
 
@@ -128,6 +128,6 @@ class FileSystem {
 		if (!FileNatives.rename(null, path, newPath)) throw failed('rename "$path" to', newPath);
 
 	/** What a failed operation throws: `Could not delete file "a.txt": not found`. */
-	static function failed(operation:String, path:String):String
-		return 'Could not $operation "$path": ${FileNatives.lastError().describe()}';
+	static function failed(operation:String, path:String):Exception
+		return new Exception('Could not $operation "$path": ${FileNatives.lastError().describe()}');
 }

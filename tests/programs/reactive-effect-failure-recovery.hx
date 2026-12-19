@@ -31,15 +31,15 @@ function main():Int {
 	order = "";
 	fail = true;
 	source.value = 1;
-	var caught:Dynamic = null;
-	try ReactiveRuntime.flushEffects() catch (error:Dynamic) caught = error;
+	var caught:Null<String> = null;
+	try ReactiveRuntime.flushEffects() catch (error:String) caught = error;
 	if (caught != "first" || firstRuns != 2 || secondRuns != 2 || thirdRuns != 2 || order != "ACB"
 		|| ReactiveRuntime.lastFlushSuppressedErrors != 1) return 1;
 	ReactiveRuntime.flushEffects();
 	if (firstRuns != 2 || secondRuns != 2 || thirdRuns != 2 || order != "ACB") return 2;
 	source.value = 2;
 	caught = null;
-	try ReactiveRuntime.flushEffects() catch (error:Dynamic) caught = error;
+	try ReactiveRuntime.flushEffects() catch (error:String) caught = error;
 	if (caught != "first" || firstRuns != 3 || secondRuns != 3 || thirdRuns != 3 || order != "ACBACB"
 		|| ReactiveRuntime.lastFlushSuppressedErrors != 1) return 3;
 	fail = false;
@@ -65,7 +65,7 @@ function main():Int {
 	failValidation = true;
 	input.value = 1;
 	caught = null;
-	try ReactiveRuntime.flushEffects() catch (error:Dynamic) caught = error;
+	try ReactiveRuntime.flushEffects() catch (error:String) caught = error;
 	if (caught != "validation" || observed != 0 || derivedRuns != 2) return 5;
 	ReactiveRuntime.flushEffects();
 	if (observed != 0 || derivedRuns != 2) return 6;

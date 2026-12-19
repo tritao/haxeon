@@ -14,7 +14,7 @@ import std.net.SocketAddress;
 internal function failed(error:IoError):Void
 	switch error {
 		case TimedOut:
-			throw Error.Blocked;
+			throw new haxe.io.IoException(Error.Blocked);
 		case _:
 			throw new Eof();
 	}
@@ -38,7 +38,7 @@ private class SocketInput extends haxe.io.Input {
 
 	override public function readBytes(s:Bytes, pos:Int, len:Int):Int {
 		if (pos < 0 || len < 0 || pos > s.length - len)
-			throw Error.OutsideBounds;
+			throw new haxe.io.IoException(Error.OutsideBounds);
 		if (len == 0)
 			return 0;
 		var count = NetNatives.receive(socket.live(), s, pos, len);
@@ -66,7 +66,7 @@ private class SocketOutput extends haxe.io.Output {
 
 	override public function writeBytes(s:Bytes, pos:Int, len:Int):Int {
 		if (pos < 0 || len < 0 || pos > s.length - len)
-			throw Error.OutsideBounds;
+			throw new haxe.io.IoException(Error.OutsideBounds);
 		if (!NetNatives.send(socket.live(), s, pos, len))
 			failed(NetNatives.lastStreamError());
 		return len;
@@ -101,7 +101,7 @@ class Socket {
 	/** A new TCP socket, as Haxe's `new Socket()`. */
 	public function new() {
 		#if wasm
-		throw "Sockets are not available on Wasm";
+		throw new Exception("Sockets are not available on Wasm");
 		#else
 		input = new SocketInput(this);
 		output = new SocketOutput(this);
@@ -129,7 +129,7 @@ class Socket {
 	public function connect(host:Host, port:Int):Void {
 		#if !wasm
 		if (!NetNatives.connectSocket(live(), new SocketAddress(host.address, port).encode(), -1))
-			throw 'Failed to connect on ${host.toString()}:$port';
+			throw new Exception('Failed to connect on ${host.toString()}:$port');
 		#end
 	}
 
@@ -139,7 +139,7 @@ class Socket {
 	public function listen(connections:Int):Void {
 		#if !wasm
 		if (!NetNatives.listen(live(), connections))
-			throw "listen() failure";
+			throw new Exception("listen() failure");
 		#end
 	}
 
@@ -150,7 +150,7 @@ class Socket {
 	public function shutdown(read:Bool, write:Bool):Void {
 		#if !wasm
 		if ((read || write) && !NetNatives.shutdown(live(), read && write ? 2 : read ? 0 : 1))
-			throw "shutdown() failure";
+			throw new Exception("shutdown() failure");
 		#end
 	}
 
@@ -158,18 +158,18 @@ class Socket {
 	public function bind(host:Host, port:Int):Void {
 		#if !wasm
 		if (!NetNatives.bindSocket(live(), new SocketAddress(host.address, port).encode(), true))
-			throw 'Cannot bind socket on ${host.toString()}:$port';
+			throw new Exception('Cannot bind socket on ${host.toString()}:$port');
 		#end
 	}
 
 	/** Waits for a connection to the listening socket and returns a socket for it. Throws when it cannot. */
 	public function accept():Socket {
 		#if wasm
-		throw "Sockets are not available on Wasm";
+		throw new Exception("Sockets are not available on Wasm");
 		#else
 		var accepted = NetNatives.accept(live());
 		if (accepted == null)
-			throw "accept() failure";
+			throw new Exception("accept() failure");
 		var socket = new Socket();
 		socket.handle = accepted;
 		return socket;
@@ -179,7 +179,7 @@ class Socket {
 	/** The address and port of the other end of the connection. */
 	public function peer():{host:Host, port:Int} {
 		#if wasm
-		throw "Sockets are not available on Wasm";
+		throw new Exception("Sockets are not available on Wasm");
 		#else
 		return addressOf(true);
 		#end
@@ -188,7 +188,7 @@ class Socket {
 	/** The local address and port the socket is bound to. */
 	public function host():{host:Host, port:Int} {
 		#if wasm
-		throw "Sockets are not available on Wasm";
+		throw new Exception("Sockets are not available on Wasm");
 		#else
 		return addressOf(false);
 		#end
@@ -199,7 +199,7 @@ class Socket {
 		#if !wasm
 		var milliseconds = NetNatives.milliseconds(timeout);
 		if (!NetNatives.setTimeout(live(), true, milliseconds) || !NetNatives.setTimeout(live(), false, milliseconds))
-			throw "setTimeout() failure";
+			throw new Exception("setTimeout() failure");
 		#end
 	}
 
@@ -210,7 +210,7 @@ class Socket {
 	public function setBlocking(blocking:Bool):Void {
 		#if !wasm
 		if (!NetNatives.setBlocking(live(), blocking))
-			throw "setBlocking() failure";
+			throw new Exception("setBlocking() failure");
 		#end
 	}
 
@@ -221,11 +221,11 @@ class Socket {
 	 */
 	public function readable(timeoutSeconds:Float):Bool {
 		#if wasm
-		throw "Sockets are not available on Wasm";
+		throw new Exception("Sockets are not available on Wasm");
 		#else
 		polled[0] = live();
 		if (!NetNatives.poll(polled, null, null, NetNatives.milliseconds(timeoutSeconds)))
-			throw "readable() failure";
+			throw new Exception("readable() failure");
 		return polled[0] != null;
 		#end
 	}
@@ -241,12 +241,12 @@ class Socket {
 				others:Array<Socket>
 			} {
 		#if wasm
-		throw "Sockets are not available on Wasm";
+		throw new Exception("Sockets are not available on Wasm");
 		#else
 		var readHandles = handlesOf(read), writeHandles = handlesOf(write), otherHandles = handlesOf(others);
 		if (!NetNatives.poll(readHandles, writeHandles, otherHandles,
 			timeout == null ? -1 : NetNatives.milliseconds(timeout)))
-			throw "select() failure";
+			throw new Exception("select() failure");
 		return {read: ready(read, readHandles), write: ready(write, writeHandles), others: ready(others, otherHandles)};
 		#end
 	}
@@ -258,7 +258,7 @@ class Socket {
 		if (held == null) {
 			held = NetNatives.open(4, true);
 			if (held == null)
-				throw "Socket creation failed";
+				throw new Exception("Socket creation failed");
 			handle = held;
 		}
 		return held;
@@ -267,7 +267,7 @@ class Socket {
 	function addressOf(peer:Bool):{host:Host, port:Int} {
 		var out = Bytes.alloc(NetNatives.ADDRESS);
 		if (!NetNatives.address(live(), peer, out))
-			throw peer ? "peer() failure" : "host() failure";
+			throw new Exception(peer ? "peer() failure" : "host() failure");
 		var address = SocketAddress.decode(out);
 		return {host: Host.ofAddress(address.ip), port: address.port};
 	}
@@ -302,7 +302,7 @@ class Socket {
 	public function setFastSend(fast:Bool):Void {
 		#if !wasm
 		if (!NetNatives.setNoDelay(live(), fast))
-			throw "setFastSend() failure";
+			throw new Exception("setFastSend() failure");
 		#end
 	}
 }

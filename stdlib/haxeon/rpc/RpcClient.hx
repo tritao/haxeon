@@ -197,7 +197,7 @@ class RpcClient {
 		var sample:Float;
 		try
 			sample = random()
-		catch (failure:Dynamic) {
+		catch (failure:Exception) {
 			close();
 			throw failure;
 		}
@@ -261,7 +261,7 @@ class RpcClient {
 						failed(error);
 				}
 			})
-				catch (error:Dynamic) {
+				catch (error:Exception) {
 			if (generation != token || state != Connecting)
 				throw error;
 			failed(ConnectFailed("the connector threw", true));

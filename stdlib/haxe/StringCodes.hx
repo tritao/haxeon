@@ -11,7 +11,7 @@ import haxe.io.Bytes;
  */
 function fromCharCode(code:Int):String {
 	if (code < 0 || code >= 0x110000 || (code >= 0xD800 && code <= 0xDFFF))
-		throw "Invalid unicode char " + code;
+		throw new Exception("Invalid unicode char " + code);
 	var length = code < 0x80 ? 1 : code < 0x800 ? 2 : code < 0x10000 ? 3 : 4, bytes = Bytes.alloc(length);
 	if (length == 1)
 		bytes.set(0, code);

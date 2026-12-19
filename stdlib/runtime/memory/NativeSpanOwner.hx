@@ -30,7 +30,7 @@ abstract class NativeSpanOwner implements Disposable {
 		if (closed)
 			return;
 		if (borrows > 0)
-			throw "Native span owner cannot close while a borrow of its memory runs";
+			throw new Exception("Native span owner cannot close while a borrow of its memory runs");
 		closed = true;
 		release();
 	}
@@ -42,7 +42,7 @@ abstract class NativeSpanOwner implements Disposable {
 	@:allow(runtime.memory.NativeSpanMethods)
 	final function enterBorrow():Void {
 		if (closed)
-			throw "Native span's owner is closed";
+			throw new Exception("Native span's owner is closed");
 		borrows++;
 	}
 

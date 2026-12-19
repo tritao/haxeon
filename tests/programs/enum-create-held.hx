@@ -32,8 +32,8 @@ function make(e:Enum<Dynamic>, name:String, arguments:Array<Dynamic>):Dynamic
 function thrown(make:() -> Dynamic):String {
 	try {
 		make();
-	} catch (error:String) {
-		return error;
+	} catch (error:Exception) {
+		return error.message;
 	}
 	return "";
 }

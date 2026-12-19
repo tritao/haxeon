@@ -22,7 +22,10 @@ This follows the decisions made earlier for exceptions:
   failures apart. A catch of `Exception` therefore never wraps a value. `Exception` is the prelude's
   ([ADR 0007](../adr/0007-standard-library-layout.md) section 6); Haxe's `haxe.Exception` is a typedef of it, so code ported
   from Haxe throws and catches the same type. The standard library throws `Exception` itself for a misuse, with a
-  message that says what is wrong and no location, which the exception's stack gives.
+  message that says what is wrong and no location, which the exception's stack gives. A failed runtime check in its
+  runtime modules throws `RuntimeError`. Haxe's IO classes keep Haxe's catch forms: `haxe.io.Eof` is an `Exception`, and
+  a `haxe.io.Error` is thrown as a `haxe.io.IoException`, whose `unwrap` is the error, so `catch (e:haxe.io.Error)`
+  still binds it.
 - The lint rule `throw-non-exception` names a `throw` whose value is not an `Exception`
   ([CLI lint rules](../reference/cli/test-quality.md#lint)). It is opt-in, so code ported from Haxe that throws strings still builds.
 

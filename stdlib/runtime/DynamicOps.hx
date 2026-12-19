@@ -84,7 +84,7 @@ class DynamicOps {
 	**/
 	public static function index(value:Dynamic, index:Int):Dynamic {
 		if (value == null)
-			throw "Null access";
+			throw new std.RuntimeError(NullAccess, "Null access");
 		var array:Array<Dynamic> = cast value;
 		return index >= array.length ? null : array[index];
 	}
@@ -95,7 +95,7 @@ class DynamicOps {
 	**/
 	public static function setIndex(value:Dynamic, index:Int, element:Dynamic):Void {
 		if (value == null)
-			throw "Null access";
+			throw new std.RuntimeError(NullAccess, "Null access");
 		var array:Array<Dynamic> = cast value;
 		array[index] = element;
 	}
@@ -122,7 +122,7 @@ class DynamicOps {
 			var float:Float = value;
 			return float;
 		}
-		throw "Arithmetic on a Dynamic value that is not a number";
+		throw new std.RuntimeError(InvalidCast, "Arithmetic on a Dynamic value that is not a number");
 	}
 
 	/** A boxed Int, the low 32 bits of a boxed Int64 or UInt64, or a Float truncated to an Int. */

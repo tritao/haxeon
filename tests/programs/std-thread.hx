@@ -30,10 +30,10 @@ function threads():Int {
 		return 2;
 	// A thread that throws ends with the exception printed; join throws it again.
 	var failing = Thread.spawn("test.throws", fail);
-	var rethrown:Dynamic = null;
+	var rethrown:Null<String> = null;
 	try {
 		failing.join();
-	} catch (error:Dynamic) {
+	} catch (error:String) {
 		rethrown = error;
 	}
 	if (rethrown != "expected failure")

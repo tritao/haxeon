@@ -31,7 +31,7 @@ class FileOutput extends haxe.io.Output {
 
 	override public function writeBytes(s:Bytes, pos:Int, len:Int):Int {
 		if (pos < 0 || len < 0 || pos > s.length - len)
-			throw haxe.io.Error.OutsideBounds;
+			throw new haxe.io.IoException(haxe.io.Error.OutsideBounds);
 		check(sink.write(s, pos, len));
 		return len;
 	}
@@ -60,13 +60,13 @@ class FileOutput extends haxe.io.Output {
 	function opened():FileHandle {
 		var held = file;
 		if (held == null)
-			throw "The standard streams have no position";
+			throw new Exception("The standard streams have no position");
 		return held;
 	}
 
 	static function check<T>(result:Result<T, IoError>):T
 		return switch result {
 			case Ok(value): value;
-			case Err(error): throw haxe.io.Error.Custom(error);
+			case Err(error): throw new haxe.io.IoException(haxe.io.Error.Custom(error));
 		}
 }

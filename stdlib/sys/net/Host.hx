@@ -23,7 +23,7 @@ class Host {
 		#if wasm
 		host = name;
 		ip = 0;
-		throw "Hosts are not available on Wasm";
+		throw new Exception("Hosts are not available on Wasm");
 		#else
 		host = name;
 		var found:Null<IpAddress> = null;
@@ -35,7 +35,7 @@ class Host {
 			case Err(_):
 		}
 		if (found == null)
-			throw 'Unresolved host $name';
+			throw new Exception('Unresolved host $name');
 		address = found;
 		ip = found.byteAt(0) | (found.byteAt(1) << 8) | (found.byteAt(2) << 16) | (found.byteAt(3) << 24);
 		#end
@@ -59,11 +59,11 @@ class Host {
 	/** The name the address resolves back to. */
 	public function reverse():String {
 		#if wasm
-		throw "Hosts are not available on Wasm";
+		throw new Exception("Hosts are not available on Wasm");
 		#else
 		return switch Dns.reverse(address) {
 			case Ok(name): name;
-			case Err(_): throw 'No name for ${toString()}';
+			case Err(_): throw new Exception('No name for ${toString()}');
 		}
 		#end
 	}
@@ -71,11 +71,11 @@ class Host {
 	/** The name of the machine running the program. */
 	public static function localhost():String {
 		#if wasm
-		throw "Hosts are not available on Wasm";
+		throw new Exception("Hosts are not available on Wasm");
 		#else
 		return switch Dns.hostName() {
 			case Ok(name): name;
-			case Err(_): throw "No local host name";
+			case Err(_): throw new Exception("No local host name");
 		}
 		#end
 	}

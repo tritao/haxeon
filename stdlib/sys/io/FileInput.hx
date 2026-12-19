@@ -42,7 +42,7 @@ class FileInput extends haxe.io.Input {
 
 	override public function readBytes(s:Bytes, pos:Int, len:Int):Int {
 		if (pos < 0 || len < 0 || pos > s.length - len)
-			throw haxe.io.Error.OutsideBounds;
+			throw new haxe.io.IoException(haxe.io.Error.OutsideBounds);
 		if (len == 0)
 			return 0;
 		if (start == end) {
@@ -140,14 +140,14 @@ class FileInput extends haxe.io.Input {
 	function opened():FileHandle {
 		var held = file;
 		if (held == null)
-			throw "The standard input has no position";
+			throw new Exception("The standard input has no position");
 		return held;
 	}
 
 	static function check<T>(result:Result<T, IoError>):T
 		return switch result {
 			case Ok(value): value;
-			case Err(error): throw haxe.io.Error.Custom(error);
+			case Err(error): throw new haxe.io.IoException(haxe.io.Error.Custom(error));
 		}
 
 	/** The line of `length` bytes from `offset`, without a "\r" ending it. */

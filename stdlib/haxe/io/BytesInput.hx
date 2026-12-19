@@ -23,7 +23,7 @@ class BytesInput extends Input {
 		var start = pos == null ? 0 : pos;
 		var count = len == null ? b.length - start : len;
 		if (start < 0 || count < 0 || start + count > b.length)
-			throw Error.OutsideBounds;
+			throw new IoException(Error.OutsideBounds);
 		this.b = b;
 		this.pos = start;
 		this.len = count;
@@ -51,7 +51,7 @@ class BytesInput extends Input {
 
 	override public function readBytes(buf:Bytes, pos:Int, len:Int):Int {
 		if (pos < 0 || len < 0 || pos + len > buf.length)
-			throw Error.OutsideBounds;
+			throw new IoException(Error.OutsideBounds);
 		if (this.len == 0 && len > 0)
 			throw new Eof();
 		var count = this.len < len ? this.len : len;
@@ -72,7 +72,7 @@ class BytesInput extends Input {
 
 	override public function readString(count:Int, ?encoding:Encoding):String {
 		if (count < 0)
-			throw Error.OutsideBounds;
+			throw new IoException(Error.OutsideBounds);
 		if (len < count)
 			throw new Eof();
 		var text = b.getString(pos, count, Encoding.stdEncoding(encoding));
@@ -83,7 +83,7 @@ class BytesInput extends Input {
 
 	override public function read(nbytes:Int):Bytes {
 		if (nbytes < 0)
-			throw Error.OutsideBounds;
+			throw new IoException(Error.OutsideBounds);
 		if (len < nbytes)
 			throw new Eof();
 		var bytes = b.sub(pos, nbytes);

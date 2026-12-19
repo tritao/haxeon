@@ -140,7 +140,7 @@ class Xml {
 	#if !cppia
 	inline #end function get_nodeName() {
 		if (nodeType != Element) {
-			throw 'Bad node type, expected Element but found ${typeName(nodeType)}';
+			throw new Exception('Bad node type, expected Element but found ${typeName(nodeType)}');
 		}
 		return nodeName;
 	}
@@ -148,7 +148,7 @@ class Xml {
 	#if !cppia
 	inline #end function set_nodeName(v) {
 		if (nodeType != Element) {
-			throw 'Bad node type, expected Element but found ${typeName(nodeType)}';
+			throw new Exception('Bad node type, expected Element but found ${typeName(nodeType)}');
 		}
 		return this.nodeName = v;
 	}
@@ -156,7 +156,7 @@ class Xml {
 	#if !cppia
 	inline #end function get_nodeValue() {
 		if (nodeType == Document || nodeType == Element) {
-			throw 'Bad node type, unexpected ${typeName(nodeType)}';
+			throw new Exception('Bad node type, unexpected ${typeName(nodeType)}');
 		}
 		return nodeValue;
 	}
@@ -164,7 +164,7 @@ class Xml {
 	#if !cppia
 	inline #end function set_nodeValue(v) {
 		if (nodeType == Document || nodeType == Element) {
-			throw 'Bad node type, unexpected ${typeName(nodeType)}';
+			throw new Exception('Bad node type, unexpected ${typeName(nodeType)}');
 		}
 		return this.nodeValue = v;
 	}
@@ -236,7 +236,7 @@ class Xml {
 	**/
 	public function get(att:String):String {
 		if (nodeType != Element) {
-			throw 'Bad node type, expected Element but found ${typeName(nodeType)}';
+			throw new Exception('Bad node type, expected Element but found ${typeName(nodeType)}');
 		}
 		return attributeMap[att];
 	}
@@ -247,7 +247,7 @@ class Xml {
 	**/
 	public function set(att:String, value:String):Void {
 		if (nodeType != Element) {
-			throw 'Bad node type, expected Element but found ${typeName(nodeType)}';
+			throw new Exception('Bad node type, expected Element but found ${typeName(nodeType)}');
 		}
 		attributeMap.set(att, value);
 	}
@@ -258,7 +258,7 @@ class Xml {
 	**/
 	public function remove(att:String):Void {
 		if (nodeType != Element) {
-			throw 'Bad node type, expected Element but found ${typeName(nodeType)}';
+			throw new Exception('Bad node type, expected Element but found ${typeName(nodeType)}');
 		}
 		attributeMap.remove(att);
 	}
@@ -269,7 +269,7 @@ class Xml {
 	**/
 	public function exists(att:String):Bool {
 		if (nodeType != Element) {
-			throw 'Bad node type, expected Element but found ${typeName(nodeType)}';
+			throw new Exception('Bad node type, expected Element but found ${typeName(nodeType)}');
 		}
 		return attributeMap.exists(att);
 	}
@@ -279,7 +279,7 @@ class Xml {
 	**/
 	public function attributes():Iterator<String> {
 		if (nodeType != Element) {
-			throw 'Bad node type, expected Element but found ${typeName(nodeType)}';
+			throw new Exception('Bad node type, expected Element but found ${typeName(nodeType)}');
 		}
 		return attributeMap.keys();
 	}
@@ -409,7 +409,7 @@ class Xml {
 
 	inline function ensureElementType() {
 		if (nodeType != Document && nodeType != Element) {
-			throw 'Bad node type, expected Element or Document but found ${typeName(nodeType)}';
+			throw new Exception('Bad node type, expected Element or Document but found ${typeName(nodeType)}');
 		}
 	}
 }

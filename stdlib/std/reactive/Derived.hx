@@ -73,7 +73,7 @@ class Derived<T> extends ReactiveDependencySet implements Disposable {
 }
 
 /** A distinct failure lets readers avoid subscribing only to cyclic pulls. */
-private class DerivedCycleError {
-	public function new() {}
-	public function toString():String return "Cyclic Derived computation";
+private class DerivedCycleError extends Exception {
+	public function new()
+		super("Cyclic Derived computation");
 }

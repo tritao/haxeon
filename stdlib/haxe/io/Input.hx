@@ -10,12 +10,12 @@ class Input {
 
 	/** The next byte, from 0 to 255. Throws `haxe.io.Eof` at the end of the input. */
 	public function readByte():Int
-		throw "Input.readByte is not implemented";
+		throw new Exception("Input.readByte is not implemented");
 
 	/** Reads up to `len` bytes into `s` at `pos` and returns how many it read; fewer only at the end of the input. */
 	public function readBytes(s:Bytes, pos:Int, len:Int):Int {
 		if (pos < 0 || len < 0 || pos + len > s.length)
-			throw Error.OutsideBounds;
+			throw new IoException(Error.OutsideBounds);
 		var k = len;
 		try {
 			while (k > 0) {
@@ -38,7 +38,7 @@ class Input {
 			while (true) {
 				var count = readBytes(buffer, 0, size);
 				if (count == 0)
-					throw Error.Blocked;
+					throw new IoException(Error.Blocked);
 				total.addBytes(buffer, 0, count);
 			}
 		} catch (_:Eof) {}
@@ -50,7 +50,7 @@ class Input {
 		while (len > 0) {
 			var count = readBytes(s, pos, len);
 			if (count == 0)
-				throw Error.Blocked;
+				throw new IoException(Error.Blocked);
 			pos += count;
 			len -= count;
 		}
@@ -62,7 +62,7 @@ class Input {
 		while (nbytes > 0) {
 			var count = readBytes(s, pos, nbytes);
 			if (count == 0)
-				throw Error.Blocked;
+				throw new IoException(Error.Blocked);
 			pos += count;
 			nbytes -= count;
 		}

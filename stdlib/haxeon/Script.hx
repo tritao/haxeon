@@ -93,7 +93,7 @@ class Script {
 				if (!moved)
 					Sys.sleep(0.002);
 			}
-		} catch (error:Dynamic) {
+		} catch (error:Exception) {
 			for (entry in running)
 				entry.program.close();
 			throw error;
@@ -214,7 +214,7 @@ private class RunningProgram {
 			case Err(error):
 				if (logFile != null)
 					logFile.close();
-				throw '$launch could not be started: ${error.describe()}';
+				throw new Exception('$launch could not be started: ${error.describe()}');
 		};
 	}
 
@@ -251,7 +251,7 @@ private class RunningProgram {
 				target.flush();
 				read;
 			case Err(TimedOut): -1;
-			case Err(error): throw 'reading a program\'s output failed: ${error.describe()}';
+			case Err(error): throw new Exception('reading a program\'s output failed: ${error.describe()}');
 		}
 	}
 
@@ -278,7 +278,7 @@ private class RunningProgram {
 			}
 			close();
 			return status;
-		} catch (error:Dynamic) {
+		} catch (error:Exception) {
 			close();
 			throw error;
 		}

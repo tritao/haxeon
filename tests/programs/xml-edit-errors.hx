@@ -46,16 +46,16 @@ function main():Int {
 	var threw = false;
 	try {
 		robot.nodeValue;
-	} catch (e:String) {
-		threw = e == "Bad node type, unexpected Element";
+	} catch (e:Exception) {
+		threw = e.message == "Bad node type, unexpected Element";
 	}
 	if (!threw)
 		return 12;
 	threw = false;
 	try {
 		Xml.createPCData("t").get("x");
-	} catch (e:String) {
-		threw = e == "Bad node type, expected Element but found PCData";
+	} catch (e:Exception) {
+		threw = e.message == "Bad node type, expected Element but found PCData";
 	}
 	if (!threw)
 		return 13;

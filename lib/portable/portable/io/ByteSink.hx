@@ -59,7 +59,7 @@ class ByteSink {
 	/** Copies `count` bytes of `source` from `position`. */
 	public function writeBytes(source:Bytes, position:Int, count:Int):Void {
 		if (position < 0 || count < 0 || position + count > source.length)
-			throw "ByteSink.writeBytes is outside the source";
+			throw new haxe.Exception("ByteSink.writeBytes is outside the source");
 		var remaining = count, from = position;
 		while (remaining > 0) {
 			room();
@@ -211,7 +211,7 @@ class ByteSink {
 	 */
 	public function moveTo(target:Bytes, position:Int):Void {
 		if (position < 0 || position > target.length - (total + used))
-			throw "ByteSink.moveTo is outside the target";
+			throw new haxe.Exception("ByteSink.moveTo is outside the target");
 		var offset = position;
 		for (i in 0...segments.length) {
 			var segLen = lengths[i];

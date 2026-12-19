@@ -36,7 +36,7 @@ function enumParameters(value:Dynamic):Array<Dynamic>
 function enumConstructor(value:Dynamic):String {
 	var descriptor = enumOf(value);
 	if (descriptor == null)
-		throw "Not an enum value";
+		throw new Exception("Not an enum value");
 	return descriptor.cases()[enumIndex(value)];
 }
 
@@ -83,7 +83,7 @@ internal function create(type:TypeDescriptor, index:Int, arguments:Null<Array<Dy
 function createEnumIndex<T>(e:Enum<T>, index:Int, ?params:Array<Dynamic>):T {
 	var value = create(cast e, index, params);
 	if (value == null)
-		throw 'Constructor ${e.name}.${e.cases()[index]} takes parameters';
+		throw new Exception('Constructor ${e.name}.${e.cases()[index]} takes parameters');
 	return cast value;
 }
 
@@ -91,7 +91,7 @@ function createEnumIndex<T>(e:Enum<T>, index:Int, ?params:Array<Dynamic>):T {
 function createEnum<T>(e:Enum<T>, constr:String, ?params:Array<Dynamic>):T {
 	var index = e.cases().indexOf(constr);
 	if (index < 0)
-		throw 'Unknown enum constructor ${e.name}.$constr';
+		throw new Exception('Unknown enum constructor ${e.name}.$constr');
 	return createEnumIndex(e, index, params);
 }
 
