@@ -80,14 +80,14 @@ cmake --build "$scratch/nativekit" > "$scratch/nativekit-build.log" 2>&1 || {
 		--output="$scratch/probe.hl" \
 		--entry=TraceProbe \
 		--root="$scratch/src" \
-		--root="$platform_dir/src" \
+		--package-root="haxeon.platform=$platform_dir/src" \
 		--ffi-interface="$platform_dir/bindings/nativekit.hxi" \
 		--ffi-projection="$platform_dir/bindings/nativekit.hxmap" \
 		--ffi-interface="$platform_dir/bindings/nativekit-net.hxi" \
 		--ffi-projection="$platform_dir/bindings/nativekit-net.hxmap" \
 		--ffi-interface="$platform_dir/bindings/nativekit-vulkan.hxi" \
 		--ffi-projection="$platform_dir/bindings/nativekit-vulkan.hxmap" \
-		"$scratch/src/TraceProbe.hx" "$platform_dir"/src/haxeon/platform/*.hx
+		"$scratch/src/TraceProbe.hx" "$platform_dir"/src/*.hx
 ) > "$scratch/compile.log" 2>&1 || {
 	cat "$scratch/compile.log" >&2
 	exit 1

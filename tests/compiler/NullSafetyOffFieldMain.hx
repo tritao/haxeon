@@ -36,7 +36,7 @@ class NullSafetyOffFieldMain {
 	}
 
 	/** Whether each of Holder's fields is stored as non-null in `result`, as `name=flag` in field order. */
-	static function storage(result:Compiler.CompileResult):String {
+	static function storage(result:compiler.Compiler.CompileResult):String {
 		for (object in result.ir.objects)
 			if (object.name == "Holder")
 				return [for (field in object.fields) field.name + "=" + (field.nonNull == true)].join(",");

@@ -1,6 +1,6 @@
 version = 1
 sourceRoots = ["src"]
-scopeSourceRoots = false
+rootPackage = "haxeon.platform"
 target = "host"
 closureParameters = "borrowed"
 

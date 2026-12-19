@@ -263,7 +263,8 @@ enum DockNode {
 			case Split(axis, ratio, first, second):
 				var nextFirst = first.equalize(includePanel);
 				var nextSecond = second.equalize(includePanel);
-				if (includePanel != null && (!allPanelsMatch(first, includePanel) || !allPanelsMatch(second, includePanel)))
+				if (includePanel != null
+					&& (!allPanelsMatch(first, includePanel) || !allPanelsMatch(second, includePanel)))
 					return Split(axis, ratio, nextFirst, nextSecond);
 				var leftWeight = axisWeight(first, axis);
 				var rightWeight = axisWeight(second, axis);
@@ -282,7 +283,10 @@ enum DockNode {
 				if (ids == null || ids.length == 0) false;
 				else {
 					var ok = true;
-					for (id in ids) if (!predicate(id)) { ok = false; break; }
+					for (id in ids) if (!predicate(id)) {
+						ok = false;
+						break;
+					}
 					ok;
 				}
 			case Split(_, _, first, second):

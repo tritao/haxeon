@@ -1239,12 +1239,15 @@ def live_apps(work):
                      "static function label(value:Int, ?suffix:String):String"))]
     if shutil.which("xvfb-run"):
         frozen = frozen_ui_input(work)
+        theme_rel = os.path.join("..", os.path.basename(frozen), "packages", "ui", "src", "theme", "Theme.hx")
+        if not os.path.exists(os.path.join(frozen, "packages", "ui", "src", "theme", "Theme.hx")):
+            theme_rel = os.path.join("..", os.path.basename(frozen), "packages", "ui", "src", "haxeon", "ui", "theme",
+                                     "Theme.hx")
         apps.append(LiveApp("ui", ui, os.path.join("src", "Main.hx"),
                             lambda index: "times')" if index == 0 else f"times ({index})')",
                             (os.path.join("src", "Main.hx"), "static function options():UiHostOptions",
                              "static function options(?width:Int):UiHostOptions"), ("xvfb-run", "-a"),
-                            (os.path.join("..", os.path.basename(frozen), "packages", "ui", "src", "haxeon", "ui", "theme",
-                                          "Theme.hx"), "accent = light ? rgba(0.12,",
+                            (theme_rel, "accent = light ? rgba(0.12,",
                              "accent = light ? rgba(0.13,")))
     else:
         print("perf-guard: live ui: skipped (no xvfb-run)")

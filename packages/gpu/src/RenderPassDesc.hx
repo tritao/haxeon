@@ -41,9 +41,10 @@ class RenderPassDesc {
 	public var depthStencilAction:AttachmentAction;
 
 	/** A pass with no attachments yet. */
-	public function new() {colors = [];
-	depthStencil = null;
-	depthStencilAction = new AttachmentAction();
+	public function new() {
+		colors = [];
+		depthStencil = null;
+		depthStencilAction = new AttachmentAction();
 	}
 
 	/** Adds a colour attachment. Returns this description. */
