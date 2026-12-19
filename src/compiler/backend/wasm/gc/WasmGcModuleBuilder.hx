@@ -398,6 +398,8 @@ class WasmGcModuleBuilder {
 			instrumentGcAllocations(module);
 		if (unitCache != null)
 			unitCache.finalize(module);
+		if (unitCache == null || unitCache.reusedFunctions == 0)
+			WasmOptimizer.foldIdenticalFunctions(module);
 		WasmOpportunityCensus.report(module, "wasm-gc", options.irCensus == true);
 		return {
 			artifact: {target: options.target, bytes: WasmEncoder.encode(module)},

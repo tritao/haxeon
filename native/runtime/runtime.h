@@ -24,7 +24,6 @@
 #include <stdint.h>
 #include <errno.h>
 #include <stdatomic.h>
-#include <ffi.h>
 #include "../shared/float_to_int.h"
 
 /* A function one file of the runtime defines for others: not exported from the runtime library. */

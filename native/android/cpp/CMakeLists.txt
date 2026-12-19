@@ -11,10 +11,13 @@ set(WITH_VM OFF CACHE BOOL "The Android host supplies the VM executable sources"
 set(HL_BUILD_TESTS OFF CACHE BOOL "Do not build HashLink tests for Android" FORCE)
 set(BUILD_TESTING OFF CACHE BOOL "Do not build HashLink tests for Android" FORCE)
 
+option(HAXEON_ENABLE_FFI "Build dynamic C FFI dispatch (native/ffi) with libffi" ON)
+
 # Android does not ship libffi headers or a runtime library in its NDK. Build
 # the pinned upstream submodule with the same NDK compiler and link it
 # statically so Haxeon's native-call bridge remains available in Android
-# projects.
+# projects when HAXEON_ENABLE_FFI is ON.
+if(HAXEON_ENABLE_FFI)
 set(HAXEON_LIBFFI_VERSION "3.8.0")
 set(HAXEON_LIBFFI_SOURCE_DIR "${HAXEON_ROOT}/vendor/libffi")
 set(HAXEON_LIBFFI_GENERATED_DIR "${CMAKE_CURRENT_BINARY_DIR}/haxeon-libffi-generated")
@@ -80,6 +83,7 @@ target_include_directories(haxeon_libffi
 target_compile_definitions(haxeon_libffi PRIVATE HAVE_CONFIG_H)
 target_compile_options(haxeon_libffi PRIVATE -fexceptions)
 target_compile_features(haxeon_libffi PUBLIC c_std_99)
+endif()
 
 set(HASHLINK_ROOT "${HAXEON_ROOT}/vendor/hashlink")
 # HashLink's source lists (HL_LIBHL_SOURCES, HL_PCRE_SOURCES, HL_VM_SOURCES and HL_JIT_SOURCES for this ABI), shared with
@@ -119,4 +123,9 @@ target_include_directories(haxeon PRIVATE
     "${HAXEON_ROOT}/native"
 )
 target_compile_definitions(haxeon PRIVATE HAXEON_ANDROID_HOST=1)
-target_link_libraries(haxeon PRIVATE libhl haxeon_libffi android log)
+target_link_libraries(haxeon PRIVATE libhl android log)
+if(HAXEON_ENABLE_FFI)
+    target_sources(haxeon PRIVATE ${HAXEON_FFI_SOURCES})
+    target_compile_definitions(haxeon PRIVATE HAXEON_WITH_FFI)
+    target_link_libraries(haxeon PRIVATE haxeon_libffi)
+endif()

@@ -107,6 +107,10 @@ haxeon_use_unix_main_stack(hl)
 
 # The Haxeon runtime, compiled once. Its objects are part of hl, which resolves `haxeon_runtime` natives from itself
 # (HAXEON_EMBEDDED_RUNTIME), so the VM and the runtime cannot be out of step and no runtime file is loaded.
+# Dynamic C FFI (native/ffi, backed by libffi) is gated by HAXEON_ENABLE_FFI and compiled in its own object library so
+# core runtime sources never depend on libffi headers or libraries.
+option(HAXEON_ENABLE_FFI "Build dynamic C FFI dispatch (native/ffi) with libffi" ON)
+
 include(native/runtime.cmake)
 add_library(haxeon_runtime_objects OBJECT ${HAXEON_RUNTIME_SOURCES})
 set_target_properties(haxeon_runtime_objects PROPERTIES POSITION_INDEPENDENT_CODE ON)
@@ -124,76 +128,16 @@ if(CMAKE_C_COMPILER_ID STREQUAL "MSVC")
   # MSVC gates its C11 <stdatomic.h> implementation behind this opt-in.
   target_compile_options(haxeon_runtime_objects PRIVATE /experimental:c11atomics)
 endif()
-set(HAXEON_STATIC_LIBFFI_ROOT "${CMAKE_SOURCE_DIR}/.tools/libffi-static")
-get_property(_multi_config GLOBAL PROPERTY GENERATOR_IS_MULTI_CONFIG)
-string(TOLOWER "${CMAKE_BUILD_TYPE}" _haxeon_build_type_lower)
-string(TOLOWER "${CMAKE_C_COMPILER_ARCHITECTURE_ID}" _haxeon_msvc_arch)
-if(NOT _haxeon_msvc_arch)
-  string(TOLOWER "${CMAKE_SYSTEM_PROCESSOR}" _haxeon_msvc_arch)
+
+set(_haxeon_ffi_objects)
+set(_haxeon_ffi_libs)
+if(HAXEON_ENABLE_FFI)
+  include(cmake/haxeon-ffi.cmake)
+  target_compile_definitions(haxeon_runtime_objects PRIVATE HAXEON_WITH_FFI)
+  set(_haxeon_ffi_objects $<TARGET_OBJECTS:haxeon_ffi_objects>)
+  set(_haxeon_ffi_libs haxeon_pinned_libffi)
 endif()
-if(MSVC AND NOT _multi_config AND NOT _haxeon_build_type_lower STREQUAL "debug"
-    AND CMAKE_SIZEOF_VOID_P EQUAL 8 AND _haxeon_msvc_arch MATCHES "^(x64|x86_64|amd64)$")
-  # The default Windows x64 preset compiles libffi itself, with its own flags and CRT, alongside the VM.
-  include(cmake/libffi-msvc.cmake)
-  add_library(haxeon_pinned_libffi ALIAS haxeon_libffi)
-elseif(WIN32)
-  # A Debug configuration links a libffi built in a tree of its own, as CMake's Debug flags carry /RTC1 and libffi's
-  # hand-built call frames must not get it; the runtime has /MD and /MDd configurations, so the archive must use the
-  # matching MSVC CRT for each. Each is built here the first time a configure needs it.
-  if(_multi_config)
-    set(_libffi_configs Release Debug)
-  else()
-    set(_libffi_configs Debug)
-  endif()
-  include(cmake/libffi.cmake)
-  add_library(haxeon_pinned_libffi STATIC IMPORTED GLOBAL)
-  foreach(_config IN LISTS _libffi_configs)
-    string(TOUPPER "${_config}" _config_upper)
-    string(TOLOWER "${_config}" _config_lower)
-    set(_libffi_root "${HAXEON_STATIC_LIBFFI_ROOT}/msvc-${_config_lower}")
-    build_pinned_libffi_msvc("${CMAKE_SOURCE_DIR}" "${HAXEON_STATIC_LIBFFI_ROOT}" ${_config} FALSE)
-    find_path(HAXEON_VENDORED_LIBFFI_INCLUDE_DIR NAMES ffi.h
-      PATHS "${_libffi_root}/include"
-      NO_DEFAULT_PATH
-      REQUIRED
-    )
-    find_library(HAXEON_VENDORED_LIBFFI_${_config_upper}_LIBRARY NAMES ffi libffi ffi-8 libffi-8
-      PATHS "${_libffi_root}/lib"
-      NO_DEFAULT_PATH
-      REQUIRED
-    )
-    if(_config STREQUAL "Debug")
-      set_property(TARGET haxeon_pinned_libffi APPEND PROPERTY IMPORTED_CONFIGURATIONS DEBUG)
-      set_target_properties(haxeon_pinned_libffi PROPERTIES
-        IMPORTED_LOCATION_DEBUG "${HAXEON_VENDORED_LIBFFI_DEBUG_LIBRARY}")
-    else()
-      set_property(TARGET haxeon_pinned_libffi APPEND PROPERTY IMPORTED_CONFIGURATIONS RELEASE RELWITHDEBINFO MINSIZEREL)
-      set_target_properties(haxeon_pinned_libffi PROPERTIES
-        IMPORTED_LOCATION_RELEASE "${HAXEON_VENDORED_LIBFFI_RELEASE_LIBRARY}"
-        IMPORTED_LOCATION_RELWITHDEBINFO "${HAXEON_VENDORED_LIBFFI_RELEASE_LIBRARY}"
-        IMPORTED_LOCATION_MINSIZEREL "${HAXEON_VENDORED_LIBFFI_RELEASE_LIBRARY}")
-    endif()
-  endforeach()
-  set_target_properties(haxeon_pinned_libffi PROPERTIES
-    INTERFACE_INCLUDE_DIRECTORIES "${HAXEON_VENDORED_LIBFFI_INCLUDE_DIR}"
-  )
-else()
-  find_path(HAXEON_VENDORED_LIBFFI_INCLUDE_DIR NAMES ffi.h
-    PATHS "${HAXEON_STATIC_LIBFFI_ROOT}/include"
-    NO_DEFAULT_PATH
-    REQUIRED
-  )
-  find_library(HAXEON_VENDORED_LIBFFI_LIBRARY NAMES ffi libffi ffi-8 libffi-8
-    PATHS "${HAXEON_STATIC_LIBFFI_ROOT}/lib" "${HAXEON_STATIC_LIBFFI_ROOT}/lib64"
-    NO_DEFAULT_PATH
-    REQUIRED
-  )
-  add_library(haxeon_pinned_libffi STATIC IMPORTED GLOBAL)
-  set_target_properties(haxeon_pinned_libffi PROPERTIES
-    IMPORTED_LOCATION "${HAXEON_VENDORED_LIBFFI_LIBRARY}"
-    INTERFACE_INCLUDE_DIRECTORIES "${HAXEON_VENDORED_LIBFFI_INCLUDE_DIR}"
-  )
-endif()
+
 set(HAXEON_RUNTIME_SYSTEM_LIBRARIES ${CMAKE_DL_LIBS})
 if(WIN32)
   list(APPEND HAXEON_RUNTIME_SYSTEM_LIBRARIES advapi32 bcrypt ws2_32)
@@ -201,15 +145,11 @@ elseif(APPLE)
   # The directory watcher's FSEvents backend (native/watch/watch.c).
   list(APPEND HAXEON_RUNTIME_SYSTEM_LIBRARIES "-framework CoreServices")
 endif()
-target_link_libraries(haxeon_runtime_objects PRIVATE haxeon_pinned_libffi)
-if(MSVC)
-  target_compile_definitions(haxeon_runtime_objects PRIVATE FFI_STATIC_BUILD)
-endif()
 
 # HashLink links hl with the plain target_link_libraries signature, which a target cannot mix with the keyword one.
-target_sources(hl PRIVATE $<TARGET_OBJECTS:haxeon_runtime_objects>)
+target_sources(hl PRIVATE $<TARGET_OBJECTS:haxeon_runtime_objects> ${_haxeon_ffi_objects})
 target_compile_definitions(hl PRIVATE HAXEON_EMBEDDED_RUNTIME)
-target_link_libraries(hl haxeon_pinned_libffi ${HAXEON_RUNTIME_SYSTEM_LIBRARIES})
+target_link_libraries(hl ${_haxeon_ffi_libs} ${HAXEON_RUNTIME_SYSTEM_LIBRARIES})
 
 # The VM as a static library: everything in hl but main.c. C programs that host the VM themselves link it, the tests of
 # the GC, the profiler and the runtime among them, and each then contains the whole VM. It is named libhl (`-lhl`;
@@ -218,10 +158,11 @@ add_library(hlvm STATIC
   "$<FILTER:$<TARGET_OBJECTS:hl>,EXCLUDE,/src/main\\.c\\.(o|obj)$>"
   $<TARGET_OBJECTS:libhl>
   $<TARGET_OBJECTS:haxeon_runtime_objects>
+  ${_haxeon_ffi_objects}
 )
 target_include_directories(hlvm INTERFACE vendor/hashlink/src)
 target_compile_features(hlvm INTERFACE c_std_11)
-target_link_libraries(hlvm INTERFACE haxeon_pinned_libffi ${HAXEON_RUNTIME_SYSTEM_LIBRARIES})
+target_link_libraries(hlvm INTERFACE ${_haxeon_ffi_libs} ${HAXEON_RUNTIME_SYSTEM_LIBRARIES})
 if(WIN32)
   target_link_libraries(hlvm INTERFACE ws2_32 user32 winmm dbghelp dxguid)
 else()
@@ -251,6 +192,7 @@ add_library(haxeon_app STATIC
   "$<FILTER:$<TARGET_OBJECTS:hl>,EXCLUDE,/src/main\\.c\\.(o|obj)$>"
   $<TARGET_OBJECTS:libhl>
   $<TARGET_OBJECTS:haxeon_runtime_objects>
+  ${_haxeon_ffi_objects}
   $<TARGET_OBJECTS:haxeon_app_entry>
 )
 set_target_properties(haxeon_app PROPERTIES OUTPUT_NAME haxeon-app)
@@ -274,6 +216,7 @@ add_library(hlvm_aot STATIC
   $<TARGET_OBJECTS:hlc_zlib>
   $<TARGET_OBJECTS:libhl>
   $<TARGET_OBJECTS:haxeon_runtime_objects>
+  ${_haxeon_ffi_objects}
 )
 set_target_properties(hlvm_aot PROPERTIES OUTPUT_NAME hl-aot)
 
@@ -379,13 +322,20 @@ if(EXISTS "${CMAKE_SOURCE_DIR}/vendor/nativekit/modules/gpu/tools/CMakeLists.txt
     VERBATIM)
 endif()
 
+set(_sdk_ffi_copy)
+if(HAXEON_ENABLE_FFI)
+  set(_sdk_ffi_copy
+    COMMAND "${CMAKE_COMMAND}" -E copy_if_different "$<TARGET_FILE:haxeon_pinned_libffi>"
+      "${_sdk_lib}/${CMAKE_STATIC_LIBRARY_PREFIX}ffi${CMAKE_STATIC_LIBRARY_SUFFIX}")
+endif()
+
 add_custom_target(haxeon-sdk ALL
   COMMAND "${CMAKE_COMMAND}" -E make_directory "${_sdk_lib}" "${HAXEON_SDK_DIR}/include" "${HAXEON_SDK_DIR}/src"
     "${HAXEON_SDK_DIR}/cmake"
   COMMAND "${CMAKE_COMMAND}" -E copy_if_different "$<TARGET_FILE:hlvm>" "${_sdk_lib}/${CMAKE_STATIC_LIBRARY_PREFIX}hl${CMAKE_STATIC_LIBRARY_SUFFIX}"
   COMMAND "${CMAKE_COMMAND}" -E copy_if_different "$<TARGET_FILE:hlvm_aot>" "${_sdk_lib}/${CMAKE_STATIC_LIBRARY_PREFIX}hl-aot${CMAKE_STATIC_LIBRARY_SUFFIX}"
   COMMAND "${CMAKE_COMMAND}" -E copy_if_different "$<TARGET_FILE:haxeon_app>" "${_sdk_lib}/${CMAKE_STATIC_LIBRARY_PREFIX}haxeon-app${CMAKE_STATIC_LIBRARY_SUFFIX}"
-  COMMAND "${CMAKE_COMMAND}" -E copy_if_different "$<TARGET_FILE:haxeon_pinned_libffi>" "${_sdk_lib}/${CMAKE_STATIC_LIBRARY_PREFIX}ffi${CMAKE_STATIC_LIBRARY_SUFFIX}"
+  ${_sdk_ffi_copy}
   COMMAND "${CMAKE_COMMAND}" -E copy_if_different ${_sdk_headers} "${HAXEON_SDK_DIR}/include"
   COMMAND "${CMAKE_COMMAND}" -E copy_if_different "${CMAKE_SOURCE_DIR}/native/app/haxeon_app.c"
     "${CMAKE_SOURCE_DIR}/native/aot/hlc_main.c" "${CMAKE_SOURCE_DIR}/native/aot/hlc_stack.c" "${HAXEON_SDK_DIR}/src"

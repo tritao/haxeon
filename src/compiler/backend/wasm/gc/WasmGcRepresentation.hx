@@ -985,9 +985,10 @@ class WasmGcRepresentation implements WasmValueRepresentation implements WasmAgg
 	function dynamicTypeTest(valueLocal:Int, typeLocal:Int, outputLocal:Int,
 			exact:Bool = false):Array<WasmInstruction> {
 		var body:Array<WasmInstruction> = [I32Const(0), LocalSet(outputLocal)];
-		var byClassId = gc.module.classSubtreeEnds >= 0 && plan.objectRootTypeIndex >= 0;
-		if (byClassId)
-			body = body.concat(classIdTypeTest(valueLocal, typeLocal, exact));
+		var hasObjectRoot = plan.objectRootTypeIndex >= 0;
+		var byClassId = gc.module.classSubtreeEnds >= 0 && hasObjectRoot;
+		if (hasObjectRoot)
+			body = body.concat(objectRootTypeTest(valueLocal, typeLocal, byClassId, exact));
 		appendNumberTypeTests(body, valueLocal, typeLocal, outputLocal, exact);
 		appendTypeTest(body, valueLocal, typeLocal, outputLocal, Bool, plan.boxedPrimitiveType(Bool));
 		appendTypeTest(body, valueLocal, typeLocal, outputLocal, RawPtr, plan.boxedPrimitiveType(RawPtr));
@@ -1012,57 +1013,28 @@ class WasmGcRepresentation implements WasmValueRepresentation implements WasmAgg
 					}
 				}
 		}
-		// An exact test rejects every subclass, so each class needs its descendants.
-		var children:Map<String, Array<String>> = [];
-		if (exact)
+		// With `objectRootTypeIndex`, exact object matches (and all exact tests) are answered in O(1) above;
+		// only non-classId base types with live subclasses still need a structural `ref.test`.
+		var hasSubtypes:Map<String, Bool> = [];
+		if (hasObjectRoot && !exact)
 			for (object in plan.program.objects) {
 				var base = object.base;
-				if (base != null) {
-					var list = children.get(base);
-					if (list == null)
-						children.set(base, list = []);
-					list.push(object.name);
-				}
+				if (base != null && plan.hasObjectType(object.name))
+					hasSubtypes.set(base, true);
 			}
-		function descendants(name:String):Array<String> {
-			var result:Array<String> = [], pending = [name];
-			while (pending.length > 0) {
-				var current = pending.pop();
-				if (current == null)
-					break;
-				var direct = children.get(current);
-				if (direct != null)
-					for (child in direct) {
-						result.push(child);
-						pending.push(child);
-					}
+		if (!hasObjectRoot || !exact) {
+			for (object in plan.program.objects) {
+				if (!plan.hasObjectType(object.name))
+					continue;
+				// An object with a class id was answered by its id.
+				if (byClassId && plan.program.classIds.ids.exists(object.name))
+					continue;
+				// A leaf object without subclasses was answered by the exact `rawId == typeLocal` check above.
+				if (hasObjectRoot && !hasSubtypes.exists(object.name))
+					continue;
+				appendTypeTest(body, valueLocal, typeLocal, outputLocal, Obj(SymbolTable.intern(object.name)),
+					plan.objectType(object.name));
 			}
-			return result;
-		}
-		for (object in plan.program.objects) {
-			if (!plan.hasObjectType(object.name))
-				continue;
-			// An object with a class id was answered by its id.
-			if (byClassId && plan.program.classIds.ids.exists(object.name))
-				continue;
-			appendTypeTest(body, valueLocal, typeLocal, outputLocal, Obj(SymbolTable.intern(object.name)),
-				plan.objectType(object.name));
-			if (exact)
-				for (descendant in descendants(object.name)) {
-					if (!plan.hasObjectType(descendant))
-						continue;
-					body.push(LocalGet(typeLocal));
-					body.push(I32Const(plan.runtimeTypeIds.id(Obj(SymbolTable.intern(object.name)))));
-					body.push(I32Eq);
-					body.push(If(null));
-					body.push(LocalGet(valueLocal));
-					body.push(RefTest({nullable: false, heap: Type(plan.objectType(descendant))}));
-					body.push(If(null));
-					body.push(I32Const(0));
-					body.push(LocalSet(outputLocal));
-					body.push(End);
-					body.push(End);
-				}
 		}
 		for (enumDecl in plan.program.enums)
 			if (plan.hasEnumType(enumDecl.name))
@@ -1075,44 +1047,51 @@ class WasmGcRepresentation implements WasmValueRepresentation implements WasmAgg
 	}
 
 	/**
-	 * The subtype test of an object with a class id, which returns; any other value goes on. The value's class is under a class with an
-	 * id when `t <= c < end[t]` in the subtree table (`WasmModule.classSubtreeEnds`, in static data); an interface or a class without an
-	 * id covers its ranges (`WasmModuleSupport.classIdTests`).
+	 * O(1) type test for every Wasm GC object struct (all inherit `objectRootTypeIndex` with their runtime type id
+	 * at field 0). Answers exact matches immediately, and for objects with a dense class id answers superclass and
+	 * interface checks via the subtree table (`WasmModule.classSubtreeEnds`) and `WasmModuleSupport.classIdTests`.
 	 */
-	function classIdTypeTest(valueLocal:Int, typeLocal:Int, exact:Bool = false):Array<WasmInstruction> {
-		var root = plan.objectRootTypeIndex, staticData = gc.globals.get(STATIC_DATA_GLOBAL);
-		if (staticData == null)
-			throw new InternalError("Wasm GC class subtree ends need the static data global");
-		var count = plan.runtimeTypeIds.classHashes.length,
-			base = compiler.backend.wasm.WasmTypeIdPlan.CLASS_BASE,
-			classId = allocateLocal(I32),
-			tested = allocateLocal(I32);
+	function objectRootTypeTest(valueLocal:Int, typeLocal:Int, byClassId:Bool,
+			exact:Bool = false):Array<WasmInstruction> {
+		var root = plan.objectRootTypeIndex;
+		if (exact)
+			return [
+				LocalGet(valueLocal), RefTest({nullable: false, heap: Type(root)}), If(null),
+				LocalGet(valueLocal), RefCast({nullable: false, heap: Type(root)}), StructGet(root, 0),
+				LocalGet(typeLocal), I32Eq, Return,
+				End
+			];
+		var rawId = allocateLocal(I32);
 		var body:Array<WasmInstruction> = [
 			LocalGet(valueLocal), RefTest({nullable: false, heap: Type(root)}), If(null),
-			LocalGet(valueLocal), RefCast({nullable: false, heap: Type(root)}), StructGet(root, 0), I32Const(base),
-			I32Sub,
-			LocalTee(classId), I32Const(count), I32LtU, If(null),
-			// Its own class.
-			LocalGet(typeLocal), LocalGet(classId), I32Const(base), I32Add, I32Eq, If(null), I32Const(1), Return, End,
-			LocalGet(typeLocal), I32Const(base), I32Sub, LocalTee(tested), I32Const(count), I32LtU, If(null)
+			LocalGet(valueLocal), RefCast({nullable: false, heap: Type(root)}), StructGet(root, 0), LocalTee(rawId),
+			LocalGet(typeLocal), I32Eq, If(null), I32Const(1), Return, End
 		];
-		if (exact) {
-			body.push(I32Const(0));
-			body.push(Return);
-		} else {
+		if (byClassId) {
+			var staticData = gc.globals.get(STATIC_DATA_GLOBAL);
+			if (staticData == null)
+				throw new InternalError("Wasm GC class subtree ends need the static data global");
+			var count = plan.runtimeTypeIds.classHashes.length,
+				base = compiler.backend.wasm.WasmTypeIdPlan.CLASS_BASE,
+				classId = allocateLocal(I32),
+				tested = allocateLocal(I32);
 			body = body.concat([
+				LocalGet(rawId), I32Const(base), I32Sub, LocalTee(classId), I32Const(count), I32LtU, If(null),
+				LocalGet(typeLocal), I32Const(base), I32Sub, LocalTee(tested), I32Const(count), I32LtU, If(null),
 				LocalGet(classId), LocalGet(tested), I32Sub, GlobalGet(staticData), LocalGet(tested),
 				I32Const(gc.module.classSubtreeEnds >> 2), I32Add, ArrayGet(plan.staticDataTypeIndex), LocalGet(tested),
 				I32Sub, I32LtU,
-				Return
+				Return,
+				End
 			]);
+			for (test in compiler.backend.wasm.WasmModuleSupport.classIdTests(plan.program, gc.module))
+				body = body.concat([LocalGet(typeLocal), I32Const(test.typeId), I32Eq, If(null)])
+					.concat(compiler.backend.wasm.WasmModuleSupport.classIdIn(classId, test.ranges))
+					.concat([Return, End]);
+			body = body.concat([I32Const(0), Return, End]);
 		}
 		body.push(End);
-		for (test in compiler.backend.wasm.WasmModuleSupport.classIdTests(plan.program, gc.module))
-			body = body.concat([LocalGet(typeLocal), I32Const(test.typeId), I32Eq, If(null)])
-				.concat(compiler.backend.wasm.WasmModuleSupport.classIdIn(classId, test.ranges))
-				.concat([Return, End]);
-		return body.concat([I32Const(0), Return, End, End]);
+		return body;
 	}
 
 	/** The body of the module's shared function for a Dynamic type test native. */
@@ -1220,12 +1199,15 @@ class WasmGcRepresentation implements WasmValueRepresentation implements WasmAgg
 
 	function appendInterfaceTypeTest(body:Array<WasmInstruction>, valueLocal:Int, typeLocal:Int, outputLocal:Int,
 			interfaceName:String):Void {
+		var implementors = plan.interfaceImplementors(interfaceName);
+		if (implementors.length == 0)
+			return;
 		body.push(LocalGet(typeLocal));
 		body.push(I32Const(plan.runtimeTypeIds.id(Virtual(SymbolTable.intern(interfaceName)))));
 		body.push(I32Eq);
 		body.push(If(null));
 		body.push(I32Const(0));
-		for (implementorType in plan.interfaceImplementors(interfaceName)) {
+		for (implementorType in implementors) {
 			body.push(LocalGet(valueLocal));
 			body.push(RefTest({nullable: false, heap: Type(implementorType)}));
 			body.push(I32Or);

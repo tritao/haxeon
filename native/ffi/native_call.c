@@ -1,6 +1,7 @@
 #define HL_GC_WRITE_FAMILY "runtime/native_call"
-#include "runtime.h"
+#include "../runtime/runtime.h"
 #include "native_call.h"
+#include <ffi.h>
 
 #define HAXEON_NATIVE_MAX_ARGUMENTS 16
 #define HAXEON_NATIVE_SLOT_SIZE 8

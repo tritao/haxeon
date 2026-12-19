@@ -1,7 +1,7 @@
-/* What the native-library calls (native_call.c) offer native tracing (native_trace.c). */
+/* What the native-library calls (native/ffi/native_call.c) offer native tracing (native_trace.c). */
 #ifndef HX_NATIVE_CALL_H
 #define HX_NATIVE_CALL_H
-#include "runtime.h"
+#include "../runtime/runtime.h"
 
 /*
  * `symbol` in the library `library_name` names, or null when that library is not loaded or has no such symbol. It finds the

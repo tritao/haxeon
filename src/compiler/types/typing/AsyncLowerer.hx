@@ -36,16 +36,28 @@ class AsyncLowerer {
 	final runningLocal:TemporaryLocal;
 	final pendingLocal:TemporaryLocal;
 	final stepLocal:TemporaryLocal;
+	final cleanupsLocal:TemporaryLocal;
+	final unwindLocal:TemporaryLocal;
+	final caughtExLocal:TemporaryLocal;
+	final usesCleanups:Bool;
+	final usesExceptionMachinery:Bool;
 
 	final hoistedDecls:Array<AstStatement> = [];
 	final states:Array<Array<AstStatement>> = [];
+	final stateHandlers:Array<Int> = [];
+	final stateHandlerDepths:Array<Null<TemporaryLocal>> = [];
+	var activeHandlerState:Int = -1;
+	var activeHandlerDepth:Null<TemporaryLocal> = null;
 	var currentState:Int = 0;
 	var nextId:Int = 0;
 
-	function new(span:SourceSpan, isVoid:Bool, isInferredValue:Bool, temporaries:TemporaryNumbers) {
+	function new(span:SourceSpan, isVoid:Bool, isInferredValue:Bool, usesCleanups:Bool, usesExceptionMachinery:Bool,
+			temporaries:TemporaryNumbers) {
 		this.span = span;
 		this.isVoid = isVoid;
 		this.isInferredValue = isInferredValue;
+		this.usesCleanups = usesCleanups;
+		this.usesExceptionMachinery = usesExceptionMachinery;
 		this.temporaries = temporaries;
 		this.promiseLocal = temporaries.make("__async_promise");
 		this.resultSlotLocal = temporaries.make("__async_resultSlot");
@@ -58,7 +70,12 @@ class AsyncLowerer {
 		this.runningLocal = temporaries.make("__async_running");
 		this.pendingLocal = temporaries.make("__async_pending");
 		this.stepLocal = temporaries.make("__async_step");
+		this.cleanupsLocal = temporaries.make("__async_cleanups");
+		this.unwindLocal = temporaries.make("__async_unwind");
+		this.caughtExLocal = temporaries.make("__async_ex");
 		this.states.push([]);
+		this.stateHandlers.push(-1);
+		this.stateHandlerDepths.push(null);
 		this.currentState = 0;
 	}
 
@@ -68,7 +85,10 @@ class AsyncLowerer {
 	 */
 	public static function lower(statements:Array<AstStatement>, span:SourceSpan, isVoid:Bool,
 			isInferredValue:Bool, temporaries:TemporaryNumbers):Array<AstStatement> {
-		var lowerer = new AsyncLowerer(span, isVoid, isInferredValue, temporaries);
+		var usesCleanups = containsCleanupStmts(statements);
+		var usesExceptionMachinery = usesCleanups || containsAsyncTryStmts(statements, usesCleanups);
+		var lowerer = new AsyncLowerer(span, isVoid, isInferredValue, usesCleanups, usesExceptionMachinery,
+			temporaries);
 		return lowerer.build(statements);
 	}
 
@@ -111,6 +131,8 @@ class AsyncLowerer {
 	inline function newState():Int {
 		var id = states.length;
 		states.push([]);
+		stateHandlers.push(activeHandlerState);
+		stateHandlerDepths.push(activeHandlerDepth);
 		return id;
 	}
 
@@ -134,9 +156,10 @@ class AsyncLowerer {
 		emit(Continue(s));
 	}
 
-	function emitStoreSlot(slot:TemporaryLocal, value:AstExpression, s:SourceSpan):Void {
+	function emitStoreSlot(slot:TemporaryLocal, value:AstExpression, s:SourceSpan, ?type:Null<AstType>):Void {
 		var tmp = temporaries.make('__async_tmp_${nextId++}');
-		emit(TemporaryDeclaration(tmp, null, value, s));
+		var declType:Null<AstType> = (type == null || type.match(InferredType)) ? null : type;
+		emit(TemporaryDeclaration(tmp, declType, value, s));
 		emit(storeSlotStmt(slot, TemporaryVariable(tmp, s), s));
 	}
 
@@ -175,9 +198,167 @@ class AsyncLowerer {
 
 	function allocSlot(prefix:String, elementType:Null<AstType>, s:SourceSpan):TemporaryLocal {
 		var slot = temporaries.make('__async_${prefix}_${nextId++}');
-		var arrayType:Null<AstType> = elementType == null ? null : ArrayType(elementType);
+		var arrayType:Null<AstType> = (elementType == null || elementType.match(InferredType)) ? null
+			: ArrayType(elementType);
 		hoistedDecls.push(TemporaryDeclaration(slot, arrayType, ArrayLiteral([], s), s));
 		return slot;
+	}
+
+	function emitUnwindCall(depthExpr:AstExpression, suppress:Bool, s:SourceSpan):AstStatement {
+		return Expression(ClosureCall(TemporaryVariable(unwindLocal, s), [depthExpr, BoolLiteral(suppress, s)], s), s);
+	}
+
+	function emitUnwindToZero(suppress:Bool, s:SourceSpan, out:Array<AstStatement>):Void {
+		if (usesCleanups)
+			out.push(emitUnwindCall(IntegerLiteral(0, s), suppress, s));
+	}
+
+	function emitUnwindToSlot(depthSlot:Null<TemporaryLocal>, suppress:Bool, s:SourceSpan,
+			out:Array<AstStatement>):Void {
+		if (usesCleanups && depthSlot != null)
+			out.push(emitUnwindCall(readSlot(depthSlot, s), suppress, s));
+	}
+
+	function emitSaveDepth(prefix:String, s:SourceSpan):TemporaryLocal {
+		var depthSlot = allocSlot(prefix, IntType, s);
+		emitStoreSlot(depthSlot, Member(TemporaryVariable(cleanupsLocal, s), "length", s), s);
+		return depthSlot;
+	}
+
+	function emitPushCleanup(fnBody:Array<AstStatement>, tag:String, s:SourceSpan, out:Array<AstStatement>):Void {
+		var cSpan = genSpan(tag, s);
+		var cb = Lambda([], fnBody, 'async_${tag}_${nextId++}', cSpan);
+		out.push(Expression(MethodCall(TemporaryVariable(cleanupsLocal, s), "push", [cb], s), s));
+	}
+
+	function emitScopedCleanupPush(slot:TemporaryLocal, s:SourceSpan, out:Array<AstStatement>):Void {
+		var dSpan = genSpan("scopedDisp", s);
+		var dispCheck = temporaries.make('__async_disp_${nextId++}');
+		var dispBody:Array<AstStatement> = [
+			TemporaryDeclaration(dispCheck, NullableType(NamedType(StdlibNames.DISPOSABLE)), readSlot(slot, dSpan),
+				dSpan),
+			If(NotEqual(TemporaryVariable(dispCheck, dSpan), NullLiteral(dSpan), dSpan), [
+				Expression(MethodCall(TemporaryVariable(dispCheck, dSpan), "dispose", [], dSpan), dSpan)
+			], [], dSpan)
+		];
+		emitPushCleanup(dispBody, "scoped", s, out);
+	}
+
+	function emitRethrowException(exVar:AstExpression, s:SourceSpan):AstStatement {
+		return AnnotatedStatement(NullSafetyOff, Throw(MethodCall(exVar, "unwrap", [], s), s), s);
+	}
+
+	function buildUnwindLambda(s:SourceSpan):AstExpression {
+		var uSpan = genSpan("unwind", s);
+		var targetLocal = temporaries.make('__async_target_${nextId++}');
+		var suppressLocal = temporaries.make('__async_suppress_${nextId++}');
+		var errLocal = temporaries.make('__async_uerr_${nextId++}');
+		var fnLocal = temporaries.make('__async_ufn_${nextId++}');
+		var ceName = '__async_uce_${nextId++}';
+		var rethrowLocal = temporaries.make('__async_urethrow_${nextId++}');
+		var exType = NamedType(StdlibNames.EXCEPTION);
+
+		var loopBody:Array<AstStatement> = [
+			TemporaryDeclaration(fnLocal, null,
+				MethodCall(TemporaryVariable(cleanupsLocal, uSpan), "pop", [], uSpan), uSpan),
+			If(NotEqual(TemporaryVariable(fnLocal, uSpan), NullLiteral(uSpan), uSpan), [
+				Try([Expression(ClosureCall(TemporaryVariable(fnLocal, uSpan), [], uSpan), uSpan)], [
+					{
+						name: ceName,
+						nameSpan: uSpan,
+						type: exType,
+						statements: [
+							If(And(Not(TemporaryVariable(suppressLocal, uSpan), uSpan),
+								Equal(TemporaryVariable(errLocal, uSpan), NullLiteral(uSpan), uSpan), uSpan), [
+									TemporaryAssignment(errLocal, Variable(ceName, uSpan, AstReference.BARE), uSpan)
+								], [], uSpan)
+						],
+						span: uSpan
+					}
+				], uSpan)
+			], [], uSpan)
+		];
+
+		var body:Array<AstStatement> = [
+			TemporaryDeclaration(errLocal, NullableType(exType), NullLiteral(uSpan), uSpan),
+			While(Greater(Member(TemporaryVariable(cleanupsLocal, uSpan), "length", uSpan),
+				TemporaryVariable(targetLocal, uSpan), uSpan), loopBody, uSpan),
+			If(NotEqual(TemporaryVariable(errLocal, uSpan), NullLiteral(uSpan), uSpan), [
+				TemporaryDeclaration(rethrowLocal, exType, TemporaryVariable(errLocal, uSpan), uSpan),
+				emitRethrowException(TemporaryVariable(rethrowLocal, uSpan), uSpan)
+			], [], uSpan)
+		];
+
+		var targetArg:AstArgument = {
+			name: targetLocal.name,
+			type: IntType,
+			span: uSpan,
+			nameSpan: uSpan,
+			optional: false,
+			local: targetLocal
+		};
+		var suppressArg:AstArgument = {
+			name: suppressLocal.name,
+			type: BoolType,
+			span: uSpan,
+			nameSpan: uSpan,
+			optional: false,
+			local: suppressLocal
+		};
+		return Lambda([targetArg, suppressArg], body, 'async_unwind_${nextId++}', uSpan);
+	}
+
+	function emitCancelWithCleanupStmts(resetRunning:Bool, s:SourceSpan):Array<AstStatement> {
+		var out:Array<AstStatement> = [];
+		if (usesCleanups) {
+			var ceName = '__async_canc_e_${nextId++}';
+			var catchBody:Array<AstStatement> = [];
+			if (resetRunning)
+				catchBody.push(TemporaryAssignment(runningLocal, BoolLiteral(false, s), s));
+			catchBody.push(emitCancelPromiseStmt(s));
+			catchBody.push(emitRethrowException(Variable(ceName, s, AstReference.BARE), s));
+			out.push(Try([emitUnwindCall(IntegerLiteral(0, s), false, s)], [
+				{
+					name: ceName,
+					nameSpan: s,
+					type: NamedType(StdlibNames.EXCEPTION),
+					statements: catchBody,
+					span: s
+				}
+			], s));
+		}
+		if (resetRunning)
+			out.push(TemporaryAssignment(runningLocal, BoolLiteral(false, s), s));
+		out.push(emitCancelPromiseStmt(s));
+		return out;
+	}
+
+	function emitStopWithCleanupStmts(s:SourceSpan):Array<AstStatement> {
+		var out:Array<AstStatement> = [];
+		if (usesCleanups) {
+			var seName = '__async_stop_e_${nextId++}';
+			out.push(Try([emitUnwindCall(IntegerLiteral(0, s), false, s)], [
+				{
+					name: seName,
+					nameSpan: s,
+					type: NamedType(StdlibNames.EXCEPTION),
+					statements: [
+						emitStopPromiseStmt(s),
+						emitRethrowException(Variable(seName, s, AstReference.BARE), s)
+					],
+					span: s
+				}
+			], s));
+		}
+		out.push(emitStopPromiseStmt(s));
+		return out;
+	}
+
+	function emitCompleteVoidStmts(s:SourceSpan, out:Array<AstStatement>):Void {
+		emitUnwindToZero(false, s, out);
+		out.push(TemporaryAssignment(runningLocal, BoolLiteral(false, s), s));
+		out.push(Expression(MethodCall(TemporaryVariable(promiseLocal, s), "complete", [], s), s));
+		out.push(ReturnVoid(s));
 	}
 
 	static function copyEnv(env:Map<String, TemporaryLocal>):Map<String, TemporaryLocal> {
@@ -201,29 +382,87 @@ class AsyncLowerer {
 	}
 
 	function emitCompleteValueStmts(valExpr:AstExpression, s:SourceSpan, out:Array<AstStatement>):Void {
-		out.push(TemporaryAssignment(runningLocal, BoolLiteral(false, s), s));
 		if (isInferredValue) {
 			var tmp = temporaries.make('__async_ret_${nextId++}');
 			out.push(TemporaryDeclaration(tmp, null, valExpr, s));
+			emitUnwindToZero(false, s, out);
+			out.push(TemporaryAssignment(runningLocal, BoolLiteral(false, s), s));
 			out.push(storeSlotStmt(resultSlotLocal, TemporaryVariable(tmp, s), s));
 			out.push(Expression(ClosureCall(TemporaryVariable(settleFnLocal, s), [], s), s));
+		} else if (usesCleanups) {
+			var resSlotVar = TemporaryVariable(resultSlotLocal, s);
+			out.push(Expression(MethodCall(resSlotVar, "push", [valExpr], s), s));
+			emitUnwindToZero(false, s, out);
+			out.push(TemporaryAssignment(runningLocal, BoolLiteral(false, s), s));
+			var lastIdx = Sub(Member(resSlotVar, "length", s), IntegerLiteral(1, s), s);
+			out.push(Expression(MethodCall(TemporaryVariable(promiseLocal, s), "complete",
+				[Index(resSlotVar, lastIdx, s)], s), s));
 		} else {
+			out.push(TemporaryAssignment(runningLocal, BoolLiteral(false, s), s));
 			out.push(Expression(MethodCall(TemporaryVariable(promiseLocal, s), "complete", [valExpr], s), s));
 		}
 		out.push(ReturnVoid(s));
 	}
 
+	function lowerPropagateExpr(valExpr:AstExpression, s:SourceSpan):AstExpression {
+		var pSpan = genSpan("propagate", s);
+		var okName = '__async_ok_${nextId++}';
+		var errName = '__async_err_${nextId++}';
+		var errStmts:Array<AstStatement> = [];
+		emitCompleteValueStmts(Call(StdlibNames.RESULT + ".Err", [Variable(errName, pSpan, AstReference.BARE)], pSpan,
+			AstReference.BARE),
+			pSpan, errStmts);
+		return SwitchExpression(valExpr, [
+			{
+				patterns: [
+					Call(StdlibNames.RESULT + ".Ok", [Variable(okName, pSpan, AstReference.BARE)], pSpan,
+						AstReference.BARE)
+				],
+				guard: null,
+				result: Variable(okName, pSpan, AstReference.BARE),
+				span: pSpan
+			},
+			{
+				patterns: [
+					Call(StdlibNames.RESULT + ".Err", [Variable(errName, pSpan, AstReference.BARE)], pSpan,
+						AstReference.BARE)
+				],
+				guard: null,
+				result: BlockExpression(errStmts, NullLiteral(pSpan), pSpan),
+				span: pSpan
+			}
+		], null, pSpan);
+	}
+
+	function emitPropagateStmt(valExpr:AstExpression, s:SourceSpan, out:Array<AstStatement>):Void {
+		var pSpan = genSpan("propagateStmt", s);
+		var errName = '__async_err_${nextId++}';
+		var errStmts:Array<AstStatement> = [];
+		emitCompleteValueStmts(Call(StdlibNames.RESULT + ".Err", [Variable(errName, pSpan, AstReference.BARE)], pSpan,
+			AstReference.BARE),
+			pSpan, errStmts);
+		out.push(Switch(valExpr, [
+			{
+				patterns: [
+					Call(StdlibNames.RESULT + ".Err", [Variable(errName, pSpan, AstReference.BARE)], pSpan,
+						AstReference.BARE)
+				],
+				guard: null,
+				statements: errStmts,
+				span: pSpan
+			}
+		], [], true, pSpan));
+	}
+
 	function build(statements:Array<AstStatement>):Array<AstStatement> {
 		var s = genSpan("root");
 		var env:Map<String, TemporaryLocal> = [];
-		lowerStatements(statements, env, -1, -1);
+		lowerStatements(statements, env, -1, -1, null, null);
 
 		// Finish the final fallthrough state.
 		if (!stateTerminated()) {
 			if (isVoid) {
-				emit(TemporaryAssignment(runningLocal, BoolLiteral(false, s), s));
-				emit(Expression(MethodCall(TemporaryVariable(promiseLocal, s), "complete", [], s), s));
-				emit(ReturnVoid(s));
+				emitCompleteVoidStmts(s, states[currentState]);
 			} else {
 				emit(Break(s));
 			}
@@ -243,13 +482,52 @@ class AsyncLowerer {
 			});
 		}
 
+		var dispatchStmt:AstStatement = Switch(TemporaryVariable(stateLocal, s), switchCases, [Break(s)], true, s);
+		if (usesExceptionMachinery) {
+			var exSpan = genSpan("dispatchCatch", s);
+			var caughtName = '__async_caught_${nextId++}';
+			var caughtVar = Variable(caughtName, exSpan, AstReference.BARE);
+			var unhandledStmts:Array<AstStatement> = [];
+			emitUnwindToZero(true, exSpan, unhandledStmts);
+			unhandledStmts.push(TemporaryAssignment(runningLocal, BoolLiteral(false, exSpan), exSpan));
+			unhandledStmts.push(emitRethrowException(caughtVar, exSpan));
+
+			var handlerCases:Array<AstSwitchCase> = [];
+			for (i in 0...stateHandlers.length) {
+				var handler = stateHandlers[i];
+				if (handler >= 0) {
+					var hStmts:Array<AstStatement> = [];
+					emitUnwindToSlot(stateHandlerDepths[i], true, exSpan, hStmts);
+					hStmts.push(TemporaryAssignment(caughtExLocal, caughtVar, exSpan));
+					hStmts.push(TemporaryAssignment(stateLocal, IntegerLiteral(handler, exSpan), exSpan));
+					hStmts.push(Continue(exSpan));
+					handlerCases.push({
+						patterns: [IntegerLiteral(i, exSpan)],
+						guard: null,
+						statements: hStmts,
+						span: exSpan
+					});
+				}
+			}
+			var catchBody:Array<AstStatement> = handlerCases.length > 0
+				? [Switch(TemporaryVariable(stateLocal, exSpan), handlerCases, unhandledStmts, true, exSpan)]
+				: unhandledStmts;
+			dispatchStmt = Try([dispatchStmt], [
+				{
+					name: caughtName,
+					nameSpan: exSpan,
+					type: NamedType(StdlibNames.EXCEPTION),
+					statements: catchBody,
+					span: exSpan
+				}
+			], exSpan);
+		}
+
+		var cancelEarlyStmts = emitCancelWithCleanupStmts(true, s);
+		cancelEarlyStmts.push(ReturnVoid(s));
 		var innerLoopBody:Array<AstStatement> = [
-			If(TemporaryVariable(cancelledLocal, s), [
-				TemporaryAssignment(runningLocal, BoolLiteral(false, s), s),
-				emitCancelPromiseStmt(s),
-				ReturnVoid(s)
-			], [], s),
-			Switch(TemporaryVariable(stateLocal, s), switchCases, [Break(s)], true, s)
+			If(TemporaryVariable(cancelledLocal, s), cancelEarlyStmts, [], s),
+			dispatchStmt
 		];
 
 		var outerLoopBody:Array<AstStatement> = [
@@ -301,6 +579,14 @@ class AsyncLowerer {
 				Lambda([], [], 'async_stopp_init_${nextId++}', genSpan("stopPInit")), s));
 		} else {
 			out.push(TemporaryDeclaration(promiseLocal, null, promiseInit, s));
+			if (usesCleanups && !isVoid) {
+				var resSlotSpan = genSpan("resultSlot");
+				out.push(TemporaryDeclaration(resultSlotLocal, null, ArrayLiteral([], resSlotSpan), resSlotSpan));
+				out.push(If(BoolLiteral(false, resSlotSpan), [
+					Expression(MethodCall(TemporaryVariable(promiseLocal, resSlotSpan), "complete",
+						[readSlot(resultSlotLocal, resSlotSpan)], resSlotSpan), resSlotSpan)
+				], [], resSlotSpan));
+			}
 		}
 
 		out.push(TemporaryDeclaration(stateLocal, IntType, IntegerLiteral(0, s), s));
@@ -308,6 +594,15 @@ class AsyncLowerer {
 		out.push(TemporaryDeclaration(cancelActiveLocal, NullableType(voidFnType), NullLiteral(s), s));
 		out.push(TemporaryDeclaration(runningLocal, BoolType, BoolLiteral(false, s), s));
 		out.push(TemporaryDeclaration(pendingLocal, BoolType, BoolLiteral(false, s), s));
+		if (usesCleanups) {
+			out.push(TemporaryDeclaration(cleanupsLocal, ArrayType(voidFnType), ArrayLiteral([], s), s));
+			out.push(TemporaryDeclaration(unwindLocal, FunctionType([IntType, BoolType], VoidType, []),
+				buildUnwindLambda(s), s));
+		}
+		if (usesExceptionMachinery) {
+			out.push(TemporaryDeclaration(caughtExLocal, NullableType(NamedType(StdlibNames.EXCEPTION)),
+				NullLiteral(s), s));
+		}
 		if (!isInferredValue)
 			out.push(Expression(MethodCall(TemporaryVariable(promiseLocal, s), "setControls", [cancelCallback], s), s));
 
@@ -347,16 +642,29 @@ class AsyncLowerer {
 	}
 
 	function lowerStatements(statements:Array<AstStatement>, env:Map<String, TemporaryLocal>, breakState:Int,
-			continueState:Int):Void {
+			continueState:Int, breakDepth:Null<TemporaryLocal>, continueDepth:Null<TemporaryLocal>):Void {
 		for (stmt in statements)
-			lowerStatement(stmt, env, breakState, continueState);
+			lowerStatement(stmt, env, breakState, continueState, breakDepth, continueDepth);
+	}
+
+	function lowerScopedBlock(statements:Array<AstStatement>, env:Map<String, TemporaryLocal>, breakState:Int,
+			continueState:Int, breakDepth:Null<TemporaryLocal>, continueDepth:Null<TemporaryLocal>,
+			s:SourceSpan):Void {
+		if (usesCleanups && containsCleanupStmts(statements)) {
+			var blockDepth = emitSaveDepth("blk_depth", s);
+			lowerStatements(statements, env, breakState, continueState, breakDepth, continueDepth);
+			if (!stateTerminated())
+				emitUnwindToSlot(blockDepth, false, s, states[currentState]);
+		} else {
+			lowerStatements(statements, env, breakState, continueState, breakDepth, continueDepth);
+		}
 	}
 
 	function lowerStatement(stmt:AstStatement, env:Map<String, TemporaryLocal>, breakState:Int,
-			continueState:Int):Void {
+			continueState:Int, breakDepth:Null<TemporaryLocal>, continueDepth:Null<TemporaryLocal>):Void {
 		switch stmt {
 			case AnnotatedStatement(_, inner, _):
-				lowerStatement(inner, env, breakState, continueState);
+				lowerStatement(inner, env, breakState, continueState, breakDepth, continueDepth);
 
 			case ErrorStatement(s):
 				emit(ErrorStatement(s));
@@ -366,14 +674,29 @@ class AsyncLowerer {
 				env.set(name, slot);
 
 			case VarDeclaration(name, type, initializer, s, _):
-				var initExpr = hoistExpr(initializer, env);
-				var slot = allocSlot(name, type, s);
-				env.set(name, slot);
-				emitStoreSlot(slot, initExpr, s);
+				switch initializer {
+					case Lambda(_, _, _, _, _, true, _, _):
+						var slot = allocSlot(name, type, s);
+						env.set(name, slot);
+						var initExpr = hoistExpr(initializer, env);
+						emitStoreSlot(slot, initExpr, s, type);
+					default:
+						var initExpr = hoistExpr(initializer, env);
+						var slot = allocSlot(name, type, s);
+						env.set(name, slot);
+						emitStoreSlot(slot, initExpr, s, type);
+				}
 
 			case ScopedDeclaration(name, type, initializer, s, nameSpan):
 				var initExpr = hoistExpr(initializer, env);
-				emit(ScopedDeclaration(name, type, initExpr, s, nameSpan));
+				if (usesCleanups) {
+					var slot = allocSlot(name, type, s);
+					env.set(name, slot);
+					emitStoreSlot(slot, initExpr, s, type);
+					emitScopedCleanupPush(slot, s, states[currentState]);
+				} else {
+					emit(ScopedDeclaration(name, type, initExpr, s, nameSpan));
+				}
 
 			case TemporaryDeclaration(local, type, initializer, s):
 				var initExpr = hoistExpr(initializer, env);
@@ -443,9 +766,7 @@ class AsyncLowerer {
 						case Await(inner, awaitSpan):
 							var futExpr = hoistExpr(inner, env);
 							emitAwaitVoid(futExpr, awaitSpan);
-							emit(TemporaryAssignment(runningLocal, BoolLiteral(false, s), s));
-							emit(Expression(MethodCall(TemporaryVariable(promiseLocal, s), "complete", [], s), s));
-							emit(ReturnVoid(s));
+							emitCompleteVoidStmts(s, states[currentState]);
 							return;
 						default:
 					}
@@ -454,35 +775,130 @@ class AsyncLowerer {
 				emitCompleteValueStmts(valExpr, s, states[currentState]);
 
 			case ReturnVoid(s):
-				emit(TemporaryAssignment(runningLocal, BoolLiteral(false, s), s));
-				emit(Expression(MethodCall(TemporaryVariable(promiseLocal, s), "complete", [], s), s));
-				emit(ReturnVoid(s));
+				emitCompleteVoidStmts(s, states[currentState]);
 
 			case Throw(expression, s):
 				var valExpr = hoistExpr(expression, env);
 				emit(Throw(valExpr, s));
 
 			case Defer(body, s):
-				emit(Defer(rewriteSyncStmts(body, env, -1, -1), s));
+				if (usesCleanups)
+					emitPushCleanup(rewriteNestedLambdaStmts(body, copyEnv(env)), "defer", s, states[currentState]);
+				else
+					emit(Defer(rewriteSyncStmts(body, copyEnv(env), -1, -1, null, null), s));
 
 			case Try(tryBranch, catches, s):
-				emit(Try(rewriteSyncStmts(tryBranch, env, breakState, continueState), [for (c in catches) {
-					var catchEnv = copyEnv(env);
-					catchEnv.remove(c.name);
-					{
-						name:c.name,
-							nameSpan:c.nameSpan,
-							type:c.type,
-							statements:rewriteSyncStmts(c.statements, catchEnv, breakState, continueState),
-							span:c.span
-					};
-				}], s));
+				var needsAsyncTry = containsAwaitStmts(tryBranch) || (usesCleanups && containsCleanupStmts(tryBranch));
+				if (!needsAsyncTry) {
+					for (c in catches)
+						if (containsAwaitStmts(c.statements)) {
+							needsAsyncTry = true;
+							break;
+						}
+				}
+				if (!needsAsyncTry) {
+					emit(Try(rewriteSyncStmts(tryBranch, copyEnv(env), breakState, continueState, breakDepth,
+						continueDepth), [for (c in catches) {
+							var catchEnv = copyEnv(env);
+							catchEnv.remove(c.name);
+							{
+								name:c.name,
+									nameSpan:c.nameSpan,
+									type:c.type,
+									statements:rewriteSyncBlock(c.statements, catchEnv, breakState, continueState,
+									breakDepth, continueDepth, c.span),
+									span:c.span
+							};
+						}], s));
+				} else {
+					var outerHandler = activeHandlerState;
+					var outerDepth = activeHandlerDepth;
+					var catchDispatchState = newState();
+					var afterState = newState();
+					var tryDepth = usesCleanups ? emitSaveDepth("try_depth", s) : null;
+
+					activeHandlerState = catchDispatchState;
+					activeHandlerDepth = tryDepth;
+					var tryStartState = newState();
+					emitJump(tryStartState, s);
+
+					currentState = tryStartState;
+					lowerStatements(tryBranch, copyEnv(env), breakState, continueState, breakDepth, continueDepth);
+					if (!stateTerminated()) {
+						emitUnwindToSlot(tryDepth, false, s, states[currentState]);
+						emitJump(afterState, s);
+					}
+
+					activeHandlerState = outerHandler;
+					activeHandlerDepth = outerDepth;
+
+					var catchTargets:Array<{
+						state:Int,
+						env:Map<String, TemporaryLocal>,
+						statements:Array<AstStatement>,
+						span:SourceSpan
+					}> = [];
+					var dispatchCatches:Array<compiler.syntax.Ast.AstCatch> = [];
+					for (c in catches) {
+						var catchBodyState = newState();
+						var catchEnv = copyEnv(env);
+						var dispatchBody:Array<AstStatement> = [];
+						if (c.name != "_") {
+							var catchSlot = allocSlot(c.name, c.type, c.span);
+							catchEnv.set(c.name, catchSlot);
+							dispatchBody.push(storeSlotStmt(catchSlot, Variable(c.name, c.span, AstReference.BARE),
+								c.span));
+						}
+						dispatchBody.push(TemporaryAssignment(stateLocal, IntegerLiteral(catchBodyState, c.span),
+							c.span));
+						dispatchBody.push(Continue(c.span));
+						dispatchCatches.push({
+							name: c.name,
+							nameSpan: c.nameSpan,
+							type: c.type,
+							statements: dispatchBody,
+							span: c.span
+						});
+						catchTargets.push({
+							state: catchBodyState,
+							env: catchEnv,
+							statements: c.statements,
+							span: c.span
+						});
+					}
+
+					currentState = catchDispatchState;
+					var exSpan = genSpan("rethrowDispatch", s);
+					var curExLocal = temporaries.make('__async_curEx_${nextId++}');
+					emit(TemporaryDeclaration(curExLocal, NullableType(NamedType(StdlibNames.EXCEPTION)),
+						TemporaryVariable(caughtExLocal, exSpan), exSpan));
+					emit(TemporaryAssignment(caughtExLocal, NullLiteral(exSpan), exSpan));
+					emit(Try([
+						If(NotEqual(TemporaryVariable(curExLocal, exSpan), NullLiteral(exSpan), exSpan), [
+							emitRethrowException(TemporaryVariable(curExLocal, exSpan), exSpan)
+						], [], exSpan)
+					], dispatchCatches, exSpan));
+					emitJump(afterState, exSpan);
+
+					for (target in catchTargets) {
+						currentState = target.state;
+						lowerScopedBlock(target.statements, target.env, breakState, continueState, breakDepth,
+							continueDepth, target.span);
+						emitJump(afterState, target.span);
+					}
+
+					currentState = afterState;
+				}
 
 			case If(cond, thenBranch, elseBranch, s):
 				var condExpr = hoistExpr(cond, env);
 				if (!containsAwaitStmts(thenBranch) && !containsAwaitStmts(elseBranch)) {
-					emit(If(condExpr, rewriteSyncStmts(thenBranch, copyEnv(env), breakState, continueState),
-						rewriteSyncStmts(elseBranch, copyEnv(env), breakState, continueState), s));
+					emit(If(condExpr,
+						rewriteSyncBlock(thenBranch, copyEnv(env), breakState, continueState, breakDepth,
+						continueDepth, s),
+						rewriteSyncBlock(elseBranch, copyEnv(env), breakState, continueState, breakDepth,
+						continueDepth, s),
+						s));
 				} else {
 					var thenState = newState();
 					var afterState = newState();
@@ -496,12 +912,13 @@ class AsyncLowerer {
 					], s));
 
 					currentState = thenState;
-					lowerStatements(thenBranch, copyEnv(env), breakState, continueState);
+					lowerScopedBlock(thenBranch, copyEnv(env), breakState, continueState, breakDepth, continueDepth, s);
 					emitJump(afterState, s);
 
 					if (elseBranch.length > 0) {
 						currentState = elseState;
-						lowerStatements(elseBranch, copyEnv(env), breakState, continueState);
+						lowerScopedBlock(elseBranch, copyEnv(env), breakState, continueState, breakDepth,
+							continueDepth, s);
 						emitJump(afterState, s);
 					}
 
@@ -510,7 +927,8 @@ class AsyncLowerer {
 
 			case While(cond, body, s):
 				if (!containsAwaitExpr(cond) && !containsAwaitStmts(body)) {
-					emit(While(rewriteExpr(cond, env), rewriteSyncStmts(body, copyEnv(env), -1, -1), s));
+					emit(While(rewriteExpr(cond, env),
+						rewriteSyncLoopBody(body, copyEnv(env), s), s));
 				} else {
 					var condState = newState();
 					var afterState = newState();
@@ -522,15 +940,20 @@ class AsyncLowerer {
 						TemporaryAssignment(stateLocal, IntegerLiteral(afterState, s), s),
 						Continue(s)
 					], [], s));
-					lowerStatements(body, copyEnv(env), afterState, condState);
-					emitJump(condState, s);
+					var loopDepth = (usesCleanups && containsCleanupStmts(body)) ? emitSaveDepth("loop_depth",
+						s) : null;
+					lowerStatements(body, copyEnv(env), afterState, condState, loopDepth, loopDepth);
+					if (!stateTerminated()) {
+						emitUnwindToSlot(loopDepth, false, s, states[currentState]);
+						emitJump(condState, s);
+					}
 
 					currentState = afterState;
 				}
 
 			case DoWhile(body, cond, s):
 				if (!containsAwaitExpr(cond) && !containsAwaitStmts(body)) {
-					emit(DoWhile(rewriteSyncStmts(body, copyEnv(env), -1, -1), rewriteExpr(cond, env), s));
+					emit(DoWhile(rewriteSyncLoopBody(body, copyEnv(env), s), rewriteExpr(cond, env), s));
 				} else {
 					var bodyState = newState();
 					var condState = newState();
@@ -538,8 +961,13 @@ class AsyncLowerer {
 					emitJump(bodyState, s);
 
 					currentState = bodyState;
-					lowerStatements(body, copyEnv(env), afterState, condState);
-					emitJump(condState, s);
+					var loopDepth = (usesCleanups && containsCleanupStmts(body)) ? emitSaveDepth("loop_depth",
+						s) : null;
+					lowerStatements(body, copyEnv(env), afterState, condState, loopDepth, loopDepth);
+					if (!stateTerminated()) {
+						emitUnwindToSlot(loopDepth, false, s, states[currentState]);
+						emitJump(condState, s);
+					}
 
 					currentState = condState;
 					var condExpr = hoistExpr(cond, env);
@@ -560,39 +988,121 @@ class AsyncLowerer {
 					loopEnv.remove(keyName);
 					if (valueName != null)
 						loopEnv.remove(valueName);
-					emit(ForIn(keyName, valueName, rewriteExpr(iterable, env), rewriteSyncStmts(body, loopEnv, -1, -1),
-						s, keySpan, valueSpan));
+					emit(ForIn(keyName, valueName, rewriteExpr(iterable, env),
+						rewriteSyncLoopBody(body, loopEnv, s), s, keySpan, valueSpan));
 				} else {
 					lowerForIn(keyName, valueName, iterable, body, s, keySpan, valueSpan, env);
 				}
 
 			case Break(s):
-				if (breakState >= 0)
+				if (breakState >= 0) {
+					emitUnwindToSlot(breakDepth, false, s, states[currentState]);
 					emitJump(breakState, s);
-				else
+				} else {
 					emit(Break(s));
+				}
 
 			case Continue(s):
-				if (continueState >= 0)
+				if (continueState >= 0) {
+					emitUnwindToSlot(continueDepth, false, s, states[currentState]);
 					emitJump(continueState, s);
-				else
+				} else {
 					emit(Continue(s));
+				}
 
 			case Switch(expression, cases, defaultBranch, hasDefault, s):
 				var subjExpr = hoistExpr(expression, env);
-				emit(Switch(subjExpr, [
+				var hasAwaitCase = containsAwaitStmts(defaultBranch);
+				if (!hasAwaitCase) {
 					for (c in cases)
-						{
-							patterns: c.patterns,
-							guard: c.guard == null ? null : rewriteExpr(c.guard, env),
-							statements: rewriteSyncStmts(c.statements, copyEnv(env), breakState, continueState),
-							span: c.span
+						if (containsAwaitStmts(c.statements)) {
+							hasAwaitCase = true;
+							break;
 						}
-				], rewriteSyncStmts(defaultBranch, copyEnv(env), breakState, continueState), hasDefault, s));
+				}
+				if (!hasAwaitCase) {
+					emit(Switch(subjExpr, [for (c in cases) {
+						var caseEnv = copyEnv(env);
+						removePatternVars(c.patterns, caseEnv);
+						{
+							patterns:c.patterns,
+								guard:c.guard == null ? null : rewriteExpr(c.guard, caseEnv),
+								statements:rewriteSyncBlock(c.statements, caseEnv, breakState, continueState,
+								breakDepth, continueDepth, c.span),
+								span:c.span
+						};
+					}], rewriteSyncBlock(defaultBranch, copyEnv(env), breakState, continueState, breakDepth,
+						continueDepth, s), hasDefault, s));
+				} else {
+					var afterState = newState();
+					var caseTargets:Array<{
+						state:Int,
+						env:Map<String, TemporaryLocal>,
+						statements:Array<AstStatement>,
+						span:SourceSpan
+					}> = [];
+					var dispatchCases:Array<AstSwitchCase> = [];
+					for (c in cases) {
+						var caseState = newState();
+						var caseEnv = copyEnv(env);
+						var patVars:Array<String> = [];
+						var seenVars:Map<String, Bool> = [];
+						for (pat in c.patterns)
+							collectPatternVars(pat, patVars, seenVars);
+						var guardEnv = copyEnv(env);
+						for (pv in patVars)
+							guardEnv.remove(pv);
+						var dispatchStmts:Array<AstStatement> = [];
+						for (pv in patVars) {
+							var pSlot = allocSlot(pv, null, c.span);
+							caseEnv.set(pv, pSlot);
+							dispatchStmts.push(storeSlotStmt(pSlot, Variable(pv, c.span, AstReference.BARE), c.span));
+						}
+						dispatchStmts.push(TemporaryAssignment(stateLocal, IntegerLiteral(caseState, c.span), c.span));
+						dispatchStmts.push(Continue(c.span));
+						dispatchCases.push({
+							patterns: c.patterns,
+							guard: c.guard == null ? null : rewriteExpr(c.guard, guardEnv),
+							statements: dispatchStmts,
+							span: c.span
+						});
+						caseTargets.push({
+							state: caseState,
+							env: caseEnv,
+							statements: c.statements,
+							span: c.span
+						});
+					}
+					var defState = defaultBranch.length > 0 ? newState() : -1;
+					var defJumpTarget = defState >= 0 ? defState : afterState;
+					var dispatchDefault:Array<AstStatement> = [
+						TemporaryAssignment(stateLocal, IntegerLiteral(defJumpTarget, s), s),
+						Continue(s)
+					];
+					emit(Switch(subjExpr, dispatchCases, dispatchDefault, hasDefault, s));
+
+					for (target in caseTargets) {
+						currentState = target.state;
+						lowerScopedBlock(target.statements, target.env, breakState, continueState, breakDepth,
+							continueDepth, target.span);
+						emitJump(afterState, target.span);
+					}
+					if (defState >= 0) {
+						currentState = defState;
+						lowerScopedBlock(defaultBranch, copyEnv(env), breakState, continueState, breakDepth,
+							continueDepth, s);
+						emitJump(afterState, s);
+					}
+					currentState = afterState;
+				}
 
 			case Expression(Await(inner, awaitSpan), _):
 				var futExpr = hoistExpr(inner, env);
 				emitAwaitVoid(futExpr, awaitSpan);
+
+			case Expression(Propagate(inner, propSpan), _):
+				var resExpr = hoistExpr(inner, env);
+				emitPropagateStmt(resExpr, propSpan, states[currentState]);
 
 			case Expression(expression, s):
 				var expr = hoistExpr(expression, env);
@@ -633,8 +1143,12 @@ class AsyncLowerer {
 				emit(IndexAssignment(TemporaryVariable(idxSlot, rSpan), IntegerLiteral(0, rSpan),
 					Add(readSlot(idxSlot, rSpan), IntegerLiteral(1, rSpan), rSpan), rSpan));
 
-				lowerStatements(body, loopEnv, afterState, condState);
-				emitJump(condState, s);
+				var loopDepth = (usesCleanups && containsCleanupStmts(body)) ? emitSaveDepth("loop_depth", s) : null;
+				lowerStatements(body, loopEnv, afterState, condState, loopDepth, loopDepth);
+				if (!stateTerminated()) {
+					emitUnwindToSlot(loopDepth, false, s, states[currentState]);
+					emitJump(condState, s);
+				}
 				currentState = afterState;
 
 			default:
@@ -669,8 +1183,12 @@ class AsyncLowerer {
 					emitStoreSlot(keySlot, MethodCall(readSlot(iterSlot, s), "next", [], s), keySpan);
 				}
 
-				lowerStatements(body, loopEnv, afterState, condState);
-				emitJump(condState, s);
+				var loopDepth = (usesCleanups && containsCleanupStmts(body)) ? emitSaveDepth("loop_depth", s) : null;
+				lowerStatements(body, loopEnv, afterState, condState, loopDepth, loopDepth);
+				if (!stateTerminated()) {
+					emitUnwindToSlot(loopDepth, false, s, states[currentState]);
+					emitJump(condState, s);
+				}
 				currentState = afterState;
 		}
 	}
@@ -710,13 +1228,13 @@ class AsyncLowerer {
 		var cancelledCase:AstSwitchCase = {
 			patterns: [Variable("Cancelled", cbSpan, AstReference.BARE)],
 			guard: null,
-			statements: [emitCancelPromiseStmt(cbSpan)],
+			statements: emitCancelWithCleanupStmts(false, cbSpan),
 			span: cbSpan
 		};
 		var stoppedCase:AstSwitchCase = {
 			patterns: [Variable("Stopped", cbSpan, AstReference.BARE)],
 			guard: null,
-			statements: [emitStopPromiseStmt(cbSpan)],
+			statements: emitStopWithCleanupStmts(cbSpan),
 			span: cbSpan
 		};
 
@@ -783,7 +1301,7 @@ class AsyncLowerer {
 				TextOf(hoistExpr(value, env), s);
 
 			case Propagate(value, s):
-				Propagate(hoistExpr(value, env), s);
+				lowerPropagateExpr(hoistExpr(value, env), s);
 
 			case Cast(value, target, s):
 				Cast(hoistExpr(value, env), target, s);
@@ -978,7 +1496,7 @@ class AsyncLowerer {
 
 			case BlockExpression(statements, result, _):
 				var blockEnv = copyEnv(env);
-				lowerStatements(statements, blockEnv, -1, -1);
+				lowerStatements(statements, blockEnv, -1, -1, null, null);
 				hoistExpr(result, blockEnv);
 
 			default:
@@ -1019,19 +1537,52 @@ class AsyncLowerer {
 
 	/** Rewrites a synchronous statement list (no `await`), replacing lifted locals, `return`, and loop jumps. */
 	function rewriteSyncStmts(statements:Array<AstStatement>, env:Map<String, TemporaryLocal>, breakState:Int,
-			continueState:Int):Array<AstStatement> {
+			continueState:Int, breakDepth:Null<TemporaryLocal>,
+			continueDepth:Null<TemporaryLocal>):Array<AstStatement> {
 		var out:Array<AstStatement> = [];
 		for (stmt in statements)
-			rewriteSyncStmtInto(stmt, env, breakState, continueState, out);
+			rewriteSyncStmtInto(stmt, env, breakState, continueState, breakDepth, continueDepth, out);
+		return out;
+	}
+
+	function rewriteSyncBlock(statements:Array<AstStatement>, env:Map<String, TemporaryLocal>, breakState:Int,
+			continueState:Int, breakDepth:Null<TemporaryLocal>, continueDepth:Null<TemporaryLocal>,
+			s:SourceSpan):Array<AstStatement> {
+		if (!usesCleanups || !containsCleanupStmts(statements))
+			return rewriteSyncStmts(statements, env, breakState, continueState, breakDepth, continueDepth);
+		var out:Array<AstStatement> = [];
+		var depthSlot = allocSlot("sblk_depth", IntType, s);
+		var tmp = temporaries.make('__async_sdepth_${nextId++}');
+		out.push(TemporaryDeclaration(tmp, IntType, Member(TemporaryVariable(cleanupsLocal, s), "length", s), s));
+		out.push(storeSlotStmt(depthSlot, TemporaryVariable(tmp, s), s));
+		for (stmt in statements)
+			rewriteSyncStmtInto(stmt, env, breakState, continueState, breakDepth, continueDepth, out);
+		out.push(emitUnwindCall(readSlot(depthSlot, s), false, s));
+		return out;
+	}
+
+	function rewriteSyncLoopBody(statements:Array<AstStatement>, env:Map<String, TemporaryLocal>,
+			s:SourceSpan):Array<AstStatement> {
+		if (!usesCleanups || !containsCleanupStmts(statements))
+			return rewriteSyncStmts(statements, env, -1, -1, null, null);
+		var out:Array<AstStatement> = [];
+		var depthSlot = allocSlot("sloop_depth", IntType, s);
+		var tmp = temporaries.make('__async_sldepth_${nextId++}');
+		out.push(TemporaryDeclaration(tmp, IntType, Member(TemporaryVariable(cleanupsLocal, s), "length", s), s));
+		out.push(storeSlotStmt(depthSlot, TemporaryVariable(tmp, s), s));
+		for (stmt in statements)
+			rewriteSyncStmtInto(stmt, env, -1, -1, depthSlot, depthSlot, out);
+		out.push(emitUnwindCall(readSlot(depthSlot, s), false, s));
 		return out;
 	}
 
 	function rewriteSyncStmtInto(stmt:AstStatement, env:Map<String, TemporaryLocal>, breakState:Int,
-			continueState:Int, out:Array<AstStatement>):Void {
+			continueState:Int, breakDepth:Null<TemporaryLocal>, continueDepth:Null<TemporaryLocal>,
+			out:Array<AstStatement>):Void {
 		switch stmt {
 			case AnnotatedStatement(metadata, inner, s):
 				var innerOut:Array<AstStatement> = [];
-				rewriteSyncStmtInto(inner, env, breakState, continueState, innerOut);
+				rewriteSyncStmtInto(inner, env, breakState, continueState, breakDepth, continueDepth, innerOut);
 				if (innerOut.length == 1)
 					out.push(AnnotatedStatement(metadata, innerOut[0], s));
 				else
@@ -1049,8 +1600,18 @@ class AsyncLowerer {
 
 			case ScopedDeclaration(name, type, initializer, s, nameSpan):
 				var initExpr = rewriteExpr(initializer, env);
-				env.remove(name);
-				out.push(ScopedDeclaration(name, type, initExpr, s, nameSpan));
+				if (usesCleanups) {
+					var slot = allocSlot(name, type, s);
+					env.set(name, slot);
+					var tmp = temporaries.make('__async_tmp_${nextId++}');
+					var declType:Null<AstType> = (type == null || type.match(InferredType)) ? null : type;
+					out.push(TemporaryDeclaration(tmp, declType, initExpr, s));
+					out.push(storeSlotStmt(slot, TemporaryVariable(tmp, s), s));
+					emitScopedCleanupPush(slot, s, out);
+				} else {
+					env.remove(name);
+					out.push(ScopedDeclaration(name, type, initExpr, s, nameSpan));
+				}
 
 			case TemporaryDeclaration(local, type, initializer, s):
 				out.push(TemporaryDeclaration(local, type, rewriteExpr(initializer, env), s));
@@ -1098,39 +1659,44 @@ class AsyncLowerer {
 				emitCompleteValueStmts(rewriteExpr(expression, env), s, out);
 
 			case ReturnVoid(s):
-				out.push(TemporaryAssignment(runningLocal, BoolLiteral(false, s), s));
-				out.push(Expression(MethodCall(TemporaryVariable(promiseLocal, s), "complete", [], s), s));
-				out.push(ReturnVoid(s));
+				emitCompleteVoidStmts(s, out);
 
 			case Throw(expression, s):
 				out.push(Throw(rewriteExpr(expression, env), s));
 
 			case Defer(body, s):
-				out.push(Defer(rewriteSyncStmts(body, copyEnv(env), -1, -1), s));
+				if (usesCleanups)
+					emitPushCleanup(rewriteNestedLambdaStmts(body, copyEnv(env)), "defer", s, out);
+				else
+					out.push(Defer(rewriteSyncStmts(body, copyEnv(env), -1, -1, null, null), s));
 
 			case Try(tryBranch, catches, s):
-				out.push(Try(rewriteSyncStmts(tryBranch, copyEnv(env), breakState, continueState), [for (c in catches) {
-					var catchEnv = copyEnv(env);
-					catchEnv.remove(c.name);
-					{
-						name:c.name,
-							nameSpan:c.nameSpan,
-							type:c.type,
-							statements:rewriteSyncStmts(c.statements, catchEnv, breakState, continueState),
-							span:c.span
-					};
-				}], s));
+				out.push(Try(rewriteSyncBlock(tryBranch, copyEnv(env), breakState, continueState, breakDepth,
+					continueDepth, s), [for (c in catches) {
+						var catchEnv = copyEnv(env);
+						catchEnv.remove(c.name);
+						{
+							name:c.name,
+								nameSpan:c.nameSpan,
+								type:c.type,
+								statements:rewriteSyncBlock(c.statements, catchEnv, breakState, continueState,
+								breakDepth,
+								continueDepth, c.span),
+								span:c.span
+						};
+					}], s));
 
 			case If(cond, thenBranch, elseBranch, s):
 				out.push(If(rewriteExpr(cond, env),
-					rewriteSyncStmts(thenBranch, copyEnv(env), breakState, continueState),
-					rewriteSyncStmts(elseBranch, copyEnv(env), breakState, continueState), s));
+					rewriteSyncBlock(thenBranch, copyEnv(env), breakState, continueState, breakDepth, continueDepth, s),
+					rewriteSyncBlock(elseBranch, copyEnv(env), breakState, continueState, breakDepth, continueDepth, s),
+					s));
 
 			case While(cond, body, s):
-				out.push(While(rewriteExpr(cond, env), rewriteSyncStmts(body, copyEnv(env), -1, -1), s));
+				out.push(While(rewriteExpr(cond, env), rewriteSyncLoopBody(body, copyEnv(env), s), s));
 
 			case DoWhile(body, cond, s):
-				out.push(DoWhile(rewriteSyncStmts(body, copyEnv(env), -1, -1), rewriteExpr(cond, env), s));
+				out.push(DoWhile(rewriteSyncLoopBody(body, copyEnv(env), s), rewriteExpr(cond, env), s));
 
 			case ForIn(keyName, valueName, iterable, body, s, keySpan, valueSpan):
 				var loopEnv = copyEnv(env);
@@ -1138,9 +1704,10 @@ class AsyncLowerer {
 				if (valueName != null)
 					loopEnv.remove(valueName);
 				out.push(ForIn(keyName, valueName, rewriteExpr(iterable, env),
-					rewriteSyncStmts(body, loopEnv, -1, -1), s, keySpan, valueSpan));
+					rewriteSyncLoopBody(body, loopEnv, s), s, keySpan, valueSpan));
 
 			case Break(s):
+				emitUnwindToSlot(breakDepth, false, s, out);
 				if (breakState >= 0) {
 					out.push(TemporaryAssignment(stateLocal, IntegerLiteral(breakState, s), s));
 					out.push(Continue(s));
@@ -1149,6 +1716,7 @@ class AsyncLowerer {
 				}
 
 			case Continue(s):
+				emitUnwindToSlot(continueDepth, false, s, out);
 				if (continueState >= 0) {
 					out.push(TemporaryAssignment(stateLocal, IntegerLiteral(continueState, s), s));
 					out.push(Continue(s));
@@ -1157,15 +1725,21 @@ class AsyncLowerer {
 				}
 
 			case Switch(expression, cases, defaultBranch, hasDefault, s):
-				out.push(Switch(rewriteExpr(expression, env), [
-					for (c in cases)
-						{
-							patterns: c.patterns,
-							guard: c.guard == null ? null : rewriteExpr(c.guard, env),
-							statements: rewriteSyncStmts(c.statements, copyEnv(env), breakState, continueState),
-							span: c.span
-						}
-				], rewriteSyncStmts(defaultBranch, copyEnv(env), breakState, continueState), hasDefault, s));
+				out.push(Switch(rewriteExpr(expression, env), [for (c in cases) {
+					var caseEnv = copyEnv(env);
+					removePatternVars(c.patterns, caseEnv);
+					{
+						patterns:c.patterns,
+							guard:c.guard == null ? null : rewriteExpr(c.guard, caseEnv),
+							statements:rewriteSyncBlock(c.statements, caseEnv, breakState, continueState, breakDepth,
+							continueDepth, c.span),
+							span:c.span
+					};
+				}], rewriteSyncBlock(defaultBranch, copyEnv(env), breakState, continueState, breakDepth, continueDepth,
+					s), hasDefault, s));
+
+			case Expression(Propagate(inner, propSpan), _):
+				emitPropagateStmt(rewriteExpr(inner, env), propSpan, out);
 
 			case Expression(expression, s):
 				out.push(Expression(rewriteExpr(expression, env), s));
@@ -1176,8 +1750,9 @@ class AsyncLowerer {
 	}
 
 	/** Rewrites references to lifted outer locals inside `expr` (without hoisting `await`). */
-	function rewriteExpr(expr:AstExpression, env:Map<String, TemporaryLocal>):AstExpression {
-		if (compiler.core.Maps.isEmpty(env))
+	function rewriteExpr(expr:AstExpression, env:Map<String, TemporaryLocal>,
+			inNestedLambda:Bool = false):AstExpression {
+		if (inNestedLambda && compiler.core.Maps.isEmpty(env))
 			return expr;
 		return switch expr {
 			case Variable(name, s, _):
@@ -1190,55 +1765,68 @@ class AsyncLowerer {
 				}
 
 			case AnnotatedExpression(metadata, inner, s):
-				AnnotatedExpression(metadata, rewriteExpr(inner, env), s);
+				AnnotatedExpression(metadata, rewriteExpr(inner, env, inNestedLambda), s);
 
 			case Member(object, name, s):
-				Member(rewriteExpr(object, env), name, s);
+				Member(rewriteExpr(object, env, inNestedLambda), name, s);
 
-			case Add(l, r, s): Add(rewriteExpr(l, env), rewriteExpr(r, env), s);
-			case Sub(l, r, s): Sub(rewriteExpr(l, env), rewriteExpr(r, env), s);
-			case Mul(l, r, s): Mul(rewriteExpr(l, env), rewriteExpr(r, env), s);
-			case Div(l, r, s): Div(rewriteExpr(l, env), rewriteExpr(r, env), s);
-			case Mod(l, r, s): Mod(rewriteExpr(l, env), rewriteExpr(r, env), s);
-			case BitAnd(l, r, s): BitAnd(rewriteExpr(l, env), rewriteExpr(r, env), s);
-			case BitXor(l, r, s): BitXor(rewriteExpr(l, env), rewriteExpr(r, env), s);
-			case BitOr(l, r, s): BitOr(rewriteExpr(l, env), rewriteExpr(r, env), s);
-			case ShiftLeft(l, r, s): ShiftLeft(rewriteExpr(l, env), rewriteExpr(r, env), s);
-			case ShiftRight(l, r, s): ShiftRight(rewriteExpr(l, env), rewriteExpr(r, env), s);
-			case UnsignedShiftRight(l, r, s): UnsignedShiftRight(rewriteExpr(l, env), rewriteExpr(r, env), s);
-			case Less(l, r, s): Less(rewriteExpr(l, env), rewriteExpr(r, env), s);
-			case LessEqual(l, r, s): LessEqual(rewriteExpr(l, env), rewriteExpr(r, env), s);
-			case Greater(l, r, s): Greater(rewriteExpr(l, env), rewriteExpr(r, env), s);
-			case GreaterEqual(l, r, s): GreaterEqual(rewriteExpr(l, env), rewriteExpr(r, env), s);
-			case Equal(l, r, s): Equal(rewriteExpr(l, env), rewriteExpr(r, env), s);
-			case NotEqual(l, r, s): NotEqual(rewriteExpr(l, env), rewriteExpr(r, env), s);
-			case And(l, r, s): And(rewriteExpr(l, env), rewriteExpr(r, env), s);
-			case Or(l, r, s): Or(rewriteExpr(l, env), rewriteExpr(r, env), s);
-			case Index(l, r, s): Index(rewriteExpr(l, env), rewriteExpr(r, env), s);
-			case Range(l, r, s): Range(rewriteExpr(l, env), rewriteExpr(r, env), s);
+			case Add(l, r, s): Add(rewriteExpr(l, env, inNestedLambda), rewriteExpr(r, env, inNestedLambda), s);
+			case Sub(l, r, s): Sub(rewriteExpr(l, env, inNestedLambda), rewriteExpr(r, env, inNestedLambda), s);
+			case Mul(l, r, s): Mul(rewriteExpr(l, env, inNestedLambda), rewriteExpr(r, env, inNestedLambda), s);
+			case Div(l, r, s): Div(rewriteExpr(l, env, inNestedLambda), rewriteExpr(r, env, inNestedLambda), s);
+			case Mod(l, r, s): Mod(rewriteExpr(l, env, inNestedLambda), rewriteExpr(r, env, inNestedLambda), s);
+			case BitAnd(l, r, s): BitAnd(rewriteExpr(l, env, inNestedLambda), rewriteExpr(r, env, inNestedLambda), s);
+			case BitXor(l, r, s): BitXor(rewriteExpr(l, env, inNestedLambda), rewriteExpr(r, env, inNestedLambda), s);
+			case BitOr(l, r, s): BitOr(rewriteExpr(l, env, inNestedLambda), rewriteExpr(r, env, inNestedLambda), s);
+			case ShiftLeft(l, r, s):
+				ShiftLeft(rewriteExpr(l, env, inNestedLambda), rewriteExpr(r, env, inNestedLambda), s);
+			case ShiftRight(l, r, s):
+				ShiftRight(rewriteExpr(l, env, inNestedLambda), rewriteExpr(r, env, inNestedLambda), s);
+			case UnsignedShiftRight(l, r, s):
+				UnsignedShiftRight(rewriteExpr(l, env, inNestedLambda), rewriteExpr(r, env, inNestedLambda), s);
+			case Less(l, r, s): Less(rewriteExpr(l, env, inNestedLambda), rewriteExpr(r, env, inNestedLambda), s);
+			case LessEqual(l, r, s):
+				LessEqual(rewriteExpr(l, env, inNestedLambda), rewriteExpr(r, env, inNestedLambda), s);
+			case Greater(l, r, s):
+				Greater(rewriteExpr(l, env, inNestedLambda), rewriteExpr(r, env, inNestedLambda), s);
+			case GreaterEqual(l, r, s):
+				GreaterEqual(rewriteExpr(l, env, inNestedLambda), rewriteExpr(r, env, inNestedLambda), s);
+			case Equal(l, r, s): Equal(rewriteExpr(l, env, inNestedLambda), rewriteExpr(r, env, inNestedLambda), s);
+			case NotEqual(l, r, s):
+				NotEqual(rewriteExpr(l, env, inNestedLambda), rewriteExpr(r, env, inNestedLambda), s);
+			case And(l, r, s): And(rewriteExpr(l, env, inNestedLambda), rewriteExpr(r, env, inNestedLambda), s);
+			case Or(l, r, s): Or(rewriteExpr(l, env, inNestedLambda), rewriteExpr(r, env, inNestedLambda), s);
+			case Index(l, r, s): Index(rewriteExpr(l, env, inNestedLambda), rewriteExpr(r, env, inNestedLambda), s);
+			case Range(l, r, s): Range(rewriteExpr(l, env, inNestedLambda), rewriteExpr(r, env, inNestedLambda), s);
 
-			case Negate(v, s): Negate(rewriteExpr(v, env), s);
-			case Not(v, s): Not(rewriteExpr(v, env), s);
-			case TextOf(v, s): TextOf(rewriteExpr(v, env), s);
-			case Propagate(v, s): Propagate(rewriteExpr(v, env), s);
-			case Await(v, s): Await(rewriteExpr(v, env), s);
-			case ThrowExpression(v, s): ThrowExpression(rewriteExpr(v, env), s);
-			case Spread(v, s): Spread(rewriteExpr(v, env), s);
-			case NamedArgument(name, v, s): NamedArgument(name, rewriteExpr(v, env), s);
-			case Cast(v, target, s): Cast(rewriteExpr(v, env), target, s);
-			case CheckType(v, type, s): CheckType(rewriteExpr(v, env), type, s);
-			case IsType(v, type, s): IsType(rewriteExpr(v, env), type, s);
-			case PostfixIncrement(target, delta, s): PostfixIncrement(rewriteExpr(target, env), delta, s);
+			case Negate(v, s): Negate(rewriteExpr(v, env, inNestedLambda), s);
+			case Not(v, s): Not(rewriteExpr(v, env, inNestedLambda), s);
+			case TextOf(v, s): TextOf(rewriteExpr(v, env, inNestedLambda), s);
+			case Propagate(v, s):
+				var inner = rewriteExpr(v, env, inNestedLambda);
+				inNestedLambda ? Propagate(inner, s) : lowerPropagateExpr(inner, s);
+			case Await(v, s): Await(rewriteExpr(v, env, inNestedLambda), s);
+			case ThrowExpression(v, s): ThrowExpression(rewriteExpr(v, env, inNestedLambda), s);
+			case Spread(v, s): Spread(rewriteExpr(v, env, inNestedLambda), s);
+			case NamedArgument(name, v, s): NamedArgument(name, rewriteExpr(v, env, inNestedLambda), s);
+			case Cast(v, target, s): Cast(rewriteExpr(v, env, inNestedLambda), target, s);
+			case CheckType(v, type, s): CheckType(rewriteExpr(v, env, inNestedLambda), type, s);
+			case IsType(v, type, s): IsType(rewriteExpr(v, env, inNestedLambda), type, s);
+			case PostfixIncrement(target, delta, s):
+				PostfixIncrement(rewriteExpr(target, env, inNestedLambda), delta, s);
 
 			case Conditional(c, t, f, s):
-				Conditional(rewriteExpr(c, env), rewriteExpr(t, env), rewriteExpr(f, env), s);
+				Conditional(rewriteExpr(c, env, inNestedLambda), rewriteExpr(t, env, inNestedLambda),
+					rewriteExpr(f, env, inNestedLambda), s);
 
 			case BlockExpression(stmts, result, s):
 				var blockEnv = copyEnv(env);
-				BlockExpression(rewriteSyncStmts(stmts, blockEnv, -1, -1), rewriteExpr(result, blockEnv), s);
+				var rewrittenStmts = inNestedLambda ? rewriteNestedLambdaStmts(stmts, blockEnv)
+					: rewriteSyncBlock(stmts, blockEnv, -1, -1, null, null, s);
+				BlockExpression(rewrittenStmts, rewriteExpr(result, blockEnv, inNestedLambda), s);
 
 			case Call(name, arguments, s, reference):
-				var rewrittenArgs = [for (a in arguments) rewriteExpr(a, env)];
+				var rewrittenArgs = [for (a in arguments) rewriteExpr(a, env, inNestedLambda)];
 				var slot = env.get(name);
 				if (slot != null)
 					ClosureCall(readSlot(slot, s), rewrittenArgs, s);
@@ -1251,76 +1839,90 @@ class AsyncLowerer {
 				}
 
 			case ClosureCall(callee, arguments, s):
-				ClosureCall(rewriteExpr(callee, env), [for (a in arguments) rewriteExpr(a, env)], s);
+				ClosureCall(rewriteExpr(callee, env, inNestedLambda),
+					[for (a in arguments) rewriteExpr(a, env, inNestedLambda)], s);
 
 			case MethodCall(object, name, arguments, s):
-				MethodCall(rewriteExpr(object, env), name, [for (a in arguments) rewriteExpr(a, env)], s);
+				MethodCall(rewriteExpr(object, env, inNestedLambda), name,
+					[for (a in arguments) rewriteExpr(a, env, inNestedLambda)], s);
 
 			case GenericCall(innerCall, typeArguments, s):
-				GenericCall(rewriteExpr(innerCall, env), typeArguments, s);
+				GenericCall(rewriteExpr(innerCall, env, inNestedLambda), typeArguments, s);
 
 			case New(typeName, arguments, s):
-				New(typeName, [for (a in arguments) rewriteExpr(a, env)], s);
+				New(typeName, [for (a in arguments) rewriteExpr(a, env, inNestedLambda)], s);
 
 			case NewGeneric(typeName, typeArguments, arguments, s):
-				NewGeneric(typeName, typeArguments, [for (a in arguments) rewriteExpr(a, env)], s);
+				NewGeneric(typeName, typeArguments, [for (a in arguments) rewriteExpr(a, env, inNestedLambda)], s);
 
 			case NewArray(element, length, s):
-				NewArray(element, rewriteExpr(length, env), s);
+				NewArray(element, rewriteExpr(length, env, inNestedLambda), s);
 
 			case ArrayLiteral(values, s):
-				ArrayLiteral([for (v in values) rewriteExpr(v, env)], s);
+				ArrayLiteral([for (v in values) rewriteExpr(v, env, inNestedLambda)], s);
 
 			case ObjectLiteral(fields, s):
-				ObjectLiteral([for (f in fields) {name: f.name, value: rewriteExpr(f.value, env), span: f.span}], s);
+				ObjectLiteral([
+					for (f in fields) {name: f.name, value: rewriteExpr(f.value, env, inNestedLambda), span: f.span}
+				], s);
 
 			case ObjectInitializer(target, fields, s):
-				ObjectInitializer(rewriteExpr(target, env), [
-					for (f in fields) {name: f.name, value: rewriteExpr(f.value, env), span: f.span}
+				ObjectInitializer(rewriteExpr(target, env, inNestedLambda), [
+					for (f in fields) {name: f.name, value: rewriteExpr(f.value, env, inNestedLambda), span: f.span}
 				], s);
 
 			case MapLiteral(entries, s):
 				MapLiteral([
-					for (e in entries)
-						{key: rewriteExpr(e.key, env), value: rewriteExpr(e.value, env), span: e.span}
+					for (e in entries) {
+						key: rewriteExpr(e.key, env, inNestedLambda),
+						value: rewriteExpr(e.value, env, inNestedLambda),
+						span: e.span
+					}
 				], s);
 
 			case SwitchExpression(subject, cases, defaultExpr, s):
-				SwitchExpression(rewriteExpr(subject, env), [
-					for (c in cases)
-						{
-							patterns: c.patterns,
-							guard: c.guard == null ? null : rewriteExpr(c.guard, env),
-							result: rewriteExpr(c.result, env),
-							span: c.span
-						}
-				], defaultExpr == null ? null : rewriteExpr(defaultExpr, env), s);
+				SwitchExpression(rewriteExpr(subject, env, inNestedLambda), [for (c in cases) {
+					var caseEnv = copyEnv(env);
+					removePatternVars(c.patterns, caseEnv);
+					{
+						patterns:c.patterns,
+							guard:c.guard == null ? null : rewriteExpr(c.guard, caseEnv, inNestedLambda),
+							result:rewriteExpr(c.result, caseEnv, inNestedLambda),
+							span:c.span
+					};
+				}], defaultExpr == null ? null : rewriteExpr(defaultExpr, env, inNestedLambda), s);
 
 			case ArrayComprehension(keyName, valueName, iterable, cond, value, flattened, s, keySpan, valueSpan):
 				var compEnv = copyEnv(env);
 				compEnv.remove(keyName);
 				if (valueName != null)
 					compEnv.remove(valueName);
-				ArrayComprehension(keyName, valueName, rewriteExpr(iterable, env),
-					cond == null ? null : rewriteExpr(cond, compEnv), rewriteExpr(value, compEnv), flattened,
-					s, keySpan, valueSpan);
+				ArrayComprehension(keyName, valueName, rewriteExpr(iterable, env, inNestedLambda),
+					cond == null ? null : rewriteExpr(cond, compEnv, inNestedLambda),
+					rewriteExpr(value, compEnv, inNestedLambda), flattened, s, keySpan, valueSpan);
 
 			case MapComprehension(keyName, valueName, iterable, cond, key, value, s, keySpan, valueSpan):
 				var compEnv = copyEnv(env);
 				compEnv.remove(keyName);
 				if (valueName != null)
 					compEnv.remove(valueName);
-				MapComprehension(keyName, valueName, rewriteExpr(iterable, env),
-					cond == null ? null : rewriteExpr(cond, compEnv), rewriteExpr(key, compEnv),
-					rewriteExpr(value, compEnv), s, keySpan, valueSpan);
+				MapComprehension(keyName, valueName, rewriteExpr(iterable, env, inNestedLambda),
+					cond == null ? null : rewriteExpr(cond, compEnv, inNestedLambda),
+					rewriteExpr(key, compEnv, inNestedLambda), rewriteExpr(value, compEnv, inNestedLambda), s, keySpan,
+					valueSpan);
 
 			case AssignmentValue(assignStmt, s):
 				var rewritten:Array<AstStatement> = [];
-				rewriteSyncStmtInto(assignStmt, env, -1, -1, rewritten);
-				rewritten.length == 1 ? AssignmentValue(rewritten[0], s) : expr;
+				if (inNestedLambda) {
+					var nested = rewriteNestedLambdaStmts([assignStmt], env);
+					nested.length == 1 ? AssignmentValue(nested[0], s) : expr;
+				} else {
+					rewriteSyncStmtInto(assignStmt, env, -1, -1, null, null, rewritten);
+					rewritten.length == 1 ? AssignmentValue(rewritten[0], s) : expr;
+				}
 
 			case Lambda(arguments, statements, identity, s, isInline, isNamed, generic, isAsync):
-				// Do NOT rewrite Return/ReturnVoid/Break/Continue inside a nested lambda!
+				// Do NOT rewrite Return/ReturnVoid/Break/Continue/Propagate inside a nested lambda!
 				// Only rewrite free variable references to outer lifted locals, shadowing lambda params/locals.
 				var lamEnv = copyEnv(env);
 				for (arg in arguments)
@@ -1349,25 +1951,27 @@ class AsyncLowerer {
 					env.remove(name);
 					out.push(UninitializedDeclaration(name, type, s, nameSpan));
 				case VarDeclaration(name, type, initializer, s, nameSpan):
-					var initExpr = rewriteExpr(initializer, env);
+					var initExpr = rewriteExpr(initializer, env, true);
 					env.remove(name);
 					out.push(VarDeclaration(name, type, initExpr, s, nameSpan));
 				case ScopedDeclaration(name, type, initializer, s, nameSpan):
-					var initExpr = rewriteExpr(initializer, env);
+					var initExpr = rewriteExpr(initializer, env, true);
 					env.remove(name);
 					out.push(ScopedDeclaration(name, type, initExpr, s, nameSpan));
 				case TemporaryDeclaration(local, type, initializer, s):
-					out.push(TemporaryDeclaration(local, type, rewriteExpr(initializer, env), s));
+					out.push(TemporaryDeclaration(local, type, rewriteExpr(initializer, env, true), s));
 				case TemporaryAssignment(local, expression, s):
-					out.push(TemporaryAssignment(local, rewriteExpr(expression, env), s));
+					out.push(TemporaryAssignment(local, rewriteExpr(expression, env, true), s));
 				case DeclaredAssignment(name, declaration, expression, s):
-					out.push(DeclaredAssignment(name, declaration, rewriteExpr(expression, env), s));
+					out.push(DeclaredAssignment(name, declaration, rewriteExpr(expression, env, true), s));
 				case Assignment(name, expression, s, compound, reference):
-					var valExpr = rewriteExpr(expression, env);
+					var valExpr = rewriteExpr(expression, env, true);
 					var slot = env.get(name);
-					if (slot != null)
-						out.push(IndexAssignment(TemporaryVariable(slot, s), IntegerLiteral(0, s), valExpr, s));
-					else {
+					if (slot != null) {
+						var tmp = temporaries.make('__async_tmp_${nextId++}');
+						out.push(TemporaryDeclaration(tmp, null, valExpr, s));
+						out.push(storeSlotStmt(slot, TemporaryVariable(tmp, s), s));
+					} else {
 						var dotted = resolveLiftedDotted(name, env, s);
 						if (dotted != null)
 							out.push(FieldAssignment(dotted.owner, dotted.tail, valExpr, s));
@@ -1375,10 +1979,11 @@ class AsyncLowerer {
 							out.push(Assignment(name, valExpr, s, compound, reference));
 					}
 				case IndexAssignment(array, idx, expression, s):
-					out.push(IndexAssignment(rewriteExpr(array, env), rewriteExpr(idx, env),
-						rewriteExpr(expression, env), s));
+					out.push(IndexAssignment(rewriteExpr(array, env, true), rewriteExpr(idx, env, true),
+						rewriteExpr(expression, env, true), s));
 				case FieldAssignment(object, field, expression, s):
-					out.push(FieldAssignment(rewriteExpr(object, env), field, rewriteExpr(expression, env), s));
+					out.push(FieldAssignment(rewriteExpr(object, env, true), field, rewriteExpr(expression, env, true),
+						s));
 				case Increment(name, delta, s, reference):
 					var slot = env.get(name);
 					if (slot != null) {
@@ -1390,11 +1995,11 @@ class AsyncLowerer {
 						out.push(Increment(name, delta, s, reference));
 					}
 				case Return(expression, s):
-					out.push(Return(rewriteExpr(expression, env), s));
+					out.push(Return(rewriteExpr(expression, env, true), s));
 				case ReturnVoid(s):
 					out.push(ReturnVoid(s));
 				case Throw(expression, s):
-					out.push(Throw(rewriteExpr(expression, env), s));
+					out.push(Throw(rewriteExpr(expression, env, true), s));
 				case Defer(body, s):
 					out.push(Defer(rewriteNestedLambdaStmts(body, copyEnv(env)), s));
 				case Try(tryBranch, catches, s):
@@ -1410,35 +2015,141 @@ class AsyncLowerer {
 						};
 					}], s));
 				case If(cond, t, f, s):
-					out.push(If(rewriteExpr(cond, env), rewriteNestedLambdaStmts(t, copyEnv(env)),
+					out.push(If(rewriteExpr(cond, env, true), rewriteNestedLambdaStmts(t, copyEnv(env)),
 						rewriteNestedLambdaStmts(f, copyEnv(env)), s));
 				case While(cond, body, s):
-					out.push(While(rewriteExpr(cond, env), rewriteNestedLambdaStmts(body, copyEnv(env)), s));
+					out.push(While(rewriteExpr(cond, env, true), rewriteNestedLambdaStmts(body, copyEnv(env)), s));
 				case DoWhile(body, cond, s):
-					out.push(DoWhile(rewriteNestedLambdaStmts(body, copyEnv(env)), rewriteExpr(cond, env), s));
+					out.push(DoWhile(rewriteNestedLambdaStmts(body, copyEnv(env)), rewriteExpr(cond, env, true), s));
 				case ForIn(k, v, iter, body, s, kSpan, vSpan):
 					var lEnv = copyEnv(env);
 					lEnv.remove(k);
 					if (v != null)
 						lEnv.remove(v);
-					out.push(ForIn(k, v, rewriteExpr(iter, env), rewriteNestedLambdaStmts(body, lEnv), s, kSpan,
+					out.push(ForIn(k, v, rewriteExpr(iter, env, true), rewriteNestedLambdaStmts(body, lEnv), s, kSpan,
 						vSpan));
 				case Switch(expr, cases, def, hasDef, s):
-					out.push(Switch(rewriteExpr(expr, env), [
-						for (c in cases)
-							{
-								patterns: c.patterns,
-								guard: c.guard == null ? null : rewriteExpr(c.guard, env),
-								statements: rewriteNestedLambdaStmts(c.statements, copyEnv(env)),
-								span: c.span
-							}
-					], rewriteNestedLambdaStmts(def, copyEnv(env)), hasDef, s));
+					out.push(Switch(rewriteExpr(expr, env, true), [for (c in cases) {
+						var caseEnv = copyEnv(env);
+						removePatternVars(c.patterns, caseEnv);
+						{
+							patterns:c.patterns,
+								guard:c.guard == null ? null : rewriteExpr(c.guard, caseEnv, true),
+								statements:rewriteNestedLambdaStmts(c.statements, caseEnv),
+								span:c.span
+						};
+					}], rewriteNestedLambdaStmts(def, copyEnv(env)), hasDef, s));
 				case Expression(e, s):
-					out.push(Expression(rewriteExpr(e, env), s));
+					out.push(Expression(rewriteExpr(e, env, true), s));
 				case Break(_) | Continue(_) | ErrorStatement(_):
 					out.push(stmt);
 			}
 		return out;
+	}
+
+	static function collectPatternVars(pattern:AstExpression, out:Array<String>, seen:Map<String, Bool>):Void {
+		switch pattern {
+			case Variable(name, _, _):
+				if (name != "_" && name.length > 0 && name.indexOf(".") < 0) {
+					var c = name.charCodeAt(0);
+					if (c != null && ((c >= "a".code && c <= "z".code) || c == "_".code)) {
+						if (!seen.exists(name)) {
+							seen.set(name, true);
+							out.push(name);
+						}
+					}
+				}
+			case Capture(name, inner, _):
+				if (name != "_" && !seen.exists(name)) {
+					seen.set(name, true);
+					out.push(name);
+				}
+				collectPatternVars(inner, out, seen);
+			case Call(_, args, _, _) | ArrayLiteral(args, _):
+				for (a in args)
+					collectPatternVars(a, out, seen);
+			case ObjectLiteral(fields, _):
+				for (f in fields)
+					collectPatternVars(f.value, out, seen);
+			case Or(l, r, _):
+				collectPatternVars(l, out, seen);
+				collectPatternVars(r, out, seen);
+			case Extractor(_, pat, _):
+				collectPatternVars(pat, out, seen);
+			default:
+		}
+	}
+
+	static function removePatternVars(patterns:Array<AstExpression>, env:Map<String, TemporaryLocal>):Void {
+		var vars:Array<String> = [];
+		var seen:Map<String, Bool> = [];
+		for (p in patterns)
+			collectPatternVars(p, vars, seen);
+		for (v in vars)
+			env.remove(v);
+	}
+
+	static function containsCleanupStmts(statements:Array<AstStatement>):Bool {
+		for (stmt in statements)
+			if (containsCleanupStmt(stmt))
+				return true;
+		return false;
+	}
+
+	static function containsCleanupStmt(stmt:AstStatement):Bool {
+		return switch stmt {
+			case Defer(_, _) | ScopedDeclaration(_, _, _, _, _): true;
+			case AnnotatedStatement(_, inner, _): containsCleanupStmt(inner);
+			case If(_, t, f, _): containsCleanupStmts(t) || containsCleanupStmts(f);
+			case While(_, b, _), DoWhile(b, _, _), ForIn(_, _, _, b, _, _, _): containsCleanupStmts(b);
+			case Switch(_, cases, def, _, _):
+				if (containsCleanupStmts(def))
+					return true;
+				for (c in cases)
+					if (containsCleanupStmts(c.statements))
+						return true;
+				false;
+			case Try(t, catches, _):
+				if (containsCleanupStmts(t))
+					return true;
+				for (c in catches)
+					if (containsCleanupStmts(c.statements))
+						return true;
+				false;
+			default: false;
+		};
+	}
+
+	static function containsAsyncTryStmts(statements:Array<AstStatement>, usesCleanups:Bool):Bool {
+		for (stmt in statements)
+			if (containsAsyncTryStmt(stmt, usesCleanups))
+				return true;
+		return false;
+	}
+
+	static function containsAsyncTryStmt(stmt:AstStatement, usesCleanups:Bool):Bool {
+		return switch stmt {
+			case AnnotatedStatement(_, inner, _): containsAsyncTryStmt(inner, usesCleanups);
+			case Try(t, catches, _):
+				if (containsAwaitStmts(t) || (usesCleanups && containsCleanupStmts(t)))
+					return true;
+				for (c in catches)
+					if (containsAwaitStmts(c.statements) || containsAsyncTryStmts(c.statements, usesCleanups))
+						return true;
+				containsAsyncTryStmts(t, usesCleanups);
+			case If(_, t, f, _):
+				containsAsyncTryStmts(t, usesCleanups) || containsAsyncTryStmts(f, usesCleanups);
+			case While(_, b, _), DoWhile(b, _, _), ForIn(_, _, _, b, _, _, _):
+				containsAsyncTryStmts(b, usesCleanups);
+			case Switch(_, cases, def, _, _):
+				if (containsAsyncTryStmts(def, usesCleanups))
+					return true;
+				for (c in cases)
+					if (containsAsyncTryStmts(c.statements, usesCleanups))
+						return true;
+				false;
+			default: false;
+		};
 	}
 
 	static function containsAwaitStmts(statements:Array<AstStatement>):Bool {

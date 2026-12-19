@@ -4,7 +4,7 @@ Date: 2026-12-19
 
 ## Status
 
-Proposed. Stage 1 (syntax, AST, formatter) implemented; Stage 2 (typing, state-machine lowering, cancellation and cleanup) follows.
+Accepted / Implemented. Stage 1 (syntax, AST, formatter), Stage 2 (typing, stackless state-machine lowering, cancellation forwarding), and Stage 3 (hardening for `try`/`catch` across `await`, `defer`/`scoped var` cleanup across `await`/`Cancelled`/`Stopped`/exceptions, `try await` `Result` propagation, `switch` with `await`, recursive local `async` functions, and `AsyncScope`/`Timers`/`Future.race` interop) are implemented and verified across HL, `wasm32`, and `wasm-gc`.
 
 ## Context
 
@@ -39,8 +39,9 @@ Haxeon targets four backends — HashLink JIT, C AOT (`hlc`), `wasm32`, and `was
 
 ## Rollout
 
-- **Stage 1 (this change):** ADR 0045, contextual `async` and `await` in the parser, `isAsync` on function/lambda AST nodes and `Await` expression node in `Ast` / `AstBody` / `CanonicalDigest` / AST walkers, formatter spacing support, and parser/formatter tests. Typing `await` emits a clear diagnostic until Stage 2.
-- **Stage 2:** Type checking of `async` functions/lambdas and `await` expressions (`Future<T>` unwrapping, `Result` + `try` interaction, null-safety across suspension points) and stackless state-machine lowering to `Promise<T>` / `Future<T>`, including `try`/`catch`, `defer`, `scoped var`, and `Outcome.Cancelled` / `Stopped` propagation.
+- **Stage 1 (implemented):** ADR 0045, contextual `async` and `await` in the parser, `isAsync` on function/lambda AST nodes and `Await` expression node in `Ast` / `AstBody` / `CanonicalDigest` / AST walkers, formatter spacing support, and parser/formatter tests.
+- **Stage 2 (implemented):** Type checking of `async` functions/lambdas and `await` expressions (`Future<T>` unwrapping, inferred return types, diagnostics) and stackless state-machine lowering (`AsyncLowerer`) to `Promise<T>` / `Future<T>`, cooperative cancellation forwarding, `if`/`while`/`do-while`/`for` state splitting, and `Outcome.Cancelled` / `Stopped` propagation.
+- **Stage 3 (implemented):** Full exception-handler dispatch for `try`/`catch` spanning `await` points (including nested `try`/`catch`, `await` in `catch`, and rethrowing), runtime LIFO cleanup stack for `defer` and `scoped var` across `await`, loop `break`/`continue`, `return`, `throw` (original exception wins over cleanup errors), `Outcome.Cancelled`, and `Outcome.Stopped`, `try await` (`Result<T, E>` and `Result<Void, E>`) propagation, `switch` with `await` and pattern bindings, recursive local `async` functions, and `AsyncScope`/`Timers`/`Future.race` integration tests across HL, `wasm32`, and `wasm-gc`.
 
 ## Consequences
 

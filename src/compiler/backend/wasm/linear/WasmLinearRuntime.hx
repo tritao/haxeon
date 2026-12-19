@@ -785,6 +785,10 @@ class WasmLinearRuntime {
 								for (parent in declaration.bases)
 									interfaceNames.push(parent);
 					}
+					// Exact match `load(value, 0) == typeId` was already computed above; only types with
+					// supertypes or interfaces need an extra check.
+					if (accepted.length <= 1)
+						continue;
 					builder.localGet(value);
 					builder.emit(I32Load(0));
 					builder.i32Const(module.runtimeTypeId(Obj(SymbolTable.intern(object.name))));

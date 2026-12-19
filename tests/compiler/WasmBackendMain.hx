@@ -278,18 +278,19 @@ class WasmBackendMain {
 		// An interface adds no field to a class: a class type lists the interfaces it implements (docs/design/INTERFACE_VALUES.md).
 		if (pointFields.length != 1 || recordFields.length != 1 || readerFields.length != 0)
 			throw "Interfaces must not add HashLink fields to structs or classes";
-		if (hlObjectInterfaces(capabilityCode, "Record").length != 0)
-			throw "Compiler-known value capabilities must not be listed among a HashLink class type's interfaces";
+		var recordInterfaces = hlObjectInterfaces(capabilityCode, "Record");
+		if (recordInterfaces.join(",") != "std.Diffable")
+			throw 'Value capabilities must be listed among a HashLink class type\'s interfaces for runtime type tests, not [${recordInterfaces.join(",")}]';
 		var readerInterfaces = hlObjectInterfaces(capabilityCode, "ReaderImpl");
 		if (readerInterfaces.join(",") != "Reader")
 			throw 'An ordinary runtime interface must be listed among its class\'s HashLink type\'s interfaces, not [${readerInterfaces.join(",")}]';
 		var layout =
-			new WasmLayout(Frontend.compile("class Box { public var value:Int; public function new() {} } function main():Int return 0;"));
+			new WasmLayout(Frontend.compile("class Box { public var value:Int = 0; public function new() {} } function main():Int return 0;"));
 		if (layout.object("Box").fields[0].offset != WasmLayout.HEADER_SIZE)
 			throw "Wasm object fields must use the centralized layout";
-		// What the program reaches from its entry, as a build keeps it: the standard library it loaded beside it is not the program.
+		// What the program reaches from its entry: the standard library and its `@:keep` runtime hooks loaded beside it are not the program.
 		var scalarProgram = Frontend.compile("function main():Int { var value = 40; return value + 2; }"),
-			reached = compiler.ir.analysis.IrReachability.withGeneratedRuntimeRoots(scalarProgram, "Main.main");
+			reached = compiler.ir.analysis.IrReachability.functions(scalarProgram, "Main.main");
 		scalarProgram.functions = [for (fn in scalarProgram.functions) if (reached.exists(fn.symbol.symbolId())) fn];
 		var runtimeOps = WasmRuntimeAbi.operations(scalarProgram);
 		if (runtimeOps.length != 0)
@@ -572,7 +573,7 @@ class WasmBackendMain {
 		if (new IrInterpreter(stringEquality).run("Main.main") != 42)
 			throw "The SSA interpreter must distinguish null from empty and literal null strings";
 		var objectBytes = objectProgram();
-		if (new IrInterpreter(Frontend.compile("class Box { public var value:Int; public function new() {} } function main():Int { var box = new Box(); box.value = 42; return box.value; }"))
+		if (new IrInterpreter(Frontend.compile("class Box { public var value:Int = 0; public function new() {} } function main():Int { var box = new Box(); box.value = 42; return box.value; }"))
 			.run("Main.main") != 42)
 			throw "The SSA interpreter must execute object field semantics";
 		if (new IrInterpreter(Frontend.compile("function main():Int { var values = new Array<Int>(1); values[0] = 42; return values[0]; }"))
@@ -719,7 +720,7 @@ class WasmBackendMain {
 		var arrayOps =
 			compile("function main():Int { var first = [40]; var second = [2]; var combined = first.concat(second); return combined[0] + combined[1]; }");
 		var arrayMutation =
-			compile("function main():Int { var values = [40]; values.push(2); return values.pop() + values[0]; }");
+			compile("function main():Int { var values = [40]; values.push(2); return (values.pop() ?? 0) + values[0]; }");
 		var string = compile("function main():Int return \"haxeon\".length;");
 		var stringOps =
 			compile("function main():Int { var value = \"HaXeOn\"; return value.toLowerCase() == \"haxeon\" && value.toUpperCase() == \"HAXEON\" && value.indexOf(\"Xe\") == 2 && value.indexOf(\"\") == 0 && value.substring(2, 4) == \"Xe\" && value.charAt(2) == \"X\" && String.fromCharCode(65) == \"A\" ? 42 : 0; }");

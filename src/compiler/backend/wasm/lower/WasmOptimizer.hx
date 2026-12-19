@@ -1,5 +1,6 @@
 package compiler.backend.wasm.lower;
 
+import compiler.backend.wasm.WasmEncoder;
 import compiler.backend.wasm.WasmModule.WasmFunction;
 import compiler.backend.wasm.WasmModule.WasmLocal;
 import compiler.backend.wasm.WasmModule.WasmModule;
@@ -163,6 +164,139 @@ class WasmOptimizer {
 			arena.trim();
 		else
 			arena.reset();
+	}
+
+	/**
+	 * Folds defined functions that share the exact same Wasm signature and encoded body into one canonical
+	 * function, iterating to a fixed point so callers whose callees merged can also fold. Preserves all
+	 * pre-encoded functions (`encodedBody != null`) at their original indices, and preserves `tableElements`
+	 * slot numbering (only updating target function indices) so closure identity and patch tables stay intact.
+	 */
+	public static function foldIdenticalFunctions(module:WasmModule):Int {
+		var importCount = module.imports.length;
+		if (module.functions.length < 2)
+			return 0;
+		var totalRemoved = 0;
+		var round = 0;
+		while (round < 8) {
+			round++;
+			var count = module.functions.length;
+			var lastOpaque = -1;
+			for (i in 0...count)
+				if (module.functions[i].encodedBody != null)
+					lastOpaque = i;
+			var encodedBodies:Array<Null<haxe.io.Bytes>> = [for (_ in 0...count) null];
+			var typeIndices:Array<Int> = [for (i in 0...count) module.typeIndex(module.functions[i].type)];
+			var buckets:Map<Int, Array<Int>> = [];
+			var canonical:Array<Int> = [for (i in 0...count) i];
+			var folded = 0;
+			for (i in 0...count) {
+				var fn = module.functions[i];
+				if (fn.encodedBody != null)
+					continue;
+				var bytes = WasmEncoder.encodeFunctionBody(fn);
+				encodedBodies[i] = bytes;
+				var hash = bodyHash(typeIndices[i], bytes);
+				var bucket = buckets.get(hash);
+				var match = -1;
+				if (bucket != null) {
+					for (candidate in bucket) {
+						if (typeIndices[candidate] == typeIndices[i]) {
+							var candBytes = encodedBodies[candidate];
+							if (candBytes != null && candBytes.length == bytes.length
+								&& candBytes.compare(bytes) == 0) {
+								match = candidate;
+								break;
+							}
+						}
+					}
+				}
+				if (match >= 0) {
+					if (i > lastOpaque) {
+						canonical[i] = match;
+						folded++;
+					} else {
+						// Keep index stable for pre-encoded functions at `<= lastOpaque`, replacing the
+						// duplicate body with a tiny forwarding stub while redirecting all known callers.
+						var stubBody:Array<WasmInstruction> = [
+							for (p in 0...fn.type.parameters.length) LocalGet(p)
+						];
+						stubBody.push(Call(importCount + match));
+						var stubFn = new WasmFunction(fn.name, fn.type, [], stubBody);
+						if (WasmEncoder.encodeFunctionBody(stubFn).length < bytes.length) {
+							canonical[i] = match;
+							module.functions[i] = stubFn;
+							folded++;
+						}
+					}
+				} else {
+					if (bucket == null)
+						buckets.set(hash, [i]);
+					else
+						bucket.push(i);
+				}
+			}
+			if (folded == 0)
+				break;
+			var newFunctions:Array<WasmFunction> = [];
+			var oldToNew:Array<Int> = [for (i in 0...importCount) i];
+			var definedToNew:Array<Int> = [for (_ in 0...count) -1];
+			var removedThisRound = 0;
+			for (i in 0...count)
+				if (canonical[i] == i || i <= lastOpaque) {
+					definedToNew[i] = importCount + newFunctions.length;
+					newFunctions.push(module.functions[i]);
+				} else {
+					removedThisRound++;
+				}
+			totalRemoved += removedThisRound;
+			for (i in 0...count)
+				oldToNew.push(definedToNew[canonical[i]]);
+			for (index in 0...newFunctions.length) {
+				var fn = newFunctions[index];
+				if (fn.encodedBody != null)
+					continue;
+				var body = fn.body;
+				var bodyChanged = false;
+				for (k in 0...body.length)
+					switch body[k] {
+						case Call(target) if (oldToNew[target] != target):
+							bodyChanged = true;
+							break;
+						default:
+					}
+				if (bodyChanged) {
+					var rewritten = [for (ins in body) switch ins {
+						case Call(target): Call(oldToNew[target]);
+						default: ins;
+					}];
+					newFunctions[index] = new WasmFunction(fn.name, fn.type, fn.locals, rewritten);
+				}
+			}
+			module.functions.splice(0, module.functions.length);
+			for (fn in newFunctions)
+				module.functions.push(fn);
+			for (i in 0...module.exports.length) {
+				var exp = module.exports[i];
+				if (exp.functionIndex >= 0 && oldToNew[exp.functionIndex] != exp.functionIndex)
+					module.exports[i] = {name: exp.name, functionIndex: oldToNew[exp.functionIndex]};
+			}
+			if (module.start != null)
+				module.start = oldToNew[module.start];
+			for (i in 0...module.tableElements.length) {
+				var target = module.tableElements[i];
+				if (oldToNew[target] != target)
+					module.tableElements[i] = oldToNew[target];
+			}
+		}
+		return totalRemoved;
+	}
+
+	static function bodyHash(typeIndex:Int, bytes:haxe.io.Bytes):Int {
+		var hash = (typeIndex * 16777619) ^ bytes.length;
+		for (i in 0...bytes.length)
+			hash = (hash ^ bytes.get(i)) * 16777619;
+		return hash;
 	}
 
 	/** One round of `compactLocals`' rewrites, or null when none applies. */

@@ -173,6 +173,8 @@ class WasmLinearModuleBuilder {
 			WasmFuelMetering.instrument(module, requiredFuelFunction(), [pendingExport]);
 		if (unitCache != null)
 			unitCache.finalize(module);
+		if (unitCache == null || unitCache.reusedFunctions == 0)
+			WasmOptimizer.foldIdenticalFunctions(module);
 		WasmOpportunityCensus.report(module, "wasm32", options.irCensus == true);
 		var reused:Int = unitCache == null ? 0 : unitCache.reusedFunctions;
 		return {

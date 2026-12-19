@@ -45,7 +45,7 @@ if(NOT EXISTS "${HAXEON_LIBRARY_DIR}")
 endif()
 
 if(NOT TARGET Haxeon::app)
-  foreach(_library IN ITEMS app:haxeon-app vm:hl aot:hl-aot ffi:ffi)
+  foreach(_library IN ITEMS app:haxeon-app vm:hl aot:hl-aot)
     string(REPLACE ":" ";" _parts "${_library}")
     list(GET _parts 0 _name)
     list(GET _parts 1 _file)
@@ -54,6 +54,16 @@ if(NOT TARGET Haxeon::app)
       IMPORTED_LOCATION "${HAXEON_LIBRARY_DIR}/${CMAKE_STATIC_LIBRARY_PREFIX}${_file}${CMAKE_STATIC_LIBRARY_SUFFIX}"
       INTERFACE_INCLUDE_DIRECTORIES "${HAXEON_SDK_DIR}/include")
   endforeach()
+  set(_haxeon_ffi_library "${HAXEON_LIBRARY_DIR}/${CMAKE_STATIC_LIBRARY_PREFIX}ffi${CMAKE_STATIC_LIBRARY_SUFFIX}")
+  if(EXISTS "${_haxeon_ffi_library}")
+    add_library(Haxeon::ffi STATIC IMPORTED)
+    set_target_properties(Haxeon::ffi PROPERTIES
+      IMPORTED_LOCATION "${_haxeon_ffi_library}"
+      INTERFACE_INCLUDE_DIRECTORIES "${HAXEON_SDK_DIR}/include")
+  else()
+    # SDK was built with HAXEON_ENABLE_FFI=OFF: expose an empty interface target so app/AOT rules stay uniform.
+    add_library(Haxeon::ffi INTERFACE IMPORTED)
+  endif()
 endif()
 
 include("${CMAKE_CURRENT_LIST_DIR}/HaxeonApp.cmake")
