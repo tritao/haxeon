@@ -4,7 +4,7 @@ Date: 2026-12-19
 
 ## Status
 
-Proposed. Builds on [ADR 0044](0044-component-state-lives-with-its-mount.md), whose step 5 made "the same inputs" mean
+Accepted. Builds on [ADR 0044](0044-component-state-lives-with-its-mount.md), whose step 5 made "the same inputs" mean
 two `Equatable` descriptions that are `==`, and on [ADR 0013](0013-reference-bound.md), which keeps identity
 comparison something a field's type says.
 
@@ -47,13 +47,15 @@ synthesized today.
    | children | `Array<Keyed>`, `Array<Child>` | element by element, as `Array<T:Equatable>` does |
    | a controller, a model, a node | `Shared<T>` | the same instance (ADR 0013) |
    | an event callback | `Handler<F>` | always equal: the framework calls the newest description's |
-   | a function its body calls (a builder, a provider) | `Same<F>` (new) | the same function value |
+   | a function its body calls (a builder, a reader) | `Builder<F>` (new) | the same function value |
    | a style | `LayoutStyle` | its synthesized equality |
    | values (strings, numbers, enums, value structs) | themselves | their own equality |
 
-   `Same<F>` is the one new type: a struct around a function, equal when it holds the same function value. A function
-   is not a `Reference` (ADR 0013, decision 2), so `Shared` does not take it. A builder made anew by every caller run
-   compares unequal, as it does by identity today.
+   `Builder<F>` is the one new type: a struct around a function the body calls while it builds, equal when it holds
+   the same function value. It is named, like `Child`, `Shared` and `Handler`, by the role of what it holds: the body's
+   output depends on what the function returns, where a `Handler` is only called later, on an event. A function is not
+   a `Reference` (ADR 0013, decision 2), so `Shared` does not take it. A builder made anew by every caller run compares
+   unequal, as it does by identity today.
 
 3. **Constructors keep their parameter types.** A description's constructor still takes a `View`, a `ScrollController`,
    a `String->Void`, and wraps each into its field type. Callers do not change. Bodies read through the wrapper
@@ -72,6 +74,16 @@ synthesized today.
    `Component` or `Stateful` in the UI package. The remaining class descriptions are converted first, in the order the
    report gives (decision 5), containers before what they contain.
 
+7. **`Semantics` is split into what is declared and what is read live.** `Semantics` becomes an immutable
+   `Equatable` struct of what a description declares: role, label, value, states, actions, the numeric range, the text
+   position and selection, the set, table and tree positions, and the orientation. Its synthesized equality replaces
+   `Semantics.same`. A value or range read while the node is shown (`SemanticsValueSource`, `SemanticsRangeSource`,
+   with the revision that says it changed) is not a description's input but the node's: it moves to a class the
+   `RenderNode` holds beside its semantics, which the projection reads as it reads them today. A caller that builds a
+   variant (a selected button, another label) makes a new value, so a description no longer changes the `Semantics`
+   its caller passed in, as `Button` does today when it adds `Selected`. Only `Button` and `RootModifier` hold one in a
+   description; the many widgets passing a `Semantics` to `Button` keep doing so.
+
 ## Consequences
 
 - A new input on a description is compared because it is a field. Forgetting it is no longer possible; choosing the
@@ -83,8 +95,8 @@ synthesized today.
   often put cheap fields first; descriptions declare their fields in that order where it matters.
 - Derived fields (computed in the constructor from other inputs, such as `VirtualList.rowNodeStyle`) are compared too.
   When one is not `Equatable`, it moves to the body or to the mount's state, where it belongs.
-- `Semantics` is a mutable class that descriptions compare with `Semantics.same`. A description holding one needs it
-  as a value: `Semantics` becomes a struct, or the description holds the inputs it is built from.
+- `Semantics` is a mutable class that descriptions compare with `Semantics.same`. It is split (decision 7): what a
+  description declares becomes a value, and what the node reads while it is shown stays with the node.
 - The report of decision 5 is also the migration's oracle: run over the UI suites and the soak while the hand-written
   `equals` still exist, any disagreement is either a field the hand-written one forgot (a bug found) or one it skipped
   on purpose (decision 1's exception, to keep and justify).
@@ -112,10 +124,9 @@ synthesized today.
 2. The oracle run: with the report on, the UI suites and three soak seeds compare each hand-written `equals` with the
    fieldwise answer and list the disagreements. Each is fixed (a forgotten field) or kept as an exception with its
    reason.
-3. `Same<F>` in `haxeon.ui.core`, beside `Handler` and `Shared`, with a test.
+3. `Builder<F>` in `haxeon.ui.core`, beside `Handler` and `Shared`, with a test.
 4. Descriptions move to field types and lose their `equals`, a few files per commit, each with the UI suites on HL and
-   wasm32 and the soak. Values the table does not cover (`Semantics`) are converted as decision 1 and the consequences
-   say.
+   wasm32 and the soak. `Semantics` is split first (decision 7), as `Button` and its callers depend on it.
 5. The remaining class descriptions convert, ordered by the report, containers first (Stack, Padding, Align, SizedBox,
    GestureDetector, DefaultTextStyle, ScopedStyleSheet), then the rest as the report shows them rebuilding.
 6. The lint of decision 6, with the UI package clean under it.
