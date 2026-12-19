@@ -109,6 +109,10 @@ class ProtocolMain {
 			|| patched.result.compatibility.targetRevision != 2
 			|| patched.result.compatibility.artifactKind != "patch")
 			throw "protocol compile did not transport a compatible patch";
+		// The body-only edit changes exactly the module-level entry, by its module-qualified name, at the next revision.
+		var changedFunctions:Array<Dynamic> = patched.result.changedFunctions;
+		if (patched.result.revision != 2 || changedFunctions.length != 1 || changedFunctions[0] != "Main.main")
+			throw 'protocol patch changed ${Json.stringify(changedFunctions)} at revision ${patched.result.revision}, not [Main.main] at 2';
 		var rejected:Dynamic = Json.parse(protocol.handle('{"id":83,"method":"reject","revision":2}'));
 		if (!rejected.ok || rejected.result.acknowledgedRevision != 1 || rejected.result.hasPendingRevision)
 			throw "protocol did not restore the acknowledged baseline after rejection";
