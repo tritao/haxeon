@@ -8,9 +8,9 @@
  * earlier sources. Unlike `haxeon dev bootstrap --self` this does not stop at one pass, so it also catches a change that the
  * sources can no longer reach a fixed point from.
  */
-import haxe.io.Path;
+import std.fs.Files;
+import std.fs.Path;
 import std.script.Script;
-import sys.FileSystem;
 
 function main() {
 	// Every entry point that ships or that the tools run is built by the self-hosted compiler, so a construct Haxeon does not
@@ -23,14 +23,14 @@ function main() {
 		"cli.CompilerServer", "cli.dev.BuildMain", "cli.Cli", "editor.lsp.LspMain", "cli.lint.LintMain"
 	];
 	var entryGaps:Map<String, String> = [];
-	var root = Path.directory(Script.directory()),
+	var root = Files.canonical(Path.of(Script.directory()).join("..")).unwrap().toString(),
 		hl = Script.vm(),
-		work = Path.join([root, "out", "self-hosting"]),
+		work = '$root/out/self-hosting',
 		haxeBuiltCompiler = Script.output(Script.haxeon(), ["dev", "tool-path", "compiler.driver.CompilerMain"]);
-	FileSystem.createDirectory(work);
+	Files.createDirectory(work).unwrap();
 
-	var sources = Path.join([work, "compiler-sources.txt"]);
-	sys.io.File.saveContent(sources, sourceList(root, ["src", "stdlib"]));
+	var sources = '$work/compiler-sources.txt';
+	Files.writeText(sources, sourceList(root, ["src", "stdlib"])).unwrap();
 	// Tool artifacts, the compiler and every entry point below, build in the mode the build gives the checked-in bootstrap
 	// (cli.dev.ToolArtifacts.BUILD_MODE), so the fixed point exercises the code generation the bootstrap is built with. The
 	// program cases further down still build in development mode, which covers its metadata.
@@ -42,9 +42,9 @@ function main() {
 
 	var previous = haxeBuiltCompiler;
 	for (stage in 1...4) {
-		Sys.println('stage $stage: building the compiler with ${Path.withoutDirectory(previous)}');
+		Sys.println('stage $stage: building the compiler with ${Path.of(previous).name()}');
 		step(hl, [previous, '--output=$work/stage-$stage.hl'].concat(arguments), root, '$work/stage-$stage.log',
-			'${Path.withoutDirectory(previous)} could not build the compiler sources');
+			'${Path.of(previous).name()} could not build the compiler sources');
 		previous = '$work/stage-$stage.hl';
 	}
 	for (suffix in ["", ".functions"])
@@ -52,8 +52,8 @@ function main() {
 			Script.fail('FAIL: stage 2 and stage 3 differ ($work/stage-2.hl$suffix, $work/stage-3.hl$suffix)');
 	Sys.println("PASS: the compiler builds itself to a fixed point");
 
-	var entrySources = Path.join([work, "entry-sources.txt"]);
-	sys.io.File.saveContent(entrySources, sourceList(root, ["src", "stdlib", "lib/portable"]));
+	var entrySources = '$work/entry-sources.txt';
+	Files.writeText(entrySources, sourceList(root, ["src", "stdlib", "lib/portable"])).unwrap();
 	var gapEntries = [for (entry in entryGaps.keys()) entry], entries = buildingEntries.concat(gapEntries);
 	var statuses = Script.runAll([
 		for (entry in entries)
@@ -96,7 +96,7 @@ function main() {
 			env: ["HAXEON_COMPILER_SERVER_HL" => '$work/entry-cli.CompilerServer.hl'],
 			log: programsLog
 		}) != 0) {
-		var failures = [for (line in sys.io.File.getContent(programsLog).split("\n")) if (StringTools.startsWith(line,
+		var failures = [for (line in Files.readText(programsLog).unwrap().split("\n")) if (StringTools.startsWith(line,
 			"FAIL")) line];
 		Sys.stderr().writeString(failures.slice(0, 20).join("\n") + "\n" + Script.tail(programsLog, 3) + "\n");
 		Script.fail("FAIL: the program cases do not all pass when the self-hosted compile server compiles them");
@@ -105,11 +105,11 @@ function main() {
 	Sys.println('PASS: the self-hosted compile server passes the program cases (${StringTools.replace(summary, "Test driver: ", "")})');
 
 	// The same equality semantics through the seed compiler and the self-hosted stage-1 compiler.
-	var fixture = Path.join([root, "tests", "programs", "equality-self-hosting-guard.hx"]);
+	var fixture = '$root/tests/programs/equality-self-hosting-guard.hx';
 	for (compiler in [haxeBuiltCompiler, '$work/stage-1.hl'])
 		for (inlining in ["0", "1"])
 			for (target in ["hl", "wasm32", "wasm-gc"]) {
-				var output = '$work/equality-${Path.withoutDirectory(compiler)}-$target-$inlining.bin',
+				var output = '$work/equality-${Path.of(compiler).name()}-$target-$inlining.bin',
 					which = '($compiler, $target, inline=$inlining)';
 				step(hl, [
 					compiler, '--target=$target', "--entry=equality-self-hosting-guard", "--root=tests/programs",
@@ -120,13 +120,13 @@ function main() {
 					var status = Script.run(hl, [output]);
 					if (status != 42)
 						Script.fail('FAIL: equality guard returned $status $which');
-				} else if (Script.run("node", [Path.join([root, "tests", "runtime", "run-equality-guard.js"]), output])
+				} else if (Script.run("node", ['$root/tests/runtime/run-equality-guard.js', output])
 					!= 0)
 					Script.fail('FAIL: equality guard $which');
 			}
 	Sys.println("PASS: Haxe-built and self-hosted compilers agree on equality across all targets");
 	// Exercise the scalar closure planner with the self-hosted compiler.
-	var closureFixture = Path.join([root, "tests", "programs", "scalar-closure-boundaries.hx"]),
+	var closureFixture = '$root/tests/programs/scalar-closure-boundaries.hx',
 		closureOutput = '$work/scalar-closure-boundaries.wasm';
 	step(hl, [
 		'$work/stage-1.hl',
@@ -143,7 +143,7 @@ function main() {
 	if (Script.run("node", ["-e", closureCheck, closureOutput]) != 0)
 		Script.fail("FAIL: scalar closure boundary fixture failed under the self-hosted compiler");
 	Sys.println("PASS: self-hosted compiler preserves the Wasm scalar closure boundary");
-	if (Script.run("bash", [Path.join([root, "tests", "integration", "test-compiler-embedding.sh"])], {cwd: root}) != 0)
+	if (Script.run("bash", ['$root/tests/integration/test-compiler-embedding.sh'], {cwd: root}) != 0)
 		Script.fail("FAIL: the embedded compiler check failed");
 }
 
@@ -160,7 +160,7 @@ function step(command:String, arguments:Array<String>, cwd:String, log:String, f
 function sourceList(root:String, directories:Array<String>):String {
 	var paths = [
 		for (directory in directories)
-			for (file in Script.files(Path.join([root, directory]), ".hx")) '$directory/$file'
+			for (file in Script.files('$root/$directory', ".hx")) '$directory/$file'
 	];
 	paths.sort((left, right) -> left < right ? -1 : left > right ? 1 : 0);
 	return paths.join("\n") + "\n";
@@ -170,9 +170,9 @@ function sourceList(root:String, directories:Array<String>):String {
 function processorCount():Int {
 	var count = Sys.systemName() == "Windows" ? Std.parseInt(Sys.getEnv("NUMBER_OF_PROCESSORS") ?? "") : null;
 	if (count == null) {
-		var log = Path.join([Script.directory(), "..", "out", "self-hosting", "processors.txt"]);
+		var log = Path.of(Script.directory()).join("../out/self-hosting/processors.txt").toString();
 		if (Script.run("getconf", ["_NPROCESSORS_ONLN"], {log: log}) == 0)
-			count = Std.parseInt(StringTools.trim(sys.io.File.getContent(log)));
+			count = Std.parseInt(StringTools.trim(Files.readText(log).unwrap()));
 	}
 	return count == null || count < 1 ? 4 : count;
 }
