@@ -1211,11 +1211,19 @@ final class TypedBody {
 	var activeBorrowedIds:Null<Array<Int>> = null;
 	var activeBorrowedOut:Null<haxe.ds.ObjectMap<TypedExpression, Bool>> = null;
 
+	/**
+	 * The body decoded, with the expressions of `borrowedIds` (the arguments the typer marked borrowed) put in `borrowedOut`.
+	 * The ids come in the order the typer marked them, which is not the order they were made in: a call's arguments are marked
+	 * after the calls inside them (`chooses(span, span.slice(0, 1))` marks the receiver of `slice` before `span`), so they are
+	 * sorted for the lookup.
+	 */
 	public function decodeWithBorrowed(borrowedIds:Array<Int>,
 			borrowedOut:haxe.ds.ObjectMap<TypedExpression, Bool>):Array<TypedStatement> {
 		if (borrowedIds.length == 0)
 			return decode();
-		activeBorrowedIds = borrowedIds;
+		var sorted = borrowedIds.copy();
+		sorted.sort((a, b) -> a - b);
+		activeBorrowedIds = sorted;
 		activeBorrowedOut = borrowedOut;
 		try {
 			var out = decode();
