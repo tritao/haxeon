@@ -146,13 +146,14 @@ client.poll();`,
   },
   {
     id: 'dynamic',
-    title: 'Static, or dynamic',
+    title: 'Data without a schema',
     description:
-      'Everything is checked statically, and <code>Dynamic</code> is there when data has no schema: parsed JSON, plugins, scripts.',
-    code: `final data:Dynamic = haxe.Json.parse(
-	'{"name": "Ada", "langs": ["Haxeon", "C"]}');
-Sys.println(data.name);
-Sys.println(data.langs.length);`,
+      'JSON with no type to read it into is a <code>JsonValue</code>: look a field up when the code runs, and get <code>null</code> where it is missing or of another kind. Nothing is unchecked.',
+    code: `import std.json.Json;
+
+final data = Json.parse('{"name": "Ada", "langs": ["Haxeon", "C"]}').unwrap();
+Sys.println(data.field("name")?.asText());
+Sys.println(data.field("langs")?.asList()?.length);`,
     output: `Ada
 2`,
   },
