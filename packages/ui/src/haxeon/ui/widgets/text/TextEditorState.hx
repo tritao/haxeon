@@ -15,7 +15,7 @@ import haxeon.ui.editing.EditHistory;
 import haxeon.ui.semantics.Semantics;
 import nativekit.ffi.NativeKitTypes.TextEditAction;
 import haxeon.editor.CodepointOffset;
-import haxeon.platform.PlatformClock;
+import haxeon.platform.app.PlatformClock;
 import haxeon.ui.core.TextInputBridge;
 
 /** Persistent editable text, selection and IME composition state for one widget ID. */

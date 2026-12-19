@@ -1,6 +1,6 @@
 package haxeon.ui.core;
 
-import haxeon.platform.PlatformClock;
+import haxeon.platform.app.PlatformClock;
 import haxeon.ui.Canvas;
 import haxeon.ui.DisplayList;
 import haxeon.ui.IntNodeMap;

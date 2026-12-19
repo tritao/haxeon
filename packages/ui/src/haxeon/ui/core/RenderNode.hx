@@ -23,7 +23,7 @@ import haxeon.ui.style.ComputedStyle;
 import haxeon.ui.style.Decoration;
 import haxeon.ui.style.StyleProperty;
 import haxeon.ui.semantics.Semantics;
-import haxeon.platform.PlatformClock;
+import haxeon.platform.app.PlatformClock;
 import haxeon.ui.core.Key;
 import haxeon.ui.core.TreeDiff;
 import haxeon.ui.core.UiEvent;

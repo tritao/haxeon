@@ -1011,49 +1011,8 @@ class WasmLinearRepresentation implements WasmValueRepresentation implements Was
 				throw new InternalError("Invalid Wasm runtime memory.load i32 signature");
 			return [LocalGet(argumentLocals[0]), I32Load(0), LocalSet(outputLocal)];
 		}
-		// A Float32 is an f32 already; a Float (FloatBits.toInt32) is rounded to 32 bits first.
-		if (name == "__f32_to_i32_bits" || name == "__float_to_f32_bits") {
-			if (!compiler.ir.IrVerifier.sameType(output.type, I32)
-				|| arguments.length != 1
-				|| !compiler.ir.IrVerifier.sameType(arguments[0].type, name == "__f32_to_i32_bits" ? F32 : F64)
-				|| argumentLocals.length != 1)
-				throw new InternalError("Invalid Wasm Float32 bit conversion signature");
-			return [LocalGet(argumentLocals[0])].concat(name == "__float_to_f32_bits" ? [F32DemoteF64] : [])
-				.concat([I32ReinterpretF32, LocalSet(outputLocal)]);
-		}
-		if (name == "__i32_to_f32_bits" || name == "__f32_bits_to_float") {
-			if (!compiler.ir.IrVerifier.sameType(output.type, name == "__i32_to_f32_bits" ? F32 : F64)
-				|| arguments.length != 1
-				|| !compiler.ir.IrVerifier.sameType(arguments[0].type, I32)
-				|| argumentLocals.length != 1)
-				throw new InternalError("Invalid Wasm Float32 bit conversion signature");
-			return [LocalGet(argumentLocals[0]),
-				F32ReinterpretI32].concat(name == "__f32_bits_to_float" ? [F64PromoteF32] : [])
-				.concat([LocalSet(outputLocal)]);
-		}
-		if (name == "__f64_to_i64_bits") {
-			if ((switch (output.type) {
-				case I64: false;
-				default: true;
-			}) || arguments.length != 1 || (switch (arguments[0].type) {
-				case F64: false;
-				default: true;
-			}) || argumentLocals.length != 1)
-				throw new InternalError("Invalid Wasm FloatBits.toInt64 signature");
-			return [LocalGet(argumentLocals[0]), I64ReinterpretF64, LocalSet(outputLocal)];
-		}
-		if (name == "__i64_to_f64_bits") {
-			if ((switch (output.type) {
-				case F64: false;
-				default: true;
-			}) || arguments.length != 1 || (switch (arguments[0].type) {
-				case I64: false;
-				default: true;
-			}) || argumentLocals.length != 1)
-				throw new InternalError("Invalid Wasm FloatBits.fromInt64 signature");
-			return [LocalGet(argumentLocals[0]), F64ReinterpretI64, LocalSet(outputLocal)];
-		}
-		return UseDefault;
+		return compiler.backend.wasm.WasmRuntimeSupport.lowerFloatBitCall(name, output, arguments, outputLocal,
+			argumentLocals);
 	}
 
 	public function lowerCNativeCall(native:IrCNative, arguments:Array<IrValue>, outputLocal:Int,

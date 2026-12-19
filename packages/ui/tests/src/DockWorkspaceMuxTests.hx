@@ -1,4 +1,4 @@
-import haxeon.platform.Runtime;
+import haxeon.platform.app.Runtime;
 import haxeon.ui.FontCollection;
 import haxeon.ui.LayoutFrame;
 import haxeon.ui.core.UiContext;

@@ -64,27 +64,27 @@ class StdlibNames {
 
 	public static inline final STRING_TOOLS = "StringTools";
 
-	// haxe
+	// std.Int64
 
-	public static inline final INT64 = "haxe.Int64";
-	public static inline final INT64_MAKE = "haxe.Int64.make";
-	public static inline final INT64_OF_INT = "haxe.Int64.ofInt";
-	public static inline final INT64_FROM_FLOAT = "haxe.Int64.fromFloat";
-	public static inline final INT64_HIGH = "haxe.Int64.int64High";
-	public static inline final INT64_LOW = "haxe.Int64.int64Low";
-	public static inline final INT64_ADD = "haxe.Int64.add";
-	public static inline final INT64_SUB = "haxe.Int64.sub";
-	public static inline final INT64_MUL = "haxe.Int64.mul";
-	public static inline final INT64_DIV = "haxe.Int64.div";
-	public static inline final INT64_MOD = "haxe.Int64.mod";
-	public static inline final INT64_NEG = "haxe.Int64.neg";
-	public static inline final INT64_AND = "haxe.Int64.and";
-	public static inline final INT64_OR = "haxe.Int64.or";
-	public static inline final INT64_XOR = "haxe.Int64.xor";
-	public static inline final INT64_SHL = "haxe.Int64.shl";
-	public static inline final INT64_SHR = "haxe.Int64.shr";
-	public static inline final INT64_USHR = "haxe.Int64.ushr";
-	public static inline final INT64_COMPARE = "haxe.Int64.compare";
+	public static inline final INT64 = "std.Int64";
+	public static inline final INT64_MAKE = "std.Int64.make";
+	public static inline final INT64_OF_INT = "std.Int64.ofInt";
+	public static inline final INT64_FROM_FLOAT = "std.Int64.fromFloat";
+	public static inline final INT64_HIGH = "std.Int64.int64High";
+	public static inline final INT64_LOW = "std.Int64.int64Low";
+	public static inline final INT64_ADD = "std.Int64.add";
+	public static inline final INT64_SUB = "std.Int64.sub";
+	public static inline final INT64_MUL = "std.Int64.mul";
+	public static inline final INT64_DIV = "std.Int64.div";
+	public static inline final INT64_MOD = "std.Int64.mod";
+	public static inline final INT64_NEG = "std.Int64.neg";
+	public static inline final INT64_AND = "std.Int64.and";
+	public static inline final INT64_OR = "std.Int64.or";
+	public static inline final INT64_XOR = "std.Int64.xor";
+	public static inline final INT64_SHL = "std.Int64.shl";
+	public static inline final INT64_SHR = "std.Int64.shr";
+	public static inline final INT64_USHR = "std.Int64.ushr";
+	public static inline final INT64_COMPARE = "std.Int64.compare";
 
 	/** The module declaring `std.bytes.Bytes`, whose methods the platform implements (`haxe.io.Bytes` names it too). */
 	public static inline final BYTES = "std.bytes.Bytes";
@@ -113,7 +113,7 @@ class StdlibNames {
 	public static inline final ENCODING = "std.bytes.Encoding";
 	public static inline final JSON = "haxe.Json";
 	public static inline final FILE = "sys.io.File";
-	public static inline final REST = "haxe.Rest";
+	public static inline final REST = "std.Rest";
 
 	/** The class whose statics turn a thrown value into what a catch clause tests (`TypedCatchSubject`). */
 	public static inline final EXCEPTION = "std.Exception";

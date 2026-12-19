@@ -1,0 +1,16 @@
+version = 1
+sourceRoots = ["src"]
+scopeSourceRoots = false
+target = "host"
+closureParameters = "borrowed"
+
+[package]
+name = "haxeon-http"
+documentation = "required"
+friends = ["http-tests"]
+
+[dependencies]
+haxeon-platform = { path = "../platform" }
+
+[publish]
+exclude = ["tests"]

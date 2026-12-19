@@ -1,10 +1,13 @@
 package compiler.backend.wasm;
 
 import compiler.backend.wasm.WasmTypes.WasmInstruction;
+import compiler.backend.wasm.WasmTypes.WasmValueType;
+import compiler.backend.wasm.runtime.WasmRuntimeFailure;
 import compiler.core.InternalError;
 import compiler.ir.Ir.IrNative;
 import compiler.ir.Ir.IrProgram;
 import compiler.ir.Ir.IrType;
+import compiler.ir.IrFunction.IrValueLaneRole;
 import compiler.ir.IrTypeTools;
 
 /** Parsed metadata for a `__value_array_{read,write,clear}_*` runtime native. */
@@ -93,6 +96,16 @@ class WasmArraySemantics {
 	public static final VALUE_ARRAY_SCALAR_WIDTHS:Array<Int> = [8, 16, 32, 64];
 	public static final VALUE_ARRAY_WORD_BITS:Array<Int> = [32, 64];
 
+	/** Core runtime types whose Haxe names are always present in dynamic-array type-name lookup tables. */
+	public static final CORE_NAMED_TYPES:Array<IrType> = [I32, I64, F64, Bool, Bytes, Dyn];
+
+	/** Canonical boxed primitive families checked by dynamic-array encode/diagnostic paths. */
+	public static final PRIMITIVE_BOX_TYPES:Array<IrType> = [I32, Bool, I64, F64];
+
+	public static inline var TYPE_NAME_HELPER = "__haxeon_array_type_name";
+	public static inline var CAST_MESSAGE_HELPER = "__haxeon_array_cast_message";
+	public static inline var VALUE_TYPE_NAME_HELPER = "__haxeon_value_type_name";
+
 	public static function isDynamicOperation(name:String):Bool
 		return DYNAMIC_OPERATIONS.indexOf(name) >= 0;
 
@@ -102,6 +115,153 @@ class WasmArraySemantics {
 				return true;
 		return false;
 	}
+
+	/** Whether a dynamic-array operation needs forwarding resolution on its receiver before dispatching. */
+	public static function needsDynamicArrayForwardResolution(name:String):Bool
+		return name != "__array_alloc_typed_ref" && name != "__array_check_cast";
+
+	/** Whether a dynamic-array operation reads elements through the value-array read bridge. */
+	public static function isDynamicValueReadOperation(name:String):Bool
+		return name == "__array_pop_any" || name == "__array_shift_any" || name == "__array_concat_any";
+
+	/** Metadata for `__array_{push,unshift,insert}_any`, or null for other operations. */
+	public static function valueOperationSpec(name:String):Null<{operation:String, positioned:Bool}>
+		return switch name {
+			case "__array_push_any": {operation: "push", positioned: false};
+			case "__array_unshift_any": {operation: "unshift", positioned: false};
+			case "__array_insert_any": {operation: "insert", positioned: true};
+			default: null;
+		};
+
+	/** Metadata for `__array_{pop,shift}_any`, or null for other operations. */
+	public static function takeOperationSpec(name:String):Null<{
+		operation:String,
+		first:Bool,
+		emptyMessage:String,
+		emptyFailure:WasmRuntimeFailure
+	}>
+		return switch name {
+			case "__array_pop_any": {
+				operation: "pop",
+				first: false,
+				emptyMessage: MSG_EMPTY_POP,
+				emptyFailure: EmptyPop
+			};
+			case "__array_shift_any": {
+				operation: "shift",
+				first: true,
+				emptyMessage: MSG_EMPTY_SHIFT,
+				emptyFailure: EmptyShift
+			};
+			default: null;
+		};
+
+	/** Metadata for storage-preserving `__array_{copy,slice,splice}_any`, or null for other operations. */
+	public static function storageOperationSpec(name:String):Null<{
+		operation:String,
+		lane:IrValueLaneRole,
+		extraArgCount:Int
+	}>
+		return switch name {
+			case "__array_copy_any": {operation: "copy", lane: IrValueLaneRole.Copy, extraArgCount: 0};
+			case "__array_slice_any": {operation: "slice", lane: IrValueLaneRole.Slice, extraArgCount: 2};
+			case "__array_splice_any": {operation: "splice", lane: IrValueLaneRole.Splice, extraArgCount: 2};
+			default: null;
+		};
+
+	public static function encodeHelperName(kind:WasmValueType, reference:Bool = false):String
+		return "__haxeon_array_encode_" + (reference ? "ref" : switch kind {
+			case F64: "f64";
+			case F32: "f32";
+			case I64: "i64";
+			default: "i32";
+		});
+
+	public static function arrayNestingDepth(type:IrType):Int
+		return switch type {
+			case Array(element): 1 + arrayNestingDepth(element);
+			default: 0;
+		};
+
+	/** Extract `(arrayType, nestedElement)` pairs for every nested array type in `types`. */
+	public static function nestedArrayTypes(types:Array<IrType>,
+			resolveRuntimeType:Bool = false):Array<{
+				array:IrType,
+				element:IrType
+			}> {
+		var result:Array<{array:IrType, element:IrType}> = [];
+		for (type in types) {
+			var element = nestedElement(type, resolveRuntimeType);
+			if (element != null)
+				result.push({array: type, element: element});
+		}
+		return result;
+	}
+
+	/**
+	 * Push `index < 0 || !(index < length)` onto the stack, using `loadLength` to read the array length.
+	 */
+	public static function indexOutOfBoundsCondition(indexLocal:Int,
+			loadLength:Array<WasmInstruction>):Array<WasmInstruction>
+		return [LocalGet(indexLocal), I32Const(0), I32LtS, LocalGet(indexLocal)].concat(loadLength)
+			.concat([I32LtS, I32Eqz, I32Or]);
+
+	/**
+	 * Clamp a Haxe `Array.insert(pos, x)` index into `[0, length]`, storing the clamped position in `targetLocal`.
+	 * Negative positions count from `length` (`pos += length`), then clamp below 0 to 0 and above `length` to `length`.
+	 */
+	public static function clampInsertIndex(positionLocal:Int, lengthLocal:Int,
+			targetLocal:Int):Array<WasmInstruction>
+		return [
+			LocalGet(positionLocal),
+			LocalSet(targetLocal),
+			LocalGet(targetLocal),
+			I32Const(0),
+			I32LtS,
+			If(null),
+			LocalGet(targetLocal),
+			LocalGet(lengthLocal),
+			I32Add,
+			LocalSet(targetLocal),
+			End,
+			LocalGet(targetLocal),
+			I32Const(0),
+			I32LtS,
+			If(null),
+			I32Const(0),
+			LocalSet(targetLocal),
+			End,
+			LocalGet(lengthLocal),
+			LocalGet(targetLocal),
+			I32LtS,
+			If(null),
+			LocalGet(lengthLocal),
+			LocalSet(targetLocal),
+			End
+		];
+
+	/** Counted loop `for (indexLocal = 0; indexLocal < length; indexLocal++)` around `body`. */
+	public static function countedLoop(indexLocal:Int, loadLength:Array<WasmInstruction>,
+			body:Array<WasmInstruction>):Array<WasmInstruction>
+		return [
+			I32Const(0),
+			LocalSet(indexLocal),
+			Block(null),
+			Loop(null),
+			LocalGet(indexLocal)
+		].concat(loadLength).concat([
+			I32LtS,
+			I32Eqz,
+			BrIf(1)
+		]).concat(body).concat([
+			LocalGet(indexLocal),
+			I32Const(1),
+			I32Add,
+			LocalSet(indexLocal),
+			Br(0),
+			End,
+			End
+		]);
 
 	/** Haxe spelling for array diagnostics, as `hx_array_type_name` prints it. */
 	public static function staticTypeName(type:IrType):String

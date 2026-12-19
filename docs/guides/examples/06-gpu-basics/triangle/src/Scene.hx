@@ -3,9 +3,9 @@ import haxeon.gpu.CommandBuffer;
 import haxeon.gpu.GpuError;
 import haxeon.gpu.Pipeline;
 import haxeon.gpu.Renderer;
-import haxeon.platform.FrameTick;
-import haxeon.platform.Surface;
-import haxeon.platform.SurfaceFrame;
+import haxeon.platform.window.FrameTick;
+import haxeon.platform.window.Surface;
+import haxeon.platform.window.SurfaceFrame;
 
 import shaders.Triangle;
 

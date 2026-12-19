@@ -16,7 +16,7 @@ import haxeon.gpu.Sampler;
 import haxeon.gpu.Shader;
 import haxeon.gpu.Timestamp;
 import haxeon.gpu.Uniforms;
-import haxeon.platform.Surface;
+import haxeon.platform.window.Surface;
 
 import haxeon.gpu.GpuResult;
 import nativekit.ffi.NativeKitGpu;
@@ -328,7 +328,7 @@ class Renderer implements Disposable {
 		return Batch.begin(this);
 
 	@:allow(haxeon.gpu.Batch)
-	function ownsFrame(frame:haxeon.platform.SurfaceFrame):Bool
+	function ownsFrame(frame:haxeon.platform.window.SurfaceFrame):Bool
 		return frame.belongsTo(surface);
 
 	/** Starts a uniform block of `size` bytes for the next draws. */

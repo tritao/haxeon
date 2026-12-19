@@ -5,8 +5,8 @@ import haxeon.platform.BindingError;
 import haxeon.gpu.CommandBuffer;
 import haxeon.gpu.Enums;
 import haxeon.gpu.RenderPassDesc;
-import haxeon.platform.SurfaceFrame;
-import haxeon.platform.SurfaceFrameStep;
+import haxeon.platform.window.SurfaceFrame;
+import haxeon.platform.window.SurfaceFrameStep;
 
 import haxeon.gpu.Renderer;
 

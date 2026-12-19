@@ -651,7 +651,7 @@ class Showcase implements Disposable {
 	}
 
 	@:allow(ShowcaseApp)
-	function submitFrame(frame:haxeon.platform.SurfaceFrame, info:FrameInfo):Void {
+	function submitFrame(frame:haxeon.platform.window.SurfaceFrame, info:FrameInfo):Void {
 		var canvasStep = renderer.frameStep(list, frame, info, false);
 		defer canvasStep.dispose();
 		var layoutStep = layoutSession.frameStep(renderer, frame, info);

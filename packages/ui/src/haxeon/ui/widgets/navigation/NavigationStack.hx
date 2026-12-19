@@ -5,7 +5,7 @@ import haxeon.ui.core.View;
 import haxeon.ui.core.ViewRoot;
 import haxeon.ui.style.StyleType;
 
-import haxeon.platform.PlatformClock;
+import haxeon.platform.app.PlatformClock;
 import haxeon.ui.LayoutAxis;
 import haxeon.ui.LayoutStyle;
 import haxeon.ui.ResolvedLayoutItem;

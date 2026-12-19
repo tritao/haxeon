@@ -15,10 +15,6 @@ internal class NativeEvent {
 	/** The payload of every event without one: it is never written. */
 	static final EMPTY = std.bytes.Bytes.alloc(0);
 
-	/** Lazy HTTP event decoder installed when `HttpClient` is created, so offline apps prune the HTTP stack. */
-	@:allow(haxeon.platform.http.HttpClient)
-	static var httpDecoder:Null<NativeEvent->Delivery> = null;
-
 	final event:Event;
 	public var kind(default, null):EventKind = EventKind.None;
 	public var source(default, null):Handle;
@@ -77,26 +73,22 @@ internal class NativeEvent {
 	}
 
 	/** Decodes the held event, without releasing it. */
-	public function decode():Delivery {
+	public function decode(?httpHandler:Event->Null<Void->Void>):Delivery {
 		if (kind == EventKind.HttpHeaders || kind == EventKind.HttpComplete || kind == EventKind.HttpDataAvailable
 			|| kind == EventKind.HttpProgress) {
-			var decoder = httpDecoder;
-			if (decoder != null)
-				return decoder(this);
+			if (httpHandler != null) {
+				ensureOpen();
+				var deliver = httpHandler(event);
+				return deliver == null ? Nothing : Handled(deliver);
+			}
 		}
 		return decodeSnapshot(snapshot());
 	}
 
 	/** Decodes and releases the held event, including when decoding throws. */
-	public function take():Delivery {
+	public function take(?httpHandler:Event->Null<Void->Void>):Delivery {
 		defer release();
-		return decode();
-	}
-
-	@:allow(haxeon.platform.event.HttpEventDecoder)
-	private function nativeEvent():Event {
-		ensureOpen();
-		return event;
+		return decode(httpHandler);
 	}
 
 	/** Releases the native payload. Returns false when nothing is held. */

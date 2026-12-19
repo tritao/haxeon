@@ -7,7 +7,7 @@ closureParameters = "borrowed"
 [package]
 name = "haxeon-platform"
 documentation = "required"
-friends = ["platform-tests"]
+friends = ["platform-tests", "haxeon-http"]
 
 [dependencies]
 haxeon-nativekit = { path = "../nativekit" }

@@ -99,11 +99,19 @@ class CompilerMain {
 			return 2;
 		} catch (error:haxe.Exception) {
 			// The stack is the one the error was thrown with: stages that catch to restore state throw it on, from elsewhere.
+			#if haxeon
+			var report = "haxeon compiler: internal error: " + error.message + std.StackTrace.format(error.stackTrace);
+			#else
 			var report = "haxeon compiler: internal error: " + error.message + haxe.CallStack.toString(error.stack);
+			#end
 			// A wrapping error keeps the one it wraps, whose stack is where the failure is.
 			var cause = error.previous;
 			while (cause != null) {
+				#if haxeon
+				report += "\nCaused by: " + cause.message + std.StackTrace.format(cause.stackTrace);
+				#else
 				report += "\nCaused by: " + cause.message + haxe.CallStack.toString(cause.stack);
+				#end
 				cause = cause.previous;
 			}
 			printError(report + "\n");

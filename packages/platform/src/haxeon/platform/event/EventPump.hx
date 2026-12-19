@@ -1,10 +1,11 @@
 package haxeon.platform.event;
 
 import haxeon.platform.BindingError;
-import haxeon.platform.Notification;
-import haxeon.platform.Runtime;
+import haxeon.platform.DisposalRegistration;
+import haxeon.platform.DisposalRegistry;
+import haxeon.platform.app.Runtime;
 import haxeon.platform.async.Requests;
-import haxeon.platform.http.HttpExchange;
+import haxeon.platform.system.Notification;
 import nativekit.ffi.NativeKit;
 import nativekit.ffi.NativeKitTypes.Event;
 import nativekit.ffi.NativeKitTypes.EventKind;
@@ -40,15 +41,17 @@ class EventPump {
 	var deferred:Delivery = Nothing;
 	var deferredFlags:Int = 0;
 
-	/** The HTTP requests in flight, by request id. */
-	final exchanges:Map<String, HttpExchange> = [];
+	/** Optional native HTTP event decoder installed by `haxeon-http`. */
+	var httpHandler:Null<Event->Null<Void->Void>> = null;
+	/** Cleanups registered by extensions (such as `HttpClient`) that abandon in-flight work on runtime shutdown. */
+	final shutdowns = new DisposalRegistry();
 	/** The notifications showing, by request id. */
 	final notifications:Map<String, Notification> = [];
 	final sourceListeners:Map<Int, Array<SourceRoute>> = [];
 	final externalOwned:Bool;
 	var disposed:Bool = false;
 
-	@:allow(haxeon.platform.Runtime)
+	@:allow(haxeon.platform.app.Runtime)
 	private function new(externalOwned:Bool = false) {
 		this.externalOwned = externalOwned;
 		requests = new Requests();
@@ -93,7 +96,7 @@ class EventPump {
 		activeEvent.hold();
 		if (isCoalescablePointerMove(activeEvent))
 			return deliver(coalesceActivePointerMove());
-		return deliver(activeEvent.take());
+		return deliver(activeEvent.take(httpHandler));
 	}
 
 	static function isCoalescablePointerMove(native:NativeEvent):Bool
@@ -111,7 +114,7 @@ class EventPump {
 		if (isMatchingPointerMove(activeEvent, source, flags))
 			return coalesceActivePointerMove();
 		deferredFlags = activeEvent.flags;
-		deferred = activeEvent.take();
+		deferred = activeEvent.take(httpHandler);
 		return pending;
 	}
 
@@ -136,16 +139,16 @@ class EventPump {
 			}
 			var latest:Delivery;
 			try {
-				latest = activeEvent.take();
+				latest = activeEvent.take(httpHandler);
 			} catch (error:Exception) {
 				lookaheadEvent.release();
 				throw error;
 			}
 			deferredFlags = lookaheadEvent.flags;
-			deferred = lookaheadEvent.take();
+			deferred = lookaheadEvent.take(httpHandler);
 			return latest;
 		}
-		return activeEvent.take();
+		return activeEvent.take(httpHandler);
 	}
 
 	function swapBuffers():Void {
@@ -166,13 +169,6 @@ class EventPump {
 			case Answered(completion):
 				requests.complete(completion);
 				true;
-			case Exchanged(signal):
-				var exchange = exchanges.get(switch signal {
-					case Headers(id, _) | DataAvailable(id) | Progress(id, _) | Complete(id, _): '$id';
-				});
-				if (exchange != null)
-					exchange.receive(signal);
-				true;
 			case Notified(signal):
 				var notification = notifications.get(switch signal {
 					case Delivered(id) | Activated(id, _) | Dismissed(id) | Failed(id, _): '$id';
@@ -180,14 +176,17 @@ class EventPump {
 				if (notification != null)
 					notification.receive(signal);
 				true;
+			case Handled(action):
+				action();
+				true;
 		};
 	}
 
-	@:allow(haxeon.platform.Notification)
+	@:allow(haxeon.platform.system.Notification)
 	internal function trackNotification(notification:Notification):Void
 		notifications.set(notification.key(), notification);
 
-	@:allow(haxeon.platform.Notification)
+	@:allow(haxeon.platform.system.Notification)
 	internal function forgetNotification(notification:Notification):Void
 		if (notifications.get(notification.key()) == notification)
 			notifications.remove(notification.key());
@@ -217,14 +216,17 @@ class EventPump {
 		return actions.length > 0;
 	}
 
-	@:allow(haxeon.platform.http.HttpClient)
-	internal function trackExchange(exchange:HttpExchange):Void
-		exchanges.set(exchange.key(), exchange);
+	/** Installs the decoder for native HTTP events before release (used by `haxeon-http`). */
+	internal function setHttpHandler(@:escaping handler:Null<Event->Null<Void->Void>>):Void {
+		ensureLive();
+		httpHandler = handler;
+	}
 
-	@:allow(haxeon.platform.http.HttpClient)
-	internal function forgetExchange(exchange:HttpExchange):Void
-		if (exchanges.get(exchange.key()) == exchange)
-			exchanges.remove(exchange.key());
+	/** Registers `release` to run when this pump shuts down with its runtime. */
+	internal function registerShutdown(@:escaping release:Void->Void):DisposalRegistration {
+		ensureLive();
+		return shutdowns.register(release);
+	}
 
 	/** Pumps native events and waits until input or the timeout expires; `Math.POSITIVE_INFINITY` waits without a timeout. */
 	public function wait(timeoutSeconds:Float):Void {
@@ -291,16 +293,15 @@ class EventPump {
 	}
 
 	/** Stops the pump after its owning runtime shuts down. */
-	@:allow(haxeon.platform.Runtime)
+	@:allow(haxeon.platform.app.Runtime)
 	private function runtimeShutdown():Void {
 		disposed = true;
 		deferred = Nothing;
 		deferredFlags = 0;
+		httpHandler = null;
 		listeners = [];
 		sourceListeners.clear();
-		for (exchange in [for (exchange in exchanges) exchange])
-			exchange.abandon();
-		exchanges.clear();
+		shutdowns.releaseAll();
 		for (notification in [for (notification in notifications) notification])
 			notification.abandon();
 		notifications.clear();

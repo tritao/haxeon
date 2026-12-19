@@ -10,6 +10,7 @@ documentation = "required"
 
 [dependencies]
 haxeon-agentkit = { path = "../agentkit" }
+haxeon-http = { path = "../http" }
 haxeon-platform = { path = "../platform" }
 
 [publish]

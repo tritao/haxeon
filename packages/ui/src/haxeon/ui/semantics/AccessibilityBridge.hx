@@ -1,6 +1,6 @@
 package haxeon.ui.semantics;
 
-import haxeon.platform.Surface;
+import haxeon.platform.window.Surface;
 import haxeon.ui.IntNodeMap;
 import haxeon.ui.Rect;
 import haxeon.ui.core.NodeId;

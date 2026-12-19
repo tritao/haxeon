@@ -1,7 +1,7 @@
-import haxeon.platform.Surface;
-import haxeon.platform.WebView;
-import haxeon.platform.Window;
 import haxeon.platform.event.EventPump;
+import haxeon.platform.window.Surface;
+import haxeon.platform.window.WebView;
+import haxeon.platform.window.Window;
 import haxeon.ui.Renderer.RendererStats;
 
 import haxeon.ui.TextStyle;

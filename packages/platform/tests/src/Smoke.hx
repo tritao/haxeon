@@ -1,12 +1,12 @@
-import haxeon.platform.App;
-import haxeon.platform.FrameLimit;
-import haxeon.platform.FrameTick;
-import haxeon.platform.Runtime;
-import haxeon.platform.SurfaceFrame;
-import haxeon.platform.SurfaceOptions;
-import haxeon.platform.WindowOptions;
+import haxeon.platform.app.App;
+import haxeon.platform.app.Runtime;
 import haxeon.platform.event.EventBytes;
 import haxeon.platform.event.PlatformEvent;
+import haxeon.platform.window.FrameLimit;
+import haxeon.platform.window.FrameTick;
+import haxeon.platform.window.SurfaceFrame;
+import haxeon.platform.window.SurfaceOptions;
+import haxeon.platform.window.WindowOptions;
 import nativekit.ffi.NativeKitTypes.FileDialogOptions as NativeFileDialogOptions;
 import nativekit.ffi.NativeKitTypes.TextInputState as NativeTextInputState;
 import nativekit.ffi.NativeKitTypes.WindowOptions as NativeWindowOptions;
@@ -17,7 +17,6 @@ import haxeon.platform.BindingError;
 import haxeon.platform.BindingErrorKind;
 
 import NativeKitFileWatchTests;
-import NativeKitHttpEventTests;
 import nativekit.ffi.NativeKit;
 import nativekit.ffi.NativeKitConstants;
 import nativekit.ffi.NativeKitTypes;
@@ -160,7 +159,7 @@ class Smoke {
 		share.set_resources([resource("file:///tmp/nativekit.txt", "text/plain", "nativekit.txt")]);
 		if (share.get_resource_count() != 1 || share.get_flags() != 0)
 			return 13;
-		var notification = new haxeon.platform.NotificationOptions("NativeKit smoke") {
+		var notification = new haxeon.platform.system.NotificationOptions("NativeKit smoke") {
 			silent = true,
 			timeoutSeconds = 1.5
 		};
@@ -202,7 +201,7 @@ class Smoke {
 		var windowCreated = false;
 		var dialogCancellationOk = true;
 		try {
-			var configuredWindow = new haxeon.platform.WindowOptions(320, 200);
+			var configuredWindow = new haxeon.platform.window.WindowOptions(320, 200);
 			configuredWindow.flags = WindowFlags.Hidden;
 			var window = runtime.createWindow(configuredWindow);
 			windowCreated = true;
@@ -280,7 +279,6 @@ class Smoke {
 
 		var diagnosticOk = NativeKit.nk_window_destroy(WindowHandle.invalid()) == Result.ErrorInvalidHandle
 			&& NativeKit.nk_last_error() != null;
-		var httpEventOk = NativeKitHttpEventTests.run(events);
 		var fileWatchOk = NativeKitFileWatchTests.run(events);
 		var lifetimeOk = NativeKitLifetimeTests.run(events);
 		var shutdownObserverError = false;
@@ -305,8 +303,6 @@ class Smoke {
 			return 22;
 		if (!payloadOk)
 			return 7;
-		if (!httpEventOk)
-			return 26;
 		if (!fileWatchOk)
 			return 27;
 		return 42;

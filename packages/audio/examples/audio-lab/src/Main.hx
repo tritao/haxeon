@@ -1,11 +1,11 @@
 import audiolab.AudioLabEngine;
 import audiolab.AudioLabView;
 import haxeon.gpu.SurfaceOptions;
-import haxeon.platform.App;
-import haxeon.platform.FrameTick;
-import haxeon.platform.Runtime;
-import haxeon.platform.SurfaceFrame;
-import haxeon.platform.WindowOptions;
+import haxeon.platform.app.App;
+import haxeon.platform.app.Runtime;
+import haxeon.platform.window.FrameTick;
+import haxeon.platform.window.SurfaceFrame;
+import haxeon.platform.window.WindowOptions;
 import haxeon.ui.host.UiOverlay;
 import haxeon.ui.widgets.FrameworkErrorView;
 import nativekit.ffi.NativeKitTypes.WindowFlags;
@@ -26,16 +26,17 @@ class Main implements App {
 	public static function main():Void
 		Runtime.launch(runtime -> new Main(runtime));
 
-	function new(runtime:Runtime) {view = new AudioLabView(lab);
-	var options = new WindowOptions(width, height) {title = "NativeKit Audio Lab", flags = WindowFlags.Resizable};
-	var window = runtime.createWindow(options);
-	var surface = window.createSurface(SurfaceOptions.forGpu(width, height));
-	overlay = UiOverlay.attach(window, surface, runtime.events);
-	var initialized = false;
-	defer if (!initialized) dispose();
-	window.onClose(() -> running = false);
-	runtime.drive(surface);
-	initialized = true;
+	function new(runtime:Runtime) {
+		view = new AudioLabView(lab);
+		var options = new WindowOptions(width, height) {title = "NativeKit Audio Lab", flags = WindowFlags.Resizable};
+		var window = runtime.createWindow(options);
+		var surface = window.createSurface(SurfaceOptions.forGpu(width, height));
+		overlay = UiOverlay.attach(window, surface, runtime.events);
+		var initialized = false;
+		defer if (!initialized) dispose();
+		window.onClose(() -> running = false);
+		runtime.drive(surface);
+		initialized = true;
 	}
 
 	public function ready():Void {}
@@ -49,7 +50,7 @@ class Main implements App {
 			var step = overlay.frameStep(errorView == null ? view : errorView, acquired, tick);
 			defer step.dispose();
 			acquired.submit([step]);
-		} catch (error:haxe.Exception) {
+		} catch (error:Exception) {
 			if (errorView != null) throw error;
 			println('nativekit-audio-lab: frame ${frames} failed: ' + error.message);
 			errorView = new FrameworkErrorView(error.message, 0);

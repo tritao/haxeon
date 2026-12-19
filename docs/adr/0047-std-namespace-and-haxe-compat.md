@@ -40,19 +40,17 @@ Legacy Haxe 4 compatibility APIs — `haxe.*`, `sys.*`, and legacy top-level Hax
 - **Legacy top-level modules:** Gating covers `haxe.*`, `sys.*`, and the first wave of legacy top-level compatibility modules (`EReg`, `DateTools`, `Xml`, `List`, `StringBuf`). Remaining top-level compatibility modules (`Std`, `Sys`, `Math`, `StringTools`, `Lambda`, `Reflect`, `Date`, `Type`) follow under the same `--compat=haxe` / `compat = ["haxe"]` gate as remaining call sites migrate to `std.*` and built-in methods.
 - **Physical separation (`stdlib/compat/`):** Legacy Haxe 4 compatibility modules (`haxe/`, `sys/`, `EReg.hx`, `DateTools.hx`, `Xml.hx`, `List.hx`, `StringBuf.hx`) live under `stdlib/compat/` rather than at the top level of `stdlib/`. `ModuleSourceLoader.addStandardLibraryRoot` automatically registers `stdlib/compat/` as a standard-library root (while excluding `compat` as a package segment under `stdlib/`), so those modules resolve under their canonical names (`haxe.*`, `sys.*`, `EReg`, etc.) with `isStandardLibrarySource = true` and remain gated by `--compat=haxe` / `compat = ["haxe"]`, while `compat.*` is never exposed as a module namespace. `CompilationUnitBuilder.computeStdlibSourceDigest`, `DiagnosticPrinter`, `InputsReport`, `TypedLint`, and `LspProtocol` mirror this layout, and self-hosted bootstrap/manifest builds pass `--root=stdlib/compat` alongside `--root=stdlib` for stage0 compatibility and explicit manifest resolution.
 
-### 3. Compiler-internal bridge types (transitional exemption)
+### 3. Compiler-internal bridge types (retired: 0 remaining)
 
-A small set of `haxe.*` types are still referenced directly by compiler lowering, runtime support, or transitional `stdlib/` bridges:
+All six former compiler-internal `haxe.*` bridge exemptions have been migrated to `std.*` and `isInternalCompatBridge` has been retired completely (`0` exemptions):
 
-- `haxe.PosInfos` (migrating to `std.SourceLocation`)
-- `haxe.CallStack` (canonical Haxeon stack capture now lives in `std.StackTrace` and `Exception.stackTrace`; `haxe.CallStack` remains temporarily exempt while `Exception.stack` and Wasm uncaught stack reporting finish migrating)
-- `haxe.Int64` (built-in `Int64` is already primitive per ADR 0007 §26; `haxe.Int64` hosts legacy static helpers and internal lowering hooks)
-- `haxe.Exception` and `haxe.ValueException` (compatibility aliases for prelude `std.Exception` and `std.ValueException`)
-- `haxe.Rest` (rest-parameter representation)
+- `haxe.PosInfos` -> `std.SourceLocation`
+- `haxe.CallStack` -> `std.StackTrace` (and `Exception.stackTrace`; legacy `Exception.stack` is gated behind `#if compat_haxe`)
+- `haxe.Int64` -> `std.Int64` (and built-in `Int64`)
+- `haxe.Exception` and `haxe.ValueException` -> prelude `std.Exception` and `std.ValueException`
+- `haxe.Rest` -> `std.Rest`
 
-These six types remain temporarily exempt from the `compatHaxe == false` gate while compiler internals and `stdlib/` complete their migration to `std.*`. Once each internal dependency is moved to `std.*` / `runtime.*`, its exemption is removed.
-
-Similarly, modules loaded from the standard library root (`isStandardLibrarySource`) are exempt so `stdlib/` itself and `haxeon doc --standard-library` continue to work with `compatHaxe == false` while internal stdlib references finish migrating.
+Every `haxe.*` and `sys.*` module is now gated behind `--compat=haxe` / `compat = ["haxe"]` for user code. Modules loaded from the standard library root (`isStandardLibrarySource`) remain exempt so `stdlib/` itself and `haxeon doc --standard-library` continue to work with `compatHaxe == false`.
 
 ### 4. Retirement plan for `stdlib/haxeon/` into `std.*`
 

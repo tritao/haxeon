@@ -3,7 +3,7 @@ package runtime.wasm;
 #if !wasm
 #error "runtime.wasm is the Wasm host's: only a Wasm module has it"
 #end
-import haxe.CallStack;
+import std.text.StringBuilder;
 
 /**
  * The stack lines a host prints under "Uncaught exception: " (runtime.wasm.Uncaught), compiled into a guest with host stacks
@@ -14,16 +14,24 @@ class UncaughtStack {
 	@:expose public static function text(value:Dynamic):String {
 		if (!(value is Exception))
 			return "";
-		var lines = new StringBuf();
-		for (item in (value:Exception).stack) {
-			lines.add("\n  at ");
-			lines.add(switch item {
-				case Method(className, method): className == null ? method : className + "." + method;
-				case Module(symbol): symbol;
-				case FilePos(_, file, line, _): file + ":" + line;
-				case CFunction: "a C function";
-				case LocalFunction(index): "local function #" + index;
-			});
+		var lines = new StringBuilder();
+		for (frame in (value:Exception).stackTrace) {
+			lines.append("\n  at ");
+			if (frame.file != null && frame.line != null) {
+				lines.append(frame.file);
+				lines.append(":");
+				lines.append('${frame.line}');
+			} else if (frame.method != null) {
+				if (frame.className != null) {
+					lines.append(frame.className);
+					lines.append(".");
+				}
+				lines.append(frame.method);
+			} else if (frame.symbol != null) {
+				lines.append(frame.symbol);
+			} else {
+				lines.append("<unknown>");
+			}
 		}
 		return lines.toString();
 	}

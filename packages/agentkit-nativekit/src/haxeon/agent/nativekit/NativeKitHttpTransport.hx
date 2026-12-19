@@ -4,10 +4,10 @@ import haxeon.agent.Cancelable;
 import haxeon.agent.HttpStreamRequest;
 import haxeon.agent.HttpStreamSink;
 import haxeon.agent.HttpTransport;
+import haxeon.http.HttpClient;
+import haxeon.http.HttpRequest;
 import haxeon.platform.NativeKitException;
 import haxeon.platform.event.EventPump;
-import haxeon.platform.http.HttpClient;
-import haxeon.platform.http.HttpRequest;
 import nativekit.ffi.NativeKitNetTypes.HttpMethod;
 import std.bytes.Bytes;
 

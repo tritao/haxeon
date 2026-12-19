@@ -19,6 +19,7 @@ import compiler.ir.IrFunction;
 import compiler.ir.IrIntrinsic;
 import compiler.ir.IrBodyGraph;
 import compiler.backend.wasm.WasmModulePipeline;
+import compiler.backend.wasm.WasmRuntimeSupport;
 import compiler.backend.wasm.WasmModuleSupport.WasmClosureTypes;
 import compiler.backend.wasm.lower.WasmFunctionLower;
 import compiler.backend.wasm.runtime.EnumStringDescriptors;
@@ -28,7 +29,6 @@ import compiler.backend.wasm.gc.WasmGcFunctionContext;
 import compiler.backend.wasm.gc.WasmGcInterop;
 import compiler.backend.wasm.WasmModule.WasmFunction;
 import compiler.backend.wasm.WasmModule.WasmLocal;
-import compiler.backend.wasm.runtime.WasmFmod;
 import compiler.backend.wasm.WasmModule.WasmModule;
 import compiler.backend.wasm.gc.WasmGcRepresentation;
 import compiler.backend.wasm.WasmRepresentation.WasmLoweringKind;
@@ -718,21 +718,8 @@ class WasmGcModuleBuilder {
 	static function addGcRuntimeImports(module:WasmModule, functions:Map<String, Int>, program:IrProgram,
 			used:Map<String, Bool>, hostStacks:Bool):Void {
 		for (native in program.natives)
-			if (used.exists(native.name)
-				&& (isGcRuntimeMathImport(native.symbol) || isGcRuntimeSystemImport(native.symbol)
-				|| (hostStacks && isHostStackNative(native.symbol)))) {
-				var parameters = [for (argument in native.arguments) WasmModuleSupport.requireValueType(argument)],
-					results = switch native.result {
-						case Void: [];
-						case _: [WasmModuleSupport.requireValueType(native.result)];
-					},
-						importModule = native.library == null || native.library == "" ? "env" : native.library,
-						importName = native.symbol;
-				functions.set(native.name, module.addImport(importModule, importName, {
-					parameters: parameters,
-					results: results
-				}));
-			}
+			if (used.exists(native.name) && WasmRuntimeSupport.isHostRuntimeImport(native.symbol, hostStacks))
+				functions.set(native.name, WasmRuntimeSupport.addHostRuntimeImport(module, native));
 	}
 
 	static function addGcRuntimeNativeFunctions(module:WasmModule, functions:Map<String, Int>, plan:WasmGcTypePlan,
@@ -740,26 +727,24 @@ class WasmGcModuleBuilder {
 			program:IrProgram, used:Map<String, Bool>, hostStacks:Bool):Void {
 		// Without CompileOptions.wasmHostStacks a stack has no bytes, and the module imports nothing for it.
 		for (native in program.natives)
-			if (used.exists(native.name) && !hostStacks && isHostStackNative(native.symbol))
+			if (used.exists(native.name) && !hostStacks && WasmRuntimeSupport.isHostStackNative(native.symbol))
 				functions.set(native.name,
-					module.addFunction(new WasmFunction(native.name,
-					plan.wasmFunctionType(native.arguments, native.result),
-					[], [I32Const(0), Return])));
+					WasmRuntimeSupport.defineHostStackStub(module, native.name,
+					plan.wasmFunctionType(native.arguments, native.result)));
 		// Every check calls `std.RuntimeError.raise` itself (ADR 0033): the runtime keeps nothing.
 		for (native in program.natives)
 			if (used.exists(native.name) && native.symbol == "__runtime_error_install")
 				functions.set(native.name,
-					module.addFunction(new WasmFunction(native.name,
-					plan.wasmFunctionType(native.arguments, native.result), [], [Return])));
+					WasmRuntimeSupport.defineRuntimeErrorInstallStub(module, native.name,
+					plan.wasmFunctionType(native.arguments, native.result)));
 		for (native in program.natives)
 			if (used.exists(native.name) && native.symbol == WasmModuleSupport.IDENTITY_HASH)
 				functions.set(native.name, addIdentityHash(module, plan, native));
 		for (native in program.natives)
 			if (used.exists(native.name) && native.symbol == "__math_fmod")
 				functions.set(native.name,
-					module.addFunction(new WasmFunction(native.name,
-					plan.wasmFunctionType(native.arguments, native.result), WasmFmod.locals(),
-					WasmFmod.body())));
+					WasmRuntimeSupport.defineFmodFunction(module, native.name,
+					plan.wasmFunctionType(native.arguments, native.result)));
 		// Inline runtime calls also need real functions when their addresses escape.
 		// Keep aliases under their declared names while lowering their ABI symbols.
 		var addressed = new SymbolMap<Bool>();
@@ -885,27 +870,6 @@ class WasmGcModuleBuilder {
 		])));
 	}
 
-	static function isGcRuntimeMathImport(symbol:Null<String>):Bool {
-		return switch symbol {
-			case "__math_pow", "__math_cos", "__math_sin", "__math_tan", "__math_atan2", "__math_exp",
-				"__math_log": true;
-			default: false;
-		};
-	}
-
-	static function isHostStackNative(symbol:Null<String>):Bool
-		return symbol == WasmModuleSupport.HOST_STACK_CAPTURE || symbol == WasmModuleSupport.HOST_STACK_BYTE;
-
-	static function isGcRuntimeSystemImport(symbol:Null<String>):Bool {
-		return switch symbol {
-			case "sys_time", "__sys_monotonic_time", "sys_cpu_time", "sys_thread_cpu_time", "sys_process_memory",
-				"sys_getpid", "sys_sleep",
-				"sys_get_char", "sys_exit",
-				"native_alloc", "native_free": true;
-			default: false;
-		};
-	}
-
 	/** Whether the Wasm GC runtime implements the native with runtime symbol `name` (checked against std's declarations). */
 	public static function isSupportedGcRuntimeNative(name:String):Bool {
 		// The type tests' class id is lowered at its call (WasmFunctionLower).
@@ -917,17 +881,15 @@ class WasmGcModuleBuilder {
 		if (WasmGcValueArrays.supports(name) || WasmFunctionLower.isInt64Native(name))
 			return true;
 		if (RuntimeType.walkOperation(name) != null || IrArrayNatives.parse(name) != null
-			|| WasmGcDynamicArrays.isOperation(name))
+			|| WasmGcDynamicArrays.isOperation(name)
+			|| WasmRuntimeSupport.isHostRuntimeImport(name, true)
+			|| WasmRuntimeSupport.scalarMathExpression(name, 0, 1) != null)
 			return true;
 		return switch name {
-			case "__math_ceil", "__math_floor",
-				"__math_pow", "__math_cos", "__math_sin", "__math_tan", "__math_sqrt", "__math_abs", "__math_min",
-				"__math_max", "__math_atan2",
-				"__math_fmod", "__math_round", "__math_exp", "__math_log",
-				"__math_is_finite", "__math_is_nan",
+			case "__math_fmod",
 				"__box_sized_i8", "__box_sized_u8", "__box_sized_i16", "__box_sized_u16", "__box_sized_u32",
 				"__box_sized_u64",
-				"__std_int_f64", "__std_int_dynamic", "__std_string", "__std_is_of_type", "__std_is_exact_type",
+				"__std_int_dynamic", "__std_string", "__std_is_of_type", "__std_is_exact_type",
 				"__exception_matches",
 				"__closure_is_of_type", "__reflect_is_object", "__dynamic_equal", "__dynamic_object_type_id",
 				"fun_compare", "__reflect_is_function",
@@ -952,12 +914,7 @@ class WasmGcModuleBuilder {
 				"native_pointer_close", "native_pointer_is_closed", "native_pointer_owned_from_slot", "__string_length",
 				"__string_char_code_at", "__string_concat", "__string_equal", "__string_hash",
 				"__wasm_memory_load_i32", "__runtime_ascii_string", "__runtime_set_ascii",
-				WasmModuleSupport.HOST_STACK_CAPTURE, WasmModuleSupport.HOST_STACK_BYTE,
-				"sys_time",
-				"__sys_monotonic_time",
-				"sys_cpu_time", "sys_thread_cpu_time",
-				"sys_process_memory", "sys_getpid", "sys_sleep", "sys_get_char", "sys_exit", "native_alloc",
-				"native_free", "__runtime_error_install", WasmModuleSupport.IDENTITY_HASH: true;
+				"__runtime_error_install", WasmModuleSupport.IDENTITY_HASH: true;
 			default: false;
 		};
 	}

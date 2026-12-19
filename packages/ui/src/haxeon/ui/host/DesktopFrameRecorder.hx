@@ -1,12 +1,12 @@
 package haxeon.ui.host;
 
-import haxeon.platform.FrameRecorder;
-import haxeon.platform.PlatformClock;
-import haxeon.platform.Surface;
-import haxeon.platform.SurfaceFrameTiming;
+import haxeon.platform.app.PlatformClock;
 import haxeon.platform.event.EventPump;
 import haxeon.platform.event.EventSubscription;
 import haxeon.platform.event.PlatformEvent;
+import haxeon.platform.window.FrameRecorder;
+import haxeon.platform.window.Surface;
+import haxeon.platform.window.SurfaceFrameTiming;
 import haxeon.ui.Rect;
 import haxeon.ui.Renderer;
 import haxeon.ui.core.UiInspector.UiNodeSnapshot;

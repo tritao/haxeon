@@ -1,6 +1,6 @@
-import haxeon.platform.FileWatch;
-import haxeon.platform.FileWatchEvent;
 import haxeon.platform.event.EventPump;
+import haxeon.platform.system.FileWatch;
+import haxeon.platform.system.FileWatchEvent;
 import std.fs.Files;
 import std.process.Environment;
 import std.random.Random;

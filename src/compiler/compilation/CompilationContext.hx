@@ -137,7 +137,11 @@ class CompilationContext {
 		this.buildSemanticModels = buildSemanticModels;
 		this.state = state;
 		session = owner.options.keepSession ? state.sessionScope : null;
-		defines = owner.defines;
+		defines = owner.options.compatHaxe ? {
+			var withCompat = owner.defines.copy();
+			withCompat.set("compat_haxe", "1");
+			withCompat;
+		} : owner.defines;
 		rootModules = owner.rootModules.copy();
 		moduleId = owner.moduleId;
 		natives = owner.natives;

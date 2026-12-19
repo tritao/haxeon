@@ -34,11 +34,24 @@ class CompatHaxeMain {
 		testRejectedWithoutCompat("import haxe.EnumTools;\nfunction main():Void {}\n", "std.*");
 		testRejectedWithoutCompat("using haxe.EnumTools;\nenum Color { Red; }\nfunction main():String return Color.getName();\n",
 			"std.*");
+		testRejectedWithoutCompat("import haxe.PosInfos;\nfunction f(?p:PosInfos):Void {}\nfunction main():Void f();\n",
+			"std.SourceLocation");
+		testRejectedWithoutCompat("import haxe.CallStack;\nfunction main():Int return CallStack.callStack().length;\n",
+			"std.StackTrace");
+		testRejectedWithoutCompat("import haxe.Int64;\nfunction main():Int return Int64.toInt(Int64.ofInt(1));\n",
+			"Int64 or std.Int64");
+		testRejectedWithoutCompat("import haxe.Exception;\nfunction main():Void { throw new Exception(\"x\"); }\n",
+			"Exception (std.Exception)");
+		testRejectedWithoutCompat("import haxe.ValueException;\nfunction main():Void { throw new ValueException(1); }\n",
+			"ValueException (std.ValueException)");
+		testRejectedWithoutCompat("import haxe.Rest;\nfunction main():Int return Rest.of([1, 2]).length;\n",
+			"std.Rest");
 		testAllowedWithCompat();
 		testCompatPrefixNotExposed();
 		testPureStdAllowedByDefault();
 		testRuntimeInternalsAllowedByDefault();
 		testStdStackTraceAllowedByDefault();
+		testStdInt64AndRestAllowedByDefault();
 		testArgumentsAndCacheKeys();
 		testManifestParsing();
 		Sys.println("PASS: --compat=haxe and compat = [\"haxe\"] gate legacy haxe.*/sys.* and top-level compat classes cleanly");
@@ -156,6 +169,26 @@ class CompatHaxeMain {
 			"  var exText = StackTrace.toString(ex.stackTrace);",
 			"  var thrown = StackTrace.exceptionStack();",
 			"  return trace.length >= 0 && text != null && exText != null && thrown.length >= 0 ? 0 : 1;",
+			"}"
+		].join("\n"));
+		compiler.compile("Main");
+	}
+
+	static function testStdInt64AndRestAllowedByDefault():Void {
+		var compiler = new Compiler("stdlib");
+		compiler.update("Main.hx", [
+			"import std.Int64;",
+			"import std.Rest;",
+			"function sum(...values:Int):Int {",
+			"  var total = 0;",
+			"  for (v in values) total += v;",
+			"  return total;",
+			"}",
+			"function main():Int {",
+			"  var wide = std.Int64.make(0, 40);",
+			"  var rest = Rest.of([1, 1]);",
+			"  var dynamicWide:Dynamic = wide;",
+			"  return (dynamicWide is Int64) && (dynamicWide is std.Int64) && sum(...rest) == 2 ? std.Int64.toInt(wide) + 2 : 0;",
 			"}"
 		].join("\n"));
 		compiler.compile("Main");

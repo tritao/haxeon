@@ -6,10 +6,10 @@ import DockVariantRootTests.DockVariantRootMain;
 import haxeon.gpu.SurfaceOptions as GpuSurfaceOptions;
 import haxeon.platform.BindingError;
 import haxeon.platform.BindingErrorKind;
-import haxeon.platform.FrameTick;
-import haxeon.platform.Runtime;
-import haxeon.platform.Surface;
-import haxeon.platform.WindowOptions;
+import haxeon.platform.window.FrameTick;
+import haxeon.platform.app.Runtime;
+import haxeon.platform.window.Surface;
+import haxeon.platform.window.WindowOptions;
 import haxeon.platform.event.EventPump;
 import haxeon.platform.event.PlatformEvent;
 import haxeon.platform.input.TextEdit as PlatformTextEdit;
@@ -185,7 +185,7 @@ import haxeon.ui.host.UiHostOptions.HostDiagnostics;
 import haxeon.ui.host.UiHostRuntime;
 import haxeon.ui.host.UiSurfaceBinding;
 import haxeon.ui.host.UiApplication;
-import haxeon.platform.PlatformClock;
+import haxeon.platform.app.PlatformClock;
 import haxeon.ui.core.UiDiagnostics;
 import std.time.Instant;
 
@@ -243,7 +243,7 @@ class FrameworkSmoke {
 	static function dockInteraction(ui:UiContext, root:Null<RenderNode>):haxeon.ui.docking.DockWorkspaceInteraction {
 		var state = root == null ? null : @:privateAccess ui.buildContext.mountStateOf(root,
 			haxeon.ui.docking.DockWorkspace.DockWorkspaceState);
-		if (state == null) throw new haxe.Exception("No dock workspace is mounted there");
+		if (state == null) throw new Exception("No dock workspace is mounted there");
 		return @:privateAccess state.interaction;
 	}
 

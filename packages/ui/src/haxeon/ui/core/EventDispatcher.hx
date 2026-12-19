@@ -6,7 +6,7 @@ import haxeon.ui.core.RenderNode.CursorShape as UiCursorShape;
 import haxeon.ui.style.StyleState;
 import nativekit.ffi.NativeKit;
 import nativekit.ffi.NativeKitTypes;
-import haxeon.platform.PlatformClock;
+import haxeon.platform.app.PlatformClock;
 import haxeon.ui.core.Command;
 import haxeon.ui.core.UiEvent;
 

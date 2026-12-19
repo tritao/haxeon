@@ -19,7 +19,7 @@ Generator source labels retain their original paths to preserve reviewed HXI con
 Create a platform surface with `window.createSurface(SurfaceOptions.forGpu(width, height))`
 and pass it to `Renderer.create(surface)`.
 
-`haxeon.platform.Surface.onFrameTick` delivers a `FrameTick` with monotonic callback time and
+`haxeon.platform.window.Surface.onFrameTick` delivers a `FrameTick` with monotonic callback time and
 framebuffer dimensions in pixels. Registering a new handler replaces the
 previous one. Dispose the returned subscription to stop delivery early. Surface
 disposal also detaches the handler.

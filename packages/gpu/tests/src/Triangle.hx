@@ -32,16 +32,16 @@ import haxeon.gpu.Shader;
 import haxeon.gpu.SurfaceOptions as GpuSurfaceOptions;
 import haxeon.gpu.Timestamp;
 import haxeon.gpu.VertexLayout;
-import haxeon.platform.App;
-import haxeon.platform.AppLoop;
-import haxeon.platform.FrameRecorder;
-import haxeon.platform.FrameTick;
+import haxeon.platform.app.App;
+import haxeon.platform.app.AppLoop;
+import haxeon.platform.window.FrameRecorder;
+import haxeon.platform.window.FrameTick;
 import haxeon.platform.GraphicsImageRef;
-import haxeon.platform.Runtime;
-import haxeon.platform.RuntimeOptions;
-import haxeon.platform.Surface;
-import haxeon.platform.SurfaceFrame;
-import haxeon.platform.Window;
+import haxeon.platform.app.Runtime;
+import haxeon.platform.app.RuntimeOptions;
+import haxeon.platform.window.Surface;
+import haxeon.platform.window.SurfaceFrame;
+import haxeon.platform.window.Window;
 import haxeon.platform.event.PlatformEvent;
 import nativekit.ffi.NativeKit;
 import nativekit.ffi.NativeKitGpu;
@@ -57,7 +57,7 @@ class Triangle {
 		{slot: 1, bufferIndex: 0, offset: 8, format: VertexFormat.Float3},
 		{slot: 2, bufferIndex: 0, offset: 20, format: VertexFormat.Float2},
 	]);
-	@:access(haxeon.platform.AppLoop)
+	@:access(haxeon.platform.app.AppLoop)
 	static function verifyFrameCompletionRecovery(runtime:Runtime, surface:Surface, app:App):Void {
 		surface.setFrameMode(SurfaceFrameMode.OnDemand);
 		scoped var loop = new AppLoop(runtime.events, surface, app, null);
@@ -328,7 +328,7 @@ class Triangle {
 		var staleCalls = 0;
 		var calls = 0;
 		var lastTime = 0.0;
-		var timing:Null<haxeon.platform.SurfaceFrameTiming> = null;
+		var timing:Null<haxeon.platform.window.SurfaceFrameTiming> = null;
 		var first = surface.onFrameTick(_ -> {
 			staleCalls++;
 		});

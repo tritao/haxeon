@@ -5,21 +5,16 @@ import std.async.Outcome;
 import std.async.Promise;
 import haxeon.platform.BindingError;
 import haxeon.platform.NativeKitError;
-import haxeon.platform.WebView;
-import haxeon.platform.Window;
-import haxeon.platform.async.Task;
+import haxeon.platform.window.WebView;
+import haxeon.platform.window.Window;
 import haxeon.platform.dialog.FileDialogOptions;
 import haxeon.platform.dialog.MessageAnswer;
 import haxeon.platform.dialog.MessageDialogOptions;
-import haxeon.platform.async.Completion;
 import haxeon.platform.event.Delivery;
-import haxeon.platform.event.EventPump;
 import haxeon.platform.event.PlatformEvent;
 import haxeon.platform.resource.Resource;
 import nativekit.ffi.NativeKit;
-import nativekit.ffi.NativeKitTypes.EventKind;
 import nativekit.ffi.NativeKitTypes.Handle;
-import nativekit.ffi.NativeKitTypes.MessageResult;
 import nativekit.ffi.NativeKitTypes.ResourceStreamHandle;
 
 /** One registry owns completion, cancellation, and detachment for every request and task. */
@@ -226,7 +221,8 @@ class Requests {
 	}
 
 	/** Settles the request a native event answers that only `trackNative` follows. */
-	public function handle(value:PlatformEvent):Bool {
+	@:allow(haxeon.platform.event.EventPump)
+	internal function handle(value:PlatformEvent):Bool {
 		ensureLive();
 		if (pendingCount == 0) return false;
 		var key = eventKey(value);

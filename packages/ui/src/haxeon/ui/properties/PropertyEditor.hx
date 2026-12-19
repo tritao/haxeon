@@ -31,7 +31,7 @@ import haxeon.ui.properties.PropertyBinding;
 import haxeon.ui.properties.PropertyDescriptor;
 import haxeon.ui.properties.PropertyEditorRegistry;
 import haxeon.ui.properties.PropertyValue;
-import haxeon.platform.PlatformClock;
+import haxeon.platform.app.PlatformClock;
 import haxeon.ui.theme.ThemeRules;
 import haxeon.ui.style.StyleSheet.StyleRule;
 import haxeon.ui.style.StyleValue;

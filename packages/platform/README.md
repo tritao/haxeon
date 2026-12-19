@@ -37,8 +37,8 @@ methods initialize generated ABI records, sizes, and API versions at the call
 boundary. Native enums and flags remain shared with the generated bindings.
 
 ```haxe
-import haxeon.platform.Runtime;
-import haxeon.platform.WindowOptions;
+import haxeon.platform.app.Runtime;
+import haxeon.platform.window.WindowOptions;
 import haxeon.platform.dialog.MessageDialogOptions;
 import std.async.Outcome;
 
@@ -169,34 +169,25 @@ button (`yesLabel`); `messageDialog` answers a `MessageAnswer` with the button a
 
 ## HTTP
 
-`HttpClient.create(events)` makes a client that answers through the event pump; it is `Err(Unsupported(...))` where
-the platform has none, and `create(events, true)` admits plain HTTP, as for a local server. `client.send(request)`
-returns an `HttpExchange`: `response` settles when the status and headers arrive and `complete` when the request
-ends, each a `Future<Result<HttpResponse, NativeKitError>>` whose failure is usually a `Network(NetworkError)`. A
-request with `streaming = true` gives its body to `onData` in pieces as it arrives instead of whole in `complete`.
-`cancel()` stops the request, which settles its futures `Cancelled`; disposing the client cancels what it has in
-flight.
-
-```haxe
-var request = new HttpRequest(HttpMethod.Get, "https://example.com/status");
-client.send(request).complete.onComplete(function(outcome) switch outcome {
-	case Success(Ok(response)): trace(response.statusCode);
-	case Success(Err(error)): trace(error.describe());
-	case _:
-});
-```
+NativeKit's HTTP client (`HttpClient`, `HttpRequest`, `HttpExchange`, `HttpResponse`, `HttpHeader`, `HttpProgress`)
+lives in the `haxeon-http` package (`packages/http`, `package haxeon.http`), which answers through `EventPump`.
 
 ## Source layout and naming
 
-Managed runtime and window-system types live directly in `haxeon.platform`:
-`Runtime`, `Window`, `Surface`, `WebView`, their `*Options` values, and the shared
-error types. Other public types are grouped by responsibility:
+Shared error, lifecycle, and cross-cutting types live directly in `haxeon.platform`:
+`PlatformError`, `NativeKitError`, `NativeKitException`, `NativeKitStatus`,
+`BindingError`, `BindingErrorKind`, `NetworkError`, `DisposalRegistration`,
+`DisposalRegistry`, `GraphicsImageRef`, and `BrowserHost`. Public APIs are grouped
+by domain:
 
+- `app`: `App`, `AppLaunch`, `AppLoop`, `EventLoop`, `PlatformClock`, `Runtime`, and `RuntimeOptions`.
+- `window`: `Window`, `WindowOptions`, `WindowDecorationRegion`, `Surface`, `SurfaceOptions`,
+  `SurfaceFrame`, `SurfaceFrameStep`, `SurfaceFrameSubscription`, `SurfaceFrameTiming`,
+  `FrameLimit`, `FrameRecorder`, `FrameTick`, `WebView`, and `WebViewOptions`.
+- `system`: `FileWatch`, `FileWatchEvent`, `Notification`, `NotificationOptions`, and `NotificationSignal`.
 - `async`: `Future`, `Promise`, `Outcome`, `Requests`, and `Task`.
 - `event`: `PlatformEvent`, `EventPump`, and `EventSubscription`.
 - `dialog`: dialog options and filters.
-- `http`: `HttpClient`, `HttpRequest`, `HttpExchange`, and the copied `HttpResponse`, `HttpHeader` and
-  `HttpProgress` values.
 - `input`: `TextInput`, `TextInputState`, and `TextEdit`.
 - `resource`: `Resource`, `ResourceAsset`, `ResourceCache`, and `ResourceCacheLoad`.
 - `interop`: `TransportInterop`, `TransportSendQueue`, and `VulkanExtensions`.
@@ -216,7 +207,7 @@ retain their original names and are imported with explicit aliases where they
 would collide, for example:
 
 ```haxe
-import haxeon.platform.WindowOptions;
+import haxeon.platform.window.WindowOptions;
 import nativekit.ffi.NativeKitTypes.WindowOptions as NativeWindowOptions;
 ```
 

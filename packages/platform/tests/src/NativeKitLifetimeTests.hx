@@ -1,8 +1,5 @@
 import haxeon.platform.DisposalRegistry;
-import haxeon.platform.RuntimeOptions;
-import haxeon.platform.SurfaceOptions;
-import haxeon.platform.WebViewOptions;
-import haxeon.platform.WindowOptions;
+import haxeon.platform.app.RuntimeOptions;
 import haxeon.platform.async.Completion;
 import haxeon.platform.async.Requests;
 import haxeon.platform.async.Task;
@@ -11,6 +8,9 @@ import haxeon.platform.dialog.FileDialogOptions;
 import haxeon.platform.dialog.MessageDialogOptions;
 import haxeon.platform.event.EventPump;
 import haxeon.platform.event.PlatformEvent;
+import haxeon.platform.window.SurfaceOptions;
+import haxeon.platform.window.WebViewOptions;
+import haxeon.platform.window.WindowOptions;
 import nativekit.ffi.NativeKitTypes;
 import nativekit.ffi.NativeKitTypes.FileDialogOptions as NativeFileDialogOptions;
 import nativekit.ffi.NativeKitTypes.SurfaceOptions as NativeSurfaceOptions;
@@ -46,13 +46,13 @@ class NativeKitLifetimeTests {
 		// A decoder that throws has a bug: the future stops, and the exception reaches the event pump.
 		var decodingFailed = false, badStopped = false;
 		var bad = requests.trackTask(task, function(bytes):Int {
-			throw new haxe.Exception("bad payload");
+			throw new Exception("bad payload");
 		});
 		bad.onComplete(outcome -> switch outcome {
 			case Stopped: badStopped = true;
 			case _:
 		});
-		try requests.complete(TaskComplete(source, std.bytes.Bytes.alloc(0))) catch (error:haxe.Exception)
+		try requests.complete(TaskComplete(source, std.bytes.Bytes.alloc(0))) catch (error:Exception)
 			decodingFailed = error.message == "bad payload";
 		if (!decodingFailed || !badStopped || requests.pending() != 0) return false;
 

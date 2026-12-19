@@ -1,9 +1,9 @@
 package haxeon.ui.core;
 
 import haxeon.editor.CodepointOffset;
-import haxeon.platform.Surface;
 import haxeon.platform.input.TextInput;
 import haxeon.platform.input.TextInputState;
+import haxeon.platform.window.Surface;
 import haxeon.ui.Rect;
 import haxeon.ui.TextLayout.TextRangeRect;
 import nativekit.ffi.NativeKitTypes.Result;

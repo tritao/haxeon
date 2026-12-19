@@ -76,7 +76,7 @@ if [ "$integer_text" = 1 ]; then
 	"$root/scripts/haxeon" "$root/tests/integration/test-integer-text.hx" || status=1
 fi
 if [ "$docs" = 1 ] && [ -f "$("$root/scripts/hashlink-path.sh" --build-dir)/CMakeCache.txt" ]; then
-	"$root/scripts/haxeon" "$root/tests/integration/test-docs-guides.hx" --no-build || status=1
+	"$root/scripts/haxeon" --compat=haxe "$root/tests/integration/test-docs-guides.hx" --no-build || status=1
 fi
 if [ "$type_check" = 1 ]; then
 	bash "$root/tests/integration/test-type-check-all.sh" || status=1

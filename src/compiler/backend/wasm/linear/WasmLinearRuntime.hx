@@ -8,8 +8,8 @@ import compiler.ir.IrTypeIdentity;
 import compiler.ir.IrTypeTools;
 import compiler.ir.Ir.IrProgram;
 import compiler.ir.Ir.IrType;
-import compiler.backend.wasm.runtime.WasmFmod;
 import compiler.backend.wasm.WasmLayout;
+import compiler.backend.wasm.WasmRuntimeSupport;
 import compiler.backend.wasm.runtime.WasmNumberBoxes;
 import compiler.backend.wasm.runtime.WasmRuntimeFailure;
 import compiler.ir.IrInstructions;
@@ -23,21 +23,10 @@ import compiler.backend.wasm.WasmModuleSupport;
 
 class WasmLinearRuntime {
 	public static function addImports(context:WasmLinearContext, used:Map<String, Bool>):Void {
-		var module = context.module, program = context.program;
+		var module = context.module, program = context.program, hostStacks = context.options.wasmHostStacks == true;
 		for (native in program.natives)
-			if (used.exists(native.name))
-				switch native.symbol {
-					case "__math_pow", "__math_cos", "__math_sin", "__math_tan", "__math_atan2",
-						"__math_exp", "__math_log",
-						"sys_time", "__sys_monotonic_time", "sys_cpu_time",
-						"sys_thread_cpu_time", "sys_process_memory",
-						"sys_getpid", "sys_sleep", "sys_get_char", "sys_exit", "native_alloc", "native_free":
-						runtimeImport(module, native);
-					case WasmModuleSupport.HOST_STACK_CAPTURE,
-						WasmModuleSupport.HOST_STACK_BYTE if (context.options.wasmHostStacks == true):
-						runtimeImport(module, native);
-					default:
-				}
+			if (used.exists(native.name) && WasmRuntimeSupport.isHostRuntimeImport(native.symbol, hostStacks))
+				WasmRuntimeSupport.addHostRuntimeImport(module, native, true);
 	}
 
 	/** Builds the runtime functions of the natives in `used`, with what they call (WasmLinearContext.runtimeFunction). */
@@ -57,30 +46,6 @@ class WasmLinearRuntime {
 			case F32: [F32Const(0.0)];
 			case F64: [F64Const(0.0)];
 		};
-
-	static function runtimeImport(module:WasmModule, native:compiler.ir.Ir.IrNative):Int {
-		var existing = runtimeImportIndex(module, native);
-		if (existing != null)
-			return existing;
-		var importModule = native.library == null || native.library == "" ? "env" : native.library,
-			importName = native.symbol;
-		return module.addImport(importModule, importName,
-			{
-				parameters: [for (argument in native.arguments) WasmModuleSupport.requireValueType(argument)],
-				results: resultTypes(native.result)
-			});
-	}
-
-	static function runtimeImportIndex(module:WasmModule, native:compiler.ir.Ir.IrNative):Null<Int> {
-		var importModule = native.library == null || native.library == "" ? "env" : native.library,
-			importName = native.symbol;
-		for (index in 0...module.imports.length) {
-			var imported = module.imports[index];
-			if (imported.module == importModule && imported.name == importName)
-				return index;
-		}
-		return null;
-	}
 
 	/**
 	 * Builds runtime function `name`, a native the program declares or one of the runtime's own helpers, requesting
@@ -118,11 +83,25 @@ class WasmLinearRuntime {
 		var bytesRuntime = WasmLinearBytes.define(context, name, symbol);
 		if (bytesRuntime != null)
 			return bytesRuntime;
+		var scalarMath = WasmRuntimeSupport.defineScalarMathFunction(module, name, symbol);
+		if (scalarMath != null)
+			return scalarMath;
+		if (WasmRuntimeSupport.isMathImport(symbol) || WasmRuntimeSupport.isSystemImport(symbol))
+			return native == null ? null : WasmRuntimeSupport.findImportIndex(module, native);
+		if (WasmRuntimeSupport.isHostStackNative(symbol))
+			return if (native == null) null;
+		else if (context.options.wasmHostStacks == true)
+			WasmRuntimeSupport.findImportIndex(module, native);
+		else
+			WasmRuntimeSupport.defineHostStackStub(module, name, {
+				parameters: [for (_ in native.arguments) I32],
+				results: [I32]
+			});
 		return switch symbol {
 			// std.memory.Collector: wasm32's collector only collects fully, and counts its collections in the heap state.
 			// Every check calls `std.RuntimeError.raise` itself (ADR 0033): the runtime keeps nothing.
 			case "__runtime_error_install":
-				module.addFunction(WasmFunctionBuilder.fromRaw(name, {parameters: [I32], results: []}, [], [Return]));
+				WasmRuntimeSupport.defineRuntimeErrorInstallStub(module, name, {parameters: [I32], results: []});
 			case "__collector_collect" | "__collector_collect_fully":
 				module.addFunction(WasmFunctionBuilder.fromRaw(name, {parameters: [], results: []}, [],
 					[Call(context.collectorFunction), Return]));
@@ -138,15 +117,6 @@ class WasmLinearRuntime {
 				module.addFunction(WasmFunctionBuilder.fromRaw(name, {parameters: [I32], results: [I32]}, [],
 					WasmModuleSupport.mixIdentityHash(0).concat([Return])));
 			case CLOSURE_RECEIVER_QUERY: module.addFunction(closureReceiverQuery(name));
-			case "__std_int_f64":
-				module.addFunction(WasmFunctionBuilder.fromRaw(name, {
-					parameters: [F64],
-					results: [I32]
-				}, [], [
-					LocalGet(0),
-					I32FromF64,
-					Return
-				]));
 			case "__std_int_dynamic": addDynamicInt(module, name, failure);
 			case "__box_sized_i8" | "__box_sized_u8" | "__box_sized_i16" | "__box_sized_u16" | "__box_sized_u32"
 				| "__box_sized_u64":
@@ -285,54 +255,8 @@ class WasmLinearRuntime {
 				Return
 			]));
 			case "fun_compare": addCompareMethods(module, name);
-			case "__math_pow", "__math_cos", "__math_sin", "__math_tan", "__math_atan2",
-				"__math_exp", "__math_log":
-				native == null ? null : runtimeImportIndex(module, native);
-			case "__math_floor", "__math_ceil", "__math_round": addMathRoundToInt(module, name, symbol);
-			case "__math_is_finite": addMathIsFinite(module, name);
-			case "__math_is_nan": addMathIsNaN(module, name);
-			case "__math_sqrt": addMathSqrt(module, name);
-			case "__math_abs": module.addFunction(WasmFunctionBuilder.fromRaw(name, {
-				parameters: [F64],
-				results: [F64]
-			}, [],
-				[
-					LocalGet(0),
-					F64Abs,
-					Return
-				]));
-			case "__math_min", "__math_max":
-				module.addFunction(WasmFunctionBuilder.fromRaw(name, {parameters: [F64, F64], results: [F64]},
-					[], [
-						LocalGet(0),
-						LocalGet(1),
-						symbol == "__math_min" ? F64Min : F64Max,
-						Return
-					]));
-			case "__math_fmod": module.addFunction(WasmFunctionBuilder.fromRaw(name, {
-				parameters: [F64, F64],
-				results: [F64]
-			}, WasmFmod.locals(),
-				WasmFmod.body()));
-			case "sys_time", "__sys_monotonic_time", "sys_cpu_time", "sys_thread_cpu_time", "sys_process_memory",
-				"sys_getpid", "sys_sleep",
-				"sys_get_char", "sys_exit",
-				"native_alloc", "native_free":
-				native == null ? null : runtimeImportIndex(module, native);
-			// Without CompileOptions.wasmHostStacks a stack has no bytes, and the module imports nothing for it.
-			case WasmModuleSupport.HOST_STACK_CAPTURE, WasmModuleSupport.HOST_STACK_BYTE:
-				if (native == null)
-					null;
-				else if (context.options.wasmHostStacks == true)
-					runtimeImportIndex(module, native);
-				else
-					module.addFunction(WasmFunctionBuilder.fromRaw(name, {
-						parameters: [for (_ in native.arguments) I32],
-						results: [I32]
-					}, [], [
-						I32Const(0),
-						Return
-					]));
+			case "__math_fmod":
+				WasmRuntimeSupport.defineFmodFunction(module, name, {parameters: [F64, F64], results: [F64]});
 			default: null;
 		};
 	}
@@ -863,52 +787,6 @@ class WasmLinearRuntime {
 	}
 
 
-	/** `Math.sqrt` is the f64.sqrt instruction, not a call out to the host. */
-	static function addMathSqrt(module:WasmModule, name:String):Int
-		return module.addFunction(WasmFunctionBuilder.fromRaw(name, {parameters: [F64], results: [F64]}, [], [
-			LocalGet(0),
-			F64Sqrt,
-			Return
-		]));
-
-	/**
-		`Math.floor`, `Math.ceil` and `Math.round` round in f64 and truncate to Int, as HashLink's `(int)floor(x)` and
-		`(int)floor(x + 0.5)` and the Wasm GC backend do; the truncation is `Std.int`'s.
-	**/
-	static function addMathRoundToInt(module:WasmModule, name:String, symbol:String):Int {
-		var rounding:Array<WasmInstruction> = switch symbol {
-			case "__math_floor": [F64Floor];
-			case "__math_ceil": [F64Ceil];
-			case "__math_round": [F64Const(0.5), F64Add, F64Floor];
-			default: throw new InternalError('Unknown rounding native $symbol');
-		};
-		return module.addFunction(WasmFunctionBuilder.fromRaw(name, {parameters: [F64], results: [I32]}, [],
-			[LocalGet(0)].concat(rounding).concat([
-				I32FromF64,
-				Return
-			])));
-	}
-
-	static function addMathIsFinite(module:WasmModule, name:String):Int
-		return module.addFunction(WasmFunctionBuilder.fromRaw(name, {parameters: [F64], results: [I32]}, [],
-			[
-				LocalGet(0),
-				F64Abs,
-				F64Const(1.7976931348623157e308),
-				F64Le,
-				Return
-			]));
-
-	static function addMathIsNaN(module:WasmModule, name:String):Int
-		return module.addFunction(WasmFunctionBuilder.fromRaw(name, {parameters: [F64], results: [I32]}, [],
-			[
-				LocalGet(0),
-				LocalGet(0),
-				F64Eq,
-				I32Eqz,
-				Return
-			]));
-
 	/** Replaces both arguments by their identities (`WasmClosureIdentity`), so a closure equals its casts. */
 	static function unwrapClosures(identity:Null<Int>):Array<WasmInstruction>
 		return identity == null ? [] : [
@@ -1109,11 +987,4 @@ class WasmLinearRuntime {
 			];
 			default: [F64Load(WasmLayout.DYN_PAYLOAD_OFFSET)];
 		};
-
-
-	static function resultTypes(type:IrType):Array<WasmValueType>
-		return (switch (type) {
-			case Void: true;
-			default: false;
-		}) ? [] : [WasmModuleSupport.requireValueType(type)];
 }

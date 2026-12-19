@@ -1169,7 +1169,7 @@ class ModuleAnalyzer {
 	/** Whether `path` is a legacy Haxe 4 compatibility module gated behind `--compat=haxe` (ADR 0047). */
 	static function isGatedCompatModule(path:String):Bool {
 		if (path == "haxe" || StringTools.startsWith(path, "haxe."))
-			return !isInternalCompatBridge(path);
+			return true;
 		if (path == "sys" || StringTools.startsWith(path, "sys."))
 			return true;
 		return matchesCompatPath(path, "EReg")
@@ -1179,19 +1179,22 @@ class ModuleAnalyzer {
 			|| matchesCompatPath(path, "StringBuf");
 	}
 
-	/** Compiler-internal `haxe.*` bridge types temporarily exempt while migrating to `std.*` (ADR 0047 §3). */
-	static function isInternalCompatBridge(path:String):Bool
-		return matchesCompatPath(path, "haxe.PosInfos")
-			|| matchesCompatPath(path, "haxe.CallStack")
-			|| matchesCompatPath(path, "haxe.Int64")
-			|| matchesCompatPath(path, "haxe.Exception")
-			|| matchesCompatPath(path, "haxe.ValueException")
-			|| matchesCompatPath(path, "haxe.Rest");
-
 	static inline function matchesCompatPath(path:String, prefix:String):Bool
 		return path == prefix || StringTools.startsWith(path, prefix + ".");
 
 	static function compatSuggestion(path:String):String {
+		if (matchesCompatPath(path, "haxe.PosInfos"))
+			return "std.SourceLocation";
+		if (matchesCompatPath(path, "haxe.CallStack"))
+			return "std.StackTrace";
+		if (matchesCompatPath(path, "haxe.Int64"))
+			return "Int64 or std.Int64";
+		if (matchesCompatPath(path, "haxe.Exception"))
+			return "Exception (std.Exception)";
+		if (matchesCompatPath(path, "haxe.ValueException"))
+			return "ValueException (std.ValueException)";
+		if (matchesCompatPath(path, "haxe.Rest"))
+			return "std.Rest";
 		if (matchesCompatPath(path, "haxe.Json"))
 			return "std.json.Json";
 		if (matchesCompatPath(path, "haxe.io.Bytes"))

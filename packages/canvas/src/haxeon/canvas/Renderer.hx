@@ -1,8 +1,8 @@
 package haxeon.canvas;
 
-import haxeon.platform.Surface;
-import haxeon.platform.SurfaceFrame;
-import haxeon.platform.SurfaceFrameStep;
+import haxeon.platform.window.Surface;
+import haxeon.platform.window.SurfaceFrame;
+import haxeon.platform.window.SurfaceFrameStep;
 import nativekit.ffi.NativeKit;
 import nativekit.ffi.NativeKitCanvas;
 import nativekit.ffi.NativeKitTypes;

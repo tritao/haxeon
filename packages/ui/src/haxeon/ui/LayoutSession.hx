@@ -1,9 +1,9 @@
 package haxeon.ui;
 
-import haxeon.platform.PlatformClock;
-import haxeon.platform.Surface;
-import haxeon.platform.SurfaceFrame;
-import haxeon.platform.SurfaceFrameStep;
+import haxeon.platform.app.PlatformClock;
+import haxeon.platform.window.Surface;
+import haxeon.platform.window.SurfaceFrame;
+import haxeon.platform.window.SurfaceFrameStep;
 import haxeon.ui.LayoutContent;
 import haxeon.ui.LayoutTransaction.LayoutSceneStore;
 import haxeon.ui.TextStyle.ParagraphStyle;

@@ -4,7 +4,7 @@ import haxeon.ui.style.StyleType;
 
 import haxeon.ui.style.Density;
 import std.reactive.ReactiveRuntime;
-import haxeon.platform.Surface;
+import haxeon.platform.window.Surface;
 import nativekit.ffi.NativeKitTypes.WindowDecorationRegion as NativeWindowDecorationRegion;
 import nativekit.ffi.NativeKitTypes;
 import nativekit.ffi.NativeKitTypes.NativeCursorShape;
@@ -34,7 +34,7 @@ import haxeon.ui.core.UiFrameMetrics;
 import haxeon.ui.core.UiInspector;
 import haxeon.ui.core.TreeDiff;
 import haxeon.ui.core.TreeDiff.TreeDiffFrame;
-import haxeon.platform.PlatformClock;
+import haxeon.platform.app.PlatformClock;
 import std.StackTrace;
 import std.text.StringBuilder;
 import std.time.Instant;
@@ -1104,8 +1104,8 @@ class UiContext implements Disposable {
 	}
 
 	/** Seals the retained UI over earlier work in the same surface frame. */
-	public function frameStep(renderer:Renderer, acquired:haxeon.platform.SurfaceFrame,
-			frame:FrameInfo):haxeon.platform.SurfaceFrameStep {
+	public function frameStep(renderer:Renderer, acquired:haxeon.platform.window.SurfaceFrame,
+			frame:FrameInfo):haxeon.platform.window.SurfaceFrameStep {
 		var step = prepareRender(renderer, null, acquired, frame);
 		if (step == null) throw new Exception("Surface frame step unavailable");
 		return step;
@@ -1126,8 +1126,8 @@ class UiContext implements Disposable {
 		return cache;
 	}
 
-	function prepareRender(renderer:Renderer, surface:Null<Surface>, acquired:Null<haxeon.platform.SurfaceFrame>,
-			frame:FrameInfo):Null<haxeon.platform.SurfaceFrameStep> {
+	function prepareRender(renderer:Renderer, surface:Null<Surface>, acquired:Null<haxeon.platform.window.SurfaceFrame>,
+			frame:FrameInfo):Null<haxeon.platform.window.SurfaceFrameStep> {
 		RenderCost.begin();
 		var recordTimings = measureFrameTimings || RenderCost.enabled;
 		var renderStartedAt = recordTimings ? PlatformClock.now() : 0.0;

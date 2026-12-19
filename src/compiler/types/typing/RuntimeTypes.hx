@@ -33,9 +33,9 @@ class RuntimeTypes {
 			case "Bool": return TBool;
 			case "String": return TString;
 			case "Array": return TArray(TDynamic);
-			// The values `haxe.Int64` and `std.bytes.Bytes` name wherever a type is written (DeclarationIndex), not the classes
+			// The values `std.Int64` and `std.bytes.Bytes` name wherever a type is written (DeclarationIndex), not the classes
 			// that hold their functions.
-			case StdlibNames.INT64: return TInt64;
+			case StdlibNames.INT64, "Int64": return TInt64;
 			case StdlibNames.BYTES: return TBytes;
 			default:
 		}
@@ -106,7 +106,7 @@ class RuntimeTypes {
 			case "Float": TFloat;
 			case "Bool": TBool;
 			case "Array": TArray(TDynamic);
-			case StdlibNames.INT64: TInt64;
+			case StdlibNames.INT64, "Int64": TInt64;
 			case StdlibNames.BYTES: TBytes;
 			default: null;
 		};

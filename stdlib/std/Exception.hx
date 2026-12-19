@@ -20,11 +20,13 @@ class Exception {
 	 */
 	public var stackTrace(get, never):StackTrace;
 
+	#if compat_haxe
 	/**
 	 * The Haxe 4 compatibility call stack where the exception was made, innermost frame first; for one made for a thrown
 	 * value, where that was thrown. Named when first read. Prefer `stackTrace` in new Haxeon code.
 	 */
 	public var stack(get, never):haxe.CallStack;
+	#end
 
 	/** The exception this one was thrown for, in a chain: what was caught when this was made, or null. */
 	public var previous(default, null):Null<Exception>;
@@ -57,8 +59,10 @@ class Exception {
 	/** `stackTrace` once read: null until then. */
 	var namedStackTrace:Null<StackTrace>;
 
+	#if compat_haxe
 	/** `stack` once read: null until then. */
 	var namedStack:Null<haxe.CallStack>;
+	#end
 
 	/** Takes the call stack and initializes fields; purity is inferred from `StackTrace`'s pure stack-capture natives. */
 	public function new(message:String, ?previous:Exception, ?native:Dynamic) {
@@ -79,6 +83,7 @@ class Exception {
 		return trace;
 	}
 
+	#if compat_haxe
 	/** Names the frames on the first read and keeps the stack: every read sees the same stack, so reading it changes nothing. */
 	@:pure function get_stack():haxe.CallStack {
 		var named = namedStack;
@@ -88,6 +93,7 @@ class Exception {
 		namedStack = stack;
 		return stack;
 	}
+	#end
 
 	/**
 	 * The value a catch of a type other than `Exception` sees: the exception itself, or the value a

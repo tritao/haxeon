@@ -3,7 +3,7 @@ package haxeon.ui.widgets.collections;
 import haxeon.ui.core.ViewRoot;
 import haxeon.ui.style.StyleType;
 
-import haxeon.platform.PlatformClock;
+import haxeon.platform.app.PlatformClock;
 import haxeon.ui.Canvas;
 import haxeon.ui.Color;
 import haxeon.ui.Insets;

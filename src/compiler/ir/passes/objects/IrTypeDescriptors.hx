@@ -633,7 +633,7 @@ class IrTypeDescriptors {
 			case "Bool": return TBool;
 			case "Array": return TArray(TDynamic);
 			case "String": return TString;
-			case StdlibNames.INT64: return TInt64;
+			case StdlibNames.INT64, "Int64": return TInt64;
 			case StdlibNames.BYTES: return TBytes;
 			default:
 		}
@@ -684,7 +684,7 @@ class IrTypeDescriptors {
 			case "Bool": return TBool;
 			case "Array": return TArray(TDynamic);
 			case "String": return TString;
-			case StdlibNames.INT64: return TInt64;
+			case StdlibNames.INT64, "Int64": return TInt64;
 			case StdlibNames.BYTES: return TBytes;
 			default:
 		}

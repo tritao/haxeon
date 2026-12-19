@@ -270,6 +270,9 @@ class Cli {
 				case "clean": clean(arguments);
 				case "run" if (arguments.length > 0 && ScriptRun.isScript(arguments[0])):
 					runScript(arguments[0], arguments.slice(1));
+				case "run" if (arguments.length > 1 && arguments[0] == "--compat=haxe"
+					&& ScriptRun.isScript(arguments[1])):
+					runScript(arguments[1], arguments.slice(2), true);
 				case "run": build(arguments, Run);
 				case "workspace": workspaceCommand(arguments);
 				case "heap" if (arguments.length > 0 && arguments[0] == "allocations"):
@@ -283,6 +286,8 @@ class Cli {
 				case "version", "--version": version();
 				case "help" if (arguments.length > 0): commandHelp(arguments.join(" "));
 				case "help", "--help", "-h": usage();
+				case "--compat=haxe" if (arguments.length > 0 && ScriptRun.isScript(arguments[0])):
+					runScript(arguments[0], arguments.slice(1), true);
 				case _ if (ScriptRun.isScript(command)): runScript(command, arguments);
 				case _ if (HaxeArguments.isHaxeArgument(command)): haxeCommandLine([command].concat(arguments));
 				case _:
@@ -930,16 +935,17 @@ class Cli {
 		return runCompilerRole("lsp", "editor.lsp.LspMain", ['--stdlib=${Sdk.stdlib(home)}'].concat(arguments));
 	}
 
-	/** `haxeon script.hx [arguments]`: build quietly, then run in the invoking directory (ScriptRun). */
-	static function runScript(script:String, arguments:Array<String>):Int {
+	/** `haxeon [--compat=haxe] script.hx [arguments]`: build quietly, then run in the invoking directory (ScriptRun). */
+	static function runScript(script:String, arguments:Array<String>, compatHaxe:Bool = false):Int {
 		scriptRun = true;
 		var program = ScriptRun.program(script);
-		// The program finds its own file through haxeon.Script.path().
+		// The program finds its own file through std.script.Script.path().
 		Sys.putEnv("HAXEON_SCRIPT", Path.normalize(FileSystem.fullPath(script)));
 		// Each line out as it is printed, as a shell script's, also into a pipe or a CI log (unless the caller chose).
 		if (Sys.getEnv("HL_STDOUT_FLUSH") == null)
 			Sys.putEnv("HL_STDOUT_FLUSH", "1");
-		return buildWith(programOptions("development", Verbosity.Minimal, false, true, arguments), Run, program);
+		return buildWith(programOptions("development", Verbosity.Minimal, false, true, arguments,
+			compatHaxe ? true : null), Run, program);
 	}
 
 	/** Ends a `--quiet` build's capture, printing what it kept to standard error when the build failed. */
@@ -2386,7 +2392,7 @@ class Cli {
 	 * `haxeon build`, with these set.
 	 */
 	static function programOptions(buildMode:String, verbosity:Verbosity, timings:Bool, quiet:Bool,
-			runtimeArguments:Array<String>):BuildOptions
+			runtimeArguments:Array<String>, ?compatHaxe:Null<Bool>):BuildOptions
 		return {
 			projectPath: ".",
 			target: null,
@@ -2409,7 +2415,7 @@ class Cli {
 			quiet: quiet,
 			compilerOnly: false,
 			noInline: false,
-			compatHaxe: null,
+			compatHaxe: compatHaxe,
 			buildCache: null,
 			gradleInputs: null,
 			standardLibrary: false,

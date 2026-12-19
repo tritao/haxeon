@@ -1,9 +1,9 @@
 package haxeon.ui.host;
 
 import haxeon.platform.BindingError;
-import haxeon.platform.SurfaceFrame;
 import haxeon.platform.event.EventPump;
 import haxeon.platform.event.EventSubscription;
+import haxeon.platform.window.SurfaceFrame;
 import haxeon.ui.FontCollection;
 import haxeon.ui.host.UiHostError.UiHostStage;
 import nativekit.ffi.NativeKitTypes;

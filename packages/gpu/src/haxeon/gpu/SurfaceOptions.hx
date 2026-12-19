@@ -1,6 +1,6 @@
 package haxeon.gpu;
 
-import haxeon.platform.SurfaceOptions as PlatformSurfaceOptions;
+import haxeon.platform.window.SurfaceOptions as PlatformSurfaceOptions;
 import nativekit.ffi.NativeKitGpu;
 import nativekit.ffi.NativeKitTypes.GraphicsApi;
 import nativekit.ffi.NativeKitTypes.SurfaceFlags;

@@ -1,15 +1,13 @@
 package compiler.backend.wasm.gc;
 
 import compiler.backend.wasm.WasmModuleSupport;
+import compiler.backend.wasm.WasmRuntimeSupport;
 import compiler.backend.wasm.runtime.WasmNumberBoxes;
 import compiler.core.InternalError;
-import compiler.ir.IrOpcode;
-import compiler.ir.IrTypeTools;
 import compiler.ir.analysis.IrReachability;
 import compiler.ir.Ir.IrType;
 import compiler.ir.Ir.IrValue;
 import compiler.backend.wasm.WasmTypes.WasmInstruction;
-import compiler.backend.wasm.WasmModuleSupport;
 import compiler.backend.wasm.runtime.EnumStringDescriptors;
 import compiler.backend.wasm.WasmRepresentation.WasmLoweringKind;
 import compiler.backend.wasm.WasmRepresentation.WasmLoweringResult;
@@ -549,36 +547,13 @@ class WasmGcStrings {
 	 */
 	function dynamicObjectString(valueLocal:Int, outputLocal:Int):Array<WasmInstruction> {
 		var program = plan.program,
-			bases:Map<String, Null<String>> = [for (object in program.objects) object.name => object.base];
-		function depth(name:String):Int {
-			var base = bases.get(name);
-			return base == null || !bases.exists(base) ? 0 : depth(base) + 1;
-		}
-		var constructed:Map<String, Bool> = [], reflectsClasses = false;
-		for (fn in program.functions) {
-			if (!gc.functions.exists(fn.name))
-				continue;
-			var body = fn.encodedBody();
-			for (row in body.rows())
-				switch body.opcode(row) {
-					case IrOpcode.NewObject, IrOpcode.ValueInit:
-						switch IrTypeTools.valueType(body.valueType(body.output(row))) {
-							case Obj(nameSym): var name = nameSym.name();
-								constructed.set(name, true);
-							default:
-						}
-					case IrOpcode.Call, IrOpcode.CNativeCall:
-						var sym = body.symbol(row).name;
-						if (sym == "__type_class_create" || sym == "__type_class_create_empty")
-							reflectsClasses = true;
-					default:
-				}
-		}
+			depth = WasmRuntimeSupport.objectInheritanceDepth(program),
+			live = WasmRuntimeSupport.collectLiveRuntimeTypes(program, fn -> gc.functions.exists(fn.name));
 		var classes = [
 			for (object in program.objects)
 				if (plan.hasObjectType(object.name)
 				&& !WasmModuleSupport.isSyntheticRuntimeObject(object)
-				&& (reflectsClasses || constructed.exists(object.name))) object.name
+				&& (live.reflects || live.objects.exists(object.name))) object.name
 		];
 		classes.sort((left, right) -> depth(right) - depth(left));
 		// Appended in place: the chain has an arm per class, so rebuilding the array each time is quadratic.
@@ -826,8 +801,6 @@ class WasmGcStrings {
 			RefIsNull,
 			I32Eqz,
 			If(null),
-			I32Const(-2128831035),
-			LocalSet(output),
 			LocalGet(text),
 			StructGet(plan.bytesTypeIndex, 0),
 			LocalSet(data),
@@ -836,35 +809,14 @@ class WasmGcStrings {
 			LocalSet(start),
 			LocalGet(text),
 			StructGet(plan.bytesTypeIndex, 2),
-			LocalSet(length),
-			I32Const(0),
-			LocalSet(index),
-			Block(null),
-			Loop(null),
-			LocalGet(index),
-			LocalGet(length),
-			I32LtS,
-			I32Eqz,
-			BrIf(1),
-			LocalGet(output),
+			LocalSet(length)
+		].concat(WasmRuntimeSupport.emitFnv1aLoop(output, index, length, idx -> [
 			LocalGet(data),
 			LocalGet(start),
-			LocalGet(index),
+			LocalGet(idx),
 			I32Add,
-			ArrayGetUnsigned(plan.byteArrayTypeIndex),
-			I32Xor,
-			I32Const(16777619),
-			I32Mul,
-			LocalSet(output),
-			LocalGet(index),
-			I32Const(1),
-			I32Add,
-			LocalSet(index),
-			Br(0),
-			End,
-			End,
-			End
-		];
+			ArrayGetUnsigned(plan.byteArrayTypeIndex)
+		])).concat([End]);
 	}
 
 	function bytesEqual(output:Int, leftLocal:Int, rightLocal:Int):Array<WasmInstruction> {

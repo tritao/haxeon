@@ -1,9 +1,9 @@
 import haxeon.platform.PlatformError;
-import haxeon.platform.Runtime;
-import haxeon.platform.Surface;
-import haxeon.platform.SurfaceFrameSubscription;
-import haxeon.platform.Window;
+import haxeon.platform.app.Runtime;
 import haxeon.platform.event.PlatformEvent;
+import haxeon.platform.window.Surface;
+import haxeon.platform.window.SurfaceFrameSubscription;
+import haxeon.platform.window.Window;
 import nativekit.ffi.NativeKitTypes.SurfaceOptions as NativeSurfaceOptions;
 import nativekit.ffi.NativeKitTypes.WindowOptions as NativeWindowOptions;
 

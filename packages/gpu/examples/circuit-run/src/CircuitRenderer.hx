@@ -6,7 +6,7 @@ import haxeon.gpu.Enums;
 import haxeon.gpu.GpuError;
 import haxeon.gpu.Pipeline;
 import haxeon.gpu.Renderer;
-import haxeon.platform.Surface;
+import haxeon.platform.window.Surface;
 import std.bytes.Bytes;
 
 import Circuit.Position;

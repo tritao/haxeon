@@ -2,9 +2,9 @@ package haxeon.ui.host;
 
 import haxeon.platform.BindingError;
 import haxeon.platform.NativeKitStatus;
-import haxeon.platform.Runtime;
-import haxeon.platform.Window;
+import haxeon.platform.app.Runtime;
 import haxeon.platform.event.EventPump;
+import haxeon.platform.window.Window;
 import haxeon.ui.FontCollection;
 import haxeon.ui.Renderer;
 import haxeon.ui.Renderer.RendererStats;

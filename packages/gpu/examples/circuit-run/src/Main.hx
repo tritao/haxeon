@@ -1,13 +1,13 @@
 import Circuit.CircuitEvent;
 import Circuit.Position;
 import haxeon.gpu.SurfaceOptions;
-import haxeon.platform.App;
-import haxeon.platform.FrameRecorder;
-import haxeon.platform.FrameTick;
-import haxeon.platform.Runtime;
-import haxeon.platform.Surface;
-import haxeon.platform.SurfaceFrame;
-import haxeon.platform.WindowOptions;
+import haxeon.platform.app.App;
+import haxeon.platform.app.Runtime;
+import haxeon.platform.window.FrameRecorder;
+import haxeon.platform.window.FrameTick;
+import haxeon.platform.window.Surface;
+import haxeon.platform.window.SurfaceFrame;
+import haxeon.platform.window.WindowOptions;
 import haxeon.ui.host.UiOverlay;
 import nativekit.ffi.NativeKitTypes;
 

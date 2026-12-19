@@ -1,5 +1,7 @@
 package haxeon.platform;
 
+import haxeon.platform.app.AppLaunch;
+
 /** Where a browser app is in its life. */
 enum BrowserAppStatus:Int {
 	/** Running, with no frame presented yet. */
@@ -16,13 +18,13 @@ enum BrowserAppStatus:Int {
 class BrowserHost {
 	static var active:Null<AppLaunch>;
 
-	@:allow(haxeon.platform.Runtime)
+	@:allow(haxeon.platform.app.Runtime)
 	static function requireIdle():Void {
 		if (active != null)
 			throw BindingError.invalidArgument("Runtime.launch", "A browser application is already running");
 	}
 
-	@:allow(haxeon.platform.Runtime)
+	@:allow(haxeon.platform.app.Runtime)
 	static function attach(launch:AppLaunch):Void
 		active = launch;
 

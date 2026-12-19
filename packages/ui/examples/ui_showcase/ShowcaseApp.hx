@@ -1,6 +1,6 @@
 import ShowcaseConfig;
-import haxeon.platform.SurfaceFrame;
 import haxeon.platform.event.EventSubscription;
+import haxeon.platform.window.SurfaceFrame;
 import haxeon.ui.FrameInfo;
 import haxeon.ui.LayoutFrame;
 import haxeon.ui.core.RenderNode;

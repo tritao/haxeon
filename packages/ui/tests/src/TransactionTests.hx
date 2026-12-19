@@ -1,6 +1,6 @@
 import haxeon.gpu.SurfaceOptions as GpuSurfaceOptions;
-import haxeon.platform.Runtime;
-import haxeon.platform.WindowOptions;
+import haxeon.platform.app.Runtime;
+import haxeon.platform.window.WindowOptions;
 import haxeon.ui.Paint.SolidPaint;
 import std.test.Expect;
 

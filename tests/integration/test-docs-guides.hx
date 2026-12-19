@@ -310,8 +310,11 @@ function liveEditing(root:String, example:String, project:String):Void {
 			expected = StringTools.endsWith(step, "-patch") ? '"kind":"patch-applied"' : StringTools.endsWith(step,
 				"-reload") ? "reloaded the module" : StringTools.endsWith(step, "-error")
 				? '"kind":"build-failed"' : null;
-		if (expected == null)
+		if (expected == null) {
 			stop(watch, 'FAIL: steps/$step must end in -patch, -reload or -error, which says what the edit does');
+			return;
+		}
+		final expectedEvent = expected;
 		var edit = File.getContent(Path.join([example, "steps", step, "Main.hx"])), applied = false, attempt = 0;
 		// An edit the host sees before it has loaded the app is no patch but the module it loads. The first edit goes back and
 		// forth until one patches: from then on the host runs the app.
@@ -321,7 +324,7 @@ function liveEditing(root:String, example:String, project:String):Void {
 			applied = waitFor(watch, log, () -> {
 				var added = lines(events).slice(before);
 				for (line in added)
-					if (line.indexOf(expected) >= 0)
+					if (line.indexOf(expectedEvent) >= 0)
 						return true;
 				for (line in added)
 					if (line.indexOf('"kind":"patch-rejected"') >= 0

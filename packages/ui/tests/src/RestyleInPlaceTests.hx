@@ -1,4 +1,4 @@
-import haxeon.platform.Runtime;
+import haxeon.platform.app.Runtime;
 import haxeon.ui.Canvas;
 import haxeon.ui.Color;
 import haxeon.ui.FontCollection;

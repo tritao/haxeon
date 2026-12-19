@@ -18,7 +18,7 @@ import haxeon.audio.dsp.DspSourceKind;
 import haxeon.audio.dsp.DspSourceOptions;
 import haxeon.audio.dsp.DspSourceParameter;
 import haxeon.audio.dsp.DspWavetable;
-import haxeon.platform.Runtime;
+import haxeon.platform.app.Runtime;
 import nativekit.ffi.NativeKitAudio;
 import nativekit.ffi.NativeKitAudioTypes;
 

@@ -1,9 +1,9 @@
 import haxeon.gpu.GpuError;
 import haxeon.gpu.Renderer;
-import haxeon.platform.FrameTick;
 import haxeon.platform.GraphicsImageRef;
-import haxeon.platform.Surface;
-import haxeon.platform.SurfaceFrame;
+import haxeon.platform.window.FrameTick;
+import haxeon.platform.window.Surface;
+import haxeon.platform.window.SurfaceFrame;
 import haxeon.ui.Color;
 import haxeon.ui.GraphicsSurface;
 import haxeon.ui.host.UiOverlay;

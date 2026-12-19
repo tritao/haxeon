@@ -1,8 +1,8 @@
 import haxeon.gpu.SurfaceOptions as GpuSurfaceOptions;
 import haxeon.platform.BindingError;
-import haxeon.platform.PlatformClock;
-import haxeon.platform.Runtime;
-import haxeon.platform.WindowOptions;
+import haxeon.platform.app.PlatformClock;
+import haxeon.platform.app.Runtime;
+import haxeon.platform.window.WindowOptions;
 import haxeon.platform.event.EventPump;
 import haxeon.platform.event.PlatformEvent;
 import haxeon.ui.FontCollection;

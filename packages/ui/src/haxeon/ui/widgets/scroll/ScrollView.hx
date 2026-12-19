@@ -4,7 +4,7 @@ import haxeon.ui.style.StyleEnvironment.ScrollbarVisibility;
 import haxeon.ui.style.StyleIdentity;
 import haxeon.ui.style.StyleType;
 
-import haxeon.platform.PlatformClock;
+import haxeon.platform.app.PlatformClock;
 import haxeon.ui.Color;
 import haxeon.ui.LayoutAxis;
 import haxeon.ui.LayoutPlacer;

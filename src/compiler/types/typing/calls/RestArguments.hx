@@ -20,7 +20,7 @@ class RestArguments {
 	/** Whether `type` is a rest parameter's, `haxe.Rest<T>`. */
 	public static function isRest(type:AstType):Bool
 		return switch type {
-			case AppliedType(StdlibNames.REST, [_]): true;
+			case AppliedType(name, [_]) if (name == StdlibNames.REST || name == "haxe.Rest"): true;
 			default: false;
 		};
 

@@ -8,9 +8,9 @@ import haxeon.gpu.Pipeline;
 import haxeon.gpu.Renderer;
 import haxeon.gpu.Shader;
 import haxeon.gpu.VertexLayout;
-import haxeon.platform.FrameTick;
-import haxeon.platform.Surface;
-import haxeon.platform.SurfaceFrame;
+import haxeon.platform.window.FrameTick;
+import haxeon.platform.window.Surface;
+import haxeon.platform.window.SurfaceFrame;
 
 import shaders.Particles;
 

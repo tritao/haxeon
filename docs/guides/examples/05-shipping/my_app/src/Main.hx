@@ -1,4 +1,4 @@
-import haxeon.platform.AppLaunch;
+import haxeon.platform.app.AppLaunch;
 import haxeon.ui.Insets;
 import haxeon.ui.LayoutFrame;
 import haxeon.ui.LayoutStyle;

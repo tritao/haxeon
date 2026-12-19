@@ -1,5 +1,5 @@
 import ShowcaseConfig;
-import haxeon.platform.Runtime;
+import haxeon.platform.app.Runtime;
 import haxeon.ui.host.UiHost;
 import haxeon.ui.host.UiHostOptions;
 import nativekit.ffi.NativeKitGpu;

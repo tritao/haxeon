@@ -109,7 +109,7 @@ class DynamicOps {
 			var integer:Int = value;
 			return integer;
 		}
-		if (value is haxe.Int64) {
+		if (value is std.Int64.BuiltinInt64) {
 			var wide:Int64 = value;
 			return wide.toFloat();
 		}
@@ -132,7 +132,7 @@ class DynamicOps {
 			return integer;
 		}
 		// A UInt64's box reads as the Int64 of its bits.
-		if ((value is haxe.Int64) || (value is UInt64)) {
+		if ((value is std.Int64.BuiltinInt64) || (value is UInt64)) {
 			var wide:Int64 = value;
 			return wide.toInt();
 		}

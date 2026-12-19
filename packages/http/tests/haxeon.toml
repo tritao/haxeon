@@ -1,0 +1,12 @@
+version = 1
+sourceRoots = ["src"]
+scopeSourceRoots = false
+target = "host"
+outputDir = "build"
+
+[package]
+name = "http-tests"
+
+[dependencies]
+haxeon-http = { path = ".." }
+haxeon-platform = { path = "../../platform" }

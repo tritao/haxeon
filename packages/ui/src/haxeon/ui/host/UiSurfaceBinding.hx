@@ -1,11 +1,11 @@
 package haxeon.ui.host;
 
 import haxeon.platform.DisposalRegistration;
-import haxeon.platform.Surface;
-import haxeon.platform.SurfaceFrame;
-import haxeon.platform.SurfaceFrameStep;
-import haxeon.platform.Window;
 import haxeon.platform.event.EventPump;
+import haxeon.platform.window.Surface;
+import haxeon.platform.window.SurfaceFrame;
+import haxeon.platform.window.SurfaceFrameStep;
+import haxeon.platform.window.Window;
 import haxeon.ui.FrameInfo;
 import haxeon.ui.LayoutFrame;
 import haxeon.ui.Renderer;

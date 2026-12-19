@@ -2,8 +2,8 @@ package haxeon.agent.nativekit;
 
 import haxeon.agent.Cancelable;
 import haxeon.agent.HttpStreamSink;
+import haxeon.http.HttpExchange;
 import haxeon.platform.event.EventPump;
-import haxeon.platform.http.HttpExchange;
 
 /** One in-flight streaming request, reaching its sink's terminal state exactly once. */
 internal class NativeKitStreamRequest implements Cancelable {

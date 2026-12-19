@@ -3,7 +3,7 @@
 function main():Void
 	println("Hello from {{name}}");
 #else
-import haxeon.platform.AppLaunch;
+import haxeon.platform.app.AppLaunch;
 import haxeon.ui.Insets;
 import haxeon.ui.LayoutAxis;
 import haxeon.ui.LayoutFrame;

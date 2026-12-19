@@ -1,4 +1,4 @@
-import haxeon.platform.AppLaunch;
+import haxeon.platform.app.AppLaunch;
 import haxeon.ui.host.UiHost;
 import haxeon.ui.host.UiHostContext;
 import haxeon.ui.host.UiHostOptions;

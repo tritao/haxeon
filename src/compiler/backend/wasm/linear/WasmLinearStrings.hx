@@ -4,6 +4,7 @@ import compiler.backend.wasm.WasmLayout;
 import compiler.backend.wasm.WasmModule.WasmFunction;
 import compiler.backend.wasm.WasmModule.WasmModule;
 import compiler.backend.wasm.WasmModuleSupport;
+import compiler.backend.wasm.WasmRuntimeSupport;
 import compiler.backend.wasm.WasmTypes.WasmInstruction;
 import compiler.backend.wasm.lower.WasmFunctionBuilder.WasmFunctionBuilder;
 import compiler.backend.wasm.lower.WasmFunctionBuilder.WasmLocalRef;
@@ -763,39 +764,12 @@ class WasmLinearStrings {
 				I32Const(0),
 				Return,
 				End,
-				I32Const(-2128831035),
-				LocalSet(1),
 				LocalGet(0),
 				I32Load(WasmLayout.STRING_LENGTH_OFFSET),
-				LocalSet(3),
-				I32Const(0),
-				LocalSet(2),
-				Block(null),
-				Loop(null),
-				LocalGet(2),
-				LocalGet(3),
-				I32LtS,
-				I32Eqz,
-				BrIf(1),
-				LocalGet(1),
-				LocalGet(0),
-				LocalGet(2),
-				I32Add,
-				I32Load8U(WasmLayout.STRING_DATA_OFFSET),
-				I32Xor,
-				I32Const(16777619),
-				I32Mul,
-				LocalSet(1),
-				LocalGet(2),
-				I32Const(1),
-				I32Add,
-				LocalSet(2),
-				Br(0),
-				End,
-				End,
-				LocalGet(1),
-				Return
-			]));
+				LocalSet(3)
+			].concat(WasmRuntimeSupport.emitFnv1aLoop(1, 2, 3,
+			index -> [LocalGet(0), LocalGet(index), I32Add, I32Load8U(WasmLayout.STRING_DATA_OFFSET)]))
+			.concat([LocalGet(1), Return])));
 
 	public static function addStringEqual(module:WasmModule, name:String):Int {
 		var builder = new WasmFunctionBuilder(name, {parameters: [I32, I32], results: [I32]}),

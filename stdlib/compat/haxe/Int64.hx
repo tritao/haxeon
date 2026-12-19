@@ -1,116 +1,96 @@
 package haxe;
 
-/** `value.low`: the low 32 bits, as Haxe's Int64.low. The compiler maps the field to this function (`PlatformAbi`). */
-function int64Low(value:haxe.Int64):Int
-	return Int64.toInt(value);
+/** Haxe's `haxe.Int64`: aliases `std.Int64` and forwards static helpers to `std.Int64`. */
+typedef Int64 = std.Int64.BuiltinInt64;
 
-/** `value.high`: the high 32 bits, as Haxe's Int64.high. */
-function int64High(value:haxe.Int64):Int
-	return Int64.toInt(Int64.shr(value, 32));
+/** `value.low`: the low 32 bits, as Haxe's `Int64.low`. */
+inline function int64Low(value:haxe.Int64):Int
+	return std.Int64.int64Low(value);
 
-/**
- * A signed 64-bit integer, in two's complement: arithmetic wraps on overflow. The operators work on it as on `Int` (`a + b`,
- * `a << 3`, `a < b`), as do these functions. A shift operator takes its count modulo 64, as `Int`'s takes it modulo 32
- * (`a >>> 64` is `a`); `shl`, `shr` and `ushr` give 0, or -1, for a count outside 0 to 63.
- */
-class Int64 {
-	/**
-	 * The decimal integer `value`, with an optional sign and nothing else. Throws an `Exception` that says why when it is
-	 * not one or does not fit in 64 bits (ADR 0033, decision 4): `Int64.parse` answers the same as a `Result`, and Haxe's
-	 * `Int64` is the built-in one here, so this class's own name would mean it (ADR 0007 section 26).
-	 */
-	public static inline function parseString(value:Null<String>):haxe.Int64 {
-		if (value == null)
-			throw new Exception("Cannot parse a null Int64 string");
-		return switch std.builtin.Int64Methods.parse(value) {
-			case Ok(parsed): parsed;
-			case Err(error): throw new Exception('Invalid Int64 string "$value": $error');
-		}
-	}
+/** `value.high`: the high 32 bits, as Haxe's `Int64.high`. */
+inline function int64High(value:haxe.Int64):Int
+	return std.Int64.int64High(value);
 
-	#if wasm
-	/** `value` in decimal. */
-	public static inline function toStr(value:haxe.Int64):String
-		return runtime.WasmStrings.int64ToString(value);
-	#else
-	/** `value` in decimal. */
-	@:hlNative("haxeon_runtime", "__int64_to_string")
-	public static extern function toStr(value:haxe.Int64):String;
-	#end
+/** The decimal integer `value`, with an optional sign and nothing else; throws an `Exception` on invalid input. */
+inline function parseString(value:Null<String>):haxe.Int64
+	return std.Int64.parseString(value);
 
-	/** Converts to a Float; every integer with |value| < 2^53 is exact. */
-	public static inline function toFloat(value:haxe.Int64):Float
-		return value.toFloat();
+/** `value` in decimal. */
+inline function toStr(value:haxe.Int64):String
+	return std.Int64.toStr(value);
 
-	/** `value`, sign-extended. */
-	@:hlNative("haxeon_runtime", "__int64_of_int")
-	public static extern function ofInt(value:Int):haxe.Int64;
+/** Converts to a Float; every integer with |value| < 2^53 is exact. */
+inline function toFloat(value:haxe.Int64):Float
+	return std.Int64.toFloat(value);
 
-	/** `value` truncated toward zero. A value outside the range, or NaN, gives an unspecified result. */
-	public static inline function fromFloat(value:Float):haxe.Int64
-		return std.builtin.FloatMethods.truncateToInt64(value);
+/** `value`, sign-extended. */
+inline function ofInt(value:Int):haxe.Int64
+	return std.Int64.ofInt(value);
 
-	/** The integer whose high 32 bits are `high` and low 32 bits are `low`. */
-	@:hlNative("haxeon_runtime", "__int64_make")
-	public static extern function make(high:Int, low:Int):haxe.Int64;
+/** `value` truncated toward zero. */
+inline function fromFloat(value:Float):haxe.Int64
+	return std.Int64.fromFloat(value);
 
-	/** The low 32 bits of `value`, as an `Int`: `value` itself when it fits. */
-	public static inline function toInt(value:haxe.Int64):Int
-		return value.toInt();
+/** The integer whose high 32 bits are `high` and low 32 bits are `low`. */
+inline function make(high:Int, low:Int):haxe.Int64
+	return std.Int64.make(high, low);
 
-	/** `left + right`, wrapping on overflow. */
-	@:hlNative("haxeon_runtime", "__int64_add")
-	public static extern function add(left:haxe.Int64, right:haxe.Int64):haxe.Int64;
+/** The low 32 bits of `value`, as an `Int`. */
+inline function toInt(value:haxe.Int64):Int
+	return std.Int64.toInt(value);
 
-	/** `left - right`, wrapping on overflow. */
-	@:hlNative("haxeon_runtime", "__int64_sub")
-	public static extern function sub(left:haxe.Int64, right:haxe.Int64):haxe.Int64;
+/** `left + right`, wrapping on overflow. */
+inline function add(left:haxe.Int64, right:haxe.Int64):haxe.Int64
+	return std.Int64.add(left, right);
 
-	/** `-value`; the minimum stays the minimum. */
-	@:hlNative("haxeon_runtime", "__int64_neg")
-	public static extern function neg(value:haxe.Int64):haxe.Int64;
+/** `left - right`, wrapping on overflow. */
+inline function sub(left:haxe.Int64, right:haxe.Int64):haxe.Int64
+	return std.Int64.sub(left, right);
 
-	/** `left * right`, wrapping on overflow. */
-	@:hlNative("haxeon_runtime", "__int64_mul")
-	public static extern function mul(left:haxe.Int64, right:haxe.Int64):haxe.Int64;
+/** `-value`; the minimum stays the minimum. */
+inline function neg(value:haxe.Int64):haxe.Int64
+	return std.Int64.neg(value);
 
-	/** Truncating division, as Haxe's: dividing by zero throws; the minimum divided by -1 wraps to the minimum. */
-	@:hlNative("haxeon_runtime", "__int64_div")
-	public static extern function div(dividend:haxe.Int64, divisor:haxe.Int64):haxe.Int64;
+/** `left * right`, wrapping on overflow. */
+inline function mul(left:haxe.Int64, right:haxe.Int64):haxe.Int64
+	return std.Int64.mul(left, right);
 
-	/** The remainder of `div`, with the dividend's sign. */
-	@:hlNative("haxeon_runtime", "__int64_mod")
-	public static extern function mod(dividend:haxe.Int64, divisor:haxe.Int64):haxe.Int64;
+/** Truncating division. */
+inline function div(dividend:haxe.Int64, divisor:haxe.Int64):haxe.Int64
+	return std.Int64.div(dividend, divisor);
 
-	/** The bitwise and of `left` and `right`. */
-	@:hlNative("haxeon_runtime", "__int64_and")
-	public static extern function and(left:haxe.Int64, right:haxe.Int64):haxe.Int64;
+/** The remainder of `div`, with the dividend's sign. */
+inline function mod(dividend:haxe.Int64, divisor:haxe.Int64):haxe.Int64
+	return std.Int64.mod(dividend, divisor);
 
-	/** The bitwise or of `left` and `right`. */
-	@:hlNative("haxeon_runtime", "__int64_or")
-	public static extern function or(left:haxe.Int64, right:haxe.Int64):haxe.Int64;
+/** The bitwise and of `left` and `right`. */
+inline function and(left:haxe.Int64, right:haxe.Int64):haxe.Int64
+	return std.Int64.and(left, right);
 
-	/** The bitwise exclusive or of `left` and `right`. */
-	@:hlNative("haxeon_runtime", "__int64_xor")
-	public static extern function xor(left:haxe.Int64, right:haxe.Int64):haxe.Int64;
+/** The bitwise or of `left` and `right`. */
+inline function or(left:haxe.Int64, right:haxe.Int64):haxe.Int64
+	return std.Int64.or(left, right);
 
-	/** `value` shifted left by `shift` bits; 0 for a shift outside 0 to 63. */
-	@:hlNative("haxeon_runtime", "__int64_shl")
-	public static extern function shl(value:haxe.Int64, shift:Int):haxe.Int64;
+/** The bitwise exclusive or of `left` and `right`. */
+inline function xor(left:haxe.Int64, right:haxe.Int64):haxe.Int64
+	return std.Int64.xor(left, right);
 
-	/** `value` shifted right by `shift` bits, keeping its sign; 0 or -1 for a shift outside 0 to 63. */
-	@:hlNative("haxeon_runtime", "__int64_shr")
-	public static extern function shr(value:haxe.Int64, shift:Int):haxe.Int64;
+/** `value` shifted left by `shift` bits; 0 for a shift outside 0 to 63. */
+inline function shl(value:haxe.Int64, shift:Int):haxe.Int64
+	return std.Int64.shl(value, shift);
 
-	/** `value` shifted right by `shift` bits, filling with zeros; 0 for a shift outside 0 to 63. */
-	@:hlNative("haxeon_runtime", "__int64_ushr")
-	public static extern function ushr(value:haxe.Int64, shift:Int):haxe.Int64;
+/** `value` shifted right by `shift` bits, keeping its sign; 0 or -1 for a shift outside 0 to 63. */
+inline function shr(value:haxe.Int64, shift:Int):haxe.Int64
+	return std.Int64.shr(value, shift);
 
-	/** -1, 0 or 1 as `left` is less than, equal to or greater than `right`, as signed integers. */
-	@:hlNative("haxeon_runtime", "__int64_compare")
-	public static extern function compare(left:haxe.Int64, right:haxe.Int64):Int;
+/** `value` shifted right by `shift` bits, filling with zeros; 0 for a shift outside 0 to 63. */
+inline function ushr(value:haxe.Int64, shift:Int):haxe.Int64
+	return std.Int64.ushr(value, shift);
 
-	/** -1, 0 or 1 as `left` is less than, equal to or greater than `right`, as unsigned integers. */
-	@:hlNative("haxeon_runtime", "__int64_unsigned_compare")
-	public static extern function ucompare(left:haxe.Int64, right:haxe.Int64):Int;
-}
+/** -1, 0 or 1 as `left` is less than, equal to or greater than `right`, as signed integers. */
+inline function compare(left:haxe.Int64, right:haxe.Int64):Int
+	return std.Int64.compare(left, right);
+
+/** -1, 0 or 1 as `left` is less than, equal to or greater than `right`, as unsigned integers. */
+inline function ucompare(left:haxe.Int64, right:haxe.Int64):Int
+	return std.Int64.ucompare(left, right);

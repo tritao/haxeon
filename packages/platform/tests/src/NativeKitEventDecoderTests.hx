@@ -1,4 +1,3 @@
-import haxeon.platform.NotificationSignal;
 import haxeon.platform.async.Completion;
 import haxeon.platform.event.EventBytes;
 import haxeon.platform.event.EventSnapshot;
@@ -7,6 +6,7 @@ import haxeon.platform.event.NativeEvent;
 import haxeon.platform.event.PlatformEvent;
 import haxeon.platform.event.ResourceEventDecoder;
 import haxeon.platform.event.WindowEventDecoder;
+import haxeon.platform.system.NotificationSignal;
 
 import nativekit.ffi.NativeKit;
 import nativekit.ffi.NativeKitTypes;

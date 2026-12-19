@@ -2,7 +2,7 @@ package haxeon.ui.core;
 
 import haxeon.ui.style.StyleType;
 import haxeon.ui.style.StyleScope;
-import haxeon.platform.Surface;
+import haxeon.platform.window.Surface;
 import haxeon.ui.FontCollection;
 import haxeon.ui.IntIndex;
 import haxeon.ui.IntNodeMap;

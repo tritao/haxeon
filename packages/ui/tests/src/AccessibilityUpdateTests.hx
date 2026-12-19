@@ -1,7 +1,7 @@
 import haxeon.ui.style.StyleType;
 import haxeon.gpu.SurfaceOptions as GpuSurfaceOptions;
-import haxeon.platform.Runtime;
-import haxeon.platform.WindowOptions;
+import haxeon.platform.app.Runtime;
+import haxeon.platform.window.WindowOptions;
 import haxeon.ui.FontCollection;
 import haxeon.ui.LayoutAxis;
 import haxeon.ui.LayoutFrame;

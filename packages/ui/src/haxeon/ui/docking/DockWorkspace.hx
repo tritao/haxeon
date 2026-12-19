@@ -27,7 +27,7 @@ import haxeon.ui.docking.DockNode;
 import haxeon.ui.docking.DockWorkspaceModel;
 import haxeon.ui.theme.TextRole;
 import haxeon.ui.docking.DockWorkspaceInteraction;
-import haxeon.platform.PlatformClock;
+import haxeon.platform.app.PlatformClock;
 
 /** Renders a DockWorkspaceModel using split panes, tab groups, and lazy panels. */
 struct DockWorkspace implements Stateful<DockWorkspaceState> implements Equatable {

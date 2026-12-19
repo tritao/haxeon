@@ -18,7 +18,7 @@ trap 'rm -rf "$scratch"' EXIT
 mkdir -p "$scratch/src"
 
 cat > "$scratch/src/TraceProbe.hx" <<'HAXE'
-import haxeon.platform.Runtime;
+import haxeon.platform.app.Runtime;
 import nativekit.ffi.NativeKit;
 import nativekit.ffi.NativeKitTypes;
 

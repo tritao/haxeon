@@ -2,7 +2,7 @@ package haxeon.platform.interop;
 
 import haxeon.platform.BindingError;
 import haxeon.platform.NativeKitStatus;
-import haxeon.platform.Window;
+import haxeon.platform.window.Window;
 import nativekit.ffi.NativeKit;
 import nativekit.ffi.NativeKitTypes.Result;
 import nativekit.ffi.NativeKitVulkan;
