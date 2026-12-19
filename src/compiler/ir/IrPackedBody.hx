@@ -9,7 +9,8 @@ import haxe.io.Bytes;
  * was made from. Before compressing, each row's output, position, operand run and links, and each value's type and defining row,
  * are written as their difference from what the row or value before predicts: a compacted body's rows follow each other, so these
  * differ by little and compress to a fraction of their words. A read decodes a new body each time and keeps nothing, so readers on
- * several threads share no state.
+ * several threads share no state. Each decode carries the number a query store gave the body (`IrBody.storeNumber`): the store
+ * then writes a packed body once, and holds none of its decodes.
  */
 @:allow(compiler.ir.IrBody)
 @:nullSafety(Strict)
@@ -47,6 +48,11 @@ class IrPackedBody implements IrBodySource {
 
 	final compressed:Bool;
 
+	/** `IrBody.storeEpoch` and `IrBody.storeNumber` of the body packed, or as the store's table noted them since (`numberedIn`). */
+	var storeEpoch:Int;
+
+	var storeNumber:Int;
+
 	/**
 	 * `body` packed, or null when it is not a body a packed form can stand for: one not frozen, or whose block another body lends
 	 * it, or with room past its columns or aliases left, which only a body being edited has.
@@ -76,6 +82,8 @@ class IrPackedBody implements IrBodySource {
 		argumentIdsLength = body.argumentIdsLength;
 		bindingsLength = body.bindingsLength;
 		opcodesLength = body.opcodesLength;
+		storeEpoch = body.storeEpoch;
+		storeNumber = body.storeNumber;
 		floats = body.floats;
 		strings = body.strings;
 		valueNames = body.valueNames;
@@ -98,7 +106,17 @@ class IrPackedBody implements IrBodySource {
 		made.frozen = true;
 		made.edited = edited;
 		made.edits = edits;
+		made.storeEpoch = storeEpoch;
+		made.storeNumber = storeNumber;
 		return made;
+	}
+
+	public function numberIn(epoch:Int):Int
+		return storeEpoch == epoch ? storeNumber : -1;
+
+	public function numberedIn(epoch:Int, number:Int):Void {
+		storeEpoch = epoch;
+		storeNumber = number;
 	}
 
 	public inline function mayContain(opcode:IrOpcode):Bool

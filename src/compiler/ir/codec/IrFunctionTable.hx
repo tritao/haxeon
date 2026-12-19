@@ -21,11 +21,17 @@ class IrFunctionTable extends QueryObjectTable {
 
 	/**
 	 * The number (+ 1, 0 for unset) of every function the store holds, indexed by `IrFunction.version` (unique per `IrFunction`
-	 * instance in this process), and of every body by identity. Kept until the store is written whole.
+	 * instance in this process). Kept until the store is written whole. A body's number is with the body (`epoch`).
 	 */
 	final numbersByVersion:Array<Int> = [];
 
-	final bodyNumbers = new haxe.ds.ObjectMap<compiler.ir.IrBody, Int>();
+	/**
+	 * What the numbers of this table's bodies hold in (`IrBody.storeEpoch`): a number no other table of the process has, and a
+	 * new one whenever this table starts over (`restart`). A body numbered for another store, or for this one before it started
+	 * over, then reads as not numbered, and the table need hold no body to know its number: a session that keeps a body packed
+	 * would otherwise keep, through the table, each body a write decoded.
+	 */
+	var epoch = IrFunction.newVersion();
 
 	/**
 	 * The versions the kinds wrote into the segment being written (`version`), which it maps to numbers once every kind numbered its
@@ -43,7 +49,6 @@ class IrFunctionTable extends QueryObjectTable {
 
 	var next = 0;
 	var nextBody = 0;
-	var generation = 0;
 
 	/** The functions and bodies numbered since the last segment, which it writes. */
 	var pending:Array<IrFunction> = [];
@@ -124,12 +129,26 @@ class IrFunctionTable extends QueryObjectTable {
 	 * a load gives it back frozen.
 	 */
 	public function numberOfBody(body:compiler.ir.IrBody):Int {
-		var known = bodyNumbers.get(body);
-		if (known != null)
-			return known;
+		if (body.storeEpoch == epoch)
+			return body.storeNumber;
 		var number = nextBody++;
-		bodyNumbers.set(body, number);
+		body.storeEpoch = epoch;
+		body.storeNumber = number;
 		pendingBodies.push(body);
+		return number;
+	}
+
+	/**
+	 * The number of `fn`'s body, as `numberOfBody` gives it. The function is asked first, so one that holds a body the store has
+	 * packed or stored is not decoded for it; a body decoded to be written is not the one a later read gives, so its number is
+	 * noted with the form the function holds too.
+	 */
+	function numberOfBodyOf(fn:IrFunction):Int {
+		var known = fn.bodyNumberIn(epoch);
+		if (known >= 0)
+			return known;
+		var number = numberOfBody(fn.encodedBody());
+		fn.bodyNumberedIn(epoch, number);
 		return number;
 	}
 
@@ -224,11 +243,13 @@ class IrFunctionTable extends QueryObjectTable {
 	}
 
 	/** Numbers `body`, decoded from the store's body `number` at its first read (`IrStoredBody`), as the body the store holds. */
-	public function bodyDecoded(body:compiler.ir.IrBody, number:Int, bodyGeneration:Int):Void {
+	public function bodyDecoded(body:compiler.ir.IrBody, number:Int, bodyEpoch:Int):Void {
 		decodedBodies++;
 		decodedBy.set(reader, (decodedBy.get(reader) ?? 0) + 1);
-		if (bodyGeneration == generation)
-			bodyNumbers.set(body, number);
+		if (bodyEpoch == epoch) {
+			body.storeEpoch = epoch;
+			body.storeNumber = number;
+		}
 	}
 
 	/** The index of `type` in the identities of the segment being written, which `typeAt` reads back. */
@@ -299,7 +320,7 @@ class IrFunctionTable extends QueryObjectTable {
 	function save(output:QueryStoreWriter):Void {
 		// The functions' bodies are numbered first: a function is written as the number of its body.
 		// The identities follow the bodies, whose writing names them.
-		var functionBodies = [for (fn in pending) numberOfBody(fn.encodedBody())], identities = identities();
+		var functionBodies = [for (fn in pending) numberOfBodyOf(fn)], identities = identities();
 		output.int(nextBody - pendingBodies.length);
 		output.int(pendingBodies.length);
 		output.int(next - pending.length);
@@ -405,7 +426,7 @@ class IrFunctionTable extends QueryObjectTable {
 			if (nextPos > headersLength)
 				throw new InternalError("truncated IR body header in query store");
 			var bodyNumber = bodyBase + index;
-			loadedBodies[bodyNumber] = new IrStoredBody(this, generation, bodyNumber, cast bodies[index],
+			loadedBodies[bodyNumber] = new IrStoredBody(this, epoch, bodyNumber, cast bodies[index],
 				uncompressedSizes[index], headersBytes, headerPos, opcodeOffset, identities);
 			headerPos = nextPos;
 		}
@@ -439,10 +460,9 @@ class IrFunctionTable extends QueryObjectTable {
 
 	function restart():Void {
 		numbersByVersion.truncate(0);
-		bodyNumbers.clear();
 		next = 0;
 		nextBody = 0;
-		generation++;
+		epoch = IrFunction.newVersion();
 		pending = [];
 		pendingBodies = [];
 		versions = [];
@@ -505,7 +525,10 @@ private class IrFunctionTableState implements compiler.query.QueryStore.QueryTab
  */
 private class IrStoredBody implements compiler.ir.IrFunction.IrBodySource {
 	final table:IrFunctionTable;
-	final generation:Int;
+
+	/** The table's epoch when this body was loaded (`IrFunctionTable.epoch`), in which `number` is its number. */
+	final epoch:Int;
+
 	final number:Int;
 	var bytes:Null<haxe.io.Bytes>;
 	final uncompressedSize:Int;
@@ -515,11 +538,11 @@ private class IrStoredBody implements compiler.ir.IrFunction.IrBodySource {
 	var identities:Null<IrIdentityReader>;
 	var decoded:Null<compiler.ir.IrBody> = null;
 
-	public function new(table:IrFunctionTable, generation:Int, number:Int, bytes:haxe.io.Bytes,
+	public function new(table:IrFunctionTable, epoch:Int, number:Int, bytes:haxe.io.Bytes,
 			uncompressedSize:Int, headers:haxe.io.Bytes, headerOffset:Int, opcodeOffset:Int,
 			identities:IrIdentityReader) {
 		this.table = table;
-		this.generation = generation;
+		this.epoch = epoch;
 		this.number = number;
 		this.bytes = bytes;
 		this.uncompressedSize = uncompressedSize;
@@ -561,7 +584,17 @@ private class IrStoredBody implements compiler.ir.IrFunction.IrBodySource {
 		this.bytes = null;
 		this.headers = null;
 		this.identities = null;
-		table.bodyDecoded(made, number, generation);
+		table.bodyDecoded(made, number, epoch);
 		return made;
 	}
+
+	public function numberIn(epoch:Int):Int {
+		if (epoch == this.epoch)
+			return number;
+		var known = decoded;
+		return known != null && known.storeEpoch == epoch ? known.storeNumber : -1;
+	}
+
+	/** Nothing to note: every read gives the one decoded body, which carries its number. */
+	public function numberedIn(epoch:Int, number:Int):Void {}
 }

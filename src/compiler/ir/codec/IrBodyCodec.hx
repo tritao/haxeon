@@ -2246,4 +2246,12 @@ private class RawBodySource implements compiler.ir.IrFunction.IrBodySource {
 
 	public function mayContain(opcode:IrOpcode):Bool
 		return body().mayContain(opcode);
+
+	public function numberIn(epoch:Int):Int {
+		var body = known;
+		return body != null && body.storeEpoch == epoch ? body.storeNumber : -1;
+	}
+
+	/** Nothing to note: every read gives the one decoded body, which carries its number. */
+	public function numberedIn(epoch:Int, number:Int):Void {}
 }

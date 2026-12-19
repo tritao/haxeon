@@ -44,7 +44,47 @@ class IrPackedBodyMain {
 			warmAfterPacking(check, "Pos.hx",
 				StringTools.replace(posSource, "public final y:Int;", "public final y:Int; public final z:Int = 0;"));
 		}
+		numberedOnce();
 		Sys.println("IrPackedBodyMain: ok");
+	}
+
+	/**
+	 * A query store's table writes a packed body once and holds no decode of it: the number is noted with the packed form, so the
+	 * function stays packed, each later decode carries the number, and a function made of one adds no body to the next segment.
+	 */
+	static function numberedOnce():Void {
+		var session = newCompiler(initialSources(), false);
+		session.compile("Main");
+		var memos = session.sessionScope.stageMemos, made = memos.madeToPack.copy();
+		memos.pack();
+		var packed = [for (fn in made) if (!fn.bodyDecoded()) fn];
+		if (packed.length == 0)
+			throw "packing held no form packed";
+		var table = new compiler.ir.codec.IrFunctionTable();
+		for (fn in packed)
+			table.numberOf(fn);
+		@:privateAccess {
+			var writer = new compiler.query.QueryStore.QueryStoreWriter(), section = writer.beginSection();
+			table.save(writer);
+			writer.endSection(section);
+			var written = table.nextBody, epoch = table.epoch;
+			if (written != packed.length)
+				throw 'the store wrote $written bodies for ${packed.length} packed functions';
+			for (fn in packed) {
+				if (fn.bodyDecoded())
+					throw '${fn.name}: writing the store left a packed form held decoded';
+				var number = fn.bodyNumberIn(epoch), decoded = fn.encodedBody();
+				if (number < 0 || decoded.storeEpoch != epoch || decoded.storeNumber != number)
+					throw '${fn.name}: a decode of a body the store wrote does not carry its number';
+				table.numberOf(IrFunction.ofBody(decoded));
+			}
+			writer = new compiler.query.QueryStore.QueryStoreWriter();
+			section = writer.beginSection();
+			table.save(writer);
+			writer.endSection(section);
+			if (table.nextBody != written)
+				throw "the store wrote again a body it had written packed";
+		}
 	}
 
 	/**

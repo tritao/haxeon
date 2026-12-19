@@ -133,6 +133,15 @@ class IrBody #if haxeon extends runtime.memory.Span<Int> #end {
 	public var edits(default, null) = 0;
 
 	/**
+	 * The epoch of the query store's function table that numbered this body, and the number it gave (`IrFunctionTable.numberOfBody`);
+	 * 0 for a body no table numbered. The body carries them, and its packed form after it (`IrPackedBody`), so the table holds no
+	 * body to know it by. Only the thread that writes or loads the store writes them, while no build reads the body.
+	 */
+	public var storeEpoch = 0;
+
+	public var storeNumber = 0;
+
+	/**
 	 * The opcodes the body may hold, a bit each in three words (`IrOpcode.setWord`): set as rows are made or changed, never cleared
 	 * by an edit that drops a row, so a clear bit means no row has the opcode, and a pass that looks only at rows of opcodes the
 	 * body cannot hold skips it unread.

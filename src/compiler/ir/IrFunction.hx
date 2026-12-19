@@ -265,6 +265,12 @@ enum IrFunctionKind {
 interface IrBodySource {
 	function body():IrBody;
 	function mayContain(opcode:IrOpcode):Bool;
+
+	/** The number the store table of `epoch` gave the body (`IrBody.storeNumber`), or -1 when it gave none: asked without decoding. */
+	function numberIn(epoch:Int):Int;
+
+	/** Notes the number the store table of `epoch` gave the body, for a source whose decodes are each a new body to carry it. */
+	function numberedIn(epoch:Int, number:Int):Void;
 }
 
 /**
@@ -349,6 +355,25 @@ class IrFunction {
 			storedBody = packed;
 		if (storedBody != null)
 			knownBody = null;
+	}
+
+	/**
+	 * The number the store table of `epoch` gave this function's body, or -1 when it gave none, without decoding a body the
+	 * function holds packed or stored.
+	 */
+	public function bodyNumberIn(epoch:Int):Int {
+		var known = knownBody;
+		if (known != null)
+			return known.storeEpoch == epoch ? known.storeNumber : -1;
+		var source = storedBody;
+		return source == null ? -1 : source.numberIn(epoch);
+	}
+
+	/** Notes the number the store table of `epoch` gave this function's body with the form that holds it undecoded, if one does. */
+	public function bodyNumberedIn(epoch:Int, number:Int):Void {
+		var source = storedBody;
+		if (source != null)
+			source.numberedIn(epoch, number);
 	}
 
 	/**
