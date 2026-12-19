@@ -116,6 +116,11 @@ class NullSafety {
 			member = field.substr(field.lastIndexOf(".") + 1);
 		if (member.indexOf(".") >= 0 || member.indexOf("$") >= 0)
 			return;
+		// A class's copy of an interface default is the interface's code: the interface's rules and metadata decide its mode, as
+		// they decide the default's own check, and its warnings are the interface's (`compiler.semantic.InterfaceDefaults`).
+		var copiedFrom = interfaceDefaultOwner(owner, member);
+		if (copiedFrom != null)
+			owner = copiedFrom;
 		var declaration = declarationOf(owner),
 			memberMetadata = declaration == null ? null : declaration.member(member);
 		if (declaration == null || memberMetadata == null) {
@@ -148,6 +153,19 @@ class NullSafety {
 		context.nullSafetyWarns = resolved.warns;
 	}
 
+	/** The interface whose default class `owner`'s method `member` is a copy of, or null. */
+	function interfaceDefaultOwner(owner:String, member:String):Null<String> {
+		var classDecl = session.classDecls.header(owner);
+		if (classDecl == null)
+			return null;
+		for (method in classDecl.methods)
+			if (method.name == member) {
+				var copied = method.interfaceDefault;
+				return copied == null ? null : copied.owner;
+			}
+		return null;
+	}
+
 	/** The metadata of `owner`'s declaration and of its members, or null for a declaration the checker does not check. */
 	function declarationOf(owner:String):Null<CheckedDeclaration> {
 		var classDecl = session.classDecls.header(owner);
@@ -162,6 +180,21 @@ class NullSafety {
 							return method.metadata == null ? [] : method.metadata;
 						}
 					for (field in classDecl.fields)
+						if (field.name == name)
+							return field.metadata;
+					return null;
+				}
+			};
+		var interfaceDecl = session.interfaceDecls.header(owner);
+		if (interfaceDecl != null)
+			return {metadata: interfaceDecl.documentationMetadata ?? [],
+				span: interfaceDecl.span,
+				member: name -> {
+					session.readMember(FactAspect.Signature, owner, name);
+					for (method in interfaceDecl.methods)
+						if (method.name == name)
+							return method.metadata ?? [];
+					for (field in interfaceDecl.fields)
 						if (field.name == name)
 							return field.metadata;
 					return null;
