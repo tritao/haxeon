@@ -39,10 +39,10 @@
 			"why": "A no-op reuses the last build's IR: no stage runs."
 		},
 		"body_edit_allocated_bytes": {
-			"value": 104279312,
+			"value": 106588368,
 			"tolerance": 0.02,
 			"why": "A body-only edit of the entry module: deterministic for a given source tree.",
-			"raise_reason": "frozen inputs moved to 2150c644cba7: universal strict null safety and the unit cache: the old frozen inputs no longer type-check"
+			"raise_reason": "origin 4c30b854e (ADR 0047 stage 2: stdlib/haxeon core retired into std.*, std.StackTrace) added about 1.5 MB to every body edit, spread over many sites; cold allocations unchanged"
 		},
 		"body_edit_retyped_functions": {
 			"value": 3,
@@ -90,10 +90,10 @@
 			"raise_reason": "frozen inputs moved to 2150c644cba7: universal strict null safety and the unit cache: the old frozen inputs no longer type-check"
 		},
 		"late_body_edit_allocated_bytes": {
-			"value": 65286976,
+			"value": 67261656,
 			"tolerance": 0.02,
 			"why": "The body edit again after the signature edit: the session holds the rewrites of the constructor's callers, which an edit elsewhere must reuse. Deterministic for a given source tree.",
-			"raise_reason": "frozen inputs moved to 2150c644cba7: universal strict null safety and the unit cache: the old frozen inputs no longer type-check"
+			"raise_reason": "origin 4c30b854e (ADR 0047 stage 2: stdlib/haxeon core retired into std.*, std.StackTrace) added about 1.5 MB to every body edit, spread over many sites; cold allocations unchanged"
 		},
 		"late_body_edit_regenerated_functions": {
 			"value": 3,
