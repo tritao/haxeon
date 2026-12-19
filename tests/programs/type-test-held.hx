@@ -2,6 +2,8 @@
 // run through the type as a value, for classes and their bases, interfaces, enums, a generic class, a value class and
 // String and the core types, then the exact test and downcast, and the methods of the type values (std.TypeValue). A type
 // held only as a value, and a null type, test too.
+import std.Int64;
+
 interface Named {}
 
 class Base implements Named {
@@ -50,7 +52,7 @@ function heldType(value:Dynamic, type:TypeValue<Dynamic>):Bool
 function main():Int {
 	var values:Array<Dynamic> = [
 		new Base(), new Child(), new Box(1), new Box("s"), new Span(3), Red, Green(2), Elsewhere, "text", 5, 2.5, true,
-		[1], haxe.Int64.make(1, 2), null
+		[1], Int64.make(1, 2), null
 	];
 	for (value in values) {
 		if (held(value, Base) != (value is Base) || held(value, Child) != (value is Child))
@@ -67,7 +69,7 @@ function main():Int {
 			return 10;
 		if (heldType(value, Bool) != (value is Bool) || heldType(value, Array) != (value is Array))
 			return 11;
-		if (heldType(value, haxe.Int64) != (value is haxe.Int64) || heldType(value, Int32) != (value is Int))
+		if (heldType(value, Int64) != (value is Int64) || heldType(value, Int32) != (value is Int))
 			return 12;
 		if (heldType(value, Child) != (value is Child) || heldType(value, Color) != (value is Color))
 			return 13;

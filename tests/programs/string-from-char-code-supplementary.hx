@@ -34,8 +34,8 @@ function main():Int {
 function invalid(action:() -> Void):String {
 	try {
 		action();
-	} catch (error:String) {
-		return error;
+	} catch (error:Exception) {
+		return error.message;
 	}
 	return "no error";
 }

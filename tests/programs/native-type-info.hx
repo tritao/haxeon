@@ -16,13 +16,13 @@ function main():Int {
 		return 3;
 	if (info.fields[2].name != "ratio" || info.fields[2].offset != offsetof<Pair>("ratio"))
 		return 4;
-	if (info.fields[0].type != "native-scalar:u8" || info.fields[1].type != "haxe.Int64"
+	if (info.fields[0].type != "native-scalar:u8" || info.fields[1].type != "std.Int64"
 		|| info.fields[2].type != "native-scalar:f32")
 		return 5;
 	if (info.fields[0].annotations.length != 0 || info.fields[1].annotations.length != 0
 		|| info.fields[2].annotations.length != 0)
 		return 6;
-	if (info.hash != "6b6d0c437fdebe780b8ad2b7f610d4981fdbbc70761ea5019c1b22e20e494b15"
+	if (info.hash != "3bd4ae8bbdce2d885f7f7b8b057fc98ae657f560fb6a47842b3ba751fe40bfa1"
 		|| info.hash != typeInfo<Pair>().hash)
 		return 7;
 	return 42;
