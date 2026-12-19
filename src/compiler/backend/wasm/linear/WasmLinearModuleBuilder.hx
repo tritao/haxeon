@@ -63,6 +63,9 @@ class WasmLinearModuleBuilder {
 	var stringPoolBytesAddr:Int = 0;
 	var stringPoolOffsetsAddr:Int = 0;
 	var stringPoolCacheAddr:Int = 0;
+
+	/** The bytes of the pool's cache of materialized strings, which are zero until a string is first used. */
+	var stringPoolCacheBytes:Int = 0;
 	var stringPoolArenaCursor:Int = -1;
 	var stringPoolNarrow:Bool = false;
 	var stringPoolAllAscii:Bool = true;
@@ -228,6 +231,7 @@ class WasmLinearModuleBuilder {
 		stringPoolBytesAddr = 0;
 		stringPoolOffsetsAddr = 0;
 		stringPoolCacheAddr = 0;
+		stringPoolCacheBytes = 0;
 		stringPoolArenaCursor = -1;
 		if (pool.count > 0) {
 			var packed = pool.pack();
@@ -243,7 +247,8 @@ class WasmLinearModuleBuilder {
 			module.data.push({offset: stringPoolOffsetsAddr, bytes: packed.offsets, censusCategory: "strings"});
 			nextData = WasmModuleSupport.align(stringPoolOffsetsAddr + packed.offsets.length, 4);
 			stringPoolCacheAddr = nextData;
-			nextData = WasmModuleSupport.align(stringPoolCacheAddr + packed.count * 4, 8);
+			stringPoolCacheBytes = packed.count * 4;
+			nextData = WasmModuleSupport.align(stringPoolCacheAddr + stringPoolCacheBytes, 8);
 			var poolArenaAddr = nextData;
 			nextData = WasmModuleSupport.align(poolArenaAddr
 				+ pool.linearMaterializedBytes(WasmLayout.STRING_DATA_OFFSET, 8), 8);
@@ -569,9 +574,12 @@ class WasmLinearModuleBuilder {
 		return [I32Const(heapState), I32Load(offset)];
 
 	function finalizeExports():Void {
-		var initializer = WasmModuleSupport.hasFunction(program, "__init") ? functions.get("__init") : null;
-		if (initializer != null)
-			module.start = runtimeNeutral ? addNeutralStart(initializer) : initializer;
+		var initializer = WasmModuleSupport.hasFunction(program, "__init") ? functions.get("__init") : null,
+			clears = importedMemoryClears();
+		if (clears.length > 0 || runtimeNeutral && initializer != null)
+			module.start = addStart(initializer, clears);
+		else if (initializer != null)
+			module.start = initializer;
 		WasmModulePipeline.addStandardExports(module, functions, preferredEntry, exportedFunctions,
 			boundaryExportAdapters, "", runtimeNeutral ? addNeutralBoundary : null);
 		if (runtimeNeutral) {
@@ -602,14 +610,30 @@ class WasmLinearModuleBuilder {
 		}
 	}
 
-	function addNeutralStart(initializer:Int):Int {
-		var type = module.functionType(initializer);
-		if (type.parameters.length != 0 || type.results.length != 0)
-			throw new InternalError("Runtime-neutral profile requires __init to have type () -> ()");
-		var body:Array<compiler.backend.wasm.WasmTypes.WasmInstruction> = [Call(initializer)];
-		var pendingFlag = pendingExceptionFlag;
-		if (pendingFlag != null)
-			body = body.concat([GlobalGet(pendingFlag), If(null), Unreachable, End]);
+	/**
+	 * What the start function zeroes when the memory is imported: a memory the module owns starts zeroed, but an imported one
+	 * may hold what an earlier instance in it left, and the string pool's cache reads a zero as "not made yet".
+	 */
+	function importedMemoryClears():Array<compiler.backend.wasm.WasmTypes.WasmInstruction>
+		return !importMemory || stringPoolCacheBytes == 0 ? [] : [
+			I32Const(stringPoolCacheAddr),
+			I32Const(0),
+			I32Const(stringPoolCacheBytes),
+			MemoryFill
+		];
+
+	/** The start function: `clears`, then `__init` when there is one, which the runtime-neutral profile checks for a pending throw. */
+	function addStart(initializer:Null<Int>, clears:Array<compiler.backend.wasm.WasmTypes.WasmInstruction>):Int {
+		var body = clears.copy();
+		if (initializer != null) {
+			var type = module.functionType(initializer);
+			if (type.parameters.length != 0 || type.results.length != 0)
+				throw new InternalError("The start function requires __init to have type () -> ()");
+			body.push(Call(initializer));
+			var pendingFlag = pendingExceptionFlag;
+			if (runtimeNeutral && pendingFlag != null)
+				body = body.concat([GlobalGet(pendingFlag), If(null), Unreachable, End]);
+		}
 		body.push(Return);
 		return module.addFunction(new WasmFunction("__haxeon_start", {parameters: [], results: []}, [], body));
 	}
