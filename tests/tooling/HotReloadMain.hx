@@ -92,9 +92,9 @@ class HotReloadMain {
 		var decoded = HlSectionPatch.decode(patch);
 		if (decoded.moduleId.compare(initial.artifact.hashLink().runtimeIdentity.sub(4, 16)) != 0)
 			throw "HLP module identity does not match its load manifest";
-		// Value.value and the two callers that inlined it, each in its home's section: `main` is named after no declaration.
+		// Value.value and the two callers that inlined it, each in its home's section: `Main.main` is its module's.
 		var replaced = [for (section in decoded.content.replaced) section.path];
-		if (replaced.join(",") != "Probe,Value,$shared" || decoded.content.removed.length != 0)
+		if (replaced.join(",") != "Main,Probe,Value" || decoded.content.removed.length != 0)
 			throw 'HLP did not replace exactly the sections of the edited function and its inlining callers: $replaced';
 		var nativeDecoded = Patch.inspect(patch).unwrap();
 		if (nativeDecoded.baseRevision != decoded.baseRevision || nativeDecoded.revision != decoded.revision)
@@ -103,7 +103,7 @@ class HotReloadMain {
 			patch.length - 1)).match(Err(BadFormat(_))))
 			throw "native decoder accepted truncated HLP";
 		// Inlined callers also need regeneration when Value.value changes.
-		if (changed.changedFunctions.join(",") != "Probe.read,Value.value,main")
+		if (changed.changedFunctions.join(",") != "Main.main,Probe.read,Value.value")
 			throw 'compiler reported unexpected changed functions: ${changed.changedFunctions}';
 		// A section the loader cannot read refuses the whole patch, which leaves the module as it was.
 		var unreadable = decoded.content.replaced[0].bytes.sub(0, decoded.content.replaced[0].bytes.length);
@@ -189,7 +189,7 @@ class HotReloadMain {
 		compiler.update("Value.hx", "function value():Int { return 46; }");
 		compiler.update("Probe.hx", "function read():Int { var result = Value.value(); return result; }");
 		var pair = compiler.compile("Main");
-		if (pair.changedFunctions.join(",") != "Probe.read,Value.value,main")
+		if (pair.changedFunctions.join(",") != "Main.main,Probe.read,Value.value")
 			throw "two-function edit did not produce an atomic pair";
 		loaded.apply(new Patch(liveRevision, pair.revision, pair.artifact.hashLink().patchBytes,
 			pair.changedFunctions)).unwrap();
@@ -533,7 +533,7 @@ class HotReloadMain {
 
 	static function runDisposableGeneration(bytes:haxe.io.Bytes, identity:haxe.io.Bytes):Void {
 		var loaded = LoadedModule.load(bytes, identity).unwrap();
-		if (loaded.callInt(loaded.requireFunctionId("main")) != 42)
+		if (loaded.callInt(loaded.requireFunctionId("Main.main")) != 42)
 			throw "disposable generation returned the wrong value";
 		loaded.dispose();
 	}
@@ -605,7 +605,7 @@ class HotReloadMain {
 			loaded.apply(new Patch(baseRevision, changed.revision, changed.artifact.hashLink().patchBytes,
 				changed.changedFunctions)).unwrap();
 			baseRevision = changed.revision;
-			if (loaded.callInt(loaded.requireFunctionId("main")) != 42)
+			if (loaded.callInt(loaded.requireFunctionId("Main.main")) != 42)
 				throw 'step $step: the patched module does not run the edited program';
 		}
 		loaded.dispose();
@@ -632,7 +632,7 @@ class HotReloadMain {
 		var first = compiler.compile("Main"),
 			hashLink = first.artifact.hashLink(),
 			loaded = LoadedModule.load(hashLink.hashLinkBytes().flatten(), hashLink.runtimeIdentity).unwrap(),
-			main = loaded.requireFunctionId("main"),
+			main = loaded.requireFunctionId("Main.main"),
 			areaSlot = hashLink.functionIndices.get("Shape.area");
 		if (hashLink.functionIndices.exists("StringTools.hex"))
 			throw "a live build kept a standard-library function nothing calls";
@@ -734,7 +734,7 @@ class HotReloadMain {
 			var initial = compiler.compile("Main");
 			var loaded = LoadedModule.load(initial.artifact.hashLink().hashLinkBytes().flatten(),
 				initial.artifact.hashLink().runtimeIdentity).unwrap(),
-				mainId = loaded.requireFunctionId("main");
+				mainId = loaded.requireFunctionId("Main.main");
 			compiler.update("Main.hx", fixture.after);
 			var changed = compiler.compile("Main");
 			if (changed.requiresReload || changed.artifact.hashLink().patchBytes == null
@@ -756,7 +756,7 @@ class HotReloadMain {
 		var initial = compiler.compile("Main"),
 			loaded = LoadedModule.load(initial.artifact.hashLink().hashLinkBytes().flatten(),
 				initial.artifact.hashLink().runtimeIdentity).unwrap(),
-			runningMain = loaded.requireFunctionId("main");
+			runningMain = loaded.requireFunctionId("Main.main");
 		compiler.acknowledgePublication(initial.revision);
 		var state = compiler.exportIdentityState();
 		if (state.compare(compiler.exportIdentityState()) != 0)
@@ -773,7 +773,7 @@ class HotReloadMain {
 		var changed = resumed.compile("Main");
 		if (changed.revision != initial.revision + 1
 			|| changed.changedFunctions.length != 1
-			|| changed.changedFunctions.indexOf("main") < 0
+			|| changed.changedFunctions.indexOf("Main.main") < 0
 			|| changed.changedFunctions.indexOf("Main.helper") >= 0
 			|| changed.artifact.hashLink().patchBytes == null)
 			throw 'Restarted compiler did not emit the revision-2 patch of main alone: ${changed.changedFunctions}';
@@ -825,8 +825,8 @@ class HotReloadMain {
 		// Both functions name the edited source snapshot, including the unchanged body.
 		restoredAssembler.livePatching = true;
 		uninterruptedAssembler.sources = restoredAssembler.sources = editedCompiler.sourceAnchors();
-		var uninterrupted = uninterruptedAssembler.assemble(edited, ["Main.add", "main"], Patch),
-			restored = restoredAssembler.assemble(edited, ["Main.add", "main"], Patch);
+		var uninterrupted = uninterruptedAssembler.assemble(edited, ["Main.add", "Main.main"], Patch),
+			restored = restoredAssembler.assemble(edited, ["Main.add", "Main.main"], Patch);
 		if (uninterrupted.revision != restored.revision
 			|| uninterrupted.changedFunctions.join(",") != restored.changedFunctions.join(",")
 			|| encodedFunctions(uninterrupted.module) != encodedFunctions(restored.module)
@@ -876,7 +876,7 @@ class HotReloadMain {
 		var initial = compiler.compile("Main"),
 			loaded = LoadedModule.load(initial.artifact.hashLink().hashLinkBytes().flatten(),
 				initial.artifact.hashLink().runtimeIdentity).unwrap(),
-			mainId = loaded.requireFunctionId("main"),
+			mainId = loaded.requireFunctionId("Main.main"),
 			capacity = loaded.stats().typeCapacity,
 			types = loaded.stats().types;
 		// At least the reserve: a sectioned load sizes the table before it merges the types its sections share.
@@ -908,7 +908,7 @@ class HotReloadMain {
 		var initial = compiler.compile("Main"),
 			loaded = LoadedModule.load(initial.artifact.hashLink().hashLinkBytes().flatten(),
 				initial.artifact.hashLink().runtimeIdentity).unwrap(),
-			mainId = loaded.requireFunctionId("main"),
+			mainId = loaded.requireFunctionId("Main.main"),
 			revision = initial.revision;
 		for (step in 1...21) {
 			compiler.update("Main.hx", source(step));

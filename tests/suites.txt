@@ -237,6 +237,8 @@ edit-replay-restart              ci          unless-env=SKIP_COMPILER_GUARDS -- 
 fatal-stack-integration          ci          -- python3 tests/integration/test-fatal-stack.py
 jit-stack-probe                  ci          -- python3 tests/integration/test-jit-stack-probe.py
 jit-catch-registers              ci          -- python3 tests/integration/test-jit-catch-registers.py
+# Live patches loaded into a running HashLink module: selective sections, atomic pairs, JIT code retirement, domain reloads.
+hot-reload                       ci          -- bash tests/integration/test-hot-reload.sh
 # The cross-language benchmark programs build and give their expected output with Haxeon and stock Haxe/HashLink
 # (no timing): nothing else compiles them, and lru stopped compiling unnoticed once (a612f7495).
 cross-lang-benchmarks            ci          -- python3 benchmarks/cross-lang/run.py --test-only --langs haxeon,haxe-hl --json out/cross-lang-test.json
