@@ -1546,8 +1546,8 @@ private class SectionEncoder {
 			for (position in owned)
 				code.functions[position].unpack();
 			if (memoize) {
-				own = new HlSectionReads();
-				named = new HlSectionReads();
+				own = HlSectionReads.withRoomOf(kept == null ? null : kept.own);
+				named = HlSectionReads.withRoomOf(kept == null ? null : kept.named);
 				var activeDigest = fingerprint == null ? sectionDigest : null;
 				if (activeDigest != null)
 					activeDigest.reset();
@@ -3093,6 +3093,19 @@ private class HlSectionReads {
 	public var exactObjects(default, null) = true;
 
 	public function new() {}
+
+	/** Reads to record into, with room for as many as `last` holds: a section encoded again reads about as much as it did. */
+	public static function withRoomOf(last:Null<HlSectionReads>):HlSectionReads {
+		var made = new HlSectionReads();
+		if (last != null) {
+			made.ints.reserve(last.ints.length);
+			made.floats.reserve(last.floats.length);
+			made.strings.reserve(last.strings.length);
+			made.types.reserve(last.types.length);
+			made.objects.reserve(last.objects.length);
+		}
+		return made;
+	}
 
 	public inline function isChecking():Bool
 		return checking;
