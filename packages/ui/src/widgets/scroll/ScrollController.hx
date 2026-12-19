@@ -1,5 +1,7 @@
 package haxeon.ui.widgets.scroll;
 
+import haxeon.ui.semantics.Semantics.LiveSemantics;
+import haxeon.ui.semantics.Semantics.SemanticsRangeSource;
 import haxeon.ui.widgets.scroll.ScrollView;
 
 /**
@@ -17,6 +19,10 @@ class ScrollController implements haxeon.ui.animation.Animation {
 	var boundScheduler:Null<haxeon.ui.animation.AnimationScheduler>;
 	var boundOwner:Null<ScrollBinding>;
 	var boundChanged:Null<ScrollController->Void>;
+
+	/** The range its scrollbar on each axis reports, made when first asked, so a scrollbar built again reads the same one. */
+	var verticalRange:Null<ScrollbarRange> = null;
+	var horizontalRange:Null<ScrollbarRange> = null;
 
 	/** How far the content is scrolled left, in logical pixels. */
 	public var offsetX(default, null):Float;
@@ -448,4 +454,30 @@ class ScrollController implements haxeon.ui.animation.Animation {
 
 	static function finiteNonNegative(value:Float):Bool
 		return value.isFinite() && value >= 0.0;
+
+	/** What the scrollbar on the `vertical` or horizontal axis reads while it is shown: the offset, out of how far it goes. */
+	internal function scrollbarSemantics(vertical:Bool):LiveSemantics {
+		var range = vertical ? verticalRange : horizontalRange;
+		if (range == null) {
+			range = new ScrollbarRange(this, vertical);
+			if (vertical) verticalRange = range;
+			else horizontalRange = range;
+		}
+		return LiveSemantics.ofRange(range);
+	}
+}
+
+/** A scrollbar's accessible position: its controller's offset along one axis, out of how far it can scroll. */
+private class ScrollbarRange implements SemanticsRangeSource {
+	final controller:ScrollController;
+	final vertical:Bool;
+
+	public function new(controller:ScrollController, vertical:Bool) {
+		this.controller = controller;
+		this.vertical = vertical;
+	}
+
+	public function semanticsRangeValue():Float return vertical ? controller.offsetY : controller.offsetX;
+
+	public function semanticsRangeMaximum():Float return vertical ? controller.maxScrollY : controller.maxScrollX;
 }

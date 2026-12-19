@@ -2,6 +2,7 @@ package haxeon.ui.semantics;
 
 import haxeon.ui.core.RenderNode;
 import haxeon.ui.semantics.Semantics;
+import haxeon.ui.semantics.Semantics.LiveSemantics;
 import haxeon.ui.widgets.controls.Button;
 import haxeon.ui.widgets.controls.Checkbox;
 import haxeon.ui.widgets.controls.ComboBox;
@@ -39,16 +40,18 @@ class AccessibilityAudit {
 			issues.push(new AccessibilityIssue(node.id.value, "duplicate-id",
 				"Render node IDs must be unique within a frame"));
 		ids.set(node.id.value, true);
-		var semantics:Null<Semantics> = cast node.semantics;
+		var semantics = node.semantics;
 		if ((node.focusable || semantics != null && !semantics.actions.isEmpty()) && semantics == null)
 			issues.push(new AccessibilityIssue(node.id.value, "missing-semantics",
 				"Interactive nodes need an accessibility role and state"));
 		if (semantics != null) {
-			var value = semantics.value;
+			var live = node.liveSemantics;
+			var value = LiveSemantics.readValue(live, semantics.value);
+			var documentLength = LiveSemantics.readDocumentLength(live, value);
 			var valueEnd = semantics.textStart + (value == null ? 0 : value.codePointCount());
-			if (semantics.textStart < 0 || semantics.documentLength < 0 || valueEnd > semantics.documentLength)
+			if (semantics.textStart < 0 || valueEnd > documentLength)
 				issues.push(new AccessibilityIssue(node.id.value, "text-range-out-of-bounds",
-					'Text range ${semantics.textStart}...${valueEnd} must fit within document length ${semantics.documentLength}'));
+					'Text range ${semantics.textStart}...${valueEnd} must fit within document length ${documentLength}'));
 			var noSelection = semantics.selectionStart == -1 && semantics.selectionEnd == -1;
 			var validSelection = semantics.selectionStart >= semantics.textStart
 				&& semantics.selectionStart <= semantics.selectionEnd && semantics.selectionEnd <= valueEnd;
@@ -83,9 +86,11 @@ class AccessibilityAudit {
 			if (isExpandable && !semantics.actions.contains(requiredExpansionAction))
 				issues.push(new AccessibilityIssue(node.id.value, "expandable-missing-actions",
 					"Expandable items need an action matching their current expanded state"));
+			var numericValue = LiveSemantics.readRangeValue(live, semantics.numericValue),
+				numericMaximum = LiveSemantics.readRangeMaximum(live, semantics.numericMaximum);
 			if ((semantics.role == AccessibilityRole.Slider || semantics.role == AccessibilityRole.ProgressBar)
-				&& (semantics.numericMinimum > semantics.numericMaximum || semantics.numericValue
-				< semantics.numericMinimum || semantics.numericValue > semantics.numericMaximum))
+				&& (semantics.numericMinimum > numericMaximum || numericValue < semantics.numericMinimum
+				|| numericValue > numericMaximum))
 				issues.push(new AccessibilityIssue(node.id.value, "range-out-of-bounds",
 					"The numeric value must fall within its declared range"));
 			if (semantics.role == AccessibilityRole.CollectionItem && semantics.setSize > 0
@@ -115,7 +120,7 @@ class AccessibilityAudit {
 
 	static function hasSelectedTab(node:RenderNode):Bool {
 		for (child in node.children) {
-			var semantics:Null<Semantics> = cast child.semantics;
+			var semantics = child.semantics;
 			if (semantics != null && semantics.role == AccessibilityRole.TabList)
 				continue;
 			if (semantics != null && semantics.role == AccessibilityRole.Tab
@@ -133,7 +138,7 @@ class AccessibilityAudit {
 		var ancestor = node.parent;
 		while (ancestor != null && grid == null) {
 			var current:RenderNode = cast ancestor;
-			var semantics:Null<Semantics> = cast current.semantics;
+			var semantics = current.semantics;
 			if (semantics != null && semantics.role == AccessibilityRole.Grid)
 				grid = semantics;
 			ancestor = current.parent;

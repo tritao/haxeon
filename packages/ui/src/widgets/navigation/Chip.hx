@@ -91,10 +91,9 @@ struct Chip implements Component implements Equatable {
 		var node = NavUi.box(context, id, Kind, styleId, rootStyle);
 		node.focusable = true;
 		node.enabled = true;
-		var semantics = new Semantics(AccessibilityRole.Button, label);
-		semantics.actions = AccessibilityAction.Activate;
-		if (active) semantics.states |= AccessibilityState.Selected;
-		node.semantics = semantics;
+		node.semantics = new Semantics(AccessibilityRole.Button, label,
+			states: active ? AccessibilityState.Selected : AccessibilityState.empty(),
+			actions: AccessibilityAction.Activate);
 		if (onClick != null) {
 			var latest:Void->Chip = context.latest();
 			node.onActivate((_:UiEvent) -> {
@@ -121,9 +120,8 @@ struct Chip implements Component implements Equatable {
 					var clearNode = NavUi.box(context, context.rootId(ClearType.name), ClearType, "clear", clearStyle);
 					clearNode.focusable = true;
 					clearNode.enabled = true;
-					var clearSemantics = new Semantics(AccessibilityRole.Button, "Clear " + label);
-					clearSemantics.actions = AccessibilityAction.Activate;
-					clearNode.semantics = clearSemantics;
+					clearNode.semantics = new Semantics(AccessibilityRole.Button, "Clear " + label,
+						actions: AccessibilityAction.Activate);
 					clearNode.onActivate((event:UiEvent) -> {
 						event.stopPropagation();
 						if (onClear != null) onClear();

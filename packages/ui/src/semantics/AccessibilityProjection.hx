@@ -1005,14 +1005,17 @@ internal class AccessibilityProjection {
 	static function recordAt(node:RenderNode, parent:Int, key:Int, states:AccessibilityState,
 			actions:AccessibilityAction, bounds:Rect, flags:Int, clip:Rect, semantics:Semantics,
 			kept:Null<AccessibilitySnapshotNode>):AccessibilitySnapshotNode {
-		return kept != null && kept.projects(parent, key, states, actions, bounds, flags, clip, semantics) ? kept
+		// Semantics projected for a scroll or clip without its own read nothing.
+		var live = node.semantics == null ? null : node.liveSemantics;
+		return kept != null && kept.projects(parent, key, states, actions, bounds, flags, clip, semantics, live) ? kept
 			: new AccessibilitySnapshotNode(node.id.value, parent, key, semantics.role, states, actions, bounds, flags,
-			clip, semantics);
+			clip, semantics, live);
 	}
 
 	/** The semantics `node` is projected with: its own, a scroll area's or group's for a scroll or clip, or none. */
 	static function semanticsOf(node:RenderNode):Null<Semantics> {
-		if (node.semantics != null) return cast node.semantics;
+		var own = node.semantics;
+		if (own != null) return own;
 		var style = node.storedStyle;
 		// One that clips is projected for its content, which NativeKit clips by its record.
 		if (!style.clipHorizontal && !style.clipVertical && node.scroll == null && !floatsClipped(node)) return null;
@@ -1037,9 +1040,8 @@ internal class AccessibilityProjection {
 	/** Whether `node` itself is enabled, by its flag and by its semantics. */
 	static function ownEnabled(node:RenderNode):Bool {
 		if (!node.enabled) return false;
-		if (node.semantics == null) return true;
-		var semantics:Semantics = cast node.semantics;
-		return !semantics.states.contains(AccessibilityState.Disabled);
+		var semantics = node.semantics;
+		return semantics == null || !semantics.states.contains(AccessibilityState.Disabled);
 	}
 
 	/** The projected node whose region holds `node`: `Top` for the top level, `Outside` when it is not projected. */
@@ -1138,7 +1140,7 @@ internal class AccessibilityProjection {
 		records.set(id, record);
 		if (record.flags & RelativeBounds == 0) surfaceLocalIds.add(id);
 		else surfaceLocalIds.remove(id);
-		if (record.semantics.readsSources()) liveIds.add(id);
+		if (record.live != null) liveIds.add(id);
 		else liveIds.remove(id);
 	}
 

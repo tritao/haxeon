@@ -293,11 +293,9 @@ struct TreeView implements Stateful<TreeViewState> implements Equatable {
 		rootStyle.width = viewportStyle.width;
 		rootStyle.height = viewportStyle.height;
 		root.style = rootStyle;
-		var semantics = new Semantics(AccessibilityRole.Tree) {
-			setSize = tree.visibleCount,
-			orientation = AccessibilityOrientation.Vertical,
-			actions = AccessibilityAction.ScrollForward | AccessibilityAction.ScrollBackward
-		};
+		var semantics = new Semantics(AccessibilityRole.Tree,
+			actions: AccessibilityAction.ScrollForward | AccessibilityAction.ScrollBackward, setSize: tree.visibleCount,
+			orientation: AccessibilityOrientation.Vertical);
 		root.semantics = semantics;
 		root.add(context.buildKeyed(new Key("scroll-view"), viewport));
 		if (canDragItem != null && canDropItem != null && onItemDrop != null) state.drag.attach(root, tree, context);
@@ -1423,21 +1421,17 @@ private struct TreeViewRow implements Component implements Equatable {
 					selected ? selectedColor : normalHover);
 			});
 			node.focusable = true;
-			var semantics = new Semantics(AccessibilityRole.TreeItem) {
-				label = itemKey,
-				actions = AccessibilityAction.Activate | AccessibilityAction.Select
-			};
-			if (entry.hasChildren) semantics.actions |= entry.expanded
+			var actions = AccessibilityAction.Activate | AccessibilityAction.Select;
+			if (entry.hasChildren) actions |= entry.expanded
 				? AccessibilityAction.Collapse : AccessibilityAction.Expand;
-			semantics.states |= AccessibilityState.Focusable;
-			if (selected) semantics.states |= AccessibilityState.Selected;
-			if (entry.expanded) semantics.states |= AccessibilityState.Expanded;
+			var states = AccessibilityState.Focusable;
+			if (selected) states |= AccessibilityState.Selected;
+			if (entry.expanded) states |= AccessibilityState.Expanded;
 			var branchEntry:Null<TreeBranch> = Std.isOfType(entry, TreeBranch) ? cast entry : null;
-			semantics.positionInSet = branchEntry != null
+			node.semantics = new Semantics(AccessibilityRole.TreeItem, itemKey, states:, actions:,
+				positionInSet: branchEntry != null
 				? (branchEntry.parentBranch == null ? branchEntry.rootIndex + 1 : branchEntry.siblingIndex + 1)
-				: entry.depth + 1;
-			semantics.hierarchyLevel = entry.depth + 1;
-			node.semantics = semantics;
+				: entry.depth + 1, hierarchyLevel: entry.depth + 1);
 			// The tree applies click and menu selection itself, so modifiers can extend it.
 			node.on(UiEventKind.Click, event -> {
 				if (event.button == 0) onClick(event);
@@ -1537,9 +1531,8 @@ private class TreeDisclosure implements View {
 			};
 			var node = context.createNode(context.rootId("disclosure"), LayoutVisualKind.Box, style);
 			node.focusable = true;
-			var semantics = new Semantics(AccessibilityRole.Button, expanded ? "Collapse" : "Expand");
-			semantics.actions = AccessibilityAction.Activate;
-			node.semantics = semantics;
+			node.semantics = new Semantics(AccessibilityRole.Button, expanded ? "Collapse" : "Expand",
+				actions: AccessibilityAction.Activate);
 			var activate = (event:UiEvent) -> {
 				onToggle();
 				event.stopPropagation();

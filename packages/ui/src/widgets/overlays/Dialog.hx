@@ -99,10 +99,8 @@ class Dialog implements View {
 				new StyleIdentity(Kind, styleId), rootStyle);
 			root.focusTrap = true;
 			root.hitTestSelf = false;
-			var semantics = new Semantics(AccessibilityRole.Dialog, title);
-			semantics.states |= AccessibilityState.Modal;
-			if (hasDismissHandler) semantics.actions |= AccessibilityAction.Dismiss;
-			root.semantics = semantics;
+			root.semantics = new Semantics(AccessibilityRole.Dialog, title, states: AccessibilityState.Modal,
+				actions: hasDismissHandler ? AccessibilityAction.Dismiss : AccessibilityAction.empty());
 
 			var backdropStyle = new LayoutStyle {
 				width = LayoutAxis.grow(),

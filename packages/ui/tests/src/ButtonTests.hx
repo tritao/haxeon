@@ -25,7 +25,8 @@ import std.test.Expect;
 	var store = new StateStore();
 	var context = new BuildContext(store, null, null, null, Theme.light());
 	context.beginFrame();
-	var root = context.build(new Button("Add", leadingIcon: IconName.Search, trailingIcon: IconName.ChevronDown)).node();
+	var root = context.build(new Button("Add", leadingIcon: IconName.Search,
+		trailingIcon: IconName.ChevronDown)).node();
 	store.endFrame();
 	if (root.children.length != 3) return Expect.fail("icon, label and icon: " + root.children.length);
 	var leading = root.children[0], trailing = root.children[2];
@@ -47,8 +48,8 @@ import std.test.Expect;
 	sheet.rule(StyleSelector.widget(Button.Kind).state(StyleState.Hovered),
 		[StyleValue.width(LayoutAxis.fixed(150))]);
 	context.setStyleSheet(sheet);
-	var semantics = new Semantics(AccessibilityRole.ComboBox, "Choose", "First");
-	semantics.actions = AccessibilityAction.Expand | AccessibilityAction.SetValue;
+	var semantics = new Semantics(AccessibilityRole.ComboBox, "Choose", "First",
+		actions: AccessibilityAction.Expand | AccessibilityAction.SetValue);
 	var decoration = new ButtonDecoration(), focuses = 0, blurs = 0;
 	// What the caller adds goes through a modifier: listeners, a placement and an extra child.
 	var modifier = new RootModifier();

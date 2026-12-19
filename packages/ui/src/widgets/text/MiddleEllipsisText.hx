@@ -54,7 +54,8 @@ class MiddleEllipsisText implements View {
 			var labelOverride = TextStyleOverride.combine(textStyle, TextStyleOverride.paragraph(TextWrap.None));
 			var built = new Text(value, style, null, labelOverride).makeNode(context);
 			built.truncation = middle ? TextTruncation.Middle : TextTruncation.End;
-			if (built.semantics != null) built.semantics.label = value;
+			var described = built.semantics;
+			if (described != null) built.semantics = described.with(label: value);
 			node = built;
 			return built;
 		});

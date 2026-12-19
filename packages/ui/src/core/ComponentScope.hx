@@ -4,6 +4,7 @@ import haxeon.ui.LayoutStyle;
 import haxeon.ui.core.BuildContext;
 import haxeon.ui.core.RenderNode;
 import haxeon.ui.core.RootModifier.AppliedModifier;
+import haxeon.ui.semantics.Semantics;
 import haxeon.ui.style.ComputedStyle;
 import haxeon.ui.style.StyleScope;
 import std.reactive.ReactiveDependencySet;
@@ -221,6 +222,33 @@ internal class ComponentScope extends ReactiveDependencySet implements Disposabl
 		var scope:Null<ComponentScope> = this;
 		while (scope != null && scope.root == node) {
 			scope.boundary.style = node.storedStyle;
+			for (modifier in scope.modifiers) scope.applied.push(modifier.apply(node));
+			scope = scope.parentScope;
+		}
+	}
+
+	/** The semantics `node` has from its body: on this scope's root, without what the callers' modifiers give it. */
+	@:allow(haxeon.ui.core.LiveTextBinding) @:allow(haxeon.ui.core.SemanticsLabelBinding)
+	function bodySemantics(node:RenderNode):Null<Semantics> {
+		return node == root ? boundary.semantics : node.semantics;
+	}
+
+	/**
+	 * Gives `node` the semantics `semantics` as its body's own, as the body's label bindings do. On this scope's root, as
+	 * in `restyleBody`, the callers' modifiers are taken off and applied again on top of them, and each scope forwarding
+	 * the root records them as what its body built, so they are no caller's change.
+	 */
+	@:allow(haxeon.ui.core.LiveTextBinding) @:allow(haxeon.ui.core.SemanticsLabelBinding)
+	function describeBody(node:RenderNode, semantics:Semantics):Void {
+		if (node != root) {
+			node.semantics = semantics;
+			return;
+		}
+		removeSharedModifiers(this, node);
+		node.semantics = semantics;
+		var scope:Null<ComponentScope> = this;
+		while (scope != null && scope.root == node) {
+			scope.boundary.semantics = node.semantics;
 			for (modifier in scope.modifiers) scope.applied.push(modifier.apply(node));
 			scope = scope.parentScope;
 		}

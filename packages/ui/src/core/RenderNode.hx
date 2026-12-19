@@ -23,6 +23,7 @@ import haxeon.ui.style.ComputedStyle;
 import haxeon.ui.style.Decoration;
 import haxeon.ui.style.StyleProperty;
 import haxeon.ui.semantics.Semantics;
+import haxeon.ui.semantics.Semantics.LiveSemantics;
 import haxeon.platform.app.PlatformClock;
 import haxeon.ui.core.Key;
 import haxeon.ui.core.TreeDiff;
@@ -496,6 +497,13 @@ class RenderNode {
 
 	/** What assistive technology is told about the node; null for a node with nothing to say. */
 	public var semantics:Null<Semantics>;
+
+	/** What its semantics read while it is shown, a value or a range that follows state; null when they read nothing. */
+	public var liveSemantics:Null<LiveSemantics>;
+
+	/** The value assistive technology reads for it: from its live source, if it has one, else what its semantics declare. */
+	public function accessibleValue():Null<String>
+		return LiveSemantics.readValue(liveSemantics, semantics?.value);
 	/** Revision of paint/text content consumed by retained scene caches. */
 	public var contentRevision(default, set):Int = 1;
 	/** Display-list invalidation independent of native layout content. */
@@ -551,6 +559,7 @@ class RenderNode {
 		windowDecoration = null;
 		windowDecorationCursor = null;
 		semantics = null;
+		liveSemantics = null;
 		paintRevision = 1;
 		invalidationFlags = UiDirtyFlag.NeedsBuild
 			| UiDirtyFlag.NeedsStyle | UiDirtyFlag.NeedsTextLayout | UiDirtyFlag.NeedsLayout
@@ -881,6 +890,7 @@ class RenderNode {
 		prior.compositeRevision = compositeRevision;
 		prior.hitTestBehavior = hitTestBehavior;
 		prior.semantics = semantics;
+		prior.liveSemantics = liveSemantics;
 		prior.enabled = enabled;
 		prior.focusable = focusable;
 		prior.focusTrap = focusTrap;
@@ -1465,8 +1475,8 @@ class RenderNode {
 			geometryChanged = true;
 			invalidationFlags |= UiDirtyFlag.NeedsHitGeometry;
 		}
-		if (!Semantics.same(semantics,
-			previous.semantics) || enabled != previous.enabled || focusable != previous.focusable || focusTrap
+		if (semantics != previous.semantics || liveSemantics != previous.liveSemantics || enabled != previous.enabled
+			|| focusable != previous.focusable || focusTrap
 			!= previous.focusTrap || tabIndex != previous.tabIndex) invalidationFlags |= UiDirtyFlag.NeedsSemantics;
 		if (contentChanged) {
 			contentRevision++;

@@ -145,10 +145,8 @@ internal struct SelectionPopup implements Stateful<SelectionPopupScrollState> im
 		dropdown.anchor = new LayoutAnchor(target: Node(trigger.value), side: AnchorSide.Below, gap: 4.0,
 			flip: true,
 			margin: edge, matchAnchor: true, limitToRoom: true);
-		var listSemantics = new Semantics(AccessibilityRole.List, "Options") {
-			orientation = AccessibilityOrientation.Vertical,
-			actions = AccessibilityAction.ScrollForward | AccessibilityAction.ScrollBackward
-		};
+		var listSemantics = new Semantics(AccessibilityRole.List, "Options", actions: AccessibilityAction.ScrollForward
+			| AccessibilityAction.ScrollBackward, orientation: AccessibilityOrientation.Vertical);
 		dropdown.semantics = listSemantics;
 		// A menu owns wheel input even at its limits or when all options fit.
 		// Otherwise its enclosing scroll view moves underneath the open popup.
@@ -206,11 +204,9 @@ internal struct SelectionPopup implements Stateful<SelectionPopupScrollState> im
 			optionStyle.padding = new Insets(26.0, 5.0, 9.0, 5.0);
 			var optionEnabled = isEnabled(originalIndex);
 			var optionSelected = sameValue(option.value, selectedValue);
-			var optionSemantics = new Semantics(AccessibilityRole.ListItem, option.label) {
-				actions = optionEnabled ? AccessibilityAction.Select : AccessibilityAction.empty(),
-				setSize = visibleIndices.length,
-				positionInSet = position + 1
-			};
+			var optionSemantics = new Semantics(AccessibilityRole.ListItem, option.label,
+				actions: optionEnabled ? AccessibilityAction.Select : AccessibilityAction.empty(),
+				setSize: visibleIndices.length, positionInSet: position + 1);
 			var optionButton = new Button(option.label, optionStyle, () -> {
 				var handler = latest().onSelect;
 				if (handler != null) handler(originalIndex);

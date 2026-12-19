@@ -73,9 +73,8 @@ struct Spinner implements Stateful<SpinnerPainter> implements Equatable {
 	public function body(context:BuildContext, painter:SpinnerPainter):ViewRoot {
 		var style = defaultStyle(context.theme.tokens).overriddenBy(this.style);
 		var node = context.createNode(context.rootId("spinner"), LayoutVisualKind.Custom, style);
-		var semantics = new Semantics(AccessibilityRole.ProgressBar, label, running ? "Indeterminate" : "Paused");
-		if (running) semantics.states = AccessibilityState.Busy;
-		node.semantics = semantics;
+		node.semantics = new Semantics(AccessibilityRole.ProgressBar, label, running ? "Indeterminate" : "Paused",
+			states: running ? AccessibilityState.Busy : AccessibilityState.empty());
 
 		var resolvedColor = color == null ? context.theme.tokens.accent : color;
 		painter.configure(variant, resolvedColor, speed);

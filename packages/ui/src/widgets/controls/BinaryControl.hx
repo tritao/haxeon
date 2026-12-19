@@ -144,12 +144,12 @@ struct BinaryControl implements Component implements Equatable {
 		context.applyStyled(node, identity, computed, authored);
 		node.focusable = enabled;
 		node.enabled = enabled;
+		var states = checked ? AccessibilityState.Checked : AccessibilityState.empty();
+		if (!enabled) states |= AccessibilityState.Disabled;
 		var semantics = new Semantics(toggle ? AccessibilityRole.Switch : AccessibilityRole.Checkbox,
 			accessibilityLabel == null ? label : accessibilityLabel,
-			indeterminate ? "mixed" : checked ? "true" : "false");
-		semantics.actions = toggle ? AccessibilityAction.Toggle : AccessibilityAction.Activate;
-		if (checked) semantics.states |= AccessibilityState.Checked;
-		if (!enabled) semantics.states |= AccessibilityState.Disabled;
+			indeterminate ? "mixed" : checked ? "true" : "false", states:,
+			actions: toggle ? AccessibilityAction.Toggle : AccessibilityAction.Activate);
 		node.semantics = semantics;
 
 		var indicatorStyle = new LayoutStyle {

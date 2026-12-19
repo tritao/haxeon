@@ -115,7 +115,7 @@ class UiInspector {
 	static function append(node:RenderNode, parentId:Int, depth:Int,
 			focused:Null<NodeId>, hovered:Null<NodeId>, pressed:Null<NodeId>,
 			output:Array<UiNodeSnapshot>, recursive:Bool = true, includeStyleDetails:Bool = true):Void {
-		var semantics:Null<Semantics> = cast node.semantics;
+		var semantics = node.semantics;
 		var geometry = node.resolved;
 		var bounds = geometry == null ? new Rect(0.0, 0.0, 0.0, 0.0) : geometry.bounds();
 		var clip = geometry == null ? new Rect(0.0, 0.0, 0.0, 0.0) : geometry.clipBounds;
@@ -170,7 +170,7 @@ class UiInspector {
 			node.style.zIndex,
 			role, semantics == null ? haxeon.ui.semantics.Semantics.AccessibilityState.empty() : semantics.states,
 			semantics == null ? null : semantics.label,
-			semantics == null ? null : semantics.value,
+			node.accessibleValue(),
 			semantics == null ? haxeon.ui.semantics.Semantics.AccessibilityAction.empty() : semantics.actions,
 			node.states, node.styleType, node.computedStyle,
 			styleEntries, matchingStyleRules, isolated, overflow, paintBounds,

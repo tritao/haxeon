@@ -173,18 +173,18 @@ struct Button implements Component implements Equatable {
 		this.trailingView = trailingView;
 		this.trailingIcon = trailingIcon;
 		this.iconSize = iconSize == null ? 16.0 : iconSize;
-		semanticDescription = semantics == null ? new Semantics(AccessibilityRole.Button,
-			accessibilityLabel == null ? this.label : accessibilityLabel) : semantics;
-		if (semantics == null) semanticDescription.actions = AccessibilityAction.Activate;
-		if (this.selected) semanticDescription.states |= AccessibilityState.Selected;
+		var described = semantics ?? new Semantics(AccessibilityRole.Button, accessibilityLabel ?? this.label,
+			actions: AccessibilityAction.Activate);
+		semanticDescription = this.selected ? described.with(states: described.states | AccessibilityState.Selected)
+			: described;
 	}
 
 	public function kind():StyleType
 		return Kind;
 
 	/**
-	 * Whether `other` describes the same button: its views alike (`Child.same`), its semantics alike (`Semantics.same`) and
-	 * every other input equal. Callbacks always compare equal (`Handler`).
+	 * Whether `other` describes the same button: its views alike (`Child.same`), and its semantics and every other input
+	 * equal. Callbacks always compare equal (`Handler`).
 	 */
 	public function equals(other:Button):Bool {
 		if (styleId != other.styleId || classes.length != other.classes.length) return false;
@@ -195,7 +195,7 @@ struct Button implements Component implements Equatable {
 			&& selected == other.selected && std.Equality.equals(leadingIcon, other.leadingIcon)
 			&& Child.same(leadingView, other.leadingView) && Child.same(trailingView, other.trailingView)
 			&& std.Equality.equals(trailingIcon, other.trailingIcon) && iconSize == other.iconSize
-			&& Semantics.same(semanticDescription, other.semanticDescription) && onClick == other.onClick
+			&& semanticDescription == other.semanticDescription && onClick == other.onClick
 			&& onClickEvent == other.onClickEvent;
 	}
 

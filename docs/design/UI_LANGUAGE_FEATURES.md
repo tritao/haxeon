@@ -125,8 +125,8 @@ taken repeatedly. Bindings and handlers attached at mount make this less pressin
 
 ## Smaller field-diff extensions
 
-8. **Field exclusion and custom comparison** for `Diffable`, so `Semantics.same` can be generated. Add when a second
-   class needs it.
+8. **Field exclusion and custom comparison** for `Diffable`. `Semantics` no longer needs it: what it read live moved to
+   the node's `LiveSemantics` (ADR 0046), and its equality is synthesized. Add when a class needs it.
 9. **More than 32 fields**: 64-bit or multi-word masks, needed once a node record carries every channel.
 10. **Compile-time hashed IDs**: `context.id("click-sequence")` builds strings at runtime; a constant-hash intrinsic makes
     keys free.

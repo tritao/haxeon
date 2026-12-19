@@ -21,6 +21,9 @@ import haxeon.ui.core.View;
 import haxeon.ui.core.ViewRoot;
 import haxeon.ui.icons.IconName;
 import haxeon.ui.semantics.Semantics;
+import haxeon.ui.semantics.Semantics.AccessibilityOrientation;
+import haxeon.ui.semantics.Semantics.AccessibilityState;
+import haxeon.ui.semantics.Semantics.LiveSemantics;
 import haxeon.ui.style.StyleTarget;
 import haxeon.ui.style.StyleType;
 import haxeon.ui.widgets.Keyed;
@@ -996,7 +999,7 @@ private class PopupHost implements View {
 				otherSlider:Semantics = cast right.children[0].semantics;
 			var progressSemantics:Semantics = cast progress.semantics,
 				otherProgress:Semantics = cast right.children[1].semantics;
-			check(Semantics.same(sliderSemantics, otherSlider) && Semantics.same(progressSemantics, otherProgress),
+			check(sliderSemantics == otherSlider && progressSemantics == otherProgress,
 				"Motion semantics differ at step "
 				+ steps + ": slider=" + sliderSemantics.value + "/" + otherSlider.value + " progress="
 				+ progressSemantics.value
@@ -1514,44 +1517,26 @@ private class PopupHost implements View {
 		semanticsFields();
 	}
 
-	/** Semantics.same is written by hand (its value compares through sameValue); changing any other field in turn must show. */
+	/**
+	 * Semantics are a value: equal when their fields are, and a variant made with `with` leaves the original as it was. What
+	 * they read live is the node's: two reads of one source are the same, and a reading follows the source.
+	 */
 	static function semanticsFields():Void {
 		var base = new Semantics(AccessibilityRole.Button, "label", "value");
-		// A deferred value's source and revision, and a range's source, are compared through sameValue and sameRange,
-		// not as fields of their own.
-		var notCompared = ["valueSource", "valueRevision", "rangeSource"], compared = 0;
-		check(Semantics.same(base, new Semantics(AccessibilityRole.Button, "label", "value")),
-			"Equal semantics differ");
-		for (name in Reflect.fields(base)) {
-			if (notCompared.indexOf(name) >= 0) continue;
-			var changed = new Semantics(AccessibilityRole.Button, "label", "value");
-			var current:Dynamic = Reflect.field(changed, name), next:Dynamic;
-			// The role and orientation are enum abstracts, which have no runtime type to test: they are chosen by name.
-			if (name == "role") next = AccessibilityRole.Text;
-			else if (name == "orientation") next = haxeon.ui.semantics.Semantics.AccessibilityOrientation.Horizontal;
-			else if (current is String) next = current + "!";
-			else if (current is Bool) next = !current;
-			else if (current is Int) next = current + 1;
-			else if (current is Float) next = current + 1.0;
-			else throw new Exception("Semantics gained the field "
-				+ name + " of a type this test cannot change; extend it, and Semantics.same");
-			Reflect.setField(changed, name, next);
-			check(!Semantics.same(base, changed), "Semantics.same ignores " + name);
-			compared++;
-		}
-		check(compared >= 20, "Semantics fields were not found by reflection (" + compared + ")");
-		// A range read from a source follows it; two descriptions on one source are the same; setting drops the source.
-		var range = new TestRange();
-		var left = new Semantics(AccessibilityRole.Slider), right = new Semantics(AccessibilityRole.Slider);
-		left.setRangeSource(range);
-		right.setRangeSource(range);
+		check(base == new Semantics(AccessibilityRole.Button, "label", "value"), "Equal semantics differ");
+		var selected = base.with(states: base.states | AccessibilityState.Selected);
+		check(selected != base && !base.states.contains(AccessibilityState.Selected),
+			"A variant is not a new value, or it changed the semantics it was made from");
+		check(base.with(hierarchyLevel: 2) != base
+			&& base.with(orientation: AccessibilityOrientation.Horizontal) != base,
+			"Semantics compare without their last fields");
+		var range = new TestRange(), other = new TestRange();
+		check(LiveSemantics.ofRange(range) == LiveSemantics.ofRange(range), "Two reads of one range source differ");
+		check(LiveSemantics.ofRange(range) != LiveSemantics.ofRange(other), "Reads of two range sources are the same");
 		range.value = 30.0;
-		check(left.numericValue == 30.0 && left.numericMaximum == 100.0 && Semantics.same(left, right),
-			"A range source is not read, or two descriptions on it differ");
-		right.numericValue = 10.0;
-		range.value = 40.0;
-		check(right.numericValue == 10.0 && right.numericMaximum == 100.0 && !Semantics.same(left, right),
-			"Setting a range value did not drop its source");
+		var live = LiveSemantics.ofRange(range);
+		check(LiveSemantics.readRangeValue(live, 0.0) == 30.0 && LiveSemantics.readRangeMaximum(live, 0.0) == 100.0
+			&& LiveSemantics.readRangeValue(null, 5.0) == 5.0, "A range is not read from its source");
 	}
 
 	/** A build reparents a cached subtree; its old membership and topology must still compare as the submitted frame. */

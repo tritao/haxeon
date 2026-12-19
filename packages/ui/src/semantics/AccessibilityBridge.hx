@@ -7,9 +7,9 @@ import haxeon.ui.core.NodeId;
 import haxeon.ui.core.RenderNode;
 import haxeon.ui.semantics.Semantics;
 import haxeon.ui.semantics.Semantics.AccessibilityAction;
-import haxeon.ui.semantics.Semantics.AccessibilityOrientation;
 import haxeon.ui.semantics.Semantics.AccessibilityRole;
 import haxeon.ui.semantics.Semantics.AccessibilityState;
+import haxeon.ui.semantics.Semantics.LiveSemantics;
 import nativekit.ffi.NativeKit;
 import nativekit.ffi.NativeKitConstants;
 import nativekit.ffi.NativeKitTypes.AccessibilityNode;
@@ -187,22 +187,22 @@ internal class AccessibilityBridge implements Disposable {
 		node.label = item.label;
 		node.value = item.value;
 		node.numeric_value = item.numericValue;
-		node.numeric_minimum = item.numericMinimum;
+		node.numeric_minimum = item.semantics.numericMinimum;
 		node.numeric_maximum = item.numericMaximum;
-		node.text_start = item.textStart;
+		node.text_start = item.semantics.textStart;
 		node.document_length = item.documentLength;
-		node.selection_start = item.selectionStart;
-		node.selection_end = item.selectionEnd;
-		node.set_size = item.setSize;
-		node.position_in_set = item.positionInSet;
-		node.row_count = item.rowCount;
-		node.column_count = item.columnCount;
-		node.row_index = item.rowIndex;
-		node.column_index = item.columnIndex;
-		node.row_span = item.rowSpan;
-		node.column_span = item.columnSpan;
-		node.hierarchy_level = item.hierarchyLevel;
-		node.orientation = item.orientation;
+		node.selection_start = item.semantics.selectionStart;
+		node.selection_end = item.semantics.selectionEnd;
+		node.set_size = item.semantics.setSize;
+		node.position_in_set = item.semantics.positionInSet;
+		node.row_count = item.semantics.rowCount;
+		node.column_count = item.semantics.columnCount;
+		node.row_index = item.semantics.rowIndex;
+		node.column_index = item.semantics.columnIndex;
+		node.row_span = item.semantics.rowSpan;
+		node.column_span = item.semantics.columnSpan;
+		node.hierarchy_level = item.semantics.hierarchyLevel;
+		node.orientation = item.semantics.orientation;
 	}
 
 	function ensureLive():Void {
@@ -253,65 +253,30 @@ internal class AccessibilitySnapshotNode {
 	/** The semantics it was projected from. */
 	public final semantics:Semantics;
 
-	/** Its group's size. */
-	public final setSize:Int;
-
-	/** Its position in the group. */
-	public final positionInSet:Int;
-
-	/** Its table's rows. */
-	public final rowCount:Int;
-
-	/** Its table's columns. */
-	public final columnCount:Int;
-
-	/** Its row. */
-	public final rowIndex:Int;
-
-	/** Its column. */
-	public final columnIndex:Int;
-
-	/** The rows it spans. */
-	public final rowSpan:Int;
-
-	/** The columns it spans. */
-	public final columnSpan:Int;
-
-	/** Its depth in a tree. */
-	public final hierarchyLevel:Int;
-
-	/** Its orientation. */
-	public final orientation:AccessibilityOrientation;
+	/** What those semantics read while the node is shown, if anything. */
+	public final live:Null<LiveSemantics>;
 
 	/** Its label, as projected. */
 	public final label:Null<String>;
 
-	/** Its value, as projected. */
+	/** Its value, as projected: read from its live source, if it has one, when the record was made. */
 	public final value:Null<String>;
 
-	final valueSource:Null<SemanticsValueSource>;
-	final valueRevision:Int;
-
-	/** Its numeric value and range. */
+	/** Its range's value and maximum, as projected: read from its live source, if it has one. */
 	public final numericValue:Float;
 
-	public final numericMinimum:Float;
 	public final numericMaximum:Float;
 
-	/** Where its value starts in its document, and the document's length. */
-	public final textStart:Int;
-
+	/** The length of the document its value is part of, in code points. */
 	public final documentLength:Int;
 
-	/** Its selection in the value. */
-	public final selectionStart:Int;
-
-	public final selectionEnd:Int;
+	/** Its value source's revision when the value was read. */
+	final readRevision:Int;
 
 	/** A projected node. */
 	public function new(id:Int, parentId:Int, childIndex:Int, role:AccessibilityRole,
 			states:AccessibilityState, actions:AccessibilityAction, bounds:Rect, flags:Int, clip:Rect,
-			semantics:Semantics) {
+			semantics:Semantics, live:Null<LiveSemantics>) {
 		this.id = id;
 		this.parentId = parentId;
 		this.childIndex = childIndex;
@@ -322,28 +287,15 @@ internal class AccessibilitySnapshotNode {
 		this.flags = flags;
 		this.clip = clip;
 		this.semantics = semantics;
-		setSize = semantics.setSize;
-		positionInSet = semantics.positionInSet;
-		rowCount = semantics.rowCount;
-		columnCount = semantics.columnCount;
-		rowIndex = semantics.rowIndex;
-		columnIndex = semantics.columnIndex;
-		rowSpan = semantics.rowSpan;
-		columnSpan = semantics.columnSpan;
-		hierarchyLevel = semantics.hierarchyLevel;
-		orientation = semantics.orientation;
-		// Copied: a semantics object can change in place, and the record must keep what was sent.
+		this.live = live;
 		label = semantics.label;
-		valueSource = @:privateAccess semantics.valueSource;
-		valueRevision = semantics.currentValueRevision();
-		value = semantics.value;
-		numericValue = semantics.numericValue;
-		numericMinimum = semantics.numericMinimum;
-		numericMaximum = semantics.numericMaximum;
-		textStart = semantics.textStart;
-		documentLength = semantics.documentLength;
-		selectionStart = semantics.selectionStart;
-		selectionEnd = semantics.selectionEnd;
+		// The sources are read now: a record keeps what was sent.
+		var source = live == null ? null : live.value;
+		readRevision = source == null ? 0 : source.value.semanticsValueRevision();
+		value = LiveSemantics.readValue(live, semantics.value);
+		documentLength = LiveSemantics.readDocumentLength(live, value);
+		numericValue = LiveSemantics.readRangeValue(live, semantics.numericValue);
+		numericMaximum = LiveSemantics.readRangeMaximum(live, semantics.numericMaximum);
 	}
 
 	/** The fields a difference is likely in, for a verification report. */
@@ -356,58 +308,53 @@ internal class AccessibilitySnapshotNode {
 	/** This record under another order key among its siblings. */
 	public function withChildIndex(childIndex:Int):AccessibilitySnapshotNode {
 		return new AccessibilitySnapshotNode(id, parentId, childIndex, role, states, actions, bounds, flags, clip,
-			semantics);
+			semantics, live);
 	}
 
-	/** Whether projecting `semantics` with these values would make this record again. */
+	/** Whether projecting `semantics` and `live` with these values would make this record again. */
 	public function projects(parentId:Int, childIndex:Int, states:AccessibilityState, actions:AccessibilityAction,
-			bounds:Rect, flags:Int, clip:Rect, semantics:Semantics):Bool {
+			bounds:Rect, flags:Int, clip:Rect, semantics:Semantics, live:Null<LiveSemantics>):Bool {
 		return this.parentId == parentId && this.flags == flags && std.Equality.equals(this.clip, clip)
-			&& this.childIndex == childIndex
-			&& role == semantics.role
-			&& this.states == states && this.actions == actions && std.Equality.equals(this.bounds, bounds)
-			&& label == semantics.label && sameValueAs(semantics) && sameFloat(numericValue, semantics.numericValue)
-			&& sameFloat(numericMinimum, semantics.numericMinimum)
-			&& sameFloat(numericMaximum, semantics.numericMaximum)
-			&& textStart == semantics.textStart && documentLength == semantics.documentLength
-			&& selectionStart == semantics.selectionStart && selectionEnd == semantics.selectionEnd
-			&& setSize == semantics.setSize && positionInSet == semantics.positionInSet
-			&& rowCount == semantics.rowCount && columnCount == semantics.columnCount
-			&& rowIndex == semantics.rowIndex && columnIndex == semantics.columnIndex && rowSpan == semantics.rowSpan
-			&& columnSpan == semantics.columnSpan && hierarchyLevel == semantics.hierarchyLevel
-			&& orientation == semantics.orientation;
+			&& this.childIndex == childIndex && this.states == states && this.actions == actions
+			&& std.Equality.equals(this.bounds, bounds) && this.semantics == semantics && readsAgain(live);
 	}
 
 	/** Whether the native node for `other` would be this one's: then it need not be sent again. */
 	public function sameAs(other:AccessibilitySnapshotNode):Bool {
 		return id == other.id && flags == other.flags && std.Equality.equals(clip, other.clip)
-			&& parentId == other.parentId && childIndex == other.childIndex
-			&& role == other.role
+			&& parentId == other.parentId && childIndex == other.childIndex && role == other.role
 			&& states == other.states && actions == other.actions && std.Equality.equals(bounds, other.bounds)
-			&& label == other.label && sameSnapshotValue(other) && sameFloat(numericValue, other.numericValue)
-			&& sameFloat(numericMinimum, other.numericMinimum) && sameFloat(numericMaximum, other.numericMaximum)
-			&& textStart == other.textStart && documentLength == other.documentLength
-			&& selectionStart == other.selectionStart && selectionEnd == other.selectionEnd && setSize == other.setSize
-			&& positionInSet == other.positionInSet && rowCount == other.rowCount && columnCount == other.columnCount
-			&& rowIndex == other.rowIndex && columnIndex == other.columnIndex && rowSpan == other.rowSpan
-			&& columnSpan == other.columnSpan && hierarchyLevel == other.hierarchyLevel
-			&& orientation == other.orientation;
+			&& semantics == other.semantics && sameReadings(other);
 	}
 
-	function sameValueAs(other:Semantics):Bool {
-		var otherSource = @:privateAccess other.valueSource;
-		if (valueSource != null && valueSource == otherSource)
-			return valueRevision == other.currentValueRevision();
-		return value == other.value;
+	/**
+	 * Whether reading `live` now would give what this record read. A value from the same source is compared by revision,
+	 * without assembling it; a range is read again, as reading it costs nothing.
+	 */
+	function readsAgain(live:Null<LiveSemantics>):Bool {
+		var read = this.live;
+		if (read == null || live == null)
+			return read == null && live == null;
+		if (read.value != live.value || read.documentLength != live.documentLength || read.range != live.range)
+			return false;
+		var source = live.value;
+		if (source != null && readRevision != source.value.semanticsValueRevision())
+			return false;
+		var range = live.range;
+		return range == null || sameFloat(numericValue, range.value.semanticsRangeValue())
+			&& sameFloat(numericMaximum, range.value.semanticsRangeMaximum());
 	}
 
-	function sameSnapshotValue(other:AccessibilitySnapshotNode):Bool {
-		if (valueSource != null && valueSource == other.valueSource && valueRevision == other.valueRevision)
-			return true;
-		return value == other.value;
+	/** Whether `other` read what this record read. */
+	function sameReadings(other:AccessibilitySnapshotNode):Bool {
+		var read = live, otherRead = other.live;
+		var sameSource = read != null && otherRead != null && read.value != null && read.value == otherRead.value
+			&& readRevision == other.readRevision;
+		return (sameSource || value == other.value) && documentLength == other.documentLength
+			&& sameFloat(numericValue, other.numericValue) && sameFloat(numericMaximum, other.numericMaximum);
 	}
 
-	/** NaN, which unset numeric values hold, equals itself here. */
+	/** NaN, which a range source may read, equals itself here. */
 	static inline function sameFloat(a:Float, b:Float):Bool return a == b || a.isNaN() && b.isNaN();
 }
 

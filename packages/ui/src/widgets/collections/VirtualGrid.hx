@@ -156,11 +156,8 @@ struct VirtualGrid implements Stateful<VirtualGridState> implements Equatable {
 		rootStyle.width = viewportStyle.width;
 		rootStyle.height = viewportStyle.height;
 		root.style = rootStyle;
-		var semantics = new Semantics(AccessibilityRole.Grid) {
-			rowCount = rowCount,
-			columnCount = columnCount,
-			setSize = rowCount * columnCount
-		};
+		var semantics = new Semantics(AccessibilityRole.Grid, setSize: rowCount * columnCount, rowCount:,
+			columnCount:);
 		root.semantics = semantics;
 		var viewport = context.buildKeyed(new Key("scroll-view"), scroll);
 		root.add(viewport);
@@ -319,11 +316,8 @@ private struct VirtualGridRow implements Component implements Equatable {
 			children.push(new Keyed("after",
 				new Spacer(LayoutAxis.fixed(afterWidth), LayoutAxis.grow())));
 			var style = new LayoutStyle {width = LayoutAxis.fixed(contentWidth), height = LayoutAxis.fixed(rowHeight)};
-			var semantics = new Semantics(AccessibilityRole.Row) {
-				rowCount = rowCount,
-				columnCount = columnCount,
-				rowIndex = rowIndex
-			};
+			var semantics = new Semantics(AccessibilityRole.Row, rowCount:, columnCount:,
+				rowIndex:);
 			var rowModifier = new haxeon.ui.core.RootModifier();
 			rowModifier.semantics = semantics;
 			return context.build(new Row(children, style), rowModifier);
@@ -375,17 +369,13 @@ private class VirtualGridCell implements View {
 			var style = new LayoutStyle {width = LayoutAxis.fixed(columnWidth), height = LayoutAxis.fixed(rowHeight)};
 			var node = context.createNode(context.rootId("grid-cell"), LayoutVisualKind.Box, style);
 			node.focusable = onCellActivate != null || onCellKeyDown != null;
-			var semantics = new Semantics(AccessibilityRole.Cell) {
-				rowCount = rowCount,
-				columnCount = columnCount,
-				rowIndex = rowIndex,
-				columnIndex = columnIndex
-			};
-			if (cellSelected != null
-				&& cellSelected(rowIndex, columnIndex)) semantics.states |= AccessibilityState.Selected;
+			var selected = cellSelected != null && cellSelected(rowIndex, columnIndex);
+			var semantics = new Semantics(AccessibilityRole.Cell,
+				states: selected ? AccessibilityState.Selected : AccessibilityState.empty(),
+				actions: onCellActivate != null ? AccessibilityAction.Activate : AccessibilityAction.empty(), rowCount:,
+				columnCount:, rowIndex:, columnIndex:);
 			if (onCellActivate != null) {
 				var callback:Int->Int->Void = cast onCellActivate;
-				semantics.actions = AccessibilityAction.Activate;
 				var activate = (event:UiEvent) -> {
 					callback(rowIndex, columnIndex);
 				};

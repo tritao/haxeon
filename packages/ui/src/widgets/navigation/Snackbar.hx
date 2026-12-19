@@ -91,9 +91,8 @@ struct Snackbar implements Component implements Equatable {
 					actionStyle);
 				button.focusable = true;
 				button.enabled = true;
-				var buttonSemantics = new Semantics(AccessibilityRole.Button, actionLabel);
-				buttonSemantics.actions = AccessibilityAction.Activate;
-				button.semantics = buttonSemantics;
+				button.semantics = new Semantics(AccessibilityRole.Button, actionLabel,
+					actions: AccessibilityAction.Activate);
 				if (onAction != null) {
 					var latest:Void->Snackbar = context.latest();
 					button.onActivate((_:UiEvent) -> {

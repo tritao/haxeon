@@ -283,15 +283,15 @@ private class SearchPickerRow implements View {
 		this.hover = hover;
 	}
 	public function build(context:BuildContext):ViewRoot {
-		var semantics = new haxeon.ui.semantics.Semantics(haxeon.ui.semantics.Semantics.AccessibilityRole.Button,
-			label);
-		semantics.states = selected
+		var states = selected
 			? haxeon.ui.semantics.Semantics.AccessibilityState.Selected
 			: haxeon.ui.semantics.Semantics.AccessibilityState.empty();
-		if (!enabled) semantics.states |= haxeon.ui.semantics.Semantics.AccessibilityState.Disabled;
-		semantics.actions = enabled
+		if (!enabled) states |= haxeon.ui.semantics.Semantics.AccessibilityState.Disabled;
+		var semantics = new haxeon.ui.semantics.Semantics(haxeon.ui.semantics.Semantics.AccessibilityRole.Button,
+			label, states:,
+			actions: enabled
 			? haxeon.ui.semantics.Semantics.AccessibilityAction.Activate
-			: haxeon.ui.semantics.Semantics.AccessibilityAction.empty();
+			: haxeon.ui.semantics.Semantics.AccessibilityAction.empty());
 		var modifier = new haxeon.ui.core.RootModifier {semantics = semantics, enabled = enabled};
 		// The handlers run after the build, when the row's root, and so its ID, is known.
 		var rowId:Null<haxeon.ui.core.NodeId> = null;

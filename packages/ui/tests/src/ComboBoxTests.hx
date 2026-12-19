@@ -110,7 +110,7 @@ class ComboBoxTests {
 			check(!open(), "Arrow failed to close or reopened through the editor");
 			var after:Semantics = cast input().semantics;
 			check(after.selectionStart == before.selectionStart && after.selectionEnd == before.selectionEnd
-				&& after.value == "One",
+				&& input().accessibleValue() == "One",
 				"Arrow edited the query or selection");
 			var focused = ui.focus.focusedId;
 			check(focused != null && focused.equals(input().id), "Closing did not restore editor focus");
@@ -162,8 +162,7 @@ class ComboBoxTests {
 		check(!open(), "Filtered list did not close");
 		click(arrow());
 		check(open(), "Filtered list did not reopen");
-		var query:Semantics = cast input().semantics;
-		check(query.value == "Tw", "Reopening replaced the edited query");
+		check(input().accessibleValue() == "Tw", "Reopening replaced the edited query");
 		ui.key(UiEventKind.KeyDown, UiKey.Enter);
 		build();
 		check(!open() && comboValue == "two" && changes == 1, "Enter did not select the filtered option exactly once");

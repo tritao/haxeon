@@ -138,10 +138,8 @@ struct BottomSheet implements Stateful<SheetMotion> implements Equatable {
 		var root = NavUi.box(context, id, Kind, styleId, rootStyle);
 		root.focusTrap = true;
 		root.hitTestSelf = false;
-		var semantics = new Semantics(AccessibilityRole.Dialog, title);
-		semantics.states |= AccessibilityState.Modal;
-		semantics.actions |= AccessibilityAction.Dismiss;
-		root.semantics = semantics;
+		root.semantics = new Semantics(AccessibilityRole.Dialog, title, states: AccessibilityState.Modal,
+			actions: AccessibilityAction.Dismiss);
 		root.on(UiEventKind.KeyDown, (event:UiEvent) -> {
 			if (event.key == UiKey.Escape) {
 				event.preventDefault();
@@ -156,9 +154,7 @@ struct BottomSheet implements Stateful<SheetMotion> implements Equatable {
 			background = Color.rgba(0.0, 0.0, 0.0, 0.4 * progress)
 		};
 		var scrim = NavUi.child(context, "scrim", ScrimType, scrimStyle);
-		var scrimSemantics = new Semantics(AccessibilityRole.Button, "Dismiss");
-		scrimSemantics.actions = AccessibilityAction.Activate;
-		scrim.semantics = scrimSemantics;
+		scrim.semantics = new Semantics(AccessibilityRole.Button, "Dismiss", actions: AccessibilityAction.Activate);
 		scrim.on(UiEventKind.Click, (event:UiEvent) -> {
 			dismiss();
 			event.stopPropagation();

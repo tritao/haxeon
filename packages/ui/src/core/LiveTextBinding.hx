@@ -34,6 +34,14 @@ internal class LiveTextBinding extends NodeBinding {
 		var target = node;
 		if (target != null) {
 			target.setText(computed);
+			// What it announces is the text: on a component's root, the body's own semantics, under the callers'.
+			var owner = target.scopeOwner();
+			var described = owner == null ? target.semantics : owner.bodySemantics(target);
+			if (described != null) {
+				var next = described.with(label: computed);
+				if (owner == null) target.semantics = next;
+				else owner.describeBody(target, next);
+			}
 			if (edit) context.touch(target);
 		}
 	}
@@ -89,7 +97,6 @@ internal class LiveTextNode extends RenderNode {
 	public function setText(value:String):Void {
 		announcedText = value;
 		text = value;
-		if (semantics != null) semantics.label = value;
 	}
 
 	override public function submittedFingerprint():Int {

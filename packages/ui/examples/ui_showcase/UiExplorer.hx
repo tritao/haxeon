@@ -507,7 +507,7 @@ class UiExplorer implements Disposable {
 		var root = context.root;
 		if (root != null)
 			root.walk(node -> {
-				var semantics:Semantics = cast node.semantics;
+				var semantics = node.semantics;
 				if (result != null || semantics == null || semantics.role != AccessibilityRole.ComboBox)
 					return;
 				result = node.id;
@@ -520,9 +520,9 @@ class UiExplorer implements Disposable {
 		var root = context.root;
 		if (root != null)
 			root.walk(node -> {
-				if (result != null || node.semantics == null)
+				var semantics = node.semantics;
+				if (result != null || semantics == null)
 					return;
-				var semantics:Semantics = cast node.semantics;
 				if (semantics.role == AccessibilityRole.ComboBox
 					&& semantics.states.contains(AccessibilityState.Expanded))
 					result = node.id;
@@ -584,7 +584,7 @@ class UiExplorer implements Disposable {
 		var semantics = node.semantics;
 		if (semantics != null)
 			hash.addInt(cast semantics.role).addInt(cast semantics.states).addInt(cast semantics.actions)
-				.addString(semantics.value);
+				.addString(node.accessibleValue());
 	}
 
 	/** Whether two audits found the same issues in the same order. */

@@ -439,15 +439,15 @@ struct TextField implements Stateful<TextFieldState> implements Equatable {
 		context.applyStyled(node, identity, computed, authored);
 		node.focusable = enabled;
 		node.enabled = enabled;
-		var semantics = new Semantics(semanticRole, label ?? "");
-		editor.writeSemanticsText(semantics);
-		semantics.actions = readOnly ? semanticActions.remove(AccessibilityAction.SetValue) : semanticActions;
-		semantics.states |= semanticStates;
-		if (readOnly) semantics.states |= AccessibilityState.ReadOnly;
-		if (!enabled) semantics.states |= AccessibilityState.Disabled;
-		if (editor.focused) semantics.states |= AccessibilityState.Focused;
-		if (multiline) semantics.states |= AccessibilityState.Multiline;
-		node.semantics = semantics;
+		var states = semanticStates;
+		if (readOnly) states |= AccessibilityState.ReadOnly;
+		if (!enabled) states |= AccessibilityState.Disabled;
+		if (editor.focused) states |= AccessibilityState.Focused;
+		if (multiline) states |= AccessibilityState.Multiline;
+		// Every edit, focus change and selection runs the body again (editor.version), which describes them anew.
+		node.semantics = editor.describeText(semanticRole, label ?? "", states,
+			readOnly ? semanticActions.remove(AccessibilityAction.SetValue) : semanticActions);
+		node.liveSemantics = editor.liveSemantics();
 
 		var textNodeStyle = new LayoutStyle {width = LayoutAxis.grow(), height = LayoutAxis.grow(), zIndex = 1};
 		var editorContentStyle = new LayoutStyle {
@@ -640,7 +640,6 @@ struct TextField implements Stateful<TextFieldState> implements Equatable {
 				var reveal = latest().onCaretRevealRequest;
 				if (reveal != null) reveal();
 			} else editor.preserveViewport();
-			editor.writeSemanticsText(semantics);
 			refresh();
 		};
 		var updateState = (revealCaret:Bool = true) -> {
@@ -704,7 +703,6 @@ struct TextField implements Stateful<TextFieldState> implements Equatable {
 			if (!enabled) return;
 			editor.focused = true;
 			editor.resetCaretBlink(PlatformClock.now());
-			semantics.states |= AccessibilityState.Focused;
 			refresh();
 			if (!readOnly) context.textInput.activate(id);
 			if (textNode.resolved != null) latest().syncCursor(editor, context, id, cast textNode.resolved);
@@ -717,7 +715,6 @@ struct TextField implements Stateful<TextFieldState> implements Equatable {
 			editor.draggingSelection = false;
 			editor.cancelPointerClick();
 			if (editor.compositionEnd > editor.compositionStart) editor.clearComposition();
-			semantics.states = semantics.states.remove(AccessibilityState.Focused);
 			refresh();
 			context.textInput.deactivate(id);
 			latest().publishDiagnostics(editor, context, id, null);

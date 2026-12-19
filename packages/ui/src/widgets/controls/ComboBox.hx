@@ -238,11 +238,10 @@ struct ComboBox<T> implements Stateful<ComboBoxState<T>> implements Equatable {
 		if (this.style == null) inputStyle.background = context.theme.tokens.surface;
 		inputStyle.width = LayoutAxis.grow();
 		// The toggle is the field's trailing accessory, so it sits inside the field's border and shows its background.
-		var toggleSemantics = new Semantics(AccessibilityRole.Button, isOpen ? "Hide options" : "Show options");
-		toggleSemantics.actions = AccessibilityAction.Activate | (isOpen
-			? AccessibilityAction.Collapse : AccessibilityAction.Expand);
-		toggleSemantics.states |= AccessibilityState.HasPopup;
-		if (isOpen) toggleSemantics.states |= AccessibilityState.Expanded;
+		var toggleSemantics = new Semantics(AccessibilityRole.Button, isOpen ? "Hide options" : "Show options",
+			states: isOpen ? AccessibilityState.HasPopup | AccessibilityState.Expanded : AccessibilityState.HasPopup,
+			actions: AccessibilityAction.Activate
+			| (isOpen ? AccessibilityAction.Collapse : AccessibilityAction.Expand));
 		var toggleStyle = new LayoutStyle {
 			width = LayoutAxis.fixed(24),
 			height = LayoutAxis.grow(),

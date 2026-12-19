@@ -152,11 +152,9 @@ struct ListView implements Stateful<ListViewState> implements Equatable {
 		rootStyle.width = viewportStyle.width;
 		rootStyle.height = viewportStyle.height;
 		root.style = rootStyle;
-		var semantics = new Semantics(AccessibilityRole.Collection) {
-			setSize = list.cachedCount,
-			orientation = AccessibilityOrientation.Vertical,
-			actions = AccessibilityAction.ScrollForward | AccessibilityAction.ScrollBackward
-		};
+		var semantics = new Semantics(AccessibilityRole.Collection,
+			actions: AccessibilityAction.ScrollForward | AccessibilityAction.ScrollBackward, setSize: list.cachedCount,
+			orientation: AccessibilityOrientation.Vertical);
 		root.semantics = semantics;
 		root.add(context.withSlot(new Key("scroll-view"),
 			() -> context.build(viewport)));
@@ -585,15 +583,11 @@ private struct ListViewRow implements Component implements Equatable {
 		var node = context.createNode(context.rootId("list-item"), LayoutVisualKind.Box, style);
 		node.focusable = enabled;
 		node.enabled = enabled;
-		var semantics = new Semantics(AccessibilityRole.CollectionItem, label);
-		if (enabled) {
-			semantics.actions = AccessibilityAction.Activate | AccessibilityAction.Select;
-			semantics.states |= AccessibilityState.Focusable;
-		} else semantics.states |= AccessibilityState.Disabled;
-		if (selected) semantics.states |= AccessibilityState.Selected;
-		semantics.setSize = setSize;
-		semantics.positionInSet = index + 1;
-		node.semantics = semantics;
+		var states = enabled ? AccessibilityState.Focusable : AccessibilityState.Disabled;
+		if (selected) states |= AccessibilityState.Selected;
+		node.semantics = new Semantics(AccessibilityRole.CollectionItem, label, states:,
+			actions: enabled ? AccessibilityAction.Activate | AccessibilityAction.Select : AccessibilityAction.empty(),
+			setSize:, positionInSet: index + 1);
 		if (enabled) {
 			var row = index, owner = list;
 			var onKey = (event:UiEvent) -> owner.handleItemKey(context, row, event);

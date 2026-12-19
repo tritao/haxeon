@@ -460,8 +460,7 @@ class StatefulMain {
 	static function focusedFieldText(ui:UiContext):Null<String> {
 		var node = ui.focus.focusedNode();
 		if (node == null || node.styleType != "text-field") return null;
-		var semantics:Null<Semantics> = node.semantics;
-		return semantics == null ? null : semantics.value ?? "";
+		return node.semantics == null ? null : node.accessibleValue() ?? "";
 	}
 
 	/** A palette opened again takes focus in its field, and starts from its given query, not the one typed before. */

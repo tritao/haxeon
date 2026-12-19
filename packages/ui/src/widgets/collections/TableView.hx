@@ -267,11 +267,8 @@ struct TableView implements Stateful<TableState> implements Equatable {
 		}, state.sortColumn, state.sortAscending);
 		var children:Array<Keyed> = [new Keyed("header", header), new Keyed("body", body)];
 		// The table root owns the grid semantics; the nested body remains a scroll region.
-		var semantics = new Semantics(AccessibilityRole.Grid) {
-			rowCount = rowCount,
-			columnCount = columns.length,
-			setSize = rowCount * columns.length
-		};
+		var semantics = new Semantics(AccessibilityRole.Grid, setSize: rowCount * columns.length, rowCount:,
+			columnCount: columns.length);
 		var grid = new haxeon.ui.core.RootModifier();
 		grid.semantics = semantics;
 		return context.build(new Column(children, viewportStyle), grid);
@@ -437,8 +434,7 @@ private class TableHeader implements View {
 					onSort(columnIndex);
 				})));
 			}
-			var rowSemantics = new Semantics(AccessibilityRole.Row);
-			rowSemantics.columnCount = columns.length;
+			var rowSemantics = new Semantics(AccessibilityRole.Row, columnCount: columns.length);
 			var headerRow = new haxeon.ui.core.RootModifier();
 			headerRow.semantics = rowSemantics;
 			viewport.add(context.build(new Row(headerCells, contentStyle), headerRow));
@@ -490,10 +486,8 @@ private struct TableHeaderCell implements Stateful<TableColumnResizeState> imple
 		};
 		var node = context.createNode(context.rootId("table-header-cell"), LayoutVisualKind.Box, style);
 		node.focusable = true;
-		var semantics = new Semantics(AccessibilityRole.ColumnHeader, column.label) {
-			columnIndex = columnIndex,
-			actions = AccessibilityAction.Activate
-		};
+		var semantics = new Semantics(AccessibilityRole.ColumnHeader, column.label,
+			actions: AccessibilityAction.Activate, columnIndex:);
 		node.semantics = semantics;
 		node.on(UiEventKind.PointerDown, (event:UiEvent) -> {
 			drag.didResize = false;

@@ -48,9 +48,8 @@ class KeyChordTests {
 	static function fieldValue(root:RenderNode):String {
 		var value:Null<String> = null;
 		root.walk(node -> {
-			var s = node.semantics;
-			if (value == null && s != null) {
-				var v = s.value;
+			if (value == null && node.semantics != null) {
+				var v = node.accessibleValue();
 				if (v != null) value = v;
 			}
 		});

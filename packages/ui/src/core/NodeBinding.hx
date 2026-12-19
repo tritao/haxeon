@@ -197,14 +197,16 @@ internal class SemanticsLabelBinding extends NodeBinding {
 	function apply(edit:Bool):Void {
 		var bound = liveNode();
 		if (bound == null) return;
-		var current = bound.semantics;
+		// A component's root carries its callers' modifiers over what its body gave it: the label is the body's.
+		var owner = bound.scopeOwner();
+		var current = owner == null ? bound.semantics : owner.bodySemantics(bound);
 		if (current != null && current.label == computed) return;
 		if (edit) context.recordPrior(bound);
 		var next = current == null
-			? new haxeon.ui.semantics.Semantics(haxeon.ui.semantics.Semantics.AccessibilityRole.Group)
-			: current.copyWithLabel(computed);
-		if (current == null) next.label = computed;
-		bound.semantics = next;
+			? new haxeon.ui.semantics.Semantics(haxeon.ui.semantics.Semantics.AccessibilityRole.Group, computed)
+			: current.with(label: computed);
+		if (owner == null) bound.semantics = next;
+		else owner.describeBody(bound, next);
 		if (edit) context.touch(bound);
 	}
 

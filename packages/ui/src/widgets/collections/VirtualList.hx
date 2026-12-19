@@ -136,10 +136,8 @@ struct VirtualList implements Stateful<VirtualListState> implements Equatable {
 		rootStyle.width = viewportStyle.width;
 		rootStyle.height = viewportStyle.height;
 		root.style = rootStyle;
-		var semantics = new Semantics(AccessibilityRole.Collection) {
-			setSize = itemCount,
-			orientation = AccessibilityOrientation.Vertical
-		};
+		var semantics = new Semantics(AccessibilityRole.Collection, setSize: itemCount,
+			orientation: AccessibilityOrientation.Vertical);
 		root.semantics = semantics;
 		var viewport = context.buildKeyed(new Key("scroll-view"), scroll);
 		root.add(viewport);
@@ -206,9 +204,7 @@ struct VirtualList implements Stateful<VirtualListState> implements Equatable {
 		state.slotIndex(state.slots[index - state.first], index);
 		var semantics = node.semantics;
 		if (semantics != null && semantics.positionInSet != index + 1) {
-			var next = semantics.copyWithLabel(semantics.label);
-			next.positionInSet = index + 1;
-			node.semantics = next;
+			node.semantics = semantics.with(positionInSet: index + 1);
 			context.touch(node);
 		}
 	}
@@ -349,17 +345,11 @@ private struct VirtualCollectionRow implements Component implements Equatable {
 		if (child == null) throw new Exception('VirtualList item builder returned null for index $index');
 		var node = context.createResolvedNode(context.rootId("collection-item"), LayoutVisualKind.Box,
 			@:privateAccess list.rowNodeStyle);
-		var semantics = new Semantics(AccessibilityRole.CollectionItem) {
-			setSize = list.itemCount,
-			positionInSet = index + 1
-		};
 		var metadata = @:privateAccess list.itemMetadata;
-		if (metadata != null) {
-			semantics.label = metadata.labelAt(index);
-			node.enabled = metadata.enabledAt(index);
-			if (!node.enabled) semantics.states |= haxeon.ui.semantics.Semantics.AccessibilityState.Disabled;
-		}
-		node.semantics = semantics;
+		if (metadata != null) node.enabled = metadata.enabledAt(index);
+		node.semantics = new Semantics(AccessibilityRole.CollectionItem, metadata?.labelAt(index),
+			states: node.enabled ? AccessibilityState.empty() : AccessibilityState.Disabled, setSize: list.itemCount,
+			positionInSet: index + 1);
 		node.add(context.buildKeyed(new Key(scopedKey), child));
 		return node;
 	}
@@ -399,10 +389,8 @@ private struct VirtualBoundSlot implements Component implements Equatable {
 		if (child == null) throw new Exception('VirtualList slot builder returned null for slot $slotId');
 		var node = context.createResolvedNode(context.rootId("collection-item"), LayoutVisualKind.Box,
 			@:privateAccess list.rowNodeStyle);
-		var semantics = new Semantics(AccessibilityRole.CollectionItem) {
-			setSize = list.itemCount,
-			positionInSet = initialIndex + 1
-		};
+		var semantics = new Semantics(AccessibilityRole.CollectionItem, setSize: list.itemCount,
+			positionInSet: initialIndex + 1);
 		node.semantics = semantics;
 		node.add(context.buildKeyed(ContentKey, child));
 		return node;

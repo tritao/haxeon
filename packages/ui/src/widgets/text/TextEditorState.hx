@@ -13,6 +13,10 @@ import haxeon.ui.Rect;
 import haxeon.ui.TextStyle;
 import haxeon.ui.editing.EditHistory;
 import haxeon.ui.semantics.Semantics;
+import haxeon.ui.semantics.Semantics.AccessibilityAction;
+import haxeon.ui.semantics.Semantics.AccessibilityRole;
+import haxeon.ui.semantics.Semantics.AccessibilityState;
+import haxeon.ui.semantics.Semantics.LiveSemantics;
 import nativekit.ffi.NativeKitTypes.TextEditAction;
 import haxeon.editor.CodepointOffset;
 import haxeon.platform.app.PlatformClock;
@@ -1278,15 +1282,22 @@ class TextEditorState implements SemanticsValueSource implements Disposable {
 		return count.min(last + semanticsWindowRadius);
 	}
 
-	/** Populates value source, document range, and clamped selection on `semantics` without assembling full text. */
-	internal function writeSemanticsText(semantics:Semantics):Void {
+	/**
+	 * Semantics of the editor's text with `role`, `label`, `states` and `actions`: where the window of its document that
+	 * it exposes starts, and the selection clamped to that window. The value is read from the editor itself, by revision
+	 * (`liveSemantics`), so the text is not assembled here.
+	 */
+	internal function describeText(role:AccessibilityRole, label:String, states:AccessibilityState,
+			actions:AccessibilityAction):Semantics {
 		var start = semanticsWindowStart();
 		var end = semanticsWindowEnd();
-		semantics.setValueSource(this, offsets.codepointCount);
-		semantics.textStart = start;
-		semantics.selectionStart = start.max(end.min(selectionStart));
-		semantics.selectionEnd = start.max(end.min(selectionEnd));
+		return new Semantics(role, label, states:, actions:, textStart: start,
+			selectionStart: start.max(end.min(selectionStart)), selectionEnd: start.max(end.min(selectionEnd)));
 	}
+
+	/** What the editor's semantics read while it is shown: its document's exposed text. */
+	internal function liveSemantics():LiveSemantics
+		return LiveSemantics.ofValue(this, offsets.codepointCount);
 
 	/** The accessible text value: the whole document when small, or a bounded surrounding window when large. */
 	public function semanticsValue():String {

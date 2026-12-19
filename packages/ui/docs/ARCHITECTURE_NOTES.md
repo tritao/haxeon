@@ -44,8 +44,6 @@ Remaining hand-written field lists, and whether to add compiler features for the
   `Hashing.hash` and confirmed by `Equality.equals`, with a reused scratch key.
   Queued.
 - **Style resolver value keys.** Cached per parent style, so off the hot path, and guarded by a test. Not worth it now.
-- **`Semantics.same`.** Needs a per-field exclusion or custom comparison. Guarded by a test that
-  changes every field; add the feature when a second class needs it.
 - **`Mask`** compares its image by identity on purpose.
 
 ## Comparison with GPUI (Zed)

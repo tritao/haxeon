@@ -19,6 +19,7 @@ import haxeon.ui.semantics.Semantics.AccessibilityAction;
 import haxeon.ui.semantics.Semantics.AccessibilityOrientation;
 import haxeon.ui.semantics.Semantics.AccessibilityRole;
 import haxeon.ui.semantics.Semantics.AccessibilityState;
+import haxeon.ui.semantics.Semantics.LiveSemantics;
 import haxeon.ui.widgets.Keyed;
 import haxeon.ui.widgets.collections.VirtualList;
 import haxeon.ui.widgets.controls.Button;
@@ -57,7 +58,7 @@ class AccessibilityContract {
 		if (tabList == null || firstTab == null || tabPanel == null) return 1;
 		var tabListRecord:AccessibilitySnapshotNode = cast tabList;
 		var firstTabRecord:AccessibilitySnapshotNode = cast firstTab;
-		var tabOrientation = tabListRecord.orientation;
+		var tabOrientation = tabListRecord.semantics.orientation;
 		var expectedTabOrientation = AccessibilityOrientation.Horizontal;
 		var tabHasSelect = firstTabRecord.actions.contains(AccessibilityAction.Select);
 		var firstTabSelected = firstTabRecord.states.contains(AccessibilityState.Selected);
@@ -98,11 +99,11 @@ class AccessibilityContract {
 		var shownTab:Null<RenderNode> = null;
 		tabsRoot.walk(node -> if (node.id.equals(secondTabNode.id)) shownTab = node);
 		if (shownTab == null) return 49;
-		var relabelled:Semantics = cast shownTab.semantics;
-		var labelBefore = relabelled.label;
-		relabelled.label = "Renamed";
+		var tab:RenderNode = shownTab;
+		var relabelled:Semantics = cast tab.semantics;
+		tab.semantics = relabelled.with(label: "Renamed");
 		var changed = AccessibilityBridge.project(tabsRoot, secondTabNode.id);
-		relabelled.label = labelBefore;
+		tab.semantics = relabelled;
 		var changedUpdate = AccessibilityBridge.buildUpdate(changed, shown, secondTabNode.id.value);
 		if (changedUpdate.nativeUpdate.get_node_count() != 1 || changedUpdate.removedNodeCount != 0) return 49;
 
@@ -163,14 +164,16 @@ class AccessibilityContract {
 				selectInput = next;
 			});
 		function shown(root:RenderNode):Null<String> {
-			var semantics = root.children[0].semantics;
-			return semantics == null ? null : semantics.value;
+			var trigger = root.children[0];
+			return trigger.semantics == null ? null : trigger.accessibleValue();
 		}
 		var selectRoot = context.submit(selectView(), frame);
 		var selectTrigger = selectRoot.children[0];
 		var selectSemantics:Semantics = cast selectTrigger.semantics;
 		if (selectRoot.children.length != 1 || selectSemantics.role != AccessibilityRole.ComboBox
-			|| selectSemantics.value != "Öne" || selectSemantics.documentLength != "Öne".codePointCount()
+			|| selectSemantics.value != "Öne"
+			|| LiveSemantics.readDocumentLength(selectTrigger.liveSemantics, selectSemantics.value)
+			!= "Öne".codePointCount()
 			|| !selectSemantics.states.contains(AccessibilityState.HasPopup)
 			|| !selectSemantics.actions.contains(AccessibilityAction.SetValue)
 			|| !selectSemantics.actions.contains(AccessibilityAction.Expand)
@@ -262,10 +265,11 @@ class AccessibilityContract {
 		var listSemantics:Semantics = cast listRoot.semantics;
 		var logicalRow:Null<AccessibilitySnapshotNode> = null;
 		for (item in listSnapshot) if (item.role == AccessibilityRole.CollectionItem
-			&& item.positionInSet == 4231) logicalRow = item;
+			&& item.semantics.positionInSet == 4231) logicalRow = item;
 		if (listSemantics.role != AccessibilityRole.Collection
 			|| listSemantics.setSize != 10000 || listSemantics.orientation != AccessibilityOrientation.Vertical
-			|| logicalRow == null || logicalRow.setSize != 10000 || logicalRow.positionInSet != 4231) return 11;
+			|| logicalRow == null || logicalRow.semantics.setSize != 10000
+			|| logicalRow.semantics.positionInSet != 4231) return 11;
 
 		var metadataRoot = context.submit(new AccessibilityMetadataView(), frame);
 		var metadataSnapshot = AccessibilityBridge.project(metadataRoot, metadataRoot.children[1].children[0].id);
@@ -273,12 +277,14 @@ class AccessibilityContract {
 		var gridRecord:Null<AccessibilitySnapshotNode> = findSnapshot(metadataSnapshot, AccessibilityRole.Grid);
 		var treeItems:Array<AccessibilitySnapshotNode> = [];
 		for (item in metadataSnapshot) if (item.role == AccessibilityRole.TreeItem) treeItems.push(item);
-		if (cell == null || gridRecord == null || gridRecord.rowCount != 2 || gridRecord.columnCount != 3
-			|| gridRecord.orientation != AccessibilityOrientation.Horizontal || cell.rowIndex != 1
-			|| cell.columnIndex != 2
-			|| cell.rowSpan != 1 || cell.columnSpan != 1 || cell.orientation != AccessibilityOrientation.Horizontal
-			|| treeItems.length != 2 || treeItems[0].hierarchyLevel != 1
-			|| treeItems[1].hierarchyLevel != 2
+		if (cell == null || gridRecord == null || gridRecord.semantics.rowCount != 2
+			|| gridRecord.semantics.columnCount != 3
+			|| gridRecord.semantics.orientation != AccessibilityOrientation.Horizontal || cell.semantics.rowIndex != 1
+			|| cell.semantics.columnIndex != 2
+			|| cell.semantics.rowSpan != 1 || cell.semantics.columnSpan != 1
+			|| cell.semantics.orientation != AccessibilityOrientation.Horizontal
+			|| treeItems.length != 2 || treeItems[0].semantics.hierarchyLevel != 1
+			|| treeItems[1].semantics.hierarchyLevel != 2
 			|| !treeItems[0].states.contains(AccessibilityState.Expanded)) return 12;
 		var focusFound = false;
 		for (item in metadataSnapshot) if (item.id == metadataRoot.children[1].children[0].id.value
@@ -530,7 +536,7 @@ class AccessibilityContract {
 		var input = root.children[0];
 		var semantics:Semantics = cast input.semantics;
 		if (root.children.length != 1 || semantics.role != AccessibilityRole.ComboBox
-			|| semantics.value != "One" || !semantics.states.contains(AccessibilityState.HasPopup)
+			|| input.accessibleValue() != "One" || !semantics.states.contains(AccessibilityState.HasPopup)
 			|| !semantics.actions.contains(AccessibilityAction.SetValue)
 			|| !semantics.actions.contains(AccessibilityAction.Expand) || !context.focusWidget(input.id)) return false;
 		var inputGeometry:ResolvedLayoutItem = cast input.resolved;
@@ -620,9 +626,7 @@ class AccessibilityContract {
 	static function makeAuditTree():RenderNode {
 		var root = new RenderNode(new NodeId(900000));
 		var dialog = new RenderNode(new NodeId(900001));
-		var dialogSemantics = new Semantics(AccessibilityRole.Dialog, "");
-		dialogSemantics.states |= AccessibilityState.Modal;
-		dialog.semantics = dialogSemantics;
+		dialog.semantics = new Semantics(AccessibilityRole.Dialog, "", states: AccessibilityState.Modal);
 		root.add(dialog);
 		var menuItem = new RenderNode(new NodeId(900002));
 		menuItem.semantics = new Semantics(AccessibilityRole.MenuItem, " ");
@@ -640,23 +644,20 @@ class AccessibilityContract {
 		treeItem.semantics = new Semantics(AccessibilityRole.TreeItem, "Folder");
 		treeItem.add(new RenderNode(new NodeId(900007)));
 		root.add(treeItem);
-		var sliderSemantics = new Semantics(AccessibilityRole.Slider, "Level") {
-			numericMinimum = 0.0,
-			numericMaximum = 1.0,
-			numericValue = 2.0
-		};
+		var sliderSemantics = new Semantics(AccessibilityRole.Slider, "Level", numericValue: 2.0, numericMinimum: 0.0,
+			numericMaximum: 1.0);
 		var slider = new RenderNode(new NodeId(900008));
 		slider.semantics = sliderSemantics;
 		root.add(slider);
 		var collectionItem = new RenderNode(new NodeId(900009));
-		var collectionSemantics = new Semantics(AccessibilityRole.CollectionItem) {setSize = 16, positionInSet = 17};
+		var collectionSemantics = new Semantics(AccessibilityRole.CollectionItem, setSize: 16, positionInSet: 17);
 		collectionItem.semantics = collectionSemantics;
 		root.add(collectionItem);
 		var grid = new RenderNode(new NodeId(900010));
-		var gridSemantics = new Semantics(AccessibilityRole.Grid) {rowCount = 2, columnCount = 2};
+		var gridSemantics = new Semantics(AccessibilityRole.Grid, rowCount: 2, columnCount: 2);
 		grid.semantics = gridSemantics;
 		var cell = new RenderNode(new NodeId(900011));
-		var cellSemantics = new Semantics(AccessibilityRole.Cell) {rowIndex = 2, columnIndex = 1};
+		var cellSemantics = new Semantics(AccessibilityRole.Cell, rowIndex: 2, columnIndex: 1);
 		cell.semantics = cellSemantics;
 		grid.add(cell);
 		root.add(grid);
@@ -669,12 +670,9 @@ class AccessibilityContract {
 		disabledParent.add(disabledFocus);
 		root.add(disabledParent);
 		var invalidText = new RenderNode(new NodeId(900014));
-		var invalidTextSemantics = new Semantics(AccessibilityRole.TextField, "Invalid text", "value") {
-			documentLength = 0,
-			selectionStart = 3,
-			selectionEnd = 2
-		};
-		invalidText.semantics = invalidTextSemantics;
+		// The value, starting three code points in, runs past the end of a document that is only the value.
+		invalidText.semantics = new Semantics(AccessibilityRole.TextField, "Invalid text", "value", textStart: 3,
+			selectionStart: 3, selectionEnd: 2);
 		root.add(invalidText);
 		return root;
 	}
@@ -709,26 +707,16 @@ private class AccessibilityMetadataView implements haxeon.ui.core.View {
 
 		var gridStyle = new LayoutStyle {width = LayoutAxis.grow(), height = LayoutAxis.fixed(80.0)};
 		var grid = new RenderNode(context.id("grid"), LayoutVisualKind.Box, gridStyle);
-		var gridSemantics = new Semantics(AccessibilityRole.Grid, "Grid") {
-			rowCount = 2,
-			columnCount = 3,
-			orientation = AccessibilityOrientation.Horizontal
-		};
+		var gridSemantics = new Semantics(AccessibilityRole.Grid, "Grid", rowCount: 2, columnCount: 3,
+			orientation: AccessibilityOrientation.Horizontal);
 		grid.semantics = gridSemantics;
 		var rowStyle = new LayoutStyle {width = LayoutAxis.grow(), height = LayoutAxis.fixed(32.0)};
 		var row = new RenderNode(context.id("row"), LayoutVisualKind.Box, rowStyle);
-		var rowSemantics = new Semantics(AccessibilityRole.Row, "Second row");
-		rowSemantics.hierarchyLevel = 1;
-		row.semantics = rowSemantics;
+		row.semantics = new Semantics(AccessibilityRole.Row, "Second row", hierarchyLevel: 1);
 		var cellStyle = new LayoutStyle {width = LayoutAxis.fixed(80.0), height = LayoutAxis.fixed(32.0)};
 		var cell = new RenderNode(context.id("cell"), LayoutVisualKind.Box, cellStyle);
-		var cellSemantics = new Semantics(AccessibilityRole.Cell, "Cell") {
-			rowIndex = 1,
-			columnIndex = 2,
-			rowSpan = 1,
-			columnSpan = 1,
-			orientation = AccessibilityOrientation.Horizontal
-		};
+		var cellSemantics = new Semantics(AccessibilityRole.Cell, "Cell", rowIndex: 1, columnIndex: 2, rowSpan: 1,
+			columnSpan: 1, orientation: AccessibilityOrientation.Horizontal);
 		cell.semantics = cellSemantics;
 		row.add(cell);
 		grid.add(row);
@@ -739,16 +727,11 @@ private class AccessibilityMetadataView implements haxeon.ui.core.View {
 		tree.semantics = new Semantics(AccessibilityRole.Tree, "Hierarchy");
 		var parentStyle = new LayoutStyle {width = LayoutAxis.grow(), height = LayoutAxis.fixed(40.0)};
 		var parent = new RenderNode(context.id("tree-item-parent"), LayoutVisualKind.Box, parentStyle);
-		var parentSemantics = new Semantics(AccessibilityRole.TreeItem, "Parent");
-		parentSemantics.hierarchyLevel = 1;
-		parentSemantics.states |= AccessibilityState.Expanded;
-		parentSemantics.actions = AccessibilityAction.Expand | AccessibilityAction.Collapse;
-		parent.semantics = parentSemantics;
+		parent.semantics = new Semantics(AccessibilityRole.TreeItem, "Parent", states: AccessibilityState.Expanded,
+			actions: AccessibilityAction.Expand | AccessibilityAction.Collapse, hierarchyLevel: 1);
 		var childStyle = new LayoutStyle {width = LayoutAxis.grow(), height = LayoutAxis.fixed(32.0)};
 		var child = new RenderNode(context.id("tree-item-child"), LayoutVisualKind.Box, childStyle);
-		var childSemantics = new Semantics(AccessibilityRole.TreeItem, "Child");
-		childSemantics.hierarchyLevel = 2;
-		child.semantics = childSemantics;
+		child.semantics = new Semantics(AccessibilityRole.TreeItem, "Child", hierarchyLevel: 2);
 		parent.add(child);
 		tree.add(parent);
 		root.add(tree);

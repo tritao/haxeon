@@ -175,8 +175,8 @@ struct Menu implements Stateful<MenuState> implements Equatable {
 				measurement.dispose();
 			}
 			var label = new MiddleEllipsisText(item.label, false, labelStyle);
-			var itemSemantics = new Semantics(AccessibilityRole.MenuItem, item.label);
-			itemSemantics.actions = AccessibilityAction.Select;
+			var itemSemantics = new Semantics(AccessibilityRole.MenuItem, item.label,
+				actions: AccessibilityAction.Select);
 			var button = new Button(item.label, onClick: () -> {
 				if (item.hasSelectHandler) item.onSelect();
 				if (hasDismissHandler) onDismiss();
@@ -298,10 +298,8 @@ struct Menu implements Stateful<MenuState> implements Equatable {
 		// Capture visits ancestors only; the neutral menu can itself be the target.
 		menu.on(UiEventKind.KeyDown, navigate);
 		menu.on(UiEventKind.KeyRepeat, navigate);
-		var semantics = new Semantics(AccessibilityRole.Menu, "Menu");
-		semantics.states |= AccessibilityState.Modal;
-		if (hasDismissHandler) semantics.actions |= AccessibilityAction.Dismiss;
-		menu.semantics = semantics;
+		menu.semantics = new Semantics(AccessibilityRole.Menu, "Menu", states: AccessibilityState.Modal,
+			actions: hasDismissHandler ? AccessibilityAction.Dismiss : AccessibilityAction.empty());
 		if (hasDismissHandler) menu.on(UiEventKind.Activate, event -> {
 			var currentRootId = rootId;
 			if (currentRootId != null && event.target.equals(currentRootId)) onDismiss();

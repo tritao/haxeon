@@ -98,9 +98,8 @@ struct BottomBar implements Component implements Equatable {
 		rootStyle.width = LayoutAxis.grow();
 		rootStyle.background = context.theme.tokens.surfaceRaised;
 		var root = NavUi.box(context, id, Kind, styleId, rootStyle);
-		var tabs = new Semantics(AccessibilityRole.TabList, "Navigation");
-		tabs.orientation = AccessibilityOrientation.Horizontal;
-		root.semantics = tabs;
+		root.semantics = new Semantics(AccessibilityRole.TabList, "Navigation",
+			orientation: AccessibilityOrientation.Horizontal);
 
 		var dividerStyle = new LayoutStyle {
 			width = LayoutAxis.grow(),
@@ -137,12 +136,10 @@ struct BottomBar implements Component implements Equatable {
 		var node = NavUi.box(context, context.rootId(ItemType.name), ItemType, item.id, itemStyle);
 		node.focusable = true;
 		node.enabled = true;
-		var semantics = new Semantics(AccessibilityRole.Tab, item.label);
-		semantics.actions = AccessibilityAction.Activate;
-		if (active) semantics.states |= AccessibilityState.Selected;
-		semantics.setSize = items.length;
-		semantics.positionInSet = position + 1;
-		node.semantics = semantics;
+		node.semantics = new Semantics(AccessibilityRole.Tab, item.label,
+			states: active ? AccessibilityState.Selected : AccessibilityState.empty(),
+			actions: AccessibilityAction.Activate,
+			setSize: items.length, positionInSet: position + 1);
 		if (onSelect != null) {
 			var chosen = item.id;
 			node.onActivate((_:UiEvent) -> onSelect(chosen));

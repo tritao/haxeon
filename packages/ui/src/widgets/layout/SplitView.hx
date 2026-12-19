@@ -233,12 +233,9 @@ struct SplitView implements Stateful<SplitState> implements Equatable {
 			divider.focusable = true;
 			divider.cursor = horizontal ? CursorShape.HorizontalResize : CursorShape.VerticalResize;
 			var sideName = resizableSide == SplitSide.Leading ? "Leading" : "Trailing";
-			var dividerSemantics = new Semantics(AccessibilityRole.Separator, '$sideName pane divider') {
-				actions = AccessibilityAction.Increment | AccessibilityAction.Decrement,
-				numericValue = bounded(pane.extent),
-				numericMinimum = minimumExtent,
-				numericMaximum = maximumExtent
-			};
+			var dividerSemantics = new Semantics(AccessibilityRole.Separator, '$sideName pane divider',
+				actions: AccessibilityAction.Increment | AccessibilityAction.Decrement,
+				numericValue: bounded(pane.extent), numericMinimum: minimumExtent, numericMaximum: maximumExtent);
 			divider.semantics = dividerSemantics;
 			installDividerHandlers(divider, horizontal, pane, context.latest());
 			if (dividerHairline) {

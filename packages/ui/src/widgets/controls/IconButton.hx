@@ -83,10 +83,9 @@ struct IconButton implements Component implements Equatable {
 		context.applyStyled(node, identity, computed, authored);
 		node.focusable = enabled;
 		node.enabled = enabled;
-		var semantics = new Semantics(AccessibilityRole.Button, label);
-		semantics.actions = AccessibilityAction.Activate;
-		if (!enabled) semantics.states |= AccessibilityState.Disabled;
-		node.semantics = semantics;
+		node.semantics = new Semantics(AccessibilityRole.Button, label,
+			states: enabled ? AccessibilityState.empty() : AccessibilityState.Disabled,
+			actions: AccessibilityAction.Activate);
 		if (enabled && onClick != null) {
 			var latest:Void->IconButton = context.latest();
 			var activate = (_:UiEvent) -> {

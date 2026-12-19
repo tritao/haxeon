@@ -111,16 +111,11 @@ struct ProgressBar implements Stateful<ProgressPainter> implements Equatable {
 		var node = context.createResolvedNode(nodeId, LayoutVisualKind.Custom, computed.toNodeStyle());
 		context.applyStyled(node, identity, computed);
 		var indeterminate = mode == ProgressMode.Indeterminate;
-		var semantics = new Semantics(AccessibilityRole.ProgressBar,
-			label,
-			indeterminate ? "Indeterminate" : '$value');
-		semantics.states = indeterminate ? AccessibilityState.Busy : AccessibilityState.ReadOnly;
-		if (!indeterminate) {
-			semantics.numericValue = value;
-			semantics.numericMinimum = minimum;
-			semantics.numericMaximum = maximum;
-		}
-		node.semantics = semantics;
+		// An indeterminate bar has no range to report.
+		node.semantics = new Semantics(AccessibilityRole.ProgressBar, label, indeterminate ? "Indeterminate" : '$value',
+			states: indeterminate ? AccessibilityState.Busy : AccessibilityState.ReadOnly,
+			numericValue: indeterminate ? 0.0 : value, numericMinimum: indeterminate ? 0.0 : minimum,
+			numericMaximum: indeterminate ? 0.0 : maximum);
 		var fraction = (value - minimum) / (maximum - minimum);
 		painter.configure(mode, fraction, animationDuration, context.environment.reducedMotion);
 		node.onPaint((canvas, geometry) -> {

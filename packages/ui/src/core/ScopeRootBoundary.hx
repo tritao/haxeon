@@ -14,7 +14,10 @@ import haxeon.ui.style.ComputedStyle;
 	public var style:NodeStyle;
 
 	final children:Array<RenderNode>;
-	var semantics:Null<Semantics> = null;
+
+	/** The semantics the body gave the root; a label binding of the body gives them again (ComponentScope.describeBody). */
+	public var semantics:Null<Semantics> = null;
+
 	var cursor:Null<CursorShape> = null;
 	var tabIndex:Int = 0;
 	var commandScope:Null<String> = null;

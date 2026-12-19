@@ -128,15 +128,11 @@ struct Slider implements Stateful<SliderState> implements Equatable {
 		context.applyStyled(node, identity, computed, authored);
 		node.focusable = enabled;
 		node.enabled = enabled;
-		var semantics = new Semantics(AccessibilityRole.Slider, accessibleName, '$value') {
-			actions = AccessibilityAction.SetValue | AccessibilityAction.Increment
-				| AccessibilityAction.Decrement,
-			numericValue = value,
-			numericMinimum = minimum,
-			numericMaximum = maximum
-		};
-		if (!enabled) semantics.states |= haxeon.ui.semantics.Semantics.AccessibilityState.Disabled;
-		node.semantics = semantics;
+		node.semantics = new Semantics(AccessibilityRole.Slider, accessibleName, '$value',
+			states: enabled ? haxeon.ui.semantics.Semantics.AccessibilityState.empty()
+			: haxeon.ui.semantics.Semantics.AccessibilityState.Disabled,
+			actions: AccessibilityAction.SetValue | AccessibilityAction.Increment | AccessibilityAction.Decrement,
+			numericValue: value, numericMinimum: minimum, numericMaximum: maximum);
 
 		var latest:Void->Slider = context.latest();
 		var setValue = (next:Float) -> {

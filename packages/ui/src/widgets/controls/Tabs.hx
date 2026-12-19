@@ -182,9 +182,8 @@ struct Tabs implements Stateful<TabsState> implements Equatable {
 		var rootComputed = context.resolveStyled(rootId, rootIdentity, style);
 		var root = context.createResolvedNode(rootId, LayoutVisualKind.Box, rootComputed.toNodeStyle());
 		context.applyStyled(root, rootIdentity, rootComputed);
-		var tabsSemantics = new Semantics(AccessibilityRole.TabList, "Tabs");
-		tabsSemantics.orientation = AccessibilityOrientation.Horizontal;
-		root.semantics = tabsSemantics;
+		root.semantics = new Semantics(AccessibilityRole.TabList, "Tabs",
+			orientation: AccessibilityOrientation.Horizontal);
 		var trailing = headerTrailing;
 		var strip = scrollStrip(buildStrip(context, state, rootComputed, active, select, latest), context, state,
 			active,
@@ -242,8 +241,7 @@ struct Tabs implements Stateful<TabsState> implements Equatable {
 			var buttonStyle = new LayoutStyle();
 			buttonStyle.height = LayoutAxis.fixed(context.theme.tokens.tabHeaderHeight);
 			var tabName = item.label + (item.badgeCount > 0 ? ", " + item.badgeCount : "");
-			var tabSemantics = new Semantics(AccessibilityRole.Tab, tabName);
-			tabSemantics.actions = AccessibilityAction.Select;
+			var tabSemantics = new Semantics(AccessibilityRole.Tab, tabName, actions: AccessibilityAction.Select);
 			var button = new Button(item.displayLabel == null ? item.label : item.displayLabel, buttonStyle,
 				enabled: item.enabled, variant: ButtonVariant.Navigation, selected: tabKey == active,
 				classes: [Tabs.HeaderClass], leadingIcon: item.icon, leadingView: item.iconView,

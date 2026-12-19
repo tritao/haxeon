@@ -91,6 +91,7 @@ import haxeon.ui.semantics.Semantics;
 import haxeon.ui.semantics.Semantics.AccessibilityAction;
 import haxeon.ui.semantics.Semantics.AccessibilityRole;
 import haxeon.ui.semantics.Semantics.AccessibilityState;
+import haxeon.ui.semantics.Semantics.LiveSemantics;
 import haxeon.ui.widgets.controls.Button;
 import haxeon.ui.widgets.commands.CommandButton;
 import haxeon.ui.widgets.commands.CommandMenu;
@@ -377,17 +378,14 @@ class FrameworkSmoke {
 		editor.updateLayout(520.0);
 		sameAsFresh(520.0, "after a width change");
 		// The editor's value compares by revision: unchanged without being assembled, changed after an edit.
-		var before = new haxeon.ui.semantics.Semantics(AccessibilityRole.TextField);
-		before.setValueSource(editor, editor.documentLength());
-		var same = new haxeon.ui.semantics.Semantics(AccessibilityRole.TextField);
-		same.setValueSource(editor, editor.documentLength());
-		if (!before.sameValue(same)) throw new Exception("an unchanged editor value compared unequal");
+		var before = LiveSemantics.ofValue(editor, editor.documentLength());
+		if (before != LiveSemantics.ofValue(editor, editor.documentLength()))
+			throw new Exception("an unchanged editor value compared unequal");
 		document.replace(0, 0, "x");
 		editor.syncDocument(document);
-		var after = new haxeon.ui.semantics.Semantics(AccessibilityRole.TextField);
-		after.setValueSource(editor, editor.documentLength());
-		if (before.sameValue(after)
-			|| after.value != editor.text) throw new Exception("an edited editor value compared equal");
+		var after = LiveSemantics.ofValue(editor, editor.documentLength());
+		if (before == after || LiveSemantics.readValue(after, null) != editor.text)
+			throw new Exception("an edited editor value compared equal");
 		editor.dispose();
 		return true;
 	}
@@ -1079,7 +1077,7 @@ class FrameworkSmoke {
 		var emptyField = new TextField("", _ -> {}, null, "Empty message",
 			placeholder: "Type a message…");
 		var emptyRoot = context.submit(new Keyed("empty-entry", emptyField), new LayoutFrame(256.0, 192.0));
-		if (emptyRoot.semantics == null || emptyRoot.semantics.value != ""
+		if (emptyRoot.semantics == null || emptyRoot.accessibleValue() != ""
 			|| emptyRoot.children[0].children[0].text != "Type a message…") return 39;
 		var searchChange = "unchanged";
 		var search = new SearchField("query", next -> searchChange = next, null, "Search components…");
@@ -1298,9 +1296,10 @@ class FrameworkSmoke {
 			|| sharedEdit.replacementText != "á🙂"
 			|| sharedEdit.replacedText != "start" || sharedEdit.selectionEnd != 3) return 293;
 		sharedRoot = context.submit(new Keyed("shared-document-field", sharedField), new LayoutFrame(256.0, 192.0));
-		var sharedSemantics:Semantics = cast sharedRoot.semantics;
-		if (sharedSemantics == null || sharedSemantics.value != "á🙂"
-			|| sharedSemantics.documentLength != 3) return 294;
+		var sharedSemantics = sharedRoot.semantics,
+			sharedValue = LiveSemantics.readValue(sharedRoot.liveSemantics, null);
+		if (sharedSemantics == null || sharedValue != "á🙂"
+			|| LiveSemantics.readDocumentLength(sharedRoot.liveSemantics, sharedValue) != 3) return 294;
 		context.text(UiEventKind.TextEdit, null,
 			UiEventData.Composition(new PlatformTextEdit(TextEditAction.Compose, "x", 2, 2, 3, 3, 2, 3)));
 		if (sharedDocument.text != "áx🙂" || sharedEdit == null || sharedEdit.replacementStart != 2
@@ -2365,8 +2364,11 @@ class FrameworkSmoke {
 		if (scrollRoot.children.length != 2 || scrollRoot.children[1].children.length != 2) return 242;
 		var scrollbarThumb = scrollRoot.children[1].children[0];
 		var scrollbarSemantics:Semantics = cast scrollbarThumb.semantics;
-		if (scrollbarSemantics.role != AccessibilityRole.Slider || scrollbarSemantics.numericValue != 320.0
-			|| scrollbarSemantics.numericMaximum != 320.0 || !context.accessibilityAction(scrollbarThumb.id.value,
+		var scrollbarLive = scrollbarThumb.liveSemantics;
+		if (scrollbarSemantics.role != AccessibilityRole.Slider
+			|| LiveSemantics.readRangeValue(scrollbarLive, scrollbarSemantics.numericValue) != 320.0
+			|| LiveSemantics.readRangeMaximum(scrollbarLive, scrollbarSemantics.numericMaximum) != 320.0
+			|| !context.accessibilityAction(scrollbarThumb.id.value,
 			AccessibilityRequestAction.Decrement,
 			null,
 			-1,
@@ -4102,7 +4104,7 @@ class FrameworkSmoke {
 			|| effectSnapshot.estimatedRenderTargetBytes <= 0.0) return 101;
 		context.setStyleSheet(new StyleSheet("Application"));
 		var unnamedSemantics:Semantics = cast themedRoot.semantics;
-		unnamedSemantics.label = "";
+		themedRoot.semantics = unnamedSemantics.with(label: "");
 		if (AccessibilityAudit.isValid(themedRoot)) return 100;
 		var navigationTokens = new ThemeTokens {
 			surfaceRaised = Color.rgba(0.11, 0.12, 0.13, 1.0),

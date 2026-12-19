@@ -184,11 +184,10 @@ struct ChoiceList implements Stateful<ChoiceListState> implements Equatable {
 		var row = NavUi.box(context, context.rootId(ChoiceRowType.name), ChoiceRowType, item.id, rowStyle);
 		row.focusable = true;
 		row.enabled = true;
-		var semantics = new Semantics(multi ? AccessibilityRole.Checkbox : AccessibilityRole.Button, item.label);
-		semantics.actions = AccessibilityAction.Activate;
-		if (chosen) semantics.states |= multi ? AccessibilityState.Checked : AccessibilityState.Selected;
-		semantics.hierarchyLevel = depth + 1;
-		row.semantics = semantics;
+		row.semantics = new Semantics(multi ? AccessibilityRole.Checkbox : AccessibilityRole.Button, item.label,
+			states: !chosen ? AccessibilityState.empty() : multi
+			? AccessibilityState.Checked : AccessibilityState.Selected,
+			actions: AccessibilityAction.Activate, hierarchyLevel: depth + 1);
 		var itemId = item.id;
 		row.onActivate((_:UiEvent) -> choose(itemId));
 

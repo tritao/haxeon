@@ -79,7 +79,7 @@ function shownText(ui:UiContext):String {
 	var text = "", root = ui.root;
 	if (root != null) root.walk(node -> {
 		var semantics:Null<Semantics> = cast node.semantics;
-		if (semantics != null && semantics.role == AccessibilityRole.TextField) text = semantics.value ?? "";
+		if (semantics != null && semantics.role == AccessibilityRole.TextField) text = node.accessibleValue() ?? "";
 	});
 	return text;
 }

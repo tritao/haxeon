@@ -192,11 +192,10 @@ struct Select<T> implements Stateful<SelectState<T>> implements Equatable {
 		triggerStyle.width = LayoutAxis.grow();
 		var triggerSemantics = new Semantics(AccessibilityRole.ComboBox,
 			accessibilityLabel == null ? selectedLabel : accessibilityLabel,
-			selectedLabel);
-		triggerSemantics.actions = AccessibilityAction.Activate | AccessibilityAction.SetValue | (isOpen
-			? AccessibilityAction.Collapse : AccessibilityAction.Expand);
-		triggerSemantics.states |= AccessibilityState.HasPopup;
-		if (isOpen) triggerSemantics.states |= AccessibilityState.Expanded;
+			selectedLabel,
+			states: isOpen ? AccessibilityState.HasPopup | AccessibilityState.Expanded : AccessibilityState.HasPopup,
+			actions: AccessibilityAction.Activate | AccessibilityAction.SetValue | (isOpen
+			? AccessibilityAction.Collapse : AccessibilityAction.Expand));
 		var trigger = new Button(
 			selectedLabel,
 			triggerStyle,

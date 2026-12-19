@@ -117,10 +117,9 @@ struct Radio implements Component implements Equatable {
 		context.applyStyled(node, identity, computed, authored);
 		node.focusable = enabled;
 		node.enabled = enabled;
-		var semantics = new Semantics(AccessibilityRole.Radio, label, value);
-		semantics.actions = AccessibilityAction.Activate;
-		if (selected) semantics.states |= AccessibilityState.Selected;
-		node.semantics = semantics;
+		node.semantics = new Semantics(AccessibilityRole.Radio, label, value,
+			states: selected ? AccessibilityState.Selected : AccessibilityState.empty(),
+			actions: AccessibilityAction.Activate);
 
 		var indicatorStyle = new LayoutStyle {width = LayoutAxis.fixed(18.0), height = LayoutAxis.fixed(18.0)};
 		indicatorStyle.radiusTopLeft = indicatorStyle.radiusTopRight = 9.0;

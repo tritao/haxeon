@@ -140,9 +140,8 @@ struct ScrollView implements Stateful<ScrollViewState> implements Equatable {
 		// The scrollbars follow hover through the listeners below; a build only starts them from the current state.
 		var hovered = context.interactionStates.peek(id).contains(StyleState.Hovered);
 		viewport.focusable = true;
-		var semantics = new Semantics(AccessibilityRole.ScrollArea, label);
-		semantics.actions = AccessibilityAction.ScrollForward | AccessibilityAction.ScrollBackward;
-		viewport.semantics = semantics;
+		viewport.semantics = new Semantics(AccessibilityRole.ScrollArea, label,
+			actions: AccessibilityAction.ScrollForward | AccessibilityAction.ScrollBackward);
 		var viewportStyle = viewport.style;
 		viewportStyle.clipHorizontal = viewportStyle.clipHorizontal || axis == ScrollAxis.Horizontal
 			|| axis == ScrollAxis.Both;
@@ -438,15 +437,12 @@ struct ScrollView implements Stateful<ScrollViewState> implements Equatable {
 		// Focus skips it while its placer hides it, when there is nothing to scroll.
 		thumb.focusable = true;
 		thumb.setStyleIdentity(new StyleIdentity(ScrollbarThumbType));
-		var semantics = new Semantics(AccessibilityRole.Slider,
-			vertical ? "Vertical scroll position" : "Horizontal scroll position") {
-				actions = AccessibilityAction.Increment | AccessibilityAction.Decrement,
-				numericMinimum = 0.0
-			};
+		thumb.semantics = new Semantics(AccessibilityRole.Slider,
+			vertical ? "Vertical scroll position" : "Horizontal scroll position",
+			actions: AccessibilityAction.Increment | AccessibilityAction.Decrement, numericMinimum: 0.0,
+			orientation: vertical ? AccessibilityOrientation.Vertical : AccessibilityOrientation.Horizontal);
 		// The position and its range follow the offset and metrics layout settles.
-		semantics.setRangeSource(new ScrollbarRange(controller, vertical));
-		semantics.orientation = vertical ? AccessibilityOrientation.Vertical : AccessibilityOrientation.Horizontal;
-		thumb.semantics = semantics;
+		thumb.liveSemantics = controller.scrollbarSemantics(vertical);
 		var visualStyle = new LayoutStyle();
 		visualStyle.positioning = LayoutPositioning.Absolute;
 		visualStyle.radiusTopLeft = visualStyle.radiusTopRight = 5.0;
@@ -852,21 +848,6 @@ private class ScrollbarPlacer implements LayoutPlacer {
 		out.width = vertical ? hitWidth : thumbLength;
 		out.height = vertical ? thumbLength : hitWidth;
 	}
-}
-
-/** A scrollbar's accessible position: its controller's offset along one axis, out of how far it can scroll. */
-private class ScrollbarRange implements haxeon.ui.semantics.Semantics.SemanticsRangeSource {
-	final controller:ScrollController;
-	final vertical:Bool;
-
-	public function new(controller:ScrollController, vertical:Bool) {
-		this.controller = controller;
-		this.vertical = vertical;
-	}
-
-	public function semanticsRangeValue():Float return vertical ? controller.offsetY : controller.offsetX;
-
-	public function semanticsRangeMaximum():Float return vertical ? controller.maxScrollY : controller.maxScrollX;
 }
 
 /** The scrollbar's nodes, built by the scroll view inside the scrollbar's own scope. */

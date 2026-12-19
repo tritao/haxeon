@@ -772,8 +772,9 @@ class UiContext implements Disposable {
 			&& verifyRetentionEvery > 0) submitted.accessibility = new AccessibilityProjection();
 		var projection = submitted.accessibility;
 		if (projection != null) {
-			// A node edited in place shares its semantics with the prior it is compared with, so a visited node with a
-			// record has it made again, which compares it with the copy the record holds.
+			// A node edited in place without a prior (a live text binding's) changes what it is projected from unseen by the
+			// comparison, so a visited node with a record has it made again, which compares it with the copy the record
+			// holds.
 			for (node in comparisonFrame.visited)
 				if (node.invalidationFlags.contains(UiDirtyFlag.NeedsSemantics)) projection.noteChanged(node);
 			else projection.noteVisited(node);
@@ -1249,8 +1250,9 @@ class UiContext implements Disposable {
 		if (currentRoot == null || id <= 0) return false;
 		var nodeId = new NodeId(id);
 		var node = currentRoot.find(nodeId);
-		if (node == null || node.semantics == null || !node.isDrawn()) return false;
-		var semantics:Semantics = cast node.semantics;
+		if (node == null || !node.isDrawn()) return false;
+		var semantics = node.semantics;
+		if (semantics == null) return false;
 		var request = AccessibilityRequest.create(action, value, selectionStart, selectionEnd, granularity);
 		var enabled = enabledAlongPath(node);
 		var actions = semantics.actions;
