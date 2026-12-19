@@ -17,7 +17,9 @@ class SpecializationMembersMain {
 			name: "cold",
 			body: "var b = new Box<Int>(3); var m = new Map<Int, Int>(); m.set(1, b.used()); return m.get(1) ?? 0;",
 			exit: 3,
-			present: ["Box[layout]<Int>.used", "Box[layout]<Int>.toString", "HashMap[layout,layout]<Int,Int>.set"],
+			// toString is typed for every specialization, but a program keeps it only where a dynamic stringification can call
+			// it (IrReachability): "string" below.
+			present: ["Box[layout]<Int>.used", "HashMap[layout,layout]<Int,Int>.set"],
 			absent: [
 				"Box[layout]<Int>.extra",
 				"Box[layout]<Int>.chained",
