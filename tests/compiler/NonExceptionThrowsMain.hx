@@ -9,7 +9,7 @@ import compiler.types.typing.TypingFailure;
  * The typer records each `throw` whose value's static type is not haxe.Exception or a subclass of it (`TypedProgram.nonExceptionThrows`,
  * which `haxeon lint --only throw-non-exception` reports), statement or expression, and only those: a throw of an exception, a nullable
  * one, or a subclass is not one, and neither is any throw of a body whose typing failed, before the throw or after, in a function or in
- * a field initializer (which recovers in its class's output).
+ * a field initializer (which recovers in its class's output), nor a throw the compiler wrote (`ScopeMetadata.Generated`).
  */
 class NonExceptionThrowsMain {
 	static final program = [
@@ -32,7 +32,9 @@ class NonExceptionThrowsMain {
 		'function inExpression(n:Int):Int return n > 0 ? n : throw "negative";',
 		'function exceptionInExpression(n:Int):Int return n > 0 ? n : throw new Failure("negative");',
 		'function inLambda():Void { var f = () -> throw "lambda"; f(); }',
-		'function main():Void { trace(new Holder().f); }'
+		// The checks the compiler writes out for Type's enum functions, at the call and in the enum's creator, are its own.
+		'function created(held:Enum<Problem>):Array<Problem> return [Type.createEnumIndex(Problem, 0), Type.createEnum(Problem, "Broken"), Type.createEnumIndex(held, 0)];',
+		'function main():Void { trace(new Holder().f); trace(created(Problem)); }'
 	].join("\n");
 
 	static final failing = [

@@ -70,6 +70,7 @@ typedef TypingCheckpoint = {
 	final loopDepth:Int;
 	final privateAccessDepth:Int;
 	final nullSafetyOffDepth:Int;
+	final generatedDepth:Int;
 	final structureSwitches:Int;
 	final nullSafetyFindings:Int;
 }
@@ -885,6 +886,7 @@ class TypingSession implements compiler.types.analysis.PurityInference.PurityNam
 			loopDepth: context == null ? 0 : context.loopDepth,
 			privateAccessDepth: context == null ? 0 : context.privateAccessDepth,
 			nullSafetyOffDepth: context == null ? 0 : context.nullSafetyOffDepth,
+			generatedDepth: context == null ? 0 : context.generatedDepth,
 			structureSwitches: context == null
 				|| context.structureSwitches == null ? 0 : context.structureSwitches.length,
 			nullSafetyFindings: nullSafety.findings.length
@@ -927,6 +929,7 @@ class TypingSession implements compiler.types.analysis.PurityInference.PurityNam
 			context.loopDepth = mark.loopDepth;
 			context.privateAccessDepth = mark.privateAccessDepth;
 			context.nullSafetyOffDepth = mark.nullSafetyOffDepth;
+			context.generatedDepth = mark.generatedDepth;
 			var switches = context.structureSwitches;
 			if (switches != null && switches.length > mark.structureSwitches)
 				switches.splice(mark.structureSwitches, switches.length - mark.structureSwitches);
@@ -2002,6 +2005,7 @@ class TypingSession implements compiler.types.analysis.PurityInference.PurityNam
 		nullSafety.enter(body, bodyContexts.length == 0 ? null : currentContext);
 		if (isLambda) {
 			body.privateAccessDepth = currentContext.privateAccessDepth;
+			body.generatedDepth = currentContext.generatedDepth;
 			body.memberInitializer = currentContext.memberInitializer;
 			body.resolution = currentContext.resolution;
 			body.temporaries = currentContext.temporaries;

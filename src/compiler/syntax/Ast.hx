@@ -455,6 +455,13 @@ enum ScopeMetadata {
 	 * `value`'s type can hold null, and is otherwise its other branch alone (`StructurePatterns.keepsNullBranch`).
 	 */
 	NullableOnly;
+
+	/**
+	 * Generated, never parsed: code the compiler writes for a program (an enum's creator, `Type.createInstance`'s argument
+	 * check), which throws what HashLink's runtime throws. The error policy does not cover it (docs/design/ERROR_MODEL.md), so
+	 * a `throw` in it is neither `W1010` nor a `throw-non-exception` finding.
+	 */
+	Generated;
 }
 
 /** Parsed expression tree; each constructor retains its complete source span. */

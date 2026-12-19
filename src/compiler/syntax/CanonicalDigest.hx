@@ -781,6 +781,8 @@ class CanonicalDigest {
 				digest.int(1);
 			case NullableOnly:
 				digest.int(2);
+			case Generated:
+				digest.int(3);
 		}
 
 	function nativeLayoutQueryKind(node:NativeLayoutQueryKind):Void

@@ -13,6 +13,7 @@ import compiler.syntax.Ast.AstType;
 import compiler.syntax.Ast.TemporaryLocal;
 import compiler.types.Type.CompilerType;
 import compiler.types.Type.NominalKind;
+import compiler.types.typing.ThrownValue;
 import compiler.types.typing.TypingSession;
 
 /**
@@ -105,7 +106,8 @@ class EnumCreation {
 		if (kind == StdlibNames.TYPE_CREATE_ENUM) {
 			var constructorName = temporary(session, "name"),
 				unknown = 'Unknown enum constructor ${display(enumName)}.',
-				found = ThrowExpression(Add(StringLiteral(unknown, span), TemporaryVariable(constructorName, span),
+				found = ThrownValue.generated(Add(StringLiteral(unknown, span),
+					TemporaryVariable(constructorName, span),
 					span), span);
 			var candidate = cases.length;
 			while (--candidate >= 0)
@@ -123,7 +125,7 @@ class EnumCreation {
 			statements.push(TemporaryDeclaration(parameters, NullableType(ArrayType(NamedType("Dynamic"))),
 				arguments[2], span));
 		function withoutArguments(candidate:Int):AstExpression
-			return ThrowExpression(StringLiteral('Constructor ${display(enumName)}.${cases[candidate].name} takes parameters',
+			return ThrownValue.generated(StringLiteral('Constructor ${display(enumName)}.${cases[candidate].name} takes parameters',
 				span), span);
 		var given = arguments.length == 3 ? parameters : null;
 		return typed(BlockExpression(statements,
@@ -158,7 +160,7 @@ class EnumCreation {
 		function choose(of:Int->AstExpression):AstExpression {
 			// No index of an enum without constructors is in range.
 			if (cases.length == 0)
-				return ThrowExpression(StringLiteral('Invalid enum index ${display(enumName)}', span), span);
+				return ThrownValue.generated(StringLiteral('Invalid enum index ${display(enumName)}', span), span);
 			var chosen = of(cases.length - 1), candidate = cases.length - 1;
 			while (--candidate >= 0)
 				chosen = Conditional(Equal(TemporaryVariable(index, span), IntegerLiteral(candidate, span), span),
@@ -181,7 +183,8 @@ class EnumCreation {
 			var wrong = 'Constructor ${display(enumName)}.${cases[candidate].name} does not takes ',
 				length = Member(given, "length", span);
 			return Conditional(Equal(length, IntegerLiteral(count, span), span), typed(created),
-				ThrowExpression(Add(Add(StringLiteral(wrong, span), length, span), StringLiteral(" parameters", span),
+				ThrownValue.generated(Add(Add(StringLiteral(wrong, span), length, span),
+				StringLiteral(" parameters", span),
 				span), span), span);
 		}
 		return Conditional(Or(Equal(given, NullLiteral(span), span),
@@ -193,7 +196,8 @@ class EnumCreation {
 	static function checkIndex(enumName:String, count:Int, index:TemporaryLocal, span:SourceSpan):AstStatement
 		return If(Or(Less(TemporaryVariable(index, span), IntegerLiteral(0, span), span),
 			GreaterEqual(TemporaryVariable(index, span), IntegerLiteral(count, span), span), span),
-			[Throw(Add(StringLiteral('Invalid enum index ${display(enumName)}.', span), TemporaryVariable(index, span),
+			[ThrownValue.generatedStatement(Add(StringLiteral('Invalid enum index ${display(enumName)}.', span),
+			TemporaryVariable(index, span),
 			span), span)],
 			[], span);
 
