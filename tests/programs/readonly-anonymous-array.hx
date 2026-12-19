@@ -1,5 +1,7 @@
+// A read-only view of a mutable field, in arrays too. A final field is not one: var and final fields never convert, as in
+// Haxe (docs/design/STRUCTURE_VALUES.md).
 typedef ReadPoint = {
-	final x:Int;
+	var x(default, null):Int;
 }
 
 function sum(points:Array<ReadPoint>):Int {
