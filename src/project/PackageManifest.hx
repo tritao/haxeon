@@ -214,6 +214,10 @@ class PackageManifest {
 	public final unscopedSourceRoots:Array<String>;
 
 	public final scopeSourceRoots:Bool;
+
+	/** Optional dotted Haxe package prefix for this package's source roots (e.g. `"haxeon.ui"`). */
+	public final rootPackage:Null<String>;
+
 	public final workspace:Array<String>;
 	public final target:String;
 	public final defines:Array<String>;
@@ -283,7 +287,8 @@ class PackageManifest {
 
 	function new(version:Int, packageName:String, entry:Null<String>, legacySources:Array<String>,
 			sourceRoots:Array<String>,
-			unscopedSourceRoots:Array<String>, scopeSourceRoots:Bool, workspace:Array<String>, target:String,
+			unscopedSourceRoots:Array<String>, scopeSourceRoots:Bool, rootPackage:Null<String>, workspace:Array<String>,
+			target:String,
 			defines:Array<String>, outputDir:String,
 			dependencies:Map<String, PackageDependency>, native:Null<NativeManifest>, ffi:Null<FfiManifest>,
 			compatibility:PackageCompatibility, inlineEnabled:Null<Bool>,
@@ -305,6 +310,7 @@ class PackageManifest {
 		this.sourceRoots = sourceRoots.copy();
 		this.unscopedSourceRoots = unscopedSourceRoots.copy();
 		this.scopeSourceRoots = scopeSourceRoots;
+		this.rootPackage = rootPackage;
 		this.workspace = workspace.copy();
 		this.target = target;
 		this.defines = defines.copy();
@@ -330,7 +336,8 @@ class PackageManifest {
 	 */
 	public function withGeneratedEntry(entry:String, root:String):PackageManifest
 		return new PackageManifest(version, packageName, entry, legacySources, sourceRoots.concat([root]),
-			unscopedSourceRoots.concat([root]), scopeSourceRoots, workspace, target, defines, outputDir, dependencies,
+			unscopedSourceRoots.concat([root]), scopeSourceRoots, rootPackage, workspace, target, defines, outputDir,
+			dependencies,
 			native, ffi,
 			compatibility, inlineEnabled, nullSafety, nullSafetyRules, instrument, app, packageVersion, publish,
 			patches,
@@ -339,7 +346,8 @@ class PackageManifest {
 	/** This manifest with inlining on or off, as `inline` sets it. */
 	public function withInlining(enabled:Bool):PackageManifest
 		return new PackageManifest(version, packageName, entry, legacySources, sourceRoots, unscopedSourceRoots,
-			scopeSourceRoots, workspace, target, defines, outputDir, dependencies, native, ffi, compatibility, enabled,
+			scopeSourceRoots, rootPackage, workspace, target, defines, outputDir, dependencies, native, ffi,
+			compatibility, enabled,
 			nullSafety, nullSafetyRules, instrument, app, packageVersion, publish, patches, shaderVariants, friends,
 			documentationRequired, warnings, closureParameters, compat);
 
@@ -349,7 +357,8 @@ class PackageManifest {
 		if (enabled)
 			next.push("haxe");
 		return new PackageManifest(version, packageName, entry, legacySources, sourceRoots, unscopedSourceRoots,
-			scopeSourceRoots, workspace, target, defines, outputDir, dependencies, native, ffi, compatibility,
+			scopeSourceRoots, rootPackage, workspace, target, defines, outputDir, dependencies, native, ffi,
+			compatibility,
 			inlineEnabled, nullSafety, nullSafetyRules, instrument, app, packageVersion, publish, patches,
 			shaderVariants, friends, documentationRequired, warnings, closureParameters, next);
 	}
@@ -402,7 +411,8 @@ class PackageManifest {
 
 	/** The order a written manifest's keys take, the schema's (version, entry, sources, ...); other keys follow alphabetically. */
 	static final FIELD_ORDER = [
-		"version", "name", "entry", "sources", "sourceRoots", "unscopedSourceRoots", "scopeSourceRoots", "workspace",
+		"version", "name", "entry", "sources", "sourceRoots", "unscopedSourceRoots", "scopeSourceRoots", "rootPackage",
+		"workspace",
 		"target",
 		"defines", "compat", "inline", "nullSafety", "closureParameters", "warnings", "outputDir", "package", "app",
 		"dependencies", "patch", "native",
@@ -466,6 +476,7 @@ class PackageManifest {
 			sourceRoots = raw.stringArray("sourceRoots", ["src"]),
 			unscopedSourceRoots = raw.stringArray("unscopedSourceRoots", []),
 			scopeSourceRoots = raw.optionalBool("scopeSourceRoots", true),
+			rootPackage = raw.optionalNullableString("rootPackage"),
 			workspace = raw.stringArray("workspace", []),
 			target = raw.optionalString("target", "host"),
 			defines = raw.stringArray("defines", []),
@@ -474,6 +485,8 @@ class PackageManifest {
 			compatibility = PackageCompatibility.parse(raw.rawField("compatibility"), path),
 			dependencies:Map<String, PackageDependency> = new Map();
 		ManifestSchema.validatePathSegment(packageName, '$path package name');
+		if (rootPackage != null && !isDottedPackagePath(rootPackage))
+			throw new InternalError('$path "rootPackage" must be a valid dotted Haxe package path, not "$rootPackage"');
 		if (sourceRoots.length == 0)
 			throw new InternalError('$path must list at least one path in "sourceRoots"');
 		for (sourceRoot in unscopedSourceRoots)
@@ -554,7 +567,7 @@ class PackageManifest {
 			ffi = new FfiManifest(imports, interfaces, projections);
 		}
 		return new PackageManifest(version, packageName, entry, legacySources, sourceRoots, unscopedSourceRoots,
-			scopeSourceRoots, workspace, target, defines,
+			scopeSourceRoots, rootPackage, workspace, target, defines,
 			outputDir, dependencies, native, ffi, compatibility, inlineEnabled,
 			parseNullSafety(raw, path), [], parseInstrument(raw, path), parseApp(raw, packageName, path),
 			packageData == null ? null : packageData.optionalNullableString("version"),
@@ -727,12 +740,32 @@ class PackageManifest {
 		var declared:Map<String, PackageDependency> = [];
 		for (dependency => source in dependencies)
 			declared.set(dependency, new PackageDependency(new PackageId(dependency), source));
-		return new PackageManifest(1, name, entry, sources, sourceRoots, [], scopeSourceRoots, [], "host", defines,
+		return new PackageManifest(1, name, entry, sources, sourceRoots, [], scopeSourceRoots, null, [], "host",
+			defines,
 			"build",
 			declared, null, null, new PackageCompatibility(), inlineEnabled,
 			NullSafetyMode.Off,
 			nullSafetyRules == null ? [] : nullSafetyRules, null, null, null, null, null, null, null,
 			documentationRequired, null, null, compat);
+	}
+
+	/** A dotted Haxe package path: one or more `.`-separated segments matching `[a-z_][a-zA-Z0-9_]*`. */
+	static function isDottedPackagePath(value:String):Bool {
+		if (value.length == 0)
+			return false;
+		for (part in value.split(".")) {
+			if (part.length == 0)
+				return false;
+			var first = part.charCodeAt(0);
+			if (first == null || !((first >= 97 && first <= 122) || first == 95))
+				return false;
+			for (index in 1...part.length) {
+				var code = part.charCodeAt(index);
+				if (code == null || (!isAsciiLetter(code) && (code < 48 || code > 57) && code != 95))
+					return false;
+			}
+		}
+		return true;
 	}
 
 	/** A Java package name with at least two parts, as Android requires of an application ID. */

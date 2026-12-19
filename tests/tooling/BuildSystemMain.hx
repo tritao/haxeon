@@ -148,6 +148,7 @@ class BuildSystemMain {
 		testLockfileRoundTrip();
 		testNativeDependencyScanning();
 		testZigToolchain();
+		testRootPackage();
 		Sys.println("PASS: build model, executor, fingerprints, target toolchains, demand-driven native outputs, and package discovery");
 	}
 
@@ -184,6 +185,104 @@ class BuildSystemMain {
 			throw e;
 		}
 		Sys.putEnv("HAXEON_ZIG_HOME", prev == null ? "" : prev);
+	}
+
+	static function testRootPackage():Void {
+		// 1. Manifest parsing, validation, and preservation across helpers.
+		var parsed = PackageManifest.parse("haxeon.toml",
+			'version = 1\nrootPackage = "haxeon.ui"\n\n[package]\nname = "haxeon-ui"\n');
+		expect(parsed.rootPackage == "haxeon.ui", "rootPackage must parse dotted package names");
+		expect(parsed.withInlining(false).rootPackage == "haxeon.ui",
+			"withInlining must preserve rootPackage");
+		expect(parsed.withCompatHaxe(true).rootPackage == "haxeon.ui",
+			"withCompatHaxe must preserve rootPackage");
+		expect(parsed.withGeneratedEntry("Tests", ".generated").rootPackage == "haxeon.ui",
+			"withGeneratedEntry must preserve rootPackage");
+		var single = PackageManifest.parse("acme/haxeon.toml", 'version = 1\nrootPackage = "acme"\n');
+		expect(single.rootPackage == "acme", "rootPackage must accept single-segment package names");
+		var absent = PackageManifest.parse("acme/haxeon.toml", 'version = 1\n');
+		expect(absent.rootPackage == null, "omitted rootPackage must be null");
+		for (invalid in [
+			"",
+			"haxeon-ui",
+			"haxeon..ui",
+			"Haxeon.ui",
+			"haxeon.Ui",
+			".haxeon",
+			"haxeon.",
+			"haxeon/ui",
+			"1haxeon"
+		])
+			expectThrows(() -> PackageManifest.parse("acme/haxeon.toml", 'version = 1\nrootPackage = "$invalid"\n'),
+				'invalid rootPackage "$invalid" must be rejected');
+
+		// 2. CompilerInputs.of & CompilerProvider.unitAction mapping with rootPackage and unscopedSourceRoots.
+		var root = temporaryDirectory("root-package"),
+			lib = Path.join([root, "acme-ui"]),
+			app = Path.join([root, "app"]);
+		writePackage(lib,
+			'{"version":1,"package":{"name":"acme-ui"},"sourceRoots":["src","extras"],"unscopedSourceRoots":["extras"],"scopeSourceRoots":false,"rootPackage":"acme.ui"}',
+			["src/Widget.hx", "src/layout/Box.hx", "src/acme/ui/Legacy.hx", "extras/Helper.hx"]);
+		File.saveContent(Path.join([lib, "src/Widget.hx"]),
+			"package acme.ui;\n\nimport acme.ui.layout.Box;\n\nclass Widget {\n\tpublic static function label():String {\n\t\treturn \"widget:\" + Box.size();\n\t}\n}\n");
+		File.saveContent(Path.join([lib, "src/layout/Box.hx"]),
+			"package acme.ui.layout;\n\nclass Box {\n\tpublic static function size():Int {\n\t\treturn 42;\n\t}\n}\n");
+		File.saveContent(Path.join([lib, "src/acme/ui/Legacy.hx"]),
+			"package acme.ui;\n\nclass Legacy {\n\tpublic static final tag = \"legacy\";\n}\n");
+		File.saveContent(Path.join([lib, "extras/Helper.hx"]),
+			"class Helper {\n\tpublic static final ok = true;\n}\n");
+
+		writePackage(app,
+			'{"version":1,"package":{"name":"demo-app"},"entry":"Main","sourceRoots":["src"],"scopeSourceRoots":false,"rootPackage":"demo.app","dependencies":{"acme-ui":{"path":"../acme-ui"}}}',
+			["src/Main.hx"]);
+		File.saveContent(Path.join([app, "src/Main.hx"]),
+			"package demo.app;\n\nimport acme.ui.Widget;\n\nclass Main {\n\tpublic static function main():Void {\n\t\tSys.println(Widget.label());\n\t}\n}\n");
+
+		var project = ProjectDiscovery.discover(Path.join([app, "haxeon.toml"])),
+			layout = new TargetLayout(new BuildEnvironment(project.root, Path.join([project.root, "build"]))),
+			inputs = CompilerInputs.of(project, layout),
+			libPkg = Needed.present(project.packages.get("acme-ui"), "acme-ui"),
+			appPkg = Needed.present(project.packages.get("demo-app"), "demo-app");
+		expect(inputs.packageRoots.length == 2,
+			"both root package and dependency with rootPackage must map their scoped source roots");
+		expect(inputs.packageRoots[0].packageName == "acme.ui" && inputs.packageRoots[0].path == libPkg.sourceRoots[0],
+			"dependency rootPackage must map src to acme.ui and exclude unscopedSourceRoots");
+		expect(inputs.packageRoots[1].packageName == "demo.app" && inputs.packageRoots[1].path == appPkg.sourceRoots[0],
+			"root package rootPackage must map src to demo.app regardless of scopeSourceRoots or entry");
+
+		// 3. CompilationUnitBuilder.scanPackageUnit handles dotted packagePrefix without double-prefixing.
+		var scan = compiler.modules.CompilationUnitBuilder.scanPackageUnit([libPkg.sourceRoots[0]], "acme.ui", null);
+		expect(scan.moduleNames.join(",") == "acme.ui.Legacy,acme.ui.Widget,acme.ui.layout.Box",
+			'scanPackageUnit must map rootPackage files without double-prefixing (got ${scan.moduleNames.join(",")})');
+
+		// 4. CompilerProvider.unitAction emits --package-root=acme.ui=<src> for dependency units.
+		var env = new BuildEnvironment(project.root, Path.join([project.root, "build"])),
+			unitAct = build.provider.CompilerProvider.unitAction(libPkg, project,
+				new LoweringContext(env, {project: project, compilerHome: sdk()}),
+				new ActionId("compile-unit:acme-ui"), []),
+			unitArgs = switch unitAct.action {
+				case Compiler(_, args, _, _, _): args;
+				case _: [];
+			};
+		expect(unitArgs.indexOf('--package-root=acme.ui=${libPkg.sourceRoots[0]}') >= 0,
+			"unitAction must emit --package-root with rootPackage");
+		expect(unitArgs.indexOf('--package-root=acme.ui=${libPkg.sourceRoots[1]}') < 0,
+			"unitAction must not emit --package-root for unscopedSourceRoots");
+
+		// 5. LintCommand resolves imports across rootPackage (both own and path dependency).
+		var widgetPath = Path.join([lib, "src/Widget.hx"]),
+			appMainPath = Path.join([app, "src/Main.hx"]),
+			unusedPath = Path.join([app, "src/UnusedCheck.hx"]);
+		expect(cli.lint.LintCommand.run([widgetPath]) == 0,
+			"lint must accept used rootPackage import acme.ui.layout.Box");
+		expect(cli.lint.LintCommand.run([appMainPath]) == 0,
+			"lint must accept used dependency rootPackage import acme.ui.Widget");
+		File.saveContent(unusedPath,
+			"package demo.app;\n\nimport acme.ui.layout.Box;\n\nclass UnusedCheck {\n\tpublic static final x = 1;\n}\n");
+		expect(cli.lint.LintCommand.run([unusedPath]) == 1,
+			"lint must detect unused import resolved through rootPackage");
+
+		FileTree.remove(root);
 	}
 
 	static function testCMakeLibraryOutputs():Void {

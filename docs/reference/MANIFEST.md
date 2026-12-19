@@ -91,6 +91,7 @@ Paths are relative to the manifest's directory.
 | `entry` | string | none | The entry module of a program; a library has none. |
 | `sourceRoots` | array of strings | `["src"]` | Source directories. |
 | `scopeSourceRoots` | boolean | `true` | Prefix scoped modules with the package name: `X.hx` under a dependency's root is `pkg.X` for package `pkg`. The root project's roots are scoped only when its entry is the package or starts with the package name and a dot. Set false for a conventional multi-package source tree. |
+| `rootPackage` | string | none | Dotted Haxe package prefix for this package's source roots (for example `"haxeon.ui"`), letting `src/layout/Box.hx` declare `package haxeon.ui.layout;` without nesting directories under `src/haxeon/ui/`. Applies to all roots not listed in `unscopedSourceRoots`, for both the root project and dependencies, overriding `scopeSourceRoots`. |
 | `unscopedSourceRoots` | array of strings | `[]` | Roots (listed in `sourceRoots`) that may hold any package. |
 | `sources` | array of strings | `[]` | Compile exactly these files instead of every file under the roots. |
 | `workspace` | array of strings | `[]` | Member package directories ([Workspace](cli/build-run.md#workspace)). |

@@ -152,14 +152,21 @@ class CompilerInputs {
 			if (resolvedPackage.name != project.rootPackage.name)
 				for (sourceRoot in resolvedPackage.sourceRoots)
 					dependencyRoots.push(sourceRoot);
-			// A dependency's files belong to its package; the root package's do only when the entry is one of them.
-			var scoped = resolvedPackage.manifest.scopeSourceRoots
-				&& (resolvedPackage.name != project.rootPackage.name
-				|| entry == resolvedPackage.name
-				|| (entry != null && StringTools.startsWith(entry, resolvedPackage.name + ".")));
-			for (sourceRoot in resolvedPackage.sourceRoots)
-				if (scoped && resolvedPackage.unscopedSourceRoots.indexOf(sourceRoot) < 0)
-					packageRoots.push({packageName: resolvedPackage.name, path: sourceRoot});
+			var rootPackage = resolvedPackage.manifest.rootPackage;
+			if (rootPackage != null) {
+				for (sourceRoot in resolvedPackage.sourceRoots)
+					if (resolvedPackage.unscopedSourceRoots.indexOf(sourceRoot) < 0)
+						packageRoots.push({packageName: rootPackage, path: sourceRoot});
+			} else {
+				// A dependency's files belong to its package; the root package's do only when the entry is one of them.
+				var scoped = resolvedPackage.manifest.scopeSourceRoots
+					&& (resolvedPackage.name != project.rootPackage.name
+					|| entry == resolvedPackage.name
+					|| (entry != null && StringTools.startsWith(entry, resolvedPackage.name + ".")));
+				for (sourceRoot in resolvedPackage.sourceRoots)
+					if (scoped && resolvedPackage.unscopedSourceRoots.indexOf(sourceRoot) < 0)
+						packageRoots.push({packageName: resolvedPackage.name, path: sourceRoot});
+			}
 			var rules = packageRules(resolvedPackage);
 			for (rule in rules.nullSafety)
 				nullSafety.push(rule);

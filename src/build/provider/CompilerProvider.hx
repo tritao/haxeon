@@ -347,8 +347,13 @@ class CompilerProvider {
 			for (sourceRoot in pkg.sourceRoots) {
 				arguments.push("--root=" + sourceRoot);
 				arguments.push("--dependency-root=" + sourceRoot);
-				if (pkg.manifest.scopeSourceRoots && pkg.unscopedSourceRoots.indexOf(sourceRoot) < 0)
-					arguments.push('--package-root=${pkg.name}=$sourceRoot');
+				if (pkg.unscopedSourceRoots.indexOf(sourceRoot) < 0) {
+					var rootPackage = pkg.manifest.rootPackage;
+					if (rootPackage != null)
+						arguments.push('--package-root=$rootPackage=$sourceRoot');
+					else if (pkg.manifest.scopeSourceRoots)
+						arguments.push('--package-root=${pkg.name}=$sourceRoot');
+				}
 			}
 			// Each package's settings hold in the unit as in a whole program's compile.
 			var rules = CompilerInputs.packageRules(pkg);

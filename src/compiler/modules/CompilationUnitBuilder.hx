@@ -659,7 +659,7 @@ class CompilationUnitBuilder {
 		}
 	}
 
-	/** Scans source bytes for `<pkg>.` identifier prefixes matching any entry in `candidatePackages`. */
+	/** Scans source bytes for `<pkg>.` identifier prefixes (including dotted prefixes) matching any entry in `candidatePackages`. */
 	static function scanReferencedPackages(bytes:Bytes, candidatePackages:Map<String, Bool>,
 			referenced:Map<String, Bool>):Void {
 		var len = bytes.length;
@@ -676,6 +676,19 @@ class CompilationUnitBuilder {
 					var token = bytes.getString(start, i - start);
 					if (candidatePackages.exists(token))
 						referenced.set(token, true);
+					while (i + 1 < len && bytes.get(i) == 46) {
+						var next = bytes.get(i + 1);
+						if (!((next >= 97 && next <= 122) || next == 95))
+							break;
+						i += 2;
+						while (i < len && isIdentByte(bytes.get(i)))
+							i++;
+						if (i < len && bytes.get(i) == 46) {
+							var dotted = bytes.getString(start, i - start);
+							if (candidatePackages.exists(dotted))
+								referenced.set(dotted, true);
+						}
+					}
 				}
 			} else {
 				i++;

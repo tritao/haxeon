@@ -54,12 +54,18 @@ import sys.io.File;
  * statements, sorts the runs that can be sorted without changing what a name means, and reformats a file that was formatted before.
  * A run whose order matters (two imports of one name) is left as written and not reported.
  */
+/** One source root that `LintCommand` resolves imports against, optionally prefixed by a manifest's `rootPackage`. */
+private typedef LintRoot = {
+	final path:String;
+	final packagePrefix:Null<String>;
+}
+
 class LintCommand {
 	/** Roots every file resolves against: Haxeon's standard library and the `--manifest` source roots. */
-	final sharedRoots:Array<String> = [];
+	final sharedRoots:Array<LintRoot> = [];
 
 	/** Source roots of a project by its manifest, its path dependencies' included. */
-	final projectRoots:Map<String, Array<String>> = [];
+	final projectRoots:Map<String, Array<LintRoot>> = [];
 
 	final programs:Map<String, Null<AstProgram>> = [];
 
@@ -175,7 +181,7 @@ class LintCommand {
 		}
 		var command = new LintCommand();
 		if (standardLibrary != null)
-			command.sharedRoots.push(standardLibrary);
+			command.sharedRoots.push({path: standardLibrary, packagePrefix: null});
 		for (manifest in manifests)
 			for (root in command.manifestRoots(SourceFiles.requireFile(manifest), []))
 				addTo(command.sharedRoots, root);
@@ -414,12 +420,12 @@ class LintCommand {
 	}
 
 	/** The roots `path` resolves against: its package root, its project's source roots, then the shared ones. */
-	function rootsFor(path:String, source:String):Array<String> {
-		var roots:Array<String> = [],
+	function rootsFor(path:String, source:String):Array<LintRoot> {
+		var roots:Array<LintRoot> = [],
 			root = ModulePath.packageRoot(Path.directory(path), ModulePath.declaredPackage(source)),
 			manifest = nearestManifest(path);
 		if (root != null)
-			roots.push(root);
+			roots.push({path: root, packagePrefix: null});
 		if (manifest != null)
 			for (projectRoot in manifestRoots(manifest, []))
 				addTo(roots, projectRoot);
@@ -443,21 +449,26 @@ class LintCommand {
 	}
 
 	/** A manifest's source roots and, through its path dependencies, theirs. `visiting` stops a dependency cycle. */
-	function manifestRoots(manifest:String, visiting:Array<String>):Array<String> {
+	function manifestRoots(manifest:String, visiting:Array<String>):Array<LintRoot> {
 		var key = FileSystem.absolutePath(manifest), cached = projectRoots.get(key);
 		if (cached != null)
 			return cached;
 		if (visiting.indexOf(key) >= 0)
 			return [];
 		visiting.push(key);
-		var roots:Array<String> = [], directory = Path.directory(key), raw:Dynamic = null;
+		var roots:Array<LintRoot> = [], directory = Path.directory(key), raw:Dynamic = null;
 		try
 			raw = PackageManifest.decode(key, File.getContent(key))
 		catch (_:haxe.Exception) {}
 		if (raw != null) {
 			var sourceRoots:Null<Array<String>> = raw.sourceRoots;
-			for (sourceRoot in sourceRoots ?? ["src"])
-				addTo(roots, Path.join([directory, sourceRoot]));
+			var unscoped:Array<String> = (raw.unscopedSourceRoots is Array) ? cast raw.unscopedSourceRoots : [];
+			var rootPackage:Null<String> = (raw.rootPackage is String) && (cast raw.rootPackage:String).length > 0
+				? cast raw.rootPackage : null;
+			for (sourceRoot in sourceRoots ?? ["src"]) {
+				var prefix = rootPackage != null && unscoped.indexOf(sourceRoot) < 0 ? rootPackage : null;
+				addTo(roots, {path: Path.join([directory, sourceRoot]), packagePrefix: prefix});
+			}
 			var dependencies:Dynamic = raw.dependencies;
 			if (dependencies != null)
 				for (name in Reflect.fields(dependencies)) {
@@ -478,18 +489,28 @@ class LintCommand {
 		return roots;
 	}
 
-	static function addTo(roots:Array<String>, root:String):Void {
-		if (roots.indexOf(root) < 0)
-			roots.push(root);
+	static function addTo(roots:Array<LintRoot>, root:LintRoot):Void {
+		for (existing in roots)
+			if (existing.path == root.path && existing.packagePrefix == root.packagePrefix)
+				return;
+		roots.push(root);
 	}
 
 	/** The module an import names: the longest prefix of the path that is a source file, and the type after it. */
-	function resolve(roots:Array<String>, importPath:String):Null<ImportTarget> {
+	function resolve(roots:Array<LintRoot>, importPath:String):Null<ImportTarget> {
 		var parts = importPath.split("."), count = parts.length;
 		while (count > 0) {
 			var module = parts.slice(0, count).join("/") + ".hx";
 			for (root in roots) {
-				var program = load(Path.join([root == "" ? "." : root, module]));
+				var base = root.path == "" ? "." : root.path;
+				var program = load(Path.join([base, module]));
+				if (program == null && root.packagePrefix != null) {
+					var prefixParts = root.packagePrefix.split(".");
+					if (count > prefixParts.length && startsWithSegments(parts, prefixParts)) {
+						var stripped = parts.slice(prefixParts.length, count).join("/") + ".hx";
+						program = load(Path.join([base, stripped]));
+					}
+				}
 				if (program != null) {
 					var member = count < parts.length ? parts[count] : null;
 					return count < parts.length - 1 ? null : {program: program, member: member};
@@ -498,6 +519,13 @@ class LintCommand {
 			count--;
 		}
 		return null;
+	}
+
+	static function startsWithSegments(parts:Array<String>, prefix:Array<String>):Bool {
+		for (index in 0...prefix.length)
+			if (parts[index] != prefix[index])
+				return false;
+		return true;
 	}
 
 	function load(path:String):Null<AstProgram> {
