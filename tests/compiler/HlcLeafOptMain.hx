@@ -97,11 +97,15 @@ class Main {
 		var body = bodyAfterDeclarations(mainC);
 
 		// String equality has inline fast path; other leaf string calls are completely inlined.
-		expect(body.indexOf("->bytes[0] != sr") >= 0, "Main.c should emit inline __string_equal fast path");
+		// A String's bytes are UTF-8 (ADR 0012): the fast path compares the first bytes, not UTF-16 units.
+		expect(body.indexOf("->bytes)[0] != ((const vbyte*)sr") >= 0,
+			"Main.c should emit inline __string_equal fast path");
 		expectNoCall(body, "hlc_native_haxeon_runtime___string_starts_with");
 		expectNoCall(body, "hlc_native_haxeon_runtime___string_ends_with");
-		expectNoCall(body, "hlc_native_haxeon_runtime___string_char_code_at");
-		expectNoCall(body, "hlc_native_haxeon_runtime___string_is_space");
+		// charCodeAt stays a call: an index counts UTF-16 units, which UTF-8 bytes give directly only for ASCII, and out of range
+		// it is null, not an Int (97a6cb274 removed its inline form).
+		// isSpace tests an ASCII byte inline and calls the runtime only for a String that is not ASCII.
+		expect(body.indexOf(" > 8 && c") >= 0, "Main.c should emit inline __string_is_space ASCII path");
 
 		// Leaf math, Std.int, and Int64.make are completely inlined.
 		expectNoCall(body, "hlc_native_haxeon_runtime___math_abs");
