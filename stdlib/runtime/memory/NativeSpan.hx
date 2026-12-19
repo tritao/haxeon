@@ -16,9 +16,9 @@ class NativeSpanView<T> extends Span<T> {
 	 */
 	public function new(base:RawPtr<T>, length:Int, lifetimeOwner:Null<NativeSpanOwner>) {
 		if (length < 0)
-			throw "Native span length must not be negative";
+			throw new Exception("Native span length must not be negative");
 		if (length > 0 && base.isNull())
-			throw "Native span with elements needs an address";
+			throw new Exception("Native span with elements needs an address");
 		super(base, length, RawPtr.nullPtr());
 		this.lifetimeOwner = lifetimeOwner;
 	}
@@ -32,16 +32,16 @@ class NativeSpanView<T> extends Span<T> {
 	/** Throws unless the memory may still be read. */
 	public function checkOpen():Void {
 		if (!isOpen())
-			throw "Native span's owner is closed";
+			throw new Exception("Native span's owner is closed");
 	}
 
 	/** Throws when this view already has an owner other than `owner`. */
 	public function checkOwner(owner:NativeSpanOwner):Void {
 		if (owner == null)
-			throw "Native span owner is required";
+			throw new Exception("Native span owner is required");
 		var current = lifetimeOwner;
 		if (current != null && current != owner)
-			throw "Native span already has another owner";
+			throw new Exception("Native span already has another owner");
 	}
 }
 

@@ -21,24 +21,24 @@ class NativeArena {
 	 */
 	public function new(?blockSize:Int = DEFAULT_BLOCK_SIZE) {
 		if (blockSize <= 0)
-			throw "NativeArena block size must be positive";
+			throw new Exception("NativeArena block size must be positive");
 		defaultBlockSize = blockSize;
 	}
 
 	/** Allocate count contiguous native values with their C ABI alignment. */
 	public function alloc<T>(?count:Int = 1):RawPtr<T> {
 		if (count <= 0)
-			throw "NativeArena allocation count must be positive";
+			throw new Exception("NativeArena allocation count must be positive");
 		var elementSize = sizeof<T>(), alignment = alignof<T>();
 		if (elementSize <= 0 || alignment <= 0)
-			throw "NativeArena allocation type must have a fixed native layout";
+			throw new Exception("NativeArena allocation type must have a fixed native layout");
 		if (alignment > 16)
-			throw "NativeArena currently supports native alignments up to 16 bytes";
+			throw new Exception("NativeArena currently supports native alignments up to 16 bytes");
 		if (count > (0x7FFFFFFF / elementSize).toInt())
-			throw "NativeArena allocation size exceeds the supported range";
+			throw new Exception("NativeArena allocation size exceeds the supported range");
 		var size = elementSize * count, block:Null<NativeArenaBlock> = null, offset = 0;
 		if (size > 0x7FFFFFFF - (alignment - 1))
-			throw "NativeArena allocation size exceeds the supported range";
+			throw new Exception("NativeArena allocation size exceeds the supported range");
 		while (blockCursor < blocks.length) {
 			var candidate = blocks[blockCursor],
 				candidateOffset = alignUp(candidate.used, alignment);

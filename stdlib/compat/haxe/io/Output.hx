@@ -11,12 +11,12 @@ class Output {
 
 	/** Writes the byte `c`, its low 8 bits. */
 	public function writeByte(c:Int):Void
-		throw "Output.writeByte is not implemented";
+		throw new Exception("Output.writeByte is not implemented");
 
 	/** Writes up to `len` bytes of `s` from `pos` and returns how many it wrote. */
 	public function writeBytes(s:Bytes, pos:Int, len:Int):Int {
 		if (pos < 0 || len < 0 || pos + len > s.length)
-			throw Error.OutsideBounds;
+			throw new IoException(Error.OutsideBounds);
 		var k = len;
 		while (k > 0) {
 			writeByte(s.get(pos));
@@ -38,7 +38,7 @@ class Output {
 		while (left > 0) {
 			var count = writeBytes(s, pos, left);
 			if (count == 0)
-				throw Error.Blocked;
+				throw new IoException(Error.Blocked);
 			pos += count;
 			left -= count;
 		}
@@ -74,7 +74,7 @@ class Output {
 	/** Writes `x` as a signed byte. Throws `Error.Overflow` outside -128 to 127. */
 	public function writeInt8(x:Int):Void {
 		if (x < -0x80 || x >= 0x80)
-			throw Error.Overflow;
+			throw new IoException(Error.Overflow);
 		writeByte(x & 0xFF);
 	}
 
@@ -83,7 +83,7 @@ class Output {
 	 */
 	public function writeInt16(x:Int):Void {
 		if (x < -0x8000 || x >= 0x8000)
-			throw Error.Overflow;
+			throw new IoException(Error.Overflow);
 		writeUInt16(x & 0xFFFF);
 	}
 
@@ -93,7 +93,7 @@ class Output {
 	 */
 	public function writeUInt16(x:Int):Void {
 		if (x < 0 || x >= 0x10000)
-			throw Error.Overflow;
+			throw new IoException(Error.Overflow);
 		if (bigEndian) {
 			writeByte(x >> 8);
 			writeByte(x & 0xFF);
@@ -108,7 +108,7 @@ class Output {
 	 */
 	public function writeInt24(x:Int):Void {
 		if (x < -0x800000 || x >= 0x800000)
-			throw Error.Overflow;
+			throw new IoException(Error.Overflow);
 		writeUInt24(x & 0xFFFFFF);
 	}
 
@@ -118,7 +118,7 @@ class Output {
 	 */
 	public function writeUInt24(x:Int):Void {
 		if (x < 0 || x >= 0x1000000)
-			throw Error.Overflow;
+			throw new IoException(Error.Overflow);
 		if (bigEndian) {
 			writeByte(x >> 16);
 			writeByte((x >> 8) & 0xFF);

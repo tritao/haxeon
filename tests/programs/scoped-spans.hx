@@ -69,7 +69,7 @@ function outOfBounds(action:() -> Void):Bool {
 function closed(action:() -> Void):Bool {
 	try {
 		action();
-	} catch (_:String) {
+	} catch (_:Exception) {
 		return true;
 	}
 	return false;

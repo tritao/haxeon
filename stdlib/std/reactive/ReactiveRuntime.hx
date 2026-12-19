@@ -275,7 +275,7 @@ class ReactiveRuntime {
 			flushFirstError = null;
 			flushHasError = false;
 			if (first != null)
-				throw first.unwrap();
+				throw first;
 		}
 	}
 }

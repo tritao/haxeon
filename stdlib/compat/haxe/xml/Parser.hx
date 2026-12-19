@@ -45,12 +45,7 @@ private enum abstract S(Int) {
 }
 
 /** Why `Parser.parse` rejected a document, and where. */
-class XmlParserException {
-	/**
-		the XML parsing error message
-	**/
-	public var message:String;
-
+class XmlParserException extends Exception {
 	/**
 		the line number at which the XML parsing error occurred
 	**/
@@ -73,8 +68,8 @@ class XmlParserException {
 
 	/** The error `message` at `position` in `xml`, from which the line and its character are counted. */
 	public function new(message:String, xml:String, position:Int) {
+		super(message);
 		this.xml = xml;
-		this.message = message;
 		this.position = position;
 		lineNumber = 1;
 		positionAtLine = 0;
@@ -92,7 +87,7 @@ class XmlParserException {
 	}
 
 	/** The message and where it occurred, as `haxe.xml.XmlParserException: message at line L char C`. */
-	public function toString():String {
+	override public function toString():String {
 		// Haxeon has no `Type` reflection API; the class name is spelled out.
 		return "haxe.xml.XmlParserException: " + message + " at line " + lineNumber + " char " + positionAtLine;
 	}

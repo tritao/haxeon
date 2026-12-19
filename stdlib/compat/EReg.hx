@@ -34,13 +34,13 @@ class EReg {
 		for (index in 0...options.length) {
 			var option = options.charAt(index);
 			if ("gismu".indexOf(option) < 0)
-				throw 'Unsupported regular-expression option "$option"';
+				throw new Exception('Unsupported regular-expression option "$option"');
 			if (option != "g" && option != "u")
 				flags += option;
 		}
 		regex = switch Regex.compile(flags == "" ? pattern : '(?$flags)$pattern') {
 			case Ok(value): value;
-			case Err(error): throw 'Invalid regular expression "$pattern": $error';
+			case Err(error): throw new Exception('Invalid regular expression "$pattern": $error');
 		}
 		threads = regex.threads();
 	}
@@ -70,7 +70,7 @@ class EReg {
 	public function matched(group:Int):String {
 		var found = matchSlots();
 		if (group < 0 || group * 2 >= found.length)
-			throw 'The regular expression has no group $group';
+			throw new Exception('The regular expression has no group $group');
 		return found[group * 2] < 0 ? "" : Storage.slice(last, found[group * 2], found[group * 2 + 1]);
 	}
 
@@ -188,7 +188,7 @@ class EReg {
 	function matchSlots():Array<Int> {
 		var found = slots;
 		if (found == null)
-			throw "No regular-expression match is available";
+			throw new Exception("No regular-expression match is available");
 		return found;
 	}
 

@@ -58,10 +58,13 @@ class WasmBackendMain {
 			"wasm32");
 		compiler.backend.wasm.linear.WasmLinearClosureAdapters.generate(deadClosure, new SymbolMap<Bool>(),
 			deadClosure.entryPoint, []);
+		// Only the dead cast's own adapters count (`deadSource` cast to Bool->Bool): a program has others, such as those
+		// for the runtime's `RuntimeError.raise` hook, which the standard library reaches from every program.
 		for (fn in deadClosure.functions)
 			switch fn.kind {
-				case ClosureAdapter(_, _), ClosureCast(_):
-					throw "unreachable closure casts must not generate adapters";
+				case ClosureCast(Function([Bool], Bool)), ClosureAdapter(Function([Bytes], Bytes), _),
+					ClosureAdapter(_, Function([Bool], Bool)):
+					throw 'unreachable closure casts must not generate adapters: ${fn.name}';
 				default:
 			}
 		for (target in [Wasm32, WasmGc]) {

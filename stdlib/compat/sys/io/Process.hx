@@ -28,7 +28,7 @@ private class ProcessOutput extends haxe.io.Input {
 
 	override public function readBytes(s:Bytes, pos:Int, len:Int):Int {
 		if (pos < 0 || len < 0 || pos + len > s.length)
-			throw haxe.io.Error.OutsideBounds;
+			throw new haxe.io.IoException(haxe.io.Error.OutsideBounds);
 		if (len == 0)
 			return 0;
 		var count = readChunk(s, pos, len);
@@ -43,7 +43,7 @@ private class ProcessOutput extends haxe.io.Input {
 			buffer = Bytes.alloc(size),
 			total = new BytesBuffer();
 		if (size == 0)
-			throw haxe.io.Error.Blocked;
+			throw new haxe.io.IoException(haxe.io.Error.Blocked);
 		while (true) {
 			var count = readChunk(buffer, 0, size);
 			if (count == 0)
@@ -55,7 +55,7 @@ private class ProcessOutput extends haxe.io.Input {
 	function readChunk(bytes:Bytes, pos:Int, len:Int):Int
 		return switch stream.read(bytes, pos, len) {
 			case Ok(count): count;
-			case Err(error): throw haxe.io.Error.Custom(error.describe());
+			case Err(error): throw new haxe.io.IoException(haxe.io.Error.Custom(error.describe()));
 		}
 }
 
@@ -75,11 +75,11 @@ private class ProcessInput extends haxe.io.Output {
 
 	override public function writeBytes(s:Bytes, pos:Int, len:Int):Int {
 		if (pos < 0 || len < 0 || pos + len > s.length)
-			throw haxe.io.Error.OutsideBounds;
+			throw new haxe.io.IoException(haxe.io.Error.OutsideBounds);
 		return switch stream.write(s, pos, len) {
 			case Ok(_): len;
 			case Err(Closed): throw new Eof();
-			case Err(error): throw haxe.io.Error.Custom(error.describe());
+			case Err(error): throw new haxe.io.IoException(haxe.io.Error.Custom(error.describe()));
 		}
 	}
 
@@ -114,11 +114,11 @@ class Process {
 		command.stdin(Pipe).stdout(Pipe).stderr(Pipe).detached(detached == true);
 		child = switch command.spawn() {
 			case Ok(started): started;
-			case Err(error): throw 'Process creation failure : $cmd: ${error.describe()}';
+			case Err(error): throw new Exception('Process creation failure : $cmd: ${error.describe()}');
 		};
 		var output = child.stdout, error = child.stderr, input = child.stdin;
 		if (output == null || error == null || input == null)
-			throw "Process creation failure : the streams were not piped";
+			throw new Exception("Process creation failure : the streams were not piped");
 		stdout = new ProcessOutput(output);
 		stderr = new ProcessOutput(error);
 		stdin = new ProcessInput(input);
@@ -132,7 +132,7 @@ class Process {
 	public function exitCode(block:Bool = true):Null<Int> {
 		var status = block ? switch child.wait() {
 			case Ok(exited): exited;
-			case Err(error): throw "Process wait failure : " + error.describe();
+			case Err(error): throw new Exception("Process wait failure : " + error.describe());
 		} : child.exitStatus();
 		return switch status {
 			case null: null;

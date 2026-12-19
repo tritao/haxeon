@@ -233,6 +233,6 @@ class Future<T> {
 				}
 			}
 		}
-		if (failure != null) throw failure.unwrap();
+		if (failure != null) throw failure;
 	}
 }

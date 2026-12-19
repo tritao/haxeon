@@ -71,7 +71,7 @@ class JsonPrinter {
 			case 5:
 				writeArray(value);
 			case 6:
-				throw "Cannot encode function as JSON";
+				throw new Exception("Cannot encode function as JSON");
 			default:
 				writeObject(value);
 		}
@@ -122,7 +122,7 @@ class JsonPrinter {
 
 	function enter(value:Dynamic):Void {
 		if (active.exists(value))
-			throw "Cyclic value cannot be encoded as JSON";
+			throw new Exception("Cyclic value cannot be encoded as JSON");
 		active.set(value, true);
 	}
 

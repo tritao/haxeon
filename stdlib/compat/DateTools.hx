@@ -21,7 +21,7 @@ class DateTools {
 			}
 			text.add(f.substr(index, percent - index));
 			if (percent + 1 >= f.length)
-				throw "Date.format: a lone % ends the format";
+				throw new Exception("Date.format: a lone % ends the format");
 			text.add(conversion(d, f.charAt(percent + 1)));
 			index = percent + 2;
 		}
@@ -59,7 +59,7 @@ class DateTools {
 			case "y": pad(d.getFullYear() % 100, "0");
 			case "Y": Std.string(d.getFullYear());
 			case "%": "%";
-			default: throw 'Date.format %$code- not implemented yet.';
+			default: throw new Exception('Date.format %$code- not implemented yet.');
 		};
 
 	static function pad(value:Int, filler:String):String

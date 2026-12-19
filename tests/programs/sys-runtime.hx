@@ -50,18 +50,18 @@ function main():Int {
 	var nonEmpty = false, missingFile = false, missingDirectory = false;
 	try
 		sys.FileSystem.deleteDirectory(renamed)
-	catch (_:String)
+	catch (_:Exception)
 		nonEmpty = true;
 	sys.FileSystem.deleteFile(file);
 	sys.FileSystem.deleteFile(bytesFile);
 	sys.FileSystem.deleteDirectory(renamed);
 	try
 		sys.FileSystem.deleteFile(file)
-	catch (_:String)
+	catch (_:Exception)
 		missingFile = true;
 	try
 		sys.FileSystem.deleteDirectory(renamed)
-	catch (_:String)
+	catch (_:Exception)
 		missingDirectory = true;
 	if (!nonEmpty || !missingFile || !missingDirectory || sys.FileSystem.exists(renamed))
 		return 3;

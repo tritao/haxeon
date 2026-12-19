@@ -153,7 +153,7 @@ internal class MemoryFileSystem {
 	public static function getBytes(path:String):Bytes {
 		var entry = fileAt(normalize(path));
 		if (entry == null)
-			throw "Could not open source file";
+			throw new Exception("Could not open source file");
 		return entry.bytes();
 	}
 
@@ -164,7 +164,7 @@ internal class MemoryFileSystem {
 	public static function readAt(path:String, position:Int, into:Bytes, offset:Int, length:Int):Int {
 		var entry = fileAt(normalize(path));
 		if (entry == null)
-			throw "Could not open source file";
+			throw new Exception("Could not open source file");
 		var count = position >= entry.length ? 0 : entry.length - position < length ? entry.length - position : length;
 		if (count > 0)
 			into.blit(offset, entry.held(), position, count);
@@ -178,7 +178,7 @@ internal class MemoryFileSystem {
 	public static function writeAt(path:String, position:Int, source:Bytes, offset:Int, length:Int):Void {
 		var target = normalize(path), entry = fileAt(target);
 		if (entry == null)
-			throw "Could not open output file";
+			throw new Exception("Could not open output file");
 		var end = position + length;
 		entry.reserve(end);
 		entry.held().blit(position, source, offset, length);
@@ -191,7 +191,7 @@ internal class MemoryFileSystem {
 	public static function lengthOf(path:String):Int {
 		var entry = fileAt(normalize(path));
 		if (entry == null)
-			throw "Could not open source file";
+			throw new Exception("Could not open source file");
 		return entry.length;
 	}
 
@@ -199,7 +199,7 @@ internal class MemoryFileSystem {
 	public static function resize(path:String, length:Int):Void {
 		var target = normalize(path), entry = fileAt(target);
 		if (entry == null)
-			throw "Could not open output file";
+			throw new Exception("Could not open output file");
 		entry.reserve(length);
 		if (length < entry.length)
 			entry.held().fill(length, entry.length - length, 0);
@@ -209,7 +209,7 @@ internal class MemoryFileSystem {
 
 	public static function saveBytes(path:String, content:Bytes):Void {
 		if (!store(normalize(path), content.sub(0, content.length)))
-			throw "Could not open output file";
+			throw new Exception("Could not open output file");
 	}
 
 	static function store(target:String, content:Bytes):Bool {
@@ -286,7 +286,7 @@ private class MemoryEntry {
 	public function held():Bytes {
 		var bytes = content;
 		if (bytes == null)
-			throw "A directory has no bytes";
+			throw new Exception("A directory has no bytes");
 		return bytes;
 	}
 

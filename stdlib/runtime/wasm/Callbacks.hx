@@ -74,7 +74,7 @@ class Callbacks {
 		}
 		closures[id] = closure;
 		errors[id] = null;
-		var index = try HaxeonHost.callback_create(entry, signature, id) catch (error:Dynamic) {
+		var index = try HaxeonHost.callback_create(entry, signature, id) catch (error:Exception) {
 			closures[id] = null;
 			freeIds.push(id);
 			throw error;

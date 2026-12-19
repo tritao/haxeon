@@ -4,8 +4,8 @@ function refuses(pattern:String):Bool {
 	try {
 		new EReg(pattern, "");
 		return false;
-	} catch (error:String) {
-		return StringTools.startsWith(error, "Invalid regular expression");
+	} catch (error:Exception) {
+		return StringTools.startsWith(error.message, "Invalid regular expression");
 	}
 }
 
@@ -30,7 +30,7 @@ function main():Int {
 	var badOption = false;
 	try
 		new EReg("a", "x")
-	catch (error:String)
+	catch (error:Exception)
 		badOption = true;
 	if (!badOption)
 		return 2;

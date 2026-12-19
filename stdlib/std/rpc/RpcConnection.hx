@@ -192,7 +192,7 @@ class RpcConnection {
 	function sendCancellation(id:Int, settle:Void->Void):Void {
 		try
 			enqueue(Cancel(id))
-		catch (failure:Dynamic) {
+		catch (failure:Exception) {
 			settle();
 			throw failure;
 		}
@@ -275,25 +275,22 @@ class RpcConnection {
 		active = [];
 		activeCount = 0;
 		// One failing application callback must not strand the remaining waiters.
-		var callbackError:Dynamic = null;
-		var callbackFailed = false;
+		var callbackError:Null<Exception> = null;
 		for (state in requests)
 			try
 				state.finish(true)
-			catch (failure:Dynamic) {
-				if (!callbackFailed)
+			catch (failure:Exception) {
+				if (callbackError == null)
 					callbackError = failure;
-				callbackFailed = true;
 			}
 		for (call in calls)
 			try
 				call.failure(Disconnected(true))
-			catch (failure:Dynamic) {
-				if (!callbackFailed)
+			catch (failure:Exception) {
+				if (callbackError == null)
 					callbackError = failure;
-				callbackFailed = true;
 			}
-		if (callbackFailed)
+		if (callbackError != null)
 			throw callbackError;
 	}
 

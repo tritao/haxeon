@@ -112,10 +112,10 @@ class File {
 	static function open(path:String, mode:OpenMode, operation:String):FileHandle
 		return switch FileHandle.open(path, mode) {
 			case Ok(file): file;
-			case Err(error): throw 'Could not $operation "$path": ${error.describe()}';
+			case Err(error): throw new Exception('Could not $operation "$path": ${error.describe()}');
 		}
 
 	/** What a failed operation throws: `Could not read "a.txt": not found`. */
-	static function failed(operation:String, path:String):String
-		return 'Could not $operation "$path": ${FileNatives.lastError().describe()}';
+	static function failed(operation:String, path:String):Exception
+		return new Exception('Could not $operation "$path": ${FileNatives.lastError().describe()}');
 }

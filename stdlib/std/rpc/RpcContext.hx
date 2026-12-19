@@ -47,7 +47,7 @@ class RpcContext<Response> {
 					case Cancelled: fail(HandlerCancelled);
 					case Stopped: fail(HandlerStopped);
 				}
-			} catch (error:Dynamic) {
+			} catch (error:Exception) {
 				if (!state.isActive())
 					throw error;
 				fail(HandlerFailed);

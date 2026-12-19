@@ -47,8 +47,8 @@ function nullAccess(action:() -> Void):Bool {
 function closed(action:() -> Void):Bool {
 	try {
 		action();
-	} catch (_:String) {
-		return true;
+	} catch (error:Exception) {
+		return error.message == "Native span's owner is closed";
 	}
 	return false;
 }

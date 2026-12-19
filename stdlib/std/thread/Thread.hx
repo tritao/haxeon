@@ -72,8 +72,9 @@ class Thread<T> {
 		}
 
 	/**
-	 * Waits until the thread has ended, and answers what its function returned; throws what it threw. An ended thread has also
-	 * left the runtime: no collection after `join` scans its stack, where its function left values a collection would keep.
+	 * Waits until the thread has ended, and answers what its function returned; throws what it threw, as the `Exception` a
+	 * catch of one sees, so a typed catch still finds the thrown value. An ended thread has also left the runtime: no
+	 * collection after `join` scans its stack, where its function left values a collection would keep.
 	 */
 	@:noWarning("throw-non-exception")
 	public function join():T {
@@ -86,7 +87,7 @@ class Thread<T> {
 			nativeAwaitExit(leaving);
 		var thrown = failure;
 		if (thrown != null)
-			throw thrown.unwrap();
+			throw thrown;
 		return result;
 	}
 

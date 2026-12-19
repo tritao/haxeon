@@ -42,7 +42,7 @@ function files():Int {
 	var missingListing = false;
 	try
 		FileSystem.readDirectory("/missing")
-	catch (error:String)
+	catch (_:Exception)
 		missingListing = true;
 	if (!missingListing)
 		return 5;
@@ -63,19 +63,19 @@ function failures():Int {
 		textBinary = false;
 	try
 		File.getContent("/missing.txt")
-	catch (error:String)
-		missingRead = error == 'Could not read "/missing.txt": not found';
+	catch (error:Exception)
+		missingRead = error.message == 'Could not read "/missing.txt": not found';
 	try
 		File.saveContent("/no/such/dir/file.txt", "x")
-	catch (error:String)
-		missingParent = error == 'Could not write "/no/such/dir/file.txt": not found';
+	catch (error:Exception)
+		missingParent = error.message == 'Could not write "/no/such/dir/file.txt": not found';
 	try
 		File.saveContent("/projects", "x")
-	catch (error:String)
+	catch (_:Exception)
 		directoryWrite = true;
 	try
 		File.getContent("/projects/demo/assets/blob.bin")
-	catch (error:String)
+	catch (_:Exception)
 		textBinary = true;
 	if (!missingRead || !missingParent || !directoryWrite || !textBinary)
 		return 8;
@@ -84,7 +84,7 @@ function failures():Int {
 	var nonEmpty = false, missingDirectory = false, missingFile = false;
 	try
 		FileSystem.deleteDirectory("/a")
-	catch (error:String)
+	catch (_:Exception)
 		nonEmpty = true;
 	if (!nonEmpty || !FileSystem.isDirectory("/a/b"))
 		return 9;
@@ -92,11 +92,11 @@ function failures():Int {
 	FileSystem.deleteDirectory("/a");
 	try
 		FileSystem.deleteDirectory("/a")
-	catch (error:String)
+	catch (_:Exception)
 		missingDirectory = true;
 	try
 		FileSystem.deleteFile("/a")
-	catch (error:String)
+	catch (_:Exception)
 		missingFile = true;
 	if (!missingDirectory || !missingFile || FileSystem.exists("/a"))
 		return 10;
@@ -112,7 +112,7 @@ function moves():Int {
 	var rejected = false;
 	try
 		FileSystem.rename("/projects/renamed", "/projects/renamed/inside")
-	catch (error:String)
+	catch (_:Exception)
 		rejected = true;
 	if (!rejected)
 		return 17;
