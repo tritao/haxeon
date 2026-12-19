@@ -4,6 +4,7 @@ import compiler.Frontend;
 import compiler.backend.BackendTarget;
 import compiler.backend.hl.HlWriter;
 import compiler.backend.hl.lower.HlLower;
+import compiler.backend.BackendTargets;
 import compiler.backend.wasm.WasmBackend;
 import std.code.LoadedModule;
 import sys.io.File;
@@ -85,18 +86,28 @@ class StaticInitOrderMain {
 			HlWriter.encode(HlLower.lower(fullIr)).flatten());
 		if (full.status != 2)
 			throw "Stateless frontend initialized a consumer before its provider: " + full.output;
-		// The first probe has no reads; later probes must not reuse its cached references.
+		// The first probe has no reads; later probes must not reuse its cached references. A program is typed for its target
+		// (the standard library differs by target), so each Wasm target has a compiler of its own, edited as the HashLink one is.
 		compiler = new Compiler("stdlib");
-		compiler.update("catalog/Category.hx",
+		var wasmCompilers = [for (target in [Wasm32, WasmGc]) {
+			target: target,
+			compiler: wasmCompiler(target, "static-init")
+		}];
+		function update(path:String, source:String):Void {
+			compiler.update(path, source);
+			for (wasm in wasmCompilers)
+				wasm.compiler.update(path, source);
+		}
+		update("catalog/Category.hx",
 			'package catalog; enum abstract Category(String) to String { var Welding = "Welding"; }');
-		compiler.update("catalog/Catalog.hx",
+		update("catalog/Catalog.hx",
 			'package catalog; import catalog.Category; import browser.Browser; class Catalog { public static function seed():Int return Browser.seed; public static final categories:Array<Category> = [Welding]; }');
-		compiler.update("browser/Browser.hx",
+		update("browser/Browser.hx",
 			'package browser; import catalog.Catalog; class Browser { public static final seed = 1; public static final categories:Array<String> = ["All"].concat([for (category in Catalog.categories) (category:String)]); }');
-		compiler.update("Main.hx", 'import browser.Browser; function main():Int return Browser.categories.length;');
+		update("Main.hx", 'import browser.Browser; function main():Int return Browser.categories.length;');
 		for (incremental in [false, true]) {
 			if (incremental)
-				compiler.update("catalog/Catalog.hx",
+				update("catalog/Catalog.hx",
 					'package catalog; import catalog.Category; import browser.Browser; class Catalog { public static function seed():Int return Browser.seed; public static final categories:Array<Category> = [Welding, Welding]; }');
 			var result = compiler.compile("Main");
 			var writes:Array<String> = [];
@@ -114,9 +125,10 @@ class StaticInitOrderMain {
 			if (live.callInt(live.requireFunctionId("Main.main")) != (incremental ? 3 : 2))
 				throw "Cross-module comprehension produced the wrong categories";
 			live.dispose();
-			for (target in [Wasm32, WasmGc]) {
-				var bytes = new WasmBackend().compile(result.ir, {target: target, debugNames: true}).bytes;
-				File.saveBytes(SuiteOutput.path('static-init-$target-' + (incremental ? "incremental" : "clean")
+			for (wasm in wasmCompilers) {
+				var ir = wasm.compiler.compile("Main").ir,
+					bytes = new WasmBackend().compile(ir, {target: wasm.target, debugNames: true}).bytes;
+				File.saveBytes(SuiteOutput.path('static-init-${wasm.target}-' + (incremental ? "incremental" : "clean")
 					+ ".wasm"), bytes);
 			}
 		}
@@ -138,5 +150,12 @@ class StaticInitOrderMain {
 			status = Needed.present(child.exitCode(), "child exit code");
 		child.close();
 		return {status: status, output: output};
+	}
+
+	/** A compiler that types a program for Wasm target `target`, as a build for it does. */
+	static function wasmCompiler(target:BackendTarget, scope:String):Compiler {
+		var compiler = new Compiler("stdlib");
+		compiler.configure('$scope-$target', scope, BackendTargets.defines(target == Wasm32 ? "wasm32" : "wasm-gc"));
+		return compiler;
 	}
 }
