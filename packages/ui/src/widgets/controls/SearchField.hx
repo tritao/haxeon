@@ -2,20 +2,16 @@ package haxeon.ui.widgets.controls;
 
 import haxeon.ui.core.ChosenValue;
 import haxeon.ui.core.Stateful;
+import haxeon.ui.core.View;
 import haxeon.ui.core.ViewRoot;
 import haxeon.ui.style.StyleClass;
 import haxeon.ui.style.StyleType;
-import haxeon.ui.widgets.Keyed;
-import haxeon.ui.widgets.layout.Align;
-import haxeon.ui.widgets.layout.Row;
 import haxeon.ui.widgets.text.TextField;
 
-import haxeon.ui.Color;
 import haxeon.ui.Insets;
 import haxeon.ui.LayoutAxis;
 import haxeon.ui.LayoutStyle;
 import haxeon.ui.core.BuildContext;
-import haxeon.ui.core.RenderNode;
 import haxeon.ui.icons.IconName;
 import haxeon.ui.style.Density;
 import haxeon.ui.widgets.Icon;
@@ -23,6 +19,8 @@ import haxeon.ui.widgets.Icon;
 import haxeon.ui.style.StyleSheet.StyleRule;
 import haxeon.ui.style.StyleValue;
 import haxeon.ui.theme.ThemeRules;
+import haxeon.ui.theme.ThemeTokens;
+import haxeon.ui.widgets.text.TextField.FieldControl;
 import haxeon.ui.widgets.controls.Button;
 /** Reusable single-line search input with leading affordance and clear action. */
 struct SearchField implements Stateful<ChosenValue<String>> implements Equatable {
@@ -34,11 +32,9 @@ struct SearchField implements Stateful<ChosenValue<String>> implements Equatable
 
 	/** The theme's rules for the input, over its tokens. */
 	public static final Rules:Array<StyleRule> = [
-		ThemeRules.rule(ThemeRules.select(TextField.Kind, InputClass), [
-			StyleValue.background(ThemeRules.Clear),
-			StyleValue.padding(new Insets(0.0, 0.0, 0.0, 0.0)),
-			StyleValue.borderWidth(0.0)
-		])
+		// The field's corners are a combo box trigger's, so the two look alike side by side.
+		ThemeRules.rule(ThemeRules.select(TextField.Kind, InputClass),
+			StyleValue.radiusAllToken(\ThemeTokens.radiusMedium))
 	];
 
 
@@ -100,54 +96,35 @@ struct SearchField implements Stateful<ChosenValue<String>> implements Equatable
 	public function body(context:BuildContext, chosen:ChosenValue<String>):ViewRoot {
 		var touchDensity = context.density == Density.Touch;
 		var style = defaultStyle(context.theme.tokens, touchDensity).overriddenBy(this.style);
-		// The icon and the text centred in the row, whatever the caller's style says.
-		style.childAlignY = LayoutAlignmentY.Center;
 		var touchSized = touchDensity || (style.height.sizing == LayoutSizing.Fixed && style.height.value >= 40.0);
 		// What the user typed last, until the caller gives a different query.
 		var value = chosen.value;
-		var iconSize = touchSized ? 18.0 : 15.0;
-		var leadingBox = touchSized ? 20.0 : 18.0;
-		var icon = new Icon(IconName.Search, iconSize, context.theme.tokens.textSecondary);
-		var leadingStyle = new LayoutStyle {
-			width = LayoutAxis.fixed(leadingBox),
-			height = LayoutAxis.fixed(leadingBox)
-		};
-		var leading = new Align(icon, LayoutAlignmentX.Center, LayoutAlignmentY.Center, leadingStyle);
-
-		var inputStyle = new LayoutStyle {width = LayoutAxis.grow(), height = LayoutAxis.fixed(24.0)};
-		// The field's box is the row around it; the theme's search-input rule makes the input's own box invisible.
-		var input = new TextField(value, next -> {
-			value = next;
-			chosen.value = next;
-			if (onChange != null) onChange(next);
-		}, inputStyle, label, placeholder:, enabled:, classes: [InputClass],
-			onSubmit:);
-
-		var children:Array<Keyed> = [new Keyed("icon", leading), new Keyed("input", input)];
+		var tokens = context.theme.tokens;
+		var icon = new Icon(IconName.Search, touchSized ? 18.0 : 15.0,
+			enabled ? tokens.textSecondary : tokens.textDisabled);
+		var clear:Null<View> = null;
 		if (!value.isEmpty()) {
-			var clearStyle = new LayoutStyle();
-			var paddingY = style.padding.top + style.padding.bottom;
-			var clearHeight = touchSized
-				? (style.height.sizing == LayoutSizing.Fixed
-				? (style.height.value - paddingY).max(24.0).min(44.0)
-				: 24.0)
-				: 24.0;
-			clearStyle.width = LayoutAxis.fixed(touchSized ? 40.0 : 24.0);
-			clearStyle.height = LayoutAxis.fixed(clearHeight);
-			clearStyle.padding = touchSized ? new Insets(0.0, 0.0, 0.0, 0.0) : new Insets(2.0, 2.0, 2.0, 2.0);
-			clearStyle.childAlignX = LayoutAlignmentX.Center;
-			clearStyle.childAlignY = LayoutAlignmentY.Center;
-			clearStyle.childDistribution = LayoutDistribution.Center;
-			clearStyle.background = Color.rgba(0.0, 0.0, 0.0, 0.0);
-			var clear = new Button("", clearStyle, () -> {
+			var clearStyle = new LayoutStyle {
+				width = LayoutAxis.fixed(touchSized ? 40.0 : 22.0),
+				height = LayoutAxis.fixed(touchSized ? 40.0 : 22.0),
+				padding = new Insets(2.0, 2.0, 2.0, 2.0),
+				childAlignX = LayoutAlignmentX.Center,
+				childAlignY = LayoutAlignmentY.Center,
+				childDistribution = LayoutDistribution.Center
+			};
+			clear = new FieldControl(new Button("", clearStyle, () -> {
 				value = "";
 				chosen.value = "";
 				if (onChange != null) onChange("");
-			}, enabled:, variant: ButtonVariant.Navigation, leadingIcon: IconName.Close,
-				accessibilityLabel: "Clear search");
-			children.push(new Keyed("clear", clear));
+			}, enabled:, classes: [ComboBox.AccessoryClass], leadingIcon: IconName.Close, iconSize: 14.0,
+				accessibilityLabel: "Clear search"));
 		}
-		return new Row(children, style).build(context);
+		// One field: the search icon and the clear button sit inside its box, as a combo box's do.
+		return context.build(new TextField(value, next -> {
+			value = next;
+			chosen.value = next;
+			if (onChange != null) onChange(next);
+		}, style, label, placeholder:, enabled:, classes: [InputClass], onSubmit:, leading: icon, trailing: clear));
 	}
 
 	static function defaultStyle(tokens:haxeon.ui.theme.ThemeTokens, touchDensity:Bool):LayoutStyle {
