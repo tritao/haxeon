@@ -4,8 +4,8 @@
  * editor packages, but the two modules that implement the model on integer positions. The integer-text suite runs it, and the
  * pre-push hook when a push changes a file under one of its roots.
  */
-import haxeon.Script;
 import std.fs.Path;
+import std.script.Script;
 
 final ROOTS = ["stdlib/std", "packages/ui/src", "packages/editor/src"];
 final IMPLEMENTATION = [

@@ -398,12 +398,18 @@ list(APPEND HAXEON_PROGRAMS haxeon)
 # only the bytecode is published.
 file(GLOB_RECURSE _haxeon_cli_sources CONFIGURE_DEPENDS
   "${CMAKE_SOURCE_DIR}/src/*.hx" "${CMAKE_SOURCE_DIR}/lib/*.hx" "${CMAKE_SOURCE_DIR}/stdlib/*.hx")
+file(GLOB_RECURSE _haxeon_cli_compat_sources CONFIGURE_DEPENDS "${CMAKE_SOURCE_DIR}/stdlib/compat/*.hx")
+list(SORT _haxeon_cli_compat_sources)
+list(JOIN _haxeon_cli_compat_sources "\n" _haxeon_cli_compat_text)
+set(_haxeon_cli_compat_sources_file "${CMAKE_BINARY_DIR}/haxeon-cli-compat-sources.txt")
+file(CONFIGURE OUTPUT "${_haxeon_cli_compat_sources_file}" CONTENT "${_haxeon_cli_compat_text}\n")
 set(_haxeon_cli_staged "${HAXEON_PROGRAM_STAGING_DIR}/haxeon-cli/haxeon-cli.hl")
 add_custom_command(OUTPUT "${_haxeon_cli_staged}"
   COMMAND "$<TARGET_FILE:hl>" "${HAXEON_BOOTSTRAP_COMPILER}" --build-mode=release --verbosity=quiet --compat=haxe
     --entry=cli.Cli "--stdlib=${CMAKE_SOURCE_DIR}/stdlib" "--output=${_haxeon_cli_staged}"
-    "--root=${CMAKE_SOURCE_DIR}/src" "--root=${CMAKE_SOURCE_DIR}/lib/portable" "${CMAKE_SOURCE_DIR}/src/cli/Cli.hx"
-  DEPENDS ${_haxeon_cli_sources} "${HAXEON_BOOTSTRAP_COMPILER}" hl
+    "--root=${CMAKE_SOURCE_DIR}/src" "--root=${CMAKE_SOURCE_DIR}/lib/portable" "--root=${CMAKE_SOURCE_DIR}/stdlib/compat"
+    "--sources-file=${_haxeon_cli_compat_sources_file}" "${CMAKE_SOURCE_DIR}/src/cli/Cli.hx"
+  DEPENDS ${_haxeon_cli_sources} "${_haxeon_cli_compat_sources_file}" "${HAXEON_BOOTSTRAP_COMPILER}" hl
   WORKING_DIRECTORY "${CMAKE_SOURCE_DIR}"
   COMMENT "Compiling the Haxeon CLI"
   VERBATIM

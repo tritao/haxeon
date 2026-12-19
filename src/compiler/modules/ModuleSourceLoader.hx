@@ -19,7 +19,8 @@ class ModuleSourceLoader {
 		packagePrefix:Null<String>,
 		prefixNames:Array<String>,
 		isStandardLibrary:Bool,
-		packageCode:Bool
+		packageCode:Bool,
+		excludedSubdir:Null<String>
 	}> = [];
 	// Names no root holds a module for. Import resolution asks for the same missing names (a declaration path, then each
 	// parent) many times, each a file probe in every root. A copy starts empty, so each compile request probes again.
@@ -43,7 +44,11 @@ class ModuleSourceLoader {
 	/** Register the compiler-owned standard library root; sources loaded from it carry trusted provenance. */
 	public function addStandardLibraryRoot(path:String):Void {
 		var normalized = directoryRoot(path, "Standard library source root");
-		addRootMapping(normalized, null, true, true);
+		var compat = normalized + "/compat";
+		var hasCompat = FileSystem.exists(compat) && FileSystem.isDirectory(compat);
+		addRootMapping(normalized, null, true, true, hasCompat ? "compat" : null);
+		if (hasCompat)
+			addRootMapping(directoryRoot(compat, "Standard library compatibility source root"), null, true, true, null);
 	}
 
 	/**
@@ -66,12 +71,15 @@ class ModuleSourceLoader {
 		addRootMapping(normalized, packageName, false, dependency);
 	}
 
-	function addRootMapping(path:String, packagePrefix:Null<String>, isStandardLibrary:Bool, packageCode:Bool):Void {
+	function addRootMapping(path:String, packagePrefix:Null<String>, isStandardLibrary:Bool, packageCode:Bool,
+			excludedSubdir:Null<String> = null):Void {
 		var keyPath = Paths.key(path);
 		for (root in roots)
 			if (root.keyPath == keyPath && root.packagePrefix == packagePrefix) {
 				root.isStandardLibrary = root.isStandardLibrary || isStandardLibrary;
 				root.packageCode = root.packageCode || packageCode;
+				if (excludedSubdir != null)
+					root.excludedSubdir = excludedSubdir;
 				return;
 			}
 		roots.push({
@@ -80,7 +88,8 @@ class ModuleSourceLoader {
 			packagePrefix: packagePrefix,
 			prefixNames: packagePrefix == null ? [] : packagePrefix.split("."),
 			isStandardLibrary: isStandardLibrary,
-			packageCode: packageCode
+			packageCode: packageCode,
+			excludedSubdir: excludedSubdir
 		});
 		missing.clear();
 		listings.clear();
@@ -100,9 +109,10 @@ class ModuleSourceLoader {
 		for (root in roots) {
 			var path:Null<String> = null;
 			if (root.packagePrefix == null)
-				path = modulePath(root.path, segments, 0);
+				path = modulePath(root.path, segments, 0, root.excludedSubdir);
 			else if (inPackage(segments, root.prefixNames))
-				path = modulePath(root.path, segments, 0) ?? modulePath(root.path, segments, root.prefixNames.length);
+				path = modulePath(root.path, segments, 0, root.excludedSubdir)
+					?? modulePath(root.path, segments, root.prefixNames.length, root.excludedSubdir);
 			if (path == null)
 				continue;
 			var text = FileVersion.readSource(path);
@@ -131,11 +141,12 @@ class ModuleSourceLoader {
 		var seen:Map<String, ModuleState> = [];
 		var loader = copy();
 		for (root in loader.roots)
-			loader.visitDirectory(root.path, "", root.packagePrefix, matches, seen, visit, []);
+			loader.visitDirectory(root.path, "", root.packagePrefix, matches, seen, visit, [], root.excludedSubdir);
 	}
 
 	function visitDirectory(directory:String, packageName:String, packageRoot:Null<String>, matches:String->Bool,
-			seen:Map<String, ModuleState>, visit:ModuleState->Void, ancestors:Array<String>):Void {
+			seen:Map<String, ModuleState>, visit:ModuleState->Void, ancestors:Array<String>,
+			excludedSubdir:Null<String> = null):Void {
 		var real = Paths.key(FileSystem.fullPath(directory));
 		if (ancestors.indexOf(real) >= 0)
 			return;
@@ -149,7 +160,9 @@ class ModuleSourceLoader {
 		for (entry in entries.order) {
 			var path = directory + "/" + entry;
 			if (packageSegment.match(entry) && FileSystem.isDirectory(path)) {
-				visitDirectory(path, prefix + entry, packageRoot, matches, seen, visit, ancestors);
+				if (packageName.length == 0 && excludedSubdir != null && entry == excludedSubdir)
+					continue;
+				visitDirectory(path, prefix + entry, packageRoot, matches, seen, visit, ancestors, null);
 			} else if (entry != "import.hx" && moduleFile.match(entry) && !FileSystem.isDirectory(path)) {
 				var relative = prefix + moduleFile.matched(1);
 				var names = packageRoot == null ? [relative] : [packageRoot + "." + relative];
@@ -181,7 +194,7 @@ class ModuleSourceLoader {
 		for (root in loader.roots)
 			if (root.isStandardLibrary && root.packagePrefix == null)
 				loader.visitDirectory(root.path, "", null, _ -> true, seen, state -> if (available(state.source))
-					names.push(state.name), []);
+					names.push(state.name), [], root.excludedSubdir);
 		names.sort(Reflect.compare);
 		return names;
 	}
@@ -205,7 +218,7 @@ class ModuleSourceLoader {
 		var segments = name.split(".");
 		for (root in roots)
 			if (root.isStandardLibrary && root.packagePrefix == null) {
-				var path = modulePath(root.path, segments, 0);
+				var path = modulePath(root.path, segments, 0, root.excludedSubdir);
 				if (path != null && !declaresOther(FileVersion.readSource(path), packageOf(name)))
 					return true;
 			}
@@ -236,7 +249,7 @@ class ModuleSourceLoader {
 			var directory = root.path;
 			if (relativePackage != null && relativePackage.length > 0) {
 				var names = relativePackage.split(".");
-				var resolved = packageDirectory(root.path, names, 0, names.length);
+				var resolved = packageDirectory(root.path, names, 0, names.length, root.excludedSubdir);
 				if (resolved == null)
 					continue;
 				directory = resolved;
@@ -302,11 +315,12 @@ class ModuleSourceLoader {
 	 * The file of the module named by `segments` from `start` on (its package's names, then its own) under `root`, or null. Each
 	 * name is looked up in its directory's listing, so a name that differs only in case is not there on any filesystem.
 	 */
-	function modulePath(root:String, segments:Array<String>, start:Int):Null<String> {
+	function modulePath(root:String, segments:Array<String>, start:Int,
+			excludedSubdir:Null<String> = null):Null<String> {
 		var last = segments.length - 1;
 		if (start > last)
 			return null;
-		var directory = packageDirectory(root, segments, start, last);
+		var directory = packageDirectory(root, segments, start, last, excludedSubdir);
 		if (directory == null)
 			return null;
 		var file = segments[last] + ".hx", entries = listing(directory);
@@ -314,9 +328,12 @@ class ModuleSourceLoader {
 	}
 
 	/** The directory of the package named by `segments[start...end]` under `root`, or null; `root` itself when that is empty. */
-	function packageDirectory(root:String, segments:Array<String>, start:Int, end:Int):Null<String> {
+	function packageDirectory(root:String, segments:Array<String>, start:Int, end:Int,
+			excludedSubdir:Null<String> = null):Null<String> {
 		var current = root;
 		for (index in start...end) {
+			if (index == start && excludedSubdir != null && segments[index] == excludedSubdir)
+				return null;
 			var entries = listing(current);
 			if (entries == null || !entries.names.exists(segments[index]))
 				return null;
@@ -344,7 +361,8 @@ class ModuleSourceLoader {
 				packagePrefix: root.packagePrefix,
 				prefixNames: root.prefixNames,
 				isStandardLibrary: root.isStandardLibrary,
-				packageCode: root.packageCode
+				packageCode: root.packageCode,
+				excludedSubdir: root.excludedSubdir
 			});
 		return result;
 	}

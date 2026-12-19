@@ -1908,9 +1908,13 @@ class LspProtocol {
 		var path = sources.pathOf(module);
 		if (path != null)
 			return path;
-		var standard = haxe.io.Path.join([sys.FileSystem.absolutePath(stdlib)].concat(module.split(".")))
-			+ ".hx";
-		return sys.FileSystem.exists(standard) ? standard : null;
+		var stdlibRoot = sys.FileSystem.absolutePath(stdlib),
+			parts = module.split("."),
+			standard = haxe.io.Path.join([stdlibRoot].concat(parts)) + ".hx";
+		if (sys.FileSystem.exists(standard))
+			return standard;
+		var compat = haxe.io.Path.join([stdlibRoot, "compat"].concat(parts)) + ".hx";
+		return sys.FileSystem.exists(compat) ? compat : null;
 	}
 
 	function hover(request:Dynamic, token:CancellationToken):Dynamic {

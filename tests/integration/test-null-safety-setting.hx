@@ -6,7 +6,7 @@
  * it is off.
  */
 import haxe.io.Path;
-import haxeon.Script;
+import std.script.Script;
 import sys.FileSystem;
 import sys.io.File;
 

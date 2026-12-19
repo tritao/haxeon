@@ -38,8 +38,8 @@ try {
     $SourcesFile = Join-Path $Work "sources.txt"
     [IO.File]::WriteAllText($SourcesFile, ($Sources -join "`n") + "`n")
     $SelfHosted = Join-Path $Work "self-hosted.hl"
-    Invoke-Checked "The self-hosted build" $Hl @("bootstrap/compiler.hl", "--build-mode=release",
-        "--entry=WindowsWorkerStartMain", "--root=src", "--root=stdlib", "--root=lib/portable", "--root=tests/tooling",
+    Invoke-Checked "The self-hosted build" $Hl @("bootstrap/compiler.hl", "--build-mode=release", "--compat=haxe",
+        "--entry=WindowsWorkerStartMain", "--root=src", "--root=stdlib", "--root=stdlib/compat", "--root=lib/portable", "--root=tests/tooling",
         "--sources-file=$SourcesFile", "--output=$SelfHosted")
     $Builds += $SelfHosted
     $Haxe = Join-Path $RepoDir ".tools/haxe/haxe.exe"

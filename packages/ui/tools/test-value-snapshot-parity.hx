@@ -8,9 +8,9 @@
  * Programs run `TEST_JOBS` at a time (4 by default: each compile holds the whole UI).
  */
 import haxe.io.Path;
-import haxeon.Script;
-import haxeon.Script.ScriptJob;
 import std.process.Environment;
+import std.script.Script;
+import std.script.Script.ScriptJob;
 import sys.FileSystem;
 import sys.io.File;
 

@@ -5,7 +5,7 @@
  * the compiler is also summed by phase, which a program's census is not.
  */
 import haxe.io.Path;
-import haxeon.Script;
+import std.script.Script;
 import sys.FileSystem;
 import sys.io.File;
 

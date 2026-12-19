@@ -191,15 +191,20 @@ class CompilationUnitBuilder {
 
 	/**
 	 * Computes the deterministic source digest for the standard library at `stdlibPath` (including
-	 * its sibling `lib/portable` root when present, matching `ModuleSourceLoader.addPortableLibraryRoot`).
+	 * its `compat/` compatibility root and sibling `lib/portable` root when present, matching
+	 * `ModuleSourceLoader.addStandardLibraryRoot` and `addPortableLibraryRoot`).
 	 */
 	public static function computeStdlibSourceDigest(stdlibPath:String):UnitDigest {
 		var entries:Array<{name:String, first:Int, second:Int, length:Int}> = [];
 		var seen:Map<String, Bool> = [];
-		collectDirectorySources(stdlibPath, null, entries, seen, null, null);
 		var trimmed = stdlibPath;
 		while (trimmed.length > 1 && (StringTools.endsWith(trimmed, "/") || StringTools.endsWith(trimmed, "\\")))
 			trimmed = trimmed.substr(0, trimmed.length - 1);
+		var compat = Path.join([trimmed, "compat"]);
+		var hasCompat = FileSystem.exists(compat) && FileSystem.isDirectory(compat);
+		collectDirectorySources(stdlibPath, null, entries, seen, null, null, hasCompat ? compat : null);
+		if (hasCompat)
+			collectDirectorySources(compat, null, entries, seen, null, null);
 		var portable = Path.join([Path.directory(trimmed), "lib", "portable"]);
 		if (FileSystem.exists(portable) && FileSystem.isDirectory(portable))
 			collectDirectorySources(portable, null, entries, seen, null, null);
@@ -604,10 +609,13 @@ class CompilationUnitBuilder {
 
 	static function collectDirectorySources(rootPath:String, packagePrefix:Null<String>,
 			out:Array<{name:String, first:Int, second:Int, length:Int}>, seen:Map<String, Bool>,
-			candidatePackages:Null<Map<String, Bool>>, referenced:Null<Map<String, Bool>>):Void {
+			candidatePackages:Null<Map<String, Bool>>, referenced:Null<Map<String, Bool>>,
+			?skipDirectory:String):Void {
 		if (rootPath == "" || !FileSystem.exists(rootPath) || !FileSystem.isDirectory(rootPath))
 			return;
 		var visitedDirs:Map<String, Bool> = [];
+		if (skipDirectory != null && FileSystem.exists(skipDirectory))
+			visitedDirs.set(Paths.key(FileSystem.fullPath(skipDirectory)), true);
 		walkDirectory(rootPath, "", packagePrefix, out, seen, visitedDirs, candidatePackages, referenced,
 			new SourceHasher());
 	}

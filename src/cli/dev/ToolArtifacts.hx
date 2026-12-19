@@ -137,6 +137,18 @@ class ToolArtifacts {
 	static function digestFile(path:String):String
 		return ContentDigest.makeHex(File.getBytes(path));
 
+	static function collectHaxeSources(directory:String, into:Array<String>):Void {
+		var entries = FileSystem.readDirectory(directory);
+		entries.sort(compareNames);
+		for (entry in entries) {
+			var path = Path.join([directory, entry]);
+			if (FileSystem.isDirectory(path))
+				collectHaxeSources(path, into);
+			else if (StringTools.endsWith(entry, ".hx"))
+				into.push(path);
+		}
+	}
+
 	/**
 	 * Builds `request` with the Haxeon compiler `builder`. The build writes files of its own beside its output, which no tool reads,
 	 * so it writes into a directory of its own and only the bytecode is kept.
@@ -160,6 +172,17 @@ class ToolArtifacts {
 		ensureDirectory(work);
 		for (root in commonClassPaths().concat(request.classPaths))
 			arguments.push('--root=${absolutePath(root)}');
+		var stdlibCompat = absolutePath("stdlib/compat");
+		if (FileSystem.exists(stdlibCompat) && FileSystem.isDirectory(stdlibCompat)) {
+			arguments.push('--root=$stdlibCompat');
+			var compatSources:Array<String> = [];
+			collectHaxeSources(stdlibCompat, compatSources);
+			if (compatSources.length > 0) {
+				var compatManifest = Path.join([work, "compat-sources.txt"]);
+				File.saveContent(compatManifest, compatSources.join("\n") + "\n");
+				arguments.push('--sources-file=$compatManifest');
+			}
+		}
 		for (define in request.defines)
 			arguments.push('--define=$define');
 		arguments.push(source);

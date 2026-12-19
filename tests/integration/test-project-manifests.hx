@@ -6,7 +6,7 @@
  * haxeon.toml's comments, and `haxeon add NAME` writes the latest release of the haxeon registry as `NAME = "^VERSION"`. Each command has its own help.
  */
 import haxe.io.Path;
-import haxeon.Script;
+import std.script.Script;
 import sys.FileSystem;
 import sys.io.File;
 

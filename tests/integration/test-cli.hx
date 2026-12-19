@@ -6,7 +6,7 @@
  * toolchain. It is the haxeon-cli suite, and on Windows a CI step of its own (scripts/haxeon.ps1).
  */
 import haxe.io.Path;
-import haxeon.Script;
+import std.script.Script;
 import sys.FileSystem;
 import sys.io.File;
 

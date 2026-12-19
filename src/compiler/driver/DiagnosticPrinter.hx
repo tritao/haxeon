@@ -123,10 +123,15 @@ class DiagnosticPrinter {
 	 */
 	function displayPath(projectPath:String):String {
 		var found = places.file(projectPath);
-		var physical:String = if (found != null) found else {
+		var physical:String = if (found != null) found else if (!Path.isAbsolute(projectPath)) {
 			var standard = Path.join([request.stdlib, projectPath]);
-			!Path.isAbsolute(projectPath) && FileSystem.exists(standard) ? standard : projectPath;
-		};
+			if (FileSystem.exists(standard))
+				standard;
+			else {
+				var compat = Path.join([request.stdlib, "compat", projectPath]);
+				FileSystem.exists(compat) ? compat : projectPath;
+			}
+		} else projectPath;
 		var directory = request.diagnosticDirectory;
 		if (directory == null || !FileSystem.exists(physical))
 			return physical;

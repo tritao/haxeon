@@ -8,7 +8,7 @@
  * each, as JSON (the compiler's own output goes to out/wasm-gc-benchmark-compile.log).
  */
 import haxe.io.Path;
-import haxeon.Script;
+import std.script.Script;
 import sys.FileSystem;
 
 function main() {

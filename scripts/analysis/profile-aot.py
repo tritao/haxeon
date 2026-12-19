@@ -42,8 +42,8 @@ def record(arguments, frequency):
                     for name in sorted(names):
                         if name.endswith(".hx"):
                             out.write(os.path.relpath(os.path.join(directory, name), ROOT) + "\n")
-        arguments = ["--build-mode=release", f"--entry={ENTRY}"] + [f"--root={root}" for root in SOURCE_ROOTS] + [
-            f"--sources-file={listing}", f"--output={os.path.join(work, 'compiler.hl')}"]
+        arguments = ["--build-mode=release", "--compat=haxe", f"--entry={ENTRY}"] + [f"--root={root}" for root in SOURCE_ROOTS] + [
+            "--root=stdlib/compat", f"--sources-file={listing}", f"--output={os.path.join(work, 'compiler.hl')}"]
     # 32 KiB of stack per sample reaches the typer's deepest recursion; a lower rate keeps the data to a few hundred MB.
     command = ["perf", "record", "-F", str(frequency), "-e", "cycles:u", "--call-graph", "dwarf,32768", "-o", DATA, "--",
                EXECUTABLE] + arguments

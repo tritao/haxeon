@@ -77,6 +77,7 @@ compile_with() {
 		--compat=haxe \
 		--root=src \
 		--root=stdlib \
+		--root=stdlib/compat \
 		--sources-file="$sources_file") 2>"$err_log"; then
 		cat "$err_log" >&2
 		return 0
@@ -88,6 +89,7 @@ compile_with() {
 			--entry=compiler.driver.CompilerMain \
 			--root=src \
 			--root=stdlib \
+			--root=stdlib/compat \
 			--sources-file="$sources_file")
 	else
 		cat "$err_log" >&2
@@ -158,6 +160,7 @@ if [[ -n "$c_bootstrap_out" ]]; then
 		--compat=haxe \
 		--root=src \
 		--root=stdlib \
+		--root=stdlib/compat \
 		--sources-file="$sources_file" \
 		--output="$c_stage")
 	mkdir -p "$(dirname "$c_bootstrap_out")"

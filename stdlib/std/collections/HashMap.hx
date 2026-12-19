@@ -1,6 +1,6 @@
 package std.collections;
 
-import haxeon.Hashing;
+import std.Hashing;
 import std.text.StringBuilder;
 
 /**

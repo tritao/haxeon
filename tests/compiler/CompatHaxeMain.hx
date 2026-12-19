@@ -29,6 +29,7 @@ class CompatHaxeMain {
 		testRejectedWithoutCompat("function main():String { var b = new StringBuf(); b.add(\"hi\"); return b.toString(); }\n",
 			"std.text.StringBuilder or std.bytes.BytesBuffer");
 		testAllowedWithCompat();
+		testCompatPrefixNotExposed();
 		testPureStdAllowedByDefault();
 		testStdStackTraceAllowedByDefault();
 		testArgumentsAndCacheKeys();
@@ -75,6 +76,25 @@ class CompatHaxeMain {
 			"}"
 		].join("\n"));
 		compiler.compile("Main");
+	}
+
+	static function testCompatPrefixNotExposed():Void {
+		for (source in [
+			"import compat.EReg;\nfunction main():Void {}\n",
+			"import compat.haxe.Json;\nfunction main():Void {}\n"
+		]) {
+			var compiler = new Compiler("stdlib");
+			compiler.options = new CompileOptions({compatHaxe: true});
+			compiler.update("Main.hx", source);
+			var failed = false;
+			try {
+				compiler.compile("Main");
+			} catch (_:CompileError) {
+				failed = true;
+			}
+			if (!failed)
+				throw new haxe.Exception('Expected compat.* prefix not to be resolvable for:\n$source');
+		}
 	}
 
 	static function testPureStdAllowedByDefault():Void {

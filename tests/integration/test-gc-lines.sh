@@ -46,7 +46,7 @@ for vm in lines default; do
 	vm_path=$hl
 	[ $vm = default ] && vm_path="$("$root/scripts/hashlink-path.sh")/hl"
 	(cd "$root" && env HL_GC_LINES_VERIFY=1 "$vm_path" "$compiler" "--build-mode=$mode" --compat=haxe --entry=cli.CompilerExecutable \
-		--root=src --root=lib/portable --root=stdlib "--sources-file=$work/sources.txt" "--output=$work/compiler-$vm.hl") \
+		--root=src --root=lib/portable --root=stdlib --root=stdlib/compat "--sources-file=$work/sources.txt" "--output=$work/compiler-$vm.hl") \
 		>"$work/self-$vm.log" 2>&1 || { tail -20 "$work/self-$vm.log" >&2; echo "FAIL: the self-compile on the $vm VM" >&2; exit 1; }
 done
 cmp -s "$work/compiler-lines.hl" "$work/compiler-default.hl" ||

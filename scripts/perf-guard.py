@@ -233,7 +233,7 @@ def compiler_arguments(sources, output, entry=ENTRY):
     """The arguments that build the program `entry` of the compiler's sources (SOURCE_ROOTS, listed in `sources`) in release
     mode, as the compiler's own build does: the guard's tools, not a request it measures (cli_request)."""
     return ["--build-mode=release", f"--entry={entry}", "--compat=haxe"] + [f"--root={root}" for root in SOURCE_ROOTS] + [
-        f"--sources-file={sources}", f"--output={output}"]
+        "--root=stdlib/compat", f"--sources-file={sources}", f"--output={output}"]
 
 
 def build_compiler(hl, compiler, sources, output, entry, log_path):
@@ -828,7 +828,7 @@ def generated_request(tree, stdlib, verbosity):
         manifest = json.load(source)
     return cli_request(tree, manifest["package"]["name"], manifest["entry"],
                        [os.path.join(tree, root) for root in manifest["sourceRoots"]], stdlib, "development",
-                       [os.path.join(tree, path) for path in manifest["sources"]], verbosity)
+                       [os.path.join(tree, path) for path in manifest["sources"]], verbosity) + ["--compat=haxe"]
 
 
 def generated_program(units, tree, edit=None):
@@ -1876,7 +1876,7 @@ def check_inputs(out):
     checks = [
         ("compiler", f"the compiler's sources at {revision[:12]}",
          [hashlink(), tool, "--no-output", f"--entry={INPUT_ENTRY}", "--compat=haxe"] + [f"--root={root}" for root in roots]
-         + [f"--sources-file={sources}"]),
+         + [f"--root={os.path.join(ROOT, 'stdlib', 'compat')}", f"--sources-file={sources}"]),
         ("ui", f"the UI library at {ui_revision[:12]}",
          [os.path.join(ROOT, "scripts", "haxeon"), "check", "--project", os.path.join(ui_tree, "packages", "ui"),
           "--compat=haxe", "--color", "never", "--diagnostic-format", "short"]),

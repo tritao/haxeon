@@ -368,10 +368,13 @@ class TypedLint {
 		}
 	}
 
-	/** If `path` lies inside the configured `stdlib` directory, returns its relative path (e.g. `std/text/Storage.hx`). */
+	/** If `path` lies inside the configured `stdlib` directory, returns its relative path (e.g. `std/text/Storage.hx`, stripping `compat/`). */
 	function stdlibRelative(path:String):Null<String> {
 		var prefix = stdlibRoot + "/";
-		return StringTools.startsWith(path, prefix) ? path.substr(prefix.length) : null;
+		if (!StringTools.startsWith(path, prefix))
+			return null;
+		var relative = path.substr(prefix.length);
+		return StringTools.startsWith(relative, "compat/") ? relative.substr("compat/".length) : relative;
 	}
 
 	/** The normalized absolute disk path of a span's file, the key of `linted` and `found`. */
@@ -386,6 +389,9 @@ class TypedLint {
 		var inStdlib = Path.normalize(Path.join([stdlibRoot, disk]));
 		if (sys.FileSystem.exists(inStdlib))
 			return inStdlib;
+		var inCompat = Path.normalize(Path.join([stdlibRoot, "compat", disk]));
+		if (sys.FileSystem.exists(inCompat))
+			return inCompat;
 		return Path.normalize(Path.join([Sys.getCwd(), disk]));
 	}
 

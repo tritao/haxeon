@@ -22,11 +22,11 @@ import haxe.io.Bytes;
 import haxe.io.BytesOutput;
 import haxe.io.Output;
 import haxe.io.Path;
-import haxeon.Script;
 import std.process.Child;
 import std.process.ChildOutput;
 import std.process.Command;
 import std.process.ExitStatus;
+import std.script.Script;
 import sys.FileSystem;
 import sys.io.File;
 

@@ -6,7 +6,7 @@
  * build directories and nothing else. Each command has its own help.
  */
 import haxe.io.Path;
-import haxeon.Script;
+import std.script.Script;
 import sys.FileSystem;
 import sys.io.File;
 
@@ -53,7 +53,8 @@ function main() {
 	var dependent = Path.join([work, "dependent"]), library = Path.join([work, "library"]);
 	write(library, "haxeon.json", '{"version": 1, "package": {"name": "library"}, "sourceRoots": ["src"]}\n');
 	write(library, "src/library/Unused.hx", "package library;\n\nfunction broken():Int return \"text\";\n");
-	write(dependent, "haxeon.json", '{"version": 1, "package": {"name": "dependent"}, "entry": "Main", "sourceRoots": ["src"], '
+	write(dependent, "haxeon.json",
+		'{"version": 1, "package": {"name": "dependent"}, "entry": "Main", "sourceRoots": ["src"], '
 		+ '"target": "host", "dependencies": {"library": {"path": "../library"}}}\n');
 	write(dependent, "src/Main.hx", "function main():Int return 0;\n");
 	for (command in ["check", "build"]) {

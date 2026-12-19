@@ -380,10 +380,6 @@ class StdlibNames {
 			EQUALITY_SAME_FOR_CHANGE,
 			HASHING_HASH,
 			HASHING_KEY_EQUALS,
-			// Bootstrap bridge until bootstrap/compiler.hl recognizes std.Hashing.*;
-			// std.collections.HashMap and compiler.core.StringInterner stay on haxeon.Hashing until then.
-			"haxeon.Hashing.hash",
-			"haxeon.Hashing.keyEquals",
 			COMPARISON_COMPARE,
 			SPAN_GET,
 			DIFF_COPY,
@@ -423,9 +419,6 @@ class StdlibNames {
 	 */
 	public static function names(callee:String, declaration:String):Bool {
 		if (callee == declaration)
-			return true;
-		if ((declaration == HASHING_HASH && callee == "haxeon.Hashing.hash")
-			|| (declaration == HASHING_KEY_EQUALS && callee == "haxeon.Hashing.keyEquals"))
 			return true;
 		var start = declaration.length - callee.length;
 		return start > 0

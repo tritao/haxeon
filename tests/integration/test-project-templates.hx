@@ -7,7 +7,7 @@
  * `create .` restores a deleted file and keeps the others; an unknown template, platform or option is a usage error.
  */
 import haxe.io.Path;
-import haxeon.Script;
+import std.script.Script;
 import sys.FileSystem;
 import sys.io.File;
 

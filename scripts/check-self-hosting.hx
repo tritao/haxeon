@@ -9,7 +9,7 @@
  * sources can no longer reach a fixed point from.
  */
 import haxe.io.Path;
-import haxeon.Script;
+import std.script.Script;
 import sys.FileSystem;
 
 function main() {
@@ -37,7 +37,7 @@ function main() {
 	var toolMode = "--build-mode=" + StringTools.trim(Script.output(Script.haxeon(), ["dev", "tool-build-mode"]));
 	var arguments = [
 		toolMode, "--compat=haxe", "--entry=compiler.driver.CompilerMain", "--root=src", "--root=stdlib",
-		'--sources-file=$sources'
+		"--root=stdlib/compat", '--sources-file=$sources'
 	];
 
 	var previous = haxeBuiltCompiler;
@@ -60,8 +60,8 @@ function main() {
 			{
 				command: hl,
 				arguments: [
-					'$work/stage-1.hl', toolMode, '--entry=$entry', "--root=src", "--root=stdlib",
-					"--root=lib/portable",
+					'$work/stage-1.hl', toolMode, "--compat=haxe", '--entry=$entry', "--root=src", "--root=stdlib",
+					"--root=stdlib/compat", "--root=lib/portable",
 					'--sources-file=$entrySources', '--output=$work/entry-$entry.hl'
 				],
 				options: {cwd: root, log: '$work/entry-$entry.log'}

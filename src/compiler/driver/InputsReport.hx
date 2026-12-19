@@ -69,6 +69,11 @@ class InputsReport {
 			var standard = Path.join([request.stdlib, path]);
 			if (FileSystem.exists(standard))
 				path = FileSystem.fullPath(standard);
+			else {
+				var compat = Path.join([request.stdlib, "compat", path]);
+				if (FileSystem.exists(compat))
+					path = FileSystem.fullPath(compat);
+			}
 		}
 		// The identity table's text is generated from every other module during the compile; its file is the input.
 		var rows = [Json.stringify([name, path, state.loadedDigest()])], embedded = state.embeddedInputs.copy();

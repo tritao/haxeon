@@ -6,9 +6,9 @@
  * examples of that slug (`--only 02-live-editing`).
  */
 import haxe.io.Path;
-import haxeon.Script;
 import std.process.Child;
 import std.process.Command;
+import std.script.Script;
 import sys.FileSystem;
 import sys.io.File;
 

@@ -6,7 +6,7 @@
  * host's memory through haxeon-host.js, calls that function. Without Emscripten the build fails, saying it needs Emscripten.
  */
 import haxe.io.Path;
-import haxeon.Script;
+import std.script.Script;
 import sys.FileSystem;
 import sys.io.File;
 

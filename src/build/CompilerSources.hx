@@ -121,6 +121,8 @@ class CompilerSources {
 			"--root=src",
 			"--root=stdlib"
 		];
+		if (source == null || FileSystem.exists(Path.join([checkout(source), "stdlib", "compat"])))
+			flags.push("--root=stdlib/compat");
 		if (source == null || FileSystem.exists(Path.join([checkout(source), "lib", "portable"])))
 			flags.push("--root=lib/portable");
 		return flags;

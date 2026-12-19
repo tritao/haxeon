@@ -5,7 +5,7 @@
  * standard error and fails the run; a script in a package's folders traces the package path; and, outside Windows, a `#!/usr/bin/env haxeon` script runs as a program.
  */
 import haxe.io.Path;
-import haxeon.Script;
+import std.script.Script;
 import sys.FileSystem;
 import sys.io.File;
 

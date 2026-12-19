@@ -221,6 +221,7 @@ class BuildMain {
 		return args.concat([
 			"--root=src",
 			"--root=stdlib",
+			"--root=stdlib/compat",
 			'--sources-file=$sourcesFile'
 		]);
 	}
