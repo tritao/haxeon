@@ -96,6 +96,33 @@ printf 'class Plain {\nfunction f():Int {\nreturn 1;\n}\n}\n' > "$plain_dir/Plai
 "$cli" fmt "$plain_dir/Plain.hx"
 grep -q $'^\t\treturn 1;$' "$plain_dir/Plain.hx"
 
+# In a workspace, a file no manifest with a "format" section encloses takes the workspace file's; a manifest's section is nearer
+# and wins, and a manifest without one leaves the workspace's in force.
+workspace_dir=$(mktemp -d "${TMPDIR:-/tmp}/haxeon-formatter-workspace.XXXXXX")
+trap 'rm -rf -- "$project_dir" "$plain_dir" "$workspace_dir"' EXIT
+mkdir -p "$workspace_dir/tools/scripts" "$workspace_dir/kit/src" "$workspace_dir/styled/src"
+printf '{"version": 1, "projects": [{"path": "kit/haxeon.json"}], "format": {"indent": "spaces", "indentWidth": 2}}\n' \
+	> "$workspace_dir/demo.workspace.json"
+printf '{"version": 1}\n' > "$workspace_dir/kit/haxeon.json"
+printf '{"version": 1, "format": {"indent": "spaces", "indentWidth": 3}}\n' > "$workspace_dir/styled/haxeon.json"
+for file in tools/scripts/Loose.hx kit/src/Kit.hx styled/src/Styled.hx; do
+	printf 'class Plain {\nfunction f():Int {\nreturn 1;\n}\n}\n' > "$workspace_dir/$file"
+done
+"$cli" fmt "$workspace_dir/tools/scripts/Loose.hx" "$workspace_dir/kit/src/Kit.hx" "$workspace_dir/styled/src/Styled.hx"
+grep -q '^    return 1;$' "$workspace_dir/tools/scripts/Loose.hx"
+grep -q '^    return 1;$' "$workspace_dir/kit/src/Kit.hx"
+grep -q '^      return 1;$' "$workspace_dir/styled/src/Styled.hx"
+(cd "$workspace_dir/tools" && printf 'class Plain {\nfunction f():Int {\nreturn 1;\n}\n}\n' | "$cli" fmt --stdin) \
+	| grep -q '^    return 1;$'
+# Two workspace files of one directory that disagree are an error, not a choice by listing order.
+printf '{"version": 1, "projects": [{"path": "kit/haxeon.json"}], "format": {"indent": "tabs"}}\n' \
+	> "$workspace_dir/other.workspace.json"
+if "$cli" fmt --check "$workspace_dir/tools/scripts/Loose.hx" >/dev/null 2>"$workspace_dir/error.txt" \
+	|| ! grep -q 'differs' "$workspace_dir/error.txt"; then
+	echo "expected two workspace files with different format settings to be an error" >&2
+	exit 1
+fi
+
 # A malformed setting is an error naming the manifest, never ignored, and the old flags are gone.
 printf 'version = 1\n\n[format]\nindent = "wide"\n' > "$plain_dir/haxeon.toml"
 if "$cli" fmt --check "$plain_dir/Plain.hx" >/dev/null 2>"$plain_dir/error.txt" || ! grep -q 'format.indent' "$plain_dir/error.txt"; then

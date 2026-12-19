@@ -17,11 +17,16 @@ caching passing runs.
 default, while `--check` reports files that would change; a directory stands for
 the `.hx` files under it. Use `--stdin` for editor or pipeline integration.
 
-The style comes from the project: the `format` section of the nearest
-manifest (`haxeon.toml` or `haxeon.json`) above a file that has one, else tabs and
-120 columns. `haxeon fmt`, `haxeon lint --fix` and the language server all read it
-(the language server ignores an editor's tab settings), so a file formats the same
-everywhere. A package's tests manifest without a `format` section takes the package's.
+The style comes from the project: the nearest `format` section above a file, else
+tabs and 120 columns. From the file's directory upwards, a manifest (`haxeon.toml` or
+`haxeon.json`) with a `format` section decides, then a
+[workspace file](build-run.md#workspace) (`NAME.workspace.json`) in the same directory
+with one, then the parent directory's. So a package's tests manifest without a `format`
+section takes the package's, and a source no such manifest encloses (a workspace's tools
+or docs) takes the workspace's. Two workspace files of one directory with different
+settings are an error. `haxeon fmt`, `haxeon lint --fix` and the language server all read
+it (the language server ignores an editor's tab settings), so a file formats the same
+everywhere.
 
 ```toml
 [format]
@@ -30,7 +35,7 @@ indentWidth = 2
 lineWidth = 100
 ```
 
-(`"format": {"indent": "spaces", "indentWidth": 2, "lineWidth": 100}` in a `haxeon.json`.)
+(`"format": {"indent": "spaces", "indentWidth": 2, "lineWidth": 100}` in a `haxeon.json` or a workspace file.)
 
 `indent` is `tabs` or `spaces`, `indentWidth` the width of one level (the columns
 a tab counts for), `lineWidth` the column limit; every key is optional and an
