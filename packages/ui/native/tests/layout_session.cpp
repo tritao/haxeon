@@ -24,6 +24,7 @@ nkui_layout_scene_node box(uint32_t id, int32_t parent) {
     record.transform.a = 1.0f;
     record.transform.d = 1.0f;
     record.font_size = 16.0f;
+    record.font_weight = 400;
     return record;
 }
 
@@ -41,6 +42,7 @@ Scene transaction() {
     fixture::place(label, 0.0f, 0.0f, 54.0f, 22.0f, 54.0f, 17.0f);
     color(label.text_color, 1.0f, 1.0f, 1.0f, 1.0f);
     label.font_size = 18.0f;
+    label.font_weight = 400;
     fixture::set_text(scene, 2, "Press");
     fixture::publish_paint(scene);
     return scene;

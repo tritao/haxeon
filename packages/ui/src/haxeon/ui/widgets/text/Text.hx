@@ -46,6 +46,7 @@ struct Text implements View implements Equatable {
 	public static final Rules:Array<StyleRule> = [
 		ThemeRules.rule(ThemeRules.select(Kind, HeadingClass), [
 			StyleValue.numberToken(StyleProperty.FontSize, \ThemeTokens.headingFontSize),
+			StyleValue.fontWeightToken(\ThemeTokens.headingFontWeight),
 			StyleValue.lineHeight(0.0)
 		]),
 		ThemeRules.rule(ThemeRules.select(Kind, LabelClass), [

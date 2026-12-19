@@ -130,6 +130,19 @@ interface NativeKitCanvas @target("portable") @library("nativekit_canvas") @depe
 		NKCANVAS_FONT_FAMILY_MONOSPACE = 4;
 	}
 	/**
+	 * Slant of the face a text style asks for; the family's nearest face is used.
+	 */
+	enum nkcanvas_font_style : u32 {
+		/**
+		 * Upright text.
+		 */
+		NKCANVAS_FONT_STYLE_NORMAL = 0;
+		/**
+		 * Italic text.
+		 */
+		NKCANVAS_FONT_STYLE_ITALIC = 1;
+	}
+	/**
 	 * Sampling filter used when an image is scaled.
 	 */
 	enum nkcanvas_image_filter : u32 {
@@ -1681,6 +1694,14 @@ interface NativeKitCanvas @target("portable") @library("nativekit_canvas") @depe
 		 * Additional horizontal spacing between adjacent characters.
 		 */
 		letter_spacing: f32;
+		/**
+		 * Weight from 100 to 900, matched to the family's faces in steps of 100; 400 is regular.
+		 */
+		font_weight: u32;
+		/**
+		 * Slant matched to the family's faces.
+		 */
+		font_style: nkcanvas_font_style;
 	}
 	/**
 	 * Summary of the command stream currently stored in a display list.

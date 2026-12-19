@@ -87,6 +87,9 @@ class ThemeTokens implements Observable {
 	/** The size of headings (`TextRole.Heading`). */
 	public var headingFontSize:Float = 24.0;
 
+	/** The weight of headings (`TextRole.Heading`). */
+	public var headingFontWeight:haxeon.ui.TextStyle.FontWeight = haxeon.ui.TextStyle.FontWeight.SemiBold;
+
 	/** The size of control labels (`TextRole.Label`). */
 	public var labelFontSize:Float = 14.0;
 

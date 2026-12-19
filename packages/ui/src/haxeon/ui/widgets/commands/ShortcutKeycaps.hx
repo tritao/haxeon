@@ -102,7 +102,7 @@ private class ShortcutKeycap implements View {
 		var content:View = arrow == null ? new Text(label,
 			null,
 			foreground,
-			new TextStyleOverride(null, 12.0, null, haxeon.ui.TextStyle.TextWrap.None,
+			new TextStyleOverride(null, 12.0, null, null, null, haxeon.ui.TextStyle.TextWrap.None,
 			haxeon.ui.TextStyle.TextAlignment.Center,
 			16.0))
 			: new haxeon.ui.widgets.Icon(arrow,

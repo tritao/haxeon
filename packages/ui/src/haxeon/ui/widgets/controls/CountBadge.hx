@@ -38,7 +38,7 @@ class CountBadge implements View {
 		node.add(new Text('$count',
 			null,
 			context.theme.tokens.textPrimary,
-			new TextStyleOverride(null, 11, null, haxeon.ui.TextStyle.TextWrap.None)).build(context));
+			new TextStyleOverride(null, 11, null, null, null, haxeon.ui.TextStyle.TextWrap.None)).build(context));
 		node.walk(child -> child.hitTestSelf = false);
 		return node;
 	}

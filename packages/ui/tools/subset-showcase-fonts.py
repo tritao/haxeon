@@ -26,6 +26,8 @@ except ModuleNotFoundError as error:
 
 FONT_NAMES = (
     "IBMPlexSans-Regular.ttf",
+    "IBMPlexSans-Bold.ttf",
+    "IBMPlexSans-Italic.ttf",
     "IBMPlexSansArabic-Regular.ttf",
     "IBMPlexSansHebrew-Regular.ttf",
     "IBMPlexSansJP-Regular.ttf",

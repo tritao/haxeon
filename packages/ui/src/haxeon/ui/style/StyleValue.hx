@@ -154,6 +154,10 @@ class StyleValue {
 	public static function numberToken(property:StyleNumberProperty, token:KeyPath<ThemeTokens, Float>):StyleValue
 		return new StyleNumberTokenValue(property, token);
 
+	/** Sets `StyleProperty.FontWeight` to the theme token `token`, as `colorToken` does. */
+	public static function fontWeightToken(token:KeyPath<ThemeTokens, haxeon.ui.TextStyle.FontWeight>):StyleValue
+		return new StyleFontWeightTokenValue(token);
+
 	/** Sets the insets property `property` to the theme token `token`, as `colorToken` does. */
 	public static function insetsToken(property:StyleInsetsProperty, token:KeyPath<ThemeTokens, Insets>):StyleValue
 		return new StyleInsetsTokenValue(property, token);
@@ -263,6 +267,14 @@ class StyleValue {
 	/** Sets `StyleProperty.Font`. */
 	public static function font(value:haxeon.ui.FontCollection.FontFamily):StyleValue
 		return new StyleScalarValue(StyleProperty.Font, TextCodes.font(value));
+
+	/** Sets `StyleProperty.FontWeight`. */
+	public static function fontWeight(value:haxeon.ui.TextStyle.FontWeight):StyleValue
+		return new StyleScalarValue(StyleProperty.FontWeight, value.value);
+
+	/** Sets `StyleProperty.FontStyle`. */
+	public static function fontStyle(value:haxeon.ui.TextStyle.FontStyle):StyleValue
+		return new StyleScalarValue(StyleProperty.FontStyle, TextCodes.fontStyle(value));
 
 	/** Sets `StyleProperty.TextWrap`. */
 	public static function textWrap(value:haxeon.ui.TextStyle.TextWrap):StyleValue
@@ -643,6 +655,24 @@ private class StyleNumberTokenValue extends StyleValue {
 	override public function sameAs(other:StyleValue):Bool
 		return other != null && property == other.property && (other is StyleNumberTokenValue)
 			&& token == (cast other:StyleNumberTokenValue).token;
+}
+
+private class StyleFontWeightTokenValue extends StyleValue {
+	public final token:KeyPath<ThemeTokens, haxeon.ui.TextStyle.FontWeight>;
+	public function new(token:KeyPath<ThemeTokens, haxeon.ui.TextStyle.FontWeight>) {
+		super(StyleProperty.FontWeight);
+		this.token = token;
+	}
+	override function writeTo(style:StyleBuilder, source:Null<StyleSource>):Void
+		style.setInteger(StyleProperty.FontWeight, token.get(style.themeTokens()).value, source);
+	override function readTokens(tokens:ThemeTokens, values:Null<Array<Float>>):Void {
+		var weight = token.get(tokens);
+		if (values != null) values.push(weight.value);
+	}
+	override public function inspect():Dynamic return token;
+	override public function sameAs(other:StyleValue):Bool
+		return other != null && property == other.property && (other is StyleFontWeightTokenValue)
+			&& token == (cast other:StyleFontWeightTokenValue).token;
 }
 
 private class StyleInsetsTokenValue extends StyleValue {

@@ -84,6 +84,8 @@ internal struct LayoutSceneNode {
 	public var fontFamily:Int;
 	public var fontSize:Float32;
 	public var letterSpacing:Float32;
+	public var fontWeight:Int;
+	public var fontStyle:Int;
 	public var lineHeight:Float32;
 	public var textWrap:Int;
 	public var textAlignment:Int;
@@ -121,7 +123,7 @@ internal class LayoutSceneStore {
 		// The records are written field by field from these declarations, so they must be the C ones.
 		if (sizeof<LayoutSceneHeader>() != nkui_layout_scene_header.byteSize()
 			|| sizeof<LayoutSceneNode>() != nkui_layout_scene_node.byteSize()
-			|| offsetof<LayoutSceneNode>("transform") != 200 || offsetof<LayoutSceneNode>("clipSource") != 284)
+			|| offsetof<LayoutSceneNode>("transform") != 208 || offsetof<LayoutSceneNode>("clipSource") != 292)
 			throw new Exception("The scene store's records do not match nativekit_ui_layout.h");
 		this.session = session;
 		header = RawPtr.nullPtr();
@@ -479,6 +481,8 @@ internal class LayoutTransaction {
 		record.ref.fontFamily = nodeTextStyle.font.rawValue;
 		record.ref.fontSize = cast nodeTextStyle.fontSize;
 		record.ref.letterSpacing = cast nodeTextStyle.letterSpacing;
+		record.ref.fontWeight = nodeTextStyle.fontWeight.value;
+		record.ref.fontStyle = nodeTextStyle.fontStyle.rawValue;
 		var lineHeight:Float = nodeParagraphStyle.lineHeight == null ? 0.0 : nodeParagraphStyle.lineHeight;
 		record.ref.lineHeight = cast lineHeight;
 		record.ref.textWrap = nodeParagraphStyle.wrap.rawValue;

@@ -19,7 +19,8 @@ and the scene record carries the text with one `text_style` that the scene build
    as one paragraph. A markdown, help, chat or log view cannot be written.
 2. **There is no weight or slant at all.** `FontFamily` is `Default`, `Emoji` or `Monospace`; neither a span nor a
    whole node can be bold or italic. Headings differ from body text by size only. The shipped assets hold IBM Plex Sans
-   Regular alone, and native system-font discovery adds regular faces only.
+   Regular alone. A desktop `UiHost` takes every face from system font fallback, which loads one regular face per
+   script, so a weight there would find no face even with the engine asking for it.
 3. **Styled text has two ad hoc paths, both outside the text path.** `HighlightedText` marks search matches by turning
    its node into custom content (`LayoutVisualKind.Custom` with a `SearchTextLayout`) that owns a `TextLayout`,
    measures it itself and paints rectangles under it. It loses what the solver and scene give text: truncation,
@@ -54,16 +55,18 @@ through the text path from measurement to the scene record and both engines, and
 
 ## Decision
 
-1. **Weight and style are inherited text properties.** `FontWeight`, a number from 100 to 900 (`400` by default) that
-   the engines match in steps of 100 today, and `FontStyle` (`Normal`, `Italic`) join the cascade beside `Font` and
-   `FontSize`, and `TextStyle` gains both. A face declares its own weight and style, read from the font file: native
-   needs no new parameter to `FontCollection.add` and `addData`, and the web engine registers every face of a family
-   under that family's one CSS name with weight and style descriptors read from the same file. The engine picks the
-   nearest face the family has. Nothing is synthesised: the showcase, the web assets and the native defaults ship the
-   faces they use (IBM Plex Sans Regular, Bold, Italic; IBM Plex Mono the same), and native discovery adds a system
-   family's bold and italic faces where it adds its regular one. Weight is a number rather than a set of names so that
-   variable fonts, once Skribidi has variation axes, change no style API. A role may now set a weight
-   (`Text.HeadingClass` from a `headingFontWeight` token).
+1. **Weight and style are inherited text properties.** `FontWeight` and `FontStyle` (`Normal`, `Italic`) join the
+   cascade beside `Font` and `FontSize`, and `TextStyle` gains both. `FontWeight` is a type over the CSS number from
+   100 to 900, with the named weights as its values (`FontWeight.Regular`, `FontWeight.Bold` and their kin) and a
+   checked constructor for any other (`new FontWeight(550)`); the engines match it in steps of 100 today, and since it
+   is a number, variable fonts, once Skribidi has variation axes, change no style API. A face declares its own weight
+   and style, read from the font file: native needs no new parameter to `FontCollection.add` and `addData`, and the
+   web engine registers every face of a family under that family's one CSS name with weight and style descriptors
+   read from the same file. The engine picks the nearest face the family has. Nothing is synthesised: the web
+   showcase ships the faces it uses (IBM Plex Sans Regular, Bold, Italic), and a system face loaded by fallback comes
+   with its family's bold, italic and bold italic faces where the platform has them (Fontconfig and CoreText find
+   them; the Windows candidates already hold a family's styles), so bold on a desktop `UiHost` is a real face. A role
+   may set a weight: headings take `headingFontWeight`, `SemiBold` by default, through `StyleValue.fontWeightToken`.
 2. **Text content is styled text, and plain text stays a string.** `StyledText` is a struct of the whole text as one
    `String` and its spans, null for plain text, with an inline `@:from String`: a string is styled text with no spans,
    and converting one allocates nothing. `Text`, `Text.makeNode`, truncation and `LiveText` take `StyledText` alone, so
@@ -136,9 +139,9 @@ need variation axes in Skribidi and the web engine and change nothing here when 
 
 ## Steps
 
-1. Weight and style (decision 1): the two cascade properties and `TextStyle` fields through the C API and the solver's
-   measure keys; faces by weight and style on both engines (web descriptors, one CSS family per family), the faces in
-   the showcase, web and native defaults, discovery of bold and italic system faces; heading weight from a token.
+1. Weight and style (decision 1): the two cascade properties and `TextStyle` fields through the C API, the scene record
+   and the solver's measure keys; faces by weight and style on both engines (web descriptors, one CSS family per
+   family), the faces in the web showcase, a system face's styles loaded with it; heading weight from a token.
 2. Shaping and paint runs on native (decisions 4 and 5): canvas `TextLayout` and the layout session from runs, paint
    runs with decorations from face metrics, the scene record's run tables, truncation across runs; the editor's token
    colours as paint runs, and `setColorRanges` deleted.
@@ -163,7 +166,8 @@ and 5 add a showcase page of styled paragraphs with links, checked on both targe
 - Text in a node is styled one way: shaping runs and paint runs. Colour ranges and the search highlight's custom
   content are gone.
 - A colour, mark or decoration change, a link's hover included, is paint only, and never breaks shaping.
-- Bold and italic exist, for whole nodes and for spans, from faces the program ships or the system has.
+- Bold and italic exist, for whole nodes and for spans, from faces the program ships or the system has, named as
+  `FontWeight.Bold` rather than a number.
 - A span is styled by classes and theme tokens like any node, follows theme changes without a build, and a misspelt
   class is still a compile error.
 - Plain text is a `String` end to end and costs what it does today.

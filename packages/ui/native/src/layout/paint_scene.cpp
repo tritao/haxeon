@@ -39,6 +39,8 @@ TextLayoutOptions text_options(const LayoutNode &node) {
     TextLayoutOptions options;
     options.font_size = node.text_style.font_size;
     options.letter_spacing = node.text_style.letter_spacing;
+    options.font_weight = node.text_style.font_weight;
+    options.font_style = node.text_style.font_style;
     options.line_height = node.paragraph_style.line_height;
     options.tab_width = node.paragraph_style.tab_width;
     options.family = node.text_style.family;

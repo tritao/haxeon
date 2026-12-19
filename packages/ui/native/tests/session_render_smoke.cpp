@@ -62,6 +62,7 @@ nkui_layout_scene_node retained_record(uint32_t id, int32_t parent, nkui_layout_
     record.transform.a = 1.0f;
     record.transform.d = 1.0f;
     record.font_size = 16.0f;
+    record.font_weight = 400;
     return record;
 }
 
@@ -80,6 +81,7 @@ Scene transaction(float width, float height) {
     fixture::place(label, 0.0f, 0.0f, 54.0f, 23.0f, 54.0f, 18.0f);
     color(label.text_color, 1.0f, 1.0f, 1.0f, 1.0f);
     label.font_size = 18.0f;
+    label.font_weight = 400;
     fixture::set_text(scene, 2, "Press");
     return scene;
 }
@@ -108,6 +110,7 @@ nkui_layout_scene_node node_record(const TestNode &node, uint32_t text_offset) {
     record.flags = NKUI_LAYOUT_NODE_VISIBLE | (node.floating ? NKUI_LAYOUT_NODE_FLOATING : 0u);
     record.z_index = node.z_index;
     record.font_size = 18.0f;
+    record.font_weight = 400;
     record.text_offset = text_offset;
     if (node.text.empty()) {
         fixture::place(record, node.x, node.y, node.width, node.height);
@@ -813,7 +816,7 @@ static int run_session_tests(nk_surface surface, int framebuffer_width, int fram
         nkcanvas_resource wrapped_rows{};
         if (!result) {
             const std::string word(512, 'a');
-            nkcanvas_text_style row_style{sizeof(row_style), NKCANVAS_FONT_FAMILY_DEFAULT, 18.0f, 0.0f};
+            nkcanvas_text_style row_style{sizeof(row_style), NKCANVAS_FONT_FAMILY_DEFAULT, 18.0f, 0.0f, 400, NKCANVAS_FONT_STYLE_NORMAL};
             nkcanvas_paragraph_style row_paragraph{sizeof(row_paragraph), 24.0f,
                 NKCANVAS_TEXT_WRAP_WORD_CHARACTER, NKCANVAS_TEXT_ALIGN_START, NKCANVAS_TEXT_DIRECTION_AUTO};
             if (nkcanvas_text_layout_create_styled(fonts, word.c_str(), 140.0f, &row_style,

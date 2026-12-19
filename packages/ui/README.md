@@ -188,8 +188,11 @@ before accepting a fallback. Common-script symbols can use that font even when
 the surrounding run resolves to Latin or another script. Each collection caches
 successful lookups, misses, and loaded font handles. macOS queries Core Text for
 the missing character; Windows verifies coverage in its registry candidates.
+A system face loaded this way brings its family's bold, italic and bold italic
+faces, so `FontWeight.Bold` and `FontStyle.Italic` select real faces.
 Web builds include IBM Plex Sans in the native UI Wasm module. Applications
-can load additional fonts as assets. The native
+can load additional fonts as assets; the faces of one family (Regular, Bold,
+Italic) are matched by the weight and slant each file declares. The native
 `nativekit_ui_system_fonts` test checks the callback and platform discovery.
 
 Code editors opt into `TextField.codeWordBoundaries` (also available on

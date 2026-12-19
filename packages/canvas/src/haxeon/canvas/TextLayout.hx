@@ -212,6 +212,8 @@ class TextLayout extends CanvasResource {
 		result.set_family(style.font);
 		result.set_font_size(style.fontSize);
 		result.set_letter_spacing(style.letterSpacing);
+		result.set_font_weight(style.fontWeight.value);
+		result.set_font_style(style.fontStyle);
 	}
 
 	@:allow(haxeon.ui.LayoutSession)

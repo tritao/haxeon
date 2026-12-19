@@ -21,6 +21,12 @@ struct TextStyleOverride implements Equatable {
 	/** Extra space between letters, in logical pixels; null inherits it. */
 	public final letterSpacing:Null<Float>;
 
+	/** The weight; null inherits it. */
+	public final fontWeight:Null<FontWeight>;
+
+	/** The slant; null inherits it. */
+	public final fontStyle:Null<FontStyle>;
+
 	/** How lines wrap; null inherits it. */
 	public final wrap:Null<TextWrap>;
 
@@ -43,8 +49,8 @@ struct TextStyleOverride implements Equatable {
 	 * Changes to the inherited text style; each argument left out is inherited. `text`, `paragraph` and `foreground`
 	 * make the common ones.
 	 */
-	public function new(?font:FontFamily, ?fontSize:Float, ?letterSpacing:Float,
-			?wrap:TextWrap, ?alignment:TextAlignment, ?lineHeight:Float,
+	public function new(?font:FontFamily, ?fontSize:Float, ?letterSpacing:Float, ?fontWeight:FontWeight,
+			?fontStyle:FontStyle, ?wrap:TextWrap, ?alignment:TextAlignment, ?lineHeight:Float,
 			?direction:TextDirection, ?color:Color, ?tabWidth:Int) {
 		if (fontSize != null && (!finite(fontSize) || fontSize <= 0.0))
 			throw new Exception("Text style override font size is invalid");
@@ -55,6 +61,8 @@ struct TextStyleOverride implements Equatable {
 		this.font = font;
 		this.fontSize = fontSize;
 		this.letterSpacing = letterSpacing;
+		this.fontWeight = fontWeight;
+		this.fontStyle = fontStyle;
 		this.wrap = wrap;
 		this.alignment = alignment;
 		this.lineHeight = lineHeight;
@@ -66,17 +74,19 @@ struct TextStyleOverride implements Equatable {
 
 	/** Creates a text-only override without positional null placeholders. */
 	public static function text(?fontSize:Float, ?letterSpacing:Float,
-			?color:Color, ?font:FontFamily):TextStyleOverride
-		return new TextStyleOverride(font, fontSize, letterSpacing, null, null, null, null, color);
+			?color:Color, ?font:FontFamily, ?fontWeight:FontWeight, ?fontStyle:FontStyle):TextStyleOverride
+		return new TextStyleOverride(font, fontSize, letterSpacing, fontWeight, fontStyle, null, null, null, null,
+			color);
 
 	/** Creates a paragraph-only override without positional null placeholders. */
 	public static function paragraph(?wrap:TextWrap, ?alignment:TextAlignment,
 			?lineHeight:Float, ?direction:TextDirection, ?tabWidth:Int):TextStyleOverride
-		return new TextStyleOverride(null, null, null, wrap, alignment, lineHeight, direction, null, tabWidth);
+		return new TextStyleOverride(null, null, null, null, null, wrap, alignment, lineHeight, direction, null,
+			tabWidth);
 
 	/** Creates a foreground-only override. */
 	public static function foreground(color:Color):TextStyleOverride
-		return new TextStyleOverride(null, null, null, null, null, null, null, color);
+		return new TextStyleOverride(null, null, null, null, null, null, null, null, null, color);
 
 	/** Combines a parent override with a child override; child fields win. */
 	public static function combine(parent:Null<TextStyleOverride>,
@@ -88,6 +98,8 @@ struct TextStyleOverride implements Equatable {
 		return new TextStyleOverride(child.font == null ? parent.font : child.font,
 			child.fontSize == null ? parent.fontSize : child.fontSize,
 			child.letterSpacing == null ? parent.letterSpacing : child.letterSpacing,
+			child.fontWeight == null ? parent.fontWeight : child.fontWeight,
+			child.fontStyle == null ? parent.fontStyle : child.fontStyle,
 			child.wrap == null ? parent.wrap : child.wrap,
 			child.alignment == null ? parent.alignment : child.alignment,
 			child.lineHeight == null ? parent.lineHeight : child.lineHeight,
@@ -100,22 +112,25 @@ struct TextStyleOverride implements Equatable {
 	public static function fromTextStyle(style:Null<TextStyle>):Null<TextStyleOverride> {
 		if (style == null)
 			return null;
-		return new TextStyleOverride(style.font, style.fontSize, style.letterSpacing);
+		return new TextStyleOverride(style.font, style.fontSize, style.letterSpacing, style.fontWeight,
+			style.fontStyle);
 	}
 
 	/** Turns a complete paragraph style into a local override. */
 	public static function fromParagraphStyle(style:Null<ParagraphStyle>):Null<TextStyleOverride> {
 		if (style == null)
 			return null;
-		return new TextStyleOverride(null, null, null, style.wrap, style.alignment,
+		return new TextStyleOverride(null, null, null, null, null, style.wrap, style.alignment,
 			style.lineHeight == null ? 0.0 : style.lineHeight, style.direction, null, style.tabWidth);
 	}
 
-	/** `base` with the font, size and letter spacing this sets. */
+	/** `base` with the font, size, letter spacing, weight and slant this sets. */
 	public function applyText(base:TextStyle):TextStyle
-		return font == null && fontSize == null && letterSpacing == null ? base
+		return font == null && fontSize == null && letterSpacing == null && fontWeight == null && fontStyle == null
+			? base
 			: new TextStyle(fontSize == null ? base.fontSize : fontSize, font == null ? base.font : font,
-			letterSpacing == null ? base.letterSpacing : letterSpacing);
+			letterSpacing == null ? base.letterSpacing : letterSpacing,
+			fontWeight == null ? base.fontWeight : fontWeight, fontStyle == null ? base.fontStyle : fontStyle);
 
 	/** `base` with the wrapping, alignment, line height, direction and tab width this sets. */
 	public function applyParagraph(base:ParagraphStyle):ParagraphStyle
@@ -130,6 +145,8 @@ struct TextStyleOverride implements Equatable {
 		if (font != null) result.push(haxeon.ui.style.StyleValue.font(font));
 		if (fontSize != null) result.push(haxeon.ui.style.StyleValue.fontSize(fontSize));
 		if (letterSpacing != null) result.push(haxeon.ui.style.StyleValue.letterSpacing(letterSpacing));
+		if (fontWeight != null) result.push(haxeon.ui.style.StyleValue.fontWeight(fontWeight));
+		if (fontStyle != null) result.push(haxeon.ui.style.StyleValue.fontStyle(fontStyle));
 		if (wrap != null) result.push(haxeon.ui.style.StyleValue.textWrap(wrap));
 		if (alignment != null) result.push(haxeon.ui.style.StyleValue.textAlignment(alignment));
 		if (lineHeight != null) result.push(haxeon.ui.style.StyleValue.lineHeight(lineHeight));

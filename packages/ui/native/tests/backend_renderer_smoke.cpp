@@ -275,7 +275,7 @@ bool check_cached_text_rows(nk_window window, nk_surface surface) {
             if (nkcanvas_font_collection_create(&held) != NKCANVAS_OK) return false;
             held_resources.push_back(held);
         }
-        const nkcanvas_text_style style{sizeof(style), NKCANVAS_FONT_FAMILY_DEFAULT, 18.0f, 0.0f};
+        const nkcanvas_text_style style{sizeof(style), NKCANVAS_FONT_FAMILY_DEFAULT, 18.0f, 0.0f, 400, NKCANVAS_FONT_STYLE_NORMAL};
         const nkcanvas_paragraph_style paragraph{sizeof(paragraph), 24.0f, NKCANVAS_TEXT_WRAP_NONE,
                                               NKCANVAS_TEXT_ALIGN_START, NKCANVAS_TEXT_DIRECTION_AUTO};
         if (!check(nkcanvas_font_collection_create(&fonts) == NKCANVAS_OK &&
@@ -337,6 +337,7 @@ bool check_cached_text_rows(nk_window window, nk_surface surface) {
         node.transform.a = 1.0f;
         node.transform.d = 1.0f;
         node.font_size = 18.0f;
+        node.font_weight = 400;
         fixture::place(node, 0.0f, 0.0f, 240.0f, 160.0f);
         const nkui_layout_frame_input layout_frame{sizeof(layout_frame), 256.0f, 192.0f, 0.0f};
         if (!check(fixture::submit_published(session, transaction, &layout_frame) == NKCANVAS_OK &&
@@ -480,7 +481,7 @@ bool check_plan_reuse(nk_window window, nk_surface surface) {
     nkui_layout_session session{};
     nkcanvas_renderer renderer{};
     const bool success = [&]() {
-        const nkcanvas_text_style style{sizeof(style), NKCANVAS_FONT_FAMILY_DEFAULT, 18.0f, 0.0f};
+        const nkcanvas_text_style style{sizeof(style), NKCANVAS_FONT_FAMILY_DEFAULT, 18.0f, 0.0f, 400, NKCANVAS_FONT_STYLE_NORMAL};
         const nkcanvas_paragraph_style paragraph{sizeof(paragraph), 24.0f, NKCANVAS_TEXT_WRAP_NONE,
                                               NKCANVAS_TEXT_ALIGN_START, NKCANVAS_TEXT_DIRECTION_AUTO};
         if (!check(nkcanvas_font_collection_create(&fonts) == NKCANVAS_OK &&
@@ -520,6 +521,7 @@ bool check_plan_reuse(nk_window window, nk_surface surface) {
         node.transform.a = 1.0f;
         node.transform.d = 1.0f;
         node.font_size = 18.0f;
+        node.font_weight = 400;
         fixture::place(node, 0.0f, 0.0f, 240.0f, 160.0f);
         const nkui_layout_frame_input layout_frame{sizeof(layout_frame), 256.0f, 192.0f, 0.0f};
         const auto submit_layout = [&]() {

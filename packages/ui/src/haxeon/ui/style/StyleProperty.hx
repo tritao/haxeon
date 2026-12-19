@@ -50,7 +50,7 @@ internal enum abstract StyleRecord(Int) {
  */
 class StylePropertyBase {
 	/** How many properties there are. */
-	static inline var Count:Int = 56;
+	static inline var Count:Int = 58;
 
 	static var nextSlot:Int = 0;
 
@@ -456,6 +456,18 @@ class StyleProperty {
 		\StyleBuilder.values.paint.font, \ComputedStyle.values.paint.font, StyleRecord.Paint,
 		std.Diff.bit(\PaintStyle.font), 0, true, StyleImpact.Layout | StyleImpact.TextLayout | StyleImpact.Paint);
 
+	/** The weight, from 100 to 900, matched to the family's faces; inherited. 400 (regular) by default. */
+	public static final FontWeight:StyleIntegerProperty = new StyleIntegerProperty("fontWeight",
+		\StyleBuilder.values.paint.fontWeight, \ComputedStyle.values.paint.fontWeight, StyleRecord.Paint,
+		std.Diff.bit(\PaintStyle.fontWeight), 400, true,
+		StyleImpact.Layout | StyleImpact.TextLayout | StyleImpact.Paint);
+
+	/** The slant, as `TextCodes.fontStyle` numbers it; inherited. Upright by default. */
+	public static final FontStyle:StyleIntegerProperty = new StyleIntegerProperty("fontStyle",
+		\StyleBuilder.values.paint.fontStyle, \ComputedStyle.values.paint.fontStyle, StyleRecord.Paint,
+		std.Diff.bit(\PaintStyle.fontStyle), 0, true,
+		StyleImpact.Layout | StyleImpact.TextLayout | StyleImpact.Paint);
+
 	/** How lines break, as `TextCodes.wrap` numbers it; inherited. Wrapping at words, then characters, by default. */
 	public static final TextWrap:StyleIntegerProperty = new StyleIntegerProperty("textWrap",
 		\StyleBuilder.values.paint.textWrap, \ComputedStyle.values.paint.textWrap, StyleRecord.Paint,
@@ -595,7 +607,9 @@ class StyleProperty {
 			baseProperty(ClipHorizontal), baseProperty(ClipVertical), baseProperty(Visible),
 			baseProperty(Transform), baseProperty(TransformOriginX), baseProperty(TransformOriginY),
 			baseProperty(TextColor), baseProperty(FontSize),
-			baseProperty(LetterSpacing), baseProperty(Font), baseProperty(TextWrap), baseProperty(TextAlignment),
+			baseProperty(LetterSpacing), baseProperty(Font), baseProperty(FontWeight),
+			baseProperty(StyleProperty.FontStyle),
+			baseProperty(TextWrap), baseProperty(TextAlignment),
 			baseProperty(LineHeight), baseProperty(TextDirection), baseProperty(TabWidth), baseProperty(BorderColor),
 			baseProperty(BorderWidth),
 			baseProperty(ShadowColor),

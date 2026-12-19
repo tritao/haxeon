@@ -1,13 +1,14 @@
 package haxeon.ui.style;
 
 import haxeon.ui.FontCollection.FontFamily;
+import haxeon.ui.TextStyle.FontStyle;
 import haxeon.ui.TextStyle.TextAlignment;
 import haxeon.ui.TextStyle.TextDirection;
 import haxeon.ui.TextStyle.TextWrap;
 
 /**
- * The numbers the text properties of a computed style store their enums as (`StyleProperty.Font`, `TextWrap`,
- * `TextAlignment`, `TextDirection`), so they take the integer path of the cascade. Each is the enum's position.
+ * The numbers the text properties of a computed style store their enums as (`StyleProperty.Font`, `FontStyle`,
+ * `TextWrap`, `TextAlignment`, `TextDirection`), so they take the integer path of the cascade. Each is the enum's position.
  */
 class TextCodes {
 	/** The number of `value`. */
@@ -25,6 +26,17 @@ class TextCodes {
 			case 2: FontFamily.Monospace;
 			case _: FontFamily.Default;
 		};
+
+	/** The number of `value`. */
+	public static function fontStyle(value:FontStyle):Int
+		return switch value {
+			case FontStyle.Normal: 0;
+			case FontStyle.Italic: 1;
+		};
+
+	/** The slant numbered `code`. */
+	public static function fontStyleOf(code:Int):FontStyle
+		return code == 1 ? FontStyle.Italic : FontStyle.Normal;
 
 	/** The number of `value`. */
 	public static function wrap(value:TextWrap):Int

@@ -42,6 +42,9 @@ class ShowcaseWeb {
 			// Latin text and the line metrics come from the first face, as from the default font a native build embeds.
 			fonts = [
 				new UiFontAsset("IBMPlexSans-Regular", "host/fonts/IBMPlexSans-Regular.ttf", FontFamily.Default),
+				// Bold and italic text takes these faces of the same family, by the weight and slant each declares.
+				new UiFontAsset("IBMPlexSans-Bold", "host/fonts/IBMPlexSans-Bold.ttf", FontFamily.Default),
+				new UiFontAsset("IBMPlexSans-Italic", "host/fonts/IBMPlexSans-Italic.ttf", FontFamily.Default),
 				new UiFontAsset("IBMPlexSansArabic-Regular", "host/fonts/IBMPlexSansArabic-Regular.ttf",
 					FontFamily.Default),
 				new UiFontAsset("IBMPlexSansHebrew-Regular", "host/fonts/IBMPlexSansHebrew-Regular.ttf",

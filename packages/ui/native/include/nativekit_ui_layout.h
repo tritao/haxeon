@@ -153,6 +153,9 @@ typedef struct nkui_layout_scene_node {
     uint32_t font_family;
     float font_size;
     float letter_spacing;
+    /** From 100 to 900, and an nkcanvas_font_style. */
+    uint32_t font_weight;
+    uint32_t font_style;
     float line_height;
     /** An nkcanvas_text_wrap, nkcanvas_text_alignment and nkcanvas_text_direction. */
     uint32_t text_wrap;

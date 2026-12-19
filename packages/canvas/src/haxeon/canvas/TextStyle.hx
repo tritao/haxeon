@@ -12,24 +12,38 @@ struct TextStyle implements Hashable {
 	public final fontSize:Float;
 	/** Extra space between letters, in logical pixels. */
 	public final letterSpacing:Float;
+	/** The weight; the family's nearest face is used. */
+	public final fontWeight:FontWeight;
+	/** The slant; the family's nearest face is used. */
+	public final fontStyle:FontStyle;
 
 	/** A text style. */
 	public function new(fontSize:Float = 16.0, font:FontFamily = FontFamily.Default,
-			letterSpacing:Float = 0.0) {
+			letterSpacing:Float = 0.0, ?fontWeight:FontWeight, fontStyle:FontStyle = FontStyle.Normal) {
 		if (fontSize <= 0.0 || fontSize.isNaN() || letterSpacing.isNaN())
 			throw new Exception("Text style values are invalid");
 		this.font = font;
 		this.fontSize = fontSize;
 		this.letterSpacing = letterSpacing;
+		this.fontWeight = fontWeight == null ? FontWeight.Regular : fontWeight;
+		this.fontStyle = fontStyle;
 	}
 
 	/** A copy with `fontSize` set to `value`. */
 	public function withFontSize(value:Float):TextStyle
-		return new TextStyle(value, font, letterSpacing);
+		return new TextStyle(value, font, letterSpacing, fontWeight, fontStyle);
 
 	/** A copy with `letterSpacing` set to `value`. */
 	public function withLetterSpacing(value:Float):TextStyle
-		return new TextStyle(fontSize, font, value);
+		return new TextStyle(fontSize, font, value, fontWeight, fontStyle);
+
+	/** A copy with `fontWeight` set to `value`. */
+	public function withFontWeight(value:FontWeight):TextStyle
+		return new TextStyle(fontSize, font, letterSpacing, value, fontStyle);
+
+	/** A copy with `fontStyle` set to `value`. */
+	public function withFontStyle(value:FontStyle):TextStyle
+		return new TextStyle(fontSize, font, letterSpacing, fontWeight, value);
 }
 
 /** Semantic paragraph inputs shared by all NativeKit text APIs. */
@@ -104,6 +118,46 @@ class TextColorRange {
 		return result;
 	}
 }
+
+/**
+ * A font weight, from 100 to 900 as CSS numbers them. The named weights cover the usual faces; `new FontWeight(550)`
+ * gives any other, which the engines match to the nearest face in steps of 100 until variable fonts.
+ */
+abstract FontWeight(Int) to Int {
+	/** 100. */
+	public static final Thin = new FontWeight(100);
+	/** 200. */
+	public static final ExtraLight = new FontWeight(200);
+	/** 300. */
+	public static final Light = new FontWeight(300);
+	/** 400, the default. */
+	public static final Regular = new FontWeight(400);
+	/** 500. */
+	public static final Medium = new FontWeight(500);
+	/** 600. */
+	public static final SemiBold = new FontWeight(600);
+	/** 700. */
+	public static final Bold = new FontWeight(700);
+	/** 800. */
+	public static final ExtraBold = new FontWeight(800);
+	/** 900. */
+	public static final Black = new FontWeight(900);
+
+	/** The weight `value`, from 100 to 900. */
+	public inline function new(value:Int) {
+		if (value < 100 || value > 900) throw new Exception("Font weight must be from 100 to 900");
+		this = value;
+	}
+
+	/** Its number. */
+	public var value(get, never):Int;
+
+	inline function get_value():Int
+		return this;
+}
+
+/** The slant of a text style's face. */
+typedef FontStyle = NativeKitCanvas.CanvasFontStyle;
 
 /** Horizontal alignment of paragraph lines. */
 typedef TextAlignment = NativeKitCanvas.CanvasTextAlignment;

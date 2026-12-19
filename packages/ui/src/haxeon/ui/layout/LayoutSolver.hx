@@ -1346,7 +1346,8 @@ internal class LayoutSolver {
 		}
 		var textStyle = node.peekTextStyle(), paragraph = node.peekParagraphStyle();
 		if (size.text != node.text || size.fontSize != textStyle.fontSize || size.font != textStyle.font
-			|| size.letterSpacing != textStyle.letterSpacing || size.lineHeight != paragraph.lineHeight
+			|| size.letterSpacing != textStyle.letterSpacing || size.fontWeight != textStyle.fontWeight.value
+			|| size.fontStyle != textStyle.fontStyle || size.lineHeight != paragraph.lineHeight
 			|| size.wrap != paragraph.wrap || size.alignment != paragraph.alignment
 			|| size.direction != paragraph.direction || size.tabWidth != paragraph.tabWidth
 			|| size.truncation != node.truncation) {
@@ -1355,6 +1356,8 @@ internal class LayoutSolver {
 			size.fontSize = textStyle.fontSize;
 			size.font = textStyle.font;
 			size.letterSpacing = textStyle.letterSpacing;
+			size.fontWeight = textStyle.fontWeight.value;
+			size.fontStyle = textStyle.fontStyle;
 			size.lineHeight = paragraph.lineHeight;
 			size.wrap = paragraph.wrap;
 			size.alignment = paragraph.alignment;
@@ -1387,6 +1390,7 @@ internal class LayoutSolver {
 			var entry = head;
 			while (entry != null) {
 				if (entry.fontSize == size.fontSize && entry.letterSpacing == size.letterSpacing
+					&& entry.fontWeight == size.fontWeight && entry.fontStyle == size.fontStyle
 					&& entry.lineHeight == size.lineHeight && entry.font == size.font
 					&& entry.direction == size.direction && entry.tabWidth == size.tabWidth) {
 					hit = entry;
@@ -1410,7 +1414,8 @@ internal class LayoutSolver {
 					unwrappedCacheCount = 0;
 					head = null;
 				}
-				var cached = new UnwrappedMeasure(size.fontSize, size.letterSpacing, size.lineHeight, size.font,
+				var cached = new UnwrappedMeasure(size.fontSize, size.letterSpacing, size.fontWeight, size.fontStyle,
+					size.lineHeight, size.font,
 					size.direction, size.tabWidth, measure.width, measure.height, measure.baseline,
 					measure.hasBaseline, head);
 				unwrappedCache.set(key, cached);
@@ -2781,6 +2786,8 @@ private class TextSize {
 	public var fontSize:Float = -1.0;
 	public var font:Null<FontFamily> = null;
 	public var letterSpacing:Float = 0.0;
+	public var fontWeight:Int = 0;
+	public var fontStyle:Null<FontStyle> = null;
 	public var lineHeight:Null<Float> = null;
 	public var wrap:Null<TextWrap> = null;
 	public var alignment:Null<TextAlignment> = null;
@@ -2807,6 +2814,8 @@ private class TextSize {
 private class UnwrappedMeasure {
 	public final fontSize:Float;
 	public final letterSpacing:Float;
+	public final fontWeight:Int;
+	public final fontStyle:Null<FontStyle>;
 	public final lineHeight:Null<Float>;
 	public final font:Null<FontFamily>;
 	public final direction:Null<TextDirection>;
@@ -2817,11 +2826,14 @@ private class UnwrappedMeasure {
 	public final hasBaseline:Bool;
 	public final next:Null<UnwrappedMeasure>;
 
-	public function new(fontSize:Float, letterSpacing:Float, lineHeight:Null<Float>, font:Null<FontFamily>,
+	public function new(fontSize:Float, letterSpacing:Float, fontWeight:Int, fontStyle:Null<FontStyle>,
+			lineHeight:Null<Float>, font:Null<FontFamily>,
 			direction:Null<TextDirection>, tabWidth:Int, width:Float, height:Float, baseline:Float,
 			hasBaseline:Bool, next:Null<UnwrappedMeasure>) {
 		this.fontSize = fontSize;
 		this.letterSpacing = letterSpacing;
+		this.fontWeight = fontWeight;
+		this.fontStyle = fontStyle;
 		this.lineHeight = lineHeight;
 		this.font = font;
 		this.direction = direction;

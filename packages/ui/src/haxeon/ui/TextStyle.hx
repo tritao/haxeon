@@ -9,6 +9,12 @@ typedef ParagraphStyle = haxeon.canvas.TextStyle.ParagraphStyle;
 /** Re-exported from `haxeon.canvas.TextStyle.TextColorRange`. */
 typedef TextColorRange = haxeon.canvas.TextStyle.TextColorRange;
 
+/** Re-exported from `haxeon.canvas.TextStyle.FontWeight`. */
+typedef FontWeight = haxeon.canvas.TextStyle.FontWeight;
+
+/** Re-exported from `haxeon.canvas.TextStyle.FontStyle`. */
+typedef FontStyle = haxeon.canvas.TextStyle.FontStyle;
+
 /** Re-exported from `haxeon.canvas.TextStyle.TextAlignment`. */
 typedef TextAlignment = haxeon.canvas.TextStyle.TextAlignment;
 

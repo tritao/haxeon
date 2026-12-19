@@ -155,6 +155,8 @@ uint64_t primitive_content_generation(const Primitive &primitive,
     hash_u32(hash, static_cast<uint32_t>(primitive.text_style.family));
     hash_float(hash, primitive.text_style.font_size);
     hash_float(hash, primitive.text_style.letter_spacing);
+    hash_u32(hash, primitive.text_style.font_weight);
+    hash_u32(hash, static_cast<uint32_t>(primitive.text_style.font_style));
     hash_u32(hash, static_cast<uint32_t>(primitive.paragraph_style.wrap));
     hash_u32(hash, static_cast<uint32_t>(primitive.paragraph_style.alignment));
     hash_float(hash, primitive.paragraph_style.line_height);

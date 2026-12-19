@@ -22,14 +22,14 @@ namespace {
 
 static_assert(sizeof(nkui_layout_scene_header) == 64 && alignof(nkui_layout_scene_header) == 4,
               "the scene store header is sixteen words on every target");
-static_assert(sizeof(nkui_layout_scene_node) == 288 && alignof(nkui_layout_scene_node) == 4 &&
+static_assert(sizeof(nkui_layout_scene_node) == 296 && alignof(nkui_layout_scene_node) == 4 &&
                   offsetof(nkui_layout_scene_node, background) == 60 &&
                   offsetof(nkui_layout_scene_node, border_color) == 92 &&
                   offsetof(nkui_layout_scene_node, shadow_color) == 112 &&
                   offsetof(nkui_layout_scene_node, text_color) == 152 &&
-                  offsetof(nkui_layout_scene_node, transform) == 200 &&
-                  offsetof(nkui_layout_scene_node, placed) == 260 &&
-                  offsetof(nkui_layout_scene_node, clip_source) == 284,
+                  offsetof(nkui_layout_scene_node, transform) == 208 &&
+                  offsetof(nkui_layout_scene_node, placed) == 268 &&
+                  offsetof(nkui_layout_scene_node, clip_source) == 292,
               "a scene record is four-byte fields only, laid out alike on every target");
 
 using SceneStore = LayoutSessionState::SceneStore;
@@ -161,6 +161,7 @@ bool read_scene_node(const nkui_layout_scene_node &stored, const SceneView &view
     if ((record.font_family != NKCANVAS_FONT_FAMILY_DEFAULT && record.font_family != NKCANVAS_FONT_FAMILY_EMOJI &&
          record.font_family != NKCANVAS_FONT_FAMILY_MONOSPACE) ||
         !std::isfinite(record.font_size) || record.font_size <= 0.0f || !std::isfinite(record.letter_spacing) ||
+        record.font_weight < 100 || record.font_weight > 900 || record.font_style > NKCANVAS_FONT_STYLE_ITALIC ||
         !std::isfinite(record.line_height) || record.line_height < 0.0f ||
         record.text_wrap > static_cast<uint32_t>(nkcanvas::TextWrapMode::WordCharacter) ||
         record.text_alignment > static_cast<uint32_t>(nkcanvas::TextAlignment::End) ||
@@ -213,6 +214,8 @@ bool read_scene_node(const nkui_layout_scene_node &stored, const SceneView &view
     node.text_style.family = static_cast<nkcanvas::FontFamily>(record.font_family);
     node.text_style.font_size = record.font_size;
     node.text_style.letter_spacing = record.letter_spacing;
+    node.text_style.font_weight = static_cast<uint16_t>(record.font_weight);
+    node.text_style.font_style = static_cast<nkcanvas::FontStyle>(record.font_style);
     node.paragraph_style.line_height = record.line_height;
     node.paragraph_style.wrap = static_cast<nkcanvas::TextWrapMode>(record.text_wrap);
     node.paragraph_style.alignment = static_cast<nkcanvas::TextAlignment>(record.text_alignment);

@@ -180,10 +180,11 @@ class ComputedStyle {
 		return result;
 	}
 
-	/** The font, size and letter spacing it gives text. */
+	/** The font, size, letter spacing, weight and slant it gives text. */
 	public function textStyle():haxeon.ui.TextStyle
 		return new haxeon.ui.TextStyle(values.paint.fontSize, TextCodes.fontOf(values.paint.font),
-			values.paint.letterSpacing);
+			values.paint.letterSpacing, new haxeon.ui.TextStyle.FontWeight(values.paint.fontWeight),
+			TextCodes.fontStyleOf(values.paint.fontStyle));
 
 	/** The wrapping, alignment, line height, direction and tab width it gives paragraphs. */
 	public function paragraphStyle():haxeon.ui.TextStyle.ParagraphStyle {

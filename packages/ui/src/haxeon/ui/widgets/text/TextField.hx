@@ -583,6 +583,8 @@ struct TextField implements Stateful<TextFieldState> implements Equatable {
 			new TextStyleOverride(textNodeTextStyle.font,
 			textNodeTextStyle.fontSize,
 			textNodeTextStyle.letterSpacing,
+			textNodeTextStyle.fontWeight,
+			textNodeTextStyle.fontStyle,
 			TextWrap.None,
 			null,
 			null,

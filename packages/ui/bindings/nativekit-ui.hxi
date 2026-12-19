@@ -355,6 +355,11 @@ interface NativeKitUI @target("portable") @library("nativekit_ui") @depends("Nat
 		font_family: u32;
 		font_size: f32;
 		letter_spacing: f32;
+		/**
+		 * From 100 to 900, and an nkcanvas_font_style.
+		 */
+		font_weight: u32;
+		font_style: u32;
 		line_height: f32;
 		/**
 		 * An nkcanvas_text_wrap, nkcanvas_text_alignment and nkcanvas_text_direction.

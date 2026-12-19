@@ -805,7 +805,7 @@ class FrameworkSmoke {
 
 	public static function checkTextAndGeometry():Int {
 		var originalText = new TextStyle(16.0), originalParagraph = new ParagraphStyle(TextWrap.WordCharacter);
-		var typographyOverride = new TextStyleOverride(null, 20.0, null, TextWrap.None, null, 0.0);
+		var typographyOverride = new TextStyleOverride(null, 20.0, null, null, null, TextWrap.None, null, 0.0);
 		var mergedText = typographyOverride.applyText(originalText);
 		var mergedParagraph = typographyOverride.applyParagraph(originalParagraph);
 		var replacementText = originalText.withFontSize(30.0);
