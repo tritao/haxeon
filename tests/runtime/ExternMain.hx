@@ -7,8 +7,9 @@ class ExternMain {
 		var compiler = new Compiler("stdlib");
 		compiler.update("Clock.hx",
 			'extern abstract Clock(Float) from Float { @:hlNative("std", "sys_time") public function shifted():Float; }');
+		// `read` is kept: nothing calls it, and a module holds only the natives the code it keeps reaches.
 		compiler.update("Main.hx",
-			"import Clock; function read(value:Clock):Float return value.shifted(); function main():Int return 42;");
+			"import Clock; @:keep function read(value:Clock):Float return value.shifted(); function main():Int return 42;");
 		var result = compiler.compile("Main");
 		var found = false;
 		for (native in result.artifact.hashLink().module.natives)
