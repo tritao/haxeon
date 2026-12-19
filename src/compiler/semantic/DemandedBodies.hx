@@ -52,6 +52,9 @@ class DemandedBodies {
 
 	var derivedByModule:Null<Map<String, Array<AstFunction>>> = null;
 
+	/** The names of `derived`, once a kept scan is asked for. */
+	var derivedNames:Null<Map<String, Bool>> = null;
+
 	/** What the walk looked up in each module it looked into: a build that walks little indexes little. */
 	final lookups:Map<String, ModuleLookup> = [];
 
@@ -192,6 +195,15 @@ class DemandedBodies {
 		if (own != null)
 			return own;
 		if (!retainScanned)
+			return null;
+		// A function made from other declarations changes with them (an implicit constructor has its base's arguments), which
+		// the facts of its own name do not tell: it is read again.
+		var made = derivedNames;
+		if (made == null) {
+			made = [for (fn in derived) fn.name => true];
+			derivedNames = made;
+		}
+		if (made.exists(name))
 			return null;
 		var owner = owners.get(name),
 			state = owner == null ? null : modules.get(owner),

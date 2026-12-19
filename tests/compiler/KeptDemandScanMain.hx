@@ -106,11 +106,31 @@ class KeptDemandScanMain {
 		step(compiler, files, check, "a packed body changes", 1, 1);
 	}
 
+	/**
+	 * A class without a constructor has its base's, made from the base's arguments: its own declaration does not change when
+	 * they do, and the scan kept of it is of the arguments it had. Only a build that checks its reuse tells the two scans apart.
+	 */
+	static function inheritedConstructor():Void {
+		var baseSource = "class Base { public var v:Int; public function new(v:Int) this.v = v; }";
+		var files = [
+			"Base.hx" => baseSource,
+			"Sub.hx" => "class Sub extends Base {}",
+			"Main.hx" => "class Main { static function main():Int return new Sub(1).v; }"
+		];
+		var compiler = newCompiler(files, true);
+		compiler.compile("Main");
+		files.set("Base.hx", StringTools.replace(baseSource, "new(v:Int)", "new(v:Int, ?label:String)"));
+		step(compiler, files, true, "the base's constructor takes another argument", 0, 1);
+		files.set("Base.hx", baseSource);
+		step(compiler, files, true, "the base's constructor changes back", 0, 1);
+	}
+
 	static function main():Void {
 		run(false);
 		run(true);
 		packedBodies(false);
 		packedBodies(true);
+		inheritedConstructor();
 		Sys.println("PASS: the demand walk reads a body it typed again only when the body changed, from the packed body the session holds");
 	}
 }
