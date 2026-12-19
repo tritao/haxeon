@@ -677,7 +677,7 @@ class WireCodecGenerator {
 						initializer: field.initializer, inlineValue: field.inlineValue,
 						readAccess: field.readAccess, writeAccess: field.writeAccess,
 						isStatic: field.isStatic, isInline: field.isInline, isFinal: field.isFinal,
-						span: field.span
+						span: field.span, nullSafetyOff: field.nullSafetyOff
 					};
 					break;
 				}

@@ -185,7 +185,7 @@ class IrProgramDeclarations {
 				var type = declaredType(generator, field.type, abiTarget);
 				var nonNull = classDecl.isNullSafe == true
 					&& !compiler.types.typing.NullSafety.acceptsNull(field.type)
-					&& !compiler.types.typing.NullSafety.turnsOff(field.metadata)
+					&& field.nullSafetyOff != true
 					&& isNonNullReferenceIrType(type);
 				planner.add(field.name, type, fieldLayout, nonNull);
 			}
@@ -447,7 +447,7 @@ class IrProgramDeclarations {
 					var nonNull = classDecl.isNullSafe == true
 						&& TypedAstTools.hasInitializer(field)
 						&& !compiler.types.typing.NullSafety.acceptsNull(field.type)
-						&& !compiler.types.typing.NullSafety.turnsOff(field.metadata)
+						&& field.nullSafetyOff != true
 						&& isNonNullReferenceIrType(type);
 					result.push(nonNull ? {
 						name: classDecl.name + "." + field.name,
@@ -592,8 +592,7 @@ class IrDeclarationTablesKept {
 				|| TypedAstTools.hasInitializer(lField) != TypedAstTools.hasInitializer(rField)
 				|| compiler.types.typing.NullSafety.acceptsNull(lField.type)
 				!= compiler.types.typing.NullSafety.acceptsNull(rField.type)
-				|| compiler.types.typing.NullSafety.turnsOff(lField.metadata)
-				!= compiler.types.typing.NullSafety.turnsOff(rField.metadata)
+				|| (lField.nullSafetyOff == true) != (rField.nullSafetyOff == true)
 				|| !compiler.ir.IrTypeIdentity.same(generator.lowerType(lField.type),
 				generator.lowerType(rField.type)))
 				return false;

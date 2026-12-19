@@ -108,7 +108,8 @@ class StoredModuleCodec {
 				|| lf.isDynamicMethod != rf.isDynamicMethod || lf.readAccess != rf.readAccess
 				|| lf.writeAccess != rf.writeAccess || lf.isStatic != rf.isStatic || lf.isInline != rf.isInline
 				|| TypedAstTools.hasInitializer(lf) != TypedAstTools.hasInitializer(rf)
-				|| lf.isFinal != rf.isFinal || !sameSpan(lf.span, rf.span))
+				|| lf.isFinal != rf.isFinal || (lf.nullSafetyOff == true) != (rf.nullSafetyOff == true)
+				|| !sameSpan(lf.span, rf.span))
 				return false;
 		}
 		var lm = [for (m in left.methods) if (!isSynthesizedFieldConstructor(left, m)) m],
@@ -243,6 +244,7 @@ class StoredModuleCodec {
 			output.flag(field.isInline);
 			output.flag(field.isFinal);
 			writer.texts([for (meta in field.metadata) meta.name]);
+			output.flag(field.nullSafetyOff == true);
 			output.flag(TypedAstTools.hasInitializer(field));
 			writer.span(field.span);
 			var fieldWarnings = field.warnings;
@@ -296,6 +298,7 @@ class StoredModuleCodec {
 				isInline = input.flag(),
 				isFinal = input.flag(),
 				metaNames = reader.texts(),
+				nullSafetyOff = input.flag(),
 				hasInit = input.flag(),
 				at = reader.span(),
 				warnings = reader.diagnostics();
@@ -313,7 +316,8 @@ class StoredModuleCodec {
 					isFinal:isFinal,
 					span:at,
 					warnings:warnings,
-					hasStoredInitializer:hasInit
+					hasStoredInitializer:hasInit,
+					nullSafetyOff:nullSafetyOff
 			};
 		}];
 		var methods = [for (_ in 0...input.count()) readMethodSignature(reader)];

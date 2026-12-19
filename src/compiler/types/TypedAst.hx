@@ -922,6 +922,13 @@ typedef TypedField = {
 
 	/** True on a restored source class header when this field had a static initializer in the stored build (body lives in `ir-generation`). */
 	final ?hasStoredInitializer:Bool;
+
+	/**
+	 * True when `@:nullSafety(Off)` exempts this field from null safety (`NullSafety.turnsOff`), so its storage is never non-null. Decided
+	 * as the field is typed: a build that keeps no session releases metadata arguments once typing ends
+	 * (`FrontendCompilation.releaseTypedMetadata`), and the query store keeps metadata names alone, so the lowering reads this.
+	 */
+	final ?nullSafetyOff:Bool;
 }
 
 /** Class declaration with resolved field, method, and inheritance contracts. */
