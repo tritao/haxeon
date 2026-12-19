@@ -12,6 +12,7 @@ import std.fs.Path;
 import std.process.Environment;
 import std.script.Script;
 import std.script.Script.ScriptJob;
+import std.toml.Toml;
 
 class Fixtures {
 	public static final GROUPS = [
@@ -59,6 +60,15 @@ class Fixtures {
 ';
 }
 
+/** The compiler's source roots of the package at `directory`: its `src`, under the root package its manifest names. */
+function packageRoots(directory:String):Array<String> {
+	var manifest = Toml.parse(Files.readText('$directory/haxeon.toml').unwrap()).unwrap();
+	var rootPackage = manifest.string("rootPackage");
+	if (rootPackage == null)
+		Script.fail('$directory/haxeon.toml names no rootPackage');
+	return ['--root=$directory/src', '--package-root=$rootPackage=$directory/src'];
+}
+
 function main() {
 	var root = Files.canonical(Path.of(Script.directory()).join("../../..")).unwrap().toString(),
 		ui = '$root/packages/ui',
@@ -99,15 +109,16 @@ function main() {
 	var env = ["LD_LIBRARY_PATH" => nativeLibraries.join(":")];
 
 	var parallel = Script.jobs(4);
+	var roots = ['--root=$fixtures'];
+	for (name in ["ui", "editor", "platform", "canvas"])
+		roots = roots.concat(packageRoots('$root/packages/$name'));
 	function options(target:String, inlining:Bool):Array<String> {
 		var wasm = target != "hl";
 		return (inlining ? [] : ["--no-inline"]).concat(wasm ? [
 			'--target=$target',
 			"--wasm-import-memory",
 			'--wasm-memory-contract=$memory'
-		] : []).concat([
-			'--root=$fixtures', '--root=$ui/src', '--root=$root/packages/editor/src',
-			'--root=$root/packages/platform/src', '--root=$root/packages/canvas/src',
+		] : []).concat(roots).concat([
 			'--ffi-interface=$root/packages/platform/bindings/nativekit.hxi',
 			'--ffi-projection=$root/packages/platform/bindings/nativekit.hxmap',
 			'--ffi-interface=$root/packages/platform/bindings/nativekit-net.hxi',

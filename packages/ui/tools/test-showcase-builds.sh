@@ -11,6 +11,14 @@ export LD_LIBRARY_PATH="$root/out:$("$root/scripts/hashlink-path.sh")${LD_LIBRAR
 cat > "$work/memory.json" <<'JSON'
 {"name":"nativekit-haxeon-linear-memory","version":1,"address_model":"wasm32","page_size":65536,"host_base":0,"host_limit":134217728,"guest_base":134217728,"guest_limit":268435456,"memory_size":268435456}
 JSON
+# Each package's src, under the root package its manifest names.
+package_roots=()
+for name in ui editor platform gpu canvas; do
+    directory="$root/packages/$name"
+    root_package=$(sed -n 's/^rootPackage = "\(.*\)"$/\1/p' "$directory/haxeon.toml")
+    [[ -n $root_package ]] || { echo "$directory/haxeon.toml names no rootPackage" >&2; exit 1; }
+    package_roots+=(--root="$directory/src" --package-root="$root_package=$directory/src")
+done
 cd "$root"
 for target in hl wasm32 wasm-gc; do
     entry=ShowcaseDesktop
@@ -28,9 +36,7 @@ for target in hl wasm32 wasm-gc; do
     fi
     artifact="$work/showcase-$target"
     if ! "$hl" "$compiler" "${options[@]}" --entry="$entry" --output="$artifact" \
-            --root="$ui/examples/ui_showcase" --root="$ui/src" \
-            --root="$root/packages/editor/src" --root="$root/packages/platform/src" --root="$root/packages/gpu/src" \
-            --root="$root/packages/canvas/src" \
+            --root="$ui/examples/ui_showcase" "${package_roots[@]}" \
             --ffi-interface="$root/packages/platform/bindings/nativekit.hxi" \
             --ffi-projection="$root/packages/platform/bindings/nativekit.hxmap" \
             --ffi-interface="$root/packages/platform/bindings/nativekit-net.hxi" \
