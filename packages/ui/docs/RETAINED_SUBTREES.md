@@ -98,6 +98,7 @@ Every retention decision is checked against a full rebuild in the gates:
 | `HAXEON_UI_VERIFY_LAYOUT=1` | each retained layout solve against a full one |
 | `HAXEON_UI_VERIFY_RENDER=1` | each retained render preparation against a full one |
 | `HAXEON_UI_CHECK_COMPONENT_ROOTS=1` | that no caller changes a component's root, which only its body may |
+| `HAXEON_UI_EXPLAIN_REBUILDS=1` | not a check but a report: why each body was built again (the soak's `unequal_by`), and every description whose equality disagrees with its fields, printed once each |
 
 The showcase's seeded soak (`--ui-soak=N`, see its README) walks real input over every page under these checks, and its
 census run fails when a released UI keeps render nodes. Tests that need a kept root submit a `KeyedRoot`, so the root

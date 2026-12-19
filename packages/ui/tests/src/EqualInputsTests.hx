@@ -33,6 +33,38 @@ import std.test.Expect;
 	public function body(context:BuildContext):ViewRoot return make().build(context).node();
 }
 
+/** A component whose equality is synthesized from its fields, for the rebuild report to name the one that changed. */
+@:access(haxeon.ui.core.ViewRoot) struct ExplainedChild implements Component implements Equatable {
+	public static final Kind = new StyleType("explained-child");
+
+	final label:String;
+	final count:Int;
+	final items:Array<Int>;
+
+	public function kind():StyleType
+		return Kind;
+
+	public function body(context:BuildContext):ViewRoot
+		return context.createNode(context.rootId("explained"), LayoutVisualKind.Box);
+}
+
+/** A component whose equality says every two descriptions differ, though their fields are equal. */
+@:access(haxeon.ui.core.ViewRoot) struct NeverEqualChild implements Component implements Equatable {
+	public static final Kind = new StyleType("never-equal-child");
+
+	final label:String;
+
+	public function kind():StyleType
+		return Kind;
+
+	/** Never equal, whatever the fields: the report must see that every field is. */
+	public function equals(other:NeverEqualChild):Bool
+		return false;
+
+	public function body(context:BuildContext):ViewRoot
+		return context.createNode(context.rootId("never-equal"), LayoutVisualKind.Box);
+}
+
 @:access(haxeon.ui.core.ViewRoot) class Leaf implements View {
 	final source:Signal<Int>;
 	public static var builds = 0;
@@ -99,6 +131,44 @@ import std.test.Expect;
 		if (!nativeReparent()) return Expect.fail("check 6");
 		if (!nativeChildReads()) return Expect.fail("check 7");
 		if (!retainedBindingLifetime()) return Expect.fail("check 8");
+	}
+
+	/** Each body built again is put down to the first field that changed, and each disagreement of an equality with its fields is listed. */
+	public static function explainedRebuilds():Void {
+		var store = new StateStore();
+		var context = new BuildContext(store, null, null, null, Theme.light());
+		context.explainRebuilds = true;
+		function build(view:View):Void {
+			context.beginFrame();
+			context.resetObserved();
+			var _ = context.trackReads(() -> view.build(context).node());
+			store.endFrame();
+		}
+		inline function unequal(key:String):Int return context.unequalByComponent.get(key) ?? 0;
+		build(new ExplainedChild(label: "a", count: 1, items: [1, 2]));
+		build(new ExplainedChild(label: "a", count: 1, items: [1, 2]));
+		if (context.unequalByComponent.size() != 0) return Expect.fail("equal fields: no rebuild to explain");
+		build(new ExplainedChild(label: "b", count: 1, items: [1, 2]));
+		build(new ExplainedChild(label: "b", count: 2, items: [1, 2]));
+		build(new ExplainedChild(label: "b", count: 2, items: [1, 3]));
+		build(new ExplainedChild(label: "c", count: 3, items: [1, 3]));
+		if (unequal("explained-child.label") != 2 || unequal("explained-child.count") != 1
+			|| unequal("explained-child.items") != 1)
+			return Expect.fail('each field changed alone, then two: ${context.unequalByComponent}');
+		if (context.inputDisagreements.size() != 0) return Expect.fail("synthesized equality agrees with its fields");
+		build(new NeverEqualChild(label: "a"));
+		build(new NeverEqualChild(label: "a"));
+		if (unequal("never-equal-child:equal") != 1 || context.inputDisagreements.get("never-equal-child:equal") != 1)
+			return Expect.fail("an equality stricter than the fields is a disagreement");
+		// Each description brings a closure of its own, which PropsChild's equality leaves out.
+		var made = 0;
+		for (_ in 0...2) build(new PropsChild("child", 1, () -> {
+			made++;
+			return new EmptyReparentBody();
+		}));
+		if (context.inputDisagreements.get("props-child.make") != 1)
+			return Expect.fail("a body kept although a field it skips differs is a disagreement");
+		context.dispose();
 	}
 
 	static function retainedBindingLifetime():Bool {
@@ -217,3 +287,6 @@ import std.test.Expect;
 
 @:test function equalInputs():Void
 	EqualInputsMain.equalInputs();
+
+@:test function explainedRebuilds():Void
+	EqualInputsMain.explainedRebuilds();

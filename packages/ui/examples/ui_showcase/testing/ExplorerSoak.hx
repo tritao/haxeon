@@ -295,6 +295,7 @@ class SoakBuild {
 	final rebuiltBy:Map<String, Int>;
 	final rerunBy:Map<String, Int>;
 	final nodesBy:Map<String, Int>;
+	final unequalBy:Map<String, Int>;
 
 	public function new(context:haxeon.ui.core.BuildContext) {
 		nodes = context.nodesCreated;
@@ -305,6 +306,7 @@ class SoakBuild {
 		rebuiltBy = context.rebuiltByComponent.copy();
 		rerunBy = context.rerunByComponent.copy();
 		nodesBy = context.nodesByComponent.copy();
+		unequalBy = context.unequalByComponent.copy();
 	}
 
 	/** What happened per frame between this checkpoint and `after`, `frames` later, with the components doing most. */
@@ -313,7 +315,8 @@ class SoakBuild {
 		return 'build_per_frame nodes=${rate(after.nodes - nodes)} bodies_kept=${rate(after.kept - kept)}'
 			+ ' bodies_rebuilt=${rate(after.rebuilt - rebuilt)} bodies_stale=${rate(after.stale - stale)}'
 			+ ' bodies_rerun=${rate(after.rerun - rerun)} rebuilt_by=${top(rebuiltBy, after.rebuiltBy)}'
-			+ ' rerun_by=${top(rerunBy, after.rerunBy)} nodes_by=${top(nodesBy, after.nodesBy)}';
+			+ ' rerun_by=${top(rerunBy, after.rerunBy)} nodes_by=${top(nodesBy, after.nodesBy)}'
+			+ (after.unequalBy.size() == 0 ? "" : ' unequal_by=${top(unequalBy, after.unequalBy)}');
 	}
 
 	/** The eight components whose count grew most from `before` to `after`, as `name:count,...`. */

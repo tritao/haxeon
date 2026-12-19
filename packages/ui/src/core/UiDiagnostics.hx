@@ -19,6 +19,12 @@ class UiDiagnostics {
 	/** Every caller checked to leave component roots to their bodies (`HAXEON_UI_CHECK_COMPONENT_ROOTS=1`). */
 	public var checkComponentRoots:Bool = false;
 
+	/**
+		Why each component body was built again, by the first field of its description that differs, and where a
+		description's equality disagrees with its fields (`HAXEON_UI_EXPLAIN_REBUILDS=1`, `BuildContext.explainRebuilds`).
+	**/
+	public var explainRebuilds:Bool = false;
+
 	/** A cost line printed for each layout submission (`HAXEON_UI_LAYOUT_COST=1`). */
 	public var layoutCost:Bool = false;
 
@@ -40,6 +46,7 @@ class UiDiagnostics {
 			case _:
 		}
 		diagnostics.checkComponentRoots = variable("HAXEON_UI_CHECK_COMPONENT_ROOTS") == "1";
+		diagnostics.explainRebuilds = variable("HAXEON_UI_EXPLAIN_REBUILDS") == "1";
 		diagnostics.layoutCost = variable("HAXEON_UI_LAYOUT_COST") == "1";
 		diagnostics.renderCost = variable("HAXEON_UI_RENDER_COST") == "1";
 		return diagnostics;

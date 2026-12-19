@@ -20,6 +20,7 @@ import haxeon.ui.style.StyleTarget;
 import haxeon.ui.theme.TextRole;
 import haxeon.ui.theme.Theme;
 import haxeon.ui.theme.ThemeRules;
+import std.io.Stdio;
 import std.reactive.Derived;
 import std.reactive.ReactiveRuntime;
 import haxeon.ui.core.Command;
@@ -1240,7 +1241,9 @@ class BuildContext {
 		var previous = mountedScopes.get(identity.value);
 		if (previous != null && previous.placedRun == bodyRun)
 			throw new Exception('Two components of kind $key placed at ${stateStore.describe(identity)} in one build: give each a slot of its own');
-		if (previous != null && canReuseScope(previous, component, rootId)) {
+		var blocker = previous == null ? null : keepBlocker(previous, component, rootId);
+		if (previous != null && blocker == null) {
+			if (explainRebuilds) explainKept(key, previous.latest, component);
 			previous.placedRun = bodyRun;
 			scopeBodiesKept++;
 			// Equal inputs under an equal context build the same body: keep it, its subscriptions and the instance they
@@ -1263,6 +1266,7 @@ class BuildContext {
 		else if (previous != null) {
 			scopeBodiesRebuilt++;
 			rebuiltByComponent.set(key, (rebuiltByComponent.get(key) ?? 0) + 1);
+			if (explainRebuilds) explainRebuild(key, blocker ?? "inputs", previous.latest, component);
 		}
 		var resourceId = stateStore.beginScope();
 		var owner = new ComponentScope(resourceId, identity.value, this, component, slot, styleParent, scopedSheets);
@@ -1331,16 +1335,71 @@ class BuildContext {
 	/** `nodesCreated` by the kind of the component whose body built them, with the components it mounted. */
 	public final nodesByComponent:Map<String, Int> = [];
 
-	function canReuseScope(previous:ComponentScope, component:ScopedView, rootId:NodeId):Bool {
+	/**
+	 * Why `previous` cannot keep its body for `component`, or null when it can: the body is gone or stale, it was built
+	 * under another context (theme, viewport, inherited style, scoped sheets), or the description differs (`inputs`).
+	 */
+	function keepBlocker(previous:ComponentScope, component:ScopedView, rootId:NodeId):Null<String> {
 		var root = previous.root;
+		if (bypassRetention) return "retention-off";
+		if (previous.disposed || root == null) return "released";
+		if (previous.pending) return "stale";
+		if (!root.id.equals(rootId)) return "root-id";
 		// A root this build already claimed is a second mount of one identity, which must be rejected, not kept.
-		return !bypassRetention && !previous.disposed && !previous.pending && root != null && root.id.equals(rootId)
-			&& (buildingComponentScope || !claimed.has(root.id.value))
-			&& previous.builtStyleRevision == styleRevision && previous.builtWidth == viewportWidth
-			&& previous.builtHeight == viewportHeight
-			&& !StyleDiff.compare(previous.capturedParent, styleParent).changed
-			&& (previous.capturedSheets == scopedSheets || StyleScope.same(previous.capturedSheets, scopedSheets))
-			&& sameInputs(previous.latest, component);
+		if (!buildingComponentScope && claimed.has(root.id.value)) return "claimed";
+		if (previous.builtStyleRevision != styleRevision) return "style";
+		if (previous.builtWidth != viewportWidth || previous.builtHeight != viewportHeight) return "viewport";
+		if (StyleDiff.compare(previous.capturedParent, styleParent).changed) return "inherited-style";
+		if (previous.capturedSheets != scopedSheets && !StyleScope.same(previous.capturedSheets, scopedSheets))
+			return "style-sheets";
+		if (!sameInputs(previous.latest, component)) return "inputs";
+		return null;
+	}
+
+	/**
+	 * Under it, each body built again although one was mounted says why (`unequalByComponent`), and each answer a
+	 * description's equality gives is checked against its fields (`inputDisagreements`): `UiDiagnostics.explainRebuilds`.
+	 */
+	internal var explainRebuilds:Bool = false;
+
+	/**
+	 * Under `explainRebuilds`, `scopeBodiesRebuilt` by why: `kind.field`, the first field in which the description differs
+	 * from the one that built the body; `kind:not-equatable` for a description with no equality; `kind:equal` when every
+	 * field is equal although the description's equality said otherwise; `kind:cause` when the body could not be kept
+	 * whatever its description (`keepBlocker`).
+	 */
+	public final unequalByComponent:Map<String, Int> = [];
+
+	/**
+	 * Under `explainRebuilds`, where a description's equality and its fields disagree: `kind.field`, a body kept although
+	 * that field differs; `kind:equal`, a body built again although every field is equal. Each is printed when first seen.
+	 * One is a field the equality forgot, or one it leaves out on purpose (ADR 0046, decision 1).
+	 */
+	public final inputDisagreements:Map<String, Int> = [];
+
+	function explainRebuild(kind:String, blocker:String, before:View, after:ScopedView):Void {
+		var comparable = before is Equatable && after is Equatable;
+		var cause = if (blocker != "inputs") ':$blocker' else if (!comparable) ":not-equatable" else {
+			var field = DescriptionFields.firstUnequal(before, after);
+			if (field == null) {
+				disagree('$kind:equal', '$kind built its body again although every field of its description is equal');
+				":equal";
+			} else '.$field';
+		}
+		var key = kind + cause;
+		unequalByComponent.set(key, (unequalByComponent.get(key) ?? 0) + 1);
+	}
+
+	function explainKept(kind:String, before:View, after:ScopedView):Void {
+		var field = DescriptionFields.firstUnequal(before, after);
+		if (field != null) disagree('$kind.$field',
+			'$kind kept its body although field $field of its description differs');
+	}
+
+	function disagree(key:String, message:String):Void {
+		var seen = inputDisagreements.get(key) ?? 0;
+		inputDisagreements.set(key, seen + 1);
+		if (seen == 0) _ = Stdio.stderr().writeText('explain-rebuilds: $message\n');
 	}
 
 	/**

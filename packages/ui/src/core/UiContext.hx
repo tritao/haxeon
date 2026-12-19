@@ -438,6 +438,7 @@ class UiContext implements Disposable {
 		if (diagnostics.verifyRetentionEvery > 0)
 			verifyRetentionEvery = diagnostics.verifyRetentionEvery;
 		buildContext.checkComponentRoots = buildContext.checkComponentRoots || diagnostics.checkComponentRoots;
+		buildContext.explainRebuilds = buildContext.explainRebuilds || diagnostics.explainRebuilds;
 		layoutCost = layoutCost || diagnostics.layoutCost;
 		RenderCost.enabled = RenderCost.enabled || diagnostics.renderCost;
 	}
