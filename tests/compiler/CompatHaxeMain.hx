@@ -50,6 +50,14 @@ class CompatHaxeMain {
 			"ValueException (std.ValueException)");
 		testRejectedWithoutCompat("import haxe.Rest;\nfunction main():Int return Rest.of([1, 2]).length;\n",
 			"std.Rest");
+		testRejectedWithoutCompat("function main():Bool return Lambda.exists([1, 2], x -> x == 2);\n",
+			"Array methods or std.iter.*");
+		testRejectedWithoutCompat("import Lambda;\nfunction main():Int return Lambda.count([1, 2]);\n",
+			"Array methods or std.iter.*");
+		testRejectedWithoutCompat("function main():Bool return StringTools.startsWith(\"abc\", \"a\");\n",
+			"String methods or std.text.*");
+		testRejectedWithoutCompat("import StringTools;\nfunction main():String return StringTools.trim(\" a \");\n",
+			"String methods or std.text.*");
 		testAllowedWithCompat();
 		testCompatPrefixNotExposed();
 		testPureStdAllowedByDefault();
@@ -101,12 +109,14 @@ class CompatHaxeMain {
 			"  list.add(1);",
 			"  var buf = new StringBuf();",
 			"  buf.add(\"ok\");",
+			"  var hasTwo = Lambda.exists([1, 2], x -> x == 2);",
+			"  var trimmed = StringTools.trim(\" ok \");",
 			"  var objMap = new ObjectMap<Key, Int>();",
 			"  var key = new Key();",
 			"  objMap.set(key, 7);",
 			"  var enumName = Color.getName();",
 			"  var caseName = haxe.EnumTools.EnumValueTools.getName(Red);",
-			"  return parsed != null && FileSystem.exists(\".\") && re.match(\"aaa\") && now > 0 && sec > 0 && xml != null && list.length == 1 && buf.toString() == \"ok\" && objMap.get(key) == 7 && enumName == \"Color\" && caseName == \"Red\" ? 0 : 1;",
+			"  return parsed != null && FileSystem.exists(\".\") && re.match(\"aaa\") && now > 0 && sec > 0 && xml != null && list.length == 1 && buf.toString() == \"ok\" && hasTwo && trimmed == \"ok\" && objMap.get(key) == 7 && enumName == \"Color\" && caseName == \"Red\" ? 0 : 1;",
 			"}"
 		].join("\n"));
 		compiler.compile("Main");

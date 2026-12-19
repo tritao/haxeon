@@ -1175,6 +1175,8 @@ class ModuleAnalyzer {
 		return matchesCompatPath(path, "EReg")
 			|| matchesCompatPath(path, "Date")
 			|| matchesCompatPath(path, "DateTools")
+			|| matchesCompatPath(path, "Lambda")
+			|| matchesCompatPath(path, "StringTools")
 			|| matchesCompatPath(path, "Xml")
 			|| matchesCompatPath(path, "List")
 			|| matchesCompatPath(path, "StringBuf");
@@ -1222,6 +1224,10 @@ class ModuleAnalyzer {
 			return "std.time.DateTime or std.time.Clock";
 		if (matchesCompatPath(path, "DateTools"))
 			return "std.time.*";
+		if (matchesCompatPath(path, "Lambda"))
+			return "Array methods or std.iter.*";
+		if (matchesCompatPath(path, "StringTools"))
+			return "String methods or std.text.*";
 		if (matchesCompatPath(path, "Xml"))
 			return "std.*";
 		if (matchesCompatPath(path, "List"))

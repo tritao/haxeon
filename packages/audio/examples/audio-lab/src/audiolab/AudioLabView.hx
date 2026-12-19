@@ -1,7 +1,6 @@
 package audiolab;
 
 import haxeon.ui.style.StyleClass;
-import StringTools;
 import haxeon.ui.Canvas;
 import haxeon.ui.Color;
 import haxeon.ui.Insets;
