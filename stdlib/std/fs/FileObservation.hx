@@ -1,6 +1,9 @@
 package std.fs;
 
 import std.bytes.Bytes;
+#if !wasm
+import std.process.Environment;
+#end
 
 /** What takes the notes: `std.build.InputFiles`'s recorder. Each path is as `absolute` names it. */
 interface FileObserver {
@@ -55,8 +58,8 @@ class FileObservation {
 		if (decided != null)
 			return decided;
 		var flagged = false;
-		for (argument in Sys.args())
-			if (StringTools.startsWith(argument, FLAG))
+		for (argument in Environment.arguments())
+			if (argument.startsWith(FLAG))
 				flagged = true;
 		recording = flagged;
 		return flagged;
@@ -103,9 +106,17 @@ class FileObservation {
 		if (isRecording())
 			note(path, (observer, full) -> observer.wrote(full));
 
+	#if !wasm
+	@:hlNative("haxeon_runtime", "__sys_get_cwd")
+	static extern function currentDirectory():String;
+	#else
+	static function currentDirectory():String
+		return runtime.MemoryFileSystem.getCwd();
+	#end
+
 	/** Tells the recorder a note about `path` (`tell` tells it, given the path's absolute name), or keeps it until one is installed. */
 	static function note(path:String, @:escaping tell:(FileObserver, String) -> Void):Void {
-		var directory = Sys.getCwd(), current = observer;
+		var directory = currentDirectory(), current = observer;
 		if (current != null) {
 			tell(current, current.absolute(path, directory));
 			return;

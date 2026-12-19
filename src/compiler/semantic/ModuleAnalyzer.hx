@@ -1173,6 +1173,7 @@ class ModuleAnalyzer {
 		if (path == "sys" || StringTools.startsWith(path, "sys."))
 			return true;
 		return matchesCompatPath(path, "EReg")
+			|| matchesCompatPath(path, "Date")
 			|| matchesCompatPath(path, "DateTools")
 			|| matchesCompatPath(path, "Xml")
 			|| matchesCompatPath(path, "List")
@@ -1217,6 +1218,8 @@ class ModuleAnalyzer {
 			return "std.thread.*";
 		if (matchesCompatPath(path, "EReg"))
 			return "std.regex.Regex";
+		if (matchesCompatPath(path, "Date"))
+			return "std.time.DateTime or std.time.Clock";
 		if (matchesCompatPath(path, "DateTools"))
 			return "std.time.*";
 		if (matchesCompatPath(path, "Xml"))

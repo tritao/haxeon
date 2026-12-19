@@ -36,6 +36,7 @@ import std.bytes.Bytes;
 
 #if !wasm
 import haxeon.ui.host.DesktopWindowSetup.EventRecording;
+import std.io.Stdio;
 import std.process.Environment;
 #end
 
@@ -376,15 +377,15 @@ internal class HostedUiApp implements App {
 				if (notify != null) notify(error);
 				#if !wasm
 				else {
-					var stderr = Sys.stderr();
-					stderr.writeString('UiHostError (${error.stage}): ${error.details()}\n');
-					stderr.flush();
+					var stderr = Stdio.stderr();
+					_ = stderr.writeText('UiHostError (${error.stage}): ${error.details()}\n');
+					_ = stderr.flush();
 				}
 				if (ui.cleanupErrors.length > 0) {
-					var stderr = Sys.stderr();
+					var stderr = Stdio.stderr();
 					for (cleanup in ui.cleanupErrors)
-						stderr.writeString('UiHostError cleanup (${cleanup.stage}): ${cleanup.details()}\n');
-					stderr.flush();
+						_ = stderr.writeText('UiHostError cleanup (${cleanup.stage}): ${cleanup.details()}\n');
+					_ = stderr.flush();
 				}
 				#end
 			}
@@ -431,10 +432,10 @@ internal class HostedUiApp implements App {
 			ui.dispose();
 			#if !wasm
 			if (!hadError && ui.cleanupErrors.length > 0) {
-				var stderr = Sys.stderr();
+				var stderr = Stdio.stderr();
 				for (cleanup in ui.cleanupErrors)
-					stderr.writeString('UiHostError cleanup (${cleanup.stage}): ${cleanup.details()}\n');
-				stderr.flush();
+					_ = stderr.writeText('UiHostError cleanup (${cleanup.stage}): ${cleanup.details()}\n');
+				_ = stderr.flush();
 			}
 			#end
 		}

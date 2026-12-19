@@ -1522,7 +1522,7 @@ internal class TextEditorParagraphRecord implements Disposable {
 	/** Replaces the text, reshaping now only if the group is already shaped. */
 	public function setText(next:String, width:Float, textStyle:TextStyle, paragraphStyle:ParagraphStyle):Void {
 		text = next;
-		endsWithCr = StringTools.endsWith(next, "\r");
+		endsWithCr = next.endsWith("\r");
 		metricsValid = false;
 		hasFirstCaretY = false;
 		if (value != null) value.update(next, width, textStyle, paragraphStyle);
@@ -1531,7 +1531,7 @@ internal class TextEditorParagraphRecord implements Disposable {
 	/** Replaces `start...end` of the text with `replacement`, reshaping only that if the group is shaped. */
 	public function editText(start:Int, end:Int, replacement:String, next:String):Void {
 		text = next;
-		endsWithCr = StringTools.endsWith(next, "\r");
+		endsWithCr = next.endsWith("\r");
 		metricsValid = false;
 		hasFirstCaretY = false;
 		if (value != null) value.edit(start, end, replacement, next);
@@ -1548,7 +1548,7 @@ internal class TextEditorParagraphRecord implements Disposable {
 	public function new(text:String, owner:TextEditorLayout) {
 		this.text = text;
 		this.owner = owner;
-		endsWithCr = StringTools.endsWith(text, "\r");
+		endsWithCr = text.endsWith("\r");
 		start = 0;
 		end = 0;
 		y = 0.0;

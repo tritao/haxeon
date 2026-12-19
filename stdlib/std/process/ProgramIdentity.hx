@@ -17,7 +17,7 @@ class ProgramIdentity {
 	 */
 	public static function current():Null<String> {
 		var identity = switch Files.readText(Path.of(Environment.programPath().toString() + ".build-id")) {
-			case Ok(text): StringTools.trim(text);
+			case Ok(text): text.trim();
 			case Err(_): return null;
 		};
 		// A digest is 64 lowercase hex digits; anything else is not an id the build wrote.

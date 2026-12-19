@@ -4,6 +4,9 @@ import std.bytes.Bytes;
 import std.crypto.Sha256;
 import std.fs.Files;
 import std.fs.Path;
+#if !wasm
+import std.process.Environment;
+#end
 
 /**
  * Which code and native libraries a running program was built from, for caches whose entries are only valid for the code that
@@ -28,7 +31,7 @@ class CodeIdentity {
 		#if wasm
 		return [];
 		#else
-		if (Sys.systemName() != "Linux")
+		if (Environment.operatingSystem() != Linux)
 			return [];
 		var maps = switch Files.readText("/proc/self/maps") {
 			case Ok(text): text;

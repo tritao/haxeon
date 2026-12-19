@@ -1,5 +1,10 @@
 package std.test;
 
+#if !wasm
+import std.process.Environment;
+#end
+import std.time.Instant;
+
 /** One named part of a test program. `weight` is roughly how long it takes relative to the others, to balance the shards. */
 typedef TestGroup = {
 	final name:String;
@@ -28,33 +33,36 @@ class Shards {
 	 * group (no shard or selection given), so the caller can report the whole suite as passed. Throws when a group fails.
 	 */
 	public static function run(groups:Array<TestGroup>, ?arguments:Array<String>):Bool {
-		var args = arguments == null ? Sys.args() : arguments, shard = 1, count = 1, position = args.indexOf("--shard");
+		var args = arguments == null ? processArguments() : arguments,
+			shard = 1,
+			count = 1,
+			position = args.indexOf("--shard");
 		if (position >= 0) {
 			var parsed = parse(position + 1 < args.length ? args[position + 1] : "");
 			shard = parsed.shard;
 			count = parsed.count;
 		}
-		var owned = assignment(groups, shard, count), started = Sys.time();
+		var owned = assignment(groups, shard, count), started = Instant.now();
 		var running = [for (group in groups) if (owned.indexOf(group.name) >= 0) group];
 		var only = args.indexOf("--only"), selected = false;
 		if (only >= 0) {
-			if (only + 1 >= args.length || StringTools.startsWith(args[only + 1], "--"))
+			if (only + 1 >= args.length || args[only + 1].startsWith("--"))
 				throw new Exception('Expected "--only NAME[,NAME...]"');
 			running = select(groups, running, args[only + 1].split(","));
 			selected = true;
 		}
 		if (args.indexOf("--list") >= 0) {
 			for (group in running)
-				Sys.println(group.name);
+				println(group.name);
 			return false;
 		}
 		if (count > 1)
-			Sys.println('shard $shard/$count: ${running.length} of ${groups.length} groups');
+			println('shard $shard/$count: ${running.length} of ${groups.length} groups');
 		else if (selected)
-			Sys.println('selected ${running.length} of ${groups.length} groups');
+			println('selected ${running.length} of ${groups.length} groups');
 		var keepGoing = args.indexOf("--keep-going") >= 0, failures:Array<String> = [];
 		for (group in running) {
-			var groupStarted = Sys.time();
+			var groupStarted = Instant.now();
 			if (!keepGoing)
 				group.run();
 			else
@@ -62,18 +70,28 @@ class Shards {
 					group.run()
 				catch (error:Exception) {
 					failures.push(group.name);
-					Sys.println('  FAIL ${group.name}: ${Std.string(error)}');
+					println('  FAIL ${group.name}: ${Std.string(error)}');
 					continue;
 				}
-			Sys.println('  ${group.name}: ${round(Sys.time() - groupStarted)} s');
+			println('  ${group.name}: ${round(groupStarted.elapsed())} s');
 		}
 		if (failures.length > 0)
 			throw new Exception('${failures.length} of ${running.length} groups failed: ${failures.join(", ")}');
 		if (count > 1)
-			Sys.println('shard $shard/$count passed (${running.length} groups, ${round(Sys.time() - started)} s)');
+			println('shard $shard/$count passed (${running.length} groups, ${round(started.elapsed())} s)');
 		else if (selected)
-			Sys.println('selected groups passed (${running.length}, ${round(Sys.time() - started)} s)');
+			println('selected groups passed (${running.length}, ${round(started.elapsed())} s)');
 		return count == 1 && !selected;
+	}
+
+	static function processArguments():Array<String> {
+		#if wasmgc
+		return [];
+		#elseif wasm
+		return [for (index in 0...runtime.wasm.HaxeonHost.argument_count()) runtime.wasm.HaxeonHost.argument(index)];
+		#else
+		return Environment.arguments();
+		#end
 	}
 
 	/** The groups of `running`, in order, that some pattern names. Every pattern must name at least one of `groups`. */
@@ -91,7 +109,7 @@ class Shards {
 		}
 		return [
 			for (group in running)
-				if (Lambda.exists(patterns, pattern -> matches(pattern, group.name))) group
+				if (patterns.any(pattern -> matches(pattern, group.name))) group
 		];
 	}
 

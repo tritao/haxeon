@@ -151,7 +151,7 @@ class CommandRegistry implements Observable {
 			throw new Exception("Custom shortcuts require a command ID and a list");
 		var unique:Array<Shortcut> = [];
 		for (shortcut in shortcuts)
-			if (shortcut != null && !Lambda.exists(unique, existing -> existing.equals(shortcut)))
+			if (shortcut != null && !unique.any(existing -> existing.equals(shortcut)))
 				unique.push(shortcut);
 		var command = commands.get(id);
 		var existing = customShortcuts.get(id);
@@ -194,7 +194,7 @@ class CommandRegistry implements Observable {
 		var result:Array<String> = [];
 		for (id in commandOrder)
 			if (commandScopes.get(id) == scope
-				&& Lambda.exists(shortcutsFor(id), existing -> existing.equals(shortcut)))
+				&& shortcutsFor(id).any(existing -> existing.equals(shortcut)))
 				result.push(id);
 		return result;
 	}

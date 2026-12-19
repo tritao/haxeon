@@ -55,7 +55,7 @@ class CompilationUnitSession {
 			var pkgOpts = packageOptionsKey(request);
 			var rules = scopedNullSafety(request);
 
-			var stdScan = CompilationUnitBuilder.scanStdlib(request.stdlib);
+			var stdScan = CompilationUnitBuilder.scanStdlib(request.stdlib, null, rules.length > 0);
 			var stdArtifact = CompilationUnitLoader.load(cache, STDLIB_UNIT_NAME, compilerVersion, targetProfile,
 				unitOptionsKey(stdlibOptionsKey(request), rules, stdScan.moduleNames), stdScan.sourceDigest, []);
 			if (stdArtifact == null)
@@ -125,7 +125,7 @@ class CompilationUnitSession {
 
 			// 1. Standard library unit.
 			var stdFilter = CompilationUnitBuilder.stdlibFilter();
-			var stdScan = CompilationUnitBuilder.scanStdlib(request.stdlib);
+			var stdScan = CompilationUnitBuilder.scanStdlib(request.stdlib, active.state.modules, rules.length > 0);
 			var stdOpts = unitOptionsKey(stdlibOptionsKey(request), rules, stdScan.moduleNames);
 			var stdArtifact = CompilationUnitLoader.load(cache, STDLIB_UNIT_NAME, compilerVersion, targetProfile,
 				stdOpts, stdScan.sourceDigest, []);
@@ -225,7 +225,7 @@ class CompilationUnitSession {
 
 			// 1. Ensure standard library unit is available in the cache.
 			var stdFilter = CompilationUnitBuilder.stdlibFilter();
-			var stdScan = CompilationUnitBuilder.scanStdlib(request.stdlib);
+			var stdScan = CompilationUnitBuilder.scanStdlib(request.stdlib, active.state.modules, rules.length > 0);
 			var stdOpts = unitOptionsKey(stdlibOptionsKey(request), rules, stdScan.moduleNames);
 			var stdArtifact = CompilationUnitLoader.load(cache, STDLIB_UNIT_NAME, compilerVersion, targetProfile,
 				stdOpts, stdScan.sourceDigest, []);

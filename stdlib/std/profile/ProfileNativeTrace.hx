@@ -24,7 +24,7 @@ internal function nativeTraceInstall(library:String):Bool {
 }
 
 internal function nativeQpc():Float {
-	return Sys.time() * 1e9;
+	return std.time.Clock.unixTime() * 1e9;
 }
 #else
 @:hlNative("haxeon_runtime", "native_trace_install")

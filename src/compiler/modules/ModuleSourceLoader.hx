@@ -107,6 +107,12 @@ class ModuleSourceLoader {
 		var segments = name.split(".");
 		var found:Null<{path:String, text:String, standard:Bool, packageCode:Bool}> = null;
 		for (root in roots) {
+			if (found != null) {
+				if (found.standard)
+					break;
+				if (root.isStandardLibrary)
+					continue;
+			}
 			var path:Null<String> = null, stripped = false;
 			if (root.packagePrefix == null)
 				path = modulePath(root.path, segments, 0, root.excludedSubdir);
@@ -335,7 +341,7 @@ class ModuleSourceLoader {
 		var last = segments.length - 1;
 		if (start > last)
 			return null;
-		var directory = packageDirectory(root, segments, start, last, excludedSubdir);
+		var directory = packageDirectory(root, segments, start, last, excludedSubdir, false);
 		if (directory == null)
 			return null;
 		var file = segments[last] + ".hx", entries = listing(directory);
@@ -344,7 +350,7 @@ class ModuleSourceLoader {
 
 	/** The directory of the package named by `segments[start...end]` under `root`, or null; `root` itself when that is empty. */
 	function packageDirectory(root:String, segments:Array<String>, start:Int, end:Int,
-			excludedSubdir:Null<String> = null):Null<String> {
+			excludedSubdir:Null<String> = null, verifyLeaf:Bool = true):Null<String> {
 		var current = root;
 		for (index in start...end) {
 			if (index == start && excludedSubdir != null && segments[index] == excludedSubdir)
@@ -354,7 +360,7 @@ class ModuleSourceLoader {
 				return null;
 			current += "/" + segments[index];
 		}
-		return listing(current) == null ? null : current;
+		return !verifyLeaf || listing(current) != null ? current : null;
 	}
 
 	/** Whether the module named by `segments` is in the package named by `names`, or in one inside it. */

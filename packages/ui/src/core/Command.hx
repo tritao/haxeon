@@ -48,7 +48,7 @@ class Command {
 		if (value == null)
 			throw new Exception("Alternate shortcuts cannot be null");
 		if ((shortcut == null || !shortcut.equals(value))
-			&& !Lambda.exists(alternateShortcuts, existing -> existing.equals(value)))
+			&& !alternateShortcuts.any(existing -> existing.equals(value)))
 			alternateShortcuts.push(value);
 		return this;
 	}

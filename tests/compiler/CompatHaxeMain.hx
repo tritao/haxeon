@@ -20,6 +20,10 @@ class CompatHaxeMain {
 			"std.regex.Regex");
 		testRejectedWithoutCompat("import EReg;\nfunction main():Bool return new EReg(\"a+\", \"\").match(\"aaa\");\n",
 			"std.regex.Regex");
+		testRejectedWithoutCompat("function main():Float return Date.now().getTime();\n",
+			"std.time.DateTime or std.time.Clock");
+		testRejectedWithoutCompat("import Date;\nfunction main():Float return Date.now().getTime();\n",
+			"std.time.DateTime or std.time.Clock");
 		testRejectedWithoutCompat("function main():Float return DateTools.seconds(1.0);\n", "std.time.*");
 		testRejectedWithoutCompat("function main():Void { Xml.parse(\"<a/>\"); }\n", "std.*");
 		testRejectedWithoutCompat("function main():Int { var xs:List<Int> = []; return xs.length; }\n",
@@ -90,6 +94,7 @@ class CompatHaxeMain {
 			"function main():Int {",
 			"  var parsed = Json.parse(\"{\\\"ok\\\":true}\");",
 			"  var re = new EReg(\"a+\", \"\");",
+			"  var now = Date.now().getTime();",
 			"  var sec = DateTools.seconds(1.0);",
 			"  var xml = Xml.parse(\"<a/>\");",
 			"  var list = new List<Int>();",
@@ -101,7 +106,7 @@ class CompatHaxeMain {
 			"  objMap.set(key, 7);",
 			"  var enumName = Color.getName();",
 			"  var caseName = haxe.EnumTools.EnumValueTools.getName(Red);",
-			"  return parsed != null && FileSystem.exists(\".\") && re.match(\"aaa\") && sec > 0 && xml != null && list.length == 1 && buf.toString() == \"ok\" && objMap.get(key) == 7 && enumName == \"Color\" && caseName == \"Red\" ? 0 : 1;",
+			"  return parsed != null && FileSystem.exists(\".\") && re.match(\"aaa\") && now > 0 && sec > 0 && xml != null && list.length == 1 && buf.toString() == \"ok\" && objMap.get(key) == 7 && enumName == \"Color\" && caseName == \"Red\" ? 0 : 1;",
 			"}"
 		].join("\n"));
 		compiler.compile("Main");

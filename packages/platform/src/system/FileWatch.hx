@@ -180,7 +180,7 @@ class FileWatch implements Disposable {
 				}
 			if (stopping || changes.length == 0)
 				continue;
-			var lostChanges = Lambda.exists(changes, change -> change.match(Rescan)),
+			var lostChanges = changes.any(change -> change.match(Rescan)),
 				gone:Array<String> = [],
 				failure:Null<FileError> = null;
 			if (lostChanges)

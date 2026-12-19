@@ -8,6 +8,9 @@ import std.fs.Files;
 import std.fs.Path;
 import std.json.Json;
 import std.json.JsonValue;
+#if !wasm
+import std.process.Environment;
+#end
 import std.thread.Mutex;
 
 /**
@@ -57,7 +60,7 @@ class InputFiles {
 			return Stopped;
 		}
 		var target:Null<String> = null;
-		for (argument in Sys.args())
+		for (argument in Environment.arguments())
 			if (argument.startsWith(FLAG))
 				target = argument.removePrefix(FLAG);
 		var started = Active(new Recording(target));
@@ -69,8 +72,16 @@ class InputFiles {
 	#end
 
 	/** The program's arguments without the recording flag. */
-	public static function arguments():Array<String>
-		return [for (argument in Sys.args()) if (!StringTools.startsWith(argument, FLAG)) argument];
+	public static function arguments():Array<String> {
+		#if wasmgc
+		return [];
+		#elseif wasm
+		var raw = [for (index in 0...runtime.wasm.HaxeonHost.argument_count()) runtime.wasm.HaxeonHost.argument(index)];
+		return [for (argument in raw) if (!argument.startsWith(FLAG)) argument];
+		#else
+		return [for (argument in Environment.arguments()) if (!argument.startsWith(FLAG)) argument];
+		#end
+	}
 
 	/**
 	 * A cache's own directory is not an input: nothing below `prefix` (a directory) is, nor the directory itself or the ones
@@ -80,7 +91,7 @@ class InputFiles {
 		var recording = current();
 		if (recording == null)
 			return;
-		var full = absolute(prefix, Sys.getCwd());
+		var full = absolute(prefix, Files.workingDirectory().toString());
 		recording.lock.acquire();
 		recording.ignored.push(full + "/");
 		var parts = full.split("/");
@@ -96,7 +107,7 @@ class InputFiles {
 	public static function ignoreFile(path:String):Void {
 		var recording = current();
 		if (recording != null) {
-			var full = absolute(path, Sys.getCwd());
+			var full = absolute(path, Files.workingDirectory().toString());
 			recording.lock.acquire();
 			recording.ignored.push(full);
 			recording.lock.release();
@@ -310,7 +321,7 @@ private class Recording {
 		if (ignoredExact.exists(full))
 			return true;
 		for (prefix in ignored)
-			if (StringTools.startsWith(full, prefix))
+			if (full.startsWith(prefix))
 				return true;
 		return false;
 	}
