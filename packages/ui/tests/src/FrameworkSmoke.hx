@@ -5100,7 +5100,7 @@ class FrameworkSmoke {
 		});
 		var retainedError:haxeon.ui.host.UiHostError = cast failedRuntime.error;
 		if (factoryCalls != 1 || retainedError.message != originalFailure
-			|| originalError.stack.length == 0) return false;
+			|| originalError.stackTrace.length == 0) return false;
 
 		// An application that stops while it is made is disposed of at once, and its failure to dispose is kept.
 		var stoppedRuntime = testHostRuntime(fonts);
