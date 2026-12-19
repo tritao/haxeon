@@ -118,15 +118,18 @@ int hx_expand_frames( void **frames, int count, void **out, int size );
 /* Bytes: a Haxe Bytes object. Its data is a block of the collector's without pointers, or views another Bytes' or a String's (`owner`),
    or is memory it does not own (an FFI callback's argument), or a mapped file's, which a finalized object it keeps (`owner`)
    unmaps (store.c). The UTF-8 copies that HXI structure fields point to are blocks
-   of the collector's too, listed in `owned_utf8`, as the data they are written into is not scanned. The object itself is a
-   raw block, scanned conservatively, so its fields keep all of these alive: a Bytes needs no finalizer. */
+   of the collector's too, listed in `owned_utf8`, as the data they are written into is not scanned. The object is a typed
+   block whose references the collector knows (`hx_bytes_type` in bytes.c), so its fields keep all of these alive, a Bytes
+   needs no finalizer, and a compaction can move its data: read word by word, every Bytes would hold its data where it lies,
+   and the pages that data is spread over could never be emptied. */
 typedef struct {
 	int offset;
 	char *value;
 } hx_bytes_owned_utf8;
 
 typedef struct hx_bytes {
-	// unused: keeps `data` and `length` at the words compiled code reads them from, as in a String (HlSymbolRequest)
+	// the object's type for the collector (`hx_bytes_type`): `data` and `length` then lie at the words compiled code reads
+	// them from, as in a String (HlSymbolRequest)
 	void *header;
 	vbyte *data;
 	int length;

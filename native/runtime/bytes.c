@@ -6,9 +6,22 @@
 _Static_assert(sizeof(void*) != 8 || offsetof(hx_bytes, data) == 8,
 	"hx_bytes.data moved: update HlLoweringDecisions.BYTES_DATA_OFFSET");
 
+/* The words of the object that hold references, for the collector: it reads these alone, and rewrites them when it moves
+   what they point to. `data` may point inside a block (a view) or at memory that is not the collector's; it follows a
+   moved block either way, and the collector leaves the rest alone. */
+static unsigned int hx_bytes_mark_bits[1] = {
+	(1u << (offsetof(hx_bytes,data) / sizeof(void*))) |
+	(1u << (offsetof(hx_bytes,owned_utf8) / sizeof(void*))) |
+	(1u << (offsetof(hx_bytes,owner) / sizeof(void*))) |
+	(1u << (offsetof(hx_bytes,roots) / sizeof(void*)))
+};
+static hl_type hx_bytes_type = { .kind = HABSTRACT, .abs_name = USTR("bytes"), .mark_bits = hx_bytes_mark_bits };
+
 // The object, zeroed: no data, no owner, no UTF-8 copies.
 static hx_bytes *hx_bytes_alloc( void ) {
-	return (hx_bytes *)hl_gc_alloc_gen(&hlt_abstract,sizeof(hx_bytes),MEM_KIND_RAW | MEM_ZERO);
+	hx_bytes *bytes = (hx_bytes *)hl_gc_alloc_gen(&hx_bytes_type,sizeof(hx_bytes),MEM_KIND_DYNAMIC | MEM_ZERO);
+	bytes->header = &hx_bytes_type;
+	return bytes;
 }
 
 hx_bytes *hx_bytes_make( int length ) {
