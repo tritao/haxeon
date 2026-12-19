@@ -460,7 +460,7 @@ class IrValueArrayProgramRewrite {
 			scratch = new IrPassScratch();
 		var builder = scratch.bodyBuilder;
 		var canCache = stageMemos != null && !stageMemos.checks;
-		var cache = canCache && stageMemos != null ? stageMemos.valueArrayRewriteCache.value(0) : null;
+		var cache = canCache && stageMemos != null ? stageMemos.valueArrayRewriteCache.get() : null;
 		if (cache != null && stageMemos != null
 			&& cache.pointerBits == pointerBits
 			&& cache.target == target
@@ -528,7 +528,7 @@ class IrValueArrayProgramRewrite {
 						break;
 					}
 			if (ok) {
-				stageMemos.valueArrayRewriteCache.changeInPlace(0);
+				stageMemos.valueArrayRewriteCache.changeInPlace();
 				var out = cache.functionsOut.copy();
 				for (k in 0...dirty.length) {
 					var idx = dirty[k];
@@ -747,7 +747,7 @@ class IrValueArrayProgramRewrite {
 			var runNumber = stageMemos.nextRun();
 			if (changes != null)
 				changes.produced(runNumber, 0, null, program.functions.length);
-			stageMemos.valueArrayRewriteCache.write(0, {
+			stageMemos.valueArrayRewriteCache.set({
 				received: received,
 				sent: runNumber,
 				pointerBits: pointerBits,

@@ -1,0 +1,13 @@
+// Internal C ABI. The compiler links these functions into the guest; they are never host imports.
+interface HaxeonChaCha20 @target("portable-abi32") @library("haxeon_chacha20") {
+  extern fn seal(key: ptr<const<u8>> @in_array("key_length"), key_length: u32,
+    nonce: ptr<const<u8>> @in_array("nonce_length"), nonce_length: u32,
+    aad: ptr<const<u8>> @in_array("aad_length"), aad_length: u32,
+    plaintext: ptr<const<u8>> @in_array("plaintext_length"), plaintext_length: u32,
+    output: ptr<u8> @in_array("output_length"), output_length: u32) -> i32 @symbol("haxeon_chacha20_poly1305_seal");
+  extern fn open(key: ptr<const<u8>> @in_array("key_length"), key_length: u32,
+    nonce: ptr<const<u8>> @in_array("nonce_length"), nonce_length: u32,
+    aad: ptr<const<u8>> @in_array("aad_length"), aad_length: u32,
+    ciphertext: ptr<const<u8>> @in_array("ciphertext_length"), ciphertext_length: u32,
+    output: ptr<u8> @in_array("output_length"), output_length: u32) -> i32 @symbol("haxeon_chacha20_poly1305_open");
+}

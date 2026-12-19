@@ -54,7 +54,7 @@ class StringBuilder {
 		return buffer.getBytes().toString();
 }
 #else
-private typedef BufferHandle = hl.Abstract<"realtime_string_buffer">;
+private typedef BufferHandle = hl.Abstract<"hx_string_buffer">;
 
 @:hlNative("haxeon_runtime", "__string_buffer_new")
 internal extern function bufferNew():BufferHandle;

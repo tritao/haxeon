@@ -105,7 +105,7 @@ class IrValueDynamicDispatch extends IrFunctionPass {
 	override public function prepare(functions:Array<IrFunction>, summaries:Array<Int>, names:IrFunctionIndex):Void {
 		this.names = names;
 		var memos = stageMemos,
-			cache = memos != null && !memos.checks ? memos.valueDynamicDispatchCache.value(0) : null;
+			cache = memos != null ? memos.valueDynamicDispatchCache.active(memos.checks) : null;
 		if (cache != null && memos != null
 			&& cache.functionsIn.length == functions.length
 			&& IrWalkTables.sameObjectList(cache.objectsIn, objects)
@@ -127,7 +127,7 @@ class IrValueDynamicDispatch extends IrFunctionPass {
 				}
 			}
 			if (ok) {
-				memos.valueDynamicDispatchCache.changeInPlace(0);
+				memos.valueDynamicDispatchCache.changeInPlace();
 				if (dirty != null)
 					for (idx in dirty)
 						cache.functionsIn[idx] = functions[idx];
@@ -193,7 +193,7 @@ class IrValueDynamicDispatch extends IrFunctionPass {
 				generatedEqual: null,
 				derivedSlot: -1
 			};
-			memos.valueDynamicDispatchCache.write(0, pendingCache);
+			memos.valueDynamicDispatchCache.set(pendingCache);
 		}
 	}
 

@@ -145,7 +145,7 @@ class IrEntryPrune {
 		var liveness = stageMemos == null ? null : stageMemos.liveness(PRUNE_LIVENESS);
 		if (liveness != null)
 			liveness.publish(program.functions, walked);
-		var cache = stageMemos != null && !stageMemos.checks ? stageMemos.entryPruneCache.value(0) : null;
+		var cache = stageMemos != null ? stageMemos.entryPruneCache.active(stageMemos.checks) : null;
 		if (cache != null && stageMemos != null && liveness != null
 			&& cache.declaredMethods == declaredMethods
 			&& cache.liveness == liveness.changedIn
@@ -201,7 +201,7 @@ class IrEntryPrune {
 						break;
 					}
 			if (ok) {
-				stageMemos.entryPruneCache.changeInPlace(0);
+				stageMemos.entryPruneCache.changeInPlace();
 				cache.walked = walked;
 				var db = stageMemos.database;
 				if (cache.stubSlots.length > 0) {
@@ -370,7 +370,7 @@ class IrEntryPrune {
 				}
 			}
 			var runNumber = stageMemos.nextRun();
-			stageMemos.entryPruneCache.write(0, {
+			stageMemos.entryPruneCache.set({
 				receivedRun: received,
 				sentRun: runNumber,
 				declaredMethods: declaredMethods,

@@ -1,6 +1,7 @@
 using compiler.compilation.BackendArtifact.BackendArtifacts;
 import compiler.CompileOptions;
 import compiler.Compiler;
+import compiler.core.Symbol.SymbolTable;
 import compiler.Compiler.CompileResult;
 import compiler.semantic.DeclarationFacts.FactAspect;
 
@@ -544,6 +545,10 @@ class WarmRebuildReuseMain {
 			for (name => value in takenCaches)
 				if (value == null)
 					throw 'the taken build left no $name';
+		var takenComputed = computedSessionCaches(compiler);
+		for (name => value in takenComputed)
+			if (value == null)
+				throw 'the taken build left no $name';
 		function check(after:String):Void {
 			var now = sessionValues(compiler);
 			for (name => value in taken)
@@ -555,6 +560,12 @@ class WarmRebuildReuseMain {
 				var cache = caches.get(name);
 				if (cache != null && cache != value)
 					throw '$after, the IR stages\' $name is the build\'s that was not taken';
+			}
+			var computed = computedSessionCaches(compiler);
+			for (name => value in takenComputed) {
+				var cache = computed.get(name);
+				if (cache != null && cache != value)
+					throw '$after, the session\'s $name is the build\'s that was not taken';
 			}
 		}
 		// The expression's build moves the program purity every state shares to its own program: undone with it, so a checked build
@@ -594,17 +605,25 @@ class WarmRebuildReuseMain {
 		];
 	}
 
-	/** The values the session scope keeps for the next build, by name. */
+	/** Computed `SessionScope` caches backed by `ComputedQueryKind` (`ofState = true`): dropped on rollback if overwritten. */
+	static function computedSessionCaches(compiler:Compiler):Map<String, Dynamic> {
+		var scope = compiler.sessionScope;
+		var reachabilityKey = scope.reachabilities.keyOf(0);
+		return [
+			"typeUses(Main)" => scope.typeUses.kept(SymbolTable.intern("Main").toInt()),
+			"moduleGraphFacts(Main)" => scope.moduleGraphFacts.kept(compiler.state.inputs.moduleId("Main")),
+			"reachability" => reachabilityKey < 0 ? null : scope.reachabilities.kept(reachabilityKey)
+		];
+	}
+
+	/** The written values the session scope keeps for the next build, by name. */
 	static function sessionValues(compiler:Compiler):Map<String, Dynamic> {
 		var scope = compiler.sessionScope;
 		return [
 			"pipelineSnapshot" => scope.pipelineSnapshot,
 			"pipelineInputsCache" => scope.pipelineInputsCache,
-			"programTypeUses" => scope.programTypeUses,
 			"registrationSummary" => scope.registrationSummary,
-			"parallelSafetyCache" => scope.parallelSafetyCache,
 			"retentionCache" => scope.retentionCache,
-			"reachability" => scope.reachability,
 			"hlLinkedIndices" => scope.hlLinkedIndices,
 			"assemblySnapshot" => scope.assemblySnapshot,
 			"programUnits" => scope.programUnits,

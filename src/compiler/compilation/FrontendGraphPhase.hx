@@ -66,50 +66,47 @@ class FrontendGraphPhase {
 		// the shared helper module, whichever entry or roots it has: the helpers of types no declaration owns are its units.
 		// A compile that keeps no session walks once, so has no walk to keep.
 		var scope = context.session,
+			queries = context.state.queries,
+			inputs = context.state.inputs,
 			graphRoots = context.rootModules.concat(context.runtimeModules).concat([SharedHelperModule.NAME]),
 			reachabilityKey = entryModule + "\n" + graphRoots.join("\n"),
+			reachabilityId = scope == null ? -1 : compiler.core.Symbol.SymbolTable.intern(reachabilityKey).toInt(),
+			reachabilitySlot = scope == null ? -1 : scope.reachabilities.slotFor(reachabilityId),
 			names:Array<String> = [],
 			initializationClasses:Array<String> = [],
-			reachabilities = scope == null ? null : scope.reachability,
-			cachedReachability = reachabilities == null ? null : reachabilities.get(reachabilityKey),
-			reuseGraph = cachedReachability != null,
-			// A module analyzed again since the graph was cached has dependencies of its own (`cacheReachability`), and may
-			// declare other classes.
-			analyzedAgain:Array<String> = [];
-		if (cachedReachability != null)
+			cachedReachability = scope == null ? null : scope.reachabilities.kept(reachabilityId);
+		if (scope != null && cachedReachability != null) {
 			for (name in cachedReachability.names) {
-				var state = modules.get(name);
+				var moduleId = inputs.moduleId(name),
+					factSlot = scope.moduleGraphFacts.slotFor(moduleId),
+					state = modules.get(name);
 				if (state == null) {
-					reuseGraph = false;
-					break;
+					scope.moduleGraphFacts.put(queries, moduleId, SessionScope.ABSENT_GRAPH_FACTS);
+					continue;
 				}
 				var current:ModuleState = state;
 				if (current.ast == null) {
 					var restored = tryRestoreOutline(build, current, addedNames, addedKeys);
 					current = restored != null ? restored : parseReached(build, name);
 				}
-				var cached = cachedReachability.dependencies.get(name);
-				if (cached != current.dependencies)
-					analyzedAgain.push(name);
-				if (!SessionState.sameDependencies(cached, current.dependencies))
-					reuseGraph = false;
+				var keptFact = scope.moduleGraphFacts.kept(moduleId);
+				if (keptFact != null && keptFact.present && keptFact.dependencies == current.dependencies) {
+					scope.moduleGraphFacts.hold(queries, factSlot);
+					continue;
+				}
+				var nextFact:SessionScope.ModuleGraphFacts = {
+					present: true,
+					dependencies: current.dependencies,
+					classes: classesOf(modules, name)
+				};
+				var storedFact = scope.moduleGraphFacts.put(queries, moduleId, nextFact);
+				if (storedFact != nextFact)
+					scope.moduleGraphFacts.replace(factSlot, nextFact);
 			}
-		if (reuseGraph && cachedReachability != null) {
+		}
+		if (scope != null && cachedReachability != null && scope.reachabilities.current(queries, reachabilitySlot)) {
 			names = cachedReachability.names.copy();
-			var classes = cachedReachability.classes, sameClasses = true;
-			for (name in analyzedAgain)
-				if (!SessionState.sameDependencies(classes.get(name), classesOf(modules, name)))
-					sameClasses = false;
-			if (sameClasses) {
-				initializationClasses = cachedReachability.initializationClasses.copy();
-				if (analyzedAgain.length > 0 && scope != null)
-					scope.cacheReachability(reachabilityKey, modules, names, initializationClasses, classes);
-			} else {
-				classes = [for (name in names) name => classesOf(modules, name)];
-				initializationClasses = initializationOrder(names, classes);
-				if (scope != null)
-					scope.cacheReachability(reachabilityKey, modules, names, initializationClasses, classes);
-			}
+			initializationClasses = cachedReachability.initializationClasses.copy();
 			if (context.tolerateUnresolved)
 				context.moduleAnalyzer.suggestImports(ModuleReachability.reportMissing(modules, names,
 					name -> context.state.writableState(name, build.rollbackModules)));
@@ -163,7 +160,8 @@ class FrontendGraphPhase {
 			var classes = [for (name in names) name => classesOf(modules, name)];
 			initializationClasses = initializationOrder(names, classes);
 			if (scope != null)
-				scope.cacheReachability(reachabilityKey, modules, names, initializationClasses, classes);
+				scope.cacheReachability(queries, inputs, reachabilitySlot, modules, names, initializationClasses,
+					classes);
 			build.graphInitializationMs = now() - initializationStartedAt;
 		}
 		build.names = names;

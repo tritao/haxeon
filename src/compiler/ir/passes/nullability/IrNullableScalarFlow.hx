@@ -502,7 +502,7 @@ class IrNullableScalarFlow extends IrFunctionPass {
 	override public function finishAppended(functions:haxe.ds.ReadOnlyArray<IrFunction>,
 			run:Null<compiler.ir.pipeline.IrFunctionPass.IrStageRun>):Array<IrFunction> {
 		var memos = stageMemos,
-			cache = choiceKept && memos != null && !checks ? memos.nullableScalarFlowFinishCache.value(0) : null,
+			cache = choiceKept && memos != null ? memos.nullableScalarFlowFinishCache.active(checks) : null,
 			input = this.names;
 		if (cache != null && memos != null && cachedFinishHolds(cache, input)) {
 			if (cache.derivedSlots.length > 0) {
@@ -546,7 +546,7 @@ class IrNullableScalarFlow extends IrFunctionPass {
 				if (slot >= 0)
 					derivedSlots.push(slot);
 			}
-			memos.nullableScalarFlowFinishCache.write(0, {
+			memos.nullableScalarFlowFinishCache.set({
 				results: results,
 				objectsIn: program.objects.copy(),
 				candidateNames: [for (fn in orderedCandidates) fn.name],
@@ -771,7 +771,7 @@ class IrNullableScalarFlow extends IrFunctionPass {
 	 * ones last build made (`IrNamedHelpers`).
 	 */
 	public static function fieldHelpers(objects:Array<IrObject>, ?memos:IrStageMemos):Array<IrFunction> {
-		var cache = memos != null && !memos.checks ? memos.fieldHelpersCache.value(0) : null;
+		var cache = memos != null ? memos.fieldHelpersCache.active(memos.checks) : null;
 		if (cache != null && memos != null
 			&& compiler.ir.reuse.IrWalkTables.sameObjectList(cache.objectsIn, objects)) {
 			for (slot in cache.helperSlots)
@@ -815,7 +815,7 @@ class IrNullableScalarFlow extends IrFunctionPass {
 			}
 		}
 		if (memos != null && !memos.checks)
-			memos.fieldHelpersCache.write(0, {
+			memos.fieldHelpersCache.set({
 				objectsIn: objects.copy(),
 				helpers: helpers,
 				helperSlots: helperSlots

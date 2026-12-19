@@ -152,8 +152,8 @@ class WasmTypeIdPlan {
 			Array(Dyn),
 			Abstract(IrTypeTools.NATIVE_CALLBACK),
 			Abstract(IrTypeTools.NATIVE_POINTER),
-			Abstract(IrTypeTools.REALTIME_BYTES),
-			Abstract(IrTypeTools.REALTIME_ITERATOR)
+			Abstract(IrTypeTools.HX_BYTES),
+			Abstract(IrTypeTools.HX_ITERATOR)
 		];
 		for (object in program.objects) {
 			types.push(Obj(SymbolTable.intern(object.name)));

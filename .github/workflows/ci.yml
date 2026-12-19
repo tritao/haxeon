@@ -106,7 +106,7 @@ jobs:
       - name: Verify self-hosted compiler convergence
         if: matrix.platform == 'windows'
         shell: pwsh
-        run: ./.tools/haxe/haxe.exe --cwd . common.hxml --run cli.dev.BuildMain bootstrap
+        run: ./scripts/haxeon.ps1 dev bootstrap
 
       - name: Compiler worker start and program
         if: matrix.platform == 'windows'

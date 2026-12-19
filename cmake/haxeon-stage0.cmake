@@ -1,0 +1,68 @@
+# Resolves and verifies the pinned stage0 compiler (bootstrap/stage0.txt):
+#   cmake -DSTAGE0_OUT=<path-file> -P cmake/haxeon-stage0.cmake
+#
+# Resolution order:
+#   1. HAXEON_STAGE0_COMPILER environment variable (explicit local override / recovery)
+#   2. bootstrap/compiler.hl (verified against sha256 in bootstrap/stage0.txt when present)
+#   3. .tools/stage0/compiler-<sha256>.hl (downloaded from `url=` in bootstrap/stage0.txt with SHA-256 verification)
+cmake_minimum_required(VERSION 3.24)
+
+get_filename_component(root "${CMAKE_CURRENT_LIST_DIR}/.." ABSOLUTE)
+set(pin_file "${root}/bootstrap/stage0.txt")
+
+set(pinned_sha256 "")
+set(pinned_url "")
+if(EXISTS "${pin_file}")
+  file(STRINGS "${pin_file}" lines)
+  foreach(line IN LISTS lines)
+    if(line MATCHES "^sha256=([0-9a-fA-F]+)$")
+      string(TOLOWER "${CMAKE_MATCH_1}" pinned_sha256)
+    elseif(line MATCHES "^url=(.+)$")
+      set(pinned_url "${CMAKE_MATCH_1}")
+    endif()
+  endforeach()
+endif()
+
+set(resolved "")
+if(DEFINED ENV{HAXEON_STAGE0_COMPILER} AND NOT "$ENV{HAXEON_STAGE0_COMPILER}" STREQUAL "")
+  set(resolved "$ENV{HAXEON_STAGE0_COMPILER}")
+  if(NOT EXISTS "${resolved}")
+    message(FATAL_ERROR "HAXEON_STAGE0_COMPILER does not exist: ${resolved}")
+  endif()
+elseif(EXISTS "${root}/bootstrap/compiler.hl")
+  set(resolved "${root}/bootstrap/compiler.hl")
+  if(pinned_sha256)
+    file(SHA256 "${resolved}" actual_sha256)
+    if(NOT actual_sha256 STREQUAL "${pinned_sha256}")
+      message(WARNING "bootstrap/compiler.hl SHA-256 (${actual_sha256}) differs from bootstrap/stage0.txt (${pinned_sha256})")
+    endif()
+  endif()
+elseif(pinned_url AND pinned_sha256)
+  set(cache_dir "${root}/.tools/stage0")
+  file(MAKE_DIRECTORY "${cache_dir}")
+  set(resolved "${cache_dir}/compiler-${pinned_sha256}.hl")
+  if(NOT EXISTS "${resolved}")
+    set(tmp_path "${resolved}.tmp")
+    message(STATUS "Downloading stage0 compiler (${pinned_sha256}) from ${pinned_url}")
+    file(DOWNLOAD "${pinned_url}" "${tmp_path}"
+      EXPECTED_HASH "SHA256=${pinned_sha256}"
+      TLS_VERIFY ON
+      STATUS dl_status
+      SHOW_PROGRESS)
+    list(GET dl_status 0 dl_code)
+    if(NOT dl_code EQUAL 0)
+      list(GET dl_status 1 dl_msg)
+      file(REMOVE "${tmp_path}")
+      message(FATAL_ERROR "Failed to download stage0 compiler: ${dl_msg}")
+    endif()
+    file(RENAME "${tmp_path}" "${resolved}")
+  endif()
+else()
+  message(FATAL_ERROR "No stage0 compiler found: bootstrap/compiler.hl is absent and bootstrap/stage0.txt has no url=")
+endif()
+
+if(DEFINED STAGE0_OUT AND NOT "${STAGE0_OUT}" STREQUAL "")
+  file(WRITE "${STAGE0_OUT}" "${resolved}\n")
+else()
+  message(STATUS "STAGE0=${resolved}")
+endif()

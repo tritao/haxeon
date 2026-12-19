@@ -66,7 +66,7 @@ class IrLiveness {
 	public var changedIn(get, never):Int;
 
 	function get_changedIn():Int {
-		var last = memos.livenessPublished.value(site);
+		var last = memos.livenessPublished.get(site);
 		return last == null ? 0 : last.changedIn;
 	}
 
@@ -90,7 +90,7 @@ class IrLiveness {
 		var database = memos.database,
 			kind = key.of(memos),
 			count = functions.length,
-			last = memos.livenessPublished.value(site);
+			last = memos.livenessPublished.get(site);
 		var keys:Array<Int> = last == null ? [] : last.keys;
 
 		var sameKeys = last != null && keys.length == count;
@@ -132,7 +132,7 @@ class IrLiveness {
 		if (memos.checks && sameKeys && last != null && walk == last.walk && made.length > 0)
 			throw new compiler.core.InternalError('--check-reuse: the walk ${key.name()} was held, yet the liveness of '
 				+ made.join(", ") + ' changed');
-		memos.livenessPublished.write(site, {
+		memos.livenessPublished.setAt(site, {
 			walk: walk,
 			keys: now,
 			changedIn: made.length > 0 || !sameKeys || last == null ? database.revision : last.changedIn

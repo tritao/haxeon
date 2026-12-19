@@ -7,7 +7,7 @@ package std.code;
 // status (`NativeStatus`), a value, or null.
 
 /** A loaded module as the runtime holds it. */
-internal typedef ModuleHandle = hl.Abstract<"realtime_module">;
+internal typedef ModuleHandle = hl.Abstract<"hx_module">;
 
 /** The status codes the module natives answer. */
 internal enum abstract NativeStatus(Int) from Int to Int {
@@ -40,7 +40,7 @@ internal extern function callVoid(module:ModuleHandle, index:Int):Void;
 internal extern function callString(module:ModuleHandle, index:Int):Null<String>;
 
 @:hlNative("haxeon_runtime", "call_managed_bytes")
-internal extern function callManagedBytes(module:ModuleHandle, index:Int):hl.Abstract<"realtime_bytes">;
+internal extern function callManagedBytes(module:ModuleHandle, index:Int):hl.Abstract<"hx_bytes">;
 
 @:hlNative("haxeon_runtime", "call_string1")
 internal extern function callString1(module:ModuleHandle, index:Int, argument:Null<String>):Void;

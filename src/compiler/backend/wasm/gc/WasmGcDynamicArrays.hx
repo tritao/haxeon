@@ -11,6 +11,7 @@ import compiler.ir.IrFunction.IrValueLaneRole;
 import compiler.ir.IrOpcode;
 import compiler.ir.IrTypeTools;
 import compiler.ir.passes.values.IrValueLaneRuntime;
+import compiler.backend.wasm.WasmArraySemantics;
 import compiler.backend.wasm.WasmModule.WasmFunction;
 import compiler.backend.wasm.WasmModule.WasmLocal;
 import compiler.backend.wasm.WasmModule.WasmModule;
@@ -31,24 +32,7 @@ import compiler.backend.wasm.WasmTypes.WasmValueType;
  * (`__array_check_cast`): every element is validated before new storage replaces the old one.
  */
 class WasmGcDynamicArrays {
-	public static final OPERATIONS = [
-		"__array_alloc_typed_ref",
-		"__array_check_cast",
-		"__array_get_any",
-		"__array_set_any",
-		"__array_push_any",
-		"__array_unshift_any",
-		"__array_insert_any",
-		"__array_pop_any",
-		"__array_shift_any",
-		"__array_remove_at_any",
-		"__array_concat_any",
-		"__array_copy_any",
-		"__array_slice_any",
-		"__array_splice_any",
-		"__array_reverse_any",
-		"__array_resize_any"
-	];
+	public static final OPERATIONS = WasmArraySemantics.DYNAMIC_OPERATIONS;
 
 	final plan:WasmGcTypePlan;
 	final module:WasmModule;
@@ -64,7 +48,7 @@ class WasmGcDynamicArrays {
 	var nextLocal:Int;
 
 	public static function isOperation(name:String):Bool
-		return OPERATIONS.indexOf(name) >= 0;
+		return WasmArraySemantics.isDynamicOperation(name);
 
 	/** Emit a module function for each dynamic-view native the program uses. */
 	public static function register(module:WasmModule, functions:Map<String, Int>, plan:WasmGcTypePlan,
@@ -96,7 +80,7 @@ class WasmGcDynamicArrays {
 		// functions that test and give it, which retype its arrays, so those are made even without a concrete view.
 		var adopted:Map<Int, Bool> = [];
 		for (element in ordinaryElements(plan)) {
-			var nested = nestedElement(element);
+			var nested = WasmArraySemantics.nestedElement(element, true);
 			if (nested != null)
 				adopted.set(plan.runtimeTypeIds.id(nested), true);
 		}
@@ -176,9 +160,9 @@ class WasmGcDynamicArrays {
 			case CAST_MESSAGE:
 				arguments = [Dyn, I32];
 				build = helper -> helper.concatenate([
-					helper.literal("Can't cast "),
+					helper.literal(WasmArraySemantics.MSG_CANT_CAST),
 					helper.valueTypeName(0),
-					helper.literal(" to "),
+					helper.literal(WasmArraySemantics.MSG_TO),
 					helper.typeName(1)
 				]);
 			default:
@@ -186,18 +170,6 @@ class WasmGcDynamicArrays {
 		}
 		return addShared(module, plan, program, sharedRepresentation, functions, name, arguments, build, Bytes);
 	}
-
-	/**
-	 * The element of the arrays storage of `type` holds, when that storage records it (ADR 0034): every array of arrays but
-	 * one of `Array<Dynamic>` (or of a structure, which is `Dynamic` at run time: `IrTypeTools.runtimeType`), which holds
-	 * arrays of any storage. Null for any other type.
-	 */
-	static function nestedElement(type:IrType):Null<IrType>
-		return switch IrTypeTools.runtimeType(type) {
-			case Array(Dyn): null;
-			case Array(element): element;
-			default: null;
-		};
 
 	static function depth(type:IrType):Int
 		return switch type {
@@ -213,7 +185,7 @@ class WasmGcDynamicArrays {
 
 	/**
 	 * Whether `array` has storage of `element`, or dynamic storage whose every element it accepts
-	 * (`realtime_array_adoptable`); the result's local.
+	 * (`hx_array_adoptable`); the result's local.
 	 */
 	function adoptableAs(element:IrType, array:Int):Int {
 		var result = allocateLocal(I32),
@@ -335,9 +307,9 @@ class WasmGcDynamicArrays {
 			case "__array_insert_any":
 				valueOperation("insert", 0, [1], 2, result);
 			case "__array_pop_any":
-				take("pop", "Array.pop on an empty array", EmptyPop, 0, result);
+				take("pop", WasmArraySemantics.MSG_EMPTY_POP, EmptyPop, 0, result);
 			case "__array_shift_any":
-				take("shift", "Array.shift on an empty array", EmptyShift, 0, result);
+				take("shift", WasmArraySemantics.MSG_EMPTY_SHIFT, EmptyShift, 0, result);
 			case "__array_remove_at_any":
 				removeAt(0, 1);
 			case "__array_concat_any":
@@ -496,25 +468,6 @@ class WasmGcDynamicArrays {
 	function raiseText(text:String, failure:WasmRuntimeFailure):Void
 		raise(literal(text), failure);
 
-	/** Haxe spelling for array diagnostics, as `realtime_array_type_name` prints it. */
-	static function staticTypeName(type:IrType):String
-		return switch type {
-			case I32: "Int";
-			case I64: "Int64";
-			case F64: "Float";
-			case F32: "Float32";
-			case Bool: "Bool";
-			case Bytes: "String";
-			case Dyn: "Dynamic";
-			case Array(_): "Array";
-			case Function(_, _): "Function";
-			case Obj(nameSym): var name = nameSym.name();
-				WasmModuleSupport.runtimeClassName(name);
-			case Enum(nameSym), EnumTag(nameSym), Virtual(nameSym), Abstract(nameSym): var name = nameSym.name();
-				name;
-			default: "Object";
-		};
-
 	static inline var TYPE_NAME = "__haxeon_array_type_name";
 	static inline var CAST_MESSAGE = "__haxeon_array_cast_message";
 
@@ -534,7 +487,7 @@ class WasmGcDynamicArrays {
 		push(handled(representation.constantString("Object", result, [])));
 		for (type in named) {
 			push([LocalGet(typeLocal), I32Const(typeId(type)), I32Eq, If(null)]);
-			push(handled(representation.constantString(staticTypeName(type), result, [])));
+			push(handled(representation.constantString(WasmArraySemantics.staticTypeName(type), result, [])));
 			body.push(End);
 		}
 		return result;
@@ -576,7 +529,8 @@ class WasmGcDynamicArrays {
 			when([RefTest({nullable: false, heap: Type(wrapper())})], "Array");
 		when([RefTest({nullable: false, heap: Type(plan.bytesTypeIndex)})], "String");
 		for (type in ([I32, Bool, I64, F64]:Array<IrType>))
-			when([RefTest({nullable: false, heap: Type(plan.boxedPrimitiveType(type))})], staticTypeName(type));
+			when([RefTest({nullable: false, heap: Type(plan.boxedPrimitiveType(type))})],
+				WasmArraySemantics.staticTypeName(type));
 		when([RefIsNull], "null");
 		return result;
 	}
@@ -675,7 +629,7 @@ class WasmGcDynamicArrays {
 		];
 
 	/**
-	 * Convert a dynamic value for storage of `element` (`realtime_any_encode`): primitive storage
+	 * Convert a dynamic value for storage of `element` (`hx_any_encode`): primitive storage
 	 * unboxes numbers as a dynamic cast would, reference storage checks the value's runtime type.
 	 */
 	function encode(element:IrType, valueLocal:Int, typeLocal:Int):Int {
@@ -694,7 +648,7 @@ class WasmGcDynamicArrays {
 				]);
 				push([LocalGet(valueLocal), RefTest({nullable: false, heap: reference.heap}), If(null)]);
 				push([LocalGet(valueLocal), RefCast(reference), LocalSet(result)]);
-				var nested = nestedElement(element);
+				var nested = WasmArraySemantics.nestedElement(element, true);
 				if (nested != null) {
 					// Storage of arrays of `nested` holds only such arrays: one still dynamic takes the type, another is rejected.
 					push([
@@ -706,9 +660,9 @@ class WasmGcDynamicArrays {
 					var nestedType = allocateLocal(I32);
 					push([I32Const(typeId(nested)), LocalSet(nestedType)]);
 					raise(concatenate([
-						literal("Array element type mismatch: "),
+						literal(WasmArraySemantics.MSG_ELEMENT_TYPE_MISMATCH),
 						typeName(elementType(result)),
-						literal(" -> "),
+						literal(WasmArraySemantics.MSG_ARROW),
 						typeName(nestedType)
 					]), ElementTypeMismatch);
 					push([
@@ -741,7 +695,7 @@ class WasmGcDynamicArrays {
 
 	/**
 	 * True when a dynamic value converts to `element` without changing its meaning
-	 * (`realtime_array_accepts`): Int storage never truncates a Float, only Bool fills Bool storage.
+	 * (`hx_array_accepts`): Int storage never truncates a Float, only Bool fills Bool storage.
 	 */
 	function accepts(element:IrType, valueLocal:Int, result:Int):Void {
 		switch plan.valueType(element) {
@@ -756,7 +710,7 @@ class WasmGcDynamicArrays {
 					I32Or,
 					LocalSet(result)
 				]);
-				var nested = nestedElement(element);
+				var nested = WasmArraySemantics.nestedElement(element, true);
 				if (nested != null)
 					// An array held where arrays of `nested` are stored must have, or be able to take, that storage.
 					push([
@@ -773,18 +727,14 @@ class WasmGcDynamicArrays {
 						End
 					]);
 			default:
-				var boxes:Array<IrType> = switch element {
-					case Bool: [Bool];
-					case F64, F32: [I32, I64, F64];
-					default: [I32, I64];
-				};
+				var boxes = WasmArraySemantics.acceptedPrimitiveBoxes(element);
 				push([I32Const(0), LocalSet(result)]);
 				for (box in boxes)
 					push(isBox(valueLocal, box).concat([LocalGet(result), I32Or, LocalSet(result)]));
 		}
 	}
 
-	/** Box a stored element as a dynamic value (`realtime_any_read`): a sized number at its width (ADR 0024 decision 5). */
+	/** Box a stored element as a dynamic value (`hx_any_read`): a sized number at its width (ADR 0024 decision 5). */
 	function box(element:IrType, elementLocal:Int):Int {
 		var result = allocateLocal(plan.valueType(Dyn));
 		push(handled(representation.toDynamic(value(element), result, elementLocal)));
@@ -835,16 +785,16 @@ class WasmGcDynamicArrays {
 		retype(array, target);
 		body.push(Else);
 		raise(concatenate([
-			literal("Array element type mismatch: "),
+			literal(WasmArraySemantics.MSG_ELEMENT_TYPE_MISMATCH),
 			typeName(current),
-			literal(" -> "),
+			literal(WasmArraySemantics.MSG_ARROW),
 			typeName(target)
 		]), ElementTypeMismatch);
 		push([End, End, End]);
 	}
 
 	/**
-	 * Give dynamic storage its first concrete element type (`realtime_array_retype`). Every element
+	 * Give dynamic storage its first concrete element type (`hx_array_retype`). Every element
 	 * is validated before the array changes, then converted into new storage of the same capacity.
 	 */
 	function retype(array:Int, target:Int):Void
@@ -889,13 +839,13 @@ class WasmGcDynamicArrays {
 				LocalSet(indexText)
 			]);
 			raise(concatenate([
-				literal("Array element type mismatch: Dynamic -> "),
+				literal(WasmArraySemantics.MSG_ELEMENT_TYPE_MISMATCH + "Dynamic" + WasmArraySemantics.MSG_ARROW),
 				typeName(target),
-				literal(" (element "),
+				literal(WasmArraySemantics.MSG_ELEMENT_PREFIX),
 				indexText,
-				literal(" is "),
+				literal(WasmArraySemantics.MSG_IS),
 				valueTypeName(valueLocal),
-				literal(")")
+				literal(WasmArraySemantics.MSG_CLOSE_PAREN)
 			]), ElementTypeMismatch);
 			body.push(End);
 		});
@@ -918,7 +868,7 @@ class WasmGcDynamicArrays {
 		push([LocalGet(index), I32Const(0), I32LtS, LocalGet(index)]);
 		push(loadField(array, WasmGcTypePlan.arrayLengthFieldIndex()));
 		push([I32LtS, I32Eqz, I32Or, If(null)]);
-		raiseText("Array index out of bounds", IndexOutOfBounds);
+		raiseText(WasmArraySemantics.MSG_INDEX_OUT_OF_BOUNDS, IndexOutOfBounds);
 		body.push(End);
 	}
 
@@ -1300,7 +1250,7 @@ class WasmGcDynamicArrays {
 
 	function resize(array:Int, length:Int):Void {
 		push([LocalGet(length), I32Const(0), I32LtS, If(null)]);
-		raiseText("Array.resize length must be non-negative", NegativeResize);
+		raiseText(WasmArraySemantics.MSG_NEGATIVE_RESIZE, NegativeResize);
 		body.push(End);
 		if (compiler.backend.wasm.runtime.WasmValueLaneRuntime.isLinked(functions))
 			push([

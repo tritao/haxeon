@@ -4,7 +4,7 @@ import std.fs.FileError;
 
 #if !wasm
 /** The runtime's watch (native/watch/watch.h). */
-internal typedef WatcherHandle = hl.Abstract<"realtime_watcher">;
+internal typedef WatcherHandle = hl.Abstract<"hx_watcher">;
 
 @:hlNative("haxeon_runtime", "__watch_open")
 internal extern function nativeOpen():Null<WatcherHandle>;

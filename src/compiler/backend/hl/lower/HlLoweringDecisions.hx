@@ -308,7 +308,7 @@ class HlLoweringDecisions {
 	public static inline final ARRAY_DATA_OFFSET = 24;
 
 	/**
-	 * Where a managed Bytes object (`realtime_bytes` in the runtime's `runtime.h`) holds its data pointer: the word after its
+	 * Where a managed Bytes object (`hx_bytes` in the runtime's `runtime.h`) holds its data pointer: the word after its
 	 * header, as a String holds its characters. A direct C call passes that word for a Bytes argument.
 	 */
 	public static inline final BYTES_DATA_OFFSET = 8;
@@ -460,7 +460,7 @@ class HlLoweringDecisions {
 			case IrType.RawPtr: code == CValueCode.Pointer;
 			// Its data pointer, or null for a null Bytes (`isManagedBytes`).
 			case IrType.ManagedBytes: code == CValueCode.Pointer;
-			case IrType.Abstract(sym) if (sym == compiler.ir.IrTypeTools.REALTIME_BYTES): code == CValueCode.Pointer;
+			case IrType.Abstract(sym) if (sym == compiler.ir.IrTypeTools.HX_BYTES): code == CValueCode.Pointer;
 			case _: false;
 		};
 
@@ -480,7 +480,7 @@ class HlLoweringDecisions {
 	public static function isManagedBytes(type:IrType):Bool
 		return switch type {
 			case IrType.ManagedBytes: true;
-			case IrType.Abstract(sym) if (sym == compiler.ir.IrTypeTools.REALTIME_BYTES): true;
+			case IrType.Abstract(sym) if (sym == compiler.ir.IrTypeTools.HX_BYTES): true;
 			case _: false;
 		};
 
@@ -587,7 +587,7 @@ class HlLoweringDecisions {
 	static function unsupportedCDispatchArgument(type:IrType):Bool
 		return switch type {
 			case I32, I64, IrType.Bool, F32, F64, IrType.Bytes, IrType.RawPtr, IrType.ManagedBytes: false;
-			case IrType.Abstract(sym) if (sym == compiler.ir.IrTypeTools.REALTIME_BYTES
+			case IrType.Abstract(sym) if (sym == compiler.ir.IrTypeTools.HX_BYTES
 				|| sym == compiler.ir.IrTypeTools.NATIVE_POINTER
 				|| sym == compiler.ir.IrTypeTools.NATIVE_CALLBACK): false;
 			default: true;
@@ -597,7 +597,7 @@ class HlLoweringDecisions {
 		return switch type {
 			case I32, I64, IrType.Bool, F32, F64, IrType.Bytes, IrType.RawPtr, IrType.ManagedBytes: false;
 			case IrType.Abstract(sym) if (sym == compiler.ir.IrTypeTools.NATIVE_POINTER
-				|| sym == compiler.ir.IrTypeTools.REALTIME_BYTES): false;
+				|| sym == compiler.ir.IrTypeTools.HX_BYTES): false;
 			default: true;
 		};
 
@@ -610,14 +610,14 @@ class HlLoweringDecisions {
 	public static function isManagedPointerBytes(native:IrCNative):Bool
 		return native.pointerLength != null && switch native.result {
 			case IrType.ManagedBytes: true;
-			case IrType.Abstract(sym) if (sym == compiler.ir.IrTypeTools.REALTIME_BYTES): true;
+			case IrType.Abstract(sym) if (sym == compiler.ir.IrTypeTools.HX_BYTES): true;
 			case _: false;
 		};
 
 	public static function isAggregateResult(native:IrCNative):Bool
 		return native.pointerLength == null && switch (native.result) {
 			case IrType.ManagedBytes: true;
-			case IrType.Abstract(sym) if (sym == compiler.ir.IrTypeTools.REALTIME_BYTES): true;
+			case IrType.Abstract(sym) if (sym == compiler.ir.IrTypeTools.HX_BYTES): true;
 			case _: false;
 		};
 

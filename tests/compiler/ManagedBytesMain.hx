@@ -39,7 +39,7 @@ class ManagedBytesMain {
 
 		var symbols = new HlSymbolTable(),
 			managedBytesIndex = symbols.internType(ManagedBytes),
-			runtimeAbstractIndex = symbols.internType(Abstract(SymbolTable.intern("realtime_bytes")));
+			runtimeAbstractIndex = symbols.internType(Abstract(SymbolTable.intern("hx_bytes")));
 		expect(managedBytesIndex == runtimeAbstractIndex,
 			"managed bytes must share the runtime abstract HashLink type");
 
@@ -53,8 +53,8 @@ class ManagedBytesMain {
 			}
 		], "bytes");
 		expect(header.indexOf("HL_PRIM void bytes_consume(void * arg0);") >= 0
-			&& header.indexOf("DEFINE_PRIM(_VOID, consume, _ABSTRACT(realtime_bytes));") >= 0
-			&& header.indexOf("realtime_bytes *") < 0,
+			&& header.indexOf("DEFINE_PRIM(_VOID, consume, _ABSTRACT(hx_bytes));") >= 0
+			&& header.indexOf("hx_bytes *") < 0,
 			"C headers must keep managed byte storage opaque while preserving the HashLink ABI type");
 
 		Sys.println("PASS: managed byte ABI type, persistence, and backend representation");

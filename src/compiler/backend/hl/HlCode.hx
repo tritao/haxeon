@@ -184,7 +184,7 @@ enum HlTypeDef {
 	/**
 	 * `classId`: the class's dense id (`IrProgram.classIds`), the key of the interface dispatch tables, or -1 for none. `interfaces`:
 	 * the virtual types of the interfaces the class itself declares, closed over interface bases (a base's are its own), which a
-	 * reflective type test reads (`realtime_implements`).
+	 * reflective type test reads (`hx_implements`).
 	 */
 	Object(name:Int, base:Int, global:Int, fields:Array<HlObjectField>, methods:Array<HlObjectMethod>,
 		bindings:Array<Int>, classId:Int, interfaces:Array<Int>);

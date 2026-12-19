@@ -10,7 +10,7 @@ import compiler.ir.pipeline.IrFunctionIndex;
 import compiler.ir.pipeline.IrFunctionPass;
 import compiler.ir.pipeline.IrFunctionPass.IrStageRun;
 import compiler.ir.reuse.IrFactReader;
-import compiler.query.WrittenQueryKind;
+import compiler.ir.reuse.IrStageMemos.IrWarmCache;
 
 /** Direct contributions only. Reachability and the class/interface closure belong to the current run. */
 class IrTypeCreationCache {
@@ -46,7 +46,7 @@ class IrUninstantiatedTypeNulls extends IrFunctionPass {
 	static inline final CLASS_CREATED = 1;
 	static inline final INTERFACE_CREATED = 2;
 
-	final cache:Null<WrittenQueryKind<IrTypeCreationCache>>;
+	final cache:Null<IrWarmCache<IrTypeCreationCache>>;
 
 	var createdTypes:Map<String, Bool> = [];
 	var parentOf:Map<String, String> = [];
@@ -62,7 +62,7 @@ class IrUninstantiatedTypeNulls extends IrFunctionPass {
 	final interfaces:Array<IrInterface>;
 
 	public function new(scratch:IrPassScratch, reached:Null<compiler.core.Symbol.SymbolMap<Bool>>,
-			objects:Array<IrObject>, interfaces:Array<IrInterface>, ?cache:WrittenQueryKind<IrTypeCreationCache>) {
+			objects:Array<IrObject>, interfaces:Array<IrInterface>, ?cache:IrWarmCache<IrTypeCreationCache>) {
 		this.cache = cache;
 		this.scratch = scratch;
 		this.reached = reached;
@@ -108,12 +108,12 @@ class IrUninstantiatedTypeNulls extends IrFunctionPass {
 		}
 		// A delta run preserves the ordered function names, so calls still resolve to the same
 		// internal/external boundary. Any other input (including restart) needs a fresh table.
-		var state = store.value(0), changed = run.changed;
+		var state = store.get(), changed = run.changed;
 		if (state == null || changed == null || state.run != run.since) {
 			state = new IrTypeCreationCache(run.number, functions.length);
-			store.write(0, state);
+			store.set(state);
 		} else {
-			store.changeInPlace(0);
+			store.changeInPlace();
 			for (index in changed)
 				state.byPosition[index] = null;
 			state.run = run.number;

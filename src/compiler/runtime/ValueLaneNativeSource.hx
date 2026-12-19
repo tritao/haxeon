@@ -20,14 +20,14 @@ class ValueLaneNativeSource {
 		// The C name of each callee, by what it declares: a policy function its role, a primitive its runtime symbol.
 		for (fn in program.functions)
 			names.set(fn.name, switch fn.kind {
-				case ValueLaneRuntime(role): "realtime_lane_" + cName(IrValueLaneRuntime.roleName(role));
+				case ValueLaneRuntime(role): "hx_lane_" + cName(IrValueLaneRuntime.roleName(role));
 				default: throw new InternalError('Unexpected lane runtime function: ${fn.name}');
 			});
 		for (native in program.natives) {
 			var operation = IrValueLaneRuntime.storageOperation(native);
 			if (operation == null)
 				throw new InternalError('Unexpected lane runtime native: ${native.name}');
-			names.set(native.name, "realtime_lane_storage_" + cName(IrValueLaneRuntime.storageText(operation)));
+			names.set(native.name, "hx_lane_storage_" + cName(IrValueLaneRuntime.storageText(operation)));
 		}
 		out.add("/* Generated from compiler.ir.passes.values.IrValueLaneRuntime. Do not edit. */\n");
 		for (fn in program.functions) out.add(signature(fn, names) + ";\n");

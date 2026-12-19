@@ -68,6 +68,7 @@ class Future<T> {
 	}
 
 	@:allow(std.async.Promise)
+	@:noWarning("throw-non-exception")
 	function finish(value:Outcome<T>, ?beforeCallbacks:Void->Void):Void {
 		if (outcome != null) return;
 		outcome = value;

@@ -171,7 +171,7 @@ class Date {
 }
 #else
 /** A date and time, to the second, in the host's local time zone or in UTC. Months count from 0. */
-extern abstract Date(hl.Abstract<"realtime_date">) {
+extern abstract Date(hl.Abstract<"hx_date">) {
 	/** The local time `year`-`month`-`day` `hour`:`min`:`sec` (months from 0), as Haxe's Date. */
 	@:hlNative("haxeon_runtime", "__date_new")
 	public function new(year:Int, month:Int, day:Int, hour:Int, min:Int, sec:Int);

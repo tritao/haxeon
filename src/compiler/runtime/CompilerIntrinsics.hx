@@ -44,11 +44,11 @@ class CompilerIntrinsics {
 		definitions.push(native("__reflect_set_field", "haxeon_runtime", "__reflect_set_field",
 			[TDynamic, TString, TDynamic], TVoid));
 		definitions.push(native("__iterator_new", "haxeon_runtime", "__iterator_new", [TDynamic],
-			TNativeAbstract("realtime_iterator")));
+			TNativeAbstract("hx_iterator")));
 		definitions.push(pureNative("__iterator_has_next", "haxeon_runtime", "__iterator_has_next",
-			[TNativeAbstract("realtime_iterator")], TBool));
+			[TNativeAbstract("hx_iterator")], TBool));
 		definitions.push(native("__iterator_next", "haxeon_runtime", "__iterator_next",
-			[TNativeAbstract("realtime_iterator")], TDynamic));
+			[TNativeAbstract("hx_iterator")], TDynamic));
 		definitions.push(pureNative("__reflect_is_object", "haxeon_runtime", "__reflect_is_object", [TDynamic], TBool));
 		definitions.push(pureNative("__math_ceil", "haxeon_runtime", "__math_ceil", [TFloat], TInt));
 		definitions.push(pureNative("__math_floor", "haxeon_runtime", "__math_floor", [TFloat], TInt));

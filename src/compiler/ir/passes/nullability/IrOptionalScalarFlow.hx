@@ -325,7 +325,7 @@ class IrOptionalScalarFlow extends IrFunctionPass {
 			for (fn in candidates)
 				versions.set(fn.symbol.symbolId(), fn.version);
 		if (known != null && !known.checks) {
-			var cache = known.optionalScalarFlowCache.value(0);
+			var cache = known.optionalScalarFlowCache.get();
 			if (choiceKept && cache != null
 				&& cache.functionsIn.length == functions.length
 				&& IrWalkTables.sameObjectList(cache.declarationsIn, declarations)
@@ -351,7 +351,7 @@ class IrOptionalScalarFlow extends IrFunctionPass {
 					}
 				}
 				if (ok) {
-					known.optionalScalarFlowCache.changeInPlace(0);
+					known.optionalScalarFlowCache.changeInPlace();
 					if (dirty != null)
 						for (idx in dirty)
 							cache.functionsIn[idx] = functions[idx];
@@ -369,7 +369,7 @@ class IrOptionalScalarFlow extends IrFunctionPass {
 				functionsIn: functions.copy(),
 				candidates: savedCandidates
 			};
-			known.optionalScalarFlowCache.write(0, pendingCache);
+			known.optionalScalarFlowCache.set(pendingCache);
 		}
 	}
 

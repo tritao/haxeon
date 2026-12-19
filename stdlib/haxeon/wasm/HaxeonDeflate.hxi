@@ -1,0 +1,11 @@
+// Internal C ABI. The compiler links these functions into the guest; they are never host imports.
+interface HaxeonDeflate @target("portable-abi32") @library("haxeon_deflate") {
+  extern fn compress(input: ptr<const<u8>> @in_array("length"), length: u32,
+    output: ptr<u8> @in_array("output_length"), output_length: u32,
+    scratch: ptr<u8> @in_array("scratch_length"), scratch_length: u32) -> i32 @symbol("haxeon_deflate_compress");
+  extern fn decompress(input: ptr<const<u8>> @in_array("length"), length: u32,
+    output: ptr<u8> @in_array("output_length"), output_length: u32,
+    scratch: ptr<u8> @in_array("scratch_length"), scratch_length: u32) -> i32 @symbol("haxeon_deflate_decompress");
+  extern fn crc32(input: ptr<const<u8>> @in_array("length"), length: u32) -> i32 @symbol("haxeon_crc32");
+  extern fn adler32(input: ptr<const<u8>> @in_array("length"), length: u32) -> i32 @symbol("haxeon_adler32");
+}

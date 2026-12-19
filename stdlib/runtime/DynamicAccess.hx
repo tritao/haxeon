@@ -57,12 +57,12 @@ internal function nativeField(object:Dynamic, name:String):Dynamic {
 internal function nativeSetField(object:Dynamic, name:String, value:Dynamic):Void {
 	// As HashLink's field store: a null object is a null access, not an object without the field.
 	if (object == null)
-		throw "Null access";
+		throw new std.RuntimeError(NullAccess, "Null access");
 	var dynamicObject = DynamicObject.of(object);
 	if (dynamicObject != null)
 		dynamicObject.set(name, value);
 	else if (!objectSetField(object, name, value))
-		throw 'Cannot add field "$name" to a typed object on Wasm';
+		throw new std.RuntimeError(InvalidState, 'Cannot add field "$name" to a typed object on Wasm');
 }
 
 internal function nativeHasField(object:Dynamic, name:String):Bool {

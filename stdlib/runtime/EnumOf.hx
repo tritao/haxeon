@@ -36,7 +36,7 @@ function enumParameters(value:Dynamic):Array<Dynamic>
 function enumConstructor(value:Dynamic):String {
 	var descriptor = enumOf(value);
 	if (descriptor == null)
-		throw "Not an enum value";
+		throw new std.RuntimeError(InvalidCast, "Not an enum value");
 	return descriptor.cases()[enumIndex(value)];
 }
 
@@ -80,6 +80,7 @@ internal function create(type:TypeDescriptor, index:Int, arguments:Null<Array<Dy
  * The case `index` of the enum `e`, made with `params`. Throws for an index out of range, for a case with arguments given
  * none, and for a count of arguments the case does not take. A generic enum held as a value is made at `Dynamic` arguments.
  */
+@:noWarning("throw-non-exception")
 function createEnumIndex<T>(e:Enum<T>, index:Int, ?params:Array<Dynamic>):T {
 	var value = create(cast e, index, params);
 	if (value == null)
@@ -88,6 +89,7 @@ function createEnumIndex<T>(e:Enum<T>, index:Int, ?params:Array<Dynamic>):T {
 }
 
 /** The case of the enum `e` named `constr`, made with `params`, as `createEnumIndex` makes it; throws for an unknown name. */
+@:noWarning("throw-non-exception")
 function createEnum<T>(e:Enum<T>, constr:String, ?params:Array<Dynamic>):T {
 	var index = e.cases().indexOf(constr);
 	if (index < 0)

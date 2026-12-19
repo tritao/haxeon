@@ -8,6 +8,7 @@ import std.Disposable;
 	`NativeSpan.borrow` of one of its spans runs, since the callback's `@:scoped` span reads without checking the owner:
 	`dispose()` throws instead, and the memory stays open until the borrow returns.
 **/
+@:noWarning("throw-non-exception")
 abstract class NativeSpanOwner implements Disposable {
 	var closed = false;
 

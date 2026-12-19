@@ -302,20 +302,20 @@ class CModule {
 		var slot = id.isNone() ? null : slots.get(id);
 		if (slot != null && slot >= 0 && slot < nativeSymbols.length) {
 			var symbol = nativeSymbols[slot];
-			if (symbol != null && StringTools.startsWith(symbol, "realtime_"))
-				return symbol.substr("realtime_".length);
+			if (symbol != null && StringTools.startsWith(symbol, "hx_"))
+				return symbol.substr("hx_".length);
 		}
 		return name;
 	}
 
 	/**
 	 * The C function a native of `library` is, by the convention of its library's `HL_NAME`: the VM's own natives are `hl_`,
-	 * the Haxeon runtime's `realtime_`. Natives of other libraries, which load at run time, are called through the slot table.
+	 * the Haxeon runtime's `hx_`. Natives of other libraries, which load at run time, are called through the slot table.
 	 */
 	static function nativeSymbol(library:String, name:String):Null<String>
 		return switch library {
 			case "std": "hl_" + name;
-			case "haxeon_runtime": "realtime_" + name;
+			case "haxeon_runtime": "hx_" + name;
 			default: null;
 		};
 

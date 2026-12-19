@@ -78,7 +78,7 @@ class IrInlineEnumLowering {
 		// Without a session no run tells what it changed.
 		if (stageMemos == null && changes != null)
 			changes.clear();
-		var kept = stageMemos == null ? null : stageMemos.inlineEnumSetup.value(0);
+		var kept = stageMemos == null ? null : stageMemos.inlineEnumSetup.get();
 		if (kept != null && !kept.reads(program, target, canonicalObjects))
 			kept = null;
 		var checks = stageMemos != null && stageMemos.checks;
@@ -89,7 +89,7 @@ class IrInlineEnumLowering {
 		var eligibility = new IrInlineEnumEligibility(program, decisionLayout, reflectableObjects, builder, stageMemos,
 			changes == null ? null : changes.outputRun(program.functions.length));
 		if (stageMemos != null && kept == null)
-			stageMemos.inlineEnumSetup.write(0, null);
+			stageMemos.inlineEnumSetup.set(null);
 		if (Maps.isEmpty(eligibility.allowed))
 			return program;
 		var selected = kept != null && kept.selects(eligibility.allowed) ? kept : null;
@@ -100,9 +100,9 @@ class IrInlineEnumLowering {
 			throw new InternalError('--check-reuse: the inline enum lowering reused a setup that differs from making it now');
 		// A setup reused is taken, as its layouts keep what they work out in place.
 		if (stageMemos != null && setup == kept)
-			stageMemos.inlineEnumSetup.changeInPlace(0);
+			stageMemos.inlineEnumSetup.changeInPlace();
 		else if (stageMemos != null)
-			stageMemos.inlineEnumSetup.write(0, setup);
+			stageMemos.inlineEnumSetup.set(setup);
 		var result = new IrProgram(program.entryPoint);
 		result.enums = setup.enums;
 		result.interfaces = setup.interfaces;

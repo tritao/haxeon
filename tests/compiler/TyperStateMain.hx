@@ -1,6 +1,7 @@
 using compiler.compilation.BackendArtifact.BackendArtifacts;
 import compiler.CompileOptions;
 import compiler.Compiler;
+import compiler.core.Symbol.SymbolTable;
 import compiler.core.Diagnostic.CompileError;
 import compiler.ir.IrSymbol;
 
@@ -354,16 +355,15 @@ class TyperStateMain {
 		}
 		for (step in steps)
 			try {
-				var typeUses = compiler.sessionScope.programTypeUses,
-					uses = typeUses == null ? null : typeUses.get("Source"),
+				var sourceKey = SymbolTable.intern("Source").toInt(),
+					uses = compiler.sessionScope.typeUses.kept(sourceKey),
 					before = uses == null ? null : @:privateAccess uses.resolved;
 				if (before == null)
 					throw "Source keeps no resolved owners";
 				files.set(step.path, step.text);
 				compiler.update(step.path, step.text);
 				var warm = compiler.compile("Main"),
-					warmTypeUses = compiler.sessionScope.programTypeUses,
-					keptUses = warmTypeUses == null ? null : warmTypeUses.get("Source"),
+					keptUses = compiler.sessionScope.typeUses.kept(sourceKey),
 					after = keptUses == null ? null : @:privateAccess keptUses.resolved;
 				if (step.keeps != null && step.keeps != (keptUses == uses))
 					throw step.keeps ? "the build did not keep Source's uses" : "the build kept Source's uses";

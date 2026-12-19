@@ -5,7 +5,7 @@ package std.fs;
 #end
 import std.fs.FileNatives;
 
-internal typedef LockHandle = hl.Abstract<"realtime_file_lock">;
+internal typedef LockHandle = hl.Abstract<"hx_file_lock">;
 
 @:hlNative("haxeon_runtime", "__fs_lock_try")
 internal extern function nativeTry(path:String):Null<LockHandle>;

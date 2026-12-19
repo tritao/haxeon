@@ -196,8 +196,8 @@ static void haxeon_native_pointer_finalize( void *value ) {
 	pointer->control = NULL;
 }
 
-HL_PRIM haxeon_native_pointer *HL_NAME(structGetPointer)( realtime_bytes *bytes, int offset, bool nullable ) {
-	realtime_bytes_bounds(bytes,offset,sizeof(void *));
+HL_PRIM haxeon_native_pointer *HL_NAME(structGetPointer)( hx_bytes *bytes, int offset, bool nullable ) {
+	hx_bytes_bounds(bytes,offset,sizeof(void *));
 	void *value;
 	memcpy(&value,bytes->data + offset,sizeof(value));
 	if( value == NULL ) {
@@ -210,10 +210,10 @@ HL_PRIM haxeon_native_pointer *HL_NAME(structGetPointer)( realtime_bytes *bytes,
 	pointer->value = value;
 	return pointer;
 }
-DEFINE_PRIM(_ABSTRACT(native_pointer),structGetPointer,_ABSTRACT(realtime_bytes) _I32 _BOOL);
+DEFINE_PRIM(_ABSTRACT(native_pointer),structGetPointer,_ABSTRACT(hx_bytes) _I32 _BOOL);
 
-HL_PRIM void HL_NAME(structSetPointer)( realtime_bytes *bytes, int offset, haxeon_native_pointer *pointer, bool nullable ) {
-	realtime_bytes_bounds(bytes,offset,sizeof(void *));
+HL_PRIM void HL_NAME(structSetPointer)( hx_bytes *bytes, int offset, haxeon_native_pointer *pointer, bool nullable ) {
+	hx_bytes_bounds(bytes,offset,sizeof(void *));
 	void *value = NULL;
 	if( pointer == NULL ) {
 		if( !nullable ) hl_error("Cannot assign NULL to a non-null HXI structure pointer field");
@@ -223,18 +223,18 @@ HL_PRIM void HL_NAME(structSetPointer)( realtime_bytes *bytes, int offset, haxeo
 	}
 	memcpy(bytes->data + offset,&value,sizeof(value));
 }
-DEFINE_PRIM(_VOID,structSetPointer,_ABSTRACT(realtime_bytes) _I32 _ABSTRACT(native_pointer) _BOOL);
+DEFINE_PRIM(_VOID,structSetPointer,_ABSTRACT(hx_bytes) _I32 _ABSTRACT(native_pointer) _BOOL);
 
-HL_PRIM void HL_NAME(structSetBorrowedBytes)( realtime_bytes *bytes, int offset, realtime_bytes *value ) {
-	realtime_bytes_bounds(bytes,offset,sizeof(void *));
+HL_PRIM void HL_NAME(structSetBorrowedBytes)( hx_bytes *bytes, int offset, hx_bytes *value ) {
+	hx_bytes_bounds(bytes,offset,sizeof(void *));
 	if( value == NULL ) hl_error("Cannot assign NULL to a borrowed HXI structure array");
 	void *pointer = value->data;
 	memcpy(bytes->data + offset,&pointer,sizeof(pointer));
 }
-DEFINE_PRIM(_VOID,structSetBorrowedBytes,_ABSTRACT(realtime_bytes) _I32 _ABSTRACT(realtime_bytes));
+DEFINE_PRIM(_VOID,structSetBorrowedBytes,_ABSTRACT(hx_bytes) _I32 _ABSTRACT(hx_bytes));
 
-HL_PRIM vstring *HL_NAME(structGetUtf8)( realtime_bytes *bytes, int offset, bool nullable ) {
-	realtime_bytes_bounds(bytes,offset,sizeof(void *));
+HL_PRIM vstring *HL_NAME(structGetUtf8)( hx_bytes *bytes, int offset, bool nullable ) {
+	hx_bytes_bounds(bytes,offset,sizeof(void *));
 	const char *value = NULL;
 	memcpy(&value,bytes->data + offset,sizeof(value));
 	if( value == NULL ) {
@@ -242,23 +242,23 @@ HL_PRIM vstring *HL_NAME(structGetUtf8)( realtime_bytes *bytes, int offset, bool
 		hl_error("Non-null HXI UTF-8 structure field contains NULL");
 	}
 	if( haxeon_native_utf8_size(value) < 0 ) hl_error("HXI structure field contains invalid UTF-8");
-	return realtime_string_from_utf8(value);
+	return hx_string_from_utf8(value);
 }
-DEFINE_PRIM(_STRING,structGetUtf8,_ABSTRACT(realtime_bytes) _I32 _BOOL);
+DEFINE_PRIM(_STRING,structGetUtf8,_ABSTRACT(hx_bytes) _I32 _BOOL);
 
-HL_PRIM void HL_NAME(structSetUtf8)( realtime_bytes *bytes, int offset, vstring *input, bool nullable ) {
-	realtime_bytes_bounds(bytes,offset,sizeof(void *));
+HL_PRIM void HL_NAME(structSetUtf8)( hx_bytes *bytes, int offset, vstring *input, bool nullable ) {
+	hx_bytes_bounds(bytes,offset,sizeof(void *));
 	if( input == NULL && !nullable ) hl_error("Cannot assign NULL to a non-null HXI UTF-8 structure field");
 	const char *value = NULL;
 	int length = 0;
 	if( input != NULL ) {
-		value = realtime_string_utf8(input);
+		value = hx_string_utf8(input);
 		length = haxeon_native_utf8_size(value);
 		if( length < 0 || memchr(value,0,(size_t)length) != NULL ) hl_error("HXI UTF-8 structure field is invalid");
 	}
-	realtime_bytes_owned_utf8_set(bytes,offset,value,length);
+	hx_bytes_owned_utf8_set(bytes,offset,value,length);
 }
-DEFINE_PRIM(_VOID,structSetUtf8,_ABSTRACT(realtime_bytes) _I32 _STRING _BOOL);
+DEFINE_PRIM(_VOID,structSetUtf8,_ABSTRACT(hx_bytes) _I32 _STRING _BOOL);
 
 static ffi_type *haxeon_native_ffi_type( int type, bool result ) {
 	switch( type ) {
@@ -284,10 +284,10 @@ static ffi_type *haxeon_native_ffi_type( int type, bool result ) {
 static void haxeon_native_callback_finalize( void *value );
 static bool haxeon_native_parse_signature( const char *signature, unsigned char *arguments, ffi_type **argument_types, int *argument_sizes,
 	int *argument_aligns, int *argument_count, int *result, ffi_type **result_type, int *result_size, int *result_align, ffi_abi *abi );
-static bool haxeon_native_parse_callback_metadata( realtime_bytes *bytes, int count, int *values );
+static bool haxeon_native_parse_callback_metadata( hx_bytes *bytes, int count, int *values );
 
-static haxeon_native_callback *haxeon_native_callback_prepare( realtime_bytes *signature_bytes, realtime_bytes *pointer_sizes,
-	realtime_bytes *pointer_nullable ) {
+static haxeon_native_callback *haxeon_native_callback_prepare( hx_bytes *signature_bytes, hx_bytes *pointer_sizes,
+	hx_bytes *pointer_nullable ) {
 	char *signature = signature_bytes == NULL ? NULL : haxeon_native_string(signature_bytes->data,signature_bytes->length);
 	if( signature == NULL ) hl_error("Native callback requires a valid signature");
 	haxeon_native_callback *callback = (haxeon_native_callback *)hl_gc_alloc_finalizer(sizeof(haxeon_native_callback));
@@ -405,8 +405,8 @@ static vdynamic *haxeon_native_callback_argument( haxeon_native_callback *callba
 			hl_gc_store_ref(&result->v.ptr,wrapped,result->t);
 			return result;
 		}
-		if( strcmp(name,"realtime_bytes") == 0 && callback->pointer_sizes[index] > 0 ) {
-			realtime_bytes *wrapped = realtime_bytes_wrap((vbyte *)pointer,callback->pointer_sizes[index]);
+		if( strcmp(name,"hx_bytes") == 0 && callback->pointer_sizes[index] > 0 ) {
+			hx_bytes *wrapped = hx_bytes_wrap((vbyte *)pointer,callback->pointer_sizes[index]);
 			hl_gc_store_ref(&result->v.ptr,wrapped,result->t);
 			return result;
 		}
@@ -415,11 +415,11 @@ static vdynamic *haxeon_native_callback_argument( haxeon_native_callback *callba
 	}
 	case HAXEON_NATIVE_AGGREGATE: {
 		hl_type *expected = callback->closure->t->fun->args[index];
-		if( expected->kind != HABSTRACT || strcmp(hl_to_utf8(expected->abs_name),"realtime_bytes") != 0 ) {
+		if( expected->kind != HABSTRACT || strcmp(hl_to_utf8(expected->abs_name),"hx_bytes") != 0 ) {
 			*valid = false;
 			return NULL;
 		}
-		realtime_bytes *wrapped = realtime_bytes_wrap((vbyte *)value,callback->argument_sizes[index]);
+		hx_bytes *wrapped = hx_bytes_wrap((vbyte *)value,callback->argument_sizes[index]);
 		result = hl_alloc_dynamic(expected);
 		hl_gc_store_ref(&result->v.ptr,wrapped,result->t);
 		return result;
@@ -431,7 +431,7 @@ static vdynamic *haxeon_native_callback_argument( haxeon_native_callback *callba
 			return NULL;
 		}
 		if( haxeon_native_utf8_size(pointer) < 0 ) { *valid = false; return NULL; }
-		return (vdynamic *)realtime_string_from_utf8(pointer);
+		return (vdynamic *)hx_string_from_utf8(pointer);
 	}
 	default: return NULL;
 	}
@@ -442,9 +442,9 @@ static void haxeon_native_callback_invalidate( vdynamic *argument ) {
 	const char *name = hl_to_utf8(argument->t->abs_name);
 	if( strcmp(name,"native_pointer") == 0 )
 		((haxeon_native_pointer *)argument->v.ptr)->value = NULL;
-	else if( strcmp(name,"realtime_bytes") == 0 ) {
-		((realtime_bytes *)argument->v.ptr)->data = NULL;
-		((realtime_bytes *)argument->v.ptr)->length = 0;
+	else if( strcmp(name,"hx_bytes") == 0 ) {
+		((hx_bytes *)argument->v.ptr)->data = NULL;
+		((hx_bytes *)argument->v.ptr)->length = 0;
 	}
 }
 
@@ -496,11 +496,11 @@ static void haxeon_native_callback_dispatch( ffi_cif *cif, void *output, void **
 	bool raised = false;
 	vdynamic *result = hl_dyn_call_safe(callback->closure,arguments,callback->argument_count,&raised);
 	if( callback->result_code == HAXEON_NATIVE_AGGREGATE && !raised && result != NULL ) {
-		if( result->t == NULL || result->t->kind != HABSTRACT || strcmp(hl_to_utf8(result->t->abs_name),"realtime_bytes") != 0 ) {
+		if( result->t == NULL || result->t->kind != HABSTRACT || strcmp(hl_to_utf8(result->t->abs_name),"hx_bytes") != 0 ) {
 			haxeon_native_callback_set_error(callback,HAXEON_CALLBACK_ERROR_AGGREGATE_CONTRACT,"Native callback returned a value that violates its HXI aggregate contract");
 			haxeon_native_callback_zero(callback,output);
 		} else {
-			realtime_bytes *bytes = (realtime_bytes *)result->v.ptr;
+			hx_bytes *bytes = (hx_bytes *)result->v.ptr;
 			if( bytes == NULL || bytes->data == NULL || bytes->length != callback->result_size ) {
 				haxeon_native_callback_set_error(callback,HAXEON_CALLBACK_ERROR_AGGREGATE_CONTRACT,"Native callback returned an aggregate with the wrong size");
 				haxeon_native_callback_zero(callback,output);
@@ -514,10 +514,10 @@ static void haxeon_native_callback_dispatch( ffi_cif *cif, void *output, void **
 		if( result == NULL ) {
 			if( callback->result_code == HAXEON_NATIVE_UTF8 )
 				haxeon_native_callback_set_error(callback,HAXEON_CALLBACK_ERROR_STRING_CONTRACT,"Native callback returned NULL for a non-null UTF-8 result");
-		} else if( !realtime_is_string(result) )
+		} else if( !hx_is_string(result) )
 			haxeon_native_callback_set_error(callback,HAXEON_CALLBACK_ERROR_STRING_CONTRACT,"Native callback returned a non-string UTF-8 result");
 		else {
-			const char *converted = realtime_string_utf8((vstring *)result);
+			const char *converted = hx_string_utf8((vstring *)result);
 			int length = haxeon_native_utf8_size(converted);
 			if( length < 0 )
 				haxeon_native_callback_set_error(callback,HAXEON_CALLBACK_ERROR_STRING_CONTRACT,"Native callback returned invalid UTF-8");
@@ -895,7 +895,7 @@ static bool haxeon_native_parse_signature( const char *signature, unsigned char 
 	return true;
 }
 
-static bool haxeon_native_parse_callback_metadata( realtime_bytes *bytes, int count, int *values ) {
+static bool haxeon_native_parse_callback_metadata( hx_bytes *bytes, int count, int *values ) {
 	if( bytes == NULL ) return count == 0;
 	char *text = haxeon_native_string(bytes->data,bytes->length), *cursor = text;
 	if( text == NULL ) return false;
@@ -913,8 +913,8 @@ static bool haxeon_native_parse_callback_metadata( realtime_bytes *bytes, int co
 	return count > 0 || bytes->length == 0;
 }
 
-HL_PRIM haxeon_native_callback *HL_NAME(native_callback_create)( realtime_bytes *signature_bytes, realtime_bytes *pointer_sizes,
-	realtime_bytes *pointer_nullable, vdynamic *value ) {
+HL_PRIM haxeon_native_callback *HL_NAME(native_callback_create)( hx_bytes *signature_bytes, hx_bytes *pointer_sizes,
+	hx_bytes *pointer_nullable, vdynamic *value ) {
 	if( signature_bytes == NULL || value == NULL || value->t == NULL || value->t->kind != HFUN ) {
 		hl_error("Native callback requires a valid signature and function");
 	}
@@ -930,10 +930,10 @@ HL_PRIM haxeon_native_callback *HL_NAME(native_callback_create)( realtime_bytes 
 	}
 	return callback;
 }
-DEFINE_PRIM(_ABSTRACT(native_callback),native_callback_create,_ABSTRACT(realtime_bytes) _ABSTRACT(realtime_bytes) _ABSTRACT(realtime_bytes) _DYN);
+DEFINE_PRIM(_ABSTRACT(native_callback),native_callback_create,_ABSTRACT(hx_bytes) _ABSTRACT(hx_bytes) _ABSTRACT(hx_bytes) _DYN);
 
-HL_PRIM haxeon_native_callback *HL_NAME(native_callback_from_pointer)( realtime_bytes *signature_bytes, realtime_bytes *pointer_sizes,
-	realtime_bytes *pointer_nullable, haxeon_native_pointer *pointer ) {
+HL_PRIM haxeon_native_callback *HL_NAME(native_callback_from_pointer)( hx_bytes *signature_bytes, hx_bytes *pointer_sizes,
+	hx_bytes *pointer_nullable, haxeon_native_pointer *pointer ) {
 	if( pointer == NULL || pointer->value == NULL ) hl_error("Native callback pointer is NULL or closed");
 	haxeon_native_callback *callback = haxeon_native_callback_prepare(signature_bytes,pointer_sizes,pointer_nullable);
 	callback->code = pointer->value;
@@ -941,7 +941,7 @@ HL_PRIM haxeon_native_callback *HL_NAME(native_callback_from_pointer)( realtime_
 	if( callback->control != NULL ) atomic_fetch_add_explicit(&callback->control->references, 1, memory_order_relaxed);
 	return callback;
 }
-DEFINE_PRIM(_ABSTRACT(native_callback),native_callback_from_pointer,_ABSTRACT(realtime_bytes) _ABSTRACT(realtime_bytes) _ABSTRACT(realtime_bytes) _ABSTRACT(native_pointer));
+DEFINE_PRIM(_ABSTRACT(native_callback),native_callback_from_pointer,_ABSTRACT(hx_bytes) _ABSTRACT(hx_bytes) _ABSTRACT(hx_bytes) _ABSTRACT(native_pointer));
 
 HL_PRIM bool HL_NAME(native_callback_close)( haxeon_native_callback *callback ) {
 	if( callback == NULL || callback->code == NULL ) return false;
@@ -1008,7 +1008,7 @@ HL_PRIM int HL_NAME(native_callback_error_kind)( haxeon_native_callback *callbac
 }
 DEFINE_PRIM(_I32,native_callback_error_kind,_ABSTRACT(native_callback));
 
-HL_PRIM realtime_bytes *HL_NAME(native_callback_take_error)( haxeon_native_callback *callback ) {
+HL_PRIM hx_bytes *HL_NAME(native_callback_take_error)( haxeon_native_callback *callback ) {
 	if( callback == NULL ) return NULL;
 	char copy[sizeof(callback->error)];
 	int length = 0;
@@ -1022,11 +1022,11 @@ HL_PRIM realtime_bytes *HL_NAME(native_callback_take_error)( haxeon_native_callb
 	callback->error_kind = HAXEON_CALLBACK_ERROR_NONE;
 	callback->error[0] = 0;
 	atomic_flag_clear_explicit(&callback->error_lock,memory_order_release);
-	realtime_bytes *result = realtime_bytes_make(length);
+	hx_bytes *result = hx_bytes_make(length);
 	if( length > 0 ) memcpy(result->data,copy,(size_t)length);
 	return result;
 }
-DEFINE_PRIM(_ABSTRACT(realtime_bytes),native_callback_take_error,_ABSTRACT(native_callback));
+DEFINE_PRIM(_ABSTRACT(hx_bytes),native_callback_take_error,_ABSTRACT(native_callback));
 
 static haxeon_native_cached_call *haxeon_native_cached_resolve( const char *library_name, const char *symbol, const char *signature ) {
 	haxeon_native_cached_call *cached = haxeon_native_call_cache_find(library_name,symbol,signature);
@@ -1098,24 +1098,24 @@ static haxeon_native_pointer *haxeon_native_pointer_wrap_owned( void *value, hax
 	return pointer;
 }
 
-HL_PRIM haxeon_native_pointer *HL_NAME(native_pointer_owned_from_slot)( realtime_bytes *bytes, int offset, vstring *library, vstring *symbol,
+HL_PRIM haxeon_native_pointer *HL_NAME(native_pointer_owned_from_slot)( hx_bytes *bytes, int offset, vstring *library, vstring *symbol,
 	vstring *signature, vstring *release, bool nullable ) {
 	if( bytes == NULL || library == NULL || symbol == NULL || signature == NULL || release == NULL )
 		hl_error("Owned ordinary C pointer slot has an invalid descriptor");
-	realtime_bytes_bounds(bytes,offset,sizeof(void *));
+	hx_bytes_bounds(bytes,offset,sizeof(void *));
 	void *value;
 	memcpy(&value,bytes->data + offset,sizeof(value));
 	if( value == NULL ) {
 		if( nullable ) return NULL;
 		hl_error("Non-null ordinary C output pointer returned NULL");
 	}
-	const char *converted = realtime_string_utf8(library);
+	const char *converted = hx_string_utf8(library);
 	char *library_name = haxeon_native_string((const vbyte *)converted,(int)strlen(converted));
-	converted = realtime_string_utf8(symbol);
+	converted = hx_string_utf8(symbol);
 	char *symbol_name = haxeon_native_string((const vbyte *)converted,(int)strlen(converted));
-	converted = realtime_string_utf8(signature);
+	converted = hx_string_utf8(signature);
 	char *signature_text = haxeon_native_string((const vbyte *)converted,(int)strlen(converted));
-	converted = realtime_string_utf8(release);
+	converted = hx_string_utf8(release);
 	char *release_name = haxeon_native_string((const vbyte *)converted,(int)strlen(converted));
 	if( library_name == NULL || symbol_name == NULL || signature_text == NULL || release_name == NULL )
 		hl_error("Could not retain ordinary C output pointer descriptor");
@@ -1127,11 +1127,11 @@ HL_PRIM haxeon_native_pointer *HL_NAME(native_pointer_owned_from_slot)( realtime
 	free(release_name);
 	return pointer;
 }
-DEFINE_PRIM(_ABSTRACT(native_pointer),native_pointer_owned_from_slot,_ABSTRACT(realtime_bytes) _I32 _STRING _STRING _STRING _STRING _BOOL);
+DEFINE_PRIM(_ABSTRACT(native_pointer),native_pointer_owned_from_slot,_ABSTRACT(hx_bytes) _I32 _STRING _STRING _STRING _STRING _BOOL);
 
 static vdynamic *haxeon_native_invoke_prepared( unsigned char *argument_codes, int *argument_sizes, int argument_count, int result_code,
 	int result_size, ffi_cif *cif, void *symbol, vdynamic **arguments, int dynamic_argument_count, void *synthetic_this, bool synthetic_first,
-	realtime_bytes **aggregate_output ) {
+	hx_bytes **aggregate_output ) {
 	if( argument_count != dynamic_argument_count + (synthetic_first ? 1 : 0) ) hl_error("Native argument count does not match its signature");
 	unsigned char slots[HAXEON_NATIVE_MAX_ARGUMENTS * HAXEON_NATIVE_SLOT_SIZE];
 	void *values[HAXEON_NATIVE_MAX_ARGUMENTS];
@@ -1181,8 +1181,8 @@ static vdynamic *haxeon_native_invoke_prepared( unsigned char *argument_codes, i
 						if( callback->code == NULL ) hl_error("Closed native callback argument");
 						pointer = callback->code;
 					}
-				} else if( strcmp(abstract_name,"realtime_bytes") == 0 ) {
-					realtime_bytes *bytes = (realtime_bytes *)value->v.ptr;
+				} else if( strcmp(abstract_name,"hx_bytes") == 0 ) {
+					hx_bytes *bytes = (hx_bytes *)value->v.ptr;
 					pointer = bytes == NULL ? NULL : bytes->data;
 				}
 				else
@@ -1193,9 +1193,9 @@ static vdynamic *haxeon_native_invoke_prepared( unsigned char *argument_codes, i
 			break;
 		}
 		case HAXEON_NATIVE_AGGREGATE: {
-			if( value->t->kind != HABSTRACT || strcmp(hl_to_utf8(value->t->abs_name),"realtime_bytes") != 0 )
+			if( value->t->kind != HABSTRACT || strcmp(hl_to_utf8(value->t->abs_name),"hx_bytes") != 0 )
 				hl_error("Ordinary C aggregate argument requires a struct value");
-			realtime_bytes *bytes = (realtime_bytes *)value->v.ptr;
+			hx_bytes *bytes = (hx_bytes *)value->v.ptr;
 			if( bytes == NULL || bytes->length != argument_sizes[index] )
 				hl_error("Ordinary C aggregate argument has the wrong size");
 			values[index] = bytes->data;
@@ -1203,8 +1203,8 @@ static vdynamic *haxeon_native_invoke_prepared( unsigned char *argument_codes, i
 			continue;
 		}
 		case HAXEON_NATIVE_UTF8: case HAXEON_NATIVE_UTF8_NULLABLE: {
-			if( !realtime_is_string(value) ) hl_error("Ordinary C UTF-8 argument requires a String");
-			const char *converted = realtime_string_utf8((vstring *)value);
+			if( !hx_is_string(value) ) hl_error("Ordinary C UTF-8 argument requires a String");
+			const char *converted = hx_string_utf8((vstring *)value);
 			if( haxeon_native_utf8_size(converted) < 0 ) hl_error("Ordinary C UTF-8 argument is invalid");
 			memcpy(slots + index * HAXEON_NATIVE_SLOT_SIZE,&converted,sizeof(converted));
 			if( converted != NULL ) pinned[pinned_count++] = (void *)converted;
@@ -1217,7 +1217,7 @@ static vdynamic *haxeon_native_invoke_prepared( unsigned char *argument_codes, i
 	unsigned char output[HAXEON_NATIVE_SLOT_SIZE] = {0};
 	if( result_code == HAXEON_NATIVE_AGGREGATE ) {
 		if( aggregate_output == NULL ) hl_error("Aggregate ordinary C result requires a typed destination");
-		realtime_bytes *bytes = realtime_bytes_make(result_size);
+		hx_bytes *bytes = hx_bytes_make(result_size);
 		if( bytes->data != NULL ) pinned[pinned_count++] = bytes->data;
 		for( int i = 0; i < pinned_count; i++ ) hl_gc_pin(pinned[i]);
 		haxeon_native_ffi_call(cif,FFI_FN(symbol),bytes->data,values);
@@ -1256,7 +1256,7 @@ static vdynamic *haxeon_native_invoke_prepared( unsigned char *argument_codes, i
 
 static vdynamic *haxeon_native_callback_invoke( haxeon_native_callback *callback, vdynamic **arguments, int argument_count ) {
 	if( callback == NULL || callback->code == NULL ) hl_error("Closed native callback");
-	realtime_bytes *aggregate = NULL;
+	hx_bytes *aggregate = NULL;
 	vdynamic *result = haxeon_native_invoke_prepared(callback->argument_codes,callback->argument_sizes,callback->argument_count,callback->result_code,
 		callback->result_size,&callback->cif,callback->code,arguments,argument_count,NULL,false,&aggregate);
 	if( aggregate != NULL ) {
@@ -1272,7 +1272,7 @@ static vdynamic *haxeon_native_callback_invoke( haxeon_native_callback *callback
 			return NULL;
 		}
 		if( haxeon_native_utf8_size(value) < 0 ) hl_error("Native callback UTF-8 result is invalid");
-		return (vdynamic *)realtime_string_from_utf8(value);
+		return (vdynamic *)hx_string_from_utf8(value);
 	}
 	return result;
 }
@@ -1306,7 +1306,7 @@ HAXEON_NATIVE_CALLBACK(16,(, vdynamic *a0, vdynamic *a1, vdynamic *a2, vdynamic 
 #undef HAXEON_NATIVE_CALLBACK_PARAMS
 
 static vdynamic *haxeon_native_invoke_aggregate( vbyte *library, vbyte *symbol, vbyte *signature, vdynamic **arguments, int argument_count,
-	realtime_bytes **aggregate_output ) {
+	hx_bytes **aggregate_output ) {
 	if( library == NULL || symbol == NULL || signature == NULL ) hl_error("Null ordinary C call descriptor");
 	const char *converted = hl_to_utf8((const uchar *)library);
 	char *library_name = haxeon_native_string((const vbyte *)converted,(int)strlen(converted));
@@ -1331,7 +1331,7 @@ static vdynamic *haxeon_native_virtual_invoke( vstring *signature, haxeon_native
 	vdynamic **arguments, int argument_count ) {
 	if( signature == NULL || object == NULL || object->value == NULL ) hl_error("C++ virtual call requires an open native object");
 	if( vtable_index < 0 || vtable_index > 255 ) hl_error("C++ virtual call has an invalid vtable index");
-	const char *converted = realtime_string_utf8(signature);
+	const char *converted = hx_string_utf8(signature);
 	char *signature_text = haxeon_native_string((const vbyte *)converted,(int)strlen(converted));
 	if( signature_text == NULL ) hl_error("Could not convert C++ virtual call signature");
 	unsigned char argument_codes[HAXEON_NATIVE_MAX_ARGUMENTS];
@@ -1457,7 +1457,7 @@ HL_PRIM bool HL_NAME(native_pointer_is_closed)( haxeon_native_pointer *pointer )
 }
 DEFINE_PRIM(_BOOL,native_pointer_is_closed,_ABSTRACT(native_pointer));
 
-static realtime_bytes *haxeon_native_bytes_invoke( vbyte *library, vbyte *symbol, vbyte *signature, vbyte *ownership,
+static hx_bytes *haxeon_native_bytes_invoke( vbyte *library, vbyte *symbol, vbyte *signature, vbyte *ownership,
 	vbyte *release, vbyte *length_symbol, bool nullable, vdynamic **arguments, int argument_count ) {
 	const char *signature_utf8 = hl_to_utf8((const uchar *)signature);
 	const char *separator = strchr(signature_utf8,'>');
@@ -1484,7 +1484,7 @@ static realtime_bytes *haxeon_native_bytes_invoke( vbyte *library, vbyte *symbol
 	if( length > UINT64_C(268435456) ) {
 		hl_error("Ordinary C byte result exceeds the 256 MiB safety limit");
 	}
-	realtime_bytes *bytes = realtime_bytes_make((int)length);
+	hx_bytes *bytes = hx_bytes_make((int)length);
 	haxeon_native_pointer *pointer = haxeon_native_pointer_invoke(library,symbol,signature,ownership,release,nullable,arguments,argument_count);
 	if( pointer == NULL ) return NULL;
 	if( length > 0 ) memcpy(bytes->data,pointer->value,(size_t)length);
@@ -1502,7 +1502,7 @@ static vstring *haxeon_native_utf8_invoke( vbyte *library, vbyte *symbol, vbyte 
 		hl_error("Non-null ordinary C UTF-8 result returned NULL");
 	}
 	bool valid_utf8 = haxeon_native_utf8_size(pointer) >= 0;
-	vstring *result = valid_utf8 ? realtime_string_from_utf8(pointer) : NULL;
+	vstring *result = valid_utf8 ? hx_string_from_utf8(pointer) : NULL;
 	const char *converted = hl_to_utf8((const uchar *)ownership);
 	char *ownership_text = haxeon_native_string((const vbyte *)converted,(int)strlen(converted));
 	converted = hl_to_utf8((const uchar *)release);
@@ -1569,40 +1569,40 @@ DEFINE_PRIM(_STRING,native_utf8_invoke_15,_BYTES _BYTES _BYTES _BYTES _BYTES _BO
 HL_PRIM vstring *HL_NAME(native_utf8_invoke_16)( vbyte *library, vbyte *symbol, vbyte *signature, vbyte *ownership, vbyte *release, bool nullable, vdynamic *a0, vdynamic *a1, vdynamic *a2, vdynamic *a3, vdynamic *a4, vdynamic *a5, vdynamic *a6, vdynamic *a7, vdynamic *a8, vdynamic *a9, vdynamic *a10, vdynamic *a11, vdynamic *a12, vdynamic *a13, vdynamic *a14, vdynamic *a15 ) { vdynamic *arguments[] = {a0,a1,a2,a3,a4,a5,a6,a7,a8,a9,a10,a11,a12,a13,a14,a15}; return haxeon_native_utf8_invoke(library,symbol,signature,ownership,release,nullable,arguments,16); }
 DEFINE_PRIM(_STRING,native_utf8_invoke_16,_BYTES _BYTES _BYTES _BYTES _BYTES _BOOL _DYN _DYN _DYN _DYN _DYN _DYN _DYN _DYN _DYN _DYN _DYN _DYN _DYN _DYN _DYN _DYN);
 
-HL_PRIM realtime_bytes *HL_NAME(native_bytes_invoke_0)( vbyte *library, vbyte *symbol, vbyte *signature, vbyte *ownership, vbyte *release, vbyte *length_symbol, bool nullable ) { return haxeon_native_bytes_invoke(library,symbol,signature,ownership,release,length_symbol,nullable,NULL,0); }
-DEFINE_PRIM(_ABSTRACT(realtime_bytes),native_bytes_invoke_0,_BYTES _BYTES _BYTES _BYTES _BYTES _BYTES _BOOL);
-HL_PRIM realtime_bytes *HL_NAME(native_bytes_invoke_1)( vbyte *library, vbyte *symbol, vbyte *signature, vbyte *ownership, vbyte *release, vbyte *length_symbol, bool nullable, vdynamic *a0 ) { vdynamic *arguments[] = {a0}; return haxeon_native_bytes_invoke(library,symbol,signature,ownership,release,length_symbol,nullable,arguments,1); }
-DEFINE_PRIM(_ABSTRACT(realtime_bytes),native_bytes_invoke_1,_BYTES _BYTES _BYTES _BYTES _BYTES _BYTES _BOOL _DYN);
-HL_PRIM realtime_bytes *HL_NAME(native_bytes_invoke_2)( vbyte *library, vbyte *symbol, vbyte *signature, vbyte *ownership, vbyte *release, vbyte *length_symbol, bool nullable, vdynamic *a0, vdynamic *a1 ) { vdynamic *arguments[] = {a0,a1}; return haxeon_native_bytes_invoke(library,symbol,signature,ownership,release,length_symbol,nullable,arguments,2); }
-DEFINE_PRIM(_ABSTRACT(realtime_bytes),native_bytes_invoke_2,_BYTES _BYTES _BYTES _BYTES _BYTES _BYTES _BOOL _DYN _DYN);
-HL_PRIM realtime_bytes *HL_NAME(native_bytes_invoke_3)( vbyte *library, vbyte *symbol, vbyte *signature, vbyte *ownership, vbyte *release, vbyte *length_symbol, bool nullable, vdynamic *a0, vdynamic *a1, vdynamic *a2 ) { vdynamic *arguments[] = {a0,a1,a2}; return haxeon_native_bytes_invoke(library,symbol,signature,ownership,release,length_symbol,nullable,arguments,3); }
-DEFINE_PRIM(_ABSTRACT(realtime_bytes),native_bytes_invoke_3,_BYTES _BYTES _BYTES _BYTES _BYTES _BYTES _BOOL _DYN _DYN _DYN);
-HL_PRIM realtime_bytes *HL_NAME(native_bytes_invoke_4)( vbyte *library, vbyte *symbol, vbyte *signature, vbyte *ownership, vbyte *release, vbyte *length_symbol, bool nullable, vdynamic *a0, vdynamic *a1, vdynamic *a2, vdynamic *a3 ) { vdynamic *arguments[] = {a0,a1,a2,a3}; return haxeon_native_bytes_invoke(library,symbol,signature,ownership,release,length_symbol,nullable,arguments,4); }
-DEFINE_PRIM(_ABSTRACT(realtime_bytes),native_bytes_invoke_4,_BYTES _BYTES _BYTES _BYTES _BYTES _BYTES _BOOL _DYN _DYN _DYN _DYN);
-HL_PRIM realtime_bytes *HL_NAME(native_bytes_invoke_5)( vbyte *library, vbyte *symbol, vbyte *signature, vbyte *ownership, vbyte *release, vbyte *length_symbol, bool nullable, vdynamic *a0, vdynamic *a1, vdynamic *a2, vdynamic *a3, vdynamic *a4 ) { vdynamic *arguments[] = {a0,a1,a2,a3,a4}; return haxeon_native_bytes_invoke(library,symbol,signature,ownership,release,length_symbol,nullable,arguments,5); }
-DEFINE_PRIM(_ABSTRACT(realtime_bytes),native_bytes_invoke_5,_BYTES _BYTES _BYTES _BYTES _BYTES _BYTES _BOOL _DYN _DYN _DYN _DYN _DYN);
-HL_PRIM realtime_bytes *HL_NAME(native_bytes_invoke_6)( vbyte *library, vbyte *symbol, vbyte *signature, vbyte *ownership, vbyte *release, vbyte *length_symbol, bool nullable, vdynamic *a0, vdynamic *a1, vdynamic *a2, vdynamic *a3, vdynamic *a4, vdynamic *a5 ) { vdynamic *arguments[] = {a0,a1,a2,a3,a4,a5}; return haxeon_native_bytes_invoke(library,symbol,signature,ownership,release,length_symbol,nullable,arguments,6); }
-DEFINE_PRIM(_ABSTRACT(realtime_bytes),native_bytes_invoke_6,_BYTES _BYTES _BYTES _BYTES _BYTES _BYTES _BOOL _DYN _DYN _DYN _DYN _DYN _DYN);
-HL_PRIM realtime_bytes *HL_NAME(native_bytes_invoke_7)( vbyte *library, vbyte *symbol, vbyte *signature, vbyte *ownership, vbyte *release, vbyte *length_symbol, bool nullable, vdynamic *a0, vdynamic *a1, vdynamic *a2, vdynamic *a3, vdynamic *a4, vdynamic *a5, vdynamic *a6 ) { vdynamic *arguments[] = {a0,a1,a2,a3,a4,a5,a6}; return haxeon_native_bytes_invoke(library,symbol,signature,ownership,release,length_symbol,nullable,arguments,7); }
-DEFINE_PRIM(_ABSTRACT(realtime_bytes),native_bytes_invoke_7,_BYTES _BYTES _BYTES _BYTES _BYTES _BYTES _BOOL _DYN _DYN _DYN _DYN _DYN _DYN _DYN);
-HL_PRIM realtime_bytes *HL_NAME(native_bytes_invoke_8)( vbyte *library, vbyte *symbol, vbyte *signature, vbyte *ownership, vbyte *release, vbyte *length_symbol, bool nullable, vdynamic *a0, vdynamic *a1, vdynamic *a2, vdynamic *a3, vdynamic *a4, vdynamic *a5, vdynamic *a6, vdynamic *a7 ) { vdynamic *arguments[] = {a0,a1,a2,a3,a4,a5,a6,a7}; return haxeon_native_bytes_invoke(library,symbol,signature,ownership,release,length_symbol,nullable,arguments,8); }
-DEFINE_PRIM(_ABSTRACT(realtime_bytes),native_bytes_invoke_8,_BYTES _BYTES _BYTES _BYTES _BYTES _BYTES _BOOL _DYN _DYN _DYN _DYN _DYN _DYN _DYN _DYN);
-HL_PRIM realtime_bytes *HL_NAME(native_bytes_invoke_9)( vbyte *library, vbyte *symbol, vbyte *signature, vbyte *ownership, vbyte *release, vbyte *length_symbol, bool nullable, vdynamic *a0, vdynamic *a1, vdynamic *a2, vdynamic *a3, vdynamic *a4, vdynamic *a5, vdynamic *a6, vdynamic *a7, vdynamic *a8 ) { vdynamic *arguments[] = {a0,a1,a2,a3,a4,a5,a6,a7,a8}; return haxeon_native_bytes_invoke(library,symbol,signature,ownership,release,length_symbol,nullable,arguments,9); }
-DEFINE_PRIM(_ABSTRACT(realtime_bytes),native_bytes_invoke_9,_BYTES _BYTES _BYTES _BYTES _BYTES _BYTES _BOOL _DYN _DYN _DYN _DYN _DYN _DYN _DYN _DYN _DYN);
-HL_PRIM realtime_bytes *HL_NAME(native_bytes_invoke_10)( vbyte *library, vbyte *symbol, vbyte *signature, vbyte *ownership, vbyte *release, vbyte *length_symbol, bool nullable, vdynamic *a0, vdynamic *a1, vdynamic *a2, vdynamic *a3, vdynamic *a4, vdynamic *a5, vdynamic *a6, vdynamic *a7, vdynamic *a8, vdynamic *a9 ) { vdynamic *arguments[] = {a0,a1,a2,a3,a4,a5,a6,a7,a8,a9}; return haxeon_native_bytes_invoke(library,symbol,signature,ownership,release,length_symbol,nullable,arguments,10); }
-DEFINE_PRIM(_ABSTRACT(realtime_bytes),native_bytes_invoke_10,_BYTES _BYTES _BYTES _BYTES _BYTES _BYTES _BOOL _DYN _DYN _DYN _DYN _DYN _DYN _DYN _DYN _DYN _DYN);
-HL_PRIM realtime_bytes *HL_NAME(native_bytes_invoke_11)( vbyte *library, vbyte *symbol, vbyte *signature, vbyte *ownership, vbyte *release, vbyte *length_symbol, bool nullable, vdynamic *a0, vdynamic *a1, vdynamic *a2, vdynamic *a3, vdynamic *a4, vdynamic *a5, vdynamic *a6, vdynamic *a7, vdynamic *a8, vdynamic *a9, vdynamic *a10 ) { vdynamic *arguments[] = {a0,a1,a2,a3,a4,a5,a6,a7,a8,a9,a10}; return haxeon_native_bytes_invoke(library,symbol,signature,ownership,release,length_symbol,nullable,arguments,11); }
-DEFINE_PRIM(_ABSTRACT(realtime_bytes),native_bytes_invoke_11,_BYTES _BYTES _BYTES _BYTES _BYTES _BYTES _BOOL _DYN _DYN _DYN _DYN _DYN _DYN _DYN _DYN _DYN _DYN _DYN);
-HL_PRIM realtime_bytes *HL_NAME(native_bytes_invoke_12)( vbyte *library, vbyte *symbol, vbyte *signature, vbyte *ownership, vbyte *release, vbyte *length_symbol, bool nullable, vdynamic *a0, vdynamic *a1, vdynamic *a2, vdynamic *a3, vdynamic *a4, vdynamic *a5, vdynamic *a6, vdynamic *a7, vdynamic *a8, vdynamic *a9, vdynamic *a10, vdynamic *a11 ) { vdynamic *arguments[] = {a0,a1,a2,a3,a4,a5,a6,a7,a8,a9,a10,a11}; return haxeon_native_bytes_invoke(library,symbol,signature,ownership,release,length_symbol,nullable,arguments,12); }
-DEFINE_PRIM(_ABSTRACT(realtime_bytes),native_bytes_invoke_12,_BYTES _BYTES _BYTES _BYTES _BYTES _BYTES _BOOL _DYN _DYN _DYN _DYN _DYN _DYN _DYN _DYN _DYN _DYN _DYN _DYN);
-HL_PRIM realtime_bytes *HL_NAME(native_bytes_invoke_13)( vbyte *library, vbyte *symbol, vbyte *signature, vbyte *ownership, vbyte *release, vbyte *length_symbol, bool nullable, vdynamic *a0, vdynamic *a1, vdynamic *a2, vdynamic *a3, vdynamic *a4, vdynamic *a5, vdynamic *a6, vdynamic *a7, vdynamic *a8, vdynamic *a9, vdynamic *a10, vdynamic *a11, vdynamic *a12 ) { vdynamic *arguments[] = {a0,a1,a2,a3,a4,a5,a6,a7,a8,a9,a10,a11,a12}; return haxeon_native_bytes_invoke(library,symbol,signature,ownership,release,length_symbol,nullable,arguments,13); }
-DEFINE_PRIM(_ABSTRACT(realtime_bytes),native_bytes_invoke_13,_BYTES _BYTES _BYTES _BYTES _BYTES _BYTES _BOOL _DYN _DYN _DYN _DYN _DYN _DYN _DYN _DYN _DYN _DYN _DYN _DYN _DYN);
-HL_PRIM realtime_bytes *HL_NAME(native_bytes_invoke_14)( vbyte *library, vbyte *symbol, vbyte *signature, vbyte *ownership, vbyte *release, vbyte *length_symbol, bool nullable, vdynamic *a0, vdynamic *a1, vdynamic *a2, vdynamic *a3, vdynamic *a4, vdynamic *a5, vdynamic *a6, vdynamic *a7, vdynamic *a8, vdynamic *a9, vdynamic *a10, vdynamic *a11, vdynamic *a12, vdynamic *a13 ) { vdynamic *arguments[] = {a0,a1,a2,a3,a4,a5,a6,a7,a8,a9,a10,a11,a12,a13}; return haxeon_native_bytes_invoke(library,symbol,signature,ownership,release,length_symbol,nullable,arguments,14); }
-DEFINE_PRIM(_ABSTRACT(realtime_bytes),native_bytes_invoke_14,_BYTES _BYTES _BYTES _BYTES _BYTES _BYTES _BOOL _DYN _DYN _DYN _DYN _DYN _DYN _DYN _DYN _DYN _DYN _DYN _DYN _DYN _DYN);
-HL_PRIM realtime_bytes *HL_NAME(native_bytes_invoke_15)( vbyte *library, vbyte *symbol, vbyte *signature, vbyte *ownership, vbyte *release, vbyte *length_symbol, bool nullable, vdynamic *a0, vdynamic *a1, vdynamic *a2, vdynamic *a3, vdynamic *a4, vdynamic *a5, vdynamic *a6, vdynamic *a7, vdynamic *a8, vdynamic *a9, vdynamic *a10, vdynamic *a11, vdynamic *a12, vdynamic *a13, vdynamic *a14 ) { vdynamic *arguments[] = {a0,a1,a2,a3,a4,a5,a6,a7,a8,a9,a10,a11,a12,a13,a14}; return haxeon_native_bytes_invoke(library,symbol,signature,ownership,release,length_symbol,nullable,arguments,15); }
-DEFINE_PRIM(_ABSTRACT(realtime_bytes),native_bytes_invoke_15,_BYTES _BYTES _BYTES _BYTES _BYTES _BYTES _BOOL _DYN _DYN _DYN _DYN _DYN _DYN _DYN _DYN _DYN _DYN _DYN _DYN _DYN _DYN _DYN);
-HL_PRIM realtime_bytes *HL_NAME(native_bytes_invoke_16)( vbyte *library, vbyte *symbol, vbyte *signature, vbyte *ownership, vbyte *release, vbyte *length_symbol, bool nullable, vdynamic *a0, vdynamic *a1, vdynamic *a2, vdynamic *a3, vdynamic *a4, vdynamic *a5, vdynamic *a6, vdynamic *a7, vdynamic *a8, vdynamic *a9, vdynamic *a10, vdynamic *a11, vdynamic *a12, vdynamic *a13, vdynamic *a14, vdynamic *a15 ) { vdynamic *arguments[] = {a0,a1,a2,a3,a4,a5,a6,a7,a8,a9,a10,a11,a12,a13,a14,a15}; return haxeon_native_bytes_invoke(library,symbol,signature,ownership,release,length_symbol,nullable,arguments,16); }
-DEFINE_PRIM(_ABSTRACT(realtime_bytes),native_bytes_invoke_16,_BYTES _BYTES _BYTES _BYTES _BYTES _BYTES _BOOL _DYN _DYN _DYN _DYN _DYN _DYN _DYN _DYN _DYN _DYN _DYN _DYN _DYN _DYN _DYN _DYN);
+HL_PRIM hx_bytes *HL_NAME(native_bytes_invoke_0)( vbyte *library, vbyte *symbol, vbyte *signature, vbyte *ownership, vbyte *release, vbyte *length_symbol, bool nullable ) { return haxeon_native_bytes_invoke(library,symbol,signature,ownership,release,length_symbol,nullable,NULL,0); }
+DEFINE_PRIM(_ABSTRACT(hx_bytes),native_bytes_invoke_0,_BYTES _BYTES _BYTES _BYTES _BYTES _BYTES _BOOL);
+HL_PRIM hx_bytes *HL_NAME(native_bytes_invoke_1)( vbyte *library, vbyte *symbol, vbyte *signature, vbyte *ownership, vbyte *release, vbyte *length_symbol, bool nullable, vdynamic *a0 ) { vdynamic *arguments[] = {a0}; return haxeon_native_bytes_invoke(library,symbol,signature,ownership,release,length_symbol,nullable,arguments,1); }
+DEFINE_PRIM(_ABSTRACT(hx_bytes),native_bytes_invoke_1,_BYTES _BYTES _BYTES _BYTES _BYTES _BYTES _BOOL _DYN);
+HL_PRIM hx_bytes *HL_NAME(native_bytes_invoke_2)( vbyte *library, vbyte *symbol, vbyte *signature, vbyte *ownership, vbyte *release, vbyte *length_symbol, bool nullable, vdynamic *a0, vdynamic *a1 ) { vdynamic *arguments[] = {a0,a1}; return haxeon_native_bytes_invoke(library,symbol,signature,ownership,release,length_symbol,nullable,arguments,2); }
+DEFINE_PRIM(_ABSTRACT(hx_bytes),native_bytes_invoke_2,_BYTES _BYTES _BYTES _BYTES _BYTES _BYTES _BOOL _DYN _DYN);
+HL_PRIM hx_bytes *HL_NAME(native_bytes_invoke_3)( vbyte *library, vbyte *symbol, vbyte *signature, vbyte *ownership, vbyte *release, vbyte *length_symbol, bool nullable, vdynamic *a0, vdynamic *a1, vdynamic *a2 ) { vdynamic *arguments[] = {a0,a1,a2}; return haxeon_native_bytes_invoke(library,symbol,signature,ownership,release,length_symbol,nullable,arguments,3); }
+DEFINE_PRIM(_ABSTRACT(hx_bytes),native_bytes_invoke_3,_BYTES _BYTES _BYTES _BYTES _BYTES _BYTES _BOOL _DYN _DYN _DYN);
+HL_PRIM hx_bytes *HL_NAME(native_bytes_invoke_4)( vbyte *library, vbyte *symbol, vbyte *signature, vbyte *ownership, vbyte *release, vbyte *length_symbol, bool nullable, vdynamic *a0, vdynamic *a1, vdynamic *a2, vdynamic *a3 ) { vdynamic *arguments[] = {a0,a1,a2,a3}; return haxeon_native_bytes_invoke(library,symbol,signature,ownership,release,length_symbol,nullable,arguments,4); }
+DEFINE_PRIM(_ABSTRACT(hx_bytes),native_bytes_invoke_4,_BYTES _BYTES _BYTES _BYTES _BYTES _BYTES _BOOL _DYN _DYN _DYN _DYN);
+HL_PRIM hx_bytes *HL_NAME(native_bytes_invoke_5)( vbyte *library, vbyte *symbol, vbyte *signature, vbyte *ownership, vbyte *release, vbyte *length_symbol, bool nullable, vdynamic *a0, vdynamic *a1, vdynamic *a2, vdynamic *a3, vdynamic *a4 ) { vdynamic *arguments[] = {a0,a1,a2,a3,a4}; return haxeon_native_bytes_invoke(library,symbol,signature,ownership,release,length_symbol,nullable,arguments,5); }
+DEFINE_PRIM(_ABSTRACT(hx_bytes),native_bytes_invoke_5,_BYTES _BYTES _BYTES _BYTES _BYTES _BYTES _BOOL _DYN _DYN _DYN _DYN _DYN);
+HL_PRIM hx_bytes *HL_NAME(native_bytes_invoke_6)( vbyte *library, vbyte *symbol, vbyte *signature, vbyte *ownership, vbyte *release, vbyte *length_symbol, bool nullable, vdynamic *a0, vdynamic *a1, vdynamic *a2, vdynamic *a3, vdynamic *a4, vdynamic *a5 ) { vdynamic *arguments[] = {a0,a1,a2,a3,a4,a5}; return haxeon_native_bytes_invoke(library,symbol,signature,ownership,release,length_symbol,nullable,arguments,6); }
+DEFINE_PRIM(_ABSTRACT(hx_bytes),native_bytes_invoke_6,_BYTES _BYTES _BYTES _BYTES _BYTES _BYTES _BOOL _DYN _DYN _DYN _DYN _DYN _DYN);
+HL_PRIM hx_bytes *HL_NAME(native_bytes_invoke_7)( vbyte *library, vbyte *symbol, vbyte *signature, vbyte *ownership, vbyte *release, vbyte *length_symbol, bool nullable, vdynamic *a0, vdynamic *a1, vdynamic *a2, vdynamic *a3, vdynamic *a4, vdynamic *a5, vdynamic *a6 ) { vdynamic *arguments[] = {a0,a1,a2,a3,a4,a5,a6}; return haxeon_native_bytes_invoke(library,symbol,signature,ownership,release,length_symbol,nullable,arguments,7); }
+DEFINE_PRIM(_ABSTRACT(hx_bytes),native_bytes_invoke_7,_BYTES _BYTES _BYTES _BYTES _BYTES _BYTES _BOOL _DYN _DYN _DYN _DYN _DYN _DYN _DYN);
+HL_PRIM hx_bytes *HL_NAME(native_bytes_invoke_8)( vbyte *library, vbyte *symbol, vbyte *signature, vbyte *ownership, vbyte *release, vbyte *length_symbol, bool nullable, vdynamic *a0, vdynamic *a1, vdynamic *a2, vdynamic *a3, vdynamic *a4, vdynamic *a5, vdynamic *a6, vdynamic *a7 ) { vdynamic *arguments[] = {a0,a1,a2,a3,a4,a5,a6,a7}; return haxeon_native_bytes_invoke(library,symbol,signature,ownership,release,length_symbol,nullable,arguments,8); }
+DEFINE_PRIM(_ABSTRACT(hx_bytes),native_bytes_invoke_8,_BYTES _BYTES _BYTES _BYTES _BYTES _BYTES _BOOL _DYN _DYN _DYN _DYN _DYN _DYN _DYN _DYN);
+HL_PRIM hx_bytes *HL_NAME(native_bytes_invoke_9)( vbyte *library, vbyte *symbol, vbyte *signature, vbyte *ownership, vbyte *release, vbyte *length_symbol, bool nullable, vdynamic *a0, vdynamic *a1, vdynamic *a2, vdynamic *a3, vdynamic *a4, vdynamic *a5, vdynamic *a6, vdynamic *a7, vdynamic *a8 ) { vdynamic *arguments[] = {a0,a1,a2,a3,a4,a5,a6,a7,a8}; return haxeon_native_bytes_invoke(library,symbol,signature,ownership,release,length_symbol,nullable,arguments,9); }
+DEFINE_PRIM(_ABSTRACT(hx_bytes),native_bytes_invoke_9,_BYTES _BYTES _BYTES _BYTES _BYTES _BYTES _BOOL _DYN _DYN _DYN _DYN _DYN _DYN _DYN _DYN _DYN);
+HL_PRIM hx_bytes *HL_NAME(native_bytes_invoke_10)( vbyte *library, vbyte *symbol, vbyte *signature, vbyte *ownership, vbyte *release, vbyte *length_symbol, bool nullable, vdynamic *a0, vdynamic *a1, vdynamic *a2, vdynamic *a3, vdynamic *a4, vdynamic *a5, vdynamic *a6, vdynamic *a7, vdynamic *a8, vdynamic *a9 ) { vdynamic *arguments[] = {a0,a1,a2,a3,a4,a5,a6,a7,a8,a9}; return haxeon_native_bytes_invoke(library,symbol,signature,ownership,release,length_symbol,nullable,arguments,10); }
+DEFINE_PRIM(_ABSTRACT(hx_bytes),native_bytes_invoke_10,_BYTES _BYTES _BYTES _BYTES _BYTES _BYTES _BOOL _DYN _DYN _DYN _DYN _DYN _DYN _DYN _DYN _DYN _DYN);
+HL_PRIM hx_bytes *HL_NAME(native_bytes_invoke_11)( vbyte *library, vbyte *symbol, vbyte *signature, vbyte *ownership, vbyte *release, vbyte *length_symbol, bool nullable, vdynamic *a0, vdynamic *a1, vdynamic *a2, vdynamic *a3, vdynamic *a4, vdynamic *a5, vdynamic *a6, vdynamic *a7, vdynamic *a8, vdynamic *a9, vdynamic *a10 ) { vdynamic *arguments[] = {a0,a1,a2,a3,a4,a5,a6,a7,a8,a9,a10}; return haxeon_native_bytes_invoke(library,symbol,signature,ownership,release,length_symbol,nullable,arguments,11); }
+DEFINE_PRIM(_ABSTRACT(hx_bytes),native_bytes_invoke_11,_BYTES _BYTES _BYTES _BYTES _BYTES _BYTES _BOOL _DYN _DYN _DYN _DYN _DYN _DYN _DYN _DYN _DYN _DYN _DYN);
+HL_PRIM hx_bytes *HL_NAME(native_bytes_invoke_12)( vbyte *library, vbyte *symbol, vbyte *signature, vbyte *ownership, vbyte *release, vbyte *length_symbol, bool nullable, vdynamic *a0, vdynamic *a1, vdynamic *a2, vdynamic *a3, vdynamic *a4, vdynamic *a5, vdynamic *a6, vdynamic *a7, vdynamic *a8, vdynamic *a9, vdynamic *a10, vdynamic *a11 ) { vdynamic *arguments[] = {a0,a1,a2,a3,a4,a5,a6,a7,a8,a9,a10,a11}; return haxeon_native_bytes_invoke(library,symbol,signature,ownership,release,length_symbol,nullable,arguments,12); }
+DEFINE_PRIM(_ABSTRACT(hx_bytes),native_bytes_invoke_12,_BYTES _BYTES _BYTES _BYTES _BYTES _BYTES _BOOL _DYN _DYN _DYN _DYN _DYN _DYN _DYN _DYN _DYN _DYN _DYN _DYN);
+HL_PRIM hx_bytes *HL_NAME(native_bytes_invoke_13)( vbyte *library, vbyte *symbol, vbyte *signature, vbyte *ownership, vbyte *release, vbyte *length_symbol, bool nullable, vdynamic *a0, vdynamic *a1, vdynamic *a2, vdynamic *a3, vdynamic *a4, vdynamic *a5, vdynamic *a6, vdynamic *a7, vdynamic *a8, vdynamic *a9, vdynamic *a10, vdynamic *a11, vdynamic *a12 ) { vdynamic *arguments[] = {a0,a1,a2,a3,a4,a5,a6,a7,a8,a9,a10,a11,a12}; return haxeon_native_bytes_invoke(library,symbol,signature,ownership,release,length_symbol,nullable,arguments,13); }
+DEFINE_PRIM(_ABSTRACT(hx_bytes),native_bytes_invoke_13,_BYTES _BYTES _BYTES _BYTES _BYTES _BYTES _BOOL _DYN _DYN _DYN _DYN _DYN _DYN _DYN _DYN _DYN _DYN _DYN _DYN _DYN);
+HL_PRIM hx_bytes *HL_NAME(native_bytes_invoke_14)( vbyte *library, vbyte *symbol, vbyte *signature, vbyte *ownership, vbyte *release, vbyte *length_symbol, bool nullable, vdynamic *a0, vdynamic *a1, vdynamic *a2, vdynamic *a3, vdynamic *a4, vdynamic *a5, vdynamic *a6, vdynamic *a7, vdynamic *a8, vdynamic *a9, vdynamic *a10, vdynamic *a11, vdynamic *a12, vdynamic *a13 ) { vdynamic *arguments[] = {a0,a1,a2,a3,a4,a5,a6,a7,a8,a9,a10,a11,a12,a13}; return haxeon_native_bytes_invoke(library,symbol,signature,ownership,release,length_symbol,nullable,arguments,14); }
+DEFINE_PRIM(_ABSTRACT(hx_bytes),native_bytes_invoke_14,_BYTES _BYTES _BYTES _BYTES _BYTES _BYTES _BOOL _DYN _DYN _DYN _DYN _DYN _DYN _DYN _DYN _DYN _DYN _DYN _DYN _DYN _DYN);
+HL_PRIM hx_bytes *HL_NAME(native_bytes_invoke_15)( vbyte *library, vbyte *symbol, vbyte *signature, vbyte *ownership, vbyte *release, vbyte *length_symbol, bool nullable, vdynamic *a0, vdynamic *a1, vdynamic *a2, vdynamic *a3, vdynamic *a4, vdynamic *a5, vdynamic *a6, vdynamic *a7, vdynamic *a8, vdynamic *a9, vdynamic *a10, vdynamic *a11, vdynamic *a12, vdynamic *a13, vdynamic *a14 ) { vdynamic *arguments[] = {a0,a1,a2,a3,a4,a5,a6,a7,a8,a9,a10,a11,a12,a13,a14}; return haxeon_native_bytes_invoke(library,symbol,signature,ownership,release,length_symbol,nullable,arguments,15); }
+DEFINE_PRIM(_ABSTRACT(hx_bytes),native_bytes_invoke_15,_BYTES _BYTES _BYTES _BYTES _BYTES _BYTES _BOOL _DYN _DYN _DYN _DYN _DYN _DYN _DYN _DYN _DYN _DYN _DYN _DYN _DYN _DYN _DYN);
+HL_PRIM hx_bytes *HL_NAME(native_bytes_invoke_16)( vbyte *library, vbyte *symbol, vbyte *signature, vbyte *ownership, vbyte *release, vbyte *length_symbol, bool nullable, vdynamic *a0, vdynamic *a1, vdynamic *a2, vdynamic *a3, vdynamic *a4, vdynamic *a5, vdynamic *a6, vdynamic *a7, vdynamic *a8, vdynamic *a9, vdynamic *a10, vdynamic *a11, vdynamic *a12, vdynamic *a13, vdynamic *a14, vdynamic *a15 ) { vdynamic *arguments[] = {a0,a1,a2,a3,a4,a5,a6,a7,a8,a9,a10,a11,a12,a13,a14,a15}; return haxeon_native_bytes_invoke(library,symbol,signature,ownership,release,length_symbol,nullable,arguments,16); }
+DEFINE_PRIM(_ABSTRACT(hx_bytes),native_bytes_invoke_16,_BYTES _BYTES _BYTES _BYTES _BYTES _BYTES _BOOL _DYN _DYN _DYN _DYN _DYN _DYN _DYN _DYN _DYN _DYN _DYN _DYN _DYN _DYN _DYN _DYN);
 
 HL_PRIM haxeon_native_pointer *HL_NAME(native_pointer_invoke_0)( vbyte *library, vbyte *symbol, vbyte *signature, vbyte *ownership, vbyte *release, bool nullable ) { return haxeon_native_pointer_invoke(library,symbol,signature,ownership,release,nullable,NULL,0); }
 DEFINE_PRIM(_ABSTRACT(native_pointer),native_pointer_invoke_0,_BYTES _BYTES _BYTES _BYTES _BYTES _BOOL);
@@ -1639,40 +1639,40 @@ DEFINE_PRIM(_ABSTRACT(native_pointer),native_pointer_invoke_15,_BYTES _BYTES _BY
 HL_PRIM haxeon_native_pointer *HL_NAME(native_pointer_invoke_16)( vbyte *library, vbyte *symbol, vbyte *signature, vbyte *ownership, vbyte *release, bool nullable, vdynamic *a0, vdynamic *a1, vdynamic *a2, vdynamic *a3, vdynamic *a4, vdynamic *a5, vdynamic *a6, vdynamic *a7, vdynamic *a8, vdynamic *a9, vdynamic *a10, vdynamic *a11, vdynamic *a12, vdynamic *a13, vdynamic *a14, vdynamic *a15 ) { vdynamic *arguments[] = {a0,a1,a2,a3,a4,a5,a6,a7,a8,a9,a10,a11,a12,a13,a14,a15}; return haxeon_native_pointer_invoke(library,symbol,signature,ownership,release,nullable,arguments,16); }
 DEFINE_PRIM(_ABSTRACT(native_pointer),native_pointer_invoke_16,_BYTES _BYTES _BYTES _BYTES _BYTES _BOOL _DYN _DYN _DYN _DYN _DYN _DYN _DYN _DYN _DYN _DYN _DYN _DYN _DYN _DYN _DYN _DYN);
 
-HL_PRIM realtime_bytes *HL_NAME(native_aggregate_invoke_0)( vbyte *library, vbyte *symbol, vbyte *signature ) { realtime_bytes *result = NULL; haxeon_native_invoke_aggregate(library,symbol,signature,NULL,0,&result); return result; }
-DEFINE_PRIM(_ABSTRACT(realtime_bytes),native_aggregate_invoke_0,_BYTES _BYTES _BYTES);
-HL_PRIM realtime_bytes *HL_NAME(native_aggregate_invoke_1)( vbyte *library, vbyte *symbol, vbyte *signature, vdynamic *a0 ) { vdynamic *arguments[] = {a0}; realtime_bytes *result = NULL; haxeon_native_invoke_aggregate(library,symbol,signature,arguments,1,&result); return result; }
-DEFINE_PRIM(_ABSTRACT(realtime_bytes),native_aggregate_invoke_1,_BYTES _BYTES _BYTES _DYN);
-HL_PRIM realtime_bytes *HL_NAME(native_aggregate_invoke_2)( vbyte *library, vbyte *symbol, vbyte *signature, vdynamic *a0, vdynamic *a1 ) { vdynamic *arguments[] = {a0,a1}; realtime_bytes *result = NULL; haxeon_native_invoke_aggregate(library,symbol,signature,arguments,2,&result); return result; }
-DEFINE_PRIM(_ABSTRACT(realtime_bytes),native_aggregate_invoke_2,_BYTES _BYTES _BYTES _DYN _DYN);
-HL_PRIM realtime_bytes *HL_NAME(native_aggregate_invoke_3)( vbyte *library, vbyte *symbol, vbyte *signature, vdynamic *a0, vdynamic *a1, vdynamic *a2 ) { vdynamic *arguments[] = {a0,a1,a2}; realtime_bytes *result = NULL; haxeon_native_invoke_aggregate(library,symbol,signature,arguments,3,&result); return result; }
-DEFINE_PRIM(_ABSTRACT(realtime_bytes),native_aggregate_invoke_3,_BYTES _BYTES _BYTES _DYN _DYN _DYN);
-HL_PRIM realtime_bytes *HL_NAME(native_aggregate_invoke_4)( vbyte *library, vbyte *symbol, vbyte *signature, vdynamic *a0, vdynamic *a1, vdynamic *a2, vdynamic *a3 ) { vdynamic *arguments[] = {a0,a1,a2,a3}; realtime_bytes *result = NULL; haxeon_native_invoke_aggregate(library,symbol,signature,arguments,4,&result); return result; }
-DEFINE_PRIM(_ABSTRACT(realtime_bytes),native_aggregate_invoke_4,_BYTES _BYTES _BYTES _DYN _DYN _DYN _DYN);
-HL_PRIM realtime_bytes *HL_NAME(native_aggregate_invoke_5)( vbyte *library, vbyte *symbol, vbyte *signature, vdynamic *a0, vdynamic *a1, vdynamic *a2, vdynamic *a3, vdynamic *a4 ) { vdynamic *arguments[] = {a0,a1,a2,a3,a4}; realtime_bytes *result = NULL; haxeon_native_invoke_aggregate(library,symbol,signature,arguments,5,&result); return result; }
-DEFINE_PRIM(_ABSTRACT(realtime_bytes),native_aggregate_invoke_5,_BYTES _BYTES _BYTES _DYN _DYN _DYN _DYN _DYN);
-HL_PRIM realtime_bytes *HL_NAME(native_aggregate_invoke_6)( vbyte *library, vbyte *symbol, vbyte *signature, vdynamic *a0, vdynamic *a1, vdynamic *a2, vdynamic *a3, vdynamic *a4, vdynamic *a5 ) { vdynamic *arguments[] = {a0,a1,a2,a3,a4,a5}; realtime_bytes *result = NULL; haxeon_native_invoke_aggregate(library,symbol,signature,arguments,6,&result); return result; }
-DEFINE_PRIM(_ABSTRACT(realtime_bytes),native_aggregate_invoke_6,_BYTES _BYTES _BYTES _DYN _DYN _DYN _DYN _DYN _DYN);
-HL_PRIM realtime_bytes *HL_NAME(native_aggregate_invoke_7)( vbyte *library, vbyte *symbol, vbyte *signature, vdynamic *a0, vdynamic *a1, vdynamic *a2, vdynamic *a3, vdynamic *a4, vdynamic *a5, vdynamic *a6 ) { vdynamic *arguments[] = {a0,a1,a2,a3,a4,a5,a6}; realtime_bytes *result = NULL; haxeon_native_invoke_aggregate(library,symbol,signature,arguments,7,&result); return result; }
-DEFINE_PRIM(_ABSTRACT(realtime_bytes),native_aggregate_invoke_7,_BYTES _BYTES _BYTES _DYN _DYN _DYN _DYN _DYN _DYN _DYN);
-HL_PRIM realtime_bytes *HL_NAME(native_aggregate_invoke_8)( vbyte *library, vbyte *symbol, vbyte *signature, vdynamic *a0, vdynamic *a1, vdynamic *a2, vdynamic *a3, vdynamic *a4, vdynamic *a5, vdynamic *a6, vdynamic *a7 ) { vdynamic *arguments[] = {a0,a1,a2,a3,a4,a5,a6,a7}; realtime_bytes *result = NULL; haxeon_native_invoke_aggregate(library,symbol,signature,arguments,8,&result); return result; }
-DEFINE_PRIM(_ABSTRACT(realtime_bytes),native_aggregate_invoke_8,_BYTES _BYTES _BYTES _DYN _DYN _DYN _DYN _DYN _DYN _DYN _DYN);
-HL_PRIM realtime_bytes *HL_NAME(native_aggregate_invoke_9)( vbyte *library, vbyte *symbol, vbyte *signature, vdynamic *a0, vdynamic *a1, vdynamic *a2, vdynamic *a3, vdynamic *a4, vdynamic *a5, vdynamic *a6, vdynamic *a7, vdynamic *a8 ) { vdynamic *arguments[] = {a0,a1,a2,a3,a4,a5,a6,a7,a8}; realtime_bytes *result = NULL; haxeon_native_invoke_aggregate(library,symbol,signature,arguments,9,&result); return result; }
-DEFINE_PRIM(_ABSTRACT(realtime_bytes),native_aggregate_invoke_9,_BYTES _BYTES _BYTES _DYN _DYN _DYN _DYN _DYN _DYN _DYN _DYN _DYN);
-HL_PRIM realtime_bytes *HL_NAME(native_aggregate_invoke_10)( vbyte *library, vbyte *symbol, vbyte *signature, vdynamic *a0, vdynamic *a1, vdynamic *a2, vdynamic *a3, vdynamic *a4, vdynamic *a5, vdynamic *a6, vdynamic *a7, vdynamic *a8, vdynamic *a9 ) { vdynamic *arguments[] = {a0,a1,a2,a3,a4,a5,a6,a7,a8,a9}; realtime_bytes *result = NULL; haxeon_native_invoke_aggregate(library,symbol,signature,arguments,10,&result); return result; }
-DEFINE_PRIM(_ABSTRACT(realtime_bytes),native_aggregate_invoke_10,_BYTES _BYTES _BYTES _DYN _DYN _DYN _DYN _DYN _DYN _DYN _DYN _DYN _DYN);
-HL_PRIM realtime_bytes *HL_NAME(native_aggregate_invoke_11)( vbyte *library, vbyte *symbol, vbyte *signature, vdynamic *a0, vdynamic *a1, vdynamic *a2, vdynamic *a3, vdynamic *a4, vdynamic *a5, vdynamic *a6, vdynamic *a7, vdynamic *a8, vdynamic *a9, vdynamic *a10 ) { vdynamic *arguments[] = {a0,a1,a2,a3,a4,a5,a6,a7,a8,a9,a10}; realtime_bytes *result = NULL; haxeon_native_invoke_aggregate(library,symbol,signature,arguments,11,&result); return result; }
-DEFINE_PRIM(_ABSTRACT(realtime_bytes),native_aggregate_invoke_11,_BYTES _BYTES _BYTES _DYN _DYN _DYN _DYN _DYN _DYN _DYN _DYN _DYN _DYN _DYN);
-HL_PRIM realtime_bytes *HL_NAME(native_aggregate_invoke_12)( vbyte *library, vbyte *symbol, vbyte *signature, vdynamic *a0, vdynamic *a1, vdynamic *a2, vdynamic *a3, vdynamic *a4, vdynamic *a5, vdynamic *a6, vdynamic *a7, vdynamic *a8, vdynamic *a9, vdynamic *a10, vdynamic *a11 ) { vdynamic *arguments[] = {a0,a1,a2,a3,a4,a5,a6,a7,a8,a9,a10,a11}; realtime_bytes *result = NULL; haxeon_native_invoke_aggregate(library,symbol,signature,arguments,12,&result); return result; }
-DEFINE_PRIM(_ABSTRACT(realtime_bytes),native_aggregate_invoke_12,_BYTES _BYTES _BYTES _DYN _DYN _DYN _DYN _DYN _DYN _DYN _DYN _DYN _DYN _DYN _DYN);
-HL_PRIM realtime_bytes *HL_NAME(native_aggregate_invoke_13)( vbyte *library, vbyte *symbol, vbyte *signature, vdynamic *a0, vdynamic *a1, vdynamic *a2, vdynamic *a3, vdynamic *a4, vdynamic *a5, vdynamic *a6, vdynamic *a7, vdynamic *a8, vdynamic *a9, vdynamic *a10, vdynamic *a11, vdynamic *a12 ) { vdynamic *arguments[] = {a0,a1,a2,a3,a4,a5,a6,a7,a8,a9,a10,a11,a12}; realtime_bytes *result = NULL; haxeon_native_invoke_aggregate(library,symbol,signature,arguments,13,&result); return result; }
-DEFINE_PRIM(_ABSTRACT(realtime_bytes),native_aggregate_invoke_13,_BYTES _BYTES _BYTES _DYN _DYN _DYN _DYN _DYN _DYN _DYN _DYN _DYN _DYN _DYN _DYN _DYN);
-HL_PRIM realtime_bytes *HL_NAME(native_aggregate_invoke_14)( vbyte *library, vbyte *symbol, vbyte *signature, vdynamic *a0, vdynamic *a1, vdynamic *a2, vdynamic *a3, vdynamic *a4, vdynamic *a5, vdynamic *a6, vdynamic *a7, vdynamic *a8, vdynamic *a9, vdynamic *a10, vdynamic *a11, vdynamic *a12, vdynamic *a13 ) { vdynamic *arguments[] = {a0,a1,a2,a3,a4,a5,a6,a7,a8,a9,a10,a11,a12,a13}; realtime_bytes *result = NULL; haxeon_native_invoke_aggregate(library,symbol,signature,arguments,14,&result); return result; }
-DEFINE_PRIM(_ABSTRACT(realtime_bytes),native_aggregate_invoke_14,_BYTES _BYTES _BYTES _DYN _DYN _DYN _DYN _DYN _DYN _DYN _DYN _DYN _DYN _DYN _DYN _DYN _DYN);
-HL_PRIM realtime_bytes *HL_NAME(native_aggregate_invoke_15)( vbyte *library, vbyte *symbol, vbyte *signature, vdynamic *a0, vdynamic *a1, vdynamic *a2, vdynamic *a3, vdynamic *a4, vdynamic *a5, vdynamic *a6, vdynamic *a7, vdynamic *a8, vdynamic *a9, vdynamic *a10, vdynamic *a11, vdynamic *a12, vdynamic *a13, vdynamic *a14 ) { vdynamic *arguments[] = {a0,a1,a2,a3,a4,a5,a6,a7,a8,a9,a10,a11,a12,a13,a14}; realtime_bytes *result = NULL; haxeon_native_invoke_aggregate(library,symbol,signature,arguments,15,&result); return result; }
-DEFINE_PRIM(_ABSTRACT(realtime_bytes),native_aggregate_invoke_15,_BYTES _BYTES _BYTES _DYN _DYN _DYN _DYN _DYN _DYN _DYN _DYN _DYN _DYN _DYN _DYN _DYN _DYN _DYN);
-HL_PRIM realtime_bytes *HL_NAME(native_aggregate_invoke_16)( vbyte *library, vbyte *symbol, vbyte *signature, vdynamic *a0, vdynamic *a1, vdynamic *a2, vdynamic *a3, vdynamic *a4, vdynamic *a5, vdynamic *a6, vdynamic *a7, vdynamic *a8, vdynamic *a9, vdynamic *a10, vdynamic *a11, vdynamic *a12, vdynamic *a13, vdynamic *a14, vdynamic *a15 ) { vdynamic *arguments[] = {a0,a1,a2,a3,a4,a5,a6,a7,a8,a9,a10,a11,a12,a13,a14,a15}; realtime_bytes *result = NULL; haxeon_native_invoke_aggregate(library,symbol,signature,arguments,16,&result); return result; }
-DEFINE_PRIM(_ABSTRACT(realtime_bytes),native_aggregate_invoke_16,_BYTES _BYTES _BYTES _DYN _DYN _DYN _DYN _DYN _DYN _DYN _DYN _DYN _DYN _DYN _DYN _DYN _DYN _DYN _DYN);
+HL_PRIM hx_bytes *HL_NAME(native_aggregate_invoke_0)( vbyte *library, vbyte *symbol, vbyte *signature ) { hx_bytes *result = NULL; haxeon_native_invoke_aggregate(library,symbol,signature,NULL,0,&result); return result; }
+DEFINE_PRIM(_ABSTRACT(hx_bytes),native_aggregate_invoke_0,_BYTES _BYTES _BYTES);
+HL_PRIM hx_bytes *HL_NAME(native_aggregate_invoke_1)( vbyte *library, vbyte *symbol, vbyte *signature, vdynamic *a0 ) { vdynamic *arguments[] = {a0}; hx_bytes *result = NULL; haxeon_native_invoke_aggregate(library,symbol,signature,arguments,1,&result); return result; }
+DEFINE_PRIM(_ABSTRACT(hx_bytes),native_aggregate_invoke_1,_BYTES _BYTES _BYTES _DYN);
+HL_PRIM hx_bytes *HL_NAME(native_aggregate_invoke_2)( vbyte *library, vbyte *symbol, vbyte *signature, vdynamic *a0, vdynamic *a1 ) { vdynamic *arguments[] = {a0,a1}; hx_bytes *result = NULL; haxeon_native_invoke_aggregate(library,symbol,signature,arguments,2,&result); return result; }
+DEFINE_PRIM(_ABSTRACT(hx_bytes),native_aggregate_invoke_2,_BYTES _BYTES _BYTES _DYN _DYN);
+HL_PRIM hx_bytes *HL_NAME(native_aggregate_invoke_3)( vbyte *library, vbyte *symbol, vbyte *signature, vdynamic *a0, vdynamic *a1, vdynamic *a2 ) { vdynamic *arguments[] = {a0,a1,a2}; hx_bytes *result = NULL; haxeon_native_invoke_aggregate(library,symbol,signature,arguments,3,&result); return result; }
+DEFINE_PRIM(_ABSTRACT(hx_bytes),native_aggregate_invoke_3,_BYTES _BYTES _BYTES _DYN _DYN _DYN);
+HL_PRIM hx_bytes *HL_NAME(native_aggregate_invoke_4)( vbyte *library, vbyte *symbol, vbyte *signature, vdynamic *a0, vdynamic *a1, vdynamic *a2, vdynamic *a3 ) { vdynamic *arguments[] = {a0,a1,a2,a3}; hx_bytes *result = NULL; haxeon_native_invoke_aggregate(library,symbol,signature,arguments,4,&result); return result; }
+DEFINE_PRIM(_ABSTRACT(hx_bytes),native_aggregate_invoke_4,_BYTES _BYTES _BYTES _DYN _DYN _DYN _DYN);
+HL_PRIM hx_bytes *HL_NAME(native_aggregate_invoke_5)( vbyte *library, vbyte *symbol, vbyte *signature, vdynamic *a0, vdynamic *a1, vdynamic *a2, vdynamic *a3, vdynamic *a4 ) { vdynamic *arguments[] = {a0,a1,a2,a3,a4}; hx_bytes *result = NULL; haxeon_native_invoke_aggregate(library,symbol,signature,arguments,5,&result); return result; }
+DEFINE_PRIM(_ABSTRACT(hx_bytes),native_aggregate_invoke_5,_BYTES _BYTES _BYTES _DYN _DYN _DYN _DYN _DYN);
+HL_PRIM hx_bytes *HL_NAME(native_aggregate_invoke_6)( vbyte *library, vbyte *symbol, vbyte *signature, vdynamic *a0, vdynamic *a1, vdynamic *a2, vdynamic *a3, vdynamic *a4, vdynamic *a5 ) { vdynamic *arguments[] = {a0,a1,a2,a3,a4,a5}; hx_bytes *result = NULL; haxeon_native_invoke_aggregate(library,symbol,signature,arguments,6,&result); return result; }
+DEFINE_PRIM(_ABSTRACT(hx_bytes),native_aggregate_invoke_6,_BYTES _BYTES _BYTES _DYN _DYN _DYN _DYN _DYN _DYN);
+HL_PRIM hx_bytes *HL_NAME(native_aggregate_invoke_7)( vbyte *library, vbyte *symbol, vbyte *signature, vdynamic *a0, vdynamic *a1, vdynamic *a2, vdynamic *a3, vdynamic *a4, vdynamic *a5, vdynamic *a6 ) { vdynamic *arguments[] = {a0,a1,a2,a3,a4,a5,a6}; hx_bytes *result = NULL; haxeon_native_invoke_aggregate(library,symbol,signature,arguments,7,&result); return result; }
+DEFINE_PRIM(_ABSTRACT(hx_bytes),native_aggregate_invoke_7,_BYTES _BYTES _BYTES _DYN _DYN _DYN _DYN _DYN _DYN _DYN);
+HL_PRIM hx_bytes *HL_NAME(native_aggregate_invoke_8)( vbyte *library, vbyte *symbol, vbyte *signature, vdynamic *a0, vdynamic *a1, vdynamic *a2, vdynamic *a3, vdynamic *a4, vdynamic *a5, vdynamic *a6, vdynamic *a7 ) { vdynamic *arguments[] = {a0,a1,a2,a3,a4,a5,a6,a7}; hx_bytes *result = NULL; haxeon_native_invoke_aggregate(library,symbol,signature,arguments,8,&result); return result; }
+DEFINE_PRIM(_ABSTRACT(hx_bytes),native_aggregate_invoke_8,_BYTES _BYTES _BYTES _DYN _DYN _DYN _DYN _DYN _DYN _DYN _DYN);
+HL_PRIM hx_bytes *HL_NAME(native_aggregate_invoke_9)( vbyte *library, vbyte *symbol, vbyte *signature, vdynamic *a0, vdynamic *a1, vdynamic *a2, vdynamic *a3, vdynamic *a4, vdynamic *a5, vdynamic *a6, vdynamic *a7, vdynamic *a8 ) { vdynamic *arguments[] = {a0,a1,a2,a3,a4,a5,a6,a7,a8}; hx_bytes *result = NULL; haxeon_native_invoke_aggregate(library,symbol,signature,arguments,9,&result); return result; }
+DEFINE_PRIM(_ABSTRACT(hx_bytes),native_aggregate_invoke_9,_BYTES _BYTES _BYTES _DYN _DYN _DYN _DYN _DYN _DYN _DYN _DYN _DYN);
+HL_PRIM hx_bytes *HL_NAME(native_aggregate_invoke_10)( vbyte *library, vbyte *symbol, vbyte *signature, vdynamic *a0, vdynamic *a1, vdynamic *a2, vdynamic *a3, vdynamic *a4, vdynamic *a5, vdynamic *a6, vdynamic *a7, vdynamic *a8, vdynamic *a9 ) { vdynamic *arguments[] = {a0,a1,a2,a3,a4,a5,a6,a7,a8,a9}; hx_bytes *result = NULL; haxeon_native_invoke_aggregate(library,symbol,signature,arguments,10,&result); return result; }
+DEFINE_PRIM(_ABSTRACT(hx_bytes),native_aggregate_invoke_10,_BYTES _BYTES _BYTES _DYN _DYN _DYN _DYN _DYN _DYN _DYN _DYN _DYN _DYN);
+HL_PRIM hx_bytes *HL_NAME(native_aggregate_invoke_11)( vbyte *library, vbyte *symbol, vbyte *signature, vdynamic *a0, vdynamic *a1, vdynamic *a2, vdynamic *a3, vdynamic *a4, vdynamic *a5, vdynamic *a6, vdynamic *a7, vdynamic *a8, vdynamic *a9, vdynamic *a10 ) { vdynamic *arguments[] = {a0,a1,a2,a3,a4,a5,a6,a7,a8,a9,a10}; hx_bytes *result = NULL; haxeon_native_invoke_aggregate(library,symbol,signature,arguments,11,&result); return result; }
+DEFINE_PRIM(_ABSTRACT(hx_bytes),native_aggregate_invoke_11,_BYTES _BYTES _BYTES _DYN _DYN _DYN _DYN _DYN _DYN _DYN _DYN _DYN _DYN _DYN);
+HL_PRIM hx_bytes *HL_NAME(native_aggregate_invoke_12)( vbyte *library, vbyte *symbol, vbyte *signature, vdynamic *a0, vdynamic *a1, vdynamic *a2, vdynamic *a3, vdynamic *a4, vdynamic *a5, vdynamic *a6, vdynamic *a7, vdynamic *a8, vdynamic *a9, vdynamic *a10, vdynamic *a11 ) { vdynamic *arguments[] = {a0,a1,a2,a3,a4,a5,a6,a7,a8,a9,a10,a11}; hx_bytes *result = NULL; haxeon_native_invoke_aggregate(library,symbol,signature,arguments,12,&result); return result; }
+DEFINE_PRIM(_ABSTRACT(hx_bytes),native_aggregate_invoke_12,_BYTES _BYTES _BYTES _DYN _DYN _DYN _DYN _DYN _DYN _DYN _DYN _DYN _DYN _DYN _DYN);
+HL_PRIM hx_bytes *HL_NAME(native_aggregate_invoke_13)( vbyte *library, vbyte *symbol, vbyte *signature, vdynamic *a0, vdynamic *a1, vdynamic *a2, vdynamic *a3, vdynamic *a4, vdynamic *a5, vdynamic *a6, vdynamic *a7, vdynamic *a8, vdynamic *a9, vdynamic *a10, vdynamic *a11, vdynamic *a12 ) { vdynamic *arguments[] = {a0,a1,a2,a3,a4,a5,a6,a7,a8,a9,a10,a11,a12}; hx_bytes *result = NULL; haxeon_native_invoke_aggregate(library,symbol,signature,arguments,13,&result); return result; }
+DEFINE_PRIM(_ABSTRACT(hx_bytes),native_aggregate_invoke_13,_BYTES _BYTES _BYTES _DYN _DYN _DYN _DYN _DYN _DYN _DYN _DYN _DYN _DYN _DYN _DYN _DYN);
+HL_PRIM hx_bytes *HL_NAME(native_aggregate_invoke_14)( vbyte *library, vbyte *symbol, vbyte *signature, vdynamic *a0, vdynamic *a1, vdynamic *a2, vdynamic *a3, vdynamic *a4, vdynamic *a5, vdynamic *a6, vdynamic *a7, vdynamic *a8, vdynamic *a9, vdynamic *a10, vdynamic *a11, vdynamic *a12, vdynamic *a13 ) { vdynamic *arguments[] = {a0,a1,a2,a3,a4,a5,a6,a7,a8,a9,a10,a11,a12,a13}; hx_bytes *result = NULL; haxeon_native_invoke_aggregate(library,symbol,signature,arguments,14,&result); return result; }
+DEFINE_PRIM(_ABSTRACT(hx_bytes),native_aggregate_invoke_14,_BYTES _BYTES _BYTES _DYN _DYN _DYN _DYN _DYN _DYN _DYN _DYN _DYN _DYN _DYN _DYN _DYN _DYN);
+HL_PRIM hx_bytes *HL_NAME(native_aggregate_invoke_15)( vbyte *library, vbyte *symbol, vbyte *signature, vdynamic *a0, vdynamic *a1, vdynamic *a2, vdynamic *a3, vdynamic *a4, vdynamic *a5, vdynamic *a6, vdynamic *a7, vdynamic *a8, vdynamic *a9, vdynamic *a10, vdynamic *a11, vdynamic *a12, vdynamic *a13, vdynamic *a14 ) { vdynamic *arguments[] = {a0,a1,a2,a3,a4,a5,a6,a7,a8,a9,a10,a11,a12,a13,a14}; hx_bytes *result = NULL; haxeon_native_invoke_aggregate(library,symbol,signature,arguments,15,&result); return result; }
+DEFINE_PRIM(_ABSTRACT(hx_bytes),native_aggregate_invoke_15,_BYTES _BYTES _BYTES _DYN _DYN _DYN _DYN _DYN _DYN _DYN _DYN _DYN _DYN _DYN _DYN _DYN _DYN _DYN);
+HL_PRIM hx_bytes *HL_NAME(native_aggregate_invoke_16)( vbyte *library, vbyte *symbol, vbyte *signature, vdynamic *a0, vdynamic *a1, vdynamic *a2, vdynamic *a3, vdynamic *a4, vdynamic *a5, vdynamic *a6, vdynamic *a7, vdynamic *a8, vdynamic *a9, vdynamic *a10, vdynamic *a11, vdynamic *a12, vdynamic *a13, vdynamic *a14, vdynamic *a15 ) { vdynamic *arguments[] = {a0,a1,a2,a3,a4,a5,a6,a7,a8,a9,a10,a11,a12,a13,a14,a15}; hx_bytes *result = NULL; haxeon_native_invoke_aggregate(library,symbol,signature,arguments,16,&result); return result; }
+DEFINE_PRIM(_ABSTRACT(hx_bytes),native_aggregate_invoke_16,_BYTES _BYTES _BYTES _DYN _DYN _DYN _DYN _DYN _DYN _DYN _DYN _DYN _DYN _DYN _DYN _DYN _DYN _DYN _DYN);
 
 HL_PRIM vdynamic *HL_NAME(native_invoke_0)( vbyte *library, vbyte *symbol, vbyte *signature ) { return haxeon_native_invoke(library,symbol,signature,NULL,0); }
 DEFINE_PRIM(_DYN,native_invoke_0,_BYTES _BYTES _BYTES);
@@ -1711,13 +1711,13 @@ DEFINE_PRIM(_DYN,native_invoke_16,_BYTES _BYTES _BYTES _DYN _DYN _DYN _DYN _DYN 
 
 /* Why the bridge's last call on this thread failed. */
 HL_PRIM vstring *HL_NAME(native_last_error)( void ) {
-	return haxeon_native_utf8_size(haxeon_native_error) < 0 ? realtime_string_from_utf8("Native call failed with an invalid diagnostic") : realtime_string_from_utf8(haxeon_native_error);
+	return haxeon_native_utf8_size(haxeon_native_error) < 0 ? hx_string_from_utf8("Native call failed with an invalid diagnostic") : hx_string_from_utf8(haxeon_native_error);
 }
 DEFINE_PRIM(_STRING,native_last_error,_NO_ARG);
 
 HL_PRIM vstring *HL_NAME(native_cxx_last_error)( vstring *library ) {
 	if( library == NULL ) hl_error("C++ thunk error lookup requires a library");
-	const char *converted = realtime_string_utf8(library);
+	const char *converted = hx_string_utf8(library);
 	char *library_name = haxeon_native_string((const vbyte *)converted,(int)strlen(converted));
 	if( library_name == NULL ) hl_error("Invalid C++ thunk library name");
 	typedef const char *(*haxeon_cxx_last_error_function)( void );
@@ -1728,7 +1728,7 @@ HL_PRIM vstring *HL_NAME(native_cxx_last_error)( vstring *library ) {
 	const char *message = get_error();
 	vstring *result = NULL;
 	if( message != NULL && message[0] != 0 )
-		result = haxeon_native_utf8_size(message) < 0 ? realtime_string_from_utf8("C++ thunk returned an invalid diagnostic") : realtime_string_from_utf8(message);
+		result = haxeon_native_utf8_size(message) < 0 ? hx_string_from_utf8("C++ thunk returned an invalid diagnostic") : hx_string_from_utf8(message);
 	return result;
 }
 DEFINE_PRIM(_STRING,native_cxx_last_error,_STRING);

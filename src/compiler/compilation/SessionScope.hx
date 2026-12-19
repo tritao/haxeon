@@ -1,5 +1,7 @@
 package compiler.compilation;
 
+import compiler.core.Symbol.SymbolId;
+import compiler.core.Symbol.SymbolTable;
 import compiler.query.ComputedQueryKind;
 import compiler.query.QueryDatabase;
 import compiler.query.WrittenQueryKind;
@@ -38,14 +40,17 @@ typedef PipelineInputsCache = {
 	final staticEnv:Null<PipelineStaticEnvCache>;
 }
 
-/** The modules an entry reached in its last build, with what each depended on then (`SessionScope.reachability`). */
+/** Per-module graph dependencies and declared classes tracked by `SessionScope.moduleGraphFacts`. */
+typedef ModuleGraphFacts = {
+	final present:Bool;
+	final dependencies:Array<String>;
+	final classes:Array<String>;
+}
+
+/** The modules an entry reached in its last build, with their class initialization order (`SessionScope.reachabilities`). */
 typedef ReachabilityCache = {
 	final names:Array<String>;
-	final dependencies:Map<String, Array<String>>;
 	final initializationClasses:Array<String>;
-
-	/** Each module's part of `initializationClasses`: the classes it declares, in order. */
-	final classes:Map<String, Array<String>>;
 }
 
 /**
@@ -128,11 +133,30 @@ class SessionScope {
 	public var pipelineInputsCache(get, set):Null<PipelineInputsCache>;
 
 	/**
-	 * What each declaration's types gave the program's registries in the last build that typed (`ProgramTypeUses`), by the
-	 * declaration's name: the next build keeps the uses of a declaration that is the object they were made of. Replaced by each
-	 * such build; null before one. A written value (`typeUses`).
+	 * What each declaration's types gave the program's registries in the last build that typed (`ProgramTypeUses`), keyed by
+	 * interned declaration name (`SymbolTable`): kept while the declaration is the object it was made from, dropped on rollback
+	 * (`ofState = true`).
 	 */
-	public var programTypeUses(get, set):Null<Map<String, ProgramTypeUses>>;
+	public final typeUses:ComputedQueryKind<ProgramTypeUses>;
+
+	/**
+	 * Dependency-tracked per-function `@:parallel` closure scan cache (`ParallelSafetyCache`), backed by `ComputedQueryKind`s in
+	 * the session's database.
+	 */
+	public final parallelSafety:ParallelSafetyCache;
+
+	/**
+	 * Per-module graph dependencies and declared classes (`ModuleGraphFacts`), keyed by module id (`BuildInputs.moduleId`):
+	 * read by `reachabilities` so a body-only edit hits early cutoff and a dependency/class edit invalidates only affected
+	 * reachability entries.
+	 */
+	public final moduleGraphFacts:ComputedQueryKind<ModuleGraphFacts>;
+
+	/**
+	 * The modules each entry and its roots reached in the last build that walked them (`FrontendGraphPhase`), keyed by interned
+	 * reachability key (`SymbolTable`) and recording reads on `moduleGraphFacts`.
+	 */
+	public final reachabilities:ComputedQueryKind<ReachabilityCache>;
 
 	/**
 	 * Cached non-empty registration indices for `TypedProgramAssembler` / `ProgramTyper` across pure body edits. A written value
@@ -141,23 +165,11 @@ class SessionScope {
 	public var registrationSummary(get, set):Null<KeptRegistrationSummary>;
 
 	/**
-	 * Cached `@:parallel` closure scan results per immutable `TypedFunction` identity, made by the first build that checks. A written
-	 * value (`parallelSafety`), filled in place: what it holds is checked against the function it was made from.
-	 */
-	public var parallelSafetyCache(get, set):Null<ParallelSafetyCache>;
-
-	/**
 	 * Per-module helper and retention summaries of the last typed program, which typing a warm edit refreshes for the modules that
 	 * changed (`FrontendTypingPhase.retainedFromPreviousCached`). A written value (`retention`), refreshed in place: what it holds
 	 * is checked against the module states it was made from.
 	 */
 	public var retentionCache(get, set):Null<FrontendTypingPhase.RetentionCache>;
-
-	/**
-	 * The modules each entry and its roots reached in the last build that walked them (`FrontendGraphPhase`), by that key; null
-	 * before one. A written value (`reachabilities`), copied when a walk changes it (`cacheReachability`).
-	 */
-	public var reachability(get, never):Null<Map<String, ReachabilityCache>>;
 
 	/** The function indices of the last HashLink build (`HlLinkedIndices`), or null before one. A written value (`linkedIndices`). */
 	public var hlLinkedIndices(get, set):Null<HlLinkedIndices>;
@@ -182,14 +194,18 @@ class SessionScope {
 	 */
 	public var unitCheck(get, set):Null<UnitCheck>;
 
+	@:processWide("immutable empty module graph facts for removed modules")
+	public static final ABSENT_GRAPH_FACTS:ModuleGraphFacts = {
+		present: false,
+		dependencies: [],
+		classes: []
+	};
+
 	// The written values above, each at key 0.
 	public final pipelineSnapshots:WrittenQueryKind<PipelineSnapshot>;
-	public final reachabilities:WrittenQueryKind<Map<String, ReachabilityCache>>;
 
 	final pipelineInputs:WrittenQueryKind<PipelineInputsCache>;
-	final typeUses:WrittenQueryKind<Map<String, ProgramTypeUses>>;
 	final registrations:WrittenQueryKind<KeptRegistrationSummary>;
-	final parallelSafety:WrittenQueryKind<ParallelSafetyCache>;
 	final retention:WrittenQueryKind<FrontendTypingPhase.RetentionCache>;
 	final linkedIndices:WrittenQueryKind<HlLinkedIndices>;
 	final assemblySnapshots:WrittenQueryKind<AssemblySnapshot>;
@@ -206,7 +222,7 @@ class SessionScope {
 	 * The session's query kinds, made by `SessionState`'s constructor in the order the database numbers its kinds; the written
 	 * values' kinds are registered here, after them.
 	 */
-	public function new(queries:QueryDatabase, stageMemos:compiler.ir.reuse.IrStageMemos,
+	public function new(queries:QueryDatabase, inputs:BuildInputs, stageMemos:compiler.ir.reuse.IrStageMemos,
 			hlFunctions:compiler.backend.hl.incremental.HlFunctionQueries,
 			objectPublication:FrontendIrAssemblyPhase.ObjectPublication,
 			ownerSpecializations:ComputedQueryKind<OwnerSpecialization>, storedPipelineSnapshot:StoredPipelineSnapshot,
@@ -226,11 +242,15 @@ class SessionScope {
 		this.unitIrFacts = unitIrFacts;
 		pipelineSnapshots = queries.register(new WrittenQueryKind<PipelineSnapshot>("session-pipeline-snapshot"));
 		pipelineInputs = queries.register(new WrittenQueryKind<PipelineInputsCache>("session-pipeline-inputs"));
-		typeUses = queries.register(new WrittenQueryKind<Map<String, ProgramTypeUses>>("session-type-uses"));
+		typeUses = queries.register(new ComputedQueryKind<ProgramTypeUses>("session-type-uses",
+			(left, right) -> left == right, null, id -> SymbolTable.nameOf(SymbolId.fromInt(id)), true));
 		registrations = queries.register(new WrittenQueryKind<KeptRegistrationSummary>("session-registration"));
-		parallelSafety = queries.register(new WrittenQueryKind<ParallelSafetyCache>("session-parallel-safety"));
+		parallelSafety = new ParallelSafetyCache(queries);
 		retention = queries.register(new WrittenQueryKind<FrontendTypingPhase.RetentionCache>("session-retention"));
-		reachabilities = queries.register(new WrittenQueryKind<Map<String, ReachabilityCache>>("session-reachability"));
+		moduleGraphFacts = queries.register(new ComputedQueryKind<ModuleGraphFacts>("session-module-graph-facts",
+			sameModuleGraphFacts, null, inputs.moduleName, true));
+		reachabilities = queries.register(new ComputedQueryKind<ReachabilityCache>("session-reachability",
+			(left, right) -> left == right, null, id -> SymbolTable.nameOf(SymbolId.fromInt(id)), true));
 		linkedIndices = queries.register(new WrittenQueryKind<HlLinkedIndices>("session-hl-linked-indices"));
 		assemblySnapshots = queries.register(new WrittenQueryKind<AssemblySnapshot>("session-assembly-snapshot"));
 		units = queries.register(new WrittenQueryKind<ProgramUnits.ProgramUnitsMark>("session-program-units"));
@@ -239,6 +259,20 @@ class SessionScope {
 		stageMemos.registerWarmCaches();
 		hlFunctions.registerWarmCaches();
 	}
+
+	/** Clears non-persisted computed caches so their typed/AST values do not stay alive during query-store streaming. */
+	public function clearTransientCaches():Void {
+		ownerSpecializations.clear();
+		typeUses.clear();
+		parallelSafety.clear();
+		reachabilities.clear();
+		moduleGraphFacts.clear();
+	}
+
+	static function sameModuleGraphFacts(left:ModuleGraphFacts, right:ModuleGraphFacts):Bool
+		return left == right
+			|| (left.present == right.present && SessionState.sameDependencies(left.dependencies, right.dependencies)
+			&& SessionState.sameDependencies(left.classes, right.classes));
 
 	inline function get_pipelineSnapshot():Null<PipelineSnapshot>
 		return pipelineSnapshots.value(0);
@@ -256,27 +290,11 @@ class SessionScope {
 		return value;
 	}
 
-	inline function get_programTypeUses():Null<Map<String, ProgramTypeUses>>
-		return typeUses.value(0);
-
-	inline function set_programTypeUses(value:Null<Map<String, ProgramTypeUses>>):Null<Map<String, ProgramTypeUses>> {
-		typeUses.write(0, value);
-		return value;
-	}
-
 	inline function get_registrationSummary():Null<KeptRegistrationSummary>
 		return registrations.value(0);
 
 	inline function set_registrationSummary(value:Null<KeptRegistrationSummary>):Null<KeptRegistrationSummary> {
 		registrations.write(0, value);
-		return value;
-	}
-
-	inline function get_parallelSafetyCache():Null<ParallelSafetyCache>
-		return parallelSafety.value(0);
-
-	inline function set_parallelSafetyCache(value:Null<ParallelSafetyCache>):Null<ParallelSafetyCache> {
-		parallelSafety.write(0, value);
 		return value;
 	}
 
@@ -287,9 +305,6 @@ class SessionScope {
 		retention.write(0, value);
 		return value;
 	}
-
-	inline function get_reachability():Null<Map<String, ReachabilityCache>>
-		return reachabilities.value(0);
 
 	inline function get_hlLinkedIndices():Null<HlLinkedIndices>
 		return linkedIndices.value(0);
@@ -330,25 +345,29 @@ class SessionScope {
 	public function moduleRecord(state:compiler.modules.ModuleState):compiler.modules.ModuleSessionRecord
 		return state.writableSessionRecord();
 
-	/** Records the modules `key` reached (`ReachabilityCache`), with the dependencies each of `modules` has now. */
-	public function cacheReachability(key:String, modules:Map<String, compiler.modules.ModuleState>,
-			names:Array<String>,
+	/** Records the modules `slot` reached (`ReachabilityCache`), tracking each module's `moduleGraphFacts` in `queries`. */
+	public function cacheReachability(queries:QueryDatabase, inputs:BuildInputs, slot:Int,
+			modules:Map<String, compiler.modules.ModuleState>, names:Array<String>,
 			initializationClasses:Array<String>, classes:Map<String, Array<String>>):Void {
-		var dependencies:Map<String, Array<String>> = [];
 		for (name in names) {
-			var state = modules.get(name);
-			// A module's dependencies are replaced whole when it is analyzed again, never changed in place.
-			if (state != null)
-				dependencies.set(name, state.dependencies);
+			var moduleId = inputs.moduleId(name),
+				factSlot = moduleGraphFacts.slotFor(moduleId),
+				state = modules.get(name),
+				nextFact:ModuleGraphFacts = state == null ? ABSENT_GRAPH_FACTS : {
+					present: true,
+					dependencies: state.dependencies,
+					classes: classes.get(name) ?? []
+				};
+			var stored = moduleGraphFacts.put(queries, moduleId, nextFact);
+			if (stored != nextFact)
+				moduleGraphFacts.replace(factSlot, nextFact);
 		}
-		// A new map: the one written is the state's the build started from, which a build that is not taken leaves as it was.
-		var last = reachability, next:Map<String, ReachabilityCache> = last == null ? [] : last.copy();
-		next.set(key, {
+		reachabilities.begin(queries, slot);
+		for (name in names)
+			moduleGraphFacts.get(queries, inputs.moduleId(name));
+		reachabilities.end(queries, slot, {
 			names: names.copy(),
-			dependencies: dependencies,
-			initializationClasses: initializationClasses.copy(),
-			classes: classes
+			initializationClasses: initializationClasses.copy()
 		});
-		reachabilities.write(0, next);
 	}
 }

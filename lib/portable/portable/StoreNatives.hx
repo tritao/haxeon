@@ -89,11 +89,11 @@ class StoreNatives {
 
 	#if (hl && !haxeon)
 	@:hlNative("haxeon_runtime", "__fs_lock_try")
-	static function nativeLockTry(path:String):Null<hl.Abstract<"realtime_file_lock">>
+	static function nativeLockTry(path:String):Null<hl.Abstract<"hx_file_lock">>
 		return null;
 
 	@:hlNative("haxeon_runtime", "__fs_lock_release")
-	static function nativeLockRelease(lock:hl.Abstract<"realtime_file_lock">):Void {}
+	static function nativeLockRelease(lock:hl.Abstract<"hx_file_lock">):Void {}
 	#end
 }
 

@@ -234,6 +234,7 @@ class ReactiveRuntime {
 	static inline final MAX_FLUSH_ITERATIONS = 10000;
 
 	/** Recomputes queued effects once after the frame's writes have settled. */
+	@:noWarning("throw-non-exception")
 	public static function flushEffects():Void {
 		if (flushing || isTracking() || pendingEffects.length == 0) return;
 		flushing = true;

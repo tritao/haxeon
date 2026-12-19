@@ -22,7 +22,7 @@
 #include <unistd.h>
 #endif
 
-typedef struct realtime_file_lock {
+typedef struct hx_file_lock {
 	void (*finalize)(void *);
 #ifdef HL_WIN
 	HANDLE file;
@@ -31,10 +31,10 @@ typedef struct realtime_file_lock {
 	int file;
 #endif
 	bool closed;
-} realtime_file_lock;
+} hx_file_lock;
 
 #ifdef HL_WIN
-static bool realtime_host_current_sid(PSID *sid, void **storage) {
+static bool hx_host_current_sid(PSID *sid, void **storage) {
 	HANDLE token = NULL;
 	if (!OpenProcessToken(GetCurrentProcess(), TOKEN_QUERY, &token)) return false;
 	DWORD needed = 0;
@@ -48,10 +48,10 @@ static bool realtime_host_current_sid(PSID *sid, void **storage) {
 	return result;
 }
 
-static bool realtime_host_security_attributes(SECURITY_ATTRIBUTES *attributes,
+static bool hx_host_security_attributes(SECURITY_ATTRIBUTES *attributes,
 	SECURITY_DESCRIPTOR *descriptor, ACL **acl, void **sid_storage) {
 	PSID sid = NULL;
-	if (!realtime_host_current_sid(&sid, sid_storage)) return false;
+	if (!hx_host_current_sid(&sid, sid_storage)) return false;
 	DWORD size = sizeof(ACL) + GetLengthSid(sid) + sizeof(ACCESS_ALLOWED_ACE);
 	*acl = malloc(size);
 	if (*acl == NULL) { free(*sid_storage); *sid_storage = NULL; SetLastError(ERROR_NOT_ENOUGH_MEMORY); return false; }
@@ -71,7 +71,7 @@ static bool realtime_host_security_attributes(SECURITY_ATTRIBUTES *attributes,
 	return true;
 }
 
-static bool realtime_host_private_handle(HANDLE file, bool directory) {
+static bool hx_host_private_handle(HANDLE file, bool directory) {
 	BY_HANDLE_FILE_INFORMATION info;
 	if (!GetFileInformationByHandle(file, &info) ||
 		(info.dwFileAttributes & FILE_ATTRIBUTE_REPARSE_POINT) != 0 ||
@@ -84,7 +84,7 @@ static bool realtime_host_private_handle(HANDLE file, bool directory) {
 	DWORD status = GetSecurityInfo(file, SE_FILE_OBJECT, OWNER_SECURITY_INFORMATION |
 		DACL_SECURITY_INFORMATION, &owner, NULL, &dacl, NULL, &security);
 	bool valid = status == ERROR_SUCCESS && owner != NULL && dacl != NULL &&
-		realtime_host_current_sid(&user, &user_storage) && EqualSid(owner, user);
+		hx_host_current_sid(&user, &user_storage) && EqualSid(owner, user);
 	if (valid) {
 		for (DWORD index = 0; index < dacl->AceCount; index++) {
 			void *raw = NULL;
@@ -100,17 +100,17 @@ static bool realtime_host_private_handle(HANDLE file, bool directory) {
 	return valid;
 }
 
-static HANDLE realtime_host_open_path(vstring *path, bool directory, DWORD access) {
+static HANDLE hx_host_open_path(vstring *path, bool directory, DWORD access) {
 	DWORD flags = FILE_FLAG_OPEN_REPARSE_POINT | (directory ? FILE_FLAG_BACKUP_SEMANTICS : 0);
-	return CreateFileW((const wchar_t *)realtime_string_ustr(path), access,
+	return CreateFileW((const wchar_t *)hx_string_ustr(path), access,
 		FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, NULL, OPEN_EXISTING, flags, NULL);
 }
 
 /* Gives an existing file or directory the user-only security a new one gets, as chmod 700 does: one created before, or
    by a tool that left it inheriting its parent's entries (SYSTEM and Administrators in %LOCALAPPDATA%). A link, or a file
    with several names, stays refused. The handle needs READ_CONTROL, WRITE_DAC and WRITE_OWNER. */
-static bool realtime_host_make_private(HANDLE file, bool directory) {
-	if (realtime_host_private_handle(file, directory)) return true;
+static bool hx_host_make_private(HANDLE file, bool directory) {
+	if (hx_host_private_handle(file, directory)) return true;
 	BY_HANDLE_FILE_INFORMATION info;
 	if (!GetFileInformationByHandle(file, &info) ||
 		(info.dwFileAttributes & FILE_ATTRIBUTE_REPARSE_POINT) != 0 ||
@@ -120,20 +120,20 @@ static bool realtime_host_make_private(HANDLE file, bool directory) {
 	SECURITY_DESCRIPTOR descriptor;
 	ACL *acl = NULL;
 	void *sid_storage = NULL;
-	if (!realtime_host_security_attributes(&attributes, &descriptor, &acl, &sid_storage)) return false;
+	if (!hx_host_security_attributes(&attributes, &descriptor, &acl, &sid_storage)) return false;
 	PSID owner = NULL;
 	BOOL defaulted = FALSE;
 	DWORD status = GetSecurityDescriptorOwner(&descriptor, &owner, &defaulted) ? SetSecurityInfo(file, SE_FILE_OBJECT,
 		OWNER_SECURITY_INFORMATION | DACL_SECURITY_INFORMATION | PROTECTED_DACL_SECURITY_INFORMATION, owner, NULL, acl,
 		NULL) : GetLastError();
 	free(acl); free(sid_storage);
-	return status == ERROR_SUCCESS && realtime_host_private_handle(file, directory);
+	return status == ERROR_SUCCESS && hx_host_private_handle(file, directory);
 }
 #else
-static char *realtime_host_path(vstring *path) { return realtime_utf8_copy(path); }
+static char *hx_host_path(vstring *path) { return hx_utf8_copy(path); }
 
-static bool realtime_host_private_path(vstring *path, bool directory) {
-	char *owned = realtime_host_path(path);
+static bool hx_host_private_path(vstring *path, bool directory) {
+	char *owned = hx_host_path(path);
 	struct stat info;
 	bool result = lstat(owned, &info) == 0 && (directory ? S_ISDIR(info.st_mode) : S_ISREG(info.st_mode)) &&
 		info.st_uid == geteuid() && (info.st_mode & 077) == 0 && (directory || info.st_nlink == 1);
@@ -151,19 +151,19 @@ HL_PRIM bool HL_NAME(__fs_create_private_directory)(vstring *path) {
 	SECURITY_DESCRIPTOR descriptor;
 	ACL *acl = NULL;
 	void *sid_storage = NULL;
-	if (!realtime_host_security_attributes(&attributes, &descriptor, &acl, &sid_storage)) return realtime_fs_fail(GetLastError());
-	const wchar_t *value = (const wchar_t *)realtime_string_ustr(path);
+	if (!hx_host_security_attributes(&attributes, &descriptor, &acl, &sid_storage)) return hx_fs_fail(GetLastError());
+	const wchar_t *value = (const wchar_t *)hx_string_ustr(path);
 	bool created = CreateDirectoryW(value, &attributes) != 0;
 	DWORD error = created ? ERROR_SUCCESS : GetLastError();
 	free(acl); free(sid_storage);
-	if (!created && error != ERROR_ALREADY_EXISTS) return realtime_fs_fail(error);
-	HANDLE directory = realtime_host_open_path(path, true, FILE_READ_ATTRIBUTES | READ_CONTROL | WRITE_DAC | WRITE_OWNER);
-	if (directory == INVALID_HANDLE_VALUE) return realtime_fs_fail(GetLastError());
-	bool result = realtime_host_make_private(directory, true);
+	if (!created && error != ERROR_ALREADY_EXISTS) return hx_fs_fail(error);
+	HANDLE directory = hx_host_open_path(path, true, FILE_READ_ATTRIBUTES | READ_CONTROL | WRITE_DAC | WRITE_OWNER);
+	if (directory == INVALID_HANDLE_VALUE) return hx_fs_fail(GetLastError());
+	bool result = hx_host_make_private(directory, true);
 	CloseHandle(directory);
-	return result ? realtime_fs_succeed() : realtime_fs_fail(ERROR_ACCESS_DENIED);
+	return result ? hx_fs_succeed() : hx_fs_fail(ERROR_ACCESS_DENIED);
 #else
-	char *owned = realtime_host_path(path);
+	char *owned = hx_host_path(path);
 	bool created = mkdir(owned, 0700) == 0;
 	int error = errno;
 	struct stat info;
@@ -171,14 +171,14 @@ HL_PRIM bool HL_NAME(__fs_create_private_directory)(vstring *path) {
 		(info.st_mode & 077) != 0)
 		chmod(owned, info.st_mode & 0700);
 	free(owned);
-	if (!created && error != EEXIST) return realtime_fs_fail(error);
-	return realtime_host_private_path(path, true) ? realtime_fs_succeed() : realtime_fs_fail(EACCES);
+	if (!created && error != EEXIST) return hx_fs_fail(error);
+	return hx_host_private_path(path, true) ? hx_fs_succeed() : hx_fs_fail(EACCES);
 #endif
 }
 DEFINE_PRIM(_BOOL,__fs_create_private_directory,_STRING);
 
-static void realtime_file_lock_close(void *value) {
-	realtime_file_lock *lock = value;
+static void hx_file_lock_close(void *value) {
+	hx_file_lock *lock = value;
 	if (lock->closed) return;
 #ifdef HL_WIN
 	if (lock->file != INVALID_HANDLE_VALUE) {
@@ -195,21 +195,21 @@ static void realtime_file_lock_close(void *value) {
 /* Takes the exclusive lock of the file `path`, created private to this user when missing, without waiting. Null either when
    another process holds it, recording success, or after recording why it could not be taken: PermissionDenied when the
    file is not a private regular file of this user's. The lock ends with `__fs_lock_release`, the process, or collection. */
-HL_PRIM realtime_file_lock *HL_NAME(__fs_lock_try)(vstring *path) {
+HL_PRIM hx_file_lock *HL_NAME(__fs_lock_try)(vstring *path) {
 #ifdef HL_WIN
 	SECURITY_ATTRIBUTES attributes = {0};
 	SECURITY_DESCRIPTOR descriptor;
 	ACL *acl = NULL;
 	void *sid_storage = NULL;
-	if (!realtime_host_security_attributes(&attributes, &descriptor, &acl, &sid_storage)) {
-		realtime_fs_fail(GetLastError());
+	if (!hx_host_security_attributes(&attributes, &descriptor, &acl, &sid_storage)) {
+		hx_fs_fail(GetLastError());
 		return NULL;
 	}
 	/* Another program, such as a virus scanner, may have the file open for a moment: that is retried for a second. */
 	HANDLE file = INVALID_HANDLE_VALUE;
 	DWORD opened = ERROR_SUCCESS;
 	for (int attempt = 0; attempt < 100; attempt++) {
-		file = CreateFileW((const wchar_t *)realtime_string_ustr(path),
+		file = CreateFileW((const wchar_t *)hx_string_ustr(path),
 			GENERIC_READ | GENERIC_WRITE | READ_CONTROL | WRITE_DAC | WRITE_OWNER, FILE_SHARE_READ | FILE_SHARE_WRITE,
 			&attributes, OPEN_ALWAYS, FILE_FLAG_OPEN_REPARSE_POINT, NULL);
 		opened = GetLastError();
@@ -219,22 +219,22 @@ HL_PRIM realtime_file_lock *HL_NAME(__fs_lock_try)(vstring *path) {
 		hl_blocking(false);
 	}
 	free(acl); free(sid_storage);
-	if (file == INVALID_HANDLE_VALUE) { realtime_fs_fail(opened); return NULL; }
-	if (!realtime_host_make_private(file, false)) { CloseHandle(file); realtime_fs_fail(ERROR_ACCESS_DENIED); return NULL; }
+	if (file == INVALID_HANDLE_VALUE) { hx_fs_fail(opened); return NULL; }
+	if (!hx_host_make_private(file, false)) { CloseHandle(file); hx_fs_fail(ERROR_ACCESS_DENIED); return NULL; }
 	OVERLAPPED overlapped = {0};
 	if (!LockFileEx(file, LOCKFILE_EXCLUSIVE_LOCK | LOCKFILE_FAIL_IMMEDIATELY, 0, MAXDWORD, MAXDWORD, &overlapped)) {
 		DWORD error = GetLastError();
 		CloseHandle(file);
-		if (error == ERROR_LOCK_VIOLATION) realtime_fs_succeed(); else realtime_fs_fail(error);
+		if (error == ERROR_LOCK_VIOLATION) hx_fs_succeed(); else hx_fs_fail(error);
 		return NULL;
 	}
-	realtime_file_lock *lock = hl_gc_alloc_finalizer(sizeof(realtime_file_lock));
+	hx_file_lock *lock = hl_gc_alloc_finalizer(sizeof(hx_file_lock));
 	memset(lock, 0, sizeof(*lock));
-	lock->finalize = realtime_file_lock_close; lock->file = file; lock->overlapped = overlapped;
-	realtime_fs_succeed();
+	lock->finalize = hx_file_lock_close; lock->file = file; lock->overlapped = overlapped;
+	hx_fs_succeed();
 	return lock;
 #else
-	char *owned = realtime_host_path(path);
+	char *owned = hx_host_path(path);
 	/* O_CLOEXEC: a child that outlives this process must not keep its lock. */
 	int file = open(owned, O_RDWR | O_CREAT | O_CLOEXEC
 #ifdef O_NOFOLLOW
@@ -243,28 +243,28 @@ HL_PRIM realtime_file_lock *HL_NAME(__fs_lock_try)(vstring *path) {
 	, 0600);
 	int opened = errno;
 	free(owned);
-	if (file < 0) { realtime_fs_fail(opened); return NULL; }
+	if (file < 0) { hx_fs_fail(opened); return NULL; }
 	struct stat info;
 	if (fstat(file, &info) != 0 || !S_ISREG(info.st_mode) || info.st_uid != geteuid() ||
-		(info.st_mode & 077) != 0 || info.st_nlink != 1) { close(file); realtime_fs_fail(EACCES); return NULL; }
+		(info.st_mode & 077) != 0 || info.st_nlink != 1) { close(file); hx_fs_fail(EACCES); return NULL; }
 	if (flock(file, LOCK_EX | LOCK_NB) != 0) {
 		int error = errno; close(file);
-		if (error == EWOULDBLOCK || error == EAGAIN) realtime_fs_succeed(); else realtime_fs_fail(error);
+		if (error == EWOULDBLOCK || error == EAGAIN) hx_fs_succeed(); else hx_fs_fail(error);
 		return NULL;
 	}
-	realtime_file_lock *lock = hl_gc_alloc_finalizer(sizeof(realtime_file_lock));
+	hx_file_lock *lock = hl_gc_alloc_finalizer(sizeof(hx_file_lock));
 	memset(lock, 0, sizeof(*lock));
-	lock->finalize = realtime_file_lock_close; lock->file = file;
-	realtime_fs_succeed();
+	lock->finalize = hx_file_lock_close; lock->file = file;
+	hx_fs_succeed();
 	return lock;
 #endif
 }
-DEFINE_PRIM(_ABSTRACT(realtime_file_lock),__fs_lock_try,_STRING);
+DEFINE_PRIM(_ABSTRACT(hx_file_lock),__fs_lock_try,_STRING);
 
-HL_PRIM void HL_NAME(__fs_lock_release)(realtime_file_lock *lock) {
-	if (lock != NULL) realtime_file_lock_close(lock);
+HL_PRIM void HL_NAME(__fs_lock_release)(hx_file_lock *lock) {
+	if (lock != NULL) hx_file_lock_close(lock);
 }
-DEFINE_PRIM(_VOID,__fs_lock_release,_ABSTRACT(realtime_file_lock));
+DEFINE_PRIM(_VOID,__fs_lock_release,_ABSTRACT(hx_file_lock));
 
 /* Leaves the caller's session and process group on POSIX, so stopping the program that started this process (a build a
    tool runs in its own group, which it kills when the build ends) does not stop it too. A group's leader cannot start a
@@ -295,7 +295,7 @@ HL_PRIM bool HL_NAME(__process_running)(int pid) {
 DEFINE_PRIM(_BOOL,__process_running,_I32);
 
 /* Fills `out` from the operating system's secure source; an error when it cannot. */
-HL_PRIM void HL_NAME(__random_secure_bytes)(realtime_bytes *out) {
+HL_PRIM void HL_NAME(__random_secure_bytes)(hx_bytes *out) {
 	int length = out->length;
 	if (length <= 0) return;
 #ifdef HL_WIN
@@ -318,4 +318,4 @@ HL_PRIM void HL_NAME(__random_secure_bytes)(realtime_bytes *out) {
 	close(fd);
 #endif
 }
-DEFINE_PRIM(_VOID,__random_secure_bytes,_ABSTRACT(realtime_bytes));
+DEFINE_PRIM(_VOID,__random_secure_bytes,_ABSTRACT(hx_bytes));

@@ -184,12 +184,18 @@ class CompilerSession {
 			interfaces: [
 				Path.join([stdlib, "haxeon/wasm/HaxeonHost.hxi"]),
 				Path.join([stdlib, "haxeon/wasm/HaxeonCrypto.hxi"]),
-				Path.join([stdlib, "haxeon/wasm/HaxeonLz4.hxi"])
+				Path.join([stdlib, "haxeon/wasm/HaxeonLz4.hxi"]),
+				Path.join([stdlib, "haxeon/wasm/HaxeonBlake3.hxi"]),
+				Path.join([stdlib, "haxeon/wasm/HaxeonChaCha20.hxi"]),
+				Path.join([stdlib, "haxeon/wasm/HaxeonDeflate.hxi"])
 			],
 			projections: [
 				Path.join([stdlib, "haxeon/wasm/HaxeonHost.hxmap"]),
 				Path.join([stdlib, "haxeon/wasm/HaxeonCrypto.hxmap"]),
-				Path.join([stdlib, "haxeon/wasm/HaxeonLz4.hxmap"])
+				Path.join([stdlib, "haxeon/wasm/HaxeonLz4.hxmap"]),
+				Path.join([stdlib, "haxeon/wasm/HaxeonBlake3.hxmap"]),
+				Path.join([stdlib, "haxeon/wasm/HaxeonChaCha20.hxmap"]),
+				Path.join([stdlib, "haxeon/wasm/HaxeonDeflate.hxmap"])
 			]
 		};
 		case _: {interfaces: [], projections: []};
@@ -565,7 +571,7 @@ class CompilerSession {
 			state.moduleNames.clear();
 			state.programNames.clear();
 		}
-		current.sessionScope.ownerSpecializations.clear();
+		current.sessionScope.clearTransientCaches();
 		var named = storeIdentity(identity);
 		// Drop every reference to the compiler, its SessionState and the session's caches before streaming, leaving only
 		// `queries` (and what `StoredModules.capture` kept of `modules`, `typedDeclarations` and `declarationFacts`) live.

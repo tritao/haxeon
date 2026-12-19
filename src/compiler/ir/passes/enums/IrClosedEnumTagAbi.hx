@@ -529,7 +529,7 @@ class IrClosedEnumTagAbi extends IrFunctionPass {
 			return functions;
 		}
 		var memos = stageMemos,
-			cache = memos != null && !memos.checks ? memos.closedEnumTagTableCache.value(0) : null;
+			cache = memos != null ? memos.closedEnumTagTableCache.active(memos.checks) : null;
 		if (cache != null && memos != null
 			&& sameClosedList(cache.closed, closed)
 			&& compiler.ir.IrDeclarationEquality.sameObjects(cache.objectsIn, program.objects)
@@ -653,7 +653,7 @@ class IrClosedEnumTagAbi extends IrFunctionPass {
 			&& staticsInCopy != null && nativesInCopy != null && cNativesInCopy != null) {
 			var closedList = [for (name in closed.keys()) name];
 			closedList.sort(Reflect.compare);
-			memos.closedEnumTagTableCache.write(0, {
+			memos.closedEnumTagTableCache.set({
 				closed: closedList,
 				objectsIn: objectsInCopy,
 				interfacesIn: interfacesInCopy,

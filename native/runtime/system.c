@@ -62,14 +62,14 @@ typedef struct {
 	pthread_mutex_t mutex;
 	pthread_cond_t cond;
 #endif
-} realtime_thread_exit;
+} hx_thread_exit;
 
 typedef struct {
 	void (*finalize)( void * );
-	realtime_thread_exit *exit;
-} realtime_thread_exit_handle;
+	hx_thread_exit *exit;
+} hx_thread_exit_handle;
 
-static void realtime_thread_exit_release( realtime_thread_exit *exit ) {
+static void hx_thread_exit_release( hx_thread_exit *exit ) {
 	if( exit == NULL )
 		return;
 	if( atomic_fetch_sub_explicit(&exit->references, 1, memory_order_acq_rel) == 1 ) {
@@ -83,10 +83,10 @@ static void realtime_thread_exit_release( realtime_thread_exit *exit ) {
 	}
 }
 
-static void realtime_thread_exit_finalize( void *ptr ) {
-	realtime_thread_exit_handle *handle = (realtime_thread_exit_handle *)ptr;
+static void hx_thread_exit_finalize( void *ptr ) {
+	hx_thread_exit_handle *handle = (hx_thread_exit_handle *)ptr;
 	if( handle->exit != NULL ) {
-		realtime_thread_exit_release(handle->exit);
+		hx_thread_exit_release(handle->exit);
 		handle->exit = NULL;
 	}
 }
@@ -94,11 +94,11 @@ static void realtime_thread_exit_finalize( void *ptr ) {
 typedef struct {
 	vclosure *run;
 	hl_semaphore *started;
-	realtime_thread_exit *exit;
-} realtime_thread_start;
+	hx_thread_exit *exit;
+} hx_thread_start;
 
-static void realtime_thread_entry( realtime_thread_start *given ) {
-	realtime_thread_start start = *given;
+static void hx_thread_entry( hx_thread_start *given ) {
+	hx_thread_start start = *given;
 	hl_register_thread(&start + 1);
 	hl_semaphore_release(start.started);
 	start.started = NULL;
@@ -107,7 +107,7 @@ static void realtime_thread_entry( realtime_thread_start *given ) {
 	vdynamic *exception = hl_dyn_call_safe(start.run,NULL,0,&failed);
 	if( failed )
 		hl_print_uncaught_exception(exception);
-	realtime_thread_exit *exit = start.exit;
+	hx_thread_exit *exit = start.exit;
 	hl_unregister_thread();
 #if defined(_WIN32)
 	exit->done = true;
@@ -118,12 +118,12 @@ static void realtime_thread_entry( realtime_thread_start *given ) {
 	pthread_cond_broadcast(&exit->cond);
 	pthread_mutex_unlock(&exit->mutex);
 #endif
-	realtime_thread_exit_release(exit);
+	hx_thread_exit_release(exit);
 }
 
 /* Starts a thread running `run`, once it is registered with the collector; the handle __sys_thread_await_exit waits on. */
 HL_PRIM hl_semaphore *HL_NAME(__sys_thread_spawn)( vclosure *run ) {
-	realtime_thread_exit *exit = (realtime_thread_exit *)calloc(1, sizeof(realtime_thread_exit));
+	hx_thread_exit *exit = (hx_thread_exit *)calloc(1, sizeof(hx_thread_exit));
 	if( exit == NULL )
 		hl_error("Could not allocate thread exit state");
 	atomic_init(&exit->references, 2);
@@ -144,12 +144,12 @@ HL_PRIM hl_semaphore *HL_NAME(__sys_thread_spawn)( vclosure *run ) {
 		hl_error("Could not create thread exit condition");
 	}
 #endif
-	realtime_thread_exit_handle *handle = (realtime_thread_exit_handle *)hl_gc_alloc_finalizer(sizeof(realtime_thread_exit_handle));
-	handle->finalize = realtime_thread_exit_finalize;
+	hx_thread_exit_handle *handle = (hx_thread_exit_handle *)hl_gc_alloc_finalizer(sizeof(hx_thread_exit_handle));
+	handle->finalize = hx_thread_exit_finalize;
 	handle->exit = exit;
-	realtime_thread_start start = { run, hl_semaphore_alloc(0), exit };
-	if( hl_thread_start(realtime_thread_entry,&start,false) == NULL ) {
-		realtime_thread_exit_release(exit);
+	hx_thread_start start = { run, hl_semaphore_alloc(0), exit };
+	if( hl_thread_start(hx_thread_entry,&start,false) == NULL ) {
+		hx_thread_exit_release(exit);
 		hl_error("Could not start a thread");
 	}
 	hl_semaphore_acquire(start.started);
@@ -159,10 +159,10 @@ DEFINE_PRIM(_ABSTRACT(hl_semaphore),__sys_thread_spawn,_FUN(_VOID,_NO_ARG));
 
 /* Waits until the thread __sys_thread_spawn started has left the collector's threads. */
 HL_PRIM void HL_NAME(__sys_thread_await_exit)( hl_semaphore *exited ) {
-	realtime_thread_exit_handle *handle = (realtime_thread_exit_handle *)exited;
+	hx_thread_exit_handle *handle = (hx_thread_exit_handle *)exited;
 	if( handle == NULL || handle->exit == NULL )
 		return;
-	realtime_thread_exit *exit = handle->exit;
+	hx_thread_exit *exit = handle->exit;
 	hl_blocking(true);
 #if defined(_WIN32)
 	WaitForSingleObject(exit->event, INFINITE);
@@ -189,9 +189,9 @@ typedef struct {
 	uint64_t sched_period;
 	uint32_t sched_util_min;
 	uint32_t sched_util_max;
-} realtime_sched_attr;
-#define REALTIME_SCHED_FLAG_KEEP_ALL 0x18
-#define REALTIME_SCHED_FLAG_UTIL_CLAMP_MIN 0x20
+} hx_sched_attr;
+#define HX_SCHED_FLAG_KEEP_ALL 0x18
+#define HX_SCHED_FLAG_UTIL_CLAMP_MIN 0x20
 #endif
 
 /*
@@ -219,10 +219,10 @@ HL_PRIM void HL_NAME(__sys_thread_set_urgency)( int level ) {
 #elif defined(__APPLE__)
 	pthread_set_qos_class_self_np(interactive ? QOS_CLASS_USER_INTERACTIVE : QOS_CLASS_DEFAULT,0);
 #elif defined(__linux__) && !defined(__ANDROID__) && defined(SYS_sched_setattr)
-	realtime_sched_attr attr;
+	hx_sched_attr attr;
 	memset(&attr,0,sizeof(attr));
 	attr.size = sizeof(attr);
-	attr.sched_flags = REALTIME_SCHED_FLAG_KEEP_ALL | REALTIME_SCHED_FLAG_UTIL_CLAMP_MIN;
+	attr.sched_flags = HX_SCHED_FLAG_KEEP_ALL | HX_SCHED_FLAG_UTIL_CLAMP_MIN;
 	attr.sched_util_min = interactive ? 1024 : 0;
 	syscall(SYS_sched_setattr,0,&attr,0);
 #else
@@ -243,15 +243,15 @@ DEFINE_PRIM(_BOOL,__sys_thread_recover_stack,_NO_ARG);
 
 HL_PRIM vstring *HL_NAME(__sys_system_name)( void ) {
 #if defined(_WIN32)
-	return realtime_string_from_utf8("Windows");
+	return hx_string_from_utf8("Windows");
 #elif defined(__APPLE__)
-	return realtime_string_from_utf8("Mac");
+	return hx_string_from_utf8("Mac");
 #elif defined(__linux__)
-	return realtime_string_from_utf8("Linux");
+	return hx_string_from_utf8("Linux");
 #elif defined(__FreeBSD__) || defined(__NetBSD__) || defined(__OpenBSD__)
-	return realtime_string_from_utf8("BSD");
+	return hx_string_from_utf8("BSD");
 #else
-	return realtime_string_from_utf8("Unknown");
+	return hx_string_from_utf8("Unknown");
 #endif
 }
 DEFINE_PRIM(_STRING,__sys_system_name,_NO_ARG);
@@ -282,10 +282,10 @@ HL_PRIM vstring *HL_NAME(__sys_get_env)( vstring *name ) {
 	ensure_windows_console();
 #endif
 	char *owned;
-	vbyte *argument = realtime_platform_argument(name,&owned);
+	vbyte *argument = hx_platform_argument(name,&owned);
 	vbyte *result = hl_sys_get_env(argument);
 	free(owned);
-	return realtime_string_from_platform(result);
+	return hx_string_from_platform(result);
 }
 DEFINE_PRIM(_STRING,__sys_get_env,_STRING);
 
@@ -300,7 +300,7 @@ HL_PRIM varray *HL_NAME(__sys_environment)( void ) {
 	int index = 0;
 	if( environment != NULL ) {
 		for( const wchar_t *entry = environment; *entry != 0; entry += wcslen(entry) + 1 )
-			hl_gc_store_ref(&target[index++],realtime_string_from_platform((vbyte *)entry),hl_string_type);
+			hl_gc_store_ref(&target[index++],hx_string_from_platform((vbyte *)entry),hl_string_type);
 		FreeEnvironmentStringsW(environment);
 	}
 #else
@@ -310,7 +310,7 @@ HL_PRIM varray *HL_NAME(__sys_environment)( void ) {
 	varray *result = hl_alloc_array(hl_string_type,count);
 	vstring **target = hl_aptr(result,vstring *);
 	for( int index = 0; index < count; index++ )
-		hl_gc_store_ref(&target[index],realtime_string_from_utf8(environ[index]),hl_string_type);
+		hl_gc_store_ref(&target[index],hx_string_from_utf8(environ[index]),hl_string_type);
 #endif
 	return result;
 }
@@ -318,8 +318,8 @@ DEFINE_PRIM(_ARR,__sys_environment,_NO_ARG);
 
 HL_PRIM bool HL_NAME(__sys_put_env)( vstring *name, vstring *value ) {
 	char *owned_name, *owned_value = NULL;
-	vbyte *name_argument = realtime_platform_argument(name,&owned_name);
-	vbyte *value_argument = value == NULL ? NULL : realtime_platform_argument(value,&owned_value);
+	vbyte *name_argument = hx_platform_argument(name,&owned_name);
+	vbyte *value_argument = value == NULL ? NULL : hx_platform_argument(value,&owned_value);
 	bool result = hl_sys_put_env(name_argument,value_argument);
 	free(owned_name);
 	free(owned_value);
@@ -329,7 +329,7 @@ DEFINE_PRIM(_BOOL,__sys_put_env,_STRING _STRING);
 
 HL_PRIM int HL_NAME(__sys_command)( vstring *command ) {
 	char *owned;
-	vbyte *argument = realtime_platform_argument(command,&owned);
+	vbyte *argument = hx_platform_argument(command,&owned);
 	int result = hl_sys_command(argument);
 	free(owned);
 	return result;
@@ -343,7 +343,7 @@ HL_PRIM void HL_NAME(__sys_print)( vstring *value ) {
 		hl_sys_print(NULL);
 		return;
 	}
-	uchar *ustr = (uchar *)realtime_string_ustr(value);
+	uchar *ustr = (uchar *)hx_string_ustr(value);
 	int len = value->length;
 	for( int i = 0; i < len; i++ ) {
 		unsigned int c = (unsigned int)ustr[i];

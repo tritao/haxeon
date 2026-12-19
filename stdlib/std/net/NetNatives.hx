@@ -11,7 +11,7 @@ import std.time.Duration;
 // 32-bit integers, then the 16 address bytes. A failure is recorded on its thread and read back as a NetError or an IoError.
 
 /** A socket the runtime holds open. */
-internal typedef SocketHandle = hl.Abstract<"realtime_net_socket">;
+internal typedef SocketHandle = hl.Abstract<"hx_net_socket">;
 
 /** The size of an address as it crosses to the runtime. */
 internal inline final ADDRESS = 24;

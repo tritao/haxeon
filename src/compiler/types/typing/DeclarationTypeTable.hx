@@ -814,15 +814,3 @@ class DeclarationCycle extends CompileError {
 		this.target = target;
 	}
 }
-
-/** A structure `DeclarationTypeTable.substitute` is inside: what its fields become, and whether they reach it again. */
-private class SubstitutedStructure {
-	public final from:Array<compiler.types.Type.AnonymousField>;
-	public final to:CompilerType;
-	public var reentered = false;
-
-	public function new(from:Array<compiler.types.Type.AnonymousField>, to:CompilerType) {
-		this.from = from;
-		this.to = to;
-	}
-}

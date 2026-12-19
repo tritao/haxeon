@@ -521,7 +521,7 @@ class IrTagEscapesPass extends IrTagEscapeReader {
 		if (memos != null && !memos.checks) {
 			var eligibleNames = [for (entry in program.enums) if (IrEnumTagStorage.eligible(entry)) entry.name];
 			var site = memos.warmSite(readerStageKey),
-				cache = memos.enumTagEscapesCaches.value(site);
+				cache = memos.enumTagEscapesCaches.get(site);
 			if (cache != null
 				&& cache.functionsIn.length == functions.length
 				&& sameStringArray(cache.eligibleNames, eligibleNames)) {
@@ -554,7 +554,7 @@ class IrTagEscapesPass extends IrTagEscapeReader {
 				}
 			}
 			prepareEscapes(IrEnumTagStorage.adapterNames(program), functions, tables, names, false);
-			memos.enumTagEscapesCaches.write(site, {
+			memos.enumTagEscapesCaches.setAt(site, {
 				preparedRun: escapesRunNumber,
 				eligibleNames: eligibleNames,
 				functionsIn: functions.copy(),
@@ -1383,7 +1383,7 @@ class IrEnumTagLoweringPass extends IrTagEscapeReader {
 		preparedFromCache = false;
 		prepareCacheEntry = null;
 		var memos = stageMemos,
-			cached = memos != null && !memos.checks ? memos.enumTagLoweringCache.value(0) : null;
+			cached = memos != null ? memos.enumTagLoweringCache.active(memos.checks) : null;
 		if (cached != null && memos != null
 			&& functions.length == cached.functionsIn.length
 			&& summaries.length == cached.summariesIn.length
@@ -1413,7 +1413,7 @@ class IrEnumTagLoweringPass extends IrTagEscapeReader {
 				}
 			}
 			if (ok) {
-				memos.enumTagLoweringCache.changeInPlace(0);
+				memos.enumTagLoweringCache.changeInPlace();
 				if (dirty != null)
 					for (idx in dirty)
 						cached.functionsIn[idx] = functions[idx];
@@ -1931,7 +1931,7 @@ class IrEnumTagLoweringPass extends IrTagEscapeReader {
 					finishHasNative: tags && reqNames.length > 0,
 					finishNativesOut: null
 				};
-				memos.enumTagLoweringCache.write(0, entry);
+				memos.enumTagLoweringCache.set(entry);
 				trackedOutput = true;
 			} else if (entry != null) {
 				entry.finishKeptEqualities = kept;

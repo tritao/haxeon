@@ -136,7 +136,7 @@ static void reflect_clear(vdynamic *object, int field, hl_field_lookup *slot) {
 
 HL_PRIM vdynamic *HL_NAME(__reflect_field)(vdynamic *object, vstring *name) {
 	if (!name) return NULL;
-	const uchar *text = realtime_string_ustr(name);
+	const uchar *text = hx_string_ustr(name);
 	int field = hl_hash((vbyte *)text);
 	vdynamic *value = hl_obj_get_field(object, field);
 	vdynamic *instance = reflect_instance(object);
@@ -151,7 +151,7 @@ DEFINE_PRIM(_DYN,__reflect_field,_DYN _STRING);
    know (IrInterfaceDispatch), an object of another module, which a reloaded program was handed. */
 HL_PRIM vdynamic *HL_NAME(__interface_method)(vdynamic *object, vstring *name) {
 	if (!object || !name) return NULL;
-	return hl_obj_get_field(object, hl_hash((vbyte *)realtime_string_ustr(name)));
+	return hl_obj_get_field(object, hl_hash((vbyte *)hx_string_ustr(name)));
 }
 DEFINE_PRIM(_DYN,__interface_method,_DYN _STRING);
 
@@ -160,7 +160,7 @@ HL_PRIM void HL_NAME(__reflect_set_field)(vdynamic *object, vstring *name,
 	// As HashLink's own field store (hl_obj_set_field): a null object is a null access.
 	if (!object) hl_null_access();
 	if (!name) hl_error("Null field name");
-	const uchar *text = realtime_string_ustr(name);
+	const uchar *text = hx_string_ustr(name);
 	int field = hl_hash((vbyte *)text);
 	vdynamic *instance = reflect_instance(object);
 	int present, payload;
@@ -182,7 +182,7 @@ DEFINE_PRIM(_VOID,__reflect_set_field,_DYN _STRING _DYN);
 
 HL_PRIM bool HL_NAME(__reflect_has_field)(vdynamic *object, vstring *name) {
 	if (!name) return false;
-	const uchar *text = realtime_string_ustr(name);
+	const uchar *text = hx_string_ustr(name);
 	if (hl_obj_has_field(object, hl_hash((vbyte *)text))) return true;
 	int present, payload;
 	return reflect_split_field(reflect_instance(object), text, ustrlen(text), &present, &payload) != NULL;
@@ -209,7 +209,7 @@ static hl_field_lookup *reflect_layout_field(vdynamic *object, int hfield) {
  */
 HL_PRIM bool HL_NAME(__reflect_delete_field)(vdynamic *object, vstring *name) {
 	if (!name) return false;
-	const uchar *text = realtime_string_ustr(name);
+	const uchar *text = hx_string_ustr(name);
 	int field = hl_hash((vbyte *)text);
 	if (hl_obj_delete_field(object, field)) return true;
 	hl_field_lookup *slot = reflect_layout_field(object, field);
@@ -242,17 +242,17 @@ HL_PRIM vstring *HL_NAME(__reflect_field_name)(vdynamic *object, int index) {
 	const uchar *prefix = USTR("$inline:");
 	int at = 0;
 	while (prefix[at] && name[at] == prefix[at]) at++;
-	if (prefix[at]) return realtime_string_of_ustr(name);
+	if (prefix[at]) return hx_string_of_ustr(name);
 	int length = 0;
 	while (name[at] >= '0' && name[at] <= '9') length = length * 10 + (name[at++] - '0');
 	if (name[at] != ':' || ustrlen(name + at + 1) < length + 1 || name[at + 1 + length] != ':')
-		return realtime_string_of_ustr(name);
+		return hx_string_of_ustr(name);
 	const uchar *source = name + at + 1, *suffix = source + length + 1;
 	int present, payload;
 	vdynamic *instance = reflect_instance(object);
-	if (!reflect_split_field(instance, source, length, &present, &payload)) return realtime_string_of_ustr(name);
-	if (ucmp(suffix, USTR("value")) == 0) return realtime_string_of_ustr_units(source, length);
-	return ucmp(suffix, USTR("present")) == 0 ? NULL : realtime_string_of_ustr(name);
+	if (!reflect_split_field(instance, source, length, &present, &payload)) return hx_string_of_ustr(name);
+	if (ucmp(suffix, USTR("value")) == 0) return hx_string_of_ustr_units(source, length);
+	return ucmp(suffix, USTR("present")) == 0 ? NULL : hx_string_of_ustr(name);
 }
 DEFINE_PRIM(_STRING,__reflect_field_name,_DYN _I32);
 
@@ -261,7 +261,7 @@ HL_PRIM vstring *HL_NAME(__reflect_class_name)(vdynamic *object) {
 	if (!object) return NULL;
 	hl_type *type = object->t;
 	if (type->kind != HOBJ || !type->obj || !type->obj->name) return NULL;
-	return realtime_string_of_ustr(type->obj->name);
+	return hx_string_of_ustr(type->obj->name);
 }
 DEFINE_PRIM(_STRING,__reflect_class_name,_DYN);
 
@@ -281,7 +281,7 @@ HL_PRIM bool HL_NAME(__reflect_is_enum)(vdynamic *value) {
 DEFINE_PRIM(_BOOL,__reflect_is_enum,_DYN);
 
 HL_PRIM bool HL_NAME(__reflect_is_object)(vdynamic *value) {
-	if (!value || realtime_is_string(value)) return false;
+	if (!value || hx_is_string(value)) return false;
 	switch (value->t->kind) {
 	case HOBJ:
 	case HARRAY:
@@ -300,7 +300,7 @@ HL_PRIM vdynamic *HL_NAME(__reflect_array_get)(vdynamic *value, int index) {
 	if (!value || value->t->kind != HARRAY) hl_error("Value is not an array");
 	varray *array = (varray *)value;
 	hl_array_check(array, index);
-	return realtime_any_read(array, index);
+	return hx_any_read(array, index);
 }
 DEFINE_PRIM(_DYN,__reflect_array_get,_DYN _I32);
 
@@ -312,7 +312,7 @@ DEFINE_PRIM(_I32,__reflect_array_length,_DYN);
 
 HL_PRIM int HL_NAME(__json_value_kind)(vdynamic *value) {
 	if (!value) return 0;
-	if (realtime_is_string(value)) return 1;
+	if (hx_is_string(value)) return 1;
 	switch (value->t->kind) {
 	case HBYTES: return 1;
 	case HBOOL: return 2;

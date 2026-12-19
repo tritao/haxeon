@@ -4,6 +4,7 @@ import compiler.core.InternalError;
 import compiler.ir.Ir.IrProgram;
 import compiler.ir.Ir.IrNative;
 import compiler.ir.Ir.IrType;
+import compiler.backend.wasm.WasmArraySemantics;
 import compiler.backend.wasm.WasmModule.WasmFunction;
 import compiler.backend.wasm.WasmModule.WasmLocal;
 import compiler.backend.wasm.WasmModule.WasmModule;
@@ -17,22 +18,8 @@ import compiler.backend.wasm.WasmTypes.WasmValueType;
 typedef WasmGcFailure = WasmRuntimeFailure->Array<WasmInstruction>;
 /** Runtime operations over the GC value-array wrapper and its scalar/reference lanes. */
 class WasmGcValueArrays {
-	public static function supports(symbol:String):Bool return switch symbol {
-		case "__value_array_alloc", "__value_array_set_bridge", "__value_array_retype", "__value_array_read_ref",
-			"__value_array_write_ref", "__value_array_clear_ref": true;
-		case "__value_array_read_i32", "__value_array_read_i64", "__value_array_read_bool", "__value_array_read_f32",
-			"__value_array_read_f64",
-			"__value_array_write_i32", "__value_array_write_i64", "__value_array_write_bool", "__value_array_write_f32",
-			"__value_array_write_f64",
-			"__value_array_read_ptr", "__value_array_write_ptr", "__value_array_read_type", "__value_array_write_type",
-			"__value_array_read_callback", "__value_array_write_callback",
-			"__value_array_clear_scalar", "__value_array_clear", "__value_array_prepare_write",
-			"__value_array_resize", "__value_array_insert_empty", "__value_array_reverse",
-			"__value_array_copy", "__value_array_slice", "__value_array_concat", "__value_array_splice",
-			"__value_array_remove_at", "__value_array_is_initialized", "__value_array_validate",
-			"__value_array_check_index", "__value_array_mark": true;
-		default: false;
-	};
+	public static function supports(symbol:String):Bool
+		return WasmArraySemantics.isValueArrayOperation(symbol);
 
 	public static function register(gc:WasmGcContext, module:WasmModule, functions:Map<String, Int>,
 			plan:WasmGcTypePlan,
@@ -57,13 +44,7 @@ class WasmGcValueArrays {
 		}
 		var retypeAllocator = -1;
 		for (native in program.natives) if (used.exists(native.name) && native.symbol == "__value_array_retype") {
-			var allocator:IrNative = {
-				name: "$value-array:internal:retype-allocate",
-				library: "haxeon_runtime",
-				symbol: "__value_array_alloc",
-				arguments: [I32, TypeRef, I32, I32, I32, Bool],
-				result: Array(Dyn)
-			};
+			var allocator = WasmArraySemantics.valueArrayAllocNative("$value-array:internal:retype-allocate");
 			retypeAllocator = module.addFunction(allocate(plan, allocator, fail));
 			break;
 		}
@@ -77,20 +58,13 @@ class WasmGcValueArrays {
 				case "__value_array_read_ref": referenceSlot(plan, native, fail, false, false);
 				case "__value_array_write_ref": referenceSlot(plan, native, fail, true, false);
 				case "__value_array_clear_ref": referenceSlot(plan, native, fail, true, true);
-				case "__value_array_is_initialized", "__value_array_validate", "__value_array_check_index",
-					"__value_array_mark": validityOperation(plan, native, fail);
-				case "__value_array_read_i32", "__value_array_read_i64", "__value_array_read_bool",
-					"__value_array_read_f32", "__value_array_read_f64",
-					"__value_array_write_i32", "__value_array_write_i64", "__value_array_write_bool",
-					"__value_array_write_f32", "__value_array_write_f64",
-					"__value_array_read_ptr", "__value_array_write_ptr", "__value_array_read_type",
-					"__value_array_write_type",
-					"__value_array_read_callback", "__value_array_write_callback",
-					"__value_array_clear_scalar": WasmGcScalarArrayAccess.build(plan, native, fail,
-					accessors.get(native.name));
+				case symbol if (WasmArraySemantics.isValueArrayValidityOperation(symbol)):
+					validityOperation(plan, native, fail);
+				case symbol if (WasmArraySemantics.isValueArrayScalarOperation(symbol)):
+					WasmGcScalarArrayAccess.build(plan, native, fail, accessors.get(native.name));
 				default: throw new InternalError('Unknown Wasm GC value-array native ${native.symbol}');
 			};
-			if (native.symbol != "__value_array_alloc" && native.symbol != "__value_array_retype") {
+			if (WasmArraySemantics.needsValueArrayForwardResolution(native.symbol)) {
 				var prefix = resolveForward(plan, 0);
 				if (native.symbol == "__value_array_concat") prefix = prefix.concat(resolveForward(plan, 1));
 				for (index in 0...prefix.length) fn.body.insert(index, prefix[index]);
@@ -155,7 +129,7 @@ class WasmGcValueArrays {
 	/** A checked view of an already-inline array retains the original wrapper and checks its complete layout. */
 	static function retype(module:WasmModule, plan:WasmGcTypePlan, native:IrNative, fail:WasmGcFailure,
 			allocator:Int):WasmFunction {
-		if (native.arguments.length != 9
+		if (native.arguments.length != WasmArraySemantics.VALUE_ARRAY_RETYPE_ARITY
 			|| allocator < 0) throw new InternalError("Invalid Wasm GC value-array retype");
 		var w = plan.valueArrayWrapperTypeIndex,
 			base = plan.arrayType(plan.arrayElementTypes()[0]),
@@ -434,7 +408,8 @@ class WasmGcValueArrays {
 
 	/** Grow both lanes before publishing either one so allocation failure leaves aliases unchanged. */
 	public static function replaceCapacity(plan:WasmGcTypePlan, native:IrNative, fail:WasmGcFailure):WasmFunction {
-		if (native.arguments.length != 3) throw new InternalError("Invalid Wasm GC value-array capacity replacement");
+		if (native.arguments.length != WasmArraySemantics.VALUE_ARRAY_REPLACE_CAPACITY_ARITY)
+			throw new InternalError("Invalid Wasm GC value-array capacity replacement");
 		var w = plan.valueArrayWrapperTypeIndex,
 			l32 = plan.valueArrayI32LaneTypeIndex,
 			l64 = plan.valueArrayI64LaneTypeIndex,
@@ -728,7 +703,7 @@ class WasmGcValueArrays {
 	}
 
 	static function validityOperation(plan:WasmGcTypePlan, native:IrNative, fail:WasmGcFailure):WasmFunction {
-		if (native.arguments.length != 2)
+		if (native.arguments.length != WasmArraySemantics.VALUE_ARRAY_VALIDITY_ARITY)
 			throw new InternalError('Invalid Wasm GC value-array validity operation ${native.symbol}');
 		var wrapper = plan.valueArrayWrapperTypeIndex,
 			lane32 = plan.valueArrayI32LaneTypeIndex,
@@ -777,7 +752,8 @@ class WasmGcValueArrays {
 	}
 
 	public static function allocate(plan:WasmGcTypePlan, native:IrNative, fail:WasmGcFailure):WasmFunction {
-		if (native.arguments.length != 6) throw new InternalError("Invalid Wasm GC value-array allocator");
+		if (native.arguments.length != WasmArraySemantics.VALUE_ARRAY_ALLOC_ARITY)
+			throw new InternalError("Invalid Wasm GC value-array allocator");
 		var layoutError = fail(InvalidValueArrayLayout),
 			sizeError = fail(ValueArrayTooLarge),
 			data = 9,
@@ -807,22 +783,25 @@ class WasmGcValueArrays {
 			LocalGet(2),
 			I32Const(7),
 			I32And,
-			I32Or,
-			LocalGet(4),
-			I32Const(32),
-			I32Eq,
-			LocalGet(4),
-			I32Const(64),
-			I32Eq,
-			I32Or,
+			I32Or
+		].concat(WasmArraySemantics.validWordBits(4)).concat([
 			I32Eqz,
 			I32Or,
 			If(null)
-		]);
+		]));
 		body = body.concat(layoutError).concat([End]);
 		// Capacity starts at four and otherwise equals the requested length.
-		body = body.concat([LocalGet(0), I32Const(4), I32LtS, If(I32), I32Const(4), Else, LocalGet(0), End,
-			LocalSet(6)]);
+		body = body.concat([
+			LocalGet(0),
+			I32Const(WasmArraySemantics.VALUE_ARRAY_MIN_INITIAL_CAPACITY),
+			I32LtS,
+			If(I32),
+			I32Const(WasmArraySemantics.VALUE_ARRAY_MIN_INITIAL_CAPACITY),
+			Else,
+			LocalGet(0),
+			End,
+			LocalSet(6)
+		]);
 		// Scalar words = ceil(capacity * strideBits / wordBits) plus the optional validity bitmap.
 		body = body.concat([
 			LocalGet(6),
@@ -938,7 +917,8 @@ class WasmGcValueArrays {
 	}
 
 	static function setBridge(plan:WasmGcTypePlan, native:IrNative, fail:WasmGcFailure):WasmFunction {
-		if (native.arguments.length != 4) throw new InternalError("Invalid Wasm GC value-array bridge");
+		if (native.arguments.length != WasmArraySemantics.VALUE_ARRAY_BRIDGE_ARITY)
+			throw new InternalError("Invalid Wasm GC value-array bridge");
 		var body:Array<WasmInstruction> = [
 			LocalGet(1),
 			RefIsNull,

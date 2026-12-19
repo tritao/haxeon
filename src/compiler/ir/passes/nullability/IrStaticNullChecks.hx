@@ -133,7 +133,7 @@ class IrStaticNullChecks extends IrFunctionPass {
 	/** The functions initialization may call, from what the functions that store something give (`STORES`). */
 	override public function prepare(functions:Array<IrFunction>, summaries:Array<Int>, names:IrFunctionIndex):Void {
 		var memos = stageMemos,
-			cache = memos != null && !memos.checks ? memos.staticNullChecksCache.value(0) : null,
+			cache = memos != null ? memos.staticNullChecksCache.active(memos.checks) : null,
 			index = declarations,
 			objects = index == null ? [] : index.objects();
 		if (cache != null && memos != null
@@ -172,7 +172,7 @@ class IrStaticNullChecks extends IrFunctionPass {
 				}
 			}
 			if (ok) {
-				memos.staticNullChecksCache.changeInPlace(0);
+				memos.staticNullChecksCache.changeInPlace();
 				if (dirty != null)
 					for (idx in dirty) {
 						cache.functionsIn[idx] = functions[idx];
@@ -204,7 +204,7 @@ class IrStaticNullChecks extends IrFunctionPass {
 				finishMadeHelpers: null,
 				finishDerivedSlots: null
 			};
-			memos.staticNullChecksCache.write(0, pendingCache);
+			memos.staticNullChecksCache.set(pendingCache);
 		}
 	}
 

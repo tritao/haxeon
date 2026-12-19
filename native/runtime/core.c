@@ -105,28 +105,28 @@ DEFINE_PRIM(_I32,__math_floor,_F64);
 
 
 
-typedef struct { double milliseconds; } realtime_date;
+typedef struct { double milliseconds; } hx_date;
 extern double hl_sys_time( void );
 
-HL_PRIM realtime_date *HL_NAME(__date_now)( void ) {
-	realtime_date *date = (realtime_date *)hl_gc_alloc_raw(sizeof(realtime_date));
+HL_PRIM hx_date *HL_NAME(__date_now)( void ) {
+	hx_date *date = (hx_date *)hl_gc_alloc_raw(sizeof(hx_date));
 	date->milliseconds = hl_sys_time() * 1000.0;
 	return date;
 }
-DEFINE_PRIM(_ABSTRACT(realtime_date),__date_now,_NO_ARG);
+DEFINE_PRIM(_ABSTRACT(hx_date),__date_now,_NO_ARG);
 
-HL_PRIM double HL_NAME(__date_get_time)( realtime_date *date ) { return date->milliseconds; }
-DEFINE_PRIM(_F64,__date_get_time,_ABSTRACT(realtime_date));
+HL_PRIM double HL_NAME(__date_get_time)( hx_date *date ) { return date->milliseconds; }
+DEFINE_PRIM(_F64,__date_get_time,_ABSTRACT(hx_date));
 
-HL_PRIM realtime_date *HL_NAME(__date_from_time)( double milliseconds ) {
-	realtime_date *date = (realtime_date *)hl_gc_alloc_noptr(sizeof(realtime_date));
+HL_PRIM hx_date *HL_NAME(__date_from_time)( double milliseconds ) {
+	hx_date *date = (hx_date *)hl_gc_alloc_noptr(sizeof(hx_date));
 	date->milliseconds = milliseconds;
 	return date;
 }
-DEFINE_PRIM(_ABSTRACT(realtime_date),__date_from_time,_F64);
+DEFINE_PRIM(_ABSTRACT(hx_date),__date_from_time,_F64);
 
 /* The calendar fields of `date`, in local time or UTC. */
-static struct tm realtime_date_parts( realtime_date *date, bool utc ) {
+static struct tm hx_date_parts( hx_date *date, bool utc ) {
 	time_t seconds = (time_t)floor(date->milliseconds / 1000.0);
 	struct tm parts;
 	memset(&parts, 0, sizeof(parts));
@@ -138,25 +138,25 @@ static struct tm realtime_date_parts( realtime_date *date, bool utc ) {
 	return parts;
 }
 
-#define REALTIME_DATE_FIELD(name, utc, value) \
-	HL_PRIM int HL_NAME(name)( realtime_date *date ) { struct tm parts = realtime_date_parts(date, utc); return value; }
-REALTIME_DATE_FIELD(__date_get_full_year, false, parts.tm_year + 1900)
-REALTIME_DATE_FIELD(__date_get_month, false, parts.tm_mon)
-REALTIME_DATE_FIELD(__date_get_date, false, parts.tm_mday)
-REALTIME_DATE_FIELD(__date_get_day, false, parts.tm_wday)
-REALTIME_DATE_FIELD(__date_get_hours, false, parts.tm_hour)
-REALTIME_DATE_FIELD(__date_get_minutes, false, parts.tm_min)
-REALTIME_DATE_FIELD(__date_get_seconds, false, parts.tm_sec)
-REALTIME_DATE_FIELD(__date_get_utc_full_year, true, parts.tm_year + 1900)
-REALTIME_DATE_FIELD(__date_get_utc_month, true, parts.tm_mon)
-REALTIME_DATE_FIELD(__date_get_utc_date, true, parts.tm_mday)
-REALTIME_DATE_FIELD(__date_get_utc_day, true, parts.tm_wday)
-REALTIME_DATE_FIELD(__date_get_utc_hours, true, parts.tm_hour)
-REALTIME_DATE_FIELD(__date_get_utc_minutes, true, parts.tm_min)
-REALTIME_DATE_FIELD(__date_get_utc_seconds, true, parts.tm_sec)
+#define HX_DATE_FIELD(name, utc, value) \
+	HL_PRIM int HL_NAME(name)( hx_date *date ) { struct tm parts = hx_date_parts(date, utc); return value; }
+HX_DATE_FIELD(__date_get_full_year, false, parts.tm_year + 1900)
+HX_DATE_FIELD(__date_get_month, false, parts.tm_mon)
+HX_DATE_FIELD(__date_get_date, false, parts.tm_mday)
+HX_DATE_FIELD(__date_get_day, false, parts.tm_wday)
+HX_DATE_FIELD(__date_get_hours, false, parts.tm_hour)
+HX_DATE_FIELD(__date_get_minutes, false, parts.tm_min)
+HX_DATE_FIELD(__date_get_seconds, false, parts.tm_sec)
+HX_DATE_FIELD(__date_get_utc_full_year, true, parts.tm_year + 1900)
+HX_DATE_FIELD(__date_get_utc_month, true, parts.tm_mon)
+HX_DATE_FIELD(__date_get_utc_date, true, parts.tm_mday)
+HX_DATE_FIELD(__date_get_utc_day, true, parts.tm_wday)
+HX_DATE_FIELD(__date_get_utc_hours, true, parts.tm_hour)
+HX_DATE_FIELD(__date_get_utc_minutes, true, parts.tm_min)
+HX_DATE_FIELD(__date_get_utc_seconds, true, parts.tm_sec)
 
 /* The local time `year`-`month`-`day` `hour`:`minute`:`second` (month from 0), as Haxe's new Date. */
-HL_PRIM realtime_date *HL_NAME(__date_new)( int year, int month, int day, int hour, int minute, int second ) {
+HL_PRIM hx_date *HL_NAME(__date_new)( int year, int month, int day, int hour, int minute, int second ) {
 	struct tm parts;
 	memset(&parts, 0, sizeof(parts));
 	parts.tm_year = year - 1900;
@@ -168,17 +168,17 @@ HL_PRIM realtime_date *HL_NAME(__date_new)( int year, int month, int day, int ho
 	parts.tm_isdst = -1;
 	return HL_NAME(__date_from_time)((double)mktime(&parts) * 1000.0);
 }
-DEFINE_PRIM(_ABSTRACT(realtime_date),__date_new,_I32 _I32 _I32 _I32 _I32 _I32);
+DEFINE_PRIM(_ABSTRACT(hx_date),__date_new,_I32 _I32 _I32 _I32 _I32 _I32);
 
 
 /* "YYYY-MM-DD HH:MM:SS" in local time, as Haxe's Date.toString. */
-HL_PRIM vstring *HL_NAME(__date_to_string)( realtime_date *date ) {
-	struct tm parts = realtime_date_parts(date, false);
+HL_PRIM vstring *HL_NAME(__date_to_string)( hx_date *date ) {
+	struct tm parts = hx_date_parts(date, false);
 	char text[32];
 	strftime(text, sizeof(text), "%Y-%m-%d %H:%M:%S", &parts);
-	return realtime_string_from_utf8(text);
+	return hx_string_from_utf8(text);
 }
-DEFINE_PRIM(_STRING,__date_to_string,_ABSTRACT(realtime_date));
+DEFINE_PRIM(_STRING,__date_to_string,_ABSTRACT(hx_date));
 
 /* An `Unreachable` IR terminator on HashLink: not an exception, so no Haxe code can catch it. */
 HL_PRIM void HL_NAME(__unreachable)( void ) {
@@ -186,20 +186,20 @@ HL_PRIM void HL_NAME(__unreachable)( void ) {
 }
 DEFINE_PRIM(_VOID,__unreachable,_NO_ARG);
 
-DEFINE_PRIM(_I32,__date_get_full_year,_ABSTRACT(realtime_date));
-DEFINE_PRIM(_I32,__date_get_utc_full_year,_ABSTRACT(realtime_date));
-DEFINE_PRIM(_I32,__date_get_month,_ABSTRACT(realtime_date));
-DEFINE_PRIM(_I32,__date_get_utc_month,_ABSTRACT(realtime_date));
-DEFINE_PRIM(_I32,__date_get_date,_ABSTRACT(realtime_date));
-DEFINE_PRIM(_I32,__date_get_utc_date,_ABSTRACT(realtime_date));
-DEFINE_PRIM(_I32,__date_get_day,_ABSTRACT(realtime_date));
-DEFINE_PRIM(_I32,__date_get_utc_day,_ABSTRACT(realtime_date));
-DEFINE_PRIM(_I32,__date_get_hours,_ABSTRACT(realtime_date));
-DEFINE_PRIM(_I32,__date_get_utc_hours,_ABSTRACT(realtime_date));
-DEFINE_PRIM(_I32,__date_get_minutes,_ABSTRACT(realtime_date));
-DEFINE_PRIM(_I32,__date_get_utc_minutes,_ABSTRACT(realtime_date));
-DEFINE_PRIM(_I32,__date_get_seconds,_ABSTRACT(realtime_date));
-DEFINE_PRIM(_I32,__date_get_utc_seconds,_ABSTRACT(realtime_date));
+DEFINE_PRIM(_I32,__date_get_full_year,_ABSTRACT(hx_date));
+DEFINE_PRIM(_I32,__date_get_utc_full_year,_ABSTRACT(hx_date));
+DEFINE_PRIM(_I32,__date_get_month,_ABSTRACT(hx_date));
+DEFINE_PRIM(_I32,__date_get_utc_month,_ABSTRACT(hx_date));
+DEFINE_PRIM(_I32,__date_get_date,_ABSTRACT(hx_date));
+DEFINE_PRIM(_I32,__date_get_utc_date,_ABSTRACT(hx_date));
+DEFINE_PRIM(_I32,__date_get_day,_ABSTRACT(hx_date));
+DEFINE_PRIM(_I32,__date_get_utc_day,_ABSTRACT(hx_date));
+DEFINE_PRIM(_I32,__date_get_hours,_ABSTRACT(hx_date));
+DEFINE_PRIM(_I32,__date_get_utc_hours,_ABSTRACT(hx_date));
+DEFINE_PRIM(_I32,__date_get_minutes,_ABSTRACT(hx_date));
+DEFINE_PRIM(_I32,__date_get_utc_minutes,_ABSTRACT(hx_date));
+DEFINE_PRIM(_I32,__date_get_seconds,_ABSTRACT(hx_date));
+DEFINE_PRIM(_I32,__date_get_utc_seconds,_ABSTRACT(hx_date));
 
 /* The program's `std.RuntimeError.raise` (ADR 0033), which every failed runtime check throws through once installed. */
 static vclosure *runtime_error_raise = NULL;
@@ -209,7 +209,7 @@ static void runtime_error_throw( int kind, vdynamic *message ) {
 	if( raise == NULL ) return;
 	vdynamic *arguments[2];
 	arguments[0] = hl_make_dyn(&kind,&hlt_i32);
-	arguments[1] = (vdynamic *)realtime_string_of_ustr(message == NULL ? NULL : (const uchar *)message->v.ptr);
+	arguments[1] = (vdynamic *)hx_string_of_ustr(message == NULL ? NULL : (const uchar *)message->v.ptr);
 	hl_dyn_call(raise,arguments,2);
 }
 
@@ -227,7 +227,7 @@ HL_PRIM void HL_NAME(__runtime_fail)( int kind, vstring *message ) {
 	vdynamic *box = NULL;
 	if( message != NULL ) {
 		box = hl_alloc_dynamic(&hlt_bytes);
-		box->v.ptr = (vbyte *)realtime_string_ustr(message);
+		box->v.ptr = (vbyte *)hx_string_ustr(message);
 	}
 	hl_throw_error(kind, box);
 }

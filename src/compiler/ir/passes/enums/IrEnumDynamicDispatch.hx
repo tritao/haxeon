@@ -353,7 +353,7 @@ class IrEnumDynamicDispatch extends IrFunctionPass {
 		var memos = stageMemos,
 			program = reflectionProgram,
 			usedReflection = program != null && IrObjectReflection.usedByProgram(program),
-			cached = memos != null && !memos.checks ? memos.enumDynamicDispatchCache.value(0) : null;
+			cached = memos != null ? memos.enumDynamicDispatchCache.active(memos.checks) : null;
 		if (cached != null && memos != null
 			&& cached.hasReflection == (program != null)
 			&& (!cached.hasReflection || cached.usedReflection == usedReflection)
@@ -409,7 +409,7 @@ class IrEnumDynamicDispatch extends IrFunctionPass {
 				}
 			}
 			if (ok) {
-				memos.enumDynamicDispatchCache.changeInPlace(0);
+				memos.enumDynamicDispatchCache.changeInPlace();
 				if (dirty != null)
 					for (idx in dirty) {
 						cached.functionsIn[idx] = functions[idx];
@@ -606,7 +606,7 @@ class IrEnumDynamicDispatch extends IrFunctionPass {
 				finishDerivedSlots: null,
 				finishNamedKeys: null
 			};
-			memos.enumDynamicDispatchCache.write(0, entry);
+			memos.enumDynamicDispatchCache.set(entry);
 			prepareCacheEntry = entry;
 		}
 	}

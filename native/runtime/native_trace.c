@@ -59,7 +59,7 @@ static void NK_CALL native_trace_event( void *user_data, nk_trace_event_kind kin
 /* Installs the sink in `library`, which must already be loaded (any NativeKit call loads it, direct or dispatched). Returns false
    when the library is not loaded or has no trace sink, as in a NativeKit built before nativekit_trace.h. */
 HL_PRIM bool HL_NAME(native_trace_install)( vstring *library ) {
-	const char *name = library == NULL ? NULL : realtime_string_utf8(library);
+	const char *name = library == NULL ? NULL : hx_string_utf8(library);
 	if( name == NULL ) return false;
 	void (NK_CALL *set_sink)( const nk_trace_sink * ) =
 		(void (NK_CALL *)( const nk_trace_sink * ))haxeon_native_loaded_symbol(name,"nk_set_trace_sink");

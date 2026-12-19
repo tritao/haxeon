@@ -5,6 +5,7 @@ package runtime.memory;
 	owner whose closing ends the memory. `lifetimeOwner` comes after the span's fields, so the runtime reads the elements
 	as it reads any span's.
 **/
+@:noWarning("throw-non-exception")
 class NativeSpanView<T> extends Span<T> {
 	/** What owns the memory, or null when nothing can close it. */
 	public final lifetimeOwner:Null<NativeSpanOwner>;

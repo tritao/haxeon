@@ -2,6 +2,7 @@ package compiler.backend.wasm.gc;
 
 import compiler.core.InternalError;
 import compiler.ir.Ir;
+import compiler.backend.wasm.WasmArraySemantics;
 import compiler.backend.wasm.lower.WasmFunctionBuilder;
 import compiler.backend.wasm.WasmModule.WasmFunction;
 import compiler.backend.wasm.runtime.WasmRuntimeFailure;
@@ -14,15 +15,13 @@ import compiler.backend.wasm.gc.WasmGcValueArrays.WasmGcFailure;
 class WasmGcScalarArrayAccess {
 	public static function build(plan:WasmGcTypePlan, native:IrNative, failures:WasmGcFailure,
 			spec:Null<WasmGcValueArrayScalarAccess>):WasmFunction {
-		var symbol = native.symbol,
-			clear = symbol == "__value_array_clear_scalar",
-			write = clear || StringTools.startsWith(symbol, "__value_array_write_"),
-			suffix = clear
-				? "clear" : symbol.substr(write ? "__value_array_write_".length : "__value_array_read_".length),
-			integer = suffix == "i32" || suffix == "i64",
-			variableWidth = integer || suffix == "ptr" || suffix == "type" || clear,
-			expected = spec != null ? 2 + (write && !clear ? 1 : 0) : 3 + (variableWidth ? 1 : 0)
-				+ (write && !clear ? 1 : 0) + (!write && integer ? 1 : 0);
+		var access = WasmArraySemantics.parseValueArrayAccess(native.symbol),
+			clear = access.clear,
+			write = access.write,
+			suffix = access.suffix,
+			integer = access.integer,
+			variableWidth = access.variableWidth,
+			expected = spec != null ? 2 + (write && !clear ? 1 : 0) : access.expectedArguments;
 		if (native.arguments.length != expected)
 			throw new InternalError('Invalid Wasm GC scalar access: ${native.name}');
 		var b = new WasmFunctionBuilder(native.name, plan.wasmFunctionType(native.arguments, native.result)),
@@ -51,25 +50,9 @@ class WasmGcScalarArrayAccess {
 		b.emit(End);
 		if (spec == null) {
 			b.emitAll([LocalGet(2), I32Const(0), I32LtS, LocalGet(2), I32Const(7), I32And, I32Or]);
-			b.emit(variableWidth
-				? LocalGet(3) : I32Const(suffix == "bool" ? 8 : suffix == "f32" || suffix == "callback" ? 32 : 64));
+			b.emit(variableWidth ? LocalGet(3) : I32Const(access.fixedWidthBits));
 			b.emit(LocalSet(width));
-			b.emitAll([
-				LocalGet(width),
-				I32Const(8),
-				I32Eq,
-				LocalGet(width),
-				I32Const(16),
-				I32Eq,
-				I32Or,
-				LocalGet(width),
-				I32Const(32),
-				I32Eq,
-				I32Or,
-				LocalGet(width),
-				I32Const(64),
-				I32Eq,
-				I32Or,
+			b.emitAll(WasmArraySemantics.validScalarWidth(width).concat([
 				I32Eqz,
 				I32Or,
 				LocalGet(2),
@@ -83,22 +66,14 @@ class WasmGcScalarArrayAccess {
 				I64LeS,
 				I32Eqz,
 				I32Or
-			]);
-			if (suffix == "i32") b.emitAll([LocalGet(width), I32Const(32), I32LeS, I32Eqz, I32Or]);
-			if (suffix == "ptr" || suffix == "type") b.emitAll([LocalGet(width), I32Const(32), I32Eq, I32Eqz, I32Or]);
+			]).concat(WasmArraySemantics.extraScalarWidthViolation(width, suffix)));
 			b.emit(If(null));
 			b.emitAll(failures(InvalidValueArrayLayout));
 			b.emit(End);
 		} else b.emitAll([I32Const(spec.widthBits), LocalSet(width)]);
 		if (write && !clear) {
 			b.emit(LocalGet(spec != null ? 2 : variableWidth ? 4 : 3));
-			b.emitAll(switch suffix {
-				case "i32", "bool", "ptr", "type", "callback": [I64ExtendI32U];
-				case "i64": [];
-				case "f32": [I32ReinterpretF32, I64ExtendI32U];
-				case "f64": [I64ReinterpretF64];
-				default: throw new InternalError('Invalid scalar write $suffix');
-			});
+			b.emitAll(WasmArraySemantics.scalarWriteToI64(suffix));
 			b.emit(LocalSet(bits));
 		}
 		if (spec == null) b.emitAll([
@@ -108,7 +83,7 @@ class WasmGcScalarArrayAccess {
 			I32Eq,
 			If(null)
 		]);
-		for (wordBits in (spec == null ? [32, 64] : [spec.wordBits])) {
+		for (wordBits in (spec == null ? WasmArraySemantics.VALUE_ARRAY_WORD_BITS : [spec.wordBits])) {
 			var lane = wordBits == 32 ? plan.valueArrayI32LaneTypeIndex : plan.valueArrayI64LaneTypeIndex,
 				data = b.local('lane-$wordBits', Ref({nullable: true, heap: Type(lane)}));
 			b.emitAll([
@@ -126,31 +101,11 @@ class WasmGcScalarArrayAccess {
 		if (!write) {
 			if (integer && (spec == null || spec.signed)) {
 				if (spec == null) b.emitAll([LocalGet(4), If(null)]);
-				b.emitAll([
-					LocalGet(bits),
-					I64Const(64),
-					LocalGet(width),
-					I64ExtendI32U,
-					I64Sub,
-					I64Shl,
-					I64Const(64),
-					LocalGet(width),
-					I64ExtendI32U,
-					I64Sub,
-					I64ShrS,
-					LocalSet(bits)
-				]);
+				b.emitAll(WasmArraySemantics.signExtendI64(bits, width));
 				if (spec == null) b.emit(End);
 			}
 			b.emit(LocalGet(bits));
-			b.emitAll(switch suffix {
-				case "i32", "ptr", "type", "callback": [I32WrapI64];
-				case "bool": [I64Eqz, I32Eqz];
-				case "i64": [];
-				case "f32": [I32WrapI64, F32ReinterpretI32];
-				case "f64": [F64ReinterpretI64];
-				default: throw new InternalError('Invalid scalar read $suffix');
-			});
+			b.emitAll(WasmArraySemantics.scalarReadFromI64(suffix));
 		}
 		b.emit(Return);
 		return b.finish();

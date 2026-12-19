@@ -38,10 +38,14 @@ jobs:
       # Builds the VM and the hlc SDK with MSVC (the windows-msvc preset), with MSVC's environment set.
       - uses: ./.github/actions/setup-host
 
-      # The compiler as bytecode, built with the pinned Haxe as ci.yml's Windows steps run it.
+      # The compiler as bytecode, built from the current sources via the self-hosted bootstrap seed.
       - name: Compiler
         shell: pwsh
-        run: ./.tools/haxe/haxe.exe common.hxml -main compiler.driver.CompilerMain -hl out/aot-msvc/compiler.hl
+        run: |
+          $compiler = (& ./scripts/haxeon.ps1 dev tool-path compiler.driver.CompilerMain | Select-Object -Last 1).Trim()
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          New-Item -ItemType Directory -Force -Path out/aot-msvc | Out-Null
+          Copy-Item -Force $compiler out/aot-msvc/compiler.hl
 
       - name: AOT programs
         env:

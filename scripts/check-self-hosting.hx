@@ -3,10 +3,10 @@
  * Checks that the compiler in this tree can build itself, to a fixed point:
  * `haxeon scripts/check-self-hosting.hx`.
  *
- * The seed is the compiler stock Haxe built from these sources (`haxeon dev tool-path`); stage 1 is built by the seed, stage 2
- * by stage 1 and stage 3 by stage 2. Stages 2 and 3 must be identical; stage 1 need not be, since stock Haxe compiled the
- * compiler that built it. Unlike `haxeon dev bootstrap --self` this does not use the checked-in compiler, so it also catches a
- * change that the sources can no longer be built with.
+ * The seed is the compiler built from these sources via `bootstrap/compiler.hl` (`haxeon dev tool-path`); stage 1 is built by the seed, stage 2
+ * by stage 1 and stage 3 by stage 2. Stages 2 and 3 must be identical; stage 1 need not be if the checked-in seed was built from
+ * earlier sources. Unlike `haxeon dev bootstrap --self` this does not stop at one pass, so it also catches a change that the
+ * sources can no longer reach a fixed point from.
  */
 import haxe.io.Path;
 import haxeon.Script;
@@ -103,7 +103,7 @@ function main() {
 	var summary = Script.tail(programsLog, 1);
 	Sys.println('PASS: the self-hosted compile server passes the program cases (${StringTools.replace(summary, "Test driver: ", "")})');
 
-	// The same equality semantics through a stock-Haxe-built compiler and the self-hosted compiler.
+	// The same equality semantics through the seed compiler and the self-hosted stage-1 compiler.
 	var fixture = Path.join([root, "tests", "programs", "equality-self-hosting-guard.hx"]);
 	for (compiler in [haxeBuiltCompiler, '$work/stage-1.hl'])
 		for (inlining in ["0", "1"])

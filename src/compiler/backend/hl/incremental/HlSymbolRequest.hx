@@ -58,7 +58,7 @@ enum HlSymbolRequest {
  * where an object type with these fields keeps them, on 32- and 64-bit alike.
  */
 enum abstract HlRuntimeHeader(Int) {
-	/** `realtime_bytes`: an unused header word, then `data` (field 0) and `length` (field 1). */
+	/** `hx_bytes`: an unused header word, then `data` (field 0) and `length` (field 1). */
 	var BytesHeader = 0;
 
 	/** `varray`: the type word, the element type (field 0), then `size` (field 1) and `capacity` (field 2). */

@@ -31,7 +31,7 @@ import haxe.io.Path;
  *       Run the test driver on private copies of the VM and runtime (TestDriverCommand). scripts/test-driver.sh runs it.
  *
  *   haxeon dev bootstrap [--self]
- *       Refresh the checked-in compiler, or check it against the sources (cli.dev.BuildMain). scripts/bootstrap-compiler.sh runs it.
+ *       Refresh bootstrap/compiler.hl and bootstrap/stage0.txt, or check that it rebuilds itself identically (cli.dev.BuildMain).
  *
  *   haxeon dev aot [--toolchain=NAME] [--no-publish]
  *       Build the CLI and the compiler ahead of time to C, one executable, and publish it beside the VM, where the haxeon
@@ -176,19 +176,11 @@ class DevCommand {
 		return BuildMain.buildNative(environment, arguments.length == 1 ? arguments[0] : null);
 	}
 
-	/** The bootstrap needs the pinned Haxe for its seed, so it runs under it: `cli.dev.BuildMain bootstrap` or `bootstrap-self`. */
+	/** Self-hosts the compiler from bootstrap/compiler.hl (and updates bootstrap/stage0.txt) without stock Haxe. */
 	static function bootstrap(arguments:Array<String>, home:String):Int {
 		if (arguments.length > 1 || (arguments.length == 1 && arguments[0] != "--self"))
 			throw new InternalError("bootstrap takes only --self");
-		var pinnedHaxe = Path.join([home, ".tools", "haxe", Sys.systemName() == "Windows" ? "haxe.exe" : "haxe"]);
-		return Sys.command(pinnedHaxe, [
-			"--cwd",
-			home,
-			"common.hxml",
-			"--run",
-			"cli.dev.BuildMain",
-			arguments.length == 1 ? "bootstrap-self" : "bootstrap"
-		]);
+		return BuildMain.bootstrap(arguments.length == 1, home);
 	}
 
 	/** The overview and each command's help share the same usage and descriptions. */

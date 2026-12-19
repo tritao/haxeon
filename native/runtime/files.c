@@ -16,40 +16,40 @@ extern bool hl_sys_set_cwd( vbyte *path );
 #include <unistd.h>
 #endif
 
-char *realtime_utf8_copy( vstring *value ) {
-	const char *utf8 = value == NULL ? "" : realtime_string_utf8(value);
+char *hx_utf8_copy( vstring *value ) {
+	const char *utf8 = value == NULL ? "" : hx_string_utf8(value);
 	char *result = (char *)malloc(strlen(utf8) + 1);
 	if( result == NULL ) hl_error("Could not allocate UTF-8 string");
 	strcpy(result,utf8);
 	return result;
 }
 
-vbyte *realtime_platform_argument( vstring *value, char **owned ) {
+vbyte *hx_platform_argument( vstring *value, char **owned ) {
 #ifdef HL_WIN
 	*owned = NULL;
-	return (vbyte *)realtime_string_ustr(value);
+	return (vbyte *)hx_string_ustr(value);
 #else
-	*owned = realtime_utf8_copy(value);
+	*owned = hx_utf8_copy(value);
 	return (vbyte *)*owned;
 #endif
 }
 
-vstring *realtime_string_from_platform( vbyte *value ) {
+vstring *hx_string_from_platform( vbyte *value ) {
 	if( value == NULL ) return NULL;
 #ifdef HL_WIN
-	return realtime_string_of_ustr((const uchar *)value);
+	return hx_string_of_ustr((const uchar *)value);
 #else
-	return realtime_string_from_utf8((const char *)value);
+	return hx_string_from_utf8((const char *)value);
 #endif
 }
 
 HL_PRIM void HL_NAME(__sys_profile_span)( int code, vstring *name ) {
-	hl_sys_profile_span(code,(uchar *)realtime_string_ustr(name));
+	hl_sys_profile_span(code,(uchar *)hx_string_ustr(name));
 }
 DEFINE_PRIM(_VOID,__sys_profile_span,_I32 _STRING);
 
 HL_PRIM void HL_NAME(__sys_profile_counter)( vstring *name, double value ) {
-	hl_sys_profile_counter((uchar *)realtime_string_ustr(name),value);
+	hl_sys_profile_counter((uchar *)hx_string_ustr(name),value);
 }
 DEFINE_PRIM(_VOID,__sys_profile_counter,_STRING _F64);
 
@@ -59,30 +59,30 @@ HL_PRIM void HL_NAME(__sys_profile_frame)( int kind, int frame_set ) {
 DEFINE_PRIM(_VOID,__sys_profile_frame,_I32 _I32);
 
 HL_PRIM void HL_NAME(__sys_thread_set_name)( vstring *name ) {
-	hl_thread_set_name(hl_thread_current(),name == NULL ? "" : realtime_string_utf8(name));
+	hl_thread_set_name(hl_thread_current(),name == NULL ? "" : hx_string_utf8(name));
 }
 DEFINE_PRIM(_VOID,__sys_thread_set_name,_STRING);
 
 HL_PRIM vstring *HL_NAME(__sys_get_cwd)( void ) {
-	return realtime_string_from_platform(hl_sys_get_cwd());
+	return hx_string_from_platform(hl_sys_get_cwd());
 }
 DEFINE_PRIM(_STRING,__sys_get_cwd,_NO_ARG);
 
 HL_PRIM vstring *HL_NAME(__sys_exe_path)( void ) {
-	return realtime_string_from_platform(hl_sys_exe_path());
+	return hx_string_from_platform(hl_sys_exe_path());
 }
 DEFINE_PRIM(_STRING,__sys_exe_path,_NO_ARG);
 
 HL_PRIM bool HL_NAME(__sys_set_cwd)( vstring *path ) {
 	char *owned;
-	vbyte *argument = realtime_platform_argument(path,&owned);
+	vbyte *argument = hx_platform_argument(path,&owned);
 	bool result = hl_sys_set_cwd(argument);
 	free(owned);
 	return result;
 }
 DEFINE_PRIM(_BOOL,__sys_set_cwd,_STRING);
 
-void realtime_directory_entries_reserve( varray **array, vstring ***current, int *capacity, int needed, int used ) {
+void hx_directory_entries_reserve( varray **array, vstring ***current, int *capacity, int needed, int used ) {
 	if( needed <= *capacity ) return;
 	int next_capacity = *capacity == 0 ? 32 : *capacity * 2;
 	while( next_capacity < needed ) next_capacity *= 2;
@@ -97,7 +97,7 @@ void realtime_directory_entries_reserve( varray **array, vstring ***current, int
 /* A file's version, for telling whether it was written between two looks: eight 32-bit integers written to `out`, the size
    (low, high), the modification and status-change times (seconds, nanoseconds; on Windows the last write's FILETIME halves and
    zeroes), the inode and the device. `path` is UTF-8 with a terminating zero. False when there is no file. */
-static bool realtime_file_version( const char *path, vbyte *out ) {
+static bool hx_file_version( const char *path, vbyte *out ) {
 	int values[8];
 	memset(values, 0, sizeof(values));
 #ifdef HL_WIN
@@ -138,12 +138,12 @@ static bool realtime_file_version( const char *path, vbyte *out ) {
 }
 
 HL_PRIM bool HL_NAME(__sys_file_version)( vbyte *path, vbyte *out ) {
-	return realtime_file_version((const char *)path, out);
+	return hx_file_version((const char *)path, out);
 }
 DEFINE_PRIM(_BOOL,__sys_file_version,_BYTES _BYTES);
 
 HL_PRIM bool HL_NAME(__sys_file_version_string)( vstring *path, vbyte *out ) {
-	return path != NULL && realtime_file_version(realtime_string_utf8(path), out);
+	return path != NULL && hx_file_version(hx_string_utf8(path), out);
 }
 DEFINE_PRIM(_BOOL,__sys_file_version_string,_STRING _BYTES);
 
@@ -153,7 +153,7 @@ extern void hl_gc_census( vbyte *label );
 
 /* The collector takes a NUL-terminated UTF-8 path on every platform; taking a String here keeps that out of every caller. */
 HL_PRIM void HL_NAME(__gc_dump_memory)( vstring *path ) {
-	char *native_path = realtime_utf8_copy(path);
+	char *native_path = hx_utf8_copy(path);
 	hl_gc_dump_memory(native_path);
 	free(native_path);
 }
@@ -175,7 +175,7 @@ HL_PRIM varray *HL_NAME(__gc_stats)( void ) {
 DEFINE_PRIM(_ARR,__gc_stats,_NO_ARG);
 
 HL_PRIM void HL_NAME(__gc_census_dump)( vstring *path ) {
-	char *native_path = realtime_utf8_copy(path);
+	char *native_path = hx_utf8_copy(path);
 	hl_gc_census_dump(native_path);
 	free(native_path);
 }
@@ -183,8 +183,8 @@ DEFINE_PRIM(_VOID,__gc_census_dump,_STRING);
 
 /* The census collects first: it sees what a full collection keeps (__collector_collect_fully), so it clears the dead stack too. */
 HL_PRIM void HL_NAME(__gc_census)( vstring *label ) {
-	char *native_label = realtime_utf8_copy(label);
-	realtime_clear_dead_stack();
+	char *native_label = hx_utf8_copy(label);
+	hx_clear_dead_stack();
 	hl_gc_census((vbyte *)native_label);
 	free(native_label);
 }
@@ -192,6 +192,6 @@ DEFINE_PRIM(_VOID,__gc_census,_STRING);
 
 extern vbyte *hl_sys_hl_file(void);
 HL_PRIM vstring *HL_NAME(__sys_program_path)(void) {
-  return realtime_string_from_platform(hl_sys_hl_file());
+  return hx_string_from_platform(hl_sys_hl_file());
 }
 DEFINE_PRIM(_STRING,__sys_program_path,_NO_ARG);

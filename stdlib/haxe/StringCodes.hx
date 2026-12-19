@@ -9,6 +9,7 @@ import haxe.io.Bytes;
  * Haxe. The compiler calls it for `String.fromCharCode` where the module defines it (`RuntimeType.STRING_FROM_CHAR_CODE`);
  * on HashLink the runtime native does the same.
  */
+@:noWarning("throw-non-exception")
 function fromCharCode(code:Int):String {
 	if (code < 0 || code >= 0x110000 || (code >= 0xD800 && code <= 0xDFFF))
 		throw "Invalid unicode char " + code;

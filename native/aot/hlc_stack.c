@@ -16,7 +16,7 @@ void hlc_stack_init( hl_module *m, void **functions, int count );
 void hlc_expand_exception_stack( void );
 
 /* The runtime names captured frames (native/runtime/strings.c); it restores the inlined ones through the expander set here. */
-void realtime_set_frame_expander( int (*expand)( void **frames, int count, void **out, int size ) );
+void hx_set_frame_expander( int (*expand)( void **frames, int count, void **out, int size ) );
 
 /* The names of the generated functions, sorted, with their slots (image.c): an inlined scope is a frame when its function is one. */
 typedef struct {
@@ -1452,7 +1452,7 @@ void hlc_stack_init( hl_module *m, void **functions, int count ) {
 	hl_setup.resolve_symbol = hlc_resolve_symbol;
 	hl_setup.capture_stack = hlc_capture_stack;
 #ifndef HLC_EXACT_FRAMES
-	realtime_set_frame_expander(hlc_expand_frames);
+	hx_set_frame_expander(hlc_expand_frames);
 #endif
 }
 

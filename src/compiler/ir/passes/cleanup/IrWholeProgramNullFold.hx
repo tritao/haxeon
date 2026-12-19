@@ -215,8 +215,8 @@ class IrNullFoldSession {
 	public function new(memos:IrStageMemos) {
 		this.memos = memos;
 		checks = memos.checks;
-		previous = memos.nullFoldCache.value(0);
-		memos.nullFoldCache.write(0, current);
+		previous = memos.nullFoldCache.get();
+		memos.nullFoldCache.set(current);
 	}
 
 	public function facts(fn:IrFunction):IrNullFoldFacts {

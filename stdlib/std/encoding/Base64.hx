@@ -34,6 +34,10 @@ function encode(bytes:Bytes, alphabet:Base64Alphabet = Standard, padding:Bool = 
 	return output.toString();
 }
 
+/** `bytes` in URL-safe Base64 (`-` and `_`, RFC 4648 section 5), unpadded unless `padding` is true. */
+function encodeUrl(bytes:Bytes, padding:Bool = false):String
+	return encode(bytes, UrlSafe, padding);
+
 /**
  * The bytes that `text`, in Base64 of `alphabet`, stands for. Padding is read when it is there and not required when it
  * is not; a `=` anywhere but at the end, or a character not of the alphabet, is `Invalid` at its position, and a length
@@ -61,6 +65,10 @@ function decode(text:String, alphabet:Base64Alphabet = Standard):Result<Bytes, D
 	// A character past a group of four holds 6 bits, less than a byte: checked after the characters, which say more.
 	return end % 4 == 1 ? Err(Truncated) : Ok(output);
 }
+
+/** The bytes that `text`, in URL-safe Base64 (`-` and `_`, RFC 4648 section 5), stands for. */
+function decodeUrl(text:String):Result<Bytes, DecodeError>
+	return decode(text, UrlSafe);
 
 /** The character of the six-bit `value` in `alphabet`: `digitOf` the other way. */
 internal function characterOf(value:Int, alphabet:Base64Alphabet):Int

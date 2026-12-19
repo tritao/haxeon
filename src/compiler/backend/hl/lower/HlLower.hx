@@ -538,7 +538,7 @@ class HlLower {
 					]).concat([for (_ in 0...arity) IrType.Dyn]),
 					result: pointerResult
 						? IrType.Abstract(compiler.ir.IrTypeTools.NATIVE_POINTER) : (bytesResult || aggregateResult)
-						? IrType.Abstract(compiler.ir.IrTypeTools.REALTIME_BYTES) : utf8Result
+						? IrType.Abstract(compiler.ir.IrTypeTools.HX_BYTES) : utf8Result
 						? IrType.Bytes : IrType.Dyn
 				});
 			}
@@ -704,10 +704,10 @@ class HlLower {
 					ensureNative(runtimeNatives, sizedNative, [], IrType.TypeRef);
 			case IrOpcode.IteratorNew:
 				ensureNative(runtimeNatives, "__iterator_new", [IrType.Dyn],
-					IrType.Abstract(compiler.ir.IrTypeTools.REALTIME_ITERATOR));
+					IrType.Abstract(compiler.ir.IrTypeTools.HX_ITERATOR));
 			case IrOpcode.IteratorHasNext:
 				ensureNative(runtimeNatives, "__iterator_has_next",
-					[IrType.Abstract(compiler.ir.IrTypeTools.REALTIME_ITERATOR)],
+					[IrType.Abstract(compiler.ir.IrTypeTools.HX_ITERATOR)],
 					IrType.Bool);
 			case IrOpcode.Call if (body.aux(row) == valueArrayRead && body.operandCount(row) == 5
 				&& HlLoweringDecisions.readsInline(body.valueType(body.operand(row, 0)))):
@@ -722,7 +722,7 @@ class HlLower {
 			case IrOpcode.IteratorNext:
 				var nextNative = HlLoweringDecisions.iteratorNextNative(body.valueType(body.output(row)));
 				ensureNative(runtimeNatives, nextNative.name,
-					[IrType.Abstract(compiler.ir.IrTypeTools.REALTIME_ITERATOR)],
+					[IrType.Abstract(compiler.ir.IrTypeTools.HX_ITERATOR)],
 					nextNative.result);
 			default:
 		}
@@ -3654,7 +3654,7 @@ class HlLower {
 				else
 					lowerPlainCall(row, output, functionSym, instructions, registers, registerTypes);
 			case ValueArrayValidate:
-				// When a read follows, it checks the same element the same way (`realtime_value_array_check_read`).
+				// When a read follows, it checks the same element the same way (`hx_value_array_check_read`).
 				if (!HlLoweringDecisions.scalarReadFollows(body, row))
 					lowerPlainCall(row, output, functionSym, instructions, registers, registerTypes);
 			case Plain:
@@ -5383,7 +5383,7 @@ class HlLower {
 
 	/**
 	 * Every interface `object` implements, directly or through interface bases, that its base class does not already provide: what its
-	 * type lists for the runtime's reflective test (`realtime_implements` walks the bases for theirs).
+	 * type lists for the runtime's reflective test (`hx_implements` walks the bases for theirs).
 	 */
 	function implementedInterfaces(object:IrObject):Array<String> {
 		var inherited = new SymbolMap<Bool>();

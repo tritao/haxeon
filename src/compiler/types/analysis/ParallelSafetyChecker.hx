@@ -5,8 +5,11 @@ import compiler.core.Diagnostic.CompileError;
 import compiler.core.DiagnosticCode;
 import compiler.core.Maps;
 import compiler.core.Source.SourceSpan;
+import compiler.core.Symbol.SymbolId;
 import compiler.core.Symbol.SymbolMap;
 import compiler.core.Symbol.SymbolTable;
+import compiler.query.ComputedQueryKind;
+import compiler.query.QueryDatabase;
 import compiler.syntax.Ast.AstProgram;
 import compiler.syntax.AstPredicates;
 import compiler.types.Type.CompilerType;
@@ -26,23 +29,80 @@ typedef ParallelMetadata = {
 	final mutableFinalStatics:Map<String, Bool>;
 }
 
-private typedef ParallelRawClosure = {
+typedef ParallelRawClosure = {
 	final closureName:String;
 	final captures:Array<compiler.types.TypedAst.TypedCapture>;
 }
 
-/** Per-function cache for `@:parallel` closure discovery across warm body edits. */
-class ParallelSafetyCache {
-	public var params:Null<Map<String, Array<Int>>> = null;
-	public final checkedSources:Map<String, TypedFunction> = [];
-	public final closuresByFn:Map<String, Array<ParallelRawClosure>> = [];
+/** Snapshot of program-wide `@:parallel` parameter indices, tracked by structural equality in `QueryDatabase`. */
+typedef ParallelParamsSnapshot = {
+	final params:Map<String, Array<Int>>;
+}
 
-	public function new() {}
+/** Cached `@:parallel` closures found in one immutable `TypedFunction`. */
+typedef ParallelFunctionClosures = {
+	final source:TypedFunction;
+	final closures:Null<Array<ParallelRawClosure>>;
+}
+
+/** Dependency-tracked per-function cache for `@:parallel` closure discovery across warm edits. */
+class ParallelSafetyCache {
+	final queries:QueryDatabase;
+	final params:ComputedQueryKind<ParallelParamsSnapshot>;
+	final closures:ComputedQueryKind<ParallelFunctionClosures>;
+
+	public function new(queries:QueryDatabase) {
+		this.queries = queries;
+		params = queries.register(new ComputedQueryKind<ParallelParamsSnapshot>("session-parallel-safety-params",
+			sameParams, null, null, true));
+		closures = queries.register(new ComputedQueryKind<ParallelFunctionClosures>("session-parallel-safety-closures",
+			(left, right) -> left == right, null, id -> SymbolTable.nameOf(SymbolId.fromInt(id)), true));
+	}
+
+	public function updateParams(parallelParams:Map<String, Array<Int>>):Void
+		params.put(queries, 0, {params: parallelParams});
+
+	public function cachedClosures(fn:TypedFunction):Null<ParallelFunctionClosures> {
+		if (queries.checkReuse)
+			return null;
+		var key = SymbolTable.intern(fn.name).toInt(),
+			slot = closures.slotFor(key);
+		if (!closures.current(queries, slot))
+			return null;
+		var entry = closures.value(slot);
+		return entry.source == fn ? entry : null;
+	}
+
+	public function storeClosures(fn:TypedFunction, found:Null<Array<ParallelRawClosure>>):Void {
+		var key = SymbolTable.intern(fn.name).toInt(),
+			slot = closures.slotFor(key);
+		closures.begin(queries, slot);
+		params.get(queries, 0);
+		closures.end(queries, slot, {source: fn, closures: found});
+	}
 
 	public function clear():Void {
-		params = null;
-		checkedSources.clear();
-		closuresByFn.clear();
+		params.clear();
+		closures.clear();
+	}
+
+	static function sameParams(left:ParallelParamsSnapshot, right:ParallelParamsSnapshot):Bool {
+		if (left == right || left.params == right.params)
+			return true;
+		var leftCount = 0;
+		for (key => leftIndices in left.params) {
+			leftCount++;
+			var rightIndices = right.params.get(key);
+			if (rightIndices == null || leftIndices.length != rightIndices.length)
+				return false;
+			for (i in 0...leftIndices.length)
+				if (leftIndices[i] != rightIndices[i])
+					return false;
+		}
+		var rightCount = 0;
+		for (_ in right.params.keys())
+			rightCount++;
+		return leftCount == rightCount;
 	}
 }
 
@@ -135,10 +195,8 @@ class ParallelSafetyChecker {
 			threadSafeStatics = resolvedMeta.threadSafeStatics,
 			mutableStatics = resolvedMeta.mutableStatics,
 			mutableFinalStatics = resolvedMeta.mutableFinalStatics;
-		if (cache != null && cache.params != parallelParams) {
-			cache.clear();
-			cache.params = parallelParams;
-		}
+		if (cache != null)
+			cache.updateParams(parallelParams);
 		var rawFound = findParallelRawClosures(typed, parallelParams, cache);
 		if (rawFound.length == 0)
 			return;
@@ -224,15 +282,16 @@ class ParallelSafetyChecker {
 				default:
 			}
 		}
-		var checkedSources = cache == null ? null : cache.checkedSources,
-			closuresByFn = cache == null ? null : cache.closuresByFn;
 		for (fn in typed.functions) {
-			if (checkedSources != null && closuresByFn != null && checkedSources.get(fn.name) == fn) {
-				var knownClosures = closuresByFn.get(fn.name);
-				if (knownClosures != null)
-					for (item in knownClosures)
-						collected.push(item);
-				continue;
+			if (cache != null) {
+				var cached = cache.cachedClosures(fn);
+				if (cached != null) {
+					var knownClosures = cached.closures;
+					if (knownClosures != null)
+						for (item in knownClosures)
+							collected.push(item);
+					continue;
+				}
 			}
 			perFn = null;
 			TypedAstTools.withBody(fn, body -> {
@@ -269,13 +328,8 @@ class ParallelSafetyChecker {
 					}
 				}
 			});
-			if (checkedSources != null && closuresByFn != null) {
-				checkedSources.set(fn.name, fn);
-				if (perFn != null)
-					closuresByFn.set(fn.name, perFn);
-				else
-					closuresByFn.remove(fn.name);
-			}
+			if (cache != null)
+				cache.storeClosures(fn, perFn);
 			if (perFn != null)
 				for (item in perFn)
 					collected.push(item);

@@ -31,7 +31,7 @@ class StringMethods {
 	static function invoke(value:String, name:String, arguments:Array<Dynamic>):Dynamic {
 		var required = name == "toLowerCase" || name == "toUpperCase" || name == "toString" ? 0 : 1;
 		if (arguments.length < required)
-			throw 'Missing argument to String.$name';
+			throw new std.RuntimeError(InvalidState, 'Missing argument to String.$name');
 		switch name {
 			case "charAt":
 				var index:Int = arguments[0];

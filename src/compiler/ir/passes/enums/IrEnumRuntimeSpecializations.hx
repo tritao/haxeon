@@ -80,7 +80,7 @@ class IrEnumRuntimeSpecializations {
 		var asked = mentionsOf(functions, mentions, stageMemos);
 		var memos = stageMemos,
 			site = memos == null ? 0 : memos.warmSite(mentions.name()),
-			cached = memos != null && !memos.checks ? memos.enumRuntimeSpecCaches.value(site) : null;
+			cached = memos != null ? memos.enumRuntimeSpecCaches.active(memos.checks, site) : null;
 		if (cached != null
 			&& memos != null
 			&& sameEnumArray(cached.enumsIn, enums)
@@ -140,7 +140,7 @@ class IrEnumRuntimeSpecializations {
 		if (cached != null && sameEnumArray(cached.result, result))
 			result = cached.result;
 		if (stageMemos != null && !stageMemos.checks)
-			stageMemos.enumRuntimeSpecCaches.write(site, {
+			stageMemos.enumRuntimeSpecCaches.setAt(site, {
 				enumsIn: enums.copy(),
 				mentions: asked,
 				objectsIn: objects.copy(),

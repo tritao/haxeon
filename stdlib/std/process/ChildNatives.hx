@@ -7,7 +7,7 @@ import std.bytes.Bytes;
 import std.time.Duration;
 
 /** The runtime's child process (native/runtime/child_processes.c). */
-internal typedef ChildHandle = hl.Abstract<"realtime_child_process">;
+internal typedef ChildHandle = hl.Abstract<"hx_child_process">;
 
 /** What a wait waits for, and what it answers ready. */
 internal enum abstract Readiness(Int) to Int {

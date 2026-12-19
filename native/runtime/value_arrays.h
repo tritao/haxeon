@@ -1,7 +1,7 @@
 /* The inline value arrays' natives that the generic array natives call (value_arrays.c): a dynamic array view keeps the
    representation it backs when an operation changes its structure. */
-#ifndef REALTIME_VALUE_ARRAYS_H
-#define REALTIME_VALUE_ARRAYS_H
+#ifndef HX_VALUE_ARRAYS_H
+#define HX_VALUE_ARRAYS_H
 #include "runtime.h"
 HL_PRIM bool HL_NAME(__value_array_is)(varray *array);
 HL_PRIM void HL_NAME(__value_array_remove_at)(varray *array, int index);

@@ -99,9 +99,9 @@ DEFINE_PRIM(_VOID,__store_checksum_end,_BYTES _BYTES _I32 _I32 _BYTES);
 HL_PRIM bool HL_NAME(__store_file_checksum)(vstring *path, vbyte *output) {
 	if (path == NULL || output == NULL) hl_error("Invalid checksum argument");
 #ifdef HL_WIN
-	FILE *file = _wfopen((const wchar_t *)realtime_string_ustr(path), L"rb");
+	FILE *file = _wfopen((const wchar_t *)hx_string_ustr(path), L"rb");
 #else
-	char *owned = realtime_utf8_copy(path);
+	char *owned = hx_utf8_copy(path);
 	FILE *file = fopen(owned, "rb");
 	free(owned);
 #endif
@@ -166,7 +166,7 @@ static store_mapping *store_map_open(vstring *path, bool *is_empty) {
 	void *data = NULL;
 	size_t size = 0;
 #ifdef HL_WIN
-	HANDLE file = CreateFileW((const wchar_t *)realtime_string_ustr(path), GENERIC_READ,
+	HANDLE file = CreateFileW((const wchar_t *)hx_string_ustr(path), GENERIC_READ,
 		FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, NULL, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, NULL);
 	if (file == INVALID_HANDLE_VALUE) return NULL;
 	LARGE_INTEGER file_size;
@@ -187,7 +187,7 @@ static store_mapping *store_map_open(vstring *path, bool *is_empty) {
 	if (data == NULL) return NULL;
 	size = (size_t)file_size.QuadPart;
 #else
-	char *owned = realtime_utf8_copy(path);
+	char *owned = hx_utf8_copy(path);
 	int descriptor = open(owned, O_RDONLY
 #ifdef O_CLOEXEC
 		| O_CLOEXEC
@@ -228,20 +228,20 @@ static store_mapping *store_map_open(vstring *path, bool *is_empty) {
  * lies: the mapping is held while the Bytes or any view of them is, and unmapped by the collector after. On Windows the file is
  * opened to let others delete it, which takes effect once no process maps it.
  */
-HL_PRIM realtime_bytes *HL_NAME(__store_map)(vstring *path) {
+HL_PRIM hx_bytes *HL_NAME(__store_map)(vstring *path) {
 	bool is_empty = false;
 	store_mapping *mapping = store_map_open(path, &is_empty);
-	if (is_empty) return realtime_bytes_make(0);
+	if (is_empty) return hx_bytes_make(0);
 	if (mapping == NULL) return NULL;
-	realtime_bytes *bytes = realtime_bytes_wrap((vbyte *)mapping->data, (int)mapping->size);
+	hx_bytes *bytes = hx_bytes_wrap((vbyte *)mapping->data, (int)mapping->size);
 	bytes->owner = mapping;
 	return bytes;
 }
-DEFINE_PRIM(_ABSTRACT(realtime_bytes),__store_map,_STRING);
+DEFINE_PRIM(_ABSTRACT(hx_bytes),__store_map,_STRING);
 
 /*
  * Raw read-only mapping handle for stock-Haxe HL builds (`portable.StoreNatives.map`), where `haxe.io.Bytes` is a Haxe class
- * rather than `realtime_bytes`. Returns NULL for empty files or when mapping fails so the caller can fall back cleanly.
+ * rather than `hx_bytes`. Returns NULL for empty files or when mapping fails so the caller can fall back cleanly.
  */
 HL_PRIM store_mapping *HL_NAME(__store_map_raw)(vstring *path) {
 	bool is_empty = false;

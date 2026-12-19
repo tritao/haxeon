@@ -202,7 +202,9 @@ class InputFiles {
 	/** Whether every noted file still answers as it did. Any doubt (an unreadable list) is a no. */
 	public static function unchanged(text:String):Bool {
 		try {
-			var list:Array<Array<String>> = Json.parse(text);
+			var list:Null<Array<Array<String>>> = Json.parse(text);
+			if (list == null)
+				return false;
 			for (entry in list)
 				if (answer(entry[0], entry[1]) != entry[2])
 					return false;

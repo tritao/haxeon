@@ -475,9 +475,9 @@ class SessionState {
 			// Registered last, as it always was: the database numbers its kinds in order.
 			var hlFunctions = new compiler.backend.hl.incremental.HlFunctionQueries(queries, stageMemos.stageFacts,
 				stageMemos.table);
-			sessionScope = new SessionScope(queries, stageMemos, hlFunctions, objectPublication, ownerSpecializations,
-				storedPipelineSnapshot, storedHlcUnits, storedHlcManifest, storedWasmUnits, storedWasmManifest,
-				unitIrFacts);
+			sessionScope = new SessionScope(queries, inputs, stageMemos, hlFunctions, objectPublication,
+				ownerSpecializations, storedPipelineSnapshot, storedHlcUnits, storedHlcManifest, storedWasmUnits,
+				storedWasmManifest, unitIrFacts);
 		} else {
 			queries = sharing.queries;
 			declarationFacts = sharing.declarationFacts;

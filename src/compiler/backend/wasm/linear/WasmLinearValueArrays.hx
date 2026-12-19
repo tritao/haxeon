@@ -4,6 +4,7 @@ import compiler.core.InternalError;
 import compiler.ir.Ir.IrNative;
 import compiler.ir.Ir.IrType;
 import compiler.backend.wasm.lower.WasmFunctionBuilder.WasmFunctionBuilder;
+import compiler.backend.wasm.WasmArraySemantics;
 import compiler.backend.wasm.WasmLayout;
 import compiler.backend.wasm.WasmModuleSupport;
 import compiler.backend.wasm.runtime.WasmRuntimeFailure;
@@ -17,13 +18,7 @@ class WasmLinearValueArrays {
 		var retypeAllocator = -1, failure = WasmLinearFailure.of(context);
 		for (native in context.program.natives) if (used.exists(native.name)
 			&& native.symbol == "__value_array_retype") {
-			var alloc:IrNative = {
-				name: "$linear-value-array:retype-allocate",
-				library: "haxeon_runtime",
-				symbol: "__value_array_alloc",
-				arguments: [I32, TypeRef, I32, I32, I32, Bool],
-				result: Array(Dyn)
-			};
+			var alloc = WasmArraySemantics.valueArrayAllocNative("$linear-value-array:retype-allocate");
 			retypeAllocator = context.module.addFunction(allocate(context.module, alloc, context.allocatorFunction,
 				failure));
 			break;
@@ -32,7 +27,7 @@ class WasmLinearValueArrays {
 			if (compiler.backend.wasm.runtime.WasmValueLaneRuntime.bind(context.functions, native)) continue;
 			var fn = native.symbol == "__value_array_retype" ? retype(context.module, native, retypeAllocator,
 				failure) : build(context.module, native, failure, context.allocatorFunction);
-			if (native.symbol != "__value_array_alloc" && native.symbol != "__value_array_retype") {
+			if (WasmArraySemantics.needsValueArrayForwardResolution(native.symbol)) {
 				var prefix = resolveForward(0);
 				for (index in 0...prefix.length) fn.body.insert(index, prefix[index]);
 			}
@@ -40,22 +35,8 @@ class WasmLinearValueArrays {
 		}
 	}
 
-	static function supports(symbol:String):Bool return switch symbol {
-		case "__value_array_read_i32", "__value_array_write_i32", "__value_array_read_i64", "__value_array_write_i64",
-			"__value_array_read_bool", "__value_array_write_bool", "__value_array_read_f32", "__value_array_write_f32",
-			"__value_array_read_f64", "__value_array_write_f64", "__value_array_read_ptr", "__value_array_write_ptr",
-			"__value_array_read_type", "__value_array_write_type", "__value_array_read_callback",
-			"__value_array_write_callback",
-			"__value_array_read_ref", "__value_array_write_ref", "__value_array_clear_ref",
-			"__value_array_clear_scalar",
-			"__value_array_validate", "__value_array_check_index", "__value_array_is_initialized", "__value_array_mark",
-			"__value_array_alloc",
-			"__value_array_set_bridge",
-			"__value_array_prepare_write", "__value_array_clear", "__value_array_resize",
-			"__value_array_insert_empty", "__value_array_copy", "__value_array_slice", "__value_array_reverse",
-			"__value_array_concat", "__value_array_splice", "__value_array_remove_at", "__value_array_retype": true;
-		default: false;
-	};
+	static function supports(symbol:String):Bool
+		return WasmArraySemantics.isValueArrayOperation(symbol);
 
 	/** A converted Dynamic array keeps its original header as a forwarding handle. */
 	public static function resolveForward(array:Int):Array<WasmInstruction> return [
@@ -91,7 +72,8 @@ class WasmLinearValueArrays {
 
 	static function retype(module:compiler.backend.wasm.WasmModule.WasmModule, native:IrNative,
 			allocator:Int, failure:WasmLinearFailure):compiler.backend.wasm.WasmModule.WasmFunction {
-		if (native.arguments.length != 9 || allocator < 0) throw new InternalError("Invalid Wasm32 value-array retype");
+		if (native.arguments.length != WasmArraySemantics.VALUE_ARRAY_RETYPE_ARITY
+			|| allocator < 0) throw new InternalError("Invalid Wasm32 value-array retype");
 		var b = new WasmFunctionBuilder(native.name, {parameters: [for (_ in native.arguments) I32], results: [I32]}),
 			resolved = b.local("resolved", I32),
 			index = b.local("index", I32),
@@ -122,7 +104,7 @@ class WasmLinearValueArrays {
 			failure.emit(b, ElementTypeMismatch);
 			b.emit(End);
 		}
-		b.emitAll([LocalGet(4), I32Const(32), I32Eq, LocalGet(4), I32Const(64), I32Eq, I32Or, I32Eqz, If(null)]);
+		b.emitAll(WasmArraySemantics.validWordBits(4).concat([I32Eqz, If(null)]));
 		failure.emit(b, InvalidValueArrayLayout);
 		b.emitAll([
 			End,
@@ -256,19 +238,18 @@ class WasmLinearValueArrays {
 			failure:WasmLinearFailure, allocator:Int = -1):compiler.backend.wasm.WasmModule.WasmFunction {
 		if (native.symbol == "__value_array_alloc") return allocate(module, native, allocator, failure);
 		if (native.symbol == "__value_array_set_bridge") return setBridge(native, failure);
-		if (native.symbol == "__value_array_validate" || native.symbol == "__value_array_check_index"
-			|| native.symbol == "__value_array_is_initialized" || native.symbol == "__value_array_mark")
+		if (WasmArraySemantics.isValueArrayValidityOperation(native.symbol))
 			return buildValidity(native, failure);
 		var symbol = native.symbol,
-			reference = StringTools.endsWith(symbol, "_ref"),
-			clear = StringTools.startsWith(symbol, "__value_array_clear_"),
-			write = clear || StringTools.startsWith(symbol, "__value_array_write_"),
-			suffix = reference ? "ref" : clear
-				? "clear" : symbol.substr(write ? "__value_array_write_".length : "__value_array_read_".length),
-			integer = suffix == "i32" || suffix == "i64",
-			variableWidth = integer || suffix == "ptr" || suffix == "type" || suffix == "clear";
-		var expected = 3 + (variableWidth ? 1 : 0) + (write && !clear ? 1 : 0) + (!write && integer ? 1 : 0);
-		if (native.arguments.length != expected) throw new InternalError('Invalid Wasm32 value-array access $symbol');
+			access = WasmArraySemantics.parseValueArrayAccess(symbol),
+			reference = access.reference,
+			clear = access.clear,
+			write = access.write,
+			suffix = access.suffix,
+			integer = access.integer,
+			variableWidth = access.variableWidth;
+		if (native.arguments.length != access.expectedArguments)
+			throw new InternalError('Invalid Wasm32 value-array access $symbol');
 		var results:Array<WasmValueType> = (switch (native.result) {
 			case Void: true;
 			default: false;
@@ -335,8 +316,7 @@ class WasmLinearValueArrays {
 			builder.return_();
 			return builder.finish();
 		}
-		builder.emit(variableWidth
-			? LocalGet(3) : I32Const(suffix == "bool" ? 8 : suffix == "f32" || suffix == "callback" ? 32 : 64));
+		builder.emit(variableWidth ? LocalGet(3) : I32Const(access.fixedWidthBits));
 		builder.localSet(width);
 		builder.emitAll([
 			LocalGet(2),
@@ -345,22 +325,8 @@ class WasmLinearValueArrays {
 			LocalGet(2),
 			I32Const(7),
 			I32And,
-			I32Or,
-			LocalGet(width),
-			I32Const(8),
-			I32Eq,
-			LocalGet(width),
-			I32Const(16),
-			I32Eq,
-			I32Or,
-			LocalGet(width),
-			I32Const(32),
-			I32Eq,
-			I32Or,
-			LocalGet(width),
-			I32Const(64),
-			I32Eq,
-			I32Or,
+			I32Or
+		].concat(WasmArraySemantics.validScalarWidth(width)).concat([
 			I32Eqz,
 			I32Or,
 			LocalGet(2),
@@ -374,9 +340,7 @@ class WasmLinearValueArrays {
 			I64LeS,
 			I32Eqz,
 			I32Or
-		]);
-		if (suffix == "i32") builder.emitAll([LocalGet(width), I32Const(32), I32LeS, I32Eqz, I32Or]);
-		if (suffix == "ptr" || suffix == "type") builder.emitAll([LocalGet(width), I32Const(32), I32Eq, I32Eqz, I32Or]);
+		]).concat(WasmArraySemantics.extraScalarWidthViolation(width, suffix)));
 		builder.emit(If(null));
 		failure.emit(builder, InvalidValueArrayLayout);
 		builder.emit(End);
@@ -399,16 +363,10 @@ class WasmLinearValueArrays {
 		if (write) {
 			if (!clear) {
 				builder.emit(LocalGet(variableWidth ? 4 : 3));
-				builder.emitAll(switch suffix {
-					case "i32", "bool", "ptr", "type", "callback": [I64ExtendI32U];
-					case "i64": [];
-					case "f32": [I32ReinterpretF32, I64ExtendI32U];
-					case "f64": [I64ReinterpretF64];
-					default: throw new InternalError('Unsupported Wasm32 value-array scalar $suffix');
-				});
+				builder.emitAll(WasmArraySemantics.scalarWriteToI64(suffix));
 				builder.localSet(bits);
 			}
-			for (size in [8, 16, 32, 64]) {
+			for (size in WasmArraySemantics.VALUE_ARRAY_SCALAR_WIDTHS) {
 				builder.emitAll([LocalGet(width), I32Const(size), I32Eq, If(null), LocalGet(address), LocalGet(bits)]);
 				if (size != 64) builder.emit(I32WrapI64);
 				builder.emit(switch size {
@@ -420,7 +378,7 @@ class WasmLinearValueArrays {
 				builder.emit(End);
 			}
 		} else {
-			for (size in [8, 16, 32, 64]) {
+			for (size in WasmArraySemantics.VALUE_ARRAY_SCALAR_WIDTHS) {
 				builder.emitAll([LocalGet(width), I32Const(size), I32Eq, If(null), LocalGet(address),
 					switch size {
 						case 8: I32Load8U(0);
@@ -431,32 +389,10 @@ class WasmLinearValueArrays {
 				if (size != 64) builder.emit(I64ExtendI32U);
 				builder.emitAll([LocalSet(bits), End]);
 			}
-			if (integer) builder.emitAll([
-				LocalGet(4),
-				If(null),
-				LocalGet(bits),
-				I64Const(64),
-				LocalGet(width),
-				I64ExtendI32U,
-				I64Sub,
-				I64Shl,
-				I64Const(64),
-				LocalGet(width),
-				I64ExtendI32U,
-				I64Sub,
-				I64ShrS,
-				LocalSet(bits),
-				End
-			]);
+			if (integer) builder.emitAll([LocalGet(4), If(null)]
+				.concat(WasmArraySemantics.signExtendI64(bits, width)).concat([End]));
 			builder.localGet(bits);
-			builder.emitAll(switch suffix {
-				case "i32", "ptr", "type", "callback": [I32WrapI64];
-				case "bool": [I64Eqz, I32Eqz];
-				case "i64": [];
-				case "f32": [I32WrapI64, F32ReinterpretI32];
-				case "f64": [F64ReinterpretI64];
-				default: throw new InternalError('Unsupported Wasm32 value-array scalar $suffix');
-			});
+			builder.emitAll(WasmArraySemantics.scalarReadFromI64(suffix));
 		}
 		builder.return_();
 		return builder.finish();
@@ -492,7 +428,8 @@ class WasmLinearValueArrays {
 
 	public static function replaceCapacity(native:IrNative,
 			allocator:Int, failure:WasmLinearFailure):compiler.backend.wasm.WasmModule.WasmFunction {
-		if (native.arguments.length != 3 || allocator < 0) throw new InternalError("Invalid Wasm32 value-array growth");
+		if (native.arguments.length != WasmArraySemantics.VALUE_ARRAY_REPLACE_CAPACITY_ARITY
+			|| allocator < 0) throw new InternalError("Invalid Wasm32 value-array growth");
 		var b = new WasmFunctionBuilder(native.name, {parameters: [I32, I32, I32], results: []}),
 			oldCapacity = b.local("old-capacity", I32),
 			capacity = b.local("capacity", I32),
@@ -675,7 +612,7 @@ class WasmLinearValueArrays {
 
 	public static function allocate(module:compiler.backend.wasm.WasmModule.WasmModule, native:IrNative,
 			allocator:Int, failure:WasmLinearFailure):compiler.backend.wasm.WasmModule.WasmFunction {
-		if (native.arguments.length != 6
+		if (native.arguments.length != WasmArraySemantics.VALUE_ARRAY_ALLOC_ARITY
 			|| allocator < 0) throw new InternalError("Invalid Wasm32 value-array allocator");
 		var b = new WasmFunctionBuilder(native.name, {parameters: [I32, I32, I32, I32, I32, I32], results: [I32]}),
 			capacity = b.local("capacity", I32),
@@ -700,26 +637,20 @@ class WasmLinearValueArrays {
 			LocalGet(3),
 			I32Const(0),
 			I32LtS,
-			I32Or,
-			LocalGet(4),
-			I32Const(32),
-			I32Eq,
-			LocalGet(4),
-			I32Const(64),
-			I32Eq,
-			I32Or,
+			I32Or
+		].concat(WasmArraySemantics.validWordBits(4)).concat([
 			I32Eqz,
 			I32Or,
 			If(null)
-		]);
+		]));
 		failure.emit(b, InvalidValueArrayLayout);
 		b.emit(End);
 		b.emitAll([
 			LocalGet(0),
-			I32Const(4),
+			I32Const(WasmArraySemantics.VALUE_ARRAY_MIN_INITIAL_CAPACITY),
 			I32LtS,
 			If(I32),
-			I32Const(4),
+			I32Const(WasmArraySemantics.VALUE_ARRAY_MIN_INITIAL_CAPACITY),
 			Else,
 			LocalGet(0),
 			End,
@@ -851,7 +782,8 @@ class WasmLinearValueArrays {
 
 	static function setBridge(native:IrNative,
 			failure:WasmLinearFailure):compiler.backend.wasm.WasmModule.WasmFunction {
-		if (native.arguments.length != 4) throw new InternalError("Invalid Wasm32 value-array bridge");
+		if (native.arguments.length != WasmArraySemantics.VALUE_ARRAY_BRIDGE_ARITY)
+			throw new InternalError("Invalid Wasm32 value-array bridge");
 		var b = new WasmFunctionBuilder(native.name, {parameters: [I32, I32, I32, I32], results: []});
 		b.emitAll([
 			LocalGet(0),
@@ -894,7 +826,7 @@ class WasmLinearValueArrays {
 
 	static function buildValidity(native:IrNative,
 			failure:WasmLinearFailure):compiler.backend.wasm.WasmModule.WasmFunction {
-		if (native.arguments.length != 2)
+		if (native.arguments.length != WasmArraySemantics.VALUE_ARRAY_VALIDITY_ARITY)
 			throw new InternalError('Invalid Wasm32 value-array validity operation ${native.symbol}');
 		var builder = new WasmFunctionBuilder(native.name, {parameters: [I32, I32], results: (switch (native.result) {
 			case Void: true;

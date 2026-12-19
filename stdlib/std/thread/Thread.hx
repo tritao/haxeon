@@ -75,6 +75,7 @@ class Thread<T> {
 	 * Waits until the thread has ended, and answers what its function returned; throws what it threw. An ended thread has also
 	 * left the runtime: no collection after `join` scans its stack, where its function left values a collection would keep.
 	 */
+	@:noWarning("throw-non-exception")
 	public function join():T {
 		finished.acquire();
 		defer finished.release();

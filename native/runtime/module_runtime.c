@@ -29,18 +29,18 @@ static bool is_constructor( const uchar *text ) {
  * Named now, while the module that owns the code is held, never later: its code may retire before the host reports.
  */
 static void module_frames_text( void **taken, int count, uchar *out, int size ) {
-	void *host[REALTIME_MAX_STACK_FRAMES], *frames[REALTIME_MAX_STACK_FRAMES];
+	void *host[HX_MAX_STACK_FRAMES], *frames[HX_MAX_STACK_FRAMES];
 	int host_count, length = 0;
 	out[0] = 0;
 	if( hl_setup.resolve_symbol == NULL || count <= 0 ) return;
-	if( count > REALTIME_MAX_STACK_FRAMES ) count = REALTIME_MAX_STACK_FRAMES;
-	host_count = hl_setup.capture_stack == NULL ? 0 : hl_setup.capture_stack(host, REALTIME_MAX_STACK_FRAMES);
+	if( count > HX_MAX_STACK_FRAMES ) count = HX_MAX_STACK_FRAMES;
+	host_count = hl_setup.capture_stack == NULL ? 0 : hl_setup.capture_stack(host, HX_MAX_STACK_FRAMES);
 	for( int i = 0; i < count; i++ ) {
 		bool shared = false;
 		for( int j = 0; j < host_count && !shared; j++ ) shared = taken[i] == host[j];
 		if( shared ) { count = i; break; }
 	}
-	count = realtime_expand_frames(taken, count, frames, REALTIME_MAX_STACK_FRAMES);
+	count = hx_expand_frames(taken, count, frames, HX_MAX_STACK_FRAMES);
 	// The frames that made the exception lead it: the call stack's capture, std.Exception's constructor and those of its
 	// subclasses, then the runtime's raise for an error it made. Like CallStack's constructor stack, they are left out.
 	enum { LEADING, CONSTRUCTORS, NAMED } state = LEADING;
@@ -105,12 +105,12 @@ static void exception_frames( vdynamic *exception, void ***frames, int *count ) 
 	void **block = (void**)object_field(exception, USTR("stackFrames"), HBYTES);
 	if( block == NULL || (int_val)block[0] <= 0 ) return;
 	*count = (int)(int_val)block[0];
-	if( *count > REALTIME_MAX_STACK_FRAMES ) *count = REALTIME_MAX_STACK_FRAMES;
+	if( *count > HX_MAX_STACK_FRAMES ) *count = HX_MAX_STACK_FRAMES;
 	*frames = block + 1;
 }
 
-static HL_NO_RETURN( void realtime_raise_module_exception( vdynamic *exception ) );
-static void realtime_raise_module_exception( vdynamic *exception ) {
+static HL_NO_RETURN( void hx_raise_module_exception( vdynamic *exception ) );
+static void hx_raise_module_exception( vdynamic *exception ) {
 	/* Format the exception into a plain host UTF-16 string while it is still intact,
 	   then clear the thread's exception state before any host allocation so no
 	   generation-specific type metadata or stale module JIT PCs escape if allocation fails.
@@ -158,182 +158,182 @@ HL_PRIM hl_runtime_module *HL_NAME(load)( vbyte *bytes, int length, vbyte *ident
 	hl_runtime_module *runtime = NULL;
 	return hl_runtime_module_load(bytes,length,identity,identity_length,&runtime) == HL_RUNTIME_OK ? runtime : NULL;
 }
-DEFINE_PRIM(_ABSTRACT(realtime_module),load,_BYTES _I32 _BYTES _I32);
+DEFINE_PRIM(_ABSTRACT(hx_module),load,_BYTES _I32 _BYTES _I32);
 
 /* The stable id of the function named `name` (UTF-8, NUL-terminated), or -1. */
 HL_PRIM int HL_NAME(function_id)( hl_runtime_module *runtime, vstring *name ) {
-	return hl_runtime_module_function_id(runtime,realtime_string_utf8(name));
+	return hl_runtime_module_function_id(runtime,hx_string_utf8(name));
 }
-DEFINE_PRIM(_I32,function_id,_ABSTRACT(realtime_module) _STRING);
+DEFINE_PRIM(_I32,function_id,_ABSTRACT(hx_module) _STRING);
 
 HL_PRIM int HL_NAME(call_i32)( hl_runtime_module *runtime, int stable_id ) {
 	int result = 0;
 	vdynamic *exception = NULL;
 	hl_runtime_status status = hl_runtime_module_call_i32(runtime,stable_id,&result,&exception);
-	if( status == HL_RUNTIME_EXCEPTION ) realtime_raise_module_exception(exception);
+	if( status == HL_RUNTIME_EXCEPTION ) hx_raise_module_exception(exception);
 	if( status != HL_RUNTIME_OK ) hl_error("Invalid runtime function call (status %d, stable ID %d)",status,stable_id);
 	return result;
 }
-DEFINE_PRIM(_I32,call_i32,_ABSTRACT(realtime_module) _I32);
+DEFINE_PRIM(_I32,call_i32,_ABSTRACT(hx_module) _I32);
 
 HL_PRIM void HL_NAME(call_void)( hl_runtime_module *runtime, int stable_id ) {
 	vdynamic *exception = NULL;
 	hl_runtime_status status = hl_runtime_module_call_void(runtime,stable_id,&exception);
-	if( status == HL_RUNTIME_EXCEPTION ) realtime_raise_module_exception(exception);
+	if( status == HL_RUNTIME_EXCEPTION ) hx_raise_module_exception(exception);
 	if( status != HL_RUNTIME_OK ) hl_error("Invalid runtime void function call (status %d)",status);
 }
-DEFINE_PRIM(_VOID,call_void,_ABSTRACT(realtime_module) _I32);
+DEFINE_PRIM(_VOID,call_void,_ABSTRACT(hx_module) _I32);
 
 HL_PRIM vstring *HL_NAME(call_string)( hl_runtime_module *runtime, int stable_id ) {
 	vstring *result = NULL;
 	vdynamic *exception = NULL;
 	hl_runtime_status status = hl_runtime_module_call_string(runtime,stable_id,&result,&exception);
-	if( status == HL_RUNTIME_EXCEPTION ) realtime_raise_module_exception(exception);
+	if( status == HL_RUNTIME_EXCEPTION ) hx_raise_module_exception(exception);
 	if( status != HL_RUNTIME_OK ) hl_error("Invalid runtime string function call (status %d)",status);
 	return result;
 }
-DEFINE_PRIM(_STRING,call_string,_ABSTRACT(realtime_module) _I32);
+DEFINE_PRIM(_STRING,call_string,_ABSTRACT(hx_module) _I32);
 
-HL_PRIM realtime_bytes *HL_NAME(call_managed_bytes)( hl_runtime_module *runtime, int stable_id ) {
-	realtime_bytes *source = NULL;
+HL_PRIM hx_bytes *HL_NAME(call_managed_bytes)( hl_runtime_module *runtime, int stable_id ) {
+	hx_bytes *source = NULL;
 	vdynamic *exception = NULL;
-	hl_runtime_status status = hl_runtime_module_call_abstract(runtime,stable_id,USTR("realtime_bytes"),(void**)&source,&exception);
-	if( status == HL_RUNTIME_EXCEPTION ) realtime_raise_module_exception(exception);
+	hl_runtime_status status = hl_runtime_module_call_abstract(runtime,stable_id,USTR("hx_bytes"),(void**)&source,&exception);
+	if( status == HL_RUNTIME_EXCEPTION ) hx_raise_module_exception(exception);
 	if( status != HL_RUNTIME_OK ) hl_error("Invalid runtime managed-bytes call (status %d, stable ID %d)",status,stable_id);
 	if( source == NULL ) return NULL;
-	realtime_bytes *result = realtime_bytes_make(source->length);
+	hx_bytes *result = hx_bytes_make(source->length);
 	if( source->length > 0 ) memcpy(result->data,source->data,(size_t)source->length);
 	return result;
 }
-DEFINE_PRIM(_ABSTRACT(realtime_bytes),call_managed_bytes,_ABSTRACT(realtime_module) _I32);
+DEFINE_PRIM(_ABSTRACT(hx_bytes),call_managed_bytes,_ABSTRACT(hx_module) _I32);
 
 HL_PRIM void HL_NAME(call_string1)( hl_runtime_module *runtime, int stable_id, vstring *argument ) {
 	vdynamic *exception = NULL;
 	hl_runtime_status status = hl_runtime_module_call_string1(runtime,stable_id,argument,&exception);
-	if( status == HL_RUNTIME_EXCEPTION ) realtime_raise_module_exception(exception);
+	if( status == HL_RUNTIME_EXCEPTION ) hx_raise_module_exception(exception);
 	if( status != HL_RUNTIME_OK ) hl_error("Invalid runtime string argument function call (status %d)",status);
 }
-DEFINE_PRIM(_VOID,call_string1,_ABSTRACT(realtime_module) _I32 _STRING);
+DEFINE_PRIM(_VOID,call_string1,_ABSTRACT(hx_module) _I32 _STRING);
 
 HL_PRIM vdynamic *HL_NAME(call_closure)( hl_runtime_module *runtime, int stable_id ) {
 	vclosure *result = NULL;
 	vdynamic *exception = NULL;
 	hl_runtime_status status = hl_runtime_module_call_closure(runtime,stable_id,&result,&exception);
-	if( status == HL_RUNTIME_EXCEPTION ) realtime_raise_module_exception(exception);
+	if( status == HL_RUNTIME_EXCEPTION ) hx_raise_module_exception(exception);
 	if( status != HL_RUNTIME_OK ) hl_error("Invalid runtime closure function call (status %d)",status);
 	return (vdynamic*)result;
 }
-DEFINE_PRIM(_DYN,call_closure,_ABSTRACT(realtime_module) _I32);
+DEFINE_PRIM(_DYN,call_closure,_ABSTRACT(hx_module) _I32);
 
 HL_PRIM int HL_NAME(call_closure_i32)( hl_runtime_module *runtime, vclosure *closure ) {
 	int result = 0;
 	vdynamic *exception = NULL;
 	hl_runtime_status status = hl_runtime_module_call_retained_closure_i32(runtime,closure,&result,&exception);
-	if( status == HL_RUNTIME_EXCEPTION ) realtime_raise_module_exception(exception);
+	if( status == HL_RUNTIME_EXCEPTION ) hx_raise_module_exception(exception);
 	if( status != HL_RUNTIME_OK ) hl_error("Invalid retained runtime closure (status %d)",status);
 	return result;
 }
-DEFINE_PRIM(_I32,call_closure_i32,_ABSTRACT(realtime_module) _DYN);
+DEFINE_PRIM(_I32,call_closure_i32,_ABSTRACT(hx_module) _DYN);
 
 HL_PRIM vdynamic *HL_NAME(call_object)( hl_runtime_module *runtime, int stable_id ) {
 	vdynamic *result = NULL, *exception = NULL;
 	hl_runtime_status status = hl_runtime_module_call_object(runtime,stable_id,&result,&exception);
-	if( status == HL_RUNTIME_EXCEPTION ) realtime_raise_module_exception(exception);
+	if( status == HL_RUNTIME_EXCEPTION ) hx_raise_module_exception(exception);
 	if( status != HL_RUNTIME_OK ) hl_error("Invalid runtime object function call (status %d)",status);
 	return result;
 }
-DEFINE_PRIM(_DYN,call_object,_ABSTRACT(realtime_module) _I32);
+DEFINE_PRIM(_DYN,call_object,_ABSTRACT(hx_module) _I32);
 
 HL_PRIM int HL_NAME(call_i32_object)( hl_runtime_module *runtime, int stable_id, vdynamic *argument ) {
 	int result = 0;
 	vdynamic *exception = NULL;
 	hl_runtime_status status = hl_runtime_module_call_i32_object(runtime,stable_id,argument,&result,&exception);
-	if( status == HL_RUNTIME_EXCEPTION ) realtime_raise_module_exception(exception);
+	if( status == HL_RUNTIME_EXCEPTION ) hx_raise_module_exception(exception);
 	if( status != HL_RUNTIME_OK ) hl_error("Invalid runtime object argument call (status %d)",status);
 	return result;
 }
-DEFINE_PRIM(_I32,call_i32_object,_ABSTRACT(realtime_module) _I32 _DYN);
+DEFINE_PRIM(_I32,call_i32_object,_ABSTRACT(hx_module) _I32 _DYN);
 
 HL_PRIM int HL_NAME(validate_call)( hl_runtime_module *runtime, int stable_id, int shape ) {
 	return hl_runtime_module_validate_call(runtime,stable_id,shape);
 }
-DEFINE_PRIM(_I32,validate_call,_ABSTRACT(realtime_module) _I32 _I32);
+DEFINE_PRIM(_I32,validate_call,_ABSTRACT(hx_module) _I32 _I32);
 
 HL_PRIM int HL_NAME(patch)( hl_runtime_module *runtime, vbyte *bytes, int length ) {
 	return hl_runtime_module_apply_hlp(runtime,bytes,length);
 }
-DEFINE_PRIM(_I32,patch,_ABSTRACT(realtime_module) _BYTES _I32);
+DEFINE_PRIM(_I32,patch,_ABSTRACT(hx_module) _BYTES _I32);
 
 /* Why the last patch's migrations failed, or NULL. */
 HL_PRIM vstring *HL_NAME(patch_message)( hl_runtime_module *runtime ) {
-	return realtime_string_of_ustr(hl_runtime_module_patch_message(runtime));
+	return hx_string_of_ustr(hl_runtime_module_patch_message(runtime));
 }
-DEFINE_PRIM(_STRING,patch_message,_ABSTRACT(realtime_module));
+DEFINE_PRIM(_STRING,patch_message,_ABSTRACT(hx_module));
 
 /* What keeps the module from retiring, or NULL when nothing it allocated is live. */
 HL_PRIM vstring *HL_NAME(describe_borrowers)( hl_runtime_module *runtime ) {
 	uchar *message = hl_runtime_module_describe_borrowers(runtime);
-	vstring *result = realtime_string_of_ustr(message);
+	vstring *result = hx_string_of_ustr(message);
 	free(message);
 	return result;
 }
-DEFINE_PRIM(_STRING,describe_borrowers,_ABSTRACT(realtime_module));
+DEFINE_PRIM(_STRING,describe_borrowers,_ABSTRACT(hx_module));
 
 HL_PRIM int HL_NAME(allocation_count)( hl_runtime_module *runtime ) {
 	return hl_runtime_module_allocation_count(runtime);
 }
-DEFINE_PRIM(_I32,allocation_count,_ABSTRACT(realtime_module));
+DEFINE_PRIM(_I32,allocation_count,_ABSTRACT(hx_module));
 
 HL_PRIM int HL_NAME(patch_jit_count)( hl_runtime_module *runtime ) {
 	return hl_runtime_module_jit_count(runtime);
 }
-DEFINE_PRIM(_I32,patch_jit_count,_ABSTRACT(realtime_module));
+DEFINE_PRIM(_I32,patch_jit_count,_ABSTRACT(hx_module));
 
 HL_PRIM vstring *HL_NAME(jit_location)( hl_runtime_module *runtime, int stable_id ) {
 	const char *location = hl_runtime_module_resolve_jit_location(runtime,stable_id);
-	return location == NULL ? NULL : realtime_string_from_utf8(location);
+	return location == NULL ? NULL : hx_string_from_utf8(location);
 }
-DEFINE_PRIM(_STRING,jit_location,_ABSTRACT(realtime_module) _I32);
+DEFINE_PRIM(_STRING,jit_location,_ABSTRACT(hx_module) _I32);
 
 HL_PRIM int HL_NAME(entry_state)( hl_runtime_module *runtime, int stable_id ) {
 	return hl_runtime_module_entry_state(runtime,stable_id);
 }
-DEFINE_PRIM(_I32,entry_state,_ABSTRACT(realtime_module) _I32);
+DEFINE_PRIM(_I32,entry_state,_ABSTRACT(hx_module) _I32);
 
 HL_PRIM int HL_NAME(calls_directly)( hl_runtime_module *runtime, int caller_id, int callee_id ) {
 	return hl_runtime_module_calls_directly(runtime,caller_id,callee_id);
 }
-DEFINE_PRIM(_I32,calls_directly,_ABSTRACT(realtime_module) _I32 _I32);
+DEFINE_PRIM(_I32,calls_directly,_ABSTRACT(hx_module) _I32 _I32);
 
 HL_PRIM int HL_NAME(debug_region_count)( hl_runtime_module *runtime ) {
 	return hl_runtime_module_debug_region_count(runtime);
 }
-DEFINE_PRIM(_I32,debug_region_count,_ABSTRACT(realtime_module));
+DEFINE_PRIM(_I32,debug_region_count,_ABSTRACT(hx_module));
 
 HL_PRIM int HL_NAME(retired_allocation_count)( hl_runtime_module *runtime ) {
 	return hl_runtime_module_retired_allocation_count(runtime);
 }
-DEFINE_PRIM(_I32,retired_allocation_count,_ABSTRACT(realtime_module));
+DEFINE_PRIM(_I32,retired_allocation_count,_ABSTRACT(hx_module));
 
 HL_PRIM int HL_NAME(type_count)( hl_runtime_module *runtime ) {
 	return hl_runtime_module_type_count(runtime);
 }
-DEFINE_PRIM(_I32,type_count,_ABSTRACT(realtime_module));
+DEFINE_PRIM(_I32,type_count,_ABSTRACT(hx_module));
 
 HL_PRIM int HL_NAME(type_capacity)( hl_runtime_module *runtime ) {
 	return hl_runtime_module_type_capacity(runtime);
 }
-DEFINE_PRIM(_I32,type_capacity,_ABSTRACT(realtime_module));
+DEFINE_PRIM(_I32,type_capacity,_ABSTRACT(hx_module));
 
 HL_PRIM int HL_NAME(live_allocation_count)( hl_runtime_module *runtime ) {
 	return hl_runtime_module_live_allocation_count(runtime);
 }
-DEFINE_PRIM(_I32,live_allocation_count,_ABSTRACT(realtime_module));
+DEFINE_PRIM(_I32,live_allocation_count,_ABSTRACT(hx_module));
 
 HL_PRIM int HL_NAME(native_root_count)( hl_runtime_module *runtime ) {
 	return hl_runtime_module_native_root_count(runtime);
 }
-DEFINE_PRIM(_I32,native_root_count,_ABSTRACT(realtime_module));
+DEFINE_PRIM(_I32,native_root_count,_ABSTRACT(hx_module));
 
 HL_PRIM void HL_NAME(retirement_status)( hl_runtime_module *runtime, vbyte *out ) {
 	hl_module_retirement_status status;
@@ -346,17 +346,17 @@ HL_PRIM void HL_NAME(retirement_status)( hl_runtime_module *runtime, vbyte *out 
 	fields[3] = status.flags;
 	memcpy(out,fields,sizeof(fields));
 }
-DEFINE_PRIM(_VOID,retirement_status,_ABSTRACT(realtime_module) _BYTES);
+DEFINE_PRIM(_VOID,retirement_status,_ABSTRACT(hx_module) _BYTES);
 
 HL_PRIM int HL_NAME(revision)( hl_runtime_module *runtime ) {
 	return hl_runtime_module_revision(runtime);
 }
-DEFINE_PRIM(_I32,revision,_ABSTRACT(realtime_module));
+DEFINE_PRIM(_I32,revision,_ABSTRACT(hx_module));
 
 HL_PRIM void HL_NAME(set_patch_failure_stage)( hl_runtime_module *runtime, int stage ) {
 	hl_runtime_module_set_patch_failure_stage(runtime,stage);
 }
-DEFINE_PRIM(_VOID,set_patch_failure_stage,_ABSTRACT(realtime_module) _I32);
+DEFINE_PRIM(_VOID,set_patch_failure_stage,_ABSTRACT(hx_module) _I32);
 
 #ifdef _MSC_VER
 #	define RUNTIME_NOINLINE __declspec(noinline)
@@ -382,7 +382,7 @@ DEFINE_PRIM(_VOID,clear_unused_stack,_NO_ARG);
 HL_PRIM int HL_NAME(dispose)( hl_runtime_module *runtime ) {
 	return hl_runtime_module_release(runtime);
 }
-DEFINE_PRIM(_I32,dispose,_ABSTRACT(realtime_module));
+DEFINE_PRIM(_I32,dispose,_ABSTRACT(hx_module));
 
 HL_PRIM int HL_NAME(retry_failed_retirements)() {
 	return hl_runtime_failed_retirements_retry();

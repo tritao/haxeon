@@ -14,6 +14,7 @@ import compiler.ir.IrTypeTools;
 import compiler.ir.passes.values.IrValueLaneRuntime;
 import compiler.ir.Ir.IrProgram;
 import compiler.ir.Ir.IrType;
+import compiler.backend.wasm.WasmArraySemantics;
 import compiler.backend.wasm.WasmLayout;
 import compiler.backend.wasm.WasmTypeIdPlan;
 import compiler.backend.wasm.WasmTypes.WasmInstruction;
@@ -33,49 +34,6 @@ import compiler.backend.wasm.lower.WasmFunctionBuilder.WasmLocalRef;
  * validated, so a rejected element leaves the array untouched.
  */
 class WasmLinearDynamicArrays {
-	static final OPERATIONS = [
-		"__array_alloc_typed_ref",
-		"__array_check_cast",
-		"__array_get_any",
-		"__array_set_any",
-		"__array_push_any",
-		"__array_unshift_any",
-		"__array_insert_any",
-		"__array_pop_any",
-		"__array_shift_any",
-		"__array_remove_at_any",
-		"__array_concat_any",
-		"__array_copy_any",
-		"__array_slice_any",
-		"__array_splice_any",
-		"__array_reverse_any",
-		"__array_resize_any"
-	];
-
-	static final MESSAGES = [
-		"Array element type mismatch: ",
-		" -> ",
-		" (element ",
-		" is ",
-		")",
-		"Can't cast ",
-		" to ",
-		"Array index out of bounds",
-		"Array.pop on an empty array",
-		"Array.shift on an empty array",
-		"Array.resize length must be non-negative",
-		"Int",
-		"Int64",
-		"Float",
-		"Bool",
-		"String",
-		"Dynamic",
-		"Array",
-		"Function",
-		"null",
-		"Object"
-	];
-
 	final context:WasmLinearContext;
 	final module:WasmModule;
 	final program:IrProgram;
@@ -92,19 +50,15 @@ class WasmLinearDynamicArrays {
 		unboxed = unboxedStorage(program);
 	}
 
-	public static function uses(program:IrProgram, ?usedNatives:Map<String, Bool>):Bool {
-		for (native in program.natives)
-			if ((usedNatives == null || usedNatives.exists(native.name)) && OPERATIONS.indexOf(native.name) >= 0)
-				return true;
-		return false;
-	}
+	public static function uses(program:IrProgram, ?usedNatives:Map<String, Bool>):Bool
+		return WasmArraySemantics.usesDynamicArrays(program, usedNatives);
 
 	/** Static strings the runtime needs for diagnostics; empty unless dynamic views are used. */
 	public static function runtimeStrings(program:IrProgram, ?liveObjects:Map<String, Bool>,
 			?usedNatives:Map<String, Bool>, ?reachable:SymbolMap<Bool>):Array<String> {
 		if (!uses(program, usedNatives))
 			return [];
-		return MESSAGES.copy();
+		return WasmArraySemantics.DYNAMIC_DIAGNOSTIC_MESSAGES.copy();
 	}
 
 	/** Places the sorted sparse `(typeId, stringPoolId)` table for non-class types used by `__haxeon_array_type_name`. */
@@ -144,7 +98,7 @@ class WasmLinearDynamicArrays {
 		}
 		var core:Array<IrType> = [I32, I64, F64, Bool, Bytes, Dyn, Array(Dyn)];
 		for (type in core.concat(WasmNumberBoxes.WIDTHS))
-			add(type, staticTypeName(type));
+			add(type, WasmArraySemantics.staticTypeName(type));
 		for (object in program.objects)
 			if (!WasmModuleSupport.isSyntheticRuntimeObject(object)
 				&& (liveObjects == null || liveObjects.exists(object.name)))
@@ -152,7 +106,7 @@ class WasmLinearDynamicArrays {
 		for (enumDecl in program.enums)
 			add(Enum(SymbolTable.intern(enumDecl.name)), enumDecl.name);
 		for (type in viewedElementTypes(program, reachable))
-			add(type, staticTypeName(type));
+			add(type, WasmArraySemantics.staticTypeName(type));
 		if (entries.length == 0)
 			return {address: 0, count: 0, end: start};
 		entries.sort((a, b) -> a.id < b.id ? -1 : (a.id > b.id ? 1 : 0));
@@ -169,7 +123,7 @@ class WasmLinearDynamicArrays {
 
 	/** The dynamic-view operation `name`, or null when it is not one (WasmLinearRuntime.define). */
 	public static function define(context:WasmLinearContext, name:String):Null<Int> {
-		if (OPERATIONS.indexOf(name) < 0)
+		if (!WasmArraySemantics.isDynamicOperation(name))
 			return null;
 		if (context.dynamicArrays == null)
 			context.dynamicArrays = new WasmLinearDynamicArrays(context);
@@ -223,7 +177,7 @@ class WasmLinearDynamicArrays {
 					while (type != null && !seen.exists(IrTypeIdentity.text(type))) {
 						seen.set(IrTypeIdentity.text(type), true);
 						result.push(type);
-						type = nestedElement(type);
+						type = WasmArraySemantics.nestedElement(type);
 					}
 				}
 		}
@@ -232,31 +186,6 @@ class WasmLinearDynamicArrays {
 
 	inline function typeId(type:IrType):Int
 		return module.runtimeTypeId(type);
-
-	/** Haxe spelling for array diagnostics, as `realtime_array_type_name` prints it. */
-	static function staticTypeName(type:IrType):String
-		return switch type {
-			case I32: "Int";
-			case I64: "Int64";
-			case F64: "Float";
-			case F32: "Float32";
-			case I8: "Int8";
-			case U8: "UInt8";
-			case I16: "Int16";
-			case U16: "UInt16";
-			case U32: "UInt32";
-			case U64: "UInt64";
-			case Bool: "Bool";
-			case Bytes: "String";
-			case Dyn: "Dynamic";
-			case Array(_): "Array";
-			case Function(_, _): "Function";
-			case Obj(nameSym): var name = nameSym.name();
-				WasmLinearRuntime.runtimeClassName(name);
-			case Enum(nameSym), Virtual(nameSym), Abstract(nameSym): var name = nameSym.name();
-				name;
-			default: "Object";
-		};
 
 	function string(value:String):Int {
 		var offset = context.strings.get(value);
@@ -277,22 +206,11 @@ class WasmLinearDynamicArrays {
 		return index;
 	}
 
-	/**
-	 * The element of the arrays storage of `type` holds, when that storage records it (ADR 0034): every array of arrays but
-	 * one of `Array<Dynamic>`, which holds arrays of any storage. Null for any other type.
-	 */
-	static function nestedElement(type:IrType):Null<IrType>
-		return switch type {
-			case Array(Dyn): null;
-			case Array(element): element;
-			default: null;
-		};
-
 	/** The nested array types among the viewed element types, with their element. */
 	function nestedTypes():Array<{array:IrType, element:IrType}> {
 		var result:Array<{array:IrType, element:IrType}> = [];
 		for (type in elementTypes) {
-			var element = nestedElement(type);
+			var element = WasmArraySemantics.nestedElement(type);
 			if (element != null)
 				result.push({array: type, element: element});
 		}
@@ -314,7 +232,7 @@ class WasmLinearDynamicArrays {
 
 	/**
 	 * Whether `array` has storage of the element type `target`, or dynamic storage whose every element it accepts
-	 * (`realtime_array_adoptable`).
+	 * (`hx_array_adoptable`).
 	 */
 	function adoptable():Int
 		return recursiveHelper("__haxeon_array_adoptable", {parameters: [I32, I32], results: [I32]}, builder -> {
@@ -625,7 +543,7 @@ class WasmLinearDynamicArrays {
 			return module.addFunction(builder.finish());
 		});
 
-	/** Read element `index` as a dynamic value, boxing primitive storage (`realtime_any_read`). */
+	/** Read element `index` as a dynamic value, boxing primitive storage (`hx_any_read`). */
 	function box():Int
 		return helper("__haxeon_array_box", name -> {
 			var builder = new WasmFunctionBuilder(name, {parameters: [I32, I32], results: [I32]}),
@@ -718,7 +636,7 @@ class WasmLinearDynamicArrays {
 
 	/**
 	 * True when a dynamic value converts to the element type without changing its meaning
-	 * (`realtime_array_accepts`): Int storage never truncates a Float, only Bool fills Bool storage,
+	 * (`hx_array_accepts`): Int storage never truncates a Float, only Bool fills Bool storage,
 	 * and class, enum and array storage require a matching runtime type.
 	 */
 	function accepts():Int
@@ -748,16 +666,16 @@ class WasmLinearDynamicArrays {
 				builder.emit(I32Load(0));
 			}, I32);
 			builder.localSet(valueType);
-			when(unboxed.filter(stored -> !stored.match(F64 | F32)), builder -> {
-				boxIsOneOf(builder, valueType, [I32, I64]);
+			when(unboxed.filter(stored -> !WasmArraySemantics.isFloatStorage(stored)), builder -> {
+				boxIsOneOf(builder, valueType, WasmArraySemantics.acceptedPrimitiveBoxes(I32));
 				builder.return_();
 			});
-			when(unboxed.filter(stored -> stored.match(F64 | F32)), builder -> {
-				boxIsOneOf(builder, valueType, [I32, I64, F64]);
+			when(unboxed.filter(WasmArraySemantics.isFloatStorage), builder -> {
+				boxIsOneOf(builder, valueType, WasmArraySemantics.acceptedPrimitiveBoxes(F64));
 				builder.return_();
 			});
 			when([Bool], builder -> {
-				boxIsOneOf(builder, valueType, [Bool]);
+				boxIsOneOf(builder, valueType, WasmArraySemantics.acceptedPrimitiveBoxes(Bool));
 				builder.return_();
 			});
 			when([Bytes],
@@ -776,7 +694,7 @@ class WasmLinearDynamicArrays {
 					case Array(_):
 						when([type], builder -> returnNullOr(builder, builder -> {
 							boxIsOneOf(builder, valueType, [Array(Dyn)]);
-							var nested = nestedElement(type);
+							var nested = WasmArraySemantics.nestedElement(type);
 							if (nested != null) {
 								var nestedType:IrType = nested;
 								// An array held where arrays of `nested` are stored must have, or be able to take, that storage.
@@ -806,16 +724,16 @@ class WasmLinearDynamicArrays {
 	/** Raise "Can't cast <value> to <element>" for a value that storage cannot hold. */
 	function raiseCast(builder:WasmFunctionBuilder, value:WasmLocalRef, elementType:WasmLocalRef):Void {
 		concatenate(builder, [
-			literal("Can't cast "),
+			literal(WasmArraySemantics.MSG_CANT_CAST),
 			valueTypeNameOf(value),
-			literal(" to "),
+			literal(WasmArraySemantics.MSG_TO),
 			typeNameOf(elementType)
 		]);
 		raise(builder, InvalidCast);
 	}
 
 	/**
-	 * Convert a dynamic value for storage of the array's element type (`realtime_any_encode`):
+	 * Convert a dynamic value for storage of the array's element type (`hx_any_encode`):
 	 * primitive storage unboxes numbers as a dynamic cast would, reference storage checks the value.
 	 */
 	function encode(kind:WasmValueType, reference:Bool):Int {
@@ -857,9 +775,9 @@ class WasmLinearDynamicArrays {
 									builder.i32Const(typeId(nested.element));
 									builder.localSet(nestedType);
 									concatenate(builder, [
-										literal("Array element type mismatch: "),
+										literal(WasmArraySemantics.MSG_ELEMENT_TYPE_MISMATCH),
 										typeNameOf(valueElementType),
-										literal(" -> "),
+										literal(WasmArraySemantics.MSG_ARROW),
 										typeNameOf(nestedType)
 									]);
 									raise(builder, ElementTypeMismatch);
@@ -1066,9 +984,9 @@ class WasmLinearDynamicArrays {
 			builder.return_();
 		});
 		concatenate(builder, [
-			literal("Array element type mismatch: "),
+			literal(WasmArraySemantics.MSG_ELEMENT_TYPE_MISMATCH),
 			typeNameOf(elementType),
-			literal(" -> "),
+			literal(WasmArraySemantics.MSG_ARROW),
 			typeNameOf(target)
 		]);
 		raise(builder, ElementTypeMismatch);
@@ -1076,7 +994,7 @@ class WasmLinearDynamicArrays {
 	}
 
 	/**
-	 * Give dynamic storage its first concrete element type (`realtime_array_retype`). Every element
+	 * Give dynamic storage its first concrete element type (`hx_array_retype`). Every element
 	 * is validated before the array changes; primitive storage is converted into a new block.
 	 */
 	function retype():Int
@@ -1138,15 +1056,15 @@ class WasmLinearDynamicArrays {
 						builder.call(builder.functionRef(digits));
 					};
 					concatenate(builder, [
-						literal("Array element type mismatch: "),
+						literal(WasmArraySemantics.MSG_ELEMENT_TYPE_MISMATCH),
 						literal("Dynamic"),
-						literal(" -> "),
+						literal(WasmArraySemantics.MSG_ARROW),
 						typeNameOf(target),
-						literal(" (element "),
+						literal(WasmArraySemantics.MSG_ELEMENT_PREFIX),
 						indexText,
-						literal(" is "),
+						literal(WasmArraySemantics.MSG_IS),
 						valueTypeNameOf(value),
-						literal(")")
+						literal(WasmArraySemantics.MSG_CLOSE_PAREN)
 					]);
 					raise(builder, ElementTypeMismatch);
 				});
@@ -1247,7 +1165,7 @@ class WasmLinearDynamicArrays {
 			builder.localGet(array);
 			builder.localGet(target);
 			builder.emit(I32Store(WasmLayout.ARRAY_ELEMENT_TYPE_OFFSET));
-			// Arrays held as arrays of one element type take it, as validated above (`realtime_array_adopt_elements`).
+			// Arrays held as arrays of one element type take it, as validated above (`hx_array_adopt_elements`).
 			var nested = nestedTypes();
 			if (nested.length > 0) {
 				isOneOf(builder, target, [for (entry in nested) entry.array]);
@@ -1269,7 +1187,7 @@ class WasmLinearDynamicArrays {
 		builder.i32Eqz();
 		builder.emit(I32Or);
 		builder.if_(builder -> {
-			builder.i32Const(string("Array index out of bounds"));
+			builder.i32Const(string(WasmArraySemantics.MSG_INDEX_OUT_OF_BOUNDS));
 			raise(builder, IndexOutOfBounds);
 		});
 		builder.localGet(array);
@@ -1309,7 +1227,7 @@ class WasmLinearDynamicArrays {
 				I32Eqz,
 				If(null)
 			]);
-			builder.i32Const(string("Array element type mismatch: "));
+			builder.i32Const(string(WasmArraySemantics.MSG_ELEMENT_TYPE_MISMATCH));
 			raise(builder, ElementTypeMismatch);
 			builder.emitAll([
 				End,
@@ -1346,7 +1264,7 @@ class WasmLinearDynamicArrays {
 		builder.emit(I32LtU);
 		builder.i32Eqz();
 		builder.if_(builder -> {
-			builder.i32Const(string("Array index out of bounds"));
+			builder.i32Const(string(WasmArraySemantics.MSG_INDEX_OUT_OF_BOUNDS));
 			raise(builder, IndexOutOfBounds);
 		});
 		builder.localGet(array);
@@ -1396,7 +1314,7 @@ class WasmLinearDynamicArrays {
 				I32Eqz,
 				If(null)
 			]);
-			builder.i32Const(string("Array element type mismatch: "));
+			builder.i32Const(string(WasmArraySemantics.MSG_ELEMENT_TYPE_MISMATCH));
 			raise(builder, ElementTypeMismatch);
 			builder.emit(End);
 			if (operation == "push") builder.emitAll([
@@ -1449,7 +1367,7 @@ class WasmLinearDynamicArrays {
 		builder.i32Const(0);
 		builder.emit(I32LeS);
 		builder.if_(builder -> {
-			builder.i32Const(string(first ? "Array.shift on an empty array" : "Array.pop on an empty array"));
+			builder.i32Const(string(first ? WasmArraySemantics.MSG_EMPTY_SHIFT : WasmArraySemantics.MSG_EMPTY_POP));
 			raise(builder, first ? EmptyShift : EmptyPop);
 		});
 		if (first)
@@ -1528,7 +1446,7 @@ class WasmLinearDynamicArrays {
 			I32Or,
 			If(null)
 		]);
-		builder.i32Const(string("Array index out of bounds"));
+		builder.i32Const(string(WasmArraySemantics.MSG_INDEX_OUT_OF_BOUNDS));
 		raise(builder, IndexOutOfBounds);
 		builder.emit(End);
 		if (context.functions.exists(IrValueLaneRuntime.name(IrValueLaneRole.RemoveAt))) builder.emitAll([
@@ -1711,7 +1629,7 @@ class WasmLinearDynamicArrays {
 		builder.i32Const(0);
 		builder.emit(I32LtS);
 		builder.if_(builder -> {
-			builder.i32Const(string("Array.resize length must be non-negative"));
+			builder.i32Const(string(WasmArraySemantics.MSG_NEGATIVE_RESIZE));
 			raise(builder, NegativeResize);
 		});
 		if (context.functions.exists(IrValueLaneRuntime.name(IrValueLaneRole.Resize))) {

@@ -14,6 +14,7 @@ import std.bytes.Bytes;
  * `std.fs.FileNatives` tells why. Modification times are a per-session write counter rather than
  * wall-clock seconds; they only ever increase, which is what change detection needs.
  */
+@:noWarning("throw-non-exception")
 internal class MemoryFileSystem {
 	/** Every file and directory by normalized path; the root always exists. */
 	static final entries:Map<String, MemoryEntry> = ["/" => new MemoryEntry(null, 0)];
@@ -281,6 +282,7 @@ private class MemoryEntry {
 		return held().sub(0, length);
 
 	/** The bytes the file holds, room to grow included. */
+	@:noWarning("throw-non-exception")
 	public function held():Bytes {
 		var bytes = content;
 		if (bytes == null)

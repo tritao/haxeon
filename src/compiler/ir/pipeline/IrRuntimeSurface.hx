@@ -77,8 +77,8 @@ class IrRuntimeSurface {
 			reachedNativesAfterPrune = assembly.reachedNatives;
 		var hasInit = Lambda.exists(staticInitializers, fn -> fn.name == "__init");
 		var stageMemos = context.stageMemos,
-			cache = stageMemos != null && !stageMemos.checks && context.unreachedBodies.length == 0
-				? stageMemos.runtimeSurfaceCache.value(0) : null;
+			cache = stageMemos != null && context.unreachedBodies.length == 0
+				? stageMemos.runtimeSurfaceCache.active(stageMemos.checks) : null;
 		if (cache != null && stageMemos != null
 			&& cache.entryPoint == entryPoint
 			&& cache.hasInit == hasInit
@@ -142,7 +142,7 @@ class IrRuntimeSurface {
 				outProgram.mainFunction = mainOf(allFunctions, entryPoint).name;
 				// A function that changed passes through as it is. Its cached input and output change together: a later build that
 				// finds the new input unchanged takes its output from the cache.
-				stageMemos.runtimeSurfaceCache.changeInPlace(0);
+				stageMemos.runtimeSurfaceCache.changeInPlace();
 				for (idx in dirty) {
 					prevIn[idx] = allFunctions[idx];
 					cache.functionsOut[idx] = allFunctions[idx];
@@ -360,7 +360,7 @@ class IrRuntimeSurface {
 				entryFn.symbol.functionKey()));
 			// The stage list may settle what this build made after it (`IrAssemblyStage.runSettled`): the cache's output is not
 			// named, so the next build tells no changes against it.
-			stageMemos.runtimeSurfaceCache.write(0, {
+			stageMemos.runtimeSurfaceCache.set({
 				received: received,
 				sent: 0,
 				entryPoint: entryPoint,

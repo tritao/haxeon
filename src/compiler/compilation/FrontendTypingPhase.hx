@@ -456,19 +456,12 @@ class FrontendTypingPhase {
 			build.lintUnits = typedResult.lintUnits;
 			var session = context.session;
 			if (!settledLazy && session != null) {
-				if (nextRegistrationSummary != null) {
+				if (nextRegistrationSummary != null)
 					session.registrationSummary = nextRegistrationSummary;
-					session.programTypeUses = typeUses;
-				} else if (!canReuseSemantic || session.registrationSummary == null) {
+				else if (!canReuseSemantic || session.registrationSummary == null)
 					session.registrationSummary = null;
-					session.programTypeUses = typeUses;
-				} else if (!Maps.isEmpty(typeUses)) {
-					var last = session.programTypeUses,
-						merged:Map<String, compiler.types.typing.ProgramTypeUses> = last == null ? [] : last.copy();
-					for (k => v in typeUses)
-						merged.set(k, v);
-					session.programTypeUses = merged;
-				}
+				for (name => uses in typeUses)
+					session.typeUses.put(context.state.queries, SymbolTable.intern(name).toInt(), uses);
 			}
 			if (session != null)
 				for (specialization in typedResult.ownerSpecializations)
@@ -1552,15 +1545,12 @@ class FrontendTypingPhase {
 		}
 		var session = context.session,
 			keepsSession = session != null,
-			previous = session == null ? null : session.programTypeUses;
-		if (session != null && session.parallelSafetyCache == null)
-			session.parallelSafetyCache = new compiler.types.analysis.ParallelSafetyChecker.ParallelSafetyCache();
-		var parallelCache = session == null ? null : session.parallelSafetyCache,
+			parallelCache = session == null ? null : session.parallelSafety,
 			keptSummary = session == null || context.options.checkReuse ? null : session.registrationSummary;
 		var typeUsesLookup:Null<String->Null<compiler.types.typing.ProgramTypeUses>> = null;
-		if (previous != null) {
-			var prev:Map<String, compiler.types.typing.ProgramTypeUses> = previous;
-			typeUsesLookup = name -> prev.get(name);
+		if (session != null) {
+			var typeUsesKind = session.typeUses;
+			typeUsesLookup = name -> typeUsesKind.kept(SymbolTable.intern(name).toInt());
 		}
 		var lastUnits = session == null ? null : session.programUnits;
 		var hasRestoredFunctions = false;

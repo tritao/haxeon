@@ -820,7 +820,7 @@ class IrScalarArguments extends compiler.ir.pipeline.IrFunctionPass {
 			return [];
 		var known = stageMemos,
 			caches = choiceKept && known != null && !known.checks,
-			cache = caches && known != null ? known.scalarArgumentsFinishCache.value(0) : null;
+			cache = caches && known != null ? known.scalarArgumentsFinishCache.get() : null;
 		if (cache != null && known != null && cachedFinishHolds(cache)) {
 			var derivedKind = known.sharedStage("ir-derived", true).functions, database = known.database;
 			for (slot in cache.derivedSlots)
@@ -856,7 +856,7 @@ class IrScalarArguments extends compiler.ir.pipeline.IrFunctionPass {
 				if (slot >= 0)
 					derivedSlots.push(slot);
 			}
-			known.scalarArgumentsFinishCache.write(0, {
+			known.scalarArgumentsFinishCache.set({
 				candidates: candidateOrder,
 				pinned: pinnedOrder,
 				objectsIn: program.objects.copy(),

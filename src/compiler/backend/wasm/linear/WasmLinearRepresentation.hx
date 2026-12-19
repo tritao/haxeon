@@ -1169,7 +1169,7 @@ class WasmLinearRepresentation implements WasmValueRepresentation implements Was
 		switch argument.type {
 			case Bytes, ManagedBytes:
 				body.push(Call(runtime.runtimeFunction("__haxeon_bytes_data_pointer")));
-			case Abstract(sym) if (sym == compiler.ir.IrTypeTools.REALTIME_BYTES):
+			case Abstract(sym) if (sym == compiler.ir.IrTypeTools.HX_BYTES):
 				body.push(I32Const(WasmLayout.STRING_DATA_OFFSET));
 				body.push(I32Add);
 			case _:

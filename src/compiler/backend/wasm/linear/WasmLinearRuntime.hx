@@ -1866,7 +1866,7 @@ class WasmLinearRuntime {
 									builder.localGet(value);
 									builder.emit(I32Load(0));
 									builder.i32Const(module.runtimeTypeId(Abstract(compiler.ir.IrTypeTools
-										.REALTIME_ITERATOR)));
+										.HX_ITERATOR)));
 									builder.emit(I32Eq);
 									builder.localGet(value);
 									builder.emit(I32Load(WasmLayout.ITERATOR_TYPE_OFFSET));

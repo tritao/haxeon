@@ -509,10 +509,10 @@ internal class PatternParser {
 		return code;
 	}
 
-	function syntax(message:String, ?at:Int):Dynamic
+	@:noReturn function syntax(message:String, ?at:Int):Void
 		throw new PatternFailure(Syntax(message, new TextIndex(at ?? offset)));
 
-	function unsupported(feature:String, ?at:Int):Dynamic
+	@:noReturn function unsupported(feature:String, ?at:Int):Void
 		throw new PatternFailure(Unsupported(feature, new TextIndex(at ?? offset)));
 }
 

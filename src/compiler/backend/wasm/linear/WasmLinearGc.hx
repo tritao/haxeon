@@ -123,7 +123,7 @@ class WasmLinearGc {
 		if (walks)
 			record(module.runtimeTypeId(WasmLinearWalkRecords.MAP_WALK_TYPE), 2,
 				internOffsets([WasmLayout.MAP_WALK_NEXT_OFFSET, WasmLayout.MAP_WALK_DROPS_OFFSET]));
-		record(module.runtimeTypeId(Abstract(IrTypeTools.REALTIME_ITERATOR)), 2,
+		record(module.runtimeTypeId(Abstract(IrTypeTools.HX_ITERATOR)), 2,
 			internOffsets([WasmLayout.ITERATOR_ARRAY_OFFSET]));
 		record(WasmLayout.CLOSURE_TYPE_ID, 2, internOffsets([WasmLayout.CLOSURE_RECEIVER_OFFSET]));
 

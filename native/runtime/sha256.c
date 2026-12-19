@@ -6,7 +6,7 @@
 #include <cpuid.h>
 #include <immintrin.h>
 
-static int realtime_sha256_has_shani(void) {
+static int hx_sha256_has_shani(void) {
 	static int cached = -1;
 	int v = __atomic_load_n(&cached, __ATOMIC_RELAXED);
 	if (v < 0) {
@@ -24,7 +24,7 @@ static int realtime_sha256_has_shani(void) {
 }
 
 __attribute__((target("sha,sse4.1,ssse3")))
-static void realtime_sha256_blocks_shani(uint32_t state[8], const unsigned char *data, size_t nblocks) {
+static void hx_sha256_blocks_shani(uint32_t state[8], const unsigned char *data, size_t nblocks) {
 	const __m128i shuf_mask = _mm_set_epi64x(0x0c0d0e0f08090a0bULL, 0x0405060700010203ULL);
 	__m128i state0 = _mm_set_epi32((int)state[0], (int)state[1], (int)state[4], (int)state[5]);
 	__m128i state1 = _mm_set_epi32((int)state[2], (int)state[3], (int)state[6], (int)state[7]);
@@ -192,10 +192,10 @@ static void realtime_sha256_blocks_shani(uint32_t state[8], const unsigned char 
 	_mm_storeu_si128((__m128i *)&state[4], _mm_shuffle_epi32(_mm_unpacklo_epi64(state1, state0), 0x1B));
 }
 
-static void realtime_sha256_digest_fast(const unsigned char *input, size_t length, unsigned char output[32]) {
-	if (!realtime_sha256_has_shani()) {
+static void hx_sha256_digest_fast(const unsigned char *input, size_t length, unsigned char output[32]) {
+	if (!hx_sha256_has_shani()) {
 		uint32_t scratch[104];
-		realtime_sha256_digest(input, length, output, scratch);
+		hx_sha256_digest(input, length, output, scratch);
 		return;
 	}
 	uint32_t state[8] = {
@@ -204,7 +204,7 @@ static void realtime_sha256_digest_fast(const unsigned char *input, size_t lengt
 	};
 	size_t full_blocks = length >> 6;
 	if (full_blocks > 0)
-		realtime_sha256_blocks_shani(state, input, full_blocks);
+		hx_sha256_blocks_shani(state, input, full_blocks);
 	size_t offset = full_blocks << 6;
 	size_t remainder = length - offset;
 	unsigned char tail[128];
@@ -216,7 +216,7 @@ static void realtime_sha256_digest_fast(const unsigned char *input, size_t lengt
 	uint64_t bits = (uint64_t)length * 8;
 	for (unsigned i = 0; i < 8; ++i)
 		tail[padded - 1 - i] = (unsigned char)(bits >> (i * 8));
-	realtime_sha256_blocks_shani(state, tail, padded >> 6);
+	hx_sha256_blocks_shani(state, tail, padded >> 6);
 	for (unsigned i = 0; i < 8; ++i) {
 		output[i * 4 + 0] = (unsigned char)(state[i] >> 24);
 		output[i * 4 + 1] = (unsigned char)(state[i] >> 16);
@@ -225,23 +225,23 @@ static void realtime_sha256_digest_fast(const unsigned char *input, size_t lengt
 	}
 }
 #else
-static void realtime_sha256_digest_fast(const unsigned char *input, size_t length, unsigned char output[32]) {
+static void hx_sha256_digest_fast(const unsigned char *input, size_t length, unsigned char output[32]) {
 	uint32_t scratch[104];
-	realtime_sha256_digest(input, length, output, scratch);
+	hx_sha256_digest(input, length, output, scratch);
 }
 #endif
 
-HL_PRIM realtime_bytes *HL_NAME(__sha256)(realtime_bytes *input) {
+HL_PRIM hx_bytes *HL_NAME(__sha256)(hx_bytes *input) {
 	if (input == NULL) hl_error("SHA-256 input cannot be null");
-	realtime_bytes *output = realtime_bytes_make(32);
-	realtime_sha256_digest_fast(input->data, (size_t)input->length, output->data);
+	hx_bytes *output = hx_bytes_make(32);
+	hx_sha256_digest_fast(input->data, (size_t)input->length, output->data);
 	return output;
 }
-DEFINE_PRIM(_ABSTRACT(realtime_bytes),__sha256,_ABSTRACT(realtime_bytes));
+DEFINE_PRIM(_ABSTRACT(hx_bytes),__sha256,_ABSTRACT(hx_bytes));
 
 /* Standard Haxe's HashLink Bytes ABI is used by the separately compiled build tools. */
 HL_PRIM void HL_NAME(__sha256_raw)(vbyte *input, int length, vbyte *output) {
 	if (length < 0 || (input == NULL && length != 0) || output == NULL) hl_error("Invalid SHA-256 buffer");
-	realtime_sha256_digest_fast(input, (size_t)length, output);
+	hx_sha256_digest_fast(input, (size_t)length, output);
 }
 DEFINE_PRIM(_VOID,__sha256_raw,_BYTES _I32 _BYTES);

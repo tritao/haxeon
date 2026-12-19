@@ -1,5 +1,6 @@
 package cli.dev;
 
+import haxe.crypto.Sha256;
 import haxe.io.Path;
 import build.BuildEnvironment;
 import build.BuildPlanner;
@@ -63,7 +64,9 @@ class BuildMain {
 		return result.exitCode;
 	}
 
-	static function bootstrap(selfOnly:Bool):Int {
+	public static function bootstrap(selfOnly:Bool, ?home:String):Int {
+		if (home != null)
+			environment = new BuildEnvironment(home, Path.join([home, "out"]));
 		// The VM alone: the CLI is built with the checked-in compiler, which may be the one too old for the sources.
 		var nativeStatus = buildNative(currentEnvironment(), null, true);
 		if (nativeStatus != 0)
@@ -76,44 +79,47 @@ class BuildMain {
 		var sourcesFile = path(["out", "bootstrap", "compiler-sources.txt"]);
 		File.saveContent(sourcesFile, sources.join("\n") + "\n");
 		var checked = path(["bootstrap", "compiler.hl"]);
+		var seed = resolveStage0Seed(checked, outputDirectory);
+		if (seed == null)
+			return 1;
 		var self = path(["out", "bootstrap", "compiler-self.hl"]);
 		if (selfOnly) {
-			var status = compileWith(checked, self, sourcesFile);
+			var status = compileWith(seed, self, sourcesFile);
 			if (status != 0)
 				return status;
-			if (!identical(checked, self) || !identical(checked + ".functions", self + ".functions")) {
+			if (!identical(seed, self) || !identical(seed + ".functions", self + ".functions")) {
 				Sys.stderr().writeString("Self-hosted compiler output differs from the checked-in compiler\n");
 				return 1;
 			}
 			Sys.println("PASS: checked-in compiler rebuilt itself identically");
 			return 0;
 		}
+		return converge(seed, sourcesFile, checked);
+	}
 
-		// The checked-in compiler builds the next one while it still can, so no stock Haxe takes part. It cannot once it no longer
-		// loads on the runtime, or once the standard library needs a newer compiler; then stock Haxe builds the seed.
-		if (converge(checked, sourcesFile, checked) == 0)
-			return 0;
-		Sys.println("note: the checked-in compiler does not reach a fixed point from these sources; seeding with stock Haxe");
-		var stockSeed = path(["out", "bootstrap", "compiler-stock-seed.hl"]);
-		var status = run(haxe(), [
-			"--cwd",
-			root(),
-			"common.hxml",
-			"--hl",
-			stockSeed,
-			"--main",
-			"compiler.driver.CompilerMain"
+	/**
+	 * Resolves the stage0 seed compiler: uses the checked-in `bootstrap/compiler.hl` when present,
+	 * otherwise asks `cmake/haxeon-stage0.cmake` to materialize the pinned seed from `bootstrap/stage0.txt`.
+	 */
+	static function resolveStage0Seed(checked:String, outputDirectory:String):Null<String> {
+		if (FileSystem.exists(checked))
+			return checked;
+		var seedPathFile = Path.join([outputDirectory, "stage0-path.txt"]);
+		var status = run("cmake", [
+			'-DSTAGE0_OUT=$seedPathFile',
+			"-P",
+			path(["cmake", "haxeon-stage0.cmake"])
 		]);
-		if (status != 0)
-			return status;
-		var seed = path(["out", "bootstrap", "compiler-seed.hl"]);
-		status = compileWith(stockSeed, seed, sourcesFile);
-		return status != 0 ? status : converge(seed, sourcesFile, checked);
+		if (status != 0 || !FileSystem.exists(seedPathFile)) {
+			Sys.stderr().writeString("Failed to resolve stage0 seed via cmake/haxeon-stage0.cmake\n");
+			return null;
+		}
+		return StringTools.trim(File.getContent(seedPathFile));
 	}
 
 	/**
 	 * Builds the compiler's sources with `seed`, then each build with the one before, until two in a row are identical, and
-	 * copies that fixed point to `checked`.
+	 * copies that fixed point to `checked` while refreshing `bootstrap/stage0.txt`.
 	 */
 	static function converge(seed:String, sourcesFile:String, checked:String):Int {
 		var compiler = seed;
@@ -127,6 +133,7 @@ class BuildMain {
 					File.copy(output, checked);
 					File.copy(output + ".functions", checked + ".functions");
 				}
+				updateStage0Pin(checked);
 				Sys.println('PASS: bootstrap stages converged after $stage self-host stages');
 				return 0;
 			}
@@ -134,6 +141,24 @@ class BuildMain {
 		}
 		Sys.stderr().writeString("Bootstrap stages did not converge within the stage limit\n");
 		return 1;
+	}
+
+	static function updateStage0Pin(checked:String):Void {
+		var pinFile = path(["bootstrap", "stage0.txt"]);
+		if (!FileSystem.exists(pinFile))
+			return;
+		var digest = Sha256.make(File.getBytes(checked)).toHex();
+		var lines = File.getContent(pinFile).split("\n");
+		var updated = false;
+		for (i in 0...lines.length) {
+			if (StringTools.startsWith(lines[i], "sha256=")) {
+				lines[i] = "sha256=" + digest;
+				updated = true;
+			}
+		}
+		if (!updated)
+			lines.push("sha256=" + digest);
+		File.saveContent(pinFile, lines.join("\n"));
 	}
 
 	static function test(arguments:Array<String>):Int {
@@ -167,8 +192,11 @@ class BuildMain {
 			Sys.println('${status == 0 ? "ok" : "missing"}: $tool');
 			failed = failed || status != 0;
 		}
-		Sys.println('${FileSystem.exists(haxe()) ? "ok" : "missing"}: pinned Haxe');
-		return failed || !FileSystem.exists(haxe()) ? 1 : 0;
+		var stage0Ok = FileSystem.exists(path(["bootstrap", "compiler.hl"]))
+			|| FileSystem.exists(path(["bootstrap", "stage0.txt"]));
+		Sys.println('${stage0Ok ? "ok" : "missing"}: stage0 bootstrap seed');
+		Sys.println('${FileSystem.exists(haxe()) ? "ok" : "optional (missing)"}: pinned Haxe (differential tests)');
+		return failed || !stage0Ok ? 1 : 0;
 	}
 
 	static function compileWith(compiler:String, output:String, sourcesFile:String):Int {

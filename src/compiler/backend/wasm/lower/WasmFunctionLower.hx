@@ -2030,7 +2030,7 @@ class WasmFunctionLower {
 				I32Const(WasmLayout.ITERATOR_SIZE),
 				Call(allocator),
 				LocalTee(iteratorLocal),
-				I32Const(typeId(Abstract(compiler.ir.IrTypeTools.REALTIME_ITERATOR))),
+				I32Const(typeId(Abstract(compiler.ir.IrTypeTools.HX_ITERATOR))),
 				I32Store(0),
 				LocalGet(iteratorLocal),
 				I32Const(typeId(output.type)),
@@ -2339,7 +2339,7 @@ class WasmFunctionLower {
 		switch argument.type {
 			case Bytes, ManagedBytes:
 				body.push(Call(bytesDataPointer));
-			case Abstract(sym) if (sym == compiler.ir.IrTypeTools.REALTIME_BYTES):
+			case Abstract(sym) if (sym == compiler.ir.IrTypeTools.HX_BYTES):
 				body.push(Call(bytesDataPointer));
 			case _:
 		}

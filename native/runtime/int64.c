@@ -3,7 +3,7 @@
 HL_PRIM vstring *HL_NAME(__int64_to_string)(int64_t value) {
 	char text[32];
 	snprintf(text, sizeof(text), "%lld", (long long)value);
-	return realtime_string_from_utf8(text);
+	return hx_string_from_utf8(text);
 }
 DEFINE_PRIM(_STRING,__int64_to_string,_I64);
 

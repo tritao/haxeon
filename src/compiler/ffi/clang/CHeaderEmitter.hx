@@ -85,7 +85,7 @@ class CHeaderEmitter {
 			case F64: "_F64";
 			case Bytes: "_BYTES";
 			case RawPtr: "_BYTES";
-			case ManagedBytes: "_ABSTRACT(realtime_bytes)";
+			case ManagedBytes: "_ABSTRACT(hx_bytes)";
 			case Dyn, SharedRef: "_DYN";
 			case TypeRef: "_TYPE";
 			case Array(element): '_ARR(${hlType(element)})';

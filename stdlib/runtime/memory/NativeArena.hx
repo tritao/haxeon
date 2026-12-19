@@ -7,6 +7,7 @@ import runtime.memory.RawPtr;
  * reuse or free the blocks whatever still points into them, and a dangling `RawPtr` is the caller's bug. `Arena` in the compiler
  * is the other kind: any object, released only when the runtime has checked that nothing points in (docs/design/ARENAS.md).
  */
+@:noWarning("throw-non-exception")
 class NativeArena {
 	static inline final DEFAULT_BLOCK_SIZE = 65536;
 

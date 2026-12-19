@@ -59,7 +59,7 @@ class RuntimeLibraryMain {
 		// Symbol parsing: hlp_<name> after a NUL, with or without a leading underscore; other names are not natives.
 		var exported = RuntimeLibrary.exportedNatives(library([
 			"hlp___dir_watch_add",
-			"realtime___dir_watch_add",
+			"hx___dir_watch_add",
 			"_hlp___regexp_new",
 			"hlp_",
 			"xhlp_wrong",

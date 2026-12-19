@@ -7,11 +7,11 @@
 #define HAXEON_FUEL_BACKEDGE() ((void)0)
 #endif
 
-static uint32_t realtime_sha256_rotate(uint32_t value, unsigned count) {
+static uint32_t hx_sha256_rotate(uint32_t value, unsigned count) {
 	return (value >> count) | (value << (32 - count));
 }
 
-static void realtime_sha256_block(uint32_t state[8], const unsigned char block[64], uint32_t words[64]) {
+static void hx_sha256_block(uint32_t state[8], const unsigned char block[64], uint32_t words[64]) {
 	for (unsigned i = 0; i < 16; ++i) {
 		unsigned at = i * 4;
 		words[i] = ((uint32_t)block[at] << 24) | ((uint32_t)block[at + 1] << 16)
@@ -20,16 +20,16 @@ static void realtime_sha256_block(uint32_t state[8], const unsigned char block[6
 	}
 	for (unsigned i = 16; i < 64; ++i) {
 		uint32_t a = words[i - 15], b = words[i - 2];
-		words[i] = words[i - 16] + (realtime_sha256_rotate(a, 7) ^ realtime_sha256_rotate(a, 18) ^ (a >> 3))
-			+ words[i - 7] + (realtime_sha256_rotate(b, 17) ^ realtime_sha256_rotate(b, 19) ^ (b >> 10));
+		words[i] = words[i - 16] + (hx_sha256_rotate(a, 7) ^ hx_sha256_rotate(a, 18) ^ (a >> 3))
+			+ words[i - 7] + (hx_sha256_rotate(b, 17) ^ hx_sha256_rotate(b, 19) ^ (b >> 10));
 		HAXEON_FUEL_BACKEDGE();
 	}
 	uint32_t a = state[0], b = state[1], c = state[2], d = state[3];
 	uint32_t e = state[4], f = state[5], g = state[6], h = state[7];
 #define SHA_ROUND(i, constant) do { \
-	uint32_t first = h + (realtime_sha256_rotate(e, 6) ^ realtime_sha256_rotate(e, 11) ^ realtime_sha256_rotate(e, 25)) \
+	uint32_t first = h + (hx_sha256_rotate(e, 6) ^ hx_sha256_rotate(e, 11) ^ hx_sha256_rotate(e, 25)) \
 		+ ((e & f) ^ (~e & g)) + constant + words[i]; \
-	uint32_t second = (realtime_sha256_rotate(a, 2) ^ realtime_sha256_rotate(a, 13) ^ realtime_sha256_rotate(a, 22)) \
+	uint32_t second = (hx_sha256_rotate(a, 2) ^ hx_sha256_rotate(a, 13) ^ hx_sha256_rotate(a, 22)) \
 		+ ((a & b) ^ (a & c) ^ (b & c)); \
 	h = g; g = f; f = e; e = d + first; d = c; c = b; b = a; a = first + second; \
 } while (0)
@@ -102,13 +102,13 @@ static void realtime_sha256_block(uint32_t state[8], const unsigned char block[6
 	state[4] += e; state[5] += f; state[6] += g; state[7] += h;
 }
 
-static void realtime_sha256_digest(const unsigned char *input, size_t length, unsigned char output[32], uint32_t scratch[104]) {
+static void hx_sha256_digest(const unsigned char *input, size_t length, unsigned char output[32], uint32_t scratch[104]) {
 	uint32_t *state = scratch, *words = scratch + 8;
 	state[0] = 0x6a09e667; state[1] = 0xbb67ae85; state[2] = 0x3c6ef372; state[3] = 0xa54ff53a;
 	state[4] = 0x510e527f; state[5] = 0x9b05688c; state[6] = 0x1f83d9ab; state[7] = 0x5be0cd19;
 	size_t offset = 0;
 	while (length - offset >= 64) {
-		realtime_sha256_block(state, input + offset, words);
+		hx_sha256_block(state, input + offset, words);
 		offset += 64;
 		HAXEON_FUEL_BACKEDGE();
 	}
@@ -129,8 +129,8 @@ static void realtime_sha256_digest(const unsigned char *input, size_t length, un
 		tail[padded - 1 - i] = (unsigned char)(bits >> (i * 8));
 		HAXEON_FUEL_BACKEDGE();
 	}
-	realtime_sha256_block(state, tail, words);
-	if (padded == 128) realtime_sha256_block(state, tail + 64, words);
+	hx_sha256_block(state, tail, words);
+	if (padded == 128) hx_sha256_block(state, tail + 64, words);
 	for (unsigned i = 0; i < 8; ++i) {
 		for (unsigned j = 0; j < 4; ++j) {
 			output[i * 4 + j] = (unsigned char)(state[i] >> (24 - j * 8));

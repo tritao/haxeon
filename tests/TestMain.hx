@@ -321,8 +321,8 @@ class TestMain {
 		Frontend.compile('enum Kind { First; Second; } function main():Int { var value:Kind = Second; return switch value { case First: 0; case Second: 42; }; }');
 		Frontend.compile('enum InferredLiteral { Zero; One; } function choose(flag:Int):InferredLiteral return switch flag { case 1: Zero; default: One; } function main():Int return choose(1) == Zero ? 42 : 0;');
 		var inferredEnumSwitchProgram =
-			Frontend.compile('enum IrType { Iterator(element:Int); Abstract(name:String); } function main():Int { var type:IrType = Iterator(1); var identity = switch type { case Iterator(_): Abstract("realtime_iterator"); default: type; }; return switch identity { case Abstract(name): name.length; case Iterator(_): 0; }; }');
-		if (new IrInterpreter(inferredEnumSwitchProgram).run("Main.main") != 17)
+			Frontend.compile('enum IrType { Iterator(element:Int); Abstract(name:String); } function main():Int { var type:IrType = Iterator(1); var identity = switch type { case Iterator(_): Abstract("hx_iterator"); default: type; }; return switch identity { case Abstract(name): name.length; case Iterator(_): 0; }; }');
+		if (new IrInterpreter(inferredEnumSwitchProgram).run("Main.main") != 11)
 			throw "An inferred switch result did not contextualize enum constructors in its earlier branches";
 		var abstractEnumSwitchProgram =
 			Frontend.compile('enum LoweringKind { Handled(values:Array<Int>); UseDefault; } abstract LoweringResult(LoweringKind) from LoweringKind {} function handled(value:LoweringResult):Int return switch value { case Handled(items): items.length; case UseDefault: 42; } function main():Int return handled(UseDefault);');
@@ -1204,7 +1204,7 @@ class TestMain {
 			stringIndex = symbolTable.internString("stable"),
 			typeIndex = symbolTable.internType(I32),
 			managedBytesIndex = symbolTable.internType(ManagedBytes);
-		if (managedBytesIndex != symbolTable.internType(Abstract(SymbolTable.intern("realtime_bytes"))))
+		if (managedBytesIndex != symbolTable.internType(Abstract(SymbolTable.intern("hx_bytes"))))
 			throw "Managed bytes and the runtime abstract did not share their HashLink type";
 		var restoredSymbols = HlSymbolTable.fromState(symbolTable.exportState());
 		if (restoredSymbols.internInt(42) != intIndex
@@ -1672,7 +1672,7 @@ class TestMain {
 		if (ffiHeader.indexOf("HL_PRIM bool sample_read(int arg0, vbyte * arg1);") < 0
 			|| ffiHeader.indexOf("HL_PRIM void sample_run(vclosure * arg0, void * arg1);") < 0
 			|| ffiHeader.indexOf("DEFINE_PRIM(_BOOL, read, _I32 _BYTES);") < 0
-			|| ffiHeader.indexOf("DEFINE_PRIM(_VOID, run, _FUN(_BYTES, _I32) _ABSTRACT(realtime_bytes));") < 0
+			|| ffiHeader.indexOf("DEFINE_PRIM(_VOID, run, _FUN(_BYTES, _I32) _ABSTRACT(hx_bytes));") < 0
 			|| ffiHeader.indexOf("other_skip") >= 0
 			|| ffiHeader.indexOf("SAMPLE_FFI_H_SIGNATURE") < 0
 			|| ffiHeader != CHeaderEmitter.emit([

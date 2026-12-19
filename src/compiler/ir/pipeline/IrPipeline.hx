@@ -437,7 +437,7 @@ class IrPipeline {
 		// The reflection decisions of the enum dispatch read what reached code does, not what every loaded module declares.
 		reflectionInput.reachedNatives = assembly.reachedNatives;
 		if (walk != null && context.pruneFromEntry) {
-			var cache = memos != null && !memos.checks ? memos.enumDynamicDispatchInputCache.value(0) : null,
+			var cache = memos != null ? memos.enumDynamicDispatchInputCache.active(memos.checks) : null,
 				liveness = memos == null ? 0 : memos.liveness(IrEntryPrune.DISPATCH_LIVENESS).changedIn;
 			if (cache != null && memos != null
 				&& cache.liveness == liveness
@@ -465,7 +465,7 @@ class IrPipeline {
 					}
 				}
 				if (ok) {
-					memos.enumDynamicDispatchInputCache.changeInPlace(0);
+					memos.enumDynamicDispatchInputCache.changeInPlace();
 					var outFunctions = cache.functionsOut;
 					if (dirty != null) {
 						var patched:Null<Array<IrFunction>> = null;
@@ -515,7 +515,7 @@ class IrPipeline {
 			reflectionInput.natives = filteredNatives;
 			reflectionInput.cNatives = filteredCNatives;
 			if (memos != null && !memos.checks)
-				memos.enumDynamicDispatchInputCache.write(0, {
+				memos.enumDynamicDispatchInputCache.set({
 					liveness: liveness,
 					pruneFromEntry: true,
 					entryPoint: entryPoint,
@@ -567,7 +567,7 @@ class IrPipeline {
 			functions = assembly.functions,
 			facts = assembly.generator.facts,
 			objects = assembly.objects,
-			cache = memos != null && !memos.checks ? memos.genericOwnerErasureCache.value(0) : null;
+			cache = memos != null ? memos.genericOwnerErasureCache.active(memos.checks) : null;
 		if (cache != null && memos != null
 			&& cache.functionsIn.length == functions.length
 			&& ProgramFacts.sameGenericOwnerOrigins(cache.facts, facts)
@@ -623,7 +623,7 @@ class IrPipeline {
 						derivedSlots.push(slot);
 				}
 			}
-			memos.genericOwnerErasureCache.write(0, {
+			memos.genericOwnerErasureCache.set({
 				facts: facts,
 				objects: objects.copy(),
 				functionsIn: cacheInput,
@@ -945,7 +945,7 @@ class IrPipeline {
 		var memos = context.stageMemos,
 			reflectableIn = assembly.reflectableObjects,
 			objects = assembly.objects,
-			cache = memos != null && !memos.checks ? memos.reflectableCache.value(0) : null;
+			cache = memos != null ? memos.reflectableCache.active(memos.checks) : null;
 		if (cache != null && memos != null
 			&& IrDeclarationEquality.sameStringArrays(cache.reflectableIn, reflectableIn)
 			&& IrDeclarationEquality.sameObjects(cache.objectsIn, objects)) {
@@ -965,7 +965,7 @@ class IrPipeline {
 				known.set(object.name, true);
 			}
 		if (memos != null && !memos.checks)
-			memos.reflectableCache.write(0, {
+			memos.reflectableCache.set({
 				reflectableIn: reflectableIn.copy(),
 				objectsIn: objects.copy(),
 				result: reflectable
@@ -981,7 +981,7 @@ class IrPipeline {
 			objects = assembly.objects,
 			reflectable = assembly.reflectableObjects,
 			memos = context.stageMemos,
-			cache = memos != null && !memos.checks ? memos.objectReflectionCache.value(0) : null;
+			cache = memos != null ? memos.objectReflectionCache.active(memos.checks) : null;
 		if (cache != null && memos != null
 			&& ProgramFacts.sameObservableFieldBits(cache.facts, generator.facts)
 			&& cache.tableDispatch == context.profile.nativeReflectionDispatch
@@ -1014,7 +1014,7 @@ class IrPipeline {
 				}
 				memos.stageFacts.markStageLive(db, IrObjectReflection.STAGE + ":helpers");
 				if (dirty != null) {
-					memos.objectReflectionCache.changeInPlace(0);
+					memos.objectReflectionCache.changeInPlace();
 
 					// The session's memo (`memos`) keeps them: frozen.
 					var builder = context.passScratch.bodyBuilder;
@@ -1063,7 +1063,7 @@ class IrPipeline {
 						derivedSlots.push(slot);
 				}
 			}
-			memos.objectReflectionCache.write(0, {
+			memos.objectReflectionCache.set({
 				facts: generator.facts,
 				observableBitsPrint: generator.facts.observableBitsInput(""),
 				nativesIn: nativesIn,

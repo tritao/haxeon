@@ -307,7 +307,7 @@ class IrInterfaceDispatch {
 				else
 					memos.overlaid("interface-dispatch", changes, places, made, start);
 			}
-		var cache = memos != null && !memos.checks ? memos.interfaceDispatchCache.value(0) : null;
+		var cache = memos != null ? memos.interfaceDispatchCache.active(memos.checks) : null;
 		if (cache != null && memos != null
 			&& cache.ofProgram == idsProveClasses
 			&& cache.classIds == classIds
@@ -350,7 +350,7 @@ class IrInterfaceDispatch {
 					}
 			if (ok) {
 				// `functionsIn` follows the functions given, so the next build's changes are told against them.
-				memos.interfaceDispatchCache.changeInPlace(0);
+				memos.interfaceDispatchCache.changeInPlace();
 				for (i in dirty)
 					prevIn[i] = functions[i];
 				cache.received = received;
@@ -381,7 +381,7 @@ class IrInterfaceDispatch {
 		var asked = requests(functions, memos);
 		if (asked.length == 0) {
 			if (memos != null && !memos.checks)
-				memos.interfaceDispatchCache.write(0, {
+				memos.interfaceDispatchCache.set({
 					received: received,
 					asked: asked,
 					objects: declarations.objects().copy(),
@@ -468,7 +468,7 @@ class IrInterfaceDispatch {
 		}
 		if (memos != null && cacheInput != null && cacheEntries != null && cachePositions != null
 			&& cachePlanSlots != null && cacheDerivedSlots != null)
-			memos.interfaceDispatchCache.write(0, {
+			memos.interfaceDispatchCache.set({
 				received: received,
 				asked: asked,
 				objects: declarations.objects().copy(),

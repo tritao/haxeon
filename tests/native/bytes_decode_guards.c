@@ -41,5 +41,5 @@ HL_PRIM int HL_NAME(disarm)(void) {
 	return calls;
 }
 
-DEFINE_PRIM(_VOID,arm,_ABSTRACT(realtime_bytes));
+DEFINE_PRIM(_VOID,arm,_ABSTRACT(hx_bytes));
 DEFINE_PRIM(_I32,disarm,_NO_ARG);

@@ -45,8 +45,7 @@ import compiler.backend.wasm.WasmTypes.WasmValueType;
 import compiler.runtime.RuntimeType;
 import compiler.backend.wasm.incremental.WasmUnitCache;
 import compiler.backend.wasm.lower.WasmOptimizer;
-import compiler.backend.wasm.runtime.WasmCryptoRuntime;
-import compiler.backend.wasm.runtime.WasmLz4Runtime;
+import compiler.backend.wasm.runtime.WasmBuiltinRuntime;
 import compiler.backend.wasm.runtime.WasmReflectionTable;
 import compiler.backend.wasm.runtime.WasmTypedInterfaceTables;
 
@@ -179,8 +178,7 @@ class WasmGcModuleBuilder {
 				if (reflection != null)
 					functions.set(native.name, reflection);
 			}
-		WasmCryptoRuntime.link(module, functions, program, usedCNatives, options.standardLibrary);
-		WasmLz4Runtime.link(module, functions, program, usedCNatives, options.standardLibrary);
+		WasmBuiltinRuntime.linkAll(module, functions, program, usedCNatives, options.standardLibrary);
 		// Reserved once every import exists and before the runtime helpers are lowered, so they all call it; its body
 		// needs every class's toString index and is defined later.
 		if (usedNatives.exists("__std_string"))
@@ -1220,8 +1218,7 @@ class WasmGcModuleBuilder {
 	static function addGcCNativeImports(module:WasmModule, functions:Map<String, Int>, program:IrProgram,
 			used:SymbolMap<Bool>):Void {
 		for (native in program.cNatives) {
-			if (!hasSymbol(used, native.name) || native.library == WasmCryptoRuntime.LIBRARY
-				|| native.library == WasmLz4Runtime.LIBRARY)
+			if (!hasSymbol(used, native.name) || WasmBuiltinRuntime.isBuiltinLibrary(native.library))
 				continue;
 			var parameters:Array<WasmValueType> = [];
 			if (isGcPointerRelease(program, native))

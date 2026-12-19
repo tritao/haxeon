@@ -131,6 +131,7 @@ class CompilerMemoryCensus {
 				{name: "reachability and declaration owners",
 				release: () -> {
 					compiler.sessionScope.reachabilities.clear();
+					compiler.sessionScope.moduleGraphFacts.clear();
 					compiler.state.declarationOwners = new compiler.semantic.DeclarationOwners();
 				}
 			},

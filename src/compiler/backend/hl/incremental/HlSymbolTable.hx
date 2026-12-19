@@ -705,12 +705,12 @@ class HlSymbolTable {
 		if (typeKey(type).indexOf("obj:") == 0)
 			throw new InternalError('Object type "$type" must be registered before use');
 		types.push(switch type {
-			case ManagedBytes: HlTypeDef.Abstract(internString("realtime_bytes"));
+			case ManagedBytes: HlTypeDef.Abstract(internString("hx_bytes"));
 			case RawPtr: HlTypeDef.Simple(HlType.Bytes);
 			case Abstract(_) if (compiler.ir.passes.scalars.IrHlFrameStorage.isArea(type))
 				: HlTypeDef.Simple(HlType.Bytes);
 			case Abstract(nameSym): HlTypeDef.Abstract(internString(nameSym.name()));
-			case Iterator(_): HlTypeDef.Abstract(internString("realtime_iterator"));
+			case Iterator(_): HlTypeDef.Abstract(internString("hx_iterator"));
 			default: HlTypeDef.Simple(switch type {
 					case Void: HlType.Void;
 					case I32: HlType.I32;
@@ -1507,12 +1507,12 @@ class HlSymbolTable {
 			case U64: "u64";
 			case Bytes: "bytes";
 			case RawPtr: "raw-pointer";
-			case ManagedBytes: "abstract:realtime_bytes";
+			case ManagedBytes: "abstract:hx_bytes";
 			case Dyn: "dyn";
 			case Nullable(element): 'null:${typeKey(element)}';
 			case TypeRef: "type";
 			case Array(element): 'array:${typeKey(element)}';
-			case Iterator(_): 'abstract:realtime_iterator';
+			case Iterator(_): 'abstract:hx_iterator';
 			case Obj(sym): 'obj:${sym.name()}';
 			case Abstract(sym): 'abstract:${sym.name()}';
 			case Enum(sym): 'enum:${sym.name()}';

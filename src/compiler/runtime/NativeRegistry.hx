@@ -147,7 +147,7 @@ class NativeRegistry {
 			case TNull: Void;
 			case TNullable(element): irType(element);
 			case TArray(element): Array(irType(element));
-			case TIterator(_): Abstract(compiler.ir.IrTypeTools.REALTIME_ITERATOR);
+			case TIterator(_): Abstract(compiler.ir.IrTypeTools.HX_ITERATOR);
 			case TFunction(arguments, result, _): Function([for (argument in arguments) irType(argument)],
 				irType(result));
 			case TAnonymous(name, _): Obj(compiler.core.Symbol.SymbolTable.intern(name));
