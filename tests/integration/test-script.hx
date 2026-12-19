@@ -15,7 +15,7 @@ function main() {
 		Script.check("cmake", ["-E", "rm", "-rf", work]);
 	FileSystem.createDirectory(Path.join([work, "caller"]));
 	// Scripts get a cache of their own, so this test never reuses or disturbs the user's.
-	var env = ["HAXEON_SCRIPT_CACHE" => Path.join([work, "cache"])];
+	var cache = Path.join([work, "cache"]), env = ["HAXEON_SCRIPT_CACHE" => cache];
 	File.saveContent(Path.join([work, "say-hello.hx"]),
 		"#!/usr/bin/env haxeon\nfunction main():Int {\n\tSys.println(\"hello \" + Sys.args().join(\",\") + \" \" + Helper.twice(21) + \" \" + sys.io.File.getContent(\"note.txt\"));\n\treturn Sys.args().length;\n}\n");
 	File.saveContent(Path.join([work, "Helper.hx"]),
@@ -57,7 +57,7 @@ function main() {
 			directLog = Path.join([work, "direct.log"]),
 			directStatus = Script.run(Path.join([work, "say-hello.hx"]), ["direct"], {
 				cwd: Path.join([work, "caller"]),
-				env: ["HAXEON_SCRIPT_CACHE" => env["HAXEON_SCRIPT_CACHE"], "PATH" => path],
+				env: ["HAXEON_SCRIPT_CACHE" => cache, "PATH" => path],
 				log: directLog
 			}),
 			direct = File.getContent(directLog);
