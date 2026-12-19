@@ -1,4 +1,4 @@
-import haxeon.Hashing;
+import std.Hashing;
 
 enum Key<T> implements Hashable {
 	Item(value:T);

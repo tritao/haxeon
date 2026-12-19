@@ -7,7 +7,7 @@ import sys.io.File;
 
 class NullableAbstractWarmMain {
 	static final entry =
-		'import haxeon.Equality; function main():Int { var a:Null<Wrap>=null, b:Null<Wrap>=null, c:Null<Wrap>=new Wrap(42); return Equality.equals(a,b) && !Equality.equals(a,c) && Equality.equals(c,c) ? 42 : 1; }';
+		'import std.Equality; function main():Int { var a:Null<Wrap>=null, b:Null<Wrap>=null, c:Null<Wrap>=new Wrap(42); return Equality.equals(a,b) && !Equality.equals(a,c) && Equality.equals(c,c) ? 42 : 1; }';
 	static final initial = 'abstract Wrap(Int) { public function new(x:Int) this=x; }';
 	static final edited =
 		'struct Value implements Equatable { public var x:Int; public function new(x:Int) this.x=x; public function equals(other:Value):Bool return x==other.x; } abstract Wrap(Value) { public function new(x:Int) this=new Value(x); }';

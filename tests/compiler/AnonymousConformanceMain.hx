@@ -9,10 +9,10 @@ class AnonymousConformanceMain {
 	static inline final IDENTITY_HINT = "a structure compares by identity";
 
 	static function main():Void {
-		rejected('typedef Pair = {x:Int, y:Int}; function main():Int { var a:Pair = {x:0, y:1}; return haxeon.Equality.equals(a, a) ? 1 : 0; }',
+		rejected('typedef Pair = {x:Int, y:Int}; function main():Int { var a:Pair = {x:0, y:1}; return std.Equality.equals(a, a) ? 1 : 0; }',
 			"does not conform to Equatable");
-		rejected('function main():Int return haxeon.Hashing.hash({x:1});', "does not conform to Hashable");
-		rejected('function main():Int return haxeon.Hashing.hash(({x:1} : Null<{x:Int}>));',
+		rejected('function main():Int return std.Hashing.hash({x:1});', "does not conform to Hashable");
+		rejected('function main():Int return std.Hashing.hash(({x:1} : Null<{x:Int}>));',
 			"does not conform to Hashable");
 		rejected('function hashable<T:Hashable>(value:T):Int return 0; function main():Int return hashable({x:1});',
 			"does not satisfy constraint");
@@ -24,13 +24,13 @@ class AnonymousConformanceMain {
 			"Equatable");
 		rejectedPayload('enum Key implements Equatable { Point(at:{x:Int}); } function main():Int return 0;',
 			"Equatable");
-		rejectedPayload('struct Key implements Hashable { public final at:{x:Int}; public function new(at:{x:Int}) this.at = at; } function main():Int return haxeon.Hashing.hash(new Key({x:1}));',
+		rejectedPayload('struct Key implements Hashable { public final at:{x:Int}; public function new(at:{x:Int}) this.at = at; } function main():Int return std.Hashing.hash(new Key({x:1}));',
 			"Equatable");
 		// A structure key compiles to an identity map, which needs no conformance of the key.
 		accepted('typedef Pair = {x:Int, y:Int}; function main():Int { var a:Pair = {x:0, y:1}; var map:Map<Pair, Int> = [a => 1]; return map.exists({x:0, y:1}) ? 1 : 0; }');
 		accepted('function main():Int { var map = new Map<{x:Int}, String>(); map.set({x:1}, "a"); var count = 0; for (_ in map.keys()) count++; return count; }');
 		// A handwritten hash of a struct may read a structure field: only synthesis needs the field's conformance.
-		accepted('struct Key implements Hashable { public final at:{x:Int}; public function new(at:{x:Int}) this.at = at; public function equals(other:Key):Bool return at.x == other.at.x; public function hash():Int return at.x; } function main():Int return haxeon.Hashing.hash(new Key({x:1}));');
+		accepted('struct Key implements Hashable { public final at:{x:Int}; public function new(at:{x:Int}) this.at = at; public function equals(other:Key):Bool return at.x == other.at.x; public function hash():Int return at.x; } function main():Int return std.Hashing.hash(new Key({x:1}));');
 		Sys.println("PASS: structures conform to neither Equatable nor Hashable, and key identity maps");
 	}
 

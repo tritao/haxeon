@@ -37,8 +37,8 @@ function main():Int {
 	var point = counter.point();
 	if (counter.calls != 1 || point.x + point.y != 42) return 1;
 	var copy = identity(point);
-	if (!(copy == point) || !haxeon.Equality.equals(copy, point)) return 2;
-	if (haxeon.Hashing.hash(copy) != haxeon.Hashing.hash(point)) return 3;
+	if (!(copy == point) || !std.Equality.equals(copy, point)) return 2;
+	if (std.Hashing.hash(copy) != std.Hashing.hash(point)) return 3;
 	var bounds = new Bounds(point, 9);
 	var boundsCopy = bounds;
 	if (!(bounds == boundsCopy) || boundsCopy.origin.x != 17) return 4;
@@ -46,7 +46,7 @@ function main():Int {
 	var mutableCopy = mutable;
 	mutableCopy.x = 11;
 	if (mutable.x != 7 || mutableCopy.x != 11) return 5;
-	var mask = haxeon.Diff.apply(mutable, mutableCopy, new MutablePoint(13));
+	var mask = std.Diff.apply(mutable, mutableCopy, new MutablePoint(13));
 	if (mask != 1 || mutable.x != 13 || mutableCopy.x != 11) return 6;
 	mutable.x += 3;
 	if (++mutable.x != 17 || mutable.x++ != 17 || mutable.x != 18) return 7;

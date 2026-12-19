@@ -1,4 +1,4 @@
-import haxeon.Equality;
+import std.Equality;
 struct NullableControlValue implements Equatable {
 	public var x:Int;
 	public function new(x:Int) this.x = x;

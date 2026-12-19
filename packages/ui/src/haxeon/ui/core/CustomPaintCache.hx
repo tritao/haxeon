@@ -264,14 +264,14 @@ internal class CustomPaintCache {
 			var placedNode = currentNodes.get(placed.id);
 			var item = placedNode == null ? null : placedNode.resolved;
 			if (item == null || item.x != placed.x || item.y != placed.y || item.width != placed.width
-				|| item.height != placed.height || !haxeon.Equality.equals(item.transform, placed.transform)
-				|| !haxeon.Equality.equals(item.clipBounds, placed.clipBounds))
+				|| item.height != placed.height || !std.Equality.equals(item.transform, placed.transform)
+				|| !std.Equality.equals(item.clipBounds, placed.clipBounds))
 				return false;
 		}
 		if (!entry.keepsVisibleBounds) return true;
 		var item = node.resolved;
 		var kept = entry.visibleBounds;
-		return item != null && kept != null && haxeon.Equality.equals(item.visibleLocalBounds(), kept);
+		return item != null && kept != null && std.Equality.equals(item.visibleLocalBounds(), kept);
 	}
 
 	static function canReuseComposite(entry:PaintEntry, node:RenderNode, width:Float, height:Float):Bool {

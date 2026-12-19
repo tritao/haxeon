@@ -1,5 +1,5 @@
-import haxeon.Hashing;
 import runtime.FloatBits;
+import std.Hashing;
 
 struct ScalarMapValue {
 	public final number:Int;

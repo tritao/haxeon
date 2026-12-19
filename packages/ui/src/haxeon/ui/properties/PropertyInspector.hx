@@ -146,7 +146,7 @@ struct PropertyInspector implements Stateful<PropertyInspectorMount> implements 
 			|| labelWidth != other.labelWidth || stackedRows != other.stackedRows || searchQuery != other.searchQuery
 			|| scrollable != other.scrollable || showScrollbar != other.showScrollbar || label != other.label
 			|| onSectionExpanded != other.onSectionExpanded || sections.length != other.sections.length
-			|| haxeon.Diff.mask(style, other.style) != 0) return false;
+			|| std.Diff.mask(style, other.style) != 0) return false;
 		for (index in 0...sections.length) if (!sections[index].same(other.sections[index])) return false;
 		return true;
 	}

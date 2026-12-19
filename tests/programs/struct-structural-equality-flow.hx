@@ -38,7 +38,7 @@ class Holder {
 	public function new(exact:Null<Exact>) this.exact = exact;
 	function get_value():Value return exact == null ? new Value(4, "managed") : exact.value;
 }
-function same(a:Holder, b:Holder):Bool return haxeon.Equality.equals(a.value, b.value);
+function same(a:Holder, b:Holder):Bool return std.Equality.equals(a.value, b.value);
 function main():Int {
 	var a = new Holder(null), b = new Holder(null);
 	var before = hostAllocatedBytes(), total = 0;
@@ -53,16 +53,16 @@ function main():Int {
 	var call:(Holder, Holder) -> Bool = same;
 	if (call(a, b)) return 5;
 	Events.victim = a;
-	if (!haxeon.Equality.equals(Events.first(), Events.second()) || Events.order != 12 || a.value.x != 9) return 6;
+	if (!std.Equality.equals(Events.first(), Events.second()) || Events.order != 12 || a.value.x != 9) return 6;
 	Events.order = 0;
 	try {
-		haxeon.Equality.equals(Events.first(), Events.fails());
+		std.Equality.equals(Events.first(), Events.fails());
 		return 7;
 	} catch (error:Dynamic) if (error != "expected" || Events.order != 13) return 8;
 	Events.order = 0;
-	if (!haxeon.Equality.equals(new Value(4, "managed"), Events.reenter()) || Events.order != 4) return 9;
-	if (haxeon.Equality.equals(new Value(Math.NaN, "x"), new Value(Math.NaN, "x"))) return 10;
-	if (!haxeon.Equality.equals(new Value(0.0, "x"), new Value(-0.0, "x"))) return 11;
+	if (!std.Equality.equals(new Value(4, "managed"), Events.reenter()) || Events.order != 4) return 9;
+	if (std.Equality.equals(new Value(Math.NaN, "x"), new Value(Math.NaN, "x"))) return 10;
+	if (!std.Equality.equals(new Value(0.0, "x"), new Value(-0.0, "x"))) return 11;
 	return 42;
 }
 

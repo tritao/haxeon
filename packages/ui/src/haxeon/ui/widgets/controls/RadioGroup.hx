@@ -68,7 +68,7 @@ struct RadioGroup implements Stateful<ChosenValue<String>> implements Equatable 
 				|| option.enabled != was.enabled)) return false;
 		}
 		return value == other.value && onChange == other.onChange
-			&& haxeon.Diff.mask(style, other.style) == 0;
+			&& std.Diff.mask(style, other.style) == 0;
 	}
 
 	public function createState(context:BuildContext):ChosenValue<String>

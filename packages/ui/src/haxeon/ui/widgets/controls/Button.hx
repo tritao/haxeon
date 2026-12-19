@@ -191,10 +191,10 @@ struct Button implements Component implements Equatable {
 		for (index in 0...classes.length) if (classes[index] != other.classes[index]) return false;
 		return label == other.label && accessibilityLabel == other.accessibilityLabel
 			&& Child.same(labelView, other.labelView) && ellipsizeLabel == other.ellipsizeLabel
-			&& haxeon.Diff.mask(style, other.style) == 0 && variant == other.variant && enabled == other.enabled
-			&& selected == other.selected && haxeon.Equality.equals(leadingIcon, other.leadingIcon)
+			&& std.Diff.mask(style, other.style) == 0 && variant == other.variant && enabled == other.enabled
+			&& selected == other.selected && std.Equality.equals(leadingIcon, other.leadingIcon)
 			&& Child.same(leadingView, other.leadingView) && Child.same(trailingView, other.trailingView)
-			&& haxeon.Equality.equals(trailingIcon, other.trailingIcon) && iconSize == other.iconSize
+			&& std.Equality.equals(trailingIcon, other.trailingIcon) && iconSize == other.iconSize
 			&& Semantics.same(semanticDescription, other.semanticDescription) && onClick == other.onClick
 			&& onClickEvent == other.onClickEvent;
 	}
@@ -241,7 +241,8 @@ struct Button implements Component implements Equatable {
 			variant == ButtonVariant.Primary ? context.theme.tokens.textOnAccent : context.theme.tokens.textPrimary)
 			: context.theme.tokens.textPrimary;
 		if (leading != null) node.add(context.buildStyledChild(LeadingKey, computed, leading));
-		else if (leadingIcon != null) node.add(context.buildKeyed(LeadingKey, new Icon(leadingIcon, iconSize, foreground)));
+		else if (leadingIcon != null) node.add(context.buildKeyed(LeadingKey,
+			new Icon(leadingIcon, iconSize, foreground)));
 		if (customLabel != null) {
 			node.add(context.buildStyledChild(LabelKey, computed, customLabel));
 		} else if (!label.isEmpty()) {
@@ -249,7 +250,8 @@ struct Button implements Component implements Equatable {
 		}
 		var trailing = trailingView;
 		if (trailing != null) node.add(context.buildStyledChild(TrailingKey, computed, trailing));
-		else if (trailingIcon != null) node.add(context.buildKeyed(TrailingKey, new Icon(trailingIcon, iconSize, foreground)));
+		else if (trailingIcon != null) node.add(context.buildKeyed(TrailingKey,
+			new Icon(trailingIcon, iconSize, foreground)));
 		return node;
 	}
 

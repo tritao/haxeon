@@ -155,7 +155,7 @@ struct PropertyEditor implements Stateful<PropertyEditorState> implements Equata
 			|| stackedRows != other.stackedRows || searchQuery != other.searchQuery
 			|| showCategories != other.showCategories || editState != other.editState
 			|| descriptors.length != other.descriptors.length
-			|| haxeon.Diff.mask(style, other.style) != 0) return false;
+			|| std.Diff.mask(style, other.style) != 0) return false;
 		for (index in 0...descriptors.length) if (descriptors[index] != other.descriptors[index]) return false;
 		return true;
 	}

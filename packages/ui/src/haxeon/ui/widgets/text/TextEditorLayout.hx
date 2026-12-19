@@ -627,7 +627,7 @@ class TextEditorLayout implements Disposable {
 				break;
 			if (!record.text.isEmpty()) {
 				var previous = record.renderColor;
-				if (previous == null || !haxeon.Equality.equals(previous, color)) {
+				if (previous == null || !std.Equality.equals(previous, color)) {
 					record.layout.setColor(color);
 					record.renderColor = color;
 				}
@@ -874,7 +874,7 @@ class TextEditorLayout implements Disposable {
 					} else {
 						var before = previous[matched];
 						if (before.start != start - recordStart || before.end != end - recordStart
-							|| !haxeon.Equality.equals(before.color, range.color))
+							|| !std.Equality.equals(before.color, range.color))
 							changed = true;
 					}
 				}

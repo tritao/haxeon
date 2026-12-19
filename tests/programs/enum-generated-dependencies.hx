@@ -1,4 +1,4 @@
-import haxeon.Hashing;
+import std.Hashing;
 
 struct Key implements Hashable {
 	public var value:Int;

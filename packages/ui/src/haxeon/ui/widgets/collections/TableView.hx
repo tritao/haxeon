@@ -167,7 +167,7 @@ struct TableView implements Stateful<TableState> implements Equatable {
 			&& onColumnResized == other.onColumnResized && virtualization == other.virtualization
 			&& fallbackViewportWidth == other.fallbackViewportWidth
 			&& fallbackViewportHeight == other.fallbackViewportHeight
-			&& haxeon.Diff.mask(viewportStyle, other.viewportStyle) == 0;
+			&& std.Diff.mask(viewportStyle, other.viewportStyle) == 0;
 	}
 
 	public function createState(context:BuildContext):TableState

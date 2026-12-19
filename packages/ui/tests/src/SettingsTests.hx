@@ -16,8 +16,8 @@ import haxeon.ui.settings.ShortcutsPanel;
 import std.json.JsonField;
 import std.json.JsonObject;
 import std.json.JsonValue;
-import sys.FileSystem;
-import sys.io.File;
+import std.fs.Files;
+import std.fs.Path;
 
 /** Settings core: definitions, defaults, validation, change events and saving. */
 class SettingsTests {
@@ -114,7 +114,7 @@ class SettingsTests {
 		panel.showAllSettings();
 		check(!panel.restartOnly && panel.categoryCount("editor/fonts") == 3, "show all restores ordinary categories");
 		var file = DIRECTORY + "/restart-summary.json";
-		if (FileSystem.exists(file)) FileSystem.deleteFile(file);
+		if (Files.metadata(Path.of(file)).isOk()) Files.remove(Path.of(file)).unwrap();
 		var saved = new SettingsStore(registry, file);
 		saved.set("editor/fonts/path", PropertyValue.Text("saved.ttf"));
 		var restarted = new SettingsStore(registry, file);
@@ -125,7 +125,7 @@ class SettingsTests {
 		resetPanel.showRestartChanges();
 		check(restarted.isDefault("editor/fonts/path") && descriptorsOf(resetPanel).length == 1,
 			"restart filter includes resets to defaults that modified-only would hide");
-		FileSystem.deleteFile(file);
+		Files.remove(Path.of(file)).unwrap();
 		var ranges = haxeon.ui.widgets.text.HighlightedText.matches("😀 Font FONT", "font font on");
 		check(ranges.length == 2 && ranges[0].start == 2 && ranges[0].end == 6 && ranges[1].start == 7,
 			"highlights merge overlapping terms and use Unicode codepoint offsets");
@@ -310,20 +310,17 @@ class SettingsTests {
 	}
 
 	static function prepareFile(name:String):String {
-		if (!FileSystem.exists("build"))
-			FileSystem.createDirectory("build");
-		if (!FileSystem.exists(DIRECTORY))
-			FileSystem.createDirectory(DIRECTORY);
+		Files.createDirectory(Path.of(DIRECTORY)).unwrap();
 		var file = DIRECTORY + "/" + name;
-		if (FileSystem.exists(file))
-			FileSystem.deleteFile(file);
+		if (Files.metadata(Path.of(file)).isOk())
+			Files.remove(Path.of(file)).unwrap();
 		return file;
 	}
 
 	public static function checkPersistence():Void {
 		var file = prepareFile("settings.json");
 		var store = new SettingsStore(sampleRegistry(), file);
-		check(!FileSystem.exists(file), "nothing is written until something changes");
+		check(!Files.metadata(Path.of(file)).isOk(), "nothing is written until something changes");
 
 		store.set("interface/editor/fonts/main_font_size", PropertyValue.Int(16));
 		store.set("interface/editor/appearance/custom_display_scale", PropertyValue.Float(1.25));
@@ -331,7 +328,7 @@ class SettingsTests {
 		store.set("interface/editor/docks/dock_tab_style", PropertyValue.Enum("text_only"));
 		store.set("filesystem/directories/default_project_path", PropertyValue.Text("/home/me/projects"));
 		check(store.lastError == null, 'saving works: ${store.lastError}');
-		check(!FileSystem.exists(file + ".tmp"), "the temporary file is renamed into place");
+		check(!Files.metadata(Path.of(file + ".tmp")).isOk(), "the temporary file is renamed into place");
 
 		var reopened = new SettingsStore(sampleRegistry(), file);
 		check(reopened.getInt("interface/editor/fonts/main_font_size") == 16, "Int survives a restart");
@@ -344,7 +341,7 @@ class SettingsTests {
 
 		// Only changed values are saved, so a new default reaches users who never touched the setting.
 		reopened.reset("interface/editor/fonts/main_font_size");
-		var content = File.getContent(file);
+		var content = Files.readText(Path.of(file)).unwrap();
 		check(content.indexOf("main_font_size") < 0, "a value at its default is not saved");
 		var newDefaults = new SettingsRegistry();
 		newDefaults.define("interface/editor/fonts/main_font_size", PropertyType.Int, PropertyValue.Int(15));
@@ -352,15 +349,15 @@ class SettingsTests {
 			"a changed default takes effect for an untouched setting");
 
 		// A value saved by a build that defines more settings is kept.
-		File.saveContent(file,
-			'{"version":1,"values":{"plugins/other/flag":true,"interface/editor/fonts/main_font_size":12}}');
+		Files.writeText(Path.of(file),
+			'{"version":1,"values":{"plugins/other/flag":true,"interface/editor/fonts/main_font_size":12}}').unwrap();
 		var partial = new SettingsRegistry();
 		partial.define("interface/editor/fonts/main_font_size", PropertyType.Int, PropertyValue.Int(14));
 		var older = new SettingsStore(partial, file);
 		check(older.unknownPaths().join(",") == "interface/editor/fonts/main_font_size,plugins/other/flag",
 			"saved values wait until their setting is defined");
 		older.set("interface/editor/fonts/main_font_size", PropertyValue.Int(13));
-		check(File.getContent(file).indexOf("plugins/other/flag") >= 0,
+		check(Files.readText(Path.of(file)).unwrap().indexOf("plugins/other/flag") >= 0,
 			"an undefined setting's saved value is written back");
 		check(older.unknownPaths().join(",") == "plugins/other/flag", "a defined setting's value is adopted");
 		partial.define("plugins/other/flag", PropertyType.Bool, PropertyValue.Bool(false));
@@ -372,7 +369,7 @@ class SettingsTests {
 		batch.batch(() -> {
 			batch.set("interface/editor/fonts/main_font_size", PropertyValue.Int(20));
 			batch.set("interface/editor/fonts/main_font_size", PropertyValue.Int(21));
-			check(!FileSystem.exists(batched), "nothing is saved in the middle of a batch");
+			check(!Files.metadata(Path.of(batched)).isOk(), "nothing is saved in the middle of a batch");
 		});
 		check(new SettingsStore(sampleRegistry(), batched).getInt("interface/editor/fonts/main_font_size") == 21,
 			"the batch is saved when it ends");
@@ -395,12 +392,12 @@ class SettingsTests {
 		var nested = DIRECTORY + "/nested/deeper/settings.json";
 		var deep = new SettingsStore(sampleRegistry(), nested);
 		deep.set("interface/editor/appearance/expand_to_title", PropertyValue.Bool(false));
-		check(FileSystem.exists(nested), 'missing folders are created: ${deep.lastError}');
+		check(Files.metadata(Path.of(nested)).isOk(), 'missing folders are created: ${deep.lastError}');
 	}
 
 	public static function checkDamagedFiles():Void {
 		var file = prepareFile("damaged.json");
-		File.saveContent(file, "{ this is not json");
+		Files.writeText(Path.of(file), "{ this is not json").unwrap();
 		var store = new SettingsStore(sampleRegistry(), file);
 		check(store.lastError != null, "a damaged file is reported");
 		check(store.getInt("interface/editor/fonts/main_font_size") == 14, "a damaged file falls back to defaults");
@@ -408,12 +405,12 @@ class SettingsTests {
 		check(new SettingsStore(sampleRegistry(), file).getInt("interface/editor/fonts/main_font_size") == 10,
 			"the next save replaces a damaged file");
 
-		File.saveContent(file, '{"version":1,"values":{'
+		Files.writeText(Path.of(file), '{"version":1,"values":{'
 			+ '"interface/editor/fonts/main_font_size":"huge",'
 			+ '"interface/editor/appearance/custom_display_scale":99,'
 			+ '"interface/editor/docks/dock_tab_style":"sideways",'
 			+ '"interface/editor/appearance/expand_to_title":1,'
-			+ '"filesystem/directories/default_project_path":"/kept"}}');
+			+ '"filesystem/directories/default_project_path":"/kept"}}').unwrap();
 		var mixed = new SettingsStore(sampleRegistry(), file);
 		check(mixed.getInt("interface/editor/fonts/main_font_size") == 14,
 			"a wrong-type value falls back to the default");
@@ -425,7 +422,7 @@ class SettingsTests {
 		check(mixed.getString("filesystem/directories/default_project_path") == "/kept",
 			"good values beside bad ones survive");
 
-		File.saveContent(file, '[1, 2, 3]');
+		Files.writeText(Path.of(file), '[1, 2, 3]').unwrap();
 		var wrongShape = new SettingsStore(sampleRegistry(), file);
 		check(wrongShape.lastError != null && wrongShape.isDefault("interface/editor/fonts/main_font_size"),
 			"a file of the wrong shape is reported and ignored");

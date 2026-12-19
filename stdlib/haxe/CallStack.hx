@@ -1,19 +1,11 @@
 package haxe;
 
-#if wasm
-/**
-	A stack taken, named already: the host names a Wasm stack when it takes it (`hostFrames`), and the guest cannot keep
-	the host's unnamed stack.
-**/
-typedef StackFrames = Array<String>;
-#else
+import std.StackTrace;
 
 /**
-	A stack taken and not yet named: naming a frame resolves its symbol, most of what a stack costs, so `Exception` takes
-	one each time it is made and names it only when its `stack` is read.
+	A stack taken, named later on HashLink or named already on Wasm: shared with `std.StackTrace`.
 **/
-typedef StackFrames = hl.Bytes;
-#end
+typedef StackFrames = std.StackTrace.StackFrames;
 
 /** One portable call-stack entry. */
 enum StackItem {
@@ -53,25 +45,25 @@ abstract CallStack(Array<StackItem>) from Array<StackItem> {
 		the inliner splices only straight-line bodies, and inlined, the caller's frame would read this file's position.
 	**/
 	public static function callStack():Array<StackItem> {
-		var symbols = nativeCallStack();
-		return [for (index in 1...symbols.length - ENTRY_FRAMES) frame(symbols[index])];
+		var symbols = StackTrace.nativeCallStack();
+		return [for (index in 1...symbols.length - StackTrace.ENTRY_FRAMES) frame(symbols[index])];
 	}
 
 	/**
 		The frames calling an exception's constructor, as Haxe's HL std records for `new Exception(...)`, from the frames
-		`Exception`'s constructor took (`callStackFrames`).
+		`Exception`'s constructor took (`takeFrames`).
 	**/
 	@:noCompletion public static function constructorStack(taken:StackFrames):CallStack {
 		// Haxe leaves out the constructors of the exception's subclasses too (each `super` call shifts the stack): the
 		// constructors run directly after `Exception`'s.
-		var symbols = stackFrameSymbols(taken),
+		var symbols = StackTrace.stackFrameSymbols(taken),
 			start = symbols.length;
 		for (index in 0...symbols.length)
 			if (symbols[index] == "std.Exception.new" || StringTools.startsWith(symbols[index], "std.Exception.new(")) {
 				start = index + 1;
 				break;
 			}
-		while (start < symbols.length - ENTRY_FRAMES && isConstructor(symbols[start]))
+		while (start < symbols.length - StackTrace.ENTRY_FRAMES && isConstructor(symbols[start]))
 			start++;
 		return frames(symbols, start);
 	}
@@ -82,97 +74,15 @@ abstract CallStack(Array<StackItem>) from Array<StackItem> {
 
 	/** The frames of the last exception thrown, from the throw outwards. */
 	public static function exceptionStack(?fullStack:Bool = false):Array<StackItem>
-		return frames(nativeExceptionStack(), 0);
+		return frames(StackTrace.nativeExceptionStack(), 0);
 
 	/** The frames of the last throw, or else the frames now on the stack, taken for an exception to name later. */
 	@:noCompletion public static function takeFrames(fromThrow:Bool):StackFrames
-		return fromThrow ? exceptionStackFrames() : callStackFrames();
+		return StackTrace.takeFrames(fromThrow);
 
-	/** The frames of a throw, from frames `exceptionStackFrames` took. */
+	/** The frames of a throw, from frames `takeFrames(true)` took. */
 	@:noCompletion public static function thrownStack(taken:StackFrames):CallStack
-		return frames(stackFrameSymbols(taken), 0);
-
-	#if wasm
-	/** A Wasm stack ends at the export the host called: no frame of the program's entry follows it. */
-	static inline final ENTRY_FRAMES = 0;
-
-	static function nativeExceptionStack():Array<String>
-		return hostFrames();
-
-	static function nativeCallStack():Array<String>
-		return hostFrames();
-
-	static function callStackFrames():StackFrames
-		return hostFrames();
-
-	static function exceptionStackFrames():StackFrames
-		return hostFrames();
-
-	static function stackFrameSymbols(frames:StackFrames):Array<String>
-		return frames;
-
-	/**
-		The frames now on the stack, innermost first, each named by the host from the module's name section
-		(`Class.method`), starting at the function that asked for them, as HashLink's natives start: empty unless the
-		module was compiled with `--wasm-host-stacks` (`CompileOptions.wasmHostStacks`).
-	**/
-	static function hostFrames():Array<String> {
-		var length = hostStackCapture();
-		if (length == 0)
-			return [];
-		var bytes = haxe.io.Bytes.alloc(length);
-		for (index in 0...length)
-			bytes.set(index, hostStackByte(index));
-		var symbols = bytes.toString().split("\n"), start = 0;
-		while (start < symbols.length && isCaptureFrame(symbols[start]))
-			start++;
-		return [for (index in start...symbols.length) if (!isGeneratedFrame(symbols[index])) symbols[index]];
-	}
-
-	/**
-		Whether `symbol` names a function the compiler made, with no source of its own (`__haxeon_invoke_0`,
-		`$checked-dynamic-cast:...`): HashLink's stacks show none.
-	**/
-	static function isGeneratedFrame(symbol:String):Bool
-		return StringTools.startsWith(symbol, "__haxeon_") || StringTools.startsWith(symbol, "$");
-
-	/** Whether `symbol` is a frame of the capture itself, which the stack leaves out. */
-	static function isCaptureFrame(symbol:String):Bool
-		return switch symbol {
-			case "haxe.CallStack.hostFrames", "haxe.CallStack.nativeCallStack", "haxe.CallStack.nativeExceptionStack",
-				"haxe.CallStack.callStackFrames", "haxe.CallStack.exceptionStackFrames": true;
-			default: false;
-		};
-
-	/** Takes the stack and gives its names' UTF-8 length, one frame a line; 0 without host stacks. */
-	@:pure @:hlNative("haxeon_host", "stack_capture")
-	static extern function hostStackCapture():Int;
-
-	/** Byte `index` of the stack `hostStackCapture` took last. */
-	@:pure @:hlNative("haxeon_host", "stack_byte")
-	static extern function hostStackByte(index:Int):Int;
-	#else
-	/** HashLink's stacks end with a frame of the program's entry, which a stack leaves out. */
-	static inline final ENTRY_FRAMES = 1;
-
-	@:pure @:hlNative("haxeon_runtime", "__exception_stack")
-	static extern function nativeExceptionStack():Array<String>;
-
-	@:pure @:hlNative("haxeon_runtime", "__call_stack")
-	static extern function nativeCallStack():Array<String>;
-
-	/** The frames now on the stack, innermost first, unnamed. */
-	@:pure @:hlNative("haxeon_runtime", "__call_stack_frames")
-	static extern function callStackFrames():StackFrames;
-
-	/** The frames of the last throw, unnamed. */
-	@:pure @:hlNative("haxeon_runtime", "__exception_stack_frames")
-	static extern function exceptionStackFrames():StackFrames;
-
-	/** The symbols of frames `callStackFrames` or `exceptionStackFrames` took, as `nativeCallStack` names them. */
-	@:pure @:hlNative("haxeon_runtime", "__stack_frame_symbols")
-	static extern function stackFrameSymbols(frames:StackFrames):Array<String>;
-	#end
+		return frames(StackTrace.stackFrameSymbols(taken), 0);
 
 	/** `\nCalled from <item>` for each item, as Haxe prints a stack. */
 	public static function toString(stack:CallStack):String {
@@ -186,7 +96,7 @@ abstract CallStack(Array<StackItem>) from Array<StackItem> {
 
 	/** The frames `symbols` names from `start` on, without a frame of the program's entry, as Haxe's HL std reads them. */
 	static function frames(symbols:Array<String>, start:Int):Array<StackItem>
-		return [for (index in start...symbols.length - ENTRY_FRAMES) frame(symbols[index])];
+		return [for (index in start...symbols.length - StackTrace.ENTRY_FRAMES) frame(symbols[index])];
 
 	/**
 		A frame symbol as a stack item: HashLink's `Class.method(file:line)`, or a Wasm host's `Class.method`, which has no

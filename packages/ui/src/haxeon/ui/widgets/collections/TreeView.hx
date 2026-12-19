@@ -255,7 +255,7 @@ struct TreeView implements Stateful<TreeViewState> implements Equatable {
 			&& guidesOnInteraction == other.guidesOnInteraction && compactLeafIndent == other.compactLeafIndent
 			&& multiSelect == other.multiSelect && virtualization == other.virtualization
 			&& fallbackViewportHeight == other.fallbackViewportHeight
-			&& haxeon.Diff.mask(viewportStyle, other.viewportStyle) == 0;
+			&& std.Diff.mask(viewportStyle, other.viewportStyle) == 0;
 	}
 
 	internal static function sameKeys(a:Null<Array<String>>, b:Null<Array<String>>):Bool {
@@ -283,7 +283,8 @@ struct TreeView implements Stateful<TreeViewState> implements Equatable {
 			!guidesOnInteraction || context.environment.reducedMotion, guidesOnInteraction ? 0.65 : 1.0);
 		tree.prepare(context, selectedKey, selectedPath, expandedKeys);
 		// A path given anew reveals its item once the build has made its row: the scroll is not written during the build.
-		if (tree.revealing()) context.afterBuild(() -> if (tree.revealGiven()) context.requestBuildFeedbackBeforeLayout());
+		if (tree.revealing())
+			context.afterBuild(() -> if (tree.revealGiven()) context.requestBuildFeedbackBeforeLayout());
 		// The window is a scope of its own, the one part that reads the offset: a scroll runs it alone.
 		var viewport = new ScrollView(new VirtualWindow(new TreeRows(tree), tree.generation), viewportStyle,
 			ScrollAxis.Vertical, scroll);

@@ -1,4 +1,4 @@
-import haxeon.Equality;
+import std.Equality;
 
 struct EqualityArrayValue implements Equatable {
 	public final value:Int;

@@ -1,4 +1,4 @@
-package haxeon.rpc;
+package std.rpc;
 
 /** Where an `RpcClient` is in connecting to its peer. */
 enum RpcClientState {

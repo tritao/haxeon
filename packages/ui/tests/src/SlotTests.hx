@@ -56,7 +56,7 @@ class SlotTests {
 		}
 		// A scope's IDs are the hash of the whole path, carried from the scope's own: Unicode keys and nested scopes too.
 		var reference = (path:String) -> {
-			var bytes = haxe.io.Bytes.ofString(path), hash = -2128831035;
+			var bytes = std.bytes.Bytes.ofString(path), hash = -2128831035;
 			for (index in 0...bytes.length) hash = (hash ^ bytes.get(index)) * 16777619;
 			var value = hash & 0x7fffffff;
 			return value == 0 ? 1 : value;

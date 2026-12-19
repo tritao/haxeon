@@ -1,10 +1,10 @@
-package haxeon.rpc;
+package std.rpc;
 
-import haxe.io.Bytes;
-import haxeon.rpc.RpcMethod.RpcRoute;
-import haxeon.rpc.RpcProtocol.RpcMessageTooLarge;
 import std.async.Future;
 import std.async.Promise;
+import std.bytes.Bytes;
+import std.rpc.RpcMethod.RpcRoute;
+import std.rpc.RpcProtocol.RpcMessageTooLarge;
 import std.time.Instant;
 import std.time.TimeSource;
 import std.wire.WireError;

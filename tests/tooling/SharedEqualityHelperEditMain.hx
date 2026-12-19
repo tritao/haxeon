@@ -23,9 +23,9 @@ class SharedEqualityHelperEditMain {
 			"Right.hx"
 				=> "struct Right implements Equatable { public var inner:Inner; public var y:Int; public function new(inner:Inner, y:Int) { this.inner = inner; this.y = y; } }",
 			"P.hx"
-				=> "class P { public static function same(a:Left, b:Left):Bool return haxeon.Equality.equals(a, b); }",
+				=> "class P { public static function same(a:Left, b:Left):Bool return std.Equality.equals(a, b); }",
 			"Q.hx"
-				=> "class Q { public static function same(a:Right, b:Right):Bool return haxeon.Equality.equals(a, b); }",
+				=> "class Q { public static function same(a:Right, b:Right):Bool return std.Equality.equals(a, b); }",
 			"Main.hx" => "class Main { public static function main():Int {\n"
 				+ "var l = new Left(new Inner(1, 2), 3); var r = new Right(new Inner(1, 2), 3); var other = new Right(new Inner(1, 9), 3);\n"
 				+ "return (P.same(l, l) ? 1 : 0) + (Q.same(r, r) ? 10 : 0) + (Q.same(r, other) ? 100 : 0); } }"
@@ -49,7 +49,7 @@ class SharedEqualityHelperEditMain {
 			if (first != 11)
 				throw '$edited: the first build returned $first, expected 11';
 			File.saveContent(root + "/" + edited,
-				StringTools.replace(Needed.present(files.get(edited), edited), "return haxeon.Equality.equals(a, b);",
+				StringTools.replace(Needed.present(files.get(edited), edited), "return std.Equality.equals(a, b);",
 				"return true;"));
 			// P.same(l, l) is true either way; Q.same(r, other) is false until Q stops comparing.
 			var expected = edited == "Q.hx" ? 111 : 11;

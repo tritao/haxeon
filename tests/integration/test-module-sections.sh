@@ -43,7 +43,7 @@ echo "PASS: a development build's sections link as the static link does, and run
 
 roots=(src lib/portable stdlib)
 (cd "$haxeon_root" && find "${roots[@]}" -name '*.hx' | LC_ALL=C sort) > "$work/sources.txt"
-(cd "$haxeon_root" && "$hl" "$compiler" "--build-mode=$mode" --entry=compiler.driver.CompilerMain \
+(cd "$haxeon_root" && "$hl" "$compiler" "--build-mode=$mode" --compat=haxe --entry=compiler.driver.CompilerMain \
 	"${roots[@]/#/--root=}" "--sources-file=$work/sources.txt" "--output=$work/compiler.hl") > "$work/compiler.log" 2>&1 \
 	|| { tail -n 40 "$work/compiler.log" >&2; exit 1; }
 same_link "$work/compiler.hl"

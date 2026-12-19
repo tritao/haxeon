@@ -368,7 +368,7 @@ private class StyleColorValue extends StyleValue {
 	override public function inspect():Dynamic return value;
 	override public function sameAs(other:StyleValue):Bool
 		return other != null && property == other.property && (other is StyleColorValue)
-			&& haxeon.Equality.equals(value, (cast other:StyleColorValue).value);
+			&& std.Equality.equals(value, (cast other:StyleColorValue).value);
 	override public function interpolateTo(other:StyleValue, amount:Float):StyleValue {
 		var typed:StyleColorProperty = cast property;
 		if (!typed.hasInterpolation
@@ -388,7 +388,7 @@ private class StyleInsetsValue extends StyleValue {
 	override public function inspect():Dynamic return value;
 	override public function sameAs(other:StyleValue):Bool
 		return other != null && property == other.property && (other is StyleInsetsValue)
-			&& haxeon.Equality.equals(value, (cast other:StyleInsetsValue).value);
+			&& std.Equality.equals(value, (cast other:StyleInsetsValue).value);
 }
 
 private class StyleAxisValue extends StyleValue {
@@ -402,7 +402,7 @@ private class StyleAxisValue extends StyleValue {
 	override public function inspect():Dynamic return value;
 	override public function sameAs(other:StyleValue):Bool
 		return other != null && property == other.property && (other is StyleAxisValue)
-			&& haxeon.Equality.equals(value, (cast other:StyleAxisValue).value);
+			&& std.Equality.equals(value, (cast other:StyleAxisValue).value);
 }
 
 private class StyleTransformValue extends StyleValue {
@@ -416,7 +416,7 @@ private class StyleTransformValue extends StyleValue {
 	override public function inspect():Dynamic return value;
 	override public function sameAs(other:StyleValue):Bool
 		return other != null && property == other.property && (other is StyleTransformValue)
-			&& haxeon.Equality.equals(value, (cast other:StyleTransformValue).value);
+			&& std.Equality.equals(value, (cast other:StyleTransformValue).value);
 }
 
 private class StyleFloatValue extends StyleValue {

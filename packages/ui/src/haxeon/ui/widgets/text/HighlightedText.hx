@@ -84,7 +84,7 @@ struct HighlightedText implements Stateful<HighlightedTextState> implements Equa
 		return value == other.value && query == other.query && color == other.color && textStyle == other.textStyle
 			&& role == other.role
 			&& (style == null
-			|| other.style == null ? style == other.style : haxeon.Diff.mask(style, other.style) == 0);
+			|| other.style == null ? style == other.style : std.Diff.mask(style, other.style) == 0);
 	}
 
 	public function createState(context:BuildContext):HighlightedTextState

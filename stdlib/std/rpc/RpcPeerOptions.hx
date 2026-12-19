@@ -1,4 +1,4 @@
-package haxeon.rpc;
+package std.rpc;
 
 /** What a peer offers and requires in the handshake, and the limits of each connection it makes. The arrays are copied. */
 class RpcPeerOptions {

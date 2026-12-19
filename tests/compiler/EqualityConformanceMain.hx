@@ -5,29 +5,29 @@ import compiler.core.Diagnostic.CompileError;
 /** Explicit value equality must never silently compare an unsupported type by identity. */
 class EqualityConformanceMain {
 	static function main():Void {
-		rejected('class Ref { public function new() {} } function main():Int { var a = new Ref(); var b = new Ref(); return haxeon.Equality.equals(a, b) ? 1 : 0; }',
+		rejected('class Ref { public function new() {} } function main():Int { var a = new Ref(); var b = new Ref(); return std.Equality.equals(a, b) ? 1 : 0; }',
 			"Equatable");
-		rejected('class Ref { public function new() {} } function main():Int { var a:Array<Ref> = []; var b:Array<Ref> = []; return haxeon.Equality.equals(a, b) ? 1 : 0; }',
+		rejected('class Ref { public function new() {} } function main():Int { var a:Array<Ref> = []; var b:Array<Ref> = []; return std.Equality.equals(a, b) ? 1 : 0; }',
 			"Equatable");
-		rejected('enum E { Item(value:Int); } function main():Int return haxeon.Equality.equals(Item(1), Item(1)) ? 1 : 0;',
+		rejected('enum E { Item(value:Int); } function main():Int return std.Equality.equals(Item(1), Item(1)) ? 1 : 0;',
 			"Equatable");
-		rejected('class Ref { public function new() {} } function main():Int return haxeon.Hashing.hash(new Ref());',
+		rejected('class Ref { public function new() {} } function main():Int return std.Hashing.hash(new Ref());',
 			"Hashable");
 		rejected('struct S { public final value:Int; public function new(value:Int) this.value = value; } function main():Int return new S(1) == new S(1) ? 1 : 0;',
 			"Equatable");
 		rejected('function main():Int { var map:Map<Array<Int>, Int> = []; return 0; }', "Hashable");
-		rejected('class Ref { public function new() {} } abstract Wrapped(Ref) { public inline function new(value:Ref) this = value; } function main():Int return haxeon.Equality.equals(new Wrapped(new Ref()), new Wrapped(new Ref())) ? 42 : 0;',
+		rejected('class Ref { public function new() {} } abstract Wrapped(Ref) { public inline function new(value:Ref) this = value; } function main():Int return std.Equality.equals(new Wrapped(new Ref()), new Wrapped(new Ref())) ? 42 : 0;',
 			"Equatable");
-		rejected('class Ref { public function new() {} } abstract Handle(Ref) { public inline function new(ref:Ref) this = ref; } function main():Int { var a:Array<Handle> = []; var b:Array<Handle> = []; return haxeon.Equality.equals(a, b) ? 1 : 0; }',
+		rejected('class Ref { public function new() {} } abstract Handle(Ref) { public inline function new(ref:Ref) this = ref; } function main():Int { var a:Array<Handle> = []; var b:Array<Handle> = []; return std.Equality.equals(a, b) ? 1 : 0; }',
 			"Equatable");
-		rejected('struct S { public final value:Int; public function new(value:Int) this.value = value; } abstract Wrapped(S) { public inline function new(value:S) this = value; } function main():Int { var a:Array<Wrapped> = []; var b:Array<Wrapped> = []; return haxeon.Equality.equals(a, b) ? 1 : 0; }',
+		rejected('struct S { public final value:Int; public function new(value:Int) this.value = value; } abstract Wrapped(S) { public inline function new(value:S) this = value; } function main():Int { var a:Array<Wrapped> = []; var b:Array<Wrapped> = []; return std.Equality.equals(a, b) ? 1 : 0; }',
 			"Equatable");
 		var custom =
 			'abstract Custom(Int) { public inline function new(value:Int) this = value; @:op(A == B) public static function equal(a:Custom, b:Custom):Bool return true; } ';
-		rejected(custom + 'function main():Int return haxeon.Equality.equals(new Custom(1), new Custom(2)) ? 42 : 0;',
+		rejected(custom + 'function main():Int return std.Equality.equals(new Custom(1), new Custom(2)) ? 42 : 0;',
 			"Equatable", "custom == operator");
 		rejected(custom
-			+ 'function main():Int { var a:Array<Custom> = [new Custom(1)]; return haxeon.Equality.equals(a, a) ? 42 : 0; }',
+			+ 'function main():Int { var a:Array<Custom> = [new Custom(1)]; return std.Equality.equals(a, a) ? 42 : 0; }',
 			"Equatable",
 			"custom == operator");
 		rejected(custom + 'function main():Int { var values:Map<Custom, Int> = []; return 42; }', "Hashable",
@@ -45,7 +45,7 @@ class EqualityConformanceMain {
 	static function operatorCompiler(custom:Bool):Compiler {
 		var compiler = new Compiler("stdlib");
 		compiler.update("Id.hx", operatorSource(custom));
-		compiler.update("Main.hx", 'function main():Int return haxeon.Equality.equals(new Id(1), new Id(1)) ? 42 : 0;');
+		compiler.update("Main.hx", 'function main():Int return std.Equality.equals(new Id(1), new Id(1)) ? 42 : 0;');
 		return compiler;
 	}
 

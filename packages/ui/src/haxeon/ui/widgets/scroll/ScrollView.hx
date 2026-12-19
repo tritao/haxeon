@@ -122,7 +122,7 @@ struct ScrollView implements Stateful<ScrollViewState> implements Equatable {
 	 */
 	public function equals(other:ScrollView):Bool {
 		return Child.same(child, other.child) && axis == other.axis && styleId == other.styleId
-			&& haxeon.Diff.mask(style, other.style) == 0 && controller == other.controller
+			&& std.Diff.mask(style, other.style) == 0 && controller == other.controller
 			&& showScrollbar == other.showScrollbar && label == other.label && fillViewport == other.fillViewport
 			&& contentExtentProvider == other.contentExtentProvider && scrollbarVisibility == other.scrollbarVisibility
 			&& scrollbarOverlayHost == other.scrollbarOverlayHost && onScroll == other.onScroll

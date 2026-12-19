@@ -35,6 +35,8 @@ import haxeon.ui.core.UiInspector;
 import haxeon.ui.core.TreeDiff;
 import haxeon.ui.core.TreeDiff.TreeDiffFrame;
 import haxeon.platform.PlatformClock;
+import std.StackTrace;
+import std.text.StringBuilder;
 import std.time.Instant;
 import haxeon.ui.core.Command;
 import haxeon.ui.core.RenderNode;
@@ -568,11 +570,11 @@ class UiContext implements Disposable {
 		var line = 0;
 		while (line < left.length && line < right.length && left[line] == right[line]) line++;
 		var from = line < 3 ? 0 : line - 3;
-		var out = new StringBuf();
-		out.add("Retained UI differs from a fresh build at line " + (line + 1) + ":\n");
-		for (index in from...line) out.add("    " + left[index] + "\n");
-		for (index in line...left.length.min(line + 4)) out.add("  - " + left[index] + "\n");
-		for (index in line...right.length.min(line + 4)) out.add("  + " + right[index] + "\n");
+		var out = new StringBuilder();
+		out.append("Retained UI differs from a fresh build at line " + (line + 1) + ":\n");
+		for (index in from...line) out.append("    " + left[index] + "\n");
+		for (index in line...left.length.min(line + 4)) out.append("  - " + left[index] + "\n");
+		for (index in line...right.length.min(line + 4)) out.append("  + " + right[index] + "\n");
 		return out.toString();
 	}
 
@@ -625,9 +627,10 @@ class UiContext implements Disposable {
 		if (feedbackWriters.length >= MAX_FEEDBACK_WRITERS)
 			return;
 		var frames:Array<String> = [];
-		for (item in haxe.CallStack.callStack()) {
-			var text = describeStackItem(item);
-			if (text == null || text.startsWith("std.reactive.") || text.startsWith("haxe."))
+		for (frame in StackTrace.callStack()) {
+			var text = describeStackFrame(frame);
+			if (text == null || text.startsWith("std.reactive.") || text.startsWith("std.StackTrace.")
+				|| text.startsWith("haxe."))
 				continue;
 			if (text.startsWith("haxeon.ui.core.UiContext.recordFeedbackWrite"))
 				continue;
@@ -640,13 +643,14 @@ class UiContext implements Disposable {
 			feedbackWriters.push(writer);
 	}
 
-	static function describeStackItem(item:haxe.CallStack.StackItem):Null<String> {
-		return switch item {
-			case FilePos(Method(owner, method), file, line, _): '${owner ?? ""}.$method ($file:$line)';
-			case FilePos(_, file, line, _): '$file:$line';
-			case Method(owner, method): '${owner ?? ""}.$method';
-			default: null;
-		};
+	static function describeStackFrame(frame:StackFrame):Null<String> {
+		if (frame.method != null) {
+			var name = '${frame.className ?? ""}.${frame.method}';
+			return frame.file != null && frame.line != null ? '$name (${frame.file}:${frame.line})' : name;
+		}
+		if (frame.file != null && frame.line != null)
+			return '${frame.file}:${frame.line}';
+		return null;
 	}
 
 	/** The error of a frame whose `kind` feedback did not settle: what wrote to observed state in its last passes. */

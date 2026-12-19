@@ -38,6 +38,7 @@ import haxeon.ui.widgets.scroll.ScrollView;
 import haxeon.ui.widgets.text.Text;
 import haxeon.ui.widgets.text.TextField;
 import std.reactive.Signal;
+import std.text.StringBuilder;
 
 /** A control the way a container uses one: built, then given a listener, a style change and an overlay child by its caller. */
 /** Builds a view with a caller's additions: a listener, a placement and an overlay child, passed as a RootModifier. */
@@ -195,8 +196,8 @@ private class PaintTrace extends Canvas {
 	}
 	public function same(other:PaintTrace):Bool {
 		if (rectangles.length != other.rectangles.length) return false;
-		for (index in 0...rectangles.length) if (!haxeon.Equality.equals(rectangles[index],
-			other.rectangles[index]) || !haxeon.Equality.equals(colors[index],
+		for (index in 0...rectangles.length) if (!std.Equality.equals(rectangles[index],
+			other.rectangles[index]) || !std.Equality.equals(colors[index],
 			other.colors[index])) return false;
 		return true;
 	}
@@ -817,17 +818,18 @@ private class PopupHost implements View {
 
 	/** Everything a user could see or interact with, per node. */
 	static function signature(root:RenderNode):String {
-		var out = new StringBuf();
+		var out = new StringBuilder();
 		root.walk(node -> {
 			var style = node.style, color = style.background, text = node.textColor;
 			// Interaction state shows through the style recorded here; routing keeps it on nodes no widget built from.
-			out.add(node.id.value + "|" + node.styleType + "|" + color.red + "," + color.green + "," + color.blue + ","
+			out.append(node.id.value + "|" + node.styleType + "|" + color.red + "," + color.green + "," + color.blue
+				+ ","
 				+ color.alpha + "|" + (text
 				== null ? "-" : text.red + "," + text.green + "," + text.blue + "," + text.alpha)
 				+ "|" + style.visible + "|" + style.zIndex + "|" + node.text + "|" + node.children.length + "|");
 			var bounds = node.resolved == null ? null : node.globalBounds();
-			out.add(bounds == null ? "-" : bounds.x + "," + bounds.y + "," + bounds.width + "," + bounds.height);
-			out.add("\n");
+			out.append(bounds == null ? "-" : bounds.x + "," + bounds.y + "," + bounds.width + "," + bounds.height);
+			out.append("\n");
 		});
 		return out.toString();
 	}
@@ -1437,29 +1439,29 @@ private class PopupHost implements View {
    */
 	static function structuralValues():Void {
 		var text = new TextStyle(14.0), changedText = text;
-		check(haxeon.Equality.equals(text, changedText), "TextStyle value copy is not equal");
+		check(std.Equality.equals(text, changedText), "TextStyle value copy is not equal");
 		changedText = changedText.withLetterSpacing(0.5);
-		check(!haxeon.Equality.equals(text, changedText), "TextStyle equality ignores letter spacing");
+		check(!std.Equality.equals(text, changedText), "TextStyle equality ignores letter spacing");
 		var paragraph = new ParagraphStyle(), changedParagraph = paragraph;
 		changedParagraph = changedParagraph.withTabWidth(4);
-		check(!haxeon.Equality.equals(paragraph, changedParagraph), "ParagraphStyle equality ignores the tab width");
+		check(!std.Equality.equals(paragraph, changedParagraph), "ParagraphStyle equality ignores the tab width");
 		changedParagraph = paragraph.withLineHeight(20.0);
-		check(!haxeon.Equality.equals(paragraph, changedParagraph), "ParagraphStyle equality ignores the line height");
+		check(!std.Equality.equals(paragraph, changedParagraph), "ParagraphStyle equality ignores the line height");
 
-		check(haxeon.Equality.equals(new haxeon.ui.Rect(1.0,
+		check(std.Equality.equals(new haxeon.ui.Rect(1.0,
 			2.0, 3.0, 4.0), new haxeon.ui.Rect(1.0, 2.0, 3.0, 4.0))
-			&& !haxeon.Equality.equals(new haxeon.ui.Rect(1.0, 2.0, 3.0, 4.0),
+			&& !std.Equality.equals(new haxeon.ui.Rect(1.0, 2.0, 3.0, 4.0),
 			new haxeon.ui.Rect(1.0, 2.0, 3.0, 5.0)),
 			"Rect equality is wrong");
 		var caret = new haxeon.ui.TextLayout.TextCaret(1, 2, -3, 4, 0.5, haxeon.ui.TextStyle.TextDirection.Ltr);
-		check(haxeon.Equality.equals(caret,
+		check(std.Equality.equals(caret,
 			new haxeon.ui.TextLayout.TextCaret(1, 2, -3, 4, 0.5, haxeon.ui.TextStyle.TextDirection.Ltr))
-			&& !haxeon.Equality.equals(caret,
+			&& !std.Equality.equals(caret,
 			new haxeon.ui.TextLayout.TextCaret(1, 2, -3, 4, 0.5, haxeon.ui.TextStyle.TextDirection.Rtl)),
 			"Caret geometry equality ignores a field");
 		var metrics = new haxeon.ui.TextLayout.TextMetrics(1, 2, 3, 4);
-		check(haxeon.Equality.equals(metrics, new haxeon.ui.TextLayout.TextMetrics(1, 2, 3, 4))
-			&& !haxeon.Equality.equals(metrics,
+		check(std.Equality.equals(metrics, new haxeon.ui.TextLayout.TextMetrics(1, 2, 3, 4))
+			&& !std.Equality.equals(metrics,
 			new haxeon.ui.TextLayout.TextMetrics(1, 2, 3, 5)),
 			"Text metrics equality ignores a field");
 		check(new haxeon.ui.core.Shortcut(haxeon.ui.core.UiKey.A, haxeon.ui.core.UiEvent.UiModifier.Control)
@@ -1881,13 +1883,13 @@ private class PopupHost implements View {
 		check(haxeon.ui.style.StyleResolver.localFieldsHandled == LayoutStyle.valueFields,
 			"A LayoutStyle field has no style property in local style resolution");
 		// A node's resolved style holds every field a widget's style can set, and nothing more.
-		check(haxeon.Diff.all<haxeon.ui.NodeStyle>() == LayoutStyle.valueFields,
+		check(std.Diff.all<haxeon.ui.NodeStyle>() == LayoutStyle.valueFields,
 			"NodeStyle and LayoutStyle no longer have the same fields");
 		var style = new LayoutStyle();
 		style.padding = new haxeon.ui.Insets(1.0, 2.0, 3.0, 4.0);
 		var copied = style;
-		var styleFingerprint = haxeon.Diff.fingerprint(style);
-		check(haxeon.Diff.mask(copied, style) == 0 && styleFingerprint == haxeon.Diff.fingerprint(copied),
+		var styleFingerprint = std.Diff.fingerprint(style);
+		check(std.Diff.mask(copied, style) == 0 && styleFingerprint == std.Diff.fingerprint(copied),
 			"A copied LayoutStyle is not equal to its source");
 		var resolver = new haxeon.ui.style.StyleResolver();
 		var target = new StyleTarget(TestStyles.BoxType, "snapshot-content");
@@ -1897,7 +1899,7 @@ private class PopupHost implements View {
 			"Equal LayoutStyle snapshots must share the style cache despite different identities");
 		copied.childGap = 17.0;
 		check(style.childGap == 0.0, "A copied LayoutStyle shares fields with its source");
-		check(styleFingerprint != haxeon.Diff.fingerprint(copied),
+		check(styleFingerprint != std.Diff.fingerprint(copied),
 			"LayoutStyle cache fingerprint ignored a changed field");
 		structuralValues();
 		fonts.dispose();

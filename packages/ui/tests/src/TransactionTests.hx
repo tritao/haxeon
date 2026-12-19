@@ -16,9 +16,9 @@ import haxeon.ui.Renderer;
 import haxeon.ui.TextLayout;
 import haxeon.ui.TextStyle;
 
-import haxe.io.Bytes;
 import nativekit.ffi.NativeKit;
 import nativekit.ffi.NativeKitTypes;
+import std.bytes.Bytes;
 
 // Starts a NativeKit runtime; a Wasm test run has no native libraries.
 #if !wasm

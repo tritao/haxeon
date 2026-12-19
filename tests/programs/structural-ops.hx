@@ -1,4 +1,4 @@
-import haxeon.Diff;
+import std.Diff;
 
 class Point {
 	public var x:Float;

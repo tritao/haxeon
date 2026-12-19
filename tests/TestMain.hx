@@ -1519,16 +1519,16 @@ class TestMain {
 			'Cannot mutate a struct inside Observable field "pos"; copy the value, mutate it, and assign it back');
 		expectCompileError('struct Point { public var x:Int; public function new() x = 1; } struct Nested { public var point:Point; public function new() point = new Point(); } class Model implements Observable { public var pos:Nested; public function new() pos = new Nested(); } function main():Int { var m = new Model(); m.pos.point.x = 2; return 42; }',
 			'Cannot mutate a struct inside Observable field "pos"; copy the value, mutate it, and assign it back');
-		expectCompileError('struct Point implements Diffable { public var x:Int; public function new(x:Int) this.x = x; } class Model implements Observable { public var pos:Point; public function new() pos = new Point(1); } function main():Int { var m = new Model(); return haxeon.Diff.apply(m.pos, new Point(1), new Point(2)); }',
+		expectCompileError('struct Point implements Diffable { public var x:Int; public function new(x:Int) this.x = x; } class Model implements Observable { public var pos:Point; public function new() pos = new Point(1); } function main():Int { var m = new Model(); return std.Diff.apply(m.pos, new Point(1), new Point(2)); }',
 			'Cannot mutate a struct inside Observable field "pos"; copy the value, mutate it, and assign it back');
-		expectCompileError('struct Fixed implements Diffable { public final x:Int; public function new(x:Int) this.x = x; } function main():Int { var a = new Fixed(1); var b = new Fixed(2); return haxeon.Diff.apply(a, a, b); }',
-			'haxeon.Diff.apply cannot assign immutable field "x" of "Fixed"');
+		expectCompileError('struct Fixed implements Diffable { public final x:Int; public function new(x:Int) this.x = x; } function main():Int { var a = new Fixed(1); var b = new Fixed(2); return std.Diff.apply(a, a, b); }',
+			'std.Diff.apply cannot assign immutable field "x" of "Fixed"');
 		expectCompileError('struct Inner { public var x:Int; public function new(x:Int) this.x = x; } struct Fixed { public final child:Inner; public function new() this.child = new Inner(1); } function main():Int { var a = new Fixed(); a.child.x = 2; return 0; }',
 			'Final field "Fixed.child" can only be assigned through this in the constructor of "Fixed"');
 		expectCompileError(temporaryStruct
-			+ 'function main():Int { haxeon.Diff.apply(make(), new Value(1), new Value(2)); return 0; }',
+			+ 'function main():Int { std.Diff.apply(make(), new Value(1), new Value(2)); return 0; }',
 			'Cannot mutate temporary struct copy produced by "make()"; bind it to a local first');
-		expectCompileError('class Thing { public function new() {} } function main():Int return haxeon.Hashing.hash(new Thing());',
+		expectCompileError('class Thing { public function new() {} } function main():Int return std.Hashing.hash(new Thing());',
 			'Type "Thing" does not conform to Hashable');
 		// Comparable: classes, fields and payloads without an order, written orders of the wrong shape.
 		expectCompileError('class Thing { public function new() {} } function main():Int return std.Comparison.compare(new Thing(), new Thing());',
@@ -1543,7 +1543,7 @@ class TestMain {
 			'Method "Score.compare" must have signature compare(other:Score):Int');
 		expectCompileError('enum Holder implements Comparable { Items(values:Array<Int>); } function main():Int return 42;',
 			'Cannot synthesize Comparable for "Holder": Items.values does not conform to Comparable');
-		expectCompileError('enum Key implements Hashable { Item(value:Int); } function main():Int { var erased:Dynamic = Key.Item(7); return haxeon.Hashing.hash(erased); }',
+		expectCompileError('enum Key implements Hashable { Item(value:Int); } function main():Int { var erased:Dynamic = Key.Item(7); return std.Hashing.hash(erased); }',
 			'Type "Dynamic" does not conform to Hashable');
 		expectCompileError('class MutableKey implements Hashable { public var value:Int; public function new() value = 1; } function main():Int return 42;',
 			'Class "MutableKey" cannot conform to Hashable; use a struct for value equality');
@@ -1602,31 +1602,31 @@ class TestMain {
 			'Type mismatch for local "r": expected Reference, got Thing');
 		expectCompileError('class Base implements Equatable { public final x:Int; public function new(x:Int) this.x = x; public function equals(other:Base):Bool return x % 10 == other.x % 10; } class Derived extends Base implements Hashable { public function new(x:Int) super(x); } function main():Int return 42;',
 			'Class "Base" cannot conform to Equatable; use a struct for value equality');
-		expectCompileError('class Named implements Diffable { public var a:Int = 0; public function new() {} } function main():Int return haxeon.Diff.bit(\\Named.b);',
+		expectCompileError('class Named implements Diffable { public var a:Int = 0; public function new() {} } function main():Int return std.Diff.bit(\\Named.b);',
 			'Type "Named" has no stored field "b"');
-		expectCompileError('class Fixed implements Diffable { public final a:Int = 1; public function new() {} } function main():Int return haxeon.Diff.copy(new Fixed()).a;',
-			'haxeon.Diff.copy cannot copy immutable field "a" of "Fixed"');
-		expectCompileError('class Box<T> { public function new() {} } function main():Int return haxeon.Hashing.hash(new Box<Int>());',
+		expectCompileError('class Fixed implements Diffable { public final a:Int = 1; public function new() {} } function main():Int return std.Diff.copy(new Fixed()).a;',
+			'std.Diff.copy cannot copy immutable field "a" of "Fixed"');
+		expectCompileError('class Box<T> { public function new() {} } function main():Int return std.Hashing.hash(new Box<Int>());',
 			'Type "Box<Int>" does not conform to Hashable');
-		expectCompileError('class Box<T> { public function new() {} } function main():Int return haxeon.Diff.mask(new Box<Int>(), new Box<Int>());',
-			'haxeon.Diff.mask requires Diffable conformance for "Box<Int>"');
-		expectCompileError('class Box<T> implements Diffable { public var value:T; public function new() {} } function main():Int return haxeon.Diff.copy(new Box<Int>()).value;',
-			'haxeon.Diff.copy does not support generic class "Box<Int>"');
-		expectCompileError('struct Opaque implements Equatable { public function new() {} public function equals(other:Opaque):Bool return true; } struct Holder implements Hashable { public var value:Opaque; public function new() { value = new Opaque(); } } function main():Int return haxeon.Hashing.hash(new Holder());',
+		expectCompileError('class Box<T> { public function new() {} } function main():Int return std.Diff.mask(new Box<Int>(), new Box<Int>());',
+			'std.Diff.mask requires Diffable conformance for "Box<Int>"');
+		expectCompileError('class Box<T> implements Diffable { public var value:T; public function new() {} } function main():Int return std.Diff.copy(new Box<Int>()).value;',
+			'std.Diff.copy does not support generic class "Box<Int>"');
+		expectCompileError('struct Opaque implements Equatable { public function new() {} public function equals(other:Opaque):Bool return true; } struct Holder implements Hashable { public var value:Opaque; public function new() { value = new Opaque(); } } function main():Int return std.Hashing.hash(new Holder());',
 			'Cannot synthesize Hashable for "Holder": field "value" does not conform to Hashable');
-		expectCompileError('class Fixed implements Diffable { @:isVar public var value(get, never):Int; public function new() {} function get_value():Int return 1; } function main():Int { var a = new Fixed(); var b = new Fixed(); return haxeon.Diff.apply(a, a, b); }',
-			'haxeon.Diff.apply cannot assign immutable field "value" of "Fixed"');
+		expectCompileError('class Fixed implements Diffable { @:isVar public var value(get, never):Int; public function new() {} function get_value():Int return 1; } function main():Int { var a = new Fixed(); var b = new Fixed(); return std.Diff.apply(a, a, b); }',
+			'std.Diff.apply cannot assign immutable field "value" of "Fixed"');
 		expectCompileError('class Opaque {} struct Bad implements Equatable { public var item:Opaque; } function main():Int return 42;',
 			'Cannot synthesize Equatable for "Bad": field "item" does not conform to Equatable');
 		expectCompileError('struct Bad implements Equatable { public function equals(other:Int):Bool return true; } function main():Int return 42;',
 			'Method "Bad.equals" must have signature equals(other:Bad):Bool');
 		expectCompileError('struct Bad implements Hashable { public function equals(other:Bad):Bool return true; } function main():Int return 42;',
 			'Cannot synthesize Hashable for "Bad" with a handwritten equals; provide hash():Int');
-		expectCompileError('struct Fixed implements Diffable { public final x:Int; public function new(x:Int) this.x = x; } function main():Int { var a = new Fixed(1); var b = new Fixed(2); return haxeon.Diff.apply(a, a, b); }',
-			'haxeon.Diff.apply cannot assign immutable field "x" of "Fixed"');
-		expectCompileError('class Plain { public function new() {} } function main():Int return haxeon.Diff.mask(new Plain(), new Plain());',
-			'haxeon.Diff.mask requires Diffable conformance for "Plain"');
-		expectCompileError('struct Unhashable {} class Snapshot implements Diffable { public var value:Unhashable; public function new() {} } function main():Int return haxeon.Diff.fingerprint(new Snapshot());',
+		expectCompileError('struct Fixed implements Diffable { public final x:Int; public function new(x:Int) this.x = x; } function main():Int { var a = new Fixed(1); var b = new Fixed(2); return std.Diff.apply(a, a, b); }',
+			'std.Diff.apply cannot assign immutable field "x" of "Fixed"');
+		expectCompileError('class Plain { public function new() {} } function main():Int return std.Diff.mask(new Plain(), new Plain());',
+			'std.Diff.mask requires Diffable conformance for "Plain"');
+		expectCompileError('struct Unhashable {} class Snapshot implements Diffable { public var value:Unhashable; public function new() {} } function main():Int return std.Diff.fingerprint(new Snapshot());',
 			'Cannot synthesize Diff.fingerprint for "Snapshot": field "value" does not conform to Hashable');
 		expectCompileError('@:wire enum RecursiveEnumWire { @:id(1) Node(value:Null<RecursiveEnumWire>); } function main():Int { return std.wire.MessagePack.encode(Node(null)).length; }',
 			'MessagePack enum schema cannot be recursive (enum_RecursiveEnumWire -> nullable_22:enum_RecursiveEnumWire -> enum_RecursiveEnumWire)',
@@ -1913,8 +1913,8 @@ class TestMain {
 		expectCompileError('@:hlNative("std") extern function malformed():Int; function main():Int return 42;',
 			"@:hlNative requires a library and symbol string");
 		// An intrinsic is declared without a body, and the compiler expands each call, so it has no function value.
-		expectCompileError('function main():Int { var hash = haxeon.Hashing.hash; return 0; }',
-			'"haxeon.Hashing.hash" is expanded by the compiler at each call and has no function value; call it in a lambda',
+		expectCompileError('function main():Int { var hash = std.Hashing.hash; return 0; }',
+			'"std.Hashing.hash" is expanded by the compiler at each call and has no function value; call it in a lambda',
 			true);
 		// So is an intrinsic instance method, which no subclass can replace either: its calls are expanded where they are typed.
 		expectCompileError('import runtime.memory.RawPtr; import runtime.memory.Span; '
@@ -1961,12 +1961,12 @@ class TestMain {
 			var compiler = new Compiler("stdlib");
 			compiler.update("haxeon/Diff.hx",
 				"package haxeon; class Diff { public static function copy<T>(value:T):T return value; }");
-			compiler.update("Main.hx", "function main():Int return haxeon.Diff.copy(1);");
+			compiler.update("Main.hx", "function main():Int return std.Diff.copy(1);");
 			compiler.compile("Main");
 			throw "compiler accepted an intrinsic with a body";
 		} catch (error:CompileError) {
 			if (error.diagnostic.message
-				!= 'Intrinsic "haxeon.Diff.copy" must be declared extern, without a body: the compiler expands each call')
+				!= 'Intrinsic "std.Diff.copy" must be declared extern, without a body: the compiler expands each call')
 				throw error;
 		}
 		expectCompileError('@:hlNative("one", "two") extern class Native { public static function read():Int; } function main():Int return 42;',

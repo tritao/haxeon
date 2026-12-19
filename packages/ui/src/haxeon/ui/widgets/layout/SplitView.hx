@@ -134,7 +134,7 @@ struct SplitView implements Stateful<SplitState> implements Equatable {
 			&& dividerVisualExtent == other.dividerVisualExtent && dividerHairline == other.dividerHairline
 			&& (onResize == null) == (other.onResize == null)
 			&& (onCollapsedChanged == null) == (other.onCollapsedChanged == null)
-			&& haxeon.Diff.mask(style, other.style) == 0 && haxeon.Diff.mask(dividerStyle, other.dividerStyle) == 0;
+			&& std.Diff.mask(style, other.style) == 0 && std.Diff.mask(dividerStyle, other.dividerStyle) == 0;
 	}
 
 	public function createState(context:BuildContext):SplitState

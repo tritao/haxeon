@@ -217,7 +217,7 @@ class StyleRule {
 	}
 
 	internal static inline function assignsBackground(local:Null<LayoutStyle>):Bool
-		return local != null && (local.assigned & haxeon.Diff.bit(\LayoutStyle.background)) != 0;
+		return local != null && (local.assigned & std.Diff.bit(\LayoutStyle.background)) != 0;
 
 	// One other declaration is enough to keep the state dependency, even for a mixed rule.
 	internal inline function backgroundOnly():Bool

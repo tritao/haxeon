@@ -1,6 +1,6 @@
 import std.time.ManualTime;
-import haxeon.rpc.*;
-import haxe.io.Bytes;
+import std.rpc.*;
+import std.bytes.Bytes;
 
 class Attempt implements RpcConnectAttempt {
 	public function new() {}

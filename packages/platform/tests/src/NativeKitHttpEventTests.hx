@@ -6,6 +6,7 @@ import nativekit.ffi.NativeKitNetTypes.HttpMethod;
 import std.bytes.Bytes;
 import std.process.Command;
 import std.process.Redirect;
+import std.text.StringBuilder;
 
 /**
  * Loopback contract test for HttpClient: a buffered request's response and its copied headers, and a streaming one's
@@ -75,8 +76,8 @@ class NativeKitHttpEventTests {
 
 			request.streaming = true;
 			var streamed = client.send(request);
-			var body = new StringBuf();
-			streamed.onData(piece -> body.add(piece.toString()));
+			var body = new StringBuilder();
+			streamed.onData(piece -> body.append(piece.toString()));
 			var streamOk = false;
 			streamed.complete.onComplete(outcome -> switch outcome {
 				case Success(Ok(response)): streamOk = response.statusCode == 201 && body.toString() == "ticket-ok";

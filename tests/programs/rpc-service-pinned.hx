@@ -1,7 +1,7 @@
-import haxeon.rpc.MemoryTransport;
-import haxeon.rpc.RpcConnection;
-import haxeon.rpc.RpcMethod;
-import haxeon.rpc.RpcProtocol;
+import std.rpc.MemoryTransport;
+import std.rpc.RpcConnection;
+import std.rpc.RpcMethod;
+import std.rpc.RpcProtocol;
 import std.time.ManualTime;
 import std.wire.MessagePack;
 
@@ -41,7 +41,7 @@ function main():Int {
 
 	var total = 0;
 	var failures = 0;
-	var observe = function(outcome:std.async.Outcome<Result<Int, haxeon.rpc.RpcError>>):Void {
+	var observe = function(outcome:std.async.Outcome<Result<Int, std.rpc.RpcError>>):Void {
 		switch outcome {
 			case Success(Ok(answer)): total += answer;
 			case _: failures++;

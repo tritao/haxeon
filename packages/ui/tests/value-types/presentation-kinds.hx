@@ -25,7 +25,7 @@ function main():Int {
 	if (sizeof<PresentationChoices>() != 16 || alignof<PresentationChoices>() != 4
 		|| offsetof<PresentationChoices>("marker") != 12) return 1;
 	var initial = new PresentationChoices(), values = [initial], copy = values[0];
-	if (initial != copy || haxeon.Hashing.hash(initial) != haxeon.Hashing.hash(copy)) return 2;
+	if (initial != copy || std.Hashing.hash(initial) != std.Hashing.hash(copy)) return 2;
 	values[0].role = TextRole.Button;
 	values[0].icon = IconName.CollapseAll;
 	values[0].header = DockPanelHeaderMode.Content;

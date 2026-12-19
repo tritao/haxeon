@@ -1,6 +1,6 @@
-package haxeon.rpc;
+package std.rpc;
 
-import haxe.io.Bytes;
+import std.bytes.Bytes;
 
 /** Permanent variant ids. Request ids belong only to one connection generation. */
 @:wire internal enum RpcEnvelope {

@@ -131,16 +131,16 @@ function main():Int {
 	var before = new Editable(1, 2);
 	var after = new Editable(1, 3);
 	var target = new Editable(1, 2);
-	var mask = haxeon.Diff.mask(before, after);
-	var applied = haxeon.Diff.apply(target, before, after);
+	var mask = std.Diff.mask(before, after);
+	var applied = std.Diff.apply(target, before, after);
 	var valueBefore = new EditableValue(1, 2),
 		valueAfter = new EditableValue(1, 3),
 		valueTarget = new EditableValue(1, 2);
-	var valueMask = haxeon.Diff.mask(valueBefore, valueAfter),
-		valueApplied = haxeon.Diff.apply(valueTarget, valueBefore, valueAfter);
-	var fingerprintBefore = haxeon.Diff.fingerprint(before), fingerprintAfter = haxeon.Diff.fingerprint(after);
-	var expectedFingerprint = haxeon.Hashing.mix(haxeon.Hashing.mix(17, haxeon.Hashing.hash(before.x)),
-		haxeon.Hashing.hash(before.y));
+	var valueMask = std.Diff.mask(valueBefore, valueAfter),
+		valueApplied = std.Diff.apply(valueTarget, valueBefore, valueAfter);
+	var fingerprintBefore = std.Diff.fingerprint(before), fingerprintAfter = std.Diff.fingerprint(after);
+	var expectedFingerprint = std.Hashing.mix(std.Hashing.mix(17, std.Hashing.hash(before.x)),
+		std.Hashing.hash(before.y));
 	var nestedZero = new FingerprintValues(4, "record", new FingerprintLeaf(-0.0), new FingerprintLeaf(Math.NaN), true);
 	var nestedPositiveZero = new FingerprintValues(4, "record", new FingerprintLeaf(0.0), new FingerprintLeaf(Math.NaN),
 		true);
@@ -177,31 +177,31 @@ function main():Int {
 	synthesizedValueMap.set(new RecordKey(7), "seven");
 	return a == b && a != c && pair == new Pair(3) && pair != new Pair(4)
 		&& new Modulo(1) == new Modulo(11)
-		&& haxeon.Equality.equals(new Modulo(1), new Modulo(11)) && first == second
-		&& haxeon.Hashing.hash(new Hashed(11)) == haxeon.Hashing.hash(new Hashed(1))
-		&& haxeon.Hashing.hash(pair) == haxeon.Hashing.hash(new Pair(3))
-		&& mask == haxeon.Diff.bit(\Editable.y) && applied == mask && target.y == 3
+		&& std.Equality.equals(new Modulo(1), new Modulo(11)) && first == second
+		&& std.Hashing.hash(new Hashed(11)) == std.Hashing.hash(new Hashed(1))
+		&& std.Hashing.hash(pair) == std.Hashing.hash(new Pair(3))
+		&& mask == std.Diff.bit(\Editable.y) && applied == mask && target.y == 3
 		&& fingerprintBefore == expectedFingerprint && fingerprintBefore != fingerprintAfter
 		&& valueMask == 2 && valueApplied == valueMask && valueTarget.y == 3
-		&& haxeon.Diff.fingerprint(pair) == haxeon.Hashing.hash(pair)
-		&& haxeon.Diff.fingerprint(nestedZero) == haxeon.Diff.fingerprint(nestedPositiveZero)
-		&& haxeon.Diff.fingerprint(nestedZero) != haxeon.Diff.fingerprint(nestedDifferent)
-		&& haxeon.Diff.fingerprint(genericFingerprint) == haxeon.Hashing.mix(17,
-		haxeon.Hashing.hash(genericFingerprint.value))
-		&& haxeon.Diff.fingerprint(genericFingerprint) == haxeon.Diff.fingerprint(genericFingerprintCopy)
-		&& haxeon.Diff.all<Editable>() == 3 && zero == negativeZero
-		&& haxeon.Hashing.hash(zero) == haxeon.Hashing.hash(negativeZero)
-		&& haxeon.Hashing.hash(optionalZero) == haxeon.Hashing.hash(zero) && haxeon.Hashing.hash(absentScalar) == 0
+		&& std.Diff.fingerprint(pair) == std.Hashing.hash(pair)
+		&& std.Diff.fingerprint(nestedZero) == std.Diff.fingerprint(nestedPositiveZero)
+		&& std.Diff.fingerprint(nestedZero) != std.Diff.fingerprint(nestedDifferent)
+		&& std.Diff.fingerprint(genericFingerprint) == std.Hashing.mix(17,
+		std.Hashing.hash(genericFingerprint.value))
+		&& std.Diff.fingerprint(genericFingerprint) == std.Diff.fingerprint(genericFingerprintCopy)
+		&& std.Diff.all<Editable>() == 3 && zero == negativeZero
+		&& std.Hashing.hash(zero) == std.Hashing.hash(negativeZero)
+		&& std.Hashing.hash(optionalZero) == std.Hashing.hash(zero) && std.Hashing.hash(absentScalar) == 0
 		&& nan != nan
 		&& new Nested(zero) == new Nested(negativeZero) && new Nested(null) != new Nested(zero)
-		&& haxeon.Hashing.hash(new Nested(zero)) == haxeon.Hashing.hash(new Nested(negativeZero))
+		&& std.Hashing.hash(new Nested(zero)) == std.Hashing.hash(new Nested(negativeZero))
 		&& new Managed("same", a) == new Managed("same", b)
 		&& new Managed("same", null) != new Managed("same", a) && numbers == sameNumbers
-		&& haxeon.Hashing.hash(numbers) == haxeon.Hashing.hash(sameNumbers)
+		&& std.Hashing.hash(numbers) == std.Hashing.hash(sameNumbers)
 		&& new ModValue(1) == new ModValue(11)
-		&& haxeon.Equality.equals(new ModValue(1), new ModValue(11))
-		&& haxeon.Hashing.hash(new ModValue(1)) == haxeon.Hashing.hash(new ModValue(11))
-		&& haxeon.Diff.mask(refBefore, refSame) == 0 && haxeon.Diff.mask(refBefore, refChanged) == 1
+		&& std.Equality.equals(new ModValue(1), new ModValue(11))
+		&& std.Hashing.hash(new ModValue(1)) == std.Hashing.hash(new ModValue(11))
+		&& std.Diff.mask(refBefore, refSame) == 0 && std.Diff.mask(refBefore, refChanged) == 1
 		&& pairMap.size() == 1 && pairMap.get(new Pair(4)) == "last" && pairMapCopy.get(new Pair(4)) == "last"
 		&& pairKeyTotal == 4 && pairValueTotal == 4 && customValueMapMatches && customValueMapRemoved
 		&& customValueMap.size() == 0

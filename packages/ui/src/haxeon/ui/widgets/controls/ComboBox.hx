@@ -416,7 +416,7 @@ struct ComboBox<T> implements Stateful<ComboBoxState<T>> implements Equatable {
 
 	static function sameStyle(left:Null<LayoutStyle>, right:Null<LayoutStyle>):Bool {
 		if (left == null || right == null) return left == right;
-		return haxeon.Diff.mask(left, right) == 0;
+		return std.Diff.mask(left, right) == 0;
 	}
 }
 
@@ -449,7 +449,7 @@ class ComboBoxState<T> implements Observable {
 
 	/** Takes the caller's `value` where it differs from the last one it gave. */
 	internal function adopt(value:T):Void {
-		if (haxeon.Equality.sameForChange(given, value)) return;
+		if (std.Equality.sameForChange(given, value)) return;
 		given = value;
 		this.value = value;
 	}

@@ -1,6 +1,7 @@
 package haxeon.ui.sidebar;
 
 import haxeon.ui.core.View;
+import std.regex.Regex;
 
 /** View-independent sidebar registration and validated persistent presentation. */
 class SidebarModel {
@@ -17,7 +18,7 @@ class SidebarModel {
 	public var onChange:Void->Void = () -> {};
 	var savedActive:String = "";
 	var sequence:Int = 0;
-	static final widthPattern = ~/^[0-9]+(\.[0-9]+)?([eE][+-]?[0-9]+)?$/;
+	static final widthPattern = Regex.compile("^[0-9]+(\\.[0-9]+)?([eE][+-]?[0-9]+)?$").unwrap();
 
 	/** The sidebar's width, shared by every destination. */
 	public var width(default, null):Float = 240;
@@ -234,7 +235,7 @@ class SidebarModel {
 			|| (parts[2] != "0" && parts[2] != "1")) return false;
 		var nextWidth = width;
 		if (!legacy) {
-			if (!widthPattern.match(parts[3])) return false;
+			if (!widthPattern.matchesWhole(parts[3])) return false;
 			nextWidth = switch Float.parse(parts[3]) {
 				case Ok(parsed): parsed;
 				case Err(_): return false;
@@ -246,7 +247,7 @@ class SidebarModel {
 		if (shown == null) return false;
 		if (legacy && rows != "") for (row in rows.split(";")) {
 			var fields = row.split(",");
-			if (!widthPattern.match(fields[1])) return false;
+			if (!widthPattern.matchesWhole(fields[1])) return false;
 			var oldWidth = switch Float.parse(fields[1]) {
 				case Ok(parsed): parsed;
 				case Err(_): return false;

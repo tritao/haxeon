@@ -51,7 +51,7 @@ cat > "$project_dir/src/Main.hx" <<'HX'
 import Schema.Envelope;
 import Schema.Task;
 import Schema.Wrapped;
-import haxeon.rpc.RpcMethod;
+import std.rpc.RpcMethod;
 import std.wire.JsonWire;
 import std.wire.MessagePack;
 

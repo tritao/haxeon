@@ -1,5 +1,4 @@
 import ShowcaseConfig;
-import haxe.CallStack;
 import haxeon.platform.BindingError;
 import haxeon.ui.FontCollection;
 import haxeon.ui.core.RenderNode;
@@ -7,6 +6,7 @@ import haxeon.ui.host.UiHost;
 import haxeon.ui.host.UiHostOptions;
 import haxeon.wasm.HaxeonHost;
 import nativekit.ffi.NativeKitTypes;
+import std.StackTrace;
 
 /** The showcase in the browser: the page configures it, then `main` runs `ShowcaseApp` in the page's canvas. */
 class ShowcaseWeb {
@@ -57,15 +57,15 @@ class ShowcaseWeb {
 				active = app;
 				return app;
 			}, options);
-		} catch (error:haxe.Exception) {
+		} catch (error:Exception) {
 			reportException(error);
 			throw error;
 		}
 	}
 
-	static function reportException(error:haxe.Exception):Void {
+	static function reportException(error:Exception):Void {
 		NativeKitUIShowcase.nkui_showcase_diagnostic_report(0, error.message,
-			CallStack.toString(error.stack), error.toString());
+			StackTrace.format(error.stackTrace), error.toString());
 	}
 
 	/** The lab's caret offset, for the page's text tests; -1 without the lab. */

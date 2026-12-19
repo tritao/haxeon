@@ -88,7 +88,7 @@ struct SearchField implements Stateful<ChosenValue<String>> implements Equatable
 		return value == other.value && placeholder == other.placeholder && label == other.label
 			&& enabled == other.enabled && onChange == other.onChange && onSubmit == other.onSubmit
 			&& (style == null
-			|| other.style == null ? style == other.style : haxeon.Diff.mask(style, other.style) == 0);
+			|| other.style == null ? style == other.style : std.Diff.mask(style, other.style) == 0);
 	}
 
 	public function createState(context:BuildContext):ChosenValue<String>

@@ -22,7 +22,7 @@ class Signal<T> extends ReactiveSource {
 
 	function set_value(value:T):T {
 		ReactiveRuntime.assertSignalWritable(this);
-		var changed = !haxeon.Equality.sameForChange(current, value);
+		var changed = !std.Equality.sameForChange(current, value);
 		current = value;
 		if (changed) {
 			bumpVersion();

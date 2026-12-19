@@ -176,7 +176,7 @@ function extraChecks():Int {
 	var classPath = composeClass(\PathHolder.node, \PathNode.width);
 	classPath.set(holder, 13);
 	if (classPath.get(holder) != 13 || classPath != \PathHolder.node.width) return 2;
-	if (haxeon.Hashing.hash(classPath) != haxeon.Hashing.hash(\PathHolder.node.width)) return 3;
+	if (std.Hashing.hash(classPath) != std.Hashing.hash(\PathHolder.node.width)) return 3;
 	if (classPath.toString() != "\\PathHolder.node.width") return 4;
 	(\PathHolder.reference.width).set(holder, 14);
 	if (holder.reference.width != 14) return 5;

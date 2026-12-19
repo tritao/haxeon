@@ -1,6 +1,5 @@
 package haxeon.ui.style;
 
-import haxeon.Hashing;
 import haxeon.ui.Color;
 import haxeon.ui.Insets;
 import haxeon.ui.LayoutAxis;
@@ -17,6 +16,7 @@ import haxeon.ui.style.StyleProperty.StyleRecord;
 import haxeon.ui.style.StyleProperty.StyleTransformProperty;
 import haxeon.ui.style.StyleProperty.StyleTypedProperty;
 import haxeon.ui.style.StyleProperty.StyleValueKind;
+import std.Hashing;
 import std.bytes.Bytes;
 
 /**
@@ -314,7 +314,7 @@ class StyleDiff {
 		}
 		// The records are read through their styles: copied into locals or arguments, they would be boxed.
 		var impact:StyleImpact = StyleImpact.None, changed = false;
-		var nodeMask = haxeon.Diff.mask(previous.values.node, current.values.node);
+		var nodeMask = std.Diff.mask(previous.values.node, current.values.node);
 		if (nodeMask != 0) {
 			if (nodeFields == null) nodeFields = fieldsOf(StyleRecord.Node);
 			var fields = nodeFields;
@@ -326,7 +326,7 @@ class StyleDiff {
 				}
 			}
 		}
-		var paintMask = haxeon.Diff.mask(previous.values.paint, current.values.paint);
+		var paintMask = std.Diff.mask(previous.values.paint, current.values.paint);
 		if (paintMask != 0) {
 			if (paintFields == null) paintFields = fieldsOf(StyleRecord.Paint);
 			var fields = paintFields;
@@ -443,16 +443,16 @@ class StyleDiff {
 				paint |= property.bit;
 			}
 		}
-		if (node != haxeon.Diff.all<NodeStyle>())
+		if (node != std.Diff.all<NodeStyle>())
 			throw new Exception("Every field of NodeStyle needs its style property");
-		if (paint != haxeon.Diff.all<PaintStyle>())
+		if (paint != std.Diff.all<PaintStyle>())
 			throw new Exception("Every field of PaintStyle needs its style property");
 	}
 
 	/* The fields of `property`'s record that differ between `left` and `right`, as `Diff` bits. */
 	static function changedField(property:StylePropertyBase, left:ComputedStyle, right:ComputedStyle):Int
-		return property.record == StyleRecord.Node ? haxeon.Diff.mask(left.values.node, right.values.node)
-			: haxeon.Diff.mask(left.values.paint, right.values.paint);
+		return property.record == StyleRecord.Node ? std.Diff.mask(left.values.node, right.values.node)
+			: std.Diff.mask(left.values.paint, right.values.paint);
 }
 
 /* The fields of a value-type record by their mask bits, each with the property it holds. */

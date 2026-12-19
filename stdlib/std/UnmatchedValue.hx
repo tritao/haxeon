@@ -1,4 +1,4 @@
-package haxeon;
+package std;
 
 /**
  * A switch over a closed set met a value none of its cases name: one a `cast` made, or a code from native code or the

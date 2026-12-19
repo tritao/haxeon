@@ -119,7 +119,7 @@ class ControlScopesMain {
 		ui.submit(new KeyedRoot("parts", build), frame);
 		var indicator = find(ui.root, "checkbox-indicator");
 		if (indicator == null) return Expect.fail("the check box has no indicator");
-		if (!indicator.states.contains(StyleState.Focused) || !haxeon.Equality.equals(indicator.style.background, ring))
+		if (!indicator.states.contains(StyleState.Focused) || !std.Equality.equals(indicator.style.background, ring))
 			return Expect.fail('the focused check box\'s indicator has states ${indicator.states.rawValue}');
 		ui.clearFocus();
 		ui.submit(new KeyedRoot("parts", build), frame);

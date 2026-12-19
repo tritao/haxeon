@@ -889,7 +889,7 @@ class WarmRebuildReuseMain {
 					"Leaf.hx" => "enum Leaf implements Hashable { X; Y; }",
 					"Tree.hx" => "enum Tree implements Hashable { P(leaf:Leaf); Q; }",
 					"Same.hx"
-						=> "class Same { public static function hash(x:Tree):Int return haxeon.Hashing.hash(x); }",
+						=> "class Same { public static function hash(x:Tree):Int return std.Hashing.hash(x); }",
 					"Main.hx"
 						=> "class Main { static function main():Int return Same.hash(P(X)) != Same.hash(P(Y)) ? 42 : 1; }"
 				],

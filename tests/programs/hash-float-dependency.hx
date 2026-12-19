@@ -1,4 +1,4 @@
-import haxeon.Hashing;
+import std.Hashing;
 struct Key implements Hashable {
 	public final value:Float;
 	public function new(value:Float) this.value = value;

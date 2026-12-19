@@ -79,7 +79,7 @@ jobs:
 
       - name: Generic edit work counts
         run: |
-          out/sdk/bin/hl bootstrap/compiler.hl --target=hl --entry=GenericEditMain \
+          out/sdk/bin/hl bootstrap/compiler.hl --target=hl --compat=haxe --entry=GenericEditMain \
             --root=src --root=lib/portable --root=benchmarks/query-stages --root=stdlib \
             --output=out/generic-edit.hl benchmarks/query-stages/GenericEditMain.hx
           {

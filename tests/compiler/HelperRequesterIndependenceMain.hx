@@ -19,7 +19,7 @@ class HelperRequesterIndependenceMain {
 		return "class "
 			+ name
 			+ " { public static function same(a:Array<Inner>, b:Array<Inner>, c:Array<Color>, d:Array<Color>):Bool return "
-			+ (compares ? "haxeon.Equality.equals(a, b) && haxeon.Equality.equals(c, d)" : "true")
+			+ (compares ? "std.Equality.equals(a, b) && std.Equality.equals(c, d)" : "true")
 			+ "; }";
 
 	static final mainSource =
@@ -105,7 +105,7 @@ class HelperRequesterIndependenceMain {
 		var left = newCompiler(live);
 		left.update("AUser.hx", "class AUser { final scale:Int; public function new(scale:Int) this.scale = scale; "
 			+ "public function same(a:Array<Inner>, b:Array<Inner>, c:Array<Color>, d:Array<Color>):Bool "
-			+ "return haxeon.Equality.equals(a, b) && haxeon.Equality.equals(c, d); }");
+			+ "return std.Equality.equals(a, b) && std.Equality.equals(c, d); }");
 		left.update("ZUser.hx", user("ZUser", true));
 		left.update("Main.hx", StringTools.replace(mainSource, "AUser.same(", "new AUser(2).same("));
 		left.compile("Main");

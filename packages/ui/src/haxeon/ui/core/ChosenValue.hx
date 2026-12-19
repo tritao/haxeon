@@ -18,7 +18,7 @@ class ChosenValue<T> implements Observable {
 
 	/** Takes the caller's `value` where it differs from the last one it gave. */
 	internal function adopt(value:T):Void {
-		if (haxeon.Equality.sameForChange(given, value)) return;
+		if (std.Equality.sameForChange(given, value)) return;
 		given = value;
 		this.value = value;
 	}

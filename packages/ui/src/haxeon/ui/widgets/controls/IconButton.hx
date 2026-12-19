@@ -66,8 +66,8 @@ struct IconButton implements Component implements Equatable {
 
 	/** Whether `other` describes the same IconButton. */
 	public function equals(other:IconButton):Bool {
-		return styleId == other.styleId && haxeon.Equality.equals(icon, other.icon) && label == other.label
-			&& haxeon.Diff.mask(style,
+		return styleId == other.styleId && std.Equality.equals(icon, other.icon) && label == other.label
+			&& std.Diff.mask(style,
 			other.style) == 0 && enabled == other.enabled && (onClick == null) == (other.onClick == null);
 	}
 

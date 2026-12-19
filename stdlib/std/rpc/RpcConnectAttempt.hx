@@ -1,4 +1,4 @@
-package haxeon.rpc;
+package std.rpc;
 
 /** Cancels pending work; after completion it must not close the transferred transport. */
 interface RpcConnectAttempt {

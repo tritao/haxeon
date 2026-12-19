@@ -8,6 +8,7 @@ import haxeon.ui.core.UiContext;
 import haxeon.ui.host.UiApplication;
 import haxeon.ui.host.UiHostContext;
 import nativekit.ffi.NativeKitTypes;
+import std.text.StringBuilder;
 #if !wasm
 import nativekit.ffi.NativeKitGpu;
 import testing.ExplorerSoak;
@@ -126,9 +127,9 @@ class ShowcaseApp implements UiFrameApplication {
 	function openGraphics():Void {
 		var text:Null<String> = null;
 		if (config.benchmark == TextHeavy) {
-			var repeated = new StringBuf();
+			var repeated = new StringBuilder();
 			for (_ in 0...8)
-				repeated.add("NativeKit — مرحبا — שלום — こんにちは 👋 · ");
+				repeated.append("NativeKit — مرحبا — שלום — こんにちは 👋 · ");
 			text = repeated.toString();
 		}
 		var lab = new Showcase(host.fonts, text, false);

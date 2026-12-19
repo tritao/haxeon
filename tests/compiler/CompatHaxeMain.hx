@@ -7,7 +7,8 @@ import compiler.driver.CompilerArguments;
 import project.PackageManifest;
 
 /**
- * ADR 0047: legacy Haxe 4 compatibility APIs (`haxe.*`, `sys.*`) are opt-in via `--compat=haxe` / `compat = ["haxe"]`.
+ * ADR 0047: legacy Haxe 4 compatibility APIs (`haxe.*`, `sys.*`, and gated top-level compat modules) are opt-in via
+ * `--compat=haxe` / `compat = ["haxe"]`.
  */
 class CompatHaxeMain {
 	static function main():Void {
@@ -15,11 +16,24 @@ class CompatHaxeMain {
 		testRejectedWithoutCompat("import sys.FileSystem;\nfunction main():Bool return FileSystem.exists(\".\");\n",
 			"std.fs.Files");
 		testRejectedWithoutCompat("function main():Void { haxe.Json.parse(\"{}\"); }\n", "std.json.Json");
+		testRejectedWithoutCompat("function main():Bool return new EReg(\"a+\", \"\").match(\"aaa\");\n",
+			"std.regex.Regex");
+		testRejectedWithoutCompat("import EReg;\nfunction main():Bool return new EReg(\"a+\", \"\").match(\"aaa\");\n",
+			"std.regex.Regex");
+		testRejectedWithoutCompat("function main():Float return DateTools.seconds(1.0);\n", "std.time.*");
+		testRejectedWithoutCompat("function main():Void { Xml.parse(\"<a/>\"); }\n", "std.*");
+		testRejectedWithoutCompat("function main():Int { var xs:List<Int> = []; return xs.length; }\n",
+			"Array or std.collections.Deque");
+		testRejectedWithoutCompat("import List;\nfunction main():Int { var xs:List<Int> = []; return xs.length; }\n",
+			"Array or std.collections.Deque");
+		testRejectedWithoutCompat("function main():String { var b = new StringBuf(); b.add(\"hi\"); return b.toString(); }\n",
+			"std.text.StringBuilder or std.bytes.BytesBuffer");
 		testAllowedWithCompat();
 		testPureStdAllowedByDefault();
+		testStdStackTraceAllowedByDefault();
 		testArgumentsAndCacheKeys();
 		testManifestParsing();
-		Sys.println("PASS: --compat=haxe and compat = [\"haxe\"] gate legacy haxe.*/sys.* cleanly");
+		Sys.println("PASS: --compat=haxe and compat = [\"haxe\"] gate legacy haxe.*/sys.* and top-level compat classes cleanly");
 	}
 
 	static function testRejectedWithoutCompat(source:String, expectedReplacement:String):Void {
@@ -50,7 +64,14 @@ class CompatHaxeMain {
 			"import sys.FileSystem;",
 			"function main():Int {",
 			"  var parsed = Json.parse(\"{\\\"ok\\\":true}\");",
-			"  return parsed != null && FileSystem.exists(\".\") ? 0 : 1;",
+			"  var re = new EReg(\"a+\", \"\");",
+			"  var sec = DateTools.seconds(1.0);",
+			"  var xml = Xml.parse(\"<a/>\");",
+			"  var list = new List<Int>();",
+			"  list.add(1);",
+			"  var buf = new StringBuf();",
+			"  buf.add(\"ok\");",
+			"  return parsed != null && FileSystem.exists(\".\") && re.match(\"aaa\") && sec > 0 && xml != null && list.length == 1 && buf.toString() == \"ok\" ? 0 : 1;",
 			"}"
 		].join("\n"));
 		compiler.compile("Main");
@@ -65,6 +86,23 @@ class CompatHaxeMain {
 			"    case Ok(v): v.field(\"ok\") != null ? 0 : 1;",
 			"    case Err(_): 1;",
 			"  };",
+			"}"
+		].join("\n"));
+		compiler.compile("Main");
+	}
+
+	static function testStdStackTraceAllowedByDefault():Void {
+		var compiler = new Compiler("stdlib");
+		compiler.update("Main.hx", [
+			"import std.StackTrace;",
+			"function helper():StackTrace return StackTrace.callStack();",
+			"function main():Int {",
+			"  var trace = helper();",
+			"  var text = StackTrace.format(trace);",
+			"  var ex = new Exception(\"boom\");",
+			"  var exText = StackTrace.toString(ex.stackTrace);",
+			"  var thrown = StackTrace.exceptionStack();",
+			"  return trace.length >= 0 && text != null && exText != null && thrown.length >= 0 ? 0 : 1;",
 			"}"
 		].join("\n"));
 		compiler.compile("Main");

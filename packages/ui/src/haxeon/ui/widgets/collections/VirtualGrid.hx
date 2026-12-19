@@ -129,7 +129,7 @@ struct VirtualGrid implements Stateful<VirtualGridState> implements Equatable {
 			&& sameWidths(columnWidths, other.columnWidths) && virtualization == other.virtualization
 			&& fallbackViewportWidth == other.fallbackViewportWidth
 			&& fallbackViewportHeight == other.fallbackViewportHeight
-			&& haxeon.Diff.mask(viewportStyle, other.viewportStyle) == 0;
+			&& std.Diff.mask(viewportStyle, other.viewportStyle) == 0;
 	}
 
 	static function sameWidths(a:Null<Array<Float>>, b:Null<Array<Float>>):Bool {

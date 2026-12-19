@@ -225,10 +225,10 @@ function main():Int {
 	if (ChoiceEffects.count != 1) return 41;
 
 	var pointHolder = new PointHolder(new FlatPoint(1, 2));
-	var expectedHash = haxeon.Hashing.hash(pointHolder), hashBefore = hostAllocatedBytes(), hashTotal = 0;
-	var pointHash = haxeon.Hashing.mix(haxeon.Hashing.mix(17, haxeon.Hashing.hash(1.0)), haxeon.Hashing.hash(2.0));
-	if (expectedHash != haxeon.Hashing.mix(17, pointHash)) return 32;
-	for (i in 0...10000) if (haxeon.Hashing.hash(pointHolder) == expectedHash) hashTotal++;
+	var expectedHash = std.Hashing.hash(pointHolder), hashBefore = hostAllocatedBytes(), hashTotal = 0;
+	var pointHash = std.Hashing.mix(std.Hashing.mix(17, std.Hashing.hash(1.0)), std.Hashing.hash(2.0));
+	if (expectedHash != std.Hashing.mix(17, pointHash)) return 32;
+	for (i in 0...10000) if (std.Hashing.hash(pointHolder) == expectedHash) hashTotal++;
 	if (hashTotal != 10000 || hostAllocatedBytes() - hashBefore > 4096) return 31;
 	var nativeHolder = new NativeHolder();
 	nativeHolder.value = new NativeShape(1, 0);
@@ -252,7 +252,7 @@ function main():Int {
 	var equal:Null<Value> = new Value(42, "managed");
 	if (a.value != equal) return 24;
 	var firstValue:Value = cast a.value, secondValue:Value = cast equal;
-	if (haxeon.Hashing.hash(firstValue) != haxeon.Hashing.hash(secondValue)) return 25;
+	if (std.Hashing.hash(firstValue) != std.Hashing.hash(secondValue)) return 25;
 	var expectedValue:Value = cast a.value;
 	var equalityBefore = hostAllocatedBytes(), equalityTotal = 0;
 	for (i in 0...10000) {

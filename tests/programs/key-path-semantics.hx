@@ -202,7 +202,7 @@ function main():Int {
 	var right = rightCompose(\SpecRoot.rect, \SpecRect.point, \SpecPoint.x);
 	var readable = readableCompose(\SpecRoot.rect, \SpecRect.point, \SpecPoint.x);
 	if (left != right || left != readable || left != \SpecRoot.rect.point.x) return 14;
-	if (haxeon.Hashing.hash(left) != haxeon.Hashing.hash(readable)) return 15;
+	if (std.Hashing.hash(left) != std.Hashing.hash(readable)) return 15;
 	if (left.toString() != "\\SpecRoot.rect.point.x") return 16;
 	left.set(root, 29);
 	if (right.get(root) != 29 || readable.get(root) != 29) return 17;

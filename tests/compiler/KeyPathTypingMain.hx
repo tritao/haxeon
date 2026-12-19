@@ -40,7 +40,7 @@ class KeyPathTypingMain {
 			+ 'function compose(p:WritableKeyPath<Root,Child>,q:WritableKeyPath<Child,Int>):WritableKeyPath<Root,Int> return p.then(q); '
 			+ 'function main():Int { var r=new Root(); var p=compose(\\Root.child,\\Child.x); '
 			+ 'p.set(r,42); if(p != \\Root.child.x) return 1; '
-			+ 'if(haxeon.Hashing.hash(p) != haxeon.Hashing.hash(\\Root.child.x)) return 2; '
+			+ 'if(std.Hashing.hash(p) != std.Hashing.hash(\\Root.child.x)) return 2; '
 			+ 'if(p.toString() != "\\\\Root.child.x") return 3; return p.get(r); }');
 		if (new compiler.ir.inspect.IrInterpreter(composition).run('Main.main') != 42)
 			throw 'Escaped composition or identity failed';
@@ -75,7 +75,7 @@ class KeyPathTypingMain {
 		expectError(node + 'function write(p:KeyPath<Node,Int>, n:Node):Void p.set(n,1); ', '\\Node.width',
 			'read-only KeyPath');
 		expectError(node, '(\\Node.width).then(\\Node.height)', 'matching intermediate types');
-		expectError('class Model implements Diffable { public var x:Int=0; } function bit(p:KeyPath<Model,Int>):Int return haxeon.Diff.bit(p); ',
+		expectError('class Model implements Diffable { public var x:Int=0; } function bit(p:KeyPath<Model,Int>):Int return std.Diff.bit(p); ',
 			'\\Model.x', 'requires a known direct-field key path');
 		for (inlineEnabled in [false, true]) {
 			var c = new compiler.Compiler("stdlib");

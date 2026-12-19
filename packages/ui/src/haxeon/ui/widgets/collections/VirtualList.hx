@@ -115,7 +115,7 @@ struct VirtualList implements Stateful<VirtualListState> implements Equatable {
 			&& itemBuilder == other.itemBuilder && slotBuilder == other.slotBuilder && keyForIndex == other.keyForIndex
 			&& itemMetadata == other.itemMetadata && controller == other.controller
 			&& virtualization == other.virtualization && fallbackViewportHeight == other.fallbackViewportHeight
-			&& haxeon.Diff.mask(viewportStyle, other.viewportStyle) == 0;
+			&& std.Diff.mask(viewportStyle, other.viewportStyle) == 0;
 	}
 
 	public function createState(context:BuildContext):VirtualListState

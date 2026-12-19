@@ -1,5 +1,5 @@
-import haxeon.Equality;
-import haxeon.Hashing;
+import std.Equality;
+import std.Hashing;
 
 abstract IntId(Int) {
 	public inline function new(value:Int) this = value;

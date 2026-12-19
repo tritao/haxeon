@@ -1,4 +1,4 @@
-package haxeon.rpc;
+package std.rpc;
 
 /** Wire representation of an RPC error. */
 @:wire typedef RpcErrorData = {

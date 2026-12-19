@@ -7,8 +7,8 @@ class EqualityMain {
 	static function main():Void {
 		var compiler = new Compiler("stdlib");
 		compiler.update("Main.hx",
-			'import haxeon.Equality;
-import haxeon.Hashing;
+			'import std.Equality;
+import std.Hashing;
 struct Point implements Hashable {
   public var x:Float;
   public var y:Float;

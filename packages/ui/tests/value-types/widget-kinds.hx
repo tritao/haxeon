@@ -40,7 +40,7 @@ function main():Int {
 		|| offsetof<WidgetCases>("marker") != 24) return 1;
 	var initial = new WidgetCases(), values:Array<WidgetCases> = [initial];
 	var copy = values[0];
-	if (initial != copy || haxeon.Hashing.hash(initial) != haxeon.Hashing.hash(copy)) return 2;
+	if (initial != copy || std.Hashing.hash(initial) != std.Hashing.hash(copy)) return 2;
 	values[0].button = ButtonVariant.Navigation;
 	values[0].spinner = SpinnerKind.Pulse;
 	values[0].progress = ProgressMode.Indeterminate;

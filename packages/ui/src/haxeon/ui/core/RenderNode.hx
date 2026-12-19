@@ -835,10 +835,10 @@ class RenderNode {
 
 	function fingerprintText(text:Null<String>, label:Null<String>):Int {
 		var hash = fingerprintHash.reset();
-		hash.addInt(haxeon.Diff.fingerprint(style)).addInt(visualKind.rawValue).addString(text)
+		hash.addInt(std.Diff.fingerprint(style)).addInt(visualKind.rawValue).addString(text)
 			.addInt(measureVersion).addBool(hitTestSelf).addBool(focusable).addBool(enabled).addString(label);
 		var color = textColor;
-		if (color != null) hash.addInt(haxeon.Hashing.hash(color));
+		if (color != null) hash.addInt(std.Hashing.hash(color));
 		hash.addInt(children.length);
 		return hash.a ^ (hash.b * 31);
 	}
@@ -1478,41 +1478,41 @@ class RenderNode {
 	}
 
 	/** LayoutStyle fields by what a change to them invalidates; every field is in at least one (styleFieldsClassified). */
-	static final StyleLayoutFields:Int = haxeon.Diff.bit(\NodeStyle.width) | haxeon.Diff.bit(\NodeStyle.height)
-		| haxeon.Diff.bit(\NodeStyle.aspectRatio) | haxeon.Diff.bit(\NodeStyle.direction)
-		| haxeon.Diff.bit(\NodeStyle.childAlignX) | haxeon.Diff.bit(\NodeStyle.childAlignY)
-		| haxeon.Diff.bit(\NodeStyle.childDistribution) | haxeon.Diff.bit(\NodeStyle.positioning)
-		| haxeon.Diff.bit(\NodeStyle.wrapMode) | haxeon.Diff.bit(\NodeStyle.rowGap)
-		| haxeon.Diff.bit(\NodeStyle.columnGap) | haxeon.Diff.bit(\NodeStyle.alignSelf)
-		| haxeon.Diff.bit(\NodeStyle.positionX) | haxeon.Diff.bit(\NodeStyle.positionY)
-		| haxeon.Diff.bit(\NodeStyle.padding) | haxeon.Diff.bit(\NodeStyle.childGap);
-	static final StyleHitFields:Int = haxeon.Diff.bit(\NodeStyle.zIndex) | haxeon.Diff.bit(\NodeStyle.clipToParent)
-		| haxeon.Diff.bit(\NodeStyle.overlay) | haxeon.Diff.bit(\NodeStyle.clipHorizontal)
-		| haxeon.Diff.bit(\NodeStyle.clipVertical) | haxeon.Diff.bit(\NodeStyle.visible);
-	static final StylePaintFields:Int = StyleHitFields | haxeon.Diff.bit(\NodeStyle.background)
-		| haxeon.Diff.bit(\NodeStyle.radiusTopLeft) | haxeon.Diff.bit(\NodeStyle.radiusTopRight)
-		| haxeon.Diff.bit(\NodeStyle.radiusBottomRight) | haxeon.Diff.bit(\NodeStyle.radiusBottomLeft);
-	static final StyleTransformFields:Int = haxeon.Diff.bit(\NodeStyle.transform)
-		| haxeon.Diff.bit(\NodeStyle.transformOriginX) | haxeon.Diff.bit(\NodeStyle.transformOriginY);
+	static final StyleLayoutFields:Int = std.Diff.bit(\NodeStyle.width) | std.Diff.bit(\NodeStyle.height)
+		| std.Diff.bit(\NodeStyle.aspectRatio) | std.Diff.bit(\NodeStyle.direction)
+		| std.Diff.bit(\NodeStyle.childAlignX) | std.Diff.bit(\NodeStyle.childAlignY)
+		| std.Diff.bit(\NodeStyle.childDistribution) | std.Diff.bit(\NodeStyle.positioning)
+		| std.Diff.bit(\NodeStyle.wrapMode) | std.Diff.bit(\NodeStyle.rowGap)
+		| std.Diff.bit(\NodeStyle.columnGap) | std.Diff.bit(\NodeStyle.alignSelf)
+		| std.Diff.bit(\NodeStyle.positionX) | std.Diff.bit(\NodeStyle.positionY)
+		| std.Diff.bit(\NodeStyle.padding) | std.Diff.bit(\NodeStyle.childGap);
+	static final StyleHitFields:Int = std.Diff.bit(\NodeStyle.zIndex) | std.Diff.bit(\NodeStyle.clipToParent)
+		| std.Diff.bit(\NodeStyle.overlay) | std.Diff.bit(\NodeStyle.clipHorizontal)
+		| std.Diff.bit(\NodeStyle.clipVertical) | std.Diff.bit(\NodeStyle.visible);
+	static final StylePaintFields:Int = StyleHitFields | std.Diff.bit(\NodeStyle.background)
+		| std.Diff.bit(\NodeStyle.radiusTopLeft) | std.Diff.bit(\NodeStyle.radiusTopRight)
+		| std.Diff.bit(\NodeStyle.radiusBottomRight) | std.Diff.bit(\NodeStyle.radiusBottomLeft);
+	static final StyleTransformFields:Int = std.Diff.bit(\NodeStyle.transform)
+		| std.Diff.bit(\NodeStyle.transformOriginX) | std.Diff.bit(\NodeStyle.transformOriginY);
 
 	/** Whether every NodeStyle field invalidates something when it changes: a new field must join a group above. */
 	public static function styleFieldsClassified():Bool return (StyleLayoutFields
-		| StylePaintFields | StyleHitFields | StyleTransformFields) == haxeon.Diff.all<NodeStyle>();
+		| StylePaintFields | StyleHitFields | StyleTransformFields) == std.Diff.all<NodeStyle>();
 
 	/** Classifies concrete RenderNode mutations that bypass computed styles. */
 	function layoutInputDiffFlags(previous:RenderNode):UiDirtyFlag {
 		var flags = UiDirtyFlag.empty();
 		var beforeStyle = previous.style;
 		var afterStyle = style;
-		// Generated from LayoutStyle's fields (haxeon.Diff); styleFieldsClassified checks each is in a group below.
-		var changed = haxeon.Diff.mask(beforeStyle, afterStyle);
+		// Generated from LayoutStyle's fields (std.Diff); styleFieldsClassified checks each is in a group below.
+		var changed = std.Diff.mask(beforeStyle, afterStyle);
 		if ((changed & StyleLayoutFields) != 0) flags |= UiDirtyFlag.NeedsLayout;
-		if ((changed & StylePaintFields) != 0 || !haxeon.Equality.equals(previous.textColor,
+		if ((changed & StylePaintFields) != 0 || !std.Equality.equals(previous.textColor,
 			textColor)) flags |= UiDirtyFlag.NeedsPaint;
 		if ((changed & StyleHitFields) != 0) flags |= UiDirtyFlag.NeedsHitGeometry;
 		if ((changed & StyleTransformFields) != 0) flags |= UiDirtyFlag.NeedsComposite | UiDirtyFlag.NeedsHitGeometry;
-		if (!haxeon.Equality.equals(previous.peekTextStyle(), peekTextStyle())
-			|| !haxeon.Equality.equals(previous.peekParagraphStyle(),
+		if (!std.Equality.equals(previous.peekTextStyle(), peekTextStyle())
+			|| !std.Equality.equals(previous.peekParagraphStyle(),
 			peekParagraphStyle())) flags |= UiDirtyFlag.NeedsTextLayout | UiDirtyFlag.NeedsPaint
 			| UiDirtyFlag.NeedsLayout;
 		return flags;

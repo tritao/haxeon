@@ -44,7 +44,7 @@ class SharedHelperOwnershipMain {
 	static final folded = "x.a == y.a";
 
 	static function requester(name:String, body:String):String
-		return 'import haxeon.Hashing;\nclass $name { public static function check(x:Key, y:Key):Bool return $body; }';
+		return 'import std.Hashing;\nclass $name { public static function check(x:Key, y:Key):Bool return $body; }';
 
 	/** A move can leave two copies of one helper. Only the current owner decides its body. */
 	static function assemblyOrder():Void {

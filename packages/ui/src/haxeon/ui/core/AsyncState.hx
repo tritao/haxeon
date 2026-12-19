@@ -28,7 +28,7 @@ enum AsyncState<T> implements Equatable {
 			case [Ready(a), Ready(b)]:
 				final left:Dynamic = a;
 				final right:Dynamic = b;
-				haxeon.Equality.sameForChange(left, right);
+				std.Equality.sameForChange(left, right);
 			case _: false;
 		};
 	}

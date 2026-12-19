@@ -1004,8 +1004,8 @@ class LanguageServiceMain {
 		var path = "WireAndRpc.hx",
 			source =
 				'
-import haxeon.rpc.RpcConnection;
-import haxeon.rpc.RpcMethod;
+import std.rpc.RpcConnection;
+import std.rpc.RpcMethod;
 import std.wire.JsonWire;
 import std.wire.MessagePack;
 

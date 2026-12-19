@@ -108,7 +108,7 @@ struct DockWorkspace implements Stateful<DockWorkspaceState> implements Equatabl
 		if (model != other.model || availableHeight != other.availableHeight || availableWidth != other.availableWidth
 			|| headerActions != other.headerActions || headerActionsRevision != other.headerActionsRevision
 			|| zoomedPanel != other.zoomedPanel || !sameIds(expandedGroup, other.expandedGroup)
-			|| !sameIds(hiddenPanels, other.hiddenPanels) || haxeon.Diff.mask(style, other.style) != 0) return false;
+			|| !sameIds(hiddenPanels, other.hiddenPanels) || std.Diff.mask(style, other.style) != 0) return false;
 		for (id => content in panelContents) if (other.panelContents.get(id) != content) return false;
 		for (id in other.panelContents.keys()) if (!panelContents.exists(id)) return false;
 		return true;
@@ -836,7 +836,7 @@ internal class DockTextWidthCache {
 			entryCount = 0;
 		}
 		var key = new DockTextWidthKey(label, textStyle, paragraphStyle);
-		var hash = haxeon.Hashing.hash(key);
+		var hash = std.Hashing.hash(key);
 		var bucket = buckets.get(hash);
 		if (bucket != null) for (index in 0...bucket.length) if (bucket[index].key == key) return bucket[index].width;
 		var layout = TextLayout.create(fonts, label, 100000.0, textStyle, paragraphStyle);

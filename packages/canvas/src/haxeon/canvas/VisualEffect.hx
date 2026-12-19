@@ -87,7 +87,7 @@ class VisualEffect {
 
 	/** Whether two optional colors are equal, both absent included. */
 	public static function equalColor(left:Null<Color>, right:Null<Color>):Bool
-		return haxeon.Equality.equals(left, right);
+		return std.Equality.equals(left, right);
 
 	/** The color `amount` of the way from `left` to `right`, each channel interpolated linearly. */
 	public static function interpolateColor(left:Color, right:Color, amount:Float):Color

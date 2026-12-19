@@ -1,4 +1,4 @@
-import haxeon.Equality;
+import std.Equality;
 
 typedef GuardRecord = {x:Int, y:Int};
 

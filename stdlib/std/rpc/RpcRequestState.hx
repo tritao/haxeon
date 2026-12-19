@@ -1,4 +1,4 @@
-package haxeon.rpc;
+package std.rpc;
 
 import std.time.Instant;
 import std.time.TimeSource;
@@ -18,7 +18,7 @@ class RpcRequestState {
 	public var finished(default, null):Bool = false;
 
 	final time:TimeSource;
-	@:allow(haxeon.rpc.RpcContext) var onCancel:Null<Void->Void>;
+	@:allow(std.rpc.RpcContext) var onCancel:Null<Void->Void>;
 
 	internal function new(id:Int, deadline:Instant, time:TimeSource) {
 		this.id = id;

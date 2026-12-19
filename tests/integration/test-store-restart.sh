@@ -24,7 +24,7 @@ store=$work/store
 build() {
 	local run=$1
 	shift
-	if ! (cd "$haxeon_root" && "$("$haxeon_root/scripts/hashlink-path.sh")/hl" "$compiler" "--build-mode=$mode" \
+	if ! (cd "$haxeon_root" && "$("$haxeon_root/scripts/hashlink-path.sh")/hl" "$compiler" "--build-mode=$mode" --compat=haxe \
 		"--entry=$compiler_entry" "${roots[@]/#/--root=}" "--sources-file=$work/sources.txt" \
 		"--build-cache=$store" --verbosity=diagnostic "--output=$work/$run.hl" "$@") > "$work/$run.log" 2>&1; then
 		tail -n 40 "$work/$run.log" >&2

@@ -22,9 +22,9 @@ import haxeon.ui.core.View;
 import haxeon.ui.core.ViewRoot;
 import std.test.Expect;
 
-import haxe.io.Bytes;
 import haxeon.ui.TextLayout;
 import haxeon.ui.TextLayout.TextPosition;
+import std.bytes.Bytes;
 
 class LayoutSessionSmoke {
 	static function rejectsTransaction(node:RenderNode):Bool {

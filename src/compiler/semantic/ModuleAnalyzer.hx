@@ -1170,7 +1170,13 @@ class ModuleAnalyzer {
 	static function isGatedCompatModule(path:String):Bool {
 		if (path == "haxe" || StringTools.startsWith(path, "haxe."))
 			return !isInternalCompatBridge(path);
-		return path == "sys" || StringTools.startsWith(path, "sys.");
+		if (path == "sys" || StringTools.startsWith(path, "sys."))
+			return true;
+		return matchesCompatPath(path, "EReg")
+			|| matchesCompatPath(path, "DateTools")
+			|| matchesCompatPath(path, "Xml")
+			|| matchesCompatPath(path, "List")
+			|| matchesCompatPath(path, "StringBuf");
 	}
 
 	/** Compiler-internal `haxe.*` bridge types temporarily exempt while migrating to `std.*` (ADR 0047 §3). */
@@ -1211,6 +1217,16 @@ class ModuleAnalyzer {
 			return "std.net.*";
 		if (StringTools.startsWith(path, "sys.thread."))
 			return "std.thread.*";
+		if (matchesCompatPath(path, "EReg"))
+			return "std.regex.Regex";
+		if (matchesCompatPath(path, "DateTools"))
+			return "std.time.*";
+		if (matchesCompatPath(path, "Xml"))
+			return "std.*";
+		if (matchesCompatPath(path, "List"))
+			return "Array or std.collections.Deque";
+		if (matchesCompatPath(path, "StringBuf"))
+			return "std.text.StringBuilder or std.bytes.BytesBuffer";
 		return "std.*";
 	}
 

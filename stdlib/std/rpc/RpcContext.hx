@@ -1,7 +1,7 @@
-package haxeon.rpc;
+package std.rpc;
 
-import haxe.io.Bytes;
 import std.async.Future;
+import std.bytes.Bytes;
 
 /**
  * What a handler answers a request through: `respond` or `fail`, once. A request can be cancelled or expire while the

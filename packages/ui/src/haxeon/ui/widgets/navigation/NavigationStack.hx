@@ -85,7 +85,7 @@ struct NavigationStack implements Stateful<NavigationStackState> implements Equa
 		return controller == other.controller && styleId == other.styleId
 			&& swipeBackEnabled == other.swipeBackEnabled
 			&& (onBack == null) == (other.onBack == null)
-			&& haxeon.Diff.mask(style, other.style) == 0;
+			&& std.Diff.mask(style, other.style) == 0;
 	}
 
 	public function createState(context:BuildContext):NavigationStackState

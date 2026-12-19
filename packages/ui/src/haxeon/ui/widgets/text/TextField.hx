@@ -334,10 +334,10 @@ struct TextField implements Stateful<TextFieldState> implements Equatable {
 	/** Whether `other` describes the same TextField. */
 	public function equals(other:TextField):Bool {
 		if (styleId != other.styleId || value != other.value || renderWhitespace != other.renderWhitespace
-			|| !haxeon.Equality.equals(whitespaceColor, other.whitespaceColor) || label != other.label
+			|| !std.Equality.equals(whitespaceColor, other.whitespaceColor) || label != other.label
 			|| placeholder != other.placeholder || ellipsizeWhenUnfocused != other.ellipsizeWhenUnfocused
-			|| multiline != other.multiline || imeAction != other.imeAction || haxeon.Diff.mask(style, other.style) != 0
-			|| textStyle != other.textStyle || !haxeon.Equality.equals(textColor, other.textColor)
+			|| multiline != other.multiline || imeAction != other.imeAction || std.Diff.mask(style, other.style) != 0
+			|| textStyle != other.textStyle || !std.Equality.equals(textColor, other.textColor)
 			|| presentationRevision != other.presentationRevision
 			|| historyManagedExternally != other.historyManagedExternally
 			|| enabled != other.enabled || readOnly != other.readOnly || followTail != other.followTail

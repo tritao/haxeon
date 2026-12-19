@@ -37,14 +37,14 @@ Legacy Haxe 4 compatibility APIs — `haxe.*`, `sys.*`, and legacy top-level Hax
 - **Manifest (`haxeon.toml` / `haxeon.json`):** `compat = ["haxe"]` enables Haxe 4 compatibility for the project. When omitted, `compat` defaults to `[]` (`compatHaxe == false`).
 - **CLI / Compiler flags:** `--compat=haxe` enables Haxe 4 compatibility; `--no-compat=haxe` disables it (overriding the manifest). The last flag wins.
 - **Diagnostics:** When `compatHaxe == false`, user code that imports or references a gated legacy `haxe.*` or `sys.*` module receives a clear `E2001` diagnostic naming the canonical `std.*` replacement (when known) and explaining how to opt in via `--compat=haxe` or `compat = ["haxe"]` in `haxeon.toml`.
-- **Legacy top-level modules:** Gating begins with `haxe.*` and `sys.*` in the module analyzer; legacy top-level compatibility modules (`EReg`, `DateTools`, `Std`, `Sys`, `Math`, `StringTools`, `Lambda`, `Reflect`, `Date`, `List`, `StringBuf`, `Type`, `Xml`) follow under the same `--compat=haxe` / `compat = ["haxe"]` gate as remaining call sites migrate to `std.*` and built-in methods.
+- **Legacy top-level modules:** Gating covers `haxe.*`, `sys.*`, and the first wave of legacy top-level compatibility modules (`EReg`, `DateTools`, `Xml`, `List`, `StringBuf`). Remaining top-level compatibility modules (`Std`, `Sys`, `Math`, `StringTools`, `Lambda`, `Reflect`, `Date`, `Type`) follow under the same `--compat=haxe` / `compat = ["haxe"]` gate as remaining call sites migrate to `std.*` and built-in methods.
 
 ### 3. Compiler-internal bridge types (transitional exemption)
 
 A small set of `haxe.*` types are still referenced directly by compiler lowering, runtime support, or transitional `stdlib/` bridges:
 
 - `haxe.PosInfos` (migrating to `std.SourceLocation`)
-- `haxe.CallStack` (used by `std.Exception` and Wasm stack reporting)
+- `haxe.CallStack` (canonical Haxeon stack capture now lives in `std.StackTrace` and `Exception.stackTrace`; `haxe.CallStack` remains temporarily exempt while `Exception.stack` and Wasm uncaught stack reporting finish migrating)
 - `haxe.Int64` (built-in `Int64` is already primitive per ADR 0007 §26; `haxe.Int64` hosts legacy static helpers and internal lowering hooks)
 - `haxe.Exception` and `haxe.ValueException` (compatibility aliases for prelude `std.Exception` and `std.ValueException`)
 - `haxe.Rest` (rest-parameter representation)

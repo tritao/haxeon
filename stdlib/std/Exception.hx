@@ -1,6 +1,6 @@
 package std;
 
-import haxe.CallStack;
+import std.StackTrace;
 
 /**
 	The base of what code throws (docs/design/ERROR_MODEL.md): a misuse throws an `Exception`, and an expected failure is a
@@ -18,7 +18,13 @@ class Exception {
 	 * The call stack where the exception was made, innermost frame first; for one made for a thrown value, where that
 	 * was thrown. Named when first read.
 	 */
-	public var stack(get, never):CallStack;
+	public var stackTrace(get, never):StackTrace;
+
+	/**
+	 * The Haxe 4 compatibility call stack where the exception was made, innermost frame first; for one made for a thrown
+	 * value, where that was thrown. Named when first read. Prefer `stackTrace` in new Haxeon code.
+	 */
+	public var stack(get, never):haxe.CallStack;
 
 	/** The exception this one was thrown for, in a chain: what was caught when this was made, or null. */
 	public var previous(default, null):Null<Exception>;
@@ -44,28 +50,41 @@ class Exception {
 		The frames taken when this exception was made, until `stack` names them: the frames calling the constructor, or for an
 		exception made for a value already thrown (`caught`), the frames of that throw (`fromThrow`).
 	**/
-	final stackFrames:CallStack.StackFrames;
+	final stackFrames:StackTrace.StackFrames;
 
 	final fromThrow:Bool;
 
-	/** `stack` once read: null until then. */
-	var namedStack:Null<CallStack>;
+	/** `stackTrace` once read: null until then. */
+	var namedStackTrace:Null<StackTrace>;
 
-	/** Takes the call stack and initializes fields; purity is inferred from `CallStack`'s pure stack-capture natives. */
+	/** `stack` once read: null until then. */
+	var namedStack:Null<haxe.CallStack>;
+
+	/** Takes the call stack and initializes fields; purity is inferred from `StackTrace`'s pure stack-capture natives. */
 	public function new(message:String, ?previous:Exception, ?native:Dynamic) {
 		this.message = message;
 		this.previous = previous;
 		fromThrow = native != null;
-		stackFrames = CallStack.takeFrames(fromThrow);
+		stackFrames = StackTrace.takeFrames(fromThrow);
 		this.native = native == null ? this : native;
 	}
 
+	/** Names the frames on the first read and keeps the trace: every read sees the same trace, so reading it changes nothing. */
+	@:pure function get_stackTrace():StackTrace {
+		var named = namedStackTrace;
+		if (named != null)
+			return named;
+		var trace = fromThrow ? StackTrace.thrownStack(stackFrames) : StackTrace.constructorStack(stackFrames);
+		namedStackTrace = trace;
+		return trace;
+	}
+
 	/** Names the frames on the first read and keeps the stack: every read sees the same stack, so reading it changes nothing. */
-	@:pure function get_stack():CallStack {
+	@:pure function get_stack():haxe.CallStack {
 		var named = namedStack;
 		if (named != null)
 			return named;
-		var stack = fromThrow ? CallStack.thrownStack(stackFrames) : CallStack.constructorStack(stackFrames);
+		var stack = fromThrow ? haxe.CallStack.thrownStack(stackFrames) : haxe.CallStack.constructorStack(stackFrames);
 		namedStack = stack;
 		return stack;
 	}
@@ -87,16 +106,16 @@ class Exception {
 	**/
 	public function details():String {
 		if (previous == null)
-			return 'Exception: ${toString()}${CallStack.toString(stack)}';
+			return 'Exception: ${toString()}${StackTrace.format(stackTrace)}';
 		var result = "",
 			current:Null<Exception> = this,
 			after:Null<Exception> = null;
 		while (current != null) {
 			if (after == null)
-				result = 'Exception: ${current.message}${CallStack.toString(current.stack)}' + result;
+				result = 'Exception: ${current.message}${StackTrace.format(current.stackTrace)}' + result;
 			else
 				result =
-					'Exception: ${current.message}${CallStack.toString(current.stack.subtract(after.stack))}\n\nNext '
+					'Exception: ${current.message}${StackTrace.format(current.stackTrace.subtract(after.stackTrace))}\n\nNext '
 					+ result;
 			after = current;
 			current = current.previous;

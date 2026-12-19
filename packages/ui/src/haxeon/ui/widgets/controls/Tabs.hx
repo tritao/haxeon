@@ -149,7 +149,7 @@ struct Tabs implements Stateful<TabsState> implements Equatable {
 	/** Whether `other` describes the same Tabs. */
 	public function equals(other:Tabs):Bool {
 		if (styleId != other.styleId || selectionMode != other.selectionMode || items.length != other.items.length
-			|| haxeon.Diff.mask(style, other.style) != 0 || !Child.same(headerTrailing, other.headerTrailing)
+			|| std.Diff.mask(style, other.style) != 0 || !Child.same(headerTrailing, other.headerTrailing)
 			|| onTabHeaderBuilt != other.onTabHeaderBuilt || (onChange == null) != (other.onChange == null)
 			|| (onTabContextMenu == null) != (other.onTabContextMenu == null) || dragged() != other.dragged()
 			|| keepPages != other.keepPages)

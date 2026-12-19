@@ -1,4 +1,4 @@
-import haxeon.Hashing;
+import std.Hashing;
 struct Key implements Hashable {
 	public var x:Int;
 	public function new(x:Int) this.x = x;

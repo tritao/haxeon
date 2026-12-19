@@ -53,7 +53,7 @@ struct Snackbar implements Component implements Equatable {
 	public function equals(other:Snackbar):Bool {
 		return styleId == other.styleId && text == other.text && actionLabel == other.actionLabel
 			&& (onAction == null) == (other.onAction == null)
-			&& haxeon.Diff.mask(style, other.style) == 0;
+			&& std.Diff.mask(style, other.style) == 0;
 	}
 
 	public function body(context:BuildContext):ViewRoot return buildBar(context, context.rootId(Kind.name));

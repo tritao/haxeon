@@ -127,7 +127,7 @@ struct ListView implements Stateful<ListViewState> implements Equatable {
 			&& activateOnClick == other.activateOnClick && onScroll == other.onScroll
 			&& itemMetadata == other.itemMetadata && virtualization == other.virtualization
 			&& fallbackViewportHeight == other.fallbackViewportHeight
-			&& haxeon.Diff.mask(viewportStyle, other.viewportStyle) == 0;
+			&& std.Diff.mask(viewportStyle, other.viewportStyle) == 0;
 	}
 
 	public function createState(context:BuildContext):ListViewState

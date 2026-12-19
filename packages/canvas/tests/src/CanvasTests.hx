@@ -1,4 +1,3 @@
-import haxe.io.Bytes;
 import haxeon.canvas.Canvas;
 import haxeon.canvas.Canvas.CompositeMode;
 import haxeon.canvas.Color;
@@ -19,6 +18,7 @@ import haxeon.canvas.TextLayout;
 import haxeon.canvas.TextStyle;
 import haxeon.canvas.TextStyle.ParagraphStyle;
 import haxeon.canvas.VisualEffect.BlurEffect;
+import std.bytes.Bytes;
 
 final TEST_FONT_PATH = "../../../vendor/nativekit/modules/canvas/vendor/skribidi/example/data/IBMPlexSans-Regular.ttf";
 

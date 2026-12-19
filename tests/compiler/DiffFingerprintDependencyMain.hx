@@ -13,8 +13,8 @@ class DiffFingerprintDependencyMain {
 			compiler.update("Main.hx",
 				'class Snapshot implements Diffable { public var value:Int; public function new(value:Int) this.value=value; } '
 				+ 'function main():Int { var a=new Snapshot(42), b=new Snapshot(43); '
-				+ 'var hash=haxeon.Diff.fingerprint(a); '
-				+ 'return hash==17*31+42 && haxeon.Diff.fingerprint(b)!=hash ? 42 : 1; }');
+				+ 'var hash=std.Diff.fingerprint(a); '
+				+ 'return hash==17*31+42 && std.Diff.fingerprint(b)!=hash ? 42 : 1; }');
 			compiler.configure("fingerprint-dependency", "test", []);
 			compiler.options = new CompileOptions({inlining: inlineEnabled});
 			if (new IrInterpreter(compiler.compile("Main").ir).run("Main.main") != 42)

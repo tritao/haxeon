@@ -13,9 +13,12 @@ import haxeon.ui.core.View;
 import haxeon.ui.widgets.Keyed;
 import haxeon.ui.widgets.layout.Row;
 import haxeon.ui.widgets.text.Text;
+import std.regex.Regex;
 
 /** Alternatives use “or”; whitespace separates sequential chords, + joins simultaneous keys. */
 class ShortcutKeycaps implements View {
+	static final whitespacePattern = Regex.compile("\\s+").unwrap();
+
 	final shortcut:String;
 	final selected:Bool;
 
@@ -31,7 +34,7 @@ class ShortcutKeycaps implements View {
 		for (alternative in shortcut.split(",")) {
 			if (children.length > 0) children.push(new Keyed("or-" + children.length,
 				new Text("or", null, color, TextStyleOverride.text(11.0))));
-			var chords = ~/\s+/g.split(alternative.trim());
+			var chords = whitespacePattern.split(alternative.trim());
 			for (chord in chords) {
 				if (chord.isEmpty()) continue;
 				var keys = chord.split("+");

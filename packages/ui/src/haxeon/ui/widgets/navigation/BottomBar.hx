@@ -79,11 +79,11 @@ struct BottomBar implements Component implements Equatable {
 	public function equals(other:BottomBar):Bool {
 		if (styleId != other.styleId || selected != other.selected || onSelect != other.onSelect
 			|| bottomInset != other.bottomInset || items.length != other.items.length
-			|| haxeon.Diff.mask(style, other.style) != 0) return false;
+			|| std.Diff.mask(style, other.style) != 0) return false;
 		for (index in 0...items.length) {
 			var a = items[index];
 			var b = other.items[index];
-			if (a.id != b.id || a.label != b.label || a.badge != b.badge || !haxeon.Equality.equals(a.icon, b.icon))
+			if (a.id != b.id || a.label != b.label || a.badge != b.badge || !std.Equality.equals(a.icon, b.icon))
 				return false;
 		}
 		return true;

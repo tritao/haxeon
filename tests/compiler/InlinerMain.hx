@@ -71,7 +71,7 @@ class InlinerMain {
 			+ "class Exact { public final v:Value; public function new(v:Value) this.v = v; } "
 			+ "class Holder { final exact:Null<Exact>; public var value(get, never):Value; public function new() exact = null; "
 			+ "inline function get_value():Value return exact == null ? new Value(4) : exact.v; } "
-			+ "function same(a:Holder, b:Holder):Bool return haxeon.Equality.equals(a.value, b.value); "
+			+ "function same(a:Holder, b:Holder):Bool return std.Equality.equals(a.value, b.value); "
 			+ "function main():Int return same(new Holder(), new Holder()) ? 42 : 0;");
 		compiler.ir.passes.values.IrValueConstructors.rewrite(equality);
 		compiler.ir.passes.values.IrValuePhiScalarization.rewrite(equality);

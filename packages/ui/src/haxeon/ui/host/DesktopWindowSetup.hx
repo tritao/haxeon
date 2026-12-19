@@ -7,6 +7,7 @@ import haxeon.ui.host.UiHostContext;
 import haxeon.ui.host.UiHostOptions;
 import nativekit.ffi.NativeKit;
 import nativekit.ffi.NativeKitTypes;
+import std.StackTrace;
 import std.bytes.Bytes;
 import std.fs.FileHandle;
 import std.fs.Files;
@@ -250,7 +251,7 @@ internal class EventRecording {
 		line(record("failure", [
 			new JsonField("stage", Text('${error.stage}')),
 			new JsonField("message", Text(error.message)),
-			new JsonField("stack", Text(haxe.CallStack.toString((error.previous ?? error).stack))),
+			new JsonField("stack", Text(StackTrace.format((error.previous ?? error).stackTrace))),
 			new JsonField("appState", appState)
 		]));
 	}

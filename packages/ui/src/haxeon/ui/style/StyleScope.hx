@@ -1,7 +1,7 @@
 package haxeon.ui.style;
 
-import haxeon.Hashing;
 import haxeon.ui.theme.ThemeTokens;
+import std.Hashing;
 
 /**
  * The sheets scoped to the subtree being built: a container's sheet, over those of the containers around it. A chain is

@@ -350,7 +350,7 @@ internal class AccessibilitySnapshotNode {
 			bounds:Rect, flags:Int, semantics:Semantics):Bool {
 		return this.parentId == parentId && this.flags == flags && this.childIndex == childIndex
 			&& role == semantics.role
-			&& this.states == states && this.actions == actions && haxeon.Equality.equals(this.bounds, bounds)
+			&& this.states == states && this.actions == actions && std.Equality.equals(this.bounds, bounds)
 			&& label == semantics.label && sameValueAs(semantics) && sameFloat(numericValue, semantics.numericValue)
 			&& sameFloat(numericMinimum, semantics.numericMinimum)
 			&& sameFloat(numericMaximum, semantics.numericMaximum)
@@ -367,7 +367,7 @@ internal class AccessibilitySnapshotNode {
 	public function sameAs(other:AccessibilitySnapshotNode):Bool {
 		return id == other.id && flags == other.flags && parentId == other.parentId && childIndex == other.childIndex
 			&& role == other.role
-			&& states == other.states && actions == other.actions && haxeon.Equality.equals(bounds, other.bounds)
+			&& states == other.states && actions == other.actions && std.Equality.equals(bounds, other.bounds)
 			&& label == other.label && sameSnapshotValue(other) && sameFloat(numericValue, other.numericValue)
 			&& sameFloat(numericMinimum, other.numericMinimum) && sameFloat(numericMaximum, other.numericMaximum)
 			&& textStart == other.textStart && documentLength == other.documentLength

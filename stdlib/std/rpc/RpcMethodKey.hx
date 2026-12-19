@@ -1,4 +1,4 @@
-package haxeon.rpc;
+package std.rpc;
 
 /** How a request names its method: each kind of name is its own namespace. */
 @:wire enum RpcMethodKey {

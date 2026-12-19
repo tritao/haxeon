@@ -21,6 +21,7 @@ import haxeon.ui.host.UiOverlay;
 import nativekit.ffi.NativeKitTypes.WindowOptions as NativeWindowOptions;
 import std.builtin.FloatMethods;
 import std.test.Expect;
+import std.text.StringBuilder;
 
 import haxeon.ui.LayoutSession;
 import haxeon.ui.Paint;
@@ -260,8 +261,8 @@ class FrameworkSmoke {
 	}
 
 	static function unwrappedLayoutShapesOnlyWhatIsNeeded(fonts:FontCollection):Bool {
-		var value = new StringBuf();
-		for (line in 0...20000) value.add(line % 500
+		var value = new StringBuilder();
+		for (line in 0...20000) value.append(line % 500
 			== 250 ? "é🙂 emoji line " + line + "\n" : "plain unwrapped line " + line + "\n");
 		var style = new ParagraphStyle(haxeon.ui.TextStyle.TextWrap.None);
 		var editor = new TextEditorState(fonts, value.toString(), null, style);
@@ -320,8 +321,8 @@ class FrameworkSmoke {
 	/** An editor whose document is edited by its owner, as an edit-intent handler does, relays out only the edit and
 		ends where a fresh layout of the same text would; rows stay right across edits, syncs and width changes. */
 	static function externalEditsRelayoutCorrectly(fonts:FontCollection):Bool {
-		var value = new StringBuf();
-		for (line in 0...300) value.add("é🙂 external " + line + (line % 7
+		var value = new StringBuilder();
+		for (line in 0...300) value.append("é🙂 external " + line + (line % 7
 			== 0 ? " with a longer line that wraps at narrow widths" : "") + "\n");
 		var document = new haxeon.editor.TextDocument(value.toString());
 		var editor = new TextEditorState(fonts, "", null, null, document);
@@ -417,8 +418,8 @@ class FrameworkSmoke {
 	/** Without wrapping, a width change leaves left-aligned groups as they are and moves right-to-left ones. An editor
 		resized to each width matches a layout made at that width directly, which never takes the width-change path. */
 	static function unwrappedWidthChangesMatchFreshLayout(fonts:FontCollection):Bool {
-		var value = new StringBuf();
-		for (line in 0...200) value.add(line == 0 ? "שלום עולם " + line + "\n" : "unwrapped line " + line + "\n");
+		var value = new StringBuilder();
+		for (line in 0...200) value.append(line == 0 ? "שלום עולם " + line + "\n" : "unwrapped line " + line + "\n");
 		var editor = new TextEditorState(fonts, value.toString(), null,
 			new ParagraphStyle(haxeon.ui.TextStyle.TextWrap.None));
 		// A group that starts with right-to-left text takes that direction, so its start alignment is the right edge.
@@ -453,8 +454,8 @@ class FrameworkSmoke {
 	}
 
 	static function newlineChunksValid(fonts:FontCollection):Bool {
-		var value = new StringBuf();
-		for (line in 0...220) value.add("é🙂 x " + line + "\n");
+		var value = new StringBuilder();
+		for (line in 0...220) value.append("é🙂 x " + line + "\n");
 		var editor = new TextEditorState(fonts, value.toString());
 		editor.paragraphStyle = editor.paragraphStyle.withLineHeight(24.0);
 		editor.updateLayout(400.0);
@@ -474,8 +475,8 @@ class FrameworkSmoke {
 			var start = step == 0 ? 0 : offsets.paragraphRangeAtIndex(step >= 3 ? 190 : 63).start;
 			var end = step == 2 ? offsets.paragraphRangeAtIndex(67).start : start;
 			if (step == 5) {
-				var many = new StringBuf();
-				for (_ in 0...140) many.add("overflow α🙂\n");
+				var many = new StringBuilder();
+				for (_ in 0...140) many.append("overflow α🙂\n");
 				// Exercise local splitting above the hard 128-paragraph bound.
 				if (!editor.replace(start, start, many.toString()))
 					throw new Exception("chunk overflow insertion was ignored");
@@ -548,8 +549,8 @@ class FrameworkSmoke {
 	}
 
 	static function foregroundRangesValid(fonts:FontCollection):Bool {
-		var value = new StringBuf();
-		for (_ in 0...150) value.add("é🙂x\n");
+		var value = new StringBuilder();
+		for (_ in 0...150) value.append("é🙂x\n");
 		var editor = new TextEditorState(fonts, value.toString());
 		editor.updateLayout(200.0);
 		var measured = editor.layout.measure();
@@ -657,8 +658,8 @@ class FrameworkSmoke {
 		var moved = new TextDecoration(3, 7, color, Underline).rectangles(editor.layout, 0.0, 100.0);
 		if (moved.length == 0 || moved[0].x <= rects[0].x) throw new Exception("decoration geometry after edit");
 		editor.dispose();
-		var value = new StringBuf();
-		for (_ in 0...150) value.add("abc\n");
+		var value = new StringBuilder();
+		for (_ in 0...150) value.append("abc\n");
 		var layered = new TextEditorState(decorationFonts, value.toString());
 		layered.updateLayout(200.0);
 		var calls = 0;
@@ -913,8 +914,8 @@ class FrameworkSmoke {
 			return 276;
 		}
 		rtlLayout.dispose();
-		var longText = new StringBuf();
-		for (_ in 0...1000) longText.add("x");
+		var longText = new StringBuilder();
+		for (_ in 0...1000) longText.append("x");
 		var clippingEditor = new TextEditorState(fonts, longText.toString());
 		clippingEditor.updateLayout(100.0);
 		var visibleGeometry = clippingEditor.layout.selectionRangeRects(new TextPosition(0, 0),
@@ -1776,7 +1777,7 @@ class FrameworkSmoke {
 		if (indeterminateSemantics == null || !indeterminateSemantics.states.contains(AccessibilityState.Busy)
 			|| indeterminateSemantics.states.contains(AccessibilityState.ReadOnly)
 			|| context.animations.activeCount == 0) return 232;
-		var imageBytes = haxe.io.Bytes.alloc(16);
+		var imageBytes = std.bytes.Bytes.alloc(16);
 		for (index in 0...16) imageBytes.set(index, 255);
 		var image = Image.create(2, 2, ImageFormat.Rgba8, imageBytes);
 		var loadedImage = Image.loadFile(TestFiles.IMAGE, ImageFilter.Nearest);

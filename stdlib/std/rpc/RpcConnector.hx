@@ -1,4 +1,4 @@
-package haxeon.rpc;
+package std.rpc;
 
 /** How an `RpcClient` opens a transport to its peer, once for each connection it makes. */
 interface RpcConnector {

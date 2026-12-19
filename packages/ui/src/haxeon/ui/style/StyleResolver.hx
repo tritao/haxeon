@@ -1,6 +1,6 @@
 package haxeon.ui.style;
 
-import haxeon.Hashing;
+import std.Hashing;
 import std.reactive.Signal;
 
 import haxeon.ui.Color;
@@ -70,36 +70,36 @@ internal class StyleResolver {
 	var hasTransitions = false;
 	var hasIdentityRules = false;
 
-	static final LocalGroup1:Int = haxeon.Diff.bit(\LayoutStyle.width)
-		| haxeon.Diff.bit(\LayoutStyle.height)
-		| haxeon.Diff.bit(\LayoutStyle.direction)
-		| haxeon.Diff.bit(\LayoutStyle.childAlignX)
-		| haxeon.Diff.bit(\LayoutStyle.childAlignY)
-		| haxeon.Diff.bit(\LayoutStyle.childDistribution)
-		| haxeon.Diff.bit(\LayoutStyle.padding)
-		| haxeon.Diff.bit(\LayoutStyle.childGap)
-		| haxeon.Diff.bit(\LayoutStyle.background);
-	static final LocalGroup2:Int = haxeon.Diff.bit(\LayoutStyle.radiusTopLeft)
-		| haxeon.Diff.bit(\LayoutStyle.radiusTopRight)
-		| haxeon.Diff.bit(\LayoutStyle.radiusBottomLeft)
-		| haxeon.Diff.bit(\LayoutStyle.radiusBottomRight)
-		| haxeon.Diff.bit(\LayoutStyle.clipHorizontal)
-		| haxeon.Diff.bit(\LayoutStyle.clipVertical)
-		| haxeon.Diff.bit(\LayoutStyle.visible)
-		| haxeon.Diff.bit(\LayoutStyle.clipToParent)
-		| haxeon.Diff.bit(\LayoutStyle.overlay);
-	static final LocalGroup3:Int = haxeon.Diff.bit(\LayoutStyle.aspectRatio)
-		| haxeon.Diff.bit(\LayoutStyle.positioning)
-		| haxeon.Diff.bit(\LayoutStyle.wrapMode)
-		| haxeon.Diff.bit(\LayoutStyle.rowGap)
-		| haxeon.Diff.bit(\LayoutStyle.columnGap)
-		| haxeon.Diff.bit(\LayoutStyle.alignSelf)
-		| haxeon.Diff.bit(\LayoutStyle.positionX)
-		| haxeon.Diff.bit(\LayoutStyle.positionY)
-		| haxeon.Diff.bit(\LayoutStyle.zIndex);
-	static final LocalGroup4:Int = haxeon.Diff.bit(\LayoutStyle.transform)
-		| haxeon.Diff.bit(\LayoutStyle.transformOriginX)
-		| haxeon.Diff.bit(\LayoutStyle.transformOriginY);
+	static final LocalGroup1:Int = std.Diff.bit(\LayoutStyle.width)
+		| std.Diff.bit(\LayoutStyle.height)
+		| std.Diff.bit(\LayoutStyle.direction)
+		| std.Diff.bit(\LayoutStyle.childAlignX)
+		| std.Diff.bit(\LayoutStyle.childAlignY)
+		| std.Diff.bit(\LayoutStyle.childDistribution)
+		| std.Diff.bit(\LayoutStyle.padding)
+		| std.Diff.bit(\LayoutStyle.childGap)
+		| std.Diff.bit(\LayoutStyle.background);
+	static final LocalGroup2:Int = std.Diff.bit(\LayoutStyle.radiusTopLeft)
+		| std.Diff.bit(\LayoutStyle.radiusTopRight)
+		| std.Diff.bit(\LayoutStyle.radiusBottomLeft)
+		| std.Diff.bit(\LayoutStyle.radiusBottomRight)
+		| std.Diff.bit(\LayoutStyle.clipHorizontal)
+		| std.Diff.bit(\LayoutStyle.clipVertical)
+		| std.Diff.bit(\LayoutStyle.visible)
+		| std.Diff.bit(\LayoutStyle.clipToParent)
+		| std.Diff.bit(\LayoutStyle.overlay);
+	static final LocalGroup3:Int = std.Diff.bit(\LayoutStyle.aspectRatio)
+		| std.Diff.bit(\LayoutStyle.positioning)
+		| std.Diff.bit(\LayoutStyle.wrapMode)
+		| std.Diff.bit(\LayoutStyle.rowGap)
+		| std.Diff.bit(\LayoutStyle.columnGap)
+		| std.Diff.bit(\LayoutStyle.alignSelf)
+		| std.Diff.bit(\LayoutStyle.positionX)
+		| std.Diff.bit(\LayoutStyle.positionY)
+		| std.Diff.bit(\LayoutStyle.zIndex);
+	static final LocalGroup4:Int = std.Diff.bit(\LayoutStyle.transform)
+		| std.Diff.bit(\LayoutStyle.transformOriginX)
+		| std.Diff.bit(\LayoutStyle.transformOriginY);
 	static final LocalAllGroups:Int = LocalGroup1 | LocalGroup2 | LocalGroup3 | LocalGroup4;
 
 	/** Number of cacheable resolutions served from the computed-style cache. */
@@ -583,65 +583,65 @@ internal class StyleResolver {
 	static function localFingerprint(local:LayoutStyle):Int {
 		var fields = local.assigned;
 		if (fields == 0) return 0;
-		if ((fields & ~LocalAllGroups) != 0) return haxeon.Diff.fingerprint(local);
+		if ((fields & ~LocalAllGroups) != 0) return std.Diff.fingerprint(local);
 		var hash = mix(17, fields);
 		if ((fields & LocalGroup1) != 0) {
-			if ((fields & haxeon.Diff.bit(\LayoutStyle.width)) != 0) hash = mix(hash, Hashing.hash(local.width));
-			if ((fields & haxeon.Diff.bit(\LayoutStyle.height)) != 0) hash = mix(hash, Hashing.hash(local.height));
-			if ((fields & haxeon.Diff.bit(\LayoutStyle.direction)) != 0) hash = mix(hash,
+			if ((fields & std.Diff.bit(\LayoutStyle.width)) != 0) hash = mix(hash, Hashing.hash(local.width));
+			if ((fields & std.Diff.bit(\LayoutStyle.height)) != 0) hash = mix(hash, Hashing.hash(local.height));
+			if ((fields & std.Diff.bit(\LayoutStyle.direction)) != 0) hash = mix(hash,
 				Hashing.hash(local.direction));
-			if ((fields & haxeon.Diff.bit(\LayoutStyle.childAlignX)) != 0) hash = mix(hash,
+			if ((fields & std.Diff.bit(\LayoutStyle.childAlignX)) != 0) hash = mix(hash,
 				Hashing.hash(local.childAlignX));
-			if ((fields & haxeon.Diff.bit(\LayoutStyle.childAlignY)) != 0) hash = mix(hash,
+			if ((fields & std.Diff.bit(\LayoutStyle.childAlignY)) != 0) hash = mix(hash,
 				Hashing.hash(local.childAlignY));
-			if ((fields & haxeon.Diff.bit(\LayoutStyle.childDistribution)) != 0) hash = mix(hash,
+			if ((fields & std.Diff.bit(\LayoutStyle.childDistribution)) != 0) hash = mix(hash,
 				Hashing.hash(local.childDistribution));
-			if ((fields & haxeon.Diff.bit(\LayoutStyle.padding)) != 0) hash = mix(hash, Hashing.hash(local.padding));
-			if ((fields & haxeon.Diff.bit(\LayoutStyle.childGap)) != 0) hash = mix(hash, Hashing.hash(local.childGap));
-			if ((fields & haxeon.Diff.bit(\LayoutStyle.background)) != 0) hash = mix(hash,
+			if ((fields & std.Diff.bit(\LayoutStyle.padding)) != 0) hash = mix(hash, Hashing.hash(local.padding));
+			if ((fields & std.Diff.bit(\LayoutStyle.childGap)) != 0) hash = mix(hash, Hashing.hash(local.childGap));
+			if ((fields & std.Diff.bit(\LayoutStyle.background)) != 0) hash = mix(hash,
 				Hashing.hash(local.background));
 		}
 		if ((fields & LocalGroup2) != 0) {
-			if ((fields & haxeon.Diff.bit(\LayoutStyle.radiusTopLeft)) != 0) hash = mix(hash,
+			if ((fields & std.Diff.bit(\LayoutStyle.radiusTopLeft)) != 0) hash = mix(hash,
 				Hashing.hash(local.radiusTopLeft));
-			if ((fields & haxeon.Diff.bit(\LayoutStyle.radiusTopRight)) != 0) hash = mix(hash,
+			if ((fields & std.Diff.bit(\LayoutStyle.radiusTopRight)) != 0) hash = mix(hash,
 				Hashing.hash(local.radiusTopRight));
-			if ((fields & haxeon.Diff.bit(\LayoutStyle.radiusBottomLeft)) != 0) hash = mix(hash,
+			if ((fields & std.Diff.bit(\LayoutStyle.radiusBottomLeft)) != 0) hash = mix(hash,
 				Hashing.hash(local.radiusBottomLeft));
-			if ((fields & haxeon.Diff.bit(\LayoutStyle.radiusBottomRight)) != 0) hash = mix(hash,
+			if ((fields & std.Diff.bit(\LayoutStyle.radiusBottomRight)) != 0) hash = mix(hash,
 				Hashing.hash(local.radiusBottomRight));
-			if ((fields & haxeon.Diff.bit(\LayoutStyle.clipHorizontal)) != 0) hash = mix(hash,
+			if ((fields & std.Diff.bit(\LayoutStyle.clipHorizontal)) != 0) hash = mix(hash,
 				local.clipHorizontal ? 1 : 0);
-			if ((fields & haxeon.Diff.bit(\LayoutStyle.clipVertical)) != 0) hash = mix(hash,
+			if ((fields & std.Diff.bit(\LayoutStyle.clipVertical)) != 0) hash = mix(hash,
 				local.clipVertical ? 1 : 0);
-			if ((fields & haxeon.Diff.bit(\LayoutStyle.visible)) != 0) hash = mix(hash, local.visible ? 1 : 0);
-			if ((fields & haxeon.Diff.bit(\LayoutStyle.clipToParent)) != 0) hash = mix(hash,
+			if ((fields & std.Diff.bit(\LayoutStyle.visible)) != 0) hash = mix(hash, local.visible ? 1 : 0);
+			if ((fields & std.Diff.bit(\LayoutStyle.clipToParent)) != 0) hash = mix(hash,
 				local.clipToParent ? 1 : 0);
-			if ((fields & haxeon.Diff.bit(\LayoutStyle.overlay)) != 0) hash = mix(hash, local.overlay ? 1 : 0);
+			if ((fields & std.Diff.bit(\LayoutStyle.overlay)) != 0) hash = mix(hash, local.overlay ? 1 : 0);
 		}
 		if ((fields & LocalGroup3) != 0) {
-			if ((fields & haxeon.Diff.bit(\LayoutStyle.aspectRatio)) != 0) hash = mix(hash,
+			if ((fields & std.Diff.bit(\LayoutStyle.aspectRatio)) != 0) hash = mix(hash,
 				Hashing.hash(local.aspectRatio));
-			if ((fields & haxeon.Diff.bit(\LayoutStyle.positioning)) != 0) hash = mix(hash,
+			if ((fields & std.Diff.bit(\LayoutStyle.positioning)) != 0) hash = mix(hash,
 				Hashing.hash(local.positioning));
-			if ((fields & haxeon.Diff.bit(\LayoutStyle.wrapMode)) != 0) hash = mix(hash, Hashing.hash(local.wrapMode));
-			if ((fields & haxeon.Diff.bit(\LayoutStyle.rowGap)) != 0) hash = mix(hash, Hashing.hash(local.rowGap));
-			if ((fields & haxeon.Diff.bit(\LayoutStyle.columnGap)) != 0) hash = mix(hash,
+			if ((fields & std.Diff.bit(\LayoutStyle.wrapMode)) != 0) hash = mix(hash, Hashing.hash(local.wrapMode));
+			if ((fields & std.Diff.bit(\LayoutStyle.rowGap)) != 0) hash = mix(hash, Hashing.hash(local.rowGap));
+			if ((fields & std.Diff.bit(\LayoutStyle.columnGap)) != 0) hash = mix(hash,
 				Hashing.hash(local.columnGap));
-			if ((fields & haxeon.Diff.bit(\LayoutStyle.alignSelf)) != 0) hash = mix(hash,
+			if ((fields & std.Diff.bit(\LayoutStyle.alignSelf)) != 0) hash = mix(hash,
 				Hashing.hash(local.alignSelf));
-			if ((fields & haxeon.Diff.bit(\LayoutStyle.positionX)) != 0) hash = mix(hash,
+			if ((fields & std.Diff.bit(\LayoutStyle.positionX)) != 0) hash = mix(hash,
 				Hashing.hash(local.positionX));
-			if ((fields & haxeon.Diff.bit(\LayoutStyle.positionY)) != 0) hash = mix(hash,
+			if ((fields & std.Diff.bit(\LayoutStyle.positionY)) != 0) hash = mix(hash,
 				Hashing.hash(local.positionY));
-			if ((fields & haxeon.Diff.bit(\LayoutStyle.zIndex)) != 0) hash = mix(hash, local.zIndex);
+			if ((fields & std.Diff.bit(\LayoutStyle.zIndex)) != 0) hash = mix(hash, local.zIndex);
 		}
 		if ((fields & LocalGroup4) != 0) {
-			if ((fields & haxeon.Diff.bit(\LayoutStyle.transform)) != 0) hash = mix(hash,
+			if ((fields & std.Diff.bit(\LayoutStyle.transform)) != 0) hash = mix(hash,
 				Hashing.hash(local.transform));
-			if ((fields & haxeon.Diff.bit(\LayoutStyle.transformOriginX)) != 0) hash = mix(hash,
+			if ((fields & std.Diff.bit(\LayoutStyle.transformOriginX)) != 0) hash = mix(hash,
 				Hashing.hash(local.transformOriginX));
-			if ((fields & haxeon.Diff.bit(\LayoutStyle.transformOriginY)) != 0) hash = mix(hash,
+			if ((fields & std.Diff.bit(\LayoutStyle.transformOriginY)) != 0) hash = mix(hash,
 				Hashing.hash(local.transformOriginY));
 		}
 		return hash;
@@ -676,64 +676,64 @@ internal class StyleResolver {
 		var fields = a.assigned;
 		if (fields != b.assigned) return false;
 		if (fields == 0) return true;
-		if ((fields & ~LocalAllGroups) != 0) return haxeon.Diff.mask(a, b) == 0;
+		if ((fields & ~LocalAllGroups) != 0) return std.Diff.mask(a, b) == 0;
 		if ((fields & LocalGroup1) != 0) {
-			if ((fields & haxeon.Diff.bit(\LayoutStyle.width)) != 0 && !sameAxis(a.width, b.width)) return false;
-			if ((fields & haxeon.Diff.bit(\LayoutStyle.height)) != 0 && !sameAxis(a.height, b.height)) return false;
-			if ((fields & haxeon.Diff.bit(\LayoutStyle.direction)) != 0 && a.direction != b.direction) return false;
-			if ((fields & haxeon.Diff.bit(\LayoutStyle.childAlignX)) != 0
+			if ((fields & std.Diff.bit(\LayoutStyle.width)) != 0 && !sameAxis(a.width, b.width)) return false;
+			if ((fields & std.Diff.bit(\LayoutStyle.height)) != 0 && !sameAxis(a.height, b.height)) return false;
+			if ((fields & std.Diff.bit(\LayoutStyle.direction)) != 0 && a.direction != b.direction) return false;
+			if ((fields & std.Diff.bit(\LayoutStyle.childAlignX)) != 0
 				&& a.childAlignX != b.childAlignX) return false;
-			if ((fields & haxeon.Diff.bit(\LayoutStyle.childAlignY)) != 0
+			if ((fields & std.Diff.bit(\LayoutStyle.childAlignY)) != 0
 				&& a.childAlignY != b.childAlignY) return false;
-			if ((fields & haxeon.Diff.bit(\LayoutStyle.childDistribution)) != 0
+			if ((fields & std.Diff.bit(\LayoutStyle.childDistribution)) != 0
 				&& a.childDistribution != b.childDistribution) return false;
-			if ((fields & haxeon.Diff.bit(\LayoutStyle.padding)) != 0
+			if ((fields & std.Diff.bit(\LayoutStyle.padding)) != 0
 				&& !sameInsets(a.padding, b.padding)) return false;
-			if ((fields & haxeon.Diff.bit(\LayoutStyle.childGap)) != 0
+			if ((fields & std.Diff.bit(\LayoutStyle.childGap)) != 0
 				&& !sameExactly(a.childGap, b.childGap)) return false;
-			if ((fields & haxeon.Diff.bit(\LayoutStyle.background)) != 0
+			if ((fields & std.Diff.bit(\LayoutStyle.background)) != 0
 				&& !sameColor(a.background, b.background)) return false;
 		}
 		if ((fields & LocalGroup2) != 0) {
-			if ((fields & haxeon.Diff.bit(\LayoutStyle.radiusTopLeft)) != 0
+			if ((fields & std.Diff.bit(\LayoutStyle.radiusTopLeft)) != 0
 				&& !sameExactly(a.radiusTopLeft, b.radiusTopLeft)) return false;
-			if ((fields & haxeon.Diff.bit(\LayoutStyle.radiusTopRight)) != 0
+			if ((fields & std.Diff.bit(\LayoutStyle.radiusTopRight)) != 0
 				&& !sameExactly(a.radiusTopRight, b.radiusTopRight)) return false;
-			if ((fields & haxeon.Diff.bit(\LayoutStyle.radiusBottomLeft)) != 0
+			if ((fields & std.Diff.bit(\LayoutStyle.radiusBottomLeft)) != 0
 				&& !sameExactly(a.radiusBottomLeft, b.radiusBottomLeft)) return false;
-			if ((fields & haxeon.Diff.bit(\LayoutStyle.radiusBottomRight)) != 0
+			if ((fields & std.Diff.bit(\LayoutStyle.radiusBottomRight)) != 0
 				&& !sameExactly(a.radiusBottomRight, b.radiusBottomRight)) return false;
-			if ((fields & haxeon.Diff.bit(\LayoutStyle.clipHorizontal)) != 0
+			if ((fields & std.Diff.bit(\LayoutStyle.clipHorizontal)) != 0
 				&& a.clipHorizontal != b.clipHorizontal) return false;
-			if ((fields & haxeon.Diff.bit(\LayoutStyle.clipVertical)) != 0
+			if ((fields & std.Diff.bit(\LayoutStyle.clipVertical)) != 0
 				&& a.clipVertical != b.clipVertical) return false;
-			if ((fields & haxeon.Diff.bit(\LayoutStyle.visible)) != 0 && a.visible != b.visible) return false;
-			if ((fields & haxeon.Diff.bit(\LayoutStyle.clipToParent)) != 0
+			if ((fields & std.Diff.bit(\LayoutStyle.visible)) != 0 && a.visible != b.visible) return false;
+			if ((fields & std.Diff.bit(\LayoutStyle.clipToParent)) != 0
 				&& a.clipToParent != b.clipToParent) return false;
-			if ((fields & haxeon.Diff.bit(\LayoutStyle.overlay)) != 0 && a.overlay != b.overlay) return false;
+			if ((fields & std.Diff.bit(\LayoutStyle.overlay)) != 0 && a.overlay != b.overlay) return false;
 		}
 		if ((fields & LocalGroup3) != 0) {
-			if ((fields & haxeon.Diff.bit(\LayoutStyle.aspectRatio)) != 0
+			if ((fields & std.Diff.bit(\LayoutStyle.aspectRatio)) != 0
 				&& !sameExactly(a.aspectRatio, b.aspectRatio)) return false;
-			if ((fields & haxeon.Diff.bit(\LayoutStyle.positioning)) != 0
+			if ((fields & std.Diff.bit(\LayoutStyle.positioning)) != 0
 				&& a.positioning != b.positioning) return false;
-			if ((fields & haxeon.Diff.bit(\LayoutStyle.wrapMode)) != 0 && a.wrapMode != b.wrapMode) return false;
-			if ((fields & haxeon.Diff.bit(\LayoutStyle.rowGap)) != 0 && !sameExactly(a.rowGap, b.rowGap)) return false;
-			if ((fields & haxeon.Diff.bit(\LayoutStyle.columnGap)) != 0
+			if ((fields & std.Diff.bit(\LayoutStyle.wrapMode)) != 0 && a.wrapMode != b.wrapMode) return false;
+			if ((fields & std.Diff.bit(\LayoutStyle.rowGap)) != 0 && !sameExactly(a.rowGap, b.rowGap)) return false;
+			if ((fields & std.Diff.bit(\LayoutStyle.columnGap)) != 0
 				&& !sameExactly(a.columnGap, b.columnGap)) return false;
-			if ((fields & haxeon.Diff.bit(\LayoutStyle.alignSelf)) != 0 && a.alignSelf != b.alignSelf) return false;
-			if ((fields & haxeon.Diff.bit(\LayoutStyle.positionX)) != 0
+			if ((fields & std.Diff.bit(\LayoutStyle.alignSelf)) != 0 && a.alignSelf != b.alignSelf) return false;
+			if ((fields & std.Diff.bit(\LayoutStyle.positionX)) != 0
 				&& !sameExactly(a.positionX, b.positionX)) return false;
-			if ((fields & haxeon.Diff.bit(\LayoutStyle.positionY)) != 0
+			if ((fields & std.Diff.bit(\LayoutStyle.positionY)) != 0
 				&& !sameExactly(a.positionY, b.positionY)) return false;
-			if ((fields & haxeon.Diff.bit(\LayoutStyle.zIndex)) != 0 && a.zIndex != b.zIndex) return false;
+			if ((fields & std.Diff.bit(\LayoutStyle.zIndex)) != 0 && a.zIndex != b.zIndex) return false;
 		}
 		if ((fields & LocalGroup4) != 0) {
-			if ((fields & haxeon.Diff.bit(\LayoutStyle.transform)) != 0
+			if ((fields & std.Diff.bit(\LayoutStyle.transform)) != 0
 				&& !sameTransform(a.transform, b.transform)) return false;
-			if ((fields & haxeon.Diff.bit(\LayoutStyle.transformOriginX)) != 0
+			if ((fields & std.Diff.bit(\LayoutStyle.transformOriginX)) != 0
 				&& !sameExactly(a.transformOriginX, b.transformOriginX)) return false;
-			if ((fields & haxeon.Diff.bit(\LayoutStyle.transformOriginY)) != 0
+			if ((fields & std.Diff.bit(\LayoutStyle.transformOriginY)) != 0
 				&& !sameExactly(a.transformOriginY, b.transformOriginY)) return false;
 		}
 		return true;
@@ -855,62 +855,62 @@ internal class StyleResolver {
 		var changed = local.assigned;
 		if (changed == 0) return;
 		var source = LocalWidgetSource;
-		if ((changed & haxeon.Diff.bit(\LayoutStyle.width)) != 0) result.setAxis(StyleProperty.Width, local.width,
+		if ((changed & std.Diff.bit(\LayoutStyle.width)) != 0) result.setAxis(StyleProperty.Width, local.width,
 			source);
-		if ((changed & haxeon.Diff.bit(\LayoutStyle.height)) != 0) result.setAxis(StyleProperty.Height, local.height,
+		if ((changed & std.Diff.bit(\LayoutStyle.height)) != 0) result.setAxis(StyleProperty.Height, local.height,
 			source);
-		if ((changed & haxeon.Diff.bit(\LayoutStyle.direction)) != 0) result.setDirection(local.direction, source);
-		if ((changed & haxeon.Diff.bit(\LayoutStyle.childAlignX)) != 0) result.setChildAlignX(local.childAlignX,
+		if ((changed & std.Diff.bit(\LayoutStyle.direction)) != 0) result.setDirection(local.direction, source);
+		if ((changed & std.Diff.bit(\LayoutStyle.childAlignX)) != 0) result.setChildAlignX(local.childAlignX,
 			source);
-		if ((changed & haxeon.Diff.bit(\LayoutStyle.childAlignY)) != 0) result.setChildAlignY(local.childAlignY,
+		if ((changed & std.Diff.bit(\LayoutStyle.childAlignY)) != 0) result.setChildAlignY(local.childAlignY,
 			source);
-		if ((changed & haxeon.Diff.bit(\LayoutStyle.childDistribution)) != 0)
+		if ((changed & std.Diff.bit(\LayoutStyle.childDistribution)) != 0)
 			result.setChildDistribution(local.childDistribution, source);
-		if ((changed & haxeon.Diff.bit(\LayoutStyle.positioning)) != 0) result.setPositioning(local.positioning,
+		if ((changed & std.Diff.bit(\LayoutStyle.positioning)) != 0) result.setPositioning(local.positioning,
 			source);
-		if ((changed & haxeon.Diff.bit(\LayoutStyle.aspectRatio)) != 0) result.setNumber(StyleProperty.AspectRatio,
+		if ((changed & std.Diff.bit(\LayoutStyle.aspectRatio)) != 0) result.setNumber(StyleProperty.AspectRatio,
 			local.aspectRatio, source);
-		if ((changed & haxeon.Diff.bit(\LayoutStyle.wrapMode)) != 0) result.setWrapMode(local.wrapMode, source);
-		if ((changed & haxeon.Diff.bit(\LayoutStyle.rowGap)) != 0) result.setNumber(StyleProperty.RowGap, local.rowGap,
+		if ((changed & std.Diff.bit(\LayoutStyle.wrapMode)) != 0) result.setWrapMode(local.wrapMode, source);
+		if ((changed & std.Diff.bit(\LayoutStyle.rowGap)) != 0) result.setNumber(StyleProperty.RowGap, local.rowGap,
 			source);
-		if ((changed & haxeon.Diff.bit(\LayoutStyle.columnGap)) != 0) result.setNumber(StyleProperty.ColumnGap,
+		if ((changed & std.Diff.bit(\LayoutStyle.columnGap)) != 0) result.setNumber(StyleProperty.ColumnGap,
 			local.columnGap, source);
-		if ((changed & haxeon.Diff.bit(\LayoutStyle.alignSelf)) != 0) result.setAlignSelf(local.alignSelf, source);
-		if ((changed & haxeon.Diff.bit(\LayoutStyle.positionX)) != 0) result.setNumber(StyleProperty.PositionX,
+		if ((changed & std.Diff.bit(\LayoutStyle.alignSelf)) != 0) result.setAlignSelf(local.alignSelf, source);
+		if ((changed & std.Diff.bit(\LayoutStyle.positionX)) != 0) result.setNumber(StyleProperty.PositionX,
 			local.positionX, source);
-		if ((changed & haxeon.Diff.bit(\LayoutStyle.positionY)) != 0) result.setNumber(StyleProperty.PositionY,
+		if ((changed & std.Diff.bit(\LayoutStyle.positionY)) != 0) result.setNumber(StyleProperty.PositionY,
 			local.positionY, source);
-		if ((changed & haxeon.Diff.bit(\LayoutStyle.zIndex)) != 0) result.setInteger(StyleProperty.ZIndex, local.zIndex,
+		if ((changed & std.Diff.bit(\LayoutStyle.zIndex)) != 0) result.setInteger(StyleProperty.ZIndex, local.zIndex,
 			source);
-		if ((changed & haxeon.Diff.bit(\LayoutStyle.overlay)) != 0) result.setBoolean(StyleProperty.Overlay,
+		if ((changed & std.Diff.bit(\LayoutStyle.overlay)) != 0) result.setBoolean(StyleProperty.Overlay,
 			local.overlay, source);
-		if ((changed & haxeon.Diff.bit(\LayoutStyle.clipToParent)) != 0) result.setBoolean(StyleProperty.ClipToParent,
+		if ((changed & std.Diff.bit(\LayoutStyle.clipToParent)) != 0) result.setBoolean(StyleProperty.ClipToParent,
 			local.clipToParent, source);
-		if ((changed & haxeon.Diff.bit(\LayoutStyle.padding)) != 0) result.setInsets(StyleProperty.Padding,
+		if ((changed & std.Diff.bit(\LayoutStyle.padding)) != 0) result.setInsets(StyleProperty.Padding,
 			local.padding, source);
-		if ((changed & haxeon.Diff.bit(\LayoutStyle.childGap)) != 0) result.setNumber(StyleProperty.ChildGap,
+		if ((changed & std.Diff.bit(\LayoutStyle.childGap)) != 0) result.setNumber(StyleProperty.ChildGap,
 			local.childGap, source);
-		if ((changed & haxeon.Diff.bit(\LayoutStyle.background)) != 0) result.setColor(StyleProperty.Background,
+		if ((changed & std.Diff.bit(\LayoutStyle.background)) != 0) result.setColor(StyleProperty.Background,
 			local.background, source);
-		if ((changed & haxeon.Diff.bit(\LayoutStyle.radiusTopLeft)) != 0) result.setNumber(StyleProperty.RadiusTopLeft,
+		if ((changed & std.Diff.bit(\LayoutStyle.radiusTopLeft)) != 0) result.setNumber(StyleProperty.RadiusTopLeft,
 			local.radiusTopLeft, source);
-		if ((changed & haxeon.Diff.bit(\LayoutStyle.radiusTopRight)) != 0)
+		if ((changed & std.Diff.bit(\LayoutStyle.radiusTopRight)) != 0)
 			result.setNumber(StyleProperty.RadiusTopRight, local.radiusTopRight, source);
-		if ((changed & haxeon.Diff.bit(\LayoutStyle.radiusBottomRight)) != 0)
+		if ((changed & std.Diff.bit(\LayoutStyle.radiusBottomRight)) != 0)
 			result.setNumber(StyleProperty.RadiusBottomRight, local.radiusBottomRight, source);
-		if ((changed & haxeon.Diff.bit(\LayoutStyle.radiusBottomLeft)) != 0)
+		if ((changed & std.Diff.bit(\LayoutStyle.radiusBottomLeft)) != 0)
 			result.setNumber(StyleProperty.RadiusBottomLeft, local.radiusBottomLeft, source);
-		if ((changed & haxeon.Diff.bit(\LayoutStyle.clipHorizontal)) != 0)
+		if ((changed & std.Diff.bit(\LayoutStyle.clipHorizontal)) != 0)
 			result.setBoolean(StyleProperty.ClipHorizontal, local.clipHorizontal, source);
-		if ((changed & haxeon.Diff.bit(\LayoutStyle.clipVertical)) != 0) result.setBoolean(StyleProperty.ClipVertical,
+		if ((changed & std.Diff.bit(\LayoutStyle.clipVertical)) != 0) result.setBoolean(StyleProperty.ClipVertical,
 			local.clipVertical, source);
-		if ((changed & haxeon.Diff.bit(\LayoutStyle.visible)) != 0) result.setBoolean(StyleProperty.Visible,
+		if ((changed & std.Diff.bit(\LayoutStyle.visible)) != 0) result.setBoolean(StyleProperty.Visible,
 			local.visible, source);
-		if ((changed & haxeon.Diff.bit(\LayoutStyle.transform)) != 0) result.setMatrix(StyleProperty.Transform,
+		if ((changed & std.Diff.bit(\LayoutStyle.transform)) != 0) result.setMatrix(StyleProperty.Transform,
 			local.transform, source);
-		if ((changed & haxeon.Diff.bit(\LayoutStyle.transformOriginX)) != 0)
+		if ((changed & std.Diff.bit(\LayoutStyle.transformOriginX)) != 0)
 			result.setNumber(StyleProperty.TransformOriginX, local.transformOriginX, source);
-		if ((changed & haxeon.Diff.bit(\LayoutStyle.transformOriginY)) != 0)
+		if ((changed & std.Diff.bit(\LayoutStyle.transformOriginY)) != 0)
 			result.setNumber(StyleProperty.TransformOriginY, local.transformOriginY, source);
 	}
 

@@ -1,4 +1,4 @@
-package haxeon.rpc;
+package std.rpc;
 
 /**
  * Why an RPC call, connection or handshake failed: what a call's `Future<Result<Response, RpcError>>` settles as its

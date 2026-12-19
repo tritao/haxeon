@@ -49,7 +49,7 @@ class Derived<T> extends ReactiveDependencySet implements Disposable {
 		try {
 			var next = ReactiveRuntime.withTracking(this, compute);
 			finishDependencies();
-			var changed = !initialized || !haxeon.Equality.sameForChange(current, next);
+			var changed = !initialized || !std.Equality.sameForChange(current, next);
 			current = next;
 			initialized = true;
 			publish = (hadValue && changed) || wasFailed;

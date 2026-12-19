@@ -1,6 +1,7 @@
 package haxeon.editor;
 
 import std.bytes.Bytes;
+import std.text.StringBuilder;
 
 /** Caller-owned editable text whose public revision participates in reactive builds. */
 class TextDocument implements Observable {
@@ -109,9 +110,9 @@ class TextDocumentBuffer {
 	/** The whole text, joined from its segments. */
 	public function get_text():String {
 		if (cachedText == null) {
-			var buffer = new StringBuf();
+			var buffer = new StringBuilder();
 			for (segment in segments)
-				buffer.add(segment.text);
+				buffer.append(segment.text);
 			cachedText = buffer.toString();
 		}
 		return cachedText;
@@ -166,14 +167,14 @@ class TextDocumentBuffer {
 		checkRange(start, end);
 		if (start == end)
 			return "";
-		var buffer = new StringBuf();
+		var buffer = new StringBuilder();
 		var first = segmentAt(start);
 		var last = segmentAt(end);
 		for (index in first...last + 1) {
 			var localStart = index == first ? start - codepointStarts[index] : 0;
 			var localEnd = index == last ? end - codepointStarts[index] : segments[index].codepointCount;
 			if (localEnd > localStart)
-				buffer.add(segments[index].sliceCodepoints(localStart, localEnd));
+				buffer.append(segments[index].sliceCodepoints(localStart, localEnd));
 		}
 		return buffer.toString();
 	}

@@ -422,7 +422,7 @@ class BuildContext {
 	/** Non-boxing equivalent of `styleStates` when `local` and `authored` are known non-null. */
 	internal function styleStatesLocal(id:NodeId, identity:StyleIdentity, authored:StyleState,
 			local:LayoutStyle):StyleState {
-		var ownsBackground = (local.assigned & haxeon.Diff.bit(\LayoutStyle.background)) != 0;
+		var ownsBackground = (local.assigned & std.Diff.bit(\LayoutStyle.background)) != 0;
 		return selectedStates(id, identity, ownsBackground) | authored;
 	}
 

@@ -1,6 +1,6 @@
 package haxeon.ui.core;
 
-import haxeon.Hashing;
+import std.Hashing;
 
 /** Caller-chosen stable key; the validated string is the complete identity value. */
 abstract Key(String) {

@@ -97,7 +97,7 @@ struct LayoutStyle implements Diffable implements Equatable {
 	public var assigned(default, null):Int = 0;
 
 	/** The Diff bits of the fields that describe the box: every field but `assigned`, which records them. */
-	public static final valueFields:Int = haxeon.Diff.all<LayoutStyle>() & ~haxeon.Diff.bit(\LayoutStyle.assigned);
+	public static final valueFields:Int = std.Diff.all<LayoutStyle>() & ~std.Diff.bit(\LayoutStyle.assigned);
 
 	/** LayoutAxis, Insets, Color and Transform2D are immutable, so every style can start from the same default values. */
 	static final DefaultAxis:LayoutAxis = LayoutAxis.fit();
@@ -134,157 +134,157 @@ struct LayoutStyle implements Diffable implements Equatable {
 	public function overriddenBy(overrides:Null<LayoutStyle>):LayoutStyle {
 		var result = this;
 		if (overrides != null)
-			haxeon.Diff.assign(result, overrides, overrides.assigned);
+			std.Diff.assign(result, overrides, overrides.assigned);
 		return result;
 	}
 
 	inline function set_width(value:LayoutAxis):LayoutAxis {
-		assigned |= haxeon.Diff.bit(\LayoutStyle.width);
+		assigned |= std.Diff.bit(\LayoutStyle.width);
 		return width = value;
 	}
 
 	inline function set_height(value:LayoutAxis):LayoutAxis {
-		assigned |= haxeon.Diff.bit(\LayoutStyle.height);
+		assigned |= std.Diff.bit(\LayoutStyle.height);
 		return height = value;
 	}
 
 	inline function set_aspectRatio(value:Float):Float {
-		assigned |= haxeon.Diff.bit(\LayoutStyle.aspectRatio);
+		assigned |= std.Diff.bit(\LayoutStyle.aspectRatio);
 		return aspectRatio = value;
 	}
 
 	inline function set_direction(value:LayoutDirection):LayoutDirection {
-		assigned |= haxeon.Diff.bit(\LayoutStyle.direction);
+		assigned |= std.Diff.bit(\LayoutStyle.direction);
 		return direction = value;
 	}
 
 	inline function set_childAlignX(value:LayoutAlignmentX):LayoutAlignmentX {
-		assigned |= haxeon.Diff.bit(\LayoutStyle.childAlignX);
+		assigned |= std.Diff.bit(\LayoutStyle.childAlignX);
 		return childAlignX = value;
 	}
 
 	inline function set_childAlignY(value:LayoutAlignmentY):LayoutAlignmentY {
-		assigned |= haxeon.Diff.bit(\LayoutStyle.childAlignY);
+		assigned |= std.Diff.bit(\LayoutStyle.childAlignY);
 		return childAlignY = value;
 	}
 
 	inline function set_childDistribution(value:LayoutDistribution):LayoutDistribution {
-		assigned |= haxeon.Diff.bit(\LayoutStyle.childDistribution);
+		assigned |= std.Diff.bit(\LayoutStyle.childDistribution);
 		return childDistribution = value;
 	}
 
 	inline function set_positioning(value:LayoutPositioning):LayoutPositioning {
-		assigned |= haxeon.Diff.bit(\LayoutStyle.positioning);
+		assigned |= std.Diff.bit(\LayoutStyle.positioning);
 		return positioning = value;
 	}
 
 	inline function set_wrapMode(value:LayoutWrapMode):LayoutWrapMode {
-		assigned |= haxeon.Diff.bit(\LayoutStyle.wrapMode);
+		assigned |= std.Diff.bit(\LayoutStyle.wrapMode);
 		return wrapMode = value;
 	}
 
 	inline function set_rowGap(value:Float):Float {
-		assigned |= haxeon.Diff.bit(\LayoutStyle.rowGap);
+		assigned |= std.Diff.bit(\LayoutStyle.rowGap);
 		return rowGap = value;
 	}
 
 	inline function set_columnGap(value:Float):Float {
-		assigned |= haxeon.Diff.bit(\LayoutStyle.columnGap);
+		assigned |= std.Diff.bit(\LayoutStyle.columnGap);
 		return columnGap = value;
 	}
 
 	inline function set_alignSelf(value:LayoutSelfAlignment):LayoutSelfAlignment {
-		assigned |= haxeon.Diff.bit(\LayoutStyle.alignSelf);
+		assigned |= std.Diff.bit(\LayoutStyle.alignSelf);
 		return alignSelf = value;
 	}
 
 	inline function set_positionX(value:Float):Float {
-		assigned |= haxeon.Diff.bit(\LayoutStyle.positionX);
+		assigned |= std.Diff.bit(\LayoutStyle.positionX);
 		return positionX = value;
 	}
 
 	inline function set_positionY(value:Float):Float {
-		assigned |= haxeon.Diff.bit(\LayoutStyle.positionY);
+		assigned |= std.Diff.bit(\LayoutStyle.positionY);
 		return positionY = value;
 	}
 
 	inline function set_zIndex(value:Int):Int {
-		assigned |= haxeon.Diff.bit(\LayoutStyle.zIndex);
+		assigned |= std.Diff.bit(\LayoutStyle.zIndex);
 		return zIndex = value;
 	}
 
 	inline function set_clipToParent(value:Bool):Bool {
-		assigned |= haxeon.Diff.bit(\LayoutStyle.clipToParent);
+		assigned |= std.Diff.bit(\LayoutStyle.clipToParent);
 		return clipToParent = value;
 	}
 
 	inline function set_overlay(value:Bool):Bool {
-		assigned |= haxeon.Diff.bit(\LayoutStyle.overlay);
+		assigned |= std.Diff.bit(\LayoutStyle.overlay);
 		return overlay = value;
 	}
 
 	inline function set_padding(value:Insets):Insets {
-		assigned |= haxeon.Diff.bit(\LayoutStyle.padding);
+		assigned |= std.Diff.bit(\LayoutStyle.padding);
 		return padding = value;
 	}
 
 	inline function set_childGap(value:Float):Float {
-		assigned |= haxeon.Diff.bit(\LayoutStyle.childGap);
+		assigned |= std.Diff.bit(\LayoutStyle.childGap);
 		return childGap = value;
 	}
 
 	inline function set_background(value:Color):Color {
-		assigned |= haxeon.Diff.bit(\LayoutStyle.background);
+		assigned |= std.Diff.bit(\LayoutStyle.background);
 		return background = value;
 	}
 
 	inline function set_radiusTopLeft(value:Float):Float {
-		assigned |= haxeon.Diff.bit(\LayoutStyle.radiusTopLeft);
+		assigned |= std.Diff.bit(\LayoutStyle.radiusTopLeft);
 		return radiusTopLeft = value;
 	}
 
 	inline function set_radiusTopRight(value:Float):Float {
-		assigned |= haxeon.Diff.bit(\LayoutStyle.radiusTopRight);
+		assigned |= std.Diff.bit(\LayoutStyle.radiusTopRight);
 		return radiusTopRight = value;
 	}
 
 	inline function set_radiusBottomLeft(value:Float):Float {
-		assigned |= haxeon.Diff.bit(\LayoutStyle.radiusBottomLeft);
+		assigned |= std.Diff.bit(\LayoutStyle.radiusBottomLeft);
 		return radiusBottomLeft = value;
 	}
 
 	inline function set_radiusBottomRight(value:Float):Float {
-		assigned |= haxeon.Diff.bit(\LayoutStyle.radiusBottomRight);
+		assigned |= std.Diff.bit(\LayoutStyle.radiusBottomRight);
 		return radiusBottomRight = value;
 	}
 
 	inline function set_clipHorizontal(value:Bool):Bool {
-		assigned |= haxeon.Diff.bit(\LayoutStyle.clipHorizontal);
+		assigned |= std.Diff.bit(\LayoutStyle.clipHorizontal);
 		return clipHorizontal = value;
 	}
 
 	inline function set_clipVertical(value:Bool):Bool {
-		assigned |= haxeon.Diff.bit(\LayoutStyle.clipVertical);
+		assigned |= std.Diff.bit(\LayoutStyle.clipVertical);
 		return clipVertical = value;
 	}
 
 	inline function set_visible(value:Bool):Bool {
-		assigned |= haxeon.Diff.bit(\LayoutStyle.visible);
+		assigned |= std.Diff.bit(\LayoutStyle.visible);
 		return visible = value;
 	}
 
 	inline function set_transform(value:Transform2D):Transform2D {
-		assigned |= haxeon.Diff.bit(\LayoutStyle.transform);
+		assigned |= std.Diff.bit(\LayoutStyle.transform);
 		return transform = value;
 	}
 
 	inline function set_transformOriginX(value:Float):Float {
-		assigned |= haxeon.Diff.bit(\LayoutStyle.transformOriginX);
+		assigned |= std.Diff.bit(\LayoutStyle.transformOriginX);
 		return transformOriginX = value;
 	}
 
 	inline function set_transformOriginY(value:Float):Float {
-		assigned |= haxeon.Diff.bit(\LayoutStyle.transformOriginY);
+		assigned |= std.Diff.bit(\LayoutStyle.transformOriginY);
 		return transformOriginY = value;
 	}
 

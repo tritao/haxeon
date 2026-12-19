@@ -106,7 +106,7 @@ function main():Int {
 	var unmatched = false;
 	try
 		kind(9)
-	catch (error:haxeon.UnmatchedValue)
+	catch (error:std.UnmatchedValue)
 		unmatched = error.message.indexOf("Unmatched") >= 0;
 	if (!unmatched)
 		return 6;

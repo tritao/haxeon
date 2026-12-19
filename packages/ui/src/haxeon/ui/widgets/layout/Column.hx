@@ -38,7 +38,7 @@ struct Column implements View implements Equatable {
 
 	/** Whether `other` describes the same column: its children alike, in order (`Keyed`), and its box and style ID equal. */
 	public function equals(other:Column):Bool
-		return styleId == other.styleId && haxeon.Diff.mask(style, other.style) == 0
+		return styleId == other.styleId && std.Diff.mask(style, other.style) == 0
 			&& LinearLayout.sameChildren(children, other.children);
 
 

@@ -1,6 +1,6 @@
 package haxeon.ui.style;
 
-import haxeon.Hashing;
+import std.Hashing;
 
 /** Style-facing identity and interaction data for one render node. */
 class StyleTarget {

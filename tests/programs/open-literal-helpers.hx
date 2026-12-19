@@ -1,8 +1,8 @@
 // An object literal's structure is open while its body is typed (docs/design/STRUCTURE_VALUES.md, slice 5): what is generated
 // for a type of its own (a generic specialization, an equality or hash helper, a map key's) closes it there first, so its
 // name is final when the helper is named.
-import haxeon.Equality;
-import haxeon.Hashing;
+import std.Equality;
+import std.Hashing;
 
 class Bag<T> {
 	public var items:Array<T> = [];

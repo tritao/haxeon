@@ -7,11 +7,11 @@ class FloatHashIrMain {
 	static function main():Void {
 		var source = ''
 			+ 'struct Key implements Hashable { public final value:Float; public function new(value:Float) this.value=value; } '
-			+ 'function hash(value:Float):Int return haxeon.Hashing.hash(value); '
+			+ 'function hash(value:Float):Int return std.Hashing.hash(value); '
 			+ 'function main():Int { var a=new Key(1e100); var b=new Key(1e100); '
 			+ 'var z=new Key(0.0); var nz=new Key(-0.0); '
-			+ 'return haxeon.Hashing.hash(a)==haxeon.Hashing.hash(b) && haxeon.Hashing.hash(z)==haxeon.Hashing.hash(nz) '
-			+ '&& haxeon.Hashing.hash(1.5)==0x3ff80000 && haxeon.Hashing.hash(-1.5)==0xbff80000 ? 42 : 1; }';
+			+ 'return std.Hashing.hash(a)==std.Hashing.hash(b) && std.Hashing.hash(z)==std.Hashing.hash(nz) '
+			+ '&& std.Hashing.hash(1.5)==0x3ff80000 && std.Hashing.hash(-1.5)==0xbff80000 ? 42 : 1; }';
 		var interpreted = new IrInterpreter(Frontend.compile(source));
 		if (interpreted.run("Main.main") != 42) throw "Float hash differs in the IR interpreter";
 		var positiveInfinity = haxe.io.FPHelper.i64ToDouble(0, 0x7ff00000);
@@ -26,7 +26,7 @@ class FloatHashIrMain {
 		compiler.update("Other.hx", "class Other { public static function code():Int return 42; }");
 		compiler.update("Main.hx", "function main():Int return Other.code();");
 		if (GeneratedProgramRunner.exitCode(compiler.compile("Main")) != 42) throw "initial incremental program failed";
-		compiler.update("Main.hx", 'import haxeon.Hashing; struct Key implements Hashable { public final value:Float; '
+		compiler.update("Main.hx", 'import std.Hashing; struct Key implements Hashable { public final value:Float; '
 			+ 'public function new(value:Float) this.value=value; } function main():Int '
 			+ 'return Hashing.hash(new Key(Math.POSITIVE_INFINITY)) == Hashing.hash(new Key(Math.POSITIVE_INFINITY)) ? Other.code() : 1;');
 		if (GeneratedProgramRunner.exitCode(compiler.compile("Main")) != 42)

@@ -1,7 +1,7 @@
-import haxeon.rpc.MemoryTransport;
-import haxeon.rpc.RpcConnection;
-import haxeon.rpc.RpcError;
 import std.async.Future;
+import std.rpc.MemoryTransport;
+import std.rpc.RpcConnection;
+import std.rpc.RpcError;
 import std.time.ManualTime;
 
 // A service's expected failures in a Result: the response type is Result<Answer, E>, with E the service's own error

@@ -1,5 +1,5 @@
-import haxeon.Hashing;
 import runtime.FloatBits;
+import std.Hashing;
 
 struct FloatKey implements Hashable {
 	public final value:Float;

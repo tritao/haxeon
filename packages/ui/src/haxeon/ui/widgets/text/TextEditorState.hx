@@ -518,7 +518,7 @@ class TextEditorState implements SemanticsValueSource implements Disposable {
 		ensureLive();
 		if (color == null)
 			return;
-		if (haxeon.Equality.equals(renderColor, color))
+		if (std.Equality.equals(renderColor, color))
 			return;
 		renderColor = color;
 		renderMeasurement.invalidate();

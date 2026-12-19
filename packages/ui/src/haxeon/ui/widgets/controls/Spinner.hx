@@ -64,7 +64,7 @@ struct Spinner implements Stateful<SpinnerPainter> implements Equatable {
 		return label == other.label && variant == other.variant && color == other.color
 			&& speed == other.speed && running == other.running
 			&& (style == null
-			|| other.style == null ? style == other.style : haxeon.Diff.mask(style, other.style) == 0);
+			|| other.style == null ? style == other.style : std.Diff.mask(style, other.style) == 0);
 	}
 
 	public function createState(context:BuildContext):SpinnerPainter
@@ -300,7 +300,7 @@ class SpinnerPainter implements Disposable {
 	}
 
 	static function sameColor(left:Color, right:Color):Bool
-		return haxeon.Equality.equals(left, right);
+		return std.Equality.equals(left, right);
 
 	static inline function finite(value:Float):Bool
 		return value == value && value - value == 0.0;

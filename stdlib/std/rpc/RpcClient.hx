@@ -1,4 +1,4 @@
-package haxeon.rpc;
+package std.rpc;
 
 import std.time.Instant;
 import std.time.TimeSource;

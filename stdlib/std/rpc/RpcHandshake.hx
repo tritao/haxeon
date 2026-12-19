@@ -1,6 +1,6 @@
-package haxeon.rpc;
+package std.rpc;
 
-import haxe.io.Bytes;
+import std.bytes.Bytes;
 import std.time.Instant;
 import std.time.TimeSource;
 

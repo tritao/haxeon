@@ -1,6 +1,6 @@
-import haxeon.rpc.MemoryTransport;
-import haxeon.rpc.RpcConnection;
-import haxeon.rpc.RpcMethod;
+import std.rpc.MemoryTransport;
+import std.rpc.RpcConnection;
+import std.rpc.RpcMethod;
 import std.time.ManualTime;
 
 typedef Query = {

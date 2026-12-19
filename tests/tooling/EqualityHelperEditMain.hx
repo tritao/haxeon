@@ -18,12 +18,12 @@ class EqualityHelperEditMain {
 		var shape =
 			"struct Shape implements Equatable { public var point:Point; public function new(point:Point) this.point = point; }";
 		var shapes =
-			"class Shapes { public static function same(a:Shape, b:Shape):Bool return haxeon.Equality.equals(a, b); }";
+			"class Shapes { public static function same(a:Shape, b:Shape):Bool return std.Equality.equals(a, b); }";
 		// Several requests from the edited function, so at least one sorts before the enum's helper.
 		function main(literal:Int):String {
 			var checks = [
 				for (_ in 0...8)
-					'(haxeon.Equality.equals(new Point($literal, $literal), new Point($literal, $literal)) ? 1 : 0)'
+					'(std.Equality.equals(new Point($literal, $literal), new Point($literal, $literal)) ? 1 : 0)'
 			].join(" + ");
 			return "class Main { public static function main():Int {\n"
 				+ "var same = Shapes.same(new Shape(new Point(1, 2)), new Shape(new Point(1, 2))) ? 10 : 0;\n"

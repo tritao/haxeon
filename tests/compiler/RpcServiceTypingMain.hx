@@ -45,7 +45,7 @@ class RpcServiceTypingMain {
 	static function expectCallError(call:String, message:String):Void {
 		var compiler = new Compiler("stdlib");
 		compiler.update("Main.hx",
-			'import haxeon.rpc.RpcConnection; interface Service { function run(request:Int):Int; }
+			'import std.rpc.RpcConnection; interface Service { function run(request:Int):Int; }
 			function build(connection:RpcConnection):Void { $call }
 			function main():Int { build(null); return 42; }');
 		try {
@@ -61,7 +61,7 @@ class RpcServiceTypingMain {
 	static function expectError(methods:String, message:String):Void {
 		var compiler = new Compiler("stdlib");
 		compiler.update("Main.hx",
-			'import haxeon.rpc.RpcConnection; interface Service { $methods }
+			'import std.rpc.RpcConnection; interface Service { $methods }
 			function build(connection:RpcConnection):Void { connection.of<Service>(); }
 			function main():Int { build(null); return 42; }');
 		try {

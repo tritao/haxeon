@@ -1,4 +1,4 @@
-import haxeon.Hashing;
+import std.Hashing;
 
 // The hash helper of Key is requested by a generic specialization (LateBox<Key>.hash) and by a custom enum method typed after the
 // ordinary bodies. Which of them asks first depends on what a session types, so a warm rebuild must not let it decide the helper's origin.

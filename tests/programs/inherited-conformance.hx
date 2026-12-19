@@ -43,18 +43,18 @@ class InheritedCustom extends InheritedCustomBase {
 }
 function main():Int {
 	var a = new InheritedSnapshot(1, 4), b = new InheritedSnapshot(2, 4), c = new InheritedSnapshot(1, 4);
-	if (haxeon.Diff.mask(a, b) != 1 || haxeon.Diff.mask(a, c) != 0 || a == c) return 1;
-	if (haxeon.Diff.fingerprint(a) == haxeon.Diff.fingerprint(b)
-		|| haxeon.Diff.fingerprint(a) != haxeon.Diff.fingerprint(c)) return 2;
+	if (std.Diff.mask(a, b) != 1 || std.Diff.mask(a, c) != 0 || a == c) return 1;
+	if (std.Diff.fingerprint(a) == std.Diff.fingerprint(b)
+		|| std.Diff.fingerprint(a) != std.Diff.fingerprint(c)) return 2;
 	var before = new InheritedEditable(1, 4), after = new InheritedEditable(2, 5), target = new InheritedEditable(1, 4);
-	if (haxeon.Diff.mask(before, after) != 3 || haxeon.Diff.bit(\InheritedEditable.base) != 1
-		|| haxeon.Diff.bit(\InheritedEditable.child) != 2 || haxeon.Diff.all<InheritedEditable>() != 3) return 3;
-	if (haxeon.Diff.apply(target, before, after) != 3 || target.base != 2 || target.child != 5) return 4;
-	if (haxeon.Diff.fingerprint(before) == haxeon.Diff.fingerprint(new InheritedEditable(2, 4))) return 5;
+	if (std.Diff.mask(before, after) != 3 || std.Diff.bit(\InheritedEditable.base) != 1
+		|| std.Diff.bit(\InheritedEditable.child) != 2 || std.Diff.all<InheritedEditable>() != 3) return 3;
+	if (std.Diff.apply(target, before, after) != 3 || target.base != 2 || target.child != 5) return 4;
+	if (std.Diff.fingerprint(before) == std.Diff.fingerprint(new InheritedEditable(2, 4))) return 5;
 	var original = new InheritedCopy();
 	original.base = 3;
 	original.child = 8;
-	var copy = haxeon.Diff.copy(original);
+	var copy = std.Diff.copy(original);
 	if (copy.base != 3 || copy.child != 8 || copy == original) return 7;
 	var x = new InheritedCustom(1, 3), y = new InheritedCustom(11, 9);
 	if (x == y || !x.equals(y) || x.hash() != y.hash()) return 6;

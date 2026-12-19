@@ -1,6 +1,6 @@
-package haxeon.rpc;
+package std.rpc;
 
-import haxe.io.Bytes;
+import std.bytes.Bytes;
 import std.wire.WireError;
 
 internal typedef RpcRoute = {
@@ -44,10 +44,11 @@ class RpcMethod<Request, Response> {
 				throw new Exception("RPC method id must be positive");
 			key = Id(id);
 		} else {
-			var separator = name.lastIndexOf(".");
-			if (id < 0 || separator <= 0 || separator == name.length - 1)
+			var separator = name.findLast(".");
+			if (id < 0 || separator == null || separator == name.startIndex()
+				|| name.indexAfter(separator) == name.endIndex())
 				throw new Exception("Invalid RPC service method");
-			key = id == 0 ? Name(name) : ServiceId(name.substring(0, separator), id);
+			key = id == 0 ? Name(name) : ServiceId(name.slice(name.startIndex(), separator), id);
 		}
 		this.name = name;
 		this.id = id;

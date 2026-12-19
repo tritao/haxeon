@@ -219,7 +219,7 @@ class Semantics {
 	}
 
 	/**
-	 * Whether two accessible descriptions are the same to a consumer. Written out by hand rather than generated (haxeon.Equality)
+	 * Whether two accessible descriptions are the same to a consumer. Written out by hand rather than generated (std.Equality)
 	 * because the value is compared through `sameValue`, which does not read a deferred source, and the source and its revision
 	 * are not fields to compare. Every other field must be listed here: the structural test in RestyleInPlaceTests changes each
 	 * field in turn and requires the difference to be seen.

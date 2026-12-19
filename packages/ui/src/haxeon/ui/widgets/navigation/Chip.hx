@@ -60,7 +60,7 @@ struct Chip implements Component implements Equatable {
 	public function equals(other:Chip):Bool {
 		return styleId == other.styleId && label == other.label && (onClick == null) == (other.onClick == null)
 			&& active == other.active
-			&& sameTrailing(trailing, other.trailing) && haxeon.Diff.mask(style, other.style) == 0;
+			&& sameTrailing(trailing, other.trailing) && std.Diff.mask(style, other.style) == 0;
 	}
 
 	static function sameTrailing(a:ChipTrailing, b:ChipTrailing):Bool {

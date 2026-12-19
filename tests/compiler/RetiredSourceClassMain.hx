@@ -4,7 +4,7 @@ import compiler.Compiler;
 class RetiredSourceClassMain {
 	static final original =
 		'class P { public static function same(a:Shared,b:Shared):Bool { var x = new Spare(1), y = new Spare(1); '
-		+ 'return haxeon.Equality.equals(a,b) && haxeon.Equality.equals(x,y); } } '
+		+ 'return std.Equality.equals(a,b) && std.Equality.equals(x,y); } } '
 		+ 'struct Spare implements Equatable { public final value:Int; public function new(value:Int) this.value=value; }';
 	static final replacement = 'class P { public static function same(a:Shared,b:Shared):Bool return true; }';
 	static final entry = 'class Main { public static function main():Int { var a=new Shared(1), b=new Shared(1); '
@@ -16,7 +16,7 @@ class RetiredSourceClassMain {
 			'struct Shared implements Equatable { public final value:Int; public function new(value:Int) this.value=value; }');
 		compiler.update("P.hx", source);
 		compiler.update("Q.hx",
-			'class Q { public static function same(a:Shared,b:Shared):Bool return haxeon.Equality.equals(a,b); }');
+			'class Q { public static function same(a:Shared,b:Shared):Bool return std.Equality.equals(a,b); }');
 		compiler.update("Main.hx", entry);
 		return compiler;
 	}

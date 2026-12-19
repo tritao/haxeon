@@ -1,6 +1,6 @@
-package haxeon.rpc;
+package std.rpc;
 
-import haxe.io.Bytes;
+import std.bytes.Bytes;
 import std.wire.MessagePack;
 import std.wire.WireError;
 
@@ -44,14 +44,14 @@ internal class RpcProtocol {
 			return "RPC envelope is required";
 		switch message {
 			case Hello(protocol, codec, application, capabilities), Welcome(protocol, codec, application, capabilities):
-				if (protocol <= 0 || codec <= 0 || application == null || application.length == 0
-					|| application.length > 256)
+				if (protocol <= 0 || codec <= 0 || application == null || application == ""
+					|| application.byteLength() > 256)
 					return "Invalid RPC handshake";
 				if (capabilities == null || capabilities.length > MAX_CAPABILITIES)
 					return "Invalid RPC capabilities";
 				var seen:Map<String, Bool> = [];
 				for (capability in capabilities) {
-					if (capability == null || capability.length == 0 || capability.length > 128
+					if (capability == null || capability == "" || capability.byteLength() > 128
 						|| seen.exists(capability))
 						return "Invalid or duplicate RPC capability";
 					seen.set(capability, true);
@@ -60,8 +60,8 @@ internal class RpcProtocol {
 				var valid = switch method {
 					case null: false;
 					case Id(id): id > 0;
-					case Name(name): name != null && name.length > 0;
-					case ServiceId(service, id): service != null && service.length > 0 && id > 0;
+					case Name(name): name != null && name != "";
+					case ServiceId(service, id): service != null && service != "" && id > 0;
 				};
 				if (id <= 0 || !valid || timeoutMs <= 0 || payload == null)
 					return "Invalid RPC request";
@@ -114,8 +114,8 @@ internal class RpcProtocol {
 		};
 
 	static function errorProblem(error:RpcErrorData):Null<String>
-		return error == null || error.code == null || error.code.length == 0 || error.code.length > 128
-			|| error.message == null || error.message.length > 4096 ? "Invalid RPC error" : null;
+		return error == null || error.code == null || error.code == "" || error.code.byteLength() > 128
+			|| error.message == null || error.message.byteLength() > 4096 ? "Invalid RPC error" : null;
 }
 
 /** Raised by `RpcProtocol.encode` only when a valid encoded envelope exceeds `maxBytes`. */

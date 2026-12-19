@@ -1,4 +1,4 @@
-import haxeon.Hashing;
+import std.Hashing;
 
 enum AuditKey implements Hashable {
 

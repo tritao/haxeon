@@ -1,5 +1,5 @@
-import haxeon.Equality;
-import haxeon.Hashing;
+import std.Equality;
+import std.Hashing;
 import std.collections.Set;
 
 /** A structure key compares by identity, as in Haxe; a declared value type's key compares by value. */

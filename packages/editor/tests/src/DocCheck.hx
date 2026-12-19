@@ -1,5 +1,6 @@
 import haxeon.editor.TextDocument;
 import haxeon.editor.TextOffsetMap;
+import std.text.StringBuilder;
 
 class DocCheck {
 	static function check(ok:Bool, label:String):Void if (!ok) throw new Exception(label);
@@ -110,8 +111,8 @@ class DocCheck {
 		viewportLook();
 		asciiGraphemes();
 		editRecords();
-		var content = new StringBuf();
-		for (i in 0...260) content.add(('$i').padStart(4, "0") + " Café e\u0301 🙂 🧑‍💻 漢字 שלום\n");
+		var content = new StringBuilder();
+		for (i in 0...260) content.append(('$i').padStart(4, "0") + " Café e\u0301 🙂 🧑‍💻 漢字 שלום\n");
 		var expected = content.toString();
 		var doc = new TextDocument(expected);
 		validate(doc, expected, 0);
@@ -131,8 +132,8 @@ class DocCheck {
 			expected = next;
 			validate(doc, expected, step);
 		}
-		var longParagraph = new StringBuf();
-		for (_ in 0...1800) longParagraph.add("Cafe\u0301 🧑‍💻 漢字 שלום ");
+		var longParagraph = new StringBuilder();
+		for (_ in 0...1800) longParagraph.append("Cafe\u0301 🧑‍💻 漢字 שלום ");
 		expected = longParagraph.toString();
 		doc = new TextDocument(expected);
 		validate(doc, expected, 100);

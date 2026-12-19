@@ -10,7 +10,7 @@ function main():Int {
 		if (kinds[index].rawValue != index + 1) return 3;
 	}
 	var style = new LayoutStyle {width = LayoutAxis.fixed(42), height = LayoutAxis.grow(3, 90, 2)};
-	if (style.width != LayoutAxis.fixed(42) || haxeon.Diff.mask(style, copied(style)) != 0) return 5;
+	if (style.width != LayoutAxis.fixed(42) || std.Diff.mask(style, copied(style)) != 0) return 5;
 	var node = new RenderNode(new NodeId(1), LayoutVisualKind.Image, style);
 	LayoutTransaction.check(node);
 	if (node.visualKind.rawValue != 3) return 6;

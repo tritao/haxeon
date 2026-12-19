@@ -1,4 +1,4 @@
-import haxeon.Hashing;
+import std.Hashing;
 
 // One hash helper for Key, requested by two functions written in the opposite order to the order a warm session retypes them.
 struct Key implements Hashable {

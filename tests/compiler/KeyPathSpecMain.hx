@@ -13,7 +13,7 @@ class KeyPathSpecMain {
 			'class Backed { @:isVar public var value(get,set):Int; function get_value():Int return value; function set_value(v:Int):Int return value=v; } ';
 		reject(storedProperty, 'var p=\\Backed.value;', 'computed property', 'E1009');
 		reject('class Computed implements Diffable { public var value(get,never):Int; function get_value():Int return 1; } ',
-			'var bit=haxeon.Diff.bit(\\Computed.value);', 'computed property', 'E1009');
+			'var bit=std.Diff.bit(\\Computed.value);', 'computed property', 'E1009');
 		reject(node, 'var p:KeyPath<Node,Float>=\\Node.value;', 'Type mismatch', 'E1002');
 		reject(node, 'var p:KeyPath<Node,Int>=\\Node.value; p.set(new Node(),1);', 'read-only KeyPath', 'E1009');
 		reject(node, 'var p:KeyPath<Node,Int>=\\Node.value; p=p; p.set(new Node(),1);', 'read-only KeyPath', 'E1009');
@@ -42,8 +42,8 @@ class KeyPathSpecMain {
 			'var p=(\\Reference.node).then(\\Node.value); p.set(new Reference(),1);', 'read-only KeyPath', 'E1009');
 		var diffable = point
 			+ 'class DiffNode implements Diffable { public var value:Int=0; public var point:Point; } ';
-		reject(diffable, 'var bit=haxeon.Diff.bit(DiffNode,"value");', 'expects', 'E1008');
-		reject(diffable, 'var bit=haxeon.Diff.bit(\\DiffNode.point.x);', 'known direct-field key path', 'E1009');
+		reject(diffable, 'var bit=std.Diff.bit(DiffNode,"value");', 'expects', 'E1008');
+		reject(diffable, 'var bit=std.Diff.bit(\\DiffNode.point.x);', 'known direct-field key path', 'E1009');
 		var tracked = point
 			+ 'class Model implements Observable { public function new() {} public var point:Point; } ';
 		reject(tracked, '(\\Model.point.x).set(new Model(),1);', 'Cannot mutate a struct inside Observable', 'E1027');

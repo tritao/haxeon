@@ -318,21 +318,21 @@ class StdlibNames {
 	public static inline final CREATE_OBSERVABLE_SOURCE = "std.reactive.ReactiveRuntime.createObservableSource";
 	public static inline final INVALIDATE_OBSERVABLE = "std.reactive.ReactiveRuntime.invalidateObservable";
 	public static inline final IS_TRACKING = "std.reactive.ReactiveRuntime.isTracking";
-	public static inline final EQUALITY_EQUALS = "haxeon.Equality.equals";
-	public static inline final EQUALITY_SAME_FOR_CHANGE = "haxeon.Equality.sameForChange";
-	public static inline final HASHING_HASH = "haxeon.Hashing.hash";
-	public static inline final HASHING_KEY_EQUALS = "haxeon.Hashing.keyEquals";
+	public static inline final EQUALITY_EQUALS = "std.Equality.equals";
+	public static inline final EQUALITY_SAME_FOR_CHANGE = "std.Equality.sameForChange";
+	public static inline final HASHING_HASH = "std.Hashing.hash";
+	public static inline final HASHING_KEY_EQUALS = "std.Hashing.keyEquals";
 	public static inline final COMPARISON_COMPARE = "std.Comparison.compare";
-	public static inline final DIFF_COPY = "haxeon.Diff.copy";
-	public static inline final DIFF_MASK = "haxeon.Diff.mask";
-	public static inline final DIFF_APPLY = "haxeon.Diff.apply";
-	public static inline final DIFF_ASSIGN = "haxeon.Diff.assign";
-	public static inline final DIFF_BIT = "haxeon.Diff.bit";
-	public static inline final DIFF_ALL = "haxeon.Diff.all";
-	public static inline final DIFF_FINGERPRINT = "haxeon.Diff.fingerprint";
+	public static inline final DIFF_COPY = "std.Diff.copy";
+	public static inline final DIFF_MASK = "std.Diff.mask";
+	public static inline final DIFF_APPLY = "std.Diff.apply";
+	public static inline final DIFF_ASSIGN = "std.Diff.assign";
+	public static inline final DIFF_BIT = "std.Diff.bit";
+	public static inline final DIFF_ALL = "std.Diff.all";
+	public static inline final DIFF_FINGERPRINT = "std.Diff.fingerprint";
 
 	/** What a switch over a closed set throws for a value none of its cases name (`BodyTyper.unmatchedValue`). */
-	public static inline final UNMATCHED_VALUE = "haxeon.UnmatchedValue";
+	public static inline final UNMATCHED_VALUE = "std.UnmatchedValue";
 
 	public static inline final MESSAGE_PACK_ENCODE = "std.wire.MessagePack.encode";
 	public static inline final MESSAGE_PACK_DECODE = "std.wire.MessagePack.decode";
@@ -347,12 +347,12 @@ class StdlibNames {
 	public static inline final WIRE_FAILURE_MALFORMED = "std.wire.WireFailure.malformed";
 	public static inline final WIRE_FAILURE_SETTLE = "std.wire.WireFailure.settle";
 	public static inline final WIRE_FAILURE_DECODING = "std.wire.WireFailure.decoding";
-	public static inline final RPC_CONNECTION = "haxeon.rpc.RpcConnection";
-	public static inline final RPC_SERVE = "haxeon.rpc.RpcConnection.serve";
-	public static inline final RPC_OF = "haxeon.rpc.RpcConnection.of";
-	public static inline final RPC_CONTEXT = "haxeon.rpc.RpcContext";
-	public static inline final RPC_METHOD = "haxeon.rpc.RpcMethod";
-	public static inline final RPC_METHOD_WIRE = "haxeon.rpc.RpcMethod.wire";
+	public static inline final RPC_CONNECTION = "std.rpc.RpcConnection";
+	public static inline final RPC_SERVE = "std.rpc.RpcConnection.serve";
+	public static inline final RPC_OF = "std.rpc.RpcConnection.of";
+	public static inline final RPC_CONTEXT = "std.rpc.RpcContext";
+	public static inline final RPC_METHOD = "std.rpc.RpcMethod";
+	public static inline final RPC_METHOD_WIRE = "std.rpc.RpcMethod.wire";
 	public static inline final FUTURE = "std.async.Future";
 
 	/** The module the compiler rewrites with each compile's code identities. */
@@ -380,6 +380,10 @@ class StdlibNames {
 			EQUALITY_SAME_FOR_CHANGE,
 			HASHING_HASH,
 			HASHING_KEY_EQUALS,
+			// Bootstrap bridge until bootstrap/compiler.hl recognizes std.Hashing.*;
+			// std.collections.HashMap and compiler.core.StringInterner stay on haxeon.Hashing until then.
+			"haxeon.Hashing.hash",
+			"haxeon.Hashing.keyEquals",
 			COMPARISON_COMPARE,
 			SPAN_GET,
 			DIFF_COPY,
@@ -400,7 +404,7 @@ class StdlibNames {
 			name => true
 	];
 
-	/** Whether the function `name` (`haxeon.Diff.copy`) is one the compiler expands at each call. */
+	/** Whether the function `name` (`std.Diff.copy`) is one the compiler expands at each call. */
 	public static function isIntrinsic(name:String):Bool
 		return intrinsics.exists(name);
 
@@ -419,6 +423,9 @@ class StdlibNames {
 	 */
 	public static function names(callee:String, declaration:String):Bool {
 		if (callee == declaration)
+			return true;
+		if ((declaration == HASHING_HASH && callee == "haxeon.Hashing.hash")
+			|| (declaration == HASHING_KEY_EQUALS && callee == "haxeon.Hashing.keyEquals"))
 			return true;
 		var start = declaration.length - callee.length;
 		return start > 0

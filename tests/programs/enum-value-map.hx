@@ -1,4 +1,4 @@
-import haxeon.Hashing;
+import std.Hashing;
 
 enum ValueKey implements Hashable {
 	Number(value:Int);
