@@ -398,6 +398,44 @@ class LayoutSessionSmoke {
 		return false;
 	}
 
+	/**
+	 * A node built again after its frame was laid out, and published with that layout, takes its box: a later solve that
+	 * moves its parent, passing their unchanged subtree over, sends where it went.
+	 */
+	static function replacedUnderKeptLayout(fonts:FontCollection):Void {
+		var session = LayoutSession.create();
+		session.setFonts(fonts);
+		session.verifyTransactions = true;
+		var root = RenderNode.box(18100);
+		var rootStyle = root.style;
+		rootStyle.direction = LayoutDirection.LeftToRight;
+		rootStyle.width = LayoutAxis.fixed(300);
+		rootStyle.height = LayoutAxis.fixed(100);
+		root.style = rootStyle;
+		var spacer = root.add(RenderNode.box(18101));
+		var spacerStyle = spacer.style;
+		spacerStyle.width = LayoutAxis.fixed(20);
+		spacer.style = spacerStyle;
+		var parent = root.add(RenderNode.box(18102));
+		var child = parent.add(RenderNode.box(18103));
+		var childStyle = child.style;
+		childStyle.width = LayoutAxis.fixed(30);
+		childStyle.height = LayoutAxis.fixed(30);
+		child.style = childStyle;
+		var frame = new LayoutFrame(300, 100);
+		session.submit(root, frame, true);
+		session.solve(root, frame, true);
+		// Built again alike: nothing layout reads changed, so the frame publishes the layout it has.
+		var rebuilt = RenderNode.box(child.nodeId);
+		rebuilt.style = child.style;
+		parent.replaceChild(child, rebuilt);
+		session.publish(root, frame, true);
+		spacerStyle.width = LayoutAxis.fixed(60);
+		spacer.style = spacerStyle;
+		session.submit(root, frame, true);
+		session.dispose();
+	}
+
 	static function measuredVersion(fonts:FontCollection):Void {
 		var measurement:Null<LayoutMeasuredContent> = null;
 		var calls = 0;
@@ -621,6 +659,7 @@ class LayoutSessionSmoke {
 		for (seed in 1...9) orderKeys(seed, 5000);
 		for (seed in 1...9) fuzzMarks(fonts, seed, 150);
 		measuredVersion(fonts);
+		replacedUnderKeptLayout(fonts);
 		anchored(fonts);
 		resolvedItemReuse(fonts);
 		hitTesting(fonts);

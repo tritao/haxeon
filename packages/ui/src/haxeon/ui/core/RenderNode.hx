@@ -202,9 +202,18 @@ class RenderNode {
 	/** A returning node can reuse its own geometry if its next solve produces the same result. */
 	@:allow(haxeon.ui.layout.LayoutSolver)
 	function attachBox(box:haxeon.ui.layout.LayoutSolver.LayoutBox):Void {
-		layoutBox = box;
+		bindBox(box);
 		box.item = replacedGeometry;
 		replacedGeometry = null;
+	}
+
+	/**
+	 * Makes `box` this node's, both ways: a solve that passes the node over still marks the node its box names, so the
+	 * two never name different nodes.
+	 */
+	inline function bindBox(box:haxeon.ui.layout.LayoutSolver.LayoutBox):Void {
+		layoutBox = box;
+		box.node = this;
 	}
 
 	/** Detached nodes can outlive a solve. Keep their last observed geometry without retaining the solver. */
@@ -331,9 +340,12 @@ class RenderNode {
 		}
 		if (layoutBox == null) {
 			var box = previous.layoutBox;
-			// The node replaced keeps the geometry it last had, as callbacks may still hold it.
-			if (box != null) previous.replacedGeometry = previous.resolveFromBox();
-			layoutBox = box;
+			// The node replaced keeps the geometry it last had, as callbacks may still hold it. Its box is this node's
+			// even before a solve visits it: a frame that keeps its layout publishes it unvisited.
+			if (box != null) {
+				previous.replacedGeometry = previous.resolveFromBox();
+				bindBox(box);
+			}
 			previous.layoutBox = null;
 		}
 	}

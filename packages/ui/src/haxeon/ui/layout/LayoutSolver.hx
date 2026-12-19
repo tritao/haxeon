@@ -1055,7 +1055,6 @@ internal class LayoutSolver {
 			if (box == null || box.solver != this) {
 				box = spareBoxes.pop();
 				if (box == null) box = new LayoutBox(node);
-				else box.node = node;
 				box.solver = this;
 				node.attachBox(box);
 			}
