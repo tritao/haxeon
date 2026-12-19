@@ -93,6 +93,15 @@ function main():Int {
 	if ((cast copy.child.tag:Int) != 250 || (cast copy.child.delta:Int) != -1234 || holder.value.tail != 42) return 3;
 	var mixed = Inspect.makeMixed();
 	if (Inspect.checkMixed() != 73 || mixed.value.flat.tail != 42 || (cast mixed.value.last:Int) != 7) return 4;
+	return nullHolderTraps();
+}
+
+/**
+ * A flat field read or written through a null holder traps catchably: 42, or the check that did not. Off, since strict code
+ * checks the cast that makes the null holder (ADR 0041).
+ */
+@:nullSafety(Off)
+function nullHolderTraps():Int {
 	var erasedNull:Dynamic = null;
 	var missing:Holder = cast erasedNull;
 	var caught = false;

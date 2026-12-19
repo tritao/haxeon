@@ -48,7 +48,7 @@ class ScopedAllocationResource implements Disposable {
 }
 class ScopedAllocationCounter {
 	public static var value:Int = 0;
-	public static var resource:ScopedAllocationResource;
+	public static var resource:ScopedAllocationResource = new ScopedAllocationResource();
 	public static function run(count:Int):Int {
 		value = 0;
 		var i = 0;
@@ -98,7 +98,7 @@ struct CompositeScopedAllocationValue implements Disposable {
 }
 class ScopedCompositeCounter {
 	public static var value:Int = 0;
-	public static var resource:CompositeScopedAllocationValue;
+	public static var resource:CompositeScopedAllocationValue = new CompositeScopedAllocationValue();
 	public static function run(count:Int):Int {
 		value = 0;
 		var i = 0;
@@ -122,7 +122,7 @@ class ScopedCompositeCounter {
 class ScopedMutableCounter {
 	public static var value:Int = 0;
 	public static var resource:Null<MutableScopedAllocationValue>;
-	public static var directResource:MutableScopedAllocationValue;
+	public static var directResource:MutableScopedAllocationValue = new MutableScopedAllocationValue(1);
 	public static function run(count:Int):Int {
 		value = 0;
 		var i = 0;
@@ -144,7 +144,7 @@ class ScopedMutableCounter {
 }
 class ScopedValueCounter {
 	public static var value:Int = 0;
-	public static var resource:ScopedAllocationValue;
+	public static var resource:ScopedAllocationValue = new ScopedAllocationValue(1);
 	public static var nullableResource:Null<ScopedAllocationValue>;
 	public static function run(count:Int):Int {
 		value = 0;
@@ -168,13 +168,9 @@ class ScopedValueCounter {
 
 function main():Int {
 	if (DeferAllocationCounter.run(8) != 8) return 1;
-	ScopedAllocationCounter.resource = new ScopedAllocationResource();
 	if (ScopedAllocationCounter.run(8) != 4) return 3;
-	ScopedValueCounter.resource = new ScopedAllocationValue(1);
 	ScopedValueCounter.nullableResource = ScopedValueCounter.resource;
 	ScopedMutableCounter.resource = new MutableScopedAllocationValue(1);
-	ScopedMutableCounter.directResource = new MutableScopedAllocationValue(1);
-	ScopedCompositeCounter.resource = new CompositeScopedAllocationValue();
 	if (ScopedValueCounter.run(8) != 8) return 4;
 	if (ScopedValueCounter.runNullable(8) != 4) return 5;
 	if (ScopedMutableCounter.run(8) != 8) return 6;
