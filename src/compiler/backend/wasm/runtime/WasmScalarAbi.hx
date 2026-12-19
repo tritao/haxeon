@@ -497,6 +497,8 @@ class WasmScalarAbi {
 		var type = body.valueType(value), id:Int = value;
 		return switch body.opcode(row) {
 			case IrOpcode.ToDyn if (planningBoundaries && (body.operand(row, 0):Int) == id): true;
+			// A null check reads only whether the closure is there, as a checked cast to a function type does (ADR 0041).
+			case IrOpcode.Call if (body.aux(row) == compiler.ir.IrReceiverCheck.symbol()): true;
 			case IrOpcode.Call:
 				var sym = body.symbol(row),
 					name = sym.name,
