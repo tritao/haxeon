@@ -1,5 +1,6 @@
+// A read-only view of a mutable record is a `(default, null)` field: a `final` field stands only for a final one, as in Haxe.
 typedef ReadPoint = {
-	final x:Int;
+	var x(default, null):Int;
 }
 
 function sum(points:Array<ReadPoint>):Int {
