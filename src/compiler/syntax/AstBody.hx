@@ -987,6 +987,7 @@ final class AstBody {
 			case 0: PrivateAccess;
 			case 1: NullSafetyOff;
 			case 2: NullableOnly;
+			case 3: Generated;
 			default: throw new InternalError('Unknown ScopeMetadata code $code');
 		};
 
@@ -1685,6 +1686,7 @@ final class AstBodyBuilder {
 			case PrivateAccess: 0;
 			case NullSafetyOff: 1;
 			case NullableOnly: 2;
+			case Generated: 3;
 		};
 
 	public static function encodeNativeLayoutQueryKind(kind:NativeLayoutQueryKind):Int

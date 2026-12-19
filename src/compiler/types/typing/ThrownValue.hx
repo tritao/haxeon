@@ -5,6 +5,9 @@ import compiler.core.DiagnosticCode;
 import compiler.core.Source.SourceSpan;
 import compiler.core.StdlibNames;
 import compiler.semantic.SemanticSignature;
+import compiler.syntax.Ast.AstExpression;
+import compiler.syntax.Ast.AstStatement;
+import compiler.syntax.Ast.ScopeMetadata;
 import compiler.types.Monomorphs;
 import compiler.types.Type.CompilerType;
 import compiler.types.TypeRelations;
@@ -13,11 +16,23 @@ import compiler.types.TypedBody.TypedExprId;
 
 /** The value a `throw` throws. */
 class ThrownValue {
+	/**
+	 * A `throw` of `value` the compiler writes for a program (`ScopeMetadata.Generated`): it throws what HashLink's runtime
+	 * throws, outside the error policy, so it is neither `W1010` nor a `throw-non-exception` finding.
+	 */
+	public static function generated(value:AstExpression, span:SourceSpan):AstExpression
+		return AnnotatedExpression(Generated, ThrowExpression(value, span), span);
+
+	/** `generated` as a statement. */
+	public static function generatedStatement(value:AstExpression, span:SourceSpan):AstStatement
+		return AnnotatedStatement(Generated, Throw(value, span), span);
+
 	public static function ofId(session:TypingSession, bodyTyper:BodyTyping, b:TypedBodyBuilder, valueId:TypedExprId,
 			span:SourceSpan):TypedExprId {
 		var valueType = b.exprTypeAt(valueId);
 		session.nullSafety.checkThrowId(b, valueId, span);
-		if (!isException(session, valueType) && !inAbstractMethod(session)) {
+		if (!isException(session, valueType) && !inAbstractMethod(session)
+			&& session.currentContext.generatedDepth == 0) {
 			var thrown = SemanticSignature.display(Monomorphs.follow(valueType));
 			session.output.records.lintFacts().nonExceptionThrows.push({
 				span: span,

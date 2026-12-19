@@ -262,7 +262,8 @@ class TypeReflection {
 		while (least > 0 && AstPredicates.isOptionalArgument(declared[least - 1]))
 			least--;
 		var length = Member(TemporaryVariable(given, span), "length", span),
-			chosen:AstExpression = ThrowExpression(Add(StringLiteral('Invalid number of arguments for new $className: ',
+			chosen:AstExpression =
+				ThrownValue.generated(Add(StringLiteral('Invalid number of arguments for new $className: ',
 				span), length, span), span);
 		var count = most + 1;
 		while (--count >= least) {

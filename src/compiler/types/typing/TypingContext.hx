@@ -199,8 +199,13 @@ class TypingContext {
 				privateAccessDepth += delta;
 			case NullSafetyOff:
 				nullSafetyOffDepth += delta;
+			case Generated:
+				generatedDepth += delta;
 			case NullableOnly:
 		}
+
+	/** How many `Generated` scopes (code the compiler wrote, `ScopeMetadata.Generated`) the expression being typed is in. */
+	public var generatedDepth:Int = 0;
 
 	/** The scope of the expression being typed, whose flow facts the null-safety checker reads. */
 	public var flowScope:Null<compiler.types.analysis.Scope> = null;
@@ -248,6 +253,7 @@ class TypingContext {
 		nullSafetyMode = typed.nullSafetyMode;
 		nullSafetyWarns = typed.nullSafetyWarns;
 		nullSafetyOffDepth = typed.nullSafetyOffDepth;
+		generatedDepth = typed.generatedDepth;
 		nullSafetyClosure = typed.nullSafetyClosure;
 		flowScope = typed.flowScope;
 		expectedReturnType = typed.expectedReturnType;
