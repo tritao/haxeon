@@ -537,6 +537,19 @@ class IrVerifier {
 						throw new InternalError('IR override "${method.functionName}" of slot "${method.name}" takes ${own.arguments.slice(1)} and returns ${own.result}, but the slot takes ${slot.arguments.slice(1)} and returns ${slot.result}');
 				}
 		}
+		// Each enum first, so a storage it names wrongly is reported as its own fault, not as the storage object's.
+		for (enumDecl in program.enums) {
+			if (enums.get(enumDecl.name) != enumDecl)
+				throw new InternalError('Duplicate IR enum "${enumDecl.name}"');
+			if (enumDecl.declaration != null) {
+				if (enumDecl.declaration == enumDecl.name)
+					throw new InternalError('IR enum "${enumDecl.name}" cannot specialize itself');
+				var base = enums.get(enumDecl.declaration);
+				if (base == null || base.declaration != null)
+					throw new InternalError('IR enum "${enumDecl.name}" references invalid base declaration "${enumDecl.declaration}"');
+			}
+			IrInlineEnumStorage.validate(enumDecl, objectTable);
+		}
 		// Private enum records and values containing opaque references need logical escape adapters.
 		for (object in program.objects) {
 			var roles = (object.boxedValue != null ? 1 : 0) + (object.inlineEnum != null ? 1 : 0)
@@ -553,8 +566,9 @@ class IrVerifier {
 			if (object.inlineEnum != null) {
 				if (!object.isValue)
 					throw new InternalError('IR inline enum storage "${object.name}" must be a value object');
+				// Storage of an enum that keeps no inline storage is unused; storage another enum's names is a mismatch.
 				var owner = enums.get(object.inlineEnum);
-				if (owner != null && owner.inlineStorage != object.name)
+				if (owner != null && owner.inlineStorage != null && owner.inlineStorage != object.name)
 					throw new InternalError('IR inline enum storage "${object.name}" does not match enum "${object.inlineEnum}"');
 				physicalValues.set(SymbolTable.intern(object.name), true);
 			}
@@ -597,18 +611,6 @@ class IrVerifier {
 		for (interfaceDecl in program.interfaces)
 			if (interfaces.get(interfaceDecl.name) != interfaceDecl)
 				throw new InternalError('Duplicate IR interface "${interfaceDecl.name}"');
-		for (enumDecl in program.enums) {
-			if (enums.get(enumDecl.name) != enumDecl)
-				throw new InternalError('Duplicate IR enum "${enumDecl.name}"');
-			if (enumDecl.declaration != null) {
-				if (enumDecl.declaration == enumDecl.name)
-					throw new InternalError('IR enum "${enumDecl.name}" cannot specialize itself');
-				var base = enums.get(enumDecl.declaration);
-				if (base == null || base.declaration != null)
-					throw new InternalError('IR enum "${enumDecl.name}" references invalid base declaration "${enumDecl.declaration}"');
-			}
-			IrInlineEnumStorage.validate(enumDecl, objectTable);
-		}
 		var inlineEnums = inlineEnumChecks(program, flagsOf);
 		IrEnumTagStorage.verify(program);
 		var globals = index.staticFieldsByName();
