@@ -1,5 +1,6 @@
 package cli.dev;
 
+import build.execution.ProcessStatus;
 import cli.dev.ToolArtifacts.ToolRequest;
 import compiler.core.InternalError;
 import haxe.io.Path;
@@ -181,7 +182,7 @@ class DevCommand {
 		if (arguments.length > 1 || (arguments.length == 1 && arguments[0] != "--self"))
 			throw new InternalError("bootstrap takes only --self");
 		var pinnedHaxe = Path.join([home, ".tools", "haxe", Sys.systemName() == "Windows" ? "haxe.exe" : "haxe"]);
-		return Sys.command(pinnedHaxe, [
+		return ProcessStatus.run(pinnedHaxe, [
 			"--cwd",
 			home,
 			"common.hxml",

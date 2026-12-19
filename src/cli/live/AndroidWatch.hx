@@ -4,6 +4,7 @@ import build.BuildScope;
 import build.BuildSession;
 import build.ProjectBuild;
 import build.Target;
+import build.execution.ProcessStatus;
 import compiler.core.InternalError;
 import haxe.Json;
 import haxe.crypto.Base64;
@@ -43,7 +44,7 @@ class AndroidWatch {
 			defines:Array<String>,
 			jobs:Int, selfHosted:Bool, session:Null<BuildSession>, adb:String, device:String):Int {
 		var port = Std.string(PATCH_PORT);
-		if (Sys.command(adb, ["-s", device, "forward", 'tcp:$port', 'tcp:$port']) != 0)
+		if (ProcessStatus.run(adb, ["-s", device, "forward", 'tcp:$port', 'tcp:$port']) != 0)
 			throw new InternalError('Could not forward the patch port $port to $device');
 		var files = WatchRun.snapshot(project, target),
 			watcher = WatchRun.openWatcher(WatchRun.watchedDirectories(project, files), project);

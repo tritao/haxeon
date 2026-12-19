@@ -1,6 +1,7 @@
 package cli;
 
 import build.execution.ProcessRunner;
+import build.execution.ProcessStatus;
 import compiler.core.UsageError;
 import haxe.io.Bytes;
 import haxe.io.Path;
@@ -127,7 +128,7 @@ class ProjectCreator {
 				FileSystem.createDirectory(Path.directory(to));
 				File.saveBytes(to, file.bytes);
 				if (file.executable && Sys.systemName() != "Windows")
-					if (Sys.command("chmod", ["+x", to]) != 0)
+					if (ProcessStatus.run("chmod", ["+x", to]) != 0)
 						throw new UsageError('Could not make $to executable');
 			}
 		}
@@ -179,7 +180,7 @@ class ProjectCreator {
 				FileSystem.createDirectory(Path.directory(to));
 				File.saveBytes(to, file.bytes);
 				if (file.executable && Sys.systemName() != "Windows")
-					if (Sys.command("chmod", ["+x", to]) != 0)
+					if (ProcessStatus.run("chmod", ["+x", to]) != 0)
 						throw new UsageError('Could not make $shown executable');
 				created.push(shown);
 			}
@@ -247,7 +248,7 @@ class ProjectCreator {
 					FileSystem.createDirectory(Path.directory(to));
 					File.saveBytes(to, file.bytes);
 					if (file.executable && Sys.systemName() != "Windows")
-						if (Sys.command("chmod", ["+x", to]) != 0)
+						if (ProcessStatus.run("chmod", ["+x", to]) != 0)
 							throw new UsageError('Could not make $shown executable');
 					added.push(shown);
 					continue;
@@ -260,7 +261,7 @@ class ProjectCreator {
 				if (recordedSha != null && currentSha == recordedSha) {
 					File.saveBytes(to, file.bytes);
 					if (file.executable && Sys.systemName() != "Windows")
-						if (Sys.command("chmod", ["+x", to]) != 0)
+						if (ProcessStatus.run("chmod", ["+x", to]) != 0)
 							throw new UsageError('Could not make $shown executable');
 					updated.push(shown);
 				} else {

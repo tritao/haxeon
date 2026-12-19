@@ -1,6 +1,7 @@
 package cli.dev;
 
 import build.HashLinkPath;
+import build.execution.ProcessStatus;
 import sys.FileSystem;
 
 /**
@@ -34,7 +35,7 @@ class TestDriverCommand {
 			Sys.putEnv("HL_STDOUT_FLUSH", "1");
 		var previous = Sys.getCwd();
 		Sys.setCwd(home);
-		var status = Sys.command(vm, [buildTool, "test", jobs].concat(options));
+		var status = ProcessStatus.run(vm, [buildTool, "test", jobs].concat(options));
 		Sys.setCwd(previous);
 		return status;
 	}

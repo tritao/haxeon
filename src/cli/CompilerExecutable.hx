@@ -2,6 +2,7 @@ package cli;
 
 import build.AotCompiler;
 import build.HashLinkPath;
+import build.execution.ProcessStatus;
 import cli.diagnostics.ModuleStatCommand;
 import cli.lint.LintMain;
 import compiler.ffi.AuditMain;
@@ -71,7 +72,7 @@ class CompilerExecutable {
 			var sources = new build.AotCompiler.SourcesDigest(home, null, null),
 				digest = sources.matching(AotCompiler.executable(home), AotCompiler.stamp(home));
 			if (digest == null)
-				Sys.exit(Sys.command(HashLinkPath.executable(home),
+				Sys.exit(ProcessStatus.run(HashLinkPath.executable(home),
 					[Path.join([HashLinkPath.directory(home), CLI_BYTECODE])].concat(arguments)));
 			else
 				AotCompiler.rememberVerified(home, sources.compilerSource, digest);

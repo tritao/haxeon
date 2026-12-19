@@ -46,7 +46,20 @@ version=$("$root_dir/scripts/haxeon" --version)
 cp "$stamp" "$work/stamp"
 echo stale > "$stamp"
 stale_version=$("$root_dir/scripts/haxeon" --version)
+# The CLI's bytecode gets the arguments as they are, not joined into one shell command line, which Linux caps at 128 KB: 4000
+# files to check, about 250 KB of paths, failed with exit 127.
+mkdir -p "$work/format"
+for index in $(seq 1000 4999); do
+	printf 'class Format%s {}\n' "$index" > "$work/format/Format$index.hx"
+done
+format_status=0
+"$root_dir/scripts/haxeon" fmt --check "$work"/format/Format*.hx > "$work/format.log" 2>&1 || format_status=$?
 mv "$work/stamp" "$stamp"
+if [[ $format_status != 0 ]]; then
+	cat "$work/format.log"
+	echo "FAIL: haxeon fmt --check over 4000 files with a stale stamp exited $format_status" >&2
+	exit 1
+fi
 if [[ $version != haxeon* || $stale_version != "$version" ]]; then
 	echo "FAIL: haxeon --version printed \"$version\", and \"$stale_version\" with a stale stamp" >&2
 	exit 1

@@ -910,7 +910,7 @@ class Cli {
 	public static function runCompilerRole(role:String, main:String, arguments:Array<String>):Int {
 		var home = haxeonHome(), program = AotCompiler.program(home);
 		if (program != null)
-			return Sys.command(program.command[0], program.command.slice(1).concat([role]).concat(arguments));
+			return ProcessStatus.run(program.command[0], program.command.slice(1).concat([role]).concat(arguments));
 		if (Sdk.isRelease(home))
 			throw new InternalError('This Haxeon release has no current compiler to run (${AotCompiler.bytecode(home)}); '
 				+ "install the release again");

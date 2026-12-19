@@ -41,31 +41,37 @@ class FormatCommand {
 		var haxeon = Path.join([home, "scripts", "haxeon"]);
 		if (check) {
 			var ordered = batched(files,
-				batch -> Sys.command(haxeon, ["lint"].concat(batch))),
-				formatted = batched(files, batch -> Sys.command(haxeon, ["fmt", "--check"].concat(batch)));
+				batch -> ProcessStatus.run(haxeon, ["lint"].concat(batch))),
+				formatted = batched(files, batch -> ProcessStatus.run(haxeon, ["fmt", "--check"].concat(batch)));
 			return formatted > ordered ? formatted : ordered;
 		}
 		// Imports first, so the formatter lays out what remains of them in their final order.
 		var ordered = batched(files, batch -> quiet(haxeon, ["lint", "--fix"].concat(batch)));
-		return ordered != 0 ? ordered : batched(files, batch -> Sys.command(haxeon, ["fmt"].concat(batch)));
+		return ordered != 0 ? ordered : batched(files, batch -> ProcessStatus.run(haxeon, ["fmt"].concat(batch)));
 	}
 
 	/**
-	 * Runs `command` over the files a batch at a time and returns the worst status. A command line goes to the shell as one
-	 * argument, which Linux caps at 128 KB, and the whole tree's paths are longer than that.
+	 * Runs `command` over the files a batch at a time and returns the worst status. Each file is one argument of the program,
+	 * with no shell in between (`ProcessStatus.run`), but the system still bounds a program's arguments: Windows a command line
+	 * to 32767 characters, Linux and macOS all of them together to ARG_MAX (1 MB or more). The whole tree's paths are longer
+	 * than the first, so a batch holds at most `BATCH_CHARACTERS` of paths.
 	 */
 	static function batched(files:Array<String>, command:Array<String>->Int):Int {
 		var worst = 0, index = 0;
 		while (index < files.length) {
-			var status = command(files.slice(index, index + BATCH));
+			var end = index, characters = 0;
+			while (end < files.length && (end == index || characters + files[end].length + 3 <= BATCH_CHARACTERS))
+				characters += files[end++].length + 3;
+			var status = command(files.slice(index, end));
 			if (status > worst)
 				worst = status;
-			index += BATCH;
+			index = end;
 		}
 		return worst;
 	}
 
-	static inline final BATCH = 400;
+	/** The paths one batch passes, with a space and quotes for each: well within Windows' command line, with room for the program. */
+	static inline final BATCH_CHARACTERS = 24000;
 
 	/** Every `.hx` file git tracks or would add, outside vendored code. */
 	static function trackedSources(home:String):Array<String>
