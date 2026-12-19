@@ -97,7 +97,8 @@ class KeyPathRuntime {
 				isStatic: true,
 				isInline: false,
 				isFinal: false,
-				span: span
+				span: span,
+				nullSafetyOff: false
 			};
 			var fieldIndex = -1;
 			for (index in 0...cache.fields.length) if (cache.fields[index].name == fieldName) fieldIndex = index;

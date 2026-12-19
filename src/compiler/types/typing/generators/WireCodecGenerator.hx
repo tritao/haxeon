@@ -548,7 +548,8 @@ class WireCodecGenerator {
 				isStatic: false,
 				isInline: false,
 				isFinal: resolved.isFinal,
-				span: position
+				span: position,
+				nullSafetyOff: compiler.types.typing.NullSafety.turnsOff(metadata)
 			};
 			var id = memberId(metadata, owner + "." + field.name, position);
 			if (id != 0 && ids.exists(id))
@@ -677,7 +678,7 @@ class WireCodecGenerator {
 						initializer: field.initializer, inlineValue: field.inlineValue,
 						readAccess: field.readAccess, writeAccess: field.writeAccess,
 						isStatic: field.isStatic, isInline: field.isInline, isFinal: field.isFinal,
-						span: field.span
+						span: field.span, nullSafetyOff: field.nullSafetyOff
 					};
 					break;
 				}

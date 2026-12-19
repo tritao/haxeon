@@ -127,7 +127,8 @@ class DynamicMethods {
 			isStatic: method.isStatic,
 			isInline: false,
 			isFinal: false,
-			span: method.span
+			span: method.span,
+			nullSafetyOff: NullSafety.turnsOff(method.metadata ?? [])
 		};
 	}
 

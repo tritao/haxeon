@@ -272,6 +272,7 @@ class ModuleRecordWriter {
 			output.flag(field.isStatic);
 			output.flag(field.isInline);
 			output.flag(field.isFinal);
+			output.flag(field.nullSafetyOff);
 			span(field.span);
 		}
 		output.count(entry.methods.length);
@@ -557,6 +558,7 @@ class ModuleRecordReader {
 				isStatic = input.flag(),
 				isInline = input.flag(),
 				isFinal = input.flag(),
+				nullSafetyOff = input.flag(),
 				at = span();
 			{
 				name:fieldName,
@@ -570,7 +572,8 @@ class ModuleRecordReader {
 					isStatic:isStatic,
 					isInline:isInline,
 					isFinal:isFinal,
-					span:at
+					span:at,
+					nullSafetyOff:nullSafetyOff
 			};
 		}];
 		var methods = [for (_ in 0...input.count()) header()];

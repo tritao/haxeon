@@ -213,7 +213,8 @@ class EnumInterfaceAdapter {
 			isStatic: false,
 			isInline: false,
 			isFinal: true,
-			span: span
+			span: span,
+			nullSafetyOff: false
 		};
 		return {
 			name: key,

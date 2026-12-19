@@ -1734,6 +1734,7 @@ class ProgramTyper implements DeclarationTypeTable.DeclarationTyping {
 				isInline: field.isInline,
 				isFinal: field.isFinal,
 				span: field.span,
+				nullSafetyOff: field.nullSafetyOff,
 				warnings: warnings
 			});
 		}
@@ -2077,6 +2078,7 @@ class ProgramTyper implements DeclarationTypeTable.DeclarationTyping {
 				isInline: field.isInline,
 				isFinal: field.isFinal,
 				span: field.span,
+				nullSafetyOff: NullSafety.turnsOff(field.metadata),
 				warnings: initializerContextWarnings
 			});
 		}
@@ -3603,7 +3605,8 @@ class ProgramTyper implements DeclarationTypeTable.DeclarationTyping {
 					isStatic: false,
 					isInline: field.isInline,
 					isFinal: field.isFinal,
-					span: field.span
+					span: field.span,
+					nullSafetyOff: NullSafety.turnsOff(field.metadata)
 				}],
 				methods: [],
 				span: classDecl.span

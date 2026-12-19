@@ -26,11 +26,6 @@ class AstFunctions {
 	@:processWide("the arguments of released metadata: nothing reads or writes a declaration's expressions after release")
 	static final EMPTY_EXPRESSIONS:Array<AstExpression> = [];
 
-	@:processWide("the argument of a released @:nullSafety(Off) annotation, kept for IR non-null field checks without pinning syntax spans")
-	public static final NULL_SAFETY_OFF_ARGUMENTS:Array<AstExpression> = [
-		Variable("Off", SourceSpan.generated("nullSafetyOff"))
-	];
-
 	/** Releases the bodies of every function `program` declares (docs/adr/0038), for their owner once nothing reads them. */
 	public static function releaseBodies(program:AstProgram):Void
 		releaseDeclared(program.functions, program.classes, program.interfaces, program.enums, program.abstracts);
@@ -53,16 +48,11 @@ class AstFunctions {
 		}
 	}
 
-	/** Whether `entry` is `@:nullSafety(Off)`, which IR declaration lowering reads after typing (`NullSafety.turnsOff`). */
-	public static function isNullSafetyOff(entry:AstMetadata):Bool
-		return entry.name == "nullSafety" && entry.arguments.length == 1
-			&& entry.arguments[0].match(Variable("Off", _));
-
 	public static function releaseMetadataExpressions(metadata:Null<Array<AstMetadata>>):Void {
 		if (metadata != null)
 			for (entry in metadata)
 				if (entry.arguments.length > 0)
-					entry.arguments = isNullSafetyOff(entry) ? NULL_SAFETY_OFF_ARGUMENTS : EMPTY_EXPRESSIONS;
+					entry.arguments = EMPTY_EXPRESSIONS;
 	}
 
 	static function releaseFieldExpressions(fields:Null<Array<AstField>>):Void {

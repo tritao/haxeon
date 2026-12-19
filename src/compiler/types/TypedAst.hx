@@ -917,6 +917,13 @@ typedef TypedField = {
 	final isFinal:Bool;
 	final span:SourceSpan;
 
+	/**
+	 * Whether `@:nullSafety(Off)` turns the checker off for the field, so a strict class does not promise it is never null. Read
+	 * from the declaration when the field is typed: `metadata` keeps only names once a build releases declaration expressions
+	 * (`BuildRetentionPolicy.releaseExpressionsAfterTyping`), as a stored field does.
+	 */
+	final nullSafetyOff:Bool;
+
 	/** Warnings from typing the initializer, kept as a function body's are. */
 	final ?warnings:Array<compiler.core.Diagnostic>;
 
