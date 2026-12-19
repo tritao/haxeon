@@ -255,7 +255,7 @@ class BuiltinMethodCalls {
 		call.argumentIds[0], TInt, call.span),
 		"unshift" => (methods, call, element) -> methods.movingEntries(call,
 		{var wasm = methods.wasmGenericArrayCallId(StdlibNames.WASM_ARRAYS_UNSHIFT,
-		[call.receiverId, call.argumentIds[0]], element, call.span, call.scope);
+		[call.receiverId, call.argumentIds[0]], element, call.span, call.scope, true);
 	wasm != TypedExprId.NONE ? wasm : methods.bodyTyper.activeBuilder.emitBinary(KArrayUnshift, call.receiverId,
 		call.argumentIds[0], TInt, call.span);
 	}),
@@ -263,13 +263,13 @@ class BuiltinMethodCalls {
 		arrayId -> methods.bodyTyper.activeBuilder.emitUnary(KArrayPop, arrayId, element, call.span), call.span)),
 		"shift" => (methods, call, element) -> methods.movingEntries(call,
 		{var wasm = methods.wasmGenericArrayCallId(StdlibNames.WASM_ARRAYS_SHIFT, [call.receiverId], element,
-		call.span, call.scope);
+		call.span, call.scope, true);
 	wasm != TypedExprId.NONE ? wasm : methods.takeOrNullId(call.receiverId, element,
 		arrayId -> methods.collectionCallId(arrayId, "shift", [], element, call.span), call.span);
 	}),
 		"insert" => (methods, call, element) -> methods.movingEntries(call,
 		{var wasm = methods.wasmGenericArrayCallId(StdlibNames.WASM_ARRAYS_INSERT,
-		[call.receiverId, call.argumentIds[0], call.argumentIds[1]], element, call.span, call.scope);
+		[call.receiverId, call.argumentIds[0], call.argumentIds[1]], element, call.span, call.scope, true);
 	wasm != TypedExprId.NONE ? wasm : methods.collectionCallId(call.receiverId, "insert", call.argumentIds,
 		TVoid, call.span);
 	}),
@@ -277,7 +277,7 @@ class BuiltinMethodCalls {
 		"truncate" => (methods, call, element) -> methods.movingEntries(call, methods.arrayTruncateId(call)),
 		"reverse" => (methods, call, element) -> methods.movingEntries(call,
 		{var wasm = methods.wasmGenericArrayCallId(StdlibNames.WASM_ARRAYS_REVERSE, [call.receiverId], element,
-		call.span, call.scope);
+		call.span, call.scope, true);
 	wasm != TypedExprId.NONE ? wasm : methods.collectionCallId(call.receiverId, "reverse", [], TVoid,
 		call.span);
 	}),
@@ -645,8 +645,16 @@ class BuiltinMethodCalls {
 	}
 
 	function wasmGenericArrayCallId(functionName:String, argumentIds:Array<TypedExprId>, element:CompilerType,
-			span:SourceSpan, scope:Scope):TypedExprId {
-		if (session.relations.isValueClass(ConversionResolver.nonNullable(element)))
+			span:SourceSpan, scope:Scope, moves = false):TypedExprId {
+		var value = ConversionResolver.nonNullable(element);
+		if (session.relations.isValueClass(value))
+			return TypedExprId.NONE;
+		// A Dynamic array may be a view of a struct array (`cast`), whose elements box when they move one at a time: the
+		// backend's Dynamic operation moves them in place.
+		if (moves && (switch compiler.types.Monomorphs.resolve(value) {
+			case TDynamic: true;
+			default: false;
+		}))
 			return TypedExprId.NONE;
 		var method = session.signatureOf(functionName);
 		if (method == null)
