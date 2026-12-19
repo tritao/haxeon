@@ -1263,6 +1263,12 @@ class IrScalarArguments extends compiler.ir.pipeline.IrFunctionPass {
 								var name = resolveMethod(body.valueType(body.operand(row, 0)), body.symbol(row).name);
 								if (name == null || candidates != null && !candidates.exists(name))
 									return false;
+							// A field passed by value to a scalar candidate, as `a.field == b.field` passes it to the
+							// field's equality: the callee takes a copy of its slots, not the receiver.
+							case IrOpcode.Call:
+								var target = candidates == null ? null : candidates.get(body.symbol(row).name);
+								if (candidates != null && (target == null || !isValue(argumentType(target, input))))
+									return false;
 							default:
 								return false;
 						}

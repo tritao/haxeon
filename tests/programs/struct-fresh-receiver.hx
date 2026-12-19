@@ -57,6 +57,20 @@ struct SnapshotPair implements SnapshotSized {
 	}
 	@:noInline public function observed(callback:Void->Void):Int return noticed(callback) + counted(0);
 }
+struct SnapshotPart implements Equatable {
+	public final first:Int;
+	public final text:String;
+}
+/** Equality written by hand that compares a struct field with `==`, which calls the field's equality with it. */
+struct SnapshotWhole implements Equatable {
+	public final number:Int;
+	public final part:SnapshotPart;
+	public function new(number:Int, text:String) {
+		this.number = number;
+		part = new SnapshotPart(number, text);
+	}
+	@:noInline public function equals(other:SnapshotWhole):Bool return number == other.number && part == other.part;
+}
 class SnapshotHolder {
 	public var latest:SnapshotSized;
 	public function new(latest:SnapshotSized) this.latest = latest;
@@ -106,6 +120,11 @@ function main():Int {
 	before = hostAllocatedBytes();
 	for (i in 0...10000) total += (cast held.latest:SnapshotPair).mixed(2);
 	if (total != 190000 || hostAllocatedBytes() - before > 4096) return 11;
+	// The receiver's field passed to its equality is a copy of its slots: neither value is boxed.
+	var whole = new SnapshotWhole(3, "abc"), same = new SnapshotWhole(3, "abc"), equal = 0;
+	before = hostAllocatedBytes();
+	for (i in 0...10000) if (whole == same) equal++;
+	if (equal != 10000 || hostAllocatedBytes() - before > 4096) return 13;
 	var box = new SnapshotBox(makeValue(4));
 	var temporary = makeValue(5).inspect(() -> {
 		box.value = makeValue(9);
