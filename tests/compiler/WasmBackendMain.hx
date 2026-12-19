@@ -32,6 +32,7 @@ import compiler.backend.wasm.lower.WasmStructurer;
 import compiler.backend.wasm.runtime.WasmRuntimeAbi;
 import compiler.backend.wasm.runtime.WasmScalarAbi;
 import compiler.core.InternalError;
+import compiler.core.StdlibNames;
 import compiler.core.Symbol.SymbolMap;
 import compiler.core.Symbol.SymbolTable;
 import compiler.ir.Ir.IrProgram;
@@ -44,6 +45,7 @@ import compiler.ir.IrOpcode;
 import compiler.ir.IrSymbol;
 import compiler.ir.SourceProvenance;
 import compiler.ir.analysis.IrReachability;
+import compiler.ir.pipeline.TargetProfile;
 import compiler.ir.codec.CanonicalIrCodec;
 import compiler.ir.inspect.IrInterpreter;
 import sys.io.File;
@@ -57,8 +59,8 @@ class WasmBackendMain {
 			+ "function main():Int return 42;");
 		compiler.backend.wasm.linear.WasmLinearClosureAdapters.generate(deadClosure, new SymbolMap<Bool>(),
 			deadClosure.entryPoint, []);
-		// Only the dead cast's own adapters count (`deadSource` cast to Bool->Bool): a program has others, such as those
-		// for the runtime's `RuntimeError.raise` hook, which the standard library reaches from every program.
+		// Only the dead cast's own adapters count (`deadSource` cast to Bool->Bool): a program has others, such as the one for
+		// the `RuntimeError.raise` closure HashLink's entry installs.
 		for (fn in deadClosure.functions)
 			switch fn.kind {
 				case ClosureCast(Function([Bool], Bool)), ClosureAdapter(Function([Bytes], Bytes), _),
@@ -291,15 +293,36 @@ class WasmBackendMain {
 			new WasmLayout(Frontend.compile("class Box { public var value:Int = 0; public function new() {} } function main():Int return 0;"));
 		if (layout.object("Box").fields[0].offset != WasmLayout.HEADER_SIZE)
 			throw "Wasm object fields must use the centralized layout";
-		// What the program's code reaches from its entry: the standard library it loaded beside it is not the program. A build also
-		// keeps the runtime-failure hook (`RuntimeError.raise` and `install`, `@:keep`) and what an exception's construction
-		// reaches, whether or not the program has a check that can fail.
+		// What the program reaches from its entry, as a build keeps it: the standard library it loaded beside it is not the
+		// program. A program with no check that can fail keeps neither runtime-failure hook (`RuntimeError.raise`, `install`)
+		// nor what an exception's construction reaches, the thread natives among them; one with a null access keeps `raise`
+		// (ADR 0033).
 		var scalarProgram = Frontend.compile("function main():Int { var value = 40; return value + 2; }"),
-			reached = compiler.ir.analysis.IrReachability.functions(scalarProgram, "Main.main");
+			reached = compiler.ir.analysis.IrReachability.withGeneratedRuntimeRoots(scalarProgram, "Main.main");
+		for (hook in [StdlibNames.RUNTIME_ERROR_RAISE, StdlibNames.RUNTIME_ERROR_INSTALL])
+			if (reached.exists(SymbolTable.intern(hook)))
+				throw 'A program with no check that can fail must not keep $hook';
+		for (native in IrReachability.natives(scalarProgram, reached).keys())
+			if (native.toLowerCase().indexOf("mutex") >= 0)
+				throw 'A program with no check that can fail must not keep the native $native';
 		scalarProgram.functions = [for (fn in scalarProgram.functions) if (reached.exists(fn.symbol.symbolId())) fn];
 		var runtimeOps = WasmRuntimeAbi.operations(scalarProgram);
 		if (runtimeOps.length != 0)
 			throw "Scalar Wasm IR should not require runtime operations: " + runtimeOps;
+		for (target in ["hl", "wasm32", "wasm-gc"]) {
+			// From the entry the build makes: HashLink's installs the hook, the Wasm backends' leave it out.
+			var scalar = Frontend.compile("function main():Int { var value = 40; return value + 2; }", target,
+				target == "hl" ? null : TargetProfile.wasm),
+				fromEntry = IrReachability.withGeneratedRuntimeRoots(scalar, scalar.entryPoint);
+			if (fromEntry.exists(SymbolTable.intern(StdlibNames.RUNTIME_ERROR_INSTALL)) != (target == "hl"))
+				throw '$target: only HashLink\'s entry installs ${StdlibNames.RUNTIME_ERROR_INSTALL}';
+			var nullAccess = Frontend.compile("class Box { public var value:Int = 1; public function new() {} } "
+				+ "function pick(n:Int):Null<Box> return n > 1 ? new Box() : null; "
+				+ "function main():Int { final box:Box = cast pick(0); return box.value; }", target);
+			if (!IrReachability.withGeneratedRuntimeRoots(nullAccess, "Main.main")
+				.exists(SymbolTable.intern(StdlibNames.RUNTIME_ERROR_RAISE)))
+				throw '$target: a program with a null access must keep ${StdlibNames.RUNTIME_ERROR_RAISE}';
+		}
 		var rawPointerBuilder = new IrBuilder();
 		rawPointerBuilder.returnValue(rawPointerBuilder.cNativeCall("inspect_raw_pointer",
 			[rawPointerBuilder.argument("address", RawPtr)], RawPtr));

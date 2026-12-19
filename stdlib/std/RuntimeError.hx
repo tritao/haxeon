@@ -17,9 +17,9 @@ class RuntimeError extends Exception {
 	/**
 		Throws the failure of kind `kind` (the kind's index) with `message`, or the kind's own message when it is null. Every
 		runtime calls this when a check fails: the Wasm backends from the failing check, HashLink's runtime through the hook it
-		registers.
+		registers. The compiler keeps it for a program that has a check that can fail, and for HashLink's `install`.
 	**/
-	@:noCompletion @:keep public static function raise(kind:Int, message:Null<String>):Void {
+	@:noCompletion public static function raise(kind:Int, message:Null<String>):Void {
 		var found:RuntimeErrorKind = switch kind {
 			case 0: RuntimeErrorKind.IndexOutOfBounds;
 			case 1: RuntimeErrorKind.NullAccess;
@@ -31,11 +31,10 @@ class RuntimeError extends Exception {
 	}
 
 	/**
-		Gives the runtime `raise`: the program's entry calls this first, so every failed check, the runtime's own included,
-		throws a `RuntimeError`. HashLink's runtime throws through it; the Wasm backends call `raise` from each check and
-		take nothing here.
+		Gives the runtime `raise`: HashLink's entry calls this first, so every failed check, the runtime's own included,
+		throws a `RuntimeError`. The Wasm backends call `raise` from each check and leave this out.
 	**/
-	@:noCompletion @:keep public static function install():Void
+	@:noCompletion public static function install():Void
 		installNative(raise);
 
 	static function defaultMessage(kind:RuntimeErrorKind):String

@@ -36,6 +36,10 @@ Roots, each stated:
    constructors that a callback signature or a reflected native type names (their types are created), and reflection roots by Wasm's rules.
 5. **Dynamic stringification**: each class's `toString` when `__std_string` is used, as now.
 6. **Declared live-host entries** in builds that have a host.
+7. **The runtime-failure hook** (ADR 0033). HashLink's entry calls `RuntimeError.install`, which reaches `RuntimeError.raise`. The
+   entry prune keeps `raise` on every target; the backend's walk (`IrReachability.mayFailCheck`) roots it once a reached function has
+   an instruction that can fail a check, which a Wasm check calls it from. What the Wasm host calls only to report an exception that
+   escaped the guest (`haxeon.wasm.Uncaught`, `UncaughtStack`, `HostError`) does not count.
 
 Edges:
 
