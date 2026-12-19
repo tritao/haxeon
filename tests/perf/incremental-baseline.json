@@ -2,10 +2,10 @@
 	"about": "scripts/perf-guard.py, incremental part: the compile server built in release mode from the checkout, compiling a copy of the frozen input (self-compile-baseline.json's input_revision) through cold, no-op, body-edit, signature-edit and late body-edit builds; and a development-mode session on the compile-speed benchmark's generated program at two sizes (the generated_ metrics). Measured on Linux x86-64; scripts/perf-guard.py --update writes the metrics that improved beyond their tolerance, --raise=METRIC=REASON one that is higher on purpose with its reason (raise_reason), in the commit that moves it. Tolerances are fractions of the value (tolerance) or counts (tolerance_abs).",
 	"metrics": {
 		"cold_allocated_bytes": {
-			"value": 5370907672,
+			"value": 5549637352,
 			"tolerance": 0.02,
 			"why": "A cold build in a session that keeps its state: deterministic for a given source tree; the slack absorbs ordinary code growth.",
-			"raise_reason": "frozen inputs moved to 2150c644cba7: universal strict null safety and the unit cache: the old frozen inputs no longer type-check"
+			"raise_reason": "frozen inputs moved to d2b372307e9e: ADR 0047 stdlib migration, haxeon.toml, rootPackage, and stdlib/haxeon removal"
 		},
 		"first_noop_allocated_bytes": {
 			"value": 19763512,
@@ -39,10 +39,10 @@
 			"why": "A no-op reuses the last build's IR: no stage runs."
 		},
 		"body_edit_allocated_bytes": {
-			"value": 106588368,
+			"value": 116532336,
 			"tolerance": 0.02,
 			"why": "A body-only edit of the entry module: deterministic for a given source tree.",
-			"raise_reason": "origin 4c30b854e (ADR 0047 stage 2: stdlib/haxeon core retired into std.*, std.StackTrace) added about 1.5 MB to every body edit, spread over many sites; cold allocations unchanged"
+			"raise_reason": "frozen inputs moved to d2b372307e9e: ADR 0047 stdlib migration, haxeon.toml, rootPackage, and stdlib/haxeon removal"
 		},
 		"body_edit_retyped_functions": {
 			"value": 3,
@@ -61,9 +61,10 @@
 			"why": "Deterministic; the slack absorbs synthesized helpers that come and go with ordinary code changes."
 		},
 		"body_edit_stage_rewrites": {
-			"value": 21,
+			"value": 23,
 			"tolerance_abs": 0,
-			"why": "Per-function transforms run after editing a function body. A stage can skip a transform when its summary proves the input passes through unchanged."
+			"why": "Per-function transforms run after editing a function body. A stage can skip a transform when its summary proves the input passes through unchanged.",
+			"raise_reason": "frozen inputs moved to d2b372307e9e: ADR 0047 stdlib migration, haxeon.toml, rootPackage, and stdlib/haxeon removal"
 		},
 		"signature_edit_allocated_bytes": {
 			"value": 1557399624,
@@ -78,22 +79,22 @@
 			"raise_reason": "frozen inputs moved to 2150c644cba7: universal strict null safety and the unit cache: the old frozen inputs no longer type-check"
 		},
 		"signature_edit_invalidated_artifacts": {
-			"value": 2401,
+			"value": 2541,
 			"tolerance": 0.05,
 			"why": "Deterministic; the slack absorbs new callers.",
-			"raise_reason": "frozen inputs moved to 2150c644cba7: universal strict null safety and the unit cache: the old frozen inputs no longer type-check"
+			"raise_reason": "frozen inputs moved to d2b372307e9e: ADR 0047 stdlib migration, haxeon.toml, rootPackage, and stdlib/haxeon removal"
 		},
 		"signature_edit_stage_rewrites": {
-			"value": 39226,
+			"value": 40634,
 			"tolerance": 0.02,
 			"why": "What the retyped functions and their dependents make again through the stages: deterministic; the slack absorbs stages added or dropped.",
-			"raise_reason": "frozen inputs moved to 2150c644cba7: universal strict null safety and the unit cache: the old frozen inputs no longer type-check"
+			"raise_reason": "frozen inputs moved to d2b372307e9e: ADR 0047 stdlib migration, haxeon.toml, rootPackage, and stdlib/haxeon removal"
 		},
 		"late_body_edit_allocated_bytes": {
-			"value": 67261656,
+			"value": 76970896,
 			"tolerance": 0.02,
 			"why": "The body edit again after the signature edit: the session holds the rewrites of the constructor's callers, which an edit elsewhere must reuse. Deterministic for a given source tree.",
-			"raise_reason": "origin 4c30b854e (ADR 0047 stage 2: stdlib/haxeon core retired into std.*, std.StackTrace) added about 1.5 MB to every body edit, spread over many sites; cold allocations unchanged"
+			"raise_reason": "frozen inputs moved to d2b372307e9e: ADR 0047 stdlib migration, haxeon.toml, rootPackage, and stdlib/haxeon removal"
 		},
 		"late_body_edit_regenerated_functions": {
 			"value": 3,
@@ -101,14 +102,16 @@
 			"why": "Deterministic; the slack absorbs synthesized helpers that come and go with ordinary code changes."
 		},
 		"late_body_edit_stage_rewrites": {
-			"value": 21,
+			"value": 23,
 			"tolerance_abs": 0,
-			"why": "As body_edit_stage_rewrites, after the signature edit."
+			"why": "As body_edit_stage_rewrites, after the signature edit.",
+			"raise_reason": "frozen inputs moved to d2b372307e9e: ADR 0047 stdlib migration, haxeon.toml, rootPackage, and stdlib/haxeon removal"
 		},
 		"server_live_bytes": {
-			"value": 1301177958,
+			"value": 1342491853,
 			"tolerance": 0.03,
-			"why": "The session's live data at the end of the last build, from a heap census there: deterministic to a fraction of a megabyte."
+			"why": "The session's live data at the end of the last build, from a heap census there: deterministic to a fraction of a megabyte.",
+			"raise_reason": "frozen inputs moved to d2b372307e9e: ADR 0047 stdlib migration, haxeon.toml, rootPackage, and stdlib/haxeon removal"
 		},
 		"server_live_growth_bytes": {
 			"value": 0,
@@ -116,9 +119,10 @@
 			"why": "Growth of the live data over the last two body edits, after the session has settled: steady to a fraction of a megabyte between runs. Keeping each build's compile result, whose IR mostly shares the session's, adds about eight megabytes a build, so the slack is a few megabytes."
 		},
 		"late_server_live_bytes": {
-			"value": 1331901235,
+			"value": 1372900557,
 			"tolerance": 0.03,
-			"why": "As server_live_bytes, at the end of the last body edit after the signature edit: what a declaration change replaced must not stay held. It stands above server_live_bytes by the versions the session still holds, which is to come down."
+			"why": "As server_live_bytes, at the end of the last body edit after the signature edit: what a declaration change replaced must not stay held. It stands above server_live_bytes by the versions the session still holds, which is to come down.",
+			"raise_reason": "frozen inputs moved to d2b372307e9e: ADR 0047 stdlib migration, haxeon.toml, rootPackage, and stdlib/haxeon removal"
 		},
 		"noop_instructions": {
 			"value": 16330976,
@@ -126,10 +130,10 @@
 			"why": "Main-thread instructions of a no-op rebuild of a warm session, measured as body_edit_instructions is (the median of three): the floor every build in the server pays, reading and comparing the sources and reusing the module."
 		},
 		"body_edit_instructions": {
-			"value": 805367468,
+			"value": 851056567,
 			"tolerance": 0.03,
 			"why": "Main-thread instructions of the body edit, from perf, in a session of its own without the census and invalidation reports, from a server settled after the build before: what an edit costs before the user can run it. The median of three edits; compared only where perf is installed and allowed.",
-			"raise_reason": "on main at 80b03a5cf a body edit costs the server built from main itself 831M, from 789M at 7bd34eebe where this entry was last measured (both on the recording machine, same VM); the value recorded here is this change's server on that main, 3% under main's own"
+			"raise_reason": "frozen inputs moved to d2b372307e9e: ADR 0047 stdlib migration, haxeon.toml, rootPackage, and stdlib/haxeon removal"
 		},
 		"body_edit_collections": {
 			"value": 0.0,
@@ -159,9 +163,10 @@
 			"why": "Main-thread instructions of the signature edit, measured as body_edit_instructions is."
 		},
 		"method_edit_instructions": {
-			"value": 4932283487,
+			"value": 5209990863,
 			"tolerance": 0.03,
-			"why": "Main-thread instructions of an edit that adds a method nothing calls yet, after the signature edit, measured as body_edit_instructions is. The program's functions are not the last build's, so no table kept by a function's place holds: what an edit that adds or removes a function costs before its own work."
+			"why": "Main-thread instructions of an edit that adds a method nothing calls yet, after the signature edit, measured as body_edit_instructions is. The program's functions are not the last build's, so no table kept by a function's place holds: what an edit that adds or removes a function costs before its own work.",
+			"raise_reason": "frozen inputs moved to d2b372307e9e: ADR 0047 stdlib migration, haxeon.toml, rootPackage, and stdlib/haxeon removal"
 		},
 		"generated_300_body_edit_instructions": {
 			"value": 96553146,
