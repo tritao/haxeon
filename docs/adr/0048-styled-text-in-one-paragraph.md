@@ -1,0 +1,174 @@
+# 48. Styled text in one paragraph: runs through the text path, spans in the cascade
+
+Date: 2026-12-19
+
+## Status
+
+Proposed. Builds on [ADR 0043](0043-one-cascade-for-style.md), whose decision 3 made text styling part of the cascade,
+on [ADR 0009](0009-retained-layout-engine.md), whose solver measures text and whose scene record carries it, and on
+[ADR 0012](0012-text-model.md) for positions in text.
+
+## Context
+
+A text node holds one string in one style. `Text` resolves one `ComputedStyle` and gives the node one `TextStyle` (font
+family, size, letter spacing), one `ParagraphStyle` and one colour; `LayoutSession.measureText` measures it with those,
+and the scene record carries the text with one `text_style` that the scene builder shapes it with. So:
+
+1. **Nothing can be emphasised inside a sentence.** "**3** files changed", a word in bold or italics, inline code, a
+   link inside a paragraph, a keyword in another colour: each needs a node of its own, and a row of nodes does not wrap
+   as one paragraph. A markdown, help, chat or log view cannot be written.
+2. **There is no weight or slant at all.** `FontFamily` is `Default`, `Emoji` or `Monospace`; neither a span nor a
+   whole node can be bold or italic. Headings differ from body text by size only. The shipped assets hold IBM Plex Sans
+   Regular alone, and native system-font discovery adds regular faces only.
+3. **Styled text has two ad hoc paths, both outside the text path.** `HighlightedText` marks search matches by turning
+   its node into custom content (`LayoutVisualKind.Custom` with a `SearchTextLayout`) that owns a `TextLayout`,
+   measures it itself and paints rectangles under it. It loses what the solver and scene give text: truncation,
+   baselines, the scene's text cache, the shared measurement per node. The editor colours tokens with
+   `TextLayout.setColorRanges` (and its packed twin), which NativeKit applies when it emits glyphs
+   (`text_engine_glyphs.cpp`) and the web engine by cutting a run's rasterised quad at grapheme edges, so on both a
+   colour changes paint and never shaping. A paint boundary inside a ligature colours the whole cluster by its first
+   code point.
+4. **Skribidi can already do it, and needs no change.** Our fork lays a paragraph out from content runs
+   (`skb_layout_set_from_runs`, `skb_content_run_make_utf8`), each with its own attribute set: font family, size,
+   weight, style, letter and word spacing, baseline shift. It lays out object runs sized by the caller
+   (`skb_content_run_make_object`) and reports each layout run's bounds and baseline. It reads a face's weight and
+   style from the font file and matches weights as CSS does, in steps of 100. Its reflow without shaping
+   (`skb_layout_create_reflowed`) carries content runs; its incremental edit (`skb_layout_create_ascii_edit`, which
+   NativeKit calls) holds for exactly one content run of ASCII. A render glyph names its font and size, and a face's
+   metrics give underline and strikeout offsets and thicknesses. It has no variable-font axes, only synthetic
+   emboldening and slant, which its own header says real faces always beat. NativeKit's `TextEngine` builds every
+   layout from a single attribute set.
+5. **The web engine is a second engine to keep in step.** The browser canvas engine (`web_canvas_text_engine.cpp`) is
+   the default on the web. It resolves each line's bidi runs with SheenBidi, rasterises each visual run once, and
+   follows Skribidi's carets (the caret parity test, `modules/canvas/tests/text_caret_parity.cpp`, holds both to the
+   same answers). It shapes a whole layout with one CSS font string, takes line metrics from the faces a line uses
+   measured once per layout, and registers each font file as a CSS family of its own, with no weight or style
+   descriptors.
+6. **Text is plumbed as a `String`.** `Text.value`, `RenderNode.text`, the frame comparison and the solver's measure
+   keys compare strings; restyling without a build (`NeedsStyle`) resolves a node again from its stored identity and
+   states; interaction states, focus and accessibility elements are keyed by `NodeId`; the solver's only text query is
+   `nkui_layout_session_measure_text`.
+
+What is missing is a value for styled text, a way for its spans to take their style from the cascade, one run model
+through the text path from measurement to the scene record and both engines, and the queries a link inside text needs.
+
+## Decision
+
+1. **Weight and style are inherited text properties.** `FontWeight`, a number from 100 to 900 (`400` by default) that
+   the engines match in steps of 100 today, and `FontStyle` (`Normal`, `Italic`) join the cascade beside `Font` and
+   `FontSize`, and `TextStyle` gains both. A face declares its own weight and style, read from the font file: native
+   needs no new parameter to `FontCollection.add` and `addData`, and the web engine registers every face of a family
+   under that family's one CSS name with weight and style descriptors read from the same file. The engine picks the
+   nearest face the family has. Nothing is synthesised: the showcase, the web assets and the native defaults ship the
+   faces they use (IBM Plex Sans Regular, Bold, Italic; IBM Plex Mono the same), and native discovery adds a system
+   family's bold and italic faces where it adds its regular one. Weight is a number rather than a set of names so that
+   variable fonts, once Skribidi has variation axes, change no style API. A role may now set a weight
+   (`Text.HeadingClass` from a `headingFontWeight` token).
+2. **Text content is styled text, and plain text stays a string.** `StyledText` is a struct of the whole text as one
+   `String` and its spans, null for plain text, with an inline `@:from String`: a string is styled text with no spans,
+   and converting one allocates nothing. `Text`, `Text.makeNode`, truncation and `LiveText` take `StyledText` alone, so
+   there is one content type. `RenderNode.text` stays the flat `String`, and the node gains its runs, null for plain
+   text, so every existing string comparison, measure key and cache key is unchanged for plain text. Styled text is
+   built by appending: `StyledText.of("3 ").span(Text.StrongClass, "files").plain(" changed")`, so code never computes
+   an offset. A span is a range of the text, the style classes it adds, an optional local `TextStyleOverride`, and
+   either a link (decision 6) or an inline object (decision 7). Spans are not nodes: they have no box and no layout
+   style, and they nest only by classes, not by tree.
+3. **A span's style comes from the cascade, and follows it.** A span resolves under its paragraph's computed style as
+   the style type `Text.SpanKind` with its classes, through a resolution that takes the span's states explicitly
+   rather than reading them by node: none for a plain span, its own for a link. One `StyleIdentity` is interned per
+   distinct class set, as `Text`'s role identities are, so a span costs one resolver lookup and no allocation. Only
+   inherited text properties apply to it: font, size, weight, style, letter spacing, colour, and the new
+   `TextDecorationLine` (none, underline or line-through, with its colour; `TextDecoration` already names the editor's
+   decorations) and `TextMark` (a background colour behind the span's glyphs). Box, paragraph and layout properties of
+   a span rule are ignored, and the registry's check rejects a span-only property on a box. The node keeps its spans'
+   identities, so the restyle path (`NeedsStyle`) resolves them again with the node, for a theme or token change or a
+   link's state, and derives both run lists again; the impact is paint only when only paint runs changed, and a text
+   layout change otherwise. The theme gives rules over tokens for `StrongClass` (weight), `EmphasisClass` (italic),
+   `CodeClass` (monospace, a mark colour), `MarkClass` (the search highlight) and `LinkClass` (accent colour,
+   underline), beside `Text`'s own rules.
+4. **One run model with two halves: shaping runs and paint runs.** A text node's resolved spans give two sorted,
+   disjoint lists over its text, in code points as native text ranges are:
+   - **Shaping runs** carry what changes glyphs or their advances: font, size, weight, style, letter spacing, and an
+     object's size. They are Skribidi's content runs, and the only attributes Skribidi sees. Adjacent spans with equal
+     shaping attributes are one run, so a span that changes only paint never splits shaping, and text of one shaping
+     run is built as exactly one content run, which keeps the ASCII edit path. The paragraph's line height, wrap,
+     alignment, direction and tab width apply to every run.
+   - **Paint runs** carry what is drawn over shaped glyphs: colour, decoration and mark. Both engines apply them when
+     they emit glyphs, as they apply colour ranges now. A decoration is drawn per layout run, intersected with the paint
+     range, at the underline or strikeout offset and thickness of that layout run's primary face, so fallback glyphs do
+     not step the line; in bidi text a logical range is several visual pieces, whose extents come from the selection
+     rectangle path. Paint order is mark, glyphs, decoration. Changing a paint run never lays the text out again.
+
+   This is the only way text is styled within a node. `setColorRanges` and `setColorRangesPacked` go, replaced by the
+   canvas layout's paint runs, and the editor gives its token colours as paint runs.
+5. **Runs go through the text path, plain text unchanged.** `LayoutSession.measureText` and
+   `nkui_layout_session_measure_text` take the shaping runs; paint runs do not reach measurement. The solver's measure
+   keys add weight and style, and the shaping runs' equality. Truncation cuts the text and its runs together, keeping
+   each run's style up to the ellipsis, which takes the style of the run it follows. The scene record gains a run table
+   (each run's range, its kind, text or object, and an index into a per-record table of distinct shaping styles) and a
+   paint-run table the same way; a node of one shaping run and no paint runs writes neither, so its record and its
+   cache keys are what they are today. NativeKit's `TextEngine` lays the shaping runs out with
+   `skb_layout_set_from_runs`. The web engine splits each line's visual runs at shaping-run boundaries as well as bidi
+   levels, gives each piece its run's CSS font string, takes a line's ascent, descent and baseline as the largest over
+   the runs on it, as Skribidi does, and measures grapheme edges per piece.
+6. **A link is a span that is hit, focused and read.** The layout session gains two text queries, answered by both
+   engines from the session's text cache for a node it laid out: the code point under a point, and the rectangles of a
+   code-point range. A link span has a `NodeId` derived from its text node's ID and its ordinal among the node's links,
+   so interaction states, focus order and accessibility use their existing keys: a press, hover or cursor change
+   under the pointer acts on the link whose range holds the code point; state rules on `LinkClass` style it, and since
+   a hover underline or colour is a paint run, hovering lays nothing out again; Tab moves through a paragraph's links
+   in text order. The accessibility projection gives a text node with links one child element per link, with the role
+   `Link`, its text as the label, and bounds from the range query, refreshed when the node is published. A paragraph
+   without links costs nothing new in hit testing or accessibility.
+7. **Inline icons and views are object runs.** An inline object is a shaping run of one object-replacement code point
+   with the size the solver gives it. An icon is one whose size comes from the span's font size and which the UI
+   paints as the icon's path, in the span's colour, at the bounds the layout run reports; Skribidi's icon runs, which
+   need an icon collection the text engine does not use, are not. An inline view (a chip, a keycap) is the same run
+   with a child node: the solver lays the view out first, at its fit size, passes that size, and places the view at
+   the object's bounds, all within the one solve, so it asks for no layout feedback. Icons come first; views when a
+   widget needs one.
+8. **The search highlight moves onto spans.** `HighlightedText` becomes styled text whose matches are `MarkClass`
+   spans, and `SearchTextLayout` and its custom content go.
+
+Not part of this decision: blocks (lists, paragraph spacing, quotes, tables), which a document view composes from
+paragraphs in a column; editable rich text; selecting static text; transitions per span; and variable fonts, which
+need variation axes in Skribidi and the web engine and change nothing here when they come (decision 1).
+
+## Steps
+
+1. Weight and style (decision 1): the two cascade properties and `TextStyle` fields through the C API and the solver's
+   measure keys; faces by weight and style on both engines (web descriptors, one CSS family per family), the faces in
+   the showcase, web and native defaults, discovery of bold and italic system faces; heading weight from a token.
+2. Shaping and paint runs on native (decisions 4 and 5): canvas `TextLayout` and the layout session from runs, paint
+   runs with decorations from face metrics, the scene record's run tables, truncation across runs; the editor's token
+   colours as paint runs, and `setColorRanges` deleted.
+3. The same runs on the web engine (decision 5's web half). The caret parity test gains mixed-weight, mixed-size and
+   paint-split lines, and both engines pass it before this step lands.
+4. `StyledText` as `Text`'s content and span rules (decisions 2 and 3), restyling spans without a build, the theme's
+   span classes, and `HighlightedText` on it (decision 8).
+5. Links (decision 6): the two session text queries on both engines, link IDs, states, focus order and the
+   accessibility children.
+6. Inline icons as object runs (decision 7).
+
+Each step keeps behaviour for plain text: retained frames equal full ones (the UI framework test, the marks fuzz), the
+soak's retention check, and the native and web visual checks, whose goldens change only for text that now uses a
+weight, a style or runs. The soak's `build_per_frame` and the census bound what a step may add for plain text: none of
+them should allocate more per frame or keep more live. Step 2 adds a render-cost scene of a long paragraph in mixed
+runs and keeps the editor's per-keystroke cost (its ASCII edit path and paint-only recolouring) where it is; steps 4
+and 5 add a showcase page of styled paragraphs with links, checked on both targets.
+
+## Consequences
+
+- Emphasis, inline code, links and highlights are spans of one paragraph, which wraps, truncates and measures as one.
+- Text in a node is styled one way: shaping runs and paint runs. Colour ranges and the search highlight's custom
+  content are gone.
+- A colour, mark or decoration change, a link's hover included, is paint only, and never breaks shaping.
+- Bold and italic exist, for whole nodes and for spans, from faces the program ships or the system has.
+- A span is styled by classes and theme tokens like any node, follows theme changes without a build, and a misspelt
+  class is still a compile error.
+- Plain text is a `String` end to end and costs what it does today.
+- The scene record, the measurement API and the session's text queries carry runs, and the web engine must keep
+  matching Skribidi across them; the caret parity test covers both.
+- Inline icons and inline views are one mechanism.
+- Skribidi is not changed; variable fonts, when wanted, are a change to it and the web engine alone.
+- A program that uses bold or italic faces ships them, which adds to the web download until variable fonts.
