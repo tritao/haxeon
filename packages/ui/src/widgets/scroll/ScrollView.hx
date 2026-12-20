@@ -1,5 +1,6 @@
 package haxeon.ui.widgets.scroll;
 import haxeon.ui.CornerRadii;
+import haxeon.ui.core.Builder;
 import haxeon.ui.core.ViewRoot;
 import haxeon.ui.style.StyleEnvironment.ScrollbarVisibility;
 import haxeon.ui.style.StyleIdentity;
@@ -54,11 +55,14 @@ struct ScrollView implements Stateful<ScrollViewState> implements Equatable {
 	/** Downward touch pull distance at the top edge required to trigger `onPullRefresh`. */
 	static inline var PullRefreshThreshold:Float = 64.0;
 
+	/** What it scrolls. */
+	public final child:Child;
+
 	/** The viewport's box, which clips the content. */
 	public final style:LayoutStyle;
 
 	/** The caller's scroll position, to read or move it; with none, the view keeps its own while it is mounted. */
-	public final controller:Null<ScrollController>;
+	public final controller:Null<Shared<ScrollController>>;
 
 	/** Called with each scroll event the view handles. */
 	public final onScroll:Null<Handler<UiEvent->Void>>;
@@ -70,18 +74,18 @@ struct ScrollView implements Stateful<ScrollViewState> implements Equatable {
 	/** Expand content to fill a short viewport while retaining intrinsic scroll overflow. */
 	public final fillViewport:Bool;
 	/** Optional intrinsic content dimensions for clipped or virtualized document widgets. */
-	public final contentExtentProvider:Null<(Float, Float) -> {width:Float, height:Float}>;
+	public final contentExtentProvider:Null<Builder<(Float, Float) -> {width:Float, height:Float}>>;
 	/** Null inherits the application environment policy. */
 	public final scrollbarVisibility:Null<ScrollbarVisibility>;
 	/** Optional non-scrolling ancestor with the same vertical extent. */
-	public final scrollbarOverlayHost:Null<RenderNode>;
+	public final scrollbarOverlayHost:Null<Shared<RenderNode>>;
 	/** Optional callback invoked when the user pulls down past the top edge (>= 64 dp) and releases. */
 	public final onPullRefresh:Null<Handler<Void->Void>>;
 	/** Optional callback invoked once when a vertical touch drag passes scroll slop. */
 	public final onTouchScrollStart:Null<Handler<Void->Void>>;
 
 	/** A viewport scrolling `child` along `axis`. Throws without a child or with an unknown axis. */
-	public function new(final child:View,
+	public function new(child:View,
 			?style:LayoutStyle,
 			final axis:ScrollAxis = ScrollAxis.Vertical,
 			?controller:ScrollController,
@@ -97,15 +101,16 @@ struct ScrollView implements Stateful<ScrollViewState> implements Equatable {
 		this.styleId = styleId;
 		if (child == null || (axis != ScrollAxis.Vertical && axis != ScrollAxis.Horizontal
 			&& axis != ScrollAxis.Both)) throw Exception("ScrollView requires a child and a supported axis");
+		this.child = Child(child);
 		this.style = style ?? LayoutStyle();
-		this.controller = controller;
+		this.controller = controller == null ? null : Shared(controller);
 		this.onScroll = onScroll == null ? null : Handler(onScroll);
 		this.showScrollbar = showScrollbar;
 		this.label = label;
 		this.fillViewport = fillViewport;
-		this.contentExtentProvider = contentExtentProvider;
+		this.contentExtentProvider = contentExtentProvider == null ? null : Builder(contentExtentProvider);
 		this.scrollbarVisibility = scrollbarVisibility;
-		this.scrollbarOverlayHost = scrollbarOverlayHost;
+		this.scrollbarOverlayHost = scrollbarOverlayHost == null ? null : Shared(scrollbarOverlayHost);
 		this.onPullRefresh = onPullRefresh == null ? null : Handler(onPullRefresh);
 		this.onTouchScrollStart = onTouchScrollStart == null ? null : Handler(onTouchScrollStart);
 	}
@@ -113,23 +118,11 @@ struct ScrollView implements Stateful<ScrollViewState> implements Equatable {
 	public function kind():StyleType
 		return Kind;
 
-	/**
-	 * Whether `other` describes the same scroll view: its child alike (`Child.same`), the same controller, extent provider
-	 * and scrollbar host, and every other input equal. Callbacks always compare equal (`Handler`).
-	 */
-	public function equals(other:ScrollView):Bool {
-		return Child.same(child, other.child) && axis == other.axis && styleId == other.styleId
-			&& std.Diff.mask(style, other.style) == 0 && controller == other.controller
-			&& showScrollbar == other.showScrollbar && label == other.label && fillViewport == other.fillViewport
-			&& contentExtentProvider == other.contentExtentProvider && scrollbarVisibility == other.scrollbarVisibility
-			&& scrollbarOverlayHost == other.scrollbarOverlayHost && onScroll == other.onScroll
-			&& onPullRefresh == other.onPullRefresh && onTouchScrollStart == other.onTouchScrollStart;
-	}
-
 	public function createState(context:BuildContext):ScrollViewState
 		return ScrollViewState();
 
 	public function body(context:BuildContext, state:ScrollViewState):ViewRoot {
+		var contentExtentProvider = this.contentExtentProvider?.call;
 		var id = context.rootId("scroll");
 		var viewport = context.styled(id, LayoutVisualKind.Box,
 			StyleIdentity(Kind, styleId), style);
@@ -147,7 +140,7 @@ struct ScrollView implements Stateful<ScrollViewState> implements Equatable {
 		viewport.style = viewportStyle;
 		// Content moves in place; virtual content is described by its owner, which follows the offset itself
 		// (`ScrollController.follow`).
-		var controller = this.controller ?? state.controller();
+		var controller = this.controller?.value ?? state.controller();
 		var binding = state.binding, visibility = state.visibility;
 		// An equal description from a later parent run keeps this body: its listeners call that one's callbacks.
 		var latest:Void->ScrollView = context.latest();
@@ -188,11 +181,11 @@ struct ScrollView implements Stateful<ScrollViewState> implements Equatable {
 		var translatedContent = context.createNode(context.rootId("scroll-content"), LayoutVisualKind.Box,
 			contentStyle);
 		var content = context.withStyleParent(computed, () -> {
-			return context.buildKeyed(Key("content"), child);
+			return context.buildKeyed(Key("content"), child.view);
 		});
 		translatedContent.add(content);
 		viewport.add(translatedContent);
-		var overlayHost = scrollbarOverlayHost == null ? viewport : scrollbarOverlayHost;
+		var overlayHost = scrollbarOverlayHost?.value ?? viewport;
 		// Layout settles the offset against the viewport and the content, and moves the content by it. Once it has,
 		// a virtual window built for another viewport or offset (`ScrollController.follow`) is built again before
 		// the frame is published, and the scrollbars learn whether there is anything to scroll.

@@ -2478,7 +2478,7 @@ class FrameworkSmoke {
 			ScrollAxis.Vertical,
 			ownedReplacement);
 		context.submit(new Keyed("owned-scroll", ownedReplacementView), scrollFrame);
-		if (ownedFirstView.controller != ownedFirst || ownedReplacementView.controller != ownedReplacement
+		if (ownedFirstView.controller?.value != ownedFirst || ownedReplacementView.controller?.value != ownedReplacement
 			|| ownedFirst.offsetY != 40.0 || ownedReplacement.offsetY != 90.0) return 1101;
 		var emptyViewport = new VirtualViewport(0, 32.0, 350.0, 0.0);
 		var topViewport = new VirtualViewport(100000, 32.0, 350.0, 0.0);
