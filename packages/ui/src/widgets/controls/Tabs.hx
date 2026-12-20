@@ -15,6 +15,7 @@ import haxeon.ui.LayoutStyle;
 import haxeon.ui.core.BuildContext;
 import haxeon.ui.core.Key;
 import haxeon.ui.core.RootModifier;
+import haxeon.ui.core.Shared;
 import haxeon.ui.core.UiEvent;
 import haxeon.ui.core.UiKey;
 import haxeon.ui.core.Component;
@@ -150,7 +151,10 @@ struct Tabs implements Stateful<TabsState> implements Equatable {
 	public function kind():StyleType
 		return Kind;
 
-	/** Whether `other` describes the same Tabs. */
+	/**
+	 * Whether `other` describes the same Tabs. Hand-written: a local strip keeps the user's selection, so the key it
+	 * was given only seeds it and is compared only when the caller controls the selection.
+	 */
 	public function equals(other:Tabs):Bool {
 		if (styleId != other.styleId || selectionMode != other.selectionMode || items.length != other.items.length
 			|| std.Diff.mask(style, other.style) != 0 || !Child.same(headerTrailing, other.headerTrailing)
@@ -161,7 +165,7 @@ struct Tabs implements Stateful<TabsState> implements Equatable {
 			return false;
 		// A local strip's own selection outlives the key it started from.
 		if (selectionMode == TabsSelectionMode.Controlled && selectedKey != other.selectedKey) return false;
-		for (index in 0...items.length) if (!items[index].sameAs(other.items[index])) return false;
+		for (index in 0...items.length) if (items[index] != other.items[index]) return false;
 		return true;
 	}
 
@@ -245,7 +249,7 @@ struct Tabs implements Stateful<TabsState> implements Equatable {
 			var tabSemantics = Semantics(AccessibilityRole.Tab, tabName, actions: AccessibilityAction.Select);
 			var button = Button(item.displayLabel == null ? item.label : item.displayLabel, buttonStyle,
 				enabled: item.enabled, variant: ButtonVariant.Navigation, selected: tabKey == active,
-				classes: [Tabs.HeaderClass], leadingIcon: item.icon, leadingView: item.iconView,
+				classes: [Tabs.HeaderClass], leadingIcon: item.icon, leadingView: item.iconView?.view,
 				trailingView: item.badgeCount > 0 ? CountBadge(item.badgeCount) : null, iconSize: 14.0,
 				accessibilityLabel: tabName, onClickEvent: event -> {
 					if (event.kind == UiEventKind.Activate || event.button == 0) select(tabKey);
@@ -533,11 +537,6 @@ private struct TabPage implements Component implements Equatable {
 	public function kind():StyleType
 		return Kind;
 
-	/** Whether `other` describes the same TabPage. */
-	public function equals(other:TabPage):Bool {
-		return item.label == other.item.label && Child.same(item.content, other.item.content);
-	}
-
 	public function body(context:BuildContext):ViewRoot {
 		var panelStyle = LayoutStyle {
 			width = LayoutAxis.stretch(),
@@ -548,7 +547,7 @@ private struct TabPage implements Component implements Equatable {
 		node.semantics = Semantics(AccessibilityRole.TabPanel, item.label);
 		var contentModifier = RootModifier();
 		contentModifier.width = LayoutAxis.stretch();
-		var content = context.withSlot(Key("content"), () -> context.build(item.content, contentModifier));
+		var content = context.withSlot(Key("content"), () -> context.build(item.content.view, contentModifier));
 		// A quiet content boundary is independent of the active-tab accent.
 		var dividerStyle = LayoutStyle {
 			width = LayoutAxis.stretch(),
@@ -564,7 +563,7 @@ private struct TabPage implements Component implements Equatable {
 }
 
 /** One stable tab key, accessible label, and lazily built page. */
-class TabItem {
+struct TabItem implements Equatable {
 	/** Identifies the tab, as `Tabs.selectedKey` names it: required, and never empty. */
 	public final key:String;
 
@@ -575,7 +574,7 @@ class TabItem {
 	public final displayLabel:Null<String>;
 
 	/** What the tab shows while selected. */
-	public final content:View;
+	public final content:Child;
 
 	/** Whether the tab can be selected. */
 	public final enabled:Bool;
@@ -587,17 +586,9 @@ class TabItem {
 	public final badgeCount:Int;
 
 	/** Optional decorative view used in place of the standard icon. */
-	public final iconView:Null<View>;
+	public final iconView:Null<Child>;
 	/** Optional close action; the header reserves a hover-revealed close target. */
 	public final onClose:Null<Handler<Void->Void>>;
-
-	/** Whether `other` describes this tab with the same inputs: the same views, and a close action or none like this one. */
-	public function sameAs(other:TabItem):Bool {
-		return label == other.label && displayLabel == other.displayLabel
-			&& Child.same(content, other.content)
-			&& enabled == other.enabled && icon == other.icon && badgeCount == other.badgeCount
-			&& Child.same(iconView, other.iconView) && onClose == other.onClose;
-	}
 
 	/** A tab named `label` showing `content`. Throws when there is no content. */
 	public function new(key:String, label:String, content:View, enabled:Bool = true,
@@ -607,11 +598,11 @@ class TabItem {
 		this.key = key;
 		this.label = label == null ? "" : label;
 		this.displayLabel = displayLabel;
-		this.content = content;
+		this.content = Child(content);
 		this.enabled = enabled;
 		this.icon = icon;
 		this.badgeCount = badgeCount;
-		this.iconView = iconView;
+		this.iconView = iconView == null ? null : Child(iconView);
 		this.onClose = onClose == null ? null : Handler(onClose);
 	}
 }
@@ -628,17 +619,15 @@ private struct TabCloseSlot implements Component implements Equatable {
 	/** The kind of component it is, "tab-close-slot". */
 	public static final Kind = StyleType("tab-close-slot");
 
-	public function new(final tabKey:String, final label:String, final enabled:Bool, final target:TabCloseTarget,
-			final onClose:Handler<Void->Void>) {}
+	final target:Shared<TabCloseTarget>;
+
+	public function new(final tabKey:String, final label:String, final enabled:Bool, target:TabCloseTarget,
+			final onClose:Handler<Void->Void>)
+		this.target = Shared(target);
 
 	public function kind():StyleType
 		return Kind;
 
-	/** Whether `other` describes the same TabCloseSlot. */
-	public function equals(other:TabCloseSlot):Bool {
-		return tabKey == other.tabKey && label == other.label && enabled == other.enabled
-			&& target == other.target && onClose == other.onClose;
-	}
 
 	public function body(context:BuildContext):ViewRoot {
 		var slotStyle = LayoutStyle {width = LayoutAxis.fixed(28), height = LayoutAxis.fixed(24)};
@@ -664,8 +653,8 @@ private struct TabCloseSlot implements Component implements Equatable {
 		var closeModifier = RootModifier();
 		closeModifier.on(UiEventKind.PointerDown, event -> event.stopPropagation());
 		closeModifier.on(UiEventKind.PointerUp, event -> event.stopPropagation());
-		closeModifier.visible = target.hovered || target.focused;
-		Tabs.trackFocus(closeModifier, target);
+		closeModifier.visible = target.value.hovered || target.value.focused;
+		Tabs.trackFocus(closeModifier, target.value);
 		slot.add(context.build(close, closeModifier));
 		return slot;
 	}
