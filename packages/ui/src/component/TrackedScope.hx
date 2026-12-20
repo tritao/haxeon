@@ -1,4 +1,5 @@
 package haxeon.ui.component;
+import haxeon.ui.core.Builder;
 import haxeon.ui.core.ViewRoot;
 
 import haxeon.ui.LayoutStyle;
@@ -9,8 +10,11 @@ import haxeon.ui.core.RenderNode;
 import haxeon.ui.core.View;
 import haxeon.ui.style.StyleType;
 
-/** A tracked, independently re-running plain Haxe view body, placed at the slot of its key. */
-class TrackedScope implements View {
+/**
+ * A tracked, independently re-running plain Haxe view body, placed at the slot of its key. Two are equal when their keys
+ * and styles are and they run the same body function.
+ */
+struct TrackedScope implements View implements Equatable {
 	/** The kind of every re-running scope; each is placed at its own key's slot. */
 	public static final Kind = StyleType("tracked-scope");
 
@@ -32,18 +36,14 @@ class TrackedScope implements View {
 
 /** The component a `TrackedScope` mounts: it runs the body and returns what the body describes. */
 private struct TrackedBody implements Component implements Equatable {
-	final describeView:Void->View;
+	// What the body shows is what this function returns, so a new function is a new description.
+	final describeView:Builder<Void->View>;
 
 	public function new(escaping body:Void->View, final style:Null<LayoutStyle>) {
-		describeView = body;
+		describeView = Builder(body);
 	}
 
 	public function kind():StyleType return TrackedScope.Kind;
-
-	/** Whether `other` describes the same TrackedBody. */
-	public function equals(other:TrackedBody):Bool {
-		return describeView == other.describeView && style == other.style;
-	}
 
 	public function body(context:BuildContext):ViewRoot {
 		// Description construction can build helper nodes; only the returned body's root owns this identity.
@@ -57,7 +57,7 @@ private struct TrackedBody implements Component implements Equatable {
 
 	function describe(context:BuildContext, reserved:Null<haxeon.ui.core.NodeId>):View {
 		try {
-			var result = describeView();
+			var result = describeView.call();
 			context.restoreRootIdentity(reserved);
 			return result;
 		} catch (error:Exception) {
