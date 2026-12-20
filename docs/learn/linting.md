@@ -11,7 +11,7 @@ automatic rewrites with `--fix`. Rules are organized into named groups:
 - **`correctness`**: compiler-analyzed and binding checks (`unbound-local`, `unreachable`, `throw-non-exception`,
   `integer-text`, `missing-import`, `shadowed-local`).
 - **`all`** (`--all` or `--only all`): `default` + `style` + `correctness` (excludes opt-in rules
-  `module-namespace`, `object-initializer`, `shared-mutable-static`, and workspace-only `layering`).
+  `module-namespace`, `object-initializer`, `shared-mutable-static`, `class-view`, and workspace-only `layering`).
 
 Select or exclude rules and groups on the command line:
 

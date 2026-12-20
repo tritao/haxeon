@@ -245,7 +245,8 @@ class LintManifest {
 	];
 
 	/** Opt-in rules not included in `all` (must be enabled explicitly). */
-	public static final OPT_IN_RULES = ["module-namespace", "object-initializer", "shared-mutable-static"];
+	public static final OPT_IN_RULES = ["module-namespace", "object-initializer", "shared-mutable-static",
+		"class-view"];
 
 	/** Valid preset / group names. */
 	public static final PRESETS = ["default", "style", "correctness", "all"];
@@ -274,7 +275,8 @@ class LintManifest {
 		"missing-import",
 		"shadowed-local",
 		"object-initializer",
-		"shared-mutable-static"
+		"shared-mutable-static",
+		"class-view"
 	];
 
 	public final preset:String;

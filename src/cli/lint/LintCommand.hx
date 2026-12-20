@@ -1,6 +1,7 @@
 package cli.lint;
 
 import cli.SourceFiles;
+import cli.lint.ClassViewLint.ClassView;
 import compiler.core.InternalError;
 import compiler.core.UsageError;
 import compiler.core.Source.SourceFile;
@@ -40,7 +41,7 @@ import sys.io.File;
  * - `correctness`: semantic / compiler-analyzed and binding checks (`unbound-local`, `unreachable`, `throw-non-exception`,
  *   `integer-text`, `module-namespace`, `missing-import`, `shadowed-local`).
  * - `all` (`--all` or `--only all`): `default` + `style` + `correctness` (excludes workspace-only `layering` and opt-in
- *   `shared-mutable-static` / `object-initializer`).
+ *   `shared-mutable-static` / `object-initializer` / `class-view`).
  *
  * When neither `--only` nor `--all` is passed on the CLI, `[lint]` in the nearest `haxeon.toml` (`preset`, `enable`,
  * `disable`) configures the active rules, with any CLI `--exclude` removing rules on top.
@@ -77,7 +78,7 @@ class LintCommand {
 	/** The rules `--only` selects; the typed ones run only when it names them. */
 	static final RULES =
 		"unused-imports, import-order, redundant-argument-name, function-lambda, resize-to-empty, redundant-boolean, "
-		+ "object-initializer, shared-mutable-static, prefer-final, shadowed-local, legacy-property, redundant-new, "
+		+ "object-initializer, shared-mutable-static, class-view, prefer-final, shadowed-local, legacy-property, redundant-new, "
 		+ "escaping-metadata, object-init-shorthand, constructor-params, single-arm-switch, result-try, "
 		+ "unbound-local, module-namespace, throw-non-exception, integer-text, unreachable, missing-import, layering";
 
@@ -263,6 +264,7 @@ class LintCommand {
 				checkBooleans = selected.exists("redundant-boolean"),
 				checkInitializers = selected.exists("object-initializer"),
 				checkStatics = selected.exists("shared-mutable-static"),
+				checkClassViews = selected.exists("class-view"),
 				checkFinals = selected.exists("prefer-final"),
 				checkShadows = selected.exists("shadowed-local"),
 				checkLegacyProperties = selected.exists("legacy-property"),
@@ -273,8 +275,8 @@ class LintCommand {
 				checkSingleArmSwitch = selected.exists("single-arm-switch"),
 				checkResultTry = selected.exists("result-try");
 			if (!checkUnused && !checkOrder && !checkArguments && !checkLambdas && !checkResize && !checkBooleans
-				&& !checkInitializers && !checkStatics && !checkFinals && !checkShadows && !checkLegacyProperties
-				&& !checkRedundantNew && !checkEscapingMetadata && !checkObjectInitShorthand
+				&& !checkInitializers && !checkStatics && !checkClassViews && !checkFinals && !checkShadows
+				&& !checkLegacyProperties && !checkRedundantNew && !checkEscapingMetadata && !checkObjectInitShorthand
 				&& !checkConstructorParams && !checkSingleArmSwitch && !checkResultTry)
 				continue;
 
@@ -293,7 +295,7 @@ class LintCommand {
 			var unordered = orderTokens != null && !off.exists("import-order") ? ImportOrder.find(source, orderTokens,
 				resolve).filter(block -> block.sorted != null) : [];
 			var code:Null<Array<compiler.formatter.FormatToken>> = (checkArguments || checkResize || checkBooleans
-				|| checkInitializers || checkStatics || checkLegacyProperties || checkRedundantNew
+				|| checkInitializers || checkStatics || checkClassViews || checkLegacyProperties || checkRedundantNew
 				|| checkEscapingMetadata || checkObjectInitShorthand || checkConstructorParams || checkSingleArmSwitch
 				|| checkResultTry)
 				? (try FormatTokenTools.code(path, source) catch (_:haxe.Exception) null) : null;
@@ -308,6 +310,8 @@ class LintCommand {
 				&& code != null ? ObjectInitializers.find(code, source) : [];
 			var statics = checkStatics && !off.exists("shared-mutable-static")
 				&& code != null ? SharedMutableStatics.find(code) : [];
+			var classViews = checkClassViews && !off.exists("class-view")
+				&& code != null ? ClassViewLint.find(code) : [];
 			var legacyProperties = checkLegacyProperties && !off.exists("legacy-property")
 				&& code != null ? LegacyPropertyLint.find(code) : [];
 			var redundantNews = checkRedundantNew && !off.exists("redundant-new")
@@ -329,16 +333,17 @@ class LintCommand {
 				shadows = checkShadows && bindings != null ? bindings.shadows : [];
 			if (unused.length == 0 && unordered.length == 0 && redundant.length == 0 && lambdas.length == 0
 				&& emptied.length == 0 && booleans.length == 0 && initializers.length == 0 && statics.length == 0
-				&& legacyProperties.length == 0 && redundantNews.length == 0 && escapingMetas.length == 0
+				&& classViews.length == 0 && legacyProperties.length == 0 && redundantNews.length == 0
+				&& escapingMetas.length == 0
 				&& objectInitShorthands.length == 0 && constructorParams.length == 0 && singleArmSwitches.length == 0
 				&& resultTrySwitches.length == 0 && finals.length == 0 && shadows.length == 0)
 				continue;
 			found += unused.length + unordered.length + redundant.length + lambdas.length + emptied.length
-				+ booleans.length + initializers.length + statics.length + legacyProperties.length
+				+ booleans.length + initializers.length + statics.length + classViews.length + legacyProperties.length
 				+ redundantNews.length + escapingMetas.length + objectInitShorthands.length
 				+ constructorParams.length + singleArmSwitches.length + resultTrySwitches.length + finals.length
 				+ shadows.length;
-			unfixableFound += statics.length + shadows.length;
+			unfixableFound += statics.length + classViews.length + shadows.length;
 			for (item in unused)
 				Sys.println('$path:${file.lineAt(item.start)}: unused import ${item.path}');
 			for (block in unordered)
@@ -355,6 +360,8 @@ class LintCommand {
 				Sys.println('$path:${file.lineAt(shared.start)}: static ${shared.kind} ${shared.name} can keep state from one job '
 					+ 'for the next: move it into an object the job owns, or say why it may be shared with '
 					+ '@:processWide("reason") or @:threadScoped("reason")');
+			for (item in classViews)
+				Sys.println('$path:${file.lineAt(item.start)}: ${classViewMessage(item)}');
 			for (prop in legacyProperties)
 				Sys.println('$path:${file.lineAt(prop.start)}: legacy property "${prop.name}(${prop.read}, ${prop.write})"; ${prop.suggestion}');
 			for (item in redundantNews)
@@ -500,8 +507,16 @@ class LintCommand {
 		return only;
 	}
 
+	/** What rule `class-view` says of a class description. */
+	public static function classViewMessage(item:ClassView):String
+		return 'class "${item.name}" implements ${item.implemented}: a description is a struct, whose '
+			+ 'equality is synthesized from the types of its fields';
+
 	static function throwIfUnfixable(rule:String):Void {
 		switch rule {
+			case "class-view":
+				throw new InternalError('Rule "class-view" has no fix: make each class it names a struct, its fields typed '
+					+ 'by how they compare (Child, Shared, Handler, Builder)');
 			case "shared-mutable-static":
 				throw new InternalError('Rule "shared-mutable-static" has no fix: move each static it names into an object '
 					+ 'the job owns, or say why it may be shared with @:processWide("reason") or @:threadScoped("reason")');

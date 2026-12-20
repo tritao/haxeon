@@ -105,7 +105,7 @@ arrow by hand.
 - **`correctness`**: compiler-analyzed and binding checks (`unbound-local`, `unreachable`, `throw-non-exception`,
   `integer-text`, `missing-import`, `shadowed-local`).
 - **`all`**: `default` + `style` + `correctness` (excludes opt-in rules `module-namespace`, `object-initializer`,
-  `shared-mutable-static`, and workspace-only `layering`).
+  `shared-mutable-static`, `class-view`, and workspace-only `layering`).
 
 When neither `--only` nor `--all` is passed on the command line, an optional `[lint]` section in the nearest
 `haxeon.toml` configures `preset` (`"default"`, `"style"`, `"correctness"`, or `"all"`), `enable`, and `disable`
@@ -156,6 +156,19 @@ The reason must not be empty. The rule has no `--fix`: move each static it names
 into an object the job owns, or give it a reason. The compiler's own sources are
 held to it (`CompilerStaticsMain`), since a compile server runs one compile after
 another in one process.
+
+The opt-in rule `class-view` is for a package of UI descriptions: it names each
+class that implements `View`, `ScopedView`, `Component` or `Stateful`. A
+description is a struct, whose equality the compiler synthesizes from its fields'
+types (`Child`, `Shared`, `Handler`, `Builder`), where a class compares by identity
+and builds its body again whenever its caller runs.
+
+```text
+src/Badge.hx:3: class "Badge" implements View: a description is a struct, whose equality is synthesized from the types of its fields
+```
+
+A package enables it in its `[lint]` (`enable = ["class-view"]`). It has no
+`--fix`, since making a class a struct changes how its fields compare.
 
 Two more opt-in rules read the bindings of each function body, resolved as the
 compiler scopes them (a sibling block, loop, catch, lambda or case pattern may

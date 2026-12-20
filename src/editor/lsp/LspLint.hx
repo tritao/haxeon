@@ -1,5 +1,6 @@
 package editor.lsp;
 
+import cli.lint.ClassViewLint;
 import cli.lint.ConstructorParamsLint;
 import cli.lint.EscapingMetadataLint;
 import cli.lint.LegacyPropertyLint;
@@ -151,6 +152,7 @@ class LspLint {
 			checkBooleans = selected.exists("redundant-boolean") && !off.exists("redundant-boolean"),
 			checkInitializers = selected.exists("object-initializer") && !off.exists("object-initializer"),
 			checkStatics = selected.exists("shared-mutable-static") && !off.exists("shared-mutable-static"),
+			checkClassViews = selected.exists("class-view") && !off.exists("class-view"),
 			checkFinals = selected.exists("prefer-final") && !off.exists("prefer-final"),
 			checkShadows = selected.exists("shadowed-local") && !off.exists("shadowed-local"),
 			checkLegacyProperties = selected.exists("legacy-property") && !off.exists("legacy-property"),
@@ -161,9 +163,9 @@ class LspLint {
 			checkSingleArmSwitch = selected.exists("single-arm-switch") && !off.exists("single-arm-switch"),
 			checkResultTry = selected.exists("result-try") && !off.exists("result-try");
 		if (!checkUnused && !checkOrder && !checkArguments && !checkLambdas && !checkResize && !checkBooleans
-			&& !checkInitializers && !checkStatics && !checkFinals && !checkShadows && !checkLegacyProperties
-			&& !checkRedundantNew && !checkEscapingMetadata && !checkObjectInitShorthand && !checkConstructorParams
-			&& !checkSingleArmSwitch && !checkResultTry)
+			&& !checkInitializers && !checkStatics && !checkClassViews && !checkFinals && !checkShadows
+			&& !checkLegacyProperties && !checkRedundantNew && !checkEscapingMetadata && !checkObjectInitShorthand
+			&& !checkConstructorParams && !checkSingleArmSwitch && !checkResultTry)
 			return [];
 
 		var result:Array<LintFinding> = [];
@@ -216,6 +218,7 @@ class LspLint {
 		}
 
 		var needsCode = checkArguments || checkResize || checkBooleans || checkInitializers || checkStatics
+			|| checkClassViews
 			|| checkLegacyProperties || checkRedundantNew || checkEscapingMetadata || checkObjectInitShorthand
 			|| checkConstructorParams || checkSingleArmSwitch || checkResultTry;
 		var code:Null<Array<FormatToken>> = needsCode
@@ -272,6 +275,19 @@ class LspLint {
 						message: '"${item.name}" has ${item.count} field assignments after new; write an object initializer',
 						fixTitle: 'Convert "${item.name}" to object initializer',
 						edits: [{start: item.replaceStart, end: item.replaceEnd, newText: item.replacement}]
+					});
+
+			if (checkClassViews)
+				for (item in (try ClassViewLint.find(code) catch (_:haxe.Exception)[]))
+					result.push({
+						rule: "class-view",
+						start: item.start,
+						end: clampEnd(file, item.start + item.name.length),
+						severity: 2,
+						unnecessary: false,
+						message: LintCommand.classViewMessage(item),
+						fixTitle: null,
+						edits: []
 					});
 
 			if (checkStatics)
