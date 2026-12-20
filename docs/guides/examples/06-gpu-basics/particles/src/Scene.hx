@@ -36,13 +36,13 @@ class Scene {
 		var step = try Pipeline.beginCompute(renderer, try Shader.create(renderer, Particles.step)).compute().build();
 		var points = try Pipeline.begin(renderer, try Shader.create(renderer, Particles.draw),
 			VertexLayout.none).build();
-		return Ok(new Scene(renderer, step, points));
+		return Ok(Scene(renderer, step, points));
 	}
 
 	function new(renderer:Renderer, step:Pipeline, points:Pipeline) {
 		this.renderer = renderer;
 		this.step = step;
-		particles = Buffer.create(renderer, new BufferDesc(count * particleBytes, BufferUsage.Storage));
+		particles = Buffer.create(renderer, BufferDesc(count * particleBytes, BufferUsage.Storage));
 		simulate = renderer.commandBuffer(8);
 		render = renderer.commandBuffer(4);
 		render.applyPipeline(points);

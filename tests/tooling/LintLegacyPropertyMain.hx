@@ -20,7 +20,7 @@ class LintLegacyPropertyMain {
 		FileSystem.createDirectory(base);
 		try {
 			testLegacyFlagged(base);
-			testAutoFixAllThreeForms(base);
+			testAutoFixAllFourForms(base);
 			testSafeSkips(base);
 			testModernSilent(base);
 		} catch (e:haxe.Exception) {
@@ -28,7 +28,7 @@ class LintLegacyPropertyMain {
 			throw e;
 		}
 		FileTree.remove(base);
-		Sys.println("PASS: legacy-property lint flags, auto-fixes all 3 forms idempotently, and safely skips non-trivial cases");
+		Sys.println("PASS: legacy-property lint flags, auto-fixes all 4 forms idempotently, and safely skips non-trivial cases");
 	}
 
 	static function testLegacyFlagged(base:String):Void {
@@ -38,11 +38,13 @@ class LintLegacyPropertyMain {
 			'\tpublic var x(default, null):Int = 0;',
 			'\tpublic var y(get, never):Int;',
 			'\tpublic var z(get, set):Int;',
+			'\tpublic var w(default, set):Int = 1;',
 			'\tvar _z:Int = 0;',
 			'\tpublic function new() {}',
 			'\tfunction get_y():Int return x;',
 			'\tfunction get_z():Int return _z;',
 			'\tfunction set_z(v:Int):Int return _z = v;',
+			'\tfunction set_w(v:Int):Int return w = v;',
 			'}',
 			''
 		].join("\n");
@@ -57,14 +59,16 @@ class LintLegacyPropertyMain {
 			throw new Exception("legacy-property reported nothing on legacy properties");
 
 		var findings = LegacyPropertyLint.find(FormatTokenTools.code(path, source));
-		if (findings.length != 3)
-			throw new Exception('expected 3 legacy property findings, got ${findings.length}');
+		if (findings.length != 4)
+			throw new Exception('expected 4 legacy property findings, got ${findings.length}');
 		if (findings[0].name != "x" || findings[0].suggestion.indexOf("private(set)") < 0)
 			throw new Exception('unexpected finding[0]: ${findings[0]}');
 		if (findings[1].name != "y" || findings[1].suggestion.indexOf("{ get ... }") < 0)
 			throw new Exception('unexpected finding[1]: ${findings[1]}');
 		if (findings[2].name != "z" || findings[2].suggestion.indexOf("{ get ...; set(v) ... }") < 0)
 			throw new Exception('unexpected finding[2]: ${findings[2]}');
+		if (findings[3].name != "w" || findings[3].suggestion.indexOf("{ get; set(v) ... }") < 0)
+			throw new Exception('unexpected finding[3]: ${findings[3]}');
 
 		// Respects @lint:off legacy-property.
 		File.saveContent(path, "// @lint:off legacy-property: kept for compat\n" + source);
@@ -72,7 +76,7 @@ class LintLegacyPropertyMain {
 			throw new Exception("legacy-property ignored @lint:off");
 	}
 
-	static function testAutoFixAllThreeForms(base:String):Void {
+	static function testAutoFixAllFourForms(base:String):Void {
 		var path = Path.join([base, "Fixable.hx"]);
 		var source = [
 			'class Fixable {',
@@ -80,11 +84,26 @@ class LintLegacyPropertyMain {
 			'\tpublic var count(default, null):Int = 1;',
 			'\tpublic static var total(default, null):Int = 2;',
 			'\tinternal var tag(default, null):String = "ok";',
+			'\t/** Current width. */',
+			'\tpublic var width(default, set):Int = 10;',
+			'\tpublic var label(default, set):Null<String>;',
+			'\tpublic static var global(default, set):Int = 3;',
 			'\tpublic var doubled(get, never):Int;',
 			'\tpublic var fast(get, never):Int;',
 			'\tpublic var value(get, set):Int;',
 			'\tvar _value:Int = 0;',
-			'\tpublic function new() {}',
+			'\tpublic function new() {',
+			'\t\tlabel = null;',
+			'\t}',
+			'\tinline function set_width(v:Int):Int {',
+			'\t\treturn width = v;',
+			'\t}',
+			'\tfunction set_label(v:Null<String>):Null<String> {',
+			'\t\treturn label = v;',
+			'\t}',
+			'\tstatic function set_global(v:Int):Int {',
+			'\t\treturn global = v;',
+			'\t}',
 			'\tfunction get_doubled():Int return count * 2;',
 			'\tinline function get_fast():Int return count * 3;',
 			'\tinline function get_value():Int return _value;',
@@ -106,6 +125,12 @@ class LintLegacyPropertyMain {
 			'public private(set) var count:Int = 1;',
 			'public static private(set) var total:Int = 2;',
 			'internal private(set) var tag:String = "ok";',
+			'/** Current width. */',
+			'public var width:Int = 10 {',
+			'get;',
+			'inline set(v) {',
+			'public var label:Null<String> {',
+			'public static var global:Int = 3 {',
 			'public var doubled:Int {',
 			'get return count * 2;',
 			'public var fast:Int {',
@@ -119,11 +144,15 @@ class LintLegacyPropertyMain {
 				throw new Exception('expected "$expected" in fixed output:\n$fixed');
 
 		for (removed in [
+			'set_width',
+			'set_label',
+			'set_global',
 			'get_doubled',
 			'get_fast',
 			'get_value',
 			'set_value',
 			'(default, null)',
+			'(default, set)',
 			'(get, never)',
 			'(get, set)'
 		])
@@ -132,7 +161,7 @@ class LintLegacyPropertyMain {
 
 		// Fixed code must compile cleanly as valid Haxeon.
 		Frontend.compile(fixed
-			+ '\nfunction main():Int { var f = new Fixable(); f.value = 5; return f.count + Fixable.total + f.doubled + f.fast + f.value; }\n');
+			+ '\nfunction main():Int { var f = new Fixable(); f.value = 5; f.width = 20; Fixable.global = 9; return f.count + Fixable.total + f.width + Fixable.global + f.doubled + f.fast + f.value; }\n');
 
 		// Idempotency: re-running check finds 0 issues, re-running --fix changes nothing.
 		if (LintCommand.run(["--only", "legacy-property", path]) != 0)
@@ -221,6 +250,13 @@ class LintLegacyPropertyMain {
 			'\t\tinline get return current;',
 			'\t\tset(v) {',
 			'\t\t\tcurrent = v;',
+			'\t\t\tcount++;',
+			'\t\t}',
+			'\t}',
+			'\tpublic var width:Int = 10 {',
+			'\t\tget;',
+			'\t\tset(v) {',
+			'\t\t\tthis.width = v;',
 			'\t\t\tcount++;',
 			'\t\t}',
 			'\t}',

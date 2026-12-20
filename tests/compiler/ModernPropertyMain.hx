@@ -2,6 +2,7 @@ import compiler.Frontend;
 import compiler.core.Diagnostic.CompileError;
 import compiler.formatter.FormatConfig.FormatConfigTools;
 import compiler.formatter.Formatter;
+import compiler.ir.inspect.IrInterpreter;
 import haxe.Exception;
 
 /**
@@ -12,11 +13,12 @@ class ModernPropertyMain {
 	static function main():Void {
 		testComputedGetters();
 		testReadWriteProperties();
+		testBackingFieldProperties();
 		testPrivateSet();
 		testInterfaceProperties();
 		testErrors();
 		testFormatting();
-		Sys.println("PASS: modern property syntax (get/set blocks, private(set), interfaces, errors, formatting)");
+		Sys.println("PASS: modern property syntax (get/set blocks, backing fields, private(set), interfaces, errors, formatting)");
 	}
 
 	static function testComputedGetters():Void {
@@ -113,6 +115,67 @@ class ModernPropertyMain {
 			'\treturn box.value + box.changes + m.level + res + Meter.global;',
 			'}'
 		].join("\n"));
+	}
+
+	static function testBackingFieldProperties():Void {
+		// Backing-field `{ get; set(v) { ... } }` with and without initializer, call initializer,
+		// inline set, static property, and runtime execution via IrInterpreter.
+		var source = [
+			'class Widget {',
+			'\tpublic static var globalWrites:Int = 0;',
+			'\tpublic static var global:Int = 5 {',
+			'\t\tget;',
+			'\t\tset(v) {',
+			'\t\t\tglobal = v;',
+			'\t\t\tglobalWrites++;',
+			'\t\t}',
+			'\t}',
+			'\tpublic var dirty:Int = 0;',
+			'\tpublic var width:Int = 10 {',
+			'\t\tget;',
+			'\t\tset(v) {',
+			'\t\t\tthis.width = v;',
+			'\t\t\tdirty++;',
+			'\t\t}',
+			'\t}',
+			'\tpublic var scale:Int = defaultScale() {',
+			'\t\tget;',
+			'\t\tinline set(v) {',
+			'\t\t\tthis.scale = v;',
+			'\t\t\tdirty++;',
+			'\t\t}',
+			'\t}',
+			'\tpublic var label:Null<String> {',
+			'\t\tget;',
+			'\t\tset(v) {',
+			'\t\t\tthis.label = v;',
+			'\t\t\tdirty++;',
+			'\t\t}',
+			'\t}',
+			'\tstatic function defaultScale():Int return 2;',
+			'\tpublic function new() {',
+			'\t\tlabel = null;',
+			'\t}',
+			'}',
+			'function main():Int {',
+			'\tvar w = new Widget();',
+			'\tvar initial = w.width + w.scale + Widget.global;',
+			'\tvar assigned = (w.width = 25);',
+			'\tw.scale = 4;',
+			'\tw.label = "hi";',
+			'\tWidget.global = 9;',
+			'\tvar labelLen = w.label != null ? w.label.length : 0;',
+			'\treturn initial + assigned + w.width + w.scale + w.dirty + labelLen + Widget.global + Widget.globalWrites;',
+			'}'
+		].join("\n");
+		var ir = Frontend.compile(source);
+		var result = new IrInterpreter(ir).run("Main.main");
+		// initial = 10 + 2 + 0 (static init is not run by IrInterpreter.run("Main.main")) = 12
+		// assigned = 25, w.width = 25, w.scale = 4, w.dirty = 4 (constructor label=null + width + scale + label)
+		// labelLen = 2, Widget.global = 9, Widget.globalWrites = 1
+		// total = 12 + 25 + 25 + 4 + 4 + 2 + 9 + 1 = 82
+		if (result != 82)
+			throw new Exception('backing-field property runtime test returned $result, expected 82');
 	}
 
 	static function testPrivateSet():Void {
@@ -221,6 +284,18 @@ class ModernPropertyMain {
 		expectError("read from set-only property",
 			'class A { var _x:Int = 0; public var x:Int { set(v) _x = v; } public function new() {} } function main():Int { var a = new A(); return a.x; }',
 			"This expression cannot be accessed for reading");
+
+		expectError("default get without set in class",
+			'class A { public var x:Int = 0 { get; } public function new() {} } function main():Int return 0;',
+			'requires a "set" accessor');
+
+		expectError("bodyless set in class",
+			'class A { public var x:Int = 0 { get; set; } public function new() {} } function main():Int return 0;',
+			'Property "set" accessor requires a body');
+
+		expectError("inline default get in class",
+			'class A { public var x:Int = 0 { inline get; set(v) this.x = v; } public function new() {} } function main():Int return 0;',
+			'Default "get;" accessor cannot be inline');
 	}
 
 	static function testFormatting():Void {
@@ -248,6 +323,14 @@ class ModernPropertyMain {
 			'\t\tinline get return current;',
 			'\t\tset(v) {',
 			'\t\t\tcurrent = v;',
+			'\t\t\tcount++;',
+			'\t\t}',
+			'\t}',
+			'',
+			'\tpublic var width:Int = 10 {',
+			'\t\tget;',
+			'\t\tset(v) {',
+			'\t\t\tthis.width = v;',
 			'\t\t\tcount++;',
 			'\t\t}',
 			'\t}',

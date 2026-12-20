@@ -27,6 +27,15 @@ Guard both bounds before reading an array: `i >= 0 && i < a.length ? a[i] : null
 write throws, even a write at `a.length`. Append with `push`. For elements without a natural default, such as
 `String`, grow with `resize(length, fill)` and shrink with `truncate(length)`.
 
+Haxeon keeps Haxe's `new Type(...)` and `(get, set)` property syntax for compatibility, and adds shorter idiomatic forms:
+- **Optional `new`:** omit `new` when constructing a type — `Point(1, 2)`, `Map<String, Int>()`, or an object
+  initializer such as `LayoutStyle { childGap = 12 }`.
+- **Modern properties:** write `public private(set) var count:Int = 0;` instead of `(default, null)`,
+  `public var length:Int { get return items.length; }` for computed getters,
+  `public var value:T { get return stored; set(v) { stored = v; } }` for read-write accessors, and
+  `public var width:Float = 0 { get; set(v) { width = v < 0 ? 0 : v; } }` for a backing-field property with a custom
+  setter. See [Classes, interfaces and structures](../learn/types.md).
+
 ## Macros and generated code
 
 | Haxe feature | Haxeon |

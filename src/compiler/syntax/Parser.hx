@@ -1720,7 +1720,8 @@ class Parser {
 		var name = textOf(consume(TokenKind.Identifier)),
 			nameSpan = spanOf(previous()),
 			property = parseFieldProperty(),
-			type = match(TokenKind.Colon) ? parseType() : null;
+			type = match(TokenKind.Colon) ? parseType() : null,
+			initializer = parseFieldInitializer(name);
 		if (privateSetSpan != null) {
 			if (isFinal)
 				failAt(privateSetSpan, 'Modifier "private(set)" cannot be used on final declarations');
@@ -1741,11 +1742,10 @@ class Parser {
 				propertyType = InferredType;
 			}
 			var block = parsePropertyAccessors(name, propertyType, isStatic, isInline, methods, bodyless);
-			return variableField(name, memberMetadata, type, null, {read: block.read, write: block.write}, visibility,
-				isStatic, false, false, fieldStart.merge(block.end),
+			return variableField(name, memberMetadata, type, initializer, {read: block.read, write: block.write},
+				visibility, isStatic, false, false, fieldStart.merge(block.end),
 				declarationStart == null ? null : declarationStart.merge(block.end), nameSpan);
 		}
-		var initializer = parseFieldInitializer(name);
 		if (type == null && initializer == null)
 			fail(current(), 'Field "$name" requires a type or initializer');
 		var end = variableEnd(initializer);
@@ -1762,7 +1762,8 @@ class Parser {
 		var openBrace = consume(TokenKind.LeftBrace);
 		if (check(TokenKind.RightBrace))
 			fail(openBrace, 'Property "$name" accessor block cannot be empty');
-		var hasGet = false, hasSet = false;
+		var hasGet = false, hasDefaultGet = false, hasSet = false;
+		var defaultGetSpan:Null<SourceSpan> = null;
 		while (!check(TokenKind.RightBrace) && !check(TokenKind.Eof)) {
 			var accessorStart = spanOf(current()),
 				accessorInline = match(TokenKind.Inline);
@@ -1779,9 +1780,12 @@ class Parser {
 					if (accessorInline)
 						failAt(accessorStart, 'Interface property accessor cannot be inline');
 					consume(TokenKind.Semicolon);
+				} else if (match(TokenKind.Semicolon)) {
+					if (accessorInline)
+						failAt(accessorStart, 'Default "get;" accessor cannot be inline');
+					hasDefaultGet = true;
+					defaultGetSpan = accessorStart;
 				} else {
-					if (check(TokenKind.Semicolon))
-						fail(current(), 'Property "get" accessor requires a body');
 					var methodName = "get_" + name,
 						outer = enterLambdaMember(methodName),
 						parsed:{body:AstBody, end:SourceSpan};
@@ -1877,8 +1881,11 @@ class Parser {
 			}
 		}
 		var end = spanOf(consume(TokenKind.RightBrace));
+		if (!bodyless && hasDefaultGet && !hasSet)
+			failAt(defaultGetSpan != null ? defaultGetSpan : spanOf(openBrace),
+				'Property "$name" with default "get;" requires a "set" accessor; use "final" or "private(set) var" instead');
 		return {
-			read: hasGet ? GetAccess : NeverAccess,
+			read: hasDefaultGet ? DefaultAccess : (hasGet ? GetAccess : NeverAccess),
 			write: hasSet ? SetAccess : NeverAccess,
 			end: end
 		};

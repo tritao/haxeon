@@ -30,106 +30,106 @@ class App implements UiApplication implements UiDiagnosticsProvider {
 	final host:UiHostContext;
 
 	// The app's state. `view()` builds the window's content from it each time the window draws a frame.
-	final tasks = [new Task("Buy milk"), new Task("Write the report"), new Task("Call the plumber")];
+	final tasks = [Task("Buy milk"), Task("Write the report"), Task("Call the plumber")];
 	var selected = 0;
 	var draft = "";
 	var tab = "tasks";
 	var dark = false;
 	var theme = Theme.light();
-	final listScroll = new ScrollController();
+	final listScroll = ScrollController();
 
 	public function new(host:UiHostContext) {
 		this.host = host;
-		ui = new UiContext(null, host.fonts, theme);
+		ui = UiContext(null, host.fonts, theme);
 	}
 
 	function view():View {
-		var style = new LayoutStyle {
+		var style = LayoutStyle {
 			width = LayoutAxis.grow(),
 			height = LayoutAxis.grow(),
-			padding = new Insets(16, 16, 16, 16),
+			padding = Insets(16, 16, 16, 16),
 			childGap = 12,
 			background = theme.tokens.surface
 		};
-		return new Column([
-			new Keyed("title", new Text("Tasks", null, null, null, TextRole.Heading)),
-			new Keyed("tabs", tabs())
+		return Column([
+			Keyed("title", Text("Tasks", null, null, null, TextRole.Heading)),
+			Keyed("tabs", tabs())
 		], style);
 	}
 
 	function tabs():Tabs {
-		var style = new LayoutStyle {
+		var style = LayoutStyle {
 			width = LayoutAxis.grow(),
 			height = LayoutAxis.grow()
 		};
-		return new Tabs([
-			new TabItem("tasks", "Tasks", tasksPage()),
-			new TabItem("settings", "Settings", settingsPage())
+		return Tabs([
+			TabItem("tasks", "Tasks", tasksPage()),
+			TabItem("settings", "Settings", settingsPage())
 		], tab, key -> tab = key, style, selectionMode: TabsSelectionMode.Controlled);
 	}
 
 	function tasksPage():View {
-		var style = new LayoutStyle {
+		var style = LayoutStyle {
 			width = LayoutAxis.grow(),
 			height = LayoutAxis.grow(),
-			padding = new Insets(0, 12, 0, 0),
+			padding = Insets(0, 12, 0, 0),
 			childGap = 16
 		};
-		return new Row([
-			new Keyed("list", new Column([
-				new Keyed("list", taskList()),
-				new Keyed("form", addForm())
+		return Row([
+			Keyed("list", Column([
+				Keyed("list", taskList()),
+				Keyed("form", addForm())
 			], column(320))),
-			new Keyed("detail", detail())
+			Keyed("detail", detail())
 		], style);
 	}
 
 	function taskList():VirtualList {
-		var style = new LayoutStyle {
+		var style = LayoutStyle {
 			width = LayoutAxis.grow(),
 			height = LayoutAxis.grow(),
 			clipVertical = true
 		};
-		return new VirtualList(tasks.length, 40, index -> {
+		return VirtualList(tasks.length, 40, index -> {
 			var task = tasks[index];
 			var label = task.done ? '${task.title} (done)' : task.title;
-			var row = new LayoutStyle {
+			var row = LayoutStyle {
 				width = LayoutAxis.grow(),
 				height = LayoutAxis.fixed(36)
 			};
-			return new Button(label, row, () -> selected = index, selected: index == selected);
+			return Button(label, row, () -> selected = index, selected: index == selected);
 		}, style, index -> 'task-$index', listScroll);
 	}
 
 	function detail():View {
 		if (tasks.length == 0)
-			return new Text("No tasks yet.", null, null, null, TextRole.Caption);
+			return Text("No tasks yet.", null, null, null, TextRole.Caption);
 		var task = tasks[selected];
-		return new Column([
-			new Keyed("title", new Text(task.title, null, null, null, TextRole.Heading)),
-			new Keyed("done", new Checkbox("Done", task.done, value -> task.done = value)),
-			new Keyed("remove", new Button("Remove", null, () -> remove(selected)))
+		return Column([
+			Keyed("title", Text(task.title, null, null, null, TextRole.Heading)),
+			Keyed("done", Checkbox("Done", task.done, value -> task.done = value)),
+			Keyed("remove", Button("Remove", null, () -> remove(selected)))
 		], column(0));
 	}
 
 	function addForm():View {
-		var field = new TextField(draft, text -> draft = text, placeholder: "New task",
+		var field = TextField(draft, text -> draft = text, placeholder: "New task",
 			onSubmit: _ -> add());
-		var style = new LayoutStyle {
+		var style = LayoutStyle {
 			width = LayoutAxis.grow(),
 			childGap = 8
 		};
-		return new Row([
-			new Keyed("field", field),
-			new Keyed("add",
-				new Button("Add", onClick: add, enabled: draft.length > 0, variant: ButtonVariant.Primary))
+		return Row([
+			Keyed("field", field),
+			Keyed("add",
+				Button("Add", onClick: add, enabled: draft.length > 0, variant: ButtonVariant.Primary))
 		], style);
 	}
 
 	function add():Void {
 		if (draft.length == 0)
 			return;
-		tasks.push(new Task(draft));
+		tasks.push(Task(draft));
 		selected = tasks.length - 1;
 		draft = "";
 	}
@@ -141,9 +141,9 @@ class App implements UiApplication implements UiDiagnosticsProvider {
 
 	function settingsPage():View {
 		var style = column(0);
-		style.padding = new Insets(0, 12, 0, 0);
-		var toggle = new Toggle("Dark theme", dark, setDark);
-		return new Column([new Keyed("dark", toggle)], style);
+		style.padding = Insets(0, 12, 0, 0);
+		var toggle = Toggle("Dark theme", dark, setDark);
+		return Column([Keyed("dark", toggle)], style);
 	}
 
 	function setDark(value:Bool):Void {
@@ -154,7 +154,7 @@ class App implements UiApplication implements UiDiagnosticsProvider {
 
 	/** A vertical stack, `width` wide, or as wide as there is room for with 0. */
 	static function column(width:Float):LayoutStyle
-		return new LayoutStyle {
+		return LayoutStyle {
 			width = width > 0 ? LayoutAxis.fixed(width) : LayoutAxis.grow(),
 			height = LayoutAxis.grow(),
 			childGap = 8
@@ -170,10 +170,10 @@ class App implements UiApplication implements UiDiagnosticsProvider {
 
 	public function diagnosticState():JsonValue
 		return Object(JsonObject.of([
-			new JsonField("tasks", Integer(tasks.length)),
-			new JsonField("selected", Integer(selected)),
-			new JsonField("tab", JsonValue.Text(tab)),
-			new JsonField("dark", Bool(dark))
+			JsonField("tasks", Integer(tasks.length)),
+			JsonField("selected", Integer(selected)),
+			JsonField("tab", JsonValue.Text(tab)),
+			JsonField("dark", Bool(dark))
 		]));
 
 	/** Before a patch that removes code: let go of the UI built from the old code, its handlers among them. */

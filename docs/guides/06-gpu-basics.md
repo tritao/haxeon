@@ -32,7 +32,7 @@ draws into:
 
 ```haxe
 function main():Void
-	Runtime.launch(runtime -> new TriangleApp(runtime));
+	Runtime.launch(runtime -> TriangleApp(runtime));
 
 class TriangleApp implements App {
 	final surface:Surface;
@@ -40,7 +40,7 @@ class TriangleApp implements App {
 	var open = true;
 
 	public function new(runtime:Runtime) {
-		var window = runtime.createWindow(new WindowOptions(640, 480));
+		var window = runtime.createWindow(WindowOptions(640, 480));
 		window.onClose(() -> open = false);
 		surface = window.createSurface(SurfaceOptions.forGpu(640, 480));
 		runtime.drive(surface);
@@ -119,7 +119,7 @@ public static function create(surface:Surface):Result<Scene, GpuError> {
 	commands.applyPipeline(pipeline);
 	commands.applyVertexBuffer(0, vertices, 0);
 	commands.draw(0, 3, 1);
-	return Ok(new Scene(renderer, commands));
+	return Ok(Scene(renderer, commands));
 }
 ```
 
@@ -221,13 +221,13 @@ public static function create(surface:Surface):Result<Scene, GpuError> {
 	var step = try Pipeline.beginCompute(renderer, try Shader.create(renderer, Particles.step)).compute().build();
 	var points = try Pipeline.begin(renderer, try Shader.create(renderer, Particles.draw),
 		VertexLayout.none).build();
-	return Ok(new Scene(renderer, step, points));
+	return Ok(Scene(renderer, step, points));
 }
 
 function new(renderer:Renderer, step:Pipeline, points:Pipeline) {
 	this.renderer = renderer;
 	this.step = step;
-	particles = Buffer.create(renderer, new BufferDesc(count * particleBytes, BufferUsage.Storage));
+	particles = Buffer.create(renderer, BufferDesc(count * particleBytes, BufferUsage.Storage));
 	simulate = renderer.commandBuffer(8);
 	render = renderer.commandBuffer(4);
 	render.applyPipeline(points);
@@ -278,8 +278,8 @@ is that image. `Scene` hands the image to the UI:
 
 ```haxe
 picture = fountain.image.graphicsImage();
-content = new GraphicsSurfaceViewportContent(GraphicsSurface.fromImage(picture), Fountain.size, Fountain.size);
-var viewport = new GpuViewport(content).fitToView(0.0);
+content = GraphicsSurfaceViewportContent(GraphicsSurface.fromImage(picture), Fountain.size, Fountain.size);
+var viewport = GpuViewport(content).fitToView(0.0);
 ```
 
 A `GpuViewport` is a view like any other: it composites the image, `fitToView` keeps it fitted to the space the layout
@@ -287,9 +287,9 @@ gives it, and it pans on drag and zooms on scroll. `FountainView` lays it out be
 the fountain's settings:
 
 ```haxe
-var row = new Row([
-	new Keyed("controls", controls),
-	new Keyed("viewport", viewport)
+var row = Row([
+	Keyed("controls", controls),
+	Keyed("viewport", viewport)
 ], rootStyle());
 ```
 

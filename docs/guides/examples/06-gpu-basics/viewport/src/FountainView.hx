@@ -25,37 +25,37 @@ class FountainView implements View {
 	}
 
 	public function build(context:BuildContext):ViewRoot {
-		var controls = new Column([
-			new Keyed("title", new Text("Fountain")),
-			new Keyed("gravity-label", new Text("Gravity")),
-			new Keyed("gravity", new Slider("Gravity", fountain.gravity, 0.3, 3.0, 0.1,
+		var controls = Column([
+			Keyed("title", Text("Fountain")),
+			Keyed("gravity-label", Text("Gravity")),
+			Keyed("gravity", Slider("Gravity", fountain.gravity, 0.3, 3.0, 0.1,
 				value -> fountain.gravity = value)),
-			new Keyed("spread-label", new Text("Spread")),
-			new Keyed("spread", new Slider("Spread", fountain.spread, 0.0, 2.0, 0.1,
+			Keyed("spread-label", Text("Spread")),
+			Keyed("spread", Slider("Spread", fountain.spread, 0.0, 2.0, 0.1,
 				value -> fountain.spread = value)),
-			new Keyed("warm", new Toggle("Warm colours", fountain.warm,
+			Keyed("warm", Toggle("Warm colours", fountain.warm,
 				value -> fountain.warm = value)),
-			new Keyed("reset", new Button("Reset", null, fountain.reset))
+			Keyed("reset", Button("Reset", null, fountain.reset))
 		], sidebarStyle());
-		var row = new Row([
-			new Keyed("controls", controls),
-			new Keyed("viewport", viewport)
+		var row = Row([
+			Keyed("controls", controls),
+			Keyed("viewport", viewport)
 		], rootStyle());
 		return row.build(context);
 	}
 
 	static function sidebarStyle():LayoutStyle {
-		var style = new LayoutStyle();
+		var style = LayoutStyle();
 		style.width = LayoutAxis.fixed(240);
 		style.height = LayoutAxis.grow();
-		style.padding = new Insets(20, 20, 20, 20);
+		style.padding = Insets(20, 20, 20, 20);
 		style.childGap = 16;
 		style.background = Color.rgba(0.09, 0.11, 0.16, 1);
 		return style;
 	}
 
 	static function rootStyle():LayoutStyle {
-		var style = new LayoutStyle();
+		var style = LayoutStyle();
 		style.width = LayoutAxis.grow();
 		style.height = LayoutAxis.grow();
 		return style;

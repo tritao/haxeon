@@ -3,8 +3,8 @@ import Geometry;
 
 function main() {
 	// Numbers and records: a Point is the C struct geo_point, laid out as C lays it out.
-	var origin = new Point();
-	var corner = new Point();
+	var origin = Point();
+	var corner = Point();
 	corner.x = 3.0;
 	corner.y = 4.0;
 	println('distance: ${Geometry.distance(origin, corner)}');

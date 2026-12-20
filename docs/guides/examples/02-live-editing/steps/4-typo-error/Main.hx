@@ -28,7 +28,7 @@ class App implements UiApplication implements UiDiagnosticsProvider {
 
 	public function new(host:UiHostContext) {
 		this.host = host;
-		ui = new UiContext(null, host.fonts);
+		ui = UiContext(null, host.fonts);
 	}
 
 	function add(amount:Int):Void {
@@ -38,17 +38,17 @@ class App implements UiApplication implements UiDiagnosticsProvider {
 	}
 
 	function view():View {
-		var style = new LayoutStyle {
-			padding = new Insets(24, 24, 24, 24),
+		var style = LayoutStyle {
+			padding = Insets(24, 24, 24, 24),
 			childGap = 12
 		};
-		return new Column([
-			new Keyed("title", new Text("My first app")),
-			new Keyed("count", new Text('Count: ${Main.count.value}')),
-			new Keyed("best", new Text('Best: $best')),
-			new Keyed("button", new Button('Add ${Main.step}', null, () -> add(Main.step))),
-			new Keyed("reset", new Button("Reset", null, () -> Main.count.value = 0)),
-			new Keyed("hint", new Text('Each click adds ${Main.stpe}'))
+		return Column([
+			Keyed("title", Text("My first app")),
+			Keyed("count", Text('Count: ${Main.count.value}')),
+			Keyed("best", Text('Best: $best')),
+			Keyed("button", Button('Add ${Main.step}', null, () -> add(Main.step))),
+			Keyed("reset", Button("Reset", null, () -> Main.count.value = 0)),
+			Keyed("hint", Text('Each click adds ${Main.stpe}'))
 		], style);
 	}
 
@@ -61,7 +61,7 @@ class App implements UiApplication implements UiDiagnosticsProvider {
 	public function dispose():Void {}
 
 	public function diagnosticState():JsonValue
-		return Object(JsonObject.of([new JsonField("count", Integer(Main.count.value))]));
+		return Object(JsonObject.of([JsonField("count", Integer(Main.count.value))]));
 
 	/** Before a patch that removes code: let go of the UI built from the old code, its handlers among them. */
 	public function release():Void
@@ -74,7 +74,7 @@ class App implements UiApplication implements UiDiagnosticsProvider {
 
 class Main {
 	/** The app's state: a live edit keeps it, and a reload carries it through `saveState` and `restoreState`. */
-	public static final count = new Signal(0);
+	public static final count = Signal(0);
 
 	/** How much a click adds. */
 	public static var step = 3;
@@ -82,7 +82,7 @@ class Main {
 	static var app:Null<App> = null;
 
 	static function options():UiHostOptions {
-		var options = new UiHostOptions();
+		var options = UiHostOptions();
 		options.title = "My App";
 		options.width = 480;
 		options.height = 320;
@@ -90,7 +90,7 @@ class Main {
 	}
 
 	static function create(host:UiHostContext):App {
-		var created = new App(host);
+		var created = App(host);
 		app = created;
 		return created;
 	}

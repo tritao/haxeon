@@ -63,8 +63,9 @@ private typedef MethodMember = {
  * Opt-in syntax lint rule `legacy-property`: flags legacy Haxe 4 property syntax `var name(read, write):T` and suggests
  * modern Haxeon property syntax (`private(set) var` or `var name:T { get ...; set(v) ... }`).
  *
- * `--fix` applies safe mechanical rewrites for the three most common forms:
+ * `--fix` applies safe mechanical rewrites for the four most common forms:
  * - `var x(default, null):T [= ...];` -> `private(set) var x:T [= ...];`
+ * - `var x(default, set):T [= ...];` + matching private `function set_x(v)` -> `var x:T [= ...] { get; [inline] set(v) ... }`
  * - `var x(get, never):T;` + matching private `function get_x()` -> `var x:T { [inline] get ... }`
  * - `var x(get, set):T;` + matching private `function get_x()` and `function set_x(v)` -> `var x:T { [inline] get ...; [inline] set(v) ... }`
  *
@@ -404,6 +405,22 @@ class LegacyPropertyLint {
 					'$typeText {\n${indent}\t${getInline}get ${getBody}\n${indent}\t${setInline}set(${setter.singleParamName}) ${setBody}\n$indent}';
 				edits.replace(code[prop.nameIdx].end, code[prop.semiIdx].end, replacement);
 				edits.removeStatement(code[getter.firstToken].start, code[getter.endToken].end);
+				edits.removeStatement(code[setter.firstToken].start, code[setter.endToken].end);
+			} else if (prop.read == "default" && prop.write == "set") {
+				if (!prop.hasType || prop.hasIsVar)
+					continue;
+				var setter = findSingleEligibleAccessor(methodsByName, "set_" + prop.name, prop.isStatic, 1, consumed,
+					code, bytes);
+				if (setter == null || setter.singleParamName == null)
+					continue;
+				consumed.set(setter.firstToken, true);
+				var tailText = sliceBytes(bytes, code[prop.rparenIdx].end, code[prop.semiIdx].start);
+				var indent = lineIndentAt(bytes, code[prop.firstToken].start);
+				var setInline = setter.isInline && !prop.isInline ? "inline " : "";
+				var setBody = sliceBytes(bytes, code[setter.bodyStartIdx].start, code[setter.bodyEndIdx].end);
+				var replacement =
+					'$tailText {\n${indent}\tget;\n${indent}\t${setInline}set(${setter.singleParamName}) ${setBody}\n$indent}';
+				edits.replace(code[prop.nameIdx].end, code[prop.semiIdx].end, replacement);
 				edits.removeStatement(code[setter.firstToken].start, code[setter.endToken].end);
 			}
 		}
@@ -749,6 +766,7 @@ class LegacyPropertyLint {
 			case ["default", "null"]: 'use "private(set) var $name"';
 			case ["get", "never"]: 'use "var $name:T { get ... }"';
 			case ["get", "set"]: 'use "var $name:T { get ...; set(v) ... }"';
+			case ["default", "set"]: 'use "var $name:T { get; set(v) ... }"';
 			case ["never", "set"]: 'use "var $name:T { set(v) ... }"';
 			case ["default", "never"]: 'use "final $name" or "private(set) var $name"';
 			default: 'prefer modern property syntax "{ get ...; set(v) ... }" or "private(set) var"';

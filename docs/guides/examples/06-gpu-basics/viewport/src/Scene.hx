@@ -22,17 +22,17 @@ class Scene {
 		var renderer = try Renderer.create(surface);
 		if (!renderer.features().compute)
 			return Err(Unsupported("Viewport needs compute shaders: OpenGL 4.3, Direct3D 11 or Metal"));
-		return Ok(new Scene(renderer, try Fountain.create(renderer)));
+		return Ok(Scene(renderer, try Fountain.create(renderer)));
 	}
 
 	function new(renderer:Renderer, fountain:Fountain) {
 		this.renderer = renderer;
 		this.fountain = fountain;
 		picture = fountain.image.graphicsImage();
-		content = new GraphicsSurfaceViewportContent(GraphicsSurface.fromImage(picture), Fountain.size, Fountain.size);
-		var viewport = new GpuViewport(content).fitToView(0.0);
+		content = GraphicsSurfaceViewportContent(GraphicsSurface.fromImage(picture), Fountain.size, Fountain.size);
+		var viewport = GpuViewport(content).fitToView(0.0);
 		viewport.setAppearance(Color.rgba(0.03, 0.04, 0.07, 1.0), Color.rgba(0, 0, 0, 0), 1.0, false);
-		view = new FountainView(fountain, viewport);
+		view = FountainView(fountain, viewport);
 	}
 
 	/** Draws the fountain into its image, then the UI that composites it. */

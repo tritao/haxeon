@@ -9,7 +9,7 @@ import haxeon.ui.host.UiOverlay;
 import nativekit.ffi.NativeKitTypes;
 
 function main():Void
-	Runtime.launch(runtime -> new ViewportApp(runtime));
+	Runtime.launch(runtime -> ViewportApp(runtime));
 
 class ViewportApp implements App {
 	final surface:Surface;
@@ -18,7 +18,7 @@ class ViewportApp implements App {
 	var open = true;
 
 	public function new(runtime:Runtime) {
-		var options = new WindowOptions(960, 600);
+		var options = WindowOptions(960, 600);
 		options.title = "Viewport";
 		options.flags = WindowFlags.Resizable;
 		var window = runtime.createWindow(options);

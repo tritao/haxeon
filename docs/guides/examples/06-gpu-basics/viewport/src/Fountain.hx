@@ -44,24 +44,24 @@ class Fountain {
 	public static function create(renderer:Renderer):Result<Fountain, GpuError> {
 		var step = try Pipeline.beginCompute(renderer, try Shader.create(renderer, Shaders.step)).compute().build();
 		var points = try Pipeline.begin(renderer, try Shader.create(renderer, Shaders.draw), VertexLayout.none).build();
-		return Ok(new Fountain(renderer, step, points));
+		return Ok(Fountain(renderer, step, points));
 	}
 
 	function new(renderer:Renderer, step:Pipeline, points:Pipeline) {
 		this.renderer = renderer;
 		this.step = step;
 		this.points = points;
-		particles = Buffer.create(renderer, new BufferDesc(count * particleBytes, BufferUsage.Storage));
-		image = Image.create(renderer, new ImageDesc(size, size, ImageFormat.Rgba8,
+		particles = Buffer.create(renderer, BufferDesc(count * particleBytes, BufferUsage.Storage));
+		image = Image.create(renderer, ImageDesc(size, size, ImageFormat.Rgba8,
 			ImageUsage.Sampled | ImageUsage.RenderTarget));
-		var depth = Image.create(renderer, new ImageDesc(size, size, ImageFormat.Depth24Stencil8,
+		var depth = Image.create(renderer, ImageDesc(size, size, ImageFormat.Depth24Stencil8,
 			ImageUsage.DepthStencil));
-		var clear = new AttachmentAction(LoadAction.Clear, StoreAction.Store);
+		var clear = AttachmentAction(LoadAction.Clear, StoreAction.Store);
 		clear.clearRed = 0.03;
 		clear.clearGreen = 0.04;
 		clear.clearBlue = 0.07;
 		clear.clearAlpha = 1.0;
-		pass = new RenderPassDesc().color(image, clear).depth(depth);
+		pass = RenderPassDesc().color(image, clear).depth(depth);
 		simulate = renderer.commandBuffer(8);
 		draw = renderer.commandBuffer(8);
 	}

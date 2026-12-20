@@ -79,7 +79,15 @@ class UiHostContext {
 		evented can raise it while idle instead of waking at `targetFps` for nothing. Throws for negative or `NaN`
 		values.
 	**/
-	public var pollIntervalSeconds(default, set):Float = 0.0;
+	public var pollIntervalSeconds:Float = 0.0 {
+		get;
+		set(value) {
+			if (value.isNaN() || value < 0.0)
+				throw BindingError.invalidArgument("UiHostContext.pollIntervalSeconds",
+					"Poll interval must be non-negative (or Math.POSITIVE_INFINITY for event-only)");
+			return pollIntervalSeconds = value;
+		}
+	}
 	/** True only while delivering a frame requested exclusively for caret repaint. */
 	@:allow(haxeon.ui.host.UiHostRuntime)
 	public private(set) var repaintOnly:Bool = false;
@@ -114,12 +122,6 @@ class UiHostContext {
 		return UiHostContext(fonts, events, () -> {}, requested);
 	}
 
-	function set_pollIntervalSeconds(value:Float):Float {
-		if (value.isNaN() || value < 0.0)
-			throw BindingError.invalidArgument("UiHostContext.pollIntervalSeconds",
-				"Poll interval must be non-negative (or Math.POSITIVE_INFINITY for event-only)");
-		return pollIntervalSeconds = value;
-	}
 
 
 	/** Whether the platform has `capability`, one of NativeKit's capability flags. */

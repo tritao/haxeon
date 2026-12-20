@@ -6,7 +6,7 @@ import haxeon.ui.host.UiHostOptions;
 var app:Null<App> = null;
 
 function options():UiHostOptions {
-	var options = new UiHostOptions();
+	var options = UiHostOptions();
 	options.title = "Task List";
 	options.width = 720;
 	options.height = 480;
@@ -14,7 +14,7 @@ function options():UiHostOptions {
 }
 
 function create(host:UiHostContext):App {
-	var created = new App(host);
+	var created = App(host);
 	app = created;
 	return created;
 }

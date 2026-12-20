@@ -13,85 +13,265 @@ package haxeon.ui;
  */
 struct LayoutStyle implements Diffable implements Equatable {
 	/** The box's width. */
-	@:nullSafety(Off) public var width(default, set):LayoutAxis;
+	@:nullSafety(Off) public var width:LayoutAxis {
+		get;
+		inline set(value) {
+			assigned |= std.Diff.bit(\LayoutStyle.width);
+			return width = value;
+		}
+	}
 
 	/** The box's height. */
-	@:nullSafety(Off) public var height(default, set):LayoutAxis;
+	@:nullSafety(Off) public var height:LayoutAxis {
+		get;
+		inline set(value) {
+			assigned |= std.Diff.bit(\LayoutStyle.height);
+			return height = value;
+		}
+	}
 	/** Width divided by height; zero disables aspect-ratio sizing. */
-	public var aspectRatio(default, set):Float = 0.0;
+	public var aspectRatio:Float = 0.0 {
+		get;
+		inline set(value) {
+			assigned |= std.Diff.bit(\LayoutStyle.aspectRatio);
+			return aspectRatio = value;
+		}
+	}
 
 	/** Whether children are laid out top to bottom or left to right. */
-	@:nullSafety(Off) public var direction(default, set):LayoutDirection;
+	@:nullSafety(Off) public var direction:LayoutDirection {
+		get;
+		inline set(value) {
+			assigned |= std.Diff.bit(\LayoutStyle.direction);
+			return direction = value;
+		}
+	}
 
 	/** Where children sit horizontally. */
-	@:nullSafety(Off) public var childAlignX(default, set):LayoutAlignmentX;
+	@:nullSafety(Off) public var childAlignX:LayoutAlignmentX {
+		get;
+		inline set(value) {
+			assigned |= std.Diff.bit(\LayoutStyle.childAlignX);
+			return childAlignX = value;
+		}
+	}
 
 	/** Where children sit vertically. */
-	@:nullSafety(Off) public var childAlignY(default, set):LayoutAlignmentY;
+	@:nullSafety(Off) public var childAlignY:LayoutAlignmentY {
+		get;
+		inline set(value) {
+			assigned |= std.Diff.bit(\LayoutStyle.childAlignY);
+			return childAlignY = value;
+		}
+	}
 	/** Main-axis free-space distribution policy. */
-	@:nullSafety(Off) public var childDistribution(default, set):LayoutDistribution;
+	@:nullSafety(Off) public var childDistribution:LayoutDistribution {
+		get;
+		inline set(value) {
+			assigned |= std.Diff.bit(\LayoutStyle.childDistribution);
+			return childDistribution = value;
+		}
+	}
 
 	/** Whether the box flows with its siblings or is placed at its position. */
-	@:nullSafety(Off) public var positioning(default, set):LayoutPositioning;
+	@:nullSafety(Off) public var positioning:LayoutPositioning {
+		get;
+		inline set(value) {
+			assigned |= std.Diff.bit(\LayoutStyle.positioning);
+			return positioning = value;
+		}
+	}
 	/** Controls whether children flow onto additional rows or columns. */
-	@:nullSafety(Off) public var wrapMode(default, set):LayoutWrapMode;
+	@:nullSafety(Off) public var wrapMode:LayoutWrapMode {
+		get;
+		inline set(value) {
+			assigned |= std.Diff.bit(\LayoutStyle.wrapMode);
+			return wrapMode = value;
+		}
+	}
 	/** Vertical gap between wrapped rows. */
-	public var rowGap(default, set):Float = 0.0;
+	public var rowGap:Float = 0.0 {
+		get;
+		inline set(value) {
+			assigned |= std.Diff.bit(\LayoutStyle.rowGap);
+			return rowGap = value;
+		}
+	}
 	/** Horizontal gap between wrapped columns. */
-	public var columnGap(default, set):Float = 0.0;
+	public var columnGap:Float = 0.0 {
+		get;
+		inline set(value) {
+			assigned |= std.Diff.bit(\LayoutStyle.columnGap);
+			return columnGap = value;
+		}
+	}
 	/** Cross-axis alignment override when this node is a child. */
-	@:nullSafety(Off) public var alignSelf(default, set):LayoutSelfAlignment;
+	@:nullSafety(Off) public var alignSelf:LayoutSelfAlignment {
+		get;
+		inline set(value) {
+			assigned |= std.Diff.bit(\LayoutStyle.alignSelf);
+			return alignSelf = value;
+		}
+	}
 
 	/** Its left edge within its parent, when placed. */
-	public var positionX(default, set):Float = 0.0;
+	public var positionX:Float = 0.0 {
+		get;
+		inline set(value) {
+			assigned |= std.Diff.bit(\LayoutStyle.positionX);
+			return positionX = value;
+		}
+	}
 
 	/** Its top edge within its parent, when placed. */
-	public var positionY(default, set):Float = 0.0;
+	public var positionY:Float = 0.0 {
+		get;
+		inline set(value) {
+			assigned |= std.Diff.bit(\LayoutStyle.positionY);
+			return positionY = value;
+		}
+	}
 
 	/** Its stacking order among siblings. */
-	public var zIndex(default, set):Int = 0;
+	public var zIndex:Int = 0 {
+		get;
+		inline set(value) {
+			assigned |= std.Diff.bit(\LayoutStyle.zIndex);
+			return zIndex = value;
+		}
+	}
 
 	/** Whether its parent's clip applies to it. */
-	public var clipToParent(default, set):Bool = true;
+	public var clipToParent:Bool = true {
+		get;
+		inline set(value) {
+			assigned |= std.Diff.bit(\LayoutStyle.clipToParent);
+			return clipToParent = value;
+		}
+	}
 	/** Paint above ordinary content, scoped to the nearest enclosing overlay. Requires Absolute positioning. */
-	public var overlay(default, set):Bool = false;
+	public var overlay:Bool = false {
+		get;
+		inline set(value) {
+			assigned |= std.Diff.bit(\LayoutStyle.overlay);
+			return overlay = value;
+		}
+	}
 
 	/** Space between its edges and its children. */
-	@:nullSafety(Off) public var padding(default, set):Insets;
+	@:nullSafety(Off) public var padding:Insets {
+		get;
+		inline set(value) {
+			assigned |= std.Diff.bit(\LayoutStyle.padding);
+			return padding = value;
+		}
+	}
 
 	/** Space between consecutive children. */
-	public var childGap(default, set):Float = 0.0;
+	public var childGap:Float = 0.0 {
+		get;
+		inline set(value) {
+			assigned |= std.Diff.bit(\LayoutStyle.childGap);
+			return childGap = value;
+		}
+	}
 
 	/** Its fill. */
-	@:nullSafety(Off) public var background(default, set):Color;
+	@:nullSafety(Off) public var background:Color {
+		get;
+		inline set(value) {
+			assigned |= std.Diff.bit(\LayoutStyle.background);
+			return background = value;
+		}
+	}
 
 	/** Its top-left corner radius. */
-	public var radiusTopLeft(default, set):Float = 0.0;
+	public var radiusTopLeft:Float = 0.0 {
+		get;
+		inline set(value) {
+			assigned |= std.Diff.bit(\LayoutStyle.radiusTopLeft);
+			return radiusTopLeft = value;
+		}
+	}
 
 	/** Its top-right corner radius. */
-	public var radiusTopRight(default, set):Float = 0.0;
+	public var radiusTopRight:Float = 0.0 {
+		get;
+		inline set(value) {
+			assigned |= std.Diff.bit(\LayoutStyle.radiusTopRight);
+			return radiusTopRight = value;
+		}
+	}
 
 	/** Its bottom-left corner radius. */
-	public var radiusBottomLeft(default, set):Float = 0.0;
+	public var radiusBottomLeft:Float = 0.0 {
+		get;
+		inline set(value) {
+			assigned |= std.Diff.bit(\LayoutStyle.radiusBottomLeft);
+			return radiusBottomLeft = value;
+		}
+	}
 
 	/** Its bottom-right corner radius. */
-	public var radiusBottomRight(default, set):Float = 0.0;
+	public var radiusBottomRight:Float = 0.0 {
+		get;
+		inline set(value) {
+			assigned |= std.Diff.bit(\LayoutStyle.radiusBottomRight);
+			return radiusBottomRight = value;
+		}
+	}
 
 	/** Whether children are clipped at its left and right edges. */
-	public var clipHorizontal(default, set):Bool = false;
+	public var clipHorizontal:Bool = false {
+		get;
+		inline set(value) {
+			assigned |= std.Diff.bit(\LayoutStyle.clipHorizontal);
+			return clipHorizontal = value;
+		}
+	}
 
 	/** Whether children are clipped at its top and bottom edges. */
-	public var clipVertical(default, set):Bool = false;
+	public var clipVertical:Bool = false {
+		get;
+		inline set(value) {
+			assigned |= std.Diff.bit(\LayoutStyle.clipVertical);
+			return clipVertical = value;
+		}
+	}
 
 	/** Whether it is drawn and hit tested; hidden, it keeps its place in layout. */
-	public var visible(default, set):Bool = true;
+	public var visible:Bool = true {
+		get;
+		inline set(value) {
+			assigned |= std.Diff.bit(\LayoutStyle.visible);
+			return visible = value;
+		}
+	}
 
 	/** A transform applied when compositing; layout is unaffected. */
-	@:nullSafety(Off) public var transform(default, set):Transform2D;
+	@:nullSafety(Off) public var transform:Transform2D {
+		get;
+		inline set(value) {
+			assigned |= std.Diff.bit(\LayoutStyle.transform);
+			return transform = value;
+		}
+	}
 	/** Normalized horizontal pivot used after layout resolves the node width. */
-	public var transformOriginX(default, set):Float = 0.5;
+	public var transformOriginX:Float = 0.5 {
+		get;
+		inline set(value) {
+			assigned |= std.Diff.bit(\LayoutStyle.transformOriginX);
+			return transformOriginX = value;
+		}
+	}
 	/** Normalized vertical pivot used after layout resolves the node height. */
-	public var transformOriginY(default, set):Float = 0.5;
+	public var transformOriginY:Float = 0.5 {
+		get;
+		inline set(value) {
+			assigned |= std.Diff.bit(\LayoutStyle.transformOriginY);
+			return transformOriginY = value;
+		}
+	}
 
 	/** The fields assigned since the style was made, as Diff bits; a copy keeps them. */
 	public private(set) var assigned:Int = 0;
@@ -138,155 +318,35 @@ struct LayoutStyle implements Diffable implements Equatable {
 		return result;
 	}
 
-	inline function set_width(value:LayoutAxis):LayoutAxis {
-		assigned |= std.Diff.bit(\LayoutStyle.width);
-		return width = value;
-	}
 
-	inline function set_height(value:LayoutAxis):LayoutAxis {
-		assigned |= std.Diff.bit(\LayoutStyle.height);
-		return height = value;
-	}
 
-	inline function set_aspectRatio(value:Float):Float {
-		assigned |= std.Diff.bit(\LayoutStyle.aspectRatio);
-		return aspectRatio = value;
-	}
 
-	inline function set_direction(value:LayoutDirection):LayoutDirection {
-		assigned |= std.Diff.bit(\LayoutStyle.direction);
-		return direction = value;
-	}
 
-	inline function set_childAlignX(value:LayoutAlignmentX):LayoutAlignmentX {
-		assigned |= std.Diff.bit(\LayoutStyle.childAlignX);
-		return childAlignX = value;
-	}
 
-	inline function set_childAlignY(value:LayoutAlignmentY):LayoutAlignmentY {
-		assigned |= std.Diff.bit(\LayoutStyle.childAlignY);
-		return childAlignY = value;
-	}
 
-	inline function set_childDistribution(value:LayoutDistribution):LayoutDistribution {
-		assigned |= std.Diff.bit(\LayoutStyle.childDistribution);
-		return childDistribution = value;
-	}
 
-	inline function set_positioning(value:LayoutPositioning):LayoutPositioning {
-		assigned |= std.Diff.bit(\LayoutStyle.positioning);
-		return positioning = value;
-	}
 
-	inline function set_wrapMode(value:LayoutWrapMode):LayoutWrapMode {
-		assigned |= std.Diff.bit(\LayoutStyle.wrapMode);
-		return wrapMode = value;
-	}
 
-	inline function set_rowGap(value:Float):Float {
-		assigned |= std.Diff.bit(\LayoutStyle.rowGap);
-		return rowGap = value;
-	}
 
-	inline function set_columnGap(value:Float):Float {
-		assigned |= std.Diff.bit(\LayoutStyle.columnGap);
-		return columnGap = value;
-	}
 
-	inline function set_alignSelf(value:LayoutSelfAlignment):LayoutSelfAlignment {
-		assigned |= std.Diff.bit(\LayoutStyle.alignSelf);
-		return alignSelf = value;
-	}
 
-	inline function set_positionX(value:Float):Float {
-		assigned |= std.Diff.bit(\LayoutStyle.positionX);
-		return positionX = value;
-	}
 
-	inline function set_positionY(value:Float):Float {
-		assigned |= std.Diff.bit(\LayoutStyle.positionY);
-		return positionY = value;
-	}
 
-	inline function set_zIndex(value:Int):Int {
-		assigned |= std.Diff.bit(\LayoutStyle.zIndex);
-		return zIndex = value;
-	}
 
-	inline function set_clipToParent(value:Bool):Bool {
-		assigned |= std.Diff.bit(\LayoutStyle.clipToParent);
-		return clipToParent = value;
-	}
 
-	inline function set_overlay(value:Bool):Bool {
-		assigned |= std.Diff.bit(\LayoutStyle.overlay);
-		return overlay = value;
-	}
 
-	inline function set_padding(value:Insets):Insets {
-		assigned |= std.Diff.bit(\LayoutStyle.padding);
-		return padding = value;
-	}
 
-	inline function set_childGap(value:Float):Float {
-		assigned |= std.Diff.bit(\LayoutStyle.childGap);
-		return childGap = value;
-	}
 
-	inline function set_background(value:Color):Color {
-		assigned |= std.Diff.bit(\LayoutStyle.background);
-		return background = value;
-	}
 
-	inline function set_radiusTopLeft(value:Float):Float {
-		assigned |= std.Diff.bit(\LayoutStyle.radiusTopLeft);
-		return radiusTopLeft = value;
-	}
 
-	inline function set_radiusTopRight(value:Float):Float {
-		assigned |= std.Diff.bit(\LayoutStyle.radiusTopRight);
-		return radiusTopRight = value;
-	}
 
-	inline function set_radiusBottomLeft(value:Float):Float {
-		assigned |= std.Diff.bit(\LayoutStyle.radiusBottomLeft);
-		return radiusBottomLeft = value;
-	}
 
-	inline function set_radiusBottomRight(value:Float):Float {
-		assigned |= std.Diff.bit(\LayoutStyle.radiusBottomRight);
-		return radiusBottomRight = value;
-	}
 
-	inline function set_clipHorizontal(value:Bool):Bool {
-		assigned |= std.Diff.bit(\LayoutStyle.clipHorizontal);
-		return clipHorizontal = value;
-	}
 
-	inline function set_clipVertical(value:Bool):Bool {
-		assigned |= std.Diff.bit(\LayoutStyle.clipVertical);
-		return clipVertical = value;
-	}
 
-	inline function set_visible(value:Bool):Bool {
-		assigned |= std.Diff.bit(\LayoutStyle.visible);
-		return visible = value;
-	}
 
-	inline function set_transform(value:Transform2D):Transform2D {
-		assigned |= std.Diff.bit(\LayoutStyle.transform);
-		return transform = value;
-	}
 
-	inline function set_transformOriginX(value:Float):Float {
-		assigned |= std.Diff.bit(\LayoutStyle.transformOriginX);
-		return transformOriginX = value;
-	}
 
-	inline function set_transformOriginY(value:Float):Float {
-		assigned |= std.Diff.bit(\LayoutStyle.transformOriginY);
-		return transformOriginY = value;
-	}
 
 }
 

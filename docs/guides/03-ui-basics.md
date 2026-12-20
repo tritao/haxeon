@@ -38,7 +38,7 @@ file, `src/App.hx`, and `src/Main.hx` keeps only the window:
 
 ```haxe
 function options():UiHostOptions {
-	var options = new UiHostOptions();
+	var options = UiHostOptions();
 	options.title = "Task List";
 	options.width = 720;
 	options.height = 480;
@@ -46,7 +46,7 @@ function options():UiHostOptions {
 }
 
 function create(host:UiHostContext):App {
-	var created = new App(host);
+	var created = App(host);
 	app = created;
 	return created;
 }
@@ -74,13 +74,13 @@ it: you change the state, and the next frame shows it. Keep the state in fields 
 
 ```haxe
 // The app's state. `view()` builds the window's content from it each time the window draws a frame.
-final tasks = [new Task("Buy milk"), new Task("Write the report"), new Task("Call the plumber")];
+final tasks = [Task("Buy milk"), Task("Write the report"), Task("Call the plumber")];
 var selected = 0;
 var draft = "";
 var tab = "tasks";
 var dark = false;
 var theme = Theme.light();
-final listScroll = new ScrollController();
+final listScroll = ScrollController();
 ```
 
 `Task` is a plain class in `src/Task.hx`:
@@ -107,16 +107,16 @@ A `LayoutStyle` says how big a view is and how it places its children:
 
 ```haxe
 function view():View {
-	var style = new LayoutStyle {
+	var style = LayoutStyle {
 		width = LayoutAxis.grow(),
 		height = LayoutAxis.grow(),
-		padding = new Insets(16, 16, 16, 16),
+		padding = Insets(16, 16, 16, 16),
 		childGap = 12,
 		background = theme.tokens.surface
 	};
-	return new Column([
-		new Keyed("title", new Text("Tasks", null, null, null, TextRole.Heading)),
-		new Keyed("tabs", tabs())
+	return Column([
+		Keyed("title", Text("Tasks", null, null, null, TextRole.Heading)),
+		Keyed("tabs", tabs())
 	], style);
 }
 ```
@@ -132,12 +132,12 @@ from the theme.
 The task page puts the list and the form in a fixed-width column on the left, and the detail on the right:
 
 ```haxe
-return new Row([
-	new Keyed("list", new Column([
-		new Keyed("list", taskList()),
-		new Keyed("form", addForm())
+return Row([
+	Keyed("list", Column([
+		Keyed("list", taskList()),
+		Keyed("form", addForm())
 	], column(320))),
-	new Keyed("detail", detail())
+	Keyed("detail", detail())
 ], style);
 ```
 
@@ -145,7 +145,7 @@ return new Row([
 
 ```haxe
 static function column(width:Float):LayoutStyle
-	return new LayoutStyle {
+	return LayoutStyle {
 		width = width > 0 ? LayoutAxis.fixed(width) : LayoutAxis.grow(),
 		height = LayoutAxis.grow(),
 		childGap = 8
@@ -159,19 +159,19 @@ of items. Give it the number of rows, their height, and a function that builds t
 
 ```haxe
 function taskList():VirtualList {
-	var style = new LayoutStyle {
+	var style = LayoutStyle {
 		width = LayoutAxis.grow(),
 		height = LayoutAxis.grow(),
 		clipVertical = true
 	};
-	return new VirtualList(tasks.length, 40, index -> {
+	return VirtualList(tasks.length, 40, index -> {
 		var task = tasks[index];
 		var label = task.done ? '${task.title} (done)' : task.title;
-		var row = new LayoutStyle {
+		var row = LayoutStyle {
 			width = LayoutAxis.grow(),
 			height = LayoutAxis.fixed(36)
 		};
-		return new Button(label, row, () -> selected = index, selected: index == selected);
+		return Button(label, row, () -> selected = index, selected: index == selected);
 	}, style, index -> 'task-$index', listScroll);
 }
 ```
@@ -189,12 +189,12 @@ The detail pane shows the selected task with a checkbox and a button:
 ```haxe
 function detail():View {
 	if (tasks.length == 0)
-		return new Text("No tasks yet.", null, null, null, TextRole.Caption);
+		return Text("No tasks yet.", null, null, null, TextRole.Caption);
 	var task = tasks[selected];
-	return new Column([
-		new Keyed("title", new Text(task.title, null, null, null, TextRole.Heading)),
-		new Keyed("done", new Checkbox("Done", task.done, value -> task.done = value)),
-		new Keyed("remove", new Button("Remove", null, () -> remove(selected)))
+	return Column([
+		Keyed("title", Text(task.title, null, null, null, TextRole.Heading)),
+		Keyed("done", Checkbox("Done", task.done, value -> task.done = value)),
+		Keyed("remove", Button("Remove", null, () -> remove(selected)))
 	], column(0));
 }
 ```
@@ -208,23 +208,23 @@ presses Enter. A control is built in one call: its later options are given by na
 
 ```haxe
 function addForm():View {
-	var field = new TextField(draft, text -> draft = text, placeholder: "New task",
+	var field = TextField(draft, text -> draft = text, placeholder: "New task",
 		onSubmit: _ -> add());
-	var style = new LayoutStyle {
+	var style = LayoutStyle {
 		width = LayoutAxis.grow(),
 		childGap = 8
 	};
-	return new Row([
-		new Keyed("field", field),
-		new Keyed("add",
-			new Button("Add", onClick: add, enabled: draft.length > 0, variant: ButtonVariant.Primary))
+	return Row([
+		Keyed("field", field),
+		Keyed("add",
+			Button("Add", onClick: add, enabled: draft.length > 0, variant: ButtonVariant.Primary))
 	], style);
 }
 
 function add():Void {
 	if (draft.length == 0)
 		return;
-	tasks.push(new Task(draft));
+	tasks.push(Task(draft));
 	selected = tasks.length - 1;
 	draft = "";
 }
@@ -243,13 +243,13 @@ selection: `tab` says which page is shown, and the change function updates it wh
 
 ```haxe
 function tabs():Tabs {
-	var style = new LayoutStyle {
+	var style = LayoutStyle {
 		width = LayoutAxis.grow(),
 		height = LayoutAxis.grow()
 	};
-	return new Tabs([
-		new TabItem("tasks", "Tasks", tasksPage()),
-		new TabItem("settings", "Settings", settingsPage())
+	return Tabs([
+		TabItem("tasks", "Tasks", tasksPage()),
+		TabItem("settings", "Settings", settingsPage())
 	], tab, key -> tab = key, style, selectionMode: TabsSelectionMode.Controlled);
 }
 ```
@@ -267,7 +267,7 @@ two built-in palettes. The app passes its theme to the `UiContext` when it makes
 ```haxe
 public function new(host:UiHostContext) {
 	this.host = host;
-	ui = new UiContext(null, host.fonts, theme);
+	ui = UiContext(null, host.fonts, theme);
 }
 ```
 
@@ -276,9 +276,9 @@ The settings page has a switch that changes it:
 ```haxe
 function settingsPage():View {
 	var style = column(0);
-	style.padding = new Insets(0, 12, 0, 0);
-	var toggle = new Toggle("Dark theme", dark, setDark);
-	return new Column([new Keyed("dark", toggle)], style);
+	style.padding = Insets(0, 12, 0, 0);
+	var toggle = Toggle("Dark theme", dark, setDark);
+	return Column([Keyed("dark", toggle)], style);
 }
 
 function setDark(value:Bool):Void {

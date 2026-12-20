@@ -198,8 +198,8 @@ import Geometry;
 
 function main() {
 	// Numbers and records: a Point is the C struct geo_point, laid out as C lays it out.
-	var origin = new Point();
-	var corner = new Point();
+	var origin = Point();
+	var corner = Point();
 	corner.x = 3.0;
 	corner.y = 4.0;
 	println('distance: ${Geometry.distance(origin, corner)}');
@@ -219,7 +219,7 @@ function main() {
 	path.close();
 ```
 
-- `new Point()` makes a zeroed `geo_point` in memory Haxe manages. The `x` and `y` properties read and write its
+- `Point()` makes a zeroed `geo_point` in memory Haxe manages. The `x` and `y` properties read and write its
   fields at the offsets C uses. Passed where C takes `geo_point *`, it is passed by address, so `geo_translate` changes it.
 - A `String` argument is converted to UTF-8 for the length of the call.
 - `pathCreate` returns an owner of the handle. `borrow()` gives the plain handle that the other functions take, and

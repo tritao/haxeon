@@ -29,7 +29,7 @@ function main():Void {
 		println(i);
 	for (index => fruit in ["pear", "plum"])
 		println('$index: $fruit');
-	for (number in new Countdown(2))
+	for (number in Countdown(2))
 		println('T-$number');
 }
 ```

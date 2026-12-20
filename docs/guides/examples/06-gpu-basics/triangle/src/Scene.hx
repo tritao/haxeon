@@ -34,7 +34,7 @@ class Scene {
 		commands.applyPipeline(pipeline);
 		commands.applyVertexBuffer(0, vertices, 0);
 		commands.draw(0, 3, 1);
-		return Ok(new Scene(renderer, commands));
+		return Ok(Scene(renderer, commands));
 	}
 
 	public function draw(tick:FrameTick, frame:SurfaceFrame):Void {

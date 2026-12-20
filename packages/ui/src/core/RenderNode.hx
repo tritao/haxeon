@@ -78,7 +78,16 @@ class RenderNode {
 	public final nodeId:Int;
 
 	/** What the node draws: a box, text, an image or custom content. */
-	public var visualKind(default, set):LayoutVisualKind = LayoutVisualKind.Box;
+	public var visualKind:LayoutVisualKind = LayoutVisualKind.Box {
+		get;
+		set(value) {
+			if (value != visualKind) {
+				visualKind = value;
+				markInputs();
+			}
+			return value;
+		}
+	}
 
 	/** Its layout and box style, resolved. */
 	public var style:NodeStyle {
@@ -103,13 +112,40 @@ class RenderNode {
 	var storedStyle:NodeStyle;
 
 	/** The text a text node shows. */
-	public var text(default, set):String = "";
+	public var text:String = "" {
+		get;
+		set(value) {
+			if (value != text) {
+				text = value;
+				markInputs();
+			}
+			return value;
+		}
+	}
 
 	/** How a text node's text is cut when it is wider than the width layout gives it: not, at its end, or in its middle. */
-	public var truncation(default, set):TextTruncation = TextTruncation.None;
+	public var truncation:TextTruncation = TextTruncation.None {
+		get;
+		set(value) {
+			if (value != truncation) {
+				truncation = value;
+				markInputs();
+			}
+			return value;
+		}
+	}
 
 	/** The color of that text. */
-	public var textColor(default, set):Color = DefaultTextColor;
+	public var textColor:Color = DefaultTextColor {
+		get;
+		set(value) {
+			if (value != textColor) {
+				textColor = value;
+				markInputs();
+			}
+			return value;
+		}
+	}
 	/**
 	 * Most nodes never show text, so absent values use shared immutable defaults. Reading these properties allocates
 	 * nothing; assigning a complete style stores its value inline in the optional slot.
@@ -178,15 +214,60 @@ class RenderNode {
 		}
 	}
 	/** Optional external content measured when this node is Custom. */
-	public var intrinsicContent(default, set):Null<LayoutContent> = null;
+	public var intrinsicContent:Null<LayoutContent> = null {
+		get;
+		set(value) {
+			if (value != intrinsicContent) {
+				intrinsicContent = value;
+				markInputs();
+			}
+			return value;
+		}
+	}
 	/** Where the layout places this node, absolutely positioned, after the flow solve; null places it at its position. */
-	public var anchor(default, set):Null<LayoutAnchor> = null;
+	public var anchor:Null<LayoutAnchor> = null {
+		get;
+		set(value) {
+			if (value != anchor) {
+				anchor = value;
+				markInputs();
+			}
+			return value;
+		}
+	}
 	/** For a scroll container's content, the offset layout moves it by; null for any other node. */
-	public var scroll(default, set):Null<LayoutScroll> = null;
+	public var scroll:Null<LayoutScroll> = null {
+		get;
+		set(value) {
+			if (value != scroll) {
+				scroll = value;
+				markInputs();
+			}
+			return value;
+		}
+	}
 	/** For an absolutely positioned node, what places it during layout instead of its position and sizes; or null. */
-	public var placer(default, set):Null<LayoutPlacer> = null;
+	public var placer:Null<LayoutPlacer> = null {
+		get;
+		set(value) {
+			if (value != placer) {
+				placer = value;
+				markInputs();
+			}
+			return value;
+		}
+	}
 	/** Intrinsic input version. Sampled from an attached provider before submit; otherwise set by its caller. */
-	public var measureVersion(default, set):Int = 0;
+	public var measureVersion:Int = 0 {
+		get;
+		set(value) {
+			if (value != measureVersion) {
+				measureVersion = value;
+				markInputs();
+			}
+			return value;
+		}
+	}
 
 	/** Shared and empty until the first `add`, so leaves allocate no array; change it only through `add`, `remove` and `replaceWith`. */
 	public private(set) var children:Array<RenderNode>;
@@ -505,7 +586,14 @@ class RenderNode {
 	}
 
 	/** Whether the node, its children, both or neither take pointer input. */
-	public var hitTestBehavior(default, set):HitTestBehavior = HitTestBehavior.Auto;
+	public var hitTestBehavior:HitTestBehavior = HitTestBehavior.Auto {
+		get;
+		set(value) {
+			hitTestBehavior = value;
+			applyHitTestPolicy();
+			return value;
+		}
+	}
 	/** Controls GPU raster reuse for this node's custom paint. */
 	public var cachePolicy:CachePolicy;
 	/** Set by TreeDiffFrame.mark to the active mark stamp so touched-path checks avoid hash lookups. */
@@ -579,13 +667,40 @@ class RenderNode {
 	public function accessibleValue():Null<String>
 		return LiveSemantics.readValue(liveSemantics, semantics?.value);
 	/** Revision of paint/text content consumed by retained scene caches. */
-	public var contentRevision(default, set):Int = 1;
+	public var contentRevision:Int = 1 {
+		get;
+		set(value) {
+			if (value != contentRevision) {
+				contentRevision = value;
+				markInputs();
+			}
+			return value;
+		}
+	}
 	/** Display-list invalidation independent of native layout content. */
 	public private(set) var paintRevision:Int;
 	/** Revision of resolved bounds, transforms, clips, and paint order. */
-	public var geometryRevision(default, set):Int = 1;
+	public var geometryRevision:Int = 1 {
+		get;
+		set(value) {
+			if (value != geometryRevision) {
+				geometryRevision = value;
+				markInputs();
+			}
+			return value;
+		}
+	}
 	/** Revision of opacity/effects and other compositing inputs. */
-	public var compositeRevision(default, set):Int = 1;
+	public var compositeRevision:Int = 1 {
+		get;
+		set(value) {
+			if (value != compositeRevision) {
+				compositeRevision = value;
+				markInputs();
+			}
+			return value;
+		}
+	}
 	/** Categories raised while this node was compared with its prior frame. */
 	public private(set) var invalidationFlags:UiDirtyFlag;
 	/** Most nodes never take handlers, custom paint or decorations, so these are allocated on first use. */
@@ -1145,110 +1260,22 @@ class RenderNode {
 
 
 
-	function set_hitTestBehavior(value:HitTestBehavior):HitTestBehavior {hitTestBehavior = value;
-	applyHitTestPolicy();
-	return value;
-	}
-
-	function set_visualKind(value:LayoutVisualKind):LayoutVisualKind {
-		if (value != visualKind) {
-			visualKind = value;
-			markInputs();
-		}
-		return value;
-	}
 
 
 
-	function set_text(value:String):String {
-		if (value != text) {
-			text = value;
-			markInputs();
-		}
-		return value;
-	}
-
-	function set_truncation(value:TextTruncation):TextTruncation {
-		if (value != truncation) {
-			truncation = value;
-			markInputs();
-		}
-		return value;
-	}
-
-	function set_textColor(value:Color):Color {
-		if (value != textColor) {
-			textColor = value;
-			markInputs();
-		}
-		return value;
-	}
 
 
 
-	function set_intrinsicContent(value:Null<LayoutContent>):Null<LayoutContent> {
-		if (value != intrinsicContent) {
-			intrinsicContent = value;
-			markInputs();
-		}
-		return value;
-	}
 
-	function set_anchor(value:Null<LayoutAnchor>):Null<LayoutAnchor> {
-		if (value != anchor) {
-			anchor = value;
-			markInputs();
-		}
-		return value;
-	}
 
-	function set_scroll(value:Null<LayoutScroll>):Null<LayoutScroll> {
-		if (value != scroll) {
-			scroll = value;
-			markInputs();
-		}
-		return value;
-	}
 
-	function set_placer(value:Null<LayoutPlacer>):Null<LayoutPlacer> {
-		if (value != placer) {
-			placer = value;
-			markInputs();
-		}
-		return value;
-	}
 
-	function set_measureVersion(value:Int):Int {
-		if (value != measureVersion) {
-			measureVersion = value;
-			markInputs();
-		}
-		return value;
-	}
 
-	function set_contentRevision(value:Int):Int {
-		if (value != contentRevision) {
-			contentRevision = value;
-			markInputs();
-		}
-		return value;
-	}
 
-	function set_geometryRevision(value:Int):Int {
-		if (value != geometryRevision) {
-			geometryRevision = value;
-			markInputs();
-		}
-		return value;
-	}
 
-	function set_compositeRevision(value:Int):Int {
-		if (value != compositeRevision) {
-			compositeRevision = value;
-			markInputs();
-		}
-		return value;
-	}
+
+
+
 
 	/** The hit policy as the layout node publishes it: whether the node's bounds, and its children, take pointers. */
 	function applyHitTestPolicy():Void {

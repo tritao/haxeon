@@ -83,15 +83,17 @@ class UiContext implements Disposable {
 	/** Each widget's hovered, pressed and focused states, which styles select on. */
 	public final interactionStates:InteractionStateStore;
 	/** Control sizing for the input in use; the host sets Touch when touch is primary. */
-	public var density(default, set):Density = Density.Pointer;
-
-	function set_density(value:Density):Density {
-		if (density == value) return value;
-		density = value;
-		buildContext.setDensity(value);
-		submitted.styleRevision = -1;
-		return value;
+	public var density:Density = Density.Pointer {
+		get;
+		set(value) {
+			if (density == value) return value;
+			density = value;
+			buildContext.setDensity(value);
+			submitted.styleRevision = -1;
+			return value;
+		}
 	}
+
 
 	var _commands:Null<CommandRegistry> = null;
 
@@ -140,7 +142,19 @@ class UiContext implements Disposable {
 	var submitted:SubmittedTree = SubmittedTree();
 
 	/** Opt-in developer selection. Drawn after application paint and excluded from hit testing. */
-	public var inspectionHighlight(default, set):Int = 0;
+	public var inspectionHighlight:Int = 0 {
+		get;
+		set(value) {
+			if (value != inspectionHighlight) {
+				submitted.forRoot = false;
+				// The overlay reads the highlighted id as it paints, untracked.
+				var overlay = submitted.inspectionNode;
+				if (overlay != null) overlay.invalidatePaint();
+			}
+			if (value > 0) inspectionOverlayHook = appendInspectionOverlay;
+			return inspectionHighlight = value;
+		}
+	}
 
 	/** Optional detailed paint probe. Disabled unless an inspector explicitly subscribes. */
 	public var onInspectionPaint:Null<Int->Float->Void>;
@@ -1548,16 +1562,6 @@ class UiContext implements Disposable {
 	}
 
 
-	function set_inspectionHighlight(value:Int):Int {
-		if (value != inspectionHighlight) {
-			submitted.forRoot = false;
-			// The overlay reads the highlighted id as it paints, untracked.
-			var overlay = submitted.inspectionNode;
-			if (overlay != null) overlay.invalidatePaint();
-		}
-		if (value > 0) inspectionOverlayHook = appendInspectionOverlay;
-		return inspectionHighlight = value;
-	}
 
 	/** A final retained paint plane shares the application's frame acquisition and presentation. */
 	function appendInspectionOverlay(tree:RenderNode, frame:LayoutFrame):Void {

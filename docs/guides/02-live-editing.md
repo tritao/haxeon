@@ -23,8 +23,8 @@ window or press Ctrl+C.
 Open `src/Main.hx` and change the count's text and what the button does, in `view`:
 
 ```haxe
-new Keyed("count", new Text('Count: ${Main.count.value}')),
-new Keyed("button", new Button("Add 2", null, () -> Main.count.value = Main.count.value + 2)),
+Keyed("count", Text('Count: ${Main.count.value}')),
+Keyed("button", Button("Add 2", null, () -> Main.count.value = Main.count.value + 2)),
 ```
 
 Save the file. Within a few seconds the window shows the new text and the new button, and the count is still the
@@ -59,9 +59,9 @@ function add(amount:Int):Void {
 Then show it, and call `add` from the button:
 
 ```haxe
-new Keyed("count", new Text('Count: ${Main.count.value}')),
-new Keyed("best", new Text('Best: $best')),
-new Keyed("button", new Button("Add 2", null, () -> add(2))),
+Keyed("count", Text('Count: ${Main.count.value}')),
+Keyed("best", Text('Best: $best')),
+Keyed("button", Button("Add 2", null, () -> add(2))),
 ```
 
 Save, and the window shows `Best: 0`: the `App` object that was already running got the new field, set to its initial
@@ -81,7 +81,7 @@ public static var step = 3;
 and use it in the button:
 
 ```haxe
-new Keyed("button", new Button('Add ${Main.step}', null, () -> add(Main.step))),
+Keyed("button", Button('Add ${Main.step}', null, () -> add(Main.step))),
 ```
 
 Save. The window closes and opens again, and the terminal says why:
@@ -134,15 +134,15 @@ project and restart the app. A restart starts the app afresh in a new process, a
 Make a typo: show the step in a new line under the buttons, but misspell `step`:
 
 ```haxe
-new Keyed("hint", new Text('Each click adds ${Main.stpe}'))
+Keyed("hint", Text('Each click adds ${Main.stpe}'))
 ```
 
 Save. The build fails, and the terminal shows the error:
 
 ```text
-src/Main.hx:47:54: error[E1005]: Unknown static field "Main.stpe"
- 47 |             new Keyed("hint", new Text('Each click adds ${Main.stpe}'))
-    |                                                               ^^^^^^^^^
+src/Main.hx:47:46: error[E1005]: Unknown static field "Main.stpe"
+ 47 |             Keyed("hint", Text('Each click adds ${Main.stpe}'))
+    |                                                   ^^^^^^^^^
 
 1 error
 haxeon: build failed; keeping the current app open
@@ -151,7 +151,7 @@ haxeon: build failed; keeping the current app open
 The app keeps running the code it had, with its state. Fix the typo and save again:
 
 ```haxe
-new Keyed("hint", new Text('Each click adds ${Main.step}'))
+Keyed("hint", Text('Each click adds ${Main.step}'))
 ```
 
 The fixed code patches the app as usual.

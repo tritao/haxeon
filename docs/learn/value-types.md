@@ -19,13 +19,13 @@ struct Cell implements Hashable {
 }
 
 function main():Void {
-	final original = new Cell(2, 5);
+	final original = Cell(2, 5);
 	var copy = original;
 	copy.column = 6;
 	println(original.column);
 	println(copy == original);
 	final names:Map<Cell, String> = [original => "start"];
-	println(names.get(new Cell(2, 5)) ?? "missing");
+	println(names.get(Cell(2, 5)) ?? "missing");
 }
 ```
 

@@ -10,7 +10,7 @@ class Session implements Disposable {
 
 function work():String {
 	defer println("leave");
-	scoped var session = new Session();
+	scoped var session = Session();
 	defer println("finish");
 	return "done";
 }

@@ -7,7 +7,7 @@ import haxeon.platform.window.SurfaceFrame;
 import haxeon.platform.window.WindowOptions;
 
 function main():Void
-	Runtime.launch(runtime -> new ParticlesApp(runtime));
+	Runtime.launch(runtime -> ParticlesApp(runtime));
 
 class ParticlesApp implements App {
 	final surface:Surface;
@@ -15,7 +15,7 @@ class ParticlesApp implements App {
 	var open = true;
 
 	public function new(runtime:Runtime) {
-		var window = runtime.createWindow(new WindowOptions(640, 640));
+		var window = runtime.createWindow(WindowOptions(640, 640));
 		window.onClose(() -> open = false);
 		surface = window.createSurface(SurfaceOptions.forGpu(640, 640));
 		runtime.drive(surface);

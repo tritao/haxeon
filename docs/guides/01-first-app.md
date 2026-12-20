@@ -86,15 +86,15 @@ zero:
 
 ```haxe
 function view():View {
-	var style = new LayoutStyle {
-		padding = new Insets(24, 24, 24, 24),
+	var style = LayoutStyle {
+		padding = Insets(24, 24, 24, 24),
 		childGap = 12
 	};
-	return new Column([
-		new Keyed("title", new Text("My first app")),
-		new Keyed("count", new Text('You clicked ${Main.count.value} times')),
-		new Keyed("button", new Button("Click me", null, () -> Main.count.value = Main.count.value + 1)),
-		new Keyed("reset", new Button("Reset", null, () -> Main.count.value = 0))
+	return Column([
+		Keyed("title", Text("My first app")),
+		Keyed("count", Text('You clicked ${Main.count.value} times')),
+		Keyed("button", Button("Click me", null, () -> Main.count.value = Main.count.value + 1)),
+		Keyed("reset", Button("Reset", null, () -> Main.count.value = 0))
 	], style);
 }
 ```

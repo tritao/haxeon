@@ -23,8 +23,8 @@ function main():Void {
 
 	final pair = MemoryTransport.pair();
 	final time = MonotonicTime.shared;
-	final client = new RpcConnection(pair.client, time);
-	final server = new RpcConnection(pair.server, time);
+	final client = RpcConnection(pair.client, time);
+	final server = RpcConnection(pair.server, time);
 	final echo = RpcMethod.wire<Greeting, Greeting>(100);
 	server.register(echo, (request, context) -> {
 		context.respond({text: request.text.toUpperCase()});

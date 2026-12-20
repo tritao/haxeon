@@ -7,7 +7,7 @@ import haxeon.platform.window.SurfaceFrame;
 import haxeon.platform.window.WindowOptions;
 
 function main():Void
-	Runtime.launch(runtime -> new TriangleApp(runtime));
+	Runtime.launch(runtime -> TriangleApp(runtime));
 
 class TriangleApp implements App {
 	final surface:Surface;
@@ -15,7 +15,7 @@ class TriangleApp implements App {
 	var open = true;
 
 	public function new(runtime:Runtime) {
-		var window = runtime.createWindow(new WindowOptions(640, 480));
+		var window = runtime.createWindow(WindowOptions(640, 480));
 		window.onClose(() -> open = false);
 		surface = window.createSurface(SurfaceOptions.forGpu(640, 480));
 		runtime.drive(surface);
