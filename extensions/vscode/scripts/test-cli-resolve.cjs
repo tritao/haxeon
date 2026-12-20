@@ -1,6 +1,9 @@
 "use strict";
 
 const assert = require("node:assert/strict");
+const {spawnSync} = require("node:child_process");
+const fs = require("node:fs");
+const os = require("node:os");
 const path = require("node:path");
 
 function loadResolveCli() {
@@ -187,6 +190,40 @@ test("Missing binary returns found: false with searched paths", () => {
   assert.equal(posixMissing.command, "haxeon");
   assert.equal(posixMissing.needsShell, false);
   assert.ok(posixMissing.searched.includes("/home/alice/.local/bin/haxeon"));
+});
+
+test("Real OS resolve + spawn in path with spaces (no ENOENT)", () => {
+  const base = fs.mkdtempSync(path.join(os.tmpdir(), "haxeon-cli-spawn-"));
+  const binDir = path.join(base, "dir with spaces");
+  fs.mkdirSync(binDir, {recursive: true});
+  try {
+    if (process.platform === "win32") {
+      const shim = path.join(binDir, "haxeon.cmd");
+      fs.writeFileSync(shim, "@echo off\r\necho spawned:%*\r\n", "utf8");
+      const resolved = resolveCli("haxeon", [], {Path: binDir, PATHEXT: ".EXE;.CMD;.BAT"}, "win32", fs.existsSync);
+      assert.equal(resolved.found, true);
+      assert.equal(resolved.command, shim);
+      assert.equal(resolved.needsShell, true);
+      // Quote command when shell:true and path contains spaces, matching how vscode-languageclient/child_process handles it.
+      const res = spawnSync(`"${resolved.command}"`, ["lsp"], {shell: true, encoding: "utf8"});
+      assert.equal(res.error, undefined, `Expected no spawn error, got: ${res.error}`);
+      assert.equal(res.status, 0);
+      assert.ok((res.stdout || "").includes("spawned:lsp"), `Unexpected stdout: ${res.stdout}`);
+    } else {
+      const shim = path.join(binDir, "haxeon");
+      fs.writeFileSync(shim, "#!/bin/sh\necho \"spawned:$*\"\n", {mode: 0o755});
+      const resolved = resolveCli("haxeon", [], {PATH: binDir}, process.platform, fs.existsSync);
+      assert.equal(resolved.found, true);
+      assert.equal(resolved.command, shim);
+      assert.equal(resolved.needsShell, false);
+      const res = spawnSync(resolved.command, ["lsp"], {shell: resolved.needsShell, encoding: "utf8"});
+      assert.equal(res.error, undefined, `Expected no spawn error, got: ${res.error}`);
+      assert.equal(res.status, 0);
+      assert.ok((res.stdout || "").includes("spawned:lsp"), `Unexpected stdout: ${res.stdout}`);
+    }
+  } finally {
+    fs.rmSync(base, {recursive: true, force: true});
+  }
 });
 
 console.log(`All ${passed} tests passed.`);

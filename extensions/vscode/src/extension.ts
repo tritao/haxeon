@@ -118,8 +118,12 @@ function sendActiveConfiguration(target: LanguageClient): void {
 
 function createClient(resolved: ResolvedCli): LanguageClient {
   const config = vscode.workspace.getConfiguration("haxeon");
+  const command =
+    resolved.needsShell && /\s/.test(resolved.command) && !/^".*"$/.test(resolved.command)
+      ? `"${resolved.command}"`
+      : resolved.command;
   const serverOptions: ServerOptions = {
-    command: resolved.command,
+    command,
     args: config.get<string[]>("server.args", ["lsp"]),
     options: resolved.needsShell ? {shell: true} : undefined
   };

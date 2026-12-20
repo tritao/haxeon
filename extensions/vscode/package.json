@@ -33,7 +33,8 @@
     "compile": "tsc -p ./ && esbuild src/webview/profiler.ts --bundle --format=iife --platform=browser --target=es2022 --minify --outfile=dist/profilerWebview.js",
     "build": "npm run compile && node scripts/build-adapter.cjs",
     "vscode:prepublish": "npm run build",
-    "check": "tsc -p ./ --noEmit && tsc -p ./tsconfig.webview.json"
+    "check": "tsc -p ./ --noEmit && tsc -p ./tsconfig.webview.json",
+    "test": "node scripts/test-cli-resolve.cjs && node scripts/test-explorer-parse.cjs"
   },
   "dependencies": {
     "vscode-languageclient": "^9.0.1",
