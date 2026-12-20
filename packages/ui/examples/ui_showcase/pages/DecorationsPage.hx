@@ -130,8 +130,9 @@ class DecorationsPage {
 private class DecorationsPlaygroundState implements Observable {
 	public var cornerRadius:Float = 12.0;
 	public var borderWidth:Float = 2.0;
-	public var shadowBlur:Float = 10.0;
-	public var shadowOffsetY:Float = 5.0;
+	public var shadowEnabled:Bool = true;
+	public var shadowBlur:Float = 14.0;
+	public var shadowOffsetY:Float = 8.0;
 	public var useGradient:Bool = true;
 
 	public function new() {}
@@ -154,9 +155,10 @@ private struct DecorationsPlayground implements Stateful<DecorationsPlaygroundSt
 	public function body(context:BuildContext, state:DecorationsPlaygroundState):ViewRoot {
 		var app = explorer.value;
 		var decorations:Array<Decoration> = [];
-		if (state.shadowBlur > 0.0 || state.shadowOffsetY > 0.0)
-			decorations.push(ShadowDecoration(Color.rgba(0.03, 0.07, 0.16, 0.40), 0.0,
-				state.shadowOffsetY, state.shadowBlur, 0.0));
+		if (state.shadowEnabled && (state.shadowBlur > 0.0 || state.shadowOffsetY > 0.0))
+			decorations.push(ShadowDecoration(app.state.lightTheme ? Color.rgba(0.02, 0.06, 0.14,
+				0.42) : Color.rgba(0.0, 0.0, 0.0, 0.78),
+				0.0, state.shadowOffsetY, state.shadowBlur, 0.0));
 		if (state.useGradient)
 			decorations.push(GradientDecoration(Color.rgba(0.10, 0.42, 0.84, 1.0),
 				Color.rgba(0.12, 0.72, 0.56, 1.0)));
@@ -174,12 +176,19 @@ private struct DecorationsPlayground implements Stateful<DecorationsPlaygroundSt
 		]);
 
 		var sliderStyle = LayoutStyle {width = LayoutAxis.grow(), height = LayoutAxis.fixed(30.0)};
-		var colStyle = LayoutStyle {width = LayoutAxis.grow(), height = LayoutAxis.fit(), childGap = 6.0};
+		var colStyle = LayoutStyle {width = LayoutAxis.fixed(300.0), height = LayoutAxis.fit(), childGap = 6.0};
 		var previewColumnStyle = LayoutStyle {
 			width = LayoutAxis.grow(),
 			height = LayoutAxis.fit(),
-			padding = Insets(8.0, 12.0, 8.0, 12.0),
-			childGap = 8.0
+			childGap = 10.0
+		};
+		var stageStyle = LayoutStyle {
+			width = LayoutAxis.grow(),
+			height = LayoutAxis.fit(),
+			padding = Insets(24.0, 24.0, 24.0, 32.0),
+			background = app.state.lightTheme
+				? Color.rgba(0.93, 0.95, 0.98, 1.0) : Color.rgba(0.16, 0.20, 0.28, 1.0),
+			radius = CornerRadii.all(8.0)
 		};
 
 		var controlsColumn =
@@ -199,23 +208,29 @@ private struct DecorationsPlayground implements Stateful<DecorationsPlaygroundSt
 			app.keyed("offset-slider", Slider("Shadow offset Y", state.shadowOffsetY, 0.0, 16.0, 1.0, value -> {
 			state.shadowOffsetY = value;
 		}, sliderStyle)),
-			app.keyed("toggles", Row([app.keyed("gradient-toggle", Toggle("Gradient fill", state.useGradient, value -> {
-				state.useGradient = value;
+			app.keyed("toggles", Row([app.keyed("shadow-toggle", Toggle("Shadow", state.shadowEnabled, value -> {
+				state.shadowEnabled = value;
 			})),
-				app.keyed("reset", app.button("Reset", "decorations-reset", () -> {
+				app.keyed("gradient-toggle", Toggle("Gradient", state.useGradient, value -> {
+			state.useGradient = value;
+		})),
+			app.keyed("reset", app.button("Reset", "decorations-reset", () -> {
 			state.cornerRadius = 12.0;
 			state.borderWidth = 2.0;
-			state.shadowBlur = 10.0;
-			state.shadowOffsetY = 5.0;
+			state.shadowEnabled = true;
+			state.shadowBlur = 14.0;
+			state.shadowOffsetY = 8.0;
 			state.useGradient = true;
 		}))], app.rowStyle(12.0)))], colStyle);
 
 		var livePreview = Column([
-			app.keyed("live-card", ScopedStyleSheet(sheet,
-				DecorationsPage.preview(app, "decorations-live-preview",
-				"Interactive decoration chain preview", state.cornerRadius))),
+			app.keyed("stage", Column([
+				app.keyed("live-card", ScopedStyleSheet(sheet,
+					DecorationsPage.preview(app, "decorations-live-preview",
+					"Interactive decoration chain preview", state.cornerRadius)))
+			], stageStyle)),
 			app.keyed("summary",
-				app.caption('radius=${state.cornerRadius.toInt()}px · border=${state.borderWidth.toInt()}px · shadow=(0, ${state.shadowOffsetY.toInt()}, ${state.shadowBlur.toInt()})'))
+				app.caption('radius=${state.cornerRadius.toInt()}px · border=${state.borderWidth.toInt()}px · shadow=${state.shadowEnabled ? '(0, ${state.shadowOffsetY.toInt()}, ${state.shadowBlur.toInt()})' : "off"}'))
 		], previewColumnStyle);
 
 		return app.panel("decorations-playground-panel", [

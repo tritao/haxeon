@@ -3,6 +3,7 @@ package pages;
 import UiExplorer;
 import haxeon.ui.Canvas;
 import haxeon.ui.Color;
+import haxeon.ui.CornerRadii;
 import haxeon.ui.Insets;
 import haxeon.ui.LayoutAxis;
 import haxeon.ui.LayoutStyle;
@@ -163,7 +164,8 @@ private struct EffectsPlayground implements Stateful<EffectsPlaygroundState> imp
 		if ((state.saturation - 1.0).abs() > 0.005)
 			effects.push(ColorFactorEffect.saturate(state.saturation));
 		if (state.dropShadow)
-			effects.push(DropShadowEffect(0.0, 6.0, 6.0, Color.rgba(0.02, 0.06, 0.14, 0.48)));
+			effects.push(DropShadowEffect(0.0, 8.0, 10.0,
+				app.state.lightTheme ? Color.rgba(0.02, 0.06, 0.14, 0.50) : Color.rgba(0.0, 0.0, 0.0, 0.80)));
 
 		var declarations:Array<StyleValue> = [
 			StyleValue.opacity(state.opacity),
@@ -176,12 +178,19 @@ private struct EffectsPlayground implements Stateful<EffectsPlaygroundState> imp
 		sheet.rule(StyleSelector.id("effects-live-preview"), declarations);
 
 		var sliderStyle = LayoutStyle {width = LayoutAxis.grow(), height = LayoutAxis.fixed(30.0)};
-		var colStyle = LayoutStyle {width = LayoutAxis.grow(), height = LayoutAxis.fit(), childGap = 6.0};
+		var colStyle = LayoutStyle {width = LayoutAxis.fixed(300.0), height = LayoutAxis.fit(), childGap = 6.0};
 		var previewColumnStyle = LayoutStyle {
 			width = LayoutAxis.grow(),
 			height = LayoutAxis.fit(),
-			padding = Insets(8.0, 12.0, 8.0, 12.0),
-			childGap = 8.0
+			childGap = 10.0
+		};
+		var stageStyle = LayoutStyle {
+			width = LayoutAxis.grow(),
+			height = LayoutAxis.fit(),
+			padding = Insets(24.0, 24.0, 24.0, 32.0),
+			background = app.state.lightTheme
+				? Color.rgba(0.93, 0.95, 0.98, 1.0) : Color.rgba(0.16, 0.20, 0.28, 1.0),
+			radius = CornerRadii.all(8.0)
 		};
 
 		var controlsColumn =
@@ -217,9 +226,11 @@ private struct EffectsPlayground implements Stateful<EffectsPlaygroundState> imp
 		}))], app.rowStyle(12.0)))], colStyle);
 
 		var livePreview = Column([
-			app.keyed("live-card", ScopedStyleSheet(sheet,
-				EffectsPage.preview(app, "effects-live-preview",
-				"Interactive visual effect chain preview"))),
+			app.keyed("stage", Column([
+				app.keyed("live-card", ScopedStyleSheet(sheet,
+					EffectsPage.preview(app, "effects-live-preview",
+					"Interactive visual effect chain preview")))
+			], stageStyle)),
 			app.keyed("summary",
 				app.caption('blur=${state.blurRadius.toInt()}px · sat=${(state.saturation * 100).toInt()}% · opacity=${(state.opacity * 100).toInt()}% · passes=${effects.length}'))
 		], previewColumnStyle);
