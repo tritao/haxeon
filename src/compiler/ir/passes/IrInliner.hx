@@ -474,10 +474,27 @@ class IrInlineQueries {
 	public inline function keepCleaned(slot:Int, fn:IrFunction):Void
 		cleaned[slot] = fn;
 
-	/** Whether `fn` has a body that is not frozen. */
-	public static function thawed(fn:IrFunction):Bool {
-		var body = fn.body;
-		return body != null && !body.frozen;
+	/** Whether `fn` has a body that is not frozen, without decoding a packed or stored body. */
+	public static inline function thawed(fn:IrFunction):Bool
+		return !fn.bodyFrozen();
+
+	/**
+	 * Clears slot columns (`inputs`, `asIs`, `cleaned`) for any slot that `forms` dropped during `QueryDatabase.sweep()` or
+	 * rollback so swept slots never retain dead `IrFunction`s between builds.
+	 */
+	public function pruneDropped():Void {
+		var limit = cleaned.length;
+		if (limit == 0)
+			return;
+		var cap = forms.capacity();
+		if (limit > cap)
+			limit = cap;
+		for (slot in 0...limit)
+			if ((cleaned[slot] != null || inputs[slot] != 0) && forms.verifiedIn(slot) == 0) {
+				inputs[slot] = 0;
+				asIs[slot] = false;
+				cleaned[slot] = null;
+			}
 	}
 
 	/** Where the memo keeps a body that is not frozen, or null when everything it keeps is (`--check-reuse`). */
@@ -524,6 +541,7 @@ class IrInlineQueries {
 		callees.clear();
 		runs.clear();
 		inputs = [];
+		asIs = [];
 		cleaned = [];
 		objectFacts.clear();
 		scratch.release();
@@ -1433,13 +1451,19 @@ class IrInliner extends IrFactSource implements compiler.ir.passes.cleanup.IrCop
 			// without them. The last run's instrumented form holds while it was made from this cleaned form, in this scope.
 			if (instrument != null) {
 				var from = last == null || last.scope != scope ? null : last.instrumentedFrom;
-				result = from != null && lastId >= 0 && from[lastId] == result
-					&& previous != null ? previous : IrInstrumentation.apply(result,
-					instrument);
+				if (from != null && lastId >= 0 && from[lastId] == result && previous != null)
+					result = previous;
+				else {
+					if (inliner.memos != null)
+						inliner.memos.unpack(result);
+					result = IrInstrumentation.apply(result, instrument);
+				}
 				if (instrumentedFrom != null)
 					instrumentedFrom[id] = cleaned;
 			}
 			if (previous != null && previous != result) {
+				if (inliner.memos != null)
+					inliner.memos.unpack(previous);
 				// Generated functions (initializers, the entry) are rebuilt on every compile; only different code counts.
 				if (IrFunctionStateEquality.same(previous, result)) {
 					result = previous;
@@ -1451,6 +1475,8 @@ class IrInliner extends IrFactSource implements compiler.ir.passes.cleanup.IrCop
 			} else if (previous == null)
 				changed.push(fn.name);
 			inliner.keepCleaned(id, cleaned);
+			if (inliner.memos != null && result != cleaned && result != fn && result != previous)
+				inliner.memos.keptFunction(fn, result);
 			if (result != fn) {
 				if (output == null)
 					output = inputFunctions.copy();
@@ -1712,6 +1738,7 @@ class IrInliner extends IrFactSource implements compiler.ir.passes.cleanup.IrCop
 				throw new InternalError('The inline memo of ${fn.name} keeps neither its inlined form nor its cleaned one');
 			var cleaned = result, previous = last.published[id];
 			if (previous != result) {
+				stageMemos.unpack(previous);
 				if (IrFunctionStateEquality.same(previous, result)) {
 					result = previous;
 					cleaned = previous;
@@ -2163,8 +2190,13 @@ class IrInliner extends IrFactSource implements compiler.ir.passes.cleanup.IrCop
 	/** Keeps `cleaned` as the cleaned form of function `id`'s memo, for the next compile. */
 	function keepCleaned(id:Int, cleaned:IrFunction):Void {
 		var queries = this.queries;
-		if (queries != null)
-			queries.keepCleaned(slots[id], cleaned);
+		if (queries != null) {
+			var slot = slots[id], previous = queries.cleanedOf(slot);
+			queries.keepCleaned(slot, cleaned);
+			var memos = this.memos;
+			if (memos != null && cleaned != functions[id] && cleaned != previous)
+				memos.keptFunction(functions[id], cleaned);
+		}
 	}
 
 	/** The inlined form of function `id`, which is finished: a held form's body is decoded here, when first read. */
@@ -2276,6 +2308,8 @@ class IrInliner extends IrFactSource implements compiler.ir.passes.cleanup.IrCop
 					result,
 					body) : cleanUp(original, body),
 					kept = queries.cleanedOf(slot);
+				if (kept != null)
+					memos.unpack(kept);
 				if (kept == null || !IrFunctionStateEquality.same(kept, cleaned))
 					throw new InternalError('--check-reuse: the cleaned form of $name differs from the one its memo holds ('
 						+ (kept == null ? "none held" : IrFunctionStateEquality.difference(kept, cleaned)) + ')');
@@ -2306,6 +2340,9 @@ class IrInliner extends IrFactSource implements compiler.ir.passes.cleanup.IrCop
 	 */
 	function keptCleanup(original:IrFunction, kept:IrFunction):IrFunction {
 		if (checkingMemo) {
+			var memos = this.memos;
+			if (memos != null)
+				memos.unpack(kept);
 			var cleaned = cleanUp(original, sourceBody(original));
 			if (!IrFunctionStateEquality.same(kept, cleaned))
 				throw new InternalError('--check-reuse: the cleaned form of ${original.name} kept for its unchanged source '

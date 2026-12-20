@@ -212,6 +212,7 @@ class CompilerServer {
 							if (finish != null)
 								finish();
 							recordLiveState(session);
+							compiled = true;
 							Sys.println('background compile: ${Math.round((Sys.time() - started) * 1000)} ms, ${served.retyped} functions retyped');
 						case Compile(arguments):
 							hadClient = true;

@@ -14,6 +14,9 @@ import compiler.ffi.FfiRegistry.FfiConfiguration;
 import compiler.ffi.FfiRegistry.FfiInterfaceSource;
 import compiler.ffi.FfiRegistry.FfiProjectionSource;
 import compiler.ffi.hxi.HxiInterfaceOrder;
+import compiler.ir.IrBodyBuilder;
+import compiler.ir.IrPassScratch;
+import compiler.ir.passes.objects.IrDevirtualization;
 import compiler.backend.hl.HlWriter;
 import compiler.modules.CodeIdentityTable;
 import compiler.query.QueryStore.SegmentChecksum;
@@ -90,6 +93,9 @@ class CompilerSession {
 			current.sessionScope.stageMemos.pack();
 			current.state.packBodies();
 		}
+		IrPassScratch.releaseThreadScratch();
+		IrBodyBuilder.releaseThreadScratch();
+		IrDevirtualization.releaseThreadScratch();
 	}
 
 	/**

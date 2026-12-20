@@ -118,7 +118,7 @@ class IrBodyBuilder {
 	}
 
 	@:processWide("per-thread IrBodyBuilder scratch for parallel IR stages")
-	static final threadBuilder = new sys.thread.Tls<IrBodyBuilder>();
+	static final threadBuilder = new sys.thread.Tls<Null<IrBodyBuilder>>();
 
 	/** A reusable builder owned by the calling thread, for parallel IR stages. */
 	public static function worker():IrBodyBuilder {
@@ -129,6 +129,10 @@ class IrBodyBuilder {
 		}
 		return current;
 	}
+
+	/** Releases the calling thread's cached builder between builds so a persistent server thread pins no oversized scratch columns. */
+	public static function releaseThreadScratch():Void
+		threadBuilder.value = null;
 
 	public function new() {}
 

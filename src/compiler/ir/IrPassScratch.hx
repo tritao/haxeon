@@ -15,7 +15,7 @@ import compiler.ir.passes.scalars.IrScalarReplacement.IrBodyScalarReplacement;
  */
 class IrPassScratch {
 	@:processWide("per-thread IrPassScratch for parallel IR stages")
-	static final threadScratch = new sys.thread.Tls<IrPassScratch>();
+	static final threadScratch = new sys.thread.Tls<Null<IrPassScratch>>();
 
 	/** A reusable scratch owned by the calling thread, for parallel IR stages. */
 	public static function worker():IrPassScratch {
@@ -25,6 +25,16 @@ class IrPassScratch {
 			threadScratch.value = current;
 		}
 		return current;
+	}
+
+	/** Releases the calling thread's cached scratch between builds so a persistent server thread pins no dead `IrBody` or oversized arrays. */
+	public static function releaseThreadScratch():Void {
+		var current = threadScratch.value;
+		if (current != null) {
+			current.bodyGraph.releaseBody();
+			current.releaseLargeBuffers();
+			threadScratch.value = null;
+		}
 	}
 
 	/** Value ids marked during a pass. */

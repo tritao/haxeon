@@ -827,10 +827,10 @@ class Compiler {
 	}
 
 	/** Update semantic state without assembling or publishing a runtime artifact, as `request` asks (an editor's, by default). */
-	public function analyze(entryModule:String, ?token:CancellationToken, ?request:AnalysisRequest):AnalysisResult {
-		sessionUsed = true;
-		refreshInputs();
-		return new AnalysisTransaction(this, entryModule, token, request ?? {}).run();
+	public function analyze(entryModule:String, ?token:CancellationToken,
+			?request:AnalysisRequest):AnalysisResult {sessionUsed = true;
+	refreshInputs();
+	return new AnalysisTransaction(this, entryModule, token, request ?? {}).run();
 	}
 
 	public function dependentModules(module:String):Array<String> {
@@ -846,20 +846,19 @@ class Compiler {
 	 * compiler is left as it was. The edited file keeps the module name it has.
 	 */
 	public function validate(path:String, source:String, entryModule:String,
-			?token:CancellationToken):ValidationResult {
-		sessionUsed = true;
-		var candidate = candidateWithSource(path, source, moduleNameOf(path));
-		try {
-			FrontendCompilation.run(new CompilationContext(this, candidate), entryModule, token, state.modules,
-				Sys.time() * 1000.0, false);
-		} catch (error:haxe.Exception) {
-			state.undoUntaken();
-			if (error is CompileError)
-				return {valid: false, diagnostic: (cast error: CompileError).diagnostic};
-			throw error;
-		}
+			?token:CancellationToken):ValidationResult {sessionUsed = true;
+	var candidate = candidateWithSource(path, source, moduleNameOf(path));
+	try {
+		FrontendCompilation.run(new CompilationContext(this, candidate), entryModule, token, state.modules,
+			Sys.time() * 1000.0, false);
+	} catch (error:haxe.Exception) {
 		state.undoUntaken();
-		return {valid: true, diagnostic: null};
+		if (error is CompileError)
+			return {valid: false, diagnostic: (cast error: CompileError).diagnostic};
+		throw error;
+	}
+	state.undoUntaken();
+	return {valid: true, diagnostic: null};
 	}
 
 	/** Compile a temporary Int-returning expression without changing this compiler. */
@@ -1189,6 +1188,11 @@ class Compiler {
 						stageRewrites: 0
 					}};
 		}
+		cached = null;
+		cachedCompileResult = null;
+		cachedCompileEntry = null;
+		cachedCompileSettings = "";
+		cachedCompileRevision = -1;
 		var result = new CompilationTransaction(this, entryModule, token, null, indexSemantics).run();
 		rememberCompile(entryModule, indexSemantics ?? true, result);
 		return result;

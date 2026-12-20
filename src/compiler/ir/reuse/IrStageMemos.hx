@@ -155,6 +155,11 @@ class IrStageMemos {
 		if (!stage.shared && kept != input)
 			madeToPack.push(kept);
 
+	/** Notes that a stage without an `IrStageQueries` (such as the inliner) kept `kept` in place of `input`, to pack at build end. */
+	public inline function keptFunction(input:IrFunction, kept:IrFunction):Void
+		if (kept != input)
+			madeToPack.push(kept);
+
 	/** Takes out of `made` the forms the build ended with (`ended`): only those made as late as the earliest of `made` can be. */
 	function leaveEnded(made:Array<IrFunction>):Void {
 		if (made.length == 0)
@@ -194,6 +199,7 @@ class IrStageMemos {
 	 * requester has its answer (`CompilerSession.betweenBuilds`), else by the next build before it starts.
 	 */
 	public function pack():Void {
+		inlineQueries.pruneDropped();
 		var made = madeToPack;
 		leaveEnded(made);
 		endedWith = [];

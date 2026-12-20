@@ -60,7 +60,7 @@ class IrDevirtualization extends IrFunctionPass {
 	static inline final INTERFACE_UNIQUE_TARGET = 3;
 
 	@:processWide("per-thread scratch for parallel IrDevirtualization")
-	static final threadScratch = new sys.thread.Tls<DevirtScratch>();
+	static final threadScratch = new sys.thread.Tls<Null<DevirtScratch>>();
 
 	static function workerScratch():DevirtScratch {
 		var current = threadScratch.value;
@@ -70,6 +70,10 @@ class IrDevirtualization extends IrFunctionPass {
 		}
 		return current;
 	}
+
+	/** Releases the calling thread's cached devirtualization scratch between builds. */
+	public static function releaseThreadScratch():Void
+		threadScratch.value = null;
 
 	/** Pipeline stage factory (`IrPipeline.target`). */
 	public static function stage(program:IrProgram, context:IrPipelineContext):IrFunctionPass {
