@@ -35,12 +35,6 @@ struct Row implements View implements Equatable {
 		this.style.direction = LayoutDirection.LeftToRight;
 	}
 
-	/** Whether `other` describes the same row: its children alike, in order (`Keyed`), and its box and style ID equal. */
-	public function equals(other:Row):Bool
-		return styleId == other.styleId && std.Diff.mask(style, other.style) == 0
-			&& LinearLayout.sameChildren(children, other.children);
-
-
 	public function build(context:BuildContext):ViewRoot
 		return LinearLayout.build(context, SlotKey, Kind, styleId, style, children);
 }

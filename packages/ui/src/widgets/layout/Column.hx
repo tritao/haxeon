@@ -36,12 +36,6 @@ struct Column implements View implements Equatable {
 		this.style.direction = LayoutDirection.TopToBottom;
 	}
 
-	/** Whether `other` describes the same column: its children alike, in order (`Keyed`), and its box and style ID equal. */
-	public function equals(other:Column):Bool
-		return styleId == other.styleId && std.Diff.mask(style, other.style) == 0
-			&& LinearLayout.sameChildren(children, other.children);
-
-
 	public function build(context:BuildContext):ViewRoot
 		return buildWithId(context, context.keyedRootId(SlotKey, "column"));
 

@@ -39,11 +39,6 @@ struct Grid implements View implements Equatable {
 		this.style.grid = template;
 	}
 
-	/** Whether `other` describes the same grid: its children alike, in order (`Keyed`), and its box and style ID equal. */
-	public function equals(other:Grid):Bool
-		return styleId == other.styleId && std.Diff.mask(style, other.style) == 0
-			&& LinearLayout.sameChildren(children, other.children);
-
 	public function build(context:BuildContext):ViewRoot
 		return LinearLayout.build(context, SlotKey, Kind, styleId, style, children);
 }
