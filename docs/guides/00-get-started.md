@@ -46,10 +46,6 @@ is no need to start a developer prompt.
 
 ## Install Haxeon
 
-No release has been published yet. Until the first one, build Haxeon from source as the
-[README's Quick start](https://github.com/tritao/haxeon#-quick-start) shows, which gives you the same `haxeon` command,
-and skip the rest of this section.
-
 Download the release archive for your system from the [releases page](https://github.com/tritao/haxeon/releases):
 `haxeon-VERSION-linux-x86_64.tar.gz`, `haxeon-VERSION-macos-arm64.tar.gz` or `haxeon-VERSION-windows-x86_64.zip`. An
 archive holds one directory, which is all of Haxeon: the compiler, the runtime, the standard library and the first-party

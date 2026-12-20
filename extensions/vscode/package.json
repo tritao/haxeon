@@ -2,7 +2,7 @@
   "name": "haxeon-vscode",
   "displayName": "Haxeon",
   "description": "Language support, debugging, tasks, and realtime profiling for Haxeon.",
-  "version": "0.1.0",
+  "version": "0.3.0",
   "publisher": "haxeon",
   "license": "Apache-2.0",
   "repository": {
