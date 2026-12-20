@@ -1,6 +1,7 @@
 package haxeon.ui.widgets.collections;
 
 import haxeon.ui.core.Builder;
+import haxeon.ui.core.Child;
 import haxeon.ui.core.Handler;
 import haxeon.ui.core.RenderNode;
 import haxeon.ui.core.Shared;
@@ -253,7 +254,7 @@ private struct VirtualGridRow implements Component implements Equatable {
 					rowIndex,
 					column,
 					onCellActivate,
-					cellSelected?.call,
+					cellSelected,
 					onCellKeyDown,
 					onCellBuilt)));
 			}
@@ -269,11 +270,13 @@ private struct VirtualGridRow implements Component implements Equatable {
 	}
 }
 
-private class VirtualGridCell implements View {
+private struct VirtualGridCell implements View implements Equatable {
 	static final SlotKey = Key("cell");
 
 
-	public function new(final child:View,
+	final child:Child;
+
+	public function new(child:View,
 			final rowCount:Int,
 			final columnCount:Int,
 			final rowHeight:Float,
@@ -281,16 +284,17 @@ private class VirtualGridCell implements View {
 			final rowIndex:Int,
 			final columnIndex:Int,
 			final onCellActivate:Null<Handler<Int->Int->Void>>,
-			final cellSelected:Null<Int->Int->Bool>,
+			final cellSelected:Null<Builder<Int->Int->Bool>>,
 			final onCellKeyDown:Null<Handler<Int->Int->NodeId->UiEvent->Void>>,
-			final onCellBuilt:Null<Handler<Int->Int->NodeId->Void>>) {}
+			final onCellBuilt:Null<Handler<Int->Int->NodeId->Void>>)
+		this.child = Child(child);
 
 	public function build(context:BuildContext):ViewRoot {
 		return context.withSlot(SlotKey, () -> {
 			var style = LayoutStyle {width = LayoutAxis.fixed(columnWidth), height = LayoutAxis.fixed(rowHeight)};
 			var node = context.createNode(context.rootId("grid-cell"), LayoutVisualKind.Box, style);
 			node.focusable = onCellActivate != null || onCellKeyDown != null;
-			var selected = cellSelected != null && cellSelected(rowIndex, columnIndex);
+			var selected = cellSelected != null && cellSelected.call(rowIndex, columnIndex);
 			var semantics = Semantics(AccessibilityRole.Cell,
 				states: selected ? AccessibilityState.Selected : AccessibilityState.empty(),
 				actions: onCellActivate != null ? AccessibilityAction.Activate : AccessibilityAction.empty(), rowCount:,
@@ -305,7 +309,7 @@ private class VirtualGridCell implements View {
 			}
 			onCellBuilt?.call(rowIndex, columnIndex, node.id);
 			node.semantics = semantics;
-			node.add(context.buildKeyed(Key("content"), child));
+			node.add(context.buildKeyed(Key("content"), child.view));
 			return node;
 		});
 	}

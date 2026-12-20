@@ -14,6 +14,7 @@ import haxeon.ui.core.BuildContext;
 import haxeon.ui.core.Key;
 import haxeon.ui.core.NodeId;
 import haxeon.ui.core.RenderNode;
+import haxeon.ui.core.Shared;
 import haxeon.ui.core.UiEvent;
 import haxeon.ui.icons.IconName;
 import haxeon.ui.semantics.Semantics;
@@ -227,12 +228,12 @@ struct ChoiceList implements Stateful<ChoiceListState> implements Equatable {
 }
 
 /** Lets an already built node serve as the content view of a ScrollView. */
-private class RenderNodeView implements haxeon.ui.core.View {
-	final node:RenderNode;
+private struct RenderNodeView implements haxeon.ui.core.View implements Equatable {
+	final node:Shared<RenderNode>;
 
-	public function new(node:RenderNode) this.node = node;
+	public function new(node:RenderNode) this.node = Shared(node);
 
-	public function build(context:BuildContext):ViewRoot return node;
+	public function build(context:BuildContext):ViewRoot return node.value;
 }
 
 /** One option in a ChoiceList; `depth` indents nested options. */

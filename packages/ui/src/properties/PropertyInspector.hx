@@ -13,6 +13,7 @@ import haxeon.platform.app.PlatformClock;
 import haxeon.ui.LayoutAxis;
 import haxeon.ui.LayoutStyle;
 import haxeon.ui.core.BuildContext;
+import haxeon.ui.core.Handler;
 import haxeon.ui.core.RenderNode;
 import haxeon.ui.core.Stateful;
 import haxeon.ui.core.View;
@@ -246,11 +247,11 @@ struct PropertyInspector implements Stateful<PropertyInspectorMount> implements 
 	}
 }
 
-private class PropertyInspectorSectionHeader implements View {
-	final onToggle:Void->Void;
+private struct PropertyInspectorSectionHeader implements View implements Equatable {
+	final onToggle:Handler<Void->Void>;
 
 	public function new(final key:String, final label:String, final expanded:Bool, escaping onToggle:Void->Void) {
-		this.onToggle = onToggle;
+		this.onToggle = Handler(onToggle);
 	}
 
 	public function build(context:BuildContext):ViewRoot {
@@ -260,7 +261,7 @@ private class PropertyInspectorSectionHeader implements View {
 		style.clipHorizontal = true;
 		var button = Button(label,
 			style,
-			onToggle,
+			() -> onToggle.call(),
 			variant: ButtonVariant.Secondary,
 			classes: [PropertyInspector.SectionHeaderClass],
 			leadingIcon: expanded ? IconName.ChevronDown : IconName.ChevronRight,

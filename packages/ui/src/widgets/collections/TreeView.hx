@@ -1459,13 +1459,13 @@ private struct TreeViewRow implements Component implements Equatable {
 	}
 }
 
-private class TreeDisclosure implements View {
+private struct TreeDisclosure implements View implements Equatable {
 	static final SlotKey = Key("disclosure-control");
 
-	final onToggle:Void->Void;
+	final onToggle:Handler<Void->Void>;
 
 	public function new(final expanded:Bool, final rowHeight:Float, escaping onToggle:Void->Void) {
-		this.onToggle = onToggle;
+		this.onToggle = Handler(onToggle);
 	}
 
 	public function build(context:BuildContext):ViewRoot {
@@ -1484,7 +1484,7 @@ private class TreeDisclosure implements View {
 			node.semantics = Semantics(AccessibilityRole.Button, expanded ? "Collapse" : "Expand",
 				actions: AccessibilityAction.Activate);
 			var activate = (event:UiEvent) -> {
-				onToggle();
+				onToggle.call();
 				event.stopPropagation();
 			};
 			node.on(UiEventKind.Click, event -> {

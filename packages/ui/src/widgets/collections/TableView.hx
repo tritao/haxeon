@@ -11,6 +11,7 @@ import haxeon.ui.TextStyle.FontWeight;
 import haxeon.ui.Transform2D;
 import haxeon.ui.core.BuildContext;
 import haxeon.ui.core.Builder;
+import haxeon.ui.core.Child;
 import haxeon.ui.core.Handler;
 import haxeon.ui.core.Key;
 import haxeon.ui.core.NodeId;
@@ -393,23 +394,25 @@ class TableState implements Observable {
 	}
 }
 
-private class TableHeader implements View {
+private struct TableHeader implements View implements Equatable {
 	static final SlotKey = Key("header");
 
-	final onResize:Int->Float->Void;
-	final onSort:Int->Void;
+	final controller:Shared<ScrollController>;
+	final onResize:Handler<Int->Float->Void>;
+	final onSort:Handler<Int->Void>;
 
 	public function new(final columns:Array<TableColumn>,
 			final widths:Array<Float>,
 			final headerHeight:Float,
 			final totalWidth:Float,
-			final controller:ScrollController,
+			controller:ScrollController,
 			escaping onResize:Int->Float->Void,
 			escaping onSort:Int->Void,
 			final sortColumn:Int,
 			final sortAscending:Bool) {
-		this.onResize = onResize;
-		this.onSort = onSort;
+		this.controller = Shared(controller);
+		this.onResize = Handler(onResize);
+		this.onSort = Handler(onSort);
 	}
 
 	public function build(context:BuildContext):ViewRoot {
@@ -428,7 +431,7 @@ private class TableHeader implements View {
 			var contentStyle = LayoutStyle {
 				width = LayoutAxis.fixed(totalWidth),
 				height = LayoutAxis.fixed(rowHeight),
-				transform = Transform2D.identity().translated(-controller.offsetX, 0.0)
+				transform = Transform2D.identity().translated(-controller.value.offsetX, 0.0)
 			};
 			var headerCells:Array<Keyed> = [];
 			for (index in 0...columns.length) {
@@ -439,9 +442,9 @@ private class TableHeader implements View {
 					rowHeight, sorted ? (sortAscending ? "↑" : "↓") : "",
 					index < columns.length - 1,
 					(delta:Float) -> {
-						onResize(columnIndex, delta);
+						onResize.call(columnIndex, delta);
 					}, () -> {
-					onSort(columnIndex);
+					onSort.call(columnIndex);
 				})));
 			}
 			var rowSemantics = Semantics(AccessibilityRole.Row, columnCount: columns.length);
@@ -579,11 +582,14 @@ internal class TableColumnResizeState implements Observable {
 	public function new() {}
 }
 
-private class TableSelectionCell implements View {
+private struct TableSelectionCell implements View implements Equatable {
 	static final SlotKey = Key("selection");
 
 
-	public function new(final child:View, final rowSelected:Bool, final cellSelected:Bool) {}
+	final child:Child;
+
+	public function new(child:View, final rowSelected:Bool, final cellSelected:Bool)
+		this.child = Child(child);
 
 	public function build(context:BuildContext):ViewRoot {
 		return context.withSlot(SlotKey, () -> {
@@ -602,7 +608,7 @@ private class TableSelectionCell implements View {
 				direction = LayoutDirection.LeftToRight,
 				childAlignY = LayoutAlignmentY.Center
 			});
-			bodyWrap.add(context.buildKeyed(Key("content"), child));
+			bodyWrap.add(context.buildKeyed(Key("content"), child.view));
 			node.add(bodyWrap);
 			var hairline = context.createNode(context.rootId("table-row-divider"), LayoutVisualKind.Box, LayoutStyle {
 				width = LayoutAxis.grow(),
