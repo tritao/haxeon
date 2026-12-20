@@ -83,6 +83,8 @@ struct ScrollView implements Stateful<ScrollViewState> implements Equatable {
 	public final onPullRefresh:Null<Handler<Void->Void>>;
 	/** Optional callback invoked once when a vertical touch drag passes scroll slop. */
 	public final onTouchScrollStart:Null<Handler<Void->Void>>;
+	/** When true, stops scroll events at the scroll boundary instead of chaining to an enclosing scroll view. */
+	public final containScroll:Bool;
 
 	/** A viewport scrolling `child` along `axis`. Throws without a child or with an unknown axis. */
 	public function new(child:View,
@@ -97,7 +99,8 @@ struct ScrollView implements Stateful<ScrollViewState> implements Equatable {
 			?scrollbarVisibility:ScrollbarVisibility,
 			?scrollbarOverlayHost:RenderNode,
 			?onPullRefresh:Void->Void,
-			?onTouchScrollStart:Void->Void, ?styleId:String) {
+			?onTouchScrollStart:Void->Void, ?styleId:String,
+			containScroll:Bool = false) {
 		this.styleId = styleId;
 		if (child == null || (axis != ScrollAxis.Vertical && axis != ScrollAxis.Horizontal
 			&& axis != ScrollAxis.Both)) throw Exception("ScrollView requires a child and a supported axis");
@@ -113,6 +116,7 @@ struct ScrollView implements Stateful<ScrollViewState> implements Equatable {
 		this.scrollbarOverlayHost = scrollbarOverlayHost == null ? null : Shared(scrollbarOverlayHost);
 		this.onPullRefresh = onPullRefresh == null ? null : Handler(onPullRefresh);
 		this.onTouchScrollStart = onTouchScrollStart == null ? null : Handler(onTouchScrollStart);
+		this.containScroll = containScroll;
 	}
 
 	public function kind():StyleType
@@ -237,7 +241,7 @@ struct ScrollView implements Stateful<ScrollViewState> implements Equatable {
 				var h = horizontalVisibility;
 				if (h != null) h.reveal();
 			}
-			if (controller.scrollBy(dx, dy)) event.stopPropagation();
+			if (controller.scrollBy(dx, dy) || latest().containScroll) event.stopPropagation();
 		});
 		// A touch drag scrolls 1:1 and flings on release. Mouse input has no UiTouchData and keeps its wheel and
 		// scrollbar behaviour. The drag claims the pointer (capture and preventDefault) only once it passes the

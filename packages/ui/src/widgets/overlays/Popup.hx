@@ -191,6 +191,7 @@ class Popup implements View {
 					if (onOutsideClick == null || !onOutsideClick(event)) onDismiss();
 					event.stopPropagation();
 				});
+			if (modal) backdrop.on(UiEventKind.Scroll, event -> event.stopPropagation());
 			root.add(backdrop);
 
 			var panelStyle = style;
@@ -225,6 +226,8 @@ class Popup implements View {
 				flip: true, flipCross: flipHorizontally, within: AnchorBounds.Node(root.id.value),
 				margin: viewportMargin.max(0.0));
 			panel.add(content);
+			// Trap wheel scroll at the popup surface so reaching the end of an inner list does not scroll the page beneath.
+			panel.on(UiEventKind.Scroll, event -> event.stopPropagation());
 			root.add(panel);
 			root.on(UiEventKind.KeyDown, event -> {
 				if (event.key == UiKey.Escape && dismissOnEscape && hasDismissHandler) {
