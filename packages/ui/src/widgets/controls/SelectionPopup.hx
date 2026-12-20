@@ -104,7 +104,6 @@ internal struct SelectionPopup<T:Equatable> implements Stateful<SelectionPopupSc
 
 	public function body(context:BuildContext, scrollState:SelectionPopupScrollState):ViewRoot {
 		var dropdownId = context.rootId("selection-popup");
-		var latest:Void->SelectionPopup<T> = context.latest();
 		link.value.optionIds.truncate(0);
 		var scrollController:Null<ScrollController> = null;
 		var edge = (context.viewportWidth * 0.5).min(8.0);
@@ -191,7 +190,7 @@ internal struct SelectionPopup<T:Equatable> implements Stateful<SelectionPopupSc
 				actions: optionEnabled ? AccessibilityAction.Select : AccessibilityAction.empty(),
 				setSize: visibleIndices.length, positionInSet: position + 1);
 			var optionButton = Button(option.label, optionStyle, () -> {
-				latest().onSelect.call(originalIndex);
+				onSelect.call(originalIndex);
 			}, enabled: optionEnabled, variant: ButtonVariant.Navigation, selected: optionSelected,
 				classes: OptionClasses,
 				trailingView: optionSelected ? SelectionIndicator.check(context.theme.tokens.textPrimary) : null,
@@ -200,7 +199,7 @@ internal struct SelectionPopup<T:Equatable> implements Stateful<SelectionPopupSc
 			var optionModifier = RootModifier();
 			optionModifier.on(UiEventKind.KeyDown, event -> {
 				if (event.key == UiKey.Escape) {
-					latest().onClose.call();
+					onClose.call();
 					event.preventDefault();
 					return;
 				}
@@ -213,10 +212,9 @@ internal struct SelectionPopup<T:Equatable> implements Stateful<SelectionPopupSc
 					|| event.key == UiKey.Left) next = nextEnabled(visibleIndices[optionPosition],
 					-1);
 				if (next < 0) return;
-				var popup = latest();
-				popup.onActive.call(next);
+				onActive.call(next);
 				var nextPosition = visiblePosition(next);
-				var optionIds = popup.link.value.optionIds;
+				var optionIds = link.value.optionIds;
 				if (nextPosition >= 0 && nextPosition < optionIds.length) context.requestFocus(optionIds[nextPosition]);
 				event.preventDefault();
 			});

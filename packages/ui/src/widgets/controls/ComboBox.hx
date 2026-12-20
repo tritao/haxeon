@@ -140,8 +140,6 @@ struct ComboBox<T:Equatable> implements Stateful<ComboBoxState<T>> implements Eq
 		var root = context.createNode(context.rootId("combo-box"), LayoutVisualKind.Box, rootStyle);
 		root.hitTestSelf = false;
 
-		// A kept body is described again with the caller's new callbacks: call the newest description's.
-		var latest:Void->ComboBox<T> = context.latest();
 		// The user's last choice, until the caller gives a different value.
 		var value = state.value;
 		var selectedIndex = selectedIndexOf(value);
@@ -207,7 +205,7 @@ struct ComboBox<T:Equatable> implements Stateful<ComboBoxState<T>> implements Eq
 			state.label = query;
 			setActive(index);
 			close();
-			var handler = latest().onChange;
+			var handler = onChange;
 			if (changed && handler != null) handler.call(value);
 		};
 		var open = () -> {
@@ -247,7 +245,7 @@ struct ComboBox<T:Equatable> implements Stateful<ComboBoxState<T>> implements Eq
 		var input = TextField(query, next -> {
 			query = next == null ? "" : next;
 			state.query = query;
-			var queryChanged = latest().onQueryChange;
+			var queryChanged = onQueryChange;
 			if (queryChanged != null) queryChanged.call(query);
 			if (enabled) state.open = true;
 		}, inputStyle, placeholder, enabled:, classes: [TriggerClass],

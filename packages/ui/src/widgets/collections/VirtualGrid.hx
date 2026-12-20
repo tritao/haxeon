@@ -131,7 +131,7 @@ struct VirtualGrid implements Stateful<VirtualGridState> implements Equatable {
 			viewportStyle.height.sizing == LayoutSizing.Fixed ? viewportStyle.height.value : 0.0);
 		state.generation++;
 		// The window is a scope of its own, the one part that reads the offset: a scroll runs it alone.
-		var scroll = ScrollView(VirtualWindow(GridRows(this, state, controller, context.latest()), state.generation),
+		var scroll = ScrollView(VirtualWindow(GridRows(this, state, controller), state.generation),
 			viewportStyle,
 			ScrollAxis.Both, controller);
 		var root = context.createNode(context.rootId("grid"), LayoutVisualKind.Box);
@@ -192,17 +192,11 @@ struct VirtualGrid implements Stateful<VirtualGridState> implements Equatable {
 		};
 	}
 
-	/**
-	 * Row `row`, its callbacks forwarding to the newest description's (`latest`): a kept row is described again with
-	 * the caller's new callbacks only when the grid is.
-	 */
-	function rowView(state:VirtualGridState, row:Int, latest:Void->VirtualGrid):View
+	/** Row `row`, holding the grid's callbacks. */
+	function rowView(state:VirtualGridState, row:Int):View
 		return VirtualGridRow(row, rowCount, columnCount, rowHeight, columnWidth, columnWidths,
 			state.firstColumn, state.lastColumn, state.beforeWidth, state.afterWidth, state.contentWidth, cellBuilder,
-			keyForCell, onCellActivate == null ? null : Handler((r, c) -> latest().onCellActivate?.call(r, c)),
-			cellSelected,
-			onCellKeyDown == null ? null : Handler((r, c, id, event) -> latest().onCellKeyDown?.call(r, c, id, event)),
-			onCellBuilt == null ? null : Handler((r, c, id) -> latest().onCellBuilt?.call(r, c, id)));
+			keyForCell, onCellActivate, cellSelected, onCellKeyDown, onCellBuilt);
 
 	static function defaultViewportStyle(width:Float, height:Float):LayoutStyle {
 		var result = LayoutStyle {width = LayoutAxis.fixed(width), height = LayoutAxis.fixed(height)};
@@ -258,10 +252,10 @@ private struct VirtualGridRow implements Component implements Equatable {
 					cellWidth,
 					rowIndex,
 					column,
-					onCellActivate?.call,
+					onCellActivate,
 					cellSelected?.call,
-					onCellKeyDown?.call,
-					onCellBuilt?.call)));
+					onCellKeyDown,
+					onCellBuilt)));
 			}
 			children.push(Keyed("after",
 				Spacer(LayoutAxis.fixed(afterWidth), LayoutAxis.grow())));
@@ -286,10 +280,10 @@ private class VirtualGridCell implements View {
 			final columnWidth:Float,
 			final rowIndex:Int,
 			final columnIndex:Int,
-			final onCellActivate:Null<Int->Int->Void>,
+			final onCellActivate:Null<Handler<Int->Int->Void>>,
 			final cellSelected:Null<Int->Int->Bool>,
-			final onCellKeyDown:Null<Int->Int->NodeId->UiEvent->Void>,
-			final onCellBuilt:Null<Int->Int->NodeId->Void>) {}
+			final onCellKeyDown:Null<Handler<Int->Int->NodeId->UiEvent->Void>>,
+			final onCellBuilt:Null<Handler<Int->Int->NodeId->Void>>) {}
 
 	public function build(context:BuildContext):ViewRoot {
 		return context.withSlot(SlotKey, () -> {
@@ -302,22 +296,14 @@ private class VirtualGridCell implements View {
 				actions: onCellActivate != null ? AccessibilityAction.Activate : AccessibilityAction.empty(), rowCount:,
 				columnCount:, rowIndex:, columnIndex:);
 			if (onCellActivate != null) {
-				var callback:Int->Int->Void = cast onCellActivate;
-				var activate = (event:UiEvent) -> {
-					callback(rowIndex, columnIndex);
-				};
-				node.onActivate(activate);
+				final activated:Handler<Int->Int->Void> = onCellActivate;
+				node.onActivate((_:UiEvent) -> activated.call(rowIndex, columnIndex));
 			}
 			if (onCellKeyDown != null) {
-				var keyCallback:Int->Int->NodeId->UiEvent->Void = cast onCellKeyDown;
-				node.on(UiEventKind.KeyDown, (event:UiEvent) -> {
-					keyCallback(rowIndex, columnIndex, node.id, event);
-				});
+				final keyed:Handler<Int->Int->NodeId->UiEvent->Void> = onCellKeyDown;
+				node.on(UiEventKind.KeyDown, (event:UiEvent) -> keyed.call(rowIndex, columnIndex, node.id, event));
 			}
-			if (onCellBuilt != null) {
-				var builtCallback:Int->Int->NodeId->Void = cast onCellBuilt;
-				builtCallback(rowIndex, columnIndex, node.id);
-			}
+			onCellBuilt?.call(rowIndex, columnIndex, node.id);
 			node.semantics = semantics;
 			node.add(context.buildKeyed(Key("content"), child));
 			return node;
@@ -328,15 +314,14 @@ private class VirtualGridCell implements View {
 /** A grid's rows, as its window asks for them. */
 private class GridRows implements VirtualRows {
 
-	public function new(final grid:VirtualGrid, final state:VirtualGridState, final controller:ScrollController,
-			final escaping latest:Void->VirtualGrid) {}
+	public function new(final grid:VirtualGrid, final state:VirtualGridState, final controller:ScrollController) {}
 
 	public function measureRows(context:BuildContext, range:VirtualRange):Void
 		@:privateAccess grid.measureRows(state, controller, range);
 
 	public function rowKey(index:Int):String return '$index';
 
-	public function rowView(index:Int, scopeKey:String):View return @:privateAccess grid.rowView(state, index, latest);
+	public function rowView(index:Int, scopeKey:String):View return @:privateAccess grid.rowView(state, index);
 }
 
 /**

@@ -1,5 +1,6 @@
 package haxeon.ui.widgets.navigation;
 import haxeon.ui.core.Component;
+import haxeon.ui.core.Handler;
 import haxeon.ui.core.Stateful;
 import haxeon.ui.core.View;
 import haxeon.ui.core.ViewRoot;
@@ -56,7 +57,7 @@ struct NavigationStack implements Stateful<NavigationStackState> implements Equa
 	public final style:LayoutStyle;
 
 	/** Optional back callback invoked when an interactive edge swipe commits; defaults to `controller.pop()`. */
-	public final onBack:Null<Void->Void>;
+	public final onBack:Null<Handler<Void->Void>>;
 
 	/** Whether dragging rightward from the left edge interactively pops the top screen. */
 	public final swipeBackEnabled:Bool;
@@ -69,7 +70,7 @@ struct NavigationStack implements Stateful<NavigationStackState> implements Equa
 			throw Exception("Navigation stacks require a controller");
 		this.controller = controller;
 		this.style = style ?? LayoutStyle();
-		this.onBack = onBack;
+		this.onBack = onBack == null ? null : Handler(onBack);
 		this.swipeBackEnabled = swipeBackEnabled;
 	}
 
@@ -84,7 +85,7 @@ struct NavigationStack implements Stateful<NavigationStackState> implements Equa
 		if (controller.transitionKind == 0) return false;
 		return controller == other.controller && styleId == other.styleId
 			&& swipeBackEnabled == other.swipeBackEnabled
-			&& (onBack == null) == (other.onBack == null)
+			&& onBack == other.onBack
 			&& std.Diff.mask(style, other.style) == 0;
 	}
 
@@ -102,7 +103,6 @@ struct NavigationStack implements Stateful<NavigationStackState> implements Equa
 
 	function buildStack(context:BuildContext, id:NodeId, slide:NavigationStackState,
 			shown:Array<String>):RenderNode {
-		var latest:Void->NavigationStack = context.latest();
 		startTransition(context, slide);
 		var rootStyle = LayoutStyle().overriddenBy(style);
 		rootStyle.width = LayoutAxis.grow();
@@ -116,7 +116,7 @@ struct NavigationStack implements Stateful<NavigationStackState> implements Equa
 			slide.measuredWidth = geometry.width;
 		});
 
-		if (swipeBackEnabled) attachSwipeBack(context, root, slide, latest);
+		if (swipeBackEnabled) attachSwipeBack(context, root, slide);
 
 		var from = controller.transitionFrom;
 		var kind = controller.transitionKind;
@@ -153,8 +153,7 @@ struct NavigationStack implements Stateful<NavigationStackState> implements Equa
 	}
 
 	/** Installs left-edge horizontal swipe-back listeners in Capture and Target phases so children do not swallow the edge drag and captured events still reach `root`. */
-	function attachSwipeBack(context:BuildContext, root:RenderNode, slide:NavigationStackState,
-			escaping latest:Void->NavigationStack):Void {
+	function attachSwipeBack(context:BuildContext, root:RenderNode, slide:NavigationStackState):Void {
 		var owner = controller;
 		listenCaptureAndTarget(root, UiEventKind.PointerDown, event -> {
 			if (event.button != 0 || owner.depth <= 1 || owner.transitionKind != 0) return;
@@ -232,8 +231,8 @@ struct NavigationStack implements Stateful<NavigationStackState> implements Equa
 				slide.swipeActive.value = false;
 				slide.swipeX.value = 0.0;
 				var prevRevision = owner.revision;
-				var back = latest().onBack;
-				if (back != null) back();
+				var back = onBack;
+				if (back != null) back.call();
 				else owner.pop();
 				if (owner.revision != prevRevision && owner.transitionKind < 0 && fraction > 0.0) {
 					slide.handoffProgress = fraction;

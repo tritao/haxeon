@@ -122,9 +122,7 @@ struct BottomSheet implements Stateful<SheetMotion> implements Equatable {
 
 
 	function buildSheet(context:BuildContext, id:NodeId, motion:SheetMotion):RenderNode {
-		// A kept body is described again with the caller's new callbacks: call the newest description's.
-		var latest:Void->BottomSheet = context.latest();
-		var dismiss = () -> latest().onDismiss.call();
+		var dismiss = () -> onDismiss.call();
 		var progress = motion.progress;
 		var maxHeight = context.viewportHeight * MaxHeightFraction;
 

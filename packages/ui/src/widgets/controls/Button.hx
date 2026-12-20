@@ -220,7 +220,7 @@ struct Button implements Component implements Equatable {
 		node.semantics = semanticDescription;
 		if (hasActivation()) {
 			// An equal description from a later parent run keeps this body: call its callback, not the one built here.
-			node.onActivate(context.latestHandler((button:Button, event:UiEvent) -> button.activate(event)));
+			node.onActivate((event:UiEvent) -> activate(event));
 		}
 		var customLabel = labelView?.view;
 		var leading = leadingView?.view;

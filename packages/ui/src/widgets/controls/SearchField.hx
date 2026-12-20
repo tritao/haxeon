@@ -93,10 +93,8 @@ struct SearchField implements Stateful<ChosenValue<String>> implements Equatable
 		// What the user typed last, until the caller gives a different query.
 		var value = chosen.value;
 		var tokens = context.theme.tokens;
-		// A kept body is described again with the caller's new callbacks: call the newest description's.
-		var latest:Void->SearchField = context.latest();
 		function changed(query:String):Void {
-			var current = latest().onChange;
+			var current = onChange;
 			if (current != null) current.call(query);
 		}
 		var icon = Icon(IconName.Search, touchSized ? 18.0 : 15.0,
@@ -124,7 +122,7 @@ struct SearchField implements Stateful<ChosenValue<String>> implements Equatable
 			chosen.value = next;
 			changed(next);
 		}, style, label, placeholder:, enabled:, classes: [InputClass], onSubmit: onSubmit == null ? null : query -> {
-			var current = latest().onSubmit;
+			var current = onSubmit;
 			if (current != null) current.call(query);
 		}, leading: icon, trailing: clear));
 	}

@@ -128,10 +128,8 @@ struct BottomBar implements Component implements Equatable {
 			states: active ? AccessibilityState.Selected : AccessibilityState.empty(),
 			actions: AccessibilityAction.Activate,
 			setSize: items.length, positionInSet: position + 1);
-		// A kept body is described again with the caller's new callbacks: call the newest description's.
-		var latest:Void->BottomBar = context.latest();
 		var chosen = item.id;
-		node.onActivate((_:UiEvent) -> latest().onSelect.call(chosen));
+		node.onActivate((_:UiEvent) -> onSelect.call(chosen));
 
 		var accent = context.theme.tokens.accent;
 		var foreground = active ? accent : context.theme.tokens.textSecondary;

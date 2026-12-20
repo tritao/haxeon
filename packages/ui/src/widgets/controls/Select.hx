@@ -110,8 +110,6 @@ struct Select<T:Equatable> implements Stateful<SelectState<T>> implements Equata
 		var root = context.createNode(context.rootId("select"), LayoutVisualKind.Box, rootStyle);
 		root.hitTestSelf = false;
 
-		// A kept body is described again with the caller's new callback: call the newest description's.
-		var latest:Void->Select<T> = context.latest();
 		// The user's last choice, until the caller gives a different value.
 		var value = state.value;
 		var selectedIndex = enabledValueIndex(value);
@@ -166,7 +164,7 @@ struct Select<T:Equatable> implements Stateful<SelectState<T>> implements Equata
 			state.value = value;
 			setActive(index);
 			close();
-			var handler = latest().onChange;
+			var handler = onChange;
 			if (changed && handler != null) handler.call(value);
 		};
 		var toggleOpen = () -> {

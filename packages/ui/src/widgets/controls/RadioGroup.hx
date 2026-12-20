@@ -71,13 +71,11 @@ struct RadioGroup implements Stateful<ChosenValue<String>> implements Equatable 
 		var value = active;
 
 		var nodes:Array<ViewRoot> = [];
-		// A kept body is described again with the caller's new callback: call the newest description's.
-		var latest:Void->RadioGroup = context.latest();
 		var select = (next:String) -> {
 			if (next == value) return;
 			value = next;
 			chosen.value = next;
-			var handler = latest().onChange;
+			var handler = onChange;
 			if (handler != null) handler.call(next);
 		};
 		for (option in options) {

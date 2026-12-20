@@ -23,8 +23,8 @@ at the same slot is the same mount, so it keeps the state; a caller that shows s
 
 A component's body is **kept** while its parent describes it again with equal inputs and nothing the body read has
 changed. Inputs compare by value when both descriptions are `Equatable` structs (`BuildContext.sameInputs`); a
-description that is not is never equal. A kept body still records the newest description, which handlers that outlive
-a run read through `BuildContext.latest` or `latestHandler`.
+description that is not is never equal. A kept body keeps the description that built it, whose handlers take the new
+description's callbacks, its children's included (`Handler`, ADR 0046 decision 8).
 
 A component also **runs alone**: when something its body read changes, its scope is marked and the next frame runs just
 that body, without its parent. A frame whose only work is such runs builds no other view. The frame's root is mounted as

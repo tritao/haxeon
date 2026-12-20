@@ -6,7 +6,8 @@ Date: 2026-12-19
 
 Accepted. Builds on [ADR 0044](0044-component-state-lives-with-its-mount.md), whose step 5 made "the same inputs" mean
 two `Equatable` descriptions that are `==`, and on [ADR 0013](0013-reference-bound.md), which keeps identity
-comparison something a field's type says.
+comparison something a field's type says. Decision 8, how a kept body reaches the newest callbacks, was added once the
+widgets moved to field types.
 
 ## Context
 
@@ -29,8 +30,8 @@ Writing equality by hand has three costs.
    scroll view rebuild took a trace edit of its `equals`, a soak run, and another for the column inside it.
 
 The UI already has types that say how a field compares: `Child` (a view: equal values, or the same object), `Shared<T>`
-(a reference: the same instance) and `Handler<F>` (an event callback: always equal, since it is called through the
-newest description). Each is an `Equatable` struct, so a description whose fields use them can have its equality
+(a reference: the same instance) and `Handler<F>` (an event callback: always equal, since a kept body calls the newest
+one, decision 8). Each is an `Equatable` struct, so a description whose fields use them can have its equality
 synthesized today.
 
 ## Decision
@@ -46,7 +47,7 @@ synthesized today.
    | a child view | `Child` | equal `Equatable` values, or the same view (`Child.same`) |
    | children | `Array<Keyed>`, `Array<Child>` | element by element, as `Array<T:Equatable>` does |
    | a controller, a model, a node | `Shared<T>` | the same instance (ADR 0013) |
-   | an event callback | `Handler<F>` | always equal: the framework calls the newest description's |
+   | an event callback | `Handler<F>` | always equal: a kept handler takes the new one's function (decision 8) |
    | a function its body calls (a builder, a reader) | `Builder<F>` (new) | the same function value |
    | a style | `LayoutStyle` | its synthesized equality |
    | values (strings, numbers, enums, value structs) | themselves | their own equality |
@@ -59,7 +60,7 @@ synthesized today.
 
 3. **Constructors keep their parameter types.** A description's constructor still takes a `View`, a `ScrollController`,
    a `String->Void`, and wraps each into its field type. Callers do not change. Bodies read through the wrapper
-   (`child.view`, `controller.value`, `latest().onScroll.call(event)`).
+   (`child.view`, `controller.value`, `onScroll.call(event)`).
 
 4. **The compiler gains no implicit rule.** Synthesized equality does not start comparing classes, interfaces or
    functions by identity. ADR 0013 rejected that for every struct (a struct holding a mutable model would compare equal
@@ -84,6 +85,25 @@ synthesized today.
    its caller passed in, as `Button` does today when it adds `Selected`. Only `Button` and `RootModifier` hold one in a
    description; the many widgets passing a `Semantics` to `Button` keep doing so.
 
+8. **A kept body's handlers take the new callbacks.** A `Handler` holds its function in a cell that every copy of the
+   handler shares. When a body is kept, the comparison that kept it (`BuildContext.keepBlocker`) has met each handler of
+   the old description beside the new description's, through every field it compared: children's descriptions under
+   `Child`, arrays, nullables and enum payloads included. Each old handler takes the new one's function, and the scope
+   keeps the description that built its body. Whatever the body handed a handler to (a node's listener, a child's
+   description, a row, a controller) then calls the caller's newest callback.
+
+   Before this, a kept scope recorded the new description, and bodies read callbacks through it
+   (`BuildContext.latest`, `latestHandler`). That reached the kept component's own callbacks but not those it had
+   passed down: a kept `Tooltip` left the `Button` under it, whose own scope was never compared, calling the first
+   closure it was given. Forwarding closures and controllers that held a `latest` getter worked around the same gap.
+   Both go: a body calls its own fields.
+
+   The pairs are recorded only while a keep comparison runs (`HandlerPairs.recording`), so `==` elsewhere has no
+   effect, and they are dropped when the body is built again. One handler given to two places is one cell: a later
+   build that gives the two places different callbacks keeps at most the first with it, and builds the second again
+   (`shared-handler` in the report). A handler's `call` is read when it is called; a function read from it while
+   building, and kept, is the function of that build.
+
 ## Consequences
 
 - A new input on a description is compared because it is a field. Forgetting it is no longer possible; choosing the
@@ -91,6 +111,8 @@ synthesized today.
 - About 50 `equals` methods go, with their helpers (`LinearLayout.sameChildren`, `sameIds`, `sameKeys`,
   `sameWidths`). `Child.same` stays as `Child`'s equality.
 - Field reads get one level longer (`.view`, `.value`, `.call`).
+- A handler is a cell, one allocation per handler a caller gives. Keeping a body costs one record per handler its
+  description reaches, and one write per handler when it is kept.
 - Synthesized equality compares fields in declaration order and stops at the first difference. Hand-written `equals`
   often put cheap fields first; descriptions declare their fields in that order where it matters.
 - Derived fields (computed in the constructor from other inputs, such as `VirtualList.rowNodeStyle`) are compared too.
@@ -130,3 +152,6 @@ synthesized today.
 5. The remaining class descriptions convert, ordered by the report, containers first (Stack, Padding, Align, SizedBox,
    GestureDetector, DefaultTextStyle, ScopedStyleSheet), then the rest as the report shows them rebuilding.
 6. The lint of decision 6, with the UI package clean under it.
+7. Decision 8: `Handler` as a cell, adoption in the keep path, `latest` and `latestHandler` removed with the forwarders
+   and getters built on them. Tests cover a kept parent passing new callbacks to its child and one handler shared by two
+   places that a later build splits.

@@ -77,9 +77,7 @@ struct Chip implements Component implements Equatable {
 		node.semantics = Semantics(AccessibilityRole.Button, label,
 			states: active ? AccessibilityState.Selected : AccessibilityState.empty(),
 			actions: AccessibilityAction.Activate);
-		// A kept body is described again with the caller's new callbacks: call the newest description's.
-		var latest:Void->Chip = context.latest();
-		node.onActivate((_:UiEvent) -> latest().onClick.call());
+		node.onActivate((_:UiEvent) -> onClick.call());
 
 		var foreground = active ? NavUi.white : NavUi.text;
 		node.add(NavUi.label(context, "label", label, 14.0, foreground));
@@ -103,7 +101,7 @@ struct Chip implements Component implements Equatable {
 						actions: AccessibilityAction.Activate);
 					clearNode.onActivate((event:UiEvent) -> {
 						event.stopPropagation();
-						switch latest().trailing {
+						switch trailing {
 							case Clear(onClear): onClear.call();
 							case None | Chevron:
 						}

@@ -1259,18 +1259,20 @@ private class PopupHost implements View {
 		label = "second";
 		ui.submit(new KeyedRoot("verify-2", build), frame);
 		check(ui.verifyRetention(frame) == null, "An honest cache failed verification after a change");
+		// A new label builds the body from the dishonest description; it then keeps it for any label.
 		honest = false;
-		ui.submit(new KeyedRoot("verify-3", build), frame);
 		label = "third";
+		ui.submit(new KeyedRoot("verify-3", build), frame);
+		label = "fourth";
 		ui.submit(new KeyedRoot("verify-4", build), frame);
 		var difference = ui.verifyRetention(frame);
-		check(difference != null && difference.indexOf("third") >= 0,
+		check(difference != null && difference.indexOf("fourth") >= 0,
 			"Verification missed a cache whose key leaves out what it shows: " + difference);
 		// The automatic mode reports through the callback.
 		var reported:Null<String> = null;
 		ui.onRetentionMismatch = text -> reported = text;
 		ui.verifyRetentionEvery = 1;
-		label = "fourth";
+		label = "fifth";
 		ui.submit(new KeyedRoot("verify-5", build), frame);
 		check(reported != null, "The automatic check did not report a stale cache");
 		ui.dispose();

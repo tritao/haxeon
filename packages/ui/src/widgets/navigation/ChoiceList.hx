@@ -174,9 +174,7 @@ struct ChoiceList implements Stateful<ChoiceListState> implements Equatable {
 			? AccessibilityState.Checked : AccessibilityState.Selected,
 			actions: AccessibilityAction.Activate, hierarchyLevel: depth + 1);
 		var itemId = item.id;
-		// A kept body is described again with the caller's new callback: choose through the newest description.
-		var latest:Void->ChoiceList = context.latest();
-		row.onActivate((_:UiEvent) -> latest().choose(itemId));
+		row.onActivate((_:UiEvent) -> choose(itemId));
 
 		if (multi) row.add(buildCheckbox(context, chosen));
 

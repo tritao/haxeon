@@ -128,7 +128,6 @@ struct Slider implements Stateful<SliderState> implements Equatable {
 			actions: AccessibilityAction.SetValue | AccessibilityAction.Increment | AccessibilityAction.Decrement,
 			numericValue: value, numericMinimum: minimum, numericMaximum: maximum);
 
-		var latest:Void->Slider = context.latest();
 		var setValue = (next:Float) -> {
 			if (!enabled || !finite(next)) return false;
 			var bounded = next.clamp(minimum, maximum);
@@ -137,7 +136,7 @@ struct Slider implements Stateful<SliderState> implements Equatable {
 			if (bounded == value) return false;
 			value = bounded;
 			state.value = bounded;
-			var handler = latest().onChange;
+			var handler = onChange;
 			if (handler != null) handler.call(value);
 			return true;
 		};

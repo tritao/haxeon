@@ -1,5 +1,7 @@
 package haxeon.ui.core;
 
+import haxeon.ui.core.Handler.HandlerPairs;
+
 import haxeon.ui.style.StyleType;
 import haxeon.ui.style.StyleScope;
 import haxeon.platform.window.Surface;
@@ -610,13 +612,14 @@ class BuildContext {
 	 * or a reference build asks. That run is the frame's flush of its pending scopes.
 	 */
 	internal function frameRootNode(root:ScopedView, force:Bool):RenderNode {frameRootRan = false;
+	buildSerial++;
 	var owner = frameRoot;
 	if (owner != null && !owner.disposed) {
 		if (force) {
 			// The slots and the IDs they cache are bounded together: each cached ID has its path in its slot.
 			if (rootSlot.cachedEntries() >= 8192) {
 				rootSlot = Slot.root();
-				owner.keep(root, rootSlot.child(Key(root.kind().name)), null, null);
+				owner.keep(rootSlot.child(Key(root.kind().name)), null, null);
 			}
 			owner.forceRun();
 		}
@@ -1266,13 +1269,15 @@ class BuildContext {
 			throw Exception('Two components of kind $key placed at ${stateStore.describe(identity)} in one build: give each a slot of its own');
 		var blocker = previous == null ? null : keepBlocker(previous, component, rootId);
 		if (previous != null && blocker == null) {
-			if (explainRebuilds) explainKept(key, previous.latest, component);
+			if (explainRebuilds) explainKept(key, previous.component, component);
 			previous.placedRun = bodyRun;
 			scopeBodiesKept++;
 			// Equal inputs under an equal context build the same body: keep it, its subscriptions and the instance they
-			// observe. Its handlers call the new description's callbacks through latest; the caller's modifier is swapped.
+			// observe, and the description that built it, whose handlers take the new description's callbacks (`Handler`).
+			// The caller's modifier is swapped.
 			stateStore.touchScope(previous.resourceId);
-			previous.keep(component, slot, styleParent, scopedSheets);
+			handlerPairs.adopt(buildSerial, previous.identityId);
+			previous.keep(slot, styleParent, scopedSheets);
 			// The body's subtree keeps its IDs; the new modifier's children were claimed as the caller built them.
 			var root = previous.root;
 			if (root == null) throw Exception("Reused render slot has no root");
@@ -1289,7 +1294,7 @@ class BuildContext {
 		else if (previous != null) {
 			scopeBodiesRebuilt++;
 			rebuiltByComponent.set(key, (rebuiltByComponent.get(key) ?? 0) + 1);
-			if (explainRebuilds) explainRebuild(key, blocker ?? "inputs", previous.latest, component);
+			if (explainRebuilds) explainRebuild(key, blocker ?? "inputs", previous.component, component);
 		}
 		var resourceId = stateStore.beginScope();
 		var owner = ComponentScope(resourceId, identity.value, this, component, slot, styleParent, scopedSheets);
@@ -1375,9 +1380,31 @@ class BuildContext {
 		if (StyleDiff.compare(previous.capturedParent, styleParent).changed) return "inherited-style";
 		if (previous.capturedSheets != scopedSheets && !StyleScope.same(previous.capturedSheets, scopedSheets))
 			return "style-sheets";
-		if (!sameInputs(previous.latest, component)) return "inputs";
+		// The comparison pairs the handlers of the two descriptions; the caller has a kept body adopt them.
+		var outer = HandlerPairs.recording;
+		handlerPairs.clear();
+		HandlerPairs.recording = handlerPairs;
+		var same = try sameInputs(previous.component, component) catch (error:Exception) {
+			HandlerPairs.recording = outer;
+			throw error;
+		};
+		HandlerPairs.recording = outer;
+		if (!same) {
+			handlerPairs.clear();
+			return "inputs";
+		}
+		if (!handlerPairs.consistent(buildSerial, previous.identityId)) {
+			handlerPairs.clear();
+			return "shared-handler";
+		}
 		return null;
 	}
+
+	/** The handler pairs the last keep comparison met (`keepBlocker`). */
+	final handlerPairs = HandlerPairs();
+
+	/** One more for each build of the tree, a frame's feedback builds included: the builds handlers are adopted in. */
+	var buildSerial:Int = 0;
 
 	/**
 	 * Under it, each body built again although one was mounted says why (`unequalByComponent`), and each answer a
@@ -1460,32 +1487,6 @@ class BuildContext {
 		if (componentScopeIndex.get(owner.resourceId.rawValue) >= 0) disposedScopeQueue.push(owner);
 	}
 
-
-	/**
-	 * For a component's body: a handler that calls `handle` with the newest description of the component whose body is
-	 * running, and its argument. A handler outlives the body run that made it, and a parent run with equal inputs keeps the
-	 * body while recording a new description, whose callbacks the handler must call. A struct description is a new box each
-	 * time it is a `View`, so it is found by the running scope.
-	 */
-	public function latestHandler<T:View, A>(escaping handle:(T, A) -> Void):A->Void {
-		var current = activeComponentScope;
-		if (current == null)
-			throw Exception("latestHandler is for a component's body");
-		final owner:ComponentScope = current;
-		return argument -> handle(cast owner.latest, argument);
-	}
-
-	/**
-	 * For a component's body: a reader of the newest description of the component whose body is running, for handlers
-	 * that outlive this run and read more than one callback (`latestHandler` for one handler).
-	 */
-	public function latest<T:View>():Void->T {
-		var current = activeComponentScope;
-		if (current == null)
-			throw Exception("latest is for a component's body");
-		final owner:ComponentScope = current;
-		return () -> cast owner.latest;
-	}
 
 	/** The scope of the component whose body is running; for a component's body. */
 	internal function runningScope():ComponentScope {

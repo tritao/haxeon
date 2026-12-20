@@ -95,8 +95,6 @@ struct Menu implements Stateful<MenuState> implements Equatable {
 		return MenuState();
 
 	public function body(context:BuildContext, state:MenuState):haxeon.ui.core.ViewRoot {
-		// A kept body is described again with the caller's new callbacks: call the newest description's.
-		var latest:Void->Menu = context.latest();
 		var children:Array<Keyed> = [];
 		var fonts = context.fonts;
 		var widthCacheKey = haxeon.ui.core.Key.KeyHash();
@@ -173,9 +171,8 @@ struct Menu implements Stateful<MenuState> implements Equatable {
 			var itemSemantics = Semantics(AccessibilityRole.MenuItem, item.label,
 				actions: AccessibilityAction.Select);
 			var button = Button(item.label, onClick: () -> {
-				var menu = latest();
-				menu.items[position].onSelect?.call();
-				menu.onDismiss?.call();
+				items[position].onSelect?.call();
+				onDismiss?.call();
 			}, enabled: item.enabled, variant: ButtonVariant.Navigation, classes: [ItemClass],
 				trailingView: item.shortcut != null && !item.shortcut.isEmpty() ? Text(item.shortcut,
 				null,
@@ -230,10 +227,10 @@ struct Menu implements Stateful<MenuState> implements Equatable {
 		scrollModifier.focusable = false;
 		scrollModifier.onResolved(geometry -> viewportGeometry = geometry);
 		var popup = Popup(scrollModifier.modify(scroll), x, y, popupStyle,
-			onDismiss == null ? null : () -> latest().onDismiss?.call(), anchor: Rect(x, y, 0.0, 0.0),
+			onDismiss == null ? null : () -> onDismiss?.call(), anchor: Rect(x, y, 0.0, 0.0),
 			label: "Menu", modal: true, dimBackdrop: false, menuSurface: true, viewportMargin: 8.0,
 			flipHorizontally: true, onOutsideClick: onOutsideClick == null ? null : event -> {
-				var handler = latest().onOutsideClick;
+				var handler = onOutsideClick;
 				return handler != null && handler.call(event);
 			});
 		var menu = RootModifier();
@@ -301,7 +298,7 @@ struct Menu implements Stateful<MenuState> implements Equatable {
 			actions: onDismiss != null ? AccessibilityAction.Dismiss : AccessibilityAction.empty());
 		if (onDismiss != null) menu.on(UiEventKind.Activate, event -> {
 			var currentRootId = rootId;
-			if (currentRootId != null && event.target.equals(currentRootId)) latest().onDismiss?.call();
+			if (currentRootId != null && event.target.equals(currentRootId)) onDismiss?.call();
 		});
 		return context.build(popup, menu);
 	}

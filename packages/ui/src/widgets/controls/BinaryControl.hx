@@ -197,12 +197,10 @@ struct BinaryControl implements Component implements Equatable {
 		Text.styleText(context, labelNode, TextRole.Body, null, null, computed);
 		node.add(labelNode);
 
-		var latest:Void->BinaryControl = context.latest();
 		var activate = (event:UiEvent) -> {
-			var current = latest();
-			if (!current.enabled) return;
-			var handler = current.onChange;
-			if (handler != null) handler.call(!current.checked);
+			if (!enabled) return;
+			var handler = onChange;
+			if (handler != null) handler.call(!checked);
 		};
 		node.onActivate(activate);
 		return node;

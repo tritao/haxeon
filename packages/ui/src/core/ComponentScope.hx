@@ -24,11 +24,11 @@ internal class ComponentScope extends ReactiveDependencySet implements Disposabl
 	/** The body run that last placed this scope's component: a second placement in that run is a duplicate path. */
 	@:allow(haxeon.ui.core.BuildContext) var placedRun = -1;
 
-	/** The instance whose body is mounted: its reads are this scope's subscriptions. */
+	/**
+	 * The description whose body is mounted: its reads are this scope's subscriptions. Kept for an equal description, its
+	 * handlers take that one's callbacks (`Handler`), so it stays the current one.
+	 */
 	public final component:ScopedView;
-
-	/** The newest equal description of it, whose callbacks a kept body calls. */
-	public private(set) var latest:ScopedView;
 
 	public private(set) var capturedSlot:Slot;
 	public private(set) var capturedParent:Null<ComputedStyle>;
@@ -72,7 +72,6 @@ internal class ComponentScope extends ReactiveDependencySet implements Disposabl
 			|| component == null)
 			throw Exception("A render scope requires an identity, lifetime, context and component");
 		this.component = component;
-		latest = component;
 		capturedSlot = slot;
 		capturedParent = parent;
 		capturedSheets = sheets;
@@ -313,9 +312,8 @@ internal class ComponentScope extends ReactiveDependencySet implements Disposabl
 	}
 
 	/** Keeps the body for a parent run that described this component with equal inputs, under its context. */
-	@:allow(haxeon.ui.core.BuildContext) function keep(description:ScopedView, slot:Slot,
-			parent:Null<ComputedStyle>, sheets:Null<StyleScope>):Void {
-		latest = description;
+	@:allow(haxeon.ui.core.BuildContext) function keep(slot:Slot, parent:Null<ComputedStyle>,
+			sheets:Null<StyleScope>):Void {
 		capturedSlot = slot;
 		capturedParent = parent;
 		capturedSheets = sheets;

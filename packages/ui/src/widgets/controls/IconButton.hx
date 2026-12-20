@@ -82,9 +82,8 @@ struct IconButton implements Component implements Equatable {
 			states: enabled ? AccessibilityState.empty() : AccessibilityState.Disabled,
 			actions: AccessibilityAction.Activate);
 		if (enabled && onClick != null) {
-			var latest:Void->IconButton = context.latest();
 			var activate = (_:UiEvent) -> {
-				var handler = latest().onClick?.call;
+				var handler = onClick?.call;
 				if (handler != null) handler();
 			};
 			node.onActivate(activate);

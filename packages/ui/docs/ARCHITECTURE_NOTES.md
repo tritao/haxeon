@@ -118,8 +118,8 @@ Decided 2026-11-27, after every widget became a component and the self-updating 
 **A component is an immutable description, built in one call.** Every input is a `final` field set by its constructor,
 which callers call with [named arguments](../../../docs/design/NAMED_ARGUMENTS.md); no configuration is set afterwards.
 It is an `Equatable` struct, whose `equals` compares the inputs: values by `==` (arrays element by element), the style
-by `Diff.mask`, child views by `Child.same`, event callbacks by presence (called through the newest description,
-`BuildContext.latest` and `latestHandler`) and callbacks the body calls while building by identity.
+by `Diff.mask`, child views by `Child.same`, event callbacks by presence (a kept body's handlers take the new
+callbacks, `Handler`) and callbacks the body calls while building by identity.
 
 ```haxe
 new TextField(key: "name", placeholder: "Name", onChange: next -> name = next);

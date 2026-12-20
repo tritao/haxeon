@@ -224,7 +224,7 @@ struct SplitView implements Stateful<SplitState> implements Equatable {
 				actions: AccessibilityAction.Increment | AccessibilityAction.Decrement,
 				numericValue: bounded(pane.extent), numericMinimum: minimumExtent, numericMaximum: maximumExtent);
 			divider.semantics = dividerSemantics;
-			installDividerHandlers(divider, horizontal, pane, context.latest());
+			installDividerHandlers(divider, horizontal, pane);
 			if (dividerHairline) {
 				// A zero-sized flow anchor marks the shared pane edge. Only the
 				// absolute hit target overlaps the panes; no resize gutter is reserved.
@@ -261,9 +261,8 @@ struct SplitView implements Stateful<SplitState> implements Equatable {
 		return root;
 	}
 
-	/** Installs the divider's drag and keys; `latest` is the newest description, whose callbacks a kept body calls. */
-	function installDividerHandlers(divider:RenderNode, horizontal:Bool, pane:SplitState,
-			escaping latest:Void->SplitView):Void {
+	/** Installs the divider's drag and keys. */
+	function installDividerHandlers(divider:RenderNode, horizontal:Bool, pane:SplitState):Void {
 		divider.on(UiEventKind.PointerDown, (event:UiEvent) -> {
 			if (event.button != 0) return;
 			event.capturePointer();
@@ -277,7 +276,7 @@ struct SplitView implements Stateful<SplitState> implements Equatable {
 			var pointer = horizontal ? event.x : event.y;
 			var delta = pointer - pane.startPointer;
 			var direction = resizableSide == SplitSide.Leading ? 1.0 : -1.0;
-			updateExtent(pane, latest(), pane.startExtent + delta * direction);
+			updateExtent(pane, pane.startExtent + delta * direction);
 			event.preventDefault();
 		});
 		var handleKey = (event:UiEvent) -> {
@@ -290,36 +289,36 @@ struct SplitView implements Stateful<SplitState> implements Equatable {
 				: (resizableSide == SplitSide.Leading ? UiKey.Up : UiKey.Down);
 			if (event.key == positive) delta = keyboardStep();
 			else if (event.key == negative) delta = -keyboardStep();
-			else if (event.key == UiKey.Home) updateExtent(pane, latest(), minimumExtent);
-			else if (event.key == UiKey.End) updateExtent(pane, latest(), maximumExtent);
+			else if (event.key == UiKey.Home) updateExtent(pane, minimumExtent);
+			else if (event.key == UiKey.End) updateExtent(pane, maximumExtent);
 			else return;
-			if (delta != 0.0) updateExtent(pane, latest(), pane.extent + delta);
+			if (delta != 0.0) updateExtent(pane, pane.extent + delta);
 			event.preventDefault();
 		};
 		divider.on(UiEventKind.KeyDown, handleKey);
 		divider.on(UiEventKind.KeyRepeat, handleKey);
 		divider.on(UiEventKind.AccessibilityIncrement, event -> {
-			updateExtent(pane, latest(), pane.extent + keyboardStep() * event.accessibilitySteps());
+			updateExtent(pane, pane.extent + keyboardStep() * event.accessibilitySteps());
 		});
 		divider.on(UiEventKind.AccessibilityDecrement, event -> {
-			updateExtent(pane, latest(), pane.extent - keyboardStep() * event.accessibilitySteps());
+			updateExtent(pane, pane.extent - keyboardStep() * event.accessibilitySteps());
 		});
 		divider.on(UiEventKind.PointerUp, _ -> pane.dragging = false);
 		divider.on(UiEventKind.PointerCancel, _ -> pane.dragging = false);
 	}
 
-	/** Moves the pane to `next`, expanding it if collapsed, shown at once, and tells `latest`'s callbacks. */
-	function updateExtent(pane:SplitState, latest:SplitView, next:Float):Void {
+	/** Moves the pane to `next`, expanding it if collapsed, shown at once, and tells the callbacks. */
+	function updateExtent(pane:SplitState, next:Float):Void {
 		if (!finite(next)) return;
 		var target = bounded(next);
 		var changed = target != bounded(pane.extent);
 		pane.extent = target;
 		if (pane.collapsed && target > 0.0) {
 			pane.collapsed = false;
-			var handler = latest.onCollapsedChanged;
+			var handler = onCollapsedChanged;
 			if (handler != null) handler.call(false);
 		}
-		var handler = latest.onResize;
+		var handler = onResize;
 		if (changed && handler != null) handler.call(target);
 	}
 

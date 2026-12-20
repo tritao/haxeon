@@ -142,8 +142,6 @@ struct ScrollView implements Stateful<ScrollViewState> implements Equatable {
 		// (`ScrollController.follow`).
 		var controller = this.controller?.value ?? state.controller();
 		var binding = state.binding, visibility = state.visibility;
-		// An equal description from a later parent run keeps this body: its listeners call that one's callbacks.
-		var latest:Void->ScrollView = context.latest();
 		var policy:ScrollbarVisibility = scrollbarVisibility == null
 			? context.environment.scrollbarVisibility : scrollbarVisibility;
 		var scrollbar = showScrollbar && policy != ScrollbarVisibility.Hidden && axis != ScrollAxis.Horizontal;
@@ -225,7 +223,7 @@ struct ScrollView implements Stateful<ScrollViewState> implements Equatable {
 		});
 
 		viewport.on(UiEventKind.Scroll, event -> {
-			var scrolled = latest().onScroll;
+			var scrolled = onScroll;
 			if (scrolled != null) scrolled.call(event);
 			if (event.defaultPrevented) return;
 			var dx = axis == ScrollAxis.Horizontal || axis == ScrollAxis.Both ? event.deltaX : 0.0;
@@ -267,9 +265,8 @@ struct ScrollView implements Stateful<ScrollViewState> implements Equatable {
 				var absY = movedY.abs();
 				if (movedX * movedX + movedY * movedY < TouchSlop * TouchSlop) return;
 				var verticalDrag = axis != ScrollAxis.Horizontal && absY >= absX;
-				var described = latest();
-				var started = described.onTouchScrollStart;
-				var canPull = described.onPullRefresh != null && verticalDrag && touch.startedAtTop
+				var started = onTouchScrollStart;
+				var canPull = onPullRefresh != null && verticalDrag && touch.startedAtTop
 					&& controller.offsetY <= 0.0 && movedY > 0.0;
 				if (canPull) {
 					if (started != null) started.call();
@@ -328,7 +325,7 @@ struct ScrollView implements Stateful<ScrollViewState> implements Equatable {
 			touch.scrolling = false;
 			touch.pulling = false;
 			if (wasPulling) {
-				var refresh = latest().onPullRefresh;
+				var refresh = onPullRefresh;
 				if (pullDistance >= PullRefreshThreshold && controller.offsetY <= 0.0 && refresh != null)
 					refresh.call();
 				event.preventDefault();
@@ -588,7 +585,7 @@ struct ScrollView implements Stateful<ScrollViewState> implements Equatable {
  * A scroll view's scrollbar, a value component in a scope of its own: its fade and hover restyle it through style
  * bindings, it runs again only when it shows or hides, and a scroll view built again with the same controller, visibility
  * and axis keeps it. Hosted outside
- * the viewport, it forwards its keys (through the newest description's handler) and its wheel to the scroll view.
+ * the viewport, it forwards its keys and its wheel to the scroll view.
  */
 internal struct Scrollbar implements Stateful<ScrollbarDragState> implements Equatable {
 	/** The kind of component it is, "scrollbar". */
@@ -612,12 +609,10 @@ internal struct Scrollbar implements Stateful<ScrollbarDragState> implements Equ
 	public function body(context:BuildContext, drag:ScrollbarDragState):ViewRoot {
 		var controller = this.controller.value, visibility = this.visibility.value;
 		var track = ScrollView.buildScrollbar(context, controller, visibility, vertical, drag);
+		var forwardKey = this.forwardKey;
 		if (forwardKey != null) {
-			var key = context.latestHandler((bar:Scrollbar, event:UiEvent) -> {
-				var handler = bar.forwardKey;
-				if (handler != null)
-					handler.call(event);
-			});
+			final forward:Handler<UiEvent->Void> = forwardKey;
+			var key = (event:UiEvent) -> forward.call(event);
 			track.on(UiEventKind.KeyDown, key);
 			track.on(UiEventKind.KeyRepeat, key);
 			track.on(UiEventKind.Scroll, event -> {

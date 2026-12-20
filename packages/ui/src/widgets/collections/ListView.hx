@@ -127,8 +127,7 @@ struct ListView implements Stateful<ListViewState> implements Equatable {
 	public function body(context:BuildContext, state:ListViewState):ViewRoot {
 		var scroll = this.controller?.value ?? state.scroll;
 		scroll.seedViewport(0.0, viewportStyle.height.sizing == LayoutSizing.Fixed ? viewportStyle.height.value : 0.0);
-		var latest:Void->ListView = context.latest();
-		var list = state.attach(this, latest, scroll, context);
+		var list = state.attach(this, scroll, context);
 		// A range revealed since the last frame moves the offset now, so the window is built where it lands.
 		scroll.revealBeforeBuild();
 		list.ensureModelMetrics(context);
@@ -139,7 +138,7 @@ struct ListView implements Stateful<ListViewState> implements Equatable {
 		// The window is a scope of its own, the one part that reads the offset: a scroll runs it alone.
 		var viewport = ScrollView(VirtualWindow(ListRows(list, list.shownSelection()),
 			list.generation), viewportStyle, ScrollAxis.Vertical, scroll,
-			onScroll: onScroll == null ? null : event -> latest().onScroll?.call(event));
+			onScroll: onScroll == null ? null : event -> onScroll?.call(event));
 		var root = context.createNode(context.rootId("list"), LayoutVisualKind.Box);
 		var rootStyle = root.style;
 		rootStyle.width = viewportStyle.width;
@@ -175,12 +174,8 @@ class ListViewState implements Disposable {
 
 	internal function new() {}
 
-	/**
-	 * Attaches the list's controller, the caller's or its own, to `view` and `scroll`; the controller reads the list
-	 * through `latest`, its newest description.
-	 */
-	internal function attach(view:ListView, escaping latest:Void->ListView, scroll:ScrollController,
-			context:BuildContext):ListController {
+	/** Attaches the list's controller, the caller's or its own, to `view` and `scroll`. */
+	internal function attach(view:ListView, scroll:ScrollController, context:BuildContext):ListController {
 		var list = view.listController?.value;
 		if (list == null) {
 			list = own;
@@ -192,7 +187,7 @@ class ListViewState implements Disposable {
 		var previous = attached;
 		if (previous != null && previous != list) previous.detach(this);
 		attached = list;
-		list.attach(this, view, latest, scroll, context);
+		list.attach(this, view, scroll, context);
 		return list;
 	}
 
@@ -228,8 +223,8 @@ class ListController {
 	var selected:Int = -1;
 	/** The selection the list's caller last gave, which only a different one replaces. */
 	var given:Int = -2;
-	/** The mounted list's newest description, for the callbacks and inputs it reads after the build. */
-	var latest:Null<Void->ListView> = null;
+	/** The mounted list's description, for the callbacks and inputs it reads after the build. */
+	var view:Null<ListView> = null;
 	/** The model the controller measured, so another model's items drop what it measured. */
 	var attachedModel:Null<ListViewModel> = null;
 	var mount:Null<ListViewState> = null;
@@ -280,8 +275,8 @@ class ListController {
 		return scroll.jumpTo(scroll.offsetX, extentIndex == null ? 0.0 : requiredExtentIndex().startOffset(index));
 	}
 
-	internal function attach(mount:ListViewState, view:ListView, escaping latest:Void->ListView,
-			scroll:ScrollController, context:BuildContext):Void {
+	internal function attach(mount:ListViewState, view:ListView, scroll:ScrollController,
+			context:BuildContext):Void {
 		// Another mount that attached in this frame shows the list too. One from an earlier frame is a list that moved:
 		// it mounts in its new place before its old mount is released, and the new mount takes the controller over.
 		var current = this.mount;
@@ -301,7 +296,7 @@ class ListController {
 		attachedContext = context;
 		attachedFrame = frame;
 		attachedModel = view.model.value;
-		this.latest = latest;
+		this.view = view;
 		this.scroll = scroll;
 	}
 
@@ -310,7 +305,7 @@ class ListController {
 		this.mount = null;
 		attachedContext = null;
 		attachedFrame = -1;
-		latest = null;
+		view = null;
 		attachedModel = null;
 		scroll = null;
 		itemIds.clear();
@@ -502,9 +497,9 @@ class ListController {
 	}
 
 	function required():ListView {
-		var result = latest;
+		var result = view;
 		if (result == null) throw Exception("The ListController's list is not mounted");
-		return result();
+		return result;
 	}
 
 	function requiredScroll():ScrollController {

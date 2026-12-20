@@ -1,6 +1,8 @@
 package haxeon.ui.widgets.controls;
 import haxeon.ui.CornerRadii;
+import haxeon.ui.core.Builder;
 import haxeon.ui.core.Child;
+import haxeon.ui.core.Handler;
 import haxeon.ui.core.ViewRoot;
 import haxeon.ui.style.StyleClass;
 import haxeon.ui.style.StyleIdentity;
@@ -81,22 +83,22 @@ struct Tabs implements Stateful<TabsState> implements Equatable {
 	public final style:LayoutStyle;
 
 	/** Called with the key of the tab the user selects. */
-	public final onChange:Null<String->Void>;
+	public final onChange:Null<Handler<String->Void>>;
 	/** Called with a tab's key when the user starts dragging it, for dock hosts. */
-	public final onTabDragStart:Null<String->UiEvent->Void>;
+	public final onTabDragStart:Null<Handler<String->UiEvent->Void>>;
 	/** Called with the dragged tab's key as the pointer moves during a tab drag. */
-	public final onTabDragMove:Null<String->UiEvent->Void>;
+	public final onTabDragMove:Null<Handler<String->UiEvent->Void>>;
 	/** Called with the dragged tab's key when the pointer is released. */
-	public final onTabDragEnd:Null<String->UiEvent->Void>;
+	public final onTabDragEnd:Null<Handler<String->UiEvent->Void>>;
 	/** Called with the dragged tab's key when a tab drag is abandoned, as by Escape or a lost pointer capture. */
-	public final onTabDragCancel:Null<String->UiEvent->Void>;
+	public final onTabDragCancel:Null<Handler<String->UiEvent->Void>>;
 	/** Requests a menu for an enabled tab without changing the selected page. */
-	public final onTabContextMenu:Null<String->UiEvent->Void>;
+	public final onTabContextMenu:Null<Handler<String->UiEvent->Void>>;
 	/**
 	 * Called while the strip builds with each tab's header, the strip's own node around its button, so dock hosts can
 	 * register geometry or add to it. It shapes what the strip builds, so a new function always builds the strip again.
 	 */
-	public final onTabHeaderBuilt:Null<String->RenderNode->Void>;
+	public final onTabHeaderBuilt:Null<Builder<String->RenderNode->Void>>;
 	/** Fixed actions beside the scrolling tab strip. */
 	public final headerTrailing:Null<View>;
 
@@ -129,13 +131,13 @@ struct Tabs implements Stateful<TabsState> implements Equatable {
 		this.selectedKey = selectedKey == null ? "" : selectedKey;
 		this.selectionMode = selectionMode == null ? TabsSelectionMode.Local : selectionMode;
 		this.style = defaultStyle().overriddenBy(style);
-		this.onChange = onChange;
-		this.onTabDragStart = onTabDragStart;
-		this.onTabDragMove = onTabDragMove;
-		this.onTabDragEnd = onTabDragEnd;
-		this.onTabDragCancel = onTabDragCancel;
-		this.onTabHeaderBuilt = onTabHeaderBuilt;
-		this.onTabContextMenu = onTabContextMenu;
+		this.onChange = onChange == null ? null : Handler(onChange);
+		this.onTabDragStart = onTabDragStart == null ? null : Handler(onTabDragStart);
+		this.onTabDragMove = onTabDragMove == null ? null : Handler(onTabDragMove);
+		this.onTabDragEnd = onTabDragEnd == null ? null : Handler(onTabDragEnd);
+		this.onTabDragCancel = onTabDragCancel == null ? null : Handler(onTabDragCancel);
+		this.onTabHeaderBuilt = onTabHeaderBuilt == null ? null : Builder(onTabHeaderBuilt);
+		this.onTabContextMenu = onTabContextMenu == null ? null : Handler(onTabContextMenu);
 		this.headerTrailing = headerTrailing;
 		this.keepPages = keepPages;
 		var keys:Map<String, Bool> = Map();
@@ -152,9 +154,10 @@ struct Tabs implements Stateful<TabsState> implements Equatable {
 	public function equals(other:Tabs):Bool {
 		if (styleId != other.styleId || selectionMode != other.selectionMode || items.length != other.items.length
 			|| std.Diff.mask(style, other.style) != 0 || !Child.same(headerTrailing, other.headerTrailing)
-			|| onTabHeaderBuilt != other.onTabHeaderBuilt || (onChange == null) != (other.onChange == null)
-			|| (onTabContextMenu == null) != (other.onTabContextMenu == null) || dragged() != other.dragged()
-			|| keepPages != other.keepPages)
+			|| onTabHeaderBuilt != other.onTabHeaderBuilt || onChange != other.onChange
+			|| onTabContextMenu != other.onTabContextMenu || onTabDragStart != other.onTabDragStart
+			|| onTabDragMove != other.onTabDragMove || onTabDragEnd != other.onTabDragEnd
+			|| onTabDragCancel != other.onTabDragCancel || keepPages != other.keepPages)
 			return false;
 		// A local strip's own selection outlives the key it started from.
 		if (selectionMode == TabsSelectionMode.Controlled && selectedKey != other.selectedKey) return false;
@@ -170,14 +173,11 @@ struct Tabs implements Stateful<TabsState> implements Equatable {
 		var rootId = context.rootId("tabs");
 		var active = selectionMode == TabsSelectionMode.Controlled ? selectedKey : state.selected;
 		if (!isEnabled(active)) active = firstEnabled();
-		var latest:Void->Tabs = context.latest();
 		var select = (next:String) -> {
-			var tabs = latest();
-			var local = tabs.selectionMode == TabsSelectionMode.Local;
-			if (next == (local ? state.selected : tabs.selectedKey)) return;
+			var local = selectionMode == TabsSelectionMode.Local;
+			if (next == (local ? state.selected : selectedKey)) return;
 			if (local) state.selected = next;
-			var handler = tabs.onChange;
-			if (handler != null) handler(next);
+			onChange?.call(next);
 		};
 
 		var rootIdentity = StyleIdentity(Kind, styleId);
@@ -187,7 +187,7 @@ struct Tabs implements Stateful<TabsState> implements Equatable {
 		root.semantics = Semantics(AccessibilityRole.TabList, "Tabs",
 			orientation: AccessibilityOrientation.Horizontal);
 		var trailing = headerTrailing;
-		var strip = scrollStrip(buildStrip(context, state, rootComputed, active, select, latest), context, state,
+		var strip = scrollStrip(buildStrip(context, state, rootComputed, active, select), context, state,
 			active,
 			trailing == null ? LayoutAxis.stretch() : LayoutAxis.grow());
 		if (trailing != null) {
@@ -225,8 +225,7 @@ struct Tabs implements Stateful<TabsState> implements Equatable {
 			state:TabsState,
 			rootComputed:ComputedStyle,
 			active:String,
-			escaping select:String->Void,
-			escaping latest:Void->Tabs):RenderNode {
+			escaping select:String->Void):RenderNode {
 		var stripStyle = LayoutStyle {
 			width = LayoutAxis.fit(),
 			height = LayoutAxis.fixed(context.theme.tokens.tabHeaderHeight),
@@ -261,12 +260,12 @@ struct Tabs implements Stateful<TabsState> implements Equatable {
 				trackFocus(buttonModifier, target);
 				closeTarget = target;
 			}
-			if (drag != null) installTabDragHandlers(buttonModifier, tabKey, drag, latest);
+			if (drag != null) installTabDragHandlers(buttonModifier, tabKey, drag);
 			if (item.enabled && onTabContextMenu != null) {
 				var requestMenu = (event:UiEvent) -> {
-					var handler = latest().onTabContextMenu;
+					var handler = onTabContextMenu;
 					if (handler == null) return;
-					handler(tabKey, event);
+					handler.call(tabKey, event);
 					event.preventDefault();
 					event.stopPropagation();
 				};
@@ -301,14 +300,19 @@ struct Tabs implements Stateful<TabsState> implements Equatable {
 			};
 			var header = context.createNode(context.rootId("tab-header:" + tabKey), LayoutVisualKind.Box, headerStyle);
 			header.hitTestSelf = false;
-			if (item.enabled && item.onClose != null) header.on(UiEventKind.Click, event -> {
-				if (event.button != 2) return;
-				event.preventDefault();
-				event.stopPropagation();
-				closeTab(latest(), tabKey);
-			}, UiEventPhase.Capture);
-			var headerContent = closeTarget == null ? buttonNode : buildClosableHeader(context, item, buttonNode,
-				closeTarget, latest);
+			var headerContent:ViewRoot = buttonNode;
+			var close = item.onClose;
+			if (close != null) {
+				final onClose:Handler<Void->Void> = close;
+				if (item.enabled) header.on(UiEventKind.Click, event -> {
+					if (event.button != 2) return;
+					event.preventDefault();
+					event.stopPropagation();
+					onClose.call();
+				}, UiEventPhase.Capture);
+				if (closeTarget != null) headerContent = buildClosableHeader(context, item, buttonNode, closeTarget,
+					onClose);
+			}
 			header.add(headerContent);
 			// Inactive accents are fully transparent and have no layout or hit-test effect.
 			if (tabKey == active) {
@@ -329,7 +333,7 @@ struct Tabs implements Stateful<TabsState> implements Equatable {
 			strip.add(header);
 			buttonNodes.push(buttonNode);
 			// The header is the strip's own node around the button: hosts may add to it.
-			if (onTabHeaderBuilt != null) onTabHeaderBuilt(tabKey, header);
+			onTabHeaderBuilt?.call(tabKey, header);
 		}
 		state.closeTargets = closeTargets;
 		return strip;
@@ -364,7 +368,7 @@ struct Tabs implements Stateful<TabsState> implements Equatable {
 	}
 
 	function buildClosableHeader(context:BuildContext, item:TabItem, buttonNode:ViewRoot, target:TabCloseTarget,
-			escaping latest:Void->Tabs):RenderNode {
+			close:Handler<Void->Void>):RenderNode {
 		var tabKey = item.key;
 		var rowStyle = LayoutStyle {
 			direction = LayoutDirection.LeftToRight,
@@ -375,7 +379,7 @@ struct Tabs implements Stateful<TabsState> implements Equatable {
 		row.hitTestSelf = false;
 		row.add(buttonNode);
 		var slot = context.buildKeyed(Key("tab-close-slot:" + tabKey),
-			TabCloseSlot(tabKey, item.label, item.enabled, target, latest));
+			TabCloseSlot(tabKey, item.label, item.enabled, target, close));
 		row.onTargetBubble(UiEventKind.HoverEnter, event -> {
 			if (event.target.equals(row.id)) target.hovered = true;
 		});
@@ -386,21 +390,9 @@ struct Tabs implements Stateful<TabsState> implements Equatable {
 		return row;
 	}
 
-	internal static function closeTabFromSlot(tabs:Tabs, tabKey:String):Void
-		closeTab(tabs, tabKey);
-
 	internal static function trackFocus(modifier:RootModifier, target:TabCloseTarget):Void {
 		modifier.on(UiEventKind.Focus, _ -> target.focused = true, UiEventPhase.Capture);
 		modifier.on(UiEventKind.Blur, _ -> target.focused = false, UiEventPhase.Capture);
-	}
-
-	/** Calls the close action of the tab `tabKey` in the latest description, if it still has one. */
-	static function closeTab(tabs:Tabs, tabKey:String):Void {
-		for (item in tabs.items) if (item.key == tabKey) {
-			var close = item.onClose;
-			if (close != null) close();
-			return;
-		}
 	}
 
 	function dragged():Bool {
@@ -427,8 +419,7 @@ struct Tabs implements Stateful<TabsState> implements Equatable {
 	}
 
 	/** The drag is the strip's own bookkeeping, read only by these handlers, so changing it reruns nothing. */
-	static function installTabDragHandlers(modifier:RootModifier, tabKey:String, drag:TabDragState,
-			escaping latest:Void->Tabs):Void {
+	function installTabDragHandlers(modifier:RootModifier, tabKey:String, drag:TabDragState):Void {
 		modifier.on(UiEventKind.PointerDown, event -> {
 			if (event.button != 0) return;
 			drag.active = true;
@@ -443,26 +434,21 @@ struct Tabs implements Stateful<TabsState> implements Equatable {
 		});
 		modifier.on(UiEventKind.PointerMove, event -> {
 			if (!drag.active || drag.pointerId != event.pointerId || drag.tabKey != tabKey) return;
-			var tabs = latest();
 			var dx = event.x - drag.startX;
 			var dy = event.y - drag.startY;
 			if (!drag.dragging && dx * dx + dy * dy >= 36.0) {
 				drag.dragging = true;
-				var start = tabs.onTabDragStart;
-				if (start != null) start(tabKey, event);
+				onTabDragStart?.call(tabKey, event);
 			}
 			if (drag.dragging) {
-				var move = tabs.onTabDragMove;
-				if (move != null) move(tabKey, event);
+				onTabDragMove?.call(tabKey, event);
 				event.preventDefault();
 			}
 		});
 		modifier.on(UiEventKind.PointerUp, event -> {
 			if (!drag.active || drag.pointerId != event.pointerId || drag.tabKey != tabKey) return;
-			var tabs = latest();
-			var end = tabs.onTabDragEnd;
 			if (drag.dragging) {
-				if (end != null) end(tabKey, event);
+				onTabDragEnd?.call(tabKey, event);
 				event.preventDefault();
 			}
 			drag.clear();
@@ -470,9 +456,7 @@ struct Tabs implements Stateful<TabsState> implements Equatable {
 		});
 		modifier.on(UiEventKind.PointerCancel, event -> {
 			if (!drag.active || drag.pointerId != event.pointerId || drag.tabKey != tabKey) return;
-			var tabs = latest();
-			var cancel = tabs.onTabDragCancel;
-			if (drag.dragging && cancel != null) cancel(tabKey, event);
+			if (drag.dragging) onTabDragCancel?.call(tabKey, event);
 			drag.clear();
 			event.releasePointer();
 		});
@@ -605,14 +589,14 @@ class TabItem {
 	/** Optional decorative view used in place of the standard icon. */
 	public final iconView:Null<View>;
 	/** Optional close action; the header reserves a hover-revealed close target. */
-	public final onClose:Null<Void->Void>;
+	public final onClose:Null<Handler<Void->Void>>;
 
 	/** Whether `other` describes this tab with the same inputs: the same views, and a close action or none like this one. */
 	public function sameAs(other:TabItem):Bool {
 		return label == other.label && displayLabel == other.displayLabel
 			&& Child.same(content, other.content)
 			&& enabled == other.enabled && icon == other.icon && badgeCount == other.badgeCount
-			&& Child.same(iconView, other.iconView) && (onClose == null) == (other.onClose == null);
+			&& Child.same(iconView, other.iconView) && onClose == other.onClose;
 	}
 
 	/** A tab named `label` showing `content`. Throws when there is no content. */
@@ -628,7 +612,7 @@ class TabItem {
 		this.icon = icon;
 		this.badgeCount = badgeCount;
 		this.iconView = iconView;
-		this.onClose = onClose;
+		this.onClose = onClose == null ? null : Handler(onClose);
 	}
 }
 
@@ -644,12 +628,8 @@ private struct TabCloseSlot implements Component implements Equatable {
 	/** The kind of component it is, "tab-close-slot". */
 	public static final Kind = StyleType("tab-close-slot");
 
-	final latest:Void->Tabs;
-
 	public function new(final tabKey:String, final label:String, final enabled:Bool, final target:TabCloseTarget,
-			escaping latest:Void->Tabs) {
-		this.latest = latest;
-	}
+			final onClose:Handler<Void->Void>) {}
 
 	public function kind():StyleType
 		return Kind;
@@ -657,7 +637,7 @@ private struct TabCloseSlot implements Component implements Equatable {
 	/** Whether `other` describes the same TabCloseSlot. */
 	public function equals(other:TabCloseSlot):Bool {
 		return tabKey == other.tabKey && label == other.label && enabled == other.enabled
-			&& target == other.target;
+			&& target == other.target && onClose == other.onClose;
 	}
 
 	public function body(context:BuildContext):ViewRoot {
@@ -669,7 +649,6 @@ private struct TabCloseSlot implements Component implements Equatable {
 			height = LayoutAxis.fixed(24),
 			padding = Insets(4, 4, 4, 4)
 		};
-		var latestSlot:Void->TabCloseSlot = context.latest();
 		var close = Button("",
 			closeStyle,
 			enabled:,
@@ -680,10 +659,7 @@ private struct TabCloseSlot implements Component implements Equatable {
 			accessibilityLabel: "Close " + label,
 			onClickEvent: event -> {
 				event.stopPropagation();
-				if (event.kind == UiEventKind.Activate || event.button == 0) {
-					var current = latestSlot();
-					Tabs.closeTabFromSlot(current.latest(), current.tabKey);
-				}
+				if (event.kind == UiEventKind.Activate || event.button == 0) onClose.call();
 			});
 		var closeModifier = RootModifier();
 		closeModifier.on(UiEventKind.PointerDown, event -> event.stopPropagation());

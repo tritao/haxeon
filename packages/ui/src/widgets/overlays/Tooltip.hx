@@ -212,7 +212,6 @@ struct Tooltip implements Stateful<TooltipState> implements Equatable {
 			y,
 			visible);
 		var tooltip = AnonymousTooltipContent(content.view, tooltipStyle, visible);
-		var shows = showsFor(context);
 		var rootStyle = fillAnchor ? fillRootStyle() : fitRootStyle();
 		var anchorModifier = RootModifier();
 		anchorModifier.on(UiEventKind.HoverEnter, _ -> {
@@ -270,20 +269,13 @@ struct Tooltip implements Stateful<TooltipState> implements Equatable {
 		return root;
 	}
 
-	/**
-	 * Whether the tooltip may show now, asked when the pointer or focus arrives: of the newest description, as a kept body
-	 * is described again with the caller's new condition.
-	 */
-	static function showsFor(context:BuildContext):Void->Bool {
-		var latest:Void->Tooltip = context.latest();
-		return () -> {
-			var when = latest().showWhen;
-			return when == null || when.call();
-		};
+	/** Whether the tooltip may show now, asked when the pointer or focus arrives. */
+	function shows():Bool {
+		var when = showWhen;
+		return when == null || when.call();
 	}
 
 	function buildPositioned(context:BuildContext, tip:TooltipState):RenderNode {
-		var shows = showsFor(context);
 		var hoverGroup = this.hoverGroup?.value;
 		var pointer = tip.pointer;
 		if (pointer.dismissRevision != dismissRevision) {

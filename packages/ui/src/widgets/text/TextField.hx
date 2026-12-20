@@ -65,8 +65,8 @@ import std.process.OperatingSystem;
 /**
  * A text editor composed from a Haxe box and a native text primitive. A component: its inputs are its
  * configuration, compared as its `equals` says, and its body also depends on its editor state, which wakes it on
- * every change (`TextEditorState.version`). Callbacks run through the newest description; providers it calls while
- * building are inputs, compared by identity.
+ * every change (`TextEditorState.version`). Its callbacks are handlers, the caller's newest (`Handler`); providers it
+ * calls while building are inputs, compared by identity.
  */
 struct TextField implements Stateful<TextFieldState> implements Equatable {
 	/** The style type of text fields, "text-field"; `TextInput` gives its root it too. */
@@ -343,8 +343,6 @@ struct TextField implements Stateful<TextFieldState> implements Equatable {
 		return buildField(context, context.rootId("field"), state);
 
 	function buildField(context:BuildContext, id:haxeon.ui.core.NodeId, state:TextFieldState):RenderNode {
-		var latest:Void->TextField = context.latest();
-		// What this run builds from; its callbacks are called through `latest()`, as a kept body has a newer description.
 		var document = this.document?.value;
 		var selectionProvider = this.selectionProvider?.call;
 		var additionalSelectionProvider = this.additionalSelectionProvider?.call;
@@ -608,22 +606,22 @@ struct TextField implements Stateful<TextFieldState> implements Equatable {
 		var refreshState = (revealCaret:Bool = true) -> {
 			if (revealCaret) {
 				editor.requestCaretReveal();
-				var reveal = latest().onCaretRevealRequest?.call;
+				var reveal = onCaretRevealRequest?.call;
 				if (reveal != null) reveal();
 			} else editor.preserveViewport();
 			refresh();
 		};
 		var updateState = (revealCaret:Bool = true) -> {
-			latest().publishSelection(editor);
+			publishSelection(editor);
 			refreshState(revealCaret);
 		};
 		var delegateEdit = function(intent:TextEditIntent):Bool {
-			var handler = latest().onEditIntent?.call;
+			var handler = onEditIntent?.call;
 			if (handler == null || !handler(intent, editor.layout)) return false;
 			var shared = document;
 			if (shared != null) editor.syncDocument(shared);
-			else editor.syncExternal(latest().value);
-			var provider = latest().selectionProvider?.call;
+			else editor.syncExternal(value);
+			var provider = selectionProvider;
 			var selection = provider == null ? null : provider();
 			if (selection != null) editor.setAnchoredSelection(selection);
 			editor.resetCaretBlink(PlatformClock.now());
@@ -631,11 +629,11 @@ struct TextField implements Stateful<TextFieldState> implements Equatable {
 			return true;
 		};
 		var publishTextChange = (previousRevision:Int) -> {
-			var field = latest(), edited = field.onEdit?.call, changed = field.onChange?.call;
+			var edited = onEdit?.call, changed = onChange?.call;
 			if (editor.documentRevision() != previousRevision && editor.lastEditTransaction != null && edited != null)
 				edited(editor.lastEditTransaction);
 			if (editor.documentRevision() != previousRevision && changed != null) changed(editor.layoutText());
-			latest().publishSelection(editor);
+			publishSelection(editor);
 			refreshState();
 		};
 
@@ -655,21 +653,18 @@ struct TextField implements Stateful<TextFieldState> implements Equatable {
 		var drag = state.drag;
 		var touchPan = readOnly && multiline ? state.touchPan() : null;
 		if (touchPan != null) touchPan.configure(context.animations, editor, refresh);
-		// Runs on every layout, so it reads the newest description in its box through the running scope, at each use: a
-		// local held across calls, or a closure argument as `latestHandler` passes it, would copy it each time.
-		final owner = context.runningScope();
 		textNode.onResolved(geometry -> {
 			editor.updateLayout(geometry.width);
 			drag.layoutResolved();
-			var resolvedHandler = (cast owner.latest:TextField).onLayoutResolved?.call;
+			var resolvedHandler = onLayoutResolved?.call;
 			if (resolvedHandler != null) resolvedHandler(editor.layout, geometry);
 			if (multiline && !readOnly
 				&& editorContent.resolved != null
 				&& editor.resolveCaretReveal((cast editorContent.resolved:ResolvedLayoutItem).height)) refresh();
 			// A call copies the description out of its box: make it only when the caret is used (see syncCursor).
-			if (editor.focused || (cast owner.latest:TextField).onCaretRect?.call != null
-				|| (cast owner.latest:TextField).onDiagnostics?.call != null)
-				(cast owner.latest:TextField).syncCursor(editor, context, id, geometry);
+			if (editor.focused || onCaretRect?.call != null
+				|| onDiagnostics?.call != null)
+				syncCursor(editor, context, id, geometry);
 		});
 		node.on(UiEventKind.Focus, _ -> {
 			if (!enabled) return;
@@ -677,8 +672,8 @@ struct TextField implements Stateful<TextFieldState> implements Equatable {
 			editor.resetCaretBlink(PlatformClock.now());
 			refresh();
 			if (!readOnly) context.textInput.activate(id);
-			if (textNode.resolved != null) latest().syncCursor(editor, context, id, cast textNode.resolved);
-			else latest().publishDiagnostics(editor, context, id, null);
+			if (textNode.resolved != null) syncCursor(editor, context, id, cast textNode.resolved);
+			else publishDiagnostics(editor, context, id, null);
 		});
 		var blur = (event:UiEvent) -> {
 			if (!editor.focused && !editor.draggingSelection) return;
@@ -689,7 +684,7 @@ struct TextField implements Stateful<TextFieldState> implements Equatable {
 			if (editor.compositionEnd > editor.compositionStart) editor.clearComposition();
 			refresh();
 			context.textInput.deactivate(id);
-			latest().publishDiagnostics(editor, context, id, null);
+			publishDiagnostics(editor, context, id, null);
 		};
 		node.on(UiEventKind.Blur, blur);
 		node.on(UiEventKind.FocusLost, blur);
@@ -710,7 +705,7 @@ struct TextField implements Stateful<TextFieldState> implements Equatable {
 			}
 		};
 		drag.configure(context.animations, editor, () -> textNode.resolved, extendDrag, delta -> {
-			var dragScroll = latest().onSelectionDragScroll?.call;
+			var dragScroll = onSelectionDragScroll?.call;
 			var changed = dragScroll == null ? editor.scrollBy(delta) : dragScroll(delta);
 			if (changed) refresh();
 			return changed;
@@ -718,7 +713,7 @@ struct TextField implements Stateful<TextFieldState> implements Equatable {
 		node.on(UiEventKind.PointerDown, event -> {
 			var pan = touchPan;
 			if (pan != null) pan.stopFling();
-			var pointerAction = latest().onTextPointerDown?.call;
+			var pointerAction = onTextPointerDown?.call;
 			if (enabled && pointerAction != null && textNode.resolved != null) {
 				var geometry:ResolvedLayoutItem = cast textNode.resolved;
 				var point = geometry.viewportToLayout(event.x, event.y);
@@ -754,7 +749,7 @@ struct TextField implements Stateful<TextFieldState> implements Equatable {
 			event.preventDefault();
 		});
 		node.on(UiEventKind.PointerMove, event -> {
-			var pointerMove = latest().onTextPointerMove?.call;
+			var pointerMove = onTextPointerMove?.call;
 			if (enabled && pointerMove != null && textNode.resolved != null) {
 				var geometry:ResolvedLayoutItem = cast textNode.resolved;
 				var point = geometry.viewportToLayout(event.x, event.y);
@@ -890,9 +885,9 @@ struct TextField implements Stateful<TextFieldState> implements Equatable {
 			// Select-all is exactly Ctrl+A (Cmd+A on macOS); Shift/Alt variants belong to the application keymap.
 			if (command && event.key == UiKey.A && (!event.modifiers.contains(UiModifier.Shift)
 				&& !event.modifiers.contains(UiModifier.Alt))) changed = editor.selectAll();
-			else if (command && event.key == UiKey.C) latest().copyCurrentSelection(context, editor);
+			else if (command && event.key == UiKey.C) copyCurrentSelection(context, editor);
 			else if (command && event.key == UiKey.X) {
-				latest().copyCurrentSelection(context, editor);
+				copyCurrentSelection(context, editor);
 				if (!readOnly && delegateEdit(Insert(""))) {
 					event.preventDefault();
 					return;
@@ -909,8 +904,8 @@ struct TextField implements Stateful<TextFieldState> implements Equatable {
 						case Ok(text): text;
 						case Err(_): return;
 					};
-					if (editor.isDisposed() || !editor.focused || !latest().enabled || latest().readOnly) return;
-					if (!latest().multiline) {
+					if (editor.isDisposed() || !editor.focused || !enabled || readOnly) return;
+					if (!multiline) {
 						var out = std.text.StringBuilder();
 						for (cp in pasted.codePoints()) if (cp != 10 && cp != 13) out.appendChar(cp);
 						pasted = out.toString();
@@ -946,11 +941,11 @@ struct TextField implements Stateful<TextFieldState> implements Equatable {
 				extend,
 				macWordNavigation);
 			else if (multiline
-				&& event.key == UiKey.PageUp) changed = editor.moveCaretVertically(latest().pageStep(editor,
+				&& event.key == UiKey.PageUp) changed = editor.moveCaretVertically(pageStep(editor,
 				editorContent, -1),
 				extend);
 			else if (multiline
-				&& event.key == UiKey.PageDown) changed = editor.moveCaretVertically(latest().pageStep(editor,
+				&& event.key == UiKey.PageDown) changed = editor.moveCaretVertically(pageStep(editor,
 				editorContent, 1),
 				extend);
 			#if (mac || ios)
@@ -990,7 +985,7 @@ struct TextField implements Stateful<TextFieldState> implements Equatable {
 						textEdited = true;
 					}
 				} else {
-					var submit = latest().onSubmit?.call;
+					var submit = onSubmit?.call;
 					if (submit != null) submit(editor.layoutText());
 				}
 			} else handled = false;
@@ -1034,7 +1029,7 @@ struct TextField implements Stateful<TextFieldState> implements Equatable {
 			// A character queued on the canvas may arrive after the focus event
 			// activated the browser editor. Seed its caret before the next key.
 			var geometry = textNode.resolved;
-			if (geometry != null) latest().syncCursor(editor, context, id, geometry);
+			if (geometry != null) syncCursor(editor, context, id, geometry);
 			#end
 		});
 		node.on(UiEventKind.TextEdit, event -> {

@@ -148,9 +148,8 @@ struct Radio implements Component implements Equatable {
 		Text.styleText(context, text, TextRole.Body, null, null, computed);
 		node.add(text);
 		if (enabled && onSelect != null) {
-			var latest:Void->Radio = context.latest();
 			var select = (_:UiEvent) -> {
-				var handler = latest().onSelect;
+				var handler = onSelect;
 				if (handler != null) handler.call(value);
 			};
 			node.onActivate(select);
