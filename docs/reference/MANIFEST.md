@@ -72,7 +72,9 @@ boundary = { imports = "blocking", extra = ["kernel32.dll!Sleep"] }
 ```
 
 To delegate to CMake, replace the entire `[native]` example with `[native.cmake]` and its `source` and `target` keys.
-The loader rejects a package that combines `native.sources` and `native.cmake`.
+To build a Rust `cdylib` crate with Cargo, use `[native.cargo]` (or `cargo = { manifest = "...", library = "..." }` under
+`[native]`) with `manifest` and `library`, plus optional `package`, `features`, and `inputs`.
+The loader rejects a package that combines `native.sources`, `native.cmake`, and `native.cargo`.
 
 TOML has no null. Where a JSON manifest writes `null` (`"entry": null`), the TOML one leaves the key out, which means the
 same. Comments (`# ...`) are TOML's own; `haxeon add` keeps them when it adds a dependency.
@@ -104,7 +106,7 @@ Paths are relative to the manifest's directory.
 | `outputDir` | string | `"build"` | Where builds go. |
 | `dependencies.NAME` | string or table | | One dependency. A version range alone (`ui = "^0.3"`) is a release of the `haxeon` registry, the same as `{ registry = "haxeon", version = "^0.3" }`. A table names its source: `path`, `workspace`, `git` + `rev`, `registry` + `version`, or `haxelib` + `version`. A `path` names the package's directory, whose `haxeon.toml` or `haxeon.json` describes it, or a manifest file (`{ path = "../tools/haxeon.preview.json" }`), for a directory that holds more than one package. |
 | `patch.REGISTRY.NAME` | table | | `{ path = "DIR" }`: resolve the registry package `NAME` from a local directory instead, without changing the dependencies that name it, as Cargo's `[patch]` (`[patch.haxeon]` below). Only the root project's patches apply. |
-| `native` | table | | C and C++ sources: `sources`, `includeDirs`, `std`, `targets`, or `cmake` (`source`, `target`, `inputs`, `library` or `libraries`). A CMake project finds those of the packages it depends on: in an app's graph their targets, otherwise their build directories in `CMAKE_PREFIX_PATH`, for `find_package` of a config each leaves there. |
+| `native` | table | | Native libraries: C and C++ `sources`, `includeDirs`, `std`, `targets`; `cmake` (`source`, `target`, `inputs`, `library` or `libraries`); or `cargo` (`manifest`, `library`, and optional `package`, `features`, `inputs`) for a Rust `cdylib` crate. Only one of `sources`, `cmake`, or `cargo` may be set. A CMake project finds those of the packages it depends on: in an app's graph their targets, otherwise their build directories in `CMAKE_PREFIX_PATH`, for `find_package` of a config each leaves there. |
 | `ffi` | table | | `imports`, `interfaces`, `projections`: FFI recipes, interface files and their projection maps ([C_HEADER_FFI.md](C_HEADER_FFI.md)). An `interfaces` entry is a path, loaded on every platform, or `{ "path": ..., "platforms": [...] }`, loaded only on the platforms it names (a portable interface serves native and Web builds alike). Each projection map names the interface it projects, so a build uses the maps of the interfaces it has, and a map of an interface no list declares is an error. |
 | `app` | table | | Enables platform runners: `name` (the package's by default), `id` (reverse-domain, required), `version` (`1.0.0`), `icon` and `platforms` (at least one of `linux`, `windows`, `macos`, `android`, `web`, `ios`; acceptance by the parser does not guarantee an SDK runner). Console programs omit this section and can also build native desktop releases ([Build](cli/build-run.md#build)). |
 | `format` | table | the enclosing manifest's or workspace file's, else tabs, 120 columns | `indent` (`"tabs"` or `"spaces"`), `indentWidth`, `lineWidth` ([Formatter](cli/test-quality.md#fmt)). |

@@ -6,7 +6,7 @@ Step-by-step guides to building apps with Haxeon. Read them in order: each one b
 1. [Your first app](01-first-app.md): create an app, run it, change it and build it for shipping.
 2. [Live editing](02-live-editing.md): change an app while it runs, and what an edit can change without a restart.
 3. [UI basics](03-ui-basics.md): layout, text, lists, forms, navigation and theming, in a small task list app.
-4. [Calling a C or C++ library](04-calling-c-and-cpp.md): import a header, build the library with CMake, and call it.
+4. [Calling a C or C++ library](04-calling-c-and-cpp.md): import a header, build a C, C++, or Rust library with CMake or Cargo, and call it.
 5. [Shipping](05-shipping.md): a desktop executable built ahead of time, Android packages and the web, as far as each goes.
 6. [GPU basics](06-gpu-basics.md): draw with the GPU package, run a compute shader, and show GPU drawing inside a UI.
 
