@@ -547,15 +547,15 @@ class Triangle {
 				if (frames == 0 && NativeKitGpu.nkgpu_submit_commands(renderer.nativeHandle(), Bytes.alloc(4), 4)
 					!= GpuStatus.ErrorInvalidArgument)
 					throw new Exception("truncated command stream was accepted");
-				var started = Date.now().getTime();
+				var started = Instant.now();
 				if (frames < 12) {
 					applyFrameBindings(pipeline, buffer, indexBuffer, image, sampler);
 					drawImmediate(renderer);
-					immediateMs += Date.now().getTime() - started;
+					immediateMs += started.elapsed() * 1000.0;
 				} else {
 					encodeBatched(commandBuffer, pipeline, buffer, indexBuffer, image, sampler);
 					renderer.submit(commandBuffer);
-					batchedMs += Date.now().getTime() - started;
+					batchedMs += started.elapsed() * 1000.0;
 				}
 				renderer.endFrame();
 				frames += 1;

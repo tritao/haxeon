@@ -18,24 +18,37 @@ haxeon() {
 cd "$project"
 
 ln -s "$root/packages" "$work/packages"
-cat > haxeon.json <<'JSON'
-{
-  "version": 1,
-  "package": {"name": "shader-build-test"},
-  "entry": "Main",
-  "shaderVariants": {"shaders.First": {"default": [], "preview": ["PREVIEW"]}, "shaders.Second": {"default": [], "preview": ["PREVIEW"]}},
-  "dependencies": {"haxeon-gpu": {"path": "../packages/gpu"}, "shader-library": {"path": "library"}}
-}
-JSON
+cat > haxeon.toml <<'TOML'
+version = 1
+entry = "Main"
+
+[package]
+name = "shader-build-test"
+
+[dependencies]
+haxeon-gpu = { path = "../packages/gpu" }
+shader-library = { path = "library" }
+
+[shaderVariants]
+"shaders.First" = { default = [], preview = ["PREVIEW"] }
+"shaders.Second" = { default = [], preview = ["PREVIEW"] }
+TOML
 
 sed -e 's/binding=0) uniform vs_params/binding=3) uniform vs_params/' \
     -e 's/binding=0) uniform texture2D/binding=4) uniform texture2D/' \
     -e 's/binding=0) uniform sampler/binding=5) uniform sampler/' \
     "$root/templates/app/shaders/Quad.glsl" > src/shaders/Second.glsl
 cp src/shaders/Second.glsl library/src/shaders/LibraryQuad.glsl
-cat > library/haxeon.json <<'JSON'
-{"version":1,"package":{"name":"shader-library"},"scopeSourceRoots":false,"shaderVariants":{"shaders.LibraryQuad":{"default":[],"preview":["PREVIEW"]}}}
-JSON
+cat > library/haxeon.toml <<'TOML'
+version = 1
+scopeSourceRoots = false
+
+[package]
+name = "shader-library"
+
+[shaderVariants]
+"shaders.LibraryQuad" = { default = [], preview = ["PREVIEW"] }
+TOML
 cat > library/src/LibraryScene.hx <<'HX'
 import shaders.LibraryQuad;
 
@@ -85,7 +98,7 @@ void main() { items[gl_GlobalInvocationID.x].x *= 2.0; }
 @program step step_cs
 GLSL
 
-haxeon check --project haxeon.json
+haxeon check --project haxeon.toml
 output=build/host/generated
 first="$output/shaders/First.hx"
 second="$output/shaders/Second.hx"
@@ -135,30 +148,30 @@ signature() {
 }
 original=$(signature "$first")
 independent=$(signature "$second")
-haxeon check --project haxeon.json
+haxeon check --project haxeon.toml
 [[ $(signature "$first") == "$original" ]]
 [[ $(signature "$second") == "$independent" ]]
 sed -i 's/return 0.5/return 0.75/' includes/Colors.glsl
-haxeon build --compiler-only --project haxeon.json
+haxeon build --compiler-only --project haxeon.toml
 [[ $(signature "$first") != "$original" ]]
 [[ $(signature "$second") == "$independent" ]]
 
 sed -i 's/return 0.75/return unknown_symbol/' includes/Colors.glsl
-if haxeon check --project haxeon.json --diagnostic-format short > "$work/error.log" 2>&1; then
+if haxeon check --project haxeon.toml --diagnostic-format short > "$work/error.log" 2>&1; then
     echo "Expected GLSL type checking to fail" >&2
     exit 1
 fi
 rg '^includes/Colors.glsl:2:1: E4001:.*unknown_symbol' "$work/error.log"
-if haxeon check --project haxeon.json --diagnostic-format full > "$work/error.log" 2>&1; then
+if haxeon check --project haxeon.toml --diagnostic-format full > "$work/error.log" 2>&1; then
     echo "Expected GLSL type checking to fail" >&2
     exit 1
 fi
 rg -F 'includes/Colors.glsl:2:1: error[E4001]:' "$work/error.log"
 sed -i 's/return unknown_symbol/return 0.75/' includes/Colors.glsl
 rm src/shaders/Second.glsl
-sed -i 's/, "shaders.Second": {"default": \[\], "preview": \["PREVIEW"\]}//' haxeon.json
+sed -i '/^"shaders.Second"/d' haxeon.toml
 sed -i '/import shaders.Second;/d; /static function secondPreview()/,+2d; s/Second.Vertex.stride/16/' src/Main.hx
-haxeon check --project haxeon.json
+haxeon check --project haxeon.toml
 [[ ! -e "$second" ]]
 rm src/shaders/First.glsl
 rmdir src/shaders
@@ -168,8 +181,8 @@ class Main {
 		return 0;
 }
 HX
-sed -i '/"shaderVariants"/d' haxeon.json
-haxeon check --project haxeon.json
+sed -i '/^\[shaderVariants\]/d; /^"shaders.First"/d' haxeon.toml
+haxeon check --project haxeon.toml
 [[ ! -e "$first" ]]
 rg -qF "$output/shaders/LibraryQuad.hx" "$output/shaders.sources"
 mkdir "$work/stock-haxe"
