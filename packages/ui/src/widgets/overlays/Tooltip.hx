@@ -1,5 +1,8 @@
 package haxeon.ui.widgets.overlays;
+import haxeon.ui.core.Builder;
 import haxeon.ui.core.Child;
+import haxeon.ui.core.Handler;
+import haxeon.ui.core.Shared;
 import haxeon.ui.core.ViewRoot;
 import haxeon.ui.style.StyleIdentity;
 import haxeon.ui.style.StyleType;
@@ -61,7 +64,7 @@ struct Tooltip implements Stateful<TooltipState> implements Equatable {
 	public final delaySeconds:Float;
 
 	/** A group shared by neighbouring tooltips, so moving between them shows each at once without the delay again. */
-	public final hoverGroup:Null<TooltipHoverGroup>;
+	public final hoverGroup:Null<Shared<TooltipHoverGroup>>;
 
 	/** Whether its group shows it now; the group sets it. */
 	public final groupVisible:Bool;
@@ -70,7 +73,7 @@ struct Tooltip implements Stateful<TooltipState> implements Equatable {
 	public final groupMember:String;
 
 	/** The area the tooltip must stay within; the viewport when null. */
-	public final boundsProvider:Null<Void->Rect>;
+	public final boundsProvider:Null<Builder<Void->Rect>>;
 
 	/** Whether a tooltip placed by `placement` starts at the anchor's horizontal middle rather than its left edge. */
 	public final startAtAnchorMiddle:Bool;
@@ -139,6 +142,8 @@ struct Tooltip implements Stateful<TooltipState> implements Equatable {
 		return result;
 	}
 
+	final anchor:Child;
+	final content:Child;
 
 	/** Its left edge, from the anchor's, when `placement` is null. */
 	public final x:Float;
@@ -148,7 +153,7 @@ struct Tooltip implements Stateful<TooltipState> implements Equatable {
 	/** Fill the available row width when the anchor needs to clip long text. */
 	public final fillAnchor:Bool;
 	/** Optional condition checked when the pointer enters the anchor. */
-	public final showWhen:Null<Void->Bool>;
+	public final showWhen:Null<Handler<Void->Bool>>;
 	/** Require pointer motion over the anchor, rather than layout-induced hover. */
 	public final requirePointerMovement:Bool;
 	/** Change this value to dismiss a tooltip when its surrounding content moves. */
@@ -158,7 +163,7 @@ struct Tooltip implements Stateful<TooltipState> implements Equatable {
 	 * A tooltip showing `content` over `anchor`, at (`x`, `y`) from it unless `placement` places it; the rest is given
 	 * by name (`placement: Below, delaySeconds: 0.4`).
 	 */
-	public function new(final anchor:View, final content:View, x:Float = 0.0, y:Float = -28.0,
+	public function new(anchor:View, content:View, x:Float = 0.0, y:Float = -28.0,
 			?placement:TooltipPlacement, delaySeconds:Float = 0.8, ?hoverGroup:TooltipHoverGroup,
 			?groupMember:String, groupVisible:Bool = false, ?boundsProvider:Void->Rect,
 			startAtAnchorMiddle:Bool = false,
@@ -166,19 +171,21 @@ struct Tooltip implements Stateful<TooltipState> implements Equatable {
 			dismissRevision:Int = 0, ?styleId:String) {
 		this.styleId = styleId;
 		if (anchor == null || content == null) throw Exception("Tooltip requires an anchor and content view");
+		this.anchor = Child(anchor);
+		this.content = Child(content);
 		this.x = x;
 		this.y = y;
 		this.placement = placement;
 		this.delaySeconds = delaySeconds;
 		if (hoverGroup != null && (groupMember == null || groupMember.isEmpty()))
 			throw Exception("A tooltip in a hover group needs the name the group knows it by");
-		this.hoverGroup = hoverGroup;
+		this.hoverGroup = hoverGroup == null ? null : Shared(hoverGroup);
 		this.groupMember = groupMember ?? "";
 		this.groupVisible = groupVisible;
-		this.boundsProvider = boundsProvider;
+		this.boundsProvider = boundsProvider == null ? null : Builder(boundsProvider);
 		this.startAtAnchorMiddle = startAtAnchorMiddle;
 		this.fillAnchor = fillAnchor;
-		this.showWhen = showWhen;
+		this.showWhen = showWhen == null ? null : Handler(showWhen);
 		this.requirePointerMovement = requirePointerMovement;
 		this.dismissRevision = dismissRevision;
 	}
@@ -186,24 +193,11 @@ struct Tooltip implements Stateful<TooltipState> implements Equatable {
 	public function kind():StyleType
 		return Kind;
 
-	/** Whether `other` describes the same Tooltip. */
-	public function equals(other:Tooltip):Bool {
-		return styleId == other.styleId && Child.same(anchor, other.anchor) && Child.same(content, other.content)
-			&& x == other.x
-			&& y == other.y
-			&& placement == other.placement && delaySeconds == other.delaySeconds && hoverGroup == other.hoverGroup
-			&& groupMember == other.groupMember
-			&& groupVisible == other.groupVisible && boundsProvider == other.boundsProvider
-			&& startAtAnchorMiddle == other.startAtAnchorMiddle && fillAnchor == other.fillAnchor
-			&& showWhen == other.showWhen && requirePointerMovement == other.requirePointerMovement
-			&& dismissRevision == other.dismissRevision;
-	}
-
 	public function createState(context:BuildContext):TooltipState
 		return TooltipState();
 
 	public function body(context:BuildContext, tip:TooltipState):ViewRoot {
-		if (!hoverEnabled) return anchor.build(context);
+		if (!hoverEnabled) return anchor.view.build(context);
 		if (placement != null) return buildPositioned(context, tip);
 		var pointer = tip.pointer;
 		if (pointer.dismissRevision != dismissRevision) {
@@ -217,20 +211,21 @@ struct Tooltip implements Stateful<TooltipState> implements Equatable {
 			? (visible ? defaultVisibleStyle() : defaultHiddenStyle()) : inlineTooltipStyle(x,
 			y,
 			visible);
-		var tooltip = AnonymousTooltipContent(content, tooltipStyle, visible);
+		var tooltip = AnonymousTooltipContent(content.view, tooltipStyle, visible);
+		var shows = showsFor(context);
 		var rootStyle = fillAnchor ? fillRootStyle() : fitRootStyle();
 		var anchorModifier = RootModifier();
 		anchorModifier.on(UiEventKind.HoverEnter, _ -> {
 			tip.focused = false;
 			pointer.suppressed = false;
-			tip.visible = !requirePointerMovement && (showWhen == null || showWhen());
+			tip.visible = !requirePointerMovement && shows();
 		});
 		if (requirePointerMovement) anchorModifier.on(UiEventKind.PointerMove, event -> {
 			var moved = !pointer.known || pointer.x != event.x || pointer.y != event.y;
 			pointer.x = event.x;
 			pointer.y = event.y;
 			pointer.known = true;
-			if (moved && (!tip.visible || pointer.suppressed) && (showWhen == null || showWhen())) {
+			if (moved && (!tip.visible || pointer.suppressed) && shows()) {
 				pointer.suppressed = false;
 				tip.visible = true;
 			}
@@ -238,7 +233,7 @@ struct Tooltip implements Stateful<TooltipState> implements Equatable {
 		anchorModifier.on(UiEventKind.Focus, event -> {
 			pointer.suppressed = false;
 			tip.focused = !context.interactionStates.peek(event.target).contains(StyleState.Hovered)
-				&& (showWhen == null || showWhen());
+				&& shows();
 		}, UiEventPhase.Capture);
 		anchorModifier.on(UiEventKind.Blur, _ -> {
 			tip.focused = false;
@@ -256,7 +251,7 @@ struct Tooltip implements Stateful<TooltipState> implements Equatable {
 			var rootComputed = result.computedStyle;
 			var anchorNode = context.withStyleParent(rootComputed,
 				() -> context.withSlot(Key("anchor"),
-				() -> context.build(anchor, anchorModifier)));
+				() -> context.build(anchor.view, anchorModifier)));
 			var tooltipNode = context.withStyleParent(rootComputed,
 				() -> context.buildKeyed(Key("tooltip"), tooltip));
 			result.add(anchorNode);
@@ -275,7 +270,21 @@ struct Tooltip implements Stateful<TooltipState> implements Equatable {
 		return root;
 	}
 
+	/**
+	 * Whether the tooltip may show now, asked when the pointer or focus arrives: of the newest description, as a kept body
+	 * is described again with the caller's new condition.
+	 */
+	static function showsFor(context:BuildContext):Void->Bool {
+		var latest:Void->Tooltip = context.latest();
+		return () -> {
+			var when = latest().showWhen;
+			return when == null || when.call();
+		};
+	}
+
 	function buildPositioned(context:BuildContext, tip:TooltipState):RenderNode {
+		var shows = showsFor(context);
+		var hoverGroup = this.hoverGroup?.value;
 		var pointer = tip.pointer;
 		if (pointer.dismissRevision != dismissRevision) {
 			pointer.dismissRevision = dismissRevision;
@@ -292,7 +301,7 @@ struct Tooltip implements Stateful<TooltipState> implements Equatable {
 		headerModifier.on(UiEventKind.Focus, event -> {
 			pointer.suppressed = false;
 			tip.focused = !context.interactionStates.peek(event.target).contains(StyleState.Hovered)
-				&& (showWhen == null || showWhen());
+				&& shows();
 		}, UiEventPhase.Capture);
 		headerModifier.on(UiEventKind.Blur, _ -> {
 			tip.focused = false;
@@ -303,9 +312,9 @@ struct Tooltip implements Stateful<TooltipState> implements Equatable {
 		headerModifier.on(UiEventKind.HoverEnter, _ -> {
 			tip.focused = false;
 			pointer.suppressed = false;
-			if (!requirePointerMovement && (showWhen == null || showWhen())) {
-				var d = delay;
-				if (hoverGroup != null) hoverGroup.enter(groupMember);
+			if (!requirePointerMovement && shows()) {
+				var d = delay, group = hoverGroup;
+				if (group != null) group.enter(groupMember);
 				else if (d != null) d.start();
 				else tip.visible = true;
 			}
@@ -315,27 +324,27 @@ struct Tooltip implements Stateful<TooltipState> implements Equatable {
 			pointer.x = event.x;
 			pointer.y = event.y;
 			pointer.known = true;
-			if (moved && (!tip.visible || pointer.suppressed) && (showWhen == null || showWhen())) {
+			if (moved && (!tip.visible || pointer.suppressed) && shows()) {
 				pointer.suppressed = false;
-				var d = delay;
-				if (hoverGroup != null) hoverGroup.enter(groupMember);
+				var d = delay, group = hoverGroup;
+				if (group != null) group.enter(groupMember);
 				else if (d != null) d.start();
 				else tip.visible = true;
 			}
 		});
 		headerModifier.on(UiEventKind.HoverLeave, _ -> {
-			var d = delay;
-			if (hoverGroup != null) hoverGroup.leave(groupMember);
+			var d = delay, group = hoverGroup;
+			if (group != null) group.leave(groupMember);
 			else if (d != null) d.cancel();
 			else tip.visible = false;
 		});
 		headerModifier.on(UiEventKind.PointerDown, _ -> {
-			var d = delay;
-			if (hoverGroup != null) hoverGroup.cancel();
+			var d = delay, group = hoverGroup;
+			if (group != null) group.cancel();
 			else if (d != null) d.cancel();
 			else tip.visible = false;
 		}, UiEventPhase.Capture);
-		var header = context.build(anchor, headerModifier);
+		var header = context.build(anchor.view, headerModifier);
 		root.add(header);
 		var tipStyle = LayoutStyle {
 			positioning = LayoutPositioning.Absolute,
@@ -351,7 +360,7 @@ struct Tooltip implements Stateful<TooltipState> implements Equatable {
 		context.applyStyled(tipNode, identity, computed);
 		// A hidden tooltip builds no content: showing it rebuilds. The tooltip owns the box around its content, at most 300
 		// wide and as the rail allows; the content's own root is the content view's.
-		var rail = boundsProvider == null ? null : boundsProvider();
+		var rail = boundsProvider?.call();
 		var railWidth = rail == null ? context.viewportWidth : rail.width;
 		if (tipStyle.visible) {
 			var boxStyle = LayoutStyle();
@@ -359,7 +368,7 @@ struct Tooltip implements Stateful<TooltipState> implements Equatable {
 			var box = context.createNode(context.rootId("tooltip-content"), LayoutVisualKind.Box, boxStyle);
 			box.hitTestSelf = false;
 			box.add(context.withStyleParent(computed,
-				() -> context.buildKeyed(Key("content"), content)));
+				() -> context.buildKeyed(Key("content"), content.view)));
 			tipNode.add(box);
 		}
 		// Below its header (from the header's middle with startAtAnchorMiddle), above it, or beside it centred and on
@@ -604,17 +613,14 @@ struct TooltipOverlayHost implements Stateful<LiftedTooltips> implements Equatab
 	/** The kind of component it is, "tooltip-overlay-host". */
 	public static final Kind = StyleType("tooltip-overlay-host");
 
-	final content:View;
+	final content:Child;
 
 	/** Hosts `content`, lifting its tooltips above it so a clipped container does not cut them off. */
-	public function new(content:View) this.content = content;
+	public function new(content:View) this.content = Child(content);
 
 	public function kind():StyleType
 		return Kind;
 
-	/** Whether `other` shows the same content (`Child.same`). */
-	public function equals(other:TooltipOverlayHost):Bool
-		return Child.same(content, other.content);
 
 	public function createState(context:BuildContext):LiftedTooltips
 		return LiftedTooltips();
@@ -625,7 +631,7 @@ struct TooltipOverlayHost implements Stateful<LiftedTooltips> implements Equatab
 		lifted.forEachValue(entry -> entry.anchor.add(entry.tip.detach()));
 		lifted.clear();
 		// Hosting lifts nodes out of its content's subtree, which only an overlay host may do.
-		var root = content.build(context).node();
+		var root = content.view.build(context).node();
 		var tooltips:Array<RenderNode> = [];
 		root.walk(node -> {
 			if (node.styleType == "tooltip") tooltips.push(node);
