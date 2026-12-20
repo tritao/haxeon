@@ -20,7 +20,8 @@ class OverlayState implements Observable {
 	public var snackbarUndoCount:Int = 0;
 	public var activeChips:Array<String> = ["components", "reactive"];
 	public var selectedChoices:Array<String> = ["hl-linux", "wasm-gc"];
-	public var navController:Null<NavigationController> = null;
+	/** Made on the page's first build and kept; the controller tracks its own stack, so it is no reactive state. */
+	@:unobservable public var navController:Null<NavigationController> = null;
 
 	public function new() {}
 }
