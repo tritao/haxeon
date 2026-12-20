@@ -1196,12 +1196,13 @@ class StatementTyper {
 					var cSpan = body.extraSpanAt(c.span);
 					var loweredCatchType = bodyTyper.lowerType(body.typeAt(c.type), cSpan);
 					switch loweredCatchType {
-						case TDynamic:
+						case _ if (TypeRelations.catchesEveryValue(loweredCatchType)):
 							if (i != cCount - 1)
-								fail(DiagnosticCode.NATIVE_OR_CATCH, "Dynamic catch must be the final catch clause",
+								fail(DiagnosticCode.NATIVE_OR_CATCH,
+									'${loweredCatchType.match(TDynamic) ? "Dynamic" : "Any"} catch must be the final catch clause',
 									cSpan);
 							// Strict code only, as W1009: code that is not strict keeps to Haxe's `catch (e:Dynamic)`.
-							if (session.nullSafety.isStrictContext())
+							if (loweredCatchType.match(TDynamic) && session.nullSafety.isStrictContext())
 								session.warn(new Diagnostic(DiagnosticCode.CATCH_DYNAMIC,
 									"Catching Dynamic; catch Exception instead (Exception catches every thrown value, wrapping non-exceptions in ValueException)",
 									cSpan, Warning));
@@ -1241,12 +1242,12 @@ class StatementTyper {
 	}
 
 	/**
-		What a catch of `type` tests: the thrown value for Dynamic, else what haxe.Exception's catch helpers make of it. A module
+		What a catch of `type` tests: the thrown value for Dynamic or Any, else what haxe.Exception's catch helpers make of it. A module
 		with a typed catch depends on haxe.Exception whenever the standard library has it (DependencyScanner); without one no
 		thrown value is an exception, so a catch of another type tests the thrown value itself.
 	**/
 	function catchSubject(type:CompilerType):TypedCatchSubject {
-		if (type.match(TDynamic))
+		if (TypeRelations.catchesEveryValue(type))
 			return Thrown;
 		if (session.declarations.inheritance.project(type, StdlibNames.EXCEPTION) != null)
 			return Caught;

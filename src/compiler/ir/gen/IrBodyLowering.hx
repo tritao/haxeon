@@ -1292,8 +1292,7 @@ class IrBodyLowering {
 
 	static function isRethrowOnlyCatchInBody(body:TypedBody, c:TypedBodyCatch):Bool {
 		var catchType = body.types[c.type];
-		var catchesAll = switch catchType {
-			case TDynamic: true;
+		var catchesAll = TypeRelations.catchesEveryValue(catchType) || switch catchType {
 			case TInstance(_, name, _): name.name == StdlibNames.EXCEPTION;
 			default: false;
 		};
@@ -1422,8 +1421,7 @@ class IrBodyLowering {
 						case Unwrapped: unwrappedLocal;
 					},
 						nextDispatch:Null<IrBlockId> = null;
-				var catchesAll = switch cType {
-					case TDynamic: true;
+				var catchesAll = TypeRelations.catchesEveryValue(cType) || switch cType {
 					case TInstance(_, name, _): name.name == StdlibNames.EXCEPTION;
 					default: false;
 				};
@@ -1442,10 +1440,8 @@ class IrBodyLowering {
 				localTypes.set(cLocal, catchIrType);
 				builder.debugLocalCoords(cLocal, body.files[c.spanFile], c.spanStart, c.spanEnd, c.spanEnd);
 				var caught = builder.load(subjectLocal, Dyn);
-				gen.initializeLocal(cLocal, (switch cType {
-					case TDynamic: true;
-					default: false;
-				}) ? caught : builder.safeCast(caught, catchIrType), builder, localTypes);
+				gen.initializeLocal(cLocal, TypeRelations.catchesEveryValue(cType) ? caught : builder.safeCast(caught,
+					catchIrType), builder, localTypes);
 				var canRethrow = !gen.scratch.cells.exists(cLocal)
 					&& !isLocalReassignedInBody(body, c.stmtsStart, c.stmtsCount, cLocal);
 				if (canRethrow)

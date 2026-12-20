@@ -842,6 +842,14 @@ class TypeRelations {
 			default: false;
 		};
 
+	/** Whether a catch of `type` takes every thrown value as it was thrown, as Haxe's `catch (e:Dynamic)` and `catch (e:Any)` do. */
+	public static function catchesEveryValue(type:CompilerType):Bool
+		return switch type {
+			case TDynamic: true;
+			case TAbstract(declaration, _, _): declaration.name == StdlibNames.ANY;
+			default: false;
+		};
+
 	public static function isReference(type:CompilerType):Bool
 		return switch type {
 			case TAbstract(_, _, representation): isReference(representation);
