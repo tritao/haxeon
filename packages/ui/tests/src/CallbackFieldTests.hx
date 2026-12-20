@@ -23,6 +23,7 @@ import haxeon.ui.widgets.controls.Slider;
 import haxeon.ui.widgets.layout.Spacer;
 import haxeon.ui.widgets.layout.SplitView;
 import haxeon.ui.widgets.navigation.BottomBar;
+import haxeon.ui.widgets.navigation.BottomSheet;
 import haxeon.ui.widgets.navigation.Chip;
 import haxeon.ui.widgets.navigation.ChoiceList;
 import haxeon.ui.widgets.navigation.Snackbar;
@@ -229,6 +230,15 @@ function request(action:AccessibilityRequestAction, value:Null<String>,
 			if (failure == null) ui.key(UiEventKind.KeyDown, UiKey.Enter);
 			return failure;
 		}, () -> seen);
+	if (failure != null) Expect.fail(failure);
+}
+
+/** A bottom sheet described again over the same content keeps its body and dismisses through the newest callback. */
+@:test function bottomSheetKeptWithNewCallbacks():Void {
+	var seen = -1;
+	var content = new Spacer(LayoutAxis.grow(), LayoutAxis.fixed(40.0));
+	var failure = keptWithNewCallbacks(generation -> new BottomSheet("Sheet", content, () -> seen = generation),
+		BottomSheet.Kind, pressKey(UiKey.Escape), () -> seen);
 	if (failure != null) Expect.fail(failure);
 }
 #end

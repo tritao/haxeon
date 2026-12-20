@@ -1,5 +1,7 @@
 package haxeon.ui.widgets.navigation;
 import haxeon.ui.CornerRadii;
+import haxeon.ui.core.Child;
+import haxeon.ui.core.Handler;
 import haxeon.ui.core.ViewRoot;
 import haxeon.ui.style.StyleType;
 
@@ -87,10 +89,10 @@ struct BottomSheet implements Stateful<SheetMotion> implements Equatable {
 	public final title:String;
 
 	/** What the sheet shows. */
-	public final content:View;
+	public final content:Child;
 
 	/** Called when the user dismisses the sheet; the caller removes it. */
-	public final onDismiss:Void->Void;
+	public final onDismiss:Handler<Void->Void>;
 
 	/** The sheet's box. */
 	public final style:LayoutStyle;
@@ -101,17 +103,13 @@ struct BottomSheet implements Stateful<SheetMotion> implements Equatable {
 		this.styleId = styleId;
 		if (content == null) throw Exception("Bottom sheets require content");
 		this.title = title == null ? "" : title;
-		this.content = content;
-		this.onDismiss = onDismiss;
+		this.content = Child(content);
+		this.onDismiss = Handler(onDismiss);
 		this.style = style ?? LayoutStyle();
 	}
 
 	public function kind():StyleType
 		return Kind;
-
-	/** Never equal: the content view is rebuilt with its caller's state, which a description does not show. */
-	public function equals(other:BottomSheet):Bool
-		return false;
 
 	public function createState(context:BuildContext):SheetMotion
 		return SheetMotion(context.animations);
@@ -123,11 +121,10 @@ struct BottomSheet implements Stateful<SheetMotion> implements Equatable {
 		return buildSheet(context, context.rootId(Kind.name), motion);
 
 
-	function dismiss():Void {
-		if (onDismiss != null) onDismiss();
-	}
-
 	function buildSheet(context:BuildContext, id:NodeId, motion:SheetMotion):RenderNode {
+		// A kept body is described again with the caller's new callbacks: call the newest description's.
+		var latest:Void->BottomSheet = context.latest();
+		var dismiss = () -> latest().onDismiss.call();
 		var progress = motion.progress;
 		var maxHeight = context.viewportHeight * MaxHeightFraction;
 
@@ -185,7 +182,7 @@ struct BottomSheet implements Stateful<SheetMotion> implements Equatable {
 		};
 		var panel = NavUi.child(context, "panel", PanelType, panelStyle);
 
-		panel.add(buildHeader(context, motion));
+		panel.add(buildHeader(context, motion, dismiss));
 		if (!title.isEmpty()) {
 			var titleRow = LayoutStyle {width = LayoutAxis.grow(), padding = Insets(16.0, 0.0, 16.0, 10.0)};
 			var row = NavUi.child(context, "title-row", TitleType, titleRow);
@@ -195,7 +192,7 @@ struct BottomSheet implements Stateful<SheetMotion> implements Equatable {
 			panel.add(row);
 		}
 		var body = context.withStyleParent(panel.computedStyle,
-			() -> context.buildKeyed(Key("content"), content));
+			() -> context.buildKeyed(Key("content"), content.view));
 		panel.add(body);
 		holder.add(panel);
 		root.add(holder);
@@ -203,7 +200,7 @@ struct BottomSheet implements Stateful<SheetMotion> implements Equatable {
 	}
 
 	/** The grab handle; dragging it down past a threshold dismisses the sheet. */
-	function buildHeader(context:BuildContext, motion:SheetMotion):RenderNode {
+	function buildHeader(context:BuildContext, motion:SheetMotion, escaping dismiss:Void->Void):RenderNode {
 		var headerStyle = LayoutStyle {
 			width = LayoutAxis.grow(),
 			height = LayoutAxis.fixed(24.0),
