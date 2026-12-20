@@ -14,7 +14,8 @@ class Completion {
 }
 
 function main():Int {
-	var compiler = new Compiler("stdlib");
+	// The standard library to compile with, which the test gives: the program runs in its project's directory.
+	var compiler = new Compiler(std.process.Environment.arguments()[0]);
 	compiler.enablePublicationTracking();
 	compiler.update("Helper.hx", "class Helper { public static function answer(value:Int = 42):Int return value; }");
 	compiler.update("Probe.hx",

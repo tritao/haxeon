@@ -295,9 +295,11 @@ class WasmGcModuleBuilder {
 			globalsById = WasmModulePipeline.symbolIndexMap(gcContext.globals);
 		var deferredCompaction:Map<Int, Bool> = [];
 		for (index in 0...program.functions.length) {
-			var fn = program.functions[index], body = lowered.bodies[index];
-			if (body == null)
+			var fn = program.functions[index], loweredBody = lowered.bodies[index];
+			if (loweredBody == null)
 				continue;
+			// The lowering closure below captures it, and a capture is not narrowed there.
+			var body:IrFunction = loweredBody;
 			var functionIndex = WasmModuleSupport.requiredFunctionIndex(functions, fn.name);
 			try {
 				var beforeStrings = gcContext.stringLiteralTouches;

@@ -3,6 +3,8 @@ sources = ["../src/compiler/Compiler.hx"]
 sourceRoots = ["../src"]
 scopeSourceRoots = false
 target = "host"
+# The compiler's sources still use the legacy Haxe modules, so a program that embeds it compiles with them.
+compat = ["haxe"]
 
 [package]
 name = "haxeon-compiler"

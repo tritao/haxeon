@@ -20,7 +20,7 @@ embed_path = json.dumps(str(repo / "embed"))
 PY
 cp "$repo_dir/tests/fixtures/self-hosting/Main.hx" "$project_dir/src/Main.hx"
 HAXEON_SDK="${HAXEON_SDK:-$repo_dir/out/sdk}" HAXEON_COMPILER_SOURCE="$repo_dir/src" \
-    haxeon_source_cli run --project "$project_dir/haxeon.toml" "$@"
+    haxeon_source_cli run --project "$project_dir/haxeon.toml" "$@" -- "$repo_dir/stdlib"
 
 # The library must not bring its own command-line compiler entry into the consumer's inputs.
 source_manifest="$project_dir/build/host/main.hl.sources.txt"

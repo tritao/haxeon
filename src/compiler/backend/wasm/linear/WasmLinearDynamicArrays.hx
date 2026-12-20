@@ -1314,8 +1314,10 @@ class WasmLinearDynamicArrays {
 				]);
 				else if (operation == "unshift") builder.emitAll([I32Const(0), LocalSet(at)]);
 				else {
-					if (position == null) throw new InternalError("Positioned array insertion requires an index");
-					builder.emitAll([LocalGet(position), LocalSet(at)]);
+					// A capture is not narrowed in the closure that reads it; a local of its own is.
+					var index = position;
+					if (index == null) throw new InternalError("Positioned array insertion requires an index");
+					builder.emitAll([LocalGet(index), LocalSet(at)]);
 				}
 				// Each inserts: a push is an insert at the end, since a store never lengthens the array (ADR 0031).
 				builder.emitAll([LocalGet(array), LocalGet(at), LocalGet(value), I32Const(1)]);
