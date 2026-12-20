@@ -4294,6 +4294,10 @@ class BodyTyper implements BodyTyping {
 					if (argTypes.length == argCount && areSimpleCallTypes(method, argTypes, resType)) {
 						if (info != null)
 							MemberAccess.method(session, info.owner, name.substring(dot + 1), span);
+						else if (method.visibility.isInternal())
+							compiler.types.InternalAccess.require(session.declarations.sourcePackages, name,
+								method.span,
+								span);
 						return emitFastDirectCallId(compiler.types.TypedBody.TypedExprId.NONE, name, argTypes, resType,
 							body, argStartSrc, argCount, span, scope);
 					}

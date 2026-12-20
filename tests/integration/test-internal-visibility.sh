@@ -139,7 +139,7 @@ cat > "$work/widgets/src/widgets/Leak.hx" <<'HAXE'
 package widgets;
 
 class Leak {
-	public static function measure():widgets.layout.Measure {
+	public static function measure():Null<widgets.layout.Measure> {
 		return null;
 	}
 }
