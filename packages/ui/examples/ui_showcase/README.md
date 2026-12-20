@@ -75,6 +75,16 @@ census and the renderer's counts at each checkpoint:
 tools/showcase.sh --ui-soak=1000
 ```
 
+`--ui-styled-measure` is the render-cost scene of styled text (ADR 0048): the
+Styled Text page with a paragraph of 400 words in mixed runs (weights, slants,
+sizes, code marks and links) whose styles shift by a word each frame, so every
+frame shapes, lays it out and paints it again. Read it with the cost probes:
+
+```sh
+HAXEON_UI_LAYOUT_COST=1 HAXEON_UI_RENDER_COST=1 tools/showcase.sh --ui-styled-measure 2>&1 \
+  | tools/cost-summary.py
+```
+
 `--page=<id>` starts on a catalog page (`controls`, `text`, `layout`, … as in
 `ExplorerCatalog.hx`), and `--theme=light` or `--theme=dark` in that theme. The
 web app (`../ui_showcase_web`) takes both from its URL, as `index.html?page=controls&theme=dark`,

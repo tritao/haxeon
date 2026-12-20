@@ -1,0 +1,231 @@
+package haxeon.ui;
+
+import haxeon.ui.core.TextStyleOverride;
+import haxeon.ui.style.StyleClass;
+import haxeon.ui.style.StyleIdentity;
+import haxeon.ui.style.StyleType;
+import std.text.StringBuilder;
+
+/**
+ * Text with spans styled apart from the rest (ADR 0048): the whole text as one `String`, and its spans. A string is
+ * styled text with no spans, and converts to it without allocating, so a text view takes styled text alone.
+ *
+ * Build it by appending, so no code computes an offset: `StyledText.of("3 ").span(Text.StrongClass, "files").plain("
+ * changed")`. A span takes its style from the cascade, as the type `StyleType.TextSpan` with its classes, under its
+ * paragraph's style, and its local `TextStyleOverride` over that. Only text properties apply to it: its font, size,
+ * weight, slant, letter spacing and color, and the lines and mark only a span draws. Spans are not nodes: they have no
+ * box, and they nest only by classes.
+ */
+abstract StyledText(StyledTextValue) {
+	/**
+	 * `text` with `spans`, which must be sorted, disjoint, nonempty and within its code points. Prefer appending
+	 * (`of`, `plain`, `span`), which needs no offsets.
+	 */
+	public function new(text:String, ?spans:Array<TextSpan>) {
+		var value = text == null ? "" : text;
+		var count = value.codePointCount();
+		if (spans != null && spans.length > 0) {
+			var previous = 0;
+			for (span in spans) {
+				if (span.start < previous || span.end <= span.start || span.end > count)
+					throw Exception("Text spans must be sorted, disjoint, nonempty and within the text");
+				previous = span.end;
+			}
+			this = StyledTextValue(value, StyledTextParts([value], spans.copy()), 1, spans.length, count);
+		} else {
+			this = StyledTextValue(value, null, 0, 0, count);
+		}
+	}
+
+	/** A string as styled text with no spans. */
+	@:from public static inline function fromString(text:String):StyledText
+		return cast StyledTextValue(text == null ? "" : text, null, 0, 0, -1);
+
+	/** Styled text that starts with `text`, unstyled; append to it with `plain` and `span`. */
+	public static inline function of(text:String = ""):StyledText
+		return fromString(text);
+
+	/**
+	 * `text` with a span of `className` over each of `ranges`, in code points: for marking ranges a search or a parse
+	 * found. The ranges must be sorted, disjoint and nonempty.
+	 */
+	public static function marked(text:String, className:StyleClass, ranges:Array<{start:Int, end:Int}>):StyledText {
+		if (ranges == null || ranges.length == 0) return fromString(text);
+		var identity = TextSpan.identityOfClass(className);
+		return StyledText(text, [for (range in ranges) TextSpan(range.start, range.end, identity, null)]);
+	}
+
+	/** The whole text, spans and all. */
+	public var text:String {
+		inline get return this.text();
+	}
+
+
+	/** The spans, sorted and disjoint; null for text with none. */
+	public var spans:Null<Array<TextSpan>> {
+		inline get return this.spans();
+	}
+
+
+	/** Whether the text has no spans. */
+	public inline function isPlain():Bool
+		return this.spanCount == 0;
+
+	/** This text followed by `text`, unstyled. */
+	public function plain(text:String):StyledText
+		return append(text, null);
+
+	/** This text followed by `text` as a span of `className`, with `style` over the class's style. */
+	public function span(className:StyleClass, text:String, ?style:TextStyleOverride):StyledText
+		return append(text, TextSpan.identityOfClass(className), style);
+
+	/** This text followed by `text` as a span of every class of `classes`, with `style` over their style. */
+	public function spanOf(classes:Array<StyleClass>, text:String, ?style:TextStyleOverride):StyledText
+		return append(text, TextSpan.identityOf(classes), style);
+
+	/** This text followed by `text` as a span of no class, styled by `style` alone. */
+	public function styled(text:String, style:TextStyleOverride):StyledText
+		return append(text, TextSpan.identityOfClass(null), style);
+
+	/** Whether `other` is the same text with the same spans. */
+	public inline function equals(other:StyledText):Bool
+		return this == (cast other:StyledTextValue);
+
+	/* `text` appended, as a span of `identity` unless that is null, without copying what came before (`StyledTextParts`). */
+	function append(text:String, identity:Null<StyleIdentity>, ?style:TextStyleOverride):StyledText {
+		if (text == null || text.isEmpty()) return cast this;
+		var start = this.count >= 0 ? this.count : this.text().codePointCount();
+		var end = start + text.codePointCount();
+		var current = this.parts;
+		var parts = current == null ? StyledTextParts([this.head], []) : current.extending(this.pieceCount,
+			this.spanCount);
+		parts.pieces.push(text);
+		if (identity != null) parts.spans.push(TextSpan(start, end, identity, style));
+		return cast StyledTextValue("", parts, this.pieceCount == 0 ? 2 : this.pieceCount + 1,
+			identity == null ? this.spanCount : this.spanCount + 1, end);
+	}
+}
+
+/**
+ * What styled text holds: its text, a string, until something is appended to it; then the first `pieceCount` pieces
+ * and `spanCount` spans of parts that text appended to it later may share and grow past. And its code point count,
+ * -1 until counted.
+ */
+@:allow(haxeon.ui.StyledText)
+struct StyledTextValue implements Equatable {
+	function new(final head:String, final parts:Null<StyledTextParts>, final pieceCount:Int, final spanCount:Int,
+			final count:Int) {}
+
+	function text():String {
+		var shared = parts;
+		return shared == null ? head : shared.textOf(pieceCount);
+	}
+
+	function spans():Null<Array<TextSpan>> {
+		var shared = parts;
+		return shared == null || spanCount == 0 ? null : shared.spansOf(spanCount);
+	}
+
+	/** Whether `other` holds the same text with the same spans, however each was built. */
+	public function equals(other:StyledTextValue):Bool {
+		if (spanCount != other.spanCount || text() != other.text()) return false;
+		if (spanCount == 0) return true;
+		var mine = parts, theirs = other.parts;
+		if (mine == null || theirs == null) return false;
+		for (index in 0...spanCount)
+			if (mine.spans[index] != theirs.spans[index]) return false;
+		return true;
+	}
+}
+
+/**
+ * The pieces and spans of styled text built by appending, shared by every text of one chain: the newest text pushes
+ * onto them, and text appended to again after something else was (a branch) copies its own first. So building by
+ * appending is linear, in a loop as in a chain, and the text is joined once, when it is first read.
+ */
+private class StyledTextParts {
+	/* The first `joinedCount` pieces, joined. */
+	var joined:String = "";
+	var joinedCount = 0;
+
+	public function new(public final pieces:Array<String>, public final spans:Array<TextSpan>) {}
+
+	/** Parts to append to text of the first `pieceCount` pieces and `spanCount` spans: these, unless it is a branch. */
+	public function extending(pieceCount:Int, spanCount:Int):StyledTextParts
+		return pieceCount == pieces.length && spanCount == spans.length
+			? this
+			: StyledTextParts(pieces.slice(0, pieceCount), spans.slice(0, spanCount));
+
+	/** The first `count` pieces joined; the newest text's is kept, and extended when more is appended. */
+	public function textOf(count:Int):String {
+		if (count == joinedCount) return joined;
+		if (count < joinedCount || count < pieces.length) return pieces.slice(0, count).join("");
+		var buffer = StringBuilder();
+		buffer.append(joined);
+		for (index in joinedCount...count) buffer.append(pieces[index]);
+		joined = buffer.toString();
+		joinedCount = count;
+		return joined;
+	}
+
+	/** The first `count` spans: the array itself when no text appended past them. */
+	public function spansOf(count:Int):Array<TextSpan>
+		return count == spans.length ? spans : spans.slice(0, count);
+}
+
+/**
+ * A span of styled text: a range of its code points, the style identity it resolves as (`StyleType.TextSpan` with its
+ * classes), and a local style over what its classes give it.
+ */
+struct TextSpan implements Equatable {
+	/** Its first code point. */
+	public final start:Int;
+	/** The code point after its last. */
+	public final end:Int;
+	/** What its rules select on: `StyleType.TextSpan` with its classes, one shared identity per list of classes. */
+	public final identity:StyleIdentity;
+	/** Changes to the style its classes give it. */
+	public final style:Null<TextStyleOverride>;
+
+	@:allow(haxeon.ui.StyledText)
+	function new(start:Int, end:Int, identity:StyleIdentity, style:Null<TextStyleOverride>) {
+		this.start = start;
+		this.end = end;
+		this.identity = identity;
+		this.style = style;
+	}
+
+	/** Whether `other` covers the same range with the same classes and style. */
+	public function equals(other:TextSpan):Bool
+		return start == other.start && end == other.end && identity.classes == other.identity.classes
+			&& style == other.style;
+
+	static final identities:Map<String, StyleIdentity> = [];
+
+	/**
+	 * The one identity of spans of `classes`, keyed by their names, so spans of the same classes share it and a span
+	 * costs one resolver lookup.
+	 */
+	@:allow(haxeon.ui.StyledText)
+	static function identityOf(classes:Null<Array<StyleClass>>):StyleIdentity {
+		if (classes == null || classes.length == 0) return identityOfClass(null);
+		if (classes.length == 1) return identityOfClass(classes[0]);
+		var key = [for (name in classes) name.name].join(" ");
+		var known = identities.get(key);
+		if (known != null) return known;
+		var made = StyleIdentity(StyleType.TextSpan, null, classes);
+		identities.set(key, made);
+		return made;
+	}
+
+	/** `identityOf` for one class, or none: allocates only the first time it sees the class. */
+	@:allow(haxeon.ui.StyledText)
+	static function identityOfClass(className:Null<StyleClass>):StyleIdentity {
+		var key = className == null ? "" : className.name;
+		var known = identities.get(key);
+		if (known != null) return known;
+		var made = StyleIdentity(StyleType.TextSpan, null, className == null ? null : [className]);
+		identities.set(key, made);
+		return made;
+	}
+}

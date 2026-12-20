@@ -64,6 +64,8 @@ class Theme {
 		tokens.tooltipBackground = light ? rgba(0.13, 0.17, 0.23) : rgba(0.08, 0.09, 0.11);
 		tokens.selectionPopupShadow = rgba(0.0, 0.0, 0.0, light ? 0.20 : 0.42);
 		tokens.separator = rgba(tokens.textPrimary.red, tokens.textPrimary.green, tokens.textPrimary.blue, 0.14);
+		tokens.textHighlight = rgba(tokens.accent.red, tokens.accent.green, tokens.accent.blue, 0.20);
+		tokens.codeBackground = rgba(tokens.textPrimary.red, tokens.textPrimary.green, tokens.textPrimary.blue, 0.08);
 		var theme = Theme(tokens);
 		theme.textCaret = tokens.textPrimary;
 		return theme;

@@ -43,4 +43,6 @@ enum ExplorerVisualCase:Int {
 	Graphics3d = 32;
 	GraphicsDecorations = 33;
 	InspectorFieldsLight = 34;
+	StyledText = 35;
+	StyledTextLight = 36;
 }

@@ -1518,6 +1518,15 @@ class RenderNode {
 			geometryChanged = true;
 			invalidationFlags |= UiDirtyFlag.NeedsTextLayout | UiDirtyFlag.NeedsLayout | UiDirtyFlag.NeedsPaint;
 		}
+		// Runs over the same text: shaping runs lay it out again, paint runs only paint it again (ADR 0048).
+		if (!TextRuns.sameShaping(textRuns, previous.textRuns)) {
+			contentChanged = true;
+			geometryChanged = true;
+			invalidationFlags |= UiDirtyFlag.NeedsTextLayout | UiDirtyFlag.NeedsLayout | UiDirtyFlag.NeedsPaint;
+		} else if (!TextRuns.samePaint(textRuns, previous.textRuns)) {
+			contentChanged = true;
+			invalidationFlags |= UiDirtyFlag.NeedsPaint;
+		}
 
 		// Placement is a layout input that computed style does not hold either.
 		if (anchor != previous.anchor) {

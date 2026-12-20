@@ -8,8 +8,11 @@ import haxeon.ui.core.*;
 import haxeon.ui.theme.TextRole;
 import std.text.TextCursor;
 
-/** Search marking without splitting text runs or changing their wrapping. */
-struct HighlightedText implements Stateful<HighlightedTextState> implements Equatable {
+/**
+ * Text with every match of a search marked: styled text whose matches are spans of `Text.MarkClass`, so marking
+ * neither splits the text's shaping nor changes its wrapping, and the theme's mark rule gives the matches their look.
+ */
+struct HighlightedText implements Component implements Equatable {
 	/** The kind of component it is, "highlighted-text". */
 	public static final Kind = StyleType("highlighted-text");
 
@@ -75,105 +78,7 @@ struct HighlightedText implements Stateful<HighlightedTextState> implements Equa
 	public function kind():StyleType
 		return Kind;
 
-	/** Whether `other` describes the same HighlightedText. */
-	public function equals(other:HighlightedText):Bool {
-		return value == other.value && query == other.query && color == other.color && textStyle == other.textStyle
-			&& role == other.role
-			&& (style == null
-			|| other.style == null ? style == other.style : std.Diff.mask(style, other.style) == 0);
-	}
-
-	public function createState(context:BuildContext):HighlightedTextState
-		return HighlightedTextState();
-
-	public function body(context:BuildContext, state:HighlightedTextState):ViewRoot {
-		var node = Text(value, style, color, textStyle, role).makeNode(context);
-		var ranges = matches(value, query);
-		var fonts = context.fonts;
-		if (ranges.length == 0 || fonts == null) return node;
-		var text = node.textStyle, paragraph = node.paragraphStyle;
-		var foreground = node.textColor, accent = context.theme.tokens.accent;
-		var resource = state.layout(fonts);
-		resource.update(value, text, paragraph, foreground,
-			Color.rgba(accent.red, accent.green, accent.blue, 0.20), ranges, query);
-		node.visualKind = LayoutVisualKind.Custom;
-		node.intrinsicContent = resource.content;
-		return node;
-	}
-}
-
-/** A highlighted text's state while it is mounted: the layout it draws its marked text with, once it has a match. */
-class HighlightedTextState implements Disposable {
-	var made:Null<SearchTextLayout> = null;
-
-	internal function new() {}
-
-	/** The layout, made with `fonts` when first asked for. */
-	internal function layout(fonts:FontCollection):SearchTextLayout {
-		var current = made;
-		if (current != null) return current;
-		var layout = SearchTextLayout(fonts);
-		made = layout;
-		return layout;
-	}
-
-	public function dispose():Void {
-		var current = made;
-		if (current != null) current.dispose();
-		made = null;
-	}
-}
-
-internal class SearchTextLayout implements Disposable {
-	public final content:LayoutRenderableContent;
-	final layout:TextLayout;
-	final measurement:LayoutMeasuredContent;
-	var value:String = "";
-	var text:TextStyle;
-	var paragraph:ParagraphStyle;
-	var highlight:Color = Color.rgba(0, 0, 0, 0);
-	var ranges:Array<{start:Int, end:Int}> = [];
-	var query:String = "";
-	var foreground:Color = Color.rgba(0, 0, 0, 0);
-	public function new(fonts:FontCollection) {
-		text = TextStyle();
-		paragraph = ParagraphStyle();
-		layout = TextLayout.create(fonts, "", 100000, text, paragraph);
-		measurement = LayoutMeasuredContent(constraints -> {
-			var width = constraints.maxWidth.clamp(1, 100000);
-			if (layout.width != width) layout.update(value, width, text, paragraph);
-			var size = layout.measure();
-			return LayoutMeasureResult(width.min(size.width), size.height);
-		});
-		content = LayoutRenderableContent(measurement, (canvas, _) -> {
-			for (range in ranges) for (rect in layout.selectionRects(TextPosition(range.start, 0),
-				TextPosition(range.end, 0)))
-				canvas.fillRectIfPositive(rect, highlight);
-			canvas.drawText(layout, 0, 0);
-		});
-	}
-	public function update(value:String, text:TextStyle, paragraph:ParagraphStyle, foreground:Color,
-			highlight:Color, ranges:Array<{
-				start:Int,
-				end:Int
-			}>, query:String):Void {
-		// The ranges follow from the value and the query.
-		if (value == this.value && query == this.query && text == this.text && paragraph == this.paragraph
-			&& foreground == this.foreground && highlight == this.highlight) return;
-		this.query = query;
-		this.foreground = foreground;
-		this.value = value;
-		this.text = text;
-		this.paragraph = paragraph;
-		this.highlight = highlight;
-		this.ranges = ranges;
-		layout.update(value, layout.width, text, paragraph);
-		layout.setColor(foreground);
-		measurement.invalidate();
-		content.invalidatePaint();
-	}
-	public function dispose():Void {
-		content.dispose();
-		layout.dispose();
-	}
+	public function body(context:BuildContext):ViewRoot
+		return Text(StyledText.marked(value, Text.MarkClass, matches(value, query)), style, color, textStyle, role)
+			.makeNode(context);
 }

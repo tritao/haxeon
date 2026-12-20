@@ -117,6 +117,11 @@ class ExplorerVisualCases {
 			case ExplorerVisualCase.GraphicsGradients: state.selectedPage = "graphics-gradients";
 			case ExplorerVisualCase.Graphics3d: state.selectedPage = "graphics-3d";
 			case ExplorerVisualCase.GraphicsDecorations: state.selectedPage = "graphics-decorations";
+			case ExplorerVisualCase.StyledText: state.selectedPage = "styled-text";
+			case ExplorerVisualCase.StyledTextLight:
+				state.selectedPage = "styled-text";
+				state.lightTheme = true;
+				explorer.context.setTheme(UiExplorer.makeTheme(true));
 			default: return false;
 		}
 		return true;

@@ -22,6 +22,8 @@ class ExplorerState implements Observable {
 	public var selectedPage:String = "overview";
 	/** Rows of static labels the lists page shows below its list, for measuring scrolling within a larger scene. */
 	public var scrollMeasureFillerRows:Int = 0;
+	/** The frame of the styled-text measurement, which shifts the styles of its long paragraph; -1 when not measuring. */
+	public var styledMeasureFrame:Int = -1;
 	public var searchText:String = "";
 	/** User override; a non-positive value selects the responsive default. */
 	public var catalogWidth:Float = -1.0;

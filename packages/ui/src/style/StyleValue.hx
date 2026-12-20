@@ -276,6 +276,10 @@ class StyleValue {
 	public static function fontStyle(value:haxeon.ui.TextStyle.FontStyle):StyleValue
 		return StyleScalarValue(StyleProperty.FontStyle, TextCodes.fontStyle(value));
 
+	/** Sets `StyleProperty.TextDecorationLine`, the lines a text span draws; for rules of text spans only. */
+	public static function textDecorationLine(value:haxeon.ui.TextStyle.TextDecorationLine):StyleValue
+		return StyleScalarValue(StyleProperty.TextDecorationLine, TextCodes.decorationLine(value));
+
 	/** Sets `StyleProperty.TextWrap`. */
 	public static function textWrap(value:haxeon.ui.TextStyle.TextWrap):StyleValue
 		return StyleScalarValue(StyleProperty.TextWrap, TextCodes.wrap(value));

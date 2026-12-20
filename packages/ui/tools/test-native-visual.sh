@@ -16,7 +16,8 @@ inspector=$(mktemp --suffix=.png)
 lists=$(mktemp --suffix=.png)
 inspector_unbatched=$(mktemp --suffix=.png)
 lists_unbatched=$(mktemp --suffix=.png)
-trap 'rm -f "$inspector" "$lists" "$inspector_unbatched" "$lists_unbatched"' EXIT
+styled=$(mktemp --suffix=.png)
+trap 'rm -f "$inspector" "$lists" "$inspector_unbatched" "$lists_unbatched" "$styled"' EXIT
 export NKUI_TEST_FONT_PATH=${NKUI_TEST_FONT_PATH:-"$nativekit_dir/modules/canvas/vendor/skribidi/example/data/IBMPlexSans-Regular.ttf"}
 export NKUI_COLOR_FONT_PATH=${NKUI_COLOR_FONT_PATH:-"$nativekit_dir/modules/canvas/vendor/skribidi/example/data/NotoColorEmoji-Regular.ttf"}
 export NKUI_SHOWCASE_IMAGE_PATH=${NKUI_SHOWCASE_IMAGE_PATH:-"$nativekit_dir/vendor/sokol/assets/logo_s_large.png"}
@@ -45,6 +46,7 @@ capture() {
 
 capture 34 "$inspector"
 capture 6 "$lists"
+capture 35 "$styled"
 # Batched draws (ADR 0010, section 6) must paint exactly what one draw per mesh paints.
 NKCANVAS_RENDER_BATCHING=0 capture 34 "$inspector_unbatched"
 NKCANVAS_RENDER_BATCHING=0 capture 6 "$lists_unbatched"
@@ -107,4 +109,31 @@ for row in range(11):
     if len(bright) < 20:
         raise SystemExit(f"List row {row + 415} has too few visible text pixels: {len(bright)}")
 print("PASS: the rows of a list jumped far down its content show their labels")
+PY
+
+# The Styled Text page: the links of its mixed-run paragraph are underlined on their own lines, none below the
+# paragraph's panel, and the application's strikethrough crosses the old price.
+python3 - "$styled" <<'PY'
+import sys
+from PIL import Image
+
+image = Image.open(sys.argv[1]).convert("RGB")
+if image.size != (1280, 900):
+    raise SystemExit(f"Unexpected showcase size: {image.size}")
+
+def link(pixel):
+    red, green, blue = pixel
+    return blue > 180 and blue - red > 120
+
+def count(test, left, top, right, bottom):
+    return sum(1 for y in range(top, bottom) for x in range(left, right) if test(image.getpixel((x, y))))
+
+if count(link, 250, 595, 1010, 685) < 200:
+    raise SystemExit("The mixed-run paragraph shows too few link pixels")
+stray = count(link, 242, 686, 1020, 800)
+if stray:
+    raise SystemExit(f"{stray} link pixels lie below the mixed-run paragraph")
+if count(lambda pixel: pixel[0] > 180 and pixel[1] < 120, 295, 430, 340, 452) < 10:
+    raise SystemExit("The old price is not struck through")
+print("PASS: styled paragraphs decorate their own lines")
 PY

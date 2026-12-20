@@ -6,6 +6,12 @@ package haxeon.ui.style;
  * is no conversion from `String`.
  */
 abstract StyleType(String) to String {
+	/**
+	 * The type a span of text resolves as (`Text.SpanKind`), under its paragraph's style. Only rules of this type may
+	 * set a span's lines and mark (`StyleProperty.spanOnly`).
+	 */
+	public static final TextSpan = StyleType("span");
+
 	/** A type named `name`; declare it once, on the widget it is the type of. */
 	public inline function new(name:String)
 		this = name;

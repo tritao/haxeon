@@ -25,6 +25,12 @@ enum ShowcaseRun {
 	ScrollMeasure(fillerRows:Int);
 
 	/**
+	 * Shows the Styled Text page with a long paragraph of mixed runs whose styles shift by a word each frame, so each of
+	 * `SCROLL_FRAMES` frames shapes, lays out and paints it again: the render-cost scene of styled text (ADR 0048).
+	 */
+	StyledMeasure;
+
+	/**
 	 * A seeded random walk of real input over the explorer (`ExplorerSoak`) for `frames` frames, with two memory
 	 * checkpoints, and an allocation census between them written to `allocationCensus` when one is named.
 	 */

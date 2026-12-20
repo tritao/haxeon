@@ -4,8 +4,9 @@ Date: 2026-12-19
 
 ## Status
 
-Proposed. Builds on [ADR 0043](0043-one-cascade-for-style.md), whose decision 3 made text styling part of the cascade,
-on [ADR 0009](0009-retained-layout-engine.md), whose solver measures text and whose scene record carries it, and on
+Accepted; steps 1 to 4 done, links (step 5) and inline icons (step 6) to come. Builds on
+[ADR 0043](0043-one-cascade-for-style.md), whose decision 3 made text styling part of the cascade, on
+[ADR 0009](0009-retained-layout-engine.md), whose solver measures text and whose scene record carries it, and on
 [ADR 0012](0012-text-model.md) for positions in text.
 
 ## Context
@@ -46,8 +47,8 @@ and the scene record carries the text with one `text_style` that the scene build
    measured once per layout, and registers each font file as a CSS family of its own, with no weight or style
    descriptors.
 6. **Text is plumbed as a `String`.** `Text.value`, `RenderNode.text`, the frame comparison and the solver's measure
-   keys compare strings; restyling without a build (`NeedsStyle`) resolves a node again from its stored identity and
-   states; interaction states, focus and accessibility elements are keyed by `NodeId`; the solver's only text query is
+   keys compare strings; a theme, token or state change restyles a node by building its body again (a body is kept
+   only while its style inputs are unchanged); interaction states, focus and accessibility elements are keyed by `NodeId`; the solver's only text query is
    `nkui_layout_session_measure_text`.
 
 What is missing is a value for styled text, a way for its spans to take their style from the cascade, one run model
@@ -67,13 +68,14 @@ through the text path from measurement to the scene record and both engines, and
    with its family's bold, italic and bold italic faces where the platform has them (Fontconfig and CoreText find
    them; the Windows candidates already hold a family's styles), so bold on a desktop `UiHost` is a real face. A role
    may set a weight: headings take `headingFontWeight`, `SemiBold` by default, through `StyleValue.fontWeightToken`.
-2. **Text content is styled text, and plain text stays a string.** `StyledText` is a struct of the whole text as one
-   `String` and its spans, null for plain text, with an inline `@:from String`: a string is styled text with no spans,
-   and converting one allocates nothing. `Text`, `Text.makeNode`, truncation and `LiveText` take `StyledText` alone, so
+2. **Text content is styled text, and plain text stays a string.** `StyledText` is an abstract over a struct of the
+   whole text and its spans, none for plain text, with an inline `@:from String` (a struct cannot convert implicitly,
+   an abstract over one can, at no cost): a string is styled text with no spans, and converting one allocates nothing. `Text`, `Text.makeNode`, truncation and `LiveText` take `StyledText` alone, so
    there is one content type. `RenderNode.text` stays the flat `String`, and the node gains its runs, null for plain
    text, so every existing string comparison, measure key and cache key is unchanged for plain text. Styled text is
    built by appending: `StyledText.of("3 ").span(Text.StrongClass, "files").plain(" changed")`, so code never computes
-   an offset. A span is a range of the text, the style classes it adds, an optional local `TextStyleOverride`, and
+   an offset. Appending is linear: the texts of one chain share their pieces and spans, the newest pushes onto them, a
+   branch copies its own, and the text is joined once when it is read. A span is a range of the text, the style classes it adds, an optional local `TextStyleOverride`, and
    either a link (decision 6) or an inline object (decision 7). Spans are not nodes: they have no box and no layout
    style, and they nest only by classes, not by tree.
 3. **A span's style comes from the cascade, and follows it.** A span resolves under its paragraph's computed style as
@@ -83,10 +85,11 @@ through the text path from measurement to the scene record and both engines, and
    inherited text properties apply to it: font, size, weight, style, letter spacing, colour, and the new
    `TextDecorationLine` (none, underline or line-through, with its colour; `TextDecoration` already names the editor's
    decorations) and `TextMark` (a background colour behind the span's glyphs). Box, paragraph and layout properties of
-   a span rule are ignored, and the registry's check rejects a span-only property on a box. The node keeps its spans'
-   identities, so the restyle path (`NeedsStyle`) resolves them again with the node, for a theme or token change or a
-   link's state, and derives both run lists again; the impact is paint only when only paint runs changed, and a text
-   layout change otherwise. The theme gives rules over tokens for `StrongClass` (weight), `EmphasisClass` (italic),
+   a span rule are ignored, and a rule that sets a span-only property for anything but a span is refused when it is
+   made. Spans resolve when their text node is built, and restyle as every node does: a theme, token or sheet change
+   builds again the bodies whose styles it changes, and their spans with them, and a `LiveText` derives its runs again
+   when its value changes, without a build. A node whose runs change over the same text is a text layout change when
+   its shaping runs changed, and paint only when only its paint runs did. The theme gives rules over tokens for `StrongClass` (weight), `EmphasisClass` (italic),
    `CodeClass` (monospace, a mark colour), `MarkClass` (the search highlight) and `LinkClass` (accent colour,
    underline), beside `Text`'s own rules.
 4. **One run model with two halves: shaping runs and paint runs.** A text node's resolved spans give two sorted,
@@ -167,7 +170,7 @@ soak's retention check, and the native and web visual checks, whose goldens chan
 weight, a style or runs. The soak's `build_per_frame` and the census bound what a step may add for plain text: none of
 them should allocate more per frame or keep more live. Step 2 keeps the editor's per-keystroke cost (its ASCII edit path
 and paint-only recolouring) where it is. Step 4, once `Text` takes styled text, adds a render-cost scene of a long
-paragraph in mixed runs; steps 4 and 5 add a showcase page of styled paragraphs with links, checked on both targets.
+paragraph in mixed runs (the showcase's `--ui-styled-measure`); steps 4 and 5 add a showcase page of styled paragraphs with links, checked on both targets.
 
 ## Consequences
 
@@ -177,7 +180,7 @@ paragraph in mixed runs; steps 4 and 5 add a showcase page of styled paragraphs 
 - A colour, mark or decoration change, a link's hover included, is paint only, and never breaks shaping.
 - Bold and italic exist, for whole nodes and for spans, from faces the program ships or the system has, named as
   `FontWeight.Bold` rather than a number.
-- A span is styled by classes and theme tokens like any node, follows theme changes without a build, and a misspelt
+- A span is styled by classes and theme tokens like any node, follows theme changes as its node does, and a misspelt
   class is still a compile error.
 - Plain text is a `String` end to end and costs what it does today.
 - The scene record, the measurement API and the session's text queries carry runs, and the web engine must keep

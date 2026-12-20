@@ -4,6 +4,9 @@ import haxeon.ui.style.StyleIdentity;
 import haxeon.ui.style.StyleType;
 
 import haxeon.ui.Color;
+import haxeon.ui.FontCollection.FontFamily;
+import haxeon.ui.StyledText;
+import haxeon.ui.core.LiveTextBinding.LiveTextNode;
 import haxeon.ui.core.RenderNode;
 import haxeon.ui.LayoutStyle;
 import haxeon.ui.TextStyle;
@@ -39,6 +42,24 @@ struct Text implements View implements Equatable {
 	/** The class of text in `TextRole.Button`. */
 	public static final ButtonLabelClass = StyleClass("button-label");
 
+	/** The style type a span of styled text resolves as, under its paragraph's style. */
+	public static final SpanKind = StyleType.TextSpan;
+
+	/** The class of a span of strong text: the theme makes it bold. */
+	public static final StrongClass = StyleClass("strong");
+
+	/** The class of a span of emphasized text: the theme slants it. */
+	public static final EmphasisClass = StyleClass("emphasis");
+
+	/** The class of a span of code in running text: the theme sets it in the monospace font, on a mark. */
+	public static final CodeClass = StyleClass("code");
+
+	/** The class of a span a search found: the theme marks it. */
+	public static final MarkClass = StyleClass("mark");
+
+	/** The class of a link's span: the theme gives it the accent color and an underline. */
+	public static final LinkClass = StyleClass("link");
+
 	/**
 	 * The theme's rules for the text roles, over its tokens. A role sets only what makes it the role; the rest, the
 	 * color of headings and labels included, is inherited.
@@ -63,6 +84,20 @@ struct Text implements View implements Equatable {
 			StyleValue.textWrap(TextWrap.None),
 			StyleValue.colorToken(StyleProperty.TextColor, \ThemeTokens.textOnAccent),
 			StyleValue.lineHeight(0.0)
+		]),
+		ThemeRules.rule(ThemeRules.select(SpanKind, StrongClass),
+			[StyleValue.fontWeightToken(\ThemeTokens.strongFontWeight)]),
+		ThemeRules.rule(ThemeRules.select(SpanKind, EmphasisClass), [StyleValue.fontStyle(FontStyle.Italic)]),
+		ThemeRules.rule(ThemeRules.select(SpanKind, CodeClass), [
+			StyleValue.font(FontFamily.Monospace),
+			StyleValue.colorToken(StyleProperty.TextMark, \ThemeTokens.codeBackground)
+		]),
+		ThemeRules.rule(ThemeRules.select(SpanKind, MarkClass), [
+			StyleValue.colorToken(StyleProperty.TextMark, \ThemeTokens.textHighlight)
+		]),
+		ThemeRules.rule(ThemeRules.select(SpanKind, LinkClass), [
+			StyleValue.colorToken(StyleProperty.TextColor, \ThemeTokens.accent),
+			StyleValue.textDecorationLine(TextDecorationLine.Underline)
 		])
 	];
 
@@ -122,8 +157,15 @@ struct Text implements View implements Equatable {
 		return node.applyTextComponents(text, paragraph, computed.getColor(StyleProperty.TextColor));
 	}
 
-	/** The text shown. */
-	public final value:String;
+	/**
+	 * What styles the spans of `node`, a text node `context` styled as `computed`: its spans resolve under that style and
+	 * shape and paint apart from the node's own text style and color.
+	 */
+	internal static function spanRuns(context:BuildContext, node:RenderNode, computed:ComputedStyle):TextSpanRuns
+		return TextSpanRuns(context, computed, node.textStyle, node.textColor);
+
+	/** The text shown, with its spans. */
+	public final value:StyledText;
 
 	/** The text's box. */
 	public final style:LayoutStyle;
@@ -137,9 +179,13 @@ struct Text implements View implements Equatable {
 	/** The theme text role it takes its typography from, such as body or heading. */
 	public final role:TextRole;
 
-	/** Text showing `value`, in the theme's body style unless `role` or `textStyle` say otherwise. */
-	public function new(value:String, ?style:LayoutStyle, ?color:Color, ?textStyle:TextStyleOverride, ?role:TextRole) {
-		this.value = value == null ? "" : value;
+	/**
+	 * Text showing `value`, in the theme's body style unless `role` or `textStyle` say otherwise; its spans take their
+	 * style from their classes over it.
+	 */
+	public function new(value:StyledText, ?style:LayoutStyle, ?color:Color, ?textStyle:TextStyleOverride,
+			?role:TextRole) {
+		this.value = value;
 		this.style = style == null ? LayoutStyle() : style;
 		this.color = color;
 		this.textStyle = textStyle;
@@ -162,12 +208,18 @@ struct Text implements View implements Equatable {
 		var local = color != null ? color : (textStyle != null ? textStyle.color : null);
 		var computed = context.resolveStyledLocal(id, identity, style, StyleState.empty(), local);
 		var nodeStyle = computed.toNodeStyle();
-		var node = live ? context.createLiveTextNode(id, nodeStyle, value)
+		var node = live ? context.createLiveTextNode(id, nodeStyle, value.text)
 			: context.createResolvedNode(id, LayoutVisualKind.Text, nodeStyle);
 		context.applyStyledFlags(node, identity, computed);
-		node.text = value;
+		node.text = value.text;
 		applyText(node, computed, textStyle);
-		node.semantics = Semantics(AccessibilityRole.Text, value);
+		if (live) {
+			var liveNode:LiveTextNode = cast node;
+			liveNode.styleSpans(spanRuns(context, node, computed), value);
+		} else if (!value.isPlain()) {
+			node.textRuns = spanRuns(context, node, computed).runs(value);
+		}
+		node.semantics = Semantics(AccessibilityRole.Text, value.text);
 		return node;
 	}
 }

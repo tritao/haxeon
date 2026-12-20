@@ -17,7 +17,7 @@ var active:Null<ShowcaseApp>;
 /** Called by the page before `main`: the canvas size, the lab (`mode` 1) or the explorer, a visual case, a benchmark. */
 function configure(width:Int, height:Int, mode:Int, visualCase:Int, benchmark:Int):Void {
 	var chosen = ShowcaseBenchmark.fromRaw(benchmark);
-	if (width <= 0 || height <= 0 || mode < 0 || mode > 1 || visualCase < -1 || visualCase > 34
+	if (width <= 0 || height <= 0 || mode < 0 || mode > 1 || visualCase < -1 || visualCase > 36
 		|| chosen == null || active != null)
 		throw BindingError.invalidArgument("ShowcaseWeb.configure", "Invalid showcase configuration");
 	canvasWidth = width;

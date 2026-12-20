@@ -100,6 +100,8 @@ function configure(arguments:Array<String>):Result<ShowcaseConfig, String> {
 				run = ScrollMeasure(0);
 			case "--ui-scroll-measure-large":
 				run = ScrollMeasure(260);
+			case "--ui-styled-measure":
+				run = StyledMeasure;
 			case "--ui-window-chrome-test":
 				run = WindowChromeTest;
 			case "--stats":

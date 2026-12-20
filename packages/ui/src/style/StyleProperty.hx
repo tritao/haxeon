@@ -50,7 +50,7 @@ internal enum abstract StyleRecord(Int) {
  */
 class StylePropertyBase {
 	/** How many properties there are. */
-	static inline var Count:Int = 58;
+	static inline var Count:Int = 61;
 
 	static var nextSlot:Int = 0;
 
@@ -497,6 +497,29 @@ class StyleProperty {
 		std.Diff.bit(\PaintStyle.tabWidth), 0, true,
 		StyleImpact.Layout | StyleImpact.TextLayout | StyleImpact.Paint);
 
+	/**
+	 * The lines a span of text draws over its glyphs, as `TextCodes.decorationLine` numbers them; text spans only, not
+	 * inherited. None by default.
+	 */
+	public static final TextDecorationLine:StyleIntegerProperty = StyleIntegerProperty("textDecorationLine",
+		\StyleBuilder.values.paint.textDecorationLine, \ComputedStyle.values.paint.textDecorationLine,
+		StyleRecord.Paint, std.Diff.bit(\PaintStyle.textDecorationLine), 0, false, StyleImpact.Paint);
+
+	/** The color of a span's lines; text spans only. Transparent by default, which draws them in the glyphs' color. */
+	public static final TextDecorationColor:StyleColorProperty = StyleColorProperty("textDecorationColor",
+		\StyleBuilder.values.paint.textDecorationColor, \ComputedStyle.values.paint.textDecorationColor,
+		StyleRecord.Paint, std.Diff.bit(\PaintStyle.textDecorationColor), Color.rgba(0.0, 0.0, 0.0, 0.0), false,
+		StyleImpact.Paint);
+
+	/** The color a span of text is marked with behind its glyphs; text spans only. Transparent, no mark, by default. */
+	public static final TextMark:StyleColorProperty = StyleColorProperty("textMark",
+		\StyleBuilder.values.paint.textMark, \ComputedStyle.values.paint.textMark, StyleRecord.Paint,
+		std.Diff.bit(\PaintStyle.textMark), Color.rgba(0.0, 0.0, 0.0, 0.0), false, StyleImpact.Paint);
+
+	/** Whether only rules for text spans (`StyleType.TextSpan`) may set `property`: a span's lines and mark. */
+	public static function spanOnly(property:StylePropertyBase):Bool
+		return property == TextDecorationLine || property == TextDecorationColor || property == TextMark;
+
 	/** The border's color. */
 	public static final BorderColor:StyleColorProperty = StyleColorProperty("borderColor",
 		\StyleBuilder.values.paint.borderColor, \ComputedStyle.values.paint.borderColor, StyleRecord.Paint,
@@ -610,7 +633,9 @@ class StyleProperty {
 			baseProperty(LetterSpacing), baseProperty(Font), baseProperty(FontWeight),
 			baseProperty(StyleProperty.FontStyle),
 			baseProperty(TextWrap), baseProperty(TextAlignment),
-			baseProperty(LineHeight), baseProperty(TextDirection), baseProperty(TabWidth), baseProperty(BorderColor),
+			baseProperty(LineHeight), baseProperty(TextDirection), baseProperty(TabWidth),
+			baseProperty(StyleProperty.TextDecorationLine), baseProperty(TextDecorationColor), baseProperty(TextMark),
+			baseProperty(BorderColor),
 			baseProperty(BorderWidth),
 			baseProperty(ShadowColor),
 			baseProperty(ShadowOffsetX), baseProperty(ShadowOffsetY), baseProperty(ShadowBlur),

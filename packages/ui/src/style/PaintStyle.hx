@@ -4,7 +4,8 @@ import haxeon.ui.Color;
 
 /**
  * The values of a computed style besides its node's (`NodeStyle`) and its chains and mask: border, shadow, opacity,
- * the colors of progress bars and sliders, and text. Each starts at its property's default.
+ * the colors of progress bars and sliders, text, and what a span of text draws with its glyphs. Each starts at its
+ * property's default.
  */
 internal struct PaintStyle implements Diffable implements Equatable {
 	public var borderColor:Color;
@@ -31,6 +32,9 @@ internal struct PaintStyle implements Diffable implements Equatable {
 	public var lineHeight:Float;
 	public var textDirection:Int;
 	public var tabWidth:Int;
+	public var textDecorationLine:Int;
+	public var textDecorationColor:Color;
+	public var textMark:Color;
 
 	public function new() {
 		borderColor = StyleProperty.BorderColor.defaultValue;
@@ -57,5 +61,8 @@ internal struct PaintStyle implements Diffable implements Equatable {
 		lineHeight = StyleProperty.LineHeight.defaultValue;
 		textDirection = StyleProperty.TextDirection.defaultValue;
 		tabWidth = StyleProperty.TabWidth.defaultValue;
+		textDecorationLine = StyleProperty.TextDecorationLine.defaultValue;
+		textDecorationColor = StyleProperty.TextDecorationColor.defaultValue;
+		textMark = StyleProperty.TextMark.defaultValue;
 	}
 }

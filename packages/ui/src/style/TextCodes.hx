@@ -3,12 +3,14 @@ package haxeon.ui.style;
 import haxeon.ui.FontCollection.FontFamily;
 import haxeon.ui.TextStyle.FontStyle;
 import haxeon.ui.TextStyle.TextAlignment;
+import haxeon.ui.TextStyle.TextDecorationLine;
 import haxeon.ui.TextStyle.TextDirection;
 import haxeon.ui.TextStyle.TextWrap;
 
 /**
  * The numbers the text properties of a computed style store their enums as (`StyleProperty.Font`, `FontStyle`,
- * `TextWrap`, `TextAlignment`, `TextDirection`), so they take the integer path of the cascade. Each is the enum's position.
+ * `TextWrap`, `TextAlignment`, `TextDirection`), so they take the integer path of the cascade. Each is the enum's
+ * position; a span's lines (`TextDecorationLine`) are their bits.
  */
 class TextCodes {
 	/** The number of `value`. */
@@ -37,6 +39,18 @@ class TextCodes {
 	/** The slant numbered `code`. */
 	public static function fontStyleOf(code:Int):FontStyle
 		return code == 1 ? FontStyle.Italic : FontStyle.Normal;
+
+	/** The number of `value`: its bits. */
+	public static inline function decorationLine(value:TextDecorationLine):Int
+		return value.bits;
+
+	/** The lines numbered `code`. */
+	public static function decorationLineOf(code:Int):TextDecorationLine {
+		var lines = TextDecorationLine.None;
+		if (code & TextDecorationLine.Underline.bits != 0) lines = lines.with(TextDecorationLine.Underline);
+		if (code & TextDecorationLine.Strikethrough.bits != 0) lines = lines.with(TextDecorationLine.Strikethrough);
+		return lines;
+	}
 
 	/** The number of `value`. */
 	public static function wrap(value:TextWrap):Int

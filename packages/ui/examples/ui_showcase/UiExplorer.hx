@@ -56,6 +56,7 @@ import nativekit.ffi.NativeKitTypes;
 import pages.DecorationsPage;
 import pages.EffectsPage;
 import pages.ListsPage;
+import pages.StyledTextPage;
 import shell.ExplorerShell;
 import shell.OverlayHost;
 import std.bytes.Bytes;
@@ -150,6 +151,7 @@ class UiExplorer implements Disposable {
 		EffectsPage.installStyles(this);
 		listView = ListsPage.createListView(this);
 		DecorationsPage.installStyles(this);
+		StyledTextPage.installStyles(this);
 	}
 
 	/** Turns on the UI's checks and cost reports that `diagnostics` asks for. */
@@ -216,6 +218,13 @@ class UiExplorer implements Disposable {
 		state.scrollMeasureFillerRows = fillerRows;
 		state.inspector.open = false;
 		state.listScroll.jumpTo(0.0, frame * 24.0);
+	}
+
+	/** Shows the Styled Text page's long paragraph of mixed runs, its styles shifted by `frame` words. */
+	public function setStyledMeasureFrame(frame:Int):Void {
+		state.selectedPage = "styled-text";
+		state.styledMeasureFrame = frame;
+		state.inspector.open = false;
 	}
 
 	/**

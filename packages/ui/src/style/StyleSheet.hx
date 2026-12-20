@@ -209,6 +209,12 @@ class StyleRule {
 			declarations:Array<StyleValue>, order:Int, ?condition:EnvironmentCondition) {
 		if (selector == null || declarations == null || declarations.length == 0)
 			throw Exception("Style rules require a selector and declarations");
+		if (selector.widgetType != StyleType.TextSpan.name) {
+			for (declaration in declarations) {
+				if (StyleProperty.spanOnly(declaration.property))
+					throw Exception('Style property ${declaration.property.name} applies to text spans only');
+			}
+		}
 		this.stylesheet = stylesheet == null ? "" : stylesheet;
 		this.selector = selector;
 		this.declarations = declarations.copy();

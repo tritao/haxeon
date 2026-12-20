@@ -407,6 +407,16 @@ class BuildContext {
 			styleSheet, local, environment, localTextColor, scopedSheets);
 	}
 
+	/**
+	 * The style of a span of text that `identity` names, under its paragraph's style `parent` (ADR 0048). A span has no
+	 * node, so it has no interaction states and no local style.
+	 */
+	internal function resolveSpan(parent:ComputedStyle, identity:StyleIdentity):ComputedStyle {
+		tokensRevision();
+		return styleResolver.resolveIdentity(identity, StyleState.empty(), parent, theme.styles, styleSheet, null,
+			environment, null, scopedSheets);
+	}
+
 	/** Non-boxing internal equivalent of `resolveStyled` when `local` and `authored` are known non-null. */
 	internal function resolveStyledLocal(id:NodeId, identity:StyleIdentity, local:LayoutStyle,
 			authored:StyleState = StyleState.empty(), ?localTextColor:haxeon.ui.Color,
@@ -2052,7 +2062,7 @@ class BuildContext {
 	 * The live text binding of the text keyed `key` in the current slot, made by its first build with `read` and released
 	 * with its node: a per-node binding, which is not component state (ADR 0044).
 	 */
-	internal function liveTextBinding(key:String, escaping read:Void->String):LiveTextBinding {
+	internal function liveTextBinding(key:String, escaping read:Void->haxeon.ui.StyledText):LiveTextBinding {
 		return cast nodeBinding(id("bound-text:" + key),
 			() -> (LiveTextBinding(read, this):Dynamic),
 			binding -> (cast binding:LiveTextBinding).dispose());

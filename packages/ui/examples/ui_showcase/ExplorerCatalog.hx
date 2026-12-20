@@ -7,6 +7,7 @@ import pages.LayoutPage;
 import pages.ListsPage;
 import pages.OverlaysPage;
 import pages.OverviewPage;
+import pages.StyledTextPage;
 import pages.TextPage;
 import pages.WebViewPage;
 import pages.WindowChromePage;
@@ -51,6 +52,21 @@ class ExplorerCatalog {
 		],
 		(explorer, items) -> {
 		TextPage.build(explorer, items);
+	}),
+		ExplorerPage("styled-text", "Styled Text", "components", "Spans styled by class within one paragraph",
+		[
+			"styled",
+			"span",
+			"bold",
+			"italic",
+			"code",
+			"link",
+			"highlight",
+			"underline",
+			"strikethrough"
+		],
+		(explorer, items) -> {
+		StyledTextPage.build(explorer, items);
 	}),
 		ExplorerPage("layout", "Layout", "components", "Composable layout primitives",
 		[

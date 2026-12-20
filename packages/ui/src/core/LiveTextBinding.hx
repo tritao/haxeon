@@ -1,18 +1,20 @@
 package haxeon.ui.core;
 
+import haxeon.ui.StyledText;
 import haxeon.ui.core.RenderNode;
 import haxeon.ui.style.ComputedStyle;
+import haxeon.ui.widgets.text.TextSpanRuns;
 
 /** Internal dependency owner for LiveText: the text of one live text node. */
 internal class LiveTextBinding extends NodeBinding {
-	var read:Void->String;
+	var read:Void->StyledText;
 	var node:Null<LiveTextNode>;
 	var attached = false;
-	var computed:String = "";
+	var computed:StyledText = "";
 
-	public private(set) var value:String = "";
+	public private(set) var value:StyledText = "";
 
-	public function new(escaping read:Void->String, context:BuildContext) {
+	public function new(escaping read:Void->StyledText, context:BuildContext) {
 		super(context);
 		this.read = read;
 		try evaluate(false) catch (error:Exception) {
@@ -24,12 +26,11 @@ internal class LiveTextBinding extends NodeBinding {
 	}
 
 	function compute():Void {
-		var next = read();
-		computed = next == null ? "" : next;
+		computed = read();
 	}
 
 	function apply(edit:Bool):Void {
-		if (value == computed) return;
+		if (value.equals(computed)) return;
 		value = computed;
 		var target = node;
 		if (target != null) {
@@ -38,7 +39,7 @@ internal class LiveTextBinding extends NodeBinding {
 			var owner = target.scopeOwner();
 			var described = owner == null ? target.semantics : owner.bodySemantics(target);
 			if (described != null) {
-				var next = described.with(label: computed);
+				var next = described.with(label: computed.text);
 				if (owner == null) target.semantics = next;
 				else owner.describeBody(target, next);
 			}
@@ -48,7 +49,7 @@ internal class LiveTextBinding extends NodeBinding {
 
 	function boundNode():Null<RenderNode> return node;
 
-	public function rebind(escaping next:Void->String):Void {
+	public function rebind(escaping next:Void->StyledText):Void {
 		if (!attached) {
 			read = next;
 			return;
@@ -86,6 +87,8 @@ internal class LiveTextBinding extends NodeBinding {
 internal class LiveTextNode extends RenderNode {
 	var submittedText:String;
 	var announcedText:String;
+	/* What styles its spans, from its last build; null before it is built. */
+	var spanRuns:Null<TextSpanRuns> = null;
 
 	public function new(id:NodeId, style:haxeon.ui.NodeStyle, value:String) {
 		super(id, LayoutVisualKind.Text);
@@ -94,9 +97,18 @@ internal class LiveTextNode extends RenderNode {
 		this.style = style;
 	}
 
-	public function setText(value:String):Void {
-		announcedText = value;
-		text = value;
+	/** Takes `value`, its runs derived by `runs`, which its build made, so later values style their spans alike. */
+	@:allow(haxeon.ui.widgets.text.Text) function styleSpans(runs:TextSpanRuns, value:StyledText):Void {
+		spanRuns = runs;
+		textRuns = value.isPlain() ? null : runs.runs(value);
+	}
+
+	public function setText(value:StyledText):Void {
+		var shown = value.text;
+		announcedText = shown;
+		text = shown;
+		var runs = spanRuns;
+		textRuns = value.isPlain() || runs == null ? null : runs.runs(value);
 	}
 
 	override public function submittedFingerprint():Int {

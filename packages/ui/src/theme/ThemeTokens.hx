@@ -60,6 +60,12 @@ class ThemeTokens implements Observable {
 	/** Selected items in lists and trees. */
 	public var selection:Color;
 
+	/** The mark behind text a search found (`Text.MarkClass`). */
+	public var textHighlight:Color;
+
+	/** The mark behind code in running text (`Text.CodeClass`). */
+	public var codeBackground:Color;
+
 	/** Informational status. */
 	public var info:Color;
 
@@ -89,6 +95,9 @@ class ThemeTokens implements Observable {
 
 	/** The weight of headings (`TextRole.Heading`). */
 	public var headingFontWeight:haxeon.ui.TextStyle.FontWeight = haxeon.ui.TextStyle.FontWeight.SemiBold;
+
+	/** The weight of strong text in a paragraph (`Text.StrongClass`). */
+	public var strongFontWeight:haxeon.ui.TextStyle.FontWeight = haxeon.ui.TextStyle.FontWeight.Bold;
 
 	/** The size of control labels (`TextRole.Label`). */
 	public var labelFontSize:Float = 14.0;
@@ -177,6 +186,8 @@ class ThemeTokens implements Observable {
 		separator = Color.rgba(textPrimary.red, textPrimary.green, textPrimary.blue, 0.14);
 		focusRing = Color.rgba(0.27, 0.52, 0.91, 1.0);
 		selection = Color.rgba(0.16, 0.29, 0.50, 1.0);
+		textHighlight = Color.rgba(accent.red, accent.green, accent.blue, 0.20);
+		codeBackground = Color.rgba(textPrimary.red, textPrimary.green, textPrimary.blue, 0.08);
 		info = Color.rgba(0.25, 0.61, 0.89, 1.0);
 		success = Color.rgba(0.26, 0.72, 0.45, 1.0);
 		warning = Color.rgba(0.95, 0.68, 0.23, 1.0);

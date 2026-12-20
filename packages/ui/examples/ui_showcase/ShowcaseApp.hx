@@ -145,6 +145,7 @@ class ShowcaseApp implements UiFrameApplication {
 			case Smoke: explorer.setSmokeFrame(rendered);
 			case StaticFrame: explorer.setSmokeFrame(1);
 			case ScrollMeasure(fillerRows): explorer.setScrollMeasureFrame(rendered, fillerRows);
+			case StyledMeasure: explorer.setStyledMeasureFrame(rendered);
 				#if !wasm
 			case Soak(frames, _, _):
 				var activeSoak = soak;
@@ -189,7 +190,7 @@ class ShowcaseApp implements UiFrameApplication {
 			case Frames(count): rendered >= count;
 			case Smoke: rendered >= TEST_FRAMES;
 			case StaticFrame: rendered >= (config.graphics ? 1 : TEST_FRAMES);
-			case ScrollMeasure(_): rendered >= SCROLL_FRAMES;
+			case ScrollMeasure(_), StyledMeasure: rendered >= SCROLL_FRAMES;
 			case Soak(frames, _, _): rendered >= frames;
 		}
 		if (done) finish();

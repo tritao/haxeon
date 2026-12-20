@@ -2,6 +2,7 @@ package haxeon.ui.widgets.text;
 
 import haxeon.ui.LayoutAxis;
 import haxeon.ui.LayoutStyle;
+import haxeon.ui.StyledText;
 import haxeon.ui.TextStyle;
 import haxeon.ui.core.BuildContext;
 import haxeon.ui.core.Key;
@@ -18,8 +19,8 @@ class MiddleEllipsisText implements View {
 	static final SlotKey = haxeon.ui.core.Key("middle-ellipsis-text");
 
 
-	/** The full text. */
-	public final value:String;
+	/** The full text, with its spans. */
+	public final value:StyledText;
 
 	/** Whether the ellipsis goes in the middle, keeping both ends, or at the end, keeping the start. */
 	public final middle:Bool;
@@ -39,7 +40,7 @@ class MiddleEllipsisText implements View {
 	var node:Null<RenderNode> = null;
 
 	/** A single line showing `value`, shortened with an ellipsis when it does not fit. */
-	public function new(value:String, middle:Bool = true, ?textStyle:TextStyleOverride) {
+	public function new(value:StyledText, middle:Bool = true, ?textStyle:TextStyleOverride) {
 		this.value = value;
 		this.middle = middle;
 		this.textStyle = textStyle;
@@ -56,7 +57,7 @@ class MiddleEllipsisText implements View {
 			var built = Text(value, style, null, labelOverride).makeNode(context);
 			built.truncation = middle ? TextTruncation.Middle : TextTruncation.End;
 			var described = built.semantics;
-			if (described != null) built.semantics = described.with(label: value);
+			if (described != null) built.semantics = described.with(label: value.text);
 			node = built;
 			return built;
 		});
