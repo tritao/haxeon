@@ -1,0 +1,119 @@
+# 50. Text-relative lengths: em and rem, and the user's text size
+
+Date: 2026-12-20
+
+## Status
+
+Proposed, revised after review. Builds on [ADR 0043](0043-one-cascade-for-style.md), whose cascade resolves every
+declaration in one place and whose rules refer to theme tokens, and on
+[ADR 0048](0048-styled-text-in-one-paragraph.md), whose spans resolve under their paragraph's style.
+
+## Context
+
+Every length in the style system is a logical pixel: a box's width and height, padding, gaps, corner radii, borders,
+shadows, and the text's own size, letter spacing and line height. Two things follow.
+
+1. **Nothing can follow the text.** A button whose label a rule makes larger keeps the padding, height and icon size it
+   had; a theme that wants its controls' spacing in proportion to its type scale writes each pixel value by hand. CSS
+   solves this with `em` (the element's font size) and `rem` (the root's), resolved when values are computed.
+2. **The user's text size does nothing.** `StyleEnvironment.textScale` exists and moves the environment's revision, but
+   only environment conditions read it. No host sets it, and no size follows it, though every platform the UI runs on has
+   a system text size (Dynamic Type, Android's font scale, Windows' text size, the browser's default font size).
+
+Font sizes do not all come through the cascade. `Text` and spans lay a `TextStyleOverride` over the computed text style
+after resolution (`TextStyleOverride.applyText`, `TextSpanRuns`), `DefaultTextStyle` applies declarations through
+`ComputedStyle.edit()` rather than the resolver, a few widgets build a `TextStyle` directly (`SearchPicker`, the editors'
+defaults), and the dock measures tab labels with a raw token while `Tabs` renders them through the cascade. Widget code
+also reads size tokens into `LayoutStyle` literals (`tokens.controlHeight` in `ComboBox` and `Select`, the tab header
+height in `Tabs`) and passes fixed icon sizes. `TextStyleOverride.lineHeight` is documented as a multiple of the font
+size but is passed on as pixels.
+
+## Decision
+
+1. **A length can be in pixels, ems or rems.** `Length` is a small struct (`Length.px(4)`, `Length.em(0.5)`,
+   `Length.rem(1)`) of an amount and a `LengthUnit` (`Px`, `Em`, `Rem`). Declarations of scalar length properties take a
+   `Length` (`StyleValue.childGap(Length.em(0.5))`, `StyleValue.fontSize(Length.rem(0.875))`), and so do scalar length
+   tokens: a theme chooses the unit of each token, and `lengthToken(property, \ThemeTokens.x)` refers to one. A compound
+   value (`Insets`, `LayoutAxis`, `CornerRadii`) is declared with one unit for all its lengths
+   (`StyleValue.padding(Insets(0.25, 0.5, 0.25, 0.5), Em)`, `StyleValue.width(LayoutAxis.fixed(10.0), Rem)`: an axis's
+   value, minimum and maximum, not its grow weight or a percentage), and its token forms name the unit at the rule. A
+   length property is one whose `StylePropertyBase.length` is set: sizes, padding, gaps, positions, radii, border width,
+   shadow offsets, blur and spread, font size, letter spacing and line height. Opacity, transform origins and aspect
+   ratio are not, nor are the typed values (`Decorations`, `Effects`, `Grid`); a unit other than pixels on them is a
+   compile error, as the declaration forms that take a `Length` exist only for length properties.
+2. **Units resolve in the builder, in a fixed order, as CSS computes them.** The builder applies declarations in cascade
+   order as now; a declaration in `Em` or `Rem` stores its amount and marks the property's slot with its unit, and any
+   later write of the property (a later declaration, inheritance, local style, a transition's value) clears the mark.
+   The builder carries what resolution needs as it carries the tokens: the root size and the parent's computed font
+   size. The resolver then runs: resolve the font size (`Em` against the parent's, `Rem` against the root size), apply
+   a font size transition, resolve every other marked length against the node's font size so animated or not (`Em`) or
+   the root size (`Rem`), then apply the other transitions, which interpolate pixels and write pixels. `build()`
+   resolves any marks still present the same way, so a style made through `edit()` (as `DefaultTextStyle` does) gets
+   units too. The computed style holds pixels only, so layout, paint, the native records and `NodeStyle` do not change,
+   and a child inherits the pixels its parent computed, as CSS inherits a computed `em` length. A builder with no mark
+   does no more than now. Fractional results are not rounded: layout already snaps geometry to device pixels.
+3. **The root size is a token at the user's text size:** `rem = ThemeTokens.rootFontSize × environment.textScale`, with
+   `rootFontSize` 16 by default. It does not depend on the tree, so a node resolves without its ancestors, and the
+   resolver's cache stays correct: an environment change already drops it, and the build context's token watch reads
+   `rootFontSize` always, not only when a rule names it. The default font size, with no rule, is `1rem`.
+4. **Pixels stay pixels; the text scale reaches text through `rem`.** As in CSS, a length in pixels is never scaled. The
+   theme's type tokens become `rem` lengths (`bodyFontSize` 1rem, `labelFontSize` 0.875rem, `headingFontSize` 1.5rem and
+   so on: the same pixels at scale 1), so every text the framework styles grows with the user's text size, and an `em`
+   under it follows. Nothing is scaled twice, because nothing is scaled except by the unit that says so.
+5. **Every way to give a font size takes a `Length`.** `TextStyleOverride`'s `fontSize`, `letterSpacing` and
+   `lineHeight` are `Length`s, resolved when the override is laid over the computed style (`applyText`,
+   `applyParagraph`, the span runs): `Em` against the computed font size the override lands on, `Rem` against the root
+   size. Its line height is a length like the property's, and its documentation says so; a line height in proportion
+   to the font is `Length.em(1.4)` (computed to pixels on its node and inherited as pixels, so a much larger child
+   under it should set its own). Widgets that build a `TextStyle` directly take their size from the computed style
+   instead, and the dock measures tab labels with the size the tab header computes.
+6. **Widget code gets `em` and `rem` as pixels from its context.** `LayoutStyle` stays in pixels: it is the explicit
+   override layer, and units inside its value types would leave its bare scalar fields (gaps, positions) without them
+   and make the structs a widget copies larger. A body that sizes a literal from the text calls `context.rem(amount)`
+   (from the root size; reading it makes the body depend on the root token and the text scale, so it runs again when
+   either changes) or `context.em(amount)` (from the font size the body inherits). The sites that read size tokens into
+   literals use these, and the tokens they read become `rem` lengths. `Icon`'s size is optional and defaults to
+   `context.rem(1)`; `Button` and the other controls that pass 16 stop passing it, and those that pass 14 pass
+   `context.rem(0.875)`.
+7. **The framework's spacing follows the text in `rem`,** chosen so that at text scale 1 every pixel is what it is now:
+   control and tab padding and minimum heights, gaps between a control's icon and label, menu and list row padding,
+   tooltip padding, and the default row extents of the virtual list and grid. `Density` stays a separate axis (target
+   size, not text size): its touch sizes are `rem` lengths too, so both apply. Grid tracks (`GridTrack.fixed`,
+   `GridTemplate.fill`) stay pixels in this decision; a track in `em`/`rem` is a later change to `GridTemplate`.
+8. **Hosts report the system text size.** Each host sets `textScale` from its platform's setting at start and when it
+   changes, where NativeKit exposes one; until a platform does, its scale stays 1. The showcase gets a text size control
+   and a visual case at a larger scale.
+
+A transition is keyed by a node's ID or else its widget type, so nodes of one type whose `em` lengths resolve
+differently can restart each other's transition; that holds today across classes, and is not changed here. The
+inspector shows a resolved length with what it came from (`12 (0.75em)`).
+
+## Steps
+
+1. **`Length` and units in declarations, resolved in the builder** (decisions 1–3): the `length` flag, the declaration
+   and token forms, the marks, the resolution order around transitions, `build()` for `edit()` styles, the root token's
+   watch, the inspector's source. Tests: each unit on each value kind, font size against the parent and other lengths
+   against the node, a later pixel declaration, inheritance and local style clearing the mark, an `em` length during a
+   font size transition, a `DefaultTextStyle` in `em`, the cache across a root token change and a text scale change, a
+   text scale change on a retained tree against a full build, and the frame allocation budget. No rule uses a unit yet,
+   so every golden is unchanged.
+2. **Every font size takes a `Length`** (decision 5): `TextStyleOverride` and its callers, span overrides, the direct
+   `TextStyle` sites and the dock's tab measurement. Test: each of those paths follows the text scale once.
+3. **Widget code's sizes from its context** (decision 6): `context.em`/`rem`, the token-reading literals, `Icon`'s
+   default and the controls' icon sizes.
+4. **Type and spacing tokens in `rem`** (decisions 4 and 7). Checked by every web and native golden being
+   pixel-identical at scale 1, then a showcase visual case at scale 1.5 with the showcase's text size control.
+5. **Hosts report the system text size** (decision 8), platform by platform as NativeKit exposes the setting; the web
+   host's is the browser's default font size over 16.
+
+Each step keeps retained frames equal to full ones (the framework test, the marks fuzz, the soak with every verifier)
+and adds no allocation per frame.
+
+## Consequences
+
+- A rule can size anything in proportion to the text, of its node or of the root, with CSS's meaning for both.
+- The user's system text size scales the interface's text and the framework's spacing, once hosts report it; an
+  application's own pixel lengths stay fixed until it uses `rem`, as on the web.
+- A theme's type and spacing tokens are `Length`s or rem amounts rather than pixels, which a custom theme follows.
+- Widget code sizes a literal from the text through its context, and a body that does so runs again when the text
+  scale changes.
