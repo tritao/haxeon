@@ -3,12 +3,13 @@ package portable;
 /**
  * The garbage collector, whichever compiler built the program: `std.memory.Collector` under Haxeon, the same natives bound
  * directly under stock Haxe, whose `hl.Gc` lacks most of them. Counts are `Float`s so both builds share one type. Off
- * HashLink, a build that stock Haxe type-checks for another target, the calls do nothing and the counts are 0.
+ * HashLink, a build that stock Haxe type-checks for another target, the calls do nothing and the counts are 0, as on Wasm GC,
+ * which leaves collection to the engine.
  */
 class Collector {
 	/** Collects as the collector would next: only what is young when young collections are on and no full one is due. */
 	public static function collect():Void {
-		#if haxeon
+		#if (haxeon && !wasmgc)
 		std.memory.Collector.collect();
 		#elseif hl
 		Natives.collect();
@@ -17,7 +18,7 @@ class Collector {
 
 	/** Collects everything now. */
 	public static function collectFully():Void {
-		#if haxeon
+		#if (haxeon && !wasmgc)
 		std.memory.Collector.collectFully();
 		#elseif hl
 		Natives.major();
@@ -236,7 +237,7 @@ class Collector {
 
 	/** Collections since the process started. */
 	public static function collections():Float {
-		#if haxeon
+		#if (haxeon && !wasmgc)
 		return std.memory.Collector.collections().toFloat();
 		#elseif hl
 		return Natives.collections();

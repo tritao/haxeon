@@ -188,7 +188,7 @@ for module in ["StringTools", "haxe.io.Bytes", "std.reactive.Signal", "portable.
     assert module in described, module
 assert not [module for module in described if module.startswith("runtime.wasm.")], "the Wasm host interface was described"
 types = {entry["path"]: entry for entry in model["types"]}
-assert (types["StringTools"]["package"], types["StringTools"]["source"]["position"]["file"]) == (None, "stdlib/StringTools.hx")
+assert (types["StringTools"]["package"], types["StringTools"]["source"]["position"]["file"]) == (None, "stdlib/compat/StringTools.hx")
 assert types["portable.toml.TomlParser"]["source"]["position"]["file"] == "lib/portable/portable/toml/TomlParser.hx"
 assert sys.argv[2] not in open(sys.argv[1]).read(), "this machine's path is in the description"
 PY
