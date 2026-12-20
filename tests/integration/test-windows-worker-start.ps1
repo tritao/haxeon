@@ -14,6 +14,7 @@ $Sdk = if ($env:HAXEON_SDK) { $env:HAXEON_SDK } else { Join-Path $RepoDir "out/s
 $Hl = Join-Path $Sdk "bin/hl.exe"
 if (-not (Test-Path $Hl)) { throw "No VM at ${Hl}: build the checkout first" }
 $env:PATH = (Join-Path $RepoDir "out") + ";" + (Join-Path $Sdk "bin") + ";" + $env:PATH
+$env:HL_STDOUT_FLUSH = "1"
 $Work = Join-Path ([IO.Path]::GetTempPath()) ("haxeon-worker-start-" + [Guid]::NewGuid().ToString("N"))
 $Main = "tests/tooling/WindowsWorkerStartMain.hx"
 

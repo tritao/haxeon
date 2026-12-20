@@ -117,15 +117,15 @@ class ListsPage {
 			? 'Sorted by ${state.tableColumns[state.tableSortColumn].label} (${state.tableSortAscending ? "asc" : "desc"})'
 			: "Unsorted";
 
+		var tokens = explorer.context.buildContext.theme.tokens;
 		var viewportStyle = LayoutStyle {
 			width = LayoutAxis.grow(),
-			height = LayoutAxis.fixed(330.0),
-			background = explorer.state.lightTheme
-				? UiExplorer.color(0.95, 0.97, 1.0) : UiExplorer.color(0.08, 0.11, 0.17),
-			radius = CornerRadii.all(6.0)
+			height = LayoutAxis.fixed(340.0),
+			background = tokens.surface,
+			radius = CornerRadii.all(7.0)
 		};
 
-		var table = TableView(sorted.length, state.tableColumns, 34.0, (row, column) -> {
+		var table = TableView(sorted.length, state.tableColumns, 36.0, (row, column) -> {
 			var entry = sorted[row];
 			var textValue = switch column.key {
 				case "name": entry.name;
@@ -135,19 +135,23 @@ class ListsPage {
 				case "buildMs": '${entry.buildMs} ms';
 				default: "";
 			};
-			var color:Null<Color> = column.key == "status" ? statusColor(entry.status,
-				explorer.state.lightTheme) : null;
+			var color:Null<Color> = column.key == "status"
+				? statusColor(entry.status, explorer.state.lightTheme)
+				: (column.key == "category" ? tokens.textSecondary : null);
 			var cellStyle = LayoutStyle {
 				width = LayoutAxis.grow(),
 				height = LayoutAxis.grow(),
-				padding = Insets(10.0, 7.0, 10.0, 7.0),
+				padding = Insets(10.0, 8.0, 10.0, 8.0),
 				background = row % 2 == 0
 					? Color.rgba(0.0, 0.0, 0.0, 0.0)
 					: (explorer.state.lightTheme
-					? UiExplorer.color(0.95, 0.97, 1.0) : UiExplorer.color(0.11, 0.14, 0.20))
+					? UiExplorer.color(0.96, 0.97, 0.99) : UiExplorer.color(0.10, 0.13, 0.19))
 			};
-			return Text(textValue, cellStyle, color, TextStyleOverride.text(13.0));
-		}, viewportStyle, row -> sorted[row].name, null, 720.0, 330.0, 34.0,
+			var overrideStyle = column.key == "name"
+				? TextStyleOverride.text(13.0, fontWeight: haxeon.ui.TextStyle.FontWeight.Medium)
+				: TextStyleOverride.text(13.0);
+			return Text(textValue, cellStyle, color, overrideStyle);
+		}, viewportStyle, row -> sorted[row].name, null, 720.0, 340.0, 36.0,
 			state.tableSelectedRow, row -> {
 			state.tableSelectedRow = row;
 		}, state.tableSelectedColumn, (row, column) -> {
@@ -159,12 +163,19 @@ class ListsPage {
 			state.tableSortRevision++;
 		});
 
+		var tableFrame = Column([explorer.keyed("table-view", table)], LayoutStyle {
+			width = LayoutAxis.grow(),
+			height = LayoutAxis.fit(),
+			padding = Insets(1.0, 1.0, 1.0, 1.0),
+			background = tokens.border,
+			radius = CornerRadii.all(8.0)
+		});
 		return Column([
 			explorer.keyed("meta", Row([
 				explorer.keyed("selected", explorer.caption(selectedInfo)),
 				explorer.keyed("sort", explorer.caption(sortInfo))
 			], explorer.rowStyle(16.0))),
-			explorer.keyed("table-view", table)
+			explorer.keyed("table-frame", tableFrame)
 		], LayoutStyle {
 			width = LayoutAxis.grow(),
 			height = LayoutAxis.fit(),

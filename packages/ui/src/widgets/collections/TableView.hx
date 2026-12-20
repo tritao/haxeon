@@ -4,14 +4,17 @@ import haxeon.ui.core.ViewRoot;
 import haxeon.ui.style.StyleType;
 
 import haxeon.ui.Color;
+import haxeon.ui.Insets;
 import haxeon.ui.LayoutAxis;
 import haxeon.ui.LayoutStyle;
+import haxeon.ui.TextStyle.FontWeight;
 import haxeon.ui.Transform2D;
 import haxeon.ui.core.BuildContext;
 import haxeon.ui.core.Key;
 import haxeon.ui.core.NodeId;
 import haxeon.ui.core.RenderNode;
 import haxeon.ui.core.Stateful;
+import haxeon.ui.core.TextStyleOverride;
 import haxeon.ui.core.UiEvent;
 import haxeon.ui.core.UiKey;
 import haxeon.ui.core.View;
@@ -244,6 +247,7 @@ struct TableView implements Stateful<TableState> implements Equatable {
 				if (child == null)
 					throw Exception('TableView cell builder returned null for $row,${columnData.key}');
 				return TableSelectionCell(child,
+					state.selectedRow == row,
 					state.selectedRow == row && state.selectedColumn == column);
 			}, bodyStyle, (row:Int, column:Int) -> {
 			var rowKey = rowKeyForIndex == null ? '$row' : rowKeyForIndex(row);
@@ -266,12 +270,15 @@ struct TableView implements Stateful<TableState> implements Equatable {
 			toggleSort(state, index);
 		}, state.sortColumn, state.sortAscending);
 		var children:Array<Keyed> = [Keyed("header", header), Keyed("body", body)];
+		var rootStyle = viewportStyle;
+		rootStyle.clipHorizontal = true;
+		rootStyle.clipVertical = true;
 		// The table root owns the grid semantics; the nested body remains a scroll region.
 		var semantics = Semantics(AccessibilityRole.Grid, setSize: rowCount * columns.length, rowCount:,
 			columnCount: columns.length);
 		var grid = haxeon.ui.core.RootModifier();
 		grid.semantics = semantics;
-		return context.build(Column(children, viewportStyle), grid);
+		return context.build(Column(children, rootStyle), grid);
 	}
 
 	/** Resizes a column, clamping interactive changes to a usable minimum. */
@@ -394,24 +401,30 @@ private class TableHeader implements View {
 
 	public function build(context:BuildContext):ViewRoot {
 		return context.withSlot(SlotKey, () -> {
+			var tokens = context.theme.tokens;
 			var viewportStyle = LayoutStyle {
 				width = LayoutAxis.grow(),
 				height = LayoutAxis.fixed(headerHeight),
+				direction = LayoutDirection.TopToBottom,
+				background = tokens.surfaceRaised,
 				clipHorizontal = true,
 				clipVertical = true
 			};
 			var viewport = context.createNode(context.rootId("header-viewport"), LayoutVisualKind.Box, viewportStyle);
+			var rowHeight = (headerHeight - 1.0).max(1.0);
 			var contentStyle = LayoutStyle {
 				width = LayoutAxis.fixed(totalWidth),
-				height = LayoutAxis.fixed(headerHeight),
+				height = LayoutAxis.fixed(rowHeight),
 				transform = Transform2D.identity().translated(-controller.offsetX, 0.0)
 			};
 			var headerCells:Array<Keyed> = [];
 			for (index in 0...columns.length) {
 				var column = columns[index];
 				var columnIndex = index;
+				var sorted = sortColumn == columnIndex;
 				headerCells.push(Keyed('column:${column.key}', TableHeaderCell(column, columnIndex,
-					headerHeight, sortColumn == columnIndex ? (sortAscending ? " ↑" : " ↓") : "",
+					rowHeight, sorted ? (sortAscending ? "↑" : "↓") : "",
+					index < columns.length - 1,
 					(delta:Float) -> {
 						onResize(columnIndex, delta);
 					}, () -> {
@@ -422,6 +435,12 @@ private class TableHeader implements View {
 			var headerRow = haxeon.ui.core.RootModifier();
 			headerRow.semantics = rowSemantics;
 			viewport.add(context.build(Row(headerCells, contentStyle), headerRow));
+			var divider = context.createNode(context.rootId("header-divider"), LayoutVisualKind.Box, LayoutStyle {
+				width = LayoutAxis.grow(),
+				height = LayoutAxis.fixed(1.0),
+				background = tokens.border
+			});
+			viewport.add(divider);
 			return viewport;
 		});
 	}
@@ -438,6 +457,7 @@ private struct TableHeaderCell implements Stateful<TableColumnResizeState> imple
 			final columnIndex:Int,
 			final headerHeight:Float,
 			final sortSuffix:String,
+			final showDivider:Bool,
 			escaping onResize:Float->Void,
 			escaping onSort:Void->Void) {
 		this.onResize = onResize;
@@ -455,16 +475,28 @@ private struct TableHeaderCell implements Stateful<TableColumnResizeState> imple
 		return TableColumnResizeState();
 
 	public function body(context:BuildContext, drag:TableColumnResizeState):ViewRoot {
+		var tokens = context.theme.tokens;
+		var isSorted = !sortSuffix.isEmpty();
 		var style = LayoutStyle {
 			width = LayoutAxis.fixed(column.width),
 			height = LayoutAxis.fixed(headerHeight),
-			background = context.theme.tokens.borderStrong
+			direction = LayoutDirection.LeftToRight,
+			childAlignY = LayoutAlignmentY.Center,
+			childDistribution = LayoutDistribution.SpaceBetween,
+			padding = Insets(10.0, 0.0, 0.0, 0.0),
+			background = drag.hovered || drag.resizing ? tokens.surfaceHover : tokens.surfaceRaised
 		};
 		var node = context.createNode(context.rootId("table-header-cell"), LayoutVisualKind.Box, style);
 		node.focusable = true;
 		var semantics = Semantics(AccessibilityRole.ColumnHeader, column.label,
 			actions: AccessibilityAction.Activate, columnIndex:);
 		node.semantics = semantics;
+		node.on(UiEventKind.HoverEnter, (_:UiEvent) -> {
+			drag.hovered = true;
+		});
+		node.on(UiEventKind.HoverLeave, (_:UiEvent) -> {
+			drag.hovered = false;
+		});
 		node.on(UiEventKind.PointerDown, (event:UiEvent) -> {
 			drag.didResize = false;
 			if (event.button != 0 || event.localX < column.width - 8.0) return;
@@ -499,17 +531,40 @@ private struct TableHeaderCell implements Stateful<TableColumnResizeState> imple
 			}
 			onSort();
 		});
-		node.add(context.withSlot(Key("content"), () -> {
-			return Text(column.label + sortSuffix).build(context);
-		}));
+		var labelRowStyle = LayoutStyle {
+			width = LayoutAxis.grow(),
+			height = LayoutAxis.fit(),
+			direction = LayoutDirection.LeftToRight,
+			childAlignY = LayoutAlignmentY.Center,
+			childGap = 4.0,
+			padding = Insets(0.0, 0.0, 6.0, 0.0)
+		};
+		var labelChildren:Array<Keyed> = [
+			Keyed("label", Text(column.label, null,
+				isSorted ? tokens.textPrimary : tokens.textSecondary,
+				TextStyleOverride.text(12.0, fontWeight: FontWeight.SemiBold)))
+		];
+		if (isSorted)
+			labelChildren.push(Keyed("sort", Text(sortSuffix, null, tokens.accent,
+				TextStyleOverride.text(12.0, fontWeight: FontWeight.SemiBold))));
+		node.add(context.buildKeyed(Key("content"), Row(labelChildren, labelRowStyle)));
+		if (showDivider) {
+			var grip = context.createNode(context.rootId("table-header-divider"), LayoutVisualKind.Box, LayoutStyle {
+				width = LayoutAxis.fixed(1.0),
+				height = LayoutAxis.fixed((headerHeight * 0.5).max(12.0)),
+				background = drag.resizing ? tokens.accent : tokens.separator
+			});
+			node.add(grip);
+		}
 		return node;
 	}
 }
 
-internal class TableColumnResizeState {
+internal class TableColumnResizeState implements Observable {
 	public var resizing:Bool = false;
-	public var didResize:Bool = false;
-	public var lastX:Float = 0.0;
+	public var hovered:Bool = false;
+	@:unobservable public var didResize:Bool = false;
+	@:unobservable public var lastX:Float = 0.0;
 
 	public function new() {}
 }
@@ -518,17 +573,33 @@ private class TableSelectionCell implements View {
 	static final SlotKey = Key("selection");
 
 
-	public function new(final child:View, final selected:Bool) {}
+	public function new(final child:View, final rowSelected:Bool, final cellSelected:Bool) {}
 
 	public function build(context:BuildContext):ViewRoot {
 		return context.withSlot(SlotKey, () -> {
+			var tokens = context.theme.tokens;
 			var style = LayoutStyle {
 				width = LayoutAxis.grow(),
 				height = LayoutAxis.grow(),
-				background = selected ? context.theme.tokens.selection : Color.rgba(0.0, 0.0, 0.0, 0.0)
+				direction = LayoutDirection.TopToBottom,
+				background = cellSelected
+					? tokens.selection : (rowSelected ? tokens.surfaceHover : Color.rgba(0.0, 0.0, 0.0, 0.0))
 			};
 			var node = context.createNode(context.rootId("table-selection"), LayoutVisualKind.Box, style);
-			node.add(context.buildKeyed(Key("content"), child));
+			var bodyWrap = context.createNode(context.rootId("table-cell-body"), LayoutVisualKind.Box, LayoutStyle {
+				width = LayoutAxis.grow(),
+				height = LayoutAxis.grow(),
+				direction = LayoutDirection.LeftToRight,
+				childAlignY = LayoutAlignmentY.Center
+			});
+			bodyWrap.add(context.buildKeyed(Key("content"), child));
+			node.add(bodyWrap);
+			var hairline = context.createNode(context.rootId("table-row-divider"), LayoutVisualKind.Box, LayoutStyle {
+				width = LayoutAxis.grow(),
+				height = LayoutAxis.fixed(1.0),
+				background = tokens.separator
+			});
+			node.add(hairline);
 			return node;
 		});
 	}

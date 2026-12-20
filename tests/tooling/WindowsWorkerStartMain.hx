@@ -91,11 +91,13 @@ class WindowsWorkerStartMain {
 				"the copied worker differs from the prebuilt one");
 		var how = prebuilt != null ? "copied the prebuilt worker" : "built the worker",
 			took = Math.round(Sys.time() - began);
+		Sys.println('artifact: $how in $took s; starting worker');
 		// Should the retire request fail, the worker still exits soon.
 		Sys.putEnv("HAXEON_COMPILER_IDLE_SECONDS", "30");
 		var state = Path.join([directory, "worker.json"]);
 		expect(CompilerClient.startWindowsWorker(sdk, [HashLinkPath.executable(sdk), program, state],
 			Path.join([directory, "worker-serve.log"])) == 0, "the worker program could not be started");
+		Sys.println("artifact: worker started; connecting");
 		var deadline = Sys.time() + 60, connection = CompilerClient.connect(state);
 		while (connection == null && Sys.time() < deadline) {
 			Sys.sleep(0.1);
@@ -105,8 +107,15 @@ class WindowsWorkerStartMain {
 			fail("the worker never served; see " + Path.join([directory, "worker-serve.log"]));
 			return;
 		}
+		// Send a Ping so the worker records hadClient = true and accepts an immediate Retire request.
+		try {
+			compiler.driver.CompilerServerProtocol.writeRequest(connection.socket.output, connection.token, Ping);
+			connection.socket.setTimeout(5);
+			compiler.driver.CompilerServerProtocol.readResponse(connection.socket.input);
+		} catch (_:haxe.Exception) {}
 		connection.socket.close();
-		expect(CompilerClient.requestRetirement(state), "the worker did not retire on request");
+		Sys.println("artifact: connected; retiring worker");
+		expect(CompilerClient.requestRetirement(state, 5), "the worker did not retire on request");
 		Sys.println('PASS: $how in $took s, and it served');
 	}
 
