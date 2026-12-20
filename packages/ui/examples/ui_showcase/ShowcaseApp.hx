@@ -71,10 +71,10 @@ class ShowcaseApp implements UiFrameApplication {
 			if (demo != null) demo.setTheme(UiExplorer.makeTheme(light));
 		}, false);
 		self = this;
-		explorer.attachWindow(host.platformWindow);
 		#else
 		explorer = UiExplorer(host.fonts, config.platformLabel, null, null, null, false);
 		#end
+		explorer.attachWindow(host.platformWindow);
 		explorer.rendererStatsSource = host.rendererStats;
 		var opened = false;
 		defer if (!opened) dispose();
