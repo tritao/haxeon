@@ -1350,7 +1350,7 @@ struct TextField implements Stateful<TextFieldState> implements Equatable {
  * stop at it, so a press, a key or text on it does not place the caret, edit or submit, and its focus and activation are
  * not the editor's. A scroll still reaches the field.
  */
-class FieldControl implements View {
+struct FieldControl implements View implements Equatable {
 	static final STOPS = [
 		UiEventKind.PointerDown, UiEventKind.PointerMove, UiEventKind.PointerUp, UiEventKind.PointerCancel,
 		UiEventKind.KeyDown, UiEventKind.KeyRepeat, UiEventKind.TextInput, UiEventKind.TextEdit, UiEventKind.Activate,
@@ -1359,17 +1359,17 @@ class FieldControl implements View {
 	];
 
 	/** The control. */
-	public final control:View;
+	public final control:Child;
 
 	/** `control` as an accessory of a text field. */
 	public function new(control:View)
-		this.control = control;
+		this.control = Child(control);
 
 	public function build(context:BuildContext):ViewRoot {
 		var modifier = RootModifier();
 		for (kind in STOPS)
 			modifier.on(kind, event -> event.stopPropagation());
-		return context.build(control, modifier);
+		return context.build(control.view, modifier);
 	}
 }
 

@@ -376,7 +376,8 @@ private struct PropertyEditorRow implements Component implements Equatable {
 
 }
 
-private class PropertyEditorRowContent implements View {
+/** Builds one property row's nodes for its row component: a builder, not a description. */
+private class PropertyEditorRowContent {
 	static final RootKey:Key = Key("row");
 	/** Row and detail constructors copy these private templates; text views only read the detail template. */
 	static final RowCenter:LayoutStyle = makeRow(false, false);
@@ -411,8 +412,6 @@ private class PropertyEditorRowContent implements View {
 	public function new(final owner:PropertyEditor, final state:PropertyEditorState,
 			final descriptor:PropertyDescriptor,
 			final value:PropertyValue) {}
-
-	public function build(context:BuildContext):ViewRoot return buildWithId(context, null);
 
 	function buildRoot(context:BuildContext, id:Null<NodeId>, children:Array<Keyed>,
 			style:LayoutStyle):RenderNode {
