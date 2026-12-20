@@ -96,7 +96,7 @@ struct Button implements Component implements Equatable {
 	/** Optional full name when compact visible text abbreviates an action. */
 	public final accessibilityLabel:Null<String>;
 	/** Optional label presentation; the button retains its full semantic label. */
-	public final labelView:Null<View>;
+	public final labelView:Null<Child>;
 	/** Fit a single-line label within the button content area. */
 	public final ellipsizeLabel:Bool;
 	/** The button's box: always laid out left to right with its content centred vertically, 8 pixels apart by default. */
@@ -115,9 +115,9 @@ struct Button implements Component implements Equatable {
 	/** Optional decorative icons rendered inside the button's single hit target. */
 	public final leadingIcon:Null<IconName>;
 	/** Custom decorative view inside the same button hit target. */
-	public final leadingView:Null<View>;
+	public final leadingView:Null<Child>;
 	/** Custom decorative view after the label, inside the same hit target. */
-	public final trailingView:Null<View>;
+	public final trailingView:Null<Child>;
 
 	/** Optional decorative icon after the label, such as a chevron for a menu. */
 	public final trailingIcon:Null<IconName>;
@@ -170,11 +170,11 @@ struct Button implements Component implements Equatable {
 		this.onClickEvent = onClickEvent == null ? null : Handler(onClickEvent);
 		this.enabled = enabled == null ? true : enabled;
 		this.selected = selected == true;
-		this.labelView = labelView;
+		this.labelView = labelView == null ? null : Child(labelView);
 		this.ellipsizeLabel = ellipsizeLabel == true;
 		this.leadingIcon = leadingIcon;
-		this.leadingView = leadingView;
-		this.trailingView = trailingView;
+		this.leadingView = leadingView == null ? null : Child(leadingView);
+		this.trailingView = trailingView == null ? null : Child(trailingView);
 		this.trailingIcon = trailingIcon;
 		this.iconSize = iconSize == null ? 16.0 : iconSize;
 		var described = semantics ?? Semantics(AccessibilityRole.Button, accessibilityLabel ?? this.label,
@@ -188,23 +188,6 @@ struct Button implements Component implements Equatable {
 
 	public function kind():StyleType
 		return Kind;
-
-	/**
-	 * Whether `other` describes the same button: its views alike (`Child.same`), and its semantics and every other input
-	 * equal. Callbacks always compare equal (`Handler`).
-	 */
-	public function equals(other:Button):Bool {
-		if (styleId != other.styleId || classes.length != other.classes.length) return false;
-		for (index in 0...classes.length) if (classes[index] != other.classes[index]) return false;
-		return label == other.label && accessibilityLabel == other.accessibilityLabel
-			&& Child.same(labelView, other.labelView) && ellipsizeLabel == other.ellipsizeLabel
-			&& std.Diff.mask(style, other.style) == 0 && variant == other.variant && enabled == other.enabled
-			&& selected == other.selected && std.Equality.equals(leadingIcon, other.leadingIcon)
-			&& Child.same(leadingView, other.leadingView) && Child.same(trailingView, other.trailingView)
-			&& std.Equality.equals(trailingIcon, other.trailingIcon) && iconSize == other.iconSize
-			&& semanticDescription == other.semanticDescription && onClick == other.onClick
-			&& onClickEvent == other.onClickEvent;
-	}
 
 	public function body(context:BuildContext):ViewRoot return buildButton(context, context.rootId("button"));
 
@@ -238,8 +221,8 @@ struct Button implements Component implements Equatable {
 			// An equal description from a later parent run keeps this body: call its callback, not the one built here.
 			node.onActivate(context.latestHandler((button:Button, event:UiEvent) -> button.activate(event)));
 		}
-		var customLabel = labelView;
-		var leading = leadingView;
+		var customLabel = labelView?.view;
+		var leading = leadingView?.view;
 		var needsForeground = (leading == null && leadingIcon != null)
 			|| (trailingView == null && trailingIcon != null)
 			|| (customLabel == null && !label.isEmpty());
@@ -255,7 +238,7 @@ struct Button implements Component implements Equatable {
 		} else if (!label.isEmpty()) {
 			node.add(buildLabel(context, computed, foreground));
 		}
-		var trailing = trailingView;
+		var trailing = trailingView?.view;
 		if (trailing != null) node.add(context.buildStyledChild(TrailingKey, computed, trailing));
 		else if (trailingIcon != null) node.add(context.buildKeyed(TrailingKey,
 			Icon(trailingIcon, iconSize, foreground)));
