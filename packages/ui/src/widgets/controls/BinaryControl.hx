@@ -1,5 +1,6 @@
 package haxeon.ui.widgets.controls;
 import haxeon.ui.core.Component;
+import haxeon.ui.core.Handler;
 import haxeon.ui.core.ViewRoot;
 import haxeon.ui.style.StyleIdentity;
 import haxeon.ui.style.StyleType;
@@ -90,7 +91,7 @@ struct BinaryControl implements Component implements Equatable {
 	public final enabled:Bool;
 
 	/** Called with the new value after the user turns the control on or off. */
-	public final onChange:Null<Bool->Void>;
+	public final onChange:Null<Handler<Bool->Void>>;
 	final toggle:Bool;
 
 	/** The caller's style: the fields it assigns, over the theme's choice row (`ThemeTokens.choiceHeight`, `choicePadding`). */
@@ -106,7 +107,7 @@ struct BinaryControl implements Component implements Equatable {
 		this.label = label == null ? "" : label;
 		this.checked = checked;
 		this.toggle = toggle;
-		this.onChange = onChange;
+		this.onChange = onChange == null ? null : new Handler(onChange);
 		this.style = style;
 		this.accessibilityLabel = accessibilityLabel;
 		this.indeterminate = indeterminate;
@@ -115,14 +116,6 @@ struct BinaryControl implements Component implements Equatable {
 
 	public function kind():StyleType
 		return Kind;
-
-	/** Whether `other` describes the same BinaryControl. */
-	public function equals(other:BinaryControl):Bool {
-		return styleId == other.styleId && label == other.label && accessibilityLabel == other.accessibilityLabel
-			&& checked == other.checked && indeterminate == other.indeterminate && enabled == other.enabled
-			&& (onChange == null) == (other.onChange == null) && toggle == other.toggle
-			&& style == other.style;
-	}
 
 	public function body(context:BuildContext):ViewRoot return buildControl(context,
 		context.rootId(toggle ? "toggle" : "checkbox"));
@@ -213,7 +206,7 @@ struct BinaryControl implements Component implements Equatable {
 			var current = latest();
 			if (!current.enabled) return;
 			var handler = current.onChange;
-			if (handler != null) handler(!current.checked);
+			if (handler != null) handler.call(!current.checked);
 		};
 		node.onActivate(activate);
 		return node;
