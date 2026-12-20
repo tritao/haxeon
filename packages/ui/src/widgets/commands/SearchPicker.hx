@@ -9,6 +9,9 @@ import haxeon.ui.LayoutAxis;
 import haxeon.ui.LayoutStyle;
 import haxeon.ui.TextStyle;
 import haxeon.ui.core.BuildContext;
+import haxeon.ui.core.Builder;
+import haxeon.ui.core.Child;
+import haxeon.ui.core.Handler;
 import haxeon.ui.core.RenderNode;
 import haxeon.ui.core.TextStyleOverride;
 import haxeon.ui.core.UiEvent;
@@ -259,26 +262,28 @@ struct SearchPicker implements Stateful<SearchPickerState> implements Equatable 
 	}
 }
 
-private class SearchPickerInput implements View {
-	final resolved:(BuildContext, ViewRoot) -> Void;
+private struct SearchPickerInput implements View implements Equatable {
+	final resolved:Builder<(BuildContext, ViewRoot) -> Void>;
 	public function new(final input:TextField, escaping resolved:(BuildContext, ViewRoot) -> Void) {
-		this.resolved = resolved;
+		this.resolved = Builder(resolved);
 	}
 	public function build(context:BuildContext):ViewRoot {
 		var node = input.build(context);
-		resolved(context, node);
+		resolved.call(context, node);
 		return node;
 	}
 }
 
-private class SearchPickerRow implements View {
-	final activate:Void->Void;
-	final hover:Bool->Void;
-	public function new(final child:View,
+private struct SearchPickerRow implements View implements Equatable {
+	final child:Child;
+	final activate:Handler<Void->Void>;
+	final hover:Handler<Bool->Void>;
+	public function new(child:View,
 			final label:String, final selected:Bool, final enabled:Bool, escaping activate:Void->Void,
 			escaping hover:Bool->Void) {
-		this.activate = activate;
-		this.hover = hover;
+		this.child = Child(child);
+		this.activate = Handler(activate);
+		this.hover = Handler(hover);
 	}
 	public function build(context:BuildContext):ViewRoot {
 		var states = selected
@@ -295,24 +300,24 @@ private class SearchPickerRow implements View {
 		var rowId:Null<haxeon.ui.core.NodeId> = null;
 		modifier.on(UiEventKind.Click, event -> {
 			if (event.button != 0) return;
-			activate();
+			activate.call();
 			event.stopPropagation();
 		});
 		modifier.on(UiEventKind.Activate, event -> {
-			activate();
+			activate.call();
 			event.stopPropagation();
 		});
 		// Descendant hover transitions bubble too; only the row boundary changes
 		// whether its hover controls are visible.
 		modifier.on(UiEventKind.HoverEnter, event -> {
 			var id = rowId;
-			if (id != null && event.target.equals(id)) hover(true);
+			if (id != null && event.target.equals(id)) hover.call(true);
 		});
 		modifier.on(UiEventKind.HoverLeave, event -> {
 			var id = rowId;
-			if (id != null && event.target.equals(id)) hover(false);
+			if (id != null && event.target.equals(id)) hover.call(false);
 		});
-		var node = context.build(child, modifier);
+		var node = context.build(child.view, modifier);
 		rowId = node.id;
 		return node;
 	}

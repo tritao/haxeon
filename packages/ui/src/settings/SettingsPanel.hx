@@ -8,6 +8,8 @@ import haxeon.ui.Insets;
 import haxeon.ui.LayoutAxis;
 import haxeon.ui.LayoutStyle;
 import haxeon.ui.core.BuildContext;
+import haxeon.ui.core.Builder;
+import haxeon.ui.core.Child;
 import haxeon.ui.core.RenderNode;
 import haxeon.ui.core.View;
 import haxeon.ui.properties.PropertyDescriptor;
@@ -316,8 +318,8 @@ class SettingsPanel implements View implements Observable implements Disposable 
 				}
 				return;
 			}
-			var search = searchNode;
-			var inSearch = search != null && search.contains(event.target);
+			var searchRoot = searchNode;
+			var inSearch = searchRoot != null && searchRoot.contains(event.target);
 			if (inSearch && event.key == haxeon.ui.core.UiKey.Down && event.modifiers.isEmpty()) {
 				if (focusRegion(categoryNode)) {
 					event.preventDefault();
@@ -493,14 +495,16 @@ private class SettingsTreeModel implements TreeViewModel {
 	public function cacheKey():String return contentKey;
 }
 
-private class SettingsFocusRegion implements View {
-	final built:ViewRoot->Void;
-	public function new(final child:View, escaping built:ViewRoot->Void) {
-		this.built = built;
+private struct SettingsFocusRegion implements View implements Equatable {
+	final child:Child;
+	final built:Builder<ViewRoot->Void>;
+	public function new(child:View, escaping built:ViewRoot->Void) {
+		this.child = Child(child);
+		this.built = Builder(built);
 	}
 	public function build(context:BuildContext):ViewRoot {
-		var node = child.build(context);
-		built(node);
+		var node = child.view.build(context);
+		built.call(node);
 		return node;
 	}
 }

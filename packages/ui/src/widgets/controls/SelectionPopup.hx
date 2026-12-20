@@ -263,10 +263,10 @@ internal struct SelectionPopup<T:Equatable> implements Stateful<SelectionPopupSc
 }
 
 
-private class SelectionPopupContent implements View {
-	final node:RenderNode;
-	public function new(node:RenderNode) this.node = node;
-	public function build(context:BuildContext):ViewRoot return node;
+private struct SelectionPopupContent implements View implements Equatable {
+	final node:Shared<RenderNode>;
+	public function new(node:RenderNode) this.node = Shared(node);
+	public function build(context:BuildContext):ViewRoot return node.value;
 }
 
 /** The popup's state while it is open: its options' scroll offset, and whether to reveal the active option. */

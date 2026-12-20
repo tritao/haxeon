@@ -6,6 +6,7 @@ import haxeon.ui.LayoutAxis;
 import haxeon.ui.LayoutStyle;
 import haxeon.ui.core.BuildContext;
 import haxeon.ui.core.RenderNode;
+import haxeon.ui.core.Shared;
 import haxeon.ui.core.Shortcut;
 import haxeon.ui.core.UiEvent;
 import haxeon.ui.core.UiKey;
@@ -252,15 +253,18 @@ class ShortcutGroup {
 }
 
 /** The shortcut button, which also takes the next key press while its row is recording. */
-private class ShortcutCapture implements View {
+private struct ShortcutCapture implements View implements Equatable {
+	final panel:Shared<ShortcutsPanel>;
 
-	public function new(final button:Button, final recording:Bool, final panel:ShortcutsPanel) {}
+
+	public function new(final button:Button, final recording:Bool, panel:ShortcutsPanel)
+		this.panel = Shared(panel);
 
 	public function build(context:BuildContext):ViewRoot {
 		if (!recording) return button.build(context);
 		var modifier = haxeon.ui.core.RootModifier();
 		modifier.on(UiEventKind.KeyDown, (event:UiEvent) -> {
-			if (panel.press(event.key, event.modifiers)) {
+			if (panel.value.press(event.key, event.modifiers)) {
 				// Keep the chord from running a command or closing the dialog.
 				event.preventDefault();
 				event.stopPropagation();
