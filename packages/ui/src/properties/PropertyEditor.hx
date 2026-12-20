@@ -1,5 +1,6 @@
 package haxeon.ui.properties;
 
+import haxeon.ui.core.Shared;
 import haxeon.ui.core.ViewRoot;
 import haxeon.ui.style.StyleClass;
 import haxeon.ui.style.StyleIdentity;
@@ -90,13 +91,13 @@ struct PropertyEditor implements Stateful<PropertyEditorState> implements Equata
 
 
 	/** The properties edited, in order. */
-	public final descriptors:Array<PropertyDescriptor>;
+	public final descriptors:Array<Shared<PropertyDescriptor>>;
 
 	/** The editor's box. */
 	public final style:LayoutStyle;
 
 	/** Which control edits each kind of value, including the application's own. */
-	public final registry:PropertyEditorRegistry;
+	public final registry:Shared<PropertyEditorRegistry>;
 
 	/** Whether the rows take input. */
 	public final enabled:Bool;
@@ -117,7 +118,7 @@ struct PropertyEditor implements Stateful<PropertyEditorState> implements Equata
 	 * The rows' drafts, errors and edits in flight, kept by the caller beyond the editor's mount (a `PropertyInspectorController`
 	 * keeps one per section); with none, the editor keeps its own while it is mounted.
 	 */
-	public final editState:Null<PropertyEditorState>;
+	public final editState:Null<Shared<PropertyEditorState>>;
 
 	/** An editor of `descriptors`, one row each. */
 	public function new(descriptors:Array<PropertyDescriptor>,
@@ -129,36 +130,25 @@ struct PropertyEditor implements Stateful<PropertyEditorState> implements Equata
 			searchQuery:String = "",
 			showCategories:Bool = true,
 			?editState:PropertyEditorState) {
-		this.descriptors = descriptors == null ? [] : descriptors.copy();
+		this.descriptors = descriptors == null ? [] : [for (descriptor in descriptors) Shared(descriptor)];
 		var ids:Map<String, Bool> = Map();
-		for (descriptor in this.descriptors) {
+		for (descriptor in descriptors ?? []) {
 			if (descriptor == null
 				|| ids.exists(descriptor.id)) throw Exception("Property descriptor IDs must be unique");
 			ids.set(descriptor.id, true);
 		}
 		this.style = defaultStyle().overriddenBy(style);
-		this.registry = registry == null ? PropertyEditorRegistry() : registry;
+		this.registry = Shared(registry ?? PropertyEditorRegistry());
 		this.enabled = enabled;
 		this.labelWidth = labelWidth;
 		this.stackedRows = stackedRows;
 		this.searchQuery = searchQuery;
 		this.showCategories = showCategories;
-		this.editState = editState;
+		this.editState = editState == null ? null : Shared(editState);
 	}
 
 	public function kind():StyleType
 		return Kind;
-
-	/** Whether `other` describes the same PropertyEditor. */
-	public function equals(other:PropertyEditor):Bool {
-		if (registry != other.registry || enabled != other.enabled || labelWidth != other.labelWidth
-			|| stackedRows != other.stackedRows || searchQuery != other.searchQuery
-			|| showCategories != other.showCategories || editState != other.editState
-			|| descriptors.length != other.descriptors.length
-			|| std.Diff.mask(style, other.style) != 0) return false;
-		for (index in 0...descriptors.length) if (descriptors[index] != other.descriptors[index]) return false;
-		return true;
-	}
 
 	public function createState(context:BuildContext):PropertyEditorState {
 		var state = PropertyEditorState();
@@ -171,15 +161,15 @@ struct PropertyEditor implements Stateful<PropertyEditorState> implements Equata
 
 	/** The state the rows use: the caller's (`editState`), or the mount's own. */
 	inline function rowsOf(own:PropertyEditorState):PropertyEditorState {
-		var given = editState;
-		return given != null ? given : own;
+		return editState?.value ?? own;
 	}
 
 	public function body(context:BuildContext, own:PropertyEditorState):ViewRoot {
 		var state = rowsOf(own);
 		var children:Array<Keyed> = [];
 		var categoryKeys:Map<String, Bool> = Map();
-		for (descriptor in descriptors) {
+		for (shared in descriptors) {
+			var descriptor = shared.value;
 			var category = descriptor.category;
 			if (showCategories && !category.isEmpty() && !categoryKeys.exists(category)) {
 				categoryKeys.set(category, true);
@@ -203,7 +193,7 @@ struct PropertyEditor implements Stateful<PropertyEditorState> implements Equata
 		if (isMixed(value)) {
 			switch (descriptor.type) {
 				case PropertyType.Custom(typeId):
-					var extension = registry.get(typeId);
+					var extension = registry.value.get(typeId);
 					return extension == null ? Text("No editor for " + typeId) : extension.build(descriptor, value,
 						context, writable, next -> {
 							state.applyValue(context, descriptor, next);
@@ -250,7 +240,7 @@ struct PropertyEditor implements Stateful<PropertyEditorState> implements Equata
 			case PropertyType.Text:
 				result = textField(context, state, descriptor, value, editorKey, writable);
 			case PropertyType.Custom(typeId):
-				var extension = registry.get(typeId);
+				var extension = registry.value.get(typeId);
 				result = extension == null ? Text("No editor for " + typeId) : extension.build(descriptor, value,
 					context, writable, next -> {
 						state.applyValue(context, descriptor, next);
@@ -368,7 +358,10 @@ private struct PropertyEditorRow implements Component implements Equatable {
 	public function kind():StyleType
 		return Kind;
 
-	/** Whether `other` describes the same PropertyEditorRow. */
+	/**
+	 * Whether `other` describes the same PropertyEditorRow. Hand-written: a row reads only some of its editor's inputs,
+	 * so the editor's other fields, such as its other descriptors, do not build it again.
+	 */
 	public function equals(other:PropertyEditorRow):Bool {
 		return state == other.state && descriptor == other.descriptor && owner.registry == other.owner.registry
 			&& owner.enabled == other.owner.enabled && owner.labelWidth == other.owner.labelWidth
@@ -454,7 +447,7 @@ private class PropertyEditorRowContent implements View {
 		];
 		var isModified = descriptor.modified;
 		var modified = isModified != null ? isModified() : descriptor.defaultValue != null
-			&& !owner.registry.same(value,
+			&& !owner.registry.value.same(value,
 			descriptor.defaultValue);
 		if (descriptor.modified != null && modified) children.push(Keyed("modified", Text("Modified")));
 		if (descriptor.defaultValue != null && !descriptor.readOnly && modified) {
@@ -517,10 +510,10 @@ class PropertyEditorState {
 
 	/** Takes the editor's registry and input switch, and drops the rows of properties it no longer describes. */
 	internal function take(editor:PropertyEditor):Void {
-		registry = editor.registry;
+		registry = editor.registry.value;
 		enabled = editor.enabled;
 		var described:Map<String, Bool> = Map();
-		for (descriptor in editor.descriptors) described.set(descriptor.id, true);
+		for (descriptor in editor.descriptors) described.set(descriptor.value.id, true);
 		for (id in [for (id in rows.keys()) id]) if (!described.exists(id)) rows.remove(id);
 	}
 

@@ -140,7 +140,10 @@ struct PropertyInspector implements Stateful<PropertyInspectorMount> implements 
 	public function kind():StyleType
 		return Kind;
 
-	/** Whether `other` describes the same PropertyInspector. */
+	/**
+	 * Whether `other` describes the same PropertyInspector. Hand-written: its descriptors are collected from its sections,
+	 * which are compared instead.
+	 */
 	public function equals(other:PropertyInspector):Bool {
 		if (registry != other.registry || controller != other.controller || enabled != other.enabled
 			|| labelWidth != other.labelWidth || stackedRows != other.stackedRows || searchQuery != other.searchQuery
