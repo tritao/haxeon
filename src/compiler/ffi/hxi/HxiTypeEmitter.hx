@@ -84,7 +84,7 @@ class HxiTypeEmitter {
 					wide);
 				output.add('public static function decode${declaration.name}(value:${wide ? "Int64" : "Int"}):$projected {\n');
 				output.add('if ($guard) return cast value;\n');
-				output.add('throw "Unknown native enum ${declaration.nativeName} value"; }\n');
+				output.add('throw new std.Exception("Unknown native enum ${declaration.nativeName} value"); }\n');
 			}
 		if (emittedEnumDecoders)
 			output.add('}\n');
@@ -344,12 +344,12 @@ class HxiTypeEmitter {
 									baseSlot = Std.int(fieldOffset / pointerSize);
 								HxiNameValidator.emitDocumentation(target, model, '$name.${field.name}', "\t");
 								if (HxiCNativeEmitter.pointerFreeValue(array.element, declarations, [])) {
-									target.add('\tpublic function get_${fieldName}(index:Int):${nestedElement.name} { if (index < 0 || index >= ${array.length}) throw "HXI array index out of bounds"; return cast ${model.name}.__hxi_struct_slice(this, $fieldOffset + index * ${nestedElement.size}, ${nestedElement.size}); }\n');
-									target.add('\tpublic function set_${fieldName}(index:Int, value:${nestedElement.name}):Void { if (index < 0 || index >= ${array.length}) throw "HXI array index out of bounds"; ${model.name}.__hxi_struct_copy(this, $fieldOffset + index * ${nestedElement.size}, value, ${nestedElement.size}); }\n');
+									target.add('\tpublic function get_${fieldName}(index:Int):${nestedElement.name} { if (index < 0 || index >= ${array.length}) throw new std.Exception("HXI array index out of bounds"); return cast ${model.name}.__hxi_struct_slice(this, $fieldOffset + index * ${nestedElement.size}, ${nestedElement.size}); }\n');
+									target.add('\tpublic function set_${fieldName}(index:Int, value:${nestedElement.name}):Void { if (index < 0 || index >= ${array.length}) throw new std.Exception("HXI array index out of bounds"); ${model.name}.__hxi_struct_copy(this, $fieldOffset + index * ${nestedElement.size}, value, ${nestedElement.size}); }\n');
 									continue;
 								}
-								target.add('\tpublic function get_${fieldName}(index:Int):${nestedElement.name} { if (index < 0 || index >= ${array.length}) throw "HXI array index out of bounds"; var offset = $fieldOffset + index * ${nestedElement.size}; var bytes = ${model.name}.__hxi_struct_storage(${model.name}.__hxi_struct_slice(this, offset, ${nestedElement.size})); ${model.name}.__hxi_struct_move_roots(this, $baseSlot + index * $nestedSlots + 1, bytes, 1, $nestedSlots, ${nestedSlots + 1}); return cast bytes; }\n');
-								target.add('\tpublic function set_${fieldName}(index:Int, value:${nestedElement.name}):Void { if (index < 0 || index >= ${array.length}) throw "HXI array index out of bounds"; var offset = $fieldOffset + index * ${nestedElement.size}; ${model.name}.__hxi_struct_copy(this, offset, value, ${nestedElement.size}); ${model.name}.__hxi_struct_move_roots(value, 1, this, $baseSlot + index * $nestedSlots + 1, $nestedSlots, ${rootSlots + 1}); }\n');
+								target.add('\tpublic function get_${fieldName}(index:Int):${nestedElement.name} { if (index < 0 || index >= ${array.length}) throw new std.Exception("HXI array index out of bounds"); var offset = $fieldOffset + index * ${nestedElement.size}; var bytes = ${model.name}.__hxi_struct_storage(${model.name}.__hxi_struct_slice(this, offset, ${nestedElement.size})); ${model.name}.__hxi_struct_move_roots(this, $baseSlot + index * $nestedSlots + 1, bytes, 1, $nestedSlots, ${nestedSlots + 1}); return cast bytes; }\n');
+								target.add('\tpublic function set_${fieldName}(index:Int, value:${nestedElement.name}):Void { if (index < 0 || index >= ${array.length}) throw new std.Exception("HXI array index out of bounds"); var offset = $fieldOffset + index * ${nestedElement.size}; ${model.name}.__hxi_struct_copy(this, offset, value, ${nestedElement.size}); ${model.name}.__hxi_struct_move_roots(value, 1, this, $baseSlot + index * $nestedSlots + 1, $nestedSlots, ${rootSlots + 1}); }\n');
 								continue;
 							}
 							if (HxiCNativeEmitter.arrayType(array.element, declarations) != null)
@@ -379,8 +379,8 @@ class HxiTypeEmitter {
 								setterType: HxiCNativeEmitter.structAccessHaxeType(arrayAccess)
 							});
 							HxiNameValidator.emitDocumentation(target, model, '$name.${field.name}', "\t");
-							target.add('\tpublic inline function get_${fieldName}(index:Int):${element.haxeType} { if (index < 0 || index >= ${array.length}) throw "HXI array index out of bounds"; return $arrayRead; }\n');
-							target.add('\tpublic inline function set_${fieldName}(index:Int, value:${element.haxeType}):Void { if (index < 0 || index >= ${array.length}) throw "HXI array index out of bounds"; ${model.name}.__hxi_struct_set${arrayAccess}(this, $fieldOffset + index * $stride, $arrayWrite); }\n');
+							target.add('\tpublic inline function get_${fieldName}(index:Int):${element.haxeType} { if (index < 0 || index >= ${array.length}) throw new std.Exception("HXI array index out of bounds"); return $arrayRead; }\n');
+							target.add('\tpublic inline function set_${fieldName}(index:Int, value:${element.haxeType}):Void { if (index < 0 || index >= ${array.length}) throw new std.Exception("HXI array index out of bounds"); ${model.name}.__hxi_struct_set${arrayAccess}(this, $fieldOffset + index * $stride, $arrayWrite); }\n');
 							if (element.code == 1 || element.code == 2) {
 								usage.usesNestedStructures = true;
 								target.add('\tpublic inline function get_${fieldName}_bytes():std.bytes.Bytes return ${model.name}.__hxi_struct_slice(this, $fieldOffset, ${array.length});\n');

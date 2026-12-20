@@ -92,7 +92,7 @@ class RegistrySourceAcquirer implements SourceAcquirer {
 			throw new InternalError('Live registry package "$name" is missing its path');
 		var manifestPath = PackageManifest.find(livePath);
 		if (manifestPath == null)
-			throw new InternalError('Registry package "$name" has no ${PackageManifest.TOML_NAME} or ${PackageManifest.JSON_NAME} in $livePath');
+			throw new InternalError('Registry package "$name" has no ${PackageManifest.TOML_NAME} in $livePath');
 		var version = exact ? range : live.version,
 			manifest = PackageManifest.parse(manifestPath,
 				RegistryPublisher.publishedManifest(manifestPath, name, live.version, index.liveDirectories()));
@@ -121,7 +121,7 @@ class RegistrySourceAcquirer implements SourceAcquirer {
 			throw new InternalError('Could not extract registry release "$packageId"');
 		var sourceRoot = findManifestRoot(temporary);
 		if (sourceRoot == null)
-			throw new InternalError('Registry release "$packageId" does not contain ${PackageManifest.TOML_NAME} or ${PackageManifest.JSON_NAME}');
+			throw new InternalError('Registry release "$packageId" does not contain ${PackageManifest.TOML_NAME}');
 		File.saveContent(Path.join([sourceRoot, ".haxeon-checksum"]), checksum + "\n");
 		FileSystem.rename(sourceRoot, destination);
 		if (sourceRoot != temporary)

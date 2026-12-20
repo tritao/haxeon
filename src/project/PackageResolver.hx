@@ -55,7 +55,7 @@ class PackageResolver {
 				rootManifest.packageName),
 				workspaceManifestPath = PackageManifest.find(workspaceRoot);
 			if (workspaceManifestPath == null)
-				throw new InternalError('Workspace member "$workspacePath" has no ${PackageManifest.TOML_NAME} or ${PackageManifest.JSON_NAME} in $workspaceRoot');
+				throw new InternalError('Workspace member "$workspacePath" has no ${PackageManifest.TOML_NAME} in $workspaceRoot');
 			var workspaceManifest = PackageManifest.parse(workspaceManifestPath,
 				File.getContent(workspaceManifestPath));
 			if (workspaceManifest.packageName == rootManifest.packageName)

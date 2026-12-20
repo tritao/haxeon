@@ -73,7 +73,7 @@ class NonExceptionThrowsMain {
 
 	static function compiler():Compiler {
 		var c = new Compiler("stdlib");
-		c.options = new CompileOptions({nullSafety: [new NullSafetyRule("", Off)]});
+		c.options = new CompileOptions({nullSafety: [new NullSafetyRule("", Off)], compatHaxe: true});
 		return c;
 	}
 

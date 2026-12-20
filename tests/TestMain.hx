@@ -1964,8 +1964,8 @@ class TestMain {
 			'"Cells" is indexed for reads only: a store needs an @:arrayAccess method taking the index and the value');
 		try {
 			var compiler = new Compiler("stdlib");
-			compiler.update("haxeon/Diff.hx",
-				"package haxeon; class Diff { public static function copy<T>(value:T):T return value; }");
+			compiler.update("std/Diff.hx",
+				"package std; class Diff { public static function copy<T>(value:T):T return value; }");
 			compiler.update("Main.hx", "function main():Int return std.Diff.copy(1);");
 			compiler.compile("Main");
 			throw "compiler accepted an intrinsic with a body";
@@ -2173,6 +2173,7 @@ class TestMain {
 		initializerLambdaCompiler.compile("Main");
 		Sys.println("PASS: closure-valued field initializers retain source-module ownership");
 		var invalidTypeTestCompiler = new Compiler("stdlib");
+		invalidTypeTestCompiler.options = new CompileOptions({compatHaxe: true});
 		invalidTypeTestCompiler.update("Main.hx",
 			'function main():Int { var name = "String"; return Std.isOfType("value", name) ? 1 : 0; }');
 		var invalidTypeTestRejected = false;
@@ -2862,7 +2863,7 @@ class TestMain {
 	static function expectUncheckedError(source:String, expected:String):Void {
 		try {
 			var compiler = new Compiler("stdlib");
-			compiler.options = new CompileOptions({nullSafety: [new NullSafetyRule("", Off)]});
+			compiler.options = new CompileOptions({nullSafety: [new NullSafetyRule("", Off)], compatHaxe: true});
 			compiler.update("Main.hx", source);
 			compiler.compile("Main");
 			throw 'compiler accepted invalid source; expected "$expected"';
@@ -2876,6 +2877,7 @@ class TestMain {
 		try {
 			if (modules) {
 				var compiler = new Compiler("stdlib");
+				compiler.options = new CompileOptions({compatHaxe: true});
 				compiler.update("Main.hx", source);
 				compiler.compile("Main");
 			} else
@@ -2899,6 +2901,7 @@ class TestMain {
 	}, expectedSubstring:String,
 			label:String):Void {
 		var compiler = new Compiler("stdlib");
+		compiler.options = new CompileOptions({compatHaxe: true});
 		for (module in initial)
 			compiler.update(module.path, module.source);
 		compiler.compile("Main");

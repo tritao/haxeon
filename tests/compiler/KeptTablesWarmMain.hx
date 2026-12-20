@@ -166,7 +166,7 @@ class KeptTablesWarmMain {
 	static function newCompiler(files:Map<String, String>, checkReuse:Bool):Compiler {
 		var compiler = new Compiler("stdlib");
 		compiler.livePatching = false;
-		compiler.options = new CompileOptions({checkReuse: checkReuse});
+		compiler.options = new CompileOptions({checkReuse: checkReuse, compatHaxe: true});
 		compiler.addSourceRoot("stdlib");
 		for (path => text in files)
 			compiler.update(path, text);

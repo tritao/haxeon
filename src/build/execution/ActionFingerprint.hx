@@ -481,11 +481,8 @@ class ActionFingerprint {
 		return Path.normalize(FileSystem.fullPath(path)) == Path.normalize(FileSystem.fullPath(buildRoot));
 	}
 
-	static function besideManifest(path:String):Bool {
-		var parent = Path.directory(path);
-		return FileSystem.exists(Path.join([parent, project.PackageManifest.TOML_NAME]))
-			|| FileSystem.exists(Path.join([parent, project.PackageManifest.JSON_NAME]));
-	}
+	static function besideManifest(path:String):Bool
+		return FileSystem.exists(Path.join([Path.directory(path), project.PackageManifest.TOML_NAME]));
 
 	static function appendGitIdentity(fields:FingerprintFields, directory:String):Void {
 		var revision = gitIdentity(directory);

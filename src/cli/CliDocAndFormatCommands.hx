@@ -1,0 +1,203 @@
+package cli;
+
+import build.NativeTargetSupport;
+import build.ProjectBuild;
+import build.Target;
+import cli.CliBuildOptions.BuildOptions;
+import cli.lint.LintCommand;
+import compiler.core.InternalError;
+import compiler.core.UsageError;
+import compiler.formatter.Formatter;
+import compiler.formatter.ProjectFormat;
+import haxe.io.Path;
+import project.PackageManifest;
+import project.ResolvedProject;
+import sys.io.File;
+
+/** Formatting, type-checking, API documentation and compile-server lint commands. */
+class CliDocAndFormatCommands {
+	/** `haxeon lint`'s option to lint every typed rule in a process of its own, never in a compile server (`lintInCheckServer`). */
+	public static inline final NO_SERVER = "--no-server";
+
+	/**
+	 * `haxeon fmt [--check] PATH... | --stdin`. Each file is formatted with its project's setting (ProjectFormat: the nearest
+	 * `format` section of a haxeon.toml or workspace file above it, else tabs and 120 columns); --stdin uses the
+	 * current directory's.
+	 */
+	public static function fmt(arguments:Array<String>):Int {
+		var check = false, stdin = false, paths:Array<String> = [];
+		for (argument in arguments)
+			if (argument == "--check")
+				check = true;
+			else if (argument == "--stdin")
+				stdin = true;
+			else if (StringTools.startsWith(argument, "-"))
+				throw new UsageError('Unknown fmt option "$argument" (indentation and line width come from the [format] section of haxeon.toml)');
+			else
+				paths.push(argument);
+		if (stdin && paths.length > 0)
+			throw new UsageError('haxeon fmt --stdin cannot be combined with file paths');
+		if (!stdin && paths.length == 0)
+			throw new UsageError('haxeon fmt requires a file path or --stdin');
+		var projects = new ProjectFormat();
+		if (stdin) {
+			var source = Sys.stdin().readAll().toString(),
+				formatted = Formatter.format(source, projects.forFile(Path.join([Sys.getCwd(), "<stdin>"])), null, null,
+					"<stdin>");
+			if (formatted == null)
+				throw new InternalError("cannot format source from stdin: it does not lex or its brackets do not balance");
+			if (check)
+				return formatted == source ? 0 : 1;
+			Sys.print(formatted);
+			return 0;
+		}
+		var status = 0;
+		for (path in SourceFiles.expand(paths)) {
+			var source = File.getContent(path);
+			var formatted:Null<String>;
+			try {
+				formatted = Formatter.format(source, projects.forFile(path), null, null, path);
+			} catch (error:compiler.formatter.TokenPreservation.TokenMismatch) {
+				Sys.stderr().writeString(error.message + "\n");
+				status = 2;
+				continue;
+			}
+			if (formatted == null) {
+				Sys.stderr().writeString('Cannot format $path: it does not lex or its brackets do not balance\n');
+				status = 2;
+				continue;
+			}
+			if (formatted == source)
+				continue;
+			if (check) {
+				Sys.println('Would reformat $path');
+				if (status == 0)
+					status = 1;
+			} else
+				File.saveContent(path, formatted);
+		}
+		return status;
+	}
+
+	/**
+	 * What `haxeon doc --standard-library` builds: a program with no sources of its own, whose description is the standard
+	 * library's, each module of it (`--api-standard-library`), written to `build/api.json` in the directory it was run from unless
+	 * `--output` says where. The standard library requires its documentation, as a package that says so does, and its `std`
+	 * package is strictly null-safe, as a Haxeon package is by default; the compatibility modules beside it (Haxe's API) are not.
+	 */
+	public static function standardLibraryProgram():ProgramProject {
+		var directory = ProgramProject.directory("standard-library", null, "doc");
+		return new ProgramProject(directory,
+			PackageManifest.program("standard-library", null, [], [directory], true, [], null, [],
+			[new compiler.NullSafetyRule("std", compiler.NullSafetyRule.NullSafetyMode.Strict)], true));
+	}
+
+	/**
+	 * Lints `files` with `rule`, a rule a compile server lints (`CompilerServerProtocol.LINT_RULES`), in the session `haxeon check`
+	 * keeps for their project: the project is built as the check builds it, and the check's compile server, started as the check
+	 * starts it when none runs, lints in place of checking (`CompilerClient.lint`), so what the last check or lint typed is not
+	 * typed again. The files must all be sources of one host program: the nearest haxeon.toml above each is the
+	 * same, and names an entry. Null, having printed no finding, when they are not, when no server lints them (none could start,
+	 * `HAXEON_COMPILER_SERVER` asks for none or a one-shot one, or a file is not a source of the checked program), or when the
+	 * project does not build: the command then lints in a process of its own (`LintMain`), which finds each file's project.
+	 */
+	public static function lintInCheckServer(rule:String, files:Array<String>):Null<Int> {
+		if (compiler.driver.CompilerServerProtocol.LINT_RULES.indexOf(rule) < 0 || files.length == 0)
+			return null;
+		var manifest:Null<String> = null;
+		for (file in files) {
+			var nearest = LintCommand.nearestManifest(file);
+			if (nearest == null || manifest != null && nearest != manifest)
+				return null;
+			manifest = nearest;
+		}
+		if (manifest == null)
+			return null;
+		var started = Sys.time() * 1000.0,
+			project:Null<ResolvedProject> = try Cli.discoverProject(manifest) catch (_:haxe.Exception) null;
+		if (project == null || project.manifest.entry == null)
+			return null;
+		var target = Target.parse(project.manifest.target);
+		if (!target.equals(Target.detectHost()))
+			return null;
+		var cwd = Sys.getCwd(),
+			lint = new build.execution.CompilerClient.ServedLint({
+				rule: rule,
+				files: [for (file in files) {absolute: Cli.resolvePath(file, cwd), display: file}]
+			}),
+			status = checkBuild(CliBuildOptions.parse([]), project, target, Sys.time() * 1000.0 - started, null, lint);
+		return lint.served ? status : null;
+	}
+
+	/**
+	 * `haxeon check`: types the project's program as a build would, for any target, and reports its diagnostics without writing a
+	 * module. Only the compile runs, with the FFI imports it reads; it shares the build's compiler session, so a check after a
+	 * build, or a build after a check, reuses what the other typed. With `describe` it is `haxeon doc`, which also writes the
+	 * API model of the project's own modules, or of the standard library's (`--standard-library`), to `--output` (default
+	 * `build/api.json`, of the project or of the directory it was run from).
+	 */
+	public static function check(options:BuildOptions, project:ResolvedProject, target:Target, resolutionMs:Float,
+			describe:Bool = false):Int {
+		var name = describe ? "doc" : "check";
+		if (options.plan || options.explain || options.compilerOnly || options.watch || options.restart
+			|| options.patchable || options.strictLive || options.gcConcurrentMark || options.wasmMemoryStats
+			|| options.wasmGcAllocationCount || options.profile || options.compilerProfilePort != null || options.quiet
+			|| (options.output != null && !describe) || options.device != null
+			|| options.gradleInputs != null || options.runtimeArguments.length > 0)
+			throw new UsageError('haxeon $name takes only --project, --target, --build-mode, --define, --jobs, --timings, -v, --color'
+				+ (describe ? ', --diagnostic-format and --output' : ' and --diagnostic-format')
+				+ '. See \'haxeon $name --help\'.');
+		var api:Null<build.LoweringContext.ApiDescription> = !describe ? null : {
+			output: options.output != null ? Cli.resolvePath(options.output, Cli.invokedFrom) : Path.join([
+				options.standardLibrary
+					? Path.join([Cli.invokedFrom, "build"]) : ProjectBuild.outputDirectory(project, false),
+				"api.json"
+			]),
+			standardLibrary: options.standardLibrary
+		};
+		var home = Cli.haxeonHome(),
+			webHost = target.isWasm() && project.manifest.app != null ? AppRunner.webHost(project, home) : null;
+		NativeTargetSupport.validate(project, target, webHost != null);
+		var started = CliBuildCommands.announceBuild(options, project,
+			target.isWasm() ? target.toString() : (target.isAndroid() ? "android" : "host"),
+			options.buildMode, true),
+			status = checkBuild(options, project, target, resolutionMs, api, null, webHost);
+		CliBuildCommands.reportBuilt(options, api == null ? null : api.output, status, started,
+			describe ? null : "No errors");
+		return status;
+	}
+
+	/**
+	 * Builds `project` as `haxeon check` does, or `haxeon doc` with `api`, or, with `lint`, as the check does up to its compile,
+	 * which lints in the check's session instead (`lintInCheckServer`): the same compile request either way, so both reach the
+	 * same compile server and session.
+	 */
+	static function checkBuild(options:BuildOptions, project:ResolvedProject, target:Target, resolutionMs:Float,
+			api:Null<build.LoweringContext.ApiDescription>,
+			lint:Null<build.execution.CompilerClient.ServedLint>,
+			?webHost:String):Int {
+		// Nothing is written there: it names the check's source list, beside the build's, in the build's directory.
+		var output = Path.join([
+			ProjectBuild.outputDirectory(project, false),
+			api != null ? "doc" : "check",
+			"main"
+		]);
+		return ProjectBuild.build(project, Cli.haxeonHome(), output, {
+			defines: options.defines,
+			warnings: options.warnings,
+			buildCache: options.buildCache,
+			jobs: options.jobs,
+			timings: options.timings,
+			resolutionMs: resolutionMs,
+			scope: Check,
+			developmentMetadata: options.buildMode == "development",
+			target: target,
+			style: options.style,
+			webHost: webHost,
+			// An app's exports are checked as its build compiles them; a check writes no managed runner.
+			webRunner: project.manifest.app != null ? AppRunner.ejectedRunner(project, "web") : null,
+			api: api,
+			lint: lint
+		});
+	}
+}

@@ -25,9 +25,9 @@ function describe(order:Order):String {
 }
 
 function main():Void {
-	Sys.println(describe({delivery: Pickup, paid: false}));
-	Sys.println(describe({delivery: Pickup, paid: true}));
-	Sys.println(describe({delivery: Courier("8 Oak Street"), paid: true}));
+	println(describe({delivery: Pickup, paid: false}));
+	println(describe({delivery: Pickup, paid: true}));
+	println(describe({delivery: Courier("8 Oak Street"), paid: true}));
 }
 ```
 

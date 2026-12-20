@@ -565,7 +565,7 @@ class HxiWrapperEmitter {
 						length = '$name.length',
 						shared = counts.get(count);
 					if (shared != null)
-						checks.push('\tif ($length != $shared) throw "HXI arrays sharing a count must have equal lengths";\n');
+						checks.push('\tif ($length != $shared) throw new std.Exception("HXI arrays sharing a count must have equal lengths");\n');
 					else
 						counts.set(count, length);
 				case _:
@@ -584,7 +584,7 @@ class HxiWrapperEmitter {
 			} else if (counted != null) {
 				var limit = unsignedCountLimit(parameter.type, abi);
 				if (limit != null)
-					checks.push('\tif ($counted > $limit) throw "HXI array exceeds its count range";\n');
+					checks.push('\tif ($counted > $limit) throw new std.Exception("HXI array exceeds its count range");\n');
 				callArguments.push(arrayCountValue(parameter.type, counted, abi));
 			} else {
 				arguments.push('${parameter.name}:${rawArgumentTypes[index]}');
@@ -625,11 +625,11 @@ class HxiWrapperEmitter {
 		output.add('\tvar __data = $rawName($callArguments);\n');
 		if (pointerBits == 64) {
 			output.add('\tvar __count = $countName($callArguments);\n');
-			output.add('\tif (__count < 0 || __count > 2147483647) throw "HXI span count exceeds the Int range";\n');
+			output.add('\tif (__count < 0 || __count > 2147483647) throw new std.Exception("HXI span count exceeds the Int range");\n');
 			output.add('\treturn new $spanType(__data, __count.toInt());\n');
 		} else {
 			output.add('\tvar __count = $countName($callArguments);\n');
-			output.add('\tif (__count < 0) throw "HXI span count exceeds the Int range";\n');
+			output.add('\tif (__count < 0) throw new std.Exception("HXI span count exceeds the Int range");\n');
 			output.add('\treturn new $spanType(__data, __count);\n');
 		}
 		output.add('}\n');
@@ -703,13 +703,13 @@ class HxiWrapperEmitter {
 				case InArray(count):
 					var previous = arrayCounts.get(count);
 					if (previous != null)
-						setup.push('if ($previous.length != ${parameter.name}.length) throw "HXI arrays sharing a count must have equal lengths";');
+						setup.push('if ($previous.length != ${parameter.name}.length) throw new std.Exception("HXI arrays sharing a count must have equal lengths");');
 					var countParameter = Lambda.find(parameters, value -> value.name == count);
 					if (countParameter == null)
 						throw new InternalError('Missing input array count parameter "$count"');
 					var countLimit = unsignedCountLimit(countParameter.type, abi);
 					if (countLimit != null)
-						setup.push('if (${parameter.name}.length > $countLimit) throw "HXI input array count does not fit its native integer type";');
+						setup.push('if (${parameter.name}.length > $countLimit) throw new std.Exception("HXI input array count does not fit its native integer type");');
 					arrayCounts.set(count, parameter.name);
 				case _:
 			}
@@ -852,13 +852,13 @@ class HxiWrapperEmitter {
 						capacity = '__capacity_${parameter.name}',
 						storage = '__out_${parameter.name}';
 					if (countArray != null)
-						setup.push('if ($countArray.length > $maxCount) throw "HXI output array count exceeds the 256 MiB safety limit"; var $capacity = $countArray.length;');
+						setup.push('if ($countArray.length > $maxCount) throw new std.Exception("HXI output array count exceeds the 256 MiB safety limit"); var $capacity = $countArray.length;');
 					else
 						switch abi.classify(countParameter.type) {
 							case IntegerValue(64, _):
-								setup.push('if ($count < 0 || $count > $maxCount) throw "HXI output array count exceeds the 256 MiB safety limit"; var $capacity = $count.toInt();');
+								setup.push('if ($count < 0 || $count > $maxCount) throw new std.Exception("HXI output array count exceeds the 256 MiB safety limit"); var $capacity = $count.toInt();');
 							case _:
-								setup.push('if ($count < 0 || $count > $maxCount) throw "HXI output array count exceeds the 256 MiB safety limit"; var $capacity = $count;');
+								setup.push('if ($count < 0 || $count > $maxCount) throw new std.Exception("HXI output array count exceeds the 256 MiB safety limit"); var $capacity = $count;');
 						}
 					setup.push('var $storage:std.bytes.Bytes = __hxi_struct_alloc($capacity == 0 ? 1 : $capacity * ${element.size});');
 					setup.push('for (__byte in 0...$storage.length) $storage.set(__byte, 0);');
@@ -930,7 +930,7 @@ class HxiWrapperEmitter {
 			for (query in queries) {
 				var capacity = '__capacity_${query.name}';
 				output.add('$indent$capacity = __hxi_struct_getI32(__out_${query.count}, 0);\n');
-				output.add('${indent}if ($capacity < 0 || $capacity > ${query.buffer ? 268435456 : maxArrayCount(query.stride)}) throw "${query.buffer ? "HXI output buffer size exceeds the safety limit" : "HXI output array count exceeds the 256 MiB safety limit"}";\n');
+				output.add('${indent}if ($capacity < 0 || $capacity > ${query.buffer ? 268435456 : maxArrayCount(query.stride)}) throw new std.Exception("${query.buffer ? "HXI output buffer size exceeds the safety limit" : "HXI output array count exceeds the 256 MiB safety limit"}");\n');
 				output.add('$indent${queriedStorage(query, !retry)}\n');
 				output.add('${indent}__hxi_struct_setI32(__out_${query.count}, 0, $capacity);\n');
 			}
@@ -945,7 +945,7 @@ class HxiWrapperEmitter {
 					length = '__length_${query.name}',
 					storage = '__out_${query.name}';
 				output.add('\tvar $length:Int = __hxi_struct_getI32(__out_${query.count}, 0);\n');
-				output.add('\tif ($length < 0 || $length > $capacity) throw "HXI output ${query.buffer ? "buffer wrote an invalid size" : "array wrote an invalid count"}";\n');
+				output.add('\tif ($length < 0 || $length > $capacity) throw new std.Exception("HXI output ${query.buffer ? "buffer wrote an invalid size" : "array wrote an invalid count"}");\n');
 				if (query.buffer)
 					output.add('\tif ($length != $storage.length) $storage = __hxi_struct_slice($storage, 0, $length);\n');
 				else {
@@ -1090,7 +1090,7 @@ class HxiWrapperEmitter {
 		}
 		output.add('/** Calls $publicName with a validated zero-copy byte slice. */\n');
 		output.add('function ${publicName}_slice(${arguments.join(", ")}):$wrapperResult {\n');
-		output.add('\tif ($offsetName < 0 || $offsetName > $byteName.length || $lengthName < 0 || $lengthName > $byteName.length - $offsetName) throw "Byte slice is out of bounds";\n');
+		output.add('\tif ($offsetName < 0 || $offsetName > $byteName.length || $lengthName < 0 || $lengthName > $byteName.length - $offsetName) throw new std.Exception("Byte slice is out of bounds");\n');
 		output.add('\treturn $publicName(${callArguments.join(", ")});\n');
 		output.add('}\n');
 	}
@@ -1178,20 +1178,20 @@ class HxiWrapperEmitter {
 		if (HxiCNativeEmitter.utf8ArrayPointer(parameter.type)) {
 			var pointerSize = Std.int(abi.pointerBits / 8);
 			return [
-				'if ($name.length > ${maxArrayCount(pointerSize)}) throw "HXI input array exceeds the 256 MiB safety limit"; var __array_$name = __hxi_struct_storage(__hxi_struct_alloc($name.length * $pointerSize)); var __array_roots_$name = __hxi_struct_roots(__array_$name, $name.length + 1); for (__index in 0...$name.length) { var __text = __hxi_struct_utf8_copy($name[__index]); __array_roots_$name[__index + 1] = __text; __hxi_struct_set_borrowed_bytes(__array_$name, __index * $pointerSize, __text); }'
+				'if ($name.length > ${maxArrayCount(pointerSize)}) throw new std.Exception("HXI input array exceeds the 256 MiB safety limit"); var __array_$name = __hxi_struct_storage(__hxi_struct_alloc($name.length * $pointerSize)); var __array_roots_$name = __hxi_struct_roots(__array_$name, $name.length + 1); for (__index in 0...$name.length) { var __text = __hxi_struct_utf8_copy($name[__index]); __array_roots_$name[__index + 1] = __text; __hxi_struct_set_borrowed_bytes(__array_$name, __index * $pointerSize, __text); }'
 			];
 		}
 		var element = arrayElementInfo(parameter.type, abi, profile);
 		if (element.structure)
 			return [
-				'if ($name.length > ${maxArrayCount(element.size)}) throw "HXI input array exceeds the 256 MiB safety limit"; var __array_$name = ${element.haxeType}.arrayOf($name);'
+				'if ($name.length > ${maxArrayCount(element.size)}) throw new std.Exception("HXI input array exceeds the 256 MiB safety limit"); var __array_$name = ${element.haxeType}.arrayOf($name);'
 			];
 		var access = HxiCNativeEmitter.structAccess(element.code),
 			value = element.code == 15
 				? '$name[__index] ? 1 : 0' : element.flagsMask != null || element.enumDecoder != null
 				? '$name[__index].rawValue' : '$name[__index]';
 		return [
-			'if ($name.length > ${maxArrayCount(element.size)}) throw "HXI input array exceeds the 256 MiB safety limit"; var __array_$name = __hxi_struct_alloc($name.length * ${element.size}); for (__index in 0...$name.length) __hxi_struct_set$access(__array_$name, __index * ${element.size}, $value);'
+			'if ($name.length > ${maxArrayCount(element.size)}) throw new std.Exception("HXI input array exceeds the 256 MiB safety limit"); var __array_$name = __hxi_struct_alloc($name.length * ${element.size}); for (__index in 0...$name.length) __hxi_struct_set$access(__array_$name, __index * ${element.size}, $value);'
 		];
 	}
 

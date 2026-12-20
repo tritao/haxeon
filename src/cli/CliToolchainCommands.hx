@@ -1,0 +1,314 @@
+package cli;
+
+import build.AotCompiler;
+import build.HashLinkPath;
+import build.Sdk;
+import build.Target;
+import build.execution.ProcessRunner;
+import build.execution.ProcessStatus;
+import build.native.ToolchainCheck;
+import compiler.core.InternalError;
+import compiler.core.UsageError;
+import haxe.io.Path;
+import project.PackageManifest.AppManifest;
+import project.ResolvedProject;
+import sys.FileSystem;
+import sys.io.File;
+
+private typedef CommandCapture = {
+	final status:Int;
+	final output:String;
+}
+
+/** Toolchain, environment, target-discovery and Android device/packaging commands and helpers. */
+class CliToolchainCommands {
+	public static function doctor(arguments:Array<String>):Int {
+		if (arguments.length != 0)
+			throw new UsageError('Unexpected doctor argument "${arguments[0]}"');
+		var home = Cli.haxeonHome(), suffix = Cli.executableSuffix(), source = Sdk.source(home);
+		var hashlinkPath = Path.join([HashLinkPath.directory(home), "hl" + suffix]);
+		var missingRequired = false;
+
+		if (source == null)
+			Sys.println('ok: Haxeon release ${Sdk.field(home, "version")} (${Sdk.field(home, "platform")}, $home)');
+		// A checkout builds the compiler from its sources with its self-hosted compiler; a release ships it built. The pinned
+		// Haxe is only for the bootstrap's seed and driver and for tests, so its absence is no failure.
+		if (source != null) {
+			missingRequired = reportPath("self-hosted compiler", Path.join([source, "bootstrap", "compiler.hl"]), true)
+				|| missingRequired;
+			var haxe = Path.join([source, ".tools", "haxe", "haxe" + suffix]);
+			Sys.println(FileSystem.exists(haxe)
+				? 'ok: pinned Haxe, for tests and dev tools ($haxe)' : 'optional: pinned Haxe, '
+				+ 'for tests and dev tools; the build does not need it ($haxe; '
+				+ '"cmake -DHAXEON_BOOTSTRAP_STEP=haxe -P cmake/Bootstrap.cmake" installs it)');
+		} else if (AotCompiler.program(home) == null)
+			missingRequired = reportPath("compiler", AotCompiler.bytecode(home), true) || missingRequired;
+		missingRequired = reportPath("HashLink VM, with the Haxeon runtime", hashlinkPath, true) || missingRequired;
+		if (!missingRequired && !RuntimeLibrary.skipped()) {
+			var lacking = RuntimeLibrary.missing(home);
+			if (lacking.length > 0) {
+				Sys.println("stale: " + RuntimeLibrary.describe(home, lacking));
+				missingRequired = true;
+			}
+		}
+		var aot = AotCompiler.executable(home);
+		if (FileSystem.exists(aot) && AotCompiler.current(home) == null)
+			Sys.println('stale: CLI and compiler built ahead of time ($aot), not built from these sources; the VM runs them. '
+				+ 'Rebuild it with "haxeon dev aot"');
+		else if (source == null && !FileSystem.exists(aot))
+			// A release cannot build it: `haxeon dev aot` needs the sources and the native build, which only a checkout has.
+			Sys.println('not built: CLI and compiler built ahead of time ($aot); this release runs them on the VM from their '
+				+ 'bytecode, which works the same with a slower start');
+		else
+			reportPath("CLI and compiler built ahead of time", aot, false);
+		var bytecode = AotCompiler.bytecode(home);
+		if (FileSystem.exists(bytecode))
+			Sys.println(AotCompiler.currentShipped(home, AotCompiler.BYTECODE) != null
+				? 'ok: compiler bytecode, which the VM runs without the compiler built ahead of time ($bytecode)'
+				: 'stale: compiler bytecode ($bytecode), not built from these sources');
+		// A program builds without them; an app, a package with C or C++ code and a build ahead of time need them. So a
+		// missing tool names its install command but does not fail the check.
+		if (ToolchainCheck.report()) {
+			Sys.println("Apps, programs built ahead of time, and packages with C or C++ code need native build tools.");
+			Sys.println(ToolchainCheck.installGuidance());
+		}
+		var androidSdk = androidSdkDirectory(home), ndk = androidVersion(home, "ndk");
+		reportPath("Android SDK", androidSdk, false);
+		if (ndk != null)
+			reportPath('Android NDK $ndk', Path.join([androidSdk, "ndk", ndk]), false);
+		reportPath("Android platform tools (adb)", androidExecutable(home, "adb"), false);
+		reportPath("Android host AAR", Path.join([home, "platforms", "android", "haxeon-host.aar"]), false);
+		if (missingRequired)
+			Sys.stderr().writeString(source != null
+				? "Run the repository's setup/bootstrap tools to install missing dependencies.\n"
+				: "This release is incomplete: unpack its archive again.\n");
+		return missingRequired ? 1 : 0;
+	}
+
+	static function reportPath(label:String, path:String, required:Bool):Bool {
+		var exists = FileSystem.exists(path);
+		Sys.println('${exists ? "ok" : (required ? "missing" : "not built")}: $label ($path)');
+		return required && !exists;
+	}
+
+	public static function setup(arguments:Array<String>):Int {
+		if (arguments.length != 1)
+			throw new UsageError("Usage: haxeon setup <android|zig>");
+		var home = Cli.haxeonHome();
+		switch arguments[0] {
+			case "android":
+				var java = javaExecutable();
+				if (ProcessRunner.run(java, ["-version"], Sys.getCwd(), new Map(), false) != 0)
+					throw new UsageError('Installing the Android toolchain requires a JDK ("$java" failed; install a JDK and set JAVA_HOME or put java on PATH)');
+				var script = setupScript(home, "haxeon-android-toolchain.cmake");
+				if (script == null)
+					throw new InternalError('Android toolchain installer script is missing in $home');
+				return ProcessRunner.run("cmake", ["-P", script], Sys.getCwd(), new Map(), true);
+			case "zig":
+				var script = setupScript(home, "haxeon-zig-toolchain.cmake");
+				if (script == null)
+					throw new InternalError('Zig toolchain installer script is missing in $home');
+				return ProcessRunner.run("cmake", ["-P", script], Sys.getCwd(), new Map(), true);
+			default:
+				throw new UsageError("Usage: haxeon setup <android|zig>");
+		}
+	}
+
+	static function setupScript(home:String, fileName:String):Null<String> {
+		var script = Path.join([home, "cmake", fileName]);
+		if (FileSystem.exists(script))
+			return script;
+		var source = Sdk.source(home);
+		if (source != null) {
+			var fromSource = Path.join([source, "cmake", fileName]);
+			if (FileSystem.exists(fromSource))
+				return fromSource;
+		}
+		return null;
+	}
+
+	public static function platforms(arguments:Array<String>):Int {
+		if (arguments.length != 0)
+			throw new UsageError('Unexpected platforms argument "${arguments[0]}"');
+		Sys.println("Targets (--target, and \"target\" in haxeon.toml):");
+		Sys.println('  host     this machine (${Target.detectHost().toString()}): build and run HashLink bytecode (backend hl)');
+		Sys.println("  android  Android (android-arm64): build an APK, install and launch it on a device (backend hl)");
+		Sys.println("  wasm32, wasm-gc  WebAssembly: build a module or bundle a web app");
+		Sys.println("An explicit OS-ARCH[-ABI] (linux-x86_64, macos-arm64, windows-x86_64-msvc) names a host by its platform.");
+		Sys.println("Use \"haxeon devices\" to list connected Android devices.");
+		return 0;
+	}
+
+	public static function devices(arguments:Array<String>):Int {
+		if (arguments.length != 0)
+			throw new UsageError('Unexpected devices argument "${arguments[0]}"');
+		var home = Cli.haxeonHome();
+		configureAndroidEnvironment(home);
+		var adb = androidExecutable(home, "adb");
+		if (!FileSystem.exists(adb))
+			throw new InternalError('Android adb is missing at $adb; ${androidInstallHint(home)}');
+		var result = capture(adb, ["devices", "-l"]);
+		Sys.print(result.output);
+		return result.status;
+	}
+
+	public static function writeGradleInputs(project:ResolvedProject, app:AppManifest, home:String,
+			module:String, generated:String, ?requested:String):String {
+		function property(key:String, value:String):String
+			return key + "=" + StringTools.replace(StringTools.replace(StringTools.replace(value, "\\", "\\\\"),
+				"\r", "\\r"), "\n", "\\n") + "\n";
+		var path = requested == null ? Path.join([generated, "inputs.properties"]) : requested,
+			assets = Path.join([generated, "assets"]);
+		Cli.ensureDirectory(assets);
+		for (suffix in ["", ".hli", ".hcs"])
+			File.copy(module + suffix, Path.join([assets, suffix == "" ? "app.hl" : "app" + suffix]));
+		Cli.ensureDirectory(Path.directory(path));
+		File.saveContent(path, property("generated", generated) + property("id", app.id) + property("name",
+			app.name) + property("version", app.version)
+			+ property("assets", assets)
+			+ property("host", Path.join([home, "platforms", "android", "haxeon-host.aar"]))
+			+ property("native",
+			Std.string(Lambda.exists(project.packages.packages, resolved -> resolved.manifest.native != null))));
+		return path;
+	}
+
+	public static function buildAndroid(androidDirectory:String, output:String, gradleInputs:String, home:String):Int {
+		var sdk = androidSdkDirectory(home), host = Path.join([home, "platforms", "android", "haxeon-host.aar"]);
+		if (!FileSystem.exists(host))
+			throw new InternalError('Android host AAR is missing at $host; use an SDK built with the Android toolchain');
+		if (!FileSystem.exists(sdk))
+			throw new InternalError('Android SDK is missing under $sdk; ${androidInstallHint(home)}');
+		var wrapperJar = Path.join([androidDirectory, "gradle", "wrapper", "gradle-wrapper.jar"]);
+		var arguments = [
+			"-classpath",
+			wrapperJar,
+			"org.gradle.wrapper.GradleWrapperMain",
+			"-p",
+			androidDirectory,
+			"--max-workers=2",
+			"assembleDebug",
+			"-PhaxeonInputs=" + gradleInputs
+		];
+		var status = ProcessRunner.run(javaExecutable(), arguments, Sys.getCwd(), new Map());
+		if (status != 0)
+			return status;
+
+		var generated = Path.join([androidDirectory, "app", "build", "outputs", "apk", "debug", "app-debug.apk"]);
+		if (!FileSystem.exists(generated))
+			throw new InternalError('Gradle succeeded but did not create $generated');
+		Cli.ensureDirectory(Path.directory(output));
+		File.copy(generated, output);
+		Sys.println('Built android -> $output');
+		return 0;
+	}
+
+	public static function installAndLaunchAndroid(home:String, apk:String, applicationId:String,
+			requestedDevice:Null<String>):Int {
+		configureAndroidEnvironment(home);
+		var adb = androidExecutable(home, "adb");
+		if (!FileSystem.exists(adb))
+			throw new InternalError('Android adb is missing at $adb; ${androidInstallHint(home)}');
+		var device = selectAndroidDevice(adb, requestedDevice);
+
+		var status = ProcessRunner.run(adb, ["-s", device, "install", "-r", apk], Sys.getCwd(), new Map());
+		if (status != 0)
+			return status;
+		ProcessRunner.run(adb, ["-s", device, "shell", "am", "force-stop", applicationId], Sys.getCwd(), new Map());
+		Sys.println('Launching $applicationId on $device');
+		return ProcessRunner.run(adb, ["-s", device, "shell", "monkey", "-p", applicationId, "1"], Sys.getCwd(),
+			new Map());
+	}
+
+	/** The device to run on: the one asked for, which must be online, or the only one online. */
+	public static function selectAndroidDevice(adb:String, requestedDevice:Null<String>):String {
+		var connected = onlineAndroidDevices(adb);
+		if (requestedDevice == null) {
+			if (connected.length == 0)
+				throw new InternalError('No online Android device. Start an emulator or connect a device, then run "haxeon devices".');
+			if (connected.length > 1)
+				throw new InternalError('More than one Android device is connected; choose one with "--device SERIAL".');
+			return connected[0].serial;
+		}
+		for (connectedDevice in connected)
+			if (connectedDevice.serial == requestedDevice)
+				return requestedDevice;
+		throw new InternalError('Android device "$requestedDevice" is not online; run "haxeon devices" to inspect connected devices.');
+	}
+
+	static function onlineAndroidDevices(adb:String):Array<{serial:String, state:String}> {
+		var result = capture(adb, ["devices"]);
+		if (result.status != 0)
+			throw new InternalError('Could not query Android devices: ${result.output}');
+		var devices:Array<{serial:String, state:String}> = [];
+		for (line in result.output.split("\n")) {
+			var trimmed = StringTools.trim(line);
+			if (trimmed.length == 0)
+				continue;
+			var fields = ~/\s+/.split(trimmed);
+			if (fields.length >= 2 && fields[0] != "List" && fields[0].length > 0)
+				devices.push({serial: fields[0], state: fields[1]});
+		}
+		return [for (device in devices) if (device.state == "device") device];
+	}
+
+	static function capture(command:String, arguments:Array<String>):CommandCapture {
+		var process = new sys.io.Process(command, arguments);
+		var stdout = process.stdout.readAll().toString(),
+			stderr = process.stderr.readAll().toString(),
+			status = ProcessStatus.wait(process);
+		process.close();
+		return {status: status, output: stdout + stderr};
+	}
+
+	/** How to install the pinned Android toolchain into the SDK the CLI uses (ANDROID_HOME, or .tools/android-sdk). */
+	static function androidInstallHint(home:String):String
+		return "install the pinned toolchain with: haxeon setup android";
+
+	static function androidSdkDirectory(home:String):String {
+		for (variable in ["ANDROID_HOME", "ANDROID_SDK_ROOT"]) {
+			var configured = Sys.getEnv(variable);
+			if (configured != null && configured != "")
+				return FileSystem.absolutePath(configured);
+		}
+		var source = Sdk.source(home);
+		return Path.join([source == null ? home : source, ".tools", "android-sdk"]);
+	}
+
+	public static function configureAndroidEnvironment(home:String):Void {
+		var sdk = androidSdkDirectory(home);
+		Sys.putEnv("ANDROID_SDK_ROOT", sdk);
+		Sys.putEnv("ANDROID_HOME", sdk);
+		var ndk = androidVersion(home, "ndk");
+		if (ndk != null)
+			Sys.putEnv("ANDROID_NDK_ROOT", Path.join([sdk, "ndk", ndk]));
+		var source = Sdk.source(home);
+		if (source != null && Sys.getEnv("ANDROID_AVD_HOME") == null)
+			Sys.putEnv("ANDROID_AVD_HOME", Path.join([source, ".tools", "android-avd"]));
+	}
+
+	static function androidVersion(home:String, tool:String):Null<String> {
+		var versions = Path.join([home, "platforms", "android", "versions.txt"]);
+		if (!FileSystem.exists(versions))
+			return null;
+		for (line in File.getContent(versions).split("\n")) {
+			var fields = line.split("=");
+			if (fields.length == 2 && fields[0] == tool)
+				return StringTools.trim(fields[1]);
+		}
+		return null;
+	}
+
+	public static function androidExecutable(home:String, executable:String):String
+		return Path.join([androidSdkDirectory(home), "platform-tools", executable + Cli.executableSuffix()]);
+
+	static function javaExecutable():String {
+		var javaHome = Sys.getEnv("JAVA_HOME"),
+			executable = "java" + (Sys.systemName() == "Windows" ? ".exe" : "");
+		if (javaHome != null && javaHome.length > 0) {
+			var candidate = Path.join([javaHome, "bin", executable]);
+			if (FileSystem.exists(candidate))
+				return candidate;
+		}
+		return "java";
+	}
+}

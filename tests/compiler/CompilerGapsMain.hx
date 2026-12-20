@@ -1,3 +1,4 @@
+import compiler.CompileOptions;
 import compiler.Compiler;
 import compiler.backend.BackendTarget;
 import compiler.backend.BackendTargets;
@@ -39,6 +40,7 @@ class CompilerGapsMain {
 
 	static function create(target:BackendTarget):Compiler {
 		var c = new Compiler("stdlib");
+		c.options = new CompileOptions({compatHaxe: true});
 		if (target != HashLink) {
 			var name = target == WasmGc ? "wasm-gc" : "wasm32";
 			c.configure("gaps:" + name, "gaps:" + name, BackendTargets.defines(name));

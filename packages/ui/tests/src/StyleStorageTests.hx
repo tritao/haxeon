@@ -27,7 +27,7 @@ function describeStyle(style:ComputedStyle):String {
 		}
 		var source = style.source(property);
 		result += property.name + "="
-			+ Std.string(style.entries().filter(entry -> entry.name == property.name)[0].value) + "@"
+			+ '${style.entries().filter(entry -> entry.name == property.name)[0].value}@'
 			+ (source == null ? "none" : source.toString()) + ";";
 	}
 	return result + style.matchingStyleRules().map(rule -> rule.toString()).join("|");

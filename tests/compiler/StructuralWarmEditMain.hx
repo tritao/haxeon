@@ -1,5 +1,6 @@
 using compiler.compilation.BackendArtifact.BackendArtifacts;
 
+import compiler.CompileOptions;
 import compiler.Compiler;
 
 /**
@@ -139,6 +140,7 @@ class StructuralWarmEditMain {
 
 	static function newCompiler(files:Map<String, String>):Compiler {
 		var compiler = new Compiler("stdlib");
+		compiler.options = new CompileOptions({compatHaxe: true});
 		compiler.livePatching = false;
 		compiler.addSourceRoot("stdlib");
 		for (path => text in files)

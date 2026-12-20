@@ -1434,7 +1434,7 @@ class WarmEditCatalogueMain {
 	static function newCompiler(files:Map<String, String>, mode:CatalogueMode):Compiler {
 		var compiler = new Compiler("stdlib");
 		compiler.livePatching = mode == Live;
-		compiler.options = new CompileOptions({checkReuse: true});
+		compiler.options = new CompileOptions({checkReuse: true, compatHaxe: true});
 		compiler.addSourceRoot("stdlib");
 		for (path => text in files)
 			compiler.update(path, text);

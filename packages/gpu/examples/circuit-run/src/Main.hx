@@ -11,7 +11,10 @@ import haxeon.platform.window.WindowOptions;
 import haxeon.ui.host.UiOverlay;
 import nativekit.ffi.NativeKitTypes;
 
-class Main implements App {
+function main():Void
+	Runtime.launch(runtime -> new CircuitRunApp(runtime));
+
+class CircuitRunApp implements App {
 	static inline var stepSeconds = 1.0 / Circuit.ticksPerSecond;
 
 	final game = new Circuit();
@@ -28,10 +31,7 @@ class Main implements App {
 	var previousDrone:Position;
 	var accumulator = 0.0;
 
-	public static function main():Void
-		Runtime.launch(runtime -> new Main(runtime));
-
-	function new(runtime:Runtime) {
+	public function new(runtime:Runtime) {
 		var initialized = false;
 		defer if (!initialized) sounds.dispose();
 		previousPlayer = game.playerPosition();

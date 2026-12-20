@@ -84,7 +84,7 @@ class Fountain {
 		simulate.applyPipeline(step);
 		simulate.applyStorageBuffer(0, particles);
 		simulate.applyUniforms(Shaders.stepParams.slot, stepParams);
-		simulate.dispatch(Std.int(count / groupSize));
+		simulate.dispatch(Math.trunc(count / groupSize));
 		draw.reset();
 		draw.applyPipeline(points);
 		draw.applyStorageBuffer(0, particles);

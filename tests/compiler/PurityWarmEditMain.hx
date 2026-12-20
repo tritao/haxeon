@@ -313,7 +313,11 @@ class PurityWarmEditMain {
 	static function newCompiler(files:Map<String, String>, check:Bool):Compiler {
 		var compiler = new Compiler("stdlib");
 		compiler.livePatching = false;
-		compiler.options = new CompileOptions({checkReuse: check, nullSafety: [new NullSafetyRule("", Off)]});
+		compiler.options = new CompileOptions({
+			checkReuse: check,
+			nullSafety: [new NullSafetyRule("", Off)],
+			compatHaxe: true
+		});
 		compiler.addSourceRoot("stdlib");
 		for (path => text in files)
 			compiler.update(path, text);

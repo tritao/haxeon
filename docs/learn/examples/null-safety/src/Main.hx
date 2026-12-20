@@ -6,9 +6,9 @@ function label(name:Null<String>):String {
 
 function main():Void {
 	final names = ["Ada"];
-	Sys.println(label(names.pop()));
-	Sys.println(label(names.pop()));
+	println(label(names.pop()));
+	println(label(names.pop()));
 	final counts:Map<String, Int> = ["Ada" => 3];
 	final count = counts.get("Lin") ?? 0;
-	Sys.println('Lin: $count');
+	println('Lin: $count');
 }

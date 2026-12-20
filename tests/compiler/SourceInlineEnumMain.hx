@@ -66,7 +66,7 @@ class SourceInlineEnumMain {
 				var c = new Compiler("stdlib");
 				c.configure("first-" + target + inlining, "first",
 					BackendTargets.defines(target));
-				c.options = new CompileOptions({inlining: inlining});
+				c.options = new CompileOptions({inlining: inlining, compatHaxe: true});
 				// A plain build: a live one reflects whenever `Reflect` is loaded, as it is in every program with a stdlib, and boxes.
 				// A plain build decides from what the entry reaches, so each edit below is reached, through a variable's initializer.
 				c.livePatching = false;
@@ -121,7 +121,7 @@ class SourceInlineEnumMain {
 	static function checkGenericInstances(target:String, inlining:Bool):Void {
 		var compiler = new Compiler("stdlib");
 		compiler.configure("generic-enum-" + target + inlining, "generic-enum", BackendTargets.defines(target));
-		compiler.options = new CompileOptions({inlining: inlining});
+		compiler.options = new CompileOptions({inlining: inlining, compatHaxe: true});
 		compiler.livePatching = false;
 		compiler.update("Main.hx", sys.io.File.getContent("tests/programs/source-inline-generic-enum.hx"));
 		var compiled = compiler.compile("Main"), instances = 0;
@@ -162,7 +162,7 @@ class SourceInlineEnumMain {
 		var compiler = new Compiler("stdlib");
 		compiler.configure("native-map-enum-" + target + inlining, "map-enum",
 			BackendTargets.defines(target));
-		compiler.options = new CompileOptions({inlining: inlining});
+		compiler.options = new CompileOptions({inlining: inlining, compatHaxe: true});
 		compiler.update("Main.hx", sys.io.File.getContent("tests/programs/enum-array-iterator-escape.hx"));
 		var compiled = compiler.compile("Main"),
 			declaration = Lambda.find(compiled.ir.enums, entry -> entry.name == "IteratorChoice");

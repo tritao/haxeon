@@ -74,7 +74,7 @@ class HeldClassCreationWarmEditMain {
 				label: "renaming a class and an enum without changing the number of paths",
 				changes: ["Main.hx" => "class Addon {} enum Shade { Red; } "
 					+ expect("Type.resolveClass('Addon') != null && Type.resolveEnum('Shade') != null"
-						+ " && Type.resolveClass('Plugin') == null && Type.resolveEnum('Color') == null")],
+					+ " && Type.resolveClass('Plugin') == null && Type.resolveEnum('Color') == null")],
 				creators: false
 			},
 			{label: "no longer making objects", changes: ["Main.hx" => holding], creators: false}
@@ -112,7 +112,7 @@ class HeldClassCreationWarmEditMain {
 	static function newCompiler(files:Map<String, String>, check:Bool):Compiler {
 		var compiler = new Compiler("stdlib");
 		compiler.livePatching = false;
-		compiler.options = new CompileOptions({checkReuse: check});
+		compiler.options = new CompileOptions({checkReuse: check, compatHaxe: true});
 		compiler.addSourceRoot("stdlib");
 		for (file => text in files)
 			compiler.update(file, text);

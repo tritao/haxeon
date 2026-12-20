@@ -115,10 +115,10 @@ class Main {
 	}
 
 	public static function saveState():String
-		return Std.string(count.value);
+		return '${count.value}';
 
 	public static function restoreState(state:String):Void
-		count.value = Std.parseInt(state) ?? 0;
+		count.value = Int.parse(state).unwrapOr(0);
 
 	public static function liveRelease():Void
 		if (app != null)

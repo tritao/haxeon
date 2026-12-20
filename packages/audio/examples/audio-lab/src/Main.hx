@@ -10,8 +10,11 @@ import haxeon.ui.host.UiOverlay;
 import haxeon.ui.widgets.FrameworkErrorView;
 import nativekit.ffi.NativeKitTypes.WindowFlags;
 
+function main():Void
+	Runtime.launch(runtime -> new AudioLabApp(runtime));
+
 /** Audio Lab uses one frame for its controls and diagnostics. */
-class Main implements App {
+class AudioLabApp implements App {
 	static inline var width = 1220;
 	static inline var height = 820;
 
@@ -23,10 +26,7 @@ class Main implements App {
 	var lastDelta = 0.0;
 	var errorView:Null<FrameworkErrorView>;
 
-	public static function main():Void
-		Runtime.launch(runtime -> new Main(runtime));
-
-	function new(runtime:Runtime) {
+	public function new(runtime:Runtime) {
 		view = new AudioLabView(lab);
 		var options = new WindowOptions(width, height) {title = "NativeKit Audio Lab", flags = WindowFlags.Resizable};
 		var window = runtime.createWindow(options);

@@ -8,16 +8,16 @@ import haxeon.platform.window.WindowOptions;
 import haxeon.ui.host.UiOverlay;
 import nativekit.ffi.NativeKitTypes;
 
-class Main implements App {
+function main():Void
+	Runtime.launch(runtime -> new ViewportApp(runtime));
+
+class ViewportApp implements App {
 	final surface:Surface;
 	final overlay:UiOverlay;
 	var scene:Null<Scene> = null;
 	var open = true;
 
-	public static function main():Void
-		Runtime.launch(runtime -> new Main(runtime));
-
-	function new(runtime:Runtime) {
+	public function new(runtime:Runtime) {
 		var options = new WindowOptions(960, 600);
 		options.title = "Viewport";
 		options.flags = WindowFlags.Resizable;
@@ -33,7 +33,7 @@ class Main implements App {
 			case Ok(created):
 				scene = created;
 			case Err(error):
-				Sys.println('The GPU cannot draw the scene: ${error.describe()}');
+				println('The GPU cannot draw the scene: ${error.describe()}');
 				open = false;
 		}
 

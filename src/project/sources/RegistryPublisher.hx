@@ -3,7 +3,6 @@ package project.sources;
 import build.execution.ProcessRunner;
 import compiler.core.InternalError;
 import compiler.core.TextDigest;
-import haxe.Json;
 import haxe.crypto.Sha256;
 import haxe.io.Path;
 import project.PackageManifest.PublishManifest;
@@ -113,8 +112,7 @@ class RegistryPublisher {
 				name == null ? friend : name;
 			}]);
 		}
-		return PackageManifest.isToml(manifestPath) ? PackageManifest.toToml(raw) : Json.stringify(raw, null,
-			"\t") + "\n";
+		return PackageManifest.toToml(raw);
 	}
 
 	/** The registry name of each of `registryPackages`, by the name its own manifest gives it. */

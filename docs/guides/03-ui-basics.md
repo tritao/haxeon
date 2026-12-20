@@ -37,7 +37,7 @@ the dependency to Linux, macOS, web and Windows. The app's own platform list sti
 file, `src/App.hx`, and `src/Main.hx` keeps only the window:
 
 ```haxe
-static function options():UiHostOptions {
+function options():UiHostOptions {
 	var options = new UiHostOptions();
 	options.title = "Task List";
 	options.width = 720;
@@ -45,14 +45,14 @@ static function options():UiHostOptions {
 	return options;
 }
 
-static function create(host:UiHostContext):App {
+function create(host:UiHostContext):App {
 	var created = new App(host);
 	app = created;
 	return created;
 }
 
 /** `haxeon run`: open the window and run until it closes. */
-static function main():Void
+function main():Void
 	UiHost.run(create, options());
 ```
 

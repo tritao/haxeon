@@ -260,8 +260,9 @@ class NullSafetyMain {
 		var compiler = new Compiler("stdlib");
 		if (standardLibrary != null)
 			@:privateAccess compiler.sourceLoader.addStandardLibraryRoot(standardLibrary);
-		if (rules != null)
-			compiler.options = new CompileOptions({nullSafety: rules});
+		compiler.options = rules != null
+			? new CompileOptions({nullSafety: rules, compatHaxe: true})
+			: new CompileOptions({compatHaxe: true});
 		if (modules != null)
 			for (path => content in modules)
 				compiler.update(path, content);

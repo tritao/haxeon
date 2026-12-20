@@ -136,7 +136,7 @@ class App implements UiApplication implements UiDiagnosticsProvider {
 
 	function remove(index:Int):Void {
 		tasks.splice(index, 1);
-		selected = tasks.length == 0 ? 0 : Std.int(Math.min(index, tasks.length - 1));
+		selected = tasks.length == 0 ? 0 : Math.trunc(Math.min(index, tasks.length - 1));
 	}
 
 	function settingsPage():View {

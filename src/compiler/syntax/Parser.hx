@@ -384,7 +384,13 @@ class Parser {
 				var isInternal = isInternalModifier();
 				if (isInternal)
 					advance();
-				var visibility = match(TokenKind.Private) ? previous() : match(TokenKind.Public) ? previous() : null;
+				var privateSetSpan:Null<SourceSpan> = null;
+				if (isPrivateSetModifier())
+					privateSetSpan = parsePrivateSetModifier();
+				var visibility = !isPrivateSetModifier() && match(TokenKind.Private) ? previous()
+					: match(TokenKind.Public) ? previous() : null;
+				if (privateSetSpan == null && isPrivateSetModifier())
+					privateSetSpan = parsePrivateSetModifier();
 				if (isInternal && visibility != null)
 					fail(visibility, "internal cannot be combined with public or private");
 				var declared = isInternal ? AstVisibility.Internal : visibility == null ? AstVisibility.Unwritten
@@ -400,6 +406,9 @@ class Parser {
 					finalToken = advance();
 					isFinalClass = true;
 				}
+				if (privateSetSpan != null && !check(TokenKind.Var) && !check(TokenKind.Final)
+					&& !(check(TokenKind.Inline) && (peekKind(1) == TokenKind.Var || peekKind(1) == TokenKind.Final)))
+					failAt(privateSetSpan, 'Modifier "private(set)" can only be used on var declarations');
 				if (match(TokenKind.Typedef))
 					aliases.push(parseTypeAlias(visibility == null ? spanOf(previous()) : spanOf(visibility),
 						declared, metadata));
@@ -429,20 +438,21 @@ class Parser {
 					if (isStruct && isFinalClass)
 						fail(finalToken, "A struct is not declared final: no struct can be extended");
 					classes.push(parseClass(declared, metadata, externDeclaration, isStruct, false, isFinalClass));
-				} else if (variables != null && visibility == null && !externDeclaration && !isInternal
-					&& (check(TokenKind.Var) || check(TokenKind.Final))) {
+				} else if (variables != null && visibility == null && privateSetSpan == null && !externDeclaration
+					&& !isInternal && (check(TokenKind.Var) || check(TokenKind.Final))) {
 					parseScriptVariables(metadata, variables, fields, statements);
 				} else if (check(TokenKind.Var) || check(TokenKind.Final)
 					|| check(TokenKind.Inline) && (peekKind(1) == TokenKind.Var || peekKind(1) == TokenKind.Final)) {
 					// A module-level variable: public unless `private`, as module-level declarations are (a class's field is private).
 					if (externDeclaration)
 						fail(current(), "A module-level variable cannot be declared extern");
-					var start = visibility == null ? spanOf(current()) : spanOf(visibility),
+					var start = visibility != null ? spanOf(visibility) : privateSetSpan != null
+						? privateSetSpan : spanOf(current()),
 						isInline = match(TokenKind.Inline),
 						isFinal = match(TokenKind.Final);
 					fields.push(parseField(metadata,
 						declared == AstVisibility.Unwritten ? AstVisibility.Public : declared, true,
-						isInline, isFinal, start));
+						isInline, isFinal, start, null, functions, privateSetSpan));
 				} else if (visibility != null)
 					fail(current(), "Top-level visibility modifier is not supported for this declaration");
 				else if (check(TokenKind.Identifier) && textOf(current()) == "abstract") {
@@ -660,7 +670,8 @@ class Parser {
 				isPublic:Null<Bool> = null,
 				isExternMember = false,
 				isDynamic = false,
-				isAsync = false;
+				isAsync = false,
+				privateSetSpan:Null<SourceSpan> = null;
 			var isInternalMember = false;
 			while (check(TokenKind.Public) || check(TokenKind.Private) || check(TokenKind.Inline)
 				|| check(TokenKind.Static) || check(TokenKind.Final) || isExternModifier() || isDynamicModifier()
@@ -683,13 +694,17 @@ class Parser {
 				else if (isExternModifier()) {
 					isExternMember = true;
 					advance();
+				} else if (isPrivateSetModifier()) {
+					if (privateSetSpan != null)
+						fail(current(), 'Duplicate "private(set)" modifier');
+					privateSetSpan = parsePrivateSetModifier();
 				} else
 					isPublic = kindOf(advance()) == TokenKind.Public;
 			}
 			var memberVisibility = writtenVisibility(isInternalMember, isPublic, memberStart);
 			if (values != null && rawEnum
 				&& isRawEnumCase(memberStart, isStatic || isInline || isFinal || isPublic != null
-				|| isInternalMember || isExternMember || isDynamic || isAsync)) {
+				|| isInternalMember || isExternMember || isDynamic || isAsync || privateSetSpan != null)) {
 				var value = parseRawEnumCase(underlying, nextImplicitInt, methodMetadata);
 				nextImplicitInt = switch value.value {
 					case IntegerLiteral(literal, _) | HexBitsLiteral(literal, _): literal + 1;
@@ -698,7 +713,7 @@ class Parser {
 				values.push(value);
 				continue;
 			}
-			if (values != null && !rawEnum && !isStatic && isEnumAbstractValue(isFinal)) {
+			if (values != null && !rawEnum && !isStatic && privateSetSpan == null && isEnumAbstractValue(isFinal)) {
 				var value = parseEnumAbstractValue(name, underlying, nextImplicitInt, methodMetadata, memberVisibility);
 				nextImplicitInt = switch value.value {
 					case IntegerLiteral(literal, _) | HexBitsLiteral(literal, _): literal + 1;
@@ -709,12 +724,15 @@ class Parser {
 			}
 			if (!check(TokenKind.Function)) {
 				// A property: what it may be is checked with its type (`AbstractProperties`), as Haxe does.
-				var field = parseField(methodMetadata, memberVisibility, isStatic, isInline, isFinal, memberStart);
+				var field = parseField(methodMetadata, memberVisibility, isStatic, isInline, isFinal, memberStart, null,
+					methods, privateSetSpan);
 				rejectDynamicVariable(isDynamic, field.name, memberStart);
 				rejectAsyncVariable(isAsync, field.name, memberStart);
 				fields.push(field);
 				continue;
 			}
+			if (privateSetSpan != null)
+				failAt(privateSetSpan, 'Modifier "private(set)" can only be used on var declarations');
 			var functionStart = spanOf(consume(TokenKind.Function)),
 				methodName = check(TokenKind.New) ? textOf(advance()) : textOf(consume(TokenKind.Identifier));
 			if (isAsync && methodName == "new")
@@ -789,7 +807,11 @@ class Parser {
 	function isEnumAbstractValue(afterFinal:Bool):Bool {
 		if (afterFinal)
 			return !check(TokenKind.Function) && peekKind(1) != TokenKind.LeftParen;
-		return check(TokenKind.Var) && peekKind(2) != TokenKind.LeftParen;
+		if (!check(TokenKind.Var) || peekKind(2) == TokenKind.LeftParen)
+			return false;
+		if (peekKind(2) == TokenKind.Colon && peekKind(4) != TokenKind.Semicolon && peekKind(4) != TokenKind.Assign)
+			return false;
+		return true;
 	}
 
 	/** `var Name = expr;` or `var Name;`, whose value Haxe numbers or names (`implicitEnumAbstractValue`). */
@@ -887,7 +909,8 @@ class Parser {
 				isFinal = false,
 				isAsync = false,
 				isInternalMember = false,
-				isPublic:Null<Bool> = null;
+				isPublic:Null<Bool> = null,
+				privateSetSpan:Null<SourceSpan> = null;
 			while (true) {
 				if (isInternalModifier()) {
 					isInternalMember = true;
@@ -895,6 +918,10 @@ class Parser {
 				} else if (isAsyncModifier()) {
 					isAsync = true;
 					advance();
+				} else if (isPrivateSetModifier()) {
+					if (privateSetSpan != null)
+						fail(current(), 'Duplicate "private(set)" modifier');
+					privateSetSpan = parsePrivateSetModifier();
 				} else switch kindOf(current()) {
 					case TokenKind.Public, TokenKind.Private: isPublic = kindOf(advance()) == TokenKind.Public;
 					case TokenKind.Static: isStatic = true;
@@ -908,6 +935,8 @@ class Parser {
 			}
 			var memberVisibility = writtenVisibility(isInternalMember, isPublic, memberStart);
 			if (match(TokenKind.Function)) {
+				if (privateSetSpan != null)
+					failAt(privateSetSpan, 'Modifier "private(set)" can only be used on var declarations');
 				var functionStart = spanOf(previous()), methodName = textOf(consume(TokenKind.Identifier));
 				if (isFinal) fail(previous(), 'Method "$name.$methodName" cannot be final');
 				methods.push(parseFunctionBody(functionStart, methodName, false, isStatic, false, caseMetadata,
@@ -919,6 +948,8 @@ class Parser {
 			if (!isStatic && check(TokenKind.Var))
 				fail(current(), 'Enum "$name": a per-case constant is final, and a variable is static');
 			if (isFinal && !isStatic) {
+				if (privateSetSpan != null)
+					failAt(privateSetSpan, 'Modifier "private(set)" cannot be used on final declarations');
 				// A per-case constant: `final componentCount:Int;`, which each case sets (docs/design/ENUM_MEMBERS.md).
 				var constantName = textOf(consume(TokenKind.Identifier));
 				if (!check(TokenKind.Colon))
@@ -937,9 +968,12 @@ class Parser {
 				continue;
 			}
 			if (isFinal || check(TokenKind.Var)) {
-				fields.push(parseField(caseMetadata, memberVisibility, true, isInline, isFinal, memberStart));
+				fields.push(parseField(caseMetadata, memberVisibility, true, isInline, isFinal, memberStart, null,
+					methods, privateSetSpan));
 				continue;
 			}
+			if (privateSetSpan != null)
+				failAt(privateSetSpan, 'Modifier "private(set)" can only be used on var declarations');
 			if (isStatic || isInline || isPublic != null || isInternalMember) fail(current(),
 				"Enum constructor cannot have method modifiers");
 			var caseToken = consumeName(),
@@ -1244,7 +1278,7 @@ class Parser {
 	}
 
 	/** A function's body directly into `bodyBuilder`: a block, or one statement (`function f() return 1;`). */
-	function parseBodyColumnar():{body:AstBody, end:SourceSpan} {
+	function parseBodyColumnar(?implicitReturnVar:String):{body:AstBody, end:SourceSpan} {
 		var prevBuilder = activeBuilder;
 		var b = bodyBuilder;
 		b.reset();
@@ -1295,11 +1329,34 @@ class Parser {
 			activeBuilder = prevBuilder;
 			throw error;
 		}
+		if (implicitReturnVar != null
+			&& (stmtStack.length == mark || !builderStmtAlwaysExits(b, stmtStack[stmtStack.length - 1]))) {
+			stmtStack.push(b.emitReturn(b.emitVariable(implicitReturnVar, end, AstReference.BARE), end));
+		}
 		var count = stmtStack.length - mark;
 		var rootStart = b.pushPoolStmts(stmtStack, mark);
 		var body = b.finish(rootStart, count);
 		activeBuilder = prevBuilder;
 		return {body: body, end: end};
+	}
+
+	static function builderStmtAlwaysExits(b:AstBodyBuilder, id:AstStmtId):Bool {
+		return switch b.stmtKindAt(id) {
+			case SReturn, SReturnVoid, SThrow: true;
+			case SAnnotatedStatement: builderStmtAlwaysExits(b, b.stmtArg1At(id));
+			case SIf:
+				if (b.stmtArg2At(id) >= 0)
+					return false;
+				var meta = b.stmtArg1At(id),
+					thenStart = b.poolAt(meta),
+					thenCount = b.poolAt(meta + 1),
+					elseStart = b.poolAt(meta + 2),
+					elseCount = b.poolAt(meta + 3);
+				thenCount > 0 && elseCount > 0
+					&& builderStmtAlwaysExits(b, b.poolAt(thenStart + thenCount - 1))
+					&& builderStmtAlwaysExits(b, b.poolAt(elseStart + elseCount - 1));
+			default: false;
+		};
 	}
 
 	function parseStatementsToArray(target:Array<AstStatement>):Void {
@@ -1526,7 +1583,7 @@ class Parser {
 					isDynamic = false,
 					isAbstractMember = false,
 					isAsync = false;
-				var isPublic:Null<Bool> = null, isInternalMember = false;
+				var isPublic:Null<Bool> = null, isInternalMember = false, privateSetSpan:Null<SourceSpan> = null;
 				while (true) {
 					if (isAbstractMemberModifier()) {
 						isAbstractMember = true;
@@ -1558,6 +1615,12 @@ class Parser {
 						advance();
 						continue;
 					}
+					if (isPrivateSetModifier()) {
+						if (privateSetSpan != null)
+							fail(current(), 'Duplicate "private(set)" modifier');
+						privateSetSpan = parsePrivateSetModifier();
+						continue;
+					}
 					switch kindOf(current()) {
 						case TokenKind.Public, TokenKind.Private:
 							isPublic = kindOf(current()) == TokenKind.Public;
@@ -1587,6 +1650,8 @@ class Parser {
 							"An abstract method cannot be static, inline, final, dynamic, extern or async");
 				}
 				if (match(TokenKind.Function)) {
+					if (privateSetSpan != null)
+						failAt(privateSetSpan, 'Modifier "private(set)" can only be used on var declarations');
 					var functionStart = spanOf(previous()),
 						methodName = check(TokenKind.New) ? textOf(advance()) : textOf(consume(TokenKind.Identifier));
 					if (isAbstractMember && methodName == "new")
@@ -1598,7 +1663,7 @@ class Parser {
 						isOverride, isDynamic, isAbstractMember, isAsync));
 				} else {
 					var field = parseField(memberMetadata, memberVisibility, isStatic, isInline, isFinal, null,
-						modifierStart);
+						modifierStart, methods, privateSetSpan);
 					rejectDynamicVariable(isDynamic, field.name, modifierStart);
 					rejectAsyncVariable(isAsync, field.name, modifierStart);
 					fields.push(field);
@@ -1631,23 +1696,192 @@ class Parser {
 	}
 
 	/**
-	 * A field after its modifiers, of a class or of the module: `var` (optional after `final`), the name, `(get, set)`, the type
-	 * and the initializer, at least one of the last two.
+	 * A field after its modifiers, of a class or of the module: `var` (optional after `final`), the name, `(get, set)` or an
+	 * inline `{ get ...; set(v) ... }` accessor block, the type and the initializer.
 	 */
 	function parseField(memberMetadata:Array<compiler.syntax.Ast.AstMetadata>, visibility:AstVisibility, isStatic:Bool,
-			isInline:Bool, isFinal:Bool, ?start:SourceSpan, ?declarationStart:SourceSpan):AstField {
+			isInline:Bool, isFinal:Bool, ?start:SourceSpan, ?declarationStart:SourceSpan,
+			?methods:Array<AstFunction>, ?privateSetSpan:SourceSpan, bodyless:Bool = false):AstField {
 		var fieldStart = start == null ? spanOf(current()) : start;
 		match(TokenKind.Var);
 		var name = textOf(consume(TokenKind.Identifier)),
 			nameSpan = spanOf(previous()),
 			property = parseFieldProperty(),
-			type = match(TokenKind.Colon) ? parseType() : null,
-			initializer = parseFieldInitializer(name);
+			type = match(TokenKind.Colon) ? parseType() : null;
+		if (privateSetSpan != null) {
+			if (isFinal)
+				failAt(privateSetSpan, 'Modifier "private(set)" cannot be used on final declarations');
+			if (property != null)
+				failAt(privateSetSpan, 'Modifier "private(set)" cannot be combined with property accessors');
+			if (check(TokenKind.LeftBrace))
+				failAt(privateSetSpan, 'Modifier "private(set)" cannot be combined with a property accessor block');
+			property = {read: DefaultAccess, write: NullAccess};
+		}
+		if (check(TokenKind.LeftBrace)) {
+			if (isFinal)
+				fail(current(), 'Property accessor block is only allowed on var declarations');
+			if (property != null)
+				fail(current(), 'Cannot combine property accessors "(...)" with an accessor block "{ ... }"');
+			var propertyType = type;
+			if (propertyType == null) {
+				fail(current(), 'Property "$name" with an accessor block requires an explicit type');
+				propertyType = InferredType;
+			}
+			var block = parsePropertyAccessors(name, propertyType, isStatic, isInline, methods, bodyless);
+			return variableField(name, memberMetadata, type, null, {read: block.read, write: block.write}, visibility,
+				isStatic, false, false, fieldStart.merge(block.end),
+				declarationStart == null ? null : declarationStart.merge(block.end), nameSpan);
+		}
+		var initializer = parseFieldInitializer(name);
 		if (type == null && initializer == null)
 			fail(current(), 'Field "$name" requires a type or initializer');
 		var end = variableEnd(initializer);
 		return variableField(name, memberMetadata, type, initializer, property, visibility, isStatic, isInline, isFinal,
 			fieldStart.merge(end), declarationStart == null ? null : declarationStart.merge(end), nameSpan);
+	}
+
+	function parsePropertyAccessors(name:String, type:AstType, isStatic:Bool, fieldInline:Bool,
+			methods:Null<Array<AstFunction>>, bodyless:Bool):{
+				read:AstFieldAccess,
+				write:AstFieldAccess,
+				end:SourceSpan
+			} {
+		var openBrace = consume(TokenKind.LeftBrace);
+		if (check(TokenKind.RightBrace))
+			fail(openBrace, 'Property "$name" accessor block cannot be empty');
+		var hasGet = false, hasSet = false;
+		while (!check(TokenKind.RightBrace) && !check(TokenKind.Eof)) {
+			var accessorStart = spanOf(current()),
+				accessorInline = match(TokenKind.Inline);
+			if (!check(TokenKind.Identifier) || (textOf(current()) != "get" && textOf(current()) != "set"))
+				fail(current(), 'Expected "get" or "set" in property "$name" accessor block');
+			var accessorToken = advance(),
+				accessorKind = textOf(accessorToken),
+				accessorNameSpan = spanOf(accessorToken);
+			if (accessorKind == "get") {
+				if (hasGet)
+					fail(accessorToken, 'Duplicate "get" accessor in property "$name"');
+				hasGet = true;
+				if (bodyless) {
+					if (accessorInline)
+						failAt(accessorStart, 'Interface property accessor cannot be inline');
+					consume(TokenKind.Semicolon);
+				} else {
+					if (check(TokenKind.Semicolon))
+						fail(current(), 'Property "get" accessor requires a body');
+					var methodName = "get_" + name,
+						outer = enterLambdaMember(methodName),
+						parsed:{body:AstBody, end:SourceSpan};
+					try {
+						parsed = parseBodyColumnar();
+					} catch (error:CompileError) {
+						leaveLambdaMember(outer);
+						throw error;
+					}
+					leaveLambdaMember(outer);
+					checkLocalsBody([], parsed.body);
+					if (methods != null)
+						methods.push({
+							name: methodName,
+							nameSpan: accessorNameSpan,
+							isStatic: isStatic,
+							visibility: AstVisibility.Private,
+							isOverride: false,
+							isDynamic: false,
+							isExtern: false,
+							isInline: fieldInline || accessorInline,
+							metadata: [],
+							typeParameters: [],
+							typeConstraints: [],
+							arguments: [],
+							result: type,
+							body: parsed.body,
+							span: accessorStart.merge(parsed.end)
+						});
+				}
+			} else {
+				if (hasSet)
+					fail(accessorToken, 'Duplicate "set" accessor in property "$name"');
+				hasSet = true;
+				if (bodyless) {
+					if (accessorInline)
+						failAt(accessorStart, 'Interface property accessor cannot be inline');
+					consume(TokenKind.Semicolon);
+				} else {
+					var paramName = "value",
+						paramSpan = accessorNameSpan,
+						paramNameSpan:Null<SourceSpan> = null;
+					if (match(TokenKind.LeftParen)) {
+						var paramToken = consume(TokenKind.Identifier);
+						paramName = textOf(paramToken);
+						paramSpan = spanOf(paramToken);
+						paramNameSpan = paramSpan;
+						consume(TokenKind.RightParen);
+					}
+					if (check(TokenKind.Semicolon))
+						fail(current(), 'Property "set" accessor requires a body');
+					var setterArg:AstArgument = {
+						name: paramName,
+						type: type,
+						span: paramSpan,
+						nameSpan: paramNameSpan,
+						optional: false,
+						defaultValue: null,
+						defaultValueSpan: null,
+						metadata: null,
+						escapesByDefault: escapingByDefault ? true : null
+					};
+					var methodName = "set_" + name,
+						outer = enterLambdaMember(methodName),
+						parsed:{body:AstBody, end:SourceSpan};
+					try {
+						parsed = parseBodyColumnar(paramName);
+					} catch (error:CompileError) {
+						leaveLambdaMember(outer);
+						throw error;
+					}
+					leaveLambdaMember(outer);
+					checkLocalsBody([setterArg], parsed.body);
+					if (methods != null)
+						methods.push({
+							name: methodName,
+							nameSpan: accessorNameSpan,
+							isStatic: isStatic,
+							visibility: AstVisibility.Private,
+							isOverride: false,
+							isDynamic: false,
+							isExtern: false,
+							isInline: fieldInline || accessorInline,
+							metadata: [],
+							typeParameters: [],
+							typeConstraints: [],
+							arguments: [setterArg],
+							result: type,
+							body: parsed.body,
+							span: accessorStart.merge(parsed.end)
+						});
+				}
+			}
+		}
+		var end = spanOf(consume(TokenKind.RightBrace));
+		return {
+			read: hasGet ? GetAccess : NeverAccess,
+			write: hasSet ? SetAccess : NeverAccess,
+			end: end
+		};
+	}
+
+	inline function isPrivateSetModifier():Bool
+		return check(TokenKind.Private) && peekKind(1) == TokenKind.LeftParen;
+
+	function parsePrivateSetModifier():SourceSpan {
+		var start = spanOf(consume(TokenKind.Private));
+		consume(TokenKind.LeftParen);
+		var mode = consume(TokenKind.Identifier);
+		if (textOf(mode) != "set")
+			fail(mode, 'Expected "set" in private(set) modifier, got "${textOf(mode)}"');
+		var end = spanOf(consume(TokenKind.RightParen));
+		return start.merge(end);
 	}
 
 	static function variableField(name:String, metadata:Array<Ast.AstMetadata>, type:Null<AstType>,
@@ -1894,6 +2128,8 @@ class Parser {
 			case TokenKind.Class, TokenKind.Struct, TokenKind.Interface, TokenKind.Enum, TokenKind.Typedef,
 				TokenKind.Function, TokenKind.Var, TokenKind.Final, TokenKind.Static, TokenKind.Inline:
 				true;
+			case TokenKind.Private:
+				peekKind(2) == TokenKind.LeftParen;
 			case TokenKind.Identifier:
 				switch textOf(ahead(1)) {
 					case "abstract", "extern", "override", "dynamic", "async": true;
@@ -1974,31 +2210,44 @@ class Parser {
 				isStatic = false,
 				isFinal = false,
 				isDynamic = false,
-				isAsync = false;
+				isAsync = false,
+				privateSetSpan:Null<SourceSpan> = null;
 			while (check(TokenKind.Public) || check(TokenKind.Private) || check(TokenKind.Static)
 				|| check(TokenKind.Inline) || check(TokenKind.Final) || isDynamicModifier() || isAsyncModifier()) {
-				if (isDynamicModifier())
+				if (isDynamicModifier()) {
 					isDynamic = true;
-				else if (isAsyncModifier())
+					advance();
+				} else if (isAsyncModifier()) {
 					isAsync = true;
-				else if (check(TokenKind.Public) || check(TokenKind.Private))
+					advance();
+				} else if (isPrivateSetModifier()) {
+					if (privateSetSpan != null)
+						fail(current(), 'Duplicate "private(set)" modifier');
+					privateSetSpan = parsePrivateSetModifier();
+				} else if (check(TokenKind.Public) || check(TokenKind.Private)) {
 					isPublic = kindOf(current()) == TokenKind.Public;
-				else if (check(TokenKind.Static))
+					advance();
+				} else if (check(TokenKind.Static)) {
 					isStatic = true;
-				else if (check(TokenKind.Final))
+					advance();
+				} else if (check(TokenKind.Final)) {
 					isFinal = true;
-				advance();
+					advance();
+				} else
+					advance();
 			}
 			// A variable or property: what it may be is checked with the interface (`InterfaceProperties`), as Haxe does.
 			if (check(TokenKind.Var) || isFinal) {
 				var field = parseField(methodMetadata, writtenVisibility(false, isPublic, memberStart), isStatic, false,
 					isFinal,
-					null, memberStart);
+					null, memberStart, null, privateSetSpan, true);
 				rejectDynamicVariable(isDynamic, field.name, memberStart);
 				rejectAsyncVariable(isAsync, field.name, memberStart);
 				fields.push(field);
 				continue;
 			}
+			if (privateSetSpan != null)
+				failAt(privateSetSpan, 'Modifier "private(set)" can only be used on var declarations');
 			var methodStart = spanOf(consume(TokenKind.Function)),
 				methodNameToken = consume(TokenKind.Identifier),
 				methodName = textOf(methodNameToken),

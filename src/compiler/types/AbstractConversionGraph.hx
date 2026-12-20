@@ -140,7 +140,7 @@ class AbstractConversionGraph {
 				var argument = declarations.resolve(method.arguments[0].type, method.span, substitutions);
 				if (TypeRelations.equals(actual, argument))
 					return FromFunction(id.name + "." + method.name, argument);
-				if (widenedMethod == null && transitive && widens(actual, argument))
+				if (widenedMethod == null && acceptsFrom(actual, argument, transitive))
 					widenedMethod = FromFunction(id.name + "." + method.name, argument);
 			}
 		if (widenedMethod != null)
@@ -150,7 +150,7 @@ class AbstractConversionGraph {
 			var declared = declarations.resolve(type, decl.span, substitutions);
 			if (TypeRelations.equals(actual, declared))
 				return FromType(declared);
-			if (widenedType == null && transitive && widens(actual, declared))
+			if (widenedType == null && acceptsFrom(actual, declared, transitive))
 				widenedType = FromType(declared);
 		}
 		return widenedType;
@@ -184,6 +184,17 @@ class AbstractConversionGraph {
 		}
 		return widenedType;
 	}
+
+	/** Whether a value of `actual` converts to a `from` / `@:from` parameter of `target`. */
+	function acceptsFrom(actual:CompilerType, target:CompilerType, transitive:Bool):Bool
+		return (target.match(TDynamic) && convertsToDynamic(actual))
+			|| (transitive && widens(actual, target));
+
+	static function convertsToDynamic(actual:CompilerType):Bool
+		return switch actual {
+			case TVoid, TNever, TNull: false;
+			default: true;
+		};
 
 	/** Whether a value of `actual` widens to `target`: Int as a Float or a class as its base. */
 	function widens(actual:CompilerType, target:CompilerType):Bool

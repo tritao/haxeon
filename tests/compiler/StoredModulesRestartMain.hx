@@ -83,6 +83,7 @@ class StoredModulesRestartMain {
 
 	static function restartsAsBuilt(name:String, text:String):Void {
 		var first = new Compiler("stdlib");
+		first.options = new CompileOptions({compatHaxe: true});
 		first.update("Main.hx", text);
 		var built = first.compile("Main");
 		var restarted = loaded([save(first, true)]);
@@ -107,6 +108,7 @@ class StoredModulesRestartMain {
 	static function resolversAfterRestart():Void {
 		var source = sys.io.File.getContent("tests/programs/type-resolve.hx");
 		var first = new Compiler("stdlib");
+		first.options = new CompileOptions({compatHaxe: true});
 		first.livePatching = false;
 		first.update("Main.hx", source);
 		var built = first.compile("Main", null, false);
@@ -132,6 +134,7 @@ class StoredModulesRestartMain {
 			throw "expected a non-null static array in the IR";
 		}
 		var first = new Compiler("stdlib");
+		first.options = new CompileOptions({compatHaxe: true});
 		var built = build(first);
 		var rebuilt = build(loaded([save(first, true)]));
 		expect(restoredModules(rebuilt) > 0 && rebuilt.metrics.modulesParsed == 0 && sameBytes(built, rebuilt),
@@ -539,6 +542,7 @@ class StoredModulesRestartMain {
 		var mainSource = "class Config { public static var BASE:Int = Std.int(Math.floor(40.5)); } "
 			+ "function main():Int { var l = new Lib(2); return Config.BASE + l.x; }";
 		var first = new Compiler("stdlib");
+		first.options = new CompileOptions({compatHaxe: true});
 		first.update("Lib.hx", libSource);
 		first.update("Main.hx", mainSource);
 		first.analyze("Main");
@@ -665,6 +669,7 @@ class StoredModulesRestartMain {
 		var mainSrc = "function main():Int return Client.run(40);";
 
 		var first = new Compiler("stdlib");
+		first.options = new CompileOptions({compatHaxe: true});
 		first.update("Proto.hx", protoV1, null, null, true);
 		first.update("Client.hx", clientSrc, null, null, true);
 		first.update("Main.hx", mainSrc);
@@ -776,6 +781,7 @@ class StoredModulesRestartMain {
 			+ "function main():Int { var holder = new Holder<Pair>({x: 20, y: 22}); var view:Holder<Dynamic> = holder; "
 			+ "view.value = {x: 1, y: 2}; return holder.value.x + holder.value.y; }";
 		var first = new Compiler("stdlib");
+		first.options = new CompileOptions({compatHaxe: true});
 		first.livePatching = false;
 		first.update("Main.hx", text);
 		var built = first.compile("Main");
@@ -849,14 +855,14 @@ class StoredModulesRestartMain {
 	static function loaded(segments:Array<haxe.io.Bytes>, checkReuse = false):Compiler {
 		// The tables numbered otherwise than the writer's (`CompileOptions.shiftStoreIds`): an id the store leaks fails.
 		var result = new Compiler("stdlib", null, null, new StoredQueries(IDENTITY, segments, true));
-		if (checkReuse)
-			result.options = new CompileOptions({checkReuse: true});
+		result.options = new CompileOptions({checkReuse: checkReuse, compatHaxe: true});
 		expect(result.storeLoaded, "the store loads");
 		return result;
 	}
 
 	static function compiler(sources:Map<String, String>):Compiler {
 		var result = new Compiler("stdlib");
+		result.options = new CompileOptions({compatHaxe: true});
 		update(result, sources);
 		return result;
 	}

@@ -40,6 +40,7 @@ import haxeon.ui.widgets.scroll.ScrollController;
 import haxeon.ui.widgets.scroll.ScrollView;
 import haxeon.ui.widgets.text.Text;
 import haxeon.ui.widgets.text.TextField;
+import runtime.DynamicAccess;
 import std.reactive.Signal;
 import std.text.StringBuilder;
 
@@ -607,11 +608,12 @@ private class PopupHost implements View {
 		constructedEdit.setAxis(width, LayoutAxis.fixed(13), null);
 		constructed = constructedEdit.build();
 		var inspected:LayoutAxis = cast entries[0].value;
-		var reflected:Null<LayoutAxis> = cast Reflect.field(entries[0], "value");
+		var reflected:Null<LayoutAxis> = cast DynamicAccess.field(entries[0], "value");
 		check(inspected.value == 7 && constructed.getAxis(width).value == 13 && entries[0].describe() == description,
 			"Changing an inline axis mutated an existing inspection snapshot");
-		check(Reflect.hasField(entries[0],
-			"value") && Reflect.fields(entries[0]).indexOf("value") >= 0 && reflected != null && reflected.value == 7,
+		check(DynamicAccess.hasField(entries[0],
+			"value") && DynamicAccess.fields(entries[0]).indexOf("value") >= 0 && reflected != null
+			&& reflected.value == 7,
 			"Reflection lost the inspected axis value");
 		var node = new RenderNode(new NodeId(723), LayoutVisualKind.Box);
 		constructedEdit.setDecorations(haxeon.ui.style.Decoration.DecorationChain.of([new InspectionDecoration()]),
@@ -957,8 +959,8 @@ private class PopupHost implements View {
    */
 	static function paintTrace(node:RenderNode, expected:Int = 2):PaintTrace {
 		var trace = new PaintTrace();
-		var paintData:Dynamic = Reflect.field(node, "paintData");
-		var handlers:Null<Array<Dynamic>> = paintData == null ? null : Reflect.field(paintData, "handlers");
+		var paintData:Dynamic = DynamicAccess.field(node, "paintData");
+		var handlers:Null<Array<Dynamic>> = paintData == null ? null : DynamicAccess.field(paintData, "handlers");
 		if (handlers == null || handlers.length != expected)
 			throw new Exception("Builder or caller paint was lost or duplicated");
 		for (handler in handlers) {
@@ -1629,10 +1631,10 @@ private class PopupHost implements View {
 			check(signature(left) == signature(right),
 				"Popup differs from a full rebuild at step "
 				+ popupSteps + ":\n--- patched\n" + signature(left) + "--- reference\n" + signature(right));
-			var nodePaint:Dynamic = Reflect.field(node, "paintData");
-			var rebuiltPaint:Dynamic = Reflect.field(rebuilt.menu(), "paintData");
-			check((nodePaint == null || Reflect.field(nodePaint, "handlers") == null)
-				&& (rebuiltPaint == null || Reflect.field(rebuiltPaint, "handlers") == null),
+			var nodePaint:Dynamic = DynamicAccess.field(node, "paintData");
+			var rebuiltPaint:Dynamic = DynamicAccess.field(rebuilt.menu(), "paintData");
+			check((nodePaint == null || DynamicAccess.field(nodePaint, "handlers") == null)
+				&& (rebuiltPaint == null || DynamicAccess.field(rebuiltPaint, "handlers") == null),
 				"Popup should render natively without custom paint at step " + popupSteps);
 			check(popup.active == rebuilt.active && popup.chosen == rebuilt.chosen
 				&& popup.selections == rebuilt.selections && popup.closes == rebuilt.closes

@@ -26,11 +26,11 @@ class Countdown {
 
 function main():Void {
 	for (i in 0...2)
-		Sys.println(i);
+		println(i);
 	for (index => fruit in ["pear", "plum"])
-		Sys.println('$index: $fruit');
+		println('$index: $fruit');
 	for (number in new Countdown(2))
-		Sys.println('T-$number');
+		println('T-$number');
 }
 ```
 

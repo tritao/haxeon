@@ -10,5 +10,5 @@ abstract Metres(Float) {
 
 function main():Void {
 	final width = new Metres(1.5);
-	Sys.println('${width.centimetres()} cm');
+	println('${width.centimetres()} cm');
 }

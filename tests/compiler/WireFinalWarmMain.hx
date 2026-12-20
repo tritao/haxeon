@@ -18,7 +18,7 @@ class WireFinalWarmMain {
 		var compiler = new Compiler("stdlib");
 		compiler.livePatching = false;
 		// Every build checks what it reuses against what a fresh build makes.
-		compiler.options = new CompileOptions({checkReuse: true});
+		compiler.options = new CompileOptions({checkReuse: true, compatHaxe: true});
 		compiler.update("Main.hx", mainSource);
 		compiler.update("WireRecord.hx", record);
 		return compiler;

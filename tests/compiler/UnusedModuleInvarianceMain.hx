@@ -1,4 +1,5 @@
 using compiler.compilation.BackendArtifact.BackendArtifacts;
+import compiler.CompileOptions;
 import compiler.Compiler;
 
 /**
@@ -13,6 +14,7 @@ class UnusedModuleInvarianceMain {
 
 	static function build(withModule:Bool):compiler.Compiler.CompileResult {
 		var c = new Compiler("stdlib");
+		c.options = new CompileOptions({compatHaxe: true});
 		c.livePatching = false;
 		c.configure("invariance-" + withModule, "invariance", compiler.backend.BackendTargets.defines("hl"));
 		c.update("Main.hx", sys.io.File.getContent("tests/programs/closure-method-value-arguments.hx"));

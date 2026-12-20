@@ -31,15 +31,15 @@ An app implements `App`. `Runtime.launch` creates it and drives its frames from 
 draws into:
 
 ```haxe
-class Main implements App {
+function main():Void
+	Runtime.launch(runtime -> new TriangleApp(runtime));
+
+class TriangleApp implements App {
 	final surface:Surface;
 	var scene:Null<Scene> = null;
 	var open = true;
 
-	public static function main():Void
-		Runtime.launch(runtime -> new Main(runtime));
-
-	function new(runtime:Runtime) {
+	public function new(runtime:Runtime) {
 		var window = runtime.createWindow(new WindowOptions(640, 480));
 		window.onClose(() -> open = false);
 		surface = window.createSurface(SurfaceOptions.forGpu(640, 480));
@@ -51,7 +51,7 @@ class Main implements App {
 			case Ok(created):
 				scene = created;
 			case Err(error):
-				Sys.println('The GPU cannot draw the scene: ${error.describe()}');
+				println('The GPU cannot draw the scene: ${error.describe()}');
 				open = false;
 		}
 
@@ -250,7 +250,7 @@ public function draw(tick:FrameTick, frame:SurfaceFrame):Void {
 	simulate.applyPipeline(step);
 	simulate.applyStorageBuffer(0, particles);
 	simulate.applyUniforms(Particles.stepParams.slot, params);
-	simulate.dispatch(Std.int(count / groupSize));
+	simulate.dispatch(Math.trunc(count / groupSize));
 	scoped var batch = renderer.batch()
 		.computePass()
 		.commands(simulate)

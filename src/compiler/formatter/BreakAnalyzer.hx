@@ -568,6 +568,8 @@ class BreakAnalyzer {
 			return tokens[index].end == tokens[index + 1].start ? 0 : 1;
 		if (right == TokenKind.LeftParen && syntax.roles.spacedPrefixKeywords.exists(tokens[index].start))
 			return 1;
+		if (left == TokenKind.Private && right == TokenKind.LeftParen)
+			return 0;
 		if (right == TokenKind.LeftParen && left != TokenKind.Colon && left != TokenKind.Comma
 			&& left != TokenKind.LeftBrace)
 			return endsOperand(tokens, index, left, syntax) || isPrefixOperator(tokens, index, left, syntax) ? 0 : 1;

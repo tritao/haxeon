@@ -16,7 +16,7 @@ import sys.io.File;
  * (`HAXEON_SCRIPT_CACHE`, else `~/.haxeon/cache/scripts/<digest of the script's path>`), and then built and run like any
  * other: the file is the project's one source and its directory the source root its imports resolve in (the folder its package
  * starts in, when the script declares one and lives in its folders), so modules beside it
- * can be imported but other scripts there are not compiled. A manifest (`haxeon.toml` or `haxeon.json`) beside the script makes
+ * can be imported but other scripts there are not compiled. A manifest (`haxeon.toml`) beside the script makes
  * that project a path dependency, with its source roots and dependencies. The incremental build and the artifact cache make a second run cost a
  * launch. A first line `#!/usr/bin/env haxeon` makes the file executable where the shell reads such lines. A script's cache is
  * removed after 30 days without a run.

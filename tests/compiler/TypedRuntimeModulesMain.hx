@@ -1,3 +1,4 @@
+import compiler.CompileOptions;
 import compiler.Compiler;
 
 /**
@@ -29,7 +30,7 @@ class TypedRuntimeModulesMain {
 
 		var field = "class Box { public var count:Int = 42; public function new() {} } "
 			+ "function read(value:Dynamic):Int return value.count; function main():Int return read(new Box());";
-		expectSameProgram(compile(field), compile("import Reflect; " + field), "A field of a Dynamic");
+		expectSameProgram(compile(field), compile("import runtime.DynamicAccess; " + field), "A field of a Dynamic");
 
 		var hex = "function main():Int return haxe.io.Bytes.ofString(\"*\").toHex() == \"2a\" ? 42 : 1;";
 		expectSameProgram(compile(hex), compile("import std.bytes.BytesHex; " + hex), "Bytes.toHex");
@@ -63,6 +64,7 @@ class TypedRuntimeModulesMain {
 
 	static function compile(source:String):compiler.Compiler.CompileResult {
 		var compiler = new Compiler("stdlib");
+		compiler.options = new CompileOptions({compatHaxe: true});
 		compiler.update("Main.hx", source);
 		return compiler.compile("Main", null, false);
 	}

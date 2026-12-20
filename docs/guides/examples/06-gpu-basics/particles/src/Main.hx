@@ -6,15 +6,15 @@ import haxeon.platform.window.Surface;
 import haxeon.platform.window.SurfaceFrame;
 import haxeon.platform.window.WindowOptions;
 
-class Main implements App {
+function main():Void
+	Runtime.launch(runtime -> new ParticlesApp(runtime));
+
+class ParticlesApp implements App {
 	final surface:Surface;
 	var scene:Null<Scene> = null;
 	var open = true;
 
-	public static function main():Void
-		Runtime.launch(runtime -> new Main(runtime));
-
-	function new(runtime:Runtime) {
+	public function new(runtime:Runtime) {
 		var window = runtime.createWindow(new WindowOptions(640, 640));
 		window.onClose(() -> open = false);
 		surface = window.createSurface(SurfaceOptions.forGpu(640, 640));
@@ -26,7 +26,7 @@ class Main implements App {
 			case Ok(created):
 				scene = created;
 			case Err(error):
-				Sys.println('The GPU cannot draw the scene: ${error.describe()}');
+				println('The GPU cannot draw the scene: ${error.describe()}');
 				open = false;
 		}
 

@@ -1,3 +1,4 @@
+import compiler.CompileOptions;
 import compiler.Compiler;
 import compiler.core.Diagnostic.CompileError;
 
@@ -69,6 +70,7 @@ class EnumVisibilityMain {
 		Sys.println("PASS: importing a module exposes the constructors of enums declared in it");
 
 		var typeTest = new Compiler("stdlib");
+		typeTest.options = new CompileOptions({compatHaxe: true});
 		typeTest.update("foreign/Value.hx",
 			"package foreign; enum Value { Bool(value:Bool); Int(value:Int); String(value:String); }");
 		typeTest.update("Main.hx",

@@ -3,6 +3,7 @@ import haxeon.ui.widgets.controls.Button;
 import haxeon.ui.widgets.controls.ProgressBar;
 import haxeon.ui.widgets.controls.Spinner;
 import haxeon.ui.widgets.layout.SplitView;
+import runtime.DynamicAccess;
 
 struct WidgetCases implements Hashable {
 	public var button:ButtonVariant;
@@ -54,11 +55,11 @@ function main():Int {
 	var spins = [SpinnerKind.Ring, SpinnerKind.Dots, SpinnerKind.Bars, SpinnerKind.Pulse];
 	for (index in 0...1024) if (spinnerPhase(spins[index & 3]) != (index & 3)) return 4;
 	var field = new WidgetField(), dynamicField:Dynamic = field;
-	Reflect.setField(dynamicField, "button", ButtonVariant.Navigation);
-	var reflected:ButtonVariant = cast Reflect.field(dynamicField, "button");
+	DynamicAccess.setField(dynamicField, "button", ButtonVariant.Navigation);
+	var reflected:ButtonVariant = cast DynamicAccess.field(dynamicField, "button");
 	if (field.button != ButtonVariant.Navigation || reflected != field.button) return 5;
 	var rejected = false;
-	try Reflect.setField(dynamicField, "button", SpinnerKind.Ring) catch (_:Exception) rejected = true;
+	try DynamicAccess.setField(dynamicField, "button", SpinnerKind.Ring) catch (_:Exception) rejected = true;
 	if (!rejected || field.button != ButtonVariant.Navigation) return 6;
 	return 42;
 }

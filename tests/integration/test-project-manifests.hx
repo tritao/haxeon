@@ -34,7 +34,7 @@ function main() {
 	expectStatus(haxeon(["create", ".", "--template", "console"], fresh, log), 0, log, "create");
 	if (!FileSystem.exists(Path.join([fresh, "haxeon.toml"])) || FileSystem.exists(Path.join([fresh, "haxeon.json"])))
 		Script.fail('FAIL: create did not write haxeon.toml alone');
-	write(fresh, "src/Main.hx", "function main():Int {\n\tSys.println(\"fresh ran\");\n\treturn 0;\n}\n");
+	write(fresh, "src/Main.hx", "function main():Int {\n\tprintln(\"fresh ran\");\n\treturn 0;\n}\n");
 	log = Path.join([work, "fresh-run.log"]);
 	expectStatus(haxeon(["run"], fresh, log), 0, log, "running the fresh project");
 	expectText(log, "fresh ran", "the fresh project's output");
@@ -49,7 +49,7 @@ function main() {
 		+ '\t"format": {"indent": "spaces", "indentWidth": 2}\n}\n';
 	write(app, "haxeon.json", json);
 	write(app, "src/Main.hx",
-		"function main():Int {\n\t#if app_define\n\tSys.println(greet.Greeting.text());\n\t#end\n\treturn 0;\n}\n");
+		"function main():Int {\n\t#if app_define\n\tprintln(greet.Greeting.text());\n\t#end\n\treturn 0;\n}\n");
 	log = Path.join([work, "migrate-dry.log"]);
 	expectStatus(haxeon(["migrate", "--dry-run"], app, log), 0, log, "migrate --dry-run");
 	for (line in [
@@ -68,6 +68,15 @@ function main() {
 	expectStatus(haxeon(["migrate"], app, log), 0, log, "migrate");
 	if (FileSystem.exists(Path.join([app, "haxeon.json"])) || !FileSystem.exists(Path.join([app, "haxeon.toml"])))
 		Script.fail("FAIL: migrate did not replace haxeon.json with haxeon.toml");
+	log = Path.join([work, "unmigrated-dep-run.log"]);
+	expectStatus(haxeon(["run"], app, log), 2, log, "running with an unmigrated JSON dependency");
+	expectText(log, "haxeon.json is no longer supported directly", "the error for an unmigrated JSON dependency");
+	expectText(log, "haxeon migrate", "the migration hint for an unmigrated JSON dependency");
+
+	log = Path.join([work, "migrate-lib.log"]);
+	expectStatus(haxeon(["migrate"], lib, log), 0, log, "migrate lib");
+	if (FileSystem.exists(Path.join([lib, "haxeon.json"])) || !FileSystem.exists(Path.join([lib, "haxeon.toml"])))
+		Script.fail("FAIL: migrate did not replace lib/haxeon.json with lib/haxeon.toml");
 	log = Path.join([work, "migrated-run.log"]);
 	expectStatus(haxeon(["run"], app, log), 0, log, "running the migrated project");
 	expectText(log, "migrated ran", "the migrated project's output");
@@ -86,7 +95,7 @@ function main() {
 	expectStatus(haxeon(["build"], app, log), 2, log, "a build beside both manifests");
 	expectText(log, "has both haxeon.toml and haxeon.json", "the error for both manifests");
 	FileSystem.deleteFile(Path.join([app, "haxeon.json"]));
-	write(lib, "haxeon.toml", "version = 1\n[package]\nname = \"greet\"\n");
+	write(lib, "haxeon.json", '{"version": 1, "package": {"name": "greet"}, "sourceRoots": ["src"]}\n');
 	log = Path.join([work, "both-dependency.log"]);
 	expectStatus(haxeon(["build"], app, log), 2, log, "a dependency with both manifests");
 	expectText(log, Path.join(["lib"]) + " has both haxeon.toml and haxeon.json",

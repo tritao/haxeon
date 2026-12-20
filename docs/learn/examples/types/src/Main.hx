@@ -24,6 +24,6 @@ function main():Void {
 	final book:Named = new Book("Atlas");
 	final shelf:Shelf = {label: "Maps", count: 2};
 	final tags = ["reference", "travel"];
-	Sys.println('${shelf.label} (${shelf.count}): ${book.name()}');
-	Sys.println(first(tags));
+	println('${shelf.label} (${shelf.count}): ${book.name()}');
+	println(first(tags));
 }

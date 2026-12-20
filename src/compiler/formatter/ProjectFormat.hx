@@ -18,9 +18,9 @@ import sys.io.File;
  *   indentWidth = 4
  *   lineWidth = 120
  *
- * (`"format": {"indent": "tabs", "indentWidth": 4, "lineWidth": 120}` in JSON.)
+ * (`"format": {"indent": "tabs", "indentWidth": 4, "lineWidth": 120}` in a `.workspace.json` file.)
  *
- * The lookup walks up from the file's directory. In each directory a manifest (haxeon.toml or haxeon.json) with a `format` section
+ * The lookup walks up from the file's directory. In each directory a manifest (haxeon.toml) with a `format` section
  * decides; else a workspace file there (`NAME.workspace.json`, as `haxeon workspace --workspace` reads) with one; else the parent
  * directory is asked. So a nested manifest without a `format` section (a package's tests) takes its enclosing project's, and a
  * source in a directory no manifest with a `format` section encloses (a workspace's tools and docs) takes its workspace's. Two
@@ -30,8 +30,8 @@ import sys.io.File;
  * when lines are measured.
  */
 class ProjectFormat {
-	/** The manifest names, as project.PackageManifest.find looks for them (which also refuses a directory with both). */
-	static final MANIFESTS = ["haxeon.toml", "haxeon.json"];
+	/** The manifest file name (`haxeon.toml`). */
+	static inline final MANIFEST = "haxeon.toml";
 
 	/** The suffix of a workspace file's name: `materia.workspace.json`. */
 	static inline final WORKSPACE_SUFFIX = ".workspace.json";
@@ -54,11 +54,9 @@ class ProjectFormat {
 				break;
 			}
 			visited.push(directory);
-			for (name in MANIFESTS) {
-				var manifest = Path.join([directory, name]);
-				if (config == null && FileSystem.exists(manifest))
-					config = read(manifest);
-			}
+			var manifest = Path.join([directory, MANIFEST]);
+			if (FileSystem.exists(manifest))
+				config = read(manifest);
 			if (config == null)
 				config = workspaceFormat(directory);
 			if (config != null)

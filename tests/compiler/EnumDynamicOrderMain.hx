@@ -26,7 +26,7 @@ class EnumDynamicOrderMain {
 		var compiler = new Compiler("stdlib");
 		compiler.configure("enum-order-" + target + inlining, "enum-order",
 			BackendTargets.defines(target));
-		compiler.options = new CompileOptions({inlining: inlining});
+		compiler.options = new CompileOptions({inlining: inlining, compatHaxe: true});
 		compiler.update("Main.hx", sys.io.File.getContent("tests/programs/enum-dynamic-equality.hx"));
 		var result = compiler.compile("Main"),
 			path = temp + "/enum-order-" + target + inlining + (target == "hl" ? ".hl" : ".wasm");

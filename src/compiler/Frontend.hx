@@ -78,6 +78,7 @@ class Frontend {
 				compiler:Compiler
 			} {
 		var compiler = new Compiler("stdlib"), defines = BackendTargets.defines(target);
+		compiler.options = new CompileOptions({compatHaxe: true});
 		if (nativeAbi != null)
 			defines.push("native-abi-target=" + nativeAbi);
 		compiler.configure("frontend-" + target, "frontend", defines);

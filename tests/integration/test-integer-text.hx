@@ -4,6 +4,8 @@
  * editor packages, but the two modules that implement the model on integer positions. The integer-text suite runs it, and the
  * pre-push hook when a push changes a file under one of its roots.
  */
+import std.Comparison;
+import std.fs.Files;
 import std.fs.Path;
 import std.script.Script;
 
@@ -18,13 +20,13 @@ function main() {
 	final parent = Path.of(Script.directory()).parent();
 	final root = parent != null ? parent.parent() : null;
 	if (root != null)
-		Sys.setCwd(root.toString());
+		_ = Files.setWorkingDirectory(root);
 	var files = [
 		for (root in ROOTS)
 			for (file in Script.files(root, ".hx"))
 			if (IMPLEMENTATION.indexOf('$root/$file') < 0) '$root/$file'
 	];
-	files.sort(Reflect.compare);
+	Comparison.sort(files);
 	if (Script.run(Script.haxeon(), ["lint", "--only", "integer-text"].concat(files)) != 0)
 		Script.fail("FAIL: code under the text model reads a String by integer position or size");
 }

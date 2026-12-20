@@ -22,10 +22,10 @@ function main():Void {
 	final original = new Cell(2, 5);
 	var copy = original;
 	copy.column = 6;
-	Sys.println(original.column);
-	Sys.println(copy == original);
+	println(original.column);
+	println(copy == original);
 	final names:Map<Cell, String> = [original => "start"];
-	Sys.println(names.get(new Cell(2, 5)) ?? "missing");
+	println(names.get(new Cell(2, 5)) ?? "missing");
 }
 ```
 

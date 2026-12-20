@@ -29,12 +29,12 @@ function main():Void {
 	final greeting:Greeting = {text: "hello"};
 	final packed = MessagePack.encode(greeting);
 	switch MessagePack.decode<Greeting>(packed) {
-		case Ok(value): Sys.println(value.text);
-		case Err(error): Sys.println('Not a greeting: $error');
+		case Ok(value): println(value.text);
+		case Err(error): println('Not a greeting: $error');
 	}
 
 	final json = JsonWire.encode(greeting);
-	Sys.println(json);
+	println(json);
 	final restored = JsonWire.decode<Greeting>(json);
 
 	final pair = MemoryTransport.pair();
@@ -46,8 +46,8 @@ function main():Void {
 		context.respond({text: request.text.toUpperCase()});
 	});
 	client.call(echo, restored.unwrap(), 1000).onComplete(outcome -> switch outcome {
-		case Success(Ok(answer)): Sys.println(answer.text);
-		case Success(Err(error)): Sys.println('Call failed: ${error.code()}');
+		case Success(Ok(answer)): println(answer.text);
+		case Success(Err(error)): println('Call failed: ${error.code()}');
 		case Cancelled | Stopped:
 	});
 	server.poll();

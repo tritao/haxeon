@@ -67,7 +67,7 @@ typedef TypedLintReport = {
  *   it meets. A name several imports could bring in is left for the author to choose.
  *
  * The rules read the analysis where the editor does: each file's project is found and configured by `ProjectWorkspace` (the nearest
- * haxeon.toml, haxeon.json or .hxml) and analyzed by `LanguageService.analyze`, with the file's module as the entry. The typer records the locals it
+ * haxeon.toml or .hxml) and analyzed by `LanguageService.analyze`, with the file's module as the entry. The typer records the locals it
  * settles (`TypedProgram.unboundLocals`) and the throws of a non-exception (`TypedProgram.nonExceptionThrows`), and only for bodies
  * that typed: a body whose typing failed is not reported, though the analysis that fails with it still reports the other bodies'
  * (`TypingFailure`). The language service keeps a session, whose modules keep each unit's facts, so an analysis reports those of

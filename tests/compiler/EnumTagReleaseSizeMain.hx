@@ -24,7 +24,7 @@ class EnumTagReleaseSizeMain {
 		var session = new Compiler("stdlib");
 		session.configure("tag-release-size", "tag-release-size",
 			compiler.backend.BackendTargets.defines(target));
-		session.options = new CompileOptions({inlining: inlining});
+		session.options = new CompileOptions({inlining: inlining, compatHaxe: true});
 		session.livePatching = false;
 		session.developmentMetadata = false;
 		return session;

@@ -40,14 +40,16 @@ import sys.io.File;
  * SharedMutableStatics) runs only when `--only` names it, since only code a process runs job after job must keep its statics
  * from holding state; it has no fix. The opt-in syntax rules `prefer-final` and `shadowed-local` (see LocalBindingLint) read each
  * body's bindings: the first names `var` statements whose locals are never reassigned, which `--fix` declares `final`; the second
- * names locals that hide another of the function's locals or parameters, and has no fix. The opt-in rules
+ * names locals that hide another of the function's locals or parameters, and has no fix. The opt-in syntax rule
+ * `legacy-property` (see LegacyPropertyLint) flags legacy Haxe 4 property syntax `var x(get, set):T` / `(default, null)` /
+ * `(get, never)` and points to `{ get ...; set(v) ... }` or `private(set) var`; it has no fix. The opt-in rules
  * `unbound-local`, `module-namespace`, `throw-non-exception`, `integer-text`, `unreachable` and `missing-import` (TypedLint) need the
  * compiler's analysis, so each runs only when `--only` names it, through `typedRules`, which runs it in a tool that links the
  * compiler, or, for the first four, in the compile server of the files' project (`cli.Cli.lintInCheckServer`, unless
  * `--no-server`); of those only `missing-import` has a fix. The opt-in rule `layering` (`--only layering --workspace FILE
  * [--layering FILE]`, see LayeringLint) checks a workspace's units against its layering policy and takes no files.
  *
- * Each file's imports resolve against its own project: the source roots of the nearest manifest (haxeon.toml or haxeon.json) and
+ * Each file's imports resolve against its own project: the source roots of the nearest manifest (haxeon.toml) and
  * of its path dependencies, the directory its package declaration implies, Haxeon's standard library, and any manifest given with `--manifest`. Never against the
  * other files of the run, so a file gets the same answer alone or with the whole tree. An import that resolves nowhere is assumed
  * used, so a missing manifest makes the check quieter, never wrong. `--fix` deletes the
@@ -74,7 +76,7 @@ class LintCommand {
 	/** The rules `--only` selects; the typed ones run only when it names them. */
 	static final RULES =
 		"unused-imports, import-order, redundant-argument-name, function-lambda, resize-to-empty, redundant-boolean, "
-		+ "object-initializer, shared-mutable-static, prefer-final, shadowed-local, "
+		+ "object-initializer, shared-mutable-static, prefer-final, shadowed-local, legacy-property, "
 		+ "unbound-local, module-namespace, throw-non-exception, integer-text, unreachable, missing-import, layering";
 
 	/**
@@ -107,7 +109,7 @@ class LintCommand {
 				switch arguments[index++] {
 					case rule = "unused-imports" | "import-order" | "redundant-argument-name" | "function-lambda"
 						| "resize-to-empty" | "redundant-boolean" | "object-initializer" | "shared-mutable-static"
-						| "prefer-final" | "shadowed-local":
+						| "prefer-final" | "shadowed-local" | "legacy-property":
 						only = rule;
 					case rule = "unbound-local" | "module-namespace" | "throw-non-exception" | "integer-text"
 						| "unreachable" | "missing-import":
@@ -154,7 +156,8 @@ class LintCommand {
 			checkInitializers = only == "object-initializer",
 			checkStatics = only == "shared-mutable-static",
 			checkFinals = only == "prefer-final",
-			checkShadows = only == "shadowed-local";
+			checkShadows = only == "shadowed-local",
+			checkLegacyProperties = only == "legacy-property";
 		if (pinWire != null) {
 			if (!fix || paths.length != 1 || only != null || manifests.length != 0)
 				throw new UsageError("Usage: haxeon lint --fix --pin-wire TYPE FILE");
@@ -166,6 +169,8 @@ class LintCommand {
 				+ 'the job owns, or say why it may be shared with @:processWide("reason") or @:threadScoped("reason")');
 		if (fix && checkShadows)
 			throw new InternalError('Rule "shadowed-local" has no fix: rename the inner local, or the outer one');
+		if (fix && checkLegacyProperties)
+			throw new InternalError('Rule "legacy-property" has no fix: rewrite each property with "{ get ...; set(v) ... }" or "private(set) var"');
 		if (typedRule != null) {
 			if (fix && typedRule != "missing-import")
 				throw new InternalError(switch typedRule {
@@ -202,7 +207,7 @@ class LintCommand {
 			var unordered = orderTokens != null && !off.exists("import-order") ? ImportOrder.find(source, orderTokens,
 				resolve).filter(block -> block.sorted != null) : [];
 			var code:Null<Array<compiler.formatter.FormatToken>> = (checkArguments || checkResize || checkBooleans
-				|| checkInitializers || checkStatics)
+				|| checkInitializers || checkStatics || checkLegacyProperties)
 				? (try FormatTokenTools.code(path, source) catch (_:haxe.Exception) null) : null;
 			var redundant = checkArguments && !off.exists("redundant-argument-name")
 				&& code != null ? RedundantArgumentNames.find(code) : [];
@@ -215,6 +220,8 @@ class LintCommand {
 				&& code != null ? ObjectInitializers.find(code, source) : [];
 			var statics = checkStatics && !off.exists("shared-mutable-static")
 				&& code != null ? SharedMutableStatics.find(code) : [];
+			var legacyProperties = checkLegacyProperties && !off.exists("legacy-property")
+				&& code != null ? LegacyPropertyLint.find(code) : [];
 			var bindings = (checkFinals && !off.exists("prefer-final"))
 				|| (checkShadows && !off.exists("shadowed-local"))
 				? LocalBindingLint.find(path, source) : null;
@@ -222,10 +229,11 @@ class LintCommand {
 				shadows = checkShadows && bindings != null ? bindings.shadows : [];
 			if (unused.length == 0 && unordered.length == 0 && redundant.length == 0 && lambdas.length == 0
 				&& emptied.length == 0 && booleans.length == 0 && initializers.length == 0 && statics.length == 0
-				&& finals.length == 0 && shadows.length == 0)
+				&& legacyProperties.length == 0 && finals.length == 0 && shadows.length == 0)
 				continue;
 			found += unused.length + unordered.length + redundant.length + lambdas.length + emptied.length
-				+ booleans.length + initializers.length + statics.length + finals.length + shadows.length;
+				+ booleans.length + initializers.length + statics.length + legacyProperties.length + finals.length
+				+ shadows.length;
 			for (item in unused)
 				Sys.println('$path:${file.lineAt(item.start)}: unused import ${item.path}');
 			for (block in unordered)
@@ -242,6 +250,8 @@ class LintCommand {
 				Sys.println('$path:${file.lineAt(shared.start)}: static ${shared.kind} ${shared.name} can keep state from one job '
 					+ 'for the next: move it into an object the job owns, or say why it may be shared with '
 					+ '@:processWide("reason") or @:threadScoped("reason")');
+			for (prop in legacyProperties)
+				Sys.println('$path:${file.lineAt(prop.start)}: legacy property "${prop.name}(${prop.read}, ${prop.write})"; ${prop.suggestion}');
 			for (candidate in finals)
 				Sys.println('$path:${file.lineAt(candidate.start)}: '
 					+ (candidate.names.length == 1
@@ -434,7 +444,7 @@ class LintCommand {
 		return roots;
 	}
 
-	/** The manifest (haxeon.toml or haxeon.json) in the file's directory or the nearest one above it. */
+	/** The manifest (haxeon.toml) in the file's directory or the nearest one above it. */
 	public static function nearestManifest(path:String):Null<String> {
 		var directory = Path.directory(FileSystem.absolutePath(path));
 		while (true) {

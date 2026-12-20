@@ -393,7 +393,8 @@ class WarmStageFactsMain {
 		compiler.options = new CompileOptions({
 			inlining: inlining,
 			checkReuse: check,
-			nullSafety: [new NullSafetyRule("", Off)]
+			nullSafety: [new NullSafetyRule("", Off)],
+			compatHaxe: true
 		});
 		compiler.addSourceRoot("stdlib");
 		for (path => text in files)

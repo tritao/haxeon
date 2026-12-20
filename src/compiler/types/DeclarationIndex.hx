@@ -1100,7 +1100,7 @@ class DeclarationIndex {
 				TNativeAbstract(tag);
 			case NamedType(name):
 				switch name {
-					case "Dynamic", "Any": TDynamic;
+					case "Dynamic": TDynamic;
 					case StdlibNames.INT64, "Int64": TInt64;
 					case StdlibNames.BYTES: TBytes;
 					case StdlibNames.HL_BYTES: THlBytes;

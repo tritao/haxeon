@@ -1179,7 +1179,11 @@ class ModuleAnalyzer {
 			|| matchesCompatPath(path, "StringTools")
 			|| matchesCompatPath(path, "Xml")
 			|| matchesCompatPath(path, "List")
-			|| matchesCompatPath(path, "StringBuf");
+			|| matchesCompatPath(path, "StringBuf")
+			|| matchesCompatPath(path, "Sys")
+			|| matchesCompatPath(path, "Std")
+			|| matchesCompatPath(path, "Type")
+			|| matchesCompatPath(path, "Reflect");
 	}
 
 	static inline function matchesCompatPath(path:String, prefix:String):Bool
@@ -1234,6 +1238,14 @@ class ModuleAnalyzer {
 			return "Array or std.collections.Deque";
 		if (matchesCompatPath(path, "StringBuf"))
 			return "std.text.StringBuilder or std.bytes.BytesBuffer";
+		if (matchesCompatPath(path, "Sys"))
+			return "println, std.process.*, std.io.Stdio, or std.fs.*";
+		if (matchesCompatPath(path, "Std"))
+			return "'$value', Math.trunc, is, Int.parse/Float.parse, or std.random.*";
+		if (matchesCompatPath(path, "Type"))
+			return "is, std.Class, std.Enum, or pattern matching";
+		if (matchesCompatPath(path, "Reflect"))
+			return "std.Comparison, std.json.JsonValue, or typed fields";
 		return "std.*";
 	}
 

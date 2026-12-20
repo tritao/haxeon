@@ -1,3 +1,4 @@
+import compiler.CompileOptions;
 import compiler.Compiler;
 import compiler.ir.inspect.IrInterpreter;
 
@@ -44,6 +45,7 @@ class EnumEqualityIncrementalMain {
 		if (GeneratedProgramRunner.exitCode(arrayCompiler.compile("Main")) != 2)
 			throw "incremental generic enum array view retained stale equality";
 		var reflectionCompiler = new Compiler("stdlib");
+		reflectionCompiler.options = new CompileOptions({compatHaxe: true});
 		reflectionCompiler.update("std/Equatable.hx", "package std;\n\ninterface Equatable {}");
 		reflectionCompiler.update("Value.hx", genericSource("true"));
 		reflectionCompiler.update("Other.hx", "class Other { public static function code():Int return 1; }");
@@ -68,6 +70,7 @@ class EnumEqualityIncrementalMain {
 		if (GeneratedProgramRunner.exitCode(nativeCompiler.compile("Main")) != 2)
 			throw "native enum escape retained stale equality";
 		var lateReflection = new Compiler("stdlib");
+		lateReflection.options = new CompileOptions({compatHaxe: true});
 		lateReflection.update("std/Equatable.hx", "package std;\n\ninterface Equatable {}");
 		lateReflection.update("Value.hx", source("true"));
 		lateReflection.update("Holder.hx",

@@ -485,11 +485,8 @@ class WatchRun {
 			instrument:Bool = false):Map<String, String> {
 		var result:Map<String, String> = [];
 		for (item in project.packages.packages) {
-			// The manifest the package was read from, and either default name, so a migration (one appearing, the other going) is
-			// a change too.
 			record(item.manifestPath, result);
-			for (name in [PackageManifest.TOML_NAME, PackageManifest.JSON_NAME])
-				record(Path.join([item.root, name]), result);
+			record(Path.join([item.root, PackageManifest.TOML_NAME]), result);
 			for (root in item.sourceRoots)
 				collect(root, "hx", result);
 			for (path in item.ffiInterfaces)
@@ -578,8 +575,7 @@ class WatchRun {
 		var result = before.copy();
 		for (path in changed) {
 			var key = normalize(path), name = Path.withoutDirectory(key);
-			if (name == PackageManifest.TOML_NAME.toLowerCase() || name == PackageManifest.JSON_NAME.toLowerCase()
-				|| name == PackageManifest.TOML_NAME || name == PackageManifest.JSON_NAME)
+			if (name == PackageManifest.TOML_NAME.toLowerCase() || name == PackageManifest.TOML_NAME)
 				return null;
 			var existing = known.get(key), stat = statOrNull(path);
 			if (stat != null && isDirectory(stat))

@@ -247,7 +247,7 @@ class WarmRebuildReuseMain {
 			?keepsIndices:Bool = false, ?before:Map<String, String>->Void, indexSemantics:Bool = true):Void {
 		try {
 			var files = initialSources(), compiler = newCompiler(files);
-			compiler.options = new CompileOptions({checkReuse: check});
+			compiler.options = new CompileOptions({checkReuse: check, compatHaxe: true});
 			var first = compiler.compile("Main", null, indexSemantics);
 			if (before != null)
 				first = rebuild(compiler, files, before, indexSemantics);
@@ -303,6 +303,7 @@ class WarmRebuildReuseMain {
 	static function liveFieldInitializer(failures:Array<String>):Void {
 		try {
 			var compiler = new Compiler("stdlib");
+			compiler.options = new CompileOptions({compatHaxe: true});
 			compiler.livePatching = true;
 			compiler.addSourceRoot("stdlib");
 			compiler.update("model/Value.hx",
@@ -359,7 +360,7 @@ class WarmRebuildReuseMain {
 				var compiler = newCompiler(files);
 				compiler.livePatching = live;
 				if (!live)
-					compiler.options = new CompileOptions({checkReuse: true});
+					compiler.options = new CompileOptions({checkReuse: true, compatHaxe: true});
 				compiler.compile("Main");
 				var warm = rebuild(compiler, files, files -> files.set("Guard.hx", edited));
 				if (warm.regenerated.indexOf("Guard.above") < 0)
@@ -530,7 +531,7 @@ class WarmRebuildReuseMain {
 
 	static function discardedBuilds(checked:Bool):Void {
 		var files = initialSources(), compiler = newCompiler(files);
-		compiler.options = new CompileOptions({checkReuse: checked});
+		compiler.options = new CompileOptions({checkReuse: checked, compatHaxe: true});
 		compiler.compile("Main");
 		// A warm build, so that the values only a build after the first makes are there too.
 		rebuild(compiler, files, files -> files.set("Area.hx", areaSource + "\n"));
@@ -748,7 +749,7 @@ class WarmRebuildReuseMain {
 						+ "trace([for (k in table.types.keys()) k.name]); return total; } }"
 				];
 				var compiler = newCompiler(files);
-				compiler.options = new CompileOptions({checkReuse: check});
+				compiler.options = new CompileOptions({checkReuse: check, compatHaxe: true});
 				compiler.compile("Main");
 				var warm = rebuild(compiler, files, files -> {
 					files.set("Key.hx", "typedef Key = { final name:String; final a:Int; final b:Int; }");
@@ -792,7 +793,7 @@ class WarmRebuildReuseMain {
 							=> "class Main { static function main():Int { var v = new Values(); First.set(v); Rules.gap.set(v, Rules.gap.get(v) + 40.0); return v.gap == 42.0 ? 42 : 1; } }"
 					];
 					var compiler = newCompiler(files);
-					compiler.options = new CompileOptions({checkReuse: check});
+					compiler.options = new CompileOptions({checkReuse: check, compatHaxe: true});
 					compiler.compile("Main");
 					var warm = rebuild(compiler, files,
 						files -> files.set(edit.path,
@@ -831,7 +832,7 @@ class WarmRebuildReuseMain {
 							=> "class Main { static function main():Int return First.label(Red) + Second.label(Green) == \"rg\" ? 42 : 1; }"
 					];
 					var compiler = newCompiler(files);
-					compiler.options = new CompileOptions({checkReuse: check});
+					compiler.options = new CompileOptions({checkReuse: check, compatHaxe: true});
 					compiler.compile("Main");
 					var warm = rebuild(compiler, files,
 						files -> files.set(edit.path,
@@ -959,7 +960,7 @@ class WarmRebuildReuseMain {
 			for (check in [false, true])
 				try {
 					var files = [for (path => text in scenario.files) path => text], compiler = newCompiler(files);
-					compiler.options = new CompileOptions({checkReuse: check});
+					compiler.options = new CompileOptions({checkReuse: check, compatHaxe: true});
 					compiler.compile("Main");
 					var warm = rebuild(compiler, files,
 						files -> for (path => text in scenario.edit) files.set(path, text)),
@@ -987,7 +988,7 @@ class WarmRebuildReuseMain {
 		for (check in [false, true])
 			try {
 				var compiler = newCompiler(files);
-				compiler.options = new CompileOptions({checkReuse: check});
+				compiler.options = new CompileOptions({checkReuse: check, compatHaxe: true});
 				compiler.compile("Main");
 				var reuse = rebuild(compiler, files, files -> {}).metrics.reuse,
 					wanted = check ? "ir" : "ir+module";
@@ -1015,7 +1016,7 @@ class WarmRebuildReuseMain {
 						=> "class Main { static function main():Int return Hold.boxed() != null ? Other.n() + 2 : 1; }"
 				];
 				var compiler = newCompiler(files);
-				compiler.options = new CompileOptions({checkReuse: check});
+				compiler.options = new CompileOptions({checkReuse: check, compatHaxe: true});
 				compiler.compile("Main");
 				var warm = rebuild(compiler, files,
 					files -> files.set("Other.hx", "class Other { public static function n():Int return 39 + 1; }")),
@@ -1042,7 +1043,7 @@ class WarmRebuildReuseMain {
 					"Main.hx" => "class Main { static function main():Int return Fill.listed(21).length * 21; }"
 				];
 				var compiler = newCompiler(files);
-				compiler.options = new CompileOptions({checkReuse: check});
+				compiler.options = new CompileOptions({checkReuse: check, compatHaxe: true});
 				compiler.compile("Main");
 				var warm = rebuild(compiler, files, files -> {
 					files.set("Fill.hx",
@@ -1092,7 +1093,7 @@ class WarmRebuildReuseMain {
 		for (check in [false, true])
 			try {
 				var compiler = compilerOf(eager);
-				compiler.options = new CompileOptions({checkReuse: check});
+				compiler.options = new CompileOptions({checkReuse: check, compatHaxe: true});
 				compiler.compile("Main");
 				compiler.update("Streams.hx", lazy, null, null, true);
 				compiler.addSourceRoot("stdlib");
@@ -1139,6 +1140,7 @@ class WarmRebuildReuseMain {
 
 	static function newCompiler(files:Map<String, String>):Compiler {
 		var compiler = new Compiler("stdlib");
+		compiler.options = new CompileOptions({compatHaxe: true});
 		compiler.livePatching = false;
 		compiler.addSourceRoot("stdlib");
 		for (path => text in files)

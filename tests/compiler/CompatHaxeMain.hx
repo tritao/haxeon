@@ -58,6 +58,22 @@ class CompatHaxeMain {
 			"String methods or std.text.*");
 		testRejectedWithoutCompat("import StringTools;\nfunction main():String return StringTools.trim(\" a \");\n",
 			"String methods or std.text.*");
+		testRejectedWithoutCompat("function main():Void { Sys.println(\"hi\"); }\n",
+			"println, std.process.*, std.io.Stdio, or std.fs.*");
+		testRejectedWithoutCompat("import Sys;\nfunction main():Int return Sys.args().length;\n",
+			"println, std.process.*, std.io.Stdio, or std.fs.*");
+		testRejectedWithoutCompat("function main():String return Std.string(42);\n",
+			"'$value', Math.trunc, is, Int.parse/Float.parse, or std.random.*");
+		testRejectedWithoutCompat("import Std;\nfunction main():Int return Std.int(3.9);\n",
+			"'$value', Math.trunc, is, Int.parse/Float.parse, or std.random.*");
+		testRejectedWithoutCompat("function main():String return Type.getClassName(String);\n",
+			"is, std.Class, std.Enum, or pattern matching");
+		testRejectedWithoutCompat("import Type;\nenum Color { Red; }\nfunction main():String return Type.enumConstructor(Red);\n",
+			"is, std.Class, std.Enum, or pattern matching");
+		testRejectedWithoutCompat("function main():Int return Reflect.compare(1, 2);\n",
+			"std.Comparison, std.json.JsonValue, or typed fields");
+		testRejectedWithoutCompat("import Reflect;\nfunction main():Bool return Reflect.hasField({a: 1}, \"a\");\n",
+			"std.Comparison, std.json.JsonValue, or typed fields");
 		testAllowedWithCompat();
 		testCompatPrefixNotExposed();
 		testPureStdAllowedByDefault();
@@ -116,7 +132,11 @@ class CompatHaxeMain {
 			"  objMap.set(key, 7);",
 			"  var enumName = Color.getName();",
 			"  var caseName = haxe.EnumTools.EnumValueTools.getName(Red);",
-			"  return parsed != null && FileSystem.exists(\".\") && re.match(\"aaa\") && now > 0 && sec > 0 && xml != null && list.length == 1 && buf.toString() == \"ok\" && hasTwo && trimmed == \"ok\" && objMap.get(key) == 7 && enumName == \"Color\" && caseName == \"Red\" ? 0 : 1;",
+			"  var argCount = Sys.args().length;",
+			"  var asText = Std.string(42);",
+			"  var ctorName = Type.enumConstructor(Red);",
+			"  var cmp = Reflect.compare(1, 2);",
+			"  return parsed != null && FileSystem.exists(\".\") && re.match(\"aaa\") && now > 0 && sec > 0 && xml != null && list.length == 1 && buf.toString() == \"ok\" && hasTwo && trimmed == \"ok\" && objMap.get(key) == 7 && enumName == \"Color\" && caseName == \"Red\" && argCount >= 0 && asText == \"42\" && ctorName == \"Red\" && cmp < 0 ? 0 : 1;",
 			"}"
 		].join("\n"));
 		compiler.compile("Main");

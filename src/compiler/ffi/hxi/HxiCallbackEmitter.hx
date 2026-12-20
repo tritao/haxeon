@@ -12,7 +12,7 @@ class HxiCallbackEmitter {
 	public static function emitCallbackErrorHelpers(output:StringBuf, emitFunctions:Bool, emitTypes:Bool,
 			hasCallbacks:Bool, callbackErrorType:String):Void {
 		if (emitFunctions && hasCallbacks)
-			output.add('function __hxi_callback_error_from_native(value:Int):$callbackErrorType return switch value { case 0 | 1 | 2 | 3 | 4 | 5: cast value; default: throw "Unknown native callback error kind"; };\n');
+			output.add('function __hxi_callback_error_from_native(value:Int):$callbackErrorType return switch value { case 0 | 1 | 2 | 3 | 4 | 5: cast value; default: throw new std.Exception("Unknown native callback error kind"); };\n');
 		if (emitTypes && hasCallbacks)
 			output.add('enum $callbackErrorType:Int { None = 0; Exception = 1; WrongThread = 2; PointerContract = 3; AggregateContract = 4; StringContract = 5; }\n');
 	}
@@ -98,7 +98,7 @@ class HxiCallbackEmitter {
 					output.add('abstract ${projectedName}Callback(hl.Abstract<"native_callback">) {\n');
 					output.add('#if wasm\n');
 					if (wasmEntry == null)
-						output.add('\tpublic inline function new(callback:$projectedName) this = throw "HXI callback $name has arguments Wasm cannot pass";\n');
+						output.add('\tpublic inline function new(callback:$projectedName) this = throw new std.Exception("HXI callback $name has arguments Wasm cannot pass");\n');
 					else
 						output.add('\tpublic inline function new(callback:$projectedName) this = runtime.wasm.Callbacks.create("$callbackEntryModule.__hxi_callback_entry_$name", "${wasmEntry.signature}", callback);\n');
 					output.add('\tpublic inline function close():Bool return runtime.wasm.Callbacks.close(cast this);\n');
@@ -279,7 +279,7 @@ class HxiCallbackEmitter {
 					if (nullable)
 						values.push('($argument == 0 ? null : ${recordName(structure)}.__hxi_attach(__hxi_struct_from_linear($argument, $size)))');
 					else {
-						statements.push('if ($argument == 0) throw "HXI callback received null for non-nullable pointer";');
+						statements.push('if ($argument == 0) throw new std.Exception("HXI callback received null for non-nullable pointer");');
 						values.push('${recordName(structure)}.__hxi_attach(__hxi_struct_from_linear($argument, $size))');
 					}
 				case PointerValue(_, _, _, _):
@@ -363,7 +363,7 @@ class HxiCallbackEmitter {
 		}
 		statements.unshift('var __callback:$projectedName = cast runtime.wasm.Callbacks.closure(id);');
 		return {
-			source: '@:expose function __hxi_callback_entry_$name(${rawParameters.join(", ")}):$returnType { try { ${statements.join(" ")} $body } catch (error:Dynamic) runtime.wasm.Callbacks.fail(id, error);$fallback }\n',
+			source: '@:expose function __hxi_callback_entry_$name(${rawParameters.join(", ")}):$returnType { try { ${statements.join(" ")} $body } catch (error:std.Exception) runtime.wasm.Callbacks.fail(id, error);$fallback }\n',
 			signature: resultLetter + letters.join("")
 		};
 	}
@@ -379,7 +379,7 @@ class HxiCallbackEmitter {
 		output.add('#if wasm\n');
 		output.add('abstract $handle(hl.Abstract<"native_callback">) {\n');
 		if (wasmSignature == null)
-			output.add('\tpublic inline function new(callback:$projectedName) this = throw "HXI callback $name has arguments Wasm cannot pass";\n');
+			output.add('\tpublic inline function new(callback:$projectedName) this = throw new std.Exception("HXI callback $name has arguments Wasm cannot pass");\n');
 		else
 			output.add('\tpublic inline function new(callback:$projectedName) this = runtime.wasm.Callbacks.create("$entryModule.__hxi_callback_entry_$name", "$wasmSignature", callback);\n');
 		output.add('\tpublic inline function close():Bool return runtime.wasm.Callbacks.close(cast this);\n');
@@ -527,7 +527,7 @@ class HxiCallbackEmitter {
 			+ ' if (__levels < 0) { $table.calledOnWrongThread(__id); return${returns ? " " + fallback : ""}; }'
 			+ (returns ? ' var __result:$returnType = $fallback;' : "")
 			+ ' try { var __callback:Null<$projectedName> = $table.closure(__id); if (__callback != null) ${returns ? "__result = " : ""}$call; }'
-			+ ' catch (error:Dynamic) $table.fail(__id, error);'
+			+ ' catch (error:std.Exception) $table.fail(__id, error);'
 			+ ' __hxi_callback_leave(__levels);'
 			+ (returns ? ' return __result;' : "")
 			+ ' }\n';

@@ -192,11 +192,13 @@ class NullSafetySettingMain {
 		var root = temporaryDirectory("null-safety-undeclared"),
 			app = Path.join([root, "app"]),
 			kit = Path.join([root, "kit"]);
-		write(app, "haxeon.json",
-			'{"version":1,"package":{"name":"app"},"entry":"Main","sourceRoots":["src"],"dependencies":{"value-kit":{"path":"../kit"}}}');
+		write(app, "haxeon.toml",
+			'version = 1\nentry = "Main"\nsourceRoots = ["src"]\n\n[package]\nname = "app"\n\n'
+			+ '[dependencies]\n"value-kit" = { path = "../kit" }\n');
 		write(app, "src/Main.hx", "class Main {\n\tstatic function main():Void\n\t\ttrace(Value2.get());\n}\n");
-		write(kit, "haxeon.json", '{"version":1,"package":{"name":"value-kit"},"sourceRoots":["src"],'
-			+ '"nullSafety":"warn","warnings":{"unused-local":"off"}}');
+		write(kit, "haxeon.toml",
+			'version = 1\nsourceRoots = ["src"]\nnullSafety = "warn"\n\n[package]\nname = "value-kit"\n\n'
+			+ '[warnings]\nunused-local = "off"\n');
 		write(kit, "src/Value2.hx", "class Value2 {\n"
 			+ "\tpublic static function get():Int {\n"
 			+ "\t\tvar unused = 1;\n"
@@ -206,7 +208,7 @@ class NullSafetySettingMain {
 			+ "\tstatic function maybe():Null<String>\n"
 			+ "\t\treturn null;\n"
 			+ "}\n");
-		var project = ProjectDiscovery.discover(Path.join([app, "haxeon.json"])),
+		var project = ProjectDiscovery.discover(Path.join([app, "haxeon.toml"])),
 			environment = new BuildEnvironment(project.root, Path.join([project.root, "build"])),
 			layout = new TargetLayout(environment),
 			plan:ExecutionPlan = PlanLowerer.lower(BuildPlanner.project(project, BuildIntent.Build, environment.target,

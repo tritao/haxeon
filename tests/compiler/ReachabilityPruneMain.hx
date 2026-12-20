@@ -40,6 +40,7 @@ class ReachabilityPruneMain {
 			"a library method keeps its generated function adapter and environment");
 		var compiler = new Compiler("stdlib");
 		compiler.livePatching = false;
+		compiler.options = new compiler.CompileOptions({compatHaxe: true});
 		compiler.update("Main.hx", source);
 		var result = compiler.compile("Main", null, false);
 		// Check the pruned IR as well as the emitted module. `Reflect.field` can name any method as far as the IR's prune knows, so it
@@ -59,7 +60,7 @@ class ReachabilityPruneMain {
 			"a method reached only by name through Reflect.field runs");
 		var once = new Compiler("stdlib");
 		once.livePatching = false;
-		once.options = new compiler.CompileOptions({keepSession: false});
+		once.options = new compiler.CompileOptions({keepSession: false, compatHaxe: true});
 		once.update("Main.hx", source);
 		var artifact = once.compile("Main", null, false).artifact.hashLink(),
 			module = artifact.module,
@@ -75,6 +76,7 @@ class ReachabilityPruneMain {
 			"one-shot and session builds write identical sections");
 		var liveCompiler = new Compiler("stdlib");
 		liveCompiler.livePatching = true;
+		liveCompiler.options = new compiler.CompileOptions({compatHaxe: true});
 		liveCompiler.update("Main.hx", source);
 		expect(GeneratedProgramRunner.exitCode(liveCompiler.compile("Main", null, false)) == 42,
 			"live reflection runs");

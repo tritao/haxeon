@@ -7,5 +7,5 @@ function main():Void {
 	var quantity = 2;
 	quantity += 1;
 	final total = subtotal(4, quantity);
-	Sys.println('$quantity × $item = ${total} credits');
+	println('$quantity × $item = ${total} credits');
 }

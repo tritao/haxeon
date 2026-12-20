@@ -11,7 +11,7 @@ import sys.io.File;
 class WorkspaceProject {
 	public final name:String;
 
-	/** Absolute path of the project's manifest (haxeon.toml or haxeon.json). */
+	/** Absolute path of the project's manifest (haxeon.toml). */
 	public final manifestPath:String;
 
 	public final tags:Array<String>;
@@ -51,7 +51,7 @@ class WorkspaceProject {
 
 /**
  * Explicit list of projects that build as one graph:
- * `{"version": 1, "buildDir": "build/workspace", "projects": [{"path": "kit/tests/haxeon.json", "name": "kit", "tags": []}]}`.
+ * `{"version": 1, "buildDir": "build/workspace", "projects": [{"path": "kit/tests/haxeon.toml", "name": "kit", "tags": []}]}`.
  * Paths are relative to the workspace file. Tags let a caller skip projects that need MuJoCo, a display, or CadKit.
  */
 class WorkspaceManifest {
@@ -119,7 +119,7 @@ class WorkspaceManifest {
 		])), projects);
 	}
 
-	/** `animkit/tests/haxeon.json` becomes `animkit/tests`. */
+	/** `animkit/tests/haxeon.toml` becomes `animkit/tests`. */
 	static function defaultName(relative:String):String {
 		var directory = Path.directory(Path.normalize(relative));
 		return directory == "" ? relative : directory;

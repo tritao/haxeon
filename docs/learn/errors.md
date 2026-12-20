@@ -60,9 +60,9 @@ function describe(text:String):String
 
 function main():Void {
 	for (text in ["8080", "", "80a", "70000"])
-		Sys.println(describe(text));
-	Sys.println(parsePort("41").map(value -> value + 1).unwrapOr(0));
-	Sys.println(check("443").isOk());
+		println(describe(text));
+	println(parsePort("41").map(value -> value + 1).unwrapOr(0));
+	println(check("443").isOk());
 	_ = check("oops");
 }
 ```

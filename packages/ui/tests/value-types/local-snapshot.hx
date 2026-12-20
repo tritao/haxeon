@@ -10,6 +10,7 @@ import haxeon.ui.style.StyleResolver;
 import haxeon.ui.style.StyleTarget;
 import haxeon.ui.style.StyleType;
 import haxeon.ui.style.StyleValue;
+import runtime.DynamicAccess;
 
 function checkAnimationDeadlines():Int {
 	var scheduler = new haxeon.ui.animation.AnimationScheduler(), visible = false;
@@ -76,7 +77,7 @@ function main():Int {
 	var paddingEntry = computed.entries();
 	var found = false;
 	for (entry in paddingEntry) if (entry.name == "padding") {
-		var inspectedPadding:Insets = cast Reflect.field(entry, "value");
+		var inspectedPadding:Insets = cast DynamicAccess.field(entry, "value");
 		found = inspectedPadding.left == 1 && inspectedPadding.right == 3;
 	}
 	if (!found) return 11;

@@ -118,7 +118,7 @@ class SpecializationMembersMain {
 	static function session(live:Bool):Compiler {
 		var compiler = new Compiler("stdlib");
 		compiler.livePatching = live;
-		compiler.options = new compiler.CompileOptions({checkReuse: true, keepSession: true});
+		compiler.options = new compiler.CompileOptions({checkReuse: true, keepSession: true, compatHaxe: true});
 		compiler.update("Box.hx", BOX);
 		return compiler;
 	}

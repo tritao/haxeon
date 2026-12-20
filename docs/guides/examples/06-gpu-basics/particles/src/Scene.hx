@@ -59,7 +59,7 @@ class Scene {
 		simulate.applyPipeline(step);
 		simulate.applyStorageBuffer(0, particles);
 		simulate.applyUniforms(Particles.stepParams.slot, params);
-		simulate.dispatch(Std.int(count / groupSize));
+		simulate.dispatch(Math.trunc(count / groupSize));
 		scoped var batch = renderer.batch()
 			.computePass()
 			.commands(simulate)

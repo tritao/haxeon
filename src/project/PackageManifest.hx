@@ -185,8 +185,8 @@ class InstrumentManifest {
 }
 
 /**
- * Parsed package metadata, from a project's haxeon.toml or haxeon.json: one schema, the TOML file's tables being the JSON file's
- * objects (docs/reference/MANIFEST.md). Paths remain package-relative until acquisition.
+ * Parsed package metadata, from a project's haxeon.toml (legacy haxeon.json files can be converted via `haxeon migrate`,
+ * docs/reference/MANIFEST.md). Paths remain package-relative until acquisition.
  */
 class PackageManifest {
 	public final version:Int;
@@ -366,16 +366,16 @@ class PackageManifest {
 	/** The manifest `haxeon create` writes and every lookup prefers. */
 	public static inline final TOML_NAME = "haxeon.toml";
 
-	/** Legacy manifest format, kept for `haxeon migrate` and frozen legacy inputs. */
+	/** Legacy manifest format, kept only for `haxeon migrate`. */
 	public static inline final JSON_NAME = "haxeon.json";
 
 	/** Whether a file named `name` is a project manifest. */
 	public static function isManifestName(name:String):Bool
-		return name == TOML_NAME || name == JSON_NAME;
+		return name == TOML_NAME;
 
 	/**
-	 * The manifest in `directory`: its haxeon.toml or its haxeon.json, or null when it has neither. A directory with both is a usage
-	 * error, as nothing says which one is the project.
+	 * The manifest in `directory`: its haxeon.toml, or null when it has none. A directory with both haxeon.toml and haxeon.json
+	 * is a usage error, and a directory with only the legacy haxeon.json is a usage error pointing to `haxeon migrate`.
 	 */
 	public static function find(directory:String):Null<String> {
 		var toml = Path.join([directory, TOML_NAME]),
@@ -383,7 +383,23 @@ class PackageManifest {
 			hasToml = FileSystem.exists(toml),
 			hasJson = FileSystem.exists(json);
 		if (hasToml && hasJson)
-			throw new UsageError('$directory has both $TOML_NAME and $JSON_NAME; keep one');
+			throw new UsageError('$directory has both $TOML_NAME and $JSON_NAME; remove $JSON_NAME');
+		if (hasJson)
+			throw new UsageError('$json: $JSON_NAME is no longer supported directly; run "haxeon migrate" to convert it to $TOML_NAME');
+		return hasToml ? toml : null;
+	}
+
+	/**
+	 * The manifest in `directory` for `haxeon migrate`: its haxeon.toml or its legacy haxeon.json, or null when it has neither.
+	 * A directory with both is a usage error.
+	 */
+	public static function findForMigration(directory:String):Null<String> {
+		var toml = Path.join([directory, TOML_NAME]),
+			json = Path.join([directory, JSON_NAME]),
+			hasToml = FileSystem.exists(toml),
+			hasJson = FileSystem.exists(json);
+		if (hasToml && hasJson)
+			throw new UsageError('$directory has both $TOML_NAME and $JSON_NAME; remove $JSON_NAME');
 		return hasToml ? toml : hasJson ? json : null;
 	}
 

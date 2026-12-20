@@ -97,13 +97,12 @@ example saves the count like this:
 
 ```haxe
 public static function saveState():String
-	return Std.string(count.value);
+	return '${count.value}';
 
 public static function restoreState(state:String):Void
-	count.value = Std.parseInt(state) ?? 0;
+	count.value = Int.parse(state).unwrapOr(0);
 ```
 
-The current template uses string interpolation and `Int.parse(state).unwrapOr(0)` for the same round trip.
 After the reload the count is the same, but `Best` is back to 0: it lived in the `App` object, which the reload made
 anew, and `saveState` does not save it. Whatever you want to keep across a reload goes in the string `saveState`
 returns.

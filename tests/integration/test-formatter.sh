@@ -101,10 +101,10 @@ grep -q $'^\t\treturn 1;$' "$plain_dir/Plain.hx"
 workspace_dir=$(mktemp -d "${TMPDIR:-/tmp}/haxeon-formatter-workspace.XXXXXX")
 trap 'rm -rf -- "$project_dir" "$plain_dir" "$workspace_dir"' EXIT
 mkdir -p "$workspace_dir/tools/scripts" "$workspace_dir/kit/src" "$workspace_dir/styled/src"
-printf '{"version": 1, "projects": [{"path": "kit/haxeon.json"}], "format": {"indent": "spaces", "indentWidth": 2}}\n' \
+printf '{"version": 1, "projects": [{"path": "kit/haxeon.toml"}], "format": {"indent": "spaces", "indentWidth": 2}}\n' \
 	> "$workspace_dir/demo.workspace.json"
-printf '{"version": 1}\n' > "$workspace_dir/kit/haxeon.json"
-printf '{"version": 1, "format": {"indent": "spaces", "indentWidth": 3}}\n' > "$workspace_dir/styled/haxeon.json"
+printf 'version = 1\n' > "$workspace_dir/kit/haxeon.toml"
+printf 'version = 1\n\n[format]\nindent = "spaces"\nindentWidth = 3\n' > "$workspace_dir/styled/haxeon.toml"
 for file in tools/scripts/Loose.hx kit/src/Kit.hx styled/src/Styled.hx; do
 	printf 'class Plain {\nfunction f():Int {\nreturn 1;\n}\n}\n' > "$workspace_dir/$file"
 done
@@ -115,7 +115,7 @@ grep -q '^      return 1;$' "$workspace_dir/styled/src/Styled.hx"
 (cd "$workspace_dir/tools" && printf 'class Plain {\nfunction f():Int {\nreturn 1;\n}\n}\n' | "$cli" fmt --stdin) \
 	| grep -q '^    return 1;$'
 # Two workspace files of one directory that disagree are an error, not a choice by listing order.
-printf '{"version": 1, "projects": [{"path": "kit/haxeon.json"}], "format": {"indent": "tabs"}}\n' \
+printf '{"version": 1, "projects": [{"path": "kit/haxeon.toml"}], "format": {"indent": "tabs"}}\n' \
 	> "$workspace_dir/other.workspace.json"
 if "$cli" fmt --check "$workspace_dir/tools/scripts/Loose.hx" >/dev/null 2>"$workspace_dir/error.txt" \
 	|| ! grep -q 'differs' "$workspace_dir/error.txt"; then
