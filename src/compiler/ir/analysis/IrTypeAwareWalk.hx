@@ -314,10 +314,10 @@ class IrTypeAwareWalk {
 	public static function defaultDynamicSites():Map<String, Array<String>> {
 		var sites:Map<String, Array<String>> = [];
 		var equality:Array<String> = [ProviderOperation.Equals, ProviderOperation.ReflectEquals];
-		var reflective:Array<String> = [ProviderOperation.ReflectEquals];
 		var test:Array<String> = [ProviderOperation.DynamicTest];
 		sites.set("__dynamic_equal", equality);
-		sites.set(IrEnumDynamicDispatch.REFLECT, reflective);
+		// The reflective enum dispatcher, made after the walk, compares what is not one of its enums with `__dynamic_equal`.
+		sites.set(IrEnumDynamicDispatch.REFLECT, equality);
 		sites.set("__std_is_of_type", test);
 		sites.set("__std_is_exact_type", test);
 		return sites;
