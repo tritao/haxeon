@@ -91,8 +91,9 @@ class TokenRoles {
 					if (opensParameters(step))
 						parameterOpens.set(token.start, true);
 				case TokenKind.Question:
-					// After metadata (`@:escaping ?callback:T`) the `?` marks an optional parameter.
-					if (isTernaryQuestion(index) && !(step > 0 && endsMetadata(step - 1)))
+					// After metadata (`@:escaping ?callback:T`) or contextual `escaping` (`escaping ?callback:T`), `?` marks an optional parameter.
+					if (isTernaryQuestion(index)
+						&& !(step > 0 && (endsMetadata(step - 1) || isEscapingModifierBeforeQuestion(step))))
 						ternaryQuestions.set(token.start, true);
 				case TokenKind.Plus | TokenKind.Minus:
 					if (isUnary(index))
@@ -195,6 +196,40 @@ class TokenRoles {
 				}
 			}
 			return true;
+		}
+		return false;
+	}
+
+	/** Whether `escaping` right before `?` at `step` is a contextual parameter modifier rather than a ternary condition. */
+	function isEscapingModifierBeforeQuestion(step:Int):Bool {
+		if (step < 2 || kind(step - 1) != TokenKind.Identifier || tokens[code[step - 1]].text != "escaping")
+			return false;
+		var beforeEscaping = kind(step - 2);
+		var startsParameter = beforeEscaping == TokenKind.LeftParen || beforeEscaping == TokenKind.Comma
+			|| beforeEscaping == TokenKind.Final || beforeEscaping == TokenKind.Var
+			|| endsMetadata(step - 2);
+		if (!startsParameter)
+			return false;
+		var depth = 0, cursor = step - 2;
+		while (cursor >= 0) {
+			switch kind(cursor) {
+				case TokenKind.RightParen | TokenKind.RightBracket | TokenKind.RightBrace:
+					depth++;
+				case TokenKind.LeftBracket | TokenKind.LeftBrace:
+					if (depth == 0)
+						return false;
+					depth--;
+				case TokenKind.LeftParen:
+					if (depth == 0) {
+						if (parameterOpens.exists(tokens[code[cursor]].start))
+							return true;
+						var close = matchOf(cursor);
+						return close >= 0 && close + 1 < code.length && kind(close + 1) == TokenKind.Arrow;
+					}
+					depth--;
+				default:
+			}
+			cursor--;
 		}
 		return false;
 	}

@@ -1,6 +1,6 @@
 # Pinned stage0 bootstrap compiler (ADR 0006).
 # Refreshed by scripts/bootstrap-compiler.sh when updating bootstrap/compiler.hl.
 # Set `url=` to a tagged release asset when removing bootstrap/compiler.hl from git.
-sha256=782303818838115e180522db1df2afdbe596b9d8aecf92c59ba176920827c95a
-commit=840841c95
+sha256=0330095d0a8c2a855f40689fac37fb5aa23444f87c180c765f866589ffc576a0
+commit=ea63a6246
 url=

@@ -331,7 +331,10 @@ class SyntaxAnnotator {
 		var first = FormatTokenTools.syntaxKind(tokens[syntaxIndexes[open + 1]]);
 		var looksLikeInitializer = first == TokenKind.RightBrace
 			|| (first == TokenKind.Identifier && open + 2 < syntaxIndexes.length
-			&& FormatTokenTools.syntaxKind(tokens[syntaxIndexes[open + 2]]) == TokenKind.Assign);
+			&& switch FormatTokenTools.syntaxKind(tokens[syntaxIndexes[open + 2]]) {
+				case TokenKind.Assign, TokenKind.Comma, TokenKind.RightBrace: true;
+				default: false;
+			});
 		if (!looksLikeInitializer)
 			return false;
 		var cursor = open - 1;

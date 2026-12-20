@@ -591,9 +591,48 @@ class Parser {
 			default: false;
 		};
 
-	/** Metadata written before an argument's name, as `@:escaping`, or null when there is none. */
-	function parseArgumentMetadata():Null<Array<compiler.syntax.Ast.AstMetadata>>
-		return check(TokenKind.At) ? parseMetadata() : null;
+	function isEscapingParameterModifier():Bool {
+		if (kindOf(current()) != TokenKind.Identifier || textOf(current()) != "escaping")
+			return false;
+		return switch peekKind(1) {
+			case TokenKind.Question, TokenKind.LeftParen:
+				true;
+			case TokenKind.Dot:
+				peekKind(2) == TokenKind.Dot && peekKind(3) == TokenKind.Dot;
+			case TokenKind.Identifier:
+				switch peekKind(2) {
+					case TokenKind.Colon, TokenKind.Assign, TokenKind.Comma, TokenKind.RightParen: true;
+					default: false;
+				}
+			default:
+				false;
+		};
+	}
+
+	/** Metadata written before an argument's name, as `@:escaping` or contextual `escaping`, or null when there is none. */
+	function parseArgumentMetadata():Null<Array<compiler.syntax.Ast.AstMetadata>> {
+		var metadata:Null<Array<compiler.syntax.Ast.AstMetadata>> = null;
+		while (true) {
+			if (check(TokenKind.At)) {
+				var parsed = parseMetadata();
+				if (metadata == null)
+					metadata = parsed;
+				else
+					for (entry in parsed)
+						metadata.push(entry);
+				continue;
+			}
+			if (isEscapingParameterModifier()) {
+				var span = spanOf(advance());
+				if (metadata == null)
+					metadata = [];
+				metadata.push({name: AstPredicates.ESCAPING_METADATA, arguments: [], span: span});
+				continue;
+			}
+			break;
+		}
+		return metadata;
+	}
 
 	function parseMetadata():Array<compiler.syntax.Ast.AstMetadata> {
 		var result = [];
@@ -1275,13 +1314,14 @@ class Parser {
 			isExtern:Bool = false,
 			?metadata:Array<compiler.syntax.Ast.AstMetadata>, isInline:Bool = false,
 			visibility:AstVisibility = AstVisibility.Unwritten, isOverride:Bool = false,
-			isDynamic:Bool = false, isAbstract:Bool = false, isAsync:Bool = false):AstFunction {
+			isDynamic:Bool = false, isAbstract:Bool = false, isAsync:Bool = false,
+			?parameterPropertyFields:Array<AstField>):AstFunction {
 		var outer = enterLambdaMember(name);
 		// Error recovery resumes outside this declaration, so the numbering is restored on errors too.
 		var parsed:AstFunction;
 		try {
 			parsed = parseFunctionDeclaration(start, name, allowMissingReturn, isStatic, isExtern, metadata, isInline,
-				visibility, isOverride, isDynamic, isAbstract, isAsync);
+				visibility, isOverride, isDynamic, isAbstract, isAsync, parameterPropertyFields);
 		} catch (error:CompileError) {
 			leaveLambdaMember(outer);
 			throw error;
@@ -1291,7 +1331,11 @@ class Parser {
 	}
 
 	/** A function's body directly into `bodyBuilder`: a block, or one statement (`function f() return 1;`). */
-	function parseBodyColumnar(?implicitReturnVar:String):{body:AstBody, end:SourceSpan} {
+	function parseBodyColumnar(?implicitReturnVar:String,
+			?prependAssignments:Array<{name:String, span:SourceSpan}>):{
+				body:AstBody,
+				end:SourceSpan
+			} {
 		var prevBuilder = activeBuilder;
 		var b = bodyBuilder;
 		b.reset();
@@ -1342,6 +1386,18 @@ class Parser {
 			activeBuilder = prevBuilder;
 			throw error;
 		}
+		if (prependAssignments != null && prependAssignments.length > 0) {
+			var insertAt = (stmtStack.length > mark && isSuperCallStmt(b, stmtStack[mark])) ? mark + 1 : mark;
+			var tail:Array<AstStmtId> = [];
+			for (i in insertAt...stmtStack.length)
+				tail.push(stmtStack[i]);
+			stmtStack.truncate(insertAt);
+			for (prop in prependAssignments)
+				stmtStack.push(b.emitAssignment("this." + prop.name,
+					b.emitVariable(prop.name, prop.span, AstReference.BARE), prop.span));
+			for (stmt in tail)
+				stmtStack.push(stmt);
+		}
 		if (implicitReturnVar != null
 			&& (stmtStack.length == mark || !builderStmtAlwaysExits(b, stmtStack[stmtStack.length - 1]))) {
 			stmtStack.push(b.emitReturn(b.emitVariable(implicitReturnVar, end, AstReference.BARE), end));
@@ -1351,6 +1407,18 @@ class Parser {
 		var body = b.finish(rootStart, count);
 		activeBuilder = prevBuilder;
 		return {body: body, end: end};
+	}
+
+	static function isSuperCallStmt(b:AstBodyBuilder, id:AstStmtId):Bool {
+		return switch b.stmtKindAt(id) {
+			case SExpression:
+				var expr = b.stmtArg0At(id);
+				b.exprKindAt(expr) == KCall && b.stringAt(b.exprArg0At(expr)) == "super";
+			case SAnnotatedStatement:
+				isSuperCallStmt(b, b.stmtArg1At(id));
+			default:
+				false;
+		};
 	}
 
 	static function builderStmtAlwaysExits(b:AstBodyBuilder, id:AstStmtId):Bool {
@@ -1397,32 +1465,122 @@ class Parser {
 	function parseFunctionDeclaration(start:SourceSpan, name:String, allowMissingReturn:Bool, isStatic:Bool,
 			isExtern:Bool,
 			metadata:Null<Array<compiler.syntax.Ast.AstMetadata>>, isInline:Bool, visibility:AstVisibility,
-			isOverride:Bool, isDynamic:Bool, isAbstract:Bool = false, isAsync:Bool = false):AstFunction {
+			isOverride:Bool, isDynamic:Bool, isAbstract:Bool = false, isAsync:Bool = false,
+			?parameterPropertyFields:Array<AstField>):AstFunction {
 		// Every caller has just read the name.
 		var nameToken = previous(), nameSpan = textOf(nameToken) == name ? spanOf(nameToken) : null;
 		var typeConstraints:Array<AstTypeConstraint> = [],
 			typeParameters = parseTypeParameters(typeConstraints);
 		consume(TokenKind.LeftParen);
 		var arguments:Array<AstArgument> = [];
+		var prependAssignments:Null<Array<{name:String, span:SourceSpan}>> = null;
 		if (!check(TokenKind.RightParen) && !recoveringAtEnd()) {
 			do {
-				var metadata = parseArgumentMetadata(),
-					rest = matchEllipsis(),
+				var argMetadata = parseArgumentMetadata();
+				var propModStart:Null<SourceSpan> = null;
+				var isPropPublic:Null<Bool> = null,
+					isPropInternal = false,
+					propPrivateSetSpan:Null<SourceSpan> = null,
+					isPropFinal = false,
+					isPropVar = false;
+				while (true) {
+					if (isInternalModifier()) {
+						if (propModStart == null)
+							propModStart = spanOf(current());
+						isPropInternal = true;
+						advance();
+						continue;
+					}
+					if (isPrivateSetModifier()) {
+						if (propModStart == null)
+							propModStart = spanOf(current());
+						if (propPrivateSetSpan != null)
+							fail(current(), 'Duplicate "private(set)" modifier');
+						propPrivateSetSpan = parsePrivateSetModifier();
+						continue;
+					}
+					switch kindOf(current()) {
+						case TokenKind.Public, TokenKind.Private:
+							if (propModStart == null)
+								propModStart = spanOf(current());
+							if (isPropPublic != null)
+								fail(current(), 'Duplicate visibility modifier on parameter');
+							isPropPublic = kindOf(current()) == TokenKind.Public;
+							advance();
+						case TokenKind.Final:
+							if (propModStart == null)
+								propModStart = spanOf(current());
+							isPropFinal = true;
+							advance();
+						case TokenKind.Var:
+							if (propModStart == null)
+								propModStart = spanOf(current());
+							isPropVar = true;
+							advance();
+						default:
+							break;
+					}
+				}
+				if (propModStart != null && (check(TokenKind.At) || isEscapingParameterModifier())) {
+					var extraMeta = parseArgumentMetadata();
+					if (extraMeta != null) {
+						if (argMetadata == null)
+							argMetadata = extraMeta;
+						else
+							for (entry in extraMeta)
+								argMetadata.push(entry);
+					}
+				}
+				var rest = matchEllipsis(),
 					optional = match(TokenKind.Question),
 					argumentToken = consume(TokenKind.Identifier);
 				var argumentType = restType(rest, match(TokenKind.Colon) ? parseType() : InferredType),
 					hasDefault = match(TokenKind.Assign),
 					defaultStart = current(),
 					defaultValue = hasDefault ? parseExpression() : null;
+				var argName = textOf(argumentToken),
+					argSpan = spanBetween(argumentToken, previous()),
+					argNameSpan = spanOf(argumentToken);
+				if (propModStart != null) {
+					if (parameterPropertyFields == null)
+						failAt(propModStart,
+							'Constructor parameter properties are only allowed on class or struct "new" constructors');
+					if (!isPropFinal && !isPropVar)
+						failAt(propModStart, 'Constructor parameter property "$argName" requires "final" or "var"');
+					if (isPropFinal && isPropVar)
+						failAt(propModStart,
+							'Cannot combine "final" and "var" on constructor parameter property "$argName"');
+					if (propPrivateSetSpan != null && isPropFinal)
+						failAt(propPrivateSetSpan, 'Modifier "private(set)" cannot be used on final declarations');
+					if (rest)
+						failAt(propModStart, 'Constructor parameter property "$argName" cannot be a rest parameter');
+					if (argumentType == InferredType)
+						failAt(argNameSpan, 'Constructor parameter property "$argName" requires an explicit type');
+					var fieldVisibility = writtenVisibility(isPropInternal, isPropPublic, propModStart);
+					var fieldProperty:Null<FieldProperty> = propPrivateSetSpan != null ? {
+						read: DefaultAccess,
+						write: NullAccess
+					} : null;
+					var fieldType = optional && !argumentType.match(NullableType(_)) ? NullableType(argumentType)
+						: argumentType;
+					var fullSpan = propModStart.merge(argSpan);
+					if (parameterPropertyFields != null)
+						parameterPropertyFields.push(variableField(argName, argMetadata == null ? [] : argMetadata,
+							fieldType, null, fieldProperty, fieldVisibility, false, false, isPropFinal, fullSpan,
+							fullSpan, argNameSpan));
+					if (prependAssignments == null)
+						prependAssignments = [];
+					prependAssignments.push({name: argName, span: argNameSpan});
+				}
 				arguments.push({
-					name: textOf(argumentToken),
+					name: argName,
 					type: argumentType,
-					span: spanBetween(argumentToken, previous()),
-					nameSpan: spanOf(argumentToken),
+					span: argSpan,
+					nameSpan: argNameSpan,
 					optional: optional,
 					defaultValue: defaultValue,
 					defaultValueSpan: hasDefault ? spanBetween(defaultStart, previous()) : null,
-					metadata: metadata,
+					metadata: argMetadata,
 					escapesByDefault: escapingByDefault ? true : null
 				});
 			} while (match(TokenKind.Comma));
@@ -1451,7 +1609,7 @@ class Parser {
 			end = spanOf(consume(TokenKind.Semicolon));
 			body = AstBody.empty();
 		} else {
-			var parsed = parseBodyColumnar();
+			var parsed = parseBodyColumnar(null, prependAssignments);
 			body = parsed.body;
 			end = parsed.end;
 		}
@@ -1673,7 +1831,8 @@ class Parser {
 						fail(previous(), "A constructor cannot be async");
 					methods.push(parseFunctionBody(functionStart, methodName, true, isStatic,
 						externBody(isExtern, isExternMember, isInline), memberMetadata, isInline, memberVisibility,
-						isOverride, isDynamic, isAbstractMember, isAsync));
+						isOverride, isDynamic, isAbstractMember, isAsync,
+						(methodName == "new" && !isStatic) ? fields : null));
 				} else {
 					var field = parseField(memberMetadata, memberVisibility, isStatic, isInline, isFinal, null,
 						modifierStart, methods, privateSetSpan);
@@ -2686,13 +2845,20 @@ class Parser {
 		if (match(TokenKind.If)) {
 			var start = spanOf(previous());
 			consume(TokenKind.LeftParen);
-			var condition = parseExpr();
+			var patternCond = hasTopLevelPatternIs() ? parsePatternIsCondition() : null;
+			var condition = patternCond == null ? parseExpr() : AstExprId.NONE;
 			consume(TokenKind.RightParen);
 			var thenCount = parseStatementOrBlock(), thenStart = lastSliceStart;
 			var hasElse = match(TokenKind.Else),
 				elseCount = hasElse ? parseStatementOrBlock() : 0,
 				elseStart = hasElse ? lastSliceStart : 0;
 			var end = hasElse ? statementEndCol(elseStart, elseCount) : statementEndCol(thenStart, thenCount);
+			if (patternCond != null) {
+				var caseEnd = thenCount == 0 ? patternCond.end : statementEndCol(thenStart, thenCount);
+				var switchCase = new AstBodySwitchCase(patternCond.patStart, patternCond.patCount, AstExprId.NONE,
+					thenStart, thenCount, b.pushExtraSpan(start.merge(caseEnd)));
+				return b.emitSwitch(patternCond.subject, [switchCase], elseStart, elseCount, true, start.merge(end));
+			}
 			return b.emitIf(condition, thenStart, thenCount, elseStart, elseCount, start.merge(end));
 		}
 		if (check(TokenKind.While) || check(TokenKind.For))
@@ -2716,10 +2882,21 @@ class Parser {
 		var isWhile = check(TokenKind.While), start = spanOf(advance());
 		if (isWhile) {
 			consume(TokenKind.LeftParen);
-			var condition = parseExpr();
+			var patternCond = hasTopLevelPatternIs() ? parsePatternIsCondition() : null;
+			var condition = patternCond == null ? parseExpr() : AstExprId.NONE;
 			consume(TokenKind.RightParen);
 			var sCount = body(), sStart = lastSliceStart;
-			return b.emitWhile(condition, sStart, sCount, start.merge(statementEndCol(sStart, sCount)));
+			var end = statementEndCol(sStart, sCount);
+			if (patternCond != null) {
+				var caseEnd = sCount == 0 ? patternCond.end : end;
+				var switchCase = new AstBodySwitchCase(patternCond.patStart, patternCond.patCount, AstExprId.NONE,
+					sStart, sCount, b.pushExtraSpan(start.merge(caseEnd)));
+				var breakStart = b.pushPool1(b.emitBreak(start));
+				var switchStmt = b.emitSwitch(patternCond.subject, [switchCase], breakStart, 1, true, start.merge(end));
+				var whileBodyStart = b.pushPool1(switchStmt);
+				return b.emitWhile(b.emitBoolLiteral(true, start), whileBodyStart, 1, start.merge(end));
+			}
+			return b.emitWhile(condition, sStart, sCount, start.merge(end));
 		}
 		{
 			consume(TokenKind.LeftParen);
@@ -2873,9 +3050,17 @@ class Parser {
 	function startsObjectInitializerFields():Bool
 		return startsObjectInitializerFieldsAt(0);
 
-	function startsObjectInitializerFieldsAt(offset:Int):Bool
-		return peekKind(offset + 1) == TokenKind.RightBrace
-			|| (peekKind(offset + 1) == TokenKind.Identifier && peekKind(offset + 2) == TokenKind.Assign);
+	function startsObjectInitializerFieldsAt(offset:Int):Bool {
+		var first = peekKind(offset + 1);
+		if (first == TokenKind.RightBrace)
+			return true;
+		if (first != TokenKind.Identifier)
+			return false;
+		return switch peekKind(offset + 2) {
+			case TokenKind.Assign, TokenKind.Comma, TokenKind.RightBrace: true;
+			default: false;
+		};
+	}
 
 	static function isTypeIdentifier(name:String):Bool {
 		var dot = name.lastIndexOf(".");
@@ -2896,8 +3081,15 @@ class Parser {
 			if (!check(TokenKind.RightBrace)) {
 				while (true) {
 					var name = consume(TokenKind.Identifier), fieldName = textOf(name);
-					consume(TokenKind.Assign);
-					var value = parseAnchoredExpr("{" + fieldName + "}");
+					var value:AstExprId;
+					if (match(TokenKind.Assign)) {
+						value = parseAnchoredExpr("{" + fieldName + "}");
+					} else if (check(TokenKind.Comma) || check(TokenKind.RightBrace)) {
+						value = b.emitVariable(fieldName, spanOf(name), AstReference.BARE);
+					} else {
+						consume(TokenKind.Assign);
+						value = parseAnchoredExpr("{" + fieldName + "}");
+					}
 					fieldNames.push(b.internString(fieldName));
 					fieldVals.push(value);
 					fieldSpans.push(b.pushExtraSpan(spanOf(name).merge(b.exprSpanAt(value))));
@@ -2921,14 +3113,75 @@ class Parser {
 		return b.emitObjectInitializer(constructed, fStart, fCount, start.merge(braceEnd));
 	}
 
+	function startsEnumPatternAt(offset:Int):Bool {
+		if (!isNameToken(peekKind(offset)))
+			return false;
+		var i = offset + 1;
+		while (peekKind(i) == TokenKind.Dot && isNameToken(peekKind(i + 1)))
+			i += 2;
+		return peekKind(i) == TokenKind.LeftParen;
+	}
+
+	function hasTopLevelPatternIs():Bool {
+		var offset = 0, depth = 0;
+		while (position + offset < tokens.length) {
+			switch kindAt(position + offset) {
+				case TokenKind.LeftParen, TokenKind.LeftBracket, TokenKind.LeftBrace:
+					depth++;
+				case TokenKind.RightParen:
+					if (depth == 0)
+						return false;
+					depth--;
+				case TokenKind.RightBracket, TokenKind.RightBrace:
+					if (depth > 0)
+						depth--;
+				case TokenKind.Identifier:
+					if (depth == 0 && textOf(ahead(offset)) == "is" && startsEnumPatternAt(offset + 1))
+						return true;
+				default:
+			}
+			offset++;
+		}
+		return false;
+	}
+
+	function parsePatternIsCondition():{subject:AstExprId, patStart:Int, patCount:Int, end:SourceSpan} {
+		var b = activeBuilder;
+		var subject = parseBitOr();
+		if (!check(TokenKind.Identifier) || textOf(current()) != "is")
+			fail(current(), 'Pattern-matching "is" must be the top-level condition of "if" or "while"');
+		advance();
+		var mark = exprStack.length;
+		patternDepth++;
+		try {
+			expandPatternAlternativesCol(b, parseExpr(), exprStack);
+			patternDepth--;
+		} catch (error:CompileError) {
+			patternDepth--;
+			exprStack.truncate(mark);
+			throw error;
+		}
+		var patCount = exprStack.length - mark;
+		var patStart = b.pushPoolExprs(exprStack, mark);
+		return {subject: subject, patStart: patStart, patCount: patCount, end: spanOf(previous())};
+	}
+
 	function parseVoidIf():AstStmtId {
 		var b = activeBuilder;
 		var start = spanOf(advance());
 		consume(TokenKind.LeftParen);
-		var condition = parseExpr();
+		var patternCond = hasTopLevelPatternIs() ? parsePatternIsCondition() : null;
+		var condition = patternCond == null ? parseExpr() : AstExprId.NONE;
 		consume(TokenKind.RightParen);
 		var thenCount = parseVoidBody(), thenStart = lastSliceStart;
-		return b.emitIf(condition, thenStart, thenCount, 0, 0, start.merge(statementEndCol(thenStart, thenCount)));
+		var end = statementEndCol(thenStart, thenCount);
+		if (patternCond != null) {
+			var caseEnd = thenCount == 0 ? patternCond.end : end;
+			var switchCase = new AstBodySwitchCase(patternCond.patStart, patternCond.patCount, AstExprId.NONE,
+				thenStart, thenCount, b.pushExtraSpan(start.merge(caseEnd)));
+			return b.emitSwitch(patternCond.subject, [switchCase], 0, 0, true, start.merge(end));
+		}
+		return b.emitIf(condition, thenStart, thenCount, 0, 0, start.merge(end));
 	}
 
 	/**
@@ -3600,7 +3853,8 @@ class Parser {
 			var start = spanOf(previous()),
 				statementForm = position - 1 == statementIfStart;
 			consume(TokenKind.LeftParen);
-			var condition = parseExpr();
+			var patternCond = hasTopLevelPatternIs() ? parsePatternIsCondition() : null;
+			var condition = patternCond == null ? parseExpr() : AstExprId.NONE;
 			consume(TokenKind.RightParen);
 			var whenTrue = parseIfValueBranch(statementForm);
 			match(TokenKind.Semicolon);
@@ -3609,6 +3863,12 @@ class Parser {
 			if (statementForm && check(TokenKind.If))
 				statementIfStart = position;
 			var whenFalse = parseIfValueBranch(statementForm);
+			if (patternCond != null) {
+				var switchCase = new AstBodySwitchExprCase(patternCond.patStart, patternCond.patCount, AstExprId.NONE,
+					whenTrue, b.pushExtraSpan(start.merge(b.exprSpanAt(whenTrue))));
+				return b.emitSwitchExpr(patternCond.subject, [switchCase], whenFalse,
+					start.merge(b.exprSpanAt(whenFalse)));
+			}
 			return b.emitConditional(condition, whenTrue, whenFalse, start.merge(b.exprSpanAt(whenFalse)));
 		}
 		if (match(TokenKind.Minus)) {
