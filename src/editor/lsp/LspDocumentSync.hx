@@ -653,7 +653,8 @@ class LspDocumentSync {
 				uri = protocol.documents.uri(diskPath),
 				open = protocol.documents.forPath(diskPath),
 				diagnostics = module.diagnostics,
-				fingerprint = diagnosticFingerprint(diagnostics),
+				lintFindings = open != null ? protocol.lint.findings(open) : LspLint.EMPTY_FINDINGS,
+				fingerprint = diagnosticFingerprint(diagnostics, lintFindings),
 				published = publishedDiagnostics.get(uri);
 			if (published == fingerprint)
 				continue;
@@ -662,9 +663,13 @@ class LspDocumentSync {
 			var hadPublished = published != null && published.length > 0;
 			if (open == null && !hadPublished && (diagnostics.length == 0 || !protocol.project.hasDiskSource(diskPath)))
 				continue;
+			var items:Array<Dynamic> = [for (diagnostic in diagnostics) diagnosticJson(diagnostic)];
+			if (open != null)
+				for (finding in lintFindings)
+					items.push(LspLint.diagnosticJson(open.snapshot, finding));
 			var params:Dynamic = {
 				uri: uri,
-				diagnostics: [for (diagnostic in diagnostics) diagnosticJson(diagnostic)]
+				diagnostics: items
 			};
 			if (open != null)
 				Reflect.setField(params, "version", open.version);
@@ -687,8 +692,9 @@ class LspDocumentSync {
 		return [for (publication in pending) publication.message];
 	}
 
-	static function diagnosticFingerprint(diagnostics:Array<Diagnostic>):String
-		return [
+	static function diagnosticFingerprint(diagnostics:Array<Diagnostic>,
+			?lintFindings:Array<LspLint.LintFinding>):String {
+		var parts = [
 			for (diagnostic in diagnostics)
 				diagnostic.code
 				+ ":"
@@ -697,17 +703,23 @@ class LspDocumentSync {
 				+ diagnostic.span.end
 				+ ":"
 				+ diagnostic.message
-		].join("\n");
+		];
+		if (lintFindings != null)
+			for (finding in lintFindings)
+				parts.push("lint:" + finding.rule + ":" + finding.start + ":" + finding.end + ":" + finding.message);
+		return parts.join("\n");
+	}
 
 	function documentDiagnostic(protocol:LspProtocol, request:Dynamic, token:CancellationToken):Dynamic {
 		var document = protocol.document(request),
 			previous:Dynamic = Reflect.field(LspProtocol.required(request, "params"), "previousResultId");
 		if (previous != null && !(previous is String))
 			throw new LspRequestError(-32602, 'Field "previousResultId" must be a string');
+		var lintFindings = protocol.lint.findings(document);
 		var served = servedPull(protocol, document, token);
 		if (served != null)
 			return diagnosticReport(document.uri, document.version, protocol.diagnosticContext(document.path), served,
-				cast previous);
+				cast previous, document.snapshot, lintFindings);
 		protocol.ensureAnalyzed(document, token);
 		token.check();
 		var path = protocol.compilerPath(document),
@@ -717,7 +729,7 @@ class LspDocumentSync {
 			throw new LspRequestError(-32801, "Diagnostic snapshot does not match the current document version");
 		// What the background pass publishes for an open document, as a session's pull answers it too.
 		return diagnosticReport(document.uri, document.version, protocol.diagnosticContext(document.path),
-			local.moduleDiagnostics(state), cast previous);
+			local.moduleDiagnostics(state), cast previous, document.snapshot, lintFindings);
 	}
 
 	function workspaceDiagnostic(protocol:LspProtocol, request:Dynamic, token:CancellationToken):Dynamic {
@@ -744,8 +756,9 @@ class LspDocumentSync {
 				open = protocol.documents.forPath(diskPath),
 				version:Null<Int> = open == null ? null : open.version,
 				diagnostics = module.diagnostics,
+				lintFindings = open != null ? protocol.lint.findings(open) : LspLint.EMPTY_FINDINGS,
 				report:Dynamic = diagnosticReport(uri, version, protocol.diagnosticContext(diskPath), diagnostics,
-					previous.get(uri));
+					previous.get(uri), open != null ? open.snapshot : null, lintFindings);
 			Reflect.setField(report, "uri", uri);
 			Reflect.setField(report, "version", version);
 			items.push(report);
@@ -754,8 +767,8 @@ class LspDocumentSync {
 	}
 
 	function diagnosticReport(uri:String, version:Null<Int>, context:String, diagnostics:Array<Diagnostic>,
-			previous:Null<String>):Dynamic {
-		var fingerprint = diagnosticFingerprint(diagnostics), resultId:String;
+			previous:Null<String>, ?lintSource:SourceFile, ?lintFindings:Array<LspLint.LintFinding>):Dynamic {
+		var fingerprint = diagnosticFingerprint(diagnostics, lintFindings), resultId:String;
 		pullDiagnosticMutex.acquire();
 		var snapshot = pullDiagnosticSnapshots.get(uri);
 		if (snapshot != null && snapshot.context == context && snapshot.version == version
@@ -772,12 +785,16 @@ class LspDocumentSync {
 			});
 		}
 		pullDiagnosticMutex.release();
-		return previous == resultId ? {
-			kind: "unchanged", resultId: resultId
-		} : {
+		if (previous == resultId)
+			return {kind: "unchanged", resultId: resultId};
+		var items:Array<Dynamic> = [for (diagnostic in diagnostics) diagnosticJson(diagnostic)];
+		if (lintSource != null && lintFindings != null)
+			for (finding in lintFindings)
+				items.push(LspLint.diagnosticJson(lintSource, finding));
+		return {
 			kind: "full",
 			resultId: resultId,
-			items: [for (diagnostic in diagnostics) diagnosticJson(diagnostic)]
+			items: items
 		};
 	}
 

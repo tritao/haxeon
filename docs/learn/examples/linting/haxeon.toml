@@ -1,0 +1,5 @@
+entry = "Main"
+
+[lint]
+preset = "all"
+disable = ["unreachable"]

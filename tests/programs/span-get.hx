@@ -40,7 +40,7 @@ function interiorSpan():Span<Int32> {
 /** Collects fully, then allocates and overwrites blocks of the same size, which would reuse a block freed too early. */
 function churn():Void {
 	for (_ in 0...4) {
-		hl.Gc.major();
+		std.memory.Collector.collectFully();
 		for (_ in 0...2000) {
 			var other = Blocks.alloc_bytes(64);
 			for (index in 0...16)

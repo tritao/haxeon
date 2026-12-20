@@ -9,8 +9,8 @@ import compiler.core.Diagnostic.CompileError;
  */
 class TargetOnlyMain {
 	static final DEVICE = "class Device {\n"
-		+ "\t// hl.Gc is an #error on Wasm: the body is read only where the method is there.\n"
-		+ "\t@:only(hl) public static function collections():Int return hl.Gc.collections() >= 0 ? 1 : 0;\n"
+		+ "\t// std.process.Environment is an #error on Wasm: the body is read only where the method is there.\n"
+		+ "\t@:only(hl) public static function collections():Int return std.process.Environment.arguments().length >= 0 ? 1 : 0;\n"
 		+ "\t@:only(hl, wasm32) public static function linear():Int return 2;\n"
 		+ "\tpublic static function shared():Int return 40;\n"
 		+ "\t@:only(hl) public var handle = 3;\n"

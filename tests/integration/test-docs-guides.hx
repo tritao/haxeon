@@ -10,9 +10,13 @@ import std.fs.Path;
 import std.json.Json;
 import std.process.Child;
 import std.process.Command;
+import std.process.Environment;
+import std.process.OperatingSystem;
 import std.regex.Regex;
 import std.script.Script;
 import std.text.StringBuilder;
+import std.time.Clock;
+import std.time.Instant;
 
 private typedef Block = {
 	final language:String;
@@ -38,11 +42,12 @@ function main() {
 		examples:Array<Example> = [],
 		pages = 0,
 		checked = 0;
-	var errorsOnly = Sys.args().indexOf("--errors-only") >= 0;
+	var args = Environment.arguments(),
+		errorsOnly = args.indexOf("--errors-only") >= 0;
 	for (section in PUBLISHED) {
 		var directory = joinPath([root, "docs", section]);
 		var names = markdownPages(directory, "");
-		names.sort(Reflect.compare);
+		names.sort(compareStrings);
 		if (section == "reference")
 			examples = examples.concat(referenceErrorProjects(joinPath([directory, "examples"]), failures));
 		else if (!errorsOnly)
@@ -95,12 +100,12 @@ function main() {
 		Script.fail("FAIL: blocks do not match their examples, or links leave the published docs:\n\n"
 			+ failures.join("\n\n"));
 	var pageSummary = '$checked blocks match their examples and links in $pages published pages pass';
-	if (Sys.args().indexOf("--no-build") >= 0) {
-		Sys.println('PASS: $pageSummary');
+	if (args.indexOf("--no-build") >= 0) {
+		println('PASS: $pageSummary');
 		return;
 	}
 
-	var suiteOut = Sys.getEnv("HAXEON_SUITE_OUT"),
+	var suiteOut = Environment.variable("HAXEON_SUITE_OUT"),
 		work = joinPath([
 			suiteOut == null || suiteOut == "" ? joinPath([root, "out"]) : suiteOut,
 			"test-docs-guides"
@@ -108,9 +113,9 @@ function main() {
 	if (exists(work))
 		Script.check("cmake", ["-E", "rm", "-rf", work]);
 	Files.createDirectory(work).unwrap();
-	var only = Sys.args().indexOf("--only");
-	if (only >= 0 && only + 1 < Sys.args().length) {
-		var slug = Sys.args()[only + 1];
+	var only = args.indexOf("--only");
+	if (only >= 0 && only + 1 < args.length) {
+		var slug = args[only + 1];
 		examples = examples.filter(example -> example.slug == slug);
 		if (examples.length == 0)
 			Script.fail('FAIL: no example has slug "$slug"');
@@ -126,7 +131,7 @@ function main() {
 			continue;
 		}
 		var app = isApp(project);
-		Sys.println('== ${example.section}/${example.slug}/${example.relative}');
+		println('== ${example.section}/${example.slug}/${example.relative}');
 		if (app) {
 			var log = joinPath([project, "create.log"]);
 			expectStatus(haxeon(["create", "."], project, log), 0, log, "adding the runner with haxeon create .");
@@ -149,15 +154,13 @@ function main() {
 			case ["coming-from", "haxe"]:
 				var buildLog = joinPath([project, "release-build.log"]),
 					runLog = joinPath([project, "release-run.log"]),
-					executable = joinPath([project,
+					executable = joinPath([
+						project,
 						"build",
-						switch Sys.systemName() {
-							case "Windows": "windows";
-							case "Mac": "macos";
-							case _: "linux";
-						},
-							"bin",
-							Sys.systemName() == "Windows" ? "haxe.exe" : "haxe"]);
+						PLATFORM,
+						"bin",
+						PLATFORM == "windows" ? "haxe.exe" : "haxe"
+					]);
 				expectStatus(haxeon(["build", "--build-mode", "release"], project, buildLog), 0, buildLog,
 					"building the Haxe migration example in release mode");
 				expectStatus(Script.run(executable, [], {cwd: project, log: runLog}), 0, runLog,
@@ -170,7 +173,7 @@ function main() {
 		}
 		built++;
 	}
-	Sys.println('PASS: $pageSummary, $built example projects build and run, and $rejected fail with their expected code');
+	println('PASS: $pageSummary, $built example projects build and run, and $rejected fail with their expected code');
 }
 
 /** "Your first app": the manifest is the one `haxeon create my_app` writes, and the release build runs on its own. */
@@ -310,13 +313,12 @@ function liveEditing(root:String, example:String, project:String):Void {
 				throw "unreachable";
 		};
 	var steps = [for (name in entryNames(joinPath([example, "steps"]))) name];
-	steps.sort(Reflect.compare);
+	steps.sort(compareStrings);
 	waitFor(watch, log, () -> content(log).indexOf("haxeon: running") >= 0, 900, "the app to start");
 	for (index in 0...steps.length) {
 		var step = steps[index],
 			expected = step.endsWith("-patch") ? '"kind":"patch-applied"' : step.endsWith("-reload")
-				? "reloaded the module" : step.endsWith("-error")
-				? '"kind":"build-failed"' : null;
+				? "reloaded the module" : step.endsWith("-error") ? '"kind":"build-failed"' : null;
 		if (expected == null) {
 			stop(watch, 'FAIL: steps/$step must end in -patch, -reload or -error, which says what the edit does');
 			return;
@@ -348,10 +350,10 @@ function liveEditing(root:String, example:String, project:String):Void {
 				waitFor(watch, log,
 					() -> lines(events).slice(before).filter(line -> line.indexOf('"kind":"build-ok"') >= 0)
 					.length > 0, 300, "the first version to build again");
-				Sys.sleep(2);
+				Clock.sleep(2);
 			}
 		}
-		Sys.println('ok: steps/$step');
+		println('ok: steps/$step');
 	}
 	stop(watch, null);
 	// What the guide shows the terminal printing, but the revision numbers, which a retried first edit moves.
@@ -374,16 +376,16 @@ function liveEditing(root:String, example:String, project:String):Void {
  */
 function waitFor(watch:Child, log:String, done:() -> Bool, seconds:Float, what:String,
 		mayTimeOut:Bool = false):Bool {
-	var deadline = Sys.time() + seconds;
+	var deadline = Instant.now().after(seconds);
 	while (!done()) {
 		if (watch.exitStatus() != null)
 			stop(watch, 'FAIL: the watch exited while waiting for $what; its log:\n${content(log)}');
-		if (Sys.time() > deadline) {
+		if (!Instant.now().isBefore(deadline)) {
 			if (mayTimeOut)
 				return false;
 			stop(watch, 'FAIL: waited $seconds s for $what; the watch log:\n${content(log)}');
 		}
-		Sys.sleep(0.2);
+		Clock.sleep(0.2);
 	}
 	return true;
 }
@@ -427,15 +429,15 @@ function presentFrames(project:String):Void {
 		{cwd: project, log: log}) : Script.run(command[0], command.slice(1), {
 			cwd: project,
 			log: log,
-			timeout: Std.parseFloat(seconds)
+			timeout: Float.parse(seconds).unwrap()
 		});
 	expectStatus(status, 0, log, 'running ${Path.of(project).name()} for ten frames');
 }
 
 /** This machine's platform, as `[app].platforms` and the runners name it. */
-final PLATFORM = switch Sys.systemName() {
-	case "Windows": "windows";
-	case "Mac": "macos";
+final PLATFORM = switch Environment.operatingSystem() {
+	case Windows: "windows";
+	case MacOs: "macos";
 	case _: "linux";
 };
 
@@ -474,7 +476,7 @@ function markdownPages(directory:String, relative:String):Array<String> {
 		} else if (name.endsWith(".md"))
 			result.push(path);
 	}
-	result.sort(Reflect.compare);
+	result.sort(compareStrings);
 	return result;
 }
 
@@ -502,7 +504,7 @@ function checkErrorsPage(root:String, shown:String, text:String, failures:Array<
 	var registry = content(joinPath([root, "src/compiler/core/DiagnosticCode.hx"])),
 		value = Regex.compile("= \"([EW][0-9]{4})\";").unwrap(),
 		codes = [for (found in value.findAll(registry)) found.group(1) ?? ""];
-	codes.sort(Reflect.compare);
+	codes.sort(compareStrings);
 	var sections = text.split("\n## "),
 		documented:Array<String> = [],
 		heading = Regex.compile("^([EW][0-9]{4}): \\S").unwrap();
@@ -570,7 +572,7 @@ function exampleProjects(section:String, examples:String, ?only:String):Array<Ex
 	var result:Array<Example> = [];
 	var slugs = [for (name in entryNames(examples))
 		if ((only == null || name == only) && isDirectory(joinPath([examples, name]))) name];
-	slugs.sort(Reflect.compare);
+	slugs.sort(compareStrings);
 	for (slug in slugs) {
 		var manifests = [
 			for (file in exampleFiles(joinPath([examples, slug]), ""))
@@ -596,7 +598,7 @@ function exampleProjects(section:String, examples:String, ?only:String):Array<Ex
 function exampleFiles(directory:String, prefix:String):Array<String> {
 	var result:Array<String> = [];
 	var names = entryNames(joinPath([directory, prefix]));
-	names.sort(Reflect.compare);
+	names.sort(compareStrings);
 	for (name in names) {
 		var relative = prefix == "" ? name : '$prefix/$name';
 		if (isDirectory(joinPath([directory, relative]))) {
@@ -788,7 +790,8 @@ function isApp(project:String):Bool {
 }
 
 function hasXvfb():Bool
-	return Sys.systemName() == "Linux" && Script.run("sh", ["-c", "command -v xvfb-run >/dev/null"]) == 0;
+	return Environment.operatingSystem() == OperatingSystem.Linux
+		&& Script.run("sh", ["-c", "command -v xvfb-run >/dev/null"]) == 0;
 
 function haxeon(arguments:Array<String>, directory:String, log:String):Int
 	return Script.run(Script.haxeon(), arguments, {cwd: directory, log: log});
@@ -806,6 +809,8 @@ function content(file:String):String
 
 function normalize(text:String):String
 	return text.replace("\r\n", "\n");
+function compareStrings(left:String, right:String):Int
+	return left < right ? -1 : left > right ? 1 : 0;
 
 /** `parts` joined into one path, as text. */
 function joinPath(parts:Array<String>):String {

@@ -1,10 +1,10 @@
 import haxeon.platform.app.RuntimeOptions;
-import haxeon.platform.async.Completion;
 import haxeon.platform.async.Requests;
 import haxeon.platform.async.Task;
 import haxeon.platform.dialog.FileDialogFilter;
 import haxeon.platform.dialog.FileDialogOptions;
 import haxeon.platform.dialog.MessageDialogOptions;
+import haxeon.platform.event.Completion;
 import haxeon.platform.event.EventPump;
 import haxeon.platform.event.PlatformEvent;
 import haxeon.platform.interop.DisposalRegistry;
@@ -131,12 +131,12 @@ class NativeKitLifetimeTests {
 		// Reusing a native ID while decoding must not let the old future detach its replacement.
 		var previous:Null<std.async.Future<Int>> = null;
 		var replacement:Null<std.async.Future<Int>> = null;
-		var first = requests.trackNative(id, function(_):Outcome<Int> {
-			replacement = requests.trackNative(id, function(_):Outcome<Int> return Success(2));
-			var tracked = previous;
-			if (tracked == null) throw new Exception("the first future was decoded before it was tracked");
-			tracked.stopObserving();
-			return Success(1);
+		var first = requests.trackNative(id, function(_):Outcome<Int> {replacement = requests.trackNative(id,
+			function(_):Outcome<Int> return Success(2));
+		var tracked = previous;
+		if (tracked == null) throw new Exception("the first future was decoded before it was tracked");
+		tracked.stopObserving();
+		return Success(1);
 		});
 		previous = first;
 		requests.handle(rawAnswer(id, "first"));

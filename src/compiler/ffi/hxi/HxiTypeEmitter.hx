@@ -102,11 +102,11 @@ class HxiTypeEmitter {
 						throw new InternalError('Missing projected opaque handle "$name"');
 					var projectedName = projectedHandle.name;
 					HxiNameValidator.emitDocumentation(output, model, name);
-					output.add('abstract $projectedName(hl.Abstract<"native_pointer">) {\n');
+					output.add('abstract $projectedName(runtime.NativeHandle<"native_pointer">) {\n');
 					output.add('\tpublic inline function isClosed():Bool return ${model.name}.$pointerIsClosedHelper(cast this);\n');
 					output.add('}\n');
 					var ownedName = projectedHandle.ownedName;
-					output.add('abstract $ownedName(hl.Abstract<"native_pointer">) {\n');
+					output.add('abstract $ownedName(runtime.NativeHandle<"native_pointer">) {\n');
 					output.add('\tpublic inline function borrow():$projectedName return cast this;\n');
 					output.add('\tpublic inline function close():Bool return ${model.name}.$pointerCloseHelper(cast this);\n');
 					output.add('\tpublic inline function isClosed():Bool return ${model.name}.$pointerIsClosedHelper(cast this);\n');
@@ -118,8 +118,8 @@ class HxiTypeEmitter {
 	public static function emitOpaqueHandleHelpers(output:StringBuf, opaqueDeclarations:Array<HxiDeclaration>,
 			pointerCloseHelper:String, pointerIsClosedHelper:String):Void {
 		if (opaqueDeclarations.length != 0) {
-			output.add('@:hlNative("haxeon_runtime", "native_pointer_close") extern function $pointerCloseHelper(pointer:hl.Abstract<"native_pointer">):Bool;\n');
-			output.add('@:hlNative("haxeon_runtime", "native_pointer_is_closed") extern function $pointerIsClosedHelper(pointer:hl.Abstract<"native_pointer">):Bool;\n');
+			output.add('@:hlNative("haxeon_runtime", "native_pointer_close") extern function $pointerCloseHelper(pointer:runtime.NativeHandle<"native_pointer">):Bool;\n');
+			output.add('@:hlNative("haxeon_runtime", "native_pointer_is_closed") extern function $pointerIsClosedHelper(pointer:runtime.NativeHandle<"native_pointer">):Bool;\n');
 		}
 	}
 
@@ -580,12 +580,12 @@ class HxiTypeEmitter {
 			output.add('function __hxi_struct_move_roots(source:std.bytes.Bytes, from:Int, target:std.bytes.Bytes, to:Int, count:Int, targetSlots:Int):Void { var sourceRoots = __hxi_struct_get_roots(source); if (sourceRoots == null && __hxi_struct_get_roots(target) == null) return; var targetRoots = __hxi_struct_roots(target, targetSlots); for (slot in 0...count) targetRoots[to + slot] = sourceRoots == null ? null : sourceRoots[from + slot]; }\n');
 		}
 		if (usage.usesPointerFields) {
-			output.add('@:hlNative("haxeon_runtime", "structGetPointer") extern function __hxi_struct_get_pointer(bytes:std.bytes.Bytes, offset:Int, nullable:Bool):hl.Abstract<"native_pointer">;\n');
-			output.add('@:hlNative("haxeon_runtime", "structSetPointer") extern function __hxi_struct_set_pointer(bytes:std.bytes.Bytes, offset:Int, value:hl.Abstract<"native_pointer">, nullable:Bool):Void;\n');
+			output.add('@:hlNative("haxeon_runtime", "structGetPointer") extern function __hxi_struct_get_pointer(bytes:std.bytes.Bytes, offset:Int, nullable:Bool):runtime.NativeHandle<"native_pointer">;\n');
+			output.add('@:hlNative("haxeon_runtime", "structSetPointer") extern function __hxi_struct_set_pointer(bytes:std.bytes.Bytes, offset:Int, value:runtime.NativeHandle<"native_pointer">, nullable:Bool):Void;\n');
 			output.add('@:hlNative("haxeon_runtime", "structSetBorrowedBytes") extern function __hxi_struct_set_borrowed_bytes(bytes:std.bytes.Bytes, offset:Int, value:std.bytes.Bytes):Void;\n');
 		}
 		if (usage.usesOwnedPointerSlots)
-			output.add('@:hlNative("haxeon_runtime", "native_pointer_owned_from_slot") extern function $pointerOwnedSlotHelper(bytes:std.bytes.Bytes, offset:Int, library:String, symbol:String, signature:String, release:String, nullable:Bool):hl.Abstract<"native_pointer">;\n');
+			output.add('@:hlNative("haxeon_runtime", "native_pointer_owned_from_slot") extern function $pointerOwnedSlotHelper(bytes:std.bytes.Bytes, offset:Int, library:String, symbol:String, signature:String, release:String, nullable:Bool):runtime.NativeHandle<"native_pointer">;\n');
 		if (usage.usesUtf8Fields) {
 			output.add('@:hlNative("haxeon_runtime", "structGetUtf8") extern function __hxi_struct_get_utf8(bytes:std.bytes.Bytes, offset:Int, nullable:Bool):Null<String>;\n');
 			output.add('@:hlNative("haxeon_runtime", "structSetUtf8") extern function __hxi_struct_set_utf8(bytes:std.bytes.Bytes, offset:Int, value:Null<String>, nullable:Bool):Void;\n');

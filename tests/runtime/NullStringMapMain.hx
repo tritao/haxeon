@@ -21,7 +21,7 @@ class NullStringMapMain {
 			c.options = new CompileOptions({inlining: inlining});
 			var input = source;
 			if (target == "hl") input +=
-				'function census():Int { NullStringMapCensus.prepare(); var before=hl.Gc.totalAllocated(); var small=NullStringMapCensus.perform(8); if(small!=8 || hl.Gc.totalAllocated()!=before) return 1; before=hl.Gc.totalAllocated(); var result=NullStringMapCensus.perform(1024); return result==1024 && hl.Gc.totalAllocated()==before ? 42 : 1; }';
+				'function census():Int { NullStringMapCensus.prepare(); var before=std.memory.Collector.allocatedBytes(); var small=NullStringMapCensus.perform(8); if(small!=8 || std.memory.Collector.allocatedBytes()!=before) return 1; before=std.memory.Collector.allocatedBytes(); var result=NullStringMapCensus.perform(1024); return result==1024 && std.memory.Collector.allocatedBytes()==before ? 42 : 1; }';
 			c.update("Main.hx", input);
 			var result = c.compile("Main"), temp = Sys.getEnv("TMPDIR");
 			if (temp == null) temp = "out";

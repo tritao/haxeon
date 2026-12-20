@@ -3,9 +3,10 @@ package std.fs;
 #if wasm
 #error "std.fs.FileLock is not available on Wasm: its filesystem belongs to one session, which no other process shares"
 #end
+import runtime.NativeHandle;
 import std.fs.FileNatives;
 
-internal typedef LockHandle = hl.Abstract<"hx_file_lock">;
+internal typedef LockHandle = runtime.NativeHandle<"hx_file_lock">;
 
 @:hlNative("haxeon_runtime", "__fs_lock_try")
 internal extern function nativeTry(path:String):Null<LockHandle>;

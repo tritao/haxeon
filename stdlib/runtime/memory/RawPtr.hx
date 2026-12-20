@@ -6,7 +6,7 @@ package runtime.memory;
 	projects the write to its selected native layout offset. It carries no owner
 	or lifetime check.
  */
-abstract RawPtr<T>(hl.Bytes) from hl.Bytes to hl.Bytes {
+abstract RawPtr<T>(runtime.RawBytes) from runtime.RawBytes to runtime.RawBytes {
 	/** Construct a null raw pointer when the result type is known from context. */
 	public static inline function nullPtr():RawPtr<Dynamic>
 		return cast null;
@@ -20,7 +20,7 @@ abstract RawPtr<T>(hl.Bytes) from hl.Bytes to hl.Bytes {
 
 	/** Reports whether this pointer is null. It does not validate the address. */
 	public inline function isNull():Bool
-		return (this:hl.Bytes) == null;
+		return (this:runtime.RawBytes) == null;
 
 	/**
 		Read one unmanaged scalar or Flat value through the pointer's selected native field layout.

@@ -3,13 +3,13 @@
 typedef Node = {name:String, depth:Int};
 
 @:only(hl) @:hlNative("std", "hoalloc")
-extern function alloc():hl.Abstract<"hl_obj_map">;
+extern function alloc():runtime.NativeHandle<"hl_obj_map">;
 
 @:only(hl) @:hlNative("std", "hoset")
-extern function put<K, V>(map:hl.Abstract<"hl_obj_map">, key:K, value:V):Void;
+extern function put<K, V>(map:runtime.NativeHandle<"hl_obj_map">, key:K, value:V):Void;
 
 @:only(hl) @:hlNative("std", "hoget")
-extern function take<K, V>(map:hl.Abstract<"hl_obj_map">, key:K):Null<V>;
+extern function take<K, V>(map:runtime.NativeHandle<"hl_obj_map">, key:K):Null<V>;
 
 function empty<T>():Array<T>
 	return [];

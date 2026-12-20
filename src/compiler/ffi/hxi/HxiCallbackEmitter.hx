@@ -95,7 +95,7 @@ class HxiCallbackEmitter {
 						continue;
 					}
 					output.add('typedef $projectedName = (${argumentTypes.join(", ")})->${returnValue.haxeType};\n');
-					output.add('abstract ${projectedName}Callback(hl.Abstract<"native_callback">) {\n');
+					output.add('abstract ${projectedName}Callback(runtime.NativeHandle<"native_callback">) {\n');
 					output.add('#if wasm\n');
 					if (wasmEntry == null)
 						output.add('\tpublic inline function new(callback:$projectedName) this = throw new std.Exception("HXI callback $name has arguments Wasm cannot pass");\n');
@@ -110,7 +110,7 @@ class HxiCallbackEmitter {
 					output.add('\tpublic inline function errorKind():$callbackErrorType return ${model.name}.__hxi_callback_error_from_native(${model.name}.__hxi_callback_error_kind_$name(this));\n');
 					output.add('\tpublic inline function takeError():Null<std.bytes.Bytes> return ${model.name}.__hxi_callback_take_error_$name(this);\n');
 					output.add('#end\n');
-					output.add('\tpublic static inline function fromNative(pointer:hl.Abstract<"native_pointer">):${projectedName}Callback return cast ${model.name}.__hxi_callback_from_pointer_$name(std.bytes.Bytes.ofString("$signature"), std.bytes.Bytes.ofString("${pointerSizes.join(",")}"), std.bytes.Bytes.ofString("${pointerNullable.join(",")}"), pointer);\n');
+					output.add('\tpublic static inline function fromNative(pointer:runtime.NativeHandle<"native_pointer">):${projectedName}Callback return cast ${model.name}.__hxi_callback_from_pointer_$name(std.bytes.Bytes.ofString("$signature"), std.bytes.Bytes.ofString("${pointerSizes.join(",")}"), std.bytes.Bytes.ofString("${pointerNullable.join(",")}"), pointer);\n');
 					var callbackNames = [for (parameter in parameters) parameter.name],
 						invokeArguments = callbackNames.length == 0 ? "" : ", " + callbackNames.join(", ");
 					if (returnValue.haxeType == "Void")
@@ -133,7 +133,7 @@ class HxiCallbackEmitter {
 		output.add('#if wasm\n');
 		output.add('@:hlNative("haxeon_runtime", "structFromLinear") extern function __hxi_struct_from_linear(pointer:Int, size:Int):std.bytes.Bytes;\n');
 		output.add('@:hlNative("haxeon_runtime", "structToLinear") extern function __hxi_struct_to_linear(bytes:std.bytes.Bytes, pointer:Int, size:Int):Void;\n');
-		output.add('@:hlNative("haxeon_runtime", "nativePointerFromAddress") extern function __hxi_native_pointer_from_address(address:Int):hl.Abstract<"native_pointer">;\n');
+		output.add('@:hlNative("haxeon_runtime", "nativePointerFromAddress") extern function __hxi_native_pointer_from_address(address:Int):runtime.NativeHandle<"native_pointer">;\n');
 		for (callbackDeclaration in callbackDeclarations)
 			switch callbackDeclaration {
 				case Callback(name, parameters, result, _, _):
@@ -169,7 +169,7 @@ class HxiCallbackEmitter {
 			}
 		if (entries.length != 0) {
 			output.add('#if wasm\n');
-			output.add('@:hlNative("haxeon_runtime", "nativeCallbackPointer") extern function __hxi_callback_pointer(callback:hl.Abstract<"native_callback">):runtime.memory.RawPtr<Dynamic>;\n');
+			output.add('@:hlNative("haxeon_runtime", "nativeCallbackPointer") extern function __hxi_callback_pointer(callback:runtime.NativeHandle<"native_callback">):runtime.memory.RawPtr<Dynamic>;\n');
 			output.add('#else\n');
 			output.add('@:hlNative("haxeon_runtime", "nativeFunctionPointer") extern function __hxi_native_function_pointer(entry:Dynamic):runtime.memory.RawPtr<Dynamic>;\n');
 			output.add('@:hlNative("haxeon_runtime", "wordPointer") extern function __hxi_word_pointer(value:Int):runtime.memory.RawPtr<Dynamic>;\n');
@@ -192,19 +192,19 @@ class HxiCallbackEmitter {
 					if (projectedCallback != null
 						&& nativeCallbackEntry(projectedCallback.name, name, parameters, result, abi, declarations,
 						profile) == null) {
-						output.add('@:hlNative("haxeon_runtime", "native_callback_close") extern function __hxi_callback_close_$name(callback:hl.Abstract<"native_callback">):Bool;\n');
-						output.add('@:hlNative("haxeon_runtime", "native_callback_from_pointer") extern function __hxi_callback_from_pointer_$name(signature:std.bytes.Bytes, pointerSizes:std.bytes.Bytes, pointerNullable:std.bytes.Bytes, pointer:hl.Abstract<"native_pointer">):hl.Abstract<"native_callback">;\n');
+						output.add('@:hlNative("haxeon_runtime", "native_callback_close") extern function __hxi_callback_close_$name(callback:runtime.NativeHandle<"native_callback">):Bool;\n');
+						output.add('@:hlNative("haxeon_runtime", "native_callback_from_pointer") extern function __hxi_callback_from_pointer_$name(signature:std.bytes.Bytes, pointerSizes:std.bytes.Bytes, pointerNullable:std.bytes.Bytes, pointer:runtime.NativeHandle<"native_pointer">):runtime.NativeHandle<"native_callback">;\n');
 						var invokeParameters = [for (index in 0...parameters.length) 'arg$index:Dynamic'];
-						output.add('@:hlNative("haxeon_runtime", "native_callback_invoke_${parameters.length}") extern function __hxi_callback_invoke_$name(callback:hl.Abstract<"native_callback">${invokeParameters.length == 0 ? "" : ", " + invokeParameters.join(", ")}):Dynamic;\n');
-						output.add('@:hlNative("haxeon_runtime", "native_callback_error_kind") extern function __hxi_callback_error_kind_$name(callback:hl.Abstract<"native_callback">):Int;\n');
-						output.add('@:hlNative("haxeon_runtime", "native_callback_take_error") extern function __hxi_callback_take_error_$name(callback:hl.Abstract<"native_callback">):Null<std.bytes.Bytes>;\n');
+						output.add('@:hlNative("haxeon_runtime", "native_callback_invoke_${parameters.length}") extern function __hxi_callback_invoke_$name(callback:runtime.NativeHandle<"native_callback">${invokeParameters.length == 0 ? "" : ", " + invokeParameters.join(", ")}):Dynamic;\n');
+						output.add('@:hlNative("haxeon_runtime", "native_callback_error_kind") extern function __hxi_callback_error_kind_$name(callback:runtime.NativeHandle<"native_callback">):Int;\n');
+						output.add('@:hlNative("haxeon_runtime", "native_callback_take_error") extern function __hxi_callback_take_error_$name(callback:runtime.NativeHandle<"native_callback">):Null<std.bytes.Bytes>;\n');
 					}
 				case _:
 			}
 	}
 
 	public static function emitCallbackCreateExtern(output:StringBuf):Void
-		output.add('@:hlNative("haxeon_runtime", "native_callback_create") extern function __hxi_callback_create(signature:std.bytes.Bytes, pointerSizes:std.bytes.Bytes, pointerNullable:std.bytes.Bytes, callback:Dynamic):hl.Abstract<"native_callback">;\n');
+		output.add('@:hlNative("haxeon_runtime", "native_callback_create") extern function __hxi_callback_create(signature:std.bytes.Bytes, pointerSizes:std.bytes.Bytes, pointerNullable:std.bytes.Bytes, callback:Dynamic):runtime.NativeHandle<"native_callback">;\n');
 
 	public static function callbackResultType(value:HxiAbiValue, profile:Null<HxiProjectionProfile>):Null<{
 		name:String,
@@ -377,7 +377,7 @@ class HxiCallbackEmitter {
 			callbackErrorType:String, entryModule:String, wasmSignature:Null<String>):Void {
 		var handle = '${projectedName}Callback';
 		output.add('#if wasm\n');
-		output.add('abstract $handle(hl.Abstract<"native_callback">) {\n');
+		output.add('abstract $handle(runtime.NativeHandle<"native_callback">) {\n');
 		if (wasmSignature == null)
 			output.add('\tpublic inline function new(callback:$projectedName) this = throw new std.Exception("HXI callback $name has arguments Wasm cannot pass");\n');
 		else
@@ -616,8 +616,8 @@ class HxiCallbackEmitter {
 				haxeType: opaquePointee != null ? HxiNameValidator.projectedTypeReferenceName(nullable
 					? 'Null<${HxiNameValidator.projectedTypeName(opaquePointee, profile)}>'
 					: HxiNameValidator.projectedTypeName(opaquePointee, profile),
-					profile) : structure == null ? (nullable ? 'Null<hl.Abstract<"native_pointer">>'
-					: 'hl.Abstract<"native_pointer">') : HxiNameValidator.projectedTypeReferenceName(nullable
+					profile) : structure == null ? (nullable ? 'Null<runtime.NativeHandle<"native_pointer">>'
+					: 'runtime.NativeHandle<"native_pointer">') : HxiNameValidator.projectedTypeReferenceName(nullable
 					? 'Null<${HxiNameValidator.projectedTypeName(structure, profile)}>'
 					: HxiNameValidator.projectedTypeName(structure, profile), profile),
 				code: 11,

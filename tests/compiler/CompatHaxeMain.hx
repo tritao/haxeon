@@ -74,6 +74,17 @@ class CompatHaxeMain {
 			"std.Comparison, std.json.JsonValue, or typed fields");
 		testRejectedWithoutCompat("import Reflect;\nfunction main():Bool return Reflect.hasField({a: 1}, \"a\");\n",
 			"std.Comparison, std.json.JsonValue, or typed fields");
+		testRejectedWithoutCompat("function main():Float return hl.Gc.collections();\n", "std.memory.Collector");
+		testRejectedWithoutCompat("import hl.Gc;\nfunction main():Float return Gc.collections();\n",
+			"std.memory.Collector");
+		testRejectedWithoutCompat("function id(b:hl.Bytes):hl.Bytes return b;\nfunction main():Void {}\n",
+			"runtime.RawBytes or runtime.memory.RawPtr");
+		testRejectedWithoutCompat("import hl.Bytes;\nfunction id(b:Bytes):Bytes return b;\nfunction main():Void {}\n",
+			"runtime.RawBytes or runtime.memory.RawPtr");
+		testRejectedWithoutCompat('function id(h:hl.Abstract<"m">):hl.Abstract<"m"> return h;\nfunction main():Void {}\n',
+			"runtime.NativeHandle");
+		testRejectedWithoutCompat('import hl.Abstract;\nfunction id(h:Abstract<"m">):Abstract<"m"> return h;\nfunction main():Void {}\n',
+			"runtime.NativeHandle");
 		testAllowedWithCompat();
 		testCompatPrefixNotExposed();
 		testPureStdAllowedByDefault();
@@ -112,9 +123,12 @@ class CompatHaxeMain {
 			"import haxe.Json;",
 			"import haxe.ds.ObjectMap;",
 			"import sys.FileSystem;",
+			"import hl.Gc;",
 			"using haxe.EnumTools;",
 			"class Key { public function new() {} }",
 			"enum Color { Red; Blue(v:Int); }",
+			"function rawId(b:hl.Bytes):hl.Bytes return b;",
+			"function handleId(h:hl.Abstract<\"m\">):hl.Abstract<\"m\"> return h;",
 			"function main():Int {",
 			"  var parsed = Json.parse(\"{\\\"ok\\\":true}\");",
 			"  var re = new EReg(\"a+\", \"\");",
@@ -136,7 +150,8 @@ class CompatHaxeMain {
 			"  var asText = Std.string(42);",
 			"  var ctorName = Type.enumConstructor(Red);",
 			"  var cmp = Reflect.compare(1, 2);",
-			"  return parsed != null && FileSystem.exists(\".\") && re.match(\"aaa\") && now > 0 && sec > 0 && xml != null && list.length == 1 && buf.toString() == \"ok\" && hasTwo && trimmed == \"ok\" && objMap.get(key) == 7 && enumName == \"Color\" && caseName == \"Red\" && argCount >= 0 && asText == \"42\" && ctorName == \"Red\" && cmp < 0 ? 0 : 1;",
+			"  var gcCols = Gc.collections();",
+			"  return parsed != null && FileSystem.exists(\".\") && re.match(\"aaa\") && now > 0 && sec > 0 && xml != null && list.length == 1 && buf.toString() == \"ok\" && hasTwo && trimmed == \"ok\" && objMap.get(key) == 7 && enumName == \"Color\" && caseName == \"Red\" && argCount >= 0 && asText == \"42\" && ctorName == \"Red\" && cmp < 0 && gcCols >= 0 ? 0 : 1;",
 			"}"
 		].join("\n"));
 		compiler.compile("Main");
@@ -145,7 +160,8 @@ class CompatHaxeMain {
 	static function testCompatPrefixNotExposed():Void {
 		for (source in [
 			"import compat.EReg;\nfunction main():Void {}\n",
-			"import compat.haxe.Json;\nfunction main():Void {}\n"
+			"import compat.haxe.Json;\nfunction main():Void {}\n",
+			"import compat.hl.Gc;\nfunction main():Void {}\n"
 		]) {
 			var compiler = new Compiler("stdlib");
 			compiler.options = new CompileOptions({compatHaxe: true});
@@ -180,6 +196,8 @@ class CompatHaxeMain {
 		compiler.update("Main.hx", [
 			"class Key { public function new() {} }",
 			"enum Color { Red; Blue(v:Int); }",
+			"function rawId(b:runtime.RawBytes):runtime.RawBytes return b;",
+			"function handleId(h:runtime.NativeHandle<\"m\">):runtime.NativeHandle<\"m\"> return h;",
 			"function main():Int {",
 			"  var map = new Map<Key, Int>();",
 			"  var k = new Key();",

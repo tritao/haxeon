@@ -3,16 +3,17 @@ package runtime.wasm;
 #if !wasm
 #error "runtime.wasm is the Wasm host's: only a Wasm module has it"
 #end
+import runtime.NativeHandle;
 import runtime.wasm.HaxeonHost;
 import std.bytes.Bytes;
 
 /** A callback handle is the host function-table index it was given; both Wasm backends keep it as an i32. */
 @:hlNative("haxeon_runtime", "nativeCallbackFromIndex")
-extern function handleOf(index:Int):hl.Abstract<"native_callback">;
+extern function handleOf(index:Int):runtime.NativeHandle<"native_callback">;
 
 /** The function-table index behind the handle `callback`. */
 @:hlNative("haxeon_runtime", "nativeCallbackIndex")
-extern function indexOf(callback:hl.Abstract<"native_callback">):Int;
+extern function indexOf(callback:runtime.NativeHandle<"native_callback">):Int;
 
 /**
  * Closures a Wasm guest hands to native code as C function pointers.
@@ -65,7 +66,8 @@ class Callbacks {
 
 	/** Registers a closure and returns the handle native code calls it through. */
 	@:noWarning("catch-dynamic", "throw-non-exception")
-	public static function create(entry:String, signature:String, closure:Dynamic):hl.Abstract<"native_callback"> {
+	public static function create(entry:String, signature:String,
+			closure:Dynamic):runtime.NativeHandle<"native_callback"> {
 		var id = freeIds.pop() ?? closures.length;
 		if (id == closures.length) {
 			closures.push(null);
@@ -96,7 +98,7 @@ class Callbacks {
 	 * Releases the handle `callback`: the host frees its table entry and the closure is dropped. False when it was
 	 * already released.
 	 */
-	public static function close(callback:hl.Abstract<"native_callback">):Bool {
+	public static function close(callback:runtime.NativeHandle<"native_callback">):Bool {
 		var index = indexOf(callback), id = idOf(index);
 		if (id == 0)
 			return false;
@@ -110,13 +112,13 @@ class Callbacks {
 	}
 
 	/** 1 while the closure behind this handle has an unread exception, 0 otherwise. */
-	public static function errorKind(callback:hl.Abstract<"native_callback">):Int {
+	public static function errorKind(callback:runtime.NativeHandle<"native_callback">):Int {
 		var id = idOf(indexOf(callback));
 		return id != 0 && errors[id] != null ? 1 : 0;
 	}
 
 	/** The unread exception of the closure behind `callback`, as UTF-8 text, now read; null when there is none. */
-	public static function takeError(callback:hl.Abstract<"native_callback">):Null<Bytes> {
+	public static function takeError(callback:runtime.NativeHandle<"native_callback">):Null<Bytes> {
 		var id = idOf(indexOf(callback));
 		if (id == 0)
 			return null;

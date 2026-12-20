@@ -1,0 +1,4 @@
+json={"id":5000000000,"display_name":"Ada","role":"admin","status":200,"metadata":{"plan":"pro","seats":5}}
+account=Ada id=5000000000 role=admin status=200 plan=pro
+event={"type":"user_joined","user":"Ada"} -> Ada (no note)
+toml=studio role=member 127.0.0.1:8443 tls=off events=2

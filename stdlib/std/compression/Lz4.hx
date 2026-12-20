@@ -86,8 +86,10 @@ internal function decompressSlice(input:Bytes, offset:Int, length:Int,
 
 #if !wasm
 @:hlNative("std", "bytes_lz4_compress")
-internal extern function compressNative(source:hl.Bytes, length:Int, target:hl.Bytes, capacity:Int, level:Int):Int;
+internal extern function compressNative(source:runtime.RawBytes, length:Int, target:runtime.RawBytes, capacity:Int,
+		level:Int):Int;
 
 @:hlNative("haxeon_runtime", "__store_lz4_decompress")
-internal extern function decompressNative(source:hl.Bytes, offset:Int, length:Int, target:hl.Bytes, capacity:Int):Int;
+internal extern function decompressNative(source:runtime.RawBytes, offset:Int, length:Int, target:runtime.RawBytes,
+		capacity:Int):Int;
 #end

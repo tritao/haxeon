@@ -1998,7 +1998,7 @@ class TestMain {
 		externAbstract.compile("Main");
 		Sys.println("PASS: extern functions lower through validated HashLink native bindings");
 		var nativeHandleProgramFile = new SourceFile("NativeHandle.hx",
-			'function identity(value:hl.Abstract<"module">):hl.Abstract<"module"> { return value; }'),
+			'function identity(value:runtime.NativeHandle<"module">):runtime.NativeHandle<"module"> { return value; }'),
 			nativeHandleTyped = typeSource(nativeHandleProgramFile, true),
 			nativeHandleIdentity = sourceFunction(nativeHandleTyped, "identity"),
 			nativeHandleType = compiler.types.Type.CompilerType.TNativeAbstract("module");

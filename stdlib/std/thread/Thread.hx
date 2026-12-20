@@ -3,6 +3,7 @@ package std.thread;
 #if wasm
 #error "std.thread is not available on Wasm: a Wasm module runs on one thread"
 #end
+import runtime.NativeHandle;
 import std.thread.Semaphore.monotonicTime;
 import std.time.Duration;
 
@@ -27,7 +28,7 @@ class Thread<T> {
 	var result:T;
 	var failure:Null<Exception> = null;
 	/** Posted once the thread has left the runtime, after its function returned (nativeThreadSpawn). */
-	var exited:Null<hl.Abstract<"hl_semaphore">> = null;
+	var exited:Null<runtime.NativeHandle<"hl_semaphore">> = null;
 
 	function new(name:String, escaping run:Void->T, urgency:Null<ThreadUrgency>) {
 		this.name = name;
@@ -158,10 +159,10 @@ class Thread<T> {
 }
 
 @:hlNative("haxeon_runtime", "__sys_thread_spawn")
-internal extern function nativeThreadSpawn(run:Void->Void):hl.Abstract<"hl_semaphore">;
+internal extern function nativeThreadSpawn(run:Void->Void):runtime.NativeHandle<"hl_semaphore">;
 
 @:hlNative("haxeon_runtime", "__sys_thread_await_exit")
-internal extern function nativeAwaitExit(exited:hl.Abstract<"hl_semaphore">):Void;
+internal extern function nativeAwaitExit(exited:runtime.NativeHandle<"hl_semaphore">):Void;
 
 @:hlNative("haxeon_runtime", "__sys_thread_set_name")
 internal extern function nativeThreadName(name:String):Void;

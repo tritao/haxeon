@@ -5,11 +5,11 @@ import compiler.core.Diagnostic.CompileError;
 
 class CastContextMain {
 	static final source = 'import std.bytes.Bytes; @:hlNative("haxeon_runtime") class Native { '
-		+ 'public static function call_managed_bytes(module:hl.Abstract<"hx_module">, index:Int):hl.Abstract<"hx_bytes"> return null; } '
-		+ 'class Host { static function invoke<T>(module:hl.Abstract<"hx_module">, index:Int, shape:Int, operation:hl.Abstract<"hx_module">->T):T return operation(module); '
-		+ 'public static function convert(module:hl.Abstract<"hx_module">, index:Int):Bytes return cast invoke(module, index, 7, function(handle) return Native.call_managed_bytes(handle, index)); '
-		+ 'public static function roundTrip(bytes:Bytes):Bytes { var pointer:hl.Abstract<"hx_bytes"> = cast bytes; return cast invoke(null, 0, 7, function(handle) return pointer); } } '
-		+ 'function main():Int { var bytes = Host.roundTrip(Bytes.ofString("ok")); var rejected = false; try { var wrong:hl.Abstract<"wrong_bytes"> = cast bytes; } catch (error:Dynamic) rejected = true; if (!rejected) return 99; return bytes.length; }';
+		+ 'public static function call_managed_bytes(module:runtime.NativeHandle<"hx_module">, index:Int):runtime.NativeHandle<"hx_bytes"> return null; } '
+		+ 'class Host { static function invoke<T>(module:runtime.NativeHandle<"hx_module">, index:Int, shape:Int, operation:runtime.NativeHandle<"hx_module">->T):T return operation(module); '
+		+ 'public static function convert(module:runtime.NativeHandle<"hx_module">, index:Int):Bytes return cast invoke(module, index, 7, function(handle) return Native.call_managed_bytes(handle, index)); '
+		+ 'public static function roundTrip(bytes:Bytes):Bytes { var pointer:runtime.NativeHandle<"hx_bytes"> = cast bytes; return cast invoke(null, 0, 7, function(handle) return pointer); } } '
+		+ 'function main():Int { var bytes = Host.roundTrip(Bytes.ofString("ok")); var rejected = false; try { var wrong:runtime.NativeHandle<"wrong_bytes"> = cast bytes; } catch (error:Dynamic) rejected = true; if (!rejected) return 99; return bytes.length; }';
 
 	static function main():Void {
 		var result = new Compiler("stdlib");

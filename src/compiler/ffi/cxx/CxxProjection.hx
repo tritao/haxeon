@@ -131,8 +131,8 @@ class CxxProjection {
 		output.add('// Generated C++ object projection for ${record.qualifiedName}. Do not edit.\n');
 		output.add('import ${hxi.name};\n');
 		output.add('@:noCompletion\n@:hlNative("haxeon_runtime")\nprivate class $memoryHelper {\n');
-		output.add('\tpublic static function native_pointer_alloc(size:Int):hl.Abstract<"native_pointer"> return null;\n');
-		output.add('\tpublic static function native_pointer_close(pointer:hl.Abstract<"native_pointer">):Bool return false;\n');
+		output.add('\tpublic static function native_pointer_alloc(size:Int):runtime.NativeHandle<"native_pointer"> return null;\n');
+		output.add('\tpublic static function native_pointer_close(pointer:runtime.NativeHandle<"native_pointer">):Bool return false;\n');
 		output.add('}\n\n');
 		if (hasThunks)
 			emitThunkErrorHelper(output, helperName);
@@ -142,7 +142,7 @@ class CxxProjection {
 			arities.sort(Reflect.compare);
 			for (arity in arities) {
 				var arguments = [for (index in 0...arity) 'arg$index:Dynamic'];
-				output.add('\tpublic static function native_virtual_invoke_$arity(signature:String, object:hl.Abstract<"native_pointer">, vtableIndex:Int, thisAdjustment:Int${arguments.length == 0 ? "" : ", " + arguments.join(", ")}):Dynamic return null;\n');
+				output.add('\tpublic static function native_virtual_invoke_$arity(signature:String, object:runtime.NativeHandle<"native_pointer">, vtableIndex:Int, thisAdjustment:Int${arguments.length == 0 ? "" : ", " + arguments.join(", ")}):Dynamic return null;\n');
 			}
 			output.add('}\n\n');
 		}

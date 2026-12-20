@@ -515,7 +515,7 @@ class IrBody #if haxeon extends runtime.memory.Span<Int> #end {
 
 	/** `bytes` read and written as a block (`load`, `store`), for as long as they are. */
 	static inline function blockOf(bytes:haxe.io.Bytes):IrBodyBlock {
-		var data:runtime.memory.RawPtr<UInt8> = bytes.getData();
+		var data:runtime.memory.RawPtr<UInt8> = cast bytes.getData();
 		return data;
 	}
 

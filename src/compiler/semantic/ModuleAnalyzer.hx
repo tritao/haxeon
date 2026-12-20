@@ -897,7 +897,7 @@ class ModuleAnalyzer {
 	function addModuleTypeDependency(type:compiler.syntax.Ast.AstType, state:ModuleState,
 			dependencies:Map<String, Bool>, ?parameters:Array<String>):Void
 		switch type {
-			case NamedType(name):
+			case NamedType(name), NativeAbstractType(name, _):
 				if (parameters == null || parameters.indexOf(name) < 0) {
 					var ast = state.parsedAst(),
 						owner = sourceModuleForType(name, ast.packageName);
@@ -1178,6 +1178,8 @@ class ModuleAnalyzer {
 			return true;
 		if (path == "sys" || StringTools.startsWith(path, "sys."))
 			return true;
+		if (path == "hl" || StringTools.startsWith(path, "hl."))
+			return true;
 		return matchesCompatPath(path, "EReg")
 			|| matchesCompatPath(path, "Date")
 			|| matchesCompatPath(path, "DateTools")
@@ -1228,6 +1230,14 @@ class ModuleAnalyzer {
 			return "std.net.*";
 		if (StringTools.startsWith(path, "sys.thread."))
 			return "std.thread.*";
+		if (matchesCompatPath(path, "hl.Gc"))
+			return "std.memory.Collector";
+		if (matchesCompatPath(path, "hl.Bytes"))
+			return "runtime.RawBytes or runtime.memory.RawPtr";
+		if (matchesCompatPath(path, "hl.Abstract"))
+			return "runtime.NativeHandle";
+		if (matchesCompatPath(path, "hl"))
+			return "std.memory.Collector, runtime.RawBytes, or runtime.NativeHandle";
 		if (matchesCompatPath(path, "EReg"))
 			return "std.regex.Regex";
 		if (matchesCompatPath(path, "Date"))

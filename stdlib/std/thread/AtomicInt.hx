@@ -1,5 +1,7 @@
 package std.thread;
 
+import runtime.NativeHandle;
+
 #if wasm
 /**
  * An atomic 32-bit signed integer cell.
@@ -68,7 +70,7 @@ class AtomicInt {
  */
 @:threadSafe
 class AtomicInt {
-	final handle:hl.Abstract<"hx_atomic_int">;
+	final handle:runtime.NativeHandle<"hx_atomic_int">;
 
 	/** Creates an atomic integer initialized to `initial` (defaults to `0`). */
 	public function new(initial:Int = 0)
@@ -111,21 +113,21 @@ class AtomicInt {
 }
 
 @:hlNative("haxeon_runtime", "__atomic_int_create")
-internal extern function nativeAtomicIntCreate(initial:Int):hl.Abstract<"hx_atomic_int">;
+internal extern function nativeAtomicIntCreate(initial:Int):runtime.NativeHandle<"hx_atomic_int">;
 
 @:hlNative("haxeon_runtime", "__atomic_int_load")
-internal extern function nativeAtomicIntLoad(cell:hl.Abstract<"hx_atomic_int">):Int;
+internal extern function nativeAtomicIntLoad(cell:runtime.NativeHandle<"hx_atomic_int">):Int;
 
 @:hlNative("haxeon_runtime", "__atomic_int_store")
-internal extern function nativeAtomicIntStore(cell:hl.Abstract<"hx_atomic_int">, value:Int):Void;
+internal extern function nativeAtomicIntStore(cell:runtime.NativeHandle<"hx_atomic_int">, value:Int):Void;
 
 @:hlNative("haxeon_runtime", "__atomic_int_exchange")
-internal extern function nativeAtomicIntExchange(cell:hl.Abstract<"hx_atomic_int">, value:Int):Int;
+internal extern function nativeAtomicIntExchange(cell:runtime.NativeHandle<"hx_atomic_int">, value:Int):Int;
 
 @:hlNative("haxeon_runtime", "__atomic_int_fetch_add")
-internal extern function nativeAtomicIntFetchAdd(cell:hl.Abstract<"hx_atomic_int">, delta:Int):Int;
+internal extern function nativeAtomicIntFetchAdd(cell:runtime.NativeHandle<"hx_atomic_int">, delta:Int):Int;
 
 @:hlNative("haxeon_runtime", "__atomic_int_compare_exchange")
-internal extern function nativeAtomicIntCompareExchange(cell:hl.Abstract<"hx_atomic_int">, expected:Int,
+internal extern function nativeAtomicIntCompareExchange(cell:runtime.NativeHandle<"hx_atomic_int">, expected:Int,
 		desired:Int):Bool;
 #end

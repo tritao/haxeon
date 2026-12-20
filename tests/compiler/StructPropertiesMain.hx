@@ -4,7 +4,7 @@ import compiler.core.Source.SourceFile;
 
 class StructPropertiesMain {
 	static function main():Void {
-		expectSuccess("abstract RawPtr<T>(hl.Bytes) {}\n"
+		expectSuccess("abstract RawPtr<T>(runtime.RawBytes) {}\n"
 			+ "@:flat struct Address { public var pointer:RawPtr<Int>; }\n"
 			+ "interface PortableRecord extends Portable {}\n"
 			+ "interface NestedPortableRecord extends PortableRecord {}\n"
@@ -24,12 +24,12 @@ class StructPropertiesMain {
 			"HasString.name", "@:flat");
 		expectError("struct Inner { public var name:String; } @:flat struct Outer { public var inner:Inner; } function main():Int return 0;",
 			"Outer.inner.name", "@:flat");
-		expectError("abstract RawPtr<T>(hl.Bytes) {} @:portable struct Address { public var pointer:RawPtr<Int>; } function main():Int return 0;",
+		expectError("abstract RawPtr<T>(runtime.RawBytes) {} @:portable struct Address { public var pointer:RawPtr<Int>; } function main():Int return 0;",
 			"Address.pointer", "@:portable");
-		expectError("abstract RawPtr<T>(hl.Bytes) {} interface PortableRecord extends Portable {} interface Nested extends PortableRecord {} "
+		expectError("abstract RawPtr<T>(runtime.RawBytes) {} interface PortableRecord extends Portable {} interface Nested extends PortableRecord {} "
 			+ "struct Address implements Nested { public var pointer:RawPtr<Int>; } function main():Int return 0;",
 			"Address.pointer", "struct Address");
-		expectTypingError("abstract RawPtr<T>(hl.Bytes) {} struct Address { public var pointer:RawPtr<Int>; } "
+		expectTypingError("abstract RawPtr<T>(runtime.RawBytes) {} struct Address { public var pointer:RawPtr<Int>; } "
 			+ "function requirePortable<T:Portable>(value:T):T return value; function portableAddress(address:Address):Address return requirePortable(address); function main():Int return 42;",
 			"Address.pointer");
 		expectPortableLayouts();

@@ -22,9 +22,10 @@ enum AdapterColor {
 @:nullSafety(Off)
 function sharedBytes(first:Int, value:std.bytes.Bytes):std.bytes.Bytes return value.length == first ? value : null;
 @:nullSafety(Off)
-function sharedRaw(first:Int, value:hl.Bytes):hl.Bytes return first == 1 ? value : null;
+function sharedRaw(first:Int, value:runtime.RawBytes):runtime.RawBytes return first == 1 ? value : null;
 @:nullSafety(Off)
-function sharedAbstract(first:Int, value:hl.Abstract<"adapter_handle">):hl.Abstract<"adapter_handle"> return first == 1
+function sharedAbstract(first:Int,
+		value:runtime.NativeHandle<"adapter_handle">):runtime.NativeHandle<"adapter_handle"> return first == 1
 	? value : null;
 function sharedTag(first:Int, value:AdapterColor):AdapterColor return first == 1 ? value : Red;
 function sharedInt64(first:Int, value:Int64):Int64 return value + first;
@@ -38,14 +39,15 @@ function sharedTypes():Int {
 	if (bytesResult != bytes || bytesResult.get(1) != 7) return 20;
 	// Wasm GC has no raw view of Bytes yet.
 	#if !wasmgc
-	var raw:hl.Bytes = bytes.getData();
+	var raw:runtime.RawBytes = bytes.getData();
 	var dynamicRaw:Dynamic = sharedRaw;
-	var rawView:(Dynamic, hl.Bytes) -> hl.Bytes = cast dynamicRaw;
+	var rawView:(Dynamic, runtime.RawBytes) -> runtime.RawBytes = cast dynamicRaw;
 	var rawResult = rawView(1, raw);
 	if (rawResult != raw || rawView(2, raw) != null) return 21;
 	#end
 	var dynamicAbstract:Dynamic = sharedAbstract;
-	var abstractView:(Dynamic, hl.Abstract<"adapter_handle">) -> hl.Abstract<"adapter_handle"> = cast dynamicAbstract;
+	var abstractView:(Dynamic,
+		runtime.NativeHandle<"adapter_handle">) -> runtime.NativeHandle<"adapter_handle"> = cast dynamicAbstract;
 	if (@:nullSafety(Off) abstractView(1, null) != null) return 22;
 	var dynamicTag:Dynamic = sharedTag;
 	var tagView:(Dynamic, AdapterColor) -> AdapterColor = cast dynamicTag;

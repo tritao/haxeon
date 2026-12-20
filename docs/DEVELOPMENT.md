@@ -329,8 +329,9 @@ none of those can be, and no alias for any of them:
 - `analysis/`, the tools that profile a run or read what it wrote: `profile-aot.py`, `peak-timeline.py`,
   `gc-measure-report.py`, `gc-lifetime-report.py`, `check-pftrace.py`, `hlprof-report.py`, `hlprof-spans.py`,
   `report-binary-size.py`;
-- `compiler-class-paths.sh` for tools outside the tree, and `generate-float-text-tables.py` for the checked-in
-  power-of-ten tables it generates (Haxe and C).
+- `generators/`, the table and fixture generators: `generate-float-text-tables.py` (the checked-in power-of-ten tables, Haxe
+  and C), `unicode-tables.py` (Unicode tables and grapheme cases) and `regex-re2-cases.py` (RE2 regex cases);
+- `compiler-class-paths.sh` for tools outside the tree.
 
 New scripts for this tree are Haxe, run by `haxeon` ([CLI scripts](reference/cli/build-run.md#scripthx)): `scripts/check-self-hosting.hx`
 and `tests/integration/test-script.hx` are examples. They run the same on every platform, which the Bash scripts

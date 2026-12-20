@@ -324,7 +324,7 @@ class LspFeatureHandlers {
 			start = LspProtocol.positionOffset(document, LspProtocol.required(range, "start")),
 			end = LspProtocol.positionOffset(document, LspProtocol.required(range, "end"));
 		token.check();
-		return protocol.servedOrLocal(document, CodeActions, start, end, token, AnyAnalysis,
+		var actions = protocol.servedOrLocal(document, CodeActions, start, end, token, AnyAnalysis,
 			served -> [for (action in served.actions ?? [])
 			codeActionJson(protocol, action.title, action.preferred,
 			CheckSessions.diagnostics(document.snapshot, [action.diagnostic])[0], [for (edit in action.edits)
@@ -336,6 +336,9 @@ class LspFeatureHandlers {
 			local -> [for (action in local.codeActions(protocol.compilerPath(document), start.toInt(), end.toInt()))
 			codeActionJson(protocol, action.title, action.preferred, action.diagnostic,
 			[for (edit in action.edits) codeActionEdit(protocol, edit)])]);
+		for (lintAction in protocol.lint.codeActions(document, start.toInt(), end.toInt()))
+			actions.push(lintAction);
+		return actions;
 	}
 
 	/**

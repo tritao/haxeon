@@ -7,7 +7,7 @@ function main():Int {
 	if (WasmCallbacks.apply(combine, 7) != 42)
 		return 1;
 	var halve = new measure_fnCallback(function(node:Int, limits:size,
-			userData:Null<hl.Abstract<"native_pointer">>):size {
+			userData:Null<runtime.NativeHandle<"native_pointer">>):size {
 				var result = new size();
 				result.set_kind(node);
 				result.set_width(limits.get_width() / 2);

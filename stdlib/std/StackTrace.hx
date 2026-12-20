@@ -14,7 +14,7 @@ import std.text.StringBuilder;
 	A stack taken and not yet named: naming a frame resolves its symbol, most of what a stack costs, so `Exception` takes
 	one each time it is made and names it only when its stack is read.
 **/
-@:noCompletion typedef StackFrames = hl.Bytes;
+@:noCompletion typedef StackFrames = runtime.RawBytes;
 #end
 
 /** One frame of a captured call stack. */

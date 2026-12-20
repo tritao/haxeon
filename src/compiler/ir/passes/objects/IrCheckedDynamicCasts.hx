@@ -287,7 +287,7 @@ class IrCheckedDynamicCasts extends IrFunctionPass {
 					allowNull: true
 				} : null;
 			case RawPtr:
-				{checked: type, name: StdlibNames.HL_BYTES, allowNull: true};
+				{checked: type, name: StdlibNames.RAW_BYTES, allowNull: true};
 			case Function(_, _) if (checkFunctionCasts):
 				{checked: type, name: IrTypeIdentity.text(type), allowNull: false};
 			case Nullable(inner = Function(_, _)) if (checkFunctionCasts):

@@ -72,9 +72,9 @@ function main():Int {
  try CopyNative.copy(overlap,0,tail,7) catch (error:Dynamic) copyBounds++;
  if (copyBounds != 2) return 10;
  var copySource = Bytes.ofString("12345678");
- var allocatedBefore = hl.Gc.totalAllocated();
+ var allocatedBefore = std.memory.Collector.allocatedBytes();
  for (i in 0...10000) CopyNative.copy(overlap,0,copySource,8);
- if (hl.Gc.totalAllocated() - allocatedBefore > 1024) return 11;
+ if (std.memory.Collector.allocatedBytes() - allocatedBefore > 1024) return 11;
  if (overlap.toString() != "12345678") return 12;
  var numericBuffer = new PointBuffer(2);
  numericBuffer.set_x(0,20); numericBuffer.set_y(0,22);
@@ -106,7 +106,7 @@ function main():Int {
  extracted.set_x(555);
  for (round in 0...4) {
   for (i in 0...10000) { var garbage = [i,i+1]; if (garbage.length != 2) return 2; }
-  hl.Gc.major();
+  std.memory.Collector.collectFully();
   if (batch.get_points(0).get_x() != 20 || batch.get_points(1).get_y() != 9) return 3;
   if (attached.get_x() != 20 || attached.get_y() != 22 || packed.getInt32(8) != 7) return 4;
   if (retained.get_point().get_x() != 20 || retained.get_points(1).get_y() != 9) return 5;

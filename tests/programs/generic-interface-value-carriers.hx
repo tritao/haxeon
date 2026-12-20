@@ -5,12 +5,12 @@ interface DerivedIntCarrier extends Carrier<Int> {}
 interface PointerSource<T> {
 	function get():T;
 }
-class PointerSourceImpl implements PointerSource<hl.Bytes> {
-	final value:hl.Bytes;
-	public function new(value:hl.Bytes) {
+class PointerSourceImpl implements PointerSource<runtime.RawBytes> {
+	final value:runtime.RawBytes;
+	public function new(value:runtime.RawBytes) {
 		this.value = value;
 	}
-	public function get():hl.Bytes return value;
+	public function get():runtime.RawBytes return value;
 }
 struct CarrierValue {
 	public final number:Int;
@@ -20,9 +20,9 @@ struct CarrierValue {
 		this.text = text;
 	}
 }
-class PointerCarrier implements Carrier<hl.Bytes> {
+class PointerCarrier implements Carrier<runtime.RawBytes> {
 	public function new() {}
-	public function echo(value:hl.Bytes):hl.Bytes return value;
+	public function echo(value:runtime.RawBytes):runtime.RawBytes return value;
 }
 class IntCarrier implements Carrier<Int> {
 	public function new() {}
@@ -60,14 +60,14 @@ class DerivedIntCarrierImpl implements DerivedIntCarrier {
 }
 class CarrierCensus {
 	@:nullSafety(Off)
-	public static function nullPointer():hl.Bytes return null;
+	public static function nullPointer():runtime.RawBytes return null;
 	static function defaultInt(value:Int):Int return value;
 	static function defaultValue(value:CarrierValue):CarrierValue return value;
-	static var pointerCarrier:Carrier<hl.Bytes> = new PointerCarrier();
+	static var pointerCarrier:Carrier<runtime.RawBytes> = new PointerCarrier();
 	static var intCarrier:Carrier<Int> = new IntCarrier();
 	static var floatCarrier:Carrier<Float> = new FloatCarrier();
 	static var valueCarrier:Carrier<CarrierValue> = new ValueCarrier();
-	static var genericPointer:Carrier<hl.Bytes> = new GenericCarrier<hl.Bytes>();
+	static var genericPointer:Carrier<runtime.RawBytes> = new GenericCarrier<runtime.RawBytes>();
 	static var genericInt:Carrier<Int> = new GenericCarrier<Int>();
 	static var genericFloat:Carrier<Float> = new GenericCarrier<Float>();
 	static var genericValue:Carrier<CarrierValue> = new GenericCarrier<CarrierValue>();
@@ -76,15 +76,15 @@ class CarrierCensus {
 	static var mutatingValue:Carrier<CarrierValue> = new MutatingCarrier();
 	static var boundInt:Int->Int = defaultInt;
 	static var boundValue:CarrierValue->CarrierValue = defaultValue;
-	static var pointer:hl.Bytes = nullPointer();
-	static var source:PointerSource<hl.Bytes> = new PointerSourceImpl(nullPointer());
+	static var pointer:runtime.RawBytes = nullPointer();
+	static var source:PointerSource<runtime.RawBytes> = new PointerSourceImpl(nullPointer());
 	static var payload:CarrierValue = new CarrierValue(0, "");
-	public static function prepare(value:hl.Bytes):Void {
+	public static function prepare(value:runtime.RawBytes):Void {
 		pointerCarrier = new PointerCarrier();
 		intCarrier = new IntCarrier();
 		floatCarrier = new FloatCarrier();
 		valueCarrier = new ValueCarrier();
-		genericPointer = new GenericCarrier<hl.Bytes>();
+		genericPointer = new GenericCarrier<runtime.RawBytes>();
 		genericInt = new GenericCarrier<Int>();
 		genericFloat = new GenericCarrier<Float>();
 		genericValue = new GenericCarrier<CarrierValue>();

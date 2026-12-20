@@ -1,4 +1,4 @@
-// The Unicode tables std.text and std.regex read (std.text.unicode), spot-checked on every target; scripts/unicode-tables.py
+// The Unicode tables std.text and std.regex read (std.text.unicode), spot-checked on every target; scripts/generators/unicode-tables.py
 // generates them, and they were checked against the Unicode data for every code point when generated.
 import std.text.unicode.Tables;
 import std.text.unicode.Unicode;

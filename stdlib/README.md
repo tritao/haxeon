@@ -11,9 +11,9 @@ The pinned upstream version and every imported file are recorded in
 license notices. Keep local compatibility edits small and document them next
 to the source entry.
 
-Declarations under `hl/` are target ABI façades owned by this project. They
-carry explicit representation metadata and are not copies of upstream stdlib
-implementations.
+Declarations under `runtime/` (such as `runtime.NativeHandle` and `runtime.RawBytes`)
+are target ABI façades owned by this project. They carry explicit representation
+metadata and are not copies of upstream stdlib implementations.
 
 The portable part of the standard library, which the compiler's own stock Haxe build compiles as well, lives in
 `lib/portable` and is registered beside this directory: `portable.io`, and `portable.toml` (TOML 1.0 documents, read into the values

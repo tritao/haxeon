@@ -142,19 +142,19 @@ class HxiAbiMain {
 				throw "nullable opaque pointer results should preserve their pointee identity";
 		}
 		var opaqueSource = HxiProjection.source(opaqueModel);
-		expect(opaqueSource.indexOf('abstract Context(hl.Abstract<"native_pointer">) {') >= 0
+		expect(opaqueSource.indexOf('abstract Context(runtime.NativeHandle<"native_pointer">) {') >= 0
 			&& opaqueSource.indexOf("extern function use_context(arg0:Context):Void") >= 0
 			&& opaqueSource.indexOf("extern function maybe_context(arg0:Null<Context>):Void") >= 0
 			&& opaqueSource.indexOf("extern function use_window(arg0:Window):Void") >= 0
 			&& opaqueSource.indexOf("extern function create_context():Context") >= 0
 			&& opaqueSource.indexOf("extern function maybe_return_context():Null<Context>") >= 0
-			&& opaqueSource.indexOf("abstract OwnedContext(hl.Abstract<\"native_pointer\">)") >= 0
+			&& opaqueSource.indexOf("abstract OwnedContext(runtime.NativeHandle<\"native_pointer\">)") >= 0
 			&& opaqueSource.indexOf("function borrow():Context") >= 0
 			&& opaqueSource.indexOf("extern function create_owned_context():OwnedContext") >= 0
 			&& opaqueSource.indexOf("extern function maybe_create_owned_context():Null<OwnedContext>") >= 0,
 			"opaque pointer types should project as distinct nominal Haxe handles");
-		var borrowedOpaqueStart = opaqueSource.indexOf('abstract Context(hl.Abstract<"native_pointer">) {'),
-			ownedOpaqueStart = opaqueSource.indexOf('abstract OwnedContext(hl.Abstract<"native_pointer">) {');
+		var borrowedOpaqueStart = opaqueSource.indexOf('abstract Context(runtime.NativeHandle<"native_pointer">) {'),
+			ownedOpaqueStart = opaqueSource.indexOf('abstract OwnedContext(runtime.NativeHandle<"native_pointer">) {');
 		expect(borrowedOpaqueStart >= 0
 			&& ownedOpaqueStart > borrowedOpaqueStart
 			&& opaqueSource.substr(borrowedOpaqueStart,
@@ -185,8 +185,8 @@ class HxiAbiMain {
 			'{"interface":"sample","typeNames":{"Context":"ContextHandle"}}');
 		HxiProjection.validateProfile("opaque.hxmap", opaqueModel, null, null, opaqueProfile);
 		var mappedOpaqueSource = HxiProjection.source(opaqueModel, null, null, null, opaqueProfile);
-		expect(mappedOpaqueSource.indexOf('abstract ContextHandle(hl.Abstract<"native_pointer">)') >= 0
-			&& mappedOpaqueSource.indexOf("abstract OwnedContextHandle(hl.Abstract<\"native_pointer\">)") >= 0
+		expect(mappedOpaqueSource.indexOf('abstract ContextHandle(runtime.NativeHandle<"native_pointer">)') >= 0
+			&& mappedOpaqueSource.indexOf("abstract OwnedContextHandle(runtime.NativeHandle<\"native_pointer\">)") >= 0
 			&& mappedOpaqueSource.indexOf("extern function use_context(arg0:ContextHandle):Void") >= 0
 			&& mappedOpaqueSource.indexOf("extern function create_owned_context():OwnedContextHandle") >= 0,
 			"opaque handle types should respect Haxe projection naming rules");

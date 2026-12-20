@@ -209,12 +209,15 @@ class StdlibNames {
 	/** The class `runtime.EnumTools.EnumValueTools` is, as the compiler names a module's secondary type. */
 	public static inline final ENUM_VALUE_TOOLS = "runtime.EnumValueTools";
 
-	// hl
+	// hl (legacy Haxe 4 compat)
 
 	public static inline final HL_BYTES = "hl.Bytes";
 	public static inline final HL_ABSTRACT = "hl.Abstract";
 
 	// runtime: the implementation the compiler lowers to.
+
+	public static inline final RAW_BYTES = "runtime.RawBytes";
+	public static inline final NATIVE_HANDLE = "runtime.NativeHandle";
 
 	/** The bits of a Float, which a generated hash of a Float reads as an Int64. */
 	public static inline final FLOAT_BITS = "runtime.FloatBits";
@@ -547,6 +550,8 @@ class StdlibNames {
 		ENUM_VALUE_TOOLS,
 		HL_BYTES,
 		HL_ABSTRACT,
+		RAW_BYTES,
+		NATIVE_HANDLE,
 		FLOAT_BITS,
 		FLOAT_BITS_TO_INT64,
 		FLOAT_BITS_FROM_INT64,

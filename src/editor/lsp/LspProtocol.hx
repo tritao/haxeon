@@ -100,6 +100,7 @@ class LspProtocol {
 
 	final documentSync = new LspDocumentSync();
 	final features = new LspFeatureHandlers();
+	final lint:LspLint;
 	final activeRequests:Map<String, CancellationToken> = [];
 	final requestMutex = new sys.thread.Mutex();
 	final refreshSupported:Map<String, Bool> = [];
@@ -125,6 +126,10 @@ class LspProtocol {
 		this.stdlib = stdlib;
 		this.makeService = makeService;
 		this.checkSessions = new CheckSessions(checkSessions);
+		this.lint = new LspLint(stdlib, path -> {
+			var open = documents.forPath(path);
+			return open == null ? null : open.source;
+		});
 		project.bundledPackages = bundledPackages(stdlib);
 	}
 

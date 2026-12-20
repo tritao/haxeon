@@ -3,11 +3,12 @@ package std.code;
 #if wasm
 #error "std.code loads and patches HashLink modules: it is not available on Wasm"
 #end
+import runtime.NativeHandle;
 // The runtime's module natives (native/runtime/module_runtime.c): load, call, patch and retire a module. Each answers a
 // status (`NativeStatus`), a value, or null.
 
 /** A loaded module as the runtime holds it. */
-internal typedef ModuleHandle = hl.Abstract<"hx_module">;
+internal typedef ModuleHandle = runtime.NativeHandle<"hx_module">;
 
 /** The status codes the module natives answer. */
 internal enum abstract NativeStatus(Int) from Int to Int {
@@ -25,7 +26,8 @@ internal enum abstract NativeStatus(Int) from Int to Int {
 }
 
 @:hlNative("haxeon_runtime", "load")
-internal extern function load(bytes:hl.Bytes, length:Int, identity:hl.Bytes, identityLength:Int):Null<ModuleHandle>;
+internal extern function load(bytes:runtime.RawBytes, length:Int, identity:runtime.RawBytes,
+		identityLength:Int):Null<ModuleHandle>;
 
 @:hlNative("haxeon_runtime", "function_id")
 internal extern function functionId(module:ModuleHandle, name:String):Int;
@@ -40,7 +42,7 @@ internal extern function callVoid(module:ModuleHandle, index:Int):Void;
 internal extern function callString(module:ModuleHandle, index:Int):Null<String>;
 
 @:hlNative("haxeon_runtime", "call_managed_bytes")
-internal extern function callManagedBytes(module:ModuleHandle, index:Int):hl.Abstract<"hx_bytes">;
+internal extern function callManagedBytes(module:ModuleHandle, index:Int):runtime.NativeHandle<"hx_bytes">;
 
 @:hlNative("haxeon_runtime", "call_string1")
 internal extern function callString1(module:ModuleHandle, index:Int, argument:Null<String>):Void;
@@ -61,7 +63,7 @@ internal extern function callI32Object(module:ModuleHandle, index:Int, argument:
 internal extern function validateCall(module:ModuleHandle, index:Int, shape:Int):Int;
 
 @:hlNative("haxeon_runtime", "patch")
-internal extern function patch(module:ModuleHandle, bytes:hl.Bytes, length:Int):Int;
+internal extern function patch(module:ModuleHandle, bytes:runtime.RawBytes, length:Int):Int;
 
 @:hlNative("haxeon_runtime", "patch_message")
 internal extern function patchMessage(module:ModuleHandle):Null<String>;
@@ -103,7 +105,7 @@ internal extern function liveAllocationCount(module:ModuleHandle):Int;
 internal extern function nativeRootCount(module:ModuleHandle):Int;
 
 @:hlNative("haxeon_runtime", "retirement_status")
-internal extern function retirementStatus(module:ModuleHandle, out:hl.Bytes):Void;
+internal extern function retirementStatus(module:ModuleHandle, out:runtime.RawBytes):Void;
 
 @:hlNative("haxeon_runtime", "revision")
 internal extern function revision(module:ModuleHandle):Int;
@@ -124,4 +126,4 @@ internal extern function clearUnusedStack():Void;
 internal extern function failedRetirementCount():Int;
 
 @:hlNative("haxeon_runtime", "inspect_patch")
-internal extern function inspectPatch(bytes:hl.Bytes, length:Int):Int;
+internal extern function inspectPatch(bytes:runtime.RawBytes, length:Int):Int;

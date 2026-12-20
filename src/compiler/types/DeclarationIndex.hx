@@ -1107,7 +1107,7 @@ class DeclarationIndex {
 					case "Dynamic": TDynamic;
 					case StdlibNames.INT64, "Int64": TInt64;
 					case StdlibNames.BYTES: TBytes;
-					case StdlibNames.HL_BYTES: THlBytes;
+					case StdlibNames.RAW_BYTES, StdlibNames.HL_BYTES: THlBytes;
 					case "Flat": CompilerTypes.FLAT_INTERFACE;
 					case "Portable": CompilerTypes.PORTABLE_INTERFACE;
 					default:
@@ -1268,6 +1268,7 @@ class DeclarationIndex {
 			|| name == StdlibNames.INT64
 			|| name == "Int64"
 			|| name == StdlibNames.BYTES
+			|| name == StdlibNames.RAW_BYTES
 			|| name == StdlibNames.HL_BYTES
 			|| name == "Flat"
 			|| name == "Portable"
@@ -1784,9 +1785,9 @@ class DeclarationIndex {
 			case TFloat: "Float";
 			case TString: "String";
 			case TBytes: "Bytes";
-			case THlBytes: StdlibNames.HL_BYTES;
+			case THlBytes: StdlibNames.RAW_BYTES;
 			case TDynamic: "Dynamic";
-			case TNativeAbstract(name): '${StdlibNames.HL_ABSTRACT}<$name>';
+			case TNativeAbstract(name): '${StdlibNames.NATIVE_HANDLE}<$name>';
 			case TNativeScalar(abiName): 'native-scalar:$abiName';
 			case TNever: "Never";
 			case TRange: "Range";

@@ -49,7 +49,7 @@ class PlatformAbi {
 
 	/** Whether a platform-owned type may carry a compile-time native ABI tag. */
 	public static function acceptsNativeTag(name:String):Bool
-		return name == StdlibNames.HL_ABSTRACT;
+		return name == StdlibNames.NATIVE_HANDLE || name == StdlibNames.HL_ABSTRACT;
 
 	public static function constructorArguments(name:String):Null<Array<CompilerType>>
 		return switch name {

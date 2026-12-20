@@ -83,9 +83,9 @@ class SemanticSignature {
 			case TFloat: "Float";
 			case TString: "String";
 			case TBytes: "Bytes";
-			case THlBytes: StdlibNames.HL_BYTES;
+			case THlBytes: StdlibNames.RAW_BYTES;
 			case TDynamic: "Dynamic";
-			case TNativeAbstract(name): '${StdlibNames.HL_ABSTRACT}<"$name">';
+			case TNativeAbstract(name): '${StdlibNames.NATIVE_HANDLE}<"$name">';
 			case TNativeScalar(name): 'native-scalar:$name';
 			case TNever: "Never";
 			case TRange: "Range";
@@ -133,9 +133,9 @@ class SemanticSignature {
 			case TFloat: "Float";
 			case TString: "String";
 			case TBytes: "Bytes";
-			case THlBytes: StdlibNames.HL_BYTES;
+			case THlBytes: StdlibNames.RAW_BYTES;
 			case TDynamic: "Dynamic";
-			case TNativeAbstract(name): '${StdlibNames.HL_ABSTRACT}<"$name">';
+			case TNativeAbstract(name): '${StdlibNames.NATIVE_HANDLE}<"$name">';
 			case TNativeScalar(name): compiler.ffi.NativeLayout.scalarName(name);
 			case TNever: "Never";
 			case TRange: "Range";

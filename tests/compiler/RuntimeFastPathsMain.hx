@@ -5,13 +5,13 @@ import compiler.ir.IrBuilder;
 /** Growth, byte bounds (a read or a write outside throws), byte truncation and GC barriers remain correct with inline runtime operations. */
 class RuntimeFastPathsMain {
 	static final programs = [
-		'class Box {public var value:Int;public function new(n:Int)value=n;} function main():Int {var a:Array<Box>=[];a.resize(4096,new Box(0));a.truncate(0);var roots:Array<Box>=[];for(i in 0...20000)roots.push(new Box(i));for(i in 0...2048){a.push(new Box(i));if(i%512==0)hl.Gc.major();}hl.Gc.major();return a[2047].value==2047 && roots[19999].value==19999?42:1;}',
+		'class Box {public var value:Int;public function new(n:Int)value=n;} function main():Int {var a:Array<Box>=[];a.resize(4096,new Box(0));a.truncate(0);var roots:Array<Box>=[];for(i in 0...20000)roots.push(new Box(i));for(i in 0...2048){a.push(new Box(i));if(i%512==0)std.memory.Collector.collectFully();}std.memory.Collector.collectFully();return a[2047].value==2047 && roots[19999].value==19999?42:1;}',
 		'function main():Int { var a:Array<Int>=[];for(i in 0...10000) a.push(i);return a.length==10000 && a[9999]==9999?42:1; }',
 		'function main():Int { var a:Array<Float>=[];for(i in 0...1000)a.push(i+0.5);return a.length==1000 && a[999]==999.5?42:1; }',
 		'function main():Int { var a:Array<Bool>=[];for(i in 0...1000)a.push(i%2==0);return a[998] && !a[999]?42:1; }',
-		'function main():Int { var a:Array<String>=[];for(i in 0...1000)a.push("value"+i);hl.Gc.major();return a[999]=="value999"?42:1; }',
-		'class Box {public var value:Int;public function new(n:Int) value=n;} function main():Int {var a:Array<Box>=[];for(i in 0...1000)a.push(new Box(i));hl.Gc.major();return a[999].value==999?42:1;}',
-		'function main():Int {var a:Array<Dynamic>=[];for(i in 0...1000)a.push(i);hl.Gc.major();var x:Int=a[999];return x==999?42:1;}',
+		'function main():Int { var a:Array<String>=[];for(i in 0...1000)a.push("value"+i);std.memory.Collector.collectFully();return a[999]=="value999"?42:1; }',
+		'class Box {public var value:Int;public function new(n:Int) value=n;} function main():Int {var a:Array<Box>=[];for(i in 0...1000)a.push(new Box(i));std.memory.Collector.collectFully();return a[999].value==999?42:1;}',
+		'function main():Int {var a:Array<Dynamic>=[];for(i in 0...1000)a.push(i);std.memory.Collector.collectFully();var x:Int=a[999];return x==999?42:1;}',
 		'function main():Int {var a:Array<Int64>=[];var n:Int64=42;for(i in 0...1000)a.push(n);return a[999]==n?42:1;}',
 		'function main():Int { var a=[1,2,3];a.resize(0);var n=a.push(42);return n==1 && a[0]==42?42:1; }',
 		'import std.bytes.Bytes; function main():Int {var b=Bytes.alloc(1000);for(i in 0...1000)b.set(i,i);for(i in 0...1000)if(b.get(i)!=(i&255))return 1;return 42;}',

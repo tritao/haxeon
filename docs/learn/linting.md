@@ -1,0 +1,89 @@
+# Linting and rule groups
+
+`haxeon lint` checks Haxeon source files for unused imports, style cleanups, and semantic issues, and applies safe
+automatic rewrites with `--fix`. Rules are organized into named groups:
+
+- **`default`**: fast, stock-Haxe-safe syntax rules (`unused-imports`, `import-order`, `redundant-argument-name`,
+  `function-lambda`, `resize-to-empty`).
+- **`style`**: idiomatic Haxeon cleanups (`legacy-property`, `redundant-new`, `constructor-params`,
+  `escaping-metadata`, `object-init-shorthand`, `single-arm-switch`, `result-try`, `prefer-final`,
+  `redundant-boolean`).
+- **`correctness`**: compiler-analyzed and binding checks (`unbound-local`, `unreachable`, `throw-non-exception`,
+  `integer-text`, `missing-import`, `shadowed-local`).
+- **`all`** (`--all` or `--only all`): `default` + `style` + `correctness` (excludes opt-in rules
+  `module-namespace`, `object-initializer`, `shared-mutable-static`, and workspace-only `layering`).
+
+Select or exclude rules and groups on the command line:
+
+```sh
+haxeon lint src/Main.hx
+haxeon lint --all src/
+haxeon lint --only style --fix src/
+haxeon lint --only correctness --exclude unreachable src/
+```
+
+To configure defaults for an entire project, add a `[lint]` section to `haxeon.toml`. When neither `--only` nor
+`--all` is passed on the command line, `haxeon lint` resolves `preset` (`"default"`, `"style"`, `"correctness"`, or
+`"all"`), adds any rules or groups in `enable`, and removes any in `disable` (as well as any CLI `--exclude`):
+
+```toml
+entry = "Main"
+
+[lint]
+preset = "all"
+disable = ["unreachable"]
+```
+
+A single file can suppress a syntax rule (or group) with a comment `// @lint:off RULE`. The example below follows
+modern Haxeon conventions (constructor parameters, no `new`, postfix `?`, `final` locals, and arrow lambdas) and
+passes `haxeon lint` with the `[lint]` configuration above:
+
+```haxe
+enum ParseError {
+	Empty;
+	NotPositive(value:Int);
+}
+
+class Order {
+	public function new(public final item:String, public final quantity:Int) {}
+
+	public function describe():String
+		return '$quantity × $item';
+
+	public static function parseQuantity(text:String):Result<Int, ParseError> {
+		if (text.trim().isEmpty())
+			return Err(Empty);
+		final value = switch Int.parse(text) {
+			case Ok(number): number;
+			case Err(_): return Err(NotPositive(0));
+		};
+		return value > 0 ? Ok(value) : Err(NotPositive(value));
+	}
+
+	public static function build(item:String, rawQuantity:String):Result<Order, ParseError> {
+		final quantity = parseQuantity(rawQuantity)?;
+		return Ok(Order(item, quantity));
+	}
+}
+
+function main():Void {
+	final quantities = ["3", "0", ""];
+	final descriptions = quantities.map(raw -> switch Order.build("notebook", raw) {
+		case Ok(order): order.describe();
+		case Err(Empty): "missing quantity";
+		case Err(NotPositive(value)): 'invalid quantity: $value';
+	});
+	for (line in descriptions)
+		println(line);
+}
+```
+
+```text title="Output"
+3 × notebook
+invalid quantity: 0
+missing quantity
+```
+
+[Example project](examples/linting/)
+
+[CLI reference for `haxeon lint`](../reference/cli/test-quality.md#lint)

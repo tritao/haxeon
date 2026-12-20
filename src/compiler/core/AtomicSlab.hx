@@ -111,7 +111,7 @@ abstract AtomicSlab(RawPtr<UInt8>) from RawPtr < UInt8 > to RawPtr<UInt8> {
 	/** Copies `byteCount` bytes from this slab at `sourceByteOffset` into `target` at `destByteOffset`. */
 	public inline function copyToBytes(target:haxe.io.Bytes, destByteOffset:Int, sourceByteOffset:Int,
 			byteCount:Int):Void
-		CollectedBlocks.copy((target.getData():RawPtr<UInt8>), destByteOffset, this, sourceByteOffset, byteCount);
+		CollectedBlocks.copy((cast target.getData():RawPtr<UInt8>), destByteOffset, this, sourceByteOffset, byteCount);
 
 	/** Sets `byteCount` bytes starting at `byteOffset` to `value`. */
 	public inline function fillBytes(byteOffset:Int, byteCount:Int, value:Int):Void

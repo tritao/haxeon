@@ -1,5 +1,7 @@
 package std.text;
 
+import runtime.NativeHandle;
+
 #if wasm
 /** Text built a part at a time: appending is cheap, and `toString` joins the parts once. */
 class StringBuilder {
@@ -58,7 +60,7 @@ class StringBuilder {
 		return buffer.getBytes().toString();
 }
 #else
-private typedef BufferHandle = hl.Abstract<"hx_string_buffer">;
+private typedef BufferHandle = runtime.NativeHandle<"hx_string_buffer">;
 
 @:hlNative("haxeon_runtime", "__string_buffer_new")
 internal extern function bufferNew():BufferHandle;

@@ -94,11 +94,34 @@ that. One the types do not settle, such as `var f = function() { list.push(x); }
 (`push` returns the new length), stays reported: give it a type, or write the
 arrow by hand.
 
-`--only RULE` checks one rule. A file turns a rule off for itself with a line
-`// @lint:off RULE`, which may say why after a colon: a test whose subject is the
-`function` form keeps it that way.
+`--only RULE[,RULE...]` runs named rules or rule groups (repeatable, comma-separated), `--all` is shorthand for
+`--only all`, and `--exclude RULE[,RULE...]` removes named rules or groups from the selected set:
 
-These five rules read syntax only and run by default.
+- **`default`**: the five fast, stock-Haxe-safe syntax rules (`unused-imports`, `import-order`,
+  `redundant-argument-name`, `function-lambda`, `resize-to-empty`).
+- **`style`**: idiomatic syntax cleanups (`legacy-property`, `redundant-new`, `constructor-params`,
+  `escaping-metadata`, `object-init-shorthand`, `single-arm-switch`, `result-try`, `prefer-final`,
+  `redundant-boolean`).
+- **`correctness`**: compiler-analyzed and binding checks (`unbound-local`, `unreachable`, `throw-non-exception`,
+  `integer-text`, `missing-import`, `shadowed-local`).
+- **`all`**: `default` + `style` + `correctness` (excludes opt-in rules `module-namespace`, `object-initializer`,
+  `shared-mutable-static`, and workspace-only `layering`).
+
+When neither `--only` nor `--all` is passed on the command line, an optional `[lint]` section in the nearest
+`haxeon.toml` configures `preset` (`"default"`, `"style"`, `"correctness"`, or `"all"`), `enable`, and `disable`
+(default preset: `"default"`):
+
+```toml
+[lint]
+preset = "all"
+enable = ["shared-mutable-static"]
+disable = ["integer-text"]
+```
+
+A file turns a syntax rule (or group) off for itself with a line `// @lint:off RULE`, which may say why after a
+colon: a test whose subject is the `function` form keeps it that way.
+
+These five `default` rules read syntax only and run when no `[lint]` section overrides them.
 
 The opt-in rule `shared-mutable-static` reads syntax too, but runs only when
 `--only shared-mutable-static` names it: it is for code a process runs job after

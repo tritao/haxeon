@@ -23,12 +23,21 @@ class TestRun {
 	 * A Wasm module, which has one thread, cannot watch the time: it takes no limit.
 	 */
 	public static function run(tests:Array<TestCase>, filter:String = "", timeoutSeconds:Float = 0.0):Int {
-		var passed = 0, failed = 0;
+		var passed = 0, failed = 0, skipped = 0;
 		#if wasm
 		if (timeoutSeconds != 0.0)
 			throw Exception("a Wasm module has one thread, which cannot watch a test's time");
 		#else
-		var watchdog = timeoutSeconds > 0.0 ? Watchdog(timeoutSeconds) : null;
+		var needsWatchdog = timeoutSeconds > 0.0;
+		if (!needsWatchdog)
+			for (test in tests) {
+				var limitMs = test.timeoutMs;
+				if (limitMs != null && limitMs > 0) {
+					needsWatchdog = true;
+					break;
+				}
+			}
+		var watchdog = needsWatchdog ? Watchdog() : null;
 		defer {
 			failures = null;
 			if (watchdog != null)
@@ -38,11 +47,19 @@ class TestRun {
 		for (test in tests) {
 			if (!filter.isEmpty() && test.name.find(filter) == null)
 				continue;
+			var skipReason = test.skipReason;
+			if (skipReason != null) {
+				skipped++;
+				print(skipReason.isEmpty() ? 'SKIP ${test.name}\n' : 'SKIP ${test.name}: $skipReason\n');
+				continue;
+			}
 			var recorded:Array<Failure> = [];
 			failures = recorded;
 			#if !wasm
-			if (watchdog != null)
-				watchdog.begin(test.name, passed, failed);
+			var limitMs = test.timeoutMs;
+			var testTimeout = limitMs != null ? limitMs / 1000.0 : timeoutSeconds;
+			if (watchdog != null && testTimeout > 0.0)
+				watchdog.begin(test.name, passed, failed, skipped, testTimeout);
 			#end
 			try {
 				test.run();
@@ -52,7 +69,7 @@ class TestRun {
 				recorded.push(Failure('threw $thrown', null));
 			}
 			#if !wasm
-			if (watchdog != null)
+			if (watchdog != null && testTimeout > 0.0)
 				watchdog.end();
 			#end
 			failures = null;
@@ -69,7 +86,7 @@ class TestRun {
 			}
 			print(text);
 		}
-		println('$passed passed, $failed failed');
+		println(skipped > 0 ? '$passed passed, $failed failed, $skipped skipped' : '$passed passed, $failed failed');
 		return failed == 0 ? 0 : 1;
 	}
 
@@ -94,21 +111,25 @@ private class Watchdog {
 	var running:Null<String> = null;
 	var passed = 0;
 	var failed = 0;
+	var skipped = 0;
+	var testTimeoutSeconds = 0.0;
 	/** The tests begun, so a wait tells its test ended even when the next one has begun. */
 	var begun = 0;
 	var stopped = false;
 
-	/** A watchdog allowing each test `timeoutSeconds`, on a thread of its own. */
-	public function new(final timeoutSeconds:Float) {
+	/** A watchdog on a thread of its own that times each test up to the limit given to `begin`. */
+	public function new() {
 		thread = Thread.spawn("std.test.watchdog", watch);
 	}
 
-	/** Starts timing the test `name`, run after `passed` passed and `failed` failed. */
-	public function begin(name:String, passed:Int, failed:Int):Void {
+	/** Starts timing the test `name` for `timeoutSeconds`, run after `passed`, `failed`, and `skipped`. */
+	public function begin(name:String, passed:Int, failed:Int, skipped:Int, timeoutSeconds:Float):Void {
 		condition.acquire();
 		running = name;
 		this.passed = passed;
 		this.failed = failed;
+		this.skipped = skipped;
+		this.testTimeoutSeconds = timeoutSeconds;
 		begun++;
 		condition.signal();
 		condition.release();
@@ -139,12 +160,14 @@ private class Watchdog {
 				_ = condition.wait();
 				continue;
 			}
-			var test = begun, deadline = Instant.now().after(timeoutSeconds);
+			var test = begun, limit = testTimeoutSeconds, deadline = Instant.now().after(limit);
 			while (!stopped && running != null && begun == test) {
 				var remaining = deadline.secondsSince(Instant.now());
 				if (remaining <= 0) {
-					print('FAIL $name\n  timed out after $timeoutSeconds s; the run stops here\n');
-					println('$passed passed, ${failed + 1} failed');
+					print('FAIL $name\n  timed out after $limit s; the run stops here\n');
+					println(skipped > 0
+						? '$passed passed, ${failed + 1} failed, $skipped skipped'
+						: '$passed passed, ${failed + 1} failed');
 					Environment.exit(1);
 				}
 				_ = condition.wait(remaining);

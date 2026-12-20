@@ -1,5 +1,6 @@
 package std.fs;
 
+import runtime.NativeHandle;
 import std.bytes.Bytes;
 import std.fs.FileError;
 import std.fs.FileNatives;
@@ -14,7 +15,7 @@ import runtime.MemoryFileSystem as Memory;
 
 #if !wasm
 /** The runtime's open file (native/runtime/fs.c). */
-internal typedef StreamHandle = hl.Abstract<"hx_fs_handle">;
+internal typedef StreamHandle = runtime.NativeHandle<"hx_fs_handle">;
 
 // Bound here rather than in FileNatives, which every program reading files through sys.FileSystem loads.
 @:hlNative("haxeon_runtime", "__fs_stream_open")

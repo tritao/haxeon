@@ -19,6 +19,8 @@ class LintIntegerTextMain {
 		write(base, "app/src/app/Main.hx", [
 			'package app;',
 			'',
+			'import std.text.StringBuilder;',
+			'',
 			'class Reader {',
 			'	public function new() {}',
 			'',
@@ -32,8 +34,8 @@ class LintIntegerTextMain {
 			'function main() {',
 			'	var text = "a/b";',
 			'	var size = text.length + text.charCodeAt(0) + text.indexOf("/");',
-			'	var buffer = new StringBuf();',
-			'	buffer.addSub(text, 1);',
+			'	var buffer = new StringBuilder();',
+			'	buffer.append(text);',
 			'	var found = text.find("/");',
 			'	trace(found == null ? text : text.slice(found) + text.substring(1));',
 			'}',
@@ -60,18 +62,17 @@ class LintIntegerTextMain {
 		function use(line:Int, what:String):String
 			return '$mainPath:$line: $what reads a String by integer position or size: use TextIndex, a view or a search';
 		expect("Main.hx", report.lines, [
-			use(7, "substr/substring"),
-			use(7, "charAt"),
-			use(11, "lastIndexOf"),
-			use(11, "indexOf"),
-			use(15, "length"),
-			use(15, "charCodeAt"),
-			use(15, "indexOf"),
-			use(17, "StringBuf.addSub"),
-			use(19, "substr/substring"),
-			use(24, "length"),
-			use(28, "charCodeAt"),
-			use(34, "length")
+			use(9, "substr/substring"),
+			use(9, "charAt"),
+			use(13, "lastIndexOf"),
+			use(13, "indexOf"),
+			use(17, "length"),
+			use(17, "charCodeAt"),
+			use(17, "indexOf"),
+			use(21, "substr/substring"),
+			use(26, "length"),
+			use(30, "charCodeAt"),
+			use(36, "length")
 		]);
 		if (report.failed)
 			throw "Main.hx types, but the rule says it failed";

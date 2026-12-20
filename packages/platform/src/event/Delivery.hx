@@ -1,6 +1,5 @@
 package haxeon.platform.event;
 
-import haxeon.platform.async.Completion;
 import haxeon.platform.system.NotificationSignal;
 
 /**

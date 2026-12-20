@@ -1,4 +1,4 @@
-package haxeon.platform.async;
+package haxeon.platform.event;
 
 import haxeon.platform.NativeKitError;
 import haxeon.platform.dialog.MessageAnswer;

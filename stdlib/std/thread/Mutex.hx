@@ -1,5 +1,7 @@
 package std.thread;
 
+import runtime.NativeHandle;
+
 #if wasm
 /** A recursive lock on a Wasm module, which runs on one thread: there is no other thread to exclude, so taking it never waits. */
 @:threadSafe
@@ -26,7 +28,7 @@ class Mutex {
 /** A recursive lock: one thread holds it at a time, and the thread holding it may take it again. */
 @:threadSafe
 class Mutex {
-	final handle:hl.Abstract<"hl_mutex">;
+	final handle:runtime.NativeHandle<"hl_mutex">;
 
 	/** A lock no thread holds. */
 	public function new()
@@ -53,14 +55,14 @@ class Mutex {
 }
 
 @:hlNative("std", "mutex_alloc")
-internal extern function nativeMutexAlloc(gcThread:Bool):hl.Abstract<"hl_mutex">;
+internal extern function nativeMutexAlloc(gcThread:Bool):runtime.NativeHandle<"hl_mutex">;
 
 @:hlNative("std", "mutex_acquire")
-internal extern function nativeMutexAcquire(mutex:hl.Abstract<"hl_mutex">):Void;
+internal extern function nativeMutexAcquire(mutex:runtime.NativeHandle<"hl_mutex">):Void;
 
 @:hlNative("std", "mutex_try_acquire")
-internal extern function nativeMutexTryAcquire(mutex:hl.Abstract<"hl_mutex">):Bool;
+internal extern function nativeMutexTryAcquire(mutex:runtime.NativeHandle<"hl_mutex">):Bool;
 
 @:hlNative("std", "mutex_release")
-internal extern function nativeMutexRelease(mutex:hl.Abstract<"hl_mutex">):Void;
+internal extern function nativeMutexRelease(mutex:runtime.NativeHandle<"hl_mutex">):Void;
 #end

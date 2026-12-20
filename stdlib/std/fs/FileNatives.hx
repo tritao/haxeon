@@ -1,5 +1,6 @@
 package std.fs;
 
+import runtime.NativeHandle;
 import std.bytes.Bytes;
 import std.fs.EntryKind;
 import std.fs.FileError;
@@ -21,7 +22,7 @@ internal enum abstract WriteMode(Int) to Int {
 
 #if !wasm
 /** A directory the runtime resolves paths beneath, or null for the process's own view. */
-internal typedef RootHandle = hl.Abstract<"hx_fs_root">;
+internal typedef RootHandle = runtime.NativeHandle<"hx_fs_root">;
 
 @:hlNative("haxeon_runtime", "__fs_error")
 internal extern function nativeError():Int;

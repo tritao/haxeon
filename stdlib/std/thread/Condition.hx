@@ -1,5 +1,7 @@
 package std.thread;
 
+import runtime.NativeHandle;
+
 #if wasm
 /**
  * A condition variable on a Wasm module, which runs on one thread: its lock never waits, and no other thread can signal,
@@ -37,7 +39,7 @@ class Condition {
  */
 @:threadSafe
 class Condition {
-	final handle:hl.Abstract<"hl_condition">;
+	final handle:runtime.NativeHandle<"hl_condition">;
 
 	/** A condition with its own lock, not held. */
 	public function new()
@@ -74,23 +76,23 @@ class Condition {
 }
 
 @:hlNative("std", "condition_alloc")
-internal extern function nativeConditionAlloc():hl.Abstract<"hl_condition">;
+internal extern function nativeConditionAlloc():runtime.NativeHandle<"hl_condition">;
 
 @:hlNative("std", "condition_acquire")
-internal extern function nativeConditionAcquire(condition:hl.Abstract<"hl_condition">):Void;
+internal extern function nativeConditionAcquire(condition:runtime.NativeHandle<"hl_condition">):Void;
 
 @:hlNative("std", "condition_release")
-internal extern function nativeConditionRelease(condition:hl.Abstract<"hl_condition">):Void;
+internal extern function nativeConditionRelease(condition:runtime.NativeHandle<"hl_condition">):Void;
 
 @:hlNative("std", "condition_signal")
-internal extern function nativeConditionSignal(condition:hl.Abstract<"hl_condition">):Void;
+internal extern function nativeConditionSignal(condition:runtime.NativeHandle<"hl_condition">):Void;
 
 @:hlNative("std", "condition_broadcast")
-internal extern function nativeConditionBroadcast(condition:hl.Abstract<"hl_condition">):Void;
+internal extern function nativeConditionBroadcast(condition:runtime.NativeHandle<"hl_condition">):Void;
 
 @:hlNative("std", "condition_wait")
-internal extern function nativeConditionWait(condition:hl.Abstract<"hl_condition">):Void;
+internal extern function nativeConditionWait(condition:runtime.NativeHandle<"hl_condition">):Void;
 
 @:hlNative("std", "condition_timed_wait")
-internal extern function nativeConditionTimedWait(condition:hl.Abstract<"hl_condition">, timeout:Float):Bool;
+internal extern function nativeConditionTimedWait(condition:runtime.NativeHandle<"hl_condition">, timeout:Float):Bool;
 #end

@@ -331,7 +331,7 @@ class IrInterpreter {
 					// satisfy a pointer parameter merely because its host representation is an Int.
 					if (item != null && Type.enumEq(inputType(index), Dyn)
 						&& Type.enumEq(target.arguments[index].type, RawPtr))
-						throw new haxe.Exception("Invalid cast to hl.Bytes");
+						throw new haxe.Exception("Invalid cast to runtime.RawBytes");
 					args.push(item);
 				}
 				execute(target, args);

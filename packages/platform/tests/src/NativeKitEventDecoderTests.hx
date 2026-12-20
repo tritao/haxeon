@@ -1,4 +1,4 @@
-import haxeon.platform.async.Completion;
+import haxeon.platform.event.Completion;
 import haxeon.platform.event.EventBytes;
 import haxeon.platform.event.EventSnapshot;
 import haxeon.platform.event.InputEventDecoder;

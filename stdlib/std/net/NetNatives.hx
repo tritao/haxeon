@@ -3,6 +3,7 @@ package std.net;
 #if wasm
 #error "std.net is not available on Wasm: a Wasm module has no sockets until its host offers them"
 #end
+import runtime.NativeHandle;
 import std.bytes.Bytes;
 import std.io.IoError;
 import std.time.Duration;
@@ -11,7 +12,7 @@ import std.time.Duration;
 // 32-bit integers, then the 16 address bytes. A failure is recorded on its thread and read back as a NetError or an IoError.
 
 /** A socket the runtime holds open. */
-internal typedef SocketHandle = hl.Abstract<"hx_net_socket">;
+internal typedef SocketHandle = runtime.NativeHandle<"hx_net_socket">;
 
 /** The size of an address as it crosses to the runtime. */
 internal inline final ADDRESS = 24;

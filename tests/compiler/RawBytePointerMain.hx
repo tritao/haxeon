@@ -3,9 +3,9 @@ import compiler.core.Diagnostic.CompileError;
 
 class RawBytePointerMain {
 	static final source = 'import std.bytes.Bytes; @:hlNative("std") class Raw { '
-		+ 'public static function ucs2length(pointer:hl.Bytes, offset:Int):Int return 0; } '
-		+ 'function identity(pointer:hl.Bytes):hl.Bytes return pointer; '
-		+ 'function main():Int { var bytes = Bytes.alloc(4); var pointer:hl.Bytes = bytes.getData(); '
+		+ 'public static function ucs2length(pointer:runtime.RawBytes, offset:Int):Int return 0; } '
+		+ 'function identity(pointer:runtime.RawBytes):runtime.RawBytes return pointer; '
+		+ 'function main():Int { var bytes = Bytes.alloc(4); var pointer:runtime.RawBytes = bytes.getData(); '
 		+ 'if (Raw.ucs2length(identity("é".bytes), 0) != 1) return 2; '
 		+ 'return Raw.ucs2length(identity(bytes.getData()), 0) + Raw.ucs2length(pointer, 0); }';
 

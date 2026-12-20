@@ -353,10 +353,10 @@ class LiveClosureGuardMain {
 	 */
 	static function refusesDeletingAHandlerANativeRootHolds():Void {
 		var holder =
-			"@:hlNative(\"std\", \"tls_alloc\") extern function tlsAlloc(gcValue:Bool):hl.Abstract<\"hl_tls\">;\n"
-			+ "@:hlNative(\"std\", \"tls_get\") extern function tlsGet(tls:hl.Abstract<\"hl_tls\">):Dynamic;\n"
-			+ "@:hlNative(\"std\", \"tls_set\") extern function tlsSet(tls:hl.Abstract<\"hl_tls\">, value:Dynamic):Void;\n"
-			+ "class Holder {\n  public static var local:hl.Abstract<\"hl_tls\"> = tlsAlloc(true);\n}\n";
+			"@:hlNative(\"std\", \"tls_alloc\") extern function tlsAlloc(gcValue:Bool):runtime.NativeHandle<\"hl_tls\">;\n"
+			+ "@:hlNative(\"std\", \"tls_get\") extern function tlsGet(tls:runtime.NativeHandle<\"hl_tls\">):Dynamic;\n"
+			+ "@:hlNative(\"std\", \"tls_set\") extern function tlsSet(tls:runtime.NativeHandle<\"hl_tls\">, value:Dynamic):Void;\n"
+			+ "class Holder {\n  public static var local:runtime.NativeHandle<\"hl_tls\"> = tlsAlloc(true);\n}\n";
 		var session = start(holder + "function handleKey(x:Int):Int return x * 3;\n" + "function main():Int {\n"
 			+ "  if (tlsGet(Holder.local) == null) tlsSet(Holder.local, handleKey);\n  var handler:Int->Int = tlsGet(Holder.local);\n"
 			+ "  return handler(2);\n}\n");

@@ -33,7 +33,7 @@ class PointerGcLeafCensus {
 		victim = created;
 		return created;
 	}
-	public static function hold(value:hl.Bytes):Void {
+	public static function hold(value:runtime.RawBytes):Void {
 		pointer = value;
 		victim = null;
 	}
@@ -43,7 +43,7 @@ class PointerGcLeafCensus {
 }
 #if wasm
 @:hlNative("haxeon_runtime",
-	"nativeCallbackFromIndex") extern function callbackOf(index:Int):hl.Abstract<"native_callback">;
+	"nativeCallbackFromIndex") extern function callbackOf(index:Int):runtime.NativeHandle<"native_callback">;
 class CallbackGcLeafCensus {
 	static var victim:Null<PointerGcVictim> = null;
 	static var callback:Dynamic;

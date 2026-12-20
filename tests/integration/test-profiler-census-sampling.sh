@@ -29,13 +29,13 @@ class Main {
   }
   static function main():Void {
     Environment.setVariable("HL_TEST_REGISTRY_DELAY_ACTIVE", "1");
-    hl.Gc.censusStart(128);
+    std.memory.Collector.startCensus(128);
     var keep:Array<Array<Int>> = [];
     for (i in 0...30) {
       keep.push(allocate(100));
-      hl.Gc.censusDump(Environment.arguments()[0]);
+      std.memory.Collector.writeCensus(Environment.arguments()[0]);
     }
-    hl.Gc.censusStop();
+    std.memory.Collector.stopCensus();
     println("census finished " + keep.length);
   }
 }

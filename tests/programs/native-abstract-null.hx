@@ -1,5 +1,5 @@
 @:nullSafety(Off)
-function empty():hl.Abstract<"test_handle">
+function empty():runtime.NativeHandle<"test_handle">
 	return null;
 
 function main():Int

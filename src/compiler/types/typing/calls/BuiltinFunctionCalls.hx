@@ -530,7 +530,7 @@ class BuiltinFunctionCalls {
 			switch b.exprTypeAt(bytesId) {
 				case THlBytes, TAbstract(_, _, THlBytes):
 				default:
-					fail(DiagnosticCode.VALUE_CONVERSION, "String.__alloc__ expects hl.Bytes data",
+					fail(DiagnosticCode.VALUE_CONVERSION, "String.__alloc__ expects runtime.RawBytes data",
 						b.exprSpanAt(bytesId));
 			}
 			bytesId = session.representation.boundaryCastId(b, bytesId, THlBytes);

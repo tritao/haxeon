@@ -3,6 +3,7 @@ package std.thread;
 #if wasm
 #error "std.thread is not available on Wasm: a Wasm module runs on one thread"
 #end
+import runtime.NativeHandle;
 
 /** A value each thread has its own of: null for a thread until it sets one. A thread's value is kept alive while it holds it. */
 @:threadSafe
@@ -16,7 +17,7 @@ class ThreadLocal<T> {
 		}
 	}
 
-	final handle:hl.Abstract<"hl_tls">;
+	final handle:runtime.NativeHandle<"hl_tls">;
 
 	/** A value no thread has set yet. */
 	public function new()
@@ -26,10 +27,10 @@ class ThreadLocal<T> {
 }
 
 @:hlNative("std", "tls_alloc")
-internal extern function nativeTlsAlloc(gcValue:Bool):hl.Abstract<"hl_tls">;
+internal extern function nativeTlsAlloc(gcValue:Bool):runtime.NativeHandle<"hl_tls">;
 
 @:hlNative("std", "tls_get")
-internal extern function nativeTlsGet<T>(tls:hl.Abstract<"hl_tls">):Null<T>;
+internal extern function nativeTlsGet<T>(tls:runtime.NativeHandle<"hl_tls">):Null<T>;
 
 @:hlNative("std", "tls_set")
-internal extern function nativeTlsSet<T>(tls:hl.Abstract<"hl_tls">, value:Null<T>):Void;
+internal extern function nativeTlsSet<T>(tls:runtime.NativeHandle<"hl_tls">, value:Null<T>):Void;

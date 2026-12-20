@@ -11,7 +11,7 @@ class PointerHolder<A, B> {
 	}
 }
 #if !wasm
-@:hlNative("haxeon_runtime", "__bytes_get_data") extern function pointerData(bytes:std.bytes.Bytes):hl.Bytes;
+@:hlNative("haxeon_runtime", "__bytes_get_data") extern function pointerData(bytes:std.bytes.Bytes):runtime.RawBytes;
 #end
 class PointerOnlyHolder<T> {
 	public var value:T;
@@ -21,21 +21,21 @@ interface PointerSourceView<T> {
 	function get():T;
 	function put(value:T):Void;
 }
-class PointerSource implements PointerSourceView<hl.Bytes> {
-	public var pointer:hl.Bytes;
-	public function new(value:hl.Bytes) pointer = value;
-	public function get():hl.Bytes return pointer;
-	public function put(value:hl.Bytes):Void pointer = value;
+class PointerSource implements PointerSourceView<runtime.RawBytes> {
+	public var pointer:runtime.RawBytes;
+	public function new(value:runtime.RawBytes) pointer = value;
+	public function get():runtime.RawBytes return pointer;
+	public function put(value:runtime.RawBytes):Void pointer = value;
 }
 function pointerIdentity<T>(value:T):T return value;
 class PointerBoundaryCensus {
-	static var holder:Null<PointerHolder<PointerAnchor, hl.Bytes>> = null;
-	static var single:Null<PointerOnlyHolder<hl.Bytes>> = null;
-	static var pointer:Null<hl.Bytes> = null;
-	public static function prepare(value:hl.Bytes):Int {
+	static var holder:Null<PointerHolder<PointerAnchor, runtime.RawBytes>> = null;
+	static var single:Null<PointerOnlyHolder<runtime.RawBytes>> = null;
+	static var pointer:Null<runtime.RawBytes> = null;
+	public static function prepare(value:runtime.RawBytes):Int {
 		pointer = value;
-		var h = new PointerHolder<PointerAnchor, hl.Bytes>(new PointerAnchor(1), value);
-		var s = new PointerOnlyHolder<hl.Bytes>(value);
+		var h = new PointerHolder<PointerAnchor, runtime.RawBytes>(new PointerAnchor(1), value);
+		var s = new PointerOnlyHolder<runtime.RawBytes>(value);
 		holder = h;
 		single = s;
 		var view:PointerHolder<Dynamic, Dynamic> = h;
@@ -51,12 +51,12 @@ class PointerBoundaryCensus {
 		singleView.value = saved;
 		var castRejected = false;
 		try {
-			var invalid:hl.Bytes = cast bad;
+			var invalid:runtime.RawBytes = cast bad;
 			if (invalid != null) return 9;
 		} catch (_:Dynamic) castRejected = true;
 		if (!castRejected) return 10;
 		var absent:Dynamic = null;
-		var nullPointer:hl.Bytes = cast absent;
+		var nullPointer:runtime.RawBytes = cast absent;
 		if (nullPointer != null) return 11;
 		var source = new PointerSource(value);
 		var sourceView:PointerSourceView<Dynamic> = source;
@@ -75,7 +75,7 @@ class PointerBoundaryCensus {
 		view.value = saved;
 		if (h.value != value) return 2;
 		var read:Dynamic = view.value;
-		var restored:hl.Bytes = cast read;
+		var restored:runtime.RawBytes = cast read;
 		if (restored != value) return 3;
 		return 42;
 	}

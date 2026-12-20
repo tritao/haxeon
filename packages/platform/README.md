@@ -20,14 +20,6 @@ Generator source labels retain their original paths to preserve reviewed HXI con
 
 The extracted NativeKit bindings and wrappers retain their Apache License 2.0 license; see `LICENSE`.
 
-## Transport façade
-
-`haxeon.platform.interop.TransportInterop` owns the managed transport façade formerly kept by RobotKit. Its TCP helpers retain
-byte-stream semantics. `websocket(host, port, path, timeout, secure)` opts into NativeKit's complete-message and UTF-8 text
-modes; `receiveMessage` returns null only when drained, preserves empty messages, and resizes for a complete message up to
-its 4 MiB receive budget. Observe connection/terminal transport events through the owner's `EventPump`, dispose
-subscriptions before closing handles, and keep one shared event pump per runtime.
-
 ## Managed API and migration
 
 Use `RuntimeOptions`, `WindowOptions`, `WindowDecorationRegion`, `SurfaceOptions`, `WebViewOptions`,
@@ -184,12 +176,12 @@ by domain:
   `SurfaceFrame`, `SurfaceFrameStep`, `SurfaceFrameSubscription`, `SurfaceFrameTiming`,
   `FrameLimit`, `FrameRecorder`, `FrameTick`, `WebView`, and `WebViewOptions`.
 - `system`: `FileWatch`, `FileWatchEvent`, `Notification`, `NotificationOptions`, and `NotificationSignal`.
-- `async`: `Future`, `Promise`, `Outcome`, `Requests`, and `Task`.
+- `async`: `Requests` and `Task` (`Future`, `Promise`, and `Outcome` live in `std.async`).
 - `event`: `PlatformEvent`, `EventPump`, and `EventSubscription`.
 - `dialog`: dialog options and filters.
 - `input`: `TextInput`, `TextInputState`, and `TextEdit`.
 - `resource`: `Resource`, `ResourceAsset`, `ResourceCache`, and `ResourceCacheLoad`.
-- `interop`: `TransportInterop`, `TransportSendQueue`, `GraphicsImageRef`, `DisposalRegistry`, and `DisposalRegistration`.
+- `interop`: `GraphicsImageRef`, `DisposalRegistry`, and `DisposalRegistration`.
 
 Each public type has its own matching file. `internal` contains disposal machinery
 and native event decoding; it is excluded from the public API reference and is

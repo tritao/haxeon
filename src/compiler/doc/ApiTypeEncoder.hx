@@ -19,7 +19,7 @@ class ApiTypeEncoder {
 			case TFloat: builtin("Float");
 			case TString: builtin("String");
 			case TBytes: builtin("Bytes");
-			case THlBytes: builtin(StdlibNames.HL_BYTES);
+			case THlBytes: builtin(StdlibNames.RAW_BYTES);
 			case TDynamic: builtin("Dynamic");
 			case TNever: builtin("Never");
 			case TRange: builtin("Range");

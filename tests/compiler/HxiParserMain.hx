@@ -11,10 +11,10 @@ import compiler.ffi.hxi.HxiProjection;
 import compiler.ffi.hxi.HxiProjectionProfile;
 import compiler.ffi.hxi.HxiValidator;
 import compiler.ffi.hxi.HxiWriter;
-import compiler.ir.codec.CanonicalIrCodec;
 import compiler.ir.Ir.IrCNativeArgumentMode;
 import compiler.ir.Ir.IrType;
 import compiler.ir.IrOpcode;
+import compiler.ir.codec.CanonicalIrCodec;
 import compiler.syntax.Lexer;
 import compiler.syntax.Parser;
 import haxe.Int64;
@@ -729,7 +729,8 @@ class HxiParserMain {
 		var returnedCallbacks = parseValidated("returned-callbacks.hxi",
 			'interface callbacks @target("x86_64-linux-gnu") @library("callbacks") { callback Binary = fn(value: i32) -> i32; extern fn get() -> nullable<Binary>; }');
 		var returnedCallbackSource = HxiProjection.source(returnedCallbacks);
-		expect(returnedCallbackSource.indexOf("function fromNative(pointer:hl.Abstract<\"native_pointer\">)") >= 0
+		expect(returnedCallbackSource.indexOf("function fromNative(pointer:runtime.NativeHandle<\"native_pointer\">)")
+			>= 0
 			&& returnedCallbackSource.indexOf("function call(value:Int):Int") >= 0
 			&& returnedCallbackSource.indexOf("function get():Null<BinaryCallback>") >= 0,
 			"callback results should project typed callable wrappers over returned native code pointers");
@@ -892,7 +893,7 @@ class HxiParserMain {
 		genericOpaqueCompiler.addFfiInterface("opaque_handles.hxi",
 			'interface opaque_handles @target("x86_64-linux-gnu") @library("opaque_handles") { opaque Context; extern fn create_context() -> ptr<Context> @borrowed; }');
 		genericOpaqueCompiler.update("OpaqueMain.hx",
-			"import opaque_handles; function main():Int { var raw:hl.Abstract<\"native_pointer\"> = opaque_handles.create_context(); return 0; }");
+			"import opaque_handles; function main():Int { var raw:runtime.NativeHandle<\"native_pointer\"> = opaque_handles.create_context(); return 0; }");
 		var genericOpaqueRejected = false;
 		try {
 			genericOpaqueCompiler.compile("OpaqueMain");
@@ -901,7 +902,8 @@ class HxiParserMain {
 		expect(genericOpaqueRejected, "opaque handles should not implicitly erase their nominal type");
 		var pointerCallback = parseValidated("pointer-callback.hxi",
 			'interface pointers @target("x86_64-linux-gnu") @library("pointers") { opaque Context; callback Visit = fn(context: nullable<ptr<Context>>) -> void; }');
-		expect(HxiProjection.source(pointerCallback).indexOf('abstract Context(hl.Abstract<"native_pointer">)') >= 0
+		expect(HxiProjection.source(pointerCallback).indexOf('abstract Context(runtime.NativeHandle<"native_pointer">)')
+			>= 0
 			&& HxiProjection.source(pointerCallback).indexOf("context:Null<Context>") >= 0,
 			"callback pointer arguments should project as borrowed typed handles");
 		expectError('interface bad @target("x86_64-linux-gnu") { callback Invalid = fn() -> ptr<void>; }',

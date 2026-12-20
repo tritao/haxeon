@@ -10,6 +10,7 @@ import haxeon.platform.window.Window;
 import haxeon.platform.dialog.FileDialogOptions;
 import haxeon.platform.dialog.MessageAnswer;
 import haxeon.platform.dialog.MessageDialogOptions;
+import haxeon.platform.event.Completion;
 import haxeon.platform.event.Delivery;
 import haxeon.platform.event.PlatformEvent;
 import haxeon.platform.resource.Resource;

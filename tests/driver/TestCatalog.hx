@@ -405,6 +405,16 @@ class TestCatalog {
 		"IrBoundsCheckEliminationMain",
 		"IrDevirtualizationMain",
 		"IrEscapeSroaMain",
+		"SafeAnyMain",
+		"OptionalNewMain",
+		"ResultTryAndRangeMain",
+		"StdReflectMirrorMain",
+		"NumericGenericsMain",
+		"TypedSerdeMain",
+		"AsyncAwaitMain",
+		"CompatHaxeMain",
+		"ModernPropertyMain",
+		"ModernSyntaxSuiteMain"
 	];
 
 	static final toolingMains = [
@@ -429,6 +439,13 @@ class TestCatalog {
 		"LintIntegerTextMain",
 		"LintMissingImportMain",
 		"LintCompilerServerMain",
+		"LintLegacyPropertyMain",
+		"LintRedundantNewMain",
+		"LintModernSyntaxMain",
+		"LintResultTryMain",
+		"LintGroupsMain",
+		"LspLintMain",
+		"TestEntryUpgradesMain",
 		"LspCheckSessionMain",
 		"LanguageServiceMain",
 		"LanguageServiceBuildCacheMain",

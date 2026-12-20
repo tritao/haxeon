@@ -1,0 +1,185 @@
+{
+  "Struct Declaration": {
+    "prefix": "struct",
+    "body": [
+      "struct ${1:Name} {",
+      "\tpublic final ${2:field}:${3:Int};",
+      "\t$0",
+      "}"
+    ],
+    "description": "Declare a Haxeon value struct."
+  },
+  "Enum Declaration": {
+    "prefix": "enum",
+    "body": [
+      "enum ${1:Name} {",
+      "\t${2:CaseA};",
+      "\t${3:CaseB}(${4:value}:${5:String});",
+      "\t$0",
+      "}"
+    ],
+    "description": "Declare a Haxeon enum."
+  },
+  "Raw-Value Enum Declaration": {
+    "prefix": "rawenum",
+    "body": [
+      "enum ${1:Name}:${2|String,Int|} {",
+      "\t${3:First} = ${4:\"first\"};",
+      "\t$0",
+      "}"
+    ],
+    "description": "Declare a Haxeon raw-value enum (enum Name:String or :Int)."
+  },
+  "Class Declaration": {
+    "prefix": "class",
+    "body": [
+      "class ${1:Name} {",
+      "\tpublic function new(public final ${2:id}:${3:Int}) {",
+      "\t\t$0",
+      "\t}",
+      "}"
+    ],
+    "description": "Declare a Haxeon class with constructor parameter properties."
+  },
+  "Interface Declaration": {
+    "prefix": "interface",
+    "body": [
+      "interface ${1:Name} {",
+      "\tfunction ${2:method}(${3:arg}:${4:String}):${5:Void};",
+      "\t$0",
+      "}"
+    ],
+    "description": "Declare a Haxeon interface."
+  },
+  "Test Function": {
+    "prefix": "test",
+    "body": [
+      "@:test function ${1:testName}():Void {",
+      "\t${0:Expect.equal(actual, expected);}",
+      "}"
+    ],
+    "description": "Declare a module-level @:test function."
+  },
+  "Main Function": {
+    "prefix": "main",
+    "body": [
+      "function main():Void {",
+      "\t$0",
+      "}"
+    ],
+    "description": "Declare a module-level main entry function."
+  },
+  "Function Declaration": {
+    "prefix": "fn",
+    "body": [
+      "function ${1:name}(${2:arg}:${3:Int}):${4:Void} {",
+      "\t$0",
+      "}"
+    ],
+    "description": "Declare a function."
+  },
+  "Async Function Declaration": {
+    "prefix": "afn",
+    "body": [
+      "async function ${1:name}(${2:arg}:${3:Int}):Future<${4:Void}> {",
+      "\t$0",
+      "}"
+    ],
+    "description": "Declare an async function returning a Future."
+  },
+  "Modern Property": {
+    "prefix": "prop",
+    "body": [
+      "public var ${1:name}:${2:Int} {",
+      "\tget return ${3:_name};",
+      "\tset(v) {",
+      "\t\t${4:_name} = v;",
+      "\t}",
+      "}"
+    ],
+    "description": "Declare a modern Haxeon property with get and set(v) accessors."
+  },
+  "Private-Set Property": {
+    "prefix": "privset",
+    "body": [
+      "public private(set) var ${1:name}:${2:Int} = ${3:0};"
+    ],
+    "description": "Declare a publicly readable, privately writable variable."
+  },
+  "Pattern Is Condition": {
+    "prefix": "ifis",
+    "body": [
+      "if (${1:expr} is ${2:Ok(value)}) {",
+      "\t$0",
+      "}"
+    ],
+    "description": "Pattern-matching if (expr is Pattern) condition."
+  },
+  "Switch Expression": {
+    "prefix": "switch",
+    "body": [
+      "switch ${1:expr} {",
+      "\tcase ${2:Pattern}:",
+      "\t\t$0",
+      "\tcase _:",
+      "}"
+    ],
+    "description": "Exhaustive switch statement or expression."
+  },
+  "Exclusive Range For Loop": {
+    "prefix": "forin",
+    "body": [
+      "for (${1:i} in ${2:0}...${3:n}) {",
+      "\t$0",
+      "}"
+    ],
+    "description": "Loop over an exclusive range (0...n)."
+  },
+  "Inclusive Range For Loop": {
+    "prefix": "forinc",
+    "body": [
+      "for (${1:i} in ${2:0}..=${3:n}) {",
+      "\t$0",
+      "}"
+    ],
+    "description": "Loop over an inclusive range (0..=n)."
+  },
+  "Scoped Resource Variable": {
+    "prefix": "scoped",
+    "body": [
+      "scoped var ${1:resource} = ${2:open()}?;",
+      "$0"
+    ],
+    "description": "Bind a scoped Disposable variable with automatic cleanup."
+  },
+  "Defer Block": {
+    "prefix": "defer",
+    "body": [
+      "defer {",
+      "\t$0",
+      "}"
+    ],
+    "description": "Schedule a defer cleanup block on scope exit."
+  },
+  "JSON Encode": {
+    "prefix": "jenc",
+    "body": [
+      "Json.encode(${1:value})"
+    ],
+    "description": "Encode a typed value to JSON with Json.encode."
+  },
+  "JSON Decode": {
+    "prefix": "jdec",
+    "body": [
+      "Json.decode<${1:Type}>(${2:text})?"
+    ],
+    "description": "Decode a typed value from JSON with Json.decode<T> and postfix ?."
+  },
+  "TOML Decode": {
+    "prefix": "tdec",
+    "body": [
+      "Toml.decode<${1:Type}>(${2:text})?"
+    ],
+    "description": "Decode a typed value from TOML with Toml.decode<T> and postfix ?."
+  }
+}

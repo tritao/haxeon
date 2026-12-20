@@ -317,14 +317,14 @@ private class IntColumnStorage extends Span<Int> {
 	public function take(bytes:haxe.io.Bytes, at:Int, count:Int):Void {
 		reserve(count);
 		if (count > 0)
-			CollectedBlocks.copy(base, 0, (bytes.getData():RawPtr<Int>), at, count * 4);
+			CollectedBlocks.copy(base, 0, (cast bytes.getData():RawPtr<Int>), at, count * 4);
 		length = count;
 	}
 
 	/** Copies the column's entries into `target` from byte `at`. */
 	public function writeTo(target:haxe.io.Bytes, at:Int):Void
 		if (length > 0)
-			CollectedBlocks.copy((target.getData():RawPtr<Int>), at, base, 0, length * 4);
+			CollectedBlocks.copy((cast target.getData():RawPtr<Int>), at, base, 0, length * 4);
 
 	public function writeToRaw(target:RawPtr<Int>, at:Int):Void
 		if (length > 0)
@@ -341,7 +341,7 @@ private class IntColumnStorage extends Span<Int> {
 	/** Copies `count` entries starting at `start` into `target` from byte `at`. */
 	public function writeSliceTo(start:Int, count:Int, target:haxe.io.Bytes, at:Int):Void
 		if (count > 0)
-			CollectedBlocks.copy((target.getData():RawPtr<Int>), at, base, start * 4, count * 4);
+			CollectedBlocks.copy((cast target.getData():RawPtr<Int>), at, base, start * 4, count * 4);
 
 	public function copy():IntColumnStorage {
 		var result = new IntColumnStorage();

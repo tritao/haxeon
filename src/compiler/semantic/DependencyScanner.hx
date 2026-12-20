@@ -824,6 +824,13 @@ class DependencyScanner {
 					if (mentioned != null)
 						mentioned.set(name, true);
 				}
+			case NativeAbstractType(declaration, _):
+				if (typeParameters == null || typeParameters.indexOf(declaration) < 0) {
+					if (names != null)
+						names.set(declaration, true);
+					if (mentioned != null)
+						mentioned.set(declaration, true);
+				}
 			case AppliedType(name, arguments):
 				if (name == "KeyValueIterable" && companionOwners != null)
 					companionOwners.set(name, true);

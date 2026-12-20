@@ -113,10 +113,11 @@ class GenericStructOwnerMain {
 	}
 
 	static function checkCallbackAllocations():Void {
-		var source = '@:nullSafety(Off) class CallbackCensus { static var value:hl.Abstract<"native_callback">; '
-			+ 'public static function prepare(callback:hl.Abstract<"native_callback">):Void value=callback; '
+		var source =
+			'@:nullSafety(Off) class CallbackCensus { static var value:runtime.NativeHandle<"native_callback">; '
+			+ 'public static function prepare(callback:runtime.NativeHandle<"native_callback">):Void value=callback; '
 			+ 'public static function perform(n:Int):Int { var count=0; for (_ in 0...n) if (identity(value)==value) count++; return count; } '
-			+ 'static function identity(callback:hl.Abstract<"native_callback">):hl.Abstract<"native_callback"> return callback; } '
+			+ 'static function identity(callback:runtime.NativeHandle<"native_callback">):runtime.NativeHandle<"native_callback"> return callback; } '
 			+ 'function main():Int return 42;';
 		for (inlineEnabled in [false, true]) for (target in [Wasm32, WasmGc]) {
 			// Typed for the target it lowers to: the standard library has a form for each (`std.thread.Mutex` has no natives on Wasm).

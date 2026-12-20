@@ -1,5 +1,7 @@
 package std.thread;
 
+import runtime.NativeHandle;
+
 #if wasm
 /**
  * An atomic boolean cell.
@@ -49,7 +51,7 @@ class AtomicBool {
  */
 @:threadSafe
 class AtomicBool {
-	final handle:hl.Abstract<"hx_atomic_bool">;
+	final handle:runtime.NativeHandle<"hx_atomic_bool">;
 
 	/** Creates an atomic boolean initialized to `initial` (defaults to `false`). */
 	public function new(initial:Bool = false)
@@ -76,18 +78,18 @@ class AtomicBool {
 }
 
 @:hlNative("haxeon_runtime", "__atomic_bool_create")
-internal extern function nativeAtomicBoolCreate(initial:Bool):hl.Abstract<"hx_atomic_bool">;
+internal extern function nativeAtomicBoolCreate(initial:Bool):runtime.NativeHandle<"hx_atomic_bool">;
 
 @:hlNative("haxeon_runtime", "__atomic_bool_load")
-internal extern function nativeAtomicBoolLoad(cell:hl.Abstract<"hx_atomic_bool">):Bool;
+internal extern function nativeAtomicBoolLoad(cell:runtime.NativeHandle<"hx_atomic_bool">):Bool;
 
 @:hlNative("haxeon_runtime", "__atomic_bool_store")
-internal extern function nativeAtomicBoolStore(cell:hl.Abstract<"hx_atomic_bool">, value:Bool):Void;
+internal extern function nativeAtomicBoolStore(cell:runtime.NativeHandle<"hx_atomic_bool">, value:Bool):Void;
 
 @:hlNative("haxeon_runtime", "__atomic_bool_exchange")
-internal extern function nativeAtomicBoolExchange(cell:hl.Abstract<"hx_atomic_bool">, value:Bool):Bool;
+internal extern function nativeAtomicBoolExchange(cell:runtime.NativeHandle<"hx_atomic_bool">, value:Bool):Bool;
 
 @:hlNative("haxeon_runtime", "__atomic_bool_compare_exchange")
-internal extern function nativeAtomicBoolCompareExchange(cell:hl.Abstract<"hx_atomic_bool">, expected:Bool,
+internal extern function nativeAtomicBoolCompareExchange(cell:runtime.NativeHandle<"hx_atomic_bool">, expected:Bool,
 		desired:Bool):Bool;
 #end

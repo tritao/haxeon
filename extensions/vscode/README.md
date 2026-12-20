@@ -1,7 +1,17 @@
 # Haxeon VS Code extension
 
-The extension provides Haxe language support, source debugging, and a realtime profiler. Put `haxeon` on
-`PATH` or set `haxeon.server.path` to the CLI executable. The language server uses `haxeon lsp` by default.
+The extension provides Haxeon language support, code snippets, Test Explorer integration, source debugging,
+and a realtime profiler. Put `haxeon` on `PATH` or set `haxeon.server.path` to the CLI executable. The
+language server uses `haxeon lsp` by default.
+
+## Snippets and Test Explorer
+
+Idiomatic Haxeon snippets are available in `.hx` files for types (`struct`, `enum`, `rawenum`, `class`,
+`interface`), functions and properties (`fn`, `afn`, `main`, `test`, `prop`, `privset`), control flow and
+cleanup (`ifis`, `switch`, `forin`, `forinc`, `scoped`, `defer`), and typed serialization (`jenc`, `jdec`,
+`tdec`).
+
+The Test Explorer discovers `@:test` functions in Haxeon projects and runs them via `haxeon test`.
 
 ## Debug a project
 

@@ -102,6 +102,12 @@
         "path": "./syntaxes/hxi.tmLanguage.json"
       }
     ],
+    "snippets": [
+      {
+        "language": "haxeon",
+        "path": "./snippets/haxeon.json"
+      }
+    ],
     "commands": [
       {"command": "haxeon.restartServer", "title": "Haxeon: Restart Language Server"},
       {"command": "haxeon.profiler.open", "title": "Haxeon: Open Realtime Profiler"},

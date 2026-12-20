@@ -15,3 +15,5 @@ from the directory that contains its `haxeon.toml`.
 9. [Abstracts](abstracts.md)
 10. [Errors as values](errors.md)
 11. [Runtime inspection with Mirror](reflection.md)
+12. [Typed JSON and TOML serialization](serialization.md)
+13. [Linting and rule groups](linting.md)

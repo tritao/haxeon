@@ -36,14 +36,14 @@ class ExternMain {
 		if (!inherited || !overridden)
 			throw "Extern class native library inheritance or method override was not preserved";
 		var bytesCompiler = new Compiler("stdlib");
-		bytesCompiler.update("hl/Bytes.hx", sys.io.File.getContent("stdlib/hl/Bytes.hx"));
+		bytesCompiler.update("runtime/RawBytes.hx", sys.io.File.getContent("stdlib/runtime/RawBytes.hx"));
 		bytesCompiler.update("Main.hx",
-			"function identity(value:hl.Bytes):hl.Bytes return value; function main():Int return 42;");
+			"function identity(value:runtime.RawBytes):runtime.RawBytes return value; function main():Int return 42;");
 		bytesCompiler.compile("Main");
 		var handleCompiler = new Compiler("stdlib");
-		handleCompiler.update("hl/Abstract.hx", sys.io.File.getContent("stdlib/hl/Abstract.hx"));
+		handleCompiler.update("runtime/NativeHandle.hx", sys.io.File.getContent("stdlib/runtime/NativeHandle.hx"));
 		handleCompiler.update("Main.hx",
-			'import hl.Abstract; function identity(value:Abstract<"module">):Abstract<"module"> return value; function main():Int return 42;');
+			'import runtime.NativeHandle; function identity(value:NativeHandle<"module">):NativeHandle<"module"> return value; function main():Int return 42;');
 		handleCompiler.compile("Main");
 		Sys.println("PASS: extern abstract receivers lower as native ABI argument zero");
 	}

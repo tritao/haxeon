@@ -2,7 +2,6 @@ package haxeon.platform.event;
 
 import haxeon.platform.NativeKitError;
 import haxeon.platform.NativeKitStatus;
-import haxeon.platform.async.Completion;
 import haxeon.platform.dialog.MessageAnswer;
 import nativekit.ffi.NativeKitTypes.EventKind;
 import nativekit.ffi.NativeKitTypes.MessageResult;

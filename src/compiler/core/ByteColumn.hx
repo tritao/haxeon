@@ -170,13 +170,13 @@ private class ByteColumnStorage extends Span<UInt8> {
 	public function take(bytes:haxe.io.Bytes, at:Int, count:Int):Void {
 		reserve(count);
 		if (count > 0)
-			CollectedBlocks.copy(base, 0, (bytes.getData():RawPtr<UInt8>), at, count);
+			CollectedBlocks.copy(base, 0, (cast bytes.getData():RawPtr<UInt8>), at, count);
 		length = count;
 	}
 
 	public function writeTo(target:haxe.io.Bytes, at:Int):Void
 		if (length > 0)
-			CollectedBlocks.copy((target.getData():RawPtr<UInt8>), at, base, 0, length);
+			CollectedBlocks.copy((cast target.getData():RawPtr<UInt8>), at, base, 0, length);
 
 	public function writeToRaw(target:RawPtr<UInt8>, at:Int):Void
 		if (length > 0)

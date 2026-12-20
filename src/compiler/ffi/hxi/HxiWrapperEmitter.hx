@@ -105,7 +105,8 @@ class HxiWrapperEmitter {
 							};
 						case _:
 							resultType = result.nullable
-								? 'Null<hl.Abstract<"native_pointer">>' : 'hl.Abstract<"native_pointer">';
+								? 'Null<runtime.NativeHandle<"native_pointer">>'
+								: 'runtime.NativeHandle<"native_pointer">';
 					}
 			var entryPair = HxiCallbackEmitter.entryCallbackPair(parameters, fn.arguments, abi, declarations, profile);
 			HxiCNativeEmitter.emitCNative(output, library, fn.symbol, signature, fn.blocking);

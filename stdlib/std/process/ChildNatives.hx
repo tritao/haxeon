@@ -3,11 +3,12 @@ package std.process;
 #if wasm
 #error "std.process is not available on Wasm: a Wasm module cannot start processes or read its own environment"
 #end
+import runtime.NativeHandle;
 import std.bytes.Bytes;
 import std.time.Duration;
 
 /** The runtime's child process (native/runtime/child_processes.c). */
-internal typedef ChildHandle = hl.Abstract<"hx_child_process">;
+internal typedef ChildHandle = runtime.NativeHandle<"hx_child_process">;
 
 /** What a wait waits for, and what it answers ready. */
 internal enum abstract Readiness(Int) to Int {
