@@ -1817,8 +1817,13 @@ class IrInliner extends IrFactSource implements compiler.ir.passes.cleanup.IrCop
 	static function cleanUpKept(working:IrBody, scratch:IrPassScratch):Null<IrBody> {
 		var body = working.forEditing(scratch.bodyBuilder), before = body.edits;
 		cleanUpPasses(body, scratch);
-		if (body.edits != before)
-			return body.freeze(true, scratch.bodyBuilder);
+		if (body.edits != before) {
+			var kept = body.freeze(true, scratch.bodyBuilder);
+			// A thaw the cleanup edited is done with once a compacted copy of it is what is kept.
+			if (kept != body && body != working)
+				body.recycle();
+			return kept;
+		}
 		if (body != working)
 			body.release(); // The unused thaw must give up its loan on the kept form.
 		return null;
@@ -3106,6 +3111,9 @@ class IrInliner extends IrFactSource implements compiler.ir.passes.cleanup.IrCop
 		return body;
 	}
 
+	/** How many callers deep `finishMemoizedWaves` follows the readers of a changed function when it counts its work. */
+	static inline final DIRTY_READER_DEPTH = 3;
+
 	/**
 	 * Memoized wave-parallel inlining for cold compile-server builds and large signature edits (`>= 64` dirty functions):
 	 * runs the exact same SCC-acyclic wave layering as `finishColdWaves`, keeps 1-file body edits on the serial path with
@@ -3116,23 +3124,53 @@ class IrInliner extends IrFactSource implements compiler.ir.passes.cleanup.IrCop
 		var queries = this.queries, memos = this.memos;
 		if (queries == null || memos == null)
 			return;
-		var count = functions.length, dirtyCount = 0;
+		// What is inlined again is counted before any memo is verified: a function whose source changed, and one whose memo read
+		// the form or the signature of such a function, a few callers deep. A declaration edit changes few sources and the forms
+		// of all that splice them; a reader counted here whose callee comes out as it was costs only the waves' preparation.
+		var count = functions.length, dirtyCount = 0, forms = queries.forms, callees = queries.callees;
+		var dirty:Array<Bool> = [for (_ in 0...count) false];
 		for (id in 0...count)
-			if (!queries.madeFrom(slots[id], functions[id].version))
+			if (!queries.madeFrom(slots[id], functions[id].version)) {
+				dirty[id] = true;
 				dirtyCount++;
+			}
+		var depth = 0, grew = dirtyCount > 0;
+		while (grew && dirtyCount < 64 && depth++ < DIRTY_READER_DEPTH) {
+			grew = false;
+			for (id in 0...count) {
+				if (dirty[id])
+					continue;
+				var slot = slots[id];
+				for (position in 0...forms.readsMade(slot)) {
+					var read = forms.readMade(slot, position), of = QueryRead.kind(read);
+					if (of != forms.index && of != callees.index)
+						continue;
+					var readSlot = QueryRead.key(read),
+						key = of == forms.index ? forms.keyOf(readSlot) : callees.keyOf(readSlot),
+						callee = key < 0 ? -1 : idOfKey(key);
+					if (callee >= 0 && dirty[callee]) {
+						dirty[id] = true;
+						dirtyCount++;
+						grew = true;
+						break;
+					}
+				}
+				if (dirtyCount >= 64)
+					break;
+			}
+		}
 		if (dirtyCount < 64)
 			return;
 		final resolved:IrMethodResolution = methodResolution();
 		resolved.materializeById(programIndex);
-		for (object in program.objects)
-			resolved.subtreeOf(object.name);
+		resolved.readySubtrees();
 		for (parent in subclasses.keys())
 			resolved.subtreeOf(parent);
-		// The waves read each function's source: held decoded once here, before they start, and frozen.
-		for (id in 0...count) {
-			memos.unpack(functions[id]);
-			sourceBody(functions[id]);
-		}
+		// A source the session holds decoded is frozen here, before the waves read it. One it holds packed stays packed until a
+		// wave is about to inline its function or a caller of it (`decodeSource`): a declaration edit inlines few of them again.
+		for (id in 0...count)
+			if (functions[id].bodyDecoded())
+				sourceBody(functions[id]);
 		var prePackets = packetNames();
 		var maxWaves = 8;
 		var levels:Array<Int> = [for (_ in 0...count) -1];
@@ -3204,8 +3242,10 @@ class IrInliner extends IrFactSource implements compiler.ir.passes.cleanup.IrCop
 					finish(id);
 				continue;
 			}
-			// Pre-decode any held spliceable callee forms referenced by this wave on the main thread.
+			// The sources this wave's workers read are decoded on the main thread: each function's own, and those of what it
+			// calls, which copy elision reads. Any held spliceable callee forms referenced by this wave are decoded too.
 			for (id in waveDirty) {
+				decodeSource(id);
 				var record = edgesOf(id);
 				for (site in record.sites) {
 					var target = if (site >= 0) functionId(site) else {
@@ -3213,6 +3253,8 @@ class IrInliner extends IrFactSource implements compiler.ir.passes.cleanup.IrCop
 							callee = resolveMethodReadOnly(resolved, record.receivers[method], record.methods[method]);
 						callee == null ? -1 : idOfName(callee);
 					};
+					if (target >= 0)
+						decodeSource(target);
 					if (target >= 0 && finished[target] && mayKeepForm(splices[target]) && done[target] == null
 						&& heldForms[target] != null)
 						finishedForm(target);
@@ -3238,6 +3280,15 @@ class IrInliner extends IrFactSource implements compiler.ir.passes.cleanup.IrCop
 				else
 					commitMemoWaveResult(id, res, queries, memos);
 			}
+		}
+	}
+
+	/** Holds function `id`'s source decoded and frozen for the workers of the wave about to run. The build's thread only. */
+	function decodeSource(id:Int):Void {
+		var fn = functions[id], memos = this.memos;
+		if (memos != null && !fn.bodyDecoded()) {
+			memos.unpack(fn);
+			sourceBody(fn);
 		}
 	}
 
@@ -3276,7 +3327,7 @@ class IrInliner extends IrFactSource implements compiler.ir.passes.cleanup.IrCop
 		if (allowInline) {
 			if (!canSkipInline)
 				body = inlineCallsMemoWave(id, body, worker, resolved, prePackets);
-			if (worker.deferred)
+			if (worker.deferred || worker.copyCallees.metPacked)
 				return null;
 		} else if (profile.packedValueFields)
 			IrScalarReplacement.runBody(body, worker.table, scratch, false, true);
@@ -3296,6 +3347,9 @@ class IrInliner extends IrFactSource implements compiler.ir.passes.cleanup.IrCop
 				cleanUpPasses(body, scratch);
 				cleanedBody = body.freeze(true, scratch.bodyBuilder);
 			}
+			// The body the passes edited is done with once compacted copies of it are what is kept.
+			if (body != formBody && body != cleanedBody)
+				body.recycle();
 		}
 		return worker.finishFunction(formBody, rule, cleanedBody, unchanged);
 	}
@@ -3600,6 +3654,7 @@ private class IrMemoWaveWorker {
 		absentSymbols = null;
 		absentNames = null;
 		copyCallees.consultedSources = null;
+		copyCallees.metPacked = false;
 	}
 
 	public inline function recordCallee(id:Int):Void {
@@ -3666,6 +3721,12 @@ private class IrMemoWaveCopyElisionCallees implements IrCopyElisionCallees {
 	final maxWalk:Int;
 	public var consultedSources:Null<Array<String>> = null;
 
+	/**
+	 * Whether copy elision asked for the source of a function the session holds packed, which only the build's thread decodes:
+	 * the function being inlined is then left to the serial path, and what was worked out of it is dropped.
+	 */
+	public var metPacked = false;
+
 	public function new(idsByKey:Array<Int>, functions:Array<IrFunction>, resolved:IrMethodResolution,
 			workerTable:IrObjectTable, maxWalk:Int) {
 		this.idsByKey = idsByKey;
@@ -3685,7 +3746,12 @@ private class IrMemoWaveCopyElisionCallees implements IrCopyElisionCallees {
 		var id = idsByKey[key];
 		if (id < 0)
 			return null;
-		return functions[id].body;
+		var fn = functions[id];
+		if (!fn.bodyDecoded()) {
+			metPacked = true;
+			return null;
+		}
+		return fn.body;
 	}
 
 	public function resolveMethod(receiver:IrType, method:String):Null<String> {

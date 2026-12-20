@@ -1331,12 +1331,32 @@ class IrBody #if haxeon extends runtime.memory.Span<Int> #end {
 	 * consumes its program, `CompileOptions.keepIr`). Blocks no other body shares go back to the collector at once, to hold the
 	 * next allocations; shared ones are only dropped. The body is empty after: a read of a row is out of range.
 	 */
-	public function release():Void {
+	public function release():Void
+		letGo(false);
+
+	/**
+	 * Lets the columns go as `release` does, with a block no other body shares kept as one of the thread's spare blocks, for
+	 * the next body that grows: for a pass that edits one body after another and keeps a compacted copy of each, whose last
+	 * and largest block would else be allocated again for every one.
+	 */
+	public function recycle():Void
+		letGo(true);
+
+	function letGo(spare:Bool):Void {
 		if (released)
 			return;
 		released = true;
-		if (ownsBlock())
-			freeBlock(currentBlock());
+		if (ownsBlock()) {
+			var slot = spare && draftOf == null ? IrEditBlock.find(length, false) : null;
+			if (slot == null)
+				freeBlock(currentBlock());
+			else {
+				if (slot.words > 0)
+					freeBlock(slot.block);
+				slot.block = currentBlock();
+				slot.words = length;
+			}
+		}
 		stopSharing();
 		numBlocks = 0;
 		aliases = null;

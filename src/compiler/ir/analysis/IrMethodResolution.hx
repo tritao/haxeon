@@ -213,6 +213,12 @@ class IrMethodResolution {
 	public function subtreeOf(typeName:String):Array<String> {
 		var result = subtree.get(typeName);
 		if (result == null) {
+			// Most classes have no subclass, and a caller that readies every class's subtree asks about each of them.
+			if (!children.exists(typeName)) {
+				result = [typeName];
+				subtree.set(typeName, result);
+				return result;
+			}
 			result = [];
 			var pending = [typeName], visited:Map<String, Bool> = [];
 			while (pending.length > 0) {
@@ -232,6 +238,14 @@ class IrMethodResolution {
 		}
 		return result;
 	}
+
+	/**
+	 * Readies the subtree of every class that has a subclass, for workers that then read them (`subtreeReadOnly`): a class with
+	 * none reads as not cached, which its readers take as the class alone, so readying it would only allocate.
+	 */
+	public function readySubtrees():Void
+		for (parent in children.keys())
+			subtreeOf(parent);
 
 	/** Thread-safe read-only lookup of a pre-populated `subtreeOf(typeName)` entry; returns null if not cached. */
 	public inline function subtreeReadOnly(typeName:String):Null<Array<String>>
