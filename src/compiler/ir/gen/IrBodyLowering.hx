@@ -1290,13 +1290,13 @@ class IrBodyLowering {
 		};
 	}
 
+	/**
+	 * Whether catch `c` is the only one of its try and ends rethrowing its binding unchanged, so the thrown value is rethrown as
+	 * it is. Only a catch that binds the thrown value itself (`TypeRelations.catchesEveryValue`) does: a catch of Exception binds
+	 * the exception that wraps a thrown non-exception, and `throw e` throws that wrapper, as in Haxe.
+	 */
 	static function isRethrowOnlyCatchInBody(body:TypedBody, c:TypedBodyCatch):Bool {
-		var catchType = body.types[c.type];
-		var catchesAll = TypeRelations.catchesEveryValue(catchType) || switch catchType {
-			case TInstance(_, name, _): name.name == StdlibNames.EXCEPTION;
-			default: false;
-		};
-		if (!catchesAll || c.stmtsCount == 0)
+		if (!TypeRelations.catchesEveryValue(body.types[c.type]) || c.stmtsCount == 0)
 			return false;
 		var target = body.locals[c.local];
 		var lastId:TypedStmtId = body.poolAt(c.stmtsStart + c.stmtsCount - 1);
