@@ -946,6 +946,11 @@ class FrontendTypingPhase {
 				var target = sourceUnit(fn);
 				selected.set(target, true);
 				invalidated.set(target, true);
+				// A specialization's method, whose source is the generic declaration's method, is typed again with its owner: the
+				// owner is kept whole (`retainedOwners`), or keeps a method (`ProgramTyper.canReuseOwnerMethod`), unless the method
+				// is invalidated by its own name.
+				if (fn.originKind == compiler.types.TypedAst.FunctionOriginKind.Specialization)
+					invalidated.set(unitName, true);
 			}
 			added = true;
 		}

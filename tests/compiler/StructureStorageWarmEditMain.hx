@@ -81,6 +81,17 @@ class StructureStorageWarmEditMain {
 					throw 'no boot function reads Pair\'s openness but they were made again as a whole after edit $index '
 						+ '(check: $check)';
 			});
+		// A `@:generic` class's method specialized at Pair is a unit of its own, which a specialization kept whole keeps. A build that
+		// does not index semantics, as the compile server's, lets go of its typed body, so Pair's flip must type it again rather
+		// than lower it from the IR the database holds.
+		var box = "@:generic class Box<T> { public var items:Array<T>; "
+			+ "public function new(items:Array<T>) this.items = items; public function first():T return items[0]; }";
+		var boxed = readers + "function boxed(p:Pair):Int return new Box([p]).first().x;\n";
+		var boxedClosed = "import Reader.Pair;\nfunction main():Int return Reader.boxed({x: 20, y: 22});",
+			boxedOpened = "import Reader.Pair;\nfunction main():Int { var d:Dynamic = {x: 20, y: 22}; var p:Pair = d; "
+				+ "return Reader.boxed(p); }";
+		var boxFiles = ["Box.hx" => box, "Reader.hx" => boxed, "Main.hx" => boxedClosed];
+		edits("Pair in a generic class's specialization", boxFiles, "Main.hx", [boxedOpened, boxedClosed], null, false);
 		// A helper taking a structure, inlined where a literal is passed, reads and writes the literal's record in place after
 		// inlining (`IrPostInlineCleanup`) only for a field the record stores as one slot: an edit making the held class a value
 		// type, or the literal one the helper does not see exactly, changes which accesses fold.
@@ -97,21 +108,22 @@ class StructureStorageWarmEditMain {
 
 	/**
 	 * Builds `files`, then sets `path` to each of `texts` in turn: each warm build is a fresh one's bytes, in a build as it is and
-	 * in one checking its reuse.
+	 * in one checking its reuse. The session's builds index semantics unless `indexSemantics` is false.
 	 */
 	static function edits(what:String, files:Map<String, String>, path:String, texts:Array<String>,
 			?after:(session:Compiler, warm:CompileResult, index:Int, check:Bool,
-		before:Int) -> Void):Void {
+		before:Int) -> Void, indexSemantics = true):Void {
 		var initial = Needed.present(files.get(path), 'initial $path');
 		for (check in [false, true]) {
 			files.set(path, initial);
 			var session = newCompiler(files, check);
-			session.compile("Main");
+			session.compile("Main", null, indexSemantics);
 			for (index in 0...texts.length) {
 				files.set(path, texts[index]);
 				session.update(path, texts[index]);
 				var before = session.state.queries.revision;
-				var warm = session.compile("Main"), fresh = newCompiler(files, false).compile("Main");
+				var warm = session.compile("Main", null, indexSemantics),
+					fresh = newCompiler(files, false).compile("Main");
 				var warmBytes = warm.artifact.hashLink().hashLinkBytes().flatten(),
 					freshBytes = fresh.artifact.hashLink().hashLinkBytes().flatten();
 				if (warmBytes.compare(freshBytes) != 0)
