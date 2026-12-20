@@ -55,14 +55,24 @@ struct Tabs implements Stateful<TabsState> implements Equatable {
 	public static final Rules:Array<StyleRule> = [
 		ThemeRules.rule(ThemeRules.select(Button.Kind, HeaderClass), [
 			StyleValue.numberToken(StyleProperty.FontSize, \ThemeTokens.tabHeaderFontSize),
+			StyleValue.colorToken(StyleProperty.TextColor, \ThemeTokens.textSecondary),
 			StyleValue.background(ThemeRules.Clear),
-			StyleValue.padding(Insets(10.0, 6.0, 10.0, 6.0)),
-			StyleValue.radius(CornerRadii.all(0.0))
+			StyleValue.padding(Insets(12.0, 6.0, 12.0, 6.0)),
+			StyleValue.radius(CornerRadii(4.0, 4.0, 0.0, 0.0))
 		]),
-		ThemeRules.background(Button.Kind, \ThemeTokens.surfaceHover, HeaderClass, StyleState.Hovered),
-		ThemeRules.background(Button.Kind, \ThemeTokens.surfaceRaised, HeaderClass, StyleState.Selected),
+		ThemeRules.rule(ThemeRules.select(Button.Kind, HeaderClass, StyleState.Hovered), [
+			StyleValue.colorToken(StyleProperty.Background, \ThemeTokens.surfaceHover),
+			StyleValue.colorToken(StyleProperty.TextColor, \ThemeTokens.textPrimary)
+		]),
+		ThemeRules.rule(ThemeRules.select(Button.Kind, HeaderClass, StyleState.Focused), [
+			StyleValue.borderWidth(0.0),
+			StyleValue.colorToken(StyleProperty.Background, \ThemeTokens.surfaceHover)
+		]),
+		ThemeRules.rule(ThemeRules.select(Button.Kind, HeaderClass, StyleState.Selected), [
+			StyleValue.colorToken(StyleProperty.Background, \ThemeTokens.surface),
+			StyleValue.colorToken(StyleProperty.TextColor, \ThemeTokens.textPrimary)
+		]),
 		ThemeRules.clearBackground(Button.Kind, HeaderClass, StyleState.Disabled),
-		ThemeRules.border(Button.Kind, \ThemeTokens.focusRing, 1.0, HeaderClass, StyleState.Focused),
 		ThemeRules.clearBackground(Button.Kind, CloseClass),
 		ThemeRules.clearBackground(Button.Kind, CloseClass, StyleState.Focused),
 		ThemeRules.clearBackground(Button.Kind, CloseClass, StyleState.Pressed),
@@ -234,7 +244,7 @@ struct Tabs implements Stateful<TabsState> implements Equatable {
 			width = LayoutAxis.fit(),
 			height = LayoutAxis.fixed(context.theme.tokens.tabHeaderHeight),
 			direction = LayoutDirection.LeftToRight,
-			childGap = 4.0
+			childGap = 2.0
 		};
 		var strip = context.createNode(context.rootId("tab-strip"), LayoutVisualKind.Box, stripStyle);
 		var buttonNodes:Array<ViewRoot> = [];
@@ -320,10 +330,12 @@ struct Tabs implements Stateful<TabsState> implements Equatable {
 			header.add(headerContent);
 			// Inactive accents are fully transparent and have no layout or hit-test effect.
 			if (tabKey == active) {
+				var indicatorHeight = 2.0;
 				var indicatorStyle = LayoutStyle {
 					width = LayoutAxis.grow(),
-					height = LayoutAxis.fixed(2.0),
+					height = LayoutAxis.fixed(indicatorHeight),
 					positioning = haxeon.ui.LayoutStyle.LayoutPositioning.Absolute,
+					positionY = (context.theme.tokens.tabHeaderHeight - indicatorHeight).max(0.0),
 					zIndex = 1,
 					clipToParent = true,
 					background = context.theme.tokens.accent

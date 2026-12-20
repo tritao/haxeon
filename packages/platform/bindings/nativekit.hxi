@@ -6460,9 +6460,10 @@ interface NativeKit @target("portable") @library("nativekit") {
 		 */
 		high_contrast: u32;
 		/**
-		 * Reserved; set to zero.
+		 * The user's text size as a multiple of the platform's default (1 at the default, 1.5 for
+		 * half as large again), or 0 when the platform reports none.
 		 */
-		reserved: u32;
+		text_scale: f32;
 		/**
 		 * Reserved for future appearance information; set all elements to zero.
 		 */

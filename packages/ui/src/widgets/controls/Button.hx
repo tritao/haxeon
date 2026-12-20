@@ -227,9 +227,11 @@ struct Button implements Component implements Equatable {
 		var needsForeground = (leading == null && leadingIcon != null)
 			|| (trailingView == null && trailingIcon != null)
 			|| (customLabel == null && !label.isEmpty());
+		var preferredForeground = variant == ButtonVariant.Primary ? context.theme.tokens.textOnAccent
+			: (computed.has(StyleProperty.TextColor) ? computed.getColor(StyleProperty.TextColor)
+			: context.theme.tokens.textPrimary);
 		var foreground = needsForeground ? context.theme.buttonLabelColor(enabled,
-			resolvedStyle.background,
-			variant == ButtonVariant.Primary ? context.theme.tokens.textOnAccent : context.theme.tokens.textPrimary)
+			resolvedStyle.background, preferredForeground)
 			: context.theme.tokens.textPrimary;
 		if (leading != null) node.add(context.buildStyledChild(LeadingKey, computed, leading));
 		else if (leadingIcon != null) node.add(context.buildKeyed(LeadingKey,

@@ -235,6 +235,11 @@ internal class HostedUiApp implements App {
 
 	public function frame(tick:FrameTick, acquired:SurfaceFrame):Void {
 		if (ui.state != UiHostLifecycle.Running) return;
+		var size = NativeKit.nk_window_get_size(context.window);
+		if (size.status == NativeResult.Ok && size.out_width > 0 && size.out_height > 0) {
+			logicalWidth = size.out_width;
+			logicalHeight = size.out_height;
+		}
 		ui.setScale(tick.width / logicalWidth);
 		ui.resize(logicalWidth, logicalHeight, tick.width, tick.height);
 		ui.setSurfaceReady(true);

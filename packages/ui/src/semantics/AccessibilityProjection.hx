@@ -319,6 +319,13 @@ internal class AccessibilityProjection {
 				if (node == null) continue;
 				if (records.exists(id)) {
 					if (refreshedAt.get(id) != stamp) refresh(node);
+					// A floating child clipped to `node` derives its clip from `node.viewportBounds()`,
+					// so resizing `node` must also refresh any such child even if the child did not move.
+					for (child in node.children) {
+						var childId = child.id.value;
+						if (floatsClipped(child) && records.exists(childId) && refreshedAt.get(childId) != stamp)
+							refresh(child);
+					}
 				} else refreshBelow(node);
 			}
 			for (index in 0...visitedIds.count()) {
