@@ -3,6 +3,8 @@ package haxeon.ui.style;
 
 import haxeon.ui.Color;
 import haxeon.ui.Insets;
+import haxeon.ui.Length;
+import haxeon.ui.LengthUnit;
 import haxeon.ui.LayoutAxis;
 import haxeon.ui.LayoutStyle;
 import haxeon.ui.Paint;
@@ -14,6 +16,7 @@ import haxeon.ui.style.StyleProperty.StyleBooleanProperty;
 import haxeon.ui.style.StyleProperty.StyleColorProperty;
 import haxeon.ui.style.StyleProperty.StyleInsetsProperty;
 import haxeon.ui.style.StyleProperty.StyleIntegerProperty;
+import haxeon.ui.style.StyleProperty.StyleLengthProperty;
 import haxeon.ui.style.StyleProperty.StyleNumberProperty;
 import haxeon.ui.style.StyleProperty.StylePropertyBase;
 import haxeon.ui.style.StyleProperty.StyleRadiiProperty;
@@ -123,7 +126,11 @@ class StyleValue {
 
 	/** Creates a typed declaration for an arbitrary property of the corresponding kind. */
 	public static function number(property:StyleNumberProperty, value:Float):StyleValue
-		return StyleFloatValue(property, value);
+		return StyleFloatValue(property, value, LengthUnit.Px);
+
+	/** Sets the length property `property` to `amount` of `unit`. */
+	public static function length(property:StyleLengthProperty, amount:Float, unit:LengthUnit):StyleValue
+		return StyleFloatValue(property, amount, unit);
 
 	/** Sets the color property `property`. */
 	public static function color(property:StyleColorProperty, value:Color):StyleValue
@@ -137,13 +144,16 @@ class StyleValue {
 	public static function integer(property:StyleIntegerProperty, value:Int):StyleValue
 		return StyleScalarValue(property, value);
 
-	/** Sets the sizing property `property`. */
-	public static function axis(property:StyleAxisProperty, value:LayoutAxis):StyleValue
-		return StyleAxisValue(property, value);
+	/**
+	 * Sets the sizing property `property`, its value (when fixed), minimum and maximum in `unit`; a percentage and a grow
+	 * weight are not lengths.
+	 */
+	public static function axis(property:StyleAxisProperty, value:LayoutAxis, unit:LengthUnit = Px):StyleValue
+		return StyleAxisValue(property, value, unit);
 
-	/** Sets the insets property `property`. */
-	public static function insets(property:StyleInsetsProperty, value:Insets):StyleValue
-		return StyleInsetsValue(property, value);
+	/** Sets the insets property `property`, each side in `unit`. */
+	public static function insets(property:StyleInsetsProperty, value:Insets, unit:LengthUnit = Px):StyleValue
+		return StyleInsetsValue(property, value, unit);
 
 	/**
 	 * Sets the color property `property` to the theme token `token` (`\ThemeTokens.accent`): the value the active
@@ -156,29 +166,34 @@ class StyleValue {
 	public static function numberToken(property:StyleNumberProperty, token:KeyPath<ThemeTokens, Float>):StyleValue
 		return StyleNumberTokenValue(property, token);
 
+	/** Sets the length property `property` to the theme token `token`, in the token's own unit, as `colorToken` does. */
+	public static function lengthToken(property:StyleLengthProperty, token:KeyPath<ThemeTokens, Length>):StyleValue
+		return StyleLengthTokenValue(property, token);
+
 	/** Sets `StyleProperty.FontWeight` to the theme token `token`, as `colorToken` does. */
 	public static function fontWeightToken(token:KeyPath<ThemeTokens, haxeon.ui.TextStyle.FontWeight>):StyleValue
 		return StyleFontWeightTokenValue(token);
 
-	/** Sets the insets property `property` to the theme token `token`, as `colorToken` does. */
-	public static function insetsToken(property:StyleInsetsProperty, token:KeyPath<ThemeTokens, Insets>):StyleValue
-		return StyleInsetsTokenValue(property, token);
+	/** Sets the insets property `property` to the theme token `token`, each side in `unit`, as `colorToken` does. */
+	public static function insetsToken(property:StyleInsetsProperty, token:KeyPath<ThemeTokens, Insets>,
+			unit:LengthUnit = Px):StyleValue
+		return StyleInsetsTokenValue(property, token, unit);
 
-	/** Sets `StyleProperty.Radius`: every corner to the theme token `token`. */
-	public static function radiusToken(token:KeyPath<ThemeTokens, Float>):StyleValue
-		return StyleRadiusTokenValue(token);
+	/** Sets `StyleProperty.Radius`: every corner to the theme token `token`, in `unit`. */
+	public static function radiusToken(token:KeyPath<ThemeTokens, Float>, unit:LengthUnit = Px):StyleValue
+		return StyleRadiusTokenValue(token, unit);
 
 	/** Sets the transform property `property`. */
 	public static function matrix(property:StyleTransformProperty, value:Transform2D):StyleValue
 		return StyleTransformValue(property, value);
 
 	/** Sets `StyleProperty.Width`. */
-	public static function width(value:LayoutAxis):StyleValue
-		return StyleAxisValue(StyleProperty.Width, value);
+	public static function width(value:LayoutAxis, unit:LengthUnit = Px):StyleValue
+		return StyleAxisValue(StyleProperty.Width, value, unit);
 
 	/** Sets `StyleProperty.Height`. */
-	public static function height(value:LayoutAxis):StyleValue
-		return StyleAxisValue(StyleProperty.Height, value);
+	public static function height(value:LayoutAxis, unit:LengthUnit = Px):StyleValue
+		return StyleAxisValue(StyleProperty.Height, value, unit);
 
 	/** Sets `StyleProperty.Direction`. */
 	public static function direction(value:LayoutDirection):StyleValue
@@ -202,19 +217,19 @@ class StyleValue {
 
 	/** Sets `StyleProperty.AspectRatio`. */
 	public static function aspectRatio(value:Float):StyleValue
-		return StyleFloatValue(StyleProperty.AspectRatio, value);
+		return StyleFloatValue(StyleProperty.AspectRatio, value, LengthUnit.Px);
 
 	/** Sets `StyleProperty.WrapMode`. */
 	public static function wrapMode(value:LayoutWrapMode):StyleValue
 		return StyleScalarValue(StyleProperty.WrapMode, StyleScalarValue.fromWrapMode(value));
 
 	/** Sets `StyleProperty.RowGap`. */
-	public static function rowGap(value:Float):StyleValue
-		return StyleFloatValue(StyleProperty.RowGap, value);
+	public static function rowGap(value:Float, unit:LengthUnit = Px):StyleValue
+		return StyleFloatValue(StyleProperty.RowGap, value, unit);
 
 	/** Sets `StyleProperty.ColumnGap`. */
-	public static function columnGap(value:Float):StyleValue
-		return StyleFloatValue(StyleProperty.ColumnGap, value);
+	public static function columnGap(value:Float, unit:LengthUnit = Px):StyleValue
+		return StyleFloatValue(StyleProperty.ColumnGap, value, unit);
 
 	/** Sets `StyleProperty.AlignSelfX`. */
 	public static function alignSelfX(value:LayoutSelfAlignment):StyleValue
@@ -237,32 +252,32 @@ class StyleValue {
 		return StyleColorValue(StyleProperty.Background, value);
 
 	/** Sets `StyleProperty.Padding`. */
-	public static function padding(value:Insets):StyleValue
-		return StyleInsetsValue(StyleProperty.Padding, value);
+	public static function padding(value:Insets, unit:LengthUnit = Px):StyleValue
+		return StyleInsetsValue(StyleProperty.Padding, value, unit);
 
 	/** Sets `StyleProperty.Transform`. */
 	public static function transform(value:Transform2D):StyleValue
 		return StyleTransformValue(StyleProperty.Transform, value);
 
 	/** Sets `StyleProperty.Padding`: `horizontal` on the left and right, `vertical` on the top and bottom. */
-	public static function paddingSymmetric(horizontal:Float, vertical:Float):StyleValue
-		return padding(Insets(horizontal, vertical, horizontal, vertical));
+	public static function paddingSymmetric(horizontal:Float, vertical:Float, unit:LengthUnit = Px):StyleValue
+		return padding(Insets(horizontal, vertical, horizontal, vertical), unit);
 
 	/** Sets `StyleProperty.Radius`. */
-	public static function radius(value:CornerRadii):StyleValue
-		return StyleRadiiValue(StyleProperty.Radius, value);
+	public static function radius(value:CornerRadii, unit:LengthUnit = Px):StyleValue
+		return StyleRadiiValue(StyleProperty.Radius, value, unit);
 
 	/** Sets `StyleProperty.TextColor`. */
 	public static function textColor(value:Color):StyleValue
 		return StyleColorValue(StyleProperty.TextColor, value);
 
 	/** Sets `StyleProperty.FontSize`. */
-	public static function fontSize(value:Float):StyleValue
-		return StyleFloatValue(StyleProperty.FontSize, value);
+	public static function fontSize(value:Float, unit:LengthUnit = Px):StyleValue
+		return StyleFloatValue(StyleProperty.FontSize, value, unit);
 
 	/** Sets `StyleProperty.LetterSpacing`. */
-	public static function letterSpacing(value:Float):StyleValue
-		return StyleFloatValue(StyleProperty.LetterSpacing, value);
+	public static function letterSpacing(value:Float, unit:LengthUnit = Px):StyleValue
+		return StyleFloatValue(StyleProperty.LetterSpacing, value, unit);
 
 	/** Sets `StyleProperty.Font`. */
 	public static function font(value:haxeon.ui.FontCollection.FontFamily):StyleValue
@@ -289,8 +304,8 @@ class StyleValue {
 		return StyleScalarValue(StyleProperty.TextAlignment, TextCodes.alignment(value));
 
 	/** Sets `StyleProperty.LineHeight`: the distance between baselines, or 0 for the font's own. */
-	public static function lineHeight(value:Float):StyleValue
-		return StyleFloatValue(StyleProperty.LineHeight, value);
+	public static function lineHeight(value:Float, unit:LengthUnit = Px):StyleValue
+		return StyleFloatValue(StyleProperty.LineHeight, value, unit);
 
 	/** Sets `StyleProperty.TextDirection`. */
 	public static function textDirection(value:haxeon.ui.TextStyle.TextDirection):StyleValue
@@ -305,27 +320,27 @@ class StyleValue {
 		return StyleColorValue(StyleProperty.BorderColor, value);
 
 	/** Sets `StyleProperty.BorderWidth`. */
-	public static function borderWidth(value:Float):StyleValue
-		return StyleFloatValue(StyleProperty.BorderWidth, value);
+	public static function borderWidth(value:Float, unit:LengthUnit = Px):StyleValue
+		return StyleFloatValue(StyleProperty.BorderWidth, value, unit);
 
 	/** Sets `StyleProperty.ShadowColor`. */
 	public static function shadowColor(value:Color):StyleValue
 		return StyleColorValue(StyleProperty.ShadowColor, value);
 
 	/** Sets both shadow offsets. */
-	public static function shadowOffset(x:Float, y:Float):Array<StyleValue>
+	public static function shadowOffset(x:Float, y:Float, unit:LengthUnit = Px):Array<StyleValue>
 		return [
-			StyleFloatValue(StyleProperty.ShadowOffsetX, x),
-			StyleFloatValue(StyleProperty.ShadowOffsetY, y)
+			StyleFloatValue(StyleProperty.ShadowOffsetX, x, unit),
+			StyleFloatValue(StyleProperty.ShadowOffsetY, y, unit)
 		];
 
 	/** Sets `StyleProperty.ShadowBlur`. */
-	public static function shadowBlur(value:Float):StyleValue
-		return StyleFloatValue(StyleProperty.ShadowBlur, value);
+	public static function shadowBlur(value:Float, unit:LengthUnit = Px):StyleValue
+		return StyleFloatValue(StyleProperty.ShadowBlur, value, unit);
 
 	/** Sets `StyleProperty.ShadowSpread`. */
-	public static function shadowSpread(value:Float):StyleValue
-		return StyleFloatValue(StyleProperty.ShadowSpread, value);
+	public static function shadowSpread(value:Float, unit:LengthUnit = Px):StyleValue
+		return StyleFloatValue(StyleProperty.ShadowSpread, value, unit);
 
 	/** Sets `StyleProperty.Decorations`. */
 	public static function decorations(value:DecorationChain):StyleValue
@@ -333,7 +348,7 @@ class StyleValue {
 
 	/** Sets `StyleProperty.Opacity`. */
 	public static function opacity(value:Float):StyleValue
-		return StyleFloatValue(StyleProperty.Opacity, value);
+		return StyleFloatValue(StyleProperty.Opacity, value, LengthUnit.Px);
 
 	/** Sets `StyleProperty.Effects`. */
 	public static function effects(value:EffectChain):StyleValue
@@ -392,15 +407,18 @@ private class StyleColorValue extends StyleValue {
 }
 
 private class StyleInsetsValue extends StyleValue {
-	public function new(property:StyleInsetsProperty, public final value:Insets) {
+	public function new(property:StyleInsetsProperty, public final value:Insets, public final unit:LengthUnit) {
 		super(property);
 	}
-	override function writeTo(style:StyleBuilder, source:Null<StyleSource>):Void
+	override function writeTo(style:StyleBuilder, source:Null<StyleSource>):Void {
 		style.setInsets(cast property, value, source);
+		style.markUnit(property, unit);
+	}
 	override public function inspect():Dynamic return value;
 	override public function sameAs(other:StyleValue):Bool
 		return other != null && property == other.property && (other is StyleInsetsValue)
-			&& std.Equality.equals(value, (cast other:StyleInsetsValue).value);
+			&& std.Equality.equals(value, (cast other:StyleInsetsValue).value)
+			&& unit == (cast other:StyleInsetsValue).unit;
 }
 
 private class StyleGridValue extends StyleValue {
@@ -428,31 +446,38 @@ private class StyleGridItemValue extends StyleValue {
 }
 
 private class StyleRadiiValue extends StyleValue {
-	public function new(property:StyleRadiiProperty, public final value:CornerRadii) {
+	public function new(property:StyleRadiiProperty, public final value:CornerRadii, public final unit:LengthUnit) {
 		super(property);
 	}
-	override function writeTo(style:StyleBuilder, source:Null<StyleSource>):Void
+	override function writeTo(style:StyleBuilder, source:Null<StyleSource>):Void {
 		style.setRadii(cast property, value, source);
+		style.markUnit(property, unit);
+	}
 	override public function inspect():Dynamic return value;
 	override public function sameAs(other:StyleValue):Bool
 		return other != null && property == other.property && (other is StyleRadiiValue)
-			&& std.Equality.equals(value, (cast other:StyleRadiiValue).value);
+			&& std.Equality.equals(value, (cast other:StyleRadiiValue).value)
+			&& unit == (cast other:StyleRadiiValue).unit;
 	override public function interpolateTo(other:StyleValue, amount:Float):StyleValue {
-		if (other.property != property) throw Exception("Style property does not support interpolation");
-		return StyleRadiiValue(cast property, value.interpolate(StyleValue.radiiOf(other), amount));
+		if (other.property != property || unit != (cast other:StyleRadiiValue).unit)
+			throw Exception("Style property does not support interpolation");
+		return StyleRadiiValue(cast property, value.interpolate(StyleValue.radiiOf(other), amount), unit);
 	}
 }
 
 private class StyleAxisValue extends StyleValue {
-	public function new(property:StyleAxisProperty, public final value:LayoutAxis) {
+	public function new(property:StyleAxisProperty, public final value:LayoutAxis, public final unit:LengthUnit) {
 		super(property);
 	}
-	override function writeTo(style:StyleBuilder, source:Null<StyleSource>):Void
+	override function writeTo(style:StyleBuilder, source:Null<StyleSource>):Void {
 		style.setAxis(cast property, value, source);
+		style.markUnit(property, unit);
+	}
 	override public function inspect():Dynamic return value;
 	override public function sameAs(other:StyleValue):Bool
 		return other != null && property == other.property && (other is StyleAxisValue)
-			&& std.Equality.equals(value, (cast other:StyleAxisValue).value);
+			&& std.Equality.equals(value, (cast other:StyleAxisValue).value)
+			&& unit == (cast other:StyleAxisValue).unit;
 }
 
 private class StyleTransformValue extends StyleValue {
@@ -468,20 +493,23 @@ private class StyleTransformValue extends StyleValue {
 }
 
 private class StyleFloatValue extends StyleValue {
-	public function new(property:StyleNumberProperty, public final value:Float) {
+	/* `unit` is `Px` but for a length property's (`StyleValue.length`). */
+	public function new(property:StyleNumberProperty, public final value:Float, public final unit:LengthUnit) {
 		super(property);
 	}
-	override function writeTo(style:StyleBuilder, source:Null<StyleSource>):Void
+	override function writeTo(style:StyleBuilder, source:Null<StyleSource>):Void {
 		style.setNumber(cast property, value, source);
+		style.markUnit(property, unit);
+	}
 	override public function inspect():Dynamic return value;
 	override public function sameAs(other:StyleValue):Bool
 		return other != null && property == other.property && (other is StyleFloatValue)
-			&& value == (cast other:StyleFloatValue).value;
+			&& value == (cast other:StyleFloatValue).value && unit == (cast other:StyleFloatValue).unit;
 	override public function interpolateTo(other:StyleValue, amount:Float):StyleValue {
-		if (!property.hasInterpolation
-			|| other.property != property) throw Exception("Style property does not support interpolation");
+		if (!property.hasInterpolation || other.property != property || unit != (cast other:StyleFloatValue).unit)
+			throw Exception("Style property does not support interpolation");
 		var target = (cast other:StyleFloatValue).value;
-		return StyleFloatValue(cast property, value + (target - value) * amount);
+		return StyleFloatValue(cast property, value + (target - value) * amount, unit);
 	}
 }
 
@@ -701,11 +729,13 @@ private class StyleFontWeightTokenValue extends StyleValue {
 }
 
 private class StyleRadiusTokenValue extends StyleValue {
-	public function new(public final token:KeyPath<ThemeTokens, Float>) {
+	public function new(public final token:KeyPath<ThemeTokens, Float>, public final unit:LengthUnit) {
 		super(StyleProperty.Radius);
 	}
-	override function writeTo(style:StyleBuilder, source:Null<StyleSource>):Void
+	override function writeTo(style:StyleBuilder, source:Null<StyleSource>):Void {
 		style.setRadii(StyleProperty.Radius, CornerRadii.all(token.get(style.themeTokens())), source);
+		style.markUnit(property, unit);
+	}
 	override function readTokens(tokens:ThemeTokens, values:Null<Array<Float>>):Void {
 		var radius = token.get(tokens);
 		if (values != null) values.push(radius);
@@ -713,15 +743,18 @@ private class StyleRadiusTokenValue extends StyleValue {
 	override public function inspect():Dynamic return token;
 	override public function sameAs(other:StyleValue):Bool
 		return other != null && property == other.property && (other is StyleRadiusTokenValue)
-			&& token == (cast other:StyleRadiusTokenValue).token;
+			&& token == (cast other:StyleRadiusTokenValue).token && unit == (cast other:StyleRadiusTokenValue).unit;
 }
 
 private class StyleInsetsTokenValue extends StyleValue {
-	public function new(property:StyleInsetsProperty, public final token:KeyPath<ThemeTokens, Insets>) {
+	public function new(property:StyleInsetsProperty, public final token:KeyPath<ThemeTokens, Insets>,
+			public final unit:LengthUnit) {
 		super(property);
 	}
-	override function writeTo(style:StyleBuilder, source:Null<StyleSource>):Void
+	override function writeTo(style:StyleBuilder, source:Null<StyleSource>):Void {
 		style.setInsets(cast property, token.get(style.themeTokens()), source);
+		style.markUnit(property, unit);
+	}
 	override function readTokens(tokens:ThemeTokens, values:Null<Array<Float>>):Void {
 		var insets = token.get(tokens);
 		if (values != null) {
@@ -734,5 +767,27 @@ private class StyleInsetsTokenValue extends StyleValue {
 	override public function inspect():Dynamic return token;
 	override public function sameAs(other:StyleValue):Bool
 		return other != null && property == other.property && (other is StyleInsetsTokenValue)
-			&& token == (cast other:StyleInsetsTokenValue).token;
+			&& token == (cast other:StyleInsetsTokenValue).token && unit == (cast other:StyleInsetsTokenValue).unit;
+}
+
+private class StyleLengthTokenValue extends StyleValue {
+	public function new(property:StyleLengthProperty, public final token:KeyPath<ThemeTokens, Length>) {
+		super(property);
+	}
+	override function writeTo(style:StyleBuilder, source:Null<StyleSource>):Void {
+		var length = token.get(style.themeTokens());
+		style.setNumber(cast property, length.amount, source);
+		style.markUnit(property, length.unit);
+	}
+	override function readTokens(tokens:ThemeTokens, values:Null<Array<Float>>):Void {
+		var length = token.get(tokens);
+		if (values != null) {
+			values.push(length.amount);
+			values.push(length.unit == LengthUnit.Px ? 0 : length.unit == LengthUnit.Em ? 1 : 2);
+		}
+	}
+	override public function inspect():Dynamic return token;
+	override public function sameAs(other:StyleValue):Bool
+		return other != null && property == other.property && (other is StyleLengthTokenValue)
+			&& token == (cast other:StyleLengthTokenValue).token;
 }

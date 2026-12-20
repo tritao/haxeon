@@ -41,6 +41,14 @@ struct LayoutAxis implements Hashable implements Diffable {
 	/** Fills the parent's available size on this axis without consuming main-axis grow space. */
 	public static function stretch():LayoutAxis
 		return percent(1.0);
+
+	/**
+	 * This axis with its lengths multiplied by `size`: the value of a fixed axis, and the minimum and maximum. A percentage
+	 * and a grow weight are not lengths and stay.
+	 */
+	public function scaledLengths(size:Float):LayoutAxis
+		return LayoutAxis(sizing, sizing == LayoutSizing.Fixed ? value * size : value, min * size, max * size,
+			growWeight);
 }
 
 /** How one axis of a node is sized: to its content, to the room left, to a fixed size, or to a share of its parent. */

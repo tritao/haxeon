@@ -29,6 +29,7 @@ struct DefaultTextStyle implements View implements Equatable {
 	/** Builds `child` under the inherited style with `style`'s text properties set over it. */
 	public function build(context:BuildContext):ViewRoot {
 		var edited = context.inheritedOrRoot().edit();
+		edited.rootSize = context.rootSize();
 		var changes = style;
 		for (declaration in changes.declarations()) declaration.applyTo(edited, Source);
 		return context.withStyleParent(edited.build(), () -> child.view.build(context));

@@ -8,6 +8,7 @@ import haxeon.ui.Insets;
 import haxeon.ui.IntNodeMap;
 import haxeon.ui.LayoutAxis;
 import haxeon.ui.LayoutStyle;
+import haxeon.ui.LengthUnit;
 import haxeon.ui.Transform2D;
 import haxeon.ui.animation.Animation;
 import haxeon.ui.animation.AnimationController;
@@ -423,11 +424,20 @@ internal class StyleResolver {
 
 		var result = defaultStyle.edit();
 		result.tokens = tokens;
+		result.rootSize = tokens.rootFontSize * (environment == null ? 1.0 : environment.textScale);
 
 		if (parent != null)
 			for (property in ComputedStyle.inheritedProperties())
 				if (parent.has(property))
 					result.inherit(parent, property);
+		if (parent != null && parent.has(StyleProperty.FontSize))
+			result.parentFontSize = parent.getNumber(StyleProperty.FontSize);
+		else {
+			// With nothing to inherit, the font size is a rem, as is a font size in ems.
+			result.parentFontSize = result.rootSize;
+			StyleProperty.FontSize.writePath.set(result, 1.0);
+			result.markUnit(StyleProperty.FontSize, LengthUnit.Rem);
+		}
 
 		applySheet(result, target, theme, false, "theme", environment);
 		applySheet(result, target, application, false, "application", environment);
@@ -437,7 +447,12 @@ internal class StyleResolver {
 		applySheet(result, target, application, true, "application-state", environment, ownsBackground);
 		applyScoped(result, target, scoped, true, environment, ownsBackground);
 		applyLocal(result, local);
-		var transitions = applyTransitions(result, target, theme, application, scoped);
+		// The font size first, with its transition, so the lengths in ems follow it as it animates; the other
+		// transitions interpolate pixels.
+		result.resolveFontSize();
+		var transitions = applyTransitions(result, target, theme, application, scoped, true, null);
+		result.resolveLengths();
+		transitions = applyTransitions(result, target, theme, application, scoped, false, transitions);
 		if (localTextColor != null) result.setColor(StyleProperty.TextColor, localTextColor, LocalTextSource);
 		var style = result.build();
 		// A style caught mid-animation depends on scheduler time and is not kept.
@@ -919,32 +934,39 @@ internal class StyleResolver {
 	 */
 	function applyTransitions(result:StyleBuilder, target:StyleTarget,
 			theme:Null<StyleSheet>, application:Null<StyleSheet>,
-			scoped:Null<StyleScope>):Null<StyleResolverTransitions> {
+			scoped:Null<StyleScope>, fontSize:Bool,
+			applied:Null<StyleResolverTransitions>):Null<StyleResolverTransitions> {
 		var fn = StyleTransition.applier;
-		return fn == null ? null : fn(this, result, target, theme, application, scoped);
+		return fn == null ? applied : fn(this, result, target, theme, application, scoped, fontSize, applied);
 	}
 
-	/** Applies each property's transition from the nearest sheet that gives one: a scope's, the application's, the theme's. */
+	/**
+	 * Applies each property's transition from the nearest sheet that gives one: a scope's, the application's, the theme's;
+	 * the font size's when `fontSize` is set, else every other, after those already `applied`.
+	 */
 	@:allow(haxeon.ui.style.StyleTransition)
 	function applyTransitionsImpl(result:StyleBuilder, target:StyleTarget,
 			theme:Null<StyleSheet>, application:Null<StyleSheet>,
-			scoped:Null<StyleScope>):Null<StyleResolverTransitions> {
-		if (scheduler == null) return null;
-		var applied:Null<StyleResolverTransitions> = null;
+			scoped:Null<StyleScope>, fontSize:Bool,
+			applied:Null<StyleResolverTransitions>):Null<StyleResolverTransitions> {
+		if (scheduler == null) return applied;
 		var scope = scoped;
 		while (scope != null) {
 			for (transition in scope.sheet.transitions)
-				if (!nearerTransition(transition.property, scoped, scope, null))
+				if ((transition.property == StyleProperty.FontSize) == fontSize
+					&& !nearerTransition(transition.property, scoped, scope, null))
 					applied = applyOneTransition(result, target, transition, applied);
 			scope = scope.outer;
 		}
 		if (application != null)
 			for (transition in application.transitions)
-				if (!nearerTransition(transition.property, scoped, null, null))
+				if ((transition.property == StyleProperty.FontSize) == fontSize
+					&& !nearerTransition(transition.property, scoped, null, null))
 					applied = applyOneTransition(result, target, transition, applied);
 		if (theme != null)
 			for (transition in theme.transitions)
-				if (!nearerTransition(transition.property, scoped, null, application))
+				if ((transition.property == StyleProperty.FontSize) == fontSize
+					&& !nearerTransition(transition.property, scoped, null, application))
 					applied = applyOneTransition(result, target, transition, applied);
 		return applied;
 	}
@@ -1066,7 +1088,7 @@ internal class StyleResolverCacheEntry {
 class StyleTransition {
 	/** Lazy applier installed when any `StyleTransition` is created, so apps without transitions prune animation code. */
 	@:allow(haxeon.ui.style.StyleResolver)
-	static var applier:Null<StyleResolver->StyleBuilder->StyleTarget->Null<StyleSheet>->Null<StyleSheet>->Null<StyleScope>->Null<StyleResolverTransitions>>
+	static var applier:Null<StyleResolver->StyleBuilder->StyleTarget->Null<StyleSheet>->Null<StyleSheet>->Null<StyleScope>->Bool->Null<StyleResolverTransitions>->Null<StyleResolverTransitions>>
 		= null;
 
 	/** The property animated. */
@@ -1087,8 +1109,9 @@ class StyleTransition {
 		this.duration = duration;
 		this.easing = easing;
 		if (applier == null)
-			applier = (resolver, result, target, theme, application, scoped) -> resolver.applyTransitionsImpl(result,
-				target, theme, application, scoped);
+			applier = (resolver, result, target, theme, application, scoped, fontSize,
+				applied) -> resolver.applyTransitionsImpl(result, target, theme, application, scoped, fontSize,
+				applied);
 	}
 }
 

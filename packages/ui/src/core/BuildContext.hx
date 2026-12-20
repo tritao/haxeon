@@ -344,8 +344,14 @@ class BuildContext {
 		return tokenRuns;
 	}
 
+	/** The size of a rem, in logical pixels: the theme's root size at the user's text size. */
+	public function rootSize():Float
+		return theme.tokens.rootFontSize * environment.textScale;
+
 	function readStyleTokens():Int {
 		var tokens = theme.tokens;
+		// Every length in rems counts the root size, whether or not a rule names its token.
+		var _ = tokens.rootFontSize;
 		theme.styles.readTokens(tokens);
 		styleSheet.readTokens(tokens);
 		return ++tokenRuns;

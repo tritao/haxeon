@@ -4,6 +4,7 @@ import haxeon.ui.Color;
 import haxeon.ui.Insets;
 import haxeon.ui.LayoutAxis;
 import haxeon.ui.LayoutStyle;
+import haxeon.ui.LengthUnit;
 import haxeon.ui.Transform2D;
 import haxeon.ui.style.ComputedStyle.StyleSource;
 import haxeon.ui.style.ComputedStyle.StyleValues;
@@ -36,6 +37,18 @@ class StyleBuilder {
 	var rulesShared:Bool;
 	/* The tokens declarations that refer to theme tokens read; the resolver sets them. */
 	internal var tokens:Null<haxeon.ui.theme.ThemeTokens> = null;
+	/* The size of a rem, in pixels; negative when no one gave it, and a length in rems then throws. */
+	internal var rootSize:Float = -1.0;
+	/* The size a font size in ems counts: the parent's computed font size, or the edited style's. */
+	internal var parentFontSize:Float;
+	/*
+	 * The properties whose value is an amount of ems or of rems, not pixels, by slot: bit `slot` of the low word, or bit
+	 * `slot - 32` of the high one. A later write of the property clears its bit; resolution turns the amount into pixels.
+	 */
+	var emLow = 0;
+	var emHigh = 0;
+	var remLow = 0;
+	var remHigh = 0;
 
 	/** A builder starting from `from`'s values, or from none. */
 	public function new(?from:ComputedStyle) {
@@ -43,19 +56,106 @@ class StyleBuilder {
 			values = StyleValues();
 			codes = ComputedStyle.emptyCodes();
 			matchingRules = [];
+			parentFontSize = values.paint.fontSize;
 		} else {
 			values = from.values;
 			codes = from.codes;
 			matchingRules = from.matchingRules;
+			parentFontSize = from.values.paint.fontSize;
 		}
 		codesShared = from != null;
 		rulesShared = from != null;
 	}
 
-	/** The style of the values set so far. */
-	public function build():ComputedStyle {codesShared = true;
-	rulesShared = true;
-	return ComputedStyle(values, codes, matchingRules);
+	/** The style of the values set so far, its lengths in ems and rems resolved to pixels. */
+	public function build():ComputedStyle {
+		resolveFontSize();
+		resolveLengths();
+		codesShared = true;
+		rulesShared = true;
+		return ComputedStyle(values, codes, matchingRules);
+	}
+
+	/** Records that `property`'s value, just written, is an amount of `unit`. */
+	internal function markUnit(property:StylePropertyBase, unit:LengthUnit):Void {
+		if (unit == LengthUnit.Px) return;
+		var slot = property.slot;
+		if (unit == LengthUnit.Em) {
+			if (slot < 32) emLow |= 1 << slot;
+			else emHigh |= 1 << (slot - 32);
+		} else if (slot < 32) remLow |= 1 << slot;
+		else remHigh |= 1 << (slot - 32);
+	}
+
+	/* The unit of `slot`'s value. */
+	function unitAt(slot:Int):LengthUnit {
+		var em = slot < 32 ? emLow & (1 << slot) : emHigh & (1 << (slot - 32));
+		if (em != 0) return LengthUnit.Em;
+		var rem = slot < 32 ? remLow & (1 << slot) : remHigh & (1 << (slot - 32));
+		return rem != 0 ? LengthUnit.Rem : LengthUnit.Px;
+	}
+
+	inline function hasUnits():Bool return (emLow | emHigh | remLow | remHigh) != 0;
+
+	function clearUnit(slot:Int):Void {
+		if (slot < 32) {
+			emLow &= ~(1 << slot);
+			remLow &= ~(1 << slot);
+		} else {
+			emHigh &= ~(1 << (slot - 32));
+			remHigh &= ~(1 << (slot - 32));
+		}
+	}
+
+	/* The pixels of one unit: the font size `em` for ems, the root size for rems. */
+	function unitSize(unit:LengthUnit, em:Float):Float {
+		if (unit == LengthUnit.Em) return em;
+		if (rootSize < 0.0) throw Exception("A length in rems needs the root size, which a build context gives");
+		return rootSize;
+	}
+
+	/**
+	 * Resolves a font size in ems against the parent's and one in rems against the root size. The resolver runs it before
+	 * a font size transition, and `resolveLengths` after, so the other lengths follow the animated size.
+	 */
+	internal function resolveFontSize():Void {
+		if (!hasUnits()) return;
+		var property = StyleProperty.FontSize, unit = unitAt(property.slot);
+		if (unit == LengthUnit.Px) return;
+		clearUnit(property.slot);
+		property.writePath.set(this, property.writePath.get(this) * unitSize(unit, parentFontSize));
+	}
+
+	/* Resolves every other length in ems against the node's font size and in rems against the root size. */
+	internal function resolveLengths():Void {
+		if (!hasUnits()) return;
+		var fontSize = StyleProperty.FontSize.writePath.get(this);
+		var properties = StyleProperty.all();
+		for (slot in 0...properties.length) {
+			var unit = unitAt(slot);
+			if (unit == LengthUnit.Px) continue;
+			clearUnit(slot);
+			var size = unitSize(unit, fontSize), property = properties[slot];
+			switch property.kind {
+				case NumberValue:
+					var number:StyleNumberProperty = cast property;
+					number.writePath.set(this, number.writePath.get(this) * size);
+				case InsetsValue:
+					var insets:StyleInsetsProperty = cast property;
+					var value = insets.writePath.get(this);
+					insets.writePath.set(this,
+						Insets(value.left * size, value.top * size, value.right * size, value.bottom * size));
+				case RadiiValue:
+					var radii:StyleRadiiProperty = cast property;
+					var value = radii.writePath.get(this);
+					radii.writePath.set(this, CornerRadii(value.topLeft * size, value.topRight * size,
+						value.bottomRight * size, value.bottomLeft * size));
+				case AxisValue:
+					var axis:StyleAxisProperty = cast property;
+					axis.writePath.set(this, axis.writePath.get(this).scaledLengths(size));
+				case _: throw Exception('Style property ${property.name} is not a length');
+			}
+		}
 	}
 
 	/* The tokens to resolve a token declaration against. Throws when the builder has none. */
@@ -223,6 +323,7 @@ class StyleBuilder {
 
 	/* Records where `property`'s value came from, copying the codes first if a style holds them. */
 	function mark(property:StylePropertyBase, code:Int):Void {
+		if (hasUnits()) clearUnit(property.slot);
 		if (codesShared) {
 			codes = codes.sub(0, codes.length);
 			codesShared = false;

@@ -224,6 +224,18 @@ class StyleNumberProperty extends StyleTypedProperty<Float> {
 		return StyleValue.number(this, defaultValue + 1.0);
 }
 
+/**
+ * A number property that measures distance, such as `ChildGap` or `FontSize`: a declaration may give it in ems or rems
+ * (`LengthUnit`), which the style builder resolves to logical pixels.
+ */
+class StyleLengthProperty extends StyleNumberProperty {
+	internal function new(name:String, write:WritableKeyPath<StyleBuilder, Float>, read:KeyPath<ComputedStyle, Float>,
+			record:StyleRecord, bit:Int, defaultValue:Float, inherited:Bool, impact:StyleImpact,
+			interpolated:Bool = false) {
+		super(name, write, read, record, bit, defaultValue, inherited, impact, interpolated);
+	}
+}
+
 /** A property holding a `Bool`, such as `Visible`; held as `StyleNumberProperty` describes. */
 class StyleBooleanProperty extends StyleTypedProperty<Bool> {
 	internal final writePath:WritableKeyPath<StyleBuilder, Bool>;
@@ -341,12 +353,12 @@ class StyleProperty {
 		std.Diff.bit(\NodeStyle.wrapMode), LayoutWrapMode.NoWrap, false, StyleImpact.Layout);
 
 	/** Space between wrapped lines or grid rows, in logical pixels; `ChildGap` when zero. */
-	public static final RowGap:StyleNumberProperty = StyleNumberProperty("rowGap", \StyleBuilder.values.node.rowGap,
+	public static final RowGap:StyleLengthProperty = StyleLengthProperty("rowGap", \StyleBuilder.values.node.rowGap,
 		\ComputedStyle.values.node.rowGap, StyleRecord.Node, std.Diff.bit(\NodeStyle.rowGap), 0.0, false,
 		StyleImpact.Layout);
 
 	/** Space between children on a wrapped line or grid columns, in logical pixels; `ChildGap` when zero. */
-	public static final ColumnGap:StyleNumberProperty = StyleNumberProperty("columnGap",
+	public static final ColumnGap:StyleLengthProperty = StyleLengthProperty("columnGap",
 		\StyleBuilder.values.node.columnGap, \ComputedStyle.values.node.columnGap, StyleRecord.Node,
 		std.Diff.bit(\NodeStyle.columnGap), 0.0, false, StyleImpact.Layout);
 
@@ -374,12 +386,12 @@ class StyleProperty {
 		std.Diff.bit(\NodeStyle.gridItem), haxeon.ui.GridItem(), false, StyleImpact.Layout);
 
 	/** The left edge of a placed box, within its parent. */
-	public static final PositionX:StyleNumberProperty = StyleNumberProperty("positionX",
+	public static final PositionX:StyleLengthProperty = StyleLengthProperty("positionX",
 		\StyleBuilder.values.node.positionX, \ComputedStyle.values.node.positionX, StyleRecord.Node,
 		std.Diff.bit(\NodeStyle.positionX), 0.0, false, StyleImpact.Layout);
 
 	/** The top edge of a placed box, within its parent. */
-	public static final PositionY:StyleNumberProperty = StyleNumberProperty("positionY",
+	public static final PositionY:StyleLengthProperty = StyleLengthProperty("positionY",
 		\StyleBuilder.values.node.positionY, \ComputedStyle.values.node.positionY, StyleRecord.Node,
 		std.Diff.bit(\NodeStyle.positionY), 0.0, false, StyleImpact.Layout);
 
@@ -404,7 +416,7 @@ class StyleProperty {
 		std.Diff.bit(\NodeStyle.padding), Insets(0.0, 0.0, 0.0, 0.0), false, StyleImpact.Layout);
 
 	/** Space between consecutive children, in logical pixels. */
-	public static final ChildGap:StyleNumberProperty = StyleNumberProperty("childGap",
+	public static final ChildGap:StyleLengthProperty = StyleLengthProperty("childGap",
 		\StyleBuilder.values.node.childGap, \ComputedStyle.values.node.childGap, StyleRecord.Node,
 		std.Diff.bit(\NodeStyle.childGap), 0.0, false, StyleImpact.Layout);
 
@@ -458,13 +470,13 @@ class StyleProperty {
 		std.Diff.bit(\PaintStyle.textColor), Color.rgba(1.0, 1.0, 1.0, 1.0), true, StyleImpact.Paint);
 
 	/** The text size, in logical pixels; inherited. */
-	public static final FontSize:StyleNumberProperty = StyleNumberProperty("fontSize",
+	public static final FontSize:StyleLengthProperty = StyleLengthProperty("fontSize",
 		\StyleBuilder.values.paint.fontSize, \ComputedStyle.values.paint.fontSize, StyleRecord.Paint,
 		std.Diff.bit(\PaintStyle.fontSize), 16.0, true,
 		StyleImpact.Layout | StyleImpact.TextLayout | StyleImpact.Paint);
 
 	/** Extra space between letters, in logical pixels; inherited. */
-	public static final LetterSpacing:StyleNumberProperty = StyleNumberProperty("letterSpacing",
+	public static final LetterSpacing:StyleLengthProperty = StyleLengthProperty("letterSpacing",
 		\StyleBuilder.values.paint.letterSpacing, \ComputedStyle.values.paint.letterSpacing, StyleRecord.Paint,
 		std.Diff.bit(\PaintStyle.letterSpacing), 0.0, true, StyleImpact.TextLayout | StyleImpact.Paint);
 
@@ -497,7 +509,7 @@ class StyleProperty {
 		std.Diff.bit(\PaintStyle.textAlignment), 0, true, StyleImpact.TextLayout | StyleImpact.Paint);
 
 	/** The distance between baselines, in logical pixels, or 0 for the font's own; inherited. 0 by default. */
-	public static final LineHeight:StyleNumberProperty = StyleNumberProperty("lineHeight",
+	public static final LineHeight:StyleLengthProperty = StyleLengthProperty("lineHeight",
 		\StyleBuilder.values.paint.lineHeight, \ComputedStyle.values.paint.lineHeight, StyleRecord.Paint,
 		std.Diff.bit(\PaintStyle.lineHeight), 0.0, true,
 		StyleImpact.Layout | StyleImpact.TextLayout | StyleImpact.Paint);
@@ -543,7 +555,7 @@ class StyleProperty {
 		std.Diff.bit(\PaintStyle.borderColor), Color.rgba(0.0, 0.0, 0.0, 0.0), false, StyleImpact.Paint, true);
 
 	/** The border's width, in logical pixels; 0 draws none. */
-	public static final BorderWidth:StyleNumberProperty = StyleNumberProperty("borderWidth",
+	public static final BorderWidth:StyleLengthProperty = StyleLengthProperty("borderWidth",
 		\StyleBuilder.values.paint.borderWidth, \ComputedStyle.values.paint.borderWidth, StyleRecord.Paint,
 		std.Diff.bit(\PaintStyle.borderWidth), 0.0, false, StyleImpact.Paint, true);
 
@@ -553,22 +565,22 @@ class StyleProperty {
 		std.Diff.bit(\PaintStyle.shadowColor), Color.rgba(0.0, 0.0, 0.0, 0.0), false, StyleImpact.Paint, true);
 
 	/** How far the shadow is moved right. */
-	public static final ShadowOffsetX:StyleNumberProperty = StyleNumberProperty("shadowOffsetX",
+	public static final ShadowOffsetX:StyleLengthProperty = StyleLengthProperty("shadowOffsetX",
 		\StyleBuilder.values.paint.shadowOffsetX, \ComputedStyle.values.paint.shadowOffsetX, StyleRecord.Paint,
 		std.Diff.bit(\PaintStyle.shadowOffsetX), 0.0, false, StyleImpact.Paint, true);
 
 	/** How far the shadow is moved down. */
-	public static final ShadowOffsetY:StyleNumberProperty = StyleNumberProperty("shadowOffsetY",
+	public static final ShadowOffsetY:StyleLengthProperty = StyleLengthProperty("shadowOffsetY",
 		\StyleBuilder.values.paint.shadowOffsetY, \ComputedStyle.values.paint.shadowOffsetY, StyleRecord.Paint,
 		std.Diff.bit(\PaintStyle.shadowOffsetY), 0.0, false, StyleImpact.Paint, true);
 
 	/** UI-facing blur radius. The native renderer converts it to Gaussian sigma. */
-	public static final ShadowBlur:StyleNumberProperty = StyleNumberProperty("shadowBlur",
+	public static final ShadowBlur:StyleLengthProperty = StyleLengthProperty("shadowBlur",
 		\StyleBuilder.values.paint.shadowBlur, \ComputedStyle.values.paint.shadowBlur, StyleRecord.Paint,
 		std.Diff.bit(\PaintStyle.shadowBlur), 0.0, false, StyleImpact.Paint, true);
 
 	/** How far the shadow grows beyond the box before blurring. */
-	public static final ShadowSpread:StyleNumberProperty = StyleNumberProperty("shadowSpread",
+	public static final ShadowSpread:StyleLengthProperty = StyleLengthProperty("shadowSpread",
 		\StyleBuilder.values.paint.shadowSpread, \ComputedStyle.values.paint.shadowSpread, StyleRecord.Paint,
 		std.Diff.bit(\PaintStyle.shadowSpread), 0.0, false, StyleImpact.Paint, true);
 

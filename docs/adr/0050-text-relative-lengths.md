@@ -30,17 +30,18 @@ size but is passed on as pixels.
 
 ## Decision
 
-1. **A length can be in pixels, ems or rems.** `Length` is a small struct (`Length.px(4)`, `Length.em(0.5)`,
-   `Length.rem(1)`) of an amount and a `LengthUnit` (`Px`, `Em`, `Rem`). Declarations of scalar length properties take a
-   `Length` (`StyleValue.childGap(Length.em(0.5))`, `StyleValue.fontSize(Length.rem(0.875))`), and so do scalar length
-   tokens: a theme chooses the unit of each token, and `lengthToken(property, \ThemeTokens.x)` refers to one. A compound
-   value (`Insets`, `LayoutAxis`, `CornerRadii`) is declared with one unit for all its lengths
-   (`StyleValue.padding(Insets(0.25, 0.5, 0.25, 0.5), Em)`, `StyleValue.width(LayoutAxis.fixed(10.0), Rem)`: an axis's
-   value, minimum and maximum, not its grow weight or a percentage), and its token forms name the unit at the rule. A
-   length property is one whose `StylePropertyBase.length` is set: sizes, padding, gaps, positions, radii, border width,
-   shadow offsets, blur and spread, font size, letter spacing and line height. Opacity, transform origins and aspect
-   ratio are not, nor are the typed values (`Decorations`, `Effects`, `Grid`); a unit other than pixels on them is a
-   compile error, as the declaration forms that take a `Length` exist only for length properties.
+1. **A length can be in pixels, ems or rems.** `LengthUnit` is `Px`, `Em` or `Rem`. A declaration of a length takes
+   its amount and a unit, `Px` when none is given, so every existing declaration keeps its meaning:
+   `StyleValue.length(StyleProperty.ChildGap, 0.5, Em)`, `StyleValue.fontSize(0.875, Rem)`,
+   `StyleValue.padding(Insets(0.25, 0.5, 0.25, 0.5), Em)`, `StyleValue.width(LayoutAxis.fixed(10.0), Rem)` (an axis's
+   value when fixed, its minimum and maximum; not a percentage or a grow weight), `StyleValue.radius(radii, Em)`. A
+   length that a value carries elsewhere is a `Length` (`Length.px(4)`, `Length.em(0.5)`, `Length.rem(1)`): a theme
+   token, so a theme chooses the unit of each (`lengthToken(property, \ThemeTokens.x)`), and a text override
+   (decision 5). The compound token forms (`insetsToken`, `radiusToken`) name the unit at the rule. A length property
+   of a number is a `StyleLengthProperty` (sizes, padding, gaps, positions, border width, shadow offsets, blur and
+   spread, font size, letter spacing and line height); `StyleValue.length` and `lengthToken` take only those, so a
+   unit on opacity, a transform origin or the aspect ratio is a compile error. Insets, axis and radii properties are all
+   lengths; the typed values (`Decorations`, `Effects`, `Grid`) have no unit.
 2. **Units resolve in the builder, in a fixed order, as CSS computes them.** The builder applies declarations in cascade
    order as now; a declaration in `Em` or `Rem` stores its amount and marks the property's slot with its unit, and any
    later write of the property (a later declaration, inheritance, local style, a transition's value) clears the mark.
@@ -90,19 +91,20 @@ inspector shows a resolved length with what it came from (`12 (0.75em)`).
 
 ## Steps
 
-1. **`Length` and units in declarations, resolved in the builder** (decisions 1–3): the `length` flag, the declaration
-   and token forms, the marks, the resolution order around transitions, `build()` for `edit()` styles, the root token's
-   watch, the inspector's source. Tests: each unit on each value kind, font size against the parent and other lengths
-   against the node, a later pixel declaration, inheritance and local style clearing the mark, an `em` length during a
-   font size transition, a `DefaultTextStyle` in `em`, the cache across a root token change and a text scale change, a
-   text scale change on a retained tree against a full build, and the frame allocation budget. No rule uses a unit yet,
-   so every golden is unchanged.
-2. **Every font size takes a `Length`** (decision 5): `TextStyleOverride` and its callers, span overrides, the direct
-   `TextStyle` sites and the dock's tab measurement. Test: each of those paths follows the text scale once.
+1. **`Length` and units in declarations, resolved in the builder** (decisions 1–3): the length properties, the
+   declaration and token forms, the marks, the resolution order around transitions, `build()` for `edit()` styles, the
+   root token's watch. Tests: each unit on each value kind, font size against the parent and other lengths against the
+   node, local style replacing a rule's ems, a transition of a length in ems (the font size itself does not animate), a
+   text scale change and a root token change on a retained tree against a full build, and the frame allocation budget.
+   No rule uses a unit yet, so every golden is unchanged.
+2. **Every font size takes a `Length`** (decision 5): `TextStyleOverride` and its callers, `DefaultTextStyle`, span
+   overrides, the direct `TextStyle` sites and the dock's tab measurement. Test: each of those paths follows the text
+   scale once.
 3. **Widget code's sizes from its context** (decision 6): `context.em`/`rem`, the token-reading literals, `Icon`'s
    default and the controls' icon sizes.
 4. **Type and spacing tokens in `rem`** (decisions 4 and 7). Checked by every web and native golden being
-   pixel-identical at scale 1, then a showcase visual case at scale 1.5 with the showcase's text size control.
+   pixel-identical at scale 1, then a showcase visual case at scale 1.5 with the showcase's text size control, and the
+   inspector's source for a resolved length.
 5. **Hosts report the system text size** (decision 8), platform by platform as NativeKit exposes the setting; the web
    host's is the browser's default font size over 16.
 

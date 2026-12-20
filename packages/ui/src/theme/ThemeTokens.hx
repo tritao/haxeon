@@ -87,6 +87,12 @@ class ThemeTokens implements Observable {
 	/** The shadow under a select's popup. */
 	public var selectionPopupShadow:Color;
 
+	/**
+	 * The size of a rem at text scale 1, in logical pixels: lengths in rems count it times the user's text size
+	 * (`StyleEnvironment.textScale`). 16 by default.
+	 */
+	public var rootFontSize:Float = 16.0;
+
 	/** The size of running text, which everything inherits unless a role or a rule says otherwise. */
 	public var bodyFontSize:Float = 16.0;
 
