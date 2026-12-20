@@ -26,6 +26,7 @@ import haxeon.ui.widgets.navigation.BottomBar;
 import haxeon.ui.widgets.navigation.Chip;
 import haxeon.ui.widgets.navigation.ChoiceList;
 import haxeon.ui.widgets.navigation.Snackbar;
+import haxeon.ui.widgets.overlays.Menu;
 import haxeon.ui.widgets.text.TextField;
 import std.reactive.Signal;
 import std.test.Expect;
@@ -216,6 +217,18 @@ function request(action:AccessibilityRequestAction, value:Null<String>,
 		new BottomBarItem(id: "home", icon: IconName.Search, label: "Home")
 	], "home", _ -> seen = generation), BottomBar.Kind, request(AccessibilityRequestAction.Activate, null, "Home"),
 		() -> seen);
+	if (failure != null) Expect.fail(failure);
+}
+
+/** A menu described again with new items and callbacks keeps its body and calls the newest item's. */
+@:test function menuKeptWithNewCallbacks():Void {
+	var seen = -1;
+	var failure = keptWithNewCallbacks(generation -> new Menu([new MenuItem("open", "Open", () -> seen = generation)],
+		onDismiss: () -> {}), Menu.Kind, (ui, root) -> {
+			var failure = pressKey(UiKey.Down)(ui, root);
+			if (failure == null) ui.key(UiEventKind.KeyDown, UiKey.Enter);
+			return failure;
+		}, () -> seen);
 	if (failure != null) Expect.fail(failure);
 }
 #end

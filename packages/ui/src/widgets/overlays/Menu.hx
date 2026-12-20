@@ -3,6 +3,7 @@ package haxeon.ui.widgets.overlays;
 import haxeon.ui.CornerRadii;
 import haxeon.ui.style.StyleType;
 
+import haxeon.ui.core.Handler;
 import haxeon.ui.core.Stateful;
 import haxeon.ui.style.StyleClass;
 import haxeon.ui.core.UiEvent;
@@ -69,11 +70,10 @@ struct Menu implements Stateful<MenuState> implements Equatable {
 	/** Its top edge, in its parent's coordinates. */
 	public final y:Float;
 	/** Optional outside-click routing for associated menu triggers. */
-	public final onOutsideClick:Null<haxeon.ui.core.UiEvent->Bool>;
+	public final onOutsideClick:Null<Handler<haxeon.ui.core.UiEvent->Bool>>;
 
 	/** Called when the menu closes without a choice, by Escape or a click outside. */
-	public final onDismiss:Void->Void;
-	internal final hasDismissHandler:Bool;
+	public final onDismiss:Null<Handler<Void->Void>>;
 	/** Keyboard invocation selects an item; pointer invocation focuses only the menu. */
 	public final selectFirstOnOpen:Bool;
 
@@ -83,28 +83,20 @@ struct Menu implements Stateful<MenuState> implements Equatable {
 		this.items = items == null ? [] : items.copy();
 		this.x = x;
 		this.y = y;
-		hasDismissHandler = onDismiss != null;
-		this.onDismiss = onDismiss == null ? () -> {}
-			: onDismiss;
-		this.onOutsideClick = onOutsideClick;
+		this.onDismiss = onDismiss == null ? null : Handler(onDismiss);
+		this.onOutsideClick = onOutsideClick == null ? null : Handler(onOutsideClick);
 		this.selectFirstOnOpen = selectFirstOnOpen;
 	}
 
 	public function kind():StyleType
 		return Kind;
 
-	/** Whether `other` describes the same Menu. */
-	public function equals(other:Menu):Bool {
-		if (items.length != other.items.length) return false;
-		for (index in 0...items.length) if (items[index] != other.items[index]) return false;
-		return x == other.x && y == other.y && onDismiss == other.onDismiss
-			&& onOutsideClick == other.onOutsideClick && selectFirstOnOpen == other.selectFirstOnOpen;
-	}
-
 	public function createState(context:BuildContext):MenuState
 		return MenuState();
 
 	public function body(context:BuildContext, state:MenuState):haxeon.ui.core.ViewRoot {
+		// A kept body is described again with the caller's new callbacks: call the newest description's.
+		var latest:Void->Menu = context.latest();
 		var children:Array<Keyed> = [];
 		var fonts = context.fonts;
 		var widthCacheKey = haxeon.ui.core.Key.KeyHash();
@@ -125,7 +117,8 @@ struct Menu implements Stateful<MenuState> implements Equatable {
 		var rootId:Null<NodeId> = null;
 		// The pointer move an item handled; the menu's own handler then leaves it alone.
 		var itemMove:Null<haxeon.ui.core.UiEvent> = null;
-		for (item in items) {
+		for (position in 0...items.length) {
+			var item = items[position];
 			if (item.separatorBefore && children.length > 0) {
 				var separator = haxeon.ui.widgets.layout.Divider();
 				var separatorContainer = LayoutStyle();
@@ -180,8 +173,9 @@ struct Menu implements Stateful<MenuState> implements Equatable {
 			var itemSemantics = Semantics(AccessibilityRole.MenuItem, item.label,
 				actions: AccessibilityAction.Select);
 			var button = Button(item.label, onClick: () -> {
-				if (item.hasSelectHandler) item.onSelect();
-				if (hasDismissHandler) onDismiss();
+				var menu = latest();
+				menu.items[position].onSelect?.call();
+				menu.onDismiss?.call();
 			}, enabled: item.enabled, variant: ButtonVariant.Navigation, classes: [ItemClass],
 				trailingView: item.shortcut != null && !item.shortcut.isEmpty() ? Text(item.shortcut,
 				null,
@@ -236,9 +230,12 @@ struct Menu implements Stateful<MenuState> implements Equatable {
 		scrollModifier.focusable = false;
 		scrollModifier.onResolved(geometry -> viewportGeometry = geometry);
 		var popup = Popup(scrollModifier.modify(scroll), x, y, popupStyle,
-			hasDismissHandler ? onDismiss : null, anchor: Rect(x, y, 0.0, 0.0),
+			onDismiss == null ? null : () -> latest().onDismiss?.call(), anchor: Rect(x, y, 0.0, 0.0),
 			label: "Menu", modal: true, dimBackdrop: false, menuSurface: true, viewportMargin: 8.0,
-			flipHorizontally: true, onOutsideClick:);
+			flipHorizontally: true, onOutsideClick: onOutsideClick == null ? null : event -> {
+				var handler = latest().onOutsideClick;
+				return handler != null && handler.call(event);
+			});
 		var menu = RootModifier();
 		menu.onRoot(root -> rootId = root.id);
 		// Keep the modal keyboard owner independent of the highlighted action.
@@ -301,10 +298,10 @@ struct Menu implements Stateful<MenuState> implements Equatable {
 		menu.on(UiEventKind.KeyDown, navigate);
 		menu.on(UiEventKind.KeyRepeat, navigate);
 		menu.semantics = Semantics(AccessibilityRole.Menu, "Menu", states: AccessibilityState.Modal,
-			actions: hasDismissHandler ? AccessibilityAction.Dismiss : AccessibilityAction.empty());
-		if (hasDismissHandler) menu.on(UiEventKind.Activate, event -> {
+			actions: onDismiss != null ? AccessibilityAction.Dismiss : AccessibilityAction.empty());
+		if (onDismiss != null) menu.on(UiEventKind.Activate, event -> {
 			var currentRootId = rootId;
-			if (currentRootId != null && event.target.equals(currentRootId)) onDismiss();
+			if (currentRootId != null && event.target.equals(currentRootId)) latest().onDismiss?.call();
 		});
 		return context.build(popup, menu);
 	}
@@ -328,14 +325,13 @@ class MenuState {
 }
 
 /** Immutable menu command description. */
-class MenuItem {
+struct MenuItem implements Equatable {
 	/** Identifies the item within its menu. */
 	public final key:String;
 	/** The text it shows. */
 	public final label:String;
 	/** Called when the user chooses it. */
-	public final onSelect:Void->Void;
-	internal final hasSelectHandler:Bool;
+	public final onSelect:Null<Handler<Void->Void>>;
 	/** Whether it can be chosen. */
 	public final enabled:Bool;
 	/** The shortcut shown beside it, as text; it does not bind the keys. */
@@ -353,8 +349,7 @@ class MenuItem {
 		this.isHeading = isHeading;
 		this.key = key;
 		this.label = label == null ? "" : label;
-		hasSelectHandler = onSelect != null;
-		this.onSelect = onSelect == null ? () -> {} : onSelect;
+		this.onSelect = onSelect == null ? null : Handler(onSelect);
 		this.enabled = enabled;
 	}
 	/** A non-interactive section label, excluded from menu keyboard navigation. */
