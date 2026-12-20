@@ -2,8 +2,8 @@ package haxeon.ui.core;
 
 import haxeon.ui.core.ComponentScope;
 
-/** Stable 31-bit identity used to reconnect ephemeral widgets across frames. */
-class NodeId {
+/** Stable 31-bit identity used to reconnect ephemeral widgets across frames; a value, equal to any id of the same number. */
+struct NodeId implements Equatable {
 	/** The id as a number, stable across frames for the same key path. */
 	public final value:Int;
 
@@ -16,7 +16,7 @@ class NodeId {
 
 	/** Whether `other` names the same widget. */
 	public inline function equals(other:NodeId):Bool
-		return other != null && value == other.value;
+		return value == other.value;
 
 	/** The id as text, for diagnostics. */
 	public function toString():String
