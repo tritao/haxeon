@@ -22,6 +22,7 @@ class OptionalNewMain {
 		testNonAmbiguity();
 		testEnumAbstractShadowing();
 		testSamePackageSiblingLoading();
+		testPatternLoadsNoModule();
 		testErrors();
 		testFormatting();
 		Sys.println("PASS: optional `new` construction syntax (classes, structs, abstracts, generics, initializers, errors, formatting)");
@@ -378,6 +379,37 @@ class OptionalNewMain {
 			{path: "widgets/CountBadge.hx", source: badgeFile},
 			{path: "widgets/Main.hx", source: mainFile}
 		], "widgets.Main"), 17);
+	}
+
+	/** A constructor pattern matches by the subject's type and constructs nothing, so a module of its name stays unloaded. */
+	static function testPatternLoadsNoModule():Void {
+		var kindFile = [
+			'package kinds;',
+			'enum Kind {',
+			'\tLeaf(value:Int);',
+			'\tEmpty;',
+			'}'
+		].join("\n");
+		var leafFile = [
+			'class Leaf {',
+			'\tpublic static function broken():Int return NotDeclared.anywhere();',
+			'}'
+		].join("\n");
+		var mainFile = [
+			'package app;',
+			'function kind():kinds.Kind return kinds.Kind.Leaf(4);',
+			'function main():Int {',
+			'\treturn switch kind() {',
+			'\t\tcase Leaf(value): value;',
+			'\t\tcase Empty: 0;',
+			'\t};',
+			'}'
+		].join("\n");
+		assertEqual("a constructor pattern loads no module of its name", compileAndRun([
+			{path: "kinds/Kind.hx", source: kindFile},
+			{path: "Leaf.hx", source: leafFile},
+			{path: "app/Main.hx", source: mainFile}
+		], "app.Main"), 4);
 	}
 
 	static function testErrors():Void {

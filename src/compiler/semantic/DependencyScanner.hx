@@ -141,7 +141,7 @@ class DependencyScanner {
 					for (i in 0...cCount) {
 						var sc = caseTable[cStart + i];
 						for (j in 0...sc.patternsCount)
-							scanColumnarExpr(body, body.poolAt(sc.patternsStart + j), dependencies, typeParameters);
+							scanColumnarPattern(body, body.poolAt(sc.patternsStart + j), dependencies, typeParameters);
 						if (sc.guardExpr != AstExprId.NONE)
 							scanColumnarExpr(body, sc.guardExpr, dependencies, typeParameters);
 						scanColumnarBlock(body, sc.stmtsStart, sc.stmtsCount, dependencies, typeParameters);
@@ -165,6 +165,15 @@ class DependencyScanner {
 		return typeParameters == null ? generic.parameters : typeParameters.concat(generic.parameters);
 	}
 
+	/** Scans a case pattern (`ScannedDependencies.inPattern`). */
+	static function scanColumnarPattern(body:AstBody, id:AstExprId, dependencies:ScannedDependencies,
+			typeParameters:Null<Array<String>>):Void {
+		var inPattern = dependencies.inPattern;
+		dependencies.inPattern = true;
+		scanColumnarExpr(body, id, dependencies, typeParameters);
+		dependencies.inPattern = inPattern;
+	}
+
 	static function scanColumnarExpr(body:AstBody, id:AstExprId, dependencies:ScannedDependencies,
 			typeParameters:Null<Array<String>>):Void {
 		switch body.exprKindAt(id) {
@@ -172,8 +181,14 @@ class DependencyScanner {
 				scanColumnarExpr(body, body.exprArg1At(id), dependencies, typeParameters);
 			case KAdd | KSub | KMul | KDiv | KMod | KBitAnd | KBitXor | KBitOr | KShiftLeft | KShiftRight
 				| KUnsignedShiftRight | KLess | KLessEqual | KGreater | KGreaterEqual | KEqual | KNotEqual | KAnd
-				| KOr | KExtractor | KRange | KIndex:
+				| KOr | KRange | KIndex:
 				scanColumnarExpr(body, body.exprArg0At(id), dependencies, typeParameters);
+				scanColumnarExpr(body, body.exprArg1At(id), dependencies, typeParameters);
+			case KExtractor:
+				var inPattern = dependencies.inPattern;
+				dependencies.inPattern = false;
+				scanColumnarExpr(body, body.exprArg0At(id), dependencies, typeParameters);
+				dependencies.inPattern = inPattern;
 				scanColumnarExpr(body, body.exprArg1At(id), dependencies, typeParameters);
 			case KNot | KPropagate | KAwait | KNegate | KThrowExpression | KSpread | KTextOf | KPostfixIncrement:
 				scanColumnarExpr(body, body.exprArg0At(id), dependencies, typeParameters);
@@ -215,7 +230,8 @@ class DependencyScanner {
 						for (i in 0...cCount) {
 							var sc = caseTable[cStart + i];
 							for (j in 0...sc.patternsCount)
-								scanColumnarExpr(body, body.poolAt(sc.patternsStart + j), dependencies, typeParameters);
+								scanColumnarPattern(body, body.poolAt(sc.patternsStart + j), dependencies,
+									typeParameters);
 							if (sc.guardExpr != AstExprId.NONE)
 								scanColumnarExpr(body, sc.guardExpr, dependencies, typeParameters);
 							scanColumnarExpr(body, sc.resultExpr, dependencies, typeParameters);
@@ -303,7 +319,7 @@ class DependencyScanner {
 					var dot = name.lastIndexOf(".");
 					if (dot > 0)
 						scanEnumValueTool(name.substr(dot + 1), dependencies);
-					else if (dot < 0 && isTypeName(name))
+					else if (dot < 0 && !dependencies.inPattern && isTypeName(name))
 						scanTypeValue(name, dependencies, typeParameters);
 					referenced(name, dependencies);
 					addQualifiedOwner(name, dependencies);
@@ -481,7 +497,7 @@ class DependencyScanner {
 				scanExpression(expression, dependencies, typeParameters);
 				for (switchCase in cases) {
 					for (pattern in switchCase.patterns)
-						scanExpression(pattern, dependencies, typeParameters);
+						scanPattern(pattern, dependencies, typeParameters);
 					var guard = switchCase.guard;
 					if (guard != null)
 						scanExpression(guard, dependencies, typeParameters);
@@ -493,6 +509,15 @@ class DependencyScanner {
 			case Expression(e, _):
 				scanExpression(e, dependencies, typeParameters);
 		}
+
+	/** Scans a case pattern (`ScannedDependencies.inPattern`). */
+	static function scanPattern(pattern:AstExpression, dependencies:ScannedDependencies,
+			typeParameters:Null<Array<String>>):Void {
+		var inPattern = dependencies.inPattern;
+		dependencies.inPattern = true;
+		scanExpression(pattern, dependencies, typeParameters);
+		dependencies.inPattern = inPattern;
+	}
 
 	public static function scanExpression(e:AstExpression, dependencies:ScannedDependencies,
 			?typeParameters:Array<String>):Void
@@ -529,7 +554,10 @@ class DependencyScanner {
 			case ThrowExpression(value, _), Capture(_, value, _), Spread(value, _), NamedArgument(_, value, _):
 				scanExpression(value, dependencies, typeParameters);
 			case Extractor(expression, pattern, _):
+				var inPattern = dependencies.inPattern;
+				dependencies.inPattern = false;
 				scanExpression(expression, dependencies, typeParameters);
+				dependencies.inPattern = inPattern;
 				scanExpression(pattern, dependencies, typeParameters);
 			case Cast(value, type, _):
 				if (type != null)
@@ -550,7 +578,7 @@ class DependencyScanner {
 				scanExpression(subject, dependencies, typeParameters);
 				for (switchCase in cases) {
 					for (pattern in switchCase.patterns)
-						scanExpression(pattern, dependencies, typeParameters);
+						scanPattern(pattern, dependencies, typeParameters);
 					var guard = switchCase.guard;
 					if (guard != null)
 						scanExpression(guard, dependencies, typeParameters);
@@ -633,7 +661,7 @@ class DependencyScanner {
 					var dot = name.lastIndexOf(".");
 					if (dot > 0)
 						scanEnumValueTool(name.substr(dot + 1), dependencies);
-					else if (dot < 0 && isTypeName(name))
+					else if (dot < 0 && !dependencies.inPattern && isTypeName(name))
 						scanTypeValue(name, dependencies, typeParameters);
 					referenced(name, dependencies);
 					addQualifiedOwner(name, dependencies);

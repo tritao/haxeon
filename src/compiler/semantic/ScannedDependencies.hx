@@ -12,6 +12,12 @@ class ScannedDependencies {
 	 */
 	public final writtenTypes:Map<String, Bool> = [];
 
+	/**
+	 * Whether the scan is in a case pattern, where a bare call such as `Leaf(value)` matches an enum constructor the subject's type
+	 * gives and never constructs a class, so it names no module.
+	 */
+	public var inPattern = false;
+
 	/** What a body names, member by member, when the scan is asked for it (`DemandedBodies`); null for a module's loading. */
 	public final references:Null<BodyReferences>;
 
@@ -24,6 +30,7 @@ class ScannedDependencies {
 		optional.clear();
 		companionOwners.clear();
 		writtenTypes.clear();
+		inPattern = false;
 		var held = references;
 		if (held != null) {
 			held.names.clear();
