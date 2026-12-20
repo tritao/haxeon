@@ -1,4 +1,5 @@
 package haxeon.ui.widgets.text;
+import haxeon.ui.core.Handler;
 import haxeon.ui.core.ViewRoot;
 import haxeon.ui.style.StyleIdentity;
 import haxeon.ui.style.StyleType;
@@ -201,7 +202,7 @@ struct Text implements View implements Equatable {
 	 * the body that describes it, so its links call the callback it was described with, and it compares by identity: a
 	 * kept body that holds text holds that text's callback.
 	 */
-	public final onLink:Null<String->Void>;
+	public final onLink:Null<Handler<String->Void>>;
 
 	/**
 	 * Text showing `value`, in the theme's body style unless `role` or `textStyle` say otherwise; its spans take their
@@ -214,16 +215,15 @@ struct Text implements View implements Equatable {
 		this.color = color;
 		this.textStyle = textStyle;
 		this.role = role == null ? TextRole.Body : role;
-		this.onLink = onLink;
+		this.onLink = onLink == null ? null : Handler(onLink);
 	}
 
-	/** Whether `other` describes the same text, with the same link callback. */
-	public function equals(other:Text):Bool
-		return value.equals(other.value) && std.Diff.mask(style, other.style) == 0
-			&& std.Equality.equals(color, other.color) && std.Equality.equals(textStyle, other.textStyle)
-			&& role == other.role && onLink == other.onLink;
-
-	public function build(context:BuildContext):ViewRoot return makeNodeOf(context, false, onLink);
+	public function build(context:BuildContext):ViewRoot {
+		final link = onLink;
+		if (link == null) return makeNodeOf(context, false, null);
+		final handler:Handler<String->Void> = link;
+		return makeNodeOf(context, false, target -> handler.call(target));
+	}
 
 	/**
 	 * The text node itself, for a widget that composes text into a node of its own, as highlighted or shortened text

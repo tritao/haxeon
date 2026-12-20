@@ -1,5 +1,7 @@
 package haxeon.ui.widgets.commands;
 
+import haxeon.ui.core.Handler;
+import haxeon.ui.core.Shared;
 import haxeon.ui.core.ViewRoot;
 import haxeon.ui.style.StyleType;
 
@@ -28,10 +30,10 @@ struct CommandPalette implements Stateful<CommandPaletteState> implements Equata
 
 
 	/** The registry the commands come from; the build context's when null. */
-	public final registry:Null<CommandRegistry>;
+	public final registry:Null<Shared<CommandRegistry>>;
 
 	/** What the commands act on; the build context's when null. */
-	public final invocationContext:Null<CommandContext>;
+	public final invocationContext:Null<Shared<CommandContext>>;
 
 	/** Its left edge, unless `centered`. */
 	public final x:Float;
@@ -45,34 +47,27 @@ struct CommandPalette implements Stateful<CommandPaletteState> implements Equata
 	public final centered:Bool;
 
 	/** Called when the palette closes without a choice. */
-	public final onDismiss:Null<Void->Void>;
+	public final onDismiss:Null<Handler<Void->Void>>;
 
 	/** Called with the outcome of each command run. */
-	public final onResult:Null<CommandResult->Void>;
+	public final onResult:Null<Handler<CommandResult->Void>>;
 
 	/** A palette searching every registered command, starting with `query`. */
 	public function new(?registry:CommandRegistry, ?invocationContext:CommandContext,
 			x:Float = 0.0, y:Float = 0.0, query:String = "",
 			?onDismiss:Void->Void, ?onResult:CommandResult->Void, centered:Bool = false) {
-		this.registry = registry;
-		this.invocationContext = invocationContext;
+		this.registry = registry == null ? null : Shared(registry);
+		this.invocationContext = invocationContext == null ? null : Shared(invocationContext);
 		this.x = x;
 		this.y = y;
 		this.query = query == null ? "" : query;
 		this.centered = centered;
-		this.onDismiss = onDismiss;
-		this.onResult = onResult;
+		this.onDismiss = onDismiss == null ? null : Handler(onDismiss);
+		this.onResult = onResult == null ? null : Handler(onResult);
 	}
 
 	public function kind():StyleType
 		return Kind;
-
-	/** Whether `other` describes the same CommandPalette. */
-	public function equals(other:CommandPalette):Bool {
-		return registry == other.registry && invocationContext == other.invocationContext
-			&& x == other.x && y == other.y && query == other.query && centered == other.centered
-			&& onDismiss == other.onDismiss && onResult == other.onResult;
-	}
 
 	public function createState(context:BuildContext):CommandPaletteState
 		return CommandPaletteState(query);
@@ -81,8 +76,8 @@ struct CommandPalette implements Stateful<CommandPaletteState> implements Equata
 		state.adopt(query);
 
 	public function body(context:BuildContext, state:CommandPaletteState):ViewRoot {
-		var commands = registry == null ? context.commands : registry;
-		var actualContext = invocationContext == null ? context.commandContext : invocationContext;
+		var commands = registry?.value ?? context.commands;
+		var actualContext = invocationContext?.value ?? context.commandContext;
 		var model = CommandPaletteModel(commands, actualContext, state.query, state.selection,
 			next -> {
 				state.query = next;
@@ -92,7 +87,7 @@ struct CommandPalette implements Stateful<CommandPaletteState> implements Equata
 		var listHeight = (context.viewportHeight - 80).clamp(36, 320).min((model.count() * 36).max(36));
 		return SearchPicker(model,
 			(_, index, selected, hovered, _) -> model.buildItem(index, selected, hovered), () -> {
-				if (onDismiss != null) onDismiss();
+				if (onDismiss != null) onDismiss.call();
 			}, () -> {}, width: 504, rowHeight: 36, maxListHeight: 320, x:,
 				y: centered ? ((context.viewportHeight - listHeight - 58) / 2).max(8) : y, centered:,
 				label: "Command palette", placeholder: "Search commands", dimBackdrop: true, menuSurface: false,
@@ -128,8 +123,8 @@ private class CommandPaletteModel implements SearchPickerModel {
 	final onSelection:Int->Void;
 
 	public function new(final registry:CommandRegistry, context:CommandContext, query:String, var selected:Int,
-			escaping onQuery:String->Void, escaping onSelection:Int->Void, final onResult:Null<CommandResult->Void>,
-			final onDismiss:Null<Void->Void>) {
+			escaping onQuery:String->Void, escaping onSelection:Int->Void,
+			final onResult:Null<Handler<CommandResult->Void>>, final onDismiss:Null<Handler<Void->Void>>) {
 		commands = [];
 		this.context = context == null ? CommandContext() : context;
 		this.queryValue = query;
@@ -155,8 +150,8 @@ private class CommandPaletteModel implements SearchPickerModel {
 	public function activate(index:Int):Void {
 		if (index < 0 || index >= commands.length || !enabledAt(index)) return;
 		var result = registry.executeContext(commands[index].id, context);
-		if (onResult != null) onResult(result);
-		if (result.succeeded && onDismiss != null) onDismiss();
+		if (onResult != null) onResult.call(result);
+		if (result.succeeded && onDismiss != null) onDismiss.call();
 	}
 	public function navigate(key:UiKey, modifiers:UiModifier, pageSize:Int):Void {
 		if (key == UiKey.Enter) {

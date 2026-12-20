@@ -312,11 +312,6 @@ private struct VirtualCollectionRow implements Component implements Equatable {
 	public function kind():StyleType
 		return Kind;
 
-	/** Whether `other` describes the same VirtualCollectionRow. */
-	public function equals(other:VirtualCollectionRow):Bool {
-		return other.list == list && other.index == index && other.scopedKey == scopedKey;
-	}
-
 	public function body(context:BuildContext):ViewRoot {
 		var builder = @:privateAccess list.itemBuilder?.call;
 		if (builder == null) throw Exception('VirtualList item builder is missing for index $index');
