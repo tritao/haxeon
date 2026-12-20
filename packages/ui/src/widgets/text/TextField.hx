@@ -391,21 +391,24 @@ struct TextField implements Stateful<TextFieldState> implements Equatable {
 
 		var authored = enabled ? StyleState.empty() : StyleState.Disabled;
 		var identity = StyleIdentity(Kind, styleId, classes);
-		var computed = context.resolveStyled(id, identity, style, authored, null);
+		var resolvedLocal = style;
+		// Accessories sit in a row with the text, centred across it; single-line fields without accessories
+		// centre their text vertically. Put these in the local style before resolveStyled so in-place
+		// focus/hover restyles keep them instead of resetting to the framework defaults.
+		if (leading != null || trailing != null) {
+			resolvedLocal.direction = LayoutDirection.LeftToRight;
+			resolvedLocal.childAlignY = LayoutAlignmentY.Center;
+			resolvedLocal.childGap = context.theme.tokens.spacingMedium;
+		} else if (!multiline) {
+			resolvedLocal.childDistribution = LayoutDistribution.Center;
+		}
+		var computed = context.resolveStyled(id, identity, resolvedLocal, authored, null);
 		if (textColor != null) {
 			var edited = computed.edit();
 			edited.setColor(StyleProperty.TextColor, textColor, LocalTextColorSource);
 			computed = edited.build();
 		}
 		var nodeStyle = computed.toNodeStyle();
-		// Accessories sit in a row with the text, centred across it.
-		if (leading != null || trailing != null) {
-			nodeStyle.direction = LayoutDirection.LeftToRight;
-			nodeStyle.childAlignY = LayoutAlignmentY.Center;
-			nodeStyle.childGap = context.theme.tokens.spacingMedium;
-		} else if (!multiline) {
-			nodeStyle.childDistribution = LayoutDistribution.Center;
-		}
 		var node = context.createResolvedNode(id, LayoutVisualKind.Box, nodeStyle);
 		context.applyStyled(node, identity, computed, authored);
 		node.focusable = enabled;

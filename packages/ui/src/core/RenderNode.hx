@@ -1363,16 +1363,32 @@ class RenderNode {
 		var started = RenderCost.time(), encodedBefore = RenderCost.encode;
 		var style = computedStyle;
 		var styleDecorations = style == null ? null : style.getDecorationsReadOnly();
-		if (style != null && styleDecorations != null && nativeShadowDecoration() == null)
-			for (decoration in styleDecorations.decorations) decoration.paint(canvas, item, style);
+		var noNativeShadow = nativeShadowDecoration() == null;
 		var data = paintData;
 		var decoList = data == null ? null : data.decorations;
+		// Outer shadows paint outside the node's own box (clipped only by ancestor clips), while
+		// non-shadow decorations and custom painters stay clipped to node-local bounds.
+		if (style != null && styleDecorations != null && noNativeShadow)
+			for (decoration in styleDecorations.decorations)
+				if (decoration.kind == DecorationKind.Shadow) decoration.paint(canvas, item, style);
 		if (decoList != null && decoList.length > 0) {
 			var decorationStyle = style == null ? ComputedStyle.empty() : style;
-			for (decoration in decoList) decoration.paint(canvas, item, decorationStyle);
+			for (decoration in decoList)
+				if (decoration.kind == DecorationKind.Shadow) decoration.paint(canvas, item, decorationStyle);
 		}
-		var handlersList = data == null ? null : data.handlers;
-		if (handlersList != null) for (handler in handlersList) handler(canvas, item);
+		canvas.withState(target -> {
+			target.clip(Rect(0.0, 0.0, item.width, item.height));
+			if (style != null && styleDecorations != null && noNativeShadow)
+				for (decoration in styleDecorations.decorations)
+					if (decoration.kind != DecorationKind.Shadow) decoration.paint(target, item, style);
+			if (decoList != null && decoList.length > 0) {
+				var decorationStyle = style == null ? ComputedStyle.empty() : style;
+				for (decoration in decoList)
+					if (decoration.kind != DecorationKind.Shadow) decoration.paint(target, item, decorationStyle);
+			}
+			var handlersList = data == null ? null : data.handlers;
+			if (handlersList != null) for (handler in handlersList) handler(target, item);
+		});
 		if (RenderCost.enabled) RenderCost.callbacks += PlatformClock.now() - started
 			- (RenderCost.encode - encodedBefore);
 		return true;

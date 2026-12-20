@@ -208,17 +208,24 @@ struct SearchPicker implements Stateful<SearchPickerState> implements Equatable 
 			rows.push(Keyed("empty",
 				Text(emptyText, listStyle, tokens.textSecondary, TextStyleOverride.text(14))));
 		} else {
+			var _ = state.interactionRevision.value;
+			var hoveredIndex = state.hovered;
+			var tooltipRevision = state.tooltipDismissRevision;
 			rows.push(Keyed("list",
 				VirtualList(model.count(), rowHeight, index -> {
 					var isSelected = model.enabledAt(index) && index == model.selectedIndex();
-					return SearchPickerRow(buildRow(context, index, isSelected, index == state.hovered,
-						state.tooltipDismissRevision), model.labelAt(index), isSelected, model.enabledAt(index),
+					return SearchPickerRow(buildRow(context, index, isSelected, index == hoveredIndex,
+						tooltipRevision), model.labelAt(index), isSelected, model.enabledAt(index),
 						() -> {
 							if (model.enabledAt(index)) model.activate(index);
 							onChanged();
 						}, value -> {
-						state.hovered = value ? index : -1;
-						onChanged();
+						var nextHovered = value ? index : (state.hovered == index ? -1 : state.hovered);
+						if (nextHovered != state.hovered) {
+							state.hovered = nextHovered;
+							state.interactionRevision.value++;
+							onChanged();
+						}
 					});
 				}, listStyle, null, state.scroll, listHeight, null, model)));
 		}
@@ -336,6 +343,7 @@ interface SearchPickerModel extends haxeon.ui.widgets.collections.ListView.ListV
  */
 class SearchPickerState {
 	internal final scroll = ScrollController();
+	internal final interactionRevision = std.reactive.Signal<Int>(0);
 	internal var focusPending:Bool = true;
 	internal var previousQuery:String = "";
 	internal var previousSelection:Int = -1;

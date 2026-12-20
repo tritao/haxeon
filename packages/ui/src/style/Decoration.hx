@@ -63,6 +63,28 @@ class Decoration {
 	static function colorKey(color:Null<Color>):String
 		return color == null ? "null" : '${color.red},${color.green},${color.blue},${color.alpha}';
 
+	static function hasRoundedCorners(radii:haxeon.ui.CornerRadii):Bool
+		return radii.topLeft > 0.0 || radii.topRight > 0.0 || radii.bottomRight > 0.0 || radii.bottomLeft > 0.0;
+
+	static function roundedRectPath(width:Float, height:Float, radii:haxeon.ui.CornerRadii):haxeon.ui.Path {
+		var limit = (width.min(height) * 0.5).max(0.0);
+		var tl = limit.min(radii.topLeft.max(0.0));
+		var tr = limit.min(radii.topRight.max(0.0));
+		var br = limit.min(radii.bottomRight.max(0.0));
+		var bl = limit.min(radii.bottomLeft.max(0.0));
+		return PathBuilder().moveTo(tl, 0.0)
+			.lineTo(width - tr, 0.0)
+			.arcTo(width, 0.0, width, tr, tr)
+			.lineTo(width, height - br)
+			.arcTo(width, height, width - br, height, br)
+			.lineTo(bl, height)
+			.arcTo(0.0, height, 0.0, height - bl, bl)
+			.lineTo(0.0, tl)
+			.arcTo(0.0, 0.0, tl, 0.0, tl)
+			.close()
+			.build();
+	}
+
 	/** A copy of `left` before the midpoint of `amount`, and of `right` (or `left` without one) from it on. */
 	public static function discrete(left:Decoration, right:Decoration,
 			amount:Float):Decoration
@@ -188,8 +210,13 @@ class BackgroundDecoration extends Decoration {
 
 	override public function paint(canvas:Canvas, geometry:ResolvedLayoutItem, style:ComputedStyle):Void {
 		var resolved = color == null ? style.getColor(StyleProperty.Background) : color;
-		canvas.fillRectIfPositive(Rect(0.0, 0.0, geometry.width, geometry.height),
-			resolved);
+		if (resolved.alpha <= 0.0 || geometry.width <= 0.0 || geometry.height <= 0.0)
+			return;
+		var radii = style.getRadii(StyleProperty.Radius);
+		if (Decoration.hasRoundedCorners(radii))
+			canvas.fillTransient(Decoration.roundedRectPath(geometry.width, geometry.height, radii), resolved);
+		else
+			canvas.fillRectIfPositive(Rect(0.0, 0.0, geometry.width, geometry.height), resolved);
 	}
 
 	override public function copy():Decoration
@@ -331,8 +358,15 @@ class GradientDecoration extends Decoration {
 	}
 
 	override public function paint(canvas:Canvas, geometry:ResolvedLayoutItem, style:ComputedStyle):Void {
-		canvas.fillLinearGradientRect(Rect(0.0, 0.0, geometry.width, geometry.height),
-			0.0, 0.0, geometry.width, 0.0, stops);
+		if (geometry.width <= 0.0 || geometry.height <= 0.0)
+			return;
+		var radii = style.getRadii(StyleProperty.Radius);
+		if (Decoration.hasRoundedCorners(radii))
+			canvas.fillLinearGradientTransient(Decoration.roundedRectPath(geometry.width, geometry.height, radii),
+				0.0, 0.0, geometry.width, 0.0, stops);
+		else
+			canvas.fillLinearGradientRect(Rect(0.0, 0.0, geometry.width, geometry.height),
+				0.0, 0.0, geometry.width, 0.0, stops);
 	}
 
 	override public function copy():Decoration

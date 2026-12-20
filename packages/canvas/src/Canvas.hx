@@ -363,6 +363,16 @@ class Canvas {
 		var path = rectanglePathBuilder.clear().moveTo(rect.x, rect.y).lineTo(rect.x + rect.width, rect.y)
 			.lineTo(rect.x + rect.width, rect.y + rect.height).lineTo(rect.x, rect.y + rect.height)
 			.close().build();
+		fillLinearGradientTransient(path, startX, startY, endX, endY, stops);
+	}
+
+	/**
+	 * Fills a transient path with a linear gradient and retains its temporary resources through update.
+	 */
+	public function fillLinearGradientTransient(path:Path, startX:Float, startY:Float,
+			endX:Float, endY:Float, stops:Array<GradientStop>):Void {
+		if (path == null || path.isDisposed())
+			throw Exception("Transient gradient fill requires a live path");
 		try {
 			var paint = LinearGradientPaint.create(startX, startY, endX, endY, stops);
 			try {

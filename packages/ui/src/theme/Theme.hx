@@ -55,7 +55,7 @@ class Theme {
 			border = light ? rgba(0.67, 0.72, 0.80) : rgba(0.32, 0.38, 0.48),
 			borderStrong = light ? rgba(0.78, 0.81, 0.86) : rgba(0.45, 0.50, 0.58),
 			focusRing = light ? rgba(0.22, 0.43, 0.73) : rgba(0.27, 0.52, 0.91),
-			selection = light ? rgba(0.82, 0.89, 0.98) : rgba(0.16, 0.29, 0.50)
+			selection = light ? rgba(0.70, 0.82, 0.98) : rgba(0.16, 0.29, 0.50)
 		};
 		tokens.info = tokens.accent;
 		tokens.success = light ? rgba(0.09, 0.47, 0.29) : rgba(0.35, 0.85, 0.69);

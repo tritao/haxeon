@@ -333,9 +333,8 @@ internal class CustomPaintCache {
 		try {
 			canvas.withState(target -> {
 				target.resetTransform();
-				// Custom painters own only node-local pixels. Native layout and compositing apply the resolved position,
-				// transform, and ancestor clips when the retained list is embedded.
-				target.clip(Rect(0.0, 0.0, geometry.width, geometry.height));
+				// RenderNode.paintContent paints outer shadows unclipped (clipped only by ancestor clips)
+				// and clips fills, borders, images, and custom handlers to node-local bounds.
 				content(node, target);
 			});
 		} catch (error:Exception) {

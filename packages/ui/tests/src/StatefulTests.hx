@@ -411,7 +411,14 @@ class StatefulMain {
 		if (root == null) throw new Exception("no table");
 		root.walk(node -> {
 			var text = node.text;
-			if (text != null && (text.endsWith(" ↑") || text.endsWith(" ↓"))) shown = text;
+			if (text == null) return;
+			if (text.endsWith(" ↑") || text.endsWith(" ↓")) shown = text;
+			else if ((text == "↑" || text == "↓") && node.parent != null) {
+				var parts:Array<String> = [];
+				for (sibling in node.parent.children)
+					if (sibling.text != null && sibling.text.length > 0) parts.push(sibling.text);
+				if (parts.length > 0) shown = parts.join(" ");
+			}
 		});
 		return shown;
 	}
