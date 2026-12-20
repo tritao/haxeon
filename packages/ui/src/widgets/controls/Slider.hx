@@ -1,4 +1,5 @@
 package haxeon.ui.widgets.controls;
+import haxeon.ui.core.Handler;
 import haxeon.ui.core.Stateful;
 import haxeon.ui.core.ViewRoot;
 import haxeon.ui.style.StyleIdentity;
@@ -68,7 +69,7 @@ struct Slider implements Stateful<SliderState> implements Equatable {
 	public final enabled:Bool;
 
 	/** Called with each new value as the user moves the thumb. */
-	public final onChange:Null<Float->Void>;
+	public final onChange:Null<Handler<Float->Void>>;
 
 	/** The caller's style: the fields it assigns, over the theme's slider size (`ThemeTokens.sliderWidth`, `choiceHeight`). */
 	public final style:Null<LayoutStyle>;
@@ -94,20 +95,13 @@ struct Slider implements Stateful<SliderState> implements Equatable {
 		this.maximum = maximum;
 		this.step = step;
 		this.value = value.clamp(minimum, maximum);
-		this.onChange = onChange;
+		this.onChange = onChange == null ? null : Handler(onChange);
 		this.style = style;
 		this.enabled = enabled;
 	}
 
 	public function kind():StyleType
 		return Kind;
-
-	/** Whether `other` describes the same Slider. */
-	public function equals(other:Slider):Bool {
-		return styleId == other.styleId && accessibleName == other.accessibleName && value == other.value
-			&& minimum == other.minimum && maximum == other.maximum && step == other.step && enabled == other.enabled
-			&& (onChange == null) == (other.onChange == null) && style == other.style;
-	}
 
 
 	public function createState(context:BuildContext):SliderState
@@ -144,7 +138,7 @@ struct Slider implements Stateful<SliderState> implements Equatable {
 			value = bounded;
 			state.value = bounded;
 			var handler = latest().onChange;
-			if (handler != null) handler(value);
+			if (handler != null) handler.call(value);
 			return true;
 		};
 		var valueAtPointer = (event:UiEvent) -> {
