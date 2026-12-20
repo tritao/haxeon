@@ -584,9 +584,12 @@ class FrontendPrunePhase {
 			var origin = fn.origin;
 			// A lambda or adapter made inside a specialization names that specialization as its origin. When the
 			// specialization was typed again in this request, its old lambdas that were not made again belong to the
-			// earlier typing (an edit moved them, so they are named by another offset) and must not outlive it.
+			// earlier typing (an edit moved them, so they are named by another offset) and must not outlive it. A specialization
+			// names its generic function as its origin and is no part of it: typing that function, as a call from code typed
+			// again does, supersedes none of its specializations.
+			var specialization = fn.originKind == compiler.types.TypedAst.FunctionOriginKind.Specialization;
 			var retyped = typedByName.exists(cached),
-				supersededByRetyping = !retyped && origin != null && typedByName.exists(origin);
+				supersededByRetyping = !retyped && !specialization && origin != null && typedByName.exists(origin);
 			// A function typed again this build may now be another module's. Keep only the fresh owner's copy,
 			// otherwise assembling cached bodies can resurrect the previous owner's stale IR.
 			var supersededOwner = retyped && owners.get(cached) != name;
@@ -594,7 +597,6 @@ class FrontendPrunePhase {
 			// representation. Its cached body and optional-value helpers are no longer valid in that case. A specialization is a
 			// unit of its own, invalidated by what it read, whatever retyped its generic function. A generic function's specialization
 			// also needs a caller that stays.
-			var specialization = fn.originKind == compiler.types.TypedAst.FunctionOriginKind.Specialization;
 			if (origin != null && !ModuleFunctionEdges.shared(fn) && originDeclared(build, origin, owners)
 				&& (specialization || !invalidated.exists(origin))
 				&& (!specialization || fn.physicalOwner != null || readSpecializations.has(cached))
