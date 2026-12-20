@@ -112,22 +112,26 @@ struct CatalogSidebar implements Component implements Equatable {
 			padding = Insets(10.0, 8.0, 10.0, 8.0)
 		};
 		var navigationTitle = explorer.width < 760.0 ? page.compactTitle : page.title;
-		var badge:Null<View> = isDesktopOnlyOnWeb(page.id) ? desktopBadge(explorer) : null;
+		var badge:Null<View> = isDesktopOnlyOnWeb(explorer, page.id) ? desktopBadge(explorer) : null;
+		if (badge != null) {
+			style.childGap = 6.0;
+			style.childDistribution = LayoutDistribution.SpaceBetween;
+		}
 		var item = Button(navigationTitle, style, () -> {
 			explorer.openPage(page.id);
 		}, variant: ButtonVariant.Navigation, selected: explorer.state.selectedPage == page.id,
-			trailingView: badge);
+			trailingView: badge, ellipsizeLabel: true);
 		children.push(explorer.keyed("nav-" + page.id, item));
 	}
 
-	static function isDesktopOnlyOnWeb(pageId:String):Bool {
-		if (pageId != "webview" && pageId != "window-chrome")
-			return false;
+	static function isDesktopOnlyOnWeb(explorer:UiExplorer, pageId:String):Bool {
 		#if wasm
-		return true;
-		#else
-		return false;
+		if (pageId == "window-chrome")
+			return true;
+		if (pageId == "webview")
+			return !explorer.webViewAvailable();
 		#end
+		return false;
 	}
 
 	static function desktopBadge(explorer:UiExplorer):View {

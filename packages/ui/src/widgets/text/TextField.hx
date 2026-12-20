@@ -403,6 +403,8 @@ struct TextField implements Stateful<TextFieldState> implements Equatable {
 			nodeStyle.direction = LayoutDirection.LeftToRight;
 			nodeStyle.childAlignY = LayoutAlignmentY.Center;
 			nodeStyle.childGap = context.theme.tokens.spacingMedium;
+		} else if (!multiline) {
+			nodeStyle.childDistribution = LayoutDistribution.Center;
 		}
 		var node = context.createResolvedNode(id, LayoutVisualKind.Box, nodeStyle);
 		context.applyStyled(node, identity, computed, authored);
@@ -418,10 +420,14 @@ struct TextField implements Stateful<TextFieldState> implements Equatable {
 			readOnly ? semanticActions.remove(AccessibilityAction.SetValue) : semanticActions);
 		node.liveSemantics = editor.liveSemantics();
 
-		var textNodeStyle = LayoutStyle {width = LayoutAxis.grow(), height = LayoutAxis.grow(), zIndex = 1};
+		var textNodeStyle = LayoutStyle {
+			width = LayoutAxis.grow(),
+			height = multiline ? LayoutAxis.grow() : LayoutAxis.fit(),
+			zIndex = 1
+		};
 		var editorContentStyle = LayoutStyle {
 			width = LayoutAxis.grow(),
-			height = LayoutAxis.grow(),
+			height = multiline ? LayoutAxis.grow() : LayoutAxis.fit(),
 			clipHorizontal = true,
 			clipVertical = multiline
 		};

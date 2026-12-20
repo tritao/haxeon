@@ -59,7 +59,7 @@ class ExplorerShell {
 				background = tokens.border
 			};
 			shellContent = SplitView(CatalogSidebar(explorer), main, resizableSide: SplitSide.Leading,
-				extent: explorer.state.catalogWidth > 0.0 ? explorer.state.catalogWidth : 212.0,
+				extent: explorer.state.catalogWidth > 0.0 ? explorer.state.catalogWidth : 244.0,
 				minimumExtent: 176.0, maximumExtent: 300.0, dividerExtent: 8.0,
 				dividerStyle: catalogDividerStyle, onResize: value -> {
 					explorer.state.catalogWidth = value;

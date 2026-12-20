@@ -215,8 +215,8 @@ private struct EffectsPlayground implements Stateful<EffectsPlaygroundState> imp
 			})),
 				app.keyed("mask-toggle", Toggle("Gradient mask", state.gradientMask, value -> {
 			state.gradientMask = value;
-		})),
-			app.keyed("reset", app.button("Reset", "effects-reset", () -> {
+		}))], app.rowStyle(12.0))),
+			app.keyed("actions", Row([app.keyed("reset", app.button("Reset", "effects-reset", () -> {
 			state.blurRadius = 0.0;
 			state.saturation = 1.2;
 			state.brightness = 1.05;

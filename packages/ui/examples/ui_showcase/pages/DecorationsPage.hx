@@ -213,8 +213,8 @@ private struct DecorationsPlayground implements Stateful<DecorationsPlaygroundSt
 			})),
 				app.keyed("gradient-toggle", Toggle("Gradient", state.useGradient, value -> {
 			state.useGradient = value;
-		})),
-			app.keyed("reset", app.button("Reset", "decorations-reset", () -> {
+		}))], app.rowStyle(12.0))),
+			app.keyed("actions", Row([app.keyed("reset", app.button("Reset", "decorations-reset", () -> {
 			state.cornerRadius = 12.0;
 			state.borderWidth = 2.0;
 			state.shadowEnabled = true;
