@@ -1,5 +1,5 @@
-import haxe.Int64;
-import haxe.io.Bytes;
+import std.Int64;
+import std.bytes.Bytes;
 import std.wire.MessagePack;
 import std.wire.MessagePackCodec;
 import std.wire.MessagePackFrame;

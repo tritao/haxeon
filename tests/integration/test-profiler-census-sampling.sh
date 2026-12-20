@@ -19,6 +19,8 @@ outputDir = "build"
 name = "profiler-census-sampling"
 TOML
 cat > "$scratch/src/Main.hx" <<'HAXE'
+import std.process.Environment;
+
 class Main {
   static function allocate(n:Int):Array<Int> {
     var result:Array<Int> = [];
@@ -26,15 +28,15 @@ class Main {
     return result;
   }
   static function main():Void {
-    Sys.putEnv("HL_TEST_REGISTRY_DELAY_ACTIVE", "1");
+    Environment.setVariable("HL_TEST_REGISTRY_DELAY_ACTIVE", "1");
     hl.Gc.censusStart(128);
     var keep:Array<Array<Int>> = [];
     for (i in 0...30) {
       keep.push(allocate(100));
-      hl.Gc.censusDump(Sys.args()[0]);
+      hl.Gc.censusDump(Environment.arguments()[0]);
     }
     hl.Gc.censusStop();
-    Sys.println("census finished " + keep.length);
+    println("census finished " + keep.length);
   }
 }
 HAXE

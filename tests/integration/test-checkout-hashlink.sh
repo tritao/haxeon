@@ -23,7 +23,7 @@ snapshot > "$work/after"
 cmp "$work/before" "$work/after"
 mkdir -p "$work/project/src"
 cp "$root/tests/programs/defer-exception-stack.hx" "$work/project/src/Main.hx"
-printf 'version = 1\nentry = "Main"\nsourceRoots = ["src"]\ntarget = "host"\noutputDir = "build"\n\n[package]\nname = "checkout-vm-test"\n' > "$work/project/haxeon.toml"
+printf 'version = 1\nentry = "Main"\nsourceRoots = ["src"]\ntarget = "host"\noutputDir = "build"\ncompat = ["haxe"]\n\n[package]\nname = "checkout-vm-test"\n' > "$work/project/haxeon.toml"
 set +e
 "$root/scripts/haxeon" run --project "$work/project/haxeon.toml" > "$work/cli.log" 2>&1
 status=$?

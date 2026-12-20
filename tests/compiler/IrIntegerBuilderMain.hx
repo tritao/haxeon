@@ -41,10 +41,10 @@ class IrIntegerBuilderMain {
 	static function checkSourceConstructors():Void {
 		var compiler = new compiler.Compiler("stdlib");
 		compiler.update("WideConstructors.hx", 'function main():Int { '
-			+ 'var wide = haxe.Int64.make(1, -1); var negative = haxe.Int64.ofInt(-7); '
-			+ 'return haxe.Int64.toInt(haxe.Int64.ushr(wide, 32)) == 1 '
-			+ '&& haxe.Int64.toInt(wide) == -1 && haxe.Int64.toInt(negative) == -7 '
-			+ '&& haxe.Int64.toInt(haxe.Int64.ushr(negative, 32)) == -1 ? 42 : 1; }');
+			+ 'var wide = std.Int64.make(1, -1); var negative = std.Int64.ofInt(-7); '
+			+ 'return std.Int64.toInt(std.Int64.ushr(wide, 32)) == 1 '
+			+ '&& std.Int64.toInt(wide) == -1 && std.Int64.toInt(negative) == -7 '
+			+ '&& std.Int64.toInt(std.Int64.ushr(negative, 32)) == -1 ? 42 : 1; }');
 		var compiled = compiler.compile("WideConstructors");
 		if (new IrInterpreter(compiled.ir).run("WideConstructors.main") != 42)
 			throw "IR interpreter lost a source Int64 constructor word or sign extension";

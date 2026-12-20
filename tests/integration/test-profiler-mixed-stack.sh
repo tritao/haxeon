@@ -109,31 +109,33 @@ TOML
 cat > "$scratch/app/src/app/Main.hx" <<'HAXE'
 package app;
 
+import std.time.Clock;
+import std.time.Instant;
+
 class Main {
 	static var total = 0;
 
 	static function spinInHaxe():Void {
-		var end = Sys.time() + 0.4;
-		while (Sys.time() < end)
+		var end = Instant.now().after(0.4);
+		while (Instant.now().isBefore(end))
 			for (i in 0...1000)
 				total += i;
 	}
 
 	static function main():Void {
 		// A Haxe thread asleep while main works: each sample interrupts its sleep, which must still last its full time.
-		var start = Sys.time(), slept = new sys.thread.Lock(), sleptFor = 0.0;
-		sys.thread.Thread.create(() -> {
-			Sys.sleep(1.0);
-			sleptFor = Sys.time() - start;
-			slept.release();
+		var start = Instant.now(), sleptFor = 0.0;
+		var sleeper = std.thread.Thread.spawn("test.sleeper", () -> {
+			Clock.sleep(1.0);
+			sleptFor = start.elapsed();
 		});
 		mixed.Mixed.through(spinInHaxe);
 		total += mixed.Mixed.spin(0.4);
 		// Native code that only sleeps: its samples are waiting in a system call, not running.
 		mixed.Mixed.wait(0.4);
-		slept.wait();
-		Sys.println("slept for " + Math.round(sleptFor * 1000) + " ms");
-		Sys.println("mixed stack test " + (total != 0));
+		sleeper.join();
+		println("slept for " + Math.round(sleptFor * 1000) + " ms");
+		println("mixed stack test " + (total != 0));
 	}
 }
 HAXE
@@ -146,7 +148,7 @@ haxeon_timeout 600s "$repo_dir/scripts/haxeon" run --project "$scratch/app/haxeo
 grep -q "mixed stack test true" "$scratch/run.log"
 slept=$(sed -n 's/^slept for \([0-9]*\) ms$/\1/p' "$scratch/run.log")
 if [[ -z "$slept" || "$slept" -lt 990 ]]; then
-	echo "FAIL: Sys.sleep(1.0) under sampling returned after ${slept:-?} ms" >&2
+	echo "FAIL: Clock.sleep(1.0) under sampling returned after ${slept:-?} ms" >&2
 	exit 1
 fi
 "$("$repo_dir/scripts/hashlink-path.sh")/hlprof-live" export --format folded "$scratch/capture/profile.hlpc" > "$scratch/folded.txt"
@@ -212,7 +214,7 @@ sleeping, sleeping_waiting = flagged("mixed_wait_leaf")
 spinning, spinning_waiting = flagged("mixed_spin_leaf")
 haxe_sleeping, haxe_sleeping_waiting = flagged("hl_sys_sleep")
 counts = (f"native wait {sleeping_waiting}/{len(sleeping)} waiting, native spin {spinning_waiting}/{len(spinning)} waiting, "
-          f"Sys.sleep {haxe_sleeping_waiting}/{len(haxe_sleeping)} waiting")
+          f"Clock.sleep {haxe_sleeping_waiting}/{len(haxe_sleeping)} waiting")
 assert len(sleeping) > 10 and sleeping_waiting >= len(sleeping) * 0.9, counts
 # The sleeping thread is sampled for the whole second, not once before the first sample wakes it.
 assert len(haxe_sleeping) > 100 and haxe_sleeping_waiting >= len(haxe_sleeping) * 0.9, counts

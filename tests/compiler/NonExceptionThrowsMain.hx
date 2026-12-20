@@ -6,14 +6,14 @@ import compiler.types.TypedAst.NonExceptionThrow;
 import compiler.types.typing.TypingFailure;
 
 /**
- * The typer records each `throw` whose value's static type is not haxe.Exception or a subclass of it (`TypedProgram.nonExceptionThrows`,
+ * The typer records each `throw` whose value's static type is not Exception or a subclass of it (`TypedProgram.nonExceptionThrows`,
  * which `haxeon lint --only throw-non-exception` reports), statement or expression, and only those: a throw of an exception, a nullable
  * one, or a subclass is not one, and neither is any throw of a body whose typing failed, before the throw or after, in a function or in
  * a field initializer (which recovers in its class's output), nor a throw the compiler wrote (`ScopeMetadata.Generated`).
  */
 class NonExceptionThrowsMain {
 	static final program = [
-		'import haxe.Exception;',
+		'import std.Exception;',
 		'class Failure extends Exception {}',
 		'enum Problem { Broken; }',
 		'class Holder {',

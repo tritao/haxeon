@@ -29,10 +29,10 @@ class LiveStrictRefusalMain {
 					+ "  static function value():Int return " + value + ";\n"
 					+ "  @:keep public static function start(arguments:String):Void {}\n" // The app stops once it runs revision 3 and the test is done; a host that never applies the edit stops after about
 					// 30 s, so the test fails instead of hanging.
-					+ "  @:keep public static function tick():Int { Sys.sleep(0.01); "
+					+ "  @:keep public static function tick():Int { std.time.Clock.sleep(0.01); "
 					+ (extraGlobal ? "counted++; " : "")
-					+ "return value() == 3 && sys.FileSystem.exists(\"" + StringTools.replace(stop, "\\",
-					"/") + "\") || ++ticks > 3000 ? 0 : 1; }\n"
+					+ "return value() == 3 && std.fs.Files.metadata(\"" + StringTools.replace(stop, "\\",
+					"/") + "\").isOk() || ++ticks > 3000 ? 0 : 1; }\n"
 					+ "  @:keep public static function close():Int return 0;\n"
 					+ "  @:keep public static function saveState():String return \"\";\n"
 					+ "  @:keep public static function restoreState(state:String):Void {}\n"
@@ -40,6 +40,7 @@ class LiveStrictRefusalMain {
 					+ "}\n"
 			);
 		var session = new CompilerSession();
+		// The one plain build is the live host, which is the compiler's own source and builds with Haxe compatibility.
 		function build(path:String, entry:String, rootDirectory:String, sources:Array<String>, live:Bool):Void
 			CompilerDriver.compile(CompilerArguments.parse([
 				"--target=hl",
@@ -47,7 +48,7 @@ class LiveStrictRefusalMain {
 				"--root=" + rootDirectory,
 				"--output="
 					+ path
-			].concat(live ? ["--live"] : []).concat(sources)),
+			].concat(live ? ["--live"] : ["--compat=haxe"]).concat(sources)),
 				_ -> {}, live ? session : new CompilerSession());
 		function revision():Int {
 			var description:Dynamic = Json.parse(File.getContent(output + ".live.json"));

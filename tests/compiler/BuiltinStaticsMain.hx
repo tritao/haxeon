@@ -1,5 +1,6 @@
 import compiler.Frontend;
 import compiler.core.Diagnostic.CompileError;
+import compiler.core.StdlibNames;
 
 /**
  * A built-in type's statics (ADR 0007 section 26) are named on the type, `Int.MAX`, and declared `@:onType` in its
@@ -14,7 +15,7 @@ class BuiltinStaticsMain {
 			"the statics of Int are MIN, MAX, parse");
 		expectError("a type without statics", "return Array.MAX;", 'Array has no static "MAX"', "Array has no statics");
 		expectError("a Haxe helper of Int64", "return Int64.make(0, 1).toInt();", 'Int64 has no static "make"',
-			"the statics of Int64 are MIN, MAX, parse, fromHalves", "haxe.Int64");
+			"the statics of Int64 are MIN, MAX, parse, fromHalves", "std.Int64");
 		// A 64-bit literal is a constant of the built-in type, an inline one too: one ConstInt64 row, and no call into the
 		// compatibility package, which an Int64 once took its constants from.
 		var program = Frontend.compile("class Limits { public static inline final MAX:Int64 = 0x7FFFFFFFFFFFFFFF; }"
@@ -28,8 +29,8 @@ class BuiltinStaticsMain {
 							if (fn.body.auxInt(row, 0) != 0x7FFFFFFF || fn.body.auxInt(row, 1) != -1)
 								throw 'main holds the 64-bit constant ${fn.body.auxInt(row, 0)}:${fn.body.auxInt(row, 1)}';
 							constants++;
-						case compiler.ir.IrOpcode.Call if (fn.body.symbol(row).name == "haxe.Int64.make"):
-							throw "main makes a 64-bit literal by calling haxe.Int64.make";
+						case compiler.ir.IrOpcode.Call if (fn.body.symbol(row).name == StdlibNames.INT64_MAKE):
+							throw 'main makes a 64-bit literal by calling ${StdlibNames.INT64_MAKE}';
 						default:
 					}
 		if (constants != 1)

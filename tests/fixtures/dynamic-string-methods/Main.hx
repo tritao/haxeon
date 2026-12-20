@@ -62,7 +62,7 @@ function main():Int {
 	var parts:Array<String> = text.split("b");
 	if (parts.length != 3 || parts[2] != "c")
 		return 8;
-	var record:Dynamic = haxe.Json.parse('{"rule":"fabrication.insert.drawing.test"}');
+	var record:Dynamic = {rule: "fabrication.insert.drawing.test"};
 	if (record.rule.indexOf("fabrication.insert.drawing.") != 0)
 		return 9;
 	if (Reflect.field(text, "missing") != null)

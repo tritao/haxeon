@@ -28,17 +28,19 @@ outputDir = "build"
 name = "profiler-perfetto-test"
 TOML
   cat > "$scratch/src/Main.hx" <<'HAXE'
+import std.time.Instant;
+
 class Main {
   static function main():Void {
     var kept = [];
-    var start = Sys.time();
+    var start = Instant.now();
     // Long enough for several samples, with allocations the GC counter and alloc sites see. The profiler samples every
     // Nth allocation, so the arrays are small: one array per four Strings keeps arrays a share of the samples by count.
-    while (Sys.time() - start < 0.5) {
-      var chunk = [for (i in 0...4) Std.string(i)];
+    while (start.elapsed() < 0.5) {
+      var chunk = [for (i in 0...4) '$i'];
       if (kept.length < 64) kept.push(chunk);
     }
-    Sys.println("perfetto test " + kept.length);
+    println("perfetto test " + kept.length);
   }
 }
 HAXE

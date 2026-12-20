@@ -9,7 +9,7 @@ class BytesViewMain {
 		var compiler = new Compiler("stdlib");
 		compiler.update("Main.hx",
 			'
-			import haxe.io.Bytes;
+			import std.bytes.Bytes;
 			function main():Int {
 				var source = Bytes.alloc(4);
 				source.set(0, 10);
@@ -19,7 +19,7 @@ class BytesViewMain {
 				for (i in -1...3) {
 					try {
 						view.set(i, 0x12A + i);
-					} catch (error:haxe.Exception) {
+					} catch (error:Exception) {
 						if (error.message != "the position or range is outside the bytes")
 							return 1;
 						rejected++;

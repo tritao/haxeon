@@ -85,7 +85,7 @@ class LazyFunctionTypingMain {
 		chain.push("}");
 		runs("a forced chain of 200 functions", chain, 42);
 		runs("functions typed from their bodies", [
-			"import haxe.ds.Option;",
+			"enum Option<T> { Some(value:T); None; }",
 			"enum Step { Move(n:Int); Stop; }",
 			"class Point {",
 			"	public var x:Int;",

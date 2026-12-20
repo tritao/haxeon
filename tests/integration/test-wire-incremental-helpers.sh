@@ -15,7 +15,7 @@ outputDir = "build"
 name = "wire-incremental-test"
 TOML
 cat > "$project_dir/src/Protocol.hx" <<'HX'
-import haxe.io.Bytes;
+import std.bytes.Bytes;
 import std.wire.MessagePack;
 import std.wire.JsonWire;
 @:wire typedef Detail = { @:id(1) var code:Int; }
@@ -40,7 +40,7 @@ class Main {
   switch decoded { case Value(detail): if (detail.code != 42 || answer.result != "ok") throw "bad round trip"; }
   var diagnostic = Protocol.decodeJson(Protocol.encodeJson(Value({code: 43})));
   switch diagnostic { case Value(detail): if (detail.code != 43 || diagnosticAnswer.result != "ok") throw "bad JSON round trip"; }
-  Sys.println("PASS: first generation");
+  println("PASS: first generation");
  }
 }
 HX
@@ -71,10 +71,10 @@ function main():Void {
  var bytes = MessagePack.encode(envelope);
  var decodedJson:Envelope = JsonWire.decode<Envelope>(json).unwrap();
  var decodedBytes:Envelope = MessagePack.decode<Envelope>(bytes).unwrap();
- Sys.println(JsonWire.encode(decodedJson));
- Sys.println(MessagePack.encode(decodedBytes).toHex());
- Sys.println(method.encodeRequest(method.decodeRequest(method.encodeRequest(wrapped)).unwrap()).toHex());
- Sys.println(method.encodeResponse(method.decodeResponse(method.encodeResponse(task)).unwrap()).toHex());
+ println(JsonWire.encode(decodedJson));
+ println(MessagePack.encode(decodedBytes).toHex());
+ println(method.encodeRequest(method.decodeRequest(method.encodeRequest(wrapped)).unwrap()).toHex());
+ println(method.encodeResponse(method.decodeResponse(method.encodeResponse(task)).unwrap()).toHex());
 }
 HX
 
@@ -139,9 +139,9 @@ typedef First = {first:Int};
 function encodeFirst():String return JsonWire.encode(({first: 1}:First));
 
 function main():Void {
- Sys.println(encodeFirst());
- Sys.println(Second.encode());
- Sys.println(Unserialized.marker());
+ println(encodeFirst());
+ println(Second.encode());
+ println(Unserialized.marker());
 }
 HX
 write_second() {
@@ -162,7 +162,7 @@ write_unserialized() {
   printf '%s\n' 'class Unserialized {' "$@" ' public static function marker():Int return 3;' '}'
  } > "$project_dir/src/Unserialized.hx"
 }
-write_unserialized ' var x:Int;' ' var y:String;'
+write_unserialized ' var x:Null<Int>;' ' var y:Null<String>;'
 
 build_with_stats() {
  HAXEON_COMPILER_SERVER=1 HAXEON_COMPILER_SESSION_DIR="$project_dir/session" \
@@ -178,7 +178,7 @@ expect_retyped() {
 }
 
 build_with_stats
-write_unserialized ' var y:String;' ' var x:Int;'
+write_unserialized ' var y:Null<String>;' ' var x:Null<Int>;'
 build_with_stats
 expect_retyped 0
 echo 'PASS: reordering an unserialized class leaves codec users cached'

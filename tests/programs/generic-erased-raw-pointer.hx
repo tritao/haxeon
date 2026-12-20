@@ -11,7 +11,7 @@ class PointerHolder<A, B> {
 	}
 }
 #if !wasm
-@:hlNative("haxeon_runtime", "__bytes_get_data") extern function pointerData(bytes:haxe.io.Bytes):hl.Bytes;
+@:hlNative("haxeon_runtime", "__bytes_get_data") extern function pointerData(bytes:std.bytes.Bytes):hl.Bytes;
 #end
 class PointerOnlyHolder<T> {
 	public var value:T;
@@ -96,7 +96,7 @@ class PointerBoundaryCensus {
 }
 function main():Int {
 	#if !wasm
-	var owner = haxe.io.Bytes.alloc(4);
+	var owner = std.bytes.Bytes.alloc(4);
 	var value = pointerData(owner);
 	if (PointerBoundaryCensus.prepare(value) != 42) return 5;
 	var before = std.memory.Collector.allocatedBytes();

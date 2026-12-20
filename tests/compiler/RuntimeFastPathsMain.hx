@@ -14,12 +14,12 @@ class RuntimeFastPathsMain {
 		'function main():Int {var a:Array<Dynamic>=[];for(i in 0...1000)a.push(i);hl.Gc.major();var x:Int=a[999];return x==999?42:1;}',
 		'function main():Int {var a:Array<Int64>=[];var n:Int64=42;for(i in 0...1000)a.push(n);return a[999]==n?42:1;}',
 		'function main():Int { var a=[1,2,3];a.resize(0);var n=a.push(42);return n==1 && a[0]==42?42:1; }',
-		'import haxe.io.Bytes; function main():Int {var b=Bytes.alloc(1000);for(i in 0...1000)b.set(i,i);for(i in 0...1000)if(b.get(i)!=(i&255))return 1;return 42;}',
-		'import haxe.io.Bytes; function main():Int {var b=Bytes.alloc(1);b.set(0,-1);return b.get(0)==255?42:1;}',
-		'import haxe.io.Bytes; function outside(b:Bytes, i:Int):Bool {try {b.get(i);return false;}catch(e:haxe.Exception){return e.message=="the position or range is outside the bytes";}} function main():Int {var b=Bytes.alloc(1);return outside(b,-1) && outside(b,1)?42:1;}',
-		'import haxe.io.Bytes; function main():Int {var b=Bytes.alloc(1);try {b.set(1,42);return 1;}catch(e:haxe.Exception){return e.message=="the position or range is outside the bytes"?42:2;}}',
-		'import haxe.io.Bytes; function main():Int {var b=Bytes.alloc(0);try {b.get(0);return 1;}catch(e:haxe.Exception){return 42;}}',
-		'import haxe.io.Bytes; @:nullSafety(Off) function main():Int {var b:Bytes=null;try {return b.get(0);}catch(e:Dynamic){return 42;}}'
+		'import std.bytes.Bytes; function main():Int {var b=Bytes.alloc(1000);for(i in 0...1000)b.set(i,i);for(i in 0...1000)if(b.get(i)!=(i&255))return 1;return 42;}',
+		'import std.bytes.Bytes; function main():Int {var b=Bytes.alloc(1);b.set(0,-1);return b.get(0)==255?42:1;}',
+		'import std.bytes.Bytes; function outside(b:Bytes, i:Int):Bool {try {b.get(i);return false;}catch(e:Exception){return e.message=="the position or range is outside the bytes";}} function main():Int {var b=Bytes.alloc(1);return outside(b,-1) && outside(b,1)?42:1;}',
+		'import std.bytes.Bytes; function main():Int {var b=Bytes.alloc(1);try {b.set(1,42);return 1;}catch(e:Exception){return e.message=="the position or range is outside the bytes"?42:2;}}',
+		'import std.bytes.Bytes; function main():Int {var b=Bytes.alloc(0);try {b.get(0);return 1;}catch(e:Exception){return 42;}}',
+		'import std.bytes.Bytes; @:nullSafety(Off) function main():Int {var b:Bytes=null;try {return b.get(0);}catch(e:Dynamic){return 42;}}'
 	];
 
 	static function existingHelper():Void {

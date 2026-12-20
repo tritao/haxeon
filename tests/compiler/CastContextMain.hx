@@ -4,7 +4,7 @@ import compiler.NullSafetyRule;
 import compiler.core.Diagnostic.CompileError;
 
 class CastContextMain {
-	static final source = 'import haxe.io.Bytes; @:hlNative("haxeon_runtime") class Native { '
+	static final source = 'import std.bytes.Bytes; @:hlNative("haxeon_runtime") class Native { '
 		+ 'public static function call_managed_bytes(module:hl.Abstract<"hx_module">, index:Int):hl.Abstract<"hx_bytes"> return null; } '
 		+ 'class Host { static function invoke<T>(module:hl.Abstract<"hx_module">, index:Int, shape:Int, operation:hl.Abstract<"hx_module">->T):T return operation(module); '
 		+ 'public static function convert(module:hl.Abstract<"hx_module">, index:Int):Bytes return cast invoke(module, index, 7, function(handle) return Native.call_managed_bytes(handle, index)); '

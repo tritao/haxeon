@@ -28,7 +28,7 @@ class DiagnosticLocationMain {
 	static function missingEntryPointIsInTheEntryModule():Void {
 		for (source in [
 			{text: "class Helper {}\nclass Main {\n\tstatic function helper() {}\n}\n", at: "class Main"},
-			{text: "import haxe.ds.Option;\n\nfunction helper() {}\n", at: "function helper"},
+			{text: "import std.bytes.Bytes;\n\nfunction helper() {}\n", at: "function helper"},
 			{text: "", at: ""}
 		]) {
 			var c = new Compiler("stdlib");

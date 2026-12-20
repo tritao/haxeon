@@ -252,7 +252,7 @@ async function interaction(cwd) {
 /** Shadowed, loop and catch locals are listed only within their lexical scopes. */
 async function scopes(cwd) {
   const file = "DapScopeProbe.hx";
-  const at = async text => lineOf(file, `Sys.println("${text}");`);
+  const at = async text => lineOf(file, `println("${text}");`);
   const stops = [
     [await at("inside"), named => {
       assert.ok(named("value").length === 1 && named("value")[0].value === "20");
@@ -489,7 +489,7 @@ async function inlineFunctions(cwd) {
 async function threads(cwd) {
   const file = "DapThreadProbe.hx";
   await scenario(cwd, [], async debug => {
-    const line = await lineOf(file, 'Sys.println("worker");');
+    const line = await lineOf(file, 'println("worker");');
     const points = await debug.setBreakpoints(join(cwd, "src", file), [{line}]);
     assert.ok(points[0].verified, JSON.stringify(points));
     await debug.request("configurationDone");

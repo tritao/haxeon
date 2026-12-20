@@ -8,8 +8,10 @@
 // turns it on over the heap the population already fills, then off and on again while the threads move nodes: off
 // dropping the mark under way when there is one, on again with the mark workers already running.
 import std.memory.Collector;
+import std.process.Environment;
 import std.thread.Mutex;
 import std.thread.Thread;
+import std.time.Clock;
 
 class Node {
 	public final id:Int;
@@ -219,7 +221,9 @@ class Worker {
 				if (random(64) == 0) {
 					Shared.lock.acquire();
 					Shared.queue.push(n);
-					n = Shared.queue.shift();
+					var front = Shared.queue.shift(); // never empty: n was just pushed
+					if (front != null)
+						n = front;
 					Shared.lock.release();
 				}
 				put(n);
@@ -257,21 +261,21 @@ class Main {
 				case Pair(24, node) if (node.id == id): node.verify();
 				case _: throw 'corrupt box $id';
 			}
-		Sys.println("verified replacement boxes");
+		println("verified replacement boxes");
 	}
 
 	static function main():Void {
-		if (Sys.getEnv("GC_CM_REBOX") == "1")
+		if (Environment.variable("GC_CM_REBOX") == "1")
 			return replaceBoxes();
-		var args = Sys.args();
-		var rounds = args.length > 0 ? Std.parseInt(args[0]) ?? 20 : 20;
-		var moves = args.length > 1 ? Std.parseInt(args[1]) ?? 20000 : 20000;
+		var args = Environment.arguments();
+		var rounds = args.length > 0 ? Int.parse(args[0]).unwrapOr(20) : 20;
+		var moves = args.length > 1 ? Int.parse(args[1]).unwrapOr(20000) : 20000;
 		var perThread = 4000, threads = 4;
 		var workers = [for (t in 0...threads) new Worker(t * perThread, perThread)];
 		// the queue starts with nodes of its own, so a handoff always finds one
 		for (id in threads * perThread...threads * perThread + 16)
 			Shared.queue.push(new Node(id));
-		var toggle = Sys.getEnv("GC_CM_TOGGLE") == "1";
+		var toggle = Environment.variable("GC_CM_TOGGLE") == "1";
 		if (toggle && !Collector.setConcurrentMark(true))
 			throw "concurrent marking did not turn on";
 		var running = [for (t in 0...threads) {
@@ -280,7 +284,7 @@ class Main {
 		}];
 		if (toggle)
 			for (step in 0...12) {
-				Sys.sleep(0.02);
+				Clock.sleep(0.02);
 				var on = step % 2 == 1;
 				if (Collector.setConcurrentMark(on) != on || Collector.concurrentMark() != on)
 					throw 'concurrent marking did not turn ${on ? "on" : "off"}';
@@ -303,6 +307,6 @@ class Main {
 		for (k in 0...total)
 			if (seen[k] != k)
 				throw 'node $k is missing or held twice';
-		Sys.println('concurrent mark: $total nodes held once each, $checked checks in rounds');
+		println('concurrent mark: $total nodes held once each, $checked checks in rounds');
 	}
 }

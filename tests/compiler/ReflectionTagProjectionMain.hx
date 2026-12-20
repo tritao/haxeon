@@ -100,7 +100,8 @@ class ReflectionTagProjectionMain {
 		var session = new compiler.Compiler("stdlib");
 		session.configure("reflection-tag-projection-" + target + inlining, "reflection-tag-projection",
 			compiler.backend.BackendTargets.defines(target));
-		session.options = new CompileOptions({inlining: inlining});
+		// Reflect's field operations on tag layouts are what is checked.
+		session.options = new CompileOptions({inlining: inlining, compatHaxe: true});
 		session.update("Main.hx",
 			'enum Mode { First; Second; } '
 			+ '\nclass Holder { public var mode:Mode; public var number:Int; public var callback:Mode->Mode; public function new() {mode=Second;number=17;callback=function(value:Mode):Mode return value;} } '

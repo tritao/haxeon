@@ -5,30 +5,29 @@
  * build; the bundle has the host, exporting the C function the program imports; and under Node the program, instantiated on the
  * host's memory through haxeon-host.js, calls that function. Without Emscripten the build fails, saying it needs Emscripten.
  */
-import haxe.io.Path;
+import std.fs.Files;
+import std.fs.Path;
 import std.script.Script;
-import sys.FileSystem;
-import sys.io.File;
 
 function main() {
-	var root = Path.directory(Path.directory(Script.directory())),
+	var root = Files.canonical(Path.of(Script.directory()).join("../..")).unwrap().toString(),
 		suiteOut = Sys.getEnv("HAXEON_SUITE_OUT"),
-		work = Path.join([
-			suiteOut == null || suiteOut == "" ? Path.join([root, "out"]) : suiteOut,
-			"test-web-native-packages"
-		]);
-	if (FileSystem.exists(work))
-		Script.check("cmake", ["-E", "rm", "-rf", work]);
-	FileSystem.createDirectory(work);
+		out = suiteOut == null || suiteOut == "" ? '$root/out' : suiteOut,
+		work = '$out/test-web-native-packages';
+	Files.removeTree(work).unwrap();
+	Files.createDirectory(work).unwrap();
 
-	var schedulerLog = Path.join([work, "wake-scheduler.log"]);
-	expectStatus(Script.run("node", [Path.join([root, "tests", "integration", "web-wake-scheduler.cjs"])],
+	var schedulerLog = '$work/wake-scheduler.log';
+	expectStatus(Script.run("node", ['$root/tests/integration/web-wake-scheduler.cjs'],
 		{log: schedulerLog}), 0, schedulerLog, "browser wake scheduling");
 
-	var log = Path.join([work, "create.log"]);
+	var log = '$work/create.log';
 	expectStatus(haxeon(["create", "counter-app", "--platforms", "web"], work, log), 0, log, "create a web app");
-	var app = Path.join([work, "counter-app"]);
-	if (!FileSystem.exists(Path.join([app, "web", "CMakeLists.txt"])))
+	var app = '$work/counter-app';
+	// The test adds an export to the web runner, so it ejects the runner the SDK would otherwise manage.
+	log = '$work/eject.log';
+	expectStatus(haxeon(["create", ".", "--eject", "web"], app, log), 0, log, "eject the web runner");
+	if (!exists('$app/web/CMakeLists.txt'))
 		Script.fail("FAIL: the web runner has no CMakeLists.txt for its native host");
 
 	// A package with a C library of its own, which the prebuilt host does not have, and a program that calls it.
@@ -71,10 +70,10 @@ function main() {
 		""
 	].join("\n"));
 	write(app, "counter/native/counter.c", "int counter_step(int value) { return value + 1; }\n");
-	var manifest = File.getContent(Path.join([app, "haxeon.toml"]));
+	var manifest = Files.readText('$app/haxeon.toml').unwrap();
 	write(app, "haxeon.toml",
-		StringTools.replace(manifest, "[dependencies]\n", '[dependencies]\ncounter = { path = "counter" }\n'));
-	var main = File.getContent(Path.join([app, "src", "Main.hx"]));
+		manifest.replace("[dependencies]\n", '[dependencies]\ncounter = { path = "counter" }\n'));
+	var main = Files.readText('$app/src/Main.hx').unwrap();
 	write(app, "src/Main.hx", main + [
 		"",
 		"/** The counter package's C function, called by the test through the page's exports. */",
@@ -82,12 +81,12 @@ function main() {
 		"\treturn counter.Counter.step(value);",
 		""
 	].join("\n"));
-	File.saveContent(Path.join([app, "web", "exports.txt"]), File.getContent(Path.join([app, "web", "exports.txt"]))
-		+ "Main.counterStep\n");
+	Files.writeText('$app/web/exports.txt', Files.readText('$app/web/exports.txt').unwrap()
+		+ "Main.counterStep\n").unwrap();
 
-	var emscripten = Path.join([root, "vendor", "nativekit", ".tools", "emsdk", "upstream", "emscripten", "emcmake"]);
-	if (!FileSystem.exists(emscripten) && Sys.getEnv("EMSDK") == null) {
-		log = Path.join([work, "no-emscripten.log"]);
+	var emscripten = '$root/vendor/nativekit/.tools/emsdk/upstream/emscripten/emcmake';
+	if (!exists(emscripten) && Sys.getEnv("EMSDK") == null) {
+		log = '$work/no-emscripten.log';
 		expectStatus(haxeon(["build", "--target", "wasm32"], app, log), 2, log, "building without Emscripten");
 		expectText(log, "needs Emscripten", "building without Emscripten");
 		Sys.println("PASS: a web app with its own native package needs Emscripten, and says so (Emscripten is not installed here)");
@@ -95,9 +94,9 @@ function main() {
 	}
 
 	for (target in ["wasm32", "wasm-gc"]) {
-		log = Path.join([work, target + ".log"]);
+		log = '$work/$target.log';
 		expectStatus(haxeon(["build", "--target", target], app, log), 0, log, 'building the $target web bundle');
-		var bundle = Path.join([app, "build", "web", target]);
+		var bundle = '$app/build/web/$target';
 		for (file in [
 			"index.html",
 			"haxeon-host.js",
@@ -107,15 +106,15 @@ function main() {
 			"host/host.wasm",
 			"host/haxeon_memory_contract.json"
 		])
-			if (!FileSystem.exists(Path.join([bundle, file])))
+			if (!exists('$bundle/$file'))
 				Script.fail('FAIL: the $target web bundle lacks $file');
-		if (FileSystem.exists(Path.join([bundle, "CMakeLists.txt"])))
+		if (exists('$bundle/CMakeLists.txt'))
 			Script.fail('FAIL: the $target web bundle has the host\'s CMake project');
-		var exports = File.getContent(Path.join([app, "build", "generated", "web", "host-exports.json"]));
+		var exports = Files.readText('$app/build/generated/web/host-exports.json').unwrap();
 		if (exports.indexOf('"_counter_step"') < 0)
 			Script.fail('FAIL: the host does not export the program\'s import counter_step: $exports');
-		log = Path.join([work, target + "-node.log"]);
-		expectStatus(Script.run("node", [Path.join([root, "tests", "integration", "web-native-host.cjs"]), bundle],
+		log = '$work/$target-node.log';
+		expectStatus(Script.run("node", ['$root/tests/integration/web-native-host.cjs', bundle],
 			{log: log}), 0, log,
 			'running the $target program on its native host');
 		expectText(log, "counterStep(41) = 42", 'the $target program\'s call into its native package');
@@ -129,14 +128,18 @@ function haxeon(arguments:Array<String>, directory:String, log:String):Int
 
 function expectStatus(status:Int, expected:Int, log:String, what:String):Void
 	if (status != expected)
-		Script.fail('FAIL: $what exited with $status, expected $expected; its log:\n${File.getContent(log)}');
+		Script.fail('FAIL: $what exited with $status, expected $expected; its log:\n${Files.readText(log).unwrap()}');
 
 function expectText(log:String, text:String, what:String):Void
-	if (File.getContent(log).indexOf(text) < 0)
-		Script.fail('FAIL: $what lacks "$text"; the log:\n${File.getContent(log)}');
+	if (Files.readText(log).unwrap().indexOf(text) < 0)
+		Script.fail('FAIL: $what lacks "$text"; the log:\n${Files.readText(log).unwrap()}');
 
 function write(directory:String, path:String, content:String):Void {
-	var file = Path.join([directory, path]);
-	FileSystem.createDirectory(Path.directory(file));
-	File.saveContent(file, content);
+	var file = Path.of(directory).join(path);
+	Files.createDirectory(file.parent() ?? Path.of(".")).unwrap();
+	Files.writeText(file, content).unwrap();
 }
+
+/** Whether something is at `path`. */
+function exists(path:String):Bool
+	return Files.metadata(path).isOk();

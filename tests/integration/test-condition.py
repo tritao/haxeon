@@ -20,26 +20,27 @@ def main():
             'version = 1\nentry = "Main"\nsourceRoots = ["src"]\ntarget = "host"\noutputDir = "build"\n\n'
             '[package]\nname = "condition-check"\n'
         )
-        (project / "src/Main.hx").write_text('''import sys.thread.Condition;
-import sys.thread.Thread;
+        (project / "src/Main.hx").write_text('''import std.thread.Condition;
+import std.thread.Thread;
+import std.time.Instant;
 class Main {
   static function main():Int {
     var condition = new Condition();
     condition.acquire();
-    var started = Sys.time();
-    condition.timedWait(0.05);
-    var elapsed = Sys.time() - started;
+    var started = Instant.now();
+    _ = condition.wait(0.05);
+    var elapsed = started.elapsed();
     condition.release();
     if (elapsed < 0.04) throw "Timed wait returned early";
     var done = false;
-    Thread.create(function() {
+    Thread.spawn("test.condition", function() {
       condition.acquire();
       done = true;
       condition.broadcast();
       condition.release();
     });
     condition.acquire();
-    while (!done) condition.wait();
+    while (!done) _ = condition.wait();
     condition.release();
     return 0;
   }

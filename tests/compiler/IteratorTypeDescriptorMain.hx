@@ -239,6 +239,8 @@ class IteratorTypeDescriptorMain {
 			var name = target == WasmGc ? "wasm-gc" : "wasm32";
 			runtime.configure("bytes-census:" + name, "bytes-census:" + name,
 				compiler.backend.BackendTargets.defines(name));
+			// The program also reads and writes Bytes through the legacy haxe.io streams.
+			runtime.options = new CompileOptions({compatHaxe: true});
 			runtime.update("Main.hx", source);
 			// The census functions the module exports are what nothing in the program calls.
 			runtime.setExportedFunctions([

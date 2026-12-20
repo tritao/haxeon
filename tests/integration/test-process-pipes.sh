@@ -30,16 +30,15 @@ TOML
 cat > "$scratch/app/src/app/Main.hx" <<'HAXE'
 package app;
 
+import std.process.Command;
+import std.time.Instant;
+
 class Main {
 	static function main():Void {
-		var start = Sys.time();
+		var start = Instant.now();
 		// The shell exits at once; the sleep it leaves behind keeps running with its streams redirected.
-		var process = new sys.io.Process("sh", ["-c", "sleep 6 > /dev/null 2>&1 < /dev/null & echo started"]);
-		var output = process.stdout.readAll().toString();
-		process.stderr.readAll();
-		process.exitCode();
-		process.close();
-		Sys.println("read " + StringTools.trim(output) + " after " + Math.round((Sys.time() - start) * 1000) + " ms");
+		var output = new Command("sh").args(["-c", "sleep 6 > /dev/null 2>&1 < /dev/null & echo started"]).output().unwrap();
+		println("read " + output.stdoutText().trim() + " after " + Math.round(start.elapsed() * 1000) + " ms");
 	}
 }
 HAXE

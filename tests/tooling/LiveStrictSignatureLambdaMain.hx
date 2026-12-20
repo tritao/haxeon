@@ -37,7 +37,7 @@ class LiveStrictSignatureLambdaMain {
 					? "  static function value():Int return handlers[0](1) * 100 + handlers[1](1) == 210 && new Item(1, 2).v == 3 ? 3 : 2;\n"
 					: "  static function value():Int return new Item(1).v;\n")
 					+ "  @:keep public static function start(arguments:String):Void register();\n" // A host that never applies the edit stops after about 30 s, so the test fails instead of hanging.
-					+ "  @:keep public static function tick():Int { Sys.sleep(0.01); return value() == 3 || ++ticks > 3000 ? 0 : 1; }\n"
+					+ "  @:keep public static function tick():Int { std.time.Clock.sleep(0.01); return value() == 3 || ++ticks > 3000 ? 0 : 1; }\n"
 					+ "  @:keep public static function close():Int return 0;\n"
 					+ "  @:keep public static function saveState():String return \"\";\n"
 					+ "  @:keep public static function restoreState(state:String):Void {}\n"
@@ -45,6 +45,7 @@ class LiveStrictSignatureLambdaMain {
 					+ "}\n"
 			);
 		var session = new CompilerSession();
+		// The one plain build is the live host, which is the compiler's own source and builds with Haxe compatibility.
 		function build(path:String, entry:String, rootDirectory:String, sources:Array<String>, live:Bool):Void
 			CompilerDriver.compile(CompilerArguments.parse([
 				"--target=hl",
@@ -52,7 +53,7 @@ class LiveStrictSignatureLambdaMain {
 				"--root=" + rootDirectory,
 				"--output="
 					+ path
-			].concat(live ? ["--live"] : []).concat(sources)),
+			].concat(live ? ["--live"] : ["--compat=haxe"]).concat(sources)),
 				_ -> {}, live ? session : new CompilerSession());
 		write(false);
 		build(output, "Main", root, [main], true);

@@ -32,7 +32,7 @@ class TypedRuntimeModulesMain {
 			+ "function read(value:Dynamic):Int return value.count; function main():Int return read(new Box());";
 		expectSameProgram(compile(field), compile("import runtime.DynamicAccess; " + field), "A field of a Dynamic");
 
-		var hex = "function main():Int return haxe.io.Bytes.ofString(\"*\").toHex() == \"2a\" ? 42 : 1;";
+		var hex = "function main():Int return std.bytes.Bytes.ofString(\"*\").toHex() == \"2a\" ? 42 : 1;";
 		expectSameProgram(compile(hex), compile("import std.bytes.BytesHex; " + hex), "Bytes.toHex");
 
 		var fieldSource = value

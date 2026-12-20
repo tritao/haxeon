@@ -1,6 +1,7 @@
 import build.CompilerSources;
 import build.HashLinkPath;
 import build.Sdk;
+import build.execution.AtomicFile;
 import build.execution.CompilerClient;
 import haxe.io.Path;
 import sys.FileSystem;
@@ -18,8 +19,9 @@ import sys.io.Process;
  *   artifact SDK DIRECTORY STAMP   the worker program for the SDK's sources is built, or copied from the one the native build
  *                                  prebuilt, and serves; STAMP, which cmake/haxeon-compiler-server.cmake wrote, is the stamp the
  *                                  CLI expects of a prebuilt worker
- *   publish DIRECTORY              publishing a program waits while another program holds the staged file open without
- *                                  sharing its deletion, as Defender does a file just written, and then moves it into place
+ *   publish DIRECTORY              publishing a program (`AtomicFile.replaceFile`, as the client does) waits while another
+ *                                  program holds the staged file open without sharing its deletion, as Defender does a file
+ *                                  just written, and then moves it into place
  */
 @:access(build.execution.CompilerClient)
 class WindowsWorkerStartMain {
@@ -124,7 +126,7 @@ class WindowsWorkerStartMain {
 			held = true;
 		expect(held, "a rename succeeded while the helper held the file, so this test shows nothing");
 		var began = Sys.time();
-		CompilerClient.publishFile(built, artifact);
+		AtomicFile.replaceFile(built, artifact, CompilerClient.PUBLISH_RETRY_SECONDS);
 		var waited = Sys.time() - began;
 		holder.exitCode();
 		holder.close();

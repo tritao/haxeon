@@ -19,7 +19,8 @@ class TextEditIntentInlineMain {
 		var driver = new Compiler("stdlib");
 		driver.configure("text-intent-" + target + "-" + inlining, "text-intent",
 			BackendTargets.defines(target));
-		driver.options = new CompileOptions({inlining: inlining});
+		// The callback is reflected through Reflect.field/setField: that ABI is what is checked.
+		driver.options = new CompileOptions({inlining: inlining, compatHaxe: true});
 		driver.update("Main.hx", sys.io.File.getContent("tests/programs/inline-enum-callback-escape.hx"));
 		var result = driver.compile("Main"),
 			declaration = Lambda.find(result.ir.enums, entry -> entry.name == "TextIntent");

@@ -1,5 +1,6 @@
 import compiler.core.Symbol.SymbolTable;
 using compiler.compilation.BackendArtifact.BackendArtifacts;
+import compiler.CompileOptions;
 import compiler.Compiler;
 import compiler.backend.hl.HlCode.HlTypeDef;
 import compiler.backend.hl.HlWriter;
@@ -28,6 +29,8 @@ class EnumTagPatchMain {
 
 	static function main():Void {
 		var compiler = new Compiler("stdlib");
+		// The program checks scalar enum boxing through Reflect.field/setField and Std.string.
+		compiler.options = new CompileOptions({compatHaxe: true});
 		compiler.livePatching = true;
 		compiler.update("Main.hx", source(41));
 		var first = compiler.compile("Main");

@@ -113,8 +113,8 @@ class ReachabilityWarmEditMain {
 			PrepareExpected.Kept(1, 0), true);
 		for (check in [false, true]) {
 			callsMove(check, Project, "Used.two", " + Used.two()", "two() - 1");
-			callsMove(check, Library, "StringTools.rpad", ' + StringTools.rpad("a", " ", 2).length',
-				'StringTools.rpad("b", " ", 2).length - 1');
+			callsMove(check, Library, "std.text.Format.center", ' + std.text.Format.center("a", 2).length',
+				'std.text.Format.center("b", 2).length - 1');
 			callsMove(check, Specialization, "$generic:Gen.twice[layout]<String>", ' + Gen.twice("a").length',
 				'Gen.twice("b").length - 1');
 			closureJoins(check);

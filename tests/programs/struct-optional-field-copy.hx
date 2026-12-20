@@ -117,7 +117,7 @@ function main():Int {
 }
 
 /** Bytes the collector has counted so far; Wasm counts none, so there every interval allocates nothing. */
-function hostAllocatedBytes():haxe.Int64 {
+function hostAllocatedBytes():Int64 {
 	#if wasm
 	return 0;
 	#else

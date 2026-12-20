@@ -31,7 +31,7 @@ class AbstractClassesMain {
 		expectError("an abstract method without its return type", "abstract class Shape { abstract function area(); } ",
 			"", 'Abstract method "area" needs its return type written');
 		expectError("a static abstract method", "abstract class Shape { static abstract function area():Int; } ", "",
-			"An abstract method cannot be static, inline, final, dynamic or extern", "static abstract");
+			"An abstract method cannot be static, inline, final, dynamic, extern or async", "static abstract");
 		expectError("an abstract field", "abstract class Shape { abstract var area:Int; } ", "",
 			"Only a method can be abstract", "var area");
 		// Written once, lower down: every class below has it.

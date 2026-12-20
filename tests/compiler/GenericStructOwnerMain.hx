@@ -90,11 +90,14 @@ class GenericStructOwnerMain {
 		if (start < 0 || end < 0) throw "missing erased-view fixture";
 		var staticSource = StringTools.replace(source.substring(0, start) + source.substring(end),
 			"return box.get().number + owner.id;", "return box.get().number * 2;");
+		// The fixture checks identity through erased views with Std.isOfType and Std.isExactType.
 		var staticRuntime = new compiler.Compiler("stdlib");
+		staticRuntime.options = new CompileOptions({compatHaxe: true});
 		staticRuntime.update("Main.hx", staticSource);
 		var staticResult = GeneratedProgramRunner.exitCode(staticRuntime.compile("Main"));
 		if (staticResult != 42) throw 'HashLink static generic value owner returned $staticResult';
 		var runtime = new compiler.Compiler("stdlib");
+		runtime.options = new CompileOptions({compatHaxe: true});
 		runtime.update("Main.hx", source);
 		var compiled = runtime.compile("Main"),
 			optimized = new compiler.ir.inspect.IrInterpreter(compiled.ir).run("Main.main");
@@ -351,6 +354,8 @@ class GenericStructOwnerMain {
 
 	static function incrementalTypeTests():Void {
 		var compiler = new compiler.Compiler("stdlib");
+		// The runtime type tests are Std.isOfType and Std.isExactType of a generic owner.
+		compiler.options = new CompileOptions({compatHaxe: true});
 		compiler.update("Value.hx",
 			'struct Value { public var number:Int; public function new(number:Int) this.number=number; }');
 		compiler.update("Box.hx",
@@ -396,6 +401,8 @@ class GenericStructOwnerMain {
 
 	static function incrementalRetainedOwner():Void {
 		var compiler = new compiler.Compiler("stdlib");
+		// The kept closure's generic owner is observed through Std.isOfType.
+		compiler.options = new CompileOptions({compatHaxe: true});
 		compiler.update("Value.hx",
 			'struct Value { public var number:Int; public function new(number:Int) this.number=number; }');
 		compiler.update("Box.hx",

@@ -72,12 +72,12 @@ class LiveClosureHostMain {
 					+ (hooks == "" ? "" : "  @:keep public static function liveRelease():Void {\n    handlers = [];\n"
 					+ (hooks == "throwingRelease" ? "    throw \"release failed\";\n" : "") + "  }\n"
 					+ "  @:keep public static function liveRebuild():Void {\n    register();\n"
-					+ "    Sys.println(\"app: rebuilt \" + handlers.length + \" handler\");\n"
+					+ "    println(\"app: rebuilt \" + handlers.length + \" handler\");\n"
 					+ (hooks == "throwingRebuild" ? "    throw \"rebuild failed\";\n" : "")
 					+ "  }\n") // About 30 s at most, so a host that never applies the edit fails the test instead of hanging it.
-					+ "  @:keep public static function tick():Int { Sys.sleep(0.01); return sys.FileSystem.exists(\""
+					+ "  @:keep public static function tick():Int { std.time.Clock.sleep(0.01); return std.fs.Files.metadata(\""
 					+ stop
-					+ "\") || ++ticks > 3000 ? 0 : 1; }\n"
+					+ "\").isOk() || ++ticks > 3000 ? 0 : 1; }\n"
 					+ "  @:keep public static function close():Int return 0;\n"
 					+ "  @:keep public static function saveState():String return \"\";\n"
 					+ "  @:keep public static function restoreState(state:String):Void {}\n"
@@ -85,6 +85,7 @@ class LiveClosureHostMain {
 					+ "}\n"
 			);
 		var session = new CompilerSession();
+		// The one plain build is the live host, which is the compiler's own source and builds with Haxe compatibility.
 		function build(path:String, entry:String, rootDirectory:String, sources:Array<String>, live:Bool):Void
 			CompilerDriver.compile(CompilerArguments.parse([
 				"--target=hl",
@@ -92,7 +93,7 @@ class LiveClosureHostMain {
 				"--root=" + rootDirectory,
 				"--output="
 					+ path
-			].concat(live ? ["--live"] : []).concat(sources)),
+			].concat(live ? ["--live"] : ["--compat=haxe"]).concat(sources)),
 				_ -> {}, live ? session : new CompilerSession());
 		write(["x -> x + 1", "x -> x * 10"]);
 		build(output, "Main", root, [main], true);

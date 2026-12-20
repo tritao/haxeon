@@ -44,6 +44,7 @@ class LiveStringArrayMain {
 		CompilerDriver.compile(CompilerArguments.parse([
 			"--target=hl",
 			"--entry=cli.live.LiveHost",
+			"--compat=haxe",
 			"--root=src",
 			"--output=" + host,
 			"src/cli/live/LiveHost.hx"

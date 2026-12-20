@@ -31,7 +31,8 @@ assert.equal(binary.subarray(0, 3).toString('ascii'), 'HTD');
 assert.equal(binary.readUInt8(3), 4);
 assert.equal(binary.readUInt32LE(4), dump.descriptors.length);
 assert.equal(dump.formatVersion, 4);
-assert.deepEqual(dump.descriptors.map(item => item.name), ['DescriptorDefaultLeaf', 'DescriptorDefaultRoot', 'InnerRecord', 'ManagedPayload', 'Range']);
+// std.StackFrame comes with std.Exception, whose stackTrace is kept with the class.
+assert.deepEqual(dump.descriptors.map(item => item.name), ['DescriptorDefaultLeaf', 'DescriptorDefaultRoot', 'InnerRecord', 'ManagedPayload', 'Range', 'std.StackFrame']);
 assert(dump.descriptors.every(item => item.version === 5));
 
 const inner = dump.descriptors.find(item => item.name === 'InnerRecord');

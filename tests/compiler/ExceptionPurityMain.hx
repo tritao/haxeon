@@ -4,7 +4,7 @@ import compiler.NullSafetyRule;
 import compiler.core.Diagnostic.CompileError;
 
 /**
- * Making an exception changes nothing anyone can see (`@:pure` on haxe.Exception's constructor), and neither does making a
+ * Making an exception changes nothing anyone can see (`@:pure` on Exception's constructor), and neither does making a
  * subclass whose constructors only set their own fields: a function that throws one keeps the null checks of its callers.
  * A subclass whose constructor has an effect does not.
  */
@@ -22,12 +22,12 @@ class ExceptionPurityMain {
 		]).join("\n");
 
 	static function main():Void {
-		compile(program('class Failure extends haxe.Exception {}'));
-		compile(program('class Failure extends haxe.Exception { public final code:Int; public function new(message:String) { super(message); code = 3; } }'));
-		compile(program('class Base extends haxe.Exception {} class Failure extends Base {}'));
+		compile(program('class Failure extends Exception {}'));
+		compile(program('class Failure extends Exception { public final code:Int; public function new(message:String) { super(message); code = 3; } }'));
+		compile(program('class Base extends Exception {} class Failure extends Base {}'));
 		var rejected:Null<String> = null;
 		try
-			compile(program('class Failure extends haxe.Exception { public static var made = 0; public function new(message:String) { super(message); made++; } }'))
+			compile(program('class Failure extends Exception { public static var made = 0; public function new(message:String) { super(message); made++; } }'))
 		catch (error:CompileError)
 			rejected = error.diagnostic.message;
 		if (rejected == null || rejected.indexOf('the null check on "holder.value" no longer holds') < 0)

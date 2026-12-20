@@ -3,21 +3,21 @@ function main():Int { // @formatter:off: the debugger test addresses this file b
 	if (true) {
 		var value = 20;
 		var inside = value + 1;
-		Sys.println("inside");
+		println("inside");
 	}
 	var after = value + 1;
-	Sys.println("after");
+	println("after");
 	for (index in 0...1) {
 		var loopOnly = index + 30;
-		Sys.println("loop");
+		println("loop");
 	}
-	Sys.println("post-loop");
+	println("post-loop");
 	try {
 		throw "boom";
 	} catch (error:String) {
 		var catchOnly = error;
-		Sys.println("catch");
+		println("catch");
 	}
-	Sys.println("post-catch");
+	println("post-catch");
 	return after;
 }

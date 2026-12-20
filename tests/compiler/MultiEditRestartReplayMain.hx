@@ -65,7 +65,7 @@ class MultiEditRestartReplayMain {
 		+ "    return box.get() + a + MathOps.untouched(1) + Extra1.value() + Extra2.value();\n"
 		+ "  }\n"
 		+ "  public static function main():Void {\n"
-		+ "    Sys.println(run());\n"
+		+ "    println(run());\n"
 		+ "  }\n"
 		+ "}\n";
 
@@ -212,7 +212,8 @@ class MultiEditRestartReplayMain {
 		var sigEditedMath = StringTools.replace(bodyEditedMath,
 			"public static function compute(x:Int):Int return helper(x) + 15;",
 			"public static function compute(x:Int, bonus:Int):Float return (helper(x) + bonus) * 1.5;");
-		var sigEditedMain = StringTools.replace(INITIAL_MAIN, "MathOps.compute(4)", "Std.int(MathOps.compute(4, 4))");
+		var sigEditedMain = StringTools.replace(INITIAL_MAIN, "MathOps.compute(4)",
+			"Math.trunc(MathOps.compute(4, 4))");
 		File.saveContent(mathOpsPath, sigEditedMath);
 		File.saveContent(mainPath, sigEditedMain);
 		// compute(4, 4) = (8 + 4) * 1.5 = 18.0 -> 18; 18 + 27 + 101 + 10 + 20 = 176.
@@ -251,7 +252,7 @@ class MultiEditRestartReplayMain {
 		var enumEditedModel = StringTools.replace(StringTools.replace(INITIAL_MODEL, "  Rect(w:Int, h:Int);\n",
 			"  Rect(w:Int, h:Int);\n  Triangle(b:Int, h:Int);\n"),
 			"      case Rect(w, h): w * h;\n",
-			"      case Rect(w, h): w * h;\n      case Triangle(b, h): Std.int(b * h / 2);\n");
+			"      case Rect(w, h): w * h;\n      case Triangle(b, h): Math.trunc(b * h / 2);\n");
 		var enumEditedMain = StringTools.replace(sigEditedMain, "var a = Model.area(Circle(3));",
 			"var a = Model.area(Circle(3)) + Model.area(Triangle(4, 5));\n"
 			+ "    var tag = new Box<String>(\"haxeon\");\n"
@@ -412,7 +413,7 @@ class MultiEditRestartReplayMain {
 			+ "    return (Probe.isSquare(shapes[1]) ? 100 : 0) + (Probe.isSquare(shapes[0]) ? 10 : 0) + Extra.value();\n"
 			+ "  }\n"
 			+ "  public static function main():Void {\n"
-			+ "    Sys.println(run());\n"
+			+ "    println(run());\n"
 			+ "  }\n"
 			+ "}\n";
 		File.saveContent(mainPath, main);
@@ -453,7 +454,7 @@ class MultiEditRestartReplayMain {
 		File.saveContent(extraPath, "class Extra {\n  public static function value():Int return 1;\n}\n");
 		File.saveContent(src + "/Main.hx", "import Layouts;\nclass Main {\n"
 			+ "  public static function run():Int return new Big().size() + Extra.value();\n"
-			+ "  public static function main():Void {\n    Sys.println(run());\n  }\n}\n");
+			+ "  public static function main():Void {\n    println(run());\n  }\n}\n");
 
 		var server1 = new CompilerSession();
 		restartedWarm(root, "initial", server1, 8);

@@ -5,7 +5,7 @@ import sys.FileSystem;
 import sys.io.File;
 
 /**
- * `haxeon lint --only throw-non-exception` names each `throw` whose value is not statically a haxe.Exception (a String, Dynamic, an
+ * `haxeon lint --only throw-non-exception` names each `throw` whose value is not statically an Exception (a String, Dynamic, an
  * enum), through the typed facts the language service's analysis records, and not a throw of an exception or a subclass. The rule is
  * opt-in, like `unbound-local`, and has no fix.
  */
@@ -18,17 +18,15 @@ class LintThrowNonExceptionMain {
 		write(base, "app/src/app/Main.hx", [
 			'package app;',
 			'',
-			'import haxe.Exception;',
-			'',
 			'class Failure extends Exception {}',
 			'',
 			'function main() {',
 			'	try {',
-			'		if (Sys.args().length > 3)',
+			'		if (std.process.Environment.arguments().length > 3)',
 			'			throw "text";',
-			'		if (Sys.args().length > 2)',
+			'		if (std.process.Environment.arguments().length > 2)',
 			'			throw new Failure("failure");',
-			'		var n = Sys.args().length > 1 ? 1 : throw 7;',
+			'		var n = std.process.Environment.arguments().length > 1 ? 1 : throw 7;',
 			'	} catch (e:Dynamic) {',
 			'		throw e;',
 			'	}',
@@ -41,7 +39,7 @@ class LintThrowNonExceptionMain {
 		var report = TypedLint.find("throw-non-exception", [mainPath], "/");
 		function thrown(line:Int, type:String):String
 			return '$mainPath:$line: throw of $type, not an Exception: throw an Exception';
-		expect("Main.hx", report.lines, [thrown(10, "String"), thrown(13, "Int"), thrown(15, "Dynamic")]);
+		expect("Main.hx", report.lines, [thrown(8, "String"), thrown(11, "Int"), thrown(13, "Dynamic")]);
 		if (report.failed)
 			throw "Main.hx types, but the rule says it failed";
 

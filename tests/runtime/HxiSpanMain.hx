@@ -48,7 +48,7 @@ function weighted(@:scoped values:Span<Float>, @:scoped weights:Span<Float>):Flo
 function throws(action:() -> Void):Bool {
 	try {
 		action();
-	} catch (_:String) {
+	} catch (_:Exception) {
 		return true;
 	}
 	return false;
@@ -70,7 +70,7 @@ function main():Int {
 	if (Spans.values(0).length() != 0 || !outOfBounds(() -> Spans.values(0).get(0)))
 		return 2;
 	var ticks = Spans.ticks();
-	if (ticks.length() != 2 || haxe.Int64.toStr(ticks.get(0)) != \"5000000000\" || haxe.Int64.toInt(ticks.get(1)) != -7)
+	if (ticks.length() != 2 || std.Int64.toStr(ticks.get(0)) != \"5000000000\" || std.Int64.toInt(ticks.get(1)) != -7)
 		return 3;
 	var codes = Spans.codes();
 	if (codes.length() != 3 || codes.get(0) != 65535 || codes.get(2) != 300)
@@ -102,7 +102,7 @@ function main():Int {
 		return 15;
 	if (!throws(() -> owned.get(1)) || !throws(() -> owned.borrow(span -> Spans.weightedSum_span(span, span, 0.0))))
 		return 9;
-	var bytes = haxe.io.Bytes.ofString(\"ABC\");
+	var bytes = std.bytes.Bytes.ofString(\"ABC\");
 	if (Spans.byteSum(bytes) != 65 + 66 + 67)
 		return 10;
 	var arena = new runtime.memory.NativeArena();

@@ -306,12 +306,13 @@ class SharedHelperOwnershipMain {
 		var source = "class Plugin { public var name:String; public function new(name:String) this.name = name; }\n"
 			+ "function held():Class<Dynamic> return Plugin;\n"
 			+ "function main():Int { var made:Dynamic = Type.createInstance(held(), [\"p\"]); return made.name == \"p\" ? 42 : 1; }\n";
-		var files = ["Main.hx" => source], compiler = newCompiler(files, check);
+		// The creator is asked for by Type.createInstance, the reflection call this checks.
+		var files = ["Main.hx" => source], compiler = newCompiler(files, check, null, true);
 		compiler.compile("Main");
 		files.set("Main.hx", source + "function unused():Int return 1;\n");
 		compiler.update("Main.hx", Needed.present(files.get("Main.hx"), "Main.hx"));
 		var where = 'a function added beside a held class made by its creator (check: $check)';
-		if (bytes(compiler.compile("Main")).compare(bytes(newCompiler(files, false).compile("Main"))) != 0)
+		if (bytes(compiler.compile("Main")).compare(bytes(newCompiler(files, false, null, true).compile("Main"))) != 0)
 			throw 'the warm module differs from a fresh one: $where';
 	}
 
@@ -451,12 +452,13 @@ class SharedHelperOwnershipMain {
 			throw 'the module computes the wrong result: $where';
 	}
 
-	static function newCompiler(files:Map<String, String>, check:Bool, ?stored:StoredQueries):Compiler {
+	static function newCompiler(files:Map<String, String>, check:Bool, ?stored:StoredQueries,
+			compatHaxe = false):Compiler {
 		var compiler = new Compiler("stdlib", null, null, stored);
 		if (stored != null && !compiler.storeLoaded)
 			throw "the store does not load";
 		compiler.livePatching = false;
-		compiler.options = new CompileOptions({checkReuse: check});
+		compiler.options = new CompileOptions({checkReuse: check, compatHaxe: compatHaxe});
 		compiler.addSourceRoot("stdlib");
 		for (file => text in files)
 			compiler.update(file, text);

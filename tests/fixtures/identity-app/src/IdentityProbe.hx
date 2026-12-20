@@ -2,6 +2,6 @@
 class IdentityProbe {
 	static function main() {
 		var identity = std.process.ProgramIdentity.current();
-		Sys.println("identity " + (identity == null ? "none" : identity));
+		println("identity " + (identity == null ? "none" : identity));
 	}
 }

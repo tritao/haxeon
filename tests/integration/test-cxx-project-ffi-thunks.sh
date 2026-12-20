@@ -68,10 +68,10 @@ import CxxThunkProjectFunctions;
 function main():Int {
 	var counter = Counter.fromNative(CxxThunkProject.__cxx_cxxthunk__acquire()),
 		methodFailed = false;
-	try counter.fail() catch (error:Dynamic) methodFailed = Std.string(error).indexOf("counter failed") >= 0;
+	try counter.fail() catch (error:Dynamic) methodFailed = '$error'.indexOf("counter failed") >= 0;
 	var functionWorked = CxxThunkProjectFunctions.add(20, 22) == 42,
 		functionFailed = false;
-	try CxxThunkProjectFunctions.add(1, 0) catch (error:Dynamic) functionFailed = Std.string(error).indexOf("division-like failure") >= 0;
+	try CxxThunkProjectFunctions.add(1, 0) catch (error:Dynamic) functionFailed = '$error'.indexOf("division-like failure") >= 0;
 	return counter.value() == 42 && methodFailed && functionWorked && functionFailed ? 42 : 1;
 }
 HX

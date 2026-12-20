@@ -1,10 +1,14 @@
 using compiler.compilation.BackendArtifact.BackendArtifacts;
+import compiler.CompileOptions;
 import compiler.Compiler;
 import compiler.types.Type.CompilerType;
 import sys.FileSystem;
 import sys.io.File;
 
-/** The malformed sequences use stock Haxe/HL results; NUL rejection is the native String contract. */
+/**
+ * The malformed sequences use stock Haxe/HL results; NUL rejection is the native String contract. The program reads through
+ * Haxe's BytesInput too, which only Haxe compatibility has.
+ */
 class BytesAsciiMain {
 	static function main():Void {
 		var nativePath = "out/bytes_decode_guards.hdll";
@@ -33,6 +37,7 @@ class BytesAsciiMain {
 		if (built != 0)
 			throw "Could not build byte snapshot guard";
 		var compiler = new Compiler("stdlib");
+		compiler.options = new CompileOptions({compatHaxe: true});
 		compiler.registerNative("armSnapshot", "bytes_decode_guards", "arm", [CompilerType.TBytes], CompilerType.TVoid);
 		compiler.registerNative("disarmSnapshot", "bytes_decode_guards", "disarm", [], CompilerType.TInt);
 		compiler.update("Main.hx",

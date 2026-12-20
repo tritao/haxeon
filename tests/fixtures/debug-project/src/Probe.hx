@@ -1,9 +1,9 @@
 class Probe {
 	static function main() {
-		var args = Sys.args();
-		var count = args.length == 0 ? 0 : Std.parseInt(args[0]) ?? 0;
+		var args = std.process.Environment.arguments();
+		var count = args.length == 0 ? 0 : Int.parse(args[0]).unwrapOr(0);
 		count += 1;
 		count *= 2;
-		Sys.println(count);
+		println(count);
 	}
 }

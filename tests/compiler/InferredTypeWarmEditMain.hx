@@ -50,16 +50,16 @@ class InferredTypeWarmEditMain {
 			var b = new Box().v;
 			var paired = new Box().pair.a;
 			var child:Base = new Child();
-			Sys.println(Std.string(child.value()));
-			Sys.println(Std.string(paired));
+			println(child.value());
+			println(paired);
 			var via = Middle.viaLib();
 			var taken = Lib.take(3);
 			var prop = Lib.prop;
 			var twice = Lib.twice();
 			var plain = Lib.plain;
-			Sys.println(Std.string(plain));
-			Sys.println(Std.string(prop) + ' ' + Std.string(twice));
-			Sys.println(Std.string(v) + ' ' + Std.string(s) + ' ' + Std.string(y) + ' ' + Std.string(a) + ' ' + Std.string(g) + ' ' + Std.string(b) + ' ' + Std.string(z) + ' ' + Std.string(list) + ' ' + Std.string(0.5) + ' ' + Std.string(via) + ' ' + Std.string(taken));
+			println(plain);
+			println('$prop $twice');
+			println('$v $s $y $a $g $b $z $list ${0.5} $via $taken');
 			return 0;
 		}
 	}";

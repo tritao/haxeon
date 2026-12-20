@@ -210,7 +210,8 @@ class InlineEnumPayloadsMain {
 			var session = new Compiler("stdlib");
 			session.configure("inline-enum-payloads", "inline-enum-payloads",
 				compiler.backend.BackendTargets.defines("hl"));
-			session.options = new CompileOptions({inlining: inlining, checkReuse: true});
+			// Std.string and Type's enum reflection are the runtime observers checked here.
+			session.options = new CompileOptions({inlining: inlining, checkReuse: true, compatHaxe: true});
 			session.livePatching = false;
 			session.developmentMetadata = false;
 			session.update("Main.hx", source);
@@ -291,7 +292,7 @@ class InlineEnumPayloadsMain {
 			var vmSession = new Compiler("stdlib");
 			vmSession.configure("inline-enum-payloads-vm", "inline-enum-payloads-vm",
 				compiler.backend.BackendTargets.defines("hl"));
-			vmSession.options = new CompileOptions({inlining: inlining, checkReuse: false});
+			vmSession.options = new CompileOptions({inlining: inlining, checkReuse: false, compatHaxe: true});
 			vmSession.livePatching = false;
 			vmSession.developmentMetadata = false;
 			vmSession.update("Main.hx",

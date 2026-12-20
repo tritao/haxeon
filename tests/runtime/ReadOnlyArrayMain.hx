@@ -1,9 +1,13 @@
 using compiler.compilation.BackendArtifact.BackendArtifacts;
+import compiler.CompileOptions;
 import compiler.Compiler;
 import compiler.core.Diagnostic.CompileError;
 import sys.io.File;
 
-/** Exercises the forwarded read surface and rejects writes at type-check time. */
+/**
+ * Exercises the forwarded read surface of `haxe.ds.ReadOnlyArray`, a Haxe compatibility module, and rejects writes at
+ * type-check time.
+ */
 class ReadOnlyArrayMain {
 	static function main():Void {
 		reject('values.push(3)');
@@ -12,7 +16,7 @@ class ReadOnlyArrayMain {
 		rejectSource('import haxe.ds.ReadOnlyArray; function main():Int { var values:ReadOnlyArray<{x:Float}> = [{x: "bad"}]; return 42; }');
 		rejectSource('abstract Hidden(Array<{x:Float}>) {} function main():Int { var values:Hidden = [{x: 1}]; return 42; }');
 		rejectSource('abstract MethodOnly(Array<{x:Float}>) { @:from public static function convert(value:Array<{x:Float}>):MethodOnly return cast value; } function main():Int { var values:MethodOnly = [{x: 1}]; return 42; }');
-		var compiler = new Compiler("stdlib");
+		var compiler = compatCompiler();
 		compiler.update("Main.hx",
 			'import haxe.ds.ReadOnlyArray;
 class Box { public final v:Int; public function new(v:Int) this.v = v; }
@@ -44,7 +48,7 @@ function main():Int {
 	}
 
 	static function rejectSource(source:String):Void {
-		var compiler = new Compiler("stdlib");
+		var compiler = compatCompiler();
 		compiler.update("Main.hx", source);
 		try {
 			compiler.compile("Main");
@@ -54,8 +58,15 @@ function main():Int {
 		}
 	}
 
-	static function reject(statement:String):Void {
+	/** A compiler with the Haxe compatibility modules, which hold ReadOnlyArray. */
+	static function compatCompiler():Compiler {
 		var compiler = new Compiler("stdlib");
+		compiler.options = new CompileOptions({compatHaxe: true});
+		return compiler;
+	}
+
+	static function reject(statement:String):Void {
+		var compiler = compatCompiler();
 		compiler.update("Main.hx",
 			'import haxe.ds.ReadOnlyArray; function main():Int { var values:ReadOnlyArray<Int> = [1, 2]; ' + statement
 			+ '; return 42; }');

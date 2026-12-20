@@ -1,6 +1,5 @@
-import haxe.CallStack;
-import sys.thread.Lock;
-import sys.thread.Thread;
+import std.StackTrace;
+import std.thread.Thread;
 
 class Target {
 	public var value:Int = 42;
@@ -59,15 +58,15 @@ function check():Bool {
 		try {
 			checks[index]();
 		} catch (error:Dynamic) {
-			var stack = CallStack.toString(CallStack.exceptionStack());
-			caught = Std.string(error).indexOf("Null access") >= 0 && stack.indexOf("WorkerNullAccess.hx line ") >= 0;
+			var stack = StackTrace.toString(StackTrace.exceptionStack());
+			caught = '$error'.indexOf("Null access") >= 0 && stack.indexOf("WorkerNullAccess.hx line ") >= 0;
 			if (index == 0)
 				caught = caught && stack.indexOf("resolveTarget") >= 0;
 			if (!caught)
-				Sys.println(Std.string(error) + "\n" + stack);
+				println('$error\n$stack');
 		}
 		if (!caught) {
-			Sys.println("Null check failed at operation " + index);
+			println("Null check failed at operation " + index);
 			return false;
 		}
 	}
@@ -79,34 +78,25 @@ function check():Bool {
 			throw error;
 		}
 	} catch (error:Dynamic) {
-		return Std.string(error) == "nested";
+		return '$error' == "nested";
 	}
 }
 
 function main():Int {
 	if (!check())
 		return 1;
-	var completions:Array<Lock> = [];
-	var results:Array<Bool> = [];
-	for (index in 0...4) {
-		var done = new Lock();
-		completions.push(done);
-		results.push(false);
-		var slot = index;
-		Thread.create(() -> {
-			var passed = true;
-			for (repeat in 0...8)
-				if (!check())
-					passed = false;
-			results[slot] = passed;
-			done.release();
-		});
-	}
-	for (done in completions)
-		if (!done.wait(10.0))
+	var workers = [for (index in 0...4) Thread.spawn("null.access.worker", () -> {
+		var passed = true;
+		for (repeat in 0...8)
+			if (!check())
+				passed = false;
+		return passed;
+	})];
+	for (worker in workers)
+		if (!worker.wait(10.0))
 			return 2;
-	for (passed in results)
-		if (!passed)
+	for (worker in workers)
+		if (!worker.join())
 			return 3;
 	return 42;
 }

@@ -34,7 +34,7 @@ class ArrayWritePatchMain {
 		var fastCompiler = new Compiler("stdlib");
 		fastCompiler.livePatching = true;
 		var fastProgram =
-			(value:Int) -> 'import haxe.io.Bytes; function main():Int {var a=[0,0,0];a.resize(0);var b=Bytes.alloc(1);a.push($value);b.set(0,a[0]);return b.get(0);}';
+			(value:Int) -> 'import std.bytes.Bytes; function main():Int {var a=[0,0,0];a.resize(0);var b=Bytes.alloc(1);a.push($value);b.set(0,a[0]);return b.get(0);}';
 		fastCompiler.update("Main.hx", fastProgram(9));
 		var initialFast = fastCompiler.compile("Main");
 		var fastLive = LoadedModule.load(initialFast.artifact.hashLink().hashLinkBytes().flatten(),

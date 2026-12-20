@@ -108,7 +108,7 @@ function main():Int {
   var dx:Dynamic = x, dy:Dynamic = y;
   if (!(dx == dy)) return 8;
   if (new IdentityRecord(1) != new IdentityRecord(1)) return 9;
-  var objects = new haxe.ds.ObjectMap<IdentityObject, Int>();
+  var objects = new Map<IdentityObject, Int>();
   objects.set(a, 1);
   objects.set(b, 2);
   if (objects.get(a) != 1 || objects.get(b) != 2) return 10;

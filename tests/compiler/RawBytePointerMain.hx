@@ -2,7 +2,7 @@ import compiler.Compiler;
 import compiler.core.Diagnostic.CompileError;
 
 class RawBytePointerMain {
-	static final source = 'import haxe.io.Bytes; @:hlNative("std") class Raw { '
+	static final source = 'import std.bytes.Bytes; @:hlNative("std") class Raw { '
 		+ 'public static function ucs2length(pointer:hl.Bytes, offset:Int):Int return 0; } '
 		+ 'function identity(pointer:hl.Bytes):hl.Bytes return pointer; '
 		+ 'function main():Int { var bytes = Bytes.alloc(4); var pointer:hl.Bytes = bytes.getData(); '

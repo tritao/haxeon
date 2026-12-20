@@ -2,7 +2,7 @@ function main():Int { // @formatter:off: the debugger test addresses this file b
 	var watched = 0;
 	for (index in 1...4) {
 		watched = index * 10;
-		Sys.sleep(0.05);
+		std.time.Clock.sleep(0.05);
 	}
 	return watched;
 }

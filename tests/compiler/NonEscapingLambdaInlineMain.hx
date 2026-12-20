@@ -61,7 +61,7 @@ class NonEscapingLambdaInlineMain {
 					var result = fn(value);
 					lock.release();
 					return result;
-				} catch (error:haxe.Exception) {
+				} catch (error:Exception) {
 					lock.release();
 					throw error;
 				}

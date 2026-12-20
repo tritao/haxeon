@@ -12,8 +12,10 @@ trap 'rm -rf -- "$work"' EXIT
 mkdir -p "$work/bin" "$work/src"
 
 cat >"$work/src/Main.hx" <<'HX'
+import std.time.Clock;
+
 function main():Int {
-	Sys.sleep(2);
+	Clock.sleep(2);
 	return 42;
 }
 HX

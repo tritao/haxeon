@@ -4,7 +4,7 @@ class Counter {
 	public function new() {}
 
 	public function add(amount:Int, twice:Bool = false, scale:Float = 1.0):Int {
-		total += Std.int(amount * scale) * (twice ? 2 : 1);
+		total += Math.trunc(amount * scale) * (twice ? 2 : 1);
 		return total;
 	}
 }

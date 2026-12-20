@@ -5,65 +5,63 @@
  * project, in a directory whose path has spaces, whose generated Gradle inputs and assets are prepared without an Android
  * toolchain. It is the haxeon-cli suite, and on Windows a CI step of its own (scripts/haxeon.ps1).
  */
-import haxe.io.Path;
+import std.fs.Files;
+import std.fs.Path;
+import std.process.Environment;
+import std.regex.Regex;
 import std.script.Script;
-import sys.FileSystem;
-import sys.io.File;
 
 function main() {
-	var root = Path.directory(Path.directory(Script.directory())),
-		suiteOut = Sys.getEnv("HAXEON_SUITE_OUT"),
-		work = Path.join([
-			suiteOut == null || suiteOut == "" ? Path.join([root, "out"]) : suiteOut,
-			"test-haxeon-cli"
-		]);
-	if (FileSystem.exists(work))
-		Script.check("cmake", ["-E", "rm", "-rf", work]);
+	var root = Files.canonical(Path.of(Script.directory()).join("../..")).unwrap().toString(),
+		suiteOut = Environment.variable("HAXEON_SUITE_OUT"),
+		out = suiteOut == null || suiteOut == "" ? '$root/out' : suiteOut,
+		work = '$out/test-haxeon-cli';
+	Files.removeTree(work).unwrap();
 	// Runs a command in `directory`, its output in the test's own directory, and stops the test when it fails.
 	function haxeon(arguments:Array<String>, directory:String, name:String):Void
-		Script.check(Script.haxeon(), arguments, {cwd: directory, log: Path.join([work, name + ".log"])});
-	var project = Path.join([work, "console"]);
-	FileSystem.createDirectory(project);
+		Script.check(Script.haxeon(), arguments, {cwd: directory, log: '$work/$name.log'});
+	var project = '$work/console';
+	Files.createDirectory(project).unwrap();
 
 	haxeon(["create", ".", "--template", "console"], project, "create");
-	if (!~/^\[package\]\s*\r?\nname\s*=\s*"[^"]+"/m.match(File.getContent(Path.join([project, "haxeon.toml"]))))
+	if (!Regex.compile('(?m)^\\[package\\]\\s*\\r?\\nname\\s*=\\s*"[^"]+"').unwrap()
+		.isMatch(Files.readText('$project/haxeon.toml').unwrap()))
 		Script.fail("FAIL: haxeon create did not write a non-empty package name");
-	File.saveContent(Path.join([project, "src", "Main.hx"]),
-		"function main():Int return Sys.args().length == 1 ? 42 : 43;\n");
+	Files.writeText('$project/src/Main.hx',
+		"function main():Int {\n\t#if wasm\n\treturn 0;\n\t#else\n\treturn std.process.Environment.arguments().length == 1 ? 42 : 43;\n\t#end\n}\n")
+		.unwrap();
 	haxeon(["doctor"], project, "doctor");
 	haxeon(["platforms"], project, "platforms");
 	haxeon(["build"], project, "build");
-	expectFile(Path.join([project, "build", "host", "main.hl"]));
+	expectFile('$project/build/host/main.hl');
 	haxeon(["build", "--target", "wasm32"], project, "build-wasm32");
-	var wasm = Path.join([project, "build", "wasm32", "main.wasm"]);
+	var wasm = '$project/build/wasm32/main.wasm';
 	expectFile(wasm);
-	if (File.getBytes(wasm).sub(0, 4).toHex() != "0061736d")
+	if (Files.read(wasm).unwrap().sub(0, 4).toHex() != "0061736d")
 		Script.fail('FAIL: $wasm does not start with the Wasm magic');
 
-	var android = Path.join([work, "with spaces", "android-project"]);
-	FileSystem.createDirectory(android);
+	var android = '$work/with spaces/android-project';
+	Files.createDirectory(android).unwrap();
 	haxeon(["create", ".", "--platforms", "android"], android, "create-android");
-	var generated = Path.join([android, "build", "generated", "android"]);
+	var generated = '$android/build/generated/android';
 	haxeon([
-		"build", "--target", "android", "--project", android, "--gradle-inputs", Path.join([
-			generated,
-			"inputs.properties"
-		])
+		"build", "--target", "android", "--project", android, "--gradle-inputs", '$generated/inputs.properties'
 	], work, "build-android");
 	for (artifact in ["app.hl", "app.hli", "app.hcs"])
-		expectFile(Path.join([generated, "assets", artifact]));
-	expectText(Path.join([generated, "inputs.properties"]), "id=com.example.android_project");
-	expectText(Path.join([generated, "haxeon.cmake"]), "HAXEON_APP_ID");
+		expectFile('$generated/assets/$artifact');
+	expectText('$generated/inputs.properties', "id=com.example.android_project");
+	expectText('$generated/haxeon.cmake', "HAXEON_APP_ID");
 	if (Script.output(Script.haxeon(), ["build", "--target", "android", "--project", android, "--plan"], {cwd: work})
 		.indexOf("app.hl.hcs") < 0)
 		Script.fail("FAIL: the Android build plan does not name app.hl.hcs");
-	var gradle = ~/^gradle=(.*)$/m;
-	if (!gradle.match(File.getContent(Path.join([root, "native", "android", "versions.txt"]))))
+	var gradle = Regex.compile("(?m)^gradle=(.*)$").unwrap()
+		.find(Files.readText('$root/native/android/versions.txt').unwrap())?.group(1);
+	if (gradle == null)
 		Script.fail("FAIL: native/android/versions.txt names no gradle version");
-	expectText(Path.join([android, "android", "gradle", "wrapper", "gradle-wrapper.properties"]),
-		'/gradle-${StringTools.trim(gradle.matched(1))}-bin.zip');
+	expectText('$generated/runner/gradle/wrapper/gradle-wrapper.properties',
+		'/gradle-${gradle.trim()}-bin.zip');
 
-	var log = Path.join([work, "run.log"]),
+	var log = '$work/run.log',
 		status = Script.run(Script.haxeon(), [
 			"run",
 			"--project",
@@ -73,16 +71,19 @@ function main() {
 		],
 			{cwd: work, log: log});
 	if (status != 42)
-		Script.fail('FAIL: haxeon run returned $status, expected 42; its log:\n${File.getContent(log)}');
-	Sys.println("PASS: project CLI create, doctor, target listing, host run, wasm32 build, and Android asset generation");
+		Script.fail('FAIL: haxeon run returned $status, expected 42; its log:\n${Files.readText(log).unwrap()}');
+	println("PASS: project CLI create, doctor, target listing, host run, wasm32 build, and Android asset generation");
 }
 
 function expectFile(path:String):Void
-	if (!FileSystem.exists(path) || FileSystem.stat(path).size == 0)
+	if (switch Files.metadata(path) {
+		case Ok(metadata): metadata.size == 0;
+		case Err(_): true;
+	})
 		Script.fail('FAIL: $path was not created');
 
 function expectText(path:String, text:String):Void {
 	expectFile(path);
-	if (File.getContent(path).indexOf(text) < 0)
+	if (Files.readText(path).unwrap().indexOf(text) < 0)
 		Script.fail('FAIL: $path does not contain $text');
 }

@@ -1,11 +1,13 @@
 using compiler.compilation.BackendArtifact.BackendArtifacts;
+import compiler.CompileOptions;
 import compiler.Compiler;
 import sys.io.File;
 
-/** Compiles JSON parsing and printing against the native-target standard library. */
+/** Compiles `haxe.Json` parsing and printing, a Haxe compatibility module, against the native-target standard library. */
 class JsonMain {
 	static function main():Void {
 		var compiler = new Compiler("stdlib");
+		compiler.options = new CompileOptions({compatHaxe: true});
 		compiler.update("Main.hx",
 			"import haxe.Json; function main():Int {\n"
 			+ "  var encoded = Json.stringify({ text: 'Olá 😀', number: 40, ok: true, items: [1, 2] });\n"

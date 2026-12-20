@@ -323,7 +323,7 @@ class CompilerSessionMain {
 		expect(shapeMessages.indexOf("reusing compiler session") >= 0,
 			"an enum shape edit must keep the compiler session");
 		File.saveContent(meters,
-			"abstract Meters(Float) { public inline function new(value:Int) this = value; public function toInt():Int return Std.int(this); }");
+			"abstract Meters(Float) { public inline function new(value:Int) this = value; public function toInt():Int return Math.trunc(this); }");
 		shapeBuild("an abstract shape edit");
 		expect(shapeMessages.indexOf("reusing compiler session") >= 0,
 			"an abstract shape edit must keep the compiler session");

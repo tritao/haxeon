@@ -18,10 +18,10 @@ class LiveNativeShiftMain {
 			"class Box { final v:Int; public function new(v:Int) this.v = v; public function get():Int return v; public function twice():Int return v * 2; public function negated():Int return -v; }\n"
 			+ "class Loud extends Box { public function new(v:Int) super(v); override public function twice():Int return v * 3; }\n";
 		var first = shape
-			+ "class Main { public static function main():Int { var box:Box = Std.random(1) == 0 ? new Box(20) : new Loud(20); return box.get() + box.twice() + box.negated(); } }";
+			+ "class Main { public static function main():Int { var box:Box = runtime.SystemRandom.next(1) == 0 ? new Box(20) : new Loud(20); return box.get() + box.twice() + box.negated(); } }";
 		// The same program, now also formatting a float: the first use of a string conversion native.
 		var second = shape
-			+ "class Main { public static function main():Int { var box:Box = Std.random(1) == 0 ? new Box(20) : new Loud(20); var text = \"\" + 1.5; return box.get() + box.twice() + box.negated() + text.length; } }";
+			+ "class Main { public static function main():Int { var box:Box = runtime.SystemRandom.next(1) == 0 ? new Box(20) : new Loud(20); var text = \"\" + 1.5; return box.get() + box.twice() + box.negated() + text.length; } }";
 		var args = ["--target=hl", "--entry=Main", "--root=" + root];
 
 		function compile(session:CompilerSession, source:String, extra:Array<String>, name:String):String {

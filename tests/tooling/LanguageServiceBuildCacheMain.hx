@@ -41,7 +41,7 @@ class LanguageServiceBuildCacheMain {
 			"class Helper {",
 			"\tpublic static function compute(input:Int):Int {",
 			"\t\tvar doubled = MathUtil.doubleValue(input);",
-			"\t\tvar trimmed = StringTools.trim(\" 123 \");",
+			"\t\tvar trimmed = \" 123 \".trim();",
 			"\t\treturn doubled + trimmed.length;",
 			"\t}",
 			"}"
@@ -51,7 +51,7 @@ class LanguageServiceBuildCacheMain {
 			"class Main {",
 			"\tpublic static function main():Void {",
 			"\t\tvar total = Helper.compute(21);",
-			"\t\tSys.println(Std.string(total));",
+			"\t\tprintln(total);",
 			"\t}",
 			"}"
 		].join("\n") + "\n";
@@ -190,7 +190,7 @@ class LanguageServiceBuildCacheMain {
 				"class Main {",
 				"\tpublic static function main():Void {",
 				"\t\tvar bad:Int = \"not an int\";",
-				"\t\tSys.println(Std.string(bad));",
+				"\t\tprintln(bad);",
 				"\t}",
 				"}"
 			].join("\n") + "\n";
@@ -208,7 +208,7 @@ class LanguageServiceBuildCacheMain {
 				"class Main {",
 				"\tpublic static function main():Void {",
 				"\t\tvar extra = Helper.compute(10);",
-				"\t\tSys.println(Std.string(extra));",
+				"\t\tprintln(extra);",
 				"\t}",
 				"}"
 			].join("\n") + "\n";
@@ -244,9 +244,13 @@ class LanguageServiceBuildCacheMain {
 
 	static function verifyFastBodyEdits(stdlib:String, defines:Array<String>):Void {
 		var fast = new LanguageService(stdlib, null, true, "off", "off");
+		// doubleIt counts its calls: a pure function's body edit retypes its callers, whose facts may rest on its purity, and
+		// leaves the fast path.
 		var coreSource = [
 			"class Core {",
+			"\tstatic var calls = 0;",
 			"\tpublic static function doubleIt(n:Int):Int {",
+			"\t\tcalls++;",
 			"\t\tvar result = n * 2;",
 			"\t\treturn result;",
 			"\t}",
@@ -279,7 +283,7 @@ class LanguageServiceBuildCacheMain {
 			"\tpublic static function main():Void {",
 			mainCalls.join("\n"),
 			"\t\tvar check = Core.keepUntouched(\"abc\");",
-			"\t\tSys.println(Std.string(last + check));",
+			"\t\tprintln(last + check);",
 			"\t}",
 			"}"
 		].join("\n") + "\n";
@@ -355,7 +359,7 @@ class LanguageServiceBuildCacheMain {
 
 		// Signature edit (Int -> String) MUST fall back to full analysis and report error in dependent Mod0!
 		var coreSigChange = StringTools.replace(coreEdit1, "doubleIt(n:Int):Int", "doubleIt(n:Int):String");
-		coreSigChange = StringTools.replace(coreSigChange, "return result;", "return Std.string(result);");
+		coreSigChange = StringTools.replace(coreSigChange, "return result;", "return '$result';");
 		fast.update("Core.hx", coreSigChange);
 		var sigFailed = false;
 		try

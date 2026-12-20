@@ -26,7 +26,7 @@ class Main {
 	static function main():Int {
 		var seen = [A.value(), D.value(), E.value(), Z.value()];
 		for (name in ["Main", "A", "B", "C", "D", "E", "X", "Y", "Z", "Nope"])
-			Sys.println(name + "=" + CodeIdentity.ofModule(name));
+			println(name + "=" + CodeIdentity.ofModule(name));
 		return seen.length - 4;
 	}
 }',

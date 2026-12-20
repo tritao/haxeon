@@ -137,7 +137,7 @@ class Main {
 			total += plain.Plain.value() + cm.Cm.value();
 		}
 		std.profile.ProfileFrame.idle();
-		Sys.println("native instrument test " + total);
+		println("native instrument test " + total);
 	}
 }
 HAXE

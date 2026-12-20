@@ -35,6 +35,9 @@ outputDir = "build"
 name = "profiler-pool-stall"
 TOML
 cat > "$scratch/src/Main.hx" <<'HAXE'
+import std.process.Environment;
+import std.time.Instant;
+
 class Main {
 	static function tiny(i:Int):Int {
 		var x = 0;
@@ -46,8 +49,8 @@ class Main {
 	static function work(seconds:Float):Int {
 		var kept:Array<Array<Int>> = [];
 		var total = 0;
-		var start = Sys.time();
-		while (Sys.time() - start < seconds) {
+		var start = Instant.now();
+		while (start.elapsed() < seconds) {
 			for (i in 0...10)
 				total += tiny(i);
 			var block = [for (i in 0...16) i];
@@ -57,16 +60,14 @@ class Main {
 	}
 
 	static function main():Void {
-		var seconds = Std.parseFloat(Sys.args()[0]);
-		var done = new sys.thread.Lock();
-		for (t in 0...4)
-			sys.thread.Thread.create(function() {
-				work(seconds);
-				done.release();
-			});
-		for (t in 0...4)
-			done.wait();
-		Sys.println("pool stall test finished");
+		var seconds = Float.parse(Environment.arguments()[0]).unwrap();
+		var workers = [
+			for (t in 0...4)
+				std.thread.Thread.spawn('test.worker.$t', () -> work(seconds))
+		];
+		for (worker in workers)
+			worker.join();
+		println("pool stall test finished");
 	}
 }
 HAXE

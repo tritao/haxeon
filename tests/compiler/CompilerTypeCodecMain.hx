@@ -33,7 +33,7 @@ class CompilerTypeCodecMain {
 		function walk(tree:Tree, ?depth:Int):Int return tree.value + (depth ?? 0);
 		function pick(choice:Choice<String>, fallback:Meters):Dynamic return choice;
 		function seen(entry:{var id(default, null):Int; final name:String; var count:Int;}):Int return entry.id + entry.count;
-		function big(value:haxe.Int64, bytes:haxe.io.Bytes):Void {}
+		function big(value:Int64, bytes:std.bytes.Bytes):Void {}
 		function each(values:Iterator<Int>, visit:(Int, ?String) -> Bool):Void {}
 		function main():Void {
 			var box = new Box("a").map(s -> s.length);

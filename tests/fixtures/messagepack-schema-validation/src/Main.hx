@@ -6,7 +6,8 @@ import std.wire.MessagePackSchema;
 import std.wire.WireError;
 import std.wire.MessagePackSchema.MessagePackSchemaDefault;
 import std.wire.MessagePackSchema.MessagePackSchemaSourceKind;
-import sys.io.File;
+import std.fs.Files;
+import std.process.Environment;
 
 interface SchemaResource {}
 interface SchemaRole {}
@@ -58,24 +59,40 @@ struct SchemaUnicodeDefault {
 function rejects<T>(result:Result<T, WireError>):Bool
 	return result.isErr();
 
+/** The list `value` is; the artifact always has one there. */
+function listOf(value:Null<JsonValue>):Array<JsonValue> {
+	var items = value == null ? null : value.asList();
+	if (items == null)
+		throw "the artifact lacks a list where it has one";
+	return items;
+}
+
+/** The text `value` is, or null when it is none. */
+function textOf(value:Null<JsonValue>):Null<String>
+	return value == null ? null : value.asText();
+
 /** `value`, an object, with its field `name` set to `replacement`. */
-function withField(value:JsonValue, name:String, replacement:JsonValue):JsonValue
+function withField(value:JsonValue, name:String, replacement:JsonValue):JsonValue {
+	var object = value.asObject();
+	if (object == null)
+		throw "the artifact lacks an object where it has one";
 	return Object(JsonObject.of([
-		for (field in value.asObject()) field.name == name ? new JsonField(name, replacement) : field
+		for (field in object) field.name == name ? new JsonField(name, replacement) : field
 	]));
+}
 
 /** `owner` with the node named `name` in its `fields` list replaced by `edit` of it. */
 function withNode(owner:JsonValue, name:String, edit:JsonValue->JsonValue):JsonValue
 	return withField(owner, "fields", List([
-		for (node in owner.field("fields").asList()) node.field("name").asText() == name ? edit(node) : node
+		for (node in listOf(owner.field("fields"))) textOf(node.field("name")) == name ? edit(node) : node
 	]));
 
 /** The artifact `json` with the descriptor whose hash is `hash` replaced by `edit` of it. */
 function tamper(json:String, hash:String, edit:JsonValue->JsonValue):String {
 	var artifact = Json.parse(json).unwrap();
 	return Json.print(withField(artifact, "descriptors", List([
-		for (descriptor in artifact.field("descriptors").asList())
-			descriptor.field("hash").asText() == hash ? edit(descriptor) : descriptor
+		for (descriptor in listOf(artifact.field("descriptors")))
+			textOf(descriptor.field("hash")) == hash ? edit(descriptor) : descriptor
 	])));
 }
 
@@ -84,9 +101,9 @@ function defaultValue(type:String, value:JsonValue):JsonValue
 	return Object(JsonObject.of([new JsonField("type", Text(type)), new JsonField("value", value)]));
 
 function main():Int {
-	var artifactPath = Sys.getEnv("HAXEON_SCHEMA_VALIDATION_ARTIFACT");
+	var artifactPath = Environment.variable("HAXEON_SCHEMA_VALIDATION_ARTIFACT");
 	if (artifactPath == null) throw "HAXEON_SCHEMA_VALIDATION_ARTIFACT must name the generated descriptor artifact";
-	var json = File.getContent(artifactPath),
+	var json = Files.readText(artifactPath).unwrap(),
 		info:Dynamic = typeInfo<SchemaRoot>(),
 		schema = MessagePackSchema.fromJson(json).unwrap();
 	schema.requireDescriptor(info.hash, info.type).unwrap();
@@ -124,16 +141,15 @@ function main():Int {
 		|| !signed32.match(IntDefault(123456789)) || highBit == null || !highBit.match(IntDefault(-1))) return 16;
 	if (!rejects(MessagePackSchema.fromJson('{"formatVersion":2,"descriptors":[]}'))) return 2;
 	if (!rejects(schema.fieldDefaultValue(info.hash, info.type, ["leaf", "missing"]))) return 3;
-	if (!rejects(MessagePackSchema.fromJson(StringTools.replace(json,
-		info.hash, StringTools.lpad("", "0", 64))))) return 4;
+	if (!rejects(MessagePackSchema.fromJson(json.replace(info.hash, "0".repeat(64))))) return 4;
 	if (!rejects(MessagePackSchema.fromJson(tamper(json, info.hash,
 		descriptor -> withField(descriptor, "sourceKind", Text("class")))))) return 10;
 	if (!rejects(MessagePackSchema.fromJson(tamper(json, info.hash,
 		descriptor -> withField(descriptor, "interfaces",
 		List([Text("interface:SchemaRole<>"), Text("interface:SchemaResource<>")])))))) return 11;
-	var legacyPath = Sys.getEnv("HAXEON_SCHEMA_LEGACY_ARTIFACT");
+	var legacyPath = Environment.variable("HAXEON_SCHEMA_LEGACY_ARTIFACT");
 	if (legacyPath == null) throw "HAXEON_SCHEMA_LEGACY_ARTIFACT must name the pre-conformance fixture";
-	var legacy = MessagePackSchema.fromJson(File.getContent(legacyPath)).unwrap(),
+	var legacy = MessagePackSchema.fromJson(Files.readText(legacyPath).unwrap()).unwrap(),
 		legacyHash = "c53ad0bec33902b10b2cb636be67e3b3c5e32eb198e08ea7fe8e76f88272e9ee",
 		legacyType = "class:LegacySchemaProbe<>";
 	legacy.requireDescriptor(legacyHash, legacyType).unwrap();

@@ -66,7 +66,9 @@ class ValueArrayAccessMain {
 		var source = 'import haxe.ds.ReadOnlyArray; class EmptyBox { public function new() {} } '
 			+ 'function ints():ReadOnlyArray<Int> return []; function boxes():ReadOnlyArray<EmptyBox> return []; '
 			+ 'function main():Int return ints().length + boxes().length == 0 && ints() == ints() ? 42 : 1;';
-		var program = compiler.Frontend.compile(source);
+		// haxe.ds.ReadOnlyArray is a legacy Haxe 4 module, which only a build with compatibility enabled can name.
+		var program = compiler.Frontend.compile(source, compiler.Frontend.DEFAULT_TARGET, null,
+			new compiler.CompileOptions({compatHaxe: true}));
 		function calling(program:IrProgram, name:String):Bool
 			return Lambda.exists(program.functions, fn -> IrRows.calls(fn, name));
 		var declarations = IrObjectTable.of([for (object in program.objects) object.name => object]);

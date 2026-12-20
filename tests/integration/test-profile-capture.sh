@@ -27,7 +27,7 @@ class Main {
   static function main():Void {
     std.profile.ProfileCounter.set("capture.test.counter", 7);
     std.thread.Thread.spawn("capture.worker", () -> measured(1000)).join();
-    Sys.println("profile capture test " + measured(1000));
+    println("profile capture test " + measured(1000));
   }
 }
 HAXE

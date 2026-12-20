@@ -28,13 +28,14 @@ interface NumericStorage @target("x86_64-linux-gnu") @library("unused_numeric_st
 		var programSource =
 			'
 import NumericStorage;
+import std.bytes.Bytes;
 extern class CopyNative {
  @:hlNative("haxeon_runtime", "structCopy")
- static function copy(destination:haxe.io.Bytes, offset:Int, source:haxe.io.Bytes, length:Int):Void;
+ static function copy(destination:Bytes, offset:Int, source:Bytes, length:Int):Void;
  @:hlNative("haxeon_runtime", "structCopyPointer")
- static function copyPointer(source:haxe.io.Bytes, pointerOffset:Int, lengthOffset:Int, lengthBytes:Int):haxe.io.Bytes;
+ static function copyPointer(source:Bytes, pointerOffset:Int, lengthOffset:Int, lengthBytes:Int):Bytes;
  @:hlNative("haxeon_runtime", "structGetRoots")
- static function roots(source:haxe.io.Bytes):Array<haxe.io.Bytes>;
+ static function roots(source:Bytes):Array<Bytes>;
 }
 function point(x:Int, y:Int):Point { var p = new Point(); p.set_x(x); p.set_y(y); return p; }
 function packedList():PointList {
@@ -53,24 +54,24 @@ function mixed():Mixed {
  m.set_point(p);
  m.set_points(0,p);
  m.set_points(1,point(7,9));
- m.set_data_bytes(haxe.io.Bytes.ofString("retained"));
+ m.set_data_bytes(Bytes.ofString("retained"));
  p.set_x(999);
  return m;
 }
 function main():Int {
- var overlap = haxe.io.Bytes.ofString("abcdefgh");
+ var overlap = Bytes.ofString("abcdefgh");
  CopyNative.copy(overlap,2,overlap,6);
  if (overlap.toString() != "ababcdef") return 8;
- var tail = haxe.io.Bytes.view(overlap,2,6);
+ var tail = Bytes.view(overlap,2,6);
  CopyNative.copy(overlap,0,tail,6);
  if (overlap.toString() != "abcdefef") return 9;
- var empty = haxe.io.Bytes.alloc(0);
+ var empty = Bytes.alloc(0);
  CopyNative.copy(empty,0,empty,0);
  var copyBounds = 0;
  try CopyNative.copy(overlap,3,tail,6) catch (error:Dynamic) copyBounds++;
  try CopyNative.copy(overlap,0,tail,7) catch (error:Dynamic) copyBounds++;
  if (copyBounds != 2) return 10;
- var copySource = haxe.io.Bytes.ofString("12345678");
+ var copySource = Bytes.ofString("12345678");
  var allocatedBefore = hl.Gc.totalAllocated();
  for (i in 0...10000) CopyNative.copy(overlap,0,copySource,8);
  if (hl.Gc.totalAllocated() - allocatedBefore > 1024) return 11;
@@ -97,7 +98,7 @@ function main():Int {
  var batch = new Batch();
  batch.set_points(0,source);
  batch.set_points(1,point(7,9));
- var packed:haxe.io.Bytes = Point.arrayOf([source,point(7,9)]);
+ var packed:Bytes = Point.arrayOf([source,point(7,9)]);
  var attached = Point.__hxi_attach(packed);
  var retained = mixed();
  source.set_x(999);

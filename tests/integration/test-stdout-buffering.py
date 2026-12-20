@@ -33,7 +33,7 @@ def main():
             return [str(HASHLINK_DIR / "hl"), str(bytecode)]
 
         # A language null access throws and retains the pending stdout tail.
-        compile_body('Sys.println("before-crash"); var box:Box = null; Sys.println(box.value);',
+        compile_body('println("before-crash"); var box:Box = cast null; println(box.value);',
             'class Box { public var value:Int; public function new() { value = 1; } }')
         config = project / "haxeon.toml"
         config.write_text(

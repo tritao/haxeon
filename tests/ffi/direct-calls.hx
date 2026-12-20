@@ -1,6 +1,6 @@
 import DirectCalls;
 import MissingCalls;
-import haxe.Int64;
+import std.Int64;
 import std.memory.Collector;
 
 /**
@@ -14,7 +14,7 @@ class DirectCallsCheck {
 	static var failures = 0;
 
 	static function check(shape:String, ok:Bool, allocated:Int64):Void {
-		Sys.println('$shape ${ok ? "ok" : "WRONG"} allocated=$allocated');
+		println('$shape ${ok ? "ok" : "WRONG"} allocated=$allocated');
 		if (!ok || allocated != 0)
 			failures++;
 	}
@@ -149,7 +149,7 @@ class DirectCallsCheck {
 		var missing = try {
 			MissingCalls.absent(1);
 			"";
-		} catch (error:Dynamic) Std.string(error);
+		} catch (error:Dynamic) '$error';
 		check("missing library", missing.indexOf("direct_call_missing") >= 0, 0);
 		return failures;
 	}

@@ -54,7 +54,7 @@ class RuntimeNativeContractMain {
 			[for (symbol in compiler.ir.passes.objects.IrTypeDescriptors.generatedSymbols()) symbol => true];
 		for (declaration in hashLink)
 			if (!generated.exists(declaration.symbol) && !prims.exists(declaration.symbol))
-				fail('${declaration.where} declares ${declaration.symbol}, which native/runtime has no DEFINE_PRIM for');
+				fail('${declaration.where} declares ${declaration.symbol}, which no C source of the runtime defines with DEFINE_PRIM');
 
 		// Replaced before the backends: reflection helpers by IrObjectReflection, the data address by the typer
 		// (BuiltinFunctionCalls.typeRuntimeDataCall).
@@ -149,11 +149,13 @@ class RuntimeNativeContractMain {
 		return false;
 	}
 
+	/** The C sources of the `haxeon_runtime` library: the runtime and, when it is built with libffi, its dynamic C calls. */
 	static function runtimeSources():Array<String>
 		return [
-			for (name in FileSystem.readDirectory("native/runtime"))
+			for (directory in ["native/runtime", "native/ffi"])
+				for (name in FileSystem.readDirectory(directory))
 				if (StringTools.endsWith(name, ".c"))
-				Path.join(["native/runtime", name])
+				Path.join([directory, name])
 		];
 
 	static function sources(directory:String):Array<String> {

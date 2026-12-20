@@ -22,7 +22,7 @@ class QueryStoreSessionMain {
 				?stored:Bool, readOnly:Bool = false, deferred:Bool = false):compiler.Compiler.CompileResult {
 			File.saveContent(main, "class Main {\n"
 				+ "  static function scale(by:Int):Int return by * " + value + ";\n"
-				+ "  public static function main():Void Sys.println(scale(2));\n"
+				+ "  public static function main():Void println(scale(2));\n"
 				+ "}\n");
 			var arguments = ["--target=hl", "--entry=Main", "--root=" + root, "--output=" + root + "/main.hl"];
 			if (stored != false)

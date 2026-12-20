@@ -11,11 +11,11 @@ class PatchUnwindMain {
 	static function main():Void {
 		var compiler = new Compiler("stdlib");
 		compiler.livePatching = true;
-		var program = (message:String) -> "import haxe.CallStack;\n"
+		var program = (message:String) -> "import std.StackTrace;\n"
 			+ "@:noReturn function fail():Void { throw '"
 			+ message
 			+ "'; }\n"
-			+ "function probe():Int { try { fail(); } catch (error:Dynamic) { var stack = CallStack.toString(CallStack.exceptionStack());"
+			+ "function probe():Int { try { fail(); } catch (error:Dynamic) { var stack = StackTrace.toString(StackTrace.exceptionStack());"
 			+ " return (stack.indexOf('fail') >= 0 ? 1 : 0) + (stack.indexOf('probe') >= 0 ? 2 : 0) + (stack.indexOf('main') >= 0 ? 4 : 0); } }\n"
 			+ "function main():Int { return probe(); }\n";
 		compiler.update("Main.hx", program("boom"));

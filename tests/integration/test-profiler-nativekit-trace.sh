@@ -54,7 +54,7 @@ class TraceProbe {
 			NativeKit.nk_wait_events_timeout(0.01);
 			while (runtime.events.poll()) {}
 		}
-		Sys.println("frames=" + frames);
+		println("frames=" + frames);
 		subscription.dispose();
 		surface.dispose();
 		window.dispose();

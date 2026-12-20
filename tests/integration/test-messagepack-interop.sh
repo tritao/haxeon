@@ -16,7 +16,7 @@ if [[ ! -x "$hl" ]]; then
 fi
 
 mkdir -p "$root_dir/out"
-"$root_dir/scripts/haxeon" dev run compiler.driver.SimpleMain "$root_dir/tests/programs/messagepack-interop.hx" "$output" >/dev/null
+"$root_dir/scripts/haxeon" dev run compiler.driver.SimpleMain --compat=haxe "$root_dir/tests/programs/messagepack-interop.hx" "$output" >/dev/null
 
 if [[ "$(uname -s)" == "Darwin" ]]; then
 	export DYLD_LIBRARY_PATH="$root_dir/out:$hashlink_dir${DYLD_LIBRARY_PATH:+:$DYLD_LIBRARY_PATH}"

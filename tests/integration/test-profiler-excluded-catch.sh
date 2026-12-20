@@ -55,7 +55,7 @@ class Main {
   static function main():Void {
     catcher();
     after();
-    Sys.println("excluded catch test " + sink);
+    println("excluded catch test " + sink);
   }
 }
 HAXE

@@ -1,11 +1,13 @@
 using compiler.compilation.BackendArtifact.BackendArtifacts;
+import compiler.CompileOptions;
 import compiler.Compiler;
 import sys.io.File;
 
-/** Compiles regex literals and the supported EReg inspection operations. */
+/** Compiles regex literals and the supported EReg inspection operations: EReg is a Haxe compatibility module. */
 class ERegMain {
 	static function main():Void {
 		var compiler = new Compiler("stdlib");
+		compiler.options = new CompileOptions({compatHaxe: true});
 		compiler.update("Main.hx",
 			"function main():Int {\n"
 			+ "  var expression = ~/world/i;\n"

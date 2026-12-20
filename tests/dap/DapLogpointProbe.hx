@@ -3,7 +3,7 @@ function main():Int { // @formatter:off: the debugger test addresses this file b
 	for (index in 0...3) {
 		var doubled = index * 2;
 		total = total + doubled;
-		Sys.sleep(0.05);
+		std.time.Clock.sleep(0.05);
 	}
 	return total;
 }

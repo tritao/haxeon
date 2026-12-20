@@ -1033,14 +1033,14 @@ function exercise(connection:RpcConnection, implementation:Echo):Void {
 			{receiver: "MessagePack", name: "decode", module: "std/wire/MessagePack", parameter: "bytes:Bytes"},
 			{receiver: "JsonWire", name: "encode", module: "std/wire/JsonWire", parameter: "value:T"},
 			{receiver: "JsonWire", name: "decode", module: "std/wire/JsonWire", parameter: "source:String"},
-			{receiver: "RpcMethod", name: "wire", module: "haxeon/rpc/RpcMethod", parameter: "id:Int"},
+			{receiver: "RpcMethod", name: "wire", module: "std/rpc/RpcMethod", parameter: "id:Int"},
 			{
 				receiver: "connection",
 				name: "serve",
-				module: "haxeon/rpc/RpcConnection",
+				module: "std/rpc/RpcConnection",
 				parameter: "implementation:Service"
 			},
-			{receiver: "connection", name: "of", module: "haxeon/rpc/RpcConnection", parameter: "timeoutMs:Int"}
+			{receiver: "connection", name: "of", module: "std/rpc/RpcConnection", parameter: "timeoutMs:Int"}
 		]) {
 			// A call may name its type arguments before its parenthesis (`MessagePack.decode<Int>(bytes)`).
 			var prefix = call.receiver + ".",
@@ -1077,7 +1077,7 @@ function exercise(connection:RpcConnection, implementation:Echo):Void {
 				+ "public var label = 'a'; public function new(start) label = start; public function shout() return label + '!'; "
 				+ "public static function twice() return Lib.scale(2) * 2; }",
 			main =
-				"class Main { static function main():Void { var lib = new Lib('b'); Sys.println(Lib.scale(2) + lib.shout().length + Lib.count.length); } }";
+				"class Main { static function main():Void { var lib = new Lib('b'); println(Lib.scale(2) + lib.shout().length + Lib.count.length); } }";
 		service.update("Lib.hx", lib);
 		service.update("Main.hx", main);
 		service.compile("Main");

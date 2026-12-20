@@ -22,7 +22,8 @@ class WasmClosureVerificationOrderMain {
 				compiler.livePatching = false;
 				compiler.configure("closure-verification-" + target + inlining, "closure-verification",
 					BackendTargets.defines(target));
-				compiler.options = new CompileOptions({inlining: inlining, checkReuse: true});
+				// The fixture reflects a callback through Reflect.field/setField, the closure adapters verified here.
+				compiler.options = new CompileOptions({inlining: inlining, checkReuse: true, compatHaxe: true});
 				compiler.update("Main.hx", source);
 				var initial = compiler.compile("Main"),
 					edited = StringTools.replace(source, "Census.run(128) == 128", "Census.run(64) == 64");
@@ -36,7 +37,7 @@ class WasmClosureVerificationOrderMain {
 					fresh.livePatching = false;
 					fresh.configure("closure-verification-" + target + inlining, "closure-verification",
 						BackendTargets.defines(target));
-					fresh.options = new CompileOptions({inlining: inlining, checkReuse: true});
+					fresh.options = new CompileOptions({inlining: inlining, checkReuse: true, compatHaxe: true});
 					fresh.update("Main.hx", edited);
 					var warmBytes = BackendArtifacts.wasm(changed.artifact).bytes;
 					if (warmBytes.compare(BackendArtifacts.wasm(initial.artifact).bytes) == 0)

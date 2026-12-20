@@ -19,7 +19,8 @@ class InlineEnumReflectionReachMain {
 		var driver = new Compiler("stdlib");
 		driver.configure("inline-reflection-reach-" + target + "-" + inlining, "inline-reflection-reach",
 			BackendTargets.defines(target));
-		driver.options = new CompileOptions({inlining: inlining});
+		// Reflection reach is what is checked: the program reads and writes fields through Reflect.
+		driver.options = new CompileOptions({inlining: inlining, compatHaxe: true});
 		driver.update("Main.hx", sys.io.File.getContent("tests/programs/inline-enum-reflection-reach.hx"));
 		var result = driver.compile("Main");
 		for (name in ["ReflectedIntent", "AnonymousIntent"]) {

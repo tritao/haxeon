@@ -146,7 +146,7 @@ abstract Distance(Int) from Int to Int {
 	}
 
 	@:to public function label():String {
-		return Std.string(this);
+		return '$this';
 	}
 
 	@:op(A + B) static function add(left:Distance, right:Distance):Distance {

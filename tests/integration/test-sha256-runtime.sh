@@ -7,7 +7,7 @@ trap 'rm -rf -- "${temporary_dir:?}"' EXIT
 export LD_LIBRARY_PATH="$repo_dir/out:$("$repo_dir/scripts/hashlink-path.sh")${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
 compiler=${HAXEON_COMPILER_HL:-$("$repo_dir/scripts/haxeon" dev tool-path compiler.driver.CompilerMain)}
 for target in hl wasm32 wasm-gc; do
-  "$("$repo_dir/scripts/hashlink-path.sh")/hl" "$compiler" --target="$target" --output="$temporary_dir/sha256.$target" --entry=sha256 --root=tests/programs tests/programs/sha256.hx > "$temporary_dir/$target.log" 2>&1 || { cat "$temporary_dir/$target.log"; exit 1; }
+  "$("$repo_dir/scripts/hashlink-path.sh")/hl" "$compiler" --compat=haxe --target="$target" --output="$temporary_dir/sha256.$target" --entry=sha256 --root=tests/programs tests/programs/sha256.hx > "$temporary_dir/$target.log" 2>&1 || { cat "$temporary_dir/$target.log"; exit 1; }
 done
 set +e
 "$("$repo_dir/scripts/hashlink-path.sh")/hl" "$temporary_dir/sha256.hl"

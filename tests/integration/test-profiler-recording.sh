@@ -20,6 +20,8 @@ outputDir = "build"
 name = "rec"
 TOML
 cat > "$scratch/src/Main.hx" <<'HAXE'
+import std.time.Clock;
+
 class Main {
 	static function work(n:Int):Int {
 		var x = 0;
@@ -33,7 +35,7 @@ class Main {
 		for (i in 0...count) {
 			std.profile.ProfileFrame.mark();
 			total += work(20000);
-			Sys.sleep(0.005);
+			Clock.sleep(0.005);
 		}
 		return total;
 	}
@@ -47,7 +49,7 @@ class Main {
 		var resumed = std.profile.ProfileRecording.toggle();
 		total += frames(20);
 		std.profile.ProfileFrame.idle();
-		Sys.println('recording test $total $started $paused $resumed ${std.profile.ProfileRecording.recording()}');
+		println('recording test $total $started $paused $resumed ${std.profile.ProfileRecording.recording()}');
 	}
 }
 HAXE

@@ -18,8 +18,8 @@ class CallbackHolder<A, B> {
 @:hlNative("haxeon_runtime",
 	"nativeCallbackIndex") extern function callbackIndex(value:hl.Abstract<"native_callback">):Int;
 #else
-@:hlNative("haxeon_runtime", "native_callback_create") extern function createCallback(signature:haxe.io.Bytes,
-		sizes:Null<haxe.io.Bytes>, nullable:Null<haxe.io.Bytes>, callback:Dynamic):hl.Abstract<"native_callback">;
+@:hlNative("haxeon_runtime", "native_callback_create") extern function createCallback(signature:std.bytes.Bytes,
+		sizes:Null<std.bytes.Bytes>, nullable:Null<std.bytes.Bytes>, callback:Dynamic):hl.Abstract<"native_callback">;
 @:hlNative("haxeon_runtime",
 	"native_callback_close") extern function closeCallback(callback:hl.Abstract<"native_callback">):Bool;
 #end
@@ -67,7 +67,7 @@ function main():Int {
 		catch (_:Dynamic) castRejected = true;
 	if (!castRejected) return 9;
 	#else
-	var callback = createCallback(haxe.io.Bytes.ofString(">0"), null, null, () -> {});
+	var callback = createCallback(std.bytes.Bytes.ofString(">0"), null, null, () -> {});
 	if (checkCallback(callback) != 42) return 10;
 	CallbackCensus.prepare(callback);
 	var before = std.memory.Collector.allocatedBytes();

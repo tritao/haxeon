@@ -23,7 +23,7 @@ class IdentityPathMain {
 				=> 'import std.build.CodeIdentity;
 class Main {
 	static function main():Int {
-		Sys.println(CodeIdentity.ofModule("Main"));
+		println(CodeIdentity.ofModule("Main"));
 		return A.value() + D.value() + E.value() + Z.value() - 12;
 	}
 }',

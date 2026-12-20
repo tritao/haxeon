@@ -20,7 +20,8 @@ class NominalInterfaceTypeMain {
 				var c = new Compiler("stdlib");
 				c.configure("nominal-" + target + inlining, "nominal",
 					BackendTargets.defines(target));
-				c.options = new CompileOptions({inlining: inlining});
+				// The fixture checks runtime instance tests through Std.isOfType, on typed and Dynamic views alike.
+				c.options = new CompileOptions({inlining: inlining, compatHaxe: true});
 				c.update("Main.hx", source);
 				var result = c.compile("Main"), temp = Sys.getEnv("TMPDIR");
 				if (temp == null) temp = "out";

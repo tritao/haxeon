@@ -28,7 +28,7 @@ for program in wasm-gc-closures wasm-arena native-memory-flat-struct span-method
   for target in wasm32 wasm-gc; do
     source="tests/programs/$program.hx"
     [[ "$program" != out-buffer ]] || source="$temporary_dir/out-buffer.hx"
-    "$("$repo_dir/scripts/hashlink-path.sh")/hl" "$compiler" --ffi-interface="$temporary_dir/BoundaryBuffers.hxi" --root="$temporary_dir" --target="$target" --output="$temporary_dir/$program.$target" --entry="$program" --root=tests/programs "$source" > "$temporary_dir/build.log" 2>&1 || { cat "$temporary_dir/build.log"; exit 1; }
+    "$("$repo_dir/scripts/hashlink-path.sh")/hl" "$compiler" --compat=haxe --ffi-interface="$temporary_dir/BoundaryBuffers.hxi" --root="$temporary_dir" --target="$target" --output="$temporary_dir/$program.$target" --entry="$program" --root=tests/programs "$source" > "$temporary_dir/build.log" 2>&1 || { cat "$temporary_dir/build.log"; exit 1; }
   done
 done
 node - "$temporary_dir" <<'JS'

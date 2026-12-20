@@ -310,29 +310,30 @@ class WarmEditCatalogueMain {
 			{
 				kind: "remove the last call by name of a method a module's using answers",
 				files: ["Main.hx"
-					=> "using StringTools; class Main { static function main():Int return ' a '.trim().length; }"],
+					=> "using std.text.Format; class Main { static function main():Int return 'a'.center(3).length; }"],
 				edit: ["Main.hx"
-					=> "using StringTools; class Main { static function main():Int return ' a '.trim().length + ' b'.ltrim().length; }"]
+					=> "using std.text.Format; class Main { static function main():Int return 'a'.center(3).length + (1000).grouped().length; }"]
 			},
 			{
 				kind: "remove a module whose function was the last caller of a library function",
 				files: [
 					"Extra.hx"
-						=> "class Extra { public static function f():Int return StringTools.ltrim(' b').length; }",
+						=> "class Extra { public static function f():Int return std.text.Format.grouped(1000).length; }",
 					"Main.hx"
-						=> "class Main { static function main():Int return Extra.f() + StringTools.trim(' a ').length; }"
+						=> "class Main { static function main():Int return Extra.f() + std.text.Format.center('a', 3).length; }"
 				],
 				edit: [
-					"Main.hx" => "class Main { static function main():Int return StringTools.trim(' a ').length; }",
+					"Main.hx"
+						=> "class Main { static function main():Int return std.text.Format.center('a', 3).length; }",
 					"Extra.hx" => null
 				]
 			},
 			{
 				kind: "remove the last call of a library function whose module the program still loads",
 				files: ["Main.hx"
-					=> "class Main { static function main():Int return StringTools.trim(' a ').length; }"],
+					=> "class Main { static function main():Int return std.text.Format.center('a', 3).length; }"],
 				edit: ["Main.hx"
-					=> "class Main { static function main():Int return StringTools.trim(' a ').length + StringTools.ltrim(' b').length; }"]
+					=> "class Main { static function main():Int return std.text.Format.center('a', 3).length + std.text.Format.grouped(1000).length; }"]
 			},
 			{
 				kind: "turn a field into a property with a getter, which an unchanged module reads",
@@ -1325,20 +1326,21 @@ class WarmEditCatalogueMain {
 				],
 				edit: ["Inner.hx" => "typedef Inner = {a:Int, ?b:Int}"]
 			},
-			names("take a library call out of a static field's initializer", "static var text = StringTools.hex(255);",
+			names("take a library call out of a static field's initializer",
+				"static var text = std.text.Format.hex(255);",
 				"static var text = \"ff\";"),
-			names("take a library type out of a field", "var held:Null<haxe.io.BytesBuffer> = null;",
+			names("take a library type out of a field", "var held:Null<std.bytes.BytesBuffer> = null;",
 				"var held:Null<Int> = null;"),
-			names("take a library type out of an enum", "}\nenum Held { None; Buffer(b:haxe.io.BytesBuffer); ",
+			names("take a library type out of an enum", "}\nenum Held { None; Buffer(b:std.bytes.BytesBuffer); ",
 				"}\nenum Held { None; "),
 			names("no longer keep the only function that calls a library one",
-				"@:keep static function kept():String return StringTools.hex(7);",
-				"static function kept():String return StringTools.hex(7);"),
+				"@:keep static function kept():String return std.text.Format.hex(7);",
+				"static function kept():String return std.text.Format.hex(7);"),
 			names("remove an uncalled function that calls a library one",
-				"static function spare():String return StringTools.hex(7);", ""),
+				"static function spare():String return std.text.Format.hex(7);", ""),
 			names("add an uncalled function above an initializer that calls a library one",
-				"\nstatic var text = StringTools.hex(255);",
-				"static function spare():Int return 1;\nstatic var text = StringTools.hex(255);")
+				"\nstatic var text = std.text.Format.hex(255);",
+				"static function spare():Int return 1;\nstatic var text = std.text.Format.hex(255);")
 		];
 	}
 

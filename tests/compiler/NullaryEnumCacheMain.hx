@@ -18,7 +18,8 @@ class NullaryEnumCacheMain {
 		var session = new Compiler("stdlib");
 		session.configure("nullary-" + target + inlining, "nullary",
 			BackendTargets.defines(target));
-		session.options = new CompileOptions({inlining: inlining});
+		// The fixture reads each cached case's index through Type.enumIndex in the allocation-free loop.
+		session.options = new CompileOptions({inlining: inlining, compatHaxe: true});
 		session.update("Main.hx", sys.io.File.getContent("tests/fixtures/nullary-enum-cache/Main.hx"));
 		var program = session.compile("Main").ir, found = false;
 		for (declaration in program.enums)

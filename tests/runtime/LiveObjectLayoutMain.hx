@@ -257,7 +257,7 @@ class LiveObjectLayoutMain {
 	 */
 	static function migratesWhileThreadsRun():Void {
 		function source(field:String, check:String):String
-			return "import sys.thread.Thread;\n"
+			return "import std.thread.Thread;\n"
 				+ "class Item {\n  public var value:Int;\n" + field
 				+ "  public function new(value:Int) this.value = value;\n"
 				+ "  public function check():Int " + check + "\n}\n"
@@ -266,7 +266,7 @@ class LiveObjectLayoutMain {
 				+ "  public static var sample:Array<Int> = [7];\n  public static var check:Item->Int = item -> item.check();\n  public static var make:Int->Item = i -> new Item(i);\n}\n" // `lasting` lives through every patch, so the worker checks objects made before it while the migration runs;
 				// `kept` is replaced every round, so collections free objects the migration found.
 				+ "function start():Int {\n  Work.lasting = [for (i in 0...3000) new Item(i)];\n" // A worker that throws records why and stops, so the test reports it instead of waiting for rounds that never come.
-				+ "  Thread.create(function() {\n    try {\n    while (!Work.stop) {\n"
+				+ "  Thread.spawn(\"work\", function() {\n    try {\n    while (!Work.stop) {\n"
 				+ "      var checkOf:Item->Int = Work.check;\n      var makeOf:Int->Item = Work.make;\n      var fresh = [for (i in 0...2000) makeOf(i)];\n"
 				+ "      for (item in Work.kept) Work.unsetMade += checkOf(item);\n"
 				+ "      for (item in Work.lasting) Work.unset += checkOf(item);\n"

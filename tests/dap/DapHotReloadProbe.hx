@@ -15,6 +15,8 @@ class DapHotReloadProbe {
 	// and returning 42 (when loaded), then as written (43), then returning 44.
 	static function main() {
 		var compiler = new Compiler(Sys.args()[0]), source = sys.io.File.getContent(Sys.args()[1]);
+		// The probe patches the module it loaded, which takes the revisions only a live-patching build counts.
+		compiler.livePatching = true;
 		compiler.update("Value.hx", StringTools.replace(StringTools.replace(source, "var result = 43;", "var result = 42;"), "\t", "  "));
 		compiler.update("Main.hx", "function main():Int { return Value.value(); }");
 		var initial = compiler.compile("Main");

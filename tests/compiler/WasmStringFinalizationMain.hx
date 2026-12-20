@@ -251,6 +251,8 @@ class WasmStringFinalizationMain {
 		var session = new compiler.Compiler("stdlib");
 		session.configure("enum-string-wide", "enum-string-wide",
 			compiler.backend.BackendTargets.defines("wasm-gc"));
+		// Std.string of a Dynamic is the dynamic stringifier whose wide descriptors this executes.
+		session.options = new CompileOptions({compatHaxe: true});
 		session.update("Main.hx",
 			'enum LongName { $name(v:Int); } function main():Int { var value:Dynamic = $name(7); return Std.string(value).length == 65539 ? 42 : 1; }');
 		var program = session.compile("Main").ir;
@@ -311,15 +313,14 @@ class WasmStringFinalizationMain {
 		WasmLinearRuntime.register(context, [for (native in program.natives) native.name => true]);
 		if (functions.get("__std_string") == null)
 			throw "Missing stringifier";
-		for (name in ["__std_string", "__haxeon_i32_to_string", "__haxeon_i64_to_string"]) {
-			var found = 0;
-			for (fn in module.functions)
-				if (fn.name == name)
-					found++;
-			if (found != 1)
-				throw 'Expected one "$name", found $found';
-		}
-		Sys.println("PASS: the dynamic stringifier is built once, with one formatter per numeric kind");
+		// Numbers are formatted by the program's runtime.WasmStrings, not by functions the runtime builds.
+		var found = 0;
+		for (fn in module.functions)
+			if (fn.name == "__std_string")
+				found++;
+		if (found != 1)
+			throw 'Expected one "__std_string", found $found';
+		Sys.println("PASS: the dynamic stringifier is built once");
 	}
 
 	static function checkReachableEnums():Void {
@@ -414,7 +415,8 @@ class WasmStringFinalizationMain {
 		var session = new compiler.Compiler("stdlib");
 		session.configure("string-finalization-" + target + inlining, "string-finalization",
 			compiler.backend.BackendTargets.defines(target));
-		session.options = new CompileOptions({inlining: inlining});
+		// Std.string is the dynamic stringification checked here.
+		session.options = new CompileOptions({inlining: inlining, compatHaxe: true});
 		session.update("Main.hx",
 			'enum Tone { Dark; Light; Shade(value:Int); } enum Unused { NeverSeen(value:Int); } '
 			+ 'class Label { public function new() {} public function toString():String return "label"; } '

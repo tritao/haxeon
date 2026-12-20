@@ -11,7 +11,8 @@ class ValueInterfaceHelperReuseMain {
 			var c = new Compiler("stdlib");
 			c.configure("interface-reuse-" + target + inlining, "interface-reuse",
 				BackendTargets.defines(target));
-			c.options = new CompileOptions({inlining: inlining});
+			// The fixture erases the callback through Reflect.field, the dynamic read whose closure conversion is checked.
+			c.options = new CompileOptions({inlining: inlining, compatHaxe: true});
 			c.update("Main.hx", sys.io.File.getContent("tests/programs/value-interface-helper-reuse.hx"));
 			var result = c.compile("Main"), temp = Sys.getEnv("TMPDIR");
 			if (temp == null) temp = "out";

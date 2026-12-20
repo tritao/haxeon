@@ -2,7 +2,7 @@ class Base {
 	public function new() {}
 
 	public function step(by:Int = 1, double:Bool = false, scale:Float = 1.0):Int
-		return Std.int((double ? by * 2 : by) * scale);
+		return Math.trunc((double ? by * 2 : by) * scale);
 
 	public function maybe(value:Null<Int>):Int
 		return value == null ? -1 : value;

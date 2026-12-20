@@ -84,7 +84,7 @@ sed 's/Hello from /Live edit from /' "$main" > "$tmp/patch.hx"
 cmp -s "$main" "$tmp/patch.hx" && fail "Could not find the template greeting to edit."
 {
 	echo 'var smokeRevision = 2;'
-	sed 's/Sys.println("Live edit from /Sys.println(smokeRevision + ": Live edit from /' "$tmp/patch.hx"
+	sed 's/println("Live edit from /println(smokeRevision + ": Live edit from /' "$tmp/patch.hx"
 } > "$tmp/reload.hx"
 
 HL_STDOUT_FLUSH=1 "$haxeon" run --project "$project" --target android --device "$device" --jobs 4 --watch \

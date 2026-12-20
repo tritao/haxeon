@@ -4,6 +4,6 @@ class DapInlineProbe {
 	}
 
 	static function main():Void {
-		Sys.println(helper(41));
+		println(helper(41));
 	}
 }

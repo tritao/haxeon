@@ -1,13 +1,18 @@
 using compiler.compilation.BackendArtifact.BackendArtifacts;
+import compiler.CompileOptions;
 import compiler.Compiler;
 import sys.io.File;
 
-/** Builds a native JSON wire round-trip fixture using the compiler under test. */
+/**
+ * Builds a native JSON wire round-trip fixture using the compiler under test. Its `Frozen` record keeps the codecs' coverage
+ * of `haxe.ds.ReadOnlyArray`, a Haxe compatibility module, so the fixture compiles with that option.
+ */
 class JsonWireMain {
 	static function main():Void {
 		var compiler = new Compiler("stdlib");
+		compiler.options = new CompileOptions({compatHaxe: true});
 		compiler.update("Main.hx",
-			'import std.wire.JsonWire; import std.wire.MessagePack;
+			'import std.bytes.Bytes; import std.wire.JsonWire; import std.wire.MessagePack;
 @:wire enum State { @:id(1) Idle; @:id(2) Moving(steps:Array<Int>); }
 @:wire class Item { @:id(1) public var name:String; @:id(2) public var state:State; @:id(3) public var note:Null<String>; @:id(4) public var scores:Map<String, Int>; public function new() { name = ""; state = Idle; note = null; scores = []; } }
 @:wire typedef Point = { @:id(1) var x:Float; @:id(2) var y:Float; }
@@ -40,29 +45,29 @@ function main():Int {
   var idle = new Item(); idle.name = "idle"; idle.state = Idle; idle.note = "ready"; idle.scores = [];
   var idleAgain:Item = JsonWire.decode<Item>(JsonWire.encode(idle)).unwrap();
   if (idleAgain.note != "ready" || idleAgain.scores.exists("a")) return 3;
-  var older = StringTools.replace(json, "[\\"1:name\\",\\"motor\\"]", "[\\"1:name\\",\\"motor\\"],[99,42]");
+  var older = json.replace("[\\"1:name\\",\\"motor\\"]", "[\\"1:name\\",\\"motor\\"],[99,42]");
 	  if (older == json) return 6;
   var unknown:Item = JsonWire.decode<Item>(older).unwrap();
   if (unknown.name != "motor") return 4;
-	  var absent = StringTools.replace(json, ",[\\"3:note\\",null]", "");
+	  var absent = json.replace(",[\\"3:note\\",null]", "");
 	  if (absent == json) return 7;
 	  var withoutOptional:Item = JsonWire.decode<Item>(absent).unwrap();
 	  if (withoutOptional.note != null) return 8;
-	  var withoutRequired = StringTools.replace(json, "[\\"2:state\\",[[\\"2:Moving\\",[[2,3]]]]],", "");
+	  var withoutRequired = json.replace("[\\"2:state\\",[[\\"2:Moving\\",[[2,3]]]]],", "");
 	  if (withoutRequired == json) return 16;
 	  var missingRejected = false;
 	  try { var missing:Item = JsonWire.decode<Item>(withoutRequired).unwrap(); }
 	  catch (_:Dynamic) missingRejected = true;
 	  if (!missingRejected) return 15;
   var rejected = false;
-  try { var wrong:Item = JsonWire.decode<Item>(StringTools.replace(json, "\\"version\\":1", "\\"version\\":2")).unwrap(); }
+  try { var wrong:Item = JsonWire.decode<Item>(json.replace("\\"version\\":1", "\\"version\\":2")).unwrap(); }
   catch (_:Dynamic) rejected = true;
   if (!rejected) return 5;
-  var wide = haxe.Int64.make(0x10203040, 0x50607080);
-  var wideAgain:haxe.Int64 = JsonWire.decode<haxe.Int64>(JsonWire.encode(wide)).unwrap();
-  if (haxe.Int64.compare(wide, wideAgain) != 0) return 9;
-  var binary = haxe.io.Bytes.alloc(3); binary.set(0, 65); binary.set(1, 0); binary.set(2, 66);
-  var binaryAgain:haxe.io.Bytes = JsonWire.decode<haxe.io.Bytes>(JsonWire.encode(binary)).unwrap();
+  var wide = Int64.fromHalves(0x10203040, 0x50607080);
+  var wideAgain:Int64 = JsonWire.decode<Int64>(JsonWire.encode(wide)).unwrap();
+  if (wide != wideAgain) return 9;
+  var binary = Bytes.alloc(3); binary.set(0, 65); binary.set(1, 0); binary.set(2, 66);
+  var binaryAgain:Bytes = JsonWire.decode<Bytes>(JsonWire.encode(binary)).unwrap();
   if (binaryAgain.length != binary.length || binaryAgain.get(1) != 0) return 10;
   var nan:Float = JsonWire.decode<Float>(JsonWire.encode(Math.NaN)).unwrap();
   if (!Math.isNaN(nan)) return 11;

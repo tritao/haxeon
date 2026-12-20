@@ -60,7 +60,8 @@ class AliasMapOwnerMain {
 	static function assertMapOwner(program:compiler.ir.Ir.IrProgram, key:String):Void {
 		var suffix = ']<$key,abstract:runtime.SharedReference<>>';
 		for (object in program.objects)
-			if (object.name.indexOf("$owner:std.collections.HashMap[") >= 0 && StringTools.endsWith(object.name, suffix))
+			if (object.name.indexOf("$owner:std.collections.HashMap[") >= 0
+				&& StringTools.endsWith(object.name, suffix))
 				return;
 		throw 'no HashMap owner for $key keys to arrays';
 	}

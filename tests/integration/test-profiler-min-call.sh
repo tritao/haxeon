@@ -20,6 +20,8 @@ outputDir = "build"
 name = "mincall"
 TOML
 cat > "$scratch/src/Main.hx" <<'HAXE'
+import std.time.Clock;
+
 class Main {
 	static function tiny(i:Int):Int {
 		var x = 0;
@@ -32,7 +34,7 @@ class Main {
 		var x = 0;
 		for (i in 0...n)
 			x += tiny(i);
-		Sys.sleep(0.002);
+		Clock.sleep(0.002);
 		return x;
 	}
 
@@ -43,7 +45,7 @@ class Main {
 			total += slow(1000);
 		}
 		std.profile.ProfileFrame.idle();
-		Sys.println('min call test $total');
+		println('min call test $total');
 	}
 }
 HAXE

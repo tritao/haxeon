@@ -752,11 +752,11 @@ class StoredModulesRestartMain {
 		matchesFresh(restartA, builtA2, ["CleanNested.hx" => cleanNested, "Edited.hx" => editedV2, "Main.hx" => mainA],
 			"manifest Direction A warm build");
 
-		// Direction B: dirty Edited adds brand-new `Array<Array<haxe.io.Bytes>>` while `$shared` was initially clean.
+		// Direction B: dirty Edited adds brand-new `Array<Array<std.bytes.Bytes>>` while `$shared` was initially clean.
 		var dirBV1 =
 			"class Edited { public static function run(n:Int):Int { var a:Array<Int> = [n]; return a.length; } }";
 		var dirBV2 = "class Edited { public static function run(n:Int):Int { "
-			+ "var b:Array<Array<haxe.io.Bytes>> = []; b.push([haxe.io.Bytes.alloc(n)]); return b.length; } }";
+			+ "var b:Array<Array<std.bytes.Bytes>> = []; b.push([std.bytes.Bytes.alloc(n)]); return b.length; } }";
 		var mainB = "function main():Int return Edited.run(1);";
 		var firstB = compiler(["Edited.hx" => dirBV1, "Main.hx" => mainB]);
 		var builtB1 = firstB.compile("Main");

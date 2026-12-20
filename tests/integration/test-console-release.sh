@@ -39,8 +39,10 @@ stamp=$(cksum < "$executable")
 [[ $(cksum < "$executable") == "$stamp" ]] || { echo "an unchanged build rebuilt the executable" >&2; exit 1; }
 
 cat > src/Main.hx <<'HAXE'
+import std.process.Environment;
+
 function main():Int {
-	Sys.println(Sys.args().join("|"));
+	println(Environment.arguments().join("|"));
 	return 0;
 }
 HAXE
@@ -64,7 +66,7 @@ import haxeon.credentials.Credentials;
 
 // Looking up a missing secret runs the module; a machine without a credential store answers an error, which ran it too.
 function main():Int {
-	Sys.println("found " + switch Credentials.get("haxeon-console-release", "nobody") {
+	println("found " + switch Credentials.get("haxeon-console-release", "nobody") {
 		case Ok(found): found == null;
 		case Err(_): true;
 	});
@@ -81,7 +83,7 @@ cp -R "$bin" "$work/shipped"
 sed -i.bak '/^\[dependencies\]/,$d' haxeon.toml
 cat > src/Main.hx <<'HAXE'
 function main():Int {
-	Sys.println("plain");
+	println("plain");
 	return 0;
 }
 HAXE

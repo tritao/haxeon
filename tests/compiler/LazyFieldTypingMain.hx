@@ -56,7 +56,7 @@ class LazyFieldTypingMain {
 		chain.push("}");
 		runs("a forced chain of 200 fields", chain, 42);
 		runs("fields typed from their initializers", [
-			"import haxe.ds.Option;",
+			"enum Option<T> { Some(value:T); None; }",
 			"enum Step { Move(n:Int); Stop; }",
 			"class Lib { public static function f():Int return 40; }",
 			"class Bag<T> {",

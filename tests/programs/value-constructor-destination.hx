@@ -107,7 +107,7 @@ class ValueConstructorDestination {
 		if (perform(8) != 48) return 4;
 		prepare(1024);
 		#if !wasm
-		var census = Sys.getEnv("VALUE_CONSTRUCTOR_CENSUS");
+		var census = std.process.Environment.variable("VALUE_CONSTRUCTOR_CENSUS");
 		std.memory.Collector.resetCensus();
 		std.memory.Collector.startCensus(0);
 		var before = std.memory.Collector.allocatedBytes();

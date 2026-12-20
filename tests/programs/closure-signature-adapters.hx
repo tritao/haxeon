@@ -20,20 +20,20 @@ enum AdapterColor {
 // Each source shares one argument and its result with the target and differs in the first argument, so the shared
 // values cross the adapter through Dynamic. Float32 is not yet a runtime value type, so no closure can take one.
 @:nullSafety(Off)
-function sharedBytes(first:Int, value:haxe.io.Bytes):haxe.io.Bytes return value.length == first ? value : null;
+function sharedBytes(first:Int, value:std.bytes.Bytes):std.bytes.Bytes return value.length == first ? value : null;
 @:nullSafety(Off)
 function sharedRaw(first:Int, value:hl.Bytes):hl.Bytes return first == 1 ? value : null;
 @:nullSafety(Off)
 function sharedAbstract(first:Int, value:hl.Abstract<"adapter_handle">):hl.Abstract<"adapter_handle"> return first == 1
 	? value : null;
 function sharedTag(first:Int, value:AdapterColor):AdapterColor return first == 1 ? value : Red;
-function sharedInt64(first:Int, value:haxe.Int64):haxe.Int64 return value + first;
+function sharedInt64(first:Int, value:Int64):Int64 return value + first;
 
 function sharedTypes():Int {
-	var bytes = haxe.io.Bytes.alloc(3);
+	var bytes = std.bytes.Bytes.alloc(3);
 	bytes.set(1, 7);
 	var dynamicBytes:Dynamic = sharedBytes;
-	var bytesView:(Dynamic, haxe.io.Bytes) -> haxe.io.Bytes = cast dynamicBytes;
+	var bytesView:(Dynamic, std.bytes.Bytes) -> std.bytes.Bytes = cast dynamicBytes;
 	var bytesResult = bytesView(3, bytes);
 	if (bytesResult != bytes || bytesResult.get(1) != 7) return 20;
 	// Wasm GC has no raw view of Bytes yet.
@@ -51,8 +51,8 @@ function sharedTypes():Int {
 	var tagView:(Dynamic, AdapterColor) -> AdapterColor = cast dynamicTag;
 	if (tagView(1, Blue) != Blue || tagView(2, Green) != Red) return 23;
 	var dynamicInt64:Dynamic = sharedInt64;
-	var int64View:(Dynamic, haxe.Int64) -> haxe.Int64 = cast dynamicInt64;
-	var big = haxe.Int64.make(1, 5);
+	var int64View:(Dynamic, Int64) -> Int64 = cast dynamicInt64;
+	var big = std.Int64.make(1, 5);
 	var int64Result = int64View(2, big);
 	if (int64Result.high != 1 || int64Result.low != 7) return 24;
 	return 42;

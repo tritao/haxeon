@@ -9,7 +9,8 @@ using compiler.compilation.BackendArtifact.BackendArtifacts;
 /**
  * Verifies AOT C (`CFunctionLower` / `CModule`) leaf-call inlining, branch hints, `noreturn` on
  * `hl_jit_null_field_access`, precise `volatile` scoping in `try`/`catch` functions, and `CUnitCache`
- * `--check-reuse` soundness.
+ * `--check-reuse` soundness. The runtime primitives it checks (`__string_starts_with`, `__string_is_space`, `__int64_make`, ...)
+ * are what Haxe's StringTools and Int64 call, so the program builds with Haxe compatibility.
  */
 class HlcLeafOptMain {
 	static final SOURCE =
@@ -136,7 +137,7 @@ class Main {
 		// Verify CUnitCache restart + --check-reuse produces byte-identical C.
 		var store = cold.state.queries.save("hlc-leaf-opt", true).bytes();
 		var restarted = makeCompiler([store]);
-		restarted.options = new CompileOptions({checkReuse: true});
+		restarted.options = new CompileOptions({checkReuse: true, compatHaxe: true});
 		restarted.update("Main.hx", SOURCE);
 		var restartedResult = restarted.compile("Main");
 		expect(restartedResult.metrics.linkedFunctions > 0, "restarted build should reuse cached HLC units");
@@ -154,6 +155,7 @@ class Main {
 	static function makeCompiler(?segments:Array<haxe.io.Bytes>):Compiler {
 		var stored = segments == null ? null : new StoredQueries("hlc-leaf-opt", segments);
 		var result = new Compiler("stdlib", null, null, stored);
+		result.options = new CompileOptions({compatHaxe: true});
 		result.livePatching = false;
 		result.developmentMetadata = false;
 		result.configure("hlc-leaf-opt", "hlc-leaf-opt", BackendTargets.defines("hlc"));

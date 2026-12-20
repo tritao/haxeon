@@ -66,8 +66,8 @@ function main():Int {
 		|| Outputs.calls() != 2)
 		return 11;
 	// Fixed-capacity arrays beside an ordinary output, and two arrays sharing an input count.
-	var filled = Outputs.fillSum(haxe.Int64.ofInt(4));
-	if (filled.status != 42 || filled.results.length != 4 || filled.results[3] != 13 || haxe.Int64.toInt(filled.sum) != 46) return 12;
+	var filled = Outputs.fillSum(std.Int64.ofInt(4));
+	if (filled.status != 42 || filled.results.length != 4 || filled.results[3] != 13 || std.Int64.toInt(filled.sum) != 46) return 12;
 	var split = Outputs.splitPoints([point(1, 2), point(3, 4)]);
 	if (split.status != 42 || split.xs.length != 2 || split.xs[1] != 3 || split.ys[0] != 2 || split.ys[1] != 4) return 13;
 	// A function that keeps reporting more than it was given is refused, not truncated.

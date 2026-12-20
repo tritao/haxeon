@@ -7,7 +7,8 @@ import sys.io.File;
  */
 class StdlibNamesMain {
 	static inline final TABLE = "src/compiler/core/StdlibNames.hx";
-	static inline final ROOT = "stdlib";
+	/** The standard library's roots: the legacy Haxe 4 modules resolve from `stdlib/compat` under their own names (ADR 0047). */
+	static final ROOTS = ["stdlib", "stdlib/compat"];
 
 
 	static function main():Void {
@@ -157,7 +158,10 @@ class StdlibNamesMain {
 
 	static function declared(name:String):Bool {
 		if (StringTools.endsWith(name, "."))
-			return FileSystem.isDirectory('$ROOT/${name.substr(0, name.length - 1).split(".").join("/")}');
+			return [
+				for (root in ROOTS)
+					if (FileSystem.isDirectory('$root/${name.substr(0, name.length - 1).split(".").join("/")}')) root
+			].length > 0;
 		if (typeSource(name) != null)
 			return true;
 		var dot = name.lastIndexOf(".");
@@ -171,10 +175,19 @@ class StdlibNamesMain {
 
 	/** The source of the module declaring the type `path`: its own module, or one of its package's modules. */
 	static function typeSource(path:String):Null<String> {
-		var parts = path.split("."), file = '$ROOT/${parts.join("/")}.hx';
+		for (root in ROOTS) {
+			var source = typeSourceIn(root, path);
+			if (source != null)
+				return source;
+		}
+		return null;
+	}
+
+	static function typeSourceIn(root:String, path:String):Null<String> {
+		var parts = path.split("."), file = '$root/${parts.join("/")}.hx';
 		if (FileSystem.exists(file))
 			return File.getContent(file);
-		var type = parts.pop(), directory = parts.length == 0 ? ROOT : '$ROOT/${parts.join("/")}';
+		var type = parts.pop(), directory = parts.length == 0 ? root : '$root/${parts.join("/")}';
 		if (!FileSystem.isDirectory(directory))
 			return null;
 		var declaration = new EReg('\\b(class|interface|enum|abstract|typedef)\\s+$type\\b', "");

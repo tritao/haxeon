@@ -50,8 +50,8 @@ class Main {
 		} catch (error:String) {
 			trace('caught $error');
 		}
-		trace('$greeting ${Math.round(scale(10))} $names $sum ${counts.get("square")} $x,$y $visits ${Std.string(steps[0])}');
-		trace(Std.string({next: null, value: 7}));
+		trace('$greeting ${Math.round(scale(10))} $names $sum ${counts.get("square")} $x,$y $visits ${steps[0]}');
+		trace({next: null, value: 7});
 		trace(Shapes.describe({name: "first", value: list.value}));
 		var widths = new lib.Shapes.Widths(-5, -300, 3000000000);
 		trace('${widths.small} ${widths.medium} ${widths.wide}');

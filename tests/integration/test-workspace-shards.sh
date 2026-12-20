@@ -16,12 +16,12 @@ import std.test.Shards.TestGroup;
 
 function main():Int {
 	var groups:Array<TestGroup> = [
-		{name: "alpha", run: () -> Sys.println("ran alpha"), weight: 5.0},
-		{name: "beta", run: () -> Sys.println("ran beta"), weight: 1.0},
-		{name: "gamma", run: () -> Sys.println("ran gamma"), weight: 3.0},
-		{name: "delta", run: () -> Sys.println("ran delta"), weight: 1.0},
-		{name: "epsilon", run: () -> Sys.println("ran epsilon"), weight: 2.0},
-		{name: "zeta", run: () -> Sys.println("ran zeta"), weight: 1.0}
+		{name: "alpha", run: () -> println("ran alpha"), weight: 5.0},
+		{name: "beta", run: () -> println("ran beta"), weight: 1.0},
+		{name: "gamma", run: () -> println("ran gamma"), weight: 3.0},
+		{name: "delta", run: () -> println("ran delta"), weight: 1.0},
+		{name: "epsilon", run: () -> println("ran epsilon"), weight: 2.0},
+		{name: "zeta", run: () -> println("ran zeta"), weight: 1.0}
 	];
 	Shards.run(groups);
 	return 0;

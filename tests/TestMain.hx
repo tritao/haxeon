@@ -168,9 +168,9 @@ class TestMain {
 			throw "Numeric separators did not preserve float literal values";
 		// The interpreter boxes a sized number at its width and reads it as the targets do (ADR 0024 decision 5).
 		var sizedBoxes = new IrInterpreter(Frontend.compile('function main():Int { var huge:UInt64 = 0; huge -= 1; '
-			+ 'var small:Int8 = -5, single:Float32 = 1.5; var boxedHuge:Dynamic = huge, ones:Dynamic = (-1:haxe.Int64), '
+			+ 'var small:Int8 = -5, single:Float32 = 1.5; var boxedHuge:Dynamic = huge, ones:Dynamic = (-1:Int64), '
 			+ 'boxedSmall:Dynamic = small, boxedSingle:Dynamic = single, minusFive:Dynamic = -5; '
-			+ 'if (!(boxedHuge is UInt64) || (boxedHuge is haxe.Int64) || boxedHuge == ones) return 1; '
+			+ 'if (!(boxedHuge is UInt64) || (boxedHuge is Int64) || boxedHuge == ones) return 1; '
 			+ 'if (!(boxedSmall is Int8) || !(boxedSmall is Int) || (boxedSmall is UInt8) || boxedSmall != minusFive) return 2; '
 			+ 'if (!(boxedSingle is Float32) || !(boxedSingle is Float) || (minusFive is Float32)) return 3; '
 			+ 'var back:UInt64 = boxedHuge, number:Float = boxedHuge, backSmall:Int8 = boxedSmall; '
@@ -310,9 +310,9 @@ class TestMain {
 			Frontend.compile('function choose(flag:Int):Null<String> return switch flag { case 1: { null; } default: "value"; } function main():Int return choose(1) == null && choose(0) == "value" ? 42 : 0;');
 		if (new IrInterpreter(nullableBlockSwitchProgram).run("Main.main") != 42)
 			throw "A nullable block-expression result was not coerced through its contextual type";
-		Frontend.compile('function zero():haxe.Int64 return 0; function negative():haxe.Int64 return -1; function main():Int return 0;');
+		Frontend.compile('function zero():Int64 return 0; function negative():Int64 return -1; function main():Int return 0;');
 		var int64Widening =
-			Frontend.compile('function widen(value:Int):haxe.Int64 return value; function main():Int return 0;'),
+			Frontend.compile('function widen(value:Int):Int64 return value; function main():Int return 0;'),
 			wideningLowered = false;
 		for (fn in int64Widening.functions)
 			if (fn.name == Frontend.functionName("widen"))
@@ -716,9 +716,13 @@ class TestMain {
 		expectCompileError(generic + ' function main():Int return plain<Int>(1);',
 			'"plain" takes no type arguments of its own');
 		// A built-in type's own method comes before a static extension of its name; a call written for the extension says how
-		// to reach it.
+		// to reach it. Ported Haxe code meets this with Lambda, which only Haxe compatibility has.
 		try {
-			Frontend.compile('using Lambda; function main():Int return [1, 2].fold((x, total) -> x + total, 0);');
+			var ported = new Compiler("stdlib");
+			ported.options = new CompileOptions({compatHaxe: true});
+			ported.update("Main.hx",
+				'using Lambda; function main():Int return [1, 2].fold((x, total) -> x + total, 0);');
+			ported.compile("Main");
 			throw "compiler took Lambda.fold over the array's own fold";
 		} catch (error:CompileError) {
 			if (error.diagnostic.notes.indexOf("Array's own fold comes before the static extension Lambda.fold; "
@@ -1117,7 +1121,7 @@ class TestMain {
 		expectStringError(() -> IrTypeCodec.decode(unknownType), "Unknown IR type tag");
 		Sys.println("PASS: IR types persist deterministically and reject malformed state");
 		var instructionProgram =
-			Frontend.compile("function add(a:Int, b:Int):Int { var sum = a + b; return sum; } function widen(value:Int):haxe.Int64 return value; function iterate(values:Array<Int>):Int { var sum = 0; for (value in values.iterator()) sum += value; return sum; } function main():Int { return add(20, 22); }");
+			Frontend.compile("function add(a:Int, b:Int):Int { var sum = a + b; return sum; } function widen(value:Int):Int64 return value; function iterate(values:Array<Int>):Int { var sum = 0; for (value in values.iterator()) sum += value; return sum; } function main():Int { return add(20, 22); }");
 		var decodedFunctions = [];
 		for (fn in instructionProgram.functions) {
 			var encodedFunction = IrBodyCodec.encode(fn),

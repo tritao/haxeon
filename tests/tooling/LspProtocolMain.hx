@@ -164,7 +164,7 @@ class LspProtocolMain {
 		var watcherRegistration = protocol.handle('{"jsonrpc":"2.0","method":"initialized","params":{}}');
 		if (watcherRegistration.length != 1
 			|| Json.parse(watcherRegistration[0]).method != "client/registerCapability"
-			|| Json.parse(watcherRegistration[0]).params.registrations[0].registerOptions.watchers.length != 7)
+			|| Json.parse(watcherRegistration[0]).params.registrations[0].registerOptions.watchers.length != 6)
 			throw "LSP did not register project and source file watchers";
 		if (protocol.handle('{"jsonrpc":"2.0","id":"haxeon/register-watchers","result":null}').length != 0)
 			throw "LSP did not accept the client watcher-registration response";
@@ -2996,7 +2996,7 @@ class LspProtocolMain {
 		var deferred = LspProtocol.over(new compiler.service.LanguageService("stdlib", null, true)),
 			dependencyPath = base + "/lib/code/dep/Value.hx",
 			deferredSource = StringTools.replace(source, "var answer =",
-				'var expression = new EReg("x", ""); var answer =');
+				'var expression = std.regex.Regex.compile("x"); var answer =');
 		deferred.enableDeferredDiagnostics();
 		request(deferred, Json.stringify({
 			jsonrpc: "2.0",
@@ -3177,7 +3177,7 @@ class LspProtocolMain {
 		var stdlibProtocol = LspProtocol.over(new compiler.service.LanguageService("stdlib", null, true)),
 			stdlibCallerUri = "file:///workspace/StdlibCaller.hx",
 			stdlibCallerSource =
-				"import haxe.CallStack;\nclass StdlibCaller {\n  public static function main():Int {\n    var stack = CallStack.callStack();\n    return stack.length;\n  }\n}\n",
+				"import std.StackTrace;\nclass StdlibCaller {\n  public static function main():Int {\n    var stack = StackTrace.callStack();\n    return stack.length;\n  }\n}\n",
 			stdlibCallerDoc = new LspDocument(stdlibCallerUri, "/workspace/StdlibCaller.hx", 1, stdlibCallerSource);
 		request(stdlibProtocol, Json.stringify({
 			jsonrpc: "2.0",
@@ -3207,7 +3207,7 @@ class LspProtocolMain {
 			}
 		}));
 		if (preparedStdlib.result == null || preparedStdlib.result.length != 1)
-			throw "LSP did not prepare call hierarchy item for stdlib haxe.CallStack.callStack";
+			throw "LSP did not prepare call hierarchy item for stdlib std.StackTrace.callStack";
 		var stdlibItemUri:String = preparedStdlib.result[0].uri;
 		if (stdlibItemUri.indexOf("\\") >= 0 || stdlibItemUri.indexOf("%5C") >= 0 || stdlibItemUri.indexOf("%5c") >= 0)
 			throw "stdlib call hierarchy URI contained unnormalized backslashes: " + stdlibItemUri;

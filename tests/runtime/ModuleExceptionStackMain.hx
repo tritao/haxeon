@@ -29,15 +29,15 @@ class ModuleExceptionStackMain {
 		var compiler = new Compiler("stdlib");
 		compiler.livePatching = true;
 		compiler.update("Main.hx",
-			"class Holder { public static var items:Dynamic = null; public static var kept:Null<haxe.Exception> = null; public static var point:Point = cast null; }\n"
+			"class Holder { public static var items:Dynamic = null; public static var kept:Null<Exception> = null; public static var point:Point = cast null; }\n"
 			+ "class Point { public var x = 1; public function new() {} }\n"
 			+ "class Pump {\n"
 			+ "  public static function dispatch(listeners:Array<() -> Void>):Void { var failure:Dynamic = null; for (listener in listeners) try listener() catch (error:Dynamic) if (failure == null) failure = error; if (failure != null) throw failure; }\n"
-			+ "  public static function run():Int { var kept:Null<haxe.Exception> = null; try dispatch([() -> { Deep.field(); }]) catch (error:haxe.Exception) kept = error; if (kept != null) throw kept; return 0; }\n"
+			+ "  public static function run():Int { var kept:Null<Exception> = null; try dispatch([() -> { Deep.field(); }]) catch (error:Exception) kept = error; if (kept != null) throw kept; return 0; }\n"
 			+ "}\n"
 			+ "class Deep { public static function inner():Int return Holder.items.length; public static function field():Int return Holder.point.x; }\n"
 			+ "class Loop {\n"
-			+ "  public static function step():Void try Deep.inner() catch (error:haxe.Exception) Holder.kept = error;\n"
+			+ "  public static function step():Void try Deep.inner() catch (error:Exception) Holder.kept = error;\n"
 			+ "  public static function finish():Int { var kept = Holder.kept; if (kept != null) throw kept; return 0; }\n"
 			+ "}\n"
 			+ 'function main():Int return $body;\n');

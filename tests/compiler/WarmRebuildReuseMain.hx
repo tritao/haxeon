@@ -93,7 +93,7 @@ class WarmRebuildReuseMain {
 		"class Holder { public final shape:Shape; public function new(shape:Shape) { if (shape == null) throw new Failure(\"no shape\"); this.shape = shape; } }";
 
 	static final failureSource =
-		"class Failure extends haxe.Exception { public function new(message:String, ?previous:haxe.Exception) super(message, previous); }";
+		"class Failure extends Exception { public function new(message:String, ?previous:Exception) super(message, previous); }";
 
 	static final mainSource =
 		"class Main { static function main():Int { var total = Lib.add(1, 2) + Lib.boxed() + Area.of(Circle(2)) + Level.High; return total == 20 && Lib.name().length == 3 && new Config().data != null && Config.empty != null && Config.ratio > 0 && Encoder.encode(0) == 0 && Trail.size([Stop]) == 1 && Ops.twice(3) > 0 && Ops.first([5, 6]) > 0 && new Holder(Square(1)).shape != null && Pairs.count() == 2 && new Stage().run() == 7 && run() ? 42 : 1; } static function run():Bool { Driver.report(); return true; } }";
@@ -208,7 +208,7 @@ class WarmRebuildReuseMain {
 		// helpers of its class again.
 		edit(failures, "after a signature edit of a constructor a kept constructor calls, after a body edit elsewhere",
 			files -> files.set("Failure.hx",
-			StringTools.replace(failureSource, "?previous:haxe.Exception)", "?previous:haxe.Exception, ?code:Int)")),
+			StringTools.replace(failureSource, "?previous:Exception)", "?previous:Exception, ?code:Int)")),
 			false,
 			files -> files.set("Lib.hx", StringTools.replace(libSource, "return a + b;", "return a + b + 0;")));
 		liveFieldInitializer(failures);
@@ -742,7 +742,7 @@ class WarmRebuildReuseMain {
 					"Key.hx" => "typedef Key = { final name:String; final a:Int; }",
 					"Info.hx" => "class Info { public final n:Int; public function new(n:Int) this.n = n; }",
 					"Table.hx"
-						=> "class Table { public final types = new haxe.ds.ObjectMap<Key, Info>(); public function new() {} }",
+						=> "class Table { public final types = new runtime.ObjectMap<Key, Info>(); public function new() {} }",
 					"Main.hx"
 						=> "class Main { static function main():Int { var table = new Table(), key:Key = {name: \"x\", a: 1}; "
 						+ "table.types.set(key, new Info(41)); var total = 0; for (k => v in table.types) total += k.a + v.n; "

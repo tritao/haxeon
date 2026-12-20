@@ -10,7 +10,7 @@ class AddedStaticCallerMain {
 			+ "  var keys:Array<String>;\n"
 			+ "  public function new() keys = [\"t:1\", \"t:2\", \"a:3\"];\n"
 			+ "  static function plural(count:Int, noun:String):String return count + \" \" + noun + (count == 1 ? \"\" : \"s\");\n" // The library code the edit uses is already part of the program, as it is in an application.
-			+ "  public function terminals():String return '(${keys.filter(function(key) return StringTools.startsWith(key, \"t:\")).length} of ${keys.length})';\n"
+			+ "  public function terminals():String return '(${keys.filter(function(key) return key.startsWith(\"t:\")).length} of ${keys.length})';\n"
 			+ extra
 			+ "  public function menu():String return " + label + ";\n"
 			+ "  public function header():String return " + label + ";\n"
@@ -29,7 +29,7 @@ class AddedStaticCallerMain {
 		if (live.callInt(mainId) != 14)
 			throw "The program did not run correctly before the edit";
 		compiler.update("Main.hx", program("  static function closeLabel(keys:Array<String>):String {\n"
-			+ "    var terminals = keys.filter(function(key) return StringTools.startsWith(key, \"t:\")).length;\n"
+			+ "    var terminals = keys.filter(function(key) return key.startsWith(\"t:\")).length;\n"
 			+ "    return \"Close \" + plural(keys.length, terminals == keys.length ? \"Terminal\" : \"Item\") + ' ($terminals)';\n"
 			+ "  }\n", "closeLabel(keys)"));
 		var changed = compiler.compile("Main");

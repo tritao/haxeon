@@ -128,27 +128,28 @@ class WarningSettingMain {
 			return '@:nullSafety(Strict) class Main {\n  public static function main():Int {\n$body\n    return 0;\n  }\n}';
 		function codes(warnings:Array<Diagnostic>):String
 			return [for (warning in warnings) warning.code].join(" ");
-		var throwsString = strict('    if (Sys.args().length > 99) throw "bad";'),
+		var throwsString = strict('    if (std.process.Environment.arguments().length > 99) throw "bad";'),
 			thrown = compileWarnings(throwsString);
 		expect(codes(thrown) == "W1010" && thrown[0].message.indexOf("non-Exception value (String)") >= 0,
 			"throwing a String in strict code warns W1010: " + describe(thrown));
-		expect(compileWarnings(strict('    if (Sys.args().length > 99) throw new haxe.Exception("bad");')).length == 0,
+		expect(compileWarnings(strict('    if (std.process.Environment.arguments().length > 99) throw new Exception("bad");'))
+			.length == 0,
 			"throwing an Exception does not warn");
-		expect(compileWarnings('@:nullSafety(Off) class Main { public static function main():Int { if (Sys.args().length > 99) throw "bad"; return 0; } }')
+		expect(compileWarnings('@:nullSafety(Off) class Main { public static function main():Int { if (std.process.Environment.arguments().length > 99) throw "bad"; return 0; } }')
 			.length == 0, "code that is not strict does not warn");
 		var catchesDynamic =
-			strict('    try Sys.args() catch (e:Dynamic) trace(e);\n    try Sys.args() catch (_:Dynamic) {}'),
+			strict('    try std.process.Environment.arguments() catch (e:Dynamic) trace(e);\n    try std.process.Environment.arguments() catch (_:Dynamic) {}'),
 			caught = compileWarnings(catchesDynamic);
 		expect(codes(caught) == "W1011 W1011" && caught[0].message.indexOf("Catching Dynamic") >= 0,
 			"a catch of Dynamic warns W1011, ignored binding or not: " + describe(caught));
-		expect(compileWarnings('@:nullSafety(Off) class Main { public static function main():Int { try Sys.args() catch (e:Dynamic) trace(e); return 0; } }')
+		expect(compileWarnings('@:nullSafety(Off) class Main { public static function main():Int { try std.process.Environment.arguments() catch (e:Dynamic) trace(e); return 0; } }')
 			.length == 0, "a catch of Dynamic in code that is not strict does not warn");
 		// A bare catch is an Exception catch: it reads Exception's fields, and a String throw it catches warns only as a throw.
-		expect(codes(compileWarnings(strict('    var message:String = try throw new haxe.Exception("x") catch (e) e.message;\n'
-			+ '    try Sys.args() catch (_) {}\n    if (message != "x") return 1;'))) == "",
+		expect(codes(compileWarnings(strict('    var message:String = try throw new Exception("x") catch (e) e.message;\n'
+			+ '    try std.process.Environment.arguments() catch (_) {}\n    if (message != "x") return 1;'))) == "",
 			"a bare catch catches Exception and does not warn");
 		var notDynamic = try {
-			compileWarnings(strict('    try Sys.args() catch (e) e.noSuchField;'));
+			compileWarnings(strict('    try std.process.Environment.arguments() catch (e) e.noSuchField;'));
 			"";
 		} catch (error:compiler.core.Diagnostic.CompileError) error.diagnostic.format();
 		expect(notDynamic.indexOf("noSuchField") >= 0,

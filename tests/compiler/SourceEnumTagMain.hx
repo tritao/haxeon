@@ -20,7 +20,8 @@ class SourceEnumTagMain {
 		var session = new Compiler("stdlib");
 		session.configure("source-tag-" + target + inlining, "source-tag",
 			BackendTargets.defines(target));
-		session.options = new CompileOptions({inlining: inlining});
+		// The fixture checks tag storage through Reflect, Type.enumIndex and Std.string.
+		session.options = new CompileOptions({inlining: inlining, compatHaxe: true});
 		session.update("Main.hx", sys.io.File.getContent("tests/programs/enum-tag-storage.hx"));
 		var program = session.compile("Main").ir, found = false;
 		for (declaration in program.enums)

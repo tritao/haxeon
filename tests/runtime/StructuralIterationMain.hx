@@ -1,4 +1,5 @@
 using compiler.compilation.BackendArtifact.BackendArtifacts;
+import compiler.CompileOptions;
 import compiler.Compiler;
 import compiler.backend.BackendTarget;
 import compiler.backend.wasm.WasmBackend;
@@ -14,9 +15,11 @@ class StructuralIterationMain {
 		// Lowering is per target, so each Wasm target has a session of its own, edited as the HashLink one is.
 		function session(target:Null<String>):Compiler {
 			var compiler = new Compiler("stdlib");
+			// The program iterates through Lambda's collection-generic helpers, a Haxe compatibility module.
+			compiler.options = new CompileOptions({compatHaxe: true});
 			if (target != null)
 				compiler.configure('structural-iteration-$target', "structural-iteration", ["wasm", 'target=$target']);
-			compiler.update("Lambda.hx", File.getContent("stdlib/Lambda.hx"));
+			compiler.update("Lambda.hx", File.getContent("stdlib/compat/Lambda.hx"));
 			compiler.update("Counter.hx", counter);
 			compiler.update("Collection.hx", source.substring(collectionStart, functionsStart));
 			compiler.update("Main.hx", "import Counter; import Collection;\n" + source.substr(functionsStart));

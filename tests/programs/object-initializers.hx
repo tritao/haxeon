@@ -77,7 +77,7 @@ function main():Int {
 	// 1. Class without parens + trailing comma + type inference.
 	var cfg = new Config {
 		host = "localhost",
-			port = 8080,
+		port = 8080
 	};
 	if (cfg.host != "localhost" || cfg.port != 8080)
 		return 1;
@@ -85,7 +85,7 @@ function main():Int {
 	// 2. Constructor arguments + optional properties.
 	var btn = new Button("Save") {
 		disabled = true,
-			tooltip = "Save file"
+		tooltip = "Save file"
 	};
 	if (btn.label != "Save" || !btn.disabled || btn.tooltip != "Save file")
 		return 2;
@@ -93,7 +93,7 @@ function main():Int {
 	// 3. Struct with property setters (assigned bitmask) in any field order.
 	var style = new Style {
 		visible = false,
-			gap = 12,
+		gap = 12
 	};
 	if (style.gap != 12 || style.padding != 0 || style.visible != false || style.assigned != 5)
 		return 3;
@@ -104,7 +104,7 @@ function main():Int {
 	};
 	var box2:Box<String> = new Box {
 		value = "hi",
-			tag = "greeting"
+		tag = "greeting"
 	};
 	if (box1.value != 7 || box1.tag != "seven" || box2.value != "hi" || box2.tag != "greeting")
 		return 4;
@@ -125,7 +125,7 @@ function main():Int {
 	// 7. Evaluation order: constructor once, then fields left-to-right.
 	var ordered = new Counter {
 		b = record("B", 2),
-			a = record("A", 1)
+		a = record("A", 1)
 	};
 	if (ordered.a != 1 || ordered.b != 2 || Counter.log != "CBA")
 		return 7;

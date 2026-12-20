@@ -7,7 +7,10 @@ import compiler.backend.wasm.WasmBackend;
 import compiler.core.Diagnostic.CompileError;
 import sys.io.File;
 
-/** Dynamic boundaries and collection callbacks, exercised on every runtime and with a reused compiler. */
+/**
+ * Dynamic boundaries and collection callbacks, exercised on every runtime and with a reused compiler. Three programs read
+ * structures out of what Haxe's Json parses, which only Haxe compatibility has, so every program builds with it.
+ */
 class CompilerGapsMain {
 	static final programs = [
 		'function main():Int {var d:Dynamic=haxe.Json.parse(haxe.Json.stringify({items:[[{value:42}]]}));var x:{items:Array<Array<{value:Int}>>}=d;return x.items[0][0].value;}',

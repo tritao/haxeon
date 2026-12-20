@@ -49,7 +49,9 @@ ninja=ninja
 for pinned in "$root/.tools/ninja/ninja" "$root/.tools/ninja/ninja.exe"; do
 	if [[ -x $pinned ]]; then ninja=$pinned; fi
 done
-(cd "$root" && haxeon_compile --target=hlc --build-mode=release --output="$work/aot/main" --entry=Main \
+# Haxe 4 compatibility, as the VM build above has it: the fixture sets runtime-named fields with Reflect.setField, a store
+# through natives that std has no equivalent of.
+(cd "$root" && haxeon_compile --compat=haxe --target=hlc --build-mode=release --output="$work/aot/main" --entry=Main \
 	--root=tests/fixtures/gc-card-stores --root=stdlib tests/fixtures/gc-card-stores/Main.hx) >"$work/aot.log" 2>&1 &&
 	cmake -S "$root/cmake/aot" -B "$work/aot/build" -G Ninja -DCMAKE_MAKE_PROGRAM="$ninja" \
 		-DHaxeon_DIR="${HAXEON_SDK:-$root/out/sdk}/cmake" -DC_SOURCES="$work/aot/main.c" -DOUTPUT="$work/aot/main" \

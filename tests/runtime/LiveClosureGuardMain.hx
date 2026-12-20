@@ -372,11 +372,11 @@ class LiveClosureGuardMain {
 	/** A handler only a waiting thread's local holds: deleting it is refused while the thread runs, and patches once it ended. */
 	static function refusesDeletingAHandlerAThreadHolds():Void {
 		function program(handler:Bool):String
-			return "import sys.thread.Thread;\n"
+			return "import std.thread.Thread;\n"
 				+ "class Work {\n  public static var ready = false;\n  public static var stop = false;\n"
 				+ "  public static var finished = false;\n  public static var result = 0;\n}\n"
 				+ (handler ? "function handleTick(x:Int):Int return x + 5;\n" : "")
-				+ "function start():Int {\n  Thread.create(function() {\n"
+				+ "function start():Int {\n  Thread.spawn(\"work\", function() {\n"
 				+ (handler ? "    var held:Int->Int = handleTick;\n" : "")
 				+ "    Work.ready = true;\n    while (!Work.stop) Sys.sleep(0.001);\n"
 				+ (handler ? "    Work.result = held(1);\n" : "")

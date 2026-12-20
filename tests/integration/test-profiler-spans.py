@@ -28,15 +28,16 @@ def main():
             'version = 1\nentry = "Main"\nsourceRoots = ["src"]\ntarget = "host"\noutputDir = "build"\n\n'
             '[package]\nname = "profile-span-check"\n'
         )
-        (root / "src/Main.hx").write_text('''class Main {
+        (root / "src/Main.hx").write_text('''import std.time.Instant;
+class Main {
   static function main():Int {
     std.profile.ProfileSpan.begin("check-é");
-    var until = Sys.time() + 0.25;
+    var until = Instant.now().after(0.25);
     var count = 0;
-    while (Sys.time() < until) count++;
+    while (Instant.now().isBefore(until)) count++;
     std.profile.ProfileSpan.end("check-é");
-    until = Sys.time() + 0.25;
-    while (Sys.time() < until) count++;
+    until = Instant.now().after(0.25);
+    while (Instant.now().isBefore(until)) count++;
     return count == 0 ? 1 : 0;
   }
 }

@@ -1,4 +1,5 @@
 using compiler.compilation.BackendArtifact.BackendArtifacts;
+import compiler.CompileOptions;
 import compiler.Compiler;
 import sys.io.File;
 
@@ -6,6 +7,7 @@ import sys.io.File;
 class ListMain {
 	static function main():Void {
 		var compiler = new Compiler("stdlib");
+		compiler.options = new CompileOptions({compatHaxe: true});
 		compiler.update("Main.hx",
 			"function main():Int {\n"
 			+ "  var values:List<Int> = new List();\n"

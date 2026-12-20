@@ -10,9 +10,9 @@ class FunctionTypeSyntaxMain {
 		compiler.update("Main.hx",
 			"class Collections {\n"
 			+ "  var values:Array<Int>;\n"
-			+ "  var labels:List<String>;\n"
+			+ "  var labels:std.collections.Deque<String>;\n"
 			+ "  var entries:Map<String,String>;\n"
-			+ "  public function new() { values = new Array(); labels = new List(); entries = new Map(); }\n"
+			+ "  public function new() { values = new Array(); labels = new std.collections.Deque(); entries = new Map(); }\n"
 			+ "  public function clear() values = [];\n"
 			+ "  public function choose(flag:Bool) { try { if (flag) return true; return false; } catch (error:Dynamic) { return false; } }\n"
 			+ "  public function get(name:String) return entries.get(name);\n"

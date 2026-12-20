@@ -469,16 +469,16 @@ class HotReloadMain {
 			return;
 		var initial = liveCompiler();
 		initial.update("Main.hx",
-			'var kept:String = ""; function main():Int { kept = Std.string(1.5); var parts = "ab".split(""); return kept.length + parts.length + 6; }');
+			"var kept:String = ''; function main():Int { kept = '${1.5}'; var parts = 'ab'.split(''); return kept.length + parts.length + 6; }");
 		var initialResult = initial.compile("Main");
 
 		var reloaded = liveCompiler();
 		reloaded.update("Main.hx",
-			'var kept:String = ""; function main():Int { kept = Std.string(2.5); var parts = "cd".split(""); return kept.length + parts.length + 16; }');
+			"var kept:String = ''; function main():Int { kept = '${2.5}'; var parts = 'cd'.split(''); return kept.length + parts.length + 16; }");
 		var reloadedResult = reloaded.compile("Main");
 
 		reloaded.update("Main.hx",
-			'var kept:String = ""; function main():Int { kept = Std.string(3.5); var parts = "ef".split(""); return kept.length + parts.length + 26; }');
+			"var kept:String = ''; function main():Int { kept = '${3.5}'; var parts = 'ef'.split(''); return kept.length + parts.length + 26; }");
 		var patchedResult = reloaded.compile("Main");
 		var patchBytes = patchedResult.artifact.hashLink().patchBytes;
 		if (patchBytes == null)
@@ -486,7 +486,7 @@ class HotReloadMain {
 
 		var failing = liveCompiler();
 		failing.update("Main.hx",
-			'function main():Int { var s = Std.string(4.5); throw s; }');
+			"function main():Int { var s = '${4.5}'; throw s; }");
 		var failingResult = failing.compile("Main");
 
 		var tmp = Sys.getEnv("TMPDIR"),
@@ -618,9 +618,9 @@ class HotReloadMain {
 	 * instance of, whose method keeps the code it had.
 	 */
 	static function testLivePrunedReach():Void {
-		// StringTools is loaded from the start, as a module the program imports and does not call.
+		// std.text.Format is loaded from the start, as a module the program imports and does not call.
 		var shapes =
-			"import StringTools;\nclass Shape { public function new() {} public function area():Int return 1; }\n"
+			"import std.text.Format;\nclass Shape { public function new() {} public function area():Int return 1; }\n"
 			+ "class Square extends Shape { public function new() super(); override public function area():Int return 4; }\n"
 			+ "class Keep { public static var shape:Null<Shape> = null; }\n";
 		function program(body:String):String
@@ -634,7 +634,7 @@ class HotReloadMain {
 			loaded = LoadedModule.load(hashLink.hashLinkBytes().flatten(), hashLink.runtimeIdentity).unwrap(),
 			main = loaded.requireFunctionId("Main.main"),
 			areaSlot = hashLink.functionIndices.get("Shape.area");
-		if (hashLink.functionIndices.exists("StringTools.hex"))
+		if (hashLink.functionIndices.exists("std.text.Format.hex"))
 			throw "a live build kept a standard-library function nothing calls";
 		if (!hashLink.functionIndices.exists("Square.area")
 			|| !first.ir.stubbedFunctions.exists(SymbolTable.intern("Square.area")))
@@ -644,8 +644,8 @@ class HotReloadMain {
 		var revision = first.revision;
 		for (step in [
 			{
-				label: "reaching StringTools.hex",
-				body: "if (Keep.shape == null) Keep.shape = new Shape(); return Keep.shape.area() + StringTools.hex(255).length;",
+				label: "reaching Format.hex",
+				body: "if (Keep.shape == null) Keep.shape = new Shape(); return Keep.shape.area() + Format.hex(255).length;",
 				expected: 3
 			},
 			{
@@ -663,6 +663,8 @@ class HotReloadMain {
 			var changed = compiler.compile("Main");
 			if (changed.requiresReload || changed.artifact.hashLink().patchBytes == null)
 				throw '${step.label}: a reach change must patch, not reload: ${[for (reason in changed.reloadReasons) Std.string(reason)]}';
+			if (step.expected == 3 && !changed.artifact.hashLink().functionIndices.exists("std.text.Format.hex"))
+				throw '${step.label}: the patched module has no std.text.Format.hex';
 			if (changed.artifact.hashLink().functionIndices.get("Shape.area") != areaSlot)
 				throw '${step.label}: Shape.area moved';
 			loaded.apply(new Patch(revision, changed.revision, changed.artifact.hashLink().patchBytes,

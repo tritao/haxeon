@@ -1,11 +1,14 @@
 using compiler.compilation.BackendArtifact.BackendArtifacts;
+import compiler.CompileOptions;
 import compiler.Compiler;
 import sys.io.File;
 
 /** An abstract's type-only references must load source modules without help from its caller. */
 class AbstractTypeDependencyMain {
 	static function main():Void {
+		// The program reads and writes through the legacy haxe.io streams, as a build of it does with --compat=haxe.
 		var compiler = new Compiler("stdlib");
+		compiler.options = new CompileOptions({compatHaxe: true});
 		var source = File.getContent("tests/programs/bytes-stream-float.hx");
 		for (revision in 0...2) {
 			compiler.update("Main.hx", revision == 0 ? source : StringTools.replace(source, "? 42 : 7", "? 43 : 7"));

@@ -17,6 +17,6 @@ class DapThreadRaceProbe {
 	static function main():Void {
 		var first = Thread.spawn("probe.first", count);
 		var second = Thread.spawn("probe.second", count);
-		Sys.println(first.join() + second.join());
+		println(first.join() + second.join());
 	}
 }

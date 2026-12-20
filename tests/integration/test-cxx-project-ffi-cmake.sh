@@ -114,10 +114,10 @@ import CxxCmakeThunkProjectFunctions;
 function main():Int {
 	var counter = Counter.fromNative(CxxCmakeThunkProject.__cxx_cxxthunk__acquire()),
 		methodFailed = false;
-	try counter.fail() catch (error:Dynamic) methodFailed = Std.string(error).indexOf("counter failed") >= 0;
+	try counter.fail() catch (error:Dynamic) methodFailed = '$error'.indexOf("counter failed") >= 0;
 	var functionWorked = CxxCmakeThunkProjectFunctions.add(20, 22) == 42,
 		functionFailed = false;
-	try CxxCmakeThunkProjectFunctions.add(1, 0) catch (error:Dynamic) functionFailed = Std.string(error).indexOf("division-like failure") >= 0;
+	try CxxCmakeThunkProjectFunctions.add(1, 0) catch (error:Dynamic) functionFailed = '$error'.indexOf("division-like failure") >= 0;
 	var callback = new __cxx_cxxthunk__BinaryCallbackCallback(function(left:Int, right:Int) return left + right),
 		callbackWorked = CxxCmakeThunkProject.__cxx_cxxthunk__apply(callback, 20, 22) == 42,
 		returnedCallback = CxxCmakeThunkProject.__cxx_cxxthunk__acquire_handler(),

@@ -205,7 +205,7 @@ class StoredBuildResultMain {
 		FileSystem.createDirectory(coldAppDir);
 		File.saveContent(seedSource, StdlibStoreBuild.SEED_SOURCE);
 		File.saveContent(coldAppSource,
-			"class ColdApp { public static function main():Int { var text = StringTools.trim(\"  ok  \"); "
+			"class ColdApp { public static function main():Int { var text = \"  ok  \".trim(); "
 			+ "var map = new Map<String, Int>(); map.set(text, text.length); return (map.get(text) ?? 0) + 5; } }\n");
 
 		var previousSdk = Sys.getEnv("HAXEON_SDK"),

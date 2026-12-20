@@ -13,8 +13,9 @@ import sys.io.File;
 class LintIntegerTextMain {
 	static function main():Void {
 		var base = Path.join([FileSystem.absolutePath("out"), "lint-integer-text-" + Std.random(0x7fffffff)]);
+		// The program uses StringBuf, a Haxe compatibility module, whose addSub the rule names.
 		write(base, "app/haxeon.toml",
-			'version = 1\nentry = "app.Main"\nsourceRoots = ["src"]\n\n[package]\nname = "app"\n');
+			'version = 1\nentry = "app.Main"\nsourceRoots = ["src"]\ncompat = ["haxe"]\n\n[package]\nname = "app"\n');
 		write(base, "app/src/app/Main.hx", [
 			'package app;',
 			'',

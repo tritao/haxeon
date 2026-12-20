@@ -45,9 +45,9 @@ import compiler.ir.IrOpcode;
 import compiler.ir.IrSymbol;
 import compiler.ir.SourceProvenance;
 import compiler.ir.analysis.IrReachability;
-import compiler.ir.pipeline.TargetProfile;
 import compiler.ir.codec.CanonicalIrCodec;
 import compiler.ir.inspect.IrInterpreter;
+import compiler.ir.pipeline.TargetProfile;
 import sys.io.File;
 
 class WasmBackendMain {
@@ -643,70 +643,70 @@ class WasmBackendMain {
 			highWord = int64FlagsBuilder.constInt(-2147483648),
 			zeroWord = int64FlagsBuilder.constInt(0),
 			lowWord = int64FlagsBuilder.constInt(1),
-			highFlag = int64FlagsBuilder.call("haxe.Int64.make", [highWord, zeroWord], I64),
-			lowFlag = int64FlagsBuilder.call("haxe.Int64.make", [zeroWord, lowWord], I64),
+			highFlag = int64FlagsBuilder.call(StdlibNames.INT64_MAKE, [highWord, zeroWord], I64),
+			lowFlag = int64FlagsBuilder.call(StdlibNames.INT64_MAKE, [zeroWord, lowWord], I64),
 			shiftCount = int64FlagsBuilder.constInt(32),
-			leftShifted = int64FlagsBuilder.call("haxe.Int64.shl", [lowFlag, shiftCount], I64),
-			arithmeticShifted = int64FlagsBuilder.call("haxe.Int64.shr", [leftShifted, shiftCount], I64),
-			_ = int64FlagsBuilder.call("haxe.Int64.ushr", [arithmeticShifted, shiftCount], I64),
-			combinedFlags = int64FlagsBuilder.call("haxe.Int64.or", [highFlag, lowFlag], I64),
-			clearedFlags = int64FlagsBuilder.call("haxe.Int64.xor", [combinedFlags, lowFlag], I64),
-			remainingFlags = int64FlagsBuilder.call("haxe.Int64.and", [clearedFlags, highFlag], I64),
-			flagsEqual = int64FlagsBuilder.call("haxe.Int64.compare", [remainingFlags, highFlag], I32);
+			leftShifted = int64FlagsBuilder.call(StdlibNames.INT64_SHL, [lowFlag, shiftCount], I64),
+			arithmeticShifted = int64FlagsBuilder.call(StdlibNames.INT64_SHR, [leftShifted, shiftCount], I64),
+			_ = int64FlagsBuilder.call(StdlibNames.INT64_USHR, [arithmeticShifted, shiftCount], I64),
+			combinedFlags = int64FlagsBuilder.call(StdlibNames.INT64_OR, [highFlag, lowFlag], I64),
+			clearedFlags = int64FlagsBuilder.call(StdlibNames.INT64_XOR, [combinedFlags, lowFlag], I64),
+			remainingFlags = int64FlagsBuilder.call(StdlibNames.INT64_AND, [clearedFlags, highFlag], I64),
+			flagsEqual = int64FlagsBuilder.call(StdlibNames.INT64_COMPARE, [remainingFlags, highFlag], I32);
 		int64FlagsBuilder.returnValue(flagsEqual);
 		var int64FlagsProgram = new IrProgram("main");
 		int64FlagsProgram.natives = [
 			{
-				name: "haxe.Int64.make",
+				name: StdlibNames.INT64_MAKE,
 				library: "haxeon_runtime",
 				symbol: "__int64_make",
 				arguments: [I32, I32],
 				result: I64
 			},
 			{
-				name: "haxe.Int64.shl",
+				name: StdlibNames.INT64_SHL,
 				library: "haxeon_runtime",
 				symbol: "__int64_shl",
 				arguments: [I64, I32],
 				result: I64
 			},
 			{
-				name: "haxe.Int64.shr",
+				name: StdlibNames.INT64_SHR,
 				library: "haxeon_runtime",
 				symbol: "__int64_shr",
 				arguments: [I64, I32],
 				result: I64
 			},
 			{
-				name: "haxe.Int64.ushr",
+				name: StdlibNames.INT64_USHR,
 				library: "haxeon_runtime",
 				symbol: "__int64_ushr",
 				arguments: [I64, I32],
 				result: I64
 			},
 			{
-				name: "haxe.Int64.or",
+				name: StdlibNames.INT64_OR,
 				library: "haxeon_runtime",
 				symbol: "__int64_or",
 				arguments: [I64, I64],
 				result: I64
 			},
 			{
-				name: "haxe.Int64.xor",
+				name: StdlibNames.INT64_XOR,
 				library: "haxeon_runtime",
 				symbol: "__int64_xor",
 				arguments: [I64, I64],
 				result: I64
 			},
 			{
-				name: "haxe.Int64.and",
+				name: StdlibNames.INT64_AND,
 				library: "haxeon_runtime",
 				symbol: "__int64_and",
 				arguments: [I64, I64],
 				result: I64
 			},
 			{
-				name: "haxe.Int64.compare",
+				name: StdlibNames.INT64_COMPARE,
 				library: "haxeon_runtime",
 				symbol: "__int64_compare",
 				arguments: [I64, I64],
@@ -1473,7 +1473,7 @@ class WasmBackendMain {
 	static function int64StringProgram():IrProgram {
 		var program = Frontend.compile("function main():Int return 42;", "wasm32"), builder = new IrBuilder();
 		var high = builder.argument("high", I32), low = builder.argument("low", I32);
-		var wide = builder.call("haxe.Int64.make", [high, low], I64);
+		var wide = builder.call(StdlibNames.INT64_MAKE, [high, low], I64);
 		builder.returnValue(builder.call("__std_string", [builder.toDyn(wide)], Bytes));
 		program.functions.push(builder.finish("stringifyInt64", Bytes, Ordinary));
 		return program;

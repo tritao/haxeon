@@ -314,8 +314,8 @@ function liveEditing(root:String, example:String, project:String):Void {
 	waitFor(watch, log, () -> content(log).indexOf("haxeon: running") >= 0, 900, "the app to start");
 	for (index in 0...steps.length) {
 		var step = steps[index],
-			expected = StringTools.endsWith(step, "-patch") ? '"kind":"patch-applied"' : StringTools.endsWith(step,
-				"-reload") ? "reloaded the module" : StringTools.endsWith(step, "-error")
+			expected = step.endsWith("-patch") ? '"kind":"patch-applied"' : step.endsWith("-reload")
+				? "reloaded the module" : step.endsWith("-error")
 				? '"kind":"build-failed"' : null;
 		if (expected == null) {
 			stop(watch, 'FAIL: steps/$step must end in -patch, -reload or -error, which says what the edit does');
@@ -336,7 +336,7 @@ function liveEditing(root:String, example:String, project:String):Void {
 				for (line in added)
 					if (line.indexOf('"kind":"patch-rejected"') >= 0
 						|| (expected != '"kind":"build-failed"' && line.indexOf('"kind":"build-failed"') >= 0)
-						|| (StringTools.endsWith(step, "-patch") && line.indexOf('"kind":"reload"') >= 0))
+						|| (step.endsWith("-patch") && line.indexOf('"kind":"reload"') >= 0))
 						stop(watch,
 							'FAIL: steps/$step: expected $expected, got $line; the watch log:\n${content(log)}');
 				return false;
@@ -471,7 +471,7 @@ function markdownPages(directory:String, relative:String):Array<String> {
 		if (isDirectory(joinPath([directory, path]))) {
 			if (name != "examples")
 				result = result.concat(markdownPages(directory, path));
-		} else if (StringTools.endsWith(name, ".md"))
+		} else if (name.endsWith(".md"))
 			result.push(path);
 	}
 	result.sort(Reflect.compare);
@@ -520,7 +520,7 @@ function checkErrorsPage(root:String, shown:String, text:String, failures:Array<
 			failures.push('$shown: $code shows more than one Haxe block');
 		else if (blocks.length == 1 && !exists(example))
 			failures.push('$shown: $code shows a program, but docs/reference/examples/errors/$code/src/Main.hx does not exist');
-		else if (blocks.length == 1 && blocks[0].lines.join("\n") != StringTools.rtrim(normalize(content(example))))
+		else if (blocks.length == 1 && blocks[0].lines.join("\n") != normalize(content(example)).trimEnd())
 			failures.push('$shown: $code shows a program that differs from docs/reference/examples/errors/$code/src/Main.hx');
 		else if (blocks.length == 0 && exists(example))
 			failures.push('$shown: $code has an example project but does not show its src/Main.hx');
@@ -540,10 +540,10 @@ function referenceErrorProjects(examples:String, failures:Array<String>):Array<E
 		var project = joinPath([root, code]);
 		var source = joinPath([project, "src/Main.hx"]);
 		if (!Regex.compile("^E[0-9]{4}$").unwrap().isMatch(code) || !exists(joinPath([project, "haxeon.toml"]))
-			|| StringTools.trim(content(source)) == "" || StringTools.trim(content(joinPath([
+			|| content(source).trim() == "" || content(joinPath([
 				project,
 				"expected-error.txt"
-			]))) != code)
+			])).trim() != code)
 			failures.push('docs/reference/examples/errors/$code must contain haxeon.toml, src/Main.hx, and its code in expected-error.txt');
 	}
 	return projects;
@@ -551,7 +551,7 @@ function referenceErrorProjects(examples:String, failures:Array<String>):Array<E
 
 /** A failed build must print exactly one diagnostic, with the code named by the example. */
 function checkErrorExample(project:String, code:String):Void {
-	var expected = StringTools.trim(content(joinPath([project, "expected-error.txt"])));
+	var expected = content(joinPath([project, "expected-error.txt"])).trim();
 	var log = joinPath([project, "build.log"]);
 	var status = haxeon(["build", "--color=never", "--diagnostic-format=short"], project, log);
 	var location = Regex.compile("^.+:[0-9]+:[0-9]+: ([EW][0-9]{4}): ").unwrap();
@@ -578,8 +578,8 @@ function exampleProjects(section:String, examples:String, ?only:String):Array<Ex
 		];
 		for (directory in manifests) {
 			// A manifest inside another example's directory is that example's local dependency, not an example of its own.
-			var nested = Lambda.exists(manifests, outer -> outer != directory
-				&& StringTools.startsWith(directory, outer == "" ? "" : outer + "/"));
+			var nested = manifests.any(outer -> outer != directory
+				&& directory.startsWith(outer == "" ? "" : outer + "/"));
 			if (!nested)
 				result.push({
 					section: section,
@@ -622,14 +622,14 @@ function fencedBlocks(text:String):Array<Block> {
 		var indent = (found.group(1) ?? "").length,
 			fence = found.group(2) ?? "",
 			language = (found.group(3) ?? "").toLowerCase(),
-			info = StringTools.trim((found.group(3) ?? "") + (found.group(4) ?? "")),
+			info = ((found.group(3) ?? "") + (found.group(4) ?? "")).trim(),
 			start = index + 1,
 			body:Array<String> = [];
 		index++;
 		while (index < lines.length) {
-			var trimmed = StringTools.trim(lines[index]);
-			if (StringTools.startsWith(trimmed, fence)
-				&& StringTools.trim(StringTools.replace(trimmed, fence.charAt(0), "")) == "")
+			var trimmed = lines[index].trim();
+			if (trimmed.startsWith(fence)
+				&& trimmed.replace(fence.charAt(0), "").trim() == "")
 				break;
 			var line = lines[index], cut = 0;
 			while (cut < indent && cut < line.length && line.charAt(cut) == " ")
@@ -655,7 +655,7 @@ function fencedBlocks(text:String):Array<Block> {
 function contains(file:Array<String>, block:Array<String>, gap:Null<String>):Bool {
 	var parts:Array<Array<String>> = [[]];
 	for (line in block)
-		if (gap != null && StringTools.trim(line) == gap)
+		if (gap != null && line.trim() == gap)
 			parts.push([]);
 		else
 			parts[parts.length - 1].push(line);
@@ -673,10 +673,10 @@ function contains(file:Array<String>, block:Array<String>, gap:Null<String>):Boo
 }
 
 function find(file:Array<String>, wanted:Array<String>, from:Int):Int {
-	var first = StringTools.trim(wanted[0]), last = file.length - wanted.length;
+	var first = wanted[0].trim(), last = file.length - wanted.length;
 	var index = from;
 	while (index <= last) {
-		if (StringTools.trim(file[index]) == first) {
+		if (file[index].trim() == first) {
 			var window = dedent(file.slice(index, index + wanted.length)), same = true;
 			for (offset in 0...wanted.length)
 				if (window[offset] != wanted[offset]) {
@@ -693,7 +693,7 @@ function find(file:Array<String>, wanted:Array<String>, from:Int):Int {
 
 /** The lines without the leading whitespace all non-blank ones share, and without trailing whitespace. */
 function dedent(lines:Array<String>):Array<String> {
-	var trimmed = [for (line in lines) StringTools.rtrim(line)], common:Null<String> = null;
+	var trimmed = [for (line in lines) line.trimEnd()], common:Null<String> = null;
 	for (line in trimmed) {
 		if (line == "")
 			continue;
@@ -716,9 +716,9 @@ function dedent(lines:Array<String>):Array<String> {
 
 function trimBlank(lines:Array<String>):Array<String> {
 	var start = 0, end = lines.length;
-	while (start < end && StringTools.trim(lines[start]) == "")
+	while (start < end && lines[start].trim() == "")
 		start++;
-	while (end > start && StringTools.trim(lines[end - 1]) == "")
+	while (end > start && lines[end - 1].trim() == "")
 		end--;
 	return lines.slice(start, end);
 }
@@ -727,14 +727,14 @@ function trimBlank(lines:Array<String>):Array<String> {
 function checkLinks(root:String, page:String, shown:String, text:String, failures:Array<String>):Void {
 	var prose = new StringBuilder(), inFence = false, fence = "";
 	for (line in text.split("\n")) {
-		var trimmed = StringTools.trim(line);
-		if (!inFence && (StringTools.startsWith(trimmed, "```") || StringTools.startsWith(trimmed, "~~~"))) {
+		var trimmed = line.trim();
+		if (!inFence && (trimmed.startsWith("```") || trimmed.startsWith("~~~"))) {
 			inFence = true;
 			fence = trimmed.substr(0, 3);
 			continue;
 		}
 		if (inFence) {
-			if (StringTools.startsWith(trimmed, fence))
+			if (trimmed.startsWith(fence))
 				inFence = false;
 			continue;
 		}
@@ -752,18 +752,16 @@ function checkLinks(root:String, page:String, shown:String, text:String, failure
 	}
 	var scheme = Regex.compile("(?i)^[a-z][a-z0-9+.-]*:").unwrap();
 	for (target in targets) {
-		if (scheme.isMatch(target) || StringTools.startsWith(target, "#"))
+		if (scheme.isMatch(target) || target.startsWith("#"))
 			continue;
 		var path = target.split("#")[0];
 		var resolved = collapsedPath(joinPath([directoryOf(page), path])),
 			relative = resolved.substr(root.length + 1);
 		var published = false;
 		for (section in PUBLISHED)
-			if (StringTools.startsWith(relative
-				+ (exists(resolved) && isDirectory(resolved) ? "/" : ""),
-				'docs/$section/'))
+			if ((relative + (exists(resolved) && isDirectory(resolved) ? "/" : "")).startsWith('docs/$section/'))
 				published = true;
-		if (!StringTools.startsWith(resolved, root + "/") || !published)
+		if (!resolved.startsWith(root + "/") || !published)
 			failures.push('$shown: links to $target, outside the published docs');
 		else if (!exists(resolved))
 			failures.push('$shown: links to $target, which does not exist');
@@ -784,7 +782,7 @@ function copyTree(source:String, target:String):Void {
 
 function isApp(project:String):Bool {
 	for (line in normalize(Files.readText(joinPath([project, "haxeon.toml"])).unwrap()).split("\n"))
-		if (StringTools.trim(line) == "[app]")
+		if (line.trim() == "[app]")
 			return true;
 	return false;
 }
@@ -807,7 +805,7 @@ function content(file:String):String
 	return exists(file) ? Files.readText(file).unwrap() : "";
 
 function normalize(text:String):String
-	return StringTools.replace(text, "\r\n", "\n");
+	return text.replace("\r\n", "\n");
 
 /** `parts` joined into one path, as text. */
 function joinPath(parts:Array<String>):String {

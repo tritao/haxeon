@@ -26,25 +26,29 @@ outputDir = "build"
 name = "boundary"
 TOML
 cat > "$scratch/src/Main.hx" <<'HAXE'
+import std.fs.Files;
+import std.process.Environment;
+import std.time.Clock;
+
 class Main {
 	// Loops keep these from being inlined into main, so each is a probed call the boundary slices nest under.
 	static function pause():Void {
 		for (i in 0...2)
-			Sys.sleep(0.005);
+			Clock.sleep(0.005);
 	}
 
 	static function readBack(path:String):Int {
 		var length = 0, reads = 0;
 		while (reads < 1) {
-			length += sys.io.File.getContent(path).length;
+			length += Files.readText(path).unwrap().length;
 			reads++;
 		}
 		return length;
 	}
 
 	static function main():Void {
-		var path = Sys.getEnv("BOUNDARY_DIR") + "/boundary.txt";
-		sys.io.File.saveContent(path, "hello boundary");
+		var path = Environment.variable("BOUNDARY_DIR") + "/boundary.txt";
+		Files.writeText(path, "hello boundary").unwrap();
 		var total = 0;
 		for (i in 0...5) {
 			std.profile.ProfileFrame.mark();
@@ -52,7 +56,7 @@ class Main {
 			total += readBack(path);
 		}
 		std.profile.ProfileFrame.idle();
-		Sys.println("boundary test " + total);
+		println("boundary test " + total);
 	}
 }
 HAXE
