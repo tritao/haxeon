@@ -18,6 +18,7 @@ class OverlayState implements Observable {
 	public var snackbarUndoCount:Int = 0;
 	public var activeChips:Array<String> = ["components", "reactive"];
 	public var selectedChoices:Array<String> = ["hl-linux", "wasm-gc"];
+	public var choiceListOpen:Bool = true;
 
 	public function new() {}
 }

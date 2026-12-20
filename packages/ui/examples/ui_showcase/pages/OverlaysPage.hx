@@ -274,9 +274,10 @@ class OverlaysPage {
 				overlays.activeChips = next;
 			}, isActive, trailing)));
 		}
-		chipViews.push(explorer.keyed("chip-more", Chip("Targets", () -> {
-			overlays.bottomSheetOpen = true;
-		}, false, ChipTrailing.Chevron)));
+		var targetsLabel = 'Targets (${overlays.selectedChoices.length})';
+		chipViews.push(explorer.keyed("chip-more", Chip(targetsLabel, () -> {
+			overlays.choiceListOpen = !overlays.choiceListOpen;
+		}, overlays.choiceListOpen, ChipTrailing.Chevron)));
 
 		var activeSummary = overlays.activeChips.length == 0
 			? "No filter chips active"
@@ -289,22 +290,25 @@ class OverlaysPage {
 
 		var choiceBoxStyle = LayoutStyle {
 			width = LayoutAxis.grow(),
-			height = LayoutAxis.fixed(250.0),
+			padding = Insets(0.0, 4.0, 0.0, 4.0),
 			background = explorer.state.lightTheme
 				? UiExplorer.color(0.94, 0.96, 0.99) : UiExplorer.color(0.08, 0.11, 0.17),
-			radius = CornerRadii.all(6.0),
-			clipVertical = true
+			radius = CornerRadii.all(6.0)
 		};
 
-		return explorer.panel("chips-choices-card",
-			[explorer.keyed("heading", explorer.heading("Filter Chips & ChoiceList")),
+		var cardChildren = [
+			explorer.keyed("heading", explorer.heading("Filter Chips & ChoiceList")),
 			explorer.keyed("chips-row", Row(chipViews, explorer.rowStyle(8.0))),
-			explorer.keyed("chips-summary", explorer.caption(activeSummary)),
-			explorer.keyed("choice-wrap",
-			Column([explorer.keyed("choice-list", ChoiceList(targetChoices, overlays.selectedChoices, true, next -> {
-				overlays.selectedChoices = next;
-			}, "Filter build targets..."))], choiceBoxStyle)),
-				explorer.keyed("choice-summary", explorer.caption(choiceSummary))]);
+			explorer.keyed("chips-summary", explorer.caption(activeSummary))
+		];
+		if (overlays.choiceListOpen)
+			cardChildren.push(explorer.keyed("choice-wrap",
+				Column([explorer.keyed("choice-list",
+				ChoiceList(targetChoices, overlays.selectedChoices, true, next -> {
+					overlays.selectedChoices = next;
+				}, "Filter build targets...", null, 220.0))], choiceBoxStyle)));
+		cardChildren.push(explorer.keyed("choice-summary", explorer.caption(choiceSummary)));
+		return explorer.panel("chips-choices-card", cardChildren);
 	}
 }
 

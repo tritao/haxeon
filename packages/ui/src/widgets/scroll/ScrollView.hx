@@ -241,7 +241,7 @@ struct ScrollView implements Stateful<ScrollViewState> implements Equatable {
 				var h = horizontalVisibility;
 				if (h != null) h.reveal();
 			}
-			if (controller.scrollBy(dx, dy) || latest().containScroll) event.stopPropagation();
+			if (controller.scrollBy(dx, dy) || containScroll) event.stopPropagation();
 		});
 		// A touch drag scrolls 1:1 and flings on release. Mouse input has no UiTouchData and keeps its wheel and
 		// scrollbar behaviour. The drag claims the pointer (capture and preventDefault) only once it passes the

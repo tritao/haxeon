@@ -69,9 +69,13 @@ struct ChoiceList implements Stateful<ChoiceListState> implements Equatable {
 	/** The hint in the search field while it is empty. */
 	public final searchPlaceholder:String;
 
+	/** Optional maximum height for the scrollable choice list; defaults to 55% of viewport height. */
+	public final maxListHeight:Null<Float>;
+
 	/** A searchable list of `items` with `selected` chosen. */
 	public function new(items:Array<ChoiceItem>, selected:Array<String>, multi:Bool,
-			escaping onChange:Array<String>->Void, ?searchPlaceholder:String, ?styleId:String) {
+			escaping onChange:Array<String>->Void, ?searchPlaceholder:String, ?styleId:String,
+			?maxListHeight:Float) {
 		this.styleId = styleId;
 		this.items = items == null ? [] : items.copy();
 		this.selected = selected == null ? [] : selected.copy();
@@ -79,6 +83,7 @@ struct ChoiceList implements Stateful<ChoiceListState> implements Equatable {
 		this.onChange = Handler(onChange);
 		this.searchPlaceholder = searchPlaceholder == null
 			|| searchPlaceholder.isEmpty() ? "Search" : searchPlaceholder;
+		this.maxListHeight = maxListHeight;
 	}
 
 	public function kind():StyleType
@@ -113,13 +118,10 @@ struct ChoiceList implements Stateful<ChoiceListState> implements Equatable {
 		var root = NavUi.box(context, id, Kind, styleId, rootStyle);
 		root.semantics = Semantics(AccessibilityRole.Group, searchPlaceholder);
 
-		var searchBox = LayoutStyle {width = LayoutAxis.grow(), padding = Insets(16.0, 4.0, 16.0, 8.0)};
+		var searchBox = LayoutStyle {width = LayoutAxis.grow(), padding = Insets(16.0, 6.0, 16.0, 8.0)};
 		var searchWrap = NavUi.child(context, "search-wrap", SearchType, searchBox);
 		var fieldStyle = LayoutStyle {
 			width = LayoutAxis.grow(),
-			height = LayoutAxis.fixed(NavUi.touchTarget),
-			padding = Insets(12.0, 0.0, 8.0, 0.0),
-			childGap = 8.0,
 			background = NavUi.chipFill,
 			radius = CornerRadii.all(10.0)
 		};
@@ -147,11 +149,13 @@ struct ChoiceList implements Stateful<ChoiceListState> implements Equatable {
 			empty.add(NavUi.label(context, "text", "No matches", 14.0, NavUi.secondary));
 			list.add(empty);
 		}
+		var maxHeight = maxListHeight != null ? maxListHeight.max(60.0) : (context.viewportHeight * 0.55).max(160.0);
 		var scrollStyle = LayoutStyle {
 			width = LayoutAxis.grow(),
-			height = LayoutAxis.fit(0.0, (context.viewportHeight * 0.55).max(160.0))
+			height = LayoutAxis.fit(0.0, maxHeight)
 		};
-		root.add(ScrollView(RenderNodeView(list), scrollStyle, ScrollAxis.Vertical).build(context));
+		root.add(context.buildKeyed(Key("scroll"),
+			ScrollView(RenderNodeView(list), scrollStyle, ScrollAxis.Vertical, containScroll: true)));
 		return root;
 	}
 
