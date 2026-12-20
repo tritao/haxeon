@@ -14,6 +14,8 @@ import haxeon.ui.LayoutAnchor.AnchorTarget;
 import haxeon.ui.LayoutAnchor;
 import haxeon.ui.Rect;
 import haxeon.ui.core.BuildContext;
+import haxeon.ui.core.Child;
+import haxeon.ui.core.Handler;
 import haxeon.ui.core.Key;
 import haxeon.ui.core.UiEvent;
 import haxeon.ui.core.UiKey;
@@ -28,7 +30,7 @@ import haxeon.ui.theme.ThemeTokens;
 import haxeon.ui.Insets;
 
 /** Parent-sized popup layer with optional modal focus and outside-click dismissal. */
-class Popup implements View {
+struct Popup implements View implements Equatable {
 	static final SlotKey = haxeon.ui.core.Key("popup");
 
 	/** The style type of the popup's root, "popup". */
@@ -104,17 +106,18 @@ class Popup implements View {
 	 */
 	public final flipHorizontally:Bool;
 	/** Handle an outside click (for example, a sibling menu trigger); true skips default dismissal. */
-	public final onOutsideClick:Null<UiEvent->Bool>;
+	public final onOutsideClick:Null<Handler<UiEvent->Bool>>;
 
-	/** Called when the user dismisses it; the caller removes it. */
-	public final onDismiss:Void->Void;
-	internal private(set) var hasDismissHandler:Bool;
+	/** Called when the user dismisses it; the caller removes it. Without one, the user cannot dismiss it. */
+	public final onDismiss:Null<Handler<Void->Void>>;
+
+	final child:Child;
 
 	/**
 	 * A popup showing `child` at (`x`, `y`) in its parent; the rest is given by name (`label: "Menu", modal: false`).
 	 * Throws without content or with a position that is not finite.
 	 */
-	public function new(final child:View, x:Float = 0.0, y:Float = 0.0, ?style:LayoutStyle, ?onDismiss:Void->Void,
+	public function new(child:View, x:Float = 0.0, y:Float = 0.0, ?style:LayoutStyle, ?onDismiss:Void->Void,
 			?anchor:Rect,
 			?label:String,
 			modal:Bool = true,
@@ -133,9 +136,8 @@ class Popup implements View {
 		this.x = x;
 		this.y = y;
 		this.style = style ?? LayoutStyle();
-		hasDismissHandler = onDismiss != null;
-		this.onDismiss = onDismiss == null ? () -> {}
-			: onDismiss;
+		this.onDismiss = onDismiss == null ? null : Handler(onDismiss);
+		this.child = Child(child);
 		this.anchor = anchor;
 		this.label = label;
 		this.modal = modal;
@@ -147,10 +149,11 @@ class Popup implements View {
 		this.menuSurface = menuSurface;
 		this.viewportMargin = viewportMargin;
 		this.flipHorizontally = flipHorizontally;
-		this.onOutsideClick = onOutsideClick;
+		this.onOutsideClick = onOutsideClick == null ? null : Handler(onOutsideClick);
 	}
 
 	public function build(context:BuildContext):ViewRoot {
+		var hasDismissHandler = onDismiss != null;
 		return context.withSlot(SlotKey, () -> {
 			var rootStyle = LayoutStyle {
 				width = LayoutAxis.grow(),
@@ -188,7 +191,8 @@ class Popup implements View {
 			context.applyStyled(backdrop, backdropIdentity, backdropComputed);
 			if (dismissOnOutside && (hasDismissHandler || onOutsideClick != null)) backdrop.on(UiEventKind.Click,
 				event -> {
-					if (onOutsideClick == null || !onOutsideClick(event)) onDismiss();
+					final outside = onOutsideClick;
+					if (outside == null || !outside.call(event)) onDismiss?.call();
 					event.stopPropagation();
 				});
 			if (modal) backdrop.on(UiEventKind.Scroll, event -> event.stopPropagation());
@@ -219,7 +223,7 @@ class Popup implements View {
 			var panel = context.createResolvedNode(panelId, LayoutVisualKind.Box, panelComputed.toNodeStyle());
 			context.applyStyled(panel, panelIdentity, panelComputed);
 			var content = context.withStyleParent(panelComputed,
-				() -> context.buildKeyed(Key("content"), child));
+				() -> context.buildKeyed(Key("content"), child.view));
 			// Below the anchor, above it when there is more room there, and kept inside the layer.
 			if (anchor != null) panel.anchor = LayoutAnchor(AnchorTarget.Area(anchor),
 				side: AnchorSide.Below,
@@ -232,7 +236,7 @@ class Popup implements View {
 			root.on(UiEventKind.KeyDown, event -> {
 				if (event.key == UiKey.Escape && dismissOnEscape && hasDismissHandler) {
 					event.preventDefault();
-					onDismiss();
+					onDismiss?.call();
 				}
 			});
 			return root;

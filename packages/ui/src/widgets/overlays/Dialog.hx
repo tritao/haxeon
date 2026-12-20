@@ -8,6 +8,8 @@ import haxeon.ui.Insets;
 import haxeon.ui.LayoutAxis;
 import haxeon.ui.LayoutStyle;
 import haxeon.ui.core.BuildContext;
+import haxeon.ui.core.Child;
+import haxeon.ui.core.Handler;
 import haxeon.ui.core.Key;
 import haxeon.ui.core.RenderNode;
 import haxeon.ui.core.UiEvent;
@@ -21,7 +23,7 @@ import haxeon.ui.theme.ThemeRules;
 import haxeon.ui.theme.ThemeTokens;
 
 /** Centered modal composition with trapped keyboard focus and dismissal hooks. */
-class Dialog implements View {
+struct Dialog implements View implements Equatable {
 	static final SlotKey = haxeon.ui.core.Key("dialog");
 
 	/** The style type of the dialog's root, "dialog". */
@@ -67,26 +69,27 @@ class Dialog implements View {
 	/** Whether Escape dismisses it. */
 	public final dismissOnEscape:Bool;
 
-	/** Called when the user dismisses it; the caller removes it. */
-	public final onDismiss:Void->Void;
-	internal private(set) var hasDismissHandler:Bool;
+	/** Called when the user dismisses it; the caller removes it. Without one, the user cannot dismiss it. */
+	public final onDismiss:Null<Handler<Void->Void>>;
+
+	final content:Child;
 
 	/** A modal dialog titled `title` showing `content`, `width` pixels wide. */
-	public function new(title:String, final content:View, ?onDismiss:Void->Void, width:Float = 440.0,
+	public function new(title:String, content:View, ?onDismiss:Void->Void, width:Float = 440.0,
 			dismissOnOutside:Bool = true, dismissOnEscape:Bool = true, ?styleId:String) {
 		this.styleId = styleId;
 		if (content == null || !finite(width)
 			|| width <= 0.0) throw Exception("Dialog requires content and a positive finite width");
 		this.title = title == null ? "" : title;
 		this.width = width;
-		hasDismissHandler = onDismiss != null;
-		this.onDismiss = onDismiss == null ? () -> {}
-			: onDismiss;
+		this.onDismiss = onDismiss == null ? null : Handler(onDismiss);
+		this.content = Child(content);
 		this.dismissOnOutside = dismissOnOutside;
 		this.dismissOnEscape = dismissOnEscape;
 	}
 
 	public function build(context:BuildContext):ViewRoot {
+		var hasDismissHandler = onDismiss != null;
 		return context.withSlot(SlotKey, () -> {
 			var rootStyle = LayoutStyle {
 				width = LayoutAxis.grow(),
@@ -111,7 +114,7 @@ class Dialog implements View {
 			var backdrop = context.styled(backdropId, LayoutVisualKind.Box,
 				StyleIdentity(BackdropType, "backdrop"), backdropStyle);
 			if (dismissOnOutside && hasDismissHandler) backdrop.on(UiEventKind.Click, event -> {
-				onDismiss();
+				onDismiss?.call();
 				event.stopPropagation();
 			});
 			root.add(backdrop);
@@ -155,18 +158,18 @@ class Dialog implements View {
 				panel.add(heading);
 			}
 			var child = context.withStyleParent(panelComputed,
-				() -> context.buildKeyed(Key("content"), content));
+				() -> context.buildKeyed(Key("content"), content.view));
 			panel.add(child);
 			center.add(panel);
 			root.add(center);
 			root.on(UiEventKind.KeyDown, event -> {
 				if (event.key == UiKey.Escape && dismissOnEscape && hasDismissHandler) {
 					event.preventDefault();
-					onDismiss();
+					onDismiss?.call();
 				}
 			});
 			if (hasDismissHandler) root.on(UiEventKind.Activate, event -> {
-				if (event.target.equals(root.id)) onDismiss();
+				if (event.target.equals(root.id)) onDismiss?.call();
 			});
 			return root;
 		});

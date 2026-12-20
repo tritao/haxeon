@@ -11,6 +11,7 @@ import haxeon.ui.Path;
 import haxeon.ui.core.BuildContext;
 import haxeon.ui.core.Key;
 import haxeon.ui.core.RenderNode;
+import haxeon.ui.core.Shared;
 import haxeon.ui.core.View;
 import haxeon.ui.semantics.Semantics;
 
@@ -18,7 +19,7 @@ import haxeon.ui.semantics.Semantics;
  * A reusable path-backed custom view. Hit testing intentionally uses the
  * resolved layout bounds; path-accurate hit testing can be added separately.
  */
-class Shape implements View {
+struct Shape implements View implements Equatable {
 	static final SlotKey = haxeon.ui.core.Key("shape");
 
 	/** The style type of Shape's nodes, "shape". */
@@ -29,10 +30,10 @@ class Shape implements View {
 
 
 	/** The outline drawn. */
-	public final path:Path;
+	public final path:Shared<Path>;
 
 	/** The color or gradient it is drawn with. */
-	public final paint:Paint;
+	public final paint:Shared<Paint>;
 
 	/** The shape's box. */
 	public final style:LayoutStyle;
@@ -83,8 +84,8 @@ class Shape implements View {
 			throw Exception("Shape stroke width must be positive and finite");
 		if (!miterLimit.isFinite()
 			|| miterLimit <= 0.0) throw Exception("Shape miter limit must be positive and finite");
-		this.path = path;
-		this.paint = paint;
+		this.path = Shared(path);
+		this.paint = Shared(paint);
 		this.style = defaultStyle().overriddenBy(style);
 		this.label = label;
 		this.hitTestSelf = hitTestSelf;
@@ -150,6 +151,7 @@ class Shape implements View {
 			node.hitTestSelf = hitTestSelf;
 			node.cachePolicy = cachePolicy;
 			if (label != null) node.semantics = Semantics(AccessibilityRole.Group, label);
+			var path = this.path.value, paint = this.paint.value;
 			node.onPaint((canvas, _) -> {
 				if (path.isDisposed() || paint.isDisposed()) return;
 				if (filled) canvas.fill(path, paint);

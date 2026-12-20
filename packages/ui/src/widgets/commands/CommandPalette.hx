@@ -177,7 +177,7 @@ private class CommandPaletteModel implements SearchPickerModel {
 		return command.id.toLowerCase().contains(needle) || command.label.toLowerCase().contains(needle);
 }
 
-private class CommandPaletteItem implements View {
+private struct CommandPaletteItem implements View implements Equatable {
 
 	public function new(final label:String, final enabled:Bool, final checked:Bool, final selected:Bool,
 			final hovered:Bool) {}

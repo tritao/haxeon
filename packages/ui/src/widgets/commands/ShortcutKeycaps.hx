@@ -17,7 +17,7 @@ import haxeon.ui.widgets.text.Text;
 import std.regex.Regex;
 
 /** Alternatives use “or”; whitespace separates sequential chords, + joins simultaneous keys. */
-class ShortcutKeycaps implements View {
+struct ShortcutKeycaps implements View implements Equatable {
 	static final whitespacePattern = Regex.compile("\\s+").unwrap();
 
 
@@ -60,7 +60,7 @@ class ShortcutKeycaps implements View {
 	}
 }
 
-private class ShortcutKeycap implements View {
+private struct ShortcutKeycap implements View implements Equatable {
 	public function new(final label:String, final selected:Bool) {}
 
 	public function build(context:BuildContext):ViewRoot {
