@@ -1,6 +1,7 @@
 package haxeon.ui.widgets.controls;
 
 import haxeon.ui.core.ChosenValue;
+import haxeon.ui.core.Handler;
 import haxeon.ui.core.Stateful;
 import haxeon.ui.core.View;
 import haxeon.ui.core.ViewRoot;
@@ -20,8 +21,8 @@ import haxeon.ui.style.StyleSheet.StyleRule;
 import haxeon.ui.style.StyleValue;
 import haxeon.ui.theme.ThemeRules;
 import haxeon.ui.theme.ThemeTokens;
-import haxeon.ui.widgets.text.TextField.FieldControl;
 import haxeon.ui.widgets.controls.Button;
+import haxeon.ui.widgets.text.TextField.FieldControl;
 /** Reusable single-line search input with leading affordance and clear action. */
 struct SearchField implements Stateful<ChosenValue<String>> implements Equatable {
 	/** The kind of component it is, "search-field". */
@@ -54,10 +55,10 @@ struct SearchField implements Stateful<ChosenValue<String>> implements Equatable
 	public final style:Null<LayoutStyle>;
 
 	/** Called with the query after each edit. */
-	public final onChange:Null<String->Void>;
+	public final onChange:Null<Handler<String->Void>>;
 
 	/** Called with the query when the user presses Enter. */
-	public final onSubmit:Null<String->Void>;
+	public final onSubmit:Null<Handler<String->Void>>;
 
 	/** A search field showing `value`. */
 	public function new(value:String = "",
@@ -68,24 +69,16 @@ struct SearchField implements Stateful<ChosenValue<String>> implements Equatable
 			enabled:Bool = true,
 			?onSubmit:String->Void) {
 		this.value = value == null ? "" : value;
-		this.onChange = onChange;
+		this.onChange = onChange == null ? null : new Handler(onChange);
 		this.placeholder = placeholder == null || placeholder.isEmpty() ? "Search" : placeholder;
 		this.style = style;
 		this.label = label == null ? this.placeholder : label;
 		this.enabled = enabled;
-		this.onSubmit = onSubmit;
+		this.onSubmit = onSubmit == null ? null : new Handler(onSubmit);
 	}
 
 	public function kind():StyleType
 		return Kind;
-
-	/** Whether `other` describes the same SearchField. */
-	public function equals(other:SearchField):Bool {
-		return value == other.value && placeholder == other.placeholder && label == other.label
-			&& enabled == other.enabled && onChange == other.onChange && onSubmit == other.onSubmit
-			&& (style == null
-			|| other.style == null ? style == other.style : std.Diff.mask(style, other.style) == 0);
-	}
 
 	public function createState(context:BuildContext):ChosenValue<String>
 		return new ChosenValue(value);
@@ -100,6 +93,12 @@ struct SearchField implements Stateful<ChosenValue<String>> implements Equatable
 		// What the user typed last, until the caller gives a different query.
 		var value = chosen.value;
 		var tokens = context.theme.tokens;
+		// A kept body is described again with the caller's new callbacks: call the newest description's.
+		var latest:Void->SearchField = context.latest();
+		function changed(query:String):Void {
+			var current = latest().onChange;
+			if (current != null) current.call(query);
+		}
 		var icon = new Icon(IconName.Search, touchSized ? 18.0 : 15.0,
 			enabled ? tokens.textSecondary : tokens.textDisabled);
 		var clear:Null<View> = null;
@@ -115,7 +114,7 @@ struct SearchField implements Stateful<ChosenValue<String>> implements Equatable
 			clear = new FieldControl(new Button("", clearStyle, () -> {
 				value = "";
 				chosen.value = "";
-				if (onChange != null) onChange("");
+				changed("");
 			}, enabled:, classes: [ComboBox.AccessoryClass], leadingIcon: IconName.Close, iconSize: 14.0,
 				accessibilityLabel: "Clear search"));
 		}
@@ -123,8 +122,11 @@ struct SearchField implements Stateful<ChosenValue<String>> implements Equatable
 		return context.build(new TextField(value, next -> {
 			value = next;
 			chosen.value = next;
-			if (onChange != null) onChange(next);
-		}, style, label, placeholder:, enabled:, classes: [InputClass], onSubmit:, leading: icon, trailing: clear));
+			changed(next);
+		}, style, label, placeholder:, enabled:, classes: [InputClass], onSubmit: onSubmit == null ? null : query -> {
+			var current = latest().onSubmit;
+			if (current != null) current.call(query);
+		}, leading: icon, trailing: clear));
 	}
 
 	static function defaultStyle(tokens:haxeon.ui.theme.ThemeTokens, touchDensity:Bool):LayoutStyle {
