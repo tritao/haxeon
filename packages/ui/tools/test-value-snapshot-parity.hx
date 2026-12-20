@@ -28,8 +28,7 @@ class Fixtures {
 
 	/** The error `source`, a rejected fixture, must fail with. */
 	public static function expectedError(source:String):String
-		return source.startsWith(REJECTED_WITH) ? source.substring(REJECTED_WITH.length,
-			source.indexOf("\n")) : RAW_VALUE_ERROR;
+		return source.startsWith(REJECTED_WITH) ? source.removePrefix(REJECTED_WITH).lines()[0] : RAW_VALUE_ERROR;
 
 	public static final MEMORY_CONTRACT =
 		'{"name":"nativekit-haxeon-linear-memory","version":1,"address_model":"wasm32","page_size":65536,"host_base":0,'
@@ -93,7 +92,7 @@ function main() {
 			Script.fail('Unknown UI value fixture group: $group', 2);
 	// Every fixture that is not a group's entry is a conversion one of the groups must reject.
 	var rejected = [for (file in Script.files(fixtures, ".hx")) {
-		var name = file.substr(0, file.length - ".hx".length);
+		var name = file.slice(file.startIndex(), file.findLast(".hx"));
 		if (Fixtures.GROUPS.indexOf(name) < 0
 			&& groups.any(group -> name.startsWith(group + "-")))
 			name;
@@ -197,7 +196,7 @@ function main() {
 			Script.fail('FAIL: ${check.entry} compiled on ${check.target}; it must be rejected');
 		var expected = Fixtures.expectedError(Files.readText('$fixtures/${check.entry}.hx').unwrap());
 		// The status alone would pass a compiler that failed for any other reason, so the rejection must be this one.
-		if (Files.readText(check.log).unwrap().indexOf(expected) < 0)
+		if (!Files.readText(check.log).unwrap().contains(expected))
 			Script.fail('FAIL: ${check.entry} was rejected on ${check.target} without "$expected":\n${Files.readText(check.log).unwrap()}');
 		println('PASS: ${check.entry} is rejected with "$expected" on ${check.target}');
 	}
