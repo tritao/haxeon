@@ -18,8 +18,10 @@ import haxeon.ui.Rect;
 import haxeon.ui.TextLayout;
 import haxeon.ui.TextStyle;
 import haxeon.ui.core.BuildContext;
+import haxeon.ui.core.Child;
 import haxeon.ui.core.Key;
 import haxeon.ui.core.RootModifier;
+import haxeon.ui.core.Shared;
 import haxeon.ui.core.Component;
 import haxeon.ui.core.View;
 import haxeon.ui.core.Stateful;
@@ -640,18 +642,26 @@ private struct DockPaneView implements Stateful<DockPaneTargets> implements Equa
 	}
 }
 
-private class DockDropTargetView implements View {
+private struct DockDropTargetView implements View implements Equatable {
+	final child:Child;
+	final interaction:Shared<DockWorkspaceInteraction>;
+	final targets:Shared<DockPaneTargets>;
 
-	public function new(final child:View, final interaction:DockWorkspaceInteraction, final targetPanelId:String,
-			final targets:DockPaneTargets) {
+
+	public function new(child:View, interaction:DockWorkspaceInteraction, final targetPanelId:String,
+			targets:DockPaneTargets) {
 		if (child == null || interaction == null
 			|| targetPanelId == null)
 			throw Exception("Dock drop target views require a child, interaction, and target");
+		this.child = Child(child);
+		this.interaction = Shared(interaction);
+		this.targets = Shared(targets);
 	}
 
 	public function build(context:BuildContext):ViewRoot {
 		// The preview overlay goes on the child's root through a modifier: the child may be a component that owns it.
 		var modifier = RootModifier();
+		var interaction = this.interaction.value;
 		var activePreview = interaction.preview;
 		if (activePreview != null && !activePreview.outer && activePreview.targetPanelId == targetPanelId) {
 			var previewStyle = LayoutStyle {
@@ -672,8 +682,8 @@ private class DockDropTargetView implements View {
 			});
 			modifier.add(previewNode);
 		}
-		var node = context.build(child, modifier);
-		targets.setTarget(DockDropTarget(targetPanelId, node.node()));
+		var node = context.build(child.view, modifier);
+		targets.value.setTarget(DockDropTarget(targetPanelId, node.node()));
 		return node;
 	}
 
@@ -856,7 +866,7 @@ class DockPanelContent {
 }
 
 /** Places a dock pane at the key of its node and selected panel (`DockPaneView.place`), not at its caller's slot. */
-private class DockPanePlacement implements View {
+private struct DockPanePlacement implements View implements Equatable {
 	final pane:DockPaneView;
 
 	public function new(pane:DockPaneView)
@@ -867,7 +877,7 @@ private class DockPanePlacement implements View {
 }
 
 /** Places a dock panel at its slot in the workspace (`DockPanelView.place`), so it keeps its state across panes. */
-private class DockPanelPlacement implements View {
+private struct DockPanelPlacement implements View implements Equatable {
 	final panel:DockPanelView;
 
 	public function new(panel:DockPanelView)
