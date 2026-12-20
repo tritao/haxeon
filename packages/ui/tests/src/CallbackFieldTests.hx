@@ -9,6 +9,7 @@ import haxeon.ui.core.View;
 import haxeon.ui.style.StyleType;
 import haxeon.ui.widgets.controls.BinaryControl;
 import haxeon.ui.widgets.controls.Checkbox;
+import haxeon.ui.widgets.controls.Radio;
 import std.reactive.Signal;
 import std.test.Expect;
 
@@ -57,6 +58,14 @@ function keptWithNewCallbacks(make:Int->View, kind:StyleType, key:UiKey, seen:Vo
 	var seen = -1;
 	var failure = keptWithNewCallbacks(generation -> new Checkbox("Wrap", false, _ -> seen = generation),
 		BinaryControl.Kind, UiKey.Space, () -> seen);
+	if (failure != null) Expect.fail(failure);
+}
+
+/** A radio button described again with a new onSelect keeps its body and calls the newest one. */
+@:test function radioKeptWithNewCallbacks():Void {
+	var seen = -1;
+	var failure = keptWithNewCallbacks(generation -> new Radio("Small", "small", onSelect: _ -> seen = generation),
+		Radio.Kind, UiKey.Space, () -> seen);
 	if (failure != null) Expect.fail(failure);
 }
 

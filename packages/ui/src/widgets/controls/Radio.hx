@@ -1,5 +1,6 @@
 package haxeon.ui.widgets.controls;
 import haxeon.ui.core.Component;
+import haxeon.ui.core.Handler;
 import haxeon.ui.core.ViewRoot;
 import haxeon.ui.style.StyleIdentity;
 import haxeon.ui.style.StyleType;
@@ -67,8 +68,7 @@ struct Radio implements Component implements Equatable {
 	public final style:Null<LayoutStyle>;
 
 	/** Called with `value` when the user chooses this button. */
-	public final onSelect:String->Void;
-	final hasSelectHandler:Bool;
+	public final onSelect:Null<Handler<String->Void>>;
 
 	/**
 	 * A single radio button; `RadioGroup` lays out a set of them and keeps one chosen. Throws when `value` is empty.
@@ -86,20 +86,11 @@ struct Radio implements Component implements Equatable {
 		this.selected = selected;
 		this.enabled = enabled;
 		this.style = style;
-		hasSelectHandler = onSelect != null;
-		this.onSelect = onSelect == null ? _ -> {}
-			: onSelect;
+		this.onSelect = onSelect == null ? null : new Handler(onSelect);
 	}
 
 	public function kind():StyleType
 		return Kind;
-
-	/** Whether `other` describes the same Radio. */
-	public function equals(other:Radio):Bool {
-		return styleId == other.styleId && label == other.label && value == other.value && selected == other.selected
-			&& enabled == other.enabled && hasSelectHandler == other.hasSelectHandler
-			&& style == other.style;
-	}
 
 	public function body(context:BuildContext):ViewRoot return buildRadio(context, context.rootId("radio"));
 
@@ -158,10 +149,11 @@ struct Radio implements Component implements Equatable {
 		// The control's rules give its text style; the label inherits it, states and application rules included.
 		Text.styleText(context, text, TextRole.Body, null, null, computed);
 		node.add(text);
-		if (enabled && hasSelectHandler) {
+		if (enabled && onSelect != null) {
 			var latest:Void->Radio = context.latest();
 			var select = (_:UiEvent) -> {
-				latest().onSelect(value);
+				var handler = latest().onSelect;
+				if (handler != null) handler.call(value);
 			};
 			node.onActivate(select);
 		}
