@@ -4,7 +4,7 @@ Date: 2026-12-19
 
 ## Status
 
-Accepted; steps 1 to 4 done, links (step 5) and inline icons (step 6) to come. Builds on
+Accepted; steps 1 to 5 done, inline icons (step 6) to come. Builds on
 [ADR 0043](0043-one-cascade-for-style.md), whose decision 3 made text styling part of the cascade, on
 [ADR 0009](0009-retained-layout-engine.md), whose solver measures text and whose scene record carries it, and on
 [ADR 0012](0012-text-model.md) for positions in text.
@@ -77,7 +77,8 @@ through the text path from measurement to the scene record and both engines, and
    an offset. Appending is linear: the texts of one chain share their pieces and spans, the newest pushes onto them, a
    branch copies its own, and the text is joined once when it is read. A span is a range of the text, the style classes it adds, an optional local `TextStyleOverride`, and
    either a link (decision 6) or an inline object (decision 7). Spans are not nodes: they have no box and no layout
-   style, and they nest only by classes, not by tree.
+   style, and they nest only by classes, not by tree. A link, and an inline view, owns one child node of its text
+   node, which layout places over the span (decision 6); the span itself still styles and shapes as a span.
 3. **A span's style comes from the cascade, and follows it.** A span resolves under its paragraph's computed style as
    the style type `Text.SpanKind` with its classes, through a resolution that takes the span's states explicitly
    rather than reading them by node: none for a plain span, its own for a link. One `StyleIdentity` is interned per
@@ -126,15 +127,23 @@ through the text path from measurement to the scene record and both engines, and
    `skb_layout_set_from_runs`. The web engine splits each line's visual runs at shaping-run boundaries as well as bidi
    levels, gives each piece its run's CSS font string, takes a line's ascent, descent and baseline as the largest over
    the runs on it, as Skribidi does, and measures grapheme edges per piece.
-6. **A link is a span that is hit, focused and read.** The layout session gains two text queries, answered by both
-   engines from the session's text cache for a node it laid out: the code point under a point, and the rectangles of a
-   code-point range. A link span has a `NodeId` derived from its text node's ID and its ordinal among the node's links,
-   so interaction states, focus order and accessibility use their existing keys: a press, hover or cursor change
-   under the pointer acts on the link whose range holds the code point; state rules on `LinkClass` style it, and since
-   a hover underline or colour is a paint run, hovering lays nothing out again; Tab moves through a paragraph's links
-   in text order. The accessibility projection gives a text node with links one child element per link, with the role
-   `Link`, its text as the label, and bounds from the range query, refreshed when the node is published. A paragraph
-   without links costs nothing new in hit testing or accessibility.
+6. **A link is a span with a node laid over it.** `StyledText.link(text, target)` appends a `LinkClass` span that
+   carries its target, and activating it calls its `Text`'s `onLink` with the target. Hit testing, interaction states,
+   the cursor, focus order, Enter and Space, accessibility records and their actions all work on render nodes, so each
+   link is one: `Text` makes a child of its text node per link, keyed by the link's ordinal (`link:0`, `link:1`), which
+   is focusable, shows the hand cursor, reads as `AccessibilityRole.Link` with the span's text as its label, and
+   activates. `RenderNode.setTextRange` lays such a child over a range of its parent's text: the solver places it, in
+   the same solve, at the union of the range's rectangles where the parent shows them, from one session text query
+   (`nkui_layout_session_text_range_rects`, the rectangles of a code-point range of text laid out as measurement lays it
+   out, which both engines answer from their layout caches), found again only when the parent's text is laid out again
+   or the range changes. A truncation that cuts the range out hides the child, so it is neither drawn, hit nor
+   focused, and one that cuts into it narrows it. The child takes the pointer only over the range's own rectangles, so
+   a wrapped link's union does not catch the text beside it, and a miss falls through to the paragraph. Its bounds are
+   right by construction, for accessibility as for anything that reads node bounds. The span takes its node's
+   interaction states (`BuildContext.spanStates`, read tracked), so state rules on `LinkClass` style it: the theme
+   colours a hovered and a pressed link and marks a focused one, and since that is a paint run, hovering lays nothing
+   out again. Tab follows the tree, so links take focus in text order. A paragraph without links has no children and
+   costs nothing new. `LiveText`, written without a build, cannot make nodes, and refuses text with links.
 7. **Inline icons and views are object runs.** An inline object is a shaping run of one object-replacement code point
    with the size the solver gives it. An icon is one whose size comes from the span's font size and which the UI
    paints as the icon's path, in the span's colour, at the bounds the layout run reports; Skribidi's icon runs, which
@@ -161,8 +170,8 @@ need variation axes in Skribidi and the web engine and change nothing here when 
    paint-split lines, and both engines pass it before this step lands.
 4. `StyledText` as `Text`'s content and span rules (decisions 2 and 3), restyling spans without a build, the theme's
    span classes, and `HighlightedText` on it (decision 8).
-5. Links (decision 6): the two session text queries on both engines, link IDs, states, focus order and the
-   accessibility children.
+5. Links (decision 6): the session's range query on both engines, link nodes laid over their spans by the solver,
+   their states, focus order and accessibility records.
 6. Inline icons as object runs (decision 7).
 
 Each step keeps behaviour for plain text: retained frames equal full ones (the UI framework test, the marks fuzz), the
@@ -183,7 +192,7 @@ paragraph in mixed runs (the showcase's `--ui-styled-measure`); steps 4 and 5 ad
 - A span is styled by classes and theme tokens like any node, follows theme changes as its node does, and a misspelt
   class is still a compile error.
 - Plain text is a `String` end to end and costs what it does today.
-- The scene record, the measurement API and the session's text queries carry runs, and the web engine must keep
+- The scene record, the measurement API and the session's text query carry runs, and the web engine must keep
   matching Skribidi across them; the caret parity test covers both.
 - Inline icons and inline views are one mechanism.
 - Skribidi gains no features; variable fonts, when wanted, are a change to it and the web engine alone. One bug in it

@@ -128,12 +128,12 @@ def link(pixel):
 def count(test, left, top, right, bottom):
     return sum(1 for y in range(top, bottom) for x in range(left, right) if test(image.getpixel((x, y))))
 
-if count(link, 250, 595, 1010, 685) < 200:
+if count(link, 250, 625, 1010, 720) < 200:
     raise SystemExit("The mixed-run paragraph shows too few link pixels")
-stray = count(link, 242, 686, 1020, 800)
+stray = count(link, 242, 721, 1020, 830)
 if stray:
     raise SystemExit(f"{stray} link pixels lie below the mixed-run paragraph")
-if count(lambda pixel: pixel[0] > 180 and pixel[1] < 120, 295, 430, 340, 452) < 10:
+if count(lambda pixel: pixel[0] > 180 and pixel[1] < 120, 295, 460, 340, 482) < 10:
     raise SystemExit("The old price is not struck through")
 print("PASS: styled paragraphs decorate their own lines")
 PY

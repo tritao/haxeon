@@ -99,16 +99,23 @@ internal class LiveTextNode extends RenderNode {
 
 	/** Takes `value`, its runs derived by `runs`, which its build made, so later values style their spans alike. */
 	@:allow(haxeon.ui.widgets.text.Text) function styleSpans(runs:TextSpanRuns, value:StyledText):Void {
+		refuseLinks(value);
 		spanRuns = runs;
 		textRuns = value.isPlain() ? null : runs.runs(value);
 	}
 
 	public function setText(value:StyledText):Void {
+		refuseLinks(value);
 		var shown = value.text;
 		announcedText = shown;
 		text = shown;
 		var runs = spanRuns;
 		textRuns = value.isPlain() || runs == null ? null : runs.runs(value);
+	}
+
+	/** Throws for text with links: a link is a node, which only a build makes, and live text is written without one. */
+	static function refuseLinks(value:StyledText):Void {
+		if (value.hasLinks()) throw Exception("Live text cannot hold links; show text with links in a Text");
 	}
 
 	override public function submittedFingerprint():Int {

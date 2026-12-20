@@ -14,6 +14,7 @@ import nativekit.ffi.NativeKit;
 import nativekit.ffi.NativeKitCanvas;
 import nativekit.ffi.NativeKitTypes;
 import nativekit.ffi.NativeKitUI;
+import std.bytes.Bytes;
 import std.io.Stdio;
 
 /** Batched bridge from a Haxe-owned render tree to NativeKit layout/rendering. */
@@ -112,6 +113,32 @@ class LayoutSession implements Disposable {
 		out.height = measured.get_height();
 		out.baseline = measured.get_baseline();
 		out.hasBaseline = measured.get_has_baseline() != 0;
+	}
+
+	/**
+	 * The rectangles the code points `start` to `end` of `text` cover when it is laid out as `measureText` lays it out at
+	 * `width`, relative to the text's origin, into `out` as x, y, width and height each; none for text at a width of
+	 * zero. A range across lines or bidi runs has several.
+	 */
+	public function textRangeRects(text:Null<String>, width:Float, textStyle:TextStyle, paragraphStyle:ParagraphStyle,
+			shaping:Null<Array<TextShapingRun>>, start:Int, end:Int, out:Array<Float>):Void {
+		ensureLive();
+		out.truncate(0);
+		TextLayout.writeTextStyle(measureStyle, textStyle);
+		TextLayout.writeParagraphStyle(measureParagraph, paragraphStyle);
+		var runs = shaping == null || shaping.length == 0 ? noShapingRuns : TextLayout.nativeShapingRuns(shaping);
+		var result = NativeKitUI.nkui_layout_session_text_range_rects(value, text == null ? "" : text, width,
+			measureStyle, runs, measureParagraph, start, end);
+		UiResult.check(result.status, "layoutSession.textRangeRects");
+		var bytes:Bytes = result.out_buffer;
+		var recordBytes = 20;
+		if (bytes.length % recordBytes != 0) throw Exception("Text range geometry contains a truncated rectangle");
+		for (index in 0...(bytes.length / recordBytes).toInt()) {
+			var offset = index * recordBytes;
+			if (bytes.getInt32(offset) != recordBytes)
+				throw Exception("Text range geometry returned an unsupported record size");
+			for (field in 0...4) out.push(bytes.getFloat(offset + 4 + field * 4));
+		}
 	}
 
 	/**

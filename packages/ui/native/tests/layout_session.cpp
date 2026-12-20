@@ -419,6 +419,37 @@ int main() {
                 NKCANVAS_OK ||
             !(runs.height > plain.height))
             return 46;
+
+        // A range's rectangles, from the layout measurement makes: one for a range within a line, more for one across
+        // lines; none at a width of zero, and a size query first.
+        const auto range_rects = [&](const char *text, float width, int32_t start, int32_t end,
+                                     std::vector<nkcanvas_text_rect> &out) {
+            uint32_t bytes_needed = 0;
+            if (nkui_layout_session_text_range_rects(session, text, width, &style, nullptr, 0, &paragraph, start, end,
+                                                     nullptr, &bytes_needed) != NKCANVAS_OK)
+                return false;
+            out.resize(bytes_needed / sizeof(nkcanvas_text_rect));
+            return nkui_layout_session_text_range_rects(session, text, width, &style, nullptr, 0, &paragraph, start, end,
+                                                        reinterpret_cast<uint8_t *>(out.data()),
+                                                        &bytes_needed) == NKCANVAS_OK &&
+                   bytes_needed == out.size() * sizeof(nkcanvas_text_rect);
+        };
+        paragraph.wrap = NKCANVAS_TEXT_WRAP_WORD;
+        std::vector<nkcanvas_text_rect> word, wrapped, unlaid;
+        const char *sentence = "Read the docs or follow the whole guide";
+        if (!range_rects(sentence, 600.0f, 9, 13, word) || word.size() != 1 || !(word[0].x > 0.0f) ||
+            !(word[0].width > 0.0f) || word[0].struct_size != sizeof(nkcanvas_text_rect) ||
+            !range_rects(sentence, 120.0f, 9, 39, wrapped) || wrapped.size() < 2 ||
+            !(wrapped[1].y > wrapped[0].y) || !range_rects(sentence, 0.0f, 9, 13, unlaid) || !unlaid.empty())
+            return 47;
+        uint32_t too_small = 4;
+        uint8_t small_buffer[4];
+        if (nkui_layout_session_text_range_rects(session, sentence, 600.0f, &style, nullptr, 0, &paragraph, 9, 13,
+                                                 small_buffer, &too_small) != NKCANVAS_ERROR_BUFFER_TOO_SMALL ||
+            too_small != sizeof(nkcanvas_text_rect) ||
+            nkui_layout_session_text_range_rects(session, sentence, 600.0f, &style, nullptr, 0, &paragraph, 13, 9,
+                                                 nullptr, &too_small) != NKCANVAS_ERROR_INVALID_ARGUMENT)
+            return 48;
     }
 
     auto invalid = bytes;

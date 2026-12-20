@@ -4,6 +4,7 @@ import haxeon.ui.core.TextStyleOverride;
 import haxeon.ui.style.StyleClass;
 import haxeon.ui.style.StyleIdentity;
 import haxeon.ui.style.StyleType;
+import haxeon.ui.widgets.text.Text;
 import std.text.StringBuilder;
 
 /**
@@ -52,7 +53,7 @@ abstract StyledText(StyledTextValue) {
 	public static function marked(text:String, className:StyleClass, ranges:Array<{start:Int, end:Int}>):StyledText {
 		if (ranges == null || ranges.length == 0) return fromString(text);
 		var identity = TextSpan.identityOfClass(className);
-		return StyledText(text, [for (range in ranges) TextSpan(range.start, range.end, identity, null)]);
+		return StyledText(text, [for (range in ranges) TextSpan(range.start, range.end, identity, null, null)]);
 	}
 
 	/** The whole text, spans and all. */
@@ -87,12 +88,44 @@ abstract StyledText(StyledTextValue) {
 	public function styled(text:String, style:TextStyleOverride):StyledText
 		return append(text, TextSpan.identityOfClass(null), style);
 
+	/**
+	 * This text followed by `text` as a link to `target`, a span of `Text.LinkClass` with `style` over the class's style:
+	 * activating it calls its `Text`'s `onLink` with `target`.
+	 */
+	public function link(text:String, target:String, ?style:TextStyleOverride):StyledText {
+		if (target == null) throw Exception("A link needs a target");
+		return append(text, TextSpan.identityOfClass(Text.LinkClass), style, target);
+	}
+
+	/** The text `span`, one of its spans, covers. */
+	public function spanText(span:TextSpan):String {
+		var text = this.text();
+		var at = text.startIndex(), point = 0;
+		while (point < span.start) {
+			at = text.indexAfter(at);
+			point++;
+		}
+		var from = at;
+		while (point < span.end) {
+			at = text.indexAfter(at);
+			point++;
+		}
+		return text.slice(from, at);
+	}
+
+	/** Whether any span is a link. */
+	public function hasLinks():Bool {
+		var spans = this.spans();
+		if (spans != null) for (span in spans) if (span.link != null) return true;
+		return false;
+	}
+
 	/** Whether `other` is the same text with the same spans. */
 	public inline function equals(other:StyledText):Bool
 		return this == (cast other:StyledTextValue);
 
 	/* `text` appended, as a span of `identity` unless that is null, without copying what came before (`StyledTextParts`). */
-	function append(text:String, identity:Null<StyleIdentity>, ?style:TextStyleOverride):StyledText {
+	function append(text:String, identity:Null<StyleIdentity>, ?style:TextStyleOverride, ?link:String):StyledText {
 		if (text == null || text.isEmpty()) return cast this;
 		var start = this.count >= 0 ? this.count : this.text().codePointCount();
 		var end = start + text.codePointCount();
@@ -100,7 +133,7 @@ abstract StyledText(StyledTextValue) {
 		var parts = current == null ? StyledTextParts([this.head], []) : current.extending(this.pieceCount,
 			this.spanCount);
 		parts.pieces.push(text);
-		if (identity != null) parts.spans.push(TextSpan(start, end, identity, style));
+		if (identity != null) parts.spans.push(TextSpan(start, end, identity, style, link));
 		return cast StyledTextValue("", parts, this.pieceCount == 0 ? 2 : this.pieceCount + 1,
 			identity == null ? this.spanCount : this.spanCount + 1, end);
 	}
@@ -186,19 +219,22 @@ struct TextSpan implements Equatable {
 	public final identity:StyleIdentity;
 	/** Changes to the style its classes give it. */
 	public final style:Null<TextStyleOverride>;
+	/** For a link, what it links to, which its paragraph's `Text.onLink` is called with; null for any other span. */
+	public final link:Null<String>;
 
 	@:allow(haxeon.ui.StyledText)
-	function new(start:Int, end:Int, identity:StyleIdentity, style:Null<TextStyleOverride>) {
+	function new(start:Int, end:Int, identity:StyleIdentity, style:Null<TextStyleOverride>, link:Null<String>) {
 		this.start = start;
 		this.end = end;
 		this.identity = identity;
 		this.style = style;
+		this.link = link;
 	}
 
-	/** Whether `other` covers the same range with the same classes and style. */
+	/** Whether `other` covers the same range with the same classes, style and link. */
 	public function equals(other:TextSpan):Bool
 		return start == other.start && end == other.end && identity.classes == other.identity.classes
-			&& style == other.style;
+			&& style == other.style && link == other.link;
 
 	static final identities:Map<String, StyleIdentity> = [];
 

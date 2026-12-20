@@ -21,7 +21,8 @@ import haxeon.ui.widgets.text.Text;
 
 /**
  * Styled text (ADR 0048): paragraphs whose spans take their style from the theme's span classes and the application's
- * own span rules, a search highlight, and a long paragraph of mixed runs, the page's render-cost scene.
+ * own span rules, links within a paragraph, a search highlight, and a long paragraph of mixed runs, the page's
+ * render-cost scene.
  */
 class StyledTextPage {
 	/** The showcase's own span class: removed text, struck through in a muted color. */
@@ -55,8 +56,11 @@ class StyledTextPage {
 			explorer.keyed("code", paragraph(StyledText.of("Call ").span(Text.CodeClass, "layout.measure()")
 				.plain(" before ").span(Text.CodeClass, "paint()").plain(", or read the size from ")
 				.span(Text.CodeClass, "node.frame").plain("."))),
-			explorer.keyed("link", paragraph(StyledText.of("Read the ").span(Text.LinkClass, "style guide")
-				.plain(" or the ").span(Text.LinkClass, "release notes").plain(" for what changed."))),
+			explorer.keyed("link", Text(StyledText.of("Read the ").link("style guide", "style guide")
+				.plain(" or the ").link("release notes",
+				"release notes").plain(" for what changed: point at a link, press it or Tab to it."),
+				paragraphStyle(), null, null, null, target -> explorer.state.styledLastLink = 'Followed: $target')),
+			explorer.keyed("followed", explorer.caption(explorer.state.styledLastLink)),
 			explorer.keyed("local", paragraph(StyledText.of("A span can change its own style: ")
 				.styled("larger", TextStyleOverride.text(22.0)).plain(", ")
 				.styled("tinted", TextStyleOverride.foreground(Color.rgba(0.20, 0.70, 0.55, 1.0)))

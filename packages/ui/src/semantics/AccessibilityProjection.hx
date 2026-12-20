@@ -204,7 +204,8 @@ internal class AccessibilityProjection {
 			noteFocusOrLive(id, node);
 			if (!deferred) deepIds.add(id);
 		}
-		// A placer can hide what it places, and its subtree with it: such a placement is a change like a semantic one.
+		// A placer, or a text range a truncation cuts out, can hide what it places, and its subtree with it: such a
+		// placement is a change like a semantic one.
 		if (marks & RenderNode.PlacementChanged != 0) {
 			if (!deferred) placementsNoted = true;
 			if (focusedValue != Outside && id == focusedValue) {
@@ -213,7 +214,7 @@ internal class AccessibilityProjection {
 				if (kept == null || kept.role != AccessibilityRole.Slider) focusedTouched = true;
 			}
 			if (!deferred) {
-				if (node.placer != null) deepIds.add(id);
+				if (node.placer != null || node.hasTextRange()) deepIds.add(id);
 				else placedIds.add(id);
 			}
 		}

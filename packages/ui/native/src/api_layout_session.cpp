@@ -424,29 +424,26 @@ extern "C" nkcanvas_result nkui_layout_session_set_font_collection(nkui_layout_s
     return NKCANVAS_OK;
 }
 
-extern "C" nkcanvas_result nkui_layout_session_measure_text(nkui_layout_session session, const char *text,
-                                                       float width, const nkcanvas_text_style *text_style,
-                                                       const nkcanvas_text_run *runs, uint32_t run_count,
-                                                       const nkcanvas_paragraph_style *paragraph_style,
-                                                       nkui_layout_text_measure *out_measure) {
-    nkcanvas::TextLayoutOptions options;
-    if (!out_measure || !std::isfinite(width) || width < 0.0f || (run_count && !runs) ||
-        !text_options_from_api(text_style, paragraph_style, options))
-        return NKCANVAS_ERROR_INVALID_ARGUMENT;
-    const char *value = text ? text : "";
-    nkcanvas::TextShapingRuns shaping;
+namespace {
+
+/** A text's options and shaping runs from its API style and runs, as the session lays text out; false when invalid. */
+bool text_layout_from_api(const char *text, const nkcanvas_text_style *text_style, const nkcanvas_text_run *runs,
+                          uint32_t run_count, const nkcanvas_paragraph_style *paragraph_style,
+                          nkcanvas::TextLayoutOptions &options, nkcanvas::TextShapingRuns &shaping) {
+    if ((run_count && !runs) || !text_options_from_api(text_style, paragraph_style, options))
+        return false;
     shaping.reserve(run_count);
     for (uint32_t index = 0; index < run_count; ++index) {
         nkcanvas::TextLayoutOptions run_options;
         if (!text_options_from_api(&runs[index].style, paragraph_style, run_options))
-            return NKCANVAS_ERROR_INVALID_ARGUMENT;
+            return false;
         shaping.push_back({runs[index].start, runs[index].end, run_options.font_size, run_options.letter_spacing,
                            run_options.font_weight, run_options.font_style, run_options.family});
     }
     // An empty text's one run gives its style, as nkcanvas_text_layout_create_runs takes it.
-    if (!*value && !shaping.empty()) {
+    if (!*text && !shaping.empty()) {
         if (shaping.size() != 1 || shaping[0].start != 0 || shaping[0].end != 0)
-            return NKCANVAS_ERROR_INVALID_ARGUMENT;
+            return false;
         options.font_size = shaping[0].font_size;
         options.letter_spacing = shaping[0].letter_spacing;
         options.font_weight = shaping[0].font_weight;
@@ -454,6 +451,22 @@ extern "C" nkcanvas_result nkui_layout_session_measure_text(nkui_layout_session 
         options.family = shaping[0].family;
         shaping.clear();
     }
+    return true;
+}
+
+} // namespace
+
+extern "C" nkcanvas_result nkui_layout_session_measure_text(nkui_layout_session session, const char *text,
+                                                       float width, const nkcanvas_text_style *text_style,
+                                                       const nkcanvas_text_run *runs, uint32_t run_count,
+                                                       const nkcanvas_paragraph_style *paragraph_style,
+                                                       nkui_layout_text_measure *out_measure) {
+    const char *value = text ? text : "";
+    nkcanvas::TextLayoutOptions options;
+    nkcanvas::TextShapingRuns shaping;
+    if (!out_measure || !std::isfinite(width) || width < 0.0f ||
+        !text_layout_from_api(value, text_style, runs, run_count, paragraph_style, options, shaping))
+        return NKCANVAS_ERROR_INVALID_ARGUMENT;
     std::lock_guard<std::mutex> lock(layout_sessions_mutex);
     auto *state = resolve(session);
     if (!state)
@@ -488,6 +501,53 @@ extern "C" nkcanvas_result nkui_layout_session_measure_text(nkui_layout_session 
         }
     }
     *out_measure = result;
+    return NKCANVAS_OK;
+}
+
+extern "C" nkcanvas_result nkui_layout_session_text_range_rects(
+    nkui_layout_session session, const char *text, float width, const nkcanvas_text_style *text_style,
+    const nkcanvas_text_run *runs, uint32_t run_count, const nkcanvas_paragraph_style *paragraph_style, int32_t start,
+    int32_t end, uint8_t *out_buffer, uint32_t *inout_bytes) {
+    const char *value = text ? text : "";
+    nkcanvas::TextLayoutOptions options;
+    nkcanvas::TextShapingRuns shaping;
+    if (!inout_bytes || !std::isfinite(width) || width < 0.0f || start < 0 || end < start ||
+        !text_layout_from_api(value, text_style, runs, run_count, paragraph_style, options, shaping))
+        return NKCANVAS_ERROR_INVALID_ARGUMENT;
+    std::lock_guard<std::mutex> lock(layout_sessions_mutex);
+    auto *state = resolve(session);
+    if (!state)
+        return NKCANVAS_ERROR_INVALID_HANDLE;
+    std::lock_guard<std::mutex> session_lock(state->mutex);
+    auto *engine = state->scene->text_engine();
+    if (!engine)
+        return NKCANVAS_ERROR_INVALID_HANDLE;
+    std::vector<nkcanvas::TextRect> rectangles;
+    // Text laid out where nothing has room for it has no rectangles, as it draws none.
+    if (*value && width > 0.0f) {
+        nkcanvas::TextLayoutResult shaped;
+        if (!engine->layout_utf8(value, width, options, shaping, &shaped) || shaped.id == 0)
+            return NKCANVAS_ERROR_INVALID_ARGUMENT;
+        rectangles = engine->selection_rects({start, 0}, {end, 0});
+    }
+    const uint32_t required = static_cast<uint32_t>(rectangles.size() * sizeof(nkcanvas_text_rect));
+    if (!out_buffer) {
+        *inout_bytes = required;
+        return NKCANVAS_OK;
+    }
+    if (*inout_bytes < required) {
+        *inout_bytes = required;
+        return NKCANVAS_ERROR_BUFFER_TOO_SMALL;
+    }
+    for (std::size_t index = 0; index < rectangles.size(); ++index) {
+        const auto &rect = rectangles[index];
+        if (!std::isfinite(rect.x) || !std::isfinite(rect.y) || !std::isfinite(rect.width) ||
+            !std::isfinite(rect.height))
+            return NKCANVAS_ERROR_RENDERING;
+        const nkcanvas_text_rect record{sizeof(nkcanvas_text_rect), rect.x, rect.y, rect.width, rect.height};
+        std::memcpy(out_buffer + index * sizeof(record), &record, sizeof(record));
+    }
+    *inout_bytes = required;
     return NKCANVAS_OK;
 }
 

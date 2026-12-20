@@ -370,6 +370,20 @@ NKUI_API nkcanvas_result NK_CALL nkui_layout_session_measure_text(
     uint32_t run_count, const nkcanvas_paragraph_style *paragraph_style,
     nkui_layout_text_measure *out_measure NKCANVAS_OUT);
 
+/**
+ * Returns the rectangles the code points `start` to `end` of `text` cover when it is laid out as
+ * nkui_layout_session_measure_text lays it out at `width`: packed nkcanvas_text_rect records relative to the text's
+ * origin, one for each piece of the range side by side on a line, so a range across lines or bidi runs has several.
+ * Text at a width of zero, or empty, has none.
+ *
+ * Query the required buffer size by passing NULL. On NKCANVAS_OK, `inout_bytes` is set to the exact byte count.
+ */
+NKUI_API nkcanvas_result NK_CALL nkui_layout_session_text_range_rects(
+    nkui_layout_session session, const char *text NKCANVAS_NULLABLE_UTF8, float width,
+    const nkcanvas_text_style *text_style, const nkcanvas_text_run *runs NKCANVAS_IN_ARRAY(run_count),
+    uint32_t run_count, const nkcanvas_paragraph_style *paragraph_style, int32_t start, int32_t end,
+    uint8_t *out_buffer NKCANVAS_OUT_BUFFER(inout_bytes), uint32_t *inout_bytes NKCANVAS_INOUT);
+
 /** Clears all custom-paint display lists attached to the session. */
 NKUI_API nkcanvas_result NK_CALL nkui_layout_session_clear_custom_paints(nkui_layout_session session);
 

@@ -242,6 +242,27 @@ interface NativeKitUI @target("portable") @library("nativekit_ui") @depends("Nat
 		fonts: nkcanvas_resource
 	) -> nkcanvas_result;
 	/**
+	 * Returns the rectangles the code points `start` to `end` of `text` cover when it is laid out as
+	 * nkui_layout_session_measure_text lays it out at `width`: packed nkcanvas_text_rect records relative to the text's
+	 * origin, one for each piece of the range side by side on a line, so a range across lines or bidi runs has several.
+	 * Text at a width of zero, or empty, has none.
+	 *
+	 * Query the required buffer size by passing NULL. On NKCANVAS_OK, `inout_bytes` is set to the exact byte count.
+	 */
+	extern fn nkui_layout_session_text_range_rects(
+		session: nkui_layout_session,
+		text: nullable<utf8>,
+		width: f32,
+		text_style: ptr<const<nkcanvas_text_style>>,
+		runs: ptr<const<nkcanvas_text_run>> @in_array("run_count"),
+		run_count: u32,
+		paragraph_style: ptr<const<nkcanvas_paragraph_style>>,
+		start: i32,
+		end: i32,
+		out_buffer: nullable<ptr<u8>> @out_buffer("inout_bytes"),
+		inout_bytes: ptr<u32> @inout
+	) -> nkcanvas_result;
+	/**
 	 * Checks every retained native node and its order against the full scene in the session's store, without changing
 	 * the session.
 	 */

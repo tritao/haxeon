@@ -5,9 +5,11 @@ import haxeon.ui.StyledText;
 import haxeon.ui.TextRuns;
 import haxeon.ui.TextStyle;
 import haxeon.ui.core.BuildContext;
+import haxeon.ui.core.RenderNode;
 import haxeon.ui.style.ComputedStyle;
 import haxeon.ui.style.StyleIdentity;
 import haxeon.ui.style.StyleProperty;
+import haxeon.ui.style.StyleState;
 import haxeon.ui.style.TextCodes;
 
 /**
@@ -26,16 +28,21 @@ internal final class TextSpanRuns {
 	public function new(final context:BuildContext, final paragraph:ComputedStyle, final base:TextStyle,
 			final baseColor:Color) {}
 
-	/** The runs of `value`; null when no span shapes or paints its text apart from the paragraph. */
-	public function runs(value:StyledText):Null<TextRuns> {
+	/**
+	 * The runs of `value`; null when no span shapes or paints its text apart from the paragraph. `links` are the nodes of
+	 * its links in order, whose states their spans take.
+	 */
+	public function runs(value:StyledText, ?links:Array<RenderNode>):Null<TextRuns> {
 		var spans = value.spans;
 		if (spans == null) return null;
 		var shaping:Array<TextShapingRun> = [];
 		var paint:Array<TextPaintRun> = [];
-		var shapedApart = false, at = 0;
+		var shapedApart = false, at = 0, link = 0;
 		for (span in spans) {
 			appendShaping(shaping, at, span.start, base);
-			var resolved = resolve(span.identity);
+			var states = StyleState.empty();
+			if (span.link != null && links != null) states = context.spanStates(links[link++].id, span.identity);
+			var resolved = resolve(span.identity, states);
 			var local = span.style;
 			var style = local == null ? resolved.text : local.applyText(resolved.text);
 			if (style != base) shapedApart = true;
@@ -50,11 +57,11 @@ internal final class TextSpanRuns {
 		return TextRuns(shapedApart ? shaping : null, paint);
 	}
 
-	function resolve(identity:StyleIdentity):ResolvedSpan {
+	function resolve(identity:StyleIdentity, states:StyleState):ResolvedSpan {
 		for (known in resolved)
-			if (known.classes == identity.classes) return known;
-		var computed = context.resolveSpan(paragraph, identity);
-		var made = ResolvedSpan(identity.classes, inherit(computed), colorOf(computed),
+			if (known.classes == identity.classes && known.states == states) return known;
+		var computed = context.resolveSpan(paragraph, identity, states);
+		var made = ResolvedSpan(identity.classes, states, inherit(computed), colorOf(computed),
 			TextCodes.decorationLineOf(computed.getInteger(StyleProperty.TextDecorationLine)),
 			visible(computed.getColor(StyleProperty.TextDecorationColor)),
 			visible(computed.getColor(StyleProperty.TextMark)),
@@ -97,25 +104,14 @@ internal final class TextSpanRuns {
 	}
 }
 
-/** What a span's classes give it under one paragraph: its text style, color, lines and mark, and the paint they make. */
+/** What a span's classes, in its states, give it under one paragraph: its text style, color, lines and mark, and the paint they make. */
 private final class ResolvedSpan {
-	public final classes:Array<String>;
-	public final text:TextStyle;
-	public final color:Color;
-	public final decoration:TextDecorationLine;
-	public final decorationColor:Null<Color>;
-	public final mark:Null<Color>;
 	/** How it paints in its own color; null when it paints as the paragraph does. */
 	public final paint:Null<TextPaint>;
 
-	public function new(classes:Array<String>, text:TextStyle, color:Color, decoration:TextDecorationLine,
-			decorationColor:Null<Color>, mark:Null<Color>, baseColor:Color) {
-		this.classes = classes;
-		this.text = text;
-		this.color = color;
-		this.decoration = decoration;
-		this.decorationColor = decorationColor;
-		this.mark = mark;
+	public function new(public final classes:Array<String>, public final states:StyleState, public final text:TextStyle,
+			public final color:Color, public final decoration:TextDecorationLine,
+			public final decorationColor:Null<Color>, public final mark:Null<Color>, baseColor:Color) {
 		paint = paintWith(color, baseColor);
 	}
 

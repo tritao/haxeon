@@ -449,7 +449,17 @@ internal class LayoutSolver {
 
 	function hitsSelf(box:LayoutBox, x:Float, y:Float, localX:Float, localY:Float):Bool {
 		if (!inside(box.clipX, box.clipY, box.clipWidth, box.clipHeight, x, y)) return false;
-		return inside(0.0, 0.0, box.outWidth, box.outHeight, localX - box.x, localY - box.y);
+		if (!inside(0.0, 0.0, box.outWidth, box.outHeight, localX - box.x, localY - box.y)) return false;
+		var rects = box.rangeRects;
+		if (rects == null || !box.node.hasTextRange()) return true;
+		// Over its parent's text, it takes the pointer only over the range's own rectangles, not all of their union.
+		var textX = localX - box.x + box.rangeLeft, textY = localY - box.y + box.rangeTop;
+		var index = 0;
+		while (index < rects.length) {
+			if (inside(rects[index], rects[index + 1], rects[index + 2], rects[index + 3], textX, textY)) return true;
+			index += 4;
+		}
+		return false;
 	}
 
 	static inline function inside(rx:Float, ry:Float, rw:Float, rh:Float, x:Float, y:Float):Bool {
@@ -1491,6 +1501,7 @@ internal class LayoutSolver {
 				size.baseline = measure.baseline;
 			}
 			size.laidOutAt = box.textWidth;
+			size.revision++;
 			if (timing) textSeconds += PlatformClock.now() - started;
 			if (size.shown != before && ownsNodes) node.markPlacement();
 		}
@@ -2146,7 +2157,7 @@ internal class LayoutSolver {
 				layOut(box, placement.width.max(0.0), placement.height.max(0.0), false);
 			box.layoutX = placement.x;
 			box.layoutY = placement.y;
-		}
+		} else if (parent != null && box.node.hasTextRange()) placeOverText(box, parent);
 		if (parent != null) {
 			// From the parent's own unsnapped position, so a child flush with an edge of its parent snaps to that edge.
 			box.layoutX += parent.layoutX;
@@ -2179,6 +2190,75 @@ internal class LayoutSolver {
 		box.worldEpoch = -1;
 		var anchor = box.node.anchor;
 		if (anchor != null) placeAnchored(box, anchor);
+	}
+
+	/**
+	 * Places a box laid over a range of its parent's text (`RenderNode.setTextRange`) at the box the range covers where
+	 * the parent shows it, relative to the parent, and keeps the range's rectangles for hit testing; hides it when the
+	 * parent shows none of the range, as when a truncation cuts it out. The rectangles are found again only when the
+	 * parent's text is laid out again or the range changes.
+	 */
+	function placeOverText(box:LayoutBox, parent:LayoutBox):Void {
+		var node = box.node, size = parent.text;
+		var rects = box.rangeRects;
+		if (rects == null) {
+			rects = [];
+			box.rangeRects = rects;
+		}
+		if (size == null) {
+			rects.truncate(0);
+			box.rangeOf = null;
+		} else if (box.rangeOf != size || box.rangeRevision != size.revision || box.rangeStart != node.textRangeStart
+			|| box.rangeEnd != node.textRangeEnd) {
+			box.rangeOf = size;
+			box.rangeRevision = size.revision;
+			box.rangeStart = node.textRangeStart;
+			box.rangeEnd = node.textRangeEnd;
+			var shown = size.shown;
+			var start = shown == null ? node.textRangeStart : shownOffset(size, node.textRangeStart, false);
+			var end = shown == null ? node.textRangeEnd : shownOffset(size, node.textRangeEnd, true);
+			var session = this.session;
+			if (session == null || end <= start || parent.textWidth <= 0.0) rects.truncate(0);
+			else {
+				var owner = parent.node;
+				session.textRangeRects(shown == null ? owner.text : shown, parent.textWidth, owner.peekTextStyle(),
+					owner.peekParagraphStyle(), shapingOf(shown == null ? size.runs : size.shownRuns), start, end,
+					rects);
+			}
+		}
+		if (rects.length == 0) {
+			box.hidden = true;
+			box.layoutX = parent.textX;
+			box.layoutY = parent.textY;
+			if (box.width != 0.0 || box.height != 0.0) layOut(box, 0.0, 0.0, false);
+			return;
+		}
+		var left = rects[0], top = rects[1], right = left + rects[2], bottom = top + rects[3];
+		var index = 4;
+		while (index < rects.length) {
+			left = left.min(rects[index]);
+			top = top.min(rects[index + 1]);
+			right = right.max(rects[index] + rects[index + 2]);
+			bottom = bottom.max(rects[index + 1] + rects[index + 3]);
+			index += 4;
+		}
+		box.rangeLeft = left;
+		box.rangeTop = top;
+		box.layoutX = parent.textX + left;
+		box.layoutY = parent.textY + top;
+		if (right - left != box.width || bottom - top != box.height) layOut(box, right - left, bottom - top, false);
+	}
+
+	/**
+	 * Where a range from `offset` (an `end` of one when `end`) of a text falls in the cut text shown of it: unchanged
+	 * before the cut and moved past the ellipsis after it, while within it a start moves past the ellipsis and an end
+	 * back before it, so a range the cut takes whole is left empty, and one that runs over it covers the ellipsis.
+	 */
+	static function shownOffset(size:TextSize, offset:Int, end:Bool):Int {
+		if (offset <= size.shownPrefix) return offset;
+		if (end ? offset <= size.shownSuffix : offset < size.shownSuffix) return end
+			? size.shownPrefix : size.shownPrefix + 1;
+		return offset - size.shownSuffix + size.shownPrefix + 1;
 	}
 
 	/**
@@ -2607,6 +2687,18 @@ internal class LayoutBox {
 	public var contentHasBaseline:Bool = false;
 	/** Whether a placer hid it or an ancestor. */
 	public var hidden:Bool = false;
+	/**
+	 * For a box laid over a range of its parent's text: the range's rectangles, as x, y, width and height each relative
+	 * to the text's origin, which it takes the pointer over; the left and top of their union; and the text layout and
+	 * range they were found for.
+	 */
+	public var rangeRects:Null<Array<Float>> = null;
+	public var rangeLeft:Float = 0.0;
+	public var rangeTop:Float = 0.0;
+	public var rangeOf:Null<TextSize> = null;
+	public var rangeRevision:Int = -1;
+	public var rangeStart:Int = -1;
+	public var rangeEnd:Int = -1;
 	/** How far a scroll container's content moves left and up, ahead of its own transform. */
 	public var scrollX:Float = 0.0;
 	public var scrollY:Float = 0.0;
@@ -2680,7 +2772,10 @@ internal class LayoutBox {
 		boundNode = null;
 		parentBox = owner = overlayOwner = null;
 		item = null;
-		text = textSize = null;
+		text = textSize = rangeOf = null;
+		rangeRects = null;
+		rangeRevision = rangeStart = rangeEnd = -1;
+		rangeLeft = rangeTop = 0.0;
 		contentMeasures = null;
 		id = childSignature = floatSignature = contentVersion = passedOn = 0;
 		paintKey = OrderKeys.Unordered;
@@ -2883,6 +2978,8 @@ private class TextSize {
 	public var unwrappedHasBaseline:Bool = false;
 	/** The width it was last laid out at, and its height and baseline there. */
 	public var laidOutAt:Float = -1.0;
+	/** Moves each time it is laid out again, so what was found from an earlier layout is known to be stale. */
+	public var revision:Int = 0;
 	public var height:Float = 0.0;
 	public var baseline:Float = 0.0;
 	public var hasBaseline:Bool = false;

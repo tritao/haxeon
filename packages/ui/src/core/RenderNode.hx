@@ -273,6 +273,14 @@ class RenderNode {
 			return value;
 		}
 	}
+	/**
+	 * For a child of a text node, the code points of its parent's text it lies over, as a link does: layout places it at
+	 * the box they cover, hides it when none of them is shown, and it takes the pointer only over their rectangles. Both
+	 * -1 for a node laid out by its style; set them with `setTextRange`.
+	 */
+	public private(set) var textRangeStart:Int = -1;
+	/** The code point after the last of that range; -1 for a node laid out by its style. */
+	public private(set) var textRangeEnd:Int = -1;
 	/** Intrinsic input version. Sampled from an attached provider before submit; otherwise set by its caller. */
 	public var measureVersion:Int = 0 {
 		get;
@@ -531,7 +539,8 @@ class RenderNode {
 			&& TextRuns.same(textRuns, other.textRuns) && peekTextStyle() == other.peekTextStyle()
 			&& peekParagraphStyle() == other.peekParagraphStyle() && hitSelf == other.hitSelf
 			&& hitChildren == other.hitChildren && intrinsicContent == other.intrinsicContent && anchor == other.anchor
-			&& scroll == other.scroll && placer == other.placer && measureVersion == other.measureVersion
+			&& scroll == other.scroll && placer == other.placer && textRangeStart == other.textRangeStart
+			&& textRangeEnd == other.textRangeEnd && measureVersion == other.measureVersion
 			&& contentRevision == other.contentRevision && geometryRevision == other.geometryRevision
 			&& compositeRevision == other.compositeRevision;
 	}
@@ -1019,7 +1028,8 @@ class RenderNode {
 	function fingerprintText(text:Null<String>, label:Null<String>):Int {
 		var hash = fingerprintHash.reset();
 		hash.addInt(std.Diff.fingerprint(style)).addInt(visualKind.rawValue).addString(text)
-			.addInt(measureVersion).addBool(hitTestSelf).addBool(focusable).addBool(enabled).addString(label);
+			.addInt(measureVersion).addInt(textRangeStart).addInt(textRangeEnd).addBool(hitTestSelf).addBool(focusable)
+			.addBool(enabled).addString(label);
 		var color = textColor;
 		if (color != null) hash.addInt(std.Hashing.hash(color));
 		var runs = textRuns;
@@ -1050,6 +1060,8 @@ class RenderNode {
 		prior.anchor = anchor;
 		prior.scroll = scroll;
 		prior.placer = placer;
+		prior.textRangeStart = textRangeStart;
+		prior.textRangeEnd = textRangeEnd;
 		copyTextStylesTo(prior);
 		if (children.length == 0) {
 			if (prior.children != NoChildren) prior.children.truncate(0);
@@ -1277,18 +1289,19 @@ class RenderNode {
 		visualKind = LayoutVisualKind.Custom;
 	}
 
+	/** Lays this node, a child of a text node, over the code points `start` to `end` of its parent's text. */
+	public function setTextRange(start:Int, end:Int):Void {
+		if (start < 0 || end <= start) throw Exception("A text range needs a nonempty range of code points");
+		if (start != textRangeStart || end != textRangeEnd) {
+			textRangeStart = start;
+			textRangeEnd = end;
+			markInputs();
+		}
+	}
 
-
-
-
-
-
-
-
-
-
-
-
+	/** Whether layout places it over a range of its parent's text (`setTextRange`). */
+	public inline function hasTextRange():Bool
+		return textRangeEnd > 0;
 
 
 

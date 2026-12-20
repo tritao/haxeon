@@ -24,6 +24,8 @@ class ExplorerState implements Observable {
 	public var scrollMeasureFillerRows:Int = 0;
 	/** The frame of the styled-text measurement, which shifts the styles of its long paragraph; -1 when not measuring. */
 	public var styledMeasureFrame:Int = -1;
+	/** What the Styled Text page's links last followed. */
+	public var styledLastLink:String = "No link followed yet";
 	public var searchText:String = "";
 	/** User override; a non-positive value selects the responsive default. */
 	public var catalogWidth:Float = -1.0;

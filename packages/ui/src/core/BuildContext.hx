@@ -408,14 +408,23 @@ class BuildContext {
 	}
 
 	/**
-	 * The style of a span of text that `identity` names, under its paragraph's style `parent` (ADR 0048). A span has no
-	 * node, so it has no interaction states and no local style.
+	 * The style of a span of text that `identity` names, under its paragraph's style `parent` (ADR 0048), in `states`. A
+	 * span has no local style, and no interaction states but those of a link's node (`spanStates`).
 	 */
-	internal function resolveSpan(parent:ComputedStyle, identity:StyleIdentity):ComputedStyle {
+	internal function resolveSpan(parent:ComputedStyle, identity:StyleIdentity,
+			states:StyleState = StyleState.empty()):ComputedStyle {
 		tokensRevision();
-		return styleResolver.resolveIdentity(identity, StyleState.empty(), parent, theme.styles, styleSheet, null,
-			environment, null, scopedSheets);
+		return styleResolver.resolveIdentity(identity, states, parent, theme.styles, styleSheet, null, environment,
+			null,
+			scopedSheets);
 	}
+
+	/**
+	 * The states of the node `id` that rules for spans of `identity` select on, read tracked: a link's span takes its
+	 * node's, and the paragraph is built again when they change, which changes only how the span paints.
+	 */
+	internal function spanStates(id:NodeId, identity:StyleIdentity):StyleState
+		return selectedStates(id, identity, false);
 
 	/** Non-boxing internal equivalent of `resolveStyled` when `local` and `authored` are known non-null. */
 	internal function resolveStyledLocal(id:NodeId, identity:StyleIdentity, local:LayoutStyle,
