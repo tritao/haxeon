@@ -8,6 +8,8 @@ import haxeon.ui.LayoutAxis;
 import haxeon.ui.LayoutStyle;
 import haxeon.ui.ResolvedLayoutItem;
 import haxeon.ui.core.BuildContext;
+import haxeon.ui.core.Builder;
+import haxeon.ui.core.Handler;
 import haxeon.ui.core.Key;
 import haxeon.ui.core.RenderNode;
 import haxeon.ui.core.UiEvent;
@@ -18,7 +20,7 @@ import haxeon.ui.semantics.Semantics;
  * Custom Haxe-painted region with ordinary Haxe-routed input handlers.
  * Painters draw in local coordinates; native layout places the retained list.
  */
-class CanvasView implements View {
+struct CanvasView implements View implements Equatable {
 	static final SlotKey = haxeon.ui.core.Key("canvas-view");
 
 	/** The style type of CanvasView's nodes, "canvas". */
@@ -38,8 +40,8 @@ class CanvasView implements View {
 	public final hitTestSelf:Bool;
 	/** Native raster reuse policy for this retained paint plane. */
 	public final cachePolicy:CachePolicy;
-	final painter:Canvas->ResolvedLayoutItem->Void;
-	final handlers:Array<{kind:UiEventKind, handler:UiEvent->Void}> = [];
+	final painter:Builder<Canvas->ResolvedLayoutItem->Void>;
+	final handlers:Array<CanvasHandler> = [];
 
 	/**
 	 * A region painted by `painter`, called with a canvas and the region's laid-out box. Throws when `key` is empty or
@@ -55,7 +57,7 @@ class CanvasView implements View {
 		this.label = label;
 		this.hitTestSelf = hitTestSelf;
 		this.cachePolicy = cachePolicy;
-		this.painter = painter;
+		this.painter = Builder(painter);
 		this.style = defaultStyle().overriddenBy(style);
 	}
 
@@ -77,7 +79,7 @@ class CanvasView implements View {
 	public function on(kind:UiEventKind, escaping handler:UiEvent->Void):CanvasView {
 		if (kind == null
 			|| handler == null) throw Exception("Canvas view handlers require an event kind and callback");
-		handlers.push({kind: kind, handler: handler});
+		handlers.push(CanvasHandler(kind, Handler(handler)));
 		return this;
 	}
 
@@ -89,8 +91,11 @@ class CanvasView implements View {
 			node.hitTestSelf = hitTestSelf;
 			node.cachePolicy = cachePolicy;
 			if (label != null) node.semantics = Semantics(AccessibilityRole.Group, label);
-			node.onPaint(painter);
-			for (entry in handlers) node.on(entry.kind, entry.handler);
+			node.onPaint(painter.call);
+			for (entry in handlers) {
+				final handler = entry.handler;
+				node.on(entry.kind, event -> handler.call(event));
+			}
 			return node;
 		});
 	}
@@ -98,5 +103,20 @@ class CanvasView implements View {
 	static function defaultStyle():LayoutStyle {
 		var result = LayoutStyle {width = LayoutAxis.fixed(160.0), height = LayoutAxis.fixed(100.0)};
 		return result;
+	}
+}
+
+/** An event handler of a canvas view. */
+private struct CanvasHandler implements Equatable {
+	/** The events it handles. */
+	public final kind:UiEventKind;
+
+	/** What handles them. */
+	public final handler:Handler<UiEvent->Void>;
+
+	/** `handler` for events of `kind`. */
+	public function new(kind:UiEventKind, handler:Handler<UiEvent->Void>) {
+		this.kind = kind;
+		this.handler = handler;
 	}
 }

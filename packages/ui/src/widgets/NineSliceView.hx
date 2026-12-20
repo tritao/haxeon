@@ -8,6 +8,7 @@ import haxeon.ui.LayoutStyle;
 import haxeon.ui.core.RenderNode;
 import haxeon.ui.core.BuildContext;
 import haxeon.ui.core.Key;
+import haxeon.ui.core.Shared;
 import haxeon.ui.core.View;
 import haxeon.ui.semantics.Semantics;
 import haxeon.ui.style.Decoration;
@@ -15,7 +16,7 @@ import haxeon.ui.style.StyleProperty;
 import haxeon.ui.style.ComputedStyle;
 
 /** Accessible image view that preserves four edge insets while stretching its center. */
-class NineSliceView implements View {
+struct NineSliceView implements View implements Equatable {
 	static final SlotKey = haxeon.ui.core.Key("nine-slice-view");
 
 	/** The style type of NineSliceView's nodes, "nine-slice". */
@@ -29,7 +30,7 @@ class NineSliceView implements View {
 
 
 	/** The image sliced. */
-	public final image:Image;
+	public final image:Shared<Image>;
 
 	/** Its accessible name; without one, assistive technology skips it. */
 	public final label:Null<String>;
@@ -62,7 +63,7 @@ class NineSliceView implements View {
 			|| right < 0.0
 			|| bottom < 0.0)
 			throw Exception("Nine-slice views require live image, and non-negative insets");
-		this.image = image;
+		this.image = Shared(image);
 		this.left = left;
 		this.top = top;
 		this.right = right;
@@ -82,7 +83,7 @@ class NineSliceView implements View {
 				&& decorationSource != null && decorationSource.stylesheet == "framework"
 				&& decorationSource.selector == "default") {
 				var edited = computed.edit();
-				edited.setDecorations(DecorationChain.of([NineSliceDecoration(image, left, top, right, bottom)]),
+				edited.setDecorations(DecorationChain.of([NineSliceDecoration(image.value, left, top, right, bottom)]),
 					NineSliceSource);
 				computed = edited.build();
 			}

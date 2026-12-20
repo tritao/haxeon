@@ -9,13 +9,14 @@ import haxeon.ui.ResolvedLayoutItem;
 import haxeon.ui.core.BuildContext;
 import haxeon.ui.core.Key;
 import haxeon.ui.core.RenderNode;
+import haxeon.ui.core.Shared;
 import haxeon.ui.core.View;
 import haxeon.ui.semantics.Semantics;
 
 /** One image layer positioned by normalized view coordinates. */
-class ImageLayer {
+struct ImageLayer implements Equatable {
 	/** The layer's image. */
-	public final image:Image;
+	public final image:Shared<Image>;
 
 	/** Its left edge, as a fraction of the view's width. */
 	public final x:Float;
@@ -37,7 +38,7 @@ class ImageLayer {
 		if (image == null || image.isDisposed() || x < 0.0 || y < 0.0 || width <= 0.0 || height <= 0.0 || opacity < 0.0
 			|| opacity > 1.0)
 			throw Exception("Image layers require a live image, positive normalized bounds, and valid opacity");
-		this.image = image;
+		this.image = Shared(image);
 		this.x = x;
 		this.y = y;
 		this.width = width;
@@ -47,7 +48,7 @@ class ImageLayer {
 }
 
 /** Accessible retained composition of multiple image layers. */
-class LayeredImageView implements View {
+struct LayeredImageView implements View implements Equatable {
 	static final SlotKey = haxeon.ui.core.Key("layered-image-view");
 
 
@@ -65,7 +66,7 @@ class LayeredImageView implements View {
 		if (layers == null
 			|| layers.length == 0)
 			throw Exception("Layered image views require at least one layer");
-		this.layers = layers.copy();
+		this.layers = layers;
 		this.label = label;
 		this.style = style ?? LayoutStyle();
 	}
@@ -78,7 +79,7 @@ class LayeredImageView implements View {
 				for (layer in layers) {
 					canvas.withState(target -> {
 						if (layer.opacity < 1.0) target.setAlpha(layer.opacity);
-						target.drawImage(layer.image,
+						target.drawImage(layer.image.value,
 							Rect(layer.x * geometry.width,
 							layer.y * geometry.height,
 							layer.width * geometry.width,

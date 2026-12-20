@@ -12,11 +12,12 @@ import haxeon.ui.ResolvedLayoutItem;
 import haxeon.ui.core.BuildContext;
 import haxeon.ui.core.Key;
 import haxeon.ui.core.RenderNode;
+import haxeon.ui.core.Shared;
 import haxeon.ui.core.View;
 import haxeon.ui.semantics.Semantics;
 
 /** Accessible image view that records its draw in the node's custom display list. */
-class ImageView implements View {
+struct ImageView implements View implements Equatable {
 	static final SlotKey = haxeon.ui.core.Key("image-view");
 
 	/** The style type of ImageView's nodes, "image". */
@@ -27,7 +28,7 @@ class ImageView implements View {
 
 
 	/** The image shown. */
-	public final image:Image;
+	public final image:Shared<Image>;
 
 	/** Its accessible name; without one, assistive technology skips it. */
 	public final label:Null<String>;
@@ -44,7 +45,7 @@ class ImageView implements View {
 		this.styleId = styleId;
 		if (image == null
 			|| image.isDisposed()) throw Exception("Image views require live image");
-		this.image = image;
+		this.image = Shared(image);
 		this.label = label;
 		if (style == null) {
 			this.style = LayoutStyle();
@@ -62,6 +63,7 @@ class ImageView implements View {
 			var node = context.createResolvedNode(nodeId, LayoutVisualKind.Custom, computed.toNodeStyle());
 			context.applyStyled(node, identity, computed);
 			if (label != null) node.semantics = Semantics(AccessibilityRole.Image, label);
+			var image = this.image.value;
 			node.onPaint((canvas:Canvas, geometry:ResolvedLayoutItem) -> {
 				if (image.isDisposed() || geometry.width <= 0.0 || geometry.height <= 0.0) return;
 				var scale = switch fit {
