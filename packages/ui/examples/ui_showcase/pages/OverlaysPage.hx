@@ -6,6 +6,11 @@ import haxeon.ui.Insets;
 import haxeon.ui.LayoutAxis;
 import haxeon.ui.LayoutStyle;
 import haxeon.ui.core.View;
+import haxeon.ui.style.StyleType;
+import haxeon.ui.core.ViewRoot;
+import haxeon.ui.core.Stateful;
+import haxeon.ui.core.Shared;
+import haxeon.ui.core.BuildContext;
 import haxeon.ui.widgets.Keyed;
 import haxeon.ui.widgets.controls.Tabs;
 import haxeon.ui.widgets.layout.Column;
@@ -16,6 +21,7 @@ import haxeon.ui.widgets.navigation.BottomSheet;
 import haxeon.ui.widgets.navigation.Chip;
 import haxeon.ui.widgets.navigation.ChoiceList;
 import haxeon.ui.widgets.navigation.NavigationController;
+import haxeon.ui.widgets.navigation.NavigationController.NavigationEntry;
 import haxeon.ui.widgets.navigation.NavigationStack;
 import haxeon.ui.widgets.navigation.Snackbar;
 import haxeon.ui.widgets.overlays.Tooltip;
@@ -93,25 +99,16 @@ class OverlaysPage {
 			explorer.caption("Tooltip content is positioned in a Stack layer."),
 			0.0, -32.0))])));
 
-		items.push(explorer.keyed("nav-stack-card", buildNavigationCard(explorer)));
+		items.push(explorer.keyed("nav-stack-card", NavigationCard(explorer)));
 		items.push(explorer.keyed("snackbar-sheet-card", buildSnackbarAndSheetCard(explorer)));
 		items.push(explorer.keyed("chips-choices-card", buildChipsAndChoiceListCard(explorer)));
 	}
 
-	static function ensureNavController(explorer:UiExplorer):NavigationController {
-		var existing = explorer.state.overlays.navController;
-		if (existing != null)
-			return existing;
-		var controller = NavigationController({
-			id: "settings-root",
-			build: () -> buildNavRootScreen(explorer)
-		});
-		explorer.state.overlays.navController = controller;
-		return controller;
-	}
+	/** The navigation demo's first screen, which its stack starts from and returns to. */
+	internal static function rootEntry(explorer:UiExplorer):NavigationEntry
+		return {id: "settings-root", build: nav -> buildNavRootScreen(explorer, nav)};
 
-	static function buildNavigationCard(explorer:UiExplorer):View {
-		var nav = ensureNavController(explorer);
+	internal static function buildNavigationCard(explorer:UiExplorer, nav:NavigationController):View {
 		var _ = nav.revision;
 		var depth = nav.depth;
 		var frameStyle = LayoutStyle {
@@ -146,23 +143,21 @@ class OverlaysPage {
 		};
 	}
 
-	static function buildNavRootScreen(explorer:UiExplorer):View {
+	static function buildNavRootScreen(explorer:UiExplorer, nav:NavigationController):View {
 		return Column([explorer.keyed("title", explorer.heading("Settings (Root)")),
 			explorer.keyed("copy", explorer.caption("Push a nested screen to animate a horizontal slide transition.")),
 			explorer.keyed("actions",
 			Row([explorer.keyed("appearance", explorer.button("Appearance →", "nav-push-appearance", () -> {
-				final activeNav = ensureNavController(explorer);
-				activeNav.push({
+				nav.push({
 					id: "appearance",
-					build: () -> buildNavCategoryScreen(explorer, activeNav, "Appearance",
+					build: stack -> buildNavCategoryScreen(explorer, stack, "Appearance",
 						"Configure theme tokens, density presets, and typography scale.")
 				});
 			})),
 				explorer.keyed("shortcuts", explorer.button("Shortcuts →", "nav-push-shortcuts", () -> {
-			final activeNav = ensureNavController(explorer);
-			activeNav.push({
+			nav.push({
 				id: "shortcuts",
-				build: () -> buildNavCategoryScreen(explorer, activeNav, "Keyboard Shortcuts",
+				build: stack -> buildNavCategoryScreen(explorer, stack, "Keyboard Shortcuts",
 					"Inspect command scopes, keycap chords, and platform bindings.")
 			});
 		}))], explorer.rowStyle(10.0)))], navScreenStyle(explorer));
@@ -178,7 +173,7 @@ class OverlaysPage {
 				explorer.keyed("detail", explorer.button("Inspect detail →", "nav-push-detail", () -> {
 			nav.push({
 				id: 'detail-${title.toLowerCase()}',
-				build: () -> buildNavDetailScreen(explorer, nav, title)
+				build: stack -> buildNavDetailScreen(explorer, stack, title)
 			});
 		}))], explorer.rowStyle(10.0)))], navScreenStyle(explorer));
 	}
@@ -192,10 +187,7 @@ class OverlaysPage {
 				nav.pop();
 			})),
 				explorer.keyed("root", explorer.button("Return to Root", "nav-reset-root", () -> {
-			nav.replaceRoot({
-				id: "settings-root",
-				build: () -> buildNavRootScreen(explorer)
-			});
+			nav.replaceRoot(rootEntry(explorer));
 		}))], explorer.rowStyle(10.0)))], navScreenStyle(explorer));
 	}
 
@@ -314,4 +306,24 @@ class OverlaysPage {
 			}, "Filter build targets..."))], choiceBoxStyle)),
 				explorer.keyed("choice-summary", explorer.caption(choiceSummary))]);
 	}
+}
+
+/** The navigation demo's card; its stack is the mount's own state, made when the card is first shown. */
+private struct NavigationCard implements Stateful<NavigationController> implements Equatable {
+	/** The kind of component it is, "navigation-card". */
+	public static final Kind = StyleType("navigation-card");
+
+	final explorer:Shared<UiExplorer>;
+
+	public function new(explorer:UiExplorer)
+		this.explorer = Shared(explorer);
+
+	public function kind():StyleType
+		return Kind;
+
+	public function createState(context:BuildContext):NavigationController
+		return NavigationController(OverlaysPage.rootEntry(explorer.value));
+
+	public function body(context:BuildContext, nav:NavigationController):ViewRoot
+		return OverlaysPage.buildNavigationCard(explorer.value, nav).build(context);
 }

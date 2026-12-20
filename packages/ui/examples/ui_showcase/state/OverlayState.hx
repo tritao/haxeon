@@ -1,7 +1,5 @@
 package state;
 
-import haxeon.ui.widgets.navigation.NavigationController;
-
 /** Visibility and demo state for the showcase's modal, transient, and navigation overlays. */
 class OverlayState implements Observable {
 	public var dialogOpen:Bool = false;
@@ -20,8 +18,6 @@ class OverlayState implements Observable {
 	public var snackbarUndoCount:Int = 0;
 	public var activeChips:Array<String> = ["components", "reactive"];
 	public var selectedChoices:Array<String> = ["hl-linux", "wasm-gc"];
-	/** Made on the page's first build and kept; the controller tracks its own stack, so it is no reactive state. */
-	@:unobservable public var navController:Null<NavigationController> = null;
 
 	public function new() {}
 }
