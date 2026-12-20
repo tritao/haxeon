@@ -26,7 +26,7 @@ enum Kind {
 }
 
 function render(kind:Kind):String
-	return Std.string(kind);
+	return '$kind';
 
 function main():Int
 	return render(C23) == "C23" ? 42 : 0;

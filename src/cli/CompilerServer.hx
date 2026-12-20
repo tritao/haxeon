@@ -508,7 +508,11 @@ class CompilerServer {
 			}
 		promote();
 		var finish = fullModule.write;
-		if (finish == null) {
+		if (finish == null || (request.output != null && !FileSystem.exists(request.output))) {
+			if (finish != null) {
+				finish();
+				promote();
+			}
 			session.confirmPublishedOutput(request.output);
 			return {retyped: retyped, afterReply: null};
 		}

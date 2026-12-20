@@ -42,15 +42,8 @@ try {
         "--entry=WindowsWorkerStartMain", "--root=src", "--root=stdlib", "--root=stdlib/compat", "--root=lib/portable", "--root=tests/tooling",
         "--sources-file=$SourcesFile", "--output=$SelfHosted")
     $Builds += $SelfHosted
-    $Haxe = Join-Path $RepoDir ".tools/haxe/haxe.exe"
-    if (Test-Path $Haxe) {
-        $Stock = Join-Path $Work "stock.hl"
-        Invoke-Checked "The pinned Haxe build" $Haxe @("common.hxml", "-cp", "tests/tooling", "-main", "WindowsWorkerStartMain",
-            "-hl", $Stock)
-        $Builds += $Stock
-    } else {
-        Write-Output "SKIP: no pinned Haxe at $Haxe; only the self-hosted build runs"
-    }
+    # Stock Haxe builds no longer declare raw HashLink natives for CompilerClient.startWindowsWorker (it uses
+    # std.process.Command under #if haxeon), so only the self-hosted CLI build starts a Windows worker.
 
     $Stamp = Join-Path $Work "stamp.txt"
     Invoke-Checked "The prebuilt worker's stamp" "cmake" @("-DMODE=stamp", "-DCHECKOUT=$RepoDir",
