@@ -496,12 +496,12 @@ class TestRunner {
 			steps:Array<PipelineStep> = switch test.compile {
 				case Generator(main, arguments):
 					[{start: () -> startMain(main, resolveArguments(output, arguments)), failure: setupFailure}];
-				case TestMain(_): [];
+				case Program(_): [];
 			},
 				expected = test.expectedExit,
 				exitDescription = (status:Int) -> expected == null ? 'non-zero exit $status' : 'exit $expected';
 		steps.push({start: () -> switch test.compile {
-			case TestMain(main): startMain(main, resolveArguments(output, test.runtimeArguments));
+			case Program(main): startMain(main, resolveArguments(output, test.runtimeArguments));
 			case _: startProgram(output, resolveArguments(output, test.runtimeArguments));
 		},
 			failure: status -> (expected == null ? status != 0 : status == expected)

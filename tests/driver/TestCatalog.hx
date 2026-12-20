@@ -25,7 +25,7 @@ enum CompileStep {
 	Generator(main:String, arguments:Array<String>);
 
 	/** A test main that is the case's program itself, run in the test mains' program. */
-	TestMain(main:String);
+	Program(main:String);
 }
 
 typedef ExecutableCase = {
@@ -787,7 +787,7 @@ class TestCatalog {
 		return {
 			suite: suite,
 			name: name,
-			compile: TestMain(main),
+			compile: Program(main),
 			output: "test-mains/shared/TestMains.hl",
 			runtimeArguments: runtimeArguments == null ? [] : runtimeArguments,
 			expectedExit: expectedExit,

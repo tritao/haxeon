@@ -51,7 +51,7 @@ class TestDriver {
 		for (test in executableCases)
 			if (matches(options, test.suite, test.name))
 				switch test.compile {
-					case Generator(main, _) | TestMain(main): mains.push(main);
+					case Generator(main, _) | Program(main): mains.push(main);
 				}
 		for (test in TestCatalog.customCases())
 			if (matches(options, test.suite, test.name))
