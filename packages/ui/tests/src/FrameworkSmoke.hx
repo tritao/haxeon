@@ -2578,10 +2578,25 @@ class FrameworkSmoke {
 		context.pointerDown(58.0, 12.0, 0);
 		context.pointerMove(78.0, 12.0);
 		context.pointerUp(78.0, 12.0, 0);
-		if (table.columns[0].width != 80.0 || tableResizeColumn != 0 || tableResizeWidth != 80.0) return 258;
+		// The table keeps the width the user gave; the caller's column still gives its own.
+		if (tableColumns[0].width != 60.0 || tableResizeColumn != 0 || tableResizeWidth != 80.0) return 258;
 		tableRoot = context.submit(new Keyed("table-smoke", table), new LayoutFrame(240.0, 184.0));
 		var resizedHeader = tableRoot.children[0].children[0].children[0].resolved;
 		if (resizedHeader == null || resizedHeader.width != 80.0 || tableController.maxScrollX != 20.0) return 259;
+		// Columns described anew with the widths the caller gave keep the user's; a different width replaces it.
+		function describedTable(firstWidth:Float):TableView
+			return new TableView(100000, [
+				new TableColumn("id", "ID", firstWidth),
+				new TableColumn("name", "Name", 100.0),
+				new TableColumn("state", "State", 80.0)
+			], 24.0, (row, column) -> new Text('$row ${column.label}'), tableStyle, null, tableController, 240.0,
+				184.0);
+		tableRoot = context.submit(new Keyed("table-smoke", describedTable(60.0)), new LayoutFrame(240.0, 184.0));
+		var keptHeader = tableRoot.children[0].children[0].children[0].resolved;
+		if (keptHeader == null || keptHeader.width != 80.0) return 1102;
+		tableRoot = context.submit(new Keyed("table-smoke", describedTable(70.0)), new LayoutFrame(240.0, 184.0));
+		var givenHeader = tableRoot.children[0].children[0].children[0].resolved;
+		if (givenHeader == null || givenHeader.width != 70.0) return 1103;
 		var builtRows:Array<Int> = [];
 		var listController = new ScrollController();
 		var virtualStyle = new LayoutStyle {width = LayoutAxis.fixed(256.0), height = LayoutAxis.fixed(80.0)};
