@@ -930,11 +930,15 @@ internal class LayoutSolver {
 			ensureWorld(anchor);
 			var determinant = anchor.wa * anchor.wd - anchor.wb * anchor.wc;
 			if (determinant.abs() >= 0.000001) {
-				var ia = anchor.wd / determinant, ib = -anchor.wb / determinant;
-				var ic = -anchor.wc / determinant, id = anchor.wa / determinant;
-				var itx = -(ia * anchor.wtx + ic * anchor.wty), ity = -(ib * anchor.wtx + id * anchor.wty);
-				var na = ia * a + ic * b, nb = ib * a + id * b, nc = ia * c + ic * d, nd = ib * c + id * d;
-				var ntx = ia * tx + ic * ty + itx, nty = ib * tx + id * ty + ity;
+				var inverseA = anchor.wd / determinant, inverseB = -anchor.wb / determinant;
+				var inverseC = -anchor.wc / determinant, inverseD = anchor.wa / determinant;
+				var inverseTx = -(inverseA * anchor.wtx + inverseC * anchor.wty),
+					inverseTy = -(inverseB * anchor.wtx + inverseD * anchor.wty);
+				var na = inverseA * a + inverseC * b,
+					nb = inverseB * a + inverseD * b,
+					nc = inverseA * c + inverseC * d,
+					nd = inverseB * c + inverseD * d;
+				var ntx = inverseA * tx + inverseC * ty + inverseTx, nty = inverseB * tx + inverseD * ty + inverseTy;
 				a = na;
 				b = nb;
 				c = nc;

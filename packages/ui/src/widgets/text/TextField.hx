@@ -623,8 +623,8 @@ struct TextField implements Stateful<TextFieldState> implements Equatable {
 			if (shared != null) editor.syncDocument(shared);
 			else editor.syncExternal(latest().value);
 			var provider = latest().selectionProvider?.call;
-			var imposed = provider == null ? null : provider();
-			if (imposed != null) editor.setAnchoredSelection(imposed);
+			var selection = provider == null ? null : provider();
+			if (selection != null) editor.setAnchoredSelection(selection);
 			editor.resetCaretBlink(PlatformClock.now());
 			updateState();
 			return true;

@@ -1311,8 +1311,8 @@ class BuildContext {
 			removeComponentScope(owner);
 			// A failed description did not replace the mounted instance. Its distinct
 			// lifetime ticket must still be touched before the frame's resource sweep.
-			for (previous in componentScopes) if (!previous.disposed
-				&& previous.mounted && previous.sameSlot(owner)) stateStore.touchScope(previous.resourceId);
+			for (scope in componentScopes) if (!scope.disposed
+				&& scope.mounted && scope.sameSlot(owner)) stateStore.touchScope(scope.resourceId);
 			throw error;
 		}
 		var mountedRoot = owner.root;
