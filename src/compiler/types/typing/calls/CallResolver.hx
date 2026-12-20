@@ -1279,7 +1279,39 @@ class CallResolver {
 			if (generatedId != TypedExprId.NONE)
 				return generatedId;
 		}
+		if (method == null && !session.externals.exists(name)) {
+			var constructedId = tryTypeOptionalNewId(name, arguments, span, scope, expectedType);
+			if (constructedId != TypedExprId.NONE)
+				return constructedId;
+		}
 		return resolveFunctionCallId(name, arguments, span, reference, scope, expectedType);
+	}
+
+	function tryTypeOptionalNewId(name:String, arguments:AstExprList, span:SourceSpan, scope:Scope,
+			expectedType:Null<CompilerType>):TypedExprId {
+		if (name == "Array" || name == "List") {
+			if (arguments.length != 0)
+				fail(DiagnosticCode.CALL_FORM, 'Constructor "$name" expects 0 arguments, got ${arguments.length}',
+					span);
+			return bodyTyper.typeExpressionId(ArrayLiteral([], span), scope, expectedType);
+		}
+		if (name == "Map") {
+			if (arguments.length != 0)
+				fail(DiagnosticCode.CALL_FORM, 'Constructor "Map" expects 0 arguments, got ${arguments.length}',
+					span);
+			return bodyTyper.typeExpressionId(MapLiteral([], span), scope, expectedType);
+		}
+		var isConstructibleType = session.hasClass(name)
+			|| session.declarations.abstracts.exists(name)
+			|| session.declarations.aliases.exists(name)
+			|| session.hasInterface(name)
+			|| compiler.runtime.PlatformAbi.isType(name);
+		if (!isConstructibleType)
+			return TypedExprId.NONE;
+		var constructedId = constructions.typeConstructionId(name, [], arguments, span, scope, expectedType, false);
+		if (!session.isPureCall(compiler.types.analysis.PurityInference.constructorFact(name)))
+			session.invalidateUnknownCall(scope);
+		return constructedId;
 	}
 
 	public function projectNominal(type:CompilerType, target:String):CompilerType {

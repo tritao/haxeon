@@ -253,6 +253,12 @@ class Parser {
 	/** Case patterns being parsed: inside one, `name = pattern` is a capture rather than an assignment. */
 	var patternDepth:Int = 0;
 
+	/**
+	 * Whether a `{ field = value }` initializer block may follow a type name without `new` (`LayoutStyle { width = 10 }`).
+	 * Disabled while parsing the subject of `switch` so `switch Target { ... }` never parses `Target {` as an initializer.
+	 */
+	var allowBraceInit:Bool = true;
+
 	/** The declaration whose lambdas are being numbered (see `LambdaName`). */
 	var lambdaMember:String = "";
 
@@ -543,11 +549,10 @@ class Parser {
 	}
 
 	/** Parse as much current source as possible for editor features. */
-	public function parseProgramRecovering():RecoveredParse {
-		recovering = true;
-		recoveryDiagnostics = [];
-		var program = parseProgram();
-		return {program: program, diagnostics: recoveryDiagnostics.copy()};
+	public function parseProgramRecovering():RecoveredParse {recovering = true;
+	recoveryDiagnostics = [];
+	var program = parseProgram();
+	return {program: program, diagnostics: recoveryDiagnostics.copy()};
 	}
 
 	function synchronizeTopLevel(declarationStart:Int):Void {
@@ -1181,32 +1186,40 @@ class Parser {
 			return 0;
 		}
 		var b = activeBuilder;
+		var prevAllowBraceInit = allowBraceInit;
+		allowBraceInit = true;
 		var mark = exprStack.length;
-		do {
-			if (check(TokenKind.Identifier) && peekKind(1) == TokenKind.Colon) {
-				var nameToken = current(), name = textOf(nameToken);
-				advance();
-				var colon = current();
-				advance();
-				if (check(TokenKind.Comma) || check(TokenKind.RightParen)) {
-					var nameSpan = spanOf(nameToken);
-					exprStack.push(b.emitNamedArgument(name, b.emitVariable(name, nameSpan),
-						spanFrom(colon, nameSpan)));
-					continue;
+		try {
+			do {
+				if (check(TokenKind.Identifier) && peekKind(1) == TokenKind.Colon) {
+					var nameToken = current(), name = textOf(nameToken);
+					advance();
+					var colon = current();
+					advance();
+					if (check(TokenKind.Comma) || check(TokenKind.RightParen)) {
+						var nameSpan = spanOf(nameToken);
+						exprStack.push(b.emitNamedArgument(name, b.emitVariable(name, nameSpan),
+							spanFrom(colon, nameSpan)));
+						continue;
+					}
+					lambdaPath.pushArgument(callee, exprStack.length - mark);
+					var value = parseExpr();
+					lambdaPath.pop();
+					exprStack.push(b.emitNamedArgument(name, value, spanFrom(nameToken, b.exprSpanAt(value))));
+				} else {
+					var spreadStart = current(), spread = matchEllipsis();
+					lambdaPath.pushArgument(callee, exprStack.length - mark);
+					var argument = parseExpr();
+					lambdaPath.pop();
+					exprStack.push(spread ? b.emitSpread(argument, spanFrom(spreadStart, b.exprSpanAt(argument)))
+						: argument);
 				}
-				lambdaPath.pushArgument(callee, exprStack.length - mark);
-				var value = parseExpr();
-				lambdaPath.pop();
-				exprStack.push(b.emitNamedArgument(name, value, spanFrom(nameToken, b.exprSpanAt(value))));
-			} else {
-				var spreadStart = current(), spread = matchEllipsis();
-				lambdaPath.pushArgument(callee, exprStack.length - mark);
-				var argument = parseExpr();
-				lambdaPath.pop();
-				exprStack.push(spread ? b.emitSpread(argument, spanFrom(spreadStart, b.exprSpanAt(argument)))
-					: argument);
-			}
-		} while (match(TokenKind.Comma));
+			} while (match(TokenKind.Comma));
+		} catch (error:CompileError) {
+			allowBraceInit = prevAllowBraceInit;
+			throw error;
+		}
+		allowBraceInit = prevAllowBraceInit;
 		var count = exprStack.length - mark;
 		lastSliceStart = b.pushPoolExprs(exprStack, mark);
 		return count;
@@ -2501,7 +2514,13 @@ class Parser {
 		}
 		if (match(TokenKind.Switch)) {
 			var start = spanOf(previous());
-			var expression = parseExpr();
+			var prevAllowBraceInit = allowBraceInit;
+			allowBraceInit = false;
+			var expression = try parseExpr() catch (error:CompileError) {
+				allowBraceInit = prevAllowBraceInit;
+				throw error;
+			};
+			allowBraceInit = prevAllowBraceInit;
 			consume(TokenKind.LeftBrace);
 			var cases:Array<AstBodySwitchCase> = [];
 			while (match(TokenKind.Case)) {
@@ -2845,8 +2864,55 @@ class Parser {
 			&& peekKind(2) == TokenKind.Colon;
 
 	function startsObjectInitializerFields():Bool
-		return peekKind(1) == TokenKind.RightBrace
-			|| (peekKind(1) == TokenKind.Identifier && peekKind(2) == TokenKind.Assign);
+		return startsObjectInitializerFieldsAt(0);
+
+	function startsObjectInitializerFieldsAt(offset:Int):Bool
+		return peekKind(offset + 1) == TokenKind.RightBrace
+			|| (peekKind(offset + 1) == TokenKind.Identifier && peekKind(offset + 2) == TokenKind.Assign);
+
+	static function isTypeIdentifier(name:String):Bool {
+		var dot = name.lastIndexOf(".");
+		var start = dot < 0 ? 0 : dot + 1;
+		if (start >= name.length)
+			return false;
+		var first = name.charCodeAt(start);
+		return first != null && first >= 65 && first <= 90;
+	}
+
+	function parseObjectInitializerFields(constructed:AstExprId, start:SourceSpan):AstExprId {
+		var b = activeBuilder;
+		consume(TokenKind.LeftBrace);
+		var prevAllowBraceInit = allowBraceInit;
+		allowBraceInit = true;
+		var fieldNames:Array<Int> = [], fieldVals:Array<AstExprId> = [], fieldSpans:Array<Int> = [];
+		try {
+			if (!check(TokenKind.RightBrace)) {
+				while (true) {
+					var name = consume(TokenKind.Identifier), fieldName = textOf(name);
+					consume(TokenKind.Assign);
+					var value = parseAnchoredExpr("{" + fieldName + "}");
+					fieldNames.push(b.internString(fieldName));
+					fieldVals.push(value);
+					fieldSpans.push(b.pushExtraSpan(spanOf(name).merge(b.exprSpanAt(value))));
+					if (!match(TokenKind.Comma) || check(TokenKind.RightBrace))
+						break;
+				}
+			}
+		} catch (error:CompileError) {
+			allowBraceInit = prevAllowBraceInit;
+			throw error;
+		}
+		allowBraceInit = prevAllowBraceInit;
+		var braceEnd = spanOf(consume(TokenKind.RightBrace));
+		var fCount = fieldNames.length;
+		var fStart = b.reservePool(fCount * 3);
+		for (i in 0...fCount) {
+			b.setPool(fStart + i * 3, fieldNames[i]);
+			b.setPool(fStart + i * 3 + 1, fieldVals[i]);
+			b.setPool(fStart + i * 3 + 2, fieldSpans[i]);
+		}
+		return b.emitObjectInitializer(constructed, fStart, fCount, start.merge(braceEnd));
+	}
 
 	function parseVoidIf():AstStmtId {
 		var b = activeBuilder;
@@ -3743,31 +3809,8 @@ class Parser {
 			var constructed = typeArguments.length == 0 ? b.emitNew(typeName, argStart, argCount,
 				start.merge(newEnd)) : b.emitNewGeneric(typeName, typeArguments, argStart, argCount,
 				start.merge(newEnd));
-			if (hasInitializer) {
-				consume(TokenKind.LeftBrace);
-				var fieldNames:Array<Int> = [], fieldVals:Array<AstExprId> = [], fieldSpans:Array<Int> = [];
-				if (!check(TokenKind.RightBrace)) {
-					while (true) {
-						var name = consume(TokenKind.Identifier), fieldName = textOf(name);
-						consume(TokenKind.Assign);
-						var value = parseAnchoredExpr("{" + fieldName + "}");
-						fieldNames.push(b.internString(fieldName));
-						fieldVals.push(value);
-						fieldSpans.push(b.pushExtraSpan(spanOf(name).merge(b.exprSpanAt(value))));
-						if (!match(TokenKind.Comma) || check(TokenKind.RightBrace))
-							break;
-					}
-				}
-				var braceEnd = spanOf(consume(TokenKind.RightBrace));
-				var fCount = fieldNames.length;
-				var fStart = b.reservePool(fCount * 3);
-				for (i in 0...fCount) {
-					b.setPool(fStart + i * 3, fieldNames[i]);
-					b.setPool(fStart + i * 3 + 1, fieldVals[i]);
-					b.setPool(fStart + i * 3 + 2, fieldSpans[i]);
-				}
-				constructed = b.emitObjectInitializer(constructed, fStart, fCount, start.merge(braceEnd));
-			}
+			if (hasInitializer)
+				constructed = parseObjectInitializerFields(constructed, start);
 			return parsePostfix(constructed);
 		}
 		if (check(TokenKind.LeftParen)) {
@@ -3776,7 +3819,13 @@ class Parser {
 				isLambda = parenthesizedLambdaAhead();
 			if (!isLambda) {
 				advance();
-				var grouped = parseExpr();
+				var prevAllowBraceInit = allowBraceInit;
+				allowBraceInit = true;
+				var grouped = try parseExpr() catch (error:CompileError) {
+					allowBraceInit = prevAllowBraceInit;
+					throw error;
+				};
+				allowBraceInit = prevAllowBraceInit;
 				if (match(TokenKind.Colon)) {
 					var target = parseType(),
 						end = spanOf(consume(TokenKind.RightParen));
@@ -3894,15 +3943,65 @@ class Parser {
 					? parseMatchPattern(name) : parseCallArguments(name),
 					argStart = lastSliceStart;
 				var close = consume(TokenKind.RightParen);
-				expression = b.emitCall(name, argStart, argCount,
-					new SourceSpan(referenceSpan.file, referenceSpan.start, endOf(close)), reference);
+				var callSpan = new SourceSpan(referenceSpan.file, referenceSpan.start, endOf(close));
+				if (allowBraceInit && patternDepth == 0 && isTypeIdentifier(name) && check(TokenKind.LeftBrace)
+					&& startsObjectInitializerFields()) {
+					expression = parseObjectInitializerFields(b.emitNew(name, argStart, argCount, callSpan),
+						referenceSpan);
+				} else {
+					expression = b.emitCall(name, argStart, argCount, callSpan, reference);
+				}
+			} else if (allowBraceInit && patternDepth == 0 && isTypeIdentifier(name) && check(TokenKind.LeftBrace)
+				&& startsObjectInitializerFields()) {
+				expression = parseObjectInitializerFields(b.emitNew(name, 0, 0, referenceSpan), referenceSpan);
+			} else if (patternDepth == 0 && isTypeIdentifier(name) && check(TokenKind.Less)
+				&& typeArgumentsAhead(allowBraceInit)) {
+				var typeArguments = parseTypeArguments();
+				if (match(TokenKind.LeftParen)) {
+					if (name == "Map" && typeArguments.length == 2 && check(TokenKind.RightParen)) {
+						var closeEnd = spanOf(advance());
+						expression = b.emitNewMap(typeArguments[0], typeArguments[1], referenceSpan.merge(closeEnd));
+					} else if (name == "List" && typeArguments.length == 1 && check(TokenKind.RightParen)) {
+						var closeEnd = spanOf(advance());
+						expression = b.emitNewArray(typeArguments[0], b.emitIntLiteral(0, closeEnd),
+							referenceSpan.merge(closeEnd));
+					} else if (name == "Array" && typeArguments.length == 1) {
+						if (check(TokenKind.RightParen)) {
+							var closeEnd = spanOf(advance());
+							expression = b.emitNewArray(typeArguments[0], b.emitIntLiteral(0, closeEnd),
+								referenceSpan.merge(closeEnd));
+						} else {
+							var length = parseExpr();
+							var closeEnd = spanOf(consume(TokenKind.RightParen));
+							expression = b.emitNewArray(typeArguments[0], length, referenceSpan.merge(closeEnd));
+						}
+					} else {
+						var argCount = parseCallArguments(name), argStart = lastSliceStart;
+						var closeEnd = spanOf(consume(TokenKind.RightParen));
+						var constructed = b.emitNewGeneric(name, typeArguments, argStart, argCount,
+							referenceSpan.merge(closeEnd));
+						if (allowBraceInit && check(TokenKind.LeftBrace) && startsObjectInitializerFields())
+							constructed = parseObjectInitializerFields(constructed, referenceSpan);
+						expression = constructed;
+					}
+				} else {
+					var newEnd = spanOf(previous());
+					var constructed = b.emitNewGeneric(name, typeArguments, 0, 0, referenceSpan.merge(newEnd));
+					expression = parseObjectInitializerFields(constructed, referenceSpan);
+				}
 			} else {
 				expression = b.emitVariable(name, referenceSpan, reference);
 			}
 			return parsePostfix(expression);
 		}
 		if (match(TokenKind.LeftParen)) {
-			var expression = parseExpr();
+			var prevAllowBraceInit = allowBraceInit;
+			allowBraceInit = true;
+			var expression = try parseExpr() catch (error:CompileError) {
+				allowBraceInit = prevAllowBraceInit;
+				throw error;
+			};
+			allowBraceInit = prevAllowBraceInit;
 			consume(TokenKind.RightParen);
 			return parsePostfix(expression);
 		}
@@ -4246,7 +4345,13 @@ class Parser {
 	function parseSwitchExpression(start:SourceSpan):AstExprId {
 		var b = activeBuilder;
 		// A parenthesized subject is an ordinary grouped expression; see the statement form.
-		var subject = parseExpr();
+		var prevAllowBraceInit = allowBraceInit;
+		allowBraceInit = false;
+		var subject = try parseExpr() catch (error:CompileError) {
+			allowBraceInit = prevAllowBraceInit;
+			throw error;
+		};
+		allowBraceInit = prevAllowBraceInit;
 		consume(TokenKind.LeftBrace);
 		var cases:Array<AstBodySwitchExprCase> = [];
 		while (match(TokenKind.Case)) {
@@ -4812,7 +4917,7 @@ class Parser {
 	 * holds only what types are written with, and `(` follows (docs/design/CALL_TYPE_ARGUMENTS.md). Otherwise it compares.
 	 * A parenthesis there is a function type's, so `->` follows its `)`, which keeps `f(x < (y), z > (w))` two comparisons.
 	 */
-	function typeArgumentsAhead():Bool {
+	function typeArgumentsAhead(allowBrace:Bool = false):Bool {
 		var depth = 0;
 		for (offset in 0...tokenCount - position) {
 			var kind = peekKind(offset);
@@ -4823,8 +4928,14 @@ class Parser {
 					depth++;
 				case TokenKind.Greater:
 					depth--;
-					if (depth == 0)
-						return peekKind(offset + 1) == TokenKind.LeftParen;
+					if (depth == 0) {
+						var next = peekKind(offset + 1);
+						if (next == TokenKind.LeftParen)
+							return true;
+						if (allowBrace && next == TokenKind.LeftBrace)
+							return startsObjectInitializerFieldsAt(offset + 1);
+						return false;
+					}
 				case TokenKind.RightParen:
 					if (peekKind(offset + 1) != TokenKind.Arrow)
 						return false;

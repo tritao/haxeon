@@ -1,5 +1,6 @@
 import cli.lint.LegacyPropertyLint;
 import cli.lint.LintCommand;
+import compiler.Frontend;
 import compiler.formatter.FormatToken.FormatTokenTools;
 import haxe.Exception;
 import haxe.io.Path;
@@ -10,7 +11,8 @@ import sys.io.File;
 /**
  * Verifies the opt-in `legacy-property` lint rule flags legacy Haxe 4 property syntax (`(default, null)`, `(get, never)`,
  * `(get, set)`) with modern suggestions, stays silent on modern `private(set) var` and `{ get ...; set(v) ... }`, does not
- * fire under default `haxeon lint`, and respects `// @lint:off legacy-property`.
+ * fire under default `haxeon lint`, respects `// @lint:off legacy-property`, auto-fixes the 3 common forms with `--fix`
+ * idempotently, and safely skips non-trivial / ambiguous cases.
  */
 class LintLegacyPropertyMain {
 	static function main():Void {
@@ -18,13 +20,15 @@ class LintLegacyPropertyMain {
 		FileSystem.createDirectory(base);
 		try {
 			testLegacyFlagged(base);
+			testAutoFixAllThreeForms(base);
+			testSafeSkips(base);
 			testModernSilent(base);
 		} catch (e:haxe.Exception) {
 			FileTree.remove(base);
 			throw e;
 		}
 		FileTree.remove(base);
-		Sys.println("PASS: legacy-property lint flags legacy properties and stays silent on modern syntax");
+		Sys.println("PASS: legacy-property lint flags, auto-fixes all 3 forms idempotently, and safely skips non-trivial cases");
 	}
 
 	static function testLegacyFlagged(base:String):Void {
@@ -66,15 +70,136 @@ class LintLegacyPropertyMain {
 		File.saveContent(path, "// @lint:off legacy-property: kept for compat\n" + source);
 		if (LintCommand.run(["--only", "legacy-property", path]) != 0)
 			throw new Exception("legacy-property ignored @lint:off");
+	}
 
-		// Refuses --fix cleanly.
-		var refused = false;
-		try
-			LintCommand.run(["--fix", "--only", "legacy-property", path])
-		catch (_:compiler.core.InternalError)
-			refused = true;
-		if (!refused)
-			throw new Exception("legacy-property accepted --fix, which it does not have");
+	static function testAutoFixAllThreeForms(base:String):Void {
+		var path = Path.join([base, "Fixable.hx"]);
+		var source = [
+			'class Fixable {',
+			'\t/** Current count. */',
+			'\tpublic var count(default, null):Int = 1;',
+			'\tpublic static var total(default, null):Int = 2;',
+			'\tinternal var tag(default, null):String = "ok";',
+			'\tpublic var doubled(get, never):Int;',
+			'\tpublic var fast(get, never):Int;',
+			'\tpublic var value(get, set):Int;',
+			'\tvar _value:Int = 0;',
+			'\tpublic function new() {}',
+			'\tfunction get_doubled():Int return count * 2;',
+			'\tinline function get_fast():Int return count * 3;',
+			'\tinline function get_value():Int return _value;',
+			'\tfunction set_value(v:Int):Int {',
+			'\t\t_value = v;',
+			'\t\treturn _value;',
+			'\t}',
+			'}',
+			''
+		].join("\n");
+		File.saveContent(path, source);
+
+		if (LintCommand.run(["--fix", "--only", "legacy-property", path]) != 0)
+			throw new Exception("legacy-property --fix returned non-zero");
+
+		var fixed = File.getContent(path);
+		for (expected in [
+			'/** Current count. */',
+			'public private(set) var count:Int = 1;',
+			'public static private(set) var total:Int = 2;',
+			'internal private(set) var tag:String = "ok";',
+			'public var doubled:Int {',
+			'get return count * 2;',
+			'public var fast:Int {',
+			'inline get return count * 3;',
+			'public var value:Int {',
+			'inline get return _value;',
+			'set(v) {',
+			'_value = v;'
+		])
+			if (fixed.indexOf(expected) < 0)
+				throw new Exception('expected "$expected" in fixed output:\n$fixed');
+
+		for (removed in [
+			'get_doubled',
+			'get_fast',
+			'get_value',
+			'set_value',
+			'(default, null)',
+			'(get, never)',
+			'(get, set)'
+		])
+			if (fixed.indexOf(removed) >= 0)
+				throw new Exception('expected "$removed" to be removed in fixed output:\n$fixed');
+
+		// Fixed code must compile cleanly as valid Haxeon.
+		Frontend.compile(fixed
+			+ '\nfunction main():Int { var f = new Fixable(); f.value = 5; return f.count + Fixable.total + f.doubled + f.fast + f.value; }\n');
+
+		// Idempotency: re-running check finds 0 issues, re-running --fix changes nothing.
+		if (LintCommand.run(["--only", "legacy-property", path]) != 0)
+			throw new Exception('legacy-property still flagged fixed file:\n$fixed');
+		if (LintCommand.run(["--fix", "--only", "legacy-property", path]) != 0)
+			throw new Exception("second legacy-property --fix returned non-zero");
+		if (File.getContent(path) != fixed)
+			throw new Exception('legacy-property --fix was not idempotent:\n${File.getContent(path)}');
+	}
+
+	static function testSafeSkips(base:String):Void {
+		var path = Path.join([base, "Tricky.hx"]);
+		var source = [
+			'extern class ExternThing {',
+			'\tpublic var len(default, null):Int;',
+			'}',
+			'class Base {',
+			'\tfunction get_inherited():Int return 1;',
+			'\tfunction get_overridden():Int return 2;',
+			'}',
+			'class Tricky extends Base {',
+			'\tpublic var dyn(dynamic, dynamic):Int;',
+			'\tpublic var inherited(get, never):Int;',
+			'\tpublic var overridden(get, never):Int;',
+			'\tpublic var withMeta(get, never):Int;',
+			'\tpublic var pubGetter(get, never):Int;',
+			'\tpublic var ok(default, null):Int = 7;',
+			'\tpublic function new() {}',
+			'\toverride function get_overridden():Int return 3;',
+			'\t@:noCompletion function get_withMeta():Int return 4;',
+			'\tpublic function get_pubGetter():Int return 5;',
+			'}',
+			''
+		].join("\n");
+		File.saveContent(path, source);
+
+		// Should report all 7 legacy properties before --fix.
+		var before = LegacyPropertyLint.find(FormatTokenTools.code(path, source));
+		if (before.length != 7)
+			throw new Exception('expected 7 legacy properties before --fix, got ${before.length}');
+
+		// --fix must rewrite ONLY `ok` and leave the 6 non-trivial properties untouched.
+		if (LintCommand.run(["--fix", "--only", "legacy-property", path]) != 0)
+			throw new Exception("legacy-property --fix returned non-zero on tricky file");
+
+		var afterText = File.getContent(path);
+		if (afterText.indexOf("public private(set) var ok:Int = 7;") < 0)
+			throw new Exception('expected safe property "ok" to be fixed:\n$afterText');
+		for (kept in [
+			'public var len(default, null):Int;',
+			'public var dyn(dynamic, dynamic):Int;',
+			'public var inherited(get, never):Int;',
+			'public var overridden(get, never):Int;',
+			'public var withMeta(get, never):Int;',
+			'public var pubGetter(get, never):Int;',
+			'override function get_overridden():Int return 3;',
+			'@:noCompletion function get_withMeta():Int return 4;',
+			'public function get_pubGetter():Int return 5;'
+		])
+			if (afterText.indexOf(kept) < 0)
+				throw new Exception('expected non-trivial declaration "$kept" to be preserved:\n$afterText');
+
+		var remaining = LegacyPropertyLint.find(FormatTokenTools.code(path, afterText));
+		if (remaining.length != 6)
+			throw new Exception('expected 6 remaining non-trivial legacy properties, got ${remaining.length}');
+		if (LintCommand.run(["--only", "legacy-property", path]) != 1)
+			throw new Exception("legacy-property stopped reporting skipped non-trivial properties");
 	}
 
 	static function testModernSilent(base:String):Void {

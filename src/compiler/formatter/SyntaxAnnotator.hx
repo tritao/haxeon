@@ -324,9 +324,9 @@ class SyntaxAnnotator {
 			&& FormatTokenTools.syntaxKind(tokens[syntaxIndexes[open + 2]]) == TokenKind.Colon;
 	}
 
-	/** Whether the `{` at syntax position `open` opens an object initializer (`new T { a = 1 }` or `new T(x) { a = 1 }`). */
+	/** Whether the `{` at syntax position `open` opens an object initializer (`new T { a = 1 }`, `T { a = 1 }`, or `T(x) { a = 1 }`). */
 	static function startsObjectInitializer(tokens:Array<FormatToken>, syntaxIndexes:Array<Int>, open:Int):Bool {
-		if (open <= 1 || open + 1 >= syntaxIndexes.length)
+		if (open < 1 || open + 1 >= syntaxIndexes.length)
 			return false;
 		var first = FormatTokenTools.syntaxKind(tokens[syntaxIndexes[open + 1]]);
 		var looksLikeInitializer = first == TokenKind.RightBrace
@@ -371,17 +371,33 @@ class SyntaxAnnotator {
 			}
 		}
 		// The type name keeps a constructor whose body starts `x = 1` (`function new() {`) from reading as an initializer.
-		var named = false;
-		while (cursor >= 0) {
-			var kind = FormatTokenTools.syntaxKind(tokens[syntaxIndexes[cursor]]);
-			if (kind == TokenKind.Identifier || kind == TokenKind.Dot) {
-				named = true;
-				cursor--;
-				continue;
-			}
-			return named && kind == TokenKind.New;
+		if (cursor < 0 || FormatTokenTools.syntaxKind(tokens[syntaxIndexes[cursor]]) != TokenKind.Identifier)
+			return false;
+		var lastIdentifier = tokens[syntaxIndexes[cursor]].text;
+		cursor--;
+		while (cursor >= 1 && FormatTokenTools.syntaxKind(tokens[syntaxIndexes[cursor]]) == TokenKind.Dot
+			&& FormatTokenTools.syntaxKind(tokens[syntaxIndexes[cursor - 1]]) == TokenKind.Identifier) {
+			cursor -= 2;
 		}
-		return false;
+		if (cursor < 0)
+			return isTypeIdentifierText(lastIdentifier);
+		var before = FormatTokenTools.syntaxKind(tokens[syntaxIndexes[cursor]]);
+		if (before == TokenKind.New)
+			return true;
+		if (before == TokenKind.Identifier || before == TokenKind.Class || before == TokenKind.Struct
+			|| before == TokenKind.Interface || before == TokenKind.Enum || before == TokenKind.Extends
+			|| before == TokenKind.Implements || before == TokenKind.Switch || before == TokenKind.Function
+			|| before == TokenKind.Catch || before == TokenKind.While || before == TokenKind.If
+			|| before == TokenKind.For || before == TokenKind.Case)
+			return false;
+		return isTypeIdentifierText(lastIdentifier);
+	}
+
+	static function isTypeIdentifierText(name:Null<String>):Bool {
+		if (name == null || name.length == 0)
+			return false;
+		var first = name.charCodeAt(0);
+		return first != null && first >= 65 && first <= 90;
 	}
 
 	static function previousKind(tokens:Array<FormatToken>, syntaxIndexes:Array<Int>, position:Int):Null<TokenKind> {
