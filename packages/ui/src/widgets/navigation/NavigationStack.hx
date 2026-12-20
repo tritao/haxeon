@@ -300,7 +300,7 @@ struct NavigationStack implements Stateful<NavigationStackState> implements Equa
 			if (sliding) layerStyle.positioning = LayoutPositioning.Absolute;
 			var node = NavUi.box(context, context.rootId(EntryType.name), EntryType, entry.id, layerStyle);
 			if (bind != null) bind(node);
-			var screen:View = NavigationScreen(entry);
+			var screen:View = NavigationScreen(entry, controller);
 			node.add(context.withStyleParent(node.computedStyle, () -> screen.build(context)));
 			return node;
 		});
@@ -312,10 +312,7 @@ private struct NavigationScreen implements Component implements Equatable {
 	/** The kind of component it is, "navigation-screen". */
 	public static final Kind = StyleType("navigation-screen");
 
-	final entry:NavigationEntry;
-
-	public function new(entry:NavigationEntry)
-		this.entry = entry;
+	public function new(final entry:NavigationEntry, final controller:NavigationController) {}
 
 	public function kind():StyleType
 		return Kind;
@@ -325,7 +322,7 @@ private struct NavigationScreen implements Component implements Equatable {
 		return false;
 
 	public function body(context:BuildContext):ViewRoot
-		return entry.build().build(context);
+		return entry.build(controller).build(context);
 }
 
 /** The state of one mounted `NavigationStack` (ADR 0044): its slide and interactive edge swipe. */

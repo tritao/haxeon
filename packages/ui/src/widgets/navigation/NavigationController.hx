@@ -93,8 +93,11 @@ class NavigationController implements Observable {
 	}
 }
 
-/** One screen in a NavigationStack: a stable id and a builder for its content. */
+/**
+ * One screen in a NavigationStack: a stable id and a builder for its content, given the controller whose stack shows it,
+ * so a screen can push and pop without capturing a controller that is made with the screen as its root.
+ */
 typedef NavigationEntry = {
 	id:String,
-	build:Void->View
+	build:NavigationController->View
 };

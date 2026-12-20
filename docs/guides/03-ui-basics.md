@@ -257,7 +257,8 @@ function tabs():Tabs {
 Because the selection is ordinary state, any code can switch tabs by setting `tab`.
 
 For screens that slide in over each other, as on a phone, the package has `NavigationStack` with a
-`NavigationController` (`push`, `pop`) in `haxeon.ui.widgets.navigation`.
+`NavigationController` (`push`, `pop`) in `haxeon.ui.widgets.navigation`. Each screen's builder is given the controller,
+so a screen pushes the next one itself: `{id: "detail", build: nav -> DetailScreen(nav)}`.
 
 ## Theming
 

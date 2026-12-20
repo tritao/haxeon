@@ -101,7 +101,7 @@ class NavigationScopesMain {
 		if (builds - outer > 20) return Expect.fail("check 3");
 		if (dismissed != 0) return Expect.fail("check 4");
 
-		var controller = new NavigationController({id: "home", build: () -> new Screen("home")});
+		var controller = new NavigationController({id: "home", build: _ -> new Screen("home")});
 		var stack:View = new NavigationStack(controller);
 		function buildStack():View return stack;
 		frame.deltaSeconds = 0.0;
@@ -109,7 +109,7 @@ class NavigationScopesMain {
 		var root = ui.root;
 		if (root == null || find(root, "screen-home") == null) return Expect.fail("check 5");
 		// The controller is observable: the push reruns the stack without a new outer build.
-		controller.push({id: "detail", build: () -> new Screen("detail")});
+		controller.push({id: "detail", build: _ -> new Screen("detail")});
 		ui.submit(new KeyedRoot("stack", buildStack), frame);
 		root = ui.root;
 		if (root == null || find(root, "screen-detail") == null
@@ -130,7 +130,7 @@ class NavigationScopesMain {
 		var ui = new UiContext(LayoutSession.create());
 		ui.verifyRetentionEvery = 1;
 		var frame = new LayoutFrame(300, 400);
-		var controller = new NavigationController({id: "home", build: () -> new NotesScreen("home")});
+		var controller = new NavigationController({id: "home", build: _ -> new NotesScreen("home")});
 		var stack:View = new NavigationStack(controller);
 		function build():View return stack;
 		ui.submit(new KeyedRoot("stack", build), frame);
@@ -140,7 +140,7 @@ class NavigationScopesMain {
 		if (notes == null) return Expect.fail("the home screen has no state");
 		notes.draft = "kept";
 		ui.submit(new KeyedRoot("stack", build), frame);
-		controller.push({id: "detail", build: () -> new NotesScreen("detail")});
+		controller.push({id: "detail", build: _ -> new NotesScreen("detail")});
 		frame.deltaSeconds = 0.05;
 		for (_ in 0...20) ui.submit(new KeyedRoot("stack", build), frame);
 		if (controller.pop() != true) return Expect.fail("the stack did not pop");
@@ -150,7 +150,7 @@ class NavigationScopesMain {
 			return Expect.fail("the home screen lost its draft below the top");
 		// The detail screen popped off is gone; pushed again, it starts afresh.
 		var before = ScreenNotes.made;
-		controller.push({id: "detail", build: () -> new NotesScreen("detail")});
+		controller.push({id: "detail", build: _ -> new NotesScreen("detail")});
 		for (_ in 0...20) ui.submit(new KeyedRoot("stack", build), frame);
 		if (ScreenNotes.made == before) return Expect.fail("a screen pushed again kept the state of the one popped");
 		ui.dispose();
@@ -210,11 +210,11 @@ class NavigationScopesMain {
 	public static function restyledMidSlide():Void {
 		var ui = new UiContext(LayoutSession.create());
 		var frame = new LayoutFrame(300, 400);
-		var controller = new NavigationController({id: "home", build: () -> new Screen("home")});
+		var controller = new NavigationController({id: "home", build: _ -> new Screen("home")});
 		var styleId = "first";
 		function build():View return new NavigationStack(controller, styleId:);
 		ui.submit(new KeyedRoot("stack", build), frame);
-		controller.push({id: "detail", build: () -> new Screen("detail")});
+		controller.push({id: "detail", build: _ -> new Screen("detail")});
 		frame.deltaSeconds = 0.05;
 		for (_ in 0...2) ui.submit(new KeyedRoot("stack", build), frame);
 		if (controller.transitionKind == 0) return Expect.fail("the push is not sliding");

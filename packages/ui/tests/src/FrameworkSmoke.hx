@@ -4783,7 +4783,7 @@ class FrameworkSmoke {
 		var context = new UiContext(LayoutSession.create(), fonts, light);
 		context.diagnose(diagnostics);
 		var bar = new BottomBar([], "", _ -> {});
-		var stack = new NavigationStack(new NavigationController({id: "home", build: () -> bar}));
+		var stack = new NavigationStack(new NavigationController({id: "home", build: _ -> bar}));
 		for (theme in [light, dark, light]) {
 			context.setTheme(theme);
 			var root = context.submit(new KeyedRoot("navigation", () -> stack), new LayoutFrame(256, 192));
