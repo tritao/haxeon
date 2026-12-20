@@ -44,6 +44,9 @@ typedef TypingRequest = {
 	/** When `keptTyped` is assembled from restored unchanged modules (ADR 0025, F5.3), source paths of unkept modules. */
 	final ?unkeptSources:Map<String, Bool>;
 
+	/** With `unkeptSources`: the natives and each declaration's checks are made again for every module (`ProgramTyper.setupAgain`). */
+	final ?setupAgain:Bool;
+
 	/** Previous build's native declaration order, used to preserve order when `unkeptSources` merges fresh and kept natives. */
 	final ?nativeOrder:Array<String>;
 
@@ -105,9 +108,11 @@ class Typer {
 	public static function type(semantic:SemanticProgram, request:TypingRequest):MeasuredTypedProgram {
 		var session = new compiler.types.typing.TypingSession(request.externals, request.specializations,
 			request.nativeAbiTarget, null, request.syntaxResolutions);
-		return new ProgramTyper(BodyTyper.fromSession(session),
+		var typer = new ProgramTyper(BodyTyper.fromSession(session),
 			request.reverseTypingOrder == true, request.nullSafety,
-			request.lambdaTrailingValues == true, request.everyMember == true).typeProgramMeasured(semantic,
+			request.lambdaTrailingValues == true, request.everyMember == true);
+		typer.setupAgain = request.setupAgain == true;
+		return typer.typeProgramMeasured(semantic,
 			request.selected,
 			request.requireMain != false, request.entryPoint, request.keptTyped, request.facts, request.retained,
 			request.kept, request.entrySpan, request.defaults, request.keepCheckedBodies == true,

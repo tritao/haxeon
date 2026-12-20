@@ -249,6 +249,12 @@ class ProgramTyper implements DeclarationTypeTable.DeclarationTyping {
 	 * typed; the program then fails with every recorded error, before anything is generated from the bodies. An error outside the
 	 * bodies (a declaration, a generated helper) stops typing where it is met, with the errors recorded before it.
 	 */
+	/**
+	 * Whether a build that keeps the typed declarations of some modules (`unkeptSources`) makes the natives and the checks of each
+	 * declaration again for every module: after a declaration changed, the kept modules' are not known to hold.
+	 */
+	public var setupAgain = false;
+
 	/** Previous build's declared classes, by name, for reusing unchanged field initializers when no declarations are kept. */
 	var previousClasses:Null<Map<String, TypedClass>> = null;
 
@@ -316,7 +322,10 @@ class ProgramTyper implements DeclarationTypeTable.DeclarationTyping {
 		this.retained = retained;
 		typesBodies = selected != null && !Maps.isEmpty(selected);
 		declarationsKept = keptTyped != null;
-		previousClasses = ProgramTyperReuse.indexPreviousClasses(keptTyped, retained, selected);
+		// A class typed again as a declaration keeps the initializers of the fields that are as they were, from the kept classes.
+		previousClasses = setupAgain && keptTyped != null && unkeptSources != null && selected != null
+			? [for (cached in keptTyped.classes) if (cached.specializationOrigin == null) cached.name => cached]
+			: ProgramTyperReuse.indexPreviousClasses(keptTyped, retained, selected);
 		session.keptHelpers = retained == null ? null : retained.helpers;
 		assembler.bindKeptUses(kept == null ? null : kept.typeUses, kept == null ? null : kept.keepTypeUses,
 			kept != null && kept.check);
@@ -375,15 +384,17 @@ class ProgramTyper implements DeclarationTypeTable.DeclarationTyping {
 		validateEnums(program.enums, semantic.replacedEnums, owners, kept != null && kept.check);
 		bodyTyper.expressionTyper.prepareNativeTypeAnnotations(program);
 		var partialKept = keptTyped != null && unkeptSources != null;
+		// Whether the natives and the checks of each declaration are kept with the declarations, or made again for every module.
+		var keptSetup = partialKept && !setupAgain;
 		inline function isUnkept(span:SourceSpan):Bool
 			return unkeptSources != null && unkeptSources.exists(span.file.origin.path);
-		var typedNatives:Array<TypedNative> = keptTyped == null ? []
-			: partialKept ? keptTyped.natives.copy() : keptTyped.natives;
+		var typedNatives:Array<TypedNative> = keptTyped == null || partialKept && setupAgain ? []
+			: keptSetup ? keptTyped.natives.copy() : keptTyped.natives;
 		var keptNativeCount = typedNatives.length;
 		assembler.registerAliasTypes(program.aliases, typedNatives, bodyTyper.lowerType);
 		if (keptTyped == null || partialKept)
 			for (fn in program.functions) {
-				if (partialKept && !isUnkept(fn.span))
+				if (keptSetup && !isUnkept(fn.span))
 					continue;
 				if (session.externals.exists(fn.name))
 					BodyTyper.fail(DiagnosticCode.DECLARATION_CONFLICT,
@@ -394,7 +405,7 @@ class ProgramTyper implements DeclarationTypeTable.DeclarationTyping {
 			}
 		if (keptTyped == null || partialKept)
 			for (classDecl in program.classes) {
-				if (partialKept && !isUnkept(classDecl.span))
+				if (keptSetup && !isUnkept(classDecl.span))
 					continue;
 				var defaultLibrary = externTyper.nativeLibrary(classDecl.name, classDecl.metadata),
 					externClass = classDecl.isExtern == true || defaultLibrary != null;
@@ -419,7 +430,7 @@ class ProgramTyper implements DeclarationTypeTable.DeclarationTyping {
 			}
 		if (keptTyped == null || partialKept)
 			for (abstractDecl in program.abstracts) {
-				if (partialKept && !isUnkept(abstractDecl.span))
+				if (keptSetup && !isUnkept(abstractDecl.span))
 					continue;
 				var defaultLibrary = abstractDecl.isExtern == true ? externTyper.nativeLibrary(abstractDecl.name,
 					abstractDecl.metadata) : null;
@@ -439,35 +450,35 @@ class ProgramTyper implements DeclarationTypeTable.DeclarationTyping {
 							resultOverride));
 					}
 			}
-		var addedNatives = partialKept && typedNatives.length > keptNativeCount
+		var addedNatives = keptSetup && typedNatives.length > keptNativeCount
 			? typedNatives.slice(keptNativeCount) : [];
-		if (partialKept && nativeOrder != null && nativeOrder.length > 0 && typedNatives.length > keptNativeCount)
+		if (keptSetup && nativeOrder != null && nativeOrder.length > 0 && typedNatives.length > keptNativeCount)
 			typedNatives = ProgramTyperReuse.orderNatives(typedNatives, nativeOrder);
 		if (keptTyped == null || partialKept) {
 			// A C native binding replaces a function's body, so only an extern function can carry one; on any other function the
 			// body would silently run instead of the native. (`@:hlNative` with a body binds the native, as in Haxe.)
 			for (fn in program.functions)
-				if ((!partialKept || isUnkept(fn.span)) && fn.isExtern != true)
+				if ((!keptSetup || isUnkept(fn.span)) && fn.isExtern != true)
 					rejectNativeBinding(fn, fn.name);
 			for (classDecl in program.classes)
-				if ((!partialKept || isUnkept(classDecl.span)) && classDecl.isExtern != true
+				if ((!keptSetup || isUnkept(classDecl.span)) && classDecl.isExtern != true
 					&& externTyper.nativeLibrary(classDecl.name, classDecl.metadata) == null)
 					for (method in classDecl.methods)
 						if (method.isExtern != true)
 							rejectNativeBinding(method, classDecl.name + "." + method.name);
 			for (abstractDecl in program.abstracts)
-				if ((!partialKept || isUnkept(abstractDecl.span)) && abstractDecl.isExtern != true)
+				if ((!keptSetup || isUnkept(abstractDecl.span)) && abstractDecl.isExtern != true)
 					for (method in abstractDecl.methods)
 						if (method.isExtern != true)
 							rejectNativeBinding(method, abstractDecl.name + "." + method.name);
 			for (abstractDecl in program.abstracts)
-				if (!partialKept || isUnkept(abstractDecl.span))
+				if (!keptSetup || isUnkept(abstractDecl.span))
 					AbstractProperties.validate(session, abstractDecl);
 			for (interfaceDecl in program.interfaces)
-				if (!partialKept || isUnkept(interfaceDecl.span))
+				if (!keptSetup || isUnkept(interfaceDecl.span))
 					InterfaceProperties.validate(interfaceDecl);
 			for (classDecl in program.classes)
-				if ((!partialKept || isUnkept(classDecl.span)) && classDecl.isExtern != true)
+				if ((!keptSetup || isUnkept(classDecl.span)) && classDecl.isExtern != true)
 					ClassProperties.validate(session, classDecl);
 		}
 		for (native in typedNatives)
@@ -512,7 +523,7 @@ class ProgramTyper implements DeclarationTypeTable.DeclarationTyping {
 					main.span));
 		}
 		function typeEnumDecl(enumDecl:compiler.syntax.Ast.AstEnum):TypedEnum
-			return {
+			return session.typeDeclaration(enumDecl.name, enumDecl.span.file.origin.path, NO_METHODS, () -> ({
 				name: enumDecl.name,
 				isRecursive: session.enumRepresentations.isRecursive(enumDecl.name),
 				equatable: DeclaredConformance.has(session,
@@ -534,30 +545,31 @@ class ProgramTyper implements DeclarationTypeTable.DeclarationTyping {
 						span: caseDecl.span
 					}],
 				span: enumDecl.span
-			};
+			}:TypedEnum));
 		function typeInterfaceDecl(interfaceDecl:compiler.syntax.Ast.AstInterface):TypedInterface
-			return {
-				name: interfaceDecl.name,
-				bases: [
-					for (base in interfaceDecl.bases)
-						if (!StructProperties.isConstraintSyntax(base)
-						&& session.interfaceDecls.exists(BodyTyper.inheritanceName(base)))
-						BodyTyper.inheritanceName(base)
-				],
-				methods: [for (method in interfaceDecl.methods) if (method.isDynamic != true)
-					{
-						name: method.name,
-						arguments: [
-							for (argument in method.arguments)
-								session.representation.resolveMethodArgument(TInstance(NominalKind.Interface,
-								DeclarationId.of(interfaceDecl.name),
-								[for (_ in interfaceDecl.typeParameters) TDynamic]),
-								interfaceDecl.name, argument)
-								.physical
-						],
-						result: erasureType(interfaceDecl, method.result, method.span)
-					}]
-			};
+			return session.typeDeclaration(interfaceDecl.name, interfaceDecl.span.file.origin.path,
+				interfaceDecl.methods, () -> ({
+					name: interfaceDecl.name,
+					bases: [
+						for (base in interfaceDecl.bases)
+							if (!StructProperties.isConstraintSyntax(base)
+							&& session.interfaceDecls.exists(BodyTyper.inheritanceName(base)))
+							BodyTyper.inheritanceName(base)
+					],
+					methods: [for (method in interfaceDecl.methods) if (method.isDynamic != true)
+						{
+							name: method.name,
+							arguments: [
+								for (argument in method.arguments)
+									session.representation.resolveMethodArgument(TInstance(NominalKind.Interface,
+									DeclarationId.of(interfaceDecl.name),
+									[for (_ in interfaceDecl.typeParameters) TDynamic]),
+									interfaceDecl.name, argument)
+									.physical
+							],
+							result: erasureType(interfaceDecl, method.result, method.span)
+						}]
+				}:TypedInterface));
 		var lazyPartial = partialKept && semantic.isLazy;
 		var unkeptInterfaces:Array<TypedInterface> = [];
 		var typedEnums = ProgramTyperReuse.mergeEnums(program.enums, keptTyped, partialKept, lazyPartial,
@@ -577,7 +589,7 @@ class ProgramTyper implements DeclarationTypeTable.DeclarationTyping {
 				(decl, sel) -> typeClass(decl, sel))
 				: ProgramTyperReuse.refreshPartialCachedClasses(program.classes, keptTyped.classes, selected,
 				refreshing,
-				unkeptSources, deferredBaseOwners, isExternClass, (decl, sel) -> typeClass(decl, sel)),
+				unkeptSources, deferredBaseOwners, isExternClass, (decl, sel) -> typeClass(decl, sel, setupAgain)),
 			typedFunctions:Array<TypedFunction> = [];
 		// Unchanged code keeps the generic owners and generated classes it uses, whether or not the declaration metadata of the
 		// previous program is reused. Owners are asked for again and typed from the current declarations, so a program that
@@ -671,7 +683,9 @@ class ProgramTyper implements DeclarationTypeTable.DeclarationTyping {
 			abstractFunctions = typeAbstractFunctions(program.abstracts, selected, selectedOwners, abstractUnits);
 			moduleFunctions = typeModuleFunctions(program.functions, selected, functionUnits);
 		}
-		if (keptTyped == null)
+		// After a declaration changed, the classes typed again had their bodies left for now, as a build that keeps no declaration
+		// leaves them: every declaration's errors come before any body's.
+		if (keptTyped == null || partialKept && setupAgain && !lazyPartial)
 			typedClasses = typeClassBodies(program, typedClasses, selected, classUnits);
 		var classBodiesDoneAt = Sys.time() * 1000.0;
 		var allocationAfterClassBodies = AllocationMeter.sample();
@@ -1950,6 +1964,68 @@ class ProgramTyper implements DeclarationTypeTable.DeclarationTyping {
 			session.mergeUnits(units);
 			return typed;
 		}
+		if (specialization != null)
+			return typeClassDeclaration(classDecl, selected, deferMethodBodies, specialization, fieldUnits);
+		// The declaration's record is of the declaration alone: its methods' bodies are units of their own, typed after it.
+		var typed = session.typeDeclaration(classDecl.name, classDecl.span.file.origin.path, classDecl.methods, () -> {
+			readInherited(classDecl);
+			return typeClassDeclaration(classDecl, selected, true, null, fieldUnits);
+		});
+		if (deferMethodBodies)
+			return typed;
+		var bodies = typeSingleClassBody(classDecl, typed, selected, fieldUnits ?? []);
+		return bodies == null ? typed : {
+			name: typed.name,
+			genericParameters: typed.genericParameters,
+			isValue: typed.isValue,
+			isFlat: typed.isFlat,
+			isPortable: typed.isPortable,
+			isNativeValue: typed.isNativeValue,
+			isNullSafe: typed.isNullSafe,
+			nativeLayouts: typed.nativeLayouts,
+			base: typed.base,
+			interfaces: typed.interfaces,
+			fields: typed.fields,
+			methods: bodies,
+			span: typed.span
+		};
+	}
+
+	static final NO_METHODS:Array<AstFunction> = [];
+
+	/**
+	 * Records that the declaration being typed read every base and interface of `classDecl`, and theirs: what it inherits,
+	 * overrides and implements, which its checks compare it with, is all of each.
+	 */
+	function readInherited(classDecl:AstClass):Void {
+		var pending:Array<String> = [], seen:Map<String, Bool> = [];
+		var base = classDecl.base;
+		if (base != null)
+			pending.push(BodyTyper.inheritanceName(base));
+		for (implemented in classDecl.interfaces)
+			pending.push(BodyTyper.inheritanceName(implemented));
+		while (pending.length > 0) {
+			var name = pending.pop();
+			if (name == null || seen.exists(name))
+				continue;
+			seen.set(name, true);
+			session.readDeclaration(name);
+			if (session.classDecls.exists(name)) {
+				var parent = session.classDecls.get(name), above = parent.base;
+				if (above != null)
+					pending.push(BodyTyper.inheritanceName(above));
+				for (implemented in parent.interfaces)
+					pending.push(BodyTyper.inheritanceName(implemented));
+			} else if (session.interfaceDecls.exists(name))
+				for (extended in session.interfaceDecls.get(name).bases)
+					if (!StructProperties.isConstraintSyntax(extended))
+						pending.push(BodyTyper.inheritanceName(extended));
+		}
+	}
+
+	function typeClassDeclaration(classDecl:AstClass, selected:Null<Map<String, Bool>>, deferMethodBodies:Bool,
+			specialization:Null<compiler.types.typing.TypeRepresentation.GenericOwnerRepresentation>,
+			fieldUnits:Null<Array<TypingOutput>>):TypedClass {
 		var isStruct = classDecl.isStruct == true,
 			requestedValue = isStruct || hasMetadata(classDecl.metadata, "value"),
 			isNativeValue = validateRepresentationMetadata(classDecl.metadata, requestedValue),

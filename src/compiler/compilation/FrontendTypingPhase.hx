@@ -218,6 +218,24 @@ class FrontendTypingPhase {
 				if (lazyRestart)
 					lazySlots = assembled.lazySlots;
 			}
+			// After a declaration changed, the session's typed declarations still hold for every module whose source is as it was
+			// and none of whose types read, as a declaration, a fact that changed (`DeclarationUnit`): the others are typed again,
+			// and so are the natives and each declaration's checks, which are the whole program's.
+			var invalidDeclarations = semanticAssembly.invalidDeclarations,
+				sessionTyped = context.state.typedDeclarations,
+				setupAgain = false;
+			if (keptTyped == null && context.session != null && !context.tolerateUnresolved && !lazyRestart
+				&& invalidDeclarations != null && sessionTyped != null) {
+				var again:Map<String, Bool> = [];
+				for (name in names) {
+					var state = context.state.modules.get(name);
+					if (state != null && (state.lastGoodRevision != state.revision || invalidDeclarations.exists(name)))
+						again.set(state.source.path, true);
+				}
+				keptTyped = sessionTyped;
+				unkeptSources = again;
+				setupAgain = true;
+			}
 			var settledLazy = lazyRestart && keptTyped != null && unkeptSources != null
 				&& Maps.isEmpty(unkeptSources) && Maps.isEmpty(selected);
 			var typedResult:compiler.types.Typer.MeasuredTypedProgram = settledLazy && keptTyped != null ? {
@@ -257,6 +275,7 @@ class FrontendTypingPhase {
 				nativeAbiTarget: context.nativeLayoutTarget(),
 				keptTyped: keptTyped,
 				unkeptSources: unkeptSources,
+				setupAgain: setupAgain,
 				nativeOrder: nativeOrder,
 				lazySlots: lazySlots,
 				facts: semanticAssembly.facts,

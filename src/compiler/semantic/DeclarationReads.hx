@@ -33,6 +33,12 @@ class DeclarationReads {
 	 */
 	public final programUnits:Map<String, Bool> = [];
 
+	/**
+	 * The file that declares the type of each declaration unit typed in this session (`DeclarationUnit`), by unit: its record is
+	 * kept with that file's module (`publishUnitReads`).
+	 */
+	public final declaredIn:Map<String, String> = [];
+
 	/** The units recording, outermost first; their frames are the database's top ones. */
 	final recordingUnits:Array<String> = [];
 

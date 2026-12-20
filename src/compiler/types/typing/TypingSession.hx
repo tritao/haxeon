@@ -755,6 +755,40 @@ class TypingSession implements compiler.types.analysis.PurityInference.PurityNam
 		return {typed: typed, output: Lambda.count(keyPaths.definitions) == keyPathCount ? unit : null};
 	}
 
+	/** Records that the unit being typed read all of type `name`'s declaration: its shape and its members. */
+	public function readDeclaration(name:String):Void {
+		var recorder = reads();
+		if (recorder != null) {
+			recorder.read(FactAspect.Shape, name);
+			recorder.read(FactAspect.Members, name);
+		}
+	}
+
+	/**
+	 * Types the declaration of the class, enum or interface `name`, which the file `path` declares, with `type` while recording what it reads as the type's
+	 * declaration unit (`DeclarationUnit`): its shape and members and the signatures of `methods`, which it is made from, and
+	 * what `type` looks up. Its output stays the caller's.
+	 */
+	public function typeDeclaration<T>(name:String, path:String, methods:Array<compiler.syntax.Ast.AstFunction>,
+			type:() -> T):T {
+		var recorder = reads();
+		if (recorder == null || recorder.unitsOnly)
+			return type();
+		var unit = compiler.semantic.DeclarationUnit.of(name);
+		recorder.declaredIn.set(unit, path);
+		recorder.begin(unit, false);
+		recorder.read(FactAspect.Shape, name);
+		recorder.read(FactAspect.Members, name);
+		for (method in methods)
+			recorder.readMember(FactAspect.Signature, name, method.name);
+		var typed = try type() catch (error:haxe.Exception) {
+			recorder.end();
+			throw error;
+		}
+		recorder.end();
+		return typed;
+	}
+
 	/**
 	 * Types the shape of owner specialization `name` (`ProgramTyper.typeOwnerShape`) in a unit of its own, merged at once: what it
 	 * reads is the specialization's, as when the drain types it, and what it asks for is the program's, not the requesting body's.

@@ -651,9 +651,23 @@ class FrontendLoweringPhase {
 			facts = context.state.declarationFacts,
 			owners = build.semanticAssembly.owners;
 		var specializationMethods:Null<Map<String, String>> = null;
+		var modulesByPath:Null<Map<String, String>> = null;
 		for (unit => read in reads.units) {
 			var module = unitModule(build, unit, owners)
 				?? build.semanticAssembly.defaultUnits.get(unit);
+			// A type's declaration is its module's, found by the file that declares it.
+			var declared = module == null ? reads.declaredIn.get(unit) : null;
+			if (declared != null) {
+				if (modulesByPath == null) {
+					modulesByPath = [];
+					for (name in build.names) {
+						var state = context.state.modules.get(name);
+						if (state != null)
+							modulesByPath.set(state.source.path, name);
+					}
+				}
+				module = modulesByPath.get(declared);
+			}
 			if (module == null && compiler.semantic.GeneratedNames.isOwnerSpecialization(unit)) {
 				if (specializationMethods == null)
 					specializationMethods = [
@@ -671,8 +685,9 @@ class FrontendLoweringPhase {
 			if (module == null)
 				continue;
 			// A unit typed for its errors alone uses nothing of the program's: what it used is kept only while code asks for it.
+			// A declaration asks for none either: the owners its fields name are the program's while a body uses them.
 			var specializations:Null<Array<Int>> = null;
-			if (!reads.checkOnly.exists(unit))
+			if (!reads.checkOnly.exists(unit) && declared == null)
 				for (fact in read)
 					if (facts.aspect(fact) == compiler.semantic.DeclarationFacts.FactAspect.Unit
 						&& compiler.semantic.GeneratedNames.isSpecialization(facts.name(fact))) {

@@ -131,6 +131,12 @@ typedef SemanticAssemblyResult = {
 	final staleModules:Map<String, Bool>;
 
 	final invalidated:Map<String, Bool>;
+
+	/**
+	 * The modules a class of which is to be typed again as a declaration (`DeclarationUnit`): its declaration read a fact that
+	 * changed since it was typed. Null when the build did not check its units against what changed (a first build).
+	 */
+	final ?invalidDeclarations:Null<Map<String, Bool>>;
 	final ?restoredDeclarationsValid:Bool;
 
 	/**
@@ -1285,6 +1291,9 @@ class SemanticAssembly {
 					programFunctions);
 		}
 
+		// The modules a class of which read, when its declaration was last typed, a fact that changed since; whether the units
+		// were checked at all, without which nothing says which declarations still hold.
+		var invalidDeclarations:Map<String, Bool> = [], declarationsChecked = false;
 		var invalid:Map<String, Bool> = [],
 			recordInvalidations = context.session != null || context.options.checkReuse
 				|| Sys.getEnv("HAXEON_EXPLAIN_INVALIDATION") != null,
@@ -1329,6 +1338,7 @@ class SemanticAssembly {
 				candidates.sort((left, right) -> left - right);
 			}
 			var changedUnits:Array<Int> = [], changes:Array<Int> = [];
+			declarationsChecked = true;
 			if (context.options.checkReuse && candidates != null)
 				checkUnitsReading(facts, candidates, inBuild);
 			function check(id:Int):Void {
@@ -1339,6 +1349,15 @@ class SemanticAssembly {
 				if (state == null)
 					return;
 				var unit = facts.name(id);
+				// A class's declaration is no body: it is typed again with its module's declarations (`invalidDeclarations`).
+				var declared = DeclarationUnit.declared(unit);
+				if (declared != null) {
+					if (facts.firstChanged(record, null) >= 0) {
+						changedUnits.push(id);
+						invalidDeclarations.set(record.module, true);
+					}
+					return;
+				}
 				var caller = record.specializations != null && state.revision == state.lastGoodRevision
 					&& !state.packageCode && owners.exists(unit) && state.units.hasTyped(unit);
 				changes.truncate(0);
@@ -2043,6 +2062,7 @@ class SemanticAssembly {
 			interfaceModules: interfaceModules,
 			staleModules: invalidModules,
 			invalidated: invalidated,
+			invalidDeclarations: declarationsChecked ? invalidDeclarations : null,
 			restoredDeclarationsValid: canReuseRestoredDeclarations && facts.declarationsChangedAt < facts.buildRevision
 				&& !reachMayDrop,
 			lazyRestart: stayLazy,
