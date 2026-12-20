@@ -7,6 +7,7 @@ import haxeon.ui.LayoutStyle;
 import haxeon.ui.core.BuildContext;
 import haxeon.ui.core.Key;
 import haxeon.ui.core.RenderNode;
+import haxeon.ui.core.Shared;
 import haxeon.ui.core.Stateful;
 import haxeon.ui.core.View;
 import haxeon.ui.core.ViewRoot;
@@ -39,7 +40,7 @@ internal class VirtualRange {
 }
 
 /** A collection a virtual window shows: it chooses the rows for the offset, and describes each. */
-internal interface VirtualRows {
+internal interface VirtualRows extends Reference {
 	/**
 	 * Fills `range` with the rows for the offset now. The window runs again when what this reads changes, the offset
 	 * among it.
@@ -70,16 +71,18 @@ internal struct VirtualWindow implements Stateful<VirtualWindowState> implements
 	static final AfterKey = Key("after");
 
 
+	// The collection's own object for this build: a new one, or a new generation, is a new description.
+	final rows:Shared<VirtualRows>;
+	final generation:Int;
+
 	/** A window over `rows`; a new `generation` describes rows that may differ, so the window builds them all. */
-	public function new(final rows:VirtualRows, final generation:Int) {}
+	public function new(rows:VirtualRows, generation:Int) {
+		this.rows = Shared(rows);
+		this.generation = generation;
+	}
 
 	public function kind():StyleType
 		return Kind;
-
-	/** Whether `other` describes the same VirtualWindow. */
-	public function equals(other:VirtualWindow):Bool {
-		return other.rows == rows && other.generation == generation;
-	}
 
 	public function createState(context:BuildContext):VirtualWindowState
 		return VirtualWindowState();
@@ -87,13 +90,13 @@ internal struct VirtualWindow implements Stateful<VirtualWindowState> implements
 	public function body(context:BuildContext, state:VirtualWindowState):ViewRoot {
 		var range = state.range;
 		range.rowsChanged = false;
-		rows.measureRows(context, range);
+		rows.value.measureRows(context, range);
 		var keys = state.nextKeys;
 		keys.truncate(0);
 		state.seen.clear();
 		for (index in range.first...range.last) {
 			// Prefixed, so a row's key never meets the spacers'.
-			var key = "item:" + rows.rowKey(index);
+			var key = "item:" + rows.value.rowKey(index);
 			if (state.seen.exists(key)) throw Exception('A virtual collection has two rows with the key $key');
 			state.seen.set(key, true);
 			keys.push(key);
@@ -118,7 +121,7 @@ internal struct VirtualWindow implements Stateful<VirtualWindowState> implements
 		var views:Array<Keyed> = [Keyed("before", spacer(range.before))];
 		for (offset in 0...state.nextKeys.length) {
 			var key = state.nextKeys[offset];
-			views.push(Keyed(key, rows.rowView(range.first + offset, key)));
+			views.push(Keyed(key, rows.value.rowView(range.first + offset, key)));
 		}
 		views.push(Keyed("after", spacer(range.after)));
 		var style = range.contentStyle;
@@ -163,9 +166,9 @@ internal struct VirtualWindow implements Stateful<VirtualWindowState> implements
 		for (offset in 0...keys.length) {
 			var index = range.first + offset;
 			var node = kept.get(keys[offset]);
-			if (node != null) rows.keepRow(context, index, node);
+			if (node != null) rows.value.keepRow(context, index, node);
 			else node = @:privateAccess context.buildKeyed(Key(keys[offset]),
-				rows.rowView(index, keys[offset])).node();
+				rows.value.rowView(index, keys[offset])).node();
 			var at = offset + 1;
 			if (column.children[at] == node) continue;
 			if (node.parent == column) node.detach();

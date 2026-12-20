@@ -51,8 +51,8 @@ internal class VirtualViewport {
 		return value == value && value - value == 0.0;
 }
 
-/** Shared materialization policy for virtual collection controls. */
-class VirtualizationPolicy {
+/** Shared materialization policy for virtual collection controls: a value, equal to any policy with the same overscans. */
+struct VirtualizationPolicy implements Equatable {
 	/** How many items before the visible ones are built, so scrolling back shows them at once. */
 	public final leadingOverscan:Int;
 	/** How many items after the visible ones are built. */

@@ -1,5 +1,7 @@
 package haxeon.ui.widgets.collections;
 
+import haxeon.ui.core.Handler;
+import haxeon.ui.core.Shared;
 import haxeon.ui.core.ViewRoot;
 import haxeon.ui.style.StyleType;
 
@@ -40,7 +42,7 @@ struct ListView implements Stateful<ListViewState> implements Equatable {
 	 */
 
 	/** Where the items come from: their count, keys, heights and views. */
-	public final model:ListViewModel;
+	public final model:Shared<ListViewModel>;
 
 	/** The visible viewport's box, inside which the content scrolls. */
 	public final viewportStyle:LayoutStyle;
@@ -52,13 +54,13 @@ struct ListView implements Stateful<ListViewState> implements Equatable {
 	 * The caller's scroll position, to read or move it. Without one the list keeps its own, which lives as long as its
 	 * mount.
 	 */
-	public final controller:Null<ScrollController>;
+	public final controller:Null<Shared<ScrollController>>;
 
 	/**
 	 * The caller's selection, and its way to select or scroll to an item. Without one the list keeps its own, which
 	 * lives as long as its mount.
 	 */
-	public final listController:Null<ListController>;
+	public final listController:Null<Shared<ListController>>;
 
 	/**
 	 * The item the caller selects, or -1 for none. The list takes it when the caller gives a different one; the user's
@@ -67,21 +69,21 @@ struct ListView implements Stateful<ListViewState> implements Equatable {
 	public final selectedIndex:Int;
 
 	/** Called with the newly selected index when the user selects an item. */
-	public final onSelectionChanged:Null<Int->Void>;
+	public final onSelectionChanged:Null<Handler<Int->Void>>;
 
 	/**
 	 * Called with an item's index when the user activates it, by Enter or Space, or by a primary click with
 	 * `activateOnClick`.
 	 */
-	public final onItemActivated:Null<Int->Void>;
+	public final onItemActivated:Null<Handler<Int->Void>>;
 	/** Opt in for launcher lists whose primary click invokes the selected item. */
 	public final activateOnClick:Bool;
 
 	/** Called with each scroll event the list handles. */
-	public final onScroll:Null<UiEvent->Void>;
+	public final onScroll:Null<Handler<UiEvent->Void>>;
 
 	internal final fallbackViewportHeight:Float;
-	final itemMetadata:Null<ListViewItemMetadata>;
+	final itemMetadata:Null<Shared<ListViewItemMetadata>>;
 
 	/**
 	 * A list of `model`'s items, `viewportHeight` pixels tall unless `viewportStyle` says otherwise, with
@@ -102,41 +104,31 @@ struct ListView implements Stateful<ListViewState> implements Equatable {
 		if (model == null || viewportHeight <= 0.0 || !finite(viewportHeight)
 			|| selectedIndex < -1)
 			throw Exception("ListView requires model, and valid viewport height");
-		this.model = model;
-		this.itemMetadata = itemMetadata;
+		this.model = Shared(model);
+		this.itemMetadata = itemMetadata == null ? null : Shared(itemMetadata);
 		this.viewportStyle = viewportStyle ?? defaultViewportStyle(viewportHeight);
-		this.controller = controller;
-		this.listController = listController;
+		this.controller = controller == null ? null : Shared(controller);
+		this.listController = listController == null ? null : Shared(listController);
 		this.fallbackViewportHeight = viewportHeight;
 		this.selectedIndex = selectedIndex;
-		this.onSelectionChanged = onSelectionChanged;
-		this.onItemActivated = onItemActivated;
+		this.onSelectionChanged = onSelectionChanged == null ? null : Handler(onSelectionChanged);
+		this.onItemActivated = onItemActivated == null ? null : Handler(onItemActivated);
 		this.virtualization = virtualization == null ? VirtualizationPolicy() : virtualization;
 		this.activateOnClick = activateOnClick;
-		this.onScroll = onScroll;
+		this.onScroll = onScroll == null ? null : Handler(onScroll);
 	}
 
 	public function kind():StyleType
 		return Kind;
 
-	/** Whether `other` describes the same ListView. */
-	public function equals(other:ListView):Bool {
-		return model == other.model && controller == other.controller
-			&& listController == other.listController && selectedIndex == other.selectedIndex
-			&& onSelectionChanged == other.onSelectionChanged && onItemActivated == other.onItemActivated
-			&& activateOnClick == other.activateOnClick && onScroll == other.onScroll
-			&& itemMetadata == other.itemMetadata && virtualization == other.virtualization
-			&& fallbackViewportHeight == other.fallbackViewportHeight
-			&& std.Diff.mask(viewportStyle, other.viewportStyle) == 0;
-	}
-
 	public function createState(context:BuildContext):ListViewState
 		return ListViewState();
 
 	public function body(context:BuildContext, state:ListViewState):ViewRoot {
-		var scroll = this.controller ?? state.scroll;
+		var scroll = this.controller?.value ?? state.scroll;
 		scroll.seedViewport(0.0, viewportStyle.height.sizing == LayoutSizing.Fixed ? viewportStyle.height.value : 0.0);
-		var list = state.attach(this, scroll, context);
+		var latest:Void->ListView = context.latest();
+		var list = state.attach(this, latest, scroll, context);
 		// A range revealed since the last frame moves the offset now, so the window is built where it lands.
 		scroll.revealBeforeBuild();
 		list.ensureModelMetrics(context);
@@ -146,7 +138,8 @@ struct ListView implements Stateful<ListViewState> implements Equatable {
 		list.generation++;
 		// The window is a scope of its own, the one part that reads the offset: a scroll runs it alone.
 		var viewport = ScrollView(VirtualWindow(ListRows(list, list.shownSelection()),
-			list.generation), viewportStyle, ScrollAxis.Vertical, scroll, onScroll:);
+			list.generation), viewportStyle, ScrollAxis.Vertical, scroll,
+			onScroll: onScroll == null ? null : event -> latest().onScroll?.call(event));
 		var root = context.createNode(context.rootId("list"), LayoutVisualKind.Box);
 		var rootStyle = root.style;
 		rootStyle.width = viewportStyle.width;
@@ -161,10 +154,10 @@ struct ListView implements Stateful<ListViewState> implements Equatable {
 		return root;
 	}
 
-	internal function itemEnabled(index:Int):Bool return itemMetadata == null || itemMetadata.enabledAt(index);
+	internal function itemEnabled(index:Int):Bool return itemMetadata == null || itemMetadata.value.enabledAt(index);
 
 	internal function itemLabel(index:Int):Null<String> return itemMetadata == null
-		? null : itemMetadata.labelAt(index);
+		? null : itemMetadata.value.labelAt(index);
 
 	static function defaultViewportStyle(height:Float):LayoutStyle {
 		var result = LayoutStyle {width = LayoutAxis.grow(), height = LayoutAxis.fixed(height)};
@@ -182,9 +175,13 @@ class ListViewState implements Disposable {
 
 	internal function new() {}
 
-	/** Attaches the list's controller, the caller's or its own, to `view` and `scroll`. */
-	internal function attach(view:ListView, scroll:ScrollController, context:BuildContext):ListController {
-		var list = view.listController;
+	/**
+	 * Attaches the list's controller, the caller's or its own, to `view` and `scroll`; the controller reads the list
+	 * through `latest`, its newest description.
+	 */
+	internal function attach(view:ListView, escaping latest:Void->ListView, scroll:ScrollController,
+			context:BuildContext):ListController {
+		var list = view.listController?.value;
 		if (list == null) {
 			list = own;
 			if (list == null) {
@@ -195,7 +192,7 @@ class ListViewState implements Disposable {
 		var previous = attached;
 		if (previous != null && previous != list) previous.detach(this);
 		attached = list;
-		list.attach(this, view, scroll, context);
+		list.attach(this, view, latest, scroll, context);
 		return list;
 	}
 
@@ -231,7 +228,10 @@ class ListController {
 	var selected:Int = -1;
 	/** The selection the list's caller last gave, which only a different one replaces. */
 	var given:Int = -2;
-	var view:Null<ListView> = null;
+	/** The mounted list's newest description, for the callbacks and inputs it reads after the build. */
+	var latest:Null<Void->ListView> = null;
+	/** The model the controller measured, so another model's items drop what it measured. */
+	var attachedModel:Null<ListViewModel> = null;
 	var mount:Null<ListViewState> = null;
 	var attachedContext:Null<BuildContext> = null;
 	var attachedFrame:Int = -1;
@@ -267,8 +267,7 @@ class ListController {
 		if (index == shownSelection()) return false;
 		selected = index;
 		revision.value++;
-		var changed = list.onSelectionChanged;
-		if (changed != null) changed(index);
+		list.onSelectionChanged?.call(index);
 		return true;
 	}
 
@@ -281,15 +280,16 @@ class ListController {
 		return scroll.jumpTo(scroll.offsetX, extentIndex == null ? 0.0 : requiredExtentIndex().startOffset(index));
 	}
 
-	internal function attach(mount:ListViewState, view:ListView, scroll:ScrollController, context:BuildContext):Void {
+	internal function attach(mount:ListViewState, view:ListView, escaping latest:Void->ListView,
+			scroll:ScrollController, context:BuildContext):Void {
 		// Another mount that attached in this frame shows the list too. One from an earlier frame is a list that moved:
 		// it mounts in its new place before its old mount is released, and the new mount takes the controller over.
 		var current = this.mount;
 		var frame = context.frameSerial;
 		if (current != null && current != mount && attachedContext == context && attachedFrame == frame)
 			throw Exception("A ListController serves one mounted list at a time");
-		var previous = this.view;
-		if (previous != null && previous.model != view.model) {
+		var previousModel = attachedModel;
+		if (previousModel != null && previousModel != view.model.value) {
 			// Another model's items: nothing measured for the old one holds.
 			cachedCount = -1;
 			extentIndex = null;
@@ -300,7 +300,8 @@ class ListController {
 		this.mount = mount;
 		attachedContext = context;
 		attachedFrame = frame;
-		this.view = view;
+		attachedModel = view.model.value;
+		this.latest = latest;
 		this.scroll = scroll;
 	}
 
@@ -309,7 +310,8 @@ class ListController {
 		this.mount = null;
 		attachedContext = null;
 		attachedFrame = -1;
-		view = null;
+		latest = null;
+		attachedModel = null;
 		scroll = null;
 		itemIds.clear();
 		pendingFocusIndex = -1;
@@ -339,8 +341,7 @@ class ListController {
 	}
 
 	internal function activateItem(index:Int):Void {
-		var activated = required().onItemActivated;
-		if (activated != null) activated(index);
+		required().onItemActivated?.call(index);
 	}
 
 	internal function activateOnClick():Bool return required().activateOnClick;
@@ -413,7 +414,7 @@ class ListController {
 	internal function rowView(index:Int, selection:Int):View {
 		var list = required();
 		var window = requiredExtentIndex();
-		return ListViewRow(this, list.model, itemKeyAt(index), cachedCount, index, window.extentAt(index),
+		return ListViewRow(Shared(this), list.model, itemKeyAt(index), cachedCount, index, window.extentAt(index),
 			selection == index, list.itemLabel(index), list.itemEnabled(index));
 	}
 
@@ -430,7 +431,7 @@ class ListController {
 			return;
 		}
 		var list = required();
-		var model = list.model;
+		var model = list.model.value;
 		var dependencyMark = context == null ? -1 : context.dependencyMarker();
 		var count = model.count();
 		if (count < 0) throw Exception("ListView model count must be non-negative");
@@ -458,7 +459,7 @@ class ListController {
 
 	function measureWindow(context:BuildContext, first:Int, last:Int):Bool {
 		if (extentIndex == null || cachedUniform) return false;
-		var model = required().model;
+		var model = required().model.value;
 		var indexMetrics = requiredExtentIndex();
 		var changed = false;
 		for (index in first...last) {
@@ -494,16 +495,16 @@ class ListController {
 	internal function itemKeyAt(index:Int):String {
 		var cached = itemKeys.get(index);
 		if (cached != null) return cached;
-		var itemKey = required().model.keyAt(index);
+		var itemKey = required().model.value.keyAt(index);
 		if (itemKey == null || itemKey.isEmpty()) throw Exception('ListView item $index has an empty key');
 		itemKeys.set(index, itemKey);
 		return itemKey;
 	}
 
 	function required():ListView {
-		var result = view;
+		var result = latest;
 		if (result == null) throw Exception("The ListController's list is not mounted");
-		return result;
+		return result();
 	}
 
 	function requiredScroll():ScrollController {
@@ -542,25 +543,17 @@ private struct ListViewRow implements Component implements Equatable {
 	public static final Kind = StyleType("list-view-row");
 
 
-	public function new(final list:ListController, final model:ListViewModel, final itemKey:String, final setSize:Int,
+	public function new(final list:Shared<ListController>, final model:Shared<ListViewModel>, final itemKey:String,
+			final setSize:Int,
 			final index:Int, final extent:Float,
 			final selected:Bool, final label:Null<String>, final enabled:Bool) {}
 
 	public function kind():StyleType
 		return Kind;
 
-	/** Whether `other` describes the same ListViewRow. */
-	public function equals(other:ListViewRow):Bool {
-		return other.list == list && other.model == model && other.itemKey == itemKey && other.setSize == setSize
-			&& other.index == index
-			&& other.extent == extent && other.selected == selected && other.label == label
-			&& other.enabled == enabled;
-	}
-
-
 	public function body(context:BuildContext):ViewRoot {
 		// Built here, so what the item reads reruns this row alone.
-		var child = model.buildItem(index);
+		var child = model.value.buildItem(index);
 		if (child == null) throw Exception('ListView model returned null for index $index');
 		var style = LayoutStyle {
 			width = LayoutAxis.grow(),
@@ -576,7 +569,7 @@ private struct ListViewRow implements Component implements Equatable {
 			actions: enabled ? AccessibilityAction.Activate | AccessibilityAction.Select : AccessibilityAction.empty(),
 			setSize:, positionInSet: index + 1);
 		if (enabled) {
-			var row = index, owner = list;
+			var row = index, owner = list.value;
 			var onKey = (event:UiEvent) -> owner.handleItemKey(context, row, event);
 			node.on(UiEventKind.Click, event -> {
 				owner.select(row);
@@ -590,13 +583,13 @@ private struct ListViewRow implements Component implements Equatable {
 			node.on(UiEventKind.KeyRepeat, onKey);
 		}
 		node.add(context.buildKeyed(Key('item:$itemKey'), child));
-		list.rowBuilt(context, index, node.id);
+		list.value.rowBuilt(context, index, node.id);
 		return node;
 	}
 }
 
 /** Optional row metadata for lists whose items need names or disabled states. */
-interface ListViewItemMetadata {
+interface ListViewItemMetadata extends Reference {
 	/** The item's name, which type-ahead matches and assistive technology announces. */
 	function labelAt(index:Int):String;
 	/** Whether the item can be selected. */
@@ -618,7 +611,7 @@ interface ListViewItemMetadata {
  * when only the sparse estimate is available. Variable-height models should
  * expect anchor corrections as rows are seen.
  */
-interface ListViewModel {
+interface ListViewModel extends Reference {
 	/** How many items there are. */
 	function count():Int;
 	/** The key of the item at `index`: stable while the item is in the model. */

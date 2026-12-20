@@ -4,6 +4,8 @@ import haxeon.ui.core.BuildContext;
 import haxeon.ui.core.View;
 import haxeon.ui.core.ViewRoot;
 import haxeon.ui.widgets.Keyed;
+import haxeon.ui.widgets.collections.VirtualGrid;
+import haxeon.ui.widgets.collections.VirtualList;
 import haxeon.ui.widgets.layout.Column;
 import haxeon.ui.widgets.layout.Row;
 import haxeon.ui.widgets.layout.Spacer;
@@ -45,4 +47,19 @@ class PlainView implements View {
 	if (TrackedScope("scope", body) != TrackedScope("scope", body)) return Expect.fail("the same body differs");
 	if (TrackedScope("scope", body) == TrackedScope("scope", () -> (Text("tracked"):View)))
 		Expect.fail("a new body function is equal");
+}
+
+/**
+ * A virtual collection described again with the same builders is equal, its default virtualization policy a value; a
+ * new builder function is a new description.
+ */
+@:test function virtualCollectionsCompareByBuilders():Void {
+	var item = (index:Int) -> (Text('item $index'):View);
+	if (VirtualList(10, 20.0, item) != VirtualList(10, 20.0, item)) return Expect.fail("the same list differs");
+	if (VirtualList(10, 20.0, item) == VirtualList(10, 20.0, index -> Text('item $index')))
+		return Expect.fail("a new item builder is equal");
+	var cell = (row:Int, column:Int) -> (Text('$row,$column'):View);
+	if (VirtualGrid(4, 3, 20.0, 40.0, cell, onCellActivate: (_, _) -> {})
+		!= VirtualGrid(4, 3, 20.0, 40.0, cell, onCellActivate: (_, _) -> {}))
+		Expect.fail("a grid with a new callback differs");
 }

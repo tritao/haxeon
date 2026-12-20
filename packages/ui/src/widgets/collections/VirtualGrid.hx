@@ -1,6 +1,9 @@
 package haxeon.ui.widgets.collections;
 
+import haxeon.ui.core.Builder;
+import haxeon.ui.core.Handler;
 import haxeon.ui.core.RenderNode;
+import haxeon.ui.core.Shared;
 import haxeon.ui.core.ViewRoot;
 import haxeon.ui.style.StyleType;
 
@@ -55,14 +58,14 @@ struct VirtualGrid implements Stateful<VirtualGridState> implements Equatable {
 	 * The caller's scroll position, to read or move it. Without one the grid keeps its own, which lives as long as its
 	 * mount.
 	 */
-	public final controller:Null<ScrollController>;
+	public final controller:Null<Shared<ScrollController>>;
 
-	final cellBuilder:Int->Int->View;
-	final keyForCell:Null<Int->Int->String>;
-	final onCellActivate:Null<Int->Int->Void>;
-	final cellSelected:Null<Int->Int->Bool>;
-	final onCellKeyDown:Null<Int->Int->NodeId->UiEvent->Void>;
-	final onCellBuilt:Null<Int->Int->NodeId->Void>;
+	final cellBuilder:Builder<Int->Int->View>;
+	final keyForCell:Null<Builder<Int->Int->String>>;
+	final onCellActivate:Null<Handler<Int->Int->Void>>;
+	final cellSelected:Null<Builder<Int->Int->Bool>>;
+	final onCellKeyDown:Null<Handler<Int->Int->NodeId->UiEvent->Void>>;
+	final onCellBuilt:Null<Handler<Int->Int->NodeId->Void>>;
 	final columnWidths:Null<Array<Float>>;
 	final fallbackViewportWidth:Float;
 	final fallbackViewportHeight:Float;
@@ -96,12 +99,12 @@ struct VirtualGrid implements Stateful<VirtualGridState> implements Equatable {
 		this.columnCount = columnCount;
 		this.rowHeight = rowHeight;
 		this.columnWidth = columnWidth;
-		this.cellBuilder = cellBuilder;
-		this.keyForCell = keyForCell;
-		this.onCellActivate = onCellActivate;
-		this.cellSelected = cellSelected;
-		this.onCellKeyDown = onCellKeyDown;
-		this.onCellBuilt = onCellBuilt;
+		this.cellBuilder = Builder(cellBuilder);
+		this.keyForCell = keyForCell == null ? null : Builder(keyForCell);
+		this.onCellActivate = onCellActivate == null ? null : Handler(onCellActivate);
+		this.cellSelected = cellSelected == null ? null : Builder(cellSelected);
+		this.onCellKeyDown = onCellKeyDown == null ? null : Handler(onCellKeyDown);
+		this.onCellBuilt = onCellBuilt == null ? null : Handler(onCellBuilt);
 		if (columnWidths != null
 			&& columnWidths.length != columnCount)
 			throw Exception("VirtualGrid column extents must match the column count");
@@ -111,7 +114,7 @@ struct VirtualGrid implements Stateful<VirtualGridState> implements Equatable {
 		this.virtualization = virtualization == null ? VirtualizationPolicy() : virtualization;
 		this.viewportStyle = viewportStyle == null ? defaultViewportStyle(viewportWidth,
 			viewportHeight) : viewportStyle;
-		this.controller = controller;
+		this.controller = controller == null ? null : Shared(controller);
 		this.fallbackViewportWidth = viewportWidth;
 		this.fallbackViewportHeight = viewportHeight;
 	}
@@ -119,36 +122,16 @@ struct VirtualGrid implements Stateful<VirtualGridState> implements Equatable {
 	public function kind():StyleType
 		return Kind;
 
-	/** Whether `other` describes the same VirtualGrid. */
-	public function equals(other:VirtualGrid):Bool {
-		return rowCount == other.rowCount && columnCount == other.columnCount
-			&& rowHeight == other.rowHeight && columnWidth == other.columnWidth && cellBuilder == other.cellBuilder
-			&& keyForCell == other.keyForCell && controller == other.controller
-			&& onCellActivate == other.onCellActivate && cellSelected == other.cellSelected
-			&& onCellKeyDown == other.onCellKeyDown && onCellBuilt == other.onCellBuilt
-			&& sameWidths(columnWidths, other.columnWidths) && virtualization == other.virtualization
-			&& fallbackViewportWidth == other.fallbackViewportWidth
-			&& fallbackViewportHeight == other.fallbackViewportHeight
-			&& std.Diff.mask(viewportStyle, other.viewportStyle) == 0;
-	}
-
-	static function sameWidths(a:Null<Array<Float>>, b:Null<Array<Float>>):Bool {
-		if (a == null || b == null) return a == b;
-		if (a.length != b.length) return false;
-		for (index in 0...a.length) if (a[index] != b[index]) return false;
-		return true;
-	}
-
 	public function createState(context:BuildContext):VirtualGridState
 		return VirtualGridState();
 
 	public function body(context:BuildContext, state:VirtualGridState):ViewRoot {
-		var controller = this.controller ?? state.scroll;
+		var controller = this.controller?.value ?? state.scroll;
 		controller.seedViewport(viewportStyle.width.sizing == LayoutSizing.Fixed ? viewportStyle.width.value : 0.0,
 			viewportStyle.height.sizing == LayoutSizing.Fixed ? viewportStyle.height.value : 0.0);
 		state.generation++;
 		// The window is a scope of its own, the one part that reads the offset: a scroll runs it alone.
-		var scroll = ScrollView(VirtualWindow(GridRows(this, state, controller), state.generation),
+		var scroll = ScrollView(VirtualWindow(GridRows(this, state, controller, context.latest()), state.generation),
 			viewportStyle,
 			ScrollAxis.Both, controller);
 		var root = context.createNode(context.rootId("grid"), LayoutVisualKind.Box);
@@ -209,10 +192,17 @@ struct VirtualGrid implements Stateful<VirtualGridState> implements Equatable {
 		};
 	}
 
-	function rowView(state:VirtualGridState, row:Int):View
+	/**
+	 * Row `row`, its callbacks forwarding to the newest description's (`latest`): a kept row is described again with
+	 * the caller's new callbacks only when the grid is.
+	 */
+	function rowView(state:VirtualGridState, row:Int, latest:Void->VirtualGrid):View
 		return VirtualGridRow(row, rowCount, columnCount, rowHeight, columnWidth, columnWidths,
 			state.firstColumn, state.lastColumn, state.beforeWidth, state.afterWidth, state.contentWidth, cellBuilder,
-			keyForCell, onCellActivate, cellSelected, onCellKeyDown, onCellBuilt);
+			keyForCell, onCellActivate == null ? null : Handler((r, c) -> latest().onCellActivate?.call(r, c)),
+			cellSelected,
+			onCellKeyDown == null ? null : Handler((r, c, id, event) -> latest().onCellKeyDown?.call(r, c, id, event)),
+			onCellBuilt == null ? null : Handler((r, c, id) -> latest().onCellBuilt?.call(r, c, id)));
 
 	static function defaultViewportStyle(width:Float, height:Float):LayoutStyle {
 		var result = LayoutStyle {width = LayoutAxis.fixed(width), height = LayoutAxis.fixed(height)};
@@ -226,8 +216,6 @@ private struct VirtualGridRow implements Component implements Equatable {
 	/** The kind of component it is, "virtual-grid-row". */
 	public static final Kind = StyleType("virtual-grid-row");
 
-	final cellBuilder:Int->Int->View;
-
 	public function new(final rowIndex:Int,
 			final rowCount:Int,
 			final columnCount:Int,
@@ -239,22 +227,16 @@ private struct VirtualGridRow implements Component implements Equatable {
 			final beforeWidth:Float,
 			final afterWidth:Float,
 			final contentWidth:Float,
-			escaping cellBuilder:Int->Int->View,
-			final keyForCell:Null<Int->Int->String>,
-			final onCellActivate:Null<Int->Int->Void>,
-			final cellSelected:Null<Int->Int->Bool>,
-			final onCellKeyDown:Null<Int->Int->NodeId->UiEvent->Void>,
-			final onCellBuilt:Null<Int->Int->NodeId->Void>) {
-		this.cellBuilder = cellBuilder;
-	}
+			final cellBuilder:Builder<Int->Int->View>,
+			final keyForCell:Null<Builder<Int->Int->String>>,
+			final onCellActivate:Null<Handler<Int->Int->Void>>,
+			final cellSelected:Null<Builder<Int->Int->Bool>>,
+			final onCellKeyDown:Null<Handler<Int->Int->NodeId->UiEvent->Void>>,
+			final onCellBuilt:Null<Handler<Int->Int->NodeId->Void>>) {}
 
-	/** A row is a component, so what its cells read runs it again alone; a new description always builds it again. */
+	/** A row is a component, so what its cells read runs it again alone. */
 	public function kind():StyleType
 		return Kind;
-
-	/** Never equal: its cell builders read the caller's state as it is now. */
-	public function equals(other:VirtualGridRow):Bool
-		return false;
 
 	public function body(context:BuildContext):ViewRoot {
 		{
@@ -262,10 +244,10 @@ private struct VirtualGridRow implements Component implements Equatable {
 			children.push(Keyed("before",
 				Spacer(LayoutAxis.fixed(beforeWidth), LayoutAxis.grow())));
 			for (column in firstColumn...lastColumn) {
-				var cellKey = keyForCell == null ? '$rowIndex:$column' : keyForCell(rowIndex, column);
+				var cellKey = keyForCell == null ? '$rowIndex:$column' : keyForCell.call(rowIndex, column);
 				if (cellKey == null
 					|| cellKey.isEmpty()) throw Exception('VirtualGrid cell $rowIndex,$column has an empty key');
-				var cell = cellBuilder(rowIndex, column);
+				var cell = cellBuilder.call(rowIndex, column);
 				if (cell == null) throw Exception('VirtualGrid cell builder returned null for $rowIndex,$column');
 				var cellWidth = columnWidths == null ? columnWidth : columnWidths[column];
 				children.push(Keyed('cell:$cellKey',
@@ -276,10 +258,10 @@ private struct VirtualGridRow implements Component implements Equatable {
 					cellWidth,
 					rowIndex,
 					column,
-					onCellActivate,
-					cellSelected,
-					onCellKeyDown,
-					onCellBuilt)));
+					onCellActivate?.call,
+					cellSelected?.call,
+					onCellKeyDown?.call,
+					onCellBuilt?.call)));
 			}
 			children.push(Keyed("after",
 				Spacer(LayoutAxis.fixed(afterWidth), LayoutAxis.grow())));
@@ -346,14 +328,15 @@ private class VirtualGridCell implements View {
 /** A grid's rows, as its window asks for them. */
 private class GridRows implements VirtualRows {
 
-	public function new(final grid:VirtualGrid, final state:VirtualGridState, final controller:ScrollController) {}
+	public function new(final grid:VirtualGrid, final state:VirtualGridState, final controller:ScrollController,
+			final escaping latest:Void->VirtualGrid) {}
 
 	public function measureRows(context:BuildContext, range:VirtualRange):Void
 		@:privateAccess grid.measureRows(state, controller, range);
 
 	public function rowKey(index:Int):String return '$index';
 
-	public function rowView(index:Int, scopeKey:String):View return @:privateAccess grid.rowView(state, index);
+	public function rowView(index:Int, scopeKey:String):View return @:privateAccess grid.rowView(state, index, latest);
 }
 
 /**

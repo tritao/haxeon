@@ -12,6 +12,8 @@ import haxeon.ui.core.View;
 import haxeon.ui.icons.IconName;
 import haxeon.ui.semantics.AccessibilityRequest.AccessibilityRequestAction;
 import haxeon.ui.style.StyleType;
+import haxeon.ui.widgets.collections.ListView;
+import haxeon.ui.widgets.collections.VirtualGrid;
 import haxeon.ui.widgets.controls.BinaryControl;
 import haxeon.ui.widgets.controls.Checkbox;
 import haxeon.ui.widgets.controls.ComboBox;
@@ -241,4 +243,43 @@ function request(action:AccessibilityRequestAction, value:Null<String>,
 		BottomSheet.Kind, pressKey(UiKey.Escape), () -> seen);
 	if (failure != null) Expect.fail(failure);
 }
+/** A virtual grid described again with a new onCellActivate keeps its body and its cells call the newest one. */
+@:test function virtualGridKeptWithNewCallbacks():Void {
+	var seen = -1;
+	var cell = (row:Int, column:Int) -> (new Spacer(LayoutAxis.fixed(40.0), LayoutAxis.fixed(20.0)):View);
+	var failure = keptWithNewCallbacks(generation -> new VirtualGrid(4, 3, 20.0, 40.0, cell,
+		onCellActivate: (_, _) -> seen = generation), VirtualGrid.Kind,
+		request(AccessibilityRequestAction.Activate, null), () -> seen);
+	if (failure != null) Expect.fail(failure);
+}
+
+/** Five items twenty pixels tall. */
+private class FiveRows implements ListViewModel {
+	public function new() {}
+
+	public function count():Int return 5;
+
+	public function keyAt(index:Int):String return 'row-$index';
+
+	public function estimatedExtent():Float return 20;
+
+	public function extentIsUniform():Bool return true;
+
+	public function extentAt(index:Int):Float return 20;
+
+	public function totalExtent():Null<Float> return 100;
+
+	public function buildItem(index:Int):View return new Spacer(LayoutAxis.grow(), LayoutAxis.fixed(20.0));
+}
+
+/** A list view described again with a new onItemActivated keeps its body and activates through the newest one. */
+@:test function listViewKeptWithNewCallbacks():Void {
+	var seen = -1;
+	var model = new FiveRows();
+	var failure = keptWithNewCallbacks(generation -> new ListView(model, viewportHeight: 100.0,
+		onItemActivated: _ -> seen = generation), ListView.Kind, request(AccessibilityRequestAction.Activate, null),
+		() -> seen);
+	if (failure != null) Expect.fail(failure);
+}
+
 #end
