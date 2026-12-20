@@ -58,7 +58,7 @@ class MapMethods {
 		them, each with its value read when the entry is reached.
 	**/
 	public static function keyValueIterator<K, V>(map:Map<K, V>):MapKeyValueIterator<K, V>
-		return new MapKeyValueIterator(map.keys(), key -> (cast map.get(key):V));
+		return MapKeyValueIterator(map.keys(), key -> (cast map.get(key):V));
 }
 
 /**

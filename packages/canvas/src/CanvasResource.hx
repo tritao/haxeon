@@ -35,7 +35,7 @@ class CanvasResource implements Disposable {
 	@:allow(haxeon.ui.LayoutSession)
 	private function nativeHandle():nkcanvas_resource {
 		if (disposed)
-			throw new Exception("NativeKit UI resource has been disposed");
+			throw Exception("NativeKit UI resource has been disposed");
 		return value;
 	}
 }

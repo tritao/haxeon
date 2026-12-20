@@ -29,10 +29,10 @@ class Voice implements Disposable {
 		if (clip == null)
 			throw BindingError.invalidArgument("Voice.fromClip", "Audio voice clip must not be null");
 		if (options == null)
-			options = new VoiceOptions();
+			options = VoiceOptions();
 		var made = NativeKitAudio.nk_audio_voice_create(clip.nativeHandle(), options.nativeValue());
 		AudioResult.check(made.status, "audio.voice.create");
-		return new Voice(made.out_voice);
+		return Voice(made.out_voice);
 	}
 
 	/** The native voice, which audio events name; compare it with an event's source. */
@@ -327,7 +327,7 @@ class Voice implements Disposable {
 		ensureLive();
 		var result = NativeKitAudio.nk_audio_voice_get_gain_limits(value);
 		AudioResult.check(result.status, "audio.voice.gainLimits");
-		return new GainLimits(result.out_min_gain, result.out_max_gain);
+		return GainLimits(result.out_min_gain, result.out_max_gain);
 	}
 
 	/** Sets the minimum and maximum distances used by attenuation. */
@@ -342,7 +342,7 @@ class Voice implements Disposable {
 		ensureLive();
 		var result = NativeKitAudio.nk_audio_voice_get_distance_limits(value);
 		AudioResult.check(result.status, "audio.voice.distanceLimits");
-		return new DistanceLimits(result.out_min_distance, result.out_max_distance);
+		return DistanceLimits(result.out_min_distance, result.out_max_distance);
 	}
 
 	/** Sets the Doppler multiplier; zero disables Doppler pitch shifting. */
@@ -374,7 +374,7 @@ class Voice implements Disposable {
 		ensureLive();
 		var result = NativeKitAudio.nk_audio_voice_get_cone(value);
 		AudioResult.check(result.status, "audio.voice.cone");
-		return new Cone(result.out_inner_angle_radians, result.out_outer_angle_radians,
+		return Cone(result.out_inner_angle_radians, result.out_outer_angle_radians,
 			result.out_outer_gain);
 	}
 

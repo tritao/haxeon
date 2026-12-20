@@ -14,32 +14,32 @@ class EditorDocument implements Observable {
 	/** A clean document `id`, with `history` or a new unlimited one. Throws when `id` is empty. */
 	public function new(id:String, ?history:EditHistory) {
 		if (id == null || id.isEmpty())
-			throw new Exception("Editor documents require a stable ID");
+			throw Exception("Editor documents require a stable ID");
 		this.id = id;
-		this.history = history == null ? new EditHistory() : history;
+		this.history = history == null ? EditHistory() : history;
 		savedStateToken = this.history.persistentStateToken;
 		externallyDirty = false;
 	}
 
 	/** The history's revision. */
-	public var revision(get, never):Int;
-	inline function get_revision():Int
-		return history.revision;
+	public var revision:Int {
+		inline get return history.revision;
+	}
 
 	/** Whether it has changes since it was last saved. */
-	public var isDirty(get, never):Bool;
-	inline function get_isDirty():Bool
-		return externallyDirty || history.persistentStateToken != savedStateToken;
+	public var isDirty:Bool {
+		inline get return externallyDirty || history.persistentStateToken != savedStateToken;
+	}
 
 	/** Whether there is an edit to undo. */
-	public var canUndo(get, never):Bool;
-	inline function get_canUndo():Bool
-		return history.canUndo;
+	public var canUndo:Bool {
+		inline get return history.canUndo;
+	}
 
 	/** Whether there is an edit to redo. */
-	public var canRedo(get, never):Bool;
-	inline function get_canRedo():Bool
-		return history.canRedo;
+	public var canRedo:Bool {
+		inline get return history.canRedo;
+	}
 
 	/** Applies `operation` and records it in the history. */
 	public function apply(operation:EditOperation, ?coalesceKey:String):Bool

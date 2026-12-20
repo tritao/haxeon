@@ -38,7 +38,7 @@ class OverviewPage {
 				explorer.panelStyle(), explorer.context.buildContext.theme.tokens.accent)),
 			explorer.keyed("viewport-card", DemoCard.withDescription("viewport-card", "LIVE VIEWPORT",
 				'${explorer.width.toInt()} × ${explorer.height.toInt()}',
-				new LiveCaption(explorer, LiveReading.FrameNodes),
+				LiveCaption(explorer, LiveReading.FrameNodes),
 				explorer.panelStyle(), explorer.context.buildContext.theme.tokens.accent))
 		], explorer.rowStyle(10.0))));
 
@@ -46,7 +46,7 @@ class OverviewPage {
 			explorer.keyed("explore-title", explorer.heading("Explore Haxeon UI")),
 			explorer.keyed("explore-copy",
 				explorer.caption("Start with a capability, then use Inspect to examine its layout, style and accessibility semantics.")),
-			explorer.keyed("explore-row-one", new Row([
+			explorer.keyed("explore-row-one", Row([
 				explorer.keyed("controls", destination(explorer, "Controls & state",
 					"Buttons, selection, ranges and progress.", "controls")),
 				explorer.keyed("divider-one", divider(explorer, "divider-one")),
@@ -56,7 +56,7 @@ class OverviewPage {
 				explorer.keyed("layout", destination(explorer, "Layout & data",
 					"Responsive composition, scrolling and virtualization.", "lists"))
 			], explorer.rowStyle(0.0))),
-			explorer.keyed("explore-row-two", new Row([
+			explorer.keyed("explore-row-two", Row([
 				explorer.keyed("graphics", destination(explorer, "Graphics & 3D",
 					"Paths, gradients, images and live 3D surfaces.", "graphics-paths")),
 				explorer.keyed("divider-one", divider(explorer, "divider-one")),
@@ -87,7 +87,7 @@ class OverviewPage {
 
 	static function destination(explorer:UiExplorer, title:String, description:String,
 			page:String):Column {
-		return new Column([explorer.keyed("title", explorer.label(title)),
+		return Column([explorer.keyed("title", explorer.label(title)),
 			explorer.keyed("description", explorer.caption(description)),
 			explorer.keyed("open", explorer.button("Open", "open-" + page, () -> {
 				explorer.state.selectedPage = page;
@@ -98,17 +98,17 @@ class OverviewPage {
 		var style = explorer.panelStyle();
 		style.width = LayoutAxis.percent(0.332);
 		// Insets are immutable, and the default is shared, so a change replaces the value.
-		style.padding = new Insets(16.0, style.padding.top, 16.0, style.padding.bottom);
+		style.padding = Insets(16.0, style.padding.top, 16.0, style.padding.bottom);
 		return style;
 	}
 
 	static function divider(explorer:UiExplorer, key:String):Column {
-		var style = new LayoutStyle {
+		var style = LayoutStyle {
 			width = LayoutAxis.fixed(1.0),
 			height = LayoutAxis.grow(),
 			background = explorer.context.buildContext.theme.tokens.border
 		};
-		return new Column([], style);
+		return Column([], style);
 	}
 
 	static function stage(explorer:UiExplorer, eyebrow:String, title:String,

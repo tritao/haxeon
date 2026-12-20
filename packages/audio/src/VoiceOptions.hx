@@ -20,7 +20,7 @@ class VoiceOptions {
 
 	@:allow(haxeon.audio.Voice)
 	private function nativeValue():NativeVoiceOptions {
-		var result = new NativeVoiceOptions();
+		var result = NativeVoiceOptions();
 		result.struct_size = NativeVoiceOptions.byteSize();
 		var flags = VoiceLoadFlags.empty();
 		if (looping)

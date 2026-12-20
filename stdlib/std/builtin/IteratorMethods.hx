@@ -9,11 +9,11 @@ package std.builtin;
 class IteratorMethods {
 	/** `values.map(transform)`: an iterator of what `transform` gives for each value, made as it is read. */
 	public static inline function map<T, S>(values:Iterator<T>, @:escaping transform:T->S):MapIterator<T, S>
-		return new MapIterator(values, transform);
+		return MapIterator(values, transform);
 
 	/** `values.filter(test)`: an iterator of the values `test` accepts, found as it is read. */
 	public static inline function filter<T>(values:Iterator<T>, @:escaping test:T->Bool):FilterIterator<T>
-		return new FilterIterator(values, test);
+		return FilterIterator(values, test);
 
 	/** `values.fold(initial, combine)`: `combine` applied to each value and the result so far, from `initial`. */
 	public static function fold<T, R>(values:Iterator<T>, initial:R, combine:(R, T) -> R):R {
@@ -107,7 +107,7 @@ class FilterIterator<T> {
 	/** The next value; call it only after `hasNext()` answered true. */
 	public function next():T {
 		if (!hasNext())
-			throw new Exception("the iterator has no value left");
+			throw Exception("the iterator has no value left");
 		ready = false;
 		var value:T = cast pending;
 		pending = null;

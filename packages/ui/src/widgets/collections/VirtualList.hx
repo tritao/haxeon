@@ -27,7 +27,7 @@ import std.reactive.Signal;
 /** Fixed-height virtual list composed from ordinary rows inside ScrollView. */
 struct VirtualList implements Stateful<VirtualListState> implements Equatable {
 	/** The kind of component it is, "virtual-list". */
-	public static final Kind = new StyleType("virtual-list");
+	public static final Kind = StyleType("virtual-list");
 
 
 	/** How many items the list has. */
@@ -70,7 +70,7 @@ struct VirtualList implements Stateful<VirtualListState> implements Equatable {
 			viewportHeight:Float = 300.0,
 			?virtualization:VirtualizationPolicy,
 			?itemMetadata:ListViewItemMetadata):VirtualList {
-		return new VirtualList(itemCount, itemHeight, null, viewportStyle, null, controller, viewportHeight,
+		return VirtualList(itemCount, itemHeight, null, viewportStyle, null, controller, viewportHeight,
 			virtualization, itemMetadata, slotBuilder);
 	}
 
@@ -91,7 +91,7 @@ struct VirtualList implements Stateful<VirtualListState> implements Equatable {
 		if (itemCount < 0 || itemHeight <= 0.0 || !finite(itemHeight)
 			|| (itemBuilder == null && slotBuilder == null) || viewportHeight <= 0.0
 			|| !finite(viewportHeight))
-			throw new Exception("VirtualList requires valid dimensions, and an item builder");
+			throw Exception("VirtualList requires valid dimensions, and an item builder");
 		this.itemCount = itemCount;
 		this.itemHeight = itemHeight;
 		this.itemBuilder = itemBuilder;
@@ -101,9 +101,9 @@ struct VirtualList implements Stateful<VirtualListState> implements Equatable {
 		this.controller = controller;
 		this.viewportStyle = viewportStyle ?? defaultViewportStyle(viewportHeight);
 		this.fallbackViewportHeight = viewportHeight;
-		this.virtualization = virtualization == null ? new VirtualizationPolicy() : virtualization;
-		this.rowNodeStyle = NodeStyle.of(new LayoutStyle {width = GrowAxis, height = LayoutAxis.fixed(itemHeight)});
-		this.contentStyle = new LayoutStyle {width = GrowAxis, height = LayoutAxis.fixed(itemCount * itemHeight)};
+		this.virtualization = virtualization == null ? VirtualizationPolicy() : virtualization;
+		this.rowNodeStyle = NodeStyle.of(LayoutStyle {width = GrowAxis, height = LayoutAxis.fixed(itemHeight)});
+		this.contentStyle = LayoutStyle {width = GrowAxis, height = LayoutAxis.fixed(itemCount * itemHeight)};
 	}
 
 	public function kind():StyleType
@@ -119,7 +119,7 @@ struct VirtualList implements Stateful<VirtualListState> implements Equatable {
 	}
 
 	public function createState(context:BuildContext):VirtualListState
-		return new VirtualListState();
+		return VirtualListState();
 
 	public function body(context:BuildContext, state:VirtualListState):ViewRoot {
 		// Keyboard reveal and scrolling share one controller: the caller's, or the list's own.
@@ -128,7 +128,7 @@ struct VirtualList implements Stateful<VirtualListState> implements Equatable {
 			viewportStyle.height.sizing == LayoutSizing.Fixed ? viewportStyle.height.value : 0.0);
 		// ScrollView translates this content in place. Only the window reads the row position.
 		state.generation++;
-		var scroll = new ScrollView(new VirtualWindow(new VirtualListRows(this, state, controller), state.generation),
+		var scroll = ScrollView(VirtualWindow(VirtualListRows(this, state, controller), state.generation),
 			viewportStyle,
 			ScrollAxis.Vertical, controller);
 		var root = context.createNode(context.rootId("list"), LayoutVisualKind.Box);
@@ -136,10 +136,10 @@ struct VirtualList implements Stateful<VirtualListState> implements Equatable {
 		rootStyle.width = viewportStyle.width;
 		rootStyle.height = viewportStyle.height;
 		root.style = rootStyle;
-		var semantics = new Semantics(AccessibilityRole.Collection, setSize: itemCount,
+		var semantics = Semantics(AccessibilityRole.Collection, setSize: itemCount,
 			orientation: AccessibilityOrientation.Vertical);
 		root.semantics = semantics;
-		var viewport = context.buildKeyed(new Key("scroll-view"), scroll);
+		var viewport = context.buildKeyed(Key("scroll-view"), scroll);
 		root.add(viewport);
 		return root;
 	}
@@ -193,9 +193,9 @@ struct VirtualList implements Stateful<VirtualListState> implements Equatable {
 		var builder = slotBuilder;
 		if (builder != null) {
 			var slotId = state.slots[index - state.first];
-			return new VirtualBoundSlot(this, slotId, index, state.slotIndex(slotId, index), builder);
+			return VirtualBoundSlot(this, slotId, index, state.slotIndex(slotId, index), builder);
 		}
-		return new VirtualCollectionRow(this, scopeKey, index);
+		return VirtualCollectionRow(this, scopeKey, index);
 	}
 
 	/** A slot kept from the last window shows the item at `index` now. */
@@ -211,12 +211,12 @@ struct VirtualList implements Stateful<VirtualListState> implements Equatable {
 
 	static inline function resolveCustomRowKey(resolver:Int->String, index:Int):String {
 		var rowKey = resolver(index);
-		if (rowKey == null || rowKey.isEmpty()) throw new Exception('VirtualList item $index has an empty key');
+		if (rowKey == null || rowKey.isEmpty()) throw Exception('VirtualList item $index has an empty key');
 		return rowKey;
 	}
 
 	static function defaultViewportStyle(height:Float):LayoutStyle {
-		var result = new LayoutStyle {width = LayoutAxis.grow(), height = LayoutAxis.fixed(height)};
+		var result = LayoutStyle {width = LayoutAxis.grow(), height = LayoutAxis.fixed(height)};
 		return result;
 	}
 
@@ -252,7 +252,7 @@ private class VirtualListRows implements VirtualRows {
  * window: the rows it built last, and the pooled slots of a list made with `fromSlots`.
  */
 class VirtualListState {
-	internal final scroll:ScrollController = new ScrollController();
+	internal final scroll:ScrollController = ScrollController();
 	/** Counts the list's builds: a window over an earlier one describes its rows again. */
 	internal var generation:Int = 0;
 	/** The index of the first item built last: the first visible one, less the overscan. */
@@ -300,12 +300,12 @@ class VirtualListState {
 	inline function allocSlot():Int {
 		var popped = freeSlots.pop();
 		var id = popped != null ? popped : nextSlot++;
-		while (slotKeys.length <= id) slotKeys.push(new Key('slot:${slotKeys.length}'));
+		while (slotKeys.length <= id) slotKeys.push(Key('slot:${slotKeys.length}'));
 		return id;
 	}
 
 	internal function slotIndex(slotId:Int, index:Int):Signal<Int> {
-		while (slotIndexes.length <= slotId) slotIndexes.push(new Signal(index));
+		while (slotIndexes.length <= slotId) slotIndexes.push(Signal(index));
 		var st = slotIndexes[slotId];
 		ReactiveRuntime.withoutTracking(() -> {
 			if (st.value != index) st.value = index;
@@ -318,7 +318,7 @@ class VirtualListState {
 /** A row keeps its own reactive reads and follows its stable item key across window updates. */
 private struct VirtualCollectionRow implements Component implements Equatable {
 	/** The kind of component it is, "virtual-list-row". */
-	public static final Kind = new StyleType("virtual-list-row");
+	public static final Kind = StyleType("virtual-list-row");
 
 	final list:VirtualList;
 	public final scopedKey:String;
@@ -340,17 +340,17 @@ private struct VirtualCollectionRow implements Component implements Equatable {
 
 	public function body(context:BuildContext):ViewRoot {
 		var builder = @:privateAccess list.itemBuilder;
-		if (builder == null) throw new Exception('VirtualList item builder is missing for index $index');
+		if (builder == null) throw Exception('VirtualList item builder is missing for index $index');
 		var child = builder(index);
-		if (child == null) throw new Exception('VirtualList item builder returned null for index $index');
+		if (child == null) throw Exception('VirtualList item builder returned null for index $index');
 		var node = context.createResolvedNode(context.rootId("collection-item"), LayoutVisualKind.Box,
 			@:privateAccess list.rowNodeStyle);
 		var metadata = @:privateAccess list.itemMetadata;
 		if (metadata != null) node.enabled = metadata.enabledAt(index);
-		node.semantics = new Semantics(AccessibilityRole.CollectionItem, metadata?.labelAt(index),
+		node.semantics = Semantics(AccessibilityRole.CollectionItem, metadata?.labelAt(index),
 			states: node.enabled ? AccessibilityState.empty() : AccessibilityState.Disabled, setSize: list.itemCount,
 			positionInSet: index + 1);
-		node.add(context.buildKeyed(new Key(scopedKey), child));
+		node.add(context.buildKeyed(Key(scopedKey), child));
 		return node;
 	}
 }
@@ -358,9 +358,9 @@ private struct VirtualCollectionRow implements Component implements Equatable {
 /** A retained row slot whose structure builds once and updates in place via `slotIndex`. */
 private struct VirtualBoundSlot implements Component implements Equatable {
 	/** The kind of component it is, "virtual-list-slot". */
-	public static final Kind = new StyleType("virtual-list-slot");
+	public static final Kind = StyleType("virtual-list-slot");
 
-	static final ContentKey:Key = new Key("content");
+	static final ContentKey:Key = Key("content");
 	final list:VirtualList;
 	final slotId:Int;
 	final initialIndex:Int;
@@ -386,10 +386,10 @@ private struct VirtualBoundSlot implements Component implements Equatable {
 
 	public function body(context:BuildContext):ViewRoot {
 		var child = builder(slotIndex);
-		if (child == null) throw new Exception('VirtualList slot builder returned null for slot $slotId');
+		if (child == null) throw Exception('VirtualList slot builder returned null for slot $slotId');
 		var node = context.createResolvedNode(context.rootId("collection-item"), LayoutVisualKind.Box,
 			@:privateAccess list.rowNodeStyle);
-		var semantics = new Semantics(AccessibilityRole.CollectionItem, setSize: list.itemCount,
+		var semantics = Semantics(AccessibilityRole.CollectionItem, setSize: list.itemCount,
 			positionInSet: initialIndex + 1);
 		node.semantics = semantics;
 		node.add(context.buildKeyed(ContentKey, child));

@@ -27,7 +27,7 @@ import haxeon.ui.widgets.text.TextField;
 /** Search input and virtualized results with input-owned keyboard focus. Retain across builds. */
 struct SearchPicker implements Stateful<SearchPickerState> implements Equatable {
 	/** The kind of component it is, "search-picker". */
-	public static final Kind = new StyleType("search-picker");
+	public static final Kind = StyleType("search-picker");
 
 
 	/** The results, query and selection. */
@@ -113,7 +113,7 @@ struct SearchPicker implements Stateful<SearchPickerState> implements Equatable 
 			menuSurface:Bool = true,
 			layerZIndex:Int = 0) {
 		if (model == null
-			|| buildRow == null) throw new Exception("SearchPicker requires a model and a row builder");
+			|| buildRow == null) throw Exception("SearchPicker requires a model and a row builder");
 		this.model = model;
 		this.buildRow = buildRow;
 		this.onDismiss = onDismiss;
@@ -144,7 +144,7 @@ struct SearchPicker implements Stateful<SearchPickerState> implements Equatable 
 
 	/** Never: the model may have changed in place, so each description builds the picker again. */
 	public function createState(context:BuildContext):SearchPickerState
-		return new SearchPickerState(selectQuery);
+		return SearchPickerState(selectQuery);
 
 	public function body(context:BuildContext, state:SearchPickerState):ViewRoot {
 		var tokens = context.theme.tokens;
@@ -165,10 +165,10 @@ struct SearchPicker implements Stateful<SearchPickerState> implements Equatable 
 		state.previousSelection = selected;
 		state.previousRowHeight = rowHeight;
 		state.previousListHeight = listHeight;
-		var inputStyle = new LayoutStyle {
+		var inputStyle = LayoutStyle {
 			width = LayoutAxis.grow(),
 			height = LayoutAxis.fixed(34),
-			padding = new Insets(8, 4, 8, 4),
+			padding = Insets(8, 4, 8, 4),
 			background = tokens.surfaceSunken
 		};
 		// The field reads its selection provider again right after an edit, before the next build: the provider stops
@@ -176,42 +176,42 @@ struct SearchPicker implements Stateful<SearchPickerState> implements Equatable 
 		// became "uilds").
 		var release = () -> state.selectQuery = false;
 		var end = query.codePointCount();
-		var input = new TextField(query, value -> {
+		var input = TextField(query, value -> {
 			release();
 			model.setQuery(value);
-		}, inputStyle, placeholder, new TextStyle(15), tokens.textPrimary, placeholder:,
+		}, inputStyle, placeholder, TextStyle(15), tokens.textPrimary, placeholder:,
 			onSubmit: _ -> {
 			model.navigate(UiKey.Enter, haxeon.ui.core.UiEvent.UiModifier.empty(), 1);
 			onChanged();
 		},
 			onSelectionChange: state.selectQuery ? _ -> release() : null,
-			selectionProvider: state.selectQuery ? () -> (state.selectQuery ? new TextSelection(0, end) : null) : null);
-		var focusedInput = new SearchPickerInput(input, (ctx, node) -> {
+			selectionProvider: state.selectQuery ? () -> (state.selectQuery ? TextSelection(0, end) : null) : null);
+		var focusedInput = SearchPickerInput(input, (ctx, node) -> {
 			if (state.focusPending) {
 				ctx.requestFocusAfterLayout(node.id);
 				state.focusPending = false;
 			}
 		});
 		var inputChildren:Array<Keyed> = [];
-		if (!prefix.isEmpty()) inputChildren.push(new Keyed("prefix",
-			new Text(prefix, null, tokens.textSecondary, TextStyleOverride.text(15))));
-		inputChildren.push(new Keyed("field", focusedInput));
-		var inputRowStyle = new LayoutStyle {
+		if (!prefix.isEmpty()) inputChildren.push(Keyed("prefix",
+			Text(prefix, null, tokens.textSecondary, TextStyleOverride.text(15))));
+		inputChildren.push(Keyed("field", focusedInput));
+		var inputRowStyle = LayoutStyle {
 			width = LayoutAxis.grow(),
 			childAlignY = LayoutAlignmentY.Center,
 			childGap = 6
 		};
-		var rows = [new Keyed("input", new Row(inputChildren, inputRowStyle))];
-		var listStyle = new LayoutStyle {width = LayoutAxis.grow(), height = LayoutAxis.fixed(listHeight)};
+		var rows = [Keyed("input", Row(inputChildren, inputRowStyle))];
+		var listStyle = LayoutStyle {width = LayoutAxis.grow(), height = LayoutAxis.fixed(listHeight)};
 		if (model.count() == 0) {
-			listStyle.padding = new Insets(10, 6, 10, 6);
-			rows.push(new Keyed("empty",
-				new Text(emptyText, listStyle, tokens.textSecondary, TextStyleOverride.text(14))));
+			listStyle.padding = Insets(10, 6, 10, 6);
+			rows.push(Keyed("empty",
+				Text(emptyText, listStyle, tokens.textSecondary, TextStyleOverride.text(14))));
 		} else {
-			rows.push(new Keyed("list",
-				new VirtualList(model.count(), rowHeight, index -> {
+			rows.push(Keyed("list",
+				VirtualList(model.count(), rowHeight, index -> {
 					var isSelected = model.enabledAt(index) && index == model.selectedIndex();
-					return new SearchPickerRow(buildRow(context, index, isSelected, index == state.hovered,
+					return SearchPickerRow(buildRow(context, index, isSelected, index == state.hovered,
 						state.tooltipDismissRevision), model.labelAt(index), isSelected, model.enabledAt(index),
 						() -> {
 							if (model.enabledAt(index)) model.activate(index);
@@ -222,15 +222,15 @@ struct SearchPicker implements Stateful<SearchPickerState> implements Equatable 
 					});
 				}, listStyle, null, state.scroll, listHeight, null, model)));
 		}
-		var contentStyle = new LayoutStyle {width = LayoutAxis.fixed((actualWidth - 12).max(1)), childGap = 6};
-		var panelStyle = new LayoutStyle {width = LayoutAxis.fixed(actualWidth), padding = new Insets(6, 6, 6, 6)};
-		var popup = new Popup(new Column(rows, contentStyle),
+		var contentStyle = LayoutStyle {width = LayoutAxis.fixed((actualWidth - 12).max(1)), childGap = 6};
+		var panelStyle = LayoutStyle {width = LayoutAxis.fixed(actualWidth), padding = Insets(6, 6, 6, 6)};
+		var popup = Popup(Column(rows, contentStyle),
 			centered ? ((context.viewportWidth - actualWidth) / 2).max(0) : x,
 			y,
 			panelStyle,
 			onDismiss, label:, modal:, dimBackdrop:, layerZIndex:,
 			menuSurface:);
-		var modifier = new haxeon.ui.core.RootModifier();
+		var modifier = haxeon.ui.core.RootModifier();
 		modifier.on(UiEventKind.Scroll, _ -> {
 			state.tooltipDismissRevision++;
 			onChanged();
@@ -287,12 +287,12 @@ private class SearchPickerRow implements View {
 			? haxeon.ui.semantics.Semantics.AccessibilityState.Selected
 			: haxeon.ui.semantics.Semantics.AccessibilityState.empty();
 		if (!enabled) states |= haxeon.ui.semantics.Semantics.AccessibilityState.Disabled;
-		var semantics = new haxeon.ui.semantics.Semantics(haxeon.ui.semantics.Semantics.AccessibilityRole.Button,
+		var semantics = haxeon.ui.semantics.Semantics(haxeon.ui.semantics.Semantics.AccessibilityRole.Button,
 			label, states:,
 			actions: enabled
 			? haxeon.ui.semantics.Semantics.AccessibilityAction.Activate
 			: haxeon.ui.semantics.Semantics.AccessibilityAction.empty());
-		var modifier = new haxeon.ui.core.RootModifier {semantics = semantics, enabled = enabled};
+		var modifier = haxeon.ui.core.RootModifier {semantics = semantics, enabled = enabled};
 		// The handlers run after the build, when the row's root, and so its ID, is known.
 		var rowId:Null<haxeon.ui.core.NodeId> = null;
 		modifier.on(UiEventKind.Click, event -> {
@@ -344,7 +344,7 @@ interface SearchPickerModel extends haxeon.ui.widgets.collections.ListView.ListV
  * and what it last showed.
  */
 class SearchPickerState {
-	internal final scroll = new ScrollController();
+	internal final scroll = ScrollController();
 	internal var focusPending:Bool = true;
 	internal var previousQuery:String = "";
 	internal var previousSelection:Int = -1;

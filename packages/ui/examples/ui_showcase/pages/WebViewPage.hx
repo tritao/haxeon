@@ -24,6 +24,6 @@ class WebViewPage {
 			explorer.keyed("reload", explorer.button("Reload demo", "reload-webview", () -> {
 				explorer.reloadWebView();
 			}))])));
-		items.push(explorer.keyed("webview-slot", new WebViewSlot()));
+		items.push(explorer.keyed("webview-slot", WebViewSlot()));
 	}
 }

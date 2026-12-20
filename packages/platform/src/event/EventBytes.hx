@@ -47,7 +47,7 @@ internal class EventBytes {
 			var uri = readOptionalString(data, readU32(data, base + 4), strings);
 			if (uri == null || uri.length == 0) throw BindingError.invalidData("EventBytes.decodeResourceList",
 				"NativeKit resource payload has an invalid URI");
-			values.push(new Resource(uri,
+			values.push(Resource(uri,
 				readOptionalString(data, readU32(data, base + 8), strings),
 				readOptionalString(data, readU32(data, base + 12), strings),
 				NativeKit.__hxi_flags_from_native_nk_resource_flags(readU32(data, base))));

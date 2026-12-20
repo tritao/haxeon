@@ -6,7 +6,7 @@ import haxeon.platform.event.EventPump;
 class EventLoop {
 	final events:EventPump;
 	/** Whether the last drain reached its batch limit. */
-	public var batchExhausted(default, null) = false;
+	public private(set) var batchExhausted = false;
 
 	/** A loop over `events`. */
 	public function new(events:EventPump) {

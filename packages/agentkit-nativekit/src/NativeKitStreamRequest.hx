@@ -53,7 +53,7 @@ internal class NativeKitStreamRequest implements Cancelable {
 	/** Delivers `message` asynchronously on `events` so `postStream` never calls `sink.fail` re-entrantly. */
 	public static function deferredFailure(events:EventPump, sink:HttpStreamSink,
 			message:String):NativeKitStreamRequest {
-		var request = new NativeKitStreamRequest(null, sink);
+		var request = NativeKitStreamRequest(null, sink);
 		request.finished = false;
 		request.sink = sink;
 		events.post(() -> {

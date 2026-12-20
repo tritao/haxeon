@@ -16,11 +16,11 @@ abstract DateTime(Float) {
 
 	/** The time `seconds` after the Unix epoch (1970-01-01T00:00:00Z). */
 	public static inline function fromUnixSeconds(seconds:Float):DateTime
-		return new DateTime(seconds);
+		return DateTime(seconds);
 
 	/** The time it is now, by the system's clock. */
 	public static inline function now():DateTime
-		return new DateTime(Clock.unixTime());
+		return DateTime(Clock.unixTime());
 
 	/**
 	 * The time of the date and time of day given in UTC. `OutOfRange` names the first field outside its range: a month from
@@ -41,7 +41,7 @@ abstract DateTime(Float) {
 		if (millisecond < 0 || millisecond > 999)
 			return Err(OutOfRange("millisecond"));
 		var days = daysFromCivil(year, month, day);
-		return Ok(new DateTime(days * 86400.0 + hour * 3600 + minute * 60 + second + millisecond / 1000));
+		return Ok(DateTime(days * 86400.0 + hour * 3600 + minute * 60 + second + millisecond / 1000));
 	}
 
 	/**
@@ -50,7 +50,7 @@ abstract DateTime(Float) {
 	 * or `-HH:MM`, which is taken out to give UTC. A lowercase `t` or `z`, or a space for the `T`, is read as well.
 	 */
 	public static function parseIso(text:String):Result<DateTime, DateError> {
-		var reader = new IsoReader(text);
+		var reader = IsoReader(text);
 		var year = reader.digits(4), month = reader.after("-".code, 2), day = reader.after("-".code, 2);
 		var dateFailed = reader.failed;
 		if (dateFailed != null)
@@ -91,7 +91,7 @@ abstract DateTime(Float) {
 		if (!reader.atEnd())
 			return Err(Invalid(reader.index()));
 		return switch of(year, month, day, hour, minute, second, millisecond) {
-			case Ok(local): Ok(new DateTime(local.unixSeconds() - offset));
+			case Ok(local): Ok(DateTime(local.unixSeconds() - offset));
 			case Err(error): Err(error);
 		};
 	}
@@ -102,7 +102,7 @@ abstract DateTime(Float) {
 
 	/** The time `seconds` after this one (before it, for a negative count). */
 	public inline function after(seconds:Float):DateTime
-		return new DateTime(this + seconds);
+		return DateTime(this + seconds);
 
 	/** The seconds from `earlier` to this time: negative when `earlier` is later. */
 	public inline function secondsSince(earlier:DateTime):Float
@@ -223,7 +223,7 @@ private class IsoReader {
 	public var failed:Null<TextIndex> = null;
 
 	public function new(text:String)
-		cursor = new TextCursor(text);
+		cursor = TextCursor(text);
 
 	public inline function atEnd():Bool
 		return cursor.atEnd();

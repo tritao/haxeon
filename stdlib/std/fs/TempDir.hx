@@ -49,7 +49,7 @@ class TempDir implements Disposable {
 					return Err(error);
 			}
 			try Files.createPrivateDirectory(candidate);
-			return Ok(new TempDir(candidate));
+			return Ok(TempDir(candidate));
 		}
 		return Err(AlreadyExists);
 	}

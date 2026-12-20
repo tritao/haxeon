@@ -10,10 +10,10 @@ import haxeon.ui.widgets.scroll.ScrollView;
  */
 class ScrollController implements haxeon.ui.animation.Animation {
 	/** How long a smooth scroll takes, in seconds. */
-	public var animationDuration(default, null):Float = 0.12;
+	public private(set) var animationDuration:Float = 0.12;
 
 	/** Whether scrolls are smoothed. */
-	public var animated(default, null):Bool = false;
+	public private(set) var animated:Bool = false;
 	var targetX:Float;
 	var targetY:Float;
 	var boundScheduler:Null<haxeon.ui.animation.AnimationScheduler>;
@@ -25,37 +25,37 @@ class ScrollController implements haxeon.ui.animation.Animation {
 	var horizontalRange:Null<ScrollbarRange> = null;
 
 	/** How far the content is scrolled left, in logical pixels. */
-	public var offsetX(default, null):Float;
+	public private(set) var offsetX:Float;
 
 	/** How far the content is scrolled up, in logical pixels. */
-	public var offsetY(default, null):Float;
+	public private(set) var offsetY:Float;
 
 	/** The viewport's width, as the last layout found it. */
-	public var viewportWidth(default, null):Float;
+	public private(set) var viewportWidth:Float;
 
 	/** The viewport's height, as the last layout found it. */
-	public var viewportHeight(default, null):Float;
+	public private(set) var viewportHeight:Float;
 
 	/** The content's width, as the last layout found it. */
-	public var contentWidth(default, null):Float;
+	public private(set) var contentWidth:Float;
 
 	/** The content's height, as the last layout found it. */
-	public var contentHeight(default, null):Float;
+	public private(set) var contentHeight:Float;
 
 	/** Whether a layout has measured the viewport and content yet. */
-	public var hasMetrics(default, null):Bool;
+	public private(set) var hasMetrics:Bool;
 
 	/**
 	 * Changes whenever a scroll or a layout moves the offset or resizes the viewport. Reading it in a build makes that
 	 * view build again when they move, before the frame showing the move is published; the offset and metrics are
 	 * read as plain fields after it.
 	 */
-	public var revision(get, never):Int;
-	final revisionSignal:std.reactive.Signal<Int> = new std.reactive.Signal(0);
+	public var revision:Int {
+		inline get return revisionSignal.value;
+	}
+	final revisionSignal:std.reactive.Signal<Int> = std.reactive.Signal(0);
 	var moves:Int = 0;
 
-	inline function get_revision():Int
-		return revisionSignal.value;
 
 	/** Moves `revision`, outside a build: its scroll view does, once an input, animation or layout has moved it. */
 	@:allow(haxeon.ui.widgets.scroll.ScrollView)
@@ -71,9 +71,9 @@ class ScrollController implements haxeon.ui.animation.Animation {
 	var rowHeight:Float = 0.0;
 
 	internal function followRows(height:Float):Void {
-		if (!height.isFinite() || height <= 0.0) throw new Exception("Row height must be finite and positive");
+		if (!height.isFinite() || height <= 0.0) throw Exception("Row height must be finite and positive");
 		var rows = rowRevision;
-		if (rows == null) rowRevision = rows = new std.reactive.Signal(0);
+		if (rows == null) rowRevision = rows = std.reactive.Signal(0);
 		rows.value;
 		rowHeight = height;
 		rememberViewport();
@@ -121,21 +121,22 @@ class ScrollController implements haxeon.ui.animation.Animation {
 	var flingX:Float = 0.0;
 	var flingY:Float = 0.0;
 	/** While a scrollbar is held, list owners can defer extending the range under the pointer. */
-	public var isDraggingScrollbar(get, never):Bool;
-	function get_isDraggingScrollbar():Bool {
-		var owner = boundOwner;
-		return owner != null && owner.draggingScrollbar();
+	public var isDraggingScrollbar:Bool {
+		get {
+			var owner = boundOwner;
+			return owner != null && owner.draggingScrollbar();
+		}
 	}
 
 	/** True while momentum from `fling` is still moving the content. */
-	public var isFlinging(get, never):Bool;
-	inline function get_isFlinging():Bool
-		return flingX != 0.0 || flingY != 0.0;
+	public var isFlinging:Bool {
+		inline get return flingX != 0.0 || flingY != 0.0;
+	}
 
 	/** A scroll position starting at (`offsetX`, `offsetY`). */
 	public function new(offsetX:Float = 0.0, offsetY:Float = 0.0) {
 		if (!finiteNonNegative(offsetX) || !finiteNonNegative(offsetY))
-			throw new Exception("Scroll offsets must be finite and non-negative");
+			throw Exception("Scroll offsets must be finite and non-negative");
 		this.offsetX = offsetX;
 		this.offsetY = offsetY;
 		targetX = offsetX;
@@ -148,19 +149,19 @@ class ScrollController implements haxeon.ui.animation.Animation {
 	}
 
 	/** The largest horizontal offset: the content's overflow. */
-	public var maxScrollX(get, never):Float;
-	inline function get_maxScrollX():Float
-		return (contentWidth - viewportWidth).max(0.0);
+	public var maxScrollX:Float {
+		inline get return (contentWidth - viewportWidth).max(0.0);
+	}
 
 	/** The largest vertical offset: the content's overflow. */
-	public var maxScrollY(get, never):Float;
-	inline function get_maxScrollY():Float
-		return (contentHeight - viewportHeight).max(0.0);
+	public var maxScrollY:Float {
+		inline get return (contentHeight - viewportHeight).max(0.0);
+	}
 
 	/** Sets an absolute offset, clamped to the latest resolved content metrics. */
 	public function jumpTo(x:Float, y:Float):Bool {
 		if (!x.isFinite() || !y.isFinite())
-			throw new Exception("Scroll offsets must be finite");
+			throw Exception("Scroll offsets must be finite");
 		cancelAnimation();
 		var nextX = clampX(x);
 		var nextY = clampY(y);
@@ -179,7 +180,7 @@ class ScrollController implements haxeon.ui.animation.Animation {
 	 * viewport it has then: to its start when it does not fit or lies before, else to its end when it lies after.
 	 */
 	public function revealRange(vertical:Bool, start:Float, end:Float):Void {
-		if (!start.isFinite() || !end.isFinite()) throw new Exception("Reveal range must be finite");
+		if (!start.isFinite() || !end.isFinite()) throw Exception("Reveal range must be finite");
 		revealKind = 1;
 		revealVertical = vertical;
 		revealStart = start;
@@ -212,9 +213,10 @@ class ScrollController implements haxeon.ui.animation.Animation {
 	var keptViewport:Float = -1.0;
 
 	/** Whether a reveal waits for layout to settle it. */
-	public var revealPending(get, never):Bool;
+	public var revealPending:Bool {
+		inline get return revealKind != 0;
+	}
 
-	inline function get_revealPending():Bool return revealKind != 0;
 
 	var revealKind:Int = 0;
 	var revealVertical:Bool = false;
@@ -274,7 +276,7 @@ class ScrollController implements haxeon.ui.animation.Animation {
 	 * exponentially, and an axis stops at its edge. Any other offset change ends the fling.
 	 */
 	public function fling(velocityX:Float, velocityY:Float):Void {
-		if (!velocityX.isFinite() || !velocityY.isFinite()) throw new Exception("Fling velocity must be finite");
+		if (!velocityX.isFinite() || !velocityY.isFinite()) throw Exception("Fling velocity must be finite");
 		cancelAnimation();
 		flingX = flingStartVelocity(velocityX, offsetX, maxScrollX, hasMetrics);
 		flingY = flingStartVelocity(velocityY, offsetY, maxScrollY, hasMetrics);
@@ -343,7 +345,7 @@ class ScrollController implements haxeon.ui.animation.Animation {
 	/** Enables time-based exponential movement; jumpTo always remains immediate. */
 	public function configureAnimation(enabled:Bool, duration:Float = 0.12):Void {
 		if (!duration.isFinite()
-			|| duration < 0) throw new Exception("Scroll duration must be finite and non-negative");
+			|| duration < 0) throw Exception("Scroll duration must be finite and non-negative");
 		animated = enabled;
 		animationDuration = duration;
 		if (!enabled || duration == 0) jumpTo(targetX, targetY);
@@ -351,7 +353,7 @@ class ScrollController implements haxeon.ui.animation.Animation {
 
 	/** Queues logical-pixel movement. Reversals discard the previous pending direction. */
 	public function scrollBy(x:Float, y:Float):Bool {
-		if (!x.isFinite() || !y.isFinite()) throw new Exception("Scroll movement must be finite");
+		if (!x.isFinite() || !y.isFinite()) throw Exception("Scroll movement must be finite");
 		if (!animated || animationDuration == 0) return jumpTo(offsetX + x, offsetY + y);
 		stopFling();
 		var nextX = clampX((x * (targetX - offsetX) < 0 ? offsetX : targetX) + x);
@@ -366,7 +368,7 @@ class ScrollController implements haxeon.ui.animation.Animation {
 
 	public function advance(deltaSeconds:Float):Bool {
 		if (!deltaSeconds.isFinite()
-			|| deltaSeconds < 0) throw new Exception("Scroll time must be finite and non-negative");
+			|| deltaSeconds < 0) throw Exception("Scroll time must be finite and non-negative");
 		var flinging = advanceFling(deltaSeconds);
 		if (deltaSeconds == 0 || (offsetX == targetX && offsetY == targetY))
 			return flinging || offsetX != targetX || offsetY != targetY;
@@ -429,7 +431,7 @@ class ScrollController implements haxeon.ui.animation.Animation {
 			contentWidth:Float, contentHeight:Float):Void {
 		if (!finiteNonNegative(viewportWidth) || !finiteNonNegative(viewportHeight) || !finiteNonNegative(contentWidth)
 			|| !finiteNonNegative(contentHeight))
-			throw new Exception("Scroll metrics must be finite and non-negative");
+			throw Exception("Scroll metrics must be finite and non-negative");
 		this.viewportWidth = viewportWidth;
 		this.viewportHeight = viewportHeight;
 		this.contentWidth = contentWidth;
@@ -459,7 +461,7 @@ class ScrollController implements haxeon.ui.animation.Animation {
 	internal function scrollbarSemantics(vertical:Bool):LiveSemantics {
 		var range = vertical ? verticalRange : horizontalRange;
 		if (range == null) {
-			range = new ScrollbarRange(this, vertical);
+			range = ScrollbarRange(this, vertical);
 			if (vertical) verticalRange = range;
 			else horizontalRange = range;
 		}

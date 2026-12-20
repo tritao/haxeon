@@ -14,7 +14,7 @@ import haxeon.ui.core.LiveTextBinding.LiveTextNode;
 import haxeon.ui.core.NodeId;
 /** A structural computation whose identity is its actual body root. */
 internal class ComponentScope extends ReactiveDependencySet implements Disposable {
-	public var root(default, null):Null<RenderNode> = null;
+	public private(set) var root:Null<RenderNode> = null;
 
 	// A struct held by value and changed in place (a local copy would leave this one stale): the first run sets it, and it
 	// is read only once `root` is set.
@@ -28,12 +28,12 @@ internal class ComponentScope extends ReactiveDependencySet implements Disposabl
 	public final component:ScopedView;
 
 	/** The newest equal description of it, whose callbacks a kept body calls. */
-	public var latest(default, null):ScopedView;
+	public private(set) var latest:ScopedView;
 
-	public var capturedSlot(default, null):Slot;
-	public var capturedParent(default, null):Null<ComputedStyle>;
+	public private(set) var capturedSlot:Slot;
+	public private(set) var capturedParent:Null<ComputedStyle>;
 	/** The scoped sheets the body builds under. */
-	public var capturedSheets(default, null):Null<StyleScope>;
+	public private(set) var capturedSheets:Null<StyleScope>;
 
 	/** The style revision and viewport the body last ran with: a parent's equal description reuses it only under these. */
 	@:allow(haxeon.ui.core.BuildContext) var builtStyleRevision:Int = 0;
@@ -48,8 +48,8 @@ internal class ComponentScope extends ReactiveDependencySet implements Disposabl
 
 	@:allow(haxeon.ui.core.BuildContext) var mounted:Bool = true;
 
-	public var disposed(default, null):Bool = false;
-	public var pending(default, null):Bool = false;
+	public private(set) var disposed:Bool = false;
+	public private(set) var pending:Bool = false;
 	/** Set by `forceRun`: the next run happens whether or not what the body read changed. */
 	var forced:Bool = false;
 	@:allow(haxeon.ui.core.BuildContext) var queued:Bool = false;
@@ -73,7 +73,7 @@ internal class ComponentScope extends ReactiveDependencySet implements Disposabl
 		super();
 		if (resourceId.rawValue <= 0 || identityId <= 0 || context == null
 			|| component == null)
-			throw new Exception("A render scope requires an identity, lifetime, context and component");
+			throw Exception("A render scope requires an identity, lifetime, context and component");
 		this.resourceId = resourceId;
 		this.identityId = identityId;
 		this.context = context;
@@ -109,12 +109,12 @@ internal class ComponentScope extends ReactiveDependencySet implements Disposabl
 
 	/** Checks derived inputs before running; unchanged inputs leave the tree untouched. */
 	public function mount(rootId:NodeId):Void {
-		if (root != null || rootId == null) throw new Exception("A native scope mounts one initial body");
+		if (root != null || rootId == null) throw Exception("A native scope mounts one initial body");
 		refreshBody(rootId);
 	}
 
 	public function refresh():Void {
-		if (root == null) throw new Exception("A native scope must be mounted before refresh");
+		if (root == null) throw Exception("A native scope must be mounted before refresh");
 		refreshBody(root.id);
 	}
 
@@ -147,12 +147,12 @@ internal class ComponentScope extends ReactiveDependencySet implements Disposabl
 			// The frame's root may be any view, whose root takes whatever ID it builds.
 			if (next == null || !next.id.equals(rootId) && !context.isFrameRoot(this) || next.parent != null
 				&& !(next == previous && next.parent == parent))
-				throw new Exception("A render scope body must produce its reserved, unparented root");
+				throw Exception("A render scope body must produce its reserved, unparented root");
 			var existing = next.scopeOwner();
 			// The frame's root may be built by a plain view, as an ordinary node; nothing resolves the top through an owner.
 			if ((existing == null || existing.disposed || existing.sameSlot(this))
 				&& (next.canOwnScope() || !context.isFrameRoot(this))) next.setScopeOwner(this);
-			if (previous == null) boundary = new ScopeRootBoundary(next);
+			if (previous == null) boundary = ScopeRootBoundary(next);
 			else if (next != previous) {
 				boundary.reset(next);
 				if (previous.parent != null) previous.parent.replaceChild(previous, next);
@@ -389,8 +389,8 @@ internal class ScopeTextRootNode extends LiveTextNode {
 internal abstract ScopeResourceId(Int) {
 	@:allow(haxeon.ui.core.StateStore) @:allow(haxeon.ui.core.ResourceId) inline function new(value:Int) this = value;
 
-	public var rawValue(get, never):Int;
+	public var rawValue:Int {
+		inline get return this;
+	}
 
-	inline function get_rawValue():Int
-		return this;
 }

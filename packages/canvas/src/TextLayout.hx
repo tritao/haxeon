@@ -8,10 +8,10 @@ import std.bytes.Bytes;
 /** A shaped text layout resource with a stable handle and mutable UTF-8 content. */
 class TextLayout extends CanvasResource {
 	/** The text laid out. */
-	public var text(default, null):String;
+	public private(set) var text:String;
 
 	/** The width it wraps at. */
-	public var width(default, null):Float;
+	public private(set) var width:Float;
 
 	/** Its font, size and letter spacing. */
 	public var textStyle:TextStyle;
@@ -52,14 +52,14 @@ class TextLayout extends CanvasResource {
 	public static function create(fonts:FontCollection, text:String, width:Float,
 			?textStyle:TextStyle, ?paragraphStyle:ParagraphStyle):TextLayout {
 		if (width <= 0.0)
-			throw new Exception("Text layout arguments are invalid");
+			throw Exception("Text layout arguments are invalid");
 		var actualText = text == null ? "" : text;
-		var actualTextStyle = textStyle == null ? new TextStyle() : textStyle;
-		var actualParagraphStyle = paragraphStyle == null ? new ParagraphStyle() : paragraphStyle;
+		var actualTextStyle = textStyle == null ? TextStyle() : textStyle;
+		var actualParagraphStyle = paragraphStyle == null ? ParagraphStyle() : paragraphStyle;
 		var made = NativeKitCanvas.nkcanvas_text_layout_create_styled(fonts.nativeHandle(), actualText, width,
 			nativeTextStyle(actualTextStyle), nativeParagraphStyle(actualParagraphStyle));
 		CanvasResult.check(made.status, "textLayout.create");
-		return new TextLayout(made.out_layout, actualText, width, actualTextStyle, actualParagraphStyle);
+		return TextLayout(made.out_layout, actualText, width, actualTextStyle, actualParagraphStyle);
 	}
 
 	/** Re-shapes this layout without replacing its native resource handle. */
@@ -84,14 +84,14 @@ class TextLayout extends CanvasResource {
 	 */
 	public function setColorRanges(ranges:Array<TextColorRange>):Void {
 		if (ranges == null)
-			throw new Exception("Text color ranges cannot be null");
+			throw Exception("Text color ranges cannot be null");
 		colorRangeScratch.truncate(0);
 		var previousEnd = 0;
 		for (index in 0...ranges.length) {
 			var range = ranges[index];
 			if (range == null || range.start < previousEnd) {
 				colorRangeScratch.truncate(0);
-				throw new Exception("Text color ranges must be sorted and disjoint");
+				throw Exception("Text color ranges must be sorted and disjoint");
 			}
 			if (index == colorRangePool.length)
 				colorRangePool.push(new nkcanvas_text_color_range());
@@ -114,9 +114,9 @@ class TextLayout extends CanvasResource {
 	 */
 	public function setColorRangesPacked(packed:Array<Int>):Void {
 		if (packed == null)
-			throw new Exception("Text color ranges cannot be null");
+			throw Exception("Text color ranges cannot be null");
 		if (packed.length % 3 != 0)
-			throw new Exception("Packed text color ranges must contain (start, end, rgba32) triplets");
+			throw Exception("Packed text color ranges must contain (start, end, rgba32) triplets");
 		colorRangeScratch.truncate(0);
 		var previousEnd = 0;
 		var rangeIndex = 0;
@@ -128,7 +128,7 @@ class TextLayout extends CanvasResource {
 			var rgba32 = packed[offset + 2];
 			if (start < previousEnd || end <= start) {
 				colorRangeScratch.truncate(0);
-				throw new Exception("Text color ranges must be sorted and disjoint");
+				throw Exception("Text color ranges must be sorted and disjoint");
 			}
 			if (rangeIndex == colorRangePool.length)
 				colorRangePool.push(new nkcanvas_text_color_range());
@@ -165,7 +165,7 @@ class TextLayout extends CanvasResource {
 	 * Empty positions restore natural spacing; text updates clear the projection.
 	 */
 	public function setGridPositions(positions:Array<Float>):Void {
-		if (positions == null) throw new Exception("Text grid positions cannot be null");
+		if (positions == null) throw Exception("Text grid positions cannot be null");
 		var bytes = Bytes.alloc(positions.length * 4);
 		for (index in 0...positions.length) bytes.setFloat(index * 4, positions[index]);
 		CanvasResult.check(NativeKitCanvas.nkcanvas_text_layout_set_grid_positions(nativeHandle(), bytes),
@@ -177,7 +177,7 @@ class TextLayout extends CanvasResource {
 	public function update(value:String, newWidth:Float, style:TextStyle,
 			paragraph:ParagraphStyle):Void {
 		if (newWidth <= 0.0 || style == null || paragraph == null)
-			throw new Exception("Text layout update arguments are invalid");
+			throw Exception("Text layout update arguments are invalid");
 		var actualText = value == null ? "" : value;
 		var ownedTextStyle = style;
 		var ownedParagraphStyle = paragraph;
@@ -193,7 +193,7 @@ class TextLayout extends CanvasResource {
 	/** Applies a codepoint replacement to the retained layout. */
 	public function edit(start:Int, end:Int, replacement:String, nextText:String):Void {
 		if (start < 0 || end < start || replacement == null || nextText == null)
-			throw new Exception("Text layout edit arguments are invalid");
+			throw Exception("Text layout edit arguments are invalid");
 		CanvasResult.check(NativeKitCanvas.nkcanvas_text_layout_edit(nativeHandle(), start, end, replacement),
 			"textLayout.edit");
 		clearGraphemeGeometry();
@@ -226,7 +226,7 @@ class TextLayout extends CanvasResource {
 	@:allow(haxeon.ui.LayoutSession)
 	static function writeParagraphStyle(result:nkcanvas_paragraph_style, style:ParagraphStyle):Void {
 		result.set_line_height(style.lineHeight == null ? 0.0 : style.lineHeight);
-		if (style.tabWidth < 0) throw new Exception("Tab width cannot be negative");
+		if (style.tabWidth < 0) throw Exception("Tab width cannot be negative");
 		result.set_tab_width(style.tabWidth);
 		result.set_wrap(style.wrap);
 		result.set_alignment(style.alignment);
@@ -237,7 +237,7 @@ class TextLayout extends CanvasResource {
 	public function measure():TextMetrics {
 		var measured = NativeKitCanvas.nkcanvas_text_layout_measure(nativeHandle());
 		CanvasResult.check(measured.status, "textLayout.measure");
-		return new TextMetrics(measured.out_metrics.get_x(), measured.out_metrics.get_y(),
+		return TextMetrics(measured.out_metrics.get_x(), measured.out_metrics.get_y(),
 			measured.out_metrics.get_width(),
 			measured.out_metrics.get_height());
 	}
@@ -246,13 +246,13 @@ class TextLayout extends CanvasResource {
 	public function hitTest(x:Float, y:Float):TextPosition {
 		var hit = NativeKitCanvas.nkcanvas_text_layout_hit_test(nativeHandle(), x, y);
 		CanvasResult.check(hit.status, "textLayout.hitTest");
-		return new TextPosition(hit.out_position.get_offset(), hit.out_position.get_affinity());
+		return TextPosition(hit.out_position.get_offset(), hit.out_position.get_affinity());
 	}
 
 	/** Converts a shaped caret position into the editor's code-point insertion offset. */
 	public function offsetFromPosition(position:TextPosition):Int {
 		if (position == null)
-			throw new Exception("Text position cannot be null");
+			throw Exception("Text position cannot be null");
 		var result = NativeKitCanvas.nkcanvas_text_layout_position_offset(nativeHandle(),
 			nativePosition(position));
 		CanvasResult.check(result.status, "textLayout.positionOffset");
@@ -262,7 +262,7 @@ class TextLayout extends CanvasResource {
 	/** Returns the code-point range for the word surrounding a hit-tested position. */
 	public function wordRange(position:TextPosition):Array<Int> {
 		if (position == null)
-			throw new Exception("Word lookup requires a text position");
+			throw Exception("Word lookup requires a text position");
 		var result = NativeKitCanvas.nkcanvas_text_layout_word_range(nativeHandle(), nativePosition(position));
 		CanvasResult.check(result.status, "textLayout.wordRange");
 		return [result.out_start, result.out_end];
@@ -298,14 +298,14 @@ class TextLayout extends CanvasResource {
 		caret.set_affinity(affinity);
 		var result = NativeKitCanvas.nkcanvas_text_layout_caret(nativeHandle(), caret);
 		CanvasResult.check(result.status, "textLayout.caret");
-		return new TextCaret(result.out_caret.get_x(), result.out_caret.get_y(), result.out_caret.get_ascender(),
+		return TextCaret(result.out_caret.get_x(), result.out_caret.get_y(), result.out_caret.get_ascender(),
 			result.out_caret.get_descender(), result.out_caret.get_slope(), result.out_caret.get_direction());
 	}
 
 	/** Returns grapheme-aware visual rectangles for a code-point selection. */
 	public function selectionRects(start:TextPosition, end:TextPosition):Array<Rect> {
 		if (start == null || end == null)
-			throw new Exception("Text selection endpoints cannot be null");
+			throw Exception("Text selection endpoints cannot be null");
 		var nativeStart = new nkcanvas_text_position();
 		nativeStart.set_offset(start.offset);
 		nativeStart.set_affinity(start.affinity);
@@ -317,13 +317,13 @@ class TextLayout extends CanvasResource {
 		var bytes:Bytes = result.out_buffer;
 		var recordBytes = 20;
 		if (bytes.length % recordBytes != 0)
-			throw new Exception("Text selection geometry contains a truncated rectangle");
+			throw Exception("Text selection geometry contains a truncated rectangle");
 		var rectangles:Array<Rect> = [];
 		for (index in 0...(bytes.length / recordBytes).toInt()) {
 			var offset = index * recordBytes;
 			if (bytes.getInt32(offset) != recordBytes)
-				throw new Exception("Text selection geometry returned an unsupported record size");
-			rectangles.push(new Rect(readFloat(bytes, offset + 4), readFloat(bytes, offset + 8),
+				throw Exception("Text selection geometry returned an unsupported record size");
+			rectangles.push(Rect(readFloat(bytes, offset + 4), readFloat(bytes, offset + 8),
 				readFloat(bytes, offset + 12), readFloat(bytes, offset + 16)));
 		}
 		return rectangles;
@@ -345,27 +345,27 @@ class TextLayout extends CanvasResource {
 	@:allow(haxeon.ui.widgets.text.TextEditorLayout)
 	function lineRectBuffer(start:Int, end:Int, minY:Float, maxY:Float):Bytes {
 		if (start < 0 || end < start || !minY.isFinite() || !maxY.isFinite() || maxY < minY)
-			throw new Exception("Text line rectangle arguments are invalid");
+			throw Exception("Text line rectangle arguments are invalid");
 		var result = NativeKitCanvas.nkcanvas_text_layout_get_line_rects(nativeHandle(), start, end, minY, maxY);
 		CanvasResult.check(result.status, "textLayout.lineRects");
 		var bytes:Bytes = result.out_buffer;
 		if (bytes.length % lineRectRecordBytes != 0)
-			throw new Exception("Text line geometry contains a truncated rectangle");
+			throw Exception("Text line geometry contains a truncated rectangle");
 		for (index in 0...(bytes.length / lineRectRecordBytes).toInt())
 			if (bytes.getInt32(index * lineRectRecordBytes) != lineRectRecordBytes)
-				throw new Exception("Text line geometry returned an unsupported record size");
+				throw Exception("Text line geometry returned an unsupported record size");
 		return bytes;
 	}
 
 	@:allow(haxeon.ui.widgets.text.TextEditorLayout)
 	static inline function lineRectAt(bytes:Bytes, offset:Int):Rect
-		return new Rect(readFloat(bytes, offset + 4), readFloat(bytes, offset + 8),
+		return Rect(readFloat(bytes, offset + 4), readFloat(bytes, offset + 8),
 			readFloat(bytes, offset + 12), readFloat(bytes, offset + 16));
 
 	/** Returns range-aware rectangles for each grapheme covered by a selection. */
 	public function selectionRangeRects(start:TextPosition, end:TextPosition):Array<TextRangeRect> {
 		if (start == null || end == null)
-			throw new Exception("Text selection endpoints cannot be null");
+			throw Exception("Text selection endpoints cannot be null");
 		nativeHandle();
 		if (cachedGraphemes >= maximumCachedGraphemes) clearGraphemeGeometry();
 		// Affinity identifies a visual glyph edge; tags must use logical insertion offsets.
@@ -395,8 +395,8 @@ class TextLayout extends CanvasResource {
 				next = cursor + 1;
 			if (next > last)
 				next = last;
-			var startCaret = caret(cursor == first ? firstPosition : new TextPosition(cursor, 0));
-			var endCaret = caret(next == last ? lastPosition : new TextPosition(next, 0));
+			var startCaret = caret(cursor == first ? firstPosition : TextPosition(cursor, 0));
+			var endCaret = caret(next == last ? lastPosition : TextPosition(next, 0));
 			var startTopX = startCaret.x + startCaret.ascender * startCaret.slope;
 			var startBottomX = startCaret.x + startCaret.descender * startCaret.slope;
 			var endTopX = endCaret.x + endCaret.ascender * endCaret.slope;
@@ -408,13 +408,13 @@ class TextLayout extends CanvasResource {
 			if (left.isFinite() && top.isFinite() && right.isFinite() && bottom.isFinite()
 				&& right > left && bottom > top)
 				{
-				var rect = new TextRangeRect(cursor, next, left, top, right - left, bottom - top,
+				var rect = TextRangeRect(cursor, next, left, top, right - left, bottom - top,
 					startCaret.direction != TextDirection.Rtl);
 				result.push(rect);
 				if (wholeGrapheme && canonicalStart && cached == null && cachedGraphemes < maximumCachedGraphemes
 					&& (next != last || (lastPosition.offset == last && lastPosition.affinity == 0))) {
 					if (geometry == null) {
-						geometry = new Map();
+						geometry = Map();
 						graphemeGeometry = geometry;
 					}
 					geometry.set(cursor, rect);
@@ -429,7 +429,7 @@ class TextLayout extends CanvasResource {
 	/** Returns the next grapheme boundary at or after a code-point offset. */
 	public function nextGrapheme(offset:Int):Int {
 		if (offset < 0)
-			throw new Exception("Text position cannot be negative");
+			throw Exception("Text position cannot be negative");
 		var result = NativeKitCanvas.nkcanvas_text_layout_next_grapheme(nativeHandle(), offset);
 		CanvasResult.check(result.status, "textLayout.nextGrapheme");
 		return result.out_offset;
@@ -438,7 +438,7 @@ class TextLayout extends CanvasResource {
 	/** Returns the previous grapheme boundary at or before a code-point offset. */
 	public function previousGrapheme(offset:Int):Int {
 		if (offset < 0)
-			throw new Exception("Text position cannot be negative");
+			throw Exception("Text position cannot be negative");
 		var result = NativeKitCanvas.nkcanvas_text_layout_previous_grapheme(nativeHandle(), offset);
 		CanvasResult.check(result.status, "textLayout.previousGrapheme");
 		return result.out_offset;
@@ -447,7 +447,7 @@ class TextLayout extends CanvasResource {
 	/** Aligns a code-point offset to its nearest grapheme boundary. */
 	public function alignGrapheme(offset:Int):Int {
 		if (offset < 0)
-			throw new Exception("Text position cannot be negative");
+			throw Exception("Text position cannot be negative");
 		var result = NativeKitCanvas.nkcanvas_text_layout_align_grapheme(nativeHandle(), offset);
 		CanvasResult.check(result.status, "textLayout.alignGrapheme");
 		return result.out_offset;
@@ -456,25 +456,25 @@ class TextLayout extends CanvasResource {
 	/** Returns Skribidi's word range containing a code-point offset. */
 	public function wordRangeAt(offset:Int):TextRange {
 		if (offset < 0)
-			throw new Exception("Text position cannot be negative");
+			throw Exception("Text position cannot be negative");
 		var result = NativeKitCanvas.nkcanvas_text_layout_word_range_at(nativeHandle(), offset);
 		CanvasResult.check(result.status, "textLayout.wordRangeAt");
-		return new TextRange(result.out_start, result.out_end);
+		return TextRange(result.out_start, result.out_end);
 	}
 
 	/** Returns the visual line range containing a code-point offset. */
 	public function lineRangeAt(offset:Int):TextRange {
 		if (offset < 0)
-			throw new Exception("Text position cannot be negative");
+			throw Exception("Text position cannot be negative");
 		var result = NativeKitCanvas.nkcanvas_text_layout_line_range_at(nativeHandle(), offset);
 		CanvasResult.check(result.status, "textLayout.lineRangeAt");
-		return new TextRange(result.out_start, result.out_end);
+		return TextRange(result.out_start, result.out_end);
 	}
 
 	/** Moves to a word boundary using Control-arrow or macOS Option-arrow conventions. */
 	public function moveWord(offset:Int, direction:Int, macStyle:Bool = false):Int {
 		if (offset < 0 || (direction != -1 && direction != 1))
-			throw new Exception("Text word movement arguments are invalid");
+			throw Exception("Text word movement arguments are invalid");
 		var behavior:NativeKitCanvas.TextNavigationBehavior = macStyle
 			? NativeKitCanvas.TextNavigationBehavior.Macos : NativeKitCanvas.TextNavigationBehavior.Standard;
 		var result = NativeKitCanvas.nkcanvas_text_layout_move_word(nativeHandle(), offset,
@@ -486,7 +486,7 @@ class TextLayout extends CanvasResource {
 	/** Moves to a paragraph boundary using Control-arrow or macOS Option-arrow conventions. */
 	public function moveParagraph(offset:Int, direction:Int, macStyle:Bool = false):Int {
 		if (offset < 0 || (direction != -1 && direction != 1))
-			throw new Exception("Text paragraph movement arguments are invalid");
+			throw Exception("Text paragraph movement arguments are invalid");
 		var behavior:NativeKitCanvas.TextNavigationBehavior = macStyle
 			? NativeKitCanvas.TextNavigationBehavior.Macos : NativeKitCanvas.TextNavigationBehavior.Standard;
 		var result = NativeKitCanvas.nkcanvas_text_layout_move_paragraph(nativeHandle(), offset,
@@ -498,7 +498,7 @@ class TextLayout extends CanvasResource {
 	static inline function readFloat(bytes:Bytes, offset:Int):Float {
 		var value = bytes.getFloat(offset);
 		if (!value.isFinite())
-			throw new Exception("Text selection geometry contains a non-finite value");
+			throw Exception("Text selection geometry contains a non-finite value");
 		return value;
 	}
 }

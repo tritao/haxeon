@@ -61,7 +61,7 @@ class Regex {
 			case Err(error): return Err(error);
 		};
 		var program = Program.compile(parsed.node, parsed.groups);
-		return program == null ? Err(TooLarge) : Ok(new Regex(pattern, program, parsed.names, parsed.node));
+		return program == null ? Err(TooLarge) : Ok(Regex(pattern, program, parsed.names, parsed.node));
 	}
 
 	/** How many capturing groups the pattern has. */
@@ -78,7 +78,7 @@ class Regex {
 	/** Whether the pattern matches the whole of `text`, from its start to its end. */
 	public function matchesWhole(text:String):Bool {
 		var end = Storage.end(text),
-			automaton = whole ?? (whole = new Dfa(program, true, false)),
+			automaton = whole ?? (whole = Dfa(program, true, false)),
 			found = automaton.forward(text, 0, end, true, false);
 		return found == Dfa.GAVE_UP ? program.search(program.threads(), text, 0, end, true, true, true) != null : found
 			== end;
@@ -87,7 +87,7 @@ class Regex {
 	/** The first match in `text` that starts at `from` (the start by default) or later; null when there is none. */
 	public function find(text:String, ?from:TextIndex):Null<Match> {
 		var slots = searchSlots(null, text, from == null ? 0 : boundary(text, from), Storage.end(text));
-		return slots == null ? null : new Match(text, slots, names);
+		return slots == null ? null : Match(text, slots, names);
 	}
 
 	/**
@@ -103,7 +103,7 @@ class Regex {
 			var slots = searchSlots(threads, text, offset, end);
 			if (slots == null)
 				break;
-			matches.push(new Match(text, slots, names));
+			matches.push(Match(text, slots, names));
 			offset = slots[1] > slots[0] ? slots[1] : slots[1] < end ? Storage.next(text, slots[1]) : end + 1;
 		}
 		return matches;
@@ -122,7 +122,7 @@ class Regex {
 		var matches = findAll(text);
 		if (matches.length == 0)
 			return text;
-		var result = new StringBuilder(), last = 0;
+		var result = StringBuilder(), last = 0;
 		for (match in matches) {
 			result.append(Storage.slice(text, last, match.startOffset(0)));
 			result.append(replace(match));
@@ -147,7 +147,7 @@ class Regex {
 	}
 
 	function expand(match:Match, template:String):String {
-		var result = new StringBuilder(), offset = 0, end = Storage.end(template), literal = 0;
+		var result = StringBuilder(), offset = 0, end = Storage.end(template), literal = 0;
 		while (offset < end) {
 			if (Storage.codePointAt(template, offset) != "$".code) {
 				offset = Storage.next(template, offset);
@@ -171,11 +171,11 @@ class Regex {
 			} else if (code == "{".code) {
 				var close = Storage.find(template, "}", at);
 				if (close < 0)
-					throw new Exception("a `${` in the replacement is never closed");
+					throw Exception("a `${` in the replacement is never closed");
 				result.append(match.named(Storage.slice(template, at + 1, close)) ?? "");
 				offset = close + 1;
 			} else
-				throw new Exception("a `$` in the replacement is followed by neither a group nor `$`");
+				throw Exception("a `$` in the replacement is followed by neither a group nor `$`");
 			literal = offset;
 		}
 		result.append(Storage.slice(template, literal, end));
@@ -208,20 +208,20 @@ class Regex {
 	}
 
 	function leftmostDfa():Dfa
-		return leftmost ?? (leftmost = new Dfa(program, false, false));
+		return leftmost ?? (leftmost = Dfa(program, false, false));
 
 	function backwardDfa():Null<Dfa> {
 		if (backward != null || noBackward)
 			return backward;
 		var reversed = Program.compileReversed(node);
 		noBackward = reversed == null;
-		return reversed == null ? null : backward = new Dfa(reversed, true, true);
+		return reversed == null ? null : backward = Dfa(reversed, true, true);
 	}
 
 	static function boundary(text:String, index:TextIndex):Int {
 		var offset = index.offset();
 		if (!Storage.isBoundary(text, offset))
-			throw new Exception("the index is outside the text or inside a code point");
+			throw Exception("the index is outside the text or inside a code point");
 		return offset;
 	}
 }

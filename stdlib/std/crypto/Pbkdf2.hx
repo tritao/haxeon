@@ -30,10 +30,10 @@ function blake3(password:Bytes, salt:Bytes, iterations:Int, keyLength:Int):Bytes
 internal function derive(password:Bytes, salt:Bytes, iterations:Int, keyLength:Int,
 		hmac:(Bytes, Bytes) -> Bytes):Bytes {
 	if (iterations <= 0)
-		throw new RuntimeError(RuntimeErrorKind.InvalidLength,
+		throw RuntimeError(RuntimeErrorKind.InvalidLength,
 			'PBKDF2 iterations must be positive, got $iterations');
 	if (keyLength < 0)
-		throw new RuntimeError(RuntimeErrorKind.InvalidLength,
+		throw RuntimeError(RuntimeErrorKind.InvalidLength,
 			'PBKDF2 key length $keyLength is negative');
 	if (keyLength == 0)
 		return Bytes.alloc(0);

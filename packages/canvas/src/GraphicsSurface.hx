@@ -18,13 +18,13 @@ class GraphicsSurface extends CanvasResource {
 	/** Imports a retained backend-neutral image produced by Graphics. */
 	public static function fromImage(image:GraphicsImageRef):GraphicsSurface {
 		if (image == null)
-			throw new Exception("graphicsSurface.fromImage requires an image");
+			throw Exception("graphicsSurface.fromImage requires an image");
 		return fromHandle(image.nativeHandle());
 	}
 
 	static function fromHandle(image:GraphicsImage):GraphicsSurface {
 		var made = NativeKitCanvas.nkcanvas_graphics_surface_create(image);
 		CanvasResult.check(made.status, "graphicsSurface.fromGraphicsImage");
-		return new GraphicsSurface(made.out_surface);
+		return GraphicsSurface(made.out_surface);
 	}
 }

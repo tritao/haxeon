@@ -18,11 +18,11 @@ class AsyncOwner implements Disposable {
 	var owned:Null<Array<Disposable>> = null;
 
 	/** Whether `dispose` has been called on this owner. */
-	public var disposed(default, null):Bool = false;
+	public private(set) var disposed:Bool = false;
 
 	/** Creates a new async lifecycle owner, optionally linked to a `parent` cancellation token. */
 	public function new(?parent:CancellationToken) {
-		scope = new AsyncScope(parent);
+		scope = AsyncScope(parent);
 	}
 
 	/** Returns the read-only `CancellationToken` cancelled when this owner disposes. */
@@ -38,7 +38,7 @@ class AsyncOwner implements Disposable {
 	 * If this owner is already disposed, disposes `resource` immediately.
 	 */
 	public function own<D:Disposable>(resource:D):D {
-		if (resource == null) throw new Exception("AsyncOwner.own requires a Disposable");
+		if (resource == null) throw Exception("AsyncOwner.own requires a Disposable");
 		if (disposed) {
 			resource.dispose();
 			return resource;
@@ -60,7 +60,7 @@ class AsyncOwner implements Disposable {
 	 * future settles (including inline on the synchronous fast path for already-resolved futures).
 	 */
 	public function spawn<T>(work:CancellationToken->Future<T>, ?onComplete:Outcome<T>->Void):Future<T> {
-		if (work == null) throw new Exception("AsyncOwner.spawn requires work");
+		if (work == null) throw Exception("AsyncOwner.spawn requires work");
 		if (disposed || scope.isCancelled()) return Future.cancelled();
 		final future = work(scope.token());
 		final settled = future.outcome;
@@ -88,14 +88,14 @@ class AsyncOwner implements Disposable {
 
 	/** Creates an imperative `AsyncTask<T>` owned by this owner and linked to its cancellation token. */
 	public function task<T>():AsyncTask<T>
-		return own(new AsyncTask<T>(token()));
+		return own(AsyncTask<T>(token()));
 
 	/**
 	 * Creates a reactive `AsyncResource<T>` owned by this owner. Whenever tracked `Signal` or `Observable` reads
 	 * inside `work` change, the previous in-flight future is cancelled before the next run starts.
 	 */
 	public function resource<T>(@:escaping work:CancellationToken->Future<T>):AsyncResource<T>
-		return own(new AsyncResource<T>(work, token()));
+		return own(AsyncResource<T>(work, token()));
 
 	/**
 	 * Creates a reactive `AsyncResource<T>` owned by this owner that tracks dependencies in `read` and runs `work`

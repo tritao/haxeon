@@ -23,7 +23,7 @@ class DspPatch implements InstrumentDefinition implements Disposable {
 
 	/** Starts a patch builder with the native DSP defaults. */
 	public static function builder():DspPatchBuilder
-		return new DspPatchBuilder();
+		return DspPatchBuilder();
 
 	internal function nativeHandle():DspPatchHandle {
 		ensureLive();

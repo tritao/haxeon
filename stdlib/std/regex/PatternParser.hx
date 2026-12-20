@@ -43,7 +43,7 @@ private class Flags {
 
 	/** The same flags, to change for a group without changing them outside it. */
 	public function copy():Flags {
-		var flags = new Flags();
+		var flags = Flags();
 		flags.ignoreCase = ignoreCase;
 		flags.multiline = multiline;
 		flags.dotAll = dotAll;
@@ -70,9 +70,9 @@ internal class PatternParser {
 	/** `pattern` as a tree, with its number of capturing groups and their names. */
 	public static function parse(pattern:String):Result<{node:PatternNode, groups:Int,
 		names:Map<String, Int>}, RegexError> {
-		var parser = new PatternParser(pattern);
+		var parser = PatternParser(pattern);
 		try {
-			var node = parser.alternation(new Flags());
+			var node = parser.alternation(Flags());
 			if (parser.offset < Storage.end(pattern))
 				parser.syntax(parser.peek() == ")".code ? "a `)` closes no group" : "unexpected character");
 			return Ok({node: node, groups: parser.groupCount, names: parser.groupNames});
@@ -510,10 +510,10 @@ internal class PatternParser {
 	}
 
 	@:noReturn function syntax(message:String, ?at:Int):Void
-		throw new PatternFailure(Syntax(message, new TextIndex(at ?? offset)));
+		throw PatternFailure(Syntax(message, TextIndex(at ?? offset)));
 
 	@:noReturn function unsupported(feature:String, ?at:Int):Void
-		throw new PatternFailure(Unsupported(feature, new TextIndex(at ?? offset)));
+		throw PatternFailure(Unsupported(feature, TextIndex(at ?? offset)));
 }
 
 /** A pattern the parser cannot read, carried out of the recursion to `PatternParser.parse`. */

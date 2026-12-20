@@ -18,24 +18,24 @@ class SegmentedBytes {
 	var totalLength = 0;
 
 	/** Total number of bytes appended so far. */
-	public var length(get, never):Int;
+	public var length:Int {
+		get return totalLength;
+	}
 
 	/** Number of allocated chunks currently held. */
-	public var segmentCount(get, never):Int;
+	public var segmentCount:Int {
+		get return chunks.length;
+	}
 
 	/** Creates an empty builder whose chunks are at least `chunkSize` bytes (default 4096). */
 	public function new(?chunkSize:Int) {
 		var resolved = chunkSize ?? DEFAULT_CHUNK_SIZE;
 		if (resolved <= 0)
-			throw new Exception('SegmentedBytes chunkSize must be positive, got $resolved');
+			throw Exception('SegmentedBytes chunkSize must be positive, got $resolved');
 		this.chunkSize = resolved;
 	}
 
-	function get_length():Int
-		return totalLength;
 
-	function get_segmentCount():Int
-		return chunks.length;
 
 	/** Appends the low 8 bits of `byte`. */
 	public function addByte(byte:Int):Void {

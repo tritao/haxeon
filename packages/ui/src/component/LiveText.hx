@@ -22,7 +22,7 @@ class LiveText implements View {
 	/** A text node keyed `key` whose text is `read()`, updated in place when what `read` depends on changes. */
 	public function new(key:String, @:escaping read:Void->String, ?style:LayoutStyle, ?color:Color,
 			?textStyle:TextStyleOverride, ?role:TextRole) {
-		if (key == null || key.isEmpty() || read == null) throw new Exception("A text binding needs a key and getter");
+		if (key == null || key.isEmpty() || read == null) throw Exception("A text binding needs a key and getter");
 		this.key = key;
 		this.read = read;
 		this.style = style;
@@ -33,7 +33,7 @@ class LiveText implements View {
 	public function build(context:BuildContext):ViewRoot {
 		var binding = context.liveTextBinding(key, read);
 		binding.rebind(read);
-		var text = new Text(binding.value, style, color, textStyle, role);
+		var text = Text(binding.value, style, color, textStyle, role);
 		var node = text.makeLiveNode(context);
 		binding.attach(cast node);
 		return node;

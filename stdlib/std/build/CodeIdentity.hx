@@ -37,7 +37,7 @@ class CodeIdentity {
 			case Ok(text): text;
 			case Err(_): return [];
 		};
-		var seen = new Map<String, Bool>();
+		var seen = Map<String, Bool>();
 		var paths:Array<String> = [];
 		for (line in maps.split("\n")) {
 			var slash = line.find("/");

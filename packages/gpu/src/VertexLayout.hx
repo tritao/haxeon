@@ -13,7 +13,7 @@ typedef VertexAttribute = {
 /** How a vertex buffer's records are laid out, as the shader build generates for a shader's inputs. */
 class VertexLayout {
 	/** No vertex buffers: the shader reads its inputs from storage buffers or builtins. */
-	public static final none = new VertexLayout(0, []);
+	public static final none = VertexLayout(0, []);
 
 	/** The bytes from one vertex to the next. */
 	public final stride:Int;

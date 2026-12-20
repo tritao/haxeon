@@ -111,7 +111,7 @@ internal function metadata(root:Null<RootHandle>, path:String, follow:Bool):Null
 	var out = Bytes.alloc(24);
 	if (!nativeMetadata(root, path, follow, out))
 		return null;
-	return new Metadata(kindOf(out.getInt32(0)), out.getInt64(8), out.getDouble(16));
+	return Metadata(kindOf(out.getInt32(0)), out.getInt64(8), out.getDouble(16));
 }
 
 /** The names in the directory `path`, or null. */
@@ -130,7 +130,7 @@ internal function list(root:Null<RootHandle>, path:String):Null<Array<Entry>> {
 	var entries:Array<Entry> = [];
 	var index = 0;
 	while (index + 1 < raw.length) {
-		entries.push(new Entry(raw[index], switch raw[index + 1] {
+		entries.push(Entry(raw[index], switch raw[index + 1] {
 			case "f": File;
 			case "d": Directory;
 			case "l": SymbolicLink;
@@ -157,9 +157,8 @@ internal var failure:FileError = NotFound;
 internal function lastError():FileError
 	return failure;
 
-internal function fail<T>(error:FileError, answer:T):T {
-	failure = error;
-	return answer;
+internal function fail<T>(error:FileError, answer:T):T {failure = error;
+return answer;
 }
 
 /** `path` in the in-memory filesystem, beneath `root` when there is one, or null after recording why. */
@@ -284,7 +283,7 @@ internal function metadata(root:Null<RootHandle>, path:String, follow:Bool):Null
 	var values = Memory.stat(full);
 	if (values == null)
 		return fail(NotFound, null);
-	return new Metadata(Memory.isDirectory(full) ? Directory : File, values[5], values[3]);
+	return Metadata(Memory.isDirectory(full) ? Directory : File, values[5], values[3]);
 }
 
 internal function list(root:Null<RootHandle>, path:String):Null<Array<Entry>> {
@@ -299,7 +298,7 @@ internal function list(root:Null<RootHandle>, path:String):Null<Array<Entry>> {
 	var directory = Memory.normalize(full);
 	return [
 		for (name in names)
-			new Entry(name,
+			Entry(name,
 			Memory.isDirectory(directory == "/" ? "/" + name : directory + "/" + name) ? Directory : File)
 	];
 }

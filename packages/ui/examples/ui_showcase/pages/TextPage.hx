@@ -20,7 +20,7 @@ class TextPage {
 		explorer.pageHeading(items, "Text & Input",
 			"Edit real text, exercise clipboard and focus traversal, and inspect the live IME transaction.");
 
-		items.push(explorer.keyed("text-editors", new Row([explorer.keyed("latin-and-rtl",
+		items.push(explorer.keyed("text-editors", Row([explorer.keyed("latin-and-rtl",
 			explorer.panel("latin-and-rtl-card", [explorer.keyed("heading", explorer.heading("Latin, Arabic & Hebrew")),
 			explorer.keyed("latin-label", explorer.label("Display name · Enter submits")),
 			explorer.keyed("latin", editor(explorer, "demo-name", explorer.state.controls.nameValue,
@@ -61,7 +61,7 @@ class TextPage {
 			explorer.keyed("copy",
 			explorer.caption("The buttons focus Display name before invoking the same shortcuts used by the platform keyboard.")),
 			explorer.keyed("buttons",
-			new Row([explorer.keyed("copy-button", explorer.button("Copy", "text-copy", () -> {
+			Row([explorer.keyed("copy-button", explorer.button("Copy", "text-copy", () -> {
 				if (explorer.textCommand("Display name", UiKey.C))
 					explorer.recordTextClipboardAction("Copy requested from Display name");
 			})),
@@ -78,7 +78,7 @@ class TextPage {
 				explorer.recordTextClipboardAction("Select all requested in Display name");
 		}))], explorer.rowStyle(8.0))),
 			explorer.keyed("focus-buttons",
-			new Row([explorer.keyed("focus-latin", explorer.button("Focus Latin", "text-focus-latin", () -> {
+			Row([explorer.keyed("focus-latin", explorer.button("Focus Latin", "text-focus-latin", () -> {
 			explorer.focusTextEditor("Display name");
 		})),
 			explorer.keyed("focus-notes", explorer.button("Focus notes", "text-focus-notes", () -> {
@@ -91,23 +91,23 @@ class TextPage {
 
 		items.push(explorer.keyed("text-diagnostics", explorer.panel("text-diagnostics-card", [
 			explorer.keyed("heading", explorer.heading("Live Text / IME diagnostics")),
-			explorer.keyed("copy", new LiveCaption(explorer, LiveReading.TextDiagnostics)),
-			explorer.keyed("status", new LiveCaption(explorer, LiveReading.TextInputStatus))
+			explorer.keyed("copy", LiveCaption(explorer, LiveReading.TextDiagnostics)),
+			explorer.keyed("status", LiveCaption(explorer, LiveReading.TextInputStatus))
 		])));
 	}
 
 	static function editor(explorer:UiExplorer, key:String, value:String, label:String,
 			multiline:Bool, @:escaping onChange:String->Void):TextField {
-		return new TextField(value, onChange, editorStyle(explorer, multiline ? 142.0 : 42.0), label,
+		return TextField(value, onChange, editorStyle(explorer, multiline ? 142.0 : 42.0), label,
 			multiline:, onSubmit: multiline ? null : _ -> explorer.recordTextSubmit(label),
 			onDiagnostics: explorer.recordTextDiagnostics);
 	}
 
 	static function editorStyle(explorer:UiExplorer, height:Float):LayoutStyle {
-		var style = new LayoutStyle {
+		var style = LayoutStyle {
 			width = LayoutAxis.grow(),
 			height = LayoutAxis.fixed(height),
-			padding = new Insets(11.0, 8.0, 11.0, 8.0),
+			padding = Insets(11.0, 8.0, 11.0, 8.0),
 			background = explorer.state.lightTheme
 				? UiExplorer.color(0.92, 0.94, 0.98) : UiExplorer.color(0.09, 0.12, 0.18)
 		};

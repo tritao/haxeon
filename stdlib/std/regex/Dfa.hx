@@ -52,7 +52,7 @@ internal class Dfa {
 	/** Whether the automaton reads the text from its end towards its start. */
 	final reverse:Bool;
 
-	final lock = new Mutex();
+	final lock = Mutex();
 
 	/** The lowest code point of each class, ascending: class `n` is `bounds[n]` up to `bounds[n + 1]`. */
 	final bounds:Array<Int>;

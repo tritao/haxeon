@@ -43,12 +43,12 @@ internal class NativeInputAdapter {
 	 */
 	public function new(context:UiContext, source:Handle, ?accessibilitySource:Handle) {
 		if (context == null || !source.isValid())
-			throw new Exception("Native input requires a UI context and window handle");
+			throw Exception("Native input requires a UI context and window handle");
 		this.context = context;
 		this.source = source;
 		this.accessibilitySource = accessibilitySource == null ? source : accessibilitySource;
-		window = new WindowHandle(source.rawValue);
-		cursor = new NativeCursorController(source);
+		window = WindowHandle(source.rawValue);
+		cursor = NativeCursorController(source);
 		attachedEvents = null;
 		eventSubscription = null;
 		eventListener = event -> {
@@ -66,9 +66,9 @@ internal class NativeInputAdapter {
 	/** Subscribes this adapter to the runtime's shared event pump. */
 	public function attach(events:EventPump, redrawOnInput:Bool = false):Void {
 		if (events == null)
-			throw new Exception("Native input requires a NativeKit event pump");
+			throw Exception("Native input requires a NativeKit event pump");
 		if (events.isDisposed())
-			throw new Exception("Native input cannot attach to a disposed NativeKit event pump");
+			throw Exception("Native input cannot attach to a disposed NativeKit event pump");
 		if (attachedEvents == events) {
 			this.redrawOnInput = redrawOnInput;
 			return;
@@ -129,7 +129,7 @@ internal class NativeInputAdapter {
 					if (mouseTouchDown)
 						context.pointerMove(x / coordinateScale, y / coordinateScale, pointerModifiers,
 							touchPointerId(0),
-							UiEventData.Touch(new UiTouchData(TouchTool.Finger, 1.0, 0.0, 0.0)));
+							UiEventData.Touch(UiTouchData(TouchTool.Finger, 1.0, 0.0, 0.0)));
 					return true;
 				}
 				context.pointerMove(x / coordinateScale, y / coordinateScale, pointerModifiers);
@@ -140,7 +140,7 @@ internal class NativeInputAdapter {
 				snapshotModifiers(UiModifier.fromRaw(modifiers.rawValue));
 				if (mouseAsTouch) {
 					if (button.rawValue != NativeKitTypes.PointerButton.Left.rawValue) return true;
-					var touchData = UiEventData.Touch(new UiTouchData(TouchTool.Finger,
+					var touchData = UiEventData.Touch(UiTouchData(TouchTool.Finger,
 						action == InputAction.Press ? 1.0 : 0.0,
 						0.0, 0.0));
 					if (action == InputAction.Press) {
@@ -208,7 +208,7 @@ internal class NativeInputAdapter {
 				pointerX = x;
 				pointerY = y;
 				var routedId = touchPointerId(pointerId);
-				var data = UiEventData.Touch(new UiTouchData(tool, pressure, tiltX, tiltY));
+				var data = UiEventData.Touch(UiTouchData(tool, pressure, tiltX, tiltY));
 				if (action == TouchAction.Begin)
 					context.pointerDown(x / coordinateScale, y / coordinateScale, 0,
 						UiModifier.fromRaw(modifiers.rawValue), routedId, data);
@@ -321,9 +321,9 @@ internal class NativeCursorController {
 
 	public function new(source:Handle) {
 		if (source == null || !source.isValid())
-			throw new Exception("Native cursor control requires a live window handle");
-		window = new WindowHandle(source.rawValue);
-		cursors = new Map();
+			throw Exception("Native cursor control requires a live window handle");
+		window = WindowHandle(source.rawValue);
+		cursors = Map();
 		capabilityChecked = false;
 		available = false;
 		active = UiCursorShape.Arrow;

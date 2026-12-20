@@ -49,7 +49,7 @@ class UiSurfaceBinding implements Disposable {
 
 	static function connect(context:UiContext, window:WindowHandle, surface:Surface, events:EventPump,
 			redrawOnInput:Bool, managedWindow:Null<Window>, ?requestFrame:Void->Void):UiSurfaceBinding {
-		var binding = new UiSurfaceBinding(context, window, surface, events);
+		var binding = UiSurfaceBinding(context, window, surface, events);
 		var ready = false;
 		defer if (!ready) binding.dispose();
 		context.attachPlatformSurface(surface);
@@ -70,9 +70,9 @@ class UiSurfaceBinding implements Disposable {
 		this.context = context;
 		this.surface = surface;
 		this.events = events;
-		var surfaceSource = new Handle(surface.nativeHandle().rawValue);
-		var source = window.isValid() ? new Handle(window.rawValue) : surfaceSource;
-		input = new NativeInputAdapter(context, source, surfaceSource);
+		var surfaceSource = Handle(surface.nativeHandle().rawValue);
+		var source = window.isValid() ? Handle(window.rawValue) : surfaceSource;
+		input = NativeInputAdapter(context, source, surfaceSource);
 	}
 
 	/** Scales platform coordinates into the context's layout units, for a context drawn zoomed or at a fixed size. */
@@ -104,8 +104,8 @@ internal class UiSurfaceFrame {
 	final submitted:Array<SurfaceFrameStep> = [];
 
 	public function new(surface:Surface, width:Int, height:Int) {
-		layout = new LayoutFrame(width, height);
-		dimensions = new FrameInfo(width, height, width, height, 1.0);
+		layout = LayoutFrame(width, height);
+		dimensions = FrameInfo(width, height, width, height, 1.0);
 		target = surface;
 	}
 

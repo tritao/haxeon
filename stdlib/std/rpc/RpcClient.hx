@@ -58,7 +58,7 @@ class RpcClient {
 			maxBackoffMs:Int = 10000,
 			connectTimeoutMs:Int = 10000) {
 		if (baseBackoffMs < 1 || maxBackoffMs < baseBackoffMs || connectTimeoutMs < 1)
-			throw new Exception("Invalid RPC reconnect limits");
+			throw Exception("Invalid RPC reconnect limits");
 		this.connector = connector;
 		this.time = time;
 		this.random = random;
@@ -204,7 +204,7 @@ class RpcClient {
 		}
 		if (!Math.isFinite(sample) || sample < 0 || sample > 1) {
 			close();
-			throw new Exception("RPC random source must return a value in [0,1]");
+			throw Exception("RPC random source must return a value in [0,1]");
 		}
 		state = Disconnected;
 		var pending = attempt;
@@ -282,9 +282,9 @@ class RpcClient {
 	public function poll(messageBudget:Int = 32, ?byteBudget:Int):Void {
 		var bytes = byteBudget == null ? options.maxMessageBytes : byteBudget;
 		if (messageBudget < 1 || bytes < options.maxMessageBytes)
-			throw new Exception("Invalid RPC client poll budget");
+			throw Exception("Invalid RPC client poll budget");
 		if (polling)
-			throw new Exception("RPC client poll is not reentrant");
+			throw Exception("RPC client poll is not reentrant");
 		polling = true;
 		defer polling = false;
 		pollInternal(messageBudget, bytes);
@@ -301,7 +301,7 @@ class RpcClient {
 			case Handshaking:
 				var negotiating = handshake;
 				if (negotiating == null)
-					throw new Exception("Missing RPC handshake");
+					throw Exception("Missing RPC handshake");
 				negotiating.poll();
 				if (negotiating.isFinished()) {
 					var established = negotiating.connection;
@@ -321,7 +321,7 @@ class RpcClient {
 			case Connected:
 				var established = connection;
 				if (established == null)
-					throw new Exception("Missing RPC connection");
+					throw Exception("Missing RPC connection");
 				if (established.isOpen())
 					established.poll(messageBudget, byteBudget);
 				if (state != Connected || connection != established)

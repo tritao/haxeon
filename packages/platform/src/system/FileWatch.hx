@@ -26,8 +26,8 @@ class FileWatch implements Disposable {
 	final watcher:Watcher;
 	/** What the app thread asks the watching thread, under `guard`. */
 	final commands:Array<FileWatchCommand> = [];
-	final guard = new Mutex();
-	final stopped = new Semaphore();
+	final guard = Mutex();
+	final stopped = Semaphore();
 	/** Registrations by path key, kept on the app thread. */
 	final registrations:Map<String, FileWatchRegistration> = [];
 	/** The same registrations, kept on the watching thread to renew them without asking the app thread. */
@@ -40,7 +40,7 @@ class FileWatch implements Disposable {
 			@:escaping listener:FileWatchEvent->Void):Result<FileWatch, FileError> {
 		if (events == null || listener == null)
 			throw BindingError.invalidArgument("FileWatch.create", "A file watch needs an event pump and a listener");
-		var watch = new FileWatch(events, listener, try Watcher.open());
+		var watch = FileWatch(events, listener, try Watcher.open());
 		Thread.spawn("haxeon.platform.filewatch", watch.watch);
 		return Ok(watch);
 	}
@@ -60,9 +60,9 @@ class FileWatch implements Disposable {
 		var key = pathKey(path), registration = registrations.get(key);
 		if (registration != null && (registration.recursive || !recursive))
 			return Ok();
-		var added = ask(Add(path, recursive, new FileWatchReply()));
+		var added = ask(Add(path, recursive, FileWatchReply()));
 		if (added.isOk())
-			registrations.set(key, new FileWatchRegistration(path, recursive));
+			registrations.set(key, FileWatchRegistration(path, recursive));
 		return added;
 	}
 
@@ -72,7 +72,7 @@ class FileWatch implements Disposable {
 		var key = pathKey(path);
 		if (!registrations.exists(key))
 			return;
-		_ = ask(Remove(path, new FileWatchReply()));
+		_ = ask(Remove(path, FileWatchReply()));
 		for (other in [for (other in registrations.keys()) other])
 			if (contains(key, other))
 				registrations.remove(other);
@@ -84,7 +84,7 @@ class FileWatch implements Disposable {
 		for (existing in excluded)
 			if (contains(pathKey(existing), pathKey(path)))
 				return Ok();
-		var excluding = ask(Exclude(path, new FileWatchReply()));
+		var excluding = ask(Exclude(path, FileWatchReply()));
 		if (excluding.isOk())
 			excluded.push(path);
 		return excluding;
@@ -163,7 +163,7 @@ class FileWatch implements Disposable {
 					case Add(path, recursive, reply):
 						reply.result = watcher.add(path, recursive);
 						if (reply.result.isOk())
-							watched.set(pathKey(path), new FileWatchRegistration(path, recursive));
+							watched.set(pathKey(path), FileWatchRegistration(path, recursive));
 						reply.done.release();
 					case Remove(path, reply):
 						reply.result = watcher.remove(path);
@@ -266,7 +266,7 @@ private enum FileWatchCommand {
 
 private class FileWatchReply {
 	public var result:Result<Void, FileError> = Ok();
-	public final done = new Semaphore();
+	public final done = Semaphore();
 
 	public function new() {}
 }

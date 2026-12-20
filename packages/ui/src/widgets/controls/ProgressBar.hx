@@ -29,7 +29,7 @@ import std.reactive.ReactiveRuntime;
  */
 struct ProgressBar implements Stateful<ProgressPainter> implements Equatable {
 	/** The style type of ProgressBar's nodes, "progress-bar". */
-	public static final Kind = new StyleType("progress-bar");
+	public static final Kind = StyleType("progress-bar");
 
 	/** The ID style rules select it by, or null. */
 	public final styleId:Null<String>;
@@ -80,7 +80,7 @@ struct ProgressBar implements Stateful<ProgressPainter> implements Equatable {
 		this.styleId = styleId;
 		if (!finite(value)
 			|| !finite(minimum) || !finite(maximum)
-			|| maximum <= minimum) throw new Exception("Progress values and range are invalid");
+			|| maximum <= minimum) throw Exception("Progress values and range are invalid");
 		this.label = label;
 		this.value = value.clamp(minimum, maximum);
 		this.minimum = minimum;
@@ -101,18 +101,18 @@ struct ProgressBar implements Stateful<ProgressPainter> implements Equatable {
 	}
 
 	public function createState(context:BuildContext):ProgressPainter
-		return new ProgressPainter(context.animations, (value - minimum) / (maximum - minimum));
+		return ProgressPainter(context.animations, (value - minimum) / (maximum - minimum));
 
 	public function body(context:BuildContext, painter:ProgressPainter):ViewRoot {
 		var nodeId = context.rootId("progress");
 		var style = defaultStyle(context.theme.tokens).overriddenBy(this.style);
-		var identity = new StyleIdentity(Kind, styleId);
+		var identity = StyleIdentity(Kind, styleId);
 		var computed = context.resolveStyled(nodeId, identity, style);
 		var node = context.createResolvedNode(nodeId, LayoutVisualKind.Custom, computed.toNodeStyle());
 		context.applyStyled(node, identity, computed);
 		var indeterminate = mode == ProgressMode.Indeterminate;
 		// An indeterminate bar has no range to report.
-		node.semantics = new Semantics(AccessibilityRole.ProgressBar, label, indeterminate ? "Indeterminate" : '$value',
+		node.semantics = Semantics(AccessibilityRole.ProgressBar, label, indeterminate ? "Indeterminate" : '$value',
 			states: indeterminate ? AccessibilityState.Busy : AccessibilityState.ReadOnly,
 			numericValue: indeterminate ? 0.0 : value, numericMinimum: indeterminate ? 0.0 : minimum,
 			numericMaximum: indeterminate ? 0.0 : maximum);
@@ -129,7 +129,7 @@ struct ProgressBar implements Stateful<ProgressPainter> implements Equatable {
 	}
 
 	static function defaultStyle(tokens:haxeon.ui.theme.ThemeTokens):LayoutStyle {
-		var result = new LayoutStyle {
+		var result = LayoutStyle {
 			width = LayoutAxis.fixed(tokens.progressWidth),
 			height = LayoutAxis.fixed(tokens.progressThickness)
 		};
@@ -164,9 +164,9 @@ class ProgressPainter implements Disposable {
 	internal function new(scheduler:AnimationScheduler, fraction:Float) {
 		this.scheduler = scheduler;
 		target = fraction.clamp(0.0, 1.0);
-		tween = new AnimationController(scheduler);
+		tween = AnimationController(scheduler);
 		tween.play(target, target, 0.0);
-		loop = new LoopAnimation(0.85);
+		loop = LoopAnimation(0.85);
 		loopToken = loop;
 		loopRegistration = null;
 		mode = ProgressMode.Determinate;
@@ -215,9 +215,9 @@ class ProgressPainter implements Disposable {
 
 	internal function paint(canvas:Canvas, geometry:ResolvedLayoutItem,
 			track:Color, fill:Color):Void {
-		canvas.fillRectIfPositive(new Rect(0.0, 0.0, geometry.width, geometry.height), track);
+		canvas.fillRectIfPositive(Rect(0.0, 0.0, geometry.width, geometry.height), track);
 		if (mode == ProgressMode.Determinate) {
-			canvas.fillRectIfPositive(new Rect(0.0, 0.0, geometry.width * tween.value,
+			canvas.fillRectIfPositive(Rect(0.0, 0.0, geometry.width * tween.value,
 				geometry.height), fill);
 			return;
 		}
@@ -226,7 +226,7 @@ class ProgressPainter implements Disposable {
 			? (geometry.width - segment) * 0.5 : loop.phase * (geometry.width + segment) - segment;
 		var left = start.max(0.0);
 		var right = geometry.width.min(start + segment);
-		canvas.fillRectIfPositive(new Rect(left, 0.0, right - left, geometry.height), fill);
+		canvas.fillRectIfPositive(Rect(left, 0.0, right - left, geometry.height), fill);
 	}
 
 	public function dispose():Void {

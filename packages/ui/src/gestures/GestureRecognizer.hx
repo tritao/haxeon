@@ -26,7 +26,7 @@ class GestureRecognizer {
 		if (!finite(threshold) || !finite(interval)
 			|| threshold < 0.0 || interval < 0.0
 			|| ((kind == GestureKind.DoubleTap || kind == GestureKind.LongPress) && interval == 0.0))
-			throw new Exception("Gesture thresholds and intervals must be finite and valid");
+			throw Exception("Gesture thresholds and intervals must be finite and valid");
 		this.kind = kind;
 		this.threshold = threshold;
 		this.interval = interval;
@@ -172,10 +172,10 @@ class DragRecognizer extends GestureRecognizer {
 	internal final hasMove:Bool;
 	internal final hasEnd:Bool;
 	/** Velocity in px/s of the most recent drag release, written by the arena just before onEnd runs. */
-	public var velocityX(default, null):Float = 0.0;
+	public private(set) var velocityX:Float = 0.0;
 
 	/** The vertical velocity of the most recent release, in px/s. */
-	public var velocityY(default, null):Float = 0.0;
+	public private(set) var velocityY:Float = 0.0;
 
 	/** A drag that begins once the pointer has moved `threshold` pixels. */
 	public function new(threshold:Float = 6.0, ?onStart:GestureEvent->Void,
@@ -260,10 +260,10 @@ class VelocityTracker {
 	var count:Int = 0;
 
 	/** The horizontal velocity `compute` found, in px/s. */
-	public var velocityX(default, null):Float = 0.0;
+	public private(set) var velocityX:Float = 0.0;
 
 	/** The vertical velocity `compute` found, in px/s. */
-	public var velocityY(default, null):Float = 0.0;
+	public private(set) var velocityY:Float = 0.0;
 
 	/** A tracker with no samples. */
 	public function new() {}

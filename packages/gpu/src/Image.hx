@@ -45,7 +45,7 @@ class Image implements Disposable {
 		renderer.ensureResourceOperation();
 		var made = NativeKitGpu.nkgpu_image_create_desc(renderer.nativeHandle(), desc.nativeValue());
 		GpuResult.check(made.status, "image.create");
-		return new Image(renderer, made.out_image, desc.width, desc.height);
+		return Image(renderer, made.out_image, desc.width, desc.height);
 	}
 
 	/** Copies tightly packed row-major RGBA8 pixels into a new GPU image. */
@@ -58,7 +58,7 @@ class Image implements Disposable {
 		var made = NativeKitGpu.nkgpu_image_create(renderer.nativeHandle(), width, height,
 			haxeon.gpu.Enums.ImageFormat.Rgba8, pixels, pixels.length, 0);
 		GpuResult.check(made.status, "image.create");
-		return new Image(renderer, made.out_image, width, height);
+		return Image(renderer, made.out_image, width, height);
 	}
 
 	internal function nativeHandle():nkgpu_image {

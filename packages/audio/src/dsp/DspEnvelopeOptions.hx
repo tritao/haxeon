@@ -23,7 +23,7 @@ class DspEnvelopeOptions {
 	@:allow(haxeon.audio.dsp.DspPatchBuilder)
 	@:allow(haxeon.audio.soundfont.SampleInstrument)
 	private function nativeValue():NativeDspEnvelopeOptions {
-		var result = new NativeDspEnvelopeOptions {
+		var result = NativeDspEnvelopeOptions {
 			struct_size = NativeDspEnvelopeOptions.byteSize(),
 			attack_seconds = attackSeconds,
 			decay_seconds = decaySeconds,

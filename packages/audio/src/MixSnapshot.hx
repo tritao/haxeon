@@ -23,7 +23,7 @@ class MixSnapshot implements Disposable {
 	public static function create():MixSnapshot {
 		var made = NativeKitAudio.nk_audio_mix_snapshot_create();
 		AudioResult.check(made.status, "audio.mixSnapshot.create");
-		return new MixSnapshot(made.out_snapshot);
+		return MixSnapshot(made.out_snapshot);
 	}
 
 	internal function nativeHandle():MixSnapshotHandle {

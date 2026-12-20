@@ -30,7 +30,7 @@ class Command {
 	public function new(id:String, label:String, @:escaping action:Void->Void,
 			?shortcut:Shortcut, ?enabled:Void->Bool, ?checked:Void->Bool) {
 		if (id == null || id.isEmpty() || label == null || label.isEmpty() || action == null)
-			throw new Exception("Commands require a stable ID, label, and action");
+			throw Exception("Commands require a stable ID, label, and action");
 		this.id = id;
 		this.label = label;
 		this.action = action;
@@ -46,7 +46,7 @@ class Command {
 	/** Adds another chord for the same command without duplicating it in menus or palettes. */
 	public function addShortcut(value:Shortcut):Command {
 		if (value == null)
-			throw new Exception("Alternate shortcuts cannot be null");
+			throw Exception("Alternate shortcuts cannot be null");
 		if ((shortcut == null || !shortcut.equals(value))
 			&& !alternateShortcuts.any(existing -> existing.equals(value)))
 			alternateShortcuts.push(value);
@@ -77,8 +77,8 @@ class Command {
 			enabled:CommandContext->Bool = null,
 			checked:CommandContext->Bool = null):Command {
 		if (action == null)
-			throw new Exception("Contextual commands require an action");
-		var result = new Command(id, label, () -> {}, shortcut) {
+			throw Exception("Contextual commands require an action");
+		var result = Command(id, label, () -> {}, shortcut) {
 			contextualAction = action,
 			contextualEnabledPredicate = enabled,
 			contextualCheckedPredicate = checked
@@ -89,21 +89,21 @@ class Command {
 	/** Whether the command can run now, in `context` for a contextual command. */
 	public function isEnabled(?context:CommandContext):Bool {
 		if (contextualEnabledPredicate != null)
-			return contextualEnabledPredicate(context == null ? new CommandContext() : context);
+			return contextualEnabledPredicate(context == null ? CommandContext() : context);
 		return enabledPredicate == null || enabledPredicate();
 	}
 
 	/** Whether the command shows as checked now, as a toggle in a menu does, in `context` for a contextual command. */
 	public function isChecked(?context:CommandContext):Bool {
 		if (contextualCheckedPredicate != null)
-			return contextualCheckedPredicate(context == null ? new CommandContext() : context);
+			return contextualCheckedPredicate(context == null ? CommandContext() : context);
 		return checkedPredicate != null && checkedPredicate();
 	}
 
 	/** Executes the action when its current predicate allows it. */
 	public function execute():Bool {
 		if (contextualAction != null)
-			return executeContext(new CommandContext()).succeeded;
+			return executeContext(CommandContext()).succeeded;
 		if (!isEnabled())
 			return false;
 		action();
@@ -112,7 +112,7 @@ class Command {
 
 	/** Executes with typed document, selection, viewport, and parameter context. */
 	public function executeContext(context:CommandContext):CommandResult {
-		var actual = context == null ? new CommandContext() : context;
+		var actual = context == null ? CommandContext() : context;
 		if (!isEnabled(actual))
 			return CommandResult.disabled();
 		if (contextualAction == null) {
@@ -134,7 +134,7 @@ class CommandParameters {
 
 	/** No parameters. */
 	public function new() {
-		values = new Map();
+		values = Map();
 	}
 
 	/** Whether a value named `name` is set. */
@@ -144,7 +144,7 @@ class CommandParameters {
 	/** Sets the value named `name`. Throws when `name` is empty. */
 	public function set(name:String, value:Dynamic):Void {
 		if (name == null || name.isEmpty())
-			throw new Exception("Command parameter names require a stable name");
+			throw Exception("Command parameter names require a stable name");
 		values.set(name, value);
 	}
 
@@ -198,7 +198,7 @@ class CommandParameters {
 
 	/** An independent copy of the parameters. */
 	public function copy():CommandParameters {
-		var result = new CommandParameters();
+		var result = CommandParameters();
 		for (name in values.keys())
 			result.set(name, values.get(name));
 		return result;
@@ -241,44 +241,44 @@ class CommandResult {
 	}
 
 	/** Whether the command ran (`Executed`). */
-	public var succeeded(get, never):Bool;
-	inline function get_succeeded():Bool
-		return switch (status) {
+	public var succeeded:Bool {
+		inline get return switch (status) {
 			case Executed: true;
 			default: false;
 		};
+	}
 
 	/** Why it was rejected, cancelled or failed; null otherwise. */
-	public var message(get, never):Null<String>;
-	function get_message():Null<String>
-		return switch (status) {
+	public var message:Null<String> {
+		get return switch (status) {
 			case Rejected(value) | Cancelled(value) | Failed(value): value;
 			default: null;
 		};
+	}
 
 	/** The command ran; `changed` says whether it changed anything. */
 	public static function executed(changed:Bool = true):CommandResult
-		return new CommandResult(Executed, changed);
+		return CommandResult(Executed, changed);
 
 	/** The command did not apply here. */
 	public static function notHandled():CommandResult
-		return new CommandResult(NotHandled);
+		return CommandResult(NotHandled);
 
 	/** The command was not enabled. */
 	public static function disabled():CommandResult
-		return new CommandResult(Disabled);
+		return CommandResult(Disabled);
 
 	/** The command refused, for the reason `message` gives. */
 	public static function rejected(message:String = "Command rejected"):CommandResult
-		return new CommandResult(Rejected(message));
+		return CommandResult(Rejected(message));
 
 	/** The user cancelled the command. */
 	public static function cancelled(message:String = "Command cancelled"):CommandResult
-		return new CommandResult(Cancelled(message));
+		return CommandResult(Cancelled(message));
 
 	/** The command failed with `error`, described as text. */
 	public static function failed(error:Dynamic):CommandResult
-		return new CommandResult(Failed(error == null ? "Command failed" : '$error'));
+		return CommandResult(Failed(error == null ? "Command failed" : '$error'));
 }
 
 /** Stable invocation data shared by menus, shortcuts, palettes, and scripts. */
@@ -306,14 +306,14 @@ class CommandContext {
 		this.document = document;
 		this.selection = selection == null ? [] : selection.copy();
 		this.viewportId = viewportId;
-		this.parameters = parameters == null ? new CommandParameters() : parameters;
+		this.parameters = parameters == null ? CommandParameters() : parameters;
 		this.source = source;
 	}
 
 	/** Whether anything is selected. */
-	public var hasSelection(get, never):Bool;
-	inline function get_hasSelection():Bool
-		return selection.length > 0;
+	public var hasSelection:Bool {
+		inline get return selection.length > 0;
+	}
 
 	/** Whether `id` is among the selected. */
 	public function hasSelected(id:String):Bool
@@ -325,5 +325,5 @@ internal class CommandContextState implements Observable {
 	public var value:CommandContext;
 
 	public function new()
-		value = new CommandContext();
+		value = CommandContext();
 }

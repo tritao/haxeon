@@ -71,13 +71,13 @@ class IpAddress {
 	/** The address in `bytes` from the runtime, its port aside. */
 	internal static function decode(bytes:Bytes, offset:Int = 0):IpAddress {
 		var family = bytes.getInt32(offset);
-		return new IpAddress(family, bytes.sub(offset + 8, family == 4 ? 4 : 16));
+		return IpAddress(family, bytes.sub(offset + 8, family == 4 ? 4 : 16));
 	}
 
 	static function required(text:String):IpAddress {
 		var parsed = parse(text);
 		if (parsed == null)
-			throw new Exception('the system does not read "$text" as an IP address');
+			throw Exception('the system does not read "$text" as an IP address');
 		return parsed;
 	}
 }

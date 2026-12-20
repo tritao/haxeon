@@ -23,7 +23,7 @@ internal class CustomPaintCache {
 
 	@:allow(haxeon.ui.core.RenderNode) @:allow(haxeon.ui.style.DecorationChain)
 	static function enable():Void {
-		if (factory == null) factory = () -> new CustomPaintCache();
+		if (factory == null) factory = () -> CustomPaintCache();
 	}
 
 	/** Paints a node's own content: the entries call it, as only the cache may. */
@@ -31,7 +31,7 @@ internal class CustomPaintCache {
 		node.paintContent(canvas);
 	};
 
-	final entries:IntNodeMap<PaintEntry> = new IntNodeMap(64);
+	final entries:IntNodeMap<PaintEntry> = IntNodeMap(64);
 	/** Nodes whose painter read a value that changed since it painted. */
 	final staleIds:Array<Int> = [];
 
@@ -42,13 +42,13 @@ internal class CustomPaintCache {
 	final stale:Array<Int> = [];
 
 	/** Nodes whose painter ran in the last `update`. */
-	public var painted(default, null) = 0;
+	public private(set) var painted = 0;
 
 	/** Nodes whose retained list was reused in the last `update`. */
-	public var skipped(default, null) = 0;
+	public private(set) var skipped = 0;
 
 	/** Visible painters with an empty paint plane in the last `update`. */
-	public var empty(default, null) = 0;
+	public private(set) var empty = 0;
 
 	public function new() {}
 
@@ -85,7 +85,7 @@ internal class CustomPaintCache {
 			}
 			var entry = entries.get(nodeId);
 			if (entry == null) {
-				entry = new PaintEntry(this, nodeId);
+				entry = PaintEntry(this, nodeId);
 				entries.set(nodeId, entry);
 				entryIds.push(nodeId);
 			}
@@ -104,7 +104,7 @@ internal class CustomPaintCache {
 			} else {
 				var canvas = entry.canvas;
 				if (canvas == null) {
-					canvas = new Canvas();
+					canvas = Canvas();
 					canvas.retainRectangles = true;
 					entry.canvas = canvas;
 				}
@@ -182,7 +182,7 @@ internal class CustomPaintCache {
 			rebuilt = true;
 			var compositeCanvas = entry.compositeCanvas;
 			if (compositeCanvas == null) {
-				compositeCanvas = new Canvas();
+				compositeCanvas = Canvas();
 				entry.compositeCanvas = compositeCanvas;
 			}
 			compositeCanvas.reset();
@@ -339,7 +339,7 @@ internal class CustomPaintCache {
 				target.resetTransform();
 				// Custom painters own only node-local pixels. Native layout and compositing apply the resolved position,
 				// transform, and ancestor clips when the retained list is embedded.
-				target.clip(new Rect(0.0, 0.0, geometry.width, geometry.height));
+				target.clip(Rect(0.0, 0.0, geometry.width, geometry.height));
 				content(node, target);
 			});
 		} catch (error:Exception) {

@@ -22,7 +22,7 @@ class DspEngineOptions {
 
 	@:allow(haxeon.audio.dsp.DspEngine)
 	private function nativeValue():NativeDspEngineOptions {
-		var result = new NativeDspEngineOptions {
+		var result = NativeDspEngineOptions {
 			struct_size = NativeDspEngineOptions.byteSize(),
 			sample_rate = sampleRate,
 			channels = channels,

@@ -37,13 +37,13 @@ class RetainedValue {
 
 	internal function get():Dynamic {
 		if (released)
-			throw new Exception("the retained value is released");
+			throw Exception("the retained value is released");
 		return value;
 	}
 
 	function access<T>(operation:ModuleHandle->Dynamic->T):T {
 		if (released)
-			throw new Exception("the retained value is released");
+			throw Exception("the retained value is released");
 		var retained = value;
 		return module.accessBorrowed(handle -> operation(handle, retained));
 	}

@@ -80,7 +80,7 @@ class Watcher implements Disposable {
 		return Err(Unsupported);
 		#else
 		var handle = nativeOpen();
-		return handle == null ? Err(Unsupported) : Ok(new Watcher(handle));
+		return handle == null ? Err(Unsupported) : Ok(Watcher(handle));
 		#end
 	}
 
@@ -186,7 +186,7 @@ class Watcher implements Disposable {
 	function live():WatcherHandle {
 		var held = handle;
 		if (held == null)
-			throw new Exception("the file watcher is closed");
+			throw Exception("the file watcher is closed");
 		return held;
 	}
 	#end

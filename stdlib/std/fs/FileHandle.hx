@@ -82,10 +82,10 @@ class FileHandle implements Reader implements Writer implements Disposable {
 			case Append: FileNatives.write(root, path.toString(), Bytes.alloc(0), Append);
 			case CreateNew: FileNatives.write(root, path.toString(), Bytes.alloc(0), Create);
 		};
-		return ready ? Ok(new FileHandle(full, mode)) : Err(FileNatives.lastError());
+		return ready ? Ok(FileHandle(full, mode)) : Err(FileNatives.lastError());
 		#else
 		var opened = streamOpen(root, path.toString(), mode.getIndex());
-		return opened == null ? Err(FileNatives.lastError()) : Ok(new FileHandle(opened));
+		return opened == null ? Err(FileNatives.lastError()) : Ok(FileHandle(opened));
 		#end
 	}
 
@@ -189,14 +189,14 @@ class FileHandle implements Reader implements Writer implements Disposable {
 	 * system reported as it closed (a write it could not finish).
 	 */
 	public function close():Result<Void, IoError> {
-		#if wasm
-		full = null;
-		return Ok();
-		#else
-		var held = handle;
-		handle = null;
-		return held == null || streamClose(held) ? Ok() : Err(FileNatives.lastStreamError());
-		#end
+	#if wasm
+	full = null;
+	return Ok();
+	#else
+	var held = handle;
+	handle = null;
+	return held == null || streamClose(held) ? Ok() : Err(FileNatives.lastStreamError());
+	#end
 	}
 
 	/** Closes the file, as `close` does, without its answer. */
@@ -207,14 +207,14 @@ class FileHandle implements Reader implements Writer implements Disposable {
 	function live():String {
 		var held = full;
 		if (held == null)
-			throw new Exception("the file handle is closed");
+			throw Exception("the file handle is closed");
 		return held;
 	}
 	#else
 	function live():StreamHandle {
 		var held = handle;
 		if (held == null)
-			throw new Exception("the file handle is closed");
+			throw Exception("the file handle is closed");
 		return held;
 	}
 	#end

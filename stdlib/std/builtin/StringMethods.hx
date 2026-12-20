@@ -137,11 +137,11 @@ class StringMethods {
 	**/
 	public static function replace(text:String, from:String, to:String):String {
 		if (from.length == 0)
-			throw new Exception("the text to replace is empty");
+			throw Exception("the text to replace is empty");
 		var found = text.indexOf(from);
 		if (found < 0)
 			return text;
-		var result = new std.text.StringBuilder(), start = 0;
+		var result = std.text.StringBuilder(), start = 0;
 		while (found >= 0) {
 			result.appendSub(text, start, found - start);
 			result.append(to);
@@ -171,8 +171,8 @@ class StringMethods {
 	/** `text.repeat(count)`: `count` copies of `text`, joined; a negative count is a misuse: it throws. */
 	public static function repeat(text:String, count:Int):String {
 		if (count < 0)
-			throw new Exception('the repeat count $count is negative');
-		var result = new std.text.StringBuilder();
+			throw Exception('the repeat count $count is negative');
+		var result = std.text.StringBuilder();
 		for (_ in 0...count)
 			result.append(text);
 		return result.toString();
@@ -198,33 +198,33 @@ class StringMethods {
 
 	/** `text.startIndex()`: the index before the first code point of `text`. */
 	public static function startIndex(text:String):TextIndex
-		return new TextIndex(0);
+		return TextIndex(0);
 
 	/** `text.endIndex()`: the index after the last code point of `text`; the start index of an empty text. */
 	public static function endIndex(text:String):TextIndex
-		return new TextIndex(Storage.end(text));
+		return TextIndex(Storage.end(text));
 
 	/** `text.indexAfter(index)`: the index after the code point that starts at `index`; at the end index it throws. */
 	public static function indexAfter(text:String, index:TextIndex):TextIndex {
 		var offset = boundary(text, index, "indexAfter");
 		if (offset == Storage.end(text))
-			throw new Exception("no index comes after the end of the text");
-		return new TextIndex(Storage.next(text, offset));
+			throw Exception("no index comes after the end of the text");
+		return TextIndex(Storage.next(text, offset));
 	}
 
 	/** `text.indexBefore(index)`: the index before the code point that ends at `index`; at the start index it throws. */
 	public static function indexBefore(text:String, index:TextIndex):TextIndex {
 		var offset = boundary(text, index, "indexBefore");
 		if (offset == 0)
-			throw new Exception("no index comes before the start of the text");
-		return new TextIndex(Storage.previous(text, offset));
+			throw Exception("no index comes before the start of the text");
+		return TextIndex(Storage.previous(text, offset));
 	}
 
 	/** `text.codePointAt(index)`: the code point that starts at `index`; at the end index it throws. */
 	public static function codePointAt(text:String, index:TextIndex):Int {
 		var offset = boundary(text, index, "codePointAt");
 		if (offset == Storage.end(text))
-			throw new Exception("no code point is at the end of the text");
+			throw Exception("no code point is at the end of the text");
 		return Storage.codePointAt(text, offset);
 	}
 
@@ -234,7 +234,7 @@ class StringMethods {
 	**/
 	public static function find(text:String, needle:String, ?from:TextIndex):Null<TextIndex> {
 		var found = Storage.find(text, needle, from == null ? 0 : boundary(text, from, "find"));
-		return found < 0 ? null : new TextIndex(found);
+		return found < 0 ? null : TextIndex(found);
 	}
 
 	/** `text.contains(needle)`: whether `needle` occurs in `text`; every text contains the empty one. */
@@ -248,7 +248,7 @@ class StringMethods {
 	public static function findLast(text:String, needle:String, ?before:TextIndex):Null<TextIndex> {
 		var found = Storage.findLast(text, needle,
 			before == null ? Storage.end(text) : boundary(text, before, "findLast"));
-		return found < 0 ? null : new TextIndex(found);
+		return found < 0 ? null : TextIndex(found);
 	}
 
 	/** `text.slice(from, to)`: the text between the indices `from` and `to` (the end by default); `to` before `from` throws. */
@@ -257,7 +257,7 @@ class StringMethods {
 			start = boundary(text, from, "slice"),
 			stop = to == null ? end : boundary(text, to, "slice");
 		if (stop < start)
-			throw new Exception("the end index comes before the start index");
+			throw Exception("the end index comes before the start index");
 		return start == 0 && stop == end ? text : Storage.slice(text, start, stop);
 	}
 
@@ -277,32 +277,32 @@ class StringMethods {
 
 	/** `text.codePoints()`: an iterator of the code points of `text`, in order. */
 	public static inline function codePoints(text:String):CodePointIterator
-		return new CodePointIterator(text);
+		return CodePointIterator(text);
 
 	/**
 		`text.utf8Bytes()`: the UTF-8 bytes of `text`, read in place, for the formats that are bytes (hexadecimal, Base64,
 		percent-encoding). It copies nothing where text is stored as UTF-8.
 	**/
 	public static inline function utf8Bytes(text:String):std.text.Utf8Bytes
-		return new std.text.Utf8Bytes(text);
+		return std.text.Utf8Bytes(text);
 
 	/**
 		`text.utf16Units()`: an iterator of the UTF-16 code units of `text`, in order, a code point above 0xFFFF as its two
 		surrogates. For the edges that speak UTF-16 (a platform's text APIs, LSP positions), not for reading text.
 	**/
 	public static inline function utf16Units(text:String):Utf16UnitIterator
-		return new Utf16UnitIterator(text);
+		return Utf16UnitIterator(text);
 
 	/** `text.indices()`: an iterator of the index where each code point of `text` starts, in order. */
 	public static inline function indices(text:String):TextIndexIterator
-		return new TextIndexIterator(text);
+		return TextIndexIterator(text);
 
 	/**
 		`text.graphemes()`: an iterator of the user-perceived characters of `text` (UAX #29 extended grapheme clusters), in
 		order, each as the text it spans: `"e\u0301🇵🇹"` is `"é"` (e and a combining accent) and the flag.
 	**/
 	public static inline function graphemes(text:String):GraphemeIterator
-		return new GraphemeIterator(text);
+		return GraphemeIterator(text);
 
 	/**
 		`text.toLowerCase()`: `text` lowercased by Unicode's default case conversion, the same on every target: `"ÀÉ"` is
@@ -319,9 +319,9 @@ class StringMethods {
 	static function boundary(text:String, index:TextIndex, method:String):Int {
 		var offset = index.offset();
 		if (offset < 0 || offset > Storage.end(text))
-			throw new Exception('String.$method: the index is outside the text');
+			throw Exception('String.$method: the index is outside the text');
 		if (!Storage.isBoundary(text, offset))
-			throw new Exception('String.$method: the index is inside a code point');
+			throw Exception('String.$method: the index is inside a code point');
 		return offset;
 	}
 
@@ -338,8 +338,8 @@ class StringMethods {
 	/** `count` code points of `fill` repeated, the last copy cut short. */
 	static function padding(count:Int, fill:String):String {
 		if (fill.length == 0)
-			throw new Exception("String padding: the fill is empty");
-		var result = new std.text.StringBuilder(), remaining = count;
+			throw Exception("String padding: the fill is empty");
+		var result = std.text.StringBuilder(), remaining = count;
 		while (remaining > 0)
 			for (code in codePoints(fill)) {
 				if (remaining == 0)

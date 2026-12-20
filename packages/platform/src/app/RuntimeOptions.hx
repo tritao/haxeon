@@ -26,7 +26,7 @@ class RuntimeOptions {
 
 	/** The generated ABI record for these options, for the `Native` interop entry points. */
 	public function nativeValue():InitOptions {
-		var value = new InitOptions {
+		var value = InitOptions {
 			struct_size = InitOptions.byteSize(),
 			event_queue_capacity = eventQueueCapacity,
 			application_id = applicationId,

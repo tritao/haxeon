@@ -19,7 +19,7 @@ import haxeon.ui.semantics.Semantics;
 /** Retained Canvas plot for telemetry, graphs, and simulation diagnostics. */
 class PlotView implements Stateful<PlotPaintWatch> {
 	/** The style type of PlotView's nodes, "plot". */
-	public static final Kind = new StyleType("plot");
+	public static final Kind = StyleType("plot");
 
 	/** The ID style rules select it by, or null. */
 	public final styleId:Null<String>;
@@ -32,19 +32,19 @@ class PlotView implements Stateful<PlotPaintWatch> {
 	public final style:LayoutStyle;
 
 	/** The color behind the plot. */
-	public var background(default, null):Color;
+	public private(set) var background:Color;
 
 	/** The color of the grid lines. */
-	public var gridColor(default, null):Color;
+	public private(set) var gridColor:Color;
 
 	/** The color of the axes. */
-	public var axisColor(default, null):Color;
+	public private(set) var axisColor:Color;
 
 	/** How many grid cells each axis is divided into. */
-	public var gridDivisions(default, null):Int;
+	public private(set) var gridDivisions:Int;
 
 	/** Space between the box's edge and the plot area, in logical pixels. */
-	public var padding(default, null):Float;
+	public private(set) var padding:Float;
 
 	/** Whether the plot takes pointer input. */
 	public final enabled:Bool;
@@ -55,7 +55,7 @@ class PlotView implements Stateful<PlotPaintWatch> {
 	/** A plot of `model`. Throws when there is no model. */
 	public function new(model:PlotModel, ?style:LayoutStyle, ?label:String, enabled:Bool = true, ?styleId:String) {
 		this.styleId = styleId;
-		if (model == null) throw new Exception("Plots require model");
+		if (model == null) throw Exception("Plots require model");
 		this.model = model;
 		this.style = defaultStyle().overriddenBy(style);
 		background = Color.rgba(0.045, 0.05, 0.065, 1.0);
@@ -77,7 +77,7 @@ class PlotView implements Stateful<PlotPaintWatch> {
 			gridDivisions:Int = 8,
 			padding:Float = 12.0):Void {
 		if (gridDivisions < 1 || !finite(padding)
-			|| padding < 0.0) throw new Exception("Plot appearance values are invalid");
+			|| padding < 0.0) throw Exception("Plot appearance values are invalid");
 		this.background = background;
 		this.gridColor = gridColor;
 		this.axisColor = axisColor;
@@ -89,25 +89,25 @@ class PlotView implements Stateful<PlotPaintWatch> {
 		return Kind;
 
 	public function createState(context:BuildContext):PlotPaintWatch
-		return new PlotPaintWatch(model);
+		return PlotPaintWatch(model);
 
 	public function body(context:BuildContext, watch:PlotPaintWatch):ViewRoot {
 		var nodeId = context.rootId("plot");
-		var identity = new StyleIdentity(Kind, styleId);
+		var identity = StyleIdentity(Kind, styleId);
 		var computed = context.resolveStyled(nodeId, identity, style);
 		var node = context.createResolvedNode(nodeId, LayoutVisualKind.Custom, computed.toNodeStyle());
 		context.applyStyled(node, identity, computed);
 		node.enabled = enabled;
 		node.hitTestSelf = enabled;
 		node.cachePolicy = CachePolicy.Raster;
-		node.semantics = new Semantics(AccessibilityRole.Group, label == null ? "Plot" : label);
+		node.semantics = Semantics(AccessibilityRole.Group, label == null ? "Plot" : label);
 		watch.update(model, node);
 		node.onPaint((canvas, geometry) -> paint(canvas, geometry));
 		return node;
 	}
 
 	function paint(canvas:Canvas, geometry:ResolvedLayoutItem):Void {
-		canvas.fillRect(new Rect(0.0, 0.0, geometry.width, geometry.height), background);
+		canvas.fillRect(Rect(0.0, 0.0, geometry.width, geometry.height), background);
 		var range = model.range();
 		if (range == null || geometry.width <= padding * 2.0 || geometry.height <= padding * 2.0) return;
 		var left = padding;
@@ -115,7 +115,7 @@ class PlotView implements Stateful<PlotPaintWatch> {
 		var width = geometry.width - padding * 2.0;
 		var height = geometry.height - padding * 2.0;
 		var divisions = gridDivisions < 1 ? 1 : gridDivisions.min(64);
-		var grid = new PathBuilder();
+		var grid = PathBuilder();
 		for (index in 0...(divisions + 1)) {
 			var x = left + width * index / divisions;
 			var y = top + height * index / divisions;
@@ -123,12 +123,12 @@ class PlotView implements Stateful<PlotPaintWatch> {
 			grid.moveTo(left, y).lineTo(left + width, y);
 		}
 		canvas.strokeTransient(grid.build(), gridColor, 1.0, LineCap.Butt, LineJoin.Miter);
-		var axes = new PathBuilder().moveTo(left, top).lineTo(left, top + height).lineTo(left + width, top + height);
+		var axes = PathBuilder().moveTo(left, top).lineTo(left, top + height).lineTo(left + width, top + height);
 		canvas.strokeTransient(axes.build(), axisColor, 1.0, LineCap.Butt, LineJoin.Miter);
 
 		for (series in model.series()) {
 			if (!series.visible) continue;
-			var path = new PathBuilder();
+			var path = PathBuilder();
 			var started = false;
 			// A line needs two distinct points; one point, or all at one pixel, strokes to nothing.
 			var firstX = 0.0, firstY = 0.0, spans = false;
@@ -153,7 +153,7 @@ class PlotView implements Stateful<PlotPaintWatch> {
 	}
 
 	static function defaultStyle():LayoutStyle {
-		var result = new LayoutStyle {width = LayoutAxis.stretch(), height = LayoutAxis.stretch()};
+		var result = LayoutStyle {width = LayoutAxis.stretch(), height = LayoutAxis.stretch()};
 		return result;
 	}
 
@@ -169,7 +169,7 @@ class PlotPaintWatch implements Disposable {
 
 	internal function new(model:PlotModel) {
 		this.model = model;
-		effect = new std.reactive.Effect(() -> {
+		effect = std.reactive.Effect(() -> {
 			this.model.trackPaintData();
 			var current = this.node;
 			if (current != null) RenderNode.latest(current).invalidatePaint();

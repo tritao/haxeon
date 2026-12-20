@@ -15,7 +15,7 @@ import haxeon.ui.core.ViewRoot;
  * the width it gives the label (`RenderNode.truncation`); its accessible label stays the whole text.
  */
 class MiddleEllipsisText implements View {
-	static final SlotKey = new haxeon.ui.core.Key("middle-ellipsis-text");
+	static final SlotKey = haxeon.ui.core.Key("middle-ellipsis-text");
 
 
 	/** The full text. */
@@ -28,7 +28,13 @@ class MiddleEllipsisText implements View {
 	public final textStyle:Null<TextStyleOverride>;
 
 	/** Whether the last layout had to shorten the text. */
-	public var truncated(get, never):Bool;
+	public var truncated:Bool {
+		get {
+			var built = node;
+			var resolved = built == null ? null : built.resolved;
+			return resolved != null && resolved.shownText != null;
+		}
+	}
 
 	var node:Null<RenderNode> = null;
 
@@ -39,20 +45,15 @@ class MiddleEllipsisText implements View {
 		this.textStyle = textStyle;
 	}
 
-	function get_truncated():Bool {
-		var built = node;
-		var resolved = built == null ? null : built.resolved;
-		return resolved != null && resolved.shownText != null;
-	}
 
 	public function build(context:BuildContext):ViewRoot return makeNode(context);
 
 	/** The text node itself, for a widget that shows it as its own text, as an unfocused text field does. */
 	public function makeNode(context:BuildContext):RenderNode {
 		return context.withSlot(SlotKey, () -> {
-			var style = new LayoutStyle {width = LayoutAxis.grow(), clipHorizontal = true};
+			var style = LayoutStyle {width = LayoutAxis.grow(), clipHorizontal = true};
 			var labelOverride = TextStyleOverride.combine(textStyle, TextStyleOverride.paragraph(TextWrap.None));
-			var built = new Text(value, style, null, labelOverride).makeNode(context);
+			var built = Text(value, style, null, labelOverride).makeNode(context);
 			built.truncation = middle ? TextTruncation.Middle : TextTruncation.End;
 			var described = built.semantics;
 			if (described != null) built.semantics = described.with(label: value);

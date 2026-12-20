@@ -18,7 +18,7 @@ class TestCommand {
 	 * status: 0 when every test run passed, 1 when one failed, 2 for a bad command line.
 	 */
 	public static function main(tests:Array<TestCase>):Int {
-		var parser = new ArgumentParser("tests", "Runs the tests of this project.").option("filter",
+		var parser = ArgumentParser("tests", "Runs the tests of this project.").option("filter",
 			"run only the tests whose name holds this text", "f", "").option("timeout",
 			"end the run when a test takes longer than this many seconds; 0 sets no limit", "t",
 			'$DEFAULT_TIMEOUT_SECONDS');

@@ -160,7 +160,7 @@ class HashMap<K:Hashable, V> {
 
 	/** Promotes a small map in place, keeping entry positions even across removals. */
 	function addTable(keys:Null<Array<K>>, slots:Int):Array<Int> {
-		var buckets = new Array<Int>(slots + (slots >> 1)), nextMask = slots - 1;
+		var buckets = Array<Int>(slots + (slots >> 1)), nextMask = slots - 1;
 		if (keys != null)
 			for (entry in 0...keys.length) {
 				if ((mask >> entry) & 1 == 0) continue;
@@ -175,7 +175,7 @@ class HashMap<K:Hashable, V> {
 
 	/** A larger table keeps entry positions, including any tombstones a walk may still visit. */
 	function growTable(current:Array<Int>, entries:Int, buckets:Int):Array<Int> {
-		var from = mask + 1, next = new Array<Int>(buckets + (buckets >> 1)), nextMask = buckets - 1;
+		var from = mask + 1, next = Array<Int>(buckets + (buckets >> 1)), nextMask = buckets - 1;
 		for (entry in 0...entries) {
 			var hash = current[from + entry];
 			next[buckets + entry] = hash;
@@ -442,20 +442,20 @@ class HashMap<K:Hashable, V> {
 	/** The key at a position `walkNext` gave. */
 	@:noCompletion public function walkKey(position:Int):K {
 		var keys = keySlots;
-		if (keys == null) throw new Exception("Invalid map storage");
+		if (keys == null) throw Exception("Invalid map storage");
 		return keys[position];
 	}
 
 	/** The value at a position `walkNext` gave. */
 	@:noCompletion public function walkValue(position:Int):V {
 		var values = valueSlots;
-		if (values == null) throw new Exception("Invalid map storage");
+		if (values == null) throw Exception("Invalid map storage");
 		return values[position];
 	}
 
 	/** The entries as a map prints them, `[key => value, ...]`, each key and value as interpolation gives it. */
 	public function toString():String {
-		var keys = keySlots, values = valueSlots, output = new StringBuilder(), shown = false;
+		var keys = keySlots, values = valueSlots, output = StringBuilder(), shown = false;
 		output.append("[");
 		if (keys != null && values != null)
 			for (index in 0...keys.length)
@@ -471,7 +471,7 @@ class HashMap<K:Hashable, V> {
 
 	/** A new map with the same entries in the same order. Empty copies start without storage. */
 	public function copy():HashMap<K, V> {
-		var result = new HashMap<K, V>(), keys = keySlots, values = valueSlots, buckets = table;
+		var result = HashMap<K, V>(), keys = keySlots, values = valueSlots, buckets = table;
 		if (count == 0 || keys == null || values == null) return result;
 		result.keySlots = keys.copy();
 		result.valueSlots = values.copy();

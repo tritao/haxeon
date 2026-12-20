@@ -26,18 +26,18 @@ class InspectionOverlay {
 	/** Adds the highlight layer while the inspector is open: the root reads only that, the layer the node it shows. */
 	public static function addHighlight(explorer:UiExplorer, layers:Array<StackChild>):Void {
 		if (!explorer.state.inspector.open) return;
-		layers.push(new StackChild("inspector-highlight-layer", new InspectionHighlight(explorer), 0.0, 0.0, 32767));
+		layers.push(StackChild("inspector-highlight-layer", InspectionHighlight(explorer), 0.0, 0.0, 32767));
 	}
 
 	/** The highlight of the hovered node, else the selected one; it draws nothing when there is neither. */
 	public static function highlight(explorer:UiExplorer):CanvasView {
 		var highlightId = explorer.state.inspector.hoveredNodeId
 			!= 0 ? explorer.state.inspector.hoveredNodeId : explorer.state.inspector.selectedNodeId;
-		var style = new LayoutStyle {width = LayoutAxis.grow(), height = LayoutAxis.grow()};
-		return new CanvasView((canvas, overlayGeometry) -> {
+		var style = LayoutStyle {width = LayoutAxis.grow(), height = LayoutAxis.grow()};
+		return CanvasView((canvas, overlayGeometry) -> {
 			if (highlightId == 0) return;
 			var root = explorer.context.root;
-			var node = root == null ? null : root.find(new NodeId(highlightId));
+			var node = root == null ? null : root.find(NodeId(highlightId));
 			drawHighlight(canvas, node == null ? null : node.resolved, overlayGeometry);
 		}, style, null, false);
 	}
@@ -49,7 +49,7 @@ class InspectionOverlay {
 	public static function pickingModifier(explorer:UiExplorer):Null<RootModifier> {
 		if (!explorer.state.inspector.picking)
 			return null;
-		return new RootModifier().on(UiEventKind.PointerMove, event -> updateHoveredAt(explorer, event.x, event.y))
+		return RootModifier().on(UiEventKind.PointerMove, event -> updateHoveredAt(explorer, event.x, event.y))
 			.on(UiEventKind.HoverEnter, event -> updateHoveredAt(explorer, event.x, event.y))
 			.on(UiEventKind.HoverLeave, event -> updateHoveredAt(explorer, event.x, event.y))
 			.on(UiEventKind.PointerDown, event -> {
@@ -130,20 +130,20 @@ class InspectionOverlay {
 		var right = (viewportBounds.x + viewportBounds.width).min(geometry.clipBounds.x + geometry.clipBounds.width);
 		var bottom = (viewportBounds.y + viewportBounds.height).min(geometry.clipBounds.y + geometry.clipBounds.height);
 		if (right <= left || bottom <= top) return;
-		var topLeft = overlay.viewportToLocal(new Point(left, top));
-		var topRight = overlay.viewportToLocal(new Point(right, top));
-		var bottomLeft = overlay.viewportToLocal(new Point(left, bottom));
-		var bottomRight = overlay.viewportToLocal(new Point(right, bottom));
+		var topLeft = overlay.viewportToLocal(Point(left, top));
+		var topRight = overlay.viewportToLocal(Point(right, top));
+		var bottomLeft = overlay.viewportToLocal(Point(left, bottom));
+		var bottomRight = overlay.viewportToLocal(Point(right, bottom));
 		left = topLeft.x.min(topRight.x).min(bottomLeft.x.min(bottomRight.x));
 		top = topLeft.y.min(topRight.y).min(bottomLeft.y.min(bottomRight.y));
 		right = topLeft.x.max(topRight.x).max(bottomLeft.x.max(bottomRight.x));
 		bottom = topLeft.y.max(topRight.y).max(bottomLeft.y.max(bottomRight.y));
 		var edge = ((right - left) * 0.5).min((bottom - top) * 0.5).min(2.0);
 		var outline = UiExplorer.color(0.29, 0.92, 0.72, 0.95);
-		canvas.fillRectIfPositive(new Rect(left, top, right - left, edge), outline);
-		canvas.fillRectIfPositive(new Rect(left, bottom - edge, right - left, edge), outline);
-		canvas.fillRectIfPositive(new Rect(left, top + edge, edge, (bottom - top - 2.0 * edge).max(0.0)), outline);
-		canvas.fillRectIfPositive(new Rect(right - edge, top + edge, edge, (bottom - top - 2.0 * edge).max(0.0)),
+		canvas.fillRectIfPositive(Rect(left, top, right - left, edge), outline);
+		canvas.fillRectIfPositive(Rect(left, bottom - edge, right - left, edge), outline);
+		canvas.fillRectIfPositive(Rect(left, top + edge, edge, (bottom - top - 2.0 * edge).max(0.0)), outline);
+		canvas.fillRectIfPositive(Rect(right - edge, top + edge, edge, (bottom - top - 2.0 * edge).max(0.0)),
 			outline);
 	}
 
@@ -156,12 +156,12 @@ class InspectionOverlay {
 
 /** The inspector's highlight as a component of its own: hovering builds it again, not the explorer's root. */
 struct InspectionHighlight implements Component implements Equatable {
-	public static final Kind = new StyleType("inspector-highlight");
+	public static final Kind = StyleType("inspector-highlight");
 
 	final explorer:Shared<UiExplorer>;
 
 	public function new(explorer:UiExplorer)
-		this.explorer = new Shared(explorer);
+		this.explorer = Shared(explorer);
 
 	public function kind():StyleType
 		return Kind;

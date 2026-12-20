@@ -165,12 +165,12 @@ class Showcase implements Disposable {
 		list = DisplayList.create();
 		renderer = Renderer.create();
 		this.fonts = fonts;
-		canvas = new Canvas(8192);
+		canvas = Canvas(8192);
 
 		layoutSession = LayoutSession.create();
 		layoutSession.setFonts(fonts);
-		layoutFrame = new LayoutFrame(LOGICAL_WIDTH, LOGICAL_HEIGHT);
-		frameInfo = new FrameInfo(LOGICAL_WIDTH, LOGICAL_HEIGHT, LOGICAL_WIDTH.toInt(),
+		layoutFrame = LayoutFrame(LOGICAL_WIDTH, LOGICAL_HEIGHT);
+		frameInfo = FrameInfo(LOGICAL_WIDTH, LOGICAL_HEIGHT, LOGICAL_WIDTH.toInt(),
 			LOGICAL_HEIGHT.toInt(), 1.0);
 		layoutRoot = RenderNode.box(9001);
 		layoutSidebar = RenderNode.box(9004);
@@ -192,7 +192,7 @@ class Showcase implements Disposable {
 		var layoutSidebarStyle = layoutSidebar.style;
 		layoutSidebarStyle.width = LayoutAxis.fixed(220.0);
 		layoutSidebarStyle.height = LayoutAxis.grow();
-		layoutSidebarStyle.padding = new Insets(24.0, 0.0, 24.0, 0.0);
+		layoutSidebarStyle.padding = Insets(24.0, 0.0, 24.0, 0.0);
 		layoutSidebar.style = layoutSidebarStyle;
 		var layoutSidebarSpacerStyle = layoutSidebarSpacer.style;
 		layoutSidebarSpacerStyle.width = LayoutAxis.grow();
@@ -207,7 +207,7 @@ class Showcase implements Disposable {
 		var layoutMainStyle = layoutMain.style;
 		layoutMainStyle.width = LayoutAxis.grow();
 		layoutMainStyle.height = LayoutAxis.grow();
-		layoutMainStyle.padding = new Insets(24.0, 12.0, 24.0, 0.0);
+		layoutMainStyle.padding = Insets(24.0, 12.0, 24.0, 0.0);
 		layoutMainStyle.childGap = 12.0;
 		layoutMain.style = layoutMainStyle;
 		var layoutHeaderStyle = layoutHeader.style;
@@ -262,15 +262,15 @@ class Showcase implements Disposable {
 		layoutRoot.add(layoutSidebar);
 		layoutRoot.add(layoutMain);
 
-		sidebarBounds = new Rect(0.0, 0.0, 220.0, LOGICAL_HEIGHT);
-		buttonBounds = new Rect(24.0, 350.0, 172.0, 40.0);
-		headerBounds = new Rect(244.0, 20.0, 632.0, 76.0);
-		vectorBounds = new Rect(244.0, 108.0, 306.0, 236.0);
-		paintBounds = new Rect(564.0, 108.0, 312.0, 236.0);
-		textBounds = new Rect(244.0, 356.0, 632.0, 154.0);
-		retainedBounds = new Rect(244.0, 522.0, 306.0, 90.0);
-		surfaceBounds = new Rect(564.0, 522.0, 312.0, 90.0);
-		footerBounds = new Rect(244.0, 624.0, 632.0, 26.0);
+		sidebarBounds = Rect(0.0, 0.0, 220.0, LOGICAL_HEIGHT);
+		buttonBounds = Rect(24.0, 350.0, 172.0, 40.0);
+		headerBounds = Rect(244.0, 20.0, 632.0, 76.0);
+		vectorBounds = Rect(244.0, 108.0, 306.0, 236.0);
+		paintBounds = Rect(564.0, 108.0, 312.0, 236.0);
+		textBounds = Rect(244.0, 356.0, 632.0, 154.0);
+		retainedBounds = Rect(244.0, 522.0, 306.0, 90.0);
+		surfaceBounds = Rect(564.0, 522.0, 312.0, 90.0);
+		footerBounds = Rect(244.0, 624.0, 632.0, 26.0);
 
 		var owned = resources, fontCollection = fonts;
 		function keep<T:NativeKitUIResource>(resource:T):T {
@@ -278,8 +278,8 @@ class Showcase implements Disposable {
 			return resource;
 		}
 		function styled(value:String, width:Float, fontSize:Float):TextLayout
-			return keep(TextLayout.create(fontCollection, value, width, new TextStyle(fontSize),
-				new ParagraphStyle()));
+			return keep(TextLayout.create(fontCollection, value, width, TextStyle(fontSize),
+				ParagraphStyle()));
 
 		background = keep(SolidPaint.create(Color.fromBytes(10, 15, 30)));
 		lightBackground = keep(SolidPaint.create(Color.fromBytes(235, 240, 249)));
@@ -294,9 +294,9 @@ class Showcase implements Disposable {
 		orange = keep(SolidPaint.create(Color.fromBytes(247, 171, 76)));
 		rose = keep(SolidPaint.create(Color.fromBytes(242, 104, 143)));
 		gradient = keep(LinearGradientPaint.create(0.0, 0.0, 1.0, 0.0, [
-			new GradientStop(0.0, Color.fromBytes(50, 214, 143)),
-			new GradientStop(0.5, Color.fromBytes(143, 105, 245)),
-			new GradientStop(1.0, Color.fromBytes(242, 104, 143))
+			GradientStop(0.0, Color.fromBytes(50, 214, 143)),
+			GradientStop(0.5, Color.fromBytes(143, 105, 245)),
+			GradientStop(1.0, Color.fromBytes(242, 104, 143))
 		]));
 
 		headerPath = keep(roundRectPath(HEADER_X, HEADER_Y, HEADER_WIDTH, HEADER_HEIGHT, 14.0));
@@ -356,8 +356,8 @@ class Showcase implements Disposable {
 	}
 
 	function styled(value:String, width:Float, fontSize:Float):TextLayout
-		return keep(TextLayout.create(fonts, value, width, new TextStyle(fontSize),
-			new ParagraphStyle()));
+		return keep(TextLayout.create(fonts, value, width, TextStyle(fontSize),
+			ParagraphStyle()));
 
 	public function updatePointer(x:Float, y:Float):Void {
 		pointerX = x;
@@ -411,7 +411,7 @@ class Showcase implements Disposable {
 		layoutSidebarStyle.width = LayoutAxis.fixed(compact ? 184.0 : 220.0);
 		layoutSidebar.style = layoutSidebarStyle;
 		var layoutMainStyle = layoutMain.style;
-		layoutMainStyle.padding = new Insets(compact ? 12.0 : 24.0, 12.0, compact ? 12.0 : 24.0, 0.0);
+		layoutMainStyle.padding = Insets(compact ? 12.0 : 24.0, 12.0, compact ? 12.0 : 24.0, 0.0);
 		layoutMain.style = layoutMainStyle;
 		layoutFrame.width = logicalWidth;
 		layoutFrame.height = logicalHeight;
@@ -510,7 +510,7 @@ class Showcase implements Disposable {
 		canvas.reset();
 		var base:Paint = lightTheme ? lightBackground : background;
 		canvas.save();
-		fillRect(canvas, new Rect(0.0, 0.0, logicalWidth, logicalHeight), base);
+		fillRect(canvas, Rect(0.0, 0.0, logicalWidth, logicalHeight), base);
 
 		canvas.save();
 		canvas.clip(sidebarBounds);
@@ -532,7 +532,7 @@ class Showcase implements Disposable {
 		var sliderX = sidebarBounds.x + 24.0;
 		var sliderWidth = sidebarBounds.width - 48.0;
 		var sliderY = buttonBounds.y + 74.0;
-		fillRect(canvas, new Rect(sliderX, sliderY, sliderWidth, 6.0), cardRaised);
+		fillRect(canvas, Rect(sliderX, sliderY, sliderWidth, 6.0), cardRaised);
 		canvas.save();
 		canvas.translate(sliderX, sliderY);
 		canvas.scale(sliderWidth * layerOpacity, 6.0);
@@ -542,7 +542,7 @@ class Showcase implements Disposable {
 		canvas.translate(sliderX + sliderWidth * layerOpacity, sliderY + 3.0);
 		canvas.fill(dotPath, ink);
 		canvas.restore();
-		var themeBounds = new Rect(sliderX, sliderY + 48.0, sliderWidth, 40.0);
+		var themeBounds = Rect(sliderX, sliderY + 48.0, sliderWidth, 40.0);
 		fillRect(canvas, themeBounds, lightTheme ? orange : cardRaised);
 		canvas.drawText(lightTheme ? lightThemeLabel : darkThemeLabel, themeBounds.x + 16.0,
 			themeBounds.y + 25.0);
@@ -591,14 +591,14 @@ class Showcase implements Disposable {
 		canvas.translate(60.0, 0.0);
 		canvas.fill(circle22Path, orange);
 		canvas.restore();
-		fillRect(canvas, new Rect(paintBounds.x + 30.0, paintBounds.y + 110.0,
+		fillRect(canvas, Rect(paintBounds.x + 30.0, paintBounds.y + 110.0,
 			paintBounds.width - 60.0, 14.0), gradient);
 		canvas.save();
-		var imageClip = new Rect(paintBounds.x + 30.0, paintBounds.y + 132.0,
+		var imageClip = Rect(paintBounds.x + 30.0, paintBounds.y + 132.0,
 			paintBounds.width - 60.0, 72.0);
 		canvas.clip(imageClip);
 		canvas.beginLayer(layerOpacity);
-		canvas.drawImage(image, new Rect(imageClip.x + 6.0, imageClip.y + 2.0, 68.0, 68.0));
+		canvas.drawImage(image, Rect(imageClip.x + 6.0, imageClip.y + 2.0, 68.0, 68.0));
 		canvas.save();
 		canvas.translate(imageClip.x + imageClip.width - 56.0, imageClip.y + imageClip.height * 0.5);
 		canvas.fill(diamondPath, cyan);
@@ -621,7 +621,7 @@ class Showcase implements Disposable {
 		fillMapped(canvas, retainedCardPath, 244.0, 538.0, 306.0, 90.0, retainedBounds, card);
 		canvas.drawText(retainedLabel, retainedBounds.x + 18.0, retainedBounds.y + 21.0);
 		canvas.save();
-		canvas.clip(new Rect(retainedBounds.x + 8.0, retainedBounds.y + 30.0,
+		canvas.clip(Rect(retainedBounds.x + 8.0, retainedBounds.y + 30.0,
 			retainedBounds.width - 16.0, retainedBounds.height - 36.0));
 		for (index in 0...18) {
 			canvas.save();
@@ -634,7 +634,7 @@ class Showcase implements Disposable {
 		canvas.restore();
 
 		fillMapped(canvas, surfaceCardPath, 564.0, 538.0, 312.0, 90.0, surfaceBounds, card);
-		var cubeRect = new Rect(surfaceBounds.x + surfaceBounds.width - 88.0,
+		var cubeRect = Rect(surfaceBounds.x + surfaceBounds.width - 88.0,
 			surfaceBounds.y + 5.0, 80.0, 80.0);
 		canvas.withClip(surfaceBounds, c -> {
 			c.withLayer(layerOpacity, c -> {
@@ -716,12 +716,12 @@ class Showcase implements Disposable {
 	}
 
 	static function rectPath(x:Float, y:Float, width:Float, height:Float):Path
-		return new PathBuilder().moveTo(x, y).lineTo(x + width, y).lineTo(x + width, y + height)
+		return PathBuilder().moveTo(x, y).lineTo(x + width, y).lineTo(x + width, y + height)
 			.lineTo(x, y + height).close().build();
 
 	static function roundRectPath(x:Float, y:Float, width:Float, height:Float, radius:Float):Path {
 		var k = 0.5522848;
-		return new PathBuilder().moveTo(x + radius, y).lineTo(x + width - radius, y)
+		return PathBuilder().moveTo(x + radius, y).lineTo(x + width - radius, y)
 			.cubicTo(x + width - radius + k * radius, y, x + width, y + radius - k * radius,
 			x + width, y + radius)
 			.lineTo(x + width, y + height - radius)
@@ -737,7 +737,7 @@ class Showcase implements Disposable {
 
 	static function circle(cx:Float, cy:Float, radius:Float):Path {
 		var k = 0.5522848 * radius;
-		return new PathBuilder().moveTo(cx + radius, cy).cubicTo(cx + radius, cy + k, cx + k,
+		return PathBuilder().moveTo(cx + radius, cy).cubicTo(cx + radius, cy + k, cx + k,
 			cy + radius, cx, cy + radius).cubicTo(cx - k, cy + radius, cx - radius, cy + k,
 			cx - radius, cy).cubicTo(cx - radius, cy - k, cx - k, cy - radius, cx, cy - radius)
 			.cubicTo(cx + k, cy - radius, cx + radius, cy - k, cx + radius, cy).close().build();
@@ -745,7 +745,7 @@ class Showcase implements Disposable {
 
 	static function donut(cx:Float, cy:Float, outer:Float, inner:Float):Path {
 		var k = 0.5522848;
-		var b = new PathBuilder();
+		var b = PathBuilder();
 		appendCircle(b, cx, cy, outer, false, k);
 		appendCircle(b, cx, cy, inner, true, k);
 		return b.build();
@@ -766,7 +766,7 @@ class Showcase implements Disposable {
 	}
 
 	static function star(cx:Float, cy:Float, outer:Float, inner:Float, points:Int):Path {
-		var b = new PathBuilder();
+		var b = PathBuilder();
 		for (index in 0...(points * 2)) {
 			var radius = index % 2 == 0 ? outer : inner;
 			var angle = -Float.PI * 0.5 + index * Float.PI / points;
@@ -781,15 +781,15 @@ class Showcase implements Disposable {
 	}
 
 	static function diamond(cx:Float, cy:Float, radius:Float):Path
-		return new PathBuilder().moveTo(cx, cy - radius).lineTo(cx + radius, cy)
+		return PathBuilder().moveTo(cx, cy - radius).lineTo(cx + radius, cy)
 			.lineTo(cx, cy + radius).lineTo(cx - radius, cy).close().build();
 
 	static function curve():Path
-		return new PathBuilder().moveTo(0.0, 28.0).cubicTo(24.0, -24.0, 56.0, 80.0, 82.0, 18.0)
+		return PathBuilder().moveTo(0.0, 28.0).cubicTo(24.0, -24.0, 56.0, 80.0, 82.0, 18.0)
 			.cubicTo(98.0, -18.0, 118.0, 56.0, 142.0, 10.0).build();
 
 	static function linePath(x1:Float, y1:Float, x2:Float, y2:Float):Path
-		return new PathBuilder().moveTo(x1, y1).lineTo(x2, y2).build();
+		return PathBuilder().moveTo(x1, y1).lineTo(x2, y2).build();
 
 	static function checkerImage(width:Int, height:Int):Image {
 		var pixels = Bytes.alloc(width * height * 4);

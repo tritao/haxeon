@@ -9,7 +9,7 @@ import std.text.unicode.Tables;
 **/
 @:threadSafe
 internal class Unicode {
-	static final lock = new std.thread.Mutex();
+	static final lock = std.thread.Mutex();
 	static var categoryTable:Null<RunTable> = null;
 	static var scriptTable:Null<RunTable> = null;
 	static var scriptNameIndex:Null<Map<String, Int>> = null;
@@ -73,7 +73,7 @@ internal class Unicode {
 			lock.acquire();
 			table = scriptTable;
 			if (table == null)
-				scriptTable = table = new RunTable(Tables.decode(Tables.scripts()));
+				scriptTable = table = RunTable(Tables.decode(Tables.scripts()));
 			lock.release();
 		}
 		return table.ranges(value -> value == index);
@@ -86,7 +86,7 @@ internal class Unicode {
 			lock.acquire();
 			table = graphemeTable;
 			if (table == null)
-				graphemeTable = table = new RunTable(Tables.decode(Tables.graphemeBreaks()));
+				graphemeTable = table = RunTable(Tables.decode(Tables.graphemeBreaks()));
 			lock.release();
 		}
 		return table.valueOf(code);
@@ -99,7 +99,7 @@ internal class Unicode {
 			lock.acquire();
 			set = casedSet;
 			if (set == null) {
-				set = new RangeSet(Tables.decode(Tables.cased()));
+				set = RangeSet(Tables.decode(Tables.cased()));
 				casedSet = set;
 			}
 			lock.release();
@@ -114,7 +114,7 @@ internal class Unicode {
 			lock.acquire();
 			set = caseIgnorableSet;
 			if (set == null) {
-				set = new RangeSet(Tables.decode(Tables.caseIgnorable()));
+				set = RangeSet(Tables.decode(Tables.caseIgnorable()));
 				caseIgnorableSet = set;
 			}
 			lock.release();
@@ -129,7 +129,7 @@ internal class Unicode {
 			lock.acquire();
 			table = lowerTable;
 			if (table == null) {
-				table = new MappingTable(Tables.decode(Tables.lowercaseMappings()));
+				table = MappingTable(Tables.decode(Tables.lowercaseMappings()));
 				lowerTable = table;
 			}
 			lock.release();
@@ -144,7 +144,7 @@ internal class Unicode {
 			lock.acquire();
 			table = upperTable;
 			if (table == null) {
-				table = new MappingTable(Tables.decode(Tables.uppercaseMappings()));
+				table = MappingTable(Tables.decode(Tables.uppercaseMappings()));
 				upperTable = table;
 			}
 			lock.release();
@@ -250,7 +250,7 @@ internal class Unicode {
 			lock.acquire();
 			table = categoryTable;
 			if (table == null)
-				categoryTable = table = new RunTable(Tables.decode(Tables.generalCategories()));
+				categoryTable = table = RunTable(Tables.decode(Tables.generalCategories()));
 			lock.release();
 		}
 		return table;
@@ -262,7 +262,7 @@ internal class Unicode {
 			lock.acquire();
 			table = foldTable;
 			if (table == null)
-				foldTable = table = new MappingTable(Tables.decode(Tables.caseFolds()));
+				foldTable = table = MappingTable(Tables.decode(Tables.caseFolds()));
 			lock.release();
 		}
 		return table;
@@ -270,7 +270,7 @@ internal class Unicode {
 
 	/** `name` as UAX #44 matches property values loosely: case, spaces, hyphens and underscores ignored. */
 	public static function loose(name:String):String {
-		var out = new StringBuilder();
+		var out = StringBuilder();
 		for (code in name.codePoints())
 			if (code != " ".code && code != "-".code && code != "_".code)
 				out.appendChar(code >= "A".code && code <= "Z".code ? code + 32 : code);

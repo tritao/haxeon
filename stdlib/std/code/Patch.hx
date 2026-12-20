@@ -33,9 +33,9 @@ class Patch {
 	/** A patch from `baseRevision` to the later `revision`; throws for revisions that do not advance or an empty patch. */
 	public function new(baseRevision:Int, revision:Int, bytes:Bytes, changedFunctions:Array<String>) {
 		if (baseRevision < 0 || revision <= baseRevision)
-			throw new Exception("patch revisions must advance from a non-negative base");
+			throw Exception("patch revisions must advance from a non-negative base");
 		if (bytes.length == 0 || changedFunctions.length == 0)
-			throw new Exception("a patch needs its bytes and the functions it changes");
+			throw Exception("a patch needs its bytes and the functions it changes");
 		this.baseRevision = baseRevision;
 		this.revision = revision;
 		this.bytes = bytes;

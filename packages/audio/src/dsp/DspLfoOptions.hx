@@ -24,7 +24,7 @@ class DspLfoOptions {
 
 	@:allow(haxeon.audio.dsp.DspPatchBuilder)
 	private function nativeValue():NativeDspLfoOptions {
-		var result = new NativeDspLfoOptions {
+		var result = NativeDspLfoOptions {
 			struct_size = NativeDspLfoOptions.byteSize(),
 			waveform = waveform,
 			mode = mode,

@@ -15,17 +15,17 @@ class BindingError extends PlatformError {
 
 	/** An error for a bad argument. */
 	public static function invalidArgument(operation:String, message:String):BindingError
-		return new BindingError(BindingErrorKind.InvalidArgument, operation, message);
+		return BindingError(BindingErrorKind.InvalidArgument, operation, message);
 
 	/** An error for a call at the wrong time. */
 	public static function invalidState(operation:String, message:String):BindingError
-		return new BindingError(BindingErrorKind.InvalidState, operation, message);
+		return BindingError(BindingErrorKind.InvalidState, operation, message);
 
 	/** An error for a call on a disposed object. */
 	public static function disposed(operation:String, message:String):BindingError
-		return new BindingError(BindingErrorKind.Disposed, operation, message);
+		return BindingError(BindingErrorKind.Disposed, operation, message);
 
 	/** An error for malformed data. */
 	public static function invalidData(operation:String, message:String):BindingError
-		return new BindingError(BindingErrorKind.InvalidData, operation, message);
+		return BindingError(BindingErrorKind.InvalidData, operation, message);
 }

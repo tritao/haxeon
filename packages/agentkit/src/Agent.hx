@@ -13,7 +13,7 @@ class Agent {
 	public var onEvent:AgentEvent->Void = _ -> {};
 
 	/** What the agent is doing now. */
-	public var state(default, null):AgentState = Idle;
+	public private(set) var state:AgentState = Idle;
 
 	/** Model for subsequent turns. A run in progress keeps the model it started its current turn with. */
 	public var model:String;
@@ -66,7 +66,7 @@ class Agent {
 				var call = pending.calls[pending.next++];
 				pending.results.push(ToolOutput(call.id, "Aborted by the user", true));
 			}
-			history.push(new Message(User, pending.results));
+			history.push(Message(User, pending.results));
 		}
 		state = Idle;
 		emit(RunEnded(Aborted));
@@ -104,9 +104,9 @@ class Agent {
 		emit(TurnStarted(turn));
 		if (currentRun != run || currentTurn != turn || state != Streaming)
 			return;
-		var specs = [for (tool in options.tools) new ToolSpec(tool.name, tool.description, tool.schema.toJson())];
-		var request = new ModelRequest(model, options.system, history.copy(), specs, options.maxTokens);
-		var handle = options.provider.start(request, new TurnSink(currentRun, turnText, turnCompleted, turnFailed));
+		var specs = [for (tool in options.tools) ToolSpec(tool.name, tool.description, tool.schema.toJson())];
+		var request = ModelRequest(model, options.system, history.copy(), specs, options.maxTokens);
+		var handle = options.provider.start(request, TurnSink(currentRun, turnText, turnCompleted, turnFailed));
 		if (currentRun == run && currentTurn == turn && state == Streaming)
 			inflight = handle;
 		else if (handle != null)
@@ -134,7 +134,7 @@ class Agent {
 		for (call in calls)
 			blocks.push(ToolUse(call.id, call.name, call.inputJson));
 		if (blocks.length > 0) {
-			var message = new Message(Assistant, blocks);
+			var message = Message(Assistant, blocks);
 			history.push(message);
 			emit(MessageCompleted(message));
 			if (token != run)
@@ -144,14 +144,14 @@ class Agent {
 			end(reason);
 			return;
 		}
-		batch = new ToolBatch(calls);
+		batch = ToolBatch(calls);
 		nextCall(batch, token);
 	}
 
 	function nextCall(current:ToolBatch, token:Int):Void {
 		if (current.next >= current.calls.length) {
 			batch = null;
-			history.push(new Message(User, current.results));
+			history.push(Message(User, current.results));
 			startTurn();
 			return;
 		}
@@ -197,7 +197,7 @@ class Agent {
 			finishCall(current, token, result);
 		};
 		try
-			tool.execute(input, new ToolContext(call.id), done)
+			tool.execute(input, ToolContext(call.id), done)
 		catch (error:Exception)
 			done(ToolResult.error("Tool failed: " + error));
 	}
@@ -264,7 +264,7 @@ private class TurnSink implements ModelSink {
 	final onComplete:(token:Int, text:String, calls:Array<ToolCall>, reason:StopReason) -> Void;
 	final onFail:(token:Int, message:String) -> Void;
 	final calls:Array<ToolCall> = [];
-	final buffer = new StringBuilder();
+	final buffer = StringBuilder();
 
 	public function new(token:Int, @:escaping onText:(token:Int, delta:String) -> Void,
 			@:escaping onComplete:(token:Int, text:String, calls:Array<ToolCall>, reason:StopReason) -> Void,

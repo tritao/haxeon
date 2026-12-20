@@ -18,7 +18,7 @@ import haxeon.ui.semantics.Semantics;
 
 /** Font-independent vector icon rendered from an embedded typed path. */
 struct Icon implements View implements Equatable {
-	static final SlotKey = new haxeon.ui.core.Key("icon");
+	static final SlotKey = haxeon.ui.core.Key("icon");
 
 
 	/** Which icon it shows. */
@@ -36,11 +36,11 @@ struct Icon implements View implements Equatable {
 	/** The icon `name`, `size` pixels square. Throws when `size` is not positive and finite. */
 	public function new(name:IconName, size:Float = 16.0, ?color:Color, ?label:String) {
 		if (size <= 0.0
-			|| !size.isFinite()) throw new Exception("Icons require positive finite size");
+			|| !size.isFinite()) throw Exception("Icons require positive finite size");
 		this.name = name;
 		this.color = color;
 		this.label = label;
-		style = new LayoutStyle();
+		style = LayoutStyle();
 		style.width = LayoutAxis.fixed(size);
 		style.height = LayoutAxis.fixed(size);
 	}
@@ -57,7 +57,7 @@ struct Icon implements View implements Equatable {
 				canvas.scale(geometry.width / 24.0, geometry.height / 24.0);
 				canvas.strokeTransient(IconData.build(name), paintColor, 2.0, LineCap.Round, LineJoin.Round);
 			});
-			if (label != null) node.semantics = new Semantics(AccessibilityRole.Image, label);
+			if (label != null) node.semantics = Semantics(AccessibilityRole.Image, label);
 			return node;
 		});
 	}

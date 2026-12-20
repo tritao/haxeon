@@ -12,7 +12,7 @@ import haxeon.ui.core.ViewRoot;
 
 /** A line separating content: across its parent's width (`vertical` false), or down its height. */
 struct Divider implements View implements Equatable {
-	static final SlotKey = new Key("divider");
+	static final SlotKey = Key("divider");
 
 	final vertical:Bool;
 	final thickness:Float;
@@ -27,7 +27,7 @@ struct Divider implements View implements Equatable {
 
 	public function build(context:BuildContext):ViewRoot {
 		var id = context.keyedRootId(SlotKey, "divider");
-		var style = new LayoutStyle {
+		var style = LayoutStyle {
 			width = vertical ? LayoutAxis.fixed(thickness) : LayoutAxis.grow(),
 			height = vertical ? LayoutAxis.grow() : LayoutAxis.fixed(thickness),
 			background = color ?? context.theme.tokens.border

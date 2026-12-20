@@ -20,7 +20,7 @@ class BufferedReader implements Reader {
 	/** Reads ahead from `source`, `capacity` bytes at a time. */
 	public function new(source:Reader, capacity:Int = 16384) {
 		if (capacity <= 0)
-			throw new Exception("a buffer's capacity must be positive");
+			throw Exception("a buffer's capacity must be positive");
 		this.source = source;
 		buffer = Bytes.alloc(capacity);
 	}
@@ -68,7 +68,7 @@ class BufferedReader implements Reader {
 	 */
 	public function readUntil(delimiter:Int):Result<Null<Bytes>, IoError> {
 		if (delimiter < 0 || delimiter > 255)
-			throw new Exception("the delimiter must be a byte, from 0 to 255");
+			throw Exception("the delimiter must be a byte, from 0 to 255");
 		var held:Null<BytesBuffer> = null;
 		while (true) {
 			if (start == end) {
@@ -84,7 +84,7 @@ class BufferedReader implements Reader {
 				start = at + 1;
 				return Ok(found);
 			}
-			var rest = held == null ? new BytesBuffer() : held;
+			var rest = held == null ? BytesBuffer() : held;
 			rest.addBytes(buffer, start, at - start);
 			start = at < end ? at + 1 : at;
 			if (at < end)
@@ -94,10 +94,9 @@ class BufferedReader implements Reader {
 	}
 
 	/** Reads ahead into the empty buffer: whether the source had anything left. */
-	function fill():Result<Bool, IoError> {
-		start = 0;
-		end = 0;
-		end = try source.read(buffer, 0, buffer.length);
-		return Ok(end > 0);
+	function fill():Result<Bool, IoError> {start = 0;
+	end = 0;
+	end = try source.read(buffer, 0, buffer.length);
+	return Ok(end > 0);
 	}
 }

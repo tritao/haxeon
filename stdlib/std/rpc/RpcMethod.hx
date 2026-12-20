@@ -41,13 +41,13 @@ class RpcMethod<Request, Response> {
 			?name:String) {
 		if (name == null) {
 			if (id <= 0)
-				throw new Exception("RPC method id must be positive");
+				throw Exception("RPC method id must be positive");
 			key = Id(id);
 		} else {
 			var separator = name.findLast(".");
 			if (id < 0 || separator == null || separator == name.startIndex()
 				|| name.indexAfter(separator) == name.endIndex())
-				throw new Exception("Invalid RPC service method");
+				throw Exception("Invalid RPC service method");
 			key = id == 0 ? Name(name) : ServiceId(name.slice(name.startIndex(), separator), id);
 		}
 		this.name = name;
@@ -70,7 +70,7 @@ class RpcMethod<Request, Response> {
 					finish(state, Bytes.alloc(0), InvalidRequest);
 					return;
 			};
-			var context = new RpcContext(state, encodeResponse,
+			var context = RpcContext(state, encodeResponse,
 				(bytes, error) -> finish(state, bytes, error));
 			handler(request, context);
 		};

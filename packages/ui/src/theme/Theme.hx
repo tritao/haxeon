@@ -26,7 +26,7 @@ class Theme {
 
 	/** A theme over `tokens`, or the default dark tokens when null. */
 	public function new(?tokens:ThemeTokens) {
-		this.tokens = tokens == null ? new ThemeTokens() : tokens;
+		this.tokens = tokens == null ? ThemeTokens() : tokens;
 		styles = ThemeRules.sheet;
 		textSelection = Color.rgba(0.2, 0.43, 0.82, 0.55);
 		textSelectionInactive = Color.rgba(0.2, 0.43, 0.82, 0.30);
@@ -40,7 +40,7 @@ class Theme {
 	public static function dark():Theme return palette(false);
 
 	static function palette(light:Bool):Theme {
-		var tokens = new ThemeTokens {
+		var tokens = ThemeTokens {
 			accent = light ? rgba(0.12, 0.37, 0.72) : rgba(0.25, 0.61, 0.89),
 			accentHover = light ? rgba(0.16, 0.38, 0.69) : rgba(0.22, 0.48, 0.82),
 			accentPressed = light ? rgba(0.11, 0.29, 0.54) : rgba(0.13, 0.34, 0.67),
@@ -64,7 +64,7 @@ class Theme {
 		tokens.tooltipBackground = light ? rgba(0.13, 0.17, 0.23) : rgba(0.08, 0.09, 0.11);
 		tokens.selectionPopupShadow = rgba(0.0, 0.0, 0.0, light ? 0.20 : 0.42);
 		tokens.separator = rgba(tokens.textPrimary.red, tokens.textPrimary.green, tokens.textPrimary.blue, 0.14);
-		var theme = new Theme(tokens);
+		var theme = Theme(tokens);
 		theme.textCaret = tokens.textPrimary;
 		return theme;
 	}

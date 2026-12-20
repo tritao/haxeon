@@ -35,7 +35,7 @@ class WindowTitleBar implements View {
 		this.height = height;
 	}
 	public function build(context:BuildContext):ViewRoot {
-		var style = new LayoutStyle {
+		var style = LayoutStyle {
 			width = LayoutAxis.grow(),
 			height = LayoutAxis.fixed(height),
 			childAlignY = LayoutAlignmentY.Center,
@@ -43,37 +43,37 @@ class WindowTitleBar implements View {
 		};
 		// The toolbar is the shrinkable viewport; fixed window controls never
 		// compete with the toolbar's intrinsic content width.
-		var clip = new LayoutStyle();
+		var clip = LayoutStyle();
 		clip.clipHorizontal = true;
-		var viewport = new SizedBox(content, LayoutAxis.grow(), LayoutAxis.fixed(height), clip);
-		var bar = new Row([
-			new Keyed("content", viewport),
-			new Keyed("minimize",
+		var viewport = SizedBox(content, LayoutAxis.grow(), LayoutAxis.fixed(height), clip);
+		var bar = Row([
+			Keyed("content", viewport),
+			Keyed("minimize",
 				client("minimize", control("Minimize", IconName.WindowMinimize, controls.minimize))),
-			new Keyed("maximize",
+			Keyed("maximize",
 				client("maximize",
 				control(controls.maximized ? "Restore" : "Maximize",
 				controls.maximized ? IconName.WindowRestore : IconName.WindowMaximize,
 				controls.toggleMaximize))),
-			new Keyed("close", client("close", control("Close", IconName.Close, controls.close)))
+			Keyed("close", client("close", control("Close", IconName.Close, controls.close)))
 		],
 			style);
-		var modifier = new RootModifier();
+		var modifier = RootModifier();
 		modifier.windowDecoration = WindowDecorationRegionKind.Drag;
 		return context.build(bar, modifier);
 	}
 
 	/** `view` as a client region, which takes the pointer instead of dragging the window. */
 	static function client(key:String, view:View):View
-		return new WindowChrome(WindowDecorationRegionKind.Client, view);
+		return WindowChrome(WindowDecorationRegionKind.Client, view);
 	function control(label:String, icon:IconName, @:escaping action:Void->Void):Button {
-		var style = new LayoutStyle {
+		var style = LayoutStyle {
 			width = LayoutAxis.fixed(CONTROL_WIDTH),
 			height = LayoutAxis.fixed(height),
-			padding = new Insets(14, 0, 14, 0)
+			padding = Insets(14, 0, 14, 0)
 		};
 		style.radiusTopLeft = style.radiusTopRight = style.radiusBottomLeft = style.radiusBottomRight = 0;
-		var button = new Button("",
+		var button = Button("",
 			style,
 			action,
 			variant: ButtonVariant.Navigation,

@@ -33,7 +33,7 @@ class FileLock implements Disposable {
 	public static function tryAcquire(path:Path):Result<Null<FileLock>, FileError> {
 		var handle = nativeTry(path.toString());
 		if (handle != null)
-			return Ok(new FileLock(handle));
+			return Ok(FileLock(handle));
 		return FileNatives.nativeError() == 0 ? Ok(null) : Err(FileNatives.lastError());
 	}
 

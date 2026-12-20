@@ -11,8 +11,8 @@ abstract StyleClass(String) to String {
 		this = name;
 
 	/** The class's name, as the inspector shows it. */
-	public var name(get, never):String;
+	public var name:String {
+		inline get return this;
+	}
 
-	inline function get_name():String
-		return this;
 }

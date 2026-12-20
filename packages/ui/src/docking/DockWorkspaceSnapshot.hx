@@ -27,7 +27,7 @@ class DockWorkspaceSnapshot {
 	public function new(root:DockNode, activePanelId:Null<String>,
 			version:Int = CurrentVersion, ?excludedPanels:Array<String>) {
 		if (root == null || version <= 0)
-			throw new Exception("Dock workspace snapshots require a root and positive version");
+			throw Exception("Dock workspace snapshots require a root and positive version");
 		this.version = version;
 		// Filter transient panels as part of the defensive copy when requested.
 		this.root = excludedPanels == null ? root.clone() : root.copyExcluding(excludedPanels);
@@ -40,14 +40,14 @@ class DockWorkspaceSnapshotCodec {
 	/** The snapshot as JSON. Throws when its layout is invalid. */
 	public static function encode(snapshot:DockWorkspaceSnapshot):String {
 		if (snapshot == null)
-			throw new Exception("Cannot encode a null dock workspace snapshot");
+			throw Exception("Cannot encode a null dock workspace snapshot");
 		var error = snapshot.root.validate(null);
 		if (error != null)
-			throw new Exception(error);
+			throw Exception(error);
 		return Json.print(object([
-			new JsonField("version", Integer(snapshot.version)),
-			new JsonField("activePanelId", optionalText(snapshot.activePanelId)),
-			new JsonField("root", encodeNode(snapshot.root))
+			JsonField("version", Integer(snapshot.version)),
+			JsonField("activePanelId", optionalText(snapshot.activePanelId)),
+			JsonField("root", encodeNode(snapshot.root))
 		]));
 	}
 
@@ -70,26 +70,26 @@ class DockWorkspaceSnapshotCodec {
 			case Text(id): id;
 			case _: return null;
 		}
-		return new DockWorkspaceSnapshot(root, activePanelId, DockWorkspaceSnapshot.CurrentVersion);
+		return DockWorkspaceSnapshot(root, activePanelId, DockWorkspaceSnapshot.CurrentVersion);
 	}
 
 	static function encodeNode(node:DockNode):JsonValue {
 		return switch (node) {
 			case DockNode.Empty: object([kind("empty")]);
-			case DockNode.Panel(panelId): object([kind("panel"), new JsonField("id", Text(panelId))]);
+			case DockNode.Panel(panelId): object([kind("panel"), JsonField("id", Text(panelId))]);
 			case DockNode.Tabs(panelIds, activePanelId):
 				object([
 					kind("tabs"),
-					new JsonField("panels", List(panelIds == null ? [] : [for (id in panelIds) Text(id)])),
-					new JsonField("active", optionalText(activePanelId))
+					JsonField("panels", List(panelIds == null ? [] : [for (id in panelIds) Text(id)])),
+					JsonField("active", optionalText(activePanelId))
 				]);
 			case DockNode.Split(axis, ratio, first, second):
 				object([
 					kind("split"),
-					new JsonField("axis", Text(axisName(axis))),
-					new JsonField("ratio", Number(ratio)),
-					new JsonField("first", encodeNode(first)),
-					new JsonField("second", encodeNode(second))
+					JsonField("axis", Text(axisName(axis))),
+					JsonField("ratio", Number(ratio)),
+					JsonField("first", encodeNode(first)),
+					JsonField("second", encodeNode(second))
 				]);
 		};
 	}
@@ -131,7 +131,7 @@ class DockWorkspaceSnapshotCodec {
 		return Object(JsonObject.of(fields));
 
 	static function kind(name:String):JsonField
-		return new JsonField("kind", Text(name));
+		return JsonField("kind", Text(name));
 
 	static function optionalText(value:Null<String>):JsonValue
 		return value == null ? Null : Text(value);
@@ -186,6 +186,6 @@ class DockWorkspaceStorage {
 	static function validate(model:DockWorkspaceModel, storage:DockWorkspacePersistence,
 			key:String):Void {
 		if (model == null || storage == null || key == null || key.isEmpty())
-			throw new Exception("Dock workspace storage requires a model, storage, and stable key");
+			throw Exception("Dock workspace storage requires a model, storage, and stable key");
 	}
 }

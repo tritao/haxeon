@@ -6,12 +6,12 @@ import haxeon.animation.AnimationAsset;
 class HumanoidRig {
 	/** How the asset's joint names were matched to standard bones. */
 	public final mapping:RigMapping;
-	final joints:Map<String, Int> = new Map();
+	final joints:Map<String, Int> = Map();
 
 	/** Resolves mapping against asset; throws when a required bone is missing. */
 	public function new(asset:AnimationAsset, mapping:RigMapping) {
 		this.mapping = mapping;
-		var byLocalName:Map<String, Int> = new Map();
+		var byLocalName:Map<String, Int> = Map();
 		for (index in 0...asset.jointNames.length) {
 			var local = RigMapping.localName(asset.jointNames[index]);
 			if (!byLocalName.exists(local))
@@ -29,7 +29,7 @@ class HumanoidRig {
 				missing.push(bone.rawValue);
 		}
 		if (missing.length > 0)
-			throw new Exception('Rig "${mapping.name}" lacks humanoid bones: ${missing.join(", ")}');
+			throw Exception('Rig "${mapping.name}" lacks humanoid bones: ${missing.join(", ")}');
 	}
 
 	/** Uses the first preset that provides every required bone. */
@@ -37,12 +37,12 @@ class HumanoidRig {
 		var errors:Array<String> = [];
 		for (preset in RigMapping.presets()) {
 			try {
-				return new HumanoidRig(asset, preset);
+				return HumanoidRig(asset, preset);
 			} catch (error:Exception) {
 				errors.push(error.message);
 			}
 		}
-		throw new Exception('No humanoid rig preset matches this asset (${errors.join("; ")})');
+		throw Exception('No humanoid rig preset matches this asset (${errors.join("; ")})');
 	}
 
 	/** The asset joint for a standard bone, or -1 when the rig lacks it. */

@@ -22,14 +22,14 @@ class LayoutFrame {
 	public var pixelScale(default, set):Float = 1.0;
 
 	function set_pixelScale(value:Float):Float {
-		if (!value.isFinite() || value <= 0.0) throw new Exception("Layout frame pixel scale must be positive");
+		if (!value.isFinite() || value <= 0.0) throw Exception("Layout frame pixel scale must be positive");
 		return pixelScale = value;
 	}
 
 	/** A frame of a `width` by `height` viewport. */
 	public function new(width:Float, height:Float) {
 		if (width <= 0.0 || height <= 0.0)
-			throw new Exception("Layout frame dimensions must be positive");
+			throw Exception("Layout frame dimensions must be positive");
 		this.width = width;
 		this.height = height;
 		deltaSeconds = 0.0;
@@ -38,7 +38,7 @@ class LayoutFrame {
 	/** Sets the viewport's size, and returns the frame. */
 	public function setViewport(width:Float, height:Float):LayoutFrame {
 		if (width <= 0.0 || height <= 0.0)
-			throw new Exception("Layout frame dimensions must be positive");
+			throw Exception("Layout frame dimensions must be positive");
 		this.width = width;
 		this.height = height;
 		return this;

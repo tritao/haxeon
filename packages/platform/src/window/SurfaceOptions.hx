@@ -42,7 +42,7 @@ class SurfaceOptions {
 
 	/** The generated ABI record for these options, for the `Native` interop entry points. */
 	public function nativeValue():NativeSurfaceOptions {
-		var value = new NativeSurfaceOptions {
+		var value = NativeSurfaceOptions {
 			struct_size = NativeSurfaceOptions.byteSize(),
 			width = width,
 			height = height,

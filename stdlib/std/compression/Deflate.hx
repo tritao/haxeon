@@ -37,7 +37,7 @@ function compress(input:Bytes):Bytes {
 	var scratch = Bytes.alloc(SCRATCH_SIZE);
 	var written = runtime.wasm.HaxeonDeflate.compress(input, output, scratch);
 	if (written < 0)
-		throw new RuntimeError(RuntimeErrorKind.InvalidState, "DEFLATE compression failed");
+		throw RuntimeError(RuntimeErrorKind.InvalidState, "DEFLATE compression failed");
 	return written == capacity ? output : output.sub(0, written);
 	#else
 	return nativeCompress(input);

@@ -80,7 +80,7 @@ class TextIndexIterator {
 
 	/** The next value; call it only after `hasNext()` answered true. */
 	public function next():TextIndex {
-		var index = new TextIndex(offset);
+		var index = TextIndex(offset);
 		offset = Storage.next(text, offset);
 		return index;
 	}

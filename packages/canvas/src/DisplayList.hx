@@ -16,7 +16,7 @@ class DisplayList implements Disposable {
 	public static function create():DisplayList {
 		var made = NativeKitCanvas.nkcanvas_display_list_create();
 		CanvasResult.check(made.status, "displayList.create");
-		return new DisplayList(made.out_list);
+		return DisplayList(made.out_list);
 	}
 
 	/** Replaces this list with the command stream encoded by canvas. */
@@ -36,7 +36,7 @@ class DisplayList implements Disposable {
 		ensureLive();
 		var result = NativeKitCanvas.nkcanvas_display_list_get_info(value);
 		CanvasResult.check(result.status, "displayList.info");
-		return new DisplayListInfo(result.out_info.get_command_bytes(), result.out_info.get_command_count(),
+		return DisplayListInfo(result.out_info.get_command_bytes(), result.out_info.get_command_count(),
 			result.out_info.get_api_version());
 	}
 
@@ -63,7 +63,7 @@ class DisplayList implements Disposable {
 
 	function ensureLive():Void {
 		if (disposed)
-			throw new Exception("Display list has been disposed");
+			throw Exception("Display list has been disposed");
 	}
 }
 

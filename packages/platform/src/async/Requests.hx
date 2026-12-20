@@ -59,7 +59,7 @@ class Requests {
 		ensureLive();
 		if (parent == null || options == null) throw BindingError.invalidArgument("Requests.openResource",
 			"Parent and options cannot be null");
-		return resourceDialog(NativeKit.nk_dialog_open_resource_checked(new Handle(parent.nativeHandle().rawValue),
+		return resourceDialog(NativeKit.nk_dialog_open_resource_checked(Handle(parent.nativeHandle().rawValue),
 			options.nativeValue()));
 	}
 
@@ -69,7 +69,7 @@ class Requests {
 		ensureLive();
 		if (parent == null || options == null) throw BindingError.invalidArgument("Requests.saveResource",
 			"Parent and options cannot be null");
-		return resourceDialog(NativeKit.nk_dialog_save_resource_checked(new Handle(parent.nativeHandle().rawValue),
+		return resourceDialog(NativeKit.nk_dialog_save_resource_checked(Handle(parent.nativeHandle().rawValue),
 			options.nativeValue()));
 	}
 
@@ -79,7 +79,7 @@ class Requests {
 		ensureLive();
 		if (parent == null || options == null) throw BindingError.invalidArgument("Requests.selectResourceDirectory",
 			"Parent and options cannot be null");
-		return resourceDialog(NativeKit.nk_dialog_select_resource_directory_checked(new Handle(parent.nativeHandle()
+		return resourceDialog(NativeKit.nk_dialog_select_resource_directory_checked(Handle(parent.nativeHandle()
 			.rawValue), options.nativeValue()));
 	}
 
@@ -109,7 +109,7 @@ class Requests {
 		ensureLive();
 		if (parent == null || options == null) throw BindingError.invalidArgument("Requests.messageDialog",
 			"Parent and options cannot be null");
-		var request = NativeKit.nk_dialog_message_checked(new Handle(parent.nativeHandle().rawValue),
+		var request = NativeKit.nk_dialog_message_checked(Handle(parent.nativeHandle().rawValue),
 			options.nativeValue());
 		return registerRequest(request, (value, cancellationRequested) -> switch value {
 			case Answered(DialogMessage(_, answer)): cancellationRequested ? Outcome.Cancelled : settled(answer);
@@ -175,8 +175,8 @@ class Requests {
 			cancelNative:Null<Void->Void>):Future<T> {
 		ensureLive();
 		if (entries.exists(key)) throw BindingError.invalidState("Requests.register", "Operation is already tracked");
-		var promise = new Promise<T>();
-		var entry = new NativeRequestEntry(value -> {
+		var promise = Promise<T>();
+		var entry = NativeRequestEntry(value -> {
 			// A decoder that throws has a bug, which the event pump reports; the future's observers learn it ended.
 			var outcome:Outcome<T>;
 			try {

@@ -136,14 +136,14 @@ internal function milliseconds(seconds:Float):Int
 /** Validates `offset`/`length` (with `-1` meaning to the end of `buffer`) and returns the byte count. */
 internal function checkRangeCount(buffer:Bytes, offset:Int, length:Int):Int {
 	if (buffer == null)
-		throw new Exception("the range is outside the buffer");
+		throw Exception("the range is outside the buffer");
 	var count = length == -1 ? buffer.length - offset : length;
 	if (offset < 0 || count < 0 || offset > buffer.length - count)
-		throw new Exception("the range is outside the buffer");
+		throw Exception("the range is outside the buffer");
 	return count;
 }
 
 /** Throws unless the range is inside `buffer`: a misuse. */
 internal function checkRange(buffer:Bytes, offset:Int, length:Int):Void
 	if (buffer == null || offset < 0 || length < 0 || offset > buffer.length - length)
-		throw new Exception("the range is outside the buffer");
+		throw Exception("the range is outside the buffer");

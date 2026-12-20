@@ -25,7 +25,7 @@ internal class HttpEventDecoder {
 				var decoded = NativeKitNet.nk_http_event_progress(event);
 				check(decoded.status, "nk_http_event_progress");
 				var progress:NativeHttpProgress = decoded.out_progress;
-				Progress(request, new HttpProgress(progress.get_downloaded(),
+				Progress(request, HttpProgress(progress.get_downloaded(),
 					progress.get_download_total(), progress.get_uploaded(), progress.get_upload_total()));
 			case _:
 				throw BindingError.invalidData("HttpEventDecoder.decode", "Not an HTTP event");
@@ -58,9 +58,9 @@ internal class HttpEventDecoder {
 			if (name == null || value == null)
 				throw BindingError.invalidData("HttpEventDecoder.response",
 					"NativeKit HTTP response contains an invalid UTF-8 header");
-			headers.push(new HttpHeader(name, value));
+			headers.push(HttpHeader(name, value));
 		}
-		return new HttpResponse(view.get_status_code(), view.get_flags(),
+		return HttpResponse(view.get_status_code(), view.get_flags(),
 			view.get_content_length(), headers, view.get_body_bytes());
 	}
 

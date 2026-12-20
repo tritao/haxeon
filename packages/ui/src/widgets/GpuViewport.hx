@@ -29,10 +29,10 @@ import std.reactive.ReactiveRuntime;
  * keeps simulation/CAD renderers independent from the UI tree.
  */
 class GpuViewport implements View {
-	static final SlotKey = new haxeon.ui.core.Key("gpu-viewport");
+	static final SlotKey = haxeon.ui.core.Key("gpu-viewport");
 
 	/** The style type of GpuViewport's nodes, "gpu-viewport". */
-	public static final Kind = new StyleType("gpu-viewport");
+	public static final Kind = StyleType("gpu-viewport");
 
 	/** The ID style rules select it by, or null. */
 	public final styleId:Null<String>;
@@ -48,22 +48,22 @@ class GpuViewport implements View {
 	public final style:LayoutStyle;
 
 	/** The flat background, behind the content. */
-	public var background(default, null):Color;
+	public private(set) var background:Color;
 
 	/** The background gradient's top color. */
-	public var backgroundTop(default, null):Color;
+	public private(set) var backgroundTop:Color;
 
 	/** The background gradient's bottom color. */
-	public var backgroundBottom(default, null):Color;
+	public private(set) var backgroundBottom:Color;
 
 	/** The color of the background grid's lines. */
-	public var gridColor(default, null):Color;
+	public private(set) var gridColor:Color;
 
 	/** The spacing of the grid's lines, in content units. */
-	public var gridSize(default, null):Float;
+	public private(set) var gridSize:Float;
 
 	/** Whether the grid is drawn. */
-	public var gridEnabled(default, null):Bool;
+	public private(set) var gridEnabled:Bool;
 	/** Native pointer button used to pan; defaults to the primary button. */
 	public final panButton:Int;
 
@@ -74,7 +74,7 @@ class GpuViewport implements View {
 	public final label:Null<String>;
 
 	/** Paints over the content, in viewport coordinates; set with `setOverlay`. */
-	public var overlay(default, null):Null<Canvas->ResolvedLayoutItem->Void>;
+	public private(set) var overlay:Null<Canvas->ResolvedLayoutItem->Void>;
 	final handlers:Array<{kind:UiEventKind, handler:UiEvent->Void}> = [];
 	var draggingPointer:Null<Int>;
 	var lastPointerX:Float;
@@ -91,10 +91,10 @@ class GpuViewport implements View {
 			panButton:Int = 0,
 			enabled:Bool = true, ?styleId:String) {
 		this.styleId = styleId;
-		if (content == null) throw new Exception("GPU viewports require content");
+		if (content == null) throw Exception("GPU viewports require content");
 		this.content = content;
-		this.camera = camera == null ? new ViewportCamera() : camera;
-		fitted = new ViewportCamera(1.0, 0.0, 0.0, this.camera.minZoom, this.camera.maxZoom);
+		this.camera = camera == null ? ViewportCamera() : camera;
+		fitted = ViewportCamera(1.0, 0.0, 0.0, this.camera.minZoom, this.camera.maxZoom);
 		this.style = defaultStyle().overriddenBy(style);
 		this.background = Color.rgba(0.055, 0.065, 0.08, 1.0);
 		this.backgroundTop = Color.rgba(0.894, 0.910, 0.922, 1.0);
@@ -118,7 +118,7 @@ class GpuViewport implements View {
 			height:Float,
 			?camera:ViewportCamera,
 			?style:LayoutStyle,
-			?label:String):GpuViewport return new GpuViewport(new GraphicsSurfaceViewportContent(surface, width,
+			?label:String):GpuViewport return GpuViewport(GraphicsSurfaceViewportContent(surface, width,
 		height),
 		camera,
 		style,
@@ -127,7 +127,7 @@ class GpuViewport implements View {
 	/** Adds `handler` for events of `kind` on the viewport, and returns it, for chaining. */
 	public function on(kind:UiEventKind, @:escaping handler:UiEvent->Void):GpuViewport {
 		if (kind == null
-			|| handler == null) throw new Exception("GPU viewport handlers require an event kind and callback");
+			|| handler == null) throw Exception("GPU viewport handlers require an event kind and callback");
 		handlers.push({kind: kind, handler: handler});
 		return this;
 	}
@@ -144,7 +144,7 @@ class GpuViewport implements View {
 	 * on `camera` and ends the fitting.
 	 */
 	public function fitToView(margin:Float = 16.0):GpuViewport {
-		if (!finite(margin) || margin < 0.0) throw new Exception("Viewport fit margin must be finite and non-negative");
+		if (!finite(margin) || margin < 0.0) throw Exception("Viewport fit margin must be finite and non-negative");
 		fitMargin = margin;
 		return this;
 	}
@@ -152,7 +152,7 @@ class GpuViewport implements View {
 	/** Sets the flat background and the grid. Throws when `gridSize` is not positive and finite. */
 	public function setAppearance(background:Color, gridColor:Color, gridSize:Float = 1.0,
 			gridEnabled:Bool = true):Void {
-		if (!finite(gridSize) || gridSize <= 0.0) throw new Exception("Viewport appearance values are invalid");
+		if (!finite(gridSize) || gridSize <= 0.0) throw Exception("Viewport appearance values are invalid");
 		this.background = background;
 		this.backgroundTop = background;
 		this.backgroundBottom = background;
@@ -163,7 +163,7 @@ class GpuViewport implements View {
 
 	/** Sets a vertical top-to-bottom viewport background gradient. */
 	public function setBackgroundGradient(top:Color, bottom:Color):Void {
-		if (top == null || bottom == null) throw new Exception("Viewport gradient colors are required");
+		if (top == null || bottom == null) throw Exception("Viewport gradient colors are required");
 		backgroundTop = top;
 		backgroundBottom = bottom;
 	}
@@ -176,14 +176,14 @@ class GpuViewport implements View {
 	public function build(context:BuildContext):ViewRoot {
 		return context.withSlot(SlotKey, () -> {
 			var nodeId = context.rootId("viewport");
-			var identity = new StyleIdentity(Kind, styleId);
+			var identity = StyleIdentity(Kind, styleId);
 			var computed = context.resolveStyled(nodeId, identity, style);
 			var node = context.createResolvedNode(nodeId, LayoutVisualKind.Custom, computed.toNodeStyle());
 			context.applyStyled(node, identity, computed);
 			node.enabled = enabled;
 			node.hitTestSelf = enabled;
 			node.cachePolicy = CachePolicy.Raster;
-			node.semantics = new Semantics(AccessibilityRole.Group, label == null ? "GPU viewport" : label);
+			node.semantics = Semantics(AccessibilityRole.Group, label == null ? "GPU viewport" : label);
 			node.onPaint((canvas, geometry) -> paint(canvas, geometry));
 			node.on(UiEventKind.PointerDown, event -> {
 				if (!enabled || event.button != panButton) return;
@@ -244,20 +244,20 @@ class GpuViewport implements View {
 		}
 		var shown = view();
 		content.revision();
-		canvas.fillLinearGradientRect(new Rect(0.0, 0.0, geometry.width, geometry.height),
+		canvas.fillLinearGradientRect(Rect(0.0, 0.0, geometry.width, geometry.height),
 			0.0,
 			0.0,
 			0.0,
 			geometry.height,
 			[
-				new GradientStop(0.0, backgroundTop),
-				new GradientStop(1.0, backgroundBottom)
+				GradientStop(0.0, backgroundTop),
+				GradientStop(1.0, backgroundBottom)
 			]);
 		canvas.withState(viewCanvas -> {
 			viewCanvas.translate(-shown.panX * shown.zoom, -shown.panY * shown.zoom);
 			viewCanvas.scale(shown.zoom, shown.zoom);
 			if (gridEnabled) paintGrid(viewCanvas, geometry);
-			content.paint(viewCanvas, new Rect(0.0, 0.0, content.width(), content.height()));
+			content.paint(viewCanvas, Rect(0.0, 0.0, content.width(), content.height()));
 		});
 		if (overlay != null) overlay(canvas, geometry);
 	}
@@ -271,7 +271,7 @@ class GpuViewport implements View {
 		var startY = (topLeft.y / gridSize).floor().toInt() * gridSize;
 		var endX = (bottomRight.x / gridSize).ceil().toInt() * gridSize;
 		var endY = (bottomRight.y / gridSize).ceil().toInt() * gridSize;
-		var path = new PathBuilder();
+		var path = PathBuilder();
 		var count = 0;
 		var x = startX;
 		while (x <= endX && count < 512) {
@@ -295,7 +295,7 @@ class GpuViewport implements View {
 
 	/** Fills the space its parent leaves, beside other views in a row or column or alone. */
 	static function defaultStyle():LayoutStyle {
-		var result = new LayoutStyle {width = LayoutAxis.grow(), height = LayoutAxis.grow()};
+		var result = LayoutStyle {width = LayoutAxis.grow(), height = LayoutAxis.grow()};
 		return result;
 	}
 
@@ -330,16 +330,16 @@ class ViewportCamera implements Observable {
 	public final maxZoom:Float;
 
 	/** How many viewport pixels one world unit spans. */
-	public var zoom(default, null):Float;
+	public private(set) var zoom:Float;
 
 	/** The world x at the viewport's left edge. */
-	public var panX(default, null):Float;
+	public private(set) var panX:Float;
 
 	/** The world y at the viewport's top edge. */
-	public var panY(default, null):Float;
+	public private(set) var panY:Float;
 
 	/** Counts the camera's changes, so a viewport redraws only when it moved. */
-	public var revision(default, null):Int;
+	public private(set) var revision:Int;
 
 	/**
 	 * A camera at `zoom`, clamped into `minZoom`...`maxZoom`, panned to (`panX`, `panY`). Throws when a value is not
@@ -349,7 +349,7 @@ class ViewportCamera implements Observable {
 			minZoom:Float = 0.01, maxZoom:Float = 100.0) {
 		if (!finite(zoom) || !finite(panX) || !finite(panY) || !finite(minZoom) || !finite(maxZoom) || minZoom <= 0.0
 			|| maxZoom < minZoom)
-			throw new Exception("Viewport camera values must be finite and ordered");
+			throw Exception("Viewport camera values must be finite and ordered");
 		this.minZoom = minZoom;
 		this.maxZoom = maxZoom;
 		this.zoom = zoom.clamp(minZoom, maxZoom);
@@ -361,7 +361,7 @@ class ViewportCamera implements Observable {
 	/** Sets the zoom, clamped into range. Returns whether it changed. Throws when `value` is not finite. */
 	public function setZoom(value:Float):Bool {
 		if (!finite(value))
-			throw new Exception("Viewport zoom must be finite");
+			throw Exception("Viewport zoom must be finite");
 		var next = value.clamp(minZoom, maxZoom);
 		if (next == zoom)
 			return false;
@@ -373,7 +373,7 @@ class ViewportCamera implements Observable {
 	/** Sets the pan. Returns whether it changed. */
 	public function setPan(x:Float, y:Float):Bool {
 		if (!finite(x) || !finite(y))
-			throw new Exception("Viewport pan must be finite");
+			throw Exception("Viewport pan must be finite");
 		if (x == panX && y == panY)
 			return false;
 		panX = x;
@@ -389,7 +389,7 @@ class ViewportCamera implements Observable {
 	/** Keeps the world point under the given viewport point fixed while zooming. */
 	public function zoomAt(factor:Float, viewportX:Float, viewportY:Float):Bool {
 		if (!finite(factor) || factor <= 0.0 || !finite(viewportX) || !finite(viewportY))
-			throw new Exception("Viewport zoom gesture values must be finite and positive");
+			throw Exception("Viewport zoom gesture values must be finite and positive");
 		var worldX = panX + viewportX / zoom;
 		var worldY = panY + viewportY / zoom;
 		var nextZoom = (zoom * factor).clamp(minZoom, maxZoom);
@@ -408,7 +408,7 @@ class ViewportCamera implements Observable {
 		if (!finite(contentWidth) || !finite(contentHeight) || !finite(viewportWidth) || !finite(viewportHeight)
 			|| contentWidth <= 0.0 || contentHeight <= 0.0 || viewportWidth <= 0.0 || viewportHeight <= 0.0
 			|| margin < 0.0)
-			throw new Exception("Viewport fit dimensions must be finite and positive");
+			throw Exception("Viewport fit dimensions must be finite and positive");
 		var availableWidth = (viewportWidth - margin * 2.0).max(1.0);
 		var availableHeight = (viewportHeight - margin * 2.0).max(1.0);
 		var nextZoom = ((availableWidth / contentWidth).min(availableHeight / contentHeight)).clamp(minZoom, maxZoom);
@@ -427,11 +427,11 @@ class ViewportCamera implements Observable {
 
 	/** Where the world point (`x`, `y`) appears in the viewport. */
 	public function worldToViewport(x:Float, y:Float):Point
-		return new Point((x - panX) * zoom, (y - panY) * zoom);
+		return Point((x - panX) * zoom, (y - panY) * zoom);
 
 	/** The world point under the viewport point (`x`, `y`). */
 	public function viewportToWorld(x:Float, y:Float):Point
-		return new Point(panX + x / zoom, panY + y / zoom);
+		return Point(panX + x / zoom, panY + y / zoom);
 
 	static inline function finite(value:Float):Bool
 		return value == value && value - value == 0.0;
@@ -449,13 +449,13 @@ class GraphicsSurfaceViewportContent implements ViewportContent implements Obser
 	public final contentHeight:Float;
 
 	/** Counts the changes `invalidate` reports. */
-	public var contentRevision(default, null):Int;
+	public private(set) var contentRevision:Int;
 
 	/** Viewport content showing `surface` at `width` by `height` logical pixels. */
 	public function new(surface:GraphicsSurface, width:Float, height:Float) {
 		if (surface == null || surface.isDisposed() || width <= 0.0 || height <= 0.0 || !finite(width)
 			|| !finite(height))
-			throw new Exception("Graphics viewport content requires a live surface and positive dimensions");
+			throw Exception("Graphics viewport content requires a live surface and positive dimensions");
 		this.surface = surface;
 		contentWidth = width;
 		contentHeight = height;
@@ -481,7 +481,7 @@ class GraphicsSurfaceViewportContent implements ViewportContent implements Obser
 	/** Draws the surface scaled into `destination`. */
 	public function paint(canvas:Canvas, destination:Rect):Void {
 		if (canvas == null || destination == null)
-			throw new Exception("Graphics viewport painting requires a canvas and destination");
+			throw Exception("Graphics viewport painting requires a canvas and destination");
 		canvas.drawSurface(surface, destination);
 	}
 

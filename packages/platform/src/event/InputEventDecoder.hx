@@ -34,7 +34,7 @@ internal class InputEventDecoder {
 			if (affinity > 4)
 				throw BindingError.invalidData("InputEventDecoder.decode",
 					"NativeKit text edit payload has invalid metadata");
-			TextEdit(c.source, new PlatformTextEdit(v.get_action(), text, v.get_replace_start(), v.get_replace_end(),
+			TextEdit(c.source, PlatformTextEdit(v.get_action(), text, v.get_replace_start(), v.get_replace_end(),
 				v.get_selection_start(), v.get_selection_end(), v.get_composition_start(), v.get_composition_end(),
 				affinity, history));
 		case EventKind.AccessibilityAction:

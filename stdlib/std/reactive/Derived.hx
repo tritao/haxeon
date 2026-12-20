@@ -11,7 +11,7 @@ class Derived<T> extends ReactiveDependencySet implements Disposable {
 	public function new(@:escaping compute:Void->T) {
 		super();
 		if (compute == null)
-			throw new Exception("Derived requires a computation");
+			throw Exception("Derived requires a computation");
 		this.compute = compute;
 	}
 
@@ -19,23 +19,24 @@ class Derived<T> extends ReactiveDependencySet implements Disposable {
 	 * The current value, computed first when it is not current. Reading it inside a tracked computation makes that
 	 * computation depend on it. Throws what `compute` throws, and for a computation that reads its own value.
 	 */
-	public var value(get, never):T;
-	function get_value():T {
-		if (computing) throw new DerivedCycleError();
-		try {
-			ensureCurrent();
-		} catch (error:Exception) {
-			// Other failures still subscribe the reader so it can recover when an input changes.
-			// A cycle must never add the edge that would make the dependency graph cyclic.
-			if (!(error is DerivedCycleError)) recordRead();
-			throw error;
+	public var value:T {
+		get {
+			if (computing) throw DerivedCycleError();
+			try {
+				ensureCurrent();
+			} catch (error:Exception) {
+				// Other failures still subscribe the reader so it can recover when an input changes.
+				// A cycle must never add the edge that would make the dependency graph cyclic.
+				if (!(error is DerivedCycleError)) recordRead();
+				throw error;
+			}
+			recordRead();
+			return current;
 		}
-		recordRead();
-		return current;
 	}
 
 	override public function ensureCurrent():Void {
-		if (computing) throw new DerivedCycleError();
+		if (computing) throw DerivedCycleError();
 		if (initialized && !isDirtyState() && !hasMaybeStaleInputs()) return;
 		if (initialized && !isDirtyState() && !sourcesChanged()) {
 			markClean();

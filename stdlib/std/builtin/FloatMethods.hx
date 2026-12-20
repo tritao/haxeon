@@ -114,7 +114,7 @@ class FloatMethods {
 				return Err(Invalid(failure(text, offset, end)));
 		}
 		if (offset < end)
-			return Err(Invalid(new TextIndex(offset)));
+			return Err(Invalid(TextIndex(offset)));
 		var value = runtime.NumberText.parseFloat(text);
 		return value.isFinite() ? Ok(value) : Err(OutOfRange);
 	}
@@ -135,7 +135,7 @@ class FloatMethods {
 	/** `value.clamp(low, high)`: `value` brought within `low` and `high`, NaN staying NaN; `low` above `high` throws. */
 	@:pure public static function clamp(value:Float, low:Float, high:Float):Float {
 		if (low > high)
-			throw new Exception('the low bound $low is above the high bound $high');
+			throw Exception('the low bound $low is above the high bound $high');
 		return value < low ? low : value > high ? high : value;
 	}
 

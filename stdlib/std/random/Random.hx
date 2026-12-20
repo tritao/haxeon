@@ -30,7 +30,7 @@ class Random {
 	/** A generator seeded from the clocks and the runtime's own generator: different on each call and each run. */
 	public static function fromEntropy():Random {
 		var microseconds = std.time.Clock.unixTime() * 1000000.0, cpu = std.time.Clock.processCpuTime() * 1000000000.0;
-		return new Random((microseconds % 2147483647.0).toInt() ^ (cpu % 2147483647.0).toInt()
+		return Random((microseconds % 2147483647.0).toInt() ^ (cpu % 2147483647.0).toInt()
 			^ runtime.SystemRandom.next(0x7FFFFFFF));
 	}
 
@@ -55,14 +55,14 @@ class Random {
 	/** An `Int` from 0 to `limit - 1`; `limit` must be positive. */
 	public function int(limit:Int):Int {
 		if (limit <= 0)
-			throw new Exception('the limit $limit is not positive');
+			throw Exception('the limit $limit is not positive');
 		return (float() * limit).toInt();
 	}
 
 	/** An `Int` from `min` to `max`, both included; `min` must not be more than `max`. */
 	public function range(min:Int, max:Int):Int {
 		if (min > max)
-			throw new Exception('the minimum $min is more than the maximum $max');
+			throw Exception('the minimum $min is more than the maximum $max');
 		var span:Float = (max:Float) - (min:Float) + 1.0;
 		return ((min:Float) + (float() * span).floor()).toInt();
 	}
@@ -74,7 +74,7 @@ class Random {
 	/** One of `values`, each as likely; `values` must not be empty. */
 	public function pick<T>(values:Array<T>):T {
 		if (values.length == 0)
-			throw new Exception("there are no values to pick from");
+			throw Exception("there are no values to pick from");
 		return values[int(values.length)];
 	}
 

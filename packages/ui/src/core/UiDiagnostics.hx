@@ -39,7 +39,7 @@ class UiDiagnostics {
 
 	/** The diagnostics the variables named above turn on, as `variable` answers them. */
 	public static function parse(variable:String->Null<String>):UiDiagnostics {
-		var diagnostics = new UiDiagnostics();
+		var diagnostics = UiDiagnostics();
 		diagnostics.verifyLayout = variable("HAXEON_UI_VERIFY_LAYOUT") == "1";
 		switch Int.parse(variable("HAXEON_UI_VERIFY_RETENTION") ?? "") {
 			case Ok(every) if (every > 0): diagnostics.verifyRetentionEvery = every;

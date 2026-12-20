@@ -46,7 +46,7 @@ class WorkerPool {
 
 	function ensureOpen():Void {
 		if (closed)
-			throw new Exception("std.thread.WorkerPool is closed");
+			throw Exception("std.thread.WorkerPool is closed");
 	}
 }
 #else
@@ -66,7 +66,7 @@ class WorkerPool {
 	/** Maximum number of concurrent workers configured for this pool (at least 1). */
 	public final workerCount:Int;
 
-	final state = new Condition();
+	final state = Condition();
 	final threads:Array<Thread<Void>> = [];
 	var closed = false;
 	var busy = false;
@@ -166,14 +166,14 @@ class WorkerPool {
 		var isClosed = closed;
 		state.release();
 		if (isClosed)
-			throw new Exception("std.thread.WorkerPool is closed");
+			throw Exception("std.thread.WorkerPool is closed");
 	}
 
 	function runIndexed(count:Int, @:escaping work:Int->Void):Void {
 		var next = 0;
 		var failed = false;
 		var failure:Null<Exception> = null;
-		var mutex = new Mutex();
+		var mutex = Mutex();
 
 		function take():Int {
 			mutex.acquire();
@@ -209,7 +209,7 @@ class WorkerPool {
 		state.acquire();
 		if (closed) {
 			state.release();
-			throw new Exception("std.thread.WorkerPool is closed");
+			throw Exception("std.thread.WorkerPool is closed");
 		}
 		if (busy || threads.length == 0) {
 			state.release();

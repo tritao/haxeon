@@ -47,7 +47,7 @@ class ClipboardService implements Disposable {
 	public function readText(@:escaping handler:Result<String, NativeKitError>->Void):Void {
 		ensureLive();
 		if (handler == null)
-			throw new Exception("Clipboard reads require a completion handler");
+			throw Exception("Clipboard reads require a completion handler");
 		var source = requests;
 		if (source == null) {
 			handler(Err(Unsupported("no platform clipboard is attached")));
@@ -81,6 +81,6 @@ class ClipboardService implements Disposable {
 
 	function ensureLive():Void {
 		if (disposed)
-			throw new Exception("Clipboard service has been disposed");
+			throw Exception("Clipboard service has been disposed");
 	}
 }

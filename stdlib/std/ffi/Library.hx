@@ -23,7 +23,7 @@ class Library {
 		var encoded = Bytes.ofString(path), handle = FfiNatives.open(encoded.getData(), encoded.length);
 		if (handle == null)
 			return Err(OpenFailed(FfiNatives.lastError()));
-		return Ok(new Library(handle));
+		return Ok(Library(handle));
 	}
 
 	/**
@@ -33,7 +33,7 @@ class Library {
 	public function resolve(symbol:String, arguments:Array<AbiType>, result:AbiType):Result<Function, FfiError> {
 		var library = handle;
 		if (library == null)
-			throw new Exception("the library is closed");
+			throw Exception("the library is closed");
 		var encodedSymbol = Bytes.ofString(symbol), encodedTypes = Bytes.alloc(arguments.length);
 		for (index in 0...arguments.length)
 			encodedTypes.set(index, arguments[index]);
@@ -42,7 +42,7 @@ class Library {
 			encodedTypes.length, result);
 		if (resolved == null)
 			return Err(ResolveFailed(FfiNatives.lastError()));
-		return Ok(new Function(resolved, arguments, result));
+		return Ok(Function(resolved, arguments, result));
 	}
 
 	/** Lets go of the library. Functions already resolved stay valid. */

@@ -15,7 +15,7 @@ abstract Path(String) {
 
 	/** `text` as a path, normalized. */
 	@:from public static function of(text:String):Path
-		return new Path(normalize(text));
+		return Path(normalize(text));
 
 	/** Whether the path starts at a root: `/`, a Windows drive (`C:/`) or a network share (`//server/share`). */
 	public function isAbsolute():Bool
@@ -27,8 +27,8 @@ abstract Path(String) {
 		if (other.isAbsolute() || this == ".")
 			return other;
 		if (tail == ".")
-			return new Path(this);
-		return new Path(this.endsWith("/") ? this + tail : this + "/" + tail);
+			return Path(this);
+		return Path(this.endsWith("/") ? this + tail : this + "/" + tail);
 	}
 
 	/** The directory that holds this path: `a/b` for `a/b/c`, `.` for `c`, null for a root and for `.`. */
@@ -38,8 +38,8 @@ abstract Path(String) {
 			return null;
 		var slash = this.findLast("/");
 		if (slash == null || slash.isBefore(root))
-			return root.equals(this.startIndex()) ? new Path(".") : new Path(this.slice(this.startIndex(), root));
-		return new Path(this.slice(this.startIndex(), slash));
+			return root.equals(this.startIndex()) ? Path(".") : Path(this.slice(this.startIndex(), root));
+		return Path(this.slice(this.startIndex(), slash));
 	}
 
 	/** The last part of the path: `c` for `a/b/c`, `""` for a root. */
@@ -88,7 +88,7 @@ abstract Path(String) {
 	static function driveRootEnd(path:String):Null<TextIndex> {
 		if (!onWindows())
 			return null;
-		var cursor = new TextCursor(path);
+		var cursor = TextCursor(path);
 		return isLetter(cursor.advance()) && cursor.skip(":".code) && cursor.skip("/".code) ? cursor.index() : null;
 	}
 

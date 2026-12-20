@@ -25,7 +25,7 @@ class NotificationOptions {
 		this.title = title;
 
 	internal function nativeValue():NativeNotificationOptions {
-		var options = new NativeNotificationOptions();
+		var options = NativeNotificationOptions();
 		options.set_title(title);
 		options.set_body(body);
 		options.set_icon(icon);

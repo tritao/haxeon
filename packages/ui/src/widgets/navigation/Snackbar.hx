@@ -15,13 +15,13 @@ import haxeon.ui.semantics.Semantics;
 /** A transient message bar with an optional action. The caller decides when to show and hide it. */
 struct Snackbar implements Component implements Equatable {
 	/** The style type of its root, "snackbar". */
-	public static final Kind = new StyleType("snackbar");
+	public static final Kind = StyleType("snackbar");
 
 	/** The ID style rules select it by, or null. */
 	public final styleId:Null<String>;
 
 	/** The style type of its action, "snackbar-action". */
-	public static final ActionType = new StyleType("snackbar-action");
+	public static final ActionType = StyleType("snackbar-action");
 
 
 	/** The message. */
@@ -39,11 +39,11 @@ struct Snackbar implements Component implements Equatable {
 	/** A message bar showing `text`, with an action when `actionLabel` is given. */
 	public function new(text:String, ?actionLabel:String, ?onAction:Void->Void, ?style:LayoutStyle, ?styleId:String) {
 		this.styleId = styleId;
-		if (text == null) throw new Exception("Snackbars require text");
+		if (text == null) throw Exception("Snackbars require text");
 		this.text = text;
 		this.actionLabel = actionLabel;
 		this.onAction = onAction;
-		this.style = style ?? new LayoutStyle();
+		this.style = style ?? LayoutStyle();
 	}
 
 	public function kind():StyleType
@@ -63,7 +63,7 @@ struct Snackbar implements Component implements Equatable {
 		var rootStyle = style;
 		rootStyle.direction = LayoutDirection.LeftToRight;
 		rootStyle.childAlignY = LayoutAlignmentY.Center;
-		rootStyle.padding = new Insets(16.0, 0.0, 8.0, 0.0);
+		rootStyle.padding = Insets(16.0, 0.0, 8.0, 0.0);
 		rootStyle.height = LayoutAxis.fixed(48.0);
 		rootStyle.childGap = 12.0;
 		rootStyle.background = NavUi.text;
@@ -72,7 +72,7 @@ struct Snackbar implements Component implements Equatable {
 		rootStyle.radiusBottomLeft = 8.0;
 		rootStyle.radiusBottomRight = 8.0;
 		var node = NavUi.box(context, id, Kind, styleId, rootStyle);
-		node.semantics = new Semantics(AccessibilityRole.Group, text);
+		node.semantics = Semantics(AccessibilityRole.Group, text);
 		var message = NavUi.label(context, "text", text, 14.0, NavUi.white);
 		var messageStyle = message.style;
 		messageStyle.width = LayoutAxis.grow();
@@ -80,18 +80,18 @@ struct Snackbar implements Component implements Equatable {
 		node.add(message);
 		var actionLabel = this.actionLabel;
 		if (actionLabel != null && !actionLabel.isEmpty()) {
-			var actionStyle = new LayoutStyle {
+			var actionStyle = LayoutStyle {
 				height = LayoutAxis.fixed(NavUi.touchTarget),
-				padding = new Insets(12.0, 0.0, 12.0, 0.0),
+				padding = Insets(12.0, 0.0, 12.0, 0.0),
 				childAlignY = LayoutAlignmentY.Center,
 				direction = LayoutDirection.LeftToRight
 			};
-			var action = context.withSlot(new Key("action"), () -> {
+			var action = context.withSlot(Key("action"), () -> {
 				var button = NavUi.box(context, context.rootId(ActionType.name), ActionType, "action",
 					actionStyle);
 				button.focusable = true;
 				button.enabled = true;
-				button.semantics = new Semantics(AccessibilityRole.Button, actionLabel,
+				button.semantics = Semantics(AccessibilityRole.Button, actionLabel,
 					actions: AccessibilityAction.Activate);
 				if (onAction != null) {
 					var latest:Void->Snackbar = context.latest();

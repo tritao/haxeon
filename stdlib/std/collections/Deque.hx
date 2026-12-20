@@ -13,10 +13,10 @@ class Deque<T> {
 	public function new() {}
 
 	/** How many values are held. */
-	public var length(get, never):Int;
+	public var length:Int {
+		inline get return count;
+	}
 
-	inline function get_length():Int
-		return count;
 
 	/** Whether no value is held. */
 	public function isEmpty():Bool
@@ -72,7 +72,7 @@ class Deque<T> {
 	/** The value `index` places from the front; outside the deque, throws. */
 	public function get(index:Int):T {
 		if (index < 0 || index >= count)
-			throw new Exception('index $index is outside the deque\'s $count values');
+			throw Exception('index $index is outside the deque\'s $count values');
 		return cast ring[(head + index) & (ring.length - 1)];
 	}
 
@@ -91,7 +91,7 @@ class Deque<T> {
 
 	function grow():Void {
 		var mask = ring.length - 1;
-		var larger = new Array<Null<T>>(ring.length * 2);
+		var larger = Array<Null<T>>(ring.length * 2);
 		for (index in 0...count)
 			larger[index] = ring[(head + index) & mask];
 		ring = larger;

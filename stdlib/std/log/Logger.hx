@@ -11,7 +11,7 @@ class Logger {
 	static var defaultSink:Null<Sink>;
 	static var defaultLevel = Level.Info;
 	#if !wasm
-	static final defaultLock = new std.thread.Mutex();
+	static final defaultLock = std.thread.Mutex();
 	#end
 
 	/** The name records are written under. */
@@ -50,13 +50,13 @@ class Logger {
 
 	/** A logger named `name` under this one (`server` then `server.http`), with its sink and level. */
 	public function child(name:String):Logger
-		return new Logger(this.name + "." + name, ownSink, ownLevel);
+		return Logger(this.name + "." + name, ownSink, ownLevel);
 
 	/** Writes `message` at `level`, with `fields`, when the level is enabled. */
 	public function log(level:Level, message:String, ?fields:Array<Field>):Void {
 		if (!isEnabled(level))
 			return;
-		sink().write(new Record(DateTime.now(), level, name, message, fields ?? []));
+		sink().write(Record(DateTime.now(), level, name, message, fields ?? []));
 	}
 
 	/** Writes `message` at `Debug`. */
@@ -89,7 +89,7 @@ class Logger {
 		if (shared != null)
 			return shared;
 		#end
-		var created:Sink = new TextSink();
+		var created:Sink = TextSink();
 		defaultSink = created;
 		return created;
 	}

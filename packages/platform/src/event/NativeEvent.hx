@@ -16,13 +16,13 @@ internal class NativeEvent {
 	static final EMPTY = std.bytes.Bytes.alloc(0);
 
 	final event:Event;
-	public var kind(default, null):EventKind = EventKind.None;
-	public var source(default, null):Handle;
-	public var request(default, null):Int64;
-	public var result(default, null):Result = Result.Ok;
-	public var flags(default, null):Int = 0;
-	public var dataCount(default, null):Int = 0;
-	public var dataSize(default, null):Int64;
+	public private(set) var kind:EventKind = EventKind.None;
+	public private(set) var source:Handle;
+	public private(set) var request:Int64;
+	public private(set) var result:Result = Result.Ok;
+	public private(set) var flags:Int = 0;
+	public private(set) var dataCount:Int = 0;
+	public private(set) var dataSize:Int64;
 	var held:Bool = false;
 
 	@:allow(haxeon.platform.event.EventPump)
@@ -54,7 +54,7 @@ internal class NativeEvent {
 
 	/** The event as a managed snapshot: its fields and a copy of its payload. */
 	public function snapshot():EventSnapshot
-		return new EventSnapshot(kind, source, request, result, flags, dataCount,
+		return EventSnapshot(kind, source, request, result, flags, dataCount,
 			kind == EventKind.None ? EMPTY : payload());
 
 	/** Decodes a managed event snapshot without retaining native memory. */

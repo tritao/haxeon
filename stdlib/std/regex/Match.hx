@@ -21,8 +21,8 @@ class Match {
 		this.text = text;
 		this.slots = slots;
 		this.names = names;
-		start = new TextIndex(slots[0]);
-		end = new TextIndex(slots[1]);
+		start = TextIndex(slots[0]);
+		end = TextIndex(slots[1]);
 	}
 
 	/** The text matched. */
@@ -49,20 +49,20 @@ class Match {
 	/** Where group `number` starts in `text`; null when it took no part in the match. */
 	public function groupStart(number:Int):Null<TextIndex> {
 		checkGroup(number);
-		return slots[number * 2] < 0 ? null : new TextIndex(slots[number * 2]);
+		return slots[number * 2] < 0 ? null : TextIndex(slots[number * 2]);
 	}
 
 	/** Where group `number` ends in `text`; null when it took no part in the match. */
 	public function groupEnd(number:Int):Null<TextIndex> {
 		checkGroup(number);
-		return slots[number * 2] < 0 ? null : new TextIndex(slots[number * 2 + 1]);
+		return slots[number * 2] < 0 ? null : TextIndex(slots[number * 2 + 1]);
 	}
 
 	/** The number of the group named `name`; an unknown name throws. */
 	internal function numberOf(name:String):Int {
 		var number = names.get(name);
 		if (number == null)
-			throw new Exception('the pattern has no group named "$name"');
+			throw Exception('the pattern has no group named "$name"');
 		return number;
 	}
 
@@ -76,6 +76,6 @@ class Match {
 
 	function checkGroup(number:Int):Void {
 		if (number < 0 || number > groupCount())
-			throw new Exception('the pattern has no group $number');
+			throw Exception('the pattern has no group $number');
 	}
 }

@@ -133,7 +133,7 @@ class ThemeTokens implements Observable {
 	public var choiceHeight:Float = 32.0;
 
 	/** The space around a choice row's indicator and label. */
-	public var choicePadding:Insets = new Insets(4.0, 5.0, 4.0, 5.0);
+	public var choicePadding:Insets = Insets(4.0, 5.0, 4.0, 5.0);
 
 	/** The gap between a choice's indicator and its label. */
 	public var choiceLabelGap:Float = 9.0;
@@ -142,10 +142,10 @@ class ThemeTokens implements Observable {
 	public var fieldHeight:Float = 38.0;
 
 	/** The space inside a button, around its label. */
-	public var buttonPadding:Insets = new Insets(12.0, 8.0, 12.0, 8.0);
+	public var buttonPadding:Insets = Insets(12.0, 8.0, 12.0, 8.0);
 
 	/** The space inside a text field, around its text and icons. */
-	public var fieldPadding:Insets = new Insets(10.0, 7.0, 10.0, 7.0);
+	public var fieldPadding:Insets = Insets(10.0, 7.0, 10.0, 7.0);
 
 	/** The width a slider takes when its caller sets none. */
 	public var sliderWidth:Float = 220.0;

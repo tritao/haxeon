@@ -39,7 +39,7 @@ internal function isWordAt(text:String, offset:Int, end:Int, word:String):Bool {
 
 /** Where a number that stopped at `offset` failed: there, or its last character when the text ran out. */
 internal function failure(text:String, offset:Int, end:Int):TextIndex
-	return offset >= end ? text.indexBefore(text.endIndex()) : new TextIndex(offset);
+	return offset >= end ? text.indexBefore(text.endIndex()) : TextIndex(offset);
 
 internal function isDigit(code:Int):Bool
 	return code >= "0".code && code <= "9".code;
@@ -53,5 +53,5 @@ internal function digitValue(code:Int):Int
 /** Throws unless `radix` is a base a parse reads, 2 to 36. */
 internal function checkRadix(radix:Int):Void {
 	if (radix < 2 || radix > 36)
-		throw new Exception('the radix $radix is not from 2 to 36');
+		throw Exception('the radix $radix is not from 2 to 36');
 }

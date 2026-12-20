@@ -43,7 +43,7 @@ class GraphicsImageRef implements Disposable {
 			throw BindingError.invalidArgument("GraphicsImageRef.fromBorrowedHandle",
 				"Graphics image dimensions must be positive");
 		NativeKit.nk_graphics_image_retain_checked(value);
-		return new GraphicsImageRef(value, width, height, api);
+		return GraphicsImageRef(value, width, height, api);
 	}
 
 	/**
@@ -53,7 +53,7 @@ class GraphicsImageRef implements Disposable {
 	public static function fromBorrowedId(id:Int, width:Int, height:Int):GraphicsImageRef {
 		if (id == 0)
 			throw BindingError.invalidArgument("GraphicsImageRef.fromBorrowedId", "Graphics image ID must be non-zero");
-		var value = new GraphicsImage(id);
+		var value = GraphicsImage(id);
 		var queried = NativeKit.nk_graphics_image_get_info(value);
 		if (queried.status != Result.Ok)
 			throw NativeKitStatus.failure(queried.status, "GraphicsImageRef.fromBorrowedId", NativeKit.nk_last_error());

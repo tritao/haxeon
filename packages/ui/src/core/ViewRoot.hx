@@ -12,7 +12,7 @@ abstract ViewRoot(RenderNode) {
 	inline function new(node:RenderNode) this = node;
 
 	/** A node a build made becomes its root as it is returned. */
-	@:from static inline function fromNode(node:RenderNode):ViewRoot return new ViewRoot(node);
+	@:from static inline function fromNode(node:RenderNode):ViewRoot return ViewRoot(node);
 
 	/**
 	 * The node itself, for the framework that places, compares, caches and replaces roots: the core, components
@@ -23,22 +23,25 @@ abstract ViewRoot(RenderNode) {
 		return this;
 
 	/** The root's widget ID. */
-	public var id(get, never):NodeId;
+	public var id:NodeId {
+		inline get return this.id;
+	}
 
-	inline function get_id():NodeId return this.id;
 
 	/** Where layout placed the root, or null before layout. */
-	public var resolved(get, never):Null<ResolvedLayoutItem>;
+	public var resolved:Null<ResolvedLayoutItem> {
+		inline get return this.resolved;
+	}
 
-	inline function get_resolved():Null<ResolvedLayoutItem> return this.resolved;
 
 	/** The root's background, for a parent that matches it around the root. */
-	public var background(get, never):haxeon.ui.Color;
+	public var background:haxeon.ui.Color {
+		inline get return this.style.background;
+	}
 
-	inline function get_background():haxeon.ui.Color return this.style.background;
 
 	/** Calls `visit` with the root and each node below it, in tree order, to read them. */
-	public function walk(visit:NodeInfo->Void):Void this.walk(node -> visit(new NodeInfo(node)));
+	public function walk(visit:NodeInfo->Void):Void this.walk(node -> visit(NodeInfo(node)));
 
 	/** Whether the node `id` is the root or below it. */
 	public inline function contains(id:NodeId):Bool return this.find(id) != null;

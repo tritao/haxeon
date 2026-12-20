@@ -10,9 +10,10 @@ class FocusManager {
 	var scope:Null<RenderNode> = null;
 
 	/** The focus trap holding focus: the last mounted, drawn one in tree order; null when none does. */
-	public var trap(get, never):Null<RenderNode>;
+	public var trap:Null<RenderNode> {
+		get return scope;
+	}
 
-	function get_trap():Null<RenderNode> return scope;
 	var collected:Bool = false;
 	var order:Array<RenderNode>;
 	var eligible:IntNodeMap<RenderNode>;
@@ -23,12 +24,12 @@ class FocusManager {
 	 * The widget with keyboard focus, or null for none. `UiContext.focusWidget` and its neighbours move it, sending
 	 * the focus events.
 	 */
-	public var focusedId(default, null):Null<NodeId>;
+	public private(set) var focusedId:Null<NodeId>;
 
 	internal function new() {
 		root = null;
 		order = [];
-		eligible = new IntNodeMap(64);
+		eligible = IntNodeMap(64);
 		activeTrapId = null;
 		focusBeforeTrap = null;
 		focusedId = null;
@@ -44,7 +45,7 @@ class FocusManager {
 			?traps:IntNodeMap<RenderNode>):Void {
 		// A tree taken without its index (a tool, a test) is indexed here.
 		if (nodesById == null || traps == null) {
-			var index = new IntNodeMap<RenderNode>(64), found = new IntNodeMap<RenderNode>(16);
+			var index = IntNodeMap<RenderNode>(64), found = IntNodeMap<RenderNode>(16);
 			if (root != null) root.walk(node -> {
 				index.set(node.id.value, node);
 				if (node.focusTrap) found.set(node.id.value, node);

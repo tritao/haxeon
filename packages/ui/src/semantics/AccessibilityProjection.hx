@@ -44,7 +44,7 @@ internal class AccessibilityProjection {
 	/** Node flags: it and its relative descendants clipped at its clip's top and bottom edges. */
 	public static inline final ClipsVertically:Int = 4;
 
-	static final NoClip:Rect = new Rect(0.0, 0.0, 0.0, 0.0);
+	static final NoClip:Rect = Rect(0.0, 0.0, 0.0, 0.0);
 
 	/** The parent id of a top-level node. */
 	static inline final Top:Int = NativeKitConstants.NK_ACCESSIBILITY_ROOT;
@@ -59,37 +59,37 @@ internal class AccessibilityProjection {
 	static inline final KeyLimit:Int = OrderKeys.Limit;
 
 	/** What a scroll viewport without semantics of its own is projected as. */
-	static final scrollAreaSemantics:Semantics = new Semantics(AccessibilityRole.ScrollArea);
+	static final scrollAreaSemantics:Semantics = Semantics(AccessibilityRole.ScrollArea);
 
 	/** What scrolled content, or another clip without semantics of its own, is projected as. */
-	static final groupSemantics:Semantics = new Semantics(AccessibilityRole.Group);
+	static final groupSemantics:Semantics = Semantics(AccessibilityRole.Group);
 
 	/** The records NativeKit holds, by id. */
-	public final records:IntNodeMap<AccessibilitySnapshotNode> = new IntNodeMap(64);
+	public final records:IntNodeMap<AccessibilitySnapshotNode> = IntNodeMap(64);
 
 	/** Each projected node's projected children in order, the top level's under `Top`; none for a leaf. */
-	final childrenOf:IntNodeMap<Array<Int>> = new IntNodeMap(128);
+	final childrenOf:IntNodeMap<Array<Int>> = IntNodeMap(128);
 
 	/** The records given surface-local bounds, which a placement anywhere above them can move. */
-	final surfaceLocalIds:IdSet = new IdSet(64);
+	final surfaceLocalIds:IdSet = IdSet(64);
 
 	/** Nodes whose semantics, or what their subtree inherits from them, changed since the last update. */
-	final deepIds:IdSet = new IdSet(64);
+	final deepIds:IdSet = IdSet(64);
 
 	/** Nodes whose children changed since the last update. */
-	final childrenChangedIds:IdSet = new IdSet(64);
+	final childrenChangedIds:IdSet = IdSet(64);
 
 	/** Nodes the comparisons visited since the last update, without a semantic change of their own. */
-	final visitedIds:IdSet = new IdSet(64);
+	final visitedIds:IdSet = IdSet(64);
 
 	/** Records whose semantics read their value or range from a source, which can change while the node does not. */
-	final liveIds:IdSet = new IdSet(64);
+	final liveIds:IdSet = IdSet(64);
 
 	/** Nodes that left the tree since the last update, as the comparisons found. */
-	final removedIds:IdSet = new IdSet(64);
+	final removedIds:IdSet = IdSet(64);
 
 	/** Nodes a solve placed since the last update. */
-	final placedIds:IdSet = new IdSet(64);
+	final placedIds:IdSet = IdSet(64);
 
 	/** Whether a solve placed anything since the last update, which can move every surface-local record. */
 	var placementsNoted:Bool = false;
@@ -104,46 +104,46 @@ internal class AccessibilityProjection {
 	var semanticRoot:Null<RenderNode> = null;
 	var focusedValue:Int = Outside;
 	var focused:Null<NodeId> = null;
-	var nodesById:IntNodeMap<RenderNode> = new IntNodeMap(16);
+	var nodesById:IntNodeMap<RenderNode> = IntNodeMap(16);
 
 	/** The update being made, which `seenAt` and `derivedAt` compare against. */
 	var stamp:Int = 0;
 
 	/** The nodes this update projected, with its stamp. */
-	final seenAt:IntIndex = new IntIndex(128);
+	final seenAt:IntIndex = IntIndex(128);
 
 	/** The nodes whose records were freshly computed this update, with its stamp. */
-	final refreshedAt:IntIndex = new IntIndex(128);
+	final refreshedAt:IntIndex = IntIndex(128);
 
 	/** The regions this update walked, with its stamp. */
-	final derivedAt:IntIndex = new IntIndex(128);
+	final derivedAt:IntIndex = IntIndex(128);
 
 	/** The ids of the update's new and changed records. */
-	final changedIds:IdSet = new IdSet(64);
+	final changedIds:IdSet = IdSet(64);
 
 	/** The ids of the persistent sets one update walks while it changes them. */
 	final walked:Array<Int> = [];
 
 	/** The ids a region walk found, against which the ids it no longer holds are told apart. */
-	final found:IdSet = new IdSet(64);
+	final found:IdSet = IdSet(64);
 
 	/** Reusable scratch set for sibling diffing and subtree removal. */
-	final scratchIds:IdSet = new IdSet(64);
+	final scratchIds:IdSet = IdSet(64);
 
 	/** Top-most previous-tree roots actually emitted to NativeKit in `removed`. */
-	final removedRootIds:IdSet = new IdSet(64);
+	final removedRootIds:IdSet = IdSet(64);
 
 	/** Records newly created during this update (absent from NativeKit before this update). */
-	final createdIds:IdSet = new IdSet(64);
+	final createdIds:IdSet = IdSet(64);
 
 	/** Pre-update `parentId` for every pre-existing record whose `parentId` changed during this update. */
-	final oldParentOf:IntIndex = new IntIndex(64);
+	final oldParentOf:IntIndex = IntIndex(64);
 
 	/** Pre-existing records whose `parentId` changed during this update. */
 	final reparentedIds:Array<Int> = [];
 
 	/** Depths by id, for one ordering of the changed records. */
-	final depths:IntIndex = new IntIndex(128);
+	final depths:IntIndex = IntIndex(128);
 
 	final byDepth:(AccessibilitySnapshotNode, AccessibilitySnapshotNode) -> Int;
 
@@ -418,7 +418,7 @@ internal class AccessibilityProjection {
 	 * their order keys, and the same order under each parent. Retention verification's check of the updates.
 	 */
 	public function differenceFromFull():Null<String> {
-		var full = new AccessibilityProjection();
+		var full = AccessibilityProjection();
 		full.update(root, focused, semanticRoot == root ? null : semanticRoot, nodesById);
 		var diff:Null<String> = null;
 		full.records.forEach((id, record) -> {
@@ -510,7 +510,7 @@ internal class AccessibilityProjection {
 			origin = spaceOf(at, records);
 		}
 		var x = (spaceX + record.bounds.x).max(left), y = (spaceY + record.bounds.y).max(top);
-		return new Rect(x, y, ((spaceX + record.bounds.x + record.bounds.width).min(right) - x).max(0.0),
+		return Rect(x, y, ((spaceX + record.bounds.x + record.bounds.width).min(right) - x).max(0.0),
 			((spaceY + record.bounds.y + record.bounds.height).min(bottom) - y).max(0.0));
 	}
 
@@ -525,7 +525,7 @@ internal class AccessibilityProjection {
 			x += at.bounds.x;
 			y += at.bounds.y;
 		}
-		return new Point(x, y);
+		return Point(x, y);
 	}
 
 	/** Projects everything under the semantic root, keeping the records that are the same. */
@@ -960,7 +960,7 @@ internal class AccessibilityProjection {
 				clips == 0 ? NoClip : clipOf(node, node.clippedViewportBounds(), floats, clipsX, clipsY), semantics,
 				kept);
 		return recordAt(node, parent, key, states, actions,
-			new Rect(world.x - originX, world.y - originY, world.width, world.height), RelativeBounds | clips,
+			Rect(world.x - originX, world.y - originY, world.width, world.height), RelativeBounds | clips,
 			clips == 0 ? NoClip : clipOf(node, world, floats, clipsX, clipsY), semantics, kept);
 	}
 
@@ -998,7 +998,7 @@ internal class AccessibilityProjection {
 			top = top.max(own.y);
 			bottom = bottom.min(own.y + own.height);
 		}
-		return new Rect(clipsX ? left - own.x : 0.0, clipsY ? top - own.y : 0.0,
+		return Rect(clipsX ? left - own.x : 0.0, clipsY ? top - own.y : 0.0,
 			clipsX ? (right - left).max(0.0) : 0.0, clipsY ? (bottom - top).max(0.0) : 0.0);
 	}
 
@@ -1008,7 +1008,7 @@ internal class AccessibilityProjection {
 		// Semantics projected for a scroll or clip without its own read nothing.
 		var live = node.semantics == null ? null : node.liveSemantics;
 		return kept != null && kept.projects(parent, key, states, actions, bounds, flags, clip, semantics, live) ? kept
-			: new AccessibilitySnapshotNode(node.id.value, parent, key, semantics.role, states, actions, bounds, flags,
+			: AccessibilitySnapshotNode(node.id.value, parent, key, semantics.role, states, actions, bounds, flags,
 			clip, semantics, live);
 	}
 

@@ -21,7 +21,7 @@ class StyleTarget {
 	internal final unkeyedHash:Int;
 	/** Shared by every target without classes; never mutated. */
 	static final NoStrings:Array<String> = [];
-	static final interned:Map<String, Array<String>> = new Map();
+	static final interned:Map<String, Array<String>> = Map();
 	static var internedCount = 0;
 	static inline var MaxInterned = 512;
 
@@ -66,7 +66,7 @@ class StyleTarget {
 
 	/** The target `identity` describes, in `states`; its names were declared as values when it was made. */
 	internal static inline function ofIdentity(identity:StyleIdentity, states:StyleState):StyleTarget
-		return new StyleTarget(cast identity.type, identity.id, cast identity.classes, states);
+		return StyleTarget(cast identity.type, identity.id, cast identity.classes, states);
 
 	internal static function computeSelectorHash(widgetType:String, id:Null<String>, classes:Array<String>):Int {
 		var hash = hashString(widgetType, -2128831035);
@@ -96,11 +96,11 @@ class StyleTarget {
 		return widgetType == type && sameValues(this.classes, classes);
 
 	/** Stable text form of the selector inputs, for diagnostics; the style cache compares structurally instead. */
-	public var selectorFingerprint(get, never):String;
-
-	function get_selectorFingerprint():String
-		return stringKey(widgetType) + "|id=" + stringKey(id) + "|classes="
+	public var selectorFingerprint:String {
+		get return stringKey(widgetType) + "|id=" + stringKey(id) + "|classes="
 			+ valuesKey(classes);
+	}
+
 
 	static function hashString(value:Null<String>, seed:Int):Int {
 		if (value == null)

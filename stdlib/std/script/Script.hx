@@ -86,7 +86,7 @@ class Script {
 			while (next < jobs.length || running.length > 0) {
 				while (running.length < (parallel < 1 ? 1 : parallel) && next < jobs.length) {
 					var job = jobs[next];
-					running.push({index: next, program: new RunningProgram(job.command, job.arguments, job.options)});
+					running.push({index: next, program: RunningProgram(job.command, job.arguments, job.options)});
 					next++;
 				}
 				var moved = false;
@@ -134,8 +134,8 @@ class Script {
 
 	/** Runs `command` and returns its standard output; its standard error passes through. Stops the script on a status other than 0. */
 	public static function output(command:String, ?arguments:Array<String>, ?options:ScriptRunOptions):String {
-		var captured = new BufferWriter(),
-			status = new RunningProgram(command, arguments, options, captured).finish(),
+		var captured = BufferWriter(),
+			status = RunningProgram(command, arguments, options, captured).finish(),
 			text = captured.getBytes().toString();
 		if (status != 0)
 			fail('${describe(command, arguments)} exited with status $status');
@@ -154,7 +154,7 @@ class Script {
 		_ = stderr.writeText(message + "\n");
 		_ = stderr.flush();
 		Environment.exit(status);
-		throw new Exception(message);
+		throw Exception(message);
 	}
 
 	/** The last `count` lines of a text file, or nothing when it does not exist. */
@@ -187,7 +187,7 @@ class Script {
 	static function collect(directory:Path, prefix:String, suffix:String, result:Array<String>):Void {
 		var entries = switch Files.list(directory) {
 			case Ok(listed): listed;
-			case Err(error): throw new Exception('could not list $directory: ${error.describe()}');
+			case Err(error): throw Exception('could not list $directory: ${error.describe()}');
 		};
 		for (entry in entries) {
 			var full = directory.join(entry.name), relative = prefix.isEmpty() ? entry.name : prefix + "/" + entry.name;
@@ -219,7 +219,7 @@ class Script {
 
 /** Captures written bytes in memory for `Script.output`. */
 private class BufferWriter implements Writer {
-	final buffer = new BytesBuffer();
+	final buffer = BytesBuffer();
 
 	public function new() {}
 
@@ -249,7 +249,7 @@ private class RunningProgram {
 
 	public function new(command:String, arguments:Null<Array<String>>, options:Null<ScriptRunOptions>, ?out:Writer) {
 		// Its own group, so stopping it at its deadline stops what it started too; no input, so it never waits for any.
-		var launch = new Command(command).args(arguments == null ? [] : arguments).stdin(Discard).stdout(Pipe)
+		var launch = Command(command).args(arguments == null ? [] : arguments).stdin(Discard).stdout(Pipe)
 			.stderr(Pipe).group();
 		if (options != null && options.cwd != null)
 			launch.directory(options.cwd);
@@ -260,7 +260,7 @@ private class RunningProgram {
 		if (options != null && options.log != null)
 			logFile = switch FileHandle.open(Path.of(options.log), OpenMode.Write) {
 				case Ok(handle): handle;
-				case Err(error): throw new Exception('could not open ${options.log}: ${error.describe()}');
+				case Err(error): throw Exception('could not open ${options.log}: ${error.describe()}');
 			};
 		log = logFile;
 		this.out = out != null ? out : logFile != null ? logFile : Stdio.stdout();
@@ -272,7 +272,7 @@ private class RunningProgram {
 			case Err(error):
 				if (logFile != null)
 					logFile.dispose();
-				throw new Exception('$launch could not be started: ${error.describe()}');
+				throw Exception('$launch could not be started: ${error.describe()}');
 		};
 	}
 
@@ -307,12 +307,12 @@ private class RunningProgram {
 			case Ok(read):
 				switch target.write(buffer, 0, read) {
 					case Ok():
-					case Err(error): throw new Exception('writing a program\'s output failed: ${error.describe()}');
+					case Err(error): throw Exception('writing a program\'s output failed: ${error.describe()}');
 				}
 				_ = target.flush();
 				read;
 			case Err(TimedOut): -1;
-			case Err(error): throw new Exception('reading a program\'s output failed: ${error.describe()}');
+			case Err(error): throw Exception('reading a program\'s output failed: ${error.describe()}');
 		}
 	}
 

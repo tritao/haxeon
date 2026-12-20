@@ -8,5 +8,5 @@ import haxeon.ui.widgets.text.Text;
 /** Compact inspector line for a resolved property or runtime state value. */
 class PropertyRow {
 	public static function build(key:String, value:String, ?color:Color):Keyed
-		return new Keyed(key, new Text(value, null, color, null, TextRole.Caption));
+		return Keyed(key, Text(value, null, color, null, TextRole.Caption));
 }

@@ -21,37 +21,49 @@ import std.profile.ProfileSpan;
  */
 internal class UiHostRuntime implements Disposable {
 	/** Where the application is in its lifetime. */
-	public var state(default, null):UiHostLifecycle = UiHostLifecycle.Starting;
+	public private(set) var state:UiHostLifecycle = UiHostLifecycle.Starting;
 
 	/** The first failure, kept once the application failed. */
-	public var error(default, null):Null<UiHostError> = null;
+	public private(set) var error:Null<UiHostError> = null;
 
 	/** Failures while releasing what the application held, after a stop or a failure. */
 	public final cleanupErrors:Array<UiHostError> = [];
-	public var logicalWidth(get, never):Float;
-	public var logicalHeight(get, never):Float;
-	public var framebufferWidth(get, never):Int;
-	public var framebufferHeight(get, never):Int;
-	public var scale(get, never):Float;
-	public var rendered(default, null):Int = 0;
-	public var lastPrepareSeconds(default, null):Float = 0.0;
-	public var lastApplicationSubmitSeconds(default, null):Float = 0.0;
-	public var lastContextRenderSeconds(default, null):Float = 0.0;
-	public var lastPrepareAllocatedBytes(default, null):Float = 0.0;
-	public var lastSubmitAllocatedBytes(default, null):Float = 0.0;
-	public var lastFrameAllocatedBytes(default, null):Float = 0.0;
+	public var logicalWidth:Float {
+		get return frameState.logicalWidth;
+	}
+	public var logicalHeight:Float {
+		get return frameState.logicalHeight;
+	}
+	public var framebufferWidth:Int {
+		get return frameState.framebufferWidth;
+	}
+	public var framebufferHeight:Int {
+		get return frameState.framebufferHeight;
+	}
+	public var scale:Float {
+		get return frameState.scale;
+	}
+	public private(set) var rendered:Int = 0;
+	public private(set) var lastPrepareSeconds:Float = 0.0;
+	public private(set) var lastApplicationSubmitSeconds:Float = 0.0;
+	public private(set) var lastContextRenderSeconds:Float = 0.0;
+	public private(set) var lastPrepareAllocatedBytes:Float = 0.0;
+	public private(set) var lastSubmitAllocatedBytes:Float = 0.0;
+	public private(set) var lastFrameAllocatedBytes:Float = 0.0;
 
 	/** The allocations the last frame made, as `lastFrameAllocatedBytes` counts its bytes. */
-	public var lastFrameAllocations(default, null):Float = 0.0;
+	public private(set) var lastFrameAllocations:Float = 0.0;
 	/**
 	 * Whether a capture records the frames: only then, or while a profile records, are the allocation counts above
 	 * read, as each read walks the collector's allocation buffers.
 	 */
 	public var measureFrameTimings:Bool = false;
-	public var lastPaintSeconds(default, null):Float = 0.0;
+	public private(set) var lastPaintSeconds:Float = 0.0;
 	/** The most recent skipped frame; cleared by the next successful render. */
-	public var lastRenderResourceError(default, null):Null<String> = null;
-	public var surfaceReady(get, never):Bool;
+	public private(set) var lastRenderResourceError:Null<String> = null;
+	public var surfaceReady:Bool {
+		get return frameState.surfaceAvailable;
+	}
 
 	final window:WindowHandle;
 	final surface:SurfaceHandle;
@@ -75,30 +87,24 @@ internal class UiHostRuntime implements Disposable {
 		this.window = window;
 		this.surface = surface;
 		this.zoomChanged = zoomChanged;
-		frameState = new UiHostFrameState(width, height);
+		frameState = UiHostFrameState(width, height);
 		context.onZoomChanged = applyZoom;
 		frameState.setZoom(context.zoom);
 	}
 
-	function get_logicalWidth():Float return frameState.logicalWidth;
-	function get_logicalHeight():Float return frameState.logicalHeight;
-	function get_framebufferWidth():Int return frameState.framebufferWidth;
-	function get_framebufferHeight():Int return frameState.framebufferHeight;
-	function get_scale():Float return frameState.scale;
-	function get_surfaceReady():Bool return frameState.surfaceAvailable;
 
 	public function start(create:UiHostContext->UiApplication, redrawOnInput:Bool = false):Void {
 		if (started || disposed || state == UiHostLifecycle.Failed || state == UiHostLifecycle.Stopping
 			|| state == UiHostLifecycle.Stopped) {
 			fail(UiHostStage.ApplicationStart,
-				new Exception("UI host runtime cannot be started more than once or after termination"));
+				Exception("UI host runtime cannot be started more than once or after termination"));
 			return;
 		}
 		started = true;
 		callbackDepth++;
 		try {
 			var created = create(context);
-			if (created == null) throw new Exception("UI application factory returned null");
+			if (created == null) throw Exception("UI application factory returned null");
 			if (disposeRequested || state != UiHostLifecycle.Starting
 				&& state != UiHostLifecycle.LoadingResources) {
 				try created.dispose() catch (error:Exception) cleanupFailed(UiHostStage.ApplicationDispose,
@@ -110,7 +116,7 @@ internal class UiHostRuntime implements Disposable {
 				context.setRenderer(made);
 				var target = Surface.borrowNativeHandle(surface);
 				nativeSurface = target;
-				frame = new UiSurfaceFrame(target, frameState.framebufferWidth, frameState.framebufferHeight);
+				frame = UiSurfaceFrame(target, frameState.framebufferWidth, frameState.framebufferHeight);
 				created.context().density = context.touchPrimary ? Density.Touch : Density.Pointer;
 				binding = UiSurfaceBinding.attachNative(created.context(), window, target, context.events,
 					context.requestFrame, redrawOnInput);
@@ -262,13 +268,13 @@ internal class UiHostRuntime implements Disposable {
 
 	/** Notes the failure, keeping only the first, and disposes of the application. */
 	public function fail(stage:UiHostStage, cause:Exception):Void {
-		if (error == null) error = new UiHostError(stage, cause);
+		if (error == null) error = UiHostError(stage, cause);
 		if (state != UiHostLifecycle.Stopped) state = UiHostLifecycle.Failed;
 		dispose();
 	}
 
 	function cleanupFailed(stage:UiHostStage, cause:Exception):Void
-		cleanupErrors.push(new UiHostError(stage, cause));
+		cleanupErrors.push(UiHostError(stage, cause));
 
 	/** Moves to the next state of the lifetime; throws for a move the lifetime does not allow. */
 	public function transition(next:UiHostLifecycle):Void {
@@ -280,7 +286,7 @@ internal class UiHostRuntime implements Disposable {
 			case Stopping: next == Stopped || next == Failed;
 			case Stopped, Failed: false;
 		};
-		if (!valid) throw new Exception('A UI host cannot move from $state to $next');
+		if (!valid) throw Exception('A UI host cannot move from $state to $next');
 		state = next;
 	}
 
@@ -337,19 +343,22 @@ internal class UiHostRuntime implements Disposable {
 
 /** Platform-neutral surface, viewport, scale, and frame-timing state. */
 internal class UiHostFrameState {
-	public var logicalWidth(default, null):Float;
-	public var logicalHeight(default, null):Float;
-	public var framebufferWidth(default, null):Int;
-	public var framebufferHeight(default, null):Int;
-	public var scale(default, null):Float = 1.0;
-	public var zoom(default, null):Float = 1.0;
-	public var layoutWidth(get, never):Float;
-	public var layoutHeight(get, never):Float;
-	public var renderScale(get, never):Float;
-	function get_layoutWidth():Float return logicalWidth / zoom;
-	function get_layoutHeight():Float return logicalHeight / zoom;
-	function get_renderScale():Float return scale * zoom;
-	public var surfaceAvailable(default, null):Bool = false;
+	public private(set) var logicalWidth:Float;
+	public private(set) var logicalHeight:Float;
+	public private(set) var framebufferWidth:Int;
+	public private(set) var framebufferHeight:Int;
+	public private(set) var scale:Float = 1.0;
+	public private(set) var zoom:Float = 1.0;
+	public var layoutWidth:Float {
+		get return logicalWidth / zoom;
+	}
+	public var layoutHeight:Float {
+		get return logicalHeight / zoom;
+	}
+	public var renderScale:Float {
+		get return scale * zoom;
+	}
+	public private(set) var surfaceAvailable:Bool = false;
 	var previousTime:Float = -1.0;
 
 	public function new(width:Int, height:Int) {

@@ -83,7 +83,7 @@ class AudioTrackPlayer implements Disposable {
 	 * duration is expressed in seconds and converted to the engine's PCM clock.
 	 */
 	public function crossfadeTo(track:AudioTrack, durationSeconds:Float = 1.0):Voice {
-		var options = new AudioTransitionOptions {fadeInSeconds = durationSeconds, fadeOutSeconds = durationSeconds};
+		var options = AudioTransitionOptions {fadeInSeconds = durationSeconds, fadeOutSeconds = durationSeconds};
 		return transitionTo(track, options);
 	}
 
@@ -448,7 +448,7 @@ class AudioTrackPlayer implements Disposable {
 		var options = queuedOptionsValue;
 		clearQueued();
 		if (track != null)
-			startCurrent(track, options == null ? new AudioTransitionOptions() : options);
+			startCurrent(track, options == null ? AudioTransitionOptions() : options);
 	}
 
 	function clearQueued():Void {
@@ -471,7 +471,7 @@ class AudioTrackPlayer implements Disposable {
 	}
 
 	static function copyOptions(source:Null<AudioTransitionOptions>):AudioTransitionOptions {
-		var result = new AudioTransitionOptions();
+		var result = AudioTransitionOptions();
 		if (source != null) {
 			result.fadeInSeconds = source.fadeInSeconds;
 			result.fadeOutSeconds = source.fadeOutSeconds;

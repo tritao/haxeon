@@ -42,7 +42,7 @@ class PathBuilder {
 	public function roundRect(x:Float, y:Float, width:Float, height:Float,
 			radius:Float):PathBuilder {
 		if (width <= 0.0 || height <= 0.0)
-			throw new Exception("Rounded rectangle requires positive bounds");
+			throw Exception("Rounded rectangle requires positive bounds");
 		var value = radius.min(width.min(height) * 0.5).max(0.0);
 		if (value <= 0.0)
 			return moveTo(x, y).lineTo(x + width, y).lineTo(x + width, y + height)
@@ -93,10 +93,10 @@ class PathBuilder {
 	/** The path built so far, as a native resource. */
 	public function build():Path {
 		if (elements.length == 0)
-			throw new Exception("Cannot build an empty path");
+			throw Exception("Cannot build an empty path");
 		var made = NativeKitCanvas.nkcanvas_path_create(elements);
 		CanvasResult.check(made.status, "path.build");
-		return new Path(made.out_path);
+		return Path(made.out_path);
 	}
 
 	function append(verb:CanvasPathVerb, count:Int = 0, a:Float = 0.0, b:Float = 0.0, c:Float = 0.0,

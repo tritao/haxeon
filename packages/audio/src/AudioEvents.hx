@@ -17,7 +17,7 @@ class AudioEvents {
 			throw BindingError.invalidArgument("AudioEvents.listen", "Audio event listeners cannot be null");
 		var channel = channelFor(events);
 		channel.add(listener);
-		return new AudioEventSubscription(events, () -> {
+		return AudioEventSubscription(events, () -> {
 			channel.remove(listener);
 			if (channel.isEmpty())
 				detachChannel(channel);
@@ -28,7 +28,7 @@ class AudioEvents {
 		for (existing in channels)
 			if (existing.events == events)
 				return existing;
-		var channel = new AudioPumpChannel(events, detachChannel);
+		var channel = AudioPumpChannel(events, detachChannel);
 		channels.push(channel);
 		return channel;
 	}

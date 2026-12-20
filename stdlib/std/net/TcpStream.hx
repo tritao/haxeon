@@ -25,7 +25,7 @@ class TcpStream implements Reader implements Writer implements Disposable {
 	/** A connection to `address`, waiting up to `timeoutSeconds` (negative: as long as the system does). */
 	public static function connect(address:SocketAddress, timeoutSeconds:Float = -1):Result<TcpStream, NetError> {
 		var opened = NetNatives.connect(address.encode(), NetNatives.milliseconds(timeoutSeconds));
-		return opened == null ? Err(NetNatives.lastError()) : Ok(new TcpStream(opened));
+		return opened == null ? Err(NetNatives.lastError()) : Ok(TcpStream(opened));
 	}
 
 	/**
@@ -36,7 +36,7 @@ class TcpStream implements Reader implements Writer implements Disposable {
 		var addresses = try Dns.resolve(name);
 		var failure:NetError = NotFound;
 		for (ip in addresses)
-			switch connect(new SocketAddress(ip, port), timeoutSeconds) {
+			switch connect(SocketAddress(ip, port), timeoutSeconds) {
 				case Ok(stream):
 					return Ok(stream);
 				case Err(error):
@@ -90,7 +90,7 @@ class TcpStream implements Reader implements Writer implements Disposable {
 
 	function timeout(receive:Bool, seconds:Float):Result<Void, IoError> {
 		if (seconds < 0)
-			throw new Exception("a timeout cannot be negative");
+			throw Exception("a timeout cannot be negative");
 		return NetNatives.setTimeout(live(), receive, NetNatives.milliseconds(seconds))
 			? Ok() : Err(NetNatives.lastStreamError());
 	}
@@ -104,7 +104,7 @@ class TcpStream implements Reader implements Writer implements Disposable {
 	function live():SocketHandle {
 		var held = handle;
 		if (held == null)
-			throw new Exception("the TCP stream is closed");
+			throw Exception("the TCP stream is closed");
 		return held;
 	}
 }

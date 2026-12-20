@@ -25,7 +25,7 @@ import haxeon.ui.core.TextInputBridge;
 /** Persistent editable text, selection and IME composition state for one widget ID. */
 class TextEditorState implements SemanticsValueSource implements Disposable {
 	/** Bumped by `changed` whenever the editor's state changes, so the field showing it builds again. */
-	public final version:std.reactive.Signal<Int> = new std.reactive.Signal(0);
+	public final version:std.reactive.Signal<Int> = std.reactive.Signal(0);
 
 	/** The last value a field's caller gave, which `adoptExternal` compares against. */
 	var adoptedValue:Null<String> = null;
@@ -56,34 +56,36 @@ class TextEditorState implements SemanticsValueSource implements Disposable {
 	static inline var semanticsWindowRadius:Int = 2048;
 
 	/** The text being edited. */
-	public var text(get, never):String;
+	public var text:String {
+		get return offsets.text;
+	}
 
 	/** Where the selection starts, in codepoints: the smaller of its ends. */
-	public var selectionStart(default, null):Int;
+	public private(set) var selectionStart:Int;
 
 	/** Where the selection ends, in codepoints: the larger of its ends; the caret when it equals the start. */
-	public var selectionEnd(default, null):Int;
+	public private(set) var selectionEnd:Int;
 
 	/** Where the input method's composition starts; equal to its end when there is none. */
-	public var compositionStart(default, null):Int;
+	public private(set) var compositionStart:Int;
 
 	/** Where the composition ends. */
-	public var compositionEnd(default, null):Int;
+	public private(set) var compositionEnd:Int;
 
 	/** The selection's fixed end, where it started. */
-	public var selectionAnchor(default, null):Int;
+	public private(set) var selectionAnchor:Int;
 
 	/** The selection's moving end, where the caret is. */
-	public var selectionFocus(default, null):Int;
-	internal var selectionAnchorLayoutOffset(default, null):Int;
-	internal var selectionFocusLayoutOffset(default, null):Int;
-	internal var selectionAnchorAffinity(default, null):Int;
-	internal var selectionFocusAffinity(default, null):Int;
-	internal var lastEditTransaction(default, null):Null<TextEditTransaction>;
+	public private(set) var selectionFocus:Int;
+	internal private(set) var selectionAnchorLayoutOffset:Int;
+	internal private(set) var selectionFocusLayoutOffset:Int;
+	internal private(set) var selectionAnchorAffinity:Int;
+	internal private(set) var selectionFocusAffinity:Int;
+	internal private(set) var lastEditTransaction:Null<TextEditTransaction>;
 	/** Horizontal scroll offset in the editor's content coordinate space (used when wrapping is off). */
-	public var scrollOffsetX(default, null):Float;
+	public private(set) var scrollOffsetX:Float;
 	/** Vertical scroll offset in the editor's content coordinate space. */
-	public var scrollOffsetY(default, null):Float;
+	public private(set) var scrollOffsetY:Float;
 	/** Read-only logs keep the newest text in view until the user scrolls away from the end. */
 	public var tailFollowing:Bool = false;
 	var tailEnabled:Bool = false;
@@ -119,7 +121,7 @@ class TextEditorState implements SemanticsValueSource implements Disposable {
 	var renderColor:Color;
 	var lastLayoutWidth:Float;
 	var lastLayoutRevision:Int;
-	final pointerGesture = new haxeon.ui.widgets.text.TextEditorState.SelectionGesture();
+	final pointerGesture = haxeon.ui.widgets.text.TextEditorState.SelectionGesture();
 	var viewportWidth:Float;
 	var viewportHeight:Float;
 	var caretRevealPending:Bool = false;
@@ -129,9 +131,10 @@ class TextEditorState implements SemanticsValueSource implements Disposable {
 	var disposed:Bool;
 	// Bit 0: local history enabled; bit 1: deferred clear; bit 2: deferred group break.
 	var historyFlags:Int = 1;
-	internal var historyEnabled(get, never):Bool;
-	inline function get_historyEnabled():Bool return (historyFlags & 1) != 0;
-	final history = new EditHistory(256, 2097152);
+	internal var historyEnabled:Bool {
+		inline get return (historyFlags & 1) != 0;
+	}
+	final history = EditHistory(256, 2097152);
 	var replayingHistory:Bool = false;
 	var lastHistoryEdit:Null<FieldHistoryEdit>;
 
@@ -174,7 +177,7 @@ class TextEditorState implements SemanticsValueSource implements Disposable {
 		var selection = backwards ? edit.before : edit.after;
 		replayingHistory = true;
 		defer replayingHistory = false;
-		applyTransaction(new TextEditTransaction(edit.start, edit.start + removed.codePointCount(),
+		applyTransaction(TextEditTransaction(edit.start, edit.start + removed.codePointCount(),
 			inserted,
 			selection.anchor.min(selection.focus), selection.anchor.max(selection.focus),
 			false, -1, -1, selection.focusAffinity));
@@ -183,8 +186,8 @@ class TextEditorState implements SemanticsValueSource implements Disposable {
 
 	function recordHistory(transaction:TextEditTransaction, before:TextSelection):Void {
 		if (!historyEnabled || replayingHistory) return;
-		var edit = new FieldHistoryEdit(transaction, before,
-			new TextSelection(selectionAnchor, selectionFocus, selectionAnchorAffinity, selectionFocusAffinity));
+		var edit = FieldHistoryEdit(transaction, before,
+			TextSelection(selectionAnchor, selectionFocus, selectionAnchorAffinity, selectionFocusAffinity));
 		var previous = lastHistoryEdit;
 		var compositionJoin = previous != null && previous.composing && edit.composition && edit.start == previous.start
 			&& edit.removed == previous.inserted;
@@ -205,7 +208,7 @@ class TextEditorState implements SemanticsValueSource implements Disposable {
 			lastHistoryEdit = null;
 			return;
 		}
-		history.record(new EditOperation("Edit text", () -> replayHistory(edit, false),
+		history.record(EditOperation("Edit text", () -> replayHistory(edit, false),
 			() -> replayHistory(edit, true), edit.typing ? "typing" : edit.composition ? "composition" : null,
 			next -> {
 				var following:FieldHistoryEdit = cast next.mergeData;
@@ -222,12 +225,12 @@ class TextEditorState implements SemanticsValueSource implements Disposable {
 	public function new(fonts:FontCollection, text:String, ?textStyle:TextStyle,
 			?paragraphStyle:ParagraphStyle, ?document:TextDocument) {
 		if (fonts == null || fonts.isDisposed())
-			throw new Exception("Text editor requires a live font collection");
+			throw Exception("Text editor requires a live font collection");
 		var initialText = text == null ? "" : text;
 		sharedDocument = document;
-		offsets = document == null ? new TextDocumentBuffer(initialText) : document.storage();
-		this.textStyle = textStyle == null ? new TextStyle() : textStyle;
-		this.paragraphStyle = paragraphStyle == null ? new ParagraphStyle() : paragraphStyle;
+		offsets = document == null ? TextDocumentBuffer(initialText) : document.storage();
+		this.textStyle = textStyle == null ? TextStyle() : textStyle;
+		this.paragraphStyle = paragraphStyle == null ? ParagraphStyle() : paragraphStyle;
 		var end = offsets.codepointCount;
 		selectionStart = end;
 		selectionEnd = end;
@@ -244,16 +247,16 @@ class TextEditorState implements SemanticsValueSource implements Disposable {
 		compositionEnd = -1;
 		focused = false;
 		draggingSelection = false;
-		layout = new TextEditorLayout(fonts, initialText, initialLayoutWidth, this.textStyle,
+		layout = TextEditorLayout(fonts, initialText, initialLayoutWidth, this.textStyle,
 			this.paragraphStyle, offsets);
 		renderColor = Color.rgba(1.0, 1.0, 1.0, 1.0);
-		renderMeasurement = new LayoutMeasuredContent((constraints:LayoutMeasureConstraints) -> {
+		renderMeasurement = LayoutMeasuredContent((constraints:LayoutMeasureConstraints) -> {
 			// Layout may measure at widths it does not keep; only the resolved width (`updateLayout`) moves the viewport.
 			if (constraints.maxWidth.isFinite() && constraints.maxWidth > 0.0)
 				layoutAt(constraints.maxWidth);
 			return layout.measureForConstraints(constraints);
 		});
-		renderContent = new LayoutRenderableContent(renderMeasurement, (canvas, geometry) -> {
+		renderContent = LayoutRenderableContent(renderMeasurement, (canvas, geometry) -> {
 			var visible = geometry.visibleLocalBounds();
 			canvas.translate(-scrollOffsetX, -scrollOffsetY);
 			layout.paint(canvas, renderColor, scrollOffsetY + visible.y,
@@ -282,7 +285,7 @@ class TextEditorState implements SemanticsValueSource implements Disposable {
 	public function syncExternal(value:String, ?deferHistoryClear:Bool = false):Bool {
 		ensureLive();
 		if (sharedDocument != null) {
-			offsets = new TextDocumentBuffer(offsets.text);
+			offsets = TextDocumentBuffer(offsets.text);
 			sharedDocument = null;
 		}
 		var next = value == null ? "" : value;
@@ -329,7 +332,7 @@ class TextEditorState implements SemanticsValueSource implements Disposable {
 
 	internal function syncDocument(document:TextDocument, ?deferHistoryClear:Bool = false):Bool {
 		if (document == null)
-			throw new Exception("Text editor document cannot be null");
+			throw Exception("Text editor document cannot be null");
 		sharedDocument = document;
 		return syncBuffer(document.storage(), document.revision, deferHistoryClear);
 	}
@@ -416,7 +419,7 @@ class TextEditorState implements SemanticsValueSource implements Disposable {
 	public function updateStyle(nextTextStyle:TextStyle, nextParagraphStyle:ParagraphStyle):Bool {
 		ensureLive();
 		if (nextTextStyle == null || nextParagraphStyle == null)
-			throw new Exception("Text editor styles cannot be null");
+			throw Exception("Text editor styles cannot be null");
 		var changed = textStyle.font != nextTextStyle.font || textStyle.fontSize != nextTextStyle.fontSize
 			|| textStyle.letterSpacing != nextTextStyle.letterSpacing || paragraphStyle.wrap != nextParagraphStyle.wrap
 			|| paragraphStyle.alignment != nextParagraphStyle.alignment || paragraphStyle.lineHeight
@@ -454,7 +457,7 @@ class TextEditorState implements SemanticsValueSource implements Disposable {
 			last = swap;
 		}
 		var caret = first + (value == null ? 0 : value.codePointCount());
-		return applyTransaction(new TextEditTransaction(first, last, value, caret, caret, false, -1, -1, 0, null,
+		return applyTransaction(TextEditTransaction(first, last, value, caret, caret, false, -1, -1, 0, null,
 			kind));
 	}
 
@@ -463,7 +466,7 @@ class TextEditorState implements SemanticsValueSource implements Disposable {
 		ensureLive();
 		if (transaction == null) return false;
 		lastEditTransaction = null;
-		var historyBefore = new TextSelection(selectionAnchor, selectionFocus, selectionAnchorAffinity,
+		var historyBefore = TextSelection(selectionAnchor, selectionFocus, selectionAnchorAffinity,
 			selectionFocusAffinity);
 		var count = offsets.codepointCount;
 		var first = (transaction.replacementStart:Int).clamp(0, count);
@@ -500,7 +503,7 @@ class TextEditorState implements SemanticsValueSource implements Disposable {
 		else
 			clearComposition();
 		if (textChanged)
-			lastEditTransaction = new TextEditTransaction(first, last, replacement,
+			lastEditTransaction = TextEditTransaction(first, last, replacement,
 				selectionStart, selectionEnd, compositionStart >= 0, compositionStart,
 				compositionEnd, selectionFocusAffinity, transaction.compositionAttributes,
 				transaction.historyKind, replacedText);
@@ -561,12 +564,12 @@ class TextEditorState implements SemanticsValueSource implements Disposable {
 		if (cached != null && surroundingDocument == offsets && surroundingRevision == offsets.revision
 			&& cached.start == start && cached.end == end) {
 			if (cached.selectionStart == reportedStart && cached.selectionEnd == reportedEnd) return cached;
-			surroundingWindow = new TextInputWindow(cached.text, start, end, reportedStart, reportedEnd);
+			surroundingWindow = TextInputWindow(cached.text, start, end, reportedStart, reportedEnd);
 			return surroundingWindow;
 		}
 		surroundingDocument = offsets;
 		surroundingRevision = offsets.revision;
-		surroundingWindow = new TextInputWindow(offsets.sliceCodepoints(start, end), start, end, reportedStart,
+		surroundingWindow = TextInputWindow(offsets.sliceCodepoints(start, end), start, end, reportedStart,
 			reportedEnd);
 		return surroundingWindow;
 	}
@@ -595,7 +598,7 @@ class TextEditorState implements SemanticsValueSource implements Disposable {
 			var first = compositionStart >= 0 ? compositionStart : selectionStart;
 			var last = compositionStart >= 0 ? compositionEnd : selectionEnd;
 			var offset = first - edit.replaceStart;
-			return applyTransaction(new TextEditTransaction(first, last, edit.text,
+			return applyTransaction(TextEditTransaction(first, last, edit.text,
 				edit.selectionStart + offset, edit.selectionEnd + offset,
 				edit.action == TextEditAction.Compose,
 				edit.compositionStart < 0 ? -1 : edit.compositionStart + offset,
@@ -611,7 +614,7 @@ class TextEditorState implements SemanticsValueSource implements Disposable {
 		var previousFocusAffinity = selectionFocusAffinity;
 		switch (edit.action) {
 			case TextEditAction.Compose | TextEditAction.Commit | TextEditAction.Delete:
-				return applyTransaction(new TextEditTransaction(edit.replaceStart, edit.replaceEnd,
+				return applyTransaction(TextEditTransaction(edit.replaceStart, edit.replaceEnd,
 					edit.action == TextEditAction.Delete ? "" : edit.text,
 					edit.selectionStart, edit.selectionEnd, edit.action == TextEditAction.Compose,
 					edit.compositionStart, edit.compositionEnd, edit.selectionAffinity,
@@ -636,7 +639,7 @@ class TextEditorState implements SemanticsValueSource implements Disposable {
 	/** Imports an external anchored selection only when its logical value differs. */
 	public function setAnchoredSelection(value:TextSelection, ?deferHistoryBreak:Bool = false):Bool {
 		ensureLive();
-		if (value == null) throw new Exception("Anchored selection is required");
+		if (value == null) throw Exception("Anchored selection is required");
 		if (value.anchor == selectionAnchor && value.focus == selectionFocus
 			&& value.anchorAffinity == selectionAnchorAffinity && value.focusAffinity == selectionFocusAffinity)
 			return false;
@@ -682,7 +685,7 @@ class TextEditorState implements SemanticsValueSource implements Disposable {
 			case nativekit.ffi.NativeKitTypes.TextEditHistoryKind.Autocorrect: TextEditorHistoryKind.Autocorrect;
 			case nativekit.ffi.NativeKitTypes.TextEditHistoryKind.Composition: TextEditorHistoryKind.Composition;
 			case nativekit.ffi.NativeKitTypes.TextEditHistoryKind.Generic: TextEditorHistoryKind.Generic;
-			default: throw new Exception("Invalid native text edit history kind");
+			default: throw Exception("Invalid native text edit history kind");
 		};
 	}
 
@@ -1026,7 +1029,7 @@ class TextEditorState implements SemanticsValueSource implements Disposable {
 	/** Deletes a selection or one shaped word as a single edit. */
 	public function deleteWord(direction:Int, macStyle:Bool = false):Bool {
 		ensureLive();
-		if (direction != -1 && direction != 1) throw new Exception("Word deletion direction must be -1 or 1");
+		if (direction != -1 && direction != 1) throw Exception("Word deletion direction must be -1 or 1");
 		if (selectionStart != selectionEnd) return replace(selectionStart, selectionEnd, "");
 		var other = layout.moveWord(selectionFocus, direction, macStyle);
 		return replace(other.min(selectionFocus),
@@ -1048,15 +1051,15 @@ class TextEditorState implements SemanticsValueSource implements Disposable {
 	 * Inside the document, use the viewport-clamped Y so edge scrolling stays incremental. */
 	public function hitTestSelectionDrag(x:Float, documentY:Float, viewportY:Float):TextPosition {
 		ensureLive();
-		if (documentY <= 0.0) return new TextPosition(0, 0);
-		if (documentY >= layout.measure().height) return new TextPosition(offsets.codepointCount, 0);
+		if (documentY <= 0.0) return TextPosition(0, 0);
+		if (documentY >= layout.measure().height) return TextPosition(offsets.codepointCount, 0);
 		return hitTest(x, viewportY);
 	}
 
 	internal function hitTest(x:Float, y:Float):TextPosition {
 		ensureLive();
 		var hit = layout.hitTest(x, y);
-		return new TextPosition(layout.alignGrapheme(hit.offset), hit.affinity);
+		return TextPosition(layout.alignGrapheme(hit.offset), hit.affinity);
 	}
 
 	/** Places the caret from a shaping-engine hit while keeping its visual affinity. */
@@ -1081,10 +1084,10 @@ class TextEditorState implements SemanticsValueSource implements Disposable {
 	}
 
 	internal function focusPosition():TextPosition
-		return new TextPosition(selectionFocusLayoutOffset, selectionFocusAffinity);
+		return TextPosition(selectionFocusLayoutOffset, selectionFocusAffinity);
 
 	internal function anchorPosition():TextPosition
-		return new TextPosition(selectionAnchorLayoutOffset, selectionAnchorAffinity);
+		return TextPosition(selectionAnchorLayoutOffset, selectionAnchorAffinity);
 
 	/** Restarts the caret blink after keyboard, pointer, or text-edit activity. */
 	public function resetCaretBlink(timeSeconds:Float):Void {
@@ -1112,8 +1115,8 @@ class TextEditorState implements SemanticsValueSource implements Disposable {
 	public function compositionRects():Array<Rect> {
 		if (compositionStart < 0 || compositionEnd <= compositionStart)
 			return [];
-		return layout.selectionRects(new TextPosition(compositionStart, 0),
-			new TextPosition(compositionEnd, 0));
+		return layout.selectionRects(TextPosition(compositionStart, 0),
+			TextPosition(compositionEnd, 0));
 	}
 
 	/** Returns active composition rectangles paired with absolute document ranges. */
@@ -1122,8 +1125,8 @@ class TextEditorState implements SemanticsValueSource implements Disposable {
 		ensureLive();
 		if (compositionStart < 0 || compositionEnd <= compositionStart)
 			return [];
-		return layout.selectionRangeRects(new TextPosition(compositionStart, 0),
-			new TextPosition(compositionEnd, 0), minY, maxY);
+		return layout.selectionRangeRects(TextPosition(compositionStart, 0),
+			TextPosition(compositionEnd, 0), minY, maxY);
 	}
 
 	/** Selects the word under a pointer position using the shaped text engine's boundaries. */
@@ -1170,7 +1173,7 @@ class TextEditorState implements SemanticsValueSource implements Disposable {
 			last = line.end;
 		}
 		var range = pointerGesture.extend(first, last);
-		return setAnchoredSelection(new TextSelection(range.anchor, range.focus));
+		return setAnchoredSelection(TextSelection(range.anchor, range.focus));
 	}
 
 	/** Returns 1 for a single click, 2 for a double click, and 3 for a triple click. */
@@ -1252,7 +1255,7 @@ class TextEditorState implements SemanticsValueSource implements Disposable {
 
 	function ensureLive():Void {
 		if (disposed)
-			throw new Exception("Text editor state has been disposed");
+			throw Exception("Text editor state has been disposed");
 	}
 
 	static inline function finite(value:Float):Bool
@@ -1262,8 +1265,6 @@ class TextEditorState implements SemanticsValueSource implements Disposable {
 	public function layoutText():String
 		return text == null ? "" : text;
 
-	function get_text():String
-		return offsets.text;
 
 	function semanticsWindowStart():Int {
 		if (offsets.codepointCount <= maxFullSemanticsCodepoints) return 0;
@@ -1291,7 +1292,7 @@ class TextEditorState implements SemanticsValueSource implements Disposable {
 			actions:AccessibilityAction):Semantics {
 		var start = semanticsWindowStart();
 		var end = semanticsWindowEnd();
-		return new Semantics(role, label, states:, actions:, textStart: start,
+		return Semantics(role, label, states:, actions:, textStart: start,
 			selectionStart: start.max(end.min(selectionStart)), selectionEnd: start.max(end.min(selectionEnd)));
 	}
 
@@ -1362,7 +1363,7 @@ class TextSelection {
 
 	/** A selection from `anchor` to `focus`. */
 	public function new(anchor:Int, focus:Int, anchorAffinity:Int = 0, focusAffinity:Int = 0) {
-		if (anchor < 0 || focus < 0) throw new Exception("Selection offsets must be non-negative");
+		if (anchor < 0 || focus < 0) throw Exception("Selection offsets must be non-negative");
 		this.anchor = anchor;
 		this.focus = focus;
 		this.anchorAffinity = anchorAffinity;

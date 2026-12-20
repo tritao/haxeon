@@ -22,7 +22,7 @@ class SecureRandom {
 		var result = Bytes.alloc(count);
 		#if wasm
 		if (count > 0 && runtime.wasm.HaxeonHost.randomBytes(result) == 0)
-			throw new RuntimeError(RuntimeErrorKind.InvalidState,
+			throw RuntimeError(RuntimeErrorKind.InvalidState,
 				"host CSPRNG (haxeon_host_random_bytes) failed");
 		#else
 		nativeFill(result);

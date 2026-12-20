@@ -12,7 +12,7 @@ import nativekit.ffi.NativeKitTypes.WindowDecorationRegionKind;
 	carve interactive holes out of a larger drag region.
 */
 class WindowChrome implements View {
-	static final SlotKey = new haxeon.ui.core.Key("window-chrome");
+	static final SlotKey = haxeon.ui.core.Key("window-chrome");
 
 	final child:View;
 	final kind:WindowDecorationRegionKind;
@@ -22,14 +22,14 @@ class WindowChrome implements View {
 	public function new(kind:WindowDecorationRegionKind, child:View,
 			?cursor:CursorShape) {
 		if (kind == null || child == null)
-			throw new Exception("Window chrome views require a kind and a child");
+			throw Exception("Window chrome views require a kind and a child");
 		this.kind = kind;
 		this.child = child;
 		this.cursor = cursor;
 	}
 
 	public function build(context:BuildContext):ViewRoot {
-		var modifier = new haxeon.ui.core.RootModifier {windowDecoration = kind, windowDecorationCursor = cursor};
+		var modifier = haxeon.ui.core.RootModifier {windowDecoration = kind, windowDecorationCursor = cursor};
 		return context.withSlot(SlotKey, () -> context.build(child, modifier));
 	}
 }

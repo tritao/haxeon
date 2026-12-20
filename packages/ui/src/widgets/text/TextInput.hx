@@ -56,7 +56,7 @@ class TextInputState implements Disposable {
 		var end = codePointCount(initial);
 		anchor = end;
 		caret = end;
-		version = new Signal(0);
+		version = Signal(0);
 	}
 
 	public function dispose():Void {
@@ -155,7 +155,7 @@ class TextInputState implements Disposable {
 
 	internal static function stripLineBreaks(value:String):String {
 		if (value == null || value.isEmpty()) return "";
-		var out = new std.text.StringBuilder();
+		var out = std.text.StringBuilder();
 		for (cp in value.codePoints())
 			if (cp != 10 && cp != 13) out.appendChar(cp);
 		return out.toString();
@@ -170,7 +170,7 @@ class TextInputState implements Disposable {
  */
 class TextInput implements Stateful<TextInputState> {
 	/** The kind of component it is, "text-input". */
-	public static final Kind = new StyleType("text-input");
+	public static final Kind = StyleType("text-input");
 
 	/** The ID style rules select it by, or null. */
 	public final styleId:Null<String>;
@@ -233,10 +233,10 @@ class TextInput implements Stateful<TextInputState> {
 
 	/** Default layout style for a single-line text input. */
 	public static function defaultStyle():LayoutStyle {
-		var result = new LayoutStyle();
+		var result = LayoutStyle();
 		result.width = LayoutAxis.stretch();
 		result.height = LayoutAxis.fixed(36.0);
-		result.padding = new Insets(10.0, 8.0, 10.0, 8.0);
+		result.padding = Insets(10.0, 8.0, 10.0, 8.0);
 		result.clipToParent = true;
 		return result;
 	}
@@ -245,7 +245,7 @@ class TextInput implements Stateful<TextInputState> {
 		return Kind;
 
 	public function createState(context:BuildContext):TextInputState
-		return new TextInputState(value);
+		return TextInputState(value);
 
 	public function updateState(state:TextInputState):Void
 		state.adopt(value);
@@ -256,7 +256,7 @@ class TextInput implements Stateful<TextInputState> {
 
 		var authored = enabled ? StyleState.empty() : StyleState.Disabled;
 		var root = context.styledLocal(id, LayoutVisualKind.Box,
-			new StyleIdentity(TextField.Kind, styleId), style, authored);
+			StyleIdentity(TextField.Kind, styleId), style, authored);
 		root.focusable = enabled;
 		root.enabled = enabled;
 
@@ -279,7 +279,7 @@ class TextInput implements Stateful<TextInputState> {
 			? state.ensureLayout(fonts, shownText, resolvedTextStyle, paragraph, paintColor, showPlaceholder)
 			: null;
 
-		var viewportStyle = new LayoutStyle();
+		var viewportStyle = LayoutStyle();
 		viewportStyle.width = LayoutAxis.stretch();
 		viewportStyle.height = LayoutAxis.stretch();
 		viewportStyle.clipToParent = true;
@@ -294,7 +294,7 @@ class TextInput implements Stateful<TextInputState> {
 
 		var caretRect:Null<Rect> = null;
 		if (focused && !showPlaceholder && textLayout != null) {
-			var caret = textLayout.caret(new TextPosition(state.caret, 0));
+			var caret = textLayout.caret(TextPosition(state.caret, 0));
 			var caretX = caret.x;
 			if (state.contentWidth > 2.0) {
 				if (caretX - state.scrollX > state.contentWidth - 2.0)
@@ -309,16 +309,16 @@ class TextInput implements Stateful<TextInputState> {
 				caretTop = 0.0;
 				caretHeight = textHeight;
 			}
-			caretRect = new Rect(caretX - state.scrollX, textY + caretTop, 1.5, caretHeight);
+			caretRect = Rect(caretX - state.scrollX, textY + caretTop, 1.5, caretHeight);
 		}
 
 		if (focused && state.hasSelection() && !showPlaceholder && textLayout != null) {
-			var rects = textLayout.selectionRects(new TextPosition(state.selectionStart(), 0),
-				new TextPosition(state.selectionEnd(), 0));
+			var rects = textLayout.selectionRects(TextPosition(state.selectionStart(), 0),
+				TextPosition(state.selectionEnd(), 0));
 			for (i in 0...rects.length) {
 				var r = rects[i];
 				if (r.width <= 0.0 || r.height <= 0.0) continue;
-				var selStyle = new LayoutStyle();
+				var selStyle = LayoutStyle();
 				selStyle.positioning = LayoutPositioning.Absolute;
 				selStyle.positionX = r.x - state.scrollX;
 				selStyle.positionY = textY + r.y;
@@ -332,7 +332,7 @@ class TextInput implements Stateful<TextInputState> {
 		}
 
 		if (!shownText.isEmpty()) {
-			var textBoxStyle = new LayoutStyle();
+			var textBoxStyle = LayoutStyle();
 			textBoxStyle.positioning = LayoutPositioning.Absolute;
 			textBoxStyle.positionX = -state.scrollX;
 			textBoxStyle.positionY = textY;
@@ -348,7 +348,7 @@ class TextInput implements Stateful<TextInputState> {
 		}
 
 		if (caretRect != null && caretRect.width > 0.0 && caretRect.height > 0.0) {
-			var caretStyle = new LayoutStyle();
+			var caretStyle = LayoutStyle();
 			caretStyle.positioning = LayoutPositioning.Absolute;
 			caretStyle.positionX = caretRect.x;
 			caretStyle.positionY = caretRect.y;
@@ -370,7 +370,7 @@ class TextInput implements Stateful<TextInputState> {
 			var caret = capturedCaret;
 			if (caret != null)
 				context.textInput.publishCaret(id,
-					new Rect(geometry.x + caret.x, geometry.y + caret.y, caret.width, caret.height));
+					Rect(geometry.x + caret.x, geometry.y + caret.y, caret.width, caret.height));
 			if (sizeChanged && geometry.width > 0.0 && geometry.height > 0.0)
 				state.bump();
 		});
@@ -553,7 +553,7 @@ class TextInput implements Stateful<TextInputState> {
 			}
 		});
 
-		root.semantics = new Semantics(AccessibilityRole.TextField, label, state.text);
+		root.semantics = Semantics(AccessibilityRole.TextField, label, state.text);
 		return root;
 	}
 }

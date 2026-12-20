@@ -17,16 +17,16 @@ class CustomEffect extends VisualEffect {
 	public function new(definition:CustomEffectDefinition, parameters:Array<EffectParameter>) {
 		super(EffectKind.Custom);
 		if (definition == null)
-			throw new Exception("Custom effects require a definition");
+			throw Exception("Custom effects require a definition");
 		if (parameters == null || parameters.length != definition.parameterCount())
-			throw new Exception("Custom effect parameter count does not match its definition");
+			throw Exception("Custom effect parameter count does not match its definition");
 		this.definition = definition;
 		this.parameters = [];
 		this.components = [];
 		for (index in 0...parameters.length) {
 			var parameter = parameters[index];
 			if (parameter == null || parameter.type != definition.parameterTypeAt(index))
-				throw new Exception("Custom effect parameter type does not match its definition");
+				throw Exception("Custom effect parameter type does not match its definition");
 			this.parameters.push(parameter);
 			for (component in 0...parameter.componentCount)
 				this.components.push(parameter.valueAt(component));
@@ -54,11 +54,11 @@ class CustomEffect extends VisualEffect {
 		var result:Array<EffectParameter> = [];
 		for (index in 0...parameters.length)
 			result.push(parameters[index].interpolate(value.parameters[index], amount));
-		return new CustomEffect(definition, result);
+		return CustomEffect(definition, result);
 	}
 
 	override public function copy():VisualEffect
-		return new CustomEffect(definition, parameters);
+		return CustomEffect(definition, parameters);
 
 	override public function inkOverflow():InkOverflow
 		return definition.overflow;
@@ -98,26 +98,26 @@ struct CustomEffectDefinition implements Equatable {
 	public function new(id:Int, name:String, parameterTypes:Array<EffectParameterType>,
 			overflow:Null<InkOverflow> = null) {
 		if (id <= 0)
-			throw new Exception("Custom effect registrations require a positive ID");
+			throw Exception("Custom effect registrations require a positive ID");
 		if (name == null || name.isEmpty())
-			throw new Exception("Custom effect registrations require a name");
+			throw Exception("Custom effect registrations require a name");
 		if (parameterTypes == null)
-			throw new Exception("Custom effect registrations require parameter types");
+			throw Exception("Custom effect registrations require parameter types");
 		var components = 0;
 		for (type in parameterTypes) {
 			if (type == null || type.componentCount <= 0)
-				throw new Exception("Custom effect registrations contain an invalid parameter type");
+				throw Exception("Custom effect registrations contain an invalid parameter type");
 			components += type.componentCount;
 		}
 		if (components > 20)
-			throw new Exception("Custom effect registrations support at most 20 float components");
+			throw Exception("Custom effect registrations support at most 20 float components");
 		this.id = id;
 		this.name = name;
 		this.parameterTypes = parameterTypes.copy();
 		this.overflow = overflow == null ? InkOverflow.zero() : overflow;
 		if (!this.overflow.left.isFinite() || !this.overflow.top.isFinite()
 			|| !this.overflow.right.isFinite() || !this.overflow.bottom.isFinite())
-			throw new Exception("Custom effect ink overflow must be finite and non-negative");
+			throw Exception("Custom effect ink overflow must be finite and non-negative");
 		this.componentCount = components;
 	}
 
@@ -128,7 +128,7 @@ struct CustomEffectDefinition implements Equatable {
 	/** The type of the parameter at `index`. */
 	public function parameterTypeAt(index:Int):EffectParameterType {
 		if (index < 0 || index >= parameterTypes.length)
-			throw new Exception("Custom effect parameter index is out of range");
+			throw Exception("Custom effect parameter index is out of range");
 		return parameterTypes[index];
 	}
 
@@ -166,7 +166,7 @@ struct EffectParameter implements Equatable {
 	private function new(type:EffectParameterType, x:Float, y:Float, z:Float, w:Float) {
 		var count = type == null ? 0 : type.componentCount;
 		if (count == 0)
-			throw new Exception("Custom effect parameter shape does not match its type");
+			throw Exception("Custom effect parameter shape does not match its type");
 		this.type = type;
 		this.componentCount = count;
 		this.x = VisualEffect.requireFinite(x, "Custom effect parameters must be finite");
@@ -177,21 +177,21 @@ struct EffectParameter implements Equatable {
 
 	/** A single number. */
 	public static function scalar(value:Float):EffectParameter
-		return new EffectParameter(EffectParameterType.Float, value, 0.0, 0.0, 0.0);
+		return EffectParameter(EffectParameterType.Float, value, 0.0, 0.0, 0.0);
 
 	/** Two numbers. */
 	public static function vec2(x:Float, y:Float):EffectParameter
-		return new EffectParameter(EffectParameterType.Vec2, x, y, 0.0, 0.0);
+		return EffectParameter(EffectParameterType.Vec2, x, y, 0.0, 0.0);
 
 	/** Four numbers. */
 	public static function vec4(x:Float, y:Float, z:Float, w:Float):EffectParameter
-		return new EffectParameter(EffectParameterType.Vec4, x, y, z, w);
+		return EffectParameter(EffectParameterType.Vec4, x, y, z, w);
 
 	/** A color, as red, green, blue and alpha. */
 	public static function color(value:Color):EffectParameter {
 		if (value == null)
-			throw new Exception("Custom color parameters require a color");
-		return new EffectParameter(EffectParameterType.Color,
+			throw Exception("Custom color parameters require a color");
+		return EffectParameter(EffectParameterType.Color,
 			value.red, value.green, value.blue, value.alpha);
 	}
 
@@ -202,7 +202,7 @@ struct EffectParameter implements Equatable {
 			case 1 if (componentCount > 1): y;
 			case 2 if (componentCount > 2): z;
 			case 3 if (componentCount > 3): w;
-			default: throw new Exception("Custom effect parameter component is out of range");
+			default: throw Exception("Custom effect parameter component is out of range");
 		};
 
 	/** Whether `other` has the same type and components. */
@@ -216,7 +216,7 @@ struct EffectParameter implements Equatable {
 			return this;
 		if (type != other.type)
 			return amount < 0.5 ? this : other;
-		return new EffectParameter(type,
+		return EffectParameter(type,
 			VisualEffect.interpolateFloat(x, other.x, amount),
 			VisualEffect.interpolateFloat(y, other.y, amount),
 			VisualEffect.interpolateFloat(z, other.z, amount),

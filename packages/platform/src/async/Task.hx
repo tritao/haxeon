@@ -18,7 +18,7 @@ class Task implements Disposable {
 	public static function adopt(value:TaskHandle):Task {
 		if (value == null || value.rawValue == 0) throw BindingError.invalidArgument("Task.adopt",
 			"Task cannot adopt an invalid handle");
-		return new Task(value);
+		return Task(value);
 	}
 
 	/** The native task, for interop. */

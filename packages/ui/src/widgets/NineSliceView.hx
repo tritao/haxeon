@@ -16,16 +16,16 @@ import haxeon.ui.style.ComputedStyle;
 
 /** Accessible image view that preserves four edge insets while stretching its center. */
 class NineSliceView implements View {
-	static final SlotKey = new haxeon.ui.core.Key("nine-slice-view");
+	static final SlotKey = haxeon.ui.core.Key("nine-slice-view");
 
 	/** The style type of NineSliceView's nodes, "nine-slice". */
-	public static final Kind = new StyleType("nine-slice");
+	public static final Kind = StyleType("nine-slice");
 
 	/** The ID style rules select it by, or null. */
 	public final styleId:Null<String>;
 
 	/* A nine-slice's own decoration, where no rule gives one. */
-	static final NineSliceSource = new StyleSource("framework", "nine-slice", -1, "default");
+	static final NineSliceSource = StyleSource("framework", "nine-slice", -1, "default");
 
 
 	/** The image sliced. */
@@ -61,20 +61,20 @@ class NineSliceView implements View {
 		if (image == null || image.isDisposed() || left < 0.0 || top < 0.0
 			|| right < 0.0
 			|| bottom < 0.0)
-			throw new Exception("Nine-slice views require live image, and non-negative insets");
+			throw Exception("Nine-slice views require live image, and non-negative insets");
 		this.image = image;
 		this.left = left;
 		this.top = top;
 		this.right = right;
 		this.bottom = bottom;
 		this.label = label;
-		this.style = style ?? new LayoutStyle();
+		this.style = style ?? LayoutStyle();
 	}
 
 	public function build(context:BuildContext):ViewRoot {
 		return context.withSlot(SlotKey, () -> {
 			var nodeId = context.rootId("nine-slice");
-			var identity = new StyleIdentity(Kind, styleId);
+			var identity = StyleIdentity(Kind, styleId);
 			var computed = context.resolveStyled(nodeId, identity, style);
 			var resolvedDecorations = computed.getDecorationsReadOnly();
 			var decorationSource = computed.source(StyleProperty.Decorations);
@@ -82,13 +82,13 @@ class NineSliceView implements View {
 				&& decorationSource != null && decorationSource.stylesheet == "framework"
 				&& decorationSource.selector == "default") {
 				var edited = computed.edit();
-				edited.setDecorations(DecorationChain.of([new NineSliceDecoration(image, left, top, right, bottom)]),
+				edited.setDecorations(DecorationChain.of([NineSliceDecoration(image, left, top, right, bottom)]),
 					NineSliceSource);
 				computed = edited.build();
 			}
 			var node = context.createResolvedNode(nodeId, LayoutVisualKind.Custom, computed.toNodeStyle());
 			context.applyStyled(node, identity, computed);
-			if (label != null) node.semantics = new Semantics(AccessibilityRole.Image, label);
+			if (label != null) node.semantics = Semantics(AccessibilityRole.Image, label);
 			return node;
 		});
 	}

@@ -20,7 +20,7 @@ class Notification {
 
 	final request:Int64;
 	final events:EventPump;
-	final shownPromise = new Promise<Result<Void, NativeKitError>>();
+	final shownPromise = Promise<Result<Void, NativeKitError>>();
 	var activated:Null<String->Void> = null;
 	var dismissed:Null<Void->Void> = null;
 	var ended = false;
@@ -37,7 +37,7 @@ class Notification {
 			throw BindingError.invalidArgument("Notification.show", "A notification needs an event pump and a title");
 		var started = NativeKit.nk_notification_show(options.nativeValue());
 		return NativeKitStatus.made(started.status, "Notification.show", NativeKit.nk_last_error(), () -> {
-			var notification = new Notification(events, started.out_request);
+			var notification = Notification(events, started.out_request);
 			events.trackNotification(notification);
 			notification;
 		});

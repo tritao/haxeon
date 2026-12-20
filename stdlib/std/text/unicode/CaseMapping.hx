@@ -23,7 +23,7 @@ internal class CaseMapping {
 		return map(text, false);
 
 	static function map(text:String, lowercase:Bool):String {
-		var out = new StringBuilder(), offset = 0, end = Storage.end(text);
+		var out = StringBuilder(), offset = 0, end = Storage.end(text);
 		while (offset < end) {
 			var code = Storage.codePointAt(text, offset), next = Storage.next(text, offset);
 			if (code < 0x80) {

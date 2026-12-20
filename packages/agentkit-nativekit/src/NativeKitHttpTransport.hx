@@ -27,7 +27,7 @@ class NativeKitHttpTransport implements HttpTransport {
 		this.events = events;
 		client = switch HttpClient.create(events, allowHttp) {
 			case Ok(created): created;
-			case Err(error): throw new NativeKitException(error, "NativeKitHttpTransport.new", 0);
+			case Err(error): throw NativeKitException(error, "NativeKitHttpTransport.new", 0);
 		};
 	}
 
@@ -36,12 +36,12 @@ class NativeKitHttpTransport implements HttpTransport {
 		if (client.isDisposed())
 			return NativeKitStreamRequest.deferredFailure(events, sink, "The HTTP transport is closed");
 		try {
-			var outgoing = new HttpRequest(HttpMethod.Post, request.url);
+			var outgoing = HttpRequest(HttpMethod.Post, request.url);
 			for (field in request.headers)
 				outgoing.header(field.name, field.value);
 			outgoing.body = Bytes.ofString(request.body);
 			outgoing.streaming = true;
-			return new NativeKitStreamRequest(client.send(outgoing), sink);
+			return NativeKitStreamRequest(client.send(outgoing), sink);
 		} catch (error:Exception) {
 			return NativeKitStreamRequest.deferredFailure(events, sink, "Could not start the HTTP request: " + error);
 		}

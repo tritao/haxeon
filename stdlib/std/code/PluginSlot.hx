@@ -47,13 +47,13 @@ class PluginSlot {
 	public final name:String;
 
 	/** How many generations have started: 1 after the first `activate`, one more each `reload`. */
-	public var generation(default, null):Int = 0;
+	public private(set) var generation:Int = 0;
 
 	/** Where the slot is in its lifecycle. */
-	public var status(default, null):PluginSlotStatus = Inactive;
+	public private(set) var status:PluginSlotStatus = Inactive;
 
 	/** Why retiring a generation last failed, or null. */
-	public var lastCleanupError(default, null):Null<String>;
+	public private(set) var lastCleanupError:Null<String>;
 
 	var current:Null<OwnedGeneration>;
 	final retirementBacklog:Array<OwnedGeneration> = [];
@@ -62,29 +62,29 @@ class PluginSlot {
 	/** A slot named `name`; `disposeModule` retires the modules the generations own. */
 	public function new(name:String, ?disposeModule:Dynamic->Void) {
 		if (name == "")
-			throw new Exception("a plugin slot needs a name");
+			throw Exception("a plugin slot needs a name");
 		this.name = name;
 		this.disposeModule = disposeModule;
 	}
 
 	/** Whether a generation runs. */
-	public var active(get, never):Bool;
+	public var active:Bool {
+		get return status == Active && current != null && current.activation == GenerationActive;
+	}
 
 	/** Retired generations whose modules could not be disposed yet. */
-	public var retainedModuleCount(get, never):Int;
+	public var retainedModuleCount:Int {
+		get return retirementBacklog.length;
+	}
 
-	function get_active():Bool
-		return status == Active && current != null && current.activation == GenerationActive;
 
-	function get_retainedModuleCount():Int
-		return retirementBacklog.length;
 
 	/** Starts `plugin`, which owns `module` when one is given, as the first generation. */
 	public function activate(plugin:Plugin, ?module:Dynamic):Void {
 		validateCandidate(plugin, module);
 		if (status != Inactive || current != null)
-			throw new Exception('plugin slot "$name" is not inactive');
-		var candidate = new OwnedGeneration(plugin, module);
+			throw Exception('plugin slot "$name" is not inactive');
+		var candidate = OwnedGeneration(plugin, module);
 		try {
 			plugin.activate();
 			candidate.activation = GenerationActive;
@@ -111,8 +111,8 @@ class PluginSlot {
 		}
 		var previous = current;
 		if (!active || previous == null)
-			throw new Exception('plugin slot "$name" needs deactivate after a failure');
-		var candidate = new OwnedGeneration(plugin, module),
+			throw Exception('plugin slot "$name" needs deactivate after a failure');
+		var candidate = OwnedGeneration(plugin, module),
 			state:Null<Bytes> = null;
 		try {
 			if (previous.plugin is ReloadablePlugin)
@@ -153,13 +153,13 @@ class PluginSlot {
 		catch (error:Exception) {
 			retirementBacklog.push(previous);
 			lastCleanupError = '$error';
-			throw new Exception('plugin slot "$name" started generation $generation but retiring the previous one failed: $lastCleanupError');
+			throw Exception('plugin slot "$name" started generation $generation but retiring the previous one failed: $lastCleanupError');
 		}
 	}
 
 	static function copyState(state:Bytes):Bytes {
 		if (state == null)
-			throw new Exception("a reloadable plugin saved null state");
+			throw Exception("a reloadable plugin saved null state");
 		return state.sub(0, state.length);
 	}
 
@@ -231,23 +231,22 @@ class PluginSlot {
 		return true;
 	}
 
-	function fail(message:String):Dynamic {
-		status = Failed(message);
-		throw new Exception('plugin slot "$name": $message');
+	function fail(message:String):Dynamic {status = Failed(message);
+	throw Exception('plugin slot "$name": $message');
 	}
 
 	function validateCandidate(plugin:Plugin, module:Dynamic):Void {
 		if (plugin == null)
-			throw new Exception("cannot activate a null plugin");
+			throw Exception("cannot activate a null plugin");
 		if (module != null && disposeModule == null)
-			throw new Exception('plugin slot "$name" has no module disposer');
+			throw Exception('plugin slot "$name" has no module disposer');
 	}
 
 	function dispose(module:Dynamic):Void {
 		if (module == null)
 			return;
 		if (disposeModule == null)
-			throw new Exception('plugin slot "$name" has no module disposer');
+			throw Exception('plugin slot "$name" has no module disposer');
 		disposeModule(module);
 	}
 }

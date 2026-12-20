@@ -18,13 +18,13 @@ import haxeon.ui.style.StyleValue;
  */
 class ThemeRules {
 	/** The sheet every theme layers under the application's rules. */
-	public static final sheet:StyleSheet = new StyleSheet("Theme");
+	public static final sheet:StyleSheet = StyleSheet("Theme");
 
 	/**
 	 * The style type of the root every widget inherits from when no container passes it a style: what running text
 	 * looks like before any role or rule changes it.
 	 */
-	public static final RootType = new StyleType("root");
+	public static final RootType = StyleType("root");
 
 	/** The theme's rules for the root, over its tokens. */
 	public static final RootRules:Array<StyleRule> = [

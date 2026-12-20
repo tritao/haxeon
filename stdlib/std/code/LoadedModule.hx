@@ -20,12 +20,19 @@ import std.thread.Mutex;
  */
 class LoadedModule {
 	static final retirementBacklog:Array<LoadedModule> = [];
-	static final retirementMutex = new Mutex();
+	static final retirementMutex = Mutex();
 
 	/** Modules disposed but not yet freed: the backlog and those the runtime failed to free. */
-	public static var pendingRetirementCount(get, never):Int;
+	public static var pendingRetirementCount:Int {
+		get {
+			retirementMutex.acquire();
+			var count = retirementBacklog.length + CodeNatives.failedRetirementCount();
+			retirementMutex.release();
+			return count;
+		}
+	}
 
-	final mutex = new Mutex();
+	final mutex = Mutex();
 	var handle:Null<ModuleHandle>;
 	var closeRequested = false;
 	var borrowers = 0;
@@ -39,7 +46,7 @@ class LoadedModule {
 		var handle = CodeNatives.load(bytes.getData(), bytes.length, identity.getData(), identity.length);
 		if (handle == null)
 			return Err(BadFormat("the runtime rejected the module bytes"));
-		return Ok(new LoadedModule(handle));
+		return Ok(LoadedModule(handle));
 	}
 
 	/** The stable id of the function named `name` (its key's member), or null when the module has none. */
@@ -52,7 +59,7 @@ class LoadedModule {
 	public function requireFunctionId(name:String):Int {
 		var id = functionId(name);
 		if (id == null)
-			throw new Exception('the module has no function named $name');
+			throw Exception('the module has no function named $name');
 		return id;
 	}
 
@@ -93,10 +100,10 @@ class LoadedModule {
 		return retain(id, 5, handle -> CodeNatives.callObject(handle, id));
 
 	/** The revision the module runs: 0 as loaded, then that of the last patch it took. */
-	public var revision(get, never):Int;
+	public var revision:Int {
+		get return access(CodeNatives.revision);
+	}
 
-	function get_revision():Int
-		return access(CodeNatives.revision);
 
 	/** Where the code function `id` runs now was compiled from, as function and opcode. */
 	public function jitLocation(id:Int):Null<String>
@@ -108,12 +115,12 @@ class LoadedModule {
 			// Four consecutive little-endian Int32 fields, in declaration order.
 			var bytes = Bytes.alloc(16);
 			CodeNatives.retirementStatus(handle, bytes.getData());
-			return new RetirementStatus(bytes.getInt32(0), bytes.getInt32(4), bytes.getInt32(8), bytes.getInt32(12));
+			return RetirementStatus(bytes.getInt32(0), bytes.getInt32(4), bytes.getInt32(8), bytes.getInt32(12));
 		});
 
 	/** What the module holds in the runtime. */
 	public function stats():ModuleStats
-		return access(handle -> new ModuleStats(CodeNatives.allocationCount(handle),
+		return access(handle -> ModuleStats(CodeNatives.allocationCount(handle),
 			CodeNatives.retiredAllocationCount(handle), CodeNatives.patchJitCount(handle),
 			CodeNatives.debugRegionCount(handle), CodeNatives.typeCount(handle), CodeNatives.typeCapacity(handle),
 			CodeNatives.liveAllocationCount(handle), CodeNatives.nativeRootCount(handle)));
@@ -159,7 +166,7 @@ class LoadedModule {
 			case NativeStatus.StalePatch: Err(StalePatch(text));
 			case NativeStatus.Incompatible: Err(Incompatible(text));
 			case NativeStatus.JitFailed: Err(JitFailed(text));
-			case _: throw new Exception('the runtime failed the patch (status ${(status : Int)})'
+			case _: throw Exception('the runtime failed the patch (status ${(status : Int)})'
 				+ (text == "" ? "" : ': $text'));
 		}
 	}
@@ -277,12 +284,6 @@ class LoadedModule {
 		}
 	}
 
-	static function get_pendingRetirementCount():Int {
-		retirementMutex.acquire();
-		var count = retirementBacklog.length + CodeNatives.failedRetirementCount();
-		retirementMutex.release();
-		return count;
-	}
 
 	function invoke<T>(id:Int, shape:Int, operation:ModuleHandle->T):T
 		return access(handle -> {
@@ -299,7 +300,7 @@ class LoadedModule {
 	static function validateCall(handle:ModuleHandle, id:Int, shape:Int):Void {
 		var status:NativeStatus = CodeNatives.validateCall(handle, id, shape);
 		if (status != NativeStatus.Ok)
-			throw new Exception('function $id cannot be called this way (status ${(status : Int)})');
+			throw Exception('function $id cannot be called this way (status ${(status : Int)})');
 	}
 
 	function access<T>(operation:ModuleHandle->T):T {
@@ -307,7 +308,7 @@ class LoadedModule {
 		var current = handle;
 		if (current == null || closeRequested) {
 			mutex.release();
-			throw new Exception("the module is disposed");
+			throw Exception("the module is disposed");
 		}
 		try {
 			var result = operation(current);
@@ -329,10 +330,10 @@ class LoadedModule {
 		var current = handle;
 		if (current == null || closeRequested) {
 			mutex.release();
-			throw new Exception("the module is disposed");
+			throw Exception("the module is disposed");
 		}
 		try {
-			var result = new RetainedValue(this, operation(current));
+			var result = RetainedValue(this, operation(current));
 			borrowers++;
 			mutex.release();
 			return result;
@@ -347,7 +348,7 @@ class LoadedModule {
 		var current = handle;
 		if (current == null || borrowers <= 0) {
 			mutex.release();
-			throw new Exception("the retained value's module is gone");
+			throw Exception("the retained value's module is gone");
 		}
 		try {
 			var result = operation(current);
@@ -364,7 +365,7 @@ class LoadedModule {
 		mutex.acquire();
 		if (borrowers <= 0) {
 			mutex.release();
-			throw new Exception("the module's retained values are already released");
+			throw Exception("the module's retained values are already released");
 		}
 		borrowers--;
 		try {
@@ -419,7 +420,7 @@ class LoadedModule {
 		if (status == NativeStatus.RetirementBlocked)
 			return false;
 		if (status != NativeStatus.Ok)
-			throw new Exception('the runtime failed to retire the module (status ${(status : Int)})');
+			throw Exception('the runtime failed to retire the module (status ${(status : Int)})');
 		handle = null;
 		return true;
 	}

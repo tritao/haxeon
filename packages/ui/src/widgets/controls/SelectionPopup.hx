@@ -43,16 +43,16 @@ internal class SelectionPopupLink {
  */
 internal struct SelectionPopup implements Stateful<SelectionPopupScrollState> implements Equatable {
 	/** The style type of the options list, "selection-popup". */
-	public static final Kind = new StyleType("selection-popup");
+	public static final Kind = StyleType("selection-popup");
 
 	/** The class of each option's button. */
-	public static final OptionClass = new StyleClass("selection-option");
+	public static final OptionClass = StyleClass("selection-option");
 
 	/** The theme's rules for the popup and its options, over its tokens. */
 	public static final Rules:Array<StyleRule> = [
 		ThemeRules.rule(ThemeRules.select(Button.Kind, OptionClass), [
 			StyleValue.background(ThemeRules.Clear),
-			StyleValue.padding(new Insets(28.0, 5.0, 10.0, 5.0))
+			StyleValue.padding(Insets(28.0, 5.0, 10.0, 5.0))
 		]),
 		ThemeRules.background(Button.Kind, \ThemeTokens.surfaceHover, OptionClass, StyleState.Hovered),
 		ThemeRules.background(Button.Kind, \ThemeTokens.surfaceHover, OptionClass, StyleState.Focused),
@@ -116,7 +116,7 @@ internal struct SelectionPopup implements Stateful<SelectionPopupScrollState> im
 
 
 	public function createState(context:BuildContext):SelectionPopupScrollState
-		return new SelectionPopupScrollState(activeIndex);
+		return SelectionPopupScrollState(activeIndex);
 
 	public function body(context:BuildContext, scrollState:SelectionPopupScrollState):ViewRoot {
 		var dropdownId = context.rootId("selection-popup");
@@ -125,7 +125,7 @@ internal struct SelectionPopup implements Stateful<SelectionPopupScrollState> im
 		var scrollController:Null<ScrollController> = null;
 		var edge = (context.viewportWidth * 0.5).min(8.0);
 		var rowHeight = 32.0;
-		var dropdownStyle = new LayoutStyle();
+		var dropdownStyle = LayoutStyle();
 		// Its options' width, at least the trigger's, below the trigger or above it where there is more room, and no taller than
 		// the room there: layout places it (LayoutAnchor) and its options scroll in what it is given.
 		dropdownStyle.width = LayoutAxis.fit(0.0, (context.viewportWidth - edge * 2.0).max(1.0));
@@ -134,18 +134,18 @@ internal struct SelectionPopup implements Stateful<SelectionPopupScrollState> im
 		dropdownStyle.positioning = LayoutPositioning.Absolute;
 		dropdownStyle.overlay = true;
 		dropdownStyle.clipToParent = false;
-		dropdownStyle.padding = new Insets(4.0, 4.0, 4.0, 4.0);
+		dropdownStyle.padding = Insets(4.0, 4.0, 4.0, 4.0);
 		dropdownStyle.childGap = 2.0;
 		dropdownStyle.radiusTopLeft = dropdownStyle.radiusTopRight = 5.0;
 		dropdownStyle.radiusBottomLeft = dropdownStyle.radiusBottomRight = 5.0;
-		var dropdownIdentity = new StyleIdentity(Kind, "options");
+		var dropdownIdentity = StyleIdentity(Kind, "options");
 		var dropdownComputed = context.resolveStyled(dropdownId, dropdownIdentity, dropdownStyle);
 		var dropdown = context.createResolvedNode(dropdownId, LayoutVisualKind.Box, dropdownComputed.toNodeStyle());
 		context.applyStyled(dropdown, dropdownIdentity, dropdownComputed);
-		dropdown.anchor = new LayoutAnchor(target: Node(trigger.value), side: AnchorSide.Below, gap: 4.0,
+		dropdown.anchor = LayoutAnchor(target: Node(trigger.value), side: AnchorSide.Below, gap: 4.0,
 			flip: true,
 			margin: edge, matchAnchor: true, limitToRoom: true);
-		var listSemantics = new Semantics(AccessibilityRole.List, "Options", actions: AccessibilityAction.ScrollForward
+		var listSemantics = Semantics(AccessibilityRole.List, "Options", actions: AccessibilityAction.ScrollForward
 			| AccessibilityAction.ScrollBackward, orientation: AccessibilityOrientation.Vertical);
 		dropdown.semantics = listSemantics;
 		// A menu owns wheel input even at its limits or when all options fit.
@@ -165,19 +165,19 @@ internal struct SelectionPopup implements Stateful<SelectionPopupScrollState> im
 			}
 			scrollController = scrollState.controller;
 			var controller:ScrollController = scrollController;
-			var viewportStyle = new LayoutStyle {
+			var viewportStyle = LayoutStyle {
 				width = LayoutAxis.grow(),
 				height = LayoutAxis.grow(),
 				clipVertical = true
 			};
-			var contentStyle = new LayoutStyle {
+			var contentStyle = LayoutStyle {
 				width = LayoutAxis.grow(),
 				height = LayoutAxis.fit(),
 				direction = LayoutDirection.TopToBottom,
 				childGap = 2.0
 			};
 			optionParent = context.createNode(context.rootId("option-content"), LayoutVisualKind.Box, contentStyle);
-			var scroll = new ScrollView(new SelectionPopupContent(optionParent),
+			var scroll = ScrollView(SelectionPopupContent(optionParent),
 				viewportStyle,
 				ScrollAxis.Vertical,
 				controller,
@@ -198,16 +198,16 @@ internal struct SelectionPopup implements Stateful<SelectionPopupScrollState> im
 		for (position in 0...visibleIndices.length) {
 			var originalIndex = visibleIndices[position];
 			var option:SelectOption<Dynamic> = options[originalIndex];
-			var optionStyle = new LayoutStyle {width = LayoutAxis.grow(), height = LayoutAxis.fixed(rowHeight)};
+			var optionStyle = LayoutStyle {width = LayoutAxis.grow(), height = LayoutAxis.fixed(rowHeight)};
 			// The selection check is painted in the first 20 px of the row; the label starts after it
 			// on every row, so the text lines up whether or not that row is the selected one.
-			optionStyle.padding = new Insets(26.0, 5.0, 9.0, 5.0);
+			optionStyle.padding = Insets(26.0, 5.0, 9.0, 5.0);
 			var optionEnabled = isEnabled(originalIndex);
 			var optionSelected = sameValue(option.value, selectedValue);
-			var optionSemantics = new Semantics(AccessibilityRole.ListItem, option.label,
+			var optionSemantics = Semantics(AccessibilityRole.ListItem, option.label,
 				actions: optionEnabled ? AccessibilityAction.Select : AccessibilityAction.empty(),
 				setSize: visibleIndices.length, positionInSet: position + 1);
-			var optionButton = new Button(option.label, optionStyle, () -> {
+			var optionButton = Button(option.label, optionStyle, () -> {
 				var handler = latest().onSelect;
 				if (handler != null) handler(originalIndex);
 			}, enabled: optionEnabled, variant: ButtonVariant.Navigation, selected: optionSelected,
@@ -215,7 +215,7 @@ internal struct SelectionPopup implements Stateful<SelectionPopupScrollState> im
 				trailingView: optionSelected ? SelectionIndicator.check(context.theme.tokens.textPrimary) : null,
 				ellipsizeLabel: true, semantics: optionSemantics);
 			var optionPosition = position;
-			var optionModifier = new RootModifier();
+			var optionModifier = RootModifier();
 			optionModifier.on(UiEventKind.KeyDown, event -> {
 				if (event.key == UiKey.Escape) {
 					var close = latest().onClose;
@@ -239,7 +239,7 @@ internal struct SelectionPopup implements Stateful<SelectionPopupScrollState> im
 					context.requestFocus(popup.link.optionIds[nextPosition]);
 				event.preventDefault();
 			});
-			var optionNode = context.withSlot(new haxeon.ui.core.Key("option-" + option.key),
+			var optionNode = context.withSlot(haxeon.ui.core.Key("option-" + option.key),
 				() -> context.build(optionButton, optionModifier));
 			link.optionIds.push(optionNode.id);
 			optionParent.add(optionNode);
@@ -293,7 +293,7 @@ private class SelectionPopupContent implements View {
 
 /** The popup's state while it is open: its options' scroll offset, and whether to reveal the active option. */
 internal class SelectionPopupScrollState {
-	public final controller = new ScrollController();
+	public final controller = ScrollController();
 	public var activeIndex:Int;
 	public var revealPending = true;
 

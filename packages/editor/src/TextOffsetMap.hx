@@ -13,10 +13,10 @@ import std.bytes.Bytes;
  */
 class TextOffsetMap {
 	/** The text it maps. */
-	public var text(default, null):String;
+	public private(set) var text:String;
 
 	/** Its length, in code points. */
-	public var codepointCount(default, null):Int;
+	public private(set) var codepointCount:Int;
 
 	var utf8ByteLength:Int;
 	/** Where each code point starts in `utf8Bytes`, and the end: what slicing reads the bytes by. */
@@ -89,7 +89,7 @@ class TextOffsetMap {
 		var value:Int = position;
 		checkCodepointOffset(value);
 		if (!isBoundary(value))
-			throw new Exception("Grapheme position is not a boundary");
+			throw Exception("Grapheme position is not a boundary");
 		return value;
 	}
 
@@ -185,7 +185,7 @@ class TextOffsetMap {
 		var first:Int = start;
 		var last:Int = end;
 		checkRange(first, last);
-		var inserted = new TextOffsetMap(replacement == null ? "" : replacement);
+		var inserted = TextOffsetMap(replacement == null ? "" : replacement);
 		var next = nextValue == null ? replaceCodepoints(first, last, replacement) : nextValue;
 		var oldCount = codepointCount;
 		var removedCount = last - first;
@@ -320,7 +320,7 @@ class TextOffsetMap {
 		var paragraphNumber = paragraphIndexAt(value);
 		var start = paragraphStarts[paragraphNumber];
 		var end = paragraphEnds[paragraphNumber];
-		return new TextRange(start, end);
+		return TextRange(start, end);
 	}
 
 	/** Returns the number of paragraph records, including empty paragraphs. */
@@ -334,8 +334,8 @@ class TextOffsetMap {
 	/** Returns a paragraph range by its stable document-order number. */
 	public function paragraphRangeAtIndex(index:Int):TextRange {
 		if (index < 0 || index >= paragraphStarts.length)
-			throw new Exception("Paragraph index is outside the string");
-		return new TextRange(paragraphStarts[index], paragraphEnds[index]);
+			throw Exception("Paragraph index is outside the string");
+		return TextRange(paragraphStarts[index], paragraphEnds[index]);
 	}
 
 	/**
@@ -346,12 +346,12 @@ class TextOffsetMap {
 	public function setGraphemeBoundaries(boundaries:Array<Int>):Void {
 		if (boundaries == null || boundaries.length == 0 || boundaries[0] != 0
 			|| boundaries[boundaries.length - 1] != codepointCount)
-			throw new Exception("Grapheme boundaries must include the string bounds");
+			throw Exception("Grapheme boundaries must include the string bounds");
 		var copy:Array<Int> = [];
 		var previous = -1;
 		for (boundary in boundaries) {
 			if (boundary < 0 || boundary > codepointCount || boundary <= previous)
-				throw new Exception("Grapheme boundaries must be sorted and unique");
+				throw Exception("Grapheme boundaries must be sorted and unique");
 			copy.push(boundary);
 			previous = boundary;
 		}
@@ -366,11 +366,11 @@ class TextOffsetMap {
 		checkRange(first, last);
 		if (boundaries == null || boundaries.length == 0 || boundaries[0] != first
 			|| boundaries[boundaries.length - 1] != last)
-			throw new Exception("Grapheme range boundaries must include the range bounds");
+			throw Exception("Grapheme range boundaries must include the range bounds");
 		var previous = first - 1;
 		for (boundary in boundaries) {
 			if (boundary < first || boundary > last || boundary <= previous)
-				throw new Exception("Grapheme range boundaries must be sorted and unique");
+				throw Exception("Grapheme range boundaries must be sorted and unique");
 			previous = boundary;
 		}
 		var boundaryStart = boundaryIndex(first);
@@ -391,18 +391,18 @@ class TextOffsetMap {
 	public function graphemeBoundaryAt(boundaryNumber:Int):GraphemePosition {
 		var graphemeBoundaries = graphemes();
 		if (boundaryNumber < 0 || boundaryNumber >= graphemeBoundaries.length)
-			throw new Exception("Grapheme boundary number is outside the string");
+			throw Exception("Grapheme boundary number is outside the string");
 		return graphemeBoundaries[boundaryNumber];
 	}
 
 	function checkCodepointOffset(value:Int):Void {
 		if (value < 0 || value > codepointCount)
-			throw new Exception("Code-point offset is outside the string");
+			throw Exception("Code-point offset is outside the string");
 	}
 
 	function checkRange(start:Int, end:Int):Void {
 		if (start < 0 || end < start || end > codepointCount)
-			throw new Exception("Code-point range is outside the string");
+			throw Exception("Code-point range is outside the string");
 	}
 
 	function paragraphIndexAt(value:Int):Int {
@@ -435,7 +435,7 @@ class TextOffsetMap {
 			else
 				high = middle - 1;
 		}
-		throw new Exception("Grapheme boundary is missing");
+		throw Exception("Grapheme boundary is missing");
 	}
 
 	static function replaceArrayRange<T>(array:Array<T>, start:Int, count:Int,
@@ -720,17 +720,17 @@ class TextOffsetMap {
 			return first;
 		var count = utf8Width(first);
 		if (count == 0 || offset > bytes.length - count)
-			throw new Exception("Invalid UTF-8 text");
+			throw Exception("Invalid UTF-8 text");
 		var value = first & (count == 2 ? 0x1f : count == 3 ? 0x0f : 0x07);
 		for (byteIndex in 1...count) {
 			var next = bytes.get(offset + byteIndex);
 			if (next < 0x80 || next > 0xbf)
-				throw new Exception("Invalid UTF-8 text");
+				throw Exception("Invalid UTF-8 text");
 			value = (value << 6) | (next & 0x3f);
 		}
 		if ((count == 2 && value < 0x80) || (count == 3 && value < 0x800) || (count == 4 && value < 0x10000)
 			|| value > 0x10ffff || (value >= 0xd800 && value <= 0xdfff))
-			throw new Exception("Invalid UTF-8 text");
+			throw Exception("Invalid UTF-8 text");
 		return value;
 	}
 
@@ -738,17 +738,17 @@ class TextOffsetMap {
 		var first = bytes.get(offset);
 		var count = utf8Width(first);
 		if (count == 0 || offset > bytes.length - count)
-			throw new Exception("Invalid UTF-8 text");
+			throw Exception("Invalid UTF-8 text");
 		for (byteIndex in 1...count) {
 			var next = bytes.get(offset + byteIndex);
 			if (next < 0x80 || next > 0xbf)
-				throw new Exception("Invalid UTF-8 text");
+				throw Exception("Invalid UTF-8 text");
 		}
 		if (count >= 3) {
 			var second = bytes.get(offset + 1);
 			if ((first == 0xe0 && second < 0xa0) || (first == 0xed && second >= 0xa0)
 				|| (first == 0xf0 && second < 0x90) || (first == 0xf4 && second >= 0x90))
-				throw new Exception("Invalid UTF-8 text");
+				throw Exception("Invalid UTF-8 text");
 		}
 		return offset + count;
 	}

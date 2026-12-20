@@ -25,8 +25,8 @@ class SampleInstrument implements InstrumentDefinition {
 		if (samples == null || samples.length == 0) throw BindingError.invalidArgument("SampleInstrument.new",
 			"PCM samples must not be empty");
 		this.samples = samples.copy();
-		var env = envelope == null ? new DspEnvelopeOptions() : envelope;
-		options = new NativeDspSampleOptions();
+		var env = envelope == null ? DspEnvelopeOptions() : envelope;
+		options = NativeDspSampleOptions();
 		options.struct_size = NativeDspSampleOptions.byteSize();
 		options.sample_rate = sampleRate;
 		options.channels = channels;

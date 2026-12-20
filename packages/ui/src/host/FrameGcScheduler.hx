@@ -28,10 +28,10 @@ class FrameGcScheduler {
 	public final enabled:Bool;
 
 	/** How many collections ran because the host went idle. */
-	public var idleCollections(default, null):Int = 0;
+	public private(set) var idleCollections:Int = 0;
 
 	/** How many collections ran right after a frame because pressure passed `ForcePressure`. */
-	public var forcedCollections(default, null):Int = 0;
+	public private(set) var forcedCollections:Int = 0;
 
 	var inFrame = false;
 
@@ -51,7 +51,7 @@ class FrameGcScheduler {
 			applyMode(mode, variable);
 		else if (enabled && variable("HL_GC_MIN_TRIGGER") == null)
 			Collector.setMinimumTriggerBytes(MinTriggerBytes);
-		return new FrameGcScheduler(enabled);
+		return FrameGcScheduler(enabled);
 	}
 
 	static function applyMode(mode:CollectorMode, variable:String->Null<String>):Void {

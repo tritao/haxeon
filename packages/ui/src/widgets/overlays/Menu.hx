@@ -38,17 +38,17 @@ import haxeon.ui.theme.ThemeTokens;
 /** Keyboard-focusable popup menu composed from ordinary Haxe buttons. */
 struct Menu implements Stateful<MenuState> implements Equatable {
 	/** The kind of component it is, "menu". */
-	public static final Kind = new StyleType("menu");
+	public static final Kind = StyleType("menu");
 
 	/** The class of each item's button. */
-	public static final ItemClass = new StyleClass("menu-item");
+	public static final ItemClass = StyleClass("menu-item");
 
 	/** The theme's rules for menu items, over its tokens. */
 	public static final Rules:Array<StyleRule> = [
 		ThemeRules.rule(ThemeRules.select(Button.Kind, ItemClass), [
 			StyleValue.width(LayoutAxis.grow()),
 			StyleValue.height(LayoutAxis.fit(30.0)),
-			StyleValue.padding(new Insets(12.0, 5.0, 12.0, 5.0)),
+			StyleValue.padding(Insets(12.0, 5.0, 12.0, 5.0)),
 			StyleValue.background(ThemeRules.Clear)
 		].concat(StyleValue.radiusAll(4.0))),
 		ThemeRules.clearBackground(Button.Kind, ItemClass, StyleState.Disabled),
@@ -100,12 +100,12 @@ struct Menu implements Stateful<MenuState> implements Equatable {
 	}
 
 	public function createState(context:BuildContext):MenuState
-		return new MenuState();
+		return MenuState();
 
 	public function body(context:BuildContext, state:MenuState):haxeon.ui.core.ViewRoot {
 		var children:Array<Keyed> = [];
 		var fonts = context.fonts;
-		var widthCacheKey = new haxeon.ui.core.Key.KeyHash();
+		var widthCacheKey = haxeon.ui.core.Key.KeyHash();
 		widthCacheKey.addInt(context.styleRevision);
 		for (item in items) {
 			if (item.isHeading) continue;
@@ -125,27 +125,27 @@ struct Menu implements Stateful<MenuState> implements Equatable {
 		var itemMove:Null<haxeon.ui.core.UiEvent> = null;
 		for (item in items) {
 			if (item.separatorBefore && children.length > 0) {
-				var separator = new haxeon.ui.widgets.layout.Divider();
-				var separatorContainer = new LayoutStyle();
+				var separator = haxeon.ui.widgets.layout.Divider();
+				var separatorContainer = LayoutStyle();
 				separatorContainer.width = LayoutAxis.grow();
-				children.push(new Keyed(item.key + "-separator",
-					new haxeon.ui.widgets.layout.Padding(separator,
-					new Insets(8.0, 5.0, 8.0, 5.0),
+				children.push(Keyed(item.key + "-separator",
+					haxeon.ui.widgets.layout.Padding(separator,
+					Insets(8.0, 5.0, 8.0, 5.0),
 					separatorContainer)));
 			}
 			if (item.isHeading) {
-				var headingStyle = new LayoutStyle {
+				var headingStyle = LayoutStyle {
 					width = LayoutAxis.grow(),
-					padding = new Insets(12.0, 5.0, 12.0, 4.0)
+					padding = Insets(12.0, 5.0, 12.0, 4.0)
 				};
-				children.push(new Keyed(item.key,
-					new Text(item.label, headingStyle, context.theme.tokens.textSecondary,
+				children.push(Keyed(item.key,
+					Text(item.label, headingStyle, context.theme.tokens.textSecondary,
 					TextStyleOverride.text(11.0))));
 				continue;
 			}
 			// Measurement consumes only padding and typography. Button row gap/direction/alignment do not
 			// contribute here; the final Button supplies those defaults when its body is built.
-			var computed = context.resolveStyle(new StyleTarget(Button.Kind, item.key, ItemClasses),
+			var computed = context.resolveStyle(StyleTarget(Button.Kind, item.key, ItemClasses),
 				null);
 			var itemStyle = computed.toNodeStyle();
 			// The label inherits the item button's text style; measuring it takes the same style the label gets.
@@ -174,14 +174,14 @@ struct Menu implements Stateful<MenuState> implements Equatable {
 					+ itemStyle.padding.right);
 				measurement.dispose();
 			}
-			var label = new MiddleEllipsisText(item.label, false, labelStyle);
-			var itemSemantics = new Semantics(AccessibilityRole.MenuItem, item.label,
+			var label = MiddleEllipsisText(item.label, false, labelStyle);
+			var itemSemantics = Semantics(AccessibilityRole.MenuItem, item.label,
 				actions: AccessibilityAction.Select);
-			var button = new Button(item.label, onClick: () -> {
+			var button = Button(item.label, onClick: () -> {
 				if (item.hasSelectHandler) item.onSelect();
 				if (hasDismissHandler) onDismiss();
 			}, enabled: item.enabled, variant: ButtonVariant.Navigation, classes: [ItemClass],
-				trailingView: item.shortcut != null && !item.shortcut.isEmpty() ? new Text(item.shortcut,
+				trailingView: item.shortcut != null && !item.shortcut.isEmpty() ? Text(item.shortcut,
 				null,
 				context.theme.tokens.textSecondary) : null, labelView: label,
 				semantics: itemSemantics);
@@ -190,7 +190,7 @@ struct Menu implements Stateful<MenuState> implements Equatable {
 				var index = itemIds.length;
 				itemIds.push(null);
 				itemGeometry.push(null);
-				var itemModifier = new RootModifier();
+				var itemModifier = RootModifier();
 				itemModifier.onRoot(root -> itemIds[index] = root.id);
 				itemModifier.onResolved(geometry -> itemGeometry[index] = geometry);
 				itemModifier.on(UiEventKind.PointerMove, event -> {
@@ -202,9 +202,9 @@ struct Menu implements Stateful<MenuState> implements Equatable {
 				});
 				anchor = itemModifier.modify(button);
 			}
-			var tooltip = new Tooltip(anchor, new Text(item.label), 0.0, 28.0, fillAnchor: true,
+			var tooltip = Tooltip(anchor, Text(item.label), 0.0, 28.0, fillAnchor: true,
 				showWhen: () -> label.truncated);
-			children.push(new Keyed(item.key, tooltip));
+			children.push(Keyed(item.key, tooltip));
 		}
 		if (measureWidths) {
 			state.cachedFonts = fonts;
@@ -212,32 +212,32 @@ struct Menu implements Stateful<MenuState> implements Equatable {
 			state.cachedWidthKeyB = widthCacheKey.b;
 			state.cachedWidestItem = widestItem;
 		}
-		var menuStyle = new LayoutStyle();
+		var menuStyle = LayoutStyle();
 		// Include popup padding in the 360px cap and leave 8px at each window edge.
 		var availableWidth = ((context.viewportWidth - 16.0).min(360.0) - 8.0).max(1.0);
 		menuStyle.width = LayoutAxis.fixed(widestItem.min(availableWidth));
 		menuStyle.childGap = 0.0;
-		var content = new Column(children, menuStyle);
-		var popupStyle = new LayoutStyle {
+		var content = Column(children, menuStyle);
+		var popupStyle = LayoutStyle {
 			background = Color.rgba(0.0, 0.0, 0.0, 0.0),
-			padding = new Insets(4.0, 4.0, 4.0, 4.0),
+			padding = Insets(4.0, 4.0, 4.0, 4.0),
 			clipToParent = false
 		};
-		var scrollStyle = new LayoutStyle {
+		var scrollStyle = LayoutStyle {
 			width = menuStyle.width,
 			height = LayoutAxis.fit(0.0, (context.viewportHeight - 24.0).max(1.0))
 		};
-		var scroll = new ScrollView(content, scrollStyle, controller: state.scroll);
+		var scroll = ScrollView(content, scrollStyle, controller: state.scroll);
 		// The menu is the keyboard owner, not its scroll area.
 		var viewportGeometry:Null<ResolvedLayoutItem> = null;
-		var scrollModifier = new RootModifier();
+		var scrollModifier = RootModifier();
 		scrollModifier.focusable = false;
 		scrollModifier.onResolved(geometry -> viewportGeometry = geometry);
-		var popup = new Popup(scrollModifier.modify(scroll), x, y, popupStyle,
-			hasDismissHandler ? onDismiss : null, anchor: new Rect(x, y, 0.0, 0.0),
+		var popup = Popup(scrollModifier.modify(scroll), x, y, popupStyle,
+			hasDismissHandler ? onDismiss : null, anchor: Rect(x, y, 0.0, 0.0),
 			label: "Menu", modal: true, dimBackdrop: false, menuSurface: true, viewportMargin: 8.0,
 			flipHorizontally: true, onOutsideClick:);
-		var menu = new RootModifier();
+		var menu = RootModifier();
 		menu.onRoot(root -> rootId = root.id);
 		// Keep the modal keyboard owner independent of the highlighted action.
 		menu.focusable = true;
@@ -298,7 +298,7 @@ struct Menu implements Stateful<MenuState> implements Equatable {
 		// Capture visits ancestors only; the neutral menu can itself be the target.
 		menu.on(UiEventKind.KeyDown, navigate);
 		menu.on(UiEventKind.KeyRepeat, navigate);
-		menu.semantics = new Semantics(AccessibilityRole.Menu, "Menu", states: AccessibilityState.Modal,
+		menu.semantics = Semantics(AccessibilityRole.Menu, "Menu", states: AccessibilityState.Modal,
 			actions: hasDismissHandler ? AccessibilityAction.Dismiss : AccessibilityAction.empty());
 		if (hasDismissHandler) menu.on(UiEventKind.Activate, event -> {
 			var currentRootId = rootId;
@@ -314,7 +314,7 @@ struct Menu implements Stateful<MenuState> implements Equatable {
  * pointer selects, and the widest item it measured.
  */
 class MenuState {
-	internal final scroll = new haxeon.ui.widgets.scroll.ScrollController();
+	internal final scroll = haxeon.ui.widgets.scroll.ScrollController();
 	internal var initialFocusPending:Bool = true;
 	internal var pointerSelection:Bool = false;
 	internal var cachedFonts:Null<haxeon.ui.FontCollection> = null;
@@ -357,5 +357,5 @@ class MenuItem {
 	}
 	/** A non-interactive section label, excluded from menu keyboard navigation. */
 	public static function section(key:String, label:String, separatorBefore:Bool = false):MenuItem
-		return new MenuItem(key, label, null, false, null, separatorBefore, true);
+		return MenuItem(key, label, null, false, null, separatorBefore, true);
 }

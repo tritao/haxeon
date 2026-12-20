@@ -20,7 +20,7 @@ class Thread<T> {
 	/** How soon it asked the system to run its work, or null for the system's default. */
 	public final urgency:Null<ThreadUrgency>;
 
-	final finished = new Condition();
+	final finished:Condition = Condition();
 	/** The function the thread runs, until it starts running it. */
 	var run:Null<Void->T>;
 	var done = false;
@@ -41,8 +41,8 @@ class Thread<T> {
 	 */
 	public static function spawn<T>(name:String, @:escaping run:Void->T, ?urgency:ThreadUrgency):Thread<T> {
 		if (name == null || name.isEmpty() || run == null)
-			throw new Exception("std.thread.Thread.spawn takes a name and a function");
-		var thread = new Thread<T>(name, run, urgency);
+			throw Exception("std.thread.Thread.spawn takes a name and a function");
+		var thread = Thread<T>(name, run, urgency);
 		thread.exited = nativeThreadSpawn(thread.body);
 		return thread;
 	}
@@ -136,7 +136,7 @@ class Thread<T> {
 		var call = run;
 		run = null;
 		if (call == null)
-			throw new Exception("std.thread.Thread runs its function once");
+			throw Exception("std.thread.Thread runs its function once");
 		var value:T;
 		try {
 			value = call();

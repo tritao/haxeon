@@ -25,19 +25,19 @@ import haxeon.ui.style.StyleSheet.StyleRule;
 /** Text view backed by the NativeUI/Skribidi text layout primitive. */
 struct Text implements View implements Equatable {
 	/** The style type of Text's nodes, "text". */
-	public static final Kind = new StyleType("text");
+	public static final Kind = StyleType("text");
 
 	/** The class of text in `TextRole.Heading`. */
-	public static final HeadingClass = new StyleClass("heading");
+	public static final HeadingClass = StyleClass("heading");
 
 	/** The class of text in `TextRole.Label`. */
-	public static final LabelClass = new StyleClass("label");
+	public static final LabelClass = StyleClass("label");
 
 	/** The class of text in `TextRole.Caption`. */
-	public static final CaptionClass = new StyleClass("caption");
+	public static final CaptionClass = StyleClass("caption");
 
 	/** The class of text in `TextRole.Button`. */
-	public static final ButtonLabelClass = new StyleClass("button-label");
+	public static final ButtonLabelClass = StyleClass("button-label");
 
 	/**
 	 * The theme's rules for the text roles, over its tokens. A role sets only what makes it the role; the rest, the
@@ -66,18 +66,18 @@ struct Text implements View implements Equatable {
 		])
 	];
 
-	static final BodyIdentity = new StyleIdentity(Kind);
-	static final HeadingIdentity = new StyleIdentity(Kind, null, [HeadingClass]);
-	static final LabelIdentity = new StyleIdentity(Kind, null, [LabelClass]);
-	static final CaptionIdentity = new StyleIdentity(Kind, null, [CaptionClass]);
-	static final ButtonLabelIdentity = new StyleIdentity(Kind, null, [ButtonLabelClass]);
+	static final BodyIdentity = StyleIdentity(Kind);
+	static final HeadingIdentity = StyleIdentity(Kind, null, [HeadingClass]);
+	static final LabelIdentity = StyleIdentity(Kind, null, [LabelClass]);
+	static final CaptionIdentity = StyleIdentity(Kind, null, [CaptionClass]);
+	static final ButtonLabelIdentity = StyleIdentity(Kind, null, [ButtonLabelClass]);
 
 	static final RoleTargets:Array<StyleTarget> = [
-		new StyleTarget(Kind),
-		new StyleTarget(Kind, null, [HeadingClass]),
-		new StyleTarget(Kind, null, [LabelClass]),
-		new StyleTarget(Kind, null, [CaptionClass]),
-		new StyleTarget(Kind, null, [ButtonLabelClass])
+		StyleTarget(Kind),
+		StyleTarget(Kind, null, [HeadingClass]),
+		StyleTarget(Kind, null, [LabelClass]),
+		StyleTarget(Kind, null, [CaptionClass]),
+		StyleTarget(Kind, null, [ButtonLabelClass])
 	];
 
 	/** The style target of text in `role`, for a widget that measures text before it builds it. */
@@ -140,7 +140,7 @@ struct Text implements View implements Equatable {
 	/** Text showing `value`, in the theme's body style unless `role` or `textStyle` say otherwise. */
 	public function new(value:String, ?style:LayoutStyle, ?color:Color, ?textStyle:TextStyleOverride, ?role:TextRole) {
 		this.value = value == null ? "" : value;
-		this.style = style == null ? new LayoutStyle() : style;
+		this.style = style == null ? LayoutStyle() : style;
 		this.color = color;
 		this.textStyle = textStyle;
 		this.role = role == null ? TextRole.Body : role;
@@ -167,7 +167,7 @@ struct Text implements View implements Equatable {
 		context.applyStyledFlags(node, identity, computed);
 		node.text = value;
 		applyText(node, computed, textStyle);
-		node.semantics = new Semantics(AccessibilityRole.Text, value);
+		node.semantics = Semantics(AccessibilityRole.Text, value);
 		return node;
 	}
 }

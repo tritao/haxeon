@@ -81,7 +81,7 @@ class ClangInvocation {
 		var parsed:Dynamic;
 		try {
 			parsed = Json.parse(File.getContent(path));
-		} catch (error:Dynamic)
+		} catch (error:haxe.Exception)
 			throw new InternalError('Could not parse compilation database "$path": $error');
 		var entries:Null<Array<Dynamic>> = parsed;
 		if (entries == null)

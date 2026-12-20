@@ -12,28 +12,28 @@ abstract Duration(Float) {
 	/** A span of `value` seconds: throws when `value` is NaN or negative. */
 	public static inline function seconds(value:Float):Duration {
 		if (value.isNaN())
-			throw new Exception("a duration cannot be NaN");
+			throw Exception("a duration cannot be NaN");
 		if (value < 0)
-			throw new Exception('the duration $value seconds is negative');
-		return new Duration(value);
+			throw Exception('the duration $value seconds is negative');
+		return Duration(value);
 	}
 
 	/** A span of `value` milliseconds: throws when `value` is NaN or negative. */
 	public static inline function milliseconds(value:Float):Duration {
 		if (value.isNaN())
-			throw new Exception("a duration cannot be NaN");
+			throw Exception("a duration cannot be NaN");
 		if (value < 0)
-			throw new Exception('the duration $value milliseconds is negative');
-		return new Duration(value / 1000.0);
+			throw Exception('the duration $value milliseconds is negative');
+		return Duration(value / 1000.0);
 	}
 
 	/** The empty span: a timeout that does not wait. */
 	public static inline function zero():Duration
-		return new Duration(0.0);
+		return Duration(0.0);
 
 	/** The span without limit: a timeout that waits as long as it takes. */
 	public static inline function forever():Duration
-		return new Duration(-1.0);
+		return Duration(-1.0);
 
 	/**
 	 * The span a timeout in seconds stands for, as the `Float` timeout parameters take one: a negative count is
@@ -41,8 +41,8 @@ abstract Duration(Float) {
 	 */
 	public static function fromTimeoutSeconds(timeoutSeconds:Float):Duration {
 		if (timeoutSeconds.isNaN())
-			throw new Exception("a timeout cannot be NaN");
-		return timeoutSeconds < 0 ? forever() : new Duration(timeoutSeconds);
+			throw Exception("a timeout cannot be NaN");
+		return timeoutSeconds < 0 ? forever() : Duration(timeoutSeconds);
 	}
 
 	/** The span in seconds, or -1 for `forever`: the `Float` timeout this span stands for. */
@@ -107,7 +107,7 @@ abstract Duration(Float) {
 	@:op(A + B) public static function add(a:Duration, b:Duration):Duration {
 		if (a.isForever() || b.isForever())
 			return forever();
-		return new Duration(a.inSeconds() + b.inSeconds());
+		return Duration(a.inSeconds() + b.inSeconds());
 	}
 
 	/**
@@ -117,6 +117,6 @@ abstract Duration(Float) {
 	@:op(A - B) public static function subtract(a:Duration, b:Duration):Duration {
 		if (notShorter(b, a))
 			return zero();
-		return a.isForever() ? forever() : new Duration(a.inSeconds() - b.inSeconds());
+		return a.isForever() ? forever() : Duration(a.inSeconds() - b.inSeconds());
 	}
 }

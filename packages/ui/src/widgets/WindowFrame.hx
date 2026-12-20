@@ -12,7 +12,7 @@ import nativekit.ffi.NativeKitTypes.WindowDecorationRegionKind;
 
 /** Invisible native resize regions, disabled while maximized or fullscreen. */
 class WindowFrame implements View {
-	static final SlotKey = new haxeon.ui.core.Key("window-frame");
+	static final SlotKey = haxeon.ui.core.Key("window-frame");
 
 	final child:View;
 	final controls:WindowControls;
@@ -49,12 +49,12 @@ class WindowFrame implements View {
 
 	public function build(context:BuildContext):ViewRoot {
 		return context.withSlot(SlotKey, () -> {
-			var style = new LayoutStyle {width = LayoutAxis.grow(), height = LayoutAxis.grow()};
+			var style = LayoutStyle {width = LayoutAxis.grow(), height = LayoutAxis.grow()};
 			var root = context.createNode(context.rootId("frame"), LayoutVisualKind.Box, style);
 			root.add(child.build(context));
 			if (controls.maximized || controls.fullscreen) return root;
 			for (region in resizeRegions(context.viewportWidth, context.viewportHeight)) {
-				var regionStyle = new LayoutStyle {
+				var regionStyle = LayoutStyle {
 					positioning = LayoutPositioning.Absolute,
 					positionX = region.x,
 					positionY = region.y,

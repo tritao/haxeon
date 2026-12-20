@@ -12,9 +12,9 @@ import haxeon.ui.core.View;
 /** Adds layout-engine padding around one child view. */
 class Padding implements View {
 	/** The style type of its node, "padding". */
-	public static final Kind = new StyleType("padding");
+	public static final Kind = StyleType("padding");
 
-	static final SlotKey = new Key("padding");
+	static final SlotKey = Key("padding");
 
 	final styleId:Null<String>;
 	final child:View;
@@ -25,11 +25,11 @@ class Padding implements View {
 
 	/** `child` with `insets` of space around it. */
 	public function new(child:View, ?insets:Insets, ?style:LayoutStyle, ?styleId:String) {
-		if (child == null) throw new Exception("Padding requires a child view");
+		if (child == null) throw Exception("Padding requires a child view");
 		this.styleId = styleId;
 		this.child = child;
-		this.insets = insets == null ? new Insets(0.0, 0.0, 0.0, 0.0) : insets;
-		this.style = style ?? new LayoutStyle();
+		this.insets = insets == null ? Insets(0.0, 0.0, 0.0, 0.0) : insets;
+		this.style = style ?? LayoutStyle();
 		this.style.padding = this.insets;
 	}
 

@@ -11,7 +11,7 @@ import std.text.TextCursor;
 /** Search marking without splitting text runs or changing their wrapping. */
 struct HighlightedText implements Stateful<HighlightedTextState> implements Equatable {
 	/** The kind of component it is, "highlighted-text". */
-	public static final Kind = new StyleType("highlighted-text");
+	public static final Kind = StyleType("highlighted-text");
 
 	final value:String;
 	final query:String;
@@ -38,13 +38,13 @@ struct HighlightedText implements Stateful<HighlightedTextState> implements Equa
 		for (term in splitWhitespace(query.trim().toLowerCase())) {
 			if (term.isEmpty()) continue;
 			var length = term.codePointCount();
-			var cursor = new TextCursor(lower), point = 0;
+			var cursor = TextCursor(lower), point = 0;
 			while (true) {
 				var found = lower.find(term, cursor.index());
 				if (found == null) break;
 				point += lower.slice(cursor.index(), found).codePointCount();
 				result.push({start: point, end: point + length});
-				cursor = new TextCursor(lower, found);
+				cursor = TextCursor(lower, found);
 				cursor.skipText(term);
 				point += length;
 			}
@@ -62,7 +62,7 @@ struct HighlightedText implements Stateful<HighlightedTextState> implements Equa
 
 	static function splitWhitespace(text:String):Array<String> {
 		var parts:Array<String> = [];
-		var cursor = new TextCursor(text);
+		var cursor = TextCursor(text);
 		while (!cursor.atEnd()) {
 			cursor.skipWhile(isWhitespace);
 			if (cursor.atEnd()) break;
@@ -88,10 +88,10 @@ struct HighlightedText implements Stateful<HighlightedTextState> implements Equa
 	}
 
 	public function createState(context:BuildContext):HighlightedTextState
-		return new HighlightedTextState();
+		return HighlightedTextState();
 
 	public function body(context:BuildContext, state:HighlightedTextState):ViewRoot {
-		var node = new Text(value, style, color, textStyle, role).makeNode(context);
+		var node = Text(value, style, color, textStyle, role).makeNode(context);
 		var ranges = matches(value, query);
 		var fonts = context.fonts;
 		if (ranges.length == 0 || fonts == null) return node;
@@ -116,7 +116,7 @@ class HighlightedTextState implements Disposable {
 	internal function layout(fonts:FontCollection):SearchTextLayout {
 		var current = made;
 		if (current != null) return current;
-		var layout = new SearchTextLayout(fonts);
+		var layout = SearchTextLayout(fonts);
 		made = layout;
 		return layout;
 	}
@@ -140,18 +140,18 @@ internal class SearchTextLayout implements Disposable {
 	var query:String = "";
 	var foreground:Color = Color.rgba(0, 0, 0, 0);
 	public function new(fonts:FontCollection) {
-		text = new TextStyle();
-		paragraph = new ParagraphStyle();
+		text = TextStyle();
+		paragraph = ParagraphStyle();
 		layout = TextLayout.create(fonts, "", 100000, text, paragraph);
-		measurement = new LayoutMeasuredContent(constraints -> {
+		measurement = LayoutMeasuredContent(constraints -> {
 			var width = constraints.maxWidth.clamp(1, 100000);
 			if (layout.width != width) layout.update(value, width, text, paragraph);
 			var size = layout.measure();
-			return new LayoutMeasureResult(width.min(size.width), size.height);
+			return LayoutMeasureResult(width.min(size.width), size.height);
 		});
-		content = new LayoutRenderableContent(measurement, (canvas, _) -> {
-			for (range in ranges) for (rect in layout.selectionRects(new TextPosition(range.start, 0),
-				new TextPosition(range.end, 0)))
+		content = LayoutRenderableContent(measurement, (canvas, _) -> {
+			for (range in ranges) for (rect in layout.selectionRects(TextPosition(range.start, 0),
+				TextPosition(range.end, 0)))
 				canvas.fillRectIfPositive(rect, highlight);
 			canvas.drawText(layout, 0, 0);
 		});

@@ -14,22 +14,23 @@ class Signal<T> extends ReactiveSource {
 	 * The value. Reading it inside a tracked computation makes that computation depend on the signal; writing a value
 	 * that differs (as `Equality.sameForChange` decides) invalidates what read it.
 	 */
-	public var value(get, set):T;
-	inline function get_value():T {
-		recordRead();
-		return current;
+	public var value:T {
+		inline get {
+			recordRead();
+			return current;
+		}
+		set(value) {
+			ReactiveRuntime.assertSignalWritable(this);
+			var changed = !std.Equality.sameForChange(current, value);
+			current = value;
+			if (changed) {
+				bumpVersion();
+				invalidateReaders();
+			}
+			return current;
+		}
 	}
 
-	function set_value(value:T):T {
-		ReactiveRuntime.assertSignalWritable(this);
-		var changed = !std.Equality.sameForChange(current, value);
-		current = value;
-		if (changed) {
-			bumpVersion();
-			invalidateReaders();
-		}
-		return current;
-	}
 
 	/** Writes `value`, as assigning `value` does, and returns it. */
 	public function update(value:T):T

@@ -10,7 +10,7 @@ class ReactiveRuntime {
 	static var creationLog:Null<ReactiveCreationLog>;
 	#else
 	static final ownerClaimed:Bool = reactiveClaimOwner();
-	static final creationLogs = new std.thread.ThreadLocal<ReactiveCreationLog>();
+	static final creationLogs = std.thread.ThreadLocal<ReactiveCreationLog>();
 	#end
 	static final pendingEffects:Array<Effect> = [];
 	static var flushing:Bool = false;
@@ -20,7 +20,7 @@ class ReactiveRuntime {
 	static var flushFirstError:Null<Exception> = null;
 	static var flushHasError:Bool = false;
 	/** Additional failures from the last non-empty flush, after the first error. */
-	public static var lastFlushSuppressedErrors(default, null):Int = 0;
+	public static private(set) var lastFlushSuppressedErrors:Int = 0;
 
 	/**
 	 * While set, told of every write that invalidates a reader, with the source written: for a caller that must say why a
@@ -33,7 +33,7 @@ class ReactiveRuntime {
 	 * A counter `changed` advances, for retained computations outside the dependency graph to tell that something
 	 * changed.
 	 */
-	public static var version(default, null):Int = 0;
+	public static private(set) var version:Int = 0;
 
 	/** Compiler-generated field reads branch on this once before loading per-object tracking state. */
 	public static function isTracking():Bool {
@@ -74,7 +74,7 @@ class ReactiveRuntime {
 		if (!isTracking()) return;
 		var log = currentCreationLog();
 		if (log == null) {
-			log = new ReactiveCreationLog();
+			log = ReactiveCreationLog();
 			#if wasm
 			creationLog = log;
 			#else
@@ -100,7 +100,7 @@ class ReactiveRuntime {
 	@:allow(std.reactive.ReactiveDependencySet) static function claimSubscriptionOwner(source:ReactiveSource,
 			fieldBit:Int):Void {
 		if (!isOwnerThread())
-			throw new Exception('Cannot subscribe to reactive field $fieldBit from a non-owner thread');
+			throw Exception('Cannot subscribe to reactive field $fieldBit from a non-owner thread');
 	}
 
 	static function isOwnerThread():Bool {
@@ -113,7 +113,7 @@ class ReactiveRuntime {
 
 
 	/** Creates a source once, using the concrete object's Observable layout. */
-	public static function createObservableSource(fieldCount:Int):ObservableSource return new ObservableSource(fieldCount);
+	public static function createObservableSource(fieldCount:Int):ObservableSource return ObservableSource(fieldCount);
 
 	/** Shared slow path for a tracked Observable read. */
 	public static function recordObservableRead(source:ObservableSource,
@@ -129,14 +129,14 @@ class ReactiveRuntime {
 
 	/** Enter tracking for a direct method call; callers restore the returned value on success and failure. */
 	public static function enterTracking(collector:ReactiveCollector):TrackingFrame {
-		if (collector == null) throw new Exception("Reactive tracking requires a collector");
+		if (collector == null) throw Exception("Reactive tracking requires a collector");
 		var previous = currentCollector();
 		var log = currentCreationLog();
 		var previousStart = log == null ? 0 : log.start;
 		var previousCount = log == null ? 0 : log.count;
 		if (log != null) log.start = previousCount;
 		setCollector(collector);
-		return new TrackingFrame(previous, previousStart, previousCount);
+		return TrackingFrame(previous, previousStart, previousCount);
 	}
 
 	/**
@@ -152,7 +152,7 @@ class ReactiveRuntime {
 	 * back after, also when `run` throws.
 	 */
 	public static function withTracking<T>(collector:ReactiveCollector, run:Void->T):T {
-		if (run == null) throw new Exception("Reactive tracking requires a computation");
+		if (run == null) throw Exception("Reactive tracking requires a computation");
 		var frame = enterTracking(collector);
 		try {
 			var result = run();
@@ -208,10 +208,10 @@ class ReactiveRuntime {
 
 	/** Signal writes are forbidden in every tracking invocation. */
 	public static function assertSignalWritable(source:ReactiveSource, ?operation:String):Void {
-		if (isTracking()) throw new Exception("Cannot write " + (operation
+		if (isTracking()) throw Exception("Cannot write " + (operation
 			== null ? "a signal, State or Observable field" : operation) + " inside a reactive tracking scope");
 		if (source.hasFieldReaders(0)
-			&& !isOwnerThread()) throw new Exception("Cannot write Signal.value from a non-owner thread");
+			&& !isOwnerThread()) throw Exception("Cannot write Signal.value from a non-owner thread");
 	}
 
 	/** 0 permits a write, 1 rejects a tracked write, and 2 rejects a write by another thread. */
@@ -248,7 +248,7 @@ class ReactiveRuntime {
 					pendingEffects[i].pending = false;
 				if (!flushHasError) {
 					flushFirstError =
-						new Exception("Reactive effect flush exceeded maximum iterations (possible cycle)");
+						Exception("Reactive effect flush exceeded maximum iterations (possible cycle)");
 					flushHasError = true;
 				}
 				break;

@@ -33,7 +33,7 @@ class Batch implements Disposable {
 		renderer.ensureLive();
 		var made = NativeKitGpu.nkgpu_batch_begin(renderer.nativeHandle());
 		GpuResult.check(made.status, "batch.begin");
-		return new Batch(renderer, made.out_batch);
+		return Batch(renderer, made.out_batch);
 	}
 
 	/** Appends a window-surface pass to this batch. */
@@ -104,7 +104,7 @@ class Batch implements Disposable {
 		ensureLive();
 		var made = NativeKitGpu.nkgpu_frame_step_batch(renderer.nativeHandle(), value);
 		GpuResult.check(made.status, "batch.frameStep");
-		return new SurfaceFrameStep(made.out_step);
+		return SurfaceFrameStep(made.out_step);
 	}
 
 	public function dispose():Void {

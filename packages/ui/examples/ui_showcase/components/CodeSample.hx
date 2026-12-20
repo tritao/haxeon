@@ -7,5 +7,5 @@ import haxeon.ui.widgets.text.Text;
 /** Syntax-colored snippet line for the inspector's API documentation view. */
 class CodeSample {
 	public static function build(key:String, code:String, color:Color):Keyed
-		return new Keyed(key, new Text(code, null, color));
+		return Keyed(key, Text(code, null, color));
 }

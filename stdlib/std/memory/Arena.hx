@@ -73,7 +73,7 @@ class Arena implements Disposable {
 	 */
 	public function new(initialCapacity:Int = 65536) {
 		if (initialCapacity <= 0 || initialCapacity > MAX_BYTES)
-			throw new Exception('an arena must start with 1 to $MAX_BYTES bytes, not $initialCapacity');
+			throw Exception('an arena must start with 1 to $MAX_BYTES bytes, not $initialCapacity');
 		this.initialCapacity = initialCapacity;
 		// The first chunk, entered, as `addChunk` then `enterFirst` would leave it.
 		nextCapacity = grown(initialCapacity);
@@ -91,7 +91,7 @@ class Arena implements Disposable {
 	 */
 	public function allocBytes(byteLength:Int, align:Int = 8):ArenaBytes {
 		var at = place(byteLength, align);
-		return new ArenaBytes(chunk, at, byteLength);
+		return ArenaBytes(chunk, at, byteLength);
 	}
 
 	/** `count` 32-bit integers, 4-aligned; zero or reused, as `allocBytes`'s bytes. */
@@ -99,7 +99,7 @@ class Arena implements Disposable {
 		if (count < 0 || count > MAX_BYTES >> 2)
 			invalidCount(count);
 		var at = place(count << 2, 4);
-		return new ArenaInts(chunk, at, count);
+		return ArenaInts(chunk, at, count);
 	}
 
 	/** `count` 64-bit floats, 8-aligned; zero or reused, as `allocBytes`'s bytes. */
@@ -107,7 +107,7 @@ class Arena implements Disposable {
 		if (count < 0 || count > MAX_BYTES >> 3)
 			invalidCount(count);
 		var at = place(count << 3, 8);
-		return new ArenaFloats(chunk, at, count);
+		return ArenaFloats(chunk, at, count);
 	}
 
 	/**
@@ -120,13 +120,13 @@ class Arena implements Disposable {
 		if (count < 0 || stride > 0 && count > MAX_BYTES / stride)
 			invalidCount(count);
 		var at = place(count * stride, Bytes.alignOf<T>());
-		return new ArenaSlice<T>(chunk, at, count);
+		return ArenaSlice<T>(chunk, at, count);
 	}
 
 	/** The arena's position now, for `restore` to give back everything allocated after it. */
 	public function save():ArenaMark {
 		checkOpen();
-		return new ArenaMark(this, current, entries[current], position);
+		return ArenaMark(this, current, entries[current], position);
 	}
 
 	/**
@@ -140,7 +140,7 @@ class Arena implements Disposable {
 		if (mark.arena != this || index < 0 || index > current || entries[index] != mark.stamp
 			|| mark.stamp - entries[0] < 0 || mark.position < 0
 			|| mark.position > (index == current ? position : chunks[index].length))
-			throw new Exception("the mark is not an open scope of this arena");
+			throw Exception("the mark is not an open scope of this arena");
 		// The chunks after the mark's leave the path: a mark saved in one of them was in a scope that has ended.
 		for (later in index + 1...current + 1)
 			entries[later] = entries[0] - 1;
@@ -221,9 +221,9 @@ class Arena implements Disposable {
 	function placeInNextChunk(byteLength:Int, align:Int):Int {
 		checkOpen();
 		if (byteLength < 0 || byteLength > MAX_BYTES)
-			throw new Exception('an arena allocation must be from 0 to $MAX_BYTES bytes, not $byteLength');
+			throw Exception('an arena allocation must be from 0 to $MAX_BYTES bytes, not $byteLength');
 		if (align <= 0 || align > MAX_ALIGNMENT || (align & (align - 1)) != 0)
-			throw new Exception('an arena alignment must be a power of two up to $MAX_ALIGNMENT, not $align');
+			throw Exception('an arena alignment must be a power of two up to $MAX_ALIGNMENT, not $align');
 		// Nothing fits after the aligned position, and nothing needs to: an empty view at the end of the chunk.
 		if (byteLength == 0)
 			return limit;
@@ -250,7 +250,7 @@ class Arena implements Disposable {
 		var growNext = byteLength <= nextCapacity;
 		var size = growNext ? nextCapacity : byteLength;
 		if (size > MAX_BYTES - capacity)
-			throw new Exception('an arena holds at most $MAX_BYTES bytes, and $size more would pass it');
+			throw Exception('an arena holds at most $MAX_BYTES bytes, and $size more would pass it');
 		var allocated = Bytes.alloc(size);
 		if (growNext)
 			nextCapacity = grown(nextCapacity);
@@ -271,14 +271,14 @@ class Arena implements Disposable {
 
 	function checkOpen():Void {
 		if (isDisposed())
-			throw new Exception("the arena is disposed");
+			throw Exception("the arena is disposed");
 	}
 
 	static function grown(size:Int):Int
 		return size >= GROWN_CHUNK ? size : (size > GROWN_CHUNK >> 1 ? GROWN_CHUNK : size << 1);
 
 	static function invalidCount(count:Int):Void
-		throw new Exception('an arena allocation of $count elements is negative or too large');
+		throw Exception('an arena allocation of $count elements is negative or too large');
 }
 
 /** A position in an `Arena`, which `restore` returns to. */
@@ -381,7 +381,7 @@ struct ArenaBytes {
 	public inline function view(position:Int, count:Int):ArenaBytes {
 		if (position < 0 || count < 0 || count > length - position)
 			outsideView();
-		return new ArenaBytes(chunk, offset + position, count);
+		return ArenaBytes(chunk, offset + position, count);
 	}
 
 	/** A copy of the bytes, which the arena does not own. */
@@ -480,13 +480,13 @@ struct ArenaFloats {
  */
 abstract ArenaSlice<T>(ArenaSliceView) {
 	/** The number of values. */
-	public var length(get, never):Int;
+	public var length:Int {
+		inline get return this.length;
+	}
 
 	internal inline function new(chunk:Bytes, offset:Int, length:Int)
-		this = new ArenaSliceView(chunk, offset, length);
+		this = ArenaSliceView(chunk, offset, length);
 
-	inline function get_length():Int
-		return this.length;
 
 	/** The value at `index`. */
 	public inline function get(index:Int):T {
@@ -506,7 +506,7 @@ abstract ArenaSlice<T>(ArenaSliceView) {
 	public inline function slice(start:Int, length:Int):ArenaSlice<T> {
 		if (start < 0 || length < 0 || length > this.length - start)
 			outsideView();
-		return new ArenaSlice<T>(this.chunk, this.offset + start * Bytes.sizeOf<T>(), length);
+		return ArenaSlice<T>(this.chunk, this.offset + start * Bytes.sizeOf<T>(), length);
 	}
 
 	/** Sets every byte of every value to zero: each number zero, each Bool false. */
@@ -534,4 +534,4 @@ struct ArenaSliceView {
 
 /** What a view's accessors throw for a position, index or range outside the view, a misuse. */
 function outsideView():Void
-	throw new Exception("the position or range is outside the arena view");
+	throw Exception("the position or range is outside the arena view");

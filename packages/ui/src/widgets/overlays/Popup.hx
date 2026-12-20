@@ -28,34 +28,34 @@ import haxeon.ui.Insets;
 
 /** Parent-sized popup layer with optional modal focus and outside-click dismissal. */
 class Popup implements View {
-	static final SlotKey = new haxeon.ui.core.Key("popup");
+	static final SlotKey = haxeon.ui.core.Key("popup");
 
 	/** The style type of the popup's root, "popup". */
-	public static final Kind = new StyleType("popup");
+	public static final Kind = StyleType("popup");
 
 	/** The ID style rules select it by, or null. */
 	public final styleId:Null<String>;
 
 	/** The style type of its backdrop, "popup-backdrop". */
-	public static final BackdropType = new StyleType("popup-backdrop");
+	public static final BackdropType = StyleType("popup-backdrop");
 
 	/** The style type of its content panel, "popup-content". */
-	public static final ContentType = new StyleType("popup-content");
+	public static final ContentType = StyleType("popup-content");
 
 	/** The theme's rules for the popup, over its tokens. */
 	public static final Rules:Array<StyleRule> = [
 		ThemeRules.rule(ThemeRules.select(ContentType), [
-			StyleValue.padding(new Insets(8.0, 8.0, 8.0, 8.0)),
+			StyleValue.padding(Insets(8.0, 8.0, 8.0, 8.0)),
 			StyleValue.colorToken(StyleProperty.Background, \ThemeTokens.surface)
 		].concat(StyleValue.radiusAll(5.0))),
 		ThemeRules.background(BackdropType, \ThemeTokens.overlayBackdrop)
 	];
 
 	/* A backdrop that does not dim. */
-	static final BackdropSource = new StyleSource("local", "popup-backdrop", -1, "local");
+	static final BackdropSource = StyleSource("local", "popup-backdrop", -1, "local");
 
 	/* A menu surface's own panel values. */
-	static final MenuSurfaceSource = new StyleSource("local", "popup-content", -1, "local");
+	static final MenuSurfaceSource = StyleSource("local", "popup-content", -1, "local");
 
 	final child:View;
 
@@ -107,7 +107,7 @@ class Popup implements View {
 
 	/** Called when the user dismisses it; the caller removes it. */
 	public final onDismiss:Void->Void;
-	internal var hasDismissHandler(default, null):Bool;
+	internal private(set) var hasDismissHandler:Bool;
 
 	/**
 	 * A popup showing `child` at (`x`, `y`) in its parent; the rest is given by name (`label: "Menu", modal: false`).
@@ -128,11 +128,11 @@ class Popup implements View {
 			?onOutsideClick:UiEvent->Bool, ?styleId:String) {
 		this.styleId = styleId;
 		if (child == null || !finite(x)
-			|| !finite(y)) throw new Exception("Popup requires content and a finite parent-relative position");
+			|| !finite(y)) throw Exception("Popup requires content and a finite parent-relative position");
 		this.child = child;
 		this.x = x;
 		this.y = y;
-		this.style = style ?? new LayoutStyle();
+		this.style = style ?? LayoutStyle();
 		hasDismissHandler = onDismiss != null;
 		this.onDismiss = onDismiss == null ? () -> {}
 			: onDismiss;
@@ -152,7 +152,7 @@ class Popup implements View {
 
 	public function build(context:BuildContext):ViewRoot {
 		return context.withSlot(SlotKey, () -> {
-			var rootStyle = new LayoutStyle {
+			var rootStyle = LayoutStyle {
 				width = LayoutAxis.grow(),
 				height = LayoutAxis.grow(),
 				positioning = LayoutPositioning.Absolute,
@@ -161,12 +161,12 @@ class Popup implements View {
 			};
 			var rootId = context.rootId("popup-layer");
 			var root = context.styled(rootId, LayoutVisualKind.Box,
-				new StyleIdentity(Kind, styleId), rootStyle);
+				StyleIdentity(Kind, styleId), rootStyle);
 			root.hitTestSelf = false;
 			root.focusTrap = modal;
-			if (label != null) root.semantics = new Semantics(AccessibilityRole.Group, label);
+			if (label != null) root.semantics = Semantics(AccessibilityRole.Group, label);
 
-			var backdropStyle = new LayoutStyle {
+			var backdropStyle = LayoutStyle {
 				width = LayoutAxis.grow(),
 				height = LayoutAxis.grow(),
 				positioning = LayoutPositioning.Absolute,
@@ -176,7 +176,7 @@ class Popup implements View {
 			var color = backdropColor == null ? context.theme.tokens.overlayBackdrop : cast backdropColor;
 			backdropStyle.background = modal && dimBackdrop ? color : Color.rgba(0.0, 0.0, 0.0, 0.0);
 			var backdropId = context.id("backdrop");
-			var backdropIdentity = new StyleIdentity(BackdropType, "backdrop");
+			var backdropIdentity = StyleIdentity(BackdropType, "backdrop");
 			var backdropComputed = context.resolveStyled(backdropId, backdropIdentity, backdropStyle);
 			if (!modal || !dimBackdrop) {
 				var edited = backdropComputed.edit();
@@ -200,7 +200,7 @@ class Popup implements View {
 			panelStyle.positionY = anchor == null ? y : 0.0;
 			panelStyle.zIndex = layerZIndex + 1;
 			var panelId = context.id("popup-content");
-			var panelIdentity = new StyleIdentity(ContentType, styleId);
+			var panelIdentity = StyleIdentity(ContentType, styleId);
 			var panelComputed = context.resolveStyled(panelId, panelIdentity, panelStyle);
 			if (menuSurface) {
 				var source = MenuSurfaceSource;
@@ -221,9 +221,9 @@ class Popup implements View {
 			var panel = context.createResolvedNode(panelId, LayoutVisualKind.Box, panelComputed.toNodeStyle());
 			context.applyStyled(panel, panelIdentity, panelComputed);
 			var content = context.withStyleParent(panelComputed,
-				() -> context.buildKeyed(new Key("content"), child));
+				() -> context.buildKeyed(Key("content"), child));
 			// Below the anchor, above it when there is more room there, and kept inside the layer.
-			if (anchor != null) panel.anchor = new LayoutAnchor(AnchorTarget.Area(anchor),
+			if (anchor != null) panel.anchor = LayoutAnchor(AnchorTarget.Area(anchor),
 				side: AnchorSide.Below,
 				flip: true, flipCross: flipHorizontally, within: AnchorBounds.Node(root.id.value),
 				margin: viewportMargin.max(0.0));

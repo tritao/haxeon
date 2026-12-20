@@ -33,31 +33,31 @@ class SettingsStore implements Observable {
 	/** Where values are saved; null keeps them in memory only. */
 	public final file:Null<String>;
 	/** Increases on every change, for views that cache what they show. */
-	public var revision(default, null):Int;
+	public private(set) var revision:Int;
 	/** Why the last load or save failed, or null when it worked. */
-	public var lastError(default, null):Null<String>;
+	public private(set) var lastError:Null<String>;
 
 	final overrides:Map<String, PropertyValue>;
-	final restartBaseline:Map<String, PropertyValue> = new Map();
+	final restartBaseline:Map<String, PropertyValue> = Map();
 	final unknown:Map<String, JsonValue>;
 	final state:Map<String, JsonValue>;
 	final listeners:Array<SettingsListener>;
 	/** One per setting read so far, advanced when it changes: a view that read a setting runs again when it does. */
-	@:unobservable final versions:Map<String, Signal<Int>> = new Map();
+	@:unobservable final versions:Map<String, Signal<Int>> = Map();
 	var batchDepth:Int;
 	var dirty:Bool;
 
 	/** A store over `registry`, loading `file` when given. */
 	public function new(registry:SettingsRegistry, ?file:String) {
 		if (registry == null)
-			throw new Exception("Settings stores require a registry");
+			throw Exception("Settings stores require a registry");
 		this.registry = registry;
 		this.file = file;
 		revision = 0;
 		lastError = null;
-		overrides = new Map();
-		unknown = new Map();
-		state = new Map();
+		overrides = Map();
+		unknown = Map();
+		state = Map();
 		listeners = [];
 		batchDepth = 0;
 		dirty = false;
@@ -97,28 +97,28 @@ class SettingsStore implements Observable {
 	public function getBool(path:String):Bool
 		return switch (get(path)) {
 			case Bool(value): value;
-			default: throw new Exception('Setting "$path" is not a Bool');
+			default: throw Exception('Setting "$path" is not a Bool');
 		};
 
 	/** An Int setting's value. Throws when the setting is not an Int. */
 	public function getInt(path:String):Int
 		return switch (get(path)) {
 			case Int(value): value;
-			default: throw new Exception('Setting "$path" is not an Int');
+			default: throw Exception('Setting "$path" is not an Int');
 		};
 
 	/** A Float setting's value. Throws when the setting is not a Float. */
 	public function getFloat(path:String):Float
 		return switch (get(path)) {
 			case Float(value): value;
-			default: throw new Exception('Setting "$path" is not a Float');
+			default: throw Exception('Setting "$path" is not a Float');
 		};
 
 	/** The text of a Text setting or the option key of an Enum setting. */
 	public function getString(path:String):String
 		return switch (get(path)) {
 			case Text(value) | Enum(value): value;
-			default: throw new Exception('Setting "$path" is not Text or Enum');
+			default: throw Exception('Setting "$path" is not Text or Enum');
 		};
 
 	/** Stores the value and returns null, or returns why it was refused and leaves the setting alone. */
@@ -173,8 +173,8 @@ class SettingsStore implements Observable {
 	 */
 	public function onChanged(prefix:String, @:escaping listener:String->Void):Void->Void {
 		if (listener == null)
-			throw new Exception("Settings listeners cannot be null");
-		var entry = new SettingsListener(prefix == null ? "" : prefix, listener);
+			throw Exception("Settings listeners cannot be null");
+		var entry = SettingsListener(prefix == null ? "" : prefix, listener);
 		listeners.push(entry);
 		return () -> listeners.remove(entry);
 	}
@@ -186,7 +186,7 @@ class SettingsStore implements Observable {
 	/** Saves application state under the key; null (or a JSON `Null`) removes it. Listeners are not told. */
 	public function setState(key:String, value:Null<JsonValue>):Void {
 		if (key == null || key.isEmpty())
-			throw new Exception("State keys cannot be empty");
+			throw Exception("State keys cannot be empty");
 		if (value == null || value.match(JsonValue.Null))
 			state.remove(key);
 		else
@@ -224,19 +224,19 @@ class SettingsStore implements Observable {
 		if (file == null)
 			return true;
 		// A path both saved unknown and now set cannot happen: adopting a definition takes its path out of `unknown`.
-		var values = [for (path => value in unknown) new JsonField(path, value)];
+		var values = [for (path => value in unknown) JsonField(path, value)];
 		for (path => value in overrides) {
 			var encoded = encode(value);
 			if (encoded != null)
-				values.push(new JsonField(path, encoded));
+				values.push(JsonField(path, encoded));
 		}
 		values.sort(byName);
-		var saved = [for (key => value in state) new JsonField(key, value)];
+		var saved = [for (key => value in state) JsonField(key, value)];
 		saved.sort(byName);
 		var document = JsonValue.Object(JsonObject.of([
-			new JsonField("version", JsonValue.Integer(FORMAT_VERSION)),
-			new JsonField("values", JsonValue.Object(JsonObject.of(values))),
-			new JsonField("state", JsonValue.Object(JsonObject.of(saved)))
+			JsonField("version", JsonValue.Integer(FORMAT_VERSION)),
+			JsonField("values", JsonValue.Object(JsonObject.of(values))),
+			JsonField("state", JsonValue.Object(JsonObject.of(saved)))
 		]));
 		var parent = Path.of(file).parent();
 		if (parent != null) {
@@ -311,7 +311,7 @@ class SettingsStore implements Observable {
 	function observe(path:String):Void {
 		var version = versions.get(path);
 		if (version == null) {
-			version = new Signal(0);
+			version = Signal(0);
 			versions.set(path, version);
 		}
 		_ = version.value;
@@ -333,7 +333,7 @@ class SettingsStore implements Observable {
 	function require(path:String):SettingDefinition {
 		var definition = registry.get(path);
 		if (definition == null)
-			throw new Exception('Unknown setting "$path"');
+			throw Exception('Unknown setting "$path"');
 		return definition;
 	}
 

@@ -59,13 +59,13 @@ class CommandMenu implements View {
 			if (command == null)
 				continue;
 			var capturedId = commandId;
-			items.push(new MenuItem(capturedId, command.label, () -> {
+			items.push(MenuItem(capturedId, command.label, () -> {
 				var result = commands.executeContext(capturedId, actualContext);
 				if (onResult != null)
 					onResult(result);
 			}, command.isEnabled(actualContext)));
 		}
-		var menu = new Menu(items, x, y, onDismiss, selectFirstOnOpen:);
+		var menu = Menu(items, x, y, onDismiss, selectFirstOnOpen:);
 		return menu.build(context);
 	}
 }

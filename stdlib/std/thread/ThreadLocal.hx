@@ -8,7 +8,13 @@ package std.thread;
 @:threadSafe
 class ThreadLocal<T> {
 	/** The calling thread's value, or null before it sets one. */
-	public var value(get, set):Null<T>;
+	public var value:Null<T> {
+		get return nativeTlsGet(handle);
+		set(value) {
+			nativeTlsSet(handle, value);
+			return value;
+		}
+	}
 
 	final handle:hl.Abstract<"hl_tls">;
 
@@ -16,13 +22,7 @@ class ThreadLocal<T> {
 	public function new()
 		handle = nativeTlsAlloc(true);
 
-	function get_value():Null<T>
-		return nativeTlsGet(handle);
 
-	function set_value(value:Null<T>):Null<T> {
-		nativeTlsSet(handle, value);
-		return value;
-	}
 }
 
 @:hlNative("std", "tls_alloc")

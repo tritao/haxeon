@@ -53,7 +53,7 @@ class AudioBank implements Disposable {
 		validateResource(resource);
 		ensureNameAvailable(name);
 		var asset = cache.load(resource);
-		var entry = new AudioBankEntry(name, resource, asset, 0);
+		var entry = AudioBankEntry(name, resource, asset, 0);
 		entries.push(entry);
 		notifyState(entry);
 		return entry;
@@ -66,7 +66,7 @@ class AudioBank implements Disposable {
 		validateResource(resource);
 		ensureNameAvailable(name);
 		var loaded:ResourceCacheLoad = cache.loadAsync(resource);
-		var entry = new AudioBankEntry(name, resource, loaded.asset, loaded.request);
+		var entry = AudioBankEntry(name, resource, loaded.asset, loaded.request);
 		entries.push(entry);
 		// A cache hit may already be ready and deliberately emits no event.
 		notifyState(entry);

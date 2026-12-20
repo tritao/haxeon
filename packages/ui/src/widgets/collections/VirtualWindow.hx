@@ -30,7 +30,7 @@ internal class VirtualRange {
 	public var after:Float = 0.0;
 
 	/** The content's box, as large as every row: the window shows a part of it. */
-	public var contentStyle:LayoutStyle = new LayoutStyle();
+	public var contentStyle:LayoutStyle = LayoutStyle();
 
 	/** Set when a row kept under its key may show something else, such as a new extent: the window describes every row. */
 	public var rowsChanged:Bool = false;
@@ -63,11 +63,11 @@ internal interface VirtualRows {
  */
 internal struct VirtualWindow implements Stateful<VirtualWindowState> implements Equatable {
 	/** The kind of component it is, "virtual-window". */
-	public static final Kind = new StyleType("virtual-window");
+	public static final Kind = StyleType("virtual-window");
 
-	static final ContentKey = new Key("virtual-content");
-	static final BeforeKey = new Key("before");
-	static final AfterKey = new Key("after");
+	static final ContentKey = Key("virtual-content");
+	static final BeforeKey = Key("before");
+	static final AfterKey = Key("after");
 
 	final rows:VirtualRows;
 	final generation:Int;
@@ -87,7 +87,7 @@ internal struct VirtualWindow implements Stateful<VirtualWindowState> implements
 	}
 
 	public function createState(context:BuildContext):VirtualWindowState
-		return new VirtualWindowState();
+		return VirtualWindowState();
 
 	public function body(context:BuildContext, state:VirtualWindowState):ViewRoot {
 		var range = state.range;
@@ -99,7 +99,7 @@ internal struct VirtualWindow implements Stateful<VirtualWindowState> implements
 		for (index in range.first...range.last) {
 			// Prefixed, so a row's key never meets the spacers'.
 			var key = "item:" + rows.rowKey(index);
-			if (state.seen.exists(key)) throw new Exception('A virtual collection has two rows with the key $key');
+			if (state.seen.exists(key)) throw Exception('A virtual collection has two rows with the key $key');
 			state.seen.set(key, true);
 			keys.push(key);
 		}
@@ -120,12 +120,12 @@ internal struct VirtualWindow implements Stateful<VirtualWindowState> implements
 
 	function buildAll(context:BuildContext, state:VirtualWindowState):RenderNode {
 		var range = state.range;
-		var views:Array<Keyed> = [new Keyed("before", spacer(range.before))];
+		var views:Array<Keyed> = [Keyed("before", spacer(range.before))];
 		for (offset in 0...state.nextKeys.length) {
 			var key = state.nextKeys[offset];
-			views.push(new Keyed(key, rows.rowView(range.first + offset, key)));
+			views.push(Keyed(key, rows.rowView(range.first + offset, key)));
 		}
-		views.push(new Keyed("after", spacer(range.after)));
+		views.push(Keyed("after", spacer(range.after)));
 		var style = range.contentStyle;
 		style.direction = LayoutDirection.TopToBottom;
 		// The column sits at the slot `patch` keeps it in, so a fresh build and a patched one name the same nodes.
@@ -169,7 +169,7 @@ internal struct VirtualWindow implements Stateful<VirtualWindowState> implements
 			var index = range.first + offset;
 			var node = kept.get(keys[offset]);
 			if (node != null) rows.keepRow(context, index, node);
-			else node = @:privateAccess context.buildKeyed(new Key(keys[offset]),
+			else node = @:privateAccess context.buildKeyed(Key(keys[offset]),
 				rows.rowView(index, keys[offset])).node();
 			var at = offset + 1;
 			if (column.children[at] == node) continue;
@@ -181,7 +181,7 @@ internal struct VirtualWindow implements Stateful<VirtualWindowState> implements
 	}
 
 	static function spacer(extent:Float):Spacer
-		return new Spacer(LayoutAxis.grow(), LayoutAxis.fixed(extent));
+		return Spacer(LayoutAxis.grow(), LayoutAxis.fixed(extent));
 
 	static function resize(context:BuildContext, spacer:RenderNode, extent:Float):Void {
 		var style = spacer.style;
@@ -193,14 +193,14 @@ internal struct VirtualWindow implements Stateful<VirtualWindowState> implements
 
 /** What a window keeps between its runs, to patch its column. */
 internal class VirtualWindowState {
-	public final range:VirtualRange = new VirtualRange();
+	public final range:VirtualRange = VirtualRange();
 	/** The keys of the rows in the column, in order. */
 	public var keys:Array<String> = [];
 	/** The keys of the rows this run shows; swapped with `keys` once it is done. */
 	public var nextKeys:Array<String> = [];
-	public final seen:Map<String, Bool> = new Map();
+	public final seen:Map<String, Bool> = Map();
 	/** Scratch: the rows a patch keeps, by key; empty between runs. */
-	public final kept:Map<String, RenderNode> = new Map();
+	public final kept:Map<String, RenderNode> = Map();
 	/** Scratch: the column's rows as the last run left them. */
 	public final previousRows:Array<RenderNode> = [];
 	public var before:Float = 0.0;

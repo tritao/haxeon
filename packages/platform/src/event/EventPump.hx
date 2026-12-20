@@ -22,7 +22,7 @@ class EventPump {
 	var listeners:Array<PlatformEvent->Void> = [];
 	/** What other threads asked to run on the polling one (`post`), under `postedGuard`. */
 	final posted:Array<Void->Void> = [];
-	final postedGuard = new std.thread.Mutex();
+	final postedGuard = std.thread.Mutex();
 
 	static inline var pointerMovePayloadBytes = 16;
 	static inline var maxCoalescedPointerMoves = 256;
@@ -32,9 +32,9 @@ class EventPump {
 	 * coalesced without decoding discarded moves; both are released before any event is dispatched, so a listener that
 	 * polls again finds them empty.
 	 */
-	var activeBuffer = new Event();
+	var activeBuffer = Event();
 	var activeEvent:NativeEvent;
-	var lookaheadBuffer = new Event();
+	var lookaheadBuffer = Event();
 	var lookaheadEvent:NativeEvent;
 
 	/** A non-matching lookahead event decoded and released while coalescing a preceding `PointerMove`. */
@@ -46,7 +46,7 @@ class EventPump {
 	/** Optional native audio event decoder installed by `haxeon-audio`. */
 	var audioHandler:Null<Event->Null<Void->Void>> = null;
 	/** Cleanups registered by extensions (such as `HttpClient`) that abandon in-flight work on runtime shutdown. */
-	final shutdowns = new DisposalRegistry();
+	final shutdowns = DisposalRegistry();
 	/** The notifications showing, by request id. */
 	final notifications:Map<String, Notification> = [];
 	final sourceListeners:Map<Int, Array<SourceRoute>> = [];
@@ -56,9 +56,9 @@ class EventPump {
 	@:allow(haxeon.platform.app.Runtime)
 	private function new(externalOwned:Bool = false) {
 		this.externalOwned = externalOwned;
-		requests = new Requests();
-		activeEvent = new NativeEvent(activeBuffer);
-		lookaheadEvent = new NativeEvent(lookaheadBuffer);
+		requests = Requests();
+		activeEvent = NativeEvent(activeBuffer);
+		lookaheadEvent = NativeEvent(lookaheadBuffer);
 	}
 
 	/**
@@ -66,7 +66,7 @@ class EventPump {
 	 * its queue, such as an embedded mobile host). Call `shutdownExternal` when the embedder finishes with it.
 	 */
 	public static function forExternalRuntime():EventPump
-		return new EventPump(true);
+		return EventPump(true);
 
 	/**
 	 * Polls and releases one native event, then routes its managed snapshot: a request's answer settles its future
@@ -255,7 +255,7 @@ class EventPump {
 		if (listener == null)
 			throw BindingError.invalidArgument("EventPump.listen", "NativeKit event listeners cannot be null");
 		listeners = listeners.concat([listener]);
-		return new EventSubscription(this, () -> {
+		return EventSubscription(this, () -> {
 			var remaining = listeners.copy();
 			if (remaining.remove(listener)) listeners = remaining;
 		});
@@ -270,10 +270,10 @@ class EventPump {
 		if (!source.isValid() || listener == null)
 			throw BindingError.invalidArgument("EventPump.listenSource", "A live source and listener are required");
 		var id = source.rawValue;
-		var route = new SourceRoute(listener);
+		var route = SourceRoute(listener);
 		var known = sourceListeners.get(id);
 		sourceListeners.set(id, known == null ? [route] : known.concat([route]));
-		return new EventSubscription(this, () -> {
+		return EventSubscription(this, () -> {
 			route.active = false;
 			var current = sourceListeners.get(id);
 			if (current == null) return;

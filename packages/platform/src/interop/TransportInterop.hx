@@ -23,7 +23,7 @@ class TransportInterop {
 		if (host == null || host.length == 0)
 			throw BindingError.invalidArgument("TransportInterop.options",
 				"NativeKit transport host must not be empty");
-		var value = new TransportOptions {
+		var value = TransportOptions {
 			struct_size = TransportOptions.byteSize(),
 			kind = TransportKind.Tcp,
 			flags = TransportFlags.NoDelay,
@@ -125,7 +125,7 @@ class TransportInterop {
 		var result = NativeKit.nk_transport_get_send_queue(transport);
 		if (result.status != Result.Ok)
 			throw NativeKitStatus.failure(result.status, "TransportInterop.sendQueue", NativeKit.nk_last_error());
-		return new TransportSendQueue(result.out_queued_bytes, result.out_capacity);
+		return TransportSendQueue(result.out_queued_bytes, result.out_capacity);
 	}
 
 	/**

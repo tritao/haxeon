@@ -16,7 +16,7 @@ class Message {
 
 	/** A user message holding `text`. */
 	public static function user(text:String):Message
-		return new Message(User, [Text(text)]);
+		return Message(User, [Text(text)]);
 
 	/** Its text blocks, joined. */
 	public function text():String {
@@ -36,7 +36,7 @@ class Message {
 		for (block in content)
 			switch block {
 				case ToolUse(id, name, inputJson):
-					calls.push(new ToolCall(id, name, inputJson));
+					calls.push(ToolCall(id, name, inputJson));
 				default:
 			}
 		return calls;
@@ -94,6 +94,6 @@ class Message {
 					return null;
 			}
 		}
-		return new Message(roleName == "user" ? User : Assistant, blocks);
+		return Message(roleName == "user" ? User : Assistant, blocks);
 	}
 }

@@ -22,31 +22,31 @@ import haxeon.ui.widgets.scroll.ScrollView;
 /** A searchable list of choices for a sheet (single or multi select); items are indented by `depth`. */
 struct ChoiceList implements Stateful<ChoiceListState> implements Equatable {
 	/** The style type of its root, "choice-list". */
-	public static final Kind = new StyleType("choice-list");
+	public static final Kind = StyleType("choice-list");
 
 	/** The ID style rules select it by, or null. */
 	public final styleId:Null<String>;
 
 	/** The style type of its choice row, "choice-row". */
-	public static final ChoiceRowType = new StyleType("choice-row");
+	public static final ChoiceRowType = StyleType("choice-row");
 
 	/** The style type of its search, "choice-list-search". */
-	public static final SearchType = new StyleType("choice-list-search");
+	public static final SearchType = StyleType("choice-list-search");
 
 	/** The style type of its rows, "choice-list-rows". */
-	public static final RowsType = new StyleType("choice-list-rows");
+	public static final RowsType = StyleType("choice-list-rows");
 
 	/** The style type of its empty, "choice-list-empty". */
-	public static final EmptyType = new StyleType("choice-list-empty");
+	public static final EmptyType = StyleType("choice-list-empty");
 
 	/** The style type of its choice row text, "choice-row-text". */
-	public static final ChoiceRowTextType = new StyleType("choice-row-text");
+	public static final ChoiceRowTextType = StyleType("choice-row-text");
 
 	/** The style type of its choice checkbox, "choice-checkbox". */
-	public static final ChoiceCheckboxType = new StyleType("choice-checkbox");
+	public static final ChoiceCheckboxType = StyleType("choice-checkbox");
 
 	/** The style type of its choice checkbox inner, "choice-checkbox-inner". */
-	public static final ChoiceCheckboxInnerType = new StyleType("choice-checkbox-inner");
+	public static final ChoiceCheckboxInnerType = StyleType("choice-checkbox-inner");
 
 	static inline var RowHeight:Float = 52.0;
 	static inline var IndentPerDepth:Float = 16.0;
@@ -97,7 +97,7 @@ struct ChoiceList implements Stateful<ChoiceListState> implements Equatable {
 	}
 
 	public function createState(context:BuildContext):ChoiceListState
-		return new ChoiceListState();
+		return ChoiceListState();
 
 	public function body(context:BuildContext, state:ChoiceListState):ViewRoot {
 		var id = context.rootId(Kind.name);
@@ -122,16 +122,16 @@ struct ChoiceList implements Stateful<ChoiceListState> implements Equatable {
 		var query = state.query;
 		var needle = query.toLowerCase();
 
-		var rootStyle = new LayoutStyle {width = LayoutAxis.grow(), direction = LayoutDirection.TopToBottom};
+		var rootStyle = LayoutStyle {width = LayoutAxis.grow(), direction = LayoutDirection.TopToBottom};
 		var root = NavUi.box(context, id, Kind, styleId, rootStyle);
-		root.semantics = new Semantics(AccessibilityRole.Group, searchPlaceholder);
+		root.semantics = Semantics(AccessibilityRole.Group, searchPlaceholder);
 
-		var searchBox = new LayoutStyle {width = LayoutAxis.grow(), padding = new Insets(16.0, 4.0, 16.0, 8.0)};
+		var searchBox = LayoutStyle {width = LayoutAxis.grow(), padding = Insets(16.0, 4.0, 16.0, 8.0)};
 		var searchWrap = NavUi.child(context, "search-wrap", SearchType, searchBox);
-		var fieldStyle = new LayoutStyle {
+		var fieldStyle = LayoutStyle {
 			width = LayoutAxis.grow(),
 			height = LayoutAxis.fixed(NavUi.touchTarget),
-			padding = new Insets(12.0, 0.0, 8.0, 0.0),
+			padding = Insets(12.0, 0.0, 8.0, 0.0),
 			childGap = 8.0,
 			background = NavUi.chipFill,
 			radiusTopLeft = 10.0,
@@ -139,52 +139,52 @@ struct ChoiceList implements Stateful<ChoiceListState> implements Equatable {
 			radiusBottomLeft = 10.0,
 			radiusBottomRight = 10.0
 		};
-		var search = new SearchField(query, (next:String) -> {
+		var search = SearchField(query, (next:String) -> {
 			state.query = next;
 		}, fieldStyle, searchPlaceholder);
-		searchWrap.add(context.buildKeyed(new Key("search-field"), search));
+		searchWrap.add(context.buildKeyed(Key("search-field"), search));
 		root.add(searchWrap);
 
-		var listStyle = new LayoutStyle {width = LayoutAxis.grow(), direction = LayoutDirection.TopToBottom};
+		var listStyle = LayoutStyle {width = LayoutAxis.grow(), direction = LayoutDirection.TopToBottom};
 		var list = NavUi.child(context, "rows", RowsType, listStyle);
-		list.semantics = new Semantics(AccessibilityRole.List, "Choices");
+		list.semantics = Semantics(AccessibilityRole.List, "Choices");
 		var shown = 0;
 		for (item in items) {
 			var matches = needle.isEmpty() || item.label.toLowerCase().contains(needle)
 				|| (item.detail != null && item.detail.toLowerCase().contains(needle));
 			if (!matches) continue;
 			shown++;
-			list.add(context.withSlot(new Key("item:" + item.id), () -> buildRow(context, item, shown)));
+			list.add(context.withSlot(Key("item:" + item.id), () -> buildRow(context, item, shown)));
 		}
 		if (shown == 0) {
-			var emptyStyle = new LayoutStyle {width = LayoutAxis.grow(), padding = new Insets(16.0, 16.0, 16.0, 16.0)};
+			var emptyStyle = LayoutStyle {width = LayoutAxis.grow(), padding = Insets(16.0, 16.0, 16.0, 16.0)};
 			var empty = NavUi.child(context, "empty", EmptyType, emptyStyle);
 			empty.add(NavUi.label(context, "text", "No matches", 14.0, NavUi.secondary));
 			list.add(empty);
 		}
-		var scrollStyle = new LayoutStyle {
+		var scrollStyle = LayoutStyle {
 			width = LayoutAxis.grow(),
 			height = LayoutAxis.fit(0.0, (context.viewportHeight * 0.55).max(160.0))
 		};
-		root.add(new ScrollView(new RenderNodeView(list), scrollStyle, ScrollAxis.Vertical).build(context));
+		root.add(ScrollView(RenderNodeView(list), scrollStyle, ScrollAxis.Vertical).build(context));
 		return root;
 	}
 
 	function buildRow(context:BuildContext, item:ChoiceItem, position:Int):RenderNode {
 		var chosen = isSelected(item.id);
 		var depth = item.depth == null || item.depth < 0 ? 0 : item.depth;
-		var rowStyle = new LayoutStyle {
+		var rowStyle = LayoutStyle {
 			width = LayoutAxis.grow(),
 			height = LayoutAxis.fit(RowHeight, 0.0),
 			direction = LayoutDirection.LeftToRight,
 			childAlignY = LayoutAlignmentY.Center,
 			childGap = 12.0,
-			padding = new Insets(16.0 + IndentPerDepth * depth, 6.0, 16.0, 6.0)
+			padding = Insets(16.0 + IndentPerDepth * depth, 6.0, 16.0, 6.0)
 		};
 		var row = NavUi.box(context, context.rootId(ChoiceRowType.name), ChoiceRowType, item.id, rowStyle);
 		row.focusable = true;
 		row.enabled = true;
-		row.semantics = new Semantics(multi ? AccessibilityRole.Checkbox : AccessibilityRole.Button, item.label,
+		row.semantics = Semantics(multi ? AccessibilityRole.Checkbox : AccessibilityRole.Button, item.label,
 			states: !chosen ? AccessibilityState.empty() : multi
 			? AccessibilityState.Checked : AccessibilityState.Selected,
 			actions: AccessibilityAction.Activate, hierarchyLevel: depth + 1);
@@ -193,7 +193,7 @@ struct ChoiceList implements Stateful<ChoiceListState> implements Equatable {
 
 		if (multi) row.add(buildCheckbox(context, chosen));
 
-		var textStyle = new LayoutStyle {
+		var textStyle = LayoutStyle {
 			width = LayoutAxis.grow(),
 			direction = LayoutDirection.TopToBottom,
 			childGap = 2.0
@@ -206,19 +206,19 @@ struct ChoiceList implements Stateful<ChoiceListState> implements Equatable {
 		row.add(texts);
 
 		if (!multi && chosen)
-			row.add(context.buildKeyed(new Key("check"), new Icon(IconName.Check, 18.0, NavUi.accent)));
+			row.add(context.buildKeyed(Key("check"), Icon(IconName.Check, 18.0, NavUi.accent)));
 		return row;
 	}
 
 	function buildCheckbox(context:BuildContext, checked:Bool):RenderNode {
-		var boxStyle = new LayoutStyle {
+		var boxStyle = LayoutStyle {
 			width = LayoutAxis.fixed(20.0),
 			height = LayoutAxis.fixed(20.0),
 			childAlignX = LayoutAlignmentX.Center,
 			childAlignY = LayoutAlignmentY.Center,
 			childDistribution = LayoutDistribution.Center,
 			background = checked ? NavUi.accent : NavUi.rgb(0xd0d3da),
-			padding = new Insets(checked ? 0.0 : 2.0, checked ? 0.0 : 2.0, checked ? 0.0 : 2.0,
+			padding = Insets(checked ? 0.0 : 2.0, checked ? 0.0 : 2.0, checked ? 0.0 : 2.0,
 				checked ? 0.0 : 2.0),
 			radiusTopLeft = 5.0,
 			radiusTopRight = 5.0,
@@ -226,9 +226,9 @@ struct ChoiceList implements Stateful<ChoiceListState> implements Equatable {
 			radiusBottomRight = 5.0
 		};
 		var node = NavUi.child(context, "checkbox", ChoiceCheckboxType, boxStyle);
-		if (checked) node.add(new Icon(IconName.Check, 14.0, NavUi.white).build(context));
+		if (checked) node.add(Icon(IconName.Check, 14.0, NavUi.white).build(context));
 		else {
-			var innerStyle = new LayoutStyle {
+			var innerStyle = LayoutStyle {
 				width = LayoutAxis.grow(),
 				height = LayoutAxis.grow(),
 				background = NavUi.surface,

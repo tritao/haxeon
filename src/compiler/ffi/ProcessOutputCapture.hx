@@ -41,14 +41,14 @@ class ProcessOutputCapture {
 			stderrDone = new Lock(),
 			stdoutBytes:Null<Bytes> = null,
 			stderrResult:Null<CapturedBytes> = null,
-			stdoutError:Dynamic = null,
-			stderrError:Dynamic = null;
+			stdoutError:Null<haxe.Exception> = null,
+			stderrError:Null<haxe.Exception> = null;
 
 		Thread.create(() -> {
 			portable.CurrentThread.setName("haxeon.capture.stdout");
 			try
 				stdoutBytes = process.stdout.readAll()
-			catch (error:Dynamic) {
+			catch (error:haxe.Exception) {
 				stdoutError = error;
 				kill(process);
 			}
@@ -58,7 +58,7 @@ class ProcessOutputCapture {
 			portable.CurrentThread.setName("haxeon.capture.stderr");
 			try
 				stderrResult = read(process.stderr, stderrLimit)
-			catch (error:Dynamic) {
+			catch (error:haxe.Exception) {
 				stderrError = error;
 				kill(process);
 			}
@@ -116,7 +116,7 @@ class ProcessOutputCapture {
 			stdoutBytes = process.stdout.readAll();
 			stderrResult = read(process.stderr, stderrLimit);
 			exitCode = process.exitCode();
-		} catch (error:Dynamic) {
+		} catch (error:haxe.Exception) {
 			kill(process);
 			process.close();
 			throw new InternalError('Could not capture output from "$command": $error');
@@ -174,6 +174,6 @@ class ProcessOutputCapture {
 	static function kill(process:Process):Void {
 		try
 			process.kill()
-		catch (_:Dynamic) {}
+		catch (_:haxe.Exception) {}
 	}
 }

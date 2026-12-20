@@ -26,7 +26,7 @@ internal class ServiceEventDecoder {
 					checked = c.data.length >= 8 && EventBytes.readU32(c.data, 4) != 0;
 				// No button is a dialog the user dismissed.
 				Answered(DialogMessage(c.request,
-					button == MessageResult.None ? Err(Cancelled) : Ok(new MessageAnswer(button, checked))));
+					button == MessageResult.None ? Err(Cancelled) : Ok(MessageAnswer(button, checked))));
 			}
 		case EventKind.WebviewNavigated: Happened(WebViewNavigated(c.source, c.data.toString()));
 		case EventKind.WebviewMessage: Happened(WebViewMessage(c.source, c.data.toString()));

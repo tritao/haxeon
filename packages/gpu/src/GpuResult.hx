@@ -22,7 +22,7 @@ internal class GpuResult {
 			return Ok(value());
 		var mistake = misuse(status);
 		if (mistake != null)
-			throw new BindingError(mistake, operation, explanation(status));
+			throw BindingError(mistake, operation, explanation(status));
 		return Err(error(status));
 	}
 
@@ -30,8 +30,8 @@ internal class GpuResult {
 	public static function failure(status:GpuStatus, operation:String):PlatformError {
 		var mistake = misuse(status);
 		if (mistake != null)
-			return new BindingError(mistake, operation, explanation(status));
-		return new GpuException(error(status), operation, status.rawValue);
+			return BindingError(mistake, operation, explanation(status));
+		return GpuException(error(status), operation, status.rawValue);
 	}
 
 	/**

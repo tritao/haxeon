@@ -37,11 +37,11 @@ function blake3(key:Bytes, message:Bytes):Bytes {
 		ipad.set(i, byte ^ 0x36);
 		opad.set(i, byte ^ 0x5c);
 	}
-	var inner = new Hasher();
+	var inner = Hasher();
 	inner.update(ipad);
 	inner.update(message);
 	var innerDigest = inner.finalize();
-	var outer = new Hasher();
+	var outer = Hasher();
 	outer.update(opad);
 	outer.update(innerDigest);
 	return outer.finalize();

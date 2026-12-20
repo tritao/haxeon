@@ -55,5 +55,5 @@ class Features {
 
 	@:allow(haxeon.gpu.Renderer)
 	static function fromNative(value:nkgpu_features):Features
-		return new Features(value);
+		return Features(value);
 }

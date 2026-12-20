@@ -94,7 +94,7 @@ struct LayoutStyle implements Diffable implements Equatable {
 	public var transformOriginY(default, set):Float = 0.5;
 
 	/** The fields assigned since the style was made, as Diff bits; a copy keeps them. */
-	public var assigned(default, null):Int = 0;
+	public private(set) var assigned:Int = 0;
 
 	/** The Diff bits of the fields that describe the box: every field but `assigned`, which records them. */
 	public static final valueFields:Int = std.Diff.all<LayoutStyle>() & ~std.Diff.bit(\LayoutStyle.assigned);
@@ -102,7 +102,7 @@ struct LayoutStyle implements Diffable implements Equatable {
 	/** LayoutAxis, Insets, Color and Transform2D are immutable, so every style can start from the same default values. */
 	static final DefaultAxis:LayoutAxis = LayoutAxis.fit();
 
-	static final DefaultPadding:Insets = new Insets(0.0, 0.0, 0.0, 0.0);
+	static final DefaultPadding:Insets = Insets(0.0, 0.0, 0.0, 0.0);
 
 	static final DefaultBackground:Color = Color.rgba(0.0, 0.0, 0.0, 0.0);
 

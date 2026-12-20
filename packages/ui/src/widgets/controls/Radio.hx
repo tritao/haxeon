@@ -23,19 +23,19 @@ import haxeon.ui.theme.ThemeTokens;
 /** Selectable radio option; use RadioGroup for exclusive selection and arrow keys. */
 struct Radio implements Component implements Equatable {
 	/** The style type of a radio button, "radio". */
-	public static final Kind = new StyleType("radio");
+	public static final Kind = StyleType("radio");
 
 	/** The ID style rules select it by, or null. */
 	public final styleId:Null<String>;
 
 	/** The style type of its ring, "radio-indicator". */
-	public static final IndicatorType = new StyleType("radio-indicator");
+	public static final IndicatorType = StyleType("radio-indicator");
 
 	/** The style type of its dot, "radio-dot". */
-	public static final DotType = new StyleType("radio-dot");
+	public static final DotType = StyleType("radio-dot");
 
 	/** The style type of its check mark, "radio-mark". */
-	public static final MarkType = new StyleType("radio-mark");
+	public static final MarkType = StyleType("radio-mark");
 
 	/** The theme's rules for radio buttons, over its tokens. */
 	public static final Rules:Array<StyleRule> = [
@@ -80,13 +80,13 @@ struct Radio implements Component implements Equatable {
 			?style:LayoutStyle,
 			enabled:Bool = true, ?styleId:String) {
 		this.styleId = styleId;
-		if (value == null || value.isEmpty()) throw new Exception("Radio value must be non-empty");
+		if (value == null || value.isEmpty()) throw Exception("Radio value must be non-empty");
 		this.label = label == null ? "" : label;
 		this.value = value;
 		this.selected = selected;
 		this.enabled = enabled;
 		this.style = style;
-		this.onSelect = onSelect == null ? null : new Handler(onSelect);
+		this.onSelect = onSelect == null ? null : Handler(onSelect);
 	}
 
 	public function kind():StyleType
@@ -102,41 +102,41 @@ struct Radio implements Component implements Equatable {
 		var authored = StyleState.empty();
 		if (selected) authored |= StyleState.Selected;
 		if (!enabled) authored |= StyleState.Disabled;
-		var identity = new StyleIdentity(Kind, styleId);
+		var identity = StyleIdentity(Kind, styleId);
 		var computed = context.resolveStyled(nodeId, identity, style, authored, null);
 		var node = context.createResolvedNode(nodeId, LayoutVisualKind.Box, computed.toNodeStyle());
 		context.applyStyled(node, identity, computed, authored);
 		node.focusable = enabled;
 		node.enabled = enabled;
-		node.semantics = new Semantics(AccessibilityRole.Radio, label, value,
+		node.semantics = Semantics(AccessibilityRole.Radio, label, value,
 			states: selected ? AccessibilityState.Selected : AccessibilityState.empty(),
 			actions: AccessibilityAction.Activate);
 
-		var indicatorStyle = new LayoutStyle {width = LayoutAxis.fixed(18.0), height = LayoutAxis.fixed(18.0)};
+		var indicatorStyle = LayoutStyle {width = LayoutAxis.fixed(18.0), height = LayoutAxis.fixed(18.0)};
 		indicatorStyle.radiusTopLeft = indicatorStyle.radiusTopRight = 9.0;
 		indicatorStyle.radiusBottomLeft = indicatorStyle.radiusBottomRight = 9.0;
 		indicatorStyle.childAlignX = LayoutAlignmentX.Center;
 		indicatorStyle.childAlignY = LayoutAlignmentY.Center;
 		indicatorStyle.childDistribution = LayoutDistribution.Center;
-		var indicatorIdentity = new StyleIdentity(IndicatorType);
+		var indicatorIdentity = StyleIdentity(IndicatorType);
 		var indicatorComputed = context.resolveStyled(nodeId, indicatorIdentity, indicatorStyle, authored, null, false);
 		var indicator = context.createResolvedNode(context.rootId("indicator"),
 			LayoutVisualKind.Box, indicatorComputed.toNodeStyle());
 		context.applyStyled(indicator, indicatorIdentity, indicatorComputed, authored, nodeId);
-		var dotStyle = new LayoutStyle {width = LayoutAxis.fixed(12.0), height = LayoutAxis.fixed(12.0)};
+		var dotStyle = LayoutStyle {width = LayoutAxis.fixed(12.0), height = LayoutAxis.fixed(12.0)};
 		dotStyle.radiusTopLeft = dotStyle.radiusTopRight = 6.0;
 		dotStyle.radiusBottomLeft = dotStyle.radiusBottomRight = 6.0;
 		dotStyle.childAlignX = LayoutAlignmentX.Center;
 		dotStyle.childAlignY = LayoutAlignmentY.Center;
 		dotStyle.childDistribution = LayoutDistribution.Center;
-		var dotIdentity = new StyleIdentity(DotType);
+		var dotIdentity = StyleIdentity(DotType);
 		var dotComputed = context.resolveStyled(nodeId, dotIdentity, dotStyle, authored, null, false);
 		var dot = context.createResolvedNode(context.rootId("dot"), LayoutVisualKind.Box, dotComputed.toNodeStyle());
 		context.applyStyled(dot, dotIdentity, dotComputed, authored, nodeId);
-		var markStyle = new LayoutStyle {width = LayoutAxis.fixed(6.0), height = LayoutAxis.fixed(6.0)};
+		var markStyle = LayoutStyle {width = LayoutAxis.fixed(6.0), height = LayoutAxis.fixed(6.0)};
 		markStyle.radiusTopLeft = markStyle.radiusTopRight = 3.0;
 		markStyle.radiusBottomLeft = markStyle.radiusBottomRight = 3.0;
-		var markIdentity = new StyleIdentity(MarkType);
+		var markIdentity = StyleIdentity(MarkType);
 		var markComputed = context.resolveStyled(nodeId, markIdentity, markStyle, authored, null, false);
 		var mark = context.createResolvedNode(context.rootId("mark"), LayoutVisualKind.Box, markComputed.toNodeStyle());
 		context.applyStyled(mark, markIdentity, markComputed, authored, nodeId);
@@ -161,7 +161,7 @@ struct Radio implements Component implements Equatable {
 	}
 
 	static function defaultStyle(tokens:haxeon.ui.theme.ThemeTokens):LayoutStyle {
-		var result = new LayoutStyle {
+		var result = LayoutStyle {
 			direction = LayoutDirection.LeftToRight,
 			width = LayoutAxis.grow(),
 			height = LayoutAxis.fixed(tokens.choiceHeight),

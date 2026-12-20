@@ -17,12 +17,12 @@ internal class ScrollbarVisibilityController implements DelayedAnimation impleme
 	static inline var IdleSeconds:Float = 0.5;
 	static inline var FadeOutSeconds:Float = 0.2;
 
-	public var opacity(default, null):Float = 0.0;
-	public var viewportHovered(default, null):Bool = false;
+	public private(set) var opacity:Float = 0.0;
+	public private(set) var viewportHovered:Bool = false;
 	/** Track hover controls its stronger styling separately from pane hover. */
-	public var hovered(default, null):Bool = false;
-	public var dragging(default, null):Bool = false;
-	public var focused(default, null):Bool = false;
+	public private(set) var hovered:Bool = false;
+	public private(set) var dragging:Bool = false;
+	public private(set) var focused:Bool = false;
 	var policy:ScrollbarVisibility = ScrollbarVisibility.Auto;
 	var reducedMotion:Bool = false;
 	var available:Bool = false;
@@ -34,10 +34,10 @@ internal class ScrollbarVisibilityController implements DelayedAnimation impleme
 	 * Bumped when its opacity or the scrollbar's styling changes; a change made during another scope's build is bumped once
 	 * that build is laid out, since bumping it there would invalidate that build.
 	 */
-	public final changes:Signal<Int> = new Signal(0);
+	public final changes:Signal<Int> = Signal(0);
 
 	/** Whether it shows at all (its opacity is above zero), signalled with `changes`: the thumb takes the pointer only then. */
-	public final shown:Signal<Bool> = new Signal(false);
+	public final shown:Signal<Bool> = Signal(false);
 	var source:Null<ScrollController>;
 
 	public function new() {}

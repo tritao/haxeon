@@ -27,7 +27,18 @@ class UiHostContext {
 	/** Whether the window is the active (foreground) window; null when the host has no native window. */
 	public var windowActive:Null<Void->Bool> = null;
 	/** Application zoom is independent of the monitor pixel scale. */
-	public var zoom(get, set):Float;
+	public var zoom:Float {
+		get return applicationZoom;
+		set(value) {
+			if (!value.isFinite() || value <= 0) throw Exception("Application zoom must be positive and finite");
+			if (value != applicationZoom) {
+				applicationZoom = value;
+				if (onZoomChanged != null) onZoomChanged(value);
+				requestFrame();
+			}
+			return applicationZoom;
+		}
+	}
 	var applicationZoom:Float = 1.0;
 	@:allow(haxeon.ui.host.UiHostRuntime)
 	var onZoomChanged:Null<Float->Void>;
@@ -37,20 +48,20 @@ class UiHostContext {
 		Where the application may draw without being covered by system bars, a display cutout or the software keyboard, as
 		distances in logical pixels from each edge of the surface. All zero on a desktop window.
 	**/
-	public var safeLeft(default, null):Float = 0;
+	public private(set) var safeLeft:Float = 0;
 
 	/** The inset from the top edge, below the status bar or a display cutout (see `safeLeft`). */
-	public var safeTop(default, null):Float = 0;
+	public private(set) var safeTop:Float = 0;
 
 	/** The inset from the right edge (see `safeLeft`). */
-	public var safeRight(default, null):Float = 0;
+	public private(set) var safeRight:Float = 0;
 
 	/** The inset from the bottom edge, above the navigation bar and the software keyboard (see `safeLeft`). */
-	public var safeBottom(default, null):Float = 0;
+	public private(set) var safeBottom:Float = 0;
 	/** The part of `safeBottom` the software keyboard covers. */
-	public var keyboardBottom(default, null):Float = 0;
+	public private(set) var keyboardBottom:Float = 0;
 	/** Changes whenever the safe area does, so retained views can be rebuilt. */
-	public var safeAreaRevision(default, null):Int = 0;
+	public private(set) var safeAreaRevision:Int = 0;
 	/** Set by the application: handles a system Back request and returns true when it consumed it. */
 	public var onBack:Null<Void->Bool> = null;
 	/** The platform event pump the host delivers input and window events through. */
@@ -71,13 +82,13 @@ class UiHostContext {
 	public var pollIntervalSeconds(default, set):Float = 0.0;
 	/** True only while delivering a frame requested exclusively for caret repaint. */
 	@:allow(haxeon.ui.host.UiHostRuntime)
-	public var repaintOnly(default, null):Bool = false;
+	public private(set) var repaintOnly:Bool = false;
 	/**
 	 * The native GPU renderer the UI draws with, for an application whose GPU work shares its device; 0 until it exists.
 	 * It belongs to the render executor, which may be a thread of its own: use it in frame steps (`submitFrameStep`),
 	 * not on the UI thread.
 	 */
-	public var gpuRendererId(default, null):Int = 0;
+	public private(set) var gpuRendererId:Int = 0;
 
 	/** The frame steps queued for the frame being drawn; the host submits them ahead of the UI's own. */
 	@:allow(haxeon.ui.host.UiHostRuntime)
@@ -100,7 +111,7 @@ class UiHostContext {
 	public static function detached(fonts:FontCollection, events:EventPump,
 			@:escaping ?onFrameRequest:Void->Void):UiHostContext {
 		var requested:Void->Void = onFrameRequest ?? () -> {};
-		return new UiHostContext(fonts, events, () -> {}, requested);
+		return UiHostContext(fonts, events, () -> {}, requested);
 	}
 
 	function set_pollIntervalSeconds(value:Float):Float {
@@ -110,16 +121,6 @@ class UiHostContext {
 		return pollIntervalSeconds = value;
 	}
 
-	function get_zoom():Float return applicationZoom;
-	function set_zoom(value:Float):Float {
-		if (!value.isFinite() || value <= 0) throw new Exception("Application zoom must be positive and finite");
-		if (value != applicationZoom) {
-			applicationZoom = value;
-			if (onZoomChanged != null) onZoomChanged(value);
-			requestFrame();
-		}
-		return applicationZoom;
-	}
 
 	/** Whether the platform has `capability`, one of NativeKit's capability flags. */
 	public function supports(capability:Capabilities):Bool {
@@ -205,13 +206,13 @@ class WindowControls {
 	final window:WindowHandle;
 	final host:UiHostContext;
 	/** Whether the window is maximized now. */
-	public var maximized(default, null):Bool = false;
+	public private(set) var maximized:Bool = false;
 
 	/** Whether the window is fullscreen now. */
-	public var fullscreen(default, null):Bool = false;
+	public private(set) var fullscreen:Bool = false;
 
 	/** Changes whenever `maximized` or `fullscreen` does, so a titlebar can be rebuilt to show the right buttons. */
-	public var revision(default, null):Int = 0;
+	public private(set) var revision:Int = 0;
 
 	/** Controls for `window`, closing through `host`'s confirmation flow. */
 	internal function new(window:WindowHandle, host:UiHostContext) {

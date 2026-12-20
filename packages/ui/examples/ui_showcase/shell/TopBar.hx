@@ -17,16 +17,16 @@ import nativekit.ffi.NativeKitTypes.WindowDecorationRegionKind;
 /** Top-level branding and global Explorer actions. */
 class TopBar {
 	public static function build(explorer:UiExplorer):View {
-		var style = new LayoutStyle {
+		var style = LayoutStyle {
 			width = LayoutAxis.grow(),
 			height = LayoutAxis.fixed(66.0),
 			direction = LayoutDirection.LeftToRight,
 			childAlignY = LayoutAlignmentY.Center,
 			childDistribution = LayoutDistribution.SpaceBetween,
-			padding = new Insets(22.0, 0.0, 22.0, 0.0),
+			padding = Insets(22.0, 0.0, 22.0, 0.0),
 			background = explorer.paletteSidebar()
 		};
-		var brand = new Row([
+		var brand = Row([
 			explorer.keyed("brand-mark", explorer.text("HX", explorer.context.buildContext.theme.tokens.accent)),
 			explorer.keyed("brand", explorer.heading("Haxeon UI Explorer"))
 		],
@@ -36,13 +36,13 @@ class TopBar {
 				explorer.toggleTheme();
 			}, false, true, explorer.state.lightTheme ? IconName.Moon : IconName.Sun);
 		var actions:Array<Keyed> = [explorer.keyed("theme",
-			new WindowChrome(WindowDecorationRegionKind.Client, themeButton))];
+			WindowChrome(WindowDecorationRegionKind.Client, themeButton))];
 		if (explorer.width >= 880.0) actions.push(explorer.keyed("inspect",
-			new WindowChrome(WindowDecorationRegionKind.Client, inspectButton(explorer))));
-		return new WindowChrome(WindowDecorationRegionKind.Drag,
-			new Row([
+			WindowChrome(WindowDecorationRegionKind.Client, inspectButton(explorer))));
+		return WindowChrome(WindowDecorationRegionKind.Drag,
+			Row([
 				explorer.keyed("brand-cluster", brand),
-				explorer.keyed("action-cluster", new Row(actions, clusterStyle(8.0)))
+				explorer.keyed("action-cluster", Row(actions, clusterStyle(8.0)))
 			],
 			style));
 	}
@@ -62,7 +62,7 @@ class TopBar {
 		}, explorer.state.inspector.open || explorer.state.inspector.picking, true, IconName.Inspect);
 
 	static function clusterStyle(gap:Float):LayoutStyle
-		return new LayoutStyle {
+		return LayoutStyle {
 			width = LayoutAxis.fit(),
 			height = LayoutAxis.fit(),
 			direction = LayoutDirection.LeftToRight,

@@ -32,5 +32,5 @@ class ObservableSource extends ReactiveSource {
 
 	function checkRange(fieldBit:Int):Void
 		if (fieldBit < 0 || fieldBit >= fieldLimit)
-			throw new Exception('Observable field bit $fieldBit is outside 0...${fieldLimit - 1}');
+			throw Exception('Observable field bit $fieldBit is outside 0...${fieldLimit - 1}');
 }

@@ -32,14 +32,14 @@ internal class AccessibilityBridge implements Disposable {
 	final sending:Array<AccessibilitySnapshotNode> = [];
 	// Only synchronous sends borrow this storage. Publicly returned batches own their records.
 	final nativeNodes:Array<AccessibilityNode> = [];
-	final nativeUpdate = new AccessibilityUpdate();
+	final nativeUpdate = AccessibilityUpdate();
 	var removedIds = Bytes.alloc(0);
 	var disposed:Bool;
 
 	/** A bridge publishing to `surface`'s accessibility tree. */
 	public function new(surface:Surface) {
 		if (surface == null || surface.isDisposed())
-			throw new Exception("Accessibility projection requires a live NativeKit surface");
+			throw Exception("Accessibility projection requires a live NativeKit surface");
 		this.surface = surface;
 		NativeKit.nk_surface_accessibility_clear_checked(surface.nativeHandle());
 		disposed = false;
@@ -47,9 +47,9 @@ internal class AccessibilityBridge implements Disposable {
 
 	/** Builds a stable, parent-first snapshot for the current resolved tree. */
 	public static function project(root:Null<RenderNode>, focused:Null<NodeId>):Array<AccessibilitySnapshotNode> {
-		var projection = new AccessibilityProjection();
+		var projection = AccessibilityProjection();
 		projection.update(root, focused, @:privateAccess haxeon.ui.core.FocusManager.searchTrap(root),
-			new IntNodeMap(16));
+			IntNodeMap(16));
 		var snapshot:Array<AccessibilitySnapshotNode> = [];
 		projection.parentFirst(true, snapshot);
 		return snapshot;
@@ -85,7 +85,7 @@ internal class AccessibilityBridge implements Disposable {
 	public static function buildUpdate(snapshot:Array<AccessibilitySnapshotNode>,
 			previous:Map<Int, AccessibilitySnapshotNode>, focus:Int, coordinateScale:Float = 1.0,
 			sendAll:Bool = false):AccessibilityUpdateBatch {
-		var currentIds:Map<Int, Bool> = new Map();
+		var currentIds:Map<Int, Bool> = Map();
 		for (item in snapshot)
 			currentIds.set(item.id, true);
 		var sent:Array<AccessibilitySnapshotNode> = [];
@@ -109,9 +109,9 @@ internal class AccessibilityBridge implements Disposable {
 				focusTarget = item.id;
 				break;
 			}
-		var update = new AccessibilityUpdate();
+		var update = AccessibilityUpdate();
 		prepareUpdate(update, [], sent, focusTarget, coordinateScale);
-		return new AccessibilityUpdateBatch(update, packRemoved(removed, null), removed.length);
+		return AccessibilityUpdateBatch(update, packRemoved(removed, null), removed.length);
 	}
 
 	static function prepareUpdate(update:AccessibilityUpdate, nodes:Array<AccessibilityNode>,
@@ -119,7 +119,7 @@ internal class AccessibilityBridge implements Disposable {
 		// Drop obsolete records and their string roots when the batch shrinks.
 		if (nodes.length > sent.length) nodes.truncate(sent.length);
 		for (index in 0...sent.length) {
-			if (index == nodes.length) nodes.push(new AccessibilityNode());
+			if (index == nodes.length) nodes.push(AccessibilityNode());
 			writeNode(nodes[index], sent[index], coordinateScale);
 		}
 		update.struct_size = AccessibilityUpdate.byteSize();
@@ -151,7 +151,7 @@ internal class AccessibilityBridge implements Disposable {
 			coordinateScale:Float = 1.0):Array<AccessibilityNode> {
 		var result:Array<AccessibilityNode> = [];
 		for (item in snapshot) {
-			var node = new AccessibilityNode();
+			var node = AccessibilityNode();
 			writeNode(node, item, coordinateScale);
 			result.push(node);
 		}
@@ -207,9 +207,9 @@ internal class AccessibilityBridge implements Disposable {
 
 	function ensureLive():Void {
 		if (disposed)
-			throw new Exception("Accessibility bridge has been disposed");
+			throw Exception("Accessibility bridge has been disposed");
 		if (surface.isDisposed())
-			throw new Exception("Accessibility host surface has been disposed");
+			throw Exception("Accessibility host surface has been disposed");
 	}
 
 
@@ -307,7 +307,7 @@ internal class AccessibilitySnapshotNode {
 
 	/** This record under another order key among its siblings. */
 	public function withChildIndex(childIndex:Int):AccessibilitySnapshotNode {
-		return new AccessibilitySnapshotNode(id, parentId, childIndex, role, states, actions, bounds, flags, clip,
+		return AccessibilitySnapshotNode(id, parentId, childIndex, role, states, actions, bounds, flags, clip,
 			semantics, live);
 	}
 

@@ -11,7 +11,7 @@ class PropertyEditorRegistry {
 
 	/** A registry holding `initial`. */
 	public function new(?initial:Array<PropertyEditorExtension>) {
-		extensions = new Map();
+		extensions = Map();
 		if (initial != null)
 			for (extension in initial)
 				register(extension);
@@ -20,10 +20,10 @@ class PropertyEditorRegistry {
 	/** Adds `extension`. Throws when its type id is empty or taken. */
 	public function register(extension:PropertyEditorExtension):Void {
 		if (extension == null || extension.typeId() == null || extension.typeId().isEmpty())
-			throw new Exception("Property editor extensions require a stable type ID");
+			throw Exception("Property editor extensions require a stable type ID");
 		var id = extension.typeId();
 		if (extensions.exists(id))
-			throw new Exception('Property editor extension already registered: $id');
+			throw Exception('Property editor extension already registered: $id');
 		extensions.set(id, extension);
 	}
 
@@ -46,7 +46,7 @@ class PropertyEditorRegistry {
 				if (extension == null)
 					"No property editor extension is registered for " + typeId;
 				else
-					extension.validate(context == null ? new CommandContext() : context,
+					extension.validate(context == null ? CommandContext() : context,
 						descriptor, data);
 			default: null;
 		};

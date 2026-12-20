@@ -11,12 +11,12 @@ import haxeon.ui.style.StyleType;
  * not.
  */
 struct ExplorerRoot implements Component implements Equatable {
-	public static final Kind = new StyleType("explorer");
+	public static final Kind = StyleType("explorer");
 
 	final explorer:Shared<UiExplorer>;
 
 	public function new(explorer:UiExplorer)
-		this.explorer = new Shared(explorer);
+		this.explorer = Shared(explorer);
 
 	public function kind():StyleType
 		return Kind;

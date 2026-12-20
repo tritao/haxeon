@@ -24,12 +24,12 @@ import haxeon.ui.widgets.scroll.ScrollView;
  * explorer's root.
  */
 struct CatalogSidebar implements Component implements Equatable {
-	public static final Kind = new StyleType("catalog-sidebar");
+	public static final Kind = StyleType("catalog-sidebar");
 
 	final explorer:Shared<UiExplorer>;
 
 	public function new(explorer:UiExplorer)
-		this.explorer = new Shared(explorer);
+		this.explorer = Shared(explorer);
 
 	public function kind():StyleType
 		return Kind;
@@ -38,18 +38,18 @@ struct CatalogSidebar implements Component implements Equatable {
 		return content(explorer.value).build(context);
 
 	static function content(explorer:UiExplorer):Column {
-		var style = new LayoutStyle {
+		var style = LayoutStyle {
 			width = LayoutAxis.grow(),
 			height = LayoutAxis.grow(),
-			padding = new Insets(14.0, 18.0, 14.0, 18.0),
+			padding = Insets(14.0, 18.0, 14.0, 18.0),
 			childGap = 8.0,
 			background = explorer.paletteSidebar()
 		};
 		var children:Array<Keyed> = [explorer.keyed("catalog-label", explorer.label("COMPONENT CATALOG"))];
-		var searchStyle = new LayoutStyle {
+		var searchStyle = LayoutStyle {
 			width = LayoutAxis.grow(),
 			height = LayoutAxis.fixed(38.0),
-			padding = new Insets(10.0, 7.0, 10.0, 7.0),
+			padding = Insets(10.0, 7.0, 10.0, 7.0),
 			childGap = 8.0
 		};
 		searchStyle.radiusTopLeft = searchStyle.radiusTopRight = 6.0;
@@ -57,7 +57,7 @@ struct CatalogSidebar implements Component implements Equatable {
 		searchStyle.background = explorer.state.lightTheme ? UiExplorer.color(0.91, 0.93, 0.97) : UiExplorer.color(0.09,
 			0.12,
 			0.18);
-		var search = new SearchField(explorer.state.searchText, value -> {
+		var search = SearchField(explorer.state.searchText, value -> {
 			explorer.state.searchText = value;
 		}, searchStyle, "Search…", label: "Search components");
 		children.push(explorer.keyed("search", search));
@@ -72,27 +72,27 @@ struct CatalogSidebar implements Component implements Equatable {
 			}
 			appendNav(explorer, navItems, page);
 		}
-		var navStyle = new LayoutStyle {width = LayoutAxis.grow(), height = LayoutAxis.fit(), childGap = 6.0};
-		var navScrollStyle = new LayoutStyle {
+		var navStyle = LayoutStyle {width = LayoutAxis.grow(), height = LayoutAxis.fit(), childGap = 6.0};
+		var navScrollStyle = LayoutStyle {
 			width = LayoutAxis.grow(),
 			height = LayoutAxis.grow(),
 			clipVertical = true
 		};
 		children.push(explorer.keyed("catalog-navigation",
-			new ScrollView(new Column(navItems, navStyle),
+			ScrollView(Column(navItems, navStyle),
 			navScrollStyle,
 			ScrollAxis.Vertical)));
-		return new Column(children, style);
+		return Column(children, style);
 	}
 
 	static function appendNav(explorer:UiExplorer, children:Array<Keyed>, page:ExplorerPage):Void {
-		var style = new LayoutStyle {
+		var style = LayoutStyle {
 			width = LayoutAxis.grow(),
 			height = LayoutAxis.fixed(36.0),
-			padding = new Insets(10.0, 8.0, 10.0, 8.0)
+			padding = Insets(10.0, 8.0, 10.0, 8.0)
 		};
 		var navigationTitle = explorer.width < 760.0 ? page.compactTitle : page.title;
-		var item = new Button(navigationTitle, style, () -> {
+		var item = Button(navigationTitle, style, () -> {
 			explorer.openPage(page.id);
 		}, variant: ButtonVariant.Navigation, selected: explorer.state.selectedPage == page.id);
 		children.push(explorer.keyed("nav-" + page.id, item));

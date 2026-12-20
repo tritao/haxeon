@@ -37,18 +37,18 @@ class Mask {
 	function new(kind:MaskKind, radius:Float, x0:Float, y0:Float, x1:Float, y1:Float,
 			alpha0:Float, alpha1:Float, image:Null<Image>) {
 		if (kind == null)
-			throw new Exception("Mask kind is required");
+			throw Exception("Mask kind is required");
 		for (value in [radius, x0, y0, x1, y1, alpha0, alpha1])
 			if (!value.isFinite())
-				throw new Exception("Mask parameters must be finite");
+				throw Exception("Mask parameters must be finite");
 		if ((kind == MaskKind.RoundedRect || kind == MaskKind.Circle) && radius < 0.0)
-			throw new Exception("Mask radius must be non-negative");
+			throw Exception("Mask radius must be non-negative");
 		if (kind == MaskKind.LinearGradient && (alpha0 < 0.0 || alpha0 > 1.0 || alpha1 < 0.0 || alpha1 > 1.0))
-			throw new Exception("Mask gradient alpha must be in the range 0..1");
+			throw Exception("Mask gradient alpha must be in the range 0..1");
 		if (kind == MaskKind.Image && (image == null || image.isDisposed()))
-			throw new Exception("Image masks require a live image");
+			throw Exception("Image masks require a live image");
 		if (kind != MaskKind.Image && image != null)
-			throw new Exception("Only image masks may reference an image");
+			throw Exception("Only image masks may reference an image");
 		this.kind = kind;
 		this.radius = radius;
 		this.x0 = x0;
@@ -62,28 +62,28 @@ class Mask {
 
 	/** Masks to the box. */
 	public static function rectangle():Mask
-		return new Mask(MaskKind.Rectangle, 0.0, 0.0, 0.0, 0.0, 0.0, 1.0, 1.0, null);
+		return Mask(MaskKind.Rectangle, 0.0, 0.0, 0.0, 0.0, 0.0, 1.0, 1.0, null);
 
 	/** Masks to the box with corners of `radius`. Throws when it is negative. */
 	public static function roundedRect(radius:Float):Mask
-		return new Mask(MaskKind.RoundedRect, radius, 0.0, 0.0, 0.0, 0.0, 1.0, 1.0, null);
+		return Mask(MaskKind.RoundedRect, radius, 0.0, 0.0, 0.0, 0.0, 1.0, 1.0, null);
 
 	/** Masks to a circle of `radius`. Throws when it is negative. */
 	public static function circle(radius:Float):Mask
-		return new Mask(MaskKind.Circle, radius, 0.0, 0.0, 0.0, 0.0, 1.0, 1.0, null);
+		return Mask(MaskKind.Circle, radius, 0.0, 0.0, 0.0, 0.0, 1.0, 1.0, null);
 
 	/** Coordinates are normalized to the isolated target (0..1 is typical). */
 	public static function linearGradient(x0:Float, y0:Float, x1:Float, y1:Float,
 			alpha0:Float = 0.0, alpha1:Float = 1.0):Mask
-		return new Mask(MaskKind.LinearGradient, 0.0, x0, y0, x1, y1, alpha0, alpha1, null);
+		return Mask(MaskKind.LinearGradient, 0.0, x0, y0, x1, y1, alpha0, alpha1, null);
 
 	/** Masks by `image`'s alpha. Throws when the image is disposed. */
 	public static function fromImage(image:Image):Mask
-		return new Mask(MaskKind.Image, 0.0, 0.0, 0.0, 1.0, 1.0, 1.0, 1.0, image);
+		return Mask(MaskKind.Image, 0.0, 0.0, 0.0, 1.0, 1.0, 1.0, 1.0, image);
 
 	/** An equal mask. */
 	public function copy():Mask
-		return new Mask(kind, radius, x0, y0, x1, y1, alpha0, alpha1, image);
+		return Mask(kind, radius, x0, y0, x1, y1, alpha0, alpha1, image);
 
 	/** By hand: the image is compared by identity, which the generated equality does not do for a plain class. */
 	public function isEqual(other:Mask):Bool

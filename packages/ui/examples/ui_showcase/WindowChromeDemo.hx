@@ -59,7 +59,7 @@ class WindowChromeDemo implements Disposable {
 
 	public static function open(runtime:Runtime,
 			graphicsApi:GraphicsApi, owner:Window, theme:Theme):WindowChromeDemo {
-		var demo = new WindowChromeDemo();
+		var demo = WindowChromeDemo();
 		try {
 			demo.initialize(runtime, graphicsApi, owner, theme);
 			return demo;
@@ -73,9 +73,9 @@ class WindowChromeDemo implements Disposable {
 
 	function initialize(runtime:Runtime, graphicsApi:GraphicsApi, owner:Window, theme:Theme):Void {
 		if (runtime == null || runtime.isDisposed() || owner == null
-			|| owner.isDisposed()) throw new Exception("Window chrome demo requires a live runtime and owner window");
+			|| owner.isDisposed()) throw Exception("Window chrome demo requires a live runtime and owner window");
 
-		var windowOptions = new NativeWindowOptions();
+		var windowOptions = NativeWindowOptions();
 		windowOptions.set_width(width);
 		windowOptions.set_height(height);
 		windowOptions.set_title("NativeKit Window Chrome Demo");
@@ -87,7 +87,7 @@ class WindowChromeDemo implements Disposable {
 		applySizeLimits(demoWindow);
 		placeNear(demoWindow, owner);
 
-		var surfaceOptions = new NativeSurfaceOptions();
+		var surfaceOptions = NativeSurfaceOptions();
 		var surfaceFlags = SurfaceFlags.Stencil;
 		if (graphicsApi == GraphicsApi.Opengl) {
 			surfaceFlags = SurfaceFlags.ForwardCompatible | SurfaceFlags.Stencil;
@@ -103,11 +103,11 @@ class WindowChromeDemo implements Disposable {
 
 		fonts = FontCollection.create();
 		fonts.addDefaultFonts();
-		var demoContext = new UiContext(null, fonts, theme == null ? new Theme() : theme);
+		var demoContext = UiContext(null, fonts, theme == null ? Theme() : theme);
 		context = demoContext;
 		renderer = Renderer.create();
-		frame = new LayoutFrame(width, height);
-		frameInfo = new FrameInfo(width, height, width, height, scale);
+		frame = LayoutFrame(width, height);
+		frameInfo = FrameInfo(width, height, width, height, scale);
 		binding = UiSurfaceBinding.attach(demoContext, demoWindow, demoSurface, runtime.events);
 		startFrameLoop();
 	}
@@ -139,7 +139,7 @@ class WindowChromeDemo implements Disposable {
 				newWidth, newHeight, framebufferWidth, framebufferHeight) if (source.rawValue == surfaceId):
 				width = newWidth;
 				height = newHeight;
-				frameInfo = new FrameInfo(width, height, framebufferWidth, framebufferHeight, scale);
+				frameInfo = FrameInfo(width, height, framebufferWidth, framebufferHeight, scale);
 			case SurfaceLost(source) if (source.rawValue == surfaceId):
 				ready = false;
 			case _:
@@ -179,7 +179,7 @@ class WindowChromeDemo implements Disposable {
 	function startFrameLoop():Void {
 		if (disposed || frameSubscription != null) return;
 		var rawSurface = surface;
-		if (rawSurface == null) throw new Exception("window chrome surface is unavailable");
+		if (rawSurface == null) throw Exception("window chrome surface is unavailable");
 		final activeSurface = rawSurface;
 		// Each frame brings its framebuffer's size: a surface not ready yet (macOS, before the window's first frame)
 		// reports none.
@@ -228,7 +228,7 @@ class WindowChromeDemo implements Disposable {
 	}
 
 	function applySizeLimits(demoWindow:Window):Void {
-		var limits = new WindowSizeLimits();
+		var limits = WindowSizeLimits();
 		limits.set_min_width(MIN_WIDTH);
 		limits.set_min_height(MIN_HEIGHT);
 		limits.set_max_width(0);
@@ -240,149 +240,149 @@ class WindowChromeDemo implements Disposable {
 
 	function buildRoot():View {
 		var activeContext = context;
-		if (activeContext == null) throw new Exception("Window chrome demo UI context is unavailable");
+		if (activeContext == null) throw Exception("Window chrome demo UI context is unavailable");
 		var theme = activeContext.buildContext.theme;
-		var rootStyle = new LayoutStyle {width = LayoutAxis.grow(), height = LayoutAxis.grow()};
-		var contentStyle = new LayoutStyle {
+		var rootStyle = LayoutStyle {width = LayoutAxis.grow(), height = LayoutAxis.grow()};
+		var contentStyle = LayoutStyle {
 			width = LayoutAxis.grow(),
 			height = LayoutAxis.grow(),
 			background = theme.tokens.surface
 		};
-		var titleStyle = new LayoutStyle {
+		var titleStyle = LayoutStyle {
 			width = LayoutAxis.grow(),
 			height = LayoutAxis.fixed(62.0),
-			padding = new Insets(18.0, 18.0, 18.0, 18.0),
+			padding = Insets(18.0, 18.0, 18.0, 18.0),
 			direction = LayoutDirection.LeftToRight,
 			childAlignY = LayoutAlignmentY.Center,
 			childDistribution = LayoutDistribution.SpaceBetween,
 			background = theme.tokens.accent
 		};
 
-		var controls = new Row([new Keyed("action", new WindowChrome(WindowDecorationRegionKind.Client,
+		var controls = Row([Keyed("action", WindowChrome(WindowDecorationRegionKind.Client,
 			chromeButton(clientActionPressed ? "Client clicked" : "Client button", "client-action", () -> {
 				clientActionPressed = !clientActionPressed;
-			}, theme))), new Keyed("close",
-				new WindowChrome(WindowDecorationRegionKind.Client, chromeButton("Close", "close-demo", () -> {
+			}, theme))), Keyed("close",
+				WindowChrome(WindowDecorationRegionKind.Client, chromeButton("Close", "close-demo", () -> {
 			closeRequested = true;
 		}, theme)))], buttonRowStyle(8.0));
-		var titlebar = new WindowChrome(WindowDecorationRegionKind.Drag,
-			new Row([
-				new Keyed("title", new Text("Window Chrome Demo", null, theme.tokens.textOnAccent)),
-				new Keyed("controls", controls)
+		var titlebar = WindowChrome(WindowDecorationRegionKind.Drag,
+			Row([
+				Keyed("title", Text("Window Chrome Demo", null, theme.tokens.textOnAccent)),
+				Keyed("controls", controls)
 			],
 			titleStyle));
 
-		var bodyStyle = new LayoutStyle {
+		var bodyStyle = LayoutStyle {
 			width = LayoutAxis.grow(),
 			height = LayoutAxis.grow(),
-			padding = new Insets(34.0, 34.0, 34.0, 34.0),
+			padding = Insets(34.0, 34.0, 34.0, 34.0),
 			childGap = 14.0
 		};
-		var body = new Column([
-			new Keyed("heading", new Text("Haxe owns the window frame", null, theme.tokens.textPrimary)),
-			new Keyed("description",
-				new Text("Drag the blue header, click the client button, and resize from any edge or corner.",
+		var body = Column([
+			Keyed("heading", Text("Haxe owns the window frame", null, theme.tokens.textPrimary)),
+			Keyed("description",
+				Text("Drag the blue header, click the client button, and resize from any edge or corner.",
 				null,
 				theme.tokens.textSecondary)),
-			new Keyed("size", new Text('Client size: ${width} × ${height}', null, theme.tokens.accent)),
-			new Keyed("regions",
-				new Text("Drag · Client · ResizeNorth · ResizeSouth · ResizeEast · ResizeWest · corners",
+			Keyed("size", Text('Client size: ${width} × ${height}', null, theme.tokens.accent)),
+			Keyed("regions",
+				Text("Drag · Client · ResizeNorth · ResizeSouth · ResizeEast · ResizeWest · corners",
 				null,
 				theme.tokens.textSecondary))
 		],
 			bodyStyle);
-		var base = new Column([new Keyed("titlebar", titlebar), new Keyed("body", body)],
+		var base = Column([Keyed("titlebar", titlebar), Keyed("body", body)],
 			contentStyle);
-		return new Stack([
-			new StackChild("content", base),
-			new StackChild("resize-zones", buildWindowResizeZones(), 0.0, 0.0, -1)
+		return Stack([
+			StackChild("content", base),
+			StackChild("resize-zones", buildWindowResizeZones(), 0.0, 0.0, -1)
 		],
 			rootStyle);
 	}
 
 	function buildWindowResizeZones():Column {
 		var edge = 7.0;
-		var rowStyle = new LayoutStyle {
+		var rowStyle = LayoutStyle {
 			width = LayoutAxis.grow(),
 			height = LayoutAxis.fixed(edge),
 			direction = LayoutDirection.LeftToRight
 		};
-		var middleStyle = new LayoutStyle {
+		var middleStyle = LayoutStyle {
 			width = LayoutAxis.grow(),
 			height = LayoutAxis.grow(),
 			direction = LayoutDirection.LeftToRight
 		};
-		var columnStyle = new LayoutStyle {width = LayoutAxis.grow(), height = LayoutAxis.grow()};
-		var north = new Row([
-			new Keyed("northwest",
+		var columnStyle = LayoutStyle {width = LayoutAxis.grow(), height = LayoutAxis.grow()};
+		var north = Row([
+			Keyed("northwest",
 				resizeZone("northwest",
 				WindowDecorationRegionKind.ResizeNorthwest,
 				LayoutAxis.fixed(edge),
 				LayoutAxis.fixed(edge))),
-			new Keyed("north",
+			Keyed("north",
 				resizeZone("north", WindowDecorationRegionKind.ResizeNorth, LayoutAxis.grow(),
 				LayoutAxis.fixed(edge))),
-			new Keyed("northeast",
+			Keyed("northeast",
 				resizeZone("northeast",
 				WindowDecorationRegionKind.ResizeNortheast,
 				LayoutAxis.fixed(edge),
 				LayoutAxis.fixed(edge)))
 		],
 			rowStyle);
-		var middle = new Row([
-			new Keyed("west",
+		var middle = Row([
+			Keyed("west",
 				resizeZone("west", WindowDecorationRegionKind.ResizeWest, LayoutAxis.fixed(edge),
 				LayoutAxis.grow())),
-			new Keyed("center",
-				new SizedBox(new Text(""), LayoutAxis.grow(), LayoutAxis.grow())),
-			new Keyed("east",
+			Keyed("center",
+				SizedBox(Text(""), LayoutAxis.grow(), LayoutAxis.grow())),
+			Keyed("east",
 				resizeZone("east", WindowDecorationRegionKind.ResizeEast, LayoutAxis.fixed(edge),
 				LayoutAxis.grow()))
 		],
 			middleStyle);
-		var south = new Row([
-			new Keyed("southwest",
+		var south = Row([
+			Keyed("southwest",
 				resizeZone("southwest",
 				WindowDecorationRegionKind.ResizeSouthwest,
 				LayoutAxis.fixed(edge),
 				LayoutAxis.fixed(edge))),
-			new Keyed("south",
+			Keyed("south",
 				resizeZone("south", WindowDecorationRegionKind.ResizeSouth, LayoutAxis.grow(),
 				LayoutAxis.fixed(edge))),
-			new Keyed("southeast",
+			Keyed("southeast",
 				resizeZone("southeast",
 				WindowDecorationRegionKind.ResizeSoutheast,
 				LayoutAxis.fixed(edge),
 				LayoutAxis.fixed(edge)))
 		],
 			rowStyle);
-		return new Column([
-			new Keyed("north", north),
-			new Keyed("middle", middle),
-			new Keyed("south", south)
+		return Column([
+			Keyed("north", north),
+			Keyed("middle", middle),
+			Keyed("south", south)
 		],
 			columnStyle);
 	}
 
 	function resizeZone(key:String,
-			kind:WindowDecorationRegionKind, width:LayoutAxis, height:LayoutAxis):View return new WindowChrome(kind,
-		new SizedBox(new Text(""), width, height));
+			kind:WindowDecorationRegionKind, width:LayoutAxis, height:LayoutAxis):View return WindowChrome(kind,
+		SizedBox(Text(""), width, height));
 
 	static function chromeButton(label:String, key:String, @:escaping action:Void->Void, theme:Theme):Button {
-		var style = new LayoutStyle {
+		var style = LayoutStyle {
 			width = LayoutAxis.fit(),
 			height = LayoutAxis.fixed(32.0),
-			padding = new Insets(9.0, 10.0, 9.0, 10.0),
+			padding = Insets(9.0, 10.0, 9.0, 10.0),
 			background = theme.tokens.accent
 		};
 		style.radiusTopLeft = style.radiusTopRight = 4.0;
 		style.radiusBottomLeft = style.radiusBottomRight = 4.0;
-		var button = new Button(label, style, action, variant: ButtonVariant.Primary);
+		var button = Button(label, style, action, variant: ButtonVariant.Primary);
 		return button;
 	}
 
 	static function buttonRowStyle(gap:Float):LayoutStyle {
-		var style = new LayoutStyle {
+		var style = LayoutStyle {
 			width = LayoutAxis.fit(),
 			height = LayoutAxis.fit(),
 			direction = LayoutDirection.LeftToRight,

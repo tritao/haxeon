@@ -19,10 +19,10 @@ import haxeon.ui.semantics.Semantics;
  * Painters draw in local coordinates; native layout places the retained list.
  */
 class CanvasView implements View {
-	static final SlotKey = new haxeon.ui.core.Key("canvas-view");
+	static final SlotKey = haxeon.ui.core.Key("canvas-view");
 
 	/** The style type of CanvasView's nodes, "canvas". */
-	public static final Kind = new StyleType("canvas");
+	public static final Kind = StyleType("canvas");
 
 	/** The ID style rules select it by, or null. */
 	public final styleId:Null<String>;
@@ -51,7 +51,7 @@ class CanvasView implements View {
 			hitTestSelf:Bool = true,
 			cachePolicy:CachePolicy = CachePolicy.None, ?styleId:String) {
 		this.styleId = styleId;
-		if (painter == null) throw new Exception("Canvas views require painter");
+		if (painter == null) throw Exception("Canvas views require painter");
 		this.label = label;
 		this.hitTestSelf = hitTestSelf;
 		this.cachePolicy = cachePolicy;
@@ -66,8 +66,8 @@ class CanvasView implements View {
 			?label:String,
 			hitTestSelf:Bool = true,
 			cachePolicy:CachePolicy = CachePolicy.None):CanvasView {
-		if (painter == null) throw new Exception("Simple canvas views require a painter");
-		return new CanvasView((canvas, _) -> painter(canvas), style, label, hitTestSelf, cachePolicy);
+		if (painter == null) throw Exception("Simple canvas views require a painter");
+		return CanvasView((canvas, _) -> painter(canvas), style, label, hitTestSelf, cachePolicy);
 	}
 
 	/**
@@ -76,7 +76,7 @@ class CanvasView implements View {
 	 */
 	public function on(kind:UiEventKind, @:escaping handler:UiEvent->Void):CanvasView {
 		if (kind == null
-			|| handler == null) throw new Exception("Canvas view handlers require an event kind and callback");
+			|| handler == null) throw Exception("Canvas view handlers require an event kind and callback");
 		handlers.push({kind: kind, handler: handler});
 		return this;
 	}
@@ -85,10 +85,10 @@ class CanvasView implements View {
 		return context.withSlot(SlotKey, () -> {
 			var nodeId = context.rootId("canvas");
 			var node = context.styled(nodeId, LayoutVisualKind.Custom,
-				new StyleIdentity(Kind, styleId), style);
+				StyleIdentity(Kind, styleId), style);
 			node.hitTestSelf = hitTestSelf;
 			node.cachePolicy = cachePolicy;
-			if (label != null) node.semantics = new Semantics(AccessibilityRole.Group, label);
+			if (label != null) node.semantics = Semantics(AccessibilityRole.Group, label);
 			node.onPaint(painter);
 			for (entry in handlers) node.on(entry.kind, entry.handler);
 			return node;
@@ -96,7 +96,7 @@ class CanvasView implements View {
 	}
 
 	static function defaultStyle():LayoutStyle {
-		var result = new LayoutStyle {width = LayoutAxis.fixed(160.0), height = LayoutAxis.fixed(100.0)};
+		var result = LayoutStyle {width = LayoutAxis.fixed(160.0), height = LayoutAxis.fixed(100.0)};
 		return result;
 	}
 }

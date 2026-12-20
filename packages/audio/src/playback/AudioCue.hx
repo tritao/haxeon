@@ -62,15 +62,15 @@ class AudioCue implements Disposable {
 	/** Creates a cue containing one clip. */
 	public static function fromClip(clip:Clip, events:EventPump, ?bus:Bus,
 			?voiceOptions:VoiceOptions, maxVoices:Int = 8):AudioCue {
-		var options = new AudioCueOptions(voiceOptions);
+		var options = AudioCueOptions(voiceOptions);
 		options.maxVoices = maxVoices;
-		return new AudioCue([clip], events, bus, options);
+		return AudioCue([clip], events, bus, options);
 	}
 
 	/** Creates a cue containing one or more clip variants. */
 	public static function fromClips(clips:Array<Clip>, events:EventPump, ?bus:Bus,
 			?options:AudioCueOptions):AudioCue {
-		return new AudioCue(clips, events, bus, options);
+		return AudioCue(clips, events, bus, options);
 	}
 
 	private function new(clips:Array<Clip>, events:EventPump, bus:Null<Bus>,
@@ -86,7 +86,7 @@ class AudioCue implements Disposable {
 				throw BindingError.invalidArgument("AudioCue.new", "Audio cue clips must be live");
 		}
 		if (options == null)
-			options = new AudioCueOptions();
+			options = AudioCueOptions();
 		validateOptions(options);
 		this.variants = clips.copy();
 		this.events = events;
@@ -431,7 +431,7 @@ class AudioCue implements Disposable {
 	}
 
 	static function copyVoiceOptions(source:VoiceOptions):VoiceOptions {
-		var result = new VoiceOptions();
+		var result = VoiceOptions();
 		if (source != null) {
 			result.looping = source.looping;
 			result.streaming = source.streaming;

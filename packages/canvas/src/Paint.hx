@@ -18,7 +18,7 @@ class SolidPaint extends Paint {
 	public static function create(color:Color):SolidPaint {
 		var made = NativeKitCanvas.nkcanvas_paint_create_solid(color.nativeValue());
 		CanvasResult.check(made.status, "paint.createSolid");
-		return new SolidPaint(made.out_paint);
+		return SolidPaint(made.out_paint);
 	}
 }
 
@@ -32,17 +32,17 @@ class LinearGradientPaint extends Paint {
 	public static function create(startX:Float, startY:Float, endX:Float, endY:Float,
 			stops:Array<GradientStop>):LinearGradientPaint {
 		if (stops == null || stops.length < 2 || stops.length > NativeKitCanvasConstants.NKCANVAS_GRADIENT_MAX_STOPS)
-			throw new Exception("Linear gradients require between two and eight stops");
+			throw Exception("Linear gradients require between two and eight stops");
 		var nativeStops:Array<nkcanvas_gradient_stop> = [];
 		for (stop in stops) {
 			if (stop == null)
-				throw new Exception("Linear gradient stops cannot be null");
+				throw Exception("Linear gradient stops cannot be null");
 			nativeStops.push(stop.nativeValue());
 		}
 		var made = NativeKitCanvas.nkcanvas_paint_create_linear_gradient(startX, startY, endX, endY,
 			nativeStops);
 		CanvasResult.check(made.status, "paint.createLinearGradient");
-		return new LinearGradientPaint(made.out_paint);
+		return LinearGradientPaint(made.out_paint);
 	}
 }
 
@@ -56,7 +56,7 @@ class GradientStop {
 	/** A stop of `color` at `offset`. */
 	public function new(offset:Float, color:Color) {
 		if (offset < 0.0 || offset > 1.0)
-			throw new Exception("Gradient stop offset must be in the range 0..1");
+			throw Exception("Gradient stop offset must be in the range 0..1");
 		this.offset = offset;
 		this.color = color;
 	}

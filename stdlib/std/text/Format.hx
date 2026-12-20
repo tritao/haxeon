@@ -18,7 +18,7 @@ function center(text:String, width:Int, fill:String = " "):String {
 /** `value` with `separator` between each group of three digits: `grouped(1234567)` is `"1,234,567"`. */
 function grouped(value:Int, separator:String = ","):String {
 	var written = '$value', digits = written.removePrefix("-");
-	var builder = new StringBuilder(), first = digits.codePointCount() % 3, index = 0;
+	var builder = StringBuilder(), first = digits.codePointCount() % 3, index = 0;
 	if (digits != written)
 		builder.append("-");
 	for (digit in digits.codePoints()) {
@@ -38,7 +38,7 @@ function hex(value:Int, digits:Int = 1):String {
 	var count = 1;
 	while (count < 8 && value >>> (count * 4) != 0)
 		count++;
-	var builder = new StringBuilder();
+	var builder = StringBuilder();
 	for (position in 0...count) {
 		var digit = (value >>> ((count - 1 - position) * 4)) & 15;
 		builder.appendChar(digit < 10 ? "0".code + digit : "a".code + digit - 10);

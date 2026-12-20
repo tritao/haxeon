@@ -69,7 +69,7 @@ internal class DesktopWindowSetup {
 			var offset = 0;
 			for (icon in icons.imageList()) {
 				pixels.blit(offset, icon.pixels, 0, icon.pixels.length);
-				var image = new IconImage {
+				var image = IconImage {
 					offset = offset,
 					width = icon.width,
 					height = icon.height,
@@ -79,7 +79,7 @@ internal class DesktopWindowSetup {
 				offset += icon.pixels.length;
 			}
 			if (NativeKit.nk_window_set_icons(window, pixels, images) != Result.Ok)
-				throw new Exception("Window icons failed: " + NativeKit.nk_last_error());
+				throw Exception("Window icons failed: " + NativeKit.nk_last_error());
 		}
 		// A saved placement is applied while the window is still hidden (Windows), so it opens there without a jump.
 		// One that cannot be applied, or lies on no monitor, is ignored. It was saved at the scale of the monitor the
@@ -95,14 +95,14 @@ internal class DesktopWindowSetup {
 		// A window maximized from the start still has the bounds it opened with to save.
 		restoredPlacement = readPlacement();
 		if (deferShow && NativeKit.nk_window_show(window, true) != Result.Ok)
-			throw new Exception("Window show failed: " + NativeKit.nk_last_error());
+			throw Exception("Window show failed: " + NativeKit.nk_last_error());
 		if (placement != null && placement.maximized)
 			NativeKit.nk_window_maximize(window);
 		// Windows does not bring a new window forward by itself; without this a reopened window lands behind.
 		if (options.activate)
 			NativeKit.nk_window_activate(window);
 		if (customChrome)
-			context.windowControls = new WindowControls(window, context);
+			context.windowControls = WindowControls(window, context);
 		context.windowActive = () -> {
 			var state = NativeKit.nk_window_get_state(window);
 			return state.status == Result.Ok && state.out_state.flags.contains(WindowStateFlags.Active);
@@ -128,7 +128,7 @@ internal class DesktopWindowSetup {
 		if (flags.contains(WindowStateFlags.Minimized) || flags.contains(WindowStateFlags.Fullscreen)) return null;
 		var last = restoredPlacement;
 		if (flags.contains(WindowStateFlags.Maximized))
-			return last == null ? null : new WindowPlacement(last.x, last.y, last.width, last.height, true);
+			return last == null ? null : WindowPlacement(last.x, last.y, last.width, last.height, true);
 		var current = readPlacement();
 		if (current != null) restoredPlacement = current;
 		return current;
@@ -139,19 +139,19 @@ internal class DesktopWindowSetup {
 		if (window.rawValue == 0 || (options.minimumWidth == 0 && options.minimumHeight == 0)) return;
 		var minimumWidth = (options.minimumWidth * zoom).ceil().toInt(),
 			minimumHeight = (options.minimumHeight * zoom).ceil().toInt();
-		var limits = new WindowSizeLimits {min_width = minimumWidth, min_height = minimumHeight};
+		var limits = WindowSizeLimits {min_width = minimumWidth, min_height = minimumHeight};
 		if (NativeKit.nk_window_set_size_limits(window, limits) != Result.Ok)
-			throw new Exception("Window size limits failed: " + NativeKit.nk_last_error());
+			throw Exception("Window size limits failed: " + NativeKit.nk_last_error());
 		// New limits alone need not resize a window that is already smaller.
 		var size = NativeKit.nk_window_get_size(window);
-		if (size.status != Result.Ok) throw new Exception("Window size query failed: " + NativeKit.nk_last_error());
+		if (size.status != Result.Ok) throw Exception("Window size query failed: " + NativeKit.nk_last_error());
 		var width = size.out_width.max(minimumWidth), height = size.out_height.max(minimumHeight);
 		if (width != size.out_width || height != size.out_height) {
 			var position = NativeKit.nk_window_get_position(window);
 			if (position.status != Result.Ok)
-				throw new Exception("Window position query failed: " + NativeKit.nk_last_error());
+				throw Exception("Window position query failed: " + NativeKit.nk_last_error());
 			if (NativeKit.nk_window_set_bounds(window, position.out_x, position.out_y, width, height) != Result.Ok)
-				throw new Exception("Window minimum resize failed: " + NativeKit.nk_last_error());
+				throw Exception("Window minimum resize failed: " + NativeKit.nk_last_error());
 		}
 	}
 
@@ -167,7 +167,7 @@ internal class DesktopWindowSetup {
 			width += frame.out_extents.left + frame.out_extents.right;
 			height += frame.out_extents.top + frame.out_extents.bottom;
 		}
-		return new WindowPlacement(position.out_x, position.out_y, width, height, false);
+		return WindowPlacement(position.out_x, position.out_y, width, height, false);
 	}
 
 	/** Whether `bounds`, set on this window, would overlap a connected monitor; yes when they cannot be listed. */
@@ -178,7 +178,7 @@ internal class DesktopWindowSetup {
 		count.setInt32(0, 16);
 		if (scale.status != Result.Ok || NativeKit.nk_monitor_list(monitors, count) != Result.Ok) return true;
 		for (index in 0...count.getInt32(0)) {
-			var geometry = NativeKit.nk_monitor_get_geometry(new MonitorHandle(monitors.getInt32(index * 4)));
+			var geometry = NativeKit.nk_monitor_get_geometry(MonitorHandle(monitors.getInt32(index * 4)));
 			if (geometry.status != Result.Ok) continue;
 			var monitor = geometry.out_geometry;
 			// Windows reports monitors at the system scale and a window's bounds at the window's own scale.
@@ -216,29 +216,29 @@ internal class EventRecording {
 		var directory = Path.of(path).parent();
 		if (directory != null) switch Files.createDirectory(directory) {
 			case Ok(_):
-			case Err(error): throw new Exception('Event recording directory failed: $error');
+			case Err(error): throw Exception('Event recording directory failed: $error');
 		}
 		println("recording events in " + path);
 		var handle = switch FileHandle.open(path, OpenMode.Write) {
 			case Ok(opened): opened;
-			case Err(error): throw new Exception('Event recording failed: $error');
+			case Err(error): throw Exception('Event recording failed: $error');
 		};
 		switch handle.write(Bytes.ofString(Json.print(record("start", [
-			new JsonField("width", Integer(width)),
-			new JsonField("height", Integer(height)),
-			new JsonField("metadata", diagnostics.recordMetadata ?? JsonValue.Null)
+			JsonField("width", Integer(width)),
+			JsonField("height", Integer(height)),
+			JsonField("metadata", diagnostics.recordMetadata ?? JsonValue.Null)
 		])) + "\n")) {
 			case Ok(_):
 			case Err(error):
 				handle.dispose();
-				throw new Exception('Event recording failed: $error');
+				throw Exception('Event recording failed: $error');
 		}
 		var recording:Null<EventRecording> = null;
 		var subscription = events.listen(value -> {
 			var current = recording;
-			if (current != null) current.line(record("event", [new JsonField("event", Text('$value'))]));
+			if (current != null) current.line(record("event", [JsonField("event", Text('$value'))]));
 		});
-		recording = new EventRecording(handle, subscription);
+		recording = EventRecording(handle, subscription);
 		return recording;
 	}
 
@@ -249,10 +249,10 @@ internal class EventRecording {
 		var appState = JsonValue.Null;
 		try appState = DesktopFrameRecorder.diagnosticState(application) catch (_:Exception) {}
 		line(record("failure", [
-			new JsonField("stage", Text('${error.stage}')),
-			new JsonField("message", Text(error.message)),
-			new JsonField("stack", Text(StackTrace.format((error.previous ?? error).stackTrace))),
-			new JsonField("appState", appState)
+			JsonField("stage", Text('${error.stage}')),
+			JsonField("message", Text(error.message)),
+			JsonField("stack", Text(StackTrace.format((error.previous ?? error).stackTrace))),
+			JsonField("appState", appState)
 		]));
 	}
 
@@ -261,7 +261,7 @@ internal class EventRecording {
 		if (stopped) return;
 		stopped = true;
 		subscription.dispose();
-		line(record("stop", [new JsonField("exitCode", Integer(exitCode))]));
+		line(record("stop", [JsonField("exitCode", Integer(exitCode))]));
 		handle.dispose();
 	}
 
@@ -270,7 +270,7 @@ internal class EventRecording {
 
 	/** A line of `kind`, stamped with the time, then `fields`. */
 	static function record(kind:String, fields:Array<JsonField>):JsonValue {
-		var all:Array<JsonField> = [new JsonField("kind", Text(kind)), new JsonField("at", Number(now()))];
+		var all:Array<JsonField> = [JsonField("kind", Text(kind)), JsonField("at", Number(now()))];
 		for (field in fields) all.push(field);
 		return Object(JsonObject.of(all));
 	}

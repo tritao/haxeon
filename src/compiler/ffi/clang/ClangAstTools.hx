@@ -171,7 +171,7 @@ class ClangAstTools {
 			return null;
 		try {
 			return FileSystem.fullPath(path);
-		} catch (_:Dynamic) {
+		} catch (_:haxe.Exception) {
 			return null;
 		}
 	}

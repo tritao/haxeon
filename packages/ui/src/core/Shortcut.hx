@@ -13,7 +13,7 @@ struct Shortcut implements Hashable {
 	/** The chord `key` with `modifiers`, lock states dropped. Throws when `key` is `Unknown`. */
 	public function new(key:UiKey, modifiers:UiModifier = UiModifier.empty()) {
 		if (key.rawValue <= 0)
-			throw new Exception("Shortcuts require a known key");
+			throw Exception("Shortcuts require a known key");
 		this.key = key;
 		this.modifiers = normalizeModifiers(modifiers);
 	}
@@ -67,7 +67,7 @@ struct Shortcut implements Hashable {
 				default: return null;
 			}
 		var key = UiKey.fromRaw(keyFor(parts[parts.length - 1]));
-		return key == null || key == UiKey.Unknown || isModifierKey(key) ? null : new Shortcut(key, modifiers);
+		return key == null || key == UiKey.Unknown || isModifierKey(key) ? null : Shortcut(key, modifiers);
 	}
 
 	/** Shift, Control, Alt and Super on either side: pressed alone they are not a shortcut. */
@@ -135,32 +135,32 @@ struct Shortcut implements Hashable {
 
 	/** The stable name and the label of each key other than letters, digits and F-keys. */
 	static final NAMED_KEYS:Array<NamedKey> = [
-		new NamedKey(UiKey.Space, "space", "Space"),
-		new NamedKey(UiKey.Apostrophe, "apostrophe", "'"),
-		new NamedKey(UiKey.Comma, "comma", ","),
-		new NamedKey(UiKey.Minus, "minus", "-"),
-		new NamedKey(UiKey.Period, "period", "."),
-		new NamedKey(UiKey.Slash, "slash", "/"),
-		new NamedKey(UiKey.Semicolon, "semicolon", ";"),
-		new NamedKey(UiKey.Equal, "equal", "="),
-		new NamedKey(UiKey.LeftBracket, "bracketleft", "["),
-		new NamedKey(UiKey.Backslash, "backslash", "\\"),
-		new NamedKey(UiKey.RightBracket, "bracketright", "]"),
-		new NamedKey(UiKey.GraveAccent, "grave", "`"),
-		new NamedKey(UiKey.Escape, "escape", "Esc"),
-		new NamedKey(UiKey.Enter, "enter", "Enter"),
-		new NamedKey(UiKey.Tab, "tab", "Tab"),
-		new NamedKey(UiKey.Backspace, "backspace", "Backspace"),
-		new NamedKey(UiKey.Insert, "insert", "Insert"),
-		new NamedKey(UiKey.Delete, "delete", "Delete"),
-		new NamedKey(UiKey.Right, "right", "Right"),
-		new NamedKey(UiKey.Left, "left", "Left"),
-		new NamedKey(UiKey.Down, "down", "Down"),
-		new NamedKey(UiKey.Up, "up", "Up"),
-		new NamedKey(UiKey.PageUp, "pageup", "Page Up"),
-		new NamedKey(UiKey.PageDown, "pagedown", "Page Down"),
-		new NamedKey(UiKey.Home, "home", "Home"),
-		new NamedKey(UiKey.End, "end", "End")
+		NamedKey(UiKey.Space, "space", "Space"),
+		NamedKey(UiKey.Apostrophe, "apostrophe", "'"),
+		NamedKey(UiKey.Comma, "comma", ","),
+		NamedKey(UiKey.Minus, "minus", "-"),
+		NamedKey(UiKey.Period, "period", "."),
+		NamedKey(UiKey.Slash, "slash", "/"),
+		NamedKey(UiKey.Semicolon, "semicolon", ";"),
+		NamedKey(UiKey.Equal, "equal", "="),
+		NamedKey(UiKey.LeftBracket, "bracketleft", "["),
+		NamedKey(UiKey.Backslash, "backslash", "\\"),
+		NamedKey(UiKey.RightBracket, "bracketright", "]"),
+		NamedKey(UiKey.GraveAccent, "grave", "`"),
+		NamedKey(UiKey.Escape, "escape", "Esc"),
+		NamedKey(UiKey.Enter, "enter", "Enter"),
+		NamedKey(UiKey.Tab, "tab", "Tab"),
+		NamedKey(UiKey.Backspace, "backspace", "Backspace"),
+		NamedKey(UiKey.Insert, "insert", "Insert"),
+		NamedKey(UiKey.Delete, "delete", "Delete"),
+		NamedKey(UiKey.Right, "right", "Right"),
+		NamedKey(UiKey.Left, "left", "Left"),
+		NamedKey(UiKey.Down, "down", "Down"),
+		NamedKey(UiKey.Up, "up", "Up"),
+		NamedKey(UiKey.PageUp, "pageup", "Page Up"),
+		NamedKey(UiKey.PageDown, "pagedown", "Page Down"),
+		NamedKey(UiKey.Home, "home", "Home"),
+		NamedKey(UiKey.End, "end", "End")
 	];
 }
 

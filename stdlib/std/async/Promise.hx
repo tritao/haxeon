@@ -6,7 +6,7 @@ class Promise<T> {
 	public final future:Future<T>;
 
 	/** A promise with a pending future. */
-	public function new() future = new Future<T>();
+	public function new() future = Future<T>();
 
 	/** Installs the producer's cancellation and observation hooks before publishing the future. */
 	public function setControls(cancel:Null<Void->Void>, ?detach:Void->Void):Void {
@@ -15,7 +15,7 @@ class Promise<T> {
 
 	/** Settles the future with `outcome`. Does nothing once it has settled. */
 	public function resolve(outcome:Outcome<T>):Void {
-		if (outcome == null) throw new Exception("Promise outcome cannot be null");
+		if (outcome == null) throw Exception("Promise outcome cannot be null");
 		future.finish(outcome);
 	}
 

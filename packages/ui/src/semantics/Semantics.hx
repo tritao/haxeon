@@ -100,14 +100,14 @@ struct LiveSemantics implements Equatable {
 	/** A value read from `source`, part of a document `documentLength` code points long. */
 	public static function ofValue(source:SemanticsValueSource, documentLength:Int):LiveSemantics {
 		if (documentLength < 0)
-			throw new Exception("Document length cannot be negative");
-		return new LiveSemantics(value: new Shared(source), valueRevision: source.semanticsValueRevision(),
+			throw Exception("Document length cannot be negative");
+		return LiveSemantics(value: Shared(source), valueRevision: source.semanticsValueRevision(),
 			documentLength:);
 	}
 
 	/** A range read from `source`. */
 	public static function ofRange(source:SemanticsRangeSource):LiveSemantics
-		return new LiveSemantics(range: new Shared(source));
+		return LiveSemantics(range: Shared(source));
 
 	/** The value: read from `live`'s source, or `declared` when it reads none. */
 	public static function readValue(live:Null<LiveSemantics>, declared:Null<String>):Null<String> {

@@ -30,11 +30,11 @@ class CommandRegistry implements Observable {
 
 	/** An empty registry, with only the global scope active. */
 	public function new() {
-		commands = new Map();
-		commandScopes = new Map();
+		commands = Map();
+		commandScopes = Map();
 		commandOrder = [];
 		activeScopeStack = [GlobalScope];
-		customShortcuts = new Map();
+		customShortcuts = Map();
 		commandsRevision = 0;
 		shortcutsRevision = 0;
 		scopesRevision = 0;
@@ -44,9 +44,9 @@ class CommandRegistry implements Observable {
 	public function register(command:Command, scope:String = GlobalScope):Void {
 		validateScope(scope);
 		if (command == null)
-			throw new Exception("Command registry cannot register null commands");
+			throw Exception("Command registry cannot register null commands");
 		if (commands.exists(command.id))
-			throw new Exception('Command ${command.id} is already registered');
+			throw Exception('Command ${command.id} is already registered');
 		commandsRevision++;
 		commands.set(command.id, command);
 		commandScopes.set(command.id, scope);
@@ -62,10 +62,10 @@ class CommandRegistry implements Observable {
 			register(entries[0], scope);
 			return;
 		}
-		var pending:Map<String, Bool> = new Map();
+		var pending:Map<String, Bool> = Map();
 		for (command in entries) {
 			if (commands.exists(command.id) || pending.exists(command.id))
-				throw new Exception('Command ${command.id} is already registered');
+				throw Exception('Command ${command.id} is already registered');
 			pending.set(command.id, true);
 		}
 		commandsRevision++;
@@ -148,7 +148,7 @@ class CommandRegistry implements Observable {
 	 */
 	public function setShortcuts(id:String, shortcuts:Array<Shortcut>):Void {
 		if (id == null || id.isEmpty() || shortcuts == null)
-			throw new Exception("Custom shortcuts require a command ID and a list");
+			throw Exception("Custom shortcuts require a command ID and a list");
 		var unique:Array<Shortcut> = [];
 		for (shortcut in shortcuts)
 			if (shortcut != null && !unique.any(existing -> existing.equals(shortcut)))
@@ -276,7 +276,7 @@ class CommandRegistry implements Observable {
 	/** Runs a callback with a temporary highest-priority scope. */
 	public function withScope<T>(scope:String, callback:Void->T):T {
 		if (callback == null)
-			throw new Exception("Command scope callbacks cannot be null");
+			throw Exception("Command scope callbacks cannot be null");
 		pushScope(scope);
 		defer popScope(scope);
 		return callback();
@@ -329,9 +329,9 @@ class CommandRegistry implements Observable {
 			context:Null<CommandContext>, pathScopes:Null<Array<String>>, repeated:Bool = false,
 			?shortcutFilter:String->Bool):CommandResult {
 		var normalized = Shortcut.normalizeModifiers(modifiers);
-		var actual = context == null ? new CommandContext() : context;
+		var actual = context == null ? CommandContext() : context;
 		var scopes:Array<String> = [];
-		var seen:Map<String, Bool> = new Map();
+		var seen:Map<String, Bool> = Map();
 		if (pathScopes != null) {
 			var pathIndex = pathScopes.length - 1;
 			while (pathIndex >= 0) {
@@ -390,39 +390,39 @@ class CommandRegistry implements Observable {
 	public function installHistoryCommands(history:EditHistory,
 			undoId:String = "edit.undo", redoId:String = "edit.redo"):Void {
 		if (history == null)
-			throw new Exception("History commands require an edit history");
-		registerAll([new Command(undoId, "Undo", () -> {
+			throw Exception("History commands require an edit history");
+		registerAll([Command(undoId, "Undo", () -> {
 			history.undo();
-		}, new Shortcut(UiKey.Z, UiModifier.Control), () -> history.canUndo),
-			new Command(redoId, "Redo", () -> {
+		}, Shortcut(UiKey.Z, UiModifier.Control), () -> history.canUndo),
+			Command(redoId, "Redo", () -> {
 			history.redo();
-		}, new Shortcut(UiKey.Y, UiModifier.Control), () -> history.canRedo)]);
+		}, Shortcut(UiKey.Y, UiModifier.Control), () -> history.canRedo)]);
 	}
 
 	/** Adds undo/redo commands that follow the document in the invocation context. */
 	public function installDocumentHistoryCommands(document:EditorDocument,
 			undoId:String = "edit.undo", redoId:String = "edit.redo"):Void {
 		if (document == null)
-			throw new Exception("Document history commands require a document");
+			throw Exception("Document history commands require a document");
 		registerAll([Command.contextual(undoId, "Undo", context -> {
 			if (context.document != document)
 				return CommandResult.rejected("The active document changed");
 			return document.undo() ? CommandResult.executed() : CommandResult.rejected("Nothing to undo");
-		}, new Shortcut(UiKey.Z, UiModifier.Control), context -> {
+		}, Shortcut(UiKey.Z, UiModifier.Control), context -> {
 			return context.document == document && document.canUndo;
 		}),
 			Command.contextual(redoId, "Redo", context -> {
 			if (context.document != document)
 				return CommandResult.rejected("The active document changed");
 			return document.redo() ? CommandResult.executed() : CommandResult.rejected("Nothing to redo");
-		}, new Shortcut(UiKey.Y, UiModifier.Control), context -> {
+		}, Shortcut(UiKey.Y, UiModifier.Control), context -> {
 			return context.document == document && document.canRedo;
 		})]);
 	}
 
 	function validateScope(scope:String):Void {
 		if (scope == null || scope.isEmpty())
-			throw new Exception("Command scopes require a stable name");
+			throw Exception("Command scopes require a stable name");
 	}
 
 	static function sameStrings(first:Array<String>, second:Array<String>):Bool {

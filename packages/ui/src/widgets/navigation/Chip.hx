@@ -17,13 +17,13 @@ import haxeon.ui.widgets.Icon;
 /** Pill chip: label, optional trailing chevron or clear (x); `active` uses the dark fill. */
 struct Chip implements Component implements Equatable {
 	/** The style type of its root, "chip". */
-	public static final Kind = new StyleType("chip");
+	public static final Kind = StyleType("chip");
 
 	/** The ID style rules select it by, or null. */
 	public final styleId:Null<String>;
 
 	/** The style type of its clear, "chip-clear". */
-	public static final ClearType = new StyleType("chip-clear");
+	public static final ClearType = StyleType("chip-clear");
 
 
 	/** The text it shows. */
@@ -45,12 +45,12 @@ struct Chip implements Component implements Equatable {
 	public function new(label:String, @:escaping onClick:Void->Void, active:Bool = false,
 			trailing:ChipTrailing = None, ?style:LayoutStyle, ?styleId:String) {
 		this.styleId = styleId;
-		if (label == null) throw new Exception("Chips require a label");
+		if (label == null) throw Exception("Chips require a label");
 		this.label = label;
 		this.onClick = onClick;
 		this.active = active;
 		this.trailing = trailing == null ? ChipTrailing.None : trailing;
-		this.style = style ?? new LayoutStyle();
+		this.style = style ?? LayoutStyle();
 	}
 
 	public function kind():StyleType
@@ -81,7 +81,7 @@ struct Chip implements Component implements Equatable {
 		rootStyle.childAlignY = LayoutAlignmentY.Center;
 		rootStyle.childDistribution = LayoutDistribution.Center;
 		rootStyle.height = LayoutAxis.fixed(36.0);
-		rootStyle.padding = new Insets(14.0, 0.0, 14.0, 0.0);
+		rootStyle.padding = Insets(14.0, 0.0, 14.0, 0.0);
 		rootStyle.childGap = 6.0;
 		rootStyle.background = active ? NavUi.chipActiveFill : NavUi.chipFill;
 		rootStyle.radiusTopLeft = 18.0;
@@ -91,7 +91,7 @@ struct Chip implements Component implements Equatable {
 		var node = NavUi.box(context, id, Kind, styleId, rootStyle);
 		node.focusable = true;
 		node.enabled = true;
-		node.semantics = new Semantics(AccessibilityRole.Button, label,
+		node.semantics = Semantics(AccessibilityRole.Button, label,
 			states: active ? AccessibilityState.Selected : AccessibilityState.empty(),
 			actions: AccessibilityAction.Activate);
 		if (onClick != null) {
@@ -107,26 +107,26 @@ struct Chip implements Component implements Equatable {
 		switch trailing {
 			case None:
 			case Chevron:
-				node.add(context.buildKeyed(new Key("trailing"), new Icon(IconName.ChevronDown, 14.0, foreground)));
+				node.add(context.buildKeyed(Key("trailing"), Icon(IconName.ChevronDown, 14.0, foreground)));
 			case Clear(onClear):
-				var clearStyle = new LayoutStyle {
+				var clearStyle = LayoutStyle {
 					width = LayoutAxis.fixed(24.0),
 					height = LayoutAxis.fixed(24.0),
 					childAlignX = LayoutAlignmentX.Center,
 					childAlignY = LayoutAlignmentY.Center,
 					childDistribution = LayoutDistribution.Center
 				};
-				var clear = context.withSlot(new Key("clear"), () -> {
+				var clear = context.withSlot(Key("clear"), () -> {
 					var clearNode = NavUi.box(context, context.rootId(ClearType.name), ClearType, "clear", clearStyle);
 					clearNode.focusable = true;
 					clearNode.enabled = true;
-					clearNode.semantics = new Semantics(AccessibilityRole.Button, "Clear " + label,
+					clearNode.semantics = Semantics(AccessibilityRole.Button, "Clear " + label,
 						actions: AccessibilityAction.Activate);
 					clearNode.onActivate((event:UiEvent) -> {
 						event.stopPropagation();
 						if (onClear != null) onClear();
 					});
-					clearNode.add(new Icon(IconName.Close, 12.0, foreground).build(context));
+					clearNode.add(Icon(IconName.Close, 12.0, foreground).build(context));
 					return clearNode;
 				});
 				node.add(clear);

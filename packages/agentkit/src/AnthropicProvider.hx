@@ -24,13 +24,13 @@ class AnthropicProvider implements ModelProvider {
 
 	/** Posts `request` and streams the model's reply to `sink`. */
 	public function start(request:ModelRequest, sink:ModelSink):Cancelable {
-		var stream = new AnthropicStream(sink);
+		var stream = AnthropicStream(sink);
 		var headers = [
-			new HttpHeaderField("content-type", "application/json"),
-			new HttpHeaderField("x-api-key", apiKey),
-			new HttpHeaderField("anthropic-version", ApiVersion)
+			HttpHeaderField("content-type", "application/json"),
+			HttpHeaderField("x-api-key", apiKey),
+			HttpHeaderField("anthropic-version", ApiVersion)
 		];
-		stream.attach(transport.postStream(new HttpStreamRequest(baseUrl + "/v1/messages", headers, body(request)),
+		stream.attach(transport.postStream(HttpStreamRequest(baseUrl + "/v1/messages", headers, body(request)),
 			stream));
 		return stream;
 	}
@@ -69,12 +69,12 @@ private class AnthropicStream implements HttpStreamSink implements Cancelable {
 	var stopReason:Null<StopReason>;
 	var toolId = "";
 	var toolName = "";
-	var toolJson = new StringBuilder();
+	var toolJson = StringBuilder();
 	var inTool = false;
 
 	public function new(sink:ModelSink) {
 		this.sink = sink;
-		parser = new SseParser(onEvent);
+		parser = SseParser(onEvent);
 	}
 
 	public function attach(request:Cancelable):Void {
@@ -153,7 +153,7 @@ private class AnthropicStream implements HttpStreamSink implements Cancelable {
 					inTool = true;
 					toolId = block.string("id");
 					toolName = block.string("name");
-					toolJson = new StringBuilder();
+					toolJson = StringBuilder();
 				} else {
 					inTool = false;
 				}
@@ -172,7 +172,7 @@ private class AnthropicStream implements HttpStreamSink implements Cancelable {
 				if (inTool) {
 					inTool = false;
 					var json = toolJson.toString();
-					sink.toolUse(new ToolCall(toolId, toolName, json == "" ? "{}" : json));
+					sink.toolUse(ToolCall(toolId, toolName, json == "" ? "{}" : json));
 				}
 			case "message_delta":
 				var delta = event.object("delta");

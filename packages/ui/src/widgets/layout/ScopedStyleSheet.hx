@@ -19,7 +19,7 @@ class ScopedStyleSheet implements View {
 
 	/** `child` with `sheet`'s rules. */
 	public function new(sheet:StyleSheet, child:View) {
-		if (sheet == null || child == null) throw new Exception("Scoped style sheets require a sheet and a child");
+		if (sheet == null || child == null) throw Exception("Scoped style sheets require a sheet and a child");
 		this.sheet = sheet;
 		this.child = child;
 	}

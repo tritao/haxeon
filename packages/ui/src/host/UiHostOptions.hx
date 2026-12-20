@@ -57,10 +57,10 @@ class UiHostOptions {
 	public var collectorMode:Null<CollectorMode> = CollectorMode.Interactive;
 
 	/** The desktop window's settings; a browser host has no window of its own and ignores them. */
-	public var window:DesktopWindowOptions = new DesktopWindowOptions();
+	public var window:DesktopWindowOptions = DesktopWindowOptions();
 
 	/** Captures, recordings and scripted input, for development and tests; desktop only. */
-	public var diagnostics:HostDiagnostics = new HostDiagnostics();
+	public var diagnostics:HostDiagnostics = HostDiagnostics();
 
 	/** The defaults: a 1280 by 800 window, nothing captured. */
 	public function new() {}
@@ -187,7 +187,7 @@ class HostDiagnostics {
 		var into = directory ?? (base == null ? null : base.directory);
 		if (into == null)
 			return Err(Requires(seconds != null ? "--capture-seconds" : "--capture-allocations", "--capture"));
-		result.capture = new Capture(into,
+		result.capture = Capture(into,
 			seconds != null ? CaptureTrigger.After(seconds) : base == null ? null : base.trigger,
 			allocations || (base != null && base.allocations));
 		return Ok(result);
@@ -207,7 +207,7 @@ class HostDiagnostics {
 	}
 
 	function copy():HostDiagnostics {
-		var result = new HostDiagnostics {
+		var result = HostDiagnostics {
 			capture = capture,
 			recordPath = recordPath,
 			recordMetadata = recordMetadata,
@@ -305,7 +305,7 @@ class WindowIcon {
 	public function new(width:Int, height:Int, stride:Int, pixels:Bytes) {
 		if (width <= 0 || height <= 0 || pixels == null || width > 0x1fffffff || stride < width * 4
 			|| height > (0x7fffffff / stride).toInt() || pixels.length != stride * height)
-			throw new Exception("Window icon dimensions, stride, and byte count must agree");
+			throw Exception("Window icon dimensions, stride, and byte count must agree");
 		this.width = width;
 		this.height = height;
 		this.stride = stride;
@@ -323,11 +323,11 @@ class ApplicationIconSet {
 	/** A set of 1 to 16 `images`, copied; throws for none, too many, or more bytes than an `Int` counts. */
 	public function new(images:Array<WindowIcon>) {
 		if (images == null || images.length == 0 || images.length > 16)
-			throw new Exception("An application icon set requires 1 to 16 images");
+			throw Exception("An application icon set requires 1 to 16 images");
 		var total = 0;
 		for (image in images) {
 			if (image == null || image.pixels.length > 0x7fffffff - total)
-				throw new Exception("Application icon set is too large");
+				throw Exception("Application icon set is too large");
 			total += image.pixels.length;
 		}
 		this.images = images.copy();

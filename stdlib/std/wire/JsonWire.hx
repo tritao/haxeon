@@ -4,7 +4,7 @@ package std.wire;
 class JsonWire {
 	/** Explicit codec escape hatch for types outside the generated profile. */
 	public static function encodeWith<T>(value:T, codec:JsonWireCodec<T>):String {
-		var writer = new JsonWireWriter();
+		var writer = JsonWireWriter();
 		codec.encode(writer, value);
 		return writer.getString();
 	}
@@ -12,7 +12,7 @@ class JsonWire {
 	/** Decodes one JSON value with `codec`, which fails the decode by throwing a `WireFailure`. */
 	public static function decodeWith<T>(source:String, codec:JsonWireCodec<T>):Result<T, WireError>
 		return WireFailure.settle(input -> {
-			var reader = new JsonWireReader(input);
+			var reader = JsonWireReader(input);
 			var value = codec.decode(reader);
 			reader.requireEnd();
 			value;

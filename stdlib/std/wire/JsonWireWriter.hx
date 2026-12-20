@@ -29,14 +29,14 @@ private class JsonWireWriteFrame {
  */
 class JsonWireWriter {
 	final maxBytes:Int;
-	final output = new std.text.StringBuilder();
+	final output = std.text.StringBuilder();
 	final frames:Array<JsonWireWriteFrame> = [];
 	var hasRoot:Bool = false;
 
 	/** A writer refusing output over `maxBytes` bytes. */
 	public function new(?maxBytes:Int = 16 * 1024 * 1024) {
 		if (maxBytes < 0)
-			throw new Exception("JSON writer limit cannot be negative");
+			throw Exception("JSON writer limit cannot be negative");
 		this.maxBytes = maxBytes;
 		output.append('{"version":1,"value":');
 	}
@@ -44,7 +44,7 @@ class JsonWireWriter {
 	function beginValue(stringValue:Bool):Void {
 		if (frames.length == 0) {
 			if (hasRoot)
-				throw new Exception("JSON writer has more than one root value");
+				throw Exception("JSON writer has more than one root value");
 			hasRoot = true;
 			return;
 		}
@@ -56,7 +56,7 @@ class JsonWireWriter {
 			case MapPairs, ObjectMembers:
 				if (frame.remaining % 2 == 0) {
 					if (frame.kind == ObjectMembers && !stringValue)
-						throw new Exception("JSON object key must be a string");
+						throw Exception("JSON object key must be a string");
 					if (frame.remaining != frame.size)
 						output.append(",");
 					if (frame.kind == MapPairs)
@@ -119,11 +119,11 @@ class JsonWireWriter {
 	/** Writes `value` as a JSON string. Throws for null: write `writeNil` instead. */
 	public function writeString(value:String):Void {
 		if (value == null)
-			throw new Exception("JSON wire string cannot be null; writeNil instead");
+			throw Exception("JSON wire string cannot be null; writeNil instead");
 		beginValue(true);
 		output.append('"');
 		// Every escaped character is ASCII: the runs between them are appended whole.
-		var cursor = new TextCursor(value), start = cursor.index();
+		var cursor = TextCursor(value), start = cursor.index();
 		while (!cursor.atEnd()) {
 			var at = cursor.index(),
 				code = cursor.advance(),
@@ -151,7 +151,7 @@ class JsonWireWriter {
 	/** Writes `value` as a string `"base64:..."`. Throws for null. */
 	public function writeBinary(value:Bytes):Void {
 		if (value == null)
-			throw new Exception("JSON wire binary value cannot be null; writeNil instead");
+			throw Exception("JSON wire binary value cannot be null; writeNil instead");
 		writeString("base64:" + Base64.encode(value));
 	}
 
@@ -173,23 +173,23 @@ class JsonWireWriter {
 
 	function open(count:Int, kind:JsonWireContainer):Void {
 		if (count < 0 || count > 1000000)
-			throw new Exception("JSON container count exceeds limit");
+			throw Exception("JSON container count exceeds limit");
 		beginValue(false);
 		output.append(kind == ObjectMembers ? "{" : "[");
 		if (count == 0) {
 			output.append(kind == ObjectMembers ? "}" : "]");
 			endValue();
 		} else
-			frames.push(new JsonWireWriteFrame(kind, kind == ArrayValues ? count : count * 2));
+			frames.push(JsonWireWriteFrame(kind, kind == ArrayValues ? count : count * 2));
 	}
 
 	/** The envelope's text. Throws when the value is incomplete, or the text is over the writer's limit. */
 	public function getString():String {
 		if (!hasRoot || frames.length != 0)
-			throw new Exception("JSON value is incomplete");
+			throw Exception("JSON value is incomplete");
 		var result = output.toString() + "}";
 		if (result.byteLength() > maxBytes)
-			throw new Exception("JSON output exceeds configured limit");
+			throw Exception("JSON output exceeds configured limit");
 		return result;
 	}
 }

@@ -35,9 +35,9 @@ class Child implements Disposable {
 	internal function new(handle:ChildHandle, input:Redirect, output:Redirect, error:Redirect) {
 		this.handle = handle;
 		pid = ChildNatives.pid(handle);
-		stdin = input == Pipe ? new ChildInput(this) : null;
-		stdout = output == Pipe ? new ChildOutput(this, false) : null;
-		stderr = error == Pipe ? new ChildOutput(this, true) : null;
+		stdin = input == Pipe ? ChildInput(this) : null;
+		stdout = output == Pipe ? ChildOutput(this, false) : null;
+		stderr = error == Pipe ? ChildOutput(this, true) : null;
 	}
 
 	/**
@@ -65,7 +65,7 @@ class Child implements Disposable {
 			return known;
 		if (!ChildNatives.exitStatus(live(), scratch)) {
 			if (ChildNatives.nativeError() != 0)
-				throw new Exception("the child process's exit could not be read: "
+				throw Exception("the child process's exit could not be read: "
 					+ ChildNatives.lastError().describe());
 			return null;
 		}
@@ -84,7 +84,7 @@ class Child implements Disposable {
 		if (input != null)
 			input.close();
 		var deadline = timeoutSeconds < 0 ? -1.0 : ChildNatives.monotonicTime() + timeoutSeconds;
-		var output = new BytesBuffer(), error = new BytesBuffer(), chunk = Bytes.alloc(16384);
+		var output = BytesBuffer(), error = BytesBuffer(), chunk = Bytes.alloc(16384);
 		var outputOpen = stdout != null, errorOpen = stderr != null;
 		while (outputOpen || errorOpen) {
 			var held = live(), progressed = false;
@@ -123,7 +123,7 @@ class Child implements Disposable {
 				return Err(TimedOut);
 		}
 		var exited = try wait(remaining(deadline));
-		return Ok(new ProcessOutput(exited, output.getBytes(), error.getBytes()));
+		return Ok(ProcessOutput(exited, output.getBytes(), error.getBytes()));
 	}
 
 	/**
@@ -159,7 +159,7 @@ class Child implements Disposable {
 	internal function live():ChildHandle {
 		var held = handle;
 		if (held == null)
-			throw new Exception("the child process is closed");
+			throw Exception("the child process is closed");
 		return held;
 	}
 

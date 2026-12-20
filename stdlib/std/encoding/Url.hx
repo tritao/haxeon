@@ -13,7 +13,7 @@ import std.text.StringBuilder;
  * `0`-`9`, `-`, `.`, `_` and `~` written as `%XX`, as JavaScript's `encodeURIComponent` writes them but for `!*'()`.
  */
 function encodeComponent(text:String):String {
-	var bytes = text.utf8Bytes(), output = new StringBuilder();
+	var bytes = text.utf8Bytes(), output = StringBuilder();
 	for (index in 0...bytes.length) {
 		var byte = bytes.get(index);
 		if (isUnreserved(byte))
@@ -33,7 +33,7 @@ function encodeComponent(text:String):String {
  * that write a space as `+` replace it before decoding.
  */
 function decodeComponent(text:String):Result<String, DecodeError> {
-	var source = text.utf8Bytes(), output = new std.bytes.BytesBuffer(), index = 0;
+	var source = text.utf8Bytes(), output = std.bytes.BytesBuffer(), index = 0;
 	while (index < source.length) {
 		var byte = source.get(index);
 		if (byte != "%".code) {

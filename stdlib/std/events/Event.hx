@@ -25,7 +25,7 @@ class Event<T> {
 	 */
 	public function connect(@:escaping handler:T->Void):Connection {
 		if (handler == null)
-			throw new Exception("event handler must not be null");
+			throw Exception("event handler must not be null");
 		return emitter.addListener(handler);
 	}
 
@@ -34,7 +34,7 @@ class Event<T> {
 	 */
 	public function connectOnce(@:escaping handler:T->Void):Connection {
 		if (handler == null)
-			throw new Exception("event handler must not be null");
+			throw Exception("event handler must not be null");
 		var connection:Null<Connection> = null;
 		connection = emitter.addListener(payload -> {
 			var connected = connection;
@@ -55,7 +55,7 @@ class Event<T> {
 	public function next(?token:CancellationToken):Future<T> {
 		if (token != null && token.isCancelled())
 			return Future.cancelled();
-		final promise = new Promise<T>();
+		final promise = Promise<T>();
 		var connection:Null<Connection> = null;
 		var tokenRegistration:Null<Disposable> = null;
 		function cleanup():Void {

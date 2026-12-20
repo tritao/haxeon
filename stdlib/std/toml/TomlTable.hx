@@ -18,22 +18,22 @@ class TomlTable {
 
 	/** A table of `fields`, in order. Throws when two have the same name, which a table cannot hold. */
 	public static function of(fields:Array<TomlField>):TomlTable {
-		var table = new TomlTable(fields.copy());
+		var table = TomlTable(fields.copy());
 		for (position in 0...fields.length)
 			if (table.find(fields[position].name) != position)
-				throw new Exception('the TOML key "${fields[position].name}" repeats');
+				throw Exception('the TOML key "${fields[position].name}" repeats');
 		return table;
 	}
 
 	/** A table of `fields`, whose names the caller has already found distinct. It keeps `fields`. */
 	internal static function ofDistinct(fields:Array<TomlField>):TomlTable
-		return new TomlTable(fields);
+		return TomlTable(fields);
 
 	/** How many fields the table has. */
-	public var length(get, never):Int;
+	public var length:Int {
+		inline get return fields.length;
+	}
 
-	inline function get_length():Int
-		return fields.length;
 
 	/** The value of the field `name`, or null when there is none. */
 	public function field(name:String):Null<TomlValue> {
@@ -134,7 +134,7 @@ class TomlTable {
 		}
 		var lookup = index;
 		if (lookup == null) {
-			lookup = new Map();
+			lookup = Map();
 			var position = fields.length;
 			// From the end, so a repeated name (refused by `of`) maps to its first field.
 			while (position-- > 0)

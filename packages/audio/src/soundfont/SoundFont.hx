@@ -40,7 +40,7 @@ class SoundFont implements Disposable {
 			"SoundFont data must not be empty");
 		var result = NativeKitAudio.nk_audio_soundfont_load_memory(bytes);
 		return NativeKitStatus.made(result.status, "audio.soundfont.load", NativeKit.nk_last_error(),
-			() -> new SoundFont(result.out_soundfont));
+			() -> SoundFont(result.out_soundfont));
 	}
 
 	internal function nativeHandle():SoundFontHandle {
@@ -55,7 +55,7 @@ class SoundFont implements Disposable {
 		AudioResult.check(result.status, "audio.soundfont.presets");
 		var output:Array<SoundFontPresetInfo> = [];
 		for (i in 0...result.out_count) {
-			var info = new NativeSoundFontPresetInfo();
+			var info = NativeSoundFontPresetInfo();
 			info.struct_size = NativeSoundFontPresetInfo.byteSize();
 			var details = NativeKitAudio.nk_audio_soundfont_get_preset_info(value, i, info);
 			AudioResult.check(details.status, "audio.soundfont.presetInfo");
@@ -68,7 +68,7 @@ class SoundFont implements Disposable {
 	/** Preset `index`, played at `gain`. */
 	public function preset(index:Int, gain:Float = 1.0):SoundFontPreset {
 		nativeHandle();
-		return new SoundFontPreset(this, index, gain);
+		return SoundFontPreset(this, index, gain);
 	}
 	public function dispose():Void {
 		if (disposed) return;

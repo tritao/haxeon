@@ -46,12 +46,12 @@ class UiOverlay implements Disposable {
 		if (logicalWidth != null && (!logicalWidth.isFinite() || logicalWidth <= 0.0))
 			throw BindingError.invalidArgument("UiOverlay.attach",
 				"The overlay's logical width must be positive and finite");
-		var overlay = new UiOverlay(surface, logicalWidth, fonts == null ? FontCollection.create() : fonts);
+		var overlay = UiOverlay(surface, logicalWidth, fonts == null ? FontCollection.create() : fonts);
 		var attached = false;
 		defer if (!attached) overlay.dispose();
 		if (fonts == null) overlay.fonts.addDefaultFonts();
 		overlay.renderer = Renderer.create();
-		var ctx = new UiContext(null, overlay.fonts);
+		var ctx = UiContext(null, overlay.fonts);
 		overlay.context = ctx;
 		overlay.binding = UiSurfaceBinding.attach(ctx, window, surface, events);
 		var size = nativekit.ffi.NativeKit.nk_window_get_size(window.nativeHandle());
@@ -67,8 +67,8 @@ class UiOverlay implements Disposable {
 		this.surface = surface;
 		fixedLogicalWidth = logicalWidth;
 		this.fonts = fonts;
-		layout = new LayoutFrame(logicalWidth ?? 1.0, 1.0);
-		frameInfo = new FrameInfo(logicalWidth ?? 1.0, 1.0, 1, 1, 1.0);
+		layout = LayoutFrame(logicalWidth ?? 1.0, 1.0);
+		frameInfo = FrameInfo(logicalWidth ?? 1.0, 1.0, 1, 1, 1.0);
 	}
 
 	function resize(width:Int, height:Int, framebufferWidth:Int, framebufferHeight:Int):Void {

@@ -22,8 +22,8 @@ class MessagePackWriter {
 	/** A writer refusing output over `maxBytes` bytes: a write past it throws a `MessagePackError`. */
 	public function new(?maxBytes:Int = DEFAULT_MAX_BYTES) {
 		if (maxBytes < 0)
-			throw new Exception("MessagePack writer limit cannot be negative");
-		this.output = new BytesBuffer();
+			throw Exception("MessagePack writer limit cannot be negative");
+		this.output = BytesBuffer();
 		this.maxBytes = maxBytes;
 		this.size = 0;
 	}
@@ -94,7 +94,7 @@ class MessagePackWriter {
 	/** Writes `value`, as UTF-8. Throws for null: write `writeNil` instead. */
 	public function writeString(value:String):Void {
 		if (value == null)
-			throw new Exception("MessagePack string cannot be null; writeNil instead");
+			throw Exception("MessagePack string cannot be null; writeNil instead");
 		var bytes = Bytes.ofString(value);
 		writeLength(bytes.length, 31, 0xa0, 0xd9, 0xda, 0xdb);
 		writeBytes(bytes);
@@ -122,7 +122,7 @@ class MessagePackWriter {
 	/** Writes `value` as a binary value. Throws for null. */
 	public function writeBinary(value:Bytes):Void {
 		if (value == null)
-			throw new Exception("MessagePack binary value cannot be null; writeNil instead");
+			throw Exception("MessagePack binary value cannot be null; writeNil instead");
 		writeLength(value.length, -1, -1, 0xc4, 0xc5, 0xc6);
 		writeBytes(value);
 	}
@@ -130,23 +130,23 @@ class MessagePackWriter {
 	/** Starts an array of `count` items, which the next `count` writes are. */
 	public function writeArrayHeader(count:Int):Void {
 		if (count < 0)
-			throw new Exception("MessagePack array count cannot be negative");
+			throw Exception("MessagePack array count cannot be negative");
 		writeLength(count, 15, 0x90, -1, 0xdc, 0xdd);
 	}
 
 	/** Starts a map of `count` entries, each written as its key, then its value. */
 	public function writeMapHeader(count:Int):Void {
 		if (count < 0)
-			throw new Exception("MessagePack map count cannot be negative");
+			throw Exception("MessagePack map count cannot be negative");
 		writeLength(count, 15, 0x80, -1, 0xde, 0xdf);
 	}
 
 	/** Writes an application-defined extension value. */
 	public function writeExtension(type:Int, value:Bytes):Void {
 		if (type < -128 || type > 127)
-			throw new Exception("MessagePack extension type must fit in Int8");
+			throw Exception("MessagePack extension type must fit in Int8");
 		if (value == null)
-			throw new Exception("MessagePack extension payload cannot be null");
+			throw Exception("MessagePack extension payload cannot be null");
 		var length = value.length;
 		switch length {
 			case 1:
@@ -185,7 +185,7 @@ class MessagePackWriter {
 
 	function writeLength(length:Int, fixedLimit:Int, fixedBase:Int, smallTag:Int, mediumTag:Int, largeTag:Int):Void {
 		if (length < 0)
-			throw new Exception("MessagePack length cannot be negative");
+			throw Exception("MessagePack length cannot be negative");
 		if (fixedBase >= 0 && length <= fixedLimit) {
 			writeByte(fixedBase | length);
 		} else if (smallTag >= 0 && length <= 0xff) {
@@ -231,7 +231,7 @@ class MessagePackWriter {
 
 	function reserve(amount:Int):Void {
 		if (amount < 0 || size > maxBytes - amount)
-			throw new Exception("MessagePack output exceeds configured limit");
+			throw Exception("MessagePack output exceeds configured limit");
 		size += amount;
 	}
 }

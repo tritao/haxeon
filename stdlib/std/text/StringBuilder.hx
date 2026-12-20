@@ -3,17 +3,17 @@ package std.text;
 #if wasm
 /** Text built a part at a time: appending is cheap, and `toString` joins the parts once. */
 class StringBuilder {
-	final buffer = new std.bytes.BytesBuffer();
+	final buffer = std.bytes.BytesBuffer();
 	var count = 0;
 
 	/** How many code units the text holds, as `String.length` counts them: UTF-16 units, on every target. */
-	public var length(get, never):Int;
+	public var length:Int {
+		inline get return count;
+	}
 
 	/** An empty builder. */
 	public inline function new() {}
 
-	inline function get_length():Int
-		return count;
 
 	/** Appends `text`. */
 	public inline function append(text:String):Void {
@@ -86,14 +86,14 @@ class StringBuilder {
 	final buffer:BufferHandle;
 
 	/** How many code units the text holds, as `String.length` counts them: UTF-16 units, on every target. */
-	public var length(get, never):Int;
+	public var length:Int {
+		inline get return bufferLength(buffer);
+	}
 
 	/** An empty builder. */
 	public inline function new()
 		buffer = bufferNew();
 
-	inline function get_length():Int
-		return bufferLength(buffer);
 
 	/** Appends `text`. */
 	public inline function append(text:String):Void

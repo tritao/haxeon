@@ -16,22 +16,22 @@ class JsonObject {
 
 	/** An object of `fields`, in order. Throws when two have the same name, which an object cannot hold. */
 	public static function of(fields:Array<JsonField>):JsonObject {
-		var object = new JsonObject(fields.copy());
+		var object = JsonObject(fields.copy());
 		for (position in 0...fields.length)
 			if (object.find(fields[position].name) != position)
-				throw new Exception('the JSON field name "${fields[position].name}" repeats');
+				throw Exception('the JSON field name "${fields[position].name}" repeats');
 		return object;
 	}
 
 	/** An object of `fields`, whose names the caller has already found distinct. It keeps `fields`. */
 	internal static function ofDistinct(fields:Array<JsonField>):JsonObject
-		return new JsonObject(fields);
+		return JsonObject(fields);
 
 	/** How many fields the object has. */
-	public var length(get, never):Int;
+	public var length:Int {
+		inline get return fields.length;
+	}
 
-	inline function get_length():Int
-		return fields.length;
 
 	/** The value of the field `name`, or null when there is none. */
 	public function field(name:String):Null<JsonValue> {
@@ -113,7 +113,7 @@ class JsonObject {
 		}
 		var lookup = index;
 		if (lookup == null) {
-			lookup = new Map();
+			lookup = Map();
 			var position = fields.length;
 			// From the end, so a repeated name (refused by `of`) maps to its first field.
 			while (position-- > 0)

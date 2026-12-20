@@ -17,10 +17,10 @@ import haxeon.ui.semantics.Semantics;
 
 /** Accessible image view that records its draw in the node's custom display list. */
 class ImageView implements View {
-	static final SlotKey = new haxeon.ui.core.Key("image-view");
+	static final SlotKey = haxeon.ui.core.Key("image-view");
 
 	/** The style type of ImageView's nodes, "image". */
-	public static final Kind = new StyleType("image");
+	public static final Kind = StyleType("image");
 
 	/** The ID style rules select it by, or null. */
 	public final styleId:Null<String>;
@@ -43,11 +43,11 @@ class ImageView implements View {
 			?styleId:String) {
 		this.styleId = styleId;
 		if (image == null
-			|| image.isDisposed()) throw new Exception("Image views require live image");
+			|| image.isDisposed()) throw Exception("Image views require live image");
 		this.image = image;
 		this.label = label;
 		if (style == null) {
-			this.style = new LayoutStyle();
+			this.style = LayoutStyle();
 			this.style.width = LayoutAxis.fixed(image.width);
 			this.style.height = LayoutAxis.fixed(image.height);
 		} else this.style = style;
@@ -57,11 +57,11 @@ class ImageView implements View {
 	public function build(context:BuildContext):ViewRoot {
 		return context.withSlot(SlotKey, () -> {
 			var nodeId = context.rootId("image");
-			var identity = new StyleIdentity(Kind, styleId);
+			var identity = StyleIdentity(Kind, styleId);
 			var computed = context.resolveStyled(nodeId, identity, style);
 			var node = context.createResolvedNode(nodeId, LayoutVisualKind.Custom, computed.toNodeStyle());
 			context.applyStyled(node, identity, computed);
-			if (label != null) node.semantics = new Semantics(AccessibilityRole.Image, label);
+			if (label != null) node.semantics = Semantics(AccessibilityRole.Image, label);
 			node.onPaint((canvas:Canvas, geometry:ResolvedLayoutItem) -> {
 				if (image.isDisposed() || geometry.width <= 0.0 || geometry.height <= 0.0) return;
 				var scale = switch fit {
@@ -75,14 +75,14 @@ class ImageView implements View {
 						0.0;
 				};
 				if (fit == ImageFit.Stretch) {
-					canvas.drawImage(image, new Rect(0.0, 0.0, geometry.width, geometry.height));
+					canvas.drawImage(image, Rect(0.0, 0.0, geometry.width, geometry.height));
 					return;
 				}
 				var width = image.width * scale;
 				var height = image.height * scale;
-				var destination = new Rect((geometry.width - width) * 0.5, (geometry.height - height) * 0.5, width,
+				var destination = Rect((geometry.width - width) * 0.5, (geometry.height - height) * 0.5, width,
 					height);
-				canvas.withClip(new Rect(0.0, 0.0, geometry.width, geometry.height),
+				canvas.withClip(Rect(0.0, 0.0, geometry.width, geometry.height),
 					target -> target.drawImage(image, destination));
 			});
 			return node;

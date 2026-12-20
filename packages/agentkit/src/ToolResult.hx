@@ -16,9 +16,9 @@ class ToolResult {
 
 	/** A successful result. */
 	public static function ok(content:String):ToolResult
-		return new ToolResult(content, false);
+		return ToolResult(content, false);
 
 	/** A failed result, explaining why in `content`. */
 	public static function error(content:String):ToolResult
-		return new ToolResult(content, true);
+		return ToolResult(content, true);
 }

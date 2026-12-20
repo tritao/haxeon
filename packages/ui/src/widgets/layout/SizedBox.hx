@@ -12,9 +12,9 @@ import haxeon.ui.core.View;
 /** Constrains a child's allocated width and height. */
 class SizedBox implements View {
 	/** The style type of its node, "sized-box". */
-	public static final Kind = new StyleType("sized-box");
+	public static final Kind = StyleType("sized-box");
 
-	static final SlotKey = new Key("sized-box");
+	static final SlotKey = Key("sized-box");
 
 	final styleId:Null<String>;
 	final child:View;
@@ -27,10 +27,10 @@ class SizedBox implements View {
 	 * (a clip, say).
 	 */
 	public function new(child:View, ?width:LayoutAxis, ?height:LayoutAxis, ?style:LayoutStyle, ?styleId:String) {
-		if (child == null) throw new Exception("SizedBox requires a child view");
+		if (child == null) throw Exception("SizedBox requires a child view");
 		this.styleId = styleId;
 		this.child = child;
-		var box = new LayoutStyle {
+		var box = LayoutStyle {
 			width = width == null ? LayoutAxis.grow() : width,
 			height = height == null ? LayoutAxis.fit() : height
 		};

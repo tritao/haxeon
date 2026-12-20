@@ -7,16 +7,16 @@ class PlotModel implements Observable {
 	var values:Array<PlotSeries>;
 
 	/** The fixed lowest x, or null to take it from the data. */
-	public var minimumX(default, null):Null<Float>;
+	public private(set) var minimumX:Null<Float>;
 
 	/** The fixed highest x, or null to take it from the data. */
-	public var maximumX(default, null):Null<Float>;
+	public private(set) var maximumX:Null<Float>;
 
 	/** The fixed lowest y, or null to take it from the data. */
-	public var minimumY(default, null):Null<Float>;
+	public private(set) var minimumY:Null<Float>;
 
 	/** The fixed highest y, or null to take it from the data. */
-	public var maximumY(default, null):Null<Float>;
+	public private(set) var maximumY:Null<Float>;
 
 	/** A model with no series and every bound taken from the data. */
 	public function new() {
@@ -30,7 +30,7 @@ class PlotModel implements Observable {
 	/** Adds `series`. Throws when its id is taken. */
 	public function addSeries(series:PlotSeries):Void {
 		if (series == null || seriesById(series.id) != null)
-			throw new Exception("Plot series IDs must be unique and non-null");
+			throw Exception("Plot series IDs must be unique and non-null");
 		var next = values.copy();
 		next.push(series);
 		values = next;
@@ -67,9 +67,9 @@ class PlotModel implements Observable {
 		validateBound(minimumY, "minimumY");
 		validateBound(maximumY, "maximumY");
 		if (minimumX != null && maximumX != null && minimumX >= maximumX)
-			throw new Exception("Plot X range must be increasing");
+			throw Exception("Plot X range must be increasing");
 		if (minimumY != null && maximumY != null && minimumY >= maximumY)
-			throw new Exception("Plot Y range must be increasing");
+			throw Exception("Plot Y range must be increasing");
 		if (this.minimumX == minimumX && this.maximumX == maximumX && this.minimumY == minimumY
 			&& this.maximumY == maximumY)
 			return;
@@ -128,12 +128,12 @@ class PlotModel implements Observable {
 			lowY -= 0.5;
 			highY += 0.5;
 		}
-		return new PlotRange(lowX, highX, lowY, highY);
+		return PlotRange(lowX, highX, lowY, highY);
 	}
 
 	static function validateBound(value:Null<Float>, name:String):Void {
 		if (value != null && !finite(value))
-			throw new Exception('Plot bound "$name" must be finite');
+			throw Exception('Plot bound "$name" must be finite');
 	}
 
 	static inline function finite(value:Float):Bool
@@ -155,14 +155,14 @@ class PlotSeries implements Observable {
 	public final lineWidth:Float;
 
 	/** Whether it is drawn and counts toward derived ranges. */
-	public var visible(default, null):Bool;
+	public private(set) var visible:Bool;
 	var values:Array<PlotPoint>;
 
 	/** An empty, visible series. Throws for an empty id or label, or a width that is not positive. */
 	public function new(id:String, label:String, color:Color, ?lineWidth:Float = 1.5) {
 		if (id == null || id.isEmpty() || label == null || label.isEmpty() || !finite(lineWidth)
 			|| lineWidth <= 0.0)
-			throw new Exception("Plot series require stable labels, a color, and positive line width");
+			throw Exception("Plot series require stable labels, a color, and positive line width");
 		this.id = id;
 		this.label = label;
 		this.color = color;
@@ -176,14 +176,14 @@ class PlotSeries implements Observable {
 		return values.copy();
 
 	/** How many points it has. */
-	public var pointCount(get, never):Int;
-	inline function get_pointCount():Int
-		return values.length;
+	public var pointCount:Int {
+		inline get return values.length;
+	}
 
 	/** Point `index`. Throws when there is no such point. */
 	public function pointAt(index:Int):PlotPoint {
 		if (index < 0 || index >= values.length)
-			throw new Exception("Plot point index is out of range");
+			throw Exception("Plot point index is out of range");
 		return values[index];
 	}
 
@@ -201,7 +201,7 @@ class PlotSeries implements Observable {
 		if (points != null)
 			for (point in points) {
 				if (point == null)
-					throw new Exception("Plot series cannot contain null points");
+					throw Exception("Plot series cannot contain null points");
 				next.push(point);
 			}
 		values = next;
@@ -210,7 +210,7 @@ class PlotSeries implements Observable {
 	/** Appends `point`. */
 	public function add(point:PlotPoint):Void {
 		if (point == null)
-			throw new Exception("Plot series cannot contain null points");
+			throw Exception("Plot series cannot contain null points");
 		var next = values.copy();
 		next.push(point);
 		values = next;
@@ -238,7 +238,7 @@ class PlotPoint {
 	/** The point (`x`, `y`). Throws when either is not finite. */
 	public function new(x:Float, y:Float) {
 		if (!finite(x) || !finite(y))
-			throw new Exception("Plot points must be finite");
+			throw Exception("Plot points must be finite");
 		this.x = x;
 		this.y = y;
 	}

@@ -29,13 +29,13 @@ import haxeon.ui.widgets.navigation.NavigationController;
  */
 struct NavigationStack implements Stateful<NavigationStackState> implements Equatable {
 	/** The style type of its root, "navigation-stack". */
-	public static final Kind = new StyleType("navigation-stack");
+	public static final Kind = StyleType("navigation-stack");
 
 	/** The ID style rules select it by, or null. */
 	public final styleId:Null<String>;
 
 	/** The style type of its navigation entry, "navigation-entry". */
-	public static final EntryType = new StyleType("navigation-entry");
+	public static final EntryType = StyleType("navigation-entry");
 
 	/** Maximum distance from the left edge where an interactive swipe-back drag can begin. */
 	static inline var EdgeSwipeWidth:Float = 24.0;
@@ -66,9 +66,9 @@ struct NavigationStack implements Stateful<NavigationStackState> implements Equa
 			swipeBackEnabled:Bool = true, ?styleId:String) {
 		this.styleId = styleId;
 		if (controller == null)
-			throw new Exception("Navigation stacks require a controller");
+			throw Exception("Navigation stacks require a controller");
 		this.controller = controller;
-		this.style = style ?? new LayoutStyle();
+		this.style = style ?? LayoutStyle();
 		this.onBack = onBack;
 		this.swipeBackEnabled = swipeBackEnabled;
 	}
@@ -89,14 +89,14 @@ struct NavigationStack implements Stateful<NavigationStackState> implements Equa
 	}
 
 	public function createState(context:BuildContext):NavigationStackState
-		return new NavigationStackState();
+		return NavigationStackState();
 
 	public function body(context:BuildContext, slide:NavigationStackState):ViewRoot {
 		var shown:Array<String> = [];
 		var root = buildStack(context, context.rootId(Kind.name), slide, shown);
 		// The screens not shown stay mounted while they are on the stack: one popped back to has its state.
 		for (entry in controller.entries) if (shown.indexOf(entry.id) < 0)
-			context.withSlot(new Key("entry:" + entry.id), () -> context.keepAlive(NavigationScreen.Kind));
+			context.withSlot(Key("entry:" + entry.id), () -> context.keepAlive(NavigationScreen.Kind));
 		return root;
 	}
 
@@ -104,14 +104,14 @@ struct NavigationStack implements Stateful<NavigationStackState> implements Equa
 			shown:Array<String>):RenderNode {
 		var latest:Void->NavigationStack = context.latest();
 		startTransition(context, slide);
-		var rootStyle = new LayoutStyle().overriddenBy(style);
+		var rootStyle = LayoutStyle().overriddenBy(style);
 		rootStyle.width = LayoutAxis.grow();
 		rootStyle.height = LayoutAxis.grow();
 		rootStyle.clipHorizontal = true;
 		rootStyle.clipVertical = true;
 		rootStyle.background = context.theme.tokens.surface;
 		var root = NavUi.box(context, id, Kind, styleId, rootStyle);
-		root.semantics = new Semantics(AccessibilityRole.Group, "Screens");
+		root.semantics = Semantics(AccessibilityRole.Group, "Screens");
 		root.onResolved(geometry -> {
 			slide.measuredWidth = geometry.width;
 		});
@@ -275,7 +275,7 @@ struct NavigationStack implements Stateful<NavigationStackState> implements Equa
 		slide.handoffProgress = 0.0;
 		if (controller.transitionKind == 0) return;
 		var owner = controller, revision = controller.revision;
-		var motion = new AnimationController(context.animations, (value:Float) -> {
+		var motion = AnimationController(context.animations, (value:Float) -> {
 			if (owner.revision == revision) owner.transitionProgress = value;
 		}, () -> {
 			if (owner.revision == revision) owner.endTransition();
@@ -290,8 +290,8 @@ struct NavigationStack implements Stateful<NavigationStackState> implements Equa
 	function layer(context:BuildContext, shown:Array<String>, entry:NavigationEntry, sliding:Bool,
 			bind:Null<RenderNode->Void>):RenderNode {
 		shown.push(entry.id);
-		return context.withSlot(new Key("entry:" + entry.id), () -> {
-			var layerStyle = new LayoutStyle {
+		return context.withSlot(Key("entry:" + entry.id), () -> {
+			var layerStyle = LayoutStyle {
 				width = LayoutAxis.stretch(),
 				height = LayoutAxis.stretch(),
 				background = context.theme.tokens.surface,
@@ -301,7 +301,7 @@ struct NavigationStack implements Stateful<NavigationStackState> implements Equa
 			if (sliding) layerStyle.positioning = LayoutPositioning.Absolute;
 			var node = NavUi.box(context, context.rootId(EntryType.name), EntryType, entry.id, layerStyle);
 			if (bind != null) bind(node);
-			var screen:View = new NavigationScreen(entry);
+			var screen:View = NavigationScreen(entry);
 			node.add(context.withStyleParent(node.computedStyle, () -> screen.build(context)));
 			return node;
 		});
@@ -311,7 +311,7 @@ struct NavigationStack implements Stateful<NavigationStackState> implements Equa
 /** A screen of the stack, a component in its entry's scope so the stack can keep it alive while it is not shown. */
 private struct NavigationScreen implements Component implements Equatable {
 	/** The kind of component it is, "navigation-screen". */
-	public static final Kind = new StyleType("navigation-screen");
+	public static final Kind = StyleType("navigation-screen");
 
 	final entry:NavigationEntry;
 
@@ -336,8 +336,8 @@ class NavigationStackState implements Disposable implements BuildCallbacks {
 	internal var spring:Null<AnimationController> = null;
 	internal var handoffProgress:Float = 0.0;
 
-	internal final swipeActive:Signal<Bool> = new Signal(false);
-	internal final swipeX:Signal<Float> = new Signal(0.0);
+	internal final swipeActive:Signal<Bool> = Signal(false);
+	internal final swipeX:Signal<Float> = Signal(0.0);
 	internal var tracking:Bool = false;
 	internal var dragging:Bool = false;
 	internal var pointer:Int = 0;
@@ -345,7 +345,7 @@ class NavigationStackState implements Disposable implements BuildCallbacks {
 	internal var startY:Float = 0.0;
 	internal var measuredWidth:Float = 0.0;
 	internal var width:Float = 0.0;
-	internal final velocity:VelocityTracker = new VelocityTracker();
+	internal final velocity:VelocityTracker = VelocityTracker();
 
 	internal function new() {}
 
@@ -376,7 +376,7 @@ class NavigationStackState implements Disposable implements BuildCallbacks {
 			swipeX.value = 0.0;
 			return;
 		}
-		var controller = new AnimationController(scheduler, (value:Float) -> {
+		var controller = AnimationController(scheduler, (value:Float) -> {
 			swipeX.value = value;
 		}, () -> {
 			spring = null;

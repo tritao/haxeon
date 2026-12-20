@@ -3,7 +3,7 @@ package std;
 /** The exception a catch of `Exception` sees when the thrown value is not an exception: it wraps that value. */
 class ValueException extends Exception {
 	/** The value that was thrown. */
-	public var value(default, null):Dynamic;
+	public private(set) var value:Dynamic;
 
 	/** An exception wrapping `value`, whose message is `value` as text. */
 	public function new(value:Dynamic, ?previous:Exception, ?native:Dynamic) {

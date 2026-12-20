@@ -40,7 +40,7 @@ class ComputedStyle {
 
 	/** A style with no property set: every property at its default. */
 	public static function empty():ComputedStyle
-		return new ComputedStyle(new StyleValues(), emptyCodes(), []);
+		return ComputedStyle(StyleValues(), emptyCodes(), []);
 
 	@:allow(haxeon.ui.style.StyleBuilder)
 	function new(values:StyleValues, codes:Bytes, matchingRules:Array<StyleSource>,
@@ -62,7 +62,7 @@ class ComputedStyle {
 		return codes.getUInt16(property.slot * 2);
 
 	/** A builder holding this style's values, to make another style from them; this style stays as it is. */
-	public function edit():StyleBuilder return new StyleBuilder(this);
+	public function edit():StyleBuilder return StyleBuilder(this);
 
 	/** Whether a rule or the widget set `property`; otherwise its default applies. */
 	public function has(property:StylePropertyBase):Bool return property != null && codeAt(codes, property) != 0;
@@ -134,14 +134,14 @@ class ComputedStyle {
 	// Routing can change the matching rules without changing a value. Never mutate the shared cache entry.
 	internal function forInspection(states:StyleState):ComputedStyle {
 		if (states == ruleStates) return this;
-		return new ComputedStyle(values, codes, matchingRules, states);
+		return ComputedStyle(values, codes, matchingRules, states);
 	}
 
 	/** Every set value with its source, for inspection. */
 	public function entries():Array<StyleInspectionEntry> {
 		var result:Array<StyleInspectionEntry> = [];
 		for (property in StyleProperty.all())
-			if (has(property)) result.push(new StyleInspectionEntry(property.name, inspectedValue(property),
+			if (has(property)) result.push(StyleInspectionEntry(property.name, inspectedValue(property),
 				source(property)));
 		return result;
 	}
@@ -182,14 +182,14 @@ class ComputedStyle {
 
 	/** The font, size, letter spacing, weight and slant it gives text. */
 	public function textStyle():haxeon.ui.TextStyle
-		return new haxeon.ui.TextStyle(values.paint.fontSize, TextCodes.fontOf(values.paint.font),
-			values.paint.letterSpacing, new haxeon.ui.TextStyle.FontWeight(values.paint.fontWeight),
+		return haxeon.ui.TextStyle(values.paint.fontSize, TextCodes.fontOf(values.paint.font),
+			values.paint.letterSpacing, haxeon.ui.TextStyle.FontWeight(values.paint.fontWeight),
 			TextCodes.fontStyleOf(values.paint.fontStyle));
 
 	/** The wrapping, alignment, line height, direction and tab width it gives paragraphs. */
 	public function paragraphStyle():haxeon.ui.TextStyle.ParagraphStyle {
 		var lineHeight = values.paint.lineHeight;
-		return new haxeon.ui.TextStyle.ParagraphStyle(TextCodes.wrapOf(values.paint.textWrap),
+		return haxeon.ui.TextStyle.ParagraphStyle(TextCodes.wrapOf(values.paint.textWrap),
 			TextCodes.alignmentOf(values.paint.textAlignment), lineHeight > 0.0 ? lineHeight : null,
 			TextCodes.directionOf(values.paint.textDirection), values.paint.tabWidth);
 	}
@@ -206,7 +206,7 @@ class ComputedStyle {
 				case NumberValue: Hashing.hash((cast property:StyleNumberProperty).readPath.get(this));
 				case ColorValue: Hashing.hash((cast property:StyleColorProperty).readPath.get(this));
 				case IntegerValue: (cast property:StyleIntegerProperty).readPath.get(this);
-				case _: throw new Exception('Inherited property ${property.name} is not a number, a color or an integer');
+				case _: throw Exception('Inherited property ${property.name} is not a number, a color or an integer');
 			});
 		}
 		// 0 marks the hash as not made yet.
@@ -231,7 +231,7 @@ class ComputedStyle {
 			case IntegerValue:
 				var path = (cast property:StyleIntegerProperty).readPath;
 				path.get(this) == path.get(other);
-			case _: throw new Exception('Inherited property ${property.name} is not a number, a color or an integer');
+			case _: throw Exception('Inherited property ${property.name} is not a number, a color or an integer');
 		};
 	}
 
@@ -253,8 +253,8 @@ internal struct StyleValues {
 
 	/** Every value at its property's default. */
 	public function new() {
-		node = new NodeStyle();
-		paint = new PaintStyle();
+		node = NodeStyle();
+		paint = PaintStyle();
 		decorations = StyleProperty.Decorations.defaultValue;
 		effects = StyleProperty.Effects.defaultValue;
 		backdropEffects = StyleProperty.BackdropEffects.defaultValue;
@@ -279,7 +279,7 @@ class StyleDiff {
 		this.impact = impact;
 	}
 
-	static final Unchanged = new StyleDiff(false, StyleImpact.None);
+	static final Unchanged = StyleDiff(false, StyleImpact.None);
 	/** Results are immutable and `impact` is a mask of six bits, so each distinct changed result is created once. */
 	static final changedByImpact:Array<Null<StyleDiff>> = [for (_ in 0...64) null];
 
@@ -287,7 +287,7 @@ class StyleDiff {
 		var cached = changedByImpact[impact.rawValue];
 		if (cached != null)
 			return cached;
-		var created = new StyleDiff(true, impact);
+		var created = StyleDiff(true, impact);
 		changedByImpact[impact.rawValue] = created;
 		return created;
 	}
@@ -402,7 +402,7 @@ class StyleDiff {
 
 	/* The fields of `record`, with their properties, for `compare`. */
 	static function fieldsOf(record:StyleRecord):StyleFields {
-		var result = new StyleFields();
+		var result = StyleFields();
 		for (property in StyleProperty.all())
 			if (property.record == record) result.add(property.bit, property);
 		return result;
@@ -415,39 +415,39 @@ class StyleDiff {
 	@:access(haxeon.ui.style.StylePropertyBase)
 	internal static function checkFields(properties:Array<StylePropertyBase>):Void {
 		var node = 0, paint = 0;
-		var start = new StyleBuilder().build();
+		var start = StyleBuilder().build();
 		for (property in properties) {
 			var probe = property.probe();
 			if (property.record == StyleRecord.Own) {
-				if (probe != null) throw new Exception('Style property ${property.name} is a field of its own');
+				if (probe != null) throw Exception('Style property ${property.name} is a field of its own');
 				continue;
 			}
-			if (probe == null) throw new Exception('Style property ${property.name} has no probe');
-			var builder = new StyleBuilder();
+			if (probe == null) throw Exception('Style property ${property.name} has no probe');
+			var builder = StyleBuilder();
 			probe.applyTo(builder, null);
 			var probed = builder.build();
 			if (changedField(property, start, probed) != property.bit)
-				throw new Exception('Style property ${property.name} does not write the field its bit names');
+				throw Exception('Style property ${property.name} does not write the field its bit names');
 			// What it reads back, written again on the defaults, changes that field the same way.
 			for (read in [property.declarationIn(probed), property.declarationInBuilder(builder)]) {
-				var back = new StyleBuilder();
+				var back = StyleBuilder();
 				read.applyTo(back, null);
 				if (changedField(property, start, back.build()) != property.bit)
-					throw new Exception('Style property ${property.name} does not read the field it writes');
+					throw Exception('Style property ${property.name} does not read the field it writes');
 			}
 			if (property.record == StyleRecord.Node) {
-				if ((node & property.bit) != 0) throw new Exception('Style property ${property.name} shares its field');
+				if ((node & property.bit) != 0) throw Exception('Style property ${property.name} shares its field');
 				node |= property.bit;
 			} else {
 				if ((paint & property.bit) != 0)
-					throw new Exception('Style property ${property.name} shares its field');
+					throw Exception('Style property ${property.name} shares its field');
 				paint |= property.bit;
 			}
 		}
 		if (node != std.Diff.all<NodeStyle>())
-			throw new Exception("Every field of NodeStyle needs its style property");
+			throw Exception("Every field of NodeStyle needs its style property");
 		if (paint != std.Diff.all<PaintStyle>())
-			throw new Exception("Every field of PaintStyle needs its style property");
+			throw Exception("Every field of PaintStyle needs its style property");
 	}
 
 	/* The fields of `property`'s record that differ between `left` and `right`, as `Diff` bits. */
@@ -460,7 +460,7 @@ class StyleDiff {
 private class StyleFields {
 	public final bits:Array<Int> = [];
 	public final properties:Array<StylePropertyBase> = [];
-	public var covered(default, null):Int = 0;
+	public private(set) var covered:Int = 0;
 
 	public function new() {}
 
@@ -516,7 +516,7 @@ class StyleSource {
 
 	/* Every distinct source a style has named, by content: a style stores a source as its index here. */
 	static final known:Array<StyleSource> = [];
-	static final byContent:Map<String, Int> = new Map();
+	static final byContent:Map<String, Int> = Map();
 	/* The index of this source in `known`, once a style names it. */
 	var id:Int = -1;
 
@@ -530,7 +530,7 @@ class StyleSource {
 			var found = byContent.get(content);
 			if (found == null) {
 				if (known.length >= 0xffff - 2)
-					throw new Exception("Styles name more distinct sources than a code can hold");
+					throw Exception("Styles name more distinct sources than a code can hold");
 				found = known.length;
 				known.push(source);
 				byContent.set(content, found);

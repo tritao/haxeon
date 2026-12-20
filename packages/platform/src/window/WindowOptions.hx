@@ -33,7 +33,7 @@ class WindowOptions {
 
 	/** The generated ABI record for these options, for the `Native` interop entry points. */
 	public function nativeValue():NativeWindowOptions {
-		var value = new NativeWindowOptions {
+		var value = NativeWindowOptions {
 			struct_size = NativeWindowOptions.byteSize(),
 			width = width,
 			height = height,

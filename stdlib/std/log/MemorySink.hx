@@ -5,7 +5,7 @@ import std.thread.Mutex;
 /** Records kept in memory, in the order they came: for a test to read what was logged. */
 class MemorySink implements Sink {
 	final kept:Array<Record> = [];
-	final lock = new Mutex();
+	final lock = Mutex();
 
 	/** A sink holding nothing yet. */
 	public function new() {}

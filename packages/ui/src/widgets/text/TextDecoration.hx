@@ -23,9 +23,9 @@ class TextDecoration {
 	/** A decoration of the text from `start` to `end`. */
 	public function new(start:Int, end:Int, color:Color, kind:TextDecorationKind) {
 		if (start < 0 || end < start || kind == null)
-			throw new Exception("Text decoration arguments are invalid");
+			throw Exception("Text decoration arguments are invalid");
 		if (start == end && kind != WholeLineBackground)
-			throw new Exception("Only a whole-line decoration may have an empty range");
+			throw Exception("Only a whole-line decoration may have an empty range");
 		this.start = start;
 		this.end = end;
 		this.color = color;
@@ -40,7 +40,7 @@ class TextDecoration {
 			var top = caret.y + caret.ascender.min(caret.descender);
 			var height = (caret.descender - caret.ascender).abs();
 			if (top + height > minY && top < maxY)
-				rects.push(new Rect(0.0, top, layout.width, height.max(1.0)));
+				rects.push(Rect(0.0, top, layout.width, height.max(1.0)));
 		} else if (kind == WholeLineBackground) {
 			for (rect in layout.wholeLineRects(start, end, minY, maxY))
 				rects.push(rect);
@@ -49,9 +49,9 @@ class TextDecoration {
 				|| kind == WavyUnderline ? layout.underlineRects(start, end, minY, maxY) : null;
 			if (underline != null)
 				return underline;
-			for (rect in layout.selectionRangeRects(new TextPosition(start, 0),
-				new TextPosition(end, 0), minY, maxY))
-				rects.push(new Rect(rect.x, rect.y, rect.width, rect.height));
+			for (rect in layout.selectionRangeRects(TextPosition(start, 0),
+				TextPosition(end, 0), minY, maxY))
+				rects.push(Rect(rect.x, rect.y, rect.width, rect.height));
 		}
 		rects.sort((a, b) -> {
 			if (a.y < b.y) return -1;
@@ -65,7 +65,7 @@ class TextDecoration {
 			var previous = merged.length == 0 ? null : merged[merged.length - 1];
 			if (previous != null && (previous.y - rect.y).abs() < 0.01
 				&& (previous.height - rect.height).abs() < 0.01 && rect.x <= previous.x + previous.width + 0.01)
-				merged[merged.length - 1] = new Rect(previous.x, previous.y,
+				merged[merged.length - 1] = Rect(previous.x, previous.y,
 					(previous.x + previous.width).max(rect.x + rect.width) - previous.x,
 					previous.height);
 			else
@@ -83,9 +83,9 @@ class TextDecoration {
 				continue;
 			switch kind {
 				case Background, WholeLineBackground:
-					canvas.fillRectIfPositive(new Rect(left, rect.y, right - left, rect.height), color);
+					canvas.fillRectIfPositive(Rect(left, rect.y, right - left, rect.height), color);
 				case Underline:
-					canvas.fillRectIfPositive(new Rect(left, rect.y + rect.height - 1.0,
+					canvas.fillRectIfPositive(Rect(left, rect.y + rect.height - 1.0,
 						right - left, 1.0), color);
 				case WavyUnderline:
 					var baseline = rect.y + rect.height - 2.0;

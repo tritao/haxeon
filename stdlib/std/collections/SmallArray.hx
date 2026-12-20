@@ -24,17 +24,17 @@ final class SmallArray<T> {
 
 	/** A small array containing the elements of `values` in order. */
 	public static function of<T>(values:Array<T>):SmallArray<T> {
-		var result = new SmallArray<T>();
+		var result = SmallArray<T>();
 		for (value in values)
 			result.push(value);
 		return result;
 	}
 
 	/** How many values are held. */
-	public var length(get, never):Int;
+	public var length:Int {
+		inline get return count;
+	}
 
-	inline function get_length():Int
-		return count;
 
 	/** Whether no value is held. */
 	public inline function isEmpty():Bool
@@ -196,7 +196,7 @@ final class SmallArray<T> {
 
 	/** Returns a shallow copy with independent storage. */
 	public function copy():SmallArray<T> {
-		var result = new SmallArray<T>();
+		var result = SmallArray<T>();
 		var spilled = overflow;
 		if (spilled != null) {
 			if (count <= INLINE_CAPACITY) {
@@ -218,13 +218,13 @@ final class SmallArray<T> {
 
 	/** Iterates over the elements in order without allocating a snapshot array. */
 	public inline function iterator():SmallArrayIterator<T>
-		return new SmallArrayIterator<T>(this);
+		return SmallArrayIterator<T>(this);
 
 	static function makeSpillArray<T>(a:T, b:T, c:T, d:T, e:T):Array<T>
 		return [a, b, c, d, e];
 
 	static function throwOutOfBounds(index:Int, count:Int):Void {
-		throw new Exception('index $index is outside the small array\'s $count values');
+		throw Exception('index $index is outside the small array\'s $count values');
 	}
 }
 

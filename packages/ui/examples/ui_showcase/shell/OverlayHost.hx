@@ -14,16 +14,16 @@ class OverlayHost {
 	public static function appendLayers(explorer:UiExplorer,
 			layers:Array<StackChild>):Void {
 		if (explorer.state.overlays.dialogOpen) {
-			var contentStyle = new LayoutStyle {width = LayoutAxis.grow(), height = LayoutAxis.fit(), childGap = 12.0};
-			var dialog = new Dialog("Haxeon dialog",
-				new Column([explorer.keyed("copy",
+			var contentStyle = LayoutStyle {width = LayoutAxis.grow(), height = LayoutAxis.fit(), childGap = 12.0};
+			var dialog = Dialog("Haxeon dialog",
+				Column([explorer.keyed("copy",
 				explorer.caption("A modal overlay rendered in the same resolved UI tree.")),
 				explorer.keyed("close", explorer.button("Done", "dialog-done", () -> {
 					explorer.state.overlays.dialogOpen = false;
 				}))], contentStyle), () -> {
 				explorer.state.overlays.dialogOpen = false;
 			}, 390.0);
-			layers.push(new StackChild("dialog-layer", dialog, 0.0, 0.0, 30));
+			layers.push(StackChild("dialog-layer", dialog, 0.0, 0.0, 30));
 		} else if (explorer.state.overlays.popupOpen) {
 			var popupWidth = 266.0;
 			var popupHeight = 164.0;
@@ -40,16 +40,16 @@ class OverlayHost {
 			var belowY = anchorBottom + 6.0;
 			var popupY = belowY + popupHeight <= explorer.height - edge
 				? belowY : edge.max(anchorTop - 6.0 - popupHeight);
-			var popupContent = new Column([explorer.keyed("title", explorer.heading("Quick actions")),
+			var popupContent = Column([explorer.keyed("title", explorer.heading("Quick actions")),
 				explorer.keyed("copy", explorer.caption("This popup escapes the page clip.")),
 				explorer.keyed("dismiss", explorer.button("Close popup", "popup-close", () -> {
 					explorer.state.overlays.popupOpen = false;
 				}))], explorer.panelStyle(250.0));
-			var popup = new Popup(popupContent,
+			var popup = Popup(popupContent,
 				popupX, popupY, null, () -> {
 					explorer.state.overlays.popupOpen = false;
 				}, label: "Quick actions", modal: false);
-			layers.push(new StackChild("popup-layer", popup, 0.0, 0.0, 20));
+			layers.push(StackChild("popup-layer", popup, 0.0, 0.0, 20));
 		} else if (explorer.state.overlays.menuOpen) {
 			var menuWidth = 236.0;
 			var menuHeight = 132.0;
@@ -67,16 +67,16 @@ class OverlayHost {
 			var belowY = anchorBottom + 6.0;
 			var menuY = belowY + menuHeight <= explorer.height - edge
 				? belowY : edge.max(anchorTop - 6.0 - menuHeight);
-			var menu = new Menu([new MenuItem("menu-new", "New document", () -> {
+			var menu = Menu([MenuItem("menu-new", "New document", () -> {
 				explorer.state.controls.menuSelection = "New document";
 			}),
-				new MenuItem("menu-copy", "Copy selection", () -> {
+				MenuItem("menu-copy", "Copy selection", () -> {
 				explorer.state.controls.menuSelection = "Copy selection";
 			}),
-				new MenuItem("menu-disabled", "Unavailable action", null, false)], menuX, menuY, () -> {
+				MenuItem("menu-disabled", "Unavailable action", null, false)], menuX, menuY, () -> {
 				explorer.state.overlays.menuOpen = false;
 			}, selectFirstOnOpen: openedWithoutPointer);
-			layers.push(new StackChild("menu-layer", menu, 0.0, 0.0, 20));
+			layers.push(StackChild("menu-layer", menu, 0.0, 0.0, 20));
 		}
 	}
 

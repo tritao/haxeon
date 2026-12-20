@@ -45,7 +45,7 @@ import haxeon.ui.core.UiEvent;
 /** Owns the frame-local render tree and the Haxe-side UI subsystems. */
 class UiContext implements Disposable {
 	/** The style type of the node it draws, "devtools-overlay". */
-	public static final DevtoolsOverlayType = new StyleType("devtools-overlay");
+	public static final DevtoolsOverlayType = StyleType("devtools-overlay");
 
 	final session:LayoutSession;
 	/** Native layout solves of the frame being submitted, over its build passes (`UiFrameMetrics.layoutSolves`). */
@@ -96,46 +96,48 @@ class UiContext implements Disposable {
 	var _commands:Null<CommandRegistry> = null;
 
 	/** Application commands and shortcut scopes owned by this UI context. */
-	public var commands(get, never):CommandRegistry;
-
-	function get_commands():CommandRegistry {
-		var registry = _commands;
-		if (registry == null) {
-			registry = new CommandRegistry();
-			_commands = registry;
-			buildContext.attachCommands(registry);
-			events.setCommandRegistry(registry);
+	public var commands:CommandRegistry {
+		get {
+			var registry = _commands;
+			if (registry == null) {
+				registry = CommandRegistry();
+				_commands = registry;
+				buildContext.attachCommands(registry);
+				events.setCommandRegistry(registry);
+			}
+			return registry;
 		}
-		return registry;
 	}
+
 
 	var _commandContext:Null<CommandContext> = null;
 
 	/** Current document/selection context used by command-bound UI. */
-	public var commandContext(get, never):CommandContext;
-
-	function get_commandContext():CommandContext {
-		var current = _commandContext;
-		if (current == null) {
-			current = new CommandContext();
-			_commandContext = current;
-			buildContext.setCommandContext(current);
-			events.setCommandContext(current);
+	public var commandContext:CommandContext {
+		get {
+			var current = _commandContext;
+			if (current == null) {
+				current = CommandContext();
+				_commandContext = current;
+				buildContext.setCommandContext(current);
+				events.setCommandContext(current);
+			}
+			return current;
 		}
-		return current;
 	}
 
-	/** The render tree of the last frame built, or null before the first. */
-	public var root(get, never):Null<RenderNode>;
 
-	inline function get_root():Null<RenderNode>
-		return submitted.root;
+	/** The render tree of the last frame built, or null before the first. */
+	public var root:Null<RenderNode> {
+		inline get return submitted.root;
+	}
+
 
 	/**
 	 * What is kept for the tree submitted last, and only as long as it: `releaseRetained` replaces it whole. State that
 	 * reaches the tree's nodes, views or handlers goes there, not in a field of this context.
 	 */
-	var submitted:SubmittedTree = new SubmittedTree();
+	var submitted:SubmittedTree = SubmittedTree();
 
 	/** Opt-in developer selection. Drawn after application paint and excluded from hit testing. */
 	public var inspectionHighlight(default, set):Int = 0;
@@ -156,7 +158,7 @@ class UiContext implements Disposable {
 	public var onModifiersChanged:Null<UiModifier->Void>;
 
 	/** The modifier keys held now, as the last input reported them. */
-	public var modifiers(default, null):UiModifier = UiModifier.empty();
+	public private(set) var modifiers:UiModifier = UiModifier.empty();
 
 	function updateModifiers(value:UiModifier):Void {
 		if (modifiers == value) return;
@@ -246,18 +248,18 @@ class UiContext implements Disposable {
 	 */
 	public function new(?session:LayoutSession, ?fonts:FontCollection, ?theme:Theme) {
 		this.session = session == null ? LayoutSession.create() : session;
-		rootView = new RootView(() -> {
+		rootView = RootView(() -> {
 			var view = submittingView;
-			if (view == null) throw new Exception("No active view is being submitted");
+			if (view == null) throw Exception("No active view is being submitted");
 			return view;
 		});
-		stateStore = new StateStore();
-		clipboard = new ClipboardService();
-		textInput = new TextInputBridge();
-		gestures = new GestureArena();
-		animations = new AnimationScheduler();
-		interactionStates = new InteractionStateStore();
-		buildContext = new BuildContext(stateStore,
+		stateStore = StateStore();
+		clipboard = ClipboardService();
+		textInput = TextInputBridge();
+		gestures = GestureArena();
+		animations = AnimationScheduler();
+		interactionStates = InteractionStateStore();
+		buildContext = BuildContext(stateStore,
 			fonts,
 			textInput,
 			clipboard,
@@ -267,10 +269,10 @@ class UiContext implements Disposable {
 			null,
 			interactionStates,
 			null);
-		comparisonFrame = new TreeDiffFrame(buildContext);
+		comparisonFrame = TreeDiffFrame(buildContext);
 		if (fonts != null) this.session.setFonts(fonts);
-		focus = new FocusManager();
-		events = new EventDispatcher(focus, interactionStates, null, null);
+		focus = FocusManager();
+		events = EventDispatcher(focus, interactionStates, null, null);
 		buildContext.onCommandsCreated = registry -> {
 			_commands = registry;
 			events.setCommandRegistry(registry);
@@ -333,7 +335,7 @@ class UiContext implements Disposable {
 
 	/** Sets the active document/selection context for contextual commands. */
 	public function setCommandContext(context:Null<CommandContext>):Void {
-		var current = context == null ? new CommandContext() : context;
+		var current = context == null ? CommandContext() : context;
 		_commandContext = current;
 		buildContext.setCommandContext(current);
 		events.setCommandContext(current);
@@ -342,7 +344,7 @@ class UiContext implements Disposable {
 	/** Sets fonts for text-aware widgets and the native layout session. */
 	public function setFonts(fonts:FontCollection):Void {
 		ensureLive();
-		if (fonts == null || fonts.isDisposed()) throw new Exception("UI context requires a live font collection");
+		if (fonts == null || fonts.isDisposed()) throw Exception("UI context requires a live font collection");
 		session.setFonts(fonts);
 		buildContext.setFonts(fonts);
 		submitted.styleRevision = -1;
@@ -364,7 +366,7 @@ class UiContext implements Disposable {
 	public function attachPlatformSurface(surface:Surface):Void {
 		ensureLive();
 		if (surface == null
-			|| surface.isDisposed()) throw new Exception("UI context requires a live NativeKit surface");
+			|| surface.isDisposed()) throw Exception("UI context requires a live NativeKit surface");
 		buildContext.setPlatformSurface(surface);
 	}
 
@@ -377,7 +379,7 @@ class UiContext implements Disposable {
 	/** Attaches the NativeKit-owned window that receives declarative chrome regions. */
 	public function attachPlatformWindow(window:WindowHandle):Void {
 		ensureLive();
-		if (window == null || !window.isValid()) throw new Exception("UI context requires a live NativeKit window");
+		if (window == null || !window.isValid()) throw Exception("UI context requires a live NativeKit window");
 		if (decorationWindow != null) clearWindowDecorations();
 		decorationWindow = window;
 		sentDecorations.truncate(0);
@@ -402,20 +404,19 @@ class UiContext implements Disposable {
 	 * changed since, the submitted frame is reused, and only components that did are built again. An application's root
 	 * is such a component over observed state (`UiApplication`); a plain view is built whole every time.
 	 */
-	public function submit(view:View, frame:LayoutFrame):RenderNode {
-		submittingView = view;
-		var focusBefore = focus.focusedId;
-		var previous = submitted.view;
-		var unchanged = view != null && previous != null && isComponent(view)
-			&& BuildContext.sameInputs(previous, (cast view:ScopedView));
-		var result = submitInternal(frame, unchanged, true, 0);
-		submittingView = null;
-		submitted.view = view;
-		// Focus moved during this frame: the nodes take on their focused state in the next one, so this frame's tree is
-		// not yet what a rebuild would give. The check waits for the following frame.
-		if (focus.focusedId != focusBefore)
-			return result;
-		return maybeVerifyRetention(frame, result);
+	public function submit(view:View, frame:LayoutFrame):RenderNode {submittingView = view;
+	var focusBefore = focus.focusedId;
+	var previous = submitted.view;
+	var unchanged = view != null && previous != null && isComponent(view)
+		&& BuildContext.sameInputs(previous, (cast view:ScopedView));
+	var result = submitInternal(frame, unchanged, true, 0);
+	submittingView = null;
+	submitted.view = view;
+	// Focus moved during this frame: the nodes take on their focused state in the next one, so this frame's tree is
+	// not yet what a rebuild would give. The check waits for the following frame.
+	if (focus.focusedId != focusBefore)
+		return result;
+	return maybeVerifyRetention(frame, result);
 	}
 
 
@@ -463,7 +464,7 @@ class UiContext implements Disposable {
 		var difference = verifyRetention(frame);
 		if (difference != null) {
 			var report = onRetentionMismatch;
-			if (report == null) throw new Exception(difference);
+			if (report == null) throw Exception(difference);
 			report(difference);
 		}
 		return cast root;
@@ -517,7 +518,7 @@ class UiContext implements Disposable {
 		if (found.length == 0) return;
 		var difference = "Geometry callbacks edited nodes layout had already placed:\n  " + found.join("\n  ");
 		var report = onRetentionMismatch;
-		if (report == null) throw new Exception(difference);
+		if (report == null) throw Exception(difference);
 		report(difference);
 	}
 
@@ -543,7 +544,7 @@ class UiContext implements Disposable {
 		if (found.length == 0) return;
 		var difference = "Nodes of the submitted tree changed outside a build:\n  " + found.join("\n  ");
 		var report = onRetentionMismatch;
-		if (report == null) throw new Exception(difference);
+		if (report == null) throw Exception(difference);
 		report(difference);
 	}
 
@@ -552,7 +553,7 @@ class UiContext implements Disposable {
 		if (found.length == 0) return;
 		var difference = "The kept index or tree shape differs from the tree:\n  " + found.join("\n  ");
 		var report = onRetentionMismatch;
-		if (report == null) throw new Exception(difference);
+		if (report == null) throw Exception(difference);
 		report(difference);
 	}
 
@@ -571,7 +572,7 @@ class UiContext implements Disposable {
 		var line = 0;
 		while (line < left.length && line < right.length && left[line] == right[line]) line++;
 		var from = line < 3 ? 0 : line - 3;
-		var out = new StringBuilder();
+		var out = StringBuilder();
 		out.append("Retained UI differs from a fresh build at line " + (line + 1) + ":\n");
 		for (index in from...line) out.append("    " + left[index] + "\n");
 		for (index in line...left.length.min(line + 4)) out.append("  - " + left[index] + "\n");
@@ -672,7 +673,7 @@ class UiContext implements Disposable {
 		var submitStartedAt = RenderCost.time();
 		diagnosticStage = 1;
 		ensureLive();
-		if (frame == null) throw new Exception("A UI frame requires a layout frame");
+		if (frame == null) throw Exception("A UI frame requires a layout frame");
 		@:privateAccess buildContext.buildFeedbackPass = buildFeedbackPass;
 		if (buildFeedbackPass == 0) {
 			@:privateAccess buildContext.frameSerial++;
@@ -772,7 +773,7 @@ class UiContext implements Disposable {
 		// frame replaced paints anyway.
 		invalidateStalePaint();
 		if (submitted.accessibility == null
-			&& verifyRetentionEvery > 0) submitted.accessibility = new AccessibilityProjection();
+			&& verifyRetentionEvery > 0) submitted.accessibility = AccessibilityProjection();
 		var projection = submitted.accessibility;
 		if (projection != null) {
 			// A node edited in place without a prior (a live text binding's) changes what it is projected from unseen by the
@@ -842,7 +843,7 @@ class UiContext implements Disposable {
 		var callbackBuildFeedback = buildContext.consumeBuildFeedback();
 		var requestedBuildFeedback = resolvedBuildFeedback || callbackBuildFeedback;
 		if (requestedBuildFeedback || buildContext.hasPendingComponentScopes()) {
-			if (buildFeedbackPass >= 7) throw new Exception(unsettled("build"));
+			if (buildFeedbackPass >= 7) throw Exception(unsettled("build"));
 			if (buildFeedbackPass + 1 >= RECORD_WRITES_FROM_PASS) recordFeedbackWrites();
 			// Commit layout for the next comparison, but keep focus requests and widget resources until children settle.
 			submitted.root = next;
@@ -968,7 +969,7 @@ class UiContext implements Disposable {
 			|| (reconcileNewFocus
 			&& focusChanged && (nextFocus != null || (previousFocus != null && nodesById.exists(previousFocus.value)))))
 			{
-			if (buildFeedbackPass >= 7) throw new Exception(unsettled("interaction"));
+			if (buildFeedbackPass >= 7) throw Exception(unsettled("interaction"));
 			if (buildFeedbackPass + 1 >= RECORD_WRITES_FROM_PASS) recordFeedbackWrites();
 			if (RenderCost.enabled) RenderCost.submit(submitStartedAt,
 				buildCostStartedAt,
@@ -983,7 +984,7 @@ class UiContext implements Disposable {
 		frameNumber++;
 		var submitEndedAt = recordTimings ? PlatformClock.now() : 0.0;
 		pendingReusedMetrics = false;
-		var metrics = new UiFrameMetrics(frameNumber,
+		var metrics = UiFrameMetrics(frameNumber,
 			nodeCount,
 			buildContext.styleResolver.resolutions - styleResolutionsBefore,
 			buildContext.styleResolver.cacheHits - styleCacheHitsBefore,
@@ -1035,7 +1036,7 @@ class UiContext implements Disposable {
 	 */
 	public function releaseRetained():Void {
 		ensureLive();
-		submitted = new SubmittedTree();
+		submitted = SubmittedTree();
 		accessibilityDeferred = false;
 		accessibilityFlushAt = -1.0;
 		submittingView = null;
@@ -1081,18 +1082,18 @@ class UiContext implements Disposable {
 	public function updateAccessibility(surface:Surface):Void {
 		ensureLive();
 		if (surface == null
-			|| surface.isDisposed()) throw new Exception("Accessibility projection requires a live NativeKit surface");
+			|| surface.isDisposed()) throw Exception("Accessibility projection requires a live NativeKit surface");
 		#if !wasm
 		var bridge = accessibilityBridge;
 		if (accessibilitySurface != surface || bridge == null) {
 			if (bridge != null) bridge.dispose();
 			accessibilitySurface = surface;
-			bridge = new AccessibilityBridge(surface);
+			bridge = AccessibilityBridge(surface);
 			accessibilityBridge = bridge;
 		}
 		var projection = submitted.accessibility;
 		if (projection == null) {
-			projection = new AccessibilityProjection();
+			projection = AccessibilityProjection();
 			submitted.accessibility = projection;
 		}
 		projection.update(root, focus.focusedId, focus.trap, submitted.nodesById);
@@ -1112,7 +1113,7 @@ class UiContext implements Disposable {
 	public function frameStep(renderer:Renderer, acquired:haxeon.platform.window.SurfaceFrame,
 			frame:FrameInfo):haxeon.platform.window.SurfaceFrameStep {
 		var step = prepareRender(renderer, null, acquired, frame);
-		if (step == null) throw new Exception("Surface frame step unavailable");
+		if (step == null) throw Exception("Surface frame step unavailable");
 		return step;
 	}
 
@@ -1138,7 +1139,7 @@ class UiContext implements Disposable {
 		var renderStartedAt = recordTimings ? PlatformClock.now() : 0.0;
 		diagnosticStage = 20;
 		ensureLive();
-		if (root == null) throw new Exception("Submit a view before rendering the UI context");
+		if (root == null) throw Exception("Submit a view before rendering the UI context");
 		diagnosticStage = 21;
 		diagnosticStage = 22;
 		var paintedNodes = 0, paintSkippedNodes = 0, emptyPaintNodes = 0;
@@ -1152,7 +1153,7 @@ class UiContext implements Disposable {
 		var nativeRenderStartedAt = recordTimings ? PlatformClock.now() : 0.0;
 		var step = null;
 		if (acquired == null) {
-			if (surface == null) throw new Exception("Render surface is required");
+			if (surface == null) throw Exception("Render surface is required");
 			session.render(renderer, surface, frame);
 		} else
 			step = session.frameStep(renderer, acquired, frame);
@@ -1191,9 +1192,9 @@ class UiContext implements Disposable {
 	public function mountState<T>(id:NodeId, type:Class<T>):T {
 		var root = this.root;
 		var node = root == null ? null : root.find(id);
-		if (node == null) throw new Exception('No node $id in the last frame');
+		if (node == null) throw Exception('No node $id in the last frame');
 		var state = buildContext.mountStateOf(node, type);
-		if (state == null) throw new Exception('Node $id is not the root of a component with that state');
+		if (state == null) throw Exception('Node $id is not the root of a component with that state');
 		return state;
 	}
 
@@ -1252,7 +1253,7 @@ class UiContext implements Disposable {
 		ensureLive();
 		var currentRoot = root;
 		if (currentRoot == null || id <= 0) return false;
-		var nodeId = new NodeId(id);
+		var nodeId = NodeId(id);
 		var node = currentRoot.find(nodeId);
 		if (node == null || !node.isDrawn()) return false;
 		var semantics = node.semantics;
@@ -1279,7 +1280,7 @@ class UiContext implements Disposable {
 			null,
 			deltaX,
 			deltaY,
-			UiEventData.Accessibility(new AccessibilityActionData(action, selectionStart, selectionEnd, granularity)));
+			UiEventData.Accessibility(AccessibilityActionData(action, selectionStart, selectionEnd, granularity)));
 		var kind = request.kind;
 		if (kind == null) return false;
 		return events.targetEvent(kind,
@@ -1287,7 +1288,7 @@ class UiContext implements Disposable {
 			request.value,
 			0.0,
 			0.0,
-			UiEventData.Accessibility(new AccessibilityActionData(action, selectionStart, selectionEnd, granularity)));
+			UiEventData.Accessibility(AccessibilityActionData(action, selectionStart, selectionEnd, granularity)));
 	}
 
 	/** Clears transient pointer state and reports loss of platform window focus. */
@@ -1508,42 +1509,44 @@ class UiContext implements Disposable {
 	}
 
 	/** Whether a running animation needs another frame. */
-	public var needsAnimationFrame(get, never):Bool;
+	public var needsAnimationFrame:Bool {
+		inline get return animations.needsFrame;
+	}
 
-	inline function get_needsAnimationFrame():Bool return animations.needsFrame;
 
 	/** Seconds until animations that are only waiting next need a frame, or -1 for none. */
 	public function animationWaitSeconds():Float return animations.waitSeconds();
 
 	/** Reports pending work categories without changing the current full-submit behavior. */
-	public var dirtyFlags(get, never):UiDirtyFlag;
-
-	function get_dirtyFlags():UiDirtyFlag {
-		var result = UiDirtyFlag.empty();
-		if (buildContext.hasPendingComponentScopes()) result |= UiDirtyFlag.NeedsBuild
-			| UiDirtyFlag.NeedsLayout | UiDirtyFlag.NeedsPaint | UiDirtyFlag.NeedsSemantics
-			| UiDirtyFlag.NeedsHitGeometry;
-		if (interactionStates.revision != submitted.interactionRevision) result |= UiDirtyFlag.NeedsStyle
-			| UiDirtyFlag.NeedsTextLayout | UiDirtyFlag.NeedsLayout
-			| UiDirtyFlag.NeedsPaint | UiDirtyFlag.NeedsComposite | UiDirtyFlag.NeedsSemantics
-			| UiDirtyFlag.NeedsHitGeometry;
-		if (buildContext.styleRevision != submitted.styleRevision) result |= UiDirtyFlag.NeedsStyle
-			| UiDirtyFlag.NeedsTextLayout | UiDirtyFlag.NeedsLayout
-			| UiDirtyFlag.NeedsPaint | UiDirtyFlag.NeedsComposite | UiDirtyFlag.NeedsSemantics
-			| UiDirtyFlag.NeedsHitGeometry;
-		if (animations.needsFrame) result |= UiDirtyFlag.NeedsComposite;
-		var cache = customPaint;
-		if (cache != null && cache.hasStale()) result |= UiDirtyFlag.NeedsPaint;
-		if (buildContext.layoutRequestRevision != submitted.layoutRequestRevision) result |= UiDirtyFlag.NeedsLayout
-			| UiDirtyFlag.NeedsComposite | UiDirtyFlag.NeedsHitGeometry;
-		if (buildContext.retainedEditRevision != submitted.retainedEditRevision) result |= UiDirtyFlag.NeedsStyle
-			| UiDirtyFlag.NeedsLayout | UiDirtyFlag.NeedsPaint | UiDirtyFlag.NeedsComposite
-			| UiDirtyFlag.NeedsHitGeometry;
-		if (buildContext.bindingRequestRevision != submitted.bindingRequestRevision) result |=
-			UiDirtyFlag.NeedsTextLayout
-			| UiDirtyFlag.NeedsLayout | UiDirtyFlag.NeedsPaint | UiDirtyFlag.NeedsSemantics;
-		return result;
+	public var dirtyFlags:UiDirtyFlag {
+		get {
+			var result = UiDirtyFlag.empty();
+			if (buildContext.hasPendingComponentScopes()) result |= UiDirtyFlag.NeedsBuild
+				| UiDirtyFlag.NeedsLayout | UiDirtyFlag.NeedsPaint | UiDirtyFlag.NeedsSemantics
+				| UiDirtyFlag.NeedsHitGeometry;
+			if (interactionStates.revision != submitted.interactionRevision) result |= UiDirtyFlag.NeedsStyle
+				| UiDirtyFlag.NeedsTextLayout | UiDirtyFlag.NeedsLayout
+				| UiDirtyFlag.NeedsPaint | UiDirtyFlag.NeedsComposite | UiDirtyFlag.NeedsSemantics
+				| UiDirtyFlag.NeedsHitGeometry;
+			if (buildContext.styleRevision != submitted.styleRevision) result |= UiDirtyFlag.NeedsStyle
+				| UiDirtyFlag.NeedsTextLayout | UiDirtyFlag.NeedsLayout
+				| UiDirtyFlag.NeedsPaint | UiDirtyFlag.NeedsComposite | UiDirtyFlag.NeedsSemantics
+				| UiDirtyFlag.NeedsHitGeometry;
+			if (animations.needsFrame) result |= UiDirtyFlag.NeedsComposite;
+			var cache = customPaint;
+			if (cache != null && cache.hasStale()) result |= UiDirtyFlag.NeedsPaint;
+			if (buildContext.layoutRequestRevision != submitted.layoutRequestRevision) result |= UiDirtyFlag.NeedsLayout
+				| UiDirtyFlag.NeedsComposite | UiDirtyFlag.NeedsHitGeometry;
+			if (buildContext.retainedEditRevision != submitted.retainedEditRevision) result |= UiDirtyFlag.NeedsStyle
+				| UiDirtyFlag.NeedsLayout | UiDirtyFlag.NeedsPaint | UiDirtyFlag.NeedsComposite
+				| UiDirtyFlag.NeedsHitGeometry;
+			if (buildContext.bindingRequestRevision != submitted.bindingRequestRevision) result |=
+				UiDirtyFlag.NeedsTextLayout
+				| UiDirtyFlag.NeedsLayout | UiDirtyFlag.NeedsPaint | UiDirtyFlag.NeedsSemantics;
+			return result;
+		}
 	}
+
 
 	function set_inspectionHighlight(value:Int):Int {
 		if (value != inspectionHighlight) {
@@ -1559,30 +1562,30 @@ class UiContext implements Disposable {
 	/** A final retained paint plane shares the application's frame acquisition and presentation. */
 	function appendInspectionOverlay(tree:RenderNode, frame:LayoutFrame):Void {
 		if (submitted.inspectionNode != null && submitted.inspectionNode.parent == tree) return;
-		var style = new haxeon.ui.LayoutStyle {
+		var style = haxeon.ui.LayoutStyle {
 			positioning = haxeon.ui.LayoutStyle.LayoutPositioning.Absolute,
 			width = haxeon.ui.LayoutAxis.fixed(frame.width),
 			height = haxeon.ui.LayoutAxis.fixed(frame.height),
 			zIndex = 32767,
 			clipToParent = false
 		};
-		var id = buildContext.withSlot(new haxeon.ui.core.Key("__devtools_inspection"),
+		var id = buildContext.withSlot(haxeon.ui.core.Key("__devtools_inspection"),
 			() -> buildContext.id("overlay"));
-		var node = new RenderNode(id, haxeon.ui.core.RenderNode.LayoutVisualKind.Custom, style);
-		node.setStyleIdentity(new StyleIdentity(DevtoolsOverlayType));
+		var node = RenderNode(id, haxeon.ui.core.RenderNode.LayoutVisualKind.Custom, style);
+		node.setStyleIdentity(StyleIdentity(DevtoolsOverlayType));
 		node.hitTestSelf = false;
 		node.onPaint((canvas, geometry) -> {
 			var currentRoot = root;
 			if (inspectionHighlight <= 0 || currentRoot == null) return;
-			var inspected = currentRoot.find(new NodeId(inspectionHighlight));
+			var inspected = currentRoot.find(NodeId(inspectionHighlight));
 			if (inspected == null || !inspected.isDrawn()) return;
 			var bounds = inspected.clippedViewportBounds();
 			var x = bounds.x - geometry.x, y = bounds.y - geometry.y;
 			var color = haxeon.ui.Color.fromBytes(80, 180, 255, 220);
-			canvas.fillRectIfPositive(new Rect(x, y, bounds.width, 2), color);
-			canvas.fillRectIfPositive(new Rect(x, y + bounds.height - 2, bounds.width, 2), color);
-			canvas.fillRectIfPositive(new Rect(x, y, 2, bounds.height), color);
-			canvas.fillRectIfPositive(new Rect(x + bounds.width - 2, y, 2, bounds.height), color);
+			canvas.fillRectIfPositive(Rect(x, y, bounds.width, 2), color);
+			canvas.fillRectIfPositive(Rect(x, y + bounds.height - 2, bounds.width, 2), color);
+			canvas.fillRectIfPositive(Rect(x, y, 2, bounds.height), color);
+			canvas.fillRectIfPositive(Rect(x + bounds.width - 2, y, 2, bounds.height), color);
 		});
 		submitted.inspectionNode = node;
 		tree.add(node);
@@ -1612,38 +1615,39 @@ class UiContext implements Disposable {
 	}
 
 	/** Timing and style-cache counters captured during the latest submit/render. */
-	public var frameMetrics(get, never):Null<UiFrameMetrics>;
-
-	function get_frameMetrics():Null<UiFrameMetrics> {
-		if (pendingReusedMetrics) {
-			var reused = new UiFrameMetrics(frameNumber,
-				submitted.nodeCount,
-				0,
-				0,
-				0,
-				reusedMetricsCachedStyles,
-				0,
-				submitted.nodeCount,
-				UiDirtyFlag.None,
-				0,
-				0,
-				0,
-				0,
-				0,
-				0,
-				reusedMetricsSeconds,
-				false,
-				true,
-				0,
-				submitted.nodeCount, 1, 0);
-			lastFrameMetrics = reused;
-			reused.markReusedSubmission();
-			if (reusedMetricsHoverNodes >= 0) reused.hoverPaintUpdatedNodes = reusedMetricsHoverNodes;
-			pendingReusedMetrics = false;
-			if (renderPending) completeRenderMetrics(reused);
+	public var frameMetrics:Null<UiFrameMetrics> {
+		get {
+			if (pendingReusedMetrics) {
+				var reused = UiFrameMetrics(frameNumber,
+					submitted.nodeCount,
+					0,
+					0,
+					0,
+					reusedMetricsCachedStyles,
+					0,
+					submitted.nodeCount,
+					UiDirtyFlag.None,
+					0,
+					0,
+					0,
+					0,
+					0,
+					0,
+					reusedMetricsSeconds,
+					false,
+					true,
+					0,
+					submitted.nodeCount, 1, 0);
+				lastFrameMetrics = reused;
+				reused.markReusedSubmission();
+				if (reusedMetricsHoverNodes >= 0) reused.hoverPaintUpdatedNodes = reusedMetricsHoverNodes;
+				pendingReusedMetrics = false;
+				if (renderPending) completeRenderMetrics(reused);
+			}
+			return lastFrameMetrics;
 		}
-		return lastFrameMetrics;
 	}
+
 
 	/** Puts what rendering the frame measured (kept by `prepareRender`) into its metrics. */
 	function completeRenderMetrics(metrics:UiFrameMetrics):Void {
@@ -1672,7 +1676,7 @@ class UiContext implements Disposable {
 		events.setHitTestProvider(null);
 		events.releaseTree();
 		focus.releaseTree();
-		submitted = new SubmittedTree();
+		submitted = SubmittedTree();
 		session.dispose();
 		clipboard.dispose();
 		textInput.dispose();
@@ -1732,7 +1736,7 @@ class UiContext implements Disposable {
 		var regions:Array<NativeWindowDecorationRegion> = [];
 		var index = 0;
 		while (index < frameDecorations.length) {
-			var region = new NativeWindowDecorationRegion();
+			var region = NativeWindowDecorationRegion();
 			region.set_x(frameDecorations[index]);
 			region.set_y(frameDecorations[index + 1]);
 			region.set_width(frameDecorations[index + 2]);
@@ -1805,7 +1809,7 @@ class UiContext implements Disposable {
 	}
 
 	function ensureLive():Void {
-		if (disposed) throw new Exception("UI context has been disposed");
+		if (disposed) throw Exception("UI context has been disposed");
 	}
 
 	static function enabledAlongPath(node:RenderNode):Bool {

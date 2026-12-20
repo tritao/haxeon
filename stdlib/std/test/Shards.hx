@@ -47,7 +47,7 @@ class Shards {
 		var only = args.indexOf("--only"), selected = false;
 		if (only >= 0) {
 			if (only + 1 >= args.length || args[only + 1].startsWith("--"))
-				throw new Exception('Expected "--only NAME[,NAME...]"');
+				throw Exception('Expected "--only NAME[,NAME...]"');
 			running = select(groups, running, args[only + 1].split(","));
 			selected = true;
 		}
@@ -76,7 +76,7 @@ class Shards {
 			println('  ${group.name}: ${round(groupStarted.elapsed())} s');
 		}
 		if (failures.length > 0)
-			throw new Exception('${failures.length} of ${running.length} groups failed: ${failures.join(", ")}');
+			throw Exception('${failures.length} of ${running.length} groups failed: ${failures.join(", ")}');
 		if (count > 1)
 			println('shard $shard/$count passed (${running.length} groups, ${round(started.elapsed())} s)');
 		else if (selected)
@@ -99,13 +99,13 @@ class Shards {
 			patterns:Array<String>):Array<TestGroup> {
 		for (pattern in patterns) {
 			if (pattern == "")
-				throw new Exception("An empty --only pattern");
+				throw Exception("An empty --only pattern");
 			var matched = false;
 			for (group in groups)
 				if (matches(pattern, group.name))
 					matched = true;
 			if (!matched)
-				throw new Exception('No test group matches "$pattern"');
+				throw Exception('No test group matches "$pattern"');
 		}
 		return [
 			for (group in running)
@@ -136,11 +136,11 @@ class Shards {
 	/** The names of the groups shard `shard` (1 to `count`) runs. Heavier groups are placed first, each on the lightest shard so far. */
 	public static function assignment(groups:Array<TestGroup>, shard:Int, count:Int):Array<String> {
 		if (count < 1 || shard < 1 || shard > count)
-			throw new Exception('Shard $shard of $count does not exist');
-		var seen = new Map<String, Bool>();
+			throw Exception('Shard $shard of $count does not exist');
+		var seen = Map<String, Bool>();
 		for (group in groups) {
 			if (seen.exists(group.name))
-				throw new Exception('Two test groups are named "${group.name}"');
+				throw Exception('Two test groups are named "${group.name}"');
 			seen.set(group.name, true);
 		}
 		var order = [for (index in 0...groups.length) index];
@@ -168,7 +168,7 @@ class Shards {
 			shard = parts.length == 2 ? Int.parse(parts[0]).unwrapOr(0) : 0,
 			count = parts.length == 2 ? Int.parse(parts[1]).unwrapOr(0) : 0;
 		if (count < 1 || shard < 1 || shard > count)
-			throw new Exception('Expected "--shard I/N" with 1 <= I <= N, got "$text"');
+			throw Exception('Expected "--shard I/N" with 1 <= I <= N, got "$text"');
 		return {shard: shard, count: count};
 	}
 

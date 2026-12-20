@@ -9,13 +9,13 @@ class Effect extends ReactiveDependencySet implements Disposable {
 	public var pending:Bool = false;
 
 	/** Whether `dispose` was called: the effect never runs again. */
-	public var disposed(default, null):Bool = false;
+	public private(set) var disposed:Bool = false;
 
 	/** An effect running `action` now, and again, once per flush, after a source `action` read changes. */
 	public function new(@:escaping action:Void->Void) {
 		super();
 		if (action == null)
-			throw new Exception("Effect requires an action");
+			throw Exception("Effect requires an action");
 		this.action = action;
 		run();
 	}

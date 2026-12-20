@@ -24,7 +24,7 @@ class DspOscillatorOptions {
 
 	@:allow(haxeon.audio.dsp.DspPatchBuilder)
 	private function nativeValue():NativeDspOscillatorOptions {
-		var result = new NativeDspOscillatorOptions {
+		var result = NativeDspOscillatorOptions {
 			struct_size = NativeDspOscillatorOptions.byteSize(),
 			waveform = waveform,
 			level = level,

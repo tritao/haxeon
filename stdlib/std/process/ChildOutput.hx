@@ -32,12 +32,12 @@ class ChildOutput implements Reader {
 	public function readWithin(timeoutSeconds:Float, buffer:Bytes, offset:Int = 0,
 			length:Int = -1):Result<Int, IoError> {
 		if (timeoutSeconds.isNaN())
-			throw new Exception("a timeout cannot be NaN");
+			throw Exception("a timeout cannot be NaN");
 		if (buffer == null)
-			throw new Exception("the range is outside the buffer");
+			throw Exception("the range is outside the buffer");
 		var count = length == -1 ? buffer.length - offset : length;
 		if (offset < 0 || count < 0 || offset > buffer.length - count)
-			throw new Exception("the range is outside the buffer");
+			throw Exception("the range is outside the buffer");
 		if (count == 0)
 			return Ok(0);
 		var deadline = timeoutSeconds < 0 ? -1.0 : now() + timeoutSeconds;

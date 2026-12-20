@@ -24,13 +24,13 @@ class ScriptedResponse {
 
 	/** A turn that says `text` and ends. */
 	public static function say(text:String):ScriptedResponse
-		return new ScriptedResponse(text, [], EndTurn);
+		return ScriptedResponse(text, [], EndTurn);
 
 	/** A turn that says `text` and calls `calls`. */
 	public static function useTools(text:String, calls:Array<ToolCall>):ScriptedResponse
-		return new ScriptedResponse(text, calls, ToolCalls);
+		return ScriptedResponse(text, calls, ToolCalls);
 
 	/** A turn that fails with `message`. */
 	public static function failWith(message:String):ScriptedResponse
-		return new ScriptedResponse("", [], EndTurn, message);
+		return ScriptedResponse("", [], EndTurn, message);
 }

@@ -39,5 +39,5 @@ class ImageFormatSupport {
 
 	@:allow(haxeon.gpu.Renderer)
 	static function fromNative(value:nkgpu_image_format_support):ImageFormatSupport
-		return new ImageFormatSupport(value);
+		return ImageFormatSupport(value);
 }

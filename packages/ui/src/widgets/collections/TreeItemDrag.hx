@@ -12,7 +12,7 @@ import haxeon.ui.widgets.collections.TreeView.TreeController;
 internal class TreeItemDrag implements haxeon.ui.animation.Animation implements Disposable {
 	var tree:Null<TreeController>;
 	var root:Null<RenderNode>;
-	final revision:std.reactive.Signal<Int> = new std.reactive.Signal(0);
+	final revision:std.reactive.Signal<Int> = std.reactive.Signal(0);
 	var x = 0.0;
 	var y = 0.0;
 	var hoverTime = 0.0;
@@ -26,7 +26,7 @@ internal class TreeItemDrag implements haxeon.ui.animation.Animation implements 
 	var suppressClick = false;
 
 	function rowAt(event:UiEvent):Null<String> {
-		var point = new Point(event.x, event.y);
+		var point = Point(event.x, event.y);
 		for (key => row in rows) if (row.containsGlobalPoint(point)) return key;
 		return null;
 	}
@@ -54,7 +54,7 @@ internal class TreeItemDrag implements haxeon.ui.animation.Animation implements 
 			var speed = y < bounds.y + edge ? -240.0 : y > bounds.y + bounds.height - edge ? 240.0 : 0.0;
 			if (speed != 0 && owner.scrollController().scrollBy(0, speed * deltaSeconds)) repaint();
 		}
-		var target = rowAt(new UiEvent(UiEventKind.PointerMove, viewport.id, x, y));
+		var target = rowAt(UiEvent(UiEventKind.PointerMove, viewport.id, x, y));
 		var canDrop = owner.tree().canDropItem;
 		var next = target != null && canDrop != null && canDrop(from, target) ? target : null;
 		if (next != destination) {
@@ -142,7 +142,7 @@ internal class TreeItemDrag implements haxeon.ui.animation.Animation implements 
 		for (key => row in rows) if (destination == key) {
 			var color = context.theme.tokens.accent;
 			row.onPaint((canvas, geometry) -> {
-				canvas.drawRectBorder(new Rect(0, 0, geometry.width, geometry.height), 2, color);
+				canvas.drawRectBorder(Rect(0, 0, geometry.width, geometry.height), 2, color);
 			});
 		}
 	}

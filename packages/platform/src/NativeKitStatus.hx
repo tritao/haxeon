@@ -30,14 +30,14 @@ class NativeKitStatus {
 	 */
 	public static function failure(status:NativeResult, operation:String, diagnostic:Null<String>):PlatformError
 		return switch classify(status, diagnostic) {
-			case Mistake(kind): new BindingError(kind, operation, explanation(status, diagnostic));
-			case Answer(error): new NativeKitException(error, operation, status.rawValue);
+			case Mistake(kind): BindingError(kind, operation, explanation(status, diagnostic));
+			case Answer(error): NativeKitException(error, operation, status.rawValue);
 		};
 
 	/** The `NativeKitError` the failure `status` is; a mistake of the program's throws its `BindingError`. */
 	public static function error(status:NativeResult, operation:String, diagnostic:Null<String>):NativeKitError
 		return switch classify(status, diagnostic) {
-			case Mistake(kind): throw new BindingError(kind, operation, explanation(status, diagnostic));
+			case Mistake(kind): throw BindingError(kind, operation, explanation(status, diagnostic));
 			case Answer(error): error;
 		};
 

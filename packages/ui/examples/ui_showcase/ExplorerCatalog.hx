@@ -13,7 +13,7 @@ import pages.WindowChromePage;
 
 /** Canonical inventory for the Haxeon UI Explorer's pages and navigation. */
 class ExplorerCatalog {
-	static final pageList:Array<ExplorerPage> = [new ExplorerPage("overview", "Overview", "start",
+	static final pageList:Array<ExplorerPage> = [ExplorerPage("overview", "Overview", "start",
 		"Haxeon framework and runtime overview",
 		[
 			"welcome",
@@ -24,7 +24,7 @@ class ExplorerCatalog {
 		(explorer, items) -> {
 			OverviewPage.build(explorer, items);
 		}),
-			new ExplorerPage("controls", "Controls", "components", "Interactive control states",
+			ExplorerPage("controls", "Controls", "components", "Interactive control states",
 			[
 				"button",
 				"checkbox",
@@ -40,7 +40,7 @@ class ExplorerCatalog {
 			(explorer, items) -> {
 		ControlsPage.build(explorer, items);
 	}),
-		new ExplorerPage("text", "Text & Input", "components", "Text editing and platform input",
+		ExplorerPage("text", "Text & Input", "components", "Text editing and platform input",
 		[
 			"textfield",
 			"textarea",
@@ -52,7 +52,7 @@ class ExplorerCatalog {
 		(explorer, items) -> {
 		TextPage.build(explorer, items);
 	}),
-		new ExplorerPage("layout", "Layout", "components", "Composable layout primitives",
+		ExplorerPage("layout", "Layout", "components", "Composable layout primitives",
 		[
 			"row",
 			"column",
@@ -65,7 +65,7 @@ class ExplorerCatalog {
 		(explorer, items) -> {
 		LayoutPage.build(explorer, items);
 	}),
-		new ExplorerPage("lists", "Scrolling & Data", "components", "Scrolling and fixed-row virtualization",
+		ExplorerPage("lists", "Scrolling & Data", "components", "Scrolling and fixed-row virtualization",
 		[
 			"scrollview",
 			"virtuallist",
@@ -75,7 +75,7 @@ class ExplorerCatalog {
 		(explorer, items) -> {
 		ListsPage.build(explorer, items);
 	}),
-		new ExplorerPage("overlays", "Navigation & Overlays", "components", "Tabs and floating UI",
+		ExplorerPage("overlays", "Navigation & Overlays", "components", "Tabs and floating UI",
 		[
 			"tabs",
 			"popup",
@@ -87,7 +87,7 @@ class ExplorerCatalog {
 		(explorer, items) -> {
 		OverlaysPage.build(explorer, items);
 	}, "Overlays"),
-		new ExplorerPage("gestures", "Gestures & Motion", "components", "Gesture arbitration and animation",
+		ExplorerPage("gestures", "Gestures & Motion", "components", "Gesture arbitration and animation",
 		[
 			"tap",
 			"double tap",
@@ -100,7 +100,7 @@ class ExplorerCatalog {
 		(explorer, items) -> {
 		GesturesPage.build(explorer, items);
 	}),
-		new ExplorerPage("webview", "WebView", "components", "Embedded platform web content",
+		ExplorerPage("webview", "WebView", "components", "Embedded platform web content",
 		[
 			"web",
 			"browser",
@@ -111,7 +111,7 @@ class ExplorerCatalog {
 		(explorer, items) -> {
 		WebViewPage.build(explorer, items);
 	}),
-		new ExplorerPage("graphics-paths", "Paths & Paint", "graphics", "Vector geometry, strokes and compositing",
+		ExplorerPage("graphics-paths", "Paths & Paint", "graphics", "Vector geometry, strokes and compositing",
 		[
 			"bezier",
 			"path",
@@ -124,7 +124,7 @@ class ExplorerCatalog {
 		(explorer, items) -> {
 		GraphicsPage.buildPaths(explorer, items);
 	}),
-		new ExplorerPage("graphics-gradients", "Gradients", "graphics",
+		ExplorerPage("graphics-gradients", "Gradients", "graphics",
 		"Linear gradients, color stops and transparency",
 		[
 			"gradient",
@@ -136,7 +136,7 @@ class ExplorerCatalog {
 		(explorer, items) -> {
 		GraphicsPage.buildGradients(explorer, items);
 	}),
-		new ExplorerPage("graphics-decorations", "Decorations", "graphics",
+		ExplorerPage("graphics-decorations", "Decorations", "graphics",
 		"Stylesheet-driven backgrounds, borders, images and shadows",
 		[
 			"decoration",
@@ -151,7 +151,7 @@ class ExplorerCatalog {
 		(explorer, items) -> {
 		DecorationsPage.build(explorer, items);
 	}),
-		new ExplorerPage("graphics-effects", "Effects", "graphics",
+		ExplorerPage("graphics-effects", "Effects", "graphics",
 		"Blur, color effects, masks and backdrop composition",
 		[
 			"effects",
@@ -167,7 +167,7 @@ class ExplorerCatalog {
 		(explorer, items) -> {
 		EffectsPage.build(explorer, items);
 	}),
-		new ExplorerPage("graphics-3d", "3D Views", "graphics", "Perspective meshes and composited native surfaces",
+		ExplorerPage("graphics-3d", "3D Views", "graphics", "Perspective meshes and composited native surfaces",
 		[
 			"3d",
 			"mesh",
@@ -180,7 +180,7 @@ class ExplorerCatalog {
 		(explorer, items) -> {
 		GraphicsPage.build3d(explorer, items);
 	}),
-		new ExplorerPage("graphics-text", "Text Shaping", "graphics", "Multilingual shaping and text geometry",
+		ExplorerPage("graphics-text", "Text Shaping", "graphics", "Multilingual shaping and text geometry",
 		[
 			"font",
 			"glyph",
@@ -195,7 +195,7 @@ class ExplorerCatalog {
 		(explorer, items) -> {
 		GraphicsPage.buildText(explorer, items);
 	}),
-		new ExplorerPage("graphics-images", "Images & Layers", "graphics", "Clipping, opacity and layered composition",
+		ExplorerPage("graphics-images", "Images & Layers", "graphics", "Clipping, opacity and layered composition",
 		[
 			"image",
 			"clip",
@@ -207,7 +207,7 @@ class ExplorerCatalog {
 		(explorer, items) -> {
 		GraphicsPage.buildImages(explorer, items);
 	}),
-		new ExplorerPage("graphics-rendering", "Rendering", "graphics",
+		ExplorerPage("graphics-rendering", "Rendering", "graphics",
 		"Retained rendering and frame performance diagnostics",
 		[
 			"display list",
@@ -221,7 +221,7 @@ class ExplorerCatalog {
 		(explorer, items) -> {
 		GraphicsPage.buildRendering(explorer, items);
 	}),
-		new ExplorerPage("window-chrome", "Window Chrome", "developer", "Custom native window decorations",
+		ExplorerPage("window-chrome", "Window Chrome", "developer", "Custom native window decorations",
 		[
 			"window",
 			"chrome",

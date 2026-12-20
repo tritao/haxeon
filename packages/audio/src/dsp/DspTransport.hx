@@ -69,7 +69,7 @@ class DspTransport implements Disposable {
 		for (program in programs) {
 			if (program.disposed) throw BindingError.disposed("DspTransport.groupTracks",
 				"DSP transport has been disposed");
-			var track = new NativeDspTransportTrack();
+			var track = NativeDspTransportTrack();
 			track.set_engine(program.engine.nativeHandle());
 			track.set_program_id(program.id);
 			tracks.push(track);

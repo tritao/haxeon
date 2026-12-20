@@ -69,18 +69,18 @@ class PropertyDescriptor {
 	public function new(id:String, label:String, type:PropertyType,
 			@:escaping read:PropertyReader, @:escaping write:PropertyWriter, ?settings:PropertyDescriptorOptions) {
 		if (id == null || id.isEmpty() || label == null || label.isEmpty() || read == null || write == null)
-			throw new Exception("Property descriptors require an ID, label, reader, and writer");
-		var config = settings == null ? new PropertyDescriptorOptions() : settings;
+			throw Exception("Property descriptors require an ID, label, reader, and writer");
+		var config = settings == null ? PropertyDescriptorOptions() : settings;
 		if (config.minimum != null && config.maximum != null && config.minimum > config.maximum)
-			throw new Exception("Property descriptor range is invalid");
+			throw Exception("Property descriptor range is invalid");
 		if (config.step != null && config.step <= 0.0)
-			throw new Exception("Property descriptor step must be positive");
+			throw Exception("Property descriptor step must be positive");
 		if (type == PropertyType.Enum && (config.options == null || config.options.length == 0))
-			throw new Exception("Enum properties require options");
+			throw Exception("Enum properties require options");
 		switch (type) {
 			case PropertyType.Custom(typeId):
 				if (typeId == null || typeId.isEmpty())
-					throw new Exception("Custom property types require a stable type ID");
+					throw Exception("Custom property types require a stable type ID");
 			default:
 		}
 		this.description = config.description;
@@ -133,7 +133,7 @@ class PropertyDescriptor {
 			if (maximum != null && number > maximum)
 				return "Value is above the maximum";
 		}
-		return validator == null ? null : validator(context == null ? new CommandContext() : context, value);
+		return validator == null ? null : validator(context == null ? CommandContext() : context, value);
 	}
 
 	/** The Enum option `key`, or null. */
@@ -182,10 +182,10 @@ class PropertyDescriptor {
 	}
 
 	function validateOptions():Void {
-		var keys:Map<String, Bool> = new Map();
+		var keys:Map<String, Bool> = Map();
 		for (item in options) {
 			if (item == null || keys.exists(item.key))
-				throw new Exception("Property option keys must be unique");
+				throw Exception("Property option keys must be unique");
 			keys.set(item.key, true);
 		}
 	}
@@ -294,7 +294,7 @@ enum PropertyEditResult {
  */
 class PropertyPendingEdit {
 	/** The final result, or null while pending. */
-	public var result(default, null):Null<PropertyEditResult> = null;
+	public private(set) var result:Null<PropertyEditResult> = null;
 	final listeners:Array<PropertyEditResult->Void> = [];
 
 	/** A pending edit. */
@@ -308,12 +308,12 @@ class PropertyPendingEdit {
 
 	/** Completes the edit with `next`. Throws when it is null or Pending, or the edit already completed. */
 	public function resolve(next:PropertyEditResult):Void {
-		if (next == null) throw new Exception("A terminal property result is required");
+		if (next == null) throw Exception("A terminal property result is required");
 		switch next {
-			case Pending(_): throw new Exception("Completion cannot be pending");
+			case Pending(_): throw Exception("Completion cannot be pending");
 			default:
 		}
-		if (result != null) throw new Exception("Property edit already completed");
+		if (result != null) throw Exception("Property edit already completed");
 		result = next;
 		var callbacks = listeners.copy();
 		listeners.truncate(0);
@@ -340,14 +340,14 @@ class PropertyInspectorSection {
 			expanded:Bool = true) {
 		if (id == null || id.isEmpty() || label == null || label.isEmpty() || descriptors == null
 			|| descriptors.length == 0)
-			throw new Exception("Inspector sections require an ID, label, and descriptors");
+			throw Exception("Inspector sections require an ID, label, and descriptors");
 		this.id = id;
 		this.label = label;
 		this.descriptors = descriptors.copy();
-		var ids:Map<String, Bool> = new Map();
+		var ids:Map<String, Bool> = Map();
 		for (descriptor in this.descriptors) {
 			if (descriptor == null || ids.exists(descriptor.id))
-				throw new Exception("Inspector section descriptor IDs must be unique");
+				throw Exception("Inspector section descriptor IDs must be unique");
 			ids.set(descriptor.id, true);
 		}
 		this.expanded = expanded;

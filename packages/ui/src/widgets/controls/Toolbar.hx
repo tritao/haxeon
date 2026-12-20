@@ -44,15 +44,15 @@ class Toolbar implements View {
 		for (commandId in commandIds)
 			if (commandId != null && !commandId.isEmpty() && commands.get(commandId) != null)
 				{
-				var button = new CommandButton(commandId, registry, invocationContext,
+				var button = CommandButton(commandId, registry, invocationContext,
 					variant: ButtonVariant.Navigation);
-				children.push(new Keyed(commandId, button));
+				children.push(Keyed(commandId, button));
 			}
-		return new Row(children, style).build(context);
+		return Row(children, style).build(context);
 	}
 
 	static function defaultStyle():LayoutStyle {
-		var result = new LayoutStyle {width = LayoutAxis.grow(), childGap = 4.0};
+		var result = LayoutStyle {width = LayoutAxis.grow(), childGap = 4.0};
 		return result;
 	}
 }

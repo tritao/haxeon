@@ -37,7 +37,7 @@ class Shader implements Disposable {
 	public static function create(renderer:Renderer, program:ShaderProgram):Result<Shader, GpuError> {
 		renderer.ensureResourceOperation();
 		var made = NativeKitGpu.nkgpu_shader_create_from_table(renderer.nativeHandle(), program.table());
-		return GpuResult.made(made.status, "shader.create", () -> new Shader(renderer, made.out_shader));
+		return GpuResult.made(made.status, "shader.create", () -> Shader(renderer, made.out_shader));
 	}
 
 	/**
@@ -50,7 +50,7 @@ class Shader implements Disposable {
 		var made = NativeKitGpu.nkgpu_shader_begin(renderer.nativeHandle(), language,
 			vertexSource, fragmentSource);
 		GpuResult.check(made.status, "shader.begin");
-		return new ShaderBuilder(renderer, made.out_builder);
+		return ShaderBuilder(renderer, made.out_builder);
 	}
 
 	/** Begins a compute-only shader builder. */
@@ -59,7 +59,7 @@ class Shader implements Disposable {
 		renderer.ensureResourceOperation();
 		var made = NativeKitGpu.nkgpu_shader_begin_compute(renderer.nativeHandle(), language, computeSource);
 		GpuResult.check(made.status, "shader.beginCompute");
-		return new ShaderBuilder(renderer, made.out_builder);
+		return ShaderBuilder(renderer, made.out_builder);
 	}
 
 	internal function nativeHandle():nkgpu_shader {
@@ -193,7 +193,7 @@ class ShaderBuilder {
 		var made = NativeKitGpu.nkgpu_shader_end(value);
 		consumed = true;
 		registration.detach();
-		return GpuResult.made(made.status, "shader.end", () -> new Shader(renderer, made.out_shader));
+		return GpuResult.made(made.status, "shader.end", () -> Shader(renderer, made.out_shader));
 	}
 
 	@:allow(haxeon.gpu.Renderer)

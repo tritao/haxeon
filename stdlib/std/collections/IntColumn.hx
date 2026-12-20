@@ -17,14 +17,14 @@ import runtime.memory.Span;
  */
 abstract IntColumn(IntColumnStorage) {
 	/** How many integers are held. */
-	public var length(get, never):Int;
+	public var length:Int {
+		inline get return this.length;
+	}
 
 	/** An empty integer column. */
 	public inline function new()
-		this = new IntColumnStorage();
+		this = IntColumnStorage();
 
-	inline function get_length():Int
-		return this.length;
 
 	/** Returns the entry at `index`; throws `RuntimeError` if `index` is out of bounds. */
 	@:arrayAccess
@@ -74,11 +74,11 @@ abstract IntColumn(IntColumnStorage) {
 
 	/** Iterates over the entries in order. */
 	public inline function iterator():IntColumnIterator
-		return new IntColumnIterator(cast this);
+		return IntColumnIterator(cast this);
 
 	/** Creates a column initialized with the elements of `values`. */
 	public static function of(values:Array<Int>):IntColumn {
-		var column = new IntColumn();
+		var column = IntColumn();
 		column.resize(values.length);
 		for (index in 0...values.length)
 			column[index] = values[index];
@@ -134,7 +134,7 @@ private class IntColumnStorage extends Span<Int> {
 		if (required <= capacity)
 			return;
 		if (required > MAX_ENTRIES)
-			throw new RuntimeError(RuntimeErrorKind.InvalidLength,
+			throw RuntimeError(RuntimeErrorKind.InvalidLength,
 				'IntColumn cannot hold $required entries');
 		var grown:RawPtr<Int> = CollectedBlocks.allocate(required * 4).castTo();
 		var old = base;
@@ -149,14 +149,14 @@ private class IntColumnStorage extends Span<Int> {
 
 	function lengthen(index:Int):Void {
 		if (index < 0)
-			throw new RuntimeError(RuntimeErrorKind.IndexOutOfBounds,
+			throw RuntimeError(RuntimeErrorKind.IndexOutOfBounds,
 				'IntColumn index $index is out of bounds for length $length');
 		resize(index + 1);
 	}
 
 	public function resize(required:Int):Void {
 		if (required < 0)
-			throw new RuntimeError(RuntimeErrorKind.InvalidLength,
+			throw RuntimeError(RuntimeErrorKind.InvalidLength,
 				'IntColumn length $required is negative');
 		if (required > length) {
 			grow(required);
@@ -175,7 +175,7 @@ private class IntColumnStorage extends Span<Int> {
 	}
 
 	public function copy():IntColumnStorage {
-		var result = new IntColumnStorage();
+		var result = IntColumnStorage();
 		if (length > 0) {
 			result.reserve(length);
 			CollectedBlocks.copy(result.base, 0, base, 0, length * 4);
@@ -197,19 +197,19 @@ private class IntColumnStorage extends Span<Int> {
 private class IntColumnStorage {
 	final values:Array<Int> = [];
 
-	public var length(get, never):Int;
+	public var length:Int {
+		inline get return values.length;
+	}
 
 	public function new() {}
 
-	inline function get_length():Int
-		return values.length;
 
 	public inline function get(index:Int):Int
 		return values[index];
 
 	public function set(index:Int, value:Int):Int {
 		if (index < 0)
-			throw new RuntimeError(RuntimeErrorKind.IndexOutOfBounds,
+			throw RuntimeError(RuntimeErrorKind.IndexOutOfBounds,
 				'IntColumn index $index is out of bounds for length ${values.length}');
 		if (index >= values.length)
 			values.resize(index + 1, 0);
@@ -232,7 +232,7 @@ private class IntColumnStorage {
 
 	public function resize(required:Int):Void {
 		if (required < 0)
-			throw new RuntimeError(RuntimeErrorKind.InvalidLength,
+			throw RuntimeError(RuntimeErrorKind.InvalidLength,
 				'IntColumn length $required is negative');
 		if (required > values.length)
 			values.resize(required, 0);
@@ -254,7 +254,7 @@ private class IntColumnStorage {
 	}
 
 	public function copy():IntColumnStorage {
-		var result = new IntColumnStorage();
+		var result = IntColumnStorage();
 		result.assign(this);
 		return result;
 	}

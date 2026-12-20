@@ -28,7 +28,7 @@ class StyleValue {
 
 	function new(property:StylePropertyBase) {
 		if (property == null)
-			throw new Exception("Style declarations require a property");
+			throw Exception("Style declarations require a property");
 		this.property = property;
 	}
 
@@ -39,7 +39,7 @@ class StyleValue {
 	/* Writes the value into `style`'s storage, by the setter of its kind. */
 	@:allow(haxeon.ui.style.StyleBuilder)
 	function writeTo(style:StyleBuilder, source:Null<StyleSource>):Void
-		throw new Exception("Style declarations require a concrete value kind");
+		throw Exception("Style declarations require a concrete value kind");
 
 	/*
 	 * Reads the theme tokens the declaration refers to, so what tracks the read sees them change, and adds their values
@@ -50,15 +50,15 @@ class StyleValue {
 
 	/** Materializes the value for inspection or other explicitly dynamic consumers. */
 	public function inspect():Dynamic
-		throw new Exception("Style declarations require a concrete value kind");
+		throw Exception("Style declarations require a concrete value kind");
 
 	/** Compares two declarations according to their property's value semantics. */
 	public function sameAs(other:StyleValue):Bool
-		throw new Exception("Style declarations require a concrete value kind");
+		throw Exception("Style declarations require a concrete value kind");
 
 	/** Produces a typed interpolated declaration for a property that supports transitions. */
 	public function interpolateTo(other:StyleValue, amount:Float):StyleValue
-		throw new Exception("Style property does not support interpolation");
+		throw Exception("Style property does not support interpolation");
 
 	/** Copies exposed reference values at the dynamic inspection boundary. */
 	public function inspectForRead():Dynamic {
@@ -113,7 +113,7 @@ class StyleValue {
 		var existing = defaultValues;
 		if (existing != null) return existing;
 		// A computed style starts with every property at its default.
-		var start = new StyleBuilder();
+		var start = StyleBuilder();
 		var result = [for (property in StyleProperty.all()) start.valueOf(property)];
 		defaultValues = result;
 		return result;
@@ -121,46 +121,46 @@ class StyleValue {
 
 	/** Creates a typed declaration for an arbitrary property of the corresponding kind. */
 	public static function number(property:StyleNumberProperty, value:Float):StyleValue
-		return new StyleFloatValue(property, value);
+		return StyleFloatValue(property, value);
 
 	/** Sets the color property `property`. */
 	public static function color(property:StyleColorProperty, value:Color):StyleValue
-		return new StyleColorValue(property, value);
+		return StyleColorValue(property, value);
 
 	/** Sets the true-or-false property `property`. */
 	public static function boolean(property:StyleBooleanProperty, value:Bool):StyleValue
-		return new StyleScalarValue(property, value ? 1 : 0);
+		return StyleScalarValue(property, value ? 1 : 0);
 
 	/** Sets the integer property `property`. */
 	public static function integer(property:StyleIntegerProperty, value:Int):StyleValue
-		return new StyleScalarValue(property, value);
+		return StyleScalarValue(property, value);
 
 	/** Sets the sizing property `property`. */
 	public static function axis(property:StyleAxisProperty, value:LayoutAxis):StyleValue
-		return new StyleAxisValue(property, value);
+		return StyleAxisValue(property, value);
 
 	/** Sets the insets property `property`. */
 	public static function insets(property:StyleInsetsProperty, value:Insets):StyleValue
-		return new StyleInsetsValue(property, value);
+		return StyleInsetsValue(property, value);
 
 	/**
 	 * Sets the color property `property` to the theme token `token` (`\ThemeTokens.accent`): the value the active
 	 * theme gives it when the style is resolved, so a theme switch or a token change restyles.
 	 */
 	public static function colorToken(property:StyleColorProperty, token:KeyPath<ThemeTokens, Color>):StyleValue
-		return new StyleColorTokenValue(property, token);
+		return StyleColorTokenValue(property, token);
 
 	/** Sets the number property `property` to the theme token `token`, as `colorToken` does. */
 	public static function numberToken(property:StyleNumberProperty, token:KeyPath<ThemeTokens, Float>):StyleValue
-		return new StyleNumberTokenValue(property, token);
+		return StyleNumberTokenValue(property, token);
 
 	/** Sets `StyleProperty.FontWeight` to the theme token `token`, as `colorToken` does. */
 	public static function fontWeightToken(token:KeyPath<ThemeTokens, haxeon.ui.TextStyle.FontWeight>):StyleValue
-		return new StyleFontWeightTokenValue(token);
+		return StyleFontWeightTokenValue(token);
 
 	/** Sets the insets property `property` to the theme token `token`, as `colorToken` does. */
 	public static function insetsToken(property:StyleInsetsProperty, token:KeyPath<ThemeTokens, Insets>):StyleValue
-		return new StyleInsetsTokenValue(property, token);
+		return StyleInsetsTokenValue(property, token);
 
 	/** Sets all four corner radii to the theme token `token`. */
 	public static function radiusAllToken(token:KeyPath<ThemeTokens, Float>):Array<StyleValue>
@@ -173,75 +173,75 @@ class StyleValue {
 
 	/** Sets the transform property `property`. */
 	public static function matrix(property:StyleTransformProperty, value:Transform2D):StyleValue
-		return new StyleTransformValue(property, value);
+		return StyleTransformValue(property, value);
 
 	/** Sets `StyleProperty.Width`. */
 	public static function width(value:LayoutAxis):StyleValue
-		return new StyleAxisValue(StyleProperty.Width, value);
+		return StyleAxisValue(StyleProperty.Width, value);
 
 	/** Sets `StyleProperty.Height`. */
 	public static function height(value:LayoutAxis):StyleValue
-		return new StyleAxisValue(StyleProperty.Height, value);
+		return StyleAxisValue(StyleProperty.Height, value);
 
 	/** Sets `StyleProperty.Direction`. */
 	public static function direction(value:LayoutDirection):StyleValue
-		return new StyleScalarValue(StyleProperty.Direction, StyleScalarValue.fromDirection(value));
+		return StyleScalarValue(StyleProperty.Direction, StyleScalarValue.fromDirection(value));
 
 	/** Sets `StyleProperty.ChildAlignX`. */
 	public static function alignX(value:LayoutAlignmentX):StyleValue
-		return new StyleScalarValue(StyleProperty.ChildAlignX, StyleScalarValue.fromAlignX(value));
+		return StyleScalarValue(StyleProperty.ChildAlignX, StyleScalarValue.fromAlignX(value));
 
 	/** Sets `StyleProperty.ChildAlignY`. */
 	public static function alignY(value:LayoutAlignmentY):StyleValue
-		return new StyleScalarValue(StyleProperty.ChildAlignY, StyleScalarValue.fromAlignY(value));
+		return StyleScalarValue(StyleProperty.ChildAlignY, StyleScalarValue.fromAlignY(value));
 
 	/** Sets `StyleProperty.ChildDistribution`. */
 	public static function distribution(value:LayoutDistribution):StyleValue
-		return new StyleScalarValue(StyleProperty.ChildDistribution, StyleScalarValue.fromDistribution(value));
+		return StyleScalarValue(StyleProperty.ChildDistribution, StyleScalarValue.fromDistribution(value));
 
 	/** Sets `StyleProperty.Positioning`. */
 	public static function positioning(value:LayoutPositioning):StyleValue
-		return new StyleScalarValue(StyleProperty.Positioning, StyleScalarValue.fromPositioning(value));
+		return StyleScalarValue(StyleProperty.Positioning, StyleScalarValue.fromPositioning(value));
 
 	/** Sets `StyleProperty.AspectRatio`. */
 	public static function aspectRatio(value:Float):StyleValue
-		return new StyleFloatValue(StyleProperty.AspectRatio, value);
+		return StyleFloatValue(StyleProperty.AspectRatio, value);
 
 	/** Sets `StyleProperty.WrapMode`. */
 	public static function wrapMode(value:LayoutWrapMode):StyleValue
-		return new StyleScalarValue(StyleProperty.WrapMode, StyleScalarValue.fromWrapMode(value));
+		return StyleScalarValue(StyleProperty.WrapMode, StyleScalarValue.fromWrapMode(value));
 
 	/** Sets `StyleProperty.RowGap`. */
 	public static function rowGap(value:Float):StyleValue
-		return new StyleFloatValue(StyleProperty.RowGap, value);
+		return StyleFloatValue(StyleProperty.RowGap, value);
 
 	/** Sets `StyleProperty.ColumnGap`. */
 	public static function columnGap(value:Float):StyleValue
-		return new StyleFloatValue(StyleProperty.ColumnGap, value);
+		return StyleFloatValue(StyleProperty.ColumnGap, value);
 
 	/** Sets `StyleProperty.AlignSelf`. */
 	public static function alignSelf(value:LayoutSelfAlignment):StyleValue
-		return new StyleScalarValue(StyleProperty.AlignSelf, StyleScalarValue.fromAlignSelf(value));
+		return StyleScalarValue(StyleProperty.AlignSelf, StyleScalarValue.fromAlignSelf(value));
 
 	/** Sets `StyleProperty.Background`. */
 	public static function background(value:Color):StyleValue
-		return new StyleColorValue(StyleProperty.Background, value);
+		return StyleColorValue(StyleProperty.Background, value);
 
 	/** Sets `StyleProperty.Padding`. */
 	public static function padding(value:Insets):StyleValue
-		return new StyleInsetsValue(StyleProperty.Padding, value);
+		return StyleInsetsValue(StyleProperty.Padding, value);
 
 	/** Sets `StyleProperty.Transform`. */
 	public static function transform(value:Transform2D):StyleValue
-		return new StyleTransformValue(StyleProperty.Transform, value);
+		return StyleTransformValue(StyleProperty.Transform, value);
 
 	/** Sets `StyleProperty.Padding`: `horizontal` on the left and right, `vertical` on the top and bottom. */
 	public static function paddingSymmetric(horizontal:Float, vertical:Float):StyleValue
-		return padding(new Insets(horizontal, vertical, horizontal, vertical));
+		return padding(Insets(horizontal, vertical, horizontal, vertical));
 
 	/** Sets one corner's radius, `property` being one of the `Radius` properties. */
 	public static function radius(property:StyleNumberProperty, value:Float):StyleValue
-		return new StyleFloatValue(property, value);
+		return StyleFloatValue(property, value);
 
 	/** Sets all four corner radii to `value`. */
 	public static function radiusAll(value:Float):Array<StyleValue>
@@ -254,118 +254,118 @@ class StyleValue {
 
 	/** Sets `StyleProperty.TextColor`. */
 	public static function textColor(value:Color):StyleValue
-		return new StyleColorValue(StyleProperty.TextColor, value);
+		return StyleColorValue(StyleProperty.TextColor, value);
 
 	/** Sets `StyleProperty.FontSize`. */
 	public static function fontSize(value:Float):StyleValue
-		return new StyleFloatValue(StyleProperty.FontSize, value);
+		return StyleFloatValue(StyleProperty.FontSize, value);
 
 	/** Sets `StyleProperty.LetterSpacing`. */
 	public static function letterSpacing(value:Float):StyleValue
-		return new StyleFloatValue(StyleProperty.LetterSpacing, value);
+		return StyleFloatValue(StyleProperty.LetterSpacing, value);
 
 	/** Sets `StyleProperty.Font`. */
 	public static function font(value:haxeon.ui.FontCollection.FontFamily):StyleValue
-		return new StyleScalarValue(StyleProperty.Font, TextCodes.font(value));
+		return StyleScalarValue(StyleProperty.Font, TextCodes.font(value));
 
 	/** Sets `StyleProperty.FontWeight`. */
 	public static function fontWeight(value:haxeon.ui.TextStyle.FontWeight):StyleValue
-		return new StyleScalarValue(StyleProperty.FontWeight, value.value);
+		return StyleScalarValue(StyleProperty.FontWeight, value.value);
 
 	/** Sets `StyleProperty.FontStyle`. */
 	public static function fontStyle(value:haxeon.ui.TextStyle.FontStyle):StyleValue
-		return new StyleScalarValue(StyleProperty.FontStyle, TextCodes.fontStyle(value));
+		return StyleScalarValue(StyleProperty.FontStyle, TextCodes.fontStyle(value));
 
 	/** Sets `StyleProperty.TextWrap`. */
 	public static function textWrap(value:haxeon.ui.TextStyle.TextWrap):StyleValue
-		return new StyleScalarValue(StyleProperty.TextWrap, TextCodes.wrap(value));
+		return StyleScalarValue(StyleProperty.TextWrap, TextCodes.wrap(value));
 
 	/** Sets `StyleProperty.TextAlignment`. */
 	public static function textAlignment(value:haxeon.ui.TextStyle.TextAlignment):StyleValue
-		return new StyleScalarValue(StyleProperty.TextAlignment, TextCodes.alignment(value));
+		return StyleScalarValue(StyleProperty.TextAlignment, TextCodes.alignment(value));
 
 	/** Sets `StyleProperty.LineHeight`: the distance between baselines, or 0 for the font's own. */
 	public static function lineHeight(value:Float):StyleValue
-		return new StyleFloatValue(StyleProperty.LineHeight, value);
+		return StyleFloatValue(StyleProperty.LineHeight, value);
 
 	/** Sets `StyleProperty.TextDirection`. */
 	public static function textDirection(value:haxeon.ui.TextStyle.TextDirection):StyleValue
-		return new StyleScalarValue(StyleProperty.TextDirection, TextCodes.direction(value));
+		return StyleScalarValue(StyleProperty.TextDirection, TextCodes.direction(value));
 
 	/** Sets `StyleProperty.TabWidth`. */
 	public static function tabWidth(value:Int):StyleValue
-		return new StyleScalarValue(StyleProperty.TabWidth, value);
+		return StyleScalarValue(StyleProperty.TabWidth, value);
 
 	/** Sets `StyleProperty.BorderColor`. */
 	public static function borderColor(value:Color):StyleValue
-		return new StyleColorValue(StyleProperty.BorderColor, value);
+		return StyleColorValue(StyleProperty.BorderColor, value);
 
 	/** Sets `StyleProperty.BorderWidth`. */
 	public static function borderWidth(value:Float):StyleValue
-		return new StyleFloatValue(StyleProperty.BorderWidth, value);
+		return StyleFloatValue(StyleProperty.BorderWidth, value);
 
 	/** Sets `StyleProperty.ShadowColor`. */
 	public static function shadowColor(value:Color):StyleValue
-		return new StyleColorValue(StyleProperty.ShadowColor, value);
+		return StyleColorValue(StyleProperty.ShadowColor, value);
 
 	/** Sets both shadow offsets. */
 	public static function shadowOffset(x:Float, y:Float):Array<StyleValue>
 		return [
-			new StyleFloatValue(StyleProperty.ShadowOffsetX, x),
-			new StyleFloatValue(StyleProperty.ShadowOffsetY, y)
+			StyleFloatValue(StyleProperty.ShadowOffsetX, x),
+			StyleFloatValue(StyleProperty.ShadowOffsetY, y)
 		];
 
 	/** Sets `StyleProperty.ShadowBlur`. */
 	public static function shadowBlur(value:Float):StyleValue
-		return new StyleFloatValue(StyleProperty.ShadowBlur, value);
+		return StyleFloatValue(StyleProperty.ShadowBlur, value);
 
 	/** Sets `StyleProperty.ShadowSpread`. */
 	public static function shadowSpread(value:Float):StyleValue
-		return new StyleFloatValue(StyleProperty.ShadowSpread, value);
+		return StyleFloatValue(StyleProperty.ShadowSpread, value);
 
 	/** Sets `StyleProperty.Decorations`. */
 	public static function decorations(value:DecorationChain):StyleValue
-		return new StyleReferenceValue(StyleProperty.Decorations, value);
+		return StyleReferenceValue(StyleProperty.Decorations, value);
 
 	/** Sets `StyleProperty.Opacity`. */
 	public static function opacity(value:Float):StyleValue
-		return new StyleFloatValue(StyleProperty.Opacity, value);
+		return StyleFloatValue(StyleProperty.Opacity, value);
 
 	/** Sets `StyleProperty.Effects`. */
 	public static function effects(value:EffectChain):StyleValue
-		return new StyleReferenceValue(StyleProperty.Effects, value);
+		return StyleReferenceValue(StyleProperty.Effects, value);
 
 	/** Sets the effect chain property `property`. */
 	public static function effectProperty(property:StyleTypedProperty<EffectChain>, value:EffectChain):StyleValue
-		return new StyleReferenceValue(property, value);
+		return StyleReferenceValue(property, value);
 
 	/** Sets `StyleProperty.BackdropEffects`. */
 	public static function backdropEffects(value:EffectChain):StyleValue
-		return new StyleReferenceValue(StyleProperty.BackdropEffects, value);
+		return StyleReferenceValue(StyleProperty.BackdropEffects, value);
 
 	/** Sets `StyleProperty.Mask`. */
 	public static function mask(value:Null<Mask>):StyleValue
-		return new StyleReferenceValue(StyleProperty.Mask, value);
+		return StyleReferenceValue(StyleProperty.Mask, value);
 
 	/** Sets `StyleProperty.ProgressTrackColor`. */
 	public static function progressTrackColor(value:Color):StyleValue
-		return new StyleColorValue(StyleProperty.ProgressTrackColor, value);
+		return StyleColorValue(StyleProperty.ProgressTrackColor, value);
 
 	/** Sets `StyleProperty.ProgressFillColor`. */
 	public static function progressFillColor(value:Color):StyleValue
-		return new StyleColorValue(StyleProperty.ProgressFillColor, value);
+		return StyleColorValue(StyleProperty.ProgressFillColor, value);
 
 	/** Sets `StyleProperty.SliderTrackColor`. */
 	public static function sliderTrackColor(value:Color):StyleValue
-		return new StyleColorValue(StyleProperty.SliderTrackColor, value);
+		return StyleColorValue(StyleProperty.SliderTrackColor, value);
 
 	/** Sets `StyleProperty.SliderFillColor`. */
 	public static function sliderFillColor(value:Color):StyleValue
-		return new StyleColorValue(StyleProperty.SliderFillColor, value);
+		return StyleColorValue(StyleProperty.SliderFillColor, value);
 
 	/** Sets `StyleProperty.SliderThumbColor`. */
 	public static function sliderThumbColor(value:Color):StyleValue
-		return new StyleColorValue(StyleProperty.SliderThumbColor, value);
+		return StyleColorValue(StyleProperty.SliderThumbColor, value);
 
 }
 
@@ -384,8 +384,8 @@ private class StyleColorValue extends StyleValue {
 	override public function interpolateTo(other:StyleValue, amount:Float):StyleValue {
 		var typed:StyleColorProperty = cast property;
 		if (!typed.hasInterpolation
-			|| other.property != property) throw new Exception("Style property does not support interpolation");
-		return new StyleColorValue(typed, typed.interpolateColor(value, (cast other:StyleColorValue).value, amount));
+			|| other.property != property) throw Exception("Style property does not support interpolation");
+		return StyleColorValue(typed, typed.interpolateColor(value, (cast other:StyleColorValue).value, amount));
 	}
 }
 
@@ -445,9 +445,9 @@ private class StyleFloatValue extends StyleValue {
 			&& value == (cast other:StyleFloatValue).value;
 	override public function interpolateTo(other:StyleValue, amount:Float):StyleValue {
 		if (!property.hasInterpolation
-			|| other.property != property) throw new Exception("Style property does not support interpolation");
+			|| other.property != property) throw Exception("Style property does not support interpolation");
 		var target = (cast other:StyleFloatValue).value;
-		return new StyleFloatValue(cast property, value + (target - value) * amount);
+		return StyleFloatValue(cast property, value + (target - value) * amount);
 	}
 }
 
@@ -468,7 +468,7 @@ private class StyleScalarValue extends StyleValue {
 			case PositioningValue: style.setPositioning(toPositioning(value), source);
 			case WrapModeValue: style.setWrapMode(toWrapMode(value), source);
 			case AlignSelfValue: style.setAlignSelf(toAlignSelf(value), source);
-			case _: throw new Exception('Unknown scalar style property ${property.name}');
+			case _: throw Exception('Unknown scalar style property ${property.name}');
 		}
 	override public function inspect():Dynamic
 		return switch property.kind {
@@ -594,23 +594,23 @@ private class StyleReferenceValue<T> extends StyleValue {
 			var left = StyleValue.maskOf(this), right = StyleValue.maskOf(other);
 			return left == right || (left != null && right != null && left.isEqual(right));
 		}
-		throw new Exception('Unknown reference property ${property.name}');
+		throw Exception('Unknown reference property ${property.name}');
 	}
 	override public function interpolateTo(other:StyleValue, amount:Float):StyleValue {
 		if (!property.hasInterpolation
-			|| other.property != property) throw new Exception("Style property does not support interpolation");
+			|| other.property != property) throw Exception("Style property does not support interpolation");
 		if (property == StyleProperty.Decorations) {
 			var blended = StyleProperty.interpolateDecorationsValue(StyleValue.decorationsOf(this),
 				StyleValue.decorationsOf(other), amount);
-			return new StyleReferenceValue(StyleProperty.Decorations, blended);
+			return StyleReferenceValue(StyleProperty.Decorations, blended);
 		}
 		if (property == StyleProperty.Effects || property == StyleProperty.BackdropEffects) {
 			var typed:StyleTypedProperty<EffectChain> = cast property;
 			var blended = StyleProperty.interpolateEffectsValue(StyleValue.effectsOf(this),
 				StyleValue.effectsOf(other), amount);
-			return new StyleReferenceValue(typed, blended);
+			return StyleReferenceValue(typed, blended);
 		}
-		throw new Exception("Style property does not support interpolation");
+		throw Exception("Style property does not support interpolation");
 	}
 }
 

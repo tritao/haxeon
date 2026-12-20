@@ -9,10 +9,10 @@ class SidebarModel {
 	public final modes:Array<SidebarMode> = [];
 
 	/** The selected destination's ID. */
-	public var activeId(default, null):String = "";
+	public private(set) var activeId:String = "";
 
 	/** Whether the sidebar is shown. */
-	public var visible(default, null):Bool = true;
+	public private(set) var visible:Bool = true;
 
 	/** Called after every change, so the host rebuilds and saves. */
 	public var onChange:Void->Void = () -> {};
@@ -21,14 +21,15 @@ class SidebarModel {
 	static final widthPattern = Regex.compile("^[0-9]+(\\.[0-9]+)?([eE][+-]?[0-9]+)?$").unwrap();
 
 	/** The sidebar's width, shared by every destination. */
-	public var width(default, null):Float = 240;
+	public private(set) var width:Float = 240;
 	var savedVisible:Map<String, Bool> = [];
 	/** The user's destination order, including saved ids that are not registered yet. Empty keeps the default order. */
 	var savedOrder:Array<String> = [];
 	var defaultOrder:SidebarMode->SidebarMode->Int = registrationOrder;
 	/** True once the user has moved a destination; the saved order then overrides the default one. */
-	public var customOrder(get, never):Bool;
-	function get_customOrder():Bool return savedOrder.length > 0;
+	public var customOrder:Bool {
+		get return savedOrder.length > 0;
+	}
 
 	/** An empty sidebar. */
 	public function new() {}
@@ -36,8 +37,8 @@ class SidebarModel {
 	/** Adds the destination `id`, built by `provider`. Throws when `id` is invalid or taken, or the label is empty. */
 	public function register(id:String, @:escaping provider:Void->View, options:SidebarModeOptions):Void {
 		if (!validId(id) || provider == null || options == null || options.label.isEmpty()
-			|| find(id) != null) throw new Exception("Invalid or duplicate sidebar mode");
-		var mode = new SidebarMode(id, provider, options, sequence++);
+			|| find(id) != null) throw Exception("Invalid or duplicate sidebar mode");
+		var mode = SidebarMode(id, provider, options, sequence++);
 		if (savedVisible.exists(id)) mode.visible = savedVisible.get(id);
 		modes.push(mode);
 		arrange();
@@ -118,7 +119,7 @@ class SidebarModel {
 		modes.insert(index, mode);
 		if (index == from) return false;
 		var order = [for (each in modes) each.id];
-		var present:Map<String, Bool> = new Map();
+		var present:Map<String, Bool> = Map();
 		for (each in modes) present.set(each.id, true);
 		for (saved in savedOrder) if (!present.exists(saved)) order.push(saved);
 		savedOrder = order;
@@ -145,7 +146,7 @@ class SidebarModel {
 	function arrange():Void {
 		modes.sort(defaultOrder);
 		if (savedOrder.length == 0) return;
-		var rank:Map<String, Int> = new Map();
+		var rank:Map<String, Int> = Map();
 		for (i in 0...savedOrder.length) if (!rank.exists(savedOrder[i])) rank.set(savedOrder[i], i);
 		var slots:Array<Int> = [], placed:Array<SidebarMode> = [];
 		for (i in 0...modes.length) if (rank.exists(modes[i].id)) {
@@ -164,16 +165,17 @@ class SidebarModel {
 			+ encodeShown() + "|" + savedOrder.join(",");
 	}
 	/** True when the user hid a destination or moved one, including destinations not registered now. */
-	public var customDestinations(get, never):Bool;
-	function get_customDestinations():Bool {
-		if (savedOrder.length > 0) return true;
-		var present:Map<String, Bool> = new Map();
-		for (mode in modes) {
-			if (!mode.visible) return true;
-			present.set(mode.id, true);
+	public var customDestinations:Bool {
+		get {
+			if (savedOrder.length > 0) return true;
+			var present:Map<String, Bool> = Map();
+			for (mode in modes) {
+				if (!mode.visible) return true;
+				present.set(mode.id, true);
+			}
+			for (id => shown in savedVisible) if (!present.exists(id) && !shown) return true;
+			return false;
 		}
-		for (id => shown in savedVisible) if (!present.exists(id) && !shown) return true;
-		return false;
 	}
 	/** The user's own destination choices alone, which destinations show and their order, without the selection, width
 		or sidebar visibility; an application can keep them once for every window. */

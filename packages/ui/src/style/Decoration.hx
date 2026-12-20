@@ -90,14 +90,14 @@ class DecorationChain {
 		if (decorations != null)
 			for (decoration in decorations) {
 				if (decoration == null)
-					throw new Exception("Decoration chains cannot contain null decorations");
+					throw Exception("Decoration chains cannot contain null decorations");
 				this.decorations.push(decoration.copy());
 			}
 	}
 
 	/** A chain of no decorations. */
 	public static function empty():DecorationChain
-		return new DecorationChain();
+		return DecorationChain();
 
 	/** Registered on demand by `DecorationChain.of` so apps without decorations tree-shake interpolation. */
 	@:allow(haxeon.ui.style.StyleProperty)
@@ -109,12 +109,12 @@ class DecorationChain {
 			haxeon.ui.core.CustomPaintCache.enable();
 			if (interpolator == null) interpolator = interpolate;
 		}
-		return new DecorationChain(decorations);
+		return DecorationChain(decorations);
 	}
 
 	/** A chain of the same decorations. */
 	public function copy():DecorationChain
-		return new DecorationChain(decorations);
+		return DecorationChain(decorations);
 
 	/** Whether `other` has equal decorations in the same order. */
 	public function isEqual(other:DecorationChain):Bool {
@@ -138,7 +138,7 @@ class DecorationChain {
 		var result:Array<Decoration> = [];
 		for (index in 0...left.decorations.length)
 			result.push(left.decorations[index].interpolate(right.decorations[index], amount));
-		return new DecorationChain(result);
+		return DecorationChain(result);
 	}
 
 	/** Stable cache and inspection key for the resolved decoration sequence. */
@@ -173,12 +173,12 @@ class BackgroundDecoration extends Decoration {
 
 	override public function paint(canvas:Canvas, geometry:ResolvedLayoutItem, style:ComputedStyle):Void {
 		var resolved = color == null ? style.getColor(StyleProperty.Background) : color;
-		canvas.fillRectIfPositive(new Rect(0.0, 0.0, geometry.width, geometry.height),
+		canvas.fillRectIfPositive(Rect(0.0, 0.0, geometry.width, geometry.height),
 			resolved);
 	}
 
 	override public function copy():Decoration
-		return new BackgroundDecoration(color);
+		return BackgroundDecoration(color);
 
 	override public function isEqual(other:Decoration):Bool {
 		if (other == null || other.kind != kind)
@@ -193,7 +193,7 @@ class BackgroundDecoration extends Decoration {
 		var value:BackgroundDecoration = cast other;
 		if (color == null || value.color == null)
 			return amount < 0.5 ? copy() : value.copy();
-		return new BackgroundDecoration(VisualEffect.interpolateColor(color, value.color, amount));
+		return BackgroundDecoration(VisualEffect.interpolateColor(color, value.color, amount));
 	}
 
 	override public function describe():String
@@ -220,7 +220,7 @@ class BorderDecoration extends Decoration {
 
 	/** Width remains one device pixel on axis-aligned surfaces at every zoom. */
 	public static function deviceHairline(?color:Color):BorderDecoration
-		return new BorderDecoration(color, null, true);
+		return BorderDecoration(color, null, true);
 
 	override public function paint(canvas:Canvas, geometry:ResolvedLayoutItem, style:ComputedStyle):Void
 		paintBorder(canvas, geometry, style, color == null ? style.getColor(StyleProperty.BorderColor) : color,
@@ -239,7 +239,7 @@ class BorderDecoration extends Decoration {
 			bottomRight = style.getNumber(StyleProperty.RadiusBottomRight),
 			bottomLeft = style.getNumber(StyleProperty.RadiusBottomLeft);
 		if (hairline || topLeft <= 0.0 && topRight <= 0.0 && bottomRight <= 0.0 && bottomLeft <= 0.0) {
-			canvas.drawRectBorder(new Rect(0.0, 0.0, geometry.width, geometry.height), hairline ? 0.0 : width, color);
+			canvas.drawRectBorder(Rect(0.0, 0.0, geometry.width, geometry.height), hairline ? 0.0 : width, color);
 			return;
 		}
 		// The stroke is centred on the path: inset by half the width, the border stays inside the box.
@@ -252,7 +252,7 @@ class BorderDecoration extends Decoration {
 		inline function corner(radius:Float):Float
 			return limit.min((radius - inset).max(0.0));
 		var tl = corner(topLeft), tr = corner(topRight), br = corner(bottomRight), bl = corner(bottomLeft);
-		var path = new PathBuilder().moveTo(left + tl, top)
+		var path = PathBuilder().moveTo(left + tl, top)
 			.lineTo(right - tr, top)
 			.arcTo(right, top, right, top + tr, tr)
 			.lineTo(right, bottom - br)
@@ -267,7 +267,7 @@ class BorderDecoration extends Decoration {
 	}
 
 	override public function copy():Decoration
-		return new BorderDecoration(color, width, hairline);
+		return BorderDecoration(color, width, hairline);
 
 	override public function isEqual(other:Decoration):Bool {
 		if (other == null || other.kind != kind)
@@ -282,7 +282,7 @@ class BorderDecoration extends Decoration {
 		var value:BorderDecoration = cast other;
 		if (hairline != value.hairline || color == null || value.color == null || width == null || value.width == null)
 			return amount < 0.5 ? copy() : value.copy();
-		return new BorderDecoration(VisualEffect.interpolateColor(color, value.color, amount),
+		return BorderDecoration(VisualEffect.interpolateColor(color, value.color, amount),
 			width + (value.width - width) * amount, hairline);
 	}
 
@@ -305,16 +305,16 @@ class GradientDecoration extends Decoration {
 		super(DecorationKind.Gradient);
 		this.start = VisualEffect.copyColor(start);
 		this.end = VisualEffect.copyColor(end);
-		this.stops = [new GradientStop(0.0, this.start), new GradientStop(1.0, this.end)];
+		this.stops = [GradientStop(0.0, this.start), GradientStop(1.0, this.end)];
 	}
 
 	override public function paint(canvas:Canvas, geometry:ResolvedLayoutItem, style:ComputedStyle):Void {
-		canvas.fillLinearGradientRect(new Rect(0.0, 0.0, geometry.width, geometry.height),
+		canvas.fillLinearGradientRect(Rect(0.0, 0.0, geometry.width, geometry.height),
 			0.0, 0.0, geometry.width, 0.0, stops);
 	}
 
 	override public function copy():Decoration
-		return new GradientDecoration(start, end);
+		return GradientDecoration(start, end);
 
 	override public function isEqual(other:Decoration):Bool {
 		if (other == null || other.kind != kind)
@@ -327,7 +327,7 @@ class GradientDecoration extends Decoration {
 		if (other == null || other.kind != kind)
 			return Decoration.discrete(this, other, amount);
 		var value:GradientDecoration = cast other;
-		return new GradientDecoration(VisualEffect.interpolateColor(start, value.start, amount),
+		return GradientDecoration(VisualEffect.interpolateColor(start, value.start, amount),
 			VisualEffect.interpolateColor(end, value.end, amount));
 	}
 
@@ -345,15 +345,15 @@ class ImageDecoration extends Decoration {
 	public function new(image:Image) {
 		super(DecorationKind.Image);
 		if (image == null || image.isDisposed())
-			throw new Exception("Image decorations require a live image");
+			throw Exception("Image decorations require a live image");
 		this.image = image;
 	}
 
 	override public function paint(canvas:Canvas, geometry:ResolvedLayoutItem, style:ComputedStyle):Void
-		canvas.drawImage(image, new Rect(0.0, 0.0, geometry.width, geometry.height));
+		canvas.drawImage(image, Rect(0.0, 0.0, geometry.width, geometry.height));
 
 	override public function copy():Decoration
-		return new ImageDecoration(image);
+		return ImageDecoration(image);
 
 	override public function isEqual(other:Decoration):Bool {
 		if (other == null || other.kind != kind)
@@ -385,7 +385,7 @@ class NineSliceDecoration extends Decoration {
 	public function new(image:Image, left:Float, top:Float, right:Float, bottom:Float) {
 		super(DecorationKind.NineSlice);
 		if (image == null || image.isDisposed() || left < 0.0 || top < 0.0 || right < 0.0 || bottom < 0.0)
-			throw new Exception("Nine-slice decorations require a live image and non-negative insets");
+			throw Exception("Nine-slice decorations require a live image and non-negative insets");
 		this.image = image;
 		this.left = left;
 		this.top = top;
@@ -410,7 +410,7 @@ class NineSliceDecoration extends Decoration {
 		var sourceMidH = imgHeight - sourceTop - sourceBottom;
 		var destMidW = geometry.width - destinationLeft - destinationRight;
 		var destMidH = geometry.height - destinationTop - destinationBottom;
-		var imageRect = new Rect(0.0, 0.0, imgWidth, imgHeight);
+		var imageRect = Rect(0.0, 0.0, imgWidth, imgHeight);
 		for (column in 0...3) {
 			var sw = column == 0 ? sourceLeft : column == 1 ? sourceMidW : sourceRight;
 			var dw = column == 0 ? destinationLeft : column == 1 ? destMidW : destinationRight;
@@ -426,7 +426,7 @@ class NineSliceDecoration extends Decoration {
 				var dy = row == 0 ? 0.0 : row == 1 ? destinationTop : geometry.height - destinationBottom;
 				var scaleY = dh / sh;
 				canvas.save();
-				canvas.clip(new Rect(dx, dy, dw, dh));
+				canvas.clip(Rect(dx, dy, dw, dh));
 				canvas.translate(dx - sx * scaleX, dy - sy * scaleY);
 				canvas.scale(scaleX, scaleY);
 				canvas.drawImage(image, imageRect);
@@ -436,7 +436,7 @@ class NineSliceDecoration extends Decoration {
 	}
 
 	override public function copy():Decoration
-		return new NineSliceDecoration(image, left, top, right, bottom);
+		return NineSliceDecoration(image, left, top, right, bottom);
 
 	override public function isEqual(other:Decoration):Bool {
 		if (other == null || other.kind != kind)
@@ -452,7 +452,7 @@ class NineSliceDecoration extends Decoration {
 		var value:NineSliceDecoration = cast other;
 		if (image != value.image)
 			return amount < 0.5 ? copy() : value.copy();
-		return new NineSliceDecoration(image, left + (value.left - left) * amount,
+		return NineSliceDecoration(image, left + (value.left - left) * amount,
 			top + (value.top - top) * amount, right + (value.right - right) * amount,
 			bottom + (value.bottom - bottom) * amount);
 	}
@@ -496,7 +496,7 @@ class ShadowDecoration extends Decoration {
 		var bottomRight = style.getNumber(StyleProperty.RadiusBottomRight);
 		var bottomLeft = style.getNumber(StyleProperty.RadiusBottomLeft);
 		var resolvedSpread = spread == null ? style.getNumber(StyleProperty.ShadowSpread) : spread;
-		canvas.drawBoxShadow(new Rect(0.0, 0.0, geometry.width, geometry.height), x, y, radius,
+		canvas.drawBoxShadow(Rect(0.0, 0.0, geometry.width, geometry.height), x, y, radius,
 			resolvedSpread, [
 				topLeft,
 				topRight,
@@ -506,7 +506,7 @@ class ShadowDecoration extends Decoration {
 	}
 
 	override public function copy():Decoration
-		return new ShadowDecoration(color, offsetX, offsetY, blurRadius, spread);
+		return ShadowDecoration(color, offsetX, offsetY, blurRadius, spread);
 
 	override public function isEqual(other:Decoration):Bool {
 		if (other == null || other.kind != kind)
@@ -524,7 +524,7 @@ class ShadowDecoration extends Decoration {
 			|| value.offsetY == null || blurRadius == null || value.blurRadius == null || spread == null
 			|| value.spread == null)
 			return amount < 0.5 ? copy() : value.copy();
-		return new ShadowDecoration(VisualEffect.interpolateColor(color, value.color, amount),
+		return ShadowDecoration(VisualEffect.interpolateColor(color, value.color, amount),
 			offsetX + (value.offsetX - offsetX) * amount,
 			offsetY + (value.offsetY - offsetY) * amount,
 			blurRadius + (value.blurRadius - blurRadius) * amount,

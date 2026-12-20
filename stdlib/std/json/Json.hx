@@ -13,12 +13,12 @@ import std.text.StringBuilder;
  * nested more than `maxDepth` deep. The `Err` says where the text stops being JSON.
  */
 function parse(text:String, maxDepth:Int = 512):Result<JsonValue, JsonError> {
-	var reader = new JsonReader(text, maxDepth);
+	var reader = JsonReader(text, maxDepth);
 	var value = JsonTree.read(reader);
 	return switch reader.next() {
 		case End if (value != null): Ok(value);
 		case Failed(error): Err(error);
-		case token: throw new Exception('the JSON reader read $token after a value');
+		case token: throw Exception('the JSON reader read $token after a value');
 	}
 }
 
@@ -28,7 +28,7 @@ function parse(text:String, maxDepth:Int = 512):Result<JsonValue, JsonError> {
  * which JSON cannot write.
  */
 function print(value:JsonValue, indent:String = ""):String {
-	var writer = new JsonWriter(indent);
+	var writer = JsonWriter(indent);
 	writer.write(value);
 	return writer.toString();
 }
@@ -53,10 +53,10 @@ private class JsonTree {
 				case Text(scalar):
 					value = JsonValue.Text(scalar);
 				case ListStart:
-					open.push(new OpenContainer(false));
+					open.push(OpenContainer(false));
 					continue;
 				case ObjectStart:
-					open.push(new OpenContainer(true));
+					open.push(OpenContainer(true));
 					continue;
 				case Name(name):
 					open[open.length - 1].name = name;
@@ -68,7 +68,7 @@ private class JsonTree {
 				case Failed(_):
 					return null;
 				case End:
-					throw new Exception('the JSON reader read $token where a value starts');
+					throw Exception('the JSON reader read $token where a value starts');
 			}
 			if (open.length == 0)
 				return value;
@@ -96,7 +96,7 @@ private class OpenContainer {
 
 	public function add(value:JsonValue):Void {
 		if (isObject)
-			fields.push(new JsonField(name, value));
+			fields.push(JsonField(name, value));
 		else
 			items.push(value);
 	}
@@ -104,7 +104,7 @@ private class OpenContainer {
 
 /** Writes values with a stack of open arrays and objects instead of calls, so their depth needs no call stack. */
 private class JsonWriter {
-	final output = new StringBuilder();
+	final output = StringBuilder();
 	final indent:String;
 
 	public function new(indent:String)
@@ -119,10 +119,10 @@ private class JsonWriter {
 			switch value {
 				case List(items) if (items.length > 0):
 					output.appendChar("[".code);
-					open.push(new WriteFrame(items, null));
+					open.push(WriteFrame(items, null));
 				case Object(fields) if (fields.length > 0):
 					output.appendChar("{".code);
-					open.push(new WriteFrame([], fields));
+					open.push(WriteFrame([], fields));
 				case _:
 					writeLeaf(value);
 			}
@@ -166,7 +166,7 @@ private class JsonWriter {
 				output.append('$value');
 			case Number(value):
 				if (!value.isFinite())
-					throw new Exception('$value is not a number JSON can write');
+					throw Exception('$value is not a number JSON can write');
 				var text = '$value';
 				output.append(text);
 				if (text.find(".") == null && text.find("e") == null && text.find("E") == null)
@@ -190,7 +190,7 @@ private class JsonWriter {
 
 	function quote(text:String):Void {
 		output.appendChar('"'.code);
-		var cursor = new std.text.TextCursor(text);
+		var cursor = std.text.TextCursor(text);
 		var runStart = cursor.index();
 		var escaped = false;
 		while (!cursor.atEnd()) {

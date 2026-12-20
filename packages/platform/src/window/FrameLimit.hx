@@ -9,7 +9,7 @@ class FrameLimit {
 	final accepts:Null<Void->Bool>;
 
 	/** Whether the last counted presentation used up the limit, so the loop should stop. */
-	public var reached(default, null):Bool = false;
+	public private(set) var reached:Bool = false;
 
 	/**
 	 * A limit of `count` presentations; 0 sets none. `accepts`, when given, decides whether a presentation counts, as the
@@ -44,13 +44,13 @@ class FrameLimit {
 						continue;
 					case _:
 				}
-			throw new Exception('Invalid --frames argument "$argument". Expected --frames=N with a positive 32-bit integer.');
+			throw Exception('Invalid --frames argument "$argument". Expected --frames=N with a positive 32-bit integer.');
 		}
 		return count;
 	}
 
 	static function allAsciiDigits(value:String):Bool {
-		var cursor = new TextCursor(value);
+		var cursor = TextCursor(value);
 		if (cursor.atEnd())
 			return false;
 		cursor.skipWhile(code -> code >= 48 && code <= 57);

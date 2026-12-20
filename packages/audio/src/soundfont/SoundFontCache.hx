@@ -47,8 +47,8 @@ typedef SoundFontCacheStats = {
  * Close before NativeKit shutdown; outstanding leases remain usable until individually released.
  */
 class SoundFontCache implements Disposable {
-	final condition = new Condition();
-	final entries:Map<String, CachedBank> = new Map();
+	final condition = Condition();
+	final entries:Map<String, CachedBank> = Map();
 	final maxBanks:Int;
 	final maxSourceBytes:Int;
 	var bankCount = 0;
@@ -104,7 +104,7 @@ class SoundFontCache implements Disposable {
 			existing.stamp = ++stamp;
 			hits++;
 			condition.release();
-			return Ok(new SoundFontLease(this, existing));
+			return Ok(SoundFontLease(this, existing));
 		}
 		// Registered before the file is read, so concurrent requests for it wait on this load.
 		var entry:CachedBank = {
@@ -153,7 +153,7 @@ class SoundFontCache implements Disposable {
 			font.dispose();
 			throw unexpected;
 		}
-		return Ok(new SoundFontLease(this, entry));
+		return Ok(SoundFontLease(this, entry));
 	}
 
 	/**
@@ -344,7 +344,7 @@ class SoundFontLease implements Disposable {
 		ensureLive();
 		if (index < 0 || index >= entry.inventory.length || !gain.isFinite() || gain < 0 || gain > 4)
 			throw BindingError.invalidArgument("SoundFontLease.preset", "Invalid cached SoundFont preset");
-		return new LeasedPreset(this, index, gain);
+		return LeasedPreset(this, index, gain);
 	}
 	internal function createInstrument(engine:DspEngine, index:Int, gain:Float = 1):DspInstrument {
 		ensureLive();

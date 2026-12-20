@@ -14,7 +14,7 @@ class MeshSurface extends GraphicsSurface {
 	public static function create(positions:Array<Float>, colors:Array<Int>, indices:Array<Int>):MeshSurface {
 		var made = NativeKitCanvas.nkcanvas_mesh_surface_create(positions, colors, indices);
 		CanvasResult.check(made.status, "meshSurface.create");
-		return new MeshSurface(made.out_surface);
+		return MeshSurface(made.out_surface);
 	}
 
 	/**
@@ -24,7 +24,7 @@ class MeshSurface extends GraphicsSurface {
 	 */
 	public function setView(modelView:Array<Float>, verticalFieldOfView:Float, nearPlane:Float, farPlane:Float):Void {
 		if (isDisposed())
-			throw new Exception("meshSurface.setView requires a live surface");
+			throw Exception("meshSurface.setView requires a live surface");
 		CanvasResult.check(NativeKitCanvas.nkcanvas_mesh_surface_set_view(nativeHandle(), modelView,
 			verticalFieldOfView, nearPlane,
 			farPlane), "meshSurface.setView");

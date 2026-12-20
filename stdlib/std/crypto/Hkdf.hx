@@ -67,10 +67,10 @@ internal function extract(salt:Bytes, ikm:Bytes, hmac:(Bytes, Bytes) -> Bytes):B
 
 internal function expand(prk:Bytes, info:Bytes, length:Int, hmac:(Bytes, Bytes) -> Bytes):Bytes {
 	if (prk.length < HASH_LEN)
-		throw new RuntimeError(RuntimeErrorKind.InvalidLength,
+		throw RuntimeError(RuntimeErrorKind.InvalidLength,
 			'HKDF PRK must be at least $HASH_LEN bytes, got ${prk.length}');
 	if (length < 0 || length > MAX_EXPAND_LEN)
-		throw new RuntimeError(RuntimeErrorKind.InvalidLength,
+		throw RuntimeError(RuntimeErrorKind.InvalidLength,
 			'HKDF expand length $length is outside 0..$MAX_EXPAND_LEN');
 	if (length == 0)
 		return Bytes.alloc(0);

@@ -48,7 +48,7 @@ class DspWavetable implements Disposable {
 		for (index in 0...sampleCount) values.push(samples.getFloat(index * 4));
 		var made = NativeKitAudio.nk_audio_dsp_wavetable_create(values);
 		AudioResult.check(made.status, "audio.dsp.wavetable.create");
-		return new DspWavetable(made.out_wavetable);
+		return DspWavetable(made.out_wavetable);
 	}
 
 	internal function nativeHandle():DspWavetableHandle {

@@ -6,10 +6,10 @@ package std;
  */
 abstract Enum<T>(runtime.TypeDescriptor) {
 	/** The enum's path. */
-	public var name(get, never):String;
+	public var name:String {
+		inline get return this.name;
+	}
 
-	inline function get_name():String
-		return this.name;
 
 	/** The enum's cases, in declaration order. */
 	public inline function cases():Array<String>

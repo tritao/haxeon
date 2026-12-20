@@ -21,13 +21,13 @@ class LayoutSession implements Disposable {
 	 * Lays each submitted tree out and keeps its boxes; native builds the scene from its geometry (ADR 0009). It, the
 	 * transactions and the reference solver keep what they kept for the submitted tree, so `forgetTree` replaces all four.
 	 */
-	var solver:haxeon.ui.layout.LayoutSolver = new haxeon.ui.layout.LayoutSolver();
+	var solver:haxeon.ui.layout.LayoutSolver = haxeon.ui.layout.LayoutSolver();
 	var value:nkui_layout_session;
 	var disposed:Bool;
 	/** The native memory each publish writes the tree's records into, and verification the full tree's; mapped on first use. */
 	var store:Null<LayoutSceneStore> = null;
-	var transaction:LayoutTransaction = new LayoutTransaction();
-	var referenceTransaction:LayoutTransaction = new LayoutTransaction();
+	var transaction:LayoutTransaction = LayoutTransaction();
+	var referenceTransaction:LayoutTransaction = LayoutTransaction();
 	/** Compare the retained native tree with the full tree after every submit while retention verification is enabled. */
 	public var verifyTransactions:Bool = false;
 
@@ -45,9 +45,9 @@ class LayoutSession implements Disposable {
 	var measureCalls:Int = 0;
 
 	/** Nodes the last solve laid out again; the others kept their layout from the solve before. */
-	public var lastNodesLaidOut(default, null):Int = 0;
+	public private(set) var lastNodesLaidOut:Int = 0;
 	/** How many nodes the last solve placed differently from before. */
-	public var lastPlacementChanges(default, null):Int = 0;
+	public private(set) var lastPlacementChanges:Int = 0;
 
 	/** How many nodes the last solve laid out. */
 	public function nodeCount():Int return solver.nodes;
@@ -66,7 +66,7 @@ class LayoutSession implements Disposable {
 	public static function create():LayoutSession {
 		var made = NativeKitUI.nkui_layout_session_create();
 		UiResult.check(made.status, "layoutSession.create");
-		return new LayoutSession(made.out_session);
+		return LayoutSession(made.out_session);
 	}
 
 	/** Copies font paths/data and fallback policy into this session. */
@@ -110,7 +110,7 @@ class LayoutSession implements Disposable {
 	 */
 	internal function solve(root:RenderNode, frame:LayoutFrame, retain:Bool = false):Void {
 		ensureLive();
-		if (frame == null) throw new Exception("Layout session frame cannot be null");
+		if (frame == null) throw Exception("Layout session frame cannot be null");
 		var started = measureCost ? PlatformClock.now() : 0.0;
 		solver.attach(this, measureFunction);
 		solver.solve(root, frame.width, frame.height, retain, frame.pixelScale);
@@ -120,11 +120,11 @@ class LayoutSession implements Disposable {
 		#if !wasm
 		if (verifyLayout && retain) {
 			var reference = referenceSolver;
-			if (reference == null) referenceSolver = reference = new haxeon.ui.layout.LayoutSolver(false);
+			if (reference == null) referenceSolver = reference = haxeon.ui.layout.LayoutSolver(false);
 			reference.attach(this, measureFunction);
 			reference.solve(root, frame.width, frame.height, false, frame.pixelScale);
 			var difference = solver.differenceFrom(reference);
-			if (difference != null) throw new Exception("The retained layout differs from a full solve: " + difference);
+			if (difference != null) throw Exception("The retained layout differs from a full solve: " + difference);
 		}
 		#end
 		lastNodesLaidOut = solver.nodesLaidOut;
@@ -134,7 +134,7 @@ class LayoutSession implements Disposable {
 		if (verifyLayout && retain) {
 			var difference = solver.hitTestingDifference();
 			if (difference != null)
-				throw new Exception("The kept hit-test bounds differ from rebuilt ones: " + difference);
+				throw Exception("The kept hit-test bounds differ from rebuilt ones: " + difference);
 		}
 		if (measureCost)
 			_ = Stdio.stderr().writeText("layout-cost solve nodes=" + solver.nodes + " laidOut=" + solver.nodesLaidOut
@@ -187,10 +187,10 @@ class LayoutSession implements Disposable {
 	 */
 	internal function forgetTree():Void {
 		ensureLive();
-		solver = new haxeon.ui.layout.LayoutSolver();
+		solver = haxeon.ui.layout.LayoutSolver();
 		referenceSolver = null;
-		transaction = new LayoutTransaction();
-		referenceTransaction = new LayoutTransaction();
+		transaction = LayoutTransaction();
+		referenceTransaction = LayoutTransaction();
 	}
 
 	/** Compare a retained native tree against its complete Haxe input, without replacing the native tree. */
@@ -210,7 +210,7 @@ class LayoutSession implements Disposable {
 	/** `hitTest` into caller-owned storage. */
 	public function hitTestInto(x:Float, y:Float, path:Array<Int>):Void {
 		ensureLive();
-		if (path == null) throw new Exception("Hit-test output storage cannot be null");
+		if (path == null) throw Exception("Hit-test output storage cannot be null");
 		solver.hitTest(x, y, path);
 	}
 
@@ -218,16 +218,16 @@ class LayoutSession implements Disposable {
 	public function item(node:RenderNode):Rect {
 		ensureLive();
 		if (node == null)
-			throw new Exception("Layout item node cannot be null");
+			throw Exception("Layout item node cannot be null");
 		var item = solver.itemOfId(node.nodeId);
-		if (item == null) throw new Exception('Layout item ${node.nodeId} is not present in the latest resolved frame');
+		if (item == null) throw Exception('Layout item ${node.nodeId} is not present in the latest resolved frame');
 		return item.bounds();
 	}
 
 	/** Content measurements this session's layout asked for, answered from earlier ones, and made. */
 	public function measureStats():LayoutMeasureStats {
 		ensureLive();
-		return new LayoutMeasureStats(measureRequests, measureHits, measureCalls);
+		return LayoutMeasureStats(measureRequests, measureHits, measureCalls);
 	}
 
 	/** Removes all Haxe custom-paint display lists from this session. */
@@ -241,7 +241,7 @@ class LayoutSession implements Disposable {
 	public function clearCustomPaint(nodeId:Int):Void {
 		ensureLive();
 		if (nodeId <= 0)
-			throw new Exception("Custom paint node ID must be positive");
+			throw Exception("Custom paint node ID must be positive");
 		UiResult.check(NativeKitUI.nkui_layout_session_clear_custom_paint(value, nodeId),
 			"layoutSession.clearCustomPaint");
 	}
@@ -250,7 +250,7 @@ class LayoutSession implements Disposable {
 	public function clearCustomPaintComposite(nodeId:Int):Void {
 		ensureLive();
 		if (nodeId <= 0)
-			throw new Exception("Custom paint node ID must be positive");
+			throw Exception("Custom paint node ID must be positive");
 		UiResult.check(NativeKitUI.nkui_layout_session_clear_custom_paint_composite(value, nodeId),
 			"layoutSession.clearCustomPaintComposite");
 	}
@@ -259,7 +259,7 @@ class LayoutSession implements Disposable {
 	public function setCustomPaint(nodeId:Int, displayList:DisplayList):Void {
 		ensureLive();
 		if (nodeId <= 0 || displayList == null || displayList.isDisposed())
-			throw new Exception("Custom paint requires a live display list and node ID");
+			throw Exception("Custom paint requires a live display list and node ID");
 		UiResult.check(NativeKitUI.nkui_layout_session_set_custom_paint(value, nodeId,
 			displayList.nativeHandle()), "layoutSession.setCustomPaint");
 	}
@@ -268,7 +268,7 @@ class LayoutSession implements Disposable {
 	public function setCustomPaintComposite(nodeId:Int, displayList:DisplayList):Void {
 		ensureLive();
 		if (nodeId <= 0 || displayList == null || displayList.isDisposed())
-			throw new Exception("Custom paint composite requires a live display list and node ID");
+			throw Exception("Custom paint composite requires a live display list and node ID");
 		UiResult.check(NativeKitUI.nkui_layout_session_set_custom_paint_composite(value, nodeId,
 			displayList.nativeHandle()), "layoutSession.setCustomPaintComposite");
 	}
@@ -277,7 +277,7 @@ class LayoutSession implements Disposable {
 	public function setCustomPaintCachePolicy(nodeId:Int, policy:NativeKitUI.UiLayoutCachePolicy):Void {
 		ensureLive();
 		if (nodeId <= 0)
-			throw new Exception("Custom paint cache policy is invalid");
+			throw Exception("Custom paint cache policy is invalid");
 		UiResult.check(NativeKitUI.nkui_layout_session_set_custom_paint_cache_policy(value,
 			nodeId, policy), "layoutSession.setCustomPaintCachePolicy");
 	}
@@ -286,7 +286,7 @@ class LayoutSession implements Disposable {
 	public function setCachePolicy(nodeId:Int, policy:NativeKitUI.UiLayoutCachePolicy):Void {
 		ensureLive();
 		if (nodeId <= 0)
-			throw new Exception("Render subtree cache policy is invalid");
+			throw Exception("Render subtree cache policy is invalid");
 		UiResult.check(NativeKitUI.nkui_layout_session_set_cache_policy(value, nodeId, policy),
 			"layoutSession.setCachePolicy");
 	}
@@ -323,7 +323,7 @@ class LayoutSession implements Disposable {
 		var made = NativeKitUI.nkui_frame_step_layout(renderer.nativeHandle(), value, frame.nativeHandle(),
 			info.nativeValue(), loadExisting);
 		UiResult.check(made.status, "layoutSession.frameStep");
-		return new SurfaceFrameStep(made.out_step);
+		return SurfaceFrameStep(made.out_step);
 	}
 
 	/** How often layout-session frames compiled a render plan or reused the last one, and why each compile was needed.
@@ -333,7 +333,7 @@ class LayoutSession implements Disposable {
 		var result = NativeKitUI.nkui_layout_session_get_stats(value);
 		UiResult.check(result.status, "layoutSession.planReuse");
 		var stats = result.out_stats;
-		return new RenderPlanReuse(stats.get_render_plan_compiles().toFloat(),
+		return RenderPlanReuse(stats.get_render_plan_compiles().toFloat(),
 			stats.get_render_plan_reuses().toFloat(),
 			stats.get_render_plan_miss_epoch().toFloat(),
 			stats.get_render_plan_miss_frame().toFloat(),
@@ -359,13 +359,13 @@ class LayoutSession implements Disposable {
 
 	function sceneStore():LayoutSceneStore {
 		var current = store;
-		if (current == null) store = current = new LayoutSceneStore(value);
+		if (current == null) store = current = LayoutSceneStore(value);
 		return current;
 	}
 
 	function ensureLive():Void {
 		if (disposed)
-			throw new Exception("Layout session has been disposed");
+			throw Exception("Layout session has been disposed");
 	}
 
 	function collectRenderableContents():Void {
@@ -377,7 +377,7 @@ class LayoutSession implements Disposable {
 			if (content == null)
 				continue;
 			if (node.visualKind != LayoutVisualKind.Custom)
-				throw new Exception("Intrinsic content requires a Custom layout node");
+				throw Exception("Intrinsic content requires a Custom layout node");
 			var renderable = content.asRenderable();
 			if (renderable != null) {
 				renderableIds.push(node.nodeId);

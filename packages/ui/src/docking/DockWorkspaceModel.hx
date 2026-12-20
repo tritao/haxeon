@@ -11,25 +11,26 @@ import haxeon.ui.docking.DockWorkspaceSnapshot;
  */
 class DockWorkspaceModel implements Observable {
 	/** The registered panels, by id. */
-	public var panels(default, null):Map<String, DockPanelDescriptor>;
+	public private(set) var panels:Map<String, DockPanelDescriptor>;
 
 	/** The current layout. */
-	public var root(default, null):DockNode;
+	public private(set) var root:DockNode;
 
 	/** The layout `reset` returns to. */
-	public var defaultRoot(default, null):DockNode;
+	public private(set) var defaultRoot:DockNode;
 
 	/** The focused panel, or null. */
-	public var activePanelId(default, null):Null<String>;
+	public private(set) var activePanelId:Null<String>;
 	final listeners:Array<Void->Void>;
 
 	/** How many change listeners are registered. */
-	public var listenerCount(get, never):Int;
-	inline function get_listenerCount():Int return listeners.length;
+	public var listenerCount:Int {
+		inline get return listeners.length;
+	}
 
 	/** A workspace whose default and current layout is `defaultRoot`, or empty. */
 	public function new(?defaultRoot:DockNode) {
-		panels = new Map();
+		panels = Map();
 		root = (defaultRoot == null ? DockNode.Empty : defaultRoot).normalize();
 		this.defaultRoot = root.clone();
 		activePanelId = root.firstPanel();
@@ -49,9 +50,9 @@ class DockWorkspaceModel implements Observable {
 	/** Registers `panel`. Throws when its id is taken. */
 	public function register(panel:DockPanelDescriptor):Void {
 		if (panel == null)
-			throw new Exception("Dock workspace cannot register a null panel");
+			throw Exception("Dock workspace cannot register a null panel");
 		if (panels.exists(panel.id))
-			throw new Exception('Dock panel ${panel.id} is already registered');
+			throw Exception('Dock panel ${panel.id} is already registered');
 		var next = copyPanels(panels);
 		next.set(panel.id, panel);
 		panels = next;
@@ -296,7 +297,7 @@ class DockWorkspaceModel implements Observable {
 
 	/** The layout and focused panel, for saving. */
 	public function snapshot():DockWorkspaceSnapshot
-		return new DockWorkspaceSnapshot(root, activePanelId);
+		return DockWorkspaceSnapshot(root, activePanelId);
 
 	/** Serializes the current layout through the shared versioned codec. */
 	public function snapshotJson():String
@@ -361,14 +362,14 @@ class DockWorkspaceModel implements Observable {
 	function validateLayout(layout:DockNode):Void {
 		var error = layout.validate(panelMap());
 		if (error != null)
-			throw new Exception(error);
+			throw Exception(error);
 	}
 
 	function chooseActive(preferred:Null<String>):Null<String>
 		return preferred != null && isOpen(preferred) ? preferred : root.firstPanel();
 
 	function panelMap():Map<String, Bool> {
-		var result:Map<String, Bool> = new Map();
+		var result:Map<String, Bool> = Map();
 		for (id in panels.keys())
 			result.set(id, true);
 		return result;
@@ -381,7 +382,7 @@ class DockWorkspaceModel implements Observable {
 	}
 
 	static function copyPanels(source:Map<String, DockPanelDescriptor>):Map<String, DockPanelDescriptor> {
-		var result:Map<String, DockPanelDescriptor> = new Map();
+		var result:Map<String, DockPanelDescriptor> = Map();
 		for (key in source.keys()) result.set(key, source.get(key));
 		return result;
 	}
@@ -395,7 +396,7 @@ class DockWorkspaceCommands {
 	public static function install(model:DockWorkspaceModel, registry:CommandRegistry,
 			prefix:String = "dock", scope:String = CommandRegistry.GlobalScope):Void {
 		if (model == null || registry == null || prefix == null || prefix.isEmpty())
-			throw new Exception("Dock commands require a workspace, registry, and stable prefix");
+			throw Exception("Dock commands require a workspace, registry, and stable prefix");
 		registry.register(Command.contextual(prefix + ".close", "Close panel", context -> {
 			var panelId = context.parameters.getString("panel");
 			if (panelId == null)

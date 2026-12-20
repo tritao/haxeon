@@ -9,35 +9,35 @@ import haxeon.ui.style.ComputedStyle;
 /** Per-submit style invalidation counts, compared by stable render-node ID. */
 class TreeDiff {
 	/** Nodes whose resolved style changed. */
-	public var styleChangedNodes(default, null):Int;
+	public private(set) var styleChangedNodes:Int;
 
 	/** Nodes whose resolved style stayed the same. */
-	public var styleUnchangedNodes(default, null):Int;
+	public private(set) var styleUnchangedNodes:Int;
 
 	/** What the changes invalidated, combined over every node. */
-	public var invalidationFlags(default, null):UiDirtyFlag;
+	public private(set) var invalidationFlags:UiDirtyFlag;
 
 	/** Nodes whose layout had to be recomputed. */
-	public var layoutInvalidatedNodes(default, null):Int;
+	public private(set) var layoutInvalidatedNodes:Int;
 
 	/** Nodes whose text had to be laid out again. */
-	public var textLayoutInvalidatedNodes(default, null):Int;
+	public private(set) var textLayoutInvalidatedNodes:Int;
 
 	/** Nodes that had to be repainted. */
-	public var paintInvalidatedNodes(default, null):Int;
+	public private(set) var paintInvalidatedNodes:Int;
 
 	/** Nodes whose compositing changed. */
-	public var compositeInvalidatedNodes(default, null):Int;
+	public private(set) var compositeInvalidatedNodes:Int;
 
 	/** Nodes whose accessibility information changed. */
-	public var semanticsInvalidatedNodes(default, null):Int;
+	public private(set) var semanticsInvalidatedNodes:Int;
 
 	/** Nodes whose hit-testing geometry changed. */
-	public var hitGeometryInvalidatedNodes(default, null):Int;
+	public private(set) var hitGeometryInvalidatedNodes:Int;
 	/** Whether the retained node topology changed since the previous submit. */
-	public var treeChanged(default, null):Bool;
+	public private(set) var treeChanged:Bool;
 	/** Whether this frame requires a fresh native layout/render snapshot. */
-	public var nativeLayoutRequired(default, null):Bool;
+	public private(set) var nativeLayoutRequired:Bool;
 
 	function new(styleChangedNodes:Int, styleUnchangedNodes:Int, invalidationFlags:UiDirtyFlag,
 			layoutInvalidatedNodes:Int, textLayoutInvalidatedNodes:Int,
@@ -59,9 +59,9 @@ class TreeDiff {
 
 	/** Classifies `current` against `previous`, visiting both whole: for a comparison outside a frame. */
 	internal static function compare(previous:Null<RenderNode>, current:Null<RenderNode>):TreeDiff {
-		var previousIndex = new IntNodeMap<RenderNode>(64);
+		var previousIndex = IntNodeMap<RenderNode>(64);
 		if (previous != null) previous.walk(node -> previousIndex.set(node.id.value, node));
-		var result = new TreeDiff(0, 0, UiDirtyFlag.empty(), 0, 0, 0, 0, 0, 0,
+		var result = TreeDiff(0, 0, UiDirtyFlag.empty(), 0, 0, 0, 0, 0, 0,
 			previous == null && current != null, false);
 		var matched = current == null ? 0 : compareNode(current, previousIndex, result);
 		// Every visited prior was matched by ID; a smaller count means a node was removed.
@@ -87,7 +87,7 @@ class TreeDiff {
 	 */
 	internal static function compareFrame(current:RenderNode, currentIndex:IntNodeMap<RenderNode>,
 			priors:IntNodeMap<RenderNode>, frame:TreeDiffFrame, whole:Bool):TreeDiff {
-		var result = new TreeDiff(0, 0, UiDirtyFlag.empty(), 0, 0, 0, 0, 0, 0, false, false);
+		var result = TreeDiff(0, 0, UiDirtyFlag.empty(), 0, 0, 0, 0, 0, 0, false, false);
 		frame.beginVisit();
 		var hasPriors = priors.size() > 0;
 		if (whole) visitTouched(current, true, priors, hasPriors, currentIndex, frame, result);
@@ -253,22 +253,22 @@ internal class TreeDiffFrame {
 	/** Subset of `visited` that already existed in `currentIndex` before this comparison. */
 	final visitedExisting:Array<RenderNode> = [];
 	/** The nodes carrying intrinsic content, whose version is read each frame. */
-	final contentIds:IntNodeMap<RenderNode> = new IntNodeMap(32);
+	final contentIds:IntNodeMap<RenderNode> = IntNodeMap(32);
 	/** The nodes marking window decoration regions. */
-	public final decorations:IntNodeMap<RenderNode> = new IntNodeMap(16);
+	public final decorations:IntNodeMap<RenderNode> = IntNodeMap(16);
 	/** The nodes with geometry callbacks, and those painted by Haxe (custom content, or cached), kept like decorations. */
-	public final geometryNodes:IntNodeMap<RenderNode> = new IntNodeMap(32);
-	public final paintNodes:IntNodeMap<RenderNode> = new IntNodeMap(32);
+	public final geometryNodes:IntNodeMap<RenderNode> = IntNodeMap(32);
+	public final paintNodes:IntNodeMap<RenderNode> = IntNodeMap(32);
 	/** The nodes that trap focus, which the focus manager reads instead of searching the tree. */
-	public final trapNodes:IntNodeMap<RenderNode> = new IntNodeMap(16);
+	public final trapNodes:IntNodeMap<RenderNode> = IntNodeMap(16);
 	/** This comparison's marks: the nodes on a path to something touched, and the nodes visited. */
 	static var markCounter:Int = 0;
 	var markStamp:Int = 0;
-	final visitedIds:IntIndex = new IntIndex();
+	final visitedIds:IntIndex = IntIndex();
 	/** The ids the last comparison took out of the tree, subtrees included; a node moved elsewhere is not one. */
 	public final removed:Array<Int> = [];
 	/** The submitted nodes this comparison found replaced by another node of their ID. */
-	final replaced:IntNodeMap<RenderNode> = new IntNodeMap(32);
+	final replaced:IntNodeMap<RenderNode> = IntNodeMap(32);
 
 	internal function new(context:BuildContext) {
 		this.context = context;
@@ -442,7 +442,7 @@ internal class TreeDiffFrame {
 		return true;
 	}
 
-	final childIds:IntIndex = new IntIndex();
+	final childIds:IntIndex = IntIndex();
 
 	function unmount(id:Int, currentIndex:IntNodeMap<RenderNode>):Void {
 		if (wasVisitedId(id)) return;

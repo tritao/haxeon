@@ -17,20 +17,20 @@ class WindowChromePage {
 			explorer.keyed("description",
 			explorer.caption("The demo window is created by NativeKit, rendered by the UI framework, and routed through the same event pump as this explorer.")),
 			explorer.keyed("actions",
-			new Row([explorer.keyed("open", explorer.button("Open Window Chrome Demo", "open-window-chrome",
+			Row([explorer.keyed("open", explorer.button("Open Window Chrome Demo", "open-window-chrome",
 			() -> {
 				explorer.openWindowChromeDemo();
 			})),
 				explorer.keyed("status", explorer.caption(explorer.windowChromeStatus()))],
 				explorer.rowStyle(14.0)))])));
 
-		var cardsStyle = new LayoutStyle {
+		var cardsStyle = LayoutStyle {
 			width = LayoutAxis.grow(),
 			height = LayoutAxis.fit(),
 			direction = LayoutDirection.LeftToRight,
 			childGap = 14.0
 		};
-		items.push(explorer.keyed("window-chrome-regions", new Row([
+		items.push(explorer.keyed("window-chrome-regions", Row([
 			explorer.keyed("drag", explorer.panel("drag-region", [
 				explorer.keyed("title", explorer.heading("Drag region")),
 				explorer.keyed("copy",

@@ -10,7 +10,7 @@ class NodeId {
 	/** The id `value`; `BuildContext.id` and `Slot.nodeId` make the ids of keyed widgets. */
 	public function new(value:Int) {
 		if (value <= 0)
-			throw new Exception("Widget IDs must be positive 31-bit values");
+			throw Exception("Widget IDs must be positive 31-bit values");
 		this.value = value;
 	}
 
@@ -27,18 +27,18 @@ class NodeId {
 internal abstract ResourceId(Int) {
 	@:allow(haxeon.ui.core.StateStore) inline function new(value:Int) this = value;
 
-	public static inline function widget(id:NodeId):ResourceId return new ResourceId(id.value << 1);
-	internal static inline function scope(id:ScopeResourceId):ResourceId return new ResourceId((id.rawValue << 1)
+	public static inline function widget(id:NodeId):ResourceId return ResourceId(id.value << 1);
+	internal static inline function scope(id:ScopeResourceId):ResourceId return ResourceId((id.rawValue << 1)
 		| 1);
 
-	public var rawValue(get, never):Int;
+	public var rawValue:Int {
+		inline get return this;
+	}
 
-	inline function get_rawValue():Int
-		return this;
 	public inline function isScope():Bool return (this & 1) != 0;
 
 	@:allow(haxeon.ui.core.StateStore) inline function payload():Int return this >>> 1;
-	@:allow(haxeon.ui.core.StateStore) inline function scopeId():ScopeResourceId return new ScopeResourceId(this >>> 1);
+	@:allow(haxeon.ui.core.StateStore) inline function scopeId():ScopeResourceId return ScopeResourceId(this >>> 1);
 }
 
 /**

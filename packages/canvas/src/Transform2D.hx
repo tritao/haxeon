@@ -34,26 +34,26 @@ struct Transform2D implements Hashable implements Diffable {
 
 	/** The transform that changes nothing. */
 	public static function identity():Transform2D
-		return new Transform2D(1.0, 0.0, 0.0, 1.0, 0.0, 0.0);
+		return Transform2D(1.0, 0.0, 0.0, 1.0, 0.0, 0.0);
 
 	/** A move by (`x`, `y`). */
 	public static function translation(x:Float, y:Float):Transform2D
-		return new Transform2D(1.0, 0.0, 0.0, 1.0, x, y);
+		return Transform2D(1.0, 0.0, 0.0, 1.0, x, y);
 
 	/** A scale by `x` and `y`. */
 	public static function scale(x:Float, y:Float):Transform2D
-		return new Transform2D(x, 0.0, 0.0, y, 0.0, 0.0);
+		return Transform2D(x, 0.0, 0.0, y, 0.0, 0.0);
 
 	/** A rotation by `radians`. */
 	public static function rotation(radians:Float):Transform2D {
 		var cosine = radians.cos();
 		var sine = radians.sin();
-		return new Transform2D(cosine, sine, -sine, cosine, 0.0, 0.0);
+		return Transform2D(cosine, sine, -sine, cosine, 0.0, 0.0);
 	}
 
 	/** Returns this transform followed by `other` in column-vector notation. */
 	public function multiply(other:Transform2D):Transform2D {
-		return new Transform2D(a * other.a + c * other.b,
+		return Transform2D(a * other.a + c * other.b,
 			b * other.a + d * other.b,
 			a * other.c + c * other.d,
 			b * other.c + d * other.d,
@@ -81,7 +81,7 @@ struct Transform2D implements Hashable implements Diffable {
 		if (!isInvertible())
 			return null;
 		var reciprocal = 1.0 / determinant();
-		return new Transform2D(d * reciprocal, -b * reciprocal, -c * reciprocal,
+		return Transform2D(d * reciprocal, -b * reciprocal, -c * reciprocal,
 			a * reciprocal, (c * ty - d * tx) * reciprocal,
 			(b * tx - a * ty) * reciprocal);
 	}
@@ -90,15 +90,15 @@ struct Transform2D implements Hashable implements Diffable {
 	public function inverse():Transform2D {
 		var result = tryInverse();
 		if (result == null)
-			throw new Exception("Transform is not invertible");
+			throw Exception("Transform is not invertible");
 		return result;
 	}
 
 	/** `point` transformed, translation included. */
 	public function transformPoint(point:Point):Point {
 		if (point == null)
-			throw new Exception("Transform points cannot be null");
-		return new Point(a * point.x + c * point.y + tx,
+			throw Exception("Transform points cannot be null");
+		return Point(a * point.x + c * point.y + tx,
 			b * point.x + d * point.y + ty);
 	}
 
@@ -125,8 +125,8 @@ struct Transform2D implements Hashable implements Diffable {
 	/** `vector` transformed, without translation. */
 	public function transformVector(vector:Point):Point {
 		if (vector == null)
-			throw new Exception("Transform vectors cannot be null");
-		return new Point(a * vector.x + c * vector.y,
+			throw Exception("Transform vectors cannot be null");
+		return Point(a * vector.x + c * vector.y,
 			b * vector.x + d * vector.y);
 	}
 
@@ -145,6 +145,6 @@ struct Transform2D implements Hashable implements Diffable {
 	/** This transform followed by a skew. */
 	public function skewed(xRadians:Float, yRadians:Float):Transform2D {
 		var x = xRadians.tan(), y = yRadians.tan();
-		return new Transform2D(a + c * y, b + d * y, a * x + c, b * x + d, tx, ty);
+		return Transform2D(a + c * y, b + d * y, a * x + c, b * x + d, tx, ty);
 	}
 }

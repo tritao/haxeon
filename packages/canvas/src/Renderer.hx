@@ -21,7 +21,7 @@ class Renderer implements Disposable {
 	public static function create():Renderer {
 		var made = NativeKitCanvas.nkcanvas_renderer_create();
 		CanvasResult.check(made.status, "renderer.create");
-		return new Renderer(made.out_renderer);
+		return Renderer(made.out_renderer);
 	}
 
 	/** Prepares the native backend and returns its borrowed GPU renderer. */
@@ -56,14 +56,14 @@ class Renderer implements Disposable {
 		var made = NativeKitCanvas.nkcanvas_frame_step_display_list(value, list.nativeHandle(), frame.nativeHandle(),
 			info.nativeValue(), loadExisting);
 		CanvasResult.check(made.status, "renderer.frameStep");
-		return new SurfaceFrameStep(made.out_step);
+		return SurfaceFrameStep(made.out_step);
 	}
 
 	/** Registers a native-owned shader implementation for a custom effect. */
 	public function registerCustomEffect(registration:CustomEffectRegistration):Void {
 		ensureLive();
 		if (registration == null)
-			throw new Exception("Custom effect registration is required");
+			throw Exception("Custom effect registration is required");
 		CanvasResult.check(NativeKitCanvas.nkcanvas_renderer_register_custom_effect(value,
 			registration.nativeValue()), "renderer.registerCustomEffect");
 	}
@@ -89,7 +89,7 @@ class Renderer implements Disposable {
 	}
 
 	/** GPU time of the newest measured frame in nanoseconds, as of the last pollGpuFrameTime. */
-	public var gpuFrameNanoseconds(default, null):Float = 0;
+	public private(set) var gpuFrameNanoseconds:Float = 0;
 
 	var gpuTimedFrames:Int64 = 0;
 
@@ -127,7 +127,7 @@ class Renderer implements Disposable {
 
 	function ensureLive():Void {
 		if (disposed)
-			throw new Exception("Renderer has been disposed");
+			throw Exception("Renderer has been disposed");
 	}
 }
 
@@ -146,7 +146,7 @@ class CacheStats {
 	public final bytes:Int64;
 
 	internal static function fromNative(value:nkcanvas_cache_stats):CacheStats
-		return new CacheStats(value.get_hits(), value.get_misses(), value.get_entries(), value.get_bytes());
+		return CacheStats(value.get_hits(), value.get_misses(), value.get_entries(), value.get_bytes());
 
 	internal function new(hits:Int64, misses:Int64, entries:Int64, bytes:Int64) {
 		this.hits = hits;
@@ -174,7 +174,7 @@ class PathStats {
 	public final tessellationNanoseconds:Int64;
 
 	internal static function fromNative(value:nkcanvas_path_stats):PathStats
-		return new PathStats(CacheStats.fromNative(value.get_cache()), value.get_preparations(),
+		return PathStats(CacheStats.fromNative(value.get_cache()), value.get_preparations(),
 			value.get_vertices_generated(), value.get_geometry_bytes_allocated(), value.get_tessellation_ns());
 
 	internal function new(cache:CacheStats, preparations:Int64, verticesGenerated:Int64,
@@ -220,7 +220,7 @@ class TextStats {
 	public final atlasDirtyUploadBytes:Int64;
 
 	internal static function fromNative(value:nkcanvas_text_stats):TextStats
-		return new TextStats(value);
+		return TextStats(value);
 
 	internal function new(value:nkcanvas_text_stats) {
 		atlasPages = value.get_atlas_pages();
@@ -272,7 +272,7 @@ class CompositorStats {
 	public final rasterCache:CacheStats;
 
 	internal static function fromNative(value:nkcanvas_compositor_stats):CompositorStats
-		return new CompositorStats(value);
+		return CompositorStats(value);
 
 	internal function new(value:nkcanvas_compositor_stats) {
 		renderPlanCommands = value.get_render_plan_commands();
@@ -316,7 +316,7 @@ class SchedulerStats {
 	public final acquireToPresentNanoseconds:Int64;
 
 	internal static function fromNative(value:nkcanvas_scheduler_stats):SchedulerStats
-		return new SchedulerStats(value);
+		return SchedulerStats(value);
 
 	internal function new(value:nkcanvas_scheduler_stats) {
 		submissions = value.get_submissions();
@@ -393,7 +393,7 @@ class GpuStats {
 	public final cacheResources:Int64;
 
 	internal static function fromNative(value:nkcanvas_gpu_stats):GpuStats
-		return new GpuStats(value);
+		return GpuStats(value);
 
 	internal function new(value:nkcanvas_gpu_stats) {
 		frames = value.get_frames();
@@ -439,107 +439,132 @@ class RendererStats {
 	public final gpu:GpuStats;
 
 	/** Shorthand for `paths.preparations`. */
-	public var pathPreparations(get, never):Int64;
-	inline function get_pathPreparations():Int64 return paths.preparations;
+	public var pathPreparations:Int64 {
+		inline get return paths.preparations;
+	}
 
 	/** Shorthand for `paths.cache.hits`. */
-	public var pathCacheHits(get, never):Int64;
-	inline function get_pathCacheHits():Int64 return paths.cache.hits;
+	public var pathCacheHits:Int64 {
+		inline get return paths.cache.hits;
+	}
 
 	/** Shorthand for `paths.cache.misses`. */
-	public var pathCacheMisses(get, never):Int64;
-	inline function get_pathCacheMisses():Int64 return paths.cache.misses;
+	public var pathCacheMisses:Int64 {
+		inline get return paths.cache.misses;
+	}
 
 	/** Shorthand for `paths.verticesGenerated`. */
-	public var pathVerticesGenerated(get, never):Int64;
-	inline function get_pathVerticesGenerated():Int64 return paths.verticesGenerated;
+	public var pathVerticesGenerated:Int64 {
+		inline get return paths.verticesGenerated;
+	}
 
 	/** Shorthand for `paths.geometryBytesAllocated`. */
-	public var pathGeometryBytesAllocated(get, never):Int64;
-	inline function get_pathGeometryBytesAllocated():Int64 return paths.geometryBytesAllocated;
+	public var pathGeometryBytesAllocated:Int64 {
+		inline get return paths.geometryBytesAllocated;
+	}
 
 	/** Shorthand for `paths.tessellationNanoseconds`. */
-	public var pathTessellationNanoseconds(get, never):Int64;
-	inline function get_pathTessellationNanoseconds():Int64 return paths.tessellationNanoseconds;
+	public var pathTessellationNanoseconds:Int64 {
+		inline get return paths.tessellationNanoseconds;
+	}
 
 	/** Shorthand for `paths.cache.bytes`. */
-	public var pathGeometryBytesRetained(get, never):Int64;
-	inline function get_pathGeometryBytesRetained():Int64 return paths.cache.bytes;
+	public var pathGeometryBytesRetained:Int64 {
+		inline get return paths.cache.bytes;
+	}
 
 	/** Shorthand for `compositor.rasterCache.hits`. */
-	public var rasterCacheHits(get, never):Int64;
-	inline function get_rasterCacheHits():Int64 return compositor.rasterCache.hits;
+	public var rasterCacheHits:Int64 {
+		inline get return compositor.rasterCache.hits;
+	}
 
 	/** Shorthand for `compositor.rasterCache.misses`. */
-	public var rasterCacheMisses(get, never):Int64;
-	inline function get_rasterCacheMisses():Int64 return compositor.rasterCache.misses;
+	public var rasterCacheMisses:Int64 {
+		inline get return compositor.rasterCache.misses;
+	}
 
 	/** Shorthand for `compositor.rasterCache.entries`. */
-	public var rasterCacheEntries(get, never):Int64;
-	inline function get_rasterCacheEntries():Int64 return compositor.rasterCache.entries;
+	public var rasterCacheEntries:Int64 {
+		inline get return compositor.rasterCache.entries;
+	}
 
 	/** Shorthand for `compositor.rasterCache.bytes`. */
-	public var rasterCacheBytes(get, never):Int64;
-	inline function get_rasterCacheBytes():Int64 return compositor.rasterCache.bytes;
+	public var rasterCacheBytes:Int64 {
+		inline get return compositor.rasterCache.bytes;
+	}
 
 	/** Shorthand for `gpu.resourceCreations`. */
-	public var resourceCreations(get, never):Int64;
-	inline function get_resourceCreations():Int64 return gpu.resourceCreations;
+	public var resourceCreations:Int64 {
+		inline get return gpu.resourceCreations;
+	}
 
 	/** Shorthand for `gpu.resourceDestructions`. */
-	public var resourceDestructions(get, never):Int64;
-	inline function get_resourceDestructions():Int64 return gpu.resourceDestructions;
+	public var resourceDestructions:Int64 {
+		inline get return gpu.resourceDestructions;
+	}
 
 	/** Shorthand for `gpu.cacheResources`. */
-	public var cacheResources(get, never):Int64;
-	inline function get_cacheResources():Int64 return gpu.cacheResources;
+	public var cacheResources:Int64 {
+		inline get return gpu.cacheResources;
+	}
 
 	/** Shorthand for `gpu.surfaceTargetsLive`. */
-	public var surfaceTargetsLive(get, never):Int64;
-	inline function get_surfaceTargetsLive():Int64 return gpu.surfaceTargetsLive;
+	public var surfaceTargetsLive:Int64 {
+		inline get return gpu.surfaceTargetsLive;
+	}
 
 	/** Shorthand for `gpu.imageBytes`. */
-	public var imageBytes(get, never):Int64;
-	inline function get_imageBytes():Int64 return gpu.imageBytes;
+	public var imageBytes:Int64 {
+		inline get return gpu.imageBytes;
+	}
 
 	/** Shorthand for `gpu.renderTargetBytes`. */
-	public var renderTargetBytes(get, never):Int64;
-	inline function get_renderTargetBytes():Int64 return gpu.renderTargetBytes;
+	public var renderTargetBytes:Int64 {
+		inline get return gpu.renderTargetBytes;
+	}
 
 	/** Shorthand for `gpu.frames`. */
-	public var gpuFrames(get, never):Int64;
-	inline function get_gpuFrames():Int64 return gpu.frames;
+	public var gpuFrames:Int64 {
+		inline get return gpu.frames;
+	}
 
 	/** Shorthand for `gpu.drawCalls`. */
-	public var drawCalls(get, never):Int64;
-	inline function get_drawCalls():Int64 return gpu.drawCalls;
+	public var drawCalls:Int64 {
+		inline get return gpu.drawCalls;
+	}
 
 	/** Shorthand for `gpu.uploadBytes`. */
-	public var uploadBytes(get, never):Int64;
-	inline function get_uploadBytes():Int64 return gpu.uploadBytes;
+	public var uploadBytes:Int64 {
+		inline get return gpu.uploadBytes;
+	}
 
 	/** Shorthand for `text.glyphsRasterized`. */
-	public var glyphsRasterized(get, never):Int64;
-	inline function get_glyphsRasterized():Int64 return text.glyphsRasterized;
+	public var glyphsRasterized:Int64 {
+		inline get return text.glyphsRasterized;
+	}
 
 	/** Shorthand for `text.glyphUploads`. */
-	public var glyphUploads(get, never):Int64;
-	inline function get_glyphUploads():Int64 return text.glyphUploads;
+	public var glyphUploads:Int64 {
+		inline get return text.glyphUploads;
+	}
 
 	/** Shorthand for `text.atlasRebuilds`. */
-	public var atlasRebuilds(get, never):Int64;
-	inline function get_atlasRebuilds():Int64 return text.atlasRebuilds;
+	public var atlasRebuilds:Int64 {
+		inline get return text.atlasRebuilds;
+	}
 
 	/** Shorthand for `compositor.displayListBytes`. */
-	public var displayListBytes(get, never):Int64;
-	inline function get_displayListBytes():Int64 return compositor.displayListBytes;
+	public var displayListBytes:Int64 {
+		inline get return compositor.displayListBytes;
+	}
 
 	/** Shorthand for `text.layoutCacheMisses`. */
-	public var textLayoutMisses(get, never):Int64;
-	inline function get_textLayoutMisses():Int64 return text.layoutCacheMisses;
+	public var textLayoutMisses:Int64 {
+		inline get return text.layoutCacheMisses;
+	}
 
 	internal static function fromNative(value:nkcanvas_renderer_stats):RendererStats
-		return new RendererStats(PathStats.fromNative(value.get_paths()),
+		return RendererStats(PathStats.fromNative(value.get_paths()),
 			TextStats.fromNative(value.get_text()),
 			CompositorStats.fromNative(value.get_compositor()),
 			SchedulerStats.fromNative(value.get_scheduler()),

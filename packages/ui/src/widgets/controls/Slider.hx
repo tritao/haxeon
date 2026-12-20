@@ -30,7 +30,7 @@ import haxeon.ui.theme.ThemeTokens;
  */
 struct Slider implements Stateful<SliderState> implements Equatable {
 	/** The style type of Slider's nodes, "slider". */
-	public static final Kind = new StyleType("slider");
+	public static final Kind = StyleType("slider");
 
 	/** The ID style rules select it by, or null. */
 	public final styleId:Null<String>;
@@ -88,7 +88,7 @@ struct Slider implements Stateful<SliderState> implements Equatable {
 		this.styleId = styleId;
 		if (!finite(minimum) || !finite(maximum) || !finite(value) || !finite(step) || maximum <= minimum || step
 			<= 0.0)
-			throw new Exception('Slider values and range are invalid: value $value, range $minimum to $maximum, step $step');
+			throw Exception('Slider values and range are invalid: value $value, range $minimum to $maximum, step $step');
 		this.accessibleName = accessibleName == null ? "" : accessibleName;
 		this.minimum = minimum;
 		this.maximum = maximum;
@@ -111,7 +111,7 @@ struct Slider implements Stateful<SliderState> implements Equatable {
 
 
 	public function createState(context:BuildContext):SliderState
-		return new SliderState(value);
+		return SliderState(value);
 
 	public function updateState(state:SliderState):Void
 		state.adopt(value);
@@ -122,13 +122,13 @@ struct Slider implements Stateful<SliderState> implements Equatable {
 		// The user's last setting, until the caller gives a different value; the handlers below change it between builds.
 		var value = state.value;
 		var authored = enabled ? StyleState.empty() : StyleState.Disabled;
-		var identity = new StyleIdentity(Kind, styleId);
+		var identity = StyleIdentity(Kind, styleId);
 		var computed = context.resolveStyled(nodeId, identity, style, authored, null);
 		var node = context.createResolvedNode(nodeId, LayoutVisualKind.Custom, computed.toNodeStyle());
 		context.applyStyled(node, identity, computed, authored);
 		node.focusable = enabled;
 		node.enabled = enabled;
-		node.semantics = new Semantics(AccessibilityRole.Slider, accessibleName, '$value',
+		node.semantics = Semantics(AccessibilityRole.Slider, accessibleName, '$value',
 			states: enabled ? haxeon.ui.semantics.Semantics.AccessibilityState.empty()
 			: haxeon.ui.semantics.Semantics.AccessibilityState.Disabled,
 			actions: AccessibilityAction.SetValue | AccessibilityAction.Increment | AccessibilityAction.Decrement,
@@ -164,9 +164,9 @@ struct Slider implements Stateful<SliderState> implements Equatable {
 			var start = 10.0;
 			var end = (start + 1.0).max(geometry.width - 10.0);
 			var knob = start + (end - start) * ((value - minimum) / (maximum - minimum));
-			canvas.fillRect(new Rect(start, y - 2.0, end - start, 4.0), muted);
-			canvas.fillRect(new Rect(start, y - 2.0, (knob - start).max(1.0), 4.0), accent);
-			canvas.fillRect(new Rect(knob - 6.0, y - 8.0, 12.0, 16.0), foreground);
+			canvas.fillRect(Rect(start, y - 2.0, end - start, 4.0), muted);
+			canvas.fillRect(Rect(start, y - 2.0, (knob - start).max(1.0), 4.0), accent);
+			canvas.fillRect(Rect(knob - 6.0, y - 8.0, 12.0, 16.0), foreground);
 		});
 		node.on(UiEventKind.PointerDown, event -> {
 			if (enabled && event.button == 0) {
@@ -210,7 +210,7 @@ struct Slider implements Stateful<SliderState> implements Equatable {
 	}
 
 	static function defaultStyle(tokens:haxeon.ui.theme.ThemeTokens):LayoutStyle {
-		var result = new LayoutStyle {
+		var result = LayoutStyle {
 			width = LayoutAxis.fixed(tokens.sliderWidth),
 			height = LayoutAxis.fixed(tokens.choiceHeight)
 		};

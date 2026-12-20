@@ -14,7 +14,7 @@ import haxeon.ui.icons.IconName;
 /** Button whose label, enabled state, and action are owned by a Command. */
 class CommandButton implements View {
 	/** The class a command button adds to its `Button`. */
-	public static final CommandButtonClass = new StyleClass("command-button");
+	public static final CommandButtonClass = StyleClass("command-button");
 
 
 	/** The command the button runs, whose label and enabled state it shows. */
@@ -52,7 +52,7 @@ class CommandButton implements View {
 			?displayLabel:String,
 			?leadingIcon:IconName, ?classes:Array<StyleClass>) {
 		if (commandId == null
-			|| commandId.isEmpty()) throw new Exception("Command buttons require stable keys and command IDs");
+			|| commandId.isEmpty()) throw Exception("Command buttons require stable keys and command IDs");
 		this.commandId = commandId;
 		this.registry = registry;
 		this.invocationContext = invocationContext;
@@ -69,14 +69,14 @@ class CommandButton implements View {
 		var invocation = invocationContext;
 		var command = commands.get(commandId);
 		if (command == null) {
-			var missing = new Button("Missing command: " + commandId, style, enabled: false);
+			var missing = Button("Missing command: " + commandId, style, enabled: false);
 			return missing.build(context);
 		}
 		var flags = invocation == null ? context.commandFlags(commands,
 			commandId) : (command.isEnabled(invocation) ? 1 : 0) | (command.isChecked(invocation) ? 2 : 0);
 		// Visible text names the control; an icon-only presentation retains the command's full name.
 		var accessibleName = displayLabel != null && displayLabel.isEmpty() ? command.label : null;
-		var button = new Button(displayLabel == null ? command.label : displayLabel, style, () -> {
+		var button = Button(displayLabel == null ? command.label : displayLabel, style, () -> {
 			var actualContext = invocation == null ? context.commandContext : invocation;
 			var result = commands.executeContext(commandId, actualContext);
 			if (onResult != null) onResult(result);

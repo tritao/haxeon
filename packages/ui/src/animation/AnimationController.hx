@@ -7,14 +7,14 @@ import std.reactive.ReactiveRuntime;
 /** Time-based scalar tween controller retained in Haxe widget state. */
 class AnimationController implements Animation implements Observable {
 	/** The tween's current value. */
-	public var value(default, null):Float;
+	public private(set) var value:Float;
 
 	/** Whether a tween is running. */
-	public var active(get, never):Bool;
+	public var active:Bool {
+		get return running && (scheduler == null || (registration != null && registration.active));
+	}
 	@:unobservable var running:Bool;
 
-	function get_active():Bool
-		return running && (scheduler == null || (registration != null && registration.active));
 
 	/** Whether this controller currently has an active registration with a scheduler. */
 	public function isScheduled():Bool
@@ -48,7 +48,7 @@ class AnimationController implements Animation implements Observable {
 	/** Moves the controller to `scheduler`, carrying a running tween over. */
 	public function attach(scheduler:AnimationScheduler):Void {
 		if (scheduler == null)
-			throw new Exception("Animation controller requires a scheduler");
+			throw Exception("Animation controller requires a scheduler");
 		var wasActive = active;
 		if (registration != null)
 			registration.cancel();
@@ -62,7 +62,7 @@ class AnimationController implements Animation implements Observable {
 	/** Tweens from `from` to `to` over `duration` seconds. A zero duration jumps to `to` and completes at once. */
 	public function play(from:Float, to:Float, duration:Float,
 			easing:Easing = Easing.Linear):Void {
-		var next = new Tween(from, to, duration, easing);
+		var next = Tween(from, to, duration, easing);
 		setValue(from);
 		elapsed = 0.0;
 		tween = next;
@@ -148,7 +148,7 @@ class Tween {
 	 */
 	public function new(from:Float, to:Float, duration:Float, easing:Easing = Easing.Linear) {
 		if (!finite(from) || !finite(to) || !finite(duration) || duration < 0.0)
-			throw new Exception("Tween endpoints and duration must be finite, and the duration non-negative");
+			throw Exception("Tween endpoints and duration must be finite, and the duration non-negative");
 		this.from = from;
 		this.to = to;
 		this.duration = duration;
@@ -158,7 +158,7 @@ class Tween {
 	/** Its value `seconds` after the start, holding `to` once the duration has passed. */
 	public function valueAt(seconds:Float):Float {
 		if (!finite(seconds))
-			throw new Exception("Tween sample time must be finite");
+			throw Exception("Tween sample time must be finite");
 		var progress = duration == 0.0 ? 1.0 : seconds / duration;
 		var eased = easing.apply(progress);
 		return from + (to - from) * eased;
@@ -194,20 +194,20 @@ enum Easing {
 /** Damped scalar spring simulated in Haxe with bounded semi-implicit steps. */
 class SpringController implements Animation implements Observable {
 	/** The spring's current position. */
-	public var value(default, null):Float;
+	public private(set) var value:Float;
 
 	/** Its current velocity, per second. */
-	public var velocity(default, null):Float;
+	public private(set) var velocity:Float;
 
 	/** Where it is settling toward. */
-	public var target(default, null):Float;
+	public private(set) var target:Float;
 
 	/** Whether it is still moving. */
-	public var active(get, never):Bool;
+	public var active:Bool {
+		get return running && (scheduler == null || (registration != null && registration.active));
+	}
 	@:unobservable var running:Bool;
 
-	function get_active():Bool
-		return running && (scheduler == null || (registration != null && registration.active));
 
 	/** Whether this spring currently has an active registration with a scheduler. */
 	public function isScheduled():Bool
@@ -240,7 +240,7 @@ class SpringController implements Animation implements Observable {
 			?scheduler:AnimationScheduler, ?onUpdate:Float->Void) {
 		if (!finite(initial) || !finite(stiffness) || !finite(damping) || !finite(mass) || !finite(tolerance)
 			|| stiffness <= 0.0 || damping < 0.0 || mass <= 0.0 || tolerance <= 0.0)
-			throw new Exception("Spring parameters must be finite and physically valid");
+			throw Exception("Spring parameters must be finite and physically valid");
 		value = initial;
 		velocity = 0.0;
 		target = initial;
@@ -258,7 +258,7 @@ class SpringController implements Animation implements Observable {
 	/** Sets where the spring settles, starting it with `initialVelocity`. */
 	public function setTarget(value:Float, initialVelocity:Float = 0.0):Void {
 		if (!finite(value) || !finite(initialVelocity))
-			throw new Exception("Spring target and velocity must be finite");
+			throw Exception("Spring target and velocity must be finite");
 		ReactiveRuntime.withoutTracking(() -> {
 			// A command a build may give, as a tween's start is.
 			target = value;
@@ -271,7 +271,7 @@ class SpringController implements Animation implements Observable {
 	/** Moves the spring to `scheduler`, carrying its motion over. */
 	public function attach(scheduler:AnimationScheduler):Void {
 		if (scheduler == null)
-			throw new Exception("Spring controller requires a scheduler");
+			throw Exception("Spring controller requires a scheduler");
 		var wasActive = active;
 		if (registration != null)
 			registration.cancel();
@@ -293,7 +293,7 @@ class SpringController implements Animation implements Observable {
 		if (!active)
 			return false;
 		if (!finite(deltaSeconds) || deltaSeconds < 0.0)
-			throw new Exception("Spring time must be finite and non-negative");
+			throw Exception("Spring time must be finite and non-negative");
 		var remaining = deltaSeconds;
 		while (remaining > 0.0) {
 			var step = remaining > 1.0 / 120.0 ? 1.0 / 120.0 : remaining;

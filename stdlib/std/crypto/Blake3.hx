@@ -58,10 +58,10 @@ class Hasher {
 	/** Feeds `length` bytes of `input` starting at `offset` into the hasher. */
 	public function updateSlice(input:Bytes, offset:Int, length:Int):Void {
 		if (length < 0)
-			throw new RuntimeError(RuntimeErrorKind.InvalidLength,
+			throw RuntimeError(RuntimeErrorKind.InvalidLength,
 				'BLAKE3 slice length $length is negative');
 		if (offset < 0 || offset > input.length || length > input.length - offset)
-			throw new RuntimeError(RuntimeErrorKind.IndexOutOfBounds,
+			throw RuntimeError(RuntimeErrorKind.IndexOutOfBounds,
 				'BLAKE3 slice ($offset, $length) is outside ${input.length} bytes');
 		if (length == 0)
 			return;
@@ -86,7 +86,7 @@ class Hasher {
 
 	/** An independent copy of this hasher at its current state. */
 	public function clone():Hasher {
-		var copy = new Hasher();
+		var copy = Hasher();
 		copy.state.blit(0, state, 0, STATE_SIZE);
 		return copy;
 	}

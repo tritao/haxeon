@@ -19,7 +19,7 @@ import std.process.Environment;
 
 /** Owns one initialized NativeKit generation and all windows created through it. */
 class Runtime implements Disposable {
-	final windows = new DisposalRegistry();
+	final windows = DisposalRegistry();
 
 	/** The event pump every window and request reports to. */
 	public final events:EventPump;
@@ -32,7 +32,7 @@ class Runtime implements Disposable {
 	var pollWork:Null<Void->Float>;
 
 	/** Requested diagnostic frame count, or zero when no limit was supplied. */
-	public var frameLimit(default, null):Int = 0;
+	public private(set) var frameLimit:Int = 0;
 
 	/**
 	 * What the app was launched with, on every target, less the runtime's own (`ownsArgument`): the process's arguments
@@ -46,7 +46,7 @@ class Runtime implements Disposable {
 	final launched:Array<String>;
 
 	private function new(launched:Array<String>) {
-		events = new EventPump();
+		events = EventPump();
 		this.launched = launched;
 		arguments = [for (argument in launched) if (!ownsArgument(argument)) argument];
 	}
@@ -89,7 +89,7 @@ class Runtime implements Disposable {
 
 	/** Starts NativeKit, configured by `options` and by the runtime's own launch arguments (`ownsArgument`). */
 	public static function start(?options:RuntimeOptions):Runtime
-		return startNative((options ?? new RuntimeOptions()).nativeValue());
+		return startNative((options ?? RuntimeOptions()).nativeValue());
 
 	/** Opens a window. */
 	public function createWindow(options:WindowOptions):Window
@@ -100,21 +100,21 @@ class Runtime implements Disposable {
 		var launched = launchArguments();
 		var configured = options;
 		if (configured == null) {
-			configured = new InitOptions();
+			configured = InitOptions();
 			configured.set_api_version(NativeKit.nk_api_version());
 		}
 		var renderThread = renderThreadArgument(launched);
 		if (renderThread != null) configured.render_thread = renderThread;
 		NativeKit.nk_init_checked(configured);
 		std.profile.ProfileNativeTrace.install("nativekit");
-		return new Runtime(launched);
+		return Runtime(launched);
 	}
 
 	/** Opens a window from a generated options record. */
 	public function createWindowNative(options:NativeWindowOptions):Window {
 		ensureLive();
 		var owned = NativeKit.nk_window_create_checked(options);
-		var window = new Window(owned, events);
+		var window = Window(owned, events);
 		window.attachOwner(windows.register(window.dispose));
 		return window;
 	}
@@ -147,9 +147,9 @@ class Runtime implements Disposable {
 		if (app == null || surface == null)
 			throw BindingError.invalidArgument("Runtime.launch",
 				"The application must register a frame-driving surface");
-		var launch = new AppLaunch(runtime, app,
-			new AppLoop(runtime.events, surface, app, runtime.frameRecorder, runtime.pollWork,
-			runtime.presentationLimit ?? new FrameLimit(frameLimit)));
+		var launch = AppLaunch(runtime, app,
+			AppLoop(runtime.events, surface, app, runtime.frameRecorder, runtime.pollWork,
+			runtime.presentationLimit ?? FrameLimit(frameLimit)));
 		opened = true;
 		return launch;
 	}

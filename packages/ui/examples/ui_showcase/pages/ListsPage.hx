@@ -19,12 +19,12 @@ import haxeon.ui.widgets.text.Text;
 /** Model-backed virtualized scrolling and visible-range reporting. */
 class ListsPage {
 	public static function createListView(explorer:UiExplorer):ListView {
-		var listStyle = new LayoutStyle {
+		var listStyle = LayoutStyle {
 			width = LayoutAxis.grow(),
 			height = LayoutAxis.fixed(UiExplorer.LIST_HEIGHT),
 			clipVertical = true
 		};
-		return new ListView(new ShowcaseListModel(explorer),
+		return ListView(ShowcaseListModel(explorer),
 			listStyle, explorer.state.listScroll, UiExplorer.LIST_HEIGHT,
 			listController: explorer.state.listController);
 	}
@@ -34,7 +34,7 @@ class ListsPage {
 			"A model-backed ListView with a real 10,000-item data set, stable keys, semantics, and explicit visible-range reporting.");
 		items.push(explorer.keyed("list-status", explorer.panel("list-status",
 			[
-				explorer.keyed("status", new ListRangeStatus(explorer)),
+				explorer.keyed("status", ListRangeStatus(explorer)),
 				explorer.keyed("copy",
 					explorer.caption("Scroll inside the list. ListView materializes only the viewport window and a small overscan as Haxe widgets.")),
 				explorer.keyed("jump", explorer.button("Jump to row 415", "jump-row",
@@ -51,11 +51,11 @@ class ListsPage {
 		var lines:Array<Keyed> = [];
 		for (row in 0...rows) {
 			var cells:Array<Keyed> = [
-				for (cell in 0...5) new Keyed('cell-$cell', new Text('Item ${row * 5 + cell}'))
+				for (cell in 0...5) Keyed('cell-$cell', Text('Item ${row * 5 + cell}'))
 			];
-			lines.push(new Keyed('row-$row', new Row(cells)));
+			lines.push(Keyed('row-$row', Row(cells)));
 		}
-		return new Column(lines);
+		return Column(lines);
 	}
 }
 
@@ -85,17 +85,17 @@ private class ShowcaseListModel implements ListViewModel {
 		return UiExplorer.LIST_COUNT * UiExplorer.LIST_ROW_HEIGHT;
 
 	public function buildItem(index:Int):View {
-		var rowStyle = new LayoutStyle {
+		var rowStyle = LayoutStyle {
 			width = LayoutAxis.grow(),
 			height = LayoutAxis.fixed(UiExplorer.LIST_ROW_HEIGHT),
-			padding = new Insets(8.0, 7.0, 8.0, 7.0),
+			padding = Insets(8.0, 7.0, 8.0, 7.0),
 			background = explorer.state.lightTheme
 				? (index % 2 == 0 ? UiExplorer.color(0.98, 0.99, 1.0)
 				: UiExplorer.color(0.91, 0.94, 0.98))
 				: (index % 2 == 0 ? UiExplorer.color(0.11, 0.14, 0.20)
 				: UiExplorer.color(0.13, 0.16, 0.23))
 		};
-		return new Text('ROW ${index + 1}  ·  virtual item', rowStyle);
+		return Text('ROW ${index + 1}  ·  virtual item', rowStyle);
 	}
 
 	public function revision():Int
@@ -104,7 +104,7 @@ private class ShowcaseListModel implements ListViewModel {
 
 /** The rows the list shows, in a scope of its own: it follows the list's scroll, so scrolling reruns only it. */
 private struct ListRangeStatus implements Component implements Equatable {
-	public static final Kind = new StyleType("list-range-status");
+	public static final Kind = StyleType("list-range-status");
 
 	final explorer:UiExplorer;
 
@@ -131,7 +131,7 @@ private struct ListRangeStatus implements Component implements Equatable {
 			last = UiExplorer.LIST_COUNT;
 		if (first > UiExplorer.LIST_COUNT)
 			first = UiExplorer.LIST_COUNT;
-		return new Text('Rendering rows ${first}–${last} / ${UiExplorer.LIST_COUNT}', null,
+		return Text('Rendering rows ${first}–${last} / ${UiExplorer.LIST_COUNT}', null,
 			context.theme.tokens.success).build(context);
 	}
 

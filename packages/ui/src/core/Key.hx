@@ -6,15 +6,15 @@ import std.Hashing;
 abstract Key(String) {
 	/** A key for `value`, which identifies a widget among its siblings. Throws when it is empty. */
 	public inline function new(value:Null<String>) {
-		if (value == null || value.isEmpty()) throw new Exception("Widget keys must not be empty");
+		if (value == null || value.isEmpty()) throw Exception("Widget keys must not be empty");
 		this = value;
 	}
 
 	/** The key as text. */
-	public var rawValue(get, never):String;
+	public var rawValue:String {
+		inline get return this;
+	}
 
-	inline function get_rawValue():String
-		return this;
 }
 
 /**
@@ -43,7 +43,7 @@ class Slot {
 
 	/** A root slot, which a build starts from; `child` makes the deeper ones. */
 	public static function root():Slot
-		return new Slot(null, "", 0, FnvOffset, new KeyTable());
+		return Slot(null, "", 0, FnvOffset, KeyTable());
 
 	function new(parent:Null<Slot>, key:String, depth:Int, hash:Int, table:KeyTable) {
 		this.parent = parent;
@@ -55,11 +55,11 @@ class Slot {
 
 	/** The slot `key` names within this one, made once and reused while its tree keeps it. */
 	public function child(key:Key):Slot {
-		if (key == null) throw new Exception("A slot requires a key");
+		if (key == null) throw Exception("A slot requires a key");
 		var name = key.rawValue;
 		var found = table.findScope(this, name);
 		if (found != null) return found;
-		var made = new Slot(this, name, depth + 1, hashByte(segmentHash(hash, name), "|".code), table);
+		var made = Slot(this, name, depth + 1, hashByte(segmentHash(hash, name), "|".code), table);
 		table.addScope(made);
 		return made;
 	}
@@ -81,19 +81,19 @@ class Slot {
 	/** The id of the widget `localKey` names in this slot: the same in every build, so its state and focus survive. */
 	public function nodeId(localKey:String):NodeId {
 		var value = localHash(localKey) & 0x7fffffff;
-		return new NodeId(value == 0 ? 1 : value);
+		return NodeId(value == 0 ? 1 : value);
 	}
 
 	/** FNV-1a of this slot's path followed by `localKey`'s segment: the hash of `nodePath(localKey)`'s text. */
 	internal function localHash(localKey:String):Int {
-		if (localKey == null || localKey.isEmpty()) throw new Exception("Local widget keys must not be empty");
+		if (localKey == null || localKey.isEmpty()) throw Exception("Local widget keys must not be empty");
 		return segmentHash(hash, localKey);
 	}
 
 	/** The path of the widget `localKey` names in this slot: the one cached with its ID, or a new one. */
 	public function nodePath(localKey:String):NodePath {
-		if (localKey == null || localKey.isEmpty()) throw new Exception("Local widget keys must not be empty");
-		return table.findPath(this, localKey) ?? new NodePath(this, localKey);
+		if (localKey == null || localKey.isEmpty()) throw Exception("Local widget keys must not be empty");
+		return table.findPath(this, localKey) ?? NodePath(this, localKey);
 	}
 
 	/** The ID resolved for `localKey` in this slot while it is cached, or null. */
@@ -104,7 +104,7 @@ class Slot {
 
 	/** Caches `id` as the one resolved for `path`, a path of this slot. */
 	internal function cacheNodeId(path:NodePath, id:NodeId):Void {
-		if (path.slot != this) throw new Exception("A node path is cached in its own slot");
+		if (path.slot != this) throw Exception("A node path is cached in its own slot");
 		if (path.id == null) table.addPath(path);
 		path.id = id;
 	}
@@ -180,7 +180,7 @@ class NodePath {
 	public final localKey:String;
 
 	/** The ID resolved for the path, once a build caches it. */
-	public var id(default, null):Null<NodeId> = null;
+	public private(set) var id:Null<NodeId> = null;
 
 	function new(slot:Slot, localKey:String) {
 		this.slot = slot;
@@ -219,10 +219,10 @@ private class KeyTable {
 	var generation = 0;
 
 	/** How many slots, the root apart, the tables hold. */
-	public var scopes(default, null) = 0;
+	public private(set) var scopes = 0;
 
 	/** How many node paths, each with its ID, the tables hold. */
-	public var paths(default, null) = 0;
+	public private(set) var paths = 0;
 
 	public function new() {
 		scopeSlots = emptySlots(InitialSlots);
@@ -257,7 +257,7 @@ private class KeyTable {
 
 	static function placeScope(slots:Array<Null<Slot>>, scope:Slot):Void {
 		var parent = scope.parent;
-		if (parent == null) throw new Exception("The root scope is not held in its table");
+		if (parent == null) throw Exception("The root scope is not held in its table");
 		var mask = slots.length - 1, slot = @:privateAccess Slot.slotHash(parent, scope.key) & mask;
 		while (slots[slot] != null) slot = (slot + 1) & mask;
 		slots[slot] = scope;
@@ -360,21 +360,19 @@ internal class KeyHash {
 	static inline var SeedB = 0x2545f491;
 	static inline var PrimeA = 16777619;
 
-	public var a(default, null):Int = SeedA;
-	public var b(default, null):Int = SeedB;
+	public private(set) var a:Int = SeedA;
+	public private(set) var b:Int = SeedB;
 
 	public function new() {}
 
-	public function reset():KeyHash {
-		a = SeedA;
-		b = SeedB;
-		return this;
+	public function reset():KeyHash {a = SeedA;
+	b = SeedB;
+	return this;
 	}
 
-	public function addInt(value:Int):KeyHash {
-		a = (a ^ value) * PrimeA;
-		b ^= value + 0x9e3779b9 + (b << 6) + (b >>> 2);
-		return this;
+	public function addInt(value:Int):KeyHash {a = (a ^ value) * PrimeA;
+	b ^= value + 0x9e3779b9 + (b << 6) + (b >>> 2);
+	return this;
 	}
 
 	public function addBool(value:Bool):KeyHash

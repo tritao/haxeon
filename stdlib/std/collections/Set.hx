@@ -9,11 +9,11 @@ class Set<T:Hashable> {
 
 	/** An empty set. */
 	public function new()
-		entries = new HashMap<T, Bool>();
+		entries = HashMap<T, Bool>();
 
 	/** A set of `values`, each kept once. */
 	public static function of<T:Hashable>(values:Array<T>):Set<T> {
-		var result = new Set<T>();
+		var result = Set<T>();
 		result.entries.reserve(values.length);
 		for (value in values)
 			result.entries.set(value, true);
@@ -50,7 +50,7 @@ class Set<T:Hashable> {
 
 	/** A set of the same values, which changes apart from this one. */
 	public function copy():Set<T> {
-		var result = new Set<T>();
+		var result = Set<T>();
 		result.entries = entries.copy();
 		return result;
 	}

@@ -10,7 +10,7 @@ abstract Toggle(BinaryControl) to BinaryControl {
 	public function new(label:String, checked:Bool = false,
 			?onChange:Bool->Void, ?style:LayoutStyle, ?accessibilityLabel:String, indeterminate:Bool = false,
 			enabled:Bool = true, ?styleId:String) {
-		this = new BinaryControl(label, checked, true, onChange, style, accessibilityLabel, indeterminate, enabled,
+		this = BinaryControl(label, checked, true, onChange, style, accessibilityLabel, indeterminate, enabled,
 			styleId);
 	}
 

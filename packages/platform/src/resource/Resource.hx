@@ -33,7 +33,7 @@ class Resource {
 
 	/** Returns the ABI value for a synchronous NativeKit call. */
 	public function nativeValue():ResourceValue {
-		var value = new ResourceValue {
+		var value = ResourceValue {
 			struct_size = ResourceValue.byteSize(),
 			flags = flags,
 			uri = uri,

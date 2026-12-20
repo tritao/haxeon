@@ -24,17 +24,17 @@ class BytesBuffer {
 	var shared = false;
 
 	/** The number of bytes added so far. */
-	public var length(get, never):Int;
+	public var length:Int {
+		get return pos;
+	}
 
 	/** An empty buffer with room for at least `initialCapacity` bytes. */
 	public function new(initialCapacity:Int = 64) {
 		if (initialCapacity <= 0)
-			throw new Exception('BytesBuffer initial capacity must be positive, got $initialCapacity');
+			throw Exception('BytesBuffer initial capacity must be positive, got $initialCapacity');
 		b = Bytes.alloc(initialCapacity);
 	}
 
-	function get_length():Int
-		return pos;
 
 	/** Empties the buffer, keeping its storage for reuse unless `getBytes` shared it. */
 	public function reset():Void
@@ -43,14 +43,14 @@ class BytesBuffer {
 	/** Ensures room for `count` more bytes without advancing `length`. */
 	public function ensure(count:Int):Void {
 		if (count < 0)
-			throw new Exception('BytesBuffer count must not be negative, got $count');
+			throw Exception('BytesBuffer count must not be negative, got $count');
 		room(count);
 	}
 
 	/** Reserves `count` bytes, advances `length` by `count`, and returns the starting offset. */
 	public function reserve(count:Int):Int {
 		if (count < 0)
-			throw new Exception('BytesBuffer count must not be negative, got $count');
+			throw Exception('BytesBuffer count must not be negative, got $count');
 		room(count);
 		var offset = pos;
 		pos += count;
@@ -64,7 +64,7 @@ class BytesBuffer {
 	/** New storage with room for `extra` more bytes, holding what was added. */
 	function grow(bytes:Bytes, extra:Int):Bytes {
 		if (extra < 0 || extra > 0x7fffffff - pos)
-			throw new Exception("BytesBuffer capacity overflow");
+			throw Exception("BytesBuffer capacity overflow");
 		shared = false;
 		var needed = pos + extra;
 		var capacity = bytes.length < 64 ? 64 : bytes.length;
@@ -148,8 +148,7 @@ class BytesBuffer {
 		return b;
 
 	/** The bytes added so far, without copying them. */
-	public function getBytes():Bytes {
-		shared = true;
-		return Bytes.view(b, 0, pos);
+	public function getBytes():Bytes {shared = true;
+	return Bytes.view(b, 0, pos);
 	}
 }

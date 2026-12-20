@@ -28,10 +28,10 @@ import haxeon.ui.theme.ThemeTokens;
 */
 struct SplitView implements Stateful<SplitState> implements Equatable {
 	/** The kind of component it is, "split-view". */
-	public static final Kind = new StyleType("split-view");
+	public static final Kind = StyleType("split-view");
 
 	/** The style type of the divider, "split-divider". */
-	public static final DividerType = new StyleType("split-divider");
+	public static final DividerType = StyleType("split-divider");
 
 	/** The theme's rules for the divider, over its tokens. */
 	public static final Rules:Array<StyleRule> = [
@@ -98,16 +98,16 @@ struct SplitView implements Stateful<SplitState> implements Equatable {
 			maximumExtent:Float = 480.0, collapsed:Bool = false, dividerExtent:Float = 8.0, ?dividerVisualExtent:Float,
 			dividerHairline:Bool = false, ?style:LayoutStyle, ?dividerStyle:LayoutStyle, ?onResize:Float->Void,
 			?onCollapsedChanged:Bool->Void) {
-		if (leading == null || trailing == null) throw new Exception("SplitView requires leading and trailing views");
+		if (leading == null || trailing == null) throw Exception("SplitView requires leading and trailing views");
 		if (!finite(extent)
 			|| !finite(minimumExtent) || !finite(maximumExtent) || !finite(dividerExtent)
 			|| minimumExtent < 0.0 || maximumExtent < minimumExtent
 			|| dividerExtent < 0.0
 			|| (dividerVisualExtent != null
 			&& (!finite(dividerVisualExtent) || dividerVisualExtent < 0.0 || dividerVisualExtent > dividerExtent)))
-			throw new Exception("SplitView extent policy is invalid");
-		this.leading = new Child(leading);
-		this.trailing = new Child(trailing);
+			throw Exception("SplitView extent policy is invalid");
+		this.leading = Child(leading);
+		this.trailing = Child(trailing);
 		this.orientation = orientation;
 		this.resizableSide = resizableSide;
 		this.minimumExtent = minimumExtent;
@@ -117,8 +117,8 @@ struct SplitView implements Stateful<SplitState> implements Equatable {
 		this.dividerHairline = dividerHairline;
 		this.extent = extent.clamp(minimumExtent, maximumExtent);
 		this.collapsed = collapsed;
-		this.onResize = onResize == null ? null : new Handler(onResize);
-		this.onCollapsedChanged = onCollapsedChanged == null ? null : new Handler(onCollapsedChanged);
+		this.onResize = onResize == null ? null : Handler(onResize);
+		this.onCollapsedChanged = onCollapsedChanged == null ? null : Handler(onCollapsedChanged);
 		this.style = defaultStyle().overriddenBy(style);
 		this.dividerStyle = defaultDividerStyle().overriddenBy(dividerStyle);
 	}
@@ -127,7 +127,7 @@ struct SplitView implements Stateful<SplitState> implements Equatable {
 		return Kind;
 
 	public function createState(context:BuildContext):SplitState
-		return new SplitState(extent, collapsed);
+		return SplitState(extent, collapsed);
 
 	public function updateState(pane:SplitState):Void
 		pane.adopt(extent, collapsed);
@@ -149,7 +149,7 @@ struct SplitView implements Stateful<SplitState> implements Equatable {
 		var leadingPaneStyle = leadingPane.style;
 		leadingPaneStyle.visible = !collapsed || resizableSide != SplitSide.Leading;
 		leadingPane.style = leadingPaneStyle;
-		var leadingNode = context.withSlot(new Key("leading"), () -> {
+		var leadingNode = context.withSlot(Key("leading"), () -> {
 			return leading.view.build(context);
 		});
 		leadingPane.add(paneContent(context, "leading-content", leadingNode));
@@ -157,7 +157,7 @@ struct SplitView implements Stateful<SplitState> implements Equatable {
 
 		if (dividerExtent > 0.0) {
 			var dividerId = context.id("divider");
-			var dividerIdentity = new StyleIdentity(DividerType);
+			var dividerIdentity = StyleIdentity(DividerType);
 			var dividerComputed = context.resolveStyled(dividerId, dividerIdentity, dividerLayoutStyle(horizontal));
 			var divider = context.createResolvedNode(dividerId, LayoutVisualKind.Box,
 				dividerComputed.toNodeStyle());
@@ -167,7 +167,7 @@ struct SplitView implements Stateful<SplitState> implements Equatable {
 				var dividerStyle = divider.style;
 				dividerStyle.background = Color.rgba(0, 0, 0, 0);
 				divider.style = dividerStyle;
-				var lineStyle = new LayoutStyle {
+				var lineStyle = LayoutStyle {
 					width = horizontal ? LayoutAxis.fixed(dividerExtent) : LayoutAxis.stretch(),
 					height = horizontal ? LayoutAxis.stretch() : LayoutAxis.fixed(dividerExtent)
 				};
@@ -181,7 +181,7 @@ struct SplitView implements Stateful<SplitState> implements Equatable {
 					if (scale == 0) return;
 					var center = horizontal ? geometry.width / 2 : geometry.height / 2;
 					// Snapped to device pixels where it is, which it maps to the viewport for, so it paints again as it moves.
-					var placed = geometry.localToViewport(horizontal ? new Point(center, 0.0) : new Point(0.0,
+					var placed = geometry.localToViewport(horizontal ? Point(center, 0.0) : Point(0.0,
 						center));
 					var device = (horizontal ? placed.x : placed.y) * density;
 					var start = center + (device.round().toInt() - device) / scale;
@@ -190,8 +190,8 @@ struct SplitView implements Stateful<SplitState> implements Equatable {
 					// antialias fringes. A tiny outset survives float conversion before
 					// its inward pixel snap; the resulting narrow rectangle is one pixel.
 					var epsilon = thickness * 0.001;
-					canvas.drawRectBorder(horizontal ? new haxeon.ui.Rect(start - epsilon,
-						0, thickness + 2 * epsilon, geometry.height) : new haxeon.ui.Rect(0,
+					canvas.drawRectBorder(horizontal ? haxeon.ui.Rect(start - epsilon,
+						0, thickness + 2 * epsilon, geometry.height) : haxeon.ui.Rect(0,
 						start - epsilon,
 						geometry.width,
 						thickness + 2 * epsilon),
@@ -200,7 +200,7 @@ struct SplitView implements Stateful<SplitState> implements Equatable {
 				});
 				divider.add(line);
 			} else if (dividerVisualExtent < dividerExtent) {
-				var visualStyle = new LayoutStyle {
+				var visualStyle = LayoutStyle {
 					width = horizontal ? LayoutAxis.fixed(dividerVisualExtent) : LayoutAxis.grow(),
 					height = horizontal ? LayoutAxis.grow() : LayoutAxis.fixed(dividerVisualExtent),
 					background = divider.style.background
@@ -222,7 +222,7 @@ struct SplitView implements Stateful<SplitState> implements Equatable {
 			divider.focusable = true;
 			divider.cursor = horizontal ? CursorShape.HorizontalResize : CursorShape.VerticalResize;
 			var sideName = resizableSide == SplitSide.Leading ? "Leading" : "Trailing";
-			var dividerSemantics = new Semantics(AccessibilityRole.Separator, '$sideName pane divider',
+			var dividerSemantics = Semantics(AccessibilityRole.Separator, '$sideName pane divider',
 				actions: AccessibilityAction.Increment | AccessibilityAction.Decrement,
 				numericValue: bounded(pane.extent), numericMinimum: minimumExtent, numericMaximum: maximumExtent);
 			divider.semantics = dividerSemantics;
@@ -230,7 +230,7 @@ struct SplitView implements Stateful<SplitState> implements Equatable {
 			if (dividerHairline) {
 				// A zero-sized flow anchor marks the shared pane edge. Only the
 				// absolute hit target overlaps the panes; no resize gutter is reserved.
-				var anchorStyle = new LayoutStyle {
+				var anchorStyle = LayoutStyle {
 					width = horizontal ? LayoutAxis.percent(0) : LayoutAxis.grow(),
 					height = horizontal ? LayoutAxis.grow() : LayoutAxis.percent(0)
 				};
@@ -255,7 +255,7 @@ struct SplitView implements Stateful<SplitState> implements Equatable {
 		var trailingPaneStyle = trailingPane.style;
 		trailingPaneStyle.visible = !collapsed || resizableSide != SplitSide.Trailing;
 		trailingPane.style = trailingPaneStyle;
-		var trailingNode = context.withSlot(new Key("trailing"), () -> {
+		var trailingNode = context.withSlot(Key("trailing"), () -> {
 			return trailing.view.build(context);
 		});
 		trailingPane.add(paneContent(context, "trailing-content", trailingNode));
@@ -330,7 +330,7 @@ struct SplitView implements Stateful<SplitState> implements Equatable {
 
 	/** Keep nested floating content in its pane's layer, below the resize chrome. */
 	function paneContent(context:BuildContext, key:String, content:ViewRoot):RenderNode {
-		var style = new LayoutStyle {
+		var style = LayoutStyle {
 			width = LayoutAxis.grow(),
 			height = LayoutAxis.grow(),
 			positioning = haxeon.ui.LayoutStyle.LayoutPositioning.Absolute,
@@ -343,7 +343,7 @@ struct SplitView implements Stateful<SplitState> implements Equatable {
 	}
 
 	function paneStyle(horizontal:Bool, resizable:Bool, paneExtent:Float):LayoutStyle {
-		var result = new LayoutStyle();
+		var result = LayoutStyle();
 		if (horizontal) {
 			result.width = resizable ? extentAxis(paneExtent) : LayoutAxis.grow();
 			result.height = LayoutAxis.grow();
@@ -376,12 +376,12 @@ struct SplitView implements Stateful<SplitState> implements Equatable {
 	}
 
 	static function defaultStyle():LayoutStyle {
-		var result = new LayoutStyle {width = LayoutAxis.grow(), height = LayoutAxis.grow()};
+		var result = LayoutStyle {width = LayoutAxis.grow(), height = LayoutAxis.grow()};
 		return result;
 	}
 
 	static function defaultDividerStyle():LayoutStyle {
-		return new LayoutStyle();
+		return LayoutStyle();
 	}
 
 

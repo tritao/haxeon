@@ -27,7 +27,7 @@ class RuntimeError extends Exception {
 			case 3: RuntimeErrorKind.InvalidLength;
 			default: RuntimeErrorKind.InvalidState;
 		};
-		throw new RuntimeError(found, message != null ? message : defaultMessage(found));
+		throw RuntimeError(found, message != null ? message : defaultMessage(found));
 	}
 
 	/**

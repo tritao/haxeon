@@ -29,7 +29,7 @@ final class StyleScope {
 
 	/** `sheet` scoped within `outer`, its token values read from `tokens`, which a tracked build then depends on. */
 	public function new(sheet:StyleSheet, outer:Null<StyleScope>, tokens:ThemeTokens) {
-		if (sheet == null || tokens == null) throw new Exception("Style scopes require a sheet and theme tokens");
+		if (sheet == null || tokens == null) throw Exception("Style scopes require a sheet and theme tokens");
 		this.sheet = sheet;
 		this.outer = outer;
 		revision = sheet.revision;

@@ -42,9 +42,9 @@ class AppLoop implements Disposable {
 	var submittedTiming:Null<SurfaceFrameTiming>;
 	var frameRan = false;
 	#if wasm
-	public var browserWakeDelay(default, null) = Math.POSITIVE_INFINITY;
-	public var browserSubmissions(default, null) = 0;
-	public var browserPresentations(default, null) = 0;
+	public private(set) var browserWakeDelay = Math.POSITIVE_INFINITY;
+	public private(set) var browserSubmissions = 0;
+	public private(set) var browserPresentations = 0;
 	#end
 	var lastFrameAt:Null<Float>;
 	var stopped = false;
@@ -57,17 +57,17 @@ class AppLoop implements Disposable {
 	var failure:Null<Exception>;
 
 	/** Whether a frame has reached the screen yet. */
-	public var firstFramePresented(default, null) = false;
+	public private(set) var firstFramePresented = false;
 
 	@:allow(haxeon.platform.app.Runtime)
 	private function new(events:EventPump, surface:Surface, app:App, recorder:Null<FrameRecorder>,
 			?poll:Void->Float, ?limit:FrameLimit) {
-		loop = new EventLoop(events);
+		loop = EventLoop(events);
 		this.surface = surface;
 		this.app = app;
 		this.recorder = recorder;
 		this.poll = poll;
-		this.limit = limit ?? new FrameLimit(0);
+		this.limit = limit ?? FrameLimit(0);
 		#if !wasm
 		publications = livePublications(events);
 		#end
@@ -93,7 +93,7 @@ class AppLoop implements Disposable {
 						case Err(Cancelled | SurfaceLost):
 							if (!stopped && !app.shouldQuit()) surface.requestFrame();
 						case Err(error):
-							fail(new NativeKitException(error, "AppLoop.frame", 0));
+							fail(NativeKitException(error, "AppLoop.frame", 0));
 					}
 					requestRedraw();
 				}
@@ -293,7 +293,7 @@ class AppLoop implements Disposable {
 			var now = timeSeconds ?? PlatformClock.now();
 			var previous = lastFrameAt;
 			var delta = previous == null ? 0.0 : (now - previous).min(maxFrameDeltaSeconds).max(0.0);
-			var tick = new FrameTick(now, width, height, delta);
+			var tick = FrameTick(now, width, height, delta);
 			var timing = recorder == null ? null : recorder.begin(surface, tick.timeSeconds);
 			var frame = surface.acquireFrame();
 			defer {

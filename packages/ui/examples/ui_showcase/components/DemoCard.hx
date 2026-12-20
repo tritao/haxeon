@@ -13,16 +13,16 @@ import haxeon.ui.widgets.text.Text;
 class DemoCard {
 	public static function build(key:String, title:String, value:String, description:String,
 			style:LayoutStyle, eyebrowColor:Color):Column
-		return withDescription(key, title, value, new Text(description, null, null, null, TextRole.Caption), style,
+		return withDescription(key, title, value, Text(description, null, null, null, TextRole.Caption), style,
 			eyebrowColor);
 
 	/** A card whose description is a view of its own, such as a caption that follows live readings. */
 	public static function withDescription(key:String, title:String, value:String, description:View,
 			style:LayoutStyle, eyebrowColor:Color):Column {
-		return new Column([
-			new Keyed("eyebrow", new Text(title, null, eyebrowColor, null, TextRole.Label)),
-			new Keyed("value", new Text(value, null, null, null, TextRole.Heading)),
-			new Keyed("description", description)
+		return Column([
+			Keyed("eyebrow", Text(title, null, eyebrowColor, null, TextRole.Label)),
+			Keyed("value", Text(value, null, null, null, TextRole.Heading)),
+			Keyed("description", description)
 		], style);
 	}
 }

@@ -12,7 +12,7 @@ class EditHistory implements Observable {
 	 * Identifies the saved-content state: it changes only with edits that affect persistence, and undoing back gives
 	 * the earlier token again.
 	 */
-	public var persistentStateToken(default, null):Int = 0;
+	public private(set) var persistentStateToken:Int = 0;
 	var coalescingAllowed:Bool = true;
 
 	/** The most undo entries kept, or zero for no limit. */
@@ -22,18 +22,18 @@ class EditHistory implements Observable {
 	public final maxEstimatedBytes:Int;
 
 	/** The memory the entries retain, estimated from their operations. */
-	public var estimatedRetainedBytes(default, null):Int;
+	public private(set) var estimatedRetainedBytes:Int;
 
 	/** Identifies the current state; undoing back to a state gives its token again. */
-	public var stateToken(default, null):Int;
+	public private(set) var stateToken:Int;
 
 	/** Counts changes to the history, so views of it rebuild. */
-	public var revision(default, null):Int;
+	public private(set) var revision:Int;
 
 	/** A zero limit means unlimited. Project documents opt into explicit limits. */
 	public function new(?maxOperations:Int = 0, ?maxEstimatedBytes:Int = 0) {
 		if (maxOperations < 0 || maxEstimatedBytes < 0)
-			throw new Exception("Edit history limits cannot be negative");
+			throw Exception("Edit history limits cannot be negative");
 		undoStack = [];
 		redoStack = [];
 		activeTransaction = null;
@@ -46,28 +46,30 @@ class EditHistory implements Observable {
 	}
 
 	/** Whether there is an entry to undo. */
-	public var canUndo(get, never):Bool;
-	inline function get_canUndo():Bool {
-		var _ = revision;
-		return undoStack.length > 0;
+	public var canUndo:Bool {
+		inline get {
+			var _ = revision;
+			return undoStack.length > 0;
+		}
 	}
 
 	/** Whether there is an entry to redo. */
-	public var canRedo(get, never):Bool;
-	inline function get_canRedo():Bool {
-		var _ = revision;
-		return redoStack.length > 0;
+	public var canRedo:Bool {
+		inline get {
+			var _ = revision;
+			return redoStack.length > 0;
+		}
 	}
 
 	/** How many entries can be undone. */
-	public var undoCount(get, never):Int;
-	inline function get_undoCount():Int
-		return undoStack.length;
+	public var undoCount:Int {
+		inline get return undoStack.length;
+	}
 
 	/** How many entries can be redone. */
-	public var redoCount(get, never):Int;
-	inline function get_redoCount():Int
-		return redoStack.length;
+	public var redoCount:Int {
+		inline get return redoStack.length;
+	}
 
 	/** The label of the entry `undo` would undo, or null. */
 	public function undoLabel():Null<String>
@@ -81,7 +83,7 @@ class EditHistory implements Observable {
 	public function apply(operation:EditOperation, ?coalesceKey:String):Bool {
 		ensureNoActiveTransaction();
 		if (operation == null)
-			throw new Exception("Edit history cannot apply null operations");
+			throw Exception("Edit history cannot apply null operations");
 		if (exceedsSingleOperationBudget(operation))
 			return false;
 		operation.apply();
@@ -93,7 +95,7 @@ class EditHistory implements Observable {
 	public function record(operation:EditOperation, ?coalesceKey:String):Bool {
 		ensureNoActiveTransaction();
 		if (operation == null)
-			throw new Exception("Edit history cannot record null operations");
+			throw Exception("Edit history cannot record null operations");
 		if (exceedsSingleOperationBudget(operation)) {
 			// record() follows a caller mutation, so roll it back when it cannot be retained.
 			operation.undo();
@@ -106,12 +108,12 @@ class EditHistory implements Observable {
 	/** Begins a transaction for a compound edit or a continuous drag. */
 	public function begin(label:String, ?coalesceKey:String):EditTransaction {
 		if (label == null || label.isEmpty())
-			throw new Exception("Edit transactions require a label");
+			throw Exception("Edit transactions require a label");
 		if (coalesceKey != null && coalesceKey.isEmpty())
-			throw new Exception("Edit transaction coalescing keys cannot be empty");
+			throw Exception("Edit transaction coalescing keys cannot be empty");
 		if (activeTransaction != null)
-			throw new Exception("Edit history does not support nested transactions");
-		var result = new EditTransaction(this, label, coalesceKey);
+			throw Exception("Edit history does not support nested transactions");
+		var result = EditTransaction(this, label, coalesceKey);
 		activeTransaction = result;
 		return result;
 	}
@@ -163,7 +165,7 @@ class EditHistory implements Observable {
 	@:allow(haxeon.ui.editing.EditTransaction)
 	function commitTransaction(transaction:EditTransaction):Bool {
 		if (activeTransaction != transaction)
-			throw new Exception("Edit transaction does not belong to this history");
+			throw Exception("Edit transaction does not belong to this history");
 		activeTransaction = null;
 		var operations = transaction.operationList();
 		if (operations.length == 0)
@@ -182,7 +184,7 @@ class EditHistory implements Observable {
 		}
 		var affectsPersistence = false;
 		for (operation in operations) if (operation.affectsPersistence) affectsPersistence = true;
-		var composite = new EditOperation(transaction.label,
+		var composite = EditOperation(transaction.label,
 			() -> {
 				for (operation in operations)
 					operation.apply();
@@ -207,7 +209,7 @@ class EditHistory implements Observable {
 	@:allow(haxeon.ui.editing.EditTransaction)
 	function cancelTransaction(transaction:EditTransaction):Bool {
 		if (activeTransaction != transaction)
-			throw new Exception("Edit transaction does not belong to this history");
+			throw Exception("Edit transaction does not belong to this history");
 		activeTransaction = null;
 		var operations = transaction.operationList();
 		var index = operations.length - 1;
@@ -293,7 +295,7 @@ class EditHistory implements Observable {
 
 	function ensureNoActiveTransaction():Void {
 		if (activeTransaction != null)
-			throw new Exception("Edit history has an open transaction");
+			throw Exception("Edit history has an open transaction");
 	}
 }
 
@@ -308,7 +310,7 @@ class EditOperation {
 	/** Merges this operation into the previous one when both have the same key, so a run of edits undoes as one step. */
 	public final coalesceKey:Null<String>;
 	/** Approximate bytes retained by this operation and its captured undo data. */
-	public var estimatedRetainedBytes(default, null):Int;
+	public private(set) var estimatedRetainedBytes:Int;
 	/** Optional caller-owned value used by a coalescing callback. */
 	public final mergeData:Dynamic;
 	var applyAction:Void->Void;
@@ -329,9 +331,9 @@ class EditOperation {
 			?coalesceKey:String, ?merge:EditOperation->Bool, ?mergeData:Dynamic,
 			?estimatedRetainedBytes:Int = 256, affectsPersistence:Bool = true) {
 		if (label == null || label.isEmpty() || apply == null || undo == null)
-			throw new Exception("Edit operations require a label, apply action, and undo action");
+			throw Exception("Edit operations require a label, apply action, and undo action");
 		if (coalesceKey != null && coalesceKey.isEmpty())
-			throw new Exception("Edit coalescing keys cannot be empty");
+			throw Exception("Edit coalescing keys cannot be empty");
 		this.label = label;
 		this.affectsPersistence = affectsPersistence;
 		this.applyAction = apply;
@@ -340,7 +342,7 @@ class EditOperation {
 		this.mergeAction = merge;
 		this.mergeData = mergeData;
 		if (estimatedRetainedBytes < 0)
-			throw new Exception("Edit operation retained-byte estimates cannot be negative");
+			throw Exception("Edit operation retained-byte estimates cannot be negative");
 		this.estimatedRetainedBytes = estimatedRetainedBytes;
 		transactionOperations = null;
 		beforeStateToken = -1;
@@ -362,14 +364,14 @@ class EditOperation {
 	 */
 	public function replaceActions(@:escaping apply:Void->Void, @:escaping undo:Void->Void):Void {
 		if (apply == null || undo == null)
-			throw new Exception("Merged edit actions cannot be null");
+			throw Exception("Merged edit actions cannot be null");
 		applyAction = apply;
 		undoAction = undo;
 	}
 
 	@:allow(haxeon.ui.editing.EditHistory)
 	function setEstimatedRetainedBytes(bytes:Int):Void {
-		if (bytes < 0) throw new Exception("Edit operation retained-byte estimates cannot be negative");
+		if (bytes < 0) throw Exception("Edit operation retained-byte estimates cannot be negative");
 		estimatedRetainedBytes = bytes;
 	}
 
@@ -404,7 +406,7 @@ class EditTransaction {
 	public function apply(operation:EditOperation):Bool {
 		ensureOpen();
 		if (operation == null)
-			throw new Exception("Edit transactions cannot apply null operations");
+			throw Exception("Edit transactions cannot apply null operations");
 		operation.apply();
 		operations.push(operation);
 		return true;
@@ -414,7 +416,7 @@ class EditTransaction {
 	public function record(operation:EditOperation):Bool {
 		ensureOpen();
 		if (operation == null)
-			throw new Exception("Edit transactions cannot record null operations");
+			throw Exception("Edit transactions cannot record null operations");
 		operations.push(operation);
 		return true;
 	}
@@ -439,6 +441,6 @@ class EditTransaction {
 
 	function ensureOpen():Void {
 		if (closed)
-			throw new Exception("Edit transaction is already closed");
+			throw Exception("Edit transaction is already closed");
 	}
 }

@@ -22,7 +22,7 @@ class EventEmitter<T> {
 
 	/** Creates a new emitter with no connected listeners. */
 	public function new()
-		event = new Event<T>(this);
+		event = Event<T>(this);
 
 	/**
 	 * Synchronously delivers `payload` to every listener connected when `emit` starts, in connection order.
@@ -67,10 +67,10 @@ class EventEmitter<T> {
 		return activeCount;
 
 	internal function addListener(@:escaping handler:T->Void):Connection {
-		var slot = new EventSlot<T>(this, handler);
+		var slot = EventSlot<T>(this, handler);
 		slots.push(slot);
 		activeCount++;
-		return new Connection(slot);
+		return Connection(slot);
 	}
 
 	internal function removeSlot(slot:EventSlot<T>):Void {

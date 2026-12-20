@@ -12,13 +12,13 @@ import std.time.TimeSource;
  */
 class RpcHandshake {
 	/** The established connection, once the handshake has succeeded; it then owns the transport. */
-	public var connection(default, null):Null<RpcConnection>;
+	public private(set) var connection:Null<RpcConnection>;
 
 	/** Why the handshake failed, once it has. */
-	public var failure(default, null):Null<RpcError>;
+	public private(set) var failure:Null<RpcError>;
 
 	/** The peer's application version string, once its Hello or Welcome has arrived. */
-	public var remoteApplication(default, null):Null<String>;
+	public private(set) var remoteApplication:Null<String>;
 
 	/** When the handshake times out with `HandshakeTimeout`, `options.timeoutMs` after it started. */
 	public final deadline:Instant;
@@ -58,8 +58,8 @@ class RpcHandshake {
 			offered:Array<String>):RpcHandshake {
 		for (capability in offered)
 			if (options.offered().indexOf(capability) < 0)
-				throw new Exception("Handshake cannot widen policy");
-		return new RpcHandshake(transport, time, options, true, offered, null);
+				throw Exception("Handshake cannot widen policy");
+		return RpcHandshake(transport, time, options, true, offered, null);
 	}
 
 	/** Authorization authenticates application-level policy: `authorize` takes the peer's application and the agreed
@@ -67,7 +67,7 @@ class RpcHandshake {
 	 * completed by the adapter before this handshake is constructed. */
 	public static function server(transport:MessageTransport, time:TimeSource, options:RpcPeerOptions,
 			@:escaping ?authorize:(String, Array<String>) -> Result<Void, RpcError>):RpcHandshake {
-		return new RpcHandshake(transport, time, options, false, options.offered(), authorize);
+		return RpcHandshake(transport, time, options, false, options.offered(), authorize);
 	}
 
 	/** Whether the handshake has ended: with `connection` when it succeeded, `failure` when it did not. */
@@ -133,7 +133,7 @@ class RpcHandshake {
 	}
 
 	function establish():Void {
-		connection = new RpcConnection(transport, time, options.maxMessageBytes, options.maxCalls,
+		connection = RpcConnection(transport, time, options.maxMessageBytes, options.maxCalls,
 			options.maxQueuedBytes);
 		done = true;
 	}

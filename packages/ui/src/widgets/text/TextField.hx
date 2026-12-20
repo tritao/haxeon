@@ -66,7 +66,7 @@ import std.process.OperatingSystem;
  */
 struct TextField implements Stateful<TextFieldState> implements Equatable {
 	/** The style type of text fields, "text-field"; `TextInput` gives its root it too. */
-	public static final Kind = new StyleType("text-field");
+	public static final Kind = StyleType("text-field");
 
 	/** The ID style rules select it by, or null. */
 	public final styleId:Null<String>;
@@ -86,7 +86,7 @@ struct TextField implements Stateful<TextFieldState> implements Equatable {
 	];
 
 	/* A text color the field was given. */
-	static final LocalTextColorSource = new StyleSource("local", "text-field", -1, "local");
+	static final LocalTextColorSource = StyleSource("local", "text-field", -1, "local");
 
 	/** Shared only by internal read-only selection paths. */
 	static final NoAdditionalSelections:Array<TextSelection> = [];
@@ -279,7 +279,7 @@ struct TextField implements Stateful<TextFieldState> implements Equatable {
 			?trailing:View, ?styleId:String) {
 		this.styleId = styleId;
 		if (onEdit != null
-			&& document == null) throw new Exception("Transaction callbacks require a shared EditorKit document");
+			&& document == null) throw Exception("Transaction callbacks require a shared EditorKit document");
 		this.value = value == null ? "" : value;
 		this.onChange = onChange;
 		this.style = style ?? defaultStyle(multiline);
@@ -371,7 +371,7 @@ struct TextField implements Stateful<TextFieldState> implements Equatable {
 
 
 	public function createState(context:BuildContext):TextFieldState
-		return new TextFieldState();
+		return TextFieldState();
 
 	public function body(context:BuildContext, state:TextFieldState):ViewRoot
 		return buildField(context, context.rootId("field"), state);
@@ -387,7 +387,7 @@ struct TextField implements Stateful<TextFieldState> implements Equatable {
 		paragraph = paragraph.withWrap(wrap == null ? (multiline ? TextWrap.WordCharacter : TextWrap.None) : wrap);
 		var fonts = context.fonts;
 		if (fonts == null
-			|| fonts.isDisposed()) throw new Exception("Text fields require fonts on their build context");
+			|| fonts.isDisposed()) throw Exception("Text fields require fonts on their build context");
 		var editor = state.editorFor(fonts, value, resolvedTextStyle, paragraph, document);
 		// The editor is a mutable resource: the body depends on its version, which every change below bumps.
 		editor.version.value;
@@ -415,13 +415,13 @@ struct TextField implements Stateful<TextFieldState> implements Equatable {
 			if (selection.anchor == selection.focus) hasAdditionalCaret = true;
 			if (selection.anchor > editor.documentLength()
 				|| selection.focus > editor.documentLength())
-				throw new Exception("Additional selection is outside the document");
+				throw Exception("Additional selection is outside the document");
 		}
 		editor.updateStyle(resolvedTextStyle, paragraph);
 		editor.configurePresentation(colorRangeProvider, decorationProvider, presentationRevision);
 
 		var authored = enabled ? StyleState.empty() : StyleState.Disabled;
-		var identity = new StyleIdentity(Kind, styleId, classes);
+		var identity = StyleIdentity(Kind, styleId, classes);
 		var computed = context.resolveStyled(id, identity, style, authored, null);
 		if (textColor != null) {
 			var edited = computed.edit();
@@ -449,8 +449,8 @@ struct TextField implements Stateful<TextFieldState> implements Equatable {
 			readOnly ? semanticActions.remove(AccessibilityAction.SetValue) : semanticActions);
 		node.liveSemantics = editor.liveSemantics();
 
-		var textNodeStyle = new LayoutStyle {width = LayoutAxis.grow(), height = LayoutAxis.grow(), zIndex = 1};
-		var editorContentStyle = new LayoutStyle {
+		var textNodeStyle = LayoutStyle {width = LayoutAxis.grow(), height = LayoutAxis.grow(), zIndex = 1};
+		var editorContentStyle = LayoutStyle {
 			width = LayoutAxis.grow(),
 			height = LayoutAxis.grow(),
 			clipHorizontal = true,
@@ -459,7 +459,7 @@ struct TextField implements Stateful<TextFieldState> implements Equatable {
 		var editorContent = context.createNode(context.rootId("editor-content"), LayoutVisualKind.Box,
 			editorContentStyle);
 		if (decorationProvider != null) {
-			var backgroundStyle = new LayoutStyle {
+			var backgroundStyle = LayoutStyle {
 				width = LayoutAxis.grow(),
 				height = LayoutAxis.grow(),
 				positioning = LayoutPositioning.Absolute,
@@ -489,7 +489,7 @@ struct TextField implements Stateful<TextFieldState> implements Equatable {
 			&& !editor.focused && editor.documentLength() > 0 && colorRangeProvider == null
 			&& decorationProvider == null;
 		if (!showEllipsis && (editor.selectionStart != editor.selectionEnd || additionalSelections.length > 0)) {
-			var selectionStyle = new LayoutStyle {
+			var selectionStyle = LayoutStyle {
 				width = LayoutAxis.grow(),
 				height = LayoutAxis.grow(),
 				positioning = LayoutPositioning.Absolute,
@@ -516,7 +516,7 @@ struct TextField implements Stateful<TextFieldState> implements Equatable {
 		if (renderWhitespace != "off") {
 			// The painter retains the value independently of the rebuilt node.
 			var fieldBackground = node.style.background;
-			var whitespaceStyle = new LayoutStyle {
+			var whitespaceStyle = LayoutStyle {
 				width = LayoutAxis.grow(),
 				height = LayoutAxis.grow(),
 				positioning = LayoutPositioning.Absolute,
@@ -530,7 +530,7 @@ struct TextField implements Stateful<TextFieldState> implements Equatable {
 				if (editor.isDisposed()) return;
 				var visible = geometry.visibleLocalBounds();
 				var selections = additionalSelections.copy();
-				selections.push(new TextSelection(editor.selectionAnchor, editor.selectionFocus));
+				selections.push(TextSelection(editor.selectionAnchor, editor.selectionFocus));
 				var normal = whitespaceColor == null ? context.theme.tokens.textSecondary : whitespaceColor;
 				var editorBackground = fieldBackground.compositeOver(context.theme.tokens.surface);
 				var selectionFill = context.textInput.isOwner(id)
@@ -578,9 +578,9 @@ struct TextField implements Stateful<TextFieldState> implements Equatable {
 		var colorSource = computed.source(StyleProperty.TextColor);
 		var textNodeColor = showsPlaceholder ? context.theme.tokens.textSecondary : (colorSource != null
 			&& colorSource.layer != "framework" ? computed.getColor(StyleProperty.TextColor) : resolvedTextColor);
-		if (showEllipsis) textNode = new MiddleEllipsisText(editor.text,
+		if (showEllipsis) textNode = MiddleEllipsisText(editor.text,
 			false,
-			new TextStyleOverride(textNodeTextStyle.font,
+			TextStyleOverride(textNodeTextStyle.font,
 			textNodeTextStyle.fontSize,
 			textNodeTextStyle.letterSpacing,
 			textNodeTextStyle.fontWeight,
@@ -597,7 +597,7 @@ struct TextField implements Stateful<TextFieldState> implements Equatable {
 		}
 		editorContent.add(textNode);
 		if (!useTextNode) {
-			var measureStyle = new LayoutStyle {width = LayoutAxis.grow(), height = LayoutAxis.grow()};
+			var measureStyle = LayoutStyle {width = LayoutAxis.grow(), height = LayoutAxis.grow()};
 			var measureNode = context.createNode(context.rootId("editor-measure"), LayoutVisualKind.Custom,
 				measureStyle);
 			measureNode.hitTestSelf = false;
@@ -605,7 +605,7 @@ struct TextField implements Stateful<TextFieldState> implements Equatable {
 			editorContent.add(measureNode);
 		}
 		if (editor.focused) {
-			var paintStyle = new LayoutStyle {
+			var paintStyle = LayoutStyle {
 				width = LayoutAxis.grow(),
 				height = LayoutAxis.grow(),
 				positioning = LayoutPositioning.Absolute,
@@ -939,7 +939,7 @@ struct TextField implements Stateful<TextFieldState> implements Equatable {
 					};
 					if (editor.isDisposed() || !editor.focused || !latest().enabled || latest().readOnly) return;
 					if (!latest().multiline) {
-						var out = new std.text.StringBuilder();
+						var out = std.text.StringBuilder();
 						for (cp in pasted.codePoints()) if (cp != 10 && cp != 13) out.appendChar(cp);
 						pasted = out.toString();
 					}
@@ -1127,7 +1127,7 @@ struct TextField implements Stateful<TextFieldState> implements Equatable {
 		var screenTopY = transform.b * topX + transform.d * topY + transform.ty;
 		var screenBottomX = transform.a * bottomX + transform.c * bottomY + transform.tx;
 		var screenBottomY = transform.b * bottomX + transform.d * bottomY + transform.ty;
-		var caretRect = new Rect(screenTopX.min(screenBottomX),
+		var caretRect = Rect(screenTopX.min(screenBottomX),
 			screenTopY.min(screenBottomY),
 			absolute(screenBottomX - screenTopX).max(1.0),
 			absolute(screenBottomY - screenTopY).max(1.0));
@@ -1196,7 +1196,7 @@ struct TextField implements Stateful<TextFieldState> implements Equatable {
 
 	function publishSelection(editor:TextEditorState):Void {
 		var handler = onSelectionChange;
-		if (handler != null) handler(new TextSelection(editor.selectionAnchor,
+		if (handler != null) handler(TextSelection(editor.selectionAnchor,
 			editor.selectionFocus,
 			editor.selectionAnchorAffinity,
 			editor.selectionFocusAffinity));
@@ -1222,7 +1222,7 @@ struct TextField implements Stateful<TextFieldState> implements Equatable {
 			&& editor.compositionEnd >= editor.compositionStart
 			? editor.documentOffsets().sliceCodepoints(editor.compositionStart,
 			editor.compositionEnd) : "";
-		diagnostics(new TextEditorDiagnostics(id,
+		diagnostics(TextEditorDiagnostics(id,
 			label ?? "",
 			editor.focused,
 			editor.selectionStart,
@@ -1271,8 +1271,8 @@ struct TextField implements Stateful<TextFieldState> implements Equatable {
 			maxY:Float):Void {
 		canvas.translate(-editor.scrollOffsetX, -editor.scrollOffsetY);
 		for (selection in additional)
-			for (rect in editor.layout.selectionRects(new TextPosition(selection.anchor, selection.anchorAffinity),
-				new TextPosition(selection.focus, selection.focusAffinity),
+			for (rect in editor.layout.selectionRects(TextPosition(selection.anchor, selection.anchorAffinity),
+				TextPosition(selection.focus, selection.focusAffinity),
 				minY,
 				maxY)) canvas.fillRectIfPositive(rect,
 				active ? theme.textSelection : theme.textSelectionInactive);
@@ -1293,7 +1293,7 @@ struct TextField implements Stateful<TextFieldState> implements Equatable {
 		if (editor.scrollOffsetX != 0.0 || editor.scrollOffsetY != 0.0)
 			canvas.translate(-editor.scrollOffsetX, -editor.scrollOffsetY);
 		if (active && editor.compositionStart >= 0 && editor.compositionStart != editor.compositionEnd) {
-			for (rect in editor.compositionRects()) canvas.fillRectIfPositive(new Rect(rect.x,
+			for (rect in editor.compositionRects()) canvas.fillRectIfPositive(Rect(rect.x,
 				rect.y + rect.height - 1.0, rect.width, 1.0),
 				Color.rgba(0.95, 0.75, 0.24, 1.0));
 		}
@@ -1303,7 +1303,7 @@ struct TextField implements Stateful<TextFieldState> implements Equatable {
 			var caret = editor.layout.caretAt(selection.focus, selection.focusAffinity);
 			var topX = caret.x + caret.ascender * caret.slope;
 			var bottomX = caret.x + caret.descender * caret.slope;
-			canvas.fillRectIfPositive(new Rect(topX.min(bottomX),
+			canvas.fillRectIfPositive(Rect(topX.min(bottomX),
 				caret.y + caret.ascender.min(caret.descender),
 				absolute(bottomX - topX).max(1.0),
 				absolute(caret.descender - caret.ascender).max(1.0)),
@@ -1318,7 +1318,7 @@ struct TextField implements Stateful<TextFieldState> implements Equatable {
 			var x = topX.min(bottomX);
 			var y = topY.min(bottomY);
 			var height = absolute(bottomY - topY).max(1.0);
-			canvas.fillRectIfPositive(new Rect(x, y, absolute(bottomX - topX).max(1.0), height), theme.textCaret);
+			canvas.fillRectIfPositive(Rect(x, y, absolute(bottomX - topX).max(1.0), height), theme.textCaret);
 		}
 	}
 
@@ -1345,22 +1345,22 @@ struct TextField implements Stateful<TextFieldState> implements Equatable {
 		var minY = y0.min(y1).min(y2.min(y3));
 		var maxX = x0.max(x1).max(x2.max(x3));
 		var maxY = y0.max(y1).max(y2.max(y3));
-		return new TextRangeRect(rect.start, rect.end, minX, minY, maxX - minX, maxY - minY, rect.visualLeftIsStart);
+		return TextRangeRect(rect.start, rect.end, minX, minY, maxX - minX, maxY - minY, rect.visualLeftIsStart);
 	}
 
 	/** Builds an accessory with the field's style as its parent. */
 	static function buildAccessory(context:BuildContext, computed:ComputedStyle, slot:String, view:View):ViewRoot
-		return context.withStyleParent(computed, () -> context.buildKeyed(new Key(slot), view));
+		return context.withStyleParent(computed, () -> context.buildKeyed(Key(slot), view));
 
 	/**
 	 * The box a field has when it is given no style, a new one each call: 240 wide, 40 high (120 when `multiline`), padded,
 	 * with rounded corners and clipped across. A caller changes what it means and passes the result as the field's `style`.
 	 */
 	public static function defaultStyle(multiline:Bool = false):LayoutStyle {
-		var result = new LayoutStyle {
+		var result = LayoutStyle {
 			width = LayoutAxis.fixed(240.0),
 			height = LayoutAxis.fixed(multiline ? 120.0 : 40.0),
-			padding = new Insets(10.0, 8.0, 10.0, 8.0)
+			padding = Insets(10.0, 8.0, 10.0, 8.0)
 		};
 		result.radiusTopLeft = result.radiusTopRight = 5.0;
 		result.radiusBottomLeft = result.radiusBottomRight = 5.0;
@@ -1390,7 +1390,7 @@ class FieldControl implements View {
 		this.control = control;
 
 	public function build(context:BuildContext):ViewRoot {
-		var modifier = new RootModifier();
+		var modifier = RootModifier();
 		for (kind in STOPS)
 			modifier.on(kind, event -> event.stopPropagation());
 		return context.build(control, modifier);
@@ -1408,7 +1408,7 @@ internal class ReadOnlyTouchPanController implements Animation implements Dispos
 	public var startY:Float = 0.0;
 	public var lastX:Float = 0.0;
 	public var lastY:Float = 0.0;
-	public final velocity:VelocityTracker = new VelocityTracker();
+	public final velocity:VelocityTracker = VelocityTracker();
 
 	var flingX:Float = 0.0;
 	var flingY:Float = 0.0;
@@ -1495,9 +1495,9 @@ internal class ReadOnlyTouchPanController implements Animation implements Dispos
 /** A text field's state while it is mounted: its editor, made by its first build, and its pointer gestures. */
 class TextFieldState implements Disposable implements BuildCallbacks {
 	/** The field's editor, with its text, selection, history and layout; null until the field's first build. */
-	public var editor(default, null):Null<TextEditorState> = null;
+	public private(set) var editor:Null<TextEditorState> = null;
 
-	@:allow(haxeon.ui.widgets.text.TextField) final drag = new SelectionDragController();
+	@:allow(haxeon.ui.widgets.text.TextField) final drag = SelectionDragController();
 	var pan:Null<ReadOnlyTouchPanController> = null;
 
 	@:allow(haxeon.ui.widgets.text.TextField) function new() {}
@@ -1508,7 +1508,7 @@ class TextFieldState implements Disposable implements BuildCallbacks {
 			document:Null<TextDocument>):TextEditorState {
 		var current = editor;
 		if (current != null) return current;
-		var made = new TextEditorState(fonts, value, textStyle, paragraph, document);
+		var made = TextEditorState(fonts, value, textStyle, paragraph, document);
 		editor = made;
 		return made;
 	}
@@ -1518,7 +1518,7 @@ class TextFieldState implements Disposable implements BuildCallbacks {
 	function touchPan():ReadOnlyTouchPanController {
 		var current = pan;
 		if (current != null) return current;
-		var made = new ReadOnlyTouchPanController();
+		var made = ReadOnlyTouchPanController();
 		pan = made;
 		return made;
 	}

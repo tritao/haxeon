@@ -18,8 +18,8 @@ class SettingsRegistry {
 
 	/** An empty registry. */
 	public function new() {
-		byPath = new Map();
-		prefixes = new Map();
+		byPath = Map();
+		prefixes = Map();
 		ordered = [];
 	}
 
@@ -29,27 +29,27 @@ class SettingsRegistry {
 	 */
 	public function define(path:String, type:PropertyType, defaultValue:PropertyValue,
 			?settings:SettingOptions):SettingDefinition
-		return add(new SettingDefinition(path, type, defaultValue, settings));
+		return add(SettingDefinition(path, type, defaultValue, settings));
 
 	internal function add(definition:SettingDefinition):SettingDefinition {
 		if (definition == null)
-			throw new Exception("Setting definition cannot be null");
+			throw Exception("Setting definition cannot be null");
 		var existing = byPath.get(definition.path);
 		if (existing != null) {
 			if (existing.type != definition.type
 				|| !PropertyValue.same(existing.defaultValue, definition.defaultValue))
-				throw new Exception('Setting "${definition.path}" is already defined with a different type or default');
+				throw Exception('Setting "${definition.path}" is already defined with a different type or default');
 			return existing;
 		}
 		var child = prefixes.get(definition.path);
 		if (child != null)
-			throw new Exception('Setting "${definition.path}" cannot share a path prefix with "$child"');
+			throw Exception('Setting "${definition.path}" cannot share a path prefix with "$child"');
 		var parts = definition.path.split("/");
 		if (parts.length > 1) {
 			var prefix = parts[0];
 			for (i in 1...parts.length) {
 				if (byPath.exists(prefix))
-					throw new Exception('Setting "${definition.path}" cannot share a path prefix with "$prefix"');
+					throw Exception('Setting "${definition.path}" cannot share a path prefix with "$prefix"');
 				if (!prefixes.exists(prefix)) prefixes.set(prefix, definition.path);
 				prefix += "/" + parts[i];
 			}

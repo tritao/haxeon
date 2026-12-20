@@ -25,12 +25,12 @@ class StyleSheet {
 	var transitionsBySlot:Null<Array<Null<StyleTransition>>> = null;
 
 	/** Counts the changes, so styles are resolved again. */
-	public var revision(default, null):Int;
+	public private(set) var revision:Int;
 
 	var indexRevision:Int = -1;
-	final rulesByType:Map<String, Array<StyleRule>> = new Map();
+	final rulesByType:Map<String, Array<StyleRule>> = Map();
 	final wildcardRules:Array<StyleRule> = [];
-	final referencedIds:Map<String, Bool> = new Map();
+	final referencedIds:Map<String, Bool> = Map();
 	var hasIdRules:Bool = false;
 	var ownStates:Null<StateRuleIndex> = null;
 
@@ -45,7 +45,7 @@ class StyleSheet {
 
 	/** Adds a rule setting `declarations` on boxes `selector` matches, and returns it. */
 	public function rule(selector:StyleSelector, declarations:Array<StyleValue>):StyleRule {
-		var result = new StyleRule(name, selector, declarations, rules.length);
+		var result = StyleRule(name, selector, declarations, rules.length);
 		rules.push(result);
 		revision++;
 		return result;
@@ -55,8 +55,8 @@ class StyleSheet {
 	public function when(condition:EnvironmentCondition, selector:StyleSelector,
 			declarations:Array<StyleValue>):StyleRule {
 		if (condition == null)
-			throw new Exception("Conditional style rules require an environment condition");
-		var result = new StyleRule(name, selector, declarations, rules.length, condition);
+			throw Exception("Conditional style rules require an environment condition");
+		var result = StyleRule(name, selector, declarations, rules.length, condition);
 		rules.push(result);
 		revision++;
 		return result;
@@ -90,7 +90,7 @@ class StyleSheet {
 	internal function stateIndex():StateRuleIndex {
 		var index = ownStates;
 		if (index == null) {
-			index = new StateRuleIndex();
+			index = StateRuleIndex();
 			ownStates = index;
 		}
 		return index;
@@ -103,7 +103,7 @@ class StyleSheet {
 	/** Animates changes of `property` over `duration` seconds with `easing`, replacing any earlier transition of it. */
 	public function transition(property:StylePropertyBase, duration:Float,
 			easing:Easing = Easing.EaseOut):StyleTransition {
-		var result = new StyleTransition(property, duration, easing);
+		var result = StyleTransition(property, duration, easing);
 		var bySlot = transitionsBySlot;
 		if (bySlot == null) {
 			bySlot = [for (_ in 0...StylePropertyBase.slotCount()) null];
@@ -208,7 +208,7 @@ class StyleRule {
 	public function new(stylesheet:String, selector:StyleSelector,
 			declarations:Array<StyleValue>, order:Int, ?condition:EnvironmentCondition) {
 		if (selector == null || declarations == null || declarations.length == 0)
-			throw new Exception("Style rules require a selector and declarations");
+			throw Exception("Style rules require a selector and declarations");
 		this.stylesheet = stylesheet == null ? "" : stylesheet;
 		this.selector = selector;
 		this.declarations = declarations.copy();
@@ -243,7 +243,7 @@ class StyleRule {
 		var known = covered ? coveredSource : source;
 		if (known != null && known.layer == layer)
 			return known;
-		var made = new StyleSource(stylesheet, selector.describe(), order, layer);
+		var made = StyleSource(stylesheet, selector.describe(), order, layer);
 		if (covered) {
 			made.requiredStates = selector.stateMask;
 			coveredSource = made;
@@ -261,7 +261,7 @@ class StyleSelector {
 	/** The classes it requires, all of them. */
 	public final classNames:Array<String>;
 	/** The states it requires, all of them. */
-	public var stateMask(default, null):StyleState;
+	public private(set) var stateMask:StyleState;
 
 	function new(?widgetType:String,
 			?idValue:String,
@@ -274,16 +274,16 @@ class StyleSelector {
 	}
 
 	/** Matches every box. */
-	public static function any():StyleSelector return new StyleSelector();
+	public static function any():StyleSelector return StyleSelector();
 
 	/** Matches widgets of `type`, such as `Button.Kind`. */
 	public static function widget(type:StyleType):StyleSelector
-		return new StyleSelector(type.name);
+		return StyleSelector(type.name);
 
 	/** Matches the box with the ID `value`. */
 	public static function id(value:String):StyleSelector {
-		if (value == null || value.isEmpty()) throw new Exception("ID selectors require a value");
-		return new StyleSelector(null, value);
+		if (value == null || value.isEmpty()) throw Exception("ID selectors require a value");
+		return StyleSelector(null, value);
 	}
 
 	/** Adds a class constraint and returns this selector for fluent composition. */
@@ -355,7 +355,7 @@ internal class StateRuleIndex {
 	var revision:Int = -1;
 
 	/** Per widget type, the states its rules select on and whether all of them are pure type+state rules. */
-	final types:Map<String, StateTypeEntry> = new Map();
+	final types:Map<String, StateTypeEntry> = Map();
 
 	/** The states rules that name no type select on. */
 	var anyType:Int = 0;
@@ -363,7 +363,7 @@ internal class StateRuleIndex {
 	public function new() {}
 
 	/** States selected by the last lookup, including rules whose background is overridden. */
-	public var selected(default, null):StyleState = StyleState.empty();
+	public private(set) var selected:StyleState = StyleState.empty();
 
 	/** Select the states for inspection, returning only the ones that can change the resolved values. */
 	public function dependencies(theme:StyleSheet, application:Null<StyleSheet>, revision:Int, type:String,
@@ -417,7 +417,7 @@ internal class StateRuleIndex {
 			else {
 				var entry = types.get(type);
 				if (entry == null) {
-					entry = new StateTypeEntry();
+					entry = StateTypeEntry();
 					types.set(type, entry);
 				}
 				var bgOnly = rule.backgroundOnly();
@@ -427,11 +427,11 @@ internal class StateRuleIndex {
 						if (!bgOnly) entry.plainNonBgMask |= mask;
 					} else if (selector.classNames.length == 1) {
 						var cls = selector.classNames[0];
-						if (entry.classAllMask == null) entry.classAllMask = new Map();
+						if (entry.classAllMask == null) entry.classAllMask = Map();
 						var prevAll = entry.classAllMask.get(cls);
 						entry.classAllMask.set(cls, (prevAll == null ? 0 : prevAll) | mask);
 						if (!bgOnly) {
-							if (entry.classNonBgMask == null) entry.classNonBgMask = new Map();
+							if (entry.classNonBgMask == null) entry.classNonBgMask = Map();
 							var prevNonBg = entry.classNonBgMask.get(cls);
 							entry.classNonBgMask.set(cls, (prevNonBg == null ? 0 : prevNonBg) | mask);
 						}

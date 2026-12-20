@@ -22,28 +22,28 @@ class DecorationsPage {
 	public static function installStyles(explorer:UiExplorer):Void {
 		explorer.context.buildContext.styleSheet.rule(StyleSelector.id("decorations-card"), [
 			StyleValue.decorations(DecorationChain.of([
-				new ShadowDecoration(Color.rgba(0.04, 0.08, 0.16, 0.34), 0.0, 5.0, 10.0, 0.0),
-				new BackgroundDecoration(Color.rgba(0.97, 0.98, 1.0, 1.0)),
-				new BorderDecoration(Color.rgba(0.73, 0.80, 0.91, 1.0), 1.0)
+				ShadowDecoration(Color.rgba(0.04, 0.08, 0.16, 0.34), 0.0, 5.0, 10.0, 0.0),
+				BackgroundDecoration(Color.rgba(0.97, 0.98, 1.0, 1.0)),
+				BorderDecoration(Color.rgba(0.73, 0.80, 0.91, 1.0), 1.0)
 			]))
 		]);
 		explorer.context.buildContext.styleSheet.rule(StyleSelector.id("decorations-gradient"), [
 			StyleValue.decorations(DecorationChain.of([
-				new GradientDecoration(Color.rgba(0.10, 0.42, 0.84, 1.0),
+				GradientDecoration(Color.rgba(0.10, 0.42, 0.84, 1.0),
 					Color.rgba(0.12, 0.72, 0.56, 1.0)),
-				new BorderDecoration(Color.rgba(0.68, 0.88, 1.0, 0.82), 2.0)
+				BorderDecoration(Color.rgba(0.68, 0.88, 1.0, 0.82), 2.0)
 			]))
 		]);
 		explorer.context.buildContext.styleSheet.rule(StyleSelector.id("decorations-image"), [
 			StyleValue.decorations(DecorationChain.of([
-				new ImageDecoration(explorer.demoImage),
-				new BorderDecoration(Color.rgba(1.0, 1.0, 1.0, 0.72), 2.0)
+				ImageDecoration(explorer.demoImage),
+				BorderDecoration(Color.rgba(1.0, 1.0, 1.0, 0.72), 2.0)
 			]))
 		]);
 		explorer.context.buildContext.styleSheet.rule(StyleSelector.id("decorations-nine-slice"), [
 			StyleValue.decorations(DecorationChain.of([
-				new ShadowDecoration(Color.rgba(0.03, 0.07, 0.14, 0.28), 0.0, 3.0, 6.0, 0.0),
-				new NineSliceDecoration(explorer.demoNineSliceImage, 10.0, 10.0, 10.0, 10.0)
+				ShadowDecoration(Color.rgba(0.03, 0.07, 0.14, 0.28), 0.0, 3.0, 6.0, 0.0),
+				NineSliceDecoration(explorer.demoNineSliceImage, 10.0, 10.0, 10.0, 10.0)
 			]))
 		]);
 	}
@@ -63,7 +63,7 @@ class DecorationsPage {
 			explorer.keyed("heading", explorer.heading("Geometry and color")),
 			explorer.keyed("copy",
 				explorer.caption("Each preview uses a normal CanvasView. The stylesheet supplies its decoration chain before the small content painter runs.")),
-			explorer.keyed("samples", new Row([
+			explorer.keyed("samples", Row([
 				explorer.keyed("card", sample(explorer, "decorations-card", "Background + border + shadow",
 					"Three ordered decorations form a reusable surface.")),
 				explorer.keyed("gradient", sample(explorer, "decorations-gradient", "GPU gradient + border",
@@ -75,7 +75,7 @@ class DecorationsPage {
 			explorer.keyed("heading", explorer.heading("Images and scalable frames")),
 			explorer.keyed("copy",
 				explorer.caption("Image-backed decorations share the same value and cascade contract. Nine-slice preserves its corners while the center stretches with the resolved geometry.")),
-			explorer.keyed("samples", new Row([
+			explorer.keyed("samples", Row([
 				explorer.keyed("image", sample(explorer, "decorations-image", "Image decoration",
 					"A decoded image fills the resolved bounds.")),
 				explorer.keyed("nine-slice", sample(explorer, "decorations-nine-slice", "Nine-slice decoration",
@@ -88,9 +88,9 @@ class DecorationsPage {
 			caption:String):Column {
 		var style = explorer.panelStyle();
 		style.width = LayoutAxis.grow();
-		style.padding = new Insets(12.0, 12.0, 12.0, 12.0);
+		style.padding = Insets(12.0, 12.0, 12.0, 12.0);
 		style.childGap = 8.0;
-		return new Column([
+		return Column([
 			explorer.keyed("title", explorer.label(title)),
 			explorer.keyed("preview", preview(explorer, key, caption)),
 			explorer.keyed("caption", explorer.caption(caption)),
@@ -99,22 +99,22 @@ class DecorationsPage {
 	}
 
 	static function preview(explorer:UiExplorer, key:String, label:String):CanvasView {
-		var style = new LayoutStyle {
+		var style = LayoutStyle {
 			width = LayoutAxis.stretch(),
 			height = LayoutAxis.fixed(126.0),
 			clipToParent = false
 		};
-		return new CanvasView((canvas:Canvas, geometry) -> {
+		return CanvasView((canvas:Canvas, geometry) -> {
 			var inset = 18.0;
 			var width = (geometry.width - inset * 2.0).max(30.0);
 			var height = (geometry.height - inset * 2.0).max(24.0);
-			canvas.fillRoundedRect(new Rect(inset + width * 0.08, inset + height * 0.18,
+			canvas.fillRoundedRect(Rect(inset + width * 0.08, inset + height * 0.18,
 				width * 0.84, height * 0.18), 4.0,
 				Color.rgba(1.0, 0.88, 0.34, 0.92));
-			canvas.fillRoundedRect(new Rect(inset + width * 0.28, inset + height * 0.48,
+			canvas.fillRoundedRect(Rect(inset + width * 0.28, inset + height * 0.48,
 				width * 0.56, height * 0.24), 4.0,
 				Color.rgba(0.08, 0.15, 0.28, 0.78));
-			canvas.fillRoundedRect(new Rect(inset + width * 0.06, inset + height * 0.72,
+			canvas.fillRoundedRect(Rect(inset + width * 0.06, inset + height * 0.72,
 				width * 0.26, height * 0.12), 3.0,
 				Color.rgba(1.0, 1.0, 1.0, 0.84));
 		}, style, label, styleId: key);

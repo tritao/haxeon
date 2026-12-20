@@ -23,10 +23,10 @@ function int64High(value:Int64):Int
  */
 inline function parseString(value:Null<String>):Int64 {
 	if (value == null)
-		throw new Exception("Cannot parse a null Int64 string");
+		throw Exception("Cannot parse a null Int64 string");
 	return switch std.builtin.Int64Methods.parse(value) {
 		case Ok(parsed): parsed;
-		case Err(error): throw new Exception('Invalid Int64 string "$value": $error');
+		case Err(error): throw Exception('Invalid Int64 string "$value": $error');
 	}
 }
 

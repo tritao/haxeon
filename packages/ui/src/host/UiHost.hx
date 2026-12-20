@@ -51,21 +51,21 @@ class UiHost {
 	 */
 	public static function run(@:escaping create:DesktopUiHostContext->UiApplication, options:UiHostOptions):Void {
 		var runtimeOptions = configure(create, options);
-		Runtime.launch(runtime -> new HostedUiApp(runtime, options, create), runtimeOptions);
+		Runtime.launch(runtime -> HostedUiApp(runtime, options, create), runtimeOptions);
 	}
 
 	/** Opens a UI application for a desktop runner that supplies ticks, such as live mode. */
 	public static function open(@:escaping create:DesktopUiHostContext->UiApplication,
 			options:UiHostOptions):AppLaunch {
 		var runtimeOptions = configure(create, options);
-		return Runtime.openApp(runtime -> new HostedUiApp(runtime, options, create), runtimeOptions);
+		return Runtime.openApp(runtime -> HostedUiApp(runtime, options, create), runtimeOptions);
 	}
 
 	static function configure(create:DesktopUiHostContext->UiApplication, options:UiHostOptions):RuntimeOptions {
 		if (options == null || create == null)
 			throw BindingError.invalidArgument("UiHost.run", "UI options and an application factory are required");
 		options.validate();
-		var runtimeOptions = new RuntimeOptions {
+		var runtimeOptions = RuntimeOptions {
 			applicationId = options.applicationId,
 			applicationName = options.title,
 			eventQueueCapacity = options.eventQueueCapacity
@@ -114,7 +114,7 @@ internal class HostedUiApp implements App {
 		this.create = create;
 		logicalWidth = options.width;
 		logicalHeight = options.height;
-		var windowOptions = new WindowOptions(options.width, options.height) {
+		var windowOptions = WindowOptions(options.width, options.height) {
 			title = options.title,
 			flags = WindowFlags.Resizable
 		};
@@ -122,14 +122,14 @@ internal class HostedUiApp implements App {
 		hostDiagnostics = switch options.diagnostics.withArguments(runtime.arguments) {
 			case Ok(applied): applied;
 			case Err(InvalidValue(option, value, expected)):
-				throw new Exception('$option takes $expected, not "$value"');
-			case Err(Requires(option, required)): throw new Exception('$option needs $required');
-			case Err(error): throw new Exception('Invalid host argument: $error');
+				throw Exception('$option takes $expected, not "$value"');
+			case Err(Requires(option, required)): throw Exception('$option needs $required');
+			case Err(error): throw Exception('Invalid host argument: $error');
 		};
-		windowSetup = new DesktopWindowSetup(options);
+		windowSetup = DesktopWindowSetup(options);
 		logicalWidth = windowSetup.width();
 		logicalHeight = windowSetup.height();
-		windowOptions = new WindowOptions(logicalWidth, logicalHeight);
+		windowOptions = WindowOptions(logicalWidth, logicalHeight);
 		windowOptions.title = options.title;
 		windowOptions.flags = windowSetup.flags();
 		#end
@@ -144,19 +144,19 @@ internal class HostedUiApp implements App {
 			surface.dispose();
 			throw e;
 		}
-		context = new DesktopUiHostContext(runtime, fonts, window, surface.nativeHandle(),
+		context = DesktopUiHostContext(runtime, fonts, window, surface.nativeHandle(),
 			() -> ui.stop(), surface.requestFrame);
 		#if !wasm
-		ui = new UiHostRuntime(context, window.nativeHandle(), surface.nativeHandle(), logicalWidth,
+		ui = UiHostRuntime(context, window.nativeHandle(), surface.nativeHandle(), logicalWidth,
 			logicalHeight, windowSetup.applySizeLimits);
 		#else
-		ui = new UiHostRuntime(context, window.nativeHandle(), surface.nativeHandle(), logicalWidth,
+		ui = UiHostRuntime(context, window.nativeHandle(), surface.nativeHandle(), logicalWidth,
 			logicalHeight);
 		#end
 		#if !wasm
 		frameGc = FrameGcScheduler.fromSettings(hostDiagnostics.frameCollection, Environment.variable,
 			options.collectorMode);
-		recorder = new DesktopFrameRecorder(hostDiagnostics);
+		recorder = DesktopFrameRecorder(hostDiagnostics);
 		#end
 		var initialized = false;
 		defer if (!initialized) dispose();
@@ -178,12 +178,12 @@ internal class HostedUiApp implements App {
 		windowEvents = runtime.events.listen(event -> windowSetup.observe(event, context));
 		recording = EventRecording.start(hostDiagnostics, logicalWidth, logicalHeight, runtime.events);
 		// A capture counts only the frames the recorder can write.
-		frameLimit = new FrameLimit(frameCount(hostDiagnostics.capture, runtime.frameLimit),
+		frameLimit = FrameLimit(frameCount(hostDiagnostics.capture, runtime.frameLimit),
 			recorder.enabled ? () -> contentReady : null);
 		traceSubscription = recorder.attach(runtime.events, context.window);
 		var inputScript = hostDiagnostics.inputScriptPath;
 		if (inputScript != null)
-			script = new ScriptedInput(inputScript);
+			script = ScriptedInput(inputScript);
 		captureSubscription = surface.onFrameComplete((token, outcome) -> {
 			if (captureToken == token) {
 				captureToken = null;
@@ -359,7 +359,7 @@ internal class HostedUiApp implements App {
 		if (capture == null) return frames;
 		return switch capture.trigger {
 			case Frames(count): frames > 0 ? frames : count;
-			case After(_) if (frames > 0): throw new Exception("A timed capture cannot also use --frames");
+			case After(_) if (frames > 0): throw Exception("A timed capture cannot also use --frames");
 			case After(_): 0;
 		}
 	}
@@ -398,7 +398,7 @@ internal class HostedUiApp implements App {
 	/** Loads font `index` of `assets`, starting the application once the last one has loaded. */
 	function loadFont(runtime:Runtime, assets:Array<UiFontAsset>, index:Int):Void {
 		var asset = assets[index];
-		var load = runtime.events.requests.loadResource(new Resource(asset.uri, "font/ttf", asset.name));
+		var load = runtime.events.requests.loadResource(Resource(asset.uri, "font/ttf", asset.name));
 		loads.push(load);
 		load.onComplete(function(outcome) switch outcome {
 			case Success(Ok(data)) if (data.length > 0):
@@ -413,9 +413,9 @@ internal class HostedUiApp implements App {
 				}
 			case Success(Ok(_)):
 				ui.fail(UiHostStage.FontLoad,
-					new NativeKitException(InvalidData('${asset.uri} is empty'), "UiHost.loadFont", 0));
+					NativeKitException(InvalidData('${asset.uri} is empty'), "UiHost.loadFont", 0));
 			case Success(Err(error)):
-				ui.fail(UiHostStage.FontLoad, new NativeKitException(error, "UiHost.loadFont", 0));
+				ui.fail(UiHostStage.FontLoad, NativeKitException(error, "UiHost.loadFont", 0));
 			case Cancelled | Stopped:
 		});
 	}

@@ -23,7 +23,7 @@ class Timers {
 	 */
 	public static function delay(milliseconds:Int):Future<Void> {
 		final delayMs = milliseconds < 0 ? 0 : milliseconds;
-		final promise = new Promise<Void>();
+		final promise = Promise<Void>();
 		#if wasm
 		var timerId = 0;
 		var callbackId = 0;
@@ -54,8 +54,8 @@ class Timers {
 			promise.complete();
 			return promise.future;
 		}
-		final wake = new Semaphore(0);
-		final settled = new AtomicBool(false);
+		final wake = Semaphore(0);
+		final settled = AtomicBool(false);
 		promise.setControls(() -> {
 			if (settled.compareExchange(false, true)) {
 				wake.release();

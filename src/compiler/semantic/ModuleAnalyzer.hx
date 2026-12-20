@@ -315,8 +315,14 @@ class ModuleAnalyzer {
 				module = sourceModuleForDependency(ast.packageName + "." + typeName);
 			if (module == null)
 				module = preludeModule(typeName);
-			if (module != null)
+			if (module != null) {
+				if (checkCompat && !scanned.writtenTypes.exists(typeName) && isGatedCompatModule(module)) {
+					var target = modules.get(module);
+					if (target != null && target.source.isStandardLibrarySource)
+						continue;
+				}
 				dependencies.set(module, true);
+			}
 		}
 		for (classDecl in ast.classes) {
 			removeLocal(classDecl.name);

@@ -36,7 +36,7 @@ class Pipeline implements Disposable {
 			throw BindingError.invalidArgument("Pipeline.begin", "GPU pipeline vertex stride must not be negative");
 		var made = NativeKitGpu.nkgpu_pipeline_begin(renderer.nativeHandle(), shader.nativeHandle(), stride);
 		GpuResult.check(made.status, "pipeline.begin");
-		return new PipelineBuilder(renderer, made.out_builder);
+		return PipelineBuilder(renderer, made.out_builder);
 	}
 
 	/** Starts building a render pipeline for `shader` whose vertices follow `layout`. */
@@ -51,7 +51,7 @@ class Pipeline implements Disposable {
 				"GPU compute pipeline shader belongs to a different renderer");
 		var made = NativeKitGpu.nkgpu_pipeline_begin_compute(renderer.nativeHandle(), shader.nativeHandle());
 		GpuResult.check(made.status, "pipeline.beginCompute");
-		return new PipelineBuilder(renderer, made.out_builder);
+		return PipelineBuilder(renderer, made.out_builder);
 	}
 
 	internal function nativeHandle():nkgpu_pipeline {
@@ -150,7 +150,7 @@ class PipelineBuilder {
 		var made = NativeKitGpu.nkgpu_pipeline_end(value);
 		consumed = true;
 		registration.detach();
-		return GpuResult.made(made.status, "pipeline.end", () -> new Pipeline(renderer, made.out_pipeline));
+		return GpuResult.made(made.status, "pipeline.end", () -> Pipeline(renderer, made.out_pipeline));
 	}
 
 	@:allow(haxeon.gpu.Renderer)

@@ -43,7 +43,7 @@ internal class SubmittedTree {
 	public var styleSheet:Null<StyleSheet> = null;
 
 	/** The tree's nodes by widget ID. */
-	public final nodesById:IntNodeMap<RenderNode> = new IntNodeMap(256);
+	public final nodesById:IntNodeMap<RenderNode> = IntNodeMap(256);
 
 	/** The mounted nodes with geometry callbacks, and those painted by Haxe, in tree order. */
 	public final geometryNodes:Array<RenderNode> = [];
@@ -64,7 +64,7 @@ internal class SubmittedTree {
 	public var accessibility:Null<AccessibilityProjection> = null;
 
 	/** Fingerprints of the tree's nodes by widget ID, while verification is on. */
-	public final fingerprints:Map<Int, Int> = new Map();
+	public final fingerprints:Map<Int, Int> = Map();
 
 	/** Every node and its fingerprint, while verify mode checks geometry callbacks. */
 	public final callbackNodes:Array<RenderNode> = [];

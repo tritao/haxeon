@@ -12,9 +12,9 @@ import haxeon.ui.core.View;
 /** Places a child within its allocated box using NativeUI's axis alignment. */
 class Align implements View {
 	/** The style type of its node, "align". */
-	public static final Kind = new StyleType("align");
+	public static final Kind = StyleType("align");
 
-	static final SlotKey = new Key("align");
+	static final SlotKey = Key("align");
 
 	final styleId:Null<String>;
 	final child:View;
@@ -27,7 +27,7 @@ class Align implements View {
 			alignmentX:LayoutAlignmentX = LayoutAlignmentX.Center,
 			alignmentY:LayoutAlignmentY = LayoutAlignmentY.Center,
 			?style:LayoutStyle, ?styleId:String) {
-		if (child == null) throw new Exception("Align requires a child view");
+		if (child == null) throw Exception("Align requires a child view");
 		this.styleId = styleId;
 		this.child = child;
 		this.style = defaultStyle().overriddenBy(style);
@@ -44,7 +44,7 @@ class Align implements View {
 		return LinearLayout.buildSingleChild(context, SlotKey, Kind, styleId, style, child);
 
 	static function defaultStyle():LayoutStyle {
-		var result = new LayoutStyle {width = LayoutAxis.grow(), height = LayoutAxis.grow()};
+		var result = LayoutStyle {width = LayoutAxis.grow(), height = LayoutAxis.grow()};
 		return result;
 	}
 }

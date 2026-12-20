@@ -28,7 +28,7 @@ class UdpSocket implements Disposable {
 	/** A socket bound to `address`; port 0 picks a free port, which `localAddress` reports. */
 	public static function bind(address:SocketAddress):Result<UdpSocket, NetError> {
 		var opened = NetNatives.bind(address.encode(), false, 0);
-		return opened == null ? Err(NetNatives.lastError()) : Ok(new UdpSocket(opened));
+		return opened == null ? Err(NetNatives.lastError()) : Ok(UdpSocket(opened));
 	}
 
 	/** Sends `length` bytes of `buffer` from `offset` (by default all of it) as one datagram to `to`. */
@@ -65,7 +65,7 @@ class UdpSocket implements Disposable {
 	/** How long a receive waits before it fails with `TimedOut`: `seconds`, or with 0 as long as it takes. */
 	public function setReadTimeout(seconds:Float):Result<Void, IoError> {
 		if (seconds.isNaN() || seconds < 0)
-			throw new Exception("a timeout cannot be negative or NaN");
+			throw Exception("a timeout cannot be negative or NaN");
 		return NetNatives.setTimeout(live(), true, NetNatives.milliseconds(seconds))
 			? Ok() : Err(NetNatives.lastStreamError());
 	}
@@ -95,7 +95,7 @@ class UdpSocket implements Disposable {
 	function live():SocketHandle {
 		var held = handle;
 		if (held == null)
-			throw new Exception("the UDP socket is closed");
+			throw Exception("the UDP socket is closed");
 		return held;
 	}
 }

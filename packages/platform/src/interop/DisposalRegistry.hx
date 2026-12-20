@@ -22,7 +22,7 @@ class DisposalRegistry {
 	public function register(@:escaping release:Void->Void):DisposalRegistration {
 		if (release == null) throw BindingError.invalidArgument("DisposalRegistry.register",
 			"Release callback cannot be null");
-		var entry = new DisposalRegistration(this, release);
+		var entry = DisposalRegistration(this, release);
 		var previousTail = tail;
 		entry.prev = previousTail;
 		entry.next = null;

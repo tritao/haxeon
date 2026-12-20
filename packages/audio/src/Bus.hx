@@ -26,7 +26,7 @@ class Bus implements Disposable {
 
 	/** A bus feeding `parent`, or the master output. */
 	public static function create(?parent:Bus):Bus {
-		var options = new NativeBusOptions();
+		var options = NativeBusOptions();
 		options.struct_size = NativeBusOptions.byteSize();
 		var parentHandle = BusHandle.invalid();
 		if (parent != null)
@@ -34,7 +34,7 @@ class Bus implements Disposable {
 		options.parent = parentHandle;
 		var made = NativeKitAudio.nk_audio_bus_create(options);
 		AudioResult.check(made.status, "audio.bus.create");
-		return new Bus(made.out_bus);
+		return Bus(made.out_bus);
 	}
 
 	internal function nativeHandle():BusHandle {
@@ -171,7 +171,7 @@ class Bus implements Disposable {
 		var made = NativeKitAudio.nk_audio_bus_effect_create_low_pass(value, cutoffFrequencyHz,
 			actualOrder);
 		AudioResult.check(made.status, "audio.bus.addLowPass");
-		var effect = new BusEffect(made.out_effect);
+		var effect = BusEffect(made.out_effect);
 		retainEffect(effect);
 		return effect;
 	}
@@ -183,7 +183,7 @@ class Bus implements Disposable {
 		var made = NativeKitAudio.nk_audio_bus_effect_create_high_pass(value, cutoffFrequencyHz,
 			actualOrder);
 		AudioResult.check(made.status, "audio.bus.addHighPass");
-		var effect = new BusEffect(made.out_effect);
+		var effect = BusEffect(made.out_effect);
 		retainEffect(effect);
 		return effect;
 	}
@@ -193,7 +193,7 @@ class Bus implements Disposable {
 		ensureLive();
 		var made = NativeKitAudio.nk_audio_bus_effect_create_delay(value, delayFrames, decay);
 		AudioResult.check(made.status, "audio.bus.addDelay");
-		var effect = new BusEffect(made.out_effect);
+		var effect = BusEffect(made.out_effect);
 		retainEffect(effect);
 		return effect;
 	}
@@ -203,7 +203,7 @@ class Bus implements Disposable {
 		ensureLive();
 		var made = NativeKitAudio.nk_audio_bus_effect_create_reverb(value);
 		AudioResult.check(made.status, "audio.bus.addReverb");
-		var effect = new BusEffect(made.out_effect);
+		var effect = BusEffect(made.out_effect);
 		retainEffect(effect);
 		return effect;
 	}
@@ -213,7 +213,7 @@ class Bus implements Disposable {
 		ensureLive();
 		var made = NativeKitAudio.nk_audio_bus_effect_create_dynamics(value);
 		AudioResult.check(made.status, "audio.bus.addDynamics");
-		var effect = new BusEffect(made.out_effect);
+		var effect = BusEffect(made.out_effect);
 		retainEffect(effect);
 		return effect;
 	}
@@ -224,7 +224,7 @@ class Bus implements Disposable {
 		if (key == null) throw BindingError.invalidArgument("Bus.addDucking", "Ducking requires a key bus");
 		var made = NativeKitAudio.nk_audio_bus_effect_create_ducking(value, key.nativeHandle());
 		AudioResult.check(made.status, "audio.bus.addDucking");
-		var effect = new BusEffect(made.out_effect);
+		var effect = BusEffect(made.out_effect);
 		retainEffect(effect);
 		return effect;
 	}
@@ -243,7 +243,7 @@ class Bus implements Disposable {
 			if (sends[index].isDisposed()) sends.splice(index, 1);
 			else index++;
 		}
-		var send = new BusSend(made.out_send);
+		var send = BusSend(made.out_send);
 		sends.push(send);
 		return send;
 	}
@@ -253,7 +253,7 @@ class Bus implements Disposable {
 		ensureLive();
 		var made = NativeKitAudio.nk_audio_bus_effect_create_stereo_delay(value);
 		AudioResult.check(made.status, "audio.bus.addStereoDelay");
-		var effect = new BusEffect(made.out_effect);
+		var effect = BusEffect(made.out_effect);
 		retainEffect(effect);
 		return effect;
 	}

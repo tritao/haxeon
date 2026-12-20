@@ -18,7 +18,7 @@ class InteractionStateStore implements Disposable {
 	/** The states routing sets: input on the widget, not authored by it. */
 	public static final Routed:StyleState = StyleState.Hovered | StyleState.Pressed | StyleState.Focused;
 
-	final values:IntNodeMap<InteractionEntry> = new IntNodeMap(64);
+	final values:IntNodeMap<InteractionEntry> = IntNodeMap(64);
 	var count:Int = 0;
 	/** How many entries there were after the last prune: reads add entries for widgets with no state. */
 	var prunedCount:Int = 0;
@@ -29,7 +29,7 @@ class InteractionStateStore implements Disposable {
 	var changesRevision:Int = -1;
 
 	/** Counts the changes, so a cache can tell whether any widget's state changed. */
-	public var revision(default, null):Int = 0;
+	public private(set) var revision:Int = 0;
 
 	/** No widget hovered, pressed or focused. */
 	public function new() {}
@@ -61,7 +61,7 @@ class InteractionStateStore implements Disposable {
 
 	/** Sets the widget `id`'s states, waking the builds that read the ones that changed. */
 	public function set(id:Null<NodeId>, value:StyleState):Void {
-		if (id == null) throw new Exception("Interaction state requires a widget ID");
+		if (id == null) throw Exception("Interaction state requires a widget ID");
 		var entry = values.get(id.value);
 		if (entry == null) {
 			if (value.isEmpty()) return;
@@ -82,7 +82,7 @@ class InteractionStateStore implements Disposable {
 	}
 
 	function add(id:Int):InteractionEntry {
-		var entry = new InteractionEntry(id);
+		var entry = InteractionEntry(id);
 		values.set(id, entry);
 		count++;
 		return entry;
@@ -146,8 +146,8 @@ class InteractionStateStore implements Disposable {
 	}
 
 	public final id:Int;
-	public var before(default, null):StyleState = StyleState.empty();
-	public var after(default, null):StyleState = StyleState.empty();
+	public private(set) var before:StyleState = StyleState.empty();
+	public private(set) var after:StyleState = StyleState.empty();
 	var pending:Bool = false;
 
 	public function new(id:Int) {

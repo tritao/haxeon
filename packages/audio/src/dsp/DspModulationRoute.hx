@@ -65,7 +65,7 @@ class DspModulationRoute {
 
 	@:allow(haxeon.audio.dsp.DspPatchBuilder)
 	private function nativeValue():NativeDspModulationRouteOptions {
-		var result = new NativeDspModulationRouteOptions {
+		var result = NativeDspModulationRouteOptions {
 			struct_size = NativeDspModulationRouteOptions.byteSize(),
 			source = source,
 			destination = destination,

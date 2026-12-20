@@ -9,7 +9,7 @@ import std.thread.CancellationToken;
  * child future. Any future tracked after cancellation is cancelled immediately.
  */
 class AsyncScope {
-	final source = new CancellationSource();
+	final source = CancellationSource();
 	final parent:Null<CancellationToken>;
 	final active:Array<TrackedChild> = [];
 	final waiters:Array<Promise<Void>> = [];
@@ -61,7 +61,7 @@ class AsyncScope {
 			return future;
 		}
 		final id = nextId++;
-		active.push(new TrackedChild(id, () -> {
+		active.push(TrackedChild(id, () -> {
 			future.cancel();
 		}));
 		future.onComplete(_ -> removeChild(id));
@@ -92,7 +92,7 @@ class AsyncScope {
 			source.cancel();
 			return Future.cancelled();
 		}
-		final promise = new Promise<T>();
+		final promise = Promise<T>();
 		promise.setControls(() -> promise.cancel());
 		final future = track(promise.future);
 		final scopeToken = token();
@@ -122,7 +122,7 @@ class AsyncScope {
 	public function awaitAll():Future<Void> {
 		if (active.length == 0)
 			return Future.resolvedVoid();
-		final promise = new Promise<Void>();
+		final promise = Promise<Void>();
 		waiters.push(promise);
 		return promise.future;
 	}

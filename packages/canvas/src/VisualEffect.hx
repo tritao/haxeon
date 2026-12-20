@@ -32,7 +32,7 @@ class VisualEffect {
 
 	/** An independent effect with the same kind and parameters. */
 	public function copy():VisualEffect
-		return new VisualEffect(kind);
+		return VisualEffect(kind);
 
 	/** How far the effect paints outside the bounds of the node it applies to. */
 	public function inkOverflow():InkOverflow
@@ -61,19 +61,19 @@ class VisualEffect {
 
 	/** Encodes this normalized effect directly into `buffer` without downcast switches. */
 	internal function writeTo(buffer:CanvasCommandBuffer):Void
-		throw new Exception("Effect chain normalization left an unsupported operation");
+		throw Exception("Effect chain normalization left an unsupported operation");
 
 	/** `value` when it is finite; otherwise throws `message`. Concrete effects check their parameters with it. */
 	public static function requireFinite(value:Float, message:String):Float {
 		if (!value.isFinite())
-			throw new Exception(message);
+			throw Exception(message);
 		return value;
 	}
 
 	/** `value` when it is finite and not negative; otherwise throws `message`. */
 	public static function requireNonNegative(value:Float, message:String):Float {
 		if (!value.isFinite() || value < 0.0)
-			throw new Exception(message);
+			throw Exception(message);
 		return value;
 	}
 
@@ -140,14 +140,14 @@ class BlurEffect extends VisualEffect {
 		if (other == null || other.kind != EffectKind.Blur)
 			return VisualEffect.discrete(this, other, amount);
 		var value:BlurEffect = cast other;
-		return new BlurEffect(VisualEffect.interpolateFloat(sigma, value.sigma, amount));
+		return BlurEffect(VisualEffect.interpolateFloat(sigma, value.sigma, amount));
 	}
 
 	override public function copy():VisualEffect
-		return new BlurEffect(sigma);
+		return BlurEffect(sigma);
 
 	override public function inkOverflow():InkOverflow
-		return new InkOverflow(sigma * 3.0, sigma * 3.0, sigma * 3.0, sigma * 3.0);
+		return InkOverflow(sigma * 3.0, sigma * 3.0, sigma * 3.0, sigma * 3.0);
 
 	override public function describe():String
 		return 'blur($sigma)';
@@ -167,21 +167,21 @@ class ColorFactorEffect extends VisualEffect {
 			case EffectKind.Brightness: "Brightness factor must be finite and non-negative";
 			case EffectKind.Contrast: "Contrast factor must be finite and non-negative";
 			case EffectKind.Saturate: "Saturation factor must be finite and non-negative";
-			default: throw new Exception("A color factor effect is brightness, contrast or saturation");
+			default: throw Exception("A color factor effect is brightness, contrast or saturation");
 		});
 	}
 
 	/** Scales brightness by `factor`. Throws when it is negative or not finite. */
 	public static function brightness(factor:Float):ColorFactorEffect
-		return new ColorFactorEffect(EffectKind.Brightness, factor);
+		return ColorFactorEffect(EffectKind.Brightness, factor);
 
 	/** Scales contrast by `factor`. Throws when it is negative or not finite. */
 	public static function contrast(factor:Float):ColorFactorEffect
-		return new ColorFactorEffect(EffectKind.Contrast, factor);
+		return ColorFactorEffect(EffectKind.Contrast, factor);
 
 	/** Scales saturation by `factor`: 0 is grey. Throws when it is negative or not finite. */
 	public static function saturate(factor:Float):ColorFactorEffect
-		return new ColorFactorEffect(EffectKind.Saturate, factor);
+		return ColorFactorEffect(EffectKind.Saturate, factor);
 
 	override public function isEqual(other:VisualEffect):Bool {
 		if (other == null || other.kind != kind)
@@ -194,11 +194,11 @@ class ColorFactorEffect extends VisualEffect {
 		if (other == null || other.kind != kind)
 			return VisualEffect.discrete(this, other, amount);
 		var value:ColorFactorEffect = cast other;
-		return new ColorFactorEffect(kind, VisualEffect.interpolateFloat(factor, value.factor, amount));
+		return ColorFactorEffect(kind, VisualEffect.interpolateFloat(factor, value.factor, amount));
 	}
 
 	override public function copy():VisualEffect
-		return new ColorFactorEffect(kind, factor);
+		return ColorFactorEffect(kind, factor);
 
 	override public function describe():String
 		return switch kind {
@@ -238,11 +238,11 @@ class HueRotateEffect extends VisualEffect {
 		if (other == null || other.kind != EffectKind.HueRotate)
 			return VisualEffect.discrete(this, other, amount);
 		var value:HueRotateEffect = cast other;
-		return new HueRotateEffect(VisualEffect.interpolateFloat(degrees, value.degrees, amount));
+		return HueRotateEffect(VisualEffect.interpolateFloat(degrees, value.degrees, amount));
 	}
 
 	override public function copy():VisualEffect
-		return new HueRotateEffect(degrees);
+		return HueRotateEffect(degrees);
 
 	override public function describe():String
 		return 'hue-rotate($degrees)';
@@ -262,7 +262,7 @@ class ColorMatrixEffect extends VisualEffect {
 	public function new(matrix:Array<Float>) {
 		super(EffectKind.ColorMatrix);
 		if (matrix == null || matrix.length != ComponentCount)
-			throw new Exception("Color matrices require 20 components");
+			throw Exception("Color matrices require 20 components");
 		this.matrix = [];
 		for (value in matrix)
 			this.matrix.push(VisualEffect.requireFinite(value,
@@ -275,7 +275,7 @@ class ColorMatrixEffect extends VisualEffect {
 		for (row in 0...4)
 			for (column in 0...5)
 				matrix.push(row == column ? 1.0 : 0.0);
-		return new ColorMatrixEffect(matrix);
+		return ColorMatrixEffect(matrix);
 	}
 
 	override public function isEqual(other:VisualEffect):Bool {
@@ -297,11 +297,11 @@ class ColorMatrixEffect extends VisualEffect {
 		var result:Array<Float> = [];
 		for (index in 0...matrix.length)
 			result.push(VisualEffect.interpolateFloat(matrix[index], value.matrix[index], amount));
-		return new ColorMatrixEffect(result);
+		return ColorMatrixEffect(result);
 	}
 
 	override public function copy():VisualEffect
-		return new ColorMatrixEffect(matrix);
+		return ColorMatrixEffect(matrix);
 
 	override public function describe():String {
 		var values:Array<String> = [];
@@ -350,18 +350,18 @@ class DropShadowEffect extends VisualEffect {
 		if (other == null || other.kind != EffectKind.DropShadow)
 			return VisualEffect.discrete(this, other, amount);
 		var value:DropShadowEffect = cast other;
-		return new DropShadowEffect(VisualEffect.interpolateFloat(offsetX, value.offsetX, amount),
+		return DropShadowEffect(VisualEffect.interpolateFloat(offsetX, value.offsetX, amount),
 			VisualEffect.interpolateFloat(offsetY, value.offsetY, amount),
 			VisualEffect.interpolateFloat(sigma, value.sigma, amount),
 			VisualEffect.interpolateColor(color, value.color, amount));
 	}
 
 	override public function copy():VisualEffect
-		return new DropShadowEffect(offsetX, offsetY, sigma, color);
+		return DropShadowEffect(offsetX, offsetY, sigma, color);
 
 	override public function inkOverflow():InkOverflow {
 		var spread = sigma * 3.0;
-		return new InkOverflow((spread - offsetX).max(0.0),
+		return InkOverflow((spread - offsetX).max(0.0),
 			(spread - offsetY).max(0.0), (spread + offsetX).max(0.0),
 			(spread + offsetY).max(0.0));
 	}

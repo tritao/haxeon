@@ -21,31 +21,31 @@ import haxeon.ui.theme.ThemeTokens;
 
 /** Centered modal composition with trapped keyboard focus and dismissal hooks. */
 class Dialog implements View {
-	static final SlotKey = new haxeon.ui.core.Key("dialog");
+	static final SlotKey = haxeon.ui.core.Key("dialog");
 
 	/** The style type of the dialog's root, "dialog". */
-	public static final Kind = new StyleType("dialog");
+	public static final Kind = StyleType("dialog");
 
 	/** The ID style rules select it by, or null. */
 	public final styleId:Null<String>;
 
 	/** The style type of its backdrop, "dialog-backdrop". */
-	public static final BackdropType = new StyleType("dialog-backdrop");
+	public static final BackdropType = StyleType("dialog-backdrop");
 
 	/** The style type of the box that centres its panel, "dialog-center". */
-	public static final CenterType = new StyleType("dialog-center");
+	public static final CenterType = StyleType("dialog-center");
 
 	/** The style type of its panel, "dialog-panel". */
-	public static final PanelType = new StyleType("dialog-panel");
+	public static final PanelType = StyleType("dialog-panel");
 
 	/** The style type of its title, "dialog-heading". */
-	public static final HeadingType = new StyleType("dialog-heading");
+	public static final HeadingType = StyleType("dialog-heading");
 
 	/** The theme's rules for the dialog, over its tokens. */
 	public static final Rules:Array<StyleRule> = [
 		ThemeRules.background(BackdropType, \ThemeTokens.overlayBackdrop),
 		ThemeRules.rule(ThemeRules.select(PanelType), [
-			StyleValue.padding(new Insets(24.0, 24.0, 24.0, 24.0)),
+			StyleValue.padding(Insets(24.0, 24.0, 24.0, 24.0)),
 			StyleValue.colorToken(StyleProperty.Background, \ThemeTokens.surface),
 			StyleValue.number(StyleProperty.ChildGap, 16.0)
 		].concat(StyleValue.radiusAll(8.0))),
@@ -68,14 +68,14 @@ class Dialog implements View {
 
 	/** Called when the user dismisses it; the caller removes it. */
 	public final onDismiss:Void->Void;
-	internal var hasDismissHandler(default, null):Bool;
+	internal private(set) var hasDismissHandler:Bool;
 
 	/** A modal dialog titled `title` showing `content`, `width` pixels wide. */
 	public function new(title:String, content:View, ?onDismiss:Void->Void, width:Float = 440.0,
 			dismissOnOutside:Bool = true, dismissOnEscape:Bool = true, ?styleId:String) {
 		this.styleId = styleId;
 		if (content == null || !finite(width)
-			|| width <= 0.0) throw new Exception("Dialog requires content and a positive finite width");
+			|| width <= 0.0) throw Exception("Dialog requires content and a positive finite width");
 		this.title = title == null ? "" : title;
 		this.content = content;
 		this.width = width;
@@ -88,7 +88,7 @@ class Dialog implements View {
 
 	public function build(context:BuildContext):ViewRoot {
 		return context.withSlot(SlotKey, () -> {
-			var rootStyle = new LayoutStyle {
+			var rootStyle = LayoutStyle {
 				width = LayoutAxis.grow(),
 				height = LayoutAxis.grow(),
 				positioning = LayoutPositioning.Absolute,
@@ -96,27 +96,27 @@ class Dialog implements View {
 			};
 			var rootId = context.rootId("dialog");
 			var root = context.styled(rootId, LayoutVisualKind.Box,
-				new StyleIdentity(Kind, styleId), rootStyle);
+				StyleIdentity(Kind, styleId), rootStyle);
 			root.focusTrap = true;
 			root.hitTestSelf = false;
-			root.semantics = new Semantics(AccessibilityRole.Dialog, title, states: AccessibilityState.Modal,
+			root.semantics = Semantics(AccessibilityRole.Dialog, title, states: AccessibilityState.Modal,
 				actions: hasDismissHandler ? AccessibilityAction.Dismiss : AccessibilityAction.empty());
 
-			var backdropStyle = new LayoutStyle {
+			var backdropStyle = LayoutStyle {
 				width = LayoutAxis.grow(),
 				height = LayoutAxis.grow(),
 				positioning = LayoutPositioning.Absolute
 			};
 			var backdropId = context.id("backdrop");
 			var backdrop = context.styled(backdropId, LayoutVisualKind.Box,
-				new StyleIdentity(BackdropType, "backdrop"), backdropStyle);
+				StyleIdentity(BackdropType, "backdrop"), backdropStyle);
 			if (dismissOnOutside && hasDismissHandler) backdrop.on(UiEventKind.Click, event -> {
 				onDismiss();
 				event.stopPropagation();
 			});
 			root.add(backdrop);
 
-			var centerStyle = new LayoutStyle {
+			var centerStyle = LayoutStyle {
 				width = LayoutAxis.grow(),
 				height = LayoutAxis.grow(),
 				positioning = LayoutPositioning.Absolute,
@@ -127,19 +127,19 @@ class Dialog implements View {
 			};
 			var centerId = context.id("dialog-center");
 			var center = context.styled(centerId, LayoutVisualKind.Box,
-				new StyleIdentity(CenterType, "center"), centerStyle);
-			var panelStyle = new LayoutStyle();
+				StyleIdentity(CenterType, "center"), centerStyle);
+			var panelStyle = LayoutStyle();
 			panelStyle.width = LayoutAxis.fixed(width);
 			var panelId = context.id("dialog-panel");
 			var panel = context.styled(panelId, LayoutVisualKind.Box,
-				new StyleIdentity(PanelType, "panel"), panelStyle);
+				StyleIdentity(PanelType, "panel"), panelStyle);
 			var panelComputed = panel.computedStyle;
 			if (!title.isEmpty()) {
 				var heading = context.withStyleParent(panelComputed,
-					() -> context.withSlot(new Key("title"), () -> {
+					() -> context.withSlot(Key("title"), () -> {
 						var headingId = context.id("heading");
-						var headingIdentity = new StyleIdentity(HeadingType, "title");
-						var headingComputed = context.resolveStyled(headingId, headingIdentity, new LayoutStyle());
+						var headingIdentity = StyleIdentity(HeadingType, "title");
+						var headingComputed = context.resolveStyled(headingId, headingIdentity, LayoutStyle());
 						var node = context.createResolvedNode(headingId, LayoutVisualKind.Text,
 							headingComputed.toNodeStyle());
 						context.applyStyled(node, headingIdentity, headingComputed);
@@ -149,13 +149,13 @@ class Dialog implements View {
 							node.textStyle.withFontSize(headingComputed.getNumber(haxeon.ui.style.StyleProperty
 							.FontSize))
 							.withLetterSpacing(headingComputed.getNumber(haxeon.ui.style.StyleProperty.LetterSpacing));
-						node.semantics = new Semantics(AccessibilityRole.Heading, title);
+						node.semantics = Semantics(AccessibilityRole.Heading, title);
 						return node;
 					}));
 				panel.add(heading);
 			}
 			var child = context.withStyleParent(panelComputed,
-				() -> context.buildKeyed(new Key("content"), content));
+				() -> context.buildKeyed(Key("content"), content));
 			panel.add(child);
 			center.add(panel);
 			root.add(center);

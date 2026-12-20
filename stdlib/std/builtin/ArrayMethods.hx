@@ -112,7 +112,7 @@ class ArrayMethods {
 
 	/** Each index with the element there when `next()` reaches it, as Haxe's `ArrayKeyValueIterator`. */
 	public static inline function keyValueIterator<T>(values:Array<T>):ArrayKeyValueIterator<T>
-		return new ArrayKeyValueIterator(values);
+		return ArrayKeyValueIterator(values);
 
 	/** Joins elements that are not Strings (which the runtime joins directly) as interpolation writes them. */
 	public static function join<T>(values:Array<T>, separator:String):String

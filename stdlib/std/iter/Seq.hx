@@ -20,7 +20,7 @@ class Seq<T> {
 
 	/** A sequence over the elements of `items` in order. */
 	public static function from<T>(items:Array<T>):Seq<T> {
-		return new Seq((sink) -> {
+		return Seq((sink) -> {
 			for (item in items) {
 				if (!sink(item))
 					break;
@@ -30,7 +30,7 @@ class Seq<T> {
 
 	/** A sequence that obtains a fresh iterator from `iterable` each time it is consumed. */
 	public static function fromIterable<T>(iterable:Iterable<T>):Seq<T> {
-		return new Seq((sink) -> {
+		return Seq((sink) -> {
 			var iter = iterable.iterator();
 			while (iter.hasNext()) {
 				if (!sink(iter.next()))
@@ -41,7 +41,7 @@ class Seq<T> {
 
 	/** A single-pass sequence draining `iterator`. */
 	public static function fromIterator<T>(iterator:Iterator<T>):Seq<T> {
-		return new Seq((sink) -> {
+		return Seq((sink) -> {
 			while (iterator.hasNext()) {
 				if (!sink(iterator.next()))
 					break;
@@ -56,9 +56,9 @@ class Seq<T> {
 	 */
 	public static function range(start:Int, end:Int, step:Int = 1):Seq<Int> {
 		if (step == 0)
-			throw new Exception("Seq.range step cannot be zero");
+			throw Exception("Seq.range step cannot be zero");
 		if (step > 0) {
-			return new Seq((sink) -> {
+			return Seq((sink) -> {
 				var current = start;
 				while (current < end) {
 					if (!sink(current))
@@ -67,7 +67,7 @@ class Seq<T> {
 				}
 			});
 		}
-		return new Seq((sink) -> {
+		return Seq((sink) -> {
 			var current = start;
 			while (current > end) {
 				if (!sink(current))
@@ -79,33 +79,33 @@ class Seq<T> {
 
 	/** A sequence with no elements. */
 	public static function empty<T>():Seq<T> {
-		return new Seq((_) -> {});
+		return Seq((_) -> {});
 	}
 
 	/** A sequence containing the single element `value`. */
 	public static function of<T>(value:T):Seq<T> {
-		return new Seq((sink) -> {
+		return Seq((sink) -> {
 			sink(value);
 		});
 	}
 
 	/** Transforms each element with `f`. */
 	public function map<R>(@:escaping f:T->R):Seq<R> {
-		return new Seq((sink) -> {
+		return Seq((sink) -> {
 			run((value) -> sink(f(value)));
 		});
 	}
 
 	/** Keeps only elements for which `predicate` returns `true`. */
 	public function filter(@:escaping predicate:T->Bool):Seq<T> {
-		return new Seq((sink) -> {
+		return Seq((sink) -> {
 			run((value) -> predicate(value) ? sink(value) : true);
 		});
 	}
 
 	/** Maps each element to a sequence with `f` and flattens the results in order. */
 	public function flatMap<R>(@:escaping f:T->Seq<R>):Seq<R> {
-		return new Seq((sink) -> {
+		return Seq((sink) -> {
 			var stopped = false;
 			run((value) -> {
 				f(value).run((inner) -> {
@@ -124,7 +124,7 @@ class Seq<T> {
 	public function take(count:Int):Seq<T> {
 		if (count <= 0)
 			return Seq.empty();
-		return new Seq((sink) -> {
+		return Seq((sink) -> {
 			var remaining = count;
 			run((value) -> {
 				remaining--;
@@ -139,7 +139,7 @@ class Seq<T> {
 	public function skip(count:Int):Seq<T> {
 		if (count <= 0)
 			return this;
-		return new Seq((sink) -> {
+		return Seq((sink) -> {
 			var skipped = 0;
 			run((value) -> {
 				if (skipped < count) {
@@ -153,7 +153,7 @@ class Seq<T> {
 
 	/** Yields elements while `predicate` returns `true`, stopping at the first element that fails it. */
 	public function takeWhile(@:escaping predicate:T->Bool):Seq<T> {
-		return new Seq((sink) -> {
+		return Seq((sink) -> {
 			run((value) -> {
 				if (!predicate(value))
 					return false;
@@ -164,7 +164,7 @@ class Seq<T> {
 
 	/** Skips elements while `predicate` returns `true`, then yields the first failing element and all remaining ones. */
 	public function skipWhile(@:escaping predicate:T->Bool):Seq<T> {
-		return new Seq((sink) -> {
+		return Seq((sink) -> {
 			var skipping = true;
 			run((value) -> {
 				if (skipping) {
@@ -179,10 +179,10 @@ class Seq<T> {
 
 	/** Pairs each element with its zero-based position in the sequence. */
 	public function enumerate():Seq<Indexed<T>> {
-		return new Seq((sink) -> {
+		return Seq((sink) -> {
 			var index = 0;
 			run((value) -> {
-				var entry = new Indexed(index, value);
+				var entry = Indexed(index, value);
 				index++;
 				return sink(entry);
 			});
@@ -191,14 +191,14 @@ class Seq<T> {
 
 	/** Pairs elements of this sequence with elements of `other`, stopping when either source ends. */
 	public function zip<U>(other:Array<U>):Seq<Pair<T, U>> {
-		return new Seq((sink) -> {
+		return Seq((sink) -> {
 			if (other.length == 0)
 				return;
 			var index = 0;
 			run((value) -> {
 				if (index >= other.length)
 					return false;
-				var pair = new Pair(value, other[index]);
+				var pair = Pair(value, other[index]);
 				index++;
 				if (!sink(pair))
 					return false;
@@ -321,7 +321,7 @@ class Seq<T> {
 
 	/** Groups elements into arrays keyed by `keyOf(element)`. */
 	public function groupByString(keyOf:T->String):Map<String, Array<T>> {
-		var groups:Map<String, Array<T>> = new Map();
+		var groups:Map<String, Array<T>> = Map();
 		run((value) -> {
 			var key = keyOf(value);
 			var bucket = groups.get(key);

@@ -31,7 +31,7 @@ class EventDispatcher {
 	var platformPointerCaptured:Bool;
 
 	/** Outcome of the most recent routed command invocation. */
-	public var lastCommandResult(default, null):Null<CommandResult>;
+	public private(set) var lastCommandResult:Null<CommandResult>;
 
 	/** Accessibility escape from editor Tab shortcuts; widgets retain first refusal. */
 	public var tabMovesFocus:Bool = false;
@@ -47,17 +47,17 @@ class EventDispatcher {
 			?commandRegistry:CommandRegistry,
 			?commandContext:CommandContext) {
 		this.focus = focus;
-		this.interactionStates = interactionStates == null ? new InteractionStateStore() : interactionStates;
+		this.interactionStates = interactionStates == null ? InteractionStateStore() : interactionStates;
 		this.commandRegistry = commandRegistry;
 		this.commandContext = commandContext;
 		root = null;
-		hoverPaths = new Map();
+		hoverPaths = Map();
 		pointerLocations = [];
-		pressedIds = new Map();
-		capturedIds = new Map();
-		nativeCapturedIds = new Map();
-		pressedButtons = new Map();
-		suppressedClicks = new Map();
+		pressedIds = Map();
+		capturedIds = Map();
+		nativeCapturedIds = Map();
+		pressedButtons = Map();
+		suppressedClicks = Map();
 		hitTestProvider = null;
 		pointerCaptureHandler = null;
 		platformPointerCaptured = false;
@@ -151,7 +151,7 @@ class EventDispatcher {
 		if (targetPath.length == 0) targetPath = path;
 		updateHover(pointerId, targetPath, x, y);
 		if (targetPath.length > 0 && pathHasHandler(targetPath, targetPath.length - 1, UiEventKind.PointerMove)) {
-			var event = new UiEvent(UiEventKind.PointerMove,
+			var event = UiEvent(UiEventKind.PointerMove,
 				targetPath[targetPath.length - 1].id,
 				x,
 				y,
@@ -198,7 +198,7 @@ class EventDispatcher {
 		}
 		updatePathState(path, StyleState.Pressed, button == 0);
 		if (pathHasHandler(path, path.length - 1, UiEventKind.PointerDown)) {
-			var event = new UiEvent(UiEventKind.PointerDown,
+			var event = UiEvent(UiEventKind.PointerDown,
 				target.id,
 				x,
 				y,
@@ -235,7 +235,7 @@ class EventDispatcher {
 			var outside = event;
 			if (outside != null && outside.propagationStopped) return;
 			if (outside == null) {
-				outside = new UiEvent(UiEventKind.PointerDown,
+				outside = UiEvent(UiEventKind.PointerDown,
 					target.id,
 					x,
 					y,
@@ -291,7 +291,7 @@ class EventDispatcher {
 			var target = path[path.length - 1];
 			if (path != pressedP) updatePathState(path, StyleState.Pressed, false);
 			if (pathHasHandler(path, path.length - 1, UiEventKind.PointerUp)) {
-				var upEvent = new UiEvent(UiEventKind.PointerUp, target.id, x, y, 0.0, 0.0, button, UiKey.Unknown,
+				var upEvent = UiEvent(UiEventKind.PointerUp, target.id, x, y, 0.0, 0.0, button, UiKey.Unknown,
 					modifiers, null, data, 0, pointerId);
 				dispatchPath(path, upEvent);
 				if (upEvent.defaultPrevented) clickSuppressed = true;
@@ -307,7 +307,7 @@ class EventDispatcher {
 			&& releasePath[releasePath.length - 1].id.equals(pressed)
 			&& pathHasHandler(releasePath, releasePath.length - 1, UiEventKind.Click)) {
 			dispatchPath(releasePath,
-				new UiEvent(UiEventKind.Click, pressed, x, y, 0.0, 0.0, button, UiKey.Unknown, modifiers, null, data, 0,
+				UiEvent(UiEventKind.Click, pressed, x, y, 0.0, 0.0, button, UiKey.Unknown, modifiers, null, data, 0,
 				pointerId));
 		}
 		if (probe != null) {
@@ -335,7 +335,7 @@ class EventDispatcher {
 		if (path.length > 0) {
 			if (path != pressedP) updatePathState(path, StyleState.Pressed, false);
 			dispatchPath(path,
-				new UiEvent(UiEventKind.PointerCancel,
+				UiEvent(UiEventKind.PointerCancel,
 				path[path.length - 1].id,
 				x,
 				y,
@@ -357,7 +357,7 @@ class EventDispatcher {
 			modifiers:UiModifier = UiModifier.empty()):Void {
 		var path = hitPath(x, y);
 		if (path.length > 0 && pathHasHandler(path, path.length - 1, UiEventKind.Scroll)) dispatchPath(path,
-			new UiEvent(UiEventKind.Scroll, path[path.length - 1].id, x, y, deltaX, deltaY, 0, UiKey.Unknown,
+			UiEvent(UiEventKind.Scroll, path[path.length - 1].id, x, y, deltaX, deltaY, 0, UiKey.Unknown,
 			modifiers));
 	}
 
@@ -378,7 +378,7 @@ class EventDispatcher {
 			return (kind == UiEventKind.KeyDown || kind == UiEventKind.KeyRepeat)
 				&& routeCommand(key, modifiers, [], kind == UiEventKind.KeyRepeat);
 		}
-		var event = new UiEvent(kind, node.id, 0.0, 0.0, 0.0, 0.0, 0, key, modifiers, null, null, scancode);
+		var event = UiEvent(kind, node.id, 0.0, 0.0, 0.0, 0.0, 0, key, modifiers, null, null, scancode);
 		var inModal = false;
 		for (entry in path) if (entry.focusTrap) inModal = true;
 		var commandTried = false;
@@ -410,7 +410,7 @@ class EventDispatcher {
 			return moveFocus(modifiers.contains(UiModifier.Shift)) || event.handled || inModal;
 		if (kind == UiEventKind.KeyDown && (key == UiKey.Enter || key == UiKey.Space)) {
 			if (pathHasHandler(path, path.length - 1, UiEventKind.Activate)) {
-				var activation = new UiEvent(UiEventKind.Activate, node.id, 0.0, 0.0, 0.0, 0.0, 0, key,
+				var activation = UiEvent(UiEventKind.Activate, node.id, 0.0, 0.0, 0.0, 0.0, 0, key,
 					modifiers, null, null, scancode);
 				dispatchPath(path, activation);
 				return true;
@@ -447,7 +447,7 @@ class EventDispatcher {
 		for (entry in path) if (entry.commandScope != null) scopes.push(entry.commandScope);
 		var invocation = commandContext;
 		if (invocation == null) {
-			invocation = new CommandContext();
+			invocation = CommandContext();
 			commandContext = invocation;
 		}
 		lastCommandResult = registry.dispatchContextInScopes(key,
@@ -465,7 +465,7 @@ class EventDispatcher {
 		if (node == null) return;
 		var path = HitTest.pathTo(node);
 		if (path.length > 0) dispatchPath(path,
-			new UiEvent(kind, node.id, 0.0, 0.0, 0.0, 0.0, 0, UiKey.Unknown, haxeon.ui.core.UiEvent.UiModifier.empty(),
+			UiEvent(kind, node.id, 0.0, 0.0, 0.0, 0.0, 0, UiKey.Unknown, haxeon.ui.core.UiEvent.UiModifier.empty(),
 			text,
 			data));
 	}
@@ -481,7 +481,7 @@ class EventDispatcher {
 		var path = HitTest.pathTo(root.find(id));
 		if (path.length == 0) return false;
 		dispatchPath(path,
-			new UiEvent(kind, id, 0.0, 0.0, deltaX, deltaY, 0, UiKey.Unknown, haxeon.ui.core.UiEvent.UiModifier.empty(),
+			UiEvent(kind, id, 0.0, 0.0, deltaX, deltaY, 0, UiKey.Unknown, haxeon.ui.core.UiEvent.UiModifier.empty(),
 			text,
 			data));
 		return true;
@@ -496,7 +496,7 @@ class EventDispatcher {
 				var path = capturedPath(pointerId);
 				if (path.length > 0) {
 					var target = path[path.length - 1];
-					var event = new UiEvent(UiEventKind.PointerMove,
+					var event = UiEvent(UiEventKind.PointerMove,
 						target.id,
 						-1.0,
 						-1.0,
@@ -542,7 +542,7 @@ class EventDispatcher {
 		if (node == null) node = findNode(id);
 		if (node == null) return;
 		updateDirectState(node, kind);
-		dispatchPreparedDirect(node, new UiEvent(kind, id));
+		dispatchPreparedDirect(node, UiEvent(kind, id));
 	}
 
 	/** Returns the deepest node currently under a pointer, if any. */
@@ -604,7 +604,7 @@ class EventDispatcher {
 		while (index >= common) {
 			setState(previous[index], StyleState.Hovered, false);
 			if (pathHasHandler(previous, index, UiEventKind.HoverLeave)) dispatchPath(previous,
-				new UiEvent(UiEventKind.HoverLeave,
+				UiEvent(UiEventKind.HoverLeave,
 				previous[index].id,
 				x,
 				y,
@@ -623,7 +623,7 @@ class EventDispatcher {
 		for (index in common...path.length) {
 			setState(path[index], StyleState.Hovered, true);
 			if (pathHasHandler(path, index, UiEventKind.HoverEnter)) dispatchPath(path,
-				new UiEvent(UiEventKind.HoverEnter,
+				UiEvent(UiEventKind.HoverEnter,
 				path[index].id,
 				x,
 				y,
@@ -691,7 +691,7 @@ class EventDispatcher {
 		var index = pointerLocationIndex(pointerId);
 		var x = index < 0 ? 0.0 : pointerLocations[index].x;
 		var y = index < 0 ? 0.0 : pointerLocations[index].y;
-		var event = new UiEvent(UiEventKind.PointerCancel,
+		var event = UiEvent(UiEventKind.PointerCancel,
 			previous,
 			x,
 			y,
@@ -738,7 +738,7 @@ class EventDispatcher {
 
 	function rememberPointer(pointerId:Int, x:Float, y:Float):Void {
 		var index = pointerLocationIndex(pointerId);
-		var location = new PointerLocation(pointerId, x, y);
+		var location = PointerLocation(pointerId, x, y);
 		if (index < 0) pointerLocations.push(location);
 		else pointerLocations[index] = location;
 	}

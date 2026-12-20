@@ -14,7 +14,7 @@ internal class RpcProtocol {
 	public static function validate(message:RpcEnvelope):Void {
 		var invalid = problem(message);
 		if (invalid != null)
-			throw new Exception(invalid);
+			throw Exception(invalid);
 	}
 
 	/** `message` encoded, at most `maxBytes` long. Throws for a message this side should not have made. */
@@ -22,7 +22,7 @@ internal class RpcProtocol {
 		validate(message);
 		var encoded = MessagePack.encode(message);
 		if (encoded.length > maxBytes)
-			throw new RpcMessageTooLarge();
+			throw RpcMessageTooLarge();
 		return encoded;
 	}
 

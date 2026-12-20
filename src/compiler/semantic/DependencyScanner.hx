@@ -303,6 +303,8 @@ class DependencyScanner {
 					var dot = name.lastIndexOf(".");
 					if (dot > 0)
 						scanEnumValueTool(name.substr(dot + 1), dependencies);
+					else if (dot < 0 && isTypeName(name))
+						scanTypeValue(name, dependencies, typeParameters);
 					referenced(name, dependencies);
 					addQualifiedOwner(name, dependencies);
 				}
@@ -631,6 +633,8 @@ class DependencyScanner {
 					var dot = name.lastIndexOf(".");
 					if (dot > 0)
 						scanEnumValueTool(name.substr(dot + 1), dependencies);
+					else if (dot < 0 && isTypeName(name))
+						scanTypeValue(name, dependencies, typeParameters);
 					referenced(name, dependencies);
 					addQualifiedOwner(name, dependencies);
 				}

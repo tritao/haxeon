@@ -14,9 +14,9 @@ import haxeon.ui.core.View;
 /** Parent-relative positioned composition with native rendering and Haxe hit testing. */
 class Stack implements View {
 	/** The style type of its node, "stack". */
-	public static final Kind = new StyleType("stack");
+	public static final Kind = StyleType("stack");
 
-	static final SlotKey = new Key("stack");
+	static final SlotKey = Key("stack");
 
 	final styleId:Null<String>;
 	final layers:Array<StackChild>;
@@ -37,11 +37,11 @@ class Stack implements View {
 		return context.withSlot(SlotKey, () -> {
 			var id = context.rootId("stack");
 			var root = context.styledLocal(id, LayoutVisualKind.Box,
-				new StyleIdentity(Kind, styleId), style);
+				StyleIdentity(Kind, styleId), style);
 			var computed = root.computedStyle;
 			for (layer in layers) {
-				var buildLayer = () -> context.withSlot(new Key(layer.key), () -> {
-					var placement = new RootModifier {
+				var buildLayer = () -> context.withSlot(Key(layer.key), () -> {
+					var placement = RootModifier {
 						positioning = LayoutPositioning.Absolute,
 						positionX = layer.x,
 						positionY = layer.y,
@@ -60,7 +60,7 @@ class Stack implements View {
 	}
 
 	static function defaultStyle():LayoutStyle {
-		var result = new LayoutStyle {width = LayoutAxis.grow(), height = LayoutAxis.grow()};
+		var result = LayoutStyle {width = LayoutAxis.grow(), height = LayoutAxis.grow()};
 		return result;
 	}
 }
@@ -90,7 +90,7 @@ class StackChild {
 			clipToParent:Bool = true) {
 		if (key == null || key.isEmpty() || view == null || !finite(x) || !finite(y) || zIndex < -32768
 			|| zIndex > 32767)
-			throw new Exception("Stack children require a key, finite position, view, and valid z-index");
+			throw Exception("Stack children require a key, finite position, view, and valid z-index");
 		this.key = key;
 		this.view = view;
 		this.x = x;

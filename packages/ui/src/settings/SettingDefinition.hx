@@ -57,21 +57,21 @@ class SettingDefinition {
 
 	/** A setting at `path`. Throws for a malformed path, a custom type, or a default that does not fit. */
 	public function new(path:String, type:PropertyType, defaultValue:PropertyValue, ?settings:SettingOptions) {
-		var config = settings == null ? new SettingOptions() : settings;
+		var config = settings == null ? SettingOptions() : settings;
 		if (!validPath(path))
-			throw new Exception('Setting paths are slash-separated lowercase segments: "$path"');
+			throw Exception('Setting paths are slash-separated lowercase segments: "$path"');
 		switch (type) {
 			case PropertyType.Custom(_):
-				throw new Exception('Settings cannot use custom property types: "$path"');
+				throw Exception('Settings cannot use custom property types: "$path"');
 			case PropertyType.Enum:
 				if (config.options == null || config.options.length == 0)
-					throw new Exception('Enum settings require options: "$path"');
+					throw Exception('Enum settings require options: "$path"');
 			default:
 		}
 		if (config.minimum != null && config.maximum != null && config.minimum > config.maximum)
-			throw new Exception('Setting range is invalid: "$path"');
+			throw Exception('Setting range is invalid: "$path"');
 		if (config.step != null && config.step <= 0.0)
-			throw new Exception('Setting step must be positive: "$path"');
+			throw Exception('Setting step must be positive: "$path"');
 		this.path = path;
 		this.segments = path.split("/");
 		this.label = config.label == null ? labelFor(segments[segments.length - 1]) : config.label;
@@ -86,19 +86,19 @@ class SettingDefinition {
 		this.restartRequired = config.restartRequired;
 		this.internal = config.internal;
 		this.preserveExplicitDefault = config.preserveExplicitDefault;
-		var keys:Map<String, Bool> = new Map();
+		var keys:Map<String, Bool> = Map();
 		for (item in options) {
 			if (item == null || keys.exists(item.key))
-				throw new Exception('Setting option keys must be unique: "$path"');
+				throw Exception('Setting option keys must be unique: "$path"');
 			keys.set(item.key, true);
 		}
 		var normalized = normalizeAs(type, defaultValue);
 		if (normalized == null)
-			throw new Exception('Default value has the wrong type: "$path"');
+			throw Exception('Default value has the wrong type: "$path"');
 		this.defaultValue = normalized;
 		var error = validate(normalized);
 		if (error != null)
-			throw new Exception('$error: "$path"');
+			throw Exception('$error: "$path"');
 	}
 
 	/** Returns why the value cannot be stored, or null when it can. */

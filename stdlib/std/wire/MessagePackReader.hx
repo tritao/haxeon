@@ -44,9 +44,9 @@ class MessagePackReader {
 	public function new(bytes:Bytes, ?maxContainer:Int = DEFAULT_MAX_CONTAINER, ?maxDepth:Int = DEFAULT_MAX_DEPTH,
 			?maxBytes:Int = DEFAULT_MAX_BYTES) {
 		if (bytes == null)
-			throw new Exception("MessagePack input cannot be null");
+			throw Exception("MessagePack input cannot be null");
 		if (maxContainer < 0 || maxDepth < 0 || maxBytes < 0)
-			throw new Exception("MessagePack reader limits cannot be negative");
+			throw Exception("MessagePack reader limits cannot be negative");
 		this.input = bytes;
 		this.totalBytes = bytes.length;
 		this.maxContainer = maxContainer;
@@ -54,7 +54,7 @@ class MessagePackReader {
 		this.maxBytes = maxBytes;
 		this.bufferedMarker = null;
 		if (totalBytes > maxBytes)
-			throw new WireFailure(LimitExceeded("MessagePack input exceeds configured limit"));
+			throw WireFailure(LimitExceeded("MessagePack input exceeds configured limit"));
 	}
 
 	/** How many bytes have been read. */
@@ -68,7 +68,7 @@ class MessagePackReader {
 	/** Fails the decode with `TrailingData` unless the input is consumed: a decoded value must be the whole input. */
 	public function requireEnd():Void {
 		if (!atEnd())
-			throw new WireFailure(TrailingData);
+			throw WireFailure(TrailingData);
 	}
 
 	/** Returns whether the next value is nil without consuming it. */
@@ -120,7 +120,7 @@ class MessagePackReader {
 			case 0xce:
 				var value = readInt32();
 				if (value < 0)
-					throw new WireFailure(Malformed("MessagePack uint32 does not fit in Haxe Int"));
+					throw WireFailure(Malformed("MessagePack uint32 does not fit in Haxe Int"));
 				return value;
 			case 0xd0:
 				return signedByte(readByte());
@@ -129,7 +129,7 @@ class MessagePackReader {
 			case 0xd2:
 				return readInt32();
 			case 0xcf, 0xd3:
-				throw new WireFailure(Malformed("MessagePack Int64 requires readInt64"));
+				throw WireFailure(Malformed("MessagePack Int64 requires readInt64"));
 			default:
 				unexpected(marker, "integer");
 		}
@@ -153,7 +153,7 @@ class MessagePackReader {
 			case 0xcf:
 				var high = readInt32();
 				if (high < 0)
-					throw new WireFailure(Malformed("MessagePack uint64 does not fit in signed Int64"));
+					throw WireFailure(Malformed("MessagePack uint64 does not fit in signed Int64"));
 				return Int64.fromHalves(high, readInt32());
 			case 0xd0:
 				return signedByte(readByte());
@@ -179,7 +179,7 @@ class MessagePackReader {
 			var high = readInt32();
 			return FloatBits.fromInt64(Int64.fromHalves(high, readInt32()));
 		}
-		throw new WireFailure(Malformed('Expected MessagePack float, got marker 0x${Format.hex(marker, 2)}'));
+		throw WireFailure(Malformed('Expected MessagePack float, got marker 0x${Format.hex(marker, 2)}'));
 	}
 
 	/** Decode IEEE-754 binary32 without adding a target-specific byte ABI. */
@@ -228,9 +228,9 @@ class MessagePackReader {
 
 	function enter(count:Int, valuesPerItem:Int):Int {
 		if (remaining.length >= maxDepth)
-			throw new WireFailure(LimitExceeded("MessagePack nesting exceeds configured limit"));
+			throw WireFailure(LimitExceeded("MessagePack nesting exceeds configured limit"));
 		if (valuesPerItem > 1 && count > 0x3fffffff)
-			throw new WireFailure(LimitExceeded("MessagePack map is too large"));
+			throw WireFailure(LimitExceeded("MessagePack map is too large"));
 		remaining.push(count * valuesPerItem);
 		return count;
 	}
@@ -242,7 +242,7 @@ class MessagePackReader {
 	 */
 	public function hasItem():Bool {
 		if (remaining.length == 0)
-			throw new Exception("no container is open");
+			throw Exception("no container is open");
 		if (remaining[remaining.length - 1] > 0)
 			return true;
 		remaining.pop();
@@ -255,7 +255,7 @@ class MessagePackReader {
 		if (top < 0)
 			return;
 		if (remaining[top] == 0)
-			throw new WireFailure(Malformed("MessagePack container has ended"));
+			throw WireFailure(Malformed("MessagePack container has ended"));
 		remaining[top]--;
 	}
 
@@ -295,7 +295,7 @@ class MessagePackReader {
 
 	function skipValue(depth:Int):Void {
 		if (depth > maxDepth)
-			throw new WireFailure(LimitExceeded("MessagePack nesting exceeds configured limit"));
+			throw WireFailure(LimitExceeded("MessagePack nesting exceeds configured limit"));
 		var marker = readByte();
 		if (marker <= 0x7f || marker >= 0xe0 || marker == 0xc0 || marker == 0xc2 || marker == 0xc3)
 			return;
@@ -363,14 +363,14 @@ class MessagePackReader {
 			case 0xc9:
 				skipBytes(readLength32("extension") + 1);
 			default:
-				throw new WireFailure(Malformed('Unsupported MessagePack marker 0x${Format.hex(marker, 2)}'));
+				throw WireFailure(Malformed('Unsupported MessagePack marker 0x${Format.hex(marker, 2)}'));
 		}
 	}
 
 	function skipItems(count:Int, depth:Int, map:Bool):Void {
 		checkContainer(count);
 		if (map && count > 0x3fffffff)
-			throw new WireFailure(LimitExceeded("MessagePack map is too large"));
+			throw WireFailure(LimitExceeded("MessagePack map is too large"));
 		var total = map ? count * 2 : count;
 		for (_ in 0...total)
 			skipValue(depth);
@@ -392,18 +392,18 @@ class MessagePackReader {
 	function readLength32(kind:String):Int {
 		var value = readInt32();
 		if (value < 0)
-			throw new WireFailure(Malformed('MessagePack $kind length does not fit in Haxe Int'));
+			throw WireFailure(Malformed('MessagePack $kind length does not fit in Haxe Int'));
 		return checkedLength(value, kind);
 	}
 
 	function checkedLength(value:Int, kind:String):Int {
 		if (value < 0)
-			throw new WireFailure(Malformed('Invalid MessagePack $kind length'));
+			throw WireFailure(Malformed('Invalid MessagePack $kind length'));
 		if ((kind == "array" || kind == "map") && value > maxContainer)
-			throw new WireFailure(LimitExceeded('MessagePack $kind exceeds configured limit'));
+			throw WireFailure(LimitExceeded('MessagePack $kind exceeds configured limit'));
 		if (value > maxBytes || value > totalBytes - offset
 			|| (kind == "map" && (value > 0x3fffffff || value * 2 > totalBytes - offset)))
-			throw new WireFailure(Malformed('Invalid MessagePack $kind length'));
+			throw WireFailure(Malformed('Invalid MessagePack $kind length'));
 		return value;
 	}
 
@@ -418,7 +418,7 @@ class MessagePackReader {
 
 	function skipBytes(length:Int):Void {
 		if (length < 0)
-			throw new WireFailure(Truncated);
+			throw WireFailure(Truncated);
 		take(length);
 	}
 
@@ -439,7 +439,7 @@ class MessagePackReader {
 	/** Moves past the next `count` bytes and answers the input, or fails the decode with `Truncated` when it ends first. */
 	inline function take(count:Int):Bytes {
 		if (count > totalBytes - offset)
-			throw new WireFailure(Truncated);
+			throw WireFailure(Truncated);
 		offset += count;
 		return input;
 	}
@@ -452,7 +452,7 @@ class MessagePackReader {
 
 	function checkContainer(count:Int):Void
 		if (count < 0 || count > maxContainer)
-			throw new WireFailure(LimitExceeded("MessagePack container exceeds configured limit"));
+			throw WireFailure(LimitExceeded("MessagePack container exceeds configured limit"));
 
 	function readByte():Int {
 		if (bufferedMarker != null) {
@@ -471,5 +471,5 @@ class MessagePackReader {
 
 	@:noReturn
 	static function unexpected(marker:Int, expected:String):Void
-		throw new WireFailure(Malformed('Expected MessagePack $expected, got marker 0x${Format.hex(marker, 2)}'));
+		throw WireFailure(Malformed('Expected MessagePack $expected, got marker 0x${Format.hex(marker, 2)}'));
 }

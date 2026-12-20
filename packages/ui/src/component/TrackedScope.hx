@@ -12,7 +12,7 @@ import haxeon.ui.style.StyleType;
 /** A tracked, independently re-running plain Haxe view body, placed at the slot of its key. */
 class TrackedScope implements View {
 	/** The kind of every re-running scope; each is placed at its own key's slot. */
-	public static final Kind = new StyleType("tracked-scope");
+	public static final Kind = StyleType("tracked-scope");
 
 	final key:Key;
 	final scope:TrackedBody;
@@ -20,9 +20,9 @@ class TrackedScope implements View {
 	/** A scope keyed `key` that runs `body` again on its own when what it read changes. */
 	public function new(key:String, @:escaping body:Void->View, ?style:LayoutStyle) {
 		if (key == null || key.isEmpty()
-			|| body == null) throw new Exception("A re-running scope needs a key and body");
-		this.key = new Key(key);
-		scope = new TrackedBody(body, style);
+			|| body == null) throw Exception("A re-running scope needs a key and body");
+		this.key = Key(key);
+		scope = TrackedBody(body, style);
 	}
 
 	/** Mounts the scope at the slot of its key. */
@@ -51,7 +51,7 @@ private struct TrackedBody implements Component implements Equatable {
 		// Description construction can build helper nodes; only the returned body's root owns this identity.
 		var reserved = context.deferRootIdentity();
 		var result = describe(context, reserved);
-		if (result == null) throw new Exception("A re-running scope returned no view");
+		if (result == null) throw Exception("A re-running scope returned no view");
 		var root = result.build(context).node();
 		if (style != null) root.style = root.style.overriddenBy(style);
 		return root;

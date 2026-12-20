@@ -24,7 +24,7 @@ class LayoutImageContent implements LayoutContent {
 	/** Content measured as `image`'s size. */
 	public function new(image:Image) {
 		if (image == null || image.isDisposed())
-			throw new Exception("Image content requires a live image");
+			throw Exception("Image content requires a live image");
 		this.image = image;
 	}
 
@@ -33,7 +33,7 @@ class LayoutImageContent implements LayoutContent {
 
 	/** The image's own size, in pixels; `constraints` do not change it. */
 	public function measure(constraints:LayoutMeasureConstraints):LayoutMeasureResult
-		return new LayoutMeasureResult(image.width, image.height);
+		return LayoutMeasureResult(image.width, image.height);
 
 	public function asRenderable():Null<LayoutRenderableContent>
 		return null;
@@ -63,10 +63,10 @@ class LayoutRenderableContent implements LayoutContent implements Disposable {
 	public function new(measurement:LayoutContent, @:escaping painter:LayoutContentPaint,
 			canvasCapacity:Int = 4096) {
 		if (measurement == null || painter == null)
-			throw new Exception("Renderable content requires measurement and paint callbacks");
+			throw Exception("Renderable content requires measurement and paint callbacks");
 		this.measurement = measurement;
 		this.painter = painter;
-		canvas = new Canvas(canvasCapacity);
+		canvas = Canvas(canvasCapacity);
 		list = DisplayList.create();
 		paintedVersion = -1;
 		paintedGeometry = null;
@@ -84,7 +84,7 @@ class LayoutRenderableContent implements LayoutContent implements Disposable {
 	/** Rebuilds and returns the retained display list when its cache key changed. */
 	public function paint(geometry:ResolvedLayoutItem):DisplayList {
 		if (geometry == null)
-			throw new Exception("Renderable content requires resolved geometry");
+			throw Exception("Renderable content requires resolved geometry");
 		var version = getVersion();
 		if (paintedGeometry != null && paintedVersion == version && geometryEqual(paintedGeometry, geometry))
 			return list;
@@ -142,7 +142,7 @@ class LayoutMeasuredContent implements LayoutContent {
 	 */
 	public function new(@:escaping callback:LayoutContentMeasure, version:Int = 0) {
 		if (callback == null || version < 0)
-			throw new Exception("Measured content requires a callback and non-negative version");
+			throw Exception("Measured content requires a callback and non-negative version");
 		this.callback = callback;
 		versionValue = version;
 	}
@@ -153,14 +153,14 @@ class LayoutMeasuredContent implements LayoutContent {
 	/** Marks host content as changed without replacing the provider. */
 	public function invalidate():Void {
 		if (versionValue == 0x7fffffff)
-			throw new Exception("Measured content version exhausted");
+			throw Exception("Measured content version exhausted");
 		versionValue++;
 	}
 
 	/** Sets an externally managed content version. */
 	public function setVersion(version:Int):Void {
 		if (version < 0)
-			throw new Exception("Measured content version must be non-negative");
+			throw Exception("Measured content version must be non-negative");
 		versionValue = version;
 	}
 
@@ -214,9 +214,9 @@ class LayoutMeasureResult {
 	public function new(width:Float, height:Float, ?baseline:Float = 0.0,
 			hasBaseline:Bool = false) {
 		if (width < 0.0 || height < 0.0 || width != width || height != height)
-			throw new Exception("Measured dimensions must be finite and non-negative");
+			throw Exception("Measured dimensions must be finite and non-negative");
 		if (hasBaseline && (baseline < 0.0 || baseline > height || baseline != baseline))
-			throw new Exception("Measured baseline must be within the measured height");
+			throw Exception("Measured baseline must be within the measured height");
 		this.width = width;
 		this.height = height;
 		this.baseline = baseline;

@@ -32,10 +32,10 @@ import haxeon.platform.app.PlatformClock;
 /** Renders a DockWorkspaceModel using split panes, tab groups, and lazy panels. */
 struct DockWorkspace implements Stateful<DockWorkspaceState> implements Equatable {
 	/** The kind of component it is, "dock-workspace". */
-	public static final Kind = new StyleType("dock-workspace");
+	public static final Kind = StyleType("dock-workspace");
 
 	/** The style type of the node it draws, "dock-drop-preview". */
-	public static final DropPreviewType = new StyleType("dock-drop-preview");
+	public static final DropPreviewType = StyleType("dock-drop-preview");
 
 	/** The draggable thickness of the dividers between panes, in logical pixels. */
 	public static inline final DividerExtent = 8.0;
@@ -81,14 +81,14 @@ struct DockWorkspace implements Stateful<DockWorkspaceState> implements Equatabl
 			?expandedGroup:Array<String>,
 			?hiddenPanels:Array<String>,
 			?zoomedPanel:String) {
-		if (model == null) throw new Exception("Dock workspaces require model");
+		if (model == null) throw Exception("Dock workspaces require model");
 		this.model = model;
 		this.style = defaultStyle().overriddenBy(style);
-		this.panelContents = new Map();
+		this.panelContents = Map();
 		if (panelContents != null) for (content in panelContents) {
 			if (content == null
 				|| this.panelContents.exists(content.panelId))
-				throw new Exception("Dock workspace panel content IDs must be unique");
+				throw Exception("Dock workspace panel content IDs must be unique");
 			this.panelContents.set(content.panelId, content);
 		}
 		this.availableHeight = availableHeight;
@@ -122,15 +122,15 @@ struct DockWorkspace implements Stateful<DockWorkspaceState> implements Equatabl
 	}
 
 	public function createState(context:BuildContext):DockWorkspaceState
-		return new DockWorkspaceState(model);
+		return DockWorkspaceState(model);
 
 	public function body(context:BuildContext, mount:DockWorkspaceState):ViewRoot {
 		mount.bind(model);
-		return new DockWorkspaceBuild(this, mount.interaction, context.currentSlot()).build(context, mount.labelWidths);
+		return DockWorkspaceBuild(this, mount.interaction, context.currentSlot()).build(context, mount.labelWidths);
 	}
 
 	static function defaultStyle():LayoutStyle {
-		var result = new LayoutStyle {width = LayoutAxis.grow(), height = LayoutAxis.grow()};
+		var result = LayoutStyle {width = LayoutAxis.grow(), height = LayoutAxis.grow()};
 		return result;
 	}
 
@@ -142,7 +142,7 @@ struct DockWorkspace implements Stateful<DockWorkspaceState> implements Equatabl
  */
 private class DockWorkspaceBuild {
 	/** Where the workspace keeps its panels, apart from the split path to their panes. */
-	static final PanelsKey = new Key("dock-panels");
+	static final PanelsKey = Key("dock-panels");
 
 	internal final model:DockWorkspaceModel;
 	final style:LayoutStyle;
@@ -159,7 +159,7 @@ private class DockWorkspaceBuild {
 	/** The scope the workspace builds in: panels are keyed under it, by panel ID (see DockPanelView). */
 	final workspaceSlot:Slot;
 	/** Scratch for `paneView`'s key; read straight after it fills, before any other pane's key is built. */
-	final paneKeyHash = new KeyHash();
+	final paneKeyHash = KeyHash();
 
 	public function new(workspace:DockWorkspace, interaction:DockWorkspaceInteraction, workspaceSlot:Slot) {
 		model = workspace.model;
@@ -193,7 +193,7 @@ private class DockWorkspaceBuild {
 		if (isZoomed) {
 			context.withSlotAt(baseSlot.child(PanelsKey), () -> {
 				for (id in model.root.panelIds())
-					if (!effectiveRoot.contains(id)) context.keepAliveAt(new Key("panel:" + id), DockPanelView.Kind);
+					if (!effectiveRoot.contains(id)) context.keepAliveAt(Key("panel:" + id), DockPanelView.Kind);
 			});
 		}
 		var content = buildNode(effectiveRoot,
@@ -203,11 +203,11 @@ private class DockWorkspaceBuild {
 			availableWidth == null ? context.viewportWidth : availableWidth,
 			availableHeight == null ? context.viewportHeight : availableHeight,
 			labelWidths);
-		var layout = new SizedBox(content, LayoutAxis.grow(), LayoutAxis.grow());
-		var columnChildren:Array<Keyed> = [new Keyed("content", layout)];
+		var layout = SizedBox(content, LayoutAxis.grow(), LayoutAxis.grow());
+		var columnChildren:Array<Keyed> = [Keyed("content", layout)];
 		if (interaction.draggingPanelId != null)
-			columnChildren.push(new Keyed("outer-drop-preview", new DockOuterDropOverlay(interaction)));
-		var root = new Column(columnChildren, style).build(context);
+			columnChildren.push(Keyed("outer-drop-preview", DockOuterDropOverlay(interaction)));
+		var root = Column(columnChildren, style).build(context);
 		var rootNode = root.node();
 		interaction.dropTargets.setRoot(rootNode);
 		// Includes the panels built inside it; subtract their own probes to get the chrome.
@@ -222,18 +222,18 @@ private class DockWorkspaceBuild {
 			availableWidth:Float,
 			availableHeight:Float,
 			labelWidths:DockTextWidthCache):View {
-		if (node == null) return new Text("No dock layout");
+		if (node == null) return Text("No dock layout");
 		switch (node) {
 			case DockNode.Empty:
-				return new Text("No panels");
+				return Text("No panels");
 			case DockNode.Panel(panelId):
-				if (hiddenPanels.indexOf(panelId) >= 0) return new haxeon.ui.widgets.layout.Spacer(LayoutAxis.fixed(0),
+				if (hiddenPanels.indexOf(panelId) >= 0) return haxeon.ui.widgets.layout.Spacer(LayoutAxis.fixed(0),
 					LayoutAxis.fixed(0));
 				return paneView([panelId], panelId, nodeKey, availableWidth, labelWidths);
 			case DockNode.Tabs(panelIds, activePanelId):
 				if (hiddenPanels.length > 0) {
 					panelIds = panelIds == null ? [] : [for (id in panelIds) if (hiddenPanels.indexOf(id) < 0) id];
-					if (panelIds.length == 0) return new haxeon.ui.widgets.layout.Spacer(LayoutAxis.fixed(0),
+					if (panelIds.length == 0) return haxeon.ui.widgets.layout.Spacer(LayoutAxis.fixed(0),
 						LayoutAxis.fixed(0));
 					if (panelIds.indexOf(activePanelId) < 0) activePanelId = panelIds[0];
 				}
@@ -262,7 +262,7 @@ private class DockWorkspaceBuild {
 			targets:DockPaneTargets):View {
 		var selected = selectedPanel(panelIds, activePanelId);
 		var tabs = buildTabs(panelIds, activePanelId, context, nodeKey, availableWidth, labelWidths, targets);
-		return selected == null ? tabs : new DockDropTargetView(tabs, interaction, selected, targets);
+		return selected == null ? tabs : DockDropTargetView(tabs, interaction, selected, targets);
 	}
 
 	function buildTabs(panelIds:Array<String>,
@@ -297,7 +297,7 @@ private class DockWorkspaceBuild {
 		var showAllLabels = visiblePanels.length <= 1 || allWidth <= availableWidth;
 		var showSelectedLabel = showAllLabels || selectedWidth <= availableWidth;
 		for (descriptor in visiblePanels) {
-			items.push(new TabItem(descriptor.id,
+			items.push(TabItem(descriptor.id,
 				descriptor.title,
 				panelView(descriptor.id, availableWidth),
 				descriptor.enabled,
@@ -307,13 +307,13 @@ private class DockWorkspaceBuild {
 				descriptor.badgeCount));
 		}
 		var onTabHeaderBuilt:String->RenderNode->Void = (panelId, node) -> {
-			targets.addTabTarget(new DockTabDropTarget(panelId, node));
+			targets.addTabTarget(DockTabDropTarget(panelId, node));
 			// Preview changes invalidate the pane through the tracked interaction fields. A node that has nothing to paint
 			// until then does not need its own layout, style and paint callback in every idle tab header.
 			var tabPreview = interaction.preview;
 			if (tabPreview == null || tabPreview.targetPanelId != panelId
 				|| (tabPreview.zone != DockDropZone.TabBefore && tabPreview.zone != DockDropZone.TabAfter)) return;
-			var indicatorStyle = new LayoutStyle {
+			var indicatorStyle = LayoutStyle {
 				width = LayoutAxis.grow(),
 				height = LayoutAxis.grow(),
 				positioning = LayoutPositioning.Absolute,
@@ -329,19 +329,19 @@ private class DockWorkspaceBuild {
 					|| (preview.zone != DockDropZone.TabBefore && preview.zone != DockDropZone.TabAfter)) return;
 				var indicatorWidth = (geometry.width * 0.08).clamp(2.0, 4.0);
 				var x = preview.zone == DockDropZone.TabBefore ? 0.0 : (geometry.width - indicatorWidth).max(0.0);
-				canvas.fillRectIfPositive(new Rect(x, 0.0, indicatorWidth, geometry.height),
+				canvas.fillRectIfPositive(Rect(x, 0.0, indicatorWidth, geometry.height),
 					Color.rgba(0.18, 0.52, 0.95, 0.9));
 			});
 			node.add(indicator);
 		};
 		// The panel follows its split pane even when the active content has a larger intrinsic width.
-		var tabsStyle = new LayoutStyle {
+		var tabsStyle = LayoutStyle {
 			width = LayoutAxis.stretch(),
 			height = LayoutAxis.grow(),
 			direction = LayoutDirection.TopToBottom,
 			childGap = 0.0
 		};
-		return new haxeon.ui.widgets.controls.Tabs(items, activePanelId ?? "", next -> model.activate(next),
+		return haxeon.ui.widgets.controls.Tabs(items, activePanelId ?? "", next -> model.activate(next),
 			tabsStyle,
 			onTabDragStart: (panelId, event) -> interaction.beginTabDrag(panelId, event.pointerId, event.x, event.y),
 			onTabDragMove: (panelId, event) -> interaction.moveTabDrag(panelId, event.pointerId, event.x, event.y),
@@ -458,7 +458,7 @@ private class DockWorkspaceBuild {
 		var firstHeight = horizontal ? availableHeight : extent;
 		var secondWidth = horizontal ? remaining : availableWidth;
 		var secondHeight = horizontal ? availableHeight : remaining;
-		return new SplitView(buildNode(first,
+		return SplitView(buildNode(first,
 			context,
 			firstPath,
 			nodeKey + ":first",
@@ -503,7 +503,7 @@ private class DockWorkspaceBuild {
 					.addInt(std.Hashing.hash(descriptor.headerMode));
 			}
 		}
-		return new DockPanePlacement(new DockPaneView(this, panelIds, activePanelId, selected, nodeKey, availableWidth,
+		return DockPanePlacement(DockPaneView(this, panelIds, activePanelId, selected, nodeKey, availableWidth,
 			labelWidths, keepable, paneKeyHash.a, paneKeyHash.b));
 	}
 
@@ -511,28 +511,28 @@ private class DockWorkspaceBuild {
 		var scope = workspaceSlot;
 		var descriptor = model.get(panelId);
 		var content = panelContents.get(panelId);
-		return descriptor == null ? new Text("Missing panel: " + panelId)
-			: content == null ? new Text("Missing panel content: " + panelId)
-			: new DockPanelPlacement(new DockPanelView(model, descriptor, content, availableWidth, scope, PanelsKey));
+		return descriptor == null ? Text("Missing panel: " + panelId)
+			: content == null ? Text("Missing panel content: " + panelId)
+			: DockPanelPlacement(DockPanelView(model, descriptor, content, availableWidth, scope, PanelsKey));
 	}
 }
 
 /** A dock workspace's state while it is mounted: the drag in progress over its model, and its tab labels' widths. */
 class DockWorkspaceState {
-	internal var model(default, null):DockWorkspaceModel;
-	internal var interaction(default, null):DockWorkspaceInteraction;
-	internal final labelWidths = new DockTextWidthCache();
+	internal private(set) var model:DockWorkspaceModel;
+	internal private(set) var interaction:DockWorkspaceInteraction;
+	internal final labelWidths = DockTextWidthCache();
 
 	internal function new(model:DockWorkspaceModel) {
 		this.model = model;
-		interaction = new DockWorkspaceInteraction(model);
+		interaction = DockWorkspaceInteraction(model);
 	}
 
 	/** Follows the workspace's model: a new one starts a new interaction. */
 	internal function bind(nextModel:DockWorkspaceModel):Void {
 		if (model == nextModel) return;
 		model = nextModel;
-		interaction = new DockWorkspaceInteraction(nextModel);
+		interaction = DockWorkspaceInteraction(nextModel);
 	}
 }
 
@@ -542,7 +542,7 @@ class DockWorkspaceState {
  */
 private struct DockPanelView implements Component implements Equatable {
 	/** The kind of component it is, "dock-panel". */
-	public static final Kind = new StyleType("dock-panel");
+	public static final Kind = StyleType("dock-panel");
 
 	final model:DockWorkspaceModel;
 	final descriptor:DockPanelDescriptor;
@@ -564,7 +564,7 @@ private struct DockPanelView implements Component implements Equatable {
 		this.availableWidth = availableWidth;
 		this.workspaceSlot = workspaceSlot;
 		this.panelsKey = panelsKey;
-		slot = new Key("panel:" + descriptor.id);
+		slot = Key("panel:" + descriptor.id);
 	}
 
 	public function kind():StyleType
@@ -589,7 +589,7 @@ private struct DockPanelView implements Component implements Equatable {
 		var widthBuilder = content.buildWithWidth, builder = content.build;
 		var view = widthBuilder != null ? widthBuilder(context,
 			availableWidth) : builder != null ? builder(context) : null;
-		if (view == null) view = new Text("Panel returned no content: " + descriptor.id);
+		if (view == null) view = Text("Panel returned no content: " + descriptor.id);
 		var buildStarted = observed ? PlatformClock.now() : 0.0;
 		var root = view.build(context);
 		if (observed) context.reportBuild("panel:" + descriptor.id,
@@ -603,7 +603,7 @@ private struct DockPanelView implements Component implements Equatable {
 /** One pane showing one selected panel; kept while its tab strip, panel and interaction are the same. */
 private struct DockPaneView implements Stateful<DockPaneTargets> implements Equatable {
 	/** The kind of component it is, "dock-pane". */
-	public static final Kind = new StyleType("dock-pane");
+	public static final Kind = StyleType("dock-pane");
 
 	final workspace:DockWorkspaceBuild;
 	final panelIds:Array<String>;
@@ -657,12 +657,12 @@ private struct DockPaneView implements Stateful<DockPaneTargets> implements Equa
 	/** Mounts the pane at the key of its node and selected panel, keeping its other panels' panes alive. */
 	internal function place(context:BuildContext):ViewRoot {
 		if (panelIds != null) for (panelId in panelIds) if (panelId != selected)
-			context.keepAliveAt(new Key(keyFor(nodeKey, panelId)), Kind);
-		return context.buildKeyed(new Key(keyFor(nodeKey, selected)), this);
+			context.keepAliveAt(Key(keyFor(nodeKey, panelId)), Kind);
+		return context.buildKeyed(Key(keyFor(nodeKey, selected)), this);
 	}
 
 	public function createState(context:BuildContext):DockPaneTargets
-		return new DockPaneTargets();
+		return DockPaneTargets();
 
 	public function body(context:BuildContext, targets:DockPaneTargets):ViewRoot {
 		targets.reset();
@@ -682,7 +682,7 @@ private class DockDropTargetView implements View {
 			targets:DockPaneTargets) {
 		if (child == null || interaction == null
 			|| targetPanelId == null)
-			throw new Exception("Dock drop target views require a child, interaction, and target");
+			throw Exception("Dock drop target views require a child, interaction, and target");
 		this.child = child;
 		this.interaction = interaction;
 		this.targetPanelId = targetPanelId;
@@ -691,10 +691,10 @@ private class DockDropTargetView implements View {
 
 	public function build(context:BuildContext):ViewRoot {
 		// The preview overlay goes on the child's root through a modifier: the child may be a component that owns it.
-		var modifier = new RootModifier();
+		var modifier = RootModifier();
 		var activePreview = interaction.preview;
 		if (activePreview != null && !activePreview.outer && activePreview.targetPanelId == targetPanelId) {
-			var previewStyle = new LayoutStyle {
+			var previewStyle = LayoutStyle {
 				width = LayoutAxis.grow(),
 				height = LayoutAxis.grow(),
 				positioning = LayoutPositioning.Absolute,
@@ -703,7 +703,7 @@ private class DockDropTargetView implements View {
 			var previewNode = context.createNode(context.id("drop-preview:" + targetPanelId),
 				LayoutVisualKind.Custom,
 				previewStyle);
-			previewNode.setStyleIdentity(new StyleIdentity(DockWorkspace.DropPreviewType, targetPanelId));
+			previewNode.setStyleIdentity(StyleIdentity(DockWorkspace.DropPreviewType, targetPanelId));
 			previewNode.hitTestSelf = false;
 			previewNode.onPaint((canvas, geometry) -> {
 				var preview = interaction.preview;
@@ -713,7 +713,7 @@ private class DockDropTargetView implements View {
 			modifier.add(previewNode);
 		}
 		var node = context.build(child, modifier);
-		targets.setTarget(new DockDropTarget(targetPanelId, node.node()));
+		targets.setTarget(DockDropTarget(targetPanelId, node.node()));
 		return node;
 	}
 
@@ -723,30 +723,30 @@ private class DockDropTargetView implements View {
 		canvas.fillRectIfPositive(rect, Color.rgba(0.18, 0.52, 0.95, 0.22));
 		var border = 2.0;
 		var accent = Color.rgba(0.24, 0.60, 1.0, 0.85);
-		canvas.fillRectIfPositive(new Rect(rect.x, rect.y, rect.width, border), accent);
-		canvas.fillRectIfPositive(new Rect(rect.x, (rect.y + rect.height - border).max(rect.y), rect.width, border),
+		canvas.fillRectIfPositive(Rect(rect.x, rect.y, rect.width, border), accent);
+		canvas.fillRectIfPositive(Rect(rect.x, (rect.y + rect.height - border).max(rect.y), rect.width, border),
 			accent);
-		canvas.fillRectIfPositive(new Rect(rect.x, rect.y, border, rect.height), accent);
-		canvas.fillRectIfPositive(new Rect((rect.x + rect.width - border).max(rect.x), rect.y, border, rect.height),
+		canvas.fillRectIfPositive(Rect(rect.x, rect.y, border, rect.height), accent);
+		canvas.fillRectIfPositive(Rect((rect.x + rect.width - border).max(rect.x), rect.y, border, rect.height),
 			accent);
 	}
 
 	static function previewRect(zone:DockDropZone, width:Float, height:Float):Rect {
 		return switch (zone) {
 			case DockDropZone.Center:
-				new Rect(width * 0.2, height * 0.2, width * 0.6, height * 0.6);
+				Rect(width * 0.2, height * 0.2, width * 0.6, height * 0.6);
 			case DockDropZone.TabBefore:
-				new Rect(0.0, 0.0, (width * 0.08).max(3.0), height);
+				Rect(0.0, 0.0, (width * 0.08).max(3.0), height);
 			case DockDropZone.TabAfter:
-				new Rect((width * 0.92).max(0.0), 0.0, (width * 0.08).max(3.0), height);
+				Rect((width * 0.92).max(0.0), 0.0, (width * 0.08).max(3.0), height);
 			case DockDropZone.Left:
-				new Rect(0.0, 0.0, width * 0.25, height);
+				Rect(0.0, 0.0, width * 0.25, height);
 			case DockDropZone.Right:
-				new Rect(width * 0.75, 0.0, width * 0.25, height);
+				Rect(width * 0.75, 0.0, width * 0.25, height);
 			case DockDropZone.Top:
-				new Rect(0.0, 0.0, width, height * 0.25);
+				Rect(0.0, 0.0, width, height * 0.25);
 			case DockDropZone.Bottom:
-				new Rect(0.0, height * 0.75, width, height * 0.25);
+				Rect(0.0, height * 0.75, width, height * 0.25);
 		};
 	}
 }
@@ -754,7 +754,7 @@ private class DockDropTargetView implements View {
 /** Component-isolated outer-edge drop overlay so `interaction.preview` only invalidates this overlay, never the whole workspace. */
 private struct DockOuterDropOverlay implements Component implements Equatable {
 	/** The kind of component it is, "dock-outer-drop-overlay". */
-	public static final Kind = new StyleType("dock-outer-drop-overlay");
+	public static final Kind = StyleType("dock-outer-drop-overlay");
 
 	final interaction:DockWorkspaceInteraction;
 
@@ -771,7 +771,7 @@ private struct DockOuterDropOverlay implements Component implements Equatable {
 	public function body(context:BuildContext):ViewRoot {
 		var preview = interaction.preview;
 		var activeZone:Null<DockDropZone> = preview != null && preview.outer ? preview.zone : null;
-		var style = new LayoutStyle {
+		var style = LayoutStyle {
 			width = LayoutAxis.grow(),
 			height = LayoutAxis.grow(),
 			positioning = LayoutPositioning.Absolute,
@@ -780,7 +780,7 @@ private struct DockOuterDropOverlay implements Component implements Equatable {
 		var node = context.createNode(context.rootId("outer-drop-preview"),
 			activeZone == null ? LayoutVisualKind.Box : LayoutVisualKind.Custom,
 			style);
-		node.setStyleIdentity(new StyleIdentity(DockWorkspace.DropPreviewType, "outer"));
+		node.setStyleIdentity(StyleIdentity(DockWorkspace.DropPreviewType, "outer"));
 		node.hitTestSelf = false;
 		if (activeZone != null) {
 			final paintedZone:DockDropZone = activeZone;
@@ -824,7 +824,7 @@ internal class DockTextWidthCache {
 
 	public function new() {
 		fonts = null;
-		buckets = new Map();
+		buckets = Map();
 		entryCount = 0;
 	}
 
@@ -835,7 +835,7 @@ internal class DockTextWidthCache {
 			buckets.clear();
 			entryCount = 0;
 		}
-		var key = new DockTextWidthKey(label, textStyle, paragraphStyle);
+		var key = DockTextWidthKey(label, textStyle, paragraphStyle);
 		var hash = std.Hashing.hash(key);
 		var bucket = buckets.get(hash);
 		if (bucket != null) for (index in 0...bucket.length) if (bucket[index].key == key) return bucket[index].width;
@@ -851,7 +851,7 @@ internal class DockTextWidthCache {
 			bucket = [];
 			buckets.set(hash, bucket);
 		}
-		bucket.push(new DockTextWidthEntry(key, width));
+		bucket.push(DockTextWidthEntry(key, width));
 		entryCount++;
 		return width;
 	}
@@ -879,7 +879,7 @@ class DockPanelContent {
 	/** A panel retained by what its build observes; the preferred way to make a panel retained. */
 	public static function observing(panelId:String, @:escaping build:DockPanelBuilder,
 			?buildWithWidth:WidthAwareDockPanelBuilder):DockPanelContent {
-		var content = new DockPanelContent(panelId, build, buildWithWidth);
+		var content = DockPanelContent(panelId, build, buildWithWidth);
 		content.observed = true;
 		return content;
 	}
@@ -887,7 +887,7 @@ class DockPanelContent {
 	/** Like `observing`, for a panel that is always built at its pane width. */
 	public static function observingWithWidth(panelId:String,
 			@:escaping buildWithWidth:WidthAwareDockPanelBuilder):DockPanelContent {
-		var content = new DockPanelContent(panelId, null, buildWithWidth);
+		var content = DockPanelContent(panelId, null, buildWithWidth);
 		content.observed = true;
 		return content;
 	}
@@ -899,7 +899,7 @@ class DockPanelContent {
 	public function new(panelId:String, build:Null<DockPanelBuilder>,
 			?buildWithWidth:WidthAwareDockPanelBuilder) {
 		if (panelId == null || panelId.isEmpty() || (build == null && buildWithWidth == null))
-			throw new Exception("Dock panel content requires a stable panel ID and builder");
+			throw Exception("Dock panel content requires a stable panel ID and builder");
 		this.panelId = panelId;
 		this.build = build;
 		this.buildWithWidth = buildWithWidth;

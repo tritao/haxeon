@@ -8,9 +8,9 @@ import std.collections.Deque;
  * counterpart arrives or the channel closes.
  */
 class AsyncChannel<T> {
-	final buffer = new Deque<T>();
-	final receivers = new Deque<Promise<Null<T>>>();
-	final senders = new Deque<PendingSend<T>>();
+	final buffer = Deque<T>();
+	final receivers = Deque<Promise<Null<T>>>();
+	final senders = Deque<PendingSend<T>>();
 	final capacity:Int;
 	var closed = false;
 
@@ -39,8 +39,8 @@ class AsyncChannel<T> {
 			buffer.pushBack(value);
 			return Future.resolvedVoid();
 		}
-		final promise = new Promise<Void>();
-		senders.pushBack(new PendingSend<T>(value, promise));
+		final promise = Promise<Void>();
+		senders.pushBack(PendingSend<T>(value, promise));
 		return promise.future;
 	}
 
@@ -74,7 +74,7 @@ class AsyncChannel<T> {
 		}
 		if (closed)
 			return Future.resolved(null);
-		final promise = new Promise<Null<T>>();
+		final promise = Promise<Null<T>>();
 		receivers.pushBack(promise);
 		return promise.future;
 	}

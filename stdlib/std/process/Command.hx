@@ -33,7 +33,7 @@ class Command {
 	/** The program `program`, with no arguments yet. */
 	public function new(program:String) {
 		if (program == null || program.isEmpty())
-			throw new Exception("the program to run cannot be empty");
+			throw Exception("the program to run cannot be empty");
 		this.program = program;
 	}
 
@@ -45,18 +45,18 @@ class Command {
 	public static function shell(line:String):Command {
 		if (Environment.namesIgnoreCase()) {
 			var shell = Environment.variable("ComSpec");
-			var command = new Command(shell == null || shell.isEmpty() ? "cmd.exe" : shell);
+			var command = Command(shell == null || shell.isEmpty() ? "cmd.exe" : shell);
 			command.arguments.push('/d /s /c "$line"');
 			command.verbatim = true;
 			return command;
 		}
-		return new Command("/bin/sh").arg("-c").arg(line);
+		return Command("/bin/sh").arg("-c").arg(line);
 	}
 
 	/** Adds `value` as the next argument. */
 	public function arg(value:String):Command {
 		if (value == null)
-			throw new Exception("a program argument cannot be null");
+			throw Exception("a program argument cannot be null");
 		arguments.push(value);
 		return this;
 	}
@@ -69,15 +69,14 @@ class Command {
 	}
 
 	/** Starts the program in the directory `path`; `DirectoryNotFound` when it is not one. By default, this process's. */
-	public function directory(path:Path):Command {
-		workingDirectory = path.toString();
-		return this;
+	public function directory(path:Path):Command {workingDirectory = path.toString();
+	return this;
 	}
 
 	/** Sets the environment variable `name` to `value` for the program, over what it inherits. */
 	public function env(name:String, value:String):Command {
 		if (value == null)
-			throw new Exception('the value of the environment variable "$name" cannot be null');
+			throw Exception('the value of the environment variable "$name" cannot be null');
 		return change(name, value);
 	}
 
@@ -86,38 +85,33 @@ class Command {
 		return change(name, null);
 
 	/** Starts the program with no environment variables but those `env` sets afterwards. */
-	public function clearEnv():Command {
-		environmentCleared = true;
-		changedNames.truncate(0);
-		changedValues.truncate(0);
-		return this;
+	public function clearEnv():Command {environmentCleared = true;
+	changedNames.truncate(0);
+	changedValues.truncate(0);
+	return this;
 	}
 
 	/** What the program's standard input is. */
-	public function stdin(redirect:Redirect):Command {
-		inputMode = redirect;
-		return this;
+	public function stdin(redirect:Redirect):Command {inputMode = redirect;
+	return this;
 	}
 
 	/** What the program's standard output is. */
-	public function stdout(redirect:Redirect):Command {
-		outputMode = redirect;
-		return this;
+	public function stdout(redirect:Redirect):Command {outputMode = redirect;
+	return this;
 	}
 
 	/** What the program's standard error is. */
-	public function stderr(redirect:Redirect):Command {
-		errorMode = redirect;
-		return this;
+	public function stderr(redirect:Redirect):Command {errorMode = redirect;
+	return this;
 	}
 
 	/**
 	 * Lets the program outlive its `Child`: closing it, or this process exiting, leaves the program running. On Windows
 	 * it also runs without a console window.
 	 */
-	public function detached(enabled:Bool = true):Command {
-		startDetached = enabled;
-		return this;
+	public function detached(enabled:Bool = true):Command {startDetached = enabled;
+	return this;
 	}
 
 	/**
@@ -125,9 +119,8 @@ class Command {
 	 * starts as well (on Windows they always do). A program in its own group is not in the terminal's foreground: it
 	 * should not read the terminal.
 	 */
-	public function group(enabled:Bool = true):Command {
-		ownGroup = enabled;
-		return this;
+	public function group(enabled:Bool = true):Command {ownGroup = enabled;
+	return this;
 	}
 
 	/** Starts the program; each stream not set otherwise is this program's own (`Inherit`). */
@@ -159,7 +152,7 @@ class Command {
 
 	function change(name:String, value:Null<String>):Command {
 		if (!Environment.isName(name))
-			throw new Exception('"$name" is not an environment variable name');
+			throw Exception('"$name" is not an environment variable name');
 		changedNames.push(name);
 		changedValues.push(value);
 		return this;
@@ -173,7 +166,7 @@ class Command {
 		var stdio = stdinMode.getIndex() | (stdoutMode.getIndex() << 2) | (stderrMode.getIndex() << 4);
 		var handle = ChildNatives.spawn(program, arguments, workingDirectory ?? "", keys, values, stdio, flags);
 		return handle == null
-			? Err(ChildNatives.lastError()) : Ok(new Child(handle, stdinMode, stdoutMode, stderrMode));
+			? Err(ChildNatives.lastError()) : Ok(Child(handle, stdinMode, stdoutMode, stderrMode));
 	}
 
 	/**
@@ -189,7 +182,7 @@ class Command {
 			}
 			return false;
 		}
-		var whole = environmentCleared ? new Map<String, String>():Environment.variables();
+		var whole = environmentCleared ? Map<String, String>():Environment.variables();
 		var ignoreCase = Environment.namesIgnoreCase();
 		for (index in 0...changedNames.length) {
 			var name = changedNames[index];

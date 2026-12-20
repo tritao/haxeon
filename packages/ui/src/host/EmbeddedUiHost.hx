@@ -52,7 +52,7 @@ class EmbeddedUiHost implements Disposable {
 		defer if (!started && ownsEvents && !pump.isDisposed()) pump.shutdownExternal();
 		var runtime:Null<UiHostRuntime> = null;
 		var host:Null<EmbeddedUiHost> = null;
-		var context = new UiHostContext(fonts, pump, close ?? () -> {
+		var context = UiHostContext(fonts, pump, close ?? () -> {
 			var current = runtime;
 			if (current != null) current.stop();
 		}, () -> {
@@ -62,13 +62,13 @@ class EmbeddedUiHost implements Disposable {
 			if (request != null) request();
 		});
 		context.touchPrimary = touchPrimary;
-		var made = new UiHostRuntime(context, WindowHandle.invalid(), surface, width, height);
+		var made = UiHostRuntime(context, WindowHandle.invalid(), surface, width, height);
 		runtime = made;
 		defer if (!started) made.dispose();
 		made.setScale(scale);
 		made.resize(width, height, (width * scale).ceil().toInt(), (height * scale).ceil().toInt());
-		var source = new Handle(surface.rawValue);
-		host = new EmbeddedUiHost(context, pump, ownsEvents, made, pump.listenSource(source, event -> {
+		var source = Handle(surface.rawValue);
+		host = EmbeddedUiHost(context, pump, ownsEvents, made, pump.listenSource(source, event -> {
 			switch event {
 				case SurfaceReady(_):
 					made.setSurfaceReady(true);

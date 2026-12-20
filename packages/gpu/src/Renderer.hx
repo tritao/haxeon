@@ -30,7 +30,7 @@ import haxeon.gpu.Shader.ShaderBuilder;
 class Renderer implements Disposable {
 	final surface:Surface;
 	final registration:haxeon.platform.interop.DisposalRegistration;
-	final resources = new haxeon.platform.interop.DisposalRegistry();
+	final resources = haxeon.platform.interop.DisposalRegistry();
 	var value:nkgpu_renderer;
 	var disposed:Bool = false;
 	var frameActive:Bool = false;
@@ -48,7 +48,7 @@ class Renderer implements Disposable {
 	 */
 	public static function create(surface:Surface):Result<Renderer, GpuError> {
 		var made = NativeKitGpu.nkgpu_renderer_create(surface.nativeHandle());
-		return GpuResult.made(made.status, "renderer.create", () -> new Renderer(surface, made.out_renderer));
+		return GpuResult.made(made.status, "renderer.create", () -> Renderer(surface, made.out_renderer));
 	}
 
 	/**
@@ -320,7 +320,7 @@ class Renderer implements Disposable {
 	/** A command buffer with room for `capacity` bytes of commands; it grows when full. */
 	public function commandBuffer(capacity:Int):CommandBuffer {
 		ensureLive();
-		return new CommandBuffer(this, capacity);
+		return CommandBuffer(this, capacity);
 	}
 
 	/** Starts a batch of passes to seal and submit together. */
@@ -338,7 +338,7 @@ class Renderer implements Disposable {
 			throw BindingError.invalidArgument("Renderer.uniforms", "GPU uniform block size must be positive");
 		var made = NativeKitGpu.nkgpu_uniforms_begin(value, size);
 		GpuResult.check(made.status, "renderer.uniforms");
-		return new Uniforms(this, made.out_builder);
+		return Uniforms(this, made.out_builder);
 	}
 
 	/** Draws `elementCount` elements from `baseElement`, `instanceCount` times. */

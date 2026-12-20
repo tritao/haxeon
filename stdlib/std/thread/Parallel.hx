@@ -71,9 +71,9 @@ function forRange(start:Int, end:Int, @:escaping body:Int->Void, ?workers:Int, ?
 		return;
 	}
 
-	final next = new AtomicInt(0);
-	final failed = new AtomicBool(false);
-	final pool = new WorkerPool(effectiveWorkers);
+	final next = AtomicInt(0);
+	final failed = AtomicBool(false);
+	final pool = WorkerPool(effectiveWorkers);
 	defer pool.close();
 
 	final workerSlots = [for (i in 0...effectiveWorkers) i];

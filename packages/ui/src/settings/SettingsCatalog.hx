@@ -23,9 +23,9 @@ class SettingsCatalog {
 	/** A catalog of `store`'s settings. */
 	public function new(store:SettingsStore) {
 		if (store == null)
-			throw new Exception("Settings catalogs require a store");
+			throw Exception("Settings catalogs require a store");
 		this.store = store;
-		descriptors = new Map();
+		descriptors = Map();
 	}
 
 	/** The category `definition` is filed under: its first two path segments, or the first when there are only two. */
@@ -83,7 +83,7 @@ class SettingsCatalog {
 	function buildPathSet():Null<Map<String, Bool>> {
 		var paths = onlyPaths;
 		if (paths == null) return null;
-		var set:Map<String, Bool> = new Map();
+		var set:Map<String, Bool> = Map();
 		for (p in paths) set.set(p, true);
 		return set;
 	}
@@ -91,7 +91,7 @@ class SettingsCatalog {
 	/** Categories that hold a visible setting, in definition order. */
 	public function categories(filter:String, showAdvanced:Bool, modifiedOnly:Bool = false):Array<String> {
 		var result:Array<String> = [];
-		var seen:Map<String, Bool> = new Map();
+		var seen:Map<String, Bool> = Map();
 		var text = filter == null ? "" : filter.trim().toLowerCase();
 		var words = text.isEmpty() ? null : text.split(" ");
 		var pathSet = buildPathSet();
@@ -112,7 +112,7 @@ class SettingsCatalog {
 
 	/** Counts share the result rows' filter, Advanced, and override rules. */
 	public function categoryCounts(filter:String, showAdvanced:Bool, modifiedOnly:Bool = false):Map<String, Int> {
-		var counts:Map<String, Int> = new Map();
+		var counts:Map<String, Int> = Map();
 		var text = filter == null ? "" : filter.trim().toLowerCase();
 		var words = text.isEmpty() ? null : text.split(" ");
 		var pathSet = buildPathSet();
@@ -133,7 +133,7 @@ class SettingsCatalog {
 			modifiedOnly:Bool = false):Array<PropertyInspectorSection> {
 		var order:Array<String> = [];
 		var groups:Array<Array<PropertyDescriptor>> = [];
-		var grouped:Map<String, Array<PropertyDescriptor>> = new Map();
+		var grouped:Map<String, Array<PropertyDescriptor>> = Map();
 		for (definition in store.registry.all()) {
 			if ((onlyPaths != null && onlyPaths.indexOf(definition.path) < 0) || categoryOf(definition) != category
 				|| !visible(definition, filter, showAdvanced) || (modifiedOnly && store.isDefault(definition.path)))
@@ -158,7 +158,7 @@ class SettingsCatalog {
 			var section = order[index];
 			var label = section.isEmpty()
 				? labelOf(category) : [for (part in section.split("/")) SettingDefinition.labelFor(part)].join(" › ");
-			result.push(new PropertyInspectorSection(section.isEmpty() ? category : category + "/" + section, label,
+			result.push(PropertyInspectorSection(section.isEmpty() ? category : category + "/" + section, label,
 				groups[index]));
 		}
 		return result;
@@ -172,7 +172,7 @@ class SettingsCatalog {
 		var existing = descriptors.get(definition.path);
 		if (existing != null)
 			return existing;
-		var options = new PropertyDescriptorOptions {
+		var options = PropertyDescriptorOptions {
 			category = categoryOf(definition),
 			recordHistory = false,
 			description = definition.tooltip,
@@ -189,11 +189,11 @@ class SettingsCatalog {
 		};
 		var target = store;
 		var path = definition.path;
-		var created = new PropertyDescriptor(path, definition.label,
+		var created = PropertyDescriptor(path, definition.label,
 			definition.type, () -> target.get(path), (_, value:PropertyValue) -> {
 				var error = target.set(path, value);
 				if (error != null)
-					throw new Exception(error);
+					throw Exception(error);
 			}, options);
 		descriptors.set(path, created);
 		return created;

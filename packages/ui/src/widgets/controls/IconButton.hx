@@ -19,13 +19,13 @@ import haxeon.ui.widgets.Icon;
 /** Accessible icon-only button with a required non-visual label. */
 struct IconButton implements Component implements Equatable {
 	/** The kind of component it is, "icon-button". */
-	public static final Kind = new StyleType("icon-button");
+	public static final Kind = StyleType("icon-button");
 
 	/** The ID style rules select it by, or null. */
 	public final styleId:Null<String>;
 
 	/** The class an icon button adds to `Button.Kind`. */
-	public static final IconButtonClass = new StyleClass("icon-button");
+	public static final IconButtonClass = StyleClass("icon-button");
 
 	static final IconClasses = [IconButtonClass];
 
@@ -53,11 +53,11 @@ struct IconButton implements Component implements Equatable {
 			enabled:Bool = true, ?styleId:String) {
 		this.styleId = styleId;
 		if (label == null
-			|| label.isEmpty()) throw new Exception("Icon buttons require accessible label");
+			|| label.isEmpty()) throw Exception("Icon buttons require accessible label");
 		this.icon = icon;
 		this.label = label;
 		this.onClick = onClick;
-		this.style = style ?? new LayoutStyle();
+		this.style = style ?? LayoutStyle();
 		this.enabled = enabled;
 	}
 
@@ -77,13 +77,13 @@ struct IconButton implements Component implements Equatable {
 
 	function buildButton(context:BuildContext, id:haxeon.ui.core.NodeId):RenderNode {
 		var authored = enabled ? StyleState.empty() : StyleState.Disabled;
-		var identity = new StyleIdentity(Button.Kind, styleId, IconClasses);
+		var identity = StyleIdentity(Button.Kind, styleId, IconClasses);
 		var computed = context.resolveStyled(id, identity, style, authored, null);
 		var node = context.createResolvedNode(id, LayoutVisualKind.Box, computed.toNodeStyle());
 		context.applyStyled(node, identity, computed, authored);
 		node.focusable = enabled;
 		node.enabled = enabled;
-		node.semantics = new Semantics(AccessibilityRole.Button, label,
+		node.semantics = Semantics(AccessibilityRole.Button, label,
 			states: enabled ? AccessibilityState.empty() : AccessibilityState.Disabled,
 			actions: AccessibilityAction.Activate);
 		if (enabled && onClick != null) {
@@ -95,7 +95,7 @@ struct IconButton implements Component implements Equatable {
 			node.onActivate(activate);
 		}
 		var foreground = context.theme.buttonLabelColor(enabled, node.style.background);
-		node.add(new Icon(icon, 16.0, foreground).build(context));
+		node.add(Icon(icon, 16.0, foreground).build(context));
 		return node;
 	}
 }

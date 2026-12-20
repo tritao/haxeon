@@ -24,7 +24,7 @@ import haxeon.ui.widgets.commands.SearchPicker;
 /** Searchable, virtualized command launcher suitable for editor key palettes. */
 struct CommandPalette implements Stateful<CommandPaletteState> implements Equatable {
 	/** The kind of component it is, "command-palette". */
-	public static final Kind = new StyleType("command-palette");
+	public static final Kind = StyleType("command-palette");
 
 
 	/** The registry the commands come from; the build context's when null. */
@@ -75,7 +75,7 @@ struct CommandPalette implements Stateful<CommandPaletteState> implements Equata
 	}
 
 	public function createState(context:BuildContext):CommandPaletteState
-		return new CommandPaletteState(query);
+		return CommandPaletteState(query);
 
 	public function updateState(state:CommandPaletteState):Void
 		state.adopt(query);
@@ -83,14 +83,14 @@ struct CommandPalette implements Stateful<CommandPaletteState> implements Equata
 	public function body(context:BuildContext, state:CommandPaletteState):ViewRoot {
 		var commands = registry == null ? context.commands : registry;
 		var actualContext = invocationContext == null ? context.commandContext : invocationContext;
-		var model = new CommandPaletteModel(commands, actualContext, state.query, state.selection,
+		var model = CommandPaletteModel(commands, actualContext, state.query, state.selection,
 			next -> {
 				state.query = next;
 				state.selection = -1;
 			},
 				next -> state.selection = next, onResult, onDismiss);
 		var listHeight = (context.viewportHeight - 80).clamp(36, 320).min((model.count() * 36).max(36));
-		return new SearchPicker(model,
+		return SearchPicker(model,
 			(_, index, selected, hovered, _) -> model.buildItem(index, selected, hovered), () -> {
 				if (onDismiss != null) onDismiss();
 			}, () -> {}, width: 504, rowHeight: 36, maxListHeight: 320, x:,
@@ -137,7 +137,7 @@ private class CommandPaletteModel implements SearchPickerModel {
 			@:escaping onQuery:String->Void, @:escaping onSelection:Int->Void, onResult:Null<CommandResult->Void>,
 			onDismiss:Null<Void->Void>) {
 		commands = [];
-		this.context = context == null ? new CommandContext() : context;
+		this.context = context == null ? CommandContext() : context;
 		this.queryValue = query;
 		this.selected = selected;
 		this.onQuery = onQuery;
@@ -186,7 +186,7 @@ private class CommandPaletteModel implements SearchPickerModel {
 		onSelection(next);
 	}
 	public function buildItem(index:Int, selected:Bool, hovered:Bool):View
-		return new CommandPaletteItem(commands[index].label, enabledAt(index), commands[index].isChecked(context),
+		return CommandPaletteItem(commands[index].label, enabledAt(index), commands[index].isChecked(context),
 			selected, hovered);
 	static function matches(command:Command, needle:String):Bool
 		return command.id.toLowerCase().contains(needle) || command.label.toLowerCase().contains(needle);
@@ -210,24 +210,24 @@ private class CommandPaletteItem implements View {
 	public function build(context:BuildContext):ViewRoot {
 		var color = !enabled ? context.theme.tokens.textDisabled : selected
 			? context.theme.tokens.textOnAccent : context.theme.tokens.textPrimary;
-		var rowStyle = new LayoutStyle {
+		var rowStyle = LayoutStyle {
 			width = LayoutAxis.grow(),
 			height = LayoutAxis.fixed(36.0),
-			padding = new Insets(12.0, 0.0, 12.0, 0.0),
+			padding = Insets(12.0, 0.0, 12.0, 0.0),
 			childGap = 8.0,
 			background = selected ? context.theme.tokens.accent : hovered
 				? context.theme.tokens.surfaceHover : context.theme.tokens.surfaceRaised,
 			childAlignY = LayoutAlignmentY.Center
 		};
 		var children:Array<Keyed> = [
-			new Keyed("label", new Text(label, null, color))
+			Keyed("label", Text(label, null, color))
 		];
 		if (checked) {
-			var checkStyle = new LayoutStyle {width = LayoutAxis.grow(), height = LayoutAxis.fixed(16.0)};
-			children.push(new Keyed("check", new Align(new Text("✓", null,
+			var checkStyle = LayoutStyle {width = LayoutAxis.grow(), height = LayoutAxis.fixed(16.0)};
+			children.push(Keyed("check", Align(Text("✓", null,
 				color), LayoutAlignmentX.End,
 				LayoutAlignmentY.Center, checkStyle)));
 		}
-		return new Row(children, rowStyle).build(context);
+		return Row(children, rowStyle).build(context);
 	}
 }

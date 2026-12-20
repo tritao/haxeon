@@ -10,7 +10,7 @@ class RigMapping {
 	/** The mapping's name, such as "mixamo". */
 	public final name:String;
 	final joints:Map<String, String>;
-	final alternatives:Map<String, Array<String>> = new Map();
+	final alternatives:Map<String, Array<String>> = Map();
 
 	/**
 	 * A mapping named `name` from standard bones, keyed by their codes (`HumanBone.rawValue`), to the asset's joint
@@ -19,7 +19,7 @@ class RigMapping {
 	public function new(name:String, joints:Map<String, String>) {
 		for (code in joints.keys())
 			if (HumanBone.fromRaw(code) == null)
-				throw new Exception('Rig mapping "$name" names an unknown bone "$code"');
+				throw Exception('Rig mapping "$name" names an unknown bone "$code"');
 		this.name = name;
 		this.joints = joints;
 	}
@@ -67,7 +67,7 @@ class RigMapping {
 			// Blender exports each chain's bone tail as a "_end" leaf.
 			joints.set('toe_tip.$side', 'Toes.${side}_end');
 		}
-		var mapping = new RigMapping("quaternius", joints);
+		var mapping = RigMapping("quaternius", joints);
 		// Rigs without toe bones end the foot bone at the toe tips.
 		mapping.alternative(HumanBone.ToeTipL, "Foot.L_end").alternative(HumanBone.ToeTipR, "Foot.R_end");
 		return mapping;
@@ -94,7 +94,7 @@ class RigMapping {
 			joints.set('foot.$side', 'DEF-foot.$side');
 			joints.set('toe.$side', 'DEF-toe.$side');
 		}
-		return new RigMapping("universal", joints);
+		return RigMapping("universal", joints);
 	}
 
 	/** Mixamo exports, with or without the "mixamorig:" namespace. */
@@ -120,7 +120,7 @@ class RigMapping {
 			joints.set('toe.$side', '${prefix}ToeBase');
 			joints.set('toe_tip.$side', '${prefix}Toe_End');
 		}
-		return new RigMapping("mixamo", joints);
+		return RigMapping("mixamo", joints);
 	}
 
 	/** The built-in mappings, tried in order: Quaternius, Mixamo, then Quaternius Universal. */

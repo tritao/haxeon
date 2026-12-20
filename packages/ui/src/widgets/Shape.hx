@@ -19,10 +19,10 @@ import haxeon.ui.semantics.Semantics;
  * resolved layout bounds; path-accurate hit testing can be added separately.
  */
 class Shape implements View {
-	static final SlotKey = new haxeon.ui.core.Key("shape");
+	static final SlotKey = haxeon.ui.core.Key("shape");
 
 	/** The style type of Shape's nodes, "shape". */
-	public static final Kind = new StyleType("shape");
+	public static final Kind = StyleType("shape");
 
 	/** The ID style rules select it by, or null. */
 	public final styleId:Null<String>;
@@ -77,12 +77,12 @@ class Shape implements View {
 		this.styleId = styleId;
 		if (path == null || paint == null
 			|| path.isDisposed()
-			|| paint.isDisposed()) throw new Exception("Shapes require live path and paint resources");
+			|| paint.isDisposed()) throw Exception("Shapes require live path and paint resources");
 		if (!filled
 			&& (!strokeWidth.isFinite() || strokeWidth <= 0.0))
-			throw new Exception("Shape stroke width must be positive and finite");
+			throw Exception("Shape stroke width must be positive and finite");
 		if (!miterLimit.isFinite()
-			|| miterLimit <= 0.0) throw new Exception("Shape miter limit must be positive and finite");
+			|| miterLimit <= 0.0) throw Exception("Shape miter limit must be positive and finite");
 		this.path = path;
 		this.paint = paint;
 		this.style = defaultStyle().overriddenBy(style);
@@ -104,7 +104,7 @@ class Shape implements View {
 			?label:String,
 			hitTestSelf:Bool = true,
 			cachePolicy:CachePolicy = CachePolicy.None):Shape {
-		return new Shape(path,
+		return Shape(path,
 			paint,
 			style,
 			label,
@@ -129,7 +129,7 @@ class Shape implements View {
 			join:LineJoin = LineJoin.Miter,
 			miterLimit:Float = 4.0,
 			cachePolicy:CachePolicy = CachePolicy.None):Shape {
-		return new Shape(path,
+		return Shape(path,
 			paint,
 			style,
 			label,
@@ -146,10 +146,10 @@ class Shape implements View {
 		return context.withSlot(SlotKey, () -> {
 			var nodeId = context.rootId("shape");
 			var node = context.styled(nodeId, LayoutVisualKind.Custom,
-				new StyleIdentity(Kind, styleId), style);
+				StyleIdentity(Kind, styleId), style);
 			node.hitTestSelf = hitTestSelf;
 			node.cachePolicy = cachePolicy;
-			if (label != null) node.semantics = new Semantics(AccessibilityRole.Group, label);
+			if (label != null) node.semantics = Semantics(AccessibilityRole.Group, label);
 			node.onPaint((canvas, _) -> {
 				if (path.isDisposed() || paint.isDisposed()) return;
 				if (filled) canvas.fill(path, paint);
@@ -160,7 +160,7 @@ class Shape implements View {
 	}
 
 	static function defaultStyle():LayoutStyle {
-		var result = new LayoutStyle {width = LayoutAxis.fixed(160.0), height = LayoutAxis.fixed(100.0)};
+		var result = LayoutStyle {width = LayoutAxis.fixed(160.0), height = LayoutAxis.fixed(100.0)};
 		return result;
 	}
 }

@@ -15,7 +15,7 @@ class SurfaceOptions {
 		if (width <= 0 || height <= 0)
 			throw haxeon.platform.BindingError.invalidArgument("SurfaceOptions.forGpu",
 				"Surface dimensions must be positive");
-		var options = new PlatformSurfaceOptions(width, height) {
+		var options = PlatformSurfaceOptions(width, height) {
 			flags = (flags ?? SurfaceFlags.empty()) | SurfaceFlags.Depth | SurfaceFlags.Stencil
 				| SurfaceFlags.FillWindow,
 			api = NativeKitGpu.nkgpu_default_graphics_api()

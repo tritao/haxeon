@@ -20,12 +20,12 @@ class WebViewSlot implements View {
 
 	public function build(context:BuildContext):ViewRoot {
 		var node = context.createNode(context.rootId("webview-slot"), LayoutVisualKind.Box, style);
-		node.semantics = new Semantics(AccessibilityRole.Group, SemanticLabel);
+		node.semantics = Semantics(AccessibilityRole.Group, SemanticLabel);
 		return node;
 	}
 
 	static function defaultStyle():LayoutStyle {
-		var result = new LayoutStyle {width = LayoutAxis.grow(), height = LayoutAxis.fixed(430.0), clipToParent = true};
+		var result = LayoutStyle {width = LayoutAxis.grow(), height = LayoutAxis.fixed(430.0), clipToParent = true};
 		return result;
 	}
 }

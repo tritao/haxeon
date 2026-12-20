@@ -34,7 +34,7 @@ class WindowDecorationRegion {
 
 	/** The generated ABI record for it. */
 	public function nativeValue():NativeWindowDecorationRegion {
-		var value = new NativeWindowDecorationRegion();
+		var value = NativeWindowDecorationRegion();
 		value.set_x(x);
 		value.set_y(y);
 		value.set_width(width);

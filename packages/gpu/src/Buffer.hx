@@ -34,7 +34,7 @@ class Buffer implements Disposable {
 		renderer.ensureResourceOperation();
 		var made = NativeKitGpu.nkgpu_buffer_create_desc(renderer.nativeHandle(), desc.nativeValue());
 		GpuResult.check(made.status, "buffer.create");
-		return new Buffer(renderer, made.out_buffer);
+		return Buffer(renderer, made.out_buffer);
 	}
 
 	/** An immutable vertex buffer holding `data`. */
@@ -44,7 +44,7 @@ class Buffer implements Disposable {
 		renderer.ensureResourceOperation();
 		var made = NativeKitGpu.nkgpu_buffer_create(renderer.nativeHandle(), data, data.length);
 		GpuResult.check(made.status, "buffer.create");
-		return new Buffer(renderer, made.out_buffer);
+		return Buffer(renderer, made.out_buffer);
 	}
 
 	/** An immutable vertex buffer holding `values` as 32-bit floats. */
@@ -79,7 +79,7 @@ class Buffer implements Disposable {
 		}
 		var made = NativeKitGpu.nkgpu_buffer_end(madeBuilder.out_builder);
 		GpuResult.check(made.status, "buffer.endIndex");
-		return new Buffer(renderer, made.out_buffer);
+		return Buffer(renderer, made.out_buffer);
 	}
 
 	internal function nativeHandle():nkgpu_buffer {

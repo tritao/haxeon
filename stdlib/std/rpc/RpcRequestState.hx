@@ -12,10 +12,10 @@ class RpcRequestState {
 	public final deadline:Instant;
 
 	/** Whether the request was cancelled: the peer withdrew it or the connection closed. */
-	public var cancelled(default, null):Bool = false;
+	public private(set) var cancelled:Bool = false;
 
 	/** Whether the request is over: answered, or cancelled. */
-	public var finished(default, null):Bool = false;
+	public private(set) var finished:Bool = false;
 
 	final time:TimeSource;
 	@:allow(std.rpc.RpcContext) var onCancel:Null<Void->Void>;

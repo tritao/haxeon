@@ -25,8 +25,8 @@ private typedef PreparationResult<T> = {
  * and failed publication. Dispose joins the worker and discards unpublished values.
  */
 class AudioPreparation<T> implements Disposable {
-	final condition = new Condition();
-	final finished = new Semaphore();
+	final condition = Condition();
+	final finished = Semaphore();
 	final jobs:Array<PreparationJob<T>> = [];
 	final results:Array<PreparationResult<T>> = [];
 	final capacity:Int;

@@ -21,15 +21,15 @@ class TcpListener implements Disposable {
 	/** A listener at `address`, holding up to `backlog` connections not yet accepted. */
 	public static function bind(address:SocketAddress, backlog:Int = 128):Result<TcpListener, NetError> {
 		if (backlog < 1)
-			throw new Exception("a listener's backlog must be positive");
+			throw Exception("a listener's backlog must be positive");
 		var opened = NetNatives.bind(address.encode(), true, backlog);
-		return opened == null ? Err(NetNatives.lastError()) : Ok(new TcpListener(opened));
+		return opened == null ? Err(NetNatives.lastError()) : Ok(TcpListener(opened));
 	}
 
 	/** The next connection, waiting for one. */
 	public function accept():Result<TcpStream, IoError> {
 		var accepted = NetNatives.accept(live());
-		return accepted == null ? Err(NetNatives.lastStreamError()) : Ok(new TcpStream(accepted));
+		return accepted == null ? Err(NetNatives.lastStreamError()) : Ok(TcpStream(accepted));
 	}
 
 	/** The address the listener has: the port it was given, or the one the system picked for port 0. */
@@ -57,7 +57,7 @@ class TcpListener implements Disposable {
 	function live():SocketHandle {
 		var held = handle;
 		if (held == null)
-			throw new Exception("the TCP listener is closed");
+			throw Exception("the TCP listener is closed");
 		return held;
 	}
 }

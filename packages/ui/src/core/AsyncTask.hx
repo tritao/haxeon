@@ -16,14 +16,14 @@ import std.thread.CancellationToken;
  */
 class AsyncTask<T> implements Disposable {
 	/** Reactive lifecycle state of the latest run. */
-	public final state:Signal<AsyncState<T>> = new Signal<AsyncState<T>>(Idle);
+	public final state:Signal<AsyncState<T>> = Signal<AsyncState<T>>(Idle);
 
 	final parent:Null<CancellationToken>;
 	var currentScope:Null<AsyncScope> = null;
 	var generation:Int = 0;
 
 	/** Whether `dispose` has been called on this task. */
-	public var disposed(default, null):Bool = false;
+	public private(set) var disposed:Bool = false;
 
 	/** Creates a new idle async task, optionally linked to a `parent` cancellation token. */
 	public function new(?parent:CancellationToken) {
@@ -31,20 +31,21 @@ class AsyncTask<T> implements Disposable {
 	}
 
 	/** Whether a run is currently in flight. Reading tracks `state`. */
-	public var loading(get, never):Bool;
+	public var loading:Bool {
+		get return state.value.match(Loading);
+	}
 
-	function get_loading():Bool
-		return state.value.match(Loading);
 
 	/** The latest `Ready` value, or `null` when idle, loading, cancelled, or stopped. Reading tracks `state`. */
-	public var value(get, never):Null<T>;
-
-	function get_value():Null<T> {
-		return switch state.value {
-			case Ready(current): current;
-			case Idle | Loading | Cancelled | Stopped: null;
-		};
+	public var value:Null<T> {
+		get {
+			return switch state.value {
+				case Ready(current): current;
+				case Idle | Loading | Cancelled | Stopped: null;
+			};
+		}
 	}
+
 
 	/**
 	 * Cancels any previous in-flight run and starts `work` under a fresh `AsyncScope`.
@@ -53,7 +54,7 @@ class AsyncTask<T> implements Disposable {
 	 * invoking `work`.
 	 */
 	public function start(work:CancellationToken->Future<T>):Future<T> {
-		if (work == null) throw new Exception("AsyncTask.start requires work");
+		if (work == null) throw Exception("AsyncTask.start requires work");
 		if (disposed || (parent != null && parent.isCancelled())) {
 			generation++;
 			cancelCurrent();
@@ -61,7 +62,7 @@ class AsyncTask<T> implements Disposable {
 		}
 		cancelCurrent();
 		final runId = ++generation;
-		final scope = new AsyncScope(parent);
+		final scope = AsyncScope(parent);
 		currentScope = scope;
 		var future:Future<T>;
 		try {

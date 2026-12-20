@@ -135,7 +135,7 @@ class ExplorerSoak {
 		inline function n(value:Int64):Float return value.toFloat();
 		var cached = n(stats.cacheResources);
 		var resources = n(stats.resourceCreations) - n(stats.resourceDestructions);
-		var reading = new SoakMemory(n(stats.surfaceTargetsLive), resources - cached, cached,
+		var reading = SoakMemory(n(stats.surfaceTargetsLive), resources - cached, cached,
 			n(Collector.allocatedBytes()), n(Collector.allocations()), n(stats.imageBytes),
 			n(stats.renderTargetBytes));
 		if (Environment.variable("HAXEON_UI_SOAK_CENSUS") != null) {
@@ -164,7 +164,7 @@ class ExplorerSoak {
 
 	/** What the explorer's build context has done so far, for a checkpoint. */
 	public static function build(explorer:UiExplorer):SoakBuild
-		return new SoakBuild(explorer.context.buildContext);
+		return SoakBuild(explorer.context.buildContext);
 
 	/**
 	 * What the walk allocated per frame between two checkpoints `frames` apart, in bytes and allocations, from the

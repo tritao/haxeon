@@ -15,7 +15,7 @@ import std.wire.MessagePackWriter;
 class MessagePack {
 	/** `value` in MessagePack, written by `codec`. */
 	public static function encodeWith<T>(value:T, codec:MessagePackCodec<T>):Bytes {
-		var writer = new MessagePackWriter();
+		var writer = MessagePackWriter();
 		codec.encode(writer, value);
 		return writer.getBytes();
 	}
@@ -23,7 +23,7 @@ class MessagePack {
 	/** Decodes one MessagePack value with `codec`, which fails the decode by throwing a `WireFailure`. */
 	public static function decodeWith<T>(bytes:Bytes, codec:MessagePackCodec<T>):Result<T, WireError>
 		return WireFailure.settle(input -> {
-			var reader = new MessagePackReader(input);
+			var reader = MessagePackReader(input);
 			var value = codec.decode(reader);
 			reader.requireEnd();
 			value;

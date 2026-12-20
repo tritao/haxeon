@@ -25,7 +25,7 @@ class RpcConnection {
 	 * Why the connection closed, once it has: `Disconnected(false)` when this side or the transport closed it, or the
 	 * `ProtocolViolation` of a peer that broke the protocol.
 	 */
-	public var closeError(default, null):Null<RpcError>;
+	public private(set) var closeError:Null<RpcError>;
 
 	final transport:MessageTransport;
 	final time:TimeSource;
@@ -59,7 +59,7 @@ class RpcConnection {
 			|| maxCalls < 1
 			|| maxQueuedBytes < maxMessageBytes
 			|| maxQueuedBytes > 0x7fffffff - maxMessageBytes)
-			throw new Exception("Invalid RPC connection limits");
+			throw Exception("Invalid RPC connection limits");
 		this.transport = transport;
 		this.time = time;
 		this.maxMessageBytes = maxMessageBytes;
@@ -111,7 +111,7 @@ class RpcConnection {
 			for (selector in route.selectors) {
 				var key = methodKey(selector);
 				if (handlers.exists(key) || incoming.exists(key))
-					throw new Exception("Duplicate RPC method");
+					throw Exception("Duplicate RPC method");
 				incoming.set(key, route.handle);
 			}
 		for (key => handler in incoming)
@@ -132,7 +132,7 @@ class RpcConnection {
 	public function onNotification<T>(id:Int, @:escaping decode:Bytes->Result<T, WireError>,
 			@:escaping handler:T->Void):Void {
 		if (id <= 0 || notifications.exists(id))
-			throw new Exception("Invalid or duplicate notification id");
+			throw Exception("Invalid or duplicate notification id");
 		notifications.set(id, bytes -> switch decode(bytes) {
 			case Ok(value): handler(value);
 			case Err(_): closeWith(ProtocolViolation("invalid_notification"));
@@ -155,7 +155,7 @@ class RpcConnection {
 	 */
 	public function call<Request, Response>(method:RpcMethod<Request, Response>, request:Request,
 			timeoutMs:Int):Future<Result<Response, RpcError>> {
-		var promise = new Promise<Result<Response, RpcError>>();
+		var promise = Promise<Result<Response, RpcError>>();
 		function fail(error:RpcError):Future<Result<Response, RpcError>> {
 			promise.complete(Err(error));
 			return promise.future;
@@ -163,7 +163,7 @@ class RpcConnection {
 		if (!isOpen())
 			return fail(Disconnected(false));
 		if (timeoutMs <= 0)
-			throw new Exception("RPC timeout must be positive");
+			throw Exception("RPC timeout must be positive");
 		if (pendingCount >= maxCalls || nextId == 0x7fffffff || outgoing.length > 0)
 			return fail(Busy);
 		var id = nextId++;
@@ -299,9 +299,9 @@ class RpcConnection {
 	public function poll(messageBudget:Int = 32, ?byteBudget:Int):Int {
 		var bytes = byteBudget == null ? maxMessageBytes : byteBudget;
 		if (polling)
-			throw new Exception("RPC poll is not reentrant");
+			throw Exception("RPC poll is not reentrant");
 		if (messageBudget < 1 || bytes < maxMessageBytes)
-			throw new Exception("Invalid RPC poll budget");
+			throw Exception("Invalid RPC poll budget");
 		polling = true;
 		defer polling = false;
 		sendMessagesLeft = messageBudget;
@@ -410,7 +410,7 @@ class RpcConnection {
 					enqueue(Failed(id, RpcProtocol.errorToWire(Busy)));
 					return;
 				}
-				var state = new RpcRequestState(id, time.now().after(timeoutMs / 1000), time);
+				var state = RpcRequestState(id, time.now().after(timeoutMs / 1000), time);
 				active.set(id, state);
 				activeCount++;
 				try

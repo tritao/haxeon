@@ -16,16 +16,16 @@ class RingBuffer<T> {
 	/** An empty buffer that keeps up to `capacity` values; a capacity below 1 throws. */
 	public function new(capacity:Int) {
 		if (capacity <= 0)
-			throw new Exception('a ring buffer\'s capacity must be at least 1, not $capacity');
+			throw Exception('a ring buffer\'s capacity must be at least 1, not $capacity');
 		this.capacity = capacity;
-		ring = new Array<Null<T>>(capacity);
+		ring = Array<Null<T>>(capacity);
 	}
 
 	/** How many values are held. */
-	public var length(get, never):Int;
+	public var length:Int {
+		inline get return count;
+	}
 
-	inline function get_length():Int
-		return count;
 
 	/** Whether no value is held. */
 	public function isEmpty():Bool
@@ -49,7 +49,7 @@ class RingBuffer<T> {
 	/** The value `index` places after the oldest; outside the buffer, throws. */
 	public function get(index:Int):T {
 		if (index < 0 || index >= count)
-			throw new Exception('index $index is outside the ring buffer\'s $count values');
+			throw Exception('index $index is outside the ring buffer\'s $count values');
 		return cast ring[slot(index)];
 	}
 

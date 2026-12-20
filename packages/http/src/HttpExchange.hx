@@ -26,8 +26,8 @@ class HttpExchange {
 	public final complete:Future<Result<HttpResponse, NativeKitError>>;
 
 	final request:Int64;
-	final responsePromise = new Promise<Result<HttpResponse, NativeKitError>>();
-	final completePromise = new Promise<Result<HttpResponse, NativeKitError>>();
+	final responsePromise = Promise<Result<HttpResponse, NativeKitError>>();
+	final completePromise = Promise<Result<HttpResponse, NativeKitError>>();
 	final forget:HttpExchange->Void;
 	var stream:Null<HttpStreamHandle>;
 	var scratch:Null<Bytes> = null;

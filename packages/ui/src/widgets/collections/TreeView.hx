@@ -38,10 +38,10 @@ import haxeon.ui.widgets.scroll.ScrollView;
  * the caller's, which outlives the tree's mount, or else the tree's own, which lives as long as its mount.
  */
 struct TreeView implements Stateful<TreeViewState> implements Equatable {
-	static final SlotKey = new haxeon.ui.core.Key("tree-view");
+	static final SlotKey = haxeon.ui.core.Key("tree-view");
 
 	/** The kind of component it is, "tree-view". */
-	public static final Kind = new StyleType("tree-view");
+	public static final Kind = StyleType("tree-view");
 
 	/**
 	 * Identifies the tree among its siblings, so its scroll position and selection survive rebuilds: required, and
@@ -195,11 +195,11 @@ struct TreeView implements Stateful<TreeViewState> implements Equatable {
 		if (model == null || viewportHeight <= 0.0 || !finite(viewportHeight)
 			|| (selectedKey != null
 			&& selectedKey.isEmpty()))
-			throw new Exception("TreeView requires a model and a valid viewport height");
+			throw Exception("TreeView requires a model and a valid viewport height");
 		if (selectedPath != null && (selectedKey != null || selectedPath.length == 0))
-			throw new Exception("TreeView takes a non-empty selectedPath in place of selectedKey");
+			throw Exception("TreeView takes a non-empty selectedPath in place of selectedKey");
 		if (selectedPath != null) for (pathKey in selectedPath) if (pathKey == null || pathKey.isEmpty())
-			throw new Exception("TreeView selected path keys must be non-empty");
+			throw Exception("TreeView selected path keys must be non-empty");
 		this.selectedPath = selectedPath == null ? null : selectedPath.copy();
 		this.model = model;
 		this.viewportStyle = viewportStyle ?? defaultViewportStyle(viewportHeight);
@@ -228,9 +228,9 @@ struct TreeView implements Stateful<TreeViewState> implements Equatable {
 		this.guidesOnInteraction = guidesOnInteraction;
 		this.compactLeafIndent = compactLeafIndent;
 		this.multiSelect = multiSelect;
-		this.virtualization = virtualization == null ? new VirtualizationPolicy() : virtualization;
+		this.virtualization = virtualization == null ? VirtualizationPolicy() : virtualization;
 		if (expandedKeys != null) for (expandedKey in expandedKeys) if (expandedKey == null || expandedKey.isEmpty())
-			throw new Exception("TreeView expanded keys must be non-empty");
+			throw Exception("TreeView expanded keys must be non-empty");
 		this.expandedKeys = expandedKeys == null ? null : expandedKeys.copy();
 	}
 
@@ -266,7 +266,7 @@ struct TreeView implements Stateful<TreeViewState> implements Equatable {
 	}
 
 	public function createState(context:BuildContext):TreeViewState
-		return new TreeViewState(context);
+		return TreeViewState(context);
 
 	public function body(context:BuildContext, state:TreeViewState):ViewRoot {
 		var scroll = this.controller ?? state.scroll;
@@ -286,18 +286,18 @@ struct TreeView implements Stateful<TreeViewState> implements Equatable {
 		if (tree.revealing())
 			context.afterBuild(() -> if (tree.revealGiven()) context.requestBuildFeedbackBeforeLayout());
 		// The window is a scope of its own, the one part that reads the offset: a scroll runs it alone.
-		var viewport = new ScrollView(new VirtualWindow(new TreeRows(tree), tree.generation), viewportStyle,
+		var viewport = ScrollView(VirtualWindow(TreeRows(tree), tree.generation), viewportStyle,
 			ScrollAxis.Vertical, scroll);
 		var root = context.createNode(treeId, LayoutVisualKind.Box);
 		var rootStyle = root.style;
 		rootStyle.width = viewportStyle.width;
 		rootStyle.height = viewportStyle.height;
 		root.style = rootStyle;
-		var semantics = new Semantics(AccessibilityRole.Tree,
+		var semantics = Semantics(AccessibilityRole.Tree,
 			actions: AccessibilityAction.ScrollForward | AccessibilityAction.ScrollBackward, setSize: tree.visibleCount,
 			orientation: AccessibilityOrientation.Vertical);
 		root.semantics = semantics;
-		root.add(context.buildKeyed(new Key("scroll-view"), viewport));
+		root.add(context.buildKeyed(Key("scroll-view"), viewport));
 		if (canDragItem != null && canDropItem != null && onItemDrop != null) state.drag.attach(root, tree, context);
 		else state.drag.clear();
 		root.states = context.interactionStates.peek(root.id);
@@ -314,7 +314,7 @@ struct TreeView implements Stateful<TreeViewState> implements Equatable {
 	}
 
 	static function defaultViewportStyle(height:Float):LayoutStyle {
-		var result = new LayoutStyle {width = LayoutAxis.grow(), height = LayoutAxis.fixed(height)};
+		var result = LayoutStyle {width = LayoutAxis.grow(), height = LayoutAxis.fixed(height)};
 		return result;
 	}
 
@@ -326,10 +326,10 @@ struct TreeView implements Stateful<TreeViewState> implements Equatable {
  * none, and what lives only while it is mounted: the guides' fade, the drag gesture and the click sequence.
  */
 class TreeViewState implements Disposable {
-	internal final scroll:ScrollController = new ScrollController();
+	internal final scroll:ScrollController = ScrollController();
 	internal final guides:TreeGuideVisibility;
-	internal final drag:TreeItemDrag = new TreeItemDrag();
-	internal final clicks:PointerClickSequence = new PointerClickSequence();
+	internal final drag:TreeItemDrag = TreeItemDrag();
+	internal final clicks:PointerClickSequence = PointerClickSequence();
 	/** Whether `onStateReady` ran for this mount. */
 	internal var readyCalled:Bool = false;
 	/** What the rows of the current build use: set by the build, read when the window describes a row. */
@@ -337,7 +337,7 @@ class TreeViewState implements Disposable {
 	var own:Null<TreeController> = null;
 	var attached:Null<TreeController> = null;
 
-	internal function new(context:BuildContext) guides = new TreeGuideVisibility(context);
+	internal function new(context:BuildContext) guides = TreeGuideVisibility(context);
 
 	/** Attaches the tree's controller, the caller's or its own, to `view` and `scroll`. */
 	internal function attach(view:TreeView, scroll:ScrollController, context:BuildContext):TreeController {
@@ -346,7 +346,7 @@ class TreeViewState implements Disposable {
 		if (tree == null) {
 			tree = own;
 			if (tree == null) {
-				tree = new TreeController();
+				tree = TreeController();
 				own = tree;
 			}
 		}
@@ -375,10 +375,15 @@ class TreeViewState implements Disposable {
  */
 class TreeController {
 	/** The selected item's key, the focused row of a multi-selection, or null for none. */
-	public var selectedKey(get, never):Null<String>;
+	public var selectedKey:Null<String> {
+		get {
+			revision.value;
+			return selected;
+		}
+	}
 
 	/** Changes when the user or the caller changes the selection or expansion, outside a build: the body reads it. */
-	final revision:Signal<Int> = new Signal(0);
+	final revision:Signal<Int> = Signal(0);
 	var selected:Null<String> = null;
 	/** The selection the tree's caller last gave, which only a different one replaces. */
 	var given:Null<String> = null;
@@ -393,23 +398,23 @@ class TreeController {
 	var described:Null<TreeView> = null;
 	var scrolled:Null<ScrollController> = null;
 	/** Rows selected besides `selected`, which stays the focused row of a multi-selection. */
-	final extraSelected:Map<String, Bool> = new Map();
+	final extraSelected:Map<String, Bool> = Map();
 	var selectionAnchor:Null<String> = null;
-	final expandedKeys:Map<String, Bool> = new Map();
+	final expandedKeys:Map<String, Bool> = Map();
 	/** Counts expansion changes: the branch index is built again for a count it was not built for. */
 	var expansionRevision:Int = 0;
 	var cachedExpansionRevision:Int = -1;
-	final modelDependencies:Dependencies = new Dependencies();
+	final modelDependencies:Dependencies = Dependencies();
 	var rootKeys:Array<String> = [];
 	var rootOffsets:Array<Int> = [0];
 	internal var visibleCount:Int = 0;
 	var cachedEstimatedExtent:Float = 0.0;
-	var rootInitialExpansion:Map<String, Bool> = new Map();
-	var expandedBranches:Map<String, TreeBranch> = new Map();
-	var branchByKey:Map<String, TreeBranch> = new Map();
+	var rootInitialExpansion:Map<String, Bool> = Map();
+	var expandedBranches:Map<String, TreeBranch> = Map();
+	var branchByKey:Map<String, TreeBranch> = Map();
 	var cachedUniform:Bool = false;
 	var extentIndex:Null<VirtualExtentIndex> = null;
-	var itemIds:Map<String, NodeId> = new Map();
+	var itemIds:Map<String, NodeId> = Map();
 	/** Counts the tree's builds: a window over an earlier one describes its rows again. */
 	internal var generation:Int = 0;
 	/** The window the rows were last built for. */
@@ -424,30 +429,28 @@ class TreeController {
 	/** A controller with nothing selected or expanded, for one tree to attach. */
 	public function new() {}
 
-	function get_selectedKey():Null<String> {
-		revision.value;
-		return selected;
+
+	var view:TreeView {
+		get {
+			var result = described;
+			if (result == null) throw Exception("The TreeController's tree is not mounted");
+			return result;
+		}
 	}
 
-	var view(get, never):TreeView;
 
-	function get_view():TreeView {
-		var result = described;
-		if (result == null) throw new Exception("The TreeController's tree is not mounted");
-		return result;
+	var scroll:ScrollController {
+		get {
+			var result = scrolled;
+			if (result == null) throw Exception("The TreeController's tree is not mounted");
+			return result;
+		}
 	}
 
-	var scroll(get, never):ScrollController;
-
-	function get_scroll():ScrollController {
-		var result = scrolled;
-		if (result == null) throw new Exception("The TreeController's tree is not mounted");
-		return result;
-	}
 
 	function requiredMount():TreeViewState {
 		var result = mount;
-		if (result == null) throw new Exception("The TreeController's tree is not mounted");
+		if (result == null) throw Exception("The TreeController's tree is not mounted");
 		return result;
 	}
 
@@ -460,12 +463,12 @@ class TreeController {
 		var current = this.mount;
 		var frame = context.frameSerial;
 		if (current != null && current != mount && attachedContext == context && attachedFrame == frame)
-			throw new Exception("A TreeController serves one mounted tree at a time");
+			throw Exception("A TreeController serves one mounted tree at a time");
 		var previous = described;
 		if (previous != null && previous.model != view.model) {
 			// Another model's items: the branch index is built again for it.
 			extentIndex = null;
-			itemIds = new Map();
+			itemIds = Map();
 		}
 		this.mount = mount;
 		attachedContext = context;
@@ -481,7 +484,7 @@ class TreeController {
 		attachedFrame = -1;
 		described = null;
 		scrolled = null;
-		itemIds = new Map();
+		itemIds = Map();
 	}
 
 	/**
@@ -523,7 +526,7 @@ class TreeController {
 		if (selected != null && !branchByKey.exists(selected)) selected = null;
 		for (hidden in [for (extra in extraSelected.keys()) if (!branchByKey.exists(extra)) extra])
 			extraSelected.remove(hidden);
-		itemIds = new Map();
+		itemIds = Map();
 		requiredMount().drag.rows.clear();
 		generation++;
 	}
@@ -568,7 +571,7 @@ class TreeController {
 		ensureTreeMetrics();
 		if (nextKey != null
 			&& (nextKey.isEmpty() || !branchByKey.exists(nextKey)))
-			throw new Exception("TreeView selection key is not visible");
+			throw Exception("TreeView selection key is not visible");
 		if (nextKey == selected && !hasExtraSelection()) return false;
 		extraSelected.clear();
 		selectionAnchor = nextKey;
@@ -609,7 +612,7 @@ class TreeController {
 		final view = this.view;
 		ensureTreeMetrics();
 		var end = indexOfKey(nodeKey);
-		if (end == null) throw new Exception("TreeView selection key is not visible");
+		if (end == null) throw Exception("TreeView selection key is not visible");
 		var anchor = selectionAnchor != null && branchByKey.exists(selectionAnchor) ? selectionAnchor : selected;
 		var start = anchor == null ? null : indexOfKey(anchor);
 		if (start == null) return select(nodeKey, notify);
@@ -633,7 +636,7 @@ class TreeController {
 	public function toggleSelection(nodeKey:String, notify:Bool = true):Bool {
 		final view = this.view;
 		ensureTreeMetrics();
-		if (!branchByKey.exists(nodeKey)) throw new Exception("TreeView selection key is not visible");
+		if (!branchByKey.exists(nodeKey)) throw Exception("TreeView selection key is not visible");
 		if (nodeKey == selected) {
 			selected = null;
 			for (key in extraSelected.keys()) {
@@ -751,7 +754,7 @@ class TreeController {
 	public function scrollTo(nodeKey:String):Bool {
 		ensureTreeMetrics();
 		var index = indexOfKey(nodeKey);
-		if (index == null) throw new Exception("TreeView scroll key is not visible");
+		if (index == null) throw Exception("TreeView scroll key is not visible");
 		return scroll.jumpTo(scroll.offsetX, extentOffset(cast index));
 	}
 
@@ -763,7 +766,7 @@ class TreeController {
 		final view = this.view;
 		ensureTreeMetrics();
 		var index = indexOfKey(nodeKey);
-		if (index == null) throw new Exception("TreeView scroll key is not visible");
+		if (index == null) throw Exception("TreeView scroll key is not visible");
 		var start = extentOffset(cast index);
 		scroll.revealRange(true, start, start + (cachedUniform ? cachedEstimatedExtent : view.model.extentAt(nodeKey)));
 	}
@@ -888,21 +891,21 @@ class TreeController {
 		var dependencyMark = context == null ? -1 : context.dependencyMarker();
 		var estimatedExtent = view.model.estimatedExtent();
 		if (estimatedExtent <= 0.0
-			|| !finite(estimatedExtent)) throw new Exception("TreeView estimated extent must be finite and positive");
+			|| !finite(estimatedExtent)) throw Exception("TreeView estimated extent must be finite and positive");
 		cachedUniform = view.model.extentIsUniform();
 		var rootCount = view.model.rootCount();
-		if (rootCount < 0) throw new Exception("TreeView root count must be non-negative");
+		if (rootCount < 0) throw Exception("TreeView root count must be non-negative");
 		var roots:Array<String> = [];
 		var rootMetadata = view.model.rootRange(0, rootCount);
 		if (rootMetadata == null
 			|| rootMetadata.length != rootCount)
-			throw new Exception("TreeView root range returned an invalid number of entries");
-		rootInitialExpansion = new Map();
+			throw Exception("TreeView root range returned an invalid number of entries");
+		rootInitialExpansion = Map();
 		for (index in 0...rootCount) {
 			var metadata = rootMetadata[index];
-			if (metadata == null) throw new Exception('TreeView root $index returned null metadata');
+			if (metadata == null) throw Exception('TreeView root $index returned null metadata');
 			var rootKey = metadata.key;
-			if (rootKey == null || rootKey.isEmpty()) throw new Exception('TreeView root $index has an empty key');
+			if (rootKey == null || rootKey.isEmpty()) throw Exception('TreeView root $index has an empty key');
 			rootInitialExpansion.set(rootKey, metadata.initiallyExpanded);
 			roots.push(rootKey);
 		}
@@ -910,8 +913,8 @@ class TreeController {
 		cachedEstimatedExtent = estimatedExtent;
 		rootKeys = roots;
 		rootOffsets = [0];
-		expandedBranches = new Map();
-		branchByKey = new Map();
+		expandedBranches = Map();
+		branchByKey = Map();
 		visibleCount = 0;
 		for (rootIndex in 0...roots.length) {
 			var rootKey = roots[rootIndex];
@@ -922,7 +925,7 @@ class TreeController {
 		}
 
 		cachedExpansionRevision = expansionRevision;
-		extentIndex = new VirtualExtentIndex(visibleCount,
+		extentIndex = VirtualExtentIndex(visibleCount,
 			estimatedExtent,
 			view.fallbackViewportHeight,
 			scroll.offsetY,
@@ -942,8 +945,8 @@ class TreeController {
 			rootIndex:Int,
 			siblingIndex:Int,
 			parentBranch:Null<TreeBranch>):TreeBranch {
-		if (branchByKey.exists(nodeKey)) throw new Exception('TreeView contains a duplicate visible key $nodeKey');
-		var branch = new TreeBranch(nodeKey,
+		if (branchByKey.exists(nodeKey)) throw Exception('TreeView contains a duplicate visible key $nodeKey');
+		var branch = TreeBranch(nodeKey,
 			parentKey,
 			depth,
 			cachedEstimatedExtent,
@@ -960,7 +963,7 @@ class TreeController {
 	function populateExpandedBranch(branch:TreeBranch):Void {
 		final view = this.view;
 		var childCount = view.model.childCount(branch.key);
-		if (childCount < 0) throw new Exception('TreeView child count for ${branch.key} must be non-negative');
+		if (childCount < 0) throw Exception('TreeView child count for ${branch.key} must be non-negative');
 		branch.detailsKnown = true;
 		branch.hasChildren = childCount > 0 || (view.hasChildrenHint != null && view.hasChildrenHint(branch.key));
 		if (!branch.hasChildren) {
@@ -979,7 +982,7 @@ class TreeController {
 		for (childIndex in 0...childCount) {
 			var childKey = view.model.childKeyAt(branch.key, childIndex);
 			if (childKey == null
-				|| childKey.isEmpty()) throw new Exception('TreeView child ${branch.key}:$childIndex has an empty key');
+				|| childKey.isEmpty()) throw Exception('TreeView child ${branch.key}:$childIndex has an empty key');
 			var child = buildBranch(childKey,
 				branch.key,
 				branch.depth + 1,
@@ -1041,7 +1044,7 @@ class TreeController {
 			rootOffsets.push(visibleCount);
 		}
 		var viewportHeight = scroll.viewportHeight > 0.0 ? scroll.viewportHeight : view.fallbackViewportHeight;
-		extentIndex = new VirtualExtentIndex(visibleCount,
+		extentIndex = VirtualExtentIndex(visibleCount,
 			cachedEstimatedExtent,
 			viewportHeight,
 			scroll.offsetY,
@@ -1050,7 +1053,7 @@ class TreeController {
 	}
 
 	internal function entryAt(index:Int):TreeEntry {
-		if (index < 0 || index >= visibleCount) throw new Exception("TreeView visible index is out of range");
+		if (index < 0 || index >= visibleCount) throw Exception("TreeView visible index is out of range");
 		var low = 0;
 		var high = rootKeys.length;
 		while (low < high) {
@@ -1061,7 +1064,7 @@ class TreeController {
 		var rootIndex = low;
 		var rootKey = rootKeys[rootIndex];
 		var rootBranch = expandedBranches.get(rootKey);
-		if (rootBranch == null) throw new Exception("TreeView visible index is out of range");
+		if (rootBranch == null) throw Exception("TreeView visible index is out of range");
 		var localIndex = index - rootOffsets[rootIndex];
 		return branchEntryAt(rootBranch, localIndex);
 	}
@@ -1078,7 +1081,7 @@ class TreeController {
 			if (offsets[middle + 1] <= remaining) low = middle + 1;
 			else high = middle;
 		}
-		if (low >= children.length) throw new Exception("TreeView branch index is out of range");
+		if (low >= children.length) throw Exception("TreeView branch index is out of range");
 		return branchEntryAt(children[low], remaining - offsets[low]);
 	}
 
@@ -1091,7 +1094,7 @@ class TreeController {
 			return;
 		}
 		var childCount = view.model.childCount(entry.key);
-		if (childCount < 0) throw new Exception('TreeView child count for ${entry.key} must be non-negative');
+		if (childCount < 0) throw Exception('TreeView child count for ${entry.key} must be non-negative');
 		entry.hasChildren = childCount > 0;
 		entry.detailsKnown = true;
 	}
@@ -1106,7 +1109,7 @@ class TreeController {
 			ensureEntryDetails(entry);
 			var extent = view.model.extentAt(entry.key);
 			if (extent <= 0.0
-				|| !finite(extent)) throw new Exception('TreeView extent for ${entry.key} must be finite and positive');
+				|| !finite(extent)) throw Exception('TreeView extent for ${entry.key} must be finite and positive');
 			entry.extent = extent;
 			if (indexMetrics.setExtent(index, extent)) {
 				changed = true;
@@ -1134,7 +1137,7 @@ class TreeController {
 		shownFirst = window.first;
 		shownLast = window.last;
 		// Rows that left the window are no longer focus or drop targets; kept rows keep their entries.
-		var shown = new Map<String, Bool>();
+		var shown = Map<String, Bool>();
 		for (index in window.first...window.last) shown.set(entryAt(index).key, true);
 		for (rowKey in [for (rowKey in itemIds.keys()) rowKey]) if (!shown.exists(rowKey)) {
 			itemIds.remove(rowKey);
@@ -1144,7 +1147,7 @@ class TreeController {
 		range.last = window.last;
 		range.before = window.count > 0 ? window.startOffset(window.first) : 0.0;
 		range.after = window.count > 0 ? window.totalExtent - window.startOffset(window.last) : 0.0;
-		range.contentStyle = new LayoutStyle {width = LayoutAxis.grow(), height = LayoutAxis.fixed(window.totalExtent)};
+		range.contentStyle = LayoutStyle {width = LayoutAxis.grow(), height = LayoutAxis.fixed(window.totalExtent)};
 		// Only a row the last window showed can be described with an old extent; a row entering is built as measured.
 		range.rowsChanged = shownRowMeasured;
 	}
@@ -1152,7 +1155,7 @@ class TreeController {
 	internal function rowView(index:Int):View {
 		final view = this.view;
 		var current = requiredMount(), builtIn = current.context;
-		if (builtIn == null) throw new Exception("TreeView rows are built only inside its build");
+		if (builtIn == null) throw Exception("TreeView rows are built only inside its build");
 		// Final, so the row's handlers capture them as they are now.
 		final context:BuildContext = builtIn;
 		final clicks:PointerClickSequence = current.clicks;
@@ -1160,8 +1163,8 @@ class TreeController {
 		ensureEntryDetails(entry);
 		var nodeKey = entry.key;
 		var item = view.itemBuilder == null ? view.model.buildItem(nodeKey) : view.itemBuilder(nodeKey, entry.expanded);
-		if (item == null) throw new Exception('TreeView model returned null for key $nodeKey');
-		return new TreeViewRow(nodeKey, item,
+		if (item == null) throw Exception('TreeView model returned null for key $nodeKey');
+		return TreeViewRow(nodeKey, item,
 			entry, view.indentWidth, view.verticalGuidesOnly, view.compactLeafIndent, isSelected(nodeKey),
 			current.guides,
 			() -> {
@@ -1221,7 +1224,7 @@ class TreeController {
 
 	function requiredExtentIndex():VirtualExtentIndex {
 		var result = extentIndex;
-		if (result == null) throw new Exception("TreeView extent metrics are not initialized");
+		if (result == null) throw Exception("TreeView extent metrics are not initialized");
 		return result;
 	}
 
@@ -1298,7 +1301,7 @@ internal class TreeGuideVisibility implements Disposable {
 
 	public function new(context:BuildContext) {
 		animation =
-			new haxeon.ui.animation.AnimationController(context.animations);
+			haxeon.ui.animation.AnimationController(context.animations);
 	}
 
 	public function hasFocus(context:BuildContext):Bool {
@@ -1338,7 +1341,7 @@ internal class TreeGuideVisibility implements Disposable {
 
 private struct TreeViewRow implements Component implements Equatable {
 	/** The kind of component it is, "tree-view-row". */
-	public static final Kind = new StyleType("tree-view-row");
+	public static final Kind = StyleType("tree-view-row");
 
 	final itemKey:String;
 	final child:View;
@@ -1400,13 +1403,13 @@ private struct TreeViewRow implements Component implements Equatable {
 		{
 			var id = context.rootId("tree-item");
 			var flags = context.interactionStates.peek(id);
-			var style = new LayoutStyle {
+			var style = LayoutStyle {
 				width = LayoutAxis.grow(),
 				height = LayoutAxis.fixed(entry.extent),
 				direction = LayoutDirection.LeftToRight,
 				childAlignY = LayoutAlignmentY.Center,
 				childGap = 2.0,
-				padding = new Insets(entry.depth * indentWidth, 0.0, 0.0, 0.0)
+				padding = Insets(entry.depth * indentWidth, 0.0, 0.0, 0.0)
 			};
 			// Row width follows the viewport, independent of the custom painter's intrinsic width.
 			style.width = LayoutAxis.stretch();
@@ -1418,7 +1421,7 @@ private struct TreeViewRow implements Component implements Equatable {
 			node.onPaint((canvas, geometry) -> {
 				var hovered = context.interactionStates.read(id, StyleState.Hovered).contains(StyleState.Hovered);
 				if (selected
-					|| hovered) canvas.fillRectIfPositive(new haxeon.ui.Rect(0.0, 0.0, geometry.width, geometry.height),
+					|| hovered) canvas.fillRectIfPositive(haxeon.ui.Rect(0.0, 0.0, geometry.width, geometry.height),
 					selected ? selectedColor : normalHover);
 			});
 			node.focusable = true;
@@ -1429,7 +1432,7 @@ private struct TreeViewRow implements Component implements Equatable {
 			if (selected) states |= AccessibilityState.Selected;
 			if (entry.expanded) states |= AccessibilityState.Expanded;
 			var branchEntry:Null<TreeBranch> = entry is TreeBranch ? cast entry : null;
-			node.semantics = new Semantics(AccessibilityRole.TreeItem, itemKey, states:, actions:,
+			node.semantics = Semantics(AccessibilityRole.TreeItem, itemKey, states:, actions:,
 				positionInSet: branchEntry != null
 				? (branchEntry.parentBranch == null ? branchEntry.rootIndex + 1 : branchEntry.siblingIndex + 1)
 				: entry.depth + 1, hierarchyLevel: entry.depth + 1);
@@ -1452,7 +1455,7 @@ private struct TreeViewRow implements Component implements Equatable {
 			});
 			// Keep the outermost tree level open; draw guides only within nested branches.
 			if (entry.depth > 1) {
-				var guides = new LayoutStyle {
+				var guides = LayoutStyle {
 					positioning = LayoutPositioning.Absolute,
 					width = LayoutAxis.grow(),
 					height = LayoutAxis.grow()
@@ -1467,7 +1470,7 @@ private struct TreeViewRow implements Component implements Equatable {
 					// Read as it paints, so a fade repaints the guides without building the rows.
 					var guideColor = Color.rgba(border.red, border.green, border.blue,
 						border.alpha * guideFade.opacity());
-					var path = new PathBuilder();
+					var path = PathBuilder();
 					var hasSegments = false;
 					var centerY = geometry.height * 0.5;
 					for (level in 2...depth) if (continuation[level]) {
@@ -1494,12 +1497,12 @@ private struct TreeViewRow implements Component implements Equatable {
 				node.add(guideNode);
 			}
 
-			var disclosure:View = entry.hasChildren ? new TreeDisclosure(entry.expanded,
+			var disclosure:View = entry.hasChildren ? TreeDisclosure(entry.expanded,
 				entry.extent,
-				onToggle) : new Spacer(LayoutAxis.fixed(compactLeafIndent ? 0.0 : 20.0),
+				onToggle) : Spacer(LayoutAxis.fixed(compactLeafIndent ? 0.0 : 20.0),
 				LayoutAxis.fixed(entry.extent));
-			node.add(context.buildKeyed(new Key("disclosure"), disclosure));
-			node.add(context.buildKeyed(new Key('item:$itemKey'), child));
+			node.add(context.buildKeyed(Key("disclosure"), disclosure));
+			node.add(context.buildKeyed(Key('item:$itemKey'), child));
 			onBuilt(node);
 			return node;
 		}
@@ -1507,7 +1510,7 @@ private struct TreeViewRow implements Component implements Equatable {
 }
 
 private class TreeDisclosure implements View {
-	static final SlotKey = new Key("disclosure-control");
+	static final SlotKey = Key("disclosure-control");
 
 	final expanded:Bool;
 	final rowHeight:Float;
@@ -1521,18 +1524,18 @@ private class TreeDisclosure implements View {
 
 	public function build(context:BuildContext):ViewRoot {
 		return context.withSlot(SlotKey, () -> {
-			var style = new LayoutStyle {
+			var style = LayoutStyle {
 				width = LayoutAxis.fixed(20.0),
 				height = LayoutAxis.fixed(rowHeight),
 				direction = LayoutDirection.LeftToRight,
 				childAlignX = LayoutAlignmentX.Center,
 				childAlignY = LayoutAlignmentY.Center,
-				padding = new Insets(0.0, 0.0, 0.0, 0.0),
+				padding = Insets(0.0, 0.0, 0.0, 0.0),
 				background = Color.rgba(0.0, 0.0, 0.0, 0.0)
 			};
 			var node = context.createNode(context.rootId("disclosure"), LayoutVisualKind.Box, style);
 			node.focusable = true;
-			node.semantics = new Semantics(AccessibilityRole.Button, expanded ? "Collapse" : "Expand",
+			node.semantics = Semantics(AccessibilityRole.Button, expanded ? "Collapse" : "Expand",
 				actions: AccessibilityAction.Activate);
 			var activate = (event:UiEvent) -> {
 				onToggle();
@@ -1542,7 +1545,7 @@ private class TreeDisclosure implements View {
 				if (event.button == 0) activate(event);
 			});
 			node.on(UiEventKind.Activate, activate);
-			node.add(new Icon(expanded ? IconName.ChevronDown : IconName.ChevronRight,
+			node.add(Icon(expanded ? IconName.ChevronDown : IconName.ChevronRight,
 				16.0,
 				context.theme.tokens.textPrimary).build(context));
 			return node;

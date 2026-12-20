@@ -14,7 +14,7 @@ class MemoryTransport implements MessageTransport {
 
 	private function new(maxBytes:Int, maxMessages:Int) {
 		if (maxBytes < 1 || maxMessages < 1)
-			throw new Exception("Invalid memory transport limits");
+			throw Exception("Invalid memory transport limits");
 		this.maxBytes = maxBytes;
 		this.maxMessages = maxMessages;
 	}
@@ -27,8 +27,8 @@ class MemoryTransport implements MessageTransport {
 		client:MemoryTransport,
 		server:MemoryTransport
 	} {
-		var client = new MemoryTransport(maxBytes, maxMessages);
-		var server = new MemoryTransport(maxBytes, maxMessages);
+		var client = MemoryTransport(maxBytes, maxMessages);
+		var server = MemoryTransport(maxBytes, maxMessages);
 		client.peer = server;
 		server.peer = client;
 		return {client: client, server: server};
@@ -53,7 +53,7 @@ class MemoryTransport implements MessageTransport {
 	/** Queues `message` at the other end: false when either end is closed or the other end's queue is full. */
 	public function send(message:Bytes):Bool {
 		if (message == null)
-			throw new Exception("Message is required");
+			throw Exception("Message is required");
 		var destination = peer;
 		if (!open
 			|| destination == null

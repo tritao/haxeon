@@ -15,12 +15,12 @@ class DefaultTextStyle implements View {
 	/** The changes to the inherited text style. */
 	public final style:TextStyleOverride;
 
-	static final Source = new StyleSource("local", "default-text-style", -1, "local");
+	static final Source = StyleSource("local", "default-text-style", -1, "local");
 
 	/** Applies `style` to the text `child` builds, over what it inherits. */
 	public function new(child:View, style:TextStyleOverride) {
 		if (child == null || style == null)
-			throw new Exception("Default text styles require a child and style");
+			throw Exception("Default text styles require a child and style");
 		this.child = child;
 		this.style = style;
 	}

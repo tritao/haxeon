@@ -25,24 +25,24 @@ class FrameworkErrorView implements View {
 	}
 
 	public function build(context:BuildContext):ViewRoot {
-		var rootStyle = new LayoutStyle {
+		var rootStyle = LayoutStyle {
 			width = LayoutAxis.grow(),
 			height = LayoutAxis.grow(),
-			padding = new Insets(36.0, 36.0, 36.0, 36.0),
+			padding = Insets(36.0, 36.0, 36.0, 36.0),
 			childGap = 14.0,
 			background = Color.rgba(0.12, 0.018, 0.025, 1.0)
 		};
 
-		var messageStyle = new LayoutStyle {width = LayoutAxis.grow(), height = LayoutAxis.fit()};
+		var messageStyle = LayoutStyle {width = LayoutAxis.grow(), height = LayoutAxis.fit()};
 
-		return new Column([
-			new Keyed("title", new Text("HAXEON UI ERROR", null,
+		return Column([
+			Keyed("title", Text("HAXEON UI ERROR", null,
 				Color.rgba(1.0, 0.42, 0.42, 1.0), null, TextRole.Heading)),
-			new Keyed("summary", new Text("The last frame failed while building or rendering.",
+			Keyed("summary", Text("The last frame failed while building or rendering.",
 				null, Color.rgba(1.0, 0.88, 0.88, 1.0), null, TextRole.Label)),
-			new Keyed("stage", new Text('framework stage ${stage}', null,
+			Keyed("stage", Text('framework stage ${stage}', null,
 				Color.rgba(1.0, 0.65, 0.65, 1.0), null, TextRole.Caption)),
-			new Keyed("message", new Text(message, messageStyle,
+			Keyed("message", Text(message, messageStyle,
 				Color.rgba(1.0, 0.92, 0.92, 1.0), null, TextRole.Body))
 		], rootStyle).build(context);
 	}

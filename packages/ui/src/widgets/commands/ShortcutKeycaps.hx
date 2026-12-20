@@ -32,8 +32,8 @@ class ShortcutKeycaps implements View {
 		var children:Array<Keyed> = [];
 		var color = selected ? context.theme.tokens.textOnAccent : context.theme.tokens.textSecondary;
 		for (alternative in shortcut.split(",")) {
-			if (children.length > 0) children.push(new Keyed("or-" + children.length,
-				new Text("or", null, color, TextStyleOverride.text(11.0))));
+			if (children.length > 0) children.push(Keyed("or-" + children.length,
+				Text("or", null, color, TextStyleOverride.text(11.0))));
 			var chords = whitespacePattern.split(alternative.trim());
 			for (chord in chords) {
 				if (chord.isEmpty()) continue;
@@ -46,21 +46,21 @@ class ShortcutKeycaps implements View {
 				var caps:Array<Keyed> = [];
 				for (key in keys) {
 					if (key.isEmpty()) continue;
-					if (caps.length > 0) caps.push(new Keyed("plus-" + caps.length,
-						new Text("+", null, color, TextStyleOverride.text(11.0))));
-					caps.push(new Keyed("key-" + caps.length, new ShortcutKeycap(key, selected)));
+					if (caps.length > 0) caps.push(Keyed("plus-" + caps.length,
+						Text("+", null, color, TextStyleOverride.text(11.0))));
+					caps.push(Keyed("key-" + caps.length, ShortcutKeycap(key, selected)));
 				}
-				var chordStyle = new LayoutStyle {childGap = 4.0, childAlignY = LayoutAlignmentY.Center};
-				children.push(new Keyed("chord-" + children.length, new Row(caps, chordStyle)));
+				var chordStyle = LayoutStyle {childGap = 4.0, childAlignY = LayoutAlignmentY.Center};
+				children.push(Keyed("chord-" + children.length, Row(caps, chordStyle)));
 			}
 		}
-		var style = new LayoutStyle {childGap = 10.0, childAlignY = LayoutAlignmentY.Center};
-		var modifier = new RootModifier {
-			semantics = new haxeon.ui.semantics.Semantics(haxeon.ui.semantics.Semantics.AccessibilityRole.Text,
+		var style = LayoutStyle {childGap = 10.0, childAlignY = LayoutAlignmentY.Center};
+		var modifier = RootModifier {
+			semantics = haxeon.ui.semantics.Semantics(haxeon.ui.semantics.Semantics.AccessibilityRole.Text,
 				shortcut),
 			hitTestSelf = false
 		};
-		return context.build(new Row(children, style), modifier);
+		return context.build(Row(children, style), modifier);
 	}
 }
 
@@ -74,10 +74,10 @@ private class ShortcutKeycap implements View {
 
 	public function build(context:BuildContext):ViewRoot {
 		var tokens = context.theme.tokens;
-		var style = new LayoutStyle {
+		var style = LayoutStyle {
 			width = LayoutAxis.fit(24.0),
 			height = LayoutAxis.fixed(24.0),
-			padding = new Insets(5.0, 0.0, 5.0, 0.0)
+			padding = Insets(5.0, 0.0, 5.0, 0.0)
 		};
 		// A Row distributes spare horizontal space through childDistribution.
 		style.childDistribution = haxeon.ui.LayoutStyle.LayoutDistribution.Center;
@@ -99,16 +99,16 @@ private class ShortcutKeycap implements View {
 				null;
 		};
 		var foreground = selected ? tokens.textOnAccent : tokens.textSecondary;
-		var content:View = arrow == null ? new Text(label,
+		var content:View = arrow == null ? Text(label,
 			null,
 			foreground,
-			new TextStyleOverride(null, 12.0, null, null, null, haxeon.ui.TextStyle.TextWrap.None,
+			TextStyleOverride(null, 12.0, null, null, null, haxeon.ui.TextStyle.TextWrap.None,
 			haxeon.ui.TextStyle.TextAlignment.Center,
 			16.0))
-			: new haxeon.ui.widgets.Icon(arrow,
+			: haxeon.ui.widgets.Icon(arrow,
 			14.0,
 			foreground);
-		var surfaceStyle = new LayoutStyle {
+		var surfaceStyle = LayoutStyle {
 			width = LayoutAxis.grow(),
 			height = LayoutAxis.grow(),
 			positioning = haxeon.ui.LayoutStyle.LayoutPositioning.Absolute
@@ -120,18 +120,18 @@ private class ShortcutKeycap implements View {
 		var border = blend(base, ink, selected ? 0.35 : 0.20);
 		surface.onPaint((canvas, geometry) -> {
 			if (geometry.width <= 2 || geometry.height <= 3) return;
-			canvas.strokeTransient(new haxeon.ui.Path.PathBuilder().roundRect(0.5, 0.5, geometry.width - 1,
+			canvas.strokeTransient(haxeon.ui.Path.PathBuilder().roundRect(0.5, 0.5, geometry.width - 1,
 				geometry.height - 1, 3.5).build(),
 				border,
 				1.0);
-			canvas.strokeTransient(new haxeon.ui.Path.PathBuilder().moveTo(4,
+			canvas.strokeTransient(haxeon.ui.Path.PathBuilder().moveTo(4,
 				geometry.height - 1.5).lineTo(geometry.width - 4, geometry.height - 1.5).build(),
 				border,
 				1.0);
 		});
-		var modifier = new RootModifier().add(surface);
+		var modifier = RootModifier().add(surface);
 		modifier.hitTestSelf = false;
-		return context.build(new Row([new Keyed("label", content)], style), modifier);
+		return context.build(Row([Keyed("label", content)], style), modifier);
 	}
 
 	static function blend(base:Color, ink:Color, amount:Float):Color {

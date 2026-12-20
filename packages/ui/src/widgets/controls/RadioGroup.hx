@@ -19,7 +19,7 @@ import haxeon.ui.widgets.controls.Radio;
 /** Exclusive radio options with stable selected state and arrow-key traversal. */
 struct RadioGroup implements Stateful<ChosenValue<String>> implements Equatable {
 	/** The kind of component it is, "radio-group". */
-	public static final Kind = new StyleType("radio-group");
+	public static final Kind = StyleType("radio-group");
 
 	/** The choices, in the order shown; keys and values are unique. */
 	public final options:Array<RadioOption>;
@@ -45,12 +45,12 @@ struct RadioGroup implements Stateful<ChosenValue<String>> implements Equatable 
 		hasChangeHandler = onChange != null;
 		this.onChange = onChange == null ? _ -> {}
 			: onChange;
-		var keys:Map<String, Bool> = new Map();
-		var values:Map<String, Bool> = new Map();
+		var keys:Map<String, Bool> = Map();
+		var values:Map<String, Bool> = Map();
 		for (option in this.options) {
 			if (option == null
 				|| keys.exists(option.key)
-				|| values.exists(option.value)) throw new Exception("Radio option keys and values must be unique");
+				|| values.exists(option.value)) throw Exception("Radio option keys and values must be unique");
 			keys.set(option.key, true);
 			values.set(option.value, true);
 		}
@@ -72,14 +72,14 @@ struct RadioGroup implements Stateful<ChosenValue<String>> implements Equatable 
 	}
 
 	public function createState(context:BuildContext):ChosenValue<String>
-		return new ChosenValue(value);
+		return ChosenValue(value);
 
 	public function updateState(chosen:ChosenValue<String>):Void
 		chosen.adopt(value);
 
 	public function body(context:BuildContext, chosen:ChosenValue<String>):ViewRoot {
 		var root = context.createNode(context.rootId("radio-group"), LayoutVisualKind.Box, style);
-		root.semantics = new Semantics(AccessibilityRole.Group, "Radio group");
+		root.semantics = Semantics(AccessibilityRole.Group, "Radio group");
 		// The user's last choice, until the caller gives a different value; a disabled one shows the first enabled.
 		var active = chosen.value;
 		if (!hasEnabledValue(active)) active = firstEnabledValue();
@@ -93,11 +93,11 @@ struct RadioGroup implements Stateful<ChosenValue<String>> implements Equatable 
 			if (hasChangeHandler) onChange(next);
 		};
 		for (option in options) {
-			var radio = new Radio(option.label, option.value, option.value == active, next -> {
+			var radio = Radio(option.label, option.value, option.value == active, next -> {
 				select(next);
 			}, null, option.enabled);
 			var radioIndex = nodes.length;
-			var modifier = new RootModifier();
+			var modifier = RootModifier();
 			modifier.on(UiEventKind.KeyDown, event -> {
 				var direction = event.key == UiKey.Right
 					|| event.key == UiKey.Down ? 1 : event.key == UiKey.Left || event.key == UiKey.Up ? -1 : 0;
@@ -113,7 +113,7 @@ struct RadioGroup implements Stateful<ChosenValue<String>> implements Equatable 
 					event.preventDefault();
 				}
 			});
-			var node = context.buildKeyed(new Key(option.key), radio, modifier);
+			var node = context.buildKeyed(Key(option.key), radio, modifier);
 			root.add(node);
 			nodes.push(node);
 		}
@@ -131,7 +131,7 @@ struct RadioGroup implements Stateful<ChosenValue<String>> implements Equatable 
 	}
 
 	static function defaultStyle():LayoutStyle {
-		var result = new LayoutStyle {width = LayoutAxis.grow(), childGap = 2.0};
+		var result = LayoutStyle {width = LayoutAxis.grow(), childGap = 2.0};
 		return result;
 	}
 }
@@ -153,7 +153,7 @@ class RadioOption {
 	/** An option for a `RadioGroup`. Throws when `key` or `value` is empty. */
 	public function new(key:String, label:String, value:String, enabled:Bool = true) {
 		if (value == null || value.isEmpty())
-			throw new Exception("Radio options require stable keys and non-empty values");
+			throw Exception("Radio options require stable keys and non-empty values");
 		this.key = key;
 		this.label = label == null ? "" : label;
 		this.value = value;

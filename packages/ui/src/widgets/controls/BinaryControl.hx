@@ -32,25 +32,25 @@ import haxeon.ui.LayoutStyle.LayoutAlignmentX;
  */
 struct BinaryControl implements Component implements Equatable {
 	/** The kind of component it is, "binary-control". */
-	public static final Kind = new StyleType("binary-control");
+	public static final Kind = StyleType("binary-control");
 
 	/** The ID style rules select it by, or null. */
 	public final styleId:Null<String>;
 
 	/** The style type of a checkbox, "checkbox". */
-	public static final CheckboxType = new StyleType("checkbox");
+	public static final CheckboxType = StyleType("checkbox");
 
 	/** The style type of a checkbox's box, "checkbox-indicator". */
-	public static final CheckboxIndicatorType = new StyleType("checkbox-indicator");
+	public static final CheckboxIndicatorType = StyleType("checkbox-indicator");
 
 	/** The style type of a toggle, "toggle". */
-	public static final ToggleType = new StyleType("toggle");
+	public static final ToggleType = StyleType("toggle");
 
 	/** The style type of a toggle's track, "toggle-indicator". */
-	public static final ToggleIndicatorType = new StyleType("toggle-indicator");
+	public static final ToggleIndicatorType = StyleType("toggle-indicator");
 
 	/** The style type of a toggle's thumb, "toggle-thumb". */
-	public static final ToggleThumbType = new StyleType("toggle-thumb");
+	public static final ToggleThumbType = StyleType("toggle-thumb");
 
 	/** The theme's rules for check boxes and toggles, over its tokens. */
 	public static final Rules:Array<StyleRule> = [
@@ -107,7 +107,7 @@ struct BinaryControl implements Component implements Equatable {
 		this.label = label == null ? "" : label;
 		this.checked = checked;
 		this.toggle = toggle;
-		this.onChange = onChange == null ? null : new Handler(onChange);
+		this.onChange = onChange == null ? null : Handler(onChange);
 		this.style = style;
 		this.accessibilityLabel = accessibilityLabel;
 		this.indeterminate = indeterminate;
@@ -131,7 +131,7 @@ struct BinaryControl implements Component implements Equatable {
 		var authored = StyleState.empty();
 		if (checked) authored |= StyleState.Checked;
 		if (!enabled) authored |= StyleState.Disabled;
-		var identity = new StyleIdentity(toggle ? ToggleType : CheckboxType, styleId);
+		var identity = StyleIdentity(toggle ? ToggleType : CheckboxType, styleId);
 		var computed = context.resolveStyled(nodeId, identity, style, authored);
 		var node = context.createResolvedNode(nodeId, LayoutVisualKind.Box, computed.toNodeStyle());
 		context.applyStyled(node, identity, computed, authored);
@@ -139,13 +139,13 @@ struct BinaryControl implements Component implements Equatable {
 		node.enabled = enabled;
 		var states = checked ? AccessibilityState.Checked : AccessibilityState.empty();
 		if (!enabled) states |= AccessibilityState.Disabled;
-		var semantics = new Semantics(toggle ? AccessibilityRole.Switch : AccessibilityRole.Checkbox,
+		var semantics = Semantics(toggle ? AccessibilityRole.Switch : AccessibilityRole.Checkbox,
 			accessibilityLabel == null ? label : accessibilityLabel,
 			indeterminate ? "mixed" : checked ? "true" : "false", states:,
 			actions: toggle ? AccessibilityAction.Toggle : AccessibilityAction.Activate);
 		node.semantics = semantics;
 
-		var indicatorStyle = new LayoutStyle {
+		var indicatorStyle = LayoutStyle {
 			width = LayoutAxis.fixed(toggle ? 34.0 : 19.0),
 			height = LayoutAxis.fixed(toggle ? 19.0 : 19.0)
 		};
@@ -155,19 +155,19 @@ struct BinaryControl implements Component implements Equatable {
 		} else {
 			indicatorStyle.radiusTopLeft = indicatorStyle.radiusTopRight = 10.0;
 			indicatorStyle.radiusBottomLeft = indicatorStyle.radiusBottomRight = 10.0;
-			indicatorStyle.padding = new Insets(2.0, 2.0, 2.0, 2.0);
+			indicatorStyle.padding = Insets(2.0, 2.0, 2.0, 2.0);
 			indicatorStyle.childAlignY = LayoutAlignmentY.Center;
 		}
-		var indicatorIdentity = new StyleIdentity(toggle ? ToggleIndicatorType : CheckboxIndicatorType);
+		var indicatorIdentity = StyleIdentity(toggle ? ToggleIndicatorType : CheckboxIndicatorType);
 		var indicatorComputed = context.resolveStyled(nodeId, indicatorIdentity, indicatorStyle, authored, null, false);
 		var indicator = context.createResolvedNode(context.rootId("indicator"),
 			toggle ? LayoutVisualKind.Box : LayoutVisualKind.Custom, indicatorComputed.toNodeStyle());
 		context.applyStyled(indicator, indicatorIdentity, indicatorComputed, authored, nodeId);
 		if (toggle) {
-			var thumbStyle = new LayoutStyle {width = LayoutAxis.fixed(15.0), height = LayoutAxis.fixed(15.0)};
+			var thumbStyle = LayoutStyle {width = LayoutAxis.fixed(15.0), height = LayoutAxis.fixed(15.0)};
 			thumbStyle.radiusTopLeft = thumbStyle.radiusTopRight = 7.5;
 			thumbStyle.radiusBottomLeft = thumbStyle.radiusBottomRight = 7.5;
-			var thumbIdentity = new StyleIdentity(ToggleThumbType);
+			var thumbIdentity = StyleIdentity(ToggleThumbType);
 			var thumbComputed = context.resolveStyled(nodeId, thumbIdentity, thumbStyle, authored, null, false);
 			var thumb = context.createResolvedNode(context.rootId("thumb"), LayoutVisualKind.Box,
 				thumbComputed.toNodeStyle());
@@ -179,18 +179,18 @@ struct BinaryControl implements Component implements Equatable {
 				if (!checked && !indeterminate) return;
 				var mark = checked ? Color.rgba(1.0, 1.0, 1.0, 1.0) : context.theme.tokens.textPrimary;
 				if (indeterminate) {
-					canvas.fillRect(new Rect(4, 8, 11, 3), mark);
+					canvas.fillRect(Rect(4, 8, 11, 3), mark);
 					return;
 				}
 				canvas.withState(target -> {
 					target.translate(5.5, 10.5);
 					target.rotate(0.7853981634);
-					target.fillRect(new Rect(-2.5, -1.1, 5.0, 2.2), mark);
+					target.fillRect(Rect(-2.5, -1.1, 5.0, 2.2), mark);
 				});
 				canvas.withState(target -> {
 					target.translate(11.0, 8.5);
 					target.rotate(-0.7853981634);
-					target.fillRect(new Rect(-5.5, -1.1, 11.0, 2.2), mark);
+					target.fillRect(Rect(-5.5, -1.1, 11.0, 2.2), mark);
 				});
 			});
 		}
@@ -213,7 +213,7 @@ struct BinaryControl implements Component implements Equatable {
 	}
 
 	static function defaultStyle(tokens:haxeon.ui.theme.ThemeTokens):LayoutStyle {
-		var result = new LayoutStyle {padding = tokens.choicePadding, height = LayoutAxis.fixed(tokens.choiceHeight)};
+		var result = LayoutStyle {padding = tokens.choicePadding, height = LayoutAxis.fixed(tokens.choiceHeight)};
 		return result;
 	}
 }

@@ -36,7 +36,7 @@ class ImageLayer {
 	public function new(image:Image, x:Float, y:Float, width:Float, height:Float, opacity:Float = 1.0) {
 		if (image == null || image.isDisposed() || x < 0.0 || y < 0.0 || width <= 0.0 || height <= 0.0 || opacity < 0.0
 			|| opacity > 1.0)
-			throw new Exception("Image layers require a live image, positive normalized bounds, and valid opacity");
+			throw Exception("Image layers require a live image, positive normalized bounds, and valid opacity");
 		this.image = image;
 		this.x = x;
 		this.y = y;
@@ -48,7 +48,7 @@ class ImageLayer {
 
 /** Accessible retained composition of multiple image layers. */
 class LayeredImageView implements View {
-	static final SlotKey = new haxeon.ui.core.Key("layered-image-view");
+	static final SlotKey = haxeon.ui.core.Key("layered-image-view");
 
 
 	/** The layers, bottom first. */
@@ -64,22 +64,22 @@ class LayeredImageView implements View {
 	public function new(layers:Array<ImageLayer>, ?label:String, ?style:LayoutStyle) {
 		if (layers == null
 			|| layers.length == 0)
-			throw new Exception("Layered image views require at least one layer");
+			throw Exception("Layered image views require at least one layer");
 		this.layers = layers.copy();
 		this.label = label;
-		this.style = style ?? new LayoutStyle();
+		this.style = style ?? LayoutStyle();
 	}
 
 	public function build(context:BuildContext):ViewRoot {
 		return context.withSlot(SlotKey, () -> {
 			var node = context.createNode(context.rootId("layered-image"), LayoutVisualKind.Custom, style);
-			if (label != null) node.semantics = new Semantics(AccessibilityRole.Image, label);
+			if (label != null) node.semantics = Semantics(AccessibilityRole.Image, label);
 			node.onPaint((canvas:Canvas, geometry:ResolvedLayoutItem) -> {
 				for (layer in layers) {
 					canvas.withState(target -> {
 						if (layer.opacity < 1.0) target.setAlpha(layer.opacity);
 						target.drawImage(layer.image,
-							new Rect(layer.x * geometry.width,
+							Rect(layer.x * geometry.width,
 							layer.y * geometry.height,
 							layer.width * geometry.width,
 							layer.height * geometry.height));

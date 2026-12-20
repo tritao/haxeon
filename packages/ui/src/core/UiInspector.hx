@@ -117,9 +117,9 @@ class UiInspector {
 			output:Array<UiNodeSnapshot>, recursive:Bool = true, includeStyleDetails:Bool = true):Void {
 		var semantics = node.semantics;
 		var geometry = node.resolved;
-		var bounds = geometry == null ? new Rect(0.0, 0.0, 0.0, 0.0) : geometry.bounds();
-		var clip = geometry == null ? new Rect(0.0, 0.0, 0.0, 0.0) : geometry.clipBounds;
-		var content = geometry == null ? new Rect(0.0, 0.0, 0.0, 0.0) : geometry.contentBounds;
+		var bounds = geometry == null ? Rect(0.0, 0.0, 0.0, 0.0) : geometry.bounds();
+		var clip = geometry == null ? Rect(0.0, 0.0, 0.0, 0.0) : geometry.clipBounds;
+		var content = geometry == null ? Rect(0.0, 0.0, 0.0, 0.0) : geometry.contentBounds;
 		var role:Null<AccessibilityRole> = semantics == null ? null : semantics.role;
 		var styleEntries:Array<StyleInspectionEntry> = includeStyleDetails ? [] : NoEntries;
 		var matchingStyleRules:Array<StyleSource> = includeStyleDetails ? [] : NoRules;
@@ -136,7 +136,7 @@ class UiInspector {
 		var mask:Null<Mask> = style == null ? null : style.getMask();
 		var opacity:Float = style == null ? 1.0 : style.getNumber(StyleProperty.Opacity);
 		var overflow:InkOverflow = effects == null ? InkOverflow.zero() : effects.inkOverflow();
-		var paintBounds = new Rect(bounds.x - overflow.left, bounds.y - overflow.top,
+		var paintBounds = Rect(bounds.x - overflow.left, bounds.y - overflow.top,
 			bounds.width + overflow.left + overflow.right,
 			bounds.height + overflow.top + overflow.bottom);
 		var foregroundEffectPasses = effectPassCount(effects);
@@ -161,7 +161,7 @@ class UiInspector {
 			+ backdropEffectPasses;
 		var effectDescriptions = describeEffects(effects);
 		var backdropEffectDescriptions = describeEffects(backdropEffects);
-		output.push(new UiNodeSnapshot(node.id.value, parentId, depth,
+		output.push(UiNodeSnapshot(node.id.value, parentId, depth,
 			node.visualKind, bounds, clip, content,
 			geometry != null && geometry.visible, node.enabled, node.focusable,
 			focused != null && focused.equals(node.id),
@@ -175,7 +175,7 @@ class UiInspector {
 			node.states, node.styleType, node.computedStyle,
 			styleEntries, matchingStyleRules, isolated, overflow, paintBounds,
 			effectPasses, estimatedBytes,
-			new UiNodeEffectInfo(effectDescriptions, backdropEffectDescriptions,
+			UiNodeEffectInfo(effectDescriptions, backdropEffectDescriptions,
 			backdropEffectPasses, maskPasses, isolationReasons, estimatedIntermediateTargets)));
 		if (recursive) for (child in node.children)
 			append(child, node.id.value, depth + 1, focused, hovered, pressed, output, true, includeStyleDetails);
@@ -261,7 +261,7 @@ class UiInspector {
 
 	/** Escapes backslashes, quotes and line breaks. */
 	static function escape(value:String):String {
-		var result = new StringBuilder();
+		var result = StringBuilder();
 		for (code in value.codePoints())
 			switch code {
 				case "\\".code: result.append("\\\\");

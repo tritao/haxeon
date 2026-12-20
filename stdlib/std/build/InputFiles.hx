@@ -63,10 +63,10 @@ class InputFiles {
 		for (argument in Environment.arguments())
 			if (argument.startsWith(FLAG))
 				target = argument.removePrefix(FLAG);
-		var started = Active(new Recording(target));
+		var started = Active(Recording(target));
 		state = started;
 		// What the program noted before it first used this module is noted now, in order.
-		FileObservation.install(new InputRecorder());
+		FileObservation.install(InputRecorder());
 		return started;
 	}
 	#end
@@ -310,7 +310,7 @@ private class Recording {
 	public final ignoredExact:Map<String, Bool> = [];
 
 	/** Generators read and write files from several threads; the lists above are shared. */
-	public final lock = new Mutex();
+	public final lock = Mutex();
 
 	public function new(target:Null<String>) {
 		this.target = target;

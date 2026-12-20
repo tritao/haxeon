@@ -26,23 +26,23 @@ class GesturesPage {
 			"Haxe recognizers arbitrate taps, holds and drags; frame-ticked tween and spring controllers animate ordinary UI state.");
 		var stageStyle = explorer.panelStyle();
 		stageStyle.height = LayoutAxis.fixed(174.0);
-		var cardStyle = new LayoutStyle {width = LayoutAxis.grow(), height = LayoutAxis.fixed(48.0)};
+		var cardStyle = LayoutStyle {width = LayoutAxis.grow(), height = LayoutAxis.fixed(48.0)};
 		var buttonStyle = ShowcaseKit.buttonStyle();
 		buttonStyle.width = LayoutAxis.grow();
 		buttonStyle.height = LayoutAxis.fixed(48.0);
 		var gestureCard = ShowcaseKit.button(explorer, "Touch, hold, or drag me", "gesture-card-button", () -> {
 			explorer.state.gestures.message = "Button activation routed through the child view.";
 		}, false, true, null, buttonStyle);
-		var detector = new GestureDetector(gestureCard, [new TapRecognizer(_ -> {
+		var detector = GestureDetector(gestureCard, [TapRecognizer(_ -> {
 			explorer.state.gestures.tapCount++;
 			explorer.state.gestures.message = "Tap recognized.";
-		}), new DoubleTapRecognizer(_ -> {
+		}), DoubleTapRecognizer(_ -> {
 			explorer.state.gestures.doubleTapCount++;
 			explorer.state.gestures.message = "Double tap recognized on the same target.";
-		}), new LongPressRecognizer(_ -> {
+		}), LongPressRecognizer(_ -> {
 			explorer.state.gestures.longPressCount++;
 			explorer.state.gestures.message = "Long press recognized after a stationary hold.";
-		}), new DragRecognizer(8.0, _ -> {
+		}), DragRecognizer(8.0, _ -> {
 			explorer.state.gestures.dragCount++;
 			explorer.state.gestures.dragOriginX = explorer.state.gestures.dragCardX;
 			explorer.state.gestures.dragOriginY = explorer.state.gestures.dragCardY;
@@ -63,7 +63,7 @@ class GesturesPage {
 				explorer.keyed("copy",
 					explorer.caption("Tap and double-tap the card, hold for a long press, or move past the drag threshold. A recognized drag cancels tap delivery.")),
 				explorer.keyed("stage",
-					new Stack([new StackChild("draggable-card",
+					Stack([StackChild("draggable-card",
 					detector,
 					explorer.state.gestures.dragCardX,
 					explorer.state.gestures.dragCardY,
@@ -86,14 +86,14 @@ class GesturesPage {
 			explorer.heading("Animated properties")), explorer.keyed("copy",
 			explorer.caption("These cards move by rebuilding positioned layout from Haxe-owned tween and spring values.")),
 			explorer.keyed("stage",
-			new Stack([
-				new StackChild("tween-marker", motionMarker("Tween", UiExplorer.color(0.20, 0.52, 0.82)), tweenX, 12.0,
+			Stack([
+				StackChild("tween-marker", motionMarker("Tween", UiExplorer.color(0.20, 0.52, 0.82)), tweenX, 12.0,
 					1),
-				new StackChild("spring-marker", motionMarker("Spring", UiExplorer.color(0.24, 0.58, 0.48)), springX,
+				StackChild("spring-marker", motionMarker("Spring", UiExplorer.color(0.24, 0.58, 0.48)), springX,
 					66.0, 1)
 			],
 			motionStyle)), explorer.keyed("actions",
-			new Row([explorer.keyed("tween", explorer.button("Replay tween", "gesture-replay-tween", () -> {
+			Row([explorer.keyed("tween", explorer.button("Replay tween", "gesture-replay-tween", () -> {
 				explorer.tweenController.play(explorer.state.gestures.tweenValue,
 					explorer.state.gestures.tweenValue < 0.5 ? 1.0 : 0.0,
 					0.7);
@@ -104,15 +104,15 @@ class GesturesPage {
 	}
 
 	static function motionMarker(label:String, background:Color):View {
-		var style = new LayoutStyle {
+		var style = LayoutStyle {
 			width = LayoutAxis.fixed(112.0),
 			height = LayoutAxis.fixed(34.0),
-			padding = new Insets(9.0, 6.0, 9.0, 6.0),
+			padding = Insets(9.0, 6.0, 9.0, 6.0),
 			background = background
 		};
 		style.radiusTopLeft = style.radiusTopRight = 5.0;
 		style.radiusBottomLeft = style.radiusBottomRight = 5.0;
-		return new Padding(new haxeon.ui.widgets.text.Text(label, null, UiExplorer.color(1.0, 1.0, 1.0)),
+		return Padding(haxeon.ui.widgets.text.Text(label, null, UiExplorer.color(1.0, 1.0, 1.0)),
 			style.padding,
 			style);
 	}

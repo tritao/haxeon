@@ -12,9 +12,9 @@ internal class VirtualViewport {
 	public final first:Int;
 	public final last:Int;
 
-	public var count(get, never):Int;
-	inline function get_count():Int
-		return last - first;
+	public var count:Int {
+		inline get return last - first;
+	}
 
 	/**
 	 * Creates a fixed-extent materialization window. The defaults preserve the
@@ -25,7 +25,7 @@ internal class VirtualViewport {
 		if (itemCount < 0 || itemExtent <= 0.0 || viewportExtent <= 0.0 || !finite(itemExtent)
 			|| !finite(viewportExtent) || !finite(offset) || offset < 0.0 || leadingOverscan < 0
 			|| trailingOverscan < 0)
-			throw new Exception("Virtual viewport requires finite non-negative dimensions and overscan");
+			throw Exception("Virtual viewport requires finite non-negative dimensions and overscan");
 		this.itemCount = itemCount;
 		this.itemExtent = itemExtent;
 		this.viewportExtent = viewportExtent;
@@ -66,19 +66,19 @@ class VirtualizationPolicy {
 	/** A policy building `leadingOverscan` and `trailingOverscan` items beyond the visible ones. */
 	public function new(leadingOverscan:Int = 1, trailingOverscan:Int = 1) {
 		if (leadingOverscan < 0 || trailingOverscan < 0)
-			throw new Exception("Virtualization overscan must be non-negative");
+			throw Exception("Virtualization overscan must be non-negative");
 		this.leadingOverscan = leadingOverscan;
 		this.trailingOverscan = trailingOverscan;
 	}
 
 	internal function fixed(itemCount:Int, itemExtent:Float, viewportExtent:Float,
 			offset:Float):VirtualViewport
-		return new VirtualViewport(itemCount, itemExtent, viewportExtent, offset,
+		return VirtualViewport(itemCount, itemExtent, viewportExtent, offset,
 			leadingOverscan, trailingOverscan);
 
 	internal function variable(extents:Array<Float>, viewportExtent:Float,
 			offset:Float):VirtualExtentViewport
-		return new VirtualExtentViewport(extents, viewportExtent, offset,
+		return VirtualExtentViewport(extents, viewportExtent, offset,
 			leadingOverscan, trailingOverscan);
 }
 
@@ -88,30 +88,30 @@ class VirtualizationPolicy {
  */
 internal class VirtualExtentViewport {
 	public final itemCount:Int;
-	public var viewportExtent(default, null):Float = 0.0;
-	public var offset(default, null):Float = 0.0;
+	public private(set) var viewportExtent:Float = 0.0;
+	public private(set) var offset:Float = 0.0;
 	public final totalExtent:Float;
-	public var first(default, null):Int = 0;
-	public var last(default, null):Int = 0;
+	public private(set) var first:Int = 0;
+	public private(set) var last:Int = 0;
 	final offsets:Array<Float>;
 
-	public var count(get, never):Int;
-	inline function get_count():Int
-		return last - first;
+	public var count:Int {
+		inline get return last - first;
+	}
 
 	public function new(extents:Array<Float>, viewportExtent:Float, offset:Float,
 			leadingOverscan:Int = 1, trailingOverscan:Int = 1) {
 		if (extents == null || viewportExtent <= 0.0 || !finite(viewportExtent) || !finite(offset) || offset < 0.0
 			|| leadingOverscan < 0 || trailingOverscan < 0)
-			throw new Exception("Variable virtual viewport requires finite dimensions and overscan");
+			throw Exception("Variable virtual viewport requires finite dimensions and overscan");
 		itemCount = extents.length;
 		var builtOffsets:Array<Float> = [0.0];
 		for (extent in extents) {
 			if (extent <= 0.0 || !finite(extent))
-				throw new Exception("Variable virtual viewport extents must be finite and positive");
+				throw Exception("Variable virtual viewport extents must be finite and positive");
 			var nextOffset = builtOffsets[builtOffsets.length - 1] + extent;
 			if (!finite(nextOffset))
-				throw new Exception("Variable virtual viewport total extent must be finite");
+				throw Exception("Variable virtual viewport total extent must be finite");
 			builtOffsets.push(nextOffset);
 		}
 		offsets = builtOffsets;
@@ -124,7 +124,7 @@ internal class VirtualExtentViewport {
 			leadingOverscan:Int = 1, trailingOverscan:Int = 1):Void {
 		if (viewportExtent <= 0.0 || !finite(viewportExtent) || !finite(offset) || offset < 0.0 || leadingOverscan < 0
 			|| trailingOverscan < 0)
-			throw new Exception("Variable virtual viewport requires finite dimensions and overscan");
+			throw Exception("Variable virtual viewport requires finite dimensions and overscan");
 		this.viewportExtent = viewportExtent;
 		this.offset = offset.min((totalExtent - viewportExtent).max(0.0));
 		if (itemCount == 0) {
@@ -142,7 +142,7 @@ internal class VirtualExtentViewport {
 	/** Returns the item start offset, or the content end for itemCount. */
 	public function startOffset(index:Int):Float {
 		if (index < 0 || index > itemCount)
-			throw new Exception("Virtual viewport offset index is out of range");
+			throw Exception("Virtual viewport offset index is out of range");
 		return offsets[index];
 	}
 
@@ -176,24 +176,24 @@ internal class VirtualExtentViewport {
 internal class VirtualExtentIndex {
 	public final itemCount:Int;
 	public final estimatedExtent:Float;
-	public var viewportExtent(default, null):Float;
-	public var offset(default, null):Float;
-	public var first(default, null):Int;
-	public var last(default, null):Int;
+	public private(set) var viewportExtent:Float;
+	public private(set) var offset:Float;
+	public private(set) var first:Int;
+	public private(set) var last:Int;
 
 	final deltas:Array<Float>;
 	final measured:Map<Int, Float>;
 	var deltasInitialized:Bool;
 	final totalExtentOverride:Null<Float>;
 
-	public var totalExtent(get, never):Float;
-	inline function get_totalExtent():Float
-		return totalExtentOverride == null
+	public var totalExtent:Float {
+		inline get return totalExtentOverride == null
 			? itemCount * estimatedExtent + prefixDelta(itemCount) : cast totalExtentOverride;
+	}
 
-	public var count(get, never):Int;
-	inline function get_count():Int
-		return last - first;
+	public var count:Int {
+		inline get return last - first;
+	}
 
 	public function new(itemCount:Int, estimatedExtent:Float, viewportExtent:Float, offset:Float,
 			leadingOverscan:Int = 1, trailingOverscan:Int = 1,
@@ -206,7 +206,7 @@ internal class VirtualExtentIndex {
 		if (itemCount < 0 || estimatedExtent <= 0.0 || !finite(estimatedExtent) || viewportExtent <= 0.0
 			|| !finite(viewportExtent) || !finite(offset) || offset < 0.0 || leadingOverscan < 0 || trailingOverscan < 0
 			|| invalidTotal)
-			throw new Exception("Estimated virtual extent index requires finite dimensions and overscan");
+			throw Exception("Estimated virtual extent index requires finite dimensions and overscan");
 		this.itemCount = itemCount;
 		this.estimatedExtent = estimatedExtent;
 		this.viewportExtent = viewportExtent;
@@ -216,14 +216,14 @@ internal class VirtualExtentIndex {
 		this.totalExtentOverride = totalExtent;
 		deltas = [];
 		deltasInitialized = false;
-		measured = new Map();
+		measured = Map();
 		update(viewportExtent, offset, leadingOverscan, trailingOverscan);
 	}
 
 	/** Applies a measured extent and updates all following prefix offsets. Returns whether the extent changed. */
 	public function setExtent(index:Int, extent:Float):Bool {
 		if (index < 0 || index >= itemCount || extent <= 0.0 || !finite(extent))
-			throw new Exception("Estimated virtual extent index received an invalid item extent");
+			throw Exception("Estimated virtual extent index received an invalid item extent");
 		var previous = measured.exists(index) ? measured.get(index) : estimatedExtent;
 		measured.set(index, extent);
 		var delta = extent - previous;
@@ -240,7 +240,7 @@ internal class VirtualExtentIndex {
 
 	public function extentAt(index:Int):Float {
 		if (index < 0 || index >= itemCount)
-			throw new Exception("Estimated virtual extent index is out of range");
+			throw Exception("Estimated virtual extent index is out of range");
 		var value = measured.get(index);
 		return value == null ? estimatedExtent : value;
 	}
@@ -250,7 +250,7 @@ internal class VirtualExtentIndex {
 			leadingOverscan:Int = 1, trailingOverscan:Int = 1):Void {
 		if (viewportExtent <= 0.0 || !finite(viewportExtent) || !finite(offset) || offset < 0.0 || leadingOverscan < 0
 			|| trailingOverscan < 0)
-			throw new Exception("Estimated virtual extent index requires finite dimensions and overscan");
+			throw Exception("Estimated virtual extent index requires finite dimensions and overscan");
 		this.viewportExtent = viewportExtent;
 		this.offset = offset.min((totalExtent - viewportExtent).max(0.0));
 		if (itemCount == 0) {
@@ -267,7 +267,7 @@ internal class VirtualExtentIndex {
 	/** Returns the estimated/measured start offset, or content end at itemCount. */
 	public function startOffset(index:Int):Float {
 		if (index < 0 || index > itemCount)
-			throw new Exception("Estimated virtual extent offset index is out of range");
+			throw Exception("Estimated virtual extent offset index is out of range");
 		if (index == itemCount && totalExtentOverride != null)
 			return cast totalExtentOverride;
 		return index * estimatedExtent + prefixDelta(index);
@@ -300,7 +300,7 @@ internal class VirtualExtentIndex {
 	/** Returns the item containing an offset, clamped to the last item. */
 	public function indexAtOffset(value:Float):Int {
 		if (!finite(value) || value < 0.0)
-			throw new Exception("Estimated virtual extent offset must be finite and non-negative");
+			throw Exception("Estimated virtual extent offset must be finite and non-negative");
 		if (itemCount == 0)
 			return 0;
 		var clamped = value.min(totalExtent.max(0.0));

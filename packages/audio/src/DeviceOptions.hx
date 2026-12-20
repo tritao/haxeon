@@ -31,7 +31,7 @@ class DeviceOptions {
 
 	@:allow(haxeon.audio.Mixer)
 	private function nativeValue():NativeDeviceOptions {
-		var result = new NativeDeviceOptions {
+		var result = NativeDeviceOptions {
 			struct_size = NativeDeviceOptions.byteSize(),
 			playback_device_index = playbackDeviceIndex,
 			sample_rate = sampleRate,

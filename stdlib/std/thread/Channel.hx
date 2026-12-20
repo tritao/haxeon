@@ -11,15 +11,15 @@ import std.time.Instant;
  */
 @:threadSafe
 class Channel<T> {
-	final queue = new Deque<T>();
-	final condition = new Condition();
+	final queue = Deque<T>();
+	final condition = Condition();
 	final capacity:Int;
 	var closed = false;
 
 	/** A channel holding up to `capacity` values waiting to be received, or any number without one (0). */
 	public function new(capacity:Int = 0) {
 		if (capacity < 0)
-			throw new Exception('the channel capacity $capacity is negative');
+			throw Exception('the channel capacity $capacity is negative');
 		this.capacity = capacity;
 	}
 

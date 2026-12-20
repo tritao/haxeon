@@ -28,7 +28,7 @@ class AnimationScheduler {
 	 */
 	public function track(animation:Animation):AnimationHandle {
 		if (animation == null)
-			throw new Exception("Cannot track a null animation");
+			throw Exception("Cannot track a null animation");
 		var existing:Null<AnimationHandle> = null;
 		for (handle in active)
 			if (handle.matches(animation)) {
@@ -42,7 +42,7 @@ class AnimationScheduler {
 				existing.fresh = true;
 			handle = existing;
 		} else {
-			handle = new AnimationHandle(this, animation);
+			handle = AnimationHandle(this, animation);
 			active.push(handle);
 		}
 		if (!hostReadsWaitAfterFrame || !delayed)
@@ -73,7 +73,7 @@ class AnimationScheduler {
 
 	internal function advance(deltaSeconds:Float):Void {
 		if (!finite(deltaSeconds) || deltaSeconds < 0.0)
-			throw new Exception("Animation time must be finite and non-negative");
+			throw Exception("Animation time must be finite and non-negative");
 		if (active.length == 0) return;
 		var deferFresh = deferFreshAnimations;
 		var current = advanceScratch;
@@ -99,17 +99,18 @@ class AnimationScheduler {
 	}
 
 	/** How many animations it is advancing. */
-	public var activeCount(get, never):Int;
-	inline function get_activeCount():Int
-		return active.length;
+	public var activeCount:Int {
+		inline get return active.length;
+	}
 
 	/** Whether some animation changes on every frame, as opposed to only waiting for a deadline. */
-	public var needsFrame(get, never):Bool;
-	function get_needsFrame():Bool {
-		for (handle in active)
-			if (handle.delaySeconds() <= 0.0)
-				return true;
-		return false;
+	public var needsFrame:Bool {
+		get {
+			for (handle in active)
+				if (handle.delaySeconds() <= 0.0)
+					return true;
+			return false;
+		}
 	}
 
 	/**
@@ -203,7 +204,7 @@ class AnimationHandle {
 	final animation:Animation;
 
 	/** Whether the animation is still being advanced. */
-	public var active(default, null):Bool;
+	public private(set) var active:Bool;
 
 	@:allow(haxeon.ui.animation.AnimationScheduler)
 	var fresh:Bool;

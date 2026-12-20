@@ -26,7 +26,7 @@ interface Reader {
 
 	/** Reads to the source's end, and answers all of it. */
 	function readAll():Result<Bytes, IoError> {
-		var chunk = Bytes.alloc(16384), all = new BytesBuffer();
+		var chunk = Bytes.alloc(16384), all = BytesBuffer();
 		while (true) {
 			var got = try readRange(chunk, 0, chunk.length);
 			if (got == 0)

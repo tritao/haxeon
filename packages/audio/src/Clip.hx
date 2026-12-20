@@ -29,7 +29,7 @@ class Clip implements Disposable {
 			throw BindingError.invalidArgument("Clip.fromFile", "Audio clip path must not be empty");
 		var made = NativeKitAudio.nk_audio_clip_create_from_file(path);
 		return NativeKitStatus.made(made.status, "audio.clip.fromFile", NativeKit.nk_last_error(),
-			() -> new Clip(made.out_clip));
+			() -> Clip(made.out_clip));
 	}
 
 	/** Creates a clip from a ready asset in the core resource cache. */
@@ -38,7 +38,7 @@ class Clip implements Disposable {
 			throw BindingError.invalidArgument("Clip.fromAsset", "Audio clip resource asset must not be null");
 		var made = NativeKitAudio.nk_audio_clip_create_from_asset(asset.nativeHandle());
 		return NativeKitStatus.made(made.status, "audio.clip.fromAsset", NativeKit.nk_last_error(),
-			() -> new Clip(made.out_clip));
+			() -> Clip(made.out_clip));
 	}
 
 	/** Creates a streaming clip backed by independent provider streams. */
@@ -47,7 +47,7 @@ class Clip implements Disposable {
 			throw BindingError.invalidArgument("Clip.fromStream", "Audio streaming resource must not be null");
 		var made = NativeKitAudio.nk_audio_clip_create_from_stream(resource.nativeValue());
 		return NativeKitStatus.made(made.status, "audio.clip.fromStream", NativeKit.nk_last_error(),
-			() -> new Clip(made.out_clip));
+			() -> Clip(made.out_clip));
 	}
 
 	/** A clip of the encoded audio in `data`, which it copies. */
@@ -56,7 +56,7 @@ class Clip implements Disposable {
 			throw BindingError.invalidArgument("Clip.fromMemory", "Audio clip data must not be empty");
 		var made = NativeKitAudio.nk_audio_clip_create_from_memory(data, data.length);
 		return NativeKitStatus.made(made.status, "audio.clip.fromMemory", NativeKit.nk_last_error(),
-			() -> new Clip(made.out_clip));
+			() -> Clip(made.out_clip));
 	}
 
 	/** A clip of complete, interleaved mono or stereo PCM frames, which it copies. */
@@ -79,7 +79,7 @@ class Clip implements Disposable {
 		};
 		var made = NativeKitAudio.nk_audio_clip_create_from_pcm(data, data.length, sampleRate, channels, encoding);
 		return NativeKitStatus.made(made.status, "audio.clip.fromPcm", NativeKit.nk_last_error(),
-			() -> new Clip(made.out_clip));
+			() -> Clip(made.out_clip));
 	}
 
 	internal function nativeHandle():ClipHandle {

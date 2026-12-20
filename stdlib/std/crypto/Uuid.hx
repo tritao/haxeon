@@ -43,7 +43,7 @@ function v7():String {
 /** Formats 16 `bytes` into a canonical 36-character lowercase UUID string (`xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx`). */
 function format(bytes:Bytes):String {
 	if (bytes.length != 16)
-		throw new RuntimeError(RuntimeErrorKind.InvalidLength,
+		throw RuntimeError(RuntimeErrorKind.InvalidLength,
 			'UUID requires 16 bytes, got ${bytes.length}');
 	var out = Bytes.alloc(36);
 	var pos = 0;

@@ -26,10 +26,10 @@ import haxeon.ui.widgets.text.TextField.FieldControl;
 /** Reusable single-line search input with leading affordance and clear action. */
 struct SearchField implements Stateful<ChosenValue<String>> implements Equatable {
 	/** The kind of component it is, "search-field". */
-	public static final Kind = new StyleType("search-field");
+	public static final Kind = StyleType("search-field");
 
 	/** The class of a search field's text field. */
-	public static final InputClass = new StyleClass("search-input");
+	public static final InputClass = StyleClass("search-input");
 
 	/** The theme's rules for the input, over its tokens. */
 	public static final Rules:Array<StyleRule> = [
@@ -69,19 +69,19 @@ struct SearchField implements Stateful<ChosenValue<String>> implements Equatable
 			enabled:Bool = true,
 			?onSubmit:String->Void) {
 		this.value = value == null ? "" : value;
-		this.onChange = onChange == null ? null : new Handler(onChange);
+		this.onChange = onChange == null ? null : Handler(onChange);
 		this.placeholder = placeholder == null || placeholder.isEmpty() ? "Search" : placeholder;
 		this.style = style;
 		this.label = label == null ? this.placeholder : label;
 		this.enabled = enabled;
-		this.onSubmit = onSubmit == null ? null : new Handler(onSubmit);
+		this.onSubmit = onSubmit == null ? null : Handler(onSubmit);
 	}
 
 	public function kind():StyleType
 		return Kind;
 
 	public function createState(context:BuildContext):ChosenValue<String>
-		return new ChosenValue(value);
+		return ChosenValue(value);
 
 	public function updateState(chosen:ChosenValue<String>):Void
 		chosen.adopt(value);
@@ -99,19 +99,19 @@ struct SearchField implements Stateful<ChosenValue<String>> implements Equatable
 			var current = latest().onChange;
 			if (current != null) current.call(query);
 		}
-		var icon = new Icon(IconName.Search, touchSized ? 18.0 : 15.0,
+		var icon = Icon(IconName.Search, touchSized ? 18.0 : 15.0,
 			enabled ? tokens.textSecondary : tokens.textDisabled);
 		var clear:Null<View> = null;
 		if (!value.isEmpty()) {
-			var clearStyle = new LayoutStyle {
+			var clearStyle = LayoutStyle {
 				width = LayoutAxis.fixed(touchSized ? 40.0 : 22.0),
 				height = LayoutAxis.fixed(touchSized ? 40.0 : 22.0),
-				padding = new Insets(2.0, 2.0, 2.0, 2.0),
+				padding = Insets(2.0, 2.0, 2.0, 2.0),
 				childAlignX = LayoutAlignmentX.Center,
 				childAlignY = LayoutAlignmentY.Center,
 				childDistribution = LayoutDistribution.Center
 			};
-			clear = new FieldControl(new Button("", clearStyle, () -> {
+			clear = FieldControl(Button("", clearStyle, () -> {
 				value = "";
 				chosen.value = "";
 				changed("");
@@ -119,7 +119,7 @@ struct SearchField implements Stateful<ChosenValue<String>> implements Equatable
 				accessibilityLabel: "Clear search"));
 		}
 		// One field: the search icon and the clear button sit inside its box, as a combo box's do.
-		return context.build(new TextField(value, next -> {
+		return context.build(TextField(value, next -> {
 			value = next;
 			chosen.value = next;
 			changed(next);
@@ -130,7 +130,7 @@ struct SearchField implements Stateful<ChosenValue<String>> implements Equatable
 	}
 
 	static function defaultStyle(tokens:haxeon.ui.theme.ThemeTokens, touchDensity:Bool):LayoutStyle {
-		var result = new LayoutStyle {
+		var result = LayoutStyle {
 			width = LayoutAxis.grow(),
 			height = LayoutAxis.fixed(touchDensity ? tokens.fieldHeight.max(44.0) : tokens.fieldHeight),
 			padding = tokens.fieldPadding,

@@ -23,16 +23,16 @@ interface LayoutScroll {
 /** Finds where a node of a scroll container's content is, relative to the content, while layout settles its scroll. */
 class LayoutLocator {
 	/** The left edge of the node last found, relative to the content's box. */
-	public var x(default, null):Float = 0.0;
+	public private(set) var x:Float = 0.0;
 
 	/** The top edge of the node last found, relative to the content's box. */
-	public var y(default, null):Float = 0.0;
+	public private(set) var y:Float = 0.0;
 
 	/** The width of the node last found. */
-	public var width(default, null):Float = 0.0;
+	public private(set) var width:Float = 0.0;
 
 	/** The height of the node last found. */
-	public var height(default, null):Float = 0.0;
+	public private(set) var height:Float = 0.0;
 
 	final solver:haxeon.ui.layout.LayoutSolver;
 

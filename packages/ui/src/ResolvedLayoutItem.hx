@@ -63,30 +63,30 @@ class ResolvedLayoutItem {
 	}
 
 	/** Whether it is drawn. */
-	public var visible(get, never):Bool;
-	inline function get_visible():Bool
-		return (flags & 1) != 0;
+	public var visible:Bool {
+		inline get return (flags & 1) != 0;
+	}
 
 	/** Whether it has a baseline to align by. */
-	public var hasBaseline(get, never):Bool;
-	inline function get_hasBaseline():Bool
-		return (flags & 2) != 0;
+	public var hasBaseline:Bool {
+		inline get return (flags & 2) != 0;
+	}
 
 	/** Its box, in layout coordinates. */
 	public inline function bounds():Rect
-		return new Rect(x, y, width, height);
+		return Rect(x, y, width, height);
 
 	/** The node's local space always starts at its own top-left corner. */
 	public inline function localBounds():Rect
-		return new Rect(0.0, 0.0, width, height);
+		return Rect(0.0, 0.0, width, height);
 
 	/** Converts a point from this node's local space into viewport space. */
 	public function localToViewport(point:Point):Point {
 		if (point == null)
-			throw new Exception("Local points cannot be null");
+			throw Exception("Local points cannot be null");
 		readPlacement();
 		var absoluteX = x + point.x, absoluteY = y + point.y;
-		return new Point(transform.transformedX(absoluteX, absoluteY), transform.transformedY(absoluteX, absoluteY));
+		return Point(transform.transformedX(absoluteX, absoluteY), transform.transformedY(absoluteX, absoluteY));
 	}
 
 	/** Whether viewport points can be mapped into this node's space (its transform is invertible). */
@@ -105,17 +105,17 @@ class ResolvedLayoutItem {
 	/** Attempts to convert a viewport point into this node's local space. */
 	public function tryViewportToLocal(point:Point):Null<Point> {
 		if (point == null)
-			throw new Exception("Viewport points cannot be null");
+			throw Exception("Viewport points cannot be null");
 		if (!canMapViewport())
 			return null;
-		return new Point(viewportToLocalX(point.x, point.y), viewportToLocalY(point.x, point.y));
+		return Point(viewportToLocalX(point.x, point.y), viewportToLocalY(point.x, point.y));
 	}
 
 	/** Converts a viewport point into this node's local space. */
 	public function viewportToLocal(point:Point):Point {
 		var result = tryViewportToLocal(point);
 		if (result == null)
-			throw new Exception("Resolved layout transform is not invertible");
+			throw Exception("Resolved layout transform is not invertible");
 		return result;
 	}
 
@@ -131,7 +131,7 @@ class ResolvedLayoutItem {
 		var top = topLeftY.min(topRightY).min(bottomLeftY.min(bottomRightY));
 		var right = topLeftX.max(topRightX).max(bottomLeftX.max(bottomRightX));
 		var bottom = topLeftY.max(topRightY).max(bottomLeftY.max(bottomRightY));
-		return new Rect(left, top, right - left, bottom - top);
+		return Rect(left, top, right - left, bottom - top);
 	}
 
 	/** Returns the transformed bounds intersected with the resolved clip. */
@@ -141,7 +141,7 @@ class ResolvedLayoutItem {
 		var top = bounds.y.max(clipBounds.y);
 		var right = (bounds.x + bounds.width).min(clipBounds.x + clipBounds.width);
 		var bottom = (bounds.y + bounds.height).min(clipBounds.y + clipBounds.height);
-		return new Rect(left, top, (right - left).max(0.0),
+		return Rect(left, top, (right - left).max(0.0),
 			(bottom - top).max(0.0));
 	}
 
@@ -163,7 +163,7 @@ class ResolvedLayoutItem {
 	function computeVisibleLocalBounds():Rect {
 		var visible = clippedViewportBounds();
 		if (visible.width <= 0.0 || visible.height <= 0.0)
-			return new Rect(0.0, 0.0, 0.0, 0.0);
+			return Rect(0.0, 0.0, 0.0, 0.0);
 		if (!canMapViewport())
 			return localBounds();
 		var farX = visible.x + visible.width, farY = visible.y + visible.height;
@@ -185,15 +185,15 @@ class ResolvedLayoutItem {
 		top = top.max(0.0);
 		right = width.min(right);
 		bottom = height.min(bottom);
-		return new Rect(left, top, (right - left).max(0.0),
+		return Rect(left, top, (right - left).max(0.0),
 			(bottom - top).max(0.0));
 	}
 
 	/** Converts a viewport point back to this node's pre-transform layout space. */
 	public function viewportToLayout(x:Float, y:Float):Point {
 		if (!transform.isInvertible())
-			throw new Exception("Resolved layout transform is not invertible");
-		return new Point(transform.inverseTransformedX(x, y), transform.inverseTransformedY(x, y));
+			throw Exception("Resolved layout transform is not invertible");
+		return Point(transform.inverseTransformedX(x, y), transform.inverseTransformedY(x, y));
 	}
 
 	/** Checks visibility, inherited clipping, and the transformed node bounds. */

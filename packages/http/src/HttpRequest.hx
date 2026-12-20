@@ -40,16 +40,16 @@ class HttpRequest {
 
 	/** Adds the header `name: value`, returning the request to chain. */
 	public function header(name:String, value:String):HttpRequest {
-		headers.push(new HttpHeader(name, value));
+		headers.push(HttpHeader(name, value));
 		return this;
 	}
 
 	internal function nativeValue():HttpRequestOptions {
-		var options = new HttpRequestOptions();
+		var options = HttpRequestOptions();
 		options.set_method(method);
 		options.set_url(url);
 		options.set_headers([for (field in headers) {
-			var header = new NativeHttpHeader();
+			var header = NativeHttpHeader();
 			header.set_name_bytes(Bytes.ofString(field.name));
 			header.set_value_bytes(Bytes.ofString(field.value));
 			header;

@@ -151,7 +151,7 @@ internal function walkBeneath(root:Null<RootHandle>, path:Path, relative:Path, e
 	var entries = try list(root, path.join(relative));
 	for (entry in entries) {
 		var named = relative.join(entry.name);
-		found.push(new Entry(named.toString(), entry.kind));
+		found.push(Entry(named.toString(), entry.kind));
 		// A symbolic link is listed, never entered: one leading back up the tree would never end.
 		if (entry.kind == Directory && (enter == null || enter(path.join(named))))
 			try walkBeneath(root, path, named, enter, found);

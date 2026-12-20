@@ -32,7 +32,7 @@ import haxeon.ui.widgets.scroll.ScrollView;
  */
 struct ListView implements Stateful<ListViewState> implements Equatable {
 	/** The kind of component it is, "list-view". */
-	public static final Kind = new StyleType("list-view");
+	public static final Kind = StyleType("list-view");
 
 	/**
 	 * Identifies the list among its siblings, so its scroll position and selection survive rebuilds: required, and
@@ -101,7 +101,7 @@ struct ListView implements Stateful<ListViewState> implements Equatable {
 			?listController:ListController) {
 		if (model == null || viewportHeight <= 0.0 || !finite(viewportHeight)
 			|| selectedIndex < -1)
-			throw new Exception("ListView requires model, and valid viewport height");
+			throw Exception("ListView requires model, and valid viewport height");
 		this.model = model;
 		this.itemMetadata = itemMetadata;
 		this.viewportStyle = viewportStyle ?? defaultViewportStyle(viewportHeight);
@@ -111,7 +111,7 @@ struct ListView implements Stateful<ListViewState> implements Equatable {
 		this.selectedIndex = selectedIndex;
 		this.onSelectionChanged = onSelectionChanged;
 		this.onItemActivated = onItemActivated;
-		this.virtualization = virtualization == null ? new VirtualizationPolicy() : virtualization;
+		this.virtualization = virtualization == null ? VirtualizationPolicy() : virtualization;
 		this.activateOnClick = activateOnClick;
 		this.onScroll = onScroll;
 	}
@@ -131,7 +131,7 @@ struct ListView implements Stateful<ListViewState> implements Equatable {
 	}
 
 	public function createState(context:BuildContext):ListViewState
-		return new ListViewState();
+		return ListViewState();
 
 	public function body(context:BuildContext, state:ListViewState):ViewRoot {
 		var scroll = this.controller ?? state.scroll;
@@ -141,22 +141,22 @@ struct ListView implements Stateful<ListViewState> implements Equatable {
 		scroll.revealBeforeBuild();
 		list.ensureModelMetrics(context);
 		list.adopt(selectedIndex);
-		list.itemKeys = new Map();
+		list.itemKeys = Map();
 		context.retainDependencies(list.modelDependencies);
 		list.generation++;
 		// The window is a scope of its own, the one part that reads the offset: a scroll runs it alone.
-		var viewport = new ScrollView(new VirtualWindow(new ListRows(list, list.shownSelection()),
+		var viewport = ScrollView(VirtualWindow(ListRows(list, list.shownSelection()),
 			list.generation), viewportStyle, ScrollAxis.Vertical, scroll, onScroll:);
 		var root = context.createNode(context.rootId("list"), LayoutVisualKind.Box);
 		var rootStyle = root.style;
 		rootStyle.width = viewportStyle.width;
 		rootStyle.height = viewportStyle.height;
 		root.style = rootStyle;
-		var semantics = new Semantics(AccessibilityRole.Collection,
+		var semantics = Semantics(AccessibilityRole.Collection,
 			actions: AccessibilityAction.ScrollForward | AccessibilityAction.ScrollBackward, setSize: list.cachedCount,
 			orientation: AccessibilityOrientation.Vertical);
 		root.semantics = semantics;
-		root.add(context.withSlot(new Key("scroll-view"),
+		root.add(context.withSlot(Key("scroll-view"),
 			() -> context.build(viewport)));
 		return root;
 	}
@@ -167,7 +167,7 @@ struct ListView implements Stateful<ListViewState> implements Equatable {
 		? null : itemMetadata.labelAt(index);
 
 	static function defaultViewportStyle(height:Float):LayoutStyle {
-		var result = new LayoutStyle {width = LayoutAxis.grow(), height = LayoutAxis.fixed(height)};
+		var result = LayoutStyle {width = LayoutAxis.grow(), height = LayoutAxis.fixed(height)};
 		return result;
 	}
 
@@ -176,7 +176,7 @@ struct ListView implements Stateful<ListViewState> implements Equatable {
 
 /** The state of one mounted `ListView` (ADR 0044): its own scroll position and list controller, used when the caller gives none. */
 class ListViewState implements Disposable {
-	internal final scroll:ScrollController = new ScrollController();
+	internal final scroll:ScrollController = ScrollController();
 	var own:Null<ListController> = null;
 	var attached:Null<ListController> = null;
 
@@ -188,7 +188,7 @@ class ListViewState implements Disposable {
 		if (list == null) {
 			list = own;
 			if (list == null) {
-				list = new ListController();
+				list = ListController();
 				own = list;
 			}
 		}
@@ -213,16 +213,21 @@ class ListViewState implements Disposable {
  */
 class ListController {
 	/** The selected item's index, or -1 for none. */
-	public var selectedIndex(get, never):Int;
+	public var selectedIndex:Int {
+		get {
+			revision.value;
+			return selected;
+		}
+	}
 
 	/** How many item extents the list measured from its model. */
-	public var extentMeasurements(default, null):Int = 0;
+	public private(set) var extentMeasurements:Int = 0;
 
 	/** How many measured extents it reused, their item's reads unchanged. */
-	public var extentReuses(default, null):Int = 0;
+	public private(set) var extentReuses:Int = 0;
 
 	/** Changes when the user or the caller selects, outside a build: the list's body reads it. */
-	final revision:Signal<Int> = new Signal(0);
+	final revision:Signal<Int> = Signal(0);
 	var selected:Int = -1;
 	/** The selection the list's caller last gave, which only a different one replaces. */
 	var given:Int = -2;
@@ -233,13 +238,13 @@ class ListController {
 	var scroll:Null<ScrollController> = null;
 	internal var cachedCount:Int = -1;
 	var cachedUniform:Bool = false;
-	final extentCache:Map<String, Float> = new Map();
+	final extentCache:Map<String, Float> = Map();
 	/** What measuring each item's extent read: the extent is kept while none of it changes. */
-	final extentDependencies:Map<String, Dependencies> = new Map();
+	final extentDependencies:Map<String, Dependencies> = Map();
 	var extentIndex:Null<VirtualExtentIndex> = null;
-	final itemIds:Map<Int, NodeId> = new Map();
-	internal var itemKeys:Map<Int, String> = new Map();
-	internal final modelDependencies:Dependencies = new Dependencies();
+	final itemIds:Map<Int, NodeId> = Map();
+	internal var itemKeys:Map<Int, String> = Map();
+	internal final modelDependencies:Dependencies = Dependencies();
 	/* Counts the body's runs: the window made by one run is not the one the next made. */
 	internal var generation:Int = 0;
 	/** The window the rows were last built for. */
@@ -252,16 +257,12 @@ class ListController {
 	/** A controller with nothing selected, for one list to attach. */
 	public function new() {}
 
-	function get_selectedIndex():Int {
-		revision.value;
-		return selected;
-	}
 
 	/** Selects an item, or clears the selection with -1. Returns whether the selection changed. */
 	public function select(index:Int):Bool {
 		var list = required();
 		ensureModelMetrics();
-		if (index < -1 || index >= cachedCount) throw new Exception("ListView selection index is out of range");
+		if (index < -1 || index >= cachedCount) throw Exception("ListView selection index is out of range");
 		if (index >= 0 && !list.itemEnabled(index)) return false;
 		if (index == shownSelection()) return false;
 		selected = index;
@@ -275,7 +276,7 @@ class ListController {
 	public function scrollTo(index:Int):Bool {
 		required();
 		ensureModelMetrics();
-		if (index < 0 || index >= cachedCount) throw new Exception("ListView scroll index is out of range");
+		if (index < 0 || index >= cachedCount) throw Exception("ListView scroll index is out of range");
 		var scroll = requiredScroll();
 		return scroll.jumpTo(scroll.offsetX, extentIndex == null ? 0.0 : requiredExtentIndex().startOffset(index));
 	}
@@ -286,7 +287,7 @@ class ListController {
 		var current = this.mount;
 		var frame = context.frameSerial;
 		if (current != null && current != mount && attachedContext == context && attachedFrame == frame)
-			throw new Exception("A ListController serves one mounted list at a time");
+			throw Exception("A ListController serves one mounted list at a time");
 		var previous = this.view;
 		if (previous != null && previous.model != view.model) {
 			// Another model's items: nothing measured for the old one holds.
@@ -404,7 +405,7 @@ class ListController {
 		range.last = window.last;
 		range.before = window.count > 0 ? window.startOffset(window.first) : 0.0;
 		range.after = window.count > 0 ? (window.totalExtent - window.startOffset(window.last)).max(0.0) : 0.0;
-		range.contentStyle = new LayoutStyle {width = LayoutAxis.grow(), height = LayoutAxis.fixed(window.totalExtent)};
+		range.contentStyle = LayoutStyle {width = LayoutAxis.grow(), height = LayoutAxis.fixed(window.totalExtent)};
 		// Only a row the last window showed can be described with an old extent; a row entering is built as measured.
 		range.rowsChanged = shownRowMeasured;
 	}
@@ -412,7 +413,7 @@ class ListController {
 	internal function rowView(index:Int, selection:Int):View {
 		var list = required();
 		var window = requiredExtentIndex();
-		return new ListViewRow(this, list.model, itemKeyAt(index), cachedCount, index, window.extentAt(index),
+		return ListViewRow(this, list.model, itemKeyAt(index), cachedCount, index, window.extentAt(index),
 			selection == index, list.itemLabel(index), list.itemEnabled(index));
 	}
 
@@ -432,13 +433,13 @@ class ListController {
 		var model = list.model;
 		var dependencyMark = context == null ? -1 : context.dependencyMarker();
 		var count = model.count();
-		if (count < 0) throw new Exception("ListView model count must be non-negative");
+		if (count < 0) throw Exception("ListView model count must be non-negative");
 		var estimatedExtent = model.estimatedExtent();
 		if (estimatedExtent <= 0.0
-			|| !finite(estimatedExtent)) throw new Exception("ListView estimated extent must be finite and positive");
+			|| !finite(estimatedExtent)) throw Exception("ListView estimated extent must be finite and positive");
 		cachedUniform = model.extentIsUniform();
 		cachedCount = count;
-		extentIndex = new VirtualExtentIndex(count,
+		extentIndex = VirtualExtentIndex(count,
 			estimatedExtent,
 			list.fallbackViewportHeight,
 			requiredScroll().offsetY,
@@ -451,7 +452,7 @@ class ListController {
 	static function validatedTotalExtent(model:ListViewModel):Null<Float> {
 		var total = model.totalExtent();
 		if (total == null) return null;
-		if (total < 0.0 || !finite(total)) throw new Exception("ListView total extent must be finite and non-negative");
+		if (total < 0.0 || !finite(total)) throw Exception("ListView total extent must be finite and non-negative");
 		return total;
 	}
 
@@ -474,13 +475,13 @@ class ListController {
 				extent = model.extentAt(index);
 				extentMeasurements++;
 				if (dependencies == null) {
-					dependencies = new Dependencies();
+					dependencies = Dependencies();
 					extentDependencies.set(itemKey, dependencies);
 				}
 				context.dependenciesSince(mark, dependencies);
 			}
 			if (extent <= 0.0
-				|| !finite(extent)) throw new Exception('ListView extent for index $index must be finite and positive');
+				|| !finite(extent)) throw Exception('ListView extent for index $index must be finite and positive');
 			extentCache.set(itemKey, extent);
 			if (indexMetrics.setExtent(index, extent)) {
 				changed = true;
@@ -494,26 +495,26 @@ class ListController {
 		var cached = itemKeys.get(index);
 		if (cached != null) return cached;
 		var itemKey = required().model.keyAt(index);
-		if (itemKey == null || itemKey.isEmpty()) throw new Exception('ListView item $index has an empty key');
+		if (itemKey == null || itemKey.isEmpty()) throw Exception('ListView item $index has an empty key');
 		itemKeys.set(index, itemKey);
 		return itemKey;
 	}
 
 	function required():ListView {
 		var result = view;
-		if (result == null) throw new Exception("The ListController's list is not mounted");
+		if (result == null) throw Exception("The ListController's list is not mounted");
 		return result;
 	}
 
 	function requiredScroll():ScrollController {
 		var result = scroll;
-		if (result == null) throw new Exception("The ListController's list is not mounted");
+		if (result == null) throw Exception("The ListController's list is not mounted");
 		return result;
 	}
 
 	function requiredExtentIndex():VirtualExtentIndex {
 		var result = extentIndex;
-		if (result == null) throw new Exception("ListView extent metrics are not initialized");
+		if (result == null) throw Exception("ListView extent metrics are not initialized");
 		return result;
 	}
 
@@ -543,7 +544,7 @@ private class ListRows implements VirtualRows {
  */
 private struct ListViewRow implements Component implements Equatable {
 	/** The kind of component it is, "list-view-row". */
-	public static final Kind = new StyleType("list-view-row");
+	public static final Kind = StyleType("list-view-row");
 
 	final list:ListController;
 	final model:ListViewModel;
@@ -583,8 +584,8 @@ private struct ListViewRow implements Component implements Equatable {
 	public function body(context:BuildContext):ViewRoot {
 		// Built here, so what the item reads reruns this row alone.
 		var child = model.buildItem(index);
-		if (child == null) throw new Exception('ListView model returned null for index $index');
-		var style = new LayoutStyle {
+		if (child == null) throw Exception('ListView model returned null for index $index');
+		var style = LayoutStyle {
 			width = LayoutAxis.grow(),
 			height = LayoutAxis.fixed(extent),
 			background = selected ? context.theme.tokens.selection : Color.rgba(0.0, 0.0, 0.0, 0.0)
@@ -594,7 +595,7 @@ private struct ListViewRow implements Component implements Equatable {
 		node.enabled = enabled;
 		var states = enabled ? AccessibilityState.Focusable : AccessibilityState.Disabled;
 		if (selected) states |= AccessibilityState.Selected;
-		node.semantics = new Semantics(AccessibilityRole.CollectionItem, label, states:,
+		node.semantics = Semantics(AccessibilityRole.CollectionItem, label, states:,
 			actions: enabled ? AccessibilityAction.Activate | AccessibilityAction.Select : AccessibilityAction.empty(),
 			setSize:, positionInSet: index + 1);
 		if (enabled) {
@@ -611,7 +612,7 @@ private struct ListViewRow implements Component implements Equatable {
 			node.on(UiEventKind.KeyDown, onKey);
 			node.on(UiEventKind.KeyRepeat, onKey);
 		}
-		node.add(context.buildKeyed(new Key('item:$itemKey'), child));
+		node.add(context.buildKeyed(Key('item:$itemKey'), child));
 		list.rowBuilt(context, index, node.id);
 		return node;
 	}

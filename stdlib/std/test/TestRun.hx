@@ -26,9 +26,9 @@ class TestRun {
 		var passed = 0, failed = 0;
 		#if wasm
 		if (timeoutSeconds != 0.0)
-			throw new Exception("a Wasm module has one thread, which cannot watch a test's time");
+			throw Exception("a Wasm module has one thread, which cannot watch a test's time");
 		#else
-		var watchdog = timeoutSeconds > 0.0 ? new Watchdog(timeoutSeconds) : null;
+		var watchdog = timeoutSeconds > 0.0 ? Watchdog(timeoutSeconds) : null;
 		defer {
 			failures = null;
 			if (watchdog != null)
@@ -47,9 +47,9 @@ class TestRun {
 			try {
 				test.run();
 			} catch (thrown:Exception) {
-				recorded.push(new Failure('threw ${thrown.details()}', null));
+				recorded.push(Failure('threw ${thrown.details()}', null));
 			} catch (thrown:Exception) {
-				recorded.push(new Failure('threw $thrown', null));
+				recorded.push(Failure('threw $thrown', null));
 			}
 			#if !wasm
 			if (watchdog != null)
@@ -77,8 +77,8 @@ class TestRun {
 	@:allow(std.test.Expect) static function record(message:String, location:Null<SourceLocation>):Void {
 		var current = failures;
 		if (current == null)
-			throw new Exception(location == null ? message : '${location.fileName}:${location.lineNumber}: $message');
-		current.push(new Failure(message, location));
+			throw Exception(location == null ? message : '${location.fileName}:${location.lineNumber}: $message');
+		current.push(Failure(message, location));
 	}
 }
 
@@ -89,7 +89,7 @@ class TestRun {
  */
 private class Watchdog {
 	final timeoutSeconds:Float;
-	final condition = new Condition();
+	final condition = Condition();
 	final thread:Thread<Bool>;
 	/** The test running, null between tests; and the counts before it, for the report. */
 	var running:Null<String> = null;

@@ -12,14 +12,14 @@ import haxeon.ui.core.View;
 struct Spacer implements View implements Equatable {
 	static final GrowAxis:LayoutAxis = LayoutAxis.grow();
 
-	static final SlotKey = new Key("spacer");
+	static final SlotKey = Key("spacer");
 
 	/** The empty box. */
 	public final style:LayoutStyle;
 
 	/** An empty box sized by `width` and `height`; grow an axis to push the siblings apart. */
 	public function new(?width:LayoutAxis, ?height:LayoutAxis) {
-		style = new LayoutStyle();
+		style = LayoutStyle();
 		style.width = width == null ? GrowAxis : width;
 		style.height = height == null ? GrowAxis : height;
 	}

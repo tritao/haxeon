@@ -39,12 +39,12 @@ class HttpClient implements Disposable {
 	public static function create(events:EventPump, allowHttp:Bool = false):Result<HttpClient, NativeKitError> {
 		if (events == null)
 			throw BindingError.invalidArgument("HttpClient.create", "An HTTP client answers through an event pump");
-		var options = new HttpClientOptions();
+		var options = HttpClientOptions();
 		if (allowHttp)
 			options.set_flags(NativeKitNetConstants.NK_HTTP_CLIENT_ALLOW_HTTP);
 		var created = NativeKitNet.nk_http_client_create(options);
 		return NativeKitStatus.made(created.status, "HttpClient.create", NativeKit.nk_last_error(),
-			() -> new HttpClient(events, created.out_client));
+			() -> HttpClient(events, created.out_client));
 	}
 
 	/** Sends `request`. Throws a `BindingError` for a request NativeKit refuses, such as one with no valid URL. */
@@ -57,7 +57,7 @@ class HttpClient implements Disposable {
 				"An HTTP timeout is 0 or a positive number of seconds");
 		var started = NativeKitNet.nk_http_request(owned.borrow(), request.nativeValue());
 		NativeKitStatus.check(started.status, "HttpClient.send", NativeKit.nk_last_error());
-		var exchange = new HttpExchange(started.out_request, request.streaming ? started.out_stream : null, forget);
+		var exchange = HttpExchange(started.out_request, request.streaming ? started.out_stream : null, forget);
 		exchanges.push(exchange);
 		activeExchanges.set(exchange.key(), exchange);
 		return exchange;

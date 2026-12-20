@@ -93,7 +93,7 @@ class BusEffect implements Disposable {
 		ensureLive();
 		var result = NativeKitAudio.nk_audio_bus_effect_get_low_pass(value);
 		AudioResult.check(result.status, "audio.busEffect.lowPass");
-		return new FilterSettings(result.out_cutoff_frequency_hz, result.out_order);
+		return FilterSettings(result.out_cutoff_frequency_hz, result.out_order);
 	}
 
 	/** Sets a high-pass filter's cutoff and order. */
@@ -108,7 +108,7 @@ class BusEffect implements Disposable {
 		ensureLive();
 		var result = NativeKitAudio.nk_audio_bus_effect_get_high_pass(value);
 		AudioResult.check(result.status, "audio.busEffect.highPass");
-		return new FilterSettings(result.out_cutoff_frequency_hz, result.out_order);
+		return FilterSettings(result.out_cutoff_frequency_hz, result.out_order);
 	}
 
 	/** Sets how loud a delay's echoes are. */

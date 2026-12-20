@@ -36,23 +36,23 @@ import haxeon.ui.theme.ThemeTokens;
  */
 struct Tabs implements Stateful<TabsState> implements Equatable {
 	/** The style type of Tabs's nodes, "tabs". */
-	public static final Kind = new StyleType("tabs");
+	public static final Kind = StyleType("tabs");
 
 	/** The ID style rules select it by, or null. */
 	public final styleId:Null<String>;
 
 	/** The class of each tab's button. */
-	public static final HeaderClass = new StyleClass("tab-header");
+	public static final HeaderClass = StyleClass("tab-header");
 
 	/** The class of a tab's close button. */
-	public static final CloseClass = new StyleClass("tab-close");
+	public static final CloseClass = StyleClass("tab-close");
 
 	/** The theme's rules for tab headers and close buttons, over its tokens. */
 	public static final Rules:Array<StyleRule> = [
 		ThemeRules.rule(ThemeRules.select(Button.Kind, HeaderClass), [
 			StyleValue.numberToken(StyleProperty.FontSize, \ThemeTokens.tabHeaderFontSize),
 			StyleValue.background(ThemeRules.Clear),
-			StyleValue.padding(new Insets(10.0, 6.0, 10.0, 6.0))
+			StyleValue.padding(Insets(10.0, 6.0, 10.0, 6.0))
 		].concat(StyleValue.radiusAll(0.0))),
 		ThemeRules.background(Button.Kind, \ThemeTokens.surfaceHover, HeaderClass, StyleState.Hovered),
 		ThemeRules.background(Button.Kind, \ThemeTokens.surfaceRaised, HeaderClass, StyleState.Selected),
@@ -136,9 +136,9 @@ struct Tabs implements Stateful<TabsState> implements Equatable {
 		this.onTabContextMenu = onTabContextMenu;
 		this.headerTrailing = headerTrailing;
 		this.keepPages = keepPages;
-		var keys:Map<String, Bool> = new Map();
+		var keys:Map<String, Bool> = Map();
 		for (item in this.items) {
-			if (item == null || keys.exists(item.key)) throw new Exception("Tab keys must be unique");
+			if (item == null || keys.exists(item.key)) throw Exception("Tab keys must be unique");
 			keys.set(item.key, true);
 		}
 	}
@@ -162,7 +162,7 @@ struct Tabs implements Stateful<TabsState> implements Equatable {
 
 
 	public function createState(context:BuildContext):TabsState
-		return new TabsState(selectedKey);
+		return TabsState(selectedKey);
 
 	public function body(context:BuildContext, state:TabsState):ViewRoot {
 		var rootId = context.rootId("tabs");
@@ -178,18 +178,18 @@ struct Tabs implements Stateful<TabsState> implements Equatable {
 			if (handler != null) handler(next);
 		};
 
-		var rootIdentity = new StyleIdentity(Kind, styleId);
+		var rootIdentity = StyleIdentity(Kind, styleId);
 		var rootComputed = context.resolveStyled(rootId, rootIdentity, style);
 		var root = context.createResolvedNode(rootId, LayoutVisualKind.Box, rootComputed.toNodeStyle());
 		context.applyStyled(root, rootIdentity, rootComputed);
-		root.semantics = new Semantics(AccessibilityRole.TabList, "Tabs",
+		root.semantics = Semantics(AccessibilityRole.TabList, "Tabs",
 			orientation: AccessibilityOrientation.Horizontal);
 		var trailing = headerTrailing;
 		var strip = scrollStrip(buildStrip(context, state, rootComputed, active, select, latest), context, state,
 			active,
 			trailing == null ? LayoutAxis.stretch() : LayoutAxis.grow());
 		if (trailing != null) {
-			var headerStyle = new LayoutStyle {
+			var headerStyle = LayoutStyle {
 				width = LayoutAxis.grow(),
 				height = LayoutAxis.fixed(context.theme.tokens.tabHeaderHeight),
 				direction = LayoutDirection.LeftToRight,
@@ -198,7 +198,7 @@ struct Tabs implements Stateful<TabsState> implements Equatable {
 			var header = context.createNode(context.rootId("header-with-actions"), LayoutVisualKind.Box, headerStyle);
 			header.hitTestSelf = false;
 			header.add(strip);
-			header.add(context.withSlot(new Key("header-actions"), () -> context.build(trailing)));
+			header.add(context.withSlot(Key("header-actions"), () -> context.build(trailing)));
 			root.add(header);
 		} else root.add(strip);
 
@@ -209,13 +209,13 @@ struct Tabs implements Stateful<TabsState> implements Equatable {
 		}
 		if (selectedItem != null) {
 			var item:TabItem = cast selectedItem;
-			var page:View = new TabPage(item);
-			root.add(context.withSlot(new Key("panel:" + item.key),
+			var page:View = TabPage(item);
+			root.add(context.withSlot(Key("panel:" + item.key),
 				() -> context.withStyleParent(rootComputed, () -> page.build(context))));
 		}
 		// Kept pages stay mounted while their tab is in the strip: one selected again has its state.
 		if (keepPages) for (item in items) if (item.key != active)
-			context.withSlot(new Key("panel:" + item.key), () -> context.keepAlive(TabPage.Kind));
+			context.withSlot(Key("panel:" + item.key), () -> context.keepAlive(TabPage.Kind));
 		return root;
 	}
 
@@ -225,7 +225,7 @@ struct Tabs implements Stateful<TabsState> implements Equatable {
 			active:String,
 			@:escaping select:String->Void,
 			@:escaping latest:Void->Tabs):RenderNode {
-		var stripStyle = new LayoutStyle {
+		var stripStyle = LayoutStyle {
 			width = LayoutAxis.fit(),
 			height = LayoutAxis.fixed(context.theme.tokens.tabHeaderHeight),
 			direction = LayoutDirection.LeftToRight,
@@ -234,27 +234,27 @@ struct Tabs implements Stateful<TabsState> implements Equatable {
 		var strip = context.createNode(context.rootId("tab-strip"), LayoutVisualKind.Box, stripStyle);
 		var buttonNodes:Array<ViewRoot> = [];
 		// The close targets of the tabs shown now: a closed tab's goes with it.
-		var closeTargets:Map<String, TabCloseTarget> = new Map();
+		var closeTargets:Map<String, TabCloseTarget> = Map();
 		var drag = dragged() ? state.drag : null;
 		for (item in items) {
 			var tabKey = item.key;
-			var buttonStyle = new LayoutStyle();
+			var buttonStyle = LayoutStyle();
 			buttonStyle.height = LayoutAxis.fixed(context.theme.tokens.tabHeaderHeight);
 			var tabName = item.label + (item.badgeCount > 0 ? ", " + item.badgeCount : "");
-			var tabSemantics = new Semantics(AccessibilityRole.Tab, tabName, actions: AccessibilityAction.Select);
-			var button = new Button(item.displayLabel == null ? item.label : item.displayLabel, buttonStyle,
+			var tabSemantics = Semantics(AccessibilityRole.Tab, tabName, actions: AccessibilityAction.Select);
+			var button = Button(item.displayLabel == null ? item.label : item.displayLabel, buttonStyle,
 				enabled: item.enabled, variant: ButtonVariant.Navigation, selected: tabKey == active,
 				classes: [Tabs.HeaderClass], leadingIcon: item.icon, leadingView: item.iconView,
-				trailingView: item.badgeCount > 0 ? new CountBadge(item.badgeCount) : null, iconSize: 14.0,
+				trailingView: item.badgeCount > 0 ? CountBadge(item.badgeCount) : null, iconSize: 14.0,
 				accessibilityLabel: tabName, onClickEvent: event -> {
 					if (event.kind == UiEventKind.Activate || event.button == 0) select(tabKey);
 				}, semantics: tabSemantics);
 			// What the strip adds to each tab button goes through its modifier: the button owns its root.
 			var tabIndex = buttonNodes.length;
-			var buttonModifier = new RootModifier();
+			var buttonModifier = RootModifier();
 			var closeTarget:Null<TabCloseTarget> = null;
 			if (item.onClose != null) {
-				var target = state.closeTargets.get(tabKey) ?? new TabCloseTarget();
+				var target = state.closeTargets.get(tabKey) ?? TabCloseTarget();
 				closeTargets.set(tabKey, target);
 				trackFocus(buttonModifier, target);
 				closeTarget = target;
@@ -291,9 +291,9 @@ struct Tabs implements Stateful<TabsState> implements Equatable {
 				}
 			});
 			var buttonNode = context.withStyleParent(rootComputed, () -> {
-				return context.withSlot(new Key(tabKey), () -> context.build(button, buttonModifier));
+				return context.withSlot(Key(tabKey), () -> context.build(button, buttonModifier));
 			});
-			var headerStyle = new LayoutStyle {
+			var headerStyle = LayoutStyle {
 				direction = LayoutDirection.TopToBottom,
 				height = LayoutAxis.fixed(context.theme.tokens.tabHeaderHeight)
 			};
@@ -310,7 +310,7 @@ struct Tabs implements Stateful<TabsState> implements Equatable {
 			header.add(headerContent);
 			// Inactive accents are fully transparent and have no layout or hit-test effect.
 			if (tabKey == active) {
-				var indicatorStyle = new LayoutStyle {
+				var indicatorStyle = LayoutStyle {
 					width = LayoutAxis.grow(),
 					height = LayoutAxis.fixed(2.0),
 					positioning = haxeon.ui.LayoutStyle.LayoutPositioning.Absolute,
@@ -336,8 +336,8 @@ struct Tabs implements Stateful<TabsState> implements Equatable {
 	/** Keep intrinsic header widths; overflow belongs to a clipped viewport, not the labels. */
 	function scrollStrip(strip:RenderNode, context:BuildContext, state:TabsState, active:String,
 			width:LayoutAxis):ViewRoot {
-		var style = new LayoutStyle {width = width, height = LayoutAxis.fixed(context.theme.tokens.tabHeaderHeight)};
-		var scroll = new ScrollView(new TabsStripView(strip),
+		var style = LayoutStyle {width = width, height = LayoutAxis.fixed(context.theme.tokens.tabHeaderHeight)};
+		var scroll = ScrollView(TabsStripView(strip),
 			style,
 			ScrollAxis.Horizontal,
 			state.scroll,
@@ -364,7 +364,7 @@ struct Tabs implements Stateful<TabsState> implements Equatable {
 	function buildClosableHeader(context:BuildContext, item:TabItem, buttonNode:ViewRoot, target:TabCloseTarget,
 			@:escaping latest:Void->Tabs):RenderNode {
 		var tabKey = item.key;
-		var rowStyle = new LayoutStyle {
+		var rowStyle = LayoutStyle {
 			direction = LayoutDirection.LeftToRight,
 			childAlignY = LayoutAlignmentY.Center,
 			background = buttonNode.background
@@ -372,8 +372,8 @@ struct Tabs implements Stateful<TabsState> implements Equatable {
 		var row = context.createNode(context.rootId("tab-actions:" + tabKey), LayoutVisualKind.Box, rowStyle);
 		row.hitTestSelf = false;
 		row.add(buttonNode);
-		var slot = context.buildKeyed(new Key("tab-close-slot:" + tabKey),
-			new TabCloseSlot(tabKey, item.label, item.enabled, target, latest));
+		var slot = context.buildKeyed(Key("tab-close-slot:" + tabKey),
+			TabCloseSlot(tabKey, item.label, item.enabled, target, latest));
 		row.onTargetBubble(UiEventKind.HoverEnter, event -> {
 			if (event.target.equals(row.id)) target.hovered = true;
 		});
@@ -416,7 +416,7 @@ struct Tabs implements Stateful<TabsState> implements Equatable {
 	}
 
 	static function defaultStyle():LayoutStyle {
-		var result = new LayoutStyle {
+		var result = LayoutStyle {
 			width = LayoutAxis.grow(),
 			direction = LayoutDirection.TopToBottom,
 			childGap = 0.0
@@ -514,13 +514,13 @@ class TabsState implements Observable {
 	/** A local strip's selected tab; a controlled strip shows its caller's. */
 	internal var selected:String;
 
-	@:unobservable internal final scroll:ScrollController = new ScrollController();
+	@:unobservable internal final scroll:ScrollController = ScrollController();
 	/** The tab the strip last scrolled into view. */
 	@:unobservable internal var scrolledTo:String = "";
-	@:unobservable internal final drag:TabDragState = new TabDragState();
+	@:unobservable internal final drag:TabDragState = TabDragState();
 
 	/** The close targets of the closable tabs the strip last showed, by tab key. */
-	@:unobservable internal var closeTargets:Map<String, TabCloseTarget> = new Map();
+	@:unobservable internal var closeTargets:Map<String, TabCloseTarget> = Map();
 
 	internal function new(selected:String)
 		this.selected = selected;
@@ -537,7 +537,7 @@ internal class TabCloseTarget implements Observable {
 /** A tab's page, a component in its panel's scope so the strip can keep it alive while another tab is selected. */
 private struct TabPage implements Component implements Equatable {
 	/** The kind of component it is, "tab-page". */
-	public static final Kind = new StyleType("tab-page");
+	public static final Kind = StyleType("tab-page");
 
 	final item:TabItem;
 
@@ -553,18 +553,18 @@ private struct TabPage implements Component implements Equatable {
 	}
 
 	public function body(context:BuildContext):ViewRoot {
-		var panelStyle = new LayoutStyle {
+		var panelStyle = LayoutStyle {
 			width = LayoutAxis.stretch(),
 			height = LayoutAxis.grow(),
 			direction = LayoutDirection.TopToBottom
 		};
 		var node = context.createNode(context.rootId("tab-panel"), LayoutVisualKind.Box, panelStyle);
-		node.semantics = new Semantics(AccessibilityRole.TabPanel, item.label);
-		var contentModifier = new RootModifier();
+		node.semantics = Semantics(AccessibilityRole.TabPanel, item.label);
+		var contentModifier = RootModifier();
 		contentModifier.width = LayoutAxis.stretch();
-		var content = context.withSlot(new Key("content"), () -> context.build(item.content, contentModifier));
+		var content = context.withSlot(Key("content"), () -> context.build(item.content, contentModifier));
 		// A quiet content boundary is independent of the active-tab accent.
-		var dividerStyle = new LayoutStyle {
+		var dividerStyle = LayoutStyle {
 			width = LayoutAxis.stretch(),
 			height = LayoutAxis.fixed(1.0),
 			background = context.theme.tokens.border
@@ -617,7 +617,7 @@ class TabItem {
 	public function new(key:String, label:String, content:View, enabled:Bool = true,
 			?icon:IconName, ?displayLabel:String, badgeCount:Int = 0, ?iconView:View, ?onClose:Void->Void) {
 		if (content == null)
-			throw new Exception("Tabs require stable keys and content views");
+			throw Exception("Tabs require stable keys and content views");
 		this.key = key;
 		this.label = label == null ? "" : label;
 		this.displayLabel = displayLabel;
@@ -640,7 +640,7 @@ enum TabsSelectionMode {
 
 private struct TabCloseSlot implements Component implements Equatable {
 	/** The kind of component it is, "tab-close-slot". */
-	public static final Kind = new StyleType("tab-close-slot");
+	public static final Kind = StyleType("tab-close-slot");
 
 	final tabKey:String;
 	final label:String;
@@ -667,16 +667,16 @@ private struct TabCloseSlot implements Component implements Equatable {
 	}
 
 	public function body(context:BuildContext):ViewRoot {
-		var slotStyle = new LayoutStyle {width = LayoutAxis.fixed(28), height = LayoutAxis.fixed(24)};
+		var slotStyle = LayoutStyle {width = LayoutAxis.fixed(28), height = LayoutAxis.fixed(24)};
 		var slot = context.createNode(context.rootId("tab-close-slot"), LayoutVisualKind.Box, slotStyle);
 		slot.hitTestSelf = true;
-		var closeStyle = new LayoutStyle {
+		var closeStyle = LayoutStyle {
 			width = LayoutAxis.fixed(24),
 			height = LayoutAxis.fixed(24),
-			padding = new Insets(4, 4, 4, 4)
+			padding = Insets(4, 4, 4, 4)
 		};
 		var latestSlot:Void->TabCloseSlot = context.latest();
-		var close = new Button("",
+		var close = Button("",
 			closeStyle,
 			enabled:,
 			variant: ButtonVariant.Navigation,
@@ -691,7 +691,7 @@ private struct TabCloseSlot implements Component implements Equatable {
 					Tabs.closeTabFromSlot(current.latest(), current.tabKey);
 				}
 			});
-		var closeModifier = new RootModifier();
+		var closeModifier = RootModifier();
 		closeModifier.on(UiEventKind.PointerDown, event -> event.stopPropagation());
 		closeModifier.on(UiEventKind.PointerUp, event -> event.stopPropagation());
 		closeModifier.visible = target.hovered || target.focused;

@@ -105,7 +105,7 @@ class SortedMap<K:Comparable, V> {
 
 	/** The keys and values in key order, for `for (key => value in map)`, as they are when iteration starts. */
 	public inline function keyValueIterator():SortedMapKeyValueIterator<K, V>
-		return new SortedMapKeyValueIterator(sortedKeys.copy(), sortedValues.copy());
+		return SortedMapKeyValueIterator(sortedKeys.copy(), sortedValues.copy());
 
 	/** Where `key` is (its index), or where it would go as `-(index + 1)` when it is absent. */
 	function search(key:K):Int {

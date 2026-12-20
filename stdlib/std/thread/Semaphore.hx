@@ -14,14 +14,14 @@ class Semaphore {
 	/** A semaphore holding `permits` permits. */
 	public function new(permits:Int = 0) {
 		if (permits < 0)
-			throw new Exception("a semaphore cannot start with fewer than no permits");
+			throw Exception("a semaphore cannot start with fewer than no permits");
 		this.permits = permits;
 	}
 
 	/** Takes a permit, which must be there: throws when none is, as no other thread could add it. */
 	public function acquire():Void {
 		if (permits == 0)
-			throw new Exception("an acquire with no permit would never end on one thread");
+			throw Exception("an acquire with no permit would never end on one thread");
 		permits--;
 	}
 
@@ -49,13 +49,13 @@ class Semaphore {
  */
 @:threadSafe
 class Semaphore {
-	final condition = new Condition();
+	final condition:Condition = Condition();
 	var permits:Int;
 
 	/** A semaphore holding `permits` permits. */
 	public function new(permits:Int = 0) {
 		if (permits < 0)
-			throw new Exception("a semaphore cannot start with fewer than no permits");
+			throw Exception("a semaphore cannot start with fewer than no permits");
 		this.permits = permits;
 	}
 

@@ -21,7 +21,7 @@ class ResourceCache implements Disposable {
 
 	/** An empty cache. */
 	public static function create():ResourceCache {
-		return new ResourceCache(NativeKit.nk_resource_cache_create_checked());
+		return ResourceCache(NativeKit.nk_resource_cache_create_checked());
 	}
 
 	/** Loads `resource` now, or returns it from the cache. */
@@ -30,7 +30,7 @@ class ResourceCache implements Disposable {
 		if (resource == null)
 			throw BindingError.invalidArgument("ResourceCache.load", "Resource cache resource must not be null");
 		var owned = NativeKit.nk_resource_cache_load_checked(value, resource.nativeValue());
-		return new ResourceAsset(owned);
+		return ResourceAsset(owned);
 	}
 
 	/** Starts loading `resource`; a ResourceAssetReady or ResourceAssetLoadFailed event follows. */
@@ -39,7 +39,7 @@ class ResourceCache implements Disposable {
 		if (resource == null)
 			throw BindingError.invalidArgument("ResourceCache.loadAsync", "Resource cache resource must not be null");
 		var result = NativeKit.nk_resource_cache_load_async_checked(value, resource.nativeValue());
-		return new ResourceCacheLoad(new ResourceAsset(result.out_asset), result.out_request);
+		return ResourceCacheLoad(ResourceAsset(result.out_asset), result.out_request);
 	}
 
 	/** The cached asset for `uri`. Throws when there is none. */
@@ -48,7 +48,7 @@ class ResourceCache implements Disposable {
 		if (uri == null || uri.length == 0)
 			throw BindingError.invalidArgument("ResourceCache.find", "Resource cache URI must not be empty");
 		var owned = NativeKit.nk_resource_cache_find_checked(value, uri);
-		return new ResourceAsset(owned);
+		return ResourceAsset(owned);
 	}
 
 	/** Drops the asset for `uri`. */

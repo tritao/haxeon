@@ -28,12 +28,12 @@ class TextCursor {
 		end = Storage.end(text);
 		offset = from == null ? 0 : from.offset();
 		if (offset < 0 || offset > end || !Storage.isBoundary(text, offset))
-			throw new Exception("the index is not a position in this text");
+			throw Exception("the index is not a position in this text");
 	}
 
 	/** Where the cursor is. */
 	public inline function index():TextIndex
-		return new TextIndex(offset);
+		return TextIndex(offset);
 
 	/** Whether every code point has been read. */
 	public inline function atEnd():Bool
@@ -82,7 +82,7 @@ class TextCursor {
 	/** The text from `start`, an index this cursor was at, to the cursor. Throws when `start` is after the cursor. */
 	public function sliceFrom(start:TextIndex):String {
 		if (start.offset() > offset)
-			throw new Exception("the start is after the cursor");
+			throw Exception("the start is after the cursor");
 		return Storage.slice(text, start.offset(), offset);
 	}
 }

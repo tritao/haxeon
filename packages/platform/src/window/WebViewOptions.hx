@@ -31,7 +31,7 @@ class WebViewOptions {
 
 	/** The generated ABI record for these options, for the `Native` interop entry points. */
 	public function nativeValue():NativeWebViewOptions {
-		var value = new NativeWebViewOptions {
+		var value = NativeWebViewOptions {
 			struct_size = NativeWebViewOptions.byteSize(),
 			width = width,
 			height = height,

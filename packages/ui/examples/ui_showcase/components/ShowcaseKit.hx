@@ -20,36 +20,36 @@ import haxeon.ui.widgets.text.TextField;
 /** Showcase-only styling and small compositions built from framework widgets. */
 @:allow(UiExplorer) class ShowcaseKit {
 	static function textField(explorer:UiExplorer):TextField {
-		var style = new LayoutStyle {
+		var style = LayoutStyle {
 			width = LayoutAxis.grow(),
 			height = LayoutAxis.fixed(42.0),
-			padding = new Insets(11.0, 8.0, 11.0, 8.0),
+			padding = Insets(11.0, 8.0, 11.0, 8.0),
 			background = explorer.state.lightTheme ? color(0.92, 0.94, 0.98) : color(0.09, 0.12, 0.18)
 		};
 		style.radiusTopLeft = style.radiusTopRight = 5.0;
 		style.radiusBottomLeft = style.radiusBottomRight = 5.0;
-		return new TextField(explorer.state.controls.nameValue, value -> {
+		return TextField(explorer.state.controls.nameValue, value -> {
 			explorer.state.controls.nameValue = value;
 		}, style, "Display name");
 	}
 
 	static function textArea(explorer:UiExplorer):TextField {
-		var style = new LayoutStyle {
+		var style = LayoutStyle {
 			width = LayoutAxis.grow(),
 			height = LayoutAxis.fixed(146.0),
-			padding = new Insets(11.0, 8.0, 11.0, 8.0),
+			padding = Insets(11.0, 8.0, 11.0, 8.0),
 			background = explorer.state.lightTheme ? color(0.92, 0.94, 0.98) : color(0.09, 0.12, 0.18)
 		};
 		style.radiusTopLeft = style.radiusTopRight = 5.0;
 		style.radiusBottomLeft = style.radiusBottomRight = 5.0;
-		return new TextField(explorer.state.controls.notesValue, value -> {
+		return TextField(explorer.state.controls.notesValue, value -> {
 			explorer.state.controls.notesValue = value;
 		}, style, "Multilingual notes", multiline: true);
 	}
 
 	static function slider(explorer:UiExplorer):Slider {
-		var style = new LayoutStyle {width = LayoutAxis.grow(), height = LayoutAxis.fixed(36.0)};
-		return new Slider("Volume", explorer.state.controls.volume, 0.0, 1.0, 0.01, value -> {
+		var style = LayoutStyle {width = LayoutAxis.grow(), height = LayoutAxis.fixed(36.0)};
+		return Slider("Volume", explorer.state.controls.volume, 0.0, 1.0, 0.01, value -> {
 			explorer.state.controls.volume = value;
 		}, style);
 	}
@@ -61,7 +61,7 @@ import haxeon.ui.widgets.text.TextField;
 			selected:Bool = false,
 			enabled:Bool = true,
 			?leadingIcon:IconName,
-			?style:LayoutStyle):Button return new Button(label,
+			?style:LayoutStyle):Button return Button(label,
 		buttonStyle().overriddenBy(style),
 		action,
 		enabled:,
@@ -69,7 +69,7 @@ import haxeon.ui.widgets.text.TextField;
 		leadingIcon:);
 
 	public static function buttonStyle():LayoutStyle {
-		var style = new LayoutStyle {height = LayoutAxis.fixed(38.0), padding = new Insets(12.0, 9.0, 12.0, 9.0)};
+		var style = LayoutStyle {height = LayoutAxis.fixed(38.0), padding = Insets(12.0, 9.0, 12.0, 9.0)};
 		style.radiusTopLeft = style.radiusTopRight = 5.0;
 		style.radiusBottomLeft = style.radiusBottomRight = 5.0;
 		return style;
@@ -80,14 +80,14 @@ import haxeon.ui.widgets.text.TextField;
 		return result;
 	}
 
-	static function panel(explorer:UiExplorer, key:String, children:Array<Keyed>):Column return new Column(children,
+	static function panel(explorer:UiExplorer, key:String, children:Array<Keyed>):Column return Column(children,
 		panelStyle(explorer));
 
 	static function panelStyle(explorer:UiExplorer, ?fixedWidth:Float):LayoutStyle {
-		var style = new LayoutStyle {
+		var style = LayoutStyle {
 			width = fixedWidth == null ? LayoutAxis.grow() : LayoutAxis.fixed(fixedWidth),
 			height = LayoutAxis.fit(),
-			padding = new Insets(16.0, 14.0, 16.0, 14.0),
+			padding = Insets(16.0, 14.0, 16.0, 14.0),
 			childGap = 10.0,
 			background = explorer.state.lightTheme ? color(0.97, 0.98, 1.0) : color(0.10, 0.14, 0.22)
 		};
@@ -97,10 +97,10 @@ import haxeon.ui.widgets.text.TextField;
 	}
 
 	static function columnStyle(explorer:UiExplorer, width:Float, height:Float):LayoutStyle {
-		var style = new LayoutStyle {
+		var style = LayoutStyle {
 			width = LayoutAxis.fixed(width),
 			height = LayoutAxis.fixed(height),
-			padding = new Insets(20.0, 18.0, 20.0, 18.0),
+			padding = Insets(20.0, 18.0, 20.0, 18.0),
 			childGap = 12.0,
 			background = panelStyle(explorer).background
 		};
@@ -108,32 +108,32 @@ import haxeon.ui.widgets.text.TextField;
 	}
 
 	static function rowStyle(gap:Float):LayoutStyle {
-		var style = new LayoutStyle {width = LayoutAxis.grow(), direction = LayoutDirection.LeftToRight,
+		var style = LayoutStyle {width = LayoutAxis.grow(), direction = LayoutDirection.LeftToRight,
 			childGap = gap};
 		return style;
 	}
 
 	static function fixedBoxStyle(explorer:UiExplorer, width:Float, height:Float):LayoutStyle {
-		var style = new LayoutStyle {
+		var style = LayoutStyle {
 			width = LayoutAxis.fixed(width),
 			height = LayoutAxis.fixed(height),
-			padding = new Insets(10.0, 10.0, 10.0, 10.0),
+			padding = Insets(10.0, 10.0, 10.0, 10.0),
 			background = explorer.state.lightTheme ? color(0.88, 0.91, 0.96) : color(0.07, 0.10, 0.16)
 		};
 		return style;
 	}
 
 	static function colorTile(label:String, background:Color, growWeight:Float = 1.0):View {
-		var style = new LayoutStyle {
+		var style = LayoutStyle {
 			width = LayoutAxis.grow(0.0, 0.0, growWeight),
 			height = LayoutAxis.fixed(50.0),
-			padding = new Insets(10.0, 10.0, 10.0, 10.0),
+			padding = Insets(10.0, 10.0, 10.0, 10.0),
 			background = background
 		};
 		style.radiusTopLeft = style.radiusTopRight = 5.0;
 		style.radiusBottomLeft = style.radiusBottomRight = 5.0;
-		return new Padding(new Text(label, null, color(1.0, 1.0, 1.0)),
-			new Insets(10.0, 10.0, 10.0, 10.0),
+		return Padding(Text(label, null, color(1.0, 1.0, 1.0)),
+			Insets(10.0, 10.0, 10.0, 10.0),
 			style);
 	}
 
@@ -141,14 +141,14 @@ import haxeon.ui.widgets.text.TextField;
 		var rootStyle = fixedBoxStyle(explorer, 520.0, 122.0);
 		rootStyle.width = LayoutAxis.grow();
 		var layers:Array<StackChild> = [
-			new StackChild("base",
+			StackChild("base",
 				colorTile("base layer", color(0.16, 0.29, 0.45)),
 				12.0,
 				12.0,
 				0,
 				LayoutAxis.fixed(250.0),
 				LayoutAxis.fixed(72.0)),
-			new StackChild("top",
+			StackChild("top",
 				colorTile("z-index 1", color(0.38, 0.26, 0.61)),
 				190.0,
 				36.0,
@@ -156,12 +156,12 @@ import haxeon.ui.widgets.text.TextField;
 				LayoutAxis.fixed(220.0),
 				LayoutAxis.fixed(68.0))
 		];
-		return new Stack(layers, rootStyle);
+		return Stack(layers, rootStyle);
 	}
 
-	static function keyed(key:String, view:View):Keyed return new Keyed(key, view);
+	static function keyed(key:String, view:View):Keyed return Keyed(key, view);
 
-	static function text(value:String, ?color:Color, role:TextRole = TextRole.Body):Text return new Text(value,
+	static function text(value:String, ?color:Color, role:TextRole = TextRole.Body):Text return Text(value,
 		null,
 		color,
 		null,

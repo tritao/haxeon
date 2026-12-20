@@ -31,7 +31,7 @@ class MessageDialogOptions {
 
 	/** The generated ABI record for these options, for the `Native` interop entry points. */
 	public function nativeValue():NativeMessageDialogOptions {
-		var value = new NativeMessageDialogOptions {
+		var value = NativeMessageDialogOptions {
 			struct_size = NativeMessageDialogOptions.byteSize(),
 			message = message,
 			title = title,

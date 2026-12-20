@@ -26,7 +26,7 @@ class FileDialogOptions {
 
 	/** The generated ABI record for these options, for the `Native` interop entry points. */
 	public function nativeValue():NativeFileDialogOptions {
-		var value = new NativeFileDialogOptions {
+		var value = NativeFileDialogOptions {
 			struct_size = NativeFileDialogOptions.byteSize(),
 			title = title,
 			initial_path = initialPath,

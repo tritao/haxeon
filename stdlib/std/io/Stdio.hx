@@ -33,7 +33,7 @@ class Stdio {
 	 * loads the class, and keeps everything the stream's methods reach, the input's reader among them, in every program
 	 * that prints.
 	 */
-	static final lock = new std.thread.Mutex();
+	static final lock = std.thread.Mutex();
 	static var inputStream:Null<Reader>;
 	static var outputStream:Null<Writer>;
 	static var errorStream:Null<Writer>;
@@ -43,7 +43,7 @@ class Stdio {
 		lock.acquire();
 		var stream = inputStream;
 		if (stream == null) {
-			stream = new StandardInput();
+			stream = StandardInput();
 			inputStream = stream;
 		}
 		lock.release();
@@ -55,7 +55,7 @@ class Stdio {
 		lock.acquire();
 		var stream = outputStream;
 		if (stream == null) {
-			stream = new StandardOutput(1);
+			stream = StandardOutput(1);
 			outputStream = stream;
 		}
 		lock.release();
@@ -67,7 +67,7 @@ class Stdio {
 		lock.acquire();
 		var stream = errorStream;
 		if (stream == null) {
-			stream = new StandardOutput(2);
+			stream = StandardOutput(2);
 			errorStream = stream;
 		}
 		lock.release();

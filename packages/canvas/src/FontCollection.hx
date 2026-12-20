@@ -14,7 +14,7 @@ class FontCollection extends CanvasResource {
 	public static function create():FontCollection {
 		var made = NativeKitCanvas.nkcanvas_font_collection_create();
 		CanvasResult.check(made.status, "fonts.create");
-		return new FontCollection(made.out_fonts);
+		return FontCollection(made.out_fonts);
 	}
 
 	/** Loads the font file at `path` into the family `family`. */

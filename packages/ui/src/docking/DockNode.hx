@@ -336,7 +336,7 @@ enum DockNode {
 
 	/** Validates IDs, uniqueness, active tabs, and split ratios. */
 	public function validate(known:Null<Map<String, Bool>>):Null<String> {
-		var seen:Map<String, Bool> = new Map();
+		var seen:Map<String, Bool> = Map();
 		return validateNode(this, known, seen);
 	}
 
@@ -545,7 +545,7 @@ class DockPanelGrouping {
 
 	/** Membership of `group`. */
 	public function new(group:String, shareTabs:Bool = true) {
-		if (group == null || group.isEmpty()) throw new Exception("Dock grouping requires a name");
+		if (group == null || group.isEmpty()) throw Exception("Dock grouping requires a name");
 		this.group = group;
 		this.shareTabs = shareTabs;
 	}
@@ -568,7 +568,7 @@ class DockPanelDescriptor implements Observable {
 	public final title:String;
 
 	/** The count shown on its tab; zero shows none. */
-	public var badgeCount(default, null):Int = 0;
+	public private(set) var badgeCount:Int = 0;
 	@:allow(haxeon.ui.docking.DockWorkspaceModel)
 	function setBadgeCount(value:Int):Void badgeCount = value;
 
@@ -592,7 +592,7 @@ class DockPanelDescriptor implements Observable {
 			?icon:IconName, headerMode:DockPanelHeaderMode = DockPanelHeaderMode.Dock,
 			?grouping:DockPanelGrouping) {
 		if (id == null || id.isEmpty() || title == null || title.isEmpty())
-			throw new Exception("Dock panels require a stable ID and title");
+			throw Exception("Dock panels require a stable ID and title");
 		this.id = id;
 		this.title = title;
 		this.closable = closable;

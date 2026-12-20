@@ -16,45 +16,132 @@ class StyleEnvironment {
 	var pixelDensityValue:Float;
 
 	/** Device pixels per logical pixel. */
-	public var pixelDensity(get, set):Float;
+	public var pixelDensity:Float {
+		get return pixelDensityValue;
+		set(value) {
+			if (value <= 0.0)
+				throw Exception("Style environment pixel density must be positive");
+			if (pixelDensityValue != value) {
+				pixelDensityValue = value;
+				revision++;
+			}
+			return value;
+		}
+	}
 
 	/** Whether the viewport is taller or wider, from its size. */
-	public var orientation(default, null):EnvironmentOrientation;
+	public private(set) var orientation:EnvironmentOrientation;
 	var platformValue:String;
 
 	/** The platform's name, such as "macos" or "web". */
-	public var platform(get, set):String;
+	public var platform:String {
+		get return platformValue;
+		set(value) {
+			if (value == null || value.isEmpty())
+				throw Exception("Style environment platform must be non-empty");
+			if (platformValue != value) {
+				platformValue = value;
+				revision++;
+			}
+			return value;
+		}
+	}
 	var colorSchemeValue:EnvironmentColorScheme;
 
 	/** The appearance the user asked the system for. */
-	public var colorScheme(get, set):EnvironmentColorScheme;
+	public var colorScheme:EnvironmentColorScheme {
+		get return colorSchemeValue;
+		set(value) {
+			if (colorSchemeValue != value) {
+				colorSchemeValue = value;
+				revision++;
+			}
+			return value;
+		}
+	}
 	var pointerValue:EnvironmentPointer;
 
 	/** How precise the main pointer is. */
-	public var pointer(get, set):EnvironmentPointer;
+	public var pointer:EnvironmentPointer {
+		get return pointerValue;
+		set(value) {
+			if (pointerValue != value) {
+				pointerValue = value;
+				revision++;
+			}
+			return value;
+		}
+	}
 	var hoverSupportedValue:Bool;
 
 	/** Whether the pointer can hover. */
-	public var hoverSupported(get, set):Bool;
+	public var hoverSupported:Bool {
+		get return hoverSupportedValue;
+		set(value) {
+			if (hoverSupportedValue != value) {
+				hoverSupportedValue = value;
+				revision++;
+			}
+			return value;
+		}
+	}
 	var textScaleValue:Float;
 
 	/** The user's text size multiplier. */
-	public var textScale(get, set):Float;
+	public var textScale:Float {
+		get return textScaleValue;
+		set(value) {
+			if (value <= 0.0)
+				throw Exception("Style environment text scale must be positive");
+			if (textScaleValue != value) {
+				textScaleValue = value;
+				revision++;
+			}
+			return value;
+		}
+	}
 	var reducedMotionValue:Bool;
 
 	/** Whether the user asked for less motion. */
-	public var reducedMotion(get, set):Bool;
+	public var reducedMotion:Bool {
+		get return reducedMotionValue;
+		set(value) {
+			if (reducedMotionValue != value) {
+				reducedMotionValue = value;
+				revision++;
+			}
+			return value;
+		}
+	}
 	var scrollbarVisibilityValue:ScrollbarVisibility = Auto;
 
 	/** The system's scrollbar preference. */
-	public var scrollbarVisibility(get, set):ScrollbarVisibility;
+	public var scrollbarVisibility:ScrollbarVisibility {
+		get return scrollbarVisibilityValue;
+		set(value) {
+			if (scrollbarVisibilityValue != value) {
+				scrollbarVisibilityValue = value;
+				revision++;
+			}
+			return value;
+		}
+	}
 	var highContrastValue:Bool;
 
 	/** Whether the user asked for high contrast. */
-	public var highContrast(get, set):Bool;
+	public var highContrast:Bool {
+		get return highContrastValue;
+		set(value) {
+			if (highContrastValue != value) {
+				highContrastValue = value;
+				revision++;
+			}
+			return value;
+		}
+	}
 
 	/** Counts the changes, so styles depending on the environment are resolved again. */
-	public var revision(default, null):Int;
+	public private(set) var revision:Int;
 
 	/** An environment with a viewport of `width` by `height`. */
 	public function new(width:Float = 0.0, height:Float = 0.0) {
@@ -77,7 +164,7 @@ class StyleEnvironment {
 	/** Sets the viewport's size, counting a change only when it differs. Throws when a side is not positive. */
 	public function setViewport(width:Float, height:Float):Void {
 		if (width <= 0.0 || height <= 0.0)
-			throw new Exception("Style environment viewport must be positive");
+			throw Exception("Style environment viewport must be positive");
 		if (this.width == width && this.height == height)
 			return;
 		this.width = width;
@@ -86,92 +173,14 @@ class StyleEnvironment {
 		revision++;
 	}
 
-	function get_pixelDensity():Float return pixelDensityValue;
-	function set_pixelDensity(value:Float):Float {
-		if (value <= 0.0)
-			throw new Exception("Style environment pixel density must be positive");
-		if (pixelDensityValue != value) {
-			pixelDensityValue = value;
-			revision++;
-		}
-		return value;
-	}
 
-	function get_platform():String return platformValue;
-	function set_platform(value:String):String {
-		if (value == null || value.isEmpty())
-			throw new Exception("Style environment platform must be non-empty");
-		if (platformValue != value) {
-			platformValue = value;
-			revision++;
-		}
-		return value;
-	}
 
-	function get_colorScheme():EnvironmentColorScheme return colorSchemeValue;
-	function set_colorScheme(value:EnvironmentColorScheme):EnvironmentColorScheme {
-		if (colorSchemeValue != value) {
-			colorSchemeValue = value;
-			revision++;
-		}
-		return value;
-	}
 
-	function get_pointer():EnvironmentPointer return pointerValue;
-	function set_pointer(value:EnvironmentPointer):EnvironmentPointer {
-		if (pointerValue != value) {
-			pointerValue = value;
-			revision++;
-		}
-		return value;
-	}
 
-	function get_hoverSupported():Bool return hoverSupportedValue;
-	function set_hoverSupported(value:Bool):Bool {
-		if (hoverSupportedValue != value) {
-			hoverSupportedValue = value;
-			revision++;
-		}
-		return value;
-	}
 
-	function get_textScale():Float return textScaleValue;
-	function set_textScale(value:Float):Float {
-		if (value <= 0.0)
-			throw new Exception("Style environment text scale must be positive");
-		if (textScaleValue != value) {
-			textScaleValue = value;
-			revision++;
-		}
-		return value;
-	}
 
-	function get_scrollbarVisibility():ScrollbarVisibility return scrollbarVisibilityValue;
-	function set_scrollbarVisibility(value:ScrollbarVisibility):ScrollbarVisibility {
-		if (scrollbarVisibilityValue != value) {
-			scrollbarVisibilityValue = value;
-			revision++;
-		}
-		return value;
-	}
 
-	function get_reducedMotion():Bool return reducedMotionValue;
-	function set_reducedMotion(value:Bool):Bool {
-		if (reducedMotionValue != value) {
-			reducedMotionValue = value;
-			revision++;
-		}
-		return value;
-	}
 
-	function get_highContrast():Bool return highContrastValue;
-	function set_highContrast(value:Bool):Bool {
-		if (highContrastValue != value) {
-			highContrastValue = value;
-			revision++;
-		}
-		return value;
-	}
 
 	function refreshOrientation():Void
 		orientation = width <= 0.0 || height <= 0.0 ? EnvironmentOrientation.Unknown
@@ -181,41 +190,41 @@ class StyleEnvironment {
 /** Typed environment query factories; no selector syntax or parser is involved. */
 class Environment {
 	/** Conditions on the viewport's width. */
-	public static final width:EnvironmentDimension = new EnvironmentDimension(Width);
+	public static final width:EnvironmentDimension = EnvironmentDimension(Width);
 	/** Conditions on the viewport's height. */
-	public static final height:EnvironmentDimension = new EnvironmentDimension(Height);
+	public static final height:EnvironmentDimension = EnvironmentDimension(Height);
 	/** Conditions on device pixels per logical pixel. */
-	public static final pixelDensity:EnvironmentDimension = new EnvironmentDimension(PixelDensity);
+	public static final pixelDensity:EnvironmentDimension = EnvironmentDimension(PixelDensity);
 	/** Conditions on the user's text size multiplier. */
-	public static final textScale:EnvironmentDimension = new EnvironmentDimension(TextScale);
+	public static final textScale:EnvironmentDimension = EnvironmentDimension(TextScale);
 
 	/** While the viewport has the orientation `value`. */
 	public static function orientation(value:EnvironmentOrientation):EnvironmentCondition
-		return new EnvironmentCondition(Orientation(value));
+		return EnvironmentCondition(Orientation(value));
 
 	/** While running on the platform `value`. */
 	public static function platform(value:String):EnvironmentCondition
-		return new EnvironmentCondition(Platform(value));
+		return EnvironmentCondition(Platform(value));
 
 	/** While the system asks for the appearance `value`. */
 	public static function colorScheme(value:EnvironmentColorScheme):EnvironmentCondition
-		return new EnvironmentCondition(ColorScheme(value));
+		return EnvironmentCondition(ColorScheme(value));
 
 	/** While the main pointer has the precision `value`. */
 	public static function pointer(value:EnvironmentPointer):EnvironmentCondition
-		return new EnvironmentCondition(Pointer(value));
+		return EnvironmentCondition(Pointer(value));
 
 	/** While the pointer can hover, or cannot when `value` is false. */
 	public static function hoverSupported(value:Bool = true):EnvironmentCondition
-		return new EnvironmentCondition(HoverSupported(value));
+		return EnvironmentCondition(HoverSupported(value));
 
 	/** While the user asks for less motion, or does not. */
 	public static function reducedMotion(value:Bool = true):EnvironmentCondition
-		return new EnvironmentCondition(ReducedMotion(value));
+		return EnvironmentCondition(ReducedMotion(value));
 
 	/** While the user asks for high contrast, or does not. */
 	public static function highContrast(value:Bool = true):EnvironmentCondition
-		return new EnvironmentCondition(HighContrast(value));
+		return EnvironmentCondition(HighContrast(value));
 }
 
 /** The appearance the user asked the system for. */
@@ -317,19 +326,19 @@ class EnvironmentDimension {
 
 	/** While the dimension is below `value`. */
 	public function lessThan(value:Float):EnvironmentCondition
-		return new EnvironmentCondition(Compare(measure, Less, value));
+		return EnvironmentCondition(Compare(measure, Less, value));
 
 	/** While it is at most `value`. */
 	public function lessOrEqual(value:Float):EnvironmentCondition
-		return new EnvironmentCondition(Compare(measure, LessOrEqual, value));
+		return EnvironmentCondition(Compare(measure, LessOrEqual, value));
 
 	/** While it is at least `value`. */
 	public function atLeast(value:Float):EnvironmentCondition
-		return new EnvironmentCondition(Compare(measure, GreaterOrEqual, value));
+		return EnvironmentCondition(Compare(measure, GreaterOrEqual, value));
 
 	/** While it is above `value`. */
 	public function greaterThan(value:Float):EnvironmentCondition
-		return new EnvironmentCondition(Compare(measure, Greater, value));
+		return EnvironmentCondition(Compare(measure, Greater, value));
 }
 
 /** When scrollbars show; `Auto` reveals them on pane hover or scroll activity. */

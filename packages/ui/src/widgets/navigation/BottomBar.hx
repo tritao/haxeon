@@ -18,25 +18,25 @@ import haxeon.ui.widgets.Icon;
 /** Bottom navigation: equal items with icon 22 and label 12; the active item is accent and the bar clears the safe area. */
 struct BottomBar implements Component implements Equatable {
 	/** The style type of its root, "bottom-bar". */
-	public static final Kind = new StyleType("bottom-bar");
+	public static final Kind = StyleType("bottom-bar");
 
 	/** The ID style rules select it by, or null. */
 	public final styleId:Null<String>;
 
 	/** The style type of its item, "bottom-bar-item". */
-	public static final ItemType = new StyleType("bottom-bar-item");
+	public static final ItemType = StyleType("bottom-bar-item");
 
 	/** The style type of its divider, "bottom-bar-divider". */
-	public static final DividerType = new StyleType("bottom-bar-divider");
+	public static final DividerType = StyleType("bottom-bar-divider");
 
 	/** The style type of its items, "bottom-bar-items". */
-	public static final ItemsType = new StyleType("bottom-bar-items");
+	public static final ItemsType = StyleType("bottom-bar-items");
 
 	/** The style type of its icon box, "bottom-bar-icon-box". */
-	public static final IconBoxType = new StyleType("bottom-bar-icon-box");
+	public static final IconBoxType = StyleType("bottom-bar-icon-box");
 
 	/** The style type of its badge, "bottom-bar-badge". */
-	public static final BadgeType = new StyleType("bottom-bar-badge");
+	public static final BadgeType = StyleType("bottom-bar-badge");
 
 	/**
 	 * The bottom safe-area inset new bars start with. The kit's build context cannot see the host, so the application
@@ -68,7 +68,7 @@ struct BottomBar implements Component implements Equatable {
 		this.items = items == null ? [] : items.copy();
 		this.selected = selected == null ? "" : selected;
 		this.onSelect = onSelect;
-		this.style = style ?? new LayoutStyle();
+		this.style = style ?? LayoutStyle();
 		this.bottomInset = bottomInset;
 	}
 
@@ -98,25 +98,25 @@ struct BottomBar implements Component implements Equatable {
 		rootStyle.width = LayoutAxis.grow();
 		rootStyle.background = context.theme.tokens.surfaceRaised;
 		var root = NavUi.box(context, id, Kind, styleId, rootStyle);
-		root.semantics = new Semantics(AccessibilityRole.TabList, "Navigation",
+		root.semantics = Semantics(AccessibilityRole.TabList, "Navigation",
 			orientation: AccessibilityOrientation.Horizontal);
 
-		var dividerStyle = new LayoutStyle {
+		var dividerStyle = LayoutStyle {
 			width = LayoutAxis.grow(),
 			height = LayoutAxis.fixed(1.0),
 			background = context.theme.tokens.border
 		};
 		root.add(NavUi.child(context, "divider", DividerType, dividerStyle));
 
-		var rowStyle = new LayoutStyle {
+		var rowStyle = LayoutStyle {
 			width = LayoutAxis.grow(),
 			direction = LayoutDirection.LeftToRight,
-			padding = new Insets(0.0, 6.0, 0.0, 6.0 + (bottomInset > 0.0 ? bottomInset : 0.0))
+			padding = Insets(0.0, 6.0, 0.0, 6.0 + (bottomInset > 0.0 ? bottomInset : 0.0))
 		};
 		var row = NavUi.child(context, "items", ItemsType, rowStyle);
 		for (position in 0...items.length) {
 			var item = items[position];
-			row.add(context.withSlot(new Key("item:" + item.id),
+			row.add(context.withSlot(Key("item:" + item.id),
 				() -> buildItem(context, item, position)));
 		}
 		root.add(row);
@@ -125,7 +125,7 @@ struct BottomBar implements Component implements Equatable {
 
 	function buildItem(context:BuildContext, item:BottomBarItem, position:Int):RenderNode {
 		var active = item.id == selected;
-		var itemStyle = new LayoutStyle {
+		var itemStyle = LayoutStyle {
 			width = items.length > 0 ? LayoutAxis.percent(1.0 / items.length) : LayoutAxis.grow(),
 			height = LayoutAxis.fixed(56.0),
 			direction = LayoutDirection.TopToBottom,
@@ -136,7 +136,7 @@ struct BottomBar implements Component implements Equatable {
 		var node = NavUi.box(context, context.rootId(ItemType.name), ItemType, item.id, itemStyle);
 		node.focusable = true;
 		node.enabled = true;
-		node.semantics = new Semantics(AccessibilityRole.Tab, item.label,
+		node.semantics = Semantics(AccessibilityRole.Tab, item.label,
 			states: active ? AccessibilityState.Selected : AccessibilityState.empty(),
 			actions: AccessibilityAction.Activate,
 			setSize: items.length, positionInSet: position + 1);
@@ -148,7 +148,7 @@ struct BottomBar implements Component implements Equatable {
 		var accent = context.theme.tokens.accent;
 		var foreground = active ? accent : context.theme.tokens.textSecondary;
 
-		var iconBoxStyle = new LayoutStyle {
+		var iconBoxStyle = LayoutStyle {
 			width = LayoutAxis.fixed(56.0),
 			height = LayoutAxis.fixed(30.0),
 			childAlignX = LayoutAlignmentX.Center,
@@ -160,10 +160,10 @@ struct BottomBar implements Component implements Equatable {
 			background = active ? Color.rgba(accent.red, accent.green, accent.blue, 0.14) : NavUi.transparent
 		};
 		var iconBox = NavUi.child(context, "icon-box", IconBoxType, iconBoxStyle);
-		iconBox.add(context.buildKeyed(new Key("icon"), new Icon(item.icon, 22.0, foreground)));
+		iconBox.add(context.buildKeyed(Key("icon"), Icon(item.icon, 22.0, foreground)));
 		if (item.badge != null && item.badge > 0) {
 			var countText = item.badge > 99 ? "99+" : '${item.badge}';
-			var badgeStyle = new LayoutStyle {
+			var badgeStyle = LayoutStyle {
 				positioning = LayoutPositioning.Absolute,
 				positionX = 33.0,
 				positionY = -2.0,
@@ -171,7 +171,7 @@ struct BottomBar implements Component implements Equatable {
 				clipToParent = false,
 				width = LayoutAxis.fit(16.0),
 				height = LayoutAxis.fixed(16.0),
-				padding = new Insets(4.0, 0.0, 4.0, 0.0),
+				padding = Insets(4.0, 0.0, 4.0, 0.0),
 				childAlignY = LayoutAlignmentY.Center,
 				childDistribution = LayoutDistribution.Center,
 				direction = LayoutDirection.LeftToRight,

@@ -68,7 +68,7 @@ class MessagePackSchema {
 	/** Parse and validate a complete compiler-emitted descriptor JSON sidecar. */
 	public static function fromJson(json:String):Result<MessagePackSchema, WireError> {
 		if (json == null)
-			throw new Exception("Writer descriptor artifact cannot be null");
+			throw Exception("Writer descriptor artifact cannot be null");
 		if (json.byteLength() > MAX_BYTES)
 			return Err(LimitExceeded("Writer descriptor artifact exceeds configured limit"));
 		return WireFailure.settle(parse, json);
@@ -78,16 +78,16 @@ class MessagePackSchema {
 		// Nodes nest within MAX_DEPTH, each a field list inside a node object, under the artifact's own two levels.
 		var artifact = switch Json.parse(json, MAX_DEPTH * 2 + 8) {
 			case Ok(value): value;
-			case Err(error): throw new WireFailure(IncompatibleSchema('Invalid writer descriptor artifact: $error'));
+			case Err(error): throw WireFailure(IncompatibleSchema('Invalid writer descriptor artifact: $error'));
 		}
 		var formatVersion = intOf(artifact.field("formatVersion")),
 			descriptorsValue = artifact.field("descriptors"),
 			descriptors = descriptorsValue == null ? null : descriptorsValue.asList();
 		if (formatVersion == null || (formatVersion != FORMAT_VERSION && formatVersion != LEGACY_FORMAT_VERSION)
 			|| descriptors == null)
-			throw new WireFailure(IncompatibleSchema("Unsupported writer descriptor artifact format or missing descriptors"));
+			throw WireFailure(IncompatibleSchema("Unsupported writer descriptor artifact format or missing descriptors"));
 		if (descriptors.length > MAX_ITEMS)
-			throw new WireFailure(IncompatibleSchema("Writer descriptor artifact contains too many descriptors"));
+			throw WireFailure(IncompatibleSchema("Writer descriptor artifact contains too many descriptors"));
 		var version:Int = formatVersion;
 		var identities:Map<String, Bool> = [],
 			byHashType:Map<String, JsonValue> = [];
@@ -96,14 +96,14 @@ class MessagePackSchema {
 			var name = fieldString(descriptor, "name"),
 				identity = name.byteLength() + ":" + name + fieldString(descriptor, "type");
 			if (identities.exists(identity))
-				throw new WireFailure(IncompatibleSchema("Writer descriptor artifact contains a duplicate descriptor identity"));
+				throw WireFailure(IncompatibleSchema("Writer descriptor artifact contains a duplicate descriptor identity"));
 			identities.set(identity, true);
 			var key = descriptorKey(fieldString(descriptor, "hash"), fieldString(descriptor, "type"));
 			if (byHashType.exists(key))
-				throw new WireFailure(IncompatibleSchema("Writer descriptor artifact contains a duplicate hash and type"));
+				throw WireFailure(IncompatibleSchema("Writer descriptor artifact contains a duplicate hash and type"));
 			byHashType.set(key, descriptor);
 		}
-		return new MessagePackSchema(byHashType);
+		return MessagePackSchema(byHashType);
 	}
 
 	/** Verify the envelope's hash identifies the expected record in this artifact. */
@@ -121,7 +121,7 @@ class MessagePackSchema {
 		// Validation admitted only known kinds, so the code names one.
 		var sourceKind = MessagePackSchemaSourceKind.fromRaw(fieldString(descriptor, "sourceKind"));
 		if (sourceKind == null)
-			throw new WireFailure(IncompatibleSchema("Writer descriptor has invalid source conformance facts"));
+			throw WireFailure(IncompatibleSchema("Writer descriptor has invalid source conformance facts"));
 		return {
 			sourceKind: sourceKind,
 			interfaces: [for (value in fieldArray(descriptor, "interfaces")) text(value, "interface")]
@@ -142,7 +142,7 @@ class MessagePackSchema {
 	public function fieldDefaultValue(hash:String, type:String,
 			fieldPath:Array<String>):Result<Null<MessagePackSchemaDefault>, WireError> {
 		if (fieldPath == null || fieldPath.length == 0)
-			throw new Exception("Writer field default lookup requires a nonempty field path");
+			throw Exception("Writer field default lookup requires a nonempty field path");
 		return WireFailure.settle(path -> findFieldDefault(hash, type, path), fieldPath);
 	}
 
@@ -158,7 +158,7 @@ class MessagePackSchema {
 					break;
 				}
 			if (found == null)
-				throw new WireFailure(IncompatibleSchema('Field "${fieldPath.slice(0, index + 1).join(".")}" is absent from writer descriptor "$type"'));
+				throw WireFailure(IncompatibleSchema('Field "${fieldPath.slice(0, index + 1).join(".")}" is absent from writer descriptor "$type"'));
 			node = found;
 			if (index + 1 < fieldPath.length)
 				fields = fieldArray(found, "fields");
@@ -176,7 +176,7 @@ class MessagePackSchema {
 			case ["Float", _] if (number != null): FloatDefault(number);
 			case ["String", Text(text)]: TextDefault(text);
 			case ["Bool", Bool(flag)]: BoolDefault(flag);
-			case _: throw new WireFailure(IncompatibleSchema("Writer descriptor default does not match its value type"));
+			case _: throw WireFailure(IncompatibleSchema("Writer descriptor default does not match its value type"));
 		}
 	}
 
@@ -190,12 +190,12 @@ class MessagePackSchema {
 			|| (formatVersion == FORMAT_VERSION && descriptorVersion != DESCRIPTOR_VERSION)
 			|| fieldString(value, "name").isEmpty()
 			|| fieldString(value, "type").isEmpty())
-			throw new WireFailure(IncompatibleSchema("Unsupported or incomplete writer descriptor"));
+			throw WireFailure(IncompatibleSchema("Unsupported or incomplete writer descriptor"));
 		if (descriptorVersion == DESCRIPTOR_VERSION) {
 			var sourceKind = fieldString(value, "sourceKind"),
 				interfaces = fieldArray(value, "interfaces");
 			if (MessagePackSchemaSourceKind.fromRaw(sourceKind) == null || !canonicalInterfaces(interfaces))
-				throw new WireFailure(IncompatibleSchema("Writer descriptor has invalid source conformance facts"));
+				throw WireFailure(IncompatibleSchema("Writer descriptor has invalid source conformance facts"));
 		}
 		var flat = fieldBool(value, "flat");
 		fieldBool(value, "portable");
@@ -209,13 +209,13 @@ class MessagePackSchema {
 		validateNodes(fieldArray(value, "arguments"), 0, true);
 		var hash = fieldString(value, "hash");
 		if (!~/^[0-9a-f]{64}$/.match(hash) || hash != descriptorHash(value))
-			throw new WireFailure(IncompatibleSchema('Writer descriptor content hash mismatch for "${fieldString(value, "name")}"'));
+			throw WireFailure(IncompatibleSchema('Writer descriptor content hash mismatch for "${fieldString(value, "name")}"'));
 	}
 
 	function requireDescriptorValue(hash:String, type:String):JsonValue {
 		var descriptor = descriptors.get(descriptorKey(hash, type));
 		if (descriptor == null)
-			throw new WireFailure(unavailable(hash, type));
+			throw WireFailure(unavailable(hash, type));
 		return descriptor;
 	}
 
@@ -246,7 +246,7 @@ class MessagePackSchema {
 		if (name.startsWith(".") || name.endsWith(".") || name.find("..") != null)
 			return false;
 		// The type arguments, from `<` to the final `>`, nest and close only at the end.
-		var cursor = new TextCursor(body, open), depth = 0;
+		var cursor = TextCursor(body, open), depth = 0;
 		while (!cursor.atEnd()) {
 			var code = cursor.advance();
 			if (code <= 32 || code == 127)
@@ -272,9 +272,9 @@ class MessagePackSchema {
 			requireObject(node, "descriptor node");
 			var name = fieldString(node, "name");
 			if (name.isEmpty() || fieldString(node, "type").isEmpty())
-				throw new WireFailure(IncompatibleSchema("Writer descriptor node name and type must be nonempty"));
+				throw WireFailure(IncompatibleSchema("Writer descriptor node name and type must be nonempty"));
 			if (uniqueNames && names.exists(name))
-				throw new WireFailure(IncompatibleSchema('Writer descriptor contains duplicate field "$name"'));
+				throw WireFailure(IncompatibleSchema('Writer descriptor contains duplicate field "$name"'));
 			names.set(name, true);
 			var flat = fieldBool(node, "flat");
 			fieldBool(node, "portable");
@@ -296,18 +296,18 @@ class MessagePackSchema {
 	static function validateDefaultValue(node:JsonValue):Void {
 		var value = node.field("defaultValue");
 		if (value == null)
-			throw new WireFailure(IncompatibleSchema("Writer descriptor node is missing its default value contract"));
+			throw WireFailure(IncompatibleSchema("Writer descriptor node is missing its default value contract"));
 		if (value.match(Null))
 			return;
 		requireObject(value, "field default");
 		var constant = value.field("value");
 		if (constant == null)
-			throw new WireFailure(IncompatibleSchema("Writer descriptor default must include a value"));
+			throw WireFailure(IncompatibleSchema("Writer descriptor default must include a value"));
 		var type = fieldString(value, "type"),
 			number = constant.asNumber(),
 			integer = intOf(constant);
 		if (type == "Float" && containsFloat32(node) && number != null && float32DefaultBits(number) == null)
-			throw new WireFailure(IncompatibleSchema('Writer descriptor Float32 default is not finite at "${fieldString(node, "name")}"'));
+			throw WireFailure(IncompatibleSchema('Writer descriptor Float32 default is not finite at "${fieldString(node, "name")}"'));
 		var valid = switch type {
 			case "Int": integer != null && integerDefaultTypeAccepted(node, integer);
 			case "Float": number != null && defaultTypeAccepted(node, "Float");
@@ -318,7 +318,7 @@ class MessagePackSchema {
 				false;
 		};
 		if (!valid)
-			throw new WireFailure(IncompatibleSchema('Writer descriptor default does not match field type "${fieldString(node, "type")}"'));
+			throw WireFailure(IncompatibleSchema('Writer descriptor default does not match field type "${fieldString(node, "type")}"'));
 	}
 
 	static function integerDefaultTypeAccepted(node:JsonValue, value:Int):Bool {
@@ -425,9 +425,9 @@ class MessagePackSchema {
 
 	static function validateLayout(flat:Bool, size:Null<Int>, alignment:Null<Int>, offset:Null<Int>):Void {
 		if ((size != null && size < 0) || (alignment != null && alignment <= 0) || (offset != null && offset < 0))
-			throw new WireFailure(IncompatibleSchema("Writer descriptor contains invalid layout values"));
+			throw WireFailure(IncompatibleSchema("Writer descriptor contains invalid layout values"));
 		if (flat && size != null && alignment == null || flat && size == null && alignment != null)
-			throw new WireFailure(IncompatibleSchema("Flat writer descriptor must report both size and alignment or neither"));
+			throw WireFailure(IncompatibleSchema("Flat writer descriptor must report both size and alignment or neither"));
 	}
 
 	static function validateRenameAliases(nodes:Array<JsonValue>):Void {
@@ -442,13 +442,13 @@ class MessagePackSchema {
 				if (fieldString(annotation, "name") == "renamedFrom") {
 					var arguments = fieldArray(annotation, "arguments");
 					if (arguments.length != 1 || fieldString(arguments[0], "type") != "String")
-						throw new WireFailure(IncompatibleSchema('Invalid @:renamedFrom metadata on writer field "$name"'));
+						throw WireFailure(IncompatibleSchema('Invalid @:renamedFrom metadata on writer field "$name"'));
 					var aliasValue = arguments[0].field("value"),
 						alias = aliasValue == null ? null : aliasValue.asText();
 					if (alias == null)
-						throw new WireFailure(IncompatibleSchema('Invalid @:renamedFrom name on writer field "$name"'));
+						throw WireFailure(IncompatibleSchema('Invalid @:renamedFrom name on writer field "$name"'));
 					if (alias.isEmpty() || alias == name || names.exists(alias))
-						throw new WireFailure(IncompatibleSchema('Rename collision for writer field alias "$alias" on "$name"'));
+						throw WireFailure(IncompatibleSchema('Rename collision for writer field alias "$alias" on "$name"'));
 					names.set(alias, name);
 				}
 		}
@@ -459,7 +459,7 @@ class MessagePackSchema {
 		for (annotation in values) {
 			requireObject(annotation, "annotation value");
 			if (fieldString(annotation, "name").isEmpty())
-				throw new WireFailure(IncompatibleSchema("Writer annotation name must be nonempty"));
+				throw WireFailure(IncompatibleSchema("Writer annotation name must be nonempty"));
 			var arguments = fieldArray(annotation, "arguments"),
 				names:Map<String, Bool> = [];
 			checkItems(arguments.length);
@@ -469,12 +469,12 @@ class MessagePackSchema {
 					type = fieldString(argument, "type"),
 					value = argument.field("value");
 				if (name.isEmpty() || type.isEmpty() || names.exists(name))
-					throw new WireFailure(IncompatibleSchema("Writer annotation argument is incomplete or duplicated"));
+					throw WireFailure(IncompatibleSchema("Writer annotation argument is incomplete or duplicated"));
 				names.set(name, true);
 				if (value != null && (value.asList() != null || value.asObject() != null))
-					throw new WireFailure(IncompatibleSchema("Writer annotation value is not a supported scalar constant"));
+					throw WireFailure(IncompatibleSchema("Writer annotation value is not a supported scalar constant"));
 				if (!annotationValueMatches(type, value))
-					throw new WireFailure(IncompatibleSchema('Writer annotation value does not match declared type "$type"'));
+					throw WireFailure(IncompatibleSchema('Writer annotation value does not match declared type "$type"'));
 			}
 		}
 	}
@@ -493,7 +493,7 @@ class MessagePackSchema {
 	}
 
 	static function descriptorHash(descriptor:JsonValue):String {
-		var canonical = new StringBuilder();
+		var canonical = StringBuilder();
 		var version = fieldInt(descriptor, "version");
 		append(canonical, fieldString(descriptor, "type"));
 		append(canonical, '$version');
@@ -556,7 +556,7 @@ class MessagePackSchema {
 			switch [type, constant] {
 				case ["String", Text(text)]: append(buffer, 's$text');
 				case ["Bool", Bool(flag)]: append(buffer, flag ? "b1" : "b0");
-				case _: throw new WireFailure(IncompatibleSchema("Writer descriptor default does not match its value type"));
+				case _: throw WireFailure(IncompatibleSchema("Writer descriptor default does not match its value type"));
 			}
 	}
 
@@ -587,7 +587,7 @@ class MessagePackSchema {
 					switch value {
 						case Text(text): append(buffer, 's$text');
 						case Bool(flag): append(buffer, flag ? "b1" : "b0");
-						case _: throw new WireFailure(IncompatibleSchema("Writer annotation value does not match its declared type"));
+						case _: throw WireFailure(IncompatibleSchema("Writer annotation value does not match its declared type"));
 					}
 			}
 		}
@@ -604,7 +604,7 @@ class MessagePackSchema {
 
 	static function requireObject(value:JsonValue, label:String):Void
 		if (value.asObject() == null)
-			throw new WireFailure(IncompatibleSchema('Invalid writer $label object'));
+			throw WireFailure(IncompatibleSchema('Invalid writer $label object'));
 
 	/**
 		The `Int` a JSON integer is, or null when `value` is not an integer within 32 bits: the writer's `Int` constants
@@ -624,28 +624,28 @@ class MessagePackSchema {
 	static function text(value:JsonValue, label:String):String {
 		var result = value.asText();
 		if (result == null)
-			throw new WireFailure(IncompatibleSchema('Writer descriptor $label must be a string'));
+			throw WireFailure(IncompatibleSchema('Writer descriptor $label must be a string'));
 		return result;
 	}
 
 	static function fieldString(value:JsonValue, name:String):String {
 		var field = value.field(name), result = field == null ? null : field.asText();
 		if (result == null)
-			throw new WireFailure(IncompatibleSchema('Writer descriptor field "$name" must be a string'));
+			throw WireFailure(IncompatibleSchema('Writer descriptor field "$name" must be a string'));
 		return result;
 	}
 
 	static function fieldBool(value:JsonValue, name:String):Bool {
 		var field = value.field(name), result = field == null ? null : field.asBool();
 		if (result == null)
-			throw new WireFailure(IncompatibleSchema('Writer descriptor field "$name" must be a boolean'));
+			throw WireFailure(IncompatibleSchema('Writer descriptor field "$name" must be a boolean'));
 		return result;
 	}
 
 	static function fieldInt(value:JsonValue, name:String):Int {
 		var result = intOf(value.field(name));
 		if (result == null)
-			throw new WireFailure(IncompatibleSchema('Writer descriptor field "$name" must be an integer'));
+			throw WireFailure(IncompatibleSchema('Writer descriptor field "$name" must be an integer'));
 		return result;
 	}
 
@@ -655,22 +655,22 @@ class MessagePackSchema {
 			return null;
 		var result = intOf(field);
 		if (result == null)
-			throw new WireFailure(IncompatibleSchema('Writer descriptor field "$name" must be an integer or null'));
+			throw WireFailure(IncompatibleSchema('Writer descriptor field "$name" must be an integer or null'));
 		return result;
 	}
 
 	static function fieldArray(value:JsonValue, name:String):Array<JsonValue> {
 		var field = value.field(name), result = field == null ? null : field.asList();
 		if (result == null)
-			throw new WireFailure(IncompatibleSchema('Writer descriptor field "$name" must be an array'));
+			throw WireFailure(IncompatibleSchema('Writer descriptor field "$name" must be an array'));
 		return result;
 	}
 
 	static function checkItems(count:Int):Void
 		if (count > MAX_ITEMS)
-			throw new WireFailure(IncompatibleSchema("Writer descriptor item count exceeds configured limit"));
+			throw WireFailure(IncompatibleSchema("Writer descriptor item count exceeds configured limit"));
 
 	static function checkDepth(depth:Int):Void
 		if (depth > MAX_DEPTH)
-			throw new WireFailure(IncompatibleSchema("Writer descriptor nesting exceeds configured limit"));
+			throw WireFailure(IncompatibleSchema("Writer descriptor nesting exceeds configured limit"));
 }

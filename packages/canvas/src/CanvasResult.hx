@@ -55,13 +55,13 @@ class CanvasResult {
 		return switch status {
 			case CanvasStatus.Ok: throw BindingError.invalidState("CanvasResult.failure", "Ok is not a failure");
 			case CanvasStatus.ErrorInvalidArgument, CanvasStatus.ErrorBufferTooSmall:
-				new BindingError(BindingErrorKind.InvalidArgument, operation, explanation);
-			case CanvasStatus.ErrorInvalidTransaction: new BindingError(BindingErrorKind.InvalidData, operation,
+				BindingError(BindingErrorKind.InvalidArgument, operation, explanation);
+			case CanvasStatus.ErrorInvalidTransaction: BindingError(BindingErrorKind.InvalidData, operation,
 				explanation);
-			case CanvasStatus.ErrorInvalidHandle: new BindingError(BindingErrorKind.Disposed, operation, explanation);
-			case CanvasStatus.ErrorOutOfMemory: new CanvasException(OutOfMemory, operation, status.rawValue);
-			case CanvasStatus.ErrorRendering: new CanvasException(RenderingFailed, operation, status.rawValue);
-			case CanvasStatus.ErrorResourceLimit: new CanvasException(ResourceLimit, operation, status.rawValue);
+			case CanvasStatus.ErrorInvalidHandle: BindingError(BindingErrorKind.Disposed, operation, explanation);
+			case CanvasStatus.ErrorOutOfMemory: CanvasException(OutOfMemory, operation, status.rawValue);
+			case CanvasStatus.ErrorRendering: CanvasException(RenderingFailed, operation, status.rawValue);
+			case CanvasStatus.ErrorResourceLimit: CanvasException(ResourceLimit, operation, status.rawValue);
 		};
 	}
 }

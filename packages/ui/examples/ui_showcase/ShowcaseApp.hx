@@ -62,7 +62,7 @@ class ShowcaseApp implements UiFrameApplication {
 		#if !wasm
 		var imagePath = std.process.Environment.variable("NKUI_SHOWCASE_IMAGE_PATH");
 		var self:Null<ShowcaseApp> = null;
-		explorer = new UiExplorer(host.fonts, config.platformLabel, imagePath, () -> {
+		explorer = UiExplorer(host.fonts, config.platformLabel, imagePath, () -> {
 			var app = self;
 			return app != null && app.openWindowDemo();
 		}, light -> {
@@ -73,21 +73,21 @@ class ShowcaseApp implements UiFrameApplication {
 		self = this;
 		explorer.attachWindow(host.platformWindow);
 		#else
-		explorer = new UiExplorer(host.fonts, config.platformLabel, null, null, null, false);
+		explorer = UiExplorer(host.fonts, config.platformLabel, null, null, null, false);
 		#end
 		explorer.rendererStatsSource = host.rendererStats;
 		var opened = false;
 		defer if (!opened) dispose();
 		for (option in config.startOptions)
 			if (!explorer.applyStartOption(option))
-				throw new Exception('The explorer does not take the start option $option');
+				throw Exception('The explorer does not take the start option $option');
 		if (config.visualCase >= 0 && !explorer.setVisualCase(config.visualCase))
-			throw new Exception('The explorer has no visual case ${config.visualCase}');
+			throw Exception('The explorer has no visual case ${config.visualCase}');
 		if (config.graphics) openGraphics();
 		#if !wasm
 		switch config.run {
 			case Soak(frames, seed, _):
-				soak = new ExplorerSoak(seed);
+				soak = ExplorerSoak(seed);
 				soakWarmUpFrame = (frames * 2 / 5).max(ExplorerSoak.tourFrames() + 3).toInt();
 			case _:
 		}
@@ -127,12 +127,12 @@ class ShowcaseApp implements UiFrameApplication {
 	function openGraphics():Void {
 		var text:Null<String> = null;
 		if (config.benchmark == TextHeavy) {
-			var repeated = new StringBuilder();
+			var repeated = StringBuilder();
 			for (_ in 0...8)
 				repeated.append("NativeKit — مرحبا — שלום — こんにちは 👋 · ");
 			text = repeated.toString();
 		}
-		var lab = new Showcase(host.fonts, text, false);
+		var lab = Showcase(host.fonts, text, false);
 		if (config.benchmark == Static) lab.setBenchmarkAnimation(false);
 		graphics = lab;
 		host.requestFrame();
@@ -217,7 +217,7 @@ class ShowcaseApp implements UiFrameApplication {
 		var before = soakBefore;
 		if (before != null && census != null) ExplorerSoak.endAllocationCensus(census);
 		var stats = host.rendererStats();
-		if (stats == null) throw new Exception("The soak's checkpoint found no renderer");
+		if (stats == null) throw Exception("The soak's checkpoint found no renderer");
 		var reading = ExplorerSoak.measure(stats, 'soak-$rendered');
 		println('nativekit_ui_showcase soak frame=$rendered $reading');
 		var build = ExplorerSoak.build(explorer);
@@ -225,7 +225,7 @@ class ShowcaseApp implements UiFrameApplication {
 		if (before == null) {
 			soakBefore = reading;
 			soakBuildBefore = build;
-			soakFrameCosts = new testing.ExplorerSoak.SoakFrameCosts(ExplorerSoak.nodesBuilt(explorer));
+			soakFrameCosts = testing.ExplorerSoak.SoakFrameCosts(ExplorerSoak.nodesBuilt(explorer));
 			if (census != null) ExplorerSoak.beginAllocationCensus();
 		} else {
 			soakFailure = ExplorerSoak.growth(before, reading);

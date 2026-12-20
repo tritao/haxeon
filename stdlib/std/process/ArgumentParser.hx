@@ -101,12 +101,12 @@ class ArgumentParser {
 		}
 		if (given.length > positionals.length)
 			return Err(Extra(given[positionals.length]));
-		return Ok(new ParsedArguments(flags, values));
+		return Ok(ParsedArguments(flags, values));
 	}
 
 	/** The usage line, the summary and each declaration with its description, for `--help`. */
 	public function help():String {
-		var text = new StringBuilder();
+		var text = StringBuilder();
 		text.append('Usage: $program');
 		if (options.length > 0)
 			text.append(" [options]");

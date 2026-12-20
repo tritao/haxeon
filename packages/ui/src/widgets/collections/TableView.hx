@@ -25,10 +25,10 @@ import haxeon.ui.widgets.text.Text;
 
 /** Virtualized variable-width table with sticky headers, selection, and sorting. */
 struct TableView implements Stateful<TableState> implements Equatable {
-	static final SlotKey = new haxeon.ui.core.Key("table-view");
+	static final SlotKey = haxeon.ui.core.Key("table-view");
 
 	/** The kind of component it is, "table-view". */
-	public static final Kind = new StyleType("table-view");
+	public static final Kind = StyleType("table-view");
 
 	static inline var minimumColumnWidth:Float = 24.0;
 
@@ -122,11 +122,11 @@ struct TableView implements Stateful<TableState> implements Equatable {
 			|| selectedColumn < -1 || (columns.length == 0 && selectedColumn >= 0)
 			|| (columns.length > 0 && selectedColumn
 			>= columns.length) || sortColumn < -1 || sortColumn >= columns.length)
-			throw new Exception("TableView requires stable keys, valid dimensions, and a cell builder");
-		var columnKeys:Map<String, Bool> = new Map();
+			throw Exception("TableView requires stable keys, valid dimensions, and a cell builder");
+		var columnKeys:Map<String, Bool> = Map();
 		for (column in columns) {
 			if (column == null
-				|| columnKeys.exists(column.key)) throw new Exception("Table columns require unique metadata keys");
+				|| columnKeys.exists(column.key)) throw Exception("Table columns require unique metadata keys");
 			columnKeys.set(column.key, true);
 		}
 		this.rowCount = rowCount;
@@ -148,7 +148,7 @@ struct TableView implements Stateful<TableState> implements Equatable {
 		this.onCellSelected = onCellSelected;
 		this.onSort = onSort;
 		this.onColumnResized = onColumnResized;
-		this.virtualization = virtualization == null ? new VirtualizationPolicy() : virtualization;
+		this.virtualization = virtualization == null ? VirtualizationPolicy() : virtualization;
 	}
 
 	public function kind():StyleType
@@ -171,7 +171,7 @@ struct TableView implements Stateful<TableState> implements Equatable {
 	}
 
 	public function createState(context:BuildContext):TableState
-		return new TableState(selectedRow, selectedColumn, sortColumn, sortAscending);
+		return TableState(selectedRow, selectedColumn, sortColumn, sortAscending);
 
 	public function updateState(state:TableState):Void
 		state.adopt(selectedRow, selectedColumn, sortColumn, sortAscending);
@@ -190,7 +190,7 @@ struct TableView implements Stateful<TableState> implements Equatable {
 			if (rowChanged && onRowSelected != null) onRowSelected(row);
 			if (onCellSelected != null) onCellSelected(row, column);
 		};
-		var cellIds:Map<String, NodeId> = new Map();
+		var cellIds:Map<String, NodeId> = Map();
 		var handleCellKeyDown = (row:Int, column:Int, id:NodeId, event:UiEvent) -> {
 			var nextRow = row;
 			var nextColumn = column;
@@ -236,18 +236,18 @@ struct TableView implements Stateful<TableState> implements Equatable {
 		var bodyStyle = viewportStyle;
 		if (viewportStyle.height.sizing == LayoutSizing.Fixed) bodyStyle.height = LayoutAxis.fixed(bodyFallbackHeight);
 		else bodyStyle.height = LayoutAxis.grow();
-		var body = new VirtualGrid(rowCount, columns.length, rowHeight, columnWidthAt(0),
+		var body = VirtualGrid(rowCount, columns.length, rowHeight, columnWidthAt(0),
 			(row:Int,
 			column:Int) -> {
 				var columnData = columns[column];
 				var child = cellBuilder(row, columnData);
 				if (child == null)
-					throw new Exception('TableView cell builder returned null for $row,${columnData.key}');
-				return new TableSelectionCell(child,
+					throw Exception('TableView cell builder returned null for $row,${columnData.key}');
+				return TableSelectionCell(child,
 					state.selectedRow == row && state.selectedColumn == column);
 			}, bodyStyle, (row:Int, column:Int) -> {
 			var rowKey = rowKeyForIndex == null ? '$row' : rowKeyForIndex(row);
-			if (rowKey == null || rowKey.isEmpty()) throw new Exception('TableView row $row has an empty key');
+			if (rowKey == null || rowKey.isEmpty()) throw Exception('TableView row $row has an empty key');
 			return '$rowKey:${columns[column].key}';
 		}, controller, fallbackViewportWidth, bodyFallbackHeight, selectCell, (row:Int, column:Int) -> {
 			return state.selectedRow == row && state.selectedColumn == column;
@@ -259,25 +259,25 @@ struct TableView implements Stateful<TableState> implements Equatable {
 				context.requestFocusAfterLayout(id);
 			}
 		}, columnWidths(), virtualization);
-		var header = new TableHeader(columns, headerHeight, totalWidth, controller, (index:Int,
+		var header = TableHeader(columns, headerHeight, totalWidth, controller, (index:Int,
 			delta:Float) -> {
 				resizeColumn(state, index, columns[index].width + delta);
 			}, (index:Int) -> {
 			toggleSort(state, index);
 		}, state.sortColumn, state.sortAscending);
-		var children:Array<Keyed> = [new Keyed("header", header), new Keyed("body", body)];
+		var children:Array<Keyed> = [Keyed("header", header), Keyed("body", body)];
 		// The table root owns the grid semantics; the nested body remains a scroll region.
-		var semantics = new Semantics(AccessibilityRole.Grid, setSize: rowCount * columns.length, rowCount:,
+		var semantics = Semantics(AccessibilityRole.Grid, setSize: rowCount * columns.length, rowCount:,
 			columnCount: columns.length);
-		var grid = new haxeon.ui.core.RootModifier();
+		var grid = haxeon.ui.core.RootModifier();
 		grid.semantics = semantics;
-		return context.build(new Column(children, viewportStyle), grid);
+		return context.build(Column(children, viewportStyle), grid);
 	}
 
 	/** Resizes a column, clamping interactive changes to a usable minimum. */
 	function resizeColumn(state:TableState, index:Int, width:Float):Void {
-		if (index < 0 || index >= columns.length) throw new Exception("Table column index is out of range");
-		if (!finite(width)) throw new Exception("Table column width must be finite");
+		if (index < 0 || index >= columns.length) throw Exception("Table column index is out of range");
+		if (!finite(width)) throw Exception("Table column width must be finite");
 		var next = minimumColumnWidth.max(width);
 		if (!columns[index].resize(next)) return;
 		state.columnRevision++;
@@ -322,7 +322,7 @@ struct TableView implements Stateful<TableState> implements Equatable {
 	}
 
 	static function defaultViewportStyle(width:Float, height:Float):LayoutStyle {
-		var result = new LayoutStyle {width = LayoutAxis.fixed(width), height = LayoutAxis.fixed(height)};
+		var result = LayoutStyle {width = LayoutAxis.fixed(width), height = LayoutAxis.fixed(height)};
 		return result;
 	}
 
@@ -346,7 +346,7 @@ class TableState implements Observable {
 	@:unobservable internal var givenSortColumn:Int;
 	@:unobservable internal var givenSortAscending:Bool;
 
-	@:unobservable internal final scroll:ScrollController = new ScrollController();
+	@:unobservable internal final scroll:ScrollController = ScrollController();
 	/** The cell keyboard navigation moved to before it was built: it takes focus once it is. */
 	@:unobservable internal var pendingFocus:Null<String> = null;
 
@@ -379,7 +379,7 @@ class TableState implements Observable {
 }
 
 private class TableHeader implements View {
-	static final SlotKey = new Key("header");
+	static final SlotKey = Key("header");
 
 	final columns:Array<TableColumn>;
 	final headerHeight:Float;
@@ -410,14 +410,14 @@ private class TableHeader implements View {
 
 	public function build(context:BuildContext):ViewRoot {
 		return context.withSlot(SlotKey, () -> {
-			var viewportStyle = new LayoutStyle {
+			var viewportStyle = LayoutStyle {
 				width = LayoutAxis.grow(),
 				height = LayoutAxis.fixed(headerHeight),
 				clipHorizontal = true,
 				clipVertical = true
 			};
 			var viewport = context.createNode(context.rootId("header-viewport"), LayoutVisualKind.Box, viewportStyle);
-			var contentStyle = new LayoutStyle {
+			var contentStyle = LayoutStyle {
 				width = LayoutAxis.fixed(totalWidth),
 				height = LayoutAxis.fixed(headerHeight),
 				transform = Transform2D.identity().translated(-controller.offsetX, 0.0)
@@ -426,7 +426,7 @@ private class TableHeader implements View {
 			for (index in 0...columns.length) {
 				var column = columns[index];
 				var columnIndex = index;
-				headerCells.push(new Keyed('column:${column.key}', new TableHeaderCell(column, columnIndex,
+				headerCells.push(Keyed('column:${column.key}', TableHeaderCell(column, columnIndex,
 					headerHeight, sortColumn == columnIndex ? (sortAscending ? " ↑" : " ↓") : "",
 					(delta:Float) -> {
 						onResize(columnIndex, delta);
@@ -434,10 +434,10 @@ private class TableHeader implements View {
 					onSort(columnIndex);
 				})));
 			}
-			var rowSemantics = new Semantics(AccessibilityRole.Row, columnCount: columns.length);
-			var headerRow = new haxeon.ui.core.RootModifier();
+			var rowSemantics = Semantics(AccessibilityRole.Row, columnCount: columns.length);
+			var headerRow = haxeon.ui.core.RootModifier();
 			headerRow.semantics = rowSemantics;
-			viewport.add(context.build(new Row(headerCells, contentStyle), headerRow));
+			viewport.add(context.build(Row(headerCells, contentStyle), headerRow));
 			return viewport;
 		});
 	}
@@ -445,7 +445,7 @@ private class TableHeader implements View {
 
 private struct TableHeaderCell implements Stateful<TableColumnResizeState> implements Equatable {
 	/** The kind of component it is, "table-header-cell". */
-	public static final Kind = new StyleType("table-header-cell");
+	public static final Kind = StyleType("table-header-cell");
 
 	final column:TableColumn;
 	final columnIndex:Int;
@@ -476,17 +476,17 @@ private struct TableHeaderCell implements Stateful<TableColumnResizeState> imple
 		return false;
 
 	public function createState(context:BuildContext):TableColumnResizeState
-		return new TableColumnResizeState();
+		return TableColumnResizeState();
 
 	public function body(context:BuildContext, drag:TableColumnResizeState):ViewRoot {
-		var style = new LayoutStyle {
+		var style = LayoutStyle {
 			width = LayoutAxis.fixed(column.width),
 			height = LayoutAxis.fixed(headerHeight),
 			background = context.theme.tokens.borderStrong
 		};
 		var node = context.createNode(context.rootId("table-header-cell"), LayoutVisualKind.Box, style);
 		node.focusable = true;
-		var semantics = new Semantics(AccessibilityRole.ColumnHeader, column.label,
+		var semantics = Semantics(AccessibilityRole.ColumnHeader, column.label,
 			actions: AccessibilityAction.Activate, columnIndex:);
 		node.semantics = semantics;
 		node.on(UiEventKind.PointerDown, (event:UiEvent) -> {
@@ -523,8 +523,8 @@ private struct TableHeaderCell implements Stateful<TableColumnResizeState> imple
 			}
 			onSort();
 		});
-		node.add(context.withSlot(new Key("content"), () -> {
-			return new Text(column.label + sortSuffix).build(context);
+		node.add(context.withSlot(Key("content"), () -> {
+			return Text(column.label + sortSuffix).build(context);
 		}));
 		return node;
 	}
@@ -539,7 +539,7 @@ internal class TableColumnResizeState {
 }
 
 private class TableSelectionCell implements View {
-	static final SlotKey = new Key("selection");
+	static final SlotKey = Key("selection");
 
 	final child:View;
 	final selected:Bool;
@@ -551,13 +551,13 @@ private class TableSelectionCell implements View {
 
 	public function build(context:BuildContext):ViewRoot {
 		return context.withSlot(SlotKey, () -> {
-			var style = new LayoutStyle {
+			var style = LayoutStyle {
 				width = LayoutAxis.grow(),
 				height = LayoutAxis.grow(),
 				background = selected ? context.theme.tokens.selection : Color.rgba(0.0, 0.0, 0.0, 0.0)
 			};
 			var node = context.createNode(context.rootId("table-selection"), LayoutVisualKind.Box, style);
-			node.add(context.buildKeyed(new Key("content"), child));
+			node.add(context.buildKeyed(Key("content"), child));
 			return node;
 		});
 	}
@@ -570,12 +570,12 @@ class TableColumn {
 	/** The header text. */
 	public final label:String;
 	/** The width, in logical pixels; the user can resize it. */
-	public var width(default, null):Float;
+	public private(set) var width:Float;
 
 	/** A column headed `label`, `width` pixels wide. */
 	public function new(key:String, label:String, width:Float) {
 		if (width <= 0.0 || !finite(width))
-			throw new Exception("Table columns require finite positive width");
+			throw Exception("Table columns require finite positive width");
 		this.key = key;
 		this.label = label == null ? "" : label;
 		this.width = width;
@@ -584,7 +584,7 @@ class TableColumn {
 	/** Updates the logical width and reports whether it changed. */
 	public function resize(next:Float):Bool {
 		if (next <= 0.0 || !finite(next))
-			throw new Exception("Table column width must be finite and positive");
+			throw Exception("Table column width must be finite and positive");
 		if (next == width)
 			return false;
 		width = next;

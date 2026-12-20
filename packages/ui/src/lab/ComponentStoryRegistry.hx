@@ -3,7 +3,7 @@ package haxeon.ui.lab;
 /** Ordered story collection shared by interactive and deterministic hosts. */
 class ComponentStoryRegistry {
 	final stories:Array<ComponentStory> = [];
-	final byId:Map<String, ComponentStory> = new Map();
+	final byId:Map<String, ComponentStory> = Map();
 
 	/** An empty registry. */
 	public function new() {}
@@ -11,7 +11,7 @@ class ComponentStoryRegistry {
 	/** Adds `story`. Throws when its id is taken. Returns this registry. */
 	public function register(story:ComponentStory):ComponentStoryRegistry {
 		if (story == null || byId.exists(story.id))
-			throw new Exception("Component story IDs must be unique");
+			throw Exception("Component story IDs must be unique");
 		stories.push(story);
 		byId.set(story.id, story);
 		return this;

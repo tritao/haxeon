@@ -60,7 +60,7 @@ class IconData {
 	}
 
 	static function settings():Path {
-		var path = new PathBuilder();
+		var path = PathBuilder();
 		for (index in 0...32) {
 			var angle = -Float.PI / 2 + index * Float.PI / 16;
 			var radius = index % 4 == 0 || index % 4 == 3 ? 8 : 10;
@@ -83,8 +83,8 @@ class IconData {
 	}
 
 	static function decode(spec:String):Path {
-		var path = new PathBuilder();
-		var cursor = new TextCursor(spec);
+		var path = PathBuilder();
+		var cursor = TextCursor(spec);
 		while (!cursor.atEnd()) {
 			var op = cursor.advance();
 			if (op == 77) {

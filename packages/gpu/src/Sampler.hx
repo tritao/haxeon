@@ -33,7 +33,7 @@ class Sampler implements Disposable {
 		renderer.ensureResourceOperation();
 		var made = NativeKitGpu.nkgpu_sampler_create(renderer.nativeHandle(), minFilter, magFilter, wrapU, wrapV);
 		GpuResult.check(made.status, "sampler.create");
-		return new Sampler(renderer, made.out_sampler);
+		return Sampler(renderer, made.out_sampler);
 	}
 
 	internal function nativeHandle():nkgpu_sampler {

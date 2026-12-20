@@ -12,12 +12,12 @@ import haxeon.ui.style.StyleType;
  * builds those again and not the drawer.
  */
 struct InspectorView implements Component implements Equatable {
-	public static final Kind = new StyleType("inspector");
+	public static final Kind = StyleType("inspector");
 
 	final explorer:Shared<UiExplorer>;
 
 	public function new(explorer:UiExplorer)
-		this.explorer = new Shared(explorer);
+		this.explorer = Shared(explorer);
 
 	public function kind():StyleType
 		return Kind;
@@ -28,12 +28,12 @@ struct InspectorView implements Component implements Equatable {
 
 /** The inspected node's details in the drawer's current tab: built again for each new sample of the tree. */
 struct InspectorContent implements Component implements Equatable {
-	public static final Kind = new StyleType("inspector-content");
+	public static final Kind = StyleType("inspector-content");
 
 	final explorer:Shared<UiExplorer>;
 
 	public function new(explorer:UiExplorer)
-		this.explorer = new Shared(explorer);
+		this.explorer = Shared(explorer);
 
 	public function kind():StyleType
 		return Kind;
@@ -44,12 +44,12 @@ struct InspectorContent implements Component implements Equatable {
 
 /** The drawer's accessibility audit line: built again when the sampled issues change. */
 struct InspectorAudit implements Component implements Equatable {
-	public static final Kind = new StyleType("inspector-audit");
+	public static final Kind = StyleType("inspector-audit");
 
 	final explorer:Shared<UiExplorer>;
 
 	public function new(explorer:UiExplorer)
-		this.explorer = new Shared(explorer);
+		this.explorer = Shared(explorer);
 
 	public function kind():StyleType
 		return Kind;

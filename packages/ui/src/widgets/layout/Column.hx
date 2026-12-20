@@ -12,9 +12,9 @@ import haxeon.ui.core.View;
 /** Vertical composition over a generic box render node. */
 struct Column implements View implements Equatable {
 	/** The style type of its node, "column". */
-	public static final Kind = new StyleType("column");
+	public static final Kind = StyleType("column");
 
-	static final SlotKey = new Key("column");
+	static final SlotKey = Key("column");
 
 	final children:Array<Keyed>;
 	final styleId:Null<String>;
@@ -32,7 +32,7 @@ struct Column implements View implements Equatable {
 	public function new(children:Array<Keyed>, ?style:LayoutStyle, ?styleId:String) {
 		this.styleId = styleId;
 		this.children = children == null ? EmptyChildren : children;
-		this.style = style ?? new LayoutStyle();
+		this.style = style ?? LayoutStyle();
 		this.style.direction = LayoutDirection.TopToBottom;
 	}
 

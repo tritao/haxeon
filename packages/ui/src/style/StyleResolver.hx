@@ -21,8 +21,8 @@ internal class StyleResolver {
 	/** The most computed styles a resolver keeps: two generations of half this each. */
 	public static inline var MaxCacheEntries:Int = 8192;
 	static inline var GenerationEntries:Int = MaxCacheEntries >> 1;
-	static final LocalTextSource = new StyleSource("local", "text", -1, "local");
-	static final LocalWidgetSource = new StyleSource("local", "widget", -1, "local");
+	static final LocalTextSource = StyleSource("local", "text", -1, "local");
+	static final LocalWidgetSource = StyleSource("local", "widget", -1, "local");
 
 	final frameworkSource:StyleSource;
 	/**
@@ -63,7 +63,7 @@ internal class StyleResolver {
 	var cachedApplicationRevision = -2;
 	var cachedEnvironmentIdentity = -2;
 	var cachedEnvironmentRevision = -2;
-	var tokens:haxeon.ui.theme.ThemeTokens = new haxeon.ui.theme.ThemeTokens();
+	var tokens:haxeon.ui.theme.ThemeTokens = haxeon.ui.theme.ThemeTokens();
 	var tokensRevision = 0;
 	var cachedTokens:Null<haxeon.ui.theme.ThemeTokens> = null;
 	var cachedTokensRevision = -2;
@@ -103,28 +103,36 @@ internal class StyleResolver {
 	static final LocalAllGroups:Int = LocalGroup1 | LocalGroup2 | LocalGroup3 | LocalGroup4;
 
 	/** Number of cacheable resolutions served from the computed-style cache. */
-	public var cacheHits(get, never):Int;
+	public var cacheHits:Int {
+		get return cacheHitCount;
+	}
 	/** Number of cacheable resolutions that required a fresh cascade. */
-	public var cacheMisses(get, never):Int;
+	public var cacheMisses:Int {
+		get return cacheMissCount;
+	}
 	/** Total number of style resolution calls made by this resolver. */
-	public var resolutions(get, never):Int;
+	public var resolutions:Int {
+		get return resolutionCount;
+	}
 	/** Number of entries currently held by this resolver's bounded cache. */
-	public var cachedStyleCount(get, never):Int;
+	public var cachedStyleCount:Int {
+		get return youngCacheCount + oldCacheCount;
+	}
 
 	public function new(?scheduler:AnimationScheduler) {
-		frameworkSource = new StyleSource("framework", "default", -1,
+		frameworkSource = StyleSource("framework", "default", -1,
 			"framework");
-		var defaultBuilder = new StyleBuilder();
+		var defaultBuilder = StyleBuilder();
 		var defaults = StyleValue.defaults();
 		for (property in StyleProperty.all())
 			defaultBuilder.setDeclaration(defaults[property.slot], frameworkSource);
 		defaultStyle = defaultBuilder.build();
 		this.scheduler = scheduler;
-		animatedValues = new Map();
-		targets = new Map();
-		activeAnimations = new Map();
-		youngCache = new IntNodeMap(256);
-		oldCache = new IntNodeMap(256);
+		animatedValues = Map();
+		targets = Map();
+		activeAnimations = Map();
+		youngCache = IntNodeMap(256);
+		oldCache = IntNodeMap(256);
 		youngCacheCount = 0;
 		oldCacheCount = 0;
 		cacheHitCount = 0;
@@ -132,17 +140,9 @@ internal class StyleResolver {
 		resolutionCount = 0;
 	}
 
-	function get_cacheHits():Int
-		return cacheHitCount;
 
-	function get_cacheMisses():Int
-		return cacheMissCount;
 
-	function get_resolutions():Int
-		return resolutionCount;
 
-	function get_cachedStyleCount():Int
-		return youngCacheCount + oldCacheCount;
 
 	/**
 	 * What the resolver retains, for a bounded-run check: the computed styles its cache holds, the transition targets and the
@@ -185,7 +185,7 @@ internal class StyleResolver {
 			?theme:StyleSheet, ?application:StyleSheet, ?local:LayoutStyle,
 			?environment:StyleEnvironment, ?localTextColor:Color, ?scoped:StyleScope):ComputedStyle {
 		if (target == null)
-			throw new Exception("Style resolution requires a target");
+			throw Exception("Style resolution requires a target");
 		resolutionCount++;
 
 		keepCacheFor(theme, application, environment);
@@ -442,7 +442,7 @@ internal class StyleResolver {
 		var style = result.build();
 		// A style caught mid-animation depends on scheduler time and is not kept.
 		if (transitions == null || transitions.settled) {
-			var entry = new StyleResolverCacheEntry(target, target.states, parent, style, localTextColor, transitions,
+			var entry = StyleResolverCacheEntry(target, target.states, parent, style, localTextColor, transitions,
 				identityKeyed, scoped);
 			if (local != null && local.assigned != 0) entry.keepLocal(local);
 			storeEntry(cacheFingerprint, entry);
@@ -574,7 +574,7 @@ internal class StyleResolver {
 	 * refer to does; either change drops the cached styles.
 	 */
 	public function useTokens(tokens:haxeon.ui.theme.ThemeTokens, revision:Int):Void {
-		if (tokens == null) throw new Exception("Style resolution requires theme tokens");
+		if (tokens == null) throw Exception("Style resolution requires theme tokens");
 		this.tokens = tokens;
 		tokensRevision = revision;
 	}
@@ -847,7 +847,7 @@ internal class StyleResolver {
 	 * The LayoutStyle fields applyLocal checks: every style field, unless a new one has no style property yet
 	 * (`assigned` is the record of them, not a field to apply).
 	 */
-	public static var localFieldsHandled(default, null):Int = LocalAllGroups;
+	public static private(set) var localFieldsHandled:Int = LocalAllGroups;
 
 	/** Applies the fields the widget's style assigned, over the theme's and stylesheet's rules. */
 	function applyLocal(result:StyleBuilder, local:Null<LayoutStyle>):Void {
@@ -974,7 +974,7 @@ internal class StyleResolver {
 		var animated = animatedValues.get(key);
 		if (animated == null) {
 			targets.set(key, next);
-			animated = new Signal(next);
+			animated = Signal(next);
 			animatedValues.set(key, animated);
 		} else if (previousTarget == null || !previousTarget.sameAs(next)) {
 			targets.set(key, next);
@@ -983,7 +983,7 @@ internal class StyleResolver {
 				animated.value = next;
 			} else {
 				var value = animated;
-				var animation = new StyleTransitionAnimation(value.value, next, transition.duration, transition.easing,
+				var animation = StyleTransitionAnimation(value.value, next, transition.duration, transition.easing,
 					step -> value.value = step, () -> {
 						value.value = next;
 						activeAnimations.remove(key);
@@ -993,7 +993,7 @@ internal class StyleResolver {
 			}
 		}
 		result.setDeclaration(animated.value, result.source(property));
-		if (applied == null) applied = new StyleResolverTransitions();
+		if (applied == null) applied = StyleResolverTransitions();
 		applied.keys.push(key);
 		applied.values.push(next);
 		applied.signals.push(animated);
@@ -1049,9 +1049,9 @@ internal class StyleResolverCacheEntry {
 	public final identityKeyed:Bool;
 	/** The scoped sheets it was resolved under, or null for none. */
 	public final scoped:Null<StyleScope>;
-	public var hasLocal(default, null):Bool = false;
+	public private(set) var hasLocal:Bool = false;
 	/** The local style when resolved, a copy the caller's later changes leave alone; meaningful when `hasLocal`. */
-	public var local(default, null):LayoutStyle = new LayoutStyle();
+	public private(set) var local:LayoutStyle = LayoutStyle();
 
 	public function new(target:StyleTarget, states:StyleState, parent:Null<ComputedStyle>, style:ComputedStyle,
 			localTextColor:Null<Color>, transitions:Null<StyleResolverTransitions>, identityKeyed:Bool = false,
@@ -1092,7 +1092,7 @@ class StyleTransition {
 	 */
 	public function new(property:StylePropertyBase, duration:Float, easing:Easing = Easing.EaseOut) {
 		if (property == null || duration < 0.0)
-			throw new Exception("Style transitions require a property, duration, and valid easing");
+			throw Exception("Style transitions require a property, duration, and valid easing");
 		this.property = property;
 		this.duration = duration;
 		this.easing = easing;

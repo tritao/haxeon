@@ -11,7 +11,7 @@ class SurfaceFrameTiming {
 	public final callbackSeconds:Float;
 
 	/** When drawing was submitted, or null until `markSubmitted`. */
-	public var submittedSeconds(default, null):Null<Float>;
+	public private(set) var submittedSeconds:Null<Float>;
 
 	final surface:Surface;
 

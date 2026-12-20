@@ -12,43 +12,43 @@ class Future<T> {
 	var cancellationRequested:Bool = false;
 	var callbacks:Null<Array<Outcome<T>->Void>> = null;
 	/** The settled outcome once complete, or `null` while pending. */
-	public var outcome(default, null):Null<Outcome<T>>;
+	public private(set) var outcome:Null<Outcome<T>>;
 
 	@:allow(std.async.Promise)
 	private function new() {}
 
 	/** Returns an already-settled `Future<T>` with `Success(value)`, without allocating a `Promise`. */
 	public static function resolved<T>(value:T):Future<T> {
-		final future = new Future<T>();
+		final future = Future<T>();
 		future.outcome = Success(value);
 		return future;
 	}
 
 	/** Returns an already-settled `Future<Void>` with `Success()`, without allocating a `Promise`. */
 	public static function resolvedVoid():Future<Void> {
-		final future = new Future<Void>();
+		final future = Future<Void>();
 		future.outcome = Success();
 		return future;
 	}
 
 	/** Returns an already-settled `Future<T>` with `outcome`, without allocating a `Promise`. */
 	public static function fromOutcome<T>(outcome:Outcome<T>):Future<T> {
-		if (outcome == null) throw new Exception("Future outcome cannot be null");
-		final future = new Future<T>();
+		if (outcome == null) throw Exception("Future outcome cannot be null");
+		final future = Future<T>();
 		future.outcome = outcome;
 		return future;
 	}
 
 	/** Returns an already-settled `Future<T>` with `Cancelled`, without allocating a `Promise`. */
 	public static function cancelled<T>():Future<T> {
-		final future = new Future<T>();
+		final future = Future<T>();
 		future.outcome = Cancelled;
 		return future;
 	}
 
 	/** Returns an already-settled `Future<T>` with `Stopped`, without allocating a `Promise`. */
 	public static function stopped<T>():Future<T> {
-		final future = new Future<T>();
+		final future = Future<T>();
 		future.outcome = Stopped;
 		return future;
 	}
@@ -61,7 +61,7 @@ class Future<T> {
 		final count = futures.length;
 		if (count == 0)
 			return resolved([]);
-		final promise = new Promise<Array<T>>();
+		final promise = Promise<Array<T>>();
 		final results:Array<Null<T>> = [];
 		for (_ in 0...count)
 			results.push(null);
@@ -106,7 +106,7 @@ class Future<T> {
 	 * settlements. An empty array remains pending.
 	 */
 	public static function race<T>(futures:Array<Future<T>>):Future<T> {
-		final promise = new Promise<T>();
+		final promise = Promise<T>();
 		promise.setControls(() -> {
 			for (future in futures)
 				future.cancel();
@@ -128,7 +128,7 @@ class Future<T> {
 		final count = futures.length;
 		if (count == 0)
 			return cancelled();
-		final promise = new Promise<T>();
+		final promise = Promise<T>();
 		var remaining = count;
 		var sawCancelled = false;
 		promise.setControls(() -> {
@@ -161,7 +161,7 @@ class Future<T> {
 
 	/** Calls `callback` with the outcome once the future settles, or now when it has. Returns the future, to chain. */
 	public function onComplete(@:escaping callback:Outcome<T>->Void):Future<T> {
-		if (callback == null) throw new Exception("Future callback cannot be null");
+		if (callback == null) throw Exception("Future callback cannot be null");
 		if (outcome != null) callback(outcome);
 		else {
 			var list = callbacks;

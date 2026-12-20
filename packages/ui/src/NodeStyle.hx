@@ -107,7 +107,7 @@ struct NodeStyle implements Diffable implements Equatable {
 
 	static final DefaultAxis:LayoutAxis = LayoutAxis.fit();
 
-	static final DefaultPadding:Insets = new Insets(0.0, 0.0, 0.0, 0.0);
+	static final DefaultPadding:Insets = Insets(0.0, 0.0, 0.0, 0.0);
 
 	static final DefaultBackground:Color = Color.rgba(0.0, 0.0, 0.0, 0.0);
 
@@ -149,7 +149,7 @@ struct NodeStyle implements Diffable implements Equatable {
 
 	/** `style` resolved: every field, as it holds it. */
 	public static function of(style:LayoutStyle):NodeStyle {
-		var result = new NodeStyle {
+		var result = NodeStyle {
 			width = style.width,
 			height = style.height,
 			aspectRatio = style.aspectRatio,

@@ -36,10 +36,10 @@ import haxeon.ui.theme.ThemeTokens;
  */
 struct PropertyInspector implements Stateful<PropertyInspectorMount> implements Equatable {
 	/** The kind of component it is, "property-inspector". */
-	public static final Kind = new StyleType("property-inspector");
+	public static final Kind = StyleType("property-inspector");
 
 	/** The class of a section's header button. */
-	public static final SectionHeaderClass = new StyleClass("inspector-section-header");
+	public static final SectionHeaderClass = StyleClass("inspector-section-header");
 
 	/** The theme's rules for section headers, over its tokens. */
 	public static final Rules:Array<StyleRule> = [
@@ -110,21 +110,21 @@ struct PropertyInspector implements Stateful<PropertyInspectorMount> implements 
 			scrollable:Bool = true,
 			showScrollbar:Bool = true,
 			?onSectionExpanded:String->Bool->Void) {
-		this.registry = registry == null ? new PropertyEditorRegistry() : registry;
+		this.registry = registry == null ? PropertyEditorRegistry() : registry;
 		this.sections = sections == null ? groupDescriptors(descriptors == null ? [] : descriptors) : sections.copy();
-		if (this.sections.length == 0) throw new Exception("Property inspectors require at least one section");
+		if (this.sections.length == 0) throw Exception("Property inspectors require at least one section");
 		this.descriptors = collectDescriptors(this.sections);
 		if (descriptors != null && sections != null) validateDescriptorSet(descriptors, this.descriptors);
 		this.style = defaultStyle().overriddenBy(style);
 		this.controller = controller;
 		this.label = label == null ? "Inspector" : label;
-		var sectionIds:Map<String, Bool> = new Map(), descriptorIds:Map<String, Bool> = new Map();
+		var sectionIds:Map<String, Bool> = Map(), descriptorIds:Map<String, Bool> = Map();
 		for (section in this.sections) {
-			if (sectionIds.exists(section.id)) throw new Exception("Inspector section IDs must be unique");
+			if (sectionIds.exists(section.id)) throw Exception("Inspector section IDs must be unique");
 			sectionIds.set(section.id, true);
 			for (descriptor in section.descriptors) {
 				if (descriptorIds.exists(descriptor.id))
-					throw new Exception("Inspector descriptor IDs must be unique across sections");
+					throw Exception("Inspector descriptor IDs must be unique across sections");
 				descriptorIds.set(descriptor.id, true);
 			}
 		}
@@ -152,7 +152,7 @@ struct PropertyInspector implements Stateful<PropertyInspectorMount> implements 
 	}
 
 	public function createState(context:BuildContext):PropertyInspectorMount {
-		var mount = new PropertyInspectorMount();
+		var mount = PropertyInspectorMount();
 		mount.controllerOf(this).take(sections);
 		return mount;
 	}
@@ -167,26 +167,26 @@ struct PropertyInspector implements Stateful<PropertyInspectorMount> implements 
 		var result = {var children: Array<Keyed> = [];
 		for (section in sections) {
 			var expanded = state.isExpanded(section.id), id = section.id;
-			var header = new PropertyInspectorSectionHeader("header", section.label, expanded, () -> {
+			var header = PropertyInspectorSectionHeader("header", section.label, expanded, () -> {
 				if (state.setExpanded(id, !expanded) && onSectionExpanded != null) onSectionExpanded(id, !expanded);
 			});
-			children.push(new Keyed("section:" + section.id + ":header", header));
-			if (expanded) children.push(new Keyed("section:" + section.id + ":body",
-				new PropertyEditor(section.descriptors, null, registry, enabled, labelWidth,
+			children.push(Keyed("section:" + section.id + ":header", header));
+			if (expanded) children.push(Keyed("section:" + section.id + ":body",
+				PropertyEditor(section.descriptors, null, registry, enabled, labelWidth,
 				stackedRows, searchQuery, false, state.editState(section.id))));
 		}
-		var contentStyle = scrollable ? new LayoutStyle() : style;
+		var contentStyle = scrollable ? LayoutStyle() : style;
 		if (scrollable) {
 			contentStyle.width = LayoutAxis.grow();
 			contentStyle.height = LayoutAxis.fit();
 		}
 		contentStyle.childGap = 6.0;
-		var content = new Column(children, contentStyle);
-		if (scrollable) new ScrollView(content, style, ScrollAxis.Vertical, state.scroll,
+		var content = Column(children, contentStyle);
+		if (scrollable) ScrollView(content, style, ScrollAxis.Vertical, state.scroll,
 			showScrollbar:, label:).build(context);
 		else {
-			var group = new haxeon.ui.core.RootModifier();
-			group.semantics = new Semantics(AccessibilityRole.Group, label);
+			var group = haxeon.ui.core.RootModifier();
+			group.semantics = Semantics(AccessibilityRole.Group, label);
 			context.build(content, group);
 		}
 		};
@@ -198,9 +198,9 @@ struct PropertyInspector implements Stateful<PropertyInspectorMount> implements 
 		var ids:Array<String> = [];
 		var labels:Array<String> = [];
 		var groups:Array<Array<PropertyDescriptor>> = [];
-		var groupOf:Map<String, Int> = new Map();
+		var groupOf:Map<String, Int> = Map();
 		for (descriptor in descriptors == null ? [] : descriptors) {
-			if (descriptor == null) throw new Exception("Inspector descriptors cannot be null");
+			if (descriptor == null) throw Exception("Inspector descriptors cannot be null");
 			var category = descriptor.category == null
 				|| descriptor.category.isEmpty() ? "General" : descriptor.category;
 			var id = category == "General" ? "general" : "category:" + category;
@@ -214,31 +214,31 @@ struct PropertyInspector implements Stateful<PropertyInspectorMount> implements 
 			}
 			groups[group].push(descriptor);
 		}
-		return [for (index in 0...groups.length) new PropertyInspectorSection(ids[index], labels[index],
+		return [for (index in 0...groups.length) PropertyInspectorSection(ids[index], labels[index],
 			groups[index])];
 	}
 
 	static function collectDescriptors(sections:Array<PropertyInspectorSection>):Array<PropertyDescriptor> {
 		var result:Array<PropertyDescriptor> = [];
-		for (section in sections) if (section == null) throw new Exception("Inspector sections cannot be null");
+		for (section in sections) if (section == null) throw Exception("Inspector sections cannot be null");
 		else for (descriptor in section.descriptors) result.push(descriptor);
 		return result;
 	}
 
 	static function validateDescriptorSet(expected:Array<PropertyDescriptor>, actual:Array<PropertyDescriptor>):Void {
-		if (expected.length != actual.length) throw new Exception("Inspector descriptors must match its sections");
-		var ids:Map<String, Bool> = new Map();
+		if (expected.length != actual.length) throw Exception("Inspector descriptors must match its sections");
+		var ids:Map<String, Bool> = Map();
 		for (descriptor in expected) {
 			if (descriptor == null
-				|| ids.exists(descriptor.id)) throw new Exception("Inspector descriptor IDs must be unique");
+				|| ids.exists(descriptor.id)) throw Exception("Inspector descriptor IDs must be unique");
 			ids.set(descriptor.id, true);
 		}
 		for (descriptor in actual) if (!ids.exists(descriptor.id))
-			throw new Exception("Inspector descriptors must match its sections");
+			throw Exception("Inspector descriptors must match its sections");
 	}
 
 	static function defaultStyle():LayoutStyle {
-		var result = new LayoutStyle {width = LayoutAxis.grow(), height = LayoutAxis.grow()};
+		var result = LayoutStyle {width = LayoutAxis.grow(), height = LayoutAxis.grow()};
 		return result;
 	}
 }
@@ -257,11 +257,11 @@ private class PropertyInspectorSectionHeader implements View {
 	}
 
 	public function build(context:BuildContext):ViewRoot {
-		var style = new LayoutStyle();
+		var style = LayoutStyle();
 		style.width = LayoutAxis.grow();
 		// Keep the header's text inside its available width when the dock narrows.
 		style.clipHorizontal = true;
-		var button = new Button(label,
+		var button = Button(label,
 			style,
 			onToggle,
 			variant: ButtonVariant.Secondary,
@@ -282,7 +282,7 @@ private class PropertyInspectorMount {
 		var given = view.controller;
 		if (given != null) return given;
 		var kept = own;
-		if (kept == null) own = kept = new PropertyInspectorController();
+		if (kept == null) own = kept = PropertyInspectorController();
 		return kept;
 	}
 }
@@ -299,17 +299,17 @@ class PropertyInspectorController implements Observable {
 	 * from input, so `isExpanded` readers track it; `take` only drops entries in place, during the build that the
 	 * description change makes anyway.
 	 */
-	var overrides:Map<String, Bool> = new Map();
+	var overrides:Map<String, Bool> = Map();
 	/** What each described section's description says, as of the latest build. */
-	@:unobservable var given:Map<String, Bool> = new Map();
-	@:unobservable final editors:Map<String, PropertyEditorState> = new Map();
+	@:unobservable var given:Map<String, Bool> = Map();
+	@:unobservable final editors:Map<String, PropertyEditorState> = Map();
 
 	/** The inspector's scroll position, or its parent's when the parent scrolls it (`PropertyInspector.scrollable` false). */
 	@:unobservable public final scroll:ScrollController;
 
 	/** A state with every section as its description gives, scrolled by `scroll`, or by a scroll position of its own. */
 	public function new(?scroll:ScrollController) {
-		this.scroll = scroll == null ? new ScrollController() : scroll;
+		this.scroll = scroll == null ? ScrollController() : scroll;
 	}
 
 	/**
@@ -317,7 +317,7 @@ class PropertyInspectorController implements Observable {
 	 * toggle, and one that is gone its edit state. It runs inside the build, so it writes no field a reader tracks.
 	 */
 	internal function take(sections:Array<PropertyInspectorSection>):Void {
-		var next:Map<String, Bool> = new Map();
+		var next:Map<String, Bool> = Map();
 		for (section in sections) next.set(section.id, section.expanded);
 		var toggled = overrides;
 		for (id in [for (id in toggled.keys()) id]) if (next.get(id) != given.get(id)) toggled.remove(id);
@@ -355,7 +355,7 @@ class PropertyInspectorController implements Observable {
 	internal function editState(id:String):PropertyEditorState {
 		var kept = editors.get(id);
 		if (kept != null) return kept;
-		var made = new PropertyEditorState();
+		var made = PropertyEditorState();
 		editors.set(id, made);
 		return made;
 	}

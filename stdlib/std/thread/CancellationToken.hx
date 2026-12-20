@@ -23,7 +23,7 @@ class CancellationToken {
 	/** Throws a `RuntimeError` if cancellation has been requested. */
 	public function throwIfCancelled():Void {
 		if (state.cancelled.load())
-			throw new RuntimeError(RuntimeErrorKind.InvalidState, "Operation was cancelled");
+			throw RuntimeError(RuntimeErrorKind.InvalidState, "Operation was cancelled");
 	}
 
 	/**
@@ -32,7 +32,7 @@ class CancellationToken {
 	 */
 	public function onCancel(@:escaping callback:Void->Void):Disposable {
 		if (callback == null)
-			throw new Exception("cancellation callback must not be null");
+			throw Exception("cancellation callback must not be null");
 		return state.register(callback);
 	}
 }
@@ -45,12 +45,12 @@ class CancellationToken {
  */
 @:threadSafe
 class CancellationSource {
-	final state = new CancellationState();
+	final state = CancellationState();
 	final sharedToken:CancellationToken;
 
 	/** Creates an uncancelled source. */
 	public function new()
-		sharedToken = new CancellationToken(state);
+		sharedToken = CancellationToken(state);
 
 	/** Returns the read-only `CancellationToken` observed by workers. */
 	public function token():CancellationToken
@@ -70,8 +70,8 @@ class CancellationSource {
 
 @:threadSafe
 internal class CancellationState {
-	public final cancelled = new AtomicBool(false);
-	final mutex = new Mutex();
+	public final cancelled:AtomicBool = AtomicBool(false);
+	final mutex:Mutex = Mutex();
 	final listeners:Array<CancellationRegistration> = [];
 
 	public function new() {}
@@ -87,7 +87,7 @@ internal class CancellationState {
 		if (cancelled.load()) {
 			runNow = true;
 		} else {
-			final entry = new CancellationRegistration(this, callback);
+			final entry = CancellationRegistration(this, callback);
 			listeners.push(entry);
 			registration = entry;
 		}
@@ -143,7 +143,7 @@ internal class CancellationState {
 
 @:threadSafe
 internal class CancellationRegistration implements Disposable {
-	public static final inert:Disposable = new CancellationRegistration(null, null);
+	public static final inert:Disposable = CancellationRegistration(null, null);
 
 	final state:Null<CancellationState>;
 	public var callback:Null<Void->Void>;

@@ -25,7 +25,7 @@ struct InkOverflow implements Hashable {
 			bottom:Float = 0.0) {
 		if (!left.isFinite() || left < 0.0 || !top.isFinite() || top < 0.0 || !right.isFinite()
 			|| right < 0.0 || !bottom.isFinite() || bottom < 0.0)
-			throw new Exception("VisualEffect ink overflow must be finite and non-negative");
+			throw Exception("VisualEffect ink overflow must be finite and non-negative");
 		this.left = left;
 		this.top = top;
 		this.right = right;
@@ -34,13 +34,13 @@ struct InkOverflow implements Hashable {
 
 	/** No overflow. */
 	public static function zero():InkOverflow
-		return new InkOverflow();
+		return InkOverflow();
 
 	/** Adds sequential effect extents. */
 	public function added(other:Null<InkOverflow>):InkOverflow {
 		if (other == null)
 			return this;
-		return new InkOverflow(left + other.left, top + other.top,
+		return InkOverflow(left + other.left, top + other.top,
 			right + other.right, bottom + other.bottom);
 	}
 

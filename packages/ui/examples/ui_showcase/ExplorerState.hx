@@ -43,12 +43,12 @@ class ExplorerState implements Observable {
 	public var windowChromeStatus:String = "Open a second window to interact with custom chrome.";
 
 	public function new() {
-		inspector = new InspectorState();
-		controls = new ControlsDemoState();
-		gestures = new GestureDemoState();
-		overlays = new OverlayState();
-		live = new LiveReadings();
-		listScroll = new ScrollController();
-		listController = new ListController();
+		inspector = InspectorState();
+		controls = ControlsDemoState();
+		gestures = GestureDemoState();
+		overlays = OverlayState();
+		live = LiveReadings();
+		listScroll = ScrollController();
+		listController = ListController();
 	}
 }

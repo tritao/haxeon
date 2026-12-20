@@ -6,7 +6,7 @@ import std.bytes.BytesBuffer;
 /** Incremental Server-Sent Events decoder. Chunks may split lines, multi-byte characters and events. */
 internal class SseParser {
 	final onEvent:(name:String, data:String) -> Void;
-	var pending:BytesBuffer = new BytesBuffer();
+	var pending:BytesBuffer = BytesBuffer();
 	var pendingLength = 0;
 	var eventName = "";
 	var dataLines:Array<String> = [];
@@ -50,7 +50,7 @@ internal class SseParser {
 
 	function takeLine():String {
 		var bytes = pending.getBytes();
-		pending = new BytesBuffer();
+		pending = BytesBuffer();
 		pendingLength = 0;
 		var length = bytes.length;
 		if (length > 0 && bytes.get(length - 1) == 13)

@@ -11,9 +11,9 @@ import haxeon.ui.core.View;
 /** Horizontal composition over a generic box render node. */
 struct Row implements View implements Equatable {
 	/** The style type of its node, "row". */
-	public static final Kind = new StyleType("row");
+	public static final Kind = StyleType("row");
 
-	static final SlotKey = new Key("row");
+	static final SlotKey = Key("row");
 
 	final children:Array<Keyed>;
 	final styleId:Null<String>;
@@ -31,7 +31,7 @@ struct Row implements View implements Equatable {
 	public function new(children:Array<Keyed>, ?style:LayoutStyle, ?styleId:String) {
 		this.styleId = styleId;
 		this.children = children == null ? EmptyChildren : children;
-		this.style = style ?? new LayoutStyle();
+		this.style = style ?? LayoutStyle();
 		this.style.direction = LayoutDirection.LeftToRight;
 	}
 

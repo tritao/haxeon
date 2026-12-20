@@ -30,10 +30,10 @@ class DspEngine implements Disposable {
 
 	/** A renderer configured by `options`, or the defaults. */
 	public static function create(?options:DspEngineOptions):DspEngine {
-		var actual = options == null ? new DspEngineOptions() : options;
+		var actual = options == null ? DspEngineOptions() : options;
 		var made = NativeKitAudio.nk_audio_dsp_engine_create(actual.nativeValue());
 		AudioResult.check(made.status, "audio.dsp.engine.create");
-		return new DspEngine(made.out_engine);
+		return DspEngine(made.out_engine);
 	}
 
 	internal function nativeHandle():DspEngineHandle {
@@ -49,7 +49,7 @@ class DspEngine implements Disposable {
 		var made = NativeKitAudio.nk_audio_dsp_instrument_create_from_patch(value,
 			patch.nativeHandle());
 		AudioResult.check(made.status, "audio.dsp.instrument.create");
-		var result = new DspInstrument(made.out_instrument);
+		var result = DspInstrument(made.out_instrument);
 		instruments.push(result);
 		return result;
 	}
@@ -59,7 +59,7 @@ class DspEngine implements Disposable {
 		ensureLive();
 		var made = NativeKitAudio.nk_audio_dsp_instrument_create_from_sample(value, options, samples);
 		AudioResult.check(made.status, "audio.dsp.instrument.sample");
-		var result = new DspInstrument(made.out_instrument);
+		var result = DspInstrument(made.out_instrument);
 		instruments.push(result);
 		return result;
 	}
@@ -71,7 +71,7 @@ class DspEngine implements Disposable {
 		var made = NativeKitAudio.nk_audio_dsp_instrument_create_from_soundfont(value,
 			font.nativeHandle(), preset, gain);
 		AudioResult.check(made.status, "audio.dsp.instrument.soundfont");
-		var result = new DspInstrument(made.out_instrument);
+		var result = DspInstrument(made.out_instrument);
 		instruments.push(result);
 		return result;
 	}
@@ -79,7 +79,7 @@ class DspEngine implements Disposable {
 	/** Configure bounded voice stealing before attachment or playback. */
 	public function setVoicePolicy(tailVoices:Int = 8, fadeFrames:Int = 240):Void {
 		ensureLive();
-		var policy = new NativeDspVoicePolicyOptions {
+		var policy = NativeDspVoicePolicyOptions {
 			struct_size = NativeDspVoicePolicyOptions.byteSize(),
 			steal_enabled = 1,
 			tail_voices = tailVoices,
@@ -93,7 +93,7 @@ class DspEngine implements Disposable {
 	public function noteOn(instrument:DspInstrument, note:Int, velocity:Float,
 			startFrame:Int64, holdFrames:Int64, priority:Int = 0):Int64 {
 		var token = tryNoteOn(instrument, note, velocity, startFrame, holdFrames, priority);
-		if (token == null) throw new NativeKitException(Busy, "audio.dsp.engine.noteOn",
+		if (token == null) throw NativeKitException(Busy, "audio.dsp.engine.noteOn",
 			NativeResult.ErrorQueueFull.rawValue);
 		return cast token;
 	}
@@ -103,7 +103,7 @@ class DspEngine implements Disposable {
 		ensureLive();
 		if (instrument == null) throw BindingError.invalidArgument("DspEngine.tryNoteOn",
 			"DSP note instrument must not be null");
-		var options = new NativeDspNoteOptions {
+		var options = NativeDspNoteOptions {
 			struct_size = NativeDspNoteOptions.byteSize(),
 			note = note,
 			velocity = velocity,
@@ -131,7 +131,7 @@ class DspEngine implements Disposable {
 		var nativeEvents:Array<NativeDspTransportEvent> = [];
 		var bars:Array<Float> = [];
 		for (section in sections) {
-			var prepared = new NativeDspTransportSection {
+			var prepared = NativeDspTransportSection {
 				length_frames = section.lengthFrames,
 				event_offset = nativeEvents.length,
 				event_count = section.events.length,
@@ -140,7 +140,7 @@ class DspEngine implements Disposable {
 			};
 			nativeSections.push(prepared);
 			for (event in section.events) {
-				var item = new NativeDspTransportEvent {
+				var item = NativeDspTransportEvent {
 					frame = event.frame,
 					kind = event.kind.rawValue,
 					note_id = event.noteId,
@@ -156,7 +156,7 @@ class DspEngine implements Disposable {
 		}
 		var result = NativeKitAudio.nk_audio_dsp_engine_prepare_transport(value, nativeSections, nativeEvents, bars);
 		AudioResult.check(result.status, "audio.dsp.transport.prepare");
-		return new DspTransport(this, result.out_program_id);
+		return DspTransport(this, result.out_program_id);
 	}
 
 	/** Moves the playing score to `section` at its next bar. */
@@ -182,7 +182,7 @@ class DspEngine implements Disposable {
 	/** A consistent snapshot of the playing score and the engine's counters. */
 	public function runtimeStatus():DspRuntimeStatus {
 		ensureLive();
-		var status = new NativeDspRuntimeStatus();
+		var status = NativeDspRuntimeStatus();
 		status.struct_size = NativeDspRuntimeStatus.byteSize();
 		var result = NativeKitAudio.nk_audio_dsp_engine_get_runtime_status(value, status);
 		AudioResult.check(result.status, "audio.dsp.runtime.status");

@@ -1,6 +1,7 @@
 package std;
 
 import std.StackTrace;
+import std.ValueException;
 
 /**
 	The base of what code throws (docs/design/ERROR_MODEL.md): a misuse throws an `Exception`, and an expected failure is a
@@ -12,7 +13,7 @@ import std.StackTrace;
 **/
 class Exception {
 	/** What went wrong, as the exception was made with. */
-	public var message(default, null):String;
+	public private(set) var message:String;
 
 	/**
 	 * The call stack where the exception was made, innermost frame first; for one made for a thrown value, where that
@@ -29,16 +30,16 @@ class Exception {
 	#end
 
 	/** The exception this one was thrown for, in a chain: what was caught when this was made, or null. */
-	public var previous(default, null):Null<Exception>;
+	public private(set) var previous:Null<Exception>;
 
 	/** The value that was thrown: the exception itself, unless it wraps another thrown value. */
-	public var native(default, null):Dynamic;
+	public private(set) var native:Dynamic;
 
 	/** The thrown exception, or a `ValueException` wrapping a thrown value that is no exception. */
 	@:noCompletion static function caught(value:Dynamic):Exception {
 		if (value is Exception)
 			return (value:Exception);
-		return new ValueException(value, null, value);
+		return ValueException(value, null, value);
 	}
 
 	/** The value a catch of a type outside `Exception` tests: `caught(value).unwrap()`, without wrapping a value first. */

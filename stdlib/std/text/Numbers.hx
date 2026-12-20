@@ -14,7 +14,7 @@ import runtime.FloatBits;
  */
 function fixed(value:Float, digits:Int):String {
 	if (digits < 0 || digits > 20)
-		throw new Exception('$digits digits after the point is not from 0 to 20');
+		throw Exception('$digits digits after the point is not from 0 to 20');
 	if (!value.isFinite() || value.abs() >= 1e21)
 		return '$value';
 	// The value is mantissa * 2^exponent exactly, with mantissa below 2^53 and, below 1e21, exponent at most 17.
@@ -88,7 +88,7 @@ function fixed(value:Float, digits:Int):String {
 			high++;
 		}
 	}
-	var text = new StringBuilder();
+	var text = StringBuilder();
 	if (value < 0 && (low != 0 || middle != 0 || high != 0 || head != 0 || tail != 0))
 		text.appendChar("-".code);
 	if (high != 0) {

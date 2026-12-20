@@ -20,7 +20,7 @@ import haxeon.ui.semantics.Semantics;
 
 /** Retained native 3D surface composited as an ordinary UI view. */
 class CubeView implements Stateful<CubeViewPainter> {
-	public static final Kind = new StyleType("cube-view");
+	public static final Kind = StyleType("cube-view");
 
 	public final key:String;
 	public final style:LayoutStyle;
@@ -33,7 +33,7 @@ class CubeView implements Stateful<CubeViewPainter> {
 			animated:Bool = false, speed:Float = 0.12) {
 		if (key == null || key.length == 0 || label == null || label.length == 0 || !rotation.isFinite()
 			|| !speed.isFinite() || speed <= 0.0)
-			throw new Exception("Cube views require a stable key, finite rotation, and accessible label");
+			throw Exception("Cube views require a stable key, finite rotation, and accessible label");
 		this.key = key;
 		this.rotation = rotation;
 		this.label = label;
@@ -46,19 +46,19 @@ class CubeView implements Stateful<CubeViewPainter> {
 		return Kind;
 
 	public function createState(context:BuildContext):CubeViewPainter
-		return new CubeViewPainter(context.animations, rotation, speed);
+		return CubeViewPainter(context.animations, rotation, speed);
 
 	public function body(context:BuildContext, painter:CubeViewPainter):ViewRoot {
 		var id = context.rootId("cube-view");
 		painter.configure(rotation, speed, animated);
 		var node = context.createNode(id, LayoutVisualKind.Custom, style);
-		node.semantics = new Semantics(AccessibilityRole.Image, label);
+		node.semantics = Semantics(AccessibilityRole.Image, label);
 		node.onPaint((canvas, geometry) -> painter.paint(canvas, geometry));
 		return node;
 	}
 
 	static function defaultStyle():LayoutStyle {
-		var result = new LayoutStyle {width = LayoutAxis.grow(), height = LayoutAxis.fixed(170.0), clipToParent = true};
+		var result = LayoutStyle {width = LayoutAxis.grow(), height = LayoutAxis.fixed(170.0), clipToParent = true};
 		return result;
 	}
 }
@@ -76,7 +76,7 @@ class CubeViewPainter implements Disposable {
 	public function new(scheduler:AnimationScheduler, rotation:Float, speed:Float) {
 		this.scheduler = scheduler;
 		baseRotation = rotation;
-		loop = new LoopAnimation(speed);
+		loop = LoopAnimation(speed);
 		animation = loop;
 		registration = null;
 		surface = ShowcaseCube.create();
@@ -98,7 +98,7 @@ class CubeViewPainter implements Disposable {
 		if (geometry.width <= 0.0 || geometry.height <= 0.0)
 			return;
 		ShowcaseCube.setRotation(surface, baseRotation + loop.phase * TwoPi);
-		canvas.drawSurface(surface, new Rect(0.0, 0.0, geometry.width, geometry.height));
+		canvas.drawSurface(surface, Rect(0.0, 0.0, geometry.width, geometry.height));
 	}
 
 	public function dispose():Void {

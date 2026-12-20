@@ -24,7 +24,7 @@ class AudioEmitter implements Disposable {
 	final voices:Array<Voice> = [];
 	final subscription:AudioEventSubscription;
 	var position:Vector3 = Vector3.zero();
-	var direction:Vector3 = new Vector3(0.0, 0.0, -1.0);
+	var direction:Vector3 = Vector3(0.0, 0.0, -1.0);
 	var velocity:Vector3 = Vector3.zero();
 	var disposed:Bool = false;
 
@@ -42,7 +42,7 @@ class AudioEmitter implements Disposable {
 	public function play(?overrides:AudioPlayOptions):Null<Voice> {
 		ensureLive();
 		reapDisposedVoices();
-		var merged = new AudioPlayOptions();
+		var merged = AudioPlayOptions();
 		if (overrides != null) {
 			merged.volume = overrides.volume;
 			merged.pitch = overrides.pitch;

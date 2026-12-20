@@ -29,20 +29,20 @@ import haxeon.ui.style.StyleState;
 /** Clipped Haxe scroll container translated from its persistent controller offset. */
 struct ScrollView implements Stateful<ScrollViewState> implements Equatable {
 	/** The style type of ScrollView's nodes, "scroll-view". */
-	public static final Kind = new StyleType("scroll-view");
+	public static final Kind = StyleType("scroll-view");
 
-	static final VerticalBarSlot = new Key("vertical-bar");
+	static final VerticalBarSlot = Key("vertical-bar");
 
-	static final HorizontalBarSlot = new Key("horizontal-bar");
+	static final HorizontalBarSlot = Key("horizontal-bar");
 
 	/** The ID style rules select it by, or null. */
 	public final styleId:Null<String>;
 
 	/** The style type of a scrollbar's track, "scrollbar-track". */
-	public static final ScrollbarTrackType = new StyleType("scrollbar-track");
+	public static final ScrollbarTrackType = StyleType("scrollbar-track");
 
 	/** The style type of a scrollbar's thumb, "scrollbar-thumb". */
-	public static final ScrollbarThumbType = new StyleType("scrollbar-thumb");
+	public static final ScrollbarThumbType = StyleType("scrollbar-thumb");
 
 	static inline var ScrollbarHitWidth:Float = 12.0;
 	// Extend only the thumb inward. Keep the painted strip and the rest of the track narrow.
@@ -97,20 +97,20 @@ struct ScrollView implements Stateful<ScrollViewState> implements Equatable {
 			?onTouchScrollStart:Void->Void, ?styleId:String) {
 		this.styleId = styleId;
 		if (child == null || (axis != ScrollAxis.Vertical && axis != ScrollAxis.Horizontal
-			&& axis != ScrollAxis.Both)) throw new Exception("ScrollView requires a child and a supported axis");
+			&& axis != ScrollAxis.Both)) throw Exception("ScrollView requires a child and a supported axis");
 		this.child = child;
 		this.axis = axis;
-		this.style = style ?? new LayoutStyle();
+		this.style = style ?? LayoutStyle();
 		this.controller = controller;
-		this.onScroll = onScroll == null ? null : new Handler(onScroll);
+		this.onScroll = onScroll == null ? null : Handler(onScroll);
 		this.showScrollbar = showScrollbar;
 		this.label = label;
 		this.fillViewport = fillViewport;
 		this.contentExtentProvider = contentExtentProvider;
 		this.scrollbarVisibility = scrollbarVisibility;
 		this.scrollbarOverlayHost = scrollbarOverlayHost;
-		this.onPullRefresh = onPullRefresh == null ? null : new Handler(onPullRefresh);
-		this.onTouchScrollStart = onTouchScrollStart == null ? null : new Handler(onTouchScrollStart);
+		this.onPullRefresh = onPullRefresh == null ? null : Handler(onPullRefresh);
+		this.onTouchScrollStart = onTouchScrollStart == null ? null : Handler(onTouchScrollStart);
 	}
 
 	public function kind():StyleType
@@ -130,17 +130,17 @@ struct ScrollView implements Stateful<ScrollViewState> implements Equatable {
 	}
 
 	public function createState(context:BuildContext):ScrollViewState
-		return new ScrollViewState();
+		return ScrollViewState();
 
 	public function body(context:BuildContext, state:ScrollViewState):ViewRoot {
 		var id = context.rootId("scroll");
 		var viewport = context.styled(id, LayoutVisualKind.Box,
-			new StyleIdentity(Kind, styleId), style);
+			StyleIdentity(Kind, styleId), style);
 		var computed = viewport.computedStyle;
 		// The scrollbars follow hover through the listeners below; a build only starts them from the current state.
 		var hovered = context.interactionStates.peek(id).contains(StyleState.Hovered);
 		viewport.focusable = true;
-		viewport.semantics = new Semantics(AccessibilityRole.ScrollArea, label,
+		viewport.semantics = Semantics(AccessibilityRole.ScrollArea, label,
 			actions: AccessibilityAction.ScrollForward | AccessibilityAction.ScrollBackward);
 		var viewportStyle = viewport.style;
 		viewportStyle.clipHorizontal = viewportStyle.clipHorizontal || axis == ScrollAxis.Horizontal
@@ -181,7 +181,7 @@ struct ScrollView implements Stateful<ScrollViewState> implements Equatable {
 			}
 		});
 
-		var contentStyle = new LayoutStyle();
+		var contentStyle = LayoutStyle();
 		// Explicit document extents must not become the viewport's minimum layout size.
 		// Keep that content outside parent flow; its provider owns the scroll range.
 		if (contentExtentProvider != null) contentStyle.positioning = LayoutPositioning.Absolute;
@@ -191,7 +191,7 @@ struct ScrollView implements Stateful<ScrollViewState> implements Equatable {
 		var translatedContent = context.createNode(context.rootId("scroll-content"), LayoutVisualKind.Box,
 			contentStyle);
 		var content = context.withStyleParent(computed, () -> {
-			return context.buildKeyed(new Key("content"), child);
+			return context.buildKeyed(Key("content"), child);
 		});
 		translatedContent.add(content);
 		viewport.add(translatedContent);
@@ -215,7 +215,7 @@ struct ScrollView implements Stateful<ScrollViewState> implements Equatable {
 			var h = horizontalVisibility;
 			if (h != null) h.setAvailable(controller.maxScrollX > 0 && controller.viewportWidth > 0);
 		}
-		translatedContent.scroll = new ContentScroll(controller, contentExtentProvider, settled);
+		translatedContent.scroll = ContentScroll(controller, contentExtentProvider, settled);
 		var lastOffsetX = controller.offsetX, lastOffsetY = controller.offsetY;
 		binding.attach(controller, context.animations, visibility, horizontalVisibility, _ -> {
 			// A scroll from input or an animation moves the window: tell the owner. An offset set while a view is
@@ -404,13 +404,13 @@ struct ScrollView implements Stateful<ScrollViewState> implements Equatable {
 		viewport.on(UiEventKind.KeyDown, handleKey);
 		viewport.on(UiEventKind.KeyRepeat, handleKey);
 		// A scrollbar hosted outside the viewport forwards its keys and wheel to the scroll view.
-		var forwardedKey = overlayHost == viewport ? null : new Handler(handleKey);
+		var forwardedKey = overlayHost == viewport ? null : Handler(handleKey);
 		if (scrollbar)
 			overlayHost.add(context.buildKeyed(VerticalBarSlot,
-				new Scrollbar(controller, visibility, true, forwardedKey)));
+				Scrollbar(controller, visibility, true, forwardedKey)));
 		if (horizontalVisibility != null)
 			overlayHost.add(context.buildKeyed(HorizontalBarSlot,
-				new Scrollbar(controller, horizontalVisibility, false, forwardedKey)));
+				Scrollbar(controller, horizontalVisibility, false, forwardedKey)));
 		return viewport;
 	}
 
@@ -419,31 +419,31 @@ struct ScrollView implements Stateful<ScrollViewState> implements Equatable {
 	static function buildScrollbar(context:BuildContext, controller:ScrollController,
 			visibility:ScrollbarVisibilityController, vertical:Bool, drag:ScrollbarDragState):RenderNode {
 		var name = vertical ? "vertical" : "horizontal";
-		var trackStyle = new LayoutStyle();
+		var trackStyle = LayoutStyle();
 		trackStyle.positioning = LayoutPositioning.Absolute;
 		// Above ordinary content, below selection popups (z-index 10).
 		trackStyle.zIndex = 4;
 
 		var track = context.createNode(context.rootId(name + "-scrollbar-track"), LayoutVisualKind.Box, trackStyle);
 		// Layout places the track and the thumb from the controller, once the viewport and its content are laid out.
-		track.placer = new ScrollbarPlacer(controller, vertical, false, ScrollbarHitWidth + ThumbPadding,
+		track.placer = ScrollbarPlacer(controller, vertical, false, ScrollbarHitWidth + ThumbPadding,
 			ScrollbarInset);
-		track.setStyleIdentity(new StyleIdentity(ScrollbarTrackType));
-		var thumbStyle = new LayoutStyle {positioning = LayoutPositioning.Absolute, zIndex = 5};
+		track.setStyleIdentity(StyleIdentity(ScrollbarTrackType));
+		var thumbStyle = LayoutStyle {positioning = LayoutPositioning.Absolute, zIndex = 5};
 		var thumbId = context.id(name + "-scrollbar-thumb");
 		var thumb = context.createNode(thumbId, LayoutVisualKind.Box, thumbStyle);
-		thumb.placer = new ScrollbarPlacer(controller, vertical, true, ScrollbarHitWidth + ThumbPadding,
+		thumb.placer = ScrollbarPlacer(controller, vertical, true, ScrollbarHitWidth + ThumbPadding,
 			ScrollbarInset);
 		// Focus skips it while its placer hides it, when there is nothing to scroll.
 		thumb.focusable = true;
-		thumb.setStyleIdentity(new StyleIdentity(ScrollbarThumbType));
-		thumb.semantics = new Semantics(AccessibilityRole.Slider,
+		thumb.setStyleIdentity(StyleIdentity(ScrollbarThumbType));
+		thumb.semantics = Semantics(AccessibilityRole.Slider,
 			vertical ? "Vertical scroll position" : "Horizontal scroll position",
 			actions: AccessibilityAction.Increment | AccessibilityAction.Decrement, numericMinimum: 0.0,
 			orientation: vertical ? AccessibilityOrientation.Vertical : AccessibilityOrientation.Horizontal);
 		// The position and its range follow the offset and metrics layout settles.
 		thumb.liveSemantics = controller.scrollbarSemantics(vertical);
-		var visualStyle = new LayoutStyle();
+		var visualStyle = LayoutStyle();
 		visualStyle.positioning = LayoutPositioning.Absolute;
 		visualStyle.radiusTopLeft = visualStyle.radiusTopRight = 5.0;
 		visualStyle.radiusBottomLeft = visualStyle.radiusBottomRight = 5.0;
@@ -455,7 +455,7 @@ struct ScrollView implements Stateful<ScrollViewState> implements Equatable {
 		// The parent bounds contain the padded thumb. Only the narrow rail behind it
 		// takes input elsewhere, so buttons beside the scrollbar remain reachable.
 		track.hitTestSelf = false;
-		var railStyle = new LayoutStyle {positioning = LayoutPositioning.Absolute};
+		var railStyle = LayoutStyle {positioning = LayoutPositioning.Absolute};
 		railStyle.radiusTopLeft = railStyle.radiusTopRight = ScrollbarHitWidth * 0.5;
 		railStyle.radiusBottomLeft = railStyle.radiusBottomRight = ScrollbarHitWidth * 0.5;
 		railStyle.width = vertical ? LayoutAxis.fixed(ScrollbarHitWidth) : LayoutAxis.grow();
@@ -604,7 +604,7 @@ struct ScrollView implements Stateful<ScrollViewState> implements Equatable {
  */
 internal struct Scrollbar implements Stateful<ScrollbarDragState> implements Equatable {
 	/** The kind of component it is, "scrollbar". */
-	public static final Kind = new StyleType("scrollbar");
+	public static final Kind = StyleType("scrollbar");
 
 	final controller:Shared<ScrollController>;
 	final visibility:Shared<ScrollbarVisibilityController>;
@@ -613,8 +613,8 @@ internal struct Scrollbar implements Stateful<ScrollbarDragState> implements Equ
 
 	public function new(controller:ScrollController, visibility:ScrollbarVisibilityController,
 			vertical:Bool, forwardKey:Null<Handler<UiEvent->Void>>) {
-		this.controller = new Shared(controller);
-		this.visibility = new Shared(visibility);
+		this.controller = Shared(controller);
+		this.visibility = Shared(visibility);
 		this.vertical = vertical;
 		this.forwardKey = forwardKey;
 	}
@@ -623,7 +623,7 @@ internal struct Scrollbar implements Stateful<ScrollbarDragState> implements Equ
 		return Kind;
 
 	public function createState(context:BuildContext):ScrollbarDragState
-		return new ScrollbarDragState();
+		return ScrollbarDragState();
 
 	public function body(context:BuildContext, drag:ScrollbarDragState):ViewRoot {
 		var controller = this.controller.value, visibility = this.visibility.value;
@@ -652,10 +652,10 @@ internal struct Scrollbar implements Stateful<ScrollbarDragState> implements Equ
  */
 class ScrollViewState implements Disposable implements BuildCallbacks {
 	var ownController:Null<ScrollController> = null;
-	internal final binding = new ScrollBinding();
-	internal final visibility = new ScrollbarVisibilityController();
+	internal final binding = ScrollBinding();
+	internal final visibility = ScrollbarVisibilityController();
 	var horizontal:Null<ScrollbarVisibilityController> = null;
-	internal final touch = new TouchScrollState();
+	internal final touch = TouchScrollState();
 
 	internal function new() {}
 
@@ -663,7 +663,7 @@ class ScrollViewState implements Disposable implements BuildCallbacks {
 	internal function controller():ScrollController {
 		var current = ownController;
 		if (current != null) return current;
-		var made = new ScrollController();
+		var made = ScrollController();
 		ownController = made;
 		return made;
 	}
@@ -671,7 +671,7 @@ class ScrollViewState implements Disposable implements BuildCallbacks {
 	internal function horizontalVisibility():ScrollbarVisibilityController {
 		var current = horizontal;
 		if (current != null) return current;
-		var made = new ScrollbarVisibilityController();
+		var made = ScrollbarVisibilityController();
 		horizontal = made;
 		return made;
 	}
@@ -713,7 +713,7 @@ internal class TouchScrollState {
 	public var startY:Float = 0.0;
 	public var lastX:Float = 0.0;
 	public var lastY:Float = 0.0;
-	public final velocity:VelocityTracker = new VelocityTracker();
+	public final velocity:VelocityTracker = VelocityTracker();
 	public function new() {}
 
 	public function begin(pointer:Int, x:Float, y:Float, atTop:Bool):Void {

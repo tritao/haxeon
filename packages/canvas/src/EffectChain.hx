@@ -13,14 +13,14 @@ class EffectChain {
 		if (effects != null)
 			for (effect in effects) {
 				if (effect == null)
-					throw new Exception("VisualEffect chains cannot contain null effects");
+					throw Exception("VisualEffect chains cannot contain null effects");
 				this.effects.push(effect.copy());
 			}
 	}
 
 	/** A chain of no effects. */
 	public static function empty():EffectChain
-		return new EffectChain();
+		return EffectChain();
 
 	/** Registered on demand by `EffectChain.of` so apps without effects tree-shake interpolation. */
 	@:allow(haxeon.ui.style.StyleProperty)
@@ -30,12 +30,12 @@ class EffectChain {
 	public static function of(effects:Array<VisualEffect>):EffectChain {
 		if (effects != null && effects.length > 0 && interpolator == null)
 			interpolator = interpolate;
-		return new EffectChain(effects);
+		return EffectChain(effects);
 	}
 
 	/** A chain of the same effects. */
 	public function copy():EffectChain
-		return new EffectChain(effects);
+		return EffectChain(effects);
 
 	/** Whether `other` has equal effects in the same order. */
 	public function isEqual(other:EffectChain):Bool {
@@ -68,7 +68,7 @@ class EffectChain {
 				return amount < 0.5 ? left.copy() : right.copy();
 			result.push(from.interpolate(to, amount));
 		}
-		return new EffectChain(result);
+		return EffectChain(result);
 	}
 
 	/** Returns the total extent needed when the chain is applied in order. */
@@ -98,14 +98,14 @@ class EffectChain {
 				continue;
 			}
 			if (matrix != null) {
-				result.push(new ColorMatrixEffect(matrix));
+				result.push(ColorMatrixEffect(matrix));
 				matrix = null;
 			}
 			result.push(effect);
 		}
 		if (matrix != null)
-			result.push(new ColorMatrixEffect(matrix));
-		var chain = new EffectChain(result);
+			result.push(ColorMatrixEffect(matrix));
+		var chain = EffectChain(result);
 		chain.cachedNormalized = chain;
 		cachedNormalized = chain;
 		return chain;
@@ -120,7 +120,7 @@ class EffectChain {
 		for (effect in effects) {
 			var next = effect.colorMatrixOrNull();
 			if (next == null)
-				throw new Exception("This effect is not supported by the color-matrix pass");
+				throw Exception("This effect is not supported by the color-matrix pass");
 			result = multiply(next, result);
 		}
 		return result;

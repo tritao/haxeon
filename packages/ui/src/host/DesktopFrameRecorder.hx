@@ -34,7 +34,7 @@ internal class DesktopFrameRecorder {
 	public final enabled:Bool;
 	final eventHistory:Array<String> = [];
 	final frameHistory:Array<FrameRecord> = [];
-	final timingRecorder = new FrameRecorder();
+	final timingRecorder = FrameRecorder();
 	var allocationCensusStarted = false;
 	var startedAt = -1.0;
 
@@ -72,8 +72,8 @@ internal class DesktopFrameRecorder {
 		pollFrames: 0,
 		waitFrames: 0
 	};
-	final eventCounts:Map<String, Int> = new Map();
-	final frameRequestCounts:Map<String, Int> = new Map();
+	final eventCounts:Map<String, Int> = Map();
+	final frameRequestCounts:Map<String, Int> = Map();
 
 	var presentation:Null<SurfaceFrameTiming>;
 	var frameStartedAt = 0.0;
@@ -435,7 +435,7 @@ internal class DesktopFrameRecorder {
 				Files.writeText(directory + "/screenshot-error.txt", NativeKit.nk_last_error() + "\n").unwrap();
 			} else if (nativeWindow.out_native.get_kind() == NativeWindowKind.X11) {
 				var xid = nativeWindow.out_native.get_window();
-				switch new Command("import").args(["-window", '$xid', directory + "/frame.png"]).status() {
+				switch Command("import").args(["-window", '$xid', directory + "/frame.png"]).status() {
 					case Ok(status) if (status.succeeded()):
 					case Ok(status):
 						Files.writeText(directory + "/screenshot-error.txt",
@@ -569,7 +569,7 @@ internal class DesktopFrameRecorder {
 		return Object(JsonObject.of(fields));
 
 	static function field(name:String, value:JsonValue):JsonField
-		return new JsonField(name, value);
+		return JsonField(name, value);
 
 	static function texts(values:Array<String>):JsonValue
 		return List([for (value in values) Text(value)]);

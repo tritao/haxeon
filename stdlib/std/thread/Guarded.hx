@@ -6,7 +6,7 @@ package std.thread;
  */
 @:threadSafe
 class Guarded<T> {
-	final mutex = new Mutex();
+	final mutex = Mutex();
 	var value:T;
 
 	/** Wraps `value` in a new lock so concurrent threads can only access it under exclusion. */

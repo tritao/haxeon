@@ -121,23 +121,23 @@ class UiExplorer implements Disposable {
 			?demoImagePath:String,
 			?onOpenWindowDemo:Void->Bool, ?onThemeChanged:Bool->Void, ?ownsFonts:Bool) {
 		if (fonts == null || fonts.isDisposed())
-			throw new Exception("UI Explorer requires a live font collection");
+			throw Exception("UI Explorer requires a live font collection");
 		this.fonts = fonts;
 		this.ownsFonts = ownsFonts != false;
-		state = new ExplorerState();
+		state = ExplorerState();
 		this.platformLabel = platformLabel == null ? "NativeKit runtime" : platformLabel;
 		this.onOpenWindowDemo = onOpenWindowDemo;
 		this.onThemeChanged = onThemeChanged;
-		context = new UiContext(null, fonts, makeTheme(state.lightTheme));
+		context = UiContext(null, fonts, makeTheme(state.lightTheme));
 		context.buildContext.styleSheet.rule(StyleSelector.id("retained-layer"), [
 			StyleValue.opacity(0.86)
 		]);
 		width = INITIAL_WIDTH;
 		height = INITIAL_HEIGHT;
-		tweenController = new AnimationController(context.animations, value -> {
+		tweenController = AnimationController(context.animations, value -> {
 			state.gestures.tweenValue = value;
 		});
-		springController = new SpringController(state.gestures.springValue, 180.0, 24.0, 1.0, 0.001,
+		springController = SpringController(state.gestures.springValue, 180.0, 24.0, 1.0, 0.001,
 			context.animations, value -> {
 				state.gestures.springValue = value;
 			});
@@ -271,19 +271,18 @@ class UiExplorer implements Disposable {
 	/** The context the host renders. */
 	public function hostContext():UiContext return context;
 
-	public function submitHostFrame(hostFrame:LayoutFrame):haxeon.ui.core.RenderNode {
-		width = hostFrame.width;
-		height = hostFrame.height;
-		diagnosticStage = 3;
-		var submitted = submitRoot(hostFrame);
-		ExplorerFocusSequence.applyAfterSubmit(this);
-		submitted = applySmokeSelectState(hostFrame) ?? submitted;
-		syncWebView();
-		// Last, once what follows a submission (focus, the smoke test's select) has moved what the readings show.
-		sampleLiveReadings();
-		frames++;
-		diagnosticStage = 0;
-		return submitted;
+	public function submitHostFrame(hostFrame:LayoutFrame):haxeon.ui.core.RenderNode {width = hostFrame.width;
+	height = hostFrame.height;
+	diagnosticStage = 3;
+	var submitted = submitRoot(hostFrame);
+	ExplorerFocusSequence.applyAfterSubmit(this);
+	submitted = applySmokeSelectState(hostFrame) ?? submitted;
+	syncWebView();
+	// Last, once what follows a submission (focus, the smoke test's select) has moved what the readings show.
+	sampleLiveReadings();
+	frames++;
+	diagnosticStage = 0;
+	return submitted;
 	}
 
 	public function dispose():Void {
@@ -317,7 +316,7 @@ class UiExplorer implements Disposable {
 			return;
 		webViewAttempted = true;
 		try {
-			var options = new WebviewOptions();
+			var options = WebviewOptions();
 			options.set_x(-10000);
 			options.set_y(-10000);
 			options.set_width(1);
@@ -488,12 +487,12 @@ class UiExplorer implements Disposable {
 			if (findExpandedCombo() == null) {
 				var combo = findCombo();
 				if (combo == null || !context.focusWidget(combo))
-					throw new Exception("UI smoke test could not focus the Select control");
+					throw Exception("UI smoke test could not focus the Select control");
 				context.key(UiEventKind.KeyDown, UiKey.Enter);
 				resubmitted = submitRoot(frame);
 			}
 			if (findExpandedCombo() == null)
-				throw new Exception("UI smoke test could not open the Select control");
+				throw Exception("UI smoke test could not open the Select control");
 		} else if (findExpandedCombo() != null) {
 			context.key(UiEventKind.KeyDown, UiKey.Escape);
 			resubmitted = submitRoot(frame);
@@ -542,7 +541,7 @@ class UiExplorer implements Disposable {
 	 * What the inspector's records were taken of (`inspectedSignature`): equal, the records stay, so the panel showing them
 	 * runs only when what it shows changed.
 	 */
-	final inspectedSignature = new haxeon.ui.core.Key.KeyHash();
+	final inspectedSignature = haxeon.ui.core.Key.KeyHash();
 
 	var inspectedA = 0;
 	var inspectedB = 0;
@@ -678,12 +677,12 @@ class UiExplorer implements Disposable {
 		var inspection = state.inspector;
 		for (id in [inspection.hoveredNodeId, inspection.selectedNodeId])
 			if (id != 0) {
-				var node = root.find(new NodeId(id));
+				var node = root.find(NodeId(id));
 				if (node != null)
 					return node;
 			}
 		if (focusTarget != 0) {
-			var node = root.find(new NodeId(focusTarget));
+			var node = root.find(NodeId(focusTarget));
 			if (node != null && inspector.InspectionOverlay.isNodeInPreview(this, node))
 				return node;
 		}
@@ -747,67 +746,67 @@ class UiExplorer implements Disposable {
 	 * every submission of this context goes through here.
 	 */
 	function submitRoot(layout:LayoutFrame):haxeon.ui.core.RenderNode
-		return context.submit(new ExplorerRoot(this), layout);
+		return context.submit(ExplorerRoot(this), layout);
 
 	function buildRoot():Stack {
-		var rootStyle = new LayoutStyle {width = LayoutAxis.grow(), height = LayoutAxis.grow()};
+		var rootStyle = LayoutStyle {width = LayoutAxis.grow(), height = LayoutAxis.grow()};
 		var layers:Array<StackChild> = [
-			new StackChild("explorer-shell", buildShell()),
-			new StackChild("window-resize-zones", buildWindowResizeZones(), 0.0, 0.0, -1)
+			StackChild("explorer-shell", buildShell()),
+			StackChild("window-resize-zones", buildWindowResizeZones(), 0.0, 0.0, -1)
 		];
 		OverlayHost.appendLayers(this, layers);
 		InspectionOverlay.addHighlight(this, layers);
-		return new Stack(layers, rootStyle);
+		return Stack(layers, rootStyle);
 	}
 
 	function buildWindowResizeZones():Column {
 		var edge = WINDOW_RESIZE_EDGE;
-		var rowStyle = new LayoutStyle {
+		var rowStyle = LayoutStyle {
 			width = LayoutAxis.grow(),
 			height = LayoutAxis.fixed(edge),
 			direction = LayoutDirection.LeftToRight
 		};
-		var middleStyle = new LayoutStyle {
+		var middleStyle = LayoutStyle {
 			width = LayoutAxis.grow(),
 			height = LayoutAxis.grow(),
 			direction = LayoutDirection.LeftToRight
 		};
-		var columnStyle = new LayoutStyle {width = LayoutAxis.grow(), height = LayoutAxis.grow()};
+		var columnStyle = LayoutStyle {width = LayoutAxis.grow(), height = LayoutAxis.grow()};
 
-		var north = new Row([
-			new Keyed("northwest", resizeZone("northwest", WindowDecorationRegionKind.ResizeNorthwest,
+		var north = Row([
+			Keyed("northwest", resizeZone("northwest", WindowDecorationRegionKind.ResizeNorthwest,
 				LayoutAxis.fixed(edge), LayoutAxis.fixed(edge))),
-			new Keyed("north", resizeZone("north", WindowDecorationRegionKind.ResizeNorth,
+			Keyed("north", resizeZone("north", WindowDecorationRegionKind.ResizeNorth,
 				LayoutAxis.grow(), LayoutAxis.fixed(edge))),
-			new Keyed("northeast", resizeZone("northeast", WindowDecorationRegionKind.ResizeNortheast,
+			Keyed("northeast", resizeZone("northeast", WindowDecorationRegionKind.ResizeNortheast,
 				LayoutAxis.fixed(edge), LayoutAxis.fixed(edge)))
 		], rowStyle);
-		var middle = new Row([
-			new Keyed("west", resizeZone("west", WindowDecorationRegionKind.ResizeWest,
+		var middle = Row([
+			Keyed("west", resizeZone("west", WindowDecorationRegionKind.ResizeWest,
 				LayoutAxis.fixed(edge), LayoutAxis.grow())),
-			new Keyed("center", new SizedBox(new Text(""),
+			Keyed("center", SizedBox(Text(""),
 				LayoutAxis.grow(), LayoutAxis.grow())),
-			new Keyed("east", resizeZone("east", WindowDecorationRegionKind.ResizeEast,
+			Keyed("east", resizeZone("east", WindowDecorationRegionKind.ResizeEast,
 				LayoutAxis.fixed(edge), LayoutAxis.grow()))
 		], middleStyle);
-		var south = new Row([
-			new Keyed("southwest", resizeZone("southwest", WindowDecorationRegionKind.ResizeSouthwest,
+		var south = Row([
+			Keyed("southwest", resizeZone("southwest", WindowDecorationRegionKind.ResizeSouthwest,
 				LayoutAxis.fixed(edge), LayoutAxis.fixed(edge))),
-			new Keyed("south", resizeZone("south", WindowDecorationRegionKind.ResizeSouth,
+			Keyed("south", resizeZone("south", WindowDecorationRegionKind.ResizeSouth,
 				LayoutAxis.grow(), LayoutAxis.fixed(edge))),
-			new Keyed("southeast", resizeZone("southeast", WindowDecorationRegionKind.ResizeSoutheast,
+			Keyed("southeast", resizeZone("southeast", WindowDecorationRegionKind.ResizeSoutheast,
 				LayoutAxis.fixed(edge), LayoutAxis.fixed(edge)))
 		], rowStyle);
-		return new Column([
-			new Keyed("north", north),
-			new Keyed("middle", middle),
-			new Keyed("south", south)
+		return Column([
+			Keyed("north", north),
+			Keyed("middle", middle),
+			Keyed("south", south)
 		], columnStyle);
 	}
 
 	function resizeZone(key:String, kind:WindowDecorationRegionKind,
 			width:LayoutAxis, height:LayoutAxis):View
-		return new WindowChrome(kind, new SizedBox(new Text(""), width, height));
+		return WindowChrome(kind, SizedBox(Text(""), width, height));
 
 	function buildShell():View {
 		return ExplorerShell.build(this);
@@ -820,11 +819,11 @@ class UiExplorer implements Disposable {
 			page = ExplorerCatalog.find("overview");
 		if (page != null)
 			page.builder(this, items);
-		var style = new LayoutStyle {width = LayoutAxis.grow(), height = LayoutAxis.fit(), childGap = 16.0};
+		var style = LayoutStyle {width = LayoutAxis.grow(), height = LayoutAxis.fit(), childGap = 16.0};
 		// The scroll view's gutter, which its overlay scrollbar draws in (ExplorerShell).
-		style.padding = new Insets(0.0, 0.0, 22.0, 0.0);
-		var pageContent = new Column(items, style);
-		return new DefaultTextStyle(pageContent,
+		style.padding = Insets(0.0, 0.0, 22.0, 0.0);
+		var pageContent = Column(items, style);
+		return DefaultTextStyle(pageContent,
 			TextStyleOverride.paragraph(TextWrap.WordCharacter));
 	}
 
@@ -833,7 +832,7 @@ class UiExplorer implements Disposable {
 	}
 
 	function buildInspector():View
-		return new inspector.InspectorView(this);
+		return inspector.InspectorView(this);
 
 	function textField():TextField {
 		return ShowcaseKit.textField(this);
@@ -846,7 +845,7 @@ class UiExplorer implements Disposable {
 	function focusTextEditor(label:String):Bool {
 		for (record in context.inspect())
 			if (record.visible && record.enabled && record.focusable && record.label == label)
-				return context.focusWidget(new NodeId(record.id));
+				return context.focusWidget(NodeId(record.id));
 		return false;
 	}
 

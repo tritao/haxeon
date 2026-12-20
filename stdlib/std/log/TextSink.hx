@@ -13,7 +13,7 @@ import std.thread.Mutex;
  */
 class TextSink implements Sink {
 	final output:Writer;
-	final lock = new Mutex();
+	final lock = Mutex();
 
 	/** A sink writing to `output`, the standard error when it is null. */
 	public function new(?output:Writer) {
@@ -32,7 +32,7 @@ class TextSink implements Sink {
 
 	/** The line `record` is written as, without its newline. */
 	public static function line(record:Record):String {
-		var text = new StringBuilder();
+		var text = StringBuilder();
 		text.append(record.time.toIso());
 		text.append(" ");
 		text.append(levelName(record.level));
@@ -65,7 +65,7 @@ class TextSink implements Sink {
 				plain = false;
 		if (plain)
 			return value;
-		var text = new StringBuilder();
+		var text = StringBuilder();
 		text.append("\"");
 		for (code in value.codePoints()) {
 			switch code {

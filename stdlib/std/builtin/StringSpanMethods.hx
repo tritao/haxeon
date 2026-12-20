@@ -37,5 +37,5 @@ internal function writeUtf8Into(text:String, @:scoped into:Span<UInt8>, offset:I
 /** Raises the out-of-bounds error of at least `bytes` bytes of UTF-8 written from `offset` into a span of `capacity`. */
 @:noReturn
 internal function utf8Overflow(offset:Int, bytes:Int, capacity:Int):Void
-	throw new RuntimeError(RuntimeErrorKind.IndexOutOfBounds,
+	throw RuntimeError(RuntimeErrorKind.IndexOutOfBounds,
 		'UTF-8 range $offset+$bytes is out of bounds for length $capacity');

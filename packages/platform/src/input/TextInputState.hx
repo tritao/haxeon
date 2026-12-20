@@ -60,7 +60,7 @@ class TextInputState {
 
 	/** Creates ABI storage for the duration of a platform call. */
 	public function nativeValue():NativeTextInputState {
-		var value = new NativeTextInputState {
+		var value = NativeTextInputState {
 			struct_size = NativeTextInputState.byteSize(),
 			text = text,
 			text_start = textStart,

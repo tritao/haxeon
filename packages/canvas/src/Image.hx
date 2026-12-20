@@ -37,24 +37,24 @@ class Image extends CanvasResource {
 	public static function create(width:Int, height:Int, format:ImageFormat, pixels:Bytes,
 			filter:ImageFilter = ImageFilter.Linear):Image {
 		if (width <= 0 || height <= 0)
-			throw new Exception("Image dimensions must be positive");
+			throw Exception("Image dimensions must be positive");
 		var bytesPerPixel = format == ImageFormat.R8 ? 1 : format == ImageFormat.Rgba8 ? 4 : 0;
 		if (bytesPerPixel == 0 || pixels == null || pixels.length != width * height * bytesPerPixel)
-			throw new Exception("Image pixel data does not match its dimensions and format");
+			throw Exception("Image pixel data does not match its dimensions and format");
 		var made = NativeKitCanvas.nkcanvas_image_create_filtered(width, height, format, pixels,
 			filter);
 		CanvasResult.check(made.status, "image.create");
-		return new Image(made.out_image, width, height, format, filter);
+		return Image(made.out_image, width, height, format, filter);
 	}
 
 	/** Synchronously decodes an image file. Use an application worker for blocking I/O. */
 	public static function loadFile(path:String,
 			filter:ImageFilter = ImageFilter.Linear):Image {
 		if (path == null || path.isEmpty())
-			throw new Exception("Image path must not be empty");
+			throw Exception("Image path must not be empty");
 		var made = NativeKitCanvas.nkcanvas_image_load_file(path, filter);
 		CanvasResult.check(made.status, "image.loadFile");
-		return new Image(made.out_image, made.out_width, made.out_height,
+		return Image(made.out_image, made.out_width, made.out_height,
 			ImageFormat.Rgba8, filter);
 	}
 }

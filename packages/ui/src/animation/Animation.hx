@@ -19,7 +19,7 @@ interface DelayedAnimation extends Animation {
 /** Repeating normalized phase advanced by the Haxe UI frame clock; a painter that reads it paints again as it moves. */
 class LoopAnimation implements Animation implements Observable {
 	/** Where in the loop it is, from 0 up to 1. */
-	public var phase(default, null):Float;
+	public private(set) var phase:Float;
 
 	/** Loops per second. */
 	@:unobservable public var speed:Float;
@@ -27,14 +27,14 @@ class LoopAnimation implements Animation implements Observable {
 	/** A loop at phase zero, running `speed` loops per second. Throws unless `speed` is finite and positive. */
 	public function new(speed:Float = 1.0) {
 		if (!finite(speed) || speed <= 0.0)
-			throw new Exception("Loop animation speed must be finite and positive");
+			throw Exception("Loop animation speed must be finite and positive");
 		this.speed = speed;
 		phase = 0.0;
 	}
 
 	public function advance(deltaSeconds:Float):Bool {
 		if (!finite(deltaSeconds) || deltaSeconds < 0.0)
-			throw new Exception("Loop animation time must be finite and non-negative");
+			throw Exception("Loop animation time must be finite and non-negative");
 		phase += deltaSeconds * speed;
 		phase -= phase.toInt();
 		return true;

@@ -7,10 +7,10 @@ package std;
  */
 abstract TypeValue<T>(runtime.TypeDescriptor) {
 	/** The type's path: `Int`, `Child`, `haxe.ds.StringMap`. */
-	public var name(get, never):String;
+	public var name:String {
+		inline get return this.name;
+	}
 
-	inline function get_name():String
-		return this.name;
 
 	/** Whether `value` is a `T` at run time, as `value is T` is: a number that widens to `T` without loss is one. */
 	public inline function isInstance(value:Dynamic):Bool

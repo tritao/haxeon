@@ -39,7 +39,7 @@ struct StackFrame implements Equatable {
 
 	/** Formats this frame as a readable call-stack entry (without a leading `Called from `). */
 	public function toString():String {
-		var out = new StringBuilder();
+		var out = StringBuilder();
 		if (method != null) {
 			out.append(className == null ? "<unknown>" : className);
 			out.append(".");
@@ -85,10 +85,10 @@ struct StackFrame implements Equatable {
 @:arrayAccess
 abstract StackTrace(Array<StackFrame>) from Array<StackFrame> {
 	/** The number of frames in this stack trace. */
-	public var length(get, never):Int;
+	public var length:Int {
+		inline get return this.length;
+	}
 
-	inline function get_length():Int
-		return this.length;
 
 	/**
 		The frames calling the function that calls this one, without the program's entry frame.
@@ -106,7 +106,7 @@ abstract StackTrace(Array<StackFrame>) from Array<StackFrame> {
 
 	/** Formats `trace` as `\nCalled from <frame>` lines, matching `Exception.details()`. */
 	public static function format(trace:StackTrace):String {
-		var out = new StringBuilder();
+		var out = StringBuilder();
 		for (frame in trace.frames()) {
 			out.append("\nCalled from ");
 			out.append(frame.toString());
@@ -204,7 +204,7 @@ abstract StackTrace(Array<StackFrame>) from Array<StackFrame> {
 						var className = name.slice(name.startIndex(), dot);
 						var method = name.slice(name.indexAfter(dot));
 						if (!className.isEmpty() && !method.isEmpty())
-							return new StackFrame(className, method, file, line, null, null);
+							return StackFrame(className, method, file, line, null, null);
 					case Err(_):
 				}
 			}
@@ -215,10 +215,10 @@ abstract StackTrace(Array<StackFrame>) from Array<StackFrame> {
 			var className = symbol.slice(symbol.startIndex(), dot);
 			var method = symbol.slice(symbol.indexAfter(dot));
 			if (!className.isEmpty() && !method.isEmpty())
-				return new StackFrame(className, method, null, null, null, null);
+				return StackFrame(className, method, null, null, null, null);
 		}
 		#end
-		return new StackFrame(null, null, null, null, null, symbol);
+		return StackFrame(null, null, null, null, null, symbol);
 	}
 
 	#if wasm

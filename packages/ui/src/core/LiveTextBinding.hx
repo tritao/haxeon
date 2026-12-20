@@ -10,7 +10,7 @@ internal class LiveTextBinding extends NodeBinding {
 	var attached = false;
 	var computed:String = "";
 
-	public var value(default, null):String = "";
+	public private(set) var value:String = "";
 
 	public function new(@:escaping read:Void->String, context:BuildContext) {
 		super(context);

@@ -6,19 +6,29 @@ import std.text.StringBuilder;
 /** Caller-owned editable text whose public revision participates in reactive builds. */
 class TextDocument implements Observable {
 	/** Counts the changes; a build that reads the document rebuilds when it moves. */
-	public var revision(default, null):Int;
+	public private(set) var revision:Int;
 
 	/** Its length, in code points. */
-	public var codepointCount(get, never):Int;
+	public var codepointCount:Int {
+		get {
+			var _ = revision;
+			return buffer.codepointCount;
+		}
+	}
 
 
 	/** The whole text. */
-	public var text(get, never):String;
+	public var text:String {
+		get {
+			var _ = revision;
+			return buffer.text;
+		}
+	}
 	@:unobservable var buffer:TextDocumentBuffer;
 
 	/** A document holding `value`. */
 	public function new(value:String) {
-		buffer = new TextDocumentBuffer(value);
+		buffer = TextDocumentBuffer(value);
 		revision = buffer.revision;
 	}
 
@@ -28,14 +38,6 @@ class TextDocument implements Observable {
 	 */
 	public function storage():TextDocumentBuffer return buffer;
 
-	function get_codepointCount():Int {
-		var _ = revision;
-		return buffer.codepointCount;
-	}
-	function get_text():String {
-		var _ = revision;
-		return buffer.text;
-	}
 
 	/** Replaces code points `start` to `end` with `replacement`. Returns false when that changes nothing. */
 	public function replace(start:Int, end:Int, replacement:String):Bool {
@@ -82,10 +84,10 @@ class TextDocument implements Observable {
 class TextDocumentBuffer {
 	static inline var targetBytes:Int = 2048;
 	/** Incremented after each non-no-op replacement. */
-	public var revision(default, null):Int;
+	public private(set) var revision:Int;
 
 	/** Its length, in code points. */
-	public var codepointCount(default, null):Int = 0;
+	public private(set) var codepointCount:Int = 0;
 
 
 	/** The whole text. */
@@ -110,7 +112,7 @@ class TextDocumentBuffer {
 	/** The whole text, joined from its segments. */
 	public function get_text():String {
 		if (cachedText == null) {
-			var buffer = new StringBuilder();
+			var buffer = StringBuilder();
 			for (segment in segments)
 				buffer.append(segment.text);
 			cachedText = buffer.toString();
@@ -150,7 +152,7 @@ class TextDocumentBuffer {
 		cachedText = null;
 		revision++;
 		reindex();
-		lastEdit = new TextDocumentEdit(revision, start, end, start + inserted.codePointCount(),
+		lastEdit = TextDocumentEdit(revision, start, end, start + inserted.codePointCount(),
 			previousCount);
 		return true;
 	}
@@ -167,7 +169,7 @@ class TextDocumentBuffer {
 		checkRange(start, end);
 		if (start == end)
 			return "";
-		var buffer = new StringBuilder();
+		var buffer = StringBuilder();
 		var first = segmentAt(start);
 		var last = segmentAt(end);
 		for (index in first...last + 1) {
@@ -193,7 +195,7 @@ class TextDocumentBuffer {
 	/** The code points of paragraph `number`, without its line break. Throws when there is no such paragraph. */
 	public function paragraphRangeAtIndex(number:Int):TextRange {
 		if (number < 0 || number >= paragraphCount())
-			throw new Exception("Paragraph index is outside the document");
+			throw Exception("Paragraph index is outside the document");
 		var first = segmentAtPrefix(paragraphStarts, number);
 		while (first > 0 && paragraphStarts[first - 1] + segments[first - 1].paragraphCount() - 1 >= number)
 			first--;
@@ -209,7 +211,7 @@ class TextDocumentBuffer {
 				end = codepointStarts[index] + range.end;
 			}
 		}
-		return new TextRange(start, end);
+		return TextRange(start, end);
 	}
 
 	function segmentAt(position:Int):Int
@@ -261,25 +263,25 @@ class TextDocumentBuffer {
 					end--;
 			}
 			if (end <= start)
-				throw new Exception("Document segment boundary did not advance");
-			result.push(new TextOffsetMap(bytes.sub(start, end - start).toString()));
+				throw Exception("Document segment boundary did not advance");
+			result.push(TextOffsetMap(bytes.sub(start, end - start).toString()));
 			start = end;
 		}
 		if (start < bytes.length || result.length == 0)
-			result.push(new TextOffsetMap(bytes.sub(start, bytes.length - start).toString()));
+			result.push(TextOffsetMap(bytes.sub(start, bytes.length - start).toString()));
 		else
-			result.push(new TextOffsetMap(""));
+			result.push(TextOffsetMap(""));
 		return result;
 	}
 
 	function checkPosition(position:Int):Void {
 		if (position < 0 || position > codepointCount)
-			throw new Exception("Code-point offset is outside the document");
+			throw Exception("Code-point offset is outside the document");
 	}
 
 	function checkRange(start:Int, end:Int):Void {
 		if (start < 0 || end < start || end > codepointCount)
-			throw new Exception("Code-point range is outside the document");
+			throw Exception("Code-point range is outside the document");
 	}
 }
 

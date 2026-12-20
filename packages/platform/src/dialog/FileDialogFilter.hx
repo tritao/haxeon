@@ -18,7 +18,7 @@ class FileDialogFilter {
 
 	/** The generated ABI record for it. */
 	public function nativeValue():DialogFilter {
-		var value = new DialogFilter();
+		var value = DialogFilter();
 		value.set_name(name);
 		value.set_patterns(patterns);
 		return value;

@@ -50,17 +50,17 @@ class JsonWireReader {
 	public function new(source:String, ?maxContainer:Int = 1000000, ?maxDepth:Int = 64,
 			?maxBytes:Int = 16 * 1024 * 1024) {
 		if (source == null || maxContainer < 0 || maxDepth < 0 || maxBytes < 0)
-			throw new Exception("Invalid JSON wire input or limits");
+			throw Exception("Invalid JSON wire input or limits");
 		if (source.byteLength() > maxBytes)
-			throw new WireFailure(LimitExceeded("JSON input exceeds configured limit"));
+			throw WireFailure(LimitExceeded("JSON input exceeds configured limit"));
 		// The envelope's object is one level more than the value's.
-		reader = new JsonReader(source, maxDepth + 1);
+		reader = JsonReader(source, maxDepth + 1);
 		this.maxContainer = maxContainer;
 		this.maxDepth = maxDepth;
 		var envelope = take().match(ObjectStart) && take().match(Name("version")) && take().match(Integer(1))
 			&& take().match(Name("value"));
 		if (!envelope)
-			throw new WireFailure(Malformed("Unsupported JSON wire version or missing value"));
+			throw WireFailure(Malformed("Unsupported JSON wire version or missing value"));
 	}
 
 	function peek():JsonToken {
@@ -70,7 +70,7 @@ class JsonWireReader {
 			pending = token;
 		}
 		return switch token {
-			case Failed(error): throw new WireFailure(Malformed('Invalid JSON: $error'));
+			case Failed(error): throw WireFailure(Malformed('Invalid JSON: $error'));
 			case _: token;
 		}
 	}
@@ -84,11 +84,11 @@ class JsonWireReader {
 	/** The next token, which starts a value: a container's end there means it had fewer items than were read. */
 	function takeValue():JsonToken {
 		if (frames.length == 0 && consumed)
-			throw new WireFailure(Malformed("JSON wire value has ended"));
+			throw WireFailure(Malformed("JSON wire value has ended"));
 		var token = take();
 		switch token {
 			case ListEnd, ObjectEnd, End:
-				throw new WireFailure(Malformed("JSON wire container has ended"));
+				throw WireFailure(Malformed("JSON wire container has ended"));
 			case _:
 		}
 		if (frames.length == 0)
@@ -103,7 +103,7 @@ class JsonWireReader {
 	/** Fails the decode with `TrailingData` unless the value is consumed: a decoded value must be the whole input. */
 	public function requireEnd():Void {
 		if (!atEnd() || !take().match(ObjectEnd) || !take().match(End))
-			throw new WireFailure(TrailingData);
+			throw WireFailure(TrailingData);
 	}
 
 	/** Whether what comes next is null. */
@@ -121,13 +121,13 @@ class JsonWireReader {
 	/** Reads a null; fails the decode with a `WireFailure` when what comes next is not one. */
 	public function readNil():Void
 		if (!takeValue().match(Null))
-			throw new WireFailure(Malformed("Expected JSON null"));
+			throw WireFailure(Malformed("Expected JSON null"));
 
 	/** Reads a boolean; fails the decode with a `WireFailure` when what comes next is not one. */
 	public function readBool():Bool
 		return switch takeValue() {
 			case Bool(value): value;
-			case _: throw new WireFailure(Malformed("Expected JSON boolean"));
+			case _: throw WireFailure(Malformed("Expected JSON boolean"));
 		}
 
 	/**
@@ -141,9 +141,9 @@ class JsonWireReader {
 				var colon = key.find(":");
 				switch Int.parse(colon == null ? key : key.slice(key.startIndex(), colon)) {
 					case Ok(id): id;
-					case Err(_): throw new WireFailure(Malformed("Expected JSON wire integer key"));
+					case Err(_): throw WireFailure(Malformed("Expected JSON wire integer key"));
 				}
-			case _: throw new WireFailure(Malformed("Expected JSON integer"));
+			case _: throw WireFailure(Malformed("Expected JSON integer"));
 		}
 
 	/**
@@ -156,9 +156,9 @@ class JsonWireReader {
 			case Text(encoded) if (encoded.startsWith("i64:")):
 				switch Int64.parse(encoded.removePrefix("i64:")) {
 					case Ok(value): value;
-					case Err(_): throw new WireFailure(Malformed("Expected JSON Int64"));
+					case Err(_): throw WireFailure(Malformed("Expected JSON Int64"));
 				}
-			case _: throw new WireFailure(Malformed("Expected JSON Int64"));
+			case _: throw WireFailure(Malformed("Expected JSON Int64"));
 		}
 
 	/**
@@ -172,14 +172,14 @@ class JsonWireReader {
 			case Text("float:NaN"): Float.NaN;
 			case Text("float:+Infinity"): Float.POSITIVE_INFINITY;
 			case Text("float:-Infinity"): Float.NEGATIVE_INFINITY;
-			case _: throw new WireFailure(Malformed("Expected JSON float"));
+			case _: throw WireFailure(Malformed("Expected JSON float"));
 		}
 
 	/** Reads a string, a record's field name included; fails the decode with a `WireFailure` when it is not one. */
 	public function readString():String
 		return switch takeValue() {
 			case Text(value) | Name(value): value;
-			case _: throw new WireFailure(Malformed("Expected JSON string"));
+			case _: throw WireFailure(Malformed("Expected JSON string"));
 		}
 
 	/**
@@ -189,10 +189,10 @@ class JsonWireReader {
 	public function readBinary():Bytes {
 		var encoded = readString();
 		if (!encoded.startsWith("base64:"))
-			throw new WireFailure(Malformed("Expected JSON binary"));
+			throw WireFailure(Malformed("Expected JSON binary"));
 		return switch Base64.decode(encoded.removePrefix("base64:")) {
 			case Ok(bytes): bytes;
-			case Err(_): throw new WireFailure(Malformed("Invalid base64 in JSON binary"));
+			case Err(_): throw WireFailure(Malformed("Invalid base64 in JSON binary"));
 		}
 	}
 
@@ -226,10 +226,10 @@ class JsonWireReader {
 			case _: false;
 		}
 		if (!opened)
-			throw new WireFailure(Malformed(expected));
+			throw WireFailure(Malformed(expected));
 		if (frames.length >= maxDepth)
-			throw new WireFailure(LimitExceeded("JSON wire nesting exceeds configured limit"));
-		frames.push(new JsonWireReadFrame(kind));
+			throw WireFailure(LimitExceeded("JSON wire nesting exceeds configured limit"));
+		frames.push(JsonWireReadFrame(kind));
 		return 0;
 	}
 
@@ -239,11 +239,11 @@ class JsonWireReader {
 	 */
 	public function hasItem():Bool {
 		if (frames.length == 0)
-			throw new Exception("no container is open");
+			throw Exception("no container is open");
 		var frame = frames[frames.length - 1];
 		if (frame.inPair) {
 			if (!take().match(ListEnd))
-				throw new WireFailure(Malformed("Invalid JSON wire map pair"));
+				throw WireFailure(Malformed("Invalid JSON wire map pair"));
 			frame.inPair = false;
 		}
 		var more = switch [frame.kind, peek()] {
@@ -256,18 +256,18 @@ class JsonWireReader {
 				frame.inPair = true;
 				true;
 			case [Pairs, _]:
-				throw new WireFailure(Malformed("Invalid JSON wire map pair"));
+				throw WireFailure(Malformed("Invalid JSON wire map pair"));
 			case _: true;
 		}
 		if (more && ++frame.items > maxContainer)
-			throw new WireFailure(LimitExceeded("JSON wire container exceeds configured limit"));
+			throw WireFailure(LimitExceeded("JSON wire container exceeds configured limit"));
 		return more;
 	}
 
 	/** Skips what comes next, with all it contains. */
 	public function skip():Void
 		switch reader.skipValue(takeValue()) {
-			case Failed(error): throw new WireFailure(Malformed('Invalid JSON: $error'));
+			case Failed(error): throw WireFailure(Malformed('Invalid JSON: $error'));
 			case _:
 		}
 }

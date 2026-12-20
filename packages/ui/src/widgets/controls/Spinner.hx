@@ -20,7 +20,7 @@ import haxeon.ui.semantics.Semantics;
 /** Indeterminate progress indicator rendered from reusable procedural paths. */
 struct Spinner implements Stateful<SpinnerPainter> implements Equatable {
 	/** The kind of component it is, "spinner". */
-	public static final Kind = new StyleType("spinner");
+	public static final Kind = StyleType("spinner");
 
 
 	/** What is loading, which assistive technology announces; "Loading" by default. */
@@ -47,7 +47,7 @@ struct Spinner implements Stateful<SpinnerPainter> implements Equatable {
 			?color:Color,
 			speed:Float = 1.0,
 			running:Bool = true) {
-		if (!finite(speed) || speed <= 0.0) throw new Exception("Spinner speed must be finite and positive");
+		if (!finite(speed) || speed <= 0.0) throw Exception("Spinner speed must be finite and positive");
 		this.label = label == null || label.isEmpty() ? "Loading" : label;
 		this.variant = variant;
 		this.color = color;
@@ -68,12 +68,12 @@ struct Spinner implements Stateful<SpinnerPainter> implements Equatable {
 	}
 
 	public function createState(context:BuildContext):SpinnerPainter
-		return new SpinnerPainter(context.animations, color ?? context.theme.tokens.accent, speed, variant);
+		return SpinnerPainter(context.animations, color ?? context.theme.tokens.accent, speed, variant);
 
 	public function body(context:BuildContext, painter:SpinnerPainter):ViewRoot {
 		var style = defaultStyle(context.theme.tokens).overriddenBy(this.style);
 		var node = context.createNode(context.rootId("spinner"), LayoutVisualKind.Custom, style);
-		node.semantics = new Semantics(AccessibilityRole.ProgressBar, label, running ? "Indeterminate" : "Paused",
+		node.semantics = Semantics(AccessibilityRole.ProgressBar, label, running ? "Indeterminate" : "Paused",
 			states: running ? AccessibilityState.Busy : AccessibilityState.empty());
 
 		var resolvedColor = color == null ? context.theme.tokens.accent : color;
@@ -84,7 +84,7 @@ struct Spinner implements Stateful<SpinnerPainter> implements Equatable {
 	}
 
 	static function defaultStyle(tokens:haxeon.ui.theme.ThemeTokens):LayoutStyle {
-		var result = new LayoutStyle {
+		var result = LayoutStyle {
 			width = LayoutAxis.fixed(tokens.spinnerSize),
 			height = LayoutAxis.fixed(tokens.spinnerSize)
 		};
@@ -110,7 +110,7 @@ enum SpinnerKind implements Hashable {
 class SpinnerPainter implements Disposable {
 	static inline var TwoPi:Float = 6.283185307179586;
 
-	internal var kind(default, null):SpinnerKind;
+	internal private(set) var kind:SpinnerKind;
 	final animation:SpinnerClock;
 	final circle:Path;
 	final arc:Path;
@@ -125,13 +125,13 @@ class SpinnerPainter implements Disposable {
 	internal function new(scheduler:AnimationScheduler, color:Color, speed:Float,
 			kind:SpinnerKind = SpinnerKind.Ring) {
 		if (scheduler == null)
-			throw new Exception("Spinner painter requires an animation scheduler");
+			throw Exception("Spinner painter requires an animation scheduler");
 		if (!finite(speed) || speed <= 0.0)
-			throw new Exception("Spinner speed must be finite and positive");
+			throw Exception("Spinner speed must be finite and positive");
 		this.scheduler = scheduler;
 		this.color = color;
 		this.kind = kind;
-		animation = new SpinnerClock(speed, kind);
+		animation = SpinnerClock(speed, kind);
 		animationToken = animation;
 		registration = null;
 
@@ -164,9 +164,9 @@ class SpinnerPainter implements Disposable {
 	/** Updates paint, speed, and kind while retaining the resource identity. */
 	internal function configure(nextKind:SpinnerKind, nextColor:Color, speed:Float):Void {
 		if (nextColor == null)
-			throw new Exception("Spinner painter requires a color");
+			throw Exception("Spinner painter requires a color");
 		if (!finite(speed) || speed <= 0.0)
-			throw new Exception("Spinner speed must be finite and positive");
+			throw Exception("Spinner speed must be finite and positive");
 		kind = nextKind;
 		animation.setKind(kind);
 		animation.speed = speed;
@@ -193,7 +193,7 @@ class SpinnerPainter implements Disposable {
 	/** Encodes the current spinner frame into a canvas command stream. */
 	internal function paintFrame(canvas:Canvas, geometry:ResolvedLayoutItem):Void {
 		if (canvas == null || geometry == null)
-			throw new Exception("Spinner painting requires a canvas and geometry");
+			throw Exception("Spinner painting requires a canvas and geometry");
 		var size = geometry.width.min(geometry.height);
 		if (size <= 0.0)
 			return;
@@ -277,7 +277,7 @@ class SpinnerPainter implements Disposable {
 
 	static function createCircle():Path {
 		var k = 0.5522847498;
-		return new PathBuilder().moveTo(1.0, 0.0)
+		return PathBuilder().moveTo(1.0, 0.0)
 			.cubicTo(1.0, k, k, 1.0, 0.0, 1.0)
 			.cubicTo(-k, 1.0, -1.0, k, -1.0, 0.0)
 			.cubicTo(-1.0, -k, -k, -1.0, 0.0, -1.0)
@@ -287,14 +287,14 @@ class SpinnerPainter implements Disposable {
 
 	static function createArc():Path {
 		var k = 0.5522847498;
-		return new PathBuilder().moveTo(0.0, -1.0)
+		return PathBuilder().moveTo(0.0, -1.0)
 			.cubicTo(k, -1.0, 1.0, -k, 1.0, 0.0)
 			.cubicTo(1.0, k, k, 1.0, 0.0, 1.0)
 			.cubicTo(-k, 1.0, -1.0, k, -1.0, 0.0).build();
 	}
 
 	static function createBar():Path {
-		return new PathBuilder().moveTo(-0.11, -0.94).lineTo(0.11, -0.94)
+		return PathBuilder().moveTo(-0.11, -0.94).lineTo(0.11, -0.94)
 			.lineTo(0.11, -0.58).lineTo(-0.11, -0.58).close().build();
 	}
 
@@ -312,10 +312,10 @@ internal class SpinnerClock implements DelayedAnimation implements Observable {
 	/** A wake this close to a step boundary takes the step, so timer jitter does not cost an extra wake. */
 	static inline var Tolerance:Float = 0.002;
 
-	public var phase(default, null):Float = 0.0;
+	public private(set) var phase:Float = 0.0;
 	@:unobservable public var speed:Float;
 	/** Steps taken; each one is a visible change. */
-	public var steps(default, null):Int = 0;
+	public private(set) var steps:Int = 0;
 	/** Seconds since the last step; slightly negative when a step was taken a little early. */
 	@:unobservable var pending:Float = 0.0;
 
@@ -328,14 +328,14 @@ internal class SpinnerClock implements DelayedAnimation implements Observable {
 
 	public function new(speed:Float, kind:SpinnerKind) {
 		if (!(speed == speed && speed - speed == 0.0) || speed <= 0.0)
-			throw new Exception("Spinner speed must be finite and positive");
+			throw Exception("Spinner speed must be finite and positive");
 		this.speed = speed;
 		setKind(kind);
 	}
 
 	public function advance(deltaSeconds:Float):Bool {
 		if (!(deltaSeconds == deltaSeconds && deltaSeconds - deltaSeconds == 0.0) || deltaSeconds < 0.0)
-			throw new Exception("Spinner time must be finite and non-negative");
+			throw Exception("Spinner time must be finite and non-negative");
 		var elapsed = deltaSeconds;
 		var count = 1;
 		if (!continuous) {

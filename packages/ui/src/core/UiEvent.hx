@@ -46,15 +46,19 @@ class UiEvent {
 	/** Details particular to the kind: touch for touch input, the composition for `TextEdit`, the request for accessibility. */
 	public final data:Null<UiEventData>;
 	/** Viewport coordinates retained under the explicit global names. */
-	public var globalX(get, never):Float;
+	public var globalX:Float {
+		inline get return x;
+	}
 
 	/** The pointer's y in viewport coordinates. */
-	public var globalY(get, never):Float;
+	public var globalY:Float {
+		inline get return y;
+	}
 	/** Coordinates transformed into the currentTarget's local space. */
-	public var localX(default, null):Float;
+	public private(set) var localX:Float;
 
 	/** The pointer's y in `currentTarget`'s own coordinates. */
-	public var localY(default, null):Float;
+	public private(set) var localY:Float;
 
 	/** The widget whose handler is running now, as the event travels its path. */
 	public var currentTarget:Null<NodeId>;
@@ -66,20 +70,20 @@ class UiEvent {
 	 * Whether a handler called `preventDefault`: the widget's built-in response (a text field's typing, a button's
 	 * activation) is skipped.
 	 */
-	public var defaultPrevented(default, null):Bool;
+	public private(set) var defaultPrevented:Bool;
 
 	/** Whether a handler called `markHandled`, which tells the host the UI used the key. */
-	public var handled(default, null):Bool = false;
+	public private(set) var handled:Bool = false;
 
 	/** Whether a handler called `stopPropagation`: no widget further along the path sees it. */
-	public var propagationStopped(default, null):Bool;
+	public private(set) var propagationStopped:Bool;
 
 	/** Whether a handler called `stopImmediatePropagation`: no further handler sees it, on this widget either. */
-	public var immediatePropagationStopped(default, null):Bool;
-	internal var pointerCaptureTarget(default, null):Null<NodeId>;
-	internal var pointerNativeCaptureRequested(default, null):Bool;
-	internal var pointerReleaseRequested(default, null):Bool;
-	internal var pointerCancelRequested(default, null):Bool;
+	public private(set) var immediatePropagationStopped:Bool;
+	internal private(set) var pointerCaptureTarget:Null<NodeId>;
+	internal private(set) var pointerNativeCaptureRequested:Bool;
+	internal private(set) var pointerReleaseRequested:Bool;
+	internal private(set) var pointerCancelRequested:Bool;
 
 	/**
 	 * An event of `kind` aimed at `target`. The UI context makes these from platform input; a test or a synthetic
@@ -99,7 +103,7 @@ class UiEvent {
 			scancode:Int = 0,
 			pointerId:Int = 0,
 			timestamp:Float = -1.0) {
-		if (kind == null || target == null) throw new Exception("Routed events require a kind and target");
+		if (kind == null || target == null) throw Exception("Routed events require a kind and target");
 		this.kind = kind;
 		this.target = target;
 		this.x = x;
@@ -127,12 +131,10 @@ class UiEvent {
 		pointerCancelRequested = false;
 	}
 
-	inline function get_globalX():Float return x;
 
-	inline function get_globalY():Float return y;
 
 	@:allow(haxeon.ui.core.EventDispatcher) function setCurrentTarget(node:RenderNode):Void {
-		if (node == null) throw new Exception("Routed events require a current target");
+		if (node == null) throw Exception("Routed events require a current target");
 		currentTarget = node.id;
 		var geometry = node.resolved;
 		if (geometry == null || !geometry.canMapViewport()) {

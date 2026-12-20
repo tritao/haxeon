@@ -16,8 +16,8 @@ import std.toml.TomlDateTime.TomlDateTimeKind;
  */
 function parse(text:String, maxDepth:Int = 128):Result<TomlTable, TomlError> {
 	if (maxDepth < 1)
-		throw new Exception("the TOML depth limit is below 1");
-	var reader = new TomlReader(text, maxDepth);
+		throw Exception("the TOML depth limit is below 1");
+	var reader = TomlReader(text, maxDepth);
 	try {
 		return Ok(reader.document());
 	} catch (failure:TomlFailure) {
@@ -31,21 +31,21 @@ function parse(text:String, maxDepth:Int = 128):Result<TomlTable, TomlError> {
  * as `[dependencies]` then `a = { path = "../a" }`. Keys print in the table's order, quoted only when they must be.
  */
 function stringify(table:TomlTable):String {
-	var writer = new TomlWriter();
+	var writer = TomlWriter();
 	writer.document(table, [], true);
 	return writer.toString();
 }
 
 /** `value` as TOML writes it after `key = `, a table as an inline table (`TomlValue.toString`). */
 internal function stringifyValue(value:TomlValue):String {
-	var writer = new TomlWriter();
+	var writer = TomlWriter();
 	writer.write(value);
 	return writer.toString();
 }
 
 /** The date or time `text` is, alone (`TomlDateTime.parse`). */
 internal function parseDateTime(text:String):Result<TomlDateTime, TomlError> {
-	var reader = new TomlReader(text, 1);
+	var reader = TomlReader(text, 1);
 	try {
 		return Ok(reader.dateTimeOnly());
 	} catch (failure:TomlFailure) {
@@ -73,7 +73,7 @@ private class TomlReader {
 	}
 
 	public function document():TomlTable {
-		var root = new OpenTable(Defined), current = root;
+		var root = OpenTable(Defined), current = root;
 		while (true) {
 			skipSpace();
 			if (position >= length)
@@ -115,7 +115,7 @@ private class TomlReader {
 			table = descend(table, keys[index], start, false);
 		var name = keys[keys.length - 1];
 		if (array) {
-			var element = new OpenTable(Defined);
+			var element = OpenTable(Defined);
 			switch table.entries.get(name) {
 				case null:
 					table.add(name, Tables([element]));
@@ -128,7 +128,7 @@ private class TomlReader {
 		}
 		switch table.entries.get(name) {
 			case null:
-				var defined = new OpenTable(Defined);
+				var defined = OpenTable(Defined);
 				table.add(name, Child(defined));
 				return defined;
 			case Child(existing) if (existing.origin == Implicit):
@@ -143,7 +143,7 @@ private class TomlReader {
 	function descend(table:OpenTable, name:String, start:Int, dotted:Bool):OpenTable {
 		switch table.entries.get(name) {
 			case null:
-				var child = new OpenTable(dotted ? Dotted : Implicit);
+				var child = OpenTable(dotted ? Dotted : Implicit);
 				table.add(name, Child(child));
 				return child;
 			case Child(child):
@@ -273,7 +273,7 @@ private class TomlReader {
 	function inlineTable():OpenTable {
 		enter(position);
 		position++;
-		var table = new OpenTable(Defined);
+		var table = OpenTable(Defined);
 		skipSpace();
 		if (at(position) == "}".code) {
 			position++;
@@ -300,7 +300,7 @@ private class TomlReader {
 	function basicString():String {
 		var start = position;
 		position++;
-		var output = new StringBuilder(), run = position;
+		var output = StringBuilder(), run = position;
 		while (true) {
 			if (position >= length)
 				throw error("unterminated string", start);
@@ -327,7 +327,7 @@ private class TomlReader {
 		var start = position;
 		position += 3;
 		skipFirstNewline();
-		var output = new StringBuilder(), run = position;
+		var output = StringBuilder(), run = position;
 		while (true) {
 			if (position >= length)
 				throw error("unterminated multi-line string", start);
@@ -375,7 +375,7 @@ private class TomlReader {
 				throw error("unterminated multi-line string", start);
 			var code = at(position);
 			if (code == "'".code && startsWith("'''")) {
-				var output = new StringBuilder();
+				var output = StringBuilder();
 				output.append(Storage.slice(text, run, position));
 				return closeMultiLine(output, "'".code);
 			}
@@ -497,7 +497,7 @@ private class TomlReader {
 		var bodyLength = Storage.end(body);
 		if (bodyLength == 0 || !isDigit(Storage.byteAt(body, 0)))
 			throw error('invalid value "$token"', start);
-		var digits = new StringBuilder();
+		var digits = StringBuilder();
 		if (negative)
 			digits.appendChar("-".code);
 		var index = digitRun(body, 0, digits, "integer part", start), decimal = false;
@@ -553,7 +553,7 @@ private class TomlReader {
 	}
 
 	function radixInteger(body:String, base:Int, start:Int):Int64 {
-		var digits = new StringBuilder(), previousDigit = false, end = Storage.end(body);
+		var digits = StringBuilder(), previousDigit = false, end = Storage.end(body);
 		for (index in 0...end) {
 			var code = Storage.byteAt(body, index);
 			if (code == "_".code && previousDigit && index + 1 < end) {
@@ -603,7 +603,7 @@ private class TomlReader {
 		}
 		if (position < length && !isDelimiter(at(position)))
 			throw error("invalid date or time", start);
-		return new TomlDateTime(kind, Storage.slice(text, start, position));
+		return TomlDateTime(kind, Storage.slice(text, start, position));
 	}
 
 	function date(start:Int):Void {
@@ -724,7 +724,7 @@ private class TomlReader {
 		for (index in lineStart...end)
 			if (Storage.byteAt(text, index) & 0xC0 != 0x80)
 				column++;
-		return new TomlFailure(new TomlError(reason, line, column));
+		return TomlFailure(TomlError(reason, line, column));
 	}
 
 	static function isBareKey(code:Int):Bool
@@ -790,7 +790,7 @@ private enum Entry {
 private class OpenTable {
 	public var origin:TableOrigin;
 	public final names:Array<String> = [];
-	public final entries = new Map<String, Entry>();
+	public final entries = Map<String, Entry>();
 
 	public function new(origin:TableOrigin)
 		this.origin = origin;
@@ -816,9 +816,9 @@ private class OpenTable {
 				case Value(value): value;
 				case Child(table): Table(table.toTable());
 				case Tables(tables): Array([for (table in tables) TomlValue.Table(table.toTable())]);
-				case null: throw new Exception('the TOML key "$name" has no entry');
+				case null: throw Exception('the TOML key "$name" has no entry');
 			}
-			fields.push(new TomlField(name, value));
+			fields.push(TomlField(name, value));
 		}
 		return TomlTable.ofDistinct(fields);
 	}
@@ -826,7 +826,7 @@ private class OpenTable {
 
 /** Writes tables and values as TOML text. */
 private class TomlWriter {
-	final output = new StringBuilder();
+	final output = StringBuilder();
 
 	public function new() {}
 

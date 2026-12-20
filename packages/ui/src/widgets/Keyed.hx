@@ -20,8 +20,8 @@ struct Keyed implements View implements Equatable {
 	/** `view` under the key `key`. Throws when `key` is empty or there is no view. */
 	public function new(key:String, view:View) {
 		if (view == null)
-			throw new Exception("A keyed view requires a view");
-		this.key = new Key(key);
+			throw Exception("A keyed view requires a view");
+		this.key = Key(key);
 		this.view = view;
 	}
 

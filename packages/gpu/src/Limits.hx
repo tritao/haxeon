@@ -43,5 +43,5 @@ class Limits {
 
 	@:allow(haxeon.gpu.Renderer)
 	static function fromNative(value:nkgpu_limits):Limits
-		return new Limits(value);
+		return Limits(value);
 }

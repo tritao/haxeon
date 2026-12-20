@@ -47,8 +47,8 @@ class LoadedPlugin implements ReloadablePlugin {
 		// The module's function is declared to return a `String`, but what a loaded module answers is not checked.
 		var payload = module.callString(saveStateId);
 		if (payload == null)
-			throw new Exception("the plugin's save function answered null, not its state");
-		return new PluginState(payload).encode();
+			throw Exception("the plugin's save function answered null, not its state");
+		return PluginState(payload).encode();
 	}
 
 	/** Hands the saved state to the module's restore function. */

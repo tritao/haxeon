@@ -84,7 +84,7 @@ class AccessibilityRequest {
 			case ScrollIntoView: capability = AccessibilityAction.ScrollIntoView;
 				kind = UiEventKind.Scroll;
 		}
-		return new AccessibilityRequest(action, capability, kind, value,
+		return AccessibilityRequest(action, capability, kind, value,
 			selectionStart, selectionEnd, granularity);
 	}
 }

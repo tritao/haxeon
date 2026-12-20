@@ -36,11 +36,11 @@ class ShortcutsPanel implements View implements Observable {
 	public final bindings:ShortcutBindings;
 
 	/** The search text; set with `setFilter`. */
-	public var filter(default, null):String;
+	public private(set) var filter:String;
 	/** The command waiting for a key chord, or null. */
-	public var recordingId(default, null):Null<String>;
+	public private(set) var recordingId:Null<String>;
 	/** What the last change did besides the obvious, such as taking a chord from another command. */
-	public var notice(default, null):Null<String>;
+	public private(set) var notice:Null<String>;
 
 	/** Called after every change of the panel's state, so the host rebuilds. */
 	public final onChanged:Null<Void->Void>;
@@ -89,7 +89,7 @@ class ShortcutsPanel implements View implements Observable {
 			changed();
 			return true;
 		}
-		var shortcut = new Shortcut(key, normalized);
+		var shortcut = Shortcut(key, normalized);
 		var taken = bindings.assign(id, shortcut);
 		notice = taken.length == 0 ? null : shortcut.label() + " was moved from "
 			+ [for (other in taken) labelOf(other)].join(", ") + ".";
@@ -131,7 +131,7 @@ class ShortcutsPanel implements View implements Observable {
 	/** Visible command IDs by group, groups in order of their first command. */
 	public function groups():Array<ShortcutGroup> {
 		var result:Array<ShortcutGroup> = [];
-		var byName:Map<String, ShortcutGroup> = new Map();
+		var byName:Map<String, ShortcutGroup> = Map();
 		var text = filter.trim().toLowerCase();
 		for (id in bindings.commands.ids()) {
 			if (!text.isEmpty() && !labelOf(id).toLowerCase().contains(text) && !id.toLowerCase().contains(text)
@@ -140,7 +140,7 @@ class ShortcutsPanel implements View implements Observable {
 			var name = groupOf(id);
 			var group = byName.get(name);
 			if (group == null) {
-				group = new ShortcutGroup(name);
+				group = ShortcutGroup(name);
 				byName.set(name, group);
 				result.push(group);
 			}
@@ -150,66 +150,66 @@ class ShortcutsPanel implements View implements Observable {
 	}
 
 	public function build(context:BuildContext):ViewRoot {
-		var searchStyle = new LayoutStyle();
+		var searchStyle = LayoutStyle();
 		searchStyle.width = LayoutAxis.grow();
 		var rows:Array<Keyed> = [];
 		for (group in groups()) {
-			var headingStyle = new LayoutStyle();
-			headingStyle.padding = new Insets(0.0, 10.0, 0.0, 2.0);
-			rows.push(new Keyed("group:" + group.name,
-				new Text(SettingDefinition.labelFor(group.name), headingStyle)));
+			var headingStyle = LayoutStyle();
+			headingStyle.padding = Insets(0.0, 10.0, 0.0, 2.0);
+			rows.push(Keyed("group:" + group.name,
+				Text(SettingDefinition.labelFor(group.name), headingStyle)));
 			for (id in group.ids)
-				rows.push(new Keyed("command:" + id, row(id)));
+				rows.push(Keyed("command:" + id, row(id)));
 		}
 		if (rows.length == 0)
-			rows.push(new Keyed("empty", new Text("No commands match \"" + filter + "\".")));
-		var listStyle = new LayoutStyle {
+			rows.push(Keyed("empty", Text("No commands match \"" + filter + "\".")));
+		var listStyle = LayoutStyle {
 			width = LayoutAxis.grow(),
 			height = LayoutAxis.fit(),
 			direction = LayoutDirection.TopToBottom,
 			childGap = 2.0,
-			padding = new Insets(4.0, 0.0, 12.0, 8.0)
+			padding = Insets(4.0, 0.0, 12.0, 8.0)
 		};
 		var scrollStyle = fill();
 		var children:Array<Keyed> = [
-			new Keyed("filter",
-				new SearchField(filter, setFilter, searchStyle, "Filter by name or shortcut")),
-			new Keyed("list",
-				new ScrollView(new Column(rows, listStyle), scrollStyle))
+			Keyed("filter",
+				SearchField(filter, setFilter, searchStyle, "Filter by name or shortcut")),
+			Keyed("list",
+				ScrollView(Column(rows, listStyle), scrollStyle))
 		];
 		if (notice != null)
-			children.push(new Keyed("notice", new Text(notice)));
+			children.push(Keyed("notice", Text(notice)));
 		var columnStyle = fill();
 		columnStyle.childGap = 8.0;
-		columnStyle.padding = new Insets(0.0, 8.0, 0.0, 0.0);
-		return new Column(children, columnStyle).build(context);
+		columnStyle.padding = Insets(0.0, 8.0, 0.0, 0.0);
+		return Column(children, columnStyle).build(context);
 	}
 
 	function row(id:String):View {
-		var labelStyle = new LayoutStyle();
+		var labelStyle = LayoutStyle();
 		labelStyle.width = LayoutAxis.grow();
-		var children:Array<Keyed> = [new Keyed("label", new Text(labelOf(id), labelStyle))];
+		var children:Array<Keyed> = [Keyed("label", Text(labelOf(id), labelStyle))];
 		var recording = recordingId == id;
-		var captureStyle = new LayoutStyle();
+		var captureStyle = LayoutStyle();
 		captureStyle.width = LayoutAxis.fixed(shortcutWidth);
-		var capture = new Button(recording ? "Press a shortcut... (Esc cancels)" : shortcutText(id), captureStyle,
+		var capture = Button(recording ? "Press a shortcut... (Esc cancels)" : shortcutText(id), captureStyle,
 			() -> record(id));
-		children.push(new Keyed("capture", new ShortcutCapture(capture, recording, this)));
+		children.push(Keyed("capture", ShortcutCapture(capture, recording, this)));
 		if (bindings.commands.hasCustomShortcuts(id))
-			children.push(new Keyed("reset", new IconButton(IconName.Reset,
+			children.push(Keyed("reset", IconButton(IconName.Reset,
 				"Reset " + labelOf(id) + " to its default shortcut", () -> reset(id))));
 		if (bindings.commands.shortcutsFor(id).length > 0)
-			children.push(new Keyed("clear", new IconButton(IconName.Close,
+			children.push(Keyed("clear", IconButton(IconName.Close,
 				"Remove the shortcuts of " + labelOf(id), () -> clear(id))));
-		var rowStyle = new LayoutStyle {
+		var rowStyle = LayoutStyle {
 			width = LayoutAxis.grow(),
 			height = LayoutAxis.fit(),
 			direction = LayoutDirection.LeftToRight,
 			childAlignY = LayoutAlignmentY.Center,
 			childGap = 8.0,
-			padding = new Insets(12.0, 0.0, 0.0, 0.0)
+			padding = Insets(12.0, 0.0, 0.0, 0.0)
 		};
-		return new Row(children, rowStyle);
+		return Row(children, rowStyle);
 	}
 
 	function labelOf(id:String):String {
@@ -227,7 +227,7 @@ class ShortcutsPanel implements View implements Observable {
 			onChanged();
 
 	static function fill():LayoutStyle {
-		var style = new LayoutStyle {
+		var style = LayoutStyle {
 			width = LayoutAxis.grow(),
 			height = LayoutAxis.grow(),
 			direction = LayoutDirection.TopToBottom
@@ -265,7 +265,7 @@ private class ShortcutCapture implements View {
 
 	public function build(context:BuildContext):ViewRoot {
 		if (!recording) return button.build(context);
-		var modifier = new haxeon.ui.core.RootModifier();
+		var modifier = haxeon.ui.core.RootModifier();
 		modifier.on(UiEventKind.KeyDown, (event:UiEvent) -> {
 			if (panel.press(event.key, event.modifiers)) {
 				// Keep the chord from running a command or closing the dialog.

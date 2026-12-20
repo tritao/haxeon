@@ -25,7 +25,7 @@ class WebView implements Disposable {
 
 	/** A web view in the native window `parent`, from a generated options record; the caller disposes it. */
 	public static function createNative(parent:Handle, options:NativeWebViewOptions):WebView
-		return new WebView(NativeKit.nk_webview_create_checked(parent, options));
+		return WebView(NativeKit.nk_webview_create_checked(parent, options));
 
 	/** Shows or hides it. */
 	public function show(visible:Bool):Void {

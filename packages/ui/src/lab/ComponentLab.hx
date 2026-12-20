@@ -43,7 +43,7 @@ class ComponentLab implements Observable {
 	public function new(?initialStory:String,
 			?registry:ComponentStoryRegistry) {
 		for (story in registry == null ? makeStories() : registry.all()) stories.push(story);
-		if (stories.length == 0) throw new Exception("Component Lab requires at least one story");
+		if (stories.length == 0) throw Exception("Component Lab requires at least one story");
 		selectedId = initialStory == null || find(initialStory) == null ? stories[0].id : initialStory;
 	}
 
@@ -57,169 +57,169 @@ class ComponentLab implements Observable {
 		for (story in stories) {
 			if (story.group != previousGroup) {
 				previousGroup = story.group;
-				sidebarRows.push(new Keyed("group:" + story.group,
-					new Text(story.group.toUpperCase(), null, Color.rgba(0.43, 0.55, 0.7, 1.0))));
+				sidebarRows.push(Keyed("group:" + story.group,
+					Text(story.group.toUpperCase(), null, Color.rgba(0.43, 0.55, 0.7, 1.0))));
 			}
 			var captured = story;
-			var button = new Button(story.title, onClick: () -> {
+			var button = Button(story.title, onClick: () -> {
 				selectedId = captured.id;
 
 			}, variant: ButtonVariant.Navigation, selected: story.id == selected.id);
-			sidebarRows.push(new Keyed(story.id, button));
+			sidebarRows.push(Keyed(story.id, button));
 		}
 
-		var sidebarStyle = new LayoutStyle {
+		var sidebarStyle = LayoutStyle {
 			width = LayoutAxis.fixed(250.0),
 			height = LayoutAxis.grow(),
-			padding = new Insets(12.0, 14.0, 12.0, 14.0),
+			padding = Insets(12.0, 14.0, 12.0, 14.0),
 			childGap = 8.0,
 			background = Color.rgba(0.035, 0.045, 0.065, 1.0)
 		};
 
-		var canvasStyle = new LayoutStyle {
+		var canvasStyle = LayoutStyle {
 			width = LayoutAxis.grow(),
 			height = LayoutAxis.grow(),
-			padding = new Insets(28.0, 24.0, 28.0, 24.0),
+			padding = Insets(28.0, 24.0, 28.0, 24.0),
 			childGap = 18.0,
 			background = Color.rgba(0.055, 0.065, 0.085, 1.0)
 		};
 
-		var previewStyle = new LayoutStyle {
+		var previewStyle = LayoutStyle {
 			width = previewWidth <= 0.0 ? LayoutAxis.grow() : LayoutAxis.fixed(previewWidth),
 			height = LayoutAxis.grow(),
-			padding = new Insets(24.0, 24.0, 24.0, 24.0),
+			padding = Insets(24.0, 24.0, 24.0, 24.0),
 			background = Color.rgba(0.025, 0.032, 0.048, 1.0)
 		};
 
-		var content = new Column([
-			new Keyed("eyebrow",
-				new Text(selected.group.toUpperCase(), null, Color.rgba(0.43, 0.62, 0.88, 1.0))),
-			new Keyed("title", new Text(selected.title)),
-			new Keyed("description", new Text(selected.description, null, Color.rgba(0.62, 0.68, 0.78, 1.0))),
-			new Keyed("environment", environmentToolbar(ui)),
-			new Keyed("preview",
-				new Column([new Keyed("story", selected.build())], previewStyle))
+		var content = Column([
+			Keyed("eyebrow",
+				Text(selected.group.toUpperCase(), null, Color.rgba(0.43, 0.62, 0.88, 1.0))),
+			Keyed("title", Text(selected.title)),
+			Keyed("description", Text(selected.description, null, Color.rgba(0.62, 0.68, 0.78, 1.0))),
+			Keyed("environment", environmentToolbar(ui)),
+			Keyed("preview",
+				Column([Keyed("story", selected.build())], previewStyle))
 		],
 			canvasStyle);
 
-		var rootStyle = new LayoutStyle {
+		var rootStyle = LayoutStyle {
 			width = LayoutAxis.grow(),
 			height = LayoutAxis.grow(),
 			direction = LayoutDirection.LeftToRight
 		};
-		return new Row([
-			new Keyed("catalog", new Column(sidebarRows, sidebarStyle)),
-			new Keyed("content", content),
-			new Keyed("inspector", inspector(ui))
+		return Row([
+			Keyed("catalog", Column(sidebarRows, sidebarStyle)),
+			Keyed("content", content),
+			Keyed("inspector", inspector(ui))
 		],
 			rootStyle);
 	}
 
 	/** The selection and control values, for live-session diagnostics. */
 	public function diagnosticState():JsonValue return JsonValue.Object(JsonObject.of([
-		new JsonField("selectedStory", JsonValue.Text(selectedId)),
-		new JsonField("storyIds", JsonValue.List([for (story in stories) JsonValue.Text(story.id)])),
-		new JsonField("controls", JsonValue.Object(JsonObject.of([
-			new JsonField("text", JsonValue.Text(textValue)),
-			new JsonField("checked", JsonValue.Bool(checkboxValue)),
-			new JsonField("select", JsonValue.Text(selectValue))
+		JsonField("selectedStory", JsonValue.Text(selectedId)),
+		JsonField("storyIds", JsonValue.List([for (story in stories) JsonValue.Text(story.id)])),
+		JsonField("controls", JsonValue.Object(JsonObject.of([
+			JsonField("text", JsonValue.Text(textValue)),
+			JsonField("checked", JsonValue.Bool(checkboxValue)),
+			JsonField("select", JsonValue.Text(selectValue))
 		]))),
-		new JsonField("environment", JsonValue.Object(JsonObject.of([
-			new JsonField("previewWidth", JsonValue.Number(previewWidth))
+		JsonField("environment", JsonValue.Object(JsonObject.of([
+			JsonField("previewWidth", JsonValue.Number(previewWidth))
 		])))
 	]));
 
 	function environmentToolbar(ui:UiContext):View {
-		var items:Array<Keyed> = [new Keyed("label", new Text("Preview width"))];
+		var items:Array<Keyed> = [Keyed("label", Text("Preview width"))];
 		for (entry in [
 			{key: "auto", label: "Auto", width: 0.0},
 			{key: "compact", label: "480", width: 480.0},
 			{key: "wide", label: "768", width: 768.0}
 		]) {
 			var captured = entry;
-			var button = new Button(entry.label, onClick: () -> {
+			var button = Button(entry.label, onClick: () -> {
 				previewWidth = captured.width;
 
 			}, variant: ButtonVariant.Navigation, selected: previewWidth == entry.width);
-			items.push(new Keyed(entry.key, button));
+			items.push(Keyed(entry.key, button));
 		}
-		return new Row(items, rowStyle());
+		return Row(items, rowStyle());
 	}
 
 	function inspector(ui:UiContext):View {
 		var active:Null<UiNodeSnapshot> = null;
 		for (node in ui.inspect()) if (node.focused || node.hovered || node.pressed) active = node;
-		var lines:Array<Keyed> = [new Keyed("heading",
-			new Text("INSPECTOR", null, Color.rgba(0.43, 0.55, 0.7, 1.0)))];
-		if (active == null) lines.push(new Keyed("empty", new Text("Focus or hover a component to inspect it.")));
+		var lines:Array<Keyed> = [Keyed("heading",
+			Text("INSPECTOR", null, Color.rgba(0.43, 0.55, 0.7, 1.0)))];
+		if (active == null) lines.push(Keyed("empty", Text("Focus or hover a component to inspect it.")));
 		else {
 			var node:UiNodeSnapshot = cast active;
-			lines.push(new Keyed("type",
-				new Text("Type: " + (node.styleType == null ? "untyped" : node.styleType))));
-			lines.push(new Keyed("bounds",
-				new Text("Bounds: " + round(node.bounds.x)
+			lines.push(Keyed("type",
+				Text("Type: " + (node.styleType == null ? "untyped" : node.styleType))));
+			lines.push(Keyed("bounds",
+				Text("Bounds: " + round(node.bounds.x)
 				+ ", " + round(node.bounds.y) + "  " + round(node.bounds.width) + " × " + round(node.bounds.height))));
-			lines.push(new Keyed("role", new Text("Role: " + node.role)));
-			lines.push(new Keyed("states", new Text("States: " + node.interactionStates)));
-			lines.push(new Keyed("label", new Text("Label: " + (node.label == null ? "—" : node.label))));
-			lines.push(new Keyed("actions", new Text("Actions: " + node.actions)));
+			lines.push(Keyed("role", Text("Role: " + node.role)));
+			lines.push(Keyed("states", Text("States: " + node.interactionStates)));
+			lines.push(Keyed("label", Text("Label: " + (node.label == null ? "—" : node.label))));
+			lines.push(Keyed("actions", Text("Actions: " + node.actions)));
 		}
 		var metrics = ui.frameMetrics;
 		if (metrics != null) {
-			lines.push(new Keyed("metrics-heading", new Text("FRAME", null, Color.rgba(0.43, 0.55, 0.7, 1.0))));
-			lines.push(new Keyed("nodes", new Text("Nodes: " + metrics.nodeCount)));
-			lines.push(new Keyed("submit", new Text("Submit: " + round(metrics.submitSeconds * 1000.0) + " ms")));
-			lines.push(new Keyed("render", new Text("Render: " + round(metrics.renderSeconds * 1000.0) + " ms")));
+			lines.push(Keyed("metrics-heading", Text("FRAME", null, Color.rgba(0.43, 0.55, 0.7, 1.0))));
+			lines.push(Keyed("nodes", Text("Nodes: " + metrics.nodeCount)));
+			lines.push(Keyed("submit", Text("Submit: " + round(metrics.submitSeconds * 1000.0) + " ms")));
+			lines.push(Keyed("render", Text("Render: " + round(metrics.renderSeconds * 1000.0) + " ms")));
 		}
-		var style = new LayoutStyle {
+		var style = LayoutStyle {
 			width = LayoutAxis.fixed(260.0),
 			height = LayoutAxis.grow(),
-			padding = new Insets(14.0, 14.0, 14.0, 14.0),
+			padding = Insets(14.0, 14.0, 14.0, 14.0),
 			childGap = 9.0,
 			background = Color.rgba(0.035, 0.045, 0.065, 1.0)
 		};
-		return new Column(lines, style);
+		return Column(lines, style);
 	}
 
 	static function round(value:Float):Float return (value * 100.0).round().toInt() / 100.0;
 
 	function makeStories():Array<ComponentStory> return [
-		new ComponentStory("button/states",
+		ComponentStory("button/states",
 			"Button states",
 			"Controls",
 			"Primary, secondary, selected, and disabled states in one deterministic frame.",
 			buttonStates),
-		new ComponentStory("text-field/editing",
+		ComponentStory("text-field/editing",
 			"Text field",
 			"Controls",
 			"Editable text with retained selection, keyboard, and IME state.",
 			textFieldStory),
-		new ComponentStory("selection/controls",
+		ComponentStory("selection/controls",
 			"Selection controls",
 			"Controls",
 			"Checkbox and typed select controls with live local state.",
 			selectionStory),
-		new ComponentStory("controls/value",
+		ComponentStory("controls/value",
 			"Value controls",
 			"Controls",
 			"Slider, progress, toggle, and radio states over shared theme tokens.",
 			valueControlsStory),
-		new ComponentStory("text/multiline",
+		ComponentStory("text/multiline",
 			"Multiline text",
 			"Text & Input",
 			"A constrained multiline editor for wrapping, selection, and IME testing.",
 			multilineStory),
-		new ComponentStory("navigation/tabs",
+		ComponentStory("navigation/tabs",
 			"Tabs",
 			"Navigation",
 			"A constrained tab strip whose selected page fills the preview width.",
 			tabsStory),
-		new ComponentStory("layout/split-view",
+		ComponentStory("layout/split-view",
 			"Split view",
 			"Layout",
 			"A draggable two-pane split with fixed minimum and maximum extents.",
 			splitStory),
-		new ComponentStory("design/tokens",
+		ComponentStory("design/tokens",
 			"Design tokens",
 			"Foundations",
 			"Canonical control rhythm, spacing, selection, and disabled treatments.",
@@ -227,39 +227,39 @@ class ComponentLab implements Observable {
 	];
 
 	function buttonStates():View {
-		var primary = new Button("Primary", onClick: () -> {}, variant: ButtonVariant.Primary);
-		var secondary = new Button("Navigation", onClick: () -> {},
+		var primary = Button("Primary", onClick: () -> {}, variant: ButtonVariant.Primary);
+		var secondary = Button("Navigation", onClick: () -> {},
 			variant: ButtonVariant.Navigation);
-		var selected = new Button("Selected", onClick: () -> {}, selected: true);
-		var disabled = new Button("Disabled", enabled: false);
-		return new Row([
-			new Keyed("primary", primary),
-			new Keyed("navigation", secondary),
-			new Keyed("selected", selected),
-			new Keyed("disabled", disabled)
+		var selected = Button("Selected", onClick: () -> {}, selected: true);
+		var disabled = Button("Disabled", enabled: false);
+		return Row([
+			Keyed("primary", primary),
+			Keyed("navigation", secondary),
+			Keyed("selected", selected),
+			Keyed("disabled", disabled)
 		],
 			rowStyle());
 	}
 
 	function textFieldStory():View {
-		var style = new LayoutStyle();
+		var style = LayoutStyle();
 		style.width = LayoutAxis.fixed(360.0);
-		return new TextField(textValue, next -> {
+		return TextField(textValue, next -> {
 			textValue = next;
 		}, style);
 	}
 
 	function selectionStory():View {
-		var selectStyle = new LayoutStyle();
+		var selectStyle = LayoutStyle();
 		selectStyle.width = LayoutAxis.fixed(220.0);
-		return new Row([
-			new Keyed("checkbox",
-				new Checkbox("Enabled", checkboxValue, next -> checkboxValue = next)),
-			new Keyed("select",
-				new Select<String>([
-					new SelectOption<String>("fast", "Fast", "fast"),
-					new SelectOption<String>("balanced", "Balanced", "balanced"),
-					new SelectOption<String>("quality", "High quality", "quality")
+		return Row([
+			Keyed("checkbox",
+				Checkbox("Enabled", checkboxValue, next -> checkboxValue = next)),
+			Keyed("select",
+				Select<String>([
+					SelectOption<String>("fast", "Fast", "fast"),
+					SelectOption<String>("balanced", "Balanced", "balanced"),
+					SelectOption<String>("quality", "High quality", "quality")
 				],
 				selectValue,
 				next -> selectValue = next,
@@ -269,11 +269,11 @@ class ComponentLab implements Observable {
 	}
 
 	function tabsStory():View {
-		var style = new LayoutStyle {width = LayoutAxis.grow(), height = LayoutAxis.fixed(240.0)};
-		return new Tabs([
-			new TabItem("overview", "Overview", new Text("Overview content")),
-			new TabItem("details", "Details", new Text("Detailed component information")),
-			new TabItem("disabled", "Disabled", new Text("Unavailable"), false)
+		var style = LayoutStyle {width = LayoutAxis.grow(), height = LayoutAxis.fixed(240.0)};
+		return Tabs([
+			TabItem("overview", "Overview", Text("Overview content")),
+			TabItem("details", "Details", Text("Detailed component information")),
+			TabItem("disabled", "Disabled", Text("Unavailable"), false)
 		],
 			"overview",
 			null,
@@ -281,19 +281,19 @@ class ComponentLab implements Observable {
 	}
 
 	function valueControlsStory():View {
-		var columnStyle = new LayoutStyle {width = LayoutAxis.fixed(480.0), childGap = 18.0};
-		var slider = new Slider("Volume", sliderValue, 0.0, 1.0, 0.01, next -> sliderValue = next);
-		var progress = new ProgressBar(sliderValue, 0.0, 1.0, "Progress", animationDuration: 0.0);
-		return new Column([
-			new Keyed("slider", slider),
-			new Keyed("progress", progress),
-			new Keyed("toggle",
-				new Toggle("Notifications", checkboxValue, next -> checkboxValue = next)),
-			new Keyed("radio",
-				new RadioGroup([
-					new RadioOption("low", "Low", "low"),
-					new RadioOption("middle", "Balanced", "middle"),
-					new RadioOption("high", "High", "high")
+		var columnStyle = LayoutStyle {width = LayoutAxis.fixed(480.0), childGap = 18.0};
+		var slider = Slider("Volume", sliderValue, 0.0, 1.0, 0.01, next -> sliderValue = next);
+		var progress = ProgressBar(sliderValue, 0.0, 1.0, "Progress", animationDuration: 0.0);
+		return Column([
+			Keyed("slider", slider),
+			Keyed("progress", progress),
+			Keyed("toggle",
+				Toggle("Notifications", checkboxValue, next -> checkboxValue = next)),
+			Keyed("radio",
+				RadioGroup([
+					RadioOption("low", "Low", "low"),
+					RadioOption("middle", "Balanced", "middle"),
+					RadioOption("high", "High", "high")
 				],
 				radioValue,
 				next -> radioValue = next))
@@ -302,28 +302,28 @@ class ComponentLab implements Observable {
 	}
 
 	function multilineStory():View {
-		var style = new LayoutStyle {width = LayoutAxis.fixed(520.0), height = LayoutAxis.fixed(220.0)};
-		return new TextField(multilineValue, next -> multilineValue = next, style, "Example notes",
+		var style = LayoutStyle {width = LayoutAxis.fixed(520.0), height = LayoutAxis.fixed(220.0)};
+		return TextField(multilineValue, next -> multilineValue = next, style, "Example notes",
 			multiline: true);
 	}
 
 	function tokensStory():View {
-		var columnStyle = new LayoutStyle {width = LayoutAxis.fixed(560.0), childGap = 16.0};
-		var disabled = new Button("Disabled action", enabled: false);
-		var nav = new Button("Navigation item", onClick: () -> {},
+		var columnStyle = LayoutStyle {width = LayoutAxis.fixed(560.0), childGap = 16.0};
+		var disabled = Button("Disabled action", enabled: false);
+		var nav = Button("Navigation item", onClick: () -> {},
 			variant: ButtonVariant.Navigation, selected: true);
-		var primary = new Button("Primary action", onClick: () -> {},
+		var primary = Button("Primary action", onClick: () -> {},
 			variant: ButtonVariant.Primary);
-		return new Column([
-			new Keyed("heading", new Text("Typography / Heading")),
-			new Keyed("body", new Text("Body text establishes the default reading rhythm.")),
-			new Keyed("muted",
-				new Text("Muted text supports secondary information.", null, Color.rgba(0.62, 0.68, 0.78, 1.0))),
-			new Keyed("actions",
-				new Row([
-					new Keyed("primary", primary),
-					new Keyed("navigation", nav),
-					new Keyed("disabled", disabled)
+		return Column([
+			Keyed("heading", Text("Typography / Heading")),
+			Keyed("body", Text("Body text establishes the default reading rhythm.")),
+			Keyed("muted",
+				Text("Muted text supports secondary information.", null, Color.rgba(0.62, 0.68, 0.78, 1.0))),
+			Keyed("actions",
+				Row([
+					Keyed("primary", primary),
+					Keyed("navigation", nav),
+					Keyed("disabled", disabled)
 				],
 				rowStyle()))
 		],
@@ -331,9 +331,9 @@ class ComponentLab implements Observable {
 	}
 
 	function splitStory():View {
-		var splitStyle = new LayoutStyle {width = LayoutAxis.grow(), height = LayoutAxis.fixed(320.0)};
-		return new SplitView(new SizedBox(new Text("Leading pane"), LayoutAxis.grow(), LayoutAxis.grow()),
-			new SizedBox(new Text("Trailing pane"), LayoutAxis.grow(), LayoutAxis.grow()),
+		var splitStyle = LayoutStyle {width = LayoutAxis.grow(), height = LayoutAxis.fixed(320.0)};
+		return SplitView(SizedBox(Text("Leading pane"), LayoutAxis.grow(), LayoutAxis.grow()),
+			SizedBox(Text("Trailing pane"), LayoutAxis.grow(), LayoutAxis.grow()),
 			orientation: SplitOrientation.Horizontal, resizableSide: SplitSide.Leading, extent: 240.0,
 			minimumExtent: 120.0, maximumExtent: 420.0, style: splitStyle);
 	}
@@ -344,7 +344,7 @@ class ComponentLab implements Observable {
 	}
 
 	static function rowStyle():LayoutStyle {
-		var style = new LayoutStyle {
+		var style = LayoutStyle {
 			width = LayoutAxis.grow(),
 			direction = LayoutDirection.LeftToRight,
 			childGap = 12.0

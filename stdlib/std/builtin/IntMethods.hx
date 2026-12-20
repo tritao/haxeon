@@ -31,14 +31,14 @@ class IntMethods {
 			return Err(Empty);
 		var end = Storage.end(text), negative = codeAt(text, 0, end) == "-".code, offset = afterSign(text, 0, end);
 		if (offset >= end)
-			return Err(Invalid(new TextIndex(offset)));
+			return Err(Invalid(TextIndex(offset)));
 		// Accumulated as a Float, which holds every value up to 2^53 exactly, so the range is checked after each digit.
 		var value = 0.0, limit = negative ? 2147483648.0 : 2147483647.0;
 		while (offset < end) {
 			var at = offset, code = Storage.codePointAt(text, offset), digit = digitValue(code);
 			offset += Storage.width(code);
 			if (digit >= radix)
-				return Err(Invalid(new TextIndex(at)));
+				return Err(Invalid(TextIndex(at)));
 			value = value * radix + digit;
 			if (value > limit)
 				return Err(OutOfRange);
@@ -61,7 +61,7 @@ class IntMethods {
 	/** `value.clamp(low, high)`: `value` brought within `low` and `high`; `low` above `high` is a misuse: it throws. */
 	@:pure public static function clamp(value:Int, low:Int, high:Int):Int {
 		if (low > high)
-			throw new Exception('the low bound $low is above the high bound $high');
+			throw Exception('the low bound $low is above the high bound $high');
 		return value < low ? low : value > high ? high : value;
 	}
 

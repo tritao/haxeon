@@ -40,8 +40,8 @@ class JsonReader {
 	/** A reader of `text`, refusing arrays and objects nested more than `maxDepth` deep. */
 	public function new(text:String, maxDepth:Int = 512) {
 		if (maxDepth < 0)
-			throw new Exception("the JSON depth limit is negative");
-		cursor = new TextCursor(text);
+			throw Exception("the JSON depth limit is negative");
+		cursor = TextCursor(text);
 		this.maxDepth = maxDepth;
 	}
 
@@ -122,7 +122,7 @@ class JsonReader {
 			if (object) {
 				var depth = objects.length - 1;
 				while (names.length <= depth)
-					names.push(new NameSet());
+					names.push(NameSet());
 				names[depth].reset();
 			}
 			first = true;
@@ -187,7 +187,7 @@ class JsonReader {
 			cursor.advance();
 			return plain;
 		}
-		var builder = new StringBuilder();
+		var builder = StringBuilder();
 		builder.append(cursor.sliceFrom(start));
 		while (true) {
 			var at = cursor.index(), code = cursor.advance();
@@ -318,13 +318,12 @@ class JsonReader {
 	function stored():JsonToken {
 		var error = failure;
 		if (error == null)
-			throw new Exception("a JSON read stopped without a failure");
+			throw Exception("a JSON read stopped without a failure");
 		return Failed(error);
 	}
 
-	function fail(error:JsonError):JsonToken {
-		failure = error;
-		return Failed(error);
+	function fail(error:JsonError):JsonToken {failure = error;
+	return Failed(error);
 	}
 
 	static function isDigit(code:Int):Bool
@@ -359,7 +358,7 @@ private class NameSet {
 				return false;
 		names.push(name);
 		if (names.length > SCAN_LIMIT) {
-			lookup = new Map();
+			lookup = Map();
 			for (known in names)
 				lookup[known] = true;
 			index = lookup;

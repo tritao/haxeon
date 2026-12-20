@@ -32,14 +32,16 @@ class TextEditorLayout implements Disposable {
 	public var codeWordBoundaries:Bool = false;
 
 	/** The whole text. */
-	public var text(get, never):String;
+	public var text:String {
+		get return offsets == null ? "" : offsets.text;
+	}
 
 	/** The width it wraps at, in logical pixels. */
-	public var width(default, null):Float;
+	public private(set) var width:Float;
 	/** Changes whenever edits or shaping constraints recompute paragraph geometry. */
-	public var geometryRevision(default, null):Int = 0;
+	public private(set) var geometryRevision:Int = 0;
 	/** Logical/visual row boundaries and vertical placement; unwrapped viewport widths do not change these. */
-	public var visualRowsRevision(default, null):Int = 0;
+	public private(set) var visualRowsRevision:Int = 0;
 
 	/** The font, size and spacing it is shaped with. */
 	public var textStyle:TextStyle;
@@ -48,7 +50,9 @@ class TextEditorLayout implements Disposable {
 	public var paragraphStyle:ParagraphStyle;
 
 	/** How many paragraphs the text has. */
-	public var paragraphCount(get, never):Int;
+	public var paragraphCount:Int {
+		get return paragraphLineCount;
+	}
 	/** Supplies sorted, disjoint absolute codepoint ranges for one visible chunk.
 	 * Ranges may extend beyond the requested chunk and are clipped to it.
 	 * The provider is queried at paint time, so text edits can refresh styles.
@@ -91,9 +95,9 @@ class TextEditorLayout implements Disposable {
 	public function new(fonts:FontCollection, value:String, width:Float, textStyle:TextStyle,
 			paragraphStyle:ParagraphStyle, ?offsetMap:TextDocumentBuffer) {
 		if (fonts == null || fonts.isDisposed())
-			throw new Exception("Editor layout requires a live font collection");
+			throw Exception("Editor layout requires a live font collection");
 		if (width <= 0.0 || textStyle == null || paragraphStyle == null)
-			throw new Exception("Editor layout arguments are invalid");
+			throw Exception("Editor layout arguments are invalid");
 		this.fonts = fonts;
 		this.width = width;
 		this.textStyle = textStyle;
@@ -103,7 +107,7 @@ class TextEditorLayout implements Disposable {
 		decorationProvider = null;
 		paragraphs = [];
 		rangeGeometryCache = [];
-		offsets = new TextDocumentBuffer("");
+		offsets = TextDocumentBuffer("");
 		paragraphLineCount = 0;
 		contentWidth = 0.0;
 		contentHeight = 0.0;
@@ -116,11 +120,7 @@ class TextEditorLayout implements Disposable {
 			updateDocument(offsetMap, width, this.textStyle, this.paragraphStyle);
 	}
 
-	function get_paragraphCount():Int
-		return paragraphLineCount;
 
-	function get_text():String
-		return offsets == null ? "" : offsets.text;
 
 	static function chunkCount(offsetMap:TextDocumentBuffer):Int
 		return ((offsetMap.paragraphCount() + paragraphsPerLayout - 1) / paragraphsPerLayout).toInt();
@@ -132,7 +132,7 @@ class TextEditorLayout implements Disposable {
 	static function chunkRangeAt(offsetMap:TextDocumentBuffer, index:Int):TextRange {
 		var firstParagraph = index * paragraphsPerLayout;
 		var lastParagraph = (offsetMap.paragraphCount() - 1).min(firstParagraph + paragraphsPerLayout - 1);
-		return new TextRange(offsetMap.paragraphRangeAtIndex(firstParagraph).start,
+		return TextRange(offsetMap.paragraphRangeAtIndex(firstParagraph).start,
 			offsetMap.paragraphRangeAtIndex(lastParagraph).end);
 	}
 
@@ -141,11 +141,11 @@ class TextEditorLayout implements Disposable {
 			nextParagraphStyle:ParagraphStyle, ?offsetMap:TextDocumentBuffer):Void {
 		ensureLive();
 		if (nextWidth <= 0.0 || nextTextStyle == null || nextParagraphStyle == null)
-			throw new Exception("Editor layout update arguments are invalid");
+			throw Exception("Editor layout update arguments are invalid");
 		var actualText = value == null ? "" : value;
-		var nextOffsets = offsetMap == null ? new TextDocumentBuffer(actualText) : offsetMap;
+		var nextOffsets = offsetMap == null ? TextDocumentBuffer(actualText) : offsetMap;
 		if (nextOffsets.text != actualText)
-			nextOffsets = new TextDocumentBuffer(actualText);
+			nextOffsets = TextDocumentBuffer(actualText);
 		updateDocument(nextOffsets, nextWidth, nextTextStyle, nextParagraphStyle);
 	}
 
@@ -154,7 +154,7 @@ class TextEditorLayout implements Disposable {
 			nextTextStyle:TextStyle, nextParagraphStyle:ParagraphStyle):Void {
 		ensureLive();
 		if (nextOffsets == null || nextWidth <= 0.0 || nextTextStyle == null || nextParagraphStyle == null)
-			throw new Exception("Editor layout update arguments are invalid");
+			throw Exception("Editor layout update arguments are invalid");
 		var styleChanged = textStyle.font != nextTextStyle.font || textStyle.fontSize != nextTextStyle.fontSize
 			|| textStyle.letterSpacing != nextTextStyle.letterSpacing || paragraphStyle.wrap != nextParagraphStyle.wrap
 			|| paragraphStyle.alignment != nextParagraphStyle.alignment || paragraphStyle.lineHeight
@@ -183,7 +183,7 @@ class TextEditorLayout implements Disposable {
 		for (record in previous) record.reused = false;
 		var reusable:Null<Map<String, Array<TextEditorParagraphRecord>>> = null;
 		if (!styleChanged) {
-			reusable = new Map();
+			reusable = Map();
 			for (record in previous) {
 				var records = reusable.get(record.text);
 				if (records == null) {
@@ -223,7 +223,7 @@ class TextEditorLayout implements Disposable {
 					record.rows = null;
 				}
 			} else {
-				record = new TextEditorParagraphRecord(paragraphText, this);
+				record = TextEditorParagraphRecord(paragraphText, this);
 			}
 			record.reused = true;
 			record.start = range.start;
@@ -258,7 +258,7 @@ class TextEditorLayout implements Disposable {
 			oldDocumentLength:Int):Void {
 		ensureLive();
 		if (nextOffsets == null)
-			throw new Exception("Editor layout update requires a document");
+			throw Exception("Editor layout update requires a document");
 		if (paragraphs.length == 0) {
 			updateDocument(nextOffsets, width, textStyle, paragraphStyle);
 			return;
@@ -305,7 +305,7 @@ class TextEditorLayout implements Disposable {
 					}
 				}
 			if (record == null)
-				record = new TextEditorParagraphRecord(chunkText, this);
+				record = TextEditorParagraphRecord(chunkText, this);
 			else if (record.text != chunkText) {
 				// Keep only source-mapped prefix/suffix portions. Repartitioned
 				// boundaries may change both ends of a chunk, so the middle
@@ -356,12 +356,12 @@ class TextEditorLayout implements Disposable {
 
 	/** The size of the laid-out text. */
 	public function measure():TextMetrics
-		return new TextMetrics(0.0, 0.0, contentWidth, contentHeight);
+		return TextMetrics(0.0, 0.0, contentWidth, contentHeight);
 
 	/** First visual caret of a logical paragraph, using retained shaping geometry. */
 	public function paragraphCaret(index:Int):TextCaret {
 		ensureLive();
-		if (index < 0 || index >= paragraphLineCount) throw new Exception("Paragraph index out of bounds");
+		if (index < 0 || index >= paragraphLineCount) throw Exception("Paragraph index out of bounds");
 		return caretAt(offsets.paragraphRangeAtIndex(index).start, 0);
 	}
 
@@ -411,12 +411,12 @@ class TextEditorLayout implements Disposable {
 		var first = offsets.paragraphIndexAtOffset(record.start);
 		for (index in 0...record.paragraphCount) {
 			var range = offsets.paragraphRangeAtIndex(first + index);
-			rows.push(new TextEditorParagraphRow(range.start - record.start, range.end - record.start,
+			rows.push(TextEditorParagraphRow(range.start - record.start, range.end - record.start,
 				index * estimatedRowHeight, (index + 1) * estimatedRowHeight));
 		}
 		var last = rows[rows.length - 1];
 		var length = record.end - record.start;
-		rows.push(new TextEditorParagraphRow(length, length, last.top, last.bottom));
+		rows.push(TextEditorParagraphRow(length, length, last.top, last.bottom));
 		return rows;
 	}
 
@@ -436,11 +436,11 @@ class TextEditorLayout implements Disposable {
 					var rowEnd = index + 1 < lineCount
 						? offsets.paragraphRangeAtIndex(firstParagraph + index + 1).start - record.start
 						: length;
-					rows.push(new TextEditorParagraphRow(rowStart, rowEnd, rect.y, rect.y + rect.height));
+					rows.push(TextEditorParagraphRow(rowStart, rowEnd, rect.y, rect.y + rect.height));
 					rowStart = rowEnd;
 				}
 				var last = record.layout.caretAt(length, 0);
-				rows.push(new TextEditorParagraphRow(length, length, last.y + last.ascender.min(last.descender),
+				rows.push(TextEditorParagraphRow(length, length, last.y + last.ascender.min(last.descender),
 					last.y + last.ascender.max(last.descender)));
 				return rows;
 			}
@@ -449,18 +449,18 @@ class TextEditorLayout implements Disposable {
 			var rect = TextLayout.lineRectAt(records, index * TextLayout.lineRectRecordBytes);
 			var hit = record.layout.hitTest(rect.x + rect.width / 2, rect.y + rect.height / 2);
 			var range = record.layout.lineRangeAt(hit.offset);
-			rows.push(new TextEditorParagraphRow(range.start, range.end, rect.y, rect.y + rect.height));
+			rows.push(TextEditorParagraphRow(range.start, range.end, rect.y, rect.y + rect.height));
 		}
 		// Match visualRows()'s contiguity invariant: lineRangeAt stops before a trailing line break at the end of a
 		// layout's text, so normalize each row's end up to the next row's start (or `length` for the final row).
 		for (index in 0...rows.length) {
 			var nextStart = index + 1 < rows.length ? rows[index + 1].start : length;
 			if (rows[index].end < nextStart)
-				rows[index] = new TextEditorParagraphRow(rows[index].start, nextStart, rows[index].top,
+				rows[index] = TextEditorParagraphRow(rows[index].start, nextStart, rows[index].top,
 					rows[index].bottom);
 		}
 		var last = record.layout.caretAt(length, 0);
-		rows.push(new TextEditorParagraphRow(length, length, last.y + last.ascender.min(last.descender),
+		rows.push(TextEditorParagraphRow(length, length, last.y + last.ascender.min(last.descender),
 			last.y + last.ascender.max(last.descender)));
 		return rows;
 	}
@@ -492,7 +492,7 @@ class TextEditorLayout implements Disposable {
 		ensureLive();
 		if (constraints == null || constraints.maxWidth < constraints.minWidth
 			|| constraints.maxHeight < constraints.minHeight)
-			throw new Exception("Editor layout constraints are invalid");
+			throw Exception("Editor layout constraints are invalid");
 		var measured = measure();
 		var measuredWidth = measured.width.max(constraints.minWidth);
 		if (constraints.maxWidth.isFinite())
@@ -508,7 +508,7 @@ class TextEditorLayout implements Disposable {
 			baseline = firstCaret.y;
 			measuredHasBaseline = baseline.isFinite() && baseline >= 0.0 && baseline <= measuredHeight;
 		}
-		return new LayoutMeasureResult(measuredWidth, measuredHeight, baseline, measuredHasBaseline);
+		return LayoutMeasureResult(measuredWidth, measuredHeight, baseline, measuredHasBaseline);
 	}
 
 	/** Whitespace is a paint-only decoration; source offsets and shaping stay unchanged. */
@@ -528,8 +528,8 @@ class TextEditorLayout implements Disposable {
 			else merged.push(range);
 		}
 		if (mode != "all" && merged.length == 0) return;
-		var dots = [new haxeon.ui.Path.PathBuilder(), new haxeon.ui.Path.PathBuilder()];
-		var arrows = [new haxeon.ui.Path.PathBuilder(), new haxeon.ui.Path.PathBuilder()];
+		var dots = [haxeon.ui.Path.PathBuilder(), haxeon.ui.Path.PathBuilder()];
+		var arrows = [haxeon.ui.Path.PathBuilder(), haxeon.ui.Path.PathBuilder()];
 		var dotCounts = [0, 0], arrowCounts = [0, 0];
 		var rangeIndex = 0;
 		var low = recordIndexAtY(minY);
@@ -561,8 +561,8 @@ class TextEditorLayout implements Disposable {
 				var height = (caret.descender - caret.ascender).abs();
 				var left = caret.x, right = caret.x;
 				if (token.kind == 2) {
-					var rects = record.layout.selectionRects(new TextPosition(token.start, 0),
-						new TextPosition(token.end, 0));
+					var rects = record.layout.selectionRects(TextPosition(token.start, 0),
+						TextPosition(token.end, 0));
 					if (rects.length == 0) continue;
 					left = rects[0].x;
 					right = left + (textStyle.fontSize * 0.6).max(7);
@@ -617,7 +617,7 @@ class TextEditorLayout implements Disposable {
 			includeBackground:Bool = true):Void {
 		ensureLive();
 		if (canvas == null)
-			throw new Exception("Editor layout paint arguments are invalid");
+			throw Exception("Editor layout paint arguments are invalid");
 		if (includeBackground)
 			paintDecorations(canvas, true, minY, maxY, minX, maxX);
 		var low = recordIndexAtY(minY);
@@ -656,10 +656,10 @@ class TextEditorLayout implements Disposable {
 			var recordLimit = index + 1 < paragraphs.length ? paragraphs[index + 1].start : record.end;
 			var values = provider(record.start, recordLimit);
 			if (values == null)
-				throw new Exception("Text decoration provider returned null");
+				throw Exception("Text decoration provider returned null");
 			for (value in values) {
 				if (value == null || value.end > offsets.codepointCount)
-					throw new Exception("Text decoration is outside the document");
+					throw Exception("Text decoration is outside the document");
 				var isBackground = value.kind == Background || value.kind == WholeLineBackground;
 				if (isBackground != behindText)
 					continue;
@@ -785,7 +785,7 @@ class TextEditorLayout implements Disposable {
 					var bottom = startCaret.y + startCaret.descender;
 					if (left.isFinite() && top.isFinite() && right.isFinite() && bottom.isFinite() && right > left
 						&& bottom > top)
-						result.push(new Rect(left, top + record.y, right - left, bottom - top));
+						result.push(Rect(left, top + record.y, right - left, bottom - top));
 					continue;
 				}
 				if (endCaret.direction == haxeon.ui.TextStyle.TextDirection.Rtl)
@@ -800,7 +800,7 @@ class TextEditorLayout implements Disposable {
 				var bottom = (startCaret.y + startCaret.descender).max(endCaret.y + endCaret.descender);
 				if (left.isFinite() && top.isFinite() && right.isFinite() && bottom.isFinite() && right > left
 					&& bottom > top)
-					result.push(new Rect(left, top + record.y, right - left, bottom - top));
+					result.push(Rect(left, top + record.y, right - left, bottom - top));
 			}
 		}
 		return result;
@@ -810,7 +810,7 @@ class TextEditorLayout implements Disposable {
 	public function wholeLineRects(start:Int, end:Int, minY:Float, maxY:Float):Array<Rect> {
 		ensureLive();
 		if (start < 0 || end < start || end > offsets.codepointCount || maxY < minY)
-			throw new Exception("Whole-line range is outside the document");
+			throw Exception("Whole-line range is outside the document");
 		var result:Array<Rect> = [];
 		var low = recordIndexAtY(minY);
 		var lineWidth = width.max(contentWidth);
@@ -827,7 +827,7 @@ class TextEditorLayout implements Disposable {
 			var lineCount = (records.length / TextLayout.lineRectRecordBytes).toInt();
 			for (lineIndex in 0...lineCount) {
 				var rect = TextLayout.lineRectAt(records, lineIndex * TextLayout.lineRectRecordBytes);
-				result.push(new Rect(0.0, record.y + rect.y, lineWidth, rect.height));
+				result.push(Rect(0.0, record.y + rect.y, lineWidth, rect.height));
 			}
 		}
 		return result;
@@ -855,7 +855,7 @@ class TextEditorLayout implements Disposable {
 		record.hasRenderPackedRanges = false;
 		var supplied = provider(record.start, record.end);
 		if (supplied == null)
-			throw new Exception("Text foreground provider returned null");
+			throw Exception("Text foreground provider returned null");
 		var recordStart = record.start;
 		var recordEnd = record.end;
 		var previousEnd = 0;
@@ -863,7 +863,7 @@ class TextEditorLayout implements Disposable {
 		var matched = 0;
 		for (range in supplied) {
 			if (range == null || range.start < previousEnd)
-				throw new Exception("Text foreground ranges must be sorted and disjoint");
+				throw Exception("Text foreground ranges must be sorted and disjoint");
 			previousEnd = range.end;
 			var start = range.start.max(recordStart);
 			var end = range.end.min(recordEnd);
@@ -891,7 +891,7 @@ class TextEditorLayout implements Disposable {
 				if (recordStart == 0 && start == range.start && end == range.end)
 					ranges.push(range);
 				else
-					ranges.push(new TextColorRange(start - recordStart, end - recordStart, range.color));
+					ranges.push(TextColorRange(start - recordStart, end - recordStart, range.color));
 			}
 		}
 		record.layout.setColorRanges(ranges);
@@ -909,7 +909,7 @@ class TextEditorLayout implements Disposable {
 		var suppliedLength = buffer.length;
 		if (suppliedLength % 3 != 0) {
 			buffer.truncate(0);
-			throw new Exception("Packed text foreground ranges must contain (start, end, rgba32) triplets");
+			throw Exception("Packed text foreground ranges must contain (start, end, rgba32) triplets");
 		}
 		var previousEnd = 0;
 		var writePos = 0;
@@ -920,7 +920,7 @@ class TextEditorLayout implements Disposable {
 			var rgba32 = buffer[readPos + 2];
 			if (rangeStart < previousEnd || rangeEnd <= rangeStart) {
 				buffer.truncate(0);
-				throw new Exception("Text foreground ranges must be sorted and disjoint");
+				throw Exception("Text foreground ranges must be sorted and disjoint");
 			}
 			previousEnd = rangeEnd;
 			var start = rangeStart > recordStart ? rangeStart : recordStart;
@@ -973,24 +973,24 @@ class TextEditorLayout implements Disposable {
 	public function hitTest(x:Float, y:Float):TextPosition {
 		ensureLive();
 		if (paragraphs.length == 0)
-			return new TextPosition(0, 0);
+			return TextPosition(0, 0);
 		// Blank space below the document selects its end, independently of
 		// horizontal position. Within the last line, retain normal hit testing.
 		if (y >= contentHeight)
-			return new TextPosition(offsets.codepointCount, 0);
+			return TextPosition(offsets.codepointCount, 0);
 		var record = paragraphAtY(y);
 		var hit = record.layout.hitTest(x, y - record.y);
-		return new TextPosition((hit.offset + record.start).clamp(record.start, record.end), hit.affinity);
+		return TextPosition((hit.offset + record.start).clamp(record.start, record.end), hit.affinity);
 	}
 
 	/** The codepoint offset a text position is at. */
 	public function offsetFromPosition(position:TextPosition):Int {
 		ensureLive();
 		if (position == null)
-			throw new Exception("Text position cannot be null");
+			throw Exception("Text position cannot be null");
 		var record = paragraphAtOffset(position.offset);
 		return (record.layout
-			.offsetFromPosition(new TextPosition((position.offset - record.start).clamp(0, record.end - record.start),
+			.offsetFromPosition(TextPosition((position.offset - record.start).clamp(0, record.end - record.start),
 			position.affinity)) + record.start).clamp(record.start, record.end);
 	}
 
@@ -998,7 +998,7 @@ class TextEditorLayout implements Disposable {
 	public function caret(position:TextPosition):TextCaret {
 		ensureLive();
 		if (position == null)
-			throw new Exception("Text position cannot be null");
+			throw Exception("Text position cannot be null");
 		return caretAt(position.offset, position.affinity);
 	}
 
@@ -1010,7 +1010,7 @@ class TextEditorLayout implements Disposable {
 		var record = paragraphAtOffset(offset);
 		var local = (offset - record.start).clamp(0, record.end - record.start);
 		var value = record.layout.caretAt(local, affinity);
-		return new TextCaret(value.x, value.y + record.y, value.ascender, value.descender,
+		return TextCaret(value.x, value.y + record.y, value.ascender, value.descender,
 			value.slope, value.direction);
 	}
 
@@ -1019,9 +1019,9 @@ class TextEditorLayout implements Disposable {
 			minY:Float = -1.0e30, maxY:Float = 1.0e30):Array<Rect> {
 		ensureLive();
 		if (start == null || end == null)
-			throw new Exception("Text selection endpoints cannot be null");
+			throw Exception("Text selection endpoints cannot be null");
 		if (!minY.isFinite() || !maxY.isFinite() || maxY < minY)
-			throw new Exception("Text selection geometry bounds are invalid");
+			throw Exception("Text selection geometry bounds are invalid");
 		// Hits identify glyph edges, not necessarily logical insertion offsets.
 		// Order the resolved offsets while keeping each affinity with its glyph.
 		var startOffset = offsetFromPosition(start), endOffset = offsetFromPosition(end);
@@ -1048,12 +1048,12 @@ class TextEditorLayout implements Disposable {
 			var useLastPosition = localEnd == last && lastPosition.offset >= record.start
 				&& lastPosition.offset <= record.end;
 			for (rect in record.layout
-				.selectionRects(new TextPosition((useFirstPosition ? firstPosition.offset : localStart) - record.start,
+				.selectionRects(TextPosition((useFirstPosition ? firstPosition.offset : localStart) - record.start,
 				useFirstPosition ? firstPosition.affinity : 0),
-				new TextPosition((useLastPosition ? lastPosition.offset : localEnd) - record.start,
+				TextPosition((useLastPosition ? lastPosition.offset : localEnd) - record.start,
 				useLastPosition ? lastPosition.affinity : 0)))
 				if (rect.y + record.y < maxY && rect.y + record.y + rect.height > minY)
-					result.push(new Rect(rect.x, rect.y + record.y, rect.width, rect.height));
+					result.push(Rect(rect.x, rect.y + record.y, rect.width, rect.height));
 		}
 		return result;
 	}
@@ -1063,9 +1063,9 @@ class TextEditorLayout implements Disposable {
 			minY:Float = -1.0e30, maxY:Float = 1.0e30):Array<TextRangeRect> {
 		ensureLive();
 		if (start == null || end == null)
-			throw new Exception("Text selection endpoints cannot be null");
+			throw Exception("Text selection endpoints cannot be null");
 		if (!minY.isFinite() || !maxY.isFinite() || maxY < minY)
-			throw new Exception("Text selection geometry bounds are invalid");
+			throw Exception("Text selection geometry bounds are invalid");
 		var startOffset = offsetFromPosition(start), endOffset = offsetFromPosition(end);
 		var forward = startOffset <= endOffset;
 		var firstPosition = forward ? start : end;
@@ -1127,15 +1127,15 @@ class TextEditorLayout implements Disposable {
 				&& firstPosition.offset < record.end;
 			var useLastPosition = localEnd == last && lastPosition.offset >= record.start
 				&& lastPosition.offset <= record.end;
-			for (rect in record.layout.selectionRangeRects(new TextPosition((useFirstPosition
+			for (rect in record.layout.selectionRangeRects(TextPosition((useFirstPosition
 				? firstPosition.offset : localStart) - record.start,
 				useFirstPosition ? firstAffinity : 0),
-				new TextPosition((useLastPosition ? lastPosition.offset : localEnd) - record.start,
+				TextPosition((useLastPosition ? lastPosition.offset : localEnd) - record.start,
 				useLastPosition ? lastAffinity : 0)))
-				result.push(new TextRangeRect(rect.start + record.start, rect.end + record.start,
+				result.push(TextRangeRect(rect.start + record.start, rect.end + record.start,
 					rect.x, rect.y + record.y, rect.width, rect.height, rect.visualLeftIsStart));
 		}
-		rangeGeometryCache.push(new TextEditorRangeGeometryCache(firstPosition.offset, lastPosition.offset,
+		rangeGeometryCache.push(TextEditorRangeGeometryCache(firstPosition.offset, lastPosition.offset,
 			firstAffinity,
 			lastAffinity, minY, maxY, result.copy()));
 		if (rangeGeometryCache.length > 2)
@@ -1181,7 +1181,7 @@ class TextEditorLayout implements Disposable {
 		var record = paragraphAtOffset(position.offset);
 		var local = (position.offset - record.start).clamp(0, record.end - record.start);
 		record.layout.setCodeWordBoundaries(codeWordBoundaries);
-		var range = record.layout.wordRange(new TextPosition(local, position.affinity));
+		var range = record.layout.wordRange(TextPosition(local, position.affinity));
 		return [record.start + range[0], record.start + range[1]];
 	}
 
@@ -1192,7 +1192,7 @@ class TextEditorLayout implements Disposable {
 		var local = (offset - record.start).clamp(0, record.end - record.start);
 		record.layout.setCodeWordBoundaries(codeWordBoundaries);
 		var range = record.layout.wordRangeAt(local);
-		return new TextRange(record.start + range.start, record.start + range.end);
+		return TextRange(record.start + range.start, record.start + range.end);
 	}
 
 	/** The visual line at the codepoint `offset`, as wrapped. */
@@ -1204,7 +1204,7 @@ class TextEditorLayout implements Disposable {
 		var end = record.start + range.end;
 		if (end == record.end && end < offsets.codepointCount)
 			end++;
-		return new TextRange(record.start + range.start, end);
+		return TextRange(record.start + range.start, end);
 	}
 
 	/**
@@ -1214,7 +1214,7 @@ class TextEditorLayout implements Disposable {
 	public function moveWord(offset:Int, direction:Int, macStyle:Bool = false):Int {
 		ensureLive();
 		if (direction != -1 && direction != 1)
-			throw new Exception("Text word movement arguments are invalid");
+			throw Exception("Text word movement arguments are invalid");
 		var recordIndex = paragraphIndexAtOffset(offset);
 		var record = paragraphs[recordIndex];
 		var local = (offset - record.start).clamp(0, record.end - record.start);
@@ -1235,7 +1235,7 @@ class TextEditorLayout implements Disposable {
 	public function moveParagraph(offset:Int, direction:Int, macStyle:Bool = false):Int {
 		ensureLive();
 		if (direction != -1 && direction != 1)
-			throw new Exception("Text paragraph movement arguments are invalid");
+			throw Exception("Text paragraph movement arguments are invalid");
 		var recordIndex = paragraphIndexAtOffset(offset);
 		var record = paragraphs[recordIndex];
 		var local = (offset - record.start).clamp(0, record.end - record.start);
@@ -1416,7 +1416,7 @@ class TextEditorLayout implements Disposable {
 
 	function ensureLive():Void {
 		if (disposed)
-			throw new Exception("Editor layout has been disposed");
+			throw Exception("Editor layout has been disposed");
 	}
 
 	function clearRangeGeometryCache():Void
@@ -1448,8 +1448,24 @@ internal class TextEditorParagraphRecord implements Disposable {
 	/** The row height estimated rows were made with. */
 	public var rowsHeight:Float = 0.0;
 	/** The group's shaped layout, made when first needed. */
-	public var layout(get, never):TextLayout;
-	public var laidOut(get, never):Bool;
+	public var layout:TextLayout {
+		get {
+			var current = value;
+			if (current == null) {
+				current = owner.shape(this);
+				value = current;
+				// Rows estimated before it was shaped give way to measured ones.
+				rows = null;
+				metricsValid = false;
+				hasFirstCaretY = false;
+				owner.shaped(this);
+			}
+			return current;
+		}
+	}
+	public var laidOut:Bool {
+		get return value != null;
+	}
 	var value:Null<TextLayout> = null;
 	/** The layout the group belongs to, which shapes it (`TextEditorLayout.shape`) and places it once shaped. */
 	final owner:TextEditorLayout;
@@ -1500,22 +1516,7 @@ internal class TextEditorParagraphRecord implements Disposable {
 	}
 
 
-	function get_laidOut():Bool
-		return value != null;
 
-	function get_layout():TextLayout {
-		var current = value;
-		if (current == null) {
-			current = owner.shape(this);
-			value = current;
-			// Rows estimated before it was shaped give way to measured ones.
-			rows = null;
-			metricsValid = false;
-			hasFirstCaretY = false;
-			owner.shaped(this);
-		}
-		return current;
-	}
 
 	public var endsWithCr:Bool;
 

@@ -13,7 +13,7 @@ class Dependencies extends ReactiveDependencySet implements Disposable {
 	/** Copies a frame-local slice into this retained record, reusing its subscriptions. */
 	public function replaceSlice(source:Dependencies, marker:Int):Void {
 		if (captureOnly || source == this)
-			throw new Exception("A retained dependency record needs a separate frame capture");
+			throw Exception("A retained dependency record needs a separate frame capture");
 		beginDependencies();
 		var start = marker < 0 ? 0 : marker > source.pendingCount() ? source.pendingCount() : marker;
 		for (index in start...source.pendingCount())

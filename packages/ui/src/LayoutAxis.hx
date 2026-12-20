@@ -24,19 +24,19 @@ struct LayoutAxis implements Hashable implements Diffable {
 
 	/** The content's size, kept within `min` and `max` (0 for no maximum). */
 	public static function fit(min:Float = 0.0, max:Float = 0.0):LayoutAxis
-		return new LayoutAxis(LayoutSizing.Fit, 0.0, min, max);
+		return LayoutAxis(LayoutSizing.Fit, 0.0, min, max);
 
 	/** The space left over, shared by `growWeight` among growing siblings, within `min` and `max`. */
 	public static function grow(min:Float = 0.0, max:Float = 0.0, growWeight:Float = 1.0):LayoutAxis
-		return new LayoutAxis(LayoutSizing.Grow, 0.0, min, max, growWeight);
+		return LayoutAxis(LayoutSizing.Grow, 0.0, min, max, growWeight);
 
 	/** Exactly `value` logical pixels. */
 	public static function fixed(value:Float):LayoutAxis
-		return new LayoutAxis(LayoutSizing.Fixed, value);
+		return LayoutAxis(LayoutSizing.Fixed, value);
 
 	/** `value` (0 to 1) of the parent's size. */
 	public static function percent(value:Float):LayoutAxis
-		return new LayoutAxis(LayoutSizing.Percent, value);
+		return LayoutAxis(LayoutSizing.Percent, value);
 
 	/** Fills the parent's available size on this axis without consuming main-axis grow space. */
 	public static function stretch():LayoutAxis

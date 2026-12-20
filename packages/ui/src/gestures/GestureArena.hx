@@ -37,7 +37,7 @@ private class GestureSequence {
 		dragging = false;
 		suppressed = false;
 		pinch = null;
-		tracker = new VelocityTracker();
+		tracker = VelocityTracker();
 		tracker.add(PlatformClock.now(), event.x, event.y);
 	}
 }
@@ -86,11 +86,11 @@ class GestureArena {
 	final active:Map<Int, GestureSequence>;
 	final lastTaps:Map<Int, LastTap>;
 	var elapsedSeconds:Float;
-	internal var revision(default, null):Int;
+	internal private(set) var revision:Int;
 
 	internal function new() {
-		active = new Map();
-		lastTaps = new Map();
+		active = Map();
+		lastTaps = Map();
 		elapsedSeconds = 0.0;
 		revision = 0;
 	}
@@ -103,7 +103,7 @@ class GestureArena {
 			recognizers:Array<GestureRecognizer>):Void {
 		if (target == null || event == null || recognizers == null)
 			return;
-		var sequence = new GestureSequence(target, event, recognizers);
+		var sequence = GestureSequence(target, event, recognizers);
 		active.set(event.pointerId, sequence);
 		tryBeginPinch(sequence);
 		revision++;
@@ -215,7 +215,7 @@ class GestureArena {
 		for (recognizer in sequence.recognizers)
 			if (recognizer.kind == GestureKind.Tap && recognizer.hasHandler)
 				recognizer.onRecognized(makeEvent(GestureKind.Tap, sequence, 0.0, 0.0));
-		lastTaps.set(event.pointerId, new LastTap(sequence.target, event.x, event.y, elapsedSeconds));
+		lastTaps.set(event.pointerId, LastTap(sequence.target, event.x, event.y, elapsedSeconds));
 	}
 
 	internal function pointerCancel(pointerId:Int):Void {
@@ -229,7 +229,7 @@ class GestureArena {
 	/** Advances gesture timers by the current frame's non-negative delta time. */
 	public function advance(deltaSeconds:Float):Void {
 		if (!finite(deltaSeconds) || deltaSeconds < 0.0)
-			throw new Exception("Gesture time must be finite and non-negative");
+			throw Exception("Gesture time must be finite and non-negative");
 		var hadActive = active.size() > 0;
 		elapsedSeconds += deltaSeconds;
 		if (hadActive) for (sequence in active) {
@@ -259,7 +259,7 @@ class GestureArena {
 
 	function makeEvent(kind:GestureKind, sequence:GestureSequence, deltaX:Float, deltaY:Float, velocityX:Float = 0.0,
 			velocityY:Float = 0.0, direction:Int = 0):GestureEvent
-		return new GestureEvent(kind, sequence.target, sequence.pointerId, sequence.startX,
+		return GestureEvent(kind, sequence.target, sequence.pointerId, sequence.startX,
 			sequence.startY, sequence.x, sequence.y, deltaX, deltaY, sequence.elapsed, velocityX, velocityY, 1.0, 0.0,
 			0.0, direction);
 
@@ -298,7 +298,7 @@ class GestureArena {
 				other.dragging = false;
 				endDrag(other, other.x - other.startX, other.y - other.startY, 0.0, 0.0);
 			}
-			var state = new PinchState(other, sequence, recognizers, distance);
+			var state = PinchState(other, sequence, recognizers, distance);
 			other.pinch = state;
 			sequence.pinch = state;
 			other.suppressed = true;
@@ -336,7 +336,7 @@ class GestureArena {
 	}
 
 	function makePinchEvent(kind:GestureKind, state:PinchState):GestureEvent
-		return new GestureEvent(kind, state.first.target, state.first.pointerId, state.startFocusX,
+		return GestureEvent(kind, state.first.target, state.first.pointerId, state.startFocusX,
 			state.startFocusY, state.focusX, state.focusY, state.focusX - state.startFocusX,
 			state.focusY - state.startFocusY, state.first.elapsed, 0.0, 0.0, state.scale, state.focusX, state.focusY,
 			0);

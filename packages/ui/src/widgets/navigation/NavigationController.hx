@@ -11,21 +11,21 @@ import haxeon.ui.core.View;
  */
 class NavigationController implements Observable {
 	/** The screens, the root first and the shown one last. */
-	public var entries(default, null):Array<NavigationEntry>;
+	public private(set) var entries:Array<NavigationEntry>;
 
 	/** Counts the changes, so the stack knows to rebuild. */
-	public var revision(default, null):Int;
+	public private(set) var revision:Int;
 
 	/** Transition in flight: 1 push, -1 pop, 0 none. Read by NavigationStack. */
-	public var transitionKind(default, null):Int;
+	public private(set) var transitionKind:Int;
 	/** The screen that was on top before the change; it slides out on a pop and stays beneath on a push. */
-	public var transitionFrom(default, null):Null<NavigationEntry>;
+	public private(set) var transitionFrom:Null<NavigationEntry>;
 	/** Eased 0..1 progress of the transition in flight, written by the stack's slide. */
 	public var transitionProgress:Float;
 
 	/** A stack of one screen, `root`. Throws without a root. */
 	public function new(root:NavigationEntry) {
-		if (root == null) throw new Exception("A navigation controller requires a root entry");
+		if (root == null) throw Exception("A navigation controller requires a root entry");
 		check(root);
 		entries = [root];
 		revision = 0;
@@ -35,14 +35,16 @@ class NavigationController implements Observable {
 	}
 
 	/** How many screens there are. */
-	public var depth(get, never):Int;
+	public var depth:Int {
+		get return entries.length;
+	}
 
-	function get_depth():Int return entries.length;
 
 	/** The shown screen. */
-	public var top(get, never):NavigationEntry;
+	public var top:NavigationEntry {
+		get return entries[entries.length - 1];
+	}
 
-	function get_top():NavigationEntry return entries[entries.length - 1];
 
 	/** Shows `entry` on top, sliding in from the right. */
 	public function push(entry:NavigationEntry):Void {
@@ -87,7 +89,7 @@ class NavigationController implements Observable {
 
 	static function check(entry:NavigationEntry):Void {
 		if (entry == null || entry.id == null || entry.id.isEmpty() || entry.build == null)
-			throw new Exception("Navigation entries require an id and a builder");
+			throw Exception("Navigation entries require an id and a builder");
 	}
 }
 

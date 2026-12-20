@@ -50,9 +50,10 @@ class RenderNode {
 
 	// Conservative subtree hint. Detaching a scope can leave an extra branch to visit,
 	// but attaching one must mark every ancestor, even on an already mounted tree.
-	internal var mayContainScope(get, set):Bool;
-	inline function get_mayContainScope():Bool return flag(FLAG_MAY_CONTAIN_SCOPE);
-	inline function set_mayContainScope(value:Bool):Bool return setFlag(FLAG_MAY_CONTAIN_SCOPE, value);
+	internal var mayContainScope:Bool {
+		inline get return flag(FLAG_MAY_CONTAIN_SCOPE);
+		inline set(value) return setFlag(FLAG_MAY_CONTAIN_SCOPE, value);
+	}
 
 	function includeScopesOf(child:RenderNode):Void {
 		if (!child.mayContainScope) return;
@@ -66,7 +67,7 @@ class RenderNode {
 	/** Ordinary nodes carry no owner field; only component body roots override this method. */
 	internal function scopeOwner():Null<ComponentScope> return null;
 	/** A retained body root can acquire a new logical owner without allocating a replacement node. */
-	internal function setScopeOwner(owner:ComponentScope):Void throw new Exception("Only a reserved component root can own a render scope");
+	internal function setScopeOwner(owner:ComponentScope):Void throw Exception("Only a reserved component root can own a render scope");
 	/** Whether this node is a component body root, which can carry its owner (`setScopeOwner`). */
 	internal function canOwnScope():Bool return false;
 
@@ -80,7 +81,16 @@ class RenderNode {
 	public var visualKind(default, set):LayoutVisualKind = LayoutVisualKind.Box;
 
 	/** Its layout and box style, resolved. */
-	public var style(get, set):NodeStyle;
+	public var style:NodeStyle {
+		inline get return storedStyle;
+		set(value) {
+			if (value != storedStyle) {
+				storedStyle = value;
+				markInputs();
+			}
+			return value;
+		}
+	}
 	/**
 	 * Behind a getter, so writing a field in place (`node.style.width = x`) is a compile error (E1027) instead of a
 	 * change the node never hears of: a style changes only as a whole value, through the setter that marks it. The
@@ -104,21 +114,69 @@ class RenderNode {
 	 * Most nodes never show text, so absent values use shared immutable defaults. Reading these properties allocates
 	 * nothing; assigning a complete style stores its value inline in the optional slot.
 	 */
-	public var textStyle(get, set):TextStyle;
+	public var textStyle:TextStyle {
+		get return peekTextStyle();
+		set(value) {
+			var own = ownTextStyles;
+			if (own == null) {
+				if (value == DefaultTextStyle) return value;
+				ownTextStyles = LayoutTextStyles(value, DefaultParagraphStyle);
+				markInputs();
+				return value;
+			}
+			if (own.text != value) {
+				own.text = value;
+				markInputs();
+			}
+			return value;
+		}
+	}
 
 	/** How that text wraps, aligns and spaces its lines. */
-	public var paragraphStyle(get, set):ParagraphStyle;
+	public var paragraphStyle:ParagraphStyle {
+		get return peekParagraphStyle();
+		set(value) {
+			var own = ownTextStyles;
+			if (own == null) {
+				if (value == DefaultParagraphStyle) return value;
+				ownTextStyles = LayoutTextStyles(DefaultTextStyle, value);
+				markInputs();
+				return value;
+			}
+			if (own.paragraph != value) {
+				own.paragraph = value;
+				markInputs();
+			}
+			return value;
+		}
+	}
 	var ownTextStyles:Null<LayoutTextStyles> = null;
 	/** Color is immutable, and the styles below are only ever read: every node without its own starts from these. */
 	static final DefaultTextColor:Color = Color.rgba(1.0, 1.0, 1.0, 1.0);
-	static final DefaultTextStyle:TextStyle = new TextStyle();
-	static final DefaultParagraphStyle:ParagraphStyle = new ParagraphStyle();
+	static final DefaultTextStyle:TextStyle = TextStyle();
+	static final DefaultParagraphStyle:ParagraphStyle = ParagraphStyle();
 	/** Whether this node's own resolved bounds participate in geometric picking. */
-	public var hitSelf(get, set):Bool;
-	inline function get_hitSelf():Bool return flag(FLAG_HIT_SELF);
+	public var hitSelf:Bool {
+		inline get return flag(FLAG_HIT_SELF);
+		set(value) {
+			if (value != hitSelf) {
+				setFlag(FLAG_HIT_SELF, value);
+				markInputs();
+			}
+			return value;
+		}
+	}
 	/** Whether descendants participate in geometric picking below this node. */
-	public var hitChildren(get, set):Bool;
-	inline function get_hitChildren():Bool return flag(FLAG_HIT_CHILDREN);
+	public var hitChildren:Bool {
+		inline get return flag(FLAG_HIT_CHILDREN);
+		set(value) {
+			if (value != hitChildren) {
+				setFlag(FLAG_HIT_CHILDREN, value);
+				markInputs();
+			}
+			return value;
+		}
+	}
 	/** Optional external content measured when this node is Custom. */
 	public var intrinsicContent(default, set):Null<LayoutContent> = null;
 	/** Where the layout places this node, absolutely positioned, after the flow solve; null places it at its position. */
@@ -131,11 +189,11 @@ class RenderNode {
 	public var measureVersion(default, set):Int = 0;
 
 	/** Shared and empty until the first `add`, so leaves allocate no array; change it only through `add`, `remove` and `replaceWith`. */
-	public var children(default, null):Array<RenderNode>;
+	public private(set) var children:Array<RenderNode>;
 	static final NoChildren:Array<RenderNode> = [];
 
 	/** The node this one is a child of; null for a root. */
-	public var parent(default, null):Null<RenderNode>;
+	public private(set) var parent:Null<RenderNode>;
 
 	/**
 	 * What changed since the marks were last cleared, which the publish does (ADR 0011, section 6): `InputsChanged` when
@@ -147,11 +205,11 @@ class RenderNode {
 	 * nodes are, such as accessibility, take only `PlacementChanged`. `removedChildren` holds the children taken out
 	 * meanwhile, which may have moved.
 	 */
-	public var marks(default, null):Int = 0;
+	public private(set) var marks:Int = 0;
 
 	/** The children taken out of this node since the marks were last cleared, or null for none. */
 	@:allow(haxeon.ui.LayoutTransaction)
-	var removedChildren(default, null):Null<Array<RenderNode>> = null;
+	private(set) var removedChildren:Null<Array<RenderNode>> = null;
 
 	/** A mark: this node's children were added, removed or replaced. */
 	public static inline final ChildrenChanged:Int = 1;
@@ -230,11 +288,19 @@ class RenderNode {
 	 * made when asked (ADR 0011, section 4). Assigning it pins a value instead, as a comparison prior keeps how its node
 	 * was, or a test stands in for layout.
 	 */
-	public var resolved(get, set):Null<ResolvedLayoutItem>;
+	public var resolved:Null<ResolvedLayoutItem> {
+		get return resolvedPinned ? pinnedResolved : resolveFromBox();
+		set(value) {
+			resolvedPinned = true;
+			pinnedResolved = value;
+			return value;
+		}
+	}
 	var pinnedResolved:Null<ResolvedLayoutItem> = null;
-	var resolvedPinned(get, set):Bool;
-	inline function get_resolvedPinned():Bool return flag(FLAG_RESOLVED_PINNED);
-	inline function set_resolvedPinned(value:Bool):Bool return setFlag(FLAG_RESOLVED_PINNED, value);
+	var resolvedPinned:Bool {
+		inline get return flag(FLAG_RESOLVED_PINNED);
+		inline set(value) return setFlag(FLAG_RESOLVED_PINNED, value);
+	}
 
 	function resolveFromBox():Null<ResolvedLayoutItem> {
 		var box = layoutBox;
@@ -243,7 +309,6 @@ class RenderNode {
 		return solver == null ? null : @:privateAccess solver.itemOfBox(box);
 	}
 
-	function get_resolved():Null<ResolvedLayoutItem> return resolvedPinned ? pinnedResolved : resolveFromBox();
 
 	/** Whether layout placed the node and draws it. */
 	public function isDrawn():Bool {
@@ -264,37 +329,32 @@ class RenderNode {
 	public function viewportBounds():Rect {
 		if (resolvedPinned) {
 			var geometry = pinnedResolved;
-			return geometry == null ? new Rect(0.0, 0.0, 0.0, 0.0) : geometry.viewportBounds();
+			return geometry == null ? Rect(0.0, 0.0, 0.0, 0.0) : geometry.viewportBounds();
 		}
 		var box = layoutBox;
 		if (box == null) {
 			var geometry = replacedGeometry;
-			return geometry == null ? new Rect(0.0, 0.0, 0.0, 0.0) : geometry.viewportBounds();
+			return geometry == null ? Rect(0.0, 0.0, 0.0, 0.0) : geometry.viewportBounds();
 		}
 		var solver = box.solver;
-		return solver == null ? new Rect(0.0, 0.0, 0.0, 0.0) : @:privateAccess solver.boundsOfBox(box);
+		return solver == null ? Rect(0.0, 0.0, 0.0, 0.0) : @:privateAccess solver.boundsOfBox(box);
 	}
 
 	/** Its bounds in viewport coordinates within its clip, as laid out; empty when it is not. */
 	public function clippedViewportBounds():Rect {
 		if (resolvedPinned) {
 			var geometry = pinnedResolved;
-			return geometry == null ? new Rect(0.0, 0.0, 0.0, 0.0) : geometry.clippedViewportBounds();
+			return geometry == null ? Rect(0.0, 0.0, 0.0, 0.0) : geometry.clippedViewportBounds();
 		}
 		var box = layoutBox;
 		if (box == null) {
 			var geometry = replacedGeometry;
-			return geometry == null ? new Rect(0.0, 0.0, 0.0, 0.0) : geometry.clippedViewportBounds();
+			return geometry == null ? Rect(0.0, 0.0, 0.0, 0.0) : geometry.clippedViewportBounds();
 		}
 		var solver = box.solver;
-		return solver == null ? new Rect(0.0, 0.0, 0.0, 0.0) : @:privateAccess solver.clippedBoundsOfBox(box);
+		return solver == null ? Rect(0.0, 0.0, 0.0, 0.0) : @:privateAccess solver.clippedBoundsOfBox(box);
 	}
 
-	function set_resolved(value:Null<ResolvedLayoutItem>):Null<ResolvedLayoutItem> {
-		resolvedPinned = true;
-		pinnedResolved = value;
-		return value;
-	}
 
 	/** Whether the node currently has resolved layout geometry, checked without materializing `ResolvedLayoutItem`. */
 	public function hasResolvedGeometry():Bool {
@@ -419,17 +479,30 @@ class RenderNode {
 	}
 
 	/** Whether the node can take keyboard focus. */
-	public var focusable(get, set):Bool;
-	inline function get_focusable():Bool return flag(FLAG_FOCUSABLE);
-	inline function set_focusable(value:Bool):Bool return setFlag(FLAG_FOCUSABLE, value);
+	public var focusable:Bool {
+		inline get return flag(FLAG_FOCUSABLE);
+		inline set(value) return setFlag(FLAG_FOCUSABLE, value);
+	}
 
 	/** Whether focus stays within the node's subtree, as in a modal dialog: Tab cycles inside it. */
-	public var focusTrap(get, set):Bool;
-	inline function get_focusTrap():Bool return flag(FLAG_FOCUS_TRAP);
-	inline function set_focusTrap(value:Bool):Bool return setFlag(FLAG_FOCUS_TRAP, value);
+	public var focusTrap:Bool {
+		inline get return flag(FLAG_FOCUS_TRAP);
+		inline set(value) return setFlag(FLAG_FOCUS_TRAP, value);
+	}
 
 	/** Whether the node's own bounds take pointer input; computed view over `hitTestBehavior`. */
-	public var hitTestSelf(get, set):Bool;
+	public var hitTestSelf:Bool {
+		inline get return hitTestBehavior == HitTestBehavior.Auto || hitTestBehavior == HitTestBehavior.SelfOnly;
+		set(value) {
+			hitTestBehavior = switch hitTestBehavior {
+				case HitTestBehavior.Auto | HitTestBehavior.ChildrenOnly:
+					value ? HitTestBehavior.Auto : HitTestBehavior.ChildrenOnly;
+				case HitTestBehavior.SelfOnly | HitTestBehavior.None:
+					value ? HitTestBehavior.SelfOnly : HitTestBehavior.None;
+			};
+			return value;
+		}
+	}
 
 	/** Whether the node, its children, both or neither take pointer input. */
 	public var hitTestBehavior(default, set):HitTestBehavior = HitTestBehavior.Auto;
@@ -451,9 +524,10 @@ class RenderNode {
 	var topologyChildren:Array<Int> = NoChildIds;
 
 	/** Whether the node takes input; a disabled node is skipped by focus and its styles select `Disabled`. */
-	public var enabled(get, set):Bool;
-	inline function get_enabled():Bool return flag(FLAG_ENABLED);
-	inline function set_enabled(value:Bool):Bool return setFlag(FLAG_ENABLED, value);
+	public var enabled:Bool {
+		inline get return flag(FLAG_ENABLED);
+		inline set(value) return setFlag(FLAG_ENABLED, value);
+	}
 	/** Interaction state (hover, press, focus) of the widget, which routing keeps current. */
 	public var states:StyleState = StyleState.empty();
 
@@ -507,13 +581,13 @@ class RenderNode {
 	/** Revision of paint/text content consumed by retained scene caches. */
 	public var contentRevision(default, set):Int = 1;
 	/** Display-list invalidation independent of native layout content. */
-	public var paintRevision(default, null):Int;
+	public private(set) var paintRevision:Int;
 	/** Revision of resolved bounds, transforms, clips, and paint order. */
 	public var geometryRevision(default, set):Int = 1;
 	/** Revision of opacity/effects and other compositing inputs. */
 	public var compositeRevision(default, set):Int = 1;
 	/** Categories raised while this node was compared with its prior frame. */
-	public var invalidationFlags(default, null):UiDirtyFlag;
+	public private(set) var invalidationFlags:UiDirtyFlag;
 	/** Most nodes never take handlers, custom paint or decorations, so these are allocated on first use. */
 	var handlers:Null<Array<HandlerEntry>>;
 	var outsidePointerDownHandlers:Null<Array<UiEvent->Void>>;
@@ -522,7 +596,7 @@ class RenderNode {
 	inline function ensurePaintData():RenderNodePaintData {
 		var existing = paintData;
 		if (existing != null) return existing;
-		var created = new RenderNodePaintData();
+		var created = RenderNodePaintData();
 		paintData = created;
 		return created;
 	}
@@ -542,10 +616,10 @@ class RenderNode {
 			kind:LayoutVisualKind = LayoutVisualKind.Box,
 			?style:LayoutStyle,
 			?resolved:NodeStyle) {
-		if (id == null) throw new Exception("Render nodes require a stable widget ID");
+		if (id == null) throw Exception("Render nodes require a stable widget ID");
 		this.id = id;
 		this.nodeId = id.value;
-		storedStyle = resolved != null ? resolved : (style == null ? new NodeStyle() : NodeStyle.of(style));
+		storedStyle = resolved != null ? resolved : (style == null ? NodeStyle() : NodeStyle.of(style));
 		children = NoChildren;
 		parent = null;
 		cachePolicy = CachePolicy.None;
@@ -577,39 +651,9 @@ class RenderNode {
 	inline function setInitialStyle(value:NodeStyle):Void
 		storedStyle = value;
 
-	function get_textStyle():TextStyle return peekTextStyle();
 
-	function set_textStyle(value:TextStyle):TextStyle {
-		var own = ownTextStyles;
-		if (own == null) {
-			if (value == DefaultTextStyle) return value;
-			ownTextStyles = new LayoutTextStyles(value, DefaultParagraphStyle);
-			markInputs();
-			return value;
-		}
-		if (own.text != value) {
-			own.text = value;
-			markInputs();
-		}
-		return value;
-	}
 
-	function get_paragraphStyle():ParagraphStyle return peekParagraphStyle();
 
-	function set_paragraphStyle(value:ParagraphStyle):ParagraphStyle {
-		var own = ownTextStyles;
-		if (own == null) {
-			if (value == DefaultParagraphStyle) return value;
-			ownTextStyles = new LayoutTextStyles(DefaultTextStyle, value);
-			markInputs();
-			return value;
-		}
-		if (own.paragraph != value) {
-			own.paragraph = value;
-			markInputs();
-		}
-		return value;
-	}
 
 	/** Text style value: the node's own, or the shared immutable default. Allocates nothing. */
 	public function peekTextStyle():TextStyle {
@@ -631,7 +675,7 @@ class RenderNode {
 		} else {
 			var targetOwn = target.ownTextStyles;
 			if (targetOwn == null)
-				target.ownTextStyles = new LayoutTextStyles(own.text, own.paragraph);
+				target.ownTextStyles = LayoutTextStyles(own.text, own.paragraph);
 			else {
 				targetOwn.text = own.text;
 				targetOwn.paragraph = own.paragraph;
@@ -641,11 +685,11 @@ class RenderNode {
 
 	/** A box node. */
 	public static function box(id:Int, ?style:LayoutStyle):RenderNode
-		return new RenderNode(new NodeId(id), LayoutVisualKind.Box, style);
+		return RenderNode(NodeId(id), LayoutVisualKind.Box, style);
 
 	/** A text node showing `value`. */
 	public static function textNode(id:Int, value:String, ?style:LayoutStyle):RenderNode {
-		var node = new RenderNode(new NodeId(id), LayoutVisualKind.Text, style);
+		var node = RenderNode(NodeId(id), LayoutVisualKind.Text, style);
 		node.text = value == null ? "" : value;
 		return node;
 	}
@@ -653,18 +697,17 @@ class RenderNode {
 	/** Creates a Custom node backed by a reusable intrinsic content provider. */
 	public static function custom(id:Int, content:LayoutContent, ?style:LayoutStyle):RenderNode {
 		if (content == null)
-			throw new Exception("Custom layout nodes require intrinsic content");
-		var node = new RenderNode(new NodeId(id), LayoutVisualKind.Custom, style);
+			throw Exception("Custom layout nodes require intrinsic content");
+		var node = RenderNode(NodeId(id), LayoutVisualKind.Custom, style);
 		node.intrinsicContent = content;
 		return node;
 	}
 
 	/** Records what its style rules select on; `BuildContext.styled` does this for a styled node. */
-	public function setStyleIdentity(identity:haxeon.ui.style.StyleIdentity):RenderNode {
-		styleType = identity.type;
-		styleId = identity.id;
-		styleClasses = identity.classes;
-		return this;
+	public function setStyleIdentity(identity:haxeon.ui.style.StyleIdentity):RenderNode {styleType = identity.type;
+	styleId = identity.id;
+	styleClasses = identity.classes;
+	return this;
 	}
 
 	/**
@@ -689,10 +732,10 @@ class RenderNode {
 		if (child == null
 			|| child == this
 			|| child.parent != null)
-			throw new Exception("A render node must have one parent and cannot contain itself");
+			throw Exception("A render node must have one parent and cannot contain itself");
 		var ancestor:Null<RenderNode> = this;
 		while (ancestor != null) {
-			if (ancestor == child) throw new Exception("Render tree contains a cycle");
+			if (ancestor == child) throw Exception("Render tree contains a cycle");
 			ancestor = ancestor.parent;
 		}
 		includeScopesOf(child);
@@ -707,14 +750,14 @@ class RenderNode {
 
 	/** Inserts an unparented child at a stable slot in the render tree. */
 	public function insertChild(index:Int, child:RenderNode):RenderNode {
-		if (index < 0 || index > children.length) throw new Exception("A child insertion requires a valid slot");
+		if (index < 0 || index > children.length) throw Exception("A child insertion requires a valid slot");
 		if (child == null
 			|| child == this
 			|| child.parent != null)
-			throw new Exception("A render node must have one parent and cannot contain itself");
+			throw Exception("A render node must have one parent and cannot contain itself");
 		var ancestor:Null<RenderNode> = this;
 		while (ancestor != null) {
-			if (ancestor == child) throw new Exception("Render tree contains a cycle");
+			if (ancestor == child) throw Exception("Render tree contains a cycle");
 			ancestor = ancestor.parent;
 		}
 		if (children == NoChildren) children = [];
@@ -798,7 +841,7 @@ class RenderNode {
 	/** Puts `next` where this node is in its parent, and detaches this node. */
 	public function replaceWith(next:RenderNode):RenderNode {
 		var owner = parent;
-		if (owner == null) throw new Exception("Only a node with a parent can be replaced in place");
+		if (owner == null) throw Exception("Only a node with a parent can be replaced in place");
 		owner.replaceChild(this, next);
 		replacedBy = next;
 		return next;
@@ -807,17 +850,17 @@ class RenderNode {
 	/** Replaces one child without redirecting references to the removed node. */
 	public function replaceChild(previous:RenderNode, next:RenderNode):RenderNode {
 		if (previous == null
-			|| previous.parent != this) throw new Exception("A replaced child must belong to this render node");
+			|| previous.parent != this) throw Exception("A replaced child must belong to this render node");
 		if (next == null
 			|| next == this
-			|| next.parent != null) throw new Exception("A replacement render node must be a fresh, unparented node");
+			|| next.parent != null) throw Exception("A replacement render node must be a fresh, unparented node");
 		var ancestor:Null<RenderNode> = this;
 		while (ancestor != null) {
-			if (ancestor == next) throw new Exception("Render tree contains a cycle");
+			if (ancestor == next) throw Exception("Render tree contains a cycle");
 			ancestor = ancestor.parent;
 		}
 		var index = children.indexOf(previous);
-		if (index < 0) throw new Exception("Render tree is inconsistent: node is missing from its parent");
+		if (index < 0) throw Exception("Render tree is inconsistent: node is missing from its parent");
 		children[index] = next;
 		includeScopesOf(next);
 		next.parent = this;
@@ -829,7 +872,7 @@ class RenderNode {
 		return next;
 	}
 
-	static final fingerprintHash:KeyHash = new KeyHash();
+	static final fingerprintHash:KeyHash = KeyHash();
 
 	/**
 	 * A hash of what this node shows and how it lays out, from what the frame comparison reads. A debug check compares it
@@ -857,7 +900,7 @@ class RenderNode {
 	 * parent and child order), taken before the node is changed in place so the change is still seen as one.
 	 */
 	public function snapshotForCompare(?reuse:RenderNode):RenderNode {
-		var prior:RenderNode = reuse != null && reuse != this ? reuse : new RenderNode(id, visualKind);
+		var prior:RenderNode = reuse != null && reuse != this ? reuse : RenderNode(id, visualKind);
 		// Detach `prior` before copying any layout/revision fields so setters' `markInputs()`
 		// never walks up a live `parent` and corrupts `ChangedBelow` on the submitted tree.
 		prior.parent = null;
@@ -909,7 +952,7 @@ class RenderNode {
 
 	/** Converts a point from this node's local space into another node's local space. */
 	public function localToNode(point:Point, other:RenderNode):Point {
-		if (other == null) throw new Exception("Coordinate conversion requires another render node");
+		if (other == null) throw Exception("Coordinate conversion requires another render node");
 		return other.globalToLocal(localToGlobal(point));
 	}
 
@@ -919,7 +962,7 @@ class RenderNode {
 	/** The node's bounds in viewport coordinates. Throws before layout. */
 	public function globalBounds():Rect {
 		if (!hasResolvedGeometry())
-			throw new Exception("Render node has no resolved geometry; submit the UI first");
+			throw Exception("Render node has no resolved geometry; submit the UI first");
 		return viewportBounds();
 	}
 
@@ -928,7 +971,7 @@ class RenderNode {
 	 * layout.
 	 */
 	public function containsGlobalPoint(point:Point):Bool {
-		if (point == null) throw new Exception("Global points cannot be null");
+		if (point == null) throw Exception("Global points cannot be null");
 		return requireResolved().hitTest(point.x, point.y);
 	}
 
@@ -936,11 +979,10 @@ class RenderNode {
 	@:allow(haxeon.ui.widgets.text.Text) @:allow(haxeon.ui.widgets.text
 		.TextField) function applyTextComponents(text:TextStyle,
 			paragraph:ParagraphStyle,
-			color:Color):RenderNode {
-		textColor = color;
-		textStyle = text;
-		paragraphStyle = paragraph;
-		return this;
+			color:Color):RenderNode {textColor = color;
+	textStyle = text;
+	paragraphStyle = paragraph;
+	return this;
 	}
 
 	/** Capture listeners run before target delivery. Non-bubbling focus events still capture root to target;
@@ -970,9 +1012,9 @@ class RenderNode {
 
 	function addHandler(kind:UiEventKind, @:escaping handler:UiEvent->Void, phase:HandlerPhase,
 			primaryClickAlso:Bool = false):RenderNode {
-		if (kind == null || handler == null) throw new Exception("Event handlers require a kind and callback");
+		if (kind == null || handler == null) throw Exception("Event handlers require a kind and callback");
 		if (handlers == null) handlers = [];
-		handlers.push(new HandlerEntry(kind, phase, handler, primaryClickAlso));
+		handlers.push(HandlerEntry(kind, phase, handler, primaryClickAlso));
 		return this;
 	}
 
@@ -980,13 +1022,13 @@ class RenderNode {
 	 * Other mouse buttons remain available to raw Click/context-menu handlers.
 	 */
 	public function onActivate(@:escaping handler:UiEvent->Void, phase:UiEventPhase = UiEventPhase.Bubble):RenderNode {
-		if (handler == null) throw new Exception("Activation handlers require a callback");
+		if (handler == null) throw Exception("Activation handlers require a callback");
 		return addHandler(UiEventKind.Activate, handler, deliveryPhase(phase), true);
 	}
 
 	/** Runs when a pointer press targets a node outside this node's subtree. */
 	public function onPointerDownOutside(@:escaping handler:UiEvent->Void):RenderNode {
-		if (handler == null) throw new Exception("Outside pointer handlers require a callback");
+		if (handler == null) throw Exception("Outside pointer handlers require a callback");
 		if (outsidePointerDownHandlers == null) outsidePointerDownHandlers = [];
 		outsidePointerDownHandlers.push(handler);
 		return this;
@@ -1012,7 +1054,7 @@ class RenderNode {
 	 * its geometry. Returns the node.
 	 */
 	public function onResolved(@:escaping handler:ResolvedLayoutItem->Void):RenderNode {
-		if (handler == null) throw new Exception("Resolved geometry handlers cannot be null");
+		if (handler == null) throw Exception("Resolved geometry handlers cannot be null");
 		if (resolvedHandlers == null) resolvedHandlers = [];
 		resolvedHandlers.push(handler);
 		return this;
@@ -1020,7 +1062,7 @@ class RenderNode {
 
 	/** Assigns this node's bounds to the native window-chrome hit-test map. */
 	public function setWindowDecoration(kind:WindowDecorationRegionKind, ?decorationCursor:CursorShape):RenderNode {
-		if (kind == null) throw new Exception("Window decoration regions require a kind");
+		if (kind == null) throw Exception("Window decoration regions require a kind");
 		windowDecoration = kind;
 		windowDecorationCursor = decorationCursor;
 		if (decorationCursor != null) cursor = decorationCursor;
@@ -1057,8 +1099,8 @@ class RenderNode {
 	 */
 	public function onPaint(@:escaping handler:Canvas->ResolvedLayoutItem->Void):RenderNode {
 		if (visualKind != LayoutVisualKind.Custom)
-			throw new Exception("Custom paint handlers require a Custom render node");
-		if (handler == null) throw new Exception("Render paint handlers cannot be null");
+			throw Exception("Custom paint handlers require a Custom render node");
+		if (handler == null) throw Exception("Render paint handlers cannot be null");
 		CustomPaintCache.enable();
 		var data = ensurePaintData();
 		var handlersList = data.handlers;
@@ -1071,8 +1113,8 @@ class RenderNode {
 	/** Adds a decoration, kept as `onPaint`'s callbacks are. */
 	public function addDecoration(decoration:Decoration):RenderNode {
 		if (visualKind != LayoutVisualKind.Custom)
-			throw new Exception("Render decorations require a Custom render node");
-		if (decoration == null) throw new Exception("Render decorations cannot be null");
+			throw Exception("Render decorations require a Custom render node");
+		if (decoration == null) throw Exception("Render decorations cannot be null");
 		CustomPaintCache.enable();
 		var data = ensurePaintData();
 		var decoList = data.decorations;
@@ -1097,27 +1139,15 @@ class RenderNode {
 		if (!hasPaintHandler() || visualKind == LayoutVisualKind.Custom) return;
 		if (visualKind
 			!= LayoutVisualKind.Box)
-			throw new Exception("Custom decorations require a Box or Custom render node (" + styleType + ")");
+			throw Exception("Custom decorations require a Box or Custom render node (" + styleType + ")");
 		visualKind = LayoutVisualKind.Custom;
 	}
 
-	inline function get_hitTestSelf():Bool
-		return hitTestBehavior == HitTestBehavior.Auto || hitTestBehavior == HitTestBehavior.SelfOnly;
 
-	function set_hitTestSelf(value:Bool):Bool {
-		hitTestBehavior = switch hitTestBehavior {
-			case HitTestBehavior.Auto | HitTestBehavior.ChildrenOnly:
-				value ? HitTestBehavior.Auto : HitTestBehavior.ChildrenOnly;
-			case HitTestBehavior.SelfOnly | HitTestBehavior.None:
-				value ? HitTestBehavior.SelfOnly : HitTestBehavior.None;
-		};
-		return value;
-	}
 
-	function set_hitTestBehavior(value:HitTestBehavior):HitTestBehavior {
-		hitTestBehavior = value;
-		applyHitTestPolicy();
-		return value;
+	function set_hitTestBehavior(value:HitTestBehavior):HitTestBehavior {hitTestBehavior = value;
+	applyHitTestPolicy();
+	return value;
 	}
 
 	function set_visualKind(value:LayoutVisualKind):LayoutVisualKind {
@@ -1128,15 +1158,7 @@ class RenderNode {
 		return value;
 	}
 
-	inline function get_style():NodeStyle return storedStyle;
 
-	function set_style(value:NodeStyle):NodeStyle {
-		if (value != storedStyle) {
-			storedStyle = value;
-			markInputs();
-		}
-		return value;
-	}
 
 	function set_text(value:String):String {
 		if (value != text) {
@@ -1162,21 +1184,7 @@ class RenderNode {
 		return value;
 	}
 
-	function set_hitSelf(value:Bool):Bool {
-		if (value != hitSelf) {
-			setFlag(FLAG_HIT_SELF, value);
-			markInputs();
-		}
-		return value;
-	}
 
-	function set_hitChildren(value:Bool):Bool {
-		if (value != hitChildren) {
-			setFlag(FLAG_HIT_CHILDREN, value);
-			markInputs();
-		}
-		return value;
-	}
 
 	function set_intrinsicContent(value:Null<LayoutContent>):Null<LayoutContent> {
 		if (value != intrinsicContent) {
@@ -1608,7 +1616,7 @@ class RenderNode {
 	}
 
 	function requireResolved():ResolvedLayoutItem {
-		if (resolved == null) throw new Exception("Render node has no resolved geometry; submit the UI first");
+		if (resolved == null) throw Exception("Render node has no resolved geometry; submit the UI first");
 		return cast resolved;
 	}
 	static function styleDirtyFlags(impact:StyleImpact):UiDirtyFlag {
@@ -1714,7 +1722,7 @@ private class RenderNodePaintData {
 	public var handlers:Null<Array<Canvas->ResolvedLayoutItem->Void>> = null;
 	public var decorations:Null<Array<Decoration>> = null;
 	/** Another value on every change, unique across nodes: a painter's list is kept only while it holds. */
-	public var serial(default, null):Int = 0;
+	public private(set) var serial:Int = 0;
 
 	public function new() {}
 

@@ -32,19 +32,19 @@ import haxeon.ui.widgets.controls.SelectionPopup.SelectionPopupLink;
 /** Typed editable selection control with filtered, keyboard-navigable options. */
 struct ComboBox<T> implements Stateful<ComboBoxState<T>> implements Equatable {
 	/** The kind of component it is, "combo-box". */
-	public static final Kind = new StyleType("combo-box");
+	public static final Kind = StyleType("combo-box");
 
 	/** The class of a combo box's text field. */
-	public static final TriggerClass = new StyleClass("combo-trigger");
+	public static final TriggerClass = StyleClass("combo-trigger");
 
 	/** The class of the button beside its field. */
-	public static final AccessoryClass = new StyleClass("field-accessory");
+	public static final AccessoryClass = StyleClass("field-accessory");
 
 	/** The theme's rules for the trigger and its accessory, over its tokens. */
 	public static final Rules:Array<StyleRule> = [
 		ThemeRules.rule(ThemeRules.select(TextField.Kind, TriggerClass), [
 			StyleValue.colorToken(StyleProperty.Background, \ThemeTokens.surfaceSunken),
-			StyleValue.padding(new Insets(10.0, 8.0, 4.0, 8.0)),
+			StyleValue.padding(Insets(10.0, 8.0, 4.0, 8.0)),
 			// Corners as a select trigger's: the two sit side by side.
 			StyleValue.colorToken(StyleProperty.BorderColor, \ThemeTokens.border),
 			StyleValue.borderWidth(1.0)
@@ -59,7 +59,7 @@ struct ComboBox<T> implements Stateful<ComboBoxState<T>> implements Equatable {
 		// press and focus inside them. It overrides every state the default `secondary` class sets.
 		ThemeRules.rule(ThemeRules.select(Button.Kind, AccessoryClass), [
 			StyleValue.background(ThemeRules.Clear),
-			StyleValue.padding(new Insets(0.0, 0.0, 0.0, 0.0)),
+			StyleValue.padding(Insets(0.0, 0.0, 0.0, 0.0)),
 			StyleValue.borderWidth(0.0)
 		].concat(StyleValue.radiusAllToken(\ThemeTokens.radiusSmall))),
 		ThemeRules.background(Button.Kind, \ThemeTokens.surfaceRaised, AccessoryClass, StyleState.Hovered),
@@ -108,9 +108,9 @@ struct ComboBox<T> implements Stateful<ComboBoxState<T>> implements Equatable {
 			?onQueryChange:String->Void,
 			enabled:Bool = true) {
 		this.options = options == null ? [] : options.copy();
-		var keys:Map<String, Bool> = new Map();
+		var keys:Map<String, Bool> = Map();
 		for (option in this.options) {
-			if (option == null || keys.exists(option.key)) throw new Exception("ComboBox option keys must be unique");
+			if (option == null || keys.exists(option.key)) throw Exception("ComboBox option keys must be unique");
 			keys.set(option.key, true);
 		}
 		this.value = value;
@@ -139,7 +139,7 @@ struct ComboBox<T> implements Stateful<ComboBoxState<T>> implements Equatable {
 
 	public function createState(context:BuildContext):ComboBoxState<T> {
 		var index = selectedIndexOf(value);
-		return new ComboBoxState(value, index >= 0 ? options[index].label : "");
+		return ComboBoxState(value, index >= 0 ? options[index].label : "");
 	}
 
 	public function updateState(state:ComboBoxState<T>):Void
@@ -149,7 +149,7 @@ struct ComboBox<T> implements Stateful<ComboBoxState<T>> implements Equatable {
 		var style = defaultStyle(context.theme.tokens).overriddenBy(this.style);
 		var rootStyle = style;
 		rootStyle.direction = LayoutDirection.TopToBottom;
-		rootStyle.padding = new Insets(0.0, 0.0, 0.0, 0.0);
+		rootStyle.padding = Insets(0.0, 0.0, 0.0, 0.0);
 		rootStyle.childGap = 0.0;
 		rootStyle.background = Color.rgba(0.0, 0.0, 0.0, 0.0);
 		rootStyle.clipToParent = false;
@@ -238,16 +238,16 @@ struct ComboBox<T> implements Stateful<ComboBoxState<T>> implements Equatable {
 		if (this.style == null) inputStyle.background = context.theme.tokens.surface;
 		inputStyle.width = LayoutAxis.grow();
 		// The toggle is the field's trailing accessory, so it sits inside the field's border and shows its background.
-		var toggleSemantics = new Semantics(AccessibilityRole.Button, isOpen ? "Hide options" : "Show options",
+		var toggleSemantics = Semantics(AccessibilityRole.Button, isOpen ? "Hide options" : "Show options",
 			states: isOpen ? AccessibilityState.HasPopup | AccessibilityState.Expanded : AccessibilityState.HasPopup,
 			actions: AccessibilityAction.Activate
 			| (isOpen ? AccessibilityAction.Collapse : AccessibilityAction.Expand));
-		var toggleStyle = new LayoutStyle {
+		var toggleStyle = LayoutStyle {
 			width = LayoutAxis.fixed(24),
 			height = LayoutAxis.grow(),
 			childAlignX = LayoutAlignmentX.Center
 		};
-		var toggle = new Button("", toggleStyle, () -> {
+		var toggle = Button("", toggleStyle, () -> {
 			if (state.open) close();
 			else {
 				open();
@@ -257,7 +257,7 @@ struct ComboBox<T> implements Stateful<ComboBoxState<T>> implements Equatable {
 		}, enabled:, classes: [AccessoryClass],
 			leadingIcon: isOpen ? IconName.ChevronUp : IconName.ChevronDown, iconSize: 16.0,
 			accessibilityLabel: isOpen ? "Hide options" : "Show options", semantics: toggleSemantics);
-		var input = new TextField(query, next -> {
+		var input = TextField(query, next -> {
 			query = next == null ? "" : next;
 			state.query = query;
 			if (hasQueryChangeHandler) onQueryChange(query);
@@ -271,10 +271,10 @@ struct ComboBox<T> implements Stateful<ComboBoxState<T>> implements Equatable {
 			onSubmit: _ -> {
 			if (!state.open) open();
 			else submitActive();
-		}, leading: new Icon(IconName.Search, 14.0,
+		}, leading: Icon(IconName.Search, 14.0,
 			enabled ? context.theme.tokens.textSecondary : context.theme.tokens.textDisabled),
-			trailing: new FieldControl(toggle));
-		var inputModifier = new RootModifier();
+			trailing: FieldControl(toggle));
+		var inputModifier = RootModifier();
 		inputModifier.on(UiEventKind.PointerDown, event -> {
 			if (enabled && event.button == 0) open();
 		});
@@ -315,7 +315,7 @@ struct ComboBox<T> implements Stateful<ComboBoxState<T>> implements Equatable {
 			if (wasOpen) focusOption(filteredPosition(filteredIndices, next));
 			event.preventDefault();
 		});
-		var builtInput = context.withSlot(new Key("input"), () -> context.build(input, inputModifier));
+		var builtInput = context.withSlot(Key("input"), () -> context.build(input, inputModifier));
 		inputNode = builtInput;
 		root.add(builtInput);
 
@@ -323,7 +323,7 @@ struct ComboBox<T> implements Stateful<ComboBoxState<T>> implements Equatable {
 		if (isOpen && filteredIndices.length > 0) {
 			var popupOptions:Array<SelectOption<Dynamic>> = [];
 			for (option in options) popupOptions.push(cast option);
-			var popup = new SelectionPopup(popupOptions,
+			var popup = SelectionPopup(popupOptions,
 				filteredIndices, value, active, builtInput.id, popupLink,
 				(index:Int) -> {
 					selectOption(index);
@@ -399,7 +399,7 @@ struct ComboBox<T> implements Stateful<ComboBoxState<T>> implements Equatable {
 
 
 	static function defaultStyle(tokens:haxeon.ui.theme.ThemeTokens):LayoutStyle {
-		var result = new LayoutStyle {
+		var result = LayoutStyle {
 			width = LayoutAxis.fixed(tokens.controlWidth),
 			height = LayoutAxis.fixed(tokens.controlHeight),
 			clipHorizontal = true
@@ -437,7 +437,7 @@ class ComboBoxState<T> implements Observable {
 	@:unobservable var given:T;
 
 	/** The open list's option rows, so the field's keys can move focus into the list. */
-	@:unobservable internal final popupLink = new SelectionPopupLink();
+	@:unobservable internal final popupLink = SelectionPopupLink();
 
 	internal function new(value:T, label:String) {
 		this.value = value;

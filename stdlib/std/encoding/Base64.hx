@@ -10,7 +10,7 @@ import std.text.StringBuilder;
 
 /** `bytes` in Base64 of `alphabet`, padded with `=` to a multiple of four characters unless `padding` is false. */
 function encode(bytes:Bytes, alphabet:Base64Alphabet = Standard, padding:Bool = true):String {
-	var output = new StringBuilder(), length = bytes.length, index = 0;
+	var output = StringBuilder(), length = bytes.length, index = 0;
 	while (index + 2 < length) {
 		var value = (bytes.get(index) << 16) | (bytes.get(index + 1) << 8) | bytes.get(index + 2);
 		output.appendChar(characterOf((value >> 18) & 63, alphabet));

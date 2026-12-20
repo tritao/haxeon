@@ -43,16 +43,16 @@ import haxeon.ui.Insets;
 /** Descriptor-driven inspector that routes edits through the active document. */
 struct PropertyEditor implements Stateful<PropertyEditorState> implements Equatable {
 	/** The kind of component it is, "property-editor". */
-	public static final Kind = new StyleType("property-editor");
+	public static final Kind = StyleType("property-editor");
 
 	/** The class of a property's text field. */
-	public static final InputClass = new StyleClass("property-input");
+	public static final InputClass = StyleClass("property-input");
 
 	/** The theme's rules for the inputs, over its tokens. */
 	public static final Rules:Array<StyleRule> = [
 		ThemeRules.rule(ThemeRules.select(TextField.Kind, InputClass), [
 			StyleValue.height(LayoutAxis.fixed(32.0)),
-			StyleValue.padding(new Insets(8.0, 5.0, 8.0, 5.0)),
+			StyleValue.padding(Insets(8.0, 5.0, 8.0, 5.0)),
 			StyleValue.colorToken(StyleProperty.TextColor, \ThemeTokens.textPrimary),
 			StyleValue.colorToken(StyleProperty.Background, \ThemeTokens.surfaceSunken),
 			StyleValue.colorToken(StyleProperty.BorderColor, \ThemeTokens.border),
@@ -73,13 +73,13 @@ struct PropertyEditor implements Stateful<PropertyEditorState> implements Equata
 	static final NumericRowStyle:LayoutStyle = makeNumericRowStyle();
 
 	static function makeInputStyle(min:Float):LayoutStyle {
-		var result = new LayoutStyle();
+		var result = LayoutStyle();
 		result.width = LayoutAxis.grow(min);
 		return result;
 	}
 
 	static function makeNumericRowStyle():LayoutStyle {
-		var result = new LayoutStyle {
+		var result = LayoutStyle {
 			width = LayoutAxis.grow(),
 			direction = LayoutDirection.LeftToRight,
 			childAlignY = LayoutAlignmentY.Center,
@@ -130,14 +130,14 @@ struct PropertyEditor implements Stateful<PropertyEditorState> implements Equata
 			showCategories:Bool = true,
 			?editState:PropertyEditorState) {
 		this.descriptors = descriptors == null ? [] : descriptors.copy();
-		var ids:Map<String, Bool> = new Map();
+		var ids:Map<String, Bool> = Map();
 		for (descriptor in this.descriptors) {
 			if (descriptor == null
-				|| ids.exists(descriptor.id)) throw new Exception("Property descriptor IDs must be unique");
+				|| ids.exists(descriptor.id)) throw Exception("Property descriptor IDs must be unique");
 			ids.set(descriptor.id, true);
 		}
 		this.style = defaultStyle().overriddenBy(style);
-		this.registry = registry == null ? new PropertyEditorRegistry() : registry;
+		this.registry = registry == null ? PropertyEditorRegistry() : registry;
 		this.enabled = enabled;
 		this.labelWidth = labelWidth;
 		this.stackedRows = stackedRows;
@@ -161,7 +161,7 @@ struct PropertyEditor implements Stateful<PropertyEditorState> implements Equata
 	}
 
 	public function createState(context:BuildContext):PropertyEditorState {
-		var state = new PropertyEditorState();
+		var state = PropertyEditorState();
 		rowsOf(state).take(this);
 		return state;
 	}
@@ -178,17 +178,17 @@ struct PropertyEditor implements Stateful<PropertyEditorState> implements Equata
 	public function body(context:BuildContext, own:PropertyEditorState):ViewRoot {
 		var state = rowsOf(own);
 		var children:Array<Keyed> = [];
-		var categoryKeys:Map<String, Bool> = new Map();
+		var categoryKeys:Map<String, Bool> = Map();
 		for (descriptor in descriptors) {
 			var category = descriptor.category;
 			if (showCategories && !category.isEmpty() && !categoryKeys.exists(category)) {
 				categoryKeys.set(category, true);
-				children.push(new Keyed("category:" + category, new Text(category)));
+				children.push(Keyed("category:" + category, Text(category)));
 			}
 			// Each build describes the rows with the current options; a row whose inputs are unchanged keeps its body.
-			children.push(new Keyed("property:" + descriptor.id, new PropertyEditorRow(this, state, descriptor)));
+			children.push(Keyed("property:" + descriptor.id, PropertyEditorRow(this, state, descriptor)));
 		}
-		return new Column(children, style).build(context);
+		return Column(children, style).build(context);
 	}
 
 	/** The row's visible label, which also names its control for assistive technology. */
@@ -204,7 +204,7 @@ struct PropertyEditor implements Stateful<PropertyEditorState> implements Equata
 			switch (descriptor.type) {
 				case PropertyType.Custom(typeId):
 					var extension = registry.get(typeId);
-					return extension == null ? new Text("No editor for " + typeId) : extension.build(descriptor, value,
+					return extension == null ? Text("No editor for " + typeId) : extension.build(descriptor, value,
 						context, writable, next -> {
 							state.applyValue(context, descriptor, next);
 						});
@@ -224,7 +224,7 @@ struct PropertyEditor implements Stateful<PropertyEditorState> implements Equata
 					default:
 						checked = false;
 				}
-				var checkbox = new Checkbox("", checked, next -> {
+				var checkbox = Checkbox("", checked, next -> {
 					state.applyValue(context, descriptor, PropertyValue.Bool(next));
 				}, accessibilityLabel: accessibleName(descriptor), enabled: writable);
 				result = checkbox;
@@ -237,11 +237,11 @@ struct PropertyEditor implements Stateful<PropertyEditorState> implements Equata
 						selected = selected;
 				}
 				var enumOptions:Array<SelectOption<String>> = [];
-				for (option in descriptor.options) enumOptions.push(new SelectOption<String>(option.key,
+				for (option in descriptor.options) enumOptions.push(SelectOption<String>(option.key,
 					option.label,
 					option.key,
 					option.enabled));
-				var select = new Select<String>(enumOptions, selected, next -> {
+				var select = Select<String>(enumOptions, selected, next -> {
 					state.applyValue(context, descriptor, PropertyValue.Enum(next));
 				}, GrowInputStyle, enabled: writable, accessibilityLabel: accessibleName(descriptor));
 				result = select;
@@ -251,7 +251,7 @@ struct PropertyEditor implements Stateful<PropertyEditorState> implements Equata
 				result = textField(context, state, descriptor, value, editorKey, writable);
 			case PropertyType.Custom(typeId):
 				var extension = registry.get(typeId);
-				result = extension == null ? new Text("No editor for " + typeId) : extension.build(descriptor, value,
+				result = extension == null ? Text("No editor for " + typeId) : extension.build(descriptor, value,
 					context, writable, next -> {
 						state.applyValue(context, descriptor, next);
 					});
@@ -264,17 +264,17 @@ struct PropertyEditor implements Stateful<PropertyEditorState> implements Equata
 			writable:Bool):View {
 		var choices:Array<SelectOption<String>> = [];
 		if (descriptor.type == PropertyType.Bool) {
-			choices.push(new SelectOption<String>("__mixed__", "Mixed", "__mixed__"));
-			choices.push(new SelectOption<String>("false", "false", "false"));
-			choices.push(new SelectOption<String>("true", "true", "true"));
+			choices.push(SelectOption<String>("__mixed__", "Mixed", "__mixed__"));
+			choices.push(SelectOption<String>("false", "false", "false"));
+			choices.push(SelectOption<String>("true", "true", "true"));
 		} else {
-			choices.push(new SelectOption<String>("__mixed__", "Mixed", "__mixed__"));
-			for (option in descriptor.options) choices.push(new SelectOption<String>(option.key,
+			choices.push(SelectOption<String>("__mixed__", "Mixed", "__mixed__"));
+			for (option in descriptor.options) choices.push(SelectOption<String>(option.key,
 				option.label,
 				option.key,
 				option.enabled));
 		}
-		var select = new Select<String>(choices, "__mixed__", next -> {
+		var select = Select<String>(choices, "__mixed__", next -> {
 			if (next == "__mixed__") return;
 			if (descriptor.type == PropertyType.Bool) state.applyValue(context, descriptor,
 				PropertyValue.Bool(next == "true"));
@@ -306,15 +306,15 @@ struct PropertyEditor implements Stateful<PropertyEditorState> implements Equata
 			writable);
 		var step = descriptor.step == null ? (descriptor.type == PropertyType.Int ? 1.0 : 0.01) : descriptor.step;
 		var coalesceKey = "slider:" + descriptor.id;
-		var slider = new Slider(accessibleName(descriptor), number, descriptor.minimum, descriptor.maximum, step,
+		var slider = Slider(accessibleName(descriptor), number, descriptor.minimum, descriptor.maximum, step,
 			next -> {
 				if (descriptor.type == PropertyType.Int) state.applyValue(context, descriptor,
 					PropertyValue.Int(next.round().toInt()), coalesceKey);
 				else state.applyValue(context, descriptor, PropertyValue.Float(next), coalesceKey);
 			}, GrowInputStyle, enabled: writable);
-		return new Row([
-			new Keyed("slider", slider),
-			new Keyed("text", textField(context, state, descriptor, value, editorKey + ":text", writable))
+		return Row([
+			Keyed("slider", slider),
+			Keyed("text", textField(context, state, descriptor, value, editorKey + ":text", writable))
 		],
 			NumericRowStyle);
 	}
@@ -325,7 +325,7 @@ struct PropertyEditor implements Stateful<PropertyEditorState> implements Equata
 			value:PropertyValue,
 			editorKey:String,
 			writable:Bool):View {
-		return new TextField(state.draftOrValue(descriptor, value), next -> state.setDraft(descriptor, next),
+		return TextField(state.draftOrValue(descriptor, value), next -> state.setDraft(descriptor, next),
 			FieldInputStyle, accessibleName(descriptor), placeholder: isMixed(value) ? "Mixed" : null,
 			enabled: writable,
 			classes: [InputClass], onSubmit: next -> state.commitText(context, descriptor, next));
@@ -343,7 +343,7 @@ struct PropertyEditor implements Stateful<PropertyEditorState> implements Equata
 	}
 
 	static function defaultStyle():LayoutStyle {
-		var result = new LayoutStyle {
+		var result = LayoutStyle {
 			width = LayoutAxis.grow(),
 			height = LayoutAxis.fit(),
 			direction = LayoutDirection.TopToBottom,
@@ -359,7 +359,7 @@ struct PropertyEditor implements Stateful<PropertyEditorState> implements Equata
  */
 private struct PropertyEditorRow implements Component implements Equatable {
 	/** The kind of component it is, "property-editor-row". */
-	public static final Kind = new StyleType("property-editor-row");
+	public static final Kind = StyleType("property-editor-row");
 
 	final owner:PropertyEditor;
 	final state:PropertyEditorState;
@@ -383,14 +383,14 @@ private struct PropertyEditorRow implements Component implements Equatable {
 
 	public function body(context:BuildContext):ViewRoot {
 		var value = descriptor.readValue();
-		return new PropertyEditorRowContent(owner, state, descriptor, value).buildWithId(context,
+		return PropertyEditorRowContent(owner, state, descriptor, value).buildWithId(context,
 			context.rootId("property-row-root"));
 	}
 
 }
 
 private class PropertyEditorRowContent implements View {
-	static final RootKey:Key = new Key("row");
+	static final RootKey:Key = Key("row");
 	/** Row and detail constructors copy these private templates; text views only read the detail template. */
 	static final RowCenter:LayoutStyle = makeRow(false, false);
 	static final RowStart:LayoutStyle = makeRow(false, true);
@@ -400,7 +400,7 @@ private class PropertyEditorRowContent implements View {
 	static final DetailColumnStyle:LayoutStyle = makeDetail(true);
 
 	static function makeRow(stacked:Bool, custom:Bool):LayoutStyle {
-		var result = new LayoutStyle {
+		var result = LayoutStyle {
 			width = LayoutAxis.grow(),
 			height = LayoutAxis.fit(),
 			direction = stacked ? LayoutDirection.TopToBottom : LayoutDirection.LeftToRight,
@@ -411,7 +411,7 @@ private class PropertyEditorRowContent implements View {
 	}
 
 	static function makeDetail(column:Bool):LayoutStyle {
-		var result = new LayoutStyle();
+		var result = LayoutStyle();
 		result.width = LayoutAxis.grow();
 		if (column) {
 			result.height = LayoutAxis.fit();
@@ -440,7 +440,7 @@ private class PropertyEditorRowContent implements View {
 		return context.withSlot(RootKey, () -> {
 			var rootId = id == null ? context.id("column") : id;
 			var node = context.styled(rootId, LayoutVisualKind.Box,
-				new StyleIdentity(Column.Kind, "row"), style);
+				StyleIdentity(Column.Kind, "row"), style);
 			var computed = node.computedStyle;
 			for (child in children) node.add(context.withStyleParent(computed, () -> child.build(context)));
 			return node;
@@ -460,24 +460,24 @@ private class PropertyEditorRowContent implements View {
 		var rowStyle = owner.stackedRows
 			? (custom ? ColumnStart : ColumnCenter) : (custom ? RowStart : RowCenter);
 		var children:Array<Keyed> = [
-			new Keyed("label",
-				new haxeon.ui.widgets.text.HighlightedText(PropertyEditor.accessibleName(descriptor),
+			Keyed("label",
+				haxeon.ui.widgets.text.HighlightedText(PropertyEditor.accessibleName(descriptor),
 				owner.searchQuery,
 				labelStyle)),
-			new Keyed("value", owner.editorView(context, state, descriptor, value))
+			Keyed("value", owner.editorView(context, state, descriptor, value))
 		];
 		var isModified = descriptor.modified;
 		var modified = isModified != null ? isModified() : descriptor.defaultValue != null
 			&& !owner.registry.same(value,
 			descriptor.defaultValue);
-		if (descriptor.modified != null && modified) children.push(new Keyed("modified", new Text("Modified")));
+		if (descriptor.modified != null && modified) children.push(Keyed("modified", Text("Modified")));
 		if (descriptor.defaultValue != null && !descriptor.readOnly && modified) {
-			var reset = new IconButton(IconName.Reset,
+			var reset = IconButton(IconName.Reset,
 				"Reset " + descriptor.label + " to default",
 				() -> state.resetValue(context, descriptor),
 				null,
 				owner.enabled && state.rowState(descriptor).pending == null);
-			children.push(new Keyed("reset", reset));
+			children.push(Keyed("reset", reset));
 		}
 		var error = state.errorFor(descriptor.id);
 		if (error == null && descriptor.description == null
@@ -486,28 +486,28 @@ private class PropertyEditorRowContent implements View {
 			if (observed) context.reportBuild("property:" + descriptor.id, 0.0, PlatformClock.now() - started, result);
 			return result;
 		}
-		var row:View = owner.stackedRows ? new Column(children, rowStyle) : new Row(children,
+		var row:View = owner.stackedRows ? Column(children, rowStyle) : Row(children,
 			rowStyle);
 		var errorStyle = DetailTextStyle;
-		var details:Array<Keyed> = [new Keyed("field", row)];
+		var details:Array<Keyed> = [Keyed("field", row)];
 		if (descriptor.description != null
-			&& !descriptor.description.isEmpty()) details.push(new Keyed("description",
-			new haxeon.ui.widgets.text.HighlightedText(descriptor.description,
+			&& !descriptor.description.isEmpty()) details.push(Keyed("description",
+			haxeon.ui.widgets.text.HighlightedText(descriptor.description,
 			owner.searchQuery,
 			errorStyle,
 			context.theme.tokens.textSecondary,
 			haxeon.ui.core.TextStyleOverride.paragraph(haxeon.ui.TextStyle.TextWrap.WordCharacter),
 			haxeon.ui.theme.TextRole.Caption)));
-		if (!owner.searchQuery.trim().isEmpty()) details.push(new Keyed("path",
-			new haxeon.ui.widgets.text.HighlightedText(descriptor.id,
+		if (!owner.searchQuery.trim().isEmpty()) details.push(Keyed("path",
+			haxeon.ui.widgets.text.HighlightedText(descriptor.id,
 			owner.searchQuery,
 			errorStyle,
 			context.theme.tokens.textSecondary,
 			null,
 			haxeon.ui.theme.TextRole.Caption)));
-		if (descriptor.restartRequired) details.push(new Keyed("restart",
-			new Text("Requires restart", errorStyle)));
-		if (error != null) details.push(new Keyed("message", new Text(error, errorStyle)));
+		if (descriptor.restartRequired) details.push(Keyed("restart",
+			Text("Requires restart", errorStyle)));
+		if (error != null) details.push(Keyed("message", Text(error, errorStyle)));
 		var result = buildRoot(context, id, details, DetailColumnStyle);
 		if (observed) context.reportBuild("property:" + descriptor.id, 0.0, PlatformClock.now() - started, result);
 		return result;
@@ -520,8 +520,8 @@ private class PropertyEditorRowContent implements View {
  * the editor describes that property.
  */
 class PropertyEditorState {
-	final rows:Map<String, PropertyRowState> = new Map();
-	var registry:PropertyEditorRegistry = new PropertyEditorRegistry();
+	final rows:Map<String, PropertyRowState> = Map();
+	var registry:PropertyEditorRegistry = PropertyEditorRegistry();
 	var enabled:Bool = true;
 	var labelStyleCache:Null<LayoutStyle> = null;
 	var labelStyleWidth:Float = 0.0;
@@ -533,7 +533,7 @@ class PropertyEditorState {
 	internal function take(editor:PropertyEditor):Void {
 		registry = editor.registry;
 		enabled = editor.enabled;
-		var described:Map<String, Bool> = new Map();
+		var described:Map<String, Bool> = Map();
 		for (descriptor in editor.descriptors) described.set(descriptor.id, true);
 		for (id in [for (id in rows.keys()) id]) if (!described.exists(id)) rows.remove(id);
 	}
@@ -549,8 +549,8 @@ class PropertyEditorState {
 		if (!enabled || context == null || descriptor == null) return false;
 		var row = rowState(descriptor);
 		if (row.pending != null) return false;
-		var commandContext = context.commandContext == null ? new CommandContext() : context.commandContext;
-		var result = new PropertyBinding(descriptor, commandContext, registry).apply(next, coalesceKey);
+		var commandContext = context.commandContext == null ? CommandContext() : context.commandContext;
+		var result = PropertyBinding(descriptor, commandContext, registry).apply(next, coalesceKey);
 		switch result {
 			case Pending(edit):
 				row.pending = edit;
@@ -579,7 +579,7 @@ class PropertyEditorState {
 				row.draft = null;
 				row.error = null;
 			case Pending(_):
-				throw new Exception("Expected a completed edit");
+				throw Exception("Expected a completed edit");
 		}
 		return switch result {
 			case Applied:
@@ -624,7 +624,7 @@ class PropertyEditorState {
 	internal function rowState(descriptor:PropertyDescriptor):PropertyRowState {
 		var row = rows.get(descriptor.id);
 		if (row != null) return row;
-		var made = new PropertyRowState();
+		var made = PropertyRowState();
 		rows.set(descriptor.id, made);
 		return made;
 	}
@@ -633,7 +633,7 @@ class PropertyEditorState {
 	internal function labelStyle(labelWidth:Float, stacked:Bool):LayoutStyle {
 		var cached = labelStyleCache;
 		if (cached != null && labelStyleStacked == stacked && labelStyleWidth == labelWidth) return cached;
-		var made = new LayoutStyle();
+		var made = LayoutStyle();
 		made.width = stacked ? LayoutAxis.grow() : LayoutAxis.fixed(labelWidth);
 		labelStyleCache = made;
 		labelStyleWidth = labelWidth;

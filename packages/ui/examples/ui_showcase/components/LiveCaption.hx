@@ -20,13 +20,13 @@ enum LiveReading {
  * sampleLiveReadings) builds it again and not the page it is on, which is built by the explorer's root.
  */
 struct LiveCaption implements Component implements Equatable {
-	public static final Kind = new StyleType("live-caption");
+	public static final Kind = StyleType("live-caption");
 
 	final explorer:Shared<UiExplorer>;
 	final reading:LiveReading;
 
 	public function new(explorer:UiExplorer, reading:LiveReading) {
-		this.explorer = new Shared(explorer);
+		this.explorer = Shared(explorer);
 		this.reading = reading;
 	}
 

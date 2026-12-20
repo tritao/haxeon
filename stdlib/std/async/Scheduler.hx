@@ -20,7 +20,7 @@ interface Scheduler {
  * running task appends to the queue without recursing, preventing stack overflow on deep continuation chains.
  */
 class TrampolineScheduler implements Scheduler {
-	final queue = new Deque<Void->Void>();
+	final queue = Deque<Void->Void>();
 
 	/** Creates an empty trampoline scheduler. */
 	public function new() {}
@@ -69,7 +69,7 @@ class TrampolineScheduler implements Scheduler {
  * `TrampolineScheduler` on single-threaded Wasm targets.
  */
 class WorkerPoolScheduler implements Scheduler {
-	final trampoline = new TrampolineScheduler();
+	final trampoline = TrampolineScheduler();
 	var closed = false;
 
 	/** Creates a scheduler backed by a `TrampolineScheduler` on Wasm targets. */
@@ -78,7 +78,7 @@ class WorkerPoolScheduler implements Scheduler {
 	/** Queues `task` on the underlying trampoline. Throws if the scheduler has been closed. */
 	public function schedule(@:escaping task:Void->Void):Void {
 		if (closed)
-			throw new Exception("std.async.WorkerPoolScheduler is closed");
+			throw Exception("std.async.WorkerPoolScheduler is closed");
 		trampoline.schedule(task);
 	}
 
@@ -111,7 +111,7 @@ class WorkerPoolScheduler implements Scheduler {
 	 */
 	public function new(workers:Int = 0) {
 		final count = workers <= 0 ? DEFAULT_WORKERS : workers;
-		pool = new WorkerPool(count);
+		pool = WorkerPool(count);
 	}
 
 	/** Dispatches `task` onto the underlying `WorkerPool`. Throws if the scheduler has been closed. */

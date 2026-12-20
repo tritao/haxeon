@@ -28,7 +28,7 @@ class Surface implements Disposable {
 	final ownsHandle:Bool;
 	var disposed:Bool = false;
 	var owner:Null<DisposalRegistration>;
-	final dependents = new DisposalRegistry();
+	final dependents = DisposalRegistry();
 	var frameSubscription:Null<SurfaceFrameSubscription>;
 
 	/** The step handles a frame of this surface submits, kept so a frame makes no array. */
@@ -53,12 +53,12 @@ class Surface implements Disposable {
 		if (!value.isValid())
 			throw BindingError.invalidArgument("Surface.borrowNativeHandle",
 				"Cannot borrow a null NativeKit surface handle");
-		return new Surface(value, false, events);
+		return Surface(value, false, events);
 	}
 
 	@:allow(haxeon.platform.window.Window)
 	private static function adopt(owned:OwnedSurfaceHandle, events:EventPump):Surface
-		return new Surface(owned.borrow(), true, events);
+		return Surface(owned.borrow(), true, events);
 
 	/** Whether a platform event came from this surface. */
 	public function ownsEventSource(source:Handle):Bool
@@ -119,7 +119,7 @@ class Surface implements Disposable {
 		ensureLive();
 		if (events == null)
 			throw BindingError.invalidState("Surface.listen", "Borrow the surface with its event pump to subscribe");
-		return events.listenSource(new Handle(value.rawValue), event -> {
+		return events.listenSource(Handle(value.rawValue), event -> {
 			handler(event);
 			return false;
 		}).ownedBy(dependents);
@@ -129,15 +129,15 @@ class Surface implements Disposable {
 	public function onFrame(@:escaping handler:Int->Int->Void):SurfaceFrameSubscription {
 		ensureLive();
 		clearFrameCallback();
-		var handlerBridge = new SurfaceFrameHandler(handler);
-		var callback = new SurfaceFrameCallbackCallback(handlerBridge.invoke);
+		var handlerBridge = SurfaceFrameHandler(handler);
+		var callback = SurfaceFrameCallbackCallback(handlerBridge.invoke);
 		try
 			NativeKit.nk_surface_set_frame_callback_checked(value, callback)
 		catch (error:Exception) {
 			callback.close();
 			throw error;
 		}
-		var subscription = new SurfaceFrameSubscription(this, callback);
+		var subscription = SurfaceFrameSubscription(this, callback);
 		frameSubscription = subscription;
 		return subscription;
 	}
@@ -146,7 +146,7 @@ class Surface implements Disposable {
 	public function onFrameTick(@:escaping handler:FrameTick->Void):SurfaceFrameSubscription {
 		if (handler == null)
 			throw BindingError.invalidArgument("Surface.onFrameTick", "Frame handler must not be null");
-		return onFrame((width, height) -> handler(new FrameTick(PlatformClock.now(), width, height)));
+		return onFrame((width, height) -> handler(FrameTick(PlatformClock.now(), width, height)));
 	}
 
 	/** Sets the surface's bounds in logical window pixels. */
@@ -158,12 +158,12 @@ class Surface implements Disposable {
 	/** Acquires the surface target for render-executor submission. */
 	public function acquireFrame():SurfaceFrame {
 		ensureLive();
-		var target = new SurfaceFrameTarget();
+		var target = SurfaceFrameTarget();
 		target.struct_size = SurfaceFrameTarget.byteSize();
 		var acquired = NativeKit.nk_surface_acquire_frame(value, target);
 		if (acquired.status != NativeResult.Ok)
 			throw NativeKitStatus.failure(acquired.status, "surface.acquireFrame", NativeKit.nk_last_error());
-		return new SurfaceFrame(this, acquired.out_frame, acquired.out_target);
+		return SurfaceFrame(this, acquired.out_frame, acquired.out_target);
 	}
 
 	/** Captures timing for the current frame callback. Backends may omit a presentation ID. */
@@ -172,10 +172,10 @@ class Surface implements Disposable {
 		var started = callbackSeconds == null ? PlatformClock.now() : callbackSeconds;
 		var feedback = NativeKit.nk_surface_get_presentation_feedback(value, -1);
 		if (feedback.status == NativeResult.ErrorUnsupported)
-			return new SurfaceFrameTiming(this, null, started);
+			return SurfaceFrameTiming(this, null, started);
 		if (feedback.status != NativeResult.Ok)
 			throw NativeKitStatus.failure(feedback.status, "surface.captureFrameTiming", NativeKit.nk_last_error());
-		return new SurfaceFrameTiming(this, feedback.out_frame_id, started);
+		return SurfaceFrameTiming(this, feedback.out_frame_id, started);
 	}
 
 	@:allow(haxeon.platform.window.SurfaceFrameTiming)

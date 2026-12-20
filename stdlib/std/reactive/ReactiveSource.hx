@@ -5,7 +5,7 @@ import runtime.IdentityHash;
 /** A versioned source with intrusive links to the computations that read it. */
 class ReactiveSource {
 	/** A counter that advances each time the source changes. */
-	public var version(default, null):Int = 0;
+	public private(set) var version:Int = 0;
 	@:allow(std.reactive.ReactiveDependencySet)
 	@:allow(std.reactive.ReactiveIdentityIndex)
 	final identityHash:Int;
@@ -17,7 +17,7 @@ class ReactiveSource {
 	/** Ordinary reactive sources have one dependency; Observable sources have field bits. */
 	@:allow(std.reactive.ReactiveDependencySet)
 	function checkFieldBit(fieldBit:Int):Void {
-		if (fieldBit != 0) throw new Exception('Reactive dependency bit $fieldBit is outside the source');
+		if (fieldBit != 0) throw Exception('Reactive dependency bit $fieldBit is outside the source');
 	}
 
 	@:allow(std.reactive.ReactiveDependencySet)

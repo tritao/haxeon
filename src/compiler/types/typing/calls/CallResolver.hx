@@ -1243,6 +1243,15 @@ class CallResolver {
 			if (resolvedMethodName == "match" && arguments.length == 1
 				&& b.exprTypeAt(receiverId).match(TInstance(NominalKind.Enum, _, _)))
 				return enums.typeEnumMatchId(Variable(qualifier, span, reference), arguments.syntax(0), span, scope);
+			if (qualifierAbstract != null && sourceName != null && sourceName.indexOf(".") < 0 && sourceName != name
+				&& hasEnumAbstractValue(qualifierAbstract, resolvedMethodName)) {
+				var target = resolveOptionalNewTarget(sourceName);
+				if (target != null) {
+					var constructedId = tryTypeOptionalNewId(target, arguments, span, scope, expectedType);
+					if (constructedId != TypedExprId.NONE)
+						return constructedId;
+				}
+			}
 			return typeMethodCallId(receiverId, resolvedMethodName, arguments, span, scope, expectedType, false, false,
 				declaredReceiverId == receiverId ? TypedExprId.NONE : declaredReceiverId);
 		}
@@ -1301,17 +1310,49 @@ class CallResolver {
 					span);
 			return bodyTyper.typeExpressionId(MapLiteral([], span), scope, expectedType);
 		}
-		var isConstructibleType = session.hasClass(name)
-			|| session.declarations.abstracts.exists(name)
-			|| session.declarations.aliases.exists(name)
-			|| session.hasInterface(name)
-			|| compiler.runtime.PlatformAbi.isType(name);
-		if (!isConstructibleType)
+		if (!isConstructibleTypeName(name))
 			return TypedExprId.NONE;
 		var constructedId = constructions.typeConstructionId(name, [], arguments, span, scope, expectedType, false);
 		if (!session.isPureCall(compiler.types.analysis.PurityInference.constructorFact(name)))
 			session.invalidateUnknownCall(scope);
 		return constructedId;
+	}
+
+	function isConstructibleTypeName(name:String):Bool
+		return session.hasClass(name)
+			|| session.declarations.abstracts.exists(name)
+			|| session.declarations.aliases.exists(name)
+			|| session.hasInterface(name)
+			|| compiler.runtime.PlatformAbi.isType(name);
+
+	function hasEnumAbstractValue(abstractName:String, member:String):Bool {
+		var declaration = session.enumAbstractDecls.get(abstractName);
+		if (declaration == null || declaration.values == null)
+			return false;
+		for (value in declaration.values)
+			if (value.name == member)
+				return true;
+		return false;
+	}
+
+	function resolveOptionalNewTarget(sourceName:String):Null<String> {
+		var scopeOwner = session.currentContext.owner;
+		if (scopeOwner == null)
+			scopeOwner = compiler.core.QualifiedName.parent(session.currentContext.sourceFunctionName);
+		var pkg = scopeOwner;
+		while (pkg != null && pkg.length > 0) {
+			var candidate = pkg + "." + sourceName;
+			if (isConstructibleTypeName(candidate))
+				return candidate;
+			pkg = compiler.core.QualifiedName.parent(pkg);
+		}
+		if (sourceName == "Array" || sourceName == "List" || sourceName == "Map"
+			|| isConstructibleTypeName(sourceName))
+			return sourceName;
+		var prelude = StdlibNames.preludeDeclaration(sourceName);
+		if (prelude != null && isConstructibleTypeName(prelude))
+			return prelude;
+		return null;
 	}
 
 	public function projectNominal(type:CompilerType, target:String):CompilerType {

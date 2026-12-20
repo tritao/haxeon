@@ -82,14 +82,14 @@ class RootModifier {
 	/** Adds a listener after the root's own, as `RenderNode.on` would. */
 	public function on(kind:UiEventKind, @:escaping handler:UiEvent->Void,
 			phase:UiEventPhase = UiEventPhase.Bubble):RootModifier {
-		if (kind == null || handler == null) throw new Exception("Modifier listeners require a kind and callback");
-		listeners.push(new ModifierListener(kind, handler, phase));
+		if (kind == null || handler == null) throw Exception("Modifier listeners require a kind and callback");
+		listeners.push(ModifierListener(kind, handler, phase));
 		return this;
 	}
 
 	/** Calls `handler` each time layout places the root. */
 	public function onResolved(@:escaping handler:ResolvedLayoutItem->Void):RootModifier {
-		if (handler == null) throw new Exception("Resolved geometry handlers cannot be null");
+		if (handler == null) throw Exception("Resolved geometry handlers cannot be null");
 		resolvedHandlers.push(handler);
 		return this;
 	}
@@ -99,20 +99,20 @@ class RootModifier {
 	 * the root's ID, to focus it or to recognize it as an event's target.
 	 */
 	public function onRoot(@:escaping handler:ViewRoot->Void):RootModifier {
-		if (handler == null) throw new Exception("Root handlers cannot be null");
+		if (handler == null) throw Exception("Root handlers cannot be null");
 		rootHandlers.push(handler);
 		return this;
 	}
 
 	/** A view that builds `view` with this modifier: for a view that something else builds, such as a popup's content. */
 	public function modify(view:View):View {
-		if (view == null) throw new Exception("A view is required");
-		return new ModifiedView(view, this);
+		if (view == null) throw Exception("A view is required");
+		return ModifiedView(view, this);
 	}
 
 	/** Adds `child`, built by the caller in this pass, after the root's own children. */
 	public function add(child:RenderNode):RootModifier {
-		if (child == null) throw new Exception("A modifier child is required");
+		if (child == null) throw Exception("A modifier child is required");
 		overlays.push(child);
 		return this;
 	}
@@ -126,7 +126,7 @@ class RootModifier {
 	/** Applies this modifier to `root` and returns how to take it off again. */
 	@:allow(haxeon.ui.core.BuildContext) @:allow(haxeon.ui.core
 		.ComponentScope) function apply(root:RenderNode):AppliedModifier {
-		var applied = new AppliedModifier(this, root);
+		var applied = AppliedModifier(this, root);
 		var style = root.style;
 		if (width != null) style.width = width;
 		if (height != null) style.height = height;

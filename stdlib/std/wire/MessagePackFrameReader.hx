@@ -29,7 +29,7 @@ class MessagePackFrameReader {
 			|| maxQueuedBytes < maxPayload
 			|| maxQueuedBytes > 0x7fffffff - MessagePackFrame.HEADER_BYTES
 			|| maxMessages < 1)
-			throw new Exception("Invalid frame reader limits");
+			throw Exception("Invalid frame reader limits");
 		this.maxPayload = maxPayload;
 		this.maxQueuedBytes = maxQueuedBytes;
 		this.maxMessages = maxMessages;
@@ -49,10 +49,10 @@ class MessagePackFrameReader {
 	 */
 	public function feed(bytes:Bytes, offset:Int, length:Int, budget:Int = 65536):Result<Int, WireError> {
 		if (failed)
-			throw new Exception("Frame reader failed; start a fresh connection");
+			throw Exception("Frame reader failed; start a fresh connection");
 		if (bytes == null || offset < 0 || length < 0 || offset > bytes.length || length > bytes.length - offset
 			|| budget < 0)
-			throw new Exception("Invalid frame input range");
+			throw Exception("Invalid frame input range");
 		var limit = length.min(budget);
 		var consumed = 0;
 		while (consumed < limit) {

@@ -68,11 +68,11 @@ class Mixer {
 
 	/** Cumulative independent atomic samples for the current engine lifetime. */
 	public static function diagnostics():AudioDiagnostics {
-		var value = new NativeAudioDiagnostics();
+		var value = NativeAudioDiagnostics();
 		value.struct_size = NativeAudioDiagnostics.byteSize();
 		var result = NativeKitAudio.nk_audio_get_diagnostics(value);
 		AudioResult.check(result.status, "audio.diagnostics.read");
-		return new AudioDiagnostics(result.out_diagnostics);
+		return AudioDiagnostics(result.out_diagnostics);
 	}
 
 	/** Returns the monotonic process-wide playback-device clock in PCM frames. */
@@ -181,7 +181,7 @@ class Mixer {
 	public static function listenerCone():Cone {
 		var result = NativeKitAudio.nk_audio_listener_get_cone();
 		AudioResult.check(result.status, "audio.listener.cone");
-		return new Cone(result.out_inner_angle_radians, result.out_outer_angle_radians,
+		return Cone(result.out_inner_angle_radians, result.out_outer_angle_radians,
 			result.out_outer_gain);
 	}
 

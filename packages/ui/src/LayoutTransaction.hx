@@ -114,22 +114,22 @@ internal struct LayoutSceneNode {
  */
 internal class LayoutSceneStore {
 	final session:nkui_layout_session;
-	public var header(default, null):RawPtr<LayoutSceneHeader>;
-	public var nodes(default, null):Span<LayoutSceneNode>;
-	public var words(default, null):Span<Int>;
-	public var text(default, null):Span<UInt8>;
+	public private(set) var header:RawPtr<LayoutSceneHeader>;
+	public private(set) var nodes:Span<LayoutSceneNode>;
+	public private(set) var words:Span<Int>;
+	public private(set) var text:Span<UInt8>;
 
 	public function new(session:nkui_layout_session) {
 		// The records are written field by field from these declarations, so they must be the C ones.
 		if (sizeof<LayoutSceneHeader>() != nkui_layout_scene_header.byteSize()
 			|| sizeof<LayoutSceneNode>() != nkui_layout_scene_node.byteSize()
 			|| offsetof<LayoutSceneNode>("transform") != 208 || offsetof<LayoutSceneNode>("clipSource") != 292)
-			throw new Exception("The scene store's records do not match nativekit_ui_layout.h");
+			throw Exception("The scene store's records do not match nativekit_ui_layout.h");
 		this.session = session;
 		header = RawPtr.nullPtr();
-		nodes = new Span(RawPtr.nullPtr(), 0, RawPtr.nullPtr());
-		words = new Span(RawPtr.nullPtr(), 0, RawPtr.nullPtr());
-		text = new Span(RawPtr.nullPtr(), 0, RawPtr.nullPtr());
+		nodes = Span(RawPtr.nullPtr(), 0, RawPtr.nullPtr());
+		words = Span(RawPtr.nullPtr(), 0, RawPtr.nullPtr());
+		text = Span(RawPtr.nullPtr(), 0, RawPtr.nullPtr());
 		locate();
 	}
 
@@ -145,18 +145,18 @@ internal class LayoutSceneStore {
 	function locate():Void {
 		var store = NativeKitUI.nkui_layout_session_scene(session);
 		var bytes = store.length() * 4;
-		if (bytes < sizeof<LayoutSceneHeader>()) throw new Exception("The layout session has no scene store");
+		if (bytes < sizeof<LayoutSceneHeader>()) throw Exception("The layout session has no scene store");
 		var base = store.data();
 		header = base.castTo();
 		var at = header.ref;
 		if (at.version != NativeKitUIConstants.NKUI_LAYOUT_SCENE_VERSION
 			|| !inside(at.nodesOffset, at.nodeCapacity, sizeof<LayoutSceneNode>(), bytes)
 			|| !inside(at.wordsOffset, at.wordCapacity, 4, bytes) || !inside(at.textOffset, at.textCapacity, 1, bytes))
-			throw new Exception("The layout session's scene store is not one this framework writes");
+			throw Exception("The layout session's scene store is not one this framework writes");
 		// Native memory: nothing the collector owns keeps it alive, so the spans have no owner.
-		nodes = new Span(base.byteOffset(at.nodesOffset).castTo(), at.nodeCapacity, RawPtr.nullPtr());
-		words = new Span(base.byteOffset(at.wordsOffset).castTo(), at.wordCapacity, RawPtr.nullPtr());
-		text = new Span(base.byteOffset(at.textOffset).castTo(), at.textCapacity, RawPtr.nullPtr());
+		nodes = Span(base.byteOffset(at.nodesOffset).castTo(), at.nodeCapacity, RawPtr.nullPtr());
+		words = Span(base.byteOffset(at.wordsOffset).castTo(), at.wordCapacity, RawPtr.nullPtr());
+		text = Span(base.byteOffset(at.textOffset).castTo(), at.textCapacity, RawPtr.nullPtr());
 	}
 
 	static function inside(offset:Int, count:Int, size:Int, bytes:Int):Bool
@@ -216,9 +216,9 @@ internal class LayoutTransaction {
 	var encodedFull:Bool = false;
 	var encodedRoot:Null<RenderNode> = null;
 	/** This encode's IDs: those in the tree (full), or met under a changed parent or added (patch). */
-	final treeIndex:IntIndex = new IntIndex();
-	final addedIds:IntIndex = new IntIndex();
-	final removedSet:IntIndex = new IntIndex();
+	final treeIndex:IntIndex = IntIndex();
+	final addedIds:IntIndex = IntIndex();
+	final removedSet:IntIndex = IntIndex();
 	var addedCount:Int = 0;
 	final intrinsicNodes:Array<RenderNode> = [];
 
@@ -276,7 +276,7 @@ internal class LayoutTransaction {
 
 	/** Throws for what writing `root`'s whole tree would reject, without a session to write it into. */
 	public static function check(root:RenderNode):Void {
-		new LayoutTransaction().collect(null, root, false, false, null);
+		LayoutTransaction().collect(null, root, false, false, null);
 	}
 
 	/**
@@ -324,7 +324,7 @@ internal class LayoutTransaction {
 	function collect(store:Null<LayoutSceneStore>, root:RenderNode, retain:Bool, captureContentVersions:Bool,
 			layout:Null<haxeon.ui.layout.LayoutSolver>):Void {
 		if (root == null)
-			throw new Exception("Layout transaction requires a root node");
+			throw Exception("Layout transaction requires a root node");
 
 		nodeCount = 0;
 		treeCount = 0;
@@ -357,19 +357,19 @@ internal class LayoutTransaction {
 		var nodeTextStyle = node.peekTextStyle(), nodeParagraphStyle = node.peekParagraphStyle();
 		var lineHeight:Float = nodeParagraphStyle.lineHeight == null ? 0.0 : nodeParagraphStyle.lineHeight;
 		if (node.nodeId <= 0 || node.nodeId == 0x80000000)
-			throw new Exception("Layout node ID is out of range");
+			throw Exception("Layout node ID is out of range");
 		if (node.measureVersion < 0 || node.contentRevision < 0 || node.geometryRevision < 0
 			|| node.compositeRevision < 0)
-			throw new Exception("Layout revisions must be non-negative");
+			throw Exception("Layout revisions must be non-negative");
 		if (!finitePositive(nodeTextStyle.fontSize) || !finite(nodeTextStyle.letterSpacing) || !finite(lineHeight)
 			|| lineHeight < 0.0)
-			throw new Exception("Layout text style values are invalid");
+			throw Exception("Layout text style values are invalid");
 		if (!finite(style.transformOriginX) || style.transformOriginX < 0.0 || style.transformOriginX > 1.0
 			|| !finite(style.transformOriginY) || style.transformOriginY < 0.0 || style.transformOriginY > 1.0)
-			throw new Exception("Layout transform origin must be normalized");
+			throw Exception("Layout transform origin must be normalized");
 		if (!validAxis(style.width) || !validAxis(style.height) || !finite(style.aspectRatio)
 			|| style.aspectRatio < 0.0)
-			throw new Exception("Layout sizing values are invalid: node=" + node.nodeId + ", width="
+			throw Exception("Layout sizing values are invalid: node=" + node.nodeId + ", width="
 				+ axisDescription(style.width)
 				+ ", height=" + axisDescription(style.height) + ", aspect=" + style.aspectRatio);
 		var positioning = style.positioning;
@@ -378,17 +378,17 @@ internal class LayoutTransaction {
 			|| !validSpacing(style.childGap) || !validSpacing(style.rowGap) || !validSpacing(style.columnGap)
 			|| !finite(style.positionX) || !finite(style.positionY) || style.zIndex < -32768
 			|| style.zIndex > 32767)
-			throw new Exception("Layout alignment or positioning is invalid");
+			throw Exception("Layout alignment or positioning is invalid");
 		if (node.anchor != null && positioning != LayoutPositioning.Absolute)
-			throw new Exception("A layout anchor requires absolute positioning");
-		if (nodeParagraphStyle.tabWidth < 0) throw new Exception("Tab width cannot be negative");
+			throw Exception("A layout anchor requires absolute positioning");
+		if (nodeParagraphStyle.tabWidth < 0) throw Exception("Tab width cannot be negative");
 		var transform = style.transform;
 		var determinant = transform.a * transform.d - transform.b * transform.c;
 		if (!finite(transform.a) || !finite(transform.b) || !finite(transform.c) || !finite(transform.d)
 			|| !finite(transform.tx) || !finite(transform.ty) || (determinant > -0.000001 && determinant < 0.000001))
-			throw new Exception("Layout transform must be finite and invertible");
+			throw Exception("Layout transform must be finite and invertible");
 		if (style.overlay && positioning != LayoutPositioning.Absolute)
-			throw new Exception("Layout overlays require absolute positioning");
+			throw Exception("Layout overlays require absolute positioning");
 	}
 
 	/** The record flags `node`'s own inputs set; its placement adds the rest. */
@@ -507,10 +507,10 @@ internal class LayoutTransaction {
 	/** Appends `node`'s whole subtree, in tree order, as a full transaction carries it. */
 	function appendNode(node:RenderNode, parent:Int):Void {
 		if (node == null)
-			throw new Exception("Layout tree contains a duplicate or cyclic node");
+			throw Exception("Layout tree contains a duplicate or cyclic node");
 		if (node.encodeStamp == encodeStamp)
-			throw new Exception("Layout tree contains a duplicate or cyclic node");
-		if (treeIndex.get(node.nodeId) >= 0) throw new Exception("Layout node IDs must be unique");
+			throw Exception("Layout tree contains a duplicate or cyclic node");
+		if (treeIndex.get(node.nodeId) >= 0) throw Exception("Layout node IDs must be unique");
 		node.encodeStamp = encodeStamp;
 		var position = treeCount++;
 		treeIndex.set(node.nodeId, position);
@@ -678,7 +678,7 @@ internal class LayoutTransaction {
 		var length = value.byteLength();
 		into.reserve(nodeCount, 0, textUsed + length);
 		if (length > 0 && value.writeUtf8(into.text, textUsed) != length)
-			throw new Exception("Layout text does not match its UTF-8 length");
+			throw Exception("Layout text does not match its UTF-8 length");
 		writeRecord(into.nodes.at(index), node, parent, textUsed, length, layout);
 		textUsed += length;
 	}

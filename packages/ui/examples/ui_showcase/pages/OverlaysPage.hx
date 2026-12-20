@@ -17,22 +17,22 @@ class OverlaysPage {
 			"Tabs, menus, popups, tooltips and dialogs share focus, clipping and z-order rules.");
 		items.push(explorer.keyed("tabs-card",
 			explorer.panel("tabs-card", [explorer.keyed("heading", explorer.heading("Tabs")),
-			explorer.keyed("tabs", new Tabs([
-				new TabItem("preview", "Preview",
-					new Padding(explorer.caption("Selected content is built lazily and keeps a stable keyed identity."),
-					new Insets(0.0, 8.0, 0.0, 0.0))),
-				new TabItem("details", "Details",
-					new Padding(explorer.caption("Tab navigation supports arrow keys and visible focus."),
-					new Insets(0.0, 8.0, 0.0, 0.0))),
-				new TabItem("disabled", "Disabled",
-					new Padding(explorer.caption("This tab is not enabled."), new Insets(0.0, 8.0, 0.0, 0.0)), false)
+			explorer.keyed("tabs", Tabs([
+				TabItem("preview", "Preview",
+					Padding(explorer.caption("Selected content is built lazily and keeps a stable keyed identity."),
+					Insets(0.0, 8.0, 0.0, 0.0))),
+				TabItem("details", "Details",
+					Padding(explorer.caption("Tab navigation supports arrow keys and visible focus."),
+					Insets(0.0, 8.0, 0.0, 0.0))),
+				TabItem("disabled", "Disabled",
+					Padding(explorer.caption("This tab is not enabled."), Insets(0.0, 8.0, 0.0, 0.0)), false)
 			], explorer.state.controls.selectedTab, value -> {
 				explorer.state.controls.selectedTab = value;
 			}))])));
 		items.push(explorer.keyed("overlay-actions",
 			explorer.panel("overlay-actions", [explorer.keyed("heading", explorer.heading("Open an overlay")),
 			explorer.keyed("actions",
-			new Row([explorer.keyed("dialog", explorer.button("Show dialog", "show-dialog", () -> {
+			Row([explorer.keyed("dialog", explorer.button("Show dialog", "show-dialog", () -> {
 				explorer.state.overlays.dialogOpen = true;
 			})),
 				explorer.keyed("popup", explorer.button("Show popup", "show-popup", () -> {
@@ -58,7 +58,7 @@ class OverlaysPage {
 			explorer.state.overlays.menuOpen = true;
 		}))], explorer.rowStyle(10.0))),
 			explorer.keyed("menu-state", explorer.caption(explorer.state.controls.menuSelection)),
-			explorer.keyed("tooltip", new Tooltip(explorer.button("Hover for tooltip", "tooltip-anchor", () -> {}),
+			explorer.keyed("tooltip", Tooltip(explorer.button("Hover for tooltip", "tooltip-anchor", () -> {}),
 			explorer.caption("Tooltip content is positioned in a Stack layer."),
 			0.0, -32.0))])));
 	}

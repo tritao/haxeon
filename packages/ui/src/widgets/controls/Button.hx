@@ -33,13 +33,13 @@ import haxeon.ui.theme.ThemeTokens;
 /** Compositional Haxe button; the native engine sees only box and text nodes. */
 struct Button implements Component implements Equatable {
 	/** The style type of buttons, "button". */
-	public static final Kind = new StyleType("button");
+	public static final Kind = StyleType("button");
 
 	/** The class of a `ButtonVariant.Secondary` button. */
-	public static final SecondaryClass = new StyleClass("secondary");
+	public static final SecondaryClass = StyleClass("secondary");
 
 	/** The class of a `ButtonVariant.Navigation` button. */
-	public static final NavigationClass = new StyleClass("navigation");
+	public static final NavigationClass = StyleClass("navigation");
 
 	/** The theme's rules for buttons and their classes, over its tokens. */
 	public static final Rules:Array<StyleRule> = [
@@ -85,9 +85,9 @@ struct Button implements Component implements Equatable {
 	static final SecondaryClasses:Array<StyleClass> = [SecondaryClass];
 	static final NavigationClasses:Array<StyleClass> = [NavigationClass];
 	// The leading and trailing slots each hold the custom view or the icon, so a button with both icons keeps them apart.
-	static final LeadingKey = new Key("leading");
-	static final LabelKey = new Key("label");
-	static final TrailingKey = new Key("trailing");
+	static final LeadingKey = Key("leading");
+	static final LabelKey = Key("label");
+	static final TrailingKey = Key("trailing");
 
 
 	/** The visible text, and the accessible name unless `accessibilityLabel` gives one. */
@@ -160,14 +160,14 @@ struct Button implements Component implements Equatable {
 		this.label = label == null ? "" : label;
 		this.accessibilityLabel = accessibilityLabel;
 		this.styleId = styleId;
-		this.style = style == null ? new LayoutStyle() : style;
+		this.style = style == null ? LayoutStyle() : style;
 		this.style.direction = LayoutDirection.LeftToRight;
 		this.style.childAlignY = LayoutAlignmentY.Center;
 		if (this.style.childGap == 0.0) this.style.childGap = 8.0;
 		this.classes = classes == null || classes.length == 0 ? NoClasses : classes.copy();
 		this.variant = variant == null ? ButtonVariant.Secondary : variant;
-		this.onClick = onClick == null ? null : new Handler(onClick);
-		this.onClickEvent = onClickEvent == null ? null : new Handler(onClickEvent);
+		this.onClick = onClick == null ? null : Handler(onClick);
+		this.onClickEvent = onClickEvent == null ? null : Handler(onClickEvent);
 		this.enabled = enabled == null ? true : enabled;
 		this.selected = selected == true;
 		this.labelView = labelView;
@@ -177,13 +177,13 @@ struct Button implements Component implements Equatable {
 		this.trailingView = trailingView;
 		this.trailingIcon = trailingIcon;
 		this.iconSize = iconSize == null ? 16.0 : iconSize;
-		var described = semantics ?? new Semantics(AccessibilityRole.Button, accessibilityLabel ?? this.label,
+		var described = semantics ?? Semantics(AccessibilityRole.Button, accessibilityLabel ?? this.label,
 			actions: AccessibilityAction.Activate);
 		var states = described.states;
 		if (this.selected) states |= AccessibilityState.Selected;
 		// Disabled, it says so to assistive technology, as IconButton, Slider and TextField do; it already refuses focus.
 		if (!this.enabled) states |= AccessibilityState.Disabled;
-		semanticDescription = states == described.states ? described : described.with(states: states);
+		semanticDescription = states == described.states ? described : described.with(states:);
 	}
 
 	public function kind():StyleType
@@ -249,7 +249,7 @@ struct Button implements Component implements Equatable {
 			: context.theme.tokens.textPrimary;
 		if (leading != null) node.add(context.buildStyledChild(LeadingKey, computed, leading));
 		else if (leadingIcon != null) node.add(context.buildKeyed(LeadingKey,
-			new Icon(leadingIcon, iconSize, foreground)));
+			Icon(leadingIcon, iconSize, foreground)));
 		if (customLabel != null) {
 			node.add(context.buildStyledChild(LabelKey, computed, customLabel));
 		} else if (!label.isEmpty()) {
@@ -258,7 +258,7 @@ struct Button implements Component implements Equatable {
 		var trailing = trailingView;
 		if (trailing != null) node.add(context.buildStyledChild(TrailingKey, computed, trailing));
 		else if (trailingIcon != null) node.add(context.buildKeyed(TrailingKey,
-			new Icon(trailingIcon, iconSize, foreground)));
+			Icon(trailingIcon, iconSize, foreground)));
 		return node;
 	}
 
@@ -268,7 +268,7 @@ struct Button implements Component implements Equatable {
 		context.slot = previousSlot.child(LabelKey);
 		defer context.slot = previousSlot;
 		if (ellipsizeLabel)
-			return context.withStyleParent(computed, () -> new MiddleEllipsisText(label, false,
+			return context.withStyleParent(computed, () -> MiddleEllipsisText(label, false,
 				TextStyleOverride.foreground(foreground)).build(context));
 		var text = context.createNode(context.rootId("label"), LayoutVisualKind.Text);
 		text.text = label;
@@ -294,7 +294,7 @@ struct Button implements Component implements Equatable {
 		} else {
 			resolvedClasses = classes;
 		}
-		return new StyleIdentity(Kind, styleId, resolvedClasses);
+		return StyleIdentity(Kind, styleId, resolvedClasses);
 	}
 }
 

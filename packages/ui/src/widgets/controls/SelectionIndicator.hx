@@ -14,7 +14,7 @@ import haxeon.ui.core.View;
 internal class SelectionIndicator {
 	/** The check marking a list's selected option. */
 	public static function check(color:Color):View
-		return new SelectionIndicatorView(color);
+		return SelectionIndicatorView(color);
 }
 
 private class SelectionIndicatorView implements View {
@@ -34,14 +34,14 @@ private class SelectionIndicatorView implements View {
 		var color = this.color;
 		indicator.onPaint((canvas, geometry) -> {
 			var centerY = geometry.height * 0.5;
-			var path = new PathBuilder().moveTo(10.0,
+			var path = PathBuilder().moveTo(10.0,
 				centerY).lineTo(13.0, centerY + 3.0).lineTo(18.0, centerY - 3.0).build();
 			canvas.strokeTransient(path, color, 1.75, LineCap.Round, LineJoin.Round);
 		});
 	}
 
 	static function overlay(context:BuildContext):RenderNode {
-		var style = new LayoutStyle {
+		var style = LayoutStyle {
 			width = LayoutAxis.grow(),
 			height = LayoutAxis.grow(),
 			positioning = LayoutPositioning.Absolute,

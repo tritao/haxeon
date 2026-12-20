@@ -51,7 +51,7 @@ class JsonObject {
 	/** Field `name` as an object, or null when it is not one. */
 	public function object(name:String):Null<JsonObject> {
 		var inner = fields.object(name);
-		return inner == null ? null : new JsonObject(inner);
+		return inner == null ? null : JsonObject(inner);
 	}
 
 	/** Elements that are objects; other elements are skipped. */
@@ -95,7 +95,7 @@ class JsonObject {
 	/** `value` as an object, or null when it is another kind of value. */
 	static function wrap(value:JsonValue):Null<JsonObject>
 		return switch value {
-			case Object(fields): new JsonObject(fields);
+			case Object(fields): JsonObject(fields);
 			case _: null;
 		}
 }

@@ -17,14 +17,14 @@ import runtime.memory.Span;
  */
 abstract ByteColumn(ByteColumnStorage) {
 	/** How many bytes are held. */
-	public var length(get, never):Int;
+	public var length:Int {
+		inline get return this.length;
+	}
 
 	/** An empty byte column. */
 	public inline function new()
-		this = new ByteColumnStorage();
+		this = ByteColumnStorage();
 
-	inline function get_length():Int
-		return this.length;
 
 	/** Returns the unsigned byte (`0..255`) at `index`; throws `RuntimeError` if `index` is out of bounds. */
 	@:arrayAccess
@@ -74,11 +74,11 @@ abstract ByteColumn(ByteColumnStorage) {
 
 	/** Iterates over the unsigned byte values (`0..255`) in order. */
 	public inline function iterator():ByteColumnIterator
-		return new ByteColumnIterator(cast this);
+		return ByteColumnIterator(cast this);
 
 	/** Creates a column initialized with the low 8 bits of each element in `values`. */
 	public static function of(values:Array<Int>):ByteColumn {
-		var column = new ByteColumn();
+		var column = ByteColumn();
 		column.resize(values.length);
 		for (index in 0...values.length)
 			column[index] = values[index];
@@ -122,7 +122,7 @@ private class ByteColumnStorage extends Span<UInt8> {
 		if (required <= capacity)
 			return;
 		if (required > MAX_ENTRIES)
-			throw new RuntimeError(RuntimeErrorKind.InvalidLength,
+			throw RuntimeError(RuntimeErrorKind.InvalidLength,
 				'ByteColumn cannot hold $required entries');
 		var grown = CollectedBlocks.allocate(required);
 		var old = base;
@@ -137,14 +137,14 @@ private class ByteColumnStorage extends Span<UInt8> {
 
 	function lengthen(index:Int):Void {
 		if (index < 0)
-			throw new RuntimeError(RuntimeErrorKind.IndexOutOfBounds,
+			throw RuntimeError(RuntimeErrorKind.IndexOutOfBounds,
 				'ByteColumn index $index is out of bounds for length $length');
 		resize(index + 1);
 	}
 
 	public function resize(required:Int):Void {
 		if (required < 0)
-			throw new RuntimeError(RuntimeErrorKind.InvalidLength,
+			throw RuntimeError(RuntimeErrorKind.InvalidLength,
 				'ByteColumn length $required is negative');
 		if (required > length) {
 			grow(required);
@@ -174,7 +174,7 @@ private class ByteColumnStorage extends Span<UInt8> {
 	}
 
 	public function copy():ByteColumnStorage {
-		var result = new ByteColumnStorage();
+		var result = ByteColumnStorage();
 		if (length > 0) {
 			result.reserve(length);
 			CollectedBlocks.copy(result.base, 0, base, 0, length);
@@ -196,19 +196,19 @@ private class ByteColumnStorage extends Span<UInt8> {
 private class ByteColumnStorage {
 	final values:Array<Int> = [];
 
-	public var length(get, never):Int;
+	public var length:Int {
+		inline get return values.length;
+	}
 
 	public function new() {}
 
-	inline function get_length():Int
-		return values.length;
 
 	public inline function get(index:Int):Int
 		return values[index];
 
 	public function set(index:Int, value:Int):Int {
 		if (index < 0)
-			throw new RuntimeError(RuntimeErrorKind.IndexOutOfBounds,
+			throw RuntimeError(RuntimeErrorKind.IndexOutOfBounds,
 				'ByteColumn index $index is out of bounds for length ${values.length}');
 		if (index >= values.length)
 			values.resize(index + 1, 0);
@@ -221,7 +221,7 @@ private class ByteColumnStorage {
 
 	public function resize(required:Int):Void {
 		if (required < 0)
-			throw new RuntimeError(RuntimeErrorKind.InvalidLength,
+			throw RuntimeError(RuntimeErrorKind.InvalidLength,
 				'ByteColumn length $required is negative');
 		if (required > values.length)
 			values.resize(required, 0);
@@ -253,7 +253,7 @@ private class ByteColumnStorage {
 	}
 
 	public function copy():ByteColumnStorage {
-		var result = new ByteColumnStorage();
+		var result = ByteColumnStorage();
 		result.assign(this);
 		return result;
 	}

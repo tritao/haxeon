@@ -83,7 +83,7 @@ internal class Program {
 
 	/** `node`, with `groups` capturing groups, as a program; null when it would pass the limit of instructions. */
 	public static function compile(node:PatternNode, groups:Int):Null<Program> {
-		var program = new Program(groups);
+		var program = Program(groups);
 		try {
 			program.emit(SAVE, 0);
 			program.compileNode(node);
@@ -101,7 +101,7 @@ internal class Program {
 		that ends at a known place starts; without groups. Null when it would pass the limit of instructions.
 	**/
 	public static function compileReversed(node:PatternNode):Null<Program> {
-		var program = new Program(0);
+		var program = Program(0);
 		try {
 			program.compileNode(reversed(node));
 			program.emit(MATCH);
@@ -130,7 +130,7 @@ internal class Program {
 		path from the start reads before it branches, or else every code point the first step of any path can read.
 	**/
 	function findStart():Void {
-		var literal = new StringBuilder(), at = 0;
+		var literal = StringBuilder(), at = 0;
 		while (at < operations.length) {
 			var operation = operations[at];
 			if (operation == SAVE || operation == ASSERT)
@@ -191,11 +191,11 @@ internal class Program {
 
 	/** Threads for searches with this program, one at a time; a call that searches again and again keeps them. */
 	public function threads():SearchThreads
-		return new SearchThreads(operations.length, slotCount);
+		return SearchThreads(operations.length, slotCount);
 
 	function emit(operation:Int, a:Int = 0, b:Int = 0):Int {
 		if (operations.length >= MAX_INSTRUCTIONS)
-			throw new ProgramTooLarge();
+			throw ProgramTooLarge();
 		operations.push(operation);
 		first.push(a);
 		second.push(b);
@@ -431,14 +431,14 @@ internal class Program {
 internal class SearchThreads {
 	public final current:ThreadList;
 	public final next:ThreadList;
-	public final pending = new PendingThreads();
+	public final pending = PendingThreads();
 
 	/** The captures a thread starts with: no group has taken part. A save copies them before it writes. */
 	public final empty:Array<Int>;
 
 	public function new(instructions:Int, slots:Int) {
-		current = new ThreadList(instructions);
-		next = new ThreadList(instructions);
+		current = ThreadList(instructions);
+		next = ThreadList(instructions);
 		empty = [for (_ in 0...slots) -1];
 	}
 }

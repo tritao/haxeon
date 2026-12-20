@@ -29,16 +29,16 @@ import haxeon.ui.widgets.controls.SelectionPopup;
 /** Typed single-selection control with a positioned, keyboard-navigable option list. */
 struct Select<T> implements Stateful<SelectState<T>> implements Equatable {
 	/** The kind of component it is, "select". */
-	public static final Kind = new StyleType("select");
+	public static final Kind = StyleType("select");
 
 	/** The class of the button that opens a select. */
-	public static final TriggerClass = new StyleClass("select-trigger");
+	public static final TriggerClass = StyleClass("select-trigger");
 
 	/** The theme's rules for the trigger, over its tokens. */
 	public static final Rules:Array<StyleRule> = [
 		ThemeRules.rule(ThemeRules.select(Button.Kind, TriggerClass), [
 			StyleValue.colorToken(StyleProperty.Background, \ThemeTokens.surfaceSunken),
-			StyleValue.padding(new Insets(12.0, 8.0, 8.0, 8.0)),
+			StyleValue.padding(Insets(12.0, 8.0, 8.0, 8.0)),
 			StyleValue.colorToken(StyleProperty.BorderColor, \ThemeTokens.border),
 			StyleValue.borderWidth(1.0)
 		]),
@@ -83,9 +83,9 @@ struct Select<T> implements Stateful<SelectState<T>> implements Equatable {
 			: onChange;
 		this.style = style;
 
-		var keys:Map<String, Bool> = new Map();
+		var keys:Map<String, Bool> = Map();
 		for (option in this.options) {
-			if (option == null || keys.exists(option.key)) throw new Exception("Select option keys must be unique");
+			if (option == null || keys.exists(option.key)) throw Exception("Select option keys must be unique");
 			keys.set(option.key, true);
 		}
 		this.enabled = enabled;
@@ -105,7 +105,7 @@ struct Select<T> implements Stateful<SelectState<T>> implements Equatable {
 	}
 
 	public function createState(context:BuildContext):SelectState<T>
-		return new SelectState(value);
+		return SelectState(value);
 
 	public function updateState(state:SelectState<T>):Void
 		state.adopt(value);
@@ -114,7 +114,7 @@ struct Select<T> implements Stateful<SelectState<T>> implements Equatable {
 		var style = defaultStyle(context.theme.tokens).overriddenBy(this.style);
 		var rootStyle = style;
 		rootStyle.direction = LayoutDirection.TopToBottom;
-		rootStyle.padding = new Insets(0.0, 0.0, 0.0, 0.0);
+		rootStyle.padding = Insets(0.0, 0.0, 0.0, 0.0);
 		rootStyle.childGap = 0.0;
 		rootStyle.background = Color.rgba(0.0, 0.0, 0.0, 0.0);
 		rootStyle.clipToParent = false;
@@ -190,13 +190,13 @@ struct Select<T> implements Stateful<SelectState<T>> implements Equatable {
 		if (selectedLabel.isEmpty()) selectedLabel = "Select";
 		var triggerStyle = style;
 		triggerStyle.width = LayoutAxis.grow();
-		var triggerSemantics = new Semantics(AccessibilityRole.ComboBox,
+		var triggerSemantics = Semantics(AccessibilityRole.ComboBox,
 			accessibilityLabel == null ? selectedLabel : accessibilityLabel,
 			selectedLabel,
 			states: isOpen ? AccessibilityState.HasPopup | AccessibilityState.Expanded : AccessibilityState.HasPopup,
 			actions: AccessibilityAction.Activate | AccessibilityAction.SetValue | (isOpen
 			? AccessibilityAction.Collapse : AccessibilityAction.Expand));
-		var trigger = new Button(
+		var trigger = Button(
 			selectedLabel,
 			triggerStyle,
 			toggleOpen,
@@ -208,7 +208,7 @@ struct Select<T> implements Stateful<SelectState<T>> implements Equatable {
 			iconSize: 16.0,
 			semantics: triggerSemantics
 		);
-		var triggerModifier = new RootModifier();
+		var triggerModifier = RootModifier();
 		triggerModifier.on(UiEventKind.KeyDown, event -> {
 			if (!enabled || firstEnabled < 0) return;
 			if (event.key == UiKey.Escape && state.open) {
@@ -238,7 +238,7 @@ struct Select<T> implements Stateful<SelectState<T>> implements Equatable {
 				return;
 			}
 		});
-		var builtTrigger = context.withSlot(new Key("trigger"),
+		var builtTrigger = context.withSlot(Key("trigger"),
 			() -> context.build(trigger, triggerModifier));
 		triggerNode = builtTrigger;
 		root.add(builtTrigger);
@@ -249,7 +249,7 @@ struct Select<T> implements Stateful<SelectState<T>> implements Equatable {
 			for (index in 0...options.length) visibleIndices.push(index);
 			var popupOptions:Array<SelectOption<Dynamic>> = [];
 			for (option in options) popupOptions.push(cast option);
-			var popup = new SelectionPopup(popupOptions,
+			var popup = SelectionPopup(popupOptions,
 				visibleIndices, value, active, builtTrigger.id, popupLink,
 				(index:Int) -> {
 					selectOption(index);
@@ -293,7 +293,7 @@ struct Select<T> implements Stateful<SelectState<T>> implements Equatable {
 	function isEnabledIndex(index:Int):Bool return index >= 0 && index < options.length && options[index].enabled;
 
 	static function defaultStyle(tokens:haxeon.ui.theme.ThemeTokens):LayoutStyle {
-		var result = new LayoutStyle {
+		var result = LayoutStyle {
 			width = LayoutAxis.fixed(tokens.controlWidth),
 			height = LayoutAxis.fixed(tokens.controlHeight)
 		};
@@ -322,7 +322,7 @@ class SelectState<T> implements Observable {
 	@:unobservable var given:T;
 
 	/** The open list's option rows, so the trigger's keys can move focus into the list. */
-	@:unobservable internal final popupLink = new SelectionPopupLink();
+	@:unobservable internal final popupLink = SelectionPopupLink();
 
 	internal function new(value:T) {
 		this.value = value;

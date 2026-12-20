@@ -28,36 +28,36 @@ class ExplorerShell {
 	public static function build(explorer:UiExplorer):View {
 		// The right padding is the page's own (`buildPage`), inside the scroll view: the overlay scrollbar draws in it, beside
 		// the content rather than over its edge.
-		var mainStyle = new LayoutStyle {
+		var mainStyle = LayoutStyle {
 			width = LayoutAxis.grow(),
 			height = LayoutAxis.grow(),
-			padding = new Insets(22.0, 18.0, 0.0, 18.0)
+			padding = Insets(22.0, 18.0, 0.0, 18.0)
 		};
-		var scrollStyle = new LayoutStyle {
+		var scrollStyle = LayoutStyle {
 			width = LayoutAxis.grow(),
 			height = LayoutAxis.grow(),
 			clipVertical = true
 		};
-		var pageScroll = new ScrollView(new PageView(explorer), scrollStyle,
+		var pageScroll = ScrollView(PageView(explorer), scrollStyle,
 			ScrollAxis.Vertical);
-		var main:View = new Column([explorer.keyed("page", pageScroll)], mainStyle);
+		var main:View = Column([explorer.keyed("page", pageScroll)], mainStyle);
 		if (explorer.state.inspector.open && explorer.width >= 880.0) {
-			var dividerStyle = new LayoutStyle {
+			var dividerStyle = LayoutStyle {
 				background = explorer.state.lightTheme
 					? UiExplorer.color(0.78, 0.82, 0.89) : UiExplorer.color(0.13, 0.17, 0.24)
 			};
-			main = new SplitView(main, explorer.buildInspector(), resizableSide: SplitSide.Trailing,
+			main = SplitView(main, explorer.buildInspector(), resizableSide: SplitSide.Trailing,
 				extent: explorer.state.inspector.width, minimumExtent: 220.0, maximumExtent: 420.0, dividerExtent: 8.0,
 				dividerStyle:, onResize: value -> {
 					explorer.state.inspector.width = value;
 				});
 		}
 
-		var catalogDividerStyle = new LayoutStyle {
+		var catalogDividerStyle = LayoutStyle {
 			background = explorer.state.lightTheme
 				? UiExplorer.color(0.78, 0.82, 0.89) : UiExplorer.color(0.13, 0.17, 0.24)
 		};
-		var shellContent:View = new SplitView(new CatalogSidebar(explorer), main, resizableSide: SplitSide.Leading,
+		var shellContent:View = SplitView(CatalogSidebar(explorer), main, resizableSide: SplitSide.Leading,
 			extent: explorer.state.catalogWidth > 0.0
 			? explorer.state.catalogWidth : (explorer.width < 760.0 ? 176.0 : 212.0),
 			minimumExtent: explorer.width < 760.0 ? 160.0 : 176.0, maximumExtent: 300.0, dividerExtent: 8.0,
@@ -65,14 +65,14 @@ class ExplorerShell {
 				explorer.state.catalogWidth = value;
 			});
 
-		var shellStyle = new LayoutStyle {
+		var shellStyle = LayoutStyle {
 			width = LayoutAxis.grow(),
 			height = LayoutAxis.grow(),
 			background = explorer.paletteBackground()
 		};
-		var shell = new AppShell(shellContent, TopBar.build(explorer),
+		var shell = AppShell(shellContent, TopBar.build(explorer),
 			null, null, shellStyle);
-		return new DefaultTextStyle(shell, TextStyleOverride.text(15.0));
+		return DefaultTextStyle(shell, TextStyleOverride.text(15.0));
 	}
 }
 
@@ -81,12 +81,12 @@ class ExplorerShell {
  * the shell around it.
  */
 struct PageView implements Component implements Equatable {
-	public static final Kind = new StyleType("page");
+	public static final Kind = StyleType("page");
 
 	final explorer:Shared<UiExplorer>;
 
 	public function new(explorer:UiExplorer)
-		this.explorer = new Shared(explorer);
+		this.explorer = Shared(explorer);
 
 	public function kind():StyleType
 		return Kind;

@@ -32,7 +32,7 @@ class AudioTrack {
 		if (clip.isDisposed())
 			throw BindingError.invalidArgument("AudioTrack.new", "Audio track clip must be live");
 		if (options == null)
-			options = new AudioTrackOptions();
+			options = AudioTrackOptions();
 		if (!finite(options.volume) || options.volume < 0.0)
 			throw BindingError.invalidArgument("AudioTrack.new", "Audio track volume must be finite and non-negative");
 		if (!finite(options.pitch) || options.pitch <= 0.0)
@@ -56,7 +56,7 @@ class AudioTrack {
 		return clip.createVoice(voiceOptions);
 
 	static function copyVoiceOptions(source:VoiceOptions):VoiceOptions {
-		var result = new VoiceOptions();
+		var result = VoiceOptions();
 		if (source != null) {
 			result.looping = source.looping;
 			result.streaming = source.streaming;

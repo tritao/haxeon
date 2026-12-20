@@ -18,38 +18,38 @@ class AsyncResource<T> implements Disposable {
 	final effect:Effect;
 
 	/** Reactive lifecycle state of the latest run. */
-	public var state(get, never):Signal<AsyncState<T>>;
+	public var state:Signal<AsyncState<T>> {
+		inline get return task.state;
+	}
 
-	inline function get_state():Signal<AsyncState<T>>
-		return task.state;
 
 	/** Whether a run is currently in flight. Reading tracks `state`. */
-	public var loading(get, never):Bool;
+	public var loading:Bool {
+		inline get return task.loading;
+	}
 
-	inline function get_loading():Bool
-		return task.loading;
 
 	/** The latest `Ready` value, or `null` when idle, loading, cancelled, or stopped. Reading tracks `state`. */
-	public var value(get, never):Null<T>;
+	public var value:Null<T> {
+		inline get return task.value;
+	}
 
-	inline function get_value():Null<T>
-		return task.value;
 
 	/** Whether `dispose` has been called on this resource. */
-	public var disposed(get, never):Bool;
+	public var disposed:Bool {
+		inline get return task.disposed;
+	}
 
-	inline function get_disposed():Bool
-		return task.disposed;
 
 	/**
 	 * Creates a reactive async resource that runs `work` immediately and again whenever any `Signal` or `Observable`
 	 * field read synchronously by `work` changes.
 	 */
 	public function new(@:escaping work:CancellationToken->Future<T>, ?parent:CancellationToken) {
-		if (work == null) throw new Exception("AsyncResource requires work");
+		if (work == null) throw Exception("AsyncResource requires work");
 		this.work = work;
-		task = new AsyncTask<T>(parent);
-		effect = new Effect(() -> {
+		task = AsyncTask<T>(parent);
+		effect = Effect(() -> {
 			task.start(this.work);
 		});
 	}
@@ -63,8 +63,8 @@ class AsyncResource<T> implements Disposable {
 	public static function watch<I, T>(@:escaping read:Void->I,
 			@:escaping work:(I, CancellationToken) -> Future<T>, ?parent:CancellationToken):AsyncResource<T> {
 		if (read == null || work == null)
-			throw new Exception("AsyncResource.watch requires read and work callbacks");
-		return new AsyncResource<T>(token -> {
+			throw Exception("AsyncResource.watch requires read and work callbacks");
+		return AsyncResource<T>(token -> {
 			final input = read();
 			return ReactiveRuntime.withoutTracking(() -> work(input, token));
 		}, parent);

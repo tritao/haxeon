@@ -38,7 +38,7 @@ function main():Int {
 			println('nativekit_ui_showcase: $message');
 			return 2;
 	};
-	var options = new UiHostOptions {
+	var options = UiHostOptions {
 		title = "Haxeon UI Explorer",
 		width = config.graphics ? 900 : UiExplorer.INITIAL_WIDTH,
 		height = config.graphics ? 650 : UiExplorer.INITIAL_HEIGHT,
@@ -55,7 +55,7 @@ function main():Int {
 	};
 	try {
 		UiHost.run(context -> {
-			var created = new ShowcaseApp(context, config);
+			var created = ShowcaseApp(context, config);
 			app = created;
 			return created;
 		}, options);
@@ -139,5 +139,5 @@ function configure(arguments:Array<String>):Result<ShowcaseConfig, String> {
 	// Smoke and static runs print their counters, as `--stats` asks for.
 	var stats = printStats || run.match(Smoke | StaticFrame);
 	var label = '${platformName()} · ${graphicsApiName(NativeKitGpu.nkgpu_default_graphics_api())}';
-	return Ok(new ShowcaseConfig(graphics, run, visualCase, startOptions, ShowcaseBenchmark.None, label, stats));
+	return Ok(ShowcaseConfig(graphics, run, visualCase, startOptions, ShowcaseBenchmark.None, label, stats));
 }

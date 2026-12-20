@@ -35,7 +35,7 @@ class Root implements Disposable {
 	/** Opens the directory `path`, resolved as `Files` resolves it, as a root. */
 	public static function open(path:Path):Result<Root, FileError> {
 		var handle = FileNatives.openRoot(path.toString());
-		return handle == null ? Err(FileNatives.lastError()) : Ok(new Root(path, handle));
+		return handle == null ? Err(FileNatives.lastError()) : Ok(Root(path, handle));
 	}
 
 	/** Whether `close` has been called. */
@@ -141,7 +141,7 @@ class Root implements Disposable {
 	function live():RootHandle {
 		var held = handle;
 		if (held == null)
-			throw new Exception('the file system root "$path" is closed');
+			throw Exception('the file system root "$path" is closed');
 		return held;
 	}
 }

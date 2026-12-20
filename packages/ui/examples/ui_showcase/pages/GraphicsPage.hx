@@ -87,7 +87,7 @@ class GraphicsPage {
 			explorer.keyed("heading", explorer.heading("Live perspective viewport")),
 			explorer.keyed("copy",
 				explorer.caption("A retained native surface continuously rotates an indexed cube with depth-tested face occlusion.")),
-			explorer.keyed("preview", new CubeView("live-cube", 0.38,
+			explorer.keyed("preview", CubeView("live-cube", 0.38,
 				"Live rotating perspective cube", cubeStyle(explorer), true, 0.10)),
 			explorer.keyed("try",
 				explorer.caption("Try this: inspect the viewport and resize the split pane while it rotates."))
@@ -100,7 +100,7 @@ class GraphicsPage {
 	}
 
 	static function cubeStyle(explorer:UiExplorer):LayoutStyle {
-		var style = new LayoutStyle {
+		var style = LayoutStyle {
 			width = LayoutAxis.stretch(),
 			height = LayoutAxis.fixed((explorer.height * 0.42).clamp(340.0, 520.0)),
 			background = Color.rgba(0.035, 0.055, 0.09, 1.0)
@@ -119,7 +119,7 @@ class GraphicsPage {
 			explorer.keyed("heading", explorer.heading("Fit modes")),
 			explorer.keyed("copy",
 				explorer.caption("Contain preserves the whole image, Cover fills and clips, and Stretch maps directly to the bounds.")),
-			explorer.keyed("previews", new Row([
+			explorer.keyed("previews", Row([
 				explorer.keyed("contain", fitSample(explorer, "contain", ImageFit.Contain)),
 				explorer.keyed("cover", fitSample(explorer, "cover", ImageFit.Cover)),
 				explorer.keyed("stretch", fitSample(explorer, "stretch", ImageFit.Stretch))
@@ -129,16 +129,16 @@ class GraphicsPage {
 			explorer.keyed("heading", explorer.heading("Layers and opacity")),
 			explorer.keyed("copy",
 				explorer.caption("Independent sampled images retain their own bounds and opacity, then composite in source order.")),
-			explorer.keyed("preview", new LayeredImageView([
-				new ImageLayer(explorer.demoImage, 0.0, 0.0, 1.0, 1.0),
-				new ImageLayer(explorer.demoOverlayImage, 0.76, 0.14, 0.14, 0.72, 0.72)
+			explorer.keyed("preview", LayeredImageView([
+				ImageLayer(explorer.demoImage, 0.0, 0.0, 1.0, 1.0),
+				ImageLayer(explorer.demoOverlayImage, 0.76, 0.14, 0.14, 0.72, 0.72)
 			], "Landscape image with a translucent violet circular layer", wideImageStyle(explorer)))
 		])));
 		items.push(explorer.keyed("image-assets", explorer.panel("image-assets", [
 			explorer.keyed("heading", explorer.heading("Decoded assets and sampling")),
 			explorer.keyed("copy",
 				explorer.caption("The left preview is decoded from a PNG file. Magnified textures compare linear interpolation with nearest-texel sampling.")),
-			explorer.keyed("previews", new Row([
+			explorer.keyed("previews", Row([
 				explorer.keyed("decoded", imageSample(explorer, "Decoded PNG", explorer.demoLoadedImage,
 					ImageFit.Contain)),
 				explorer.keyed("linear", imageSample(explorer, "Linear", explorer.demoPixelLinear,
@@ -151,7 +151,7 @@ class GraphicsPage {
 			explorer.keyed("heading", explorer.heading("Nine-slice scaling")),
 			explorer.keyed("copy",
 				explorer.caption("Corners retain their source size while edges and the center stretch to fill a wide destination.")),
-			explorer.keyed("preview", new NineSliceView(explorer.demoNineSliceImage,
+			explorer.keyed("preview", NineSliceView(explorer.demoNineSliceImage,
 				10.0, 10.0, 10.0, 10.0, "Blue nine-slice frame", wideImageStyle(explorer)))
 		])));
 	}
@@ -164,10 +164,10 @@ class GraphicsPage {
 	static function imageSample(explorer:UiExplorer, label:String, source:Image,
 			fit:ImageFit):Column {
 		var key = label.toLowerCase().split(" ").join("-");
-		var image = new ImageView(source,
+		var image = ImageView(source,
 			label + " image preview", imageSampleStyle(explorer), fit:);
-		var style = new LayoutStyle {width = LayoutAxis.percent(0.32), childGap = 6.0};
-		return new Column([
+		var style = LayoutStyle {width = LayoutAxis.percent(0.32), childGap = 6.0};
+		return Column([
 			explorer.keyed("label", explorer.caption(label)),
 			explorer.keyed("image", image)
 		], style);
@@ -180,7 +180,7 @@ class GraphicsPage {
 	}
 
 	static function imageSampleStyle(explorer:UiExplorer):LayoutStyle {
-		var style = new LayoutStyle {
+		var style = LayoutStyle {
 			width = LayoutAxis.stretch(),
 			height = LayoutAxis.fixed(150.0),
 			background = explorer.state.lightTheme
@@ -236,18 +236,18 @@ class GraphicsPage {
 
 	static function retainedRevisionDemo(explorer:UiExplorer):View {
 		var offset = explorer.state.retainedLayerOffset;
-		var metricsStyle = new LayoutStyle {width = LayoutAxis.stretch(), childGap = 4.0};
+		var metricsStyle = LayoutStyle {width = LayoutAxis.stretch(), childGap = 4.0};
 		return explorer.panel("retained-revisions-panel",
 			[explorer.keyed("heading", explorer.heading("Revision-aware retained work")),
 			explorer.keyed("copy",
 			explorer.caption("This custom layer is raster-cached and has a stylesheet opacity. Move it to exercise composite and hit-geometry invalidation while the subtree pixels remain reusable.")),
-			explorer.keyed("metrics", new Column([
-				explorer.keyed("submit", new LiveCaption(explorer, LiveReading.SubmitWork)),
-				explorer.keyed("cache", new LiveCaption(explorer, LiveReading.RasterCache))
+			explorer.keyed("metrics", Column([
+				explorer.keyed("submit", LiveCaption(explorer, LiveReading.SubmitWork)),
+				explorer.keyed("cache", LiveCaption(explorer, LiveReading.RasterCache))
 			], metricsStyle)),
 			explorer.keyed("preview", retainedRevisionPreview(explorer, offset)),
 			explorer.keyed("controls",
-			new Row([explorer.keyed("move", explorer.button(offset == 0.0 ? "Move cached layer" : "Reset cached layer",
+			Row([explorer.keyed("move", explorer.button(offset == 0.0 ? "Move cached layer" : "Reset cached layer",
 			"move-cached-layer", () -> {
 				explorer.state.retainedLayerOffset = offset == 0.0 ? 42.0 : 0.0;
 			})),
@@ -257,23 +257,23 @@ class GraphicsPage {
 	}
 
 	static function retainedRevisionPreview(explorer:UiExplorer, offset:Float):CanvasView {
-		var style = new LayoutStyle {
+		var style = LayoutStyle {
 			width = LayoutAxis.stretch(),
 			height = LayoutAxis.fixed(150.0),
-			padding = new Insets(12.0, 12.0, 12.0, 12.0),
+			padding = Insets(12.0, 12.0, 12.0, 12.0),
 			transform = Transform2D.translation(offset, 0.0)
 		};
-		return new CanvasView((canvas, geometry) -> {
+		return CanvasView((canvas, geometry) -> {
 			var background = explorer.state.lightTheme
 				? Color.rgba(0.06, 0.10, 0.18, 1.0)
 				: Color.rgba(0.02, 0.04, 0.08, 1.0);
-			canvas.fillRectIfPositive(new Rect(0.0, 0.0, geometry.width, geometry.height), background);
+			canvas.fillRectIfPositive(Rect(0.0, 0.0, geometry.width, geometry.height), background);
 			for (index in 0...18) {
 				var column = index % 6;
 				var row = (index / 6).toInt();
 				var color = index % 3 == 0 ? Color.rgba(0.18, 0.48, 0.82, 1.0) : index % 3 == 1 ? Color.rgba(0.16, 0.70,
 					0.46, 1.0) : Color.rgba(0.50, 0.28, 0.72, 1.0);
-				canvas.fillRect(new Rect(12.0 + column * 48.0, 14.0 + row * 36.0,
+				canvas.fillRect(Rect(12.0 + column * 48.0, 14.0 + row * 36.0,
 					32.0, 22.0), color);
 			}
 		}, style, "Cached subtree whose placement can change independently", true,
@@ -281,11 +281,11 @@ class GraphicsPage {
 	}
 
 	static function controlsStyle(explorer:UiExplorer):LayoutStyle {
-		var style = new LayoutStyle {
+		var style = LayoutStyle {
 			width = LayoutAxis.stretch(),
 			direction = LayoutDirection.LeftToRight,
 			childGap = 12.0,
-			padding = new Insets(0.0, 0.0, 0.0, 0.0)
+			padding = Insets(0.0, 0.0, 0.0, 0.0)
 		};
 		return style;
 	}
@@ -311,21 +311,21 @@ class GraphicsPage {
 		for (index in 0...labels.length)
 			children.push(explorer.keyed(key + "-" + index,
 				explorer.colorTile(labels[index], colors[index % colors.length])));
-		return new Row(children, explorer.rowStyle(8.0));
+		return Row(children, explorer.rowStyle(8.0));
 	}
 
 	static function pathPreview(explorer:UiExplorer):View {
-		return new CanvasView((canvas, geometry) -> {
+		return CanvasView((canvas, geometry) -> {
 			var width = geometry.width;
-			canvas.fillRectIfPositive(new Rect(0.0, 0.0, geometry.width, geometry.height),
+			canvas.fillRectIfPositive(Rect(0.0, 0.0, geometry.width, geometry.height),
 				explorer.state.lightTheme ? UiExplorer.color(0.93, 0.95, 0.98) : UiExplorer.color(0.07, 0.10, 0.16));
-			canvas.strokeTransient(new PathBuilder().moveTo(18.0, 44.0)
+			canvas.strokeTransient(PathBuilder().moveTo(18.0, 44.0)
 				.cubicTo(width * 0.18, -4.0, width * 0.30, 88.0, width * 0.44, 38.0).build(),
 				Color.rgba(0.18, 0.48, 0.82, 1.0), 4.0, LineCap.Round, LineJoin.Round);
-			canvas.strokeTransient(new PathBuilder().moveTo(width * 0.50, 62.0)
+			canvas.strokeTransient(PathBuilder().moveTo(width * 0.50, 62.0)
 				.lineTo(width * 0.59, 22.0).lineTo(width * 0.68, 62.0).build(),
 				Color.rgba(0.16, 0.62, 0.44, 1.0), 6.0, LineCap.Round, LineJoin.Round);
-			canvas.strokeTransient(new PathBuilder().moveTo(width * 0.78, 64.0)
+			canvas.strokeTransient(PathBuilder().moveTo(width * 0.78, 64.0)
 				.lineTo(width * 0.87, 18.0).lineTo(width * 0.96, 64.0).close().build(),
 				Color.rgba(0.50, 0.28, 0.72, 1.0), 4.0, LineCap.Round, LineJoin.Round);
 		}, previewStyle(explorer),
@@ -333,23 +333,23 @@ class GraphicsPage {
 	}
 
 	static function paintPreview(explorer:UiExplorer):View {
-		return new CanvasView((canvas, geometry) -> {
-			canvas.fillRectIfPositive(new Rect(0.0, 0.0, geometry.width, geometry.height),
+		return CanvasView((canvas, geometry) -> {
+			canvas.fillRectIfPositive(Rect(0.0, 0.0, geometry.width, geometry.height),
 				explorer.state.lightTheme ? UiExplorer.color(0.93, 0.95, 0.98) : UiExplorer.color(0.07, 0.10, 0.16));
 			var top = 18.0;
 			var height = geometry.height - 36.0;
-			canvas.fillRectIfPositive(new Rect(18.0, top, geometry.width * 0.38, height),
+			canvas.fillRectIfPositive(Rect(18.0, top, geometry.width * 0.38, height),
 				Color.rgba(0.18, 0.48, 0.82, 1.0));
 			canvas.withLayer(0.58, layer -> {
-				layer.fillRectIfPositive(new Rect(geometry.width * 0.24, top + 10.0,
+				layer.fillRectIfPositive(Rect(geometry.width * 0.24, top + 10.0,
 					geometry.width * 0.34, height - 4.0), Color.rgba(0.16, 0.70, 0.46, 1.0));
 			});
-			var clip = new Rect(geometry.width * 0.68, top, geometry.width * 0.24, height);
+			var clip = Rect(geometry.width * 0.68, top, geometry.width * 0.24, height);
 			var border = explorer.context.buildContext.theme.tokens.textSecondary;
-			canvas.fillRectIfPositive(new Rect(clip.x - 1.0, clip.y - 1.0,
+			canvas.fillRectIfPositive(Rect(clip.x - 1.0, clip.y - 1.0,
 				clip.width + 2.0, clip.height + 2.0), border);
 			canvas.withClip(clip, clipped -> {
-				clipped.fillRectIfPositive(new Rect(clip.x - 24.0, clip.y + 10.0,
+				clipped.fillRectIfPositive(Rect(clip.x - 24.0, clip.y + 10.0,
 					clip.width + 48.0, clip.height - 20.0), Color.rgba(0.50, 0.28, 0.72, 1.0));
 			});
 		}, previewStyle(explorer),
@@ -357,7 +357,7 @@ class GraphicsPage {
 	}
 
 	static function previewStyle(explorer:UiExplorer):LayoutStyle {
-		var style = new LayoutStyle {
+		var style = LayoutStyle {
 			width = LayoutAxis.stretch(),
 			height = LayoutAxis.fixed(92.0),
 			background = explorer.state.lightTheme
@@ -370,36 +370,36 @@ class GraphicsPage {
 	}
 
 	static function gradientPreview(explorer:UiExplorer, key:String, kind:Int):View {
-		return new CanvasView((canvas, geometry) -> {
-			var bounds = new Rect(14.0, 14.0, geometry.width - 28.0, geometry.height - 28.0);
+		return CanvasView((canvas, geometry) -> {
+			var bounds = Rect(14.0, 14.0, geometry.width - 28.0, geometry.height - 28.0);
 			if (kind == 2) {
 				var size = 12.0;
 				var columns = (bounds.width / size).ceil().toInt();
 				var rows = (bounds.height / size).ceil().toInt();
 				for (row in 0...rows)
 					for (column in 0...columns)
-						canvas.fillRectIfPositive(new Rect(bounds.x + column * size,
+						canvas.fillRectIfPositive(Rect(bounds.x + column * size,
 							bounds.y + row * size, size.min(bounds.width - column * size),
 							size.min(bounds.height - row * size)),
 							(row + column) % 2 == 0 ? UiExplorer.color(0.82, 0.85, 0.90) : UiExplorer.color(0.96, 0.97,
 							0.99));
 				canvas.fillLinearGradientRect(bounds, bounds.x, bounds.y,
 					bounds.x + bounds.width, bounds.y, [
-						new GradientStop(0.0, Color.rgba(0.18, 0.48, 0.82, 1.0)),
-						new GradientStop(1.0, Color.rgba(0.18, 0.48, 0.82, 0.0))
+						GradientStop(0.0, Color.rgba(0.18, 0.48, 0.82, 1.0)),
+						GradientStop(1.0, Color.rgba(0.18, 0.48, 0.82, 0.0))
 					]);
 			} else if (kind == 1) {
 				canvas.fillLinearGradientRect(bounds, bounds.x, bounds.y,
 					bounds.x + bounds.width, bounds.y + bounds.height, [
-						new GradientStop(0.0, Color.rgba(0.16, 0.66, 0.48, 1.0)),
-						new GradientStop(0.5, Color.rgba(0.50, 0.30, 0.76, 1.0)),
-						new GradientStop(1.0, Color.rgba(0.94, 0.40, 0.55, 1.0))
+						GradientStop(0.0, Color.rgba(0.16, 0.66, 0.48, 1.0)),
+						GradientStop(0.5, Color.rgba(0.50, 0.30, 0.76, 1.0)),
+						GradientStop(1.0, Color.rgba(0.94, 0.40, 0.55, 1.0))
 					]);
 			} else
 				canvas.fillLinearGradientRect(bounds, bounds.x, bounds.y,
 					bounds.x + bounds.width, bounds.y, [
-						new GradientStop(0.0, Color.rgba(0.18, 0.48, 0.82, 1.0)),
-						new GradientStop(1.0, Color.rgba(0.16, 0.70, 0.46, 1.0))
+						GradientStop(0.0, Color.rgba(0.18, 0.48, 0.82, 1.0)),
+						GradientStop(1.0, Color.rgba(0.16, 0.70, 0.46, 1.0))
 					]);
 		}, previewStyle(explorer), key + " linear gradient preview");
 	}

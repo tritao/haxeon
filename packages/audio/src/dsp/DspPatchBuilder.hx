@@ -12,27 +12,27 @@ import nativekit.ffi.NativeKitAudioTypes;
 /** Mutable Haxe-side builder for an immutable native DSP patch. */
 class DspPatchBuilder {
 	/** Pitched sources are mixed additively in source order. */
-	public final oscillators:Array<DspOscillatorOptions> = [new DspOscillatorOptions()];
+	public final oscillators:Array<DspOscillatorOptions> = [DspOscillatorOptions()];
 
 	/** The noise source. */
-	public var noise:DspNoiseOptions = new DspNoiseOptions();
+	public var noise:DspNoiseOptions = DspNoiseOptions();
 
 	/** The amplitude envelope. */
-	public var envelope:DspEnvelopeOptions = new DspEnvelopeOptions();
+	public var envelope:DspEnvelopeOptions = DspEnvelopeOptions();
 	/** Independent brightness envelope; amplitude envelope controls voice lifetime. */
-	public var filterEnvelope:DspEnvelopeOptions = new DspEnvelopeOptions();
+	public var filterEnvelope:DspEnvelopeOptions = DspEnvelopeOptions();
 
 	/** How far the envelope moves the filter cutoff, in semitones. */
 	public var filterEnvelopeAmountSemitones:Float = 0;
 
 	/** Stacked detuned copies of the oscillators. */
-	public var unison:DspUnisonOptions = new DspUnisonOptions();
+	public var unison:DspUnisonOptions = DspUnisonOptions();
 
 	/** The filter. */
-	public var filter:DspFilterOptions = new DspFilterOptions();
+	public var filter:DspFilterOptions = DspFilterOptions();
 
 	/** The low-frequency oscillator. */
-	public var lfo:DspLfoOptions = new DspLfoOptions();
+	public var lfo:DspLfoOptions = DspLfoOptions();
 	/** Optional second and third LFOs, addressed by Lfo2 and Lfo3 routes. */
 	public final additionalLfos:Array<DspLfoOptions> = [];
 
@@ -40,7 +40,7 @@ class DspPatchBuilder {
 	public var gain:Float = 1.0;
 
 	/** How notes connect. */
-	public var articulation:DspArticulationOptions = new DspArticulationOptions();
+	public var articulation:DspArticulationOptions = DspArticulationOptions();
 	/** Optional specialized generator, sharing this patch envelope and filter. */
 	public var source:Null<DspSourceOptions>;
 
@@ -54,7 +54,7 @@ class DspPatchBuilder {
 	public function addOscillator(?oscillator:DspOscillatorOptions):DspPatchBuilder {
 		if (oscillators.length >= NativeKitAudioConstants.NK_AUDIO_DSP_MAX_OSCILLATORS)
 			throw BindingError.invalidArgument("DspPatchBuilder.addOscillator", "DSP patch oscillator limit exceeded");
-		oscillators.push(oscillator == null ? new DspOscillatorOptions() : oscillator);
+		oscillators.push(oscillator == null ? DspOscillatorOptions() : oscillator);
 		return this;
 	}
 
@@ -62,7 +62,7 @@ class DspPatchBuilder {
 	public function addLfo(?options:DspLfoOptions):DspPatchBuilder {
 		if (additionalLfos.length >= NativeKitAudioConstants.NK_AUDIO_DSP_MAX_LFOS - 1)
 			throw BindingError.invalidArgument("DspPatchBuilder.addLfo", "DSP patch LFO limit exceeded");
-		additionalLfos.push(options == null ? new DspLfoOptions() : options);
+		additionalLfos.push(options == null ? DspLfoOptions() : options);
 		return this;
 	}
 
@@ -81,7 +81,7 @@ class DspPatchBuilder {
 			destination:DspModulationDestination, amount:Float,
 			?polarity:DspModulationPolarity, oscillatorIndex:Int = 0,
 			sourceOscillatorIndex:Int = 0):DspPatchBuilder {
-		return addRoute(new DspModulationRoute(source, destination, amount, polarity, oscillatorIndex,
+		return addRoute(DspModulationRoute(source, destination, amount, polarity, oscillatorIndex,
 			sourceOscillatorIndex));
 	}
 
@@ -100,7 +100,7 @@ class DspPatchBuilder {
 			throw BindingError.invalidArgument("DspPatchBuilder.build", "DSP patch components must not be null");
 		if (oscillators.length > NativeKitAudioConstants.NK_AUDIO_DSP_MAX_OSCILLATORS)
 			throw BindingError.invalidArgument("DspPatchBuilder.build", "DSP patch oscillator limit exceeded");
-		var options = new NativeDspPatchOptions {
+		var options = NativeDspPatchOptions {
 			struct_size = NativeDspPatchOptions.byteSize(),
 			oscillator_count = oscillators.length
 		};
@@ -117,7 +117,7 @@ class DspPatchBuilder {
 		for (index in 0...routes.length)
 			options.set_routes(index, routes[index].nativeValue());
 		options.route_count = routes.length;
-		var voice = new NativeDspVoiceOptions {
+		var voice = NativeDspVoiceOptions {
 			struct_size = NativeDspVoiceOptions.byteSize(),
 			unison_count = unison.count,
 			unison_detune_cents = unison.detuneCents,
@@ -145,10 +145,10 @@ class DspPatchBuilder {
 			var made = NativeKitAudio.nk_audio_dsp_patch_create_source_extended(options, voice, sampled.nativeValue(),
 				sampled.samples);
 			AudioResult.check(made.status, "audio.dsp.patch.buildSource");
-			return new DspPatch(made.out_patch);
+			return DspPatch(made.out_patch);
 		}
 		var made = NativeKitAudio.nk_audio_dsp_patch_create_extended(options, voice);
 		AudioResult.check(made.status, "audio.dsp.patch.build");
-		return new DspPatch(made.out_patch);
+		return DspPatch(made.out_patch);
 	}
 }

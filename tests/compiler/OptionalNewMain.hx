@@ -20,6 +20,8 @@ class OptionalNewMain {
 		testInitializerBlocks();
 		testNestedUiTree();
 		testNonAmbiguity();
+		testEnumAbstractShadowing();
+		testSamePackageSiblingLoading();
 		testErrors();
 		testFormatting();
 		Sys.println("PASS: optional `new` construction syntax (classes, structs, abstracts, generics, initializers, errors, formatting)");
@@ -294,6 +296,88 @@ class OptionalNewMain {
 		].join("\n");
 		// 1 + 20 + 30 + 1 + 1 + 0 + 15 = 68
 		assertEqual("non-ambiguity checks", compileAndRun([{path: "Main.hx", source: source}], "Main"), 68);
+	}
+
+	static function testEnumAbstractShadowing():Void {
+		var statusFile = [
+			'package native;',
+			'enum abstract EventKind(Int) from Int to Int {',
+			'\tvar HttpProgress = 1;',
+			'\tvar Exception = 7;',
+			'}'
+		].join("\n");
+		var progressFile = [
+			'package app;',
+			'class HttpProgress {',
+			'\tpublic final downloaded:Int;',
+			'\tpublic final total:Int;',
+			'\tpublic function new(downloaded:Int, total:Int) {',
+			'\t\tthis.downloaded = downloaded;',
+			'\t\tthis.total = total;',
+			'\t}',
+			'}'
+		].join("\n");
+		var mainFile = [
+			'package app;',
+			'import native.EventKind;',
+			'function makeError(flag:Bool):Null<Exception> {',
+			'\treturn flag ? Exception("boom") : null;',
+			'}',
+			'function main():Int {',
+			'\tvar k:EventKind = HttpProgress;',
+			'\tvar p = HttpProgress(3, 4);',
+			'\tvar err = makeError(false);',
+			'\tvar code:Int = k;',
+			'\treturn code + p.downloaded + p.total + (err == null ? 1 : 0);',
+			'}'
+		].join("\n");
+		// 1 + 3 + 4 + 1 = 9
+		assertEqual("enum abstract value does not shadow optional-new constructor", compileAndRun([
+			{path: "native/EventKind.hx", source: statusFile},
+			{path: "app/HttpProgress.hx", source: progressFile},
+			{path: "app/Main.hx", source: mainFile}
+		], "app.Main"), 9);
+		expectError("qualified enum abstract value is not callable",
+			'enum abstract Status(Int) { var Exception = 7; } function main():Int { var e = Status.Exception("x"); return 0; }',
+			'Abstract<Status> has no field Exception');
+	}
+
+	static function testSamePackageSiblingLoading():Void {
+		var helperFile = [
+			'package widgets;',
+			'class DragController {',
+			'\tpublic final step:Int;',
+			'\tpublic function new(step:Int = 5) this.step = step;',
+			'\tpublic function compute(fn:Int->Int):Int return fn(step);',
+			'}'
+		].join("\n");
+		var badgeFile = [
+			'package widgets;',
+			'class CountBadge {',
+			'\tpublic final count:Int;',
+			'\tpublic function new(count:Int) this.count = count;',
+			'}'
+		].join("\n");
+		var mainFile = [
+			'package widgets;',
+			'class Panel {',
+			'\tfinal drag = DragController();',
+			'\tpublic function new() {}',
+			'\tpublic function score():Int {',
+			'\t\tvar badge = CountBadge(7);',
+			'\t\treturn drag.compute(delta -> delta * 2) + badge.count;',
+			'\t}',
+			'}',
+			'function main():Int {',
+			'\treturn Panel().score();',
+			'}'
+		].join("\n");
+		// (5 * 2) + 7 = 17
+		assertEqual("unqualified optional-new loads same-package sibling modules", compileAndRun([
+			{path: "widgets/DragController.hx", source: helperFile},
+			{path: "widgets/CountBadge.hx", source: badgeFile},
+			{path: "widgets/Main.hx", source: mainFile}
+		], "widgets.Main"), 17);
 	}
 
 	static function testErrors():Void {

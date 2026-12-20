@@ -25,7 +25,7 @@ class ScriptedProvider implements ModelProvider {
 				sink.toolUse(call);
 			sink.complete(response.reason);
 		}
-		return new NoCancel();
+		return NoCancel();
 	}
 }
 

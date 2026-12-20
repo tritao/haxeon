@@ -37,14 +37,14 @@ class Int64Methods {
 			return Err(Empty);
 		var end = Storage.end(text), negative = codeAt(text, 0, end) == "-".code, offset = afterSign(text, 0, end);
 		if (offset >= end)
-			return Err(Invalid(new TextIndex(offset)));
+			return Err(Invalid(TextIndex(offset)));
 		// Accumulated below zero, where the range reaches one further, so the minimum parses; checked before each step.
 		var limit = negative ? MIN : -MAX, before = limit / radix, value:Int64 = 0;
 		while (offset < end) {
 			var at = offset, code = Storage.codePointAt(text, offset), digit = digitValue(code);
 			offset += Storage.width(code);
 			if (digit >= radix)
-				return Err(Invalid(new TextIndex(at)));
+				return Err(Invalid(TextIndex(at)));
 			if (value < before)
 				return Err(OutOfRange);
 			value = value * radix;
@@ -69,7 +69,7 @@ class Int64Methods {
 	/** `value.clamp(low, high)`: `value` brought within `low` and `high`; `low` above `high` is a misuse: it throws. */
 	@:pure public static function clamp(value:Int64, low:Int64, high:Int64):Int64 {
 		if (low > high)
-			throw new Exception('the low bound $low is above the high bound $high');
+			throw Exception('the low bound $low is above the high bound $high');
 		return value < low ? low : value > high ? high : value;
 	}
 

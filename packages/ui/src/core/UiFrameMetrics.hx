@@ -68,54 +68,54 @@ class UiFrameMetrics {
 	public final layoutSolves:Int;
 
 	/** Nodes the frame's layout solves laid out again; the others kept their layout from the frame before (ADR 0009). */
-	public var layoutNodesLaidOut(default, null):Int = 0;
+	public private(set) var layoutNodesLaidOut:Int = 0;
 
 	/** Accessibility records the frame sent again or anew, as it changed them; 0 without an accessibility tree. */
-	public var accessibilityRecordsChanged(default, null):Int = 0;
+	public private(set) var accessibilityRecordsChanged:Int = 0;
 
 	/** Accessibility subtrees the frame removed. */
-	public var accessibilityRecordsRemoved(default, null):Int = 0;
+	public private(set) var accessibilityRecordsRemoved:Int = 0;
 
 	/** How long submitting the frame took, building through native layout. */
 	public final submitSeconds:Float;
 
 	/** Time spent building views. */
-	public var viewSeconds(default, null):Float = 0.0;
+	public private(set) var viewSeconds:Float = 0.0;
 
 	/** Time spent building the render tree and resolving styles. */
-	public var treeAndStyleSeconds(default, null):Float = 0.0;
+	public private(set) var treeAndStyleSeconds:Float = 0.0;
 
 	/** Time spent in native layout. */
-	public var nativeLayoutSeconds(default, null):Float = 0.0;
+	public private(set) var nativeLayoutSeconds:Float = 0.0;
 
 	/** Time spent reconciling the tree with the last one. */
-	public var reconcileSeconds(default, null):Float = 0.0;
+	public private(set) var reconcileSeconds:Float = 0.0;
 
 	/** Time spent in custom painters. */
-	public var customPaintSeconds(default, null):Float = 0.0;
+	public private(set) var customPaintSeconds:Float = 0.0;
 
 	/** Time spent in native rendering. */
-	public var nativeRenderSeconds(default, null):Float = 0.0;
+	public private(set) var nativeRenderSeconds:Float = 0.0;
 
 	/** Nodes painted. */
-	public var paintedNodes(default, null):Int;
+	public private(set) var paintedNodes:Int;
 
 	/** Nodes whose painting was skipped. */
-	public var paintSkippedNodes(default, null):Int;
+	public private(set) var paintSkippedNodes:Int;
 	/** Paint-capable visible nodes skipped because either resolved axis was empty. */
-	public var emptyPaintNodes(default, null):Int;
+	public private(set) var emptyPaintNodes:Int;
 
 	/** Whether the previous tree and native layout were reused as they were. */
-	public var reusedSubmission(default, null):Bool;
+	public private(set) var reusedSubmission:Bool;
 	/** Custom painters a retained hover-only submission paints again, as they read the hover that changed. */
 	@:allow(haxeon.ui.core.UiContext)
-	public var hoverPaintUpdatedNodes(default, null):Int = 0;
+	public private(set) var hoverPaintUpdatedNodes:Int = 0;
 
 	/** How long rendering took. */
-	public var renderSeconds(default, null):Float;
+	public private(set) var renderSeconds:Float;
 
 	/** Submitting and rendering together. */
-	public var totalSeconds(default, null):Float;
+	public private(set) var totalSeconds:Float;
 
 	internal function new(frameNumber:Int, nodeCount:Int, styleResolutions:Int,
 			styleCacheHits:Int, styleCacheMisses:Int, cachedStyleCount:Int,
@@ -225,7 +225,7 @@ internal class AllocationProbe {
 @:allow(haxeon.ui.core.UiContext)
 internal class RenderCost {
 	/** Whether the probes run (`UiDiagnostics.renderCost`). */
-	public static var enabled(default, null):Bool = false;
+	public static private(set) var enabled:Bool = false;
 	public static var callbacks = 0.0;
 	public static var encode = 0.0;
 	public static var renderable = 0.0;

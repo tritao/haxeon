@@ -34,21 +34,21 @@ internal extern function nativeOpen(key:Bytes, nonce:Bytes, ciphertext:Bytes, aa
  */
 function seal(key:Bytes, nonce:Bytes, plaintext:Bytes, ?aad:Bytes):Bytes {
 	if (key.length != KEY_SIZE)
-		throw new RuntimeError(RuntimeErrorKind.InvalidLength,
+		throw RuntimeError(RuntimeErrorKind.InvalidLength,
 			'ChaCha20-Poly1305 key must be $KEY_SIZE bytes, got ${key.length}');
 	if (nonce.length != NONCE_SIZE)
-		throw new RuntimeError(RuntimeErrorKind.InvalidLength,
+		throw RuntimeError(RuntimeErrorKind.InvalidLength,
 			'ChaCha20-Poly1305 nonce must be $NONCE_SIZE bytes, got ${nonce.length}');
 	var aadBytes = aad ?? Bytes.alloc(0);
 	#if wasm
 	var output = Bytes.alloc(plaintext.length + TAG_SIZE);
 	if (runtime.wasm.HaxeonChaCha20.seal(key, nonce, aadBytes, plaintext, output) != 1)
-		throw new RuntimeError(RuntimeErrorKind.InvalidLength, "ChaCha20-Poly1305 seal failed");
+		throw RuntimeError(RuntimeErrorKind.InvalidLength, "ChaCha20-Poly1305 seal failed");
 	return output;
 	#else
 	var sealed = nativeSeal(key, nonce, plaintext, aadBytes);
 	if (sealed == null)
-		throw new RuntimeError(RuntimeErrorKind.InvalidLength, "ChaCha20-Poly1305 seal failed");
+		throw RuntimeError(RuntimeErrorKind.InvalidLength, "ChaCha20-Poly1305 seal failed");
 	return sealed;
 	#end
 }

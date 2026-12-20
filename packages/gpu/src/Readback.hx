@@ -46,7 +46,7 @@ class Readback implements Disposable {
 		};
 		var made = NativeKitGpu.nkgpu_readback_begin_image(renderer.nativeHandle(), desc);
 		GpuResult.check(made.status, "readback.begin");
-		return new Readback(renderer, made.out_readback);
+		return Readback(renderer, made.out_readback);
 	}
 
 	/** Starts a tightly packed readback of an arbitrary buffer range. */
@@ -63,7 +63,7 @@ class Readback implements Disposable {
 		};
 		var made = NativeKitGpu.nkgpu_readback_begin_buffer(renderer.nativeHandle(), desc);
 		GpuResult.check(made.status, "readback.beginBuffer");
-		return new Readback(renderer, made.out_readback);
+		return Readback(renderer, made.out_readback);
 	}
 
 	/** Whether the copy has finished, and the shape of its data. */
@@ -139,6 +139,6 @@ class ReadbackInfo {
 
 	@:allow(haxeon.gpu.Readback)
 	static function fromNative(value:nkgpu_readback_info):ReadbackInfo
-		return new ReadbackInfo(value.state, value.size, value.row_pitch,
+		return ReadbackInfo(value.state, value.size, value.row_pitch,
 			value.width, value.height);
 }

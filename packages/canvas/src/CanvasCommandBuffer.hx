@@ -14,8 +14,8 @@ internal class CanvasCommandBuffer {
 
 	public function new(capacity:Int) {
 		if (capacity <= 0)
-			throw new Exception("command buffer capacity must be positive");
-		buffer = new BytesBuffer(capacity);
+			throw Exception("command buffer capacity must be positive");
+		buffer = BytesBuffer(capacity);
 	}
 
 	internal function reset():Void
@@ -73,7 +73,7 @@ internal class CanvasCommandBuffer {
 	public function drawBoxShadow(x:Float, y:Float, width:Float, height:Float, offsetX:Float,
 			offsetY:Float, blurSigma:Float, spread:Float, radii:Array<Float>, color:Color):Void {
 		if (radii == null || radii.length != 4)
-			throw new Exception("Box shadow requires four corner radii and a color");
+			throw Exception("Box shadow requires four corner radii and a color");
 		header(NativeKitCanvas.CommandOpcode.DrawBoxShadow, nkcanvas_draw_box_shadow_command.byteSize());
 		float(x);
 		float(y);
@@ -115,7 +115,7 @@ internal class CanvasCommandBuffer {
 		var backdrop = backdropEffects == null ? EMPTY_EFFECTS : backdropEffects.normalized().effects;
 		if (foreground.length > NativeKitCanvasConstants.NKCANVAS_EFFECT_PROGRAM_MAX_OPS
 			|| backdrop.length > NativeKitCanvasConstants.NKCANVAS_EFFECT_PROGRAM_MAX_OPS)
-			throw new Exception("Effect chains exceed the native operation limit");
+			throw Exception("Effect chains exceed the native operation limit");
 		var hasMask = mask != null;
 		var isolated = opacity < 1.0 || bounds != null || foreground.length > 0 || backdrop.length > 0 || hasMask;
 		var flags = isolated ? 1 : 0;
@@ -256,7 +256,7 @@ internal class CanvasCommandBuffer {
 	internal function submitRange(list:nkcanvas_display_list, offset:Int, count:Int):NativeKitCanvas.CanvasStatus {
 		var length = buffer.length;
 		if (offset < 0 || offset > length || count < 0 || count > length - offset)
-			throw new Exception("Command range is out of bounds");
+			throw Exception("Command range is out of bounds");
 		return NativeKitCanvas.nkcanvas_display_list_submit_slice(list, buffer.rawBytes(), offset, count);
 	}
 

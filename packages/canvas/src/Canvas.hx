@@ -12,7 +12,7 @@ import nativekit.ffi.NativeKitCanvas;
 class Canvas {
 	final commands:CanvasCommandBuffer;
 	// Native path creation copies elements; this scratch builder never escapes the canvas.
-	final rectanglePathBuilder = new PathBuilder();
+	final rectanglePathBuilder = PathBuilder();
 	var state:CanvasState;
 	var saved:Array<CanvasState>;
 	var savedDepth:Int;
@@ -29,8 +29,8 @@ class Canvas {
 
 	/** An empty canvas whose command buffer starts at `capacity` bytes. */
 	public function new(capacity:Int = 4096) {
-		commands = new CanvasCommandBuffer(capacity);
-		state = new CanvasState();
+		commands = CanvasCommandBuffer(capacity);
+		state = CanvasState();
 		saved = [];
 		savedDepth = 0;
 		openLayers = 0;
@@ -50,7 +50,7 @@ class Canvas {
 	/** Saves transform, alpha, paint, composite, and clip state. */
 	public function save():Void {
 		if (savedDepth == saved.length)
-			saved.push(new CanvasState());
+			saved.push(CanvasState());
 		saved[savedDepth].copyFrom(state);
 		savedDepth++;
 		commands.save();
@@ -59,7 +59,7 @@ class Canvas {
 	/** Restores the most recently saved state. */
 	public function restore():Void {
 		if (savedDepth == 0)
-			throw new Exception("Canvas restore without a matching save");
+			throw Exception("Canvas restore without a matching save");
 		commands.restore();
 		savedDepth--;
 		state.copyFrom(saved[savedDepth]);
@@ -126,7 +126,7 @@ class Canvas {
 	/** Multiplies later drawing's opacity by `alpha`. Throws outside 0..1. */
 	public function setAlpha(alpha:Float):Void {
 		if (alpha < 0.0 || alpha > 1.0)
-			throw new Exception("Canvas alpha must be in the range 0..1");
+			throw Exception("Canvas alpha must be in the range 0..1");
 		commands.globalAlpha(alpha);
 	}
 
@@ -160,7 +160,7 @@ class Canvas {
 	/** Fills a transient path and transfers its lifetime to this canvas update. */
 	public function fillTransient(path:Path, color:Color):Void {
 		if (path == null || path.isDisposed())
-			throw new Exception("Transient fill requires a live path and color");
+			throw Exception("Transient fill requires a live path and color");
 		try {
 			var paint = SolidPaint.create(color);
 			try {
@@ -190,7 +190,7 @@ class Canvas {
 			cap:LineCap = LineCap.Round, join:LineJoin = LineJoin.Round,
 			miterLimit:Float = 4.0):Void {
 		if (path == null || path.isDisposed() || width <= 0.0)
-			throw new Exception("Transient stroke requires a live path, color, and positive width");
+			throw Exception("Transient stroke requires a live path, color, and positive width");
 		try {
 			var paint = SolidPaint.create(color);
 			try {
@@ -210,17 +210,17 @@ class Canvas {
 	/** Adds one filled rectangle using a transient path and solid paint resource. */
 	public function fillRect(rect:Rect, color:Color):Void {
 		if (rect.width <= 0.0 || rect.height <= 0.0)
-			throw new Exception("Filled rectangle requires positive bounds and a color");
+			throw Exception("Filled rectangle requires positive bounds and a color");
 		if (retainRectangles) {
 			var painted = paintedRects;
 			var retained = retainedRects;
 			if (painted == null || retained == null) {
-				painted = new Map();
-				retained = new Map();
+				painted = Map();
+				retained = Map();
 				paintedRects = painted;
 				retainedRects = retained;
 			}
-			var key = new PaintedRect(rect, color);
+			var key = PaintedRect(rect, color);
 			var entry = painted.get(key);
 			if (entry == null) {
 				entry = retained.get(key);
@@ -282,7 +282,7 @@ class Canvas {
 			if (key > 0) {
 				var cache = wavyCache;
 				if (cache == null) {
-					cache = new WavyUnderlineCache();
+					cache = WavyUnderlineCache();
 					wavyCache = cache;
 				}
 				var wave = cache.wave(key, build, rectanglePathBuilder, transientResources);
@@ -340,14 +340,14 @@ class Canvas {
 		if (!rect.x.isFinite() || !rect.y.isFinite() || !rect.width.isFinite()
 			|| !rect.height.isFinite() || rect.width <= 0.0 || rect.height <= 0.0 || !width.isFinite()
 			|| width < 0.0)
-			throw new Exception("Rectangular border requires finite positive bounds, nonnegative width, and a color");
+			throw Exception("Rectangular border requires finite positive bounds, nonnegative width, and a color");
 		commands.drawRectBorder(rect, width, color);
 	}
 
 	/** Adds a rounded solid rectangle and retains its temporary path and paint. */
 	public function fillRoundedRect(rect:Rect, radius:Float, color:Color):Void {
 		if (rect.width <= 0.0 || rect.height <= 0.0 || !radius.isFinite() || radius < 0.0)
-			throw new Exception("Rounded rectangle requires positive bounds, a finite radius, and a color");
+			throw Exception("Rounded rectangle requires positive bounds, a finite radius, and a color");
 		var path = rectanglePathBuilder.clear().roundRect(rect.x, rect.y, rect.width, rect.height, radius).build();
 		fillTransient(path, color);
 	}
@@ -359,7 +359,7 @@ class Canvas {
 	public function fillLinearGradientRect(rect:Rect, startX:Float, startY:Float,
 			endX:Float, endY:Float, stops:Array<GradientStop>):Void {
 		if (rect.width <= 0.0 || rect.height <= 0.0)
-			throw new Exception("Gradient rectangle requires positive bounds");
+			throw Exception("Gradient rectangle requires positive bounds");
 		var path = rectanglePathBuilder.clear().moveTo(rect.x, rect.y).lineTo(rect.x + rect.width, rect.y)
 			.lineTo(rect.x + rect.width, rect.y + rect.height).lineTo(rect.x, rect.y + rect.height)
 			.close().build();
@@ -397,10 +397,10 @@ class Canvas {
 		if (rect.width <= 0.0 || rect.height <= 0.0 || !offsetX.isFinite() || !offsetY.isFinite()
 			|| !blurRadius.isFinite() || blurRadius < 0.0 || !spread.isFinite() || radii == null
 			|| radii.length != 4)
-			throw new Exception("Box shadow requires positive bounds, finite parameters, four radii, and a color");
+			throw Exception("Box shadow requires positive bounds, finite parameters, four radii, and a color");
 		for (radius in radii)
 			if (!radius.isFinite() || radius < 0.0)
-				throw new Exception("Box shadow radii must be finite and non-negative");
+				throw Exception("Box shadow radii must be finite and non-negative");
 		commands.drawBoxShadow(rect.x, rect.y, rect.width, rect.height, offsetX, offsetY,
 			blurRadius / 2.0, spread, radii, color);
 	}
@@ -427,10 +427,10 @@ class Canvas {
 	public function beginLayer(opacity:Float, mode:CompositeMode = CompositeMode.SourceOver,
 			?bounds:Rect, ?effects:EffectChain, ?mask:Mask, ?backdropEffects:EffectChain):Void {
 		if (opacity < 0.0 || opacity > 1.0)
-			throw new Exception("Canvas layer opacity must be in the range 0..1");
+			throw Exception("Canvas layer opacity must be in the range 0..1");
 		if (bounds != null && (!bounds.x.isFinite() || !bounds.y.isFinite() || !bounds.width.isFinite()
 			|| !bounds.height.isFinite() || bounds.width <= 0.0 || bounds.height <= 0.0))
-			throw new Exception("Canvas layer bounds must be finite and positive");
+			throw Exception("Canvas layer bounds must be finite and positive");
 		commands.beginLayer(opacity, mode, bounds, effects, mask, backdropEffects);
 		openLayers++;
 	}
@@ -438,7 +438,7 @@ class Canvas {
 	/** Composites the innermost open layer. Throws when none is open. */
 	public function endLayer():Void {
 		if (openLayers == 0)
-			throw new Exception("Canvas endLayer without a matching beginLayer");
+			throw Exception("Canvas endLayer without a matching beginLayer");
 		commands.endLayer();
 		openLayers--;
 	}
@@ -450,7 +450,7 @@ class Canvas {
 	@:allow(haxeon.canvas.DisplayList)
 	private function submitTo(list:nkcanvas_display_list):Void {
 		if (openLayers != 0)
-			throw new Exception("Canvas update with an open layer");
+			throw Exception("Canvas update with an open layer");
 		try {
 			CanvasResult.check(commands.submit(list), "displayList.update");
 		} catch (error:Exception) {
@@ -533,7 +533,7 @@ private class WavyUnderlineCache {
 	static inline final MAX_WAVES = 512;
 	static inline final MAX_PAINTS = 64;
 
-	final waves:IntNodeMap<WavePathEntry> = new IntNodeMap(16);
+	final waves:IntNodeMap<WavePathEntry> = IntNodeMap(16);
 	var waveHead:Null<WavePathEntry> = null;
 	var waveTail:Null<WavePathEntry> = null;
 	var waveCount = 0;
@@ -554,7 +554,7 @@ private class WavyUnderlineCache {
 		var created = build(builder.clear(), key / 4.0).build();
 		if (waveCount >= MAX_WAVES)
 			evictWave(transient);
-		var entry = new WavePathEntry(key, created);
+		var entry = WavePathEntry(key, created);
 		var head = waveHead;
 		entry.next = head;
 		if (head != null) head.prev = entry;
@@ -578,7 +578,7 @@ private class WavyUnderlineCache {
 		var created:Paint = SolidPaint.create(color);
 		if (paintCount >= MAX_PAINTS)
 			evictPaint(transient);
-		var entry = new WavePaintEntry(color, created);
+		var entry = WavePaintEntry(color, created);
 		var head = paintHead;
 		entry.next = head;
 		if (head != null) head.prev = entry;

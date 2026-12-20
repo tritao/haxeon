@@ -25,7 +25,7 @@ import haxeon.ui.semantics.Semantics;
  */
 class SheetMotion implements Observable implements Disposable {
 	/** How far the sheet has slid in, from 0 to 1. */
-	public var progress(default, null):Float = 0.0;
+	public private(set) var progress:Float = 0.0;
 
 	/** How far the handle is dragged down. */
 	internal var dragY:Float = 0.0;
@@ -35,7 +35,7 @@ class SheetMotion implements Observable implements Disposable {
 	@:unobservable final animation:AnimationController;
 
 	internal function new(animations:AnimationScheduler) {
-		animation = new AnimationController(animations, (value:Float) -> progress = value);
+		animation = AnimationController(animations, (value:Float) -> progress = value);
 		slideIn();
 	}
 
@@ -55,28 +55,28 @@ class SheetMotion implements Observable implements Disposable {
  */
 struct BottomSheet implements Stateful<SheetMotion> implements Equatable {
 	/** The style type of its root, "bottom-sheet". */
-	public static final Kind = new StyleType("bottom-sheet");
+	public static final Kind = StyleType("bottom-sheet");
 
 	/** The ID style rules select it by, or null. */
 	public final styleId:Null<String>;
 
 	/** The style type of its scrim, "bottom-sheet-scrim". */
-	public static final ScrimType = new StyleType("bottom-sheet-scrim");
+	public static final ScrimType = StyleType("bottom-sheet-scrim");
 
 	/** The style type of its holder, "bottom-sheet-holder". */
-	public static final HolderType = new StyleType("bottom-sheet-holder");
+	public static final HolderType = StyleType("bottom-sheet-holder");
 
 	/** The style type of its panel, "bottom-sheet-panel". */
-	public static final PanelType = new StyleType("bottom-sheet-panel");
+	public static final PanelType = StyleType("bottom-sheet-panel");
 
 	/** The style type of its title, "bottom-sheet-title". */
-	public static final TitleType = new StyleType("bottom-sheet-title");
+	public static final TitleType = StyleType("bottom-sheet-title");
 
 	/** The style type of its handle area, "bottom-sheet-handle-area". */
-	public static final HandleAreaType = new StyleType("bottom-sheet-handle-area");
+	public static final HandleAreaType = StyleType("bottom-sheet-handle-area");
 
 	/** The style type of its handle, "bottom-sheet-handle". */
-	public static final HandleType = new StyleType("bottom-sheet-handle");
+	public static final HandleType = StyleType("bottom-sheet-handle");
 
 	static inline var MaxHeightFraction:Float = 0.85;
 	static inline var DismissDrag:Float = 80.0;
@@ -98,11 +98,11 @@ struct BottomSheet implements Stateful<SheetMotion> implements Equatable {
 	public function new(title:String, content:View, @:escaping onDismiss:Void->Void, ?style:LayoutStyle,
 			?styleId:String) {
 		this.styleId = styleId;
-		if (content == null) throw new Exception("Bottom sheets require content");
+		if (content == null) throw Exception("Bottom sheets require content");
 		this.title = title == null ? "" : title;
 		this.content = content;
 		this.onDismiss = onDismiss;
-		this.style = style ?? new LayoutStyle();
+		this.style = style ?? LayoutStyle();
 	}
 
 	public function kind():StyleType
@@ -113,7 +113,7 @@ struct BottomSheet implements Stateful<SheetMotion> implements Equatable {
 		return false;
 
 	public function createState(context:BuildContext):SheetMotion
-		return new SheetMotion(context.animations);
+		return SheetMotion(context.animations);
 
 	public function updateState(motion:SheetMotion):Void
 		motion.slideIn();
@@ -138,7 +138,7 @@ struct BottomSheet implements Stateful<SheetMotion> implements Equatable {
 		var root = NavUi.box(context, id, Kind, styleId, rootStyle);
 		root.focusTrap = true;
 		root.hitTestSelf = false;
-		root.semantics = new Semantics(AccessibilityRole.Dialog, title, states: AccessibilityState.Modal,
+		root.semantics = Semantics(AccessibilityRole.Dialog, title, states: AccessibilityState.Modal,
 			actions: AccessibilityAction.Dismiss);
 		root.on(UiEventKind.KeyDown, (event:UiEvent) -> {
 			if (event.key == UiKey.Escape) {
@@ -147,21 +147,21 @@ struct BottomSheet implements Stateful<SheetMotion> implements Equatable {
 			}
 		});
 
-		var scrimStyle = new LayoutStyle {
+		var scrimStyle = LayoutStyle {
 			width = LayoutAxis.grow(),
 			height = LayoutAxis.grow(),
 			positioning = LayoutPositioning.Absolute,
 			background = Color.rgba(0.0, 0.0, 0.0, 0.4 * progress)
 		};
 		var scrim = NavUi.child(context, "scrim", ScrimType, scrimStyle);
-		scrim.semantics = new Semantics(AccessibilityRole.Button, "Dismiss", actions: AccessibilityAction.Activate);
+		scrim.semantics = Semantics(AccessibilityRole.Button, "Dismiss", actions: AccessibilityAction.Activate);
 		scrim.on(UiEventKind.Click, (event:UiEvent) -> {
 			dismiss();
 			event.stopPropagation();
 		});
 		root.add(scrim);
 
-		var holderStyle = new LayoutStyle {
+		var holderStyle = LayoutStyle {
 			width = LayoutAxis.grow(),
 			height = LayoutAxis.grow(),
 			positioning = LayoutPositioning.Absolute,
@@ -172,7 +172,7 @@ struct BottomSheet implements Stateful<SheetMotion> implements Equatable {
 		var holder = NavUi.child(context, "holder", HolderType, holderStyle);
 		holder.hitTestSelf = false;
 
-		var panelStyle = new LayoutStyle {
+		var panelStyle = LayoutStyle {
 			width = LayoutAxis.grow(),
 			height = LayoutAxis.fit(0.0, maxHeight),
 			direction = LayoutDirection.TopToBottom,
@@ -187,15 +187,15 @@ struct BottomSheet implements Stateful<SheetMotion> implements Equatable {
 
 		panel.add(buildHeader(context, motion));
 		if (!title.isEmpty()) {
-			var titleRow = new LayoutStyle {width = LayoutAxis.grow(), padding = new Insets(16.0, 0.0, 16.0, 10.0)};
+			var titleRow = LayoutStyle {width = LayoutAxis.grow(), padding = Insets(16.0, 0.0, 16.0, 10.0)};
 			var row = NavUi.child(context, "title-row", TitleType, titleRow);
 			var heading = NavUi.label(context, "title", title, 17.0, NavUi.text);
-			heading.semantics = new Semantics(AccessibilityRole.Heading, title);
+			heading.semantics = Semantics(AccessibilityRole.Heading, title);
 			row.add(heading);
 			panel.add(row);
 		}
 		var body = context.withStyleParent(panel.computedStyle,
-			() -> context.buildKeyed(new Key("content"), content));
+			() -> context.buildKeyed(Key("content"), content));
 		panel.add(body);
 		holder.add(panel);
 		root.add(holder);
@@ -204,7 +204,7 @@ struct BottomSheet implements Stateful<SheetMotion> implements Equatable {
 
 	/** The grab handle; dragging it down past a threshold dismisses the sheet. */
 	function buildHeader(context:BuildContext, motion:SheetMotion):RenderNode {
-		var headerStyle = new LayoutStyle {
+		var headerStyle = LayoutStyle {
 			width = LayoutAxis.grow(),
 			height = LayoutAxis.fixed(24.0),
 			direction = LayoutDirection.TopToBottom,
@@ -236,7 +236,7 @@ struct BottomSheet implements Stateful<SheetMotion> implements Equatable {
 			motion.dragging = false;
 			motion.dragY = 0.0;
 		});
-		var barStyle = new LayoutStyle {
+		var barStyle = LayoutStyle {
 			width = LayoutAxis.fixed(36.0),
 			height = LayoutAxis.fixed(4.0),
 			background = NavUi.rgb(0xd0d3da),

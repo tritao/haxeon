@@ -26,7 +26,7 @@ class ShortcutBindings {
 	/** Bindings over `commands`, applying those saved in `store`. */
 	public function new(commands:CommandRegistry, store:SettingsStore) {
 		if (commands == null || store == null)
-			throw new Exception("Shortcut bindings require a command registry and a settings store");
+			throw Exception("Shortcut bindings require a command registry and a settings store");
 		this.commands = commands;
 		this.store = store;
 		load();
@@ -39,7 +39,7 @@ class ShortcutBindings {
 	 */
 	public function assign(id:String, shortcut:Shortcut):Array<String> {
 		if (shortcut == null)
-			throw new Exception("Assign a shortcut, or clear the command instead");
+			throw Exception("Assign a shortcut, or clear the command instead");
 		var scope = commands.scopeOf(id);
 		var taken:Array<String> = [];
 		if (scope != null)
@@ -104,7 +104,7 @@ class ShortcutBindings {
 		ids.sort((first, second) -> first < second ? -1 : first > second ? 1 : 0);
 		store.setState(STATE_KEY, Object(JsonObject.of([
 			for (id in ids)
-				new JsonField(id, List([for (shortcut in commands.shortcutsFor(id)) Text(shortcut.serialize())]))
+				JsonField(id, List([for (shortcut in commands.shortcutsFor(id)) Text(shortcut.serialize())]))
 		])));
 	}
 }

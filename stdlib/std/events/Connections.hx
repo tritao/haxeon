@@ -10,18 +10,18 @@ class Connections implements Disposable {
 	final items:Array<Connection> = [];
 
 	/** Number of connections currently tracked in this bag. */
-	public var length(get, never):Int;
+	public var length:Int {
+		inline get return items.length;
+	}
 
 	/** Creates an empty connection bag. */
 	public function new() {}
 
-	inline function get_length():Int
-		return items.length;
 
 	/** Adds `connection` to this bag and returns it for chaining. */
 	public function add(connection:Connection):Connection {
 		if (connection == null)
-			throw new Exception("connection must not be null");
+			throw Exception("connection must not be null");
 		items.push(connection);
 		return connection;
 	}

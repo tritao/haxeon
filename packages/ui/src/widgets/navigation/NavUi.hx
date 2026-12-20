@@ -34,7 +34,7 @@ internal class NavUi {
 	/** A styled box node under the current scope with the given widget type. */
 	public static function box(context:BuildContext, id:NodeId, type:StyleType, styleId:Null<String>,
 			style:LayoutStyle):RenderNode {
-		var identity = new StyleIdentity(type, styleId);
+		var identity = StyleIdentity(type, styleId);
 		var computed = context.resolveStyled(id, identity, style);
 		var node = context.createResolvedNode(id, LayoutVisualKind.Box, computed.toNodeStyle());
 		context.applyStyled(node, identity, computed);
@@ -43,15 +43,15 @@ internal class NavUi {
 
 	/** A box under its own sub-scope, so several can share a parent. */
 	public static function child(context:BuildContext, local:String, type:StyleType, style:LayoutStyle):RenderNode {
-		return context.withSlot(new Key(local), () -> box(context, context.rootId(type.name), type, local, style));
+		return context.withSlot(Key(local), () -> box(context, context.rootId(type.name), type, local, style));
 	}
 
 	/** A single-line text node built under its own sub-scope. */
 	public static function label(context:BuildContext, local:String, value:String, size:Float, color:Color,
 			?letterSpacing:Float):RenderNode {
-		return context.withSlot(new Key(local), () -> {
-			var textOverride = new TextStyleOverride(null, size, letterSpacing);
-			return new Text(value, null, color, textOverride).makeNode(context);
+		return context.withSlot(Key(local), () -> {
+			var textOverride = TextStyleOverride(null, size, letterSpacing);
+			return Text(value, null, color, textOverride).makeNode(context);
 		});
 	}
 }

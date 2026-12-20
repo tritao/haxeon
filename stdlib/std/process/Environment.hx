@@ -68,15 +68,15 @@ class Environment {
 	/** Sets the environment variable `name` to `value`, for this process and the children it starts from now on. */
 	public static function setVariable(name:String, value:String):Void {
 		if (value == null)
-			throw new Exception('the value of the environment variable "$name" is null');
+			throw Exception('the value of the environment variable "$name" is null');
 		if (!nativeSetVariable(checkedName(name), value))
-			throw new Exception('the environment variable "$name" could not be set');
+			throw Exception('the environment variable "$name" could not be set');
 	}
 
 	/** Removes the environment variable `name`; removing one that is not set does nothing. */
 	public static function removeVariable(name:String):Void
 		if (!nativeSetVariable(checkedName(name), null))
-			throw new Exception('the environment variable "$name" could not be removed');
+			throw Exception('the environment variable "$name" could not be removed');
 
 	/** The path of the program's executable (the HashLink VM, for a program it runs). */
 	public static function executablePath():Path
@@ -204,7 +204,7 @@ class Environment {
 
 	static function checkedName(name:String):String {
 		if (!isName(name))
-			throw new Exception('"$name" is not an environment variable name');
+			throw Exception('"$name" is not an environment variable name');
 		return name;
 	}
 }

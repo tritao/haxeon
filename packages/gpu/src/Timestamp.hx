@@ -29,7 +29,7 @@ class Timestamp implements Disposable {
 		renderer.ensureFrame();
 		var made = NativeKitGpu.nkgpu_timestamp_begin(renderer.nativeHandle());
 		GpuResult.check(made.status, "timestamp.begin");
-		return new Timestamp(renderer, made.out_timestamp);
+		return Timestamp(renderer, made.out_timestamp);
 	}
 
 	/** Begins a named timing scope in the active render or compute pass. */
@@ -40,7 +40,7 @@ class Timestamp implements Disposable {
 		var desc = new nkgpu_timestamp_desc {struct_size = nkgpu_timestamp_desc.byteSize(), label = label};
 		var made = NativeKitGpu.nkgpu_timestamp_begin_desc(renderer.nativeHandle(), desc);
 		GpuResult.check(made.status, "timestamp.beginNamed");
-		return new Timestamp(renderer, made.out_timestamp);
+		return Timestamp(renderer, made.out_timestamp);
 	}
 
 	/** Ends the measured scope in the active frame. */
@@ -109,5 +109,5 @@ class TimestampInfo {
 
 	@:allow(haxeon.gpu.Timestamp)
 	static function fromNative(value:nkgpu_timestamp_info):TimestampInfo
-		return new TimestampInfo(value.state, value.nanoseconds);
+		return TimestampInfo(value.state, value.nanoseconds);
 }

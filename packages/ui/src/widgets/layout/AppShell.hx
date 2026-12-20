@@ -18,7 +18,7 @@ import haxeon.ui.widgets.layout.SizedBox;
 	owned by the caller.
 */
 class AppShell implements View {
-	static final SlotKey = new Key("app-shell");
+	static final SlotKey = Key("app-shell");
 
 	final topBar:Null<View>;
 	final bottomBar:Null<View>;
@@ -39,7 +39,7 @@ class AppShell implements View {
 	public function new(content:View, ?topBar:View, ?sidebar:View,
 			?inspector:View, ?style:LayoutStyle, ?bodyStyle:LayoutStyle, ?bottomBar:View) {
 		if (content == null)
-			throw new Exception("AppShell requires a content view");
+			throw Exception("AppShell requires a content view");
 		this.content = content;
 		this.topBar = topBar;
 		this.bottomBar = bottomBar;
@@ -54,28 +54,28 @@ class AppShell implements View {
 		return context.withSlot(SlotKey, () -> {
 			var bodyChildren:Array<Keyed> = [];
 			if (sidebar != null)
-				bodyChildren.push(new Keyed("sidebar", sidebar));
-			bodyChildren.push(new Keyed("content", new SizedBox(content, LayoutAxis.grow(), LayoutAxis.grow())));
+				bodyChildren.push(Keyed("sidebar", sidebar));
+			bodyChildren.push(Keyed("content", SizedBox(content, LayoutAxis.grow(), LayoutAxis.grow())));
 			if (inspector != null)
-				bodyChildren.push(new Keyed("inspector", inspector));
+				bodyChildren.push(Keyed("inspector", inspector));
 
 			var children:Array<Keyed> = [];
 			if (topBar != null)
-				children.push(new Keyed("top-bar", topBar));
-			children.push(new Keyed("body", new Row(bodyChildren, bodyStyle)));
+				children.push(Keyed("top-bar", topBar));
+			children.push(Keyed("body", Row(bodyChildren, bodyStyle)));
 			if (bottomBar != null)
-				children.push(new Keyed("bottom-bar", bottomBar));
-			return new Column(children, style).build(context);
+				children.push(Keyed("bottom-bar", bottomBar));
+			return Column(children, style).build(context);
 		});
 	}
 
 	static function defaultStyle():LayoutStyle {
-		var result = new LayoutStyle {width = LayoutAxis.grow(), height = LayoutAxis.grow()};
+		var result = LayoutStyle {width = LayoutAxis.grow(), height = LayoutAxis.grow()};
 		return result;
 	}
 
 	static function defaultBodyStyle():LayoutStyle {
-		var result = new LayoutStyle {
+		var result = LayoutStyle {
 			width = LayoutAxis.grow(),
 			height = LayoutAxis.grow(),
 			direction = LayoutDirection.LeftToRight

@@ -14,7 +14,7 @@ import std.reactive.Signal;
 
 /** Synchronizes Haxe editor state with NativeKit's custom-surface IME API. */
 class TextInputBridge implements Disposable {
-	static final emptyWindow = new TextInputWindow("", 0, 0);
+	static final emptyWindow = TextInputWindow("", 0, 0);
 	static final emptyRects:Array<TextRangeRect> = [];
 
 	/** Application layout to window logical coordinates for IME geometry. */
@@ -27,16 +27,16 @@ class TextInputBridge implements Disposable {
 	var caretBlinkAt:Float = -1.0;
 
 	/** Moves each time a focused caret's visibility changes: a caret painter reads it, so it paints again then. */
-	public final caretBlink:Signal<Int> = new Signal(0);
+	public final caretBlink:Signal<Int> = Signal(0);
 
 	/** Whether the platform text editor (the on-screen keyboard, the input method) is active for a text control now. */
-	public var platformActive(default, null):Bool;
+	public private(set) var platformActive:Bool;
 
 	/** Whether the surface supports platform text input, once `platformChecked`. */
-	public var platformSupported(default, null):Bool;
+	public private(set) var platformSupported:Bool;
 
 	/** Whether the bridge has asked the current surface, so `platformSupported` holds an answer. */
-	public var platformChecked(default, null):Bool;
+	public private(set) var platformChecked:Bool;
 	var disposed:Bool;
 	/** The state the platform last accepted, or null when none is published. */
 	var published:Null<TextInputState> = null;
@@ -59,7 +59,7 @@ class TextInputBridge implements Disposable {
 	public function attach(surface:Surface):Void {
 		ensureLive();
 		if (surface == null || surface.isDisposed())
-			throw new Exception("Text input requires a live NativeKit surface");
+			throw Exception("Text input requires a live NativeKit surface");
 		if (this.surface == surface)
 			return;
 		deactivatePlatform();
@@ -192,7 +192,7 @@ class TextInputBridge implements Disposable {
 		var activeSurface = surface;
 		if (activeSurface == null) return;
 		if (stateChanged) {
-			var state = new TextInputState(window.text, documentLength, selectionStart, selectionEnd) {
+			var state = TextInputState(window.text, documentLength, selectionStart, selectionEnd) {
 				textStart = window.start,
 				compositionStart = compositionStart,
 				compositionEnd = compositionEnd,
@@ -225,7 +225,7 @@ class TextInputBridge implements Disposable {
 			return emptyRects;
 		if (rects.length == 0)
 			return rects;
-		return [for (rect in rects) new TextRangeRect(rect.start, rect.end,
+		return [for (rect in rects) TextRangeRect(rect.start, rect.end,
 			rect.x * coordinateScale, rect.y * coordinateScale,
 			rect.width * coordinateScale, rect.height * coordinateScale, rect.visualLeftIsStart)];
 	}
@@ -272,7 +272,7 @@ class TextInputBridge implements Disposable {
 			return false;
 		}
 		if (result != Result.Ok)
-			throw new Exception('NativeKit $operation failed: $result');
+			throw Exception('NativeKit $operation failed: $result');
 		platformSupported = true;
 		platformChecked = true;
 		return true;
@@ -280,7 +280,7 @@ class TextInputBridge implements Disposable {
 
 	function ensureLive():Void {
 		if (disposed)
-			throw new Exception("Text input bridge has been disposed");
+			throw Exception("Text input bridge has been disposed");
 	}
 
 	// Keep values rather than caller-owned rectangles, which may change in place.
@@ -324,13 +324,13 @@ class TextInputBridge implements Disposable {
 		if (rects == null || rects.length == 0)
 			return EmptyRangeBytes;
 		if (rects.length > (0x7fffffff / 32).toInt())
-			throw new Exception("Text input geometry contains too many rectangles");
+			throw Exception("Text input geometry contains too many rectangles");
 		var bytes = Bytes.alloc(rects.length * 32);
 		for (index in 0...rects.length) {
 			var rect = rects[index];
 			if (rect == null || rect.start < 0 || rect.end < rect.start || !finite(rect.x) || !finite(rect.y)
 				|| !finite(rect.width) || !finite(rect.height) || rect.width < 0.0 || rect.height < 0.0)
-				throw new Exception("Text input range geometry contains an invalid rectangle");
+				throw Exception("Text input range geometry contains an invalid rectangle");
 			var offset = index * 32;
 			bytes.setInt32(offset, 32);
 			bytes.setFloat(offset + 4, rect.x);

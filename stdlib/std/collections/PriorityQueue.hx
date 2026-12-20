@@ -14,10 +14,10 @@ class PriorityQueue<T:Comparable> {
 	public function new() {}
 
 	/** How many values are held. */
-	public var length(get, never):Int;
+	public var length:Int {
+		inline get return heap.length;
+	}
 
-	inline function get_length():Int
-		return heap.length;
 
 	/** Whether no value is held. */
 	public function isEmpty():Bool

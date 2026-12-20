@@ -26,10 +26,10 @@ class PropertyBinding {
 	public function new(descriptor:PropertyDescriptor, context:CommandContext,
 			?registry:PropertyEditorRegistry) {
 		if (descriptor == null)
-			throw new Exception("Property bindings require a descriptor");
+			throw Exception("Property bindings require a descriptor");
 		this.descriptor = descriptor;
-		this.context = context == null ? new CommandContext() : context;
-		this.registry = registry == null ? new PropertyEditorRegistry() : registry;
+		this.context = context == null ? CommandContext() : context;
+		this.registry = registry == null ? PropertyEditorRegistry() : registry;
 	}
 
 	/** The model's current value. */
@@ -92,7 +92,7 @@ class PropertyBinding {
 
 		var latest = value;
 		var key = coalesceKey == null ? "property:" + descriptor.id : coalesceKey;
-		var operation = new EditOperation("Set " + descriptor.label,
+		var operation = EditOperation("Set " + descriptor.label,
 			() -> descriptor.write(context, latest),
 			() -> descriptor.write(context, before), key,
 			nextOperation -> {

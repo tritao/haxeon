@@ -12,7 +12,7 @@ import haxeon.ui.widgets.Keyed;
 
 /** Builds a row, column, or single-child box in one scoped pass, without allocating callbacks around each child list. */
 internal class LinearLayout {
-	static final ContentKey = new Key("content");
+	static final ContentKey = Key("content");
 
 	public static function build(context:BuildContext, slot:Key, type:StyleType, styleId:Null<String>,
 			style:LayoutStyle, children:Array<Keyed>, ?reserved:NodeId):RenderNode {
@@ -21,7 +21,7 @@ internal class LinearLayout {
 		defer context.slot = previousSlot;
 		var id = reserved == null ? context.rootId(type.name) : reserved;
 		var node = context.styledLocal(id, LayoutVisualKind.Box,
-			new StyleIdentity(type, styleId), style);
+			StyleIdentity(type, styleId), style);
 		var previousStyle = context.styleParent;
 		context.styleParent = node.computedStyle;
 		defer context.styleParent = previousStyle;
@@ -44,7 +44,7 @@ internal class LinearLayout {
 		defer context.slot = previousSlot;
 		var id = context.rootId(type.name);
 		var node = context.styledLocal(id, LayoutVisualKind.Box,
-			new StyleIdentity(type, styleId), style);
+			StyleIdentity(type, styleId), style);
 		var previousStyle = context.styleParent;
 		context.styleParent = node.computedStyle;
 		defer context.styleParent = previousStyle;

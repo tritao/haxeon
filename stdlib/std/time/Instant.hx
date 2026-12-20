@@ -14,11 +14,11 @@ abstract Instant(Float) {
 
 	/** The instant it is now. */
 	public static inline function now():Instant
-		return new Instant(monotonicSeconds());
+		return Instant(monotonicSeconds());
 
 	/** The zero instant: a fixed origin for deterministic clocks such as `ManualTime`. */
 	public static inline function zero():Instant
-		return new Instant(0.0);
+		return Instant(0.0);
 
 	/** The seconds since this instant. */
 	public inline function elapsed():Float
@@ -30,13 +30,13 @@ abstract Instant(Float) {
 
 	/** The instant `seconds` after this one (before it, for a negative count): a deadline, from `Instant.now()`. */
 	public inline function after(seconds:Float):Instant
-		return new Instant(this + seconds);
+		return Instant(this + seconds);
 
 	/** The instant `duration` after this one: a deadline, from `Instant.now()`. Throws for `Duration.forever()`. */
 	public inline function afterDuration(duration:Duration):Instant {
 		if (duration.isForever())
-			throw new Exception("a wait without limit has no deadline");
-		return new Instant(this + duration.inSeconds());
+			throw Exception("a wait without limit has no deadline");
+		return Instant(this + duration.inSeconds());
 	}
 
 	/** Whether this instant comes before `other`. */
