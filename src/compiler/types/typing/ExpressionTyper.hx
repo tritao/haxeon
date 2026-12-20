@@ -3524,9 +3524,16 @@ class ExpressionTyper {
 		return b.emitInt64Literal(high, low, TInt64, span);
 	}
 
-	function fixUnknownOperandsId(leftId:TypedExprId, rightId:TypedExprId):Void {
+	/**
+	 * Settles the type variables of an operator's operands: an empty one takes the other operand's type (both empty, Int, as
+	 * Haxe's unify_int), and a filled one reads as the type it holds, as a recursive call's result does once a return fixed it
+	 * or a map's value once a `set` did.
+	 */
+	function settleOperandsId(leftId:TypedExprId, rightId:TypedExprId):Void {
 		var b = bodyTyper.activeBuilder;
 		var lt = b.exprTypeAt(leftId), rt = b.exprTypeAt(rightId);
+		if (!compiler.types.Monomorphs.contains(lt) && !compiler.types.Monomorphs.contains(rt))
+			return;
 		var leftOpen = compiler.types.Monomorphs.isUnbound(lt),
 			rightOpen = compiler.types.Monomorphs.isUnbound(rt);
 		if (leftOpen && rightOpen) {
@@ -3543,9 +3550,7 @@ class ExpressionTyper {
 	function arithmeticTypedId(leftId:TypedExprId, rightId:TypedExprId, scope:Scope, add:Bool, span:SourceSpan,
 			expected:Null<CompilerType>):TypedExprId {
 		var b = bodyTyper.activeBuilder;
-		if (compiler.types.Monomorphs.isUnbound(b.exprTypeAt(leftId))
-			|| compiler.types.Monomorphs.isUnbound(b.exprTypeAt(rightId)))
-			fixUnknownOperandsId(leftId, rightId);
+		settleOperandsId(leftId, rightId);
 		var overloaded = callResolver.abstracts.typeAbstractOperator2Id(add ? "+" : "-", leftId, rightId, span, scope);
 		if (overloaded != TypedExprId.NONE)
 			return overloaded;
@@ -3589,9 +3594,7 @@ class ExpressionTyper {
 	function numericTypedId(leftId:TypedExprId, rightId:TypedExprId, scope:Scope, operation:Int,
 			span:SourceSpan):TypedExprId {
 		var b = bodyTyper.activeBuilder;
-		if (compiler.types.Monomorphs.isUnbound(b.exprTypeAt(leftId))
-			|| compiler.types.Monomorphs.isUnbound(b.exprTypeAt(rightId)))
-			fixUnknownOperandsId(leftId, rightId);
+		settleOperandsId(leftId, rightId);
 		var overloaded = callResolver.abstracts.typeAbstractOperator2Id(operation == 2 ? "*" : "/", leftId, rightId,
 			span, scope);
 		if (overloaded != TypedExprId.NONE)
@@ -3612,9 +3615,7 @@ class ExpressionTyper {
 
 	function moduloTypedId(leftId:TypedExprId, rightId:TypedExprId, scope:Scope, span:SourceSpan):TypedExprId {
 		var b = bodyTyper.activeBuilder;
-		if (compiler.types.Monomorphs.isUnbound(b.exprTypeAt(leftId))
-			|| compiler.types.Monomorphs.isUnbound(b.exprTypeAt(rightId)))
-			fixUnknownOperandsId(leftId, rightId);
+		settleOperandsId(leftId, rightId);
 		var overloaded = callResolver.abstracts.typeAbstractOperator2Id("%", leftId, rightId, span, scope);
 		if (overloaded != TypedExprId.NONE)
 			return overloaded;
@@ -3644,9 +3645,7 @@ class ExpressionTyper {
 	function bitwiseTypedId(leftId:TypedExprId, rightId:TypedExprId, scope:Scope, operation:Int,
 			span:SourceSpan):TypedExprId {
 		var b = bodyTyper.activeBuilder;
-		if (compiler.types.Monomorphs.isUnbound(b.exprTypeAt(leftId))
-			|| compiler.types.Monomorphs.isUnbound(b.exprTypeAt(rightId)))
-			fixUnknownOperandsId(leftId, rightId);
+		settleOperandsId(leftId, rightId);
 		var opSymbol = switch operation {
 			case 0: "&";
 			case 1: "^";
@@ -3748,10 +3747,7 @@ class ExpressionTyper {
 
 	function comparisonTypedId(leftId:TypedExprId, rightId:TypedExprId, scope:Scope, operation:Int, span:SourceSpan,
 			symbol:Null<String>, reversed:Bool):TypedExprId {
-		var b = bodyTyper.activeBuilder;
-		if (compiler.types.Monomorphs.containsUnbound(b.exprTypeAt(leftId))
-			|| compiler.types.Monomorphs.containsUnbound(b.exprTypeAt(rightId)))
-			fixUnknownOperandsId(leftId, rightId);
+		settleOperandsId(leftId, rightId);
 		var operatorSymbol = symbol != null ? symbol : operation == 0 ? "<" : operation == 1 ? "<=" : "==";
 		var overloaded = callResolver.abstracts.typeAbstractOperator2Id(operatorSymbol, leftId, rightId, span, scope);
 		if (overloaded != TypedExprId.NONE)
@@ -3761,9 +3757,7 @@ class ExpressionTyper {
 
 	function notEqualTypedId(leftId:TypedExprId, rightId:TypedExprId, scope:Scope, span:SourceSpan):TypedExprId {
 		var b = bodyTyper.activeBuilder;
-		if (compiler.types.Monomorphs.containsUnbound(b.exprTypeAt(leftId))
-			|| compiler.types.Monomorphs.containsUnbound(b.exprTypeAt(rightId)))
-			fixUnknownOperandsId(leftId, rightId);
+		settleOperandsId(leftId, rightId);
 		var overloaded = callResolver.abstracts.typeAbstractOperator2Id("!=", leftId, rightId, span, scope);
 		if (overloaded != TypedExprId.NONE)
 			return overloaded;
