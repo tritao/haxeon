@@ -16,12 +16,14 @@ import compiler.types.TypedAst.TypedProgram;
  * One source compiled as a program's entry module, typed or to portable IR that none of the IR passes has run on, for a test
  * to check the typing or run the passes it checks. The source goes through the compiler's own frontend (`Compiler.analyze`):
  * its names resolve as a build resolves them, the prelude and the standard library (`stdlib`, as the command line's default)
- * included, and an error is thrown as a build's is.
+ * included, and an error is thrown as a build's is. `options` are the build's options, the command line's defaults when
+ * left out: a source written against the legacy Haxe 4 modules takes `compatHaxe`, as a build of it does (ADR 0047).
  */
 class Frontend {
 	/** `source`'s IR for `profile`, portable by default. */
-	public static function compile(source:String, target = DEFAULT_TARGET, ?profile:TargetProfile):IrProgram
-		return build(new SourceFile("<memory>", source), target, profile).program;
+	public static function compile(source:String, target = DEFAULT_TARGET, ?profile:TargetProfile,
+			?options:CompileOptions):IrProgram
+		return build(new SourceFile("<memory>", source), target, profile, options).program;
 
 	public static function compileFile(file:SourceFile, target = DEFAULT_TARGET):IrProgram
 		return build(file, target).program;
@@ -36,16 +38,16 @@ class Frontend {
 	}
 
 	/** `source` typed as a program's entry module, as a build types it. */
-	public static function type(source:String, target = DEFAULT_TARGET):TypedProgram
-		return typeFile(new SourceFile("<memory>", source), target);
+	public static function type(source:String, target = DEFAULT_TARGET, ?options:CompileOptions):TypedProgram
+		return typeFile(new SourceFile("<memory>", source), target, false, null, options);
 
 	/**
 	 * `file` typed as the entry module of a build for `target`, its diagnostics naming the file. A `library` declares no
 	 * `main`; `nativeAbi` names the C ABI its native layouts are for (`native-abi-target`), the target's own by default.
 	 */
-	public static function typeFile(file:SourceFile, target = DEFAULT_TARGET, library = false,
-			?nativeAbi:String):TypedProgram
-		return analyze(file, target, library, nativeAbi).typed;
+	public static function typeFile(file:SourceFile, target = DEFAULT_TARGET, library = false, ?nativeAbi:String,
+			?options:CompileOptions):TypedProgram
+		return analyze(file, target, library, nativeAbi, options).typed;
 
 	/** The name a function the source declares at its top has in the program: `Main.name`. */
 	public static function functionName(name:String):String
@@ -57,9 +59,12 @@ class Frontend {
 	/** The target a source is typed for unless a test names another: the command line's default. */
 	public static inline final DEFAULT_TARGET = "hl";
 
-	static function build(file:SourceFile, target:String, ?profile:TargetProfile):{program:IrProgram,
-		compiler:Compiler} {
-		var analyzed = analyze(file, target, false, null), semantic = analyzed.compiler.state.semanticProgram;
+	static function build(file:SourceFile, target:String, ?profile:TargetProfile,
+			?options:CompileOptions):{
+				program:IrProgram,
+				compiler:Compiler
+			} {
+		var analyzed = analyze(file, target, false, null, options), semantic = analyzed.compiler.state.semanticProgram;
 		if (semantic == null)
 			throw new compiler.core.InternalError("A typed program leaves its semantic program");
 		// The IR stays portable unless a test names a profile: it runs the passes and the backend it checks on it.
@@ -72,8 +77,8 @@ class Frontend {
 	}
 
 	/** `file` typed as the entry module of a build for `target` (`BackendTargets.defines`), as `typeFile` describes. */
-	static function analyze(file:SourceFile, target:String, library:Bool,
-			nativeAbi:Null<String>):{
+	static function analyze(file:SourceFile, target:String, library:Bool, nativeAbi:Null<String>,
+			options:Null<CompileOptions>):{
 				typed:TypedProgram,
 				compiler:Compiler
 			} {
@@ -82,6 +87,8 @@ class Frontend {
 		if (nativeAbi != null)
 			defines.push("native-abi-target=" + nativeAbi);
 		compiler.configure("frontend-" + target, "frontend", defines);
+		if (options != null)
+			compiler.options = options;
 		compiler.update(file.path, file.text, ENTRY);
 		compiler.analyze(ENTRY, null, {requireEntry: !library, lowers: true});
 		var typed = compiler.lastTypedProgram;
