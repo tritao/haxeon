@@ -183,5 +183,7 @@ paragraph in mixed runs; steps 4 and 5 add a showcase page of styled paragraphs 
 - The scene record, the measurement API and the session's text queries carry runs, and the web engine must keep
   matching Skribidi across them; the caret parity test covers both.
 - Inline icons and inline views are one mechanism.
-- Skribidi is not changed; variable fonts, when wanted, are a change to it and the web engine alone.
+- Skribidi gains no features; variable fonts, when wanted, are a change to it and the web engine alone. One bug in it
+  was fixed on the way: a range's bounds were reported again at every later run of their line, so a mark or a line was
+  drawn once per run.
 - A program that uses bold or italic faces ships them, which adds to the web download until variable fonts.
