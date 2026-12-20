@@ -355,6 +355,7 @@ class TestCatalog {
 		"EnumConstructorTypeNameMain",
 		"ImportOutranksRootTypeMain",
 		"SamePackageOutranksRootTypeMain",
+		"OwnNameOutranksPreludeMain",
 		"DeclarationHeaderDependencyMain",
 		"ImportedSecondaryEnumMain",
 		"SamePackageEnumAbstractValueMain",

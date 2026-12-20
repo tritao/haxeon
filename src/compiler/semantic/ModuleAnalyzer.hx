@@ -68,6 +68,9 @@ class ModuleAnalyzer {
 	 */
 	var resolutionReads:Null<Map<Int, Bool>> = null;
 
+	/** The simple names of the types declared by the module `addTypeDependencies` is resolving, or null. */
+	var ownTypeNames:Null<Map<String, Bool>> = null;
+
 	public function new(modules:Map<String, ModuleState>, types:TypeRegistry, natives:NativeRegistry,
 			defines:Map<String, String>, target:compiler.backend.BackendTarget,
 			sourceLoader:ModuleSourceLoader, ?buildSemanticModels = true, ?declarationOwners:DeclarationOwners,
@@ -306,7 +309,21 @@ class ModuleAnalyzer {
 			addCompanionDependencies(owner, companionDeps);
 		for (companion in companionDeps.keys())
 			dependencies.set(companion, true);
+		// A name this module declares names its own declaration, which hides a module of that name, its package's and the
+		// prelude's: `case [Any, Any]` over its own `enum Kind { Any; }` names no `std.Any`. A constructor or an abstract's
+		// value hides one only where the module writes no type of its name (`removeLocalValue` below).
+		var ownNames:Map<String, Bool> = [for (name in declaredTypeNames(ast)) name => true];
+		for (enumDecl in ast.enums)
+			for (constructor in enumDecl.cases)
+				if (!scanned.writtenTypes.exists(constructor.name))
+					ownNames.set(constructor.name, true);
+		for (abstractDecl in ast.abstracts)
+			for (value in abstractDecl.values ?? [])
+				if (!scanned.writtenTypes.exists(value.name))
+					ownNames.set(value.name, true);
 		for (typeName in scanned.optional.keys()) {
+			if (ownNames.exists(typeName) && !importedModules.exists(typeName))
+				continue;
 			var bare = typeName.indexOf(".") < 0,
 				module = bare ? enclosingPackageModule(typeName, ast.packageName) : null;
 			if (module == null)
@@ -475,6 +492,7 @@ class ModuleAnalyzer {
 		for (name in state.dependencies)
 			dependencies.set(name, true);
 		var ast = state.parsedAst();
+		ownTypeNames = [for (name in declaredTypeNames(ast)) name => true];
 		// A type parameter's constraint names a type as a signature does (`class HashMap<K:Hashable, V>`).
 		function addConstraints(constraints:Null<Array<compiler.syntax.Ast.AstTypeConstraint>>,
 				parameters:Null<Array<String>>):Void
@@ -538,6 +556,7 @@ class ModuleAnalyzer {
 			addFunctionTypeDependencies(fn, state, dependencies);
 		// What typing a use of this module's declarations calls comes with it (`RuntimeType.companionModules`).
 		addCompanionDependencies(state.name, dependencies);
+		ownTypeNames = null;
 		state.dependencies = [for (name in dependencies.keys()) name];
 		state.dependencies.sort(Reflect.compare);
 		if (session != null)
@@ -946,10 +965,10 @@ class ModuleAnalyzer {
 			if (relative != null)
 				return relative;
 		}
-		// A bare name names a module's own type in this package or one around it, then a root module's, then the prelude's
-		// (`StdlibNames.PRELUDE`).
+		// A bare name names a type the module declares, which is no other module's; then a module's own type in this package or
+		// one around it, then a root module's, then the prelude's (`StdlibNames.PRELUDE`).
 		if (typeName.indexOf(".") < 0)
-			return enclosingPackageModule(typeName,
+			return ownTypeNames != null && ownTypeNames.exists(typeName) ? null : enclosingPackageModule(typeName,
 				packageName) ?? sourceModuleForDependency(typeName) ?? preludeModule(typeName);
 		return sourceModuleForDependency(typeName) ?? preludeModule(typeName);
 	}
