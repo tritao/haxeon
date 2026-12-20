@@ -42,6 +42,11 @@ async function newestRelease(): Promise<{ version: string; links: Map<string, st
 const release = await newestRelease();
 const latest = release?.version ?? null;
 const preview = latest?.includes('-') ?? false;
+const vsixAsset = release
+  ? [...release.links.entries()].find(([name]) => /^haxeon-vscode-.*\.vsix$/.test(name)) ?? null
+  : null;
+const vsixFile = vsixAsset?.[0] ?? null;
+const vsixHref = vsixAsset?.[1] ?? null;
 
 const platformNames: Record<string, { name: string; architecture: string; icon: Platform }> = {
   'linux-x86_64': { name: 'Linux', architecture: 'x86-64', icon: 'linux' },
@@ -125,8 +130,9 @@ npm ci && npm run build`;
       <div class="head">
         <h2>Release archives</h2>
         <p class="lede">
-          Unpack an archive anywhere and put its <code>bin</code> directory on your <code>PATH</code>.{' '}
-          <code>haxeon doctor</code> then checks the C toolchain and CMake that app builds need.
+          Unpack an archive anywhere and put its <code>bin</code> directory on your <code>PATH</code> (<a
+            href={`${docsUrl('guides/00-get-started.md')}#install-haxeon`}>PATH setup</a
+          >). <code>haxeon doctor</code> then checks the C toolchain and CMake that app builds need.
         </p>
       </div>
       <ul class="grid three archives" aria-label="Release archives">
@@ -196,15 +202,37 @@ npm ci && npm run build`;
       <div class="head">
         <h2>Editor support</h2>
         <p class="lede">
-          The VS Code extension adds the language server, the debugger and the realtime profiler. It is not in the
-          Marketplace yet: build it from the checkout and run it from VS Code.
+          The VS Code extension adds the language server, the debugger, the Test Explorer and the realtime profiler.
+          {vsixHref ? (
+            <> Download the <code>.vsix</code> from the release and install it with VS Code.</>
+          ) : (
+            <> It is not in the Marketplace yet: build it from the checkout and run it from VS Code.</>
+          )}
         </p>
       </div>
-      <Code code={extension} lang="sh" frame="terminal" />
-      <p class="note">
-        Then open <code>extensions/vscode</code> in VS Code and press F5. The debugger runs on x64 Linux, Windows and
-        Intel macOS. <a href={repositorySource('extensions/vscode/README.md')}>Extension guide</a>
-      </p>
+      {
+        vsixHref && vsixFile ? (
+          <>
+            <p class="get">
+              <a class="btn primary" href={vsixHref}>Download VS Code extension</a>
+              <span class="file">{vsixFile}</span>
+            </p>
+            <Code code={`code --install-extension ${vsixFile}`} lang="sh" frame="terminal" />
+            <p class="note">
+              Or build it from a checkout with <code>cd extensions/vscode &amp;&amp; npm ci &amp;&amp; npm run build</code>. The debugger
+              runs on x64 Linux, Windows and Intel macOS. <a href={repositorySource('extensions/vscode/README.md')}>Extension guide</a>
+            </p>
+          </>
+        ) : (
+          <>
+            <Code code={extension} lang="sh" frame="terminal" />
+            <p class="note">
+              Then open <code>extensions/vscode</code> in VS Code and press F5. The debugger runs on x64 Linux, Windows and
+              Intel macOS. <a href={repositorySource('extensions/vscode/README.md')}>Extension guide</a>
+            </p>
+          </>
+        )
+      }
     </div>
   </section>
 </SplashPage>

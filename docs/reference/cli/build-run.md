@@ -408,7 +408,7 @@ to compile (no `-main` and no dot path) prints the help and succeeds, as Haxe's 
 | no target, or `--no-output` | check the program, writing nothing, as Haxe only types it then |
 | `--debug` | a development build (otherwise release), and the define `debug` |
 | `--dce std`, `--dce full` | accepted: Haxeon always removes what the entry cannot reach |
-| `--no-inline` | the project setting `"inline": false` |
+| `--no-inline` | the project setting `inline = false` |
 | `--macro nullSafety("PATH", MODE, RECURSIVE)` | Haxe's null-safety macro, also as `haxe.macro.Compiler.nullSafety(...)`; see below |
 | `-lib NAME:VERSION`, `-L`, `--library` | a Haxelib dependency of that exact version, from the Haxelib cache (see Haxelib above) |
 | `--cmd COMMAND` | run by the shell in the working directory after the compilation succeeds |
@@ -481,9 +481,9 @@ The workspace file lists the member projects. Paths are relative to the file:
   "version": 1,
   "buildDir": "build/workspace",
   "projects": [
-    { "path": "animkit/tests/haxeon.json", "name": "animkit" },
-    { "path": "stockkit/tests/haxeon.json", "name": "stockkit", "tags": ["cadkit"] },
-    { "path": "kit/tests/haxeon.json", "name": "kit", "cache": false, "inputs": ["../fixtures"] }
+    { "path": "animkit/tests/haxeon.toml", "name": "animkit" },
+    { "path": "stockkit/tests/haxeon.toml", "name": "stockkit", "tags": ["cadkit"] },
+    { "path": "kit/tests/haxeon.toml", "name": "kit", "cache": false, "inputs": ["../fixtures"] }
   ]
 }
 ```

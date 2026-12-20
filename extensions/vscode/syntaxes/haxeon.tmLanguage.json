@@ -1,5 +1,6 @@
 {
   "name": "Haxeon",
+  "aliases": ["haxe", "hx"],
   "scopeName": "source.haxeon.hx",
   "patterns": [
     {

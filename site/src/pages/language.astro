@@ -34,15 +34,18 @@ function area(shape:Null<Shape>):Float
 		case Rect(s): s.w * s.h;
 	}
 
-Sys.println(area(Rect(new Size(2, 3))));
-Sys.println(area(null));
-Sys.println(new Size(2, 3) == new Size(2, 3));`;
+println(area(Rect(new Size(2, 3))));
+println(area(null));
+println(new Size(2, 3) == new Size(2, 3));`;
 
 const beyond: Feature[] = [
   { title: 'Iteration', text: 'Loop over ranges, arrays, maps and any type with hasNext() and next().', href: reference('ITERATION.md') },
   { title: 'Key paths', text: 'Compiler-checked references to stored fields, for bindings and inspectors.', href: reference('KEY_PATHS.md') },
   { title: 'Futures', text: 'A Future holds one eventual outcome, for work that finishes later.', href: reference('ASYNC.md') },
+  { title: 'Typed serialization', text: 'Typed JSON and TOML codecs generated from your types, without reflection.', href: learn('serialization.md') },
   { title: 'Wire formats and RPC', text: 'JSON and MessagePack codecs from your types, and typed RPC services from interfaces.', href: learn('wire-and-rpc.md') },
+  { title: 'Runtime inspection', text: 'Inspect fields, methods and annotations at runtime with Mirror.', href: learn('reflection.md') },
+  { title: 'Linting', text: 'Built-in syntax, style and correctness checks with haxeon lint.', href: learn('linting.md') },
   { title: 'C and C++', text: 'Import a header and call the library; structs keep their C layout.', href: docsUrl('guides/04-calling-c-and-cpp.md') },
   { title: 'Live edits', text: 'What an edit can change while the program runs, and what needs a restart.', href: reference('LIVE_PATCHING.md') },
 ];
@@ -57,7 +60,10 @@ const lessons = withSummaries(listedPages(learnReadme, 'docs/learn/README.md'), 
   'iteration.md': 'Loops over ranges, collections and your own iterators.',
   'wire-and-rpc.md': 'Serialize your types and call services across a connection.',
   'abstracts.md': 'Distinct types over an existing value, at no runtime cost.',
-  'errors.md': 'Failures returned as a Result, passed on with try, and matched case by case.',
+  'errors.md': 'Failures returned as a Result, propagated with postfix ?, and matched case by case.',
+  'reflection.md': 'Inspect fields, methods and annotations at runtime with Mirror.',
+  'serialization.md': 'Typed JSON and TOML codecs generated from your types, without reflection.',
+  'linting.md': 'Built-in syntax, style and correctness rules, configured by rule group.',
 }, 'docs/learn/README.md');
 
 const comingFrom = withSummaries(listedPages(comingFromReadme, 'docs/coming-from/README.md'), {

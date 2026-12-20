@@ -1,7 +1,6 @@
 package haxeon.platform.app;
 
 import haxeon.platform.BindingError;
-import haxeon.platform.BrowserHost;
 import haxeon.platform.event.EventPump;
 import haxeon.platform.interop.DisposalRegistry;
 import haxeon.platform.window.FrameLimit;
@@ -65,7 +64,7 @@ class Runtime implements Disposable {
 		var chosen:Null<RenderThread> = null;
 		for (argument in launched) {
 			if (!argument.startsWith(RENDER_THREAD)) continue;
-			chosen = switch argument.substr(RENDER_THREAD.length) {
+			chosen = switch argument.removePrefix(RENDER_THREAD) {
 				case "ui": RenderThread.Ui;
 				case "dedicated": RenderThread.Dedicated;
 				case "default": RenderThread.Default;

@@ -31,7 +31,7 @@ for target in hl wasm32 wasm-gc; do
             options+=(--export="ShowcaseWeb.$symbol")
         done
         for symbol in tick step stop; do
-            options+=(--export="haxeon.platform.BrowserHost.$symbol")
+            options+=(--export="haxeon.platform.app.BrowserHost.$symbol")
         done
     fi
     artifact="$work/showcase-$target"

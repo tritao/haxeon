@@ -321,7 +321,7 @@ more. The rule reports
 - a library that declares a dependency on a unit `applicationOnly` names.
 
 ```text
-mid/haxeon.json:6: mid (layer 2) depends on high (layer 3), a higher layer
+mid/haxeon.toml:6: mid (layer 2) depends on high (layer 3), a higher layer
 low/src/low/Low.hx:4: @:allow(high.High) in low names high, which low does not depend on
 ```
 

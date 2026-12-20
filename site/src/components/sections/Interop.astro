@@ -23,10 +23,10 @@ function main() {
 	corner.x = 3.0;
 	corner.y = 4.0;
 	var d = Geometry.distance(origin, corner);
-	Sys.println('distance: $d');
+	println('distance: $d');
 
 	Geometry.translate(corner, 1.0, 1.0);
-	Sys.println('moved to: \${corner.x}, \${corner.y}');
+	println('moved to: \${corner.x}, \${corner.y}');
 }`;
 const output = `distance: 5
 moved to: 4, 5`;

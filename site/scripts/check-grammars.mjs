@@ -14,7 +14,8 @@ const keywordFunction = lexer.match(/static function keyword\(text:String\):Toke
 assert.ok(keywordFunction, 'Could not locate Lexer.keyword()');
 const lexerWords = [...keywordFunction.matchAll(/"([^"]+)"/g)].map(([, word]) => word);
 
-// Parser recognizes these spellings while the lexer returns Identifier.
+// Parser recognizes these spellings while the lexer returns Identifier,
+// plus Haxeon keywords and primitive types highlighted directly by the grammar.
 const contextualExamples = [
   '#abstract Example(Int) #from Int #to Int {}',
   'import pkg.Name #as Alias;',
@@ -26,6 +27,12 @@ const contextualExamples = [
   '#internal static function helper() {}',
   '#scoped var owned = #cast #null;',
   '#scoped /* ownership */ var other;',
+  'function keep(#escaping cb:() -> Void) {}',
+  '#async function fetch() { #await run(); }',
+  'class Child extends Base { public function run() { #super.run(); var ok = this #is Base; } }',
+  'var types:#Any = null; var dyn:#Dynamic = null; var opt:#Null<Int> = null; var res:#Result<Int, String>;',
+  'var ints:#Int8, a:#Int16, b:#Int32, c:#Int64, d:#UInt8, e:#UInt16, f:#UInt32, g:#UInt64;',
+  'var floats:#Float32, h:#Float64, i:#Integer, j:#Signed, k:#Floating, l:#Numeric;',
   'var property(#get, #set);',
   'var property(#dynamic, #never);',
   '#sizeof<Int>() + #alignof<Int>() + #offsetof<Int>() + #typeInfo<Int>()',
@@ -41,11 +48,16 @@ function scopeAt(tokens, offset) {
 }
 
 function checkHaxeKeywords() {
+  assert.deepEqual(haxe.aliases, ['haxe', 'hx'], 'Haxeon grammar must alias haxe and hx for Shiki code fences');
   const grammar = highlighter.getLanguage('haxe');
+  const propertyModifiers = haxe.repository.properties.patterns.find(
+    pattern => pattern.name === 'meta.property.haxe'
+  )?.patterns?.[0];
+  assert.ok(propertyModifiers, 'Could not locate meta.property.haxe modifier rule');
   const rules = [
     ...haxe.repository.keywords.patterns,
     ...haxe.repository['contextual-keywords'].patterns,
-    haxe.repository.properties.patterns[0],
+    propertyModifiers,
   ];
   const grammarWords = new Set(rules.flatMap(({ match }) => {
     const alternatives = match.match(/^\\b\(\?:([\w|]+)\)\\b/);
@@ -67,6 +79,11 @@ function checkHaxeKeywords() {
   assert.deepEqual(seen, grammarWords, 'Every keyword needs a tokenization example');
   const { tokens } = grammar.tokenizeLine('var scoped = scopedValue;');
   assert.ok(!scopeAt(tokens, 4).some(scope => wordScope.test(scope)), 'scoped is contextual');
+
+  const propLine = 'public private(set) var count:Int = 0;';
+  const propTokens = grammar.tokenizeLine(propLine).tokens;
+  assert.ok(scopeAt(propTokens, propLine.indexOf('private')).includes('storage.modifier.haxe'), 'Expected storage.modifier.haxe on private in private(set)');
+  assert.ok(scopeAt(propTokens, propLine.indexOf('set')).includes('storage.modifier.haxe'), 'Expected storage.modifier.haxe on set in private(set)');
 
   const sample = "var s = 'x: ${{x: 'inner'}.x} $s'; var pattern = ~/[a/b]\\//gi; #if flag defer f(); #end";
   const syntax = grammar.tokenizeLine(sample).tokens;

@@ -168,10 +168,10 @@ lives in the `haxeon-http` package (`packages/http`, `package haxeon.http`), whi
 
 Shared error, lifecycle, and cross-cutting types live directly in `haxeon.platform`:
 `PlatformError`, `NativeKitError`, `NativeKitException`, `NativeKitStatus`,
-`BindingError`, `BindingErrorKind`, `NetworkError`, and `BrowserHost`. Public APIs are grouped
+`BindingError`, `BindingErrorKind`, and `NetworkError`. Public APIs are grouped
 by domain:
 
-- `app`: `App`, `AppLaunch`, `AppLoop`, `EventLoop`, `PlatformClock`, `Runtime`, and `RuntimeOptions`.
+- `app`: `App`, `AppLaunch`, `AppLoop`, `BrowserHost`, `EventLoop`, `PlatformClock`, `Runtime`, and `RuntimeOptions`.
 - `window`: `Window`, `WindowOptions`, `WindowDecorationRegion`, `Surface`, `SurfaceOptions`,
   `SurfaceFrame`, `SurfaceFrameStep`, `SurfaceFrameSubscription`, `SurfaceFrameTiming`,
   `FrameLimit`, `FrameRecorder`, `FrameTick`, `WebView`, and `WebViewOptions`.

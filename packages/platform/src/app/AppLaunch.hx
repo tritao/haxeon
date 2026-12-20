@@ -27,7 +27,7 @@ class AppLaunch implements Disposable {
 		return active;
 	}
 
-	@:allow(haxeon.platform.BrowserHost)
+	@:allow(haxeon.platform.app.BrowserHost)
 	function stepFrame(timeSeconds:Float):Bool {
 		if (disposed) return false;
 		var active = false;
@@ -41,11 +41,11 @@ class AppLaunch implements Disposable {
 		return loop.firstFramePresented;
 
 	#if wasm
-	@:allow(haxeon.platform.BrowserHost)
+	@:allow(haxeon.platform.app.BrowserHost)
 	function browserWakeDelay():Float
 		return loop.browserWakeDelay;
 
-	@:allow(haxeon.platform.BrowserHost)
+	@:allow(haxeon.platform.app.BrowserHost)
 	function browserFrameCount(presented:Bool):Int
 		return presented ? loop.browserPresentations : loop.browserSubmissions;
 	#end

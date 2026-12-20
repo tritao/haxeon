@@ -363,11 +363,11 @@ var HaxeonWasmHost = (() => {
 
   /** Schedules the single platform loop registered by the guest's main. */
   function runApp(exports, {onPresented, onFrame, onStopped, onError, wakeOnDemand, frameStats} = {}, host) {
-    const tick = exports["haxeon.platform.BrowserHost.tick"];
+    const tick = exports["haxeon.platform.app.BrowserHost.tick"];
     if (typeof tick !== "function")
       throw new Error("The app is missing its platform tick export");
-    const wakeDelay = exports["haxeon.platform.BrowserHost.wakeDelay"];
-    const frameCount = exports["haxeon.platform.BrowserHost.frameCount"];
+    const wakeDelay = exports["haxeon.platform.app.BrowserHost.wakeDelay"];
+    const frameCount = exports["haxeon.platform.app.BrowserHost.frameCount"];
     // Older hosts and apps that rely on continuous polling keep the animation-frame loop.
     const canSleep = wakeOnDemand && host && typeof wakeDelay === "function";
     let presented = false;

@@ -10,7 +10,7 @@ const { title, description } = Astro.props;
 const code = `function main() {
 	final tasks = ["Buy milk", "Write the report", "Call the plumber"];
 	for (task in tasks)
-		Sys.println('- $task');
+		println('- $task');
 }`;
 const output = `- Buy milk
 - Write the report

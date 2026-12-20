@@ -277,7 +277,7 @@ class AppRunner {
 	}
 
 	/** The native targets of the SDK's prebuilt web host (scripts/build-web-sdk.sh). */
-	static final PREBUILT_HOST_TARGETS = ["haxeon_nativekit", "nativekit_ui", "nativekit_audio"];
+	static final PREBUILT_HOST_TARGETS = ["haxeon_nativekit", "nativekit_canvas", "nativekit_ui", "nativekit_audio"];
 
 	/** The memory contract's file in a host directory. */
 	static inline final CONTRACT = "haxeon_memory_contract.json";

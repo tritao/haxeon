@@ -29,8 +29,8 @@ const examples = [
 }
 
 final names = [new Point(0, 0) => "origin"];
-Sys.println(new Point(1, 2) == new Point(1, 2));
-Sys.println(names[new Point(0, 0)]);`,
+println(new Point(1, 2) == new Point(1, 2));
+println(names[new Point(0, 0)]);`,
     output: `true
 origin`,
   },
@@ -50,7 +50,7 @@ function area(s:Shape):Float
 		case Rect(w, h): w * h;
 	}
 
-Sys.println(area(Rect(2, 3)));`,
+println(area(Rect(2, 3)));`,
     output: `6`,
   },
   {
@@ -58,15 +58,14 @@ Sys.println(area(Rect(2, 3)));`,
     title: 'Null safety',
     description:
       'With null safety enabled, a value that can be null says so in its type. After the check, the compiler knows it is not.',
-    code: `@:nullSafety(Strict)
-function greet(name:Null<String>):String {
+    code: `function greet(name:Null<String>):String {
 	if (name == null)
 		return "Hello, stranger";
 	// name is a String from here on
 	return 'Hello, $name (\${name.length} letters)';
 }
 
-Sys.println(greet("Ada"));`,
+println(greet("Ada"));`,
     output: `Hello, Ada (3 letters)`,
   },
   {
@@ -75,9 +74,9 @@ Sys.println(greet("Ada"));`,
     description:
       '<code>defer</code> runs when the block exits, however it exits: a return, a break or an exception.',
     code: `function work() {
-	Sys.println("open");
-	defer Sys.println("closed");
-	Sys.println("working");
+	println("open");
+	defer println("closed");
+	println("working");
 }
 
 work();`,
@@ -99,10 +98,10 @@ final task:Task = {title: "Buy milk", done: false};
 final bytes = MessagePack.encode(task);
 final json = JsonWire.encode(task);
 switch MessagePack.decode<Task>(bytes) {
-	case Ok(decoded): Sys.println('\${bytes.length} bytes: \${decoded.title}');
-	case Err(error): Sys.println('Not a task: \$error');
+	case Ok(decoded): println('\${bytes.length} bytes: \${decoded.title}');
+	case Err(error): println('Not a task: \$error');
 }
-Sys.println(json);`,
+println(json);`,
     output: `22 bytes: Buy milk
 {"version":1,"value":{"title":"Buy milk","done":false}}`,
   },
@@ -135,8 +134,8 @@ final client = new RpcConnection(pair.client, time);
 server.serve<Greeter>(new Hello());
 
 client.of<Greeter>().greet({name: "Ada"}).onComplete(outcome -> switch outcome {
-	case Success(Ok(answer)): Sys.println(answer.text);
-	case Success(Err(error)): Sys.println('Call failed: \${error.code()}');
+	case Success(Ok(answer)): println(answer.text);
+	case Success(Err(error)): println('Call failed: \${error.code()}');
 	case Cancelled | Stopped:
 });
 
@@ -152,8 +151,8 @@ client.poll();`,
     code: `import std.json.Json;
 
 final data = Json.parse('{"name": "Ada", "langs": ["Haxeon", "C"]}').unwrap();
-Sys.println(data.field("name")?.asText());
-Sys.println(data.field("langs")?.asList()?.length);`,
+println(data.field("name")?.asText());
+println(data.field("langs")?.asList()?.length);`,
     output: `Ada
 2`,
   },
@@ -168,7 +167,7 @@ Sys.println(data.field("langs")?.asList()?.length);`,
 }
 
 final height:Meters = 1.8;
-Sys.println(height.toFeet());`,
+println(height.toFeet());`,
     output: `5.905512`,
   },
 ];

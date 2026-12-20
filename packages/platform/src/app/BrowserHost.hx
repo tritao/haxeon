@@ -1,6 +1,6 @@
-package haxeon.platform;
+package haxeon.platform.app;
 
-import haxeon.platform.app.AppLaunch;
+import haxeon.platform.BindingError;
 
 /** Where a browser app is in its life. */
 enum BrowserAppStatus:Int {

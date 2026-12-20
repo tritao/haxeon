@@ -38,7 +38,7 @@ const versions = [
   { source: edited, counter: `Count: ${count}`, button: 'Add 2', step: 2 },
 ];
 const shown: [string, string[]][] = [
-  [initial, ['options.title = "My App"', 'new Text("My first app")', '"Reset"']],
+  [initial, ['options.title = "My App"', 'Text("My first app")', '"Reset"']],
   ...versions.map(({ source, counter, button, step }): [string, string[]] => [source, [counter, `"${button}"`, `${field} + ${step}`]]),
 ];
 for (const [source, texts] of shown)

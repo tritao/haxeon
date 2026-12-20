@@ -131,10 +131,10 @@
     function stopAndReport(result, message) {
       function close() {
         try {
-          if (guest["haxeon.platform.BrowserHost.stop"]()) {
+          if (guest["haxeon.platform.app.BrowserHost.stop"]()) {
             setResult(result, message);
           } else {
-            guest["haxeon.platform.BrowserHost.tick"]();
+            guest["haxeon.platform.app.BrowserHost.tick"]();
             requestAnimationFrame(close);
           }
         } catch (error) {
@@ -364,8 +364,8 @@
       let result;
       try {
         result = time === null
-          ? guest["haxeon.platform.BrowserHost.tick"]()
-          : guest["haxeon.platform.BrowserHost.step"](time / 1000);
+          ? guest["haxeon.platform.app.BrowserHost.tick"]()
+          : guest["haxeon.platform.app.BrowserHost.step"](time / 1000);
       } finally {
         activeHostApiFrame = null;
       }

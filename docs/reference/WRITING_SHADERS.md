@@ -82,17 +82,12 @@ Only the active target's compiled shader source reaches the Haxe module.
 Released SDKs include NativeKit’s shader driver and the pinned shader compiler.
 
 For source-defined variants, add define sets keyed by Haxe module in
-`haxeon.json`:
+`haxeon.toml`:
 
-```json
-{
-  "shaderVariants": {
-    "shaders.Quad": {
-      "default": [],
-      "preview": ["PREVIEW"]
-    }
-  }
-}
+```toml
+[shaderVariants."shaders.Quad"]
+default = []
+preview = ["PREVIEW"]
 ```
 
 The generated module declares a typed enum for the variants, named after the

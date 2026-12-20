@@ -67,9 +67,9 @@ class CompilerProvider {
 			arguments.push(CompileOptions.INLINE_ALLOCATION);
 		var webHost = context.webHost;
 		if (webHost != null) {
-			arguments.push("--export=haxeon.platform.BrowserHost.tick");
-			arguments.push("--export=haxeon.platform.BrowserHost.wakeDelay");
-			arguments.push("--export=haxeon.platform.BrowserHost.frameCount");
+			arguments.push("--export=haxeon.platform.app.BrowserHost.tick");
+			arguments.push("--export=haxeon.platform.app.BrowserHost.wakeDelay");
+			arguments.push("--export=haxeon.platform.app.BrowserHost.frameCount");
 			var contract = haxe.io.Path.join([webHost, "haxeon_memory_contract.json"]);
 			arguments.push("--wasm-import-memory");
 			if (target == "wasm-gc")

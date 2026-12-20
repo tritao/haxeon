@@ -28,13 +28,13 @@ function start({supported = true, wakeOnDemand = true} = {}) {
     const app = {status: 1, delay: Infinity, duringTick: null, ticks: 0};
     const frameStats = {};
     context.HaxeonWasmHost.runApp({
-        "haxeon.platform.BrowserHost.tick": () => {
+        "haxeon.platform.app.BrowserHost.tick": () => {
             app.ticks++;
             app.duringTick?.();
             return app.status;
         },
-        "haxeon.platform.BrowserHost.wakeDelay": () => app.delay,
-        "haxeon.platform.BrowserHost.frameCount": presented => presented ? 2 : 3
+        "haxeon.platform.app.BrowserHost.wakeDelay": () => app.delay,
+        "haxeon.platform.app.BrowserHost.frameCount": presented => presented ? 2 : 3
     }, {wakeOnDemand, frameStats}, host);
     return {
         app, host, dataset, frames, timers, microtasks, frameStats,

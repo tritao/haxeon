@@ -2,5 +2,5 @@ ShowcaseWeb.configure
 ShowcaseWeb.caretOffset
 ShowcaseWeb.caretAffinity
 ShowcaseWeb.caretDirection
-haxeon.platform.BrowserHost.step
-haxeon.platform.BrowserHost.stop
+haxeon.platform.app.BrowserHost.step
+haxeon.platform.app.BrowserHost.stop

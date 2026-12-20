@@ -61,6 +61,12 @@ tar -xzf haxeon-VERSION-linux-x86_64.tar.gz
 export PATH="$PWD/haxeon-VERSION-linux-x86_64/bin:$PATH"
 ```
 
+On macOS, the archives are not signed yet; clear the quarantine attribute before the first run:
+
+```sh
+xattr -dr com.apple.quarantine haxeon-VERSION-macos-arm64
+```
+
 Add the `export` line, with the full path, to your shell's startup file (`~/.bashrc`, `~/.zshrc`) to keep it. On
 Windows, in PowerShell:
 

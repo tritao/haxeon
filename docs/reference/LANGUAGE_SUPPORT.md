@@ -724,7 +724,7 @@ extern abstract Abstract<T>(Dynamic) {}
 The supported representations are currently `bytes` and `nativeAbstract`.
 Tagged types such as `hl.Abstract<"realtime_module">` use the latter and retain
 the quoted tag as part of their ABI identity. These target declarations live
-under `stdlib/hl`; unsupported representation names are diagnosed rather than
+under `stdlib/runtime` and `stdlib/compat/hl`; unsupported representation names are diagnosed rather than
 silently lowered as ordinary objects.
 
 
