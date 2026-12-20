@@ -2,6 +2,8 @@ version = 1
 entry = "Main"
 sourceRoots = ["src"]
 target = "host"
+# The measured program stays as the baselines measured it, as the small project does.
+compat = ["haxe"]
 outputDir = "build"
 
 [package]

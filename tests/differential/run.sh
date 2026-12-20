@@ -34,8 +34,9 @@ mkdir -p "$out_dir"
 if [[ -z ${HAXEON_MAIN_HL:-} || ! -f $HAXEON_MAIN_HL ]]; then
 	HAXEON_MAIN_HL=$("$root_dir/scripts/haxeon" dev tool-path compiler.driver.SimpleMain)
 fi
+# The cases are Haxe programs, so they compile as Haxe does: with its legacy modules and without null safety.
 realtime_compile() {
-	(cd "$root_dir" && run_hl "$root_dir/out:$hashlink_dir" "$HAXEON_MAIN_HL" "$1" "$2")
+	(cd "$root_dir" && run_hl "$root_dir/out:$hashlink_dir" "$HAXEON_MAIN_HL" --compat=haxe --null-safety=off "$1" "$2")
 }
 
 # The source Haxeon compiles for a case: the realtime file as it is, or, for a case whose source names its own module (`using
