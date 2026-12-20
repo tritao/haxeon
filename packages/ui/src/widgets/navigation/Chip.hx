@@ -1,6 +1,7 @@
 package haxeon.ui.widgets.navigation;
 import haxeon.ui.CornerRadii;
 import haxeon.ui.core.Component;
+import haxeon.ui.core.Handler;
 import haxeon.ui.core.ViewRoot;
 import haxeon.ui.style.StyleType;
 
@@ -31,7 +32,7 @@ struct Chip implements Component implements Equatable {
 	public final label:String;
 
 	/** Called when the chip is activated. */
-	public final onClick:Void->Void;
+	public final onClick:Handler<Void->Void>;
 
 	/** Whether it shows as on, in the dark fill. */
 	public final active:Bool;
@@ -48,7 +49,7 @@ struct Chip implements Component implements Equatable {
 		this.styleId = styleId;
 		if (label == null) throw Exception("Chips require a label");
 		this.label = label;
-		this.onClick = onClick;
+		this.onClick = Handler(onClick);
 		this.active = active;
 		this.trailing = trailing == null ? ChipTrailing.None : trailing;
 		this.style = style ?? LayoutStyle();
@@ -56,22 +57,6 @@ struct Chip implements Component implements Equatable {
 
 	public function kind():StyleType
 		return Kind;
-
-	/** Whether `other` describes the same Chip. */
-	public function equals(other:Chip):Bool {
-		return styleId == other.styleId && label == other.label && (onClick == null) == (other.onClick == null)
-			&& active == other.active
-			&& sameTrailing(trailing, other.trailing) && std.Diff.mask(style, other.style) == 0;
-	}
-
-	static function sameTrailing(a:ChipTrailing, b:ChipTrailing):Bool {
-		return switch [a, b] {
-			case [None, None]: true;
-			case [Chevron, Chevron]: true;
-			case [Clear(x), Clear(y)]: x == y;
-			default: false;
-		};
-	}
 
 	public function body(context:BuildContext):ViewRoot return buildChip(context, context.rootId(Kind.name));
 
@@ -92,13 +77,9 @@ struct Chip implements Component implements Equatable {
 		node.semantics = Semantics(AccessibilityRole.Button, label,
 			states: active ? AccessibilityState.Selected : AccessibilityState.empty(),
 			actions: AccessibilityAction.Activate);
-		if (onClick != null) {
-			var latest:Void->Chip = context.latest();
-			node.onActivate((_:UiEvent) -> {
-				var handler = latest().onClick;
-				if (handler != null) handler();
-			});
-		}
+		// A kept body is described again with the caller's new callbacks: call the newest description's.
+		var latest:Void->Chip = context.latest();
+		node.onActivate((_:UiEvent) -> latest().onClick.call());
 
 		var foreground = active ? NavUi.white : NavUi.text;
 		node.add(NavUi.label(context, "label", label, 14.0, foreground));
@@ -106,7 +87,7 @@ struct Chip implements Component implements Equatable {
 			case None:
 			case Chevron:
 				node.add(context.buildKeyed(Key("trailing"), Icon(IconName.ChevronDown, 14.0, foreground)));
-			case Clear(onClear):
+			case Clear(_):
 				var clearStyle = LayoutStyle {
 					width = LayoutAxis.fixed(24.0),
 					height = LayoutAxis.fixed(24.0),
@@ -122,7 +103,10 @@ struct Chip implements Component implements Equatable {
 						actions: AccessibilityAction.Activate);
 					clearNode.onActivate((event:UiEvent) -> {
 						event.stopPropagation();
-						if (onClear != null) onClear();
+						switch latest().trailing {
+							case Clear(onClear): onClear.call();
+							case None | Chevron:
+						}
 					});
 					clearNode.add(Icon(IconName.Close, 12.0, foreground).build(context));
 					return clearNode;
@@ -134,11 +118,11 @@ struct Chip implements Component implements Equatable {
 }
 
 /** What a Chip shows after its label. */
-enum ChipTrailing {
+enum ChipTrailing implements Equatable {
 	/** Nothing. */
 	None;
 	/** A chevron, for a chip that opens a choice. */
 	Chevron;
 	/** A clear button, which calls `onClear`. */
-	Clear(onClear:Void->Void);
+	Clear(onClear:Handler<Void->Void>);
 }

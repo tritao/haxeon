@@ -3,6 +3,7 @@ import haxeon.ui.FontCollection;
 import haxeon.ui.LayoutAxis;
 import haxeon.ui.LayoutFrame;
 import haxeon.ui.component.TrackedScope;
+import haxeon.ui.core.Handler;
 import haxeon.ui.core.RenderNode;
 import haxeon.ui.core.UiContext;
 import haxeon.ui.core.UiEvent;
@@ -21,6 +22,7 @@ import haxeon.ui.widgets.controls.Select;
 import haxeon.ui.widgets.controls.Slider;
 import haxeon.ui.widgets.layout.Spacer;
 import haxeon.ui.widgets.layout.SplitView;
+import haxeon.ui.widgets.navigation.Chip;
 import haxeon.ui.widgets.navigation.ChoiceList;
 import haxeon.ui.widgets.navigation.Snackbar;
 import haxeon.ui.widgets.text.TextField;
@@ -178,6 +180,23 @@ function request(action:AccessibilityRequestAction, value:Null<String>,
 	var failure = keptWithNewCallbacks(generation -> new IconButton(IconName.Search, "Search",
 		onClick: () -> seen = generation), IconButton.Kind,
 		request(AccessibilityRequestAction.Activate, null, "Search"), () -> seen);
+	if (failure != null) Expect.fail(failure);
+}
+
+/** A chip described again with a new onClick keeps its body and calls the newest one. */
+@:test function chipKeptWithNewCallbacks():Void {
+	var seen = -1;
+	var failure = keptWithNewCallbacks(generation -> new Chip("Tag", () -> seen = generation), Chip.Kind,
+		request(AccessibilityRequestAction.Activate, null, "Tag"), () -> seen);
+	if (failure != null) Expect.fail(failure);
+}
+
+/** A chip described again with a new clear callback keeps its body and calls the newest one. */
+@:test function chipClearKeptWithNewCallbacks():Void {
+	var seen = -1;
+	var failure = keptWithNewCallbacks(generation -> new Chip("Tag", () -> {},
+		trailing: Clear(Handler(() -> seen = generation))), Chip.Kind,
+		request(AccessibilityRequestAction.Activate, null, "Clear Tag"), () -> seen);
 	if (failure != null) Expect.fail(failure);
 }
 
