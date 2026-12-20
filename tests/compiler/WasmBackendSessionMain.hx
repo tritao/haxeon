@@ -1,3 +1,4 @@
+import compiler.CompileOptions;
 import compiler.Compiler;
 import compiler.backend.BackendTargets;
 import compiler.driver.CompilerArguments;
@@ -10,8 +11,13 @@ using compiler.compilation.BackendArtifact.BackendArtifacts;
 
 /**
  * A Wasm build is the Wasm session backend's: it builds the module during the build and runs no HashLink assembly, a warm edit
- * builds the module a cold build does, a build that reuses its IR keeps the module it was built with, and a build the Wasm
- * backend rejects rolls back with the candidate, module cache included.
+ * checking its reuse builds the module a cold build does, a build that reuses its IR keeps the module it was built with, and a
+ * build the Wasm backend rejects rolls back with the candidate, module cache included.
+ *
+ * A warm edit compares with a cold build only checking its reuse (`--check-reuse`): a build that reuses functions' encoded bodies
+ * leaves out the folding of identical functions and data segments a cold build does (`WasmModulePipeline.finalizeAndEncode`),
+ * where the check lowers every function again, requires each reused body to be what that lowering gives, and folds as a cold
+ * build does.
  */
 class WasmBackendSessionMain {
 	static final initial =
@@ -19,11 +25,13 @@ class WasmBackendSessionMain {
 	static final edited =
 		"function main():Int { var values = [1, 2, 3, 4]; var total = 0; for (value in values) total += value; return total + 32; }";
 
-	static function compiler(target:String):Compiler {
+	static function compiler(target:String, checkReuse = false):Compiler {
 		var result = new Compiler("stdlib");
 		result.livePatching = false;
 		result.developmentMetadata = false;
 		result.configure("wasm-session-" + target, "wasm-session", BackendTargets.defines(target));
+		if (checkReuse)
+			result.options = new CompileOptions({checkReuse: true});
 		return result;
 	}
 
@@ -47,12 +55,16 @@ class WasmBackendSessionMain {
 			first.artifact.wasm();
 
 			warm.update("Main.hx", edited);
-			var second = warm.compile("Main"),
-				secondBytes = second.artifact.wasm().bytes;
+			var secondBytes = warm.compile("Main").artifact.wasm().bytes;
+			var checked = compiler(target, true);
+			checked.update("Main.hx", initial);
+			checked.compile("Main");
+			checked.update("Main.hx", edited);
+			var checkedBytes = checked.compile("Main").artifact.wasm().bytes;
 			var cold = compiler(target);
 			cold.update("Main.hx", edited);
-			expect(cold.compile("Main").artifact.wasm().bytes.compare(secondBytes) == 0,
-				'$target: a warm edit built another module than a cold build');
+			expect(cold.compile("Main").artifact.wasm().bytes.compare(checkedBytes) == 0,
+				'$target: a warm edit checking its reuse built another module than a cold build');
 
 			// Equal pipeline inputs reuse the IR, and the module built from it. Registering an empty root makes the session build
 			// rather than return its last result, and changes no module.
@@ -87,7 +99,10 @@ class WasmBackendSessionMain {
 		sessionRebuilds();
 	}
 
-	/** A compile session (the compile server's) builds a Wasm module again after an edit, as it does a HashLink one. */
+	/**
+	 * A compile session (the compile server's) builds a Wasm module again after an edit, as it does a HashLink one: checking its
+	 * reuse, the module a cold build makes.
+	 */
 	static function sessionRebuilds():Void {
 		var directory = (Sys.getEnv("TMPDIR") == null ? "out" : Sys.getEnv("TMPDIR")) + "/wasm-backend-session";
 		if (!FileSystem.exists(directory))
@@ -99,6 +114,7 @@ class WasmBackendSessionMain {
 				"--entry=Main",
 				"--root=" + directory,
 				"--output=" + output,
+				"--check-reuse",
 				source
 			]);
 			var session = new CompilerSession();
