@@ -98,5 +98,5 @@ NATIVEKIT_WEB_BENCHMARK_WARMUP=120 NATIVEKIT_WEB_BENCHMARK_FRAMES=120 \
 ```
 
 It reports `memory.wasm_gc_objects` and `memory.wasm_gc_objects_per_frame`. To build the instrumented Showcase guest
-without a benchmark: `../../scripts/haxeon build --project examples/ui_showcase_web --target wasm-gc
---wasm-gc-allocation-count`, which builds the bundle the browser loads, `examples/ui_showcase_web/build/web/wasm-gc/`.
+without a benchmark: `../../scripts/haxeon build --project examples/ui_showcase --target wasm-gc
+--wasm-gc-allocation-count`, which builds the bundle the browser loads, `examples/ui_showcase/build/web/wasm-gc/`.

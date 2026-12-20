@@ -217,7 +217,7 @@ wake support.
 An app whose native packages are all in the SDK's **prebuilt host** (`platforms/web/host`: NativeKit, the UI and audio,
 exporting every function of their bindings) uses that one instead and needs no Emscripten; `scripts/build-web-sdk.sh`
 builds it with the same `haxeon_add_web_host`, from a fragment of its own. The UI package's showcase is such an app
-(`packages/ui/examples/ui_showcase_web`): its diagnostics C is a native package of its own, so it builds its host, and its
+(`packages/ui/examples/ui_showcase`): its web diagnostics C is a native package of its own, so it builds its host, and its
 runner subsets the fonts its page loads into the host's `fonts/`.
 
 ## Runner versions, SDK-managed defaults, and ejection

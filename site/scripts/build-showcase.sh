@@ -3,7 +3,7 @@ set -euo pipefail
 
 root=$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)
 nativekit="$root/vendor/nativekit"
-app="$root/packages/ui/examples/ui_showcase_web"
+app="$root/packages/ui/examples/ui_showcase"
 # Into the git-ignored public/, before the site build, which copies it to dist/ and shows the start button for it.
 destination="$root/site/public/ui/showcase"
 

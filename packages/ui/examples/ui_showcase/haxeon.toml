@@ -1,5 +1,5 @@
 version = 1
-entry = "ShowcaseDesktop"
+entry = "Main"
 sourceRoots = ["."]
 scopeSourceRoots = false
 target = "host"
@@ -8,8 +8,17 @@ outputDir = "build"
 [package]
 name = "haxeon-ui-showcase"
 
+[app]
+version = "1.0.0"
+name = "NativeKit UI Explorer"
+id = "dev.haxeon.ui.showcase"
+platforms = ["linux", "macos", "web", "windows"]
+
 [dependencies]
 haxeon-ui = { path = "../.." }
+
+[native]
+cmake = { target = "nkui_showcase_host", source = "native" }
 
 [ffi]
 interfaces = ["bindings/nativekit-ui-showcase.hxi"]

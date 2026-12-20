@@ -3,7 +3,7 @@ set -euo pipefail
 
 repo_dir=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
 # The showcase's wasm32 web app bundle, which tools/build-web.sh builds.
-artifact_dir=${NATIVEKIT_WEB_ARTIFACT_DIR:-"$repo_dir/examples/ui_showcase_web/build/web/wasm32"}
+artifact_dir=${NATIVEKIT_WEB_ARTIFACT_DIR:-"$repo_dir/examples/ui_showcase/build/web/wasm32"}
 browser=${NK_WEB_BROWSER:-$(command -v google-chrome || command -v chromium || command -v chromium-browser || true)}
 update=false
 ui_only=false
@@ -45,7 +45,7 @@ if [[ ! -f "$artifact_dir/index.html" || ! -f "$host_wasm_artifact" || ! -f "$gu
 fi
 nativekit_dir=${NATIVEKIT_DIR:-"$(cd "$repo_dir/../.." && pwd)/vendor/nativekit"}
 stale_native_source=$(find "$repo_dir/native/src" "$repo_dir/native/include" \
-    "$repo_dir/native/cmake" "$repo_dir/examples/ui_showcase_web/native" \
+    "$repo_dir/native/cmake" "$repo_dir/examples/ui_showcase/native" \
     "$nativekit_dir/src" "$nativekit_dir/include" "$nativekit_dir/modules" \
     \( -type d \( -name .git -o -name build -o -name build-web -o -name build-ui \
         -o -name .tools \) -prune \) -o \

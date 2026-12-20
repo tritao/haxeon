@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # The UI's web builds: NativeKit's browser tests (this tree's CMake project, with Emscripten), and the
-# showcase, a web app (examples/ui_showcase_web) that `haxeon build --target wasm32` or wasm-gc builds with its page, native
-# host and fonts into examples/ui_showcase_web/build/web/TARGET/.
+# showcase, an app (examples/ui_showcase) that `haxeon build --target wasm32` or wasm-gc builds with its page, native
+# host and fonts into examples/ui_showcase/build/web/TARGET/.
 set -euo pipefail
 
 repo_dir=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
@@ -34,15 +34,15 @@ cmake --build "$build_dir" --target \
     nativekit_web_system_equivalents \
     nativekit_canvas_caret_parity
 
-"$haxeon" build --project "$repo_dir/examples/ui_showcase_web" --target "$haxeon_target" \
+"$haxeon" build --project "$repo_dir/examples/ui_showcase" --target "$haxeon_target" \
     --build-mode="$haxeon_build_mode"
 
 echo
 echo "Web build complete:"
-echo "  $repo_dir/examples/ui_showcase_web/build/web/$haxeon_target/index.html"
+echo "  $repo_dir/examples/ui_showcase/build/web/$haxeon_target/index.html"
 echo "  $build_dir/nativekit/tests/nativekit_platform_parity.html"
 echo "  $build_dir/nativekit/tests/nativekit_web_accessibility.html"
 echo "  $build_dir/nativekit/tests/nativekit_web_system_equivalents.html"
 echo
 echo "Serve a directory over HTTP (required for the external font assets and browser tests), for example:"
-echo "  python3 -m http.server --directory \"$repo_dir/examples/ui_showcase_web/build/web/$haxeon_target\" 8080"
+echo "  python3 -m http.server --directory \"$repo_dir/examples/ui_showcase/build/web/$haxeon_target\" 8080"

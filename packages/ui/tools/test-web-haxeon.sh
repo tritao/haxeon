@@ -4,7 +4,7 @@ set -euo pipefail
 repo_dir=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
 nativekit_dir=${NATIVEKIT_DIR:-"$(cd "$repo_dir/../.." && pwd)/vendor/nativekit"}
 # The showcase's web app bundle, which tools/build-web.sh builds (haxeon build --target wasm32 or wasm-gc).
-artifact_dir=${NATIVEKIT_WEB_ARTIFACT_DIR:-"$repo_dir/examples/ui_showcase_web/build/web/${NKUI_HAXEON_TARGET:-wasm32}"}
+artifact_dir=${NATIVEKIT_WEB_ARTIFACT_DIR:-"$repo_dir/examples/ui_showcase/build/web/${NKUI_HAXEON_TARGET:-wasm32}"}
 browser=${NK_WEB_BROWSER:-}
 
 if [[ ! -f "$artifact_dir/index.html" ]]; then

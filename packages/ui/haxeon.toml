@@ -7,7 +7,7 @@ closureParameters = "borrowed"
 [package]
 name = "haxeon-ui"
 documentation = "required"
-friends = ["haxeon-ui-showcase", "haxeon-ui-showcase-web", "ui-tests"]
+friends = ["haxeon-ui-showcase", "ui-tests"]
 
 [dependencies]
 haxeon-canvas = { path = "../canvas" }

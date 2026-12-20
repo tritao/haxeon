@@ -87,7 +87,7 @@ HAXEON_UI_LAYOUT_COST=1 HAXEON_UI_RENDER_COST=1 tools/showcase.sh --ui-styled-me
 
 `--page=<id>` starts on a catalog page (`controls`, `text`, `layout`, … as in
 `ExplorerCatalog.hx`), and `--theme=light` or `--theme=dark` in that theme. The
-web app (`../ui_showcase_web`) takes both from its URL, as `index.html?page=controls&theme=dark`,
+web build takes both from its URL, as `index.html?page=controls&theme=dark`,
 and follows the browser's preference without a theme.
 
 The WebGL host starts in the UI Explorer. The visual suite captures both the
@@ -132,12 +132,11 @@ guest. This keeps the two allocators from silently overlapping; a future
 dynamic-memory implementation must negotiate a new contract version instead of
 enabling independent growth.
 
-On the web the showcase is an app of its own, `../ui_showcase_web`, with these
-sources, `ShowcaseWeb` as its entry and a `web/` runner: the page
+On the web the same showcase project builds with its `web/` runner: the page
 (`web/index.html`), the program's exports (`web/exports.txt`) and the native
 host's CMake project (`web/CMakeLists.txt`), which subsets the fonts into the
 host's `fonts/`. Its own C, the diagnostics the page reads, is the app's native
-package (`native/`). `scripts/haxeon build --project ../ui_showcase_web --target
+package (`native/`). `scripts/haxeon build --project packages/ui/examples/ui_showcase --target
 wasm32` (or `wasm-gc`) builds the page, program, host and fonts into
 `build/web/TARGET/`; `tools/build-web.sh` does that with
 `NKUI_HAXEON_TARGET` and `NKUI_HAXEON_BUILD_MODE`. The program builds in

@@ -1,5 +1,5 @@
 // The showcase's own part of its web host: the diagnostics the program reports when it fails
-// (../ui_showcase/bindings/nativekit-ui-showcase.hxi), kept for its page to read. The page's getters are exported here, as
+// (../bindings/nativekit-ui-showcase.hxi), kept for its page to read. The page's getters are exported here, as
 // the host exports only what the program imports.
 #include <emscripten/emscripten.h>
 

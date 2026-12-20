@@ -177,8 +177,8 @@ The `nativekit_ui_layout_invariants` test runs 2,000 deterministic randomized
 trees by default. Increase coverage for sanitizer jobs with, for example,
 `NKUI_LAYOUT_FUZZ_CASES=100000 build-ui/nativekit_ui_layout_invariants_test`.
 
-The Haxe framework showcase lives under `examples/ui_showcase`, and its web app under
-`examples/ui_showcase_web`. The framework's tests are the tests
+The Haxe framework showcase (for both desktop and web) lives under `examples/ui_showcase`.
+The framework's tests are the tests
 project in `tests` (`@:test` functions in `tests/src`, helpers in
 `tests/support`), run with `scripts/haxeon test --project packages/ui`; on Linux
 without a display, run it under `xvfb-run -a`. Generated bindings are regenerated with
@@ -473,11 +473,11 @@ Set up Emscripten, then build and test with:
 ../nativekit/tools/setup-web.sh
 ./tools/build-web.sh
 ./tools/test-web.sh
-python3 -m http.server --directory examples/ui_showcase_web/build/web/wasm32 8080
+python3 -m http.server --directory examples/ui_showcase/build/web/wasm32 8080
 ```
 
-The Haxeon showcase is a web app (`examples/ui_showcase_web`) that
-`build-web.sh` builds with `haxeon build --target wasm32`. It fetches four
+The Haxeon showcase (`examples/ui_showcase`) also builds for the web:
+`build-web.sh` builds it with `haxeon build --target wasm32`. It fetches four
 additional TTF assets for Arabic, Hebrew, Japanese and emoji from its host's
 `fonts/`, which its web runner subsets to the characters of the showcase
 sources; that needs the Python `fonttools` package.

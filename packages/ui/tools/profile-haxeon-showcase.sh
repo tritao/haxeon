@@ -42,7 +42,7 @@ done
 }
 
 haxeon=${HAXEON:-"$haxeon_dir/scripts/haxeon"}
-app_dir="$repo_dir/examples/ui_showcase_web"
+app_dir="$repo_dir/examples/ui_showcase"
 profiler="$("$haxeon_dir/scripts/hashlink-path.sh")/hlprof-live"
 
 if [[ ! -x "$haxeon_dir/scripts/build-native.sh" ]]; then

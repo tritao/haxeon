@@ -21,11 +21,10 @@ for name in ui editor platform gpu canvas; do
 done
 cd "$root"
 for target in hl wasm32 wasm-gc; do
-    entry=ShowcaseDesktop
+    entry=Main
     options=(--target="$target" --ffi-interface="$root/packages/gpu/bindings/nativekit-gpu.hxi"
         --ffi-projection="$root/packages/gpu/bindings/nativekit-gpu.hxmap")
     if [[ $target != hl ]]; then
-        entry=ShowcaseWeb
         options+=(--wasm-import-memory --wasm-memory-contract="$work/memory.json")
         for symbol in configure caretOffset caretAffinity caretDirection; do
             options+=(--export="ShowcaseWeb.$symbol")

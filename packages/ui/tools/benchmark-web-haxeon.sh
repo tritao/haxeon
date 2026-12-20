@@ -5,8 +5,8 @@ repo_dir=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
 haxeon_dir=${HAXEON_DIR:-"$(cd "$repo_dir/../.." && pwd)"}
 nativekit_dir=${NATIVEKIT_DIR:-"$haxeon_dir/vendor/nativekit"}
 target=${NKUI_HAXEON_TARGET:-wasm32}
-# The showcase's web app bundle (examples/ui_showcase_web), which tools/build-web.sh builds.
-artifact_dir=${NATIVEKIT_WEB_ARTIFACT_DIR:-"$repo_dir/examples/ui_showcase_web/build/web/$target"}
+# The showcase's web app bundle (examples/ui_showcase), which tools/build-web.sh builds.
+artifact_dir=${NATIVEKIT_WEB_ARTIFACT_DIR:-"$repo_dir/examples/ui_showcase/build/web/$target"}
 output=${NATIVEKIT_WEB_BENCHMARK_JSON:-"$repo_dir/out/benchmark-web-haxeon.json"}
 warmup=${NATIVEKIT_WEB_BENCHMARK_WARMUP:-120}
 frames=${NATIVEKIT_WEB_BENCHMARK_FRAMES:-600}
@@ -26,7 +26,7 @@ if [[ "$build_before_benchmark" == "1" ]]; then
     # A Wasm GC program counts its allocations (memory.wasm_gc_objects) only when compiled to.
     instrumentation=()
     [[ "$target" != "wasm-gc" ]] || instrumentation=(--wasm-gc-allocation-count)
-    "${HAXEON:-"$haxeon_dir/scripts/haxeon"}" build --project "$repo_dir/examples/ui_showcase_web" --target "$target" \
+    "${HAXEON:-"$haxeon_dir/scripts/haxeon"}" build --project "$repo_dir/examples/ui_showcase" --target "$target" \
         "${instrumentation[@]}"
 fi
 

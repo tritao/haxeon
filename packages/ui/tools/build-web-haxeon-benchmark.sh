@@ -8,5 +8,5 @@ repo_dir=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
 haxeon_dir=${HAXEON_DIR:-"$(cd "$repo_dir/../.." && pwd)"}
 build_dir=${NATIVEKIT_WEB_PROFILE_BUILD_DIR:-"$repo_dir/build-web-haxeon-profile"}
 
-"${HAXEON:-"$haxeon_dir/scripts/haxeon"}" build --project "$repo_dir/examples/ui_showcase_web" --target wasm32 \
+"${HAXEON:-"$haxeon_dir/scripts/haxeon"}" build --project "$repo_dir/examples/ui_showcase" --target wasm32 \
     --wasm-memory-stats --build-dir "$build_dir"
