@@ -518,10 +518,8 @@ internal class PatternParser {
 
 /** A pattern the parser cannot read, carried out of the recursion to `PatternParser.parse`. */
 private class PatternFailure extends Exception {
-	public final error:RegexError;
 
-	public function new(error:RegexError) {
+	public function new(public final error:RegexError) {
 		super("invalid pattern");
-		this.error = error;
 	}
 }

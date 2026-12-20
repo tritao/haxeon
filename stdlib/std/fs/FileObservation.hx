@@ -115,7 +115,7 @@ class FileObservation {
 	#end
 
 	/** Tells the recorder a note about `path` (`tell` tells it, given the path's absolute name), or keeps it until one is installed. */
-	static function note(path:String, @:escaping tell:(FileObserver, String) -> Void):Void {
+	static function note(path:String, escaping tell:(FileObserver, String) -> Void):Void {
 		var directory = currentDirectory(), current = observer;
 		if (current != null) {
 			tell(current, current.absolute(path, directory));

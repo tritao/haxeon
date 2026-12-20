@@ -14,7 +14,7 @@ class Seq<T> {
 	 * Creates a sequence backed by `run`, which pushes elements to its sink callback until exhausted or until the sink
 	 * returns `false`.
 	 */
-	public function new(@:escaping run:(T -> Bool) -> Void) {
+	public function new(escaping run:(T -> Bool) -> Void) {
 		this.run = run;
 	}
 
@@ -90,21 +90,21 @@ class Seq<T> {
 	}
 
 	/** Transforms each element with `f`. */
-	public function map<R>(@:escaping f:T->R):Seq<R> {
+	public function map<R>(escaping f:T->R):Seq<R> {
 		return Seq((sink) -> {
 			run((value) -> sink(f(value)));
 		});
 	}
 
 	/** Keeps only elements for which `predicate` returns `true`. */
-	public function filter(@:escaping predicate:T->Bool):Seq<T> {
+	public function filter(escaping predicate:T->Bool):Seq<T> {
 		return Seq((sink) -> {
 			run((value) -> predicate(value) ? sink(value) : true);
 		});
 	}
 
 	/** Maps each element to a sequence with `f` and flattens the results in order. */
-	public function flatMap<R>(@:escaping f:T->Seq<R>):Seq<R> {
+	public function flatMap<R>(escaping f:T->Seq<R>):Seq<R> {
 		return Seq((sink) -> {
 			var stopped = false;
 			run((value) -> {
@@ -152,7 +152,7 @@ class Seq<T> {
 	}
 
 	/** Yields elements while `predicate` returns `true`, stopping at the first element that fails it. */
-	public function takeWhile(@:escaping predicate:T->Bool):Seq<T> {
+	public function takeWhile(escaping predicate:T->Bool):Seq<T> {
 		return Seq((sink) -> {
 			run((value) -> {
 				if (!predicate(value))
@@ -163,7 +163,7 @@ class Seq<T> {
 	}
 
 	/** Skips elements while `predicate` returns `true`, then yields the first failing element and all remaining ones. */
-	public function skipWhile(@:escaping predicate:T->Bool):Seq<T> {
+	public function skipWhile(escaping predicate:T->Bool):Seq<T> {
 		return Seq((sink) -> {
 			var skipping = true;
 			run((value) -> {

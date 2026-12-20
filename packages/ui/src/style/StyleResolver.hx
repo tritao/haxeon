@@ -1038,11 +1038,6 @@ internal class StyleResolverTransitions {
  * it was resolved under, a snapshot of the local style, and the local text color.
  */
 internal class StyleResolverCacheEntry {
-	public final target:StyleTarget;
-	public final states:StyleState;
-	public final parent:Null<ComputedStyle>;
-	public final style:ComputedStyle;
-	public final localTextColor:Null<Color>;
 	/** The transition state `style` holds for, or null when no transition applies. */
 	public final transitions:Null<StyleResolverTransitions>;
 	/** Whether this entry was cached with key/ID sensitivity. */
@@ -1053,15 +1048,12 @@ internal class StyleResolverCacheEntry {
 	/** The local style when resolved, a copy the caller's later changes leave alone; meaningful when `hasLocal`. */
 	public private(set) var local:LayoutStyle = LayoutStyle();
 
-	public function new(target:StyleTarget, states:StyleState, parent:Null<ComputedStyle>, style:ComputedStyle,
-			localTextColor:Null<Color>, transitions:Null<StyleResolverTransitions>, identityKeyed:Bool = false,
+	public function new(public final target:StyleTarget, public final states:StyleState,
+			public final parent:Null<ComputedStyle>, public final style:ComputedStyle,
+			public final localTextColor:Null<Color>, transitions:Null<StyleResolverTransitions>,
+			identityKeyed:Bool = false,
 			?scoped:StyleScope) {
-		this.target = target;
 		this.scoped = scoped;
-		this.states = states;
-		this.parent = parent;
-		this.style = style;
-		this.localTextColor = localTextColor;
 		this.transitions = transitions;
 		this.identityKeyed = identityKeyed;
 	}
@@ -1104,20 +1096,12 @@ class StyleTransition {
 
 /** Scheduler adapter for typed style interpolation. */
 internal class StyleTransitionAnimation implements Animation {
-	final from:StyleValue;
-	final to:StyleValue;
-	final duration:Float;
-	final easing:Easing;
 	final onUpdate:StyleValue->Void;
 	final onComplete:Void->Void;
 	var elapsed:Float;
 
-	public function new(from:StyleValue, to:StyleValue, duration:Float, easing:Easing,
-			@:escaping onUpdate:StyleValue->Void, @:escaping onComplete:Void->Void) {
-		this.from = from;
-		this.to = to;
-		this.duration = duration;
-		this.easing = easing;
+	public function new(final from:StyleValue, final to:StyleValue, final duration:Float, final easing:Easing,
+			escaping onUpdate:StyleValue->Void, escaping onComplete:Void->Void) {
 		this.onUpdate = onUpdate;
 		this.onComplete = onComplete;
 		elapsed = 0.0;

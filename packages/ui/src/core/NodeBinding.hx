@@ -9,15 +9,13 @@ import std.reactive.ReactiveRuntime;
  * its node. Text bindings and style bindings share this.
  */
 internal class NodeBinding extends ReactiveDependencySet implements Disposable implements BuildCallbacks {
-	final context:BuildContext;
 	@:allow(haxeon.ui.core.BuildContext) var disposed = false;
 	@:allow(haxeon.ui.core.BuildContext) var pending = false;
 	@:allow(haxeon.ui.core.BuildContext) var bindingSlot:Int = -1;
 	@:allow(haxeon.ui.core.BuildContext) var pendingQueued:Bool = false;
 
-	function new(context:BuildContext) {
+	function new(final context:BuildContext) {
 		super();
-		this.context = context;
 	}
 
 	/** Reads what the value depends on and works it out, tracked. */
@@ -126,7 +124,7 @@ internal class StyleBinding extends NodeBinding {
 	}
 
 	/** Binds `next`, as its body just made it, to `nextWrite`, and gives it its style now. */
-	public function bind(next:RenderNode, @:escaping nextWrite:BoundStyle->Void):Void {
+	public function bind(next:RenderNode, escaping nextWrite:BoundStyle->Void):Void {
 		node = next;
 		write = nextWrite;
 		base = next.storedStyle;
@@ -175,7 +173,7 @@ internal class SemanticsLabelBinding extends NodeBinding {
 		context.registerBinding(this);
 	}
 
-	public function bind(next:RenderNode, @:escaping nextRead:Void->String):Void {
+	public function bind(next:RenderNode, escaping nextRead:Void->String):Void {
 		node = next;
 		read = nextRead;
 		evaluate(false);

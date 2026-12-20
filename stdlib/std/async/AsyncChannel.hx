@@ -148,11 +148,6 @@ class AsyncChannel<T> {
 }
 
 private class PendingSend<T> {
-	public final value:T;
-	public final promise:Promise<Void>;
 
-	public function new(value:T, promise:Promise<Void>) {
-		this.value = value;
-		this.promise = promise;
-	}
+	public function new(public final value:T, public final promise:Promise<Void>) {}
 }

@@ -18,11 +18,8 @@ internal class SelectionIndicator {
 }
 
 private class SelectionIndicatorView implements View {
-	final color:Color;
 
-	public function new(color:Color) {
-		this.color = color;
-	}
+	public function new(final color:Color) {}
 
 	public function build(context:BuildContext):ViewRoot {
 		var indicator = overlay(context);

@@ -253,15 +253,8 @@ class ShortcutGroup {
 
 /** The shortcut button, which also takes the next key press while its row is recording. */
 private class ShortcutCapture implements View {
-	final button:Button;
-	final recording:Bool;
-	final panel:ShortcutsPanel;
 
-	public function new(button:Button, recording:Bool, panel:ShortcutsPanel) {
-		this.button = button;
-		this.recording = recording;
-		this.panel = panel;
-	}
+	public function new(final button:Button, final recording:Bool, final panel:ShortcutsPanel) {}
 
 	public function build(context:BuildContext):ViewRoot {
 		if (!recording) return button.build(context);

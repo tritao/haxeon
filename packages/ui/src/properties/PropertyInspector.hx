@@ -244,15 +244,9 @@ struct PropertyInspector implements Stateful<PropertyInspectorMount> implements 
 }
 
 private class PropertyInspectorSectionHeader implements View {
-	final key:String;
-	final label:String;
-	final expanded:Bool;
 	final onToggle:Void->Void;
 
-	public function new(key:String, label:String, expanded:Bool, @:escaping onToggle:Void->Void) {
-		this.key = key;
-		this.label = label;
-		this.expanded = expanded;
+	public function new(final key:String, final label:String, final expanded:Bool, escaping onToggle:Void->Void) {
 		this.onToggle = onToggle;
 	}
 

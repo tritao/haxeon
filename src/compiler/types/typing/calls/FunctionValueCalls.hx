@@ -106,6 +106,7 @@ class FunctionValueCalls implements compiler.types.analysis.ClosureEffects.Closu
 			case TIterator(_): StdlibNames.ITERATOR_METHODS;
 			case TInt: StdlibNames.INT_METHODS;
 			case TFloat: StdlibNames.FLOAT_METHODS;
+			case TNativeScalar("f32"): StdlibNames.FLOAT32_METHODS;
 			default: null;
 		};
 

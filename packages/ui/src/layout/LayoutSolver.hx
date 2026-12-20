@@ -2843,38 +2843,13 @@ private class TextSize {
 
 /** Session-scoped unwrapped measurement cache entry for a single text string and style signature. */
 private class UnwrappedMeasure {
-	public final fontSize:Float;
-	public final letterSpacing:Float;
-	public final fontWeight:Int;
-	public final fontStyle:Null<FontStyle>;
-	public final lineHeight:Null<Float>;
-	public final font:Null<FontFamily>;
-	public final direction:Null<TextDirection>;
-	public final tabWidth:Int;
-	public final width:Float;
-	public final height:Float;
-	public final baseline:Float;
-	public final hasBaseline:Bool;
-	public final next:Null<UnwrappedMeasure>;
 
-	public function new(fontSize:Float, letterSpacing:Float, fontWeight:Int, fontStyle:Null<FontStyle>,
-			lineHeight:Null<Float>, font:Null<FontFamily>,
-			direction:Null<TextDirection>, tabWidth:Int, width:Float, height:Float, baseline:Float,
-			hasBaseline:Bool, next:Null<UnwrappedMeasure>) {
-		this.fontSize = fontSize;
-		this.letterSpacing = letterSpacing;
-		this.fontWeight = fontWeight;
-		this.fontStyle = fontStyle;
-		this.lineHeight = lineHeight;
-		this.font = font;
-		this.direction = direction;
-		this.tabWidth = tabWidth;
-		this.width = width;
-		this.height = height;
-		this.baseline = baseline;
-		this.hasBaseline = hasBaseline;
-		this.next = next;
-	}
+	public function new(public final fontSize:Float, public final letterSpacing:Float, public final fontWeight:Int,
+			public final fontStyle:Null<FontStyle>,
+			public final lineHeight:Null<Float>, public final font:Null<FontFamily>,
+			public final direction:Null<TextDirection>, public final tabWidth:Int, public final width:Float,
+			public final height:Float, public final baseline:Float,
+			public final hasBaseline:Bool, public final next:Null<UnwrappedMeasure>) {}
 }
 
 private class AnchorRect {

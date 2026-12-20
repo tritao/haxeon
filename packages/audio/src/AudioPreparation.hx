@@ -44,8 +44,8 @@ class AudioPreparation<T> implements Disposable {
 		#end
 	}
 	/** Returns false without taking ownership when the bounded queue is full. */
-	public function submit(@:escaping prepare:Void->T, @:escaping ready:T->Void, @:escaping failed:Dynamic->Void,
-			@:escaping discard:T->Void):Bool {
+	public function submit(escaping prepare:Void->T, escaping ready:T->Void, escaping failed:Dynamic->Void,
+			escaping discard:T->Void):Bool {
 		condition.acquire();
 		if (closed || outstanding == capacity) {
 			condition.release();

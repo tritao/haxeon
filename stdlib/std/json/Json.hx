@@ -231,14 +231,10 @@ private class JsonWriter {
 
 /** An array or object being written, and how many of its items are written. */
 private class WriteFrame {
-	public final items:Array<JsonValue>;
-	public final fields:Null<JsonObject>;
 	public final length:Int;
 	public var position = 0;
 
-	public function new(items:Array<JsonValue>, fields:Null<JsonObject>) {
-		this.items = items;
-		this.fields = fields;
+	public function new(public final items:Array<JsonValue>, public final fields:Null<JsonObject>) {
 		length = fields == null ? items.length : fields.length;
 	}
 }

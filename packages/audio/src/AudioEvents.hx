@@ -10,7 +10,7 @@ class AudioEvents {
 	static final channels:Array<AudioPumpChannel> = [];
 
 	/** Adds an observer which receives decoded audio events polled by `events`. */
-	public static function listen(events:EventPump, @:escaping listener:AudioEvent->Void):AudioEventSubscription {
+	public static function listen(events:EventPump, escaping listener:AudioEvent->Void):AudioEventSubscription {
 		if (events == null)
 			throw BindingError.invalidArgument("AudioEvents.listen", "An event pump is required");
 		if (listener == null)
@@ -40,20 +40,18 @@ class AudioEvents {
 }
 
 private class AudioPumpChannel {
-	public final events:EventPump;
 	final onShutdown:AudioPumpChannel->Void;
 	var shutdown:Null<DisposalRegistration> = null;
 	var listeners:Array<AudioEvent->Void> = [];
 	var detached = false;
 
-	public function new(events:EventPump, @:escaping onShutdown:AudioPumpChannel->Void) {
-		this.events = events;
+	public function new(public final events:EventPump, escaping onShutdown:AudioPumpChannel->Void) {
 		this.onShutdown = onShutdown;
 		events.setAudioHandler(decodeEvent);
 		shutdown = events.registerShutdown(handleShutdown);
 	}
 
-	public function add(@:escaping listener:AudioEvent->Void):Void
+	public function add(escaping listener:AudioEvent->Void):Void
 		listeners = listeners.concat([listener]);
 
 	public function remove(listener:AudioEvent->Void):Void {

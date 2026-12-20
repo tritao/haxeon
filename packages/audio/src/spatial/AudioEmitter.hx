@@ -20,7 +20,6 @@ import nativekit.ffi.NativeKitTypes;
  * transform when play() is called.
  */
 class AudioEmitter implements Disposable {
-	final cue:AudioCue;
 	final voices:Array<Voice> = [];
 	final subscription:AudioEventSubscription;
 	var position:Vector3 = Vector3.zero();
@@ -29,12 +28,11 @@ class AudioEmitter implements Disposable {
 	var disposed:Bool = false;
 
 	/** An emitter playing `cue` in space; `events` tell it when its voices finish. */
-	public function new(cue:AudioCue, events:EventPump) {
+	public function new(final cue:AudioCue, events:EventPump) {
 		if (cue == null)
 			throw BindingError.invalidArgument("AudioEmitter.new", "Audio emitter cue must not be null");
 		if (events == null)
 			throw BindingError.invalidArgument("AudioEmitter.new", "Audio emitter event pump must not be null");
-		this.cue = cue;
 		this.subscription = AudioEvents.listen(events, onEvent);
 	}
 

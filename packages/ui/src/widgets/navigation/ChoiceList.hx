@@ -70,7 +70,7 @@ struct ChoiceList implements Stateful<ChoiceListState> implements Equatable {
 
 	/** A searchable list of `items` with `selected` chosen. */
 	public function new(items:Array<ChoiceItem>, selected:Array<String>, multi:Bool,
-			@:escaping onChange:Array<String>->Void, ?searchPlaceholder:String, ?styleId:String) {
+			escaping onChange:Array<String>->Void, ?searchPlaceholder:String, ?styleId:String) {
 		this.styleId = styleId;
 		this.items = items == null ? [] : items.copy();
 		this.selected = selected == null ? [] : selected.copy();

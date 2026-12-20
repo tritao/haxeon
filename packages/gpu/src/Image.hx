@@ -17,9 +17,7 @@ import std.bytes.Bytes;
 
 /** Renderer-owned RGBA8 sampled image. */
 class Image implements Disposable {
-	final renderer:Renderer;
 	final registration:haxeon.platform.interop.DisposalRegistration;
-	final value:nkgpu_image;
 
 	/** Its width, in pixels. */
 	public final width:Int;
@@ -28,9 +26,7 @@ class Image implements Disposable {
 	public final height:Int;
 	var disposed:Bool = false;
 
-	private function new(renderer:Renderer, value:nkgpu_image, width:Int, height:Int) {
-		this.renderer = renderer;
-		this.value = value;
+	private function new(final renderer:Renderer, final value:nkgpu_image, width:Int, height:Int) {
 		this.width = width;
 		this.height = height;
 		registration = renderer.registerResource(rendererClosed);

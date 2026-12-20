@@ -61,7 +61,6 @@ struct SplitView implements Stateful<SplitState> implements Equatable {
 
 	/** The divider's drawn thickness. */
 	public final dividerVisualExtent:Float;
-	final dividerHairline:Bool;
 
 	/** Called with the new extent as the user drags the divider. */
 	public final onResize:Null<Handler<Float->Void>>;
@@ -96,7 +95,7 @@ struct SplitView implements Stateful<SplitState> implements Equatable {
 			orientation:SplitOrientation = SplitOrientation.Horizontal,
 			resizableSide:SplitSide = SplitSide.Trailing, extent:Float = 280.0, minimumExtent:Float = 160.0,
 			maximumExtent:Float = 480.0, collapsed:Bool = false, dividerExtent:Float = 8.0, ?dividerVisualExtent:Float,
-			dividerHairline:Bool = false, ?style:LayoutStyle, ?dividerStyle:LayoutStyle, ?onResize:Float->Void,
+			final dividerHairline:Bool = false, ?style:LayoutStyle, ?dividerStyle:LayoutStyle, ?onResize:Float->Void,
 			?onCollapsedChanged:Bool->Void) {
 		if (leading == null || trailing == null) throw Exception("SplitView requires leading and trailing views");
 		if (!finite(extent)
@@ -114,7 +113,6 @@ struct SplitView implements Stateful<SplitState> implements Equatable {
 		this.maximumExtent = maximumExtent;
 		this.dividerExtent = dividerExtent;
 		this.dividerVisualExtent = dividerVisualExtent == null ? dividerExtent : dividerVisualExtent;
-		this.dividerHairline = dividerHairline;
 		this.extent = extent.clamp(minimumExtent, maximumExtent);
 		this.collapsed = collapsed;
 		this.onResize = onResize == null ? null : Handler(onResize);
@@ -265,7 +263,7 @@ struct SplitView implements Stateful<SplitState> implements Equatable {
 
 	/** Installs the divider's drag and keys; `latest` is the newest description, whose callbacks a kept body calls. */
 	function installDividerHandlers(divider:RenderNode, horizontal:Bool, pane:SplitState,
-			@:escaping latest:Void->SplitView):Void {
+			escaping latest:Void->SplitView):Void {
 		divider.on(UiEventKind.PointerDown, (event:UiEvent) -> {
 			if (event.button != 0) return;
 			event.capturePointer();
@@ -393,8 +391,6 @@ struct SplitView implements Stateful<SplitState> implements Equatable {
  * caller gives different ones, and the divider's drag.
  */
 class SplitState implements Observable {
-	internal var extent:Float;
-	internal var collapsed:Bool;
 
 	/** The caller's last extent and collapse, which only a different value replaces. */
 	@:unobservable internal var givenExtent:Float;
@@ -404,9 +400,7 @@ class SplitState implements Observable {
 	@:unobservable internal var startPointer:Float = 0.0;
 	@:unobservable internal var startExtent:Float = 0.0;
 
-	internal function new(extent:Float, collapsed:Bool) {
-		this.extent = extent;
-		this.collapsed = collapsed;
+	internal function new(internal var extent:Float, internal var collapsed:Bool) {
 		givenExtent = extent;
 		givenCollapsed = collapsed;
 	}

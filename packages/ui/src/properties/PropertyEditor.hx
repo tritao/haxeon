@@ -361,15 +361,9 @@ private struct PropertyEditorRow implements Component implements Equatable {
 	/** The kind of component it is, "property-editor-row". */
 	public static final Kind = StyleType("property-editor-row");
 
-	final owner:PropertyEditor;
-	final state:PropertyEditorState;
-	final descriptor:PropertyDescriptor;
 
-	public function new(owner:PropertyEditor, state:PropertyEditorState, descriptor:PropertyDescriptor) {
-		this.owner = owner;
-		this.state = state;
-		this.descriptor = descriptor;
-	}
+	public function new(final owner:PropertyEditor, final state:PropertyEditorState,
+			final descriptor:PropertyDescriptor) {}
 
 	public function kind():StyleType
 		return Kind;
@@ -420,18 +414,10 @@ private class PropertyEditorRowContent implements View {
 		return result;
 	}
 
-	final owner:PropertyEditor;
-	final state:PropertyEditorState;
-	final descriptor:PropertyDescriptor;
-	final value:PropertyValue;
 
-	public function new(owner:PropertyEditor, state:PropertyEditorState, descriptor:PropertyDescriptor,
-			value:PropertyValue) {
-		this.owner = owner;
-		this.state = state;
-		this.descriptor = descriptor;
-		this.value = value;
-	}
+	public function new(final owner:PropertyEditor, final state:PropertyEditorState,
+			final descriptor:PropertyDescriptor,
+			final value:PropertyValue) {}
 
 	public function build(context:BuildContext):ViewRoot return buildWithId(context, null);
 

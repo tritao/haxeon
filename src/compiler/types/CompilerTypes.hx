@@ -93,6 +93,14 @@ class CompilerTypes {
 		EMPTY_TYPES);
 	public static final COMPARABLE_INTERFACE:CompilerType = TInstance(NominalKind.Interface, DeclarationId.COMPARABLE,
 		EMPTY_TYPES);
+	public static final NUMERIC_INTERFACE:CompilerType = TInstance(NominalKind.Interface, DeclarationId.NUMERIC,
+		EMPTY_TYPES);
+	public static final SIGNED_INTERFACE:CompilerType = TInstance(NominalKind.Interface, DeclarationId.SIGNED,
+		EMPTY_TYPES);
+	public static final INTEGER_INTERFACE:CompilerType = TInstance(NominalKind.Interface, DeclarationId.INTEGER,
+		EMPTY_TYPES);
+	public static final FLOATING_INTERFACE:CompilerType = TInstance(NominalKind.Interface, DeclarationId.FLOATING,
+		EMPTY_TYPES);
 	public static final VOID_VOID_FUNCTION:CompilerType = TFunction(EMPTY_TYPES, TVoid, EMPTY_FLAGS);
 
 	static inline final CHUNK_BITS = 8;

@@ -52,7 +52,6 @@ class Dialog implements View {
 		ThemeRules.textColor(HeadingType, \ThemeTokens.textPrimary)
 	];
 
-	final content:View;
 
 	/** The dialog's title, which also names it to assistive technology. */
 	public final title:String;
@@ -71,13 +70,12 @@ class Dialog implements View {
 	internal private(set) var hasDismissHandler:Bool;
 
 	/** A modal dialog titled `title` showing `content`, `width` pixels wide. */
-	public function new(title:String, content:View, ?onDismiss:Void->Void, width:Float = 440.0,
+	public function new(title:String, final content:View, ?onDismiss:Void->Void, width:Float = 440.0,
 			dismissOnOutside:Bool = true, dismissOnEscape:Bool = true, ?styleId:String) {
 		this.styleId = styleId;
 		if (content == null || !finite(width)
 			|| width <= 0.0) throw Exception("Dialog requires content and a positive finite width");
 		this.title = title == null ? "" : title;
-		this.content = content;
 		this.width = width;
 		hasDismissHandler = onDismiss != null;
 		this.onDismiss = onDismiss == null ? () -> {}

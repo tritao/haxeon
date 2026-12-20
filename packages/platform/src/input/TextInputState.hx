@@ -62,7 +62,7 @@ class TextInputState {
 	public function nativeValue():NativeTextInputState {
 		var value = NativeTextInputState {
 			struct_size = NativeTextInputState.byteSize(),
-			text = text,
+			text,
 			text_start = textStart,
 			document_length = documentLength,
 			selection_start = selectionStart,
@@ -71,8 +71,8 @@ class TextInputState {
 				? NativeKitConstants.NK_TEXT_POSITION_NONE : compositionStart,
 			composition_end = compositionEnd == null ? NativeKitConstants.NK_TEXT_POSITION_NONE : compositionEnd,
 			input_type = inputType,
-			flags = flags,
-			action = action,
+			flags,
+			action,
 			cursor_x = cursorX,
 			cursor_y = cursorY,
 			cursor_width = cursorWidth,

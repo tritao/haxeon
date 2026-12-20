@@ -71,10 +71,6 @@ internal struct SelectionPopup<T:Equatable> implements Stateful<SelectionPopupSc
 
 	static final OptionClasses = [OptionClass];
 
-	final options:Array<SelectOption<T>>;
-	final visibleIndices:Array<Int>;
-	final selectedValue:T;
-	final activeIndex:Int;
 	/** The trigger the popup opens against. */
 	final trigger:NodeId;
 	final link:Shared<SelectionPopupLink>;
@@ -82,19 +78,15 @@ internal struct SelectionPopup<T:Equatable> implements Stateful<SelectionPopupSc
 	final onClose:Handler<Void->Void>;
 	final onActive:Handler<Int->Void>;
 
-	public function new(options:Array<SelectOption<T>>,
-			visibleIndices:Array<Int>,
-			selectedValue:T,
-			activeIndex:Int,
+	public function new(final options:Array<SelectOption<T>>,
+			final visibleIndices:Array<Int>,
+			final selectedValue:T,
+			final activeIndex:Int,
 			trigger:NodeId,
 			link:SelectionPopupLink,
-			@:escaping onSelect:Int->Void,
-			@:escaping onClose:Void->Void,
-			@:escaping onActive:Int->Void) {
-		this.options = options;
-		this.visibleIndices = visibleIndices;
-		this.selectedValue = selectedValue;
-		this.activeIndex = activeIndex;
+			escaping onSelect:Int->Void,
+			escaping onClose:Void->Void,
+			escaping onActive:Int->Void) {
 		this.trigger = trigger;
 		this.link = Shared(link);
 		this.onSelect = Handler(onSelect);

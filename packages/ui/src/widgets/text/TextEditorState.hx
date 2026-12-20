@@ -1330,19 +1330,15 @@ private class FieldHistoryEdit {
 	public final start:Int;
 	public final removed:String;
 	public var inserted:String;
-	public final before:TextSelection;
-	public var after:TextSelection;
 	public var time:Float;
 	public final typing:Bool;
 	public final composition:Bool;
 	public var composing:Bool;
-	public function new(edit:TextEditTransaction, before:TextSelection,
-			after:TextSelection) {
+	public function new(edit:TextEditTransaction, public final before:TextSelection,
+			public var after:TextSelection) {
 		start = edit.replacementStart;
 		removed = edit.replacedText == null ? "" : edit.replacedText;
 		inserted = edit.replacementText == null ? "" : edit.replacementText;
-		this.before = before;
-		this.after = after;
 		time = PlatformClock.now();
 		typing = edit.historyKind == TextEditorHistoryKind.Typing;
 		composition = edit.historyKind == TextEditorHistoryKind.Composition;
@@ -1516,18 +1512,9 @@ class TextEditTransaction {
  * clauses are painted.
  */
 internal class TextCompositionSpan {
-	public final start:CodepointOffset;
-	public final end:CodepointOffset;
-	public final selected:Bool;
-	public final target:Bool;
 
-	public function new(start:CodepointOffset, end:CodepointOffset,
-			selected:Bool = false, target:Bool = false) {
-		this.start = start;
-		this.end = end;
-		this.selected = selected;
-		this.target = target;
-	}
+	public function new(public final start:CodepointOffset, public final end:CodepointOffset,
+			public final selected:Bool = false, public final target:Bool = false) {}
 }
 
 /** Shared editor/terminal pointer policy; adapters own text boundaries and storage. */

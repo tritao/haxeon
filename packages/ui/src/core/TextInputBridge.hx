@@ -194,15 +194,15 @@ class TextInputBridge implements Disposable {
 		if (stateChanged) {
 			var state = TextInputState(window.text, documentLength, selectionStart, selectionEnd) {
 				textStart = window.start,
-				compositionStart = compositionStart,
-				compositionEnd = compositionEnd,
-				inputType = inputType,
-				flags = flags,
+				compositionStart,
+				compositionEnd,
+				inputType,
+				flags,
 				action = cast action,
-				cursorX = cursorX,
-				cursorY = cursorY,
-				cursorWidth = cursorWidth,
-				cursorHeight = cursorHeight
+				cursorX,
+				cursorY,
+				cursorWidth,
+				cursorHeight
 			};
 			var result = TextInput.updateResult(activeSurface, state);
 			if (!checkPlatformResult(result, "text-input update")) return;
@@ -354,16 +354,13 @@ class TextInputBridge implements Disposable {
 **/
 internal class TextInputWindow {
 	public final text:String;
-	public final start:CodepointOffset;
-	public final end:CodepointOffset;
 	public final selectionStart:CodepointOffset;
 	public final selectionEnd:CodepointOffset;
 
-	public function new(text:String, start:CodepointOffset, end:CodepointOffset, ?selectionStart:CodepointOffset,
+	public function new(text:String, public final start:CodepointOffset, public final end:CodepointOffset,
+			?selectionStart:CodepointOffset,
 			?selectionEnd:CodepointOffset) {
 		this.text = text == null ? "" : text;
-		this.start = start;
-		this.end = end;
 		this.selectionStart = selectionStart == null ? start : selectionStart;
 		this.selectionEnd = selectionEnd == null ? this.selectionStart : selectionEnd;
 	}

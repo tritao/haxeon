@@ -1392,7 +1392,7 @@ internal class ReadOnlyTouchPanController implements Animation implements Dispos
 	public function new() {}
 
 	public function configure(scheduler:AnimationScheduler, editor:TextEditorState,
-			@:escaping onRefresh:Void->Void):Void {
+			escaping onRefresh:Void->Void):Void {
 		this.scheduler = scheduler;
 		this.editor = editor;
 		this.onRefresh = onRefresh;

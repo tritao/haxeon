@@ -88,7 +88,6 @@ class TestRun {
  * from a test's start to its end, so it does nothing the test could measure.
  */
 private class Watchdog {
-	final timeoutSeconds:Float;
 	final condition = Condition();
 	final thread:Thread<Bool>;
 	/** The test running, null between tests; and the counts before it, for the report. */
@@ -100,8 +99,7 @@ private class Watchdog {
 	var stopped = false;
 
 	/** A watchdog allowing each test `timeoutSeconds`, on a thread of its own. */
-	public function new(timeoutSeconds:Float) {
-		this.timeoutSeconds = timeoutSeconds;
+	public function new(final timeoutSeconds:Float) {
 		thread = Thread.spawn("std.test.watchdog", watch);
 	}
 

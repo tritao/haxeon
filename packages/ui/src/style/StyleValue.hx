@@ -370,10 +370,8 @@ class StyleValue {
 }
 
 private class StyleColorValue extends StyleValue {
-	public final value:Color;
-	public function new(property:StyleColorProperty, value:Color) {
+	public function new(property:StyleColorProperty, public final value:Color) {
 		super(property);
-		this.value = value;
 	}
 	override function writeTo(style:StyleBuilder, source:Null<StyleSource>):Void
 		style.setColor(cast property, value, source);
@@ -390,10 +388,8 @@ private class StyleColorValue extends StyleValue {
 }
 
 private class StyleInsetsValue extends StyleValue {
-	public final value:Insets;
-	public function new(property:StyleInsetsProperty, value:Insets) {
+	public function new(property:StyleInsetsProperty, public final value:Insets) {
 		super(property);
-		this.value = value;
 	}
 	override function writeTo(style:StyleBuilder, source:Null<StyleSource>):Void
 		style.setInsets(cast property, value, source);
@@ -404,10 +400,8 @@ private class StyleInsetsValue extends StyleValue {
 }
 
 private class StyleAxisValue extends StyleValue {
-	public final value:LayoutAxis;
-	public function new(property:StyleAxisProperty, value:LayoutAxis) {
+	public function new(property:StyleAxisProperty, public final value:LayoutAxis) {
 		super(property);
-		this.value = value;
 	}
 	override function writeTo(style:StyleBuilder, source:Null<StyleSource>):Void
 		style.setAxis(cast property, value, source);
@@ -418,10 +412,8 @@ private class StyleAxisValue extends StyleValue {
 }
 
 private class StyleTransformValue extends StyleValue {
-	public final value:Transform2D;
-	public function new(property:StyleTransformProperty, value:Transform2D) {
+	public function new(property:StyleTransformProperty, public final value:Transform2D) {
 		super(property);
-		this.value = value;
 	}
 	override function writeTo(style:StyleBuilder, source:Null<StyleSource>):Void
 		style.setMatrix(cast property, value, source);
@@ -432,10 +424,8 @@ private class StyleTransformValue extends StyleValue {
 }
 
 private class StyleFloatValue extends StyleValue {
-	public final value:Float;
-	public function new(property:StyleNumberProperty, value:Float) {
+	public function new(property:StyleNumberProperty, public final value:Float) {
 		super(property);
-		this.value = value;
 	}
 	override function writeTo(style:StyleBuilder, source:Null<StyleSource>):Void
 		style.setNumber(cast property, value, source);
@@ -452,10 +442,8 @@ private class StyleFloatValue extends StyleValue {
 }
 
 private class StyleScalarValue extends StyleValue {
-	public final value:Int;
-	public function new(property:StylePropertyBase, value:Int) {
+	public function new(property:StylePropertyBase, public final value:Int) {
 		super(property);
-		this.value = value;
 	}
 	override function writeTo(style:StyleBuilder, source:Null<StyleSource>):Void
 		switch property.kind {
@@ -568,10 +556,8 @@ private class StyleScalarValue extends StyleValue {
 }
 
 private class StyleReferenceValue<T> extends StyleValue {
-	public final value:T;
-	public function new(property:StyleTypedProperty<T>, value:T) {
+	public function new(property:StyleTypedProperty<T>, public final value:T) {
 		super(property);
-		this.value = value;
 	}
 	override function writeTo(style:StyleBuilder, source:Null<StyleSource>):Void
 		switch property.kind {
@@ -617,10 +603,8 @@ private class StyleReferenceValue<T> extends StyleValue {
 // A token declaration writes the token's value in the active theme, which the resolver gives the builder. Its value is
 // never interpolated or compared by value: transitions read the resolved value back from the builder.
 private class StyleColorTokenValue extends StyleValue {
-	public final token:KeyPath<ThemeTokens, Color>;
-	public function new(property:StyleColorProperty, token:KeyPath<ThemeTokens, Color>) {
+	public function new(property:StyleColorProperty, public final token:KeyPath<ThemeTokens, Color>) {
 		super(property);
-		this.token = token;
 	}
 	override function writeTo(style:StyleBuilder, source:Null<StyleSource>):Void
 		style.setColor(cast property, token.get(style.themeTokens()), source);
@@ -640,10 +624,8 @@ private class StyleColorTokenValue extends StyleValue {
 }
 
 private class StyleNumberTokenValue extends StyleValue {
-	public final token:KeyPath<ThemeTokens, Float>;
-	public function new(property:StyleNumberProperty, token:KeyPath<ThemeTokens, Float>) {
+	public function new(property:StyleNumberProperty, public final token:KeyPath<ThemeTokens, Float>) {
 		super(property);
-		this.token = token;
 	}
 	override function writeTo(style:StyleBuilder, source:Null<StyleSource>):Void
 		style.setNumber(cast property, token.get(style.themeTokens()), source);
@@ -658,10 +640,8 @@ private class StyleNumberTokenValue extends StyleValue {
 }
 
 private class StyleFontWeightTokenValue extends StyleValue {
-	public final token:KeyPath<ThemeTokens, haxeon.ui.TextStyle.FontWeight>;
-	public function new(token:KeyPath<ThemeTokens, haxeon.ui.TextStyle.FontWeight>) {
+	public function new(public final token:KeyPath<ThemeTokens, haxeon.ui.TextStyle.FontWeight>) {
 		super(StyleProperty.FontWeight);
-		this.token = token;
 	}
 	override function writeTo(style:StyleBuilder, source:Null<StyleSource>):Void
 		style.setInteger(StyleProperty.FontWeight, token.get(style.themeTokens()).value, source);
@@ -676,10 +656,8 @@ private class StyleFontWeightTokenValue extends StyleValue {
 }
 
 private class StyleInsetsTokenValue extends StyleValue {
-	public final token:KeyPath<ThemeTokens, Insets>;
-	public function new(property:StyleInsetsProperty, token:KeyPath<ThemeTokens, Insets>) {
+	public function new(property:StyleInsetsProperty, public final token:KeyPath<ThemeTokens, Insets>) {
 		super(property);
-		this.token = token;
 	}
 	override function writeTo(style:StyleBuilder, source:Null<StyleSource>):Void
 		style.setInsets(cast property, token.get(style.themeTokens()), source);

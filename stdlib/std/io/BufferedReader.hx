@@ -9,7 +9,6 @@ import std.bytes.BytesBuffer;
  * to the source. Wrapping a stream is the only way a stream holds anything back (ADR 0007 section 10).
  */
 class BufferedReader implements Reader {
-	final source:Reader;
 	final buffer:Bytes;
 
 	/** What was read ahead and not yet taken: `buffer`'s bytes from `start` to `end`. */
@@ -18,10 +17,9 @@ class BufferedReader implements Reader {
 	var end = 0;
 
 	/** Reads ahead from `source`, `capacity` bytes at a time. */
-	public function new(source:Reader, capacity:Int = 16384) {
+	public function new(final source:Reader, capacity:Int = 16384) {
 		if (capacity <= 0)
 			throw Exception("a buffer's capacity must be positive");
-		this.source = source;
 		buffer = Bytes.alloc(capacity);
 	}
 

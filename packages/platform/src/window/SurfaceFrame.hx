@@ -14,19 +14,12 @@ import nativekit.ffi.NativeKitTypes;
  * then present or cancel this frame on the platform executor.
  */
 class SurfaceFrame {
-	final surface:Surface;
-	final value:SurfaceFrameHandle;
-	final target:SurfaceFrameTarget;
 	var finished:Bool = false;
 	var submitted:Bool = false;
 	var presented:Bool = false;
 
 	@:allow(haxeon.platform.window.Surface)
-	function new(surface:Surface, value:SurfaceFrameHandle, target:SurfaceFrameTarget) {
-		this.surface = surface;
-		this.value = value;
-		this.target = target;
-	}
+	function new(final surface:Surface, final value:SurfaceFrameHandle, final target:SurfaceFrameTarget) {}
 
 	/** Presents the submitted frame and releases its platform transaction. */
 	public function present():Void {

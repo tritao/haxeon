@@ -16,14 +16,10 @@ import std.bytes.Bytes;
 
 /** Renderer-owned GPU buffer; its handle cannot be used after disposal. */
 class Buffer implements Disposable {
-	final renderer:Renderer;
 	final registration:haxeon.platform.interop.DisposalRegistration;
-	final value:nkgpu_buffer;
 	var disposed:Bool = false;
 
-	private function new(renderer:Renderer, value:nkgpu_buffer) {
-		this.renderer = renderer;
-		this.value = value;
+	private function new(final renderer:Renderer, final value:nkgpu_buffer) {
 		registration = renderer.registerResource(rendererClosed);
 	}
 

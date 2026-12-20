@@ -47,14 +47,7 @@ class StructuredPropertyEditor implements PropertyEditorExtension {
 		retainedDrafts.clear();
 		if (onDraftChanged != null) onDraftChanged();
 	}
-	final id:String;
-	final vector:Bool;
-	final record:Bool;
-	internal function new(id:String, vector:Bool = false, record:Bool = false) {
-		this.id = id;
-		this.vector = vector;
-		this.record = record;
-	}
+	internal function new(final id:String, final vector:Bool = false, final record:Bool = false) {}
 	public function typeId():String return id;
 	public function same(a:Dynamic, b:Dynamic):Bool {
 		var first = json(a), second = json(b);
@@ -123,7 +116,7 @@ class StructuredPropertyEditor implements PropertyEditorExtension {
 			value:PropertyValue,
 			context:BuildContext,
 			enabled:Bool,
-			@:escaping apply:PropertyValue->Void):View
+			escaping apply:PropertyValue->Void):View
 		return StructuredValueEditor(this, descriptor, value, enabled, apply);
 
 	/** The editor's controls for `value`, with the drafts staged in `state`'s mount or kept by this editor. */
@@ -132,7 +125,7 @@ class StructuredPropertyEditor implements PropertyEditorExtension {
 			descriptor:PropertyDescriptor,
 			value:PropertyValue,
 			enabled:Bool,
-			@:escaping apply:PropertyValue->Void):View {
+			escaping apply:PropertyValue->Void):View {
 		var committed:JsonValue = switch value {
 			case Custom(_, data) if (data is JsonValue): data;
 			default: JsonValue.List([]);
@@ -259,41 +252,39 @@ class StructuredPropertyEditor implements PropertyEditorExtension {
 		}
 		function tree(path:Array<String>, item:JsonValue, structure:Null<PropertyStructure>):View {
 			if (path.length >= 8) return leaf(path, item);
-			if (structure != null) switch structure {
-				case Record(fields):
-					if (item.asObject() == null) return leaf(path, item);
-					var children:Array<Keyed> = [];
-					for (field in fields) {
-						var fieldPath = path.concat([field.name]);
-						var label = descriptor.label + " item " + fieldPath.join(".");
-						switch field.structure {
-							case Value(_):
-							default:
-								children.push(Keyed("label:" + field.name, Text(field.name)));
-						}
-						var fieldValue = item.field(field.name);
-						if (fieldValue != null) {
-							children.push(Keyed("field:" + field.name,
-								tree(fieldPath, fieldValue, field.structure)));
-							if (field.optional) {
-								var remove = Button("Remove " + field.name,
-									onClick: () -> stageEdit(copy -> without(copy, path, field.name)),
-									enabled:,
-									accessibilityLabel: label + " Remove");
-
-								children.push(Keyed("remove:" + field.name, remove));
-							}
-						} else {
-							var add = Button("Add " + field.name,
-								onClick: () -> send(fieldPath, field.initialValue()),
-								enabled:,
-								accessibilityLabel: label + " Add");
-
-							children.push(Keyed("add:" + field.name, add));
-						}
+			if (structure != null) if (structure is Record(fields)) {
+				if (item.asObject() == null) return leaf(path, item);
+				var children:Array<Keyed> = [];
+				for (field in fields) {
+					var fieldPath = path.concat([field.name]);
+					var label = descriptor.label + " item " + fieldPath.join(".");
+					switch field.structure {
+						case Value(_):
+						default:
+							children.push(Keyed("label:" + field.name, Text(field.name)));
 					}
-					return Column(children, style());
-				default:
+					var fieldValue = item.field(field.name);
+					if (fieldValue != null) {
+						children.push(Keyed("field:" + field.name,
+							tree(fieldPath, fieldValue, field.structure)));
+						if (field.optional) {
+							var remove = Button("Remove " + field.name,
+								onClick: () -> stageEdit(copy -> without(copy, path, field.name)),
+								enabled:,
+								accessibilityLabel: label + " Remove");
+
+							children.push(Keyed("remove:" + field.name, remove));
+						}
+					} else {
+						var add = Button("Add " + field.name,
+							onClick: () -> send(fieldPath, field.initialValue()),
+							enabled:,
+							accessibilityLabel: label + " Add");
+
+						children.push(Keyed("add:" + field.name, add));
+					}
+				}
+				return Column(children, style());
 			}
 			var items = item.asList();
 			if (items == null) return leaf(path, item);
@@ -345,7 +336,7 @@ class StructuredPropertyEditor implements PropertyEditorExtension {
 					function action(label:String,
 							suffix:String,
 							icon:haxeon.ui.icons.IconName,
-							@:escaping edit:Array<JsonValue>->Void,
+							escaping edit:Array<JsonValue>->Void,
 							available:Bool):Void {
 						var buttonStyle = LayoutStyle {
 							width = LayoutAxis.fixed(28),
@@ -498,13 +489,8 @@ class StructuredPropertyEditor implements PropertyEditorExtension {
 
 /** A staged edit: the text typed for the item at `path`. */
 private class StructuredDraft {
-	public final path:Array<String>;
-	public final text:String;
 
-	public function new(path:Array<String>, text:String) {
-		this.path = path;
-		this.text = text;
-	}
+	public function new(public final path:Array<String>, public final text:String) {}
 }
 
 /** A structured value's controls, as a component whose mount keeps the drafts staged in them. */
@@ -512,18 +498,11 @@ internal class StructuredValueEditor implements Stateful<StructuredValueEditorSt
 	/** The kind of component it is, "structured-value-editor". */
 	public static final Kind = StyleType("structured-value-editor");
 
-	final editor:StructuredPropertyEditor;
-	final descriptor:PropertyDescriptor;
-	final value:PropertyValue;
-	final enabled:Bool;
 	final apply:PropertyValue->Void;
 
-	public function new(editor:StructuredPropertyEditor, descriptor:PropertyDescriptor, value:PropertyValue,
-			enabled:Bool, @:escaping apply:PropertyValue->Void) {
-		this.editor = editor;
-		this.descriptor = descriptor;
-		this.value = value;
-		this.enabled = enabled;
+	public function new(final editor:StructuredPropertyEditor, final descriptor:PropertyDescriptor,
+			final value:PropertyValue,
+			final enabled:Bool, escaping apply:PropertyValue->Void) {
 		this.apply = apply;
 	}
 
@@ -552,14 +531,9 @@ internal class StructuredValueEditorState implements Observable {
 }
 
 internal class StructuredPropertyDrafts {
-	public var base:String;
-	public var current:JsonValue;
 	public var dirty:Bool = false;
 	public final drafts:Map<String, StructuredDraft> = Map();
-	public function new(base:String, current:JsonValue) {
-		this.base = base;
-		this.current = current;
-	}
+	public function new(public var base:String, public var current:JsonValue) {}
 	public function reset(base:String, current:JsonValue):Void {
 		this.base = base;
 		this.current = current;

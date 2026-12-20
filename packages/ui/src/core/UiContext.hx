@@ -1834,7 +1834,7 @@ class UiContext implements Disposable {
 private struct RootView implements Component implements Equatable {
 	final submitting:Void->View;
 
-	public function new(@:escaping submitting:Void->View) this.submitting = submitting;
+	public function new(escaping submitting:Void->View) this.submitting = submitting;
 
 	public function kind():StyleType return ThemeRules.RootType;
 

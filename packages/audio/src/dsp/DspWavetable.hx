@@ -16,11 +16,9 @@ class DspWavetable implements Disposable {
 	static inline var MAX_SAMPLE_COUNT:Int = 4096;
 
 	final value:DspWavetableHandle;
-	final owned:OwnedDspWavetableHandle;
 	var disposed:Bool = false;
 
-	private function new(owned:OwnedDspWavetableHandle) {
-		this.owned = owned;
+	private function new(final owned:OwnedDspWavetableHandle) {
 		this.value = owned.borrow();
 	}
 

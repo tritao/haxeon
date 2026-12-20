@@ -23,10 +23,6 @@ class RpcHandshake {
 	/** When the handshake times out with `HandshakeTimeout`, `options.timeoutMs` after it started. */
 	public final deadline:Instant;
 
-	final transport:MessageTransport;
-	final time:TimeSource;
-	final options:RpcPeerOptions;
-	final initiator:Bool;
 	final offered:Array<String>;
 	final authorize:Null<(String, Array<String>) -> Result<Void, RpcError>>;
 	var negotiated:Array<String> = [];
@@ -36,13 +32,10 @@ class RpcHandshake {
 	var refusalSent:Bool = false;
 	var done:Bool = false;
 
-	private function new(transport:MessageTransport, time:TimeSource, options:RpcPeerOptions, initiator:Bool,
+	private function new(final transport:MessageTransport, final time:TimeSource, final options:RpcPeerOptions,
+			final initiator:Bool,
 			offered:Array<String>,
-			@:escaping authorize:Null<(String, Array<String>) -> Result<Void, RpcError>>) {
-		this.transport = transport;
-		this.time = time;
-		this.options = options;
-		this.initiator = initiator;
+			escaping authorize:Null<(String, Array<String>) -> Result<Void, RpcError>>) {
 		this.offered = offered.copy();
 		this.authorize = authorize;
 		deadline = time.now().after(options.timeoutMs / 1000);
@@ -66,7 +59,7 @@ class RpcHandshake {
 	 * capabilities, and refuses with an error (usually `AuthorizationFailed(reason)`). Transport authentication must be
 	 * completed by the adapter before this handshake is constructed. */
 	public static function server(transport:MessageTransport, time:TimeSource, options:RpcPeerOptions,
-			@:escaping ?authorize:(String, Array<String>) -> Result<Void, RpcError>):RpcHandshake {
+			escaping ?authorize:(String, Array<String>) -> Result<Void, RpcError>):RpcHandshake {
 		return RpcHandshake(transport, time, options, false, options.offered(), authorize);
 	}
 
@@ -200,11 +193,9 @@ class RpcHandshake {
 						reject(AuthorizationFailed("the authorization policy failed"));
 						return;
 					}
-					switch decision {
-						case Ok():
-						case Err(refusal):
-							reject(refusal);
-							return;
+					if (decision is Err(refusal)) {
+						reject(refusal);
+						return;
 					}
 				}
 				accepted = true;

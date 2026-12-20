@@ -10,39 +10,22 @@ import nativekit.ffi.NativeKitAudioTypes;
 
 /** One sample-accurate operation applied during a DSP render block. */
 class DspEvent {
-	final kind:DspEventKind;
 	/** Sample offset used to merge/sort events before rendering or scheduling. */
 	public final frameOffset:Int;
-	final instrument:Null<DspInstrument>;
-	final voiceId:Int;
-	final note:Int;
-	final velocity:Float;
 	final parameterValue:Null<DspParameter>;
 	final oscillatorParameterValue:Null<DspOscillatorParameter>;
-	final oscillatorIndex:Int;
-	final value:Float;
-	final endValue:Float;
-	final durationFrames:Int;
 
-	private function new(kind:DspEventKind, frameOffset:Int, instrument:Null<DspInstrument>, voiceId:Int, note:Int,
-			velocity:Float,
-			?parameter:DspParameter, ?oscillatorParameter:DspOscillatorParameter, value:Float = 0.0,
-			oscillatorIndex:Int = 0,
-			endValue:Float = 0.0, durationFrames:Int = 0) {
+	private function new(final kind:DspEventKind, frameOffset:Int, final instrument:Null<DspInstrument>,
+			final voiceId:Int, final note:Int,
+			final velocity:Float,
+			?parameter:DspParameter, ?oscillatorParameter:DspOscillatorParameter, final value:Float = 0.0,
+			final oscillatorIndex:Int = 0,
+			final endValue:Float = 0.0, final durationFrames:Int = 0) {
 		if (frameOffset < 0)
 			throw BindingError.invalidArgument("DspEvent.new", "DSP event frame offset must not be negative");
-		this.kind = kind;
 		this.frameOffset = frameOffset;
-		this.instrument = instrument;
-		this.voiceId = voiceId;
-		this.note = note;
-		this.velocity = velocity;
 		this.parameterValue = parameter;
 		this.oscillatorParameterValue = oscillatorParameter;
-		this.oscillatorIndex = oscillatorIndex;
-		this.value = value;
-		this.endValue = endValue;
-		this.durationFrames = durationFrames;
 	}
 
 	/** Starts a voice at an inclusive MIDI note and normalized velocity.
@@ -129,12 +112,12 @@ class DspEvent {
 	private function nativeValue():NativeDspEvent {
 		var result = NativeDspEvent {
 			struct_size = NativeDspEvent.byteSize(),
-			kind = kind,
+			kind,
 			frame_offset = frameOffset,
 			instrument = instrument == null ? DspInstrumentHandle.invalid() : instrument.nativeHandle(),
 			voice_id = voiceId,
-			note = note,
-			velocity = velocity
+			note,
+			velocity
 		};
 		// Each kind reads only its own parameter field; the other stays zero.
 		if (parameterValue != null)

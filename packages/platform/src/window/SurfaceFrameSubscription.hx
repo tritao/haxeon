@@ -5,15 +5,10 @@ import nativekit.ffi.NativeKitTypes.SurfaceFrameCallbackCallback;
 
 /** Registration token for one retained NativeKit frame callback. */
 class SurfaceFrameSubscription implements Disposable {
-	final surface:Surface;
-	final callback:SurfaceFrameCallbackCallback;
 	var disposed:Bool = false;
 
 	@:allow(haxeon.platform.window.Surface)
-	private function new(surface:Surface, callback:SurfaceFrameCallbackCallback) {
-		this.surface = surface;
-		this.callback = callback;
-	}
+	private function new(final surface:Surface, final callback:SurfaceFrameCallbackCallback) {}
 
 	public function dispose():Void {
 		if (disposed)

@@ -94,9 +94,9 @@ struct SearchPicker implements Stateful<SearchPickerState> implements Equatable 
 	 * row builder.
 	 */
 	public function new(model:SearchPickerModel,
-			@:escaping buildRow:(BuildContext, Int, Bool, Bool, Int) -> View,
-			@:escaping onDismiss:Void->Void,
-			@:escaping onChanged:Void->Void,
+			escaping buildRow:(BuildContext, Int, Bool, Bool, Int) -> View,
+			escaping onDismiss:Void->Void,
+			escaping onChanged:Void->Void,
 			width:Float = 480,
 			rowHeight:Float = 32,
 			maxListHeight:Float = 360,
@@ -253,10 +253,8 @@ struct SearchPicker implements Stateful<SearchPickerState> implements Equatable 
 }
 
 private class SearchPickerInput implements View {
-	final input:TextField;
 	final resolved:(BuildContext, ViewRoot) -> Void;
-	public function new(input:TextField, @:escaping resolved:(BuildContext, ViewRoot) -> Void) {
-		this.input = input;
+	public function new(final input:TextField, escaping resolved:(BuildContext, ViewRoot) -> Void) {
 		this.resolved = resolved;
 	}
 	public function build(context:BuildContext):ViewRoot {
@@ -267,18 +265,11 @@ private class SearchPickerInput implements View {
 }
 
 private class SearchPickerRow implements View {
-	final child:View;
-	final label:String;
-	final selected:Bool;
-	final enabled:Bool;
 	final activate:Void->Void;
 	final hover:Bool->Void;
-	public function new(child:View,
-			label:String, selected:Bool, enabled:Bool, @:escaping activate:Void->Void, @:escaping hover:Bool->Void) {
-		this.child = child;
-		this.label = label;
-		this.selected = selected;
-		this.enabled = enabled;
+	public function new(final child:View,
+			final label:String, final selected:Bool, final enabled:Bool, escaping activate:Void->Void,
+			escaping hover:Bool->Void) {
 		this.activate = activate;
 		this.hover = hover;
 	}
@@ -292,7 +283,7 @@ private class SearchPickerRow implements View {
 			actions: enabled
 			? haxeon.ui.semantics.Semantics.AccessibilityAction.Activate
 			: haxeon.ui.semantics.Semantics.AccessibilityAction.empty());
-		var modifier = haxeon.ui.core.RootModifier {semantics = semantics, enabled = enabled};
+		var modifier = haxeon.ui.core.RootModifier {semantics, enabled};
 		// The handlers run after the build, when the row's root, and so its ID, is known.
 		var rowId:Null<haxeon.ui.core.NodeId> = null;
 		modifier.on(UiEventKind.Click, event -> {

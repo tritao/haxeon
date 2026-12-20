@@ -13,13 +13,8 @@ import std.process.ChildNatives;
  * wait as long as it takes; `readWithin` gives up after a timeout.
  */
 class ChildOutput implements Reader {
-	final child:Child;
-	final error:Bool;
 
-	internal function new(child:Child, error:Bool) {
-		this.child = child;
-		this.error = error;
-	}
+	internal function new(final child:Child, final error:Bool) {}
 
 	function readRange(buffer:Bytes, offset:Int, length:Int):Result<Int, IoError>
 		return readWithin(-1, buffer, offset, length);

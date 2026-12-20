@@ -223,8 +223,8 @@ struct Tabs implements Stateful<TabsState> implements Equatable {
 			state:TabsState,
 			rootComputed:ComputedStyle,
 			active:String,
-			@:escaping select:String->Void,
-			@:escaping latest:Void->Tabs):RenderNode {
+			escaping select:String->Void,
+			escaping latest:Void->Tabs):RenderNode {
 		var stripStyle = LayoutStyle {
 			width = LayoutAxis.fit(),
 			height = LayoutAxis.fixed(context.theme.tokens.tabHeaderHeight),
@@ -336,7 +336,7 @@ struct Tabs implements Stateful<TabsState> implements Equatable {
 	/** Keep intrinsic header widths; overflow belongs to a clipped viewport, not the labels. */
 	function scrollStrip(strip:RenderNode, context:BuildContext, state:TabsState, active:String,
 			width:LayoutAxis):ViewRoot {
-		var style = LayoutStyle {width = width, height = LayoutAxis.fixed(context.theme.tokens.tabHeaderHeight)};
+		var style = LayoutStyle {width, height = LayoutAxis.fixed(context.theme.tokens.tabHeaderHeight)};
 		var scroll = ScrollView(TabsStripView(strip),
 			style,
 			ScrollAxis.Horizontal,
@@ -362,7 +362,7 @@ struct Tabs implements Stateful<TabsState> implements Equatable {
 	}
 
 	function buildClosableHeader(context:BuildContext, item:TabItem, buttonNode:ViewRoot, target:TabCloseTarget,
-			@:escaping latest:Void->Tabs):RenderNode {
+			escaping latest:Void->Tabs):RenderNode {
 		var tabKey = item.key;
 		var rowStyle = LayoutStyle {
 			direction = LayoutDirection.LeftToRight,
@@ -426,7 +426,7 @@ struct Tabs implements Stateful<TabsState> implements Equatable {
 
 	/** The drag is the strip's own bookkeeping, read only by these handlers, so changing it reruns nothing. */
 	static function installTabDragHandlers(modifier:RootModifier, tabKey:String, drag:TabDragState,
-			@:escaping latest:Void->Tabs):Void {
+			escaping latest:Void->Tabs):Void {
 		modifier.on(UiEventKind.PointerDown, event -> {
 			if (event.button != 0) return;
 			drag.active = true;
@@ -642,18 +642,10 @@ private struct TabCloseSlot implements Component implements Equatable {
 	/** The kind of component it is, "tab-close-slot". */
 	public static final Kind = StyleType("tab-close-slot");
 
-	final tabKey:String;
-	final label:String;
-	final enabled:Bool;
-	final target:TabCloseTarget;
 	final latest:Void->Tabs;
 
-	public function new(tabKey:String, label:String, enabled:Bool, target:TabCloseTarget,
-			@:escaping latest:Void->Tabs) {
-		this.tabKey = tabKey;
-		this.label = label;
-		this.enabled = enabled;
-		this.target = target;
+	public function new(final tabKey:String, final label:String, final enabled:Bool, final target:TabCloseTarget,
+			escaping latest:Void->Tabs) {
 		this.latest = latest;
 	}
 

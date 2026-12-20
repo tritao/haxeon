@@ -1102,7 +1102,7 @@ class RenderNode {
 
 	/** Capture listeners run before target delivery. Non-bubbling focus events still capture root to target;
 	 * a target's default listener runs once, and an ancestor's default listener does not run for them. */
-	public function on(kind:UiEventKind, @:escaping handler:UiEvent->Void,
+	public function on(kind:UiEventKind, escaping handler:UiEvent->Void,
 			phase:UiEventPhase = UiEventPhase.Bubble):RenderNode {
 		return addHandler(kind, handler, deliveryPhase(phase));
 	}
@@ -1110,7 +1110,7 @@ class RenderNode {
 	/** A target-only bubble listener keeps its normal order after target-phase listeners. */
 	@:allow(haxeon.ui.widgets.scroll.ScrollView) @:allow(haxeon.ui.widgets.controls
 		.Tabs) function onTargetBubble(kind:UiEventKind,
-			@:escaping handler:UiEvent->Void):RenderNode {
+			escaping handler:UiEvent->Void):RenderNode {
 		return addHandler(kind, handler, TargetBubbleHandler);
 	}
 
@@ -1125,7 +1125,7 @@ class RenderNode {
 		};
 	}
 
-	function addHandler(kind:UiEventKind, @:escaping handler:UiEvent->Void, phase:HandlerPhase,
+	function addHandler(kind:UiEventKind, escaping handler:UiEvent->Void, phase:HandlerPhase,
 			primaryClickAlso:Bool = false):RenderNode {
 		if (kind == null || handler == null) throw Exception("Event handlers require a kind and callback");
 		if (handlers == null) handlers = [];
@@ -1136,13 +1136,13 @@ class RenderNode {
 	/** Primary pointer clicks and semantic activation (keyboard/accessibility).
 	 * Other mouse buttons remain available to raw Click/context-menu handlers.
 	 */
-	public function onActivate(@:escaping handler:UiEvent->Void, phase:UiEventPhase = UiEventPhase.Bubble):RenderNode {
+	public function onActivate(escaping handler:UiEvent->Void, phase:UiEventPhase = UiEventPhase.Bubble):RenderNode {
 		if (handler == null) throw Exception("Activation handlers require a callback");
 		return addHandler(UiEventKind.Activate, handler, deliveryPhase(phase), true);
 	}
 
 	/** Runs when a pointer press targets a node outside this node's subtree. */
-	public function onPointerDownOutside(@:escaping handler:UiEvent->Void):RenderNode {
+	public function onPointerDownOutside(escaping handler:UiEvent->Void):RenderNode {
 		if (handler == null) throw Exception("Outside pointer handlers require a callback");
 		if (outsidePointerDownHandlers == null) outsidePointerDownHandlers = [];
 		outsidePointerDownHandlers.push(handler);
@@ -1168,7 +1168,7 @@ class RenderNode {
 	 * Calls `handler` each time layout places the node, with where it went; for a widget that positions something by
 	 * its geometry. Returns the node.
 	 */
-	public function onResolved(@:escaping handler:ResolvedLayoutItem->Void):RenderNode {
+	public function onResolved(escaping handler:ResolvedLayoutItem->Void):RenderNode {
 		if (handler == null) throw Exception("Resolved geometry handlers cannot be null");
 		if (resolvedHandlers == null) resolvedHandlers = [];
 		resolvedHandlers.push(handler);
@@ -1212,7 +1212,7 @@ class RenderNode {
 	 * built again, restyled, resized or `invalidatePaint`ed, or a reactive value it read as it painted changes: what else it
 	 * reads must not change while the node is shown.
 	 */
-	public function onPaint(@:escaping handler:Canvas->ResolvedLayoutItem->Void):RenderNode {
+	public function onPaint(escaping handler:Canvas->ResolvedLayoutItem->Void):RenderNode {
 		if (visualKind != LayoutVisualKind.Custom)
 			throw Exception("Custom paint handlers require a Custom render node");
 		if (handler == null) throw Exception("Render paint handlers cannot be null");
@@ -1661,28 +1661,17 @@ class RenderNode {
 
 /** Lazily allocated because most layout nodes do not carry text. Its immutable values stay inline in this holder. */
 private class LayoutTextStyles {
-	public var text:TextStyle;
-	public var paragraph:ParagraphStyle;
 
-	public function new(text:TextStyle, paragraph:ParagraphStyle) {
-		this.text = text;
-		this.paragraph = paragraph;
-	}
+	public function new(public var text:TextStyle, public var paragraph:ParagraphStyle) {}
 }
 
 /** One event handler and the kind and phase it listens to; a node has few, so a flat list beats a map per node. */
 private class HandlerEntry {
-	public final kind:UiEventKind;
-	public final phase:HandlerPhase;
 	public final handler:UiEvent->Void;
-	public final primaryClickAlso:Bool;
 
-	public function new(kind:UiEventKind, phase:HandlerPhase, @:escaping handler:UiEvent->Void,
-			primaryClickAlso:Bool = false) {
-		this.kind = kind;
-		this.phase = phase;
+	public function new(public final kind:UiEventKind, public final phase:HandlerPhase, escaping handler:UiEvent->Void,
+			public final primaryClickAlso:Bool = false) {
 		this.handler = handler;
-		this.primaryClickAlso = primaryClickAlso;
 	}
 
 }

@@ -20,7 +20,6 @@ import std.text.TextIndex;
  */
 class JsonReader {
 	final cursor:TextCursor;
-	final maxDepth:Int;
 
 	/** Per open container, whether it is an object. */
 	final objects:Array<Bool> = [];
@@ -38,11 +37,10 @@ class JsonReader {
 	var failure:Null<JsonError> = null;
 
 	/** A reader of `text`, refusing arrays and objects nested more than `maxDepth` deep. */
-	public function new(text:String, maxDepth:Int = 512) {
+	public function new(text:String, final maxDepth:Int = 512) {
 		if (maxDepth < 0)
 			throw Exception("the JSON depth limit is negative");
 		cursor = TextCursor(text);
-		this.maxDepth = maxDepth;
 	}
 
 	/** Where the next token starts, after white space. */
@@ -286,9 +284,8 @@ class JsonReader {
 		}
 		var text = cursor.sliceFrom(start);
 		if (integer)
-			switch Int64.parse(text) {
-				case Ok(value): return Integer(value);
-				case Err(_):
+			if (Int64.parse(text) is Ok(value)) {
+				return Integer(value);
 			}
 		return switch Float.parse(text) {
 			case Ok(value) if (value.isFinite()): Number(value);

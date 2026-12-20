@@ -16,15 +16,13 @@ import std.bytes.Bytes;
  * and reused.
  */
 class CommandBuffer {
-	final renderer:Renderer;
 	var bytes:Bytes;
 	var length:Int;
 
 	@:allow(haxeon.gpu.Renderer)
-	private function new(renderer:Renderer, capacity:Int) {
+	private function new(final renderer:Renderer, capacity:Int) {
 		if (capacity <= 0)
 			throw BindingError.invalidArgument("CommandBuffer.new", "command buffer capacity must be positive");
-		this.renderer = renderer;
 		bytes = Bytes.alloc(capacity);
 		length = 0;
 	}

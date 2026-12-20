@@ -15,7 +15,6 @@ internal class NativeEvent {
 	/** The payload of every event without one: it is never written. */
 	static final EMPTY = std.bytes.Bytes.alloc(0);
 
-	final event:Event;
 	public private(set) var kind:EventKind = EventKind.None;
 	public private(set) var source:Handle;
 	public private(set) var request:Int64;
@@ -26,8 +25,7 @@ internal class NativeEvent {
 	var held:Bool = false;
 
 	@:allow(haxeon.platform.event.EventPump)
-	private function new(event:Event) {
-		this.event = event;
+	private function new(final event:Event) {
 		source = event.get_source();
 		request = event.get_request_id();
 		dataSize = event.get_data_size();

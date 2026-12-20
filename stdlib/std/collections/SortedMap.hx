@@ -125,14 +125,9 @@ class SortedMap<K:Comparable, V> {
 
 /** What `map.keyValueIterator()` gives: the keys and values in key order, as they were when it was made. */
 class SortedMapKeyValueIterator<K, V> {
-	final keys:Array<K>;
-	final values:Array<V>;
 	var index:Int = 0;
 
-	internal function new(keys:Array<K>, values:Array<V>) {
-		this.keys = keys;
-		this.values = values;
-	}
+	internal function new(final keys:Array<K>, final values:Array<V>) {}
 
 	/** Whether `next()` has a value to give. */
 	public inline function hasNext():Bool

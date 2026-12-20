@@ -17,19 +17,17 @@ class Align implements View {
 	static final SlotKey = Key("align");
 
 	final styleId:Null<String>;
-	final child:View;
 
 	/** The box `child` is placed in. */
 	public final style:LayoutStyle;
 
 	/** `child` placed by `alignmentX` and `alignmentY` within the box, centered by default. Throws without a child. */
-	public function new(child:View,
+	public function new(final child:View,
 			alignmentX:LayoutAlignmentX = LayoutAlignmentX.Center,
 			alignmentY:LayoutAlignmentY = LayoutAlignmentY.Center,
 			?style:LayoutStyle, ?styleId:String) {
 		if (child == null) throw Exception("Align requires a child view");
 		this.styleId = styleId;
-		this.child = child;
 		this.style = defaultStyle().overriddenBy(style);
 		this.style.childAlignX = alignmentX;
 		this.style.childAlignY = alignmentY;

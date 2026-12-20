@@ -36,8 +36,11 @@ class TokenRoles {
 	/** The `:` that ends a `case ...:` or `default:` header. */
 	public final caseColons = new Map<Int, Bool>();
 
-	/** The `?` of a conditional expression (not of an optional parameter or field). */
+	/** The `?` of a conditional expression (not of an optional parameter, field, or postfix `?`). */
 	public final ternaryQuestions = new Map<Int, Bool>();
+
+	/** Postfix error-propagation `?` (`expr?`), which attaches directly to the operand with no space before it. */
+	public final postfixQuestions = new Map<Int, Bool>();
 
 	/** The `:` of a conditional expression, paired with its `?`. */
 	public final ternaryColons = new Map<Int, Bool>();
@@ -92,9 +95,13 @@ class TokenRoles {
 						parameterOpens.set(token.start, true);
 				case TokenKind.Question:
 					// After metadata (`@:escaping ?callback:T`) or contextual `escaping` (`escaping ?callback:T`), `?` marks an optional parameter.
-					if (isTernaryQuestion(index)
-						&& !(step > 0 && (endsMetadata(step - 1) || isEscapingModifierBeforeQuestion(step))))
-						ternaryQuestions.set(token.start, true);
+					if (isAfterOperandForQuestion(index)
+						&& !(step > 0 && (endsMetadata(step - 1) || isEscapingModifierBeforeQuestion(step)))) {
+						if (isPostfixQuestion(step))
+							postfixQuestions.set(token.start, true);
+						else
+							ternaryQuestions.set(token.start, true);
+					}
 				case TokenKind.Plus | TokenKind.Minus:
 					if (isUnary(index))
 						unarySigns.set(token.start, true);
@@ -234,8 +241,8 @@ class TokenRoles {
 		return false;
 	}
 
-	/** `?` is the conditional operator only right after an operand; elsewhere it marks an optional parameter or field. */
-	function isTernaryQuestion(index:Int):Bool {
+	/** `?` is ternary or postfix only right after an operand; elsewhere it marks an optional parameter or field. */
+	function isAfterOperandForQuestion(index:Int):Bool {
 		var previous = previousToken(index);
 		if (previous < 0)
 			return false;
@@ -246,9 +253,89 @@ class TokenRoles {
 				TokenKind.This, TokenKind.Increment,
 				TokenKind.Decrement, TokenKind.TypeInt, TokenKind.TypeBool, TokenKind.TypeFloat, TokenKind.TypeString:
 				true;
+			case TokenKind.Question:
+				postfixQuestions.exists(tokens[previous].start);
 			default:
 				false;
 		};
+	}
+
+	/** Whether `?` at syntax step `step` (already known to follow an operand) is postfix error propagation rather than ternary. */
+	function isPostfixQuestion(step:Int):Bool {
+		var nextKind = step + 1 < code.length ? kind(step + 1) : TokenKind.Eof;
+		if (nextKind == null)
+			return true;
+		var unconditional = switch nextKind {
+			case TokenKind.Semicolon, TokenKind.Comma, TokenKind.RightParen, TokenKind.RightBracket,
+				TokenKind.RightBrace, TokenKind.Colon, TokenKind.Eof, TokenKind.Else, TokenKind.Catch, TokenKind.In,
+				TokenKind.While, TokenKind.Case, TokenKind.Default, TokenKind.Plus, TokenKind.Star, TokenKind.Slash,
+				TokenKind.Percent, TokenKind.EqualEqual, TokenKind.NotEqual, TokenKind.Less, TokenKind.Greater,
+				TokenKind.LessEqual, TokenKind.GreaterEqual, TokenKind.AndAnd, TokenKind.OrOr, TokenKind.Ampersand,
+				TokenKind.Pipe, TokenKind.Caret, TokenKind.NullCoalesce, TokenKind.Dot, TokenKind.QuestionDot,
+				TokenKind.DotDotEquals, TokenKind.Assign, TokenKind.PlusAssign, TokenKind.MinusAssign,
+				TokenKind.StarAssign, TokenKind.SlashAssign, TokenKind.PercentAssign, TokenKind.AndAssign,
+				TokenKind.OrAssign, TokenKind.XorAssign, TokenKind.Question, TokenKind.Arrow:
+				true;
+			default:
+				false;
+		};
+		if (unconditional)
+			return true;
+		var ambiguous = nextKind == TokenKind.Minus || nextKind == TokenKind.LeftParen
+			|| nextKind == TokenKind.LeftBracket
+			|| (nextKind == TokenKind.Identifier && tokens[code[step + 1]].text == "is");
+		if (!ambiguous)
+			return false;
+		// Count unmatched open ternary `?` operators before `step` at the same bracket depth.
+		var openTernaries = 0, depth = 0, unmatchedColons = 0, back = step - 1;
+		while (back >= 0) {
+			switch kind(back) {
+				case TokenKind.RightParen | TokenKind.RightBracket | TokenKind.RightBrace:
+					depth++;
+				case TokenKind.LeftParen | TokenKind.LeftBracket | TokenKind.LeftBrace:
+					if (depth == 0)
+						break;
+					depth--;
+				case TokenKind.Comma | TokenKind.Semicolon if (depth == 0):
+					break;
+				case TokenKind.Colon if (depth == 0):
+					unmatchedColons++;
+				case TokenKind.Question if (depth == 0 && ternaryQuestions.exists(tokens[code[back]].start)):
+					if (unmatchedColons > 0)
+						unmatchedColons--;
+					else
+						openTernaries++;
+				default:
+			}
+			back--;
+		}
+		var neededColons = openTernaries + 1, colons = 0, forward = step + 1;
+		depth = 0;
+		while (forward < code.length) {
+			var k = kind(forward++);
+			if (depth > 0) {
+				switch k {
+					case TokenKind.LeftParen | TokenKind.LeftBracket | TokenKind.LeftBrace: depth++;
+					case TokenKind.RightParen | TokenKind.RightBracket | TokenKind.RightBrace: depth--;
+					default:
+				}
+				continue;
+			}
+			switch k {
+				case TokenKind.LeftParen | TokenKind.LeftBracket | TokenKind.LeftBrace:
+					depth++;
+				case TokenKind.Semicolon, TokenKind.Comma, TokenKind.RightParen, TokenKind.RightBracket,
+					TokenKind.RightBrace, TokenKind.Else, TokenKind.Catch, TokenKind.Case, TokenKind.Default,
+					TokenKind.Eof:
+					return true;
+				case TokenKind.Colon:
+					colons++;
+					if (colons >= neededColons)
+						return false;
+				default:
+			}
+		}
+		return true;
 	}
 
 	/** A sign follows something that cannot end an operand: an opener, a separator, an operator, a keyword that starts an expression. */
@@ -270,10 +357,12 @@ class TokenRoles {
 				TokenKind.Catch
 			]);
 		}
+		if (kind == TokenKind.Question)
+			return !postfixQuestions.exists(before.start);
 		return switch kind {
 			case TokenKind.LeftParen, TokenKind.LeftBracket, TokenKind.LeftBrace, TokenKind.RightBrace,
 				TokenKind.Semicolon, TokenKind.Comma,
-				TokenKind.Assign, TokenKind.Colon, TokenKind.Question, TokenKind.Return, TokenKind.Defer,
+				TokenKind.Assign, TokenKind.Colon, TokenKind.DotDotEquals, TokenKind.Return, TokenKind.Defer,
 				TokenKind.Throw,
 				TokenKind.Case, TokenKind.In,
 				TokenKind.Arrow, TokenKind.Else, TokenKind.Do, TokenKind.PlusAssign, TokenKind.MinusAssign,

@@ -87,7 +87,7 @@ class AsyncScope {
 	 *
 	 * If the scope is already cancelled before `work` runs, the future settles as `Cancelled` without invoking `work`.
 	 */
-	public function launch<T>(scheduler:Scheduler, @:escaping work:CancellationToken->T):Future<T> {
+	public function launch<T>(scheduler:Scheduler, escaping work:CancellationToken->T):Future<T> {
 		if (isCancelled()) {
 			source.cancel();
 			return Future.cancelled();
@@ -148,11 +148,9 @@ class AsyncScope {
 }
 
 private class TrackedChild {
-	public final id:Int;
 	public final cancelFn:Void->Void;
 
-	public function new(id:Int, @:escaping cancelFn:Void->Void) {
-		this.id = id;
+	public function new(public final id:Int, escaping cancelFn:Void->Void) {
 		this.cancelFn = cancelFn;
 	}
 }

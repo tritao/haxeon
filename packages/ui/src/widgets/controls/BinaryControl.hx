@@ -92,7 +92,6 @@ struct BinaryControl implements Component implements Equatable {
 
 	/** Called with the new value after the user turns the control on or off. */
 	public final onChange:Null<Handler<Bool->Void>>;
-	final toggle:Bool;
 
 	/** The caller's style: the fields it assigns, over the theme's choice row (`ThemeTokens.choiceHeight`, `choicePadding`). */
 	final style:Null<LayoutStyle>;
@@ -101,12 +100,11 @@ struct BinaryControl implements Component implements Equatable {
 	 * A control labelled `label`, shown as a switch when `toggle` and as a checkbox otherwise; `Checkbox` and `Toggle` pick
 	 * one. Its row is the theme's choice height unless `style` sets a height.
 	 */
-	public function new(label:String, checked:Bool, toggle:Bool, ?onChange:Bool->Void, ?style:LayoutStyle,
+	public function new(label:String, checked:Bool, final toggle:Bool, ?onChange:Bool->Void, ?style:LayoutStyle,
 			?accessibilityLabel:String, indeterminate:Bool = false, enabled:Bool = true, ?styleId:String) {
 		this.styleId = styleId;
 		this.label = label == null ? "" : label;
 		this.checked = checked;
-		this.toggle = toggle;
 		this.onChange = onChange == null ? null : Handler(onChange);
 		this.style = style;
 		this.accessibilityLabel = accessibilityLabel;

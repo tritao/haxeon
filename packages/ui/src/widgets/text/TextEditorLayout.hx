@@ -68,7 +68,6 @@ class TextEditorLayout implements Disposable {
 	/** Supplies the decorations of a range of the text, as `colorRangeProvider` its colors: queried at paint time. */
 	public var decorationProvider:Null<(Int, Int) -> Array<TextDecoration>>;
 
-	final fonts:FontCollection;
 	final scratchColorBuffer:Array<Int> = [];
 	var paragraphs:Array<TextEditorParagraphRecord>;
 	var rangeGeometryCache:Array<TextEditorRangeGeometryCache>;
@@ -92,13 +91,12 @@ class TextEditorLayout implements Disposable {
 	 * A layout of `value` at `width`; `offsetMap` shares a document's buffer instead of a copy. Throws when the fonts
 	 * are gone.
 	 */
-	public function new(fonts:FontCollection, value:String, width:Float, textStyle:TextStyle,
+	public function new(final fonts:FontCollection, value:String, width:Float, textStyle:TextStyle,
 			paragraphStyle:ParagraphStyle, ?offsetMap:TextDocumentBuffer) {
 		if (fonts == null || fonts.isDisposed())
 			throw Exception("Editor layout requires a live font collection");
 		if (width <= 0.0 || textStyle == null || paragraphStyle == null)
 			throw Exception("Editor layout arguments are invalid");
-		this.fonts = fonts;
 		this.width = width;
 		this.textStyle = textStyle;
 		this.paragraphStyle = paragraphStyle;
@@ -1426,7 +1424,6 @@ class TextEditorLayout implements Disposable {
 internal class TextEditorParagraphRecord implements Disposable {
 	public var start:Int;
 	public var end:Int;
-	public var text:String;
 	public var y:Float;
 	public var height:Float;
 	public var measuredWidth:Float = 0.0;
@@ -1546,8 +1543,7 @@ internal class TextEditorParagraphRecord implements Disposable {
 		hasFirstCaretY = false;
 	}
 
-	public function new(text:String, owner:TextEditorLayout) {
-		this.text = text;
+	public function new(public var text:String, owner:TextEditorLayout) {
 		this.owner = owner;
 		endsWithCr = text.endsWith("\r");
 		start = 0;
@@ -1564,37 +1560,15 @@ internal class TextEditorParagraphRecord implements Disposable {
 
 /** Cached selection geometry for one active editor range and viewport. */
 internal class TextEditorRangeGeometryCache {
-	public final start:Int;
-	public final end:Int;
-	public final startAffinity:Int;
-	public final endAffinity:Int;
-	public final minY:Float;
-	public final maxY:Float;
-	public final rectangles:Array<TextRangeRect>;
 
-	public function new(start:Int, end:Int, startAffinity:Int, endAffinity:Int,
-			minY:Float, maxY:Float, rectangles:Array<TextRangeRect>) {
-		this.start = start;
-		this.end = end;
-		this.startAffinity = startAffinity;
-		this.endAffinity = endAffinity;
-		this.minY = minY;
-		this.maxY = maxY;
-		this.rectangles = rectangles;
-	}
+	public function new(public final start:Int, public final end:Int, public final startAffinity:Int,
+			public final endAffinity:Int,
+			public final minY:Float, public final maxY:Float, public final rectangles:Array<TextRangeRect>) {}
 }
 
 /** One visual row of a paragraph, in offsets and vertical bounds relative to the paragraph. */
 internal class TextEditorParagraphRow {
-	public final start:Int;
-	public final end:Int;
-	public final top:Float;
-	public final bottom:Float;
 
-	public function new(start:Int, end:Int, top:Float, bottom:Float) {
-		this.start = start;
-		this.end = end;
-		this.top = top;
-		this.bottom = bottom;
-	}
+	public function new(public final start:Int, public final end:Int, public final top:Float,
+			public final bottom:Float) {}
 }

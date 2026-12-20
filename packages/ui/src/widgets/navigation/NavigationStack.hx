@@ -154,7 +154,7 @@ struct NavigationStack implements Stateful<NavigationStackState> implements Equa
 
 	/** Installs left-edge horizontal swipe-back listeners in Capture and Target phases so children do not swallow the edge drag and captured events still reach `root`. */
 	function attachSwipeBack(context:BuildContext, root:RenderNode, slide:NavigationStackState,
-			@:escaping latest:Void->NavigationStack):Void {
+			escaping latest:Void->NavigationStack):Void {
 		var owner = controller;
 		listenCaptureAndTarget(root, UiEventKind.PointerDown, event -> {
 			if (event.button != 0 || owner.depth <= 1 || owner.transitionKind != 0) return;
@@ -252,7 +252,7 @@ struct NavigationStack implements Stateful<NavigationStackState> implements Equa
 		});
 	}
 
-	static function listenCaptureAndTarget(node:RenderNode, kind:UiEventKind, @:escaping handler:UiEvent->Void):Void {
+	static function listenCaptureAndTarget(node:RenderNode, kind:UiEventKind, escaping handler:UiEvent->Void):Void {
 		node.on(kind, handler, UiEventPhase.Capture);
 		node.on(kind, handler, UiEventPhase.Target);
 	}

@@ -17,7 +17,6 @@ class SizedBox implements View {
 	static final SlotKey = Key("sized-box");
 
 	final styleId:Null<String>;
-	final child:View;
 
 	/** The box, with the width and height given. */
 	public final style:LayoutStyle;
@@ -26,10 +25,9 @@ class SizedBox implements View {
 	 * `child` sized by `width` and `height`; an axis left out fits the child. `style` lays the fields it assigns over that box
 	 * (a clip, say).
 	 */
-	public function new(child:View, ?width:LayoutAxis, ?height:LayoutAxis, ?style:LayoutStyle, ?styleId:String) {
+	public function new(final child:View, ?width:LayoutAxis, ?height:LayoutAxis, ?style:LayoutStyle, ?styleId:String) {
 		if (child == null) throw Exception("SizedBox requires a child view");
 		this.styleId = styleId;
-		this.child = child;
 		var box = LayoutStyle {
 			width = width == null ? LayoutAxis.grow() : width,
 			height = height == null ? LayoutAxis.fit() : height

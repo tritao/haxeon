@@ -52,7 +52,6 @@ typedef LayoutContentPaint = (canvas:Canvas, geometry:ResolvedLayoutItem) -> Voi
  * geometry changes. Painters can use visibleLocalBounds() to cull their work.
  */
 class LayoutRenderableContent implements LayoutContent implements Disposable {
-	final measurement:LayoutContent;
 	final painter:LayoutContentPaint;
 	final canvas:Canvas;
 	final list:DisplayList;
@@ -60,11 +59,10 @@ class LayoutRenderableContent implements LayoutContent implements Disposable {
 	var paintedGeometry:Null<ResolvedLayoutItem>;
 
 	/** Content measured by `measurement` and drawn by `painter`. */
-	public function new(measurement:LayoutContent, @:escaping painter:LayoutContentPaint,
+	public function new(final measurement:LayoutContent, escaping painter:LayoutContentPaint,
 			canvasCapacity:Int = 4096) {
 		if (measurement == null || painter == null)
 			throw Exception("Renderable content requires measurement and paint callbacks");
-		this.measurement = measurement;
 		this.painter = painter;
 		canvas = Canvas(canvasCapacity);
 		list = DisplayList.create();
@@ -140,7 +138,7 @@ class LayoutMeasuredContent implements LayoutContent {
 	 * Content measured by `callback`; raise `version` when its size may have changed, so layout measures it again.
 	 * Throws without a callback or with a negative version.
 	 */
-	public function new(@:escaping callback:LayoutContentMeasure, version:Int = 0) {
+	public function new(escaping callback:LayoutContentMeasure, version:Int = 0) {
 		if (callback == null || version < 0)
 			throw Exception("Measured content requires a callback and non-negative version");
 		this.callback = callback;

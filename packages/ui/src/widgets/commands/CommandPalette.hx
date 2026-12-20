@@ -102,14 +102,12 @@ struct CommandPalette implements Stateful<CommandPaletteState> implements Equata
 
 /** A palette's state while it is mounted: the query typed, from the one given, and the command selected. */
 class CommandPaletteState implements Observable {
-	internal var query:String;
 	internal var selection:Int = -1;
 
 	/** The caller's last query, which only a different query replaces. */
 	@:unobservable var given:String;
 
-	internal function new(query:String) {
-		this.query = query;
+	internal function new(internal var query:String) {
 		given = query;
 	}
 
@@ -125,31 +123,23 @@ class CommandPaletteState implements Observable {
 private class CommandPaletteModel implements SearchPickerModel {
 	public final commands:Array<Command>;
 	final context:CommandContext;
-	final registry:CommandRegistry;
 	final queryValue:String;
-	var selected:Int;
 	final onQuery:String->Void;
 	final onSelection:Int->Void;
-	final onResult:Null<CommandResult->Void>;
-	final onDismiss:Null<Void->Void>;
 
-	public function new(registry:CommandRegistry, context:CommandContext, query:String, selected:Int,
-			@:escaping onQuery:String->Void, @:escaping onSelection:Int->Void, onResult:Null<CommandResult->Void>,
-			onDismiss:Null<Void->Void>) {
+	public function new(final registry:CommandRegistry, context:CommandContext, query:String, var selected:Int,
+			escaping onQuery:String->Void, escaping onSelection:Int->Void, final onResult:Null<CommandResult->Void>,
+			final onDismiss:Null<Void->Void>) {
 		commands = [];
 		this.context = context == null ? CommandContext() : context;
 		this.queryValue = query;
-		this.selected = selected;
 		this.onQuery = onQuery;
 		this.onSelection = onSelection;
-		this.onResult = onResult;
-		this.onDismiss = onDismiss;
 		var needle = query == null ? "" : query.toLowerCase();
 		for (id in registry.ids()) {
 			var command = registry.get(id);
 			if (command != null && (needle.isEmpty() || matches(command, needle))) commands.push(command);
 		}
-		this.registry = registry;
 	}
 	public function query():String return queryValue;
 	public function selectedIndex():Int
@@ -193,19 +183,9 @@ private class CommandPaletteModel implements SearchPickerModel {
 }
 
 private class CommandPaletteItem implements View {
-	final label:String;
-	final enabled:Bool;
-	final checked:Bool;
-	final selected:Bool;
-	final hovered:Bool;
 
-	public function new(label:String, enabled:Bool, checked:Bool, selected:Bool, hovered:Bool) {
-		this.label = label;
-		this.enabled = enabled;
-		this.checked = checked;
-		this.selected = selected;
-		this.hovered = hovered;
-	}
+	public function new(final label:String, final enabled:Bool, final checked:Bool, final selected:Bool,
+			final hovered:Bool) {}
 
 	public function build(context:BuildContext):ViewRoot {
 		var color = !enabled ? context.theme.tokens.textDisabled : selected

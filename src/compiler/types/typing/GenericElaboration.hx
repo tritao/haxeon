@@ -183,6 +183,12 @@ class GenericElaboration extends TypedTypeMap {
 							case BytesStruct(name,
 								queried): compiler.types.TypedAst.ParameterOperation.BytesStruct(name,
 								type(queried));
+							case NumericIntLiteral(value,
+								target): compiler.types.TypedAst.ParameterOperation.NumericIntLiteral(value,
+								type(target));
+							case NumericFloatLiteral(value,
+								target): compiler.types.TypedAst.ParameterOperation.NumericFloatLiteral(value,
+								type(target));
 							default: operation;
 						};
 						var argIds:Array<TypedExprId> = [

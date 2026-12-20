@@ -163,12 +163,10 @@ class PlotView implements Stateful<PlotPaintWatch> {
 
 /** A plot's state while it is mounted: the effect that repaints it when its model's data changes. */
 class PlotPaintWatch implements Disposable {
-	var model:PlotModel;
 	var node:Null<RenderNode>;
 	final effect:std.reactive.Effect;
 
-	internal function new(model:PlotModel) {
-		this.model = model;
+	internal function new(var model:PlotModel) {
 		effect = std.reactive.Effect(() -> {
 			this.model.trackPaintData();
 			var current = this.node;

@@ -8,11 +8,11 @@ package std.builtin;
 **/
 class IteratorMethods {
 	/** `values.map(transform)`: an iterator of what `transform` gives for each value, made as it is read. */
-	public static inline function map<T, S>(values:Iterator<T>, @:escaping transform:T->S):MapIterator<T, S>
+	public static inline function map<T, S>(values:Iterator<T>, escaping transform:T->S):MapIterator<T, S>
 		return MapIterator(values, transform);
 
 	/** `values.filter(test)`: an iterator of the values `test` accepts, found as it is read. */
-	public static inline function filter<T>(values:Iterator<T>, @:escaping test:T->Bool):FilterIterator<T>
+	public static inline function filter<T>(values:Iterator<T>, escaping test:T->Bool):FilterIterator<T>
 		return FilterIterator(values, test);
 
 	/** `values.fold(initial, combine)`: `combine` applied to each value and the result so far, from `initial`. */
@@ -63,11 +63,9 @@ class IteratorMethods {
 
 /** What `values.map(transform)` gives: each value of `values` through `transform`, as it is read. */
 class MapIterator<T, S> {
-	final values:Iterator<T>;
 	final transform:T->S;
 
-	internal function new(values:Iterator<T>, @:escaping transform:T->S) {
-		this.values = values;
+	internal function new(final values:Iterator<T>, escaping transform:T->S) {
 		this.transform = transform;
 	}
 
@@ -82,13 +80,11 @@ class MapIterator<T, S> {
 
 /** What `values.filter(test)` gives: the values of `values` that `test` accepts, found as it is read. */
 class FilterIterator<T> {
-	final values:Iterator<T>;
 	final test:T->Bool;
 	var ready:Bool = false;
 	var pending:Null<T> = null;
 
-	internal function new(values:Iterator<T>, @:escaping test:T->Bool) {
-		this.values = values;
+	internal function new(final values:Iterator<T>, escaping test:T->Bool) {
 		this.test = test;
 	}
 

@@ -13,16 +13,14 @@ import haxeon.ui.gestures.GestureRecognizer;
 class GestureDetector implements View {
 	static final SlotKey = haxeon.ui.core.Key("gesture-detector");
 
-	final child:View;
 	final recognizers:Array<GestureRecognizer>;
 
 	/** The box around `child`. */
 	public final style:LayoutStyle;
 
 	/** Shows `child`, feeding its pointer events to `recognizers`. */
-	public function new(child:View, recognizers:Array<GestureRecognizer>, ?style:LayoutStyle) {
+	public function new(final child:View, recognizers:Array<GestureRecognizer>, ?style:LayoutStyle) {
 		if (child == null) throw Exception("GestureDetector requires a child view");
-		this.child = child;
 		this.recognizers = recognizers == null ? [] : recognizers.copy();
 		this.style = style ?? LayoutStyle();
 	}

@@ -25,7 +25,7 @@ class DspEngineOptions {
 		var result = NativeDspEngineOptions {
 			struct_size = NativeDspEngineOptions.byteSize(),
 			sample_rate = sampleRate,
-			channels = channels,
+			channels,
 			block_size = blockSize,
 			max_voices = maxVoices
 		};

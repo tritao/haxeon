@@ -99,7 +99,7 @@ struct TableView implements Stateful<TableState> implements Equatable {
 	public function new(rowCount:Int,
 			columns:Array<TableColumn>,
 			rowHeight:Float,
-			@:escaping cellBuilder:Int->TableColumn->View,
+			escaping cellBuilder:Int->TableColumn->View,
 			?viewportStyle:LayoutStyle,
 			?rowKeyForIndex:Int->String,
 			?controller:ScrollController,
@@ -336,8 +336,6 @@ struct TableView implements Stateful<TableState> implements Equatable {
 class TableState implements Observable {
 	internal var selectedRow:Int;
 	internal var selectedColumn:Int;
-	internal var sortColumn:Int;
-	internal var sortAscending:Bool;
 	internal var columnRevision:Int = 0;
 
 	/** The caller's last selection and sort, which only a different value replaces. */
@@ -350,11 +348,9 @@ class TableState implements Observable {
 	/** The cell keyboard navigation moved to before it was built: it takes focus once it is. */
 	@:unobservable internal var pendingFocus:Null<String> = null;
 
-	internal function new(row:Int, column:Int, sortColumn:Int, sortAscending:Bool) {
+	internal function new(row:Int, column:Int, internal var sortColumn:Int, internal var sortAscending:Bool) {
 		selectedRow = row;
 		selectedColumn = column;
-		this.sortColumn = sortColumn;
-		this.sortAscending = sortAscending;
 		givenRow = row;
 		givenColumn = column;
 		givenSortColumn = sortColumn;
@@ -381,31 +377,19 @@ class TableState implements Observable {
 private class TableHeader implements View {
 	static final SlotKey = Key("header");
 
-	final columns:Array<TableColumn>;
-	final headerHeight:Float;
-	final totalWidth:Float;
-	final controller:ScrollController;
 	final onResize:Int->Float->Void;
 	final onSort:Int->Void;
-	final sortColumn:Int;
-	final sortAscending:Bool;
 
-	public function new(columns:Array<TableColumn>,
-			headerHeight:Float,
-			totalWidth:Float,
-			controller:ScrollController,
-			@:escaping onResize:Int->Float->Void,
-			@:escaping onSort:Int->Void,
-			sortColumn:Int,
-			sortAscending:Bool) {
-		this.columns = columns;
-		this.headerHeight = headerHeight;
-		this.totalWidth = totalWidth;
-		this.controller = controller;
+	public function new(final columns:Array<TableColumn>,
+			final headerHeight:Float,
+			final totalWidth:Float,
+			final controller:ScrollController,
+			escaping onResize:Int->Float->Void,
+			escaping onSort:Int->Void,
+			final sortColumn:Int,
+			final sortAscending:Bool) {
 		this.onResize = onResize;
 		this.onSort = onSort;
-		this.sortColumn = sortColumn;
-		this.sortAscending = sortAscending;
 	}
 
 	public function build(context:BuildContext):ViewRoot {
@@ -447,23 +431,15 @@ private struct TableHeaderCell implements Stateful<TableColumnResizeState> imple
 	/** The kind of component it is, "table-header-cell". */
 	public static final Kind = StyleType("table-header-cell");
 
-	final column:TableColumn;
-	final columnIndex:Int;
-	final headerHeight:Float;
-	final sortSuffix:String;
 	final onResize:Float->Void;
 	final onSort:Void->Void;
 
-	public function new(column:TableColumn,
-			columnIndex:Int,
-			headerHeight:Float,
-			sortSuffix:String,
-			@:escaping onResize:Float->Void,
-			@:escaping onSort:Void->Void) {
-		this.column = column;
-		this.columnIndex = columnIndex;
-		this.headerHeight = headerHeight;
-		this.sortSuffix = sortSuffix;
+	public function new(final column:TableColumn,
+			final columnIndex:Int,
+			final headerHeight:Float,
+			final sortSuffix:String,
+			escaping onResize:Float->Void,
+			escaping onSort:Void->Void) {
 		this.onResize = onResize;
 		this.onSort = onSort;
 	}
@@ -541,13 +517,8 @@ internal class TableColumnResizeState {
 private class TableSelectionCell implements View {
 	static final SlotKey = Key("selection");
 
-	final child:View;
-	final selected:Bool;
 
-	public function new(child:View, selected:Bool) {
-		this.child = child;
-		this.selected = selected;
-	}
+	public function new(final child:View, final selected:Bool) {}
 
 	public function build(context:BuildContext):ViewRoot {
 		return context.withSlot(SlotKey, () -> {

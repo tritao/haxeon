@@ -12,8 +12,6 @@ import std.bytes.Bytes;
 
 /** Routes decoded NativeKit window input into one Haxe UiContext. Hosts connect a context with `UiSurfaceBinding`. */
 internal class NativeInputAdapter {
-	final context:UiContext;
-	final source:Handle;
 	/** Surface source for accessibility and transactional text edits. */
 	final accessibilitySource:Handle;
 	final cursor:NativeCursorController;
@@ -41,20 +39,17 @@ internal class NativeInputAdapter {
 	 * `accessibilitySource` (the window itself by default); `attach` connects it to the event pump. Throws without a
 	 * context or with an invalid window.
 	 */
-	public function new(context:UiContext, source:Handle, ?accessibilitySource:Handle) {
+	public function new(final context:UiContext, final source:Handle, ?accessibilitySource:Handle) {
 		if (context == null || !source.isValid())
 			throw Exception("Native input requires a UI context and window handle");
-		this.context = context;
-		this.source = source;
 		this.accessibilitySource = accessibilitySource == null ? source : accessibilitySource;
 		window = WindowHandle(source.rawValue);
 		cursor = NativeCursorController(source);
 		attachedEvents = null;
 		eventSubscription = null;
 		eventListener = event -> {
-			switch event {
-				case Key(_, _, _, _, _): return;
-				case _:
+			if (event is Key(_, _, _, _, _)) {
+				return;
 			}
 			if (consume(event) && redrawOnInput)
 				context.requestFrameIfDirty();

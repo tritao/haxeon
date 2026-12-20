@@ -11,14 +11,9 @@ import std.code.CodeNatives.ModuleHandle;
  * It keeps its module alive, disposed or not, until `release`.
  */
 class RetainedValue {
-	final module:LoadedModule;
-	var value:Dynamic;
 	var released = false;
 
-	internal function new(module:LoadedModule, value:Dynamic) {
-		this.module = module;
-		this.value = value;
-	}
+	internal function new(final module:LoadedModule, var value:Dynamic) {}
 
 	/** Calls the retained closure, which takes nothing and returns an `Int`. */
 	public function callInt():Int

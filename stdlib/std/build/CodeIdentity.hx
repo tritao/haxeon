@@ -46,9 +46,8 @@ class CodeIdentity {
 			var path = line.slice(slash);
 			if (!Path.of(path).name().startsWith(namePrefix) || seen.exists(path))
 				continue;
-			switch Files.metadata(path) {
-				case Err(_): continue;
-				case Ok(_):
+			if (Files.metadata(path) is Err(_)) {
+				continue;
 			}
 			seen.set(path, true);
 			paths.push(path);

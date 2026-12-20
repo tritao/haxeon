@@ -5,7 +5,14 @@ Use a class when you want an object with fields and methods. Declare `implements
 
 Construct classes, structs and abstracts by calling the type name directly — `new` is optional: `Book("Atlas")`,
 `Map<String, Int>()`, or with an object initializer, `Book("Atlas") {width = 14.5}` (or `LayoutStyle { ... }` for a
-zero-argument initializer). Haxe's `new` form (`new Book("Atlas")`) still works where you need Haxe 4 compatibility.
+zero-argument initializer). When a local or parameter already has the field's name, an object initializer supports field
+punning: `LayoutStyle { width, height }` is shorthand for `LayoutStyle { width = width, height = height }`. Haxe's `new`
+form (`new Book("Atlas")`) still works where you need Haxe 4 compatibility.
+
+Constructor parameters can declare and initialize fields directly by adding `var` or `final` (with optional visibility):
+`public function new(public final id:Int, final title:String)` declares `id` and `title` and assigns them automatically.
+When a function stores or captures a callback parameter beyond the call in borrowed-closure code, mark the parameter with
+the `escaping` modifier (`function onDone(escaping callback:() -> Void)`) instead of `@:escaping`.
 
 Properties use modern accessor blocks or visibility modifiers rather than separate `get_`/`set_` methods:
 - `public private(set) var loans:Int = 0;` lets callers read `loans` while restricting writes to the class.

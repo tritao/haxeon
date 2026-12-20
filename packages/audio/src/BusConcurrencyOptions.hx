@@ -27,7 +27,7 @@ class BusConcurrencyOptions {
 			struct_size = NativeBusConcurrencyOptions.byteSize(),
 			max_voices = maxVoices,
 			steal_policy = stealPolicy,
-			virtualize = virtualize
+			virtualize
 		};
 		return result;
 	}

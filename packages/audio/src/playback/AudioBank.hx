@@ -22,8 +22,6 @@ import nativekit.ffi.NativeKitTypes.ResourceAssetLoadState;
  * outlive the bank entry because NativeKit audio retains its source bytes.
  */
 class AudioBank implements Disposable {
-	final cache:ResourceCache;
-	final events:EventPump;
 	final entries:Array<AudioBankEntry> = [];
 	final subscription:EventSubscription;
 	var disposed:Bool = false;
@@ -34,15 +32,13 @@ class AudioBank implements Disposable {
 	public var onFailed:Null<AudioBankEntry->NativeKitError->Void> = null;
 
 	/** An empty bank loading through `cache`, told of finished loads by `events`. */
-	public function new(cache:ResourceCache, events:EventPump) {
+	public function new(final cache:ResourceCache, final events:EventPump) {
 		if (cache == null)
 			throw BindingError.invalidArgument("AudioBank.new", "Audio bank resource cache must not be null");
 		if (cache.isDisposed())
 			throw BindingError.invalidArgument("AudioBank.new", "Audio bank resource cache must be live");
 		if (events == null)
 			throw BindingError.invalidArgument("AudioBank.new", "Audio bank event pump must not be null");
-		this.cache = cache;
-		this.events = events;
 		this.subscription = events.listen(onEvent);
 	}
 

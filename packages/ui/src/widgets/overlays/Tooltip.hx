@@ -124,7 +124,7 @@ struct Tooltip implements Stateful<TooltipState> implements Equatable {
 			positionX = x,
 			positionY = y,
 			clipToParent = false,
-			visible = visible
+			visible
 		};
 		return result;
 	}
@@ -138,8 +138,6 @@ struct Tooltip implements Stateful<TooltipState> implements Equatable {
 		return result;
 	}
 
-	final anchor:View;
-	final content:View;
 
 	/** Its left edge, from the anchor's, when `placement` is null. */
 	public final x:Float;
@@ -159,7 +157,7 @@ struct Tooltip implements Stateful<TooltipState> implements Equatable {
 	 * A tooltip showing `content` over `anchor`, at (`x`, `y`) from it unless `placement` places it; the rest is given
 	 * by name (`placement: Below, delaySeconds: 0.4`).
 	 */
-	public function new(anchor:View, content:View, x:Float = 0.0, y:Float = -28.0,
+	public function new(final anchor:View, final content:View, x:Float = 0.0, y:Float = -28.0,
 			?placement:TooltipPlacement, delaySeconds:Float = 0.8, ?hoverGroup:TooltipHoverGroup,
 			?groupMember:String, groupVisible:Bool = false, ?boundsProvider:Void->Rect,
 			startAtAnchorMiddle:Bool = false,
@@ -167,8 +165,6 @@ struct Tooltip implements Stateful<TooltipState> implements Equatable {
 			dismissRevision:Int = 0, ?styleId:String) {
 		this.styleId = styleId;
 		if (anchor == null || content == null) throw Exception("Tooltip requires an anchor and content view");
-		this.anchor = anchor;
-		this.content = content;
 		this.x = x;
 		this.y = y;
 		this.placement = placement;
@@ -411,14 +407,10 @@ class TooltipState implements Observable implements Disposable {
 }
 
 private class AnonymousTooltipContent implements View {
-	final content:View;
-	final style:LayoutStyle;
 	/** A hidden tooltip keeps its node, so it can show and be positioned, but builds no content until it is shown. */
 	final showContent:Bool;
 
-	public function new(content:View, style:LayoutStyle, showContent:Bool) {
-		this.content = content;
-		this.style = style;
+	public function new(final content:View, final style:LayoutStyle, showContent:Bool) {
 		this.showContent = showContent;
 	}
 
@@ -457,7 +449,6 @@ enum TooltipPlacement {
 
 /** The rest before a tooltip shows: started when the pointer comes over its anchor, cancelled when it leaves. */
 class TooltipHoverDelay implements DelayedAnimation implements Disposable {
-	final scheduler:AnimationScheduler;
 	final changed:Bool->Void;
 	var remaining:Float = 0;
 	var pending:Bool = false;
@@ -467,9 +458,8 @@ class TooltipHoverDelay implements DelayedAnimation implements Disposable {
 	public var durationSeconds:Float;
 
 	/** A delay that calls `changed` with true once `delaySeconds` pass after `start`, and with false when cancelled. */
-	public function new(scheduler:AnimationScheduler, @:escaping changed:Bool->Void, delaySeconds:Float = 0.8) {
+	public function new(final scheduler:AnimationScheduler, escaping changed:Bool->Void, delaySeconds:Float = 0.8) {
 		this.durationSeconds = delaySeconds;
-		this.scheduler = scheduler;
 		this.changed = changed;
 	}
 
@@ -519,7 +509,6 @@ class TooltipHoverDelay implements DelayedAnimation implements Disposable {
  * the pointer rests.
  */
 class TooltipHoverGroup implements Animation implements Disposable {
-	final scheduler:AnimationScheduler;
 	final changed:Null<String>->Void;
 	final wait:TooltipGroupWait;
 	var hovered:Null<String>;
@@ -529,8 +518,7 @@ class TooltipHoverGroup implements Animation implements Disposable {
 	public var delaySeconds:Float;
 
 	/** A group calling `changed` with the key of the tooltip to show, or null for none. */
-	public function new(scheduler:AnimationScheduler, @:escaping changed:Null<String>->Void, delaySeconds:Float) {
-		this.scheduler = scheduler;
+	public function new(final scheduler:AnimationScheduler, escaping changed:Null<String>->Void, delaySeconds:Float) {
 		this.changed = changed;
 		this.delaySeconds = delaySeconds;
 		wait = TooltipGroupWait(this);

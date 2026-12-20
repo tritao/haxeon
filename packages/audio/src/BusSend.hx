@@ -9,12 +9,10 @@ import nativekit.ffi.NativeKitTypes;
 /** Independent post-fader route. Destroying either endpoint invalidates it. */
 class BusSend implements Disposable {
 	final value:BusSendHandle;
-	final owned:OwnedBusSendHandle;
 	var disposed:Bool = false;
 
 	@:allow(haxeon.audio.Bus)
-	private function new(owned:OwnedBusSendHandle) {
-		this.owned = owned;
+	private function new(final owned:OwnedBusSendHandle) {
 		value = owned.borrow();
 	}
 

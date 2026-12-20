@@ -21,9 +21,6 @@ class EmbeddedUiHost implements Disposable {
 	/** The pump the embedder polls: the one it gave `attach`, or the one the host made and disposes. */
 	public final events:EventPump;
 
-	final runtime:UiHostRuntime;
-	final surfaceEvents:EventSubscription;
-	final ownsEvents:Bool;
 	var animationAt:Float = Math.POSITIVE_INFINITY;
 	var caretAt:Float = -1.0;
 	var frameRequested:Bool = true;
@@ -40,7 +37,7 @@ class EmbeddedUiHost implements Disposable {
 	 */
 	public static function attach(create:UiHostContext->UiApplication, surface:SurfaceHandle, ?events:EventPump,
 			fonts:FontCollection, width:Int, height:Int, scale:Float = 1.0, touchPrimary:Bool = false,
-			@:escaping ?requestFrame:Void->Void, @:escaping ?close:Void->Void):EmbeddedUiHost {
+			escaping ?requestFrame:Void->Void, escaping ?close:Void->Void):EmbeddedUiHost {
 		if (create == null || !surface.isValid() || fonts == null || fonts.isDisposed()
 			|| (events != null && events.isDisposed()) || width <= 0 || height <= 0 || !scale.isFinite()
 			|| scale <= 0.0)
@@ -92,13 +89,10 @@ class EmbeddedUiHost implements Disposable {
 		return host;
 	}
 
-	function new(context:UiHostContext, events:EventPump, ownsEvents:Bool, runtime:UiHostRuntime,
-			surfaceEvents:EventSubscription) {
+	function new(context:UiHostContext, events:EventPump, final ownsEvents:Bool, final runtime:UiHostRuntime,
+			final surfaceEvents:EventSubscription) {
 		this.context = context;
 		this.events = events;
-		this.ownsEvents = ownsEvents;
-		this.runtime = runtime;
-		this.surfaceEvents = surfaceEvents;
 	}
 
 	/** The application, once made; null after it stopped or failed. */

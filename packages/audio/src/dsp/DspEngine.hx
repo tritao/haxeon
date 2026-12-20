@@ -18,13 +18,11 @@ import std.bytes.Bytes;
 /** Owns a standalone native DSP renderer and its instruments. */
 class DspEngine implements Disposable {
 	final value:DspEngineHandle;
-	final owned:OwnedDspEngineHandle;
 	final instruments:Array<DspInstrument> = [];
 	var disposed:Bool = false;
 	var deviceAttached:Bool = false;
 
-	private function new(owned:OwnedDspEngineHandle) {
-		this.owned = owned;
+	private function new(final owned:OwnedDspEngineHandle) {
 		this.value = owned.borrow();
 	}
 
@@ -105,11 +103,11 @@ class DspEngine implements Disposable {
 			"DSP note instrument must not be null");
 		var options = NativeDspNoteOptions {
 			struct_size = NativeDspNoteOptions.byteSize(),
-			note = note,
-			velocity = velocity,
+			note,
+			velocity,
 			start_frame = startFrame,
 			hold_frames = holdFrames,
-			priority = priority
+			priority
 		};
 		var result = NativeKitAudio.nk_audio_dsp_engine_note_on(value, instrument.nativeHandle(), options);
 		if (result.status == NativeResult.ErrorQueueFull) return null;

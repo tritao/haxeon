@@ -26,8 +26,6 @@ import std.random.Random;
  */
 class AudioCue implements Disposable {
 	final variants:Array<Clip>;
-	final events:EventPump;
-	final bus:Null<Bus>;
 	final voiceOptions:VoiceOptions;
 	final maxVoices:Int;
 	final voices:Array<Voice> = [];
@@ -73,7 +71,7 @@ class AudioCue implements Disposable {
 		return AudioCue(clips, events, bus, options);
 	}
 
-	private function new(clips:Array<Clip>, events:EventPump, bus:Null<Bus>,
+	private function new(clips:Array<Clip>, final events:EventPump, final bus:Null<Bus>,
 			options:Null<AudioCueOptions>) {
 		if (clips == null || clips.length == 0)
 			throw BindingError.invalidArgument("AudioCue.new", "Audio cue must contain at least one clip");
@@ -89,8 +87,6 @@ class AudioCue implements Disposable {
 			options = AudioCueOptions();
 		validateOptions(options);
 		this.variants = clips.copy();
-		this.events = events;
-		this.bus = bus;
 		this.voiceOptions = copyVoiceOptions(options.voiceOptions);
 		this.maxVoices = options.maxVoices;
 		this.selection = options.selection;

@@ -26,10 +26,10 @@ class DspLfoOptions {
 	private function nativeValue():NativeDspLfoOptions {
 		var result = NativeDspLfoOptions {
 			struct_size = NativeDspLfoOptions.byteSize(),
-			waveform = waveform,
-			mode = mode,
+			waveform,
+			mode,
 			rate_hz = rateHz,
-			phase = phase
+			phase
 		};
 		return result;
 	}

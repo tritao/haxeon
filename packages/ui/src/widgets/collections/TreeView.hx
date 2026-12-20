@@ -1233,43 +1233,24 @@ class TreeController {
 }
 
 internal class TreeEntry {
-	public final key:String;
-	public final parentKey:Null<String>;
-	public final depth:Int;
-	public var hasChildren:Bool;
-	public var expanded:Bool;
-	public var extent:Float;
-	public var detailsKnown:Bool;
 	public final guideContinuation:Array<Bool>;
-	public final hasNextSibling:Bool;
 
-	public function new(key:String,
-			parentKey:Null<String>,
-			depth:Int,
-			hasChildren:Bool,
-			expanded:Bool,
-			extent:Float,
-			detailsKnown:Bool = true,
+	public function new(public final key:String,
+			public final parentKey:Null<String>,
+			public final depth:Int,
+			public var hasChildren:Bool,
+			public var expanded:Bool,
+			public var extent:Float,
+			public var detailsKnown:Bool = true,
 			?guideContinuation:Array<Bool>,
-			hasNextSibling:Bool = false) {
-		this.key = key;
-		this.parentKey = parentKey;
-		this.depth = depth;
-		this.hasChildren = hasChildren;
-		this.expanded = expanded;
-		this.extent = extent;
-		this.detailsKnown = detailsKnown;
+			public final hasNextSibling:Bool = false) {
 		this.guideContinuation = guideContinuation == null ? [] : guideContinuation;
-		this.hasNextSibling = hasNextSibling;
 	}
 }
 
 internal class TreeBranch extends TreeEntry {
 	public final children:Array<TreeBranch>;
 	public final childOffsets:Array<Int>;
-	public final rootIndex:Int;
-	public final siblingIndex:Int;
-	public var parentBranch:Null<TreeBranch>;
 	public var visibleCount:Int;
 
 	public function new(key:String,
@@ -1278,13 +1259,10 @@ internal class TreeBranch extends TreeEntry {
 			extent:Float,
 			guideContinuation:Array<Bool>,
 			hasNextSibling:Bool,
-			parentBranch:Null<TreeBranch>,
-			rootIndex:Int,
-			siblingIndex:Int) {
+			public var parentBranch:Null<TreeBranch>,
+			public final rootIndex:Int,
+			public final siblingIndex:Int) {
 		super(key, parentKey, depth, false, false, extent, false, guideContinuation, hasNextSibling);
-		this.parentBranch = parentBranch;
-		this.rootIndex = rootIndex;
-		this.siblingIndex = siblingIndex;
 		children = [];
 		childOffsets = [];
 		visibleCount = 1;
@@ -1343,14 +1321,6 @@ private struct TreeViewRow implements Component implements Equatable {
 	/** The kind of component it is, "tree-view-row". */
 	public static final Kind = StyleType("tree-view-row");
 
-	final itemKey:String;
-	final child:View;
-	final entry:TreeEntry;
-	final indentWidth:Float;
-	final verticalGuidesOnly:Bool;
-	final compactLeafIndent:Bool;
-	final selected:Bool;
-	final guideFade:TreeGuideVisibility;
 	final onSelect:Void->Void;
 	final onActivate:UiEvent->Void;
 	final onToggle:Void->Void;
@@ -1359,29 +1329,21 @@ private struct TreeViewRow implements Component implements Equatable {
 	final onBuilt:RenderNode->Void;
 	final onContextMenu:UiEvent->Void;
 
-	public function new(itemKey:String,
-			child:View,
-			entry:TreeEntry,
-			indentWidth:Float,
-			verticalGuidesOnly:Bool,
-			compactLeafIndent:Bool,
-			selected:Bool,
-			guideFade:TreeGuideVisibility,
-			@:escaping onSelect:Void->Void,
-			@:escaping onActivate:UiEvent->Void,
-			@:escaping onToggle:Void->Void,
-			@:escaping onClick:UiEvent->Void,
-			@:escaping onKey:UiEvent->Void,
-			@:escaping onBuilt:RenderNode->Void,
-			@:escaping onContextMenu:UiEvent->Void) {
-		this.itemKey = itemKey;
-		this.child = child;
-		this.entry = entry;
-		this.indentWidth = indentWidth;
-		this.verticalGuidesOnly = verticalGuidesOnly;
-		this.compactLeafIndent = compactLeafIndent;
-		this.selected = selected;
-		this.guideFade = guideFade;
+	public function new(final itemKey:String,
+			final child:View,
+			final entry:TreeEntry,
+			final indentWidth:Float,
+			final verticalGuidesOnly:Bool,
+			final compactLeafIndent:Bool,
+			final selected:Bool,
+			final guideFade:TreeGuideVisibility,
+			escaping onSelect:Void->Void,
+			escaping onActivate:UiEvent->Void,
+			escaping onToggle:Void->Void,
+			escaping onClick:UiEvent->Void,
+			escaping onKey:UiEvent->Void,
+			escaping onBuilt:RenderNode->Void,
+			escaping onContextMenu:UiEvent->Void) {
 		this.onSelect = onSelect;
 		this.onActivate = onActivate;
 		this.onToggle = onToggle;
@@ -1512,13 +1474,9 @@ private struct TreeViewRow implements Component implements Equatable {
 private class TreeDisclosure implements View {
 	static final SlotKey = Key("disclosure-control");
 
-	final expanded:Bool;
-	final rowHeight:Float;
 	final onToggle:Void->Void;
 
-	public function new(expanded:Bool, rowHeight:Float, @:escaping onToggle:Void->Void) {
-		this.expanded = expanded;
-		this.rowHeight = rowHeight;
+	public function new(final expanded:Bool, final rowHeight:Float, escaping onToggle:Void->Void) {
 		this.onToggle = onToggle;
 	}
 

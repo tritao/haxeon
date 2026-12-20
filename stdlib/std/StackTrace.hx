@@ -199,13 +199,11 @@ abstract StackTrace(Array<StackFrame>) from Array<StackFrame> {
 			if (colon != null && dot != null) {
 				var file = location.slice(location.startIndex(), colon);
 				var lineText = location.slice(location.indexAfter(colon));
-				switch Int.parse(lineText) {
-					case Ok(line):
-						var className = name.slice(name.startIndex(), dot);
-						var method = name.slice(name.indexAfter(dot));
-						if (!className.isEmpty() && !method.isEmpty())
-							return StackFrame(className, method, file, line, null, null);
-					case Err(_):
+				if (Int.parse(lineText) is Ok(line)) {
+					var className = name.slice(name.startIndex(), dot);
+					var method = name.slice(name.indexAfter(dot));
+					if (!className.isEmpty() && !method.isEmpty())
+						return StackFrame(className, method, file, line, null, null);
 				}
 			}
 		}

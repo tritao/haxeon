@@ -14,17 +14,13 @@ import nativekit.ffi.NativeKitTypes.WindowDecorationRegionKind;
 class WindowChrome implements View {
 	static final SlotKey = haxeon.ui.core.Key("window-chrome");
 
-	final child:View;
-	final kind:WindowDecorationRegionKind;
 	final cursor:Null<CursorShape>;
 
 	/** Marks `child` as a window region of `kind`, such as a drag area or a resize edge, showing `cursor` over it. */
-	public function new(kind:WindowDecorationRegionKind, child:View,
+	public function new(final kind:WindowDecorationRegionKind, final child:View,
 			?cursor:CursorShape) {
 		if (kind == null || child == null)
 			throw Exception("Window chrome views require a kind and a child");
-		this.kind = kind;
-		this.child = child;
 		this.cursor = cursor;
 	}
 

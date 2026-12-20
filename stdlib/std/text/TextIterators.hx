@@ -9,12 +9,10 @@ import std.text.unicode.Graphemes;
 
 /** The code points of a text, in order: what `text.codePoints()` gives. */
 class CodePointIterator {
-	final text:String;
 	final end:Int;
 	var offset:Int = 0;
 
-	internal function new(text:String) {
-		this.text = text;
+	internal function new(final text:String) {
 		end = Storage.end(text);
 	}
 
@@ -32,14 +30,12 @@ class CodePointIterator {
 
 /** The UTF-16 code units of a text, in order, a code point above 0xFFFF as its two surrogates: `text.utf16Units()`. */
 class Utf16UnitIterator {
-	final text:String;
 	final end:Int;
 	var offset:Int = 0;
 	/** The low surrogate still to give, or -1. */
 	var low:Int = -1;
 
-	internal function new(text:String) {
-		this.text = text;
+	internal function new(final text:String) {
 		end = Storage.end(text);
 	}
 
@@ -65,12 +61,10 @@ class Utf16UnitIterator {
 
 /** The index where each code point of a text starts, in order: `text.indices()`. */
 class TextIndexIterator {
-	final text:String;
 	final end:Int;
 	var offset:Int = 0;
 
-	internal function new(text:String) {
-		this.text = text;
+	internal function new(final text:String) {
 		end = Storage.end(text);
 	}
 
@@ -88,12 +82,10 @@ class TextIndexIterator {
 
 /** The user-perceived characters of a text (UAX #29 extended grapheme clusters), each as the text it spans: `text.graphemes()`. */
 class GraphemeIterator {
-	final text:String;
 	final end:Int;
 	var offset:Int = 0;
 
-	internal function new(text:String) {
-		this.text = text;
+	internal function new(final text:String) {
 		end = Storage.end(text);
 	}
 

@@ -19,14 +19,9 @@ import std.regex.Regex;
 class ShortcutKeycaps implements View {
 	static final whitespacePattern = Regex.compile("\\s+").unwrap();
 
-	final shortcut:String;
-	final selected:Bool;
 
 	/** Shows `shortcut` as keycaps, in the selected row's colors when `selected`. */
-	public function new(shortcut:String, selected:Bool = false) {
-		this.shortcut = shortcut;
-		this.selected = selected;
-	}
+	public function new(final shortcut:String, final selected:Bool = false) {}
 
 	public function build(context:BuildContext):ViewRoot {
 		var children:Array<Keyed> = [];
@@ -65,12 +60,7 @@ class ShortcutKeycaps implements View {
 }
 
 private class ShortcutKeycap implements View {
-	final label:String;
-	final selected:Bool;
-	public function new(label:String, selected:Bool) {
-		this.label = label;
-		this.selected = selected;
-	}
+	public function new(final label:String, final selected:Bool) {}
 
 	public function build(context:BuildContext):ViewRoot {
 		var tokens = context.theme.tokens;

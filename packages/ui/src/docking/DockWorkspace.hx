@@ -519,12 +519,10 @@ private class DockWorkspaceBuild {
 
 /** A dock workspace's state while it is mounted: the drag in progress over its model, and its tab labels' widths. */
 class DockWorkspaceState {
-	internal private(set) var model:DockWorkspaceModel;
 	internal private(set) var interaction:DockWorkspaceInteraction;
 	internal final labelWidths = DockTextWidthCache();
 
-	internal function new(model:DockWorkspaceModel) {
-		this.model = model;
+	internal function new(internal private(set) var model:DockWorkspaceModel) {
 		interaction = DockWorkspaceInteraction(model);
 	}
 
@@ -544,26 +542,14 @@ private struct DockPanelView implements Component implements Equatable {
 	/** The kind of component it is, "dock-panel". */
 	public static final Kind = StyleType("dock-panel");
 
-	final model:DockWorkspaceModel;
-	final descriptor:DockPanelDescriptor;
-	final content:DockPanelContent;
-	final availableWidth:Float;
-	final workspaceSlot:Slot;
-	final panelsKey:Key;
 	final slot:Key;
 
-	public function new(model:DockWorkspaceModel,
-			descriptor:DockPanelDescriptor,
-			content:DockPanelContent,
-			availableWidth:Float,
-			workspaceSlot:Slot,
-			panelsKey:Key) {
-		this.model = model;
-		this.descriptor = descriptor;
-		this.content = content;
-		this.availableWidth = availableWidth;
-		this.workspaceSlot = workspaceSlot;
-		this.panelsKey = panelsKey;
+	public function new(final model:DockWorkspaceModel,
+			final descriptor:DockPanelDescriptor,
+			final content:DockPanelContent,
+			final availableWidth:Float,
+			final workspaceSlot:Slot,
+			final panelsKey:Key) {
 		slot = Key("panel:" + descriptor.id);
 	}
 
@@ -605,38 +591,20 @@ private struct DockPaneView implements Stateful<DockPaneTargets> implements Equa
 	/** The kind of component it is, "dock-pane". */
 	public static final Kind = StyleType("dock-pane");
 
-	final workspace:DockWorkspaceBuild;
-	final panelIds:Array<String>;
-	final activePanelId:Null<String>;
-	final selected:Null<String>;
-	final nodeKey:String;
-	final availableWidth:Float;
-	final labelWidths:DockTextWidthCache;
 	/** Whether the selected panel observes what it reads, so the pane can be kept by its inputs. */
 	final keepable:Bool;
-	final keyA:Int;
-	final keyB:Int;
 
-	public function new(workspace:DockWorkspaceBuild,
-			panelIds:Array<String>,
-			activePanelId:Null<String>,
-			selected:Null<String>,
-			nodeKey:String,
-			availableWidth:Float,
-			labelWidths:DockTextWidthCache,
+	public function new(final workspace:DockWorkspaceBuild,
+			final panelIds:Array<String>,
+			final activePanelId:Null<String>,
+			final selected:Null<String>,
+			final nodeKey:String,
+			final availableWidth:Float,
+			final labelWidths:DockTextWidthCache,
 			keepable:Bool,
-			keyA:Int,
-			keyB:Int) {
-		this.workspace = workspace;
-		this.panelIds = panelIds;
-		this.activePanelId = activePanelId;
-		this.selected = selected;
-		this.nodeKey = nodeKey;
-		this.availableWidth = availableWidth;
-		this.labelWidths = labelWidths;
+			final keyA:Int,
+			final keyB:Int) {
 		this.keepable = keepable;
-		this.keyA = keyA;
-		this.keyB = keyB;
 	}
 
 	/** Length prefixes keep arbitrary panel IDs distinct from split-path components. */
@@ -673,20 +641,12 @@ private struct DockPaneView implements Stateful<DockPaneTargets> implements Equa
 }
 
 private class DockDropTargetView implements View {
-	final child:View;
-	final interaction:DockWorkspaceInteraction;
-	final targetPanelId:String;
-	final targets:DockPaneTargets;
 
-	public function new(child:View, interaction:DockWorkspaceInteraction, targetPanelId:String,
-			targets:DockPaneTargets) {
+	public function new(final child:View, final interaction:DockWorkspaceInteraction, final targetPanelId:String,
+			final targets:DockPaneTargets) {
 		if (child == null || interaction == null
 			|| targetPanelId == null)
 			throw Exception("Dock drop target views require a child, interaction, and target");
-		this.child = child;
-		this.interaction = interaction;
-		this.targetPanelId = targetPanelId;
-		this.targets = targets;
 	}
 
 	public function build(context:BuildContext):ViewRoot {
@@ -795,25 +755,14 @@ private struct DockOuterDropOverlay implements Component implements Equatable {
 /** Bounded measured-width cache for tab labels during repeated workspace builds. */
 /** What a tab label's measured width depends on; hashed and compared by field, so a new style field joins the key. */
 private struct DockTextWidthKey implements Hashable {
-	public final label:String;
-	public final textStyle:TextStyle;
-	public final paragraphStyle:ParagraphStyle;
 
-	public function new(label:String, textStyle:TextStyle, paragraphStyle:ParagraphStyle) {
-		this.label = label;
-		this.textStyle = textStyle;
-		this.paragraphStyle = paragraphStyle;
-	}
+	public function new(public final label:String, public final textStyle:TextStyle,
+			public final paragraphStyle:ParagraphStyle) {}
 }
 
 private class DockTextWidthEntry {
-	public final key:DockTextWidthKey;
-	public final width:Float;
 
-	public function new(key:DockTextWidthKey, width:Float) {
-		this.key = key;
-		this.width = width;
-	}
+	public function new(public final key:DockTextWidthKey, public final width:Float) {}
 }
 
 internal class DockTextWidthCache {
@@ -877,7 +826,7 @@ class DockPanelContent {
 	public var observed:Bool = false;
 
 	/** A panel retained by what its build observes; the preferred way to make a panel retained. */
-	public static function observing(panelId:String, @:escaping build:DockPanelBuilder,
+	public static function observing(panelId:String, escaping build:DockPanelBuilder,
 			?buildWithWidth:WidthAwareDockPanelBuilder):DockPanelContent {
 		var content = DockPanelContent(panelId, build, buildWithWidth);
 		content.observed = true;
@@ -886,7 +835,7 @@ class DockPanelContent {
 
 	/** Like `observing`, for a panel that is always built at its pane width. */
 	public static function observingWithWidth(panelId:String,
-			@:escaping buildWithWidth:WidthAwareDockPanelBuilder):DockPanelContent {
+			escaping buildWithWidth:WidthAwareDockPanelBuilder):DockPanelContent {
 		var content = DockPanelContent(panelId, null, buildWithWidth);
 		content.observed = true;
 		return content;

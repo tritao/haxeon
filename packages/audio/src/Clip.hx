@@ -15,11 +15,9 @@ import std.bytes.Bytes;
 /** Reusable audio source that can create multiple independent voices. */
 class Clip implements Disposable {
 	final value:ClipHandle;
-	final owned:OwnedClipHandle;
 	var disposed:Bool = false;
 
-	private function new(owned:OwnedClipHandle) {
-		this.owned = owned;
+	private function new(final owned:OwnedClipHandle) {
 		this.value = owned.borrow();
 	}
 

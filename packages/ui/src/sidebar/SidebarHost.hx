@@ -13,10 +13,8 @@ import haxeon.ui.widgets.text.Text;
 import haxeon.ui.sidebar.SidebarModel;
 /** One content-owned tab strip; inactive providers never build. */
 class SidebarHost implements View {
-	final model:SidebarModel;
 	final onSelect:String->Void;
 	final iconProvider:Null<String->Null<haxeon.ui.icons.IconName>>;
-	final activeOnly:Bool;
 	/** Optional fixed header actions for the active destination. */
 	public final headerActions:Null<String->Null<View>>;
 
@@ -24,12 +22,10 @@ class SidebarHost implements View {
 	 * A sidebar showing `model`'s selected destination under a strip of its destinations, calling `onSelect` with the
 	 * one the user picks; `iconProvider` gives each an icon.
 	 */
-	public function new(model:SidebarModel, @:escaping onSelect:String->Void,
-			?iconProvider:String->Null<haxeon.ui.icons.IconName>, activeOnly:Bool = false,
+	public function new(final model:SidebarModel, escaping onSelect:String->Void,
+			?iconProvider:String->Null<haxeon.ui.icons.IconName>, final activeOnly:Bool = false,
 			?headerActions:String->Null<View>) {
-		this.activeOnly = activeOnly;
 		this.iconProvider = iconProvider;
-		this.model = model;
 		this.onSelect = onSelect;
 		this.headerActions = headerActions;
 	}

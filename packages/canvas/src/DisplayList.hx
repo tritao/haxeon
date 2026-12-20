@@ -4,11 +4,9 @@ import nativekit.ffi.NativeKitCanvas;
 
 /** Typed retained display list. Resources referenced by the list stay alive natively until it is cleared or replaced. */
 class DisplayList implements Disposable {
-	var value:nkcanvas_display_list;
 	var disposed:Bool;
 
-	private function new(value:nkcanvas_display_list) {
-		this.value = value;
+	private function new(var value:nkcanvas_display_list) {
 		disposed = false;
 	}
 

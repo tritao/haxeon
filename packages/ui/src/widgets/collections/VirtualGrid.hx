@@ -75,7 +75,7 @@ struct VirtualGrid implements Stateful<VirtualGridState> implements Equatable {
 			columnCount:Int,
 			rowHeight:Float,
 			columnWidth:Float,
-			@:escaping cellBuilder:Int->Int->View,
+			escaping cellBuilder:Int->Int->View,
 			?viewportStyle:LayoutStyle,
 			?keyForCell:Int->Int->String,
 			?controller:ScrollController,
@@ -226,58 +226,26 @@ private struct VirtualGridRow implements Component implements Equatable {
 	/** The kind of component it is, "virtual-grid-row". */
 	public static final Kind = StyleType("virtual-grid-row");
 
-	final rowIndex:Int;
-	final rowCount:Int;
-	final columnCount:Int;
-	final rowHeight:Float;
-	final columnWidth:Float;
-	final columnWidths:Null<Array<Float>>;
-	final firstColumn:Int;
-	final lastColumn:Int;
-	final beforeWidth:Float;
-	final afterWidth:Float;
-	final contentWidth:Float;
 	final cellBuilder:Int->Int->View;
-	final keyForCell:Null<Int->Int->String>;
-	final onCellActivate:Null<Int->Int->Void>;
-	final cellSelected:Null<Int->Int->Bool>;
-	final onCellKeyDown:Null<Int->Int->NodeId->UiEvent->Void>;
-	final onCellBuilt:Null<Int->Int->NodeId->Void>;
 
-	public function new(rowIndex:Int,
-			rowCount:Int,
-			columnCount:Int,
-			rowHeight:Float,
-			columnWidth:Float,
-			columnWidths:Null<Array<Float>>,
-			firstColumn:Int,
-			lastColumn:Int,
-			beforeWidth:Float,
-			afterWidth:Float,
-			contentWidth:Float,
-			@:escaping cellBuilder:Int->Int->View,
-			keyForCell:Null<Int->Int->String>,
-			onCellActivate:Null<Int->Int->Void>,
-			cellSelected:Null<Int->Int->Bool>,
-			onCellKeyDown:Null<Int->Int->NodeId->UiEvent->Void>,
-			onCellBuilt:Null<Int->Int->NodeId->Void>) {
-		this.rowIndex = rowIndex;
-		this.rowCount = rowCount;
-		this.columnCount = columnCount;
-		this.rowHeight = rowHeight;
-		this.columnWidth = columnWidth;
-		this.columnWidths = columnWidths;
-		this.firstColumn = firstColumn;
-		this.lastColumn = lastColumn;
-		this.beforeWidth = beforeWidth;
-		this.afterWidth = afterWidth;
-		this.contentWidth = contentWidth;
+	public function new(final rowIndex:Int,
+			final rowCount:Int,
+			final columnCount:Int,
+			final rowHeight:Float,
+			final columnWidth:Float,
+			final columnWidths:Null<Array<Float>>,
+			final firstColumn:Int,
+			final lastColumn:Int,
+			final beforeWidth:Float,
+			final afterWidth:Float,
+			final contentWidth:Float,
+			escaping cellBuilder:Int->Int->View,
+			final keyForCell:Null<Int->Int->String>,
+			final onCellActivate:Null<Int->Int->Void>,
+			final cellSelected:Null<Int->Int->Bool>,
+			final onCellKeyDown:Null<Int->Int->NodeId->UiEvent->Void>,
+			final onCellBuilt:Null<Int->Int->NodeId->Void>) {
 		this.cellBuilder = cellBuilder;
-		this.keyForCell = keyForCell;
-		this.onCellActivate = onCellActivate;
-		this.cellSelected = cellSelected;
-		this.onCellKeyDown = onCellKeyDown;
-		this.onCellBuilt = onCellBuilt;
 	}
 
 	/** A row is a component, so what its cells read runs it again alone; a new description always builds it again. */
@@ -328,41 +296,18 @@ private struct VirtualGridRow implements Component implements Equatable {
 private class VirtualGridCell implements View {
 	static final SlotKey = Key("cell");
 
-	final child:View;
-	final rowCount:Int;
-	final columnCount:Int;
-	final rowIndex:Int;
-	final columnIndex:Int;
-	final rowHeight:Float;
-	final columnWidth:Float;
-	final onCellActivate:Null<Int->Int->Void>;
-	final cellSelected:Null<Int->Int->Bool>;
-	final onCellKeyDown:Null<Int->Int->NodeId->UiEvent->Void>;
-	final onCellBuilt:Null<Int->Int->NodeId->Void>;
 
-	public function new(child:View,
-			rowCount:Int,
-			columnCount:Int,
-			rowHeight:Float,
-			columnWidth:Float,
-			rowIndex:Int,
-			columnIndex:Int,
-			onCellActivate:Null<Int->Int->Void>,
-			cellSelected:Null<Int->Int->Bool>,
-			onCellKeyDown:Null<Int->Int->NodeId->UiEvent->Void>,
-			onCellBuilt:Null<Int->Int->NodeId->Void>) {
-		this.child = child;
-		this.rowCount = rowCount;
-		this.columnCount = columnCount;
-		this.rowIndex = rowIndex;
-		this.columnIndex = columnIndex;
-		this.rowHeight = rowHeight;
-		this.columnWidth = columnWidth;
-		this.onCellActivate = onCellActivate;
-		this.cellSelected = cellSelected;
-		this.onCellKeyDown = onCellKeyDown;
-		this.onCellBuilt = onCellBuilt;
-	}
+	public function new(final child:View,
+			final rowCount:Int,
+			final columnCount:Int,
+			final rowHeight:Float,
+			final columnWidth:Float,
+			final rowIndex:Int,
+			final columnIndex:Int,
+			final onCellActivate:Null<Int->Int->Void>,
+			final cellSelected:Null<Int->Int->Bool>,
+			final onCellKeyDown:Null<Int->Int->NodeId->UiEvent->Void>,
+			final onCellBuilt:Null<Int->Int->NodeId->Void>) {}
 
 	public function build(context:BuildContext):ViewRoot {
 		return context.withSlot(SlotKey, () -> {
@@ -400,15 +345,8 @@ private class VirtualGridCell implements View {
 
 /** A grid's rows, as its window asks for them. */
 private class GridRows implements VirtualRows {
-	final grid:VirtualGrid;
-	final state:VirtualGridState;
-	final controller:ScrollController;
 
-	public function new(grid:VirtualGrid, state:VirtualGridState, controller:ScrollController) {
-		this.grid = grid;
-		this.state = state;
-		this.controller = controller;
-	}
+	public function new(final grid:VirtualGrid, final state:VirtualGridState, final controller:ScrollController) {}
 
 	public function measureRows(context:BuildContext, range:VirtualRange):Void
 		@:privateAccess grid.measureRows(state, controller, range);

@@ -161,21 +161,28 @@ class Lexer {
 			}
 			if (isDigit(code)) {
 				position++;
-				if (code == "0".code
-					&& position < source.length
-					&& (source.get(position) == "x".code || source.get(position) == "X".code)) {
-					position++;
-					scanNumericDigits(start, true, false, true);
-					tokens.add(TokenKind.Integer, text(start, position), start, position);
-					continue;
+				if (code == "0".code && position < source.length) {
+					var prefix = source.get(position);
+					if (prefix == "x".code || prefix == "X".code) {
+						position++;
+						scanNumericDigits(start, 16, false, true);
+						tokens.add(TokenKind.Integer, text(start, position), start, position);
+						continue;
+					}
+					if (prefix == "b".code || prefix == "B".code) {
+						position++;
+						scanNumericDigits(start, 2, false, true);
+						tokens.add(TokenKind.Integer, text(start, position), start, position);
+						continue;
+					}
 				}
-				scanNumericDigits(start, false, true);
+				scanNumericDigits(start, 10, true);
 				var kind = TokenKind.Integer;
 				if (position + 1 < source.length && source.get(position) == ".".code
 					&& isDigit(source.get(position + 1))) {
 					kind = TokenKind.Float;
 					position++;
-					scanNumericDigits(start, false, false);
+					scanNumericDigits(start, 10, false);
 				} else if (position + 1 < source.length && source.get(position) == ".".code
 					&& source.get(position + 1) == "_".code) {
 					throw new CompileError(new Diagnostic(DiagnosticCode.LEXICAL_ERROR,
@@ -189,7 +196,7 @@ class Lexer {
 					if (position < source.length
 						&& (source.get(position) == "+".code || source.get(position) == "-".code))
 						position++;
-					scanNumericDigits(start, false, false, true);
+					scanNumericDigits(start, 10, false, true);
 				}
 				tokens.add(kind, text(start, position), start, position);
 				continue;
@@ -211,7 +218,12 @@ class Lexer {
 				case ":".code: TokenKind.Colon;
 				case ";".code: TokenKind.Semicolon;
 				case ",".code: TokenKind.Comma;
-				case ".".code: TokenKind.Dot;
+				case ".".code:
+					if (position + 1 < source.length && source.get(position) == ".".code
+						&& source.get(position + 1) == "=".code) {
+						position += 2;
+						TokenKind.DotDotEquals;
+					} else TokenKind.Dot;
 				case "=".code:
 					if (position < source.length && source.get(position) == "=".code) {
 						position++;
@@ -478,19 +490,24 @@ class Lexer {
 	static inline function isHexDigit(code:Int):Bool
 		return isDigit(code) || code >= "A".code && code <= "F".code || code >= "a".code && code <= "f".code;
 
+	static inline function isBinaryDigit(code:Int):Bool
+		return code == "0".code || code == "1".code;
+
+	static inline function isDigitForRadix(code:Int, radix:Int):Bool
+		return radix == 16 ? isHexDigit(code) : radix == 2 ? isBinaryDigit(code) : isDigit(code);
+
 	/** Scans a numeric digit run, accepting separators only between digits. */
-	function scanNumericDigits(start:Int, hexadecimal:Bool, initialDigit:Bool, requireDigit:Bool = false):Void {
+	function scanNumericDigits(start:Int, radix:Int, initialDigit:Bool, requireDigit:Bool = false):Void {
 		var count = initialDigit ? 1 : 0, previousDigit = initialDigit;
 		while (position < source.length) {
 			var code = source.get(position),
-				digit = hexadecimal ? isHexDigit(code) : isDigit(code);
+				digit = isDigitForRadix(code, radix);
 			if (digit) {
 				count++;
 				previousDigit = true;
 				position++;
 			} else if (code == "_".code) {
-				var nextIsDigit = position + 1 < source.length
-					&& (hexadecimal ? isHexDigit(source.get(position + 1)) : isDigit(source.get(position + 1)));
+				var nextIsDigit = position + 1 < source.length && isDigitForRadix(source.get(position + 1), radix);
 				if (!previousDigit || !nextIsDigit)
 					throw new CompileError(new Diagnostic(DiagnosticCode.LEXICAL_ERROR,
 						"Numeric separator must appear between digits",
@@ -502,7 +519,8 @@ class Lexer {
 		}
 		if (requireDigit && count == 0)
 			throw new CompileError(new Diagnostic(DiagnosticCode.LEXICAL_ERROR,
-				hexadecimal ? "Hexadecimal literal requires at least one digit"
+				radix == 16 ? "Hexadecimal literal requires at least one digit"
+				: radix == 2 ? "Binary literal requires at least one digit"
 				: "Exponent requires at least one digit", file.span(start, position)));
 	}
 }

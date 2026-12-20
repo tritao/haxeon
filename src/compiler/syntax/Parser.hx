@@ -238,6 +238,9 @@ class Parser {
 	/** Braceless `try` bodies being parsed: their last statement may omit the semicolon before `catch`. */
 	var tryBodyDepth:Int = 0;
 
+	/** Token positions of open ternary `?` operators whose `then` branch is currently being parsed. */
+	final ternaryWhenTrueStarts:Array<Int> = [];
+
 	/** Token index of an `if` that opens an expression `tryParseExpression` is trying (see `parseIfValueBranch`), or -1. */
 	var statementIfStart:Int = -1;
 
@@ -2912,12 +2915,76 @@ class Parser {
 				valueSpan = spanOf(valueToken);
 			}
 			consume(TokenKind.In);
-			var iterable = parseExpr();
+			var rangeStart = parseOr();
+			if (match(TokenKind.DotDotEquals)) {
+				if (valueName != null)
+					fail(previous(), "Inclusive range '..=' cannot be used with key => value iteration");
+				var rangeEnd = parseOr();
+				consume(TokenKind.RightParen);
+				var sCount = body(), sStart = lastSliceStart;
+				return emitInclusiveForLoop(name, spanOf(keyToken), rangeStart, rangeEnd, sStart, sCount,
+					start.merge(statementEndCol(sStart, sCount)));
+			}
+			var iterable = parseExprFromOr(rangeStart);
 			consume(TokenKind.RightParen);
 			var sCount = body(), sStart = lastSliceStart;
 			return b.emitForIn(name, valueName, iterable, sStart, sCount,
 				start.merge(statementEndCol(sStart, sCount)), spanOf(keyToken), valueSpan);
 		}
+	}
+
+	/**
+	 * Lowers `for (name in rangeStart..=rangeEnd) body` to a zero-allocation, `Int.MAX`-safe loop that also handles
+	 * `break` and `continue` cleanly:
+	 * ```haxe
+	 * {
+	 *     var __cur:Int = rangeStart;
+	 *     var __end:Int = rangeEnd;
+	 *     var __done:Bool = __cur > __end;
+	 *     while (!__done) {
+	 *         var name:Int = __cur;
+	 *         if (__cur == __end) __done = true else __cur++;
+	 *         body...
+	 *     }
+	 * }
+	 * ```
+	 */
+	function emitInclusiveForLoop(name:String, nameSpan:SourceSpan, rangeStart:AstExprId, rangeEnd:AstExprId,
+			bodyStart:Int, bodyCount:Int, span:SourceSpan):AstStmtId {
+		var b = activeBuilder;
+		var startSpan = b.exprSpanAt(rangeStart),
+			endSpan = b.exprSpanAt(rangeEnd),
+			curName = temporaryName("range-cur"),
+			endName = temporaryName("range-end"),
+			doneName = temporaryName("range-done");
+		var curDecl = b.emitVarDeclaration(curName, AstType.IntType, rangeStart, startSpan, startSpan),
+			endDecl = b.emitVarDeclaration(endName, AstType.IntType, rangeEnd, endSpan, endSpan),
+			doneInit = b.emitBinary(KGreater, b.emitVariable(curName, startSpan), b.emitVariable(endName, endSpan),
+				startSpan.merge(endSpan)),
+			doneDecl = b.emitVarDeclaration(doneName, AstType.BoolType, doneInit, span, span);
+		var setDone = b.emitAssignment(doneName, b.emitBoolLiteral(true, endSpan), endSpan),
+			incCur = b.emitIncrement(curName, 1, startSpan),
+			stepIf = b.emitIf(b.emitBinary(KEqual, b.emitVariable(curName, startSpan),
+				b.emitVariable(endName, endSpan), startSpan.merge(endSpan)), b.pushPool1(setDone), 1,
+				b.pushPool1(incCur), 1, span);
+		var prefixCount = name == "_" ? 1 : 2,
+			whileBodyCount = prefixCount + bodyCount,
+			whileBodyStart = b.reservePool(whileBodyCount),
+			offset = 0;
+		if (name != "_")
+			b.setPool(whileBodyStart + offset++,
+				b.emitVarDeclaration(name, AstType.IntType, b.emitVariable(curName, nameSpan), nameSpan, nameSpan));
+		b.setPool(whileBodyStart + offset++, stepIf);
+		for (i in 0...bodyCount)
+			b.setPool(whileBodyStart + offset + i, b.poolAt(bodyStart + i));
+		var loop = b.emitWhile(b.emitUnary(KNot, b.emitVariable(doneName, span), span), whileBodyStart,
+			whileBodyCount, span);
+		var outerStart = b.reservePool(4);
+		b.setPool(outerStart, curDecl);
+		b.setPool(outerStart + 1, endDecl);
+		b.setPool(outerStart + 2, doneDecl);
+		b.setPool(outerStart + 3, loop);
+		return b.emitIf(b.emitBoolLiteral(true, span), outerStart, 4, 0, 0, span);
 	}
 
 	function parseVoidLoop():AstStmtId {
@@ -3351,11 +3418,24 @@ class Parser {
 		}
 	}
 
-	function parseExpr():AstExprId {
+	function parseExpr():AstExprId
+		return parseExprFrom(parseNullCoalesce());
+
+	function parseExprFromOr(expression:AstExprId):AstExprId
+		return parseExprFrom(parseNullCoalesceFrom(expression));
+
+	function parseExprFrom(expression:AstExprId):AstExprId {
 		var b = activeBuilder;
-		var expression = parseNullCoalesce();
 		if (match(TokenKind.Question)) {
-			var whenTrue = parseConditionalOperand();
+			ternaryWhenTrueStarts.push(position - 1);
+			var whenTrue:AstExprId;
+			try {
+				whenTrue = parseConditionalOperand();
+			} catch (error:haxe.Exception) {
+				ternaryWhenTrueStarts.pop();
+				throw error;
+			}
+			ternaryWhenTrueStarts.pop();
 			consume(TokenKind.Colon);
 			var whenFalse = parseConditionalOperand();
 			expression = b.emitConditional(expression, whenTrue, whenFalse,
@@ -3442,15 +3522,22 @@ class Parser {
 		return b.emitBlockExpression(start, bindings.length, val, span);
 	}
 
-	function parseNullCoalesce():AstExprId {
+	function parseNullCoalesce():AstExprId
+		return parseNullCoalesceFrom(parseOr());
+
+	function parseNullCoalesceFrom(expression:AstExprId):AstExprId {
 		var b = activeBuilder;
-		var expression = parseOr();
 		if (check(TokenKind.Dot) && peekKind(1) == TokenKind.Dot && peekKind(2) == TokenKind.Dot) {
 			advance();
 			advance();
 			advance();
 			var end = parseOr();
 			expression = b.emitRange(expression, end, b.exprSpanAt(expression).merge(b.exprSpanAt(end)));
+		} else if (match(TokenKind.DotDotEquals)) {
+			var end = parseOr(),
+				endSpan = b.exprSpanAt(end);
+			expression = b.emitRange(expression, b.emitBinary(KAdd, end, b.emitIntLiteral(1, endSpan), endSpan),
+				b.exprSpanAt(expression).merge(endSpan));
 		}
 		if (match(TokenKind.NullCoalesce)) {
 			var fallback = parseNullCoalesce(),
@@ -5010,7 +5097,8 @@ class Parser {
 				case TokenKind.RightParen, TokenKind.RightBracket, TokenKind.RightBrace, TokenKind.Comma, TokenKind.Eof:
 					return false;
 				case TokenKind.Question:
-					conditionals++;
+					if (row < tokenCount && !isUnconditionalPostfixQuestionNext(kindAt(row)))
+						conditionals++;
 				case TokenKind.Colon:
 					if (conditionals-- == 0)
 						return false;
@@ -5032,7 +5120,8 @@ class Parser {
 			savedIfStart = statementIfStart,
 			savedBody = b.pushMark(),
 			savedStmtLen = stmtStack.length,
-			savedExprLen = exprStack.length;
+			savedExprLen = exprStack.length,
+			savedTernaryLen = ternaryWhenTrueStarts.length;
 		// The caller parses a statement when this fails, so an `if` that opens the expression may be a statement `if`.
 		statementIfStart = check(TokenKind.If) ? position : -1;
 		try {
@@ -5047,6 +5136,7 @@ class Parser {
 			b.rewindMark(savedBody);
 			stmtStack.truncate(savedStmtLen);
 			exprStack.truncate(savedExprLen);
+			ternaryWhenTrueStarts.truncate(savedTernaryLen);
 			return AstExprId.NONE;
 		}
 	}
@@ -5168,6 +5258,11 @@ class Parser {
 				expression = b.emitBlockExpression(stmtStart, 1, res, fullSpan);
 				continue;
 			}
+			if (check(TokenKind.Question) && isPostfixQuestion()) {
+				var qSpan = spanOf(advance());
+				expression = b.emitPropagate(expression, b.exprSpanAt(expression).merge(qSpan));
+				continue;
+			}
 			if (match(TokenKind.Increment) || match(TokenKind.Decrement)) {
 				var end = spanOf(previous()),
 					delta = kindOf(previous()) == TokenKind.Increment ? 1 : -1;
@@ -5177,6 +5272,87 @@ class Parser {
 			break;
 		}
 		return expression;
+	}
+
+	/** Tokens that cannot start a ternary `then` expression, so a `?` immediately before one is always postfix `?`. */
+	static function isUnconditionalPostfixQuestionNext(kind:TokenKind):Bool
+		return switch kind {
+			case TokenKind.Semicolon, TokenKind.Comma, TokenKind.RightParen, TokenKind.RightBracket,
+				TokenKind.RightBrace, TokenKind.Colon, TokenKind.Eof, TokenKind.Else, TokenKind.Catch, TokenKind.In,
+				TokenKind.While, TokenKind.Case, TokenKind.Default, TokenKind.Plus, TokenKind.Star, TokenKind.Slash,
+				TokenKind.Percent, TokenKind.EqualEqual, TokenKind.NotEqual, TokenKind.Less, TokenKind.Greater,
+				TokenKind.LessEqual, TokenKind.GreaterEqual, TokenKind.AndAnd, TokenKind.OrOr, TokenKind.Ampersand,
+				TokenKind.Pipe, TokenKind.Caret, TokenKind.NullCoalesce, TokenKind.Dot, TokenKind.QuestionDot,
+				TokenKind.DotDotEquals, TokenKind.Assign, TokenKind.PlusAssign, TokenKind.MinusAssign,
+				TokenKind.StarAssign, TokenKind.SlashAssign, TokenKind.PercentAssign, TokenKind.AndAssign,
+				TokenKind.OrAssign, TokenKind.XorAssign, TokenKind.Question, TokenKind.Arrow:
+				true;
+			default:
+				false;
+		};
+
+	/**
+	 * Whether the `?` at the current token is postfix error propagation (`expr?`) rather than the start of a ternary
+	 * conditional (`cond ? thenExpr : elseExpr`).
+	 */
+	function isPostfixQuestion():Bool {
+		var next = peekKind(1);
+		if (isUnconditionalPostfixQuestionNext(next))
+			return true;
+		var ambiguous = next == TokenKind.Minus || next == TokenKind.LeftParen || next == TokenKind.LeftBracket
+			|| (next == TokenKind.Identifier && textOf(ahead(1)) == "is");
+		if (!ambiguous)
+			return false;
+		var neededColons = countEnclosingTernaryAtSameDepth() + 1;
+		var depth = 0, colons = 0, row = position + 1;
+		while (row < tokenCount) {
+			var kind = kindAt(row++);
+			if (depth > 0) {
+				switch kind {
+					case TokenKind.LeftParen, TokenKind.LeftBracket, TokenKind.LeftBrace: depth++;
+					case TokenKind.RightParen, TokenKind.RightBracket, TokenKind.RightBrace: depth--;
+					default:
+				}
+				continue;
+			}
+			switch kind {
+				case TokenKind.LeftParen, TokenKind.LeftBracket, TokenKind.LeftBrace:
+					depth++;
+				case TokenKind.Semicolon, TokenKind.Comma, TokenKind.RightParen, TokenKind.RightBracket,
+					TokenKind.RightBrace, TokenKind.Else, TokenKind.Catch, TokenKind.Case, TokenKind.Default,
+					TokenKind.Eof:
+					return true;
+				case TokenKind.Colon:
+					colons++;
+					if (colons >= neededColons)
+						return false;
+				default:
+			}
+		}
+		return true;
+	}
+
+	/** Counts how many enclosing ternary `then` branches are open at the current bracket depth. */
+	function countEnclosingTernaryAtSameDepth():Int {
+		var count = 0;
+		for (startPos in ternaryWhenTrueStarts) {
+			var depth = 0, row = startPos + 1, sameDepth = true;
+			while (row < position) {
+				switch kindAt(row++) {
+					case TokenKind.LeftParen, TokenKind.LeftBracket, TokenKind.LeftBrace: depth++;
+					case TokenKind.RightParen, TokenKind.RightBracket, TokenKind.RightBrace:
+						depth--;
+						if (depth < 0) {
+							sameDepth = false;
+							break;
+						}
+					default:
+				}
+			}
+			if (sameDepth && depth == 0)
+				count++;
+		}
+		return count;
 	}
 
 	/**
@@ -5723,8 +5899,8 @@ class Parser {
 	 */
 	function integerLiteralCol(token:TokenId, negative:Bool, span:SourceSpan):AstExprId {
 		var b = activeBuilder;
-		var hexadecimal = isHexIntegerToken(token),
-			limit = hexadecimal && !negative ? UINT32_MAX : negative ? INT32_MAGNITUDE_MIN : INT32_MAX,
+		var bitLiteral = isHexIntegerToken(token) || isBinaryIntegerToken(token),
+			limit = bitLiteral && !negative ? UINT32_MAX : negative ? INT32_MAGNITUDE_MIN : INT32_MAX,
 			magnitude = parseIntegerMagnitude(token),
 			signed = negative ? Int64.neg(magnitude) : magnitude;
 		if (Int64.compare(magnitude, ZERO) < 0) {
@@ -5734,7 +5910,7 @@ class Parser {
 		}
 		if (Int64.compare(magnitude, limit) > 0)
 			return b.emitInt64Literal(signed.high, signed.low, span);
-		if (hexadecimal && !negative && Int64.compare(signed, INT32_MAX) > 0)
+		if (bitLiteral && !negative && Int64.compare(signed, INT32_MAX) > 0)
 			return b.emitHexBitsLiteral(Int64.toInt(Int64.sub(signed, UINT32_RANGE)), span);
 		return b.emitIntLiteral(Int64.toInt(signed), span);
 	}
@@ -5751,22 +5927,33 @@ class Parser {
 	function isHexIntegerToken(token:TokenId):Bool
 		return StringTools.startsWith(textOf(token), "0x") || StringTools.startsWith(textOf(token), "0X");
 
+	function isBinaryIntegerToken(token:TokenId):Bool
+		return StringTools.startsWith(textOf(token), "0b") || StringTools.startsWith(textOf(token), "0B");
+
 	/**
-	 * The value of the digits of `token`, decimal or hexadecimal, read in place. A hexadecimal literal of up to 64 bits is
-	 * those bits, so its magnitude may be negative; a decimal one beyond the signed 64-bit range is outside it.
+	 * The value of the digits of `token`, decimal, hexadecimal, or binary, read in place. A hexadecimal or binary literal of
+	 * up to 64 bits is those bits, so its magnitude may be negative; a decimal one beyond the signed 64-bit range is outside it.
 	 */
 	function parseIntegerMagnitude(token:TokenId):Int64 {
-		var hexadecimal = isHexIntegerToken(token), normalized = normalizeNumericLiteral(textOf(token)), value = ZERO;
-		for (index in (hexadecimal ? 2 : 0)...normalized.length) {
-			var code = StringTools.fastCodeAt(normalized, index),
-				digit = code >= "0".code
+		var hexadecimal = isHexIntegerToken(token),
+			binary = isBinaryIntegerToken(token),
+			normalized = normalizeNumericLiteral(textOf(token)),
+			value = ZERO;
+		for (index in (hexadecimal || binary ? 2 : 0)...normalized.length) {
+			var code = StringTools.fastCodeAt(normalized, index);
+			if (binary) {
+				if (Int64.compare(Int64.ushr(value, 63), ZERO) != 0)
+					fail(token, 'Integer literal "${textOf(token)}" is outside the supported range');
+				value = Int64.or(Int64.shl(value, 1), Int64.ofInt(code - "0".code));
+			} else if (hexadecimal) {
+				var digit = code >= "0".code
 					&& code <= "9".code ? code - "0".code : code >= "A".code
 					&& code <= "F".code ? code - "A".code + 10 : code - "a".code + 10;
-			if (hexadecimal) {
 				if (Int64.compare(Int64.ushr(value, 60), ZERO) != 0)
 					fail(token, 'Integer literal "${textOf(token)}" is outside the supported range');
 				value = Int64.or(Int64.shl(value, 4), Int64.ofInt(digit));
 			} else {
+				var digit = code - "0".code;
 				if (Int64.compare(value, DECIMAL_STEP_LIMIT) > 0)
 					fail(token, 'Integer literal "${textOf(token)}" is outside the supported range');
 				value = Int64.add(Int64.mul(value, Int64.ofInt(10)), Int64.ofInt(digit));

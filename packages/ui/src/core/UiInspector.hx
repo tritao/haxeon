@@ -278,22 +278,16 @@ class UiInspector {
 internal class UiNodeEffectInfo {
 	public final effectDescriptions:Array<String>;
 	public final backdropEffectDescriptions:Array<String>;
-	public final backdropEffectPasses:Int;
-	public final maskPasses:Int;
 	public final isolationReasons:Array<String>;
-	public final estimatedIntermediateTargets:Int;
 
 	public function new(effectDescriptions:Array<String> = null,
-			backdropEffectDescriptions:Array<String> = null, backdropEffectPasses:Int = 0,
-			maskPasses:Int = 0, isolationReasons:Array<String> = null,
-			estimatedIntermediateTargets:Int = 0) {
+			backdropEffectDescriptions:Array<String> = null, public final backdropEffectPasses:Int = 0,
+			public final maskPasses:Int = 0, isolationReasons:Array<String> = null,
+			public final estimatedIntermediateTargets:Int = 0) {
 		this.effectDescriptions = effectDescriptions == null ? [] : effectDescriptions.copy();
 		this.backdropEffectDescriptions = backdropEffectDescriptions == null
 			? [] : backdropEffectDescriptions.copy();
-		this.backdropEffectPasses = backdropEffectPasses;
-		this.maskPasses = maskPasses;
 		this.isolationReasons = isolationReasons == null ? [] : isolationReasons.copy();
-		this.estimatedIntermediateTargets = estimatedIntermediateTargets;
 	}
 }
 

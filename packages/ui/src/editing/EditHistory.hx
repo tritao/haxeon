@@ -327,7 +327,7 @@ class EditOperation {
 	 * An operation `label` that `apply` performs and `undo` reverses; `merge` may fold a later operation with the same
 	 * `coalesceKey` into this one.
 	 */
-	public function new(label:String, @:escaping apply:Void->Void, @:escaping undo:Void->Void,
+	public function new(label:String, escaping apply:Void->Void, escaping undo:Void->Void,
 			?coalesceKey:String, ?merge:EditOperation->Bool, ?mergeData:Dynamic,
 			?estimatedRetainedBytes:Int = 256, affectsPersistence:Bool = true) {
 		if (label == null || label.isEmpty() || apply == null || undo == null)
@@ -362,7 +362,7 @@ class EditOperation {
 	 * The merge callback can use this to keep the original undo point while
 	 * extending the operation's final state.
 	 */
-	public function replaceActions(@:escaping apply:Void->Void, @:escaping undo:Void->Void):Void {
+	public function replaceActions(escaping apply:Void->Void, escaping undo:Void->Void):Void {
 		if (apply == null || undo == null)
 			throw Exception("Merged edit actions cannot be null");
 		applyAction = apply;
@@ -383,7 +383,6 @@ class EditOperation {
 
 /** Collects several already-applied edits into one undoable history entry. */
 class EditTransaction {
-	final history:EditHistory;
 
 	/** What the compound edit is called in menus. */
 	public final label:String;
@@ -394,8 +393,7 @@ class EditTransaction {
 	var closed:Bool;
 
 	@:allow(haxeon.ui.editing.EditHistory)
-	private function new(history:EditHistory, label:String, coalesceKey:Null<String>) {
-		this.history = history;
+	private function new(final history:EditHistory, label:String, coalesceKey:Null<String>) {
 		this.label = label;
 		this.coalesceKey = coalesceKey;
 		operations = [];

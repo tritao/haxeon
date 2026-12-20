@@ -16,15 +16,13 @@ import std.bytes.Bytes;
 	shared NativeKit event pump: nothing here blocks, polls or owns a thread.
 **/
 class NativeKitHttpTransport implements HttpTransport {
-	final events:EventPump;
 	final client:HttpClient;
 
 	/**
 		`allowHttp` admits plain HTTP so tests and local gateways can run without TLS. Throws a
 		`NativeKitException` where the platform has no HTTP client.
 	**/
-	public function new(events:EventPump, allowHttp:Bool = false) {
-		this.events = events;
+	public function new(final events:EventPump, allowHttp:Bool = false) {
 		client = switch HttpClient.create(events, allowHttp) {
 			case Ok(created): created;
 			case Err(error): throw NativeKitException(error, "NativeKitHttpTransport.new", 0);

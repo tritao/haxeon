@@ -28,14 +28,8 @@ class RpcClient {
 	/** Whether reconnecting is paused while offline until `retryNow` resumes it. */
 	public var paused(default, null):Bool = false;
 
-	final connector:RpcConnector;
-	final time:TimeSource;
 	final random:Void->Float;
-	final options:RpcPeerOptions;
 	final ready:(RpcConnection, Int, Array<String>) -> Void;
-	final baseBackoffMs:Int;
-	final maxBackoffMs:Int;
-	final connectTimeoutMs:Int;
 	var ceiling:Array<String>;
 	var retryStep:Float;
 	var retryAt:Instant;
@@ -53,20 +47,15 @@ class RpcClient {
 	 * agreed. Retries wait from `baseBackoffMs`, doubling up to `maxBackoffMs`; an attempt gives up after
 	 * `connectTimeoutMs`.
 	 */
-	public function new(connector:RpcConnector, time:TimeSource, @:escaping random:Void->Float, options:RpcPeerOptions,
-			@:escaping ready:(RpcConnection, Int, Array<String>) -> Void, baseBackoffMs:Int = 100,
-			maxBackoffMs:Int = 10000,
-			connectTimeoutMs:Int = 10000) {
+	public function new(final connector:RpcConnector, final time:TimeSource, escaping random:Void->Float,
+			final options:RpcPeerOptions,
+			escaping ready:(RpcConnection, Int, Array<String>) -> Void, final baseBackoffMs:Int = 100,
+			final maxBackoffMs:Int = 10000,
+			final connectTimeoutMs:Int = 10000) {
 		if (baseBackoffMs < 1 || maxBackoffMs < baseBackoffMs || connectTimeoutMs < 1)
 			throw Exception("Invalid RPC reconnect limits");
-		this.connector = connector;
-		this.time = time;
 		this.random = random;
-		this.options = options;
 		this.ready = ready;
-		this.baseBackoffMs = baseBackoffMs;
-		this.maxBackoffMs = maxBackoffMs;
-		this.connectTimeoutMs = connectTimeoutMs;
 		ceiling = options.offered();
 		retryStep = baseBackoffMs;
 		var now = time.now();
@@ -241,11 +230,9 @@ class RpcClient {
 		try
 			pending = connector.connect(result -> {
 				if (generation != token || state != Connecting || !time.now().isBefore(connectDeadline)) {
-					switch result {
-						case Ok(transport):
-							if (transport != activeTransport)
-								transport.close();
-						case Err(_):
+					if (result is Ok(transport)) {
+						if (transport != activeTransport)
+							transport.close();
 					}
 					return;
 				}

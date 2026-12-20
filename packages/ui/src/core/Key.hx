@@ -35,8 +35,6 @@ class Slot {
 	public final depth:Int;
 
 	/* FNV-1a over the UTF-8 bytes of the path: each ancestor's segment, `byteLength:key|`. */
-	final hash:Int;
-	final table:KeyTable;
 
 	/* The prune that last found a kept node path below it. */
 	var mark:Int = 0;
@@ -45,12 +43,10 @@ class Slot {
 	public static function root():Slot
 		return Slot(null, "", 0, FnvOffset, KeyTable());
 
-	function new(parent:Null<Slot>, key:String, depth:Int, hash:Int, table:KeyTable) {
+	function new(parent:Null<Slot>, key:String, depth:Int, final hash:Int, final table:KeyTable) {
 		this.parent = parent;
 		this.key = key;
 		this.depth = depth;
-		this.hash = hash;
-		this.table = table;
 	}
 
 	/** The slot `key` names within this one, made once and reused while its tree keeps it. */

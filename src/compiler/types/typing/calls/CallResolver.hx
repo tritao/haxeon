@@ -564,6 +564,7 @@ class CallResolver {
 		return switch compiler.types.Monomorphs.follow(type) {
 			case TInt: {module: StdlibNames.INT_METHODS, kind: "Int"};
 			case TFloat: {module: StdlibNames.FLOAT_METHODS, kind: "Float"};
+			case TNativeScalar("f32"): {module: StdlibNames.FLOAT32_METHODS, kind: "Float32"};
 			case TInt64: {module: StdlibNames.INT64_METHODS, kind: "Int64"};
 			default: null;
 		};

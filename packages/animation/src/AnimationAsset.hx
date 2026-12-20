@@ -59,7 +59,6 @@ class AnimationAsset {
 	/** Non-fatal import diagnostics, such as unsupported features that were skipped. */
 	public final warnings:Array<String> = [];
 
-	final owner:Ownedak_asset_handle;
 	var disposed:Bool = false;
 
 	/** Loads a .gltf or .glb file; relative buffers and images resolve beside it. */
@@ -78,8 +77,7 @@ class AnimationAsset {
 		return AnimationAsset(loaded.out_asset);
 	}
 
-	function new(owner:Ownedak_asset_handle) {
-		this.owner = owner;
+	function new(final owner:Ownedak_asset_handle) {
 		var handle = owner.borrow();
 		var info = new ak_asset_info();
 		info.struct_size = ak_asset_info.byteSize();

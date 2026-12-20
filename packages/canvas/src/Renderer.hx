@@ -9,11 +9,9 @@ import nativekit.ffi.NativeKitTypes;
 
 /** Typed renderer facade for retained UI display lists. */
 class Renderer implements Disposable {
-	var value:nkcanvas_renderer;
 	var disposed:Bool;
 
-	private function new(value:nkcanvas_renderer) {
-		this.value = value;
+	private function new(var value:nkcanvas_renderer) {
 		disposed = false;
 	}
 

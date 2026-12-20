@@ -27,11 +27,6 @@ class RpcConnection {
 	 */
 	public private(set) var closeError:Null<RpcError>;
 
-	final transport:MessageTransport;
-	final time:TimeSource;
-	final maxMessageBytes:Int;
-	final maxCalls:Int;
-	final maxQueuedBytes:Int;
 	final handlers:Map<String, (Bytes, RpcRequestState) -> Void> = [];
 	final notifications:Map<Int, Bytes -> Void> = [];
 	var pending:Map<Int, PendingCall> = [];
@@ -52,19 +47,15 @@ class RpcConnection {
 	 * A connection over `transport`, reading deadlines from `time` (`MonotonicTime.shared`, or a test's `ManualTime`). It refuses a message over
 	 * `maxMessageBytes`, more than `maxCalls` calls in flight, and more than `maxQueuedBytes` bytes waiting to be sent.
 	 */
-	public function new(transport:MessageTransport, time:TimeSource, maxMessageBytes:Int = 4 * 1024 * 1024,
-			maxCalls:Int = 256,
-			maxQueuedBytes:Int = 8 * 1024 * 1024) {
+	public function new(final transport:MessageTransport, final time:TimeSource,
+			final maxMessageBytes:Int = 4 * 1024 * 1024,
+			final maxCalls:Int = 256,
+			final maxQueuedBytes:Int = 8 * 1024 * 1024) {
 		if (maxMessageBytes < 128
 			|| maxCalls < 1
 			|| maxQueuedBytes < maxMessageBytes
 			|| maxQueuedBytes > 0x7fffffff - maxMessageBytes)
 			throw Exception("Invalid RPC connection limits");
-		this.transport = transport;
-		this.time = time;
-		this.maxMessageBytes = maxMessageBytes;
-		this.maxCalls = maxCalls;
-		this.maxQueuedBytes = maxQueuedBytes;
 	}
 
 	/** Whether the connection and its transport are open. */
@@ -100,7 +91,7 @@ class RpcConnection {
 	 * already handled.
 	 */
 	public function register<Request, Response>(method:RpcMethod<Request, Response>,
-			@:escaping handler:(Request, RpcContext<Response>) -> Void):Void {
+			escaping handler:(Request, RpcContext<Response>) -> Void):Void {
 		installRoutes([@:privateAccess method.route(handler, finish)]);
 	}
 
@@ -129,8 +120,8 @@ class RpcConnection {
 	 * Handles the peer's notifications `id` with `handler`, decoding each with `decode`; one that does not decode
 	 * closes the connection. Throws when `id` is not positive or is already handled.
 	 */
-	public function onNotification<T>(id:Int, @:escaping decode:Bytes->Result<T, WireError>,
-			@:escaping handler:T->Void):Void {
+	public function onNotification<T>(id:Int, escaping decode:Bytes->Result<T, WireError>,
+			escaping handler:T->Void):Void {
 		if (id <= 0 || notifications.exists(id))
 			throw Exception("Invalid or duplicate notification id");
 		notifications.set(id, bytes -> switch decode(bytes) {

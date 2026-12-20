@@ -405,8 +405,6 @@ class LayoutSession implements Disposable {
 
 /** Cumulative render plan compile and reuse counts, with the reason for each compile. */
 internal class RenderPlanReuse {
-	public final compiles:Float;
-	public final reuses:Float;
 	/** The session's layout changed. */
 	public final missEpoch:Float;
 	/** The frame size, scale, target or load mode changed. */
@@ -420,11 +418,10 @@ internal class RenderPlanReuse {
 	/** The first plan, or one not yet confirmed by a second identical build. */
 	public final missUnsettled:Float;
 
-	public function new(compiles:Float, reuses:Float, missEpoch:Float, missFrame:Float, missLists:Float,
+	public function new(public final compiles:Float, public final reuses:Float, missEpoch:Float, missFrame:Float,
+			missLists:Float,
 			missDependencies:Float, missAtlas:Float,
 			missUnsettled:Float) {
-		this.compiles = compiles;
-		this.reuses = reuses;
 		this.missEpoch = missEpoch;
 		this.missFrame = missFrame;
 		this.missLists = missLists;

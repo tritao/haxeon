@@ -397,7 +397,6 @@ struct ComboBox<T:Equatable> implements Stateful<ComboBoxState<T>> implements Eq
  * active option.
  */
 class ComboBoxState<T> implements Observable {
-	internal var value:T;
 
 	/** The label of the selection the query last followed. */
 	internal var label:String;
@@ -412,8 +411,7 @@ class ComboBoxState<T> implements Observable {
 	/** The open list's option rows, so the field's keys can move focus into the list. */
 	@:unobservable internal final popupLink = SelectionPopupLink();
 
-	internal function new(value:T, label:String) {
-		this.value = value;
+	internal function new(internal var value:T, label:String) {
 		given = value;
 		this.label = label;
 		query = label;

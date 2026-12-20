@@ -63,7 +63,8 @@ class InlineConstantEvaluator {
 		if (value == null || !b.exprTypeAt(id).match(TNativeScalar("f32")))
 			return value;
 		var rounded = switch value {
-			case InlineConstantValue.Floating(number): NativeTypeDescriptor.float32DefaultValue(number);
+			case InlineConstantValue.Floating(number): !Math.isFinite(number)
+				? number : NativeTypeDescriptor.float32DefaultValue(number);
 			case InlineConstantValue.Integer(number): NativeTypeDescriptor.float32DefaultValue(number);
 			default: null;
 		};
@@ -167,7 +168,8 @@ class InlineConstantEvaluator {
 		if (value == null || !expression.type.match(TNativeScalar("f32")))
 			return value;
 		var rounded = switch value {
-			case InlineConstantValue.Floating(number): NativeTypeDescriptor.float32DefaultValue(number);
+			case InlineConstantValue.Floating(number): !Math.isFinite(number)
+				? number : NativeTypeDescriptor.float32DefaultValue(number);
 			case InlineConstantValue.Integer(number): NativeTypeDescriptor.float32DefaultValue(number);
 			default: null;
 		};

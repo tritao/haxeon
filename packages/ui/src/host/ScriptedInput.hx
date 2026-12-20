@@ -260,13 +260,6 @@ private enum ScriptedEvent {
 
 /** An event with the seconds after the script starts it is due at, and its place in the script for equal times. */
 private class TimedEvent {
-	public final at:Float;
-	public final order:Int;
-	public final event:ScriptedEvent;
 
-	public function new(at:Float, order:Int, event:ScriptedEvent) {
-		this.at = at;
-		this.order = order;
-		this.event = event;
-	}
+	public function new(public final at:Float, public final order:Int, public final event:ScriptedEvent) {}
 }

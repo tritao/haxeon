@@ -38,7 +38,7 @@ class DockWorkspaceModel implements Observable {
 	}
 
 	/** Registers a change listener and returns a cleanup callback. */
-	public function listen(@:escaping callback:Void->Void):Void->Void {
+	public function listen(escaping callback:Void->Void):Void->Void {
 		if (callback == null || listeners.contains(callback))
 			return () -> {};
 		listeners.push(callback);

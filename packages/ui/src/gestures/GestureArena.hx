@@ -7,7 +7,6 @@ import haxeon.ui.core.UiEvent;
 import haxeon.ui.gestures.GestureRecognizer;
 
 private class GestureSequence {
-	public final target:NodeId;
 	public final pointerId:Int;
 	public final startX:Float;
 	public final startY:Float;
@@ -23,8 +22,7 @@ private class GestureSequence {
 	public var pinch:Null<PinchState>;
 	public final tracker:VelocityTracker;
 
-	public function new(target:NodeId, event:UiEvent, recognizers:Array<GestureRecognizer>) {
-		this.target = target;
+	public function new(public final target:NodeId, event:UiEvent, recognizers:Array<GestureRecognizer>) {
 		pointerId = event.pointerId;
 		x = event.x;
 		startX = x;
@@ -43,22 +41,15 @@ private class GestureSequence {
 }
 
 private class PinchState {
-	public final first:GestureSequence;
-	public final second:GestureSequence;
-	public final recognizers:Array<PinchRecognizer>;
-	public final startDistance:Float;
 	public final startFocusX:Float;
 	public final startFocusY:Float;
 	public var scale:Float;
 	public var focusX:Float;
 	public var focusY:Float;
 
-	public function new(first:GestureSequence, second:GestureSequence, recognizers:Array<PinchRecognizer>,
-			startDistance:Float) {
-		this.first = first;
-		this.second = second;
-		this.recognizers = recognizers;
-		this.startDistance = startDistance;
+	public function new(public final first:GestureSequence, public final second:GestureSequence,
+			public final recognizers:Array<PinchRecognizer>,
+			public final startDistance:Float) {
 		focusX = (first.x + second.x) * 0.5;
 		startFocusX = focusX;
 		focusY = (first.y + second.y) * 0.5;
@@ -68,17 +59,9 @@ private class PinchState {
 }
 
 private class LastTap {
-	public final target:NodeId;
-	public final x:Float;
-	public final y:Float;
-	public final time:Float;
 
-	public function new(target:NodeId, x:Float, y:Float, time:Float) {
-		this.target = target;
-		this.x = x;
-		this.y = y;
-		this.time = time;
-	}
+	public function new(public final target:NodeId, public final x:Float, public final y:Float,
+			public final time:Float) {}
 }
 
 /** Frame-ticked Haxe gesture arena shared by rebuilt GestureDetector views. */

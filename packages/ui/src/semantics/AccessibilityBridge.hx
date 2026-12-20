@@ -21,7 +21,6 @@ import std.bytes.Bytes;
 internal class AccessibilityBridge implements Disposable {
 	/** Multiplies bounds into the surface's native coordinates. */
 	public var coordinateScale:Float = 1.0;
-	final surface:Surface;
 	/** Whether the native tree holds the records yet: the first send sends them all. */
 	var sentOnce:Bool = false;
 	/** The scale the records were sent with; another scale moves every node's native bounds. */
@@ -37,10 +36,9 @@ internal class AccessibilityBridge implements Disposable {
 	var disposed:Bool;
 
 	/** A bridge publishing to `surface`'s accessibility tree. */
-	public function new(surface:Surface) {
+	public function new(final surface:Surface) {
 		if (surface == null || surface.isDisposed())
 			throw Exception("Accessibility projection requires a live NativeKit surface");
-		this.surface = surface;
 		NativeKit.nk_surface_accessibility_clear_checked(surface.nativeHandle());
 		disposed = false;
 	}

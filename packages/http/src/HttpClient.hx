@@ -19,15 +19,11 @@ import nativekit.ffi.NativeKitTypes.Event;
 class HttpClient implements Disposable {
 	static final activeExchanges:Map<String, HttpExchange> = [];
 
-	final events:EventPump;
-	final owned:OwnedHttpClientHandle;
 	final exchanges:Array<HttpExchange> = [];
 	final shutdown:DisposalRegistration;
 	var disposed = false;
 
-	function new(events:EventPump, owned:OwnedHttpClientHandle) {
-		this.events = events;
-		this.owned = owned;
+	function new(final events:EventPump, final owned:OwnedHttpClientHandle) {
 		events.setHttpHandler(decodeEvent);
 		shutdown = events.registerShutdown(abandonAll);
 	}

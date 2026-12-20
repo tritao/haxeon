@@ -33,10 +33,10 @@ class MessageDialogOptions {
 	public function nativeValue():NativeMessageDialogOptions {
 		var value = NativeMessageDialogOptions {
 			struct_size = NativeMessageDialogOptions.byteSize(),
-			message = message,
-			title = title,
-			kind = kind,
-			buttons = buttons,
+			message,
+			title,
+			kind,
+			buttons,
 			yes_label = yesLabel,
 			checkbox_label = checkboxLabel
 		};

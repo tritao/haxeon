@@ -7,17 +7,15 @@ import haxeon.ui.docking.DockWorkspaceModel;
 
 /** Shared tab-drag controller that translates pointer geometry into model docks. */
 internal class DockWorkspaceInteraction implements Observable {
-	public final model:DockWorkspaceModel;
 	public private(set) var draggingPanelId:Null<String>;
 	public private(set) var preview:Null<DockDropPreview>;
 	/** Where a dragged tab can be dropped; build bookkeeping, not tracked like the drag. */
 	public final dropTargets:DockDropTargets = DockDropTargets();
 	var pointerId:Int;
 
-	public function new(model:DockWorkspaceModel) {
+	public function new(public final model:DockWorkspaceModel) {
 		if (model == null)
 			throw Exception("Dock interaction requires a workspace model");
-		this.model = model;
 		draggingPanelId = null;
 		preview = null;
 		pointerId = -1;
@@ -216,18 +214,11 @@ internal class DockPaneTargets implements Disposable {
 
 /** Current target and zone preview while a dock tab is being dragged. */
 internal class DockDropPreview {
-	public final sourcePanelId:String;
-	public final targetPanelId:String;
-	public final zone:DockDropZone;
-	public final outer:Bool;
 
-	public function new(sourcePanelId:String, targetPanelId:String, zone:DockDropZone, outer:Bool = false) {
+	public function new(public final sourcePanelId:String, public final targetPanelId:String,
+			public final zone:DockDropZone, public final outer:Bool = false) {
 		if (sourcePanelId == null || targetPanelId == null || zone == null)
 			throw Exception("Dock previews require source, target, and zone");
-		this.sourcePanelId = sourcePanelId;
-		this.targetPanelId = targetPanelId;
-		this.zone = zone;
-		this.outer = outer;
 	}
 
 	public function same(other:Null<DockDropPreview>):Bool
@@ -237,14 +228,10 @@ internal class DockDropPreview {
 
 /** Resolved render geometry that accepts a dock drop for one panel group. */
 internal class DockDropTarget {
-	public final targetPanelId:String;
-	public final node:RenderNode;
 
-	public function new(targetPanelId:String, node:RenderNode) {
+	public function new(public final targetPanelId:String, public final node:RenderNode) {
 		if (targetPanelId == null || targetPanelId.isEmpty() || node == null)
 			throw Exception("Dock drop targets require a target panel and render node");
-		this.targetPanelId = targetPanelId;
-		this.node = node;
 	}
 
 	public function contains(x:Float, y:Float):Bool
@@ -281,14 +268,10 @@ internal class DockDropTarget {
 
 /** Header geometry used to reorder tabs without materializing another dock. */
 internal class DockTabDropTarget {
-	public final targetPanelId:String;
-	public final node:RenderNode;
 
-	public function new(targetPanelId:String, node:RenderNode) {
+	public function new(public final targetPanelId:String, public final node:RenderNode) {
 		if (targetPanelId == null || targetPanelId.isEmpty() || node == null)
 			throw Exception("Tab drop targets require a target panel and render node");
-		this.targetPanelId = targetPanelId;
-		this.node = node;
 	}
 
 	public function contains(x:Float, y:Float):Bool

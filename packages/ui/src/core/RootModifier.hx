@@ -80,7 +80,7 @@ class RootModifier {
 	public function new() {}
 
 	/** Adds a listener after the root's own, as `RenderNode.on` would. */
-	public function on(kind:UiEventKind, @:escaping handler:UiEvent->Void,
+	public function on(kind:UiEventKind, escaping handler:UiEvent->Void,
 			phase:UiEventPhase = UiEventPhase.Bubble):RootModifier {
 		if (kind == null || handler == null) throw Exception("Modifier listeners require a kind and callback");
 		listeners.push(ModifierListener(kind, handler, phase));
@@ -88,7 +88,7 @@ class RootModifier {
 	}
 
 	/** Calls `handler` each time layout places the root. */
-	public function onResolved(@:escaping handler:ResolvedLayoutItem->Void):RootModifier {
+	public function onResolved(escaping handler:ResolvedLayoutItem->Void):RootModifier {
 		if (handler == null) throw Exception("Resolved geometry handlers cannot be null");
 		resolvedHandlers.push(handler);
 		return this;
@@ -98,7 +98,7 @@ class RootModifier {
 	 * Calls `handler` with the root each time this modifier is applied to it, after the body built it: how a caller learns
 	 * the root's ID, to focus it or to recognize it as an event's target.
 	 */
-	public function onRoot(@:escaping handler:ViewRoot->Void):RootModifier {
+	public function onRoot(escaping handler:ViewRoot->Void):RootModifier {
 		if (handler == null) throw Exception("Root handlers cannot be null");
 		rootHandlers.push(handler);
 		return this;
@@ -158,8 +158,6 @@ class RootModifier {
 
 /** What one application of a modifier changed on a root, and the values it replaced. */
 class AppliedModifier {
-	final modifier:RootModifier;
-	final root:RenderNode;
 	final width:LayoutAxis;
 	final height:LayoutAxis;
 	final positioning:LayoutPositioning;
@@ -181,9 +179,7 @@ class AppliedModifier {
 	@:allow(haxeon.ui.core.RootModifier) var handlerStart = 0;
 	@:allow(haxeon.ui.core.RootModifier) var resolvedStart = 0;
 
-	@:allow(haxeon.ui.core.RootModifier) function new(modifier:RootModifier, root:RenderNode) {
-		this.modifier = modifier;
-		this.root = root;
+	@:allow(haxeon.ui.core.RootModifier) function new(final modifier:RootModifier, final root:RenderNode) {
 		var style = root.style;
 		width = style.width;
 		height = style.height;
@@ -237,25 +233,17 @@ class AppliedModifier {
 }
 
 private class ModifiedView implements View {
-	final view:View;
-	final modifier:RootModifier;
 
-	public function new(view:View, modifier:RootModifier) {
-		this.view = view;
-		this.modifier = modifier;
-	}
+	public function new(final view:View, final modifier:RootModifier) {}
 
 	public function build(context:BuildContext):ViewRoot return context.build(view, modifier);
 }
 
 private class ModifierListener {
-	public final kind:UiEventKind;
 	public final handler:UiEvent->Void;
-	public final phase:UiEventPhase;
 
-	public function new(kind:UiEventKind, @:escaping handler:UiEvent->Void, phase:UiEventPhase) {
-		this.kind = kind;
+	public function new(public final kind:UiEventKind, escaping handler:UiEvent->Void,
+			public final phase:UiEventPhase) {
 		this.handler = handler;
-		this.phase = phase;
 	}
 }

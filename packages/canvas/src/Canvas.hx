@@ -508,13 +508,8 @@ typedef CompositeMode = NativeKitCanvas.CanvasCompositeMode;
 
 /** A rectangle `retainRectangles` keeps the path and paint of: where it is and its color, compared exactly. */
 internal struct PaintedRect implements Hashable {
-	final rect:Rect;
-	final color:Color;
 
-	public function new(rect:Rect, color:Color) {
-		this.rect = rect;
-		this.color = color;
-	}
+	public function new(final rect:Rect, final color:Color) {}
 }
 
 /** End-cap styles used by Canvas.stroke. */
@@ -675,25 +670,15 @@ private class WavyUnderlineCache {
 }
 
 private class WavePathEntry {
-	public final key:Int;
-	public final path:Path;
 	public var prev:Null<WavePathEntry> = null;
 	public var next:Null<WavePathEntry> = null;
 
-	public function new(key:Int, path:Path) {
-		this.key = key;
-		this.path = path;
-	}
+	public function new(public final key:Int, public final path:Path) {}
 }
 
 private class WavePaintEntry {
-	public final key:Color;
-	public final paint:Paint;
 	public var prev:Null<WavePaintEntry> = null;
 	public var next:Null<WavePaintEntry> = null;
 
-	public function new(key:Color, paint:Paint) {
-		this.key = key;
-		this.paint = paint;
-	}
+	public function new(public final key:Color, public final paint:Paint) {}
 }

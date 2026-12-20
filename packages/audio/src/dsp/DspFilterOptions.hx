@@ -35,9 +35,9 @@ class DspFilterOptions {
 	private function nativeValue():NativeDspFilterOptions {
 		var result = NativeDspFilterOptions {
 			struct_size = NativeDspFilterOptions.byteSize(),
-			type = type,
+			type,
 			cutoff_hz = cutoffHz,
-			resonance = resonance
+			resonance
 		};
 		return result;
 	}

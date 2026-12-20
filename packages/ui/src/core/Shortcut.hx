@@ -166,13 +166,6 @@ struct Shortcut implements Hashable {
 
 /** A key's stable name, as settings store shortcuts, and its label, as menus and tooltips show them. */
 private class NamedKey {
-	public final key:UiKey;
-	public final name:String;
-	public final label:String;
 
-	public function new(key:UiKey, name:String, label:String) {
-		this.key = key;
-		this.name = name;
-		this.label = label;
-	}
+	public function new(public final key:UiKey, public final name:String, public final label:String) {}
 }

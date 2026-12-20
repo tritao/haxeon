@@ -23,7 +23,6 @@ class AppShell implements View {
 	final topBar:Null<View>;
 	final bottomBar:Null<View>;
 	final sidebar:Null<View>;
-	final content:View;
 	final inspector:Null<View>;
 
 	/** The whole shell's box. */
@@ -36,11 +35,10 @@ class AppShell implements View {
 	 * A window's frame: `content` growing in the middle, with an optional `topBar` and `bottomBar` across it and
 	 * `sidebar` and `inspector` beside it. Throws without content.
 	 */
-	public function new(content:View, ?topBar:View, ?sidebar:View,
+	public function new(final content:View, ?topBar:View, ?sidebar:View,
 			?inspector:View, ?style:LayoutStyle, ?bodyStyle:LayoutStyle, ?bottomBar:View) {
 		if (content == null)
 			throw Exception("AppShell requires a content view");
-		this.content = content;
 		this.topBar = topBar;
 		this.bottomBar = bottomBar;
 		this.sidebar = sidebar;

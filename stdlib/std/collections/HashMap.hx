@@ -491,7 +491,6 @@ class HashMap<K:Hashable, V> {
  */
 @:generic
 @:noCompletion class HashMapKeyValueIterator<K:Hashable, V> {
-	final map:HashMap<K, V>;
 	final record:MapWalkRecord;
 	final keys:Array<K>;
 
@@ -501,8 +500,7 @@ class HashMap<K:Hashable, V> {
 	var position:Int;
 
 	/** An iterator over the entries of `map`. */
-	public function new(map:HashMap<K, V>) {
-		this.map = map;
+	public function new(final map:HashMap<K, V>) {
 		record = map.walkRecord();
 		var keys = map.keySlots, buckets = map.table, hashesAt = map.mask + 1;
 		if (keys == null) {

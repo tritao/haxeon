@@ -143,5 +143,5 @@ interface PropertyEditorExtension {
 	 * extension's type to commit an edit.
 	 */
 	function build(descriptor:PropertyDescriptor, value:PropertyValue,
-			context:BuildContext, enabled:Bool, @:escaping apply:PropertyValue->Void):View;
+			context:BuildContext, enabled:Bool, escaping apply:PropertyValue->Void):View;
 }

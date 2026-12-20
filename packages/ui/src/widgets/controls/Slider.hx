@@ -223,15 +223,13 @@ struct Slider implements Stateful<SliderState> implements Equatable {
 
 /** A slider's state while it is mounted: the value the user set, and whether a pointer is dragging the thumb. */
 class SliderState implements Observable {
-	internal var value:Float;
 
 	/** The caller's last value, which only a different value replaces. */
 	@:unobservable var given:Float;
 
 	@:unobservable internal var dragging = false;
 
-	internal function new(value:Float) {
-		this.value = value;
+	internal function new(internal var value:Float) {
 		given = value;
 	}
 

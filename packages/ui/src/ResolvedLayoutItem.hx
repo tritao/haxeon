@@ -15,7 +15,6 @@ class ResolvedLayoutItem {
 
 	/** The node it is the layout of. */
 	public final id:Int;
-	internal final flags:Int;
 
 	/** Its left edge, in layout coordinates: before `transform` maps it to the viewport. */
 	public final x:Float;
@@ -47,10 +46,9 @@ class ResolvedLayoutItem {
 	 */
 	public final shownText:Null<String>;
 
-	internal function new(id:Int, flags:Int, x:Float, y:Float, width:Float, height:Float,
+	internal function new(id:Int, internal final flags:Int, x:Float, y:Float, width:Float, height:Float,
 			clipBounds:Rect, contentBounds:Rect, transform:Transform2D, baseline:Float, ?shownText:String) {
 		this.id = id;
-		this.flags = flags;
 		this.x = x;
 		this.y = y;
 		this.width = width;

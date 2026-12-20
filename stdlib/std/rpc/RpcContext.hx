@@ -8,13 +8,11 @@ import std.bytes.Bytes;
  * handler works, which then answers nothing; neither undoes what the handler did.
  */
 class RpcContext<Response> {
-	final state:RpcRequestState;
 	final encode:Response->Bytes;
 	final complete:(Bytes, Null<RpcError>) -> Bool;
 
-	internal function new(state:RpcRequestState, @:escaping encode:Response->Bytes,
-			@:escaping complete:(Bytes, Null<RpcError>) -> Bool) {
-		this.state = state;
+	internal function new(final state:RpcRequestState, escaping encode:Response->Bytes,
+			escaping complete:(Bytes, Null<RpcError>) -> Bool) {
 		this.encode = encode;
 		this.complete = complete;
 	}

@@ -35,11 +35,11 @@ class WindowOptions {
 	public function nativeValue():NativeWindowOptions {
 		var value = NativeWindowOptions {
 			struct_size = NativeWindowOptions.byteSize(),
-			width = width,
-			height = height,
-			title = title,
-			flags = flags,
-			kind = kind
+			width,
+			height,
+			title,
+			flags,
+			kind
 		};
 		if (owner != null) value.owner = owner.nativeHandle();
 		return value;

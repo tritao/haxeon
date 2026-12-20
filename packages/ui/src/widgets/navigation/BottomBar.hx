@@ -61,7 +61,7 @@ struct BottomBar implements Component implements Equatable {
 	public final bottomInset:Float;
 
 	/** A bottom bar over `items` with `selected` current. */
-	public function new(items:Array<BottomBarItem>, selected:String, @:escaping onSelect:String->Void,
+	public function new(items:Array<BottomBarItem>, selected:String, escaping onSelect:String->Void,
 			?style:LayoutStyle,
 			bottomInset:Float = defaultBottomInset, ?styleId:String) {
 		this.styleId = styleId;

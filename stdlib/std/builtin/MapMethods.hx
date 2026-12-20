@@ -67,11 +67,9 @@ class MapMethods {
 	the value is read through `value`.
 **/
 class MapKeyValueIterator<K, V> {
-	final keys:Iterator<K>;
 	final value:K->V;
 
-	internal function new(keys:Iterator<K>, @:escaping value:K->V) {
-		this.keys = keys;
+	internal function new(final keys:Iterator<K>, escaping value:K->V) {
 		this.value = value;
 	}
 

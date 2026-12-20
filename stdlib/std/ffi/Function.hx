@@ -14,14 +14,12 @@ import std.ffi.FfiNatives.FunctionHandle;
 class Function {
 	static inline final SLOT_SIZE = 8;
 
-	final handle:FunctionHandle;
 	final arguments:Array<AbiType>;
 
 	/** The C type of the result. */
 	public final result:AbiType;
 
-	internal function new(handle:FunctionHandle, arguments:Array<AbiType>, result:AbiType) {
-		this.handle = handle;
+	internal function new(final handle:FunctionHandle, arguments:Array<AbiType>, result:AbiType) {
 		this.arguments = arguments.copy();
 		this.result = result;
 	}

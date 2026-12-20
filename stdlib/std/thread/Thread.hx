@@ -29,7 +29,7 @@ class Thread<T> {
 	/** Posted once the thread has left the runtime, after its function returned (nativeThreadSpawn). */
 	var exited:Null<hl.Abstract<"hl_semaphore">> = null;
 
-	function new(name:String, @:escaping run:Void->T, urgency:Null<ThreadUrgency>) {
+	function new(name:String, escaping run:Void->T, urgency:Null<ThreadUrgency>) {
 		this.name = name;
 		this.run = run;
 		this.urgency = urgency;
@@ -39,7 +39,7 @@ class Thread<T> {
 	 * Starts a thread named `name` running `run`; it ends when `run` returns. `urgency` says how soon the system should run its
 	 * work (`ThreadUrgency`); without it, the system schedules it as it does any thread.
 	 */
-	public static function spawn<T>(name:String, @:escaping run:Void->T, ?urgency:ThreadUrgency):Thread<T> {
+	public static function spawn<T>(name:String, escaping run:Void->T, ?urgency:ThreadUrgency):Thread<T> {
 		if (name == null || name.isEmpty() || run == null)
 			throw Exception("std.thread.Thread.spawn takes a name and a function");
 		var thread = Thread<T>(name, run, urgency);

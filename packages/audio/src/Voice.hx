@@ -17,11 +17,9 @@ class Voice implements Disposable {
 	public static inline var CURRENT_VOLUME:Float = -1.0;
 
 	final value:VoiceHandle;
-	final owned:OwnedVoiceHandle;
 	var disposed:Bool = false;
 
-	private function new(owned:OwnedVoiceHandle) {
-		this.owned = owned;
+	private function new(final owned:OwnedVoiceHandle) {
 		this.value = owned.borrow();
 	}
 

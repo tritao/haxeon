@@ -44,12 +44,12 @@ class SurfaceOptions {
 	public function nativeValue():NativeSurfaceOptions {
 		var value = NativeSurfaceOptions {
 			struct_size = NativeSurfaceOptions.byteSize(),
-			width = width,
-			height = height,
-			x = x,
-			y = y,
-			flags = flags,
-			api = api,
+			width,
+			height,
+			x,
+			y,
+			flags,
+			api,
 			major_version = majorVersion,
 			minor_version = minorVersion
 		};

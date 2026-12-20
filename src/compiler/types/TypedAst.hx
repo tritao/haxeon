@@ -181,6 +181,21 @@ enum ParameterOperation {
 	 */
 	NullComparison;
 
+	/**
+	 * A numeric or bitwise binary operator (`+`, `-`, `*`, `/`, `%`, `&`, `^`, `|`, `<<`, `>>`, `>>>`, `<`, `<=`) on a
+	 * constrained numeric type parameter (`Numeric`, `Signed`, `Integer`, `Floating`).
+	 */
+	NumericBinary(op:Int);
+
+	/** A numeric unary operator (`0`: unary `-` on `T:Signed`, `1`: bitwise `~` on `T:Integer`). */
+	NumericUnary(op:Int);
+
+	/** An integer literal coerced to a constrained numeric type parameter (`T:Numeric`). */
+	NumericIntLiteral(value:Int, target:CompilerType);
+
+	/** A floating-point literal coerced to a constrained floating-point type parameter (`T:Floating`). */
+	NumericFloatLiteral(value:Float, target:CompilerType);
+
 	/** `sizeof`, `alignof`, `offsetof` or `typeInfo` of a type: its layout or descriptor. */
 	LayoutQuery(kind:compiler.syntax.Ast.NativeLayoutQueryKind, type:CompilerType, field:Null<String>);
 

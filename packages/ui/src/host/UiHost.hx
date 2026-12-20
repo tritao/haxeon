@@ -49,13 +49,13 @@ class UiHost {
 	 * also reads its flags from the command line (`HostDiagnostics.withArguments`) and throws for one it cannot apply. A
 	 * failure of the application is a `UiHostError`, given to `options.onError` and then thrown.
 	 */
-	public static function run(@:escaping create:DesktopUiHostContext->UiApplication, options:UiHostOptions):Void {
+	public static function run(escaping create:DesktopUiHostContext->UiApplication, options:UiHostOptions):Void {
 		var runtimeOptions = configure(create, options);
 		Runtime.launch(runtime -> HostedUiApp(runtime, options, create), runtimeOptions);
 	}
 
 	/** Opens a UI application for a desktop runner that supplies ticks, such as live mode. */
-	public static function open(@:escaping create:DesktopUiHostContext->UiApplication,
+	public static function open(escaping create:DesktopUiHostContext->UiApplication,
 			options:UiHostOptions):AppLaunch {
 		var runtimeOptions = configure(create, options);
 		return Runtime.openApp(runtime -> HostedUiApp(runtime, options, create), runtimeOptions);
@@ -109,7 +109,7 @@ internal class HostedUiApp implements App {
 	var recording:Null<EventRecording>;
 	#end
 
-	public function new(runtime:Runtime, options:UiHostOptions, @:escaping create:DesktopUiHostContext->UiApplication) {
+	public function new(runtime:Runtime, options:UiHostOptions, escaping create:DesktopUiHostContext->UiApplication) {
 		this.options = options;
 		this.create = create;
 		logicalWidth = options.width;

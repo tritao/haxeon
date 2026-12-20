@@ -125,7 +125,7 @@ class GpuViewport implements View {
 		label);
 
 	/** Adds `handler` for events of `kind` on the viewport, and returns it, for chaining. */
-	public function on(kind:UiEventKind, @:escaping handler:UiEvent->Void):GpuViewport {
+	public function on(kind:UiEventKind, escaping handler:UiEvent->Void):GpuViewport {
 		if (kind == null
 			|| handler == null) throw Exception("GPU viewport handlers require an event kind and callback");
 		handlers.push({kind: kind, handler: handler});

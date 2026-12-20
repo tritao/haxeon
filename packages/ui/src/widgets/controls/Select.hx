@@ -293,7 +293,6 @@ struct Select<T:Equatable> implements Stateful<SelectState<T>> implements Equata
 
 /** A select's state while it is mounted: the value the user chose, and its list's opening and active option. */
 class SelectState<T> implements Observable {
-	internal var value:T;
 	internal var open:Bool = false;
 	internal var active:Int = -1;
 
@@ -303,8 +302,7 @@ class SelectState<T> implements Observable {
 	/** The open list's option rows, so the trigger's keys can move focus into the list. */
 	@:unobservable internal final popupLink = SelectionPopupLink();
 
-	internal function new(value:T) {
-		this.value = value;
+	internal function new(internal var value:T) {
 		given = value;
 	}
 

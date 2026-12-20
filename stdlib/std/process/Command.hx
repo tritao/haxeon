@@ -17,7 +17,6 @@ import std.process.ChildNatives;
  * `Command.shell` runs a command line through the system's shell instead.
  */
 class Command {
-	final program:String;
 	final arguments:Array<String> = [];
 	var workingDirectory:Null<String> = null;
 	final changedNames:Array<String> = [];
@@ -31,10 +30,9 @@ class Command {
 	var verbatim:Bool = false;
 
 	/** The program `program`, with no arguments yet. */
-	public function new(program:String) {
+	public function new(final program:String) {
 		if (program == null || program.isEmpty())
 			throw Exception("the program to run cannot be empty");
-		this.program = program;
 	}
 
 	/**

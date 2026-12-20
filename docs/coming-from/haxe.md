@@ -28,8 +28,15 @@ write throws, even a write at `a.length`. Append with `push`. For elements witho
 `String`, grow with `resize(length, fill)` and shrink with `truncate(length)`.
 
 Haxeon keeps Haxe's `new Type(...)` and `(get, set)` property syntax for compatibility, and adds shorter idiomatic forms:
-- **Optional `new`:** omit `new` when constructing a type — `Point(1, 2)`, `Map<String, Int>()`, or an object
-  initializer such as `LayoutStyle { childGap = 12 }`.
+- **Optional `new` and field punning:** omit `new` when constructing a type — `Point(1, 2)`, `Map<String, Int>()`, or an
+  object initializer such as `LayoutStyle { childGap = 12 }`. When a local or parameter matches the field name, write
+  `LayoutStyle { width, height }` instead of `LayoutStyle { width = width, height = height }`.
+- **Constructor parameter properties:** prefix constructor parameters with `var` or `final` (and optional visibility) to
+  declare and assign fields in one place — `public function new(public final id:Int, final title:String)`.
+- **Pattern `is` conditions:** test a single enum variant and bind its payload without a single-arm `switch` —
+  `if (result is Ok(value))`.
+- **`escaping` parameter modifier:** mark callbacks that outlive a call with `escaping` (`function listen(escaping cb:() -> Void)`)
+  instead of `@:escaping`.
 - **Modern properties:** write `public private(set) var count:Int = 0;` instead of `(default, null)`,
   `public var length:Int { get return items.length; }` for computed getters,
   `public var value:T { get return stored; set(v) { stored = v; } }` for read-write accessors, and

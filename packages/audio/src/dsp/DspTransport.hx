@@ -49,14 +49,9 @@ typedef DspRuntimeStatus = {
 
 /** Immutable prepared native score. Dispose retires it; collection occurs off callback. */
 class DspTransport implements Disposable {
-	final engine:DspEngine;
-	final id:Int64;
 	var disposed:Bool = false;
 	@:allow(haxeon.audio.dsp.DspEngine)
-	private function new(engine:DspEngine, id:Int64) {
-		this.engine = engine;
-		this.id = id;
-	}
+	private function new(final engine:DspEngine, final id:Int64) {}
 
 	/** Plays the score from `section` at `startFrame`. */
 	public function play(section:Int, startFrame:Int64):Void {

@@ -69,14 +69,9 @@ internal struct VirtualWindow implements Stateful<VirtualWindowState> implements
 	static final BeforeKey = Key("before");
 	static final AfterKey = Key("after");
 
-	final rows:VirtualRows;
-	final generation:Int;
 
 	/** A window over `rows`; a new `generation` describes rows that may differ, so the window builds them all. */
-	public function new(rows:VirtualRows, generation:Int) {
-		this.rows = rows;
-		this.generation = generation;
-	}
+	public function new(final rows:VirtualRows, final generation:Int) {}
 
 	public function kind():StyleType
 		return Kind;

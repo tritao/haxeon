@@ -16,6 +16,10 @@ class StdlibNames {
 	public static inline final EQUATABLE = "std.Equatable";
 	public static inline final HASHABLE = "std.Hashable";
 	public static inline final COMPARABLE = "std.Comparable";
+	public static inline final NUMERIC = "std.Numeric";
+	public static inline final SIGNED = "std.Signed";
+	public static inline final INTEGER = "std.Integer";
+	public static inline final FLOATING = "std.Floating";
 	/** Objects with identity (ADR 0013): every class conforms without declaring it. */
 	public static inline final REFERENCE = "std.Reference";
 	/** A value of some enum: every enum conforms without declaring it, as a bound only (`haxe.EnumValueTools`). */
@@ -160,6 +164,10 @@ class StdlibNames {
 		EQUATABLE,
 		HASHABLE,
 		COMPARABLE,
+		NUMERIC,
+		SIGNED,
+		INTEGER,
+		FLOATING,
 		REFERENCE,
 		DIFFABLE,
 		OBSERVABLE,
@@ -294,6 +302,7 @@ class StdlibNames {
 	public static inline final ITERATOR_METHODS = "std.builtin.IteratorMethods";
 	public static inline final INT_METHODS = "std.builtin.IntMethods";
 	public static inline final FLOAT_METHODS = "std.builtin.FloatMethods";
+	public static inline final FLOAT32_METHODS = "std.builtin.Float32Methods";
 	public static inline final INT64_METHODS = "std.builtin.Int64Methods";
 	public static inline final INT8_METHODS = "std.builtin.Int8Methods";
 	public static inline final UINT8_METHODS = "std.builtin.UInt8Methods";
@@ -435,6 +444,10 @@ class StdlibNames {
 		EQUATABLE,
 		HASHABLE,
 		COMPARABLE,
+		NUMERIC,
+		SIGNED,
+		INTEGER,
+		FLOATING,
 		REFERENCE,
 		ENUM_VALUE,
 		DIFFABLE,
@@ -582,6 +595,7 @@ class StdlibNames {
 		ITERATOR_METHODS,
 		INT_METHODS,
 		FLOAT_METHODS,
+		FLOAT32_METHODS,
 		INT64_METHODS,
 		INT8_METHODS,
 		UINT8_METHODS,

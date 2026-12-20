@@ -113,19 +113,17 @@ internal struct LayoutSceneNode {
  * again after.
  */
 internal class LayoutSceneStore {
-	final session:nkui_layout_session;
 	public private(set) var header:RawPtr<LayoutSceneHeader>;
 	public private(set) var nodes:Span<LayoutSceneNode>;
 	public private(set) var words:Span<Int>;
 	public private(set) var text:Span<UInt8>;
 
-	public function new(session:nkui_layout_session) {
+	public function new(final session:nkui_layout_session) {
 		// The records are written field by field from these declarations, so they must be the C ones.
 		if (sizeof<LayoutSceneHeader>() != nkui_layout_scene_header.byteSize()
 			|| sizeof<LayoutSceneNode>() != nkui_layout_scene_node.byteSize()
 			|| offsetof<LayoutSceneNode>("transform") != 208 || offsetof<LayoutSceneNode>("clipSource") != 292)
 			throw Exception("The scene store's records do not match nativekit_ui_layout.h");
-		this.session = session;
 		header = RawPtr.nullPtr();
 		nodes = Span(RawPtr.nullPtr(), 0, RawPtr.nullPtr());
 		words = Span(RawPtr.nullPtr(), 0, RawPtr.nullPtr());

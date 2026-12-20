@@ -520,8 +520,10 @@ class TypeRepresentation {
 		if (declaration == null || declaration.typeParameters.length == 0
 			|| arguments.length != declaration.typeParameters.length)
 			return null;
-		// A generic struct has one layout, its type parameters' fields held as references (docs/design/STRUCTS.md).
-		if (declaration.isStruct == true)
+		// A generic struct has one layout, its type parameters' fields held as references (docs/design/STRUCTS.md),
+		// except when constrained to a numeric marker interface (`Numeric`, `Signed`, `Integer`, `Floating`), where
+		// operators and unboxed scalar fields specialize per concrete numeric type.
+		if (declaration.isStruct == true && !hasNumericConstraint(declaration))
 			return null;
 		var reads = session.declarations.reads;
 		if (reads != null)
@@ -823,12 +825,29 @@ class TypeRepresentation {
 		switch followed {
 			case TInstance(Class, name, arguments) if (arguments.length > 0):
 				var declaration = session.classDecls.headerById(name.symbol);
-				if (declaration == null || declaration.isStruct == true)
+				if (declaration == null || (declaration.isStruct == true && !hasNumericConstraint(declaration)))
 					return false;
 			default:
 				return false;
 		}
 		return !isErasedGenericReceiver(followed) && !isOwnInstance(followed) && session.namesParameter(followed);
+	}
+
+	function hasNumericConstraint(declaration:compiler.syntax.Ast.AstClass):Bool {
+		var constraints = declaration.typeConstraints;
+		if (constraints == null)
+			return false;
+		for (constraint in constraints) {
+			var resolved = session.declarations.resolve(constraint.type, constraint.span);
+			if (switch resolved {
+				case TInstance(NominalKind.Interface, id, _):
+					id == DeclarationId.NUMERIC || id == DeclarationId.SIGNED || id == DeclarationId.INTEGER
+						|| id == DeclarationId.FLOATING;
+				default: false;
+			})
+				return true;
+		}
+		return false;
 	}
 
 	/**

@@ -66,7 +66,7 @@ class EventEmitter<T> {
 	public function listenerCount():Int
 		return activeCount;
 
-	internal function addListener(@:escaping handler:T->Void):Connection {
+	internal function addListener(escaping handler:T->Void):Connection {
 		var slot = EventSlot<T>(this, handler);
 		slots.push(slot);
 		activeCount++;
@@ -100,11 +100,9 @@ class EventEmitter<T> {
 }
 
 internal class EventSlot<T> implements Disconnectable {
-	final emitter:EventEmitter<T>;
 	public var handler:Null<T->Void>;
 
-	public function new(emitter:EventEmitter<T>, @:escaping handler:T->Void) {
-		this.emitter = emitter;
+	public function new(final emitter:EventEmitter<T>, escaping handler:T->Void) {
 		this.handler = handler;
 	}
 

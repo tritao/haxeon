@@ -9,17 +9,15 @@ import std.bytes.Bytes;
  * stream is the only way a stream holds anything back (ADR 0007 section 10).
  */
 class BufferedWriter implements Writer implements Disposable {
-	final sink:Writer;
 	final buffer:Bytes;
 
 	/** How many of `buffer`'s bytes are held. */
 	var used = 0;
 
 	/** Holds what it is written for `sink`, up to `capacity` bytes. */
-	public function new(sink:Writer, capacity:Int = 16384) {
+	public function new(final sink:Writer, capacity:Int = 16384) {
 		if (capacity <= 0)
 			throw Exception("a buffer's capacity must be positive");
-		this.sink = sink;
 		buffer = Bytes.alloc(capacity);
 	}
 

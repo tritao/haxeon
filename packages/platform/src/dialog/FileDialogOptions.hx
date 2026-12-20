@@ -28,10 +28,10 @@ class FileDialogOptions {
 	public function nativeValue():NativeFileDialogOptions {
 		var value = NativeFileDialogOptions {
 			struct_size = NativeFileDialogOptions.byteSize(),
-			title = title,
+			title,
 			initial_path = initialPath,
 			suggested_name = suggestedName,
-			flags = flags
+			flags
 		};
 		value.set_filters([for (filter in filters) filter.nativeValue()]);
 		return value;

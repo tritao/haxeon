@@ -24,16 +24,9 @@ class WindowTitleBar implements View {
 
 	/** The width of the three window controls together. */
 	public static inline final CONTROLS_WIDTH:Float = CONTROL_WIDTH * 3;
-	final content:View;
-	final controls:WindowControls;
-	final height:Float;
 
 	/** A title bar `height` pixels tall that drags the window, showing `content` beside the window `controls`. */
-	public function new(content:View, controls:WindowControls, height:Float = 38) {
-		this.content = content;
-		this.controls = controls;
-		this.height = height;
-	}
+	public function new(final content:View, final controls:WindowControls, final height:Float = 38) {}
 	public function build(context:BuildContext):ViewRoot {
 		var style = LayoutStyle {
 			width = LayoutAxis.grow(),
@@ -66,7 +59,7 @@ class WindowTitleBar implements View {
 	/** `view` as a client region, which takes the pointer instead of dragging the window. */
 	static function client(key:String, view:View):View
 		return WindowChrome(WindowDecorationRegionKind.Client, view);
-	function control(label:String, icon:IconName, @:escaping action:Void->Void):Button {
+	function control(label:String, icon:IconName, escaping action:Void->Void):Button {
 		var style = LayoutStyle {
 			width = LayoutAxis.fixed(CONTROL_WIDTH),
 			height = LayoutAxis.fixed(height),

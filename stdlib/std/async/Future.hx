@@ -160,7 +160,7 @@ class Future<T> {
 	}
 
 	/** Calls `callback` with the outcome once the future settles, or now when it has. Returns the future, to chain. */
-	public function onComplete(@:escaping callback:Outcome<T>->Void):Future<T> {
+	public function onComplete(escaping callback:Outcome<T>->Void):Future<T> {
 		if (callback == null) throw Exception("Future callback cannot be null");
 		if (outcome != null) callback(outcome);
 		else {

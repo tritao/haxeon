@@ -9,15 +9,11 @@ import nativekit.ffi.NativeKitGpu;
 
 /** One consumed uniform block staged for the current renderer frame. */
 class Uniforms {
-	final renderer:Renderer;
 	final registration:haxeon.platform.interop.DisposalRegistration;
-	final value:nkgpu_uniform_builder;
 	var consumed:Bool = false;
 
 	@:allow(haxeon.gpu.Renderer)
-	private function new(renderer:Renderer, value:nkgpu_uniform_builder) {
-		this.renderer = renderer;
-		this.value = value;
+	private function new(final renderer:Renderer, final value:nkgpu_uniform_builder) {
 		registration = renderer.registerResource(rendererClosed);
 	}
 

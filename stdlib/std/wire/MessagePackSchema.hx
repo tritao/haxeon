@@ -59,11 +59,8 @@ class MessagePackSchema {
 	static inline final MAX_ITEMS:Int = 0x100000;
 	static inline final MAX_DEPTH:Int = 128;
 
-	final descriptors:Map<String, JsonValue>;
 
-	function new(descriptors:Map<String, JsonValue>) {
-		this.descriptors = descriptors;
-	}
+	function new(final descriptors:Map<String, JsonValue>) {}
 
 	/** Parse and validate a complete compiler-emitted descriptor JSON sidecar. */
 	public static function fromJson(json:String):Result<MessagePackSchema, WireError> {

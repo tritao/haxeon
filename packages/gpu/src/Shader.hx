@@ -18,15 +18,11 @@ import haxeon.gpu.Enums.UniformType;
 
 /** Renderer-owned shader resource. */
 class Shader implements Disposable {
-	final renderer:Renderer;
 	final registration:haxeon.platform.interop.DisposalRegistration;
-	final value:nkgpu_shader;
 	var disposed:Bool = false;
 
 	@:allow(haxeon.gpu.ShaderBuilder)
-	private function new(renderer:Renderer, value:nkgpu_shader) {
-		this.renderer = renderer;
-		this.value = value;
+	private function new(final renderer:Renderer, final value:nkgpu_shader) {
 		registration = renderer.registerResource(rendererClosed);
 	}
 
@@ -99,15 +95,11 @@ class Shader implements Disposable {
 
 /** Configures shader bindings before creating the immutable shader resource. */
 class ShaderBuilder {
-	final renderer:Renderer;
 	final registration:haxeon.platform.interop.DisposalRegistration;
-	final value:nkgpu_shader_builder;
 	var consumed:Bool = false;
 
 	@:allow(haxeon.gpu.Shader)
-	private function new(renderer:Renderer, value:nkgpu_shader_builder) {
-		this.renderer = renderer;
-		this.value = value;
+	private function new(final renderer:Renderer, final value:nkgpu_shader_builder) {
 		registration = renderer.registerResource(rendererClosed);
 	}
 

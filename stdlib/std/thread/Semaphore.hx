@@ -9,13 +9,11 @@ import std.time.Duration;
  */
 @:threadSafe
 class Semaphore {
-	var permits:Int;
 
 	/** A semaphore holding `permits` permits. */
-	public function new(permits:Int = 0) {
+	public function new(var permits:Int = 0) {
 		if (permits < 0)
 			throw Exception("a semaphore cannot start with fewer than no permits");
-		this.permits = permits;
 	}
 
 	/** Takes a permit, which must be there: throws when none is, as no other thread could add it. */
@@ -50,13 +48,11 @@ class Semaphore {
 @:threadSafe
 class Semaphore {
 	final condition:Condition = Condition();
-	var permits:Int;
 
 	/** A semaphore holding `permits` permits. */
-	public function new(permits:Int = 0) {
+	public function new(var permits:Int = 0) {
 		if (permits < 0)
 			throw Exception("a semaphore cannot start with fewer than no permits");
-		this.permits = permits;
 	}
 
 	/** Takes a permit, waiting as long as it takes for one. */

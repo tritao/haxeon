@@ -26,13 +26,9 @@ private enum GenerationActivation {
 
 /** Plugin generation paired with its optional owned native module handle. */
 private class OwnedGeneration {
-	public final plugin:Plugin;
-	public final module:Dynamic;
 	public var activation:GenerationActivation;
 
-	public function new(plugin:Plugin, module:Dynamic) {
-		this.plugin = plugin;
-		this.module = module;
+	public function new(public final plugin:Plugin, public final module:Dynamic) {
 		activation = GenerationInactive;
 	}
 }

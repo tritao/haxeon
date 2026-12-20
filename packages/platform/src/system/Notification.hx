@@ -18,16 +18,12 @@ class Notification {
 	/** Whether the platform showed it. */
 	public final shown:Future<Result<Void, NativeKitError>>;
 
-	final request:Int64;
-	final events:EventPump;
 	final shownPromise = Promise<Result<Void, NativeKitError>>();
 	var activated:Null<String->Void> = null;
 	var dismissed:Null<Void->Void> = null;
 	var ended = false;
 
-	function new(events:EventPump, request:Int64) {
-		this.events = events;
-		this.request = request;
+	function new(final events:EventPump, final request:Int64) {
 		shown = shownPromise.future;
 	}
 
@@ -44,11 +40,11 @@ class Notification {
 	}
 
 	/** Calls `handler` with the action the user chose when they activate the notification ("default" for its body). */
-	public function onActivated(@:escaping handler:String->Void):Void
+	public function onActivated(escaping handler:String->Void):Void
 		activated = handler;
 
 	/** Calls `handler` when the notification is dismissed, by the user, the platform or `close`. */
-	public function onDismissed(@:escaping handler:Void->Void):Void
+	public function onDismissed(escaping handler:Void->Void):Void
 		dismissed = handler;
 
 	/** Removes the notification; `onDismissed` follows. Does nothing once it has ended. */

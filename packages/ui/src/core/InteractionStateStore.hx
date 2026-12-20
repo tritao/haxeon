@@ -145,14 +145,12 @@ class InteractionStateStore implements Disposable {
 			? StyleState.Focused : Authored;
 	}
 
-	public final id:Int;
 	public private(set) var before:StyleState = StyleState.empty();
 	public private(set) var after:StyleState = StyleState.empty();
 	var pending:Bool = false;
 
-	public function new(id:Int) {
+	public function new(public final id:Int) {
 		super(FieldCount);
-		this.id = id;
 	}
 
 	/**

@@ -30,7 +30,7 @@ class CancellationToken {
 	 * Registers `callback` to run when the owning `CancellationSource` is cancelled, or immediately if already
 	 * cancelled. Dispose the returned handle to unregister `callback` before cancellation; disposal is idempotent.
 	 */
-	public function onCancel(@:escaping callback:Void->Void):Disposable {
+	public function onCancel(escaping callback:Void->Void):Disposable {
 		if (callback == null)
 			throw Exception("cancellation callback must not be null");
 		return state.register(callback);
@@ -76,7 +76,7 @@ internal class CancellationState {
 
 	public function new() {}
 
-	public function register(@:escaping callback:Void->Void):Disposable {
+	public function register(escaping callback:Void->Void):Disposable {
 		if (cancelled.load()) {
 			callback();
 			return CancellationRegistration.inert;
@@ -145,13 +145,8 @@ internal class CancellationState {
 internal class CancellationRegistration implements Disposable {
 	public static final inert:Disposable = CancellationRegistration(null, null);
 
-	final state:Null<CancellationState>;
-	public var callback:Null<Void->Void>;
 
-	public function new(state:Null<CancellationState>, callback:Null<Void->Void>) {
-		this.state = state;
-		this.callback = callback;
-	}
+	public function new(final state:Null<CancellationState>, public var callback:Null<Void->Void>) {}
 
 	public function dispose():Void {
 		final owner = state;

@@ -42,7 +42,7 @@ struct Chip implements Component implements Equatable {
 	public final style:LayoutStyle;
 
 	/** A chip labelled `label`. */
-	public function new(label:String, @:escaping onClick:Void->Void, active:Bool = false,
+	public function new(label:String, escaping onClick:Void->Void, active:Bool = false,
 			trailing:ChipTrailing = None, ?style:LayoutStyle, ?styleId:String) {
 		this.styleId = styleId;
 		if (label == null) throw Exception("Chips require a label");

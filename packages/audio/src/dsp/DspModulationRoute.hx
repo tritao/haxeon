@@ -67,10 +67,10 @@ class DspModulationRoute {
 	private function nativeValue():NativeDspModulationRouteOptions {
 		var result = NativeDspModulationRouteOptions {
 			struct_size = NativeDspModulationRouteOptions.byteSize(),
-			source = source,
-			destination = destination,
-			polarity = polarity,
-			amount = amount,
+			source,
+			destination,
+			polarity,
+			amount,
 			oscillator_index = oscillatorIndex,
 			source_oscillator_index = sourceOscillatorIndex
 		};

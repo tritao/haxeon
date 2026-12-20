@@ -34,12 +34,9 @@ class LayoutLocator {
 	/** The height of the node last found. */
 	public private(set) var height:Float = 0.0;
 
-	final solver:haxeon.ui.layout.LayoutSolver;
 
 	@:allow(haxeon.ui.layout.LayoutSolver)
-	function new(solver:haxeon.ui.layout.LayoutSolver) {
-		this.solver = solver;
-	}
+	function new(final solver:haxeon.ui.layout.LayoutSolver) {}
 
 	/** Whether the node whose ID is `id` is in the content; when it is, `x`, `y`, `width` and `height` are its box. */
 	public function locate(id:Int):Bool return solver.locateInContent(id, this);

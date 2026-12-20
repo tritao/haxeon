@@ -17,16 +17,11 @@ private typedef Declared = {
  * positional. `help()` writes the usage and each declaration's description.
  */
 class ArgumentParser {
-	final program:String;
-	final summary:String;
 	final options:Array<Declared> = [];
 	final positionals:Array<Declared> = [];
 
 	/** A parser for `program`, which `summary` describes in the help. */
-	public function new(program:String, summary:String) {
-		this.program = program;
-		this.summary = summary;
-	}
+	public function new(final program:String, final summary:String) {}
 
 	/** Declares the flag `--name` (and `-short`): present or not. */
 	public function flag(name:String, description:String, ?short:String):ArgumentParser {
@@ -147,14 +142,9 @@ class ArgumentParser {
 
 /** What an `ArgumentParser` read: each flag given, and each option's and positional argument's value. */
 class ParsedArguments {
-	final flags:Map<String, Bool>;
-	final values:Map<String, String>;
 
 	/** The flags given and the values read, by declared name. */
-	public function new(flags:Map<String, Bool>, values:Map<String, String>) {
-		this.flags = flags;
-		this.values = values;
-	}
+	public function new(final flags:Map<String, Bool>, final values:Map<String, String>) {}
 
 	/** Whether the flag `name` was given. */
 	public function has(name:String):Bool

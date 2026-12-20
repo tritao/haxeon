@@ -25,7 +25,6 @@ import nativekit.ffi.NativeKitTypes.WindowHandle;
 /** Owns one NativeKit top-level window and resources created inside it. */
 class Window implements Disposable {
 	final value:WindowHandle;
-	final events:EventPump;
 	final children = DisposalRegistry();
 	var owner:Null<DisposalRegistration>;
 	var disposed:Bool = false;
@@ -33,9 +32,8 @@ class Window implements Disposable {
 
 	/** Transfers the fresh native handle into this retryable managed owner. */
 	@:allow(haxeon.platform.app.Runtime)
-	private function new(owned:OwnedWindowHandle, events:EventPump) {
+	private function new(owned:OwnedWindowHandle, final events:EventPump) {
 		this.value = owned.borrow();
-		this.events = events;
 	}
 
 	/** The native window, for packages that host content in it and for interop. */
@@ -45,7 +43,7 @@ class Window implements Disposable {
 	}
 
 	/** Receives keys for this window in registration order. Return true to handle a key. */
-	public function onKey(@:escaping handler:Key->Int->InputAction->Modifiers->Bool):EventSubscription {
+	public function onKey(escaping handler:Key->Int->InputAction->Modifiers->Bool):EventSubscription {
 		ensureCanCreate();
 		if (handler == null)
 			throw BindingError.invalidArgument("Window.onKey", "Key handler is required");
@@ -56,28 +54,26 @@ class Window implements Disposable {
 	}
 
 	/** Observes a close request from this window. */
-	public function onClose(@:escaping handler:Void->Void):EventSubscription {
+	public function onClose(escaping handler:Void->Void):EventSubscription {
 		ensureCanCreate();
 		if (handler == null)
 			throw BindingError.invalidArgument("Window.onClose", "Close handler is required");
 		return events.listenSource(Handle(value.rawValue), event -> {
-			switch event {
-				case WindowClose(_): handler();
-				case _:
+			if (event is WindowClose(_)) {
+				handler();
 			}
 			return false;
 		}).ownedBy(children);
 	}
 
 	/** Observes changes to the window's logical client size. */
-	public function onResize(@:escaping handler:Int->Int->Void):EventSubscription {
+	public function onResize(escaping handler:Int->Int->Void):EventSubscription {
 		ensureCanCreate();
 		if (handler == null)
 			throw BindingError.invalidArgument("Window.onResize", "Resize handler is required");
 		return events.listenSource(Handle(value.rawValue), event -> {
-			switch event {
-				case WindowResize(_, width, height): handler(width, height);
-				case _:
+			if (event is WindowResize(_, width, height)) {
+				handler(width, height);
 			}
 			return false;
 		}).ownedBy(children);
@@ -118,7 +114,7 @@ class Window implements Disposable {
 	}
 
 	/** Registers an adapter-owned child that must be released before this window. */
-	public function registerDependent(@:escaping dispose:Void->Void):DisposalRegistration {
+	public function registerDependent(escaping dispose:Void->Void):DisposalRegistration {
 		ensureCanCreate();
 		return children.register(dispose);
 	}

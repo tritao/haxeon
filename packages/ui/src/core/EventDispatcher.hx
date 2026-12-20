@@ -15,7 +15,6 @@ import haxeon.ui.core.UiEvent;
 class EventDispatcher {
 	var root:Null<RenderNode>;
 	var nodesById:Null<IntNodeMap<RenderNode>>;
-	final focus:FocusManager;
 	final interactionStates:InteractionStateStore;
 	var commandRegistry:Null<CommandRegistry>;
 	var commandContext:Null<CommandContext>;
@@ -42,11 +41,10 @@ class EventDispatcher {
 	/** Optional elapsed-time probe for pointer release stages. */
 	public var pointerUpProbe:Null<String->Float->Void>;
 
-	internal function new(focus:FocusManager,
+	internal function new(final focus:FocusManager,
 			?interactionStates:InteractionStateStore,
 			?commandRegistry:CommandRegistry,
 			?commandContext:CommandContext) {
-		this.focus = focus;
 		this.interactionStates = interactionStates == null ? InteractionStateStore() : interactionStates;
 		this.commandRegistry = commandRegistry;
 		this.commandContext = commandContext;
@@ -876,12 +874,5 @@ class EventDispatcher {
 }
 
 private struct PointerLocation {
-	public final pointerId:Int;
-	public final x:Float;
-	public final y:Float;
-	internal function new(pointerId:Int, x:Float, y:Float) {
-		this.pointerId = pointerId;
-		this.x = x;
-		this.y = y;
-	}
+	internal function new(public final pointerId:Int, public final x:Float, public final y:Float) {}
 }

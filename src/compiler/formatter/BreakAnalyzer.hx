@@ -549,12 +549,12 @@ class BreakAnalyzer {
 		if (left == null || right == null)
 			return 0;
 		if (right == TokenKind.Comma || right == TokenKind.Semicolon || right == TokenKind.Dot
-			|| right == TokenKind.QuestionDot
+			|| right == TokenKind.QuestionDot || right == TokenKind.DotDotEquals
 			|| right == TokenKind.RightParen
 			|| right == TokenKind.RightBracket || right == TokenKind.RightBrace)
 			return 0;
 		if (left == TokenKind.LeftParen || left == TokenKind.LeftBracket || left == TokenKind.Dot
-			|| left == TokenKind.QuestionDot)
+			|| left == TokenKind.QuestionDot || left == TokenKind.DotDotEquals)
 			return 0;
 		if (right == TokenKind.Less && opensTypeArguments(tokens, index + 1, syntax))
 			return 0;
@@ -606,7 +606,10 @@ class BreakAnalyzer {
 			return syntax.roles.ternaryColons.exists(tokens[index + 1].start) ? 1 : 0;
 		if (left == TokenKind.At || left == TokenKind.Backslash)
 			return 0;
-		if (left == TokenKind.Question && !syntax.roles.ternaryQuestions.exists(tokens[index].start))
+		if (right == TokenKind.Question && syntax.roles.postfixQuestions.exists(tokens[index + 1].start))
+			return 0;
+		if (left == TokenKind.Question && !syntax.roles.ternaryQuestions.exists(tokens[index].start)
+			&& !syntax.roles.postfixQuestions.exists(tokens[index].start))
 			return 0;
 		// Adjacent unary signs must not become an update token when the source is scanned again.
 		if ((left == TokenKind.Plus && right == TokenKind.Plus)
@@ -644,6 +647,8 @@ class BreakAnalyzer {
 				true;
 			case TokenKind.Greater:
 				closesTypeArguments(tokens, index, syntax);
+			case TokenKind.Question:
+				syntax.roles.postfixQuestions.exists(tokens[index].start);
 			default:
 				false;
 		};

@@ -4,19 +4,15 @@ import std.bytes.Bytes;
 
 /** Bounded deterministic message channel with explicit loss injection. */
 class MemoryTransport implements MessageTransport {
-	final maxBytes:Int;
-	final maxMessages:Int;
 	final incoming:Array<Bytes> = [];
 	var queuedBytes:Int = 0;
 	var open:Bool = true;
 	var peer:Null<MemoryTransport>;
 	var dropNext:Bool = false;
 
-	private function new(maxBytes:Int, maxMessages:Int) {
+	private function new(final maxBytes:Int, final maxMessages:Int) {
 		if (maxBytes < 1 || maxMessages < 1)
 			throw Exception("Invalid memory transport limits");
-		this.maxBytes = maxBytes;
-		this.maxMessages = maxMessages;
 	}
 
 	/**

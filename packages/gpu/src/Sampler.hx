@@ -15,14 +15,10 @@ import haxeon.gpu.Enums.Wrap;
 
 /** Renderer-owned texture sampler with typed filter and wrap modes. */
 class Sampler implements Disposable {
-	final renderer:Renderer;
 	final registration:haxeon.platform.interop.DisposalRegistration;
-	final value:nkgpu_sampler;
 	var disposed:Bool = false;
 
-	private function new(renderer:Renderer, value:nkgpu_sampler) {
-		this.renderer = renderer;
-		this.value = value;
+	private function new(final renderer:Renderer, final value:nkgpu_sampler) {
 		registration = renderer.registerResource(rendererClosed);
 	}
 

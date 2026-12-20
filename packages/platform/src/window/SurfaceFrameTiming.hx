@@ -13,11 +13,9 @@ class SurfaceFrameTiming {
 	/** When drawing was submitted, or null until `markSubmitted`. */
 	public private(set) var submittedSeconds:Null<Float>;
 
-	final surface:Surface;
 
 	@:allow(haxeon.platform.window.Surface)
-	private function new(surface:Surface, frameId:Null<Int64>, callbackSeconds:Float) {
-		this.surface = surface;
+	private function new(final surface:Surface, frameId:Null<Int64>, callbackSeconds:Float) {
 		this.frameId = frameId;
 		this.callbackSeconds = callbackSeconds;
 	}

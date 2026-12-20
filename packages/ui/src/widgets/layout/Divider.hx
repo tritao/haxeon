@@ -14,14 +14,10 @@ import haxeon.ui.core.ViewRoot;
 struct Divider implements View implements Equatable {
 	static final SlotKey = Key("divider");
 
-	final vertical:Bool;
-	final thickness:Float;
 	final color:Null<Color>;
 
 	/** A line `thickness` thick, in `color`, or the theme's border color when it is left out. */
-	public function new(vertical:Bool = false, thickness:Float = 1.0, ?color:Color) {
-		this.vertical = vertical;
-		this.thickness = thickness;
+	public function new(final vertical:Bool = false, final thickness:Float = 1.0, ?color:Color) {
 		this.color = color;
 	}
 

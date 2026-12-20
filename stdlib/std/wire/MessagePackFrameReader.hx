@@ -8,9 +8,6 @@ import std.bytes.Bytes;
  * `maxQueuedBytes` and the ten-byte header.
  */
 class MessagePackFrameReader {
-	final maxPayload:Int;
-	final maxQueuedBytes:Int;
-	final maxMessages:Int;
 	final header:Bytes = Bytes.alloc(MessagePackFrame.HEADER_BYTES);
 	final queued:Array<Bytes> = [];
 	var queueHead:Int = 0;
@@ -24,15 +21,13 @@ class MessagePackFrameReader {
 	 * A reader taking payloads up to `maxPayload` bytes, queueing up to `maxMessages` of them and `maxQueuedBytes`
 	 * bytes until `take`.
 	 */
-	public function new(maxPayload:Int = 4 * 1024 * 1024, maxQueuedBytes:Int = 8 * 1024 * 1024, maxMessages:Int = 32) {
+	public function new(final maxPayload:Int = 4 * 1024 * 1024, final maxQueuedBytes:Int = 8 * 1024 * 1024,
+			final maxMessages:Int = 32) {
 		if (maxPayload < 0
 			|| maxQueuedBytes < maxPayload
 			|| maxQueuedBytes > 0x7fffffff - MessagePackFrame.HEADER_BYTES
 			|| maxMessages < 1)
 			throw Exception("Invalid frame reader limits");
-		this.maxPayload = maxPayload;
-		this.maxQueuedBytes = maxQueuedBytes;
-		this.maxMessages = maxMessages;
 	}
 
 	/** How many bytes the reader holds: queued payloads and the frame being assembled. */

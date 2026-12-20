@@ -19,11 +19,9 @@ import haxeon.ui.core.View;
 
 /** Retains a view between draws into a surface frame owned by the application. */
 class UiOverlay implements Disposable {
-	final surface:Surface;
 	final fixedLogicalWidth:Null<Float>;
 	final layout:LayoutFrame;
 	final frameInfo:FrameInfo;
-	final fonts:FontCollection;
 	var renderer:Null<Renderer> = null;
 	var context:Null<UiContext> = null;
 	var binding:Null<UiSurfaceBinding> = null;
@@ -63,10 +61,8 @@ class UiOverlay implements Disposable {
 		return overlay;
 	}
 
-	function new(surface:Surface, logicalWidth:Null<Float>, fonts:FontCollection) {
-		this.surface = surface;
+	function new(final surface:Surface, logicalWidth:Null<Float>, final fonts:FontCollection) {
 		fixedLogicalWidth = logicalWidth;
-		this.fonts = fonts;
 		layout = LayoutFrame(logicalWidth ?? 1.0, 1.0);
 		frameInfo = FrameInfo(logicalWidth ?? 1.0, 1.0, 1, 1, 1.0);
 	}

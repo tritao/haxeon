@@ -31,10 +31,7 @@ class ComputedStyle {
 	@:allow(haxeon.ui.style.StyleDiff)
 	@:allow(haxeon.ui.style.StyleProperty)
 	var values:StyleValues;
-	final codes:Bytes;
 	// Includes covered state rules so inspection can filter them using the current routed states.
-	internal final matchingRules:Array<StyleSource>;
-	internal final ruleStates:StyleState;
 	/* The hash of what children inherit from this style, made the first time a child resolves under it; 0 until then. */
 	internal var inheritedHashValue:Int = 0;
 
@@ -43,12 +40,9 @@ class ComputedStyle {
 		return ComputedStyle(StyleValues(), emptyCodes(), []);
 
 	@:allow(haxeon.ui.style.StyleBuilder)
-	function new(values:StyleValues, codes:Bytes, matchingRules:Array<StyleSource>,
-			ruleStates:StyleState = StyleState.empty()) {
+	function new(values:StyleValues, final codes:Bytes, internal final matchingRules:Array<StyleSource>,
+			internal final ruleStates:StyleState = StyleState.empty()) {
 		this.values = values;
-		this.codes = codes;
-		this.matchingRules = matchingRules;
-		this.ruleStates = ruleStates;
 	}
 
 	/** Codes with every property unset. */

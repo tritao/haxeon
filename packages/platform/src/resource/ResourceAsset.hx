@@ -13,12 +13,10 @@ import std.bytes.Bytes;
 /** One independently owned view of complete bytes retained by a resource cache. */
 class ResourceAsset implements Disposable {
 	final value:ResourceAssetHandle;
-	final owned:OwnedResourceAssetHandle;
 	var disposed:Bool = false;
 
 	@:allow(haxeon.platform.resource.ResourceCache)
-	private function new(owned:OwnedResourceAssetHandle) {
-		this.owned = owned;
+	private function new(final owned:OwnedResourceAssetHandle) {
 		this.value = owned.borrow();
 	}
 

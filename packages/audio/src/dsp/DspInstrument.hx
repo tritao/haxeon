@@ -14,12 +14,10 @@ import nativekit.ffi.NativeKitTypes;
 /** Engine-owned DSP instrument instance created from an immutable patch. */
 class DspInstrument implements Disposable {
 	final value:DspInstrumentHandle;
-	final owned:OwnedDspInstrumentHandle;
 	var disposed:Bool = false;
 
 	@:allow(haxeon.audio.dsp.DspEngine)
-	private function new(owned:OwnedDspInstrumentHandle) {
-		this.owned = owned;
+	private function new(final owned:OwnedDspInstrumentHandle) {
 		this.value = owned.borrow();
 	}
 

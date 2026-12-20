@@ -28,17 +28,13 @@ import haxeon.gpu.Shader.ShaderBuilder;
 
 /** Owns one renderer and all resources created through it. */
 class Renderer implements Disposable {
-	final surface:Surface;
 	final registration:haxeon.platform.interop.DisposalRegistration;
 	final resources = haxeon.platform.interop.DisposalRegistry();
-	var value:nkgpu_renderer;
 	var disposed:Bool = false;
 	var frameActive:Bool = false;
 	var passActive:Bool = false;
 
-	private function new(surface:Surface, value:nkgpu_renderer) {
-		this.surface = surface;
-		this.value = value;
+	private function new(final surface:Surface, var value:nkgpu_renderer) {
 		registration = surface.registerDependent(dispose);
 	}
 
@@ -383,7 +379,7 @@ class Renderer implements Disposable {
 	@:allow(haxeon.gpu.Buffer, haxeon.gpu.Image, haxeon.gpu.Sampler, haxeon.gpu.Shader, haxeon.gpu.ShaderBuilder,
 		haxeon.gpu.Pipeline, haxeon.gpu.PipelineBuilder, haxeon.gpu.Readback, haxeon.gpu.Timestamp, haxeon.gpu.Batch,
 		haxeon.gpu.Uniforms)
-	function registerResource(@:escaping release:Void->Void):haxeon.platform.interop.DisposalRegistration {
+	function registerResource(escaping release:Void->Void):haxeon.platform.interop.DisposalRegistration {
 		ensureLive();
 		return resources.register(release);
 	}

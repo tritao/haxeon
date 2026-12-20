@@ -23,7 +23,7 @@ class Event<T> {
 	 *
 	 * Listeners connected while an emission is already in progress begin receiving on the next emission.
 	 */
-	public function connect(@:escaping handler:T->Void):Connection {
+	public function connect(escaping handler:T->Void):Connection {
 		if (handler == null)
 			throw Exception("event handler must not be null");
 		return emitter.addListener(handler);
@@ -32,7 +32,7 @@ class Event<T> {
 	/**
 	 * Registers `handler` to be invoked at most once, disconnecting automatically before `handler` runs.
 	 */
-	public function connectOnce(@:escaping handler:T->Void):Connection {
+	public function connectOnce(escaping handler:T->Void):Connection {
 		if (handler == null)
 			throw Exception("event handler must not be null");
 		var connection:Null<Connection> = null;

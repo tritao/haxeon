@@ -70,7 +70,7 @@ internal class DesktopWindowSetup {
 			for (icon in icons.imageList()) {
 				pixels.blit(offset, icon.pixels, 0, icon.pixels.length);
 				var image = IconImage {
-					offset = offset,
+					offset,
 					width = icon.width,
 					height = icon.height,
 					stride = icon.stride
@@ -198,15 +198,10 @@ internal class DesktopWindowSetup {
  * metadata, every native event, a failure with the app's diagnostic state, and a stop with the exit code.
  */
 internal class EventRecording {
-	final handle:FileHandle;
-	final subscription:EventSubscription;
 	var failed = false;
 	var stopped = false;
 
-	function new(handle:FileHandle, subscription:EventSubscription) {
-		this.handle = handle;
-		this.subscription = subscription;
-	}
+	function new(final handle:FileHandle, final subscription:EventSubscription) {}
 
 	/** Starts the trace `diagnostics` asks for, of a window opened at `width` by `height`, or null. */
 	public static function start(diagnostics:HostDiagnostics, width:Int, height:Int,
@@ -214,24 +209,21 @@ internal class EventRecording {
 		var path = diagnostics.recordPath;
 		if (path == null) return null;
 		var directory = Path.of(path).parent();
-		if (directory != null) switch Files.createDirectory(directory) {
-			case Ok(_):
-			case Err(error): throw Exception('Event recording directory failed: $error');
+		if (directory != null) if (Files.createDirectory(directory) is Err(error)) {
+			throw Exception('Event recording directory failed: $error');
 		}
 		println("recording events in " + path);
 		var handle = switch FileHandle.open(path, OpenMode.Write) {
 			case Ok(opened): opened;
 			case Err(error): throw Exception('Event recording failed: $error');
 		};
-		switch handle.write(Bytes.ofString(Json.print(record("start", [
+		if (handle.write(Bytes.ofString(Json.print(record("start", [
 			JsonField("width", Integer(width)),
 			JsonField("height", Integer(height)),
 			JsonField("metadata", diagnostics.recordMetadata ?? JsonValue.Null)
-		])) + "\n")) {
-			case Ok(_):
-			case Err(error):
-				handle.dispose();
-				throw Exception('Event recording failed: $error');
+		])) + "\n")) is Err(error)) {
+			handle.dispose();
+			throw Exception('Event recording failed: $error');
 		}
 		var recording:Null<EventRecording> = null;
 		var subscription = events.listen(value -> {

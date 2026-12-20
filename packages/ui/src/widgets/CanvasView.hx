@@ -45,7 +45,7 @@ class CanvasView implements View {
 	 * A region painted by `painter`, called with a canvas and the region's laid-out box. Throws when `key` is empty or
 	 * there is no painter.
 	 */
-	public function new(@:escaping painter:Canvas->ResolvedLayoutItem->Void,
+	public function new(escaping painter:Canvas->ResolvedLayoutItem->Void,
 			?style:LayoutStyle,
 			?label:String,
 			hitTestSelf:Bool = true,
@@ -61,7 +61,7 @@ class CanvasView implements View {
 
 	/** Creates a canvas view whose painter does not need resolved geometry. */
 	public static function simple(key:String,
-			@:escaping painter:Canvas->Void,
+			escaping painter:Canvas->Void,
 			?style:LayoutStyle,
 			?label:String,
 			hitTestSelf:Bool = true,
@@ -74,7 +74,7 @@ class CanvasView implements View {
 	 * Adds `handler` for events of `kind` on the region, and returns the view, for chaining. Throws without a kind or
 	 * handler.
 	 */
-	public function on(kind:UiEventKind, @:escaping handler:UiEvent->Void):CanvasView {
+	public function on(kind:UiEventKind, escaping handler:UiEvent->Void):CanvasView {
 		if (kind == null
 			|| handler == null) throw Exception("Canvas view handlers require an event kind and callback");
 		handlers.push({kind: kind, handler: handler});

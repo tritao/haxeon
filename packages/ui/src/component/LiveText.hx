@@ -12,7 +12,6 @@ import haxeon.ui.widgets.text.Text;
 
 /** Mount a text node and update its value from a tracked getter. */
 class LiveText implements View {
-	final key:String;
 	final read:Void->String;
 	final style:Null<LayoutStyle>;
 	final color:Null<Color>;
@@ -20,10 +19,9 @@ class LiveText implements View {
 	final role:Null<TextRole>;
 
 	/** A text node keyed `key` whose text is `read()`, updated in place when what `read` depends on changes. */
-	public function new(key:String, @:escaping read:Void->String, ?style:LayoutStyle, ?color:Color,
+	public function new(final key:String, escaping read:Void->String, ?style:LayoutStyle, ?color:Color,
 			?textStyle:TextStyleOverride, ?role:TextRole) {
 		if (key == null || key.isEmpty() || read == null) throw Exception("A text binding needs a key and getter");
-		this.key = key;
 		this.read = read;
 		this.style = style;
 		this.color = color;

@@ -20,7 +20,7 @@ class WorkerPool {
 	}
 
 	/** Runs `work` on every element of `items` in order on the calling thread. Throws if the pool is closed. */
-	public function forEach<T>(items:Array<T>, @:escaping work:T->Void):Void {
+	public function forEach<T>(items:Array<T>, escaping work:T->Void):Void {
 		ensureOpen();
 		for (item in items)
 			work(item);
@@ -30,7 +30,7 @@ class WorkerPool {
 	 * Applies `work` to every element of `items` and returns the results in the same order as `items`. Throws if the
 	 * pool is closed.
 	 */
-	public function map<T, R>(items:Array<T>, @:escaping work:T->R):Array<R> {
+	public function map<T, R>(items:Array<T>, escaping work:T->R):Array<R> {
 		ensureOpen();
 		var results:Array<R> = [];
 		results.reserve(items.length);
@@ -94,7 +94,7 @@ class WorkerPool {
 	 * If any call throws an `Exception`, remaining unstarted items are skipped and the first exception is rethrown on
 	 * the calling thread after all active workers finish. Throws if the pool has been closed.
 	 */
-	public function forEach<T>(items:Array<T>, @:escaping work:T->Void):Void {
+	public function forEach<T>(items:Array<T>, escaping work:T->Void):Void {
 		var count = items.length;
 		if (count == 0) {
 			ensureOpen();
@@ -116,7 +116,7 @@ class WorkerPool {
 	 * If any call throws an `Exception`, remaining unstarted items are skipped and the first exception is rethrown on
 	 * the calling thread after all active workers finish. Throws if the pool has been closed.
 	 */
-	public function map<T, R>(items:Array<T>, @:escaping work:T->R):Array<R> {
+	public function map<T, R>(items:Array<T>, escaping work:T->R):Array<R> {
 		var count = items.length;
 		if (count == 0) {
 			ensureOpen();
@@ -169,7 +169,7 @@ class WorkerPool {
 			throw Exception("std.thread.WorkerPool is closed");
 	}
 
-	function runIndexed(count:Int, @:escaping work:Int->Void):Void {
+	function runIndexed(count:Int, escaping work:Int->Void):Void {
 		var next = 0;
 		var failed = false;
 		var failure:Null<Exception> = null;
@@ -205,7 +205,7 @@ class WorkerPool {
 			throw thrown;
 	}
 
-	function dispatch(@:escaping job:Void->Void):Void {
+	function dispatch(escaping job:Void->Void):Void {
 		state.acquire();
 		if (closed) {
 			state.release();

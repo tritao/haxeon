@@ -26,11 +26,11 @@ class DspOscillatorOptions {
 	private function nativeValue():NativeDspOscillatorOptions {
 		var result = NativeDspOscillatorOptions {
 			struct_size = NativeDspOscillatorOptions.byteSize(),
-			waveform = waveform,
-			level = level,
+			waveform,
+			level,
 			wavetable = wavetable == null ? DspWavetableHandle.invalid() : wavetable.nativeHandle(),
 			detune_cents = detuneCents,
-			phase = phase
+			phase
 		};
 		return result;
 	}

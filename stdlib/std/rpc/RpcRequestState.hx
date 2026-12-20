@@ -17,13 +17,11 @@ class RpcRequestState {
 	/** Whether the request is over: answered, or cancelled. */
 	public private(set) var finished:Bool = false;
 
-	final time:TimeSource;
 	@:allow(std.rpc.RpcContext) var onCancel:Null<Void->Void>;
 
-	internal function new(id:Int, deadline:Instant, time:TimeSource) {
+	internal function new(id:Int, deadline:Instant, final time:TimeSource) {
 		this.id = id;
 		this.deadline = deadline;
-		this.time = time;
 	}
 
 	/** Whether the request was cancelled or has expired. */

@@ -295,8 +295,6 @@ internal class CustomPaintCache {
 
 /** One painter's retained content list and its optional composite list; what it read as it painted are its dependencies. */
 @:allow(haxeon.ui.core.CustomPaintCache) private class PaintEntry extends ReactiveDependencySet {
-	final cache:CustomPaintCache;
-	final nodeId:Int;
 	var staleReported = false;
 	/** While it paints: a value it writes then is one it reads at its new version, not a change. */
 	var painting = false;
@@ -321,10 +319,8 @@ internal class CustomPaintCache {
 	public var compositeHeight = -1.0;
 	public var compositeBound = false;
 
-	public function new(cache:CustomPaintCache, nodeId:Int) {
+	public function new(final cache:CustomPaintCache, final nodeId:Int) {
 		super();
-		this.cache = cache;
-		this.nodeId = nodeId;
 	}
 
 	/** Paints `node` into `canvas`, with what it reads tracked. */

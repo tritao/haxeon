@@ -7,13 +7,11 @@ import haxeon.platform.event.EventPump;
 
 /** One in-flight streaming request, reaching its sink's terminal state exactly once. */
 internal class NativeKitStreamRequest implements Cancelable {
-	var exchange:Null<HttpExchange>;
 	var sink:Null<HttpStreamSink>;
 	var finished:Bool;
 
 	/** The request `exchange` streams to `sink`; with no exchange, one that has already failed or been deferred. */
-	public function new(exchange:Null<HttpExchange>, sink:HttpStreamSink) {
-		this.exchange = exchange;
+	public function new(var exchange:Null<HttpExchange>, sink:HttpStreamSink) {
 		this.sink = sink;
 		finished = exchange == null;
 		if (exchange == null) {

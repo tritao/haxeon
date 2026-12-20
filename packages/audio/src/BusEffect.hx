@@ -12,12 +12,10 @@ import nativekit.ffi.NativeKitTypes;
 /** One processing node in a mixer bus's ordered effect chain. */
 class BusEffect implements Disposable {
 	final value:BusEffectHandle;
-	final owned:OwnedBusEffectHandle;
 	var disposed:Bool = false;
 
 	@:allow(haxeon.audio.Bus)
-	private function new(owned:OwnedBusEffectHandle) {
-		this.owned = owned;
+	private function new(final owned:OwnedBusEffectHandle) {
 		this.value = owned.borrow();
 	}
 

@@ -57,7 +57,6 @@ class Popup implements View {
 	/* A menu surface's own panel values. */
 	static final MenuSurfaceSource = StyleSource("local", "popup-content", -1, "local");
 
-	final child:View;
 
 	/** Its left edge, in its parent's coordinates. */
 	public final x:Float;
@@ -113,7 +112,7 @@ class Popup implements View {
 	 * A popup showing `child` at (`x`, `y`) in its parent; the rest is given by name (`label: "Menu", modal: false`).
 	 * Throws without content or with a position that is not finite.
 	 */
-	public function new(child:View, x:Float = 0.0, y:Float = 0.0, ?style:LayoutStyle, ?onDismiss:Void->Void,
+	public function new(final child:View, x:Float = 0.0, y:Float = 0.0, ?style:LayoutStyle, ?onDismiss:Void->Void,
 			?anchor:Rect,
 			?label:String,
 			modal:Bool = true,
@@ -129,7 +128,6 @@ class Popup implements View {
 		this.styleId = styleId;
 		if (child == null || !finite(x)
 			|| !finite(y)) throw Exception("Popup requires content and a finite parent-relative position");
-		this.child = child;
 		this.x = x;
 		this.y = y;
 		this.style = style ?? LayoutStyle();

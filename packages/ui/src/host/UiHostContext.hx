@@ -67,7 +67,7 @@ class UiHostContext {
 	/** The platform event pump the host delivers input and window events through. */
 	public final events:EventPump;
 	/** An application may defer closing while it asks to save or confirm. */
-	public var onCloseRequested:Null < (@:escaping close:Void->Void) -> Void > = null;
+	public var onCloseRequested:Null<(escaping close:Void->Void) -> Void> = null;
 	final close:Void->Void;
 	final scheduleFrame:Void->Void;
 	/** Runs background work during host iterations, independently of rendering. */
@@ -104,7 +104,7 @@ class UiHostContext {
 
 	/** A context over `fonts` and `events`; `close` closes the window, `scheduleFrame` asks the host for a frame. */
 	internal function new(fonts:FontCollection, events:EventPump,
-			@:escaping close:Void->Void, @:escaping scheduleFrame:Void->Void) {
+			escaping close:Void->Void, escaping scheduleFrame:Void->Void) {
 		this.fonts = fonts;
 		this.events = events;
 		this.close = close;
@@ -117,7 +117,7 @@ class UiHostContext {
 	 * controls or placement.
 	 */
 	public static function detached(fonts:FontCollection, events:EventPump,
-			@:escaping ?onFrameRequest:Void->Void):UiHostContext {
+			escaping ?onFrameRequest:Void->Void):UiHostContext {
 		var requested:Void->Void = onFrameRequest ?? () -> {};
 		return UiHostContext(fonts, events, () -> {}, requested);
 	}
@@ -194,7 +194,7 @@ class DesktopUiHostContext extends UiHostContext {
 
 	@:allow(haxeon.ui.host.HostedUiApp)
 	private function new(runtime:Runtime, fonts:FontCollection, platformWindow:Window, surface:SurfaceHandle,
-			@:escaping close:Void->Void, @:escaping scheduleFrame:Void->Void) {
+			escaping close:Void->Void, escaping scheduleFrame:Void->Void) {
 		super(fonts, runtime.events, close, scheduleFrame);
 		this.runtime = runtime;
 		this.platformWindow = platformWindow;
@@ -205,8 +205,6 @@ class DesktopUiHostContext extends UiHostContext {
 
 /** Borrowed desktop window operations; close always uses the host's confirmation flow. */
 class WindowControls {
-	final window:WindowHandle;
-	final host:UiHostContext;
 	/** Whether the window is maximized now. */
 	public private(set) var maximized:Bool = false;
 
@@ -217,9 +215,7 @@ class WindowControls {
 	public private(set) var revision:Int = 0;
 
 	/** Controls for `window`, closing through `host`'s confirmation flow. */
-	internal function new(window:WindowHandle, host:UiHostContext) {
-		this.window = window;
-		this.host = host;
+	internal function new(final window:WindowHandle, final host:UiHostContext) {
 		var state = NativeKit.nk_window_get_state(window);
 		check(state.status, "window.state");
 		observe(state.out_state.get_flags());

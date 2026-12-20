@@ -8,7 +8,7 @@ class Derived<T> extends ReactiveDependencySet implements Disposable {
 	var computing:Bool = false;
 
 	/** A value `compute` gives, computed on its first read and again on a read after something it read changed. */
-	public function new(@:escaping compute:Void->T) {
+	public function new(escaping compute:Void->T) {
 		super();
 		if (compute == null)
 			throw Exception("Derived requires a computation");

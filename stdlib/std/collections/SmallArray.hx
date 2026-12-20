@@ -230,12 +230,10 @@ final class SmallArray<T> {
 
 /** Forward iterator over a `SmallArray<T>`, returned by `SmallArray.iterator()`. */
 final class SmallArrayIterator<T> {
-	final source:SmallArray<T>;
 	var index:Int;
 
 	/** Creates an iterator positioned at the start of `source`. */
-	public inline function new(source:SmallArray<T>) {
-		this.source = source;
+	public inline function new(final source:SmallArray<T>) {
 		this.index = 0;
 	}
 

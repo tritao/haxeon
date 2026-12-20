@@ -104,6 +104,15 @@ class BuiltinMethods {
 				"cos",
 				"tan", "atan2", "isNaN", "isFinite"
 			]
+		},
+		{
+			module: StdlibNames.FLOAT32_METHODS,
+			type: "Float32",
+			statics: ["MIN", "MAX", "PI", "E", "POSITIVE_INFINITY", "NEGATIVE_INFINITY", "NaN"],
+			methods: [
+				"abs", "min", "max", "clamp", "floor", "ceil", "round", "truncate", "isNaN", "isFinite", "toFloat",
+				"toInt"
+			]
 		}
 	];
 

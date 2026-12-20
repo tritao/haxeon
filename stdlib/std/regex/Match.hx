@@ -14,13 +14,9 @@ class Match {
 	/** Where the match ends in `text`; `start` for an empty match. */
 	public final end:TextIndex;
 
-	final slots:Array<Int>;
-	final names:Map<String, Int>;
 
-	internal function new(text:String, slots:Array<Int>, names:Map<String, Int>) {
+	internal function new(text:String, final slots:Array<Int>, final names:Map<String, Int>) {
 		this.text = text;
-		this.slots = slots;
-		this.names = names;
 		start = TextIndex(slots[0]);
 		end = TextIndex(slots[1]);
 	}

@@ -16,15 +16,11 @@ import haxeon.gpu.Enums.VertexFormat;
 
 /** Renderer-owned pipeline resource. */
 class Pipeline implements Disposable {
-	final renderer:Renderer;
 	final registration:haxeon.platform.interop.DisposalRegistration;
-	final value:nkgpu_pipeline;
 	var disposed:Bool = false;
 
 	@:allow(haxeon.gpu.PipelineBuilder)
-	private function new(renderer:Renderer, value:nkgpu_pipeline) {
-		this.renderer = renderer;
-		this.value = value;
+	private function new(final renderer:Renderer, final value:nkgpu_pipeline) {
 		registration = renderer.registerResource(rendererClosed);
 	}
 
@@ -98,15 +94,11 @@ class Pipeline implements Disposable {
 
 /** Configures one vertex/index layout before creating an immutable pipeline. */
 class PipelineBuilder {
-	final renderer:Renderer;
 	final registration:haxeon.platform.interop.DisposalRegistration;
-	final value:nkgpu_pipeline_builder;
 	var consumed:Bool = false;
 
 	@:allow(haxeon.gpu.Pipeline)
-	private function new(renderer:Renderer, value:nkgpu_pipeline_builder) {
-		this.renderer = renderer;
-		this.value = value;
+	private function new(final renderer:Renderer, final value:nkgpu_pipeline_builder) {
 		registration = renderer.registerResource(rendererClosed);
 	}
 

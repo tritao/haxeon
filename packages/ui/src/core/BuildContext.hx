@@ -490,7 +490,7 @@ class BuildContext {
 
 
 	/** Installs the UiContext focus route used by composite keyboard widgets. */
-	internal function setFocusRequester(@:escaping requester:NodeId->Bool):Void {
+	internal function setFocusRequester(escaping requester:NodeId->Bool):Void {
 		if (requester == null) throw Exception("Build context requires a focus request route");
 		focusRequester = requester;
 	}
@@ -499,7 +499,7 @@ class BuildContext {
 	public function requestFocus(id:NodeId):Bool return id != null && focusRequester(id);
 
 	/** Installs the focus route for targets revealed by the next layout. */
-	internal function setDeferredFocusRequester(@:escaping requester:NodeId->Void):Void {
+	internal function setDeferredFocusRequester(escaping requester:NodeId->Void):Void {
 		if (requester == null) throw Exception("Build context requires a deferred focus route");
 		deferredFocusRequester = requester;
 	}
@@ -623,7 +623,7 @@ class BuildContext {
 	 * that brings its own state in line with what it just built, as a disabled control closes its stored popup. A write
 	 * there rebuilds before publishing. Geometry callbacks (`RenderNode.onResolved`) only read.
 	 */
-	public function afterBuild(@:escaping callback:Void->Void):Void afterBuildCallbacks.push(callback);
+	public function afterBuild(escaping callback:Void->Void):Void afterBuildCallbacks.push(callback);
 
 	internal function runAfterBuild():Void {
 		if (afterBuildCallbacks.length == 0) return;
@@ -1448,7 +1448,7 @@ class BuildContext {
 	 * body while recording a new description, whose callbacks the handler must call. A struct description is a new box each
 	 * time it is a `View`, so it is found by the running scope.
 	 */
-	public function latestHandler<T:View, A>(@:escaping handle:(T, A) -> Void):A->Void {
+	public function latestHandler<T:View, A>(escaping handle:(T, A) -> Void):A->Void {
 		var current = activeComponentScope;
 		if (current == null)
 			throw Exception("latestHandler is for a component's body");
@@ -2031,7 +2031,7 @@ class BuildContext {
 	 * change runs it alone, after the frame's structure settles, editing only `node`; the body is not run again. Each run
 	 * starts again from the body's style. Structure, handlers, semantics and hit testing stay with the body.
 	 */
-	public function bindStyle(node:RenderNode, @:escaping write:BoundStyle->Void):Void {
+	public function bindStyle(node:RenderNode, escaping write:BoundStyle->Void):Void {
 		if (node == null || write == null) throw Exception("A style binding needs a node and a function");
 		var binding:StyleBinding = cast nodeBinding(id("style-binding:" + node.id.value),
 			() -> (StyleBinding(this):Dynamic),
@@ -2040,7 +2040,7 @@ class BuildContext {
 	}
 
 	/** Binds the accessibility label of `node` to `read`, updating it in place without rebuilding the component body. */
-	public function bindSemanticsLabel(node:RenderNode, @:escaping read:Void->String):Void {
+	public function bindSemanticsLabel(node:RenderNode, escaping read:Void->String):Void {
 		if (node == null || read == null) throw Exception("A semantics label binding needs a node and a getter");
 		var binding:SemanticsLabelBinding = cast nodeBinding(id("label-binding:" + node.id.value),
 			() -> (SemanticsLabelBinding(this):Dynamic),
@@ -2052,7 +2052,7 @@ class BuildContext {
 	 * The live text binding of the text keyed `key` in the current slot, made by its first build with `read` and released
 	 * with its node: a per-node binding, which is not component state (ADR 0044).
 	 */
-	internal function liveTextBinding(key:String, @:escaping read:Void->String):LiveTextBinding {
+	internal function liveTextBinding(key:String, escaping read:Void->String):LiveTextBinding {
 		return cast nodeBinding(id("bound-text:" + key),
 			() -> (LiveTextBinding(read, this):Dynamic),
 			binding -> (cast binding:LiveTextBinding).dispose());
@@ -2062,7 +2062,7 @@ class BuildContext {
 	 * The per-node binding stored under `id`, made by `create` on its first build and disposed with `dispose` when no build
 	 * touches it: the one primitive behind style, label and live-text bindings (ADR 0044).
 	 */
-	function nodeBinding(id:NodeId, create:Void->Dynamic, @:escaping dispose:Dynamic->Void):Dynamic {
+	function nodeBinding(id:NodeId, create:Void->Dynamic, escaping dispose:Dynamic->Void):Dynamic {
 		if (!stateStore.contains(id)) {
 			var value = create();
 			stateStore.initialize(id, value);

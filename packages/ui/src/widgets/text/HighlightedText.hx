@@ -13,18 +13,14 @@ struct HighlightedText implements Stateful<HighlightedTextState> implements Equa
 	/** The kind of component it is, "highlighted-text". */
 	public static final Kind = StyleType("highlighted-text");
 
-	final value:String;
-	final query:String;
 	final style:Null<LayoutStyle>;
 	final color:Null<Color>;
 	final textStyle:Null<TextStyleOverride>;
 	final role:Null<TextRole>;
 
 	/** Text showing `value` with every match of `query` marked. */
-	public function new(value:String, query:String, ?style:LayoutStyle, ?color:Color,
+	public function new(final value:String, final query:String, ?style:LayoutStyle, ?color:Color,
 			?textStyle:TextStyleOverride, ?role:TextRole) {
-		this.value = value;
-		this.query = query;
 		this.style = style;
 		this.color = color;
 		this.textStyle = textStyle;

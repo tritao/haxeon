@@ -21,10 +21,7 @@ import nativekit.ffi.NativeKitTypes;
  * the one way a host connects a context, so none of that can be left out; `dispose` disconnects all of it.
  */
 class UiSurfaceBinding implements Disposable {
-	final context:UiContext;
 	final input:NativeInputAdapter;
-	final surface:Surface;
-	final events:EventPump;
 	var windowAttached = false;
 	var owner:Null<DisposalRegistration>;
 	var disposed = false;
@@ -66,10 +63,7 @@ class UiSurfaceBinding implements Disposable {
 		return binding;
 	}
 
-	function new(context:UiContext, window:WindowHandle, surface:Surface, events:EventPump) {
-		this.context = context;
-		this.surface = surface;
-		this.events = events;
+	function new(final context:UiContext, window:WindowHandle, final surface:Surface, final events:EventPump) {
 		var surfaceSource = Handle(surface.nativeHandle().rawValue);
 		var source = window.isValid() ? Handle(window.rawValue) : surfaceSource;
 		input = NativeInputAdapter(context, source, surfaceSource);

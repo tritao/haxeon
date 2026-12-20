@@ -200,8 +200,6 @@ class AnimationScheduler {
 
 /** Stable registration returned by AnimationScheduler.track. */
 class AnimationHandle {
-	final scheduler:AnimationScheduler;
-	final animation:Animation;
 
 	/** Whether the animation is still being advanced. */
 	public private(set) var active:Bool;
@@ -210,9 +208,7 @@ class AnimationHandle {
 	var fresh:Bool;
 
 	@:allow(haxeon.ui.animation.AnimationScheduler)
-	private function new(scheduler:AnimationScheduler, animation:Animation) {
-		this.scheduler = scheduler;
-		this.animation = animation;
+	private function new(final scheduler:AnimationScheduler, final animation:Animation) {
 		active = true;
 		fresh = true;
 	}

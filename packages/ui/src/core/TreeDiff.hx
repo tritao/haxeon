@@ -244,7 +244,6 @@ class TreeDiff {
 
 /** Reused comparison inputs keep the frame visitor's capture fixed as the native boundary gains data. */
 internal class TreeDiffFrame {
-	public final context:BuildContext;
 	/** Active generation for intrusive topology stamps stored on submitted RenderNodes. */
 	var topologyGeneration:Int = 1;
 	public var preserveRevisions:Bool = false;
@@ -270,9 +269,7 @@ internal class TreeDiffFrame {
 	/** The submitted nodes this comparison found replaced by another node of their ID. */
 	final replaced:IntNodeMap<RenderNode> = IntNodeMap(32);
 
-	internal function new(context:BuildContext) {
-		this.context = context;
-	}
+	internal function new(public final context:BuildContext) {}
 
 	internal function beginVisit():Void {
 		visited.truncate(0);

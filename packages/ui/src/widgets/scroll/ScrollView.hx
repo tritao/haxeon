@@ -52,8 +52,6 @@ struct ScrollView implements Stateful<ScrollViewState> implements Equatable {
 	static inline var TouchSlop:Float = 8.0;
 	/** Downward touch pull distance at the top edge required to trigger `onPullRefresh`. */
 	static inline var PullRefreshThreshold:Float = 64.0;
-	final child:View;
-	final axis:ScrollAxis;
 
 	/** The viewport's box, which clips the content. */
 	public final style:LayoutStyle;
@@ -82,9 +80,9 @@ struct ScrollView implements Stateful<ScrollViewState> implements Equatable {
 	public final onTouchScrollStart:Null<Handler<Void->Void>>;
 
 	/** A viewport scrolling `child` along `axis`. Throws without a child or with an unknown axis. */
-	public function new(child:View,
+	public function new(final child:View,
 			?style:LayoutStyle,
-			axis:ScrollAxis = ScrollAxis.Vertical,
+			final axis:ScrollAxis = ScrollAxis.Vertical,
 			?controller:ScrollController,
 			?onScroll:UiEvent->Void,
 			showScrollbar:Bool = true,
@@ -98,8 +96,6 @@ struct ScrollView implements Stateful<ScrollViewState> implements Equatable {
 		this.styleId = styleId;
 		if (child == null || (axis != ScrollAxis.Vertical && axis != ScrollAxis.Horizontal
 			&& axis != ScrollAxis.Both)) throw Exception("ScrollView requires a child and a supported axis");
-		this.child = child;
-		this.axis = axis;
 		this.style = style ?? LayoutStyle();
 		this.controller = controller;
 		this.onScroll = onScroll == null ? null : Handler(onScroll);
@@ -608,15 +604,11 @@ internal struct Scrollbar implements Stateful<ScrollbarDragState> implements Equ
 
 	final controller:Shared<ScrollController>;
 	final visibility:Shared<ScrollbarVisibilityController>;
-	final vertical:Bool;
-	final forwardKey:Null<Handler<UiEvent->Void>>;
 
 	public function new(controller:ScrollController, visibility:ScrollbarVisibilityController,
-			vertical:Bool, forwardKey:Null<Handler<UiEvent->Void>>) {
+			final vertical:Bool, final forwardKey:Null<Handler<UiEvent->Void>>) {
 		this.controller = Shared(controller);
 		this.visibility = Shared(visibility);
-		this.vertical = vertical;
-		this.forwardKey = forwardKey;
 	}
 
 	public function kind():StyleType
@@ -754,7 +746,7 @@ internal class ScrollBinding implements Disposable implements BuildCallbacks {
 
 	public function attach(value:ScrollController, scheduler:AnimationScheduler,
 			vertical:ScrollbarVisibilityController, horizontal:Null<ScrollbarVisibilityController>,
-			@:escaping changed:ScrollController->Void):Void {
+			escaping changed:ScrollController->Void):Void {
 		if (controller != value) {
 			dispose();
 			controller = value;
@@ -777,14 +769,12 @@ internal class ScrollBinding implements Disposable implements BuildCallbacks {
  * extent its provider gives for virtual content) and clamps its offset to them before the content is placed.
  */
 private class ContentScroll implements LayoutScroll {
-	final controller:ScrollController;
 	final extent:Null<(Float, Float) -> {width:Float, height:Float}>;
 	/** What the scroll view does once the offset is settled. */
 	final settled:Void->Void;
 
-	public function new(controller:ScrollController, extent:Null<(Float, Float) -> {width:Float, height:Float}>,
-			@:escaping settled:Void->Void) {
-		this.controller = controller;
+	public function new(final controller:ScrollController, extent:Null<(Float, Float) -> {width:Float, height:Float}>,
+			escaping settled:Void->Void) {
 		this.extent = extent;
 		this.settled = settled;
 	}
@@ -811,19 +801,12 @@ private class ContentScroll implements LayoutScroll {
  * settled metrics; both hide when there is nothing to scroll.
  */
 private class ScrollbarPlacer implements LayoutPlacer {
-	final controller:ScrollController;
-	final vertical:Bool;
-	final thumb:Bool;
 	/** How thick the bar is, and how far it keeps from the viewport's edges. */
 	final hitWidth:Float;
-	final inset:Float;
 
-	public function new(controller:ScrollController, vertical:Bool, thumb:Bool, hitWidth:Float, inset:Float) {
-		this.controller = controller;
-		this.vertical = vertical;
-		this.thumb = thumb;
+	public function new(final controller:ScrollController, final vertical:Bool, final thumb:Bool, hitWidth:Float,
+			final inset:Float) {
 		this.hitWidth = hitWidth;
-		this.inset = inset;
 	}
 
 	public function place(parentWidth:Float, parentHeight:Float, out:LayoutPlacement):Void {

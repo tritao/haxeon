@@ -13,14 +13,12 @@ import haxeon.ui.core.View;
 class CommandScope implements View {
 	/** The scope whose shortcuts take precedence while focus is inside `child`. */
 	public final scope:String;
-	final child:View;
 
 	/** Shows `child`, with `scope`'s shortcuts first while focus is inside it. */
-	public function new(scope:String, child:View) {
+	public function new(scope:String, final child:View) {
 		if (scope == null || scope.isEmpty() || child == null)
 			throw Exception("Command scopes require a stable name and child view");
 		this.scope = scope;
-		this.child = child;
 	}
 
 	public function build(context:BuildContext):ViewRoot {

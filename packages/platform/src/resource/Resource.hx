@@ -35,8 +35,8 @@ class Resource {
 	public function nativeValue():ResourceValue {
 		var value = ResourceValue {
 			struct_size = ResourceValue.byteSize(),
-			flags = flags,
-			uri = uri,
+			flags,
+			uri,
 			mime_type = mimeType,
 			display_name = displayName
 		};

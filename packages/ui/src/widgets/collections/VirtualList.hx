@@ -64,7 +64,7 @@ struct VirtualList implements Stateful<VirtualListState> implements Equatable {
 	public static function fromSlots(key:String,
 			itemCount:Int,
 			itemHeight:Float,
-			@:escaping slotBuilder:Signal<Int>->View,
+			escaping slotBuilder:Signal<Int>->View,
 			?viewportStyle:LayoutStyle,
 			?controller:ScrollController,
 			viewportHeight:Float = 300.0,
@@ -80,7 +80,7 @@ struct VirtualList implements Stateful<VirtualListState> implements Equatable {
 	 */
 	public function new(itemCount:Int,
 			itemHeight:Float,
-			@:escaping itemBuilder:Null<Int->View>,
+			escaping itemBuilder:Null<Int->View>,
 			?viewportStyle:LayoutStyle,
 			?keyForIndex:Int->String,
 			?controller:ScrollController,
@@ -225,15 +225,8 @@ struct VirtualList implements Stateful<VirtualListState> implements Equatable {
 
 /** A list's rows, as its window asks for them. */
 private class VirtualListRows implements VirtualRows {
-	final list:VirtualList;
-	final state:VirtualListState;
-	final controller:ScrollController;
 
-	public function new(list:VirtualList, state:VirtualListState, controller:ScrollController) {
-		this.list = list;
-		this.state = state;
-		this.controller = controller;
-	}
+	public function new(final list:VirtualList, final state:VirtualListState, final controller:ScrollController) {}
 
 	public function measureRows(context:BuildContext, range:VirtualRange):Void
 		@:privateAccess list.measureRows(state, controller, range);
@@ -320,15 +313,8 @@ private struct VirtualCollectionRow implements Component implements Equatable {
 	/** The kind of component it is, "virtual-list-row". */
 	public static final Kind = StyleType("virtual-list-row");
 
-	final list:VirtualList;
-	public final scopedKey:String;
-	final index:Int;
 
-	public function new(list:VirtualList, scopedKey:String, index:Int) {
-		this.list = list;
-		this.scopedKey = scopedKey;
-		this.index = index;
-	}
+	public function new(final list:VirtualList, public final scopedKey:String, final index:Int) {}
 
 	public function kind():StyleType
 		return Kind;
@@ -361,18 +347,10 @@ private struct VirtualBoundSlot implements Component implements Equatable {
 	public static final Kind = StyleType("virtual-list-slot");
 
 	static final ContentKey:Key = Key("content");
-	final list:VirtualList;
-	final slotId:Int;
-	final initialIndex:Int;
-	final slotIndex:Signal<Int>;
 	final builder:Signal<Int>->View;
 
-	public function new(list:VirtualList, slotId:Int, initialIndex:Int, slotIndex:Signal<Int>,
-			@:escaping builder:Signal<Int>->View) {
-		this.list = list;
-		this.slotId = slotId;
-		this.initialIndex = initialIndex;
-		this.slotIndex = slotIndex;
+	public function new(final list:VirtualList, final slotId:Int, final initialIndex:Int, final slotIndex:Signal<Int>,
+			escaping builder:Signal<Int>->View) {
 		this.builder = builder;
 	}
 

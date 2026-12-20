@@ -79,7 +79,7 @@ class LintCommand {
 	static final RULES =
 		"unused-imports, import-order, redundant-argument-name, function-lambda, resize-to-empty, redundant-boolean, "
 		+ "object-initializer, shared-mutable-static, prefer-final, shadowed-local, legacy-property, redundant-new, "
-		+ "escaping-metadata, object-init-shorthand, constructor-params, single-arm-switch, "
+		+ "escaping-metadata, object-init-shorthand, constructor-params, single-arm-switch, result-try, "
 		+ "unbound-local, module-namespace, throw-non-exception, integer-text, unreachable, missing-import, layering";
 
 	/**
@@ -113,7 +113,8 @@ class LintCommand {
 					case rule = "unused-imports" | "import-order" | "redundant-argument-name" | "function-lambda"
 						| "resize-to-empty" | "redundant-boolean" | "object-initializer" | "shared-mutable-static"
 						| "prefer-final" | "shadowed-local" | "legacy-property" | "redundant-new"
-						| "escaping-metadata" | "object-init-shorthand" | "constructor-params" | "single-arm-switch":
+						| "escaping-metadata" | "object-init-shorthand" | "constructor-params" | "single-arm-switch"
+						| "result-try":
 						only = rule;
 					case rule = "unbound-local" | "module-namespace" | "throw-non-exception" | "integer-text"
 						| "unreachable" | "missing-import":
@@ -166,7 +167,8 @@ class LintCommand {
 			checkEscapingMetadata = only == "escaping-metadata",
 			checkObjectInitShorthand = only == "object-init-shorthand",
 			checkConstructorParams = only == "constructor-params",
-			checkSingleArmSwitch = only == "single-arm-switch";
+			checkSingleArmSwitch = only == "single-arm-switch",
+			checkResultTry = only == "result-try";
 		if (pinWire != null) {
 			if (!fix || paths.length != 1 || only != null || manifests.length != 0)
 				throw new UsageError("Usage: haxeon lint --fix --pin-wire TYPE FILE");
@@ -215,7 +217,8 @@ class LintCommand {
 				resolve).filter(block -> block.sorted != null) : [];
 			var code:Null<Array<compiler.formatter.FormatToken>> = (checkArguments || checkResize || checkBooleans
 				|| checkInitializers || checkStatics || checkLegacyProperties || checkRedundantNew
-				|| checkEscapingMetadata || checkObjectInitShorthand || checkConstructorParams || checkSingleArmSwitch)
+				|| checkEscapingMetadata || checkObjectInitShorthand || checkConstructorParams || checkSingleArmSwitch
+				|| checkResultTry)
 				? (try FormatTokenTools.code(path, source) catch (_:haxe.Exception) null) : null;
 			var redundant = checkArguments && !off.exists("redundant-argument-name")
 				&& code != null ? RedundantArgumentNames.find(code) : [];
@@ -240,6 +243,8 @@ class LintCommand {
 				&& code != null ? ConstructorParamsLint.find(path, source, code) : [];
 			var singleArmSwitches = checkSingleArmSwitch && !off.exists("single-arm-switch")
 				&& code != null ? SingleArmSwitchLint.find(path, source, code) : [];
+			var resultTrySwitches = checkResultTry && !off.exists("result-try")
+				&& code != null ? ResultTryLint.find(path, source, code) : [];
 			var bindings = (checkFinals && !off.exists("prefer-final"))
 				|| (checkShadows && !off.exists("shadowed-local"))
 				? LocalBindingLint.find(path, source) : null;
@@ -249,12 +254,13 @@ class LintCommand {
 				&& emptied.length == 0 && booleans.length == 0 && initializers.length == 0 && statics.length == 0
 				&& legacyProperties.length == 0 && redundantNews.length == 0 && escapingMetas.length == 0
 				&& objectInitShorthands.length == 0 && constructorParams.length == 0 && singleArmSwitches.length == 0
-				&& finals.length == 0 && shadows.length == 0)
+				&& resultTrySwitches.length == 0 && finals.length == 0 && shadows.length == 0)
 				continue;
 			found += unused.length + unordered.length + redundant.length + lambdas.length + emptied.length
 				+ booleans.length + initializers.length + statics.length + legacyProperties.length
 				+ redundantNews.length + escapingMetas.length + objectInitShorthands.length
-				+ constructorParams.length + singleArmSwitches.length + finals.length + shadows.length;
+				+ constructorParams.length + singleArmSwitches.length + resultTrySwitches.length + finals.length
+				+ shadows.length;
 			for (item in unused)
 				Sys.println('$path:${file.lineAt(item.start)}: unused import ${item.path}');
 			for (block in unordered)
@@ -283,6 +289,8 @@ class LintCommand {
 				Sys.println('$path:${file.lineAt(item.start)}: field "${item.field}" assigned in constructor can be a constructor parameter "${item.suggestion}"');
 			for (item in singleArmSwitches)
 				Sys.println('$path:${file.lineAt(item.start)}: single-arm switch can be written "if (${item.subject} is ${item.pattern})"');
+			for (item in resultTrySwitches)
+				Sys.println('$path:${file.lineAt(item.start)}: Result propagation switch can be written "${item.replacement}"');
 			for (candidate in finals)
 				Sys.println('$path:${file.lineAt(candidate.start)}: '
 					+ (candidate.names.length == 1
@@ -319,6 +327,8 @@ class LintCommand {
 					ConstructorParamsLint.applyFixes(edits, constructorParams);
 				for (item in singleArmSwitches)
 					edits.replace(item.replaceStart, item.replaceEnd, item.replacement);
+				for (item in resultTrySwitches)
+					edits.replace(item.replaceStart, item.replaceEnd, item.replacement);
 				if (legacyProperties.length > 0 && code != null)
 					LegacyPropertyLint.applyFixes(edits, code, source);
 				for (candidate in finals)
@@ -332,7 +342,7 @@ class LintCommand {
 				// Sorted after the removal, which can join two runs or empty one.
 				if (orderTokens != null)
 					edited = ImportOrder.sort(edited, ImportOrder.tokens(path, edited), resolve);
-				if (wasFormatted) {
+				if (wasFormatted && resultTrySwitches.length == 0) {
 					var formatted = Formatter.format(edited, config);
 					if (formatted != null)
 						edited = formatted;

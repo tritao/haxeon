@@ -10,7 +10,7 @@ import std.thread.WorkerPool;
  */
 interface Scheduler {
 	/** Enqueues or dispatches `task` for execution. */
-	function schedule(@:escaping task:Void->Void):Void;
+	function schedule(escaping task:Void->Void):Void;
 }
 
 /**
@@ -26,7 +26,7 @@ class TrampolineScheduler implements Scheduler {
 	public function new() {}
 
 	/** Appends `task` to the back of the FIFO queue. */
-	public function schedule(@:escaping task:Void->Void):Void {
+	public function schedule(escaping task:Void->Void):Void {
 		queue.pushBack(task);
 	}
 
@@ -76,7 +76,7 @@ class WorkerPoolScheduler implements Scheduler {
 	public function new(workers:Int = 0) {}
 
 	/** Queues `task` on the underlying trampoline. Throws if the scheduler has been closed. */
-	public function schedule(@:escaping task:Void->Void):Void {
+	public function schedule(escaping task:Void->Void):Void {
 		if (closed)
 			throw Exception("std.async.WorkerPoolScheduler is closed");
 		trampoline.schedule(task);
@@ -115,7 +115,7 @@ class WorkerPoolScheduler implements Scheduler {
 	}
 
 	/** Dispatches `task` onto the underlying `WorkerPool`. Throws if the scheduler has been closed. */
-	public function schedule(@:escaping task:Void->Void):Void {
+	public function schedule(escaping task:Void->Void):Void {
 		final batch:Array<Void->Void> = [task];
 		pool.forEach(batch, run -> run());
 	}

@@ -18,7 +18,6 @@ class Agent {
 	/** Model for subsequent turns. A run in progress keeps the model it started its current turn with. */
 	public var model:String;
 
-	final options:AgentOptions;
 	final history:Array<Message> = [];
 	var run = 0;
 	var turn = 0;
@@ -26,8 +25,7 @@ class Agent {
 	var batch:Null<ToolBatch>;
 
 	/** An idle agent configured by `options`, with an empty conversation. */
-	public function new(options:AgentOptions) {
-		this.options = options;
+	public function new(final options:AgentOptions) {
 		model = options.model;
 	}
 
@@ -259,17 +257,15 @@ private class ToolBatch {
 }
 
 private class TurnSink implements ModelSink {
-	final token:Int;
 	final onText:(token:Int, delta:String) -> Void;
 	final onComplete:(token:Int, text:String, calls:Array<ToolCall>, reason:StopReason) -> Void;
 	final onFail:(token:Int, message:String) -> Void;
 	final calls:Array<ToolCall> = [];
 	final buffer = StringBuilder();
 
-	public function new(token:Int, @:escaping onText:(token:Int, delta:String) -> Void,
-			@:escaping onComplete:(token:Int, text:String, calls:Array<ToolCall>, reason:StopReason) -> Void,
-			@:escaping onFail:(token:Int, message:String) -> Void) {
-		this.token = token;
+	public function new(final token:Int, escaping onText:(token:Int, delta:String) -> Void,
+			escaping onComplete:(token:Int, text:String, calls:Array<ToolCall>, reason:StopReason) -> Void,
+			escaping onFail:(token:Int, message:String) -> Void) {
 		this.onText = onText;
 		this.onComplete = onComplete;
 		this.onFail = onFail;

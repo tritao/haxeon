@@ -171,7 +171,7 @@ class SettingsStore implements Observable {
 	 * below the prefix; an empty prefix hears every change. Returns a function
 	 * that removes the listener.
 	 */
-	public function onChanged(prefix:String, @:escaping listener:String->Void):Void->Void {
+	public function onChanged(prefix:String, escaping listener:String->Void):Void->Void {
 		if (listener == null)
 			throw Exception("Settings listeners cannot be null");
 		var entry = SettingsListener(prefix == null ? "" : prefix, listener);
@@ -240,11 +240,9 @@ class SettingsStore implements Observable {
 		]));
 		var parent = Path.of(file).parent();
 		if (parent != null) {
-			switch Files.createDirectory(parent) {
-				case Ok():
-				case Err(error):
-					lastError = 'Could not save settings to "$file": $error';
-					return false;
+			if (Files.createDirectory(parent) is Err(error)) {
+				lastError = 'Could not save settings to "$file": $error';
+				return false;
 			}
 		}
 		switch Files.writeAtomicText(file, Json.print(document, "\t")) {
@@ -371,11 +369,9 @@ class SettingsStore implements Observable {
 }
 
 private class SettingsListener {
-	public final prefix:String;
 	public final listener:String->Void;
 
-	public function new(prefix:String, @:escaping listener:String->Void) {
-		this.prefix = prefix;
+	public function new(public final prefix:String, escaping listener:String->Void) {
 		this.listener = listener;
 	}
 }

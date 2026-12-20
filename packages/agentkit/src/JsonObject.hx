@@ -84,10 +84,8 @@ class JsonObject {
 	public function strings(name:String):Array<String> {
 		var out:Array<String> = [];
 		for (item in fields.array(name) ?? [])
-			switch item {
-				case Text(text):
-					out.push(text);
-				case _:
+			if (item is Text(text)) {
+				out.push(text);
 			}
 		return out;
 	}

@@ -11,11 +11,9 @@ import nativekit.ffi.NativeKitTypes;
 /** Reusable bus mix targets for mode changes and dialogue ducking. */
 class MixSnapshot implements Disposable {
 	final value:MixSnapshotHandle;
-	final owned:OwnedMixSnapshotHandle;
 	var disposed:Bool = false;
 
-	private function new(owned:OwnedMixSnapshotHandle) {
-		this.owned = owned;
+	private function new(final owned:OwnedMixSnapshotHandle) {
 		this.value = owned.borrow();
 	}
 

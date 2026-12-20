@@ -8,6 +8,10 @@ Use a `switch` to handle each form. A structure pattern checks the fields you na
 binds its payload. The cases cover every `Order` in this example, so you can use the switch as a value without a
 default.
 
+When you only need to handle one variant, use a pattern `is` condition instead of a single-arm `switch`:
+`if (result is Ok(value))` or `if (order.delivery is Courier(address))` tests the variant and binds its payload inside
+the branch.
+
 ```haxe
 enum Delivery {
 	Pickup;

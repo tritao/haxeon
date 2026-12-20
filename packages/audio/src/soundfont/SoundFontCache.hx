@@ -49,8 +49,6 @@ typedef SoundFontCacheStats = {
 class SoundFontCache implements Disposable {
 	final condition = Condition();
 	final entries:Map<String, CachedBank> = Map();
-	final maxBanks:Int;
-	final maxSourceBytes:Int;
 	var bankCount = 0;
 	var sourceBytes = 0;
 	var stamp:Float = 0;
@@ -61,11 +59,9 @@ class SoundFontCache implements Disposable {
 	var closed = false;
 
 	/** A cache keeping at most `maxBanks` banks and `maxSourceBytes` bytes of their files. */
-	public function new(maxBanks:Int = 4, maxSourceBytes:Int = 8 * 1024 * 1024) {
+	public function new(final maxBanks:Int = 4, final maxSourceBytes:Int = 8 * 1024 * 1024) {
 		if (maxBanks < 1 || maxBanks > 64 || maxSourceBytes < 1 || maxSourceBytes > 512 * 1024 * 1024)
 			throw BindingError.invalidArgument("SoundFontCache.new", "Invalid SoundFont cache limits");
-		this.maxBanks = maxBanks;
-		this.maxSourceBytes = maxSourceBytes;
 	}
 
 	/**
@@ -319,14 +315,9 @@ class SoundFontCache implements Disposable {
  * Native instruments retain samples independently after release. A lease has one owning thread.
  */
 class SoundFontLease implements Disposable {
-	final cache:SoundFontCache;
-	final entry:CachedBank;
 	var disposed = false;
 	@:allow(haxeon.audio.soundfont.SoundFontCache)
-	private function new(cache:SoundFontCache, entry:CachedBank) {
-		this.cache = cache;
-		this.entry = entry;
-	}
+	private function new(final cache:SoundFontCache, final entry:CachedBank) {}
 	function ensureLive():Void {
 		if (disposed) throw BindingError.disposed("SoundFontLease.ensureLive", "SoundFont lease disposed");
 	}
@@ -359,13 +350,6 @@ class SoundFontLease implements Disposable {
 }
 
 private class LeasedPreset implements InstrumentDefinition {
-	final lease:SoundFontLease;
-	final index:Int;
-	final gain:Float;
-	public function new(lease:SoundFontLease, index:Int, gain:Float) {
-		this.lease = lease;
-		this.index = index;
-		this.gain = gain;
-	}
+	public function new(final lease:SoundFontLease, final index:Int, final gain:Float) {}
 	public function createInstrument(engine:DspEngine):DspInstrument return lease.createInstrument(engine, index, gain);
 }

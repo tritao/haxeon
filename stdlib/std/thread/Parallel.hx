@@ -6,7 +6,7 @@ package std.thread;
  *
  * Stops early if `token` is cancelled.
  */
-function forRange(start:Int, end:Int, @:escaping body:Int->Void, ?workers:Int, ?token:CancellationToken):Void {
+function forRange(start:Int, end:Int, escaping body:Int->Void, ?workers:Int, ?token:CancellationToken):Void {
 	if (end <= start)
 		return;
 	for (index in start...end) {
@@ -21,7 +21,7 @@ function forRange(start:Int, end:Int, @:escaping body:Int->Void, ?workers:Int, ?
  *
  * Stops early if `token` is cancelled.
  */
-function forEach<T>(items:Array<T>, @:escaping body:T->Void, ?workers:Int, ?token:CancellationToken):Void {
+function forEach<T>(items:Array<T>, escaping body:T->Void, ?workers:Int, ?token:CancellationToken):Void {
 	for (item in items) {
 		if (token != null && token.isCancelled())
 			return;
@@ -34,7 +34,7 @@ function forEach<T>(items:Array<T>, @:escaping body:T->Void, ?workers:Int, ?toke
  *
  * Stops early if `token` is cancelled, returning only the completed prefix.
  */
-function map<T, R>(items:Array<T>, @:escaping transform:T->R, ?workers:Int, ?token:CancellationToken):Array<R> {
+function map<T, R>(items:Array<T>, escaping transform:T->R, ?workers:Int, ?token:CancellationToken):Array<R> {
 	var results:Array<R> = [];
 	results.reserve(items.length);
 	for (item in items) {
@@ -54,7 +54,7 @@ private final DEFAULT_WORKERS = 4;
  * indices lock-free with `AtomicInt`, and joins all workers before returning. Stops claiming new indices if `token` is
  * cancelled, and propagates the first thrown `Exception` once all active workers finish their in-flight iteration.
  */
-function forRange(start:Int, end:Int, @:escaping body:Int->Void, ?workers:Int, ?token:CancellationToken):Void {
+function forRange(start:Int, end:Int, escaping body:Int->Void, ?workers:Int, ?token:CancellationToken):Void {
 	var count = end - start;
 	if (count <= 0)
 		return;
@@ -99,7 +99,7 @@ function forRange(start:Int, end:Int, @:escaping body:Int->Void, ?workers:Int, ?
  *
  * Stops claiming new items if `token` is cancelled, and propagates the first thrown `Exception` after joining all workers.
  */
-function forEach<T>(items:Array<T>, @:escaping body:T->Void, ?workers:Int, ?token:CancellationToken):Void {
+function forEach<T>(items:Array<T>, escaping body:T->Void, ?workers:Int, ?token:CancellationToken):Void {
 	if (items.length == 0)
 		return;
 	forRange(0, items.length, index -> body(items[index]), workers, token);
@@ -112,7 +112,7 @@ function forEach<T>(items:Array<T>, @:escaping body:T->Void, ?workers:Int, ?toke
  * Stops claiming new items if `token` is cancelled (returning only completed entries in order), and propagates the first
  * thrown `Exception` after joining all workers.
  */
-function map<T, R>(items:Array<T>, @:escaping transform:T->R, ?workers:Int, ?token:CancellationToken):Array<R> {
+function map<T, R>(items:Array<T>, escaping transform:T->R, ?workers:Int, ?token:CancellationToken):Array<R> {
 	var count = items.length;
 	if (count == 0)
 		return [];

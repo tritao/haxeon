@@ -64,16 +64,14 @@ class PropertyBinding {
 				result = Rejected('$error');
 			}
 			if (result == null) result = Rejected("Property committer returned no result");
-			switch result {
-				case Pending(null): result = Rejected("Property committer returned no completion");
-				default:
+			if (result is Pending(null)) {
+				result = Rejected("Property committer returned no completion");
 			}
 			report(value, result);
-			switch result {
-				case Pending(edit): edit.onComplete(done -> {
-						report(value, done);
-					});
-				default:
+			if (result is Pending(edit)) {
+				edit.onComplete(done -> {
+					report(value, done);
+				});
 			}
 			return result;
 		}

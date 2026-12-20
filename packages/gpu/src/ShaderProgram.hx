@@ -93,14 +93,9 @@ typedef ShaderTargetProgram = {
 
 /** Reflected shader sources and bindings, grouped by native target. */
 class ShaderProgram {
-	final attributes:Array<ShaderAttribute>;
-	final targets:Array<ShaderTargetProgram>;
 
 	/** A program with `attributes` and one entry per target. */
-	public function new(attributes:Array<ShaderAttribute>, targets:Array<ShaderTargetProgram>) {
-		this.attributes = attributes;
-		this.targets = targets;
-	}
+	public function new(final attributes:Array<ShaderAttribute>, final targets:Array<ShaderTargetProgram>) {}
 
 	@:allow(haxeon.gpu.Shader)
 	function table():Array<nkgpu_shader_table_entry> {

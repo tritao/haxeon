@@ -41,10 +41,7 @@ internal class ComponentScope extends ReactiveDependencySet implements Disposabl
 	@:allow(haxeon.ui.core.BuildContext) var builtWidth:Float = 0.0;
 	@:allow(haxeon.ui.core.BuildContext) var builtHeight:Float = 0.0;
 
-	final context:BuildContext;
 
-	public final resourceId:ScopeResourceId;
-	public final identityId:Int;
 
 	@:allow(haxeon.ui.core.BuildContext) var mounted:Bool = true;
 
@@ -63,9 +60,9 @@ internal class ComponentScope extends ReactiveDependencySet implements Disposabl
 	var modifiers:Array<RootModifier> = NoModifiers;
 	var applied:Array<AppliedModifier> = NoApplied;
 
-	public function new(resourceId:ScopeResourceId,
-			identityId:Int,
-			context:BuildContext,
+	public function new(public final resourceId:ScopeResourceId,
+			public final identityId:Int,
+			final context:BuildContext,
 			component:ScopedView,
 			slot:Slot,
 			parent:Null<ComputedStyle>,
@@ -74,9 +71,6 @@ internal class ComponentScope extends ReactiveDependencySet implements Disposabl
 		if (resourceId.rawValue <= 0 || identityId <= 0 || context == null
 			|| component == null)
 			throw Exception("A render scope requires an identity, lifetime, context and component");
-		this.resourceId = resourceId;
-		this.identityId = identityId;
-		this.context = context;
 		this.component = component;
 		latest = component;
 		capturedSlot = slot;
@@ -356,12 +350,10 @@ internal class ComponentScope extends ReactiveDependencySet implements Disposabl
 
 /** A component's actual body root carries its native owner; ordinary descendants carry no owner field. */
 internal class ScopeRootNode extends RenderNode {
-	var owner:ComponentScope;
 
-	public function new(id:NodeId, kind:LayoutVisualKind, style:Null<LayoutStyle>, owner:ComponentScope,
+	public function new(id:NodeId, kind:LayoutVisualKind, style:Null<LayoutStyle>, var owner:ComponentScope,
 			?resolved:haxeon.ui.NodeStyle) {
 		super(id, kind, style, resolved);
-		this.owner = owner;
 		mayContainScope = true;
 	}
 
@@ -372,11 +364,9 @@ internal class ScopeRootNode extends RenderNode {
 
 /** Live text keeps its submitted-value bookkeeping when it is also a component's body root. */
 internal class ScopeTextRootNode extends LiveTextNode {
-	var owner:ComponentScope;
 
-	public function new(id:NodeId, style:haxeon.ui.NodeStyle, value:String, owner:ComponentScope) {
+	public function new(id:NodeId, style:haxeon.ui.NodeStyle, value:String, var owner:ComponentScope) {
 		super(id, style, value);
-		this.owner = owner;
 		mayContainScope = true;
 	}
 

@@ -17,15 +17,11 @@ import nativekit.ffi.NativeKitGpu;
 
 /** Reusable sealed submission batch owned by one renderer. */
 class Batch implements Disposable {
-	final renderer:Renderer;
 	final registration:haxeon.platform.interop.DisposalRegistration;
-	final value:nkgpu_batch;
 	var sealed:Bool = false;
 	var disposed:Bool = false;
 
-	private function new(renderer:Renderer, value:nkgpu_batch) {
-		this.renderer = renderer;
-		this.value = value;
+	private function new(final renderer:Renderer, final value:nkgpu_batch) {
 		registration = renderer.registerResource(rendererClosed);
 	}
 

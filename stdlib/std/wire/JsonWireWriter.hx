@@ -12,13 +12,9 @@ private enum abstract JsonWireContainer(Int) {
 }
 
 private class JsonWireWriteFrame {
-	public final kind:JsonWireContainer;
-	public final size:Int;
 	public var remaining:Int;
 
-	public function new(kind:JsonWireContainer, size:Int) {
-		this.kind = kind;
-		this.size = size;
+	public function new(public final kind:JsonWireContainer, public final size:Int) {
 		this.remaining = size;
 	}
 }

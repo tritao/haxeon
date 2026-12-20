@@ -5,9 +5,6 @@ package haxeon.ui.widgets.collections;
  * The range is half-open: first is inclusive and last is exclusive.
  */
 internal class VirtualViewport {
-	public final itemCount:Int;
-	public final itemExtent:Float;
-	public final viewportExtent:Float;
 	public final offset:Float;
 	public final first:Int;
 	public final last:Int;
@@ -20,15 +17,13 @@ internal class VirtualViewport {
 	 * Creates a fixed-extent materialization window. The defaults preserve the
 	 * list behavior of one leading and one trailing overscan item.
 	 */
-	public function new(itemCount:Int, itemExtent:Float, viewportExtent:Float, offset:Float,
+	public function new(public final itemCount:Int, public final itemExtent:Float, public final viewportExtent:Float,
+			offset:Float,
 			leadingOverscan:Int = 1, trailingOverscan:Int = 1) {
 		if (itemCount < 0 || itemExtent <= 0.0 || viewportExtent <= 0.0 || !finite(itemExtent)
 			|| !finite(viewportExtent) || !finite(offset) || offset < 0.0 || leadingOverscan < 0
 			|| trailingOverscan < 0)
 			throw Exception("Virtual viewport requires finite non-negative dimensions and overscan");
-		this.itemCount = itemCount;
-		this.itemExtent = itemExtent;
-		this.viewportExtent = viewportExtent;
 		this.offset = clampOffset(itemCount, itemExtent, viewportExtent, offset);
 
 		if (itemCount == 0) {
@@ -174,9 +169,6 @@ internal class VirtualExtentViewport {
  * asking the model for every item up front.
  */
 internal class VirtualExtentIndex {
-	public final itemCount:Int;
-	public final estimatedExtent:Float;
-	public private(set) var viewportExtent:Float;
 	public private(set) var offset:Float;
 	public private(set) var first:Int;
 	public private(set) var last:Int;
@@ -195,7 +187,8 @@ internal class VirtualExtentIndex {
 		inline get return last - first;
 	}
 
-	public function new(itemCount:Int, estimatedExtent:Float, viewportExtent:Float, offset:Float,
+	public function new(public final itemCount:Int, public final estimatedExtent:Float,
+			public private(set) var viewportExtent:Float, offset:Float,
 			leadingOverscan:Int = 1, trailingOverscan:Int = 1,
 			totalExtent:Null<Float> = null) {
 		var invalidTotal = false;
@@ -207,9 +200,6 @@ internal class VirtualExtentIndex {
 			|| !finite(viewportExtent) || !finite(offset) || offset < 0.0 || leadingOverscan < 0 || trailingOverscan < 0
 			|| invalidTotal)
 			throw Exception("Estimated virtual extent index requires finite dimensions and overscan");
-		this.itemCount = itemCount;
-		this.estimatedExtent = estimatedExtent;
-		this.viewportExtent = viewportExtent;
 		this.offset = 0.0;
 		this.first = 0;
 		this.last = 0;

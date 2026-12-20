@@ -22,7 +22,6 @@ class AudioBankEntry {
 
 	/** The resource it loads. */
 	public final resource:Resource;
-	final asset:ResourceAsset;
 
 	/** The cache request loading it, which resource events name. */
 	public final request:Int64;
@@ -31,10 +30,9 @@ class AudioBankEntry {
 	var disposed:Bool = false;
 
 	@:allow(haxeon.audio.playback.AudioBank)
-	private function new(name:String, resource:Resource, asset:ResourceAsset, request:Int64) {
+	private function new(name:String, resource:Resource, final asset:ResourceAsset, request:Int64) {
 		this.name = name;
 		this.resource = resource;
-		this.asset = asset;
 		this.request = request;
 	}
 

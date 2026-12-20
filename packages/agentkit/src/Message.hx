@@ -22,10 +22,8 @@ class Message {
 	public function text():String {
 		var parts:Array<String> = [];
 		for (block in content)
-			switch block {
-				case Text(text):
-					parts.push(text);
-				default:
+			if (block is Text(text)) {
+				parts.push(text);
 			}
 		return parts.join("");
 	}
@@ -34,10 +32,8 @@ class Message {
 	public function toolUses():Array<ToolCall> {
 		var calls:Array<ToolCall> = [];
 		for (block in content)
-			switch block {
-				case ToolUse(id, name, inputJson):
-					calls.push(ToolCall(id, name, inputJson));
-				default:
+			if (block is ToolUse(id, name, inputJson)) {
+				calls.push(ToolCall(id, name, inputJson));
 			}
 		return calls;
 	}

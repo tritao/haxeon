@@ -95,7 +95,7 @@ struct BottomSheet implements Stateful<SheetMotion> implements Equatable {
 	public final style:LayoutStyle;
 
 	/** A sheet titled `title` showing `content`. Throws when there is no content. */
-	public function new(title:String, content:View, @:escaping onDismiss:Void->Void, ?style:LayoutStyle,
+	public function new(title:String, content:View, escaping onDismiss:Void->Void, ?style:LayoutStyle,
 			?styleId:String) {
 		this.styleId = styleId;
 		if (content == null) throw Exception("Bottom sheets require content");

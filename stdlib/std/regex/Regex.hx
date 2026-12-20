@@ -34,9 +34,6 @@ class Regex {
 	/** The pattern the expression was compiled from. */
 	public final pattern:String;
 
-	final program:Program;
-	final names:Map<String, Int>;
-	final node:PatternNode;
 
 	/** The automata a search runs before the Pike VM, each built when first needed (`Dfa`). */
 	var leftmost:Null<Dfa> = null;
@@ -47,11 +44,8 @@ class Regex {
 	/** Whether the reversed pattern passes the limit of instructions, so no backward automaton can be built. */
 	var noBackward = false;
 
-	function new(pattern:String, program:Program, names:Map<String, Int>, node:PatternNode) {
+	function new(pattern:String, final program:Program, final names:Map<String, Int>, final node:PatternNode) {
 		this.pattern = pattern;
-		this.program = program;
-		this.names = names;
-		this.node = node;
 	}
 
 	/** `pattern` compiled, or why it cannot be. */

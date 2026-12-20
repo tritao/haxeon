@@ -25,20 +25,16 @@ class HttpExchange {
 	/** The finished response; for a streaming request, its body has gone to `onData` instead. */
 	public final complete:Future<Result<HttpResponse, NativeKitError>>;
 
-	final request:Int64;
 	final responsePromise = Promise<Result<HttpResponse, NativeKitError>>();
 	final completePromise = Promise<Result<HttpResponse, NativeKitError>>();
 	final forget:HttpExchange->Void;
-	var stream:Null<HttpStreamHandle>;
 	var scratch:Null<Bytes> = null;
 	var dataHandler:Null<Bytes->Void> = null;
 	var progressHandler:Null<HttpProgress->Void> = null;
 	var cancelRequested = false;
 
 	@:allow(haxeon.http.HttpClient)
-	private function new(request:Int64, stream:Null<HttpStreamHandle>, @:escaping forget:HttpExchange->Void) {
-		this.request = request;
-		this.stream = stream;
+	private function new(final request:Int64, var stream:Null<HttpStreamHandle>, escaping forget:HttpExchange->Void) {
 		this.forget = forget;
 		response = responsePromise.future;
 		complete = completePromise.future;
@@ -47,11 +43,11 @@ class HttpExchange {
 	}
 
 	/** Gives each piece of a streaming request's body to `handler` as it arrives, in order. */
-	public function onData(@:escaping handler:Bytes->Void):Void
+	public function onData(escaping handler:Bytes->Void):Void
 		dataHandler = handler;
 
 	/** Gives `handler` the request's progress as NativeKit reports it. */
-	public function onProgress(@:escaping handler:HttpProgress->Void):Void
+	public function onProgress(escaping handler:HttpProgress->Void):Void
 		progressHandler = handler;
 
 	/** Asks NativeKit to stop the request; its futures settle `Cancelled` once it has. False when it already ended. */
@@ -74,12 +70,9 @@ class HttpExchange {
 			case Headers(_, arrived):
 				settle(responsePromise, arrived);
 			case DataAvailable(_):
-				switch drain() {
-					// A body that cannot be read ends the request with why.
-					case Err(error):
-						requestCancel();
-						end(Err(error));
-					case Ok(_):
+				if (drain() is Err(error)) {
+					requestCancel();
+					end(Err(error));
 				}
 			case Progress(_, progress):
 				if (progressHandler != null)

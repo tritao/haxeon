@@ -9,7 +9,6 @@ import nativekit.ffi.NativeKitTypes.Result;
 
 /** An explicitly retained, backend-neutral sampled graphics image reference. */
 class GraphicsImageRef implements Disposable {
-	private var value:GraphicsImage;
 	private var disposed:Bool;
 
 	/** Its width, in pixels. */
@@ -21,8 +20,7 @@ class GraphicsImageRef implements Disposable {
 	/** The graphics API it belongs to. */
 	public final api:GraphicsApi;
 
-	private function new(value:GraphicsImage, width:Int, height:Int, api:GraphicsApi) {
-		this.value = value;
+	private function new(private var value:GraphicsImage, width:Int, height:Int, api:GraphicsApi) {
 		this.width = width;
 		this.height = height;
 		this.api = api;

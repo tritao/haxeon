@@ -45,7 +45,7 @@ class AsyncResource<T> implements Disposable {
 	 * Creates a reactive async resource that runs `work` immediately and again whenever any `Signal` or `Observable`
 	 * field read synchronously by `work` changes.
 	 */
-	public function new(@:escaping work:CancellationToken->Future<T>, ?parent:CancellationToken) {
+	public function new(escaping work:CancellationToken->Future<T>, ?parent:CancellationToken) {
 		if (work == null) throw Exception("AsyncResource requires work");
 		this.work = work;
 		task = AsyncTask<T>(parent);
@@ -60,8 +60,8 @@ class AsyncResource<T> implements Disposable {
 	 * Separating `read` and `work` lets `work` freely mutate `Signal` or `Observable` state even when its `await`s
 	 * complete on the synchronous fast path.
 	 */
-	public static function watch<I, T>(@:escaping read:Void->I,
-			@:escaping work:(I, CancellationToken) -> Future<T>, ?parent:CancellationToken):AsyncResource<T> {
+	public static function watch<I, T>(escaping read:Void->I,
+			escaping work:(I, CancellationToken) -> Future<T>, ?parent:CancellationToken):AsyncResource<T> {
 		if (read == null || work == null)
 			throw Exception("AsyncResource.watch requires read and work callbacks");
 		return AsyncResource<T>(token -> {

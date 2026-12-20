@@ -4,14 +4,11 @@ import haxeon.platform.event.EventPump;
 
 /** One platform event cycle for applications and hosts that supply their own frame scheduling. */
 class EventLoop {
-	final events:EventPump;
 	/** Whether the last drain reached its batch limit. */
 	public private(set) var batchExhausted = false;
 
 	/** A loop over `events`. */
-	public function new(events:EventPump) {
-		this.events = events;
-	}
+	public function new(final events:EventPump) {}
 
 	/** Drains a bounded batch without blocking. */
 	public function drain(?keepPolling:Void->Bool):Bool {

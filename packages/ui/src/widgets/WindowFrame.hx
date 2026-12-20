@@ -14,14 +14,9 @@ import nativekit.ffi.NativeKitTypes.WindowDecorationRegionKind;
 class WindowFrame implements View {
 	static final SlotKey = haxeon.ui.core.Key("window-frame");
 
-	final child:View;
-	final controls:WindowControls;
 
 	/** Shows `child` with resize edges around it, for a window drawing its own frame. */
-	public function new(child:View, controls:WindowControls) {
-		this.child = child;
-		this.controls = controls;
-	}
+	public function new(final child:View, final controls:WindowControls) {}
 	/** Logical coordinates: resize targets remain usable without scaling with editor zoom. */
 	static function resizeRegions(w:Float, h:Float):Array<WindowResizeRegion> {
 		if (w <= 0 || h <= 0) return [];

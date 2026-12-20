@@ -33,11 +33,11 @@ class WebViewOptions {
 	public function nativeValue():NativeWebViewOptions {
 		var value = NativeWebViewOptions {
 			struct_size = NativeWebViewOptions.byteSize(),
-			width = width,
-			height = height,
-			x = x,
-			y = y,
-			flags = flags,
+			width,
+			height,
+			x,
+			y,
+			flags,
 			initial_url = initialUrl
 		};
 		return value;

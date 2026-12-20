@@ -4,11 +4,9 @@ import nativekit.ffi.NativeKitCanvas;
 
 /** Common lifetime implementation for typed UI resources. */
 class CanvasResource implements Disposable {
-	var value:nkcanvas_resource;
 	var disposed:Bool;
 
-	function new(value:nkcanvas_resource) {
-		this.value = value;
+	function new(var value:nkcanvas_resource) {
 		disposed = false;
 	}
 

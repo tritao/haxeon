@@ -13,14 +13,12 @@ import std.time.Instant;
 class Channel<T> {
 	final queue = Deque<T>();
 	final condition = Condition();
-	final capacity:Int;
 	var closed = false;
 
 	/** A channel holding up to `capacity` values waiting to be received, or any number without one (0). */
-	public function new(capacity:Int = 0) {
+	public function new(final capacity:Int = 0) {
 		if (capacity < 0)
 			throw Exception('the channel capacity $capacity is negative');
-		this.capacity = capacity;
 	}
 
 	/** Sends `value`, waiting while a bounded channel is full. `Closed` when the channel is closed. */

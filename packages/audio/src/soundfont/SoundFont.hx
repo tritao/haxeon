@@ -26,11 +26,9 @@ typedef SoundFontPresetInfo = {
  * Instruments retain sample data after the bank handle is disposed.
  */
 class SoundFont implements Disposable {
-	final owned:OwnedSoundFontHandle;
 	final value:SoundFontHandle;
 	var disposed:Bool = false;
-	private function new(owned:OwnedSoundFontHandle) {
-		this.owned = owned;
+	private function new(final owned:OwnedSoundFontHandle) {
 		value = owned.borrow();
 	}
 
@@ -81,15 +79,9 @@ class SoundFont implements Disposable {
 
 /** One preset of a SoundFont, ready to create instruments from. */
 class SoundFontPreset implements InstrumentDefinition {
-	final font:SoundFont;
-	final index:Int;
-	final gain:Float;
-	internal function new(font:SoundFont, index:Int, gain:Float) {
+	internal function new(final font:SoundFont, final index:Int, final gain:Float) {
 		if (font == null || index < 0 || !gain.isFinite() || gain < 0 || gain > 4)
 			throw BindingError.invalidArgument("SoundFontPreset.new", "Invalid SoundFont preset");
-		this.font = font;
-		this.index = index;
-		this.gain = gain;
 	}
 
 	/** Creates the instrument on `engine`. */

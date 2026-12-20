@@ -407,7 +407,7 @@ class StateStore implements Disposable {
 	}
 
 	/** Registers a resource cleanup callback and enables per-frame liveness cleanup. */
-	public function onUnmount(id:NodeId, @:escaping disposer:Void->Void):Void {
+	public function onUnmount(id:NodeId, escaping disposer:Void->Void):Void {
 		if (id == null || disposer == null || !handles.exists(id.value)
 			|| disposers.exists(id.value))
 			throw Exception("State disposal requires initialized state and one callback per widget ID");

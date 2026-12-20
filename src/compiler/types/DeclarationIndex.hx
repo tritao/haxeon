@@ -64,6 +64,10 @@ class DeclarationId {
 	public static final EQUATABLE = of(StdlibNames.EQUATABLE);
 	public static final HASHABLE = of(StdlibNames.HASHABLE);
 	public static final COMPARABLE = of(StdlibNames.COMPARABLE);
+	public static final NUMERIC = of(StdlibNames.NUMERIC);
+	public static final SIGNED = of(StdlibNames.SIGNED);
+	public static final INTEGER = of(StdlibNames.INTEGER);
+	public static final FLOATING = of(StdlibNames.FLOATING);
 	public static final RESULT = of(StdlibNames.RESULT);
 	public static final FLAT = of(StructProperties.FLAT_TYPE_NAME);
 	public static final PORTABLE = of(StructProperties.PORTABLE_TYPE_NAME);

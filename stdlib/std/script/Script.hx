@@ -305,9 +305,8 @@ private class RunningProgram {
 		return switch stream.readWithin(0, buffer, 0, buffer.length) {
 			case Ok(0): 0;
 			case Ok(read):
-				switch target.write(buffer, 0, read) {
-					case Ok():
-					case Err(error): throw Exception('writing a program\'s output failed: ${error.describe()}');
+				if (target.write(buffer, 0, read) is Err(error)) {
+					throw Exception('writing a program\'s output failed: ${error.describe()}');
 				}
 				_ = target.flush();
 				read;

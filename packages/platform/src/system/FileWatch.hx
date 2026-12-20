@@ -21,9 +21,7 @@ import std.thread.Thread;
 	registered again, is reported `Lost` and forgotten. The app thread never waits for that walk.
 **/
 class FileWatch implements Disposable {
-	final events:EventPump;
 	final listener:FileWatchEvent->Void;
-	final watcher:Watcher;
 	/** What the app thread asks the watching thread, under `guard`. */
 	final commands:Array<FileWatchCommand> = [];
 	final guard = Mutex();
@@ -37,7 +35,7 @@ class FileWatch implements Disposable {
 
 	/** A watch delivering its events to `listener` through `events`; `Unsupported` where the system cannot watch. */
 	public static function create(events:EventPump,
-			@:escaping listener:FileWatchEvent->Void):Result<FileWatch, FileError> {
+			escaping listener:FileWatchEvent->Void):Result<FileWatch, FileError> {
 		if (events == null || listener == null)
 			throw BindingError.invalidArgument("FileWatch.create", "A file watch needs an event pump and a listener");
 		var watch = FileWatch(events, listener, try Watcher.open());
@@ -45,10 +43,8 @@ class FileWatch implements Disposable {
 		return Ok(watch);
 	}
 
-	function new(events:EventPump, @:escaping listener:FileWatchEvent->Void, watcher:Watcher) {
-		this.events = events;
+	function new(final events:EventPump, escaping listener:FileWatchEvent->Void, final watcher:Watcher) {
 		this.listener = listener;
-		this.watcher = watcher;
 	}
 
 	/**
@@ -247,13 +243,8 @@ class FileWatch implements Disposable {
 }
 
 private class FileWatchRegistration {
-	public final path:String;
-	public final recursive:Bool;
 
-	public function new(path:String, recursive:Bool) {
-		this.path = path;
-		this.recursive = recursive;
-	}
+	public function new(public final path:String, public final recursive:Bool) {}
 }
 
 /** What the app thread asks the watching thread, which answers through `reply`. */

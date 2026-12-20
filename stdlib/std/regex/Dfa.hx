@@ -44,7 +44,6 @@ internal class Dfa {
 	**/
 	static inline final MIN_READ_PER_STATE = 10;
 
-	final program:Program;
 
 	/** Whether a match keeps the threads after it, for the longest match; otherwise it cuts them. */
 	final longest:Bool;
@@ -87,8 +86,7 @@ internal class Dfa {
 	final expanded:Array<Int> = [];
 	final stack:Array<Int> = [];
 
-	public function new(program:Program, longest:Bool, reverse:Bool) {
-		this.program = program;
+	public function new(final program:Program, longest:Bool, reverse:Bool) {
 		this.longest = longest;
 		this.reverse = reverse;
 		marks = [for (_ in 0...program.operations.length + 1) 0];

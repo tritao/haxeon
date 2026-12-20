@@ -11,11 +11,9 @@ import nativekit.ffi.NativeKitTypes.Result;
 /** Native URI cache for deduplicated, complete resource byte loads. */
 class ResourceCache implements Disposable {
 	final value:ResourceCacheHandle;
-	final owned:OwnedResourceCacheHandle;
 	var disposed:Bool = false;
 
-	private function new(owned:OwnedResourceCacheHandle) {
-		this.owned = owned;
+	private function new(final owned:OwnedResourceCacheHandle) {
 		this.value = owned.borrow();
 	}
 

@@ -11,16 +11,9 @@ class AnthropicProvider implements ModelProvider {
 	/** The `anthropic-version` header it sends. */
 	public static inline var ApiVersion = "2023-06-01";
 
-	final transport:HttpTransport;
-	final apiKey:String;
-	final baseUrl:String;
 
 	/** A provider posting to `baseUrl` over `transport` with `apiKey`. */
-	public function new(transport:HttpTransport, apiKey:String, baseUrl:String = DefaultBaseUrl) {
-		this.transport = transport;
-		this.apiKey = apiKey;
-		this.baseUrl = baseUrl;
-	}
+	public function new(final transport:HttpTransport, final apiKey:String, final baseUrl:String = DefaultBaseUrl) {}
 
 	/** Posts `request` and streams the model's reply to `sink`. */
 	public function start(request:ModelRequest, sink:ModelSink):Cancelable {
@@ -60,7 +53,6 @@ class AnthropicProvider implements ModelProvider {
 
 /** Decodes one streamed response. Cancelling silences the sink without reporting an error. */
 private class AnthropicStream implements HttpStreamSink implements Cancelable {
-	final sink:ModelSink;
 	final parser:SseParser;
 	var transportRequest:Null<Cancelable>;
 	var status = 0;
@@ -72,8 +64,7 @@ private class AnthropicStream implements HttpStreamSink implements Cancelable {
 	var toolJson = StringBuilder();
 	var inTool = false;
 
-	public function new(sink:ModelSink) {
-		this.sink = sink;
+	public function new(final sink:ModelSink) {
 		parser = SseParser(onEvent);
 	}
 

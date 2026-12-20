@@ -152,7 +152,6 @@ enum ProgressMode implements Hashable {
 
 /** A progress bar's state while it is mounted: its animation, determinate or not, and how it draws it. */
 class ProgressPainter implements Disposable {
-	final scheduler:AnimationScheduler;
 	final tween:AnimationController;
 	final loop:LoopAnimation;
 	final loopToken:Animation;
@@ -161,8 +160,7 @@ class ProgressPainter implements Disposable {
 	var mode:ProgressMode;
 	var reducedMotion:Bool;
 
-	internal function new(scheduler:AnimationScheduler, fraction:Float) {
-		this.scheduler = scheduler;
+	internal function new(final scheduler:AnimationScheduler, fraction:Float) {
 		target = fraction.clamp(0.0, 1.0);
 		tween = AnimationController(scheduler);
 		tween.play(target, target, 0.0);

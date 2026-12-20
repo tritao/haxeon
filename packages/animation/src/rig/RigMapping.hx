@@ -9,19 +9,17 @@ package haxeon.animation.rig;
 class RigMapping {
 	/** The mapping's name, such as "mixamo". */
 	public final name:String;
-	final joints:Map<String, String>;
 	final alternatives:Map<String, Array<String>> = Map();
 
 	/**
 	 * A mapping named `name` from standard bones, keyed by their codes (`HumanBone.rawValue`), to the asset's joint
 	 * names. Throws when a key names no bone.
 	 */
-	public function new(name:String, joints:Map<String, String>) {
+	public function new(name:String, final joints:Map<String, String>) {
 		for (code in joints.keys())
 			if (HumanBone.fromRaw(code) == null)
 				throw Exception('Rig mapping "$name" names an unknown bone "$code"');
 		this.name = name;
-		this.joints = joints;
 	}
 
 	/** The asset joint names that may provide a standard bone, preferred first. */

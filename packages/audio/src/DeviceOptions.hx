@@ -35,7 +35,7 @@ class DeviceOptions {
 			struct_size = NativeDeviceOptions.byteSize(),
 			playback_device_index = playbackDeviceIndex,
 			sample_rate = sampleRate,
-			channels = channels,
+			channels,
 			period_size_in_frames = periodSizeInFrames,
 			period_size_in_milliseconds = periodSizeInMilliseconds,
 			no_auto_start = noAutoStart,

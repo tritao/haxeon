@@ -523,13 +523,8 @@ class ListController {
 
 /** A list's rows, as its window asks for them. */
 private class ListRows implements VirtualRows {
-	final list:ListController;
-	final selection:Int;
 
-	public function new(list:ListController, selection:Int) {
-		this.list = list;
-		this.selection = selection;
-	}
+	public function new(final list:ListController, final selection:Int) {}
 
 	public function measureRows(context:BuildContext, range:VirtualRange):Void list.measureRows(context, range);
 
@@ -546,28 +541,10 @@ private struct ListViewRow implements Component implements Equatable {
 	/** The kind of component it is, "list-view-row". */
 	public static final Kind = StyleType("list-view-row");
 
-	final list:ListController;
-	final model:ListViewModel;
-	final itemKey:String;
-	final setSize:Int;
-	final index:Int;
-	final extent:Float;
-	final selected:Bool;
-	final label:Null<String>;
-	final enabled:Bool;
 
-	public function new(list:ListController, model:ListViewModel, itemKey:String, setSize:Int, index:Int, extent:Float,
-			selected:Bool, label:Null<String>, enabled:Bool) {
-		this.list = list;
-		this.model = model;
-		this.itemKey = itemKey;
-		this.setSize = setSize;
-		this.index = index;
-		this.extent = extent;
-		this.selected = selected;
-		this.label = label;
-		this.enabled = enabled;
-	}
+	public function new(final list:ListController, final model:ListViewModel, final itemKey:String, final setSize:Int,
+			final index:Int, final extent:Float,
+			final selected:Bool, final label:Null<String>, final enabled:Bool) {}
 
 	public function kind():StyleType
 		return Kind;

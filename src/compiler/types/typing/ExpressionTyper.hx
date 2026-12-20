@@ -891,10 +891,10 @@ class ExpressionTyper {
 		return logicalNotTypedId(vId, span, scope);
 	}
 
-	static inline function negateExpectedType(expectedType:Null<CompilerType>):Null<CompilerType>
+	function negateExpectedType(expectedType:Null<CompilerType>):Null<CompilerType>
 		return switch expectedType {
 			case TInt64, TNativeScalar("f32"): expectedType;
-			default: null;
+			default: expectedType != null && isSignedTypeParameter(expectedType) ? expectedType : null;
 		};
 
 	function finishNegateId(vId:TypedExprId, span:SourceSpan, scope:Scope):TypedExprId {
@@ -1015,6 +1015,11 @@ class ExpressionTyper {
 	function emitIntLiteralId(value:Int, expectedType:Null<CompilerType>, span:SourceSpan):TypedExprId {
 		var b = bodyTyper.activeBuilder;
 		var litExpected = unwrapLiteralExpected(expectedType);
+		if (litExpected != null && isNumericTypeParameter(litExpected)) {
+			var mark = b.markExprs();
+			var argsStart = b.commitExprs(mark);
+			return b.emitParameterOperationIds(NumericIntLiteral(value, litExpected), argsStart, 0, litExpected, span);
+		}
 		if (litExpected != null && litExpected.match(TNativeScalar("f32")))
 			return b.emitFloatLiteral(value, litExpected, span);
 		var type:CompilerType = switch litExpected {
@@ -1042,6 +1047,13 @@ class ExpressionTyper {
 
 	function emitFloatLiteralId(value:Float, expectedType:Null<CompilerType>, span:SourceSpan):TypedExprId {
 		var litExpected = unwrapLiteralExpected(expectedType);
+		if (litExpected != null && isFloatingTypeParameter(litExpected)) {
+			var b = bodyTyper.activeBuilder;
+			var mark = b.markExprs();
+			var argsStart = b.commitExprs(mark);
+			return b.emitParameterOperationIds(NumericFloatLiteral(value, litExpected), argsStart, 0, litExpected,
+				span);
+		}
 		var type = if (litExpected == null) TFloat else switch litExpected {
 			case TNativeScalar("f32"): litExpected;
 			case _: TFloat;
@@ -3050,6 +3062,12 @@ class ExpressionTyper {
 		if (dynamicResult != TypedExprId.NONE)
 			return dynamicResult;
 		var vt = b.exprTypeAt(vId);
+		if (isSignedTypeParameter(vt)) {
+			var mark = b.markExprs();
+			b.pushExpr(vId);
+			var argsStart = b.commitExprs(mark);
+			return b.emitParameterOperationIds(NumericUnary(0), argsStart, 1, vt, span);
+		}
 		if (!isNumeric(vt))
 			fail(DiagnosticCode.OPERATOR_OR_STRING_CONVERSION,
 				"Numeric negation requires an Int, Int64, Float or Float32 operand", span);
@@ -3559,6 +3577,9 @@ class ExpressionTyper {
 		var dynamicResult = dynamicOperation2Id(add ? "add" : "sub", leftId, rightId, add ? TDynamic : TFloat, span);
 		if (dynamicResult != TypedExprId.NONE)
 			return dynamicResult;
+		var paramOp = numericParamBinaryId(leftId, rightId, add ? 0 : 1, span);
+		if (paramOp != TypedExprId.NONE)
+			return paramOp;
 		if (!isNumeric(b.exprTypeAt(leftId)) || !isNumeric(b.exprTypeAt(rightId)))
 			fail(DiagnosticCode.OPERATOR_OR_STRING_CONVERSION, "Arithmetic requires matching numeric operands", span);
 		var promoted = promoteNumericOperandsId(leftId, rightId, span);
@@ -3580,6 +3601,9 @@ class ExpressionTyper {
 		var dynamicResult = dynamicOperation2Id(operation == 2 ? "mul" : "div", leftId, rightId, TFloat, span);
 		if (dynamicResult != TypedExprId.NONE)
 			return dynamicResult;
+		var paramOp = numericParamBinaryId(leftId, rightId, operation == 2 ? 2 : 3, span);
+		if (paramOp != TypedExprId.NONE)
+			return paramOp;
 		if (!isNumeric(b.exprTypeAt(leftId)) || !isNumeric(b.exprTypeAt(rightId)))
 			fail(DiagnosticCode.OPERATOR_OR_STRING_CONVERSION, "Arithmetic requires matching numeric operands", span);
 		var promoted = promoteNumericOperandsId(leftId, rightId, span, operation != 2);
@@ -3599,6 +3623,9 @@ class ExpressionTyper {
 		var dynamicResult = dynamicOperation2Id("mod", leftId, rightId, TFloat, span);
 		if (dynamicResult != TypedExprId.NONE)
 			return dynamicResult;
+		var paramOp = numericParamBinaryId(leftId, rightId, 4, span);
+		if (paramOp != TypedExprId.NONE)
+			return paramOp;
 		if (!isNumeric(b.exprTypeAt(leftId)) || !isNumeric(b.exprTypeAt(rightId)))
 			fail(DiagnosticCode.OPERATOR_OR_STRING_CONVERSION, "Modulo requires matching numeric operands", span);
 		var promoted = promoteNumericOperandsId(leftId, rightId, span);
@@ -3658,6 +3685,17 @@ class ExpressionTyper {
 			rt = b.exprTypeAt(rightId);
 		}
 		if (operation >= 3) {
+			if (isIntegerTypeParameter(lt)) {
+				if (!sameType(rt, TInt) && TypeRelations.narrowIntegerRange(rt) == null)
+					fail(DiagnosticCode.OPERATOR_OR_STRING_CONVERSION, "Shift counts must be Int values", span);
+				rightId = bodyTyper.coerceId(rightId, TInt, "shift count",
+					DiagnosticCode.OPERATOR_OR_STRING_CONVERSION);
+				var mark = b.markExprs();
+				b.pushExpr(leftId);
+				b.pushExpr(rightId);
+				var argsStart = b.commitExprs(mark);
+				return b.emitParameterOperationIds(NumericBinary(5 + operation), argsStart, 2, lt, span);
+			}
 			if (!isIntegerOperand(lt))
 				fail(DiagnosticCode.OPERATOR_OR_STRING_CONVERSION, "Shift operators require an integer value",
 					span);
@@ -3671,6 +3709,16 @@ class ExpressionTyper {
 			};
 			return b.emitBinary(shiftKind, leftId, rightId, lt, span);
 		}
+		if (operation == 1 && isIntegerTypeParameter(lt) && b.exprKindAt(rightId) == KIntLiteral
+			&& b.exprArg0At(rightId) == -1) {
+			var mark = b.markExprs();
+			b.pushExpr(leftId);
+			var argsStart = b.commitExprs(mark);
+			return b.emitParameterOperationIds(NumericUnary(1), argsStart, 1, lt, span);
+		}
+		var intParamOp = integerParamBinaryId(leftId, rightId, 5 + operation, span);
+		if (intParamOp != TypedExprId.NONE)
+			return intParamOp;
 		if (!isIntegerOperand(lt) || !isIntegerOperand(rt))
 			fail(DiagnosticCode.OPERATOR_OR_STRING_CONVERSION, "Bitwise operators require integer operands", span);
 		var sizedLiteralOperand = isSizedInteger(lt) ? sizedLiteralId(rightId, lt) : TypedExprId.NONE;
@@ -4090,6 +4138,11 @@ class ExpressionTyper {
 			true);
 		if (dynamicOrder != TypedExprId.NONE)
 			return dynamicOrder;
+		if (operation == 0 || operation == 1) {
+			var paramOrder = numericParamOrderId(leftId, rightId, operation == 0 ? 11 : 12, span);
+			if (paramOrder != TypedExprId.NONE)
+				return paramOrder;
+		}
 		if (!isNumeric(lt) || !isNumeric(rt))
 			fail(DiagnosticCode.LOGIC_OR_COMPARISON, "Comparison requires matching numeric operands", span);
 		var promoted = promoteNumericOperandsId(leftId, rightId, span);
@@ -4247,6 +4300,225 @@ class ExpressionTyper {
 	/** `leftId == rightId`, one of them null, as the elaboration pass makes it for a type parameter's value at its representation. */
 	public function nullComparisonId(leftId:TypedExprId, rightId:TypedExprId, span:SourceSpan):TypedExprId
 		return compareOperandsId(leftId, rightId, 2, span, false);
+
+	function isNumericTypeParameter(type:CompilerType):Bool
+		return switch compiler.types.Monomorphs.follow(type) {
+			case TTypeParameter(_, _):
+				session.relations.satisfiesConstraint(type, CompilerTypes.NUMERIC_INTERFACE);
+			default: false;
+		};
+
+	function isSignedTypeParameter(type:CompilerType):Bool
+		return switch compiler.types.Monomorphs.follow(type) {
+			case TTypeParameter(_, _):
+				session.relations.satisfiesConstraint(type, CompilerTypes.SIGNED_INTERFACE);
+			default: false;
+		};
+
+	function isIntegerTypeParameter(type:CompilerType):Bool
+		return switch compiler.types.Monomorphs.follow(type) {
+			case TTypeParameter(_, _):
+				session.relations.satisfiesConstraint(type, CompilerTypes.INTEGER_INTERFACE);
+			default: false;
+		};
+
+	function isFloatingTypeParameter(type:CompilerType):Bool
+		return switch compiler.types.Monomorphs.follow(type) {
+			case TTypeParameter(_, _):
+				session.relations.satisfiesConstraint(type, CompilerTypes.FLOATING_INTERFACE);
+			default: false;
+		};
+
+	function numericParamLiteralId(valueId:TypedExprId, paramType:CompilerType):TypedExprId {
+		var b = bodyTyper.activeBuilder;
+		var span = b.exprSpanAt(valueId);
+		return switch b.exprKindAt(valueId) {
+			case KIntLiteral:
+				var mark = b.markExprs();
+				var argsStart = b.commitExprs(mark);
+				b.emitParameterOperationIds(NumericIntLiteral(b.exprArg0At(valueId), paramType), argsStart, 0,
+					paramType, span);
+			case KFloatLiteral if (isFloatingTypeParameter(paramType)):
+				var mark = b.markExprs();
+				var argsStart = b.commitExprs(mark);
+				b.emitParameterOperationIds(NumericFloatLiteral(b.floatAt(b.exprArg0At(valueId)), paramType),
+					argsStart, 0, paramType, span);
+			case KNegate if (isSignedTypeParameter(paramType)):
+				var inner = numericParamLiteralId(b.exprArg0At(valueId), paramType);
+				if (inner == TypedExprId.NONE)
+					TypedExprId.NONE;
+				else {
+					var mark = b.markExprs();
+					b.pushExpr(inner);
+					var argsStart = b.commitExprs(mark);
+					b.emitParameterOperationIds(NumericUnary(0), argsStart, 1, paramType, span);
+				}
+			default: TypedExprId.NONE;
+		};
+	}
+
+	function numericParamBinaryId(leftId:TypedExprId, rightId:TypedExprId, op:Int, span:SourceSpan):TypedExprId {
+		var b = bodyTyper.activeBuilder;
+		var lt = b.exprTypeAt(leftId), rt = b.exprTypeAt(rightId);
+		var leftParam = isNumericTypeParameter(lt), rightParam = isNumericTypeParameter(rt);
+		if (!leftParam && !rightParam)
+			return TypedExprId.NONE;
+		if (!sameType(lt, rt)) {
+			if (leftParam) {
+				var lit = numericParamLiteralId(rightId, lt);
+				if (lit != TypedExprId.NONE) {
+					rightId = lit;
+					rt = lt;
+				}
+			} else if (rightParam) {
+				var lit = numericParamLiteralId(leftId, rt);
+				if (lit != TypedExprId.NONE) {
+					leftId = lit;
+					lt = rt;
+				}
+			}
+		}
+		if (!sameType(lt, rt) || !isNumericTypeParameter(lt))
+			return TypedExprId.NONE;
+		var mark = b.markExprs();
+		b.pushExpr(leftId);
+		b.pushExpr(rightId);
+		var argsStart = b.commitExprs(mark);
+		return b.emitParameterOperationIds(NumericBinary(op), argsStart, 2, lt, span);
+	}
+
+	function integerParamBinaryId(leftId:TypedExprId, rightId:TypedExprId, op:Int, span:SourceSpan):TypedExprId {
+		var b = bodyTyper.activeBuilder;
+		var lt = b.exprTypeAt(leftId), rt = b.exprTypeAt(rightId);
+		var leftParam = isIntegerTypeParameter(lt), rightParam = isIntegerTypeParameter(rt);
+		if (!leftParam && !rightParam)
+			return TypedExprId.NONE;
+		if (!sameType(lt, rt)) {
+			if (leftParam) {
+				var lit = numericParamLiteralId(rightId, lt);
+				if (lit != TypedExprId.NONE) {
+					rightId = lit;
+					rt = lt;
+				}
+			} else if (rightParam) {
+				var lit = numericParamLiteralId(leftId, rt);
+				if (lit != TypedExprId.NONE) {
+					leftId = lit;
+					lt = rt;
+				}
+			}
+		}
+		if (!sameType(lt, rt) || !isIntegerTypeParameter(lt))
+			return TypedExprId.NONE;
+		var mark = b.markExprs();
+		b.pushExpr(leftId);
+		b.pushExpr(rightId);
+		var argsStart = b.commitExprs(mark);
+		return b.emitParameterOperationIds(NumericBinary(op), argsStart, 2, lt, span);
+	}
+
+	function numericParamOrderId(leftId:TypedExprId, rightId:TypedExprId, op:Int, span:SourceSpan):TypedExprId {
+		var b = bodyTyper.activeBuilder;
+		var lt = b.exprTypeAt(leftId), rt = b.exprTypeAt(rightId);
+		var leftParam = isNumericTypeParameter(lt), rightParam = isNumericTypeParameter(rt);
+		if (!leftParam && !rightParam)
+			return TypedExprId.NONE;
+		if (!sameType(lt, rt)) {
+			if (leftParam) {
+				var lit = numericParamLiteralId(rightId, lt);
+				if (lit != TypedExprId.NONE) {
+					rightId = lit;
+					rt = lt;
+				}
+			} else if (rightParam) {
+				var lit = numericParamLiteralId(leftId, rt);
+				if (lit != TypedExprId.NONE) {
+					leftId = lit;
+					lt = rt;
+				}
+			}
+		}
+		if (!sameType(lt, rt) || !isNumericTypeParameter(lt))
+			return TypedExprId.NONE;
+		var mark = b.markExprs();
+		b.pushExpr(leftId);
+		b.pushExpr(rightId);
+		var argsStart = b.commitExprs(mark);
+		return b.emitParameterOperationIds(NumericBinary(op), argsStart, 2, TBool, span);
+	}
+
+	public function elaborateNumericBinaryId(op:Int, leftId:TypedExprId, rightId:TypedExprId,
+			span:SourceSpan):TypedExprId {
+		var b = bodyTyper.activeBuilder;
+		var lt = b.exprTypeAt(leftId), rt = b.exprTypeAt(rightId);
+		if (isTypeParameter(lt) || isTypeParameter(rt)) {
+			var mark = b.markExprs();
+			b.pushExpr(leftId);
+			b.pushExpr(rightId);
+			var argsStart = b.commitExprs(mark);
+			return b.emitParameterOperationIds(NumericBinary(op), argsStart, 2, op >= 11 ? TBool : lt, span);
+		}
+		return switch op {
+			case 0: b.emitBinary(KAdd, leftId, rightId, lt, span);
+			case 1: b.emitBinary(KSub, leftId, rightId, lt, span);
+			case 2: b.emitBinary(KMul, leftId, rightId, lt, span);
+			case 3: b.emitBinary(KDiv, leftId, rightId, lt, span);
+			case 4: moduloTypedId(leftId, rightId, new Scope(), span);
+			case 5: b.emitBinary(KBitAnd, leftId, rightId, lt, span);
+			case 6: b.emitBinary(KBitXor, leftId, rightId, lt, span);
+			case 7: b.emitBinary(KBitOr, leftId, rightId, lt, span);
+			case 8: b.emitBinary(KShiftLeft, leftId, rightId, lt, span);
+			case 9: b.emitBinary(KShiftRight, leftId, rightId, lt, span);
+			case 10: b.emitBinary(KUnsignedShiftRight, leftId, rightId, lt, span);
+			case 11: b.emitBinary(KLess, leftId, rightId, TBool, span);
+			case 12: b.emitBinary(KLessEqual, leftId, rightId, TBool, span);
+			default: throw new InternalError("Unknown numeric parameter binary operation");
+		};
+	}
+
+	public function elaborateNumericUnaryId(op:Int, valueId:TypedExprId, span:SourceSpan):TypedExprId {
+		var b = bodyTyper.activeBuilder;
+		var vt = b.exprTypeAt(valueId);
+		if (isTypeParameter(vt)) {
+			var mark = b.markExprs();
+			b.pushExpr(valueId);
+			var argsStart = b.commitExprs(mark);
+			return b.emitParameterOperationIds(NumericUnary(op), argsStart, 1, vt, span);
+		}
+		if (op == 0)
+			return b.emitUnary(KNegate, valueId, vt, span);
+		var maskId = switch vt {
+			case TInt64, TNativeScalar("u64"): b.emitInt64Literal(-1, -1, vt, span);
+			case TNativeScalar("u8"): b.emitIntLiteral(0xFF, vt, span);
+			case TNativeScalar("u16"): b.emitIntLiteral(0xFFFF, vt, span);
+			default: b.emitIntLiteral(-1, vt, span);
+		};
+		return b.emitBinary(KBitXor, valueId, maskId, vt, span);
+	}
+
+	public function elaborateNumericIntLiteralId(value:Int, target:CompilerType,
+			span:SourceSpan):TypedExprId {target = compiler.types.Monomorphs.follow(target);
+	var b = bodyTyper.activeBuilder;
+	if (isTypeParameter(target)) {
+		var mark = b.markExprs();
+		var argsStart = b.commitExprs(mark);
+		return b.emitParameterOperationIds(NumericIntLiteral(value, target), argsStart, 0, target, span);
+	}
+	if (target.match(TFloat))
+		return b.emitFloatLiteral(value, TFloat, span);
+	return emitIntLiteralId(value, target, span);
+	}
+
+	public function elaborateNumericFloatLiteralId(value:Float, target:CompilerType,
+			span:SourceSpan):TypedExprId {target = compiler.types.Monomorphs.follow(target);
+	var b = bodyTyper.activeBuilder;
+	if (isTypeParameter(target)) {
+		var mark = b.markExprs();
+		var argsStart = b.commitExprs(mark);
+		return b.emitParameterOperationIds(NumericFloatLiteral(value, target), argsStart, 0, target, span);
+	}
+	return emitFloatLiteralId(value, target, span);
+	}
 
 	static function isTypeParameter(type:CompilerType):Bool
 		return switch compiler.types.Monomorphs.follow(type) {

@@ -110,7 +110,6 @@ enum SpinnerKind implements Hashable {
 class SpinnerPainter implements Disposable {
 	static inline var TwoPi:Float = 6.283185307179586;
 
-	internal private(set) var kind:SpinnerKind;
 	final animation:SpinnerClock;
 	final circle:Path;
 	final arc:Path;
@@ -118,19 +117,14 @@ class SpinnerPainter implements Disposable {
 	var paintResource:SolidPaint;
 
 	final animationToken:Animation;
-	final scheduler:AnimationScheduler;
 	var registration:Null<AnimationHandle>;
-	var color:Color;
 
-	internal function new(scheduler:AnimationScheduler, color:Color, speed:Float,
-			kind:SpinnerKind = SpinnerKind.Ring) {
+	internal function new(final scheduler:AnimationScheduler, var color:Color, speed:Float,
+			internal private(set) var kind:SpinnerKind = SpinnerKind.Ring) {
 		if (scheduler == null)
 			throw Exception("Spinner painter requires an animation scheduler");
 		if (!finite(speed) || speed <= 0.0)
 			throw Exception("Spinner speed must be finite and positive");
-		this.scheduler = scheduler;
-		this.color = color;
-		this.kind = kind;
 		animation = SpinnerClock(speed, kind);
 		animationToken = animation;
 		registration = null;

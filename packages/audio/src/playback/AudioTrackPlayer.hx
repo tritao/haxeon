@@ -21,7 +21,6 @@ import nativekit.ffi.NativeKitTypes;
  * transition and stop voices can be retired on the Haxe side.
  */
 class AudioTrackPlayer implements Disposable {
-	final events:EventPump;
 	final bus:Null<Bus>;
 	final subscription:AudioEventSubscription;
 	var currentTrackValue:Null<AudioTrack>;
@@ -50,13 +49,12 @@ class AudioTrackPlayer implements Disposable {
 	public var onTransitionCancelled:Null<AudioTrack->Void> = null;
 
 	/** A player timed by `events`, routing its voices through `bus` or the master output. */
-	public function new(events:EventPump, ?bus:Bus) {
+	public function new(final events:EventPump, ?bus:Bus) {
 		if (events == null)
 			throw BindingError.invalidArgument("AudioTrackPlayer.new",
 				"Audio track player event pump must not be null");
 		if (bus != null && bus.isDisposed())
 			throw BindingError.invalidArgument("AudioTrackPlayer.new", "Audio track player bus must be live");
-		this.events = events;
 		this.bus = bus;
 		this.subscription = AudioEvents.listen(events, onNativeEvent);
 	}

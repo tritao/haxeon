@@ -12,12 +12,10 @@ import nativekit.ffi.NativeKitTypes;
 /** Immutable reusable native DSP patch definition. */
 class DspPatch implements InstrumentDefinition implements Disposable {
 	final value:DspPatchHandle;
-	final owned:OwnedDspPatchHandle;
 	var disposed:Bool = false;
 
 	@:allow(haxeon.audio.dsp.DspPatchBuilder)
-	private function new(owned:OwnedDspPatchHandle) {
-		this.owned = owned;
+	private function new(final owned:OwnedDspPatchHandle) {
 		this.value = owned.borrow();
 	}
 

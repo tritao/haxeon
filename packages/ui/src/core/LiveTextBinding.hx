@@ -12,7 +12,7 @@ internal class LiveTextBinding extends NodeBinding {
 
 	public private(set) var value:String = "";
 
-	public function new(@:escaping read:Void->String, context:BuildContext) {
+	public function new(escaping read:Void->String, context:BuildContext) {
 		super(context);
 		this.read = read;
 		try evaluate(false) catch (error:Exception) {
@@ -48,7 +48,7 @@ internal class LiveTextBinding extends NodeBinding {
 
 	function boundNode():Null<RenderNode> return node;
 
-	public function rebind(@:escaping next:Void->String):Void {
+	public function rebind(escaping next:Void->String):Void {
 		if (!attached) {
 			read = next;
 			return;

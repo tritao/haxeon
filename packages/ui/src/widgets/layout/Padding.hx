@@ -17,17 +17,15 @@ class Padding implements View {
 	static final SlotKey = Key("padding");
 
 	final styleId:Null<String>;
-	final child:View;
 	final insets:Insets;
 
 	/** The box, with the padding set. */
 	public final style:LayoutStyle;
 
 	/** `child` with `insets` of space around it. */
-	public function new(child:View, ?insets:Insets, ?style:LayoutStyle, ?styleId:String) {
+	public function new(final child:View, ?insets:Insets, ?style:LayoutStyle, ?styleId:String) {
 		if (child == null) throw Exception("Padding requires a child view");
 		this.styleId = styleId;
-		this.child = child;
 		this.insets = insets == null ? Insets(0.0, 0.0, 0.0, 0.0) : insets;
 		this.style = style ?? LayoutStyle();
 		this.style.padding = this.insets;

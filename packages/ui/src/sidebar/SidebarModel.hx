@@ -35,7 +35,7 @@ class SidebarModel {
 	public function new() {}
 
 	/** Adds the destination `id`, built by `provider`. Throws when `id` is invalid or taken, or the label is empty. */
-	public function register(id:String, @:escaping provider:Void->View, options:SidebarModeOptions):Void {
+	public function register(id:String, escaping provider:Void->View, options:SidebarModeOptions):Void {
 		if (!validId(id) || provider == null || options == null || options.label.isEmpty()
 			|| find(id) != null) throw Exception("Invalid or duplicate sidebar mode");
 		var mode = SidebarMode(id, provider, options, sequence++);
@@ -127,7 +127,7 @@ class SidebarModel {
 		return true;
 	}
 	/** Replace the default order, such as a layout preset's; a user's saved order still wins. Does not notify. */
-	public function setDefaultOrder(@:escaping compare:Null<SidebarMode->SidebarMode->Int>):Void {
+	public function setDefaultOrder(escaping compare:Null<SidebarMode->SidebarMode->Int>):Void {
 		defaultOrder = compare == null ? registrationOrder : compare;
 		arrange();
 	}
@@ -296,12 +296,11 @@ class SidebarMode {
 
 	/** Its place in the default order: lower first. */
 	public final order:Int;
-	internal final sequence:Int;
 
 	/** Whether it is listed; change it with `SidebarModel.setModeVisible`. */
 	public var visible:Bool;
-	internal function new(id:String, @:escaping provider:Void->View, options:SidebarModeOptions, sequence:Int) {
-		this.sequence = sequence;
+	internal function new(id:String, escaping provider:Void->View, options:SidebarModeOptions,
+			internal final sequence:Int) {
 		this.id = id;
 		this.provider = provider;
 		label = options.label;

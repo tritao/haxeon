@@ -67,7 +67,7 @@ class PropertyDescriptor {
 	 * or step, or an Enum without options.
 	 */
 	public function new(id:String, label:String, type:PropertyType,
-			@:escaping read:PropertyReader, @:escaping write:PropertyWriter, ?settings:PropertyDescriptorOptions) {
+			escaping read:PropertyReader, escaping write:PropertyWriter, ?settings:PropertyDescriptorOptions) {
 		if (id == null || id.isEmpty() || label == null || label.isEmpty() || read == null || write == null)
 			throw Exception("Property descriptors require an ID, label, reader, and writer");
 		var config = settings == null ? PropertyDescriptorOptions() : settings;
@@ -77,11 +77,9 @@ class PropertyDescriptor {
 			throw Exception("Property descriptor step must be positive");
 		if (type == PropertyType.Enum && (config.options == null || config.options.length == 0))
 			throw Exception("Enum properties require options");
-		switch (type) {
-			case PropertyType.Custom(typeId):
-				if (typeId == null || typeId.isEmpty())
-					throw Exception("Custom property types require a stable type ID");
-			default:
+		if (type is PropertyType.Custom(typeId)) {
+			if (typeId == null || typeId.isEmpty())
+				throw Exception("Custom property types require a stable type ID");
 		}
 		this.description = config.description;
 		this.restartRequired = config.restartRequired;
@@ -163,19 +161,16 @@ class PropertyDescriptor {
 					default:
 				}
 			case PropertyType.Text:
-				switch (value) {
-					case Text(_): valid = true;
-					default:
+				if (value is Text(_)) {
+					valid = true;
 				}
 			case PropertyType.Enum:
-				switch (value) {
-					case Enum(data): return option(data) == null ? "Unknown enum option" : null;
-					default:
+				if (value is Enum(data)) {
+					return option(data) == null ? "Unknown enum option" : null;
 				}
 			case PropertyType.Custom(typeId):
-				switch (value) {
-					case Custom(valueType, _): valid = valueType == typeId;
-					default:
+				if (value is Custom(valueType, _)) {
+					valid = valueType == typeId;
 				}
 		}
 		return valid ? null : "Property value type does not match its descriptor";
@@ -301,7 +296,7 @@ class PropertyPendingEdit {
 	public function new() {}
 
 	/** Calls `listener` with the result when it arrives, or now if it has. */
-	public function onComplete(@:escaping listener:PropertyEditResult->Void):Void {
+	public function onComplete(escaping listener:PropertyEditResult->Void):Void {
 		if (result == null) listeners.push(listener);
 		else listener(result);
 	}
@@ -309,9 +304,8 @@ class PropertyPendingEdit {
 	/** Completes the edit with `next`. Throws when it is null or Pending, or the edit already completed. */
 	public function resolve(next:PropertyEditResult):Void {
 		if (next == null) throw Exception("A terminal property result is required");
-		switch next {
-			case Pending(_): throw Exception("Completion cannot be pending");
-			default:
+		if (next is Pending(_)) {
+			throw Exception("Completion cannot be pending");
 		}
 		if (result != null) throw Exception("Property edit already completed");
 		result = next;

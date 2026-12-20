@@ -397,7 +397,7 @@ class ScrollController implements haxeon.ui.animation.Animation {
 	inline function clampY(value:Float):Float return (hasMetrics ? value.min(maxScrollY) : value).max(0);
 
 	@:allow(haxeon.ui.widgets.scroll.ScrollBinding)
-	function bind(@:escaping callback:ScrollController->Void, ?clock:haxeon.ui.animation.AnimationScheduler,
+	function bind(escaping callback:ScrollController->Void, ?clock:haxeon.ui.animation.AnimationScheduler,
 			?owner:ScrollBinding):Void {
 		if (boundScheduler != null && boundScheduler != clock) boundScheduler.remove(this);
 		boundChanged = callback;
@@ -471,13 +471,8 @@ class ScrollController implements haxeon.ui.animation.Animation {
 
 /** A scrollbar's accessible position: its controller's offset along one axis, out of how far it can scroll. */
 private class ScrollbarRange implements SemanticsRangeSource {
-	final controller:ScrollController;
-	final vertical:Bool;
 
-	public function new(controller:ScrollController, vertical:Bool) {
-		this.controller = controller;
-		this.vertical = vertical;
-	}
+	public function new(final controller:ScrollController, final vertical:Bool) {}
 
 	public function semanticsRangeValue():Float return vertical ? controller.offsetY : controller.offsetX;
 

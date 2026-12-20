@@ -58,18 +58,14 @@ internal function parseDateTime(text:String):Result<TomlDateTime, TomlError> {
  * which `parse` turns into its `Err`.
  */
 private class TomlReader {
-	final text:String;
 	final length:Int;
-	final maxDepth:Int;
 	var position = 0;
 
 	/** How many arrays and inline tables are open around the value being read. */
 	var depth = 0;
 
-	public function new(text:String, maxDepth:Int) {
-		this.text = text;
+	public function new(final text:String, final maxDepth:Int) {
 		length = Storage.end(text);
-		this.maxDepth = maxDepth;
 	}
 
 	public function document():TomlTable {
@@ -751,11 +747,9 @@ private class TomlReader {
 
 /** A document that is not TOML, carried out of the recursion to `parse`. */
 private class TomlFailure extends Exception {
-	public final error:TomlError;
 
-	public function new(error:TomlError) {
+	public function new(public final error:TomlError) {
 		super(error.toString());
-		this.error = error;
 	}
 }
 
@@ -803,9 +797,8 @@ private class OpenTable {
 	public function freeze():Void {
 		origin = Frozen;
 		for (entry in entries)
-			switch entry {
-				case Child(table): table.freeze();
-				case _:
+			if (entry is Child(table)) {
+				table.freeze();
 			}
 	}
 
@@ -859,9 +852,8 @@ private class TomlWriter {
 				key(sectionPath[index]);
 			}
 			output.append("]\n");
-			switch section.value {
-				case Table(child): document(child, sectionPath, false);
-				case _:
+			if (section.value is Table(child)) {
+				document(child, sectionPath, false);
 			}
 		}
 	}

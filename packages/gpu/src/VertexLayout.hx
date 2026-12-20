@@ -17,12 +17,10 @@ class VertexLayout {
 
 	/** The bytes from one vertex to the next. */
 	public final stride:Int;
-	final attributes:Array<VertexAttribute>;
 
 	/** A layout of `stride`-byte vertices with `attributes`. */
-	public function new(stride:Int, attributes:Array<VertexAttribute>) {
+	public function new(stride:Int, final attributes:Array<VertexAttribute>) {
 		this.stride = stride;
-		this.attributes = attributes;
 	}
 
 	@:allow(haxeon.gpu.Pipeline)

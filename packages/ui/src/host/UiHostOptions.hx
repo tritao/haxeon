@@ -208,12 +208,12 @@ class HostDiagnostics {
 
 	function copy():HostDiagnostics {
 		var result = HostDiagnostics {
-			capture = capture,
-			recordPath = recordPath,
-			recordMetadata = recordMetadata,
-			inputScriptPath = inputScriptPath,
-			eventHistoryLimit = eventHistoryLimit,
-			frameCollection = frameCollection
+			capture,
+			recordPath,
+			recordMetadata,
+			inputScriptPath,
+			eventHistoryLimit,
+			frameCollection
 		};
 		return result;
 	}
