@@ -86,7 +86,7 @@ class LintIntegerTextMain {
 			ran = rule;
 			return 1;
 		}
-		var status = LintCommand.run([mainPath], null, typedRules);
+		var status = LintCommand.run(["--exclude", "redundant-new", mainPath], null, typedRules);
 		if (ran != null || status != 0)
 			throw 'A plain lint ran the opt-in rule (status $status)';
 		status = LintCommand.run(["--only", "integer-text", mainPath], null, typedRules);

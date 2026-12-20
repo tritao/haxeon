@@ -14,3 +14,4 @@ from the directory that contains its `haxeon.toml`.
 8. [Wire formats and typed RPC](wire-and-rpc.md)
 9. [Abstracts](abstracts.md)
 10. [Errors as values](errors.md)
+11. [Runtime inspection with Mirror](reflection.md)

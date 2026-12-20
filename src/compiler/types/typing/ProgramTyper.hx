@@ -389,7 +389,7 @@ class ProgramTyper implements DeclarationTypeTable.DeclarationTyping {
 					BodyTyper.fail(DiagnosticCode.DECLARATION_CONFLICT,
 						'Function "${fn.name}" conflicts with a registered native', fn.span);
 				checkOverloads(fn, null);
-				if (fn.isExtern == true)
+				if (fn.isExtern == true && !StdlibNames.isIntrinsic(fn.name))
 					typedNatives.push(externTyper.typeExtern(fn));
 			}
 		if (keptTyped == null || partialKept)
@@ -1103,6 +1103,10 @@ class ProgramTyper implements DeclarationTypeTable.DeclarationTyping {
 			for (codec in WireCodecGenerator.generate(session, typedClasses, typedEnums, codecs))
 				assembler.registerFunction(codec);
 			for (codec in WireCodecGenerator.generateJson(session, typedClasses, typedEnums, codecs))
+				assembler.registerFunction(codec);
+			for (codec in WireCodecGenerator.generatePlainJson(session, typedClasses, typedEnums, codecs))
+				assembler.registerFunction(codec);
+			for (codec in WireCodecGenerator.generateToml(session, typedClasses, typedEnums, codecs))
 				assembler.registerFunction(codec);
 			for (adapter in EnumInterfaceAdapter.generate(session)) {
 				enumAdapters.set(SymbolTable.intern(adapter.name), adapter);

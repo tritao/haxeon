@@ -22,14 +22,14 @@ function parsePort(text:String):Result<Int, ParseError> {
 }
 
 function port(text:String):Result<Int, ConfigError> {
-	var value = try parsePort(text).mapErr(ConfigError.Unreadable);
+	var value = parsePort(text).mapErr(ConfigError.Unreadable)?;
 	if (value > 65535)
 		return Err(OutOfRange(value));
 	return Ok(value);
 }
 
 function check(text:String):Result<Void, ConfigError> {
-	try port(text);
+	port(text)?;
 	return Ok();
 }
 

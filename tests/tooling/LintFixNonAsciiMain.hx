@@ -18,7 +18,7 @@ class LintFixNonAsciiMain {
 				'package ${parts[0]};\nclass ${parts[1]} {}\n');
 		}
 		var path = Path.join([base, "Main.hx"]);
-		var body = 'function main() { new Zed(); new Alpha(); make("é", enabled: enabled); }\n';
+		var body = 'function main() { Zed(); Alpha(); make("é", enabled: enabled); }\n';
 		File.saveContent(path, '// Größe → ü\nimport zz.Zed;\nimport a.Unused;\nimport a.Alpha;\n\n$body');
 		if (cli.lint.LintCommand.run(["--fix", path]) != 0)
 			throw "lint --fix failed";

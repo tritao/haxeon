@@ -20,5 +20,9 @@ cmake = { target = "nativekit_audio", library = "nativekit_audio", source = "nat
 interfaces = ["bindings/nativekit-audio.hxi"]
 projections = ["bindings/nativekit-audio.hxmap"]
 
+[lint]
+preset = "all"
+disable = ["prefer-final"]
+
 [publish]
 exclude = ["tests", "tools", "examples"]

@@ -1,5 +1,5 @@
 {
-  "name": "haxe",
+  "name": "Haxeon",
   "scopeName": "source.haxeon.hx",
   "patterns": [
     {
@@ -88,7 +88,7 @@
     },
     "metadata": {
       "name": "storage.type.annotation.haxe",
-      "match": "@:\\s*[A-Za-z_]\\w*(?:\\s*\\.\\s*[A-Za-z_]\\w*)*"
+      "match": "@:?\\s*[A-Za-z_]\\w*(?:\\s*\\.\\s*[A-Za-z_]\\w*)*"
     },
     "single-string": {
       "name": "string.quoted.single.haxe",
@@ -150,13 +150,13 @@
     },
     "numbers": {
       "name": "constant.numeric.haxe",
-      "match": "\\b(?:0[xX][0-9A-Fa-f](?:_?[0-9A-Fa-f])*|[0-9](?:_?[0-9])*(?:\\.[0-9](?:_?[0-9])*)?(?:[eE][+-]?[0-9](?:_?[0-9])*)?)\\b"
+      "match": "\\b(?:0[xX][0-9A-Fa-f](?:_?[0-9A-Fa-f])*|0[bB][01](?:_?[01])*|[0-9](?:_?[0-9])*(?:\\.[0-9](?:_?[0-9])*)?(?:[eE][+-]?[0-9](?:_?[0-9])*)?)\\b"
     },
     "keywords": {
       "patterns": [
         {
           "name": "keyword.control.haxe",
-          "match": "\\b(?:break|case|catch|continue|default|defer|do|else|for|if|return|switch|throw|try|while)\\b"
+          "match": "\\b(?:await|break|case|catch|continue|default|defer|do|else|for|if|return|switch|throw|try|while)\\b"
         },
         {
           "name": "keyword.control.import.haxe",
@@ -168,11 +168,11 @@
         },
         {
           "name": "storage.modifier.haxe",
-          "match": "\\b(?:final|inline|private|public|static)\\b"
+          "match": "\\b(?:async|dynamic|final|inline|private|public|static)\\b"
         },
         {
           "name": "keyword.other.haxe",
-          "match": "\\b(?:extends|implements|in|new|this)\\b"
+          "match": "\\b(?:extends|implements|in|is|new|super|this)\\b"
         },
         {
           "name": "constant.language.haxe",
@@ -180,7 +180,7 @@
         },
         {
           "name": "support.type.primitive.haxe",
-          "match": "\\b(?:Bool|Float|Int|String|Void)\\b"
+          "match": "\\b(?:Any|Bool|Dynamic|Float|Float32|Float64|Floating|Int|Int8|Int16|Int32|Int64|Integer|Null|Numeric|Result|Signed|String|UInt8|UInt16|UInt32|UInt64|Void)\\b"
         }
       ]
     },
@@ -193,6 +193,10 @@
         {
           "name": "storage.modifier.haxe",
           "match": "\\b(?:extern|macro|override)\\b"
+        },
+        {
+          "name": "storage.modifier.haxe",
+          "match": "\\b(?:escaping)\\b(?=\\s+(?:\\?|\\(|\\.\\.\\.|[A-Za-z_]\\w*\\s*[:,=)]))"
         },
         {
           "name": "storage.modifier.haxe",
@@ -221,22 +225,84 @@
       ]
     },
     "properties": {
-      "name": "meta.property.haxe",
-      "begin": "(?<=\\bvar)[ \\t]+[A-Za-z_]\\w*\\s*\\(",
-      "end": "\\)",
       "patterns": [
         {
-          "name": "storage.modifier.haxe",
-          "match": "\\b(?:dynamic|get|never|set)\\b"
+          "match": "\\b(private)\\s*(\\()\\s*(set)\\s*(\\))",
+          "captures": {
+            "1": {
+              "name": "storage.modifier.haxe"
+            },
+            "2": {
+              "name": "punctuation.separator.haxe"
+            },
+            "3": {
+              "name": "storage.modifier.haxe"
+            },
+            "4": {
+              "name": "punctuation.separator.haxe"
+            }
+          }
         },
         {
-          "include": "#keywords"
+          "name": "meta.property.haxe",
+          "begin": "(?<=\\bvar)[ \\t]+[A-Za-z_]\\w*\\s*\\(",
+          "end": "\\)",
+          "patterns": [
+            {
+              "name": "storage.modifier.haxe",
+              "match": "\\b(?:dynamic|get|never|set)\\b"
+            },
+            {
+              "include": "#keywords"
+            },
+            {
+              "include": "#contextual-keywords"
+            },
+            {
+              "include": "#comments"
+            }
+          ]
         },
         {
-          "include": "#contextual-keywords"
-        },
-        {
-          "include": "#comments"
+          "name": "meta.property.block.haxe",
+          "begin": "(?<=\\bvar)[ \\t]+[A-Za-z_]\\w*\\s*:\\s*[^;={\\n]+\\{",
+          "end": "\\}",
+          "beginCaptures": {
+            "0": {
+              "patterns": [
+                {
+                  "include": "#keywords"
+                },
+                {
+                  "include": "#contextual-keywords"
+                },
+                {
+                  "include": "#operators"
+                },
+                {
+                  "include": "#punctuation"
+                },
+                {
+                  "name": "punctuation.section.block.begin.haxe",
+                  "match": "\\{"
+                }
+              ]
+            }
+          },
+          "endCaptures": {
+            "0": {
+              "name": "punctuation.section.block.end.haxe"
+            }
+          },
+          "patterns": [
+            {
+              "name": "storage.modifier.haxe",
+              "match": "(?<![.\\w])\\b(?:get|set)\\b"
+            },
+            {
+              "include": "$self"
+            }
+          ]
         }
       ]
     },
@@ -278,7 +344,7 @@
     },
     "operators": {
       "name": "keyword.operator.haxe",
-      "match": "\\.\\.\\.|[+*/%=&|^!<>?~:-]+"
+      "match": "\\.\\.\\.|\\.\\.=|\\?\\.|\\\\|[+*/%=&|^!<>?~:-]+"
     }
   }
 }

@@ -185,6 +185,131 @@ class InstrumentManifest {
 }
 
 /**
+ * Project lint configuration from the `[lint]` section of `haxeon.toml`:
+ *
+ *   [lint]
+ *   preset = "all" # "default" | "style" | "correctness" | "all"
+ *   enable = ["prefer-final"]
+ *   disable = ["integer-text"]
+ */
+class LintManifest {
+	/** The 5 fast stock-Haxe-safe default syntax rules (projects opt into `style`/`all` via `[lint]` in `haxeon.toml`). */
+	public static final DEFAULT_RULES = [
+		"unused-imports",
+		"import-order",
+		"redundant-argument-name",
+		"function-lambda",
+		"resize-to-empty"
+	];
+
+	/** Idiomatic syntax and cleanup rules (`style` group; includes opt-in `prefer-final`). */
+	public static final STYLE_RULES = [
+		"legacy-property",
+		"redundant-new",
+		"constructor-params",
+		"escaping-metadata",
+		"object-init-shorthand",
+		"single-arm-switch",
+		"result-try",
+		"prefer-final",
+		"redundant-boolean"
+	];
+
+	/** Semantic / compiler-analyzed and binding correctness rules (`correctness` group). */
+	public static final CORRECTNESS_RULES = [
+		"unbound-local",
+		"unreachable",
+		"throw-non-exception",
+		"integer-text",
+		"missing-import",
+		"shadowed-local"
+	];
+
+	/** Opt-in rules not included in `all` (must be enabled explicitly). */
+	public static final OPT_IN_RULES = ["module-namespace", "object-initializer", "shared-mutable-static"];
+
+	/** Valid preset / group names. */
+	public static final PRESETS = ["default", "style", "correctness", "all"];
+
+	/** All file-level lint rules (excluding workspace-only `layering`). */
+	public static final FILE_RULES = [
+		"unused-imports",
+		"import-order",
+		"redundant-argument-name",
+		"function-lambda",
+		"resize-to-empty",
+		"legacy-property",
+		"redundant-new",
+		"constructor-params",
+		"escaping-metadata",
+		"object-init-shorthand",
+		"single-arm-switch",
+		"result-try",
+		"prefer-final",
+		"redundant-boolean",
+		"unbound-local",
+		"unreachable",
+		"throw-non-exception",
+		"integer-text",
+		"module-namespace",
+		"missing-import",
+		"shadowed-local",
+		"object-initializer",
+		"shared-mutable-static"
+	];
+
+	public final preset:String;
+	public final enable:Array<String>;
+	public final disable:Array<String>;
+
+	public function new(preset:String = "default", ?enable:Array<String>, ?disable:Array<String>) {
+		this.preset = preset;
+		this.enable = enable == null ? [] : enable.copy();
+		this.disable = disable == null ? [] : disable.copy();
+	}
+
+	/** Expands a group name or single file rule name to its concrete rules, or returns null if unknown. */
+	public static function expandRuleOrGroup(name:String):Null<Array<String>>
+		return switch name {
+			case "default": DEFAULT_RULES.copy();
+			case "style": STYLE_RULES.copy();
+			case "correctness": CORRECTNESS_RULES.copy();
+			case "all":
+				var all = DEFAULT_RULES.copy();
+				for (rule in STYLE_RULES)
+					if (all.indexOf(rule) < 0)
+						all.push(rule);
+				for (rule in CORRECTNESS_RULES)
+					if (all.indexOf(rule) < 0)
+						all.push(rule);
+				all;
+			default: FILE_RULES.indexOf(name) >= 0 ? [name] : null;
+		};
+
+	/** Resolves this manifest's effective set of enabled rules. */
+	public function resolveRules():Map<String, Bool> {
+		var selected:Map<String, Bool> = [];
+		var presetRules = expandRuleOrGroup(preset);
+		if (presetRules != null)
+			for (rule in presetRules)
+				selected.set(rule, true);
+		for (name in enable) {
+			var expanded = expandRuleOrGroup(name);
+			if (expanded != null)
+				for (rule in expanded)
+					selected.set(rule, true);
+		}
+		for (name in disable) {
+			var expanded = expandRuleOrGroup(name);
+			if (expanded != null)
+				for (rule in expanded)
+					selected.remove(rule);
+		}
+		return selected;
+	}
+}
+
+/**
  * Parsed package metadata, from a project's haxeon.toml (legacy haxeon.json files can be converted via `haxeon migrate`,
  * docs/reference/MANIFEST.md). Paths remain package-relative until acquisition.
  */
@@ -285,6 +410,9 @@ class PackageManifest {
 	 */
 	public final patches:Map<String, Map<String, String>>;
 
+	/** The `[lint]` section, or null when the manifest leaves lint configuration to defaults. */
+	public final lint:Null<LintManifest>;
+
 	function new(version:Int, packageName:String, entry:Null<String>, legacySources:Array<String>,
 			sourceRoots:Array<String>,
 			unscopedSourceRoots:Array<String>, scopeSourceRoots:Bool, rootPackage:Null<String>, workspace:Array<String>,
@@ -296,7 +424,7 @@ class PackageManifest {
 			?app:AppManifest, ?packageVersion:String, ?publish:PublishManifest,
 			?patches:Map<String, Map<String, String>>, ?shaderVariants:Map<String, Map<String, Array<String>>>,
 			?friends:Array<String>, documentationRequired:Bool = false, ?warnings:Array<compiler.WarningRule>,
-			?closureParameters:ClosureParameters, ?compat:Array<String>) {
+			?closureParameters:ClosureParameters, ?compat:Array<String>, ?lint:LintManifest) {
 		this.version = version;
 		this.closureParameters = closureParameters ?? ClosureParameters.Escaping;
 		this.warnings = warnings == null ? [] : warnings.copy();
@@ -328,6 +456,7 @@ class PackageManifest {
 		this.packageVersion = packageVersion;
 		this.publish = publish == null ? new PublishManifest(true) : publish;
 		this.patches = patches == null ? [] : patches;
+		this.lint = lint;
 	}
 
 	/**
@@ -341,7 +470,7 @@ class PackageManifest {
 			native, ffi,
 			compatibility, inlineEnabled, nullSafety, nullSafetyRules, instrument, app, packageVersion, publish,
 			patches,
-			shaderVariants, friends, documentationRequired, warnings, closureParameters, compat);
+			shaderVariants, friends, documentationRequired, warnings, closureParameters, compat, lint);
 
 	/** This manifest with inlining on or off, as `inline` sets it. */
 	public function withInlining(enabled:Bool):PackageManifest
@@ -349,7 +478,7 @@ class PackageManifest {
 			scopeSourceRoots, rootPackage, workspace, target, defines, outputDir, dependencies, native, ffi,
 			compatibility, enabled,
 			nullSafety, nullSafetyRules, instrument, app, packageVersion, publish, patches, shaderVariants, friends,
-			documentationRequired, warnings, closureParameters, compat);
+			documentationRequired, warnings, closureParameters, compat, lint);
 
 	/** This manifest with Haxe 4 compatibility (`compat = ["haxe"]`, ADR 0047) enabled or disabled. */
 	public function withCompatHaxe(enabled:Bool):PackageManifest {
@@ -360,7 +489,7 @@ class PackageManifest {
 			scopeSourceRoots, rootPackage, workspace, target, defines, outputDir, dependencies, native, ffi,
 			compatibility,
 			inlineEnabled, nullSafety, nullSafetyRules, instrument, app, packageVersion, publish, patches,
-			shaderVariants, friends, documentationRequired, warnings, closureParameters, next);
+			shaderVariants, friends, documentationRequired, warnings, closureParameters, next, lint);
 	}
 
 	/** The manifest `haxeon create` writes and every lookup prefers. */
@@ -433,7 +562,7 @@ class PackageManifest {
 		"defines", "compat", "inline", "nullSafety", "closureParameters", "warnings", "outputDir", "package", "app",
 		"dependencies", "patch", "native",
 		"ffi",
-		"format", "compatibility", "publish", "instrument", "shaderVariants"
+		"format", "lint", "compatibility", "publish", "instrument", "shaderVariants"
 	];
 
 	/** A manifest's objects (`decode`, or made by `haxeon create`) as a haxeon.toml's text. */
@@ -590,7 +719,45 @@ class PackageManifest {
 			parsePublish(raw, path), parsePatches(raw, path), parseShaderVariants(raw, path),
 			packageData == null ? [] : packageData.stringArray("friends", []),
 			packageData != null && parseDocumentation(packageData, path), parseWarnings(raw, path),
-			parseClosureParameters(raw, path), parseCompat(raw, path));
+			parseClosureParameters(raw, path), parseCompat(raw, path), parseLintTable(raw, path));
+	}
+
+	/** Parses and validates only the `[lint]` section of a manifest file, or returns null when absent. */
+	public static function parseLint(path:String, content:String):Null<LintManifest>
+		return parseLintTable(ManifestObject.of(decode(path, content), path), path);
+
+	static function parseLintTable(raw:ManifestObject, path:String):Null<LintManifest> {
+		var declared:Dynamic = raw.rawField("lint");
+		if (declared == null)
+			return null;
+		var table = ManifestObject.tryOf(declared, '$path lint');
+		if (table == null)
+			throw new UsageError('$path "lint" must be a table');
+		for (key in table.keys())
+			if (key != "preset" && key != "enable" && key != "disable")
+				throw new UsageError('$path "lint" has unknown setting "$key" (known: preset, enable, disable)');
+		var rawPreset:Dynamic = table.rawField("preset"), preset = "default";
+		if (rawPreset != null) {
+			if (!(rawPreset is String) || LintManifest.PRESETS.indexOf(cast rawPreset) < 0)
+				throw new UsageError('$path "lint.preset" must be one of '
+					+ [for (p in LintManifest.PRESETS) '"$p"'].join(", ") + ', not "${Std.string(rawPreset)}"');
+			preset = cast rawPreset;
+		}
+		var enable = try table.stringArray("enable", []) catch (error:InternalError) {
+			throw new UsageError(error.message);
+		};
+		for (name in enable)
+			if (LintManifest.expandRuleOrGroup(name) == null)
+				throw new UsageError('$path "lint.enable" names unknown lint rule or group "$name" '
+					+ '(groups: ${LintManifest.PRESETS.join(", ")}; rules: ${LintManifest.FILE_RULES.join(", ")})');
+		var disable = try table.stringArray("disable", []) catch (error:InternalError) {
+			throw new UsageError(error.message);
+		};
+		for (name in disable)
+			if (LintManifest.expandRuleOrGroup(name) == null)
+				throw new UsageError('$path "lint.disable" names unknown lint rule or group "$name" '
+					+ '(groups: ${LintManifest.PRESETS.join(", ")}; rules: ${LintManifest.FILE_RULES.join(", ")})');
+		return new LintManifest(preset, enable, disable);
 	}
 
 	static final COMPAT_VALUES = ["haxe"];

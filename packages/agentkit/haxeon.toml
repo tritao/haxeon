@@ -9,5 +9,9 @@ name = "haxeon-agentkit"
 documentation = "required"
 friends = ["haxeon-agentkit-check"]
 
+[lint]
+preset = "all"
+disable = ["prefer-final"]
+
 [publish]
 exclude = ["tests"]

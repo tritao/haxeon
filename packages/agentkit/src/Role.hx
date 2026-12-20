@@ -1,10 +1,10 @@
 package haxeon.agent;
 
 /** Who sent a message. */
-enum Role {
+enum Role:String {
 	/** The user, or the host on its behalf, including tool results. */
-	User;
+	User = "user";
 
 	/** The model. */
-	Assistant;
+	Assistant = "assistant";
 }

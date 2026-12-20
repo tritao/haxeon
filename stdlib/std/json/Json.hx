@@ -1,7 +1,13 @@
+// @lint:off unused-imports: codec reader/writer/wire helpers are preloaded for compiler-generated Json.encode/decode
 package std.json;
 
+import std.json.JsonCodecReader;
+import std.json.JsonCodecWriter;
 import std.json.JsonReader;
 import std.text.StringBuilder;
+import std.wire.MessagePackWriter;
+import std.wire.WireError;
+import std.wire.WireFailure;
 
 /*
  * JSON text read into `JsonValue`s and written from them, called as `Json.parse(text)` after `import std.json.Json;`.
@@ -32,6 +38,12 @@ function print(value:JsonValue, indent:String = ""):String {
 	writer.write(value);
 	return writer.toString();
 }
+
+/** Encodes a value as plain JSON. Haxeon generates the codec for the value's concrete type. */
+extern function encode<T>(value:T):String;
+
+/** Decodes one plain JSON value, or gives why the source is not one. Haxeon generates the codec from the expected result type. */
+extern function decode<T>(text:String):Result<T, WireError>;
 
 /** Reads values with a stack of open arrays and objects instead of calls, so their depth needs no call stack. */
 private class JsonTree {

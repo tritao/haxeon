@@ -13,5 +13,9 @@ haxeon-agentkit = { path = "../agentkit" }
 haxeon-http = { path = "../http" }
 haxeon-platform = { path = "../platform" }
 
+[lint]
+preset = "all"
+disable = ["prefer-final"]
+
 [publish]
 exclude = ["tests"]

@@ -153,16 +153,24 @@ class NullSafety {
 		context.nullSafetyWarns = resolved.warns;
 	}
 
-	/** The interface whose default class `owner`'s method `member` is a copy of, or null. */
+	/** The interface whose default class or enum `owner`'s method `member` is a copy of, or null. */
 	function interfaceDefaultOwner(owner:String, member:String):Null<String> {
 		var classDecl = session.classDecls.header(owner);
-		if (classDecl == null)
+		if (classDecl != null) {
+			for (method in classDecl.methods)
+				if (method.name == member) {
+					var copied = method.interfaceDefault;
+					return copied == null ? null : copied.owner;
+				}
 			return null;
-		for (method in classDecl.methods)
-			if (method.name == member) {
-				var copied = method.interfaceDefault;
-				return copied == null ? null : copied.owner;
-			}
+		}
+		var enumDecl = session.enumDecls.header(owner);
+		if (enumDecl != null && enumDecl.methods != null)
+			for (method in enumDecl.methods)
+				if (method.name == member) {
+					var copied = method.interfaceDefault;
+					return copied == null ? null : copied.owner;
+				}
 		return null;
 	}
 

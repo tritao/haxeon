@@ -42,6 +42,15 @@ Haxeon keeps Haxe's `new Type(...)` and `(get, set)` property syntax for compati
   `public var value:T { get return stored; set(v) { stored = v; } }` for read-write accessors, and
   `public var width:Float = 0 { get; set(v) { width = v < 0 ? 0 : v; } }` for a backing-field property with a custom
   setter. See [Classes, interfaces and structures](../learn/types.md).
+- **Postfix `?` error propagation:** propagate `Result<T, E>` errors with `expr?` (alongside prefix `try expr`), and
+  migrate boilerplate propagation switches with `haxeon lint --only result-try --fix`. See [Errors as values](../learn/errors.md).
+- **Inclusive ranges and numeric literals:** iterate inclusive ranges with `1..=3`, write binary literals (`0b1010_0110`)
+  and `_` digit separators (`1_000_000`), and call methods directly on `Float32`. See [Values and functions](../learn/basics.md)
+  and [Iteration](../learn/iteration.md).
+- **Numeric generic constraints and unboxed generic structs:** constrain type parameters with `Numeric`, `Signed`,
+  `Integer`, or `Floating` and specialize structs such as `Vec2<T:Numeric>` without boxing. See [Structs and value equality](../learn/value-types.md).
+- **Read-only reflection with `Mirror`:** inspect values safely via `std.reflect.Mirror.of(v)` returning `MirrorKind`
+  and `MirrorField` entries with `Null<Any>` values instead of untyped `Reflect`. See [Runtime inspection with Mirror](../learn/reflection.md).
 
 ## Macros and generated code
 

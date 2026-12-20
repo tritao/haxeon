@@ -76,10 +76,12 @@ typedef AssemblySnapshot = {
 	final classes:Array<AstClass>;
 	final owners:Map<String, String>;
 	final interfaceModules:Map<String, String>;
+	final enumModules:Map<String, String>;
 	final canonicalGeneratedByModule:SymbolMap<Array<String>>;
 	final derived:Array<String>;
 	final derivedClasses:Map<String, AstClass>;
 	final derivedMethodsByClass:SymbolMap<Array<AstFunction>>;
+	final derivedMethodsByEnum:SymbolMap<Array<AstFunction>>;
 	final derivedByModule:Map<String, Array<String>>;
 	final derivedStart:Int;
 	final defaultCopies:Map<String, String>;
@@ -308,6 +310,7 @@ class SemanticAssembly {
 			classes:Array<compiler.syntax.Ast.AstClass> = [],
 			owners:Map<String, String> = [],
 			interfaceModules:Map<String, String> = [],
+			enumModules:Map<String, String> = [],
 			generatedByModule:Map<String, Map<String, Bool>> = [];
 		// The names every module sees, kept while the modules give the same (`ProgramNames`).
 		var previousNames = context.state.programNames.kept(0),
@@ -382,8 +385,10 @@ class SemanticAssembly {
 			if (moduleDecls != null) {
 				for (cls in moduleDecls.classes)
 					session.declarationOwners.claim(cls.name, name);
-				for (en in moduleDecls.enums)
+				for (en in moduleDecls.enums) {
 					session.declarationOwners.claim(en.name, name);
+					enumModules.set(en.name, name);
+				}
 				for (iface in moduleDecls.interfaces) {
 					session.declarationOwners.claim(iface.name, name);
 					interfaceModules.set(iface.name, name);
@@ -801,6 +806,7 @@ class SemanticAssembly {
 			classes = [];
 			owners = [];
 			interfaceModules = [];
+			enumModules = [];
 			generatedByModule = [];
 			moduleSlices = new SymbolMap();
 			for (i in 0...names.length) {
@@ -829,8 +835,10 @@ class SemanticAssembly {
 					programFnStart = programFunctions.length;
 				for (value in canonical.aliases)
 					typeAliases.push(value);
-				for (value in canonical.enums)
+				for (value in canonical.enums) {
 					enums.push(value);
+					enumModules.set(value.name, name);
+				}
 				for (value in canonical.abstracts)
 					abstracts.push(value);
 				for (value in canonical.interfaces) {
@@ -966,6 +974,7 @@ class SemanticAssembly {
 		var derived:Array<String> = [],
 			derivedClasses:Map<String, AstClass> = [],
 			derivedMethodsByClass = new SymbolMap<Array<AstFunction>>(),
+			derivedMethodsByEnum = new SymbolMap<Array<AstFunction>>(),
 			derivedByModule:Map<String, Array<String>> = [],
 			derivedStart = 0,
 			defaultCopies:Map<String, String> = [],
@@ -982,6 +991,24 @@ class SemanticAssembly {
 				derivedMethodsByClass.set(classSym, classList);
 			}
 			classList.push(method);
+			if (ownerMod != null) {
+				var modList = derivedByModule.get(ownerMod);
+				if (modList == null) {
+					modList = [];
+					derivedByModule.set(ownerMod, modList);
+				}
+				modList.push(qualified);
+			}
+		}
+
+		function recordDerivedEnum(enumName:String, method:AstFunction, qualified:String, ownerMod:Null<String>):Void {
+			var enumSym = SymbolTable.intern(enumName);
+			var enumList = derivedMethodsByEnum.get(enumSym);
+			if (enumList == null) {
+				enumList = [];
+				derivedMethodsByEnum.set(enumSym, enumList);
+			}
+			enumList.push(method);
 			if (ownerMod != null) {
 				var modList = derivedByModule.get(ownerMod);
 				if (modList == null) {
@@ -1028,6 +1055,7 @@ class SemanticAssembly {
 			classes = prevSnap.classes;
 			owners = prevSnap.owners.copy();
 			interfaceModules = prevSnap.interfaceModules;
+			enumModules = prevSnap.enumModules;
 			canonicalGeneratedByModule = prevSnap.canonicalGeneratedByModule;
 			generatedByModule = [];
 			for (mod => genNames in canonicalGeneratedByModule)
@@ -1036,6 +1064,7 @@ class SemanticAssembly {
 			derived = prevSnap.derived;
 			derivedClasses = prevSnap.derivedClasses;
 			derivedMethodsByClass = prevSnap.derivedMethodsByClass;
+			derivedMethodsByEnum = prevSnap.derivedMethodsByEnum;
 			derivedByModule = prevSnap.derivedByModule;
 			derivedStart = prevSnap.derivedStart;
 			defaultCopies = prevSnap.defaultCopies;
@@ -1058,8 +1087,14 @@ class SemanticAssembly {
 				if (slice.enumCount > 0) {
 					if (enums == prevSnap.enums)
 						enums = prevSnap.enums.copy();
-					for (j in 0...slice.enumCount)
-						enums[slice.enumStart + j] = canonical.enums[j];
+					for (j in 0...slice.enumCount) {
+						var en = canonical.enums[j];
+						var enSym = SymbolTable.known(en.name);
+						var extra = enSym.isNone() ? null : prevSnap.derivedMethodsByEnum.get(enSym);
+						if (extra != null)
+							en = InterfaceDefaults.withEnumMethods(en, extra);
+						enums[slice.enumStart + j] = en;
+					}
 				}
 				if (slice.abstractCount > 0) {
 					if (abstracts == prevSnap.abstracts)
@@ -1208,6 +1243,21 @@ class SemanticAssembly {
 					owners.set(qualified, ownerMod);
 				derived.push(qualified);
 				recordDerived(copy.owner, copy.method, qualified, ownerMod);
+				var dependencies = [facts.id(FactAspect.Members, copy.owner)];
+				if (source != null)
+					dependencies.push(facts.id(FactAspect.TypeKind, source.owner));
+				facts.setDependencies(facts.id(FactAspect.Signature, qualified), dependencies);
+			}
+			for (copy in InterfaceDefaults.addEnums(enums, interfaces)) {
+				var qualified = copy.owner + "." + copy.method.name, source = copy.method.interfaceDefault;
+				if (source != null)
+					defaultCopies.set(qualified, source.owner + "." + copy.method.name);
+				var ownerMod = enumModules.get(copy.owner);
+				functions.push(AstFunctions.withName(copy.method, qualified));
+				if (ownerMod != null)
+					owners.set(qualified, ownerMod);
+				derived.push(qualified);
+				recordDerivedEnum(copy.owner, copy.method, qualified, ownerMod);
 				var dependencies = [facts.id(FactAspect.Members, copy.owner)];
 				if (source != null)
 					dependencies.push(facts.id(FactAspect.TypeKind, source.owner));
@@ -1578,6 +1628,7 @@ class SemanticAssembly {
 			derived = [];
 			derivedClasses = [];
 			derivedMethodsByClass = new SymbolMap();
+			derivedMethodsByEnum = new SymbolMap();
 			derivedByModule = [];
 			derivedStart = functions.length;
 			for (constructor in ImplicitConstructors.add(classes)) {
@@ -1609,6 +1660,17 @@ class SemanticAssembly {
 					owners.set(qualified, ownerMod);
 				derived.push(qualified);
 				recordDerived(copy.owner, copy.method, qualified, ownerMod);
+			}
+			for (copy in InterfaceDefaults.addEnums(enums, interfaces)) {
+				var qualified = copy.owner + "." + copy.method.name, source = copy.method.interfaceDefault;
+				if (source != null)
+					defaultCopies.set(qualified, source.owner + "." + copy.method.name);
+				var ownerMod = enumModules.get(copy.owner);
+				functions.push(AstFunctions.withName(copy.method, qualified));
+				if (ownerMod != null)
+					owners.set(qualified, ownerMod);
+				derived.push(qualified);
+				recordDerivedEnum(copy.owner, copy.method, qualified, ownerMod);
 			}
 			defaultUnits = [];
 			for (declaration in interfaces)
@@ -1750,6 +1812,8 @@ class SemanticAssembly {
 				commitCanonicalModule(moduleName, state, built, null, true);
 				for (iface in built.interfaces)
 					interfaceModules.set(iface.name, moduleName);
+				for (en in built.enums)
+					enumModules.set(en.name, moduleName);
 				for (fn in built.functions)
 					owners.set(fn.name, moduleName);
 				for (cls in built.classes)
@@ -1759,8 +1823,9 @@ class SemanticAssembly {
 					for (lambdaName in built.generated)
 						owners.set(lambdaName, moduleName);
 				}
-				// Materialize bases/interfaces of any class in this module that needs derived methods.
+				// Materialize bases/interfaces of any class or enum in this module that needs derived methods.
 				var modClasses = built.classes.copy();
+				var modEnums = built.enums.copy();
 				var needsDerived = false;
 				var extraClasses:Array<AstClass> = [],
 					extraInterfaces:Array<compiler.syntax.Ast.AstInterface> = [];
@@ -1822,6 +1887,12 @@ class SemanticAssembly {
 							ensureIfaceChain(iface);
 					}
 				}
+				for (en in modEnums)
+					if (en.conformances != null && en.conformances.length > 0) {
+						needsDerived = true;
+						for (iface in en.conformances)
+							ensureIfaceChain(iface);
+					}
 				if (needsDerived) {
 					var combinedClasses = modClasses.concat(extraClasses);
 					var combinedInterfaces = built.interfaces.concat(extraInterfaces);
@@ -1849,13 +1920,21 @@ class SemanticAssembly {
 							owners.set(qualified, moduleName);
 							derived.push(qualified);
 						}
+					for (copy in InterfaceDefaults.addEnums(modEnums, combinedInterfaces)) {
+						var qualified = copy.owner + "." + copy.method.name,
+							source = copy.method.interfaceDefault;
+						if (source != null)
+							defaultCopies.set(qualified, source.owner + "." + copy.method.name);
+						owners.set(qualified, moduleName);
+						derived.push(qualified);
+					}
 					modClasses = combinedClasses.slice(0, modClasses.length);
 				}
 				semantic.registerModule({
 					packageName: null,
 					imports: [],
 					aliases: built.aliases,
-					enums: built.enums,
+					enums: modEnums,
 					abstracts: built.abstracts,
 					interfaces: built.interfaces,
 					classes: modClasses,
@@ -1905,10 +1984,12 @@ class SemanticAssembly {
 					classes: classes,
 					owners: canReuseSnap && prevSnap != null ? prevSnap.owners : owners.copy(),
 					interfaceModules: interfaceModules,
+					enumModules: enumModules,
 					canonicalGeneratedByModule: canonicalGeneratedByModule,
 					derived: derived,
 					derivedClasses: derivedClasses,
 					derivedMethodsByClass: derivedMethodsByClass,
+					derivedMethodsByEnum: derivedMethodsByEnum,
 					derivedByModule: derivedByModule,
 					derivedStart: derivedStart,
 					defaultCopies: defaultCopies,

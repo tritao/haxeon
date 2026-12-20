@@ -1,5 +1,21 @@
 package haxeon.agent;
 
+import std.json.Json;
+import std.json.JsonObject as JsonFields;
+import std.json.JsonValue;
+
+@:wire(tag = "type")
+internal enum WireContentBlock {
+	@:rename("text") Text(text:String);
+	@:rename("tool_use") ToolUse(id:String, name:String, input:Null<JsonValue>);
+	@:rename("tool_result") ToolResult(tool_use_id:String, content:String, is_error:Null<Bool>);
+}
+
+internal typedef WireMessage = {
+	var role:Role;
+	var content:Array<WireContentBlock>;
+}
+
 /** One message of a conversation: who sent it and its content blocks. */
 class Message {
 	/** Who sent it. */
@@ -39,57 +55,44 @@ class Message {
 	}
 
 	/** It as Messages API JSON. */
-	public function toJson():String {
-		var blocks:Array<String> = [];
-		for (block in content)
-			blocks.push(switch block {
-				case Text(text):
-					JsonWriter.object([JsonWriter.stringField("type", "text"), JsonWriter.stringField("text", text)]);
-				case ToolUse(id, name, inputJson):
-					var validInput = JsonObject.parse(inputJson);
-					JsonWriter.object([
-						JsonWriter.stringField("type", "tool_use"),
-						JsonWriter.stringField("id", id),
-						JsonWriter.stringField("name", name),
-						JsonWriter.field("input", validInput == null ? "{}" : validInput.toString())
-					]);
-				case ToolOutput(id, content, isError):
-					JsonWriter.object([
-						JsonWriter.stringField("type", "tool_result"),
-						JsonWriter.stringField("tool_use_id", id),
-						JsonWriter.stringField("content", content),
-						JsonWriter.field("is_error", isError ? "true" : "false")
-					]);
-			});
-		return JsonWriter.object([
-			JsonWriter.stringField("role", role == User ? "user" : "assistant"),
-			JsonWriter.field("content", JsonWriter.array(blocks))
-		]);
-	}
+	public function toJson():String
+		return Json.encode(toWire());
 
 	/** Restores one message from `toJson`; null when the shape is not recognised. */
-	public static function fromJson(json:JsonObject):Null<Message> {
-		var roleName = json.string("role");
-		if (roleName != "user" && roleName != "assistant")
-			return null;
-		var items = json.strictObjects("content");
-		if (items == null)
-			return null;
-		var blocks:Array<ContentBlock> = [];
-		for (item in items) {
-			switch item.string("type") {
-				case "text":
-					blocks.push(Text(item.string("text")));
-				case "tool_use":
-					var input = item.object("input");
-					blocks.push(ToolUse(item.string("id"), item.string("name"),
-						input == null ? "{}" : input.toString()));
-				case "tool_result":
-					blocks.push(ToolOutput(item.string("tool_use_id"), item.string("content"), item.bool("is_error")));
-				default:
-					return null;
-			}
-		}
-		return Message(roleName == "user" ? User : Assistant, blocks);
-	}
+	public static function fromJson(json:JsonObject):Null<Message>
+		return switch Json.decode<WireMessage>(json.toString()) {
+			case Ok(wire): fromWire(wire);
+			case Err(_): null;
+		};
+
+	internal function toWire():WireMessage
+		return {role: role,
+			content: [for (block in content)
+			switch block {
+				case Text(text):
+					WireContentBlock.Text(text);
+				case ToolUse(id, name, inputJson):
+					var input:JsonValue = switch Json.parse(inputJson) {
+						case Ok(Object(fields)): Object(fields);
+						case _: Object(JsonFields.of([]));
+					};
+					WireContentBlock.ToolUse(id, name, input);
+				case ToolOutput(id, content, isError):
+					WireContentBlock.ToolResult(id, content, isError);
+			}]};
+
+	internal static function fromWire(wire:WireMessage):Message
+		return Message(wire.role, [for (block in wire.content)
+			switch block {
+				case Text(text):
+					ContentBlock.Text(text);
+				case ToolUse(id, name, input):
+					var inputJson = switch input {
+						case Object(fields): Json.print(Object(fields));
+						case _: "{}";
+					};
+					ContentBlock.ToolUse(id, name, inputJson);
+				case ToolResult(id, content, isError):
+					ContentBlock.ToolOutput(id, content, isError ?? false);
+			}]);
 }

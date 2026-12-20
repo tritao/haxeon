@@ -6,3 +6,7 @@ name = "{{package}}-tests"
 
 [dependencies]
 {{package}} = { path = ".." }
+
+[lint]
+preset = "all"
+disable = ["prefer-final"]

@@ -363,6 +363,7 @@ class LspProtocol {
 							{globPattern: "**/*.hxml", kind: 7},
 							{globPattern: "**/haxe.json", kind: 7},
 							{globPattern: "**/haxeon.toml", kind: 7},
+							{globPattern: "**/haxeon.lock", kind: 7},
 							{globPattern: "**/*.hxi", kind: 7},
 							{globPattern: "**/*.hxmap", kind: 7}
 						]
@@ -494,17 +495,16 @@ class LspProtocol {
 	 * its configuration's check (`servedIn`): null when none answers it, and the caller answers it here.
 	 */
 	function servedQuery(document:LspDocument, kind:EditorQueryKind, offset:ByteOffset, end:ByteOffset,
-			token:CancellationToken, ?text:String):Null<EditorAnswer> {
-		lastQueryServed = false;
-		var configuration = project.configurationFor(document.path, activeConfigurationId);
-		return configuration == null ? null : servedIn(configuration, {
-			kind: kind,
-			file: document.path,
-			position: offset.toInt(),
-			end: end.toInt(),
-			overlays: openOverlays(configuration),
-			text: text
-		}, token);
+			token:CancellationToken, ?text:String):Null<EditorAnswer> {lastQueryServed = false;
+	var configuration = project.configurationFor(document.path, activeConfigurationId);
+	return configuration == null ? null : servedIn(configuration, {
+		kind: kind,
+		file: document.path,
+		position: offset.toInt(),
+		end: end.toInt(),
+		overlays: openOverlays(configuration),
+		text: text
+	}, token);
 	}
 
 	/**
@@ -539,17 +539,16 @@ class LspProtocol {
 	 * were: its configuration is not activated (`activateConfiguration`), nothing is analysed.
 	 */
 	function servedIn(configuration:editor.lsp.ProjectWorkspace.HaxeProjectConfiguration, query:EditorQuery,
-			token:CancellationToken):Null<EditorAnswer> {
-		lastQueryServed = false;
-		var answer = checkSessions.query(configuration, query, token);
-		token.check();
-		if (answer == null || !answer.loaded)
-			return null;
-		lastQueryServed = true;
-		var refused = answer.refused;
-		if (refused != null)
-			throw new LspRequestError(-32801, refused);
-		return answer;
+			token:CancellationToken):Null<EditorAnswer> {lastQueryServed = false;
+	var answer = checkSessions.query(configuration, query, token);
+	token.check();
+	if (answer == null || !answer.loaded)
+		return null;
+	lastQueryServed = true;
+	var refused = answer.refused;
+	if (refused != null)
+		throw new LspRequestError(-32801, refused);
+	return answer;
 	}
 
 	/**

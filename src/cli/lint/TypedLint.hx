@@ -583,7 +583,8 @@ class TypedLint {
 			case "unbound-local": unbound(result.unboundLocals);
 			case "throw-non-exception": nonExceptions(result.nonExceptionThrows);
 			case "integer-text": integerText(result.integerTextUses);
-			default: namespaceUses(result.moduleNamespaceUses);
+			case "module-namespace": namespaceUses(result.moduleNamespaceUses);
+			default: [];
 		};
 
 	/** The uses of String's integer API in the analysis' program and in the bodies it checked alone (`AnalysisResult.integerTextUses`). */

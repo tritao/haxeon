@@ -23,5 +23,9 @@ cmake = { target = "nativekit_ui", library = "nativekit_ui", source = "native" }
 interfaces = ["bindings/nativekit-ui.hxi"]
 projections = ["bindings/nativekit-ui.hxmap"]
 
+[lint]
+preset = "all"
+disable = ["prefer-final"]
+
 [publish]
 exclude = ["tests", "examples", "bench", "tools", "docs"]

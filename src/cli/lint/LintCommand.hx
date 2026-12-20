@@ -24,39 +24,35 @@ import compiler.syntax.Lexer;
 import compiler.syntax.Parser;
 import haxe.io.Path;
 import project.PackageManifest;
+import project.PackageManifest.LintManifest;
 import sys.FileSystem;
 import sys.io.File;
 
 /**
- * `haxeon lint [--fix] [--only RULE] [--manifest FILE]... FILE...` reports unused imports (rule `unused-imports`), runs of
- * imports out of order (rule `import-order`, see ImportOrder), call arguments written `name: name`, which `name:` says (rule
- * `redundant-argument-name`, see RedundantArgumentNames), lambdas written `function(...)` that an arrow can write (rule
- * `function-lambda`, see FunctionLambdas), and `resize(0)`, which `truncate(0)` says (rule `resize-to-empty`, see
- * ResizeToEmpty); `--only` checks one rule. All five read syntax only, though `--fix` hands the lambdas
- * whose syntax cannot show an arrow means the same to the typed tool, which converts those whose types show it does. Argument
- * names and `resize(0)` are read from the formatter's tokens (`FormatTokenTools.code`), which lex every branch of a conditional,
- * so a file with `#if` is checked too; unused imports are not judged in such a file (see `run`). A file turns a
- * syntax rule off for itself with `// @lint:off RULE` (`rulesOff`). The opt-in syntax rule `shared-mutable-static` (see
- * SharedMutableStatics) runs only when `--only` names it, since only code a process runs job after job must keep its statics
- * from holding state; it has no fix. The opt-in syntax rules `prefer-final` and `shadowed-local` (see LocalBindingLint) read each
- * body's bindings: the first names `var` statements whose locals are never reassigned, which `--fix` declares `final`; the second
- * names locals that hide another of the function's locals or parameters, and has no fix. The opt-in syntax rule
- * `legacy-property` (see LegacyPropertyLint) flags legacy Haxe 4 property syntax `var x(get, set):T` / `(default, null)` /
- * `(get, never)` and points to `{ get ...; set(v) ... }` or `private(set) var`, with `--fix` auto-migrating safe forms. The
- * opt-in syntax rule `redundant-new` (see RedundantNewLint) flags redundant `new` before type constructions (`new Type(...)`,
- * `new pack.Type(...)`, `new Type<T>(...)`, `new Type { ... }`) and strips `new ` with `--fix`. The opt-in rules
- * `unbound-local`, `module-namespace`, `throw-non-exception`, `integer-text`, `unreachable` and `missing-import` (TypedLint) need the
- * compiler's analysis, so each runs only when `--only` names it, through `typedRules`, which runs it in a tool that links the
- * compiler, or, for the first four, in the compile server of the files' project (`cli.Cli.lintInCheckServer`, unless
- * `--no-server`); of those only `missing-import` has a fix. The opt-in rule `layering` (`--only layering --workspace FILE
- * [--layering FILE]`, see LayeringLint) checks a workspace's units against its layering policy and takes no files.
+ * `haxeon lint [--fix] [--all | --only RULE[,RULE...]] [--exclude RULE[,RULE...]] [--manifest FILE]... FILE...`
+ *
+ * Rule groups:
+ * - `default` (when no CLI `--only`/`--all` and no manifest `[lint]` overrides it): the 13 fast syntax and idiomatic
+ *   rules (`unused-imports`, `import-order`, `redundant-argument-name`, `function-lambda`, `resize-to-empty`,
+ *   `legacy-property`, `redundant-new`, `constructor-params`, `escaping-metadata`, `object-init-shorthand`,
+ *   `single-arm-switch`, `result-try`, `redundant-boolean`).
+ * - `style`: idiomatic syntax & cleanups (the 8 idiomatic syntax rules plus opt-in `prefer-final`).
+ * - `correctness`: semantic / compiler-analyzed and binding checks (`unbound-local`, `unreachable`, `throw-non-exception`,
+ *   `integer-text`, `module-namespace`, `missing-import`, `shadowed-local`).
+ * - `all` (`--all` or `--only all`): `default` + `style` + `correctness` (excludes workspace-only `layering` and opt-in
+ *   `shared-mutable-static` / `object-initializer`).
+ *
+ * When neither `--only` nor `--all` is passed on the CLI, `[lint]` in the nearest `haxeon.toml` (`preset`, `enable`,
+ * `disable`) configures the active rules, with any CLI `--exclude` removing rules on top.
+ *
+ * A file turns a syntax rule (or group) off for itself with `// @lint:off RULE` (`rulesOff`).
+ *
+ * The opt-in rule `layering` (`--only layering --workspace FILE [--layering FILE]`, see LayeringLint) checks a workspace's
+ * units against its layering policy and takes no files.
  *
  * Each file's imports resolve against its own project: the source roots of the nearest manifest (haxeon.toml) and
- * of its path dependencies, the directory its package declaration implies, Haxeon's standard library, and any manifest given with `--manifest`. Never against the
- * other files of the run, so a file gets the same answer alone or with the whole tree. An import that resolves nowhere is assumed
- * used, so a missing manifest makes the check quieter, never wrong. `--fix` deletes the
- * statements, sorts the runs that can be sorted without changing what a name means, and reformats a file that was formatted before.
- * A run whose order matters (two imports of one name) is left as written and not reported.
+ * of its path dependencies, the directory its package declaration implies, Haxeon's standard library, and any manifest given
+ * with `--manifest`.
  */
 /** One source root that `LintCommand` resolves imports against, optionally prefixed by a manifest's `rootPackage`. */
 private typedef LintRoot = {
@@ -75,12 +71,35 @@ class LintCommand {
 
 	function new() {}
 
+	/** The rule groups `--only` and `--exclude` accept. */
+	static final GROUPS = "default, style, correctness, all";
+
 	/** The rules `--only` selects; the typed ones run only when it names them. */
 	static final RULES =
 		"unused-imports, import-order, redundant-argument-name, function-lambda, resize-to-empty, redundant-boolean, "
 		+ "object-initializer, shared-mutable-static, prefer-final, shadowed-local, legacy-property, redundant-new, "
 		+ "escaping-metadata, object-init-shorthand, constructor-params, single-arm-switch, result-try, "
 		+ "unbound-local, module-namespace, throw-non-exception, integer-text, unreachable, missing-import, layering";
+
+	/** Typed rules in check order (report mode). */
+	static final TYPED_RULES_ORDER = [
+		"unbound-local",
+		"unreachable",
+		"throw-non-exception",
+		"integer-text",
+		"module-namespace",
+		"missing-import"
+	];
+
+	/** Typed rules in fix order (`missing-import` first so newly added imports let subsequent typed checks type). */
+	static final TYPED_RULES_FIX_ORDER = [
+		"missing-import",
+		"unbound-local",
+		"unreachable",
+		"throw-non-exception",
+		"integer-text",
+		"module-namespace"
+	];
 
 	/**
 	 * Lints the files `arguments` names. `typedRules` runs a typed rule on the expanded files and returns its status: the
@@ -90,11 +109,16 @@ class LintCommand {
 	public static function run(arguments:Array<String>, ?standardLibrary:String,
 			?typedRules:(rule:String, files:Array<String>, fix:Bool) -> Int):Int {
 		var fix = false,
+			all = false,
+			hasOnly = false,
+			hasExclude = false,
+			onlyLayering = false,
+			onlyTokens:Array<String> = [],
+			onlyRules:Map<String, Bool> = [],
+			excludedRules:Map<String, Bool> = [],
 			manifests:Array<String> = [],
 			paths:Array<String> = [],
 			index = 0,
-			only:Null<String> = null,
-			typedRule:Null<String> = null,
 			workspace:Null<String> = null,
 			policy:Null<String> = null,
 			pinWire:Null<String> = null;
@@ -102,27 +126,38 @@ class LintCommand {
 			var argument = arguments[index++];
 			if (argument == "--fix")
 				fix = true;
+			else if (argument == "--all")
+				all = true;
 			else if (argument == "--pin-wire") {
 				if (index >= arguments.length || pinWire != null)
 					throw new UsageError("Option --pin-wire requires one type name");
 				pinWire = arguments[index++];
 			} else if (argument == "--only") {
 				if (index >= arguments.length)
-					throw new UsageError('Option "--only" requires a rule: $RULES');
-				switch arguments[index++] {
-					case rule = "unused-imports" | "import-order" | "redundant-argument-name" | "function-lambda"
-						| "resize-to-empty" | "redundant-boolean" | "object-initializer" | "shared-mutable-static"
-						| "prefer-final" | "shadowed-local" | "legacy-property" | "redundant-new"
-						| "escaping-metadata" | "object-init-shorthand" | "constructor-params" | "single-arm-switch"
-						| "result-try":
-						only = rule;
-					case rule = "unbound-local" | "module-namespace" | "throw-non-exception" | "integer-text"
-						| "unreachable" | "missing-import":
-						only = rule;
-						typedRule = rule;
-					case rule = "layering":
-						only = rule;
-					case other: throw new UsageError('Unknown lint rule "$other" (known: $RULES)');
+					throw new UsageError('Option "--only" requires a rule or group (groups: $GROUPS; rules: $RULES)');
+				hasOnly = true;
+				for (part in splitRuleList("--only", arguments[index++])) {
+					onlyTokens.push(part);
+					if (part == "layering") {
+						onlyLayering = true;
+					} else {
+						var expanded = LintManifest.expandRuleOrGroup(part);
+						if (expanded == null)
+							throw new UsageError('Unknown lint rule or group "$part" (groups: $GROUPS; rules: $RULES)');
+						for (rule in expanded)
+							onlyRules.set(rule, true);
+					}
+				}
+			} else if (argument == "--exclude") {
+				if (index >= arguments.length)
+					throw new UsageError('Option "--exclude" requires a rule or group (groups: $GROUPS; rules: $RULES)');
+				hasExclude = true;
+				for (part in splitRuleList("--exclude", arguments[index++])) {
+					var expanded = LintManifest.expandRuleOrGroup(part);
+					if (expanded == null)
+						throw new UsageError('Unknown lint rule or group "$part" (groups: $GROUPS; rules: $RULES)');
+					for (rule in expanded)
+						excludedRules.set(rule, true);
 				}
 			} else if (argument == "--workspace" || argument == "--layering") {
 				if (index >= arguments.length)
@@ -140,7 +175,11 @@ class LintCommand {
 			else
 				paths.push(argument);
 		}
-		if (only == "layering") {
+		if (all && hasOnly)
+			throw new UsageError('Cannot combine "--all" with "--only"');
+		if (onlyLayering) {
+			if (onlyTokens.length != 1 || hasExclude)
+				throw new UsageError("Usage: haxeon lint --only layering --workspace FILE [--layering FILE]");
 			if (fix)
 				throw new InternalError('Rule "layering" has no fix: move each reference it names, or the policy');
 			var workspaceFile = workspace;
@@ -152,63 +191,101 @@ class LintCommand {
 			throw new UsageError('Options "--workspace" and "--layering" belong to rule "layering"');
 		if (paths.length == 0)
 			throw new UsageError("haxeon lint requires at least one file");
-		var checkUnused = only == null || only == "unused-imports",
-			checkOrder = only == null || only == "import-order",
-			checkArguments = only == null || only == "redundant-argument-name",
-			checkLambdas = only == null || only == "function-lambda",
-			checkResize = only == null || only == "resize-to-empty",
-			checkBooleans = only == null || only == "redundant-boolean",
-			checkInitializers = only == "object-initializer",
-			checkStatics = only == "shared-mutable-static",
-			checkFinals = only == "prefer-final",
-			checkShadows = only == "shadowed-local",
-			checkLegacyProperties = only == "legacy-property",
-			checkRedundantNew = only == "redundant-new",
-			checkEscapingMetadata = only == "escaping-metadata",
-			checkObjectInitShorthand = only == "object-init-shorthand",
-			checkConstructorParams = only == "constructor-params",
-			checkSingleArmSwitch = only == "single-arm-switch",
-			checkResultTry = only == "result-try";
 		if (pinWire != null) {
-			if (!fix || paths.length != 1 || only != null || manifests.length != 0)
+			if (!fix || paths.length != 1 || hasOnly || all || hasExclude || manifests.length != 0)
 				throw new UsageError("Usage: haxeon lint --fix --pin-wire TYPE FILE");
 			pinWireIds(SourceFiles.requireFile(paths[0]), pinWire);
 			return 0;
 		}
-		if (fix && checkStatics)
-			throw new InternalError('Rule "shared-mutable-static" has no fix: move each static it names into an object '
-				+ 'the job owns, or say why it may be shared with @:processWide("reason") or @:threadScoped("reason")');
-		if (fix && checkShadows)
-			throw new InternalError('Rule "shadowed-local" has no fix: rename the inner local, or the outer one');
-		if (typedRule != null) {
-			if (fix && typedRule != "missing-import")
-				throw new InternalError(switch typedRule {
-					case "unbound-local": 'Rule "unbound-local" has no fix: give each local it names a type';
-					case "throw-non-exception": 'Rule "throw-non-exception" has no fix: throw a haxe.Exception subclass at each throw it names';
-					case "unreachable": 'Rule "unreachable" has no fix: remove each function it names, or call it';
-					case "integer-text": 'Rule "integer-text" has no fix: read the text through TextIndex, a view or a search';
-					default: 'Rule "module-namespace" has no fix: import each member it names, or write it in full';
-				});
-			if (typedRules == null)
-				throw new InternalError('Rule "$typedRule" needs the typed lint tool');
-			return typedRules(typedRule, SourceFiles.expand(paths), fix);
+
+		// Determine CLI rule selection when `--all` or `--only` is given; otherwise each file loads `[lint]` from its
+		// nearest `haxeon.toml` (falling back to `default`), with CLI `--exclude` applied on top.
+		var cliSelected:Null<Map<String, Bool>> = null;
+		if (all) {
+			cliSelected = ruleMap(LintManifest.expandRuleOrGroup("all") ?? []);
+			for (excluded in excludedRules.keys())
+				cliSelected.remove(excluded);
+		} else if (hasOnly) {
+			cliSelected = onlyRules;
+			for (excluded in excludedRules.keys())
+				cliSelected.remove(excluded);
 		}
+
+		// When `--fix` targets a single non-fixable rule explicitly, fail with its specific guidance.
+		if (fix && cliSelected != null) {
+			var single = singleRule(cliSelected);
+			if (single != null)
+				throwIfUnfixable(single);
+		}
+
+		var expandedPaths = SourceFiles.expand(paths);
+		var rulesForFile:Map<String, Map<String, Bool>> = [];
+		var manifestLintCache:Map<String, Null<LintManifest>> = [];
+		for (path in expandedPaths) {
+			if (cliSelected != null) {
+				rulesForFile.set(path, cliSelected);
+			} else {
+				var selected:Map<String, Bool>;
+				var manifest = nearestManifest(path);
+				if (manifest != null) {
+					var key = FileSystem.absolutePath(manifest);
+					var lintManifest:Null<LintManifest>;
+					if (manifestLintCache.exists(key))
+						lintManifest = manifestLintCache.get(key);
+					else {
+						lintManifest = PackageManifest.parseLint(key, File.getContent(key));
+						manifestLintCache.set(key, lintManifest);
+					}
+					selected = lintManifest != null ? lintManifest.resolveRules() : ruleMap(LintManifest.DEFAULT_RULES);
+				} else {
+					selected = ruleMap(LintManifest.DEFAULT_RULES);
+				}
+				for (excluded in excludedRules.keys())
+					selected.remove(excluded);
+				rulesForFile.set(path, selected);
+			}
+		}
+
 		var command = new LintCommand();
 		if (standardLibrary != null)
 			command.sharedRoots.push({path: standardLibrary, packagePrefix: null});
 		for (manifest in manifests)
 			for (root in command.manifestRoots(SourceFiles.requireFile(manifest), []))
 				addTo(command.sharedRoots, root);
-		var projects = new ProjectFormat(), found = 0, typedLambdaFiles:Array<String> = [];
-		for (path in SourceFiles.expand(paths)) {
+		var projects = new ProjectFormat(), found = 0, unfixableFound = 0, typedLambdaFiles:Array<String> = [];
+		for (path in expandedPaths) {
+			var selected = rulesForFile.get(path) ?? [];
+			var checkUnused = selected.exists("unused-imports"),
+				checkOrder = selected.exists("import-order"),
+				checkArguments = selected.exists("redundant-argument-name"),
+				checkLambdas = selected.exists("function-lambda"),
+				checkResize = selected.exists("resize-to-empty"),
+				checkBooleans = selected.exists("redundant-boolean"),
+				checkInitializers = selected.exists("object-initializer"),
+				checkStatics = selected.exists("shared-mutable-static"),
+				checkFinals = selected.exists("prefer-final"),
+				checkShadows = selected.exists("shadowed-local"),
+				checkLegacyProperties = selected.exists("legacy-property"),
+				checkRedundantNew = selected.exists("redundant-new"),
+				checkEscapingMetadata = selected.exists("escaping-metadata"),
+				checkObjectInitShorthand = selected.exists("object-init-shorthand"),
+				checkConstructorParams = selected.exists("constructor-params"),
+				checkSingleArmSwitch = selected.exists("single-arm-switch"),
+				checkResultTry = selected.exists("result-try");
+			if (!checkUnused && !checkOrder && !checkArguments && !checkLambdas && !checkResize && !checkBooleans
+				&& !checkInitializers && !checkStatics && !checkFinals && !checkShadows && !checkLegacyProperties
+				&& !checkRedundantNew && !checkEscapingMetadata && !checkObjectInitShorthand
+				&& !checkConstructorParams && !checkSingleArmSwitch && !checkResultTry)
+				continue;
+
 			var source = File.getContent(path), file = new SourceFile(path, source);
 			// Unused imports read the raw tokens: with directives blanked out, an import used only in an inactive branch would look
 			// unused, so a file the raw lexer rejects (it has `#if`) is not judged. Order reads through the directives.
-			var tokens:Null<Array<compiler.syntax.Token>> = try new Lexer(file).tokenize() catch (_:haxe.Exception)
-				null;
+			var tokens:Null<Array<compiler.syntax.Token>> = checkUnused
+				? (try new Lexer(file).tokenize() catch (_:haxe.Exception) null) : null;
 			var orderTokens:Null<Array<compiler.syntax.Token>> = checkOrder
 				? (try ImportOrder.tokens(path, source) catch (_:haxe.Exception) null) : null;
-			var roots = command.rootsFor(path, source),
+			var roots = (checkUnused || checkOrder) ? command.rootsFor(path, source) : [],
 				resolve = (importPath:String) -> command.resolve(roots, importPath),
 				off = rulesOff(source);
 			var unused = checkUnused && !off.exists("unused-imports")
@@ -261,6 +338,7 @@ class LintCommand {
 				+ redundantNews.length + escapingMetas.length + objectInitShorthands.length
 				+ constructorParams.length + singleArmSwitches.length + resultTrySwitches.length + finals.length
 				+ shadows.length;
+			unfixableFound += statics.length + shadows.length;
 			for (item in unused)
 				Sys.println('$path:${file.lineAt(item.start)}: unused import ${item.path}');
 			for (block in unordered)
@@ -304,45 +382,67 @@ class LintCommand {
 					+ (lambda.proven ? ""
 					: "; it ends in an expression an arrow would return, so --fix converts it where its types show that changes nothing"));
 			if (fix) {
+				var fixableCount = (redundant.length > 0 ? 1 : 0) + (unused.length > 0 ? 1 : 0)
+					+ (emptied.length > 0 ? 1 : 0) + (booleans.length > 0 ? 1 : 0) + (initializers.length > 0 ? 1 : 0)
+					+ (redundantNews.length > 0 ? 1 : 0) + (escapingMetas.length > 0 ? 1 : 0)
+					+ (objectInitShorthands.length > 0 ? 1 : 0) + (constructorParams.length > 0 ? 1 : 0)
+					+ (singleArmSwitches.length > 0 ? 1 : 0) + (resultTrySwitches.length > 0 ? 1 : 0)
+					+ (legacyProperties.length > 0 ? 1 : 0) + (finals.length > 0 ? 1 : 0)
+					+ (lambdas.length > 0 ? 1 : 0);
+				if (fixableCount == 0 && unordered.length == 0)
+					continue;
 				var config = projects.forFile(path),
 					wasFormatted = Formatter.format(source, config) == source,
-					edits = new SourceEdits(file);
-				for (item in redundant)
-					edits.replace(item.removeStart, item.removeEnd, "");
-				for (item in unused)
-					edits.removeStatement(item.start, item.end);
-				for (call in emptied)
-					edits.replace(call.start, call.end, "truncate");
-				for (item in booleans)
-					edits.replace(item.replaceStart, item.replaceEnd, item.replacement);
-				for (item in initializers)
-					edits.replace(item.replaceStart, item.replaceEnd, item.replacement);
-				for (item in redundantNews)
-					edits.replace(item.removeStart, item.removeEnd, "");
-				for (item in escapingMetas)
-					edits.replace(item.replaceStart, item.replaceEnd, item.replacement);
-				for (item in objectInitShorthands)
-					edits.replace(item.removeStart, item.removeEnd, "");
-				if (constructorParams.length > 0)
-					ConstructorParamsLint.applyFixes(edits, constructorParams);
-				for (item in singleArmSwitches)
-					edits.replace(item.replaceStart, item.replaceEnd, item.replacement);
-				for (item in resultTrySwitches)
-					edits.replace(item.replaceStart, item.replaceEnd, item.replacement);
-				if (legacyProperties.length > 0 && code != null)
-					LegacyPropertyLint.applyFixes(edits, code, source);
-				for (candidate in finals)
-					edits.replace(candidate.start, candidate.start + "var".length, "final");
-				for (lambda in lambdas)
-					if (lambda.proven)
-						FunctionLambdas.convert(edits, lambda);
-				if (lambdas.filter(lambda -> !lambda.proven).length > 0)
-					typedLambdaFiles.push(path);
-				var edited = edits.apply();
+					edited:String,
+					hadResultTry = resultTrySwitches.length > 0;
+				if (fixableCount <= 1) {
+					var edits = new SourceEdits(file);
+					for (item in redundant)
+						edits.replace(item.removeStart, item.removeEnd, "");
+					for (item in unused)
+						edits.removeStatement(item.start, item.end);
+					for (call in emptied)
+						edits.replace(call.start, call.end, "truncate");
+					for (item in booleans)
+						edits.replace(item.replaceStart, item.replaceEnd, item.replacement);
+					for (item in initializers)
+						edits.replace(item.replaceStart, item.replaceEnd, item.replacement);
+					for (item in redundantNews)
+						edits.replace(item.removeStart, item.removeEnd, "");
+					for (item in escapingMetas)
+						edits.replace(item.replaceStart, item.replaceEnd, item.replacement);
+					for (item in objectInitShorthands)
+						edits.replace(item.removeStart, item.removeEnd, "");
+					if (constructorParams.length > 0)
+						ConstructorParamsLint.applyFixes(edits, constructorParams);
+					for (item in singleArmSwitches)
+						edits.replace(item.replaceStart, item.replaceEnd, item.replacement);
+					for (item in resultTrySwitches)
+						edits.replace(item.replaceStart, item.replaceEnd, item.replacement);
+					if (legacyProperties.length > 0 && code != null)
+						LegacyPropertyLint.applyFixes(edits, code, source);
+					for (candidate in finals)
+						edits.replace(candidate.start, candidate.start + "var".length, "final");
+					for (lambda in lambdas)
+						if (lambda.proven)
+							FunctionLambdas.convert(edits, lambda);
+					if (lambdas.filter(lambda -> !lambda.proven).length > 0)
+						typedLambdaFiles.push(path);
+					edited = edits.apply();
+				} else {
+					// Apply multiple fixable syntax rules sequentially in outer-to-inner order so edits never overlap.
+					var multi = applyMultiRuleFixes(path, source, selected, off, resolve, typedLambdaFiles);
+					edited = multi.edited;
+					hadResultTry = hadResultTry || multi.hadResultTry;
+				}
 				// Sorted after the removal, which can join two runs or empty one.
-				if (orderTokens != null)
-					edited = ImportOrder.sort(edited, ImportOrder.tokens(path, edited), resolve);
-				if (wasFormatted && resultTrySwitches.length == 0) {
+				if (checkOrder && !off.exists("import-order")) {
+					var nextOrderTokens:Null<Array<compiler.syntax.Token>> = try ImportOrder.tokens(path, edited)
+						catch (_:haxe.Exception) null;
+					if (nextOrderTokens != null)
+						edited = ImportOrder.sort(edited, nextOrderTokens, resolve);
+				}
+				if (wasFormatted && !hadResultTry) {
 					var formatted = Formatter.format(edited, config);
 					if (formatted != null)
 						edited = formatted;
@@ -351,9 +451,208 @@ class LintCommand {
 			}
 		}
 		// The lambdas only a type can show agree, once the edits above are written and the files read again.
-		var typedStatus = typedLambdaFiles.length > 0
-			&& typedRules != null ? typedRules("function-lambda", typedLambdaFiles, true) : 0;
-		return found > 0 && !fix ? 1 : typedStatus;
+		var typedStatus = 0;
+		if (typedLambdaFiles.length > 0 && typedRules != null) {
+			var status = typedRules("function-lambda", typedLambdaFiles, true);
+			if (status != 0)
+				typedStatus = status;
+		}
+		var typedOrder = fix ? TYPED_RULES_FIX_ORDER : TYPED_RULES_ORDER;
+		for (rule in typedOrder) {
+			var ruleFiles = [for (path in expandedPaths) if ((rulesForFile.get(path) ?? []).exists(rule)) path];
+			if (ruleFiles.length == 0)
+				continue;
+			if (typedRules == null)
+				throw new InternalError('Rule "$rule" needs the typed lint tool');
+			var status = typedRules(rule, ruleFiles, fix && rule == "missing-import");
+			if (status != 0)
+				typedStatus = 1;
+		}
+		if (typedStatus != 0)
+			return 1;
+		if (fix)
+			return unfixableFound > 0 ? 1 : 0;
+		return found > 0 ? 1 : 0;
+	}
+
+	static function splitRuleList(option:String, raw:String):Array<String> {
+		var parts = raw.split(",");
+		for (part in parts)
+			if (part.length == 0)
+				throw new UsageError('Option "$option" requires a rule or group (groups: $GROUPS; rules: $RULES)');
+		return parts;
+	}
+
+	static function ruleMap(rules:Array<String>):Map<String, Bool> {
+		var map:Map<String, Bool> = [];
+		for (rule in rules)
+			map.set(rule, true);
+		return map;
+	}
+
+	static function singleRule(selected:Map<String, Bool>):Null<String> {
+		var only:Null<String> = null;
+		for (rule in selected.keys()) {
+			if (only != null)
+				return null;
+			only = rule;
+		}
+		return only;
+	}
+
+	static function throwIfUnfixable(rule:String):Void {
+		switch rule {
+			case "shared-mutable-static":
+				throw new InternalError('Rule "shared-mutable-static" has no fix: move each static it names into an object '
+					+ 'the job owns, or say why it may be shared with @:processWide("reason") or @:threadScoped("reason")');
+			case "shadowed-local":
+				throw new InternalError('Rule "shadowed-local" has no fix: rename the inner local, or the outer one');
+			case "unbound-local":
+				throw new InternalError('Rule "unbound-local" has no fix: give each local it names a type');
+			case "throw-non-exception":
+				throw new InternalError('Rule "throw-non-exception" has no fix: throw a haxe.Exception subclass at each throw it names');
+			case "unreachable":
+				throw new InternalError('Rule "unreachable" has no fix: remove each function it names, or call it');
+			case "integer-text":
+				throw new InternalError('Rule "integer-text" has no fix: read the text through TextIndex, a view or a search');
+			case "module-namespace":
+				throw new InternalError('Rule "module-namespace" has no fix: import each member it names, or write it in full');
+			default:
+		}
+	}
+
+	/**
+	 * Applies multiple fixable syntax rules sequentially in outer-to-inner order, re-lexing only when an earlier rule
+	 * modified the source so token offsets stay exact and edits never overlap.
+	 */
+	static function applyMultiRuleFixes(path:String, source:String, selected:Map<String, Bool>, off:Map<String, Bool>,
+			resolve:String->Null<ImportTarget>, typedLambdaFiles:Array<String>):{
+				edited:String,
+				hadResultTry:Bool
+			} {
+		var edited = source, hadResultTry = false;
+		function applyStep(apply:(file:SourceFile, code:Null<Array<compiler.formatter.FormatToken>>,
+			edits:SourceEdits) -> Bool, needsCode:Bool):Void {
+			var file = new SourceFile(path, edited);
+			var code:Null<Array<compiler.formatter.FormatToken>> = needsCode
+				? (try FormatTokenTools.code(path, edited) catch (_:haxe.Exception) null) : null;
+			if (needsCode && code == null)
+				return;
+			var edits = new SourceEdits(file);
+			if (apply(file, code, edits))
+				edited = edits.apply();
+		}
+		if (selected.exists("object-initializer") && !off.exists("object-initializer"))
+			applyStep((_, code, edits) -> {
+				var items = code == null ? [] : ObjectInitializers.find(code, edited);
+				for (item in items)
+					edits.replace(item.replaceStart, item.replaceEnd, item.replacement);
+				return items.length > 0;
+			}, true);
+		if (selected.exists("single-arm-switch") && !off.exists("single-arm-switch"))
+			applyStep((_, code, edits) -> {
+				var items = code == null ? [] : SingleArmSwitchLint.find(path, edited, code);
+				for (item in items)
+					edits.replace(item.replaceStart, item.replaceEnd, item.replacement);
+				return items.length > 0;
+			}, true);
+		if (selected.exists("result-try") && !off.exists("result-try"))
+			applyStep((_, code, edits) -> {
+				var items = code == null ? [] : ResultTryLint.find(path, edited, code);
+				for (item in items)
+					edits.replace(item.replaceStart, item.replaceEnd, item.replacement);
+				if (items.length > 0)
+					hadResultTry = true;
+				return items.length > 0;
+			}, true);
+		if (selected.exists("constructor-params") && !off.exists("constructor-params"))
+			applyStep((_, code, edits) -> {
+				var items = code == null ? [] : ConstructorParamsLint.find(path, edited, code);
+				if (items.length > 0)
+					ConstructorParamsLint.applyFixes(edits, items);
+				return items.length > 0;
+			}, true);
+		if (selected.exists("legacy-property") && !off.exists("legacy-property"))
+			applyStep((_, code, edits) -> {
+				var items = code == null ? [] : LegacyPropertyLint.find(code);
+				if (items.length > 0 && code != null)
+					LegacyPropertyLint.applyFixes(edits, code, edited);
+				return items.length > 0;
+			}, true);
+		if (selected.exists("function-lambda") && !off.exists("function-lambda"))
+			applyStep((_, _, edits) -> {
+				var items = try FunctionLambdas.find(path, edited) catch (_:haxe.Exception)[];
+				var converted = false;
+				for (lambda in items)
+					if (lambda.proven) {
+						FunctionLambdas.convert(edits, lambda);
+						converted = true;
+					}
+				if (items.filter(lambda -> !lambda.proven).length > 0 && typedLambdaFiles.indexOf(path) < 0)
+					typedLambdaFiles.push(path);
+				return converted;
+			}, false);
+		if (selected.exists("redundant-boolean") && !off.exists("redundant-boolean"))
+			applyStep((_, code, edits) -> {
+				var items = code == null ? [] : RedundantBooleans.find(code, edited);
+				for (item in items)
+					edits.replace(item.replaceStart, item.replaceEnd, item.replacement);
+				return items.length > 0;
+			}, true);
+		if (selected.exists("redundant-new") && !off.exists("redundant-new"))
+			applyStep((_, code, edits) -> {
+				var items = code == null ? [] : RedundantNewLint.find(code, edited);
+				for (item in items)
+					edits.replace(item.removeStart, item.removeEnd, "");
+				return items.length > 0;
+			}, true);
+		if (selected.exists("object-init-shorthand") && !off.exists("object-init-shorthand"))
+			applyStep((_, code, edits) -> {
+				var items = code == null ? [] : ObjectInitShorthandLint.find(code, edited);
+				for (item in items)
+					edits.replace(item.removeStart, item.removeEnd, "");
+				return items.length > 0;
+			}, true);
+		if (selected.exists("escaping-metadata") && !off.exists("escaping-metadata"))
+			applyStep((_, code, edits) -> {
+				var items = code == null ? [] : EscapingMetadataLint.find(code);
+				for (item in items)
+					edits.replace(item.replaceStart, item.replaceEnd, item.replacement);
+				return items.length > 0;
+			}, true);
+		if (selected.exists("redundant-argument-name") && !off.exists("redundant-argument-name"))
+			applyStep((_, code, edits) -> {
+				var items = code == null ? [] : RedundantArgumentNames.find(code);
+				for (item in items)
+					edits.replace(item.removeStart, item.removeEnd, "");
+				return items.length > 0;
+			}, true);
+		if (selected.exists("resize-to-empty") && !off.exists("resize-to-empty"))
+			applyStep((_, code, edits) -> {
+				var items = code == null ? [] : ResizeToEmpty.find(code);
+				for (call in items)
+					edits.replace(call.start, call.end, "truncate");
+				return items.length > 0;
+			}, true);
+		if (selected.exists("prefer-final") && !off.exists("prefer-final"))
+			applyStep((_, _, edits) -> {
+				var bindings = LocalBindingLint.find(path, edited);
+				var items = bindings == null ? [] : bindings.finals;
+				for (candidate in items)
+					edits.replace(candidate.start, candidate.start + "var".length, "final");
+				return items.length > 0;
+			}, false);
+		if (selected.exists("unused-imports") && !off.exists("unused-imports"))
+			applyStep((file, _, edits) -> {
+				var tokens:Null<Array<compiler.syntax.Token>> = try new Lexer(file).tokenize() catch (_:haxe.Exception)
+					null;
+				var items = tokens != null ? UnusedImports.find(compiler.syntax.TokenTable.ofTokens(tokens),
+					resolve) : [];
+				for (item in items)
+					edits.removeStatement(item.start, item.end);
+				return items.length > 0;
+			}, false);
+		return {edited: edited, hadResultTry: hadResultTry};
 	}
 
 	/**
@@ -372,7 +671,12 @@ class LintCommand {
 					var rule = StringTools.trim(text.substr("@lint:off ".length)), end = 0;
 					while (end < rule.length && rule.charAt(end) != " " && rule.charAt(end) != ":")
 						end++;
-					off.set(rule.substr(0, end), true);
+					var name = rule.substr(0, end), expanded = LintManifest.expandRuleOrGroup(name);
+					if (expanded != null)
+						for (entry in expanded)
+							off.set(entry, true);
+					else
+						off.set(name, true);
 				}
 			}
 		}

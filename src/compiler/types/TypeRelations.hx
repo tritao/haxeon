@@ -495,7 +495,7 @@ class TypeRelations {
 						case TInstance(NominalKind.Interface, nominal, _) if (nominal == DeclarationId.EQUATABLE): true;
 						default: false;
 					}) && satisfiesConstraint(element, expected);
-				case TInstance(NominalKind.Enum, name, _):
+				case TInstance(NominalKind.Enum, name, arguments):
 					var declaration = declarations.enums.getById(name.symbol);
 					if (declaration == null)
 						return false;
@@ -505,12 +505,19 @@ class TypeRelations {
 							hasPayload = true;
 					if (!hasPayload)
 						return true;
-					if (declaration.conformances != null)
-						for (conformance in declaration.conformances) {
-							var resolved = declarations.resolve(conformance, declaration.span);
+					var conformances = declaration.conformances;
+					if (conformances != null) {
+						var substitutions:Map<String, CompilerType> = [];
+						for (index in 0...declaration.typeParameters.length)
+							substitutions.set(declaration.typeParameters[index],
+								index < arguments.length ? arguments[index] : CompilerTypes.typeParameter(name,
+								declaration.typeParameters[index]));
+						for (conformance in conformances) {
+							var resolved = declarations.resolve(conformance, declaration.span, substitutions);
 							if (equals(resolved, expected) || nominalReaches(resolved, expected))
 								return true;
 						}
+					}
 					return false;
 				default:
 			}

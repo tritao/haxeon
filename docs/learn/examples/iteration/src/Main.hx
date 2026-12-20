@@ -17,6 +17,8 @@ class Countdown {
 function main():Void {
 	for (i in 0...2)
 		println(i);
+	for (step in 1..=3)
+		println('step $step');
 	for (index => fruit in ["pear", "plum"])
 		println('$index: $fruit');
 	for (number in Countdown(2))

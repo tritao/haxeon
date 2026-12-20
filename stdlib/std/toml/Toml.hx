@@ -1,8 +1,12 @@
+// @lint:off unused-imports: codec reader/wire helpers are preloaded for compiler-generated Toml.decode
 package std.toml;
 
 import std.text.Storage;
 import std.text.StringBuilder;
+import std.toml.TomlCodecReader;
 import std.toml.TomlDateTime.TomlDateTimeKind;
+import std.wire.WireError;
+import std.wire.WireFailure;
 
 /*
  * TOML 1.0 documents read into `TomlTable`s and written from them, called as `Toml.parse(text)` after
@@ -35,6 +39,9 @@ function stringify(table:TomlTable):String {
 	writer.document(table, [], true);
 	return writer.toString();
 }
+
+/** Decodes a TOML document into a typed value, or gives why the document does not match. Haxeon generates the codec from the expected result type. */
+extern function decode<T>(text:String):Result<T, WireError>;
 
 /** `value` as TOML writes it after `key = `, a table as an inline table (`TomlValue.toString`). */
 internal function stringifyValue(value:TomlValue):String {

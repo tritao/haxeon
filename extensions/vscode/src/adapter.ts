@@ -6,6 +6,7 @@ import {tmpdir} from "node:os";
 import {join, resolve} from "node:path";
 import {DebugSession, OutputEvent, TerminatedEvent} from "vscode-debugadapter";
 import {DebugProtocol} from "vscode-debugprotocol";
+import {resolveCli} from "./cli";
 
 const {HLAdapter} = require("./hashlink") as {HLAdapter: typeof DebugSession};
 
@@ -52,9 +53,20 @@ class ProjectAdapter extends HLAdapter {
       const command = ["run", "--color=never", "--launch-plan", planFile];
       if (port !== undefined) command.push("--debug-port", String(port));
       command.push("--", ...(args.args ?? []));
-      const cli = args.cli || "haxeon";
+      const configuredCli = args.cli || "haxeon";
+      const resolved = resolveCli(configuredCli, args.cwd ? [args.cwd] : []);
+      if (!resolved.found) {
+        throw new Error(
+          `Could not find Haxeon executable "${configuredCli}". ` +
+          "Install Haxeon or configure \"haxeon.server.path\" in VS Code settings."
+        );
+      }
       await new Promise<void>((resolve, reject) => {
-        const child = this.building = spawn(cli, command, {cwd: args.cwd, stdio: ["ignore", "pipe", "pipe"]});
+        const child = this.building = spawn(resolved.command, command, {
+          cwd: args.cwd,
+          stdio: ["ignore", "pipe", "pipe"],
+          shell: resolved.needsShell
+        });
         child.stdout.setEncoding("utf8").on("data", output => this.sendEvent(new OutputEvent(output, "stdout")));
         child.stderr.setEncoding("utf8").on("data", output => this.sendEvent(new OutputEvent(output, "stderr")));
         child.once("error", error => {

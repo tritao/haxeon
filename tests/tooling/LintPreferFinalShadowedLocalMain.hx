@@ -39,7 +39,7 @@ class LintPreferFinalShadowedLocalMain {
 		'\tvar reader = () -> read;',
 		'\tvar later:Int;',
 		'\tlater = 1;',
-		'\tvar point = new Point();',
+		'\tvar point = Point();',
 		'\tpoint.x = 3;',
 		'\tvar list = [0];',
 		'\tlist[0] = 4;',

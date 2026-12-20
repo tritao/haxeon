@@ -1,11 +1,22 @@
 package haxeon.agent;
 
+import std.json.Json;
+import std.json.JsonField;
+import std.json.JsonObject as JsonFields;
+import std.json.JsonValue;
+
 private typedef Property = {
 	var name:String;
 	var type:String;
 	var description:String;
 	var required:Bool;
 	var choices:Array<String>;
+}
+
+private typedef JsonSchemaObject = {
+	var type:String;
+	var properties:JsonValue;
+	var required:Array<String>;
 }
 
 /** JSON Schema for a tool's arguments: a flat object whose properties are strings, integers or booleans. */
@@ -40,24 +51,24 @@ class ToolSchema {
 
 	/** The schema as JSON Schema. */
 	public function toJson():String {
-		var fields:Array<String> = [];
+		var fields:Array<JsonField> = [];
 		var required:Array<String> = [];
 		for (property in properties) {
 			var parts = [
-				JsonWriter.stringField("type", property.type),
-				JsonWriter.stringField("description", property.description)
+				JsonField("type", Text(property.type)),
+				JsonField("description", Text(property.description))
 			];
 			if (property.choices.length > 0)
-				parts.push(JsonWriter.field("enum",
-					JsonWriter.array([for (choice in property.choices) JsonWriter.quote(choice)])));
-			fields.push(JsonWriter.field(property.name, JsonWriter.object(parts)));
+				parts.push(JsonField("enum", List([for (choice in property.choices) Text(choice)])));
+			fields.push(JsonField(property.name, Object(JsonFields.of(parts))));
 			if (property.required)
-				required.push(JsonWriter.quote(property.name));
+				required.push(property.name);
 		}
-		return JsonWriter.object([
-			JsonWriter.stringField("type", "object"),
-			JsonWriter.field("properties", JsonWriter.object(fields)),
-			JsonWriter.field("required", JsonWriter.array(required))
-		]);
+		var schema:JsonSchemaObject = {
+			type: "object",
+			properties: Object(JsonFields.of(fields)),
+			required: required
+		};
+		return Json.encode(schema);
 	}
 }

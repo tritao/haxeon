@@ -352,6 +352,14 @@ class StdlibNames {
 	public static inline final JSON_WIRE_DECODE = "std.wire.JsonWire.decode";
 	public static inline final JSON_WIRE_WRITER = "std.wire.JsonWireWriter";
 	public static inline final JSON_WIRE_READER = "std.wire.JsonWireReader";
+	public static inline final JSON_VALUE = "std.json.JsonValue";
+	public static inline final JSON_PRINT = "std.json.Json.print";
+	public static inline final JSON_ENCODE = "std.json.Json.encode";
+	public static inline final JSON_DECODE = "std.json.Json.decode";
+	public static inline final JSON_CODEC_WRITER = "std.json.JsonCodecWriter";
+	public static inline final JSON_CODEC_READER = "std.json.JsonCodecReader";
+	public static inline final TOML_DECODE = "std.toml.Toml.decode";
+	public static inline final TOML_CODEC_READER = "std.toml.TomlCodecReader";
 	public static inline final WIRE_FAILURE = "std.wire.WireFailure";
 	public static inline final WIRE_FAILURE_MALFORMED = "std.wire.WireFailure.malformed";
 	public static inline final WIRE_FAILURE_SETTLE = "std.wire.WireFailure.settle";
@@ -400,6 +408,9 @@ class StdlibNames {
 			DIFF_FINGERPRINT,
 			JSON_WIRE_ENCODE,
 			JSON_WIRE_DECODE,
+			JSON_ENCODE,
+			JSON_DECODE,
+			TOML_DECODE,
 			MESSAGE_PACK_ENCODE,
 			MESSAGE_PACK_DECODE,
 			RPC_METHOD_WIRE,
@@ -636,6 +647,14 @@ class StdlibNames {
 		JSON_WIRE_DECODE,
 		JSON_WIRE_WRITER,
 		JSON_WIRE_READER,
+		JSON_VALUE,
+		JSON_PRINT,
+		JSON_ENCODE,
+		JSON_DECODE,
+		JSON_CODEC_WRITER,
+		JSON_CODEC_READER,
+		TOML_DECODE,
+		TOML_CODEC_READER,
 		WIRE_FAILURE,
 		WIRE_FAILURE_MALFORMED,
 		WIRE_FAILURE_SETTLE,

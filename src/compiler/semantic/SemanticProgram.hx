@@ -314,9 +314,11 @@ class SemanticProgram {
 		for (decl in current.enums)
 			currentEnums.set(SymbolTable.intern(decl.name), decl);
 		for (decl in program.enums) {
-			var declId = SymbolTable.known(decl.name);
-			if ((declId.isNone() ? null : currentEnums.get(declId)) != decl) {
+			var declId = SymbolTable.known(decl.name),
+				replacement = declId.isNone() ? null : currentEnums.get(declId);
+			if (replacement != null && replacement != decl) {
 				declarations.declaredTypes.forgetEnum(decl);
+				declarations.enums.set(decl.name, replacement);
 				replacedEnums.set(decl.name, true);
 			}
 		}

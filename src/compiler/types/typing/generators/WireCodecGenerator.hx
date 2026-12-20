@@ -37,16 +37,27 @@ import compiler.types.typing.TypingSession;
 import compiler.types.typing.calls.VoidArguments;
 import compiler.types.typing.BodyTyper;
 
+/** Which serialization format a generated codec targets. */
+enum CodecFormat {
+	MessagePack;
+	JsonWire;
+	Json;
+	Toml;
+}
+
 private typedef WireField = {
 	final field:TypedField;
 	// Zero denotes a name key. Numeric IDs only come from metadata.
 	final id:Int;
+	final wireName:String;
+	final omitNull:Bool;
 }
 
 private typedef WireEnumCase = {
 	final caseDecl:TypedEnumCase;
 	final index:Int;
 	final id:Int;
+	final wireName:String;
 }
 
 /**
@@ -55,29 +66,36 @@ private typedef WireEnumCase = {
  */
 private typedef WirePayloadField = {
 	final index:Int;
+	final name:Null<String>;
 	final type:Null<CompilerType>;
 	final storage:CompilerType;
+	final span:SourceSpan;
 }
 
 /** Emits the first compiler-owned MessagePack codec profile. */
 class WireCodecGenerator {
-	/** What every name of a binary codec's helpers starts with, and of a JSON codec's. */
+	/** What every name of a codec's helpers starts with, by format. */
 	public static inline final WIRE_PREFIX:String = "$wire:";
 
 	public static inline final JSON_PREFIX:String = "$json:";
+	public static inline final PLAIN_JSON_PREFIX:String = "$plain-json:";
+	public static inline final TOML_PREFIX:String = "$toml:";
 
 	public static inline final ENCODE_PREFIX:String = "$wire:encode:";
 	public static inline final DECODE_PREFIX:String = "$wire:decode:";
 	public static inline final JSON_ENCODE_PREFIX:String = "$json:encode:";
 	public static inline final JSON_DECODE_PREFIX:String = "$json:decode:";
+	public static inline final PLAIN_JSON_ENCODE_PREFIX:String = "$plain-json:encode:";
+	public static inline final PLAIN_JSON_DECODE_PREFIX:String = "$plain-json:decode:";
+	public static inline final TOML_DECODE_PREFIX:String = "$toml:decode:";
 	static inline final VALUE_ENCODE_PREFIX:String = "$wire:value-encode:";
 	static inline final VALUE_DECODE_PREFIX:String = "$wire:value-decode:";
 	static inline final INT_COMPARE_NAME:String = "$wire:map-int-compare";
 	static inline final STRING_COMPARE_NAME:String = "$wire:map-string-compare";
 	static inline final ENUM_COMPARE_PREFIX:String = "$wire:map-enum-compare:";
 
-	/** Whether this generation makes the JSON codecs (`generateJson`) rather than the binary ones (`generate`). */
-	final jsonMode:Bool;
+	/** Which format this generator instance produces codecs for. */
+	final format:CodecFormat;
 
 	final b:TypedBodyBuilder = new TypedBodyBuilder();
 
@@ -87,15 +105,42 @@ class WireCodecGenerator {
 	/** Value-decoder types actually called by a root decoder or another reachable value decoder. */
 	final decodeNeeded:Map<String, CompilerType> = [];
 
-	function new(jsonMode:Bool) {
-		this.jsonMode = jsonMode;
+	function new(format:CodecFormat) {
+		this.format = format;
 	}
 
+	inline function isPlainFormat():Bool
+		return format == Json || format == Toml;
+
+	inline function isTextFormat():Bool
+		return format != MessagePack;
+
+	inline function supportsEncode():Bool
+		return format != Toml;
+
+	inline function formatPrefix():String
+		return switch format {
+			case MessagePack: WIRE_PREFIX;
+			case JsonWire: JSON_PREFIX;
+			case Json: PLAIN_JSON_PREFIX;
+			case Toml: TOML_PREFIX;
+		};
+
 	inline function writerClassName():String
-		return jsonMode ? StdlibNames.JSON_WIRE_WRITER : StdlibNames.MESSAGE_PACK_WRITER;
+		return switch format {
+			case MessagePack: StdlibNames.MESSAGE_PACK_WRITER;
+			case JsonWire: StdlibNames.JSON_WIRE_WRITER;
+			case Json: StdlibNames.JSON_CODEC_WRITER;
+			case Toml: throw new InternalError("TOML codec is decode-only");
+		};
 
 	inline function readerClassName():String
-		return jsonMode ? StdlibNames.JSON_WIRE_READER : StdlibNames.MESSAGE_PACK_READER;
+		return switch format {
+			case MessagePack: StdlibNames.MESSAGE_PACK_READER;
+			case JsonWire: StdlibNames.JSON_WIRE_READER;
+			case Json: StdlibNames.JSON_CODEC_READER;
+			case Toml: StdlibNames.TOML_CODEC_READER;
+		};
 
 	static inline final DEFAULT_MAX_BYTES:Int = 16 * 1024 * 1024;
 	static inline final DEFAULT_MAX_CONTAINER:Int = 1000000;
@@ -106,44 +151,69 @@ class WireCodecGenerator {
 	 * `ValueEqualityGenerator.request`): name the codec from that type.
 	 */
 	public static function request(session:TypingSession, type:CompilerType, span:SourceSpan):CompilerType {
-		return registerRequest(session, type, span, false);
+		return requestForFormat(session, type, span, MessagePack);
 	}
 
 	public static function requestJson(session:TypingSession, type:CompilerType, span:SourceSpan):CompilerType {
-		return registerRequest(session, type, span, true);
+		return requestForFormat(session, type, span, JsonWire);
 	}
 
-	static function registerRequest(session:TypingSession, type:CompilerType, span:SourceSpan, json:Bool):CompilerType {
-		type = session.helperType(type);
-		if (!isRequestType(session, type)) {
-			var format = json ? "JSON" : "MessagePack";
-			BodyTyper.fail(DiagnosticCode.ANNOTATION_OR_SCHEMA,
-				'$format does not support type "$type" in the current wire profile', span);
+	public static function requestForFormat(session:TypingSession, type:CompilerType, span:SourceSpan,
+			format:CodecFormat):CompilerType {type = session.helperType(type);
+	if (!isRequestType(session, type, format)) {
+		var label = switch format {
+			case MessagePack: "MessagePack";
+			case JsonWire: "JSON";
+			case Json: "Json";
+			case Toml: "Toml";
+		};
+		BodyTyper.fail(DiagnosticCode.ANNOTATION_OR_SCHEMA,
+			'$label does not support type "$type" in the current wire profile', span);
+	}
+	var key = typeKey(type), request:WireCodecRequest = {type: type, span: span};
+	var helper:HelperRequest = switch format {
+		case MessagePack: WireCodecHelper(key, request);
+		case JsonWire: JsonCodecHelper(key, request);
+		case Json: PlainJsonCodecHelper(key, request);
+		case Toml: TomlCodecHelper(key, request);
+	};
+	var added = session.requestHelper(helper);
+	// Helpers are emitted after the requesting unit's read sink has closed.
+	var reads = session.declarations.reads;
+	if (added && reads != null && reads.recording)
+		switch type {
+			case TInt, TInt64, TFloat, TBool, TString, TBytes:
+			default: readWireShape(session, reads, type, format, new Map());
 		}
-		var key = typeKey(type), request:WireCodecRequest = {type: type, span: span};
-		var added = session.requestHelper(json ? JsonCodecHelper(key, request) : WireCodecHelper(key, request));
-		// Helpers are emitted after the requesting unit's read sink has closed.
-		var reads = session.declarations.reads;
-		if (added && reads != null && reads.recording)
-			switch type {
-				case TInt, TInt64, TFloat, TBool, TString, TBytes:
-				default: readWireShape(session, reads, type, new Map());
-			}
-		return type;
+	return type;
 	}
 
 	/** Generate wrappers and value codecs requested while typing source bodies. */
 	public static function generate(session:TypingSession, classes:Array<TypedClass>,
 			enums:Array<TypedEnum>, ?generated:Map<String, TypedFunction>):Array<TypedFunction> {
 		var requested = session.programOutput.requests.byKind().wireCodecs;
-		return compiler.core.Maps.isEmpty(requested) ? [] : new WireCodecGenerator(false)
+		return compiler.core.Maps.isEmpty(requested) ? [] : new WireCodecGenerator(MessagePack)
 			.generateRequested(session, classes, enums, requested, generated);
 	}
 
 	public static function generateJson(session:TypingSession, classes:Array<TypedClass>,
 			enums:Array<TypedEnum>, ?generated:Map<String, TypedFunction>):Array<TypedFunction> {
 		var requested = session.programOutput.requests.byKind().jsonCodecs;
-		return compiler.core.Maps.isEmpty(requested) ? [] : new WireCodecGenerator(true)
+		return compiler.core.Maps.isEmpty(requested) ? [] : new WireCodecGenerator(JsonWire)
+			.generateRequested(session, classes, enums, requested, generated);
+	}
+
+	public static function generatePlainJson(session:TypingSession, classes:Array<TypedClass>,
+			enums:Array<TypedEnum>, ?generated:Map<String, TypedFunction>):Array<TypedFunction> {
+		var requested = session.programOutput.requests.byKind().plainJsonCodecs;
+		return compiler.core.Maps.isEmpty(requested) ? [] : new WireCodecGenerator(Json)
+			.generateRequested(session, classes, enums, requested, generated);
+	}
+
+	public static function generateToml(session:TypingSession, classes:Array<TypedClass>,
+			enums:Array<TypedEnum>, ?generated:Map<String, TypedFunction>):Array<TypedFunction> {
+		var requested = session.programOutput.requests.byKind().tomlCodecs;
+		return compiler.core.Maps.isEmpty(requested) ? [] : new WireCodecGenerator(Toml)
 			.generateRequested(session, classes, enums, requested, generated);
 	}
 
@@ -220,32 +290,37 @@ class WireCodecGenerator {
 			if (reached == null)
 				throw new InternalError('Missing reachable wire codec "$key"');
 			var type = reached.type;
-			if (switch type {
-				case TMap(TInt, _): true;
-				default: false;
-			})
-				needsIntComparator = true;
-			if (switch type {
-				case TMap(TString, _): true;
-				default: false;
-			})
-				needsStringComparator = true;
-			switch type {
-				case TMap(TInstance(NominalKind.Enum, _, _), _):
-					var mapKey = switch type {
-						case TMap(keyType, _): keyType;
-						default: throw new InternalError("Enum comparator requires an enum map key");
-					};
-					enumComparatorTypes.set(typeKey(mapKey), mapKey);
-				default:
+			if (supportsEncode()) {
+				if (switch type {
+					case TMap(TInt, _): true;
+					default: false;
+				})
+					needsIntComparator = true;
+				if (switch type {
+					case TMap(TString, _): true;
+					default: false;
+				})
+					needsStringComparator = true;
+				switch type {
+					case TMap(TInstance(NominalKind.Enum, _, _), _):
+						var mapKey = switch type {
+							case TMap(keyType, _): keyType;
+							default: throw new InternalError("Enum comparator requires an enum map key");
+						};
+						enumComparatorTypes.set(typeKey(mapKey), mapKey);
+					default:
+				}
 			}
 			// A codec is its type's: its span and its origin (`generatedFunction`) are the type's, whichever caller was typed first.
 			var span = codecRequest(type).span;
-			addIfAbsent(valueEncodeName(type), span,
-				() -> valueEncoder(session, type, classesByName, enumsByName, codecRequest(type)), result, type);
+			if (supportsEncode())
+				addIfAbsent(valueEncodeName(type), span,
+					() -> valueEncoder(session, type, classesByName, enumsByName, codecRequest(type)), result, type);
 			if (root != null) {
 				decodeNeeded.set(key, type);
-				addIfAbsent(rootEncodeName(type), span, () -> encoder(session, type, codecRequest(type)), result, type);
+				if (supportsEncode())
+					addIfAbsent(rootEncodeName(type), span, () -> encoder(session, type, codecRequest(type)), result,
+						type);
 				addIfAbsent(rootDecodeName(type), span, () -> decoder(session, type, codecRequest(type)), result, type);
 			}
 		}
@@ -373,34 +448,71 @@ class WireCodecGenerator {
 	public static function jsonDecodeName(type:CompilerType):String
 		return JSON_DECODE_PREFIX + typeKey(type);
 
+	public static function encodeNameFor(type:CompilerType, format:CodecFormat):String
+		return switch format {
+			case MessagePack: ENCODE_PREFIX + typeKey(type);
+			case JsonWire: JSON_ENCODE_PREFIX + typeKey(type);
+			case Json: PLAIN_JSON_ENCODE_PREFIX + typeKey(type);
+			case Toml: throw new InternalError("TOML codec is decode-only");
+		};
+
+	public static function decodeNameFor(type:CompilerType, format:CodecFormat):String
+		return switch format {
+			case MessagePack: DECODE_PREFIX + typeKey(type);
+			case JsonWire: JSON_DECODE_PREFIX + typeKey(type);
+			case Json: PLAIN_JSON_DECODE_PREFIX + typeKey(type);
+			case Toml: TOML_DECODE_PREFIX + typeKey(type);
+		};
+
 	function rootEncodeName(type:CompilerType):String
-		return jsonMode ? jsonEncodeName(type) : encodeName(type);
+		return encodeNameFor(type, format);
 
 	function rootDecodeName(type:CompilerType):String
-		return jsonMode ? jsonDecodeName(type) : decodeName(type);
+		return decodeNameFor(type, format);
 
 	function valueEncodeName(type:CompilerType):String
-		return (jsonMode ? "$json:value-encode:" : VALUE_ENCODE_PREFIX) + typeKey(type);
+		return formatPrefix() + "value-encode:" + typeKey(type);
 
 	function valueDecodeName(type:CompilerType):String
-		return (jsonMode ? "$json:value-decode:" : VALUE_DECODE_PREFIX) + typeKey(type);
+		return formatPrefix() + "value-decode:" + typeKey(type);
 
-	static function isRequestType(session:TypingSession, type:CompilerType):Bool
+	static function isJsonValue(type:CompilerType):Bool
+		return switch type {
+			case TInstance(NominalKind.Enum, name, arguments):
+				arguments.length == 0 && name.name == StdlibNames.JSON_VALUE;
+			default: false;
+		};
+
+	static function isRawEnum(session:TypingSession, name:String):Bool {
+		var declaration = session.enumAbstractDecls.get(name);
+		return declaration != null && compiler.types.typing.enums.RawEnumGenerator.conforms(session, declaration);
+	}
+
+	static function isNullableType(type:CompilerType):Bool
+		return switch type {
+			case TNullable(_): true;
+			default: false;
+		};
+
+	static function isRequestType(session:TypingSession, type:CompilerType, format:CodecFormat):Bool {
+		if (format == Json && isJsonValue(type))
+			return true;
 		return switch type {
 			case TInt, TInt64, TFloat, TBool, TString, TBytes: true;
-			case TNullable(element): isRequestType(session, element);
-			case TArray(element): isRequestType(session, element) && RuntimeType.arrayName(element) != null;
-			case TMap(key, value): isMapKeyType(session, key) && isRequestType(session, value);
-			case TAbstract(_, _, representation): isRequestType(session, representation);
+			case TNullable(element): isRequestType(session, element, format);
+			case TArray(element): isRequestType(session, element, format) && RuntimeType.arrayName(element) != null;
+			case TMap(key, value): isMapKeyType(session, key) && isRequestType(session, value, format);
+			case TAbstract(_, _, representation): isRequestType(session, representation, format);
 			case TAnonymous(_, _): true;
 			case TInstance(NominalKind.Class, name, arguments): arguments.length == 0
 				&& session.classDecls.existsById(name.symbol);
 			// A generic enum is a wire type for wire-typed arguments, `Void` among them: `Result<Answer, E>`.
 			case TInstance(NominalKind.Enum, name, arguments): session.enumDecls.existsById(name.symbol)
 				&& Lambda.foreach(arguments,
-				argument -> VoidArguments.isVoid(argument) || isRequestType(session, argument));
+				argument -> VoidArguments.isVoid(argument) || isRequestType(session, argument, format));
 			default: false;
 		};
+	}
 
 	static function isMapKeyType(session:TypingSession, type:CompilerType):Bool
 		return switch type {
@@ -411,8 +523,10 @@ class WireCodecGenerator {
 		};
 
 	static function readWireShape(session:TypingSession, reads:DeclarationReads, type:CompilerType,
-			seen:Map<String, Bool>):Void {
-		if (!isRequestType(session, type))
+			format:CodecFormat, seen:Map<String, Bool>):Void {
+		if (!isRequestType(session, type, format))
+			return;
+		if (format == Json && isJsonValue(type))
 			return;
 		switch type {
 			case TInt, TInt64, TFloat, TBool, TString, TBytes: return;
@@ -423,7 +537,7 @@ class WireCodecGenerator {
 			return;
 		seen.set(key, true);
 		function visit(child:CompilerType, span:SourceSpan):Void
-			readWireShape(session, reads, child, seen);
+			readWireShape(session, reads, child, format, seen);
 		switch type {
 			case TAbstract(name, _, _):
 				reads.read(WireShape, name.name);
@@ -484,8 +598,10 @@ class WireCodecGenerator {
 				case AnonymousType(fields): fields;
 				default: throw new InternalError("Wire alias must be anonymous");
 			};
-			var annotated = Lambda.exists(alias.metadata, meta -> meta.name == "wire")
-				|| Lambda.exists(source, field -> Lambda.exists(field.metadata, meta -> meta.name == "id"));
+			var annotated = Lambda.exists(alias.metadata, meta -> meta.name == "wire" || meta.name == "omitNull")
+				|| Lambda.exists(source,
+				field -> Lambda.exists(field.metadata,
+				meta -> meta.name == "id" || meta.name == "rename" || meta.name == "omitNull"));
 			if (!annotated && inferred != null)
 				continue;
 			var resolved:CompilerType;
@@ -523,11 +639,12 @@ class WireCodecGenerator {
 			default: throw new InternalError("Wire type must be anonymous");
 		};
 		var owner = alias == null ? "record" : alias.name;
+		var typeOmitNull = alias != null && hasOmitNull(alias.metadata);
 		// The fields are placed at the typedef's members.
 		var reads = session.declarations.reads;
 		if (alias != null && reads != null && reads.recording)
 			reads.read(Location, alias.name);
-		var result:Array<WireField> = [], ids:Map<Int, String> = [];
+		var result:Array<WireField> = [], ids:Map<Int, String> = [], wireNames:Map<String, String> = [];
 		var resolvedByName = [for (field in resolvedFields) field.name => field];
 		var names = alias == null
 			? [for (field in resolvedFields) field.name] : [for (field in sourceFields) field.name];
@@ -555,11 +672,26 @@ class WireCodecGenerator {
 			if (id != 0 && ids.exists(id))
 				BodyTyper.fail(DiagnosticCode.ANNOTATION_OR_SCHEMA, 'Duplicate @:id($id) in $owner', position);
 			ids.set(id, field.name);
-			if (!isRequestType(session, field.type))
+			var renamed = memberRename(metadata, owner + "." + field.name, position),
+				wireName = renamed == null ? field.name : renamed;
+			if (wireNames.exists(wireName))
+				BodyTyper.fail(DiagnosticCode.ANNOTATION_OR_SCHEMA,
+					'Duplicate serialized field name "$wireName" in $owner', position);
+			wireNames.set(wireName, field.name);
+			var fieldOmitNull = hasOmitNull(metadata);
+			if (fieldOmitNull && !isNullableType(field.type))
+				BodyTyper.fail(DiagnosticCode.ANNOTATION_OR_SCHEMA,
+					'@:omitNull on "$owner.${field.name}" requires a Null<T> field', position);
+			if (!isRequestType(session, field.type, format))
 				BodyTyper.fail(DiagnosticCode.ANNOTATION_OR_SCHEMA,
 					'Wire record field "$owner.${field.name}" has unsupported type "${field.type}"',
 					position);
-			result.push({field: field, id: id});
+			result.push({
+				field: field,
+				id: id,
+				wireName: wireName,
+				omitNull: isNullableType(field.type) && (typeOmitNull || fieldOmitNull)
+			});
 		}
 		return orderFields(result, owner);
 	}
@@ -571,8 +703,8 @@ class WireCodecGenerator {
 				checkKeyMode(named, member.id, owner + "." + member.field.name, member.field.span);
 			if (!named)
 				fields.sort((left, right) -> Reflect.compare(left.id, right.id));
-			else if (!jsonMode)
-				fields.sort((left, right) -> Reflect.compare(left.field.name, right.field.name));
+			else if (format == MessagePack)
+				fields.sort((left, right) -> Reflect.compare(left.wireName, right.wireName));
 		}
 		return fields;
 	}
@@ -587,12 +719,16 @@ class WireCodecGenerator {
 			enums:Map<String, TypedEnum>,
 			reachable:Map<String, WireCodecRequest>, visiting:Map<String, Bool>, path:Array<String>,
 			span:SourceSpan):Void {
-		if (!isRequestType(session, type))
+		if (!isRequestType(session, type, format))
 			BodyTyper.fail(DiagnosticCode.ANNOTATION_OR_SCHEMA,
 				'MessagePack does not support type "$type" in the current wire profile', span);
 		var key = typeKey(type);
 		if (reachable.exists(key))
 			return;
+		if (format == Json && isJsonValue(type)) {
+			reachable.set(key, {type: type, span: span});
+			return;
+		}
 		if (visiting.exists(key)) {
 			var schemaKind = switch type {
 				case TInstance(NominalKind.Enum, _, _): "enum";
@@ -633,7 +769,8 @@ class WireCodecGenerator {
 						visit(wireField.field.type, wireField.field.span);
 				}
 			case TInstance(NominalKind.Enum, name, _):
-				validateWireMarker(session.enumDecls.getById(name.symbol).metadata);
+				var enumMetadata = session.enumDecls.getById(name.symbol).metadata,
+					tagField = validateWireMarker(enumMetadata, true);
 				var declaration = requiredEnum(enums, name.name, span),
 					cases = wireEnumCases(declaration, span);
 				if (cases.length == 0)
@@ -641,13 +778,26 @@ class WireCodecGenerator {
 						'MessagePack enum "$name" must declare at least one constructor',
 						declaration.span);
 				for (wireCase in cases)
-					for (field in wirePayload(session, type, name.name, wireCase.index))
-						if (field.type != null)
-							visit(field.type, wireCase.caseDecl.span);
+					for (field in wirePayload(session, type, name.name, wireCase.index)) {
+						var fieldType = field.type;
+						if (fieldType != null) {
+							if (tagField != null && isPlainFormat()) {
+								if (field.name == null)
+									BodyTyper.fail(DiagnosticCode.ANNOTATION_OR_SCHEMA,
+										'Internally-tagged enum "$name.${wireCase.caseDecl.name}" requires named parameters',
+										field.span);
+								if (field.name == tagField)
+									BodyTyper.fail(DiagnosticCode.ANNOTATION_OR_SCHEMA,
+										'Internally-tagged enum "$name.${wireCase.caseDecl.name}" parameter "${field.name}" collides with tag "$tagField"',
+										field.span);
+							}
+							visit(fieldType, wireCase.caseDecl.span);
+						}
+					}
 			case TMap(keyType, valueType):
 				switch keyType {
 					case TInstance(NominalKind.Enum, name, _):
-						validateWireMarker(session.enumDecls.getById(name.symbol).metadata);
+						validateWireMarker(session.enumDecls.getById(name.symbol).metadata, true);
 						var declaration = requiredEnum(enums, name.name, span),
 							cases = wireEnumCases(declaration, span);
 						if (cases.length == 0)
@@ -666,7 +816,9 @@ class WireCodecGenerator {
 	}
 
 	function serializableFields(session:TypingSession, declaration:TypedClass):Array<WireField> {
-		var result:Array<WireField> = [], ids:Map<Int, TypedField> = [];
+		var result:Array<WireField> = [], ids:Map<Int, TypedField> = [], wireNames:Map<String, TypedField> = [];
+		var classDecl = session.classDecls.get(declaration.name),
+			typeOmitNull = classDecl != null && hasOmitNull(classDecl.metadata);
 		for (field in declaration.fields) {
 			if (field.isStatic)
 				continue;
@@ -686,7 +838,7 @@ class WireCodecGenerator {
 				BodyTyper.fail(DiagnosticCode.ANNOTATION_OR_SCHEMA,
 					'MessagePack record field "${declaration.name}.${field.name}" must have direct storage',
 					field.span);
-			if (!isRequestType(session, field.type))
+			if (!isRequestType(session, field.type, format))
 				BodyTyper.fail(DiagnosticCode.ANNOTATION_OR_SCHEMA,
 					'MessagePack record field "${declaration.name}.${field.name}" has unsupported type "${field.type}"',
 					field.span);
@@ -704,7 +856,25 @@ class WireCodecGenerator {
 					field.span);
 			}
 			ids.set(id, field);
-			result.push({field: wireField, id: id});
+			var renamed = memberRename(field.metadata, declaration.name + "." + field.name, field.span),
+				wireName = renamed == null ? field.name : renamed;
+			if (wireNames.exists(wireName)) {
+				var previous = wireNames.get(wireName);
+				BodyTyper.fail(DiagnosticCode.ANNOTATION_OR_SCHEMA,
+					'Wire record fields "${declaration.name}.${previous == null ? "" : previous.name}" and "${declaration.name}.${field.name}" use duplicate serialized name "$wireName"',
+					field.span);
+			}
+			wireNames.set(wireName, field);
+			var fieldOmitNull = hasOmitNull(field.metadata);
+			if (fieldOmitNull && !isNullableType(wireField.type))
+				BodyTyper.fail(DiagnosticCode.ANNOTATION_OR_SCHEMA,
+					'@:omitNull on "${declaration.name}.${field.name}" requires a Null<T> field', field.span);
+			result.push({
+				field: wireField,
+				id: id,
+				wireName: wireName,
+				omitNull: isNullableType(wireField.type) && (typeOmitNull || fieldOmitNull)
+			});
 		}
 		return orderFields(result, declaration.name);
 	}
@@ -743,8 +913,45 @@ class WireCodecGenerator {
 		return id;
 	}
 
+	public static function memberRename(metadata:Array<AstMetadata>, name:String, span:SourceSpan):Null<String> {
+		var renamed:Null<String> = null;
+		for (annotation in metadata) {
+			if (annotation.name != "rename")
+				continue;
+			if (renamed != null)
+				BodyTyper.fail(DiagnosticCode.ANNOTATION_OR_SCHEMA,
+					'Wire member "$name" cannot declare @:rename more than once', annotation.span);
+			if (annotation.arguments.length != 1)
+				BodyTyper.fail(DiagnosticCode.ANNOTATION_OR_SCHEMA, '@:rename requires exactly one string argument',
+					annotation.span);
+			switch annotation.arguments[0] {
+				case compiler.syntax.Ast.AstExpression.StringLiteral(value, _):
+					renamed = value;
+				default:
+					BodyTyper.fail(DiagnosticCode.ANNOTATION_OR_SCHEMA, '@:rename requires a string literal argument',
+						annotation.span);
+			}
+		}
+		return renamed;
+	}
+
+	static function hasOmitNull(metadata:Array<AstMetadata>):Bool {
+		var found = false;
+		for (annotation in metadata) {
+			if (annotation.name != "omitNull")
+				continue;
+			if (annotation.arguments.length != 0)
+				BodyTyper.fail(DiagnosticCode.ANNOTATION_OR_SCHEMA, '@:omitNull does not accept arguments',
+					annotation.span);
+			found = true;
+		}
+		return found;
+	}
+
 	function wireEnumCases(declaration:TypedEnum, span:SourceSpan):Array<WireEnumCase> {
-		var result:Array<WireEnumCase> = [], ids:Map<Int, TypedEnumCase> = [];
+		var result:Array<WireEnumCase> = [],
+			ids:Map<Int, TypedEnumCase> = [],
+			wireNames:Map<String, TypedEnumCase> = [];
 		for (index in 0...declaration.cases.length) {
 			var caseDecl = declaration.cases[index];
 			var id = memberId(caseDecl.metadata, declaration.name + "." + caseDecl.name, caseDecl.span);
@@ -757,7 +964,16 @@ class WireCodecGenerator {
 					caseDecl.span);
 			}
 			ids.set(id, caseDecl);
-			result.push({caseDecl: caseDecl, index: index, id: id});
+			var renamed = memberRename(caseDecl.metadata, declaration.name + "." + caseDecl.name, caseDecl.span),
+				wireName = renamed == null ? caseDecl.name : renamed;
+			if (wireNames.exists(wireName)) {
+				var previous = wireNames.get(wireName);
+				BodyTyper.fail(DiagnosticCode.ANNOTATION_OR_SCHEMA,
+					'Wire enum "${declaration.name}" constructors "${previous == null ? "" : previous.name}" and "${caseDecl.name}" use duplicate serialized name "$wireName"',
+					caseDecl.span);
+			}
+			wireNames.set(wireName, caseDecl);
+			result.push({caseDecl: caseDecl, index: index, id: id, wireName: wireName});
 		}
 		if (result.length > 0) {
 			var named = !Lambda.exists(result, member -> member.id != 0);
@@ -785,10 +1001,10 @@ class WireCodecGenerator {
 	}
 
 	function intCompareName():String
-		return jsonMode ? "$json:map-int-compare" : INT_COMPARE_NAME;
+		return formatPrefix() + "map-int-compare";
 
 	function stringCompareName():String
-		return jsonMode ? "$json:map-string-compare" : STRING_COMPARE_NAME;
+		return formatPrefix() + "map-string-compare";
 
 	function stringComparator(request:WireCodecRequest):TypedFunction {
 		b.begin();
@@ -804,17 +1020,17 @@ class WireCodecGenerator {
 	}
 
 	function enumComparatorName(type:CompilerType):String
-		return (jsonMode ? "$json:map-enum-compare:" : ENUM_COMPARE_PREFIX) + typeKey(type);
+		return formatPrefix() + "map-enum-compare:" + typeKey(type);
 
 	function enumKeyExpression(valueId:TypedExprId, cases:Array<WireEnumCase>, span:SourceSpan):TypedExprId {
-		var named = cases[0].id == 0,
+		var named = isPlainFormat() || cases[0].id == 0,
 			resultType:CompilerType = named ? TString : TInt,
 			result = named ? stringLiteral("", span) : intLiteral(0, span);
 		for (caseIndex in 0...cases.length) {
 			var wireCase = cases[cases.length - caseIndex - 1],
 				condition = b.emitBinary(KEqual, b.emitEnumIndexId(valueId, span), intLiteral(wireCase.index, span),
 					TBool, span);
-			result = b.emitConditional(condition, keyLiteral(wireCase.id, wireCase.caseDecl.name, span), result,
+			result = b.emitConditional(condition, keyLiteral(named ? 0 : wireCase.id, wireCase.wireName, span), result,
 				resultType, span);
 		}
 		return result;
@@ -830,7 +1046,7 @@ class WireCodecGenerator {
 			right = local(localNamed("right"), type, request.span),
 			leftKey = enumKeyExpression(left, cases, request.span),
 			rightKey = enumKeyExpression(right, cases, request.span),
-			result = cases[0].id == 0
+			result = (isPlainFormat() || cases[0].id == 0)
 				? b.emitCall2(StdlibNames.MESSAGE_PACK_COMPARE_UTF8, leftKey, rightKey, TInt, request.span)
 				: b.emitConditional(b.emitBinary(KLess, leftKey, rightKey, TBool, request.span),
 				intLiteral(-1, request.span),
@@ -949,10 +1165,7 @@ class WireCodecGenerator {
 					mapStart, mapCount, span));
 			case TInstance(NominalKind.Class, _, _), TAnonymous(_, _):
 				var fields = recordFields(session, type, classes, span);
-				b.pushStmt(b.emitExpressionStmtId(writerCall1(writerId,
-					recordHeader(true, fields.length == 0 || fields[0].id == 0), intLiteral(fields.length, span),
-					TVoid, span), span));
-				for (wireField in fields) {
+				function readFieldValue(wireField:WireField):TypedExprId {
 					var field = wireField.field,
 						storageType = field.type;
 					if (switch type {
@@ -967,41 +1180,163 @@ class WireCodecGenerator {
 						storageType = declaredField.type;
 						break;
 					}
-					var storedValue = b.emitField(valueId, field.name, storageType, field.span),
-						fieldValue = b.emitCastId(storedValue, field.type, field.span);
-					b.pushStmt(writeMemberKey(writerId, wireField.id, field.name, span));
-					emitEncodeNestedValueStatements(session, writerId, fieldValue, field.type, field.span);
+					var storedValue = b.emitField(valueId, field.name, storageType, field.span);
+					return b.emitCastId(storedValue, field.type, field.span);
 				}
-			case TInstance(NominalKind.Enum, name, _):
-				var declaration = requiredEnum(enums, name.name, span),
-					cases = wireEnumCases(declaration, span);
-				b.pushStmt(b.emitExpressionStmtId(writerCall1(writerId, recordHeader(true, cases[0].id == 0),
-					intLiteral(1, span), TVoid, span), span));
-				var fallbackStmt = b.emitThrowId(stringLiteral('Unknown MessagePack constructor for enum "$name"',
-					span), span);
-				for (caseIndex in 0...cases.length) {
-					var wireCase = cases[cases.length - caseIndex - 1],
-						payload = [for (field in wirePayload(session, type, name.name, wireCase.index)) if (field.type
-							!= null) field],
-						branchMark = b.markStmts();
-					b.pushStmt(writeMemberKey(writerId, wireCase.id, wireCase.caseDecl.name, span));
-					b.pushStmt(b.emitExpressionStmtId(writerCall1(writerId, "writeArrayHeader",
-						intLiteral(payload.length, span), TVoid, span), span));
-					for (field in payload) {
-						var parameterType:CompilerType = cast field.type,
-							fieldValue = session.representation.boundaryCastId(b,
-								b.emitEnumFieldId(valueId, wireCase.index, field.index, field.storage, span),
-								parameterType);
-						emitEncodeNestedValueStatements(session, writerId, fieldValue, parameterType, span);
+				var hasOmit = Lambda.exists(fields, wf -> wf.omitNull),
+					headerMethod = recordHeader(true, isPlainFormat() || fields.length == 0 || fields[0].id == 0);
+				if (hasOmit) {
+					var fixedCount = 0;
+					for (wireField in fields)
+						if (!wireField.omitNull)
+							fixedCount++;
+					var countName = localNamed("__wire_count"),
+						countExpr = local(countName, TInt, span);
+					b.pushStmt(b.emitVarId(countName, intLiteral(fixedCount, span), span));
+					for (wireField in fields)
+						if (wireField.omitNull) {
+							var fieldValue = readFieldValue(wireField),
+								nonNull = b.emitUnary(KNot, isNullValue(fieldValue, wireField.field.type,
+									wireField.field.span), TBool, wireField.field.span);
+							b.pushStmt(b.emitIfSingle(nonNull,
+								b.emitAssignId(countName,
+								b.emitBinary(KAdd, countExpr, intLiteral(1, wireField.field.span), TInt,
+								wireField.field.span),
+								wireField.field.span),
+								wireField.field.span));
+						}
+					b.pushStmt(b.emitExpressionStmtId(writerCall1(writerId, headerMethod, countExpr, TVoid, span),
+						span));
+				} else
+					b.pushStmt(b.emitExpressionStmtId(writerCall1(writerId, headerMethod,
+						intLiteral(fields.length, span), TVoid, span), span));
+				for (wireField in fields) {
+					var field = wireField.field,
+						fieldValue = readFieldValue(wireField);
+					if (wireField.omitNull) {
+						var thenMark = b.markStmts();
+						b.pushStmt(writeMemberKey(writerId, wireField.id, wireField.wireName, span));
+						emitEncodeNestedValueStatements(session, writerId, fieldValue, field.type, field.span);
+						var thenCount = b.stmtStack.length - thenMark,
+							thenStart = b.commitStmts(thenMark),
+							nonNull = b.emitUnary(KNot, isNullValue(fieldValue, field.type, field.span), TBool,
+								field.span);
+						b.pushStmt(b.emitIfId(nonNull, thenStart, thenCount, 0, 0, field.span));
+					} else {
+						b.pushStmt(writeMemberKey(writerId, wireField.id, wireField.wireName, span));
+						emitEncodeNestedValueStatements(session, writerId, fieldValue, field.type, field.span);
 					}
-					var branchCount = b.stmtStack.length - branchMark,
-						branchStart = b.commitStmts(branchMark),
-						elseStart = b.commitStmtIds([fallbackStmt]),
-						condition = b.emitBinary(KEqual, b.emitEnumIndexId(valueId, span),
-							intLiteral(wireCase.index, span), TBool, span);
-					fallbackStmt = b.emitIfId(condition, branchStart, branchCount, elseStart, 1, span);
 				}
-				b.pushStmt(fallbackStmt);
+			case TInstance(NominalKind.Enum, _, _) if (format == Json && isJsonValue(type)):
+				var printed = b.emitCall2(StdlibNames.JSON_PRINT, valueId, stringLiteral("", span), TString, span);
+				b.pushStmt(b.emitExpressionStmtId(writerCall1(writerId, "writeRawJson", printed, TVoid, span), span));
+			case TInstance(NominalKind.Enum, name, _):
+				var enumAst = session.enumDecls.get(name.name),
+					tagField = enumAst == null ? null : validateWireMarker(enumAst.metadata, true),
+					declaration = requiredEnum(enums, name.name, span),
+					cases = wireEnumCases(declaration, span);
+				if (tagField != null && format == Json) {
+					var enumOmitNull = enumAst != null && hasOmitNull(enumAst.metadata);
+					var fallbackStmt = b.emitThrowId(stringLiteral('Unknown JSON constructor for enum "$name"', span),
+						span);
+					for (caseIndex in 0...cases.length) {
+						var wireCase = cases[cases.length - caseIndex - 1],
+							caseOmitNull = enumOmitNull || hasOmitNull(wireCase.caseDecl.metadata),
+							payload = [for (field in wirePayload(session, type, name.name, wireCase.index))
+								if (field.type != null) field],
+							hasOmit = caseOmitNull && Lambda.exists(payload, f -> isNullableType(cast f.type)),
+							branchMark = b.markStmts();
+						if (hasOmit) {
+							var fixedCount = 1;
+							for (field in payload)
+								if (!isNullableType(cast field.type))
+									fixedCount++;
+							var countName = localNamed("__wire_count"),
+								countExpr = local(countName, TInt, span);
+							b.pushStmt(b.emitVarId(countName, intLiteral(fixedCount, span), span));
+							for (field in payload) {
+								var parameterType:CompilerType = cast field.type;
+								if (isNullableType(parameterType)) {
+									var fieldValue = session.representation.boundaryCastId(b,
+										b.emitEnumFieldId(valueId, wireCase.index, field.index, field.storage, span),
+										parameterType);
+									var nonNull = b.emitUnary(KNot, isNullValue(fieldValue, parameterType, span),
+										TBool, span);
+									b.pushStmt(b.emitIfSingle(nonNull,
+										b.emitAssignId(countName,
+										b.emitBinary(KAdd, countExpr, intLiteral(1, span), TInt, span), span),
+										span));
+								}
+							}
+							b.pushStmt(b.emitExpressionStmtId(writerCall1(writerId, "writeObjectHeader", countExpr,
+								TVoid, span), span));
+						} else
+							b.pushStmt(b.emitExpressionStmtId(writerCall1(writerId, "writeObjectHeader",
+								intLiteral(1 + payload.length, span), TVoid, span), span));
+						b.pushStmt(b.emitExpressionStmtId(writerCall1(writerId, "writeString",
+							stringLiteral(tagField, span), TVoid, span), span));
+						b.pushStmt(b.emitExpressionStmtId(writerCall1(writerId, "writeString",
+							stringLiteral(wireCase.wireName, span), TVoid, span), span));
+						for (field in payload) {
+							var parameterType:CompilerType = cast field.type,
+								fieldName:String = field.name == null ? "" : field.name,
+								fieldValue = session.representation.boundaryCastId(b,
+									b.emitEnumFieldId(valueId, wireCase.index, field.index, field.storage, span),
+									parameterType);
+							if (caseOmitNull && isNullableType(parameterType)) {
+								var thenMark = b.markStmts();
+								b.pushStmt(b.emitExpressionStmtId(writerCall1(writerId, "writeString",
+									stringLiteral(fieldName, span), TVoid, span), span));
+								emitEncodeNestedValueStatements(session, writerId, fieldValue, parameterType, span);
+								var thenCount = b.stmtStack.length - thenMark,
+									thenStart = b.commitStmts(thenMark),
+									nonNull = b.emitUnary(KNot, isNullValue(fieldValue, parameterType, span), TBool,
+										span);
+								b.pushStmt(b.emitIfId(nonNull, thenStart, thenCount, 0, 0, span));
+							} else {
+								b.pushStmt(b.emitExpressionStmtId(writerCall1(writerId, "writeString",
+									stringLiteral(fieldName, span), TVoid, span), span));
+								emitEncodeNestedValueStatements(session, writerId, fieldValue, parameterType, span);
+							}
+						}
+						var branchCount = b.stmtStack.length - branchMark,
+							branchStart = b.commitStmts(branchMark),
+							elseStart = b.commitStmtIds([fallbackStmt]),
+							condition = b.emitBinary(KEqual, b.emitEnumIndexId(valueId, span),
+								intLiteral(wireCase.index, span), TBool, span);
+						fallbackStmt = b.emitIfId(condition, branchStart, branchCount, elseStart, 1, span);
+					}
+					b.pushStmt(fallbackStmt);
+				} else {
+					b.pushStmt(b.emitExpressionStmtId(writerCall1(writerId,
+						recordHeader(true, isPlainFormat() || cases[0].id == 0), intLiteral(1, span), TVoid, span),
+						span));
+					var fallbackStmt = b.emitThrowId(stringLiteral('Unknown MessagePack constructor for enum "$name"',
+						span), span);
+					for (caseIndex in 0...cases.length) {
+						var wireCase = cases[cases.length - caseIndex - 1],
+							payload = [for (field in wirePayload(session, type, name.name, wireCase.index))
+								if (field.type != null) field],
+							branchMark = b.markStmts();
+						b.pushStmt(writeMemberKey(writerId, wireCase.id, wireCase.wireName, span));
+						b.pushStmt(b.emitExpressionStmtId(writerCall1(writerId, "writeArrayHeader",
+							intLiteral(payload.length, span), TVoid, span), span));
+						for (field in payload) {
+							var parameterType:CompilerType = cast field.type,
+								fieldValue = session.representation.boundaryCastId(b,
+									b.emitEnumFieldId(valueId, wireCase.index, field.index, field.storage, span),
+									parameterType);
+							emitEncodeNestedValueStatements(session, writerId, fieldValue, parameterType, span);
+						}
+						var branchCount = b.stmtStack.length - branchMark,
+							branchStart = b.commitStmts(branchMark),
+							elseStart = b.commitStmtIds([fallbackStmt]),
+							condition = b.emitBinary(KEqual, b.emitEnumIndexId(valueId, span),
+								intLiteral(wireCase.index, span), TBool, span);
+						fallbackStmt = b.emitIfId(condition, branchStart, branchCount, elseStart, 1, span);
+					}
+					b.pushStmt(fallbackStmt);
+				}
 			default:
 				var methodName = primitiveMethod(type);
 				if (methodName == null)
@@ -1025,19 +1360,40 @@ class WireCodecGenerator {
 			readerType = classType(readerClassName()),
 			reader = local(localNamed("reader"), readerType, request.span);
 		switch type {
-			case TAbstract(_, _, representation):
-				var decoded = decodeValueExpression(session, classes, enums, reader, representation, request.span),
-					resultStmt = b.emitReturnId(session.representation.boundaryCastId(b, decoded, type), request.span);
-				switch representation {
-					case TArray(_), TMap(_, _), TAnonymous(_, _), TInstance(_, _, _):
-						var thenStart = b.commitStmtIds([
-							b.emitExpressionStmtId(readerCall0(reader, "readNil", TVoid, request.span), request.span),
-							b.emitReturnId(nullValue(type, request.span), request.span)
-						]);
-						var elseStart = b.commitStmtIds([resultStmt]);
-						b.pushStmt(b.emitIfId(readerCall0(reader, "isNil", TBool, request.span), thenStart, 2,
-							elseStart, 1, request.span));
-					default: b.pushStmt(resultStmt);
+			case TAbstract(name, _, representation):
+				if (isRawEnum(session, name.name)) {
+					var rawName = localNamed("__wire_raw"),
+						parsedName = localNamed("__wire_parsed"),
+						nullableType = TNullable(type),
+						decoded = decodeValueExpression(session, classes, enums, reader, representation, request.span),
+						fromRaw = compiler.types.typing.enums.RawEnumGenerator.request(session, name.name, "fromRaw",
+							request.span);
+					b.pushStmt(b.emitVarId(rawName, decoded, request.span));
+					b.pushStmt(b.emitVarId(parsedName,
+						b.emitCall1(askCodec(session, fromRaw), local(rawName, representation, request.span),
+						nullableType, request.span),
+						request.span));
+					b.pushStmt(b.emitIfSingle(isNullValue(local(parsedName, nullableType, request.span), nullableType,
+						request.span),
+						malformed('Unknown raw value for enum "${name.name}"', request.span), request.span));
+					b.pushStmt(b.emitReturnId(b.emitCastId(local(parsedName, nullableType, request.span), type,
+						request.span), request.span));
+				} else {
+					var decoded = decodeValueExpression(session, classes, enums, reader, representation, request.span),
+						resultStmt = b.emitReturnId(session.representation.boundaryCastId(b, decoded, type),
+							request.span);
+					switch representation {
+						case TArray(_), TMap(_, _), TAnonymous(_, _), TInstance(_, _, _):
+							var thenStart = b.commitStmtIds([
+								b.emitExpressionStmtId(readerCall0(reader, "readNil", TVoid, request.span),
+									request.span),
+								b.emitReturnId(nullValue(type, request.span), request.span)
+							]);
+							var elseStart = b.commitStmtIds([resultStmt]);
+							b.pushStmt(b.emitIfId(readerCall0(reader, "isNil", TBool, request.span), thenStart, 2,
+								elseStart, 1, request.span));
+						default: b.pushStmt(resultStmt);
+					}
 				}
 			case TNullable(element):
 				var decoded = decodeValueExpression(session, classes, enums, reader, element, request.span),
@@ -1056,7 +1412,7 @@ class WireCodecGenerator {
 						case TAnonymous(value, _): value;
 						default: "record";
 					},
-						named = fields.length == 0 || fields[0].id == 0;
+						named = isPlainFormat() || fields.length == 0 || fields[0].id == 0;
 				emitReadRecordHeader(reader, named, request.span);
 				for (index in 0...fields.length) {
 					var field = fields[index].field,
@@ -1160,8 +1516,16 @@ class WireCodecGenerator {
 				b.pushStmt(b.emitWhileId(readerCall0(reader, "hasItem", TBool, request.span), whileStart, whileCount,
 					request.span));
 				b.pushStmt(b.emitReturnId(local(resultName, resultType, request.span), request.span));
+			case TInstance(NominalKind.Enum, _, _) if (format == Json && isJsonValue(type)):
+				b.pushStmt(b.emitReturnId(readerCall0(reader, "readJsonValue", type, request.span), request.span));
 			case TInstance(NominalKind.Enum, name, _):
-				emitDecodeEnumValueStatements(session, classes, enums, name.name, type, reader, request.span);
+				var enumAst = session.enumDecls.get(name.name),
+					tagField = enumAst == null ? null : validateWireMarker(enumAst.metadata, true);
+				if (tagField != null && isPlainFormat())
+					emitDecodeInternallyTaggedEnum(session, classes, enums, name.name, type, reader, tagField,
+						request.span);
+				else
+					emitDecodeEnumValueStatements(session, classes, enums, name.name, type, reader, request.span);
 			default:
 				var methodName = primitiveReadMethod(type);
 				if (methodName == null)
@@ -1172,17 +1536,118 @@ class WireCodecGenerator {
 			rootMark, request, "value-decode", type);
 	}
 
+	function emitDecodeInternallyTaggedEnum(session:TypingSession, classes:Map<String, TypedClass>,
+			enums:Map<String, TypedEnum>, name:String, type:CompilerType, readerId:TypedExprId, tagField:String,
+			span:SourceSpan):Void {
+		var declaration = requiredEnum(enums, name, span),
+			cases = wireEnumCases(declaration, span),
+			tagName = localNamed("__wire_tag"),
+			tagExpr = local(tagName, TString, span);
+		b.pushStmt(b.emitVarId(tagName, readerCall1(readerId, "peekTag", stringLiteral(tagField, span), TString, span),
+			span));
+		b.pushStmt(b.emitExpressionStmtId(readerCall0(readerId, "readObjectHeader", TInt, span), span));
+		var fallbackStmt = malformed('Unknown constructor for enum "$name"', span);
+		for (caseIndex in 0...cases.length) {
+			var wireCase = cases[cases.length - caseIndex - 1],
+				payload = wirePayload(session, type, name, wireCase.index),
+				branchMark = b.markStmts(),
+				argIds:Array<TypedExprId> = [];
+			for (field in payload) {
+				if (field.type == null) {
+					argIds.push(b.emitVoidLiteral(TVoid, span));
+					continue;
+				}
+				var parameterType:CompilerType = cast field.type,
+					parameterName = enumParameterLocal(wireCase.index, field.index),
+					isValueMissing = requiresWirePresence(parameterType)
+						&& session.relations.isValueClass(TypeRelations.abstractRepresentation(parameterType));
+				if (requiresWirePresence(parameterType)) {
+					b.pushStmt(b.emitVarId(parameterName,
+						isValueMissing ? nullValue(TNullable(parameterType), span)
+						: missingFieldSentinel(parameterType, span), span));
+					b.pushStmt(b.emitVarId(enumParameterSeenLocal(wireCase.index, field.index),
+						b.emitBoolLiteral(false, TBool, span), span));
+				} else
+					b.pushStmt(b.emitVarId(parameterName, defaultValue(parameterType, span), span));
+				var parameterExpr = isValueMissing
+					? b.emitCastId(local(parameterName, TNullable(parameterType), span), parameterType, span)
+					: local(parameterName, parameterType, span);
+				argIds.push(session.representation.boundaryCastId(b, parameterExpr, field.storage));
+			}
+			var whileMark = b.markStmts();
+			b.pushStmt(b.emitVarId(localNamed("__wire_name"), readerCall0(readerId, "readString", TString, span),
+				span));
+			var fieldFallback = b.emitExpressionStmtId(readerCall0(readerId, "skip", TVoid, span), span);
+			for (pIndex in 0...payload.length) {
+				var field = payload[payload.length - pIndex - 1];
+				if (field.type == null)
+					continue;
+				var parameterType:CompilerType = cast field.type,
+					parameterName = enumParameterLocal(wireCase.index, field.index),
+					fieldName:String = field.name == null ? "" : field.name,
+					isValueMissing = requiresWirePresence(parameterType)
+						&& session.relations.isValueClass(TypeRelations.abstractRepresentation(parameterType)),
+					thenMark = b.markStmts();
+				if (isValueMissing) {
+					var nullable = TNullable(parameterType),
+						decoded = decodeValueExpression(session, classes, enums, readerId, parameterType, span);
+					b.pushStmt(b.emitAssignId(parameterName, b.emitNullableWrapId(decoded, nullable, span), span));
+				} else
+					emitDecodeValueAssignment(session, classes, enums,
+						valId -> b.emitAssignId(parameterName, valId, span), parameterType, readerId, span);
+				if (requiresWirePresence(parameterType))
+					b.pushStmt(b.emitAssignId(enumParameterSeenLocal(wireCase.index, field.index),
+						b.emitBoolLiteral(true, TBool, span), span));
+				var thenCount = b.stmtStack.length - thenMark,
+					thenStart = b.commitStmts(thenMark),
+					elseStart = b.commitStmtIds([fieldFallback]),
+					fieldCond = b.emitBinary(KEqual, local(localNamed("__wire_name"), TString, span),
+						stringLiteral(fieldName, span), TBool, span);
+				fieldFallback = b.emitIfId(fieldCond, thenStart, thenCount, elseStart, 1, span);
+			}
+			var skipTagStart = b.commitStmtIds([b.emitExpressionStmtId(readerCall0(readerId, "skip", TVoid, span),
+				span)]),
+				elseFieldStart = b.commitStmtIds([fieldFallback]),
+				isTagCond = b.emitBinary(KEqual, local(localNamed("__wire_name"), TString, span),
+					stringLiteral(tagField, span), TBool, span);
+			b.pushStmt(b.emitIfId(isTagCond, skipTagStart, 1, elseFieldStart, 1, span));
+			var whileCount = b.stmtStack.length - whileMark,
+				whileStart = b.commitStmts(whileMark);
+			b.pushStmt(b.emitWhileId(readerCall0(readerId, "hasItem", TBool, span), whileStart, whileCount, span));
+			for (field in payload) {
+				if (field.type == null)
+					continue;
+				var parameterType:CompilerType = cast field.type;
+				if (requiresWirePresence(parameterType))
+					b.pushStmt(b.emitIfSingle(b.emitUnary(KNot,
+						local(enumParameterSeenLocal(wireCase.index, field.index), TBool, span), TBool, span),
+						malformed('Missing required field "${field.name}" for enum "$name.${wireCase.caseDecl.name}"',
+						span),
+						span));
+			}
+			var argStart = b.commitExprIds(argIds);
+			b.pushStmt(b.emitReturnId(b.emitEnumConstructIds(name, wireCase.index, argStart, argIds.length, type,
+				span), span));
+			var branchCount = b.stmtStack.length - branchMark,
+				branchStart = b.commitStmts(branchMark),
+				elseStart = b.commitStmtIds([fallbackStmt]),
+				condition = b.emitBinary(KEqual, tagExpr, stringLiteral(wireCase.wireName, span), TBool, span);
+			fallbackStmt = b.emitIfId(condition, branchStart, branchCount, elseStart, 1, span);
+		}
+		b.pushStmt(fallbackStmt);
+	}
+
 	function emitDecodeEnumValueStatements(session:TypingSession, classes:Map<String, TypedClass>,
 			enums:Map<String, TypedEnum>, name:String, type:CompilerType, readerId:TypedExprId,
 			span:SourceSpan):Void {
 		var declaration = requiredEnum(enums, name, span),
 			cases = wireEnumCases(declaration, span),
-			named = cases[0].id == 0,
+			named = isPlainFormat() || cases[0].id == 0,
 			hasItem = readerCall0(readerId, "hasItem", TBool, span),
 			invalidShapeStmt = malformed('Invalid MessagePack shape for enum "$name"', span);
 		emitReadRecordHeader(readerId, named, span);
 		b.pushStmt(b.emitIfSingle(b.emitUnary(KNot, hasItem, TBool, span), invalidShapeStmt, span));
-		emitReadMemberKey(readerId, named, span, jsonMode);
+		emitReadMemberKey(readerId, named, span, format == JsonWire);
 		b.pushStmt(b.emitExpressionStmtId(readerCall0(readerId, "readArrayHeader", TInt, span), span));
 		var fallbackStmt = malformed('Unknown MessagePack constructor for enum "$name"', span);
 		for (caseIndex in 0...cases.length) {
@@ -1213,7 +1678,7 @@ class WireCodecGenerator {
 			var branchCount = b.stmtStack.length - branchMark,
 				branchStart = b.commitStmts(branchMark),
 				elseStart = b.commitStmtIds([fallbackStmt]),
-				condition = matchesMemberKey(wireCase.id, wireCase.caseDecl.name, span);
+				condition = matchesMemberKey(named ? 0 : wireCase.id, wireCase.wireName, span);
 			fallbackStmt = b.emitIfId(condition, branchStart, branchCount, elseStart, 1, span);
 		}
 		b.pushStmt(fallbackStmt);
@@ -1231,10 +1696,10 @@ class WireCodecGenerator {
 			request.span), request.span));
 		b.pushStmt(b.emitExpressionStmtId(b.emitCall2(askCodec(session, valueEncodeName(type)), writer, value, TVoid,
 			request.span), request.span));
-		b.pushStmt(b.emitReturnId(writerCall0(writer, jsonMode ? "getString" : "getBytes",
-			jsonMode ? TString : TBytes, request.span), request.span));
+		b.pushStmt(b.emitReturnId(writerCall0(writer, isTextFormat() ? "getString" : "getBytes",
+			isTextFormat() ? TString : TBytes, request.span), request.span));
 		return generatedFunction(rootEncodeName(type), [{local: localNamed("value"), type: type}],
-			jsonMode ? TString : TBytes, rootMark, request, "encode", type);
+			isTextFormat() ? TString : TBytes, rootMark, request, "encode", type);
 	}
 
 	/** A reader's or writer's limit argument: they declare them `?maxDepth:Int = 64`, which is `Null<Int>`. */
@@ -1247,7 +1712,7 @@ class WireCodecGenerator {
 			readerType = classType(readerClassName()),
 			readerName = localNamed("__wire_reader"),
 			resultName = localNamed("__wire_result"),
-			bytes = local(localNamed("bytes"), jsonMode ? TString : TBytes, request.span),
+			bytes = local(localNamed("bytes"), isTextFormat() ? TString : TBytes, request.span),
 			reader = local(readerName, readerType, request.span),
 			ctorArgsStart = b.commitExprIds([
 				bytes, limit(DEFAULT_MAX_CONTAINER, request.span), limit(DEFAULT_MAX_DEPTH, request.span),
@@ -1261,18 +1726,19 @@ class WireCodecGenerator {
 		b.pushStmt(b.emitExpressionStmtId(readerCall0(reader, "requireEnd", TVoid, request.span), request.span));
 		b.pushStmt(b.emitReturnId(local(resultName, type, request.span), request.span));
 		return generatedFunction(rootDecodeName(type),
-			[{local: localNamed("bytes"), type: jsonMode ? TString : TBytes}], type, rootMark, request, "decode", type);
+			[{local: localNamed("bytes"), type: isTextFormat() ? TString : TBytes}], type, rootMark, request, "decode",
+			type);
 	}
 
 	function emitDecodeMapBody(session:TypingSession, classes:Map<String, TypedClass>, enums:Map<String, TypedEnum>,
 			fields:Array<WireField>, readerId:TypedExprId, named:Bool, span:SourceSpan):Void {
-		emitReadMemberKey(readerId, named, span, jsonMode);
+		emitReadMemberKey(readerId, named, span, format == JsonWire);
 		var fallbackStmt = b.emitExpressionStmtId(readerCall0(readerId, "skip", TVoid, span), span);
 		for (index in 0...fields.length) {
 			var wireField = fields[fields.length - index - 1],
 				field = wireField.field,
 				fieldIndex = fields.length - index - 1,
-				condition = matchesMemberKey(wireField.id, field.name, span),
+				condition = matchesMemberKey(named ? 0 : wireField.id, wireField.wireName, span),
 				thenMark = b.markStmts();
 			emitDecodeFieldAssignment(session, classes, enums, field, fieldIndex, readerId, span);
 			if (requiresWirePresence(field.type) && field.initializer == null)
@@ -1371,8 +1837,15 @@ class WireCodecGenerator {
 			default: throw new InternalError('No MessagePack default for "$type"');
 		};
 
-	function missingFieldSentinel(type:CompilerType, span:SourceSpan):TypedExprId
-		return b.emitCastId(nullValue(TNullable(type), span), type, span);
+	function missingFieldSentinel(type:CompilerType, span:SourceSpan):TypedExprId {
+		var rep = TypeRelations.abstractRepresentation(type);
+		return switch rep {
+			case TInt, TInt64, TFloat, TBool:
+				b.emitCastId(defaultValue(rep, span), type, span);
+			default:
+				b.emitCastId(nullValue(TNullable(type), span), type, span);
+		};
+	}
 
 	function requiresWirePresence(type:CompilerType):Bool
 		return switch type {
@@ -1446,7 +1919,11 @@ class WireCodecGenerator {
 				default: TNullable(semantic);
 			} : semantic;
 			{
-				index:index, type:wire, storage:storage
+				index:index,
+					name:parameter.name,
+					type:wire,
+					storage:storage,
+					span:parameter.span
 			};
 		}];
 	}
@@ -1478,9 +1955,12 @@ class WireCodecGenerator {
 		switch type {
 			case TInstance(NominalKind.Enum, name, _):
 				var declaration = requiredEnum(enums, name.name, span),
-					cases = wireEnumCases(declaration, span);
-				b.pushStmt(b.emitExpressionStmtId(writerCall1(writerId, cases[0].id == 0 ? "writeString" : "writeInt",
+					cases = wireEnumCases(declaration, span),
+					named = isPlainFormat() || cases[0].id == 0;
+				b.pushStmt(b.emitExpressionStmtId(writerCall1(writerId, named ? "writeString" : "writeInt",
 					enumKeyExpression(keyId, cases, span), TVoid, span), span));
+			case TInt if (format == Json):
+				b.pushStmt(b.emitExpressionStmtId(writerCall1(writerId, "writeIntKey", keyId, TVoid, span), span));
 			default:
 				b.pushStmt(b.emitExpressionStmtId(writerCall1(writerId, mapKeyMethod(type, true), keyId, TVoid, span),
 					span));
@@ -1492,12 +1972,13 @@ class WireCodecGenerator {
 		switch type {
 			case TInstance(NominalKind.Enum, name, _):
 				var declaration = requiredEnum(enums, name.name, span),
-					cases = wireEnumCases(declaration, span);
-				emitReadMemberKey(readerId, cases[0].id == 0, span, false);
+					cases = wireEnumCases(declaration, span),
+					named = isPlainFormat() || cases[0].id == 0;
+				emitReadMemberKey(readerId, named, span, false);
 				var fallbackStmt = malformed('Unknown MessagePack constructor for map key enum "$name"', span);
 				for (caseIndex in 0...cases.length) {
 					var wireCase = cases[cases.length - caseIndex - 1],
-						condition = matchesMemberKey(wireCase.id, wireCase.caseDecl.name, span),
+						condition = matchesMemberKey(named ? 0 : wireCase.id, wireCase.wireName, span),
 						branchStart = b.commitStmtIds([
 							b.emitAssignId(keyName, b.emitEnumConstructIds(name.name, wireCase.index, 0, 0, type, span),
 								span)
@@ -1512,14 +1993,14 @@ class WireCodecGenerator {
 	}
 
 	function recordHeader(writing:Bool, named:Bool):String {
-		if (jsonMode && named)
+		if (isPlainFormat() || (format == JsonWire && named))
 			return writing ? "writeObjectHeader" : "readObjectHeader";
 		return writing ? "writeMapHeader" : "readMapHeader";
 	}
 
 	function emitReadRecordHeader(readerId:TypedExprId, named:Bool, span:SourceSpan):Void {
 		var header = readerCall0(readerId, recordHeader(false, named), TInt, span);
-		if (!jsonMode || named) {
+		if (format != JsonWire || named) {
 			b.pushStmt(b.emitExpressionStmtId(header, span));
 			return;
 		}
@@ -1534,9 +2015,12 @@ class WireCodecGenerator {
 		return id == 0 ? stringLiteral(name, span) : intLiteral(id, span);
 
 	function writeMemberKey(writerId:TypedExprId, id:Int, name:String, span:SourceSpan):TypedStmtId {
+		if (isPlainFormat())
+			return b.emitExpressionStmtId(writerCall1(writerId, "writeString", stringLiteral(name, span), TVoid, span),
+				span);
 		var key = keyLiteral(id, name, span);
 		return b.emitExpressionStmtId(id == 0 ? writerCall1(writerId, "writeString", key, TVoid, span)
-			: jsonMode ? writerCall2(writerId, "writeFieldKey", key, stringLiteral(name, span), TVoid, span)
+			: format == JsonWire ? writerCall2(writerId, "writeFieldKey", key, stringLiteral(name, span), TVoid, span)
 			: writerCall1(writerId, "writeInt", key, TVoid, span), span);
 	}
 
@@ -1610,13 +2094,30 @@ class WireCodecGenerator {
 	static function nominalKey(name:String):String
 		return StringTools.replace(StringTools.replace(name, "_", "_u"), ".", "_d");
 
-	static function validateWireMarker(annotations:Array<AstMetadata>):Void {
+	static function validateWireMarker(annotations:Array<AstMetadata>, allowTag:Bool = false):Null<String> {
+		var tagField:Null<String> = null;
 		for (metadata in annotations)
 			if (metadata.name == "wire") {
-				if (metadata.arguments.length != 0)
-					BodyTyper.fail(DiagnosticCode.ANNOTATION_OR_SCHEMA, '@:wire does not accept arguments',
+				if (metadata.arguments.length == 0)
+					continue;
+				if (!allowTag || metadata.arguments.length != 1)
+					BodyTyper.fail(DiagnosticCode.ANNOTATION_OR_SCHEMA,
+						allowTag ? '@:wire on an enum accepts only tag = "field"' : '@:wire does not accept arguments',
 						metadata.span);
+				var parsedTag:Null<String> = switch metadata.arguments[0] {
+					case AssignmentValue(Assignment("tag", StringLiteral(value, _), _), _): value;
+					case NamedArgument("tag", StringLiteral(value, _), _): value;
+					default: null;
+				};
+				if (parsedTag == null || parsedTag.length == 0)
+					BodyTyper.fail(DiagnosticCode.ANNOTATION_OR_SCHEMA,
+						'@:wire on an enum accepts only tag = "nonEmptyFieldName"', metadata.span);
+				if (tagField != null)
+					BodyTyper.fail(DiagnosticCode.ANNOTATION_OR_SCHEMA,
+						'@:wire(tag = ...) cannot be declared more than once', metadata.span);
+				tagField = parsedTag;
 			}
+		return tagField;
 	}
 
 	static function isNullaryWireEnum(session:TypingSession, name:String):Bool {
@@ -1684,6 +2185,10 @@ class WireCodecGenerator {
 	inline function readerCall0(readerId:TypedExprId, name:String, result:CompilerType, span:SourceSpan):TypedExprId
 		return b.emitMethodCallIds(readerId, readerClassName() + "." + name, 0, 0, result, span);
 
+	inline function readerCall1(readerId:TypedExprId, name:String, arg0:TypedExprId, result:CompilerType,
+			span:SourceSpan):TypedExprId
+		return b.emitMethodCall1(readerId, readerClassName() + "." + name, arg0, result, span);
+
 	function fieldLocal(index:Int):TypedLocal
 		return localNamed("__wire_field_" + index);
 
@@ -1692,6 +2197,9 @@ class WireCodecGenerator {
 
 	function enumParameterLocal(constructor:Int, field:Int):TypedLocal
 		return localNamed('__wire_enum_${constructor}_$field');
+
+	function enumParameterSeenLocal(constructor:Int, field:Int):TypedLocal
+		return localNamed('__wire_enum_seen_${constructor}_$field');
 
 	/**
 	 * The local named `text` in the function being made: the helpers name a local by its text, and every node about it
@@ -1707,26 +2215,26 @@ class WireCodecGenerator {
 	}
 
 	function generatedFunction(name:String, arguments:Array<TypedArgument>, result:CompilerType, rootMark:Int,
-			request:WireCodecRequest, kind:String, type:CompilerType):TypedFunction {
-		locals = [];
-		var rootCount = b.stmtStack.length - rootMark,
-			rootStart = b.commitStmts(rootMark),
-			compactBody = b.finishDirect(rootStart, rootCount);
-		return {
-			name: name, role: ProviderFunction(type,
-				ProviderOperations.detailed(jsonMode ? ProviderOperation.Json : ProviderOperation.Wire, kind)),
-			origin: HelperRequests.subjectOrigin(type),
-			originKind: compiler.types.TypedAst.FunctionOriginKind.Helper,
-			typeArguments: null,
-			owner: null,
-			isStatic: true,
-			isConstructor: false,
-			arguments: arguments,
-			result: result,
-			body: compactBody,
-			cells: [],
-			cellCaptures: [],
-			span: request.span
-		};
+			request:WireCodecRequest, kind:String, type:CompilerType):TypedFunction {locals = [];
+	var rootCount = b.stmtStack.length - rootMark,
+		rootStart = b.commitStmts(rootMark),
+		compactBody = b.finishDirect(rootStart, rootCount);
+	return {
+		name: name, role: ProviderFunction(type,
+			ProviderOperations.detailed(format == MessagePack ? ProviderOperation.Wire : ProviderOperation.Json,
+			kind)),
+		origin: HelperRequests.subjectOrigin(type),
+		originKind: compiler.types.TypedAst.FunctionOriginKind.Helper,
+		typeArguments: null,
+		owner: null,
+		isStatic: true,
+		isConstructor: false,
+		arguments: arguments,
+		result: result,
+		body: compactBody,
+		cells: [],
+		cellCaptures: [],
+		span: request.span
+	};
 	}
 }

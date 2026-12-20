@@ -12,5 +12,9 @@ friends = ["http-tests"]
 [dependencies]
 haxeon-platform = { path = "../platform" }
 
+[lint]
+preset = "all"
+disable = ["prefer-final"]
+
 [publish]
 exclude = ["tests"]

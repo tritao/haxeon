@@ -1,7 +1,8 @@
 # Iteration
 
-Use `for (value in source)` to visit successive values. The range `0...2` stops before 2.
-Use `for (key => value in source)` when you need both parts. For an array the key is the index.
+Use `for (value in source)` to visit successive values. The half-open range `0...2` stops before 2; the inclusive range
+`1..=3` visits 1, 2, and 3. Use `for (key => value in source)` when you need both parts. For an array the key is the
+index.
 
 You can loop directly over an object with `hasNext():Bool` and `next():T`, as with `Countdown`. To make a
 collection you can traverse from the beginning each time, give it an `iterator()` method that returns a fresh
@@ -27,6 +28,8 @@ class Countdown {
 function main():Void {
 	for (i in 0...2)
 		println(i);
+	for (step in 1..=3)
+		println('step $step');
 	for (index => fruit in ["pear", "plum"])
 		println('$index: $fruit');
 	for (number in Countdown(2))
@@ -37,6 +40,9 @@ function main():Void {
 ```text title="Output"
 0
 1
+step 1
+step 2
+step 3
 0: pear
 1: plum
 T-2

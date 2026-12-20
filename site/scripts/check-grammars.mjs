@@ -5,7 +5,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { createHighlighter } from 'shiki';
-import haxe from '../../extensions/vscode/syntaxes/haxe.tmLanguage.json' with { type: 'json' };
+import haxe from '../../extensions/vscode/syntaxes/haxeon.tmLanguage.json' with { type: 'json' };
 import hxi from '../../extensions/vscode/syntaxes/hxi.tmLanguage.json' with { type: 'json' };
 
 const root = new URL('../../', import.meta.url);

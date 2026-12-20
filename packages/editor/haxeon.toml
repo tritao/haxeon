@@ -8,5 +8,9 @@ closureParameters = "borrowed"
 name = "haxeon-editor"
 documentation = "required"
 
+[lint]
+preset = "all"
+disable = ["prefer-final"]
+
 [publish]
 exclude = ["tests"]

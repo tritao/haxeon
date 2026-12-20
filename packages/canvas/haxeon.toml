@@ -21,5 +21,9 @@ cmake = { target = "nativekit_canvas", library = "nativekit_canvas", source = "n
 interfaces = ["bindings/nativekit-canvas.hxi"]
 projections = ["bindings/nativekit-canvas.hxmap"]
 
+[lint]
+preset = "all"
+disable = ["prefer-final"]
+
 [publish]
 exclude = ["tests", "tools", "examples"]

@@ -42,8 +42,8 @@ class LintObjectInitializerAndBooleanMain {
 			''
 		].join("\n");
 		File.saveContent(objPath, objSource);
-		// Opt-in: default lint does not report object-initializer.
-		if (cli.lint.LintCommand.run([objPath]) != 0)
+		// Opt-in: default lint does not report object-initializer (exclude redundant-new on the `new Box()` fixture).
+		if (cli.lint.LintCommand.run(["--exclude", "redundant-new", objPath]) != 0)
 			throw "default lint should not report opt-in object-initializer";
 		if (cli.lint.LintCommand.run(["--only", "object-initializer", objPath]) != 1)
 			throw "lint --only object-initializer did not report candidate";

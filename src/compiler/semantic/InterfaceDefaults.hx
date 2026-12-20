@@ -5,6 +5,7 @@ import compiler.core.Diagnostic.CompileError;
 import compiler.core.DiagnosticCode;
 import compiler.syntax.Ast;
 import compiler.syntax.Ast.AstClass;
+import compiler.syntax.Ast.AstEnum;
 import compiler.syntax.Ast.AstFunction;
 import compiler.syntax.Ast.AstInterface;
 import compiler.syntax.Ast.AstProgram;
@@ -102,18 +103,98 @@ class InterfaceDefaults {
 		return added;
 	}
 
+	/** Adds the copies to the enums and returns them, each with the enum that now declares it. */
+	public static function addEnums(enums:Array<AstEnum>, interfaces:Array<AstInterface>):Array<{
+		owner:String,
+		method:AstFunction,
+		declaration:AstEnum
+	}> {
+		if (!hasDefaults(interfaces))
+			return [];
+		var interfaceByName:Map<String, AstInterface> =
+			[for (declaration in interfaces) declaration.name => declaration];
+		var added:Array<{owner:String, method:AstFunction, declaration:AstEnum}> = [];
+		for (index in 0...enums.length) {
+			var declaration = enums[index], conformances = declaration.conformances;
+			if (conformances == null || conformances.length == 0)
+				continue;
+			function hasMethod(name:String):Bool {
+				var methods = declaration.methods;
+				if (methods != null)
+					for (method in methods)
+						if (method.name == name && !method.isStatic)
+							return true;
+				return false;
+			}
+			var found:Map<String, {owner:AstInterface, method:AstFunction, bound:Map<String, AstType>}> = [],
+				order:Array<String> = [];
+			for (implemented in conformances)
+				collect(implemented, interfaceByName, [], (owner, method, bound) -> {
+					if (hasMethod(method.name))
+						return;
+					var held = found.get(method.name);
+					if (held == null) {
+						found.set(method.name, {owner: owner, method: method, bound: bound});
+						order.push(method.name);
+					} else if (held.owner.name != owner.name)
+						throw new CompileError(new Diagnostic(DiagnosticCode.DECLARATION_OR_MODIFIER,
+							'Enum "${declaration.name}" has the default methods of both "${held.owner.name}" and "${owner.name}" for '
+							+ '"${method.name}": declare "${method.name}" in it',
+							declaration.span));
+				});
+			if (order.length == 0)
+				continue;
+			var copies = [];
+			for (name in order) {
+				var entry = found.get(name);
+				if (entry != null)
+					copies.push(copyOf(entry));
+			}
+			enums[index] = withEnumMethods(declaration, copies);
+			for (copy in copies)
+				added.push({owner: declaration.name, method: copy, declaration: enums[index]});
+		}
+		return added;
+	}
+
+	/** `declaration` with `added` appended to its methods. */
+	public static function withEnumMethods(declaration:AstEnum, added:Array<AstFunction>):AstEnum {
+		if (added.length == 0)
+			return declaration;
+		var methods = (declaration.methods ?? []).copy();
+		for (method in added)
+			methods.push(method);
+		return {
+			name: declaration.name,
+			nameSpan: declaration.nameSpan,
+			visibility: declaration.visibility,
+			typeParameters: declaration.typeParameters,
+			typeConstraints: declaration.typeConstraints,
+			conformances: declaration.conformances,
+			methods: methods,
+			fields: declaration.fields,
+			constants: declaration.constants,
+			metadata: declaration.metadata,
+			cases: declaration.cases,
+			span: declaration.span
+		};
+	}
+
 	/**
-	 * `program` with the copies its classes do not have yet: all of them for a program no assembly gave them (`compiler.Frontend`),
-	 * none for one that did.
+	 * `program` with the copies its classes and enums do not have yet: all of them for a program no assembly gave them
+	 * (`compiler.Frontend`), none for one that did.
 	 */
 	public static function withDefaults(program:AstProgram):AstProgram {
-		var classes = program.classes.copy();
-		return add(classes, program.interfaces).length == 0 ? program : {
+		var classes = program.classes.copy(),
+			enums = program.enums.copy(),
+			addedClasses = add(classes, program.interfaces).length,
+			addedEnums = addEnums(enums, program.interfaces).length;
+		return addedClasses == 0 && addedEnums == 0 ? program : {
 			packageName: program.packageName,
 			imports: program.imports,
 			usings: program.usings,
 			aliases: program.aliases,
-			enums: program.enums,
+			enums: enums,
 			abstracts: program.abstracts,
 			interfaces: program.interfaces,
 			classes: classes,

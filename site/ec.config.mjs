@@ -1,5 +1,5 @@
 import { defineEcConfig, ExpressiveCodeTheme } from '@astrojs/starlight/expressive-code';
-import haxe from '../extensions/vscode/syntaxes/haxe.tmLanguage.json' with { type: 'json' };
+import haxe from '../extensions/vscode/syntaxes/haxeon.tmLanguage.json' with { type: 'json' };
 import hxi from '../extensions/vscode/syntaxes/hxi.tmLanguage.json' with { type: 'json' };
 import sokolShdc from './src/syntaxes/sokol-shdc.tmLanguage.json' with { type: 'json' };
 import { bundledLanguages } from 'shiki/langs';

@@ -1,0 +1,192 @@
+"use strict";
+
+const assert = require("node:assert/strict");
+const path = require("node:path");
+
+function loadResolveCli() {
+  try {
+    return require(path.join(__dirname, "..", "src", "cli.ts")).resolveCli;
+  } catch (tsError) {
+    try {
+      return require(path.join(__dirname, "..", "dist", "cli.js")).resolveCli;
+    } catch {
+      throw tsError;
+    }
+  }
+}
+
+const resolveCli = loadResolveCli();
+
+function makeExists(files, caseInsensitive = false) {
+  const normalized = new Set(files.map(file => (caseInsensitive ? file.toLowerCase() : file)));
+  return candidate => normalized.has(caseInsensitive ? candidate.toLowerCase() : candidate);
+}
+
+let passed = 0;
+function test(name, fn) {
+  fn();
+  passed += 1;
+  console.log(`PASS: ${name}`);
+}
+
+test("Windows PATH with .exe (case-insensitive Path key, prefers .exe over .cmd)", () => {
+  const env = {
+    Path: "\"C:\\Program Files\\Haxeon\\bin\";C:\\Windows\\System32",
+    PATHEXT: ".COM;.EXE;.BAT;.CMD"
+  };
+  const exists = makeExists([
+    "C:\\Program Files\\Haxeon\\bin\\haxeon.cmd",
+    "C:\\Program Files\\Haxeon\\bin\\haxeon.exe"
+  ], true);
+  const result = resolveCli("haxeon", [], env, "win32", exists);
+  assert.equal(result.found, true);
+  assert.equal(result.command, "C:\\Program Files\\Haxeon\\bin\\haxeon.exe");
+  assert.equal(result.needsShell, false);
+  assert.ok(result.searched.includes("C:\\Program Files\\Haxeon\\bin\\haxeon.exe"));
+});
+
+test("Windows PATH with .cmd sets needsShell: true", () => {
+  const env = {
+    Path: "C:\\tools\\haxeon",
+    PATHEXT: ".EXE;.CMD;.BAT"
+  };
+  const exists = makeExists(["C:\\tools\\haxeon\\haxeon.cmd"], true);
+  const result = resolveCli("haxeon", [], env, "win32", exists);
+  assert.equal(result.found, true);
+  assert.equal(result.command, "C:\\tools\\haxeon\\haxeon.cmd");
+  assert.equal(result.needsShell, true);
+});
+
+test("Windows %LOCALAPPDATA%\\haxeon\\bin\\haxeon.exe fallback when not on PATH", () => {
+  const env = {
+    Path: "C:\\Windows\\System32",
+    LocalAppData: "C:\\Users\\Alice\\AppData\\Local",
+    UserProfile: "C:\\Users\\Alice"
+  };
+  const expected = "C:\\Users\\Alice\\AppData\\Local\\haxeon\\bin\\haxeon.exe";
+  const exists = makeExists([expected], true);
+  const result = resolveCli("haxeon", ["C:\\work\\proj"], env, "win32", exists);
+  assert.equal(result.found, true);
+  assert.equal(result.command, expected);
+  assert.equal(result.needsShell, false);
+});
+
+test("Windows workspace-local scripts\\haxeon.cmd fallback sets needsShell: true", () => {
+  const env = {
+    Path: "C:\\Windows\\System32",
+    LOCALAPPDATA: "C:\\Users\\Alice\\AppData\\Local",
+    USERPROFILE: "C:\\Users\\Alice"
+  };
+  const expected = "C:\\work\\proj\\scripts\\haxeon.cmd";
+  const exists = makeExists([expected], true);
+  const result = resolveCli("haxeon", ["C:\\work\\proj"], env, "win32", exists);
+  assert.equal(result.found, true);
+  assert.equal(result.command, expected);
+  assert.equal(result.needsShell, true);
+});
+
+test("Windows %USERPROFILE% expansion with and without extension", () => {
+  const env = {
+    USERPROFILE: "C:\\Users\\Alice"
+  };
+  const expected = "C:\\Users\\Alice\\.haxeon\\bin\\haxeon.exe";
+  const exists = makeExists([expected], true);
+
+  const exact = resolveCli("%USERPROFILE%\\.haxeon\\bin\\haxeon.exe", [], env, "win32", exists);
+  assert.equal(exact.found, true);
+  assert.equal(exact.command, expected);
+  assert.equal(exact.needsShell, false);
+
+  const withoutExt = resolveCli("%USERPROFILE%\\.haxeon\\bin\\haxeon", [], env, "win32", exists);
+  assert.equal(withoutExt.found, true);
+  assert.equal(withoutExt.command, expected);
+  assert.equal(withoutExt.needsShell, false);
+});
+
+test("Windows relative configured path resolves against workspace folder", () => {
+  const expected = "C:\\work\\repo\\scripts\\haxeon.bat";
+  const exists = makeExists([expected], true);
+  const result = resolveCli("scripts\\haxeon", ["C:\\work\\repo"], {}, "win32", exists);
+  assert.equal(result.found, true);
+  assert.equal(result.command, expected);
+  assert.equal(result.needsShell, true);
+});
+
+test("POSIX PATH lookup", () => {
+  const env = {
+    PATH: "/usr/bin:/opt/haxeon/bin",
+    HOME: "/home/alice"
+  };
+  const expected = "/opt/haxeon/bin/haxeon";
+  const exists = makeExists([expected]);
+  const result = resolveCli("haxeon", [], env, "linux", exists);
+  assert.equal(result.found, true);
+  assert.equal(result.command, expected);
+  assert.equal(result.needsShell, false);
+});
+
+test("POSIX ~/.local/bin/haxeon fallback when not on PATH", () => {
+  const env = {
+    PATH: "/usr/bin:/bin",
+    HOME: "/home/alice"
+  };
+  const expected = "/home/alice/.local/bin/haxeon";
+  const exists = makeExists([expected]);
+  const result = resolveCli("haxeon", ["/workspace/app"], env, "linux", exists);
+  assert.equal(result.found, true);
+  assert.equal(result.command, expected);
+  assert.equal(result.needsShell, false);
+});
+
+test("POSIX ~, $VAR, and ${VAR} expansion", () => {
+  const env = {
+    HOME: "/home/alice",
+    CUSTOM_BIN: "/srv/tools"
+  };
+  const tildeTarget = "/home/alice/bin/haxeon";
+  const varTarget = "/srv/tools/haxeon";
+  const exists = makeExists([tildeTarget, varTarget]);
+
+  const r1 = resolveCli("~/bin/haxeon", [], env, "linux", exists);
+  assert.equal(r1.found, true);
+  assert.equal(r1.command, tildeTarget);
+  assert.equal(r1.needsShell, false);
+
+  const r2 = resolveCli("$CUSTOM_BIN/haxeon", [], env, "darwin", exists);
+  assert.equal(r2.found, true);
+  assert.equal(r2.command, varTarget);
+  assert.equal(r2.needsShell, false);
+
+  const r3 = resolveCli("${CUSTOM_BIN}/haxeon", [], env, "linux", exists);
+  assert.equal(r3.found, true);
+  assert.equal(r3.command, varTarget);
+  assert.equal(r3.needsShell, false);
+});
+
+test("Missing binary returns found: false with searched paths", () => {
+  const winEnv = {
+    Path: "C:\\Windows\\System32",
+    LOCALAPPDATA: "C:\\Users\\Alice\\AppData\\Local",
+    USERPROFILE: "C:\\Users\\Alice"
+  };
+  const winMissing = resolveCli("haxeon", ["C:\\work\\proj"], winEnv, "win32", () => false);
+  assert.equal(winMissing.found, false);
+  assert.equal(winMissing.command, "haxeon");
+  assert.equal(winMissing.needsShell, false);
+  assert.ok(winMissing.searched.length > 0);
+  assert.ok(winMissing.searched.includes("C:\\Users\\Alice\\AppData\\Local\\haxeon\\bin\\haxeon.exe"));
+
+  const winCmdMissing = resolveCli("haxeon.cmd", [], winEnv, "win32", () => false);
+  assert.equal(winCmdMissing.found, false);
+  assert.equal(winCmdMissing.command, "haxeon.cmd");
+  assert.equal(winCmdMissing.needsShell, true);
+
+  const posixEnv = {PATH: "/usr/bin", HOME: "/home/alice"};
+  const posixMissing = resolveCli("haxeon", ["/work/proj"], posixEnv, "linux", () => false);
+  assert.equal(posixMissing.found, false);
+  assert.equal(posixMissing.command, "haxeon");
+  assert.equal(posixMissing.needsShell, false);
+  assert.ok(posixMissing.searched.includes("/home/alice/.local/bin/haxeon"));
+});
+
+console.log(`All ${passed} tests passed.`);

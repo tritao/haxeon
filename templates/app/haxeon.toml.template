@@ -16,3 +16,7 @@ ui = { registry = "haxeon", version = "^{{haxeon_version}}", platforms = ["linux
 
 [compatibility]
 haxeon = "^{{haxeon_version}}"
+
+[lint]
+preset = "all"
+disable = ["prefer-final"]

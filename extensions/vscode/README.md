@@ -23,8 +23,7 @@ Attaching requires permission to debug the already running process. Linux ptrace
 
 From this directory, run `npm ci && npm run build`. The build uses the checkout's bootstrapped Haxe compiler
 or Haxe 4.3.7 on `PATH` and fetches the pinned Haxe dependencies through Git. Press F5 from this directory
-to run the Extension Development Host. The build applies `scripts/adapter.patch` to temporary copies of the
-vendored debugger and bytecode reader. VSIX packaging includes the compiled adapter and native bindings.
+to run the Extension Development Host. VSIX packaging includes the compiled adapter and native bindings.
 
 ## Profile a running program
 

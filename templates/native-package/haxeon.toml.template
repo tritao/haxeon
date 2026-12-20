@@ -19,3 +19,7 @@ source = "native"
 target = "{{c_name}}"
 library = "{{c_name}}"
 inputs = ["native/CMakeLists.txt", "native/include/native.h", "native/src/native.c"]
+
+[lint]
+preset = "all"
+disable = ["prefer-final"]

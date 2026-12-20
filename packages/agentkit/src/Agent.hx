@@ -1,5 +1,7 @@
 package haxeon.agent;
 
+import haxeon.agent.Message.WireMessage;
+import std.json.Json;
 import std.text.StringBuilder;
 
 /**
@@ -217,34 +219,32 @@ class Agent {
 	}
 
 	/** The conversation as JSON, for `restore` to read back. */
-	public function snapshot():String
-		return JsonWriter.object([
-			JsonWriter.field("version", "1"),
-			JsonWriter.field("messages", JsonWriter.array([for (message in history) message.toJson()]))
-		]);
+	public function snapshot():String {
+		var data:AgentSnapshot = {
+			version: 1,
+			messages: [for (message in history) message.toWire()]
+		};
+		return Json.encode(data);
+	}
 
 	/** Replaces the conversation from `snapshot` output. Fails, leaving the history unchanged, on bad input or while running. */
 	public function restore(json:String):Bool {
 		if (state != Idle)
 			return false;
-		var root = JsonObject.parse(json);
-		if (root == null || root.int("version") != 1)
-			return false;
-		var items = root.strictObjects("messages");
-		if (items == null)
-			return false;
-		var restored:Array<Message> = [];
-		for (item in items) {
-			var message = Message.fromJson(item);
-			if (message == null)
-				return false;
-			restored.push(message);
-		}
+		var snapshot = switch Json.decode<AgentSnapshot>(json) {
+			case Ok(value) if (value.version == 1): value;
+			case _: return false;
+		};
 		history.truncate(0);
-		for (message in restored)
-			history.push(message);
+		for (message in snapshot.messages)
+			history.push(Message.fromWire(message));
 		return true;
 	}
+}
+
+private typedef AgentSnapshot = {
+	var version:Int;
+	var messages:Array<WireMessage>;
 }
 
 private class ToolBatch {

@@ -41,10 +41,45 @@ class Ruler implements Measured<Int> {
 	public function new() {}
 	public function size():Int return 10;
 }
+struct Span implements Measured<Int> {
+	public final len:Int;
+	public function size():Int return len;
+}
+enum Gauge implements Measured<Int> {
+	Small;
+	Large(n:Int);
+	public function size():Int
+		return switch this {
+			case Small: 1;
+			case Large(n): n;
+		};
+}
+enum Choice<U> implements Measured<U> {
+	Pick(v:U);
+	public function size():U
+		return switch this {
+			case Pick(v): v;
+		};
+}
 function main():Int {
 	var box:Measured<String> = new Box("x");
 	var ruler = new Ruler();
-	return box.sizes(3).join("").length + ruler.sizes(3)[2] + ruler.twice() + shapes.Unrelated.value() + 26;
+	var span = new Span(3);
+	var spanIface:Measured<Int> = span;
+	var gauge = Gauge.Large(4);
+	var gaugeIface:Measured<Int> = gauge;
+	var choice:Measured<String> = Choice.Pick("ab");
+	return box.sizes(3).join("").length
+		+ ruler.sizes(3)[2]
+		+ ruler.twice()
+		+ span.sizes(2)[1]
+		+ spanIface.twice()
+		+ gauge.sizes(2)[1]
+		+ gaugeIface.twice()
+		+ Choice.Pick("z").sizes(2).join("").length
+		+ choice.sizes(2).join("").length
+		+ shapes.Unrelated.value()
+		+ 9;
 }';
 
 	static function compiler():Compiler {
@@ -60,17 +95,27 @@ function main():Int {
 		execute(c.compile("Main"), 42);
 		wasm(c);
 
-		// Editing a default types each class's copy again, and nothing that does not read it.
+		// Editing a default types each class, struct, and enum copy again, and nothing that does not read it.
 		c.update("shapes/Measured.hx",
 			StringTools.replace(SOURCE, "return sizes(2).length;", "return sizes(4).length;"));
 		var edited = c.compile("Main");
-		for (copy in ["Box.twice", "Ruler.twice"])
+		for (copy in ["Box.twice", "Ruler.twice", "Span.twice"])
 			if (edited.retyped.indexOf(copy) < 0)
 				throw 'Editing a default did not type the copy $copy again: ${edited.retyped}';
-		for (unchanged in ["Box.sizes", "Ruler.sizes", "Ruler.size", "main"])
+		var retypedEnumTwice = 0;
+		for (name in edited.retyped) {
+			if (StringTools.startsWith(name, "$enum-custom:twice:"))
+				retypedEnumTwice++;
+			if (StringTools.startsWith(name, "$enum-custom:sizes:")
+				|| StringTools.startsWith(name, "$enum-custom:size:"))
+				throw 'Editing one default typed enum helper $name again: ${edited.retyped}';
+		}
+		if (retypedEnumTwice < 2)
+			throw 'Editing a default did not type the enum copies again: ${edited.retyped}';
+		for (unchanged in ["Box.sizes", "Ruler.sizes", "Ruler.size", "Span.sizes", "Span.size", "main"])
 			if (edited.retyped.indexOf(unchanged) >= 0)
 				throw 'Editing one default typed $unchanged again: ${edited.retyped}';
-		execute(edited, 44);
+		execute(edited, 48);
 
 		// Two defaults of one method from different interfaces: the class must declare it.
 		reject('interface A { function f():Int return 1; } interface B { function f():Int return 2; }
@@ -90,6 +135,61 @@ function main():Int {
 			class C implements B implements D { public function new() {} }
 			function main():Int return new C().f();');
 		execute(diamond.compile("Main"), 42);
+		// Struct overriding a default method: direct call and interface dispatch both use the override.
+		var structOverride = compiler();
+		structOverride.update("Main.hx",
+			'interface A { function base():Int; function f():Int return base() + 1; }
+			struct S implements A { public final v:Int; public function base():Int return v; public function f():Int return v * 2; }
+			function main():Int {
+				var s = new S(10);
+				var i:A = s;
+				return s.f() + i.f() + 2;
+			}');
+		execute(structOverride.compile("Main"), 42);
+		// Enum overriding a default method: direct call and interface dispatch both use the override.
+		var enumOverride = compiler();
+		enumOverride.update("Main.hx",
+			'interface A { function base():Int; function f():Int return base() + 1; }
+			enum E implements A {
+				Val(v:Int);
+				public function base():Int return switch this { case Val(v): v; };
+				public function f():Int return base() * 2;
+			}
+			function main():Int {
+				var e = E.Val(10);
+				var i:A = e;
+				return e.f() + i.f() + 2;
+			}');
+		execute(enumOverride.compile("Main"), 42);
+		// Two defaults of one method from different interfaces on an enum: the enum must declare it.
+		reject('interface A { function f():Int return 1; } interface B { function f():Int return 2; }
+			enum E implements A implements B { One; }
+			function main():Int return E.One.f();',
+			'has the default methods of both "A" and "B" for "f"');
+		var enumChosen = compiler();
+		enumChosen.update("Main.hx",
+			'interface A { function f():Int return 1; } interface B { function f():Int return 2; }
+			enum E implements A implements B { One; public function f():Int return 42; }
+			function main():Int { var i:A = E.One; return i.f(); }');
+		execute(enumChosen.compile("Main"), 42);
+		// The same interface reached twice on an enum is one default.
+		var enumDiamond = compiler();
+		enumDiamond.update("Main.hx",
+			'interface A { function f():Int return 42; } interface B extends A {} interface D extends A {}
+			enum E implements B implements D { One; }
+			function main():Int { var i:B = E.One; return i.f(); }');
+		execute(enumDiamond.compile("Main"), 42);
+		// Sub-interface overriding a default gives the enum the sub-interface default; redeclaring without body hides it.
+		var enumSubOverride = compiler();
+		enumSubOverride.update("Main.hx",
+			'interface A { function f():Int return 1; } interface B extends A { function f():Int return 42; }
+			enum E implements B { One; }
+			function main():Int { var i:A = E.One; return i.f(); }');
+		execute(enumSubOverride.compile("Main"), 42);
+		reject('interface A { function f():Int return 1; } interface B extends A { function f():Int; }
+			enum E implements B { One; }
+			function main():Int return E.One.f();',
+			'does not implement');
 		// A dynamic interface method has no default.
 		reject('interface A { dynamic function f():Int return 1; } function main():Int return 0;',
 			'cannot have a default body');

@@ -32,6 +32,7 @@ import compiler.types.typing.TypeRepresentation;
 import compiler.types.typing.enums.EnumCreation;
 import compiler.types.typing.TypingSession;
 import compiler.types.typing.generators.WireCodecGenerator;
+import compiler.types.typing.generators.WireCodecGenerator.CodecFormat;
 import compiler.types.typing.enums.EnumEqualityGenerator;
 import compiler.types.typing.generators.CompareGenerator;
 import compiler.types.typing.BodyTyper;
@@ -173,10 +174,12 @@ class BuiltinFunctionCalls {
 	/** Lower calls to the stdlib declarations while retaining their identity for tooling. */
 	public function typeWireCallId(name:String, method:AstFunction, arguments:AstExprList, span:SourceSpan,
 			scope:Scope, expectedType:Null<CompilerType>):TypedExprId {
-		var json = switch name {
-			case StdlibNames.JSON_WIRE_ENCODE, StdlibNames.JSON_WIRE_DECODE: true;
-			case StdlibNames.MESSAGE_PACK_ENCODE, StdlibNames.MESSAGE_PACK_DECODE: false;
-			case StdlibNames.RPC_METHOD_WIRE: false;
+		var codecFormat:CodecFormat = switch name {
+			case StdlibNames.JSON_WIRE_ENCODE, StdlibNames.JSON_WIRE_DECODE: JsonWire;
+			case StdlibNames.JSON_ENCODE, StdlibNames.JSON_DECODE: Json;
+			case StdlibNames.TOML_DECODE: Toml;
+			case StdlibNames.MESSAGE_PACK_ENCODE, StdlibNames.MESSAGE_PACK_DECODE,
+				StdlibNames.RPC_METHOD_WIRE: MessagePack;
 			default: return TypedExprId.NONE;
 		};
 		var b = bodyTyper.activeBuilder;
@@ -193,13 +196,21 @@ class BuiltinFunctionCalls {
 				named), false);
 		if (arguments.length != 1)
 			fail(DiagnosticCode.CALL_FORM, 'Function "$name" expects 1 argument, got ${arguments.length}', span);
-		var format = json ? "JsonWire" : "MessagePack";
-		if (method.name == "encode") {
+		var format = switch codecFormat {
+			case MessagePack: "MessagePack";
+			case JsonWire: "JsonWire";
+			case Json: "Json";
+			case Toml: "Toml";
+		};
+		var textFormat = codecFormat != MessagePack,
+			isEncode = name == StdlibNames.MESSAGE_PACK_ENCODE || name == StdlibNames.JSON_WIRE_ENCODE
+				|| name == StdlibNames.JSON_ENCODE;
+		if (isEncode) {
 			var valueId = calls.callArguments.typeCallArgumentId(arguments, 0, scope, named == null ? null : named[0]);
 			if (named != null)
 				valueId = bodyTyper.coerceArgumentId(valueId, named[0], name, 1);
-			var encoder = codecName(b.exprTypeAt(valueId), span, json, true);
-			var callId = b.emitCallIds(encoder, b.commitExprIds([valueId]), 1, json ? TString : TBytes, span);
+			var encoder = codecName(b.exprTypeAt(valueId), span, codecFormat, true);
+			var callId = b.emitCallIds(encoder, b.commitExprIds([valueId]), 1, textFormat ? TString : TBytes, span);
 			b.attachExprExtra(callId, -1, null, name);
 			return callId;
 		}
@@ -210,11 +221,11 @@ class BuiltinFunctionCalls {
 			throw new CompileError(new Diagnostic(DiagnosticCode.VALUE_CONVERSION,
 				'$format.decode needs the type it decodes: write it, $format.decode<T>(input), or expect a Result<T, WireError>',
 				span));
-		var inputType = json ? TString : TBytes,
+		var inputType = textFormat ? TString : TBytes,
 			sourceId = bodyTyper.coerceId(calls.callArguments.typeCallArgumentId(arguments, 0, scope), inputType,
 				'$format.decode input',
 				DiagnosticCode.ASSIGNMENT_OR_BINDING),
-			decoder = codecName(valueType, span, json, false);
+			decoder = codecName(valueType, span, codecFormat, false);
 		// The generated decoder throws a `WireFailure`, which `WireFailure.settle` returns as the `Err`.
 		var inner = new Scope(scope), stmtMark = b.markStmts();
 		function hold(tempName:String, heldId:TypedExprId):AstExpression {
@@ -236,15 +247,14 @@ class BuiltinFunctionCalls {
 	}
 
 	/**
-	 * The name of the MessagePack, or with `json` the JSON, encoder (`encode`) or decoder of `type`, whose codec is requested for
-	 * the type the code being typed stands for (`TypingSession.representedName`).
+	 * The name of the encoder (`encode`) or decoder of `type` for `format`, whose codec is requested for the type the code
+	 * being typed stands for (`TypingSession.representedName`).
 	 */
-	function codecName(type:CompilerType, span:SourceSpan, json:Bool, encode:Bool):String {
+	function codecName(type:CompilerType, span:SourceSpan, format:CodecFormat, encode:Bool):String {
 		return session.representedName(type, known -> {
-			var keyed = json ? WireCodecGenerator.requestJson(session, known,
-				span) : WireCodecGenerator.request(session, known, span);
-			return json ? (encode ? WireCodecGenerator.jsonEncodeName(keyed) : WireCodecGenerator.jsonDecodeName(keyed))
-				: (encode ? WireCodecGenerator.encodeName(keyed) : WireCodecGenerator.decodeName(keyed));
+			var keyed = WireCodecGenerator.requestForFormat(session, known, span, format);
+			return encode ? WireCodecGenerator.encodeNameFor(keyed, format) : WireCodecGenerator.decodeNameFor(keyed,
+				format);
 		}, true);
 	}
 
@@ -274,13 +284,13 @@ class BuiltinFunctionCalls {
 					var constructorArgumentIds = [id], inner = new Scope(scope), stmtMark = b.markStmts();
 					for (type in [request, response]) {
 						var keyed = session.helperType(type);
-						constructorArgumentIds.push(b.emitFunctionRef(codecName(keyed, span, false, true),
+						constructorArgumentIds.push(b.emitFunctionRef(codecName(keyed, span, MessagePack, true),
 							TFunction([keyed], TBytes, []), span));
 						// The generated decoder throws a `WireFailure`; the method's decoder returns it as the `Err`.
 						var decoder =
 							session.numberedTemporary("__haxeon_rpc_decoder" + constructorArgumentIds.length + "_"),
 							decoderType = TFunction([TBytes], keyed, []),
-							valueId = b.emitFunctionRef(codecName(keyed, span, false, false), decoderType, span),
+							valueId = b.emitFunctionRef(codecName(keyed, span, MessagePack, false), decoderType, span),
 							binding = inner.define(decoder.name, decoderType, span, true, null, false, null, decoder);
 						bodyTyper.bindCell(binding, decoderType);
 						b.pushStmt(b.emitVarId(binding.local, valueId, span));
@@ -311,6 +321,14 @@ class BuiltinFunctionCalls {
 
 	public function typeBuiltinCallId(name:String, arguments:AstExprList, span:SourceSpan, scope:Scope,
 			expectedType:Null<CompilerType> = null):TypedExprId {
+		if (name == StdlibNames.JSON_ENCODE || name == StdlibNames.JSON_DECODE || name == StdlibNames.TOML_DECODE) {
+			var method = session.signatureOf(name);
+			if (method != null) {
+				var generatedId = typeWireCallId(name, method, arguments, span, scope, expectedType);
+				if (generatedId != TypedExprId.NONE)
+					return generatedId;
+			}
+		}
 		var b = bodyTyper.activeBuilder;
 		if (name == "__reference_equal") {
 			if (!span.file.isStandardLibrarySource)

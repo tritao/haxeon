@@ -4,3 +4,4 @@
 scripts/**
 src/**
 tsconfig.json
+tsconfig.webview.json

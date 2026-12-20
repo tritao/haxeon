@@ -50,10 +50,7 @@ class Regex {
 
 	/** `pattern` compiled, or why it cannot be. */
 	public static function compile(pattern:String):Result<Regex, RegexError> {
-		var parsed = switch PatternParser.parse(pattern) {
-			case Ok(value): value;
-			case Err(error): return Err(error);
-		};
+		var parsed = PatternParser.parse(pattern)?;
 		var program = Program.compile(parsed.node, parsed.groups);
 		return program == null ? Err(TooLarge) : Ok(Regex(pattern, program, parsed.names, parsed.node));
 	}
