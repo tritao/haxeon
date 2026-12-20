@@ -79,10 +79,7 @@ internal class StyleResolver {
 		| std.Diff.bit(\LayoutStyle.padding)
 		| std.Diff.bit(\LayoutStyle.childGap)
 		| std.Diff.bit(\LayoutStyle.background);
-	static final LocalGroup2:Int = std.Diff.bit(\LayoutStyle.radiusTopLeft)
-		| std.Diff.bit(\LayoutStyle.radiusTopRight)
-		| std.Diff.bit(\LayoutStyle.radiusBottomLeft)
-		| std.Diff.bit(\LayoutStyle.radiusBottomRight)
+	static final LocalGroup2:Int = std.Diff.bit(\LayoutStyle.radius)
 		| std.Diff.bit(\LayoutStyle.clipHorizontal)
 		| std.Diff.bit(\LayoutStyle.clipVertical)
 		| std.Diff.bit(\LayoutStyle.visible)
@@ -602,14 +599,7 @@ internal class StyleResolver {
 				Hashing.hash(local.background));
 		}
 		if ((fields & LocalGroup2) != 0) {
-			if ((fields & std.Diff.bit(\LayoutStyle.radiusTopLeft)) != 0) hash = mix(hash,
-				Hashing.hash(local.radiusTopLeft));
-			if ((fields & std.Diff.bit(\LayoutStyle.radiusTopRight)) != 0) hash = mix(hash,
-				Hashing.hash(local.radiusTopRight));
-			if ((fields & std.Diff.bit(\LayoutStyle.radiusBottomLeft)) != 0) hash = mix(hash,
-				Hashing.hash(local.radiusBottomLeft));
-			if ((fields & std.Diff.bit(\LayoutStyle.radiusBottomRight)) != 0) hash = mix(hash,
-				Hashing.hash(local.radiusBottomRight));
+			if ((fields & std.Diff.bit(\LayoutStyle.radius)) != 0) hash = mix(hash, Hashing.hash(local.radius));
 			if ((fields & std.Diff.bit(\LayoutStyle.clipHorizontal)) != 0) hash = mix(hash,
 				local.clipHorizontal ? 1 : 0);
 			if ((fields & std.Diff.bit(\LayoutStyle.clipVertical)) != 0) hash = mix(hash,
@@ -668,6 +658,10 @@ internal class StyleResolver {
 		return sameExactly(a.left, b.left) && sameExactly(a.top, b.top)
 			&& sameExactly(a.right, b.right) && sameExactly(a.bottom, b.bottom);
 
+	static inline function sameRadii(a:CornerRadii, b:CornerRadii):Bool
+		return sameExactly(a.topLeft, b.topLeft) && sameExactly(a.topRight, b.topRight)
+			&& sameExactly(a.bottomRight, b.bottomRight) && sameExactly(a.bottomLeft, b.bottomLeft);
+
 	static inline function sameTransform(a:Transform2D, b:Transform2D):Bool
 		return sameExactly(a.a, b.a) && sameExactly(a.b, b.b) && sameExactly(a.c, b.c)
 			&& sameExactly(a.d, b.d) && sameExactly(a.tx, b.tx) && sameExactly(a.ty, b.ty);
@@ -695,14 +689,8 @@ internal class StyleResolver {
 				&& !sameColor(a.background, b.background)) return false;
 		}
 		if ((fields & LocalGroup2) != 0) {
-			if ((fields & std.Diff.bit(\LayoutStyle.radiusTopLeft)) != 0
-				&& !sameExactly(a.radiusTopLeft, b.radiusTopLeft)) return false;
-			if ((fields & std.Diff.bit(\LayoutStyle.radiusTopRight)) != 0
-				&& !sameExactly(a.radiusTopRight, b.radiusTopRight)) return false;
-			if ((fields & std.Diff.bit(\LayoutStyle.radiusBottomLeft)) != 0
-				&& !sameExactly(a.radiusBottomLeft, b.radiusBottomLeft)) return false;
-			if ((fields & std.Diff.bit(\LayoutStyle.radiusBottomRight)) != 0
-				&& !sameExactly(a.radiusBottomRight, b.radiusBottomRight)) return false;
+			if ((fields & std.Diff.bit(\LayoutStyle.radius)) != 0
+				&& !sameRadii(a.radius, b.radius)) return false;
 			if ((fields & std.Diff.bit(\LayoutStyle.clipHorizontal)) != 0
 				&& a.clipHorizontal != b.clipHorizontal) return false;
 			if ((fields & std.Diff.bit(\LayoutStyle.clipVertical)) != 0
@@ -892,14 +880,8 @@ internal class StyleResolver {
 			local.childGap, source);
 		if ((changed & std.Diff.bit(\LayoutStyle.background)) != 0) result.setColor(StyleProperty.Background,
 			local.background, source);
-		if ((changed & std.Diff.bit(\LayoutStyle.radiusTopLeft)) != 0) result.setNumber(StyleProperty.RadiusTopLeft,
-			local.radiusTopLeft, source);
-		if ((changed & std.Diff.bit(\LayoutStyle.radiusTopRight)) != 0)
-			result.setNumber(StyleProperty.RadiusTopRight, local.radiusTopRight, source);
-		if ((changed & std.Diff.bit(\LayoutStyle.radiusBottomRight)) != 0)
-			result.setNumber(StyleProperty.RadiusBottomRight, local.radiusBottomRight, source);
-		if ((changed & std.Diff.bit(\LayoutStyle.radiusBottomLeft)) != 0)
-			result.setNumber(StyleProperty.RadiusBottomLeft, local.radiusBottomLeft, source);
+		if ((changed & std.Diff.bit(\LayoutStyle.radius)) != 0) result.setRadii(StyleProperty.Radius, local.radius,
+			source);
 		if ((changed & std.Diff.bit(\LayoutStyle.clipHorizontal)) != 0)
 			result.setBoolean(StyleProperty.ClipHorizontal, local.clipHorizontal, source);
 		if ((changed & std.Diff.bit(\LayoutStyle.clipVertical)) != 0) result.setBoolean(StyleProperty.ClipVertical,

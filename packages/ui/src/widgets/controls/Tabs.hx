@@ -1,4 +1,5 @@
 package haxeon.ui.widgets.controls;
+import haxeon.ui.CornerRadii;
 import haxeon.ui.core.Child;
 import haxeon.ui.core.ViewRoot;
 import haxeon.ui.style.StyleClass;
@@ -52,8 +53,9 @@ struct Tabs implements Stateful<TabsState> implements Equatable {
 		ThemeRules.rule(ThemeRules.select(Button.Kind, HeaderClass), [
 			StyleValue.numberToken(StyleProperty.FontSize, \ThemeTokens.tabHeaderFontSize),
 			StyleValue.background(ThemeRules.Clear),
-			StyleValue.padding(Insets(10.0, 6.0, 10.0, 6.0))
-		].concat(StyleValue.radiusAll(0.0))),
+			StyleValue.padding(Insets(10.0, 6.0, 10.0, 6.0)),
+			StyleValue.radius(CornerRadii.all(0.0))
+		]),
 		ThemeRules.background(Button.Kind, \ThemeTokens.surfaceHover, HeaderClass, StyleState.Hovered),
 		ThemeRules.background(Button.Kind, \ThemeTokens.surfaceRaised, HeaderClass, StyleState.Selected),
 		ThemeRules.clearBackground(Button.Kind, HeaderClass, StyleState.Disabled),

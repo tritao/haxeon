@@ -8,6 +8,7 @@ import nativekit.ffi.NativeKitTypes.SurfaceOptions as NativeSurfaceOptions;
 import nativekit.ffi.NativeKitTypes.WindowOptions as NativeWindowOptions;
 
 import haxeon.platform.NativeKitStatus;
+import haxeon.ui.CornerRadii;
 import haxeon.ui.FontCollection;
 import haxeon.ui.FrameInfo;
 import haxeon.ui.Insets;
@@ -375,8 +376,7 @@ class WindowChromeDemo implements Disposable {
 			padding = Insets(9.0, 10.0, 9.0, 10.0),
 			background = theme.tokens.accent
 		};
-		style.radiusTopLeft = style.radiusTopRight = 4.0;
-		style.radiusBottomLeft = style.radiusBottomRight = 4.0;
+		style.radius = CornerRadii.all(4.0);
 		var button = Button(label, style, action, variant: ButtonVariant.Primary);
 		return button;
 	}

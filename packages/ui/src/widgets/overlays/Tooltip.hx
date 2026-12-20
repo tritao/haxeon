@@ -48,8 +48,9 @@ struct Tooltip implements Stateful<TooltipState> implements Equatable {
 			StyleValue.colorToken(StyleProperty.TextColor, \ThemeTokens.textPrimary),
 			StyleValue.colorToken(StyleProperty.ShadowColor, \ThemeTokens.selectionPopupShadow),
 			StyleValue.number(StyleProperty.ShadowOffsetY, 2.0),
-			StyleValue.shadowBlur(3.0)
-		].concat(StyleValue.radiusAllToken(\ThemeTokens.radiusSmall)))
+			StyleValue.shadowBlur(3.0),
+			StyleValue.radiusToken(\ThemeTokens.radiusSmall)
+		])
 	];
 
 	/** Hosts without a hovering pointer (touch) turn this off; a tooltip then draws only its anchor. */

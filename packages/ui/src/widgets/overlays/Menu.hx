@@ -1,5 +1,6 @@
 package haxeon.ui.widgets.overlays;
 
+import haxeon.ui.CornerRadii;
 import haxeon.ui.style.StyleType;
 
 import haxeon.ui.core.Stateful;
@@ -49,8 +50,9 @@ struct Menu implements Stateful<MenuState> implements Equatable {
 			StyleValue.width(LayoutAxis.grow()),
 			StyleValue.height(LayoutAxis.fit(30.0)),
 			StyleValue.padding(Insets(12.0, 5.0, 12.0, 5.0)),
-			StyleValue.background(ThemeRules.Clear)
-		].concat(StyleValue.radiusAll(4.0))),
+			StyleValue.background(ThemeRules.Clear),
+			StyleValue.radius(CornerRadii.all(4.0))
+		]),
 		ThemeRules.clearBackground(Button.Kind, ItemClass, StyleState.Disabled),
 		ThemeRules.background(Button.Kind, \ThemeTokens.surfaceHover, ItemClass, StyleState.Hovered),
 		ThemeRules.background(Button.Kind, \ThemeTokens.surfaceHover, ItemClass, StyleState.Focused),
@@ -278,11 +280,11 @@ struct Menu implements Stateful<MenuState> implements Equatable {
 				state.pointerSelection = false;
 				var target = itemIds[next];
 				var targetGeometry = itemGeometry[next];
-				var viewportGeometry = viewportGeometry;
-				if (targetGeometry != null && viewportGeometry != null) {
+				var viewport = viewportGeometry;
+				if (targetGeometry != null && viewport != null) {
 					var bounds = targetGeometry.viewportBounds();
-					var top = viewportGeometry.viewportToLocalY(bounds.x, bounds.y);
-					var bottom = viewportGeometry.viewportToLocalY(bounds.x + bounds.width, bounds.y + bounds.height);
+					var top = viewport.viewportToLocalY(bounds.x, bounds.y);
+					var bottom = viewport.viewportToLocalY(bounds.x + bounds.width, bounds.y + bounds.height);
 					var offset = state.scroll.offsetY;
 					if (top < 0.0) offset += top;
 					else if (bottom > state.scroll.viewportHeight) offset += bottom

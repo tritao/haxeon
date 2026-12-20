@@ -16,6 +16,7 @@ import haxeon.ui.style.StyleProperty.StyleInsetsProperty;
 import haxeon.ui.style.StyleProperty.StyleIntegerProperty;
 import haxeon.ui.style.StyleProperty.StyleNumberProperty;
 import haxeon.ui.style.StyleProperty.StylePropertyBase;
+import haxeon.ui.style.StyleProperty.StyleRadiiProperty;
 import haxeon.ui.style.StyleProperty.StyleTransformProperty;
 import haxeon.ui.style.StyleProperty.StyleTypedProperty;
 import haxeon.ui.style.StyleProperty.StyleValueKind;
@@ -79,6 +80,7 @@ class StyleValue {
 
 	internal static inline function colorOf(value:StyleValue):Color return (cast value:StyleColorValue).value;
 	internal static inline function insetsOf(value:StyleValue):Insets return (cast value:StyleInsetsValue).value;
+	internal static inline function radiiOf(value:StyleValue):CornerRadii return (cast value:StyleRadiiValue).value;
 	internal static inline function axisOf(value:StyleValue):LayoutAxis return (cast value:StyleAxisValue).value;
 	internal static inline function matrixOf(value:StyleValue):Transform2D return (cast value:StyleTransformValue)
 		.value;
@@ -162,14 +164,9 @@ class StyleValue {
 	public static function insetsToken(property:StyleInsetsProperty, token:KeyPath<ThemeTokens, Insets>):StyleValue
 		return StyleInsetsTokenValue(property, token);
 
-	/** Sets all four corner radii to the theme token `token`. */
-	public static function radiusAllToken(token:KeyPath<ThemeTokens, Float>):Array<StyleValue>
-		return [
-			numberToken(StyleProperty.RadiusTopLeft, token),
-			numberToken(StyleProperty.RadiusTopRight, token),
-			numberToken(StyleProperty.RadiusBottomRight, token),
-			numberToken(StyleProperty.RadiusBottomLeft, token)
-		];
+	/** Sets `StyleProperty.Radius`: every corner to the theme token `token`. */
+	public static function radiusToken(token:KeyPath<ThemeTokens, Float>):StyleValue
+		return StyleRadiusTokenValue(token);
 
 	/** Sets the transform property `property`. */
 	public static function matrix(property:StyleTransformProperty, value:Transform2D):StyleValue
@@ -239,18 +236,9 @@ class StyleValue {
 	public static function paddingSymmetric(horizontal:Float, vertical:Float):StyleValue
 		return padding(Insets(horizontal, vertical, horizontal, vertical));
 
-	/** Sets one corner's radius, `property` being one of the `Radius` properties. */
-	public static function radius(property:StyleNumberProperty, value:Float):StyleValue
-		return StyleFloatValue(property, value);
-
-	/** Sets all four corner radii to `value`. */
-	public static function radiusAll(value:Float):Array<StyleValue>
-		return [
-			radius(StyleProperty.RadiusTopLeft, value),
-			radius(StyleProperty.RadiusTopRight, value),
-			radius(StyleProperty.RadiusBottomRight, value),
-			radius(StyleProperty.RadiusBottomLeft, value)
-		];
+	/** Sets `StyleProperty.Radius`. */
+	public static function radius(value:CornerRadii):StyleValue
+		return StyleRadiiValue(StyleProperty.Radius, value);
 
 	/** Sets `StyleProperty.TextColor`. */
 	public static function textColor(value:Color):StyleValue
@@ -401,6 +389,22 @@ private class StyleInsetsValue extends StyleValue {
 	override public function sameAs(other:StyleValue):Bool
 		return other != null && property == other.property && (other is StyleInsetsValue)
 			&& std.Equality.equals(value, (cast other:StyleInsetsValue).value);
+}
+
+private class StyleRadiiValue extends StyleValue {
+	public function new(property:StyleRadiiProperty, public final value:CornerRadii) {
+		super(property);
+	}
+	override function writeTo(style:StyleBuilder, source:Null<StyleSource>):Void
+		style.setRadii(cast property, value, source);
+	override public function inspect():Dynamic return value;
+	override public function sameAs(other:StyleValue):Bool
+		return other != null && property == other.property && (other is StyleRadiiValue)
+			&& std.Equality.equals(value, (cast other:StyleRadiiValue).value);
+	override public function interpolateTo(other:StyleValue, amount:Float):StyleValue {
+		if (other.property != property) throw Exception("Style property does not support interpolation");
+		return StyleRadiiValue(cast property, value.interpolate(StyleValue.radiiOf(other), amount));
+	}
 }
 
 private class StyleAxisValue extends StyleValue {
@@ -657,6 +661,22 @@ private class StyleFontWeightTokenValue extends StyleValue {
 	override public function sameAs(other:StyleValue):Bool
 		return other != null && property == other.property && (other is StyleFontWeightTokenValue)
 			&& token == (cast other:StyleFontWeightTokenValue).token;
+}
+
+private class StyleRadiusTokenValue extends StyleValue {
+	public function new(public final token:KeyPath<ThemeTokens, Float>) {
+		super(StyleProperty.Radius);
+	}
+	override function writeTo(style:StyleBuilder, source:Null<StyleSource>):Void
+		style.setRadii(StyleProperty.Radius, CornerRadii.all(token.get(style.themeTokens())), source);
+	override function readTokens(tokens:ThemeTokens, values:Null<Array<Float>>):Void {
+		var radius = token.get(tokens);
+		if (values != null) values.push(radius);
+	}
+	override public function inspect():Dynamic return token;
+	override public function sameAs(other:StyleValue):Bool
+		return other != null && property == other.property && (other is StyleRadiusTokenValue)
+			&& token == (cast other:StyleRadiusTokenValue).token;
 }
 
 private class StyleInsetsTokenValue extends StyleValue {

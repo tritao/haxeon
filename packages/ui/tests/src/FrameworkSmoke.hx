@@ -1,5 +1,6 @@
 // The smoke opens windows and native surfaces, which a Wasm test run has none of.
 #if !wasm
+import haxeon.ui.CornerRadii;
 import haxeon.ui.style.StyleType;
 import haxeon.ui.widgets.text.TextField.TextFieldState;
 import DockVariantRootTests.DockVariantRootMain;
@@ -1826,10 +1827,7 @@ class FrameworkSmoke {
 		shadowStyleBuilder.setNumber(StyleProperty.ShadowOffsetY, 3.0, null);
 		shadowStyleBuilder.setNumber(StyleProperty.ShadowBlur, 9.0, null);
 		shadowStyleBuilder.setNumber(StyleProperty.ShadowSpread, 2.0, null);
-		shadowStyleBuilder.setNumber(StyleProperty.RadiusTopLeft, 3.0, null);
-		shadowStyleBuilder.setNumber(StyleProperty.RadiusTopRight, 5.0, null);
-		shadowStyleBuilder.setNumber(StyleProperty.RadiusBottomRight, 7.0, null);
-		shadowStyleBuilder.setNumber(StyleProperty.RadiusBottomLeft, 9.0, null);
+		shadowStyleBuilder.setRadii(StyleProperty.Radius, CornerRadii(3.0, 5.0, 7.0, 9.0), null);
 		var shadowStyle = shadowStyleBuilder.build();
 		var shadowGeometry = new ResolvedLayoutItem(501,
 			1,
@@ -2902,7 +2900,7 @@ class FrameworkSmoke {
 		if (context.focus.focusedId == null
 			|| menuRoot.children[0].style.background.alpha != 0.0 || (menuGeometry.x
 			- (dialogFrame.width - menuGeometry.width - 8.0).clamp(8.0, 32.0)).abs() > 0.1 || menuGeometry.y != 24.0
-			|| menuRoot.children[1].style.radiusTopLeft != 6.0)
+			|| menuRoot.children[1].style.radius.topLeft != 6.0)
 			throw new Exception('Menu at ${menuGeometry.x}, ${menuGeometry.y} (${menuGeometry.width} wide) in a ${dialogFrame.width} frame (check 74)');
 		context.key(UiEventKind.KeyDown, UiKey.Enter);
 		var disabledMenuPresent = false;

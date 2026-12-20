@@ -1,4 +1,5 @@
 package haxeon.ui.widgets.overlays;
+import haxeon.ui.CornerRadii;
 import haxeon.ui.core.ViewRoot;
 import haxeon.ui.style.StyleIdentity;
 import haxeon.ui.style.StyleType;
@@ -46,8 +47,9 @@ class Popup implements View {
 	public static final Rules:Array<StyleRule> = [
 		ThemeRules.rule(ThemeRules.select(ContentType), [
 			StyleValue.padding(Insets(8.0, 8.0, 8.0, 8.0)),
-			StyleValue.colorToken(StyleProperty.Background, \ThemeTokens.surface)
-		].concat(StyleValue.radiusAll(5.0))),
+			StyleValue.colorToken(StyleProperty.Background, \ThemeTokens.surface),
+			StyleValue.radius(CornerRadii.all(5.0))
+		]),
 		ThemeRules.background(BackdropType, \ThemeTokens.overlayBackdrop)
 	];
 
@@ -207,10 +209,7 @@ class Popup implements View {
 				edited.setColor(StyleProperty.BorderColor, context.theme.tokens.border, source);
 				edited.setNumber(StyleProperty.BorderWidth, 1.0, source);
 				edited.setInsets(StyleProperty.Padding, panelStyle.padding, source);
-				edited.setNumber(StyleProperty.RadiusTopLeft, 6.0, source);
-				edited.setNumber(StyleProperty.RadiusTopRight, 6.0, source);
-				edited.setNumber(StyleProperty.RadiusBottomRight, 6.0, source);
-				edited.setNumber(StyleProperty.RadiusBottomLeft, 6.0, source);
+				edited.setRadii(StyleProperty.Radius, CornerRadii.all(6.0), source);
 				edited.setColor(StyleProperty.ShadowColor, context.theme.tokens.selectionPopupShadow, source);
 				edited.setNumber(StyleProperty.ShadowOffsetY, 6.0, source);
 				edited.setNumber(StyleProperty.ShadowBlur, 20.0, source);

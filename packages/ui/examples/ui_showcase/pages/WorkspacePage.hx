@@ -2,6 +2,7 @@ package pages;
 
 import UiExplorer;
 import haxeon.ui.Color;
+import haxeon.ui.CornerRadii;
 import haxeon.ui.Insets;
 import haxeon.ui.LayoutAxis;
 import haxeon.ui.LayoutStyle;
@@ -65,10 +66,7 @@ class WorkspacePage {
 			height = LayoutAxis.fixed(560.0),
 			background = explorer.state.lightTheme
 				? UiExplorer.color(0.92, 0.94, 0.98) : UiExplorer.color(0.07, 0.10, 0.16),
-			radiusTopLeft = 7.0,
-			radiusTopRight = 7.0,
-			radiusBottomLeft = 7.0,
-			radiusBottomRight = 7.0,
+			radius = CornerRadii.all(7.0),
 			clipHorizontal = true,
 			clipVertical = true
 		};
@@ -97,20 +95,14 @@ class WorkspacePage {
 			padding = Insets(pad, pad, pad, pad),
 			childGap = 10.0,
 			background = cardBg,
-			radiusTopLeft = radius,
-			radiusTopRight = radius,
-			radiusBottomLeft = radius,
-			radiusBottomRight = radius
+			radius = CornerRadii.all(radius)
 		};
 
 		var accentBarStyle = LayoutStyle {
 			width = LayoutAxis.grow(),
 			height = LayoutAxis.fixed(6.0),
 			background = state.enabled ? accent : explorer.paletteMuted(),
-			radiusTopLeft = 3.0,
-			radiusTopRight = 3.0,
-			radiusBottomLeft = 3.0,
-			radiusBottomRight = 3.0
+			radius = CornerRadii.all(3.0)
 		};
 
 		var tagItems:Array<Keyed> = [];
@@ -120,10 +112,7 @@ class WorkspacePage {
 			var pillStyle = LayoutStyle {
 				padding = Insets(8.0, 3.0, 8.0, 3.0),
 				background = light ? UiExplorer.color(0.90, 0.93, 0.98) : UiExplorer.color(0.18, 0.23, 0.34),
-				radiusTopLeft = 10.0,
-				radiusTopRight = 10.0,
-				radiusBottomLeft = 10.0,
-				radiusBottomRight = 10.0
+				radius = CornerRadii.all(10.0)
 			};
 			tagItems.push(Keyed('tag-$index',
 				Padding(Text(tagText, null, null, TextStyleOverride(null, 11.0, null, null, null, TextWrap.None)),

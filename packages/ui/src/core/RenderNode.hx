@@ -1575,8 +1575,7 @@ class RenderNode {
 		| std.Diff.bit(\NodeStyle.overlay) | std.Diff.bit(\NodeStyle.clipHorizontal)
 		| std.Diff.bit(\NodeStyle.clipVertical) | std.Diff.bit(\NodeStyle.visible);
 	static final StylePaintFields:Int = StyleHitFields | std.Diff.bit(\NodeStyle.background)
-		| std.Diff.bit(\NodeStyle.radiusTopLeft) | std.Diff.bit(\NodeStyle.radiusTopRight)
-		| std.Diff.bit(\NodeStyle.radiusBottomRight) | std.Diff.bit(\NodeStyle.radiusBottomLeft);
+		| std.Diff.bit(\NodeStyle.radius);
 	static final StyleTransformFields:Int = std.Diff.bit(\NodeStyle.transform)
 		| std.Diff.bit(\NodeStyle.transformOriginX) | std.Diff.bit(\NodeStyle.transformOriginY);
 

@@ -1,5 +1,6 @@
 package audiolab;
 
+import haxeon.ui.CornerRadii;
 import haxeon.ui.style.StyleClass;
 import haxeon.ui.Canvas;
 import haxeon.ui.Color;
@@ -422,7 +423,7 @@ class AudioLabView implements View {
 			childGap = 10.0,
 			background = panel
 		};
-		style.radiusTopLeft = style.radiusTopRight = style.radiusBottomLeft = style.radiusBottomRight = 10.0;
+		style.radius = CornerRadii.all(10.0);
 		return style;
 	}
 

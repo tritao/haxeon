@@ -1,4 +1,5 @@
 package haxeon.ui.widgets.navigation;
+import haxeon.ui.CornerRadii;
 import haxeon.ui.core.ViewRoot;
 import haxeon.ui.style.StyleType;
 
@@ -177,8 +178,7 @@ struct BottomSheet implements Stateful<SheetMotion> implements Equatable {
 			height = LayoutAxis.fit(0.0, maxHeight),
 			direction = LayoutDirection.TopToBottom,
 			background = NavUi.surface,
-			radiusTopLeft = 16.0,
-			radiusTopRight = 16.0,
+			radius = CornerRadii.top(16.0),
 			clipVertical = true,
 			clipHorizontal = true,
 			transform = Transform2D.translation(0.0, (1.0 - progress) * maxHeight + motion.dragY)
@@ -240,10 +240,7 @@ struct BottomSheet implements Stateful<SheetMotion> implements Equatable {
 			width = LayoutAxis.fixed(36.0),
 			height = LayoutAxis.fixed(4.0),
 			background = NavUi.rgb(0xd0d3da),
-			radiusTopLeft = 2.0,
-			radiusTopRight = 2.0,
-			radiusBottomLeft = 2.0,
-			radiusBottomRight = 2.0
+			radius = CornerRadii.all(2.0)
 		};
 		header.add(NavUi.child(context, "bar", HandleType, barStyle));
 		return header;

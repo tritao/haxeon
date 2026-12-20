@@ -5,6 +5,7 @@ import ExplorerPage;
 import UiExplorer;
 import components.SectionHeader;
 import components.ShowcaseKit;
+import haxeon.ui.CornerRadii;
 import haxeon.ui.Insets;
 import haxeon.ui.LayoutAxis;
 import haxeon.ui.LayoutStyle;
@@ -59,8 +60,7 @@ struct CatalogSidebar implements Component implements Equatable {
 			childGap = 8.0,
 			background = tokens.surfaceSunken
 		};
-		searchStyle.radiusTopLeft = searchStyle.radiusTopRight = 6.0;
-		searchStyle.radiusBottomLeft = searchStyle.radiusBottomRight = 6.0;
+		searchStyle.radius = CornerRadii.all(6.0);
 		var search = SearchField(explorer.state.searchText, value -> {
 			explorer.state.searchText = value;
 		}, searchStyle, "Search…", label: "Search components");
@@ -137,8 +137,7 @@ struct CatalogSidebar implements Component implements Equatable {
 			height = LayoutAxis.fit(),
 			background = tokens.surfaceSunken
 		};
-		badgeStyle.radiusTopLeft = badgeStyle.radiusTopRight = 4.0;
-		badgeStyle.radiusBottomLeft = badgeStyle.radiusBottomRight = 4.0;
+		badgeStyle.radius = CornerRadii.all(4.0);
 		return Padding(Text("Desktop", null, tokens.textSecondary, null, TextRole.Caption),
 			Insets(6.0, 2.0, 6.0, 2.0), badgeStyle);
 	}

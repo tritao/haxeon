@@ -35,7 +35,7 @@ struct SearchField implements Stateful<ChosenValue<String>> implements Equatable
 	public static final Rules:Array<StyleRule> = [
 		// The field's corners are a combo box trigger's, so the two look alike side by side.
 		ThemeRules.rule(ThemeRules.select(TextField.Kind, InputClass),
-			StyleValue.radiusAllToken(\ThemeTokens.radiusMedium))
+			[StyleValue.radiusToken(\ThemeTokens.radiusMedium)])
 	];
 
 

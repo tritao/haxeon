@@ -30,6 +30,7 @@ internal enum abstract StyleValueKind(Int) {
 	var DecorationsValue = 14;
 	var EffectsValue = 15;
 	var MaskValue = 16;
+	var RadiiValue = 17;
 }
 
 /** Which record of a computed style holds a property's value. */
@@ -50,7 +51,7 @@ internal enum abstract StyleRecord(Int) {
  */
 class StylePropertyBase {
 	/** How many properties there are. */
-	static inline var Count:Int = 61;
+	static inline var Count:Int = 58;
 
 	static var nextSlot:Int = 0;
 
@@ -382,25 +383,11 @@ class StyleProperty {
 		\StyleBuilder.values.node.background, \ComputedStyle.values.node.background, StyleRecord.Node,
 		std.Diff.bit(\NodeStyle.background), Color.rgba(0.0, 0.0, 0.0, 0.0), false, StyleImpact.Paint, true);
 
-	/** The top-left corner radius. */
-	public static final RadiusTopLeft:StyleNumberProperty = StyleNumberProperty("radiusTopLeft",
-		\StyleBuilder.values.node.radiusTopLeft, \ComputedStyle.values.node.radiusTopLeft, StyleRecord.Node,
-		std.Diff.bit(\NodeStyle.radiusTopLeft), 0.0, false, StyleImpact.Paint, true);
-
-	/** The top-right corner radius. */
-	public static final RadiusTopRight:StyleNumberProperty = StyleNumberProperty("radiusTopRight",
-		\StyleBuilder.values.node.radiusTopRight, \ComputedStyle.values.node.radiusTopRight, StyleRecord.Node,
-		std.Diff.bit(\NodeStyle.radiusTopRight), 0.0, false, StyleImpact.Paint, true);
-
-	/** The bottom-right corner radius. */
-	public static final RadiusBottomRight:StyleNumberProperty = StyleNumberProperty("radiusBottomRight",
-		\StyleBuilder.values.node.radiusBottomRight, \ComputedStyle.values.node.radiusBottomRight, StyleRecord.Node,
-		std.Diff.bit(\NodeStyle.radiusBottomRight), 0.0, false, StyleImpact.Paint, true);
-
-	/** The bottom-left corner radius. */
-	public static final RadiusBottomLeft:StyleNumberProperty = StyleNumberProperty("radiusBottomLeft",
-		\StyleBuilder.values.node.radiusBottomLeft, \ComputedStyle.values.node.radiusBottomLeft, StyleRecord.Node,
-		std.Diff.bit(\NodeStyle.radiusBottomLeft), 0.0, false, StyleImpact.Paint, true);
+	/** The box's corner radii, which its background, border and clip follow. Square by default. */
+	public static final Radius:StyleRadiiProperty = StyleRadiiProperty("radius", \StyleBuilder.values.node.radius,
+		\ComputedStyle.values.node.radius, StyleRecord.Node, std.Diff.bit(\NodeStyle.radius), CornerRadii.all(0.0),
+		false,
+		StyleImpact.Paint);
 
 	/** Whether children are clipped at the box's left and right edges. */
 	public static final ClipHorizontal:StyleBooleanProperty = StyleBooleanProperty("clipHorizontal",
@@ -625,8 +612,7 @@ class StyleProperty {
 			baseProperty(RowGap), baseProperty(ColumnGap), baseProperty(AlignSelf),
 			baseProperty(PositionX), baseProperty(PositionY), baseProperty(ZIndex),
 			baseProperty(Overlay), baseProperty(ClipToParent), baseProperty(Padding), baseProperty(ChildGap),
-			baseProperty(Background), baseProperty(RadiusTopLeft), baseProperty(RadiusTopRight),
-			baseProperty(RadiusBottomRight), baseProperty(RadiusBottomLeft),
+			baseProperty(Background), baseProperty(Radius),
 			baseProperty(ClipHorizontal), baseProperty(ClipVertical), baseProperty(Visible),
 			baseProperty(Transform), baseProperty(TransformOriginX), baseProperty(TransformOriginY),
 			baseProperty(TextColor), baseProperty(FontSize),
@@ -717,6 +703,34 @@ class StyleInsetsProperty extends StylePropertyBase {
 	override function probe():Null<StyleValue>
 		return StyleValue.insets(this, Insets(defaultValue.left + 1.0, defaultValue.top, defaultValue.right,
 			defaultValue.bottom));
+}
+
+/** A property holding `CornerRadii`, such as `Radius`; transitions interpolate it corner by corner. */
+class StyleRadiiProperty extends StylePropertyBase {
+	/** The value when no rule sets the property. */
+	public final defaultValue:CornerRadii;
+
+	internal final writePath:WritableKeyPath<StyleBuilder, CornerRadii>;
+	internal final readPath:KeyPath<ComputedStyle, CornerRadii>;
+
+	internal function new(name:String, write:WritableKeyPath<StyleBuilder, CornerRadii>,
+			read:KeyPath<ComputedStyle, CornerRadii>, record:StyleRecord, bit:Int, defaultValue:CornerRadii,
+			inherited:Bool, impact:StyleImpact) {
+		super(RadiiValue, name, record, bit, inherited, impact, true);
+		this.defaultValue = defaultValue;
+		writePath = write;
+		readPath = read;
+	}
+
+	override internal function declarationIn(style:ComputedStyle):StyleValue
+		return StyleValue.radius(readPath.get(style));
+
+	override internal function declarationInBuilder(builder:StyleBuilder):StyleValue
+		return StyleValue.radius(writePath.get(builder));
+
+	override function probe():Null<StyleValue>
+		return StyleValue.radius(CornerRadii(defaultValue.topLeft + 1.0, defaultValue.topRight,
+			defaultValue.bottomRight, defaultValue.bottomLeft));
 }
 
 /** A property holding a `LayoutAxis`, such as `Width`. Held as `StyleNumberProperty` describes. */

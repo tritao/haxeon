@@ -9,6 +9,7 @@ import components.LiveCaption;
 import components.LiveCaption.LiveReading;
 import haxeon.ui.Canvas;
 import haxeon.ui.Color;
+import haxeon.ui.CornerRadii;
 import haxeon.ui.Image;
 import haxeon.ui.Insets;
 import haxeon.ui.LayoutAxis;
@@ -110,8 +111,7 @@ class GraphicsPage {
 			height = LayoutAxis.fixed((explorer.height * 0.42).clamp(340.0, 520.0)),
 			background = Color.rgba(0.035, 0.055, 0.09, 1.0)
 		};
-		style.radiusTopLeft = style.radiusTopRight = 6.0;
-		style.radiusBottomLeft = style.radiusBottomRight = 6.0;
+		style.radius = CornerRadii.all(6.0);
 		style.clipToParent = true;
 		return style;
 	}
@@ -350,8 +350,7 @@ class GraphicsPage {
 			background = explorer.state.lightTheme
 				? UiExplorer.color(0.93, 0.95, 0.98) : UiExplorer.color(0.07, 0.10, 0.16)
 		};
-		style.radiusTopLeft = style.radiusTopRight = 6.0;
-		style.radiusBottomLeft = style.radiusBottomRight = 6.0;
+		style.radius = CornerRadii.all(6.0);
 		style.clipToParent = true;
 		return style;
 	}

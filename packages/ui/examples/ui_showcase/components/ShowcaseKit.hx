@@ -2,6 +2,7 @@ package components;
 
 import UiExplorer;
 import haxeon.ui.Color;
+import haxeon.ui.CornerRadii;
 import haxeon.ui.Insets;
 import haxeon.ui.LayoutAxis;
 import haxeon.ui.LayoutStyle;
@@ -26,8 +27,7 @@ import haxeon.ui.widgets.text.TextField;
 			padding = Insets(11.0, 8.0, 11.0, 8.0),
 			background = explorer.context.buildContext.theme.tokens.surfaceSunken
 		};
-		style.radiusTopLeft = style.radiusTopRight = 5.0;
-		style.radiusBottomLeft = style.radiusBottomRight = 5.0;
+		style.radius = CornerRadii.all(5.0);
 		return TextField(explorer.state.controls.nameValue, value -> {
 			explorer.state.controls.nameValue = value;
 		}, style, "Display name");
@@ -40,8 +40,7 @@ import haxeon.ui.widgets.text.TextField;
 			padding = Insets(11.0, 8.0, 11.0, 8.0),
 			background = explorer.context.buildContext.theme.tokens.surfaceSunken
 		};
-		style.radiusTopLeft = style.radiusTopRight = 5.0;
-		style.radiusBottomLeft = style.radiusBottomRight = 5.0;
+		style.radius = CornerRadii.all(5.0);
 		return TextField(explorer.state.controls.notesValue, value -> {
 			explorer.state.controls.notesValue = value;
 		}, style, "Multilingual notes", multiline: true);
@@ -72,8 +71,7 @@ import haxeon.ui.widgets.text.TextField;
 
 	public static function buttonStyle():LayoutStyle {
 		var style = LayoutStyle {height = LayoutAxis.fixed(38.0), padding = Insets(12.0, 9.0, 12.0, 9.0)};
-		style.radiusTopLeft = style.radiusTopRight = 5.0;
-		style.radiusBottomLeft = style.radiusBottomRight = 5.0;
+		style.radius = CornerRadii.all(5.0);
 		return style;
 	}
 
@@ -93,8 +91,7 @@ import haxeon.ui.widgets.text.TextField;
 			childGap = 10.0,
 			background = explorer.context.buildContext.theme.tokens.surface
 		};
-		style.radiusTopLeft = style.radiusTopRight = 7.0;
-		style.radiusBottomLeft = style.radiusBottomRight = 7.0;
+		style.radius = CornerRadii.all(7.0);
 		return style;
 	}
 
@@ -132,8 +129,7 @@ import haxeon.ui.widgets.text.TextField;
 			padding = Insets(10.0, 10.0, 10.0, 10.0),
 			background = background
 		};
-		style.radiusTopLeft = style.radiusTopRight = 5.0;
-		style.radiusBottomLeft = style.radiusBottomRight = 5.0;
+		style.radius = CornerRadii.all(5.0);
 		return Padding(Text(label, null, color(1.0, 1.0, 1.0)),
 			Insets(10.0, 10.0, 10.0, 10.0),
 			style);

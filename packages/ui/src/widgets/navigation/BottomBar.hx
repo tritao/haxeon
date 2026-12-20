@@ -1,4 +1,5 @@
 package haxeon.ui.widgets.navigation;
+import haxeon.ui.CornerRadii;
 import haxeon.ui.core.Component;
 import haxeon.ui.core.ViewRoot;
 import haxeon.ui.style.StyleType;
@@ -153,10 +154,7 @@ struct BottomBar implements Component implements Equatable {
 			height = LayoutAxis.fixed(30.0),
 			childAlignX = LayoutAlignmentX.Center,
 			childDistribution = LayoutDistribution.Center,
-			radiusTopLeft = 15.0,
-			radiusTopRight = 15.0,
-			radiusBottomLeft = 15.0,
-			radiusBottomRight = 15.0,
+			radius = CornerRadii.all(15.0),
 			background = active ? Color.rgba(accent.red, accent.green, accent.blue, 0.14) : NavUi.transparent
 		};
 		var iconBox = NavUi.child(context, "icon-box", IconBoxType, iconBoxStyle);
@@ -176,10 +174,7 @@ struct BottomBar implements Component implements Equatable {
 				childDistribution = LayoutDistribution.Center,
 				direction = LayoutDirection.LeftToRight,
 				background = context.theme.tokens.danger,
-				radiusTopLeft = 8.0,
-				radiusTopRight = 8.0,
-				radiusBottomLeft = 8.0,
-				radiusBottomRight = 8.0
+				radius = CornerRadii.all(8.0)
 			};
 			var badge = NavUi.child(context, "badge", BadgeType, badgeStyle);
 			badge.hitTestSelf = false;

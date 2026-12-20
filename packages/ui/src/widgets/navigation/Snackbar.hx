@@ -1,4 +1,5 @@
 package haxeon.ui.widgets.navigation;
+import haxeon.ui.CornerRadii;
 import haxeon.ui.core.Component;
 import haxeon.ui.core.ViewRoot;
 import haxeon.ui.style.StyleType;
@@ -67,10 +68,7 @@ struct Snackbar implements Component implements Equatable {
 		rootStyle.height = LayoutAxis.fixed(48.0);
 		rootStyle.childGap = 12.0;
 		rootStyle.background = NavUi.text;
-		rootStyle.radiusTopLeft = 8.0;
-		rootStyle.radiusTopRight = 8.0;
-		rootStyle.radiusBottomLeft = 8.0;
-		rootStyle.radiusBottomRight = 8.0;
+		rootStyle.radius = CornerRadii.all(8.0);
 		var node = NavUi.box(context, id, Kind, styleId, rootStyle);
 		node.semantics = Semantics(AccessibilityRole.Group, text);
 		var message = NavUi.label(context, "text", text, 14.0, NavUi.white);

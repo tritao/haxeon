@@ -1,4 +1,5 @@
 package haxeon.ui.widgets.controls;
+import haxeon.ui.CornerRadii;
 import haxeon.ui.core.ViewRoot;
 import haxeon.ui.style.StyleClass;
 import haxeon.ui.style.StyleIdentity;
@@ -65,8 +66,9 @@ internal struct SelectionPopup<T:Equatable> implements Stateful<SelectionPopupSc
 			StyleValue.borderWidth(1.0),
 			StyleValue.colorToken(StyleProperty.ShadowColor, \ThemeTokens.selectionPopupShadow),
 			StyleValue.number(StyleProperty.ShadowOffsetY, 3.0),
-			StyleValue.shadowBlur(8.0)
-		].concat(StyleValue.radiusAllToken(\ThemeTokens.radiusMedium)))
+			StyleValue.shadowBlur(8.0),
+			StyleValue.radiusToken(\ThemeTokens.radiusMedium)
+		])
 	];
 
 	static final OptionClasses = [OptionClass];
@@ -118,8 +120,7 @@ internal struct SelectionPopup<T:Equatable> implements Stateful<SelectionPopupSc
 		dropdownStyle.clipToParent = false;
 		dropdownStyle.padding = Insets(4.0, 4.0, 4.0, 4.0);
 		dropdownStyle.childGap = 2.0;
-		dropdownStyle.radiusTopLeft = dropdownStyle.radiusTopRight = 5.0;
-		dropdownStyle.radiusBottomLeft = dropdownStyle.radiusBottomRight = 5.0;
+		dropdownStyle.radius = CornerRadii.all(5.0);
 		var dropdownIdentity = StyleIdentity(Kind, "options");
 		var dropdownComputed = context.resolveStyled(dropdownId, dropdownIdentity, dropdownStyle);
 		var dropdown = context.createResolvedNode(dropdownId, LayoutVisualKind.Box, dropdownComputed.toNodeStyle());

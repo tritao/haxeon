@@ -2,6 +2,7 @@ package pages;
 
 import UiExplorer;
 import haxeon.ui.Color;
+import haxeon.ui.CornerRadii;
 import haxeon.ui.Insets;
 import haxeon.ui.LayoutAxis;
 import haxeon.ui.LayoutStyle;
@@ -121,10 +122,7 @@ class ListsPage {
 			height = LayoutAxis.fixed(330.0),
 			background = explorer.state.lightTheme
 				? UiExplorer.color(0.95, 0.97, 1.0) : UiExplorer.color(0.08, 0.11, 0.17),
-			radiusTopLeft = 6.0,
-			radiusTopRight = 6.0,
-			radiusBottomLeft = 6.0,
-			radiusBottomRight = 6.0
+			radius = CornerRadii.all(6.0)
 		};
 
 		var table = TableView(sorted.length, state.tableColumns, 34.0, (row, column) -> {
@@ -181,10 +179,7 @@ class ListsPage {
 			height = LayoutAxis.fixed(330.0),
 			background = explorer.state.lightTheme
 				? UiExplorer.color(0.95, 0.97, 1.0) : UiExplorer.color(0.08, 0.11, 0.17),
-			radiusTopLeft = 6.0,
-			radiusTopRight = 6.0,
-			radiusBottomLeft = 6.0,
-			radiusBottomRight = 6.0
+			radius = CornerRadii.all(6.0)
 		};
 		var tree = TreeView(model, viewportStyle, null, 330.0,
 			selectedKey: state.treeSelectedKey,
@@ -221,10 +216,7 @@ class ListsPage {
 			height = LayoutAxis.fixed(330.0),
 			background = explorer.state.lightTheme
 				? UiExplorer.color(0.95, 0.97, 1.0) : UiExplorer.color(0.08, 0.11, 0.17),
-			radiusTopLeft = 6.0,
-			radiusTopRight = 6.0,
-			radiusBottomLeft = 6.0,
-			radiusBottomRight = 6.0
+			radius = CornerRadii.all(6.0)
 		};
 
 		var grid = VirtualGrid(rows, cols, 96.0, 176.0, (row, col) -> {
@@ -242,19 +234,13 @@ class ListsPage {
 				padding = Insets(10.0, 8.0, 10.0, 8.0),
 				childGap = 6.0,
 				background = cardBg,
-				radiusTopLeft = 6.0,
-				radiusTopRight = 6.0,
-				radiusBottomLeft = 6.0,
-				radiusBottomRight = 6.0
+				radius = CornerRadii.all(6.0)
 			};
 			var swatchStyle = LayoutStyle {
 				width = LayoutAxis.fixed(10.0),
 				height = LayoutAxis.fixed(10.0),
 				background = accent,
-				radiusTopLeft = 5.0,
-				radiusTopRight = 5.0,
-				radiusBottomLeft = 5.0,
-				radiusBottomRight = 5.0
+				radius = CornerRadii.all(5.0)
 			};
 			var categories = ["Shader", "Widget", "Layout", "Canvas", "Audio", "Asset"];
 			var category = categories[idx % categories.length];
@@ -471,10 +457,7 @@ private class ShowcaseListModel implements ListViewModel {
 			childAlignX = LayoutAlignmentX.Center,
 			childAlignY = LayoutAlignmentY.Center,
 			background = badgeBg,
-			radiusTopLeft = 4.0,
-			radiusTopRight = 4.0,
-			radiusBottomLeft = 4.0,
-			radiusBottomRight = 4.0
+			radius = CornerRadii.all(4.0)
 		};
 		var titleStyle = LayoutStyle {width = LayoutAxis.grow()};
 		return Row([

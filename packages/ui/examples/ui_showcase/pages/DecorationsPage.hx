@@ -3,6 +3,7 @@ package pages;
 import UiExplorer;
 import haxeon.ui.Canvas;
 import haxeon.ui.Color;
+import haxeon.ui.CornerRadii;
 import haxeon.ui.Insets;
 import haxeon.ui.LayoutAxis;
 import haxeon.ui.LayoutStyle;
@@ -107,8 +108,7 @@ class DecorationsPage {
 			clipToParent = false
 		};
 		if (radius > 0.0) {
-			style.radiusTopLeft = style.radiusTopRight = radius;
-			style.radiusBottomLeft = style.radiusBottomRight = radius;
+			style.radius = CornerRadii.all(radius);
 		}
 		return CanvasView((canvas:Canvas, geometry) -> {
 			var inset = 18.0;

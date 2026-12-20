@@ -1,4 +1,5 @@
 package haxeon.ui.widgets.scroll;
+import haxeon.ui.CornerRadii;
 import haxeon.ui.core.ViewRoot;
 import haxeon.ui.style.StyleEnvironment.ScrollbarVisibility;
 import haxeon.ui.style.StyleIdentity;
@@ -441,8 +442,7 @@ struct ScrollView implements Stateful<ScrollViewState> implements Equatable {
 		thumb.liveSemantics = controller.scrollbarSemantics(vertical);
 		var visualStyle = LayoutStyle();
 		visualStyle.positioning = LayoutPositioning.Absolute;
-		visualStyle.radiusTopLeft = visualStyle.radiusTopRight = 5.0;
-		visualStyle.radiusBottomLeft = visualStyle.radiusBottomRight = 5.0;
+		visualStyle.radius = CornerRadii.all(5.0);
 		var visual = context.createNode(context.rootId(name + "-scrollbar-thumb-visual"),
 			LayoutVisualKind.Box, visualStyle);
 		visual.hitTestSelf = false;
@@ -452,8 +452,7 @@ struct ScrollView implements Stateful<ScrollViewState> implements Equatable {
 		// takes input elsewhere, so buttons beside the scrollbar remain reachable.
 		track.hitTestSelf = false;
 		var railStyle = LayoutStyle {positioning = LayoutPositioning.Absolute};
-		railStyle.radiusTopLeft = railStyle.radiusTopRight = ScrollbarHitWidth * 0.5;
-		railStyle.radiusBottomLeft = railStyle.radiusBottomRight = ScrollbarHitWidth * 0.5;
+		railStyle.radius = CornerRadii.all(ScrollbarHitWidth * 0.5);
 		railStyle.width = vertical ? LayoutAxis.fixed(ScrollbarHitWidth) : LayoutAxis.grow();
 		railStyle.height = vertical ? LayoutAxis.grow() : LayoutAxis.fixed(ScrollbarHitWidth);
 		if (vertical) railStyle.positionX = ThumbPadding;

@@ -3,6 +3,7 @@ package pages;
 import UiExplorer;
 import components.ShowcaseKit;
 import haxeon.ui.Color;
+import haxeon.ui.CornerRadii;
 import haxeon.ui.Insets;
 import haxeon.ui.LayoutAxis;
 import haxeon.ui.LayoutStyle;
@@ -159,8 +160,7 @@ class ControlsPage {
 			background = explorer.state.lightTheme
 				? UiExplorer.color(0.91, 0.94, 0.98) : UiExplorer.color(0.07, 0.10, 0.16)
 		};
-		cardStyle.radiusTopLeft = cardStyle.radiusTopRight = 6.0;
-		cardStyle.radiusBottomLeft = cardStyle.radiusBottomRight = 6.0;
+		cardStyle.radius = CornerRadii.all(6.0);
 
 		var badgeColor = switch variant {
 			case "success": Color.rgba(0.16, 0.62, 0.44, 1.0);
@@ -175,8 +175,7 @@ class ControlsPage {
 			padding = Insets(8.0, 3.0, 8.0, 3.0),
 			background = badgeColor
 		};
-		badgeStyle.radiusTopLeft = badgeStyle.radiusTopRight = 4.0;
-		badgeStyle.radiusBottomLeft = badgeStyle.radiusBottomRight = 4.0;
+		badgeStyle.radius = CornerRadii.all(4.0);
 
 		var statusLabel = switch status {
 			case "in-review": "In review";
@@ -254,8 +253,7 @@ class ControlsPage {
 			background = explorer.state.lightTheme
 				? UiExplorer.color(0.91, 0.94, 0.98) : UiExplorer.color(0.07, 0.10, 0.16)
 		};
-		style.radiusTopLeft = style.radiusTopRight = 5.0;
-		style.radiusBottomLeft = style.radiusBottomRight = 5.0;
+		style.radius = CornerRadii.all(5.0);
 		var spinner = Spinner(label, null, kind, null, 1.0,
 			running: explorer.state.controls.spinnerRunning);
 		return Column([

@@ -1,4 +1,5 @@
 package haxeon.ui.widgets.overlays;
+import haxeon.ui.CornerRadii;
 import haxeon.ui.core.ViewRoot;
 import haxeon.ui.style.StyleIdentity;
 import haxeon.ui.style.StyleType;
@@ -47,8 +48,9 @@ class Dialog implements View {
 		ThemeRules.rule(ThemeRules.select(PanelType), [
 			StyleValue.padding(Insets(24.0, 24.0, 24.0, 24.0)),
 			StyleValue.colorToken(StyleProperty.Background, \ThemeTokens.surface),
-			StyleValue.number(StyleProperty.ChildGap, 16.0)
-		].concat(StyleValue.radiusAll(8.0))),
+			StyleValue.number(StyleProperty.ChildGap, 16.0),
+			StyleValue.radius(CornerRadii.all(8.0))
+		]),
 		ThemeRules.textColor(HeadingType, \ThemeTokens.textPrimary)
 	];
 

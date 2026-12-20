@@ -75,17 +75,8 @@ struct NodeStyle implements Diffable implements Equatable {
 	/** Its fill. */
 	public var background:Color;
 
-	/** Its top-left corner radius. */
-	public var radiusTopLeft:Float;
-
-	/** Its top-right corner radius. */
-	public var radiusTopRight:Float;
-
-	/** Its bottom-left corner radius. */
-	public var radiusBottomLeft:Float;
-
-	/** Its bottom-right corner radius. */
-	public var radiusBottomRight:Float;
+	/** Its corner radii. */
+	public var radius:CornerRadii;
 
 	/** Whether children are clipped at its left and right edges. */
 	public var clipHorizontal:Bool;
@@ -108,6 +99,8 @@ struct NodeStyle implements Diffable implements Equatable {
 	static final DefaultAxis:LayoutAxis = LayoutAxis.fit();
 
 	static final DefaultPadding:Insets = Insets(0.0, 0.0, 0.0, 0.0);
+
+	static final DefaultRadius:CornerRadii = CornerRadii.all(0.0);
 
 	static final DefaultBackground:Color = Color.rgba(0.0, 0.0, 0.0, 0.0);
 
@@ -135,10 +128,7 @@ struct NodeStyle implements Diffable implements Equatable {
 		padding = DefaultPadding;
 		childGap = 0.0;
 		background = DefaultBackground;
-		radiusTopLeft = 0.0;
-		radiusTopRight = 0.0;
-		radiusBottomLeft = 0.0;
-		radiusBottomRight = 0.0;
+		radius = DefaultRadius;
 		clipHorizontal = false;
 		clipVertical = false;
 		visible = true;
@@ -170,10 +160,7 @@ struct NodeStyle implements Diffable implements Equatable {
 			padding = style.padding,
 			childGap = style.childGap,
 			background = style.background,
-			radiusTopLeft = style.radiusTopLeft,
-			radiusTopRight = style.radiusTopRight,
-			radiusBottomLeft = style.radiusBottomLeft,
-			radiusBottomRight = style.radiusBottomRight,
+			radius = style.radius,
 			clipHorizontal = style.clipHorizontal,
 			clipVertical = style.clipVertical,
 			visible = style.visible,
@@ -230,14 +217,8 @@ struct NodeStyle implements Diffable implements Equatable {
 			result.childGap = overrides.childGap;
 		if ((set & std.Diff.bit(\LayoutStyle.background)) != 0)
 			result.background = overrides.background;
-		if ((set & std.Diff.bit(\LayoutStyle.radiusTopLeft)) != 0)
-			result.radiusTopLeft = overrides.radiusTopLeft;
-		if ((set & std.Diff.bit(\LayoutStyle.radiusTopRight)) != 0)
-			result.radiusTopRight = overrides.radiusTopRight;
-		if ((set & std.Diff.bit(\LayoutStyle.radiusBottomLeft)) != 0)
-			result.radiusBottomLeft = overrides.radiusBottomLeft;
-		if ((set & std.Diff.bit(\LayoutStyle.radiusBottomRight)) != 0)
-			result.radiusBottomRight = overrides.radiusBottomRight;
+		if ((set & std.Diff.bit(\LayoutStyle.radius)) != 0)
+			result.radius = overrides.radius;
 		if ((set & std.Diff.bit(\LayoutStyle.clipHorizontal)) != 0)
 			result.clipHorizontal = overrides.clipHorizontal;
 		if ((set & std.Diff.bit(\LayoutStyle.clipVertical)) != 0)

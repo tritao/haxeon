@@ -15,6 +15,7 @@ import haxeon.ui.style.StyleProperty.StyleInsetsProperty;
 import haxeon.ui.style.StyleProperty.StyleIntegerProperty;
 import haxeon.ui.style.StyleProperty.StyleNumberProperty;
 import haxeon.ui.style.StyleProperty.StylePropertyBase;
+import haxeon.ui.style.StyleProperty.StyleRadiiProperty;
 import haxeon.ui.style.StyleProperty.StyleTransformProperty;
 import haxeon.ui.style.StyleProperty.StyleTypedProperty;
 import std.bytes.Bytes;
@@ -129,6 +130,11 @@ class StyleBuilder {
 	}
 
 	internal function setInsets(property:StyleInsetsProperty, value:Insets, source:Null<StyleSource>):Void {
+		property.writePath.set(this, value);
+		mark(property, StyleSource.codeOf(source));
+	}
+
+	internal function setRadii(property:StyleRadiiProperty, value:CornerRadii, source:Null<StyleSource>):Void {
 		property.writePath.set(this, value);
 		mark(property, StyleSource.codeOf(source));
 	}

@@ -1,4 +1,5 @@
 package haxeon.ui.widgets.controls;
+import haxeon.ui.CornerRadii;
 import haxeon.ui.core.Component;
 import haxeon.ui.core.Handler;
 import haxeon.ui.core.ViewRoot;
@@ -113,8 +114,7 @@ struct Radio implements Component implements Equatable {
 			actions: AccessibilityAction.Activate);
 
 		var indicatorStyle = LayoutStyle {width = LayoutAxis.fixed(18.0), height = LayoutAxis.fixed(18.0)};
-		indicatorStyle.radiusTopLeft = indicatorStyle.radiusTopRight = 9.0;
-		indicatorStyle.radiusBottomLeft = indicatorStyle.radiusBottomRight = 9.0;
+		indicatorStyle.radius = CornerRadii.all(9.0);
 		indicatorStyle.childAlignX = LayoutAlignmentX.Center;
 		indicatorStyle.childAlignY = LayoutAlignmentY.Center;
 		indicatorStyle.childDistribution = LayoutDistribution.Center;
@@ -124,8 +124,7 @@ struct Radio implements Component implements Equatable {
 			LayoutVisualKind.Box, indicatorComputed.toNodeStyle());
 		context.applyStyled(indicator, indicatorIdentity, indicatorComputed, authored, nodeId);
 		var dotStyle = LayoutStyle {width = LayoutAxis.fixed(12.0), height = LayoutAxis.fixed(12.0)};
-		dotStyle.radiusTopLeft = dotStyle.radiusTopRight = 6.0;
-		dotStyle.radiusBottomLeft = dotStyle.radiusBottomRight = 6.0;
+		dotStyle.radius = CornerRadii.all(6.0);
 		dotStyle.childAlignX = LayoutAlignmentX.Center;
 		dotStyle.childAlignY = LayoutAlignmentY.Center;
 		dotStyle.childDistribution = LayoutDistribution.Center;
@@ -134,8 +133,7 @@ struct Radio implements Component implements Equatable {
 		var dot = context.createResolvedNode(context.rootId("dot"), LayoutVisualKind.Box, dotComputed.toNodeStyle());
 		context.applyStyled(dot, dotIdentity, dotComputed, authored, nodeId);
 		var markStyle = LayoutStyle {width = LayoutAxis.fixed(6.0), height = LayoutAxis.fixed(6.0)};
-		markStyle.radiusTopLeft = markStyle.radiusTopRight = 3.0;
-		markStyle.radiusBottomLeft = markStyle.radiusBottomRight = 3.0;
+		markStyle.radius = CornerRadii.all(3.0);
 		var markIdentity = StyleIdentity(MarkType);
 		var markComputed = context.resolveStyled(nodeId, markIdentity, markStyle, authored, null, false);
 		var mark = context.createResolvedNode(context.rootId("mark"), LayoutVisualKind.Box, markComputed.toNodeStyle());

@@ -1,4 +1,5 @@
 package haxeon.ui.widgets.controls;
+import haxeon.ui.CornerRadii;
 import haxeon.ui.core.Component;
 import haxeon.ui.core.Handler;
 import haxeon.ui.core.ViewRoot;
@@ -148,11 +149,9 @@ struct BinaryControl implements Component implements Equatable {
 			height = LayoutAxis.fixed(toggle ? 19.0 : 19.0)
 		};
 		if (!toggle) {
-			indicatorStyle.radiusTopLeft = indicatorStyle.radiusTopRight = 4.0;
-			indicatorStyle.radiusBottomLeft = indicatorStyle.radiusBottomRight = 4.0;
+			indicatorStyle.radius = CornerRadii.all(4.0);
 		} else {
-			indicatorStyle.radiusTopLeft = indicatorStyle.radiusTopRight = 10.0;
-			indicatorStyle.radiusBottomLeft = indicatorStyle.radiusBottomRight = 10.0;
+			indicatorStyle.radius = CornerRadii.all(10.0);
 			indicatorStyle.padding = Insets(2.0, 2.0, 2.0, 2.0);
 			indicatorStyle.childAlignY = LayoutAlignmentY.Center;
 		}
@@ -163,8 +162,7 @@ struct BinaryControl implements Component implements Equatable {
 		context.applyStyled(indicator, indicatorIdentity, indicatorComputed, authored, nodeId);
 		if (toggle) {
 			var thumbStyle = LayoutStyle {width = LayoutAxis.fixed(15.0), height = LayoutAxis.fixed(15.0)};
-			thumbStyle.radiusTopLeft = thumbStyle.radiusTopRight = 7.5;
-			thumbStyle.radiusBottomLeft = thumbStyle.radiusBottomRight = 7.5;
+			thumbStyle.radius = CornerRadii.all(7.5);
 			var thumbIdentity = StyleIdentity(ToggleThumbType);
 			var thumbComputed = context.resolveStyled(nodeId, thumbIdentity, thumbStyle, authored, null, false);
 			var thumb = context.createResolvedNode(context.rootId("thumb"), LayoutVisualKind.Box,

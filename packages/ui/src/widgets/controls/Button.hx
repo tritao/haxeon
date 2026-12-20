@@ -45,8 +45,9 @@ struct Button implements Component implements Equatable {
 	public static final Rules:Array<StyleRule> = [
 		ThemeRules.rule(ThemeRules.select(Kind), [
 			StyleValue.colorToken(StyleProperty.Background, \ThemeTokens.accent),
-			StyleValue.insetsToken(StyleProperty.Padding, \ThemeTokens.buttonPadding)
-		].concat(StyleValue.radiusAllToken(\ThemeTokens.radiusMedium))),
+			StyleValue.insetsToken(StyleProperty.Padding, \ThemeTokens.buttonPadding),
+			StyleValue.radiusToken(\ThemeTokens.radiusMedium)
+		]),
 		ThemeRules.background(Kind, \ThemeTokens.accentPressed, null, StyleState.Selected),
 		ThemeRules.border(Kind, \ThemeTokens.textOnAccent, 1.0, null, StyleState.Focused),
 		ThemeRules.background(Kind, \ThemeTokens.accentHover, null, StyleState.Hovered),

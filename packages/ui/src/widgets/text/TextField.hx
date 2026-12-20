@@ -1,4 +1,5 @@
 package haxeon.ui.widgets.text;
+import haxeon.ui.CornerRadii;
 import haxeon.ui.core.Builder;
 import haxeon.ui.core.Child;
 import haxeon.ui.core.Handler;
@@ -1334,8 +1335,7 @@ struct TextField implements Stateful<TextFieldState> implements Equatable {
 			height = LayoutAxis.fixed(multiline ? 120.0 : 40.0),
 			padding = Insets(10.0, 8.0, 10.0, 8.0)
 		};
-		result.radiusTopLeft = result.radiusTopRight = 5.0;
-		result.radiusBottomLeft = result.radiusBottomRight = 5.0;
+		result.radius = CornerRadii.all(5.0);
 		result.clipHorizontal = true;
 		return result;
 	}

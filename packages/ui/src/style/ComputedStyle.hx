@@ -12,6 +12,7 @@ import haxeon.ui.style.StyleProperty.StyleInsetsProperty;
 import haxeon.ui.style.StyleProperty.StyleIntegerProperty;
 import haxeon.ui.style.StyleProperty.StyleNumberProperty;
 import haxeon.ui.style.StyleProperty.StylePropertyBase;
+import haxeon.ui.style.StyleProperty.StyleRadiiProperty;
 import haxeon.ui.style.StyleProperty.StyleRecord;
 import haxeon.ui.style.StyleProperty.StyleTransformProperty;
 import haxeon.ui.style.StyleProperty.StyleTypedProperty;
@@ -74,6 +75,9 @@ class ComputedStyle {
 
 	/** The value of `property`. */
 	public function getInsets(property:StyleInsetsProperty):Insets return property.readPath.get(this);
+
+	/** The value of `property`. */
+	public function getRadii(property:StyleRadiiProperty):CornerRadii return property.readPath.get(this);
 
 	/** The value of `property`. */
 	public inline function getAxis(property:StyleAxisProperty):LayoutAxis return property.readPath.get(this);
@@ -381,6 +385,13 @@ class StyleDiff {
 					right = path.get(after);
 				!(sameNumber(left.left, right.left) && sameNumber(left.top, right.top)
 					&& sameNumber(left.right, right.right) && sameNumber(left.bottom, right.bottom));
+			case RadiiValue:
+				var path = (cast property:StyleRadiiProperty).readPath,
+					left = path.get(before),
+					right = path.get(after);
+				!(sameNumber(left.topLeft, right.topLeft) && sameNumber(left.topRight, right.topRight)
+					&& sameNumber(left.bottomRight, right.bottomRight)
+					&& sameNumber(left.bottomLeft, right.bottomLeft));
 			case AxisValue:
 				var path = (cast property:StyleAxisProperty).readPath, left = path.get(before), right = path.get(after);
 				!(left.sizing == right.sizing && sameNumber(left.value, right.value) && sameNumber(left.min, right.min)

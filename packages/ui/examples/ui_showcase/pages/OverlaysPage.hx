@@ -1,6 +1,7 @@
 package pages;
 
 import UiExplorer;
+import haxeon.ui.CornerRadii;
 import haxeon.ui.Insets;
 import haxeon.ui.LayoutAxis;
 import haxeon.ui.LayoutStyle;
@@ -121,10 +122,7 @@ class OverlaysPage {
 			padding = Insets(1.0, 1.0, 1.0, 1.0),
 			background = explorer.state.lightTheme
 				? UiExplorer.color(0.82, 0.86, 0.92) : UiExplorer.color(0.20, 0.25, 0.34),
-			radiusTopLeft = 6.0,
-			radiusTopRight = 6.0,
-			radiusBottomLeft = 6.0,
-			radiusBottomRight = 6.0
+			radius = CornerRadii.all(6.0)
 		};
 		return explorer.panel("nav-stack-card", [explorer.keyed("heading", explorer.heading("NavigationStack")),
 			explorer.keyed("nav-meta",
@@ -235,10 +233,7 @@ class OverlaysPage {
 				clipVertical = true,
 				background = explorer.state.lightTheme
 					? UiExplorer.color(0.90, 0.93, 0.97) : UiExplorer.color(0.08, 0.11, 0.17),
-				radiusTopLeft = 6.0,
-				radiusTopRight = 6.0,
-				radiusBottomLeft = 6.0,
-				radiusBottomRight = 6.0
+				radius = CornerRadii.all(6.0)
 			};
 			var sheetContent = Column([explorer.keyed("sheet-copy",
 				explorer.caption("Drag the top handle down, click the scrim, or press Escape to dismiss.")),
@@ -305,10 +300,7 @@ class OverlaysPage {
 			height = LayoutAxis.fixed(250.0),
 			background = explorer.state.lightTheme
 				? UiExplorer.color(0.94, 0.96, 0.99) : UiExplorer.color(0.08, 0.11, 0.17),
-			radiusTopLeft = 6.0,
-			radiusTopRight = 6.0,
-			radiusBottomLeft = 6.0,
-			radiusBottomRight = 6.0,
+			radius = CornerRadii.all(6.0),
 			clipVertical = true
 		};
 

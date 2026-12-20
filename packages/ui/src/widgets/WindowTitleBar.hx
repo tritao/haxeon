@@ -1,4 +1,5 @@
 package haxeon.ui.widgets;
+import haxeon.ui.CornerRadii;
 import haxeon.ui.core.ViewRoot;
 
 import haxeon.ui.Insets;
@@ -65,7 +66,7 @@ class WindowTitleBar implements View {
 			height = LayoutAxis.fixed(height),
 			padding = Insets(14, 0, 14, 0)
 		};
-		style.radiusTopLeft = style.radiusTopRight = style.radiusBottomLeft = style.radiusBottomRight = 0;
+		style.radius = CornerRadii.all(0);
 		var button = Button("",
 			style,
 			action,

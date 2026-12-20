@@ -487,10 +487,10 @@ internal class LayoutTransaction {
 		record.ref.background.green = cast background.green;
 		record.ref.background.blue = cast background.blue;
 		record.ref.background.alpha = cast background.alpha;
-		record.ref.radiusTopLeft = cast style.radiusTopLeft;
-		record.ref.radiusTopRight = cast style.radiusTopRight;
-		record.ref.radiusBottomLeft = cast style.radiusBottomLeft;
-		record.ref.radiusBottomRight = cast style.radiusBottomRight;
+		record.ref.radiusTopLeft = cast style.radius.topLeft;
+		record.ref.radiusTopRight = cast style.radius.topRight;
+		record.ref.radiusBottomLeft = cast style.radius.bottomLeft;
+		record.ref.radiusBottomRight = cast style.radius.bottomRight;
 		var computed = node.computedStyle;
 		if (computed != null && node.hasStyleBorder()) {
 			var border = computed.getColor(haxeon.ui.style.StyleProperty.BorderColor);

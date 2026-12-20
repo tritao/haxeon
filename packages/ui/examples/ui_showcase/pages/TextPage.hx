@@ -4,6 +4,7 @@ import UiExplorer;
 import components.LiveCaption;
 import components.LiveCaption.LiveReading;
 import components.ShowcaseKit;
+import haxeon.ui.CornerRadii;
 import haxeon.ui.Insets;
 import haxeon.ui.LayoutAxis;
 import haxeon.ui.LayoutStyle;
@@ -82,8 +83,7 @@ class TextPage {
 			background = explorer.state.lightTheme
 				? UiExplorer.color(0.92, 0.94, 0.98) : UiExplorer.color(0.09, 0.12, 0.18)
 		};
-		style.radiusTopLeft = style.radiusTopRight = 5.0;
-		style.radiusBottomLeft = style.radiusBottomRight = 5.0;
+		style.radius = CornerRadii.all(5.0);
 		return style;
 	}
 

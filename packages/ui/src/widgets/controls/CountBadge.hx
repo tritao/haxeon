@@ -1,4 +1,5 @@
 package haxeon.ui.widgets.controls;
+import haxeon.ui.CornerRadii;
 import haxeon.ui.core.ViewRoot;
 import haxeon.ui.style.StyleIdentity;
 import haxeon.ui.style.StyleType;
@@ -32,7 +33,7 @@ class CountBadge implements View {
 			childAlignY = LayoutAlignmentY.Center,
 			background = context.theme.tokens.surfaceHover
 		};
-		style.radiusTopLeft = style.radiusTopRight = style.radiusBottomLeft = style.radiusBottomRight = 9;
+		style.radius = CornerRadii.all(9);
 		var node = context.createNode(context.rootId("count-badge"), LayoutVisualKind.Box, style);
 		node.setStyleIdentity(StyleIdentity(Kind, "count-badge"));
 		node.add(Text('$count',

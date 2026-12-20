@@ -2,6 +2,7 @@ package pages;
 
 import UiExplorer;
 import haxeon.ui.Color;
+import haxeon.ui.CornerRadii;
 import haxeon.ui.Insets;
 import haxeon.ui.LayoutAxis;
 import haxeon.ui.LayoutStyle;
@@ -58,10 +59,7 @@ class CommandsPage {
 			childGap = 6.0,
 			background = explorer.state.lightTheme
 				? UiExplorer.color(0.92, 0.94, 0.98) : UiExplorer.color(0.08, 0.11, 0.17),
-			radiusTopLeft = 6.0,
-			radiusTopRight = 6.0,
-			radiusBottomLeft = 6.0,
-			radiusBottomRight = 6.0
+			radius = CornerRadii.all(6.0)
 		};
 		var toolbar = Toolbar([
 			"demo.new",
@@ -150,10 +148,7 @@ class CommandsPage {
 				childGap = 12.0,
 				padding = Insets(12.0, 7.0, 12.0, 7.0),
 				background = rowBg,
-				radiusTopLeft = 5.0,
-				radiusTopRight = 5.0,
-				radiusBottomLeft = 5.0,
-				radiusBottomRight = 5.0
+				radius = CornerRadii.all(5.0)
 			};
 			rows.push(explorer.keyed('keycap-row-$index', Row([
 				Keyed("label", Text(sample.label, LayoutStyle {width = LayoutAxis.grow()}, textColor,
@@ -194,10 +189,7 @@ class CommandsPage {
 				clipVertical = true,
 				background = explorer.state.lightTheme
 					? UiExplorer.color(0.91, 0.94, 0.98) : UiExplorer.color(0.08, 0.11, 0.17),
-				radiusTopLeft = 6.0,
-				radiusTopRight = 6.0,
-				radiusBottomLeft = 6.0,
-				radiusBottomRight = 6.0
+				radius = CornerRadii.all(6.0)
 			};
 			var layers:Array<StackChild> = [
 				StackChild("stage-bg", Padding(explorer.caption(state.pickerOpen
@@ -273,10 +265,7 @@ class CommandsPage {
 			childGap = 5.0,
 			background = explorer.state.lightTheme
 				? UiExplorer.color(0.93, 0.95, 0.98) : UiExplorer.color(0.08, 0.10, 0.15),
-			radiusTopLeft = 6.0,
-			radiusTopRight = 6.0,
-			radiusBottomLeft = 6.0,
-			radiusBottomRight = 6.0
+			radius = CornerRadii.all(6.0)
 		};
 
 		return explorer.panel("log-panel", [
@@ -421,10 +410,7 @@ private class CommandDemoPickerModel implements SearchPickerModel {
 			childGap = 10.0,
 			padding = Insets(10.0, 4.0, 10.0, 4.0),
 			background = bg,
-			radiusTopLeft = 4.0,
-			radiusTopRight = 4.0,
-			radiusBottomLeft = 4.0,
-			radiusBottomRight = 4.0
+			radius = CornerRadii.all(4.0)
 		};
 		var children:Array<Keyed> = [
 			Keyed("label", Text(cmd.label, LayoutStyle {width = LayoutAxis.grow()}, fg,

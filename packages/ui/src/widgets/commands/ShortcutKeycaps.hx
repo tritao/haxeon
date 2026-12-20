@@ -1,4 +1,5 @@
 package haxeon.ui.widgets.commands;
+import haxeon.ui.CornerRadii;
 import haxeon.ui.core.ViewRoot;
 
 import haxeon.ui.Color;
@@ -75,7 +76,7 @@ private class ShortcutKeycap implements View {
 		var base = selected ? tokens.accent : tokens.surface;
 		var ink = selected ? tokens.textOnAccent : tokens.textPrimary;
 		style.background = blend(base, ink, selected ? 0.12 : 0.04);
-		style.radiusTopLeft = style.radiusTopRight = style.radiusBottomLeft = style.radiusBottomRight = 4.0;
+		style.radius = CornerRadii.all(4.0);
 		var arrow:Null<haxeon.ui.icons.IconName> = switch label.toLowerCase() {
 			case "up", "uparrow":
 				haxeon.ui.icons.IconName.ArrowUp;

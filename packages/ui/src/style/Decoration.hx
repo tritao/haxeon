@@ -234,10 +234,11 @@ class BorderDecoration extends Decoration {
 			width:Float, hairline:Bool = false):Void {
 		if ((!hairline && width <= 0.0) || color.alpha <= 0.0 || geometry.width <= 0.0 || geometry.height <= 0.0)
 			return;
-		var topLeft = style.getNumber(StyleProperty.RadiusTopLeft),
-			topRight = style.getNumber(StyleProperty.RadiusTopRight),
-			bottomRight = style.getNumber(StyleProperty.RadiusBottomRight),
-			bottomLeft = style.getNumber(StyleProperty.RadiusBottomLeft);
+		var radii = style.getRadii(StyleProperty.Radius),
+			topLeft = radii.topLeft,
+			topRight = radii.topRight,
+			bottomRight = radii.bottomRight,
+			bottomLeft = radii.bottomLeft;
 		if (hairline || topLeft <= 0.0 && topRight <= 0.0 && bottomRight <= 0.0 && bottomLeft <= 0.0) {
 			canvas.drawRectBorder(Rect(0.0, 0.0, geometry.width, geometry.height), hairline ? 0.0 : width, color);
 			return;
@@ -491,18 +492,10 @@ class ShadowDecoration extends Decoration {
 		var radius = blurRadius == null ? style.getNumber(StyleProperty.ShadowBlur) : blurRadius;
 		if (shadowColor == null || shadowColor.alpha <= 0.0)
 			return;
-		var topLeft = style.getNumber(StyleProperty.RadiusTopLeft);
-		var topRight = style.getNumber(StyleProperty.RadiusTopRight);
-		var bottomRight = style.getNumber(StyleProperty.RadiusBottomRight);
-		var bottomLeft = style.getNumber(StyleProperty.RadiusBottomLeft);
+		var radii = style.getRadii(StyleProperty.Radius);
 		var resolvedSpread = spread == null ? style.getNumber(StyleProperty.ShadowSpread) : spread;
 		canvas.drawBoxShadow(Rect(0.0, 0.0, geometry.width, geometry.height), x, y, radius,
-			resolvedSpread, [
-				topLeft,
-				topRight,
-				bottomRight,
-				bottomLeft
-			], shadowColor);
+			resolvedSpread, [radii.topLeft, radii.topRight, radii.bottomRight, radii.bottomLeft], shadowColor);
 	}
 
 	override public function copy():Decoration

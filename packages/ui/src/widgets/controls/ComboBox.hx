@@ -48,8 +48,9 @@ struct ComboBox<T:Equatable> implements Stateful<ComboBoxState<T>> implements Eq
 			StyleValue.padding(Insets(10.0, 8.0, 4.0, 8.0)),
 			// Corners as a select trigger's: the two sit side by side.
 			StyleValue.colorToken(StyleProperty.BorderColor, \ThemeTokens.border),
-			StyleValue.borderWidth(1.0)
-		].concat(StyleValue.radiusAllToken(\ThemeTokens.radiusMedium))),
+			StyleValue.borderWidth(1.0),
+			StyleValue.radiusToken(\ThemeTokens.radiusMedium)
+		]),
 		ThemeRules.background(TextField.Kind, \ThemeTokens.surfaceHover, TriggerClass, StyleState.Hovered),
 		ThemeRules.rule(ThemeRules.select(TextField.Kind, TriggerClass, StyleState.Focused), [
 			StyleValue.colorToken(StyleProperty.Background, \ThemeTokens.surfaceSunken),
@@ -61,8 +62,9 @@ struct ComboBox<T:Equatable> implements Stateful<ComboBoxState<T>> implements Eq
 		ThemeRules.rule(ThemeRules.select(Button.Kind, AccessoryClass), [
 			StyleValue.background(ThemeRules.Clear),
 			StyleValue.padding(Insets(0.0, 0.0, 0.0, 0.0)),
-			StyleValue.borderWidth(0.0)
-		].concat(StyleValue.radiusAllToken(\ThemeTokens.radiusSmall))),
+			StyleValue.borderWidth(0.0),
+			StyleValue.radiusToken(\ThemeTokens.radiusSmall)
+		]),
 		ThemeRules.background(Button.Kind, \ThemeTokens.surfaceRaised, AccessoryClass, StyleState.Hovered),
 		ThemeRules.background(Button.Kind, \ThemeTokens.surfaceSunken, AccessoryClass, StyleState.Pressed),
 		ThemeRules.border(Button.Kind, \ThemeTokens.focusRing, 1.0, AccessoryClass, StyleState.Focused),
@@ -171,9 +173,9 @@ struct ComboBox<T:Equatable> implements Stateful<ComboBoxState<T>> implements Eq
 			if (isOpen) context.afterBuild(() -> state.open = false);
 			isOpen = false;
 		}
-		var rootStyle = root.style;
-		rootStyle.zIndex = isOpen ? 10 : 0;
-		root.style = rootStyle;
+		var layered = root.style;
+		layered.zIndex = isOpen ? 10 : 0;
+		root.style = layered;
 		var initialActive = filteredIndices.length == 0 ? -1 : filteredIndices[0];
 		if (selectedIndex >= 0 && contains(filteredIndices, selectedIndex)) initialActive = selectedIndex;
 		var active = state.active;

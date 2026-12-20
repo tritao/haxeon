@@ -3,6 +3,7 @@ package pages;
 import UiExplorer;
 import components.ShowcaseKit;
 import haxeon.ui.Color;
+import haxeon.ui.CornerRadii;
 import haxeon.ui.Insets;
 import haxeon.ui.LayoutAxis;
 import haxeon.ui.LayoutStyle;
@@ -170,8 +171,7 @@ class GesturesPage {
 			padding = Insets(9.0, 6.0, 9.0, 6.0),
 			background = background
 		};
-		style.radiusTopLeft = style.radiusTopRight = 5.0;
-		style.radiusBottomLeft = style.radiusBottomRight = 5.0;
+		style.radius = CornerRadii.all(5.0);
 		return Padding(Text(label, null, UiExplorer.color(1.0, 1.0, 1.0)), style.padding, style);
 	}
 }

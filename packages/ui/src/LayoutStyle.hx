@@ -185,39 +185,12 @@ struct LayoutStyle implements Diffable implements Equatable {
 		}
 	}
 
-	/** Its top-left corner radius. */
-	public var radiusTopLeft:Float = 0.0 {
+	/** Its corner radii. */
+	@:nullSafety(Off) public var radius:CornerRadii {
 		get;
 		inline set(value) {
-			assigned |= std.Diff.bit(\LayoutStyle.radiusTopLeft);
-			return radiusTopLeft = value;
-		}
-	}
-
-	/** Its top-right corner radius. */
-	public var radiusTopRight:Float = 0.0 {
-		get;
-		inline set(value) {
-			assigned |= std.Diff.bit(\LayoutStyle.radiusTopRight);
-			return radiusTopRight = value;
-		}
-	}
-
-	/** Its bottom-left corner radius. */
-	public var radiusBottomLeft:Float = 0.0 {
-		get;
-		inline set(value) {
-			assigned |= std.Diff.bit(\LayoutStyle.radiusBottomLeft);
-			return radiusBottomLeft = value;
-		}
-	}
-
-	/** Its bottom-right corner radius. */
-	public var radiusBottomRight:Float = 0.0 {
-		get;
-		inline set(value) {
-			assigned |= std.Diff.bit(\LayoutStyle.radiusBottomRight);
-			return radiusBottomRight = value;
+			assigned |= std.Diff.bit(\LayoutStyle.radius);
+			return radius = value;
 		}
 	}
 
@@ -284,6 +257,8 @@ struct LayoutStyle implements Diffable implements Equatable {
 
 	static final DefaultPadding:Insets = Insets(0.0, 0.0, 0.0, 0.0);
 
+	static final DefaultRadius:CornerRadii = CornerRadii.all(0.0);
+
 	static final DefaultBackground:Color = Color.rgba(0.0, 0.0, 0.0, 0.0);
 
 	static final DefaultTransform:Transform2D = Transform2D.identity();
@@ -301,6 +276,7 @@ struct LayoutStyle implements Diffable implements Equatable {
 		alignSelf = LayoutSelfAlignment.Inherit;
 		padding = DefaultPadding;
 		background = DefaultBackground;
+		radius = DefaultRadius;
 		transform = DefaultTransform;
 		// The defaults are not assignments.
 		assigned = 0;

@@ -1,4 +1,5 @@
 package haxeon.ui.widgets.navigation;
+import haxeon.ui.CornerRadii;
 import haxeon.ui.core.Component;
 import haxeon.ui.core.ViewRoot;
 import haxeon.ui.style.StyleType;
@@ -84,10 +85,7 @@ struct Chip implements Component implements Equatable {
 		rootStyle.padding = Insets(14.0, 0.0, 14.0, 0.0);
 		rootStyle.childGap = 6.0;
 		rootStyle.background = active ? NavUi.chipActiveFill : NavUi.chipFill;
-		rootStyle.radiusTopLeft = 18.0;
-		rootStyle.radiusTopRight = 18.0;
-		rootStyle.radiusBottomLeft = 18.0;
-		rootStyle.radiusBottomRight = 18.0;
+		rootStyle.radius = CornerRadii.all(18.0);
 		var node = NavUi.box(context, id, Kind, styleId, rootStyle);
 		node.focusable = true;
 		node.enabled = true;

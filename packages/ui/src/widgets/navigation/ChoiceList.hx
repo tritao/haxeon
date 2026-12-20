@@ -1,4 +1,5 @@
 package haxeon.ui.widgets.navigation;
+import haxeon.ui.CornerRadii;
 import haxeon.ui.core.Handler;
 import haxeon.ui.core.Stateful;
 import haxeon.ui.core.View;
@@ -120,10 +121,7 @@ struct ChoiceList implements Stateful<ChoiceListState> implements Equatable {
 			padding = Insets(12.0, 0.0, 8.0, 0.0),
 			childGap = 8.0,
 			background = NavUi.chipFill,
-			radiusTopLeft = 10.0,
-			radiusTopRight = 10.0,
-			radiusBottomLeft = 10.0,
-			radiusBottomRight = 10.0
+			radius = CornerRadii.all(10.0)
 		};
 		var search = SearchField(query, (next:String) -> {
 			state.query = next;
@@ -209,10 +207,7 @@ struct ChoiceList implements Stateful<ChoiceListState> implements Equatable {
 			background = checked ? NavUi.accent : NavUi.rgb(0xd0d3da),
 			padding = Insets(checked ? 0.0 : 2.0, checked ? 0.0 : 2.0, checked ? 0.0 : 2.0,
 				checked ? 0.0 : 2.0),
-			radiusTopLeft = 5.0,
-			radiusTopRight = 5.0,
-			radiusBottomLeft = 5.0,
-			radiusBottomRight = 5.0
+			radius = CornerRadii.all(5.0)
 		};
 		var node = NavUi.child(context, "checkbox", ChoiceCheckboxType, boxStyle);
 		if (checked) node.add(Icon(IconName.Check, 14.0, NavUi.white).build(context));
@@ -221,10 +216,7 @@ struct ChoiceList implements Stateful<ChoiceListState> implements Equatable {
 				width = LayoutAxis.grow(),
 				height = LayoutAxis.grow(),
 				background = NavUi.surface,
-				radiusTopLeft = 3.0,
-				radiusTopRight = 3.0,
-				radiusBottomLeft = 3.0,
-				radiusBottomRight = 3.0
+				radius = CornerRadii.all(3.0)
 			};
 			node.add(NavUi.child(context, "inner", ChoiceCheckboxInnerType, innerStyle));
 		}

@@ -1,4 +1,5 @@
 package haxeon.ui.widgets.controls;
+import haxeon.ui.CornerRadii;
 import haxeon.ui.core.Stateful;
 import haxeon.ui.core.ViewRoot;
 import haxeon.ui.style.StyleIdentity;
@@ -133,8 +134,7 @@ struct ProgressBar implements Stateful<ProgressPainter> implements Equatable {
 			width = LayoutAxis.fixed(tokens.progressWidth),
 			height = LayoutAxis.fixed(tokens.progressThickness)
 		};
-		result.radiusTopLeft = result.radiusTopRight = tokens.progressThickness / 2;
-		result.radiusBottomLeft = result.radiusBottomRight = tokens.progressThickness / 2;
+		result.radius = CornerRadii.all(tokens.progressThickness / 2);
 		return result;
 	}
 
