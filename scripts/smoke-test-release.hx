@@ -445,7 +445,7 @@ function isolate(home:String):Void {
 	for (name in [
 		"HAXEON_SDK", "HAXEON_COMPILER_SOURCE", "HAXEON_COMPILER_SESSION_DIR", "HAXEON_ARTIFACT_CACHE",
 		"HAXEON_SCRIPT_CACHE",
-		"HAXEON_NATIVE_READY", "HAXEON_COMPILER_SERVER", "LD_LIBRARY_PATH", "DYLD_LIBRARY_PATH"
+		"HAXEON_NATIVE_READY", "LD_LIBRARY_PATH", "DYLD_LIBRARY_PATH"
 	])
 		Environment.removeVariable(name);
 	var local = join([home, "AppData", "Local"]);

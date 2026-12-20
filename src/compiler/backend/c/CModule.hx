@@ -219,7 +219,9 @@ class CModule {
 				slotNames[slot] = name;
 		// By the function's name, so a function keeps its C name when others are added or removed.
 		var named = [for (slot in 0...slotTypes.length) slotNames[slot] ?? 'slot$slot'];
-		var unique = CStableNames.unique([for (name in named) "hx_" + CStableNames.part(name)], named);
+		var unique = CStableNames.unique([
+			for (name in named)(StringTools.startsWith(name, "__") ? "hxf_" : "hx_") + CStableNames.part(name)
+		], named);
 		for (slot in 0...slotTypes.length) {
 			cNames.push(unique[slot]);
 			if (!native[slot])
@@ -566,92 +568,92 @@ class CModule {
 	 * functions are lowered, on several threads when there are enough, each only reading the tables and recording what it
 	 * names in its own files' usage, which is merged here once all are done.
 	 */
-	public function emit(?unitCache:compiler.query.StoredBackendUnits, checkReuse:Bool = false):Array<HlcFile> {
-		reusedFunctions = 0;
-		loweredFunctions = 0;
-		var functions:Array<compiler.ir.IrFunction> = [];
-		for (fn in program.functions) {
-			var slot = slots.get(fn.symbol.symbolId());
-			if (slot != null && !native[slot])
-				functions.push(fn);
+	public function emit(?unitCache:compiler.query.StoredBackendUnits,
+			checkReuse:Bool = false):Array<HlcFile> {reusedFunctions = 0;
+	loweredFunctions = 0;
+	var functions:Array<compiler.ir.IrFunction> = [];
+	for (fn in program.functions) {
+		var slot = slots.get(fn.symbol.symbolId());
+		if (slot != null && !native[slot])
+			functions.push(fn);
+	}
+	functions.sort((a, b) -> (slots.get(a.symbol.symbolId()) ?? 0) - (slots.get(b.symbol.symbolId()) ?? 0));
+	var bodies = [for (fn in functions) fn.encodedBody()], functionSlots = [for (fn in functions) slotOf(fn.name)];
+	var collector = new CFunctionLower(this);
+	for (index in 0...functions.length)
+		try
+			collector.collect(bodies[index], functionSlots[index])
+		catch (error:CFunctionLower.HlcUnsupported)
+			throw error
+		catch (error:InternalError)
+			throw new InternalError('C backend, collecting ${bodies[index].name}: ${error.message}');
+	settleNames();
+	var cache = unitCache != null ? new CUnitCache(this) : null;
+	var inputs:HlcEmitInputs = {
+		functions: functions,
+		bodies: bodies,
+		slots: functionSlots,
+		cache: cache,
+		cachedUnits: unitCache != null ? unitCache.entriesFor(CUnitCache.FORMAT) : new Map(),
+		checkReuse: checkReuse
+	};
+	// A module's functions go to its own files, so the modules are lowered independently, the largest first so the threads
+	// finish together.
+	var fileNames = sourceFiles(bodies), groupOf = new SymbolMap<Int>(), groups:Array<HlcModuleGroup> = [];
+	for (index in 0...functions.length) {
+		var moduleId = SymbolTable.intern(fileNames[index]), group = groupOf.get(moduleId);
+		if (group == null) {
+			group = groups.length;
+			groupOf.set(moduleId, group);
+			groups.push({module: fileNames[index], indices: []});
 		}
-		functions.sort((a, b) -> (slots.get(a.symbol.symbolId()) ?? 0) - (slots.get(b.symbol.symbolId()) ?? 0));
-		var bodies = [for (fn in functions) fn.encodedBody()], functionSlots = [for (fn in functions) slotOf(fn.name)];
-		var collector = new CFunctionLower(this);
-		for (index in 0...functions.length)
-			try
-				collector.collect(bodies[index], functionSlots[index])
-			catch (error:CFunctionLower.HlcUnsupported)
-				throw error
-			catch (error:InternalError)
-				throw new InternalError('C backend, collecting ${bodies[index].name}: ${error.message}');
-		settleNames();
-		var cache = unitCache != null ? new CUnitCache(this) : null;
-		var inputs:HlcEmitInputs = {
-			functions: functions,
-			bodies: bodies,
-			slots: functionSlots,
-			cache: cache,
-			cachedUnits: unitCache != null ? unitCache.entriesFor(CUnitCache.FORMAT) : new Map(),
-			checkReuse: checkReuse
-		};
-		// A module's functions go to its own files, so the modules are lowered independently, the largest first so the threads
-		// finish together.
-		var fileNames = sourceFiles(bodies), groupOf = new SymbolMap<Int>(), groups:Array<HlcModuleGroup> = [];
-		for (index in 0...functions.length) {
-			var moduleId = SymbolTable.intern(fileNames[index]), group = groupOf.get(moduleId);
-			if (group == null) {
-				group = groups.length;
-				groupOf.set(moduleId, group);
-				groups.push({module: fileNames[index], indices: []});
-			}
-			groups[group].indices.push(index);
+		groups[group].indices.push(index);
+	}
+	groups.sort((a, b) -> b.indices.length - a.indices.length);
+	var threads = functions.length >= PARALLEL_MIN_FUNCTIONS
+		? compiler.ir.pipeline.IrFunctionStages.irThreads() : 1;
+	var results:Array<Null<HlcModuleGroupResult>> = [for (_ in 0...groups.length) null];
+	var module = this;
+	compiler.core.Parallel.forEachWith(groups.length, threads, () -> ({
+		lower: new CFunctionLower(module),
+		digest: new compiler.query.WideDigest()
+	}:HlcEmitWorker), (groupIndex, worker) -> {
+		results[groupIndex] = module.lowerModuleGroup(groups[groupIndex], inputs, worker);
+	}, 1);
+	var files:Array<HlcFile> = [], defined:Map<Int, Bool> = [];
+	var nextUnits:Map<String, compiler.query.StoredBackendUnits.StoredBackendUnit> = [];
+	for (groupIndex in 0...groups.length) {
+		var group = groups[groupIndex], result = results[groupIndex];
+		if (result == null)
+			throw new InternalError('C backend: no lowering of ${group.module}');
+		for (index in group.indices)
+			defined.set(functionSlots[index], true);
+		for (entry in result.files) {
+			files.push(entry.file);
+			markUsed(entry.usage);
 		}
-		groups.sort((a, b) -> b.indices.length - a.indices.length);
-		var threads = functions.length >= PARALLEL_MIN_FUNCTIONS
-			? compiler.ir.pipeline.IrFunctionStages.irThreads() : 1;
-		var results:Array<Null<HlcModuleGroupResult>> = [for (_ in 0...groups.length) null];
-		var module = this;
-		compiler.core.Parallel.forEachWith(groups.length, threads, () -> ({
-			lower: new CFunctionLower(module),
-			digest: new compiler.query.WideDigest()
-		}:HlcEmitWorker), (groupIndex, worker) -> {
-			results[groupIndex] = module.lowerModuleGroup(groups[groupIndex], inputs, worker);
-		}, 1);
-		var files:Array<HlcFile> = [], defined:Map<Int, Bool> = [];
-		var nextUnits:Map<String, compiler.query.StoredBackendUnits.StoredBackendUnit> = [];
-		for (groupIndex in 0...groups.length) {
-			var group = groups[groupIndex], result = results[groupIndex];
-			if (result == null)
-				throw new InternalError('C backend: no lowering of ${group.module}');
-			for (index in group.indices)
-				defined.set(functionSlots[index], true);
-			for (entry in result.files) {
-				files.push(entry.file);
-				markUsed(entry.usage);
-			}
-			for (path in result.sourcePaths.keys())
-				sourcePaths.set(path, true);
-			if (result.readsValueArrays)
-				readsValueArrays = true;
-			for (unit in result.units)
-				nextUnits.set(unit.name, unit.unit);
-			reusedFunctions += result.reusedCount;
-			loweredFunctions += result.loweredCount;
-		}
-		if (unitCache != null)
-			unitCache.recordUnits(CUnitCache.FORMAT, nextUnits);
-		for (slot in 0...slotTypes.length)
-			if (slotTypes[slot] >= 0 && !native[slot] && !defined.exists(slot))
-				throw new InternalError('C backend: slot $slot (${slotName(slot)}) has no IR function');
-		files.sort((a, b) -> Reflect.compare(a.path, b.path));
-		var result:Array<HlcFile> = [{path: "hlc.h", content: header()}];
-		for (file in files)
-			result.push(file);
-		var imageUsage = new HlcUsage(), image = new CImage(this).write(imageUsage);
-		result.push({path: "image.c", content: withDeclarations(image, imageUsage)});
-		markUsed(imageUsage);
-		return result;
+		for (path in result.sourcePaths.keys())
+			sourcePaths.set(path, true);
+		if (result.readsValueArrays)
+			readsValueArrays = true;
+		for (unit in result.units)
+			nextUnits.set(unit.name, unit.unit);
+		reusedFunctions += result.reusedCount;
+		loweredFunctions += result.loweredCount;
+	}
+	if (unitCache != null)
+		unitCache.recordUnits(CUnitCache.FORMAT, nextUnits);
+	for (slot in 0...slotTypes.length)
+		if (slotTypes[slot] >= 0 && !native[slot] && !defined.exists(slot))
+			throw new InternalError('C backend: slot $slot (${slotName(slot)}) has no IR function');
+	files.sort((a, b) -> Reflect.compare(a.path, b.path));
+	var result:Array<HlcFile> = [{path: "hlc.h", content: header()}];
+	for (file in files)
+		result.push(file);
+	var imageUsage = new HlcUsage(), image = new CImage(this).write(imageUsage);
+	result.push({path: "image.c", content: withDeclarations(image, imageUsage)});
+	markUsed(imageUsage);
+	return result;
 	}
 
 	/**
