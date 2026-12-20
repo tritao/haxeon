@@ -1,6 +1,7 @@
 package haxeon.ui.widgets.controls;
 
 import haxeon.ui.core.ChosenValue;
+import haxeon.ui.core.Handler;
 import haxeon.ui.core.Stateful;
 import haxeon.ui.core.ViewRoot;
 import haxeon.ui.style.StyleType;
@@ -31,8 +32,7 @@ struct RadioGroup implements Stateful<ChosenValue<String>> implements Equatable 
 	public final style:LayoutStyle;
 
 	/** Called with the newly chosen value when the user picks another option. */
-	public final onChange:String->Void;
-	final hasChangeHandler:Bool;
+	public final onChange:Null<Handler<String->Void>>;
 
 	/** A group of radio buttons for `options`, with `value` chosen. Throws when two options share a key or a value. */
 	public function new(options:Array<RadioOption>,
@@ -42,14 +42,11 @@ struct RadioGroup implements Stateful<ChosenValue<String>> implements Equatable 
 		this.options = options == null ? [] : options.copy();
 		this.value = value == null ? "" : value;
 		this.style = defaultStyle().overriddenBy(style);
-		hasChangeHandler = onChange != null;
-		this.onChange = onChange == null ? _ -> {}
-			: onChange;
+		this.onChange = onChange == null ? null : Handler(onChange);
 		var keys:Map<String, Bool> = Map();
 		var values:Map<String, Bool> = Map();
 		for (option in this.options) {
-			if (option == null
-				|| keys.exists(option.key)
+			if (keys.exists(option.key)
 				|| values.exists(option.value)) throw Exception("Radio option keys and values must be unique");
 			keys.set(option.key, true);
 			values.set(option.value, true);
@@ -58,18 +55,6 @@ struct RadioGroup implements Stateful<ChosenValue<String>> implements Equatable 
 
 	public function kind():StyleType
 		return Kind;
-
-	/** Whether `other` describes the same RadioGroup. */
-	public function equals(other:RadioGroup):Bool {
-		if (options.length != other.options.length) return false;
-		for (index in 0...options.length) {
-			var option = options[index], was = other.options[index];
-			if (option != was && (option.key != was.key || option.label != was.label || option.value != was.value
-				|| option.enabled != was.enabled)) return false;
-		}
-		return value == other.value && onChange == other.onChange
-			&& std.Diff.mask(style, other.style) == 0;
-	}
 
 	public function createState(context:BuildContext):ChosenValue<String>
 		return ChosenValue(value);
@@ -86,11 +71,14 @@ struct RadioGroup implements Stateful<ChosenValue<String>> implements Equatable 
 		var value = active;
 
 		var nodes:Array<ViewRoot> = [];
+		// A kept body is described again with the caller's new callback: call the newest description's.
+		var latest:Void->RadioGroup = context.latest();
 		var select = (next:String) -> {
 			if (next == value) return;
 			value = next;
 			chosen.value = next;
-			if (hasChangeHandler) onChange(next);
+			var handler = latest().onChange;
+			if (handler != null) handler.call(next);
 		};
 		for (option in options) {
 			var radio = Radio(option.label, option.value, option.value == active, next -> {
@@ -137,7 +125,7 @@ struct RadioGroup implements Stateful<ChosenValue<String>> implements Equatable 
 }
 
 /** One keyed option in a RadioGroup. */
-class RadioOption {
+struct RadioOption implements Equatable {
 	/** Identifies the option within its group, so its button keeps its state across rebuilds. */
 	public final key:String;
 

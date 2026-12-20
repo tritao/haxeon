@@ -13,6 +13,7 @@ import haxeon.ui.style.StyleType;
 import haxeon.ui.widgets.controls.BinaryControl;
 import haxeon.ui.widgets.controls.Checkbox;
 import haxeon.ui.widgets.controls.Radio;
+import haxeon.ui.widgets.controls.RadioGroup;
 import haxeon.ui.widgets.controls.Slider;
 import haxeon.ui.widgets.layout.Spacer;
 import haxeon.ui.widgets.layout.SplitView;
@@ -119,6 +120,15 @@ function request(action:AccessibilityRequestAction, value:Null<String>,
 	var seen = -1;
 	var failure = keptWithNewCallbacks(generation -> new Slider("Volume", 0.5, onChange: _ -> seen = generation),
 		Slider.Kind, pressKey(UiKey.Right), () -> seen);
+	if (failure != null) Expect.fail(failure);
+}
+
+/** A radio group described again with a new onChange keeps its body and calls the newest one. */
+@:test function radioGroupKeptWithNewCallbacks():Void {
+	var seen = -1;
+	var options = [new RadioOption("s", "Small", "small"), new RadioOption("l", "Large", "large")];
+	var failure = keptWithNewCallbacks(generation -> new RadioGroup(options, "small", _ -> seen = generation),
+		RadioGroup.Kind, pressKey(UiKey.Down), () -> seen);
 	if (failure != null) Expect.fail(failure);
 }
 
