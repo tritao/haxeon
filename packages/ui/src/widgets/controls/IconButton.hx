@@ -1,6 +1,7 @@
 package haxeon.ui.widgets.controls;
 
 import haxeon.ui.core.Component;
+import haxeon.ui.core.Handler;
 import haxeon.ui.core.ViewRoot;
 import haxeon.ui.style.StyleClass;
 import haxeon.ui.style.StyleIdentity;
@@ -43,7 +44,7 @@ struct IconButton implements Component implements Equatable {
 	public final enabled:Bool;
 
 	/** Called when the button is activated by a click, a tap, or the keyboard. */
-	public final onClick:Null<Void->Void>;
+	public final onClick:Null<Handler<Void->Void>>;
 
 	/** A button showing `icon` and named `label`. Throws when `key` or `label` is empty. */
 	public function new(icon:IconName,
@@ -56,7 +57,7 @@ struct IconButton implements Component implements Equatable {
 			|| label.isEmpty()) throw Exception("Icon buttons require accessible label");
 		this.icon = icon;
 		this.label = label;
-		this.onClick = onClick;
+		this.onClick = onClick == null ? null : Handler(onClick);
 		this.style = style ?? LayoutStyle();
 		this.enabled = enabled;
 	}
@@ -64,12 +65,6 @@ struct IconButton implements Component implements Equatable {
 	public function kind():StyleType
 		return Kind;
 
-	/** Whether `other` describes the same IconButton. */
-	public function equals(other:IconButton):Bool {
-		return styleId == other.styleId && std.Equality.equals(icon, other.icon) && label == other.label
-			&& std.Diff.mask(style,
-			other.style) == 0 && enabled == other.enabled && (onClick == null) == (other.onClick == null);
-	}
 
 	public function body(context:BuildContext):ViewRoot return buildButton(context,
 		context.rootId("icon-button"));
@@ -89,7 +84,7 @@ struct IconButton implements Component implements Equatable {
 		if (enabled && onClick != null) {
 			var latest:Void->IconButton = context.latest();
 			var activate = (_:UiEvent) -> {
-				var handler = latest().onClick;
+				var handler = latest().onClick?.call;
 				if (handler != null) handler();
 			};
 			node.onActivate(activate);

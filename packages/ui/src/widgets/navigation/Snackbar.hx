@@ -1,6 +1,7 @@
 package haxeon.ui.widgets.navigation;
 import haxeon.ui.CornerRadii;
 import haxeon.ui.core.Component;
+import haxeon.ui.core.Handler;
 import haxeon.ui.core.ViewRoot;
 import haxeon.ui.style.StyleType;
 
@@ -32,7 +33,7 @@ struct Snackbar implements Component implements Equatable {
 	public final actionLabel:Null<String>;
 
 	/** Called when the user presses the action. */
-	public final onAction:Null<Void->Void>;
+	public final onAction:Null<Handler<Void->Void>>;
 
 	/** The bar's box. */
 	public final style:LayoutStyle;
@@ -43,19 +44,13 @@ struct Snackbar implements Component implements Equatable {
 		if (text == null) throw Exception("Snackbars require text");
 		this.text = text;
 		this.actionLabel = actionLabel;
-		this.onAction = onAction;
+		this.onAction = onAction == null ? null : Handler(onAction);
 		this.style = style ?? LayoutStyle();
 	}
 
 	public function kind():StyleType
 		return Kind;
 
-	/** Whether `other` describes the same Snackbar. */
-	public function equals(other:Snackbar):Bool {
-		return styleId == other.styleId && text == other.text && actionLabel == other.actionLabel
-			&& (onAction == null) == (other.onAction == null)
-			&& std.Diff.mask(style, other.style) == 0;
-	}
 
 	public function body(context:BuildContext):ViewRoot return buildBar(context, context.rootId(Kind.name));
 
@@ -94,7 +89,7 @@ struct Snackbar implements Component implements Equatable {
 				if (onAction != null) {
 					var latest:Void->Snackbar = context.latest();
 					button.onActivate((_:UiEvent) -> {
-						var handler = latest().onAction;
+						var handler = latest().onAction?.call;
 						if (handler != null) handler();
 					});
 				}

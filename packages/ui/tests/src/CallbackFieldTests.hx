@@ -8,11 +8,13 @@ import haxeon.ui.core.UiContext;
 import haxeon.ui.core.UiEvent;
 import haxeon.ui.core.UiKey;
 import haxeon.ui.core.View;
+import haxeon.ui.icons.IconName;
 import haxeon.ui.semantics.AccessibilityRequest.AccessibilityRequestAction;
 import haxeon.ui.style.StyleType;
 import haxeon.ui.widgets.controls.BinaryControl;
 import haxeon.ui.widgets.controls.Checkbox;
 import haxeon.ui.widgets.controls.ComboBox;
+import haxeon.ui.widgets.controls.IconButton;
 import haxeon.ui.widgets.controls.Radio;
 import haxeon.ui.widgets.controls.RadioGroup;
 import haxeon.ui.widgets.controls.Select;
@@ -20,6 +22,7 @@ import haxeon.ui.widgets.controls.Slider;
 import haxeon.ui.widgets.layout.Spacer;
 import haxeon.ui.widgets.layout.SplitView;
 import haxeon.ui.widgets.navigation.ChoiceList;
+import haxeon.ui.widgets.navigation.Snackbar;
 import haxeon.ui.widgets.text.TextField;
 import std.reactive.Signal;
 import std.test.Expect;
@@ -167,6 +170,22 @@ function request(action:AccessibilityRequestAction, value:Null<String>,
 	var seen = -1;
 	var failure = keptWithNewCallbacks(generation -> new TextField("", _ -> seen = generation), TextField.Kind,
 		typeText("x"), () -> seen);
+	if (failure != null) Expect.fail(failure);
+}
+/** An icon button described again with a new onClick keeps its body and calls the newest one. */
+@:test function iconButtonKeptWithNewCallbacks():Void {
+	var seen = -1;
+	var failure = keptWithNewCallbacks(generation -> new IconButton(IconName.Search, "Search",
+		onClick: () -> seen = generation), IconButton.Kind,
+		request(AccessibilityRequestAction.Activate, null, "Search"), () -> seen);
+	if (failure != null) Expect.fail(failure);
+}
+
+/** A snackbar described again with a new onAction keeps its body and calls the newest one. */
+@:test function snackbarKeptWithNewCallbacks():Void {
+	var seen = -1;
+	var failure = keptWithNewCallbacks(generation -> new Snackbar("Saved", "Undo", () -> seen = generation),
+		Snackbar.Kind, request(AccessibilityRequestAction.Activate, null, "Undo"), () -> seen);
 	if (failure != null) Expect.fail(failure);
 }
 #end
