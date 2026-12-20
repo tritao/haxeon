@@ -183,15 +183,17 @@ build_with_stats
 expect_retyped 0
 echo 'PASS: reordering an unserialized class leaves codec users cached'
 
-# The worker count includes generated helpers. A body-only edit measures the cost of rebuilding Second.encode and its codec.
+# The count includes generated helpers. A body-only edit measures the cost of rebuilding Second.encode, whose codec it keeps.
 write_second 'value:Int, label:String' 'second'
 build_with_stats
 second_retyped=$(rg -o --replace '$1' 'compiler: [0-9]+ ms, ([1-9][0-9]*) functions retyped' "$project_dir/stats.log")
 expect_retyped "$second_retyped"
 
+# Reordering makes Payload another shape: Second.encode is typed again with that shape's four JSON helpers (encode, decode
+# and their value forms), and nothing of First's codec is.
 write_second 'label:String, value:Int' 'second'
 build_with_stats
-expect_retyped "$second_retyped"
+expect_retyped "$((second_retyped + 4))"
 run_schema warm
 rg -Fxq '{"version":1,"value":{"first":1}}' "$project_dir/warm.out" &&
  rg -Fxq '{"version":1,"value":{"label":"second","value":2}}' "$project_dir/warm.out" ||
