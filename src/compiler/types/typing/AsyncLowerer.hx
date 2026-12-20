@@ -325,8 +325,8 @@ class AsyncLowerer {
 
 	function emitPromiseInit(s:SourceSpan):AstExpression {
 		return isVoid
-			? NewGeneric(StdlibNames.ASYNC_PROMISE, [VoidType], [], s)
-			: New(StdlibNames.ASYNC_PROMISE, [], s);
+			? NewGeneric(StdlibNames.PROMISE, [VoidType], [], s)
+			: New(StdlibNames.PROMISE, [], s);
 	}
 
 	function buildCancelCallback(base:SourceSpan):AstExpression {
@@ -440,7 +440,7 @@ class AsyncLowerer {
 				Expression(MethodCall(TemporaryVariable(pLocal, s), "cancel", [], s), s)
 			], [], s));
 		} else {
-			var cancelledExpr = Variable(StdlibNames.ASYNC_OUTCOME + ".Cancelled", s);
+			var cancelledExpr = Variable(StdlibNames.OUTCOME + ".Cancelled", s);
 			out.push(TemporaryAssignment(syncOutcomeLocal, cancelledExpr, s));
 			var pLocal = temporaries.make('__async_p_${nextId++}');
 			out.push(TemporaryDeclaration(pLocal, null, TemporaryVariable(promiseLocal, s), s));
@@ -451,7 +451,7 @@ class AsyncLowerer {
 	}
 
 	function emitStopPromiseStmts(s:SourceSpan, out:Array<AstStatement>):Void {
-		var stoppedExpr = Variable(StdlibNames.ASYNC_OUTCOME + ".Stopped", s);
+		var stoppedExpr = Variable(StdlibNames.OUTCOME + ".Stopped", s);
 		if (isInferredValue) {
 			out.push(TemporaryAssignment(doneLocal, IntegerLiteral(3, s), s));
 			out.push(Expression(ClosureCall(TemporaryVariable(stopPromiseFnLocal, s), [], s), s));
@@ -482,7 +482,7 @@ class AsyncLowerer {
 			out.push(Expression(ClosureCall(TemporaryVariable(settleFnLocal, s), [], s), s));
 		} else {
 			out.push(TemporaryAssignment(syncOutcomeLocal,
-				Call(StdlibNames.ASYNC_OUTCOME + ".Success", [valExpr], s), s));
+				Call(StdlibNames.OUTCOME + ".Success", [valExpr], s), s));
 			emitUnwindToZero(false, s, out);
 			out.push(TemporaryAssignment(runningLocal, BoolLiteral(false, s), s));
 			var pLocal = temporaries.make('__async_p_${nextId++}');
@@ -746,7 +746,7 @@ class AsyncLowerer {
 			], 'async_cancelp_${nextId++}', cancelPSpan), cancelPSpan));
 			var stopPSpan = genSpan("stopP");
 			var stopPLocal = temporaries.make('__async_stp_${nextId++}');
-			var stoppedExpr = Variable(StdlibNames.ASYNC_OUTCOME + ".Stopped", stopPSpan);
+			var stoppedExpr = Variable(StdlibNames.OUTCOME + ".Stopped", stopPSpan);
 			out.push(TemporaryAssignment(stopPromiseFnLocal, Lambda([], [
 				TemporaryDeclaration(stopPLocal, null, TemporaryVariable(promiseLocal, stopPSpan), stopPSpan),
 				If(NotEqual(TemporaryVariable(stopPLocal, stopPSpan), NullLiteral(stopPSpan), stopPSpan), [
@@ -769,38 +769,38 @@ class AsyncLowerer {
 				{
 					patterns: [IntegerLiteral(2, s)],
 					guard: null,
-					result: Call(StdlibNames.ASYNC_FUTURE + ".cancelled", [], s),
+					result: Call(StdlibNames.FUTURE + ".cancelled", [], s),
 					span: s
 				},
 				{
 					patterns: [IntegerLiteral(3, s)],
 					guard: null,
-					result: Call(StdlibNames.ASYNC_FUTURE + ".stopped", [], s),
+					result: Call(StdlibNames.FUTURE + ".stopped", [], s),
 					span: s
 				}
-			], Call(StdlibNames.ASYNC_FUTURE + ".resolved", [Index(finalResVar, finalLastIdx, s)], s), s), s));
+			], Call(StdlibNames.FUTURE + ".resolved", [Index(finalResVar, finalLastIdx, s)], s), s), s));
 		} else if (isVoid) {
 			out.push(Return(SwitchExpression(TemporaryVariable(doneLocal, s), [
 				{
 					patterns: [IntegerLiteral(2, s)],
 					guard: null,
-					result: Call(StdlibNames.ASYNC_FUTURE + ".cancelled", [], s),
+					result: Call(StdlibNames.FUTURE + ".cancelled", [], s),
 					span: s
 				},
 				{
 					patterns: [IntegerLiteral(3, s)],
 					guard: null,
-					result: Call(StdlibNames.ASYNC_FUTURE + ".stopped", [], s),
+					result: Call(StdlibNames.FUTURE + ".stopped", [], s),
 					span: s
 				}
-			], Call(StdlibNames.ASYNC_FUTURE + ".resolvedVoid", [], s), s), s));
+			], Call(StdlibNames.FUTURE + ".resolvedVoid", [], s), s), s));
 		} else {
 			var finalOLocal = temporaries.make('__async_fo_${nextId++}');
 			out.push(TemporaryDeclaration(finalOLocal, null, TemporaryVariable(syncOutcomeLocal, s), s));
 			out.push(If(NotEqual(TemporaryVariable(finalOLocal, s), NullLiteral(s), s), [
-				Return(Call(StdlibNames.ASYNC_FUTURE + ".fromOutcome", [TemporaryVariable(finalOLocal, s)], s), s)
+				Return(Call(StdlibNames.FUTURE + ".fromOutcome", [TemporaryVariable(finalOLocal, s)], s), s)
 			], [], s));
-			out.push(Return(Call(StdlibNames.ASYNC_FUTURE + ".cancelled", [], s), s));
+			out.push(Return(Call(StdlibNames.FUTURE + ".cancelled", [], s), s));
 		}
 		return out;
 	}
@@ -822,7 +822,7 @@ class AsyncLowerer {
 				};
 			}
 			if (!terminated)
-				out.push(Return(Call(StdlibNames.ASYNC_FUTURE + ".resolvedVoid", [], s), s));
+				out.push(Return(Call(StdlibNames.FUTURE + ".resolvedVoid", [], s), s));
 		}
 		return out;
 	}
@@ -856,9 +856,9 @@ class AsyncLowerer {
 			case FieldAssignment(object, field, expression, s):
 				FieldAssignment(rewriteSyncOnlyExpr(object), field, rewriteSyncOnlyExpr(expression), s);
 			case Return(expression, s):
-				Return(Call(StdlibNames.ASYNC_FUTURE + ".resolved", [rewriteSyncOnlyExpr(expression)], s), s);
+				Return(Call(StdlibNames.FUTURE + ".resolved", [rewriteSyncOnlyExpr(expression)], s), s);
 			case ReturnVoid(s):
-				Return(Call(StdlibNames.ASYNC_FUTURE + ".resolvedVoid", [], s), s);
+				Return(Call(StdlibNames.FUTURE + ".resolvedVoid", [], s), s);
 			case Throw(expression, s):
 				Throw(rewriteSyncOnlyExpr(expression), s);
 			case Defer(body, s):
@@ -903,7 +903,7 @@ class AsyncLowerer {
 								AstReference.BARE)
 						],
 						guard: null,
-						statements: [Return(Call(StdlibNames.ASYNC_FUTURE + ".resolved", [errExpr], pSpan), pSpan)],
+						statements: [Return(Call(StdlibNames.FUTURE + ".resolved", [errExpr], pSpan), pSpan)],
 						span: pSpan
 					}
 				], [], true, pSpan);
@@ -942,7 +942,7 @@ class AsyncLowerer {
 						],
 						guard: null,
 						result: BlockExpression([
-							Return(Call(StdlibNames.ASYNC_FUTURE + ".resolved", [errExpr], pSpan), pSpan)
+							Return(Call(StdlibNames.FUTURE + ".resolved", [errExpr], pSpan), pSpan)
 						], NullLiteral(pSpan), pSpan),
 						span: pSpan
 					}

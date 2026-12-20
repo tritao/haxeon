@@ -674,7 +674,7 @@ class ExpressionTyper {
 		var typeName = body.strings[body.exprArg0At(id)];
 		var argStartSrc = body.exprArg1At(id), argCount = body.exprAuxAt(id);
 		var span = body.exprSpanAt(id);
-		if (expectedType == null && typeName == StdlibNames.ASYNC_PROMISE
+		if (expectedType == null && typeName == StdlibNames.PROMISE
 			&& session.currentContext.asyncPromiseType != null) {
 			var reason = span.generatedReason;
 			if (reason != null && StringTools.startsWith(reason, "async:"))
@@ -1075,11 +1075,11 @@ class ExpressionTyper {
 				var futType = compiler.types.Monomorphs.follow(bodyTyper.activeBuilder.exprTypeAt(futId));
 				switch futType {
 					case TInstance(NominalKind.Class, decl, args)
-						if (decl.name == StdlibNames.ASYNC_FUTURE && args.length == 1):
+						if (decl.name == StdlibNames.FUTURE && args.length == 1):
 						return typedValueId(futId);
 					case TMonomorph(cell):
 						var elem = session.monomorphs.create("awaited future value", span);
-						var expectedFuture = TInstance(NominalKind.Class, DeclarationId.of(StdlibNames.ASYNC_FUTURE),
+						var expectedFuture = TInstance(NominalKind.Class, DeclarationId.of(StdlibNames.FUTURE),
 							[elem != null ? elem : TDynamic]);
 						cell.bound = expectedFuture;
 						return typedValueId(futId);

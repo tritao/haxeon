@@ -145,11 +145,6 @@ class StdlibNames {
 	/** Where a call was written, which the compiler fills in for an optional argument of the type. */
 	public static inline final SOURCE_LOCATION = "std.SourceLocation";
 
-	/** Stackless `async` / `await` runtime types (ADR 0045). */
-	public static inline final ASYNC_FUTURE = "std.async.Future";
-	public static inline final ASYNC_PROMISE = "std.async.Promise";
-	public static inline final ASYNC_OUTCOME = "std.async.Outcome";
-
 	/**
 	 * The prelude (ADR 0007, section 2): the declarations every module sees by their simple names without an import, below its
 	 * own declarations, its imports, its package's types and the root package's, so a program's own name shadows them.
@@ -370,7 +365,10 @@ class StdlibNames {
 	public static inline final RPC_CONTEXT = "std.rpc.RpcContext";
 	public static inline final RPC_METHOD = "std.rpc.RpcMethod";
 	public static inline final RPC_METHOD_WIRE = "std.rpc.RpcMethod.wire";
+	/** Stackless `async` / `await` runtime types (ADR 0045). */
 	public static inline final FUTURE = "std.async.Future";
+	public static inline final PROMISE = "std.async.Promise";
+	public static inline final OUTCOME = "std.async.Outcome";
 
 	/** The module the compiler rewrites with each compile's code identities. */
 	public static inline final CODE_IDENTITY_TABLE = "std.build.CodeIdentityTable";
@@ -666,6 +664,8 @@ class StdlibNames {
 		RPC_METHOD,
 		RPC_METHOD_WIRE,
 		FUTURE,
+		PROMISE,
+		OUTCOME,
 		CODE_IDENTITY_TABLE,
 		WASM_HOST_ERROR,
 		WASM_UNCAUGHT,

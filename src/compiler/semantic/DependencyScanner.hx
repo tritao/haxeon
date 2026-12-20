@@ -29,9 +29,9 @@ class DependencyScanner {
 
 	/** What an `async` function or lambda depends on for state-machine lowering (ADR 0045). */
 	public static function scanAsyncDependencies(dependencies:ScannedDependencies):Void {
-		dependencies.required.set(StdlibNames.ASYNC_FUTURE, true);
-		dependencies.required.set(StdlibNames.ASYNC_PROMISE, true);
-		dependencies.required.set(StdlibNames.ASYNC_OUTCOME, true);
+		dependencies.required.set(StdlibNames.FUTURE, true);
+		dependencies.required.set(StdlibNames.PROMISE, true);
+		dependencies.required.set(StdlibNames.OUTCOME, true);
 	}
 
 	static function scanColumnarBlock(body:AstBody, start:Int, count:Int, dependencies:ScannedDependencies,

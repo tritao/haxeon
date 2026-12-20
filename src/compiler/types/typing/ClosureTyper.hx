@@ -124,7 +124,7 @@ class ClosureTyper {
 							innerType = created != null ? created : TDynamic;
 						}
 					case TInstance(compiler.types.Type.NominalKind.Class, decl, args)
-						if (decl.name == compiler.core.StdlibNames.ASYNC_FUTURE && args.length == 1):
+						if (decl.name == compiler.core.StdlibNames.FUTURE && args.length == 1):
 						innerType = args[0];
 						isVoid = compiler.types.Monomorphs.follow(innerType).match(TVoid);
 					default:
@@ -141,7 +141,7 @@ class ClosureTyper {
 				}
 			}
 			asyncPromiseType = TInstance(compiler.types.Type.NominalKind.Class,
-				compiler.types.DeclarationIndex.DeclarationId.of(compiler.core.StdlibNames.ASYNC_PROMISE),
+				compiler.types.DeclarationIndex.DeclarationId.of(compiler.core.StdlibNames.PROMISE),
 				[innerType]);
 			if (isInferredValue)
 				asyncResultArrayType = TArray(innerType);

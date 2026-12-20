@@ -505,7 +505,7 @@ class BodyTyper implements BodyTyping {
 				var followedResult = compiler.types.Monomorphs.follow(signature.result);
 				switch followedResult {
 					case TInstance(NominalKind.Class, decl, args)
-						if (decl.name == StdlibNames.ASYNC_FUTURE && args.length == 1):
+						if (decl.name == StdlibNames.FUTURE && args.length == 1):
 						innerType = args[0];
 						isVoid = compiler.types.Monomorphs.follow(innerType).match(TVoid);
 					default:
@@ -534,7 +534,7 @@ class BodyTyper implements BodyTyping {
 				table.alias(bodyFn, declaration);
 			functionContext.inAsyncLowering = true;
 			functionContext.asyncPromiseType = TInstance(NominalKind.Class,
-				DeclarationId.of(StdlibNames.ASYNC_PROMISE), [innerType]);
+				DeclarationId.of(StdlibNames.PROMISE), [innerType]);
 			if (isInferredValue)
 				functionContext.asyncResultArrayType = TArray(innerType);
 		}
