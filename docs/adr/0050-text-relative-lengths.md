@@ -4,7 +4,8 @@ Date: 2026-12-20
 
 ## Status
 
-Proposed, revised after review. Builds on [ADR 0043](0043-one-cascade-for-style.md), whose cascade resolves every
+Accepted. Steps 1–4 are implemented; step 5 (hosts reporting the system text size) is open, because NativeKit's
+system appearance does not yet carry a text size and no host feeds the appearance to the environment. Builds on [ADR 0043](0043-one-cascade-for-style.md), whose cascade resolves every
 declaration in one place and whose rules refer to theme tokens, and on
 [ADR 0048](0048-styled-text-in-one-paragraph.md), whose spans resolve under their paragraph's style.
 
@@ -37,7 +38,9 @@ size but is passed on as pixels.
    value when fixed, its minimum and maximum; not a percentage or a grow weight), `StyleValue.radius(radii, Em)`. A
    length that a value carries elsewhere is a `Length` (`Length.px(4)`, `Length.em(0.5)`, `Length.rem(1)`): a theme
    token, so a theme chooses the unit of each (`lengthToken(property, \ThemeTokens.x)`), and a text override
-   (decision 5). The compound token forms (`insetsToken`, `radiusToken`) name the unit at the rule. A length property
+   (decision 5). A padding token is a `LengthInsets` (insets in one unit), which `insetsToken` reads in the token's own
+unit, so a theme that sets a padding sets its unit with it; `radiusToken` names its unit at the rule, as radii stay
+pixels in the theme. A length property
    of a number is a `StyleLengthProperty` (sizes, padding, gaps, positions, border width, shadow offsets, blur and
    spread, font size, letter spacing and line height); `StyleValue.length` and `lengthToken` take only those, so a
    unit on opacity, a transform origin or the aspect ratio is a compile error. Insets, axis and radii properties are all
@@ -87,7 +90,9 @@ size but is passed on as pixels.
 
 A transition is keyed by a node's ID or else its widget type, so nodes of one type whose `em` lengths resolve
 differently can restart each other's transition; that holds today across classes, and is not changed here. The
-inspector shows a resolved length with what it came from (`12 (0.75em)`).
+inspector shows a resolved length with what it came from (`12 (0.75em)`): a value resolved from ems or rems keeps the
+length it was declared as on its `StyleSource` (`declared`), which the declaration makes once per source, so a computed
+style stores nothing more.
 
 ## Steps
 
