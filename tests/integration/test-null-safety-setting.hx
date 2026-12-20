@@ -7,11 +7,12 @@
  */
 import std.fs.Files;
 import std.fs.Path;
+import std.process.Environment;
 import std.script.Script;
 
 function main() {
 	var root = Files.canonical(Path.of(Script.directory()).join("../..")).unwrap().toString(),
-		suiteOut = Sys.getEnv("HAXEON_SUITE_OUT"),
+		suiteOut = Environment.variable("HAXEON_SUITE_OUT"),
 		out = suiteOut == null || suiteOut == "" ? '$root/out' : suiteOut,
 		work = '$out/test-null-safety-setting';
 	Files.removeTree(work).unwrap();
@@ -58,7 +59,7 @@ function main() {
 	expectFailure(haxeon(["-cp", "src", "-main", "Main", "--macro", "nullSafety('Main', Strict)"], command, log), log,
 		"a command line with --macro nullSafety('Main', Strict)");
 	expectText(log, "Null safety", "the command line's error");
-	Sys.println("PASS: nullSafety in haxeon.toml and --macro nullSafety(...) check, warn and stay off as set");
+	println("PASS: nullSafety in haxeon.toml and --macro nullSafety(...) check, warn and stay off as set");
 }
 
 function haxeon(arguments:Array<String>, directory:String, log:String):Int

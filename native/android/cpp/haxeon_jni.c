@@ -59,6 +59,8 @@ static int read_asset(AAssetManager *assets, const char *name, unsigned char **b
 static int entry_of(hl_runtime_module *runtime) {
     int id = hl_runtime_module_function_id(runtime, "main");
     if (id < 0)
+        id = hl_runtime_module_function_id(runtime, "Main.main");
+    if (id < 0)
         __android_log_print(ANDROID_LOG_ERROR, HAXEON_LOG_TAG, "the module has no main function");
     return id;
 }

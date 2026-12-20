@@ -9,11 +9,12 @@
 import std.fs.Files;
 import std.fs.Path;
 import std.json.Json;
+import std.process.Environment;
 import std.script.Script;
 
 function main() {
 	var root = Files.canonical(Path.of(Script.directory()).join("../..")).unwrap().toString(),
-		suiteOut = Sys.getEnv("HAXEON_SUITE_OUT"),
+		suiteOut = Environment.variable("HAXEON_SUITE_OUT"),
 		out = suiteOut == null || suiteOut == "" ? '$root/out' : suiteOut,
 		work = '$out/test-project-templates';
 	Files.removeTree(work).unwrap();
@@ -87,9 +88,9 @@ function main() {
 	expectRendered(capture, log, "the app");
 
 	// The app is its runner's executable, with its module and native libraries where it finds them, and plain cmake builds it.
-	var platform = switch Sys.systemName() {
-		case "Windows": "windows";
-		case "Mac": "macos";
+	var platform = switch Environment.operatingSystem() {
+		case Windows: "windows";
+		case MacOs: "macos";
 		case _: "linux";
 	}, built = appFiles('$app/build/$platform/app', platform);
 	for (file in [built.executable, built.module, built.library])
@@ -156,7 +157,7 @@ function main() {
 	if (Files.readText('$app/haxeon.toml').unwrap().indexOf("# edited") < 0)
 		Script.fail("FAIL: create . changed haxeon.toml");
 
-	Sys.println("PASS: create makes a console program and an app that build (through its runner, also ahead of time) and run, restores missing files, and rejects bad options");
+	println("PASS: create makes a console program and an app that build (through its runner, also ahead of time) and run, restores missing files, and rejects bad options");
 }
 
 function haxeon(arguments:Array<String>, directory:String, log:String):Int
@@ -164,7 +165,7 @@ function haxeon(arguments:Array<String>, directory:String, log:String):Int
 
 /** Runs a program that opens a window: under xvfb-run on Linux when there is one, as it is elsewhere. */
 function headless(program:String, arguments:Array<String>, directory:Null<String>, log:String):Int
-	return Sys.systemName() == "Linux" && Script.run("sh", ["-c", "command -v xvfb-run"], {log: log}) == 0
+	return Environment.operatingSystem() == Linux && Script.run("sh", ["-c", "command -v xvfb-run"], {log: log}) == 0
 		? Script.run("xvfb-run", ["-a", program].concat(arguments), {cwd: directory, log: log})
 		: Script.run(program, arguments, {cwd: directory, log: log});
 
@@ -208,7 +209,7 @@ function expectRendered(capture:String, log:String, what:String):Void {
 	var rendered = Json.parse(Files.readText(metrics).unwrap()).unwrap().field("renderedFrames")?.asInteger();
 	if (rendered == null || rendered < 1)
 		Script.fail('FAIL: $what rendered no frame ($metrics); its log:\n${Files.readText(log).unwrap()}');
-	if (Sys.systemName() == "Linux" && !exists('$capture/frame.png'))
+	if (Environment.operatingSystem() == Linux && !exists('$capture/frame.png'))
 		Script.fail('FAIL: $what wrote no frame.png to $capture; its log:\n${Files.readText(log).unwrap()}');
 }
 

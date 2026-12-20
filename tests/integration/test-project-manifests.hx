@@ -9,11 +9,12 @@ import std.bytes.Bytes;
 import std.crypto.Sha256;
 import std.fs.Files;
 import std.fs.Path;
+import std.process.Environment;
 import std.script.Script;
 
 function main() {
 	var root = Files.canonical(Path.of(Script.directory()).join("../..")).unwrap().toString(),
-		suiteOut = Sys.getEnv("HAXEON_SUITE_OUT"),
+		suiteOut = Environment.variable("HAXEON_SUITE_OUT"),
 		out = suiteOut == null || suiteOut == "" ? '$root/out' : suiteOut,
 		work = '$out/test-project-manifests';
 	Files.removeTree(work).unwrap();
@@ -118,7 +119,7 @@ function main() {
 	Files.createDirectory(registry).unwrap();
 	write(registry, "index.json",
 		'{"version":1,"packages":{"widgets":{"versions":[{"version":"1.3.1","checksum":"a"},{"version":"1.4.0","checksum":"b","yanked":true}]}}}\n');
-	Sys.putEnv("HAXEON_SOURCE_CACHE", cache);
+	Environment.setVariable("HAXEON_SOURCE_CACHE", cache);
 	for (added in [{key: "ui", value: "^"}, {key: "widgets", value: "^1.3.1\""}]) {
 		log = '$work/add-${added.key}.log';
 		expectStatus(haxeon(["add", added.key], app, log), 0, log, 'add ${added.key}');
@@ -128,7 +129,7 @@ function main() {
 	log = '$work/add-missing.log';
 	expectStatus(haxeon(["add", "missing"], app, log), 2, log, "add of a package the registry lacks");
 	expectText(log, 'The registry has no package "missing"', "the error for a package the registry lacks");
-	Sys.println("PASS: create writes TOML, migrate converts JSON, both manifests are refused, add keeps comments and adds registry packages");
+	println("PASS: create writes TOML, migrate converts JSON, both manifests are refused, add keeps comments and adds registry packages");
 }
 
 function haxeon(arguments:Array<String>, directory:String, log:String):Int

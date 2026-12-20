@@ -6,11 +6,12 @@
  */
 import std.fs.Files;
 import std.fs.Path;
+import std.process.Environment;
 import std.script.Script;
 
 function main() {
 	var root = Files.canonical(Path.of(Script.directory()).join("../..")).unwrap().toString(),
-		suiteOut = Sys.getEnv("HAXEON_SUITE_OUT"),
+		suiteOut = Environment.variable("HAXEON_SUITE_OUT"),
 		out = suiteOut == null || suiteOut == "" ? '$root/out' : suiteOut,
 		work = '$out/test-heap-allocations';
 	Files.removeTree(work).unwrap();
@@ -51,7 +52,7 @@ function main() {
 	if (Script.run(Script.haxeon(), ["heap", "allocations", '$work/none.json'], {log: log}) == 0
 		|| Files.readText(log).unwrap().indexOf("No allocation census at") < 0)
 		Script.fail('FAIL: a missing census was not reported:\n${Files.readText(log).unwrap()}');
-	Sys.println("PASS: haxeon heap allocations ranks sites past library frames, limits rankings, and sums a compiler's by phase");
+	println("PASS: haxeon heap allocations ranks sites past library frames, limits rankings, and sums a compiler's by phase");
 }
 
 function expectReport(arguments:Array<String>, present:Array<String>, absent:Array<String>):Void {

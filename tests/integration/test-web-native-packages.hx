@@ -7,11 +7,12 @@
  */
 import std.fs.Files;
 import std.fs.Path;
+import std.process.Environment;
 import std.script.Script;
 
 function main() {
 	var root = Files.canonical(Path.of(Script.directory()).join("../..")).unwrap().toString(),
-		suiteOut = Sys.getEnv("HAXEON_SUITE_OUT"),
+		suiteOut = Environment.variable("HAXEON_SUITE_OUT"),
 		out = suiteOut == null || suiteOut == "" ? '$root/out' : suiteOut,
 		work = '$out/test-web-native-packages';
 	Files.removeTree(work).unwrap();
@@ -85,11 +86,11 @@ function main() {
 		+ "Main.counterStep\n").unwrap();
 
 	var emscripten = '$root/vendor/nativekit/.tools/emsdk/upstream/emscripten/emcmake';
-	if (!exists(emscripten) && Sys.getEnv("EMSDK") == null) {
+	if (!exists(emscripten) && Environment.variable("EMSDK") == null) {
 		log = '$work/no-emscripten.log';
 		expectStatus(haxeon(["build", "--target", "wasm32"], app, log), 2, log, "building without Emscripten");
 		expectText(log, "needs Emscripten", "building without Emscripten");
-		Sys.println("PASS: a web app with its own native package needs Emscripten, and says so (Emscripten is not installed here)");
+		println("PASS: a web app with its own native package needs Emscripten, and says so (Emscripten is not installed here)");
 		return;
 	}
 
@@ -119,7 +120,7 @@ function main() {
 			'running the $target program on its native host');
 		expectText(log, "counterStep(41) = 42", 'the $target program\'s call into its native package');
 	}
-	Sys.println("PASS: a web app builds its native packages into its own host with Emscripten, for wasm32 and wasm-gc, and its "
+	println("PASS: a web app builds its native packages into its own host with Emscripten, for wasm32 and wasm-gc, and its "
 		+ "program calls them through haxeon-host.js");
 }
 

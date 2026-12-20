@@ -66,13 +66,17 @@ class WindowsWorkerStartMain {
 	}
 
 	static function cli(sdk:String, log:String):Void {
-		var ping = Path.join([Sys.getEnv("SystemRoot"), "System32", "PING.EXE"]), began = Sys.time();
+		var systemRoot = Sys.getEnv("SystemRoot") ?? "C:\\Windows";
+		var ping = Path.join([systemRoot, "System32", "PING.EXE"]), began = Sys.time();
 		var status = CompilerClient.startWindowsWorker(sdk, [ping, "-n", "15", "127.0.0.1"], log);
 		Sys.println('started $status after ${Math.round((Sys.time() - began) * 1000)} ms');
 	}
 
 	static function artifact(sdk:String, directory:String, stampFile:String):Void {
-		var source = Path.join([Sdk.source(sdk), "src"]),
+		var sdkSource = Sdk.source(sdk);
+		if (sdkSource == null)
+			throw new haxe.Exception('SDK $sdk has no source directory');
+		var source = Path.join([sdkSource, "src"]),
 			expected = CompilerSources.workerStamp(sdk, source),
 			written = File.getContent(stampFile);
 		expect(written == expected,
