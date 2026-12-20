@@ -102,7 +102,9 @@ class BuildPlanner {
 					var ffiLibraryId = new ArtifactId(resolvedPackage.name, FfiNativeSharedLibrary, target,
 						ffi.config.name),
 						ffiDependencies = baseObjects.concat([thunkObject]);
-					if (resolvedPackage.manifest.native != null && resolvedPackage.manifest.native.cmake != null)
+					if (resolvedPackage.manifest.native != null
+						&& (resolvedPackage.manifest.native.cmake != null
+						|| resolvedPackage.manifest.native.cargo != null))
 						ffiDependencies.push(new ArtifactId(resolvedPackage.name, NativeSharedLibrary, target));
 					artifacts.push(new Artifact(ffiLibraryId, ffiDependencies, [
 						"library" => resolvedPackage.name,
@@ -129,6 +131,15 @@ class BuildPlanner {
 						sharedDetails.set("cmake.library", library);
 					if (cmake.libraries.length > 0)
 						sharedDetails.set("cmake.libraries", haxe.Json.stringify(cmake.libraries));
+				}
+				var cargo = resolvedPackage.manifest.native != null ? resolvedPackage.manifest.native.cargo : null;
+				if (cargo != null) {
+					sharedDetails.set("cargo.manifest", cargo.manifest);
+					sharedDetails.set("cargo.library", cargo.library);
+					if (cargo.cratePackage != null)
+						sharedDetails.set("cargo.package", cargo.cratePackage);
+					if (cargo.features.length > 0)
+						sharedDetails.set("cargo.features", haxe.Json.stringify(cargo.features));
 				}
 				artifacts.push(new Artifact(sharedId, objects, sharedDetails));
 			}

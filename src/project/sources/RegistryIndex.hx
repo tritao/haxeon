@@ -209,6 +209,14 @@ class RegistryIndex {
 				Reflect.setField(cmake, "libraries", native.cmake.libraries);
 			Reflect.setField(value, "cmake", cmake);
 		}
+		if (native.cargo != null) {
+			var cargo:Dynamic = {manifest: native.cargo.manifest, library: native.cargo.library};
+			if (native.cargo.cratePackage != null)
+				Reflect.setField(cargo, "package", native.cargo.cratePackage);
+			if (native.cargo.features.length > 0)
+				Reflect.setField(cargo, "features", native.cargo.features);
+			Reflect.setField(value, "cargo", cargo);
+		}
 		return value;
 	}
 

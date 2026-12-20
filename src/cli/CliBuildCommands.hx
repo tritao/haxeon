@@ -335,7 +335,8 @@ class CliBuildCommands {
 				for (resolvedPackage in project.packages.packages)
 					if (resolvedPackage.nativeSources.length > 0
 					|| (resolvedPackage.manifest.native != null
-					&& resolvedPackage.manifest.native.cmake != null)) Path.join([
+					&& (resolvedPackage.manifest.native.cmake != null
+					|| resolvedPackage.manifest.native.cargo != null))) Path.join([
 						buildDirectory,
 						"host",
 						"native",

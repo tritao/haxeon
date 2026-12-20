@@ -107,6 +107,8 @@ class PackageResolver {
 				nativeSources:Array<String> = [],
 				includeDirs:Array<String> = [],
 				nativeCMakeInputs:Array<String> = [],
+				nativeCargoManifest:Null<String> = null,
+				nativeCargoInputs:Array<String> = [],
 				ffiInterfaces:Array<String> = [],
 				ffiProjections:Array<String> = [],
 				ffiImports:Array<ResolvedFfiImport> = [];
@@ -125,6 +127,15 @@ class PackageResolver {
 					nativeCMakeInputs = [
 						for (input in cmake.inputs)
 							resolveInput(resolvedRoot, input, "native CMake input", manifest.packageName)
+					];
+				}
+				var cargo = native.cargo;
+				if (cargo != null) {
+					nativeCargoManifest = resolveFiles(resolvedRoot, [cargo.manifest], manifest.packageName,
+						"native Cargo manifest")[0];
+					nativeCargoInputs = [
+						for (input in cargo.inputs)
+							resolveInput(resolvedRoot, input, "native Cargo input", manifest.packageName)
 					];
 				}
 			}
@@ -223,7 +234,7 @@ class PackageResolver {
 				sourceRoots,
 				unscopedSourceRoots, sources,
 				resolvedDependencies, nativeSources, includeDirs, nativeCMakeInputs, ffiInterfaces, ffiProjections,
-				ffiImports, acquired.source);
+				ffiImports, acquired.source, nativeCargoManifest, nativeCargoInputs);
 			visited.set(resolvedManifest, resolvedPackage);
 			ordered.push(resolvedPackage);
 			// A live registry package keeps the lockfile's entry as it is: its version (in range) and the checksum a release wrote.

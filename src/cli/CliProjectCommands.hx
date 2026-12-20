@@ -200,8 +200,9 @@ class CliProjectCommands {
 		NativeTargetSupport.validate(project, target);
 		Sys.println('Package graph for ${project.rootPackage.name} [${target.toString()}]');
 		for (resolvedPackage in project.packages.packages) {
-			var native = resolvedPackage.manifest.native == null ? "none" : resolvedPackage.manifest.native.cmake
-				!= null ? "cmake" : "sources";
+			var native = resolvedPackage.manifest.native == null ? "none"
+				: resolvedPackage.manifest.native.cmake != null ? "cmake"
+				: resolvedPackage.manifest.native.cargo != null ? "cargo" : "sources";
 			Sys.println('  ${resolvedPackage.name} ${PackageSourceTools.describe(resolvedPackage.source)} native:$native');
 		}
 		if (FileSystem.exists(Cli.lockfilePath(manifestPath)))

@@ -9,6 +9,7 @@ import build.execution.ExecutionAction;
 import build.execution.ExecutionPlan;
 import build.native.ConsoleProgram;
 import build.native.NativeCMakeProvider;
+import build.native.NativeCargoProvider;
 import build.native.NativeSourcesProvider;
 import build.provider.CompilerProvider;
 import build.provider.FfiProvider;
@@ -55,14 +56,18 @@ class PlanLowerer {
 			var nativePackages = new Map<String, Bool>();
 			for (resolvedPackage in project.packages.packages)
 				if (!context.nativesFromHost && (resolvedPackage.nativeSources.length > 0
-					|| (resolvedPackage.manifest.native != null && resolvedPackage.manifest.native.cmake != null))) {
+					|| (resolvedPackage.manifest.native != null
+					&& (resolvedPackage.manifest.native.cmake != null
+					|| resolvedPackage.manifest.native.cargo != null)))) {
 					var packageArtifacts = [
 						for (artifact in plan.artifacts)
 							if (artifact.id.packageId == resolvedPackage.name) artifact
 					],
 						lowered = resolvedPackage.nativeSources.length > 0
-							? NativeSourcesProvider.lowerPackage(resolvedPackage, packageArtifacts,
-							context) : NativeCMakeProvider.lowerPackage(resolvedPackage, packageArtifacts, context);
+							? NativeSourcesProvider.lowerPackage(resolvedPackage, packageArtifacts, context)
+							: resolvedPackage.manifest.native != null && resolvedPackage.manifest.native.cargo != null
+							? NativeCargoProvider.lowerPackage(resolvedPackage, packageArtifacts, context)
+							: NativeCMakeProvider.lowerPackage(resolvedPackage, packageArtifacts, context);
 					actions = actions.concat(lowered.actions);
 					for (key => value in lowered.artifactActions)
 						artifactActions.set(key, value);

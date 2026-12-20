@@ -1,0 +1,10 @@
+interface RustDemo @target("portable") @library("rust_demo") {
+	struct Vec2 {
+		x: f64;
+		y: f64;
+	}
+
+	extern fn add(a: i32, b: i32) -> i32 @symbol("rust_demo_add");
+	extern fn dot(a: ptr<const<Vec2>>, b: ptr<const<Vec2>>) -> f64 @symbol("rust_demo_dot");
+	extern fn fnv1a(ptr: ptr<const<u8>> @in_array("len"), len: u32) -> u64 @symbol("rust_demo_fnv1a");
+}

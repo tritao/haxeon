@@ -21,15 +21,34 @@ class NativeManifest {
 	public final standard:Null<String>;
 
 	public final cmake:Null<NativeCMakeManifest>;
+	public final cargo:Null<NativeCargoManifest>;
 	public final supportedTargets:Array<String>;
 
 	public function new(sources:Array<String>, includeDirs:Array<String>, ?standard:String, ?cmake:NativeCMakeManifest,
-			?supportedTargets:Array<String>) {
+			?supportedTargets:Array<String>, ?cargo:NativeCargoManifest) {
 		this.sources = sources.copy();
 		this.includeDirs = includeDirs.copy();
 		this.standard = standard;
 		this.cmake = cmake;
+		this.cargo = cargo;
 		this.supportedTargets = supportedTargets == null ? ["host", "android"] : supportedTargets.copy();
+	}
+}
+
+class NativeCargoManifest {
+	public final manifest:String;
+	public final library:String;
+	public final cratePackage:Null<String>;
+	public final features:Array<String>;
+	public final inputs:Array<String>;
+
+	public function new(manifest:String, library:String, ?cratePackage:String, ?features:Array<String>,
+			?inputs:Array<String>) {
+		this.manifest = manifest;
+		this.library = library;
+		this.cratePackage = cratePackage;
+		this.features = features == null ? [] : features.copy();
+		this.inputs = inputs == null ? [] : inputs.copy();
 	}
 }
 
@@ -667,7 +686,9 @@ class PackageManifest {
 				standard = nativeData.optionalNullableString("std"),
 				supportedTargets = nativeData.stringArray("targets", ["host", "android"]),
 				cmakeTable = nativeData.optionalObject("cmake", "native.cmake"),
-				cmake:Null<NativeCMakeManifest> = null;
+				cmake:Null<NativeCMakeManifest> = null,
+				cargoTable = nativeData.optionalObject("cargo", "native.cargo"),
+				cargo:Null<NativeCargoManifest> = null;
 			if (cmakeTable != null) {
 				var cmakeData = cmakeTable.within('$path native.cmake'),
 					library = cmakeData.optionalNullableString("library"),
@@ -689,17 +710,27 @@ class PackageManifest {
 				cmake = new NativeCMakeManifest(cmakeData.requiredString("source"), cmakeData.requiredString("target"),
 					cmakeData.stringArray("inputs", []), library, libraries);
 			}
-			if (nativeSources.length == 0 && cmake == null)
-				throw new InternalError('$path "native" requires "sources" or "cmake"');
-			if (nativeSources.length > 0 && cmake != null)
-				throw new InternalError('$path "native" cannot combine "sources" and "cmake"');
+			if (cargoTable != null) {
+				var cargoData = cargoTable.within('$path native.cargo'),
+					library = cargoData.requiredString("library");
+				ManifestSchema.validatePathSegment(library, '$path native.cargo library name');
+				cargo = new NativeCargoManifest(cargoData.requiredString("manifest"), library,
+					cargoData.optionalNullableString("package"), cargoData.stringArray("features", []),
+					cargoData.stringArray("inputs", []));
+			}
+			var providerCount = (nativeSources.length > 0 ? 1 : 0) + (cmake != null ? 1 : 0)
+				+ (cargo != null ? 1 : 0);
+			if (providerCount == 0)
+				throw new InternalError('$path "native" requires "sources", "cmake", or "cargo"');
+			if (providerCount > 1)
+				throw new InternalError('$path "native" cannot combine "sources", "cmake", and "cargo"');
 			for (supportedTarget in supportedTargets)
 				try {
 					Target.parse(supportedTarget);
 				} catch (error:haxe.Exception) {
 					throw new InternalError('$path "native.targets" contains an invalid target "$supportedTarget": ${Std.string(error)}');
 				}
-			native = new NativeManifest(nativeSources, includeDirs, standard, cmake, supportedTargets);
+			native = new NativeManifest(nativeSources, includeDirs, standard, cmake, supportedTargets, cargo);
 		}
 		var ffiData = raw.optionalObject("ffi"),
 			ffi:Null<FfiManifest> = null;

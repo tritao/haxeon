@@ -1,0 +1,16 @@
+version = 1
+entry = "Main"
+sourceRoots = ["src"]
+
+[package]
+name = "rust-demo"
+
+[native]
+cargo = { manifest = "native/Cargo.toml", library = "rust_demo" }
+
+[ffi]
+interfaces = ["ffi/rust_demo.hxi"]
+
+[lint]
+preset = "all"
+disable = ["prefer-final"]
