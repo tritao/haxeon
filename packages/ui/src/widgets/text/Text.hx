@@ -75,17 +75,17 @@ struct Text implements View implements Equatable {
 	 */
 	public static final Rules:Array<StyleRule> = [
 		ThemeRules.rule(ThemeRules.select(Kind, HeadingClass), [
-			StyleValue.numberToken(StyleProperty.FontSize, \ThemeTokens.headingFontSize),
+			StyleValue.lengthToken(StyleProperty.FontSize, \ThemeTokens.headingFontSize),
 			StyleValue.fontWeightToken(\ThemeTokens.headingFontWeight),
 			StyleValue.lineHeight(0.0)
 		]),
 		ThemeRules.rule(ThemeRules.select(Kind, LabelClass), [
-			StyleValue.numberToken(StyleProperty.FontSize, \ThemeTokens.labelFontSize),
+			StyleValue.lengthToken(StyleProperty.FontSize, \ThemeTokens.labelFontSize),
 			StyleValue.textWrap(TextWrap.None),
 			StyleValue.lineHeight(0.0)
 		]),
 		ThemeRules.rule(ThemeRules.select(Kind, CaptionClass), [
-			StyleValue.numberToken(StyleProperty.FontSize, \ThemeTokens.captionFontSize),
+			StyleValue.lengthToken(StyleProperty.FontSize, \ThemeTokens.captionFontSize),
 			StyleValue.colorToken(StyleProperty.TextColor, \ThemeTokens.textSecondary),
 			StyleValue.lineHeight(0.0)
 		]),

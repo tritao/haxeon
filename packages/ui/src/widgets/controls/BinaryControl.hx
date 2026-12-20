@@ -209,7 +209,7 @@ struct BinaryControl implements Component implements Equatable {
 	static function defaultStyle(context:BuildContext):LayoutStyle {
 		var tokens = context.theme.tokens;
 		var result = LayoutStyle {
-			padding = tokens.choicePadding,
+			padding = context.insets(tokens.choicePadding),
 			height = LayoutAxis.fixed(context.pixels(tokens.choiceHeight))
 		};
 		return result;

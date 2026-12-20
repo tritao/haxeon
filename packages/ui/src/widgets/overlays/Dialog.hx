@@ -1,5 +1,6 @@
 package haxeon.ui.widgets.overlays;
 import haxeon.ui.CornerRadii;
+import haxeon.ui.LengthUnit;
 import haxeon.ui.core.ViewRoot;
 import haxeon.ui.style.StyleIdentity;
 import haxeon.ui.style.StyleType;
@@ -48,9 +49,9 @@ struct Dialog implements View implements Equatable {
 	public static final Rules:Array<StyleRule> = [
 		ThemeRules.background(BackdropType, \ThemeTokens.overlayBackdrop),
 		ThemeRules.rule(ThemeRules.select(PanelType), [
-			StyleValue.padding(Insets(24.0, 24.0, 24.0, 24.0)),
+			StyleValue.padding(Insets(1.5, 1.5, 1.5, 1.5), Rem),
 			StyleValue.colorToken(StyleProperty.Background, \ThemeTokens.surface),
-			StyleValue.number(StyleProperty.ChildGap, 16.0),
+			StyleValue.length(StyleProperty.ChildGap, 1.0, Rem),
 			StyleValue.radius(CornerRadii.all(8.0))
 		]),
 		ThemeRules.textColor(HeadingType, \ThemeTokens.textPrimary)

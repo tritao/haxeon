@@ -3,6 +3,7 @@ package haxeon.ui.theme;
 import haxeon.ui.Color;
 import haxeon.ui.Insets;
 import haxeon.ui.Length;
+import haxeon.ui.LengthInsets;
 
 /**
  * The colors and metrics a theme is built from. Each color says what it means (`accent`, `textPrimary`, `surface`,
@@ -95,10 +96,10 @@ class ThemeTokens implements Observable {
 	public var rootFontSize:Float = 16.0;
 
 	/** The size of running text, which everything inherits unless a role or a rule says otherwise. */
-	public var bodyFontSize:Float = 16.0;
+	public var bodyFontSize:Length = Length.rem(1.0);
 
 	/** The size of headings (`TextRole.Heading`). */
-	public var headingFontSize:Float = 24.0;
+	public var headingFontSize:Length = Length.rem(1.5);
 
 	/** The weight of headings (`TextRole.Heading`). */
 	public var headingFontWeight:haxeon.ui.TextStyle.FontWeight = haxeon.ui.TextStyle.FontWeight.SemiBold;
@@ -107,19 +108,19 @@ class ThemeTokens implements Observable {
 	public var strongFontWeight:haxeon.ui.TextStyle.FontWeight = haxeon.ui.TextStyle.FontWeight.Bold;
 
 	/** The size of control labels (`TextRole.Label`). */
-	public var labelFontSize:Float = 14.0;
+	public var labelFontSize:Length = Length.rem(0.875);
 
 	/** The size of captions, hints and metadata (`TextRole.Caption`). */
-	public var captionFontSize:Float = 12.0;
+	public var captionFontSize:Length = Length.rem(0.75);
 
 	/** Logical font size shared by ordinary tooltip content. */
-	public var tooltipFontSize:Float = 13.0;
+	public var tooltipFontSize:Length = Length.rem(0.8125);
 
 	/** The height of tab headers, in logical pixels. */
 	public var tabHeaderHeight:Length = Length.rem(2.25);
 
 	/** The font size of tab labels. */
-	public var tabHeaderFontSize:Float = 14.0;
+	public var tabHeaderFontSize:Length = Length.rem(0.875);
 
 	/** Corner radius of small surfaces: tooltips. */
 	public var radiusSmall:Float = 3.0;
@@ -131,13 +132,13 @@ class ThemeTokens implements Observable {
 	public var radiusLarge:Float = 10.0;
 
 	/** The small gap, in logical pixels. */
-	public var spacingSmall:Float = 4.0;
+	public var spacingSmall:Length = Length.rem(0.25);
 
 	/** The medium gap. */
-	public var spacingMedium:Float = 8.0;
+	public var spacingMedium:Length = Length.rem(0.5);
 
 	/** The large gap. */
-	public var spacingLarge:Float = 12.0;
+	public var spacingLarge:Length = Length.rem(0.75);
 
 	/** The height of a dropdown control: a select or a combo box. */
 	public var controlHeight:Length = Length.rem(2.5);
@@ -149,7 +150,7 @@ class ThemeTokens implements Observable {
 	public var choiceHeight:Length = Length.rem(2.0);
 
 	/** The space around a choice row's indicator and label. */
-	public var choicePadding:Insets = Insets(4.0, 5.0, 4.0, 5.0);
+	public var choicePadding:LengthInsets = LengthInsets.rem(Insets(0.25, 0.3125, 0.25, 0.3125));
 
 	/** The gap between a choice's indicator and its label. */
 	public var choiceLabelGap:Length = Length.rem(0.5625);
@@ -158,10 +159,10 @@ class ThemeTokens implements Observable {
 	public var fieldHeight:Length = Length.rem(2.375);
 
 	/** The space inside a button, around its label. */
-	public var buttonPadding:Insets = Insets(12.0, 8.0, 12.0, 8.0);
+	public var buttonPadding:LengthInsets = LengthInsets.rem(Insets(0.75, 0.5, 0.75, 0.5));
 
 	/** The space inside a text field, around its text and icons. */
-	public var fieldPadding:Insets = Insets(10.0, 7.0, 10.0, 7.0);
+	public var fieldPadding:LengthInsets = LengthInsets.rem(Insets(0.625, 0.4375, 0.625, 0.4375));
 
 	/** The width a slider takes when its caller sets none. */
 	public var sliderWidth:Float = 220.0;

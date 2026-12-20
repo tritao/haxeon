@@ -1,6 +1,8 @@
 package haxeon.ui.core;
 
 import haxeon.ui.Length;
+import haxeon.ui.LengthInsets;
+import haxeon.ui.LengthUnit;
 import haxeon.ui.core.Handler.HandlerPairs;
 
 import haxeon.ui.style.StyleProperty;
@@ -357,6 +359,10 @@ class BuildContext {
 	/** `amount` ems in logical pixels: times the font size the widget being built inherits. */
 	public function em(amount:Float):Float
 		return amount * inheritedOrRoot().getNumber(StyleProperty.FontSize);
+
+	/** `insets` in logical pixels, their ems counting the font size the widget being built inherits. */
+	public function insets(insets:LengthInsets):Insets
+		return insets.unit == LengthUnit.Px ? insets.insets : insets.pixels(em(1.0), rootSize());
 
 	/** `length` in logical pixels, its ems counting the font size the widget being built inherits. */
 	public function pixels(length:Length):Float

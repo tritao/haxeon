@@ -399,7 +399,7 @@ struct TextField implements Stateful<TextFieldState> implements Equatable {
 		if (leading != null || trailing != null) {
 			resolvedLocal.direction = LayoutDirection.LeftToRight;
 			resolvedLocal.childAlignY = LayoutAlignmentY.Center;
-			resolvedLocal.childGap = context.theme.tokens.spacingMedium;
+			resolvedLocal.childGap = context.pixels(context.theme.tokens.spacingMedium);
 		} else if (!multiline) {
 			resolvedLocal.childDistribution = LayoutDistribution.Center;
 		}

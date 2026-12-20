@@ -1,6 +1,7 @@
 package haxeon.ui.widgets.controls;
 
 import haxeon.ui.Length;
+import haxeon.ui.LengthUnit;
 import haxeon.ui.core.ViewRoot;
 import haxeon.ui.style.StyleClass;
 import haxeon.ui.style.StyleType;
@@ -46,7 +47,7 @@ struct ComboBox<T:Equatable> implements Stateful<ComboBoxState<T>> implements Eq
 	public static final Rules:Array<StyleRule> = [
 		ThemeRules.rule(ThemeRules.select(TextField.Kind, TriggerClass), [
 			StyleValue.colorToken(StyleProperty.Background, \ThemeTokens.surfaceSunken),
-			StyleValue.padding(Insets(10.0, 8.0, 4.0, 8.0)),
+			StyleValue.padding(Insets(0.625, 0.5, 0.25, 0.5), Rem),
 			// Corners as a select trigger's: the two sit side by side.
 			StyleValue.colorToken(StyleProperty.BorderColor, \ThemeTokens.border),
 			StyleValue.borderWidth(1.0),

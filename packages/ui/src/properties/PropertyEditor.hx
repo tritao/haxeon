@@ -1,5 +1,6 @@
 package haxeon.ui.properties;
 
+import haxeon.ui.LengthUnit;
 import haxeon.ui.core.Shared;
 import haxeon.ui.core.ViewRoot;
 import haxeon.ui.style.StyleClass;
@@ -52,8 +53,8 @@ struct PropertyEditor implements Stateful<PropertyEditorState> implements Equata
 	/** The theme's rules for the inputs, over its tokens. */
 	public static final Rules:Array<StyleRule> = [
 		ThemeRules.rule(ThemeRules.select(TextField.Kind, InputClass), [
-			StyleValue.height(LayoutAxis.fixed(32.0)),
-			StyleValue.padding(Insets(8.0, 5.0, 8.0, 5.0)),
+			StyleValue.height(LayoutAxis.fixed(2.0), Rem),
+			StyleValue.padding(Insets(0.5, 0.3125, 0.5, 0.3125), Rem),
 			StyleValue.colorToken(StyleProperty.TextColor, \ThemeTokens.textPrimary),
 			StyleValue.colorToken(StyleProperty.Background, \ThemeTokens.surfaceSunken),
 			StyleValue.colorToken(StyleProperty.BorderColor, \ThemeTokens.border),

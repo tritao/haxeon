@@ -1,4 +1,5 @@
 package haxeon.ui.widgets.overlays;
+import haxeon.ui.LengthUnit;
 import haxeon.ui.core.Builder;
 import haxeon.ui.core.Child;
 import haxeon.ui.core.Handler;
@@ -45,8 +46,8 @@ struct Tooltip implements Stateful<TooltipState> implements Equatable {
 	/** The theme's rules for tooltips, over its tokens. */
 	public static final Rules:Array<StyleRule> = [
 		ThemeRules.rule(ThemeRules.select(Kind), [
-			StyleValue.numberToken(StyleProperty.FontSize, \ThemeTokens.tooltipFontSize),
-			StyleValue.padding(Insets(10.0, 7.0, 10.0, 7.0)),
+			StyleValue.lengthToken(StyleProperty.FontSize, \ThemeTokens.tooltipFontSize),
+			StyleValue.padding(Insets(0.625, 0.4375, 0.625, 0.4375), Rem),
 			StyleValue.colorToken(StyleProperty.Background, \ThemeTokens.surfaceRaised),
 			StyleValue.colorToken(StyleProperty.TextColor, \ThemeTokens.textPrimary),
 			StyleValue.colorToken(StyleProperty.ShadowColor, \ThemeTokens.selectionPopupShadow),

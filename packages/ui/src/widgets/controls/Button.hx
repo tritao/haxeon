@@ -1,5 +1,6 @@
 package haxeon.ui.widgets.controls;
 import haxeon.ui.Length;
+import haxeon.ui.LengthUnit;
 import haxeon.ui.core.ViewRoot;
 import haxeon.ui.style.StyleClass;
 import haxeon.ui.style.StyleIdentity;
@@ -47,6 +48,7 @@ struct Button implements Component implements Equatable {
 		ThemeRules.rule(ThemeRules.select(Kind), [
 			StyleValue.colorToken(StyleProperty.Background, \ThemeTokens.accent),
 			StyleValue.insetsToken(StyleProperty.Padding, \ThemeTokens.buttonPadding),
+			StyleValue.length(StyleProperty.ChildGap, 0.5, Rem),
 			StyleValue.radiusToken(\ThemeTokens.radiusMedium)
 		]),
 		ThemeRules.background(Kind, \ThemeTokens.accentPressed, null, StyleState.Selected),
@@ -165,7 +167,6 @@ struct Button implements Component implements Equatable {
 		this.style = style == null ? LayoutStyle() : style;
 		this.style.direction = LayoutDirection.LeftToRight;
 		this.style.childAlignY = LayoutAlignmentY.Center;
-		if (this.style.childGap == 0.0) this.style.childGap = 8.0;
 		this.classes = classes == null || classes.length == 0 ? NoClasses : classes.copy();
 		this.variant = variant == null ? ButtonVariant.Secondary : variant;
 		this.onClick = onClick == null ? null : Handler(onClick);

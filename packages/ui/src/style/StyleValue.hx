@@ -1,6 +1,7 @@
 package haxeon.ui.style;
 
 
+import haxeon.ui.LengthInsets;
 import haxeon.ui.Color;
 import haxeon.ui.Insets;
 import haxeon.ui.Length;
@@ -174,10 +175,10 @@ class StyleValue {
 	public static function fontWeightToken(token:KeyPath<ThemeTokens, haxeon.ui.TextStyle.FontWeight>):StyleValue
 		return StyleFontWeightTokenValue(token);
 
-	/** Sets the insets property `property` to the theme token `token`, each side in `unit`, as `colorToken` does. */
-	public static function insetsToken(property:StyleInsetsProperty, token:KeyPath<ThemeTokens, Insets>,
-			unit:LengthUnit = Px):StyleValue
-		return StyleInsetsTokenValue(property, token, unit);
+	/** Sets the insets property `property` to the theme token `token`, in the token's own unit, as `colorToken` does. */
+	public static function insetsToken(property:StyleInsetsProperty,
+			token:KeyPath<ThemeTokens, LengthInsets>):StyleValue
+		return StyleInsetsTokenValue(property, token);
 
 	/** Sets `StyleProperty.Radius`: every corner to the theme token `token`, in `unit`. */
 	public static function radiusToken(token:KeyPath<ThemeTokens, Float>, unit:LengthUnit = Px):StyleValue
@@ -747,27 +748,29 @@ private class StyleRadiusTokenValue extends StyleValue {
 }
 
 private class StyleInsetsTokenValue extends StyleValue {
-	public function new(property:StyleInsetsProperty, public final token:KeyPath<ThemeTokens, Insets>,
-			public final unit:LengthUnit) {
+	public function new(property:StyleInsetsProperty, public final token:KeyPath<ThemeTokens, LengthInsets>) {
 		super(property);
 	}
 	override function writeTo(style:StyleBuilder, source:Null<StyleSource>):Void {
-		style.setInsets(cast property, token.get(style.themeTokens()), source);
-		style.markUnit(property, unit);
+		var value = token.get(style.themeTokens());
+		style.setInsets(cast property, value.insets, source);
+		style.markUnit(property, value.unit);
 	}
 	override function readTokens(tokens:ThemeTokens, values:Null<Array<Float>>):Void {
-		var insets = token.get(tokens);
+		var value = token.get(tokens);
 		if (values != null) {
+			var insets = value.insets;
 			values.push(insets.left);
 			values.push(insets.top);
 			values.push(insets.right);
 			values.push(insets.bottom);
+			values.push(value.unit == LengthUnit.Px ? 0 : value.unit == LengthUnit.Em ? 1 : 2);
 		}
 	}
 	override public function inspect():Dynamic return token;
 	override public function sameAs(other:StyleValue):Bool
 		return other != null && property == other.property && (other is StyleInsetsTokenValue)
-			&& token == (cast other:StyleInsetsTokenValue).token && unit == (cast other:StyleInsetsTokenValue).unit;
+			&& token == (cast other:StyleInsetsTokenValue).token;
 }
 
 private class StyleLengthTokenValue extends StyleValue {

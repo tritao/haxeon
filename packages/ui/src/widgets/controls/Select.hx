@@ -1,5 +1,6 @@
 package haxeon.ui.widgets.controls;
 
+import haxeon.ui.LengthUnit;
 import haxeon.ui.core.ViewRoot;
 import haxeon.ui.style.StyleClass;
 import haxeon.ui.style.StyleType;
@@ -39,7 +40,7 @@ struct Select<T:Equatable> implements Stateful<SelectState<T>> implements Equata
 	public static final Rules:Array<StyleRule> = [
 		ThemeRules.rule(ThemeRules.select(Button.Kind, TriggerClass), [
 			StyleValue.colorToken(StyleProperty.Background, \ThemeTokens.surfaceSunken),
-			StyleValue.padding(Insets(12.0, 8.0, 8.0, 8.0)),
+			StyleValue.padding(Insets(0.75, 0.5, 0.5, 0.5), Rem),
 			StyleValue.colorToken(StyleProperty.BorderColor, \ThemeTokens.border),
 			StyleValue.borderWidth(1.0)
 		]),

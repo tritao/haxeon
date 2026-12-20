@@ -52,7 +52,8 @@ struct ChoiceList implements Stateful<ChoiceListState> implements Equatable {
 	/** The style type of its choice checkbox inner, "choice-checkbox-inner". */
 	public static final ChoiceCheckboxInnerType = StyleType("choice-checkbox-inner");
 
-	static inline var RowHeight:Float = 52.0;
+	// In rems, so a row grows with its text.
+	static inline var RowHeight:Float = 3.25;
 	static inline var IndentPerDepth:Float = 16.0;
 
 
@@ -166,7 +167,7 @@ struct ChoiceList implements Stateful<ChoiceListState> implements Equatable {
 		var depth = item.depth.max(0);
 		var rowStyle = LayoutStyle {
 			width = LayoutAxis.grow(),
-			height = LayoutAxis.fit(RowHeight, 0.0),
+			height = LayoutAxis.fit(context.rem(RowHeight), 0.0),
 			direction = LayoutDirection.LeftToRight,
 			childAlignY = LayoutAlignmentY.Center,
 			childGap = 12.0,

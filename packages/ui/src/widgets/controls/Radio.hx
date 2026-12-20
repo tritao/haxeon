@@ -163,7 +163,7 @@ struct Radio implements Component implements Equatable {
 			direction = LayoutDirection.LeftToRight,
 			width = LayoutAxis.grow(),
 			height = LayoutAxis.fixed(context.pixels(tokens.choiceHeight)),
-			padding = tokens.choicePadding,
+			padding = context.insets(tokens.choicePadding),
 			childGap = context.pixels(tokens.choiceLabelGap),
 			childAlignY = LayoutAlignmentY.Center
 		};

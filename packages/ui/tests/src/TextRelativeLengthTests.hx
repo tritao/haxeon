@@ -176,7 +176,6 @@ function fonts():FontCollection {
 			Keyed("span", Text(StyledText.of("a ").styled("span", TextStyleOverride.text(Length.rem(2.0)))))
 		]);
 	var frame = LayoutFrame(600, 400);
-	var bodySize = 0.0;
 	function check(scale:Float):Void {
 		ui.buildContext.environment.textScale = scale;
 		ui.submit(KeyedRoot("sizes", build), frame);
@@ -191,7 +190,7 @@ function fonts():FontCollection {
 			if (node == null) throw Exception('no $text');
 			return node.textStyle.fontSize;
 		}
-		var rem = 16.0 * scale;
+		var rem = 16.0 * scale, bodySize = rem;
 		near(size("rem"), 1.5 * rem, 'a size in rems at $scale');
 		near(size("em"), 2.0 * bodySize, 'a size in ems of the body size at $scale');
 		var em = found.get("em");
@@ -204,8 +203,7 @@ function fonts():FontCollection {
 		if (runs == null || runs.shaping == null) throw Exception("no span runs");
 		near(runs.shaping[runs.shaping.length - 1].style.fontSize, 2.0 * rem, 'a span in rems at $scale');
 	}
-	// The theme's body size stays in pixels until its tokens move to rems.
-	bodySize = 16.0;
+	// The theme's body size is a rem, so ems under it follow the text scale as well.
 	check(1.0);
 	check(1.5);
 	check(1.0);

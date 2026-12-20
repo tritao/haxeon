@@ -84,11 +84,13 @@ struct CommandPalette implements Stateful<CommandPaletteState> implements Equata
 				state.selection = -1;
 			},
 				next -> state.selection = next, onResult, onDismiss);
-		var listHeight = (context.viewportHeight - 80).clamp(36, 320).min((model.count() * 36).max(36));
+		var rowHeight = context.rem(2.25);
+		var listHeight = (context.viewportHeight - 80).clamp(rowHeight,
+			320).min((model.count() * rowHeight).max(rowHeight));
 		return SearchPicker(model,
 			(_, index, selected, hovered, _) -> model.buildItem(index, selected, hovered), () -> {
 				if (onDismiss != null) onDismiss.call();
-			}, () -> {}, width: 504, rowHeight: 36, maxListHeight: 320, x:,
+			}, () -> {}, width: 504, rowHeight:, maxListHeight: 320, x:,
 				y: centered ? ((context.viewportHeight - listHeight - 58) / 2).max(8) : y, centered:,
 				label: "Command palette", placeholder: "Search commands", dimBackdrop: true, menuSurface: false,
 				layerZIndex: centered ? 1000 : 0).build(context);

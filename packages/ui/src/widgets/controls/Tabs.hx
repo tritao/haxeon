@@ -1,6 +1,7 @@
 package haxeon.ui.widgets.controls;
 import haxeon.ui.CornerRadii;
 import haxeon.ui.Length;
+import haxeon.ui.LengthUnit;
 import haxeon.ui.core.Builder;
 import haxeon.ui.core.Child;
 import haxeon.ui.core.Handler;
@@ -55,10 +56,10 @@ struct Tabs implements Stateful<TabsState> implements Equatable {
 	/** The theme's rules for tab headers and close buttons, over its tokens. */
 	public static final Rules:Array<StyleRule> = [
 		ThemeRules.rule(ThemeRules.select(Button.Kind, HeaderClass), [
-			StyleValue.numberToken(StyleProperty.FontSize, \ThemeTokens.tabHeaderFontSize),
+			StyleValue.lengthToken(StyleProperty.FontSize, \ThemeTokens.tabHeaderFontSize),
 			StyleValue.colorToken(StyleProperty.TextColor, \ThemeTokens.textSecondary),
 			StyleValue.background(ThemeRules.Clear),
-			StyleValue.padding(Insets(12.0, 6.0, 12.0, 6.0)),
+			StyleValue.padding(Insets(0.75, 0.375, 0.75, 0.375), Rem),
 			StyleValue.radius(CornerRadii(4.0, 4.0, 0.0, 0.0))
 		]),
 		ThemeRules.rule(ThemeRules.select(Button.Kind, HeaderClass, StyleState.Hovered), [

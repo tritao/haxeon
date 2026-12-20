@@ -134,8 +134,8 @@ struct SearchField implements Stateful<ChosenValue<String>> implements Equatable
 			width = LayoutAxis.grow(),
 			height = LayoutAxis.fixed(touchDensity ? context.pixels(tokens.fieldHeight).max(context.rem(2.75))
 				: context.pixels(tokens.fieldHeight)),
-			padding = tokens.fieldPadding,
-			childGap = tokens.spacingMedium,
+			padding = context.insets(tokens.fieldPadding),
+			childGap = context.pixels(tokens.spacingMedium),
 			childAlignY = LayoutAlignmentY.Center
 		};
 		return result;

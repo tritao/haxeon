@@ -2,6 +2,7 @@ package haxeon.ui.widgets.overlays;
 
 import haxeon.ui.CornerRadii;
 import haxeon.ui.Length;
+import haxeon.ui.LengthUnit;
 import haxeon.ui.style.StyleType;
 
 import haxeon.ui.core.Handler;
@@ -50,8 +51,8 @@ struct Menu implements Stateful<MenuState> implements Equatable {
 	public static final Rules:Array<StyleRule> = [
 		ThemeRules.rule(ThemeRules.select(Button.Kind, ItemClass), [
 			StyleValue.width(LayoutAxis.grow()),
-			StyleValue.height(LayoutAxis.fit(30.0)),
-			StyleValue.padding(Insets(12.0, 5.0, 12.0, 5.0)),
+			StyleValue.height(LayoutAxis.fit(1.875), Rem),
+			StyleValue.padding(Insets(0.75, 0.3125, 0.75, 0.3125), Rem),
 			StyleValue.background(ThemeRules.Clear),
 			StyleValue.radius(CornerRadii.all(4.0))
 		]),

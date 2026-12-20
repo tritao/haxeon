@@ -30,7 +30,7 @@ class ThemeRules {
 	public static final RootRules:Array<StyleRule> = [
 		sheet.rule(StyleSelector.widget(RootType), [
 			StyleValue.colorToken(StyleProperty.TextColor, \ThemeTokens.textPrimary),
-			StyleValue.numberToken(StyleProperty.FontSize, \ThemeTokens.bodyFontSize)
+			StyleValue.lengthToken(StyleProperty.FontSize, \ThemeTokens.bodyFontSize)
 		])
 	];
 
@@ -75,7 +75,7 @@ class ThemeRules {
 	public static function labelText():Array<StyleValue>
 		return [
 			StyleValue.colorToken(StyleProperty.TextColor, \ThemeTokens.textPrimary),
-			StyleValue.numberToken(StyleProperty.FontSize, \ThemeTokens.labelFontSize),
+			StyleValue.lengthToken(StyleProperty.FontSize, \ThemeTokens.labelFontSize),
 			StyleValue.textWrap(haxeon.ui.TextStyle.TextWrap.None),
 			StyleValue.lineHeight(0.0)
 		];

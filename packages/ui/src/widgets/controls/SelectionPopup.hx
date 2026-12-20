@@ -1,5 +1,6 @@
 package haxeon.ui.widgets.controls;
 import haxeon.ui.CornerRadii;
+import haxeon.ui.LengthUnit;
 import haxeon.ui.core.ViewRoot;
 import haxeon.ui.style.StyleClass;
 import haxeon.ui.style.StyleIdentity;
@@ -55,7 +56,7 @@ internal struct SelectionPopup<T:Equatable> implements Stateful<SelectionPopupSc
 	public static final Rules:Array<StyleRule> = [
 		ThemeRules.rule(ThemeRules.select(Button.Kind, OptionClass), [
 			StyleValue.background(ThemeRules.Clear),
-			StyleValue.padding(Insets(28.0, 5.0, 10.0, 5.0))
+			StyleValue.padding(Insets(1.75, 0.3125, 0.625, 0.3125), Rem)
 		]),
 		ThemeRules.background(Button.Kind, \ThemeTokens.surfaceHover, OptionClass, StyleState.Hovered),
 		ThemeRules.background(Button.Kind, \ThemeTokens.surfaceHover, OptionClass, StyleState.Focused),
@@ -107,7 +108,7 @@ internal struct SelectionPopup<T:Equatable> implements Stateful<SelectionPopupSc
 		link.value.optionIds.truncate(0);
 		var scrollController:Null<ScrollController> = null;
 		var edge = (context.viewportWidth * 0.5).min(8.0);
-		var rowHeight = 32.0;
+		var rowHeight = context.rem(2.0);
 		var dropdownStyle = LayoutStyle();
 		// Its options' width, at least the trigger's, below the trigger or above it where there is more room, and no taller than
 		// the room there: layout places it (LayoutAnchor) and its options scroll in what it is given.

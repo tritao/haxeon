@@ -3235,7 +3235,7 @@ class FrameworkSmoke {
 	}
 
 	private static function checkFrameworkThemesAndStylesheets(context:UiContext, theme:Theme):Int {
-		if (theme.tokens.radiusMedium != 6.0 || theme.tokens.spacingMedium != 8.0) return 225;
+		if (theme.tokens.radiusMedium != 6.0 || theme.tokens.spacingMedium != Length.rem(0.5)) return 225;
 		// The theme's rules refer to its tokens, so a token change restyles without remaking the rules.
 		var tokenContext = new BuildContext(new StateStore(), null, null, null, theme);
 		var hoveredButton = new StyleTarget(Button.Kind, null, null, StyleState.Hovered);
@@ -3755,10 +3755,10 @@ class FrameworkSmoke {
 		theme.tokens.focusRing = Color.rgba(0.4, 0.2, 0.8, 1.0);
 		theme.tokens.surfaceSunken = Color.rgba(0.2, 0.2, 0.2, 1.0);
 		// Role sizes are tokens; the rest of running text's look is a rule on the root, which everything inherits.
-		theme.tokens.bodyFontSize = 17.0;
-		theme.tokens.headingFontSize = 26.0;
-		theme.tokens.labelFontSize = 13.0;
-		theme.tokens.captionFontSize = 11.0;
+		theme.tokens.bodyFontSize = Length.px(17.0);
+		theme.tokens.headingFontSize = Length.px(26.0);
+		theme.tokens.labelFontSize = Length.px(13.0);
+		theme.tokens.captionFontSize = Length.px(11.0);
 		var rootText = new StyleSheet("RootText");
 		rootText.rule(StyleSelector.widget(ThemeRules.RootType), [
 			StyleValue.letterSpacing(-0.25),

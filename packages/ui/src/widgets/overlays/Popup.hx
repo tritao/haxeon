@@ -1,5 +1,6 @@
 package haxeon.ui.widgets.overlays;
 import haxeon.ui.CornerRadii;
+import haxeon.ui.LengthUnit;
 import haxeon.ui.core.ViewRoot;
 import haxeon.ui.style.StyleIdentity;
 import haxeon.ui.style.StyleType;
@@ -48,7 +49,7 @@ struct Popup implements View implements Equatable {
 	/** The theme's rules for the popup, over its tokens. */
 	public static final Rules:Array<StyleRule> = [
 		ThemeRules.rule(ThemeRules.select(ContentType), [
-			StyleValue.padding(Insets(8.0, 8.0, 8.0, 8.0)),
+			StyleValue.padding(Insets(0.5, 0.5, 0.5, 0.5), Rem),
 			StyleValue.colorToken(StyleProperty.Background, \ThemeTokens.surface),
 			StyleValue.radius(CornerRadii.all(5.0))
 		]),
