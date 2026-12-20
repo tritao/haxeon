@@ -928,6 +928,9 @@ class ExpressionTyper {
 			return bodyTyper.coerceId(valueId, resultType, context, DiagnosticCode.TYPE_CONSTRAINT,
 				Assignment(b.exprSpanAt(valueId)));
 		var vSpan = b.exprSpanAt(valueId);
+		// A null literal has no effect to keep, and no type to lower it at.
+		if (b.exprKindAt(valueId) == KNullLiteral)
+			return b.emitVoidLiteral(TVoid, vSpan);
 		var mark = b.markStmts();
 		b.pushStmt(b.emitExpressionStmtId(valueId, vSpan));
 		var start = b.commitStmts(mark);
@@ -3459,12 +3462,14 @@ class ExpressionTyper {
 			default: false;
 		}))
 			return TDynamic;
+		// A null beside a Void branch gives nothing either way, as `value?.voidMethod()` does when `value` is null: the
+		// conditional is Void.
 		switch left {
 			case TNull:
 				return (switch (right) {
 					case TVoid: true;
 					default: false;
-				}) ? null : (isNullable(right) ? right : CompilerTypes.nullable(right));
+				}) ? TVoid : (isNullable(right) ? right : CompilerTypes.nullable(right));
 			case TNullable(inner) if (sameType(inner, right)):
 				return left;
 			default:
@@ -3474,7 +3479,7 @@ class ExpressionTyper {
 				return (switch (left) {
 					case TVoid: true;
 					default: false;
-				}) ? null : (isNullable(left) ? left : CompilerTypes.nullable(left));
+				}) ? TVoid : (isNullable(left) ? left : CompilerTypes.nullable(left));
 			case TNullable(inner) if (sameType(left, inner)):
 				return right;
 			default:

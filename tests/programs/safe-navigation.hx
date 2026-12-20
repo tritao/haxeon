@@ -1,4 +1,5 @@
-// Safe navigation (`?.`): member reads, method calls, chaining, short-circuiting, `??` pairing, and `@:nullSafety(Strict)`.
+// Safe navigation (`?.`): member reads, method calls, chaining, short-circuiting, `??` pairing, calls to Void methods,
+// and `@:nullSafety(Strict)`.
 
 @:nullSafety(Strict)
 class Node {
@@ -15,6 +16,9 @@ class Node {
 
 	public function pick<T>(x:T):T
 		return x;
+
+	public function touch():Void
+		SafeNavChecks.calls++;
 }
 
 @:nullSafety(Strict)
@@ -67,6 +71,17 @@ class SafeNavChecks {
 		var half = flag ? 0.5 : 1.0;
 		if (half != 0.5)
 			return 6;
+
+		// A call to a Void method, as a statement and as the body of a function returning Void.
+		calls = 0;
+		head?.touch();
+		missing?.touch();
+		var later:Void->Void = () -> head?.touch();
+		var laterMissing:Void->Void = () -> missing?.touch();
+		later();
+		laterMissing();
+		if (calls != 2)
+			return 7;
 
 		return 42;
 	}
