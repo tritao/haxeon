@@ -28,7 +28,7 @@ function main():Int {
 		StyleValue.distribution(LayoutDistribution.SpaceAround),
 		StyleValue.positioning(LayoutPositioning.Absolute),
 		StyleValue.wrapMode(LayoutWrapMode.Wrap),
-		StyleValue.alignSelf(LayoutSelfAlignment.Center)
+		StyleValue.alignSelfY(LayoutSelfAlignment.Center)
 	];
 	var same = [
 		StyleValue.direction(LayoutDirection.LeftToRight),
@@ -37,7 +37,7 @@ function main():Int {
 		StyleValue.distribution(LayoutDistribution.SpaceAround),
 		StyleValue.positioning(LayoutPositioning.Absolute),
 		StyleValue.wrapMode(LayoutWrapMode.Wrap),
-		StyleValue.alignSelf(LayoutSelfAlignment.Center)
+		StyleValue.alignSelfY(LayoutSelfAlignment.Center)
 	];
 	var other = [
 		StyleValue.direction(LayoutDirection.TopToBottom),
@@ -46,7 +46,7 @@ function main():Int {
 		StyleValue.distribution(LayoutDistribution.Start),
 		StyleValue.positioning(LayoutPositioning.Flow),
 		StyleValue.wrapMode(LayoutWrapMode.NoWrap),
-		StyleValue.alignSelf(LayoutSelfAlignment.Inherit)
+		StyleValue.alignSelfY(LayoutSelfAlignment.Inherit)
 	];
 	var computed = new StyleBuilder();
 	for (index in 0...declarations.length) {
@@ -60,7 +60,7 @@ function main():Int {
 		|| style.direction != LayoutDirection.LeftToRight || style.childAlignX != LayoutAlignmentX.End
 		|| style.childAlignY != LayoutAlignmentY.Baseline || style.childDistribution != LayoutDistribution.SpaceAround
 		|| style.positioning != LayoutPositioning.Absolute || style.wrapMode != LayoutWrapMode.Wrap
-		|| style.alignSelf != LayoutSelfAlignment.Center) return 2;
+		|| style.alignSelfY != LayoutSelfAlignment.Center) return 2;
 	var escaped:Dynamic = declarations[0].inspect();
 	var checked:LayoutDirection = cast escaped;
 	if (checked != LayoutDirection.LeftToRight) return 3;

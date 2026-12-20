@@ -1568,7 +1568,8 @@ class RenderNode {
 		| std.Diff.bit(\NodeStyle.childAlignX) | std.Diff.bit(\NodeStyle.childAlignY)
 		| std.Diff.bit(\NodeStyle.childDistribution) | std.Diff.bit(\NodeStyle.positioning)
 		| std.Diff.bit(\NodeStyle.wrapMode) | std.Diff.bit(\NodeStyle.rowGap)
-		| std.Diff.bit(\NodeStyle.columnGap) | std.Diff.bit(\NodeStyle.alignSelf)
+		| std.Diff.bit(\NodeStyle.columnGap) | std.Diff.bit(\NodeStyle.alignSelfX)
+		| std.Diff.bit(\NodeStyle.alignSelfY) | std.Diff.bit(\NodeStyle.grid) | std.Diff.bit(\NodeStyle.gridItem)
 		| std.Diff.bit(\NodeStyle.positionX) | std.Diff.bit(\NodeStyle.positionY)
 		| std.Diff.bit(\NodeStyle.padding) | std.Diff.bit(\NodeStyle.childGap);
 	static final StyleHitFields:Int = std.Diff.bit(\NodeStyle.zIndex) | std.Diff.bit(\NodeStyle.clipToParent)

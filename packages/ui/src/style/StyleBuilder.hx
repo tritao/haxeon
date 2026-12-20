@@ -184,9 +184,24 @@ class StyleBuilder {
 		mark(StyleProperty.WrapMode, StyleSource.codeOf(source));
 	}
 
-	internal function setAlignSelf(value:LayoutSelfAlignment, source:Null<StyleSource>):Void {
-		values.node.alignSelf = value;
-		mark(StyleProperty.AlignSelf, StyleSource.codeOf(source));
+	internal function setAlignSelfX(value:LayoutSelfAlignment, source:Null<StyleSource>):Void {
+		values.node.alignSelfX = value;
+		mark(StyleProperty.AlignSelfX, StyleSource.codeOf(source));
+	}
+
+	internal function setAlignSelfY(value:LayoutSelfAlignment, source:Null<StyleSource>):Void {
+		values.node.alignSelfY = value;
+		mark(StyleProperty.AlignSelfY, StyleSource.codeOf(source));
+	}
+
+	internal function setGrid(value:Null<GridTemplate>, source:Null<StyleSource>):Void {
+		values.node.grid = value;
+		mark(StyleProperty.Grid, StyleSource.codeOf(source));
+	}
+
+	internal function setGridItem(value:GridItem, source:Null<StyleSource>):Void {
+		values.node.gridItem = value;
+		mark(StyleProperty.GridItem, StyleSource.codeOf(source));
 	}
 
 	internal function setDecorations(value:DecorationChain, source:Null<StyleSource>):Void {

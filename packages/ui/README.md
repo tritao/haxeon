@@ -142,9 +142,13 @@ metrics.
 Set `LayoutStyle.wrapMode` to `LayoutWrapMode.Wrap` to flow children onto
 additional rows or columns. `rowGap` and `columnGap` keep the two axes
 unambiguous; wrapping distributes main-axis free space independently per line.
-Set `LayoutStyle.alignSelf` to override the parent cross-axis alignment for an
+Set `LayoutStyle.alignSelfY` to override the parent cross-axis alignment for an
 individual child; `LayoutSelfAlignment.Baseline` is meaningful in horizontal
 rows.
+Set `LayoutStyle.grid` to a `GridTemplate` to lay children out in a grid
+(ADR 0049): fixed, fit and fraction tracks, or columns that repeat to fill the
+width. A child's `gridItem` places it and spans tracks, and `alignSelfX` with
+`alignSelfY` align it in its cell.
 
 Skribidi provides shaping, bidirectional text, line breaks, and glyph atlases;
 the solver places each text block, and NativeKit shapes it at that width.

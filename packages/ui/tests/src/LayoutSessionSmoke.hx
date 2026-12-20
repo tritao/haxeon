@@ -1,5 +1,9 @@
 import haxeon.ui.Color;
 import haxeon.ui.FontCollection;
+import haxeon.ui.GridItem;
+import haxeon.ui.GridItem.GridPlacement;
+import haxeon.ui.GridTemplate;
+import haxeon.ui.GridTemplate.GridTrack;
 import haxeon.ui.Image;
 import haxeon.ui.Insets;
 import haxeon.ui.LayoutAnchor;
@@ -280,7 +284,7 @@ class LayoutSessionSmoke {
 		var nextId = 40000 + seed * 1000;
 		function randomStyle(node:RenderNode):Void {
 			var style = node.style;
-			switch next(8) {
+			switch next(11) {
 				case 0: style.width = next(2) == 0 ? LayoutAxis.fixed(next(60)) : LayoutAxis.grow();
 				case 1: style.height = next(2) == 0 ? LayoutAxis.fixed(next(40)) : LayoutAxis.fit();
 				case 2: style.padding = new Insets(next(6), next(6), next(6), next(6));
@@ -293,6 +297,39 @@ class LayoutSessionSmoke {
 					style.transform = next(2) == 0 ? Transform2D.identity() : Transform2D.translation(next(20),
 						next(20)).scaled(1 + next(2), 1);
 				case 6: style.visible = next(5) != 0;
+				case 8:
+					// Grids of each track kind, filling ones, and back to flow.
+					style.grid = switch next(5) {
+						case 0: null;
+						case 1: GridTemplate.fill(20 + next(40));
+						case 2: GridTemplate.of([GridTrack.fit(), GridTrack.fraction(1 + next(2), next(30))],
+							[GridTrack.fraction()]);
+						case 3: GridTemplate.of([
+							GridTrack.fixed(next(50)),
+							GridTrack.fit(next(20), next(2) * 60),
+							GridTrack.fraction()
+						]);
+						default: GridTemplate.of([GridTrack.fraction(), GridTrack.fraction(2)], null,
+							GridTrack.fixed(10 + next(20)));
+					};
+					style.columnGap = next(8);
+				case 9:
+					style.gridItem = switch next(4) {
+						case 0: GridItem();
+						case 1: GridItem.spanning(1 + next(3), 1 + next(2));
+						case 2: GridItem.at(next(4), next(3), 1 + next(2));
+						default: GridItem(GridPlacement.at(next(3)), null);
+					};
+				case 10:
+					var alignments = [
+						LayoutSelfAlignment.Inherit,
+						LayoutSelfAlignment.Start,
+						LayoutSelfAlignment.End,
+						LayoutSelfAlignment.Center,
+						LayoutSelfAlignment.Baseline
+					];
+					style.alignSelfX = alignments[next(5)];
+					style.alignSelfY = alignments[next(5)];
 				default:
 					style.clipHorizontal = next(2) == 0;
 					style.clipVertical = next(2) == 0;

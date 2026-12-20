@@ -13,7 +13,6 @@ import haxeon.ui.core.RenderNode;
 import haxeon.ui.LayoutPlacer;
 import haxeon.ui.LayoutScroll;
 import haxeon.ui.LayoutSession;
-import haxeon.ui.NodeStyle;
 import haxeon.ui.OrderKeys;
 import haxeon.ui.Rect;
 import haxeon.ui.ResolvedLayoutItem;
@@ -1633,9 +1632,11 @@ internal class LayoutSolver {
 
 	// Sizes
 
-	static inline function gapAlong(style:NodeStyle, horizontal:Bool):Float {
-		var gap = horizontal ? style.columnGap : style.rowGap;
-		return gap != 0.0 ? gap : style.childGap;
+	/** The gap between `node`'s children along `horizontal`: its column or row gap, else its child gap. */
+	internal static inline function gapAlong(node:RenderNode, horizontal:Bool):Float {
+		// Read in place: a copy of the style passed on would box it.
+		var gap = horizontal ? node.storedStyle.columnGap : node.storedStyle.rowGap;
+		return gap != 0.0 ? gap : node.storedStyle.childGap;
 	}
 
 	function fitAxis(box:LayoutBox, horizontal:Bool):Void {
@@ -1646,7 +1647,19 @@ internal class LayoutSolver {
 		var wraps = style.wrapMode == LayoutWrapMode.Wrap;
 		var padding = horizontal ? style.padding.left + style.padding.right : style.padding.top + style.padding.bottom;
 		var content = 0.0, minimum = 0.0;
-		if (wraps && !main && !horizontal) {
+		var grid = style.grid;
+		if (grid == null) box.grid = null;
+		if (grid != null) {
+			var layout = box.grid;
+			if (layout == null) {
+				layout = GridLayout();
+				box.grid = layout;
+			}
+			layout.fit(box, horizontal);
+			var tracks = horizontal ? layout.columns : layout.rows;
+			content = tracks.content;
+			minimum = tracks.minimum;
+		} else if (wraps && !main && !horizontal) {
 			// Wrapped lines stack across the flow; their breaks are known once widths are.
 			content = wrappedCross(box);
 			minimum = content;
@@ -1666,7 +1679,7 @@ internal class LayoutSolver {
 				}
 			}
 			if (main && box.flowChildren > 1) {
-				var gaps = gapAlong(style, horizontal) * (box.flowChildren - 1);
+				var gaps = gapAlong(box.node, horizontal) * (box.flowChildren - 1);
 				content += gaps;
 				if (!wraps) minimum += gaps;
 			}
@@ -1718,6 +1731,11 @@ internal class LayoutSolver {
 		var inner = (horizontal ? box.width - style.padding.left - style.padding.right : box.height
 			- style.padding.top - style.padding.bottom).max(0.0);
 		var clips = horizontal ? style.clipHorizontal : style.clipVertical;
+		var grid = box.grid;
+		if (grid != null) {
+			grid.assign(box, horizontal, inner, outer, clips);
+			return;
+		}
 		var used = 0.0, weights = 0.0;
 		for (childBox in box.children) {
 			var childStyle = childBox.node.storedStyle;
@@ -1756,7 +1774,7 @@ internal class LayoutSolver {
 			breakLines(box, horizontal, inner);
 			return;
 		}
-		var remaining = inner - used - gapAlong(style, horizontal) * (box.flowChildren - 1);
+		var remaining = inner - used - gapAlong(box.node, horizontal) * (box.flowChildren - 1);
 		if (remaining > 0.01 && weights > 0.0) grow(box, horizontal, remaining, weights, 0, box.children.length);
 		else if (remaining < -0.01 && !clips) shrink(box, horizontal, -remaining);
 	}
@@ -1857,7 +1875,7 @@ internal class LayoutSolver {
 	/** Breaks a wrapping node's flow children into lines that fit `available`, then grows each line's children. */
 	function breakLines(box:LayoutBox, horizontal:Bool, available:Float):Void {
 		var node = box.node;
-		var gap = gapAlong(node.storedStyle, horizontal);
+		var gap = gapAlong(node, horizontal);
 		var children = box.children;
 		var line = -1, lineStart = 0, lineSize = 0.0, lineUsed = 0.0, lineWeights = 0.0, lineCount = 0;
 		for (i in 0...children.length) {
@@ -1899,7 +1917,7 @@ internal class LayoutSolver {
 	function wrappedCross(box:LayoutBox):Float {
 		var style = box.node.storedStyle;
 		var horizontal = style.direction == LayoutDirection.LeftToRight;
-		var crossGap = gapAlong(style, !horizontal);
+		var crossGap = gapAlong(box.node, !horizontal);
 		var total = 0.0, currentLine = -1, currentCross = 0.0;
 		for (childBox in box.children) {
 			if (childBox.node.storedStyle.positioning != LayoutPositioning.Absolute) {
@@ -1953,6 +1971,11 @@ internal class LayoutSolver {
 		}
 		box.ownBaseline = box.hasBaseline;
 		if (node.children.length == 0) return;
+		var grid = box.grid;
+		if (grid != null) {
+			grid.arrange(box);
+			return;
+		}
 		if (style.wrapMode == LayoutWrapMode.Wrap) arrangeLines(box, innerWidth, innerHeight);
 		else arrangeFlow(box, horizontal, innerWidth, innerHeight);
 		// A node with one child and no baseline of its own takes the child's, so rows align through wrappers.
@@ -1973,12 +1996,12 @@ internal class LayoutSolver {
 			if (childBox.node.storedStyle.positioning != LayoutPositioning.Absolute) {
 				used += horizontal ? childBox.width : childBox.height;
 				if (horizontal
-					&& alignmentY(childBox.node.storedStyle.alignSelf, style.childAlignY) == LayoutAlignmentY.Baseline)
+					&& alignmentY(childBox.node.storedStyle.alignSelfY, style.childAlignY) == LayoutAlignmentY.Baseline)
 					baseline = baseline.max(childBox.hasBaseline ? childBox.baseline : childBox.height);
 			}
 		}
 		var flow = box.flowChildren;
-		var gap = gapAlong(style, horizontal);
+		var gap = gapAlong(box.node, horizontal);
 		if (flow > 1) used += gap * (flow - 1);
 		var spread = distribute(style.childDistribution, flow,
 			((horizontal ? innerWidth : innerHeight) - used).max(0.0));
@@ -1991,7 +2014,7 @@ internal class LayoutSolver {
 				childBox.relY = childStyle.positionY;
 			} else if (horizontal) {
 				childBox.relX = style.padding.left + cursor;
-				var align = alignmentY(childStyle.alignSelf, style.childAlignY);
+				var align = alignmentY(childStyle.alignSelfY, style.childAlignY);
 				childBox.relY = style.padding.top
 					+ (align == LayoutAlignmentY.Baseline
 					? baseline - (childBox.hasBaseline ? childBox.baseline : childBox.height) : alignY(align,
@@ -2000,7 +2023,7 @@ internal class LayoutSolver {
 			} else {
 				childBox.relY = style.padding.top + cursor;
 				childBox.relX = style.padding.left
-					+ alignX(alignmentX(childStyle.alignSelf, style.childAlignX), innerWidth - childBox.width);
+					+ alignX(alignmentX(childStyle.alignSelfY, style.childAlignX), innerWidth - childBox.width);
 				cursor += childBox.height + gap;
 			}
 		}
@@ -2010,7 +2033,7 @@ internal class LayoutSolver {
 		var node = box.node;
 		var style = node.storedStyle;
 		var horizontal = style.direction == LayoutDirection.LeftToRight;
-		var mainGap = gapAlong(style, horizontal), crossGap = gapAlong(style, !horizontal);
+		var mainGap = gapAlong(box.node, horizontal), crossGap = gapAlong(box.node, !horizontal);
 		var children = box.children;
 		var total = 0.0, currentLine = -1, currentCross = 0.0;
 		for (childBox in children) {
@@ -2048,7 +2071,7 @@ internal class LayoutSolver {
 					var crossSize = horizontal ? childBox.height : childBox.width;
 					if (crossSize > cross) cross = crossSize;
 					used += (members > 0 ? mainGap : 0.0) + (horizontal ? childBox.width : childBox.height);
-					if (horizontal && alignmentY(childStyle.alignSelf, style.childAlignY) == LayoutAlignmentY.Baseline)
+					if (horizontal && alignmentY(childStyle.alignSelfY, style.childAlignY) == LayoutAlignmentY.Baseline)
 						baseline = baseline.max(childBox.hasBaseline ? childBox.baseline : childBox.height);
 					members++;
 				}
@@ -2063,7 +2086,7 @@ internal class LayoutSolver {
 				if (childStyle.positioning != LayoutPositioning.Absolute) {
 					if (horizontal) {
 						childBox.relX = style.padding.left + cursor;
-						var align = alignmentY(childStyle.alignSelf, style.childAlignY);
+						var align = alignmentY(childStyle.alignSelfY, style.childAlignY);
 						childBox.relY = style.padding.top + crossOffset
 							+ (align == LayoutAlignmentY.Baseline
 							? baseline - (childBox.hasBaseline ? childBox.baseline : childBox.height) : alignY(align,
@@ -2072,7 +2095,7 @@ internal class LayoutSolver {
 					} else {
 						childBox.relY = style.padding.top + cursor;
 						childBox.relX = style.padding.left + crossOffset
-							+ alignX(alignmentX(childStyle.alignSelf, style.childAlignX), cross - childBox.width);
+							+ alignX(alignmentX(childStyle.alignSelfY, style.childAlignX), cross - childBox.width);
 						cursor += childBox.height + gap;
 					}
 				}
@@ -2501,7 +2524,7 @@ internal class LayoutSolver {
 		out.set(minX, minY, maxX - minX, maxY - minY);
 	}
 
-	static function alignmentX(self:LayoutSelfAlignment, inherited:LayoutAlignmentX):LayoutAlignmentX {
+	internal static function alignmentX(self:LayoutSelfAlignment, inherited:LayoutAlignmentX):LayoutAlignmentX {
 		return switch self {
 			case LayoutSelfAlignment.Start: LayoutAlignmentX.Start;
 			case LayoutSelfAlignment.End: LayoutAlignmentX.End;
@@ -2510,7 +2533,7 @@ internal class LayoutSolver {
 		}
 	}
 
-	static function alignmentY(self:LayoutSelfAlignment, inherited:LayoutAlignmentY):LayoutAlignmentY {
+	internal static function alignmentY(self:LayoutSelfAlignment, inherited:LayoutAlignmentY):LayoutAlignmentY {
 		return switch self {
 			case LayoutSelfAlignment.Start: LayoutAlignmentY.Start;
 			case LayoutSelfAlignment.End: LayoutAlignmentY.End;
@@ -2520,11 +2543,11 @@ internal class LayoutSolver {
 		}
 	}
 
-	static inline function alignX(align:LayoutAlignmentX, free:Float):Float {
+	internal static inline function alignX(align:LayoutAlignmentX, free:Float):Float {
 		return align == LayoutAlignmentX.Center ? free * 0.5 : align == LayoutAlignmentX.End ? free : 0.0;
 	}
 
-	static inline function alignY(align:LayoutAlignmentY, free:Float):Float {
+	internal static inline function alignY(align:LayoutAlignmentY, free:Float):Float {
 		return align == LayoutAlignmentY.Center ? free * 0.5 : align == LayoutAlignmentY.End ? free : 0.0;
 	}
 
@@ -2643,6 +2666,8 @@ internal class LayoutBox {
 	/** For a wrapping parent's child, the line it is on; for a wrapping box, its number of lines. */
 	public var line:Int = 0;
 	public var lines:Int = 0;
+	/** For a grid container, its placement and tracks (ADR 0049). */
+	public var grid:Null<GridLayout> = null;
 	public var text:Null<TextSize> = null;
 	/** Kept across solves: the text measured, the content measurements, and the item and geometry last resolved. */
 	public var textSize:Null<TextSize> = null;
@@ -2791,6 +2816,7 @@ internal class LayoutBox {
 		measuredWidth = measuredHeight = contentBaseline = baseline = 0.0;
 		textX = textY = textWidth = textHeight = 0.0;
 		line = lines = 0;
+		grid = null;
 		scrollX = scrollY = x = y = layoutX = layoutY = relX = relY = outWidth = outHeight = 0.0;
 		hidden = false;
 		hitX = hitY = hitWidth = hitHeight = 0.0;

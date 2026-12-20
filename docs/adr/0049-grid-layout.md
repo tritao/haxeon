@@ -42,7 +42,7 @@ room the container gives them. So:
    property like the others (ADR 0043), is null for flow. A grid ignores `direction`, `wrapMode` and
    `childDistribution`; its gaps are `columnGap` and `rowGap`, each falling back to `childGap` when zero, as flow's
    do, and its padding is its padding. `GridTemplate` is an immutable class with content equality and a hash computed
-   once, since the style diff and the cascade compare it: `GridTemplate.columns(tracks, ?rows, ?autoRows)` holds the
+   once, since the style diff and the cascade compare it: `GridTemplate.of(columns, ?rows, ?autoRows)` holds the
    column tracks, the explicit row tracks and the track implicit rows take (fit by default); `GridTemplate.fill(minWidth,
    ?rows, ?autoRows)` repeats columns (decision 5). Rows past the explicit ones are implicit; columns are always
    explicit. A template with no columns, or a track with a negative size, weight or minimum, is refused.
@@ -59,12 +59,13 @@ room the container gives them. So:
    minimum, so a fraction or fit column still wraps its text when room is short; a row's minimum is its items' heights
    at their widths, so a row never overlaps the next. No percentages (a fraction of a known width is a fraction track),
    no named lines, no `minmax` of two content sizes, no subgrid: each can be added as a track kind later.
-3. **An item says where it goes; otherwise it flows into the next free cell.** `LayoutStyle.gridItem` holds the item's
-   column and row `GridPlacement`s, each an immutable value like `LayoutAxis`: `GridPlacement.auto(span = 1)` or
-   `GridPlacement.at(start, span = 1)`, starts counted from 0, spans at least 1. Items are placed in tree order: an
-   item with both starts takes them, and explicitly placed items may overlap; each other item takes the first run of
-   free cells at or after the placement cursor, row by row (CSS's sparse row flow), one with only a row start searching
-   that row and one with only a column start that column. A start past the last column is moved back so its span fits,
+3. **An item says where it goes; otherwise it flows into the next free cell.** `LayoutStyle.gridItem`, a `GridItem`,
+   holds the item's column and row `GridPlacement`s, each an immutable value like `LayoutAxis`:
+   `GridPlacement.auto(span = 1)` or `GridPlacement.at(start, span = 1)`, starts counted from 0, spans at least 1
+   (`GridItem.at(column, row, columnSpan, rowSpan)` and `GridItem.spanning(columnSpan, rowSpan)` for the usual cases).
+   Items are placed as CSS places them: those with both starts first, which may overlap; then those with only a row
+   start, each in the first free run of its row; then the rest in tree order from the placement cursor, row by row
+   (sparse row flow), one with only a column start in the first row at or after the cursor free in that column. A start past the last column is moved back so its span fits,
    and a span wider than the columns is cut to them. Absolute children are not placed and are positioned as in flow.
 4. **Columns are sized in the width pass and rows in the height pass, within the one solve.**
    - Fit: each track's fit and minimum come from the items in it. Items spanning one track count first; then spanning
@@ -90,7 +91,7 @@ room the container gives them. So:
 5. **Columns can repeat to fill the width.** `GridTemplate.fill(minWidth)` gives as many equal fraction columns of at
    least `minWidth` as fit the grid's inner width with their gaps, at least one: CSS's
    `repeat(auto-fill, minmax(min, 1fr))`, the card gallery. Its width fit is that of all its items in one row,
-   `N × max(minWidth, widest item fit) + gaps` for N placed items, and its minimum one column, as a wrapped row
+   `N × max(minWidth, widest item fit) + gaps` for the N columns its items span, and its minimum one column, as a wrapped row
    reports its single line. The count is known only at width assign, so a fill grid places its items there, again
    whenever the count changes, as `breakLines` breaks a wrapped row's lines; its rows follow in the height pass as
    for any grid. Explicit column starts past the count are moved back as decision 3 says.

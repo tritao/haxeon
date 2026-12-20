@@ -216,9 +216,21 @@ class StyleValue {
 	public static function columnGap(value:Float):StyleValue
 		return StyleFloatValue(StyleProperty.ColumnGap, value);
 
-	/** Sets `StyleProperty.AlignSelf`. */
-	public static function alignSelf(value:LayoutSelfAlignment):StyleValue
-		return StyleScalarValue(StyleProperty.AlignSelf, StyleScalarValue.fromAlignSelf(value));
+	/** Sets `StyleProperty.AlignSelfX`. */
+	public static function alignSelfX(value:LayoutSelfAlignment):StyleValue
+		return StyleScalarValue(StyleProperty.AlignSelfX, StyleScalarValue.fromAlignSelf(value));
+
+	/** Sets `StyleProperty.AlignSelfY`. */
+	public static function alignSelfY(value:LayoutSelfAlignment):StyleValue
+		return StyleScalarValue(StyleProperty.AlignSelfY, StyleScalarValue.fromAlignSelf(value));
+
+	/** Sets `StyleProperty.Grid`. */
+	public static function grid(value:Null<GridTemplate>):StyleValue
+		return StyleGridValue(value);
+
+	/** Sets `StyleProperty.GridItem`. */
+	public static function gridItem(value:GridItem):StyleValue
+		return StyleGridItemValue(value);
 
 	/** Sets `StyleProperty.Background`. */
 	public static function background(value:Color):StyleValue
@@ -391,6 +403,30 @@ private class StyleInsetsValue extends StyleValue {
 			&& std.Equality.equals(value, (cast other:StyleInsetsValue).value);
 }
 
+private class StyleGridValue extends StyleValue {
+	public function new(public final value:Null<GridTemplate>) {
+		super(StyleProperty.Grid);
+	}
+	override function writeTo(style:StyleBuilder, source:Null<StyleSource>):Void
+		style.setGrid(value, source);
+	override public function inspect():Dynamic return value;
+	override public function sameAs(other:StyleValue):Bool
+		return other != null && property == other.property && (other is StyleGridValue)
+			&& value == (cast other:StyleGridValue).value;
+}
+
+private class StyleGridItemValue extends StyleValue {
+	public function new(public final value:GridItem) {
+		super(StyleProperty.GridItem);
+	}
+	override function writeTo(style:StyleBuilder, source:Null<StyleSource>):Void
+		style.setGridItem(value, source);
+	override public function inspect():Dynamic return value;
+	override public function sameAs(other:StyleValue):Bool
+		return other != null && property == other.property && (other is StyleGridItemValue)
+			&& value == (cast other:StyleGridItemValue).value;
+}
+
 private class StyleRadiiValue extends StyleValue {
 	public function new(property:StyleRadiiProperty, public final value:CornerRadii) {
 		super(property);
@@ -463,7 +499,8 @@ private class StyleScalarValue extends StyleValue {
 			case DistributionValue: style.setChildDistribution(toDistribution(value), source);
 			case PositioningValue: style.setPositioning(toPositioning(value), source);
 			case WrapModeValue: style.setWrapMode(toWrapMode(value), source);
-			case AlignSelfValue: style.setAlignSelf(toAlignSelf(value), source);
+			case AlignSelfXValue: style.setAlignSelfX(toAlignSelf(value), source);
+			case AlignSelfYValue: style.setAlignSelfY(toAlignSelf(value), source);
 			case _: throw Exception('Unknown scalar style property ${property.name}');
 		}
 	override public function inspect():Dynamic
@@ -476,7 +513,7 @@ private class StyleScalarValue extends StyleValue {
 			case DistributionValue: toDistribution(value);
 			case PositioningValue: toPositioning(value);
 			case WrapModeValue: toWrapMode(value);
-			case AlignSelfValue: toAlignSelf(value);
+			case AlignSelfXValue | AlignSelfYValue: toAlignSelf(value);
 			case _: value;
 		};
 	override public function sameAs(other:StyleValue):Bool

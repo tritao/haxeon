@@ -42,14 +42,23 @@ struct NodeStyle implements Diffable implements Equatable {
 	/** Controls whether children flow onto additional rows or columns. */
 	public var wrapMode:LayoutWrapMode;
 
-	/** Vertical gap between wrapped rows. */
+	/** Vertical gap between wrapped rows or grid rows; `childGap` when zero. */
 	public var rowGap:Float;
 
-	/** Horizontal gap between wrapped columns. */
+	/** Horizontal gap between wrapped columns or grid columns; `childGap` when zero. */
 	public var columnGap:Float;
 
-	/** Cross-axis alignment override when this node is a child. */
-	public var alignSelf:LayoutSelfAlignment;
+	/** How it aligns horizontally in its grid cell. */
+	public var alignSelfX:LayoutSelfAlignment;
+
+	/** How it aligns vertically in its grid cell, or across a flow. */
+	public var alignSelfY:LayoutSelfAlignment;
+
+	/** Its grid tracks; null for a flow container. */
+	public var grid:Null<GridTemplate>;
+
+	/** Where it goes in a grid container. */
+	public var gridItem:GridItem;
 
 	/** Its left edge within its parent, when placed. */
 	public var positionX:Float;
@@ -100,6 +109,8 @@ struct NodeStyle implements Diffable implements Equatable {
 
 	static final DefaultPadding:Insets = Insets(0.0, 0.0, 0.0, 0.0);
 
+	static final DefaultGridItem:GridItem = GridItem();
+
 	static final DefaultRadius:CornerRadii = CornerRadii.all(0.0);
 
 	static final DefaultBackground:Color = Color.rgba(0.0, 0.0, 0.0, 0.0);
@@ -119,7 +130,10 @@ struct NodeStyle implements Diffable implements Equatable {
 		wrapMode = LayoutWrapMode.NoWrap;
 		rowGap = 0.0;
 		columnGap = 0.0;
-		alignSelf = LayoutSelfAlignment.Inherit;
+		alignSelfX = LayoutSelfAlignment.Inherit;
+		alignSelfY = LayoutSelfAlignment.Inherit;
+		grid = null;
+		gridItem = DefaultGridItem;
 		positionX = 0.0;
 		positionY = 0.0;
 		zIndex = 0;
@@ -151,7 +165,10 @@ struct NodeStyle implements Diffable implements Equatable {
 			wrapMode = style.wrapMode,
 			rowGap = style.rowGap,
 			columnGap = style.columnGap,
-			alignSelf = style.alignSelf,
+			alignSelfX = style.alignSelfX,
+			alignSelfY = style.alignSelfY,
+			grid = style.grid,
+			gridItem = style.gridItem,
 			positionX = style.positionX,
 			positionY = style.positionY,
 			zIndex = style.zIndex,
@@ -199,8 +216,14 @@ struct NodeStyle implements Diffable implements Equatable {
 			result.rowGap = overrides.rowGap;
 		if ((set & std.Diff.bit(\LayoutStyle.columnGap)) != 0)
 			result.columnGap = overrides.columnGap;
-		if ((set & std.Diff.bit(\LayoutStyle.alignSelf)) != 0)
-			result.alignSelf = overrides.alignSelf;
+		if ((set & std.Diff.bit(\LayoutStyle.alignSelfX)) != 0)
+			result.alignSelfX = overrides.alignSelfX;
+		if ((set & std.Diff.bit(\LayoutStyle.alignSelfY)) != 0)
+			result.alignSelfY = overrides.alignSelfY;
+		if ((set & std.Diff.bit(\LayoutStyle.grid)) != 0)
+			result.grid = overrides.grid;
+		if ((set & std.Diff.bit(\LayoutStyle.gridItem)) != 0)
+			result.gridItem = overrides.gridItem;
 		if ((set & std.Diff.bit(\LayoutStyle.positionX)) != 0)
 			result.positionX = overrides.positionX;
 		if ((set & std.Diff.bit(\LayoutStyle.positionY)) != 0)

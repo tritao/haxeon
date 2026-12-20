@@ -4,6 +4,7 @@ import haxeon.ui.Paint;
 import haxeon.ui.TextLayout;
 
 import haxeon.ui.Color;
+import haxeon.ui.GridTemplate.GridTrack;
 import haxeon.ui.Insets;
 import haxeon.ui.LayoutAxis;
 import haxeon.ui.LayoutStyle;
@@ -22,7 +23,7 @@ internal enum abstract StyleValueKind(Int) {
 	var DistributionValue = 6;
 	var PositioningValue = 7;
 	var WrapModeValue = 8;
-	var AlignSelfValue = 9;
+	var AlignSelfYValue = 9;
 	var ColorValue = 10;
 	var InsetsValue = 11;
 	var AxisValue = 12;
@@ -31,6 +32,9 @@ internal enum abstract StyleValueKind(Int) {
 	var EffectsValue = 15;
 	var MaskValue = 16;
 	var RadiiValue = 17;
+	var AlignSelfXValue = 18;
+	var GridValue = 19;
+	var GridItemValue = 20;
 }
 
 /** Which record of a computed style holds a property's value. */
@@ -51,7 +55,7 @@ internal enum abstract StyleRecord(Int) {
  */
 class StylePropertyBase {
 	/** How many properties there are. */
-	static inline var Count:Int = 58;
+	static inline var Count:Int = 61;
 
 	static var nextSlot:Int = 0;
 
@@ -138,7 +142,10 @@ class StyleTypedProperty<T> extends StylePropertyBase {
 			case DistributionValue: StyleValue.distribution(style.values.node.childDistribution);
 			case PositioningValue: StyleValue.positioning(style.values.node.positioning);
 			case WrapModeValue: StyleValue.wrapMode(style.values.node.wrapMode);
-			case AlignSelfValue: StyleValue.alignSelf(style.values.node.alignSelf);
+			case AlignSelfXValue: StyleValue.alignSelfX(style.values.node.alignSelfX);
+			case AlignSelfYValue: StyleValue.alignSelfY(style.values.node.alignSelfY);
+			case GridValue: StyleValue.grid(style.values.node.grid);
+			case GridItemValue: StyleValue.gridItem(style.values.node.gridItem);
 			case DecorationsValue: StyleValue.decorations(style.values.decorations ?? DecorationChain.empty());
 			case EffectsValue: StyleValue.effectProperty(cast this,
 				(slot == StyleProperty.BackdropEffects.slot ? style.values.backdropEffects : style.values.effects)
@@ -155,7 +162,10 @@ class StyleTypedProperty<T> extends StylePropertyBase {
 			case DistributionValue: StyleValue.distribution(builder.values.node.childDistribution);
 			case PositioningValue: StyleValue.positioning(builder.values.node.positioning);
 			case WrapModeValue: StyleValue.wrapMode(builder.values.node.wrapMode);
-			case AlignSelfValue: StyleValue.alignSelf(builder.values.node.alignSelf);
+			case AlignSelfXValue: StyleValue.alignSelfX(builder.values.node.alignSelfX);
+			case AlignSelfYValue: StyleValue.alignSelfY(builder.values.node.alignSelfY);
+			case GridValue: StyleValue.grid(builder.values.node.grid);
+			case GridItemValue: StyleValue.gridItem(builder.values.node.gridItem);
 			case DecorationsValue: StyleValue.decorations(builder.values.decorations ?? DecorationChain.empty());
 			case EffectsValue: StyleValue.effectProperty(cast this,
 				(slot == StyleProperty.BackdropEffects.slot ? builder.values.backdropEffects : builder.values.effects)
@@ -180,8 +190,10 @@ class StyleTypedProperty<T> extends StylePropertyBase {
 				? LayoutPositioning.Absolute : LayoutPositioning.Flow);
 			case WrapModeValue: StyleValue.wrapMode(StyleProperty.WrapMode.defaultValue == LayoutWrapMode.NoWrap
 				? LayoutWrapMode.Wrap : LayoutWrapMode.NoWrap);
-			case AlignSelfValue: StyleValue.alignSelf(StyleProperty.AlignSelf.defaultValue == LayoutSelfAlignment.Center
-				? LayoutSelfAlignment.End : LayoutSelfAlignment.Center);
+			case AlignSelfXValue: StyleValue.alignSelfX(LayoutSelfAlignment.Center);
+			case AlignSelfYValue: StyleValue.alignSelfY(LayoutSelfAlignment.Center);
+			case GridValue: StyleValue.grid(GridTemplate.of([GridTrack.fit()]));
+			case GridItemValue: StyleValue.gridItem(GridItem.at(1, 1));
 			case _: null;
 		};
 }
@@ -328,20 +340,38 @@ class StyleProperty {
 		StyleTypedProperty<LayoutWrapMode>(WrapModeValue, "wrapMode", StyleRecord.Node,
 		std.Diff.bit(\NodeStyle.wrapMode), LayoutWrapMode.NoWrap, false, StyleImpact.Layout);
 
-	/** Space between wrapped lines, in logical pixels. */
+	/** Space between wrapped lines or grid rows, in logical pixels; `ChildGap` when zero. */
 	public static final RowGap:StyleNumberProperty = StyleNumberProperty("rowGap", \StyleBuilder.values.node.rowGap,
 		\ComputedStyle.values.node.rowGap, StyleRecord.Node, std.Diff.bit(\NodeStyle.rowGap), 0.0, false,
 		StyleImpact.Layout);
 
-	/** Space between children on a wrapped line, in logical pixels. */
+	/** Space between children on a wrapped line or grid columns, in logical pixels; `ChildGap` when zero. */
 	public static final ColumnGap:StyleNumberProperty = StyleNumberProperty("columnGap",
 		\StyleBuilder.values.node.columnGap, \ComputedStyle.values.node.columnGap, StyleRecord.Node,
 		std.Diff.bit(\NodeStyle.columnGap), 0.0, false, StyleImpact.Layout);
 
-	/** Overrides the parent's cross-axis alignment for this box; inherits it by default. */
-	public static final AlignSelf:StyleTypedProperty<LayoutSelfAlignment> =
-		StyleTypedProperty<LayoutSelfAlignment>(AlignSelfValue, "alignSelf", StyleRecord.Node,
-		std.Diff.bit(\NodeStyle.alignSelf), LayoutSelfAlignment.Inherit, false, StyleImpact.Layout);
+	/** How the box aligns horizontally in its grid cell; as its parent aligns its children by default. */
+	public static final AlignSelfX:StyleTypedProperty<LayoutSelfAlignment> =
+		StyleTypedProperty<LayoutSelfAlignment>(AlignSelfXValue, "alignSelfX", StyleRecord.Node,
+		std.Diff.bit(\NodeStyle.alignSelfX), LayoutSelfAlignment.Inherit, false, StyleImpact.Layout);
+
+	/**
+	 * How the box aligns vertically in its grid cell, or across its parent's flow; as its parent aligns its children by
+	 * default.
+	 */
+	public static final AlignSelfY:StyleTypedProperty<LayoutSelfAlignment> =
+		StyleTypedProperty<LayoutSelfAlignment>(AlignSelfYValue, "alignSelfY", StyleRecord.Node,
+		std.Diff.bit(\NodeStyle.alignSelfY), LayoutSelfAlignment.Inherit, false, StyleImpact.Layout);
+
+	/** The box's grid tracks, which lay its children out in a grid (ADR 0049); null, a flow, by default. */
+	public static final Grid:StyleTypedProperty<Null<GridTemplate>> =
+		StyleTypedProperty<Null<GridTemplate>>(GridValue, "grid", StyleRecord.Node, std.Diff.bit(\NodeStyle.grid), null,
+		false, StyleImpact.Layout);
+
+	/** Where the box goes in a grid container; the next free cell by default. */
+	public static final GridItem:StyleTypedProperty<haxeon.ui.GridItem> =
+		StyleTypedProperty<haxeon.ui.GridItem>(GridItemValue, "gridItem", StyleRecord.Node,
+		std.Diff.bit(\NodeStyle.gridItem), haxeon.ui.GridItem(), false, StyleImpact.Layout);
 
 	/** The left edge of a placed box, within its parent. */
 	public static final PositionX:StyleNumberProperty = StyleNumberProperty("positionX",
@@ -609,7 +639,9 @@ class StyleProperty {
 			baseProperty(Width), baseProperty(Height), baseProperty(Direction),
 			baseProperty(ChildAlignX), baseProperty(ChildAlignY), baseProperty(ChildDistribution),
 			baseProperty(Positioning), baseProperty(AspectRatio), baseProperty(WrapMode),
-			baseProperty(RowGap), baseProperty(ColumnGap), baseProperty(AlignSelf),
+			baseProperty(RowGap), baseProperty(ColumnGap), baseProperty(AlignSelfX), baseProperty(AlignSelfY),
+			baseProperty(Grid),
+			baseProperty(StyleProperty.GridItem),
 			baseProperty(PositionX), baseProperty(PositionY), baseProperty(ZIndex),
 			baseProperty(Overlay), baseProperty(ClipToParent), baseProperty(Padding), baseProperty(ChildGap),
 			baseProperty(Background), baseProperty(Radius),

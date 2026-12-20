@@ -90,7 +90,10 @@ internal class StyleResolver {
 		| std.Diff.bit(\LayoutStyle.wrapMode)
 		| std.Diff.bit(\LayoutStyle.rowGap)
 		| std.Diff.bit(\LayoutStyle.columnGap)
-		| std.Diff.bit(\LayoutStyle.alignSelf)
+		| std.Diff.bit(\LayoutStyle.alignSelfX)
+		| std.Diff.bit(\LayoutStyle.alignSelfY)
+		| std.Diff.bit(\LayoutStyle.grid)
+		| std.Diff.bit(\LayoutStyle.gridItem)
 		| std.Diff.bit(\LayoutStyle.positionX)
 		| std.Diff.bit(\LayoutStyle.positionY)
 		| std.Diff.bit(\LayoutStyle.zIndex);
@@ -618,8 +621,15 @@ internal class StyleResolver {
 			if ((fields & std.Diff.bit(\LayoutStyle.rowGap)) != 0) hash = mix(hash, Hashing.hash(local.rowGap));
 			if ((fields & std.Diff.bit(\LayoutStyle.columnGap)) != 0) hash = mix(hash,
 				Hashing.hash(local.columnGap));
-			if ((fields & std.Diff.bit(\LayoutStyle.alignSelf)) != 0) hash = mix(hash,
-				Hashing.hash(local.alignSelf));
+			if ((fields & std.Diff.bit(\LayoutStyle.alignSelfX)) != 0) hash = mix(hash,
+				Hashing.hash(local.alignSelfX));
+			if ((fields & std.Diff.bit(\LayoutStyle.alignSelfY)) != 0) hash = mix(hash,
+				Hashing.hash(local.alignSelfY));
+			if ((fields & std.Diff.bit(\LayoutStyle.grid)) != 0) {
+				var grid = local.grid;
+				hash = mix(hash, grid == null ? 0 : grid.hash());
+			}
+			if ((fields & std.Diff.bit(\LayoutStyle.gridItem)) != 0) hash = mix(hash, Hashing.hash(local.gridItem));
 			if ((fields & std.Diff.bit(\LayoutStyle.positionX)) != 0) hash = mix(hash,
 				Hashing.hash(local.positionX));
 			if ((fields & std.Diff.bit(\LayoutStyle.positionY)) != 0) hash = mix(hash,
@@ -709,7 +719,10 @@ internal class StyleResolver {
 			if ((fields & std.Diff.bit(\LayoutStyle.rowGap)) != 0 && !sameExactly(a.rowGap, b.rowGap)) return false;
 			if ((fields & std.Diff.bit(\LayoutStyle.columnGap)) != 0
 				&& !sameExactly(a.columnGap, b.columnGap)) return false;
-			if ((fields & std.Diff.bit(\LayoutStyle.alignSelf)) != 0 && a.alignSelf != b.alignSelf) return false;
+			if ((fields & std.Diff.bit(\LayoutStyle.alignSelfX)) != 0 && a.alignSelfX != b.alignSelfX) return false;
+			if ((fields & std.Diff.bit(\LayoutStyle.alignSelfY)) != 0 && a.alignSelfY != b.alignSelfY) return false;
+			if ((fields & std.Diff.bit(\LayoutStyle.grid)) != 0 && a.grid != b.grid) return false;
+			if ((fields & std.Diff.bit(\LayoutStyle.gridItem)) != 0 && a.gridItem != b.gridItem) return false;
 			if ((fields & std.Diff.bit(\LayoutStyle.positionX)) != 0
 				&& !sameExactly(a.positionX, b.positionX)) return false;
 			if ((fields & std.Diff.bit(\LayoutStyle.positionY)) != 0
@@ -863,7 +876,10 @@ internal class StyleResolver {
 			source);
 		if ((changed & std.Diff.bit(\LayoutStyle.columnGap)) != 0) result.setNumber(StyleProperty.ColumnGap,
 			local.columnGap, source);
-		if ((changed & std.Diff.bit(\LayoutStyle.alignSelf)) != 0) result.setAlignSelf(local.alignSelf, source);
+		if ((changed & std.Diff.bit(\LayoutStyle.alignSelfX)) != 0) result.setAlignSelfX(local.alignSelfX, source);
+		if ((changed & std.Diff.bit(\LayoutStyle.alignSelfY)) != 0) result.setAlignSelfY(local.alignSelfY, source);
+		if ((changed & std.Diff.bit(\LayoutStyle.grid)) != 0) result.setGrid(local.grid, source);
+		if ((changed & std.Diff.bit(\LayoutStyle.gridItem)) != 0) result.setGridItem(local.gridItem, source);
 		if ((changed & std.Diff.bit(\LayoutStyle.positionX)) != 0) result.setNumber(StyleProperty.PositionX,
 			local.positionX, source);
 		if ((changed & std.Diff.bit(\LayoutStyle.positionY)) != 0) result.setNumber(StyleProperty.PositionY,

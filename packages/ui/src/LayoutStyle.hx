@@ -89,7 +89,7 @@ struct LayoutStyle implements Diffable implements Equatable {
 			return wrapMode = value;
 		}
 	}
-	/** Vertical gap between wrapped rows. */
+	/** Vertical gap between wrapped rows or grid rows; `childGap` when zero. */
 	public var rowGap:Float = 0.0 {
 		get;
 		inline set(value) {
@@ -97,7 +97,7 @@ struct LayoutStyle implements Diffable implements Equatable {
 			return rowGap = value;
 		}
 	}
-	/** Horizontal gap between wrapped columns. */
+	/** Horizontal gap between wrapped columns or grid columns; `childGap` when zero. */
 	public var columnGap:Float = 0.0 {
 		get;
 		inline set(value) {
@@ -105,12 +105,39 @@ struct LayoutStyle implements Diffable implements Equatable {
 			return columnGap = value;
 		}
 	}
-	/** Cross-axis alignment override when this node is a child. */
-	@:nullSafety(Off) public var alignSelf:LayoutSelfAlignment {
+	/** How it aligns horizontally in its grid cell, as its parent aligns its children by default. */
+	@:nullSafety(Off) public var alignSelfX:LayoutSelfAlignment {
 		get;
 		inline set(value) {
-			assigned |= std.Diff.bit(\LayoutStyle.alignSelf);
-			return alignSelf = value;
+			assigned |= std.Diff.bit(\LayoutStyle.alignSelfX);
+			return alignSelfX = value;
+		}
+	}
+
+	/** How it aligns vertically in its grid cell, or across a flow, as its parent aligns its children by default. */
+	@:nullSafety(Off) public var alignSelfY:LayoutSelfAlignment {
+		get;
+		inline set(value) {
+			assigned |= std.Diff.bit(\LayoutStyle.alignSelfY);
+			return alignSelfY = value;
+		}
+	}
+
+	/** Its grid tracks, which make it a grid container (ADR 0049); null for a flow container. */
+	public var grid:Null<GridTemplate> = null {
+		get;
+		inline set(value) {
+			assigned |= std.Diff.bit(\LayoutStyle.grid);
+			return grid = value;
+		}
+	}
+
+	/** Where it goes in a grid container: the next free cell by default. */
+	@:nullSafety(Off) public var gridItem:GridItem {
+		get;
+		inline set(value) {
+			assigned |= std.Diff.bit(\LayoutStyle.gridItem);
+			return gridItem = value;
 		}
 	}
 
@@ -257,6 +284,8 @@ struct LayoutStyle implements Diffable implements Equatable {
 
 	static final DefaultPadding:Insets = Insets(0.0, 0.0, 0.0, 0.0);
 
+	static final DefaultGridItem:GridItem = GridItem();
+
 	static final DefaultRadius:CornerRadii = CornerRadii.all(0.0);
 
 	static final DefaultBackground:Color = Color.rgba(0.0, 0.0, 0.0, 0.0);
@@ -273,7 +302,9 @@ struct LayoutStyle implements Diffable implements Equatable {
 		childDistribution = LayoutDistribution.Start;
 		positioning = LayoutPositioning.Flow;
 		wrapMode = LayoutWrapMode.NoWrap;
-		alignSelf = LayoutSelfAlignment.Inherit;
+		alignSelfX = LayoutSelfAlignment.Inherit;
+		alignSelfY = LayoutSelfAlignment.Inherit;
+		gridItem = DefaultGridItem;
 		padding = DefaultPadding;
 		background = DefaultBackground;
 		radius = DefaultRadius;
