@@ -157,8 +157,42 @@ jobs:
             out/release/*.zip
           if-no-files-found: error
 
+  vscode-extension:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          submodules: recursive
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22.21.1"
+          cache: npm
+          cache-dependency-path: extensions/vscode/package-lock.json
+      - name: Bootstrap pinned Haxe for debug adapter build
+        run: cmake -DHAXEON_BOOTSTRAP_STEP=haxe -P cmake/Bootstrap.cmake
+      - name: Install dependencies and build extension
+        working-directory: extensions/vscode
+        run: |
+          npm ci
+          npm run compile
+          npm run check
+      - name: Run VS Code extension unit tests
+        working-directory: extensions/vscode
+        run: |
+          node scripts/test-cli-resolve.cjs
+          node scripts/test-explorer-parse.cjs
+      - name: Package .vsix
+        working-directory: extensions/vscode
+        run: npx --yes @vscode/vsce package
+      - uses: actions/upload-artifact@v4
+        with:
+          name: haxeon-vscode
+          path: extensions/vscode/*.vsix
+          if-no-files-found: error
+
   publish:
-    needs: package
+    needs: [package, vscode-extension]
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     permissions:
@@ -215,6 +249,10 @@ jobs:
             if [[ $macos != 0 ]]; then
               echo "- **macOS (arm64)**: experimental. It has the CLI and compiler built ahead of time, whose stack traces are not verified"
               echo "  on macOS yet."
+            fi
+            vsix=$(ls dist/haxeon-vscode-*.vsix 2>/dev/null | head -n 1 || true)
+            if [[ -n $vsix ]]; then
+              echo "- **VS Code extension** (\`$(basename "$vsix")\`): install with \`code --install-extension $(basename "$vsix")\`."
             fi
             echo
             echo "Check a download against \`SHA256SUMS\`."

@@ -511,7 +511,7 @@ class DeclarationIndex {
 			case ErrorType(_): return true;
 			default: return false;
 		};
-		if (name == "Dynamic" || name == "Any")
+		if (name == "Dynamic" || name == "Any" || name == StdlibNames.ANY)
 			return false;
 		if (aliases.exists(name))
 			return isPlaceholderAlias(name);
@@ -1265,6 +1265,7 @@ class DeclarationIndex {
 		return substitutions.exists(name)
 			|| name == "Dynamic"
 			|| name == "Any"
+			|| name == StdlibNames.ANY
 			|| name == StdlibNames.INT64
 			|| name == "Int64"
 			|| name == StdlibNames.BYTES

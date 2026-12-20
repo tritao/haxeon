@@ -1148,7 +1148,6 @@ class ModuleAnalyzer {
 	static function isPlatformDependency(path:String):Bool {
 		var root = QualifiedName.first(path);
 		return root == "haxe" || root == "sys" || root == "hl" || compiler.runtime.BuiltinMethods.isType(root)
-			|| root == StdlibNames.MATH
 			|| root == StdlibNames.REFLECT
 			|| root == StdlibNames.STD || root == StdlibNames.STRING_TOOLS || root == "Type";
 	}

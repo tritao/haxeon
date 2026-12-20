@@ -100,7 +100,14 @@ your system. [The doctor reference](../reference/cli/project.md#doctor) says wha
 
 ## Debug in VS Code
 
-Install the Haxeon extension and open a folder containing `haxeon.toml`. Set a breakpoint in a `.hx` file
+Download `haxeon-vscode-VERSION.vsix` from the [releases page](https://github.com/tritao/haxeon/releases) and install
+it:
+
+```sh
+code --install-extension haxeon-vscode-VERSION.vsix
+```
+
+Open a folder containing `haxeon.toml`, set a breakpoint in a `.hx` file,
 and press **F5**. If prompted, choose **Haxeon**. The extension builds and starts the host development target
 with its bundled debugger so you can step through the code and inspect the call stack and variables.
 

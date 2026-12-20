@@ -1,19 +1,22 @@
 # Haxeon standard library
 
-This directory contains Haxeon's source-level standard library.
-Sources under `haxe/` are selectively adapted from the Haxe
-4.3.7 standard library rather than copied wholesale: the compiler currently
-uses a deliberately smaller language and runtime ABI than the official Haxe
-HashLink target.
+This directory contains Haxeon's source-level standard library, organized into
+three top-level source directories:
+
+- `std/` — Haxeon's standard library modules (`std.*`), including prelude
+  declarations (`Any`, `Math`, `Result`, `Exception`, etc.) that are available
+  unqualified in every module.
+- `runtime/` — target ABI façades and compiler-lowered runtime helpers (such as
+  `runtime.NativeHandle` and `runtime.RawBytes`). They carry explicit
+  representation metadata and are owned by this project.
+- `compat/` — legacy Haxe 4 compatibility modules (`haxe.*`, `sys.*`, `hl.*`,
+  and top-level Haxe 4 classes) gated behind `--compat=haxe` and selectively
+  adapted from the Haxe 4.3.7 standard library.
 
 The pinned upstream version and every imported file are recorded in
 `UPSTREAM.md`. Imported sources retain their upstream copyright and MIT
 license notices. Keep local compatibility edits small and document them next
 to the source entry.
-
-Declarations under `runtime/` (such as `runtime.NativeHandle` and `runtime.RawBytes`)
-are target ABI façades owned by this project. They carry explicit representation
-metadata and are not copies of upstream stdlib implementations.
 
 The portable part of the standard library, which the compiler's own stock Haxe build compiles as well, lives in
 `lib/portable` and is registered beside this directory: `portable.io`, and `portable.toml` (TOML 1.0 documents, read into the values

@@ -29,10 +29,8 @@ import std.reactive.Signal;
 class App implements UiApplication implements UiDiagnosticsProvider {
 	final ui:UiContext;
 	final theme = Theme.light();
-	final host:UiHostContext;
 
-	public function new(host:UiHostContext) {
-		this.host = host;
+	public function new(final host:UiHostContext) {
 		ui = UiContext(null, host.fonts, theme);
 	}
 
@@ -111,7 +109,7 @@ class Main {
 		return 0;
 	}
 
-	public static function renderedCount():Int
+	@:keep public static function renderedCount():Int
 		return rendered;
 
 	public static function saveState():String

@@ -30,6 +30,7 @@ class StdlibNames {
 	public static inline final OBSERVABLE = "std.Observable";
 	public static inline final MUST_USE = "std.MustUse";
 	public static inline final FLAGS = "std.Flags";
+	public static inline final ANY = "std.Any";
 	public static inline final RESULT = "std.Result";
 
 	/** A class and an enum as values (docs/design/TYPE_VALUES.md): abstracts over the runtime's type descriptor. */
@@ -62,9 +63,9 @@ class StdlibNames {
 	public static inline final REFLECT = "Reflect";
 	public static inline final REFLECT_COMPARE = "Reflect.compare";
 
-	public static inline final MATH = "Math";
-	public static inline final MATH_CEIL = "Math.ceil";
-	public static inline final MATH_FLOOR = "Math.floor";
+	public static inline final MATH = "std.Math";
+	public static inline final MATH_CEIL = "std.Math.ceil";
+	public static inline final MATH_FLOOR = "std.Math.floor";
 
 	public static inline final STRING_TOOLS = "StringTools";
 
@@ -150,6 +151,8 @@ class StdlibNames {
 	 * own declarations, its imports, its package's types and the root package's, so a program's own name shadows them.
 	 */
 	public static final PRELUDE:Array<String> = [
+		ANY,
+		MATH,
 		RESULT,
 		CLASS,
 		ENUM,
@@ -467,6 +470,7 @@ class StdlibNames {
 		OBSERVABLE,
 		MUST_USE,
 		FLAGS,
+		ANY,
 		RESULT,
 		CLASS,
 		ENUM,

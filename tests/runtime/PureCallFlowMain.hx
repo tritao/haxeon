@@ -7,7 +7,7 @@ class PureCallFlowMain {
 	static function main():Void {
 		var compiler = new Compiler("stdlib");
 		compiler.update("Main.hx",
-			"import Math;\n"
+			"import std.Math;\n"
 			+ "typedef Limits = {var lower:Null<Float>; var upper:Null<Float>;};\n"
 			+ "@:pure class Checks { public static function positive(value:Float):Bool return value > 0; }\n"
 			+ "class Local { @:pure public static function small(value:Float):Bool return value < 100; }\n"

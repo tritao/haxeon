@@ -57,6 +57,10 @@ Concrete open gaps, follow-ups, and deferred work. Longer-term direction is in
   Parser, AST, Formatter for third-party tools) and [src/project/](src/project/)
   as `haxeon-project` (`haxeon.toml` / `haxeon.lock` parsing and workspace
   resolution), keeping the rest of `src/` internal.
+- **Rename internal `@:hlNative` metadata.** Once `lib/portable/` drops
+  stock-Haxe compilation, alias `@:hlNative("haxeon_runtime", ...)` in
+  `stdlib/` to a target-neutral name such as `@:runtimeNative` (keeping
+  `@:hlNative` as a `--compat=haxe` alias).
 - **Project tools (waiting on user go-ahead).** Packages providing per-project
   pinned commands (`.NET` local tools model: `[commands]`, `[tools]`, lockfile
   pinning, content-addressed restore built on `ToolArtifacts`, `haxeon tool run`).

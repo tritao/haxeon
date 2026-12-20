@@ -23,18 +23,23 @@ import std.bytes.BytesBuffer;
 import std.fs.FileHandle;
 import std.fs.Files;
 import std.fs.Path;
+import std.io.Stdio;
 import std.process.Child;
 import std.process.ChildOutput;
 import std.process.Command;
 import std.process.Environment;
 import std.process.ExitStatus;
+import std.random.Random;
 import std.regex.Regex;
 import std.script.Script;
+import std.text.Numbers;
+import std.time.Clock;
+import std.time.Instant;
 
 /** The platform as the app template names its runners (`AppRunner.hostPlatform`). */
-final PLATFORM = switch Sys.systemName() {
-	case "Windows": "windows";
-	case "Mac": "macos";
+final PLATFORM = switch Environment.operatingSystem() {
+	case Windows: "windows";
+	case MacOs: "macos";
 	case _: "linux";
 };
 
@@ -48,7 +53,7 @@ final COMMAND_LIMIT = 900;
 var work = "";
 
 function main() {
-	var arguments = Sys.args();
+	var arguments = Environment.arguments();
 	if (arguments.length != 2 || (arguments[1] != "--aot" && arguments[1] != "--no-aot"))
 		Script.fail("usage: haxeon scripts/smoke-test-release.hx ARCHIVE --aot|--no-aot", 2);
 	var archive = absolute(arguments[0]), expectAot = arguments[1] == "--aot";
@@ -59,20 +64,20 @@ function main() {
 
 	// The standard library compiled ahead (`haxeon dev build-stdlib-cache`), which a cold project build restores from.
 	var stdlibUnits = join([root, "unit-cache", "stdlib"]);
-	if (!isDirectory(stdlibUnits) || !Lambda.exists(names(stdlibUnits), name -> StringTools.endsWith(name, ".hxcu")))
+	if (!isDirectory(stdlibUnits) || !names(stdlibUnits).any(name -> name.endsWith(".hxcu")))
 		fail("the release does not include the prebuilt standard library unit cache");
 
-	Sys.println("== haxeon --version");
+	println("== haxeon --version");
 	var version = stdout("haxeon --version", haxeon, ["--version"], work);
-	Sys.println(version);
+	println(version);
 	var commit =
 		Regex.compile('(?m)^commit = "(.*)"').unwrap().find(Files.readText(join([root, "haxeon-sdk.toml"])).unwrap());
-	if (commit == null || version.indexOf('compiler ${StringTools.trim(commit.group(1) ?? "")}') < 0)
+	if (commit == null || version.indexOf('compiler ${(commit.group(1) ?? "").trim()}') < 0)
 		fail("--version does not name the release's commit");
 
-	Sys.println("== haxeon doctor");
+	println("== haxeon doctor");
 	var doctor = execute(haxeon, ["doctor"], work);
-	Sys.println(doctor.out);
+	println(doctor.out);
 	if (doctor.status != 0)
 		fail("haxeon doctor");
 	if (expectAot) {
@@ -85,28 +90,40 @@ function main() {
 			fail("doctor does not report the compiler bytecode");
 	}
 
-	Sys.println("== haxeon create (console), build, run, check");
+	println("== haxeon create (console), build, run, check, fmt, lint");
 	var projects = join([work, "projects"]), console = join([projects, "hello"]);
 	var aotSeconds = projectRound(root, console);
 	checkCompiler(root, expectAot);
+	must("haxeon fmt --check", haxeon, ["fmt", "--check", "src/Main.hx"], console);
+	must("haxeon lint", haxeon, ["lint", "src/Main.hx"], console);
 
-	Sys.println("== console release executable");
+	println("== haxeon create (package), test, fmt, lint");
+	var pkg = join([projects, "hello-pkg"]);
+	Files.createDirectory(pkg).unwrap();
+	must("haxeon create (package)", haxeon, ["create", ".", "--template", "package"], pkg);
+	must("haxeon fmt --check (package)", haxeon, ["fmt", "--check", "src", "tests/src"], pkg);
+	must("haxeon lint (package)", haxeon, ["lint", "src"], pkg);
+	must("haxeon test (package)", haxeon, ["test", "--project", "tests"], pkg);
+
+	println("== console release executable");
 	must("console release build", haxeon, ["build", "--build-mode", "release"], console);
 	var output = stdout("console release executable", join([console, "build", PLATFORM, "bin", "hello" + SUFFIX]),
 		[], console);
 	if (output != "release smoke: 1,4,9")
 		fail('console release executable printed: $output');
 
-	Sys.println("== haxeon script.hx");
+	println("== haxeon script.hx");
 	Files.writeText(join([projects, "hello-script.hx"]),
-		'function main() {\n\tSys.println("script ok " + Sys.args().join(" "));\n}\n').unwrap();
+		'function main():Void {\n\tprintln("script ok " + std.process.Environment.arguments().join(" "));\n}\n')
+		.unwrap();
 	output = stdout("script run", haxeon, ["hello-script.hx", "a", "b"], projects);
 	if (output != "script ok a b")
 		fail('the script printed: $output');
 
 	// The tools that carry the compiler, which a release runs as roles of its compiler's program.
-	Sys.println("== haxeon lint (a typed rule), haxeon ffi audit, and haxeon dev's refusal");
+	println("== haxeon lint (a typed rule), haxeon lsp, haxeon ffi audit, and haxeon dev's refusal");
 	must("haxeon lint --only unbound-local", haxeon, ["lint", "--only", "unbound-local", "src/Main.hx"], console);
+	checkLsp(haxeon, console);
 	if (onPath("clang")) {
 		var header = join([projects, "point.h"]);
 		Files.writeText(header,
@@ -115,7 +132,7 @@ function main() {
 			"ffi", "audit", "--target=x86_64-linux-gnu", "--target=arm64-apple-darwin", "--profile=portable-abi64",
 			header
 		], projects);
-		if (audit.status != 0 || !StringTools.startsWith(audit.out, "PASS:"))
+		if (audit.status != 0 || !audit.out.startsWith("PASS:"))
 			fail('haxeon ffi audit printed: ${audit.out}${audit.err}');
 	}
 	var refusal = execute(haxeon, ["dev", "tool-build-mode"], projects);
@@ -125,12 +142,12 @@ function main() {
 		fail('haxeon dev\'s refusal does not say why: ${refusal.out}${refusal.err}');
 
 	// The live host the release ships, the compile server's patches, and the edit seen in the running program.
-	Sys.println("== haxeon run --watch: an edit patches the running program");
+	println("== haxeon run --watch: an edit patches the running program");
 	var live = join([projects, "live"]), liveLog = join([work, "live.log"]);
 	Files.createDirectory(live).unwrap();
 	must("haxeon create of the live program", haxeon, ["create", ".", "--template", "console"], live);
 	writeLiveSource("one", live);
-	var watch = new Watch(haxeon, ["run", "--watch"], live, liveLog);
+	var watch = Watch(haxeon, ["run", "--watch"], live, liveLog);
 	watch.waitFor(liveLog, "(?m)^live value one", 300);
 	writeLiveSource("two", live);
 	watch.waitFor(liveLog, "(?m)^live value two", 120);
@@ -152,17 +169,17 @@ function main() {
 		fail('the release wrote into its own directory: ${written.join(", ")}');
 
 	if (expectAot) {
-		Sys.println("== the same cold build on the VM (without bin/haxeon-aot)");
+		println("== the same cold build on the VM (without bin/haxeon-aot)");
 		var jitRoot = unpack(archive, join([work, "jit"]));
 		Files.delete(join([jitRoot, "bin", "haxeon-aot" + SUFFIX])).unwrap();
 		isolate(join([work, "jit-home"]));
 		var vmSeconds = projectRound(jitRoot, join([work, "jit-projects", "hello"]));
 		checkCompiler(jitRoot, false);
-		Sys.println('Cold build of a new project: ${seconds(aotSeconds)} s with the compiler built ahead of time, ${seconds(vmSeconds)} s on the VM');
+		println('Cold build of a new project: ${seconds(aotSeconds)} s with the compiler built ahead of time, ${seconds(vmSeconds)} s on the VM');
 	} else
-		Sys.println('Cold build of a new project: ${seconds(aotSeconds)} s on the VM');
+		println('Cold build of a new project: ${seconds(aotSeconds)} s on the VM');
 	cleanup();
-	Sys.println('release smoke test passed: ${Path.of(archive).name()}');
+	println('release smoke test passed: ${Path.of(archive).name()}');
 }
 
 /**
@@ -172,7 +189,7 @@ function main() {
  */
 function appRound(root:String, haxeon:String, projects:String):Void {
 	var headless = onPath("xvfb-run") ? ["xvfb-run", "-a"] : [];
-	Sys.println("== haxeon create (app), build, run, and the same in release mode");
+	println("== haxeon create (app), build, run, and the same in release mode");
 	var app = join([projects, "hello-app"]);
 	must("haxeon create", haxeon, ["create", "hello-app"], projects);
 	if (!matches('(?m)^ui = \\{ registry = "haxeon", version = "\\^',
@@ -220,10 +237,10 @@ function appRound(root:String, haxeon:String, projects:String):Void {
 	// edit made before the watch took its first snapshot goes unseen, and one the host sees before it loaded the first module
 	// is no patch but the module it loads, so it edits until one applies.
 	if (!WINDOWS) {
-		Sys.println("== haxeon run --watch of the app: an edit patches the running app");
+		println("== haxeon run --watch of the app: an edit patches the running app");
 		var log = join([work, "live-app.log"]),
 			command = headless.concat([haxeon, "run", "--watch"]),
-			watch = new Watch(command[0], command.slice(1), app, log),
+			watch = Watch(command[0], command.slice(1), app, log),
 			events = join([app, "build", "host", "main.hl.watch-events.jsonl"]),
 			source = join([app, "src", "Main.hx"]),
 			patched = () -> content(events).indexOf('"kind":"patch-applied"') >= 0;
@@ -242,9 +259,9 @@ function appRound(root:String, haxeon:String, projects:String):Void {
 
 	// A program, not an app, with a native package from the release's registry: its CMake build runs in the shared native
 	// cache, which for a release is in the user's cache, with the SDK's CMake scripts and the Ninja on PATH.
-	Sys.println("== a program with a native package (nativekit) from the release's registry");
+	println("== a program with a native package (nativekit) from the release's registry");
 	var native = consoleProject(haxeon, join([projects, "native-program"]), "nativekit",
-		'function main():Int {\n\tSys.println("native program ok");\n\treturn 0;\n}\n');
+		'function main():Int {\n\tprintln("native program ok");\n\treturn 0;\n}\n');
 	must("haxeon build of a program with a native package", haxeon, ["build"], native);
 	// The native package's up-to-date check (CMake and Ninja) prints even under --quiet; the program's line is the last.
 	var output = stdout("haxeon run of a program with a native package", haxeon, ["run", "--quiet"], native);
@@ -256,12 +273,12 @@ function appRound(root:String, haxeon:String, projects:String):Void {
 
 	// A NativeKit module's package (credentials), whose CMake project builds the module on the nativekit package's build
 	// that the program above left in the cache.
-	Sys.println("== a program with a NativeKit module's package (credentials) from the release's registry");
+	println("== a program with a NativeKit module's package (credentials) from the release's registry");
 	// Looking up a missing secret runs the module; a machine without a credential store (a headless runner) answers an
 	// error instead, which ran it too.
 	var module = consoleProject(haxeon, join([projects, "module-program"]), "credentials",
 		'function main():Int {\n'
-		+ '\tSys.println("module program ok " + switch haxeon.credentials.Credentials.get("haxeon-release-smoke", "nobody") {\n'
+		+ '\tprintln("module program ok " + switch haxeon.credentials.Credentials.get("haxeon-release-smoke", "nobody") {\n'
 		+ '\t\tcase Ok(found): found == null ? "true" : "found";\n'
 		+ '\t\tcase Err(_): "store";\n'
 		+ '\t});\n'
@@ -276,14 +293,46 @@ function appRound(root:String, haxeon:String, projects:String):Void {
 		var directory = join([nativeCache, entry]);
 		if (!isDirectory(directory))
 			continue;
-		if (StringTools.startsWith(entry, "nativekit-"))
+		if (entry.startsWith("nativekit-"))
 			trees++;
 		for (child in names(directory))
-			if (StringTools.startsWith(child, "nativekit-") && isDirectory(join([directory, child])))
+			if (child.startsWith("nativekit-") && isDirectory(join([directory, child])))
 				trees++;
 	}
 	if (trees != 1)
 		fail('NativeKit was built in $trees trees of the native cache, not one');
+}
+
+/** Verifies `haxeon lsp` starts, answers an LSP `initialize` request with server capabilities, and exits cleanly. */
+function checkLsp(haxeon:String, cwd:String):Void {
+	var process = switch Command(haxeon).args(["lsp"]).directory(cwd).stdin(Pipe).stdout(Pipe).stderr(Pipe).group()
+		.spawn() {
+			case Ok(child): child;
+			case Err(error):
+				smokeFail('haxeon lsp could not be started: ${error.describe()}');
+		};
+	function frame(payload:String):String
+		return 'Content-Length: ${payload.byteLength()}\r\n\r\n$payload';
+	var init =
+		'{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"processId":null,"rootUri":null,"capabilities":{}}}';
+	var shutdown = '{"jsonrpc":"2.0","id":2,"method":"shutdown","params":null}';
+	var exitNotification = '{"jsonrpc":"2.0","method":"exit","params":null}';
+	var input = process.stdin;
+	if (input != null) {
+		input.writeText(frame(init) + frame(shutdown) + frame(exitNotification)).unwrap();
+		input.close();
+	}
+	var finished = switch process.waitForOutput(60) {
+		case Ok(result): result;
+		case Err(error):
+			process.close();
+			smokeFail('haxeon lsp did not finish cleanly: ${error.describe()}');
+	};
+	process.close();
+	var status = code(finished.status);
+	var out = finished.stdout.toString();
+	if (status != 0 || out.indexOf('"capabilities"') < 0)
+		fail('haxeon lsp failed (status $status): $out${finished.stderr.toString()}');
 }
 
 /** Creates a console project in `directory`, adds `dependency` and writes its Main.hx. */
@@ -301,11 +350,11 @@ function projectRound(root:String, project:String):Float {
 	Files.createDirectory(project).unwrap();
 	must("haxeon create", haxeon, ["create", ".", "--template", "console"], project);
 	Files.writeText(join([project, "src", "Main.hx"]),
-		'function main():Int {\n\tSys.println("release smoke: " + [for (i in 1...4) i * i].join(","));\n\treturn 0;\n}\n')
+		'function main():Int {\n\tprintln("release smoke: " + [for (i in 1...4) i * i].join(","));\n\treturn 0;\n}\n')
 		.unwrap();
-	var started = Sys.time();
+	var started = Instant.now();
 	must("haxeon build", haxeon, ["build"], project);
-	var buildTime = Sys.time() - started;
+	var buildTime = started.elapsed();
 	var output = stdout("haxeon run", haxeon, ["run", "--quiet"], project);
 	if (output != "release smoke: 1,4,9")
 		fail('haxeon run printed: $output');
@@ -356,8 +405,8 @@ function writeLiveSource(value:String, project:String):Void
 		'	static function value():String return "$value";',
 		'	public static function start(arguments:String):Void {}',
 		'	public static function tick():Int {',
-		'		Sys.println("live value " + value());',
-		'		Sys.sleep(0.1);',
+		'		println("live value " + value());',
+		'		std.time.Clock.sleep(0.1);',
 		'		return std.fs.Files.metadata("stop").isOk() ? 0 : 1;',
 		'	}',
 		'	public static function close():Int return 0;',
@@ -379,7 +428,7 @@ function captured(directory:String):Bool
  */
 function unpack(archive:String, directory:String):String {
 	Files.createDirectory(directory).unwrap();
-	if (!StringTools.endsWith(archive, ".tar.gz") && !StringTools.endsWith(archive, ".zip"))
+	if (!archive.endsWith(".tar.gz") && !archive.endsWith(".zip"))
 		fail('unknown archive type: $archive');
 	must("unpacking the archive", "cmake", ["-E", "tar", "xf", archive], directory);
 	var entries = names(directory);
@@ -406,7 +455,7 @@ function isolate(home:String):Void {
 		"LOCALAPPDATA" => local,
 		"XDG_CACHE_HOME" => join([home, ".cache"])
 	])
-		Sys.putEnv(name, value);
+		Environment.setVariable(name, value);
 	Files.createDirectory(local).unwrap();
 }
 
@@ -448,22 +497,22 @@ class Watch {
 
 	/** Waits up to `seconds` for `done`; false when the time runs out, and a failure when the program exits first. */
 	public function waitUntil(done:() -> Bool, seconds:Float):Bool {
-		var deadline = Sys.time() + seconds;
+		var deadline = Instant.now().after(seconds);
 		while (true) {
 			drain();
 			if (done())
 				return true;
 			if (process.exitStatus() != null)
 				fail("the watch exited before what the test waited for");
-			if (Sys.time() > deadline)
+			if (!Instant.now().isBefore(deadline))
 				return false;
-			Sys.sleep(0.2);
+			Clock.sleep(0.2);
 		}
 	}
 
 	/** Waits up to `seconds` for the program to exit and returns its status. */
 	public function waitExit(seconds:Float):Int {
-		var deadline = Sys.time() + seconds;
+		var deadline = Instant.now().after(seconds);
 		while (true) {
 			drain();
 			var status = process.exitStatus();
@@ -473,9 +522,9 @@ class Watch {
 				process.close();
 				return code(status);
 			}
-			if (Sys.time() > deadline)
+			if (!Instant.now().isBefore(deadline))
 				fail('the watch did not exit in $seconds s');
-			Sys.sleep(0.2);
+			Clock.sleep(0.2);
 		}
 	}
 
@@ -489,7 +538,7 @@ class Watch {
 	/** Stops the program and fails the test, showing its log. */
 	public function fail(message:String):Void {
 		stop();
-		Sys.stderr().writeString(content(log));
+		Stdio.stderr().writeText(content(log)).unwrap();
 		smokeFail(message);
 	}
 }
@@ -505,11 +554,11 @@ typedef Finished = {status:Int, out:String, err:String};
  */
 function execute(command:String, arguments:Array<String>, cwd:String, echo:Bool = false):Finished {
 	var process = start(command, arguments, cwd),
-		out = new BytesBuffer(),
-		err = new BytesBuffer(),
+		out = BytesBuffer(),
+		err = BytesBuffer(),
 		buffer = Bytes.alloc(65536),
 		open = [true, true],
-		deadline = Sys.time() + COMMAND_LIMIT;
+		deadline = Instant.now().after(COMMAND_LIMIT);
 	function stopped():Void {
 		process.close();
 		fail('${[command].concat(arguments).join(" ")} did not finish within $COMMAND_LIMIT s; its output ended with:\n'
@@ -524,21 +573,21 @@ function execute(command:String, arguments:Array<String>, cwd:String, echo:Bool 
 			if (count > 0) {
 				(index == 0 ? out : err).addBytes(buffer, 0, count);
 				if (echo)
-					(index == 0 ? Sys.stdout() : Sys.stderr()).writeBytes(buffer, 0, count);
+					(index == 0 ? Stdio.stdout() : Stdio.stderr()).write(buffer, 0, count).unwrap();
 				moved = true;
 			} else if (count == -1)
 				open[index] = false;
 		}
-		if (Sys.time() > deadline)
+		if (!Instant.now().isBefore(deadline))
 			stopped();
 		if (!moved && (open[0] || open[1]))
-			Sys.sleep(0.002);
+			Clock.sleep(0.002);
 	}
 	var status = process.exitStatus();
 	while (status == null) {
-		if (Sys.time() > deadline)
+		if (!Instant.now().isBefore(deadline))
 			stopped();
-		Sys.sleep(0.002);
+		Clock.sleep(0.002);
 		status = process.exitStatus();
 	}
 	process.close();
@@ -550,12 +599,11 @@ function execute(command:String, arguments:Array<String>, cwd:String, echo:Bool 
  * closing it ends what it started too (the CLI, the app it launched, an xvfb-run).
  */
 function start(command:String, arguments:Array<String>, cwd:String):Child
-	return switch new Command(command).args(arguments).directory(cwd).stdin(Discard).stdout(Pipe).stderr(Pipe).group()
+	return switch Command(command).args(arguments).directory(cwd).stdin(Discard).stdout(Pipe).stderr(Pipe).group()
 		.spawn() {
 			case Ok(child): child;
 			case Err(error):
 				smokeFail('${[command].concat(arguments).join(" ")} could not be started: ${error.describe()}');
-				throw "unreachable";
 		}
 
 /** What `stream` has ready, read into `buffer` without waiting: how many bytes, -1 at its end, 0 when none are ready. */
@@ -591,7 +639,7 @@ function mustRun(what:String, commandLine:Array<String>, cwd:String):Void
 /** The standard output of `command`, which must exit 0; its standard error passes through. */
 function stdout(what:String, command:String, arguments:Array<String>, cwd:String):String {
 	var finished = execute(command, arguments, cwd);
-	Sys.stderr().writeString(finished.err);
+	Stdio.stderr().writeText(finished.err).unwrap();
 	if (finished.status != 0)
 		fail('$what exited with status ${finished.status}: ${finished.out}');
 	return finished.out;
@@ -599,7 +647,7 @@ function stdout(what:String, command:String, arguments:Array<String>, cwd:String
 
 /** Whether `name` is a program on PATH, as `command -v` answers. */
 function onPath(name:String):Bool {
-	var path = Sys.getEnv("PATH");
+	var path = Environment.variable("PATH");
 	if (path == null)
 		return false;
 	for (directory in path.split(WINDOWS ? ";" : ":"))
@@ -663,26 +711,24 @@ function content(file:String):String
 	return exists(file) ? Files.readText(file).unwrap() : "";
 
 function lastLines(text:String, count:Int):String {
-	var lines = StringTools.replace(text, "\r\n", "\n").split("\n");
-	return lines.slice(Std.int(Math.max(0, lines.length - count))).join("\n");
+	var lines = text.replace("\r\n", "\n").split("\n");
+	return lines.slice((lines.length - count).max(0)).join("\n");
 }
 
 function trimEnd(text:String):String {
-	while (StringTools.endsWith(text, "\n") || StringTools.endsWith(text, "\r"))
-		text = text.substr(0, text.length - 1);
+	while (text.endsWith("\n") || text.endsWith("\r"))
+		text = text.substring(0, text.length - 1);
 	return text;
 }
 
 function seconds(value:Float):String
-	return Std.string(Math.round(value * 100) / 100);
+	return Numbers.fixed(value, 2);
 
 /** A directory of its own under the system's temporary directory. */
 function scratchDirectory():String {
-	var base = Sys.getEnv(WINDOWS ? "TEMP" : "TMPDIR");
-	var directory = join([
-		base == null || base == "" ? "/tmp" : base,
-		'haxeon-release-smoke.${Std.random(0x7fffffff)}'
-	]);
+	var directory =
+		Environment.temporaryDirectory().join('haxeon-release-smoke.${Random.fromEntropy().int(0x7fffffff)}')
+		.toString();
 	Files.createDirectory(directory).unwrap();
 	// Resolved, so the paths the test runs from are the ones it finds in process command lines: macOS's TMPDIR is under
 	// /var, a link to /private/var.

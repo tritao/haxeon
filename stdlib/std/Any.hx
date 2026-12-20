@@ -1,3 +1,5 @@
+package std;
+
 /**
  * An opaque value of any runtime type.
  *
