@@ -101,10 +101,7 @@ struct Chip implements Component implements Equatable {
 						actions: AccessibilityAction.Activate);
 					clearNode.onActivate((event:UiEvent) -> {
 						event.stopPropagation();
-						switch trailing {
-							case Clear(onClear): onClear.call();
-							case None | Chevron:
-						}
+						if (trailing is Clear(onClear)) onClear.call();
 					});
 					clearNode.add(Icon(IconName.Close, 12.0, foreground).build(context));
 					return clearNode;

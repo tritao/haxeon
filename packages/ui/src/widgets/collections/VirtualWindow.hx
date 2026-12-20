@@ -73,12 +73,10 @@ internal struct VirtualWindow implements Stateful<VirtualWindowState> implements
 
 	// The collection's own object for this build: a new one, or a new generation, is a new description.
 	final rows:Shared<VirtualRows>;
-	final generation:Int;
 
 	/** A window over `rows`; a new `generation` describes rows that may differ, so the window builds them all. */
-	public function new(rows:VirtualRows, generation:Int) {
+	public function new(rows:VirtualRows, final generation:Int) {
 		this.rows = Shared(rows);
-		this.generation = generation;
 	}
 
 	public function kind():StyleType

@@ -207,9 +207,7 @@ struct SplitView implements Stateful<SplitState> implements Equatable {
 				dividerStyle.background = Color.rgba(0.0, 0.0, 0.0, 0.0);
 				dividerStyle.childAlignX = LayoutAlignmentX.Center;
 				dividerStyle.childAlignY = LayoutAlignmentY.Center;
-				divider.style = dividerStyle;
 				// Main-axis centering uses distribution; alignment centers the cross axis.
-				var dividerStyle = divider.style;
 				dividerStyle.childDistribution = LayoutDistribution.Center;
 				divider.style = dividerStyle;
 				var visual = context.createNode(context.rootId("divider-visual"), LayoutVisualKind.Box,

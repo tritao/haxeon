@@ -124,9 +124,9 @@ struct Select<T:Equatable> implements Stateful<SelectState<T>> implements Equata
 			if (isOpen) context.afterBuild(() -> state.open = false);
 			isOpen = false;
 		}
-		var rootStyle = root.style;
-		rootStyle.zIndex = isOpen ? 10 : 0;
-		root.style = rootStyle;
+		var nodeStyle = root.style;
+		nodeStyle.zIndex = isOpen ? 10 : 0;
+		root.style = nodeStyle;
 
 		var initialActive = selectedIndex >= 0 ? selectedIndex : firstEnabled;
 		var active = state.active;

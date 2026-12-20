@@ -15,14 +15,13 @@ struct Handler<F> implements Equatable {
 	final cell:HandlerCell<F>;
 
 	/** The callback: the newest function given for it. */
-	public var call(get, never):F;
+	public var call:F {
+		get return cell.target;
+	}
 
 	/** A handler holding `call`. */
 	public function new(call:F)
 		cell = HandlerCell(call);
-
-	function get_call():F
-		return cell.target;
 
 	/** Present on both sides: equal (see above). A keep comparison records the pair. */
 	public function equals(other:Handler<F>):Bool {
