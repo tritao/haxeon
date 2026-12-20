@@ -1,5 +1,6 @@
 package haxeon.ui.widgets.layout;
 import haxeon.ui.core.Child;
+import haxeon.ui.core.Handler;
 import haxeon.ui.core.ViewRoot;
 import haxeon.ui.style.StyleIdentity;
 import haxeon.ui.style.StyleType;
@@ -40,8 +41,8 @@ struct SplitView implements Stateful<SplitState> implements Equatable {
 		ThemeRules.background(DividerType, \ThemeTokens.accentPressed, null, StyleState.Pressed)
 	];
 
-	final leading:View;
-	final trailing:View;
+	final leading:Child;
+	final trailing:Child;
 
 	/** Whether the panes are side by side or stacked. */
 	public final orientation:SplitOrientation;
@@ -63,10 +64,10 @@ struct SplitView implements Stateful<SplitState> implements Equatable {
 	final dividerHairline:Bool;
 
 	/** Called with the new extent as the user drags the divider. */
-	public final onResize:Null<Float->Void>;
+	public final onResize:Null<Handler<Float->Void>>;
 
 	/** Called when the user collapses or restores the resizable pane. */
-	public final onCollapsedChanged:Null<Bool->Void>;
+	public final onCollapsedChanged:Null<Handler<Bool->Void>>;
 
 	/** The split's box. */
 	public final style:LayoutStyle;
@@ -105,8 +106,8 @@ struct SplitView implements Stateful<SplitState> implements Equatable {
 			|| (dividerVisualExtent != null
 			&& (!finite(dividerVisualExtent) || dividerVisualExtent < 0.0 || dividerVisualExtent > dividerExtent)))
 			throw new Exception("SplitView extent policy is invalid");
-		this.leading = leading;
-		this.trailing = trailing;
+		this.leading = new Child(leading);
+		this.trailing = new Child(trailing);
 		this.orientation = orientation;
 		this.resizableSide = resizableSide;
 		this.minimumExtent = minimumExtent;
@@ -116,26 +117,14 @@ struct SplitView implements Stateful<SplitState> implements Equatable {
 		this.dividerHairline = dividerHairline;
 		this.extent = extent.clamp(minimumExtent, maximumExtent);
 		this.collapsed = collapsed;
-		this.onResize = onResize;
-		this.onCollapsedChanged = onCollapsedChanged;
+		this.onResize = onResize == null ? null : new Handler(onResize);
+		this.onCollapsedChanged = onCollapsedChanged == null ? null : new Handler(onCollapsedChanged);
 		this.style = defaultStyle().overriddenBy(style);
 		this.dividerStyle = defaultDividerStyle().overriddenBy(dividerStyle);
 	}
 
 	public function kind():StyleType
 		return Kind;
-
-	/** Whether `other` describes the same SplitView. */
-	public function equals(other:SplitView):Bool {
-		return Child.same(leading, other.leading) && Child.same(trailing, other.trailing)
-			&& orientation == other.orientation && resizableSide == other.resizableSide && extent == other.extent
-			&& minimumExtent == other.minimumExtent && maximumExtent == other.maximumExtent
-			&& collapsed == other.collapsed && dividerExtent == other.dividerExtent
-			&& dividerVisualExtent == other.dividerVisualExtent && dividerHairline == other.dividerHairline
-			&& (onResize == null) == (other.onResize == null)
-			&& (onCollapsedChanged == null) == (other.onCollapsedChanged == null)
-			&& std.Diff.mask(style, other.style) == 0 && std.Diff.mask(dividerStyle, other.dividerStyle) == 0;
-	}
 
 	public function createState(context:BuildContext):SplitState
 		return new SplitState(extent, collapsed);
@@ -161,7 +150,7 @@ struct SplitView implements Stateful<SplitState> implements Equatable {
 		leadingPaneStyle.visible = !collapsed || resizableSide != SplitSide.Leading;
 		leadingPane.style = leadingPaneStyle;
 		var leadingNode = context.withSlot(new Key("leading"), () -> {
-			return leading.build(context);
+			return leading.view.build(context);
 		});
 		leadingPane.add(paneContent(context, "leading-content", leadingNode));
 		root.add(leadingPane);
@@ -267,7 +256,7 @@ struct SplitView implements Stateful<SplitState> implements Equatable {
 		trailingPaneStyle.visible = !collapsed || resizableSide != SplitSide.Trailing;
 		trailingPane.style = trailingPaneStyle;
 		var trailingNode = context.withSlot(new Key("trailing"), () -> {
-			return trailing.build(context);
+			return trailing.view.build(context);
 		});
 		trailingPane.add(paneContent(context, "trailing-content", trailingNode));
 		root.add(trailingPane);
@@ -330,10 +319,10 @@ struct SplitView implements Stateful<SplitState> implements Equatable {
 		if (pane.collapsed && target > 0.0) {
 			pane.collapsed = false;
 			var handler = latest.onCollapsedChanged;
-			if (handler != null) handler(false);
+			if (handler != null) handler.call(false);
 		}
 		var handler = latest.onResize;
-		if (changed && handler != null) handler(target);
+		if (changed && handler != null) handler.call(target);
 	}
 
 	static inline function keyboardStep():Float return 8.0;

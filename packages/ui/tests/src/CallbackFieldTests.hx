@@ -1,5 +1,6 @@
 import haxeon.platform.app.Runtime;
 import haxeon.ui.FontCollection;
+import haxeon.ui.LayoutAxis;
 import haxeon.ui.LayoutFrame;
 import haxeon.ui.component.TrackedScope;
 import haxeon.ui.core.UiContext;
@@ -10,6 +11,8 @@ import haxeon.ui.style.StyleType;
 import haxeon.ui.widgets.controls.BinaryControl;
 import haxeon.ui.widgets.controls.Checkbox;
 import haxeon.ui.widgets.controls.Radio;
+import haxeon.ui.widgets.layout.Spacer;
+import haxeon.ui.widgets.layout.SplitView;
 import std.reactive.Signal;
 import std.test.Expect;
 
@@ -69,4 +72,12 @@ function keptWithNewCallbacks(make:Int->View, kind:StyleType, key:UiKey, seen:Vo
 	if (failure != null) Expect.fail(failure);
 }
 
+/** A split view described again with a new onResize keeps its body and calls the newest one. */
+@:test function splitViewKeptWithNewCallbacks():Void {
+	var seen = -1;
+	var pane = new Spacer(LayoutAxis.grow(), LayoutAxis.grow());
+	var failure = keptWithNewCallbacks(generation -> new SplitView(pane, pane, extent: 200.0,
+		onResize: _ -> seen = generation), SplitView.Kind, UiKey.End, () -> seen);
+	if (failure != null) Expect.fail(failure);
+}
 #end
