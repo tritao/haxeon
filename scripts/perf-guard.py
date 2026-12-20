@@ -1416,6 +1416,12 @@ def prepare_ui_project(project, frozen):
             if not name.endswith(".jar"):
                 data = fill_template(data.decode(), values, relative).encode()
             if relative == "haxeon.toml":
+                # The measured program stays as the baselines measured it, as the small project does: the frozen UI library
+                # is the Haxe program it was then, which reads modules compatibility gates since (Reflect).
+                text = data.decode()
+                if not re.search(r"^compat\s*=", text, re.M):
+                    table = text.index("\n[")
+                    data = (text[:table] + '\ncompat = ["haxe"]' + text[table:]).encode()
                 data += ("\n[patch.haxeon]\nui = { path = \"" + os.path.relpath(os.path.join(frozen, "packages", "ui"), project)
                          + "\" }\n").encode()
             write_changed(os.path.join(project, relative), data, os.stat(source).st_mode)
