@@ -37,8 +37,11 @@ struct Chip implements Component implements Equatable {
 	/** Whether it shows as on, in the dark fill. */
 	public final active:Bool;
 
-	/** What follows the label. */
-	public final trailing:ChipTrailing;
+	/** Whether a chevron follows the label. */
+	public final chevron:Bool;
+
+	/** The clear button's action, when a clear button follows the label. */
+	public final onClear:Null<Handler<Void->Void>>;
 
 	/** The chip's box. */
 	public final style:LayoutStyle;
@@ -51,7 +54,14 @@ struct Chip implements Component implements Equatable {
 		this.label = label;
 		this.onClick = Handler(onClick);
 		this.active = active;
-		this.trailing = trailing == null ? ChipTrailing.None : trailing;
+		this.chevron = switch trailing {
+			case Chevron: true;
+			case None | Clear(_) | null: false;
+		};
+		this.onClear = switch trailing {
+			case Clear(clear): Handler(clear);
+			case None | Chevron | null: null;
+		};
 		this.style = style ?? LayoutStyle();
 	}
 
@@ -81,43 +91,42 @@ struct Chip implements Component implements Equatable {
 
 		var foreground = active ? NavUi.white : NavUi.text;
 		node.add(NavUi.label(context, "label", label, 14.0, foreground));
-		switch trailing {
-			case None:
-			case Chevron:
-				node.add(context.buildKeyed(Key("trailing"), Icon(IconName.ChevronDown, 14.0, foreground)));
-			case Clear(_):
-				var clearStyle = LayoutStyle {
-					width = LayoutAxis.fixed(24.0),
-					height = LayoutAxis.fixed(24.0),
-					childAlignX = LayoutAlignmentX.Center,
-					childAlignY = LayoutAlignmentY.Center,
-					childDistribution = LayoutDistribution.Center
-				};
-				var clear = context.withSlot(Key("clear"), () -> {
-					var clearNode = NavUi.box(context, context.rootId(ClearType.name), ClearType, "clear", clearStyle);
-					clearNode.focusable = true;
-					clearNode.enabled = true;
-					clearNode.semantics = Semantics(AccessibilityRole.Button, "Clear " + label,
-						actions: AccessibilityAction.Activate);
-					clearNode.onActivate((event:UiEvent) -> {
-						event.stopPropagation();
-						if (trailing is Clear(onClear)) onClear.call();
-					});
-					clearNode.add(Icon(IconName.Close, 12.0, foreground).build(context));
-					return clearNode;
+		if (chevron) node.add(context.buildKeyed(Key("trailing"), Icon(IconName.ChevronDown, 14.0, foreground)));
+		var clearAction = onClear;
+		if (clearAction != null) {
+			final clearHandler:Handler<Void->Void> = clearAction;
+			var clearStyle = LayoutStyle {
+				width = LayoutAxis.fixed(24.0),
+				height = LayoutAxis.fixed(24.0),
+				childAlignX = LayoutAlignmentX.Center,
+				childAlignY = LayoutAlignmentY.Center,
+				childDistribution = LayoutDistribution.Center
+			};
+			var clear = context.withSlot(Key("clear"), () -> {
+				var clearNode = NavUi.box(context, context.rootId(ClearType.name), ClearType, "clear", clearStyle);
+				clearNode.focusable = true;
+				clearNode.enabled = true;
+				clearNode.semantics = Semantics(AccessibilityRole.Button, "Clear " + label,
+					actions: AccessibilityAction.Activate);
+				clearNode.onActivate((event:UiEvent) -> {
+					event.stopPropagation();
+					clearHandler.call();
 				});
-				node.add(clear);
+				clearNode.add(Icon(IconName.Close, 12.0, foreground).build(context));
+				return clearNode;
+			});
+			node.add(clear);
 		}
 		return node;
 	}
 }
 
 /** What a Chip shows after its label. */
-enum ChipTrailing implements Equatable {
+enum ChipTrailing {
 	/** Nothing. */
 	None;
 	/** A chevron, for a chip that opens a choice. */
 	Chevron;
 	/** A clear button, which calls `onClear`. */
-	Clear(onClear:Handler<Void->Void>);
+	Clear(onClear:Void->Void);
 }

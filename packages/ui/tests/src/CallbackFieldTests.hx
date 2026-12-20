@@ -208,7 +208,7 @@ function request(action:AccessibilityRequestAction, value:Null<String>,
 @:test function chipClearKeptWithNewCallbacks():Void {
 	var seen = -1;
 	var failure = keptWithNewCallbacks(generation -> Chip("Tag", () -> {},
-		trailing: Clear(Handler(() -> seen = generation))), Chip.Kind,
+		trailing: Clear(() -> seen = generation)), Chip.Kind,
 		request(AccessibilityRequestAction.Activate, null, "Clear Tag"), () -> seen);
 	if (failure != null) Expect.fail(failure);
 }
