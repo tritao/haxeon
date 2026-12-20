@@ -8,12 +8,21 @@ package compiler.semantic;
  * edges they gave first takes nothing out, whatever other edges it takes away.
  *
  * An edge is a subject read in a context (`take`): its kind, and what its meaning depends on besides the subject, such as the module
- * a name is read in. The giver `""` stands for a root or a declaration, which only an edit that makes the walk start afresh changes:
- * its edges are taken, so that no function counts as giving them first, but not listed. Made by one walk (`done`), never written after.
+ * a name is read in. The giver `""` stands for a root that only an edit that makes the walk start afresh changes: its edges are
+ * taken, so that no function counts as giving them first, but not listed. A walk that follows declarations names them as givers
+ * too, and tells which of them it followed (`types`, `statics`). Made by one walk (`done`), never written after.
  */
 class EdgeGivers {
 	/** What the walk reached, each of which it followed: the walk's own set. */
 	public final reached:Map<String, Bool>;
+
+	/**
+	 * The types whose declarations the walk followed, and the static fields it read: givers that are no functions, which the walk
+	 * notes as it follows them. A type is under the name its declaration holds, so that the record keeps no text of its own for it.
+	 */
+	public final types:Map<String, Bool> = [];
+
+	public final statics:Map<String, Bool> = [];
 
 	/** While the walk records, by context, the subjects of the edges taken. */
 	var taken:Null<Map<String, Map<String, Bool>>> = [];
@@ -49,9 +58,8 @@ class EdgeGivers {
 	}
 
 	/** Ends the walk's record, which lets go of what it took. */
-	public function done():EdgeGivers {
-		taken = null;
-		return this;
+	public function done():EdgeGivers {taken = null;
+	return this;
 	}
 
 	/** Whether the walk followed `giver`, so that the record holds the edges it gave first. */

@@ -1,6 +1,6 @@
 # Keeping reachability walks across edits
 
-Status: steps 1 to 3 done. What each walk follows is in [REACHABILITY_WALK.md](REACHABILITY_WALK.md),
+Status: steps 1 to 3 done; a declaration edit still marks the program's units afresh (2c). What each walk follows is in [REACHABILITY_WALK.md](REACHABILITY_WALK.md),
 [DEMAND_TYPING.md](DEMAND_TYPING.md) and [PROGRAM_UNITS.md](PROGRAM_UNITS.md). This note is about how a session keeps their results.
 
 ## The problem
@@ -64,6 +64,15 @@ afresh, and a unit that only typed code roots (a specialization asked for in thi
 kept only when such roots find nothing the lasting roots did not.
 
 Undoing the added call of step 2 went from 563 to 376 ms; the call edit of the guard from 1.020 to 0.973 G instructions.
+
+**2c. The demand walk holds across a declaration edit (done).** A declaration gives edges as a body does, so the record names it as
+their giver: a created type gives what its declaration writes (bases, field types, what initializers name, the static extensions
+it brings in), a static field that is read gives its type, and a module gives what its declarations root (a `@:keep` function or
+class of a library, a static initializer). A build that changed a module's declarations follows them again as they are
+(`DemandedBodies.followAgain`), with the module's functions the record followed, whose unqualified names mean what the module now
+declares. It keeps the result while nothing the record followed is gone, each changed giver still gives what it gave first, and the
+build reached nothing the record did not; else it walks whole, as it does when a library declares a function it did not, which no
+recorded edge leads to. `ProgramUnits` still marks afresh after a declaration edit, reading what the kept walk reached.
 
 **3. The walks over IR go on with what an edit adds (done).** A walk hands `IrWalkMemo` a function that goes on from where it ended
 (`end`). When a program only adds to what the walk read, the memo calls it with what is new (`IrWalkGrowth`): the functions and classes

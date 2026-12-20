@@ -118,6 +118,7 @@ class ReachabilityWarmEditMain {
 			callsMove(check, Specialization, "$generic:Gen.twice[layout]<String>", ' + Gen.twice("a").length',
 				'Gen.twice("b").length - 1');
 			closureJoins(check);
+			declarationsChange(check);
 		}
 		if (failures.length > 0)
 			throw failures.join("\n");
@@ -340,6 +341,50 @@ class ReachabilityWarmEditMain {
 		edited("a second closure", second, 1, 0);
 		edited("the second closure gone", first, 0, 1);
 		edited("a second closure again", second, 1, 0);
+	}
+
+	/**
+	 * Edits in a row, in one session, of the declaration of a class the program creates: the demand walk keeps its result while the
+	 * declaration still gives every edge it gave first and reaches nothing new (`DemandedBodies.followAgain`), and walks whole
+	 * when a field brings a library type in or takes it out again. Every module is a fresh build's.
+	 */
+	static function declarationsChange(check:Bool):Void {
+		var files = initialSources(), session = newCompiler(files, check);
+		session.compile("Main");
+		var scope = session.sessionScope;
+		function edited(label:String, from:String, to:String, whole:Bool):Void {
+			var demand = scope.demandWalkGivers, text = files.get("Shapes.hx") ?? "";
+			if (demand == null)
+				throw '$label: the session keeps no record of what gave each edge first';
+			if (text.indexOf(from) < 0)
+				throw '$label: nothing to edit';
+			text = StringTools.replace(text, from, to);
+			files.set("Shapes.hx", text);
+			session.update("Shapes.hx", text);
+			var warm = session.compile("Main").artifact.hashLink().hashLinkBytes().flatten(),
+				fresh = newCompiler(files, false).compile("Main").artifact.hashLink().hashLinkBytes().flatten();
+			if (warm.compare(fresh) != 0)
+				throw '$label: the warm module differs from a fresh one';
+			// A record made again is a walk afresh.
+			if ((scope.demandWalkGivers != demand) != whole)
+				throw '$label: the demand walk was ${whole ? "kept" : "walked whole"}';
+		}
+		edited("a field of a type the program creates", "var x:Null<Int>;",
+			"var x:Null<Int>; var dim:Null<Dim> = null;", false);
+		edited("the field of another type the program creates", "var dim:Null<Dim> = null;",
+			"var dim:Null<Int> = null;",
+			false);
+		edited("the field gone", " var dim:Null<Int> = null;", "", false);
+		edited("a field of a library type", "var x:Null<Int>;",
+			"var x:Null<Int>; var buffer:Null<std.bytes.BytesBuffer> = null;", true);
+		edited("the library type out of the field", "var buffer:Null<std.bytes.BytesBuffer> = null;",
+			"var buffer:Null<Int> = null;", true);
+		edited("an enum case of a type the program has", "enum Flag { Off; On; }",
+			"enum Flag { Off; On; Sized(d:Dim); }",
+			false);
+		edited("a static field whose initializer calls a function", "var x:Null<Int>;",
+			"var x:Null<Int>; static var start:Int = Used.three();", false);
+		edited("the static field gone", " static var start:Int = Used.three();", "", false);
 	}
 
 	/** Inlining is off, so the program's functions are the sources' and each call stays a call. */

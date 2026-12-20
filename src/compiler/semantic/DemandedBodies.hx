@@ -42,6 +42,11 @@ import compiler.syntax.Ast.AstType;
  * an edge being a name, a type or a method a body names, read where it names it. The session keeps that record while later builds
  * only extend what the program reaches (`holdsAfter`), and a build whose changed bodies still name everything they named first has
  * dropped nothing (`keepsFirsts`): it keeps the result instead of walking whole (docs/design/REACHABILITY_REUSE.md).
+ *
+ * A declaration gives edges as a body does, and the record names it as their giver: a created type gives what its declaration
+ * writes, a static field read gives its type, and a module gives what its declarations root (a kept function or class, a static
+ * initializer). A build that changed a module's declarations follows them again as they are (`followAgain`) and keeps the result
+ * while each still gives what it gave first.
  */
 class DemandedBodies {
 	final program:AstProgram;
@@ -120,8 +125,19 @@ class DemandedBodies {
 	/** Whether a kept scan the walk follows is made again and compared (`--check-reuse`). */
 	final checksKept:Bool;
 
-	/** Whether the walk reached a body `within` did not, settled or not. */
+	/** Whether the walk reached a body `within` did not, settled or not, or followed a declaration it did not. */
 	var beyond = false;
+
+	/**
+	 * Whether something `within` followed is gone, or a changed declaration no longer gives an edge it gave first: the program may
+	 * reach less than the record says.
+	 */
+	var dropped = false;
+
+	/** While a changed declaration is followed again (`followAgain`): its giver, and by context the subjects of the edges it gives. */
+	var collecting = "";
+
+	var collected:Null<Map<String, Map<String, Bool>>> = null;
 
 	/**
 	 * Whether the walk passed something by as settled, started from changed bodies, or left out what lowering calls: it found other
@@ -291,13 +307,14 @@ class DemandedBodies {
 			invalidModules:Map<String, Bool>, whole:Bool, ?scanned:Map<String, StoredReferences>,
 			retainScanned = true, settledWarm = false, ?keptClasses:Array<String>,
 			?derivedNamesByModule:Map<String, Array<String>>, records = false, ?within:EdgeGivers,
-			?facts:DeclarationFacts, checksKept = false):DemandedWalk {
+			?facts:DeclarationFacts, checksKept = false, ?again:Array<String>):DemandedWalk {
 		var walk = new DemandedBodies(program, functionList, derived, owners, modules, canonicalOf, names, invalid,
 			invalidModules, whole, lowers, scanned ?? [], retainScanned, records, within, facts, checksKept);
 		walk.walk(entryPoint, exported, [for (module in rootModules) module => true], lowers, changed, settledWarm,
-			keptClasses, derivedNamesByModule);
+			keptClasses, derivedNamesByModule, again);
 		var givers = walk.givers;
 		return {
+			dropped: walk.dropped,
 			reached: walk.reached,
 			scanned: walk.scanned,
 			scans: walk.scans,
@@ -343,7 +360,7 @@ class DemandedBodies {
 
 	function walk(entryPoint:Null<String>, exported:Array<String>, rootModules:Map<String, Bool>, lowers:Bool,
 			changed:Array<String>, settledWarm:Bool, keptClasses:Null<Array<String>>,
-			derivedNamesByModule:Null<Map<String, Array<String>>>):Void {
+			derivedNamesByModule:Null<Map<String, Array<String>>>, again:Null<Array<String>>):Void {
 		// A whole walk reaches what a fresh build's would, which keeps no body: a kept library body the edit changed is the
 		// program's only if something still reaches it, as the edit may have removed its last caller (a static's initializer).
 		if (!whole)
@@ -364,7 +381,7 @@ class DemandedBodies {
 						var name = fn.name;
 						if (settled(name))
 							continue;
-						if (isRootModule || kept(fn.metadata))
+						if (isRootModule || kept(fn.metadata) && takes(ROOTS, name, giverOf(ROOTS, module)))
 							reach(name);
 					}
 				var ownedDerived = derivedNamesByModule == null ? null : derivedNamesByModule.get(module);
@@ -376,7 +393,7 @@ class DemandedBodies {
 							reach(name);
 						else {
 							var fn = functionNamed(name);
-							if (fn != null && kept(fn.metadata))
+							if (fn != null && kept(fn.metadata) && takes(ROOTS, name, giverOf(ROOTS, module)))
 								reach(name);
 						}
 					}
@@ -387,7 +404,7 @@ class DemandedBodies {
 				if (!whole && settled(name))
 					continue;
 				if (state == null || !state.packageCode || (module != null && rootModules.exists(module))
-					|| kept(fn.metadata))
+					|| kept(fn.metadata) && takes(ROOTS, name, giverOf(ROOTS, module ?? "")))
 					reach(name);
 			}
 		}
@@ -414,22 +431,27 @@ class DemandedBodies {
 				var canonical = canonicalOf(module);
 				if (canonical != null)
 					for (declaration in canonical.classes)
-						for (field in declaration.fields)
-							if (field.isStatic && field.initializer != null)
-								scanField(field, declaration.typeParameters, declaration.name, false);
+						rootInitializers(declaration, giverOf(ROOTS, module));
 			}
 		} else {
 			for (declaration in program.classes) {
-				if (kept(declaration.metadata))
+				var giver = givers == null ? "" : ROOTS + (names.declarationModule(declaration.name) ?? "");
+				if (kept(declaration.metadata) && takes(TYPES, declaration.name, giver))
 					create(declaration.name);
-				// Every static initializer runs at start-up, as the walk's roots have it; a static's type matters once it is read.
 				var module = owners.get(declaration.name + ".new");
 				if (module != null && settledModule(module))
 					continue;
-				for (field in declaration.fields)
-					if (field.isStatic && field.initializer != null)
-						scanField(field, declaration.typeParameters, declaration.name, false);
+				rootInitializers(declaration, giver);
 			}
+		}
+		var record = within;
+		if (again != null && again.length > 0 && record != null && !whole) {
+			partial = true;
+			if (anyGone(record, [for (module in again) module => true]))
+				dropped = true;
+			else
+				for (module in again)
+					followAgain(module, record, rootModules);
 		}
 		var threads = compiler.ir.pipeline.IrFunctionStages.irThreads(), stamp = scanStamp();
 		while (pending.length > 0 || replays.length > 0) {
@@ -519,11 +541,29 @@ class DemandedBodies {
 		var found = typeLookup(name);
 		if (found == null)
 			return;
+		var known = within, record = givers;
+		if (known != null && !known.types.exists(name))
+			beyond = true;
+		if (record != null) {
+			var declared = found.typeName(name);
+			if (declared != null)
+				record.types.set(declared, true);
+		}
+		var giver = giverOf(CREATED, name), list = reachMembers(name, found, giver);
+		// A type an earlier build typed every member of, in a module unchanged since, had what it holds walked with them.
+		if (list != null && settledType(list))
+			return;
+		followDeclaration(name, found, giver);
+	}
+
+	/** Reaches each member the created type `name` declares and what its static extensions bring in; its members. */
+	function reachMembers(name:String, found:ModuleLookup, giver:String):Null<Array<String>> {
 		var list = found.members.get(name);
 		if (list != null)
 			for (member in list)
 				reach(member);
-		for (owner in extensions.ofType(name))
+		for (owner in extensions.ofType(name)) {
+			takes(EXTENSIONS, owner.name, giver);
 			if (!typeExtensions.exists(owner.name)) {
 				typeExtensions.set(owner.name, true);
 				var ext = typeLookup(owner.name);
@@ -534,49 +574,155 @@ class DemandedBodies {
 							reach(member);
 					}
 			}
-		// A type an earlier build typed every member of, in a module unchanged since, had what it holds walked with them.
-		if (list != null && settledType(list))
-			return;
+		}
+		return list;
+	}
+
+	/** Creates the types the declaration of the created type `name` writes, and follows what its fields' initializers name. */
+	function followDeclaration(name:String, found:ModuleLookup, giver:String):Void {
 		var classDecl = found.classes.get(name);
 		if (classDecl != null) {
-			mentionType(classDecl.base, classDecl.typeParameters);
+			mentionType(classDecl.base, classDecl.typeParameters, giver);
 			for (implemented in classDecl.interfaces)
-				mentionType(implemented, classDecl.typeParameters);
+				mentionType(implemented, classDecl.typeParameters, giver);
 			for (field in classDecl.fields)
-				scanField(field, classDecl.typeParameters, name);
+				scanField(field, classDecl.typeParameters, name, giver);
 			return;
 		}
 		var enumDecl = found.enums.get(name);
 		if (enumDecl != null) {
 			for (caseDecl in enumDecl.cases)
 				for (parameter in caseDecl.params)
-					mentionType(parameter.type, enumDecl.typeParameters);
+					mentionType(parameter.type, enumDecl.typeParameters, giver);
 			var fields = enumDecl.fields;
 			if (fields != null)
 				for (field in fields)
-					scanField(field, enumDecl.typeParameters, name);
+					scanField(field, enumDecl.typeParameters, name, giver);
 			return;
 		}
 		var abstractDecl = found.abstracts.get(name);
 		if (abstractDecl != null) {
-			mentionType(abstractDecl.underlying, abstractDecl.typeParameters);
+			mentionType(abstractDecl.underlying, abstractDecl.typeParameters, giver);
 			for (type in abstractDecl.fromTypes)
-				mentionType(type, abstractDecl.typeParameters);
+				mentionType(type, abstractDecl.typeParameters, giver);
 			for (type in abstractDecl.toTypes)
-				mentionType(type, abstractDecl.typeParameters);
+				mentionType(type, abstractDecl.typeParameters, giver);
 			for (field in abstractDecl.fields)
-				scanField(field, abstractDecl.typeParameters, name);
+				scanField(field, abstractDecl.typeParameters, name, giver);
 			return;
 		}
 		var interfaceDecl = found.interfaces.get(name);
 		if (interfaceDecl != null) {
 			for (base in interfaceDecl.bases)
-				mentionType(base, interfaceDecl.typeParameters);
+				mentionType(base, interfaceDecl.typeParameters, giver);
 			return;
 		}
 		var alias = found.aliases.get(name);
 		if (alias != null)
-			mentionType(alias.type, alias.typeParameters);
+			mentionType(alias.type, alias.typeParameters, giver);
+	}
+
+	/** Every static initializer of `declaration` runs at start-up, as the walk's roots have it; a static's type matters once it is read. */
+	function rootInitializers(declaration:AstClass, giver:String):Void {
+		for (field in declaration.fields)
+			if (field.isStatic && field.initializer != null)
+				scanField(field, declaration.typeParameters, declaration.name, giver, false);
+	}
+
+	/** Whether a function `record` reached, or a type or static field that gave it an edge first, is no longer declared. */
+	function anyGone(record:EdgeGivers, changed:Map<String, Bool>):Bool {
+		for (name in record.reached.keys())
+			if (!owners.exists(name))
+				return true;
+		for (name in record.types.keys())
+			if (names.declarationModule(name) == null && record.gaveFirst(CREATED + name))
+				return true;
+		for (name in record.statics.keys()) {
+			var dot = name.lastIndexOf(".");
+			if (dot <= 0)
+				continue;
+			var owner = name.substr(0, dot), module = names.declarationModule(owner);
+			if (module != null && !changed.exists(module))
+				continue;
+			var found = module == null ? null : lookup(module),
+				declaration = found == null ? null : found.classes.get(owner),
+				field = name.substr(dot + 1),
+				declared = false;
+			if (declaration != null)
+				for (candidate in declaration.fields)
+					if (candidate.isStatic && candidate.name == field)
+						declared = true;
+			if (!declared && record.gaveFirst(STATIC + name))
+				return true;
+		}
+		return false;
+	}
+
+	/**
+	 * Follows the declarations of `module`, which changed, as they are now, for a walk that keeps `record`: what the module roots,
+	 * each of its types the record's walk created, each of its static fields that walk read, and each of its functions that walk
+	 * followed, whose unqualified names mean what the module now declares. What they newly reach is this walk's to find
+	 * (`beyond`); a declaration that no longer gives an edge it gave first may have been the last to reach something (`dropped`).
+	 */
+	function followAgain(module:String, record:EdgeGivers, rootModules:Map<String, Bool>):Void {
+		var found = lookup(module), state = modules.get(module);
+		if (found == null || state == null) {
+			dropped = true;
+			return;
+		}
+		var given:Map<String, Map<String, Bool>> = [];
+		collected = given;
+		function keeps(giver:String):Void {
+			if (!record.keeps(giver, (context, subject) -> {
+				var subjects = given.get(context);
+				return subjects != null && subjects.exists(subject);
+			}))
+				dropped = true;
+			given.clear();
+		}
+		var roots = ROOTS + module;
+		collecting = roots;
+		if (state.packageCode && !rootModules.exists(module))
+			for (name => fn in found.functions)
+				if (kept(fn.metadata) && takes(ROOTS, name, roots))
+					reach(name);
+		for (declaration in found.classes) {
+			if (kept(declaration.metadata) && takes(TYPES, declaration.name, roots))
+				create(declaration.name);
+			rootInitializers(declaration, roots);
+		}
+		keeps(roots);
+		for (name in found.typeNames())
+			if (record.types.exists(name)) {
+				var giver = CREATED + name;
+				collecting = giver;
+				created.set(name, true);
+				reachMembers(name, found, giver);
+				followDeclaration(name, found, giver);
+				keeps(giver);
+			}
+		for (declaration in found.classes)
+			for (field in declaration.fields) {
+				var name = declaration.name + "." + field.name;
+				if (field.isStatic && record.statics.exists(name)) {
+					var giver = STATIC + name;
+					collecting = giver;
+					readFields.set(name, true);
+					followStatic(declaration, field, giver);
+					keeps(giver);
+				}
+			}
+		collecting = "";
+		collected = null;
+		for (name in found.functions.keys())
+			if (record.followed(name) && !reached.exists(name)) {
+				if (!settled(name))
+					reach(name);
+				else if (storedReferences(name) != null)
+					replays.push(name);
+				else
+					dropped = true;
+			}
 	}
 
 	function settledType(members:Array<String>):Bool {
@@ -592,19 +738,20 @@ class DemandedBodies {
 		return true;
 	}
 
-	function mentionType(type:Null<AstType>, typeParameters:Array<String>):Void {
+	function mentionType(type:Null<AstType>, typeParameters:Array<String>, giver:String):Void {
 		if (type == null)
 			return;
 		var free = mentionSets.pop(), mentioned:Map<String, Bool> = free != null ? free : [];
 		DependencyScanner.scanType(type, null, null, typeParameters, mentioned);
 		for (name in mentioned.keys())
-			create(name);
+			if (takes(TYPES, name, giver))
+				create(name);
 		mentioned.clear();
 		mentionSets.push(mentioned);
 	}
 
 	/** Scans `field`'s initializer, and its type with `typed`: a field read or held by a created type. */
-	function scanField(field:AstField, typeParameters:Array<String>, owner:String, typed = true):Void {
+	function scanField(field:AstField, typeParameters:Array<String>, owner:String, giver:String, typed = true):Void {
 		var dependencies = scanner(), references = required(dependencies);
 		var type = field.type;
 		if (type != null && typed)
@@ -612,7 +759,7 @@ class DemandedBodies {
 		var initializer = field.initializer;
 		if (initializer != null)
 			DependencyScanner.scanExpression(initializer, dependencies, typeParameters);
-		followBodyReferences(references, owners.get(owner + ".new"), owner, "");
+		followBodyReferences(references, owners.get(owner + ".new"), owner, giver);
 		release(dependencies);
 	}
 
@@ -707,21 +854,47 @@ class DemandedBodies {
 	static inline final TYPES = "\u0002";
 	static inline final METHODS = "\u0003";
 
+	/** The edge of a function or class its module roots (`@:keep`), and of a static extension a created type brings in. */
+	static inline final ROOTS = "\u0004";
+
+	static inline final EXTENSIONS = "\u0005";
+
+	/** What starts the names of the givers that are no functions: a created type, a static field read, a module as what roots. */
+	static inline final CREATED = "\u0002";
+
+	static inline final STATIC = "\u0006";
+
+	/** Whether edges are told apart by where they are read: the walk records them, or checks what a declaration gives. */
+	inline function contexts():Bool
+		return givers != null || collected != null;
+
+	/** The giver named `name` of the kind `prefix` starts, when a giver's name is read. */
+	inline function giverOf(prefix:String, name:String):String
+		return contexts() ? prefix + name : "";
+
 	/**
-	 * Whether the walk follows the edge of `subject` in `context`, which `giver` gives (`""` for a declaration): once when the walk
+	 * Whether the walk follows the edge of `subject` in `context`, which `giver` gives (`""` for a root of every build): once when the walk
 	 * notes what gave each edge first, as following it again finds nothing more, else every time.
 	 */
-	inline function takes(context:String, subject:String, giver:String):Bool {
+	function takes(context:String, subject:String, giver:String):Bool {
+		var given = collected;
+		if (given != null && giver == collecting) {
+			var subjects = given.get(context);
+			if (subjects == null) {
+				subjects = [];
+				given.set(context, subjects);
+			}
+			subjects.set(subject, true);
+		}
 		var record = givers;
 		return record == null || record.take(context, subject, giver);
 	}
 
-	/** Reaches what `references` names, written in `module` by `giver` (`""` for a declaration). */
+	/** Reaches what `references` names, written in `module` by `giver`. */
 	function follow(references:StoredReferences, module:Null<String>, scope:Null<String>, giver:String):Void {
 		var own = scope == null ? null : lookup(module),
 			ownClass = own == null || scope == null ? null : own.classes.get(scope),
-			record = givers,
-			local = record == null ? NAMES : UNQUALIFIED + (module ?? "") + UNQUALIFIED + (scope ?? "");
+			local = contexts() ? UNQUALIFIED + (module ?? "") + UNQUALIFIED + (scope ?? "") : NAMES;
 		for (index in 0...references.namesCount()) {
 			var name = references.name(index);
 			if (takes(name.indexOf(".") < 0 ? local : NAMES, name, giver))
@@ -736,7 +909,7 @@ class DemandedBodies {
 			return;
 		var state = module == null ? null : modules.get(module),
 			usings = state == null ? null : extensions.ofModule(state.source.path),
-			methods = record == null ? METHODS : METHODS + (module ?? "");
+			methods = contexts() ? METHODS + (module ?? "") : METHODS;
 		for (index in 0...references.methodsCount()) {
 			var method = references.method(index);
 			if (takes(methods, method, giver))
@@ -749,8 +922,7 @@ class DemandedBodies {
 			giver:String):Void {
 		var own = scope == null ? null : lookup(module),
 			ownClass = own == null || scope == null ? null : own.classes.get(scope),
-			record = givers,
-			local = record == null ? NAMES : UNQUALIFIED + (module ?? "") + UNQUALIFIED + (scope ?? "");
+			local = contexts() ? UNQUALIFIED + (module ?? "") + UNQUALIFIED + (scope ?? "") : NAMES;
 		for (name in references.names.keys())
 			if (takes(name.indexOf(".") < 0 ? local : NAMES, name, giver))
 				followName(name, own, ownClass, scope);
@@ -761,7 +933,7 @@ class DemandedBodies {
 			return;
 		var state = module == null ? null : modules.get(module),
 			usings = state == null ? null : extensions.ofModule(state.source.path),
-			methods = record == null ? METHODS : METHODS + (module ?? "");
+			methods = contexts() ? METHODS + (module ?? "") : METHODS;
 		for (method in references.methods.keys())
 			if (takes(methods, method, giver))
 				followMethod(method, usings);
@@ -836,11 +1008,19 @@ class DemandedBodies {
 		if (readFields.exists(name))
 			return;
 		readFields.set(name, true);
-		var type = declared.type;
-		if (type != null)
-			mentionType(type, owner.typeParameters);
-		reach(owner.name + ".get_" + field);
-		reach(owner.name + ".set_" + field);
+		var known = within, record = givers;
+		if (known != null && !known.statics.exists(name))
+			beyond = true;
+		if (record != null)
+			record.statics.set(name, true);
+		followStatic(owner, declared, giverOf(STATIC, name));
+	}
+
+	/** Creates the type of `owner`'s static `field`, which is read, and reaches its accessors. */
+	function followStatic(owner:AstClass, field:AstField, giver:String):Void {
+		mentionType(field.type, owner.typeParameters, giver);
+		reach(owner.name + ".get_" + field.name);
+		reach(owner.name + ".set_" + field.name);
 	}
 }
 
@@ -859,6 +1039,33 @@ private class ModuleLookup {
 
 	/** Each type's members by their own names, made for a type the first time one of its bodies names something unqualified. */
 	final byShortName:Map<String, Map<String, String>> = [];
+
+	/** The name of the type `name` as its declaration in the module holds it, or null when the module declares none. */
+	public function typeName(name:String):Null<String> {
+		var classDecl = classes.get(name);
+		if (classDecl != null)
+			return classDecl.name;
+		var enumDecl = enums.get(name);
+		if (enumDecl != null)
+			return enumDecl.name;
+		var abstractDecl = abstracts.get(name);
+		if (abstractDecl != null)
+			return abstractDecl.name;
+		var interfaceDecl = interfaces.get(name);
+		if (interfaceDecl != null)
+			return interfaceDecl.name;
+		var alias = aliases.get(name);
+		return alias == null ? null : alias.name;
+	}
+
+	/** The names of the types the module declares. */
+	public function typeNames():Array<String> {
+		var all:Array<String> = [];
+		for (declared in [classes.keys(), enums.keys(), abstracts.keys(), interfaces.keys(), aliases.keys()])
+			for (name in declared)
+				all.push(name);
+		return all;
+	}
 
 	/** The qualified name of `owner`'s member `name`, if it has one. */
 	public function member(owner:String, name:String):Null<String> {
@@ -922,4 +1129,7 @@ typedef DemandedWalk = {
 
 	/** Whether it reached a body the session's record did not (`DemandedBodies.of`, `within`). */
 	final beyond:Bool;
+
+	/** Whether the program may reach less than the session's record says: a changed declaration takes away what it gave first. */
+	final dropped:Bool;
 }

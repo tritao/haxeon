@@ -170,6 +170,12 @@ typedef SemanticAssemblyResult = {
 	final namedLess:Bool;
 
 	/**
+	 * Whether a declaration the demand walk follows changed though the walk was kept (`DemandedBodies.followAgain`): what the
+	 * program's units give of declarations is not in the record of their mark, which is made afresh (`ProgramUnits`).
+	 */
+	final declarationsFollowedAgain:Bool;
+
+	/**
 	 * With `--check-reuse`, when `wholeReach` is null: everything the program reaches all the same, from which the prune checks that
 	 * no body it keeps has stopped being reached (`FrontendCompilation.sweepUnreachedBodies`).
 	 */
@@ -271,6 +277,7 @@ class SemanticAssembly {
 			selected: [],
 			wholeReach: null,
 			knownReach: null,
+			declarationsFollowedAgain: false,
 			namedLess: false,
 			checkedReach: null,
 			invalidations: keepInvalidations ? result.invalidations : [],
@@ -353,10 +360,13 @@ class SemanticAssembly {
 		var canReuseRestoredDeclarations = session.storedModules.canReuseDeclarationsOnRestart(session, names,
 			entryModule, context.nativeLayoutTarget(), universeDigest);
 		var arriving = moduleSetFacts(session, facts, previousNames, programNames);
-		// Whether this build's edits can have stopped the program reaching a library body it reached: a module left, a declaration
-		// that is no function changed (`PrintsUpdate.beyondFunctions`), a module's static extensions changed, or a changed body names
-		// less (below).
+		// Whether this build's edits can have stopped the program reaching a library body it reached: a module left, a module's
+		// static extensions changed, a library declares a function it did not, or a changed body or declaration gives less
+		// than it gave (below).
 		var reachMayDrop = false;
+		// The modules a declaration that is no function changed in (`PrintsUpdate.beyondFunctions`), and the libraries any
+		// declaration changed in: the demand walk follows their declarations again (`DemandedBodies.followAgain`).
+		var declarationsAgain:Array<String> = [];
 		var previousOrder = previousNames != null ? previousNames.moduleOrder
 			: (session.lastBuild.moduleOrder.length > 0 ? session.lastBuild.moduleOrder : null);
 		if (previousOrder != null
@@ -559,8 +569,12 @@ class SemanticAssembly {
 						state.source, resolutions);
 					facts.prints.set(name, update.prints, reads);
 					// The walk starts from every function of the project's own modules, and from a library's only where it is reached.
-					if (before != null && (update.beyondFunctions || update.changed && state.packageCode))
-						reachMayDrop = true;
+					if (before != null && (update.beyondFunctions || update.changed && state.packageCode)) {
+						if (update.addedFunction && state.packageCode)
+							reachMayDrop = true;
+						else
+							declarationsAgain.push(name);
+					}
 				} else if (owned != null) {
 					facts.prints.recordDerived(name, owned, reads);
 				}
@@ -639,7 +653,7 @@ class SemanticAssembly {
 		// Decide whether we can stay lazy: no declaration fact changed, no reach drop, and all eager modules have
 		// restored prints and unchanged static extensions.
 		var stayLazy = lazyActive && !missingBeforePrints && facts.declarationsChangedAt < facts.buildRevision
-			&& !reachMayDrop;
+			&& !reachMayDrop && declarationsAgain.length == 0;
 		if (stayLazy && lowers) {
 			var anyEagerStaticInit = false,
 				dynamicMethodCount = 0;
@@ -1572,13 +1586,18 @@ class SemanticAssembly {
 		// this walk notes it, which it keeps when it reaches that too, as the first of a session does.
 		var demandScope = context.session,
 			givers = demandScope == null ? null : demandScope.demandWalkGivers;
+		// Without a record nothing tells what the changed declarations gave.
+		if (declarationsAgain.length > 0 && givers == null)
+			reachMayDrop = true;
 		var walk = DemandedBodies.of(canonicalProgram, functions, functions.slice(derivedStart), owners, modules,
 			session.canonicalOf, programNames,
 			entryPoint, context.exportedFunctions(), context.rootModules, lowers, changedKept, invalid,
 			invalidModules,
 			false, null, retainScanned, settledWarm, keptClasses, derivedByModule,
 			demandScope != null && givers == null, givers, context.session == null ? null : facts,
-			context.options.checkReuse);
+			context.options.checkReuse, reachMayDrop ? null : declarationsAgain);
+		if (walk.dropped)
+			reachMayDrop = true;
 		var scannedBodies = walk.scans;
 		var roots = [entryPoint].concat(context.exportedFunctions()).concat(context.rootModules).join("\n");
 		if (roots != session.lastBuild.demandRoots) {
@@ -1606,7 +1625,9 @@ class SemanticAssembly {
 		// bodies also name less walks whole.
 		var heldGivers = givers != null && !reachMayDrop
 			&& DemandedBodies.holdsAfter(givers, walk, invalid) ? givers : null;
-		if (namedLess && heldGivers == null)
+		// So does one that changed a declaration: the units are then marked afresh (`ProgramUnits`), which needs all the program
+		// reaches to tell which library bodies stay.
+		if ((namedLess || declarationsAgain.length > 0) && heldGivers == null)
 			reachMayDrop = true;
 		var made = walk.givers,
 			knownReach = reachMayDrop ? null : heldGivers != null ? heldGivers.reached : made != null
@@ -2064,7 +2085,7 @@ class SemanticAssembly {
 			invalidated: invalidated,
 			invalidDeclarations: declarationsChecked ? invalidDeclarations : null,
 			restoredDeclarationsValid: canReuseRestoredDeclarations && facts.declarationsChangedAt < facts.buildRevision
-				&& !reachMayDrop,
+				&& !reachMayDrop && declarationsAgain.length == 0,
 			lazyRestart: stayLazy,
 			materializeName: materializeNameFn,
 			materializeAll: materializeAllFn,
@@ -2073,6 +2094,7 @@ class SemanticAssembly {
 			wholeReach: wholeReach,
 			knownReach: knownReach,
 			namedLess: namedLess && wholeReach == null,
+			declarationsFollowedAgain: declarationsAgain.length > 0 && wholeReach == null,
 			checkedReach: checkedReach,
 			invalidations: invalidationReasons == null ? [] : orderedInvalidations(invalidationReasons),
 			entryPoint: entryPoint,

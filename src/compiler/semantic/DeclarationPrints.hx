@@ -37,6 +37,9 @@ typedef PrintsUpdate = {
 	 * what it named, so only such a change can move what the program reaches of a library without the walk seeing it.
 	 */
 	final beyondFunctions:Bool;
+
+	/** Whether the module declares a function it did not: one a walk that keeps its result knows no edge to. */
+	final addedFunction:Bool;
 }
 
 /**
@@ -445,6 +448,9 @@ class DeclarationPrints {
 	/** Whether more changed than functions (`PrintsUpdate.beyondFunctions`). */
 	var beyondFunctions = false;
 
+	/** Whether a function is new to the module (`PrintsUpdate.addedFunction`). */
+	var addedFunction = false;
+
 	/** The instance methods of the module's generic classes, by canonical name, whose bodies are `OWNER_BODY`s; null for none. */
 	var ownerMethods:Null<Map<String, Bool>> = null;
 
@@ -486,7 +492,12 @@ class DeclarationPrints {
 				prints.changedDeclaration(facts.id(FactAspect.Kind, KINDS[bit]));
 		if ((prints.changedKinds & ENUM_SHAPES) != 0)
 			prints.changedDeclaration(facts.id(FactAspect.Kind, DeclarationFacts.KIND_ENUM_SHAPES));
-		return {prints: current, changed: prints.declarationsChanged, beyondFunctions: prints.beyondFunctions};
+		return {
+			prints: current,
+			changed: prints.declarationsChanged,
+			beyondFunctions: prints.beyondFunctions,
+			addedFunction: prints.addedFunction
+		};
 	}
 
 	/**
@@ -547,6 +558,8 @@ class DeclarationPrints {
 				moved(rightKey, current.tags[right]);
 				if (declares(rightKey, current.tags[right]))
 					beyondFunctions = true;
+				if ((rightKey & 3) == FACT && facts.aspect(rightKey >> 2) == FactAspect.Signature)
+					addedFunction = true;
 				right++;
 			}
 		}

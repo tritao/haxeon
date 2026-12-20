@@ -143,6 +143,9 @@ typedef ProgramUnitsBuild = {
 	/** Whether a changed body names less though the demand walk was kept (`SemanticAssemblyResult.namedLess`). */
 	final namedLess:Bool;
 
+	/** Whether a declaration changed though the demand walk was kept (`SemanticAssemblyResult.declarationsFollowedAgain`). */
+	final declarationsFollowedAgain:Bool;
+
 	/**
 	 * With `--check-reuse`, when `wholeReach` is null: what a whole-program demand walk reaches
 	 * (`SemanticAssemblyResult.checkedReach`), against which marking afresh checks that no kept body stopped being reached.
@@ -373,14 +376,14 @@ class ProgramUnits {
 	}
 
 	/**
-	 * Whether the build can have taken out a unit of the last mark: the program reaches less, a changed body names less while the mark
+	 * Whether the build can have taken out a unit of the last mark: the program reaches less, a declaration changed, a changed body names less while the mark
 	 * holds no record of what gave each edge first (`ProgramUnitsMark.givers`), a module left the build, a specialized
 	 * owner is gone, a set-up unit that is no root by itself is no longer asked for, a unit of the mark is stale or lost its record,
 	 * a record lost a `Unit` read, or a unit typed again no longer made something of the mark it made before. A unit without a fact
 	 * counts when something was made for it.
 	 */
 	static function lost(build:ProgramUnitsBuild, last:ProgramUnitsMark, built:Map<String, Bool>):Bool {
-		if (build.wholeReach != null || build.namedLess && last.givers == null)
+		if (build.wholeReach != null || build.declarationsFollowedAgain || build.namedLess && last.givers == null)
 			return true;
 		if (built != last.builtSet)
 			for (module in last.built)

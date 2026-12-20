@@ -108,6 +108,7 @@ class FrontendPrunePhase {
 			wholeReach: build.semanticAssembly.wholeReach,
 			knownReach: build.semanticAssembly.knownReach,
 			namedLess: build.semanticAssembly.namedLess,
+			declarationsFollowedAgain: build.semanticAssembly.declarationsFollowedAgain,
 			checkedReach: build.semanticAssembly.checkedReach,
 			classes: build.semanticAssembly.canonicalProgram.classes,
 			typedClasses: build.typed().classes,
