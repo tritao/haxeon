@@ -15,7 +15,7 @@ import std.reactive.Signal;
 import std.test.Expect;
 
 private struct Body implements Component implements Equatable {
-	public static final Kind = new StyleType("body");
+	public static final Kind = StyleType("body");
 
 	final size:Signal<Int>;
 
@@ -28,7 +28,7 @@ private struct Body implements Component implements Equatable {
 		return false;
 
 	public function body(context:BuildContext):ViewRoot {
-		var style = new LayoutStyle {width = LayoutAxis.fixed(size.value), height = LayoutAxis.fixed(20)};
+		var style = LayoutStyle {width = LayoutAxis.fixed(size.value), height = LayoutAxis.fixed(20)};
 		var node = context.createNode(context.rootId("body"), LayoutVisualKind.Box, style);
 		node.styleType = "body";
 		return node;
@@ -37,30 +37,30 @@ private struct Body implements Component implements Equatable {
 }
 
 private class Caller implements View {
-	public final size = new Signal<Int>(30);
-	public final outer = new Signal<Int>(0);
+	public final size = Signal<Int>(30);
+	public final outer = Signal<Int>(0);
 	public var stretch = true;
 	public var clicks = 0;
 
 	public function new() {}
 
 	public function build(context:BuildContext):ViewRoot {
-		var style = new LayoutStyle {width = LayoutAxis.fixed(200 + outer.value), height = LayoutAxis.fixed(100)};
+		var style = LayoutStyle {width = LayoutAxis.fixed(200 + outer.value), height = LayoutAxis.fixed(100)};
 		var root = context.createNode(context.rootId("caller"), LayoutVisualKind.Box, style);
-		var modifier = new RootModifier();
+		var modifier = RootModifier();
 		if (stretch) modifier.width = LayoutAxis.grow();
 		modifier.on(UiEventKind.Click, _ -> clicks++);
-		var badge = context.createNode(context.rootId("badge"), LayoutVisualKind.Box, new LayoutStyle());
+		var badge = context.createNode(context.rootId("badge"), LayoutVisualKind.Box, LayoutStyle());
 		badge.styleType = "badge";
 		modifier.add(badge);
-		root.add(context.build(new Body(size), modifier));
+		root.add(context.build(Body(size), modifier));
 		return root;
 	}
 }
 
 /** A caller's modifier stays on a component root through reruns of its body and comes off when the caller drops it. */
 class RootModifierMain {
-	static function body(ui:UiContext):Null<RenderNode> {
+	internal static function body(ui:UiContext):Null<RenderNode> {
 		var root = ui.root;
 		return root == null || root.children.length != 1 ? null : root.children[0];
 	}
@@ -73,19 +73,19 @@ class RootModifierMain {
 
 
 	public static function rootModifiersFollowTheBody():Void {
-		var ui = new UiContext(LayoutSession.create());
+		var ui = UiContext(LayoutSession.create());
 		ui.verifyRetentionEvery = 1;
 		ui.buildContext.checkComponentRoots = true;
-		var frame = new LayoutFrame(300, 200);
-		var caller = new Caller();
+		var frame = LayoutFrame(300, 200);
+		var caller = Caller();
 		function build():View return caller;
-		ui.submit(new KeyedRoot("modifier", build), frame);
+		ui.submit(KeyedRoot("modifier", build), frame);
 		var first = body(ui);
 		if (first == null || first.style.width.sizing != LayoutSizing.Grow
 			|| badges(first) != 1) return Expect.fail("check 1");
 		// The body reruns alone: the modifier moves to its new root once, with its listener and child.
 		caller.size.value = 40;
-		ui.submit(new KeyedRoot("modifier", build), frame);
+		ui.submit(KeyedRoot("modifier", build), frame);
 		var rerun = body(ui);
 		if (rerun == null || rerun.style.width.sizing != LayoutSizing.Grow
 			|| badges(rerun) != 1) return Expect.fail("check 2");
@@ -96,7 +96,7 @@ class RootModifierMain {
 		// The caller drops the width: the body's own fixed width shows again.
 		caller.stretch = false;
 		caller.outer.value = 1;
-		ui.submit(new KeyedRoot("modifier", build), frame);
+		ui.submit(KeyedRoot("modifier", build), frame);
 		var plain = body(ui);
 		if (plain == null || plain.style.width.sizing != LayoutSizing.Fixed
 			|| plain.style.width.value != 40
@@ -105,8 +105,91 @@ class RootModifierMain {
 	}
 }
 
+/** A component whose root is the one its inner body built, running again on its own when `runs` changes. */
+private struct Forwarder implements Component implements Equatable {
+	public static final Kind = StyleType("forwarder");
+
+	final runs:Signal<Int>;
+	final size:Signal<Int>;
+
+	public function new(runs:Signal<Int>, size:Signal<Int>) {
+		this.runs = runs;
+		this.size = size;
+	}
+
+	public function kind():StyleType
+		return Kind;
+
+	public function equals(other:Forwarder):Bool
+		return runs == other.runs && size == other.size;
+
+	public function body(context:BuildContext):ViewRoot {
+		var _ = runs.value;
+		return context.build(Body(size));
+	}
+}
+
+/** A plain view returning its content's root unchanged. */
+private class Wrapper implements View {
+	final content:View;
+
+	public function new(content:View)
+		this.content = content;
+
+	public function build(context:BuildContext):ViewRoot
+		return context.build(content);
+}
+
+private class ForwardingCaller implements View {
+	public final runs = Signal<Int>(0);
+	public final size = Signal<Int>(30);
+	public final wrapped:Bool;
+
+	public function new(wrapped:Bool)
+		this.wrapped = wrapped;
+
+	public function build(context:BuildContext):ViewRoot {
+		var style = LayoutStyle {width = LayoutAxis.fixed(200), height = LayoutAxis.fixed(100)};
+		var root = context.createNode(context.rootId("caller"), LayoutVisualKind.Box, style);
+		var modifier = RootModifier();
+		modifier.width = LayoutAxis.grow();
+		var forwarder = Forwarder(runs, size);
+		root.add(context.build(wrapped ? (Wrapper(forwarder):View) : forwarder, modifier));
+		return root;
+	}
+}
+
 // Lays out through NativeKit UI's layout session; a Wasm test run has no native libraries.
 #if !wasm
 @:test function rootModifiersFollowTheBody():Void
 	RootModifierMain.rootModifiersFollowTheBody();
+
+/**
+ * A modifier on a root two components share, given directly or through a plain view, is no caller's change to either,
+ * and stays when the outer one runs again and keeps the inner one, or the inner one runs again alone.
+ */
+@:test function sharedRootsKeepTheirCallersModifier():Void {
+	for (wrapped in [false, true]) {
+		var ui = UiContext(LayoutSession.create());
+		ui.verifyRetentionEvery = 1;
+		ui.buildContext.checkComponentRoots = true;
+		var frame = LayoutFrame(300, 200);
+		var caller = ForwardingCaller(wrapped);
+		function build():View return caller;
+		ui.submit(KeyedRoot("shared", build), frame);
+		var check = (step:String) -> {
+			var shared = RootModifierMain.body(ui);
+			Expect.that(shared != null && shared.style.width.sizing == LayoutSizing.Grow,
+				'wrapped=$wrapped $step');
+		};
+		check("first");
+		caller.runs.value = 1;
+		ui.submit(KeyedRoot("shared", build), frame);
+		check("outer rerun");
+		caller.size.value = 40;
+		ui.submit(KeyedRoot("shared", build), frame);
+		check("inner rerun");
+		ui.dispose();
+	}
+}
 #end

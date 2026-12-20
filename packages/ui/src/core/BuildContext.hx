@@ -1222,9 +1222,15 @@ class BuildContext {
 		}
 		if (modifier == null) return view.build(this);
 		var node = view.build(this).node();
-		// A plain view that returned a component's root unchanged, such as a wrapper: the component applies the
-		// modifier after each body run, with its direct caller's.
+		// A plain view that returned a component's root unchanged, such as a wrapper: the outermost component it is the
+		// root of below this body applies the modifier after each body run, with its direct caller's, as if it had been
+		// given the modifier itself. An inner one would lose it when the outer one runs again and keeps it.
 		var owner = componentScopeAt(node);
+		while (owner != null) {
+			var outer = owner.parentScope;
+			if (outer == null || outer == activeComponentScope || outer.root != node || outer.disposed) break;
+			owner = outer;
+		}
 		if (owner != null) {
 			if (wasSubmitted(node)) recordPrior(node);
 			owner.addModifier(modifier);

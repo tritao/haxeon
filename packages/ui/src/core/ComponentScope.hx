@@ -185,13 +185,16 @@ internal class ComponentScope extends ReactiveDependencySet implements Disposabl
 		if (previous != null) context.componentScopeRebuilt(next);
 	}
 
-	/** What a caller changed on this root by hand, beside its modifiers; null when nothing. */
+	/**
+	 * What a caller changed on this root by hand, beside its modifiers and those of the scopes forwarding it, whose callers
+	 * are this body's callers too; null when nothing.
+	 */
 	@:allow(haxeon.ui.core.BuildContext) function callerChanges():Null<String> {
 		var currentRoot = root;
 		if (currentRoot == null) return null;
-		removeApplied();
+		removeSharedModifiers(this, currentRoot);
 		var change = boundary.callerChanges(currentRoot);
-		for (modifier in modifiers) applied.push(modifier.apply(currentRoot));
+		applySharedModifiers(currentRoot);
 		return change;
 	}
 
