@@ -20,6 +20,7 @@ import haxeon.ui.widgets.controls.Slider;
 import haxeon.ui.widgets.layout.Spacer;
 import haxeon.ui.widgets.layout.SplitView;
 import haxeon.ui.widgets.navigation.ChoiceList;
+import haxeon.ui.widgets.text.TextField;
 import std.reactive.Signal;
 import std.test.Expect;
 
@@ -159,6 +160,13 @@ function request(action:AccessibilityRequestAction, value:Null<String>,
 	var items = [new ChoiceItem(id: "s", label: "Small"), new ChoiceItem(id: "l", label: "Large")];
 	var failure = keptWithNewCallbacks(generation -> new ChoiceList(items, ["s"], false, _ -> seen = generation),
 		ChoiceList.Kind, request(AccessibilityRequestAction.Activate, null, "Large"), () -> seen);
+	if (failure != null) Expect.fail(failure);
+}
+/** A text field described again with a new onChange keeps its body and calls the newest one. */
+@:test function textFieldKeptWithNewCallbacks():Void {
+	var seen = -1;
+	var failure = keptWithNewCallbacks(generation -> new TextField("", _ -> seen = generation), TextField.Kind,
+		typeText("x"), () -> seen);
 	if (failure != null) Expect.fail(failure);
 }
 #end

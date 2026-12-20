@@ -1,6 +1,9 @@
 package haxeon.ui.widgets.text;
+import haxeon.ui.core.Builder;
 import haxeon.ui.core.Child;
+import haxeon.ui.core.Handler;
 import haxeon.ui.core.NodeId;
+import haxeon.ui.core.Shared;
 import haxeon.ui.core.ViewRoot;
 import haxeon.ui.style.StyleClass;
 import haxeon.ui.style.StyleIdentity;
@@ -136,9 +139,9 @@ struct TextField implements Stateful<TextFieldState> implements Equatable {
 	/** Use lexical identifier boundaries for code selection and word commands. */
 	public final codeWordBoundaries:Bool;
 	/** Sorted, disjoint absolute codepoint foreground ranges for a visible chunk. */
-	public final colorRangeProvider:Null<(Int, Int) -> Array<TextColorRange>>;
+	public final colorRangeProvider:Null<Builder<(Int, Int) -> Array<TextColorRange>>>;
 	/** Backgrounds and underlines in absolute document codepoint coordinates. */
-	public final decorationProvider:Null<(Int, Int) -> Array<TextDecoration>>;
+	public final decorationProvider:Null<Builder<(Int, Int) -> Array<TextDecoration>>>;
 	/** Increment when state captured by presentation providers changes. */
 	public final presentationRevision:Int;
 	/**
@@ -147,36 +150,36 @@ struct TextField implements Stateful<TextFieldState> implements Equatable {
 	 * selection changes on its own reads reactive state, which the field then depends on. Pair it with
 	 * `onSelectionChange` to learn the user's moves.
 	 */
-	public final selectionProvider:Null<Void->Null<TextSelection>>;
+	public final selectionProvider:Null<Builder<Void->Null<TextSelection>>>;
 	/** Called with the selection after each user edit or caret move, once `onEdit` and `onChange` have run. */
-	public final onSelectionChange:Null<TextSelection->Void>;
+	public final onSelectionChange:Null<Handler<TextSelection->Void>>;
 
 	/**
 	 * Called when an edit or a caret move needs the caret scrolled into view, for a field inside a scroll view of its
 	 * own.
 	 */
-	public final onCaretRevealRequest:Null<Void->Void>;
+	public final onCaretRevealRequest:Null<Handler<Void->Void>>;
 	/** Additional owner-controlled selections; the primary stays in selectionProvider. */
-	public final additionalSelectionProvider:Null<Void->Array<TextSelection>>;
+	public final additionalSelectionProvider:Null<Builder<Void->Array<TextSelection>>>;
 	/** Logical viewport height when an outer scroll container owns scrolling. */
-	public final pageHeightProvider:Null<Void->Float>;
+	public final pageHeightProvider:Null<Handler<Void->Float>>;
 	/** True when the application owns undo and redo, typically alongside `onEditIntent`; the field keeps no history. */
 	public final historyManagedExternally:Bool;
 	/** Optional external viewport scroll; delta uses application layout coordinates. */
-	public final onSelectionDragScroll:Null<Float->Bool>;
+	public final onSelectionDragScroll:Null<Handler<Float->Bool>>;
 
 	/**
 	 * Offered each edit before the field makes it; returning true takes it over, for a document owner that applies
 	 * edits itself. The field then re-reads `document` (or `value`) and `selectionProvider`; `onEdit` and `onChange`
 	 * are not called for an edit taken over.
 	 */
-	public final onEditIntent:Null<(TextEditIntent, TextEditorLayout) -> Bool>;
+	public final onEditIntent:Null<Handler<(TextEditIntent, TextEditorLayout) -> Bool>>;
 	/** Optional aggregate selected text for clipboard copy/cut. */
-	public final selectionTextProvider:Null<Void->Null<String>>;
+	public final selectionTextProvider:Null<Handler<Void->Null<String>>>;
 	/** Optional pointer action at the text offset; true consumes normal selection handling. */
-	public final onTextPointerDown:Null<Int->UiEvent->Bool>;
+	public final onTextPointerDown:Null<Handler<Int->UiEvent->Bool>>;
 	/** Hit-tested pointer movement, independent of selection dragging. */
-	public final onTextPointerMove:Null<Int->UiEvent->Void>;
+	public final onTextPointerMove:Null<Handler<Int->UiEvent->Void>>;
 	/** Typed selector classes used by composite fields such as ComboBox. */
 	public final classes:Array<StyleClass>;
 
@@ -191,24 +194,24 @@ struct TextField implements Stateful<TextFieldState> implements Equatable {
 	 * Called with the whole text after each edit the field makes. With a `document`, prefer `onEdit`: setting this as
 	 * well makes the field rebuild the full text after every edit.
 	 */
-	public final onChange:Null<String->Void>;
+	public final onChange:Null<Handler<String->Void>>;
 	/** Called with each edit the field applies to `document`, before `onChange`; requires a `document`. */
-	public final onEdit:Null<TextEditTransaction->Void>;
+	public final onEdit:Null<Handler<TextEditTransaction->Void>>;
 	/** The EditorKit document edited in place of `value`, which other editors may share. */
-	public final document:Null<TextDocument>;
+	public final document:Null<Shared<TextDocument>>;
 
 	/** Called with the text when the user presses Enter in a single-line field. */
-	public final onSubmit:Null<String->Void>;
+	public final onSubmit:Null<Handler<String->Void>>;
 
 	/** Called each frame with the editor's state, for an input method debugging panel. */
-	public final onDiagnostics:Null<TextEditorDiagnostics->Void>;
+	public final onDiagnostics:Null<Handler<TextEditorDiagnostics->Void>>;
 	/**
 	 * Called after each layout with the caret's bounds in logical screen coordinates, or null when it is clipped out.
 	 * Unlike `onCaretRevealRequest`, it reports where the caret is, not that it should be scrolled to.
 	 */
-	public final onCaretRect:Null<Null<Rect>->Void>;
+	public final onCaretRect:Null<Handler<Null<Rect>->Void>>;
 	/** Called after each layout with the text's geometry, borrowed for this call only, for aligned companion views. */
-	public final onLayoutResolved:Null<TextEditorLayout->ResolvedLayoutItem->Void>;
+	public final onLayoutResolved:Null<Handler<TextEditorLayout->ResolvedLayoutItem->Void>>;
 	/** Semantic role override used by composite editable controls. */
 	public final semanticRole:AccessibilityRole;
 	/** Semantic action capabilities override used by composite editable controls. */
@@ -216,16 +219,16 @@ struct TextField implements Stateful<TextFieldState> implements Equatable {
 	/** Semantic states a composite editable control adds, such as a combo box's popup. */
 	public final semanticStates:AccessibilityState;
 	/** Views the field builds over its content with its style as their parent, such as a combo box's frame. */
-	public final overlays:Array<View>;
+	public final overlays:Array<Child>;
 
 	/**
 	 * A view laid out before the text, inside the field's border and padding, such as a search icon. It is part of the
 	 * field, and a press on it edits as a press on the text would, unless it is a `FieldControl`.
 	 */
-	public final leading:Null<View>;
+	public final leading:Null<Child>;
 
 	/** A view laid out after the text, as `leading` is before it, such as a combo box's toggle. */
-	public final trailing:Null<View>;
+	public final trailing:Null<Child>;
 
 	/**
 	 * A field editing `value`, or `document` when given, which several editors may share; `onEdit` then receives each
@@ -281,14 +284,14 @@ struct TextField implements Stateful<TextFieldState> implements Equatable {
 		if (onEdit != null
 			&& document == null) throw Exception("Transaction callbacks require a shared EditorKit document");
 		this.value = value == null ? "" : value;
-		this.onChange = onChange;
+		this.onChange = onChange == null ? null : Handler(onChange);
 		this.style = style ?? defaultStyle(multiline);
 		this.label = label;
 		this.textStyle = textStyle;
 		this.textColor = textColor;
 		this.multiline = multiline;
-		this.document = document;
-		this.onEdit = onEdit;
+		this.document = document == null ? null : Shared(document);
+		this.onEdit = onEdit == null ? null : Handler(onEdit);
 		this.placeholder = placeholder;
 		this.enabled = enabled;
 		this.readOnly = readOnly;
@@ -307,68 +310,30 @@ struct TextField implements Stateful<TextFieldState> implements Equatable {
 		this.semanticActions = semanticActions == null
 			? AccessibilityAction.SetValue | AccessibilityAction.SetSelection : semanticActions;
 		this.semanticStates = semanticStates == null ? AccessibilityState.empty() : semanticStates;
-		this.overlays = overlays == null ? [] : overlays.copy();
-		this.leading = leading;
-		this.trailing = trailing;
-		this.onSubmit = onSubmit;
-		this.onSelectionChange = onSelectionChange;
-		this.onCaretRect = onCaretRect;
-		this.onLayoutResolved = onLayoutResolved;
-		this.onDiagnostics = onDiagnostics;
-		this.onCaretRevealRequest = onCaretRevealRequest;
-		this.onSelectionDragScroll = onSelectionDragScroll;
-		this.onEditIntent = onEditIntent;
-		this.onTextPointerDown = onTextPointerDown;
-		this.onTextPointerMove = onTextPointerMove;
-		this.selectionProvider = selectionProvider;
-		this.additionalSelectionProvider = additionalSelectionProvider;
-		this.selectionTextProvider = selectionTextProvider;
-		this.colorRangeProvider = colorRangeProvider;
-		this.decorationProvider = decorationProvider;
-		this.pageHeightProvider = pageHeightProvider;
+		this.overlays = overlays == null ? [] : [for (overlay in overlays) Child(overlay)];
+		this.leading = leading == null ? null : Child(leading);
+		this.trailing = trailing == null ? null : Child(trailing);
+		this.onSubmit = onSubmit == null ? null : Handler(onSubmit);
+		this.onSelectionChange = onSelectionChange == null ? null : Handler(onSelectionChange);
+		this.onCaretRect = onCaretRect == null ? null : Handler(onCaretRect);
+		this.onLayoutResolved = onLayoutResolved == null ? null : Handler(onLayoutResolved);
+		this.onDiagnostics = onDiagnostics == null ? null : Handler(onDiagnostics);
+		this.onCaretRevealRequest = onCaretRevealRequest == null ? null : Handler(onCaretRevealRequest);
+		this.onSelectionDragScroll = onSelectionDragScroll == null ? null : Handler(onSelectionDragScroll);
+		this.onEditIntent = onEditIntent == null ? null : Handler(onEditIntent);
+		this.onTextPointerDown = onTextPointerDown == null ? null : Handler(onTextPointerDown);
+		this.onTextPointerMove = onTextPointerMove == null ? null : Handler(onTextPointerMove);
+		this.selectionProvider = selectionProvider == null ? null : Builder(selectionProvider);
+		this.additionalSelectionProvider = additionalSelectionProvider == null
+			? null : Builder(additionalSelectionProvider);
+		this.selectionTextProvider = selectionTextProvider == null ? null : Handler(selectionTextProvider);
+		this.colorRangeProvider = colorRangeProvider == null ? null : Builder(colorRangeProvider);
+		this.decorationProvider = decorationProvider == null ? null : Builder(decorationProvider);
+		this.pageHeightProvider = pageHeightProvider == null ? null : Handler(pageHeightProvider);
 	}
 
 	public function kind():StyleType
 		return Kind;
-
-	/** Whether `other` describes the same TextField. */
-	public function equals(other:TextField):Bool {
-		if (styleId != other.styleId || value != other.value || renderWhitespace != other.renderWhitespace
-			|| !std.Equality.equals(whitespaceColor, other.whitespaceColor) || label != other.label
-			|| placeholder != other.placeholder || ellipsizeWhenUnfocused != other.ellipsizeWhenUnfocused
-			|| multiline != other.multiline || imeAction != other.imeAction || std.Diff.mask(style, other.style) != 0
-			|| textStyle != other.textStyle || !std.Equality.equals(textColor, other.textColor)
-			|| presentationRevision != other.presentationRevision
-			|| historyManagedExternally != other.historyManagedExternally
-			|| enabled != other.enabled || readOnly != other.readOnly || followTail != other.followTail
-			|| document != other.document || semanticRole != other.semanticRole
-			|| semanticActions != other.semanticActions
-			|| semanticStates != other.semanticStates || tabWidth != other.tabWidth || wrap != other.wrap
-			|| codeWordBoundaries != other.codeWordBoundaries || classes.length != other.classes.length
-			|| overlays.length != other.overlays.length || !Child.same(leading, other.leading)
-			|| !Child.same(trailing, other.trailing)) return false;
-		for (index in 0...classes.length) if (classes[index] != other.classes[index]) return false;
-		for (index in 0...overlays.length) if (!Child.same(overlays[index], other.overlays[index])) return false;
-		// Called while building: inputs, by identity.
-		if (colorRangeProvider != other.colorRangeProvider || decorationProvider != other.decorationProvider
-			|| selectionProvider != other.selectionProvider
-			|| additionalSelectionProvider != other.additionalSelectionProvider) return false;
-		// Called on events through the newest description: only whether there is one matters.
-		return (onChange == null) == (other.onChange == null) && (onEdit == null) == (other.onEdit == null)
-			&& (onSubmit == null) == (other.onSubmit == null)
-			&& (onSelectionChange == null) == (other.onSelectionChange == null)
-			&& (onCaretRevealRequest == null) == (other.onCaretRevealRequest == null)
-			&& (onSelectionDragScroll == null) == (other.onSelectionDragScroll == null)
-			&& (onEditIntent == null) == (other.onEditIntent == null)
-			&& (selectionTextProvider == null) == (other.selectionTextProvider == null)
-			&& (pageHeightProvider == null) == (other.pageHeightProvider == null)
-			&& (onTextPointerDown == null) == (other.onTextPointerDown == null)
-			&& (onTextPointerMove == null) == (other.onTextPointerMove == null)
-			&& (onDiagnostics == null) == (other.onDiagnostics == null)
-			&& (onCaretRect == null) == (other.onCaretRect == null)
-			&& (onLayoutResolved == null) == (other.onLayoutResolved == null);
-	}
-
 
 	public function createState(context:BuildContext):TextFieldState
 		return TextFieldState();
@@ -378,6 +343,11 @@ struct TextField implements Stateful<TextFieldState> implements Equatable {
 
 	function buildField(context:BuildContext, id:haxeon.ui.core.NodeId, state:TextFieldState):RenderNode {
 		var latest:Void->TextField = context.latest();
+		// What this run builds from; its callbacks are called through `latest()`, as a kept body has a newer description.
+		var document = this.document?.value;
+		var selectionProvider = this.selectionProvider?.call;
+		var additionalSelectionProvider = this.additionalSelectionProvider?.call;
+		var colorRangeProvider = this.colorRangeProvider?.call, decorationProvider = this.decorationProvider?.call;
 		var inherited = context.resolveStyle(Text.roleTarget(TextRole.Body), null);
 		var resolvedTextStyle = textStyle != null ? textStyle : inherited.textStyle();
 		var resolvedTextColor = textColor == null ? inherited.getColor(StyleProperty.TextColor) : textColor;
@@ -626,18 +596,18 @@ struct TextField implements Stateful<TextFieldState> implements Equatable {
 			});
 			editorContent.add(paintNode);
 		}
-		var leading = this.leading, trailing = this.trailing;
+		var leading = this.leading?.view, trailing = this.trailing?.view;
 		if (leading != null) node.add(buildAccessory(context, computed, "leading", leading));
 		node.add(editorContent);
 		if (trailing != null) node.add(buildAccessory(context, computed, "trailing", trailing));
 		if (overlays.length > 0) context.withStyleParent(computed, () -> {
-			for (overlay in overlays) node.add(overlay.build(context));
+			for (overlay in overlays) node.add(overlay.view.build(context));
 		});
 
 		var refreshState = (revealCaret:Bool = true) -> {
 			if (revealCaret) {
 				editor.requestCaretReveal();
-				var reveal = latest().onCaretRevealRequest;
+				var reveal = latest().onCaretRevealRequest?.call;
 				if (reveal != null) reveal();
 			} else editor.preserveViewport();
 			refresh();
@@ -647,11 +617,12 @@ struct TextField implements Stateful<TextFieldState> implements Equatable {
 			refreshState(revealCaret);
 		};
 		var delegateEdit = function(intent:TextEditIntent):Bool {
-			var handler = latest().onEditIntent;
+			var handler = latest().onEditIntent?.call;
 			if (handler == null || !handler(intent, editor.layout)) return false;
-			if (document != null) editor.syncDocument(document);
+			var shared = document;
+			if (shared != null) editor.syncDocument(shared);
 			else editor.syncExternal(latest().value);
-			var provider = latest().selectionProvider;
+			var provider = latest().selectionProvider?.call;
 			var imposed = provider == null ? null : provider();
 			if (imposed != null) editor.setAnchoredSelection(imposed);
 			editor.resetCaretBlink(PlatformClock.now());
@@ -659,7 +630,7 @@ struct TextField implements Stateful<TextFieldState> implements Equatable {
 			return true;
 		};
 		var publishTextChange = (previousRevision:Int) -> {
-			var field = latest(), edited = field.onEdit, changed = field.onChange;
+			var field = latest(), edited = field.onEdit?.call, changed = field.onChange?.call;
 			if (editor.documentRevision() != previousRevision && editor.lastEditTransaction != null && edited != null)
 				edited(editor.lastEditTransaction);
 			if (editor.documentRevision() != previousRevision && changed != null) changed(editor.layoutText());
@@ -689,14 +660,14 @@ struct TextField implements Stateful<TextFieldState> implements Equatable {
 		textNode.onResolved(geometry -> {
 			editor.updateLayout(geometry.width);
 			drag.layoutResolved();
-			var resolvedHandler = (cast owner.latest:TextField).onLayoutResolved;
+			var resolvedHandler = (cast owner.latest:TextField).onLayoutResolved?.call;
 			if (resolvedHandler != null) resolvedHandler(editor.layout, geometry);
 			if (multiline && !readOnly
 				&& editorContent.resolved != null
 				&& editor.resolveCaretReveal((cast editorContent.resolved:ResolvedLayoutItem).height)) refresh();
 			// A call copies the description out of its box: make it only when the caret is used (see syncCursor).
-			if (editor.focused || (cast owner.latest:TextField).onCaretRect != null
-				|| (cast owner.latest:TextField).onDiagnostics != null)
+			if (editor.focused || (cast owner.latest:TextField).onCaretRect?.call != null
+				|| (cast owner.latest:TextField).onDiagnostics?.call != null)
 				(cast owner.latest:TextField).syncCursor(editor, context, id, geometry);
 		});
 		node.on(UiEventKind.Focus, _ -> {
@@ -738,7 +709,7 @@ struct TextField implements Stateful<TextFieldState> implements Equatable {
 			}
 		};
 		drag.configure(context.animations, editor, () -> textNode.resolved, extendDrag, delta -> {
-			var dragScroll = latest().onSelectionDragScroll;
+			var dragScroll = latest().onSelectionDragScroll?.call;
 			var changed = dragScroll == null ? editor.scrollBy(delta) : dragScroll(delta);
 			if (changed) refresh();
 			return changed;
@@ -746,7 +717,7 @@ struct TextField implements Stateful<TextFieldState> implements Equatable {
 		node.on(UiEventKind.PointerDown, event -> {
 			var pan = touchPan;
 			if (pan != null) pan.stopFling();
-			var pointerAction = latest().onTextPointerDown;
+			var pointerAction = latest().onTextPointerDown?.call;
 			if (enabled && pointerAction != null && textNode.resolved != null) {
 				var geometry:ResolvedLayoutItem = cast textNode.resolved;
 				var point = geometry.viewportToLayout(event.x, event.y);
@@ -782,7 +753,7 @@ struct TextField implements Stateful<TextFieldState> implements Equatable {
 			event.preventDefault();
 		});
 		node.on(UiEventKind.PointerMove, event -> {
-			var pointerMove = latest().onTextPointerMove;
+			var pointerMove = latest().onTextPointerMove?.call;
 			if (enabled && pointerMove != null && textNode.resolved != null) {
 				var geometry:ResolvedLayoutItem = cast textNode.resolved;
 				var point = geometry.viewportToLayout(event.x, event.y);
@@ -1018,7 +989,7 @@ struct TextField implements Stateful<TextFieldState> implements Equatable {
 						textEdited = true;
 					}
 				} else {
-					var submit = latest().onSubmit;
+					var submit = latest().onSubmit?.call;
 					if (submit != null) submit(editor.layoutText());
 				}
 			} else handled = false;
@@ -1131,7 +1102,7 @@ struct TextField implements Stateful<TextFieldState> implements Equatable {
 			screenTopY.min(screenBottomY),
 			absolute(screenBottomX - screenTopX).max(1.0),
 			absolute(screenBottomY - screenTopY).max(1.0));
-		var caretHandler = onCaretRect;
+		var caretHandler = onCaretRect?.call;
 		if (caretHandler != null) {
 			var clip = geometry.clipBounds;
 			var visible = geometry.visible && caretRect.x < clip.x + clip.width
@@ -1195,7 +1166,7 @@ struct TextField implements Stateful<TextFieldState> implements Equatable {
 	}
 
 	function publishSelection(editor:TextEditorState):Void {
-		var handler = onSelectionChange;
+		var handler = onSelectionChange?.call;
 		if (handler != null) handler(TextSelection(editor.selectionAnchor,
 			editor.selectionFocus,
 			editor.selectionAnchorAffinity,
@@ -1203,8 +1174,9 @@ struct TextField implements Stateful<TextFieldState> implements Equatable {
 	}
 
 	function copyCurrentSelection(context:BuildContext, editor:TextEditorState):Bool {
-		if (selectionTextProvider != null) {
-			var selectedText = selectionTextProvider();
+		var provider = selectionTextProvider?.call;
+		if (provider != null) {
+			var selectedText = provider();
 			if (selectedText == null) return false;
 			context.clipboard.writeText(selectedText);
 		} else {
@@ -1216,7 +1188,7 @@ struct TextField implements Stateful<TextFieldState> implements Equatable {
 
 	function publishDiagnostics(editor:TextEditorState, context:BuildContext, id:NodeId, caretRect:Null<Rect>):Void {
 		// The handler is read once: building the report calls into the editor, which may replace it.
-		var diagnostics = onDiagnostics;
+		var diagnostics = onDiagnostics?.call;
 		if (diagnostics == null) return;
 		var compositionText = editor.compositionStart >= 0
 			&& editor.compositionEnd >= editor.compositionStart
@@ -1237,8 +1209,8 @@ struct TextField implements Stateful<TextFieldState> implements Equatable {
 	}
 
 	function pageStep(editor:TextEditorState, editorContent:RenderNode, direction:Int):Int {
-		var height = pageHeightProvider
-			!= null ? pageHeightProvider() : editorContent.resolved == null
+		var pageHeight = pageHeightProvider?.call;
+		var height = pageHeight != null ? pageHeight() : editorContent.resolved == null
 			? 0.0 : (cast editorContent.resolved:ResolvedLayoutItem)
 			.height;
 		var caret = editor.layout.caretAt(editor.selectionFocusLayoutOffset, editor.selectionFocusAffinity);
