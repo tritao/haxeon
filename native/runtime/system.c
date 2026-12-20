@@ -3,13 +3,13 @@
 #include <stdatomic.h>
 #if !defined(_WIN32)
 #include <pthread.h>
+#include <unistd.h>
 #endif
 #if defined(__APPLE__)
 #include <TargetConditionals.h>
 #include <sys/qos.h>
 #elif defined(__linux__) && !defined(__ANDROID__)
 #include <sys/syscall.h>
-#include <unistd.h>
 #endif
 
 extern vbyte *hl_sys_get_env( vbyte *name );
@@ -336,9 +336,26 @@ HL_PRIM int HL_NAME(__sys_command)( vstring *command ) {
 }
 DEFINE_PRIM(_I32,__sys_command,_STRING);
 
+#if !defined(_WIN32) && !defined(__ANDROID__)
+/* Whether a print flushes the standard output at once, as hl_sys_print decides: on a terminal, or when HL_STDOUT_FLUSH=1
+   asks for it. Redirected output otherwise keeps stdio's buffering, which the VM flushes at exit and before it blocks. */
+static bool print_flushes( void ) {
+	static int flushes = -1;
+	if( flushes < 0 ) {
+		const char *override = getenv("HL_STDOUT_FLUSH");
+		flushes = isatty(fileno(stdout)) || (override != NULL && strcmp(override, "1") == 0);
+	}
+	return flushes != 0;
+}
+#endif
+
+/* Windows and Android print through hl_sys_print, which writes the console's UTF-16 and Android's log; elsewhere the
+   UTF-8 bytes are written as they are, by hl_sys_print's rules: blocking, and flushed when it would flush them. */
 HL_PRIM void HL_NAME(__sys_print)( vstring *value ) {
+#if defined(_WIN32) || defined(__ANDROID__)
 #if defined(_WIN32)
 	ensure_windows_console();
+#endif
 	if( value == NULL ) {
 		hl_sys_print(NULL);
 		return;
@@ -358,14 +375,21 @@ HL_PRIM void HL_NAME(__sys_print)( vstring *value ) {
 	}
 	hl_sys_print((vbyte *)ustr);
 #else
+	bool flushes = print_flushes();
 	if( value == NULL ) {
+		hl_blocking(true);
 		fputs("null", stdout);
-		fflush(stdout);
+		if( flushes ) fflush(stdout);
+		hl_blocking(false);
 		return;
 	}
-	const vbyte *src = (const vbyte *)value->bytes;
+	// The collector may move the text while this thread blocks.
+	vbyte *pinned = (vbyte *)value->bytes;
+	const vbyte *src = pinned;
 	int len = value->byte_length;
 	int run_start = 0;
+	hl_gc_pin(pinned);
+	hl_blocking(true);
 	for( int i = 0; i < len; i++ ) {
 		if( src[i] == 0xED && i + 2 < len && src[i + 1] >= 0xA0 && src[i + 1] <= 0xBF
 			&& (src[i + 2] & 0xC0) == 0x80 ) {
@@ -378,7 +402,9 @@ HL_PRIM void HL_NAME(__sys_print)( vstring *value ) {
 	}
 	if( run_start < len )
 		fwrite(src + run_start, 1, (size_t)(len - run_start), stdout);
-	fflush(stdout);
+	if( flushes ) fflush(stdout);
+	hl_blocking(false);
+	hl_gc_unpin(pinned);
 #endif
 }
 DEFINE_PRIM(_VOID,__sys_print,_STRING);
