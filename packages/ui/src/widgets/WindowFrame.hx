@@ -4,19 +4,30 @@ import haxeon.ui.core.ViewRoot;
 import haxeon.ui.LayoutAxis;
 import haxeon.ui.LayoutStyle;
 import haxeon.ui.core.BuildContext;
+import haxeon.ui.core.Child;
 import haxeon.ui.core.Key;
 import haxeon.ui.core.RenderNode;
+import haxeon.ui.core.Shared;
 import haxeon.ui.core.View;
 import haxeon.ui.host.UiHostContext;
 import nativekit.ffi.NativeKitTypes.WindowDecorationRegionKind;
 
 /** Invisible native resize regions, disabled while maximized or fullscreen. */
-class WindowFrame implements View {
+struct WindowFrame implements View implements Equatable {
 	static final SlotKey = haxeon.ui.core.Key("window-frame");
 
+	final child:Child;
+	final controls:Shared<WindowControls>;
+
+	/** The controls' revision when described: a window maximized or restored since is a change. */
+	final revision:Int;
 
 	/** Shows `child` with resize edges around it, for a window drawing its own frame. */
-	public function new(final child:View, final controls:WindowControls) {}
+	public function new(child:View, controls:WindowControls) {
+		this.child = Child(child);
+		this.controls = Shared(controls);
+		this.revision = controls.revision;
+	}
 	/** Logical coordinates: resize targets remain usable without scaling with editor zoom. */
 	static function resizeRegions(w:Float, h:Float):Array<WindowResizeRegion> {
 		if (w <= 0 || h <= 0) return [];
@@ -46,8 +57,8 @@ class WindowFrame implements View {
 		return context.withSlot(SlotKey, () -> {
 			var style = LayoutStyle {width = LayoutAxis.grow(), height = LayoutAxis.grow()};
 			var root = context.createNode(context.rootId("frame"), LayoutVisualKind.Box, style);
-			root.add(child.build(context));
-			if (controls.maximized || controls.fullscreen) return root;
+			root.add(child.view.build(context));
+			if (controls.value.maximized || controls.value.fullscreen) return root;
 			for (region in resizeRegions(context.viewportWidth, context.viewportHeight)) {
 				var regionStyle = LayoutStyle {
 					positioning = LayoutPositioning.Absolute,

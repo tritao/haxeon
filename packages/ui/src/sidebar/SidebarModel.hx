@@ -16,6 +16,9 @@ class SidebarModel {
 
 	/** Called after every change, so the host rebuilds and saves. */
 	public var onChange:Void->Void = () -> {};
+
+	/** Counts the changes, so a description of the sidebar made before one differs from one made after. */
+	public private(set) var revision:Int = 0;
 	var savedActive:String = "";
 	var sequence:Int = 0;
 	static final widthPattern = Regex.compile("^[0-9]+(\\.[0-9]+)?([eE][+-]?[0-9]+)?$").unwrap();
@@ -43,7 +46,7 @@ class SidebarModel {
 		modes.push(mode);
 		arrange();
 		if (mode.visible && (activeId == "" || savedActive == id)) activeId = id;
-		onChange();
+		changed();
 	}
 
 	/** Removes the destination `id`, remembering whether it was listed. Returns whether it was registered. */
@@ -55,7 +58,7 @@ class SidebarModel {
 		var active = selected();
 		activeId = active == null ? "" : active.id;
 		savedActive = activeId;
-		onChange();
+		changed();
 		return true;
 	}
 
@@ -80,7 +83,7 @@ class SidebarModel {
 		activeId = id;
 		savedActive = id;
 		visible = true;
-		onChange();
+		changed();
 		return true;
 	}
 
@@ -88,7 +91,7 @@ class SidebarModel {
 	public function setVisible(value:Bool):Void {
 		if (visible == value) return;
 		visible = value;
-		onChange();
+		changed();
 	}
 	/** Container width is shared by every destination. Resolution records it without a rebuild. */
 	public function rememberWidth(width:Float):Void {
@@ -104,7 +107,7 @@ class SidebarModel {
 		var selected = selected();
 		activeId = selected == null ? "" : selected.id;
 		savedActive = activeId;
-		onChange();
+		changed();
 		return true;
 	}
 	/** Move a destination before another one, or to the end when `before` is null. Returns false when nothing moved. */
@@ -123,7 +126,7 @@ class SidebarModel {
 		for (each in modes) present.set(each.id, true);
 		for (saved in savedOrder) if (!present.exists(saved)) order.push(saved);
 		savedOrder = order;
-		onChange();
+		changed();
 		return true;
 	}
 	/** Replace the default order, such as a layout preset's; a user's saved order still wins. Does not notify. */
@@ -136,9 +139,14 @@ class SidebarModel {
 		if (savedOrder.length == 0) return false;
 		savedOrder = [];
 		arrange();
-		onChange();
+		changed();
 		return true;
 	}
+	function changed():Void {
+		revision++;
+		onChange();
+	}
+
 	static function registrationOrder(a:SidebarMode, b:SidebarMode):Int
 		return a.order == b.order ? a.sequence - b.sequence : a.order - b.order;
 	/** Default order first; then the slots held by destinations with a saved place take them in saved order.
@@ -193,7 +201,7 @@ class SidebarModel {
 		arrange();
 		var active = selected();
 		activeId = active == null ? "" : active.id;
-		onChange();
+		changed();
 		return true;
 	}
 	function encodeShown():String {
@@ -269,7 +277,7 @@ class SidebarModel {
 		activeId = savedActive;
 		var active = selected();
 		activeId = active == null ? "" : active.id;
-		onChange();
+		changed();
 		return true;
 	}
 	static function validWidth(width:Float):Bool return (width == width && width - width == 0.0) && width >= 80.0

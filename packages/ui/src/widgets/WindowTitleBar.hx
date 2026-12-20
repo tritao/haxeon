@@ -6,7 +6,9 @@ import haxeon.ui.Insets;
 import haxeon.ui.LayoutAxis;
 import haxeon.ui.LayoutStyle;
 import haxeon.ui.core.BuildContext;
+import haxeon.ui.core.Child;
 import haxeon.ui.core.RootModifier;
+import haxeon.ui.core.Shared;
 import haxeon.ui.core.View;
 import haxeon.ui.host.UiHostContext;
 import haxeon.ui.icons.IconName;
@@ -19,15 +21,25 @@ import nativekit.ffi.NativeKitTypes.WindowDecorationRegionKind;
  * A native drag surface with accessible window controls, which are client regions. An interactive view in `content` is part of
  * the drag surface unless it is wrapped in a client `WindowChrome`.
  */
-class WindowTitleBar implements View {
+struct WindowTitleBar implements View implements Equatable {
 	/** The width of each window control button, in logical pixels. */
 	public static inline final CONTROL_WIDTH:Float = 44.0;
 
 	/** The width of the three window controls together. */
 	public static inline final CONTROLS_WIDTH:Float = CONTROL_WIDTH * 3;
 
+	final content:Child;
+	final controls:Shared<WindowControls>;
+
+	/** The controls' revision when described: a window maximized or restored since is a change. */
+	final revision:Int;
+
 	/** A title bar `height` pixels tall that drags the window, showing `content` beside the window `controls`. */
-	public function new(final content:View, final controls:WindowControls, final height:Float = 38) {}
+	public function new(content:View, controls:WindowControls, final height:Float = 38) {
+		this.content = Child(content);
+		this.controls = Shared(controls);
+		this.revision = controls.revision;
+	}
 	public function build(context:BuildContext):ViewRoot {
 		var style = LayoutStyle {
 			width = LayoutAxis.grow(),
@@ -39,7 +51,8 @@ class WindowTitleBar implements View {
 		// compete with the toolbar's intrinsic content width.
 		var clip = LayoutStyle();
 		clip.clipHorizontal = true;
-		var viewport = SizedBox(content, LayoutAxis.grow(), LayoutAxis.fixed(height), clip);
+		var viewport = SizedBox(content.view, LayoutAxis.grow(), LayoutAxis.fixed(height), clip);
+		var controls = this.controls.value;
 		var bar = Row([
 			Keyed("content", viewport),
 			Keyed("minimize",
