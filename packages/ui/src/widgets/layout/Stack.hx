@@ -6,13 +6,14 @@ import haxeon.ui.style.StyleType;
 import haxeon.ui.LayoutAxis;
 import haxeon.ui.LayoutStyle;
 import haxeon.ui.core.BuildContext;
+import haxeon.ui.core.Child;
 import haxeon.ui.core.Key;
 import haxeon.ui.core.RenderNode;
 import haxeon.ui.core.RootModifier;
 import haxeon.ui.core.View;
 
 /** Parent-relative positioned composition with native rendering and Haxe hit testing. */
-class Stack implements View {
+struct Stack implements View implements Equatable {
 	/** The style type of its node, "stack". */
 	public static final Kind = StyleType("stack");
 
@@ -26,10 +27,13 @@ class Stack implements View {
 
 	static final EmptyLayers:Array<StackChild> = [];
 
-	/** Layers placed at their own positions within one box, later and higher `zIndex` layers on top. */
+	/**
+	 * Layers placed at their own positions within one box, later and higher `zIndex` layers on top. The stack keeps `layers` as
+	 * its own: pass a new array for new layers.
+	 */
 	public function new(layers:Array<StackChild>, ?style:LayoutStyle, ?styleId:String) {
 		this.styleId = styleId;
-		this.layers = layers == null ? EmptyLayers : layers.copy();
+		this.layers = layers == null ? EmptyLayers : layers;
 		this.style = defaultStyle().overriddenBy(style);
 	}
 
@@ -50,7 +54,7 @@ class Stack implements View {
 					};
 					if (layer.width != null) placement.width = cast layer.width;
 					if (layer.height != null) placement.height = cast layer.height;
-					return context.build(layer.view, placement);
+					return context.build(layer.view.view, placement);
 				});
 				var child = computed != null ? context.withStyleParent(computed, buildLayer) : buildLayer();
 				root.add(child);
@@ -66,11 +70,11 @@ class Stack implements View {
 }
 
 /** A positioned child layer submitted to a Stack. */
-class StackChild {
+struct StackChild implements Equatable {
 	/** Identifies the layer among the stack's layers. */
 	public final key:String;
 	/** What the layer shows. */
-	public final view:View;
+	public final view:Child;
 	/** Its left edge, from the stack's, in logical pixels. */
 	public final x:Float;
 	/** Its top edge, from the stack's, in logical pixels. */
@@ -92,7 +96,7 @@ class StackChild {
 			|| zIndex > 32767)
 			throw Exception("Stack children require a key, finite position, view, and valid z-index");
 		this.key = key;
-		this.view = view;
+		this.view = Child(view);
 		this.x = x;
 		this.y = y;
 		this.zIndex = zIndex;

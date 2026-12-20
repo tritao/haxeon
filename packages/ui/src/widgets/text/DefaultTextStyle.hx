@@ -2,15 +2,16 @@ package haxeon.ui.widgets.text;
 import haxeon.ui.core.ViewRoot;
 
 import haxeon.ui.core.BuildContext;
+import haxeon.ui.core.Child;
 import haxeon.ui.core.RenderNode;
 import haxeon.ui.core.TextStyleOverride;
 import haxeon.ui.core.View;
 import haxeon.ui.style.ComputedStyle.StyleSource;
 
 /** Applies sparse typography to a subtree while preserving outer inheritance. */
-class DefaultTextStyle implements View {
+struct DefaultTextStyle implements View implements Equatable {
 	/** What the style applies to. */
-	public final child:View;
+	final child:Child;
 
 	/** The changes to the inherited text style. */
 	public final style:TextStyleOverride;
@@ -21,7 +22,7 @@ class DefaultTextStyle implements View {
 	public function new(child:View, style:TextStyleOverride) {
 		if (child == null || style == null)
 			throw Exception("Default text styles require a child and style");
-		this.child = child;
+		this.child = Child(child);
 		this.style = style;
 	}
 
@@ -30,6 +31,6 @@ class DefaultTextStyle implements View {
 		var edited = context.inheritedOrRoot().edit();
 		var changes = style;
 		for (declaration in changes.declarations()) declaration.applyTo(edited, Source);
-		return context.withStyleParent(edited.build(), () -> child.build(context));
+		return context.withStyleParent(edited.build(), () -> child.view.build(context));
 	}
 }

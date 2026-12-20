@@ -1,6 +1,8 @@
 package haxeon.ui.widgets.layout;
 
 import haxeon.ui.core.BuildContext;
+import haxeon.ui.core.Child;
+import haxeon.ui.core.Shared;
 import haxeon.ui.core.View;
 import haxeon.ui.core.ViewRoot;
 import haxeon.ui.style.StyleSheet;
@@ -10,20 +12,24 @@ import haxeon.ui.style.StyleSheet;
  * containers around it; local style still wins. Selectors match each node alone, so a subtree is styled without
  * passing classes down to every widget in it.
  */
-class ScopedStyleSheet implements View {
+struct ScopedStyleSheet implements View implements Equatable {
 	/** The rules for the subtree. */
-	public final sheet:StyleSheet;
+	final sheet:Shared<StyleSheet>;
+
+	/** The sheet's revision when described: a sheet whose rules changed since is a change. */
+	final revision:Int;
 
 	/** What the rules apply to. */
-	public final child:View;
+	final child:Child;
 
 	/** `child` with `sheet`'s rules. */
 	public function new(sheet:StyleSheet, child:View) {
 		if (sheet == null || child == null) throw Exception("Scoped style sheets require a sheet and a child");
-		this.sheet = sheet;
-		this.child = child;
+		this.sheet = Shared(sheet);
+		this.revision = sheet.revision;
+		this.child = Child(child);
 	}
 
 	public function build(context:BuildContext):ViewRoot
-		return context.withStyleSheet(sheet, () -> child.build(context));
+		return context.withStyleSheet(sheet.value, () -> child.view.build(context));
 }
