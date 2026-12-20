@@ -591,15 +591,17 @@ HL_PRIM int HL_NAME(__net_receive)( hx_net_socket *socket, hx_bytes *buffer, int
 	hx_net_fd fd = hx_net_live(socket);
 	if( offset < 0 || length < 0 || offset > buffer->length - length ) hl_error("std.net: receive outside the buffer");
 	int got;
+	vbyte *data = hx_bytes_pin(buffer);
 	hl_blocking(true);
 	do {
-		got = (int)recv(fd,(char *)buffer->data + offset,length,0);
+		got = (int)recv(fd,(char *)data + offset,length,0);
 	} while( got < 0
 #if !defined(_WIN32)
 		&& errno == EINTR
 #endif
 	);
 	hl_blocking(false);
+	hx_bytes_unpin(data);
 	if( got < 0 ) { hx_net_fail(); return -1; }
 	return got;
 }
@@ -610,11 +612,12 @@ HL_PRIM bool HL_NAME(__net_send)( hx_net_socket *socket, hx_bytes *buffer, int o
 	hx_net_fd fd = hx_net_live(socket);
 	if( offset < 0 || length < 0 || offset > buffer->length - length ) hl_error("std.net: send outside the buffer");
 	bool sent = true;
+	vbyte *data = hx_bytes_pin(buffer);
 	hl_blocking(true);
 	if( length == 0 ) {
 		int count;
 		do {
-			count = (int)send(fd,(const char *)buffer->data + offset,0,HX_NET_SEND_FLAGS);
+			count = (int)send(fd,(const char *)data + offset,0,HX_NET_SEND_FLAGS);
 		} while( count < 0
 #if !defined(_WIN32)
 			&& errno == EINTR
@@ -625,7 +628,7 @@ HL_PRIM bool HL_NAME(__net_send)( hx_net_socket *socket, hx_bytes *buffer, int o
 		while( length > 0 ) {
 			int count;
 			do {
-				count = (int)send(fd,(const char *)buffer->data + offset,length,HX_NET_SEND_FLAGS);
+				count = (int)send(fd,(const char *)data + offset,length,HX_NET_SEND_FLAGS);
 			} while( count < 0
 #if !defined(_WIN32)
 				&& errno == EINTR
@@ -638,6 +641,7 @@ HL_PRIM bool HL_NAME(__net_send)( hx_net_socket *socket, hx_bytes *buffer, int o
 		}
 	}
 	hl_blocking(false);
+	hx_bytes_unpin(data);
 	return sent;
 }
 DEFINE_PRIM(_BOOL,__net_send,_ABSTRACT(hx_net_socket) _ABSTRACT(hx_bytes) _I32 _I32);
@@ -651,9 +655,10 @@ HL_PRIM bool HL_NAME(__net_send_to)( hx_net_socket *socket, hx_bytes *buffer, in
 	socklen_t size = hx_net_sockaddr(address,&target);
 	if( size == 0 ) return hx_net_fail_kind(HX_NET_UNSUPPORTED,0);
 	int count;
+	vbyte *data = hx_bytes_pin(buffer);
 	hl_blocking(true);
 	do {
-		count = (int)sendto(fd,(const char *)buffer->data + offset,length,HX_NET_SEND_FLAGS,
+		count = (int)sendto(fd,(const char *)data + offset,length,HX_NET_SEND_FLAGS,
 			(struct sockaddr *)&target,size);
 	} while( count < 0
 #if !defined(_WIN32)
@@ -661,6 +666,7 @@ HL_PRIM bool HL_NAME(__net_send_to)( hx_net_socket *socket, hx_bytes *buffer, in
 #endif
 	);
 	hl_blocking(false);
+	hx_bytes_unpin(data);
 	return count >= 0 || hx_net_fail();
 }
 DEFINE_PRIM(_BOOL,__net_send_to,_ABSTRACT(hx_net_socket) _ABSTRACT(hx_bytes) _I32 _I32 _ABSTRACT(hx_bytes));
@@ -674,16 +680,18 @@ HL_PRIM int HL_NAME(__net_receive_from)( hx_net_socket *socket, hx_bytes *buffer
 	struct sockaddr_storage sender;
 	socklen_t size;
 	int got;
+	vbyte *data = hx_bytes_pin(buffer);
 	hl_blocking(true);
 	do {
 		size = sizeof(sender);
-		got = (int)recvfrom(fd,(char *)buffer->data + offset,length,0,(struct sockaddr *)&sender,&size);
+		got = (int)recvfrom(fd,(char *)data + offset,length,0,(struct sockaddr *)&sender,&size);
 	} while( got < 0
 #if !defined(_WIN32)
 		&& errno == EINTR
 #endif
 	);
 	hl_blocking(false);
+	hx_bytes_unpin(data);
 	if( got < 0 ) { hx_net_fail(); return -1; }
 	hx_net_write_address((struct sockaddr *)&sender,from->data);
 	return got;

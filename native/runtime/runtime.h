@@ -141,6 +141,18 @@ typedef struct hx_bytes {
 	varray *roots;
 } hx_bytes;
 
+/* The data of `bytes`, pinned for a native that reads or writes it while blocking (`hl_blocking`): the collector may move a
+   Bytes' data while its thread blocks, which would leave the native writing to memory the data no longer lies in. Call it before
+   `hl_blocking(true)`, and `hx_bytes_unpin` with what it returned once the native no longer touches the data. */
+static inline vbyte *hx_bytes_pin( hx_bytes *bytes ) {
+	hl_gc_pin(bytes->data);
+	return bytes->data;
+}
+
+static inline void hx_bytes_unpin( vbyte *data ) {
+	hl_gc_unpin(data);
+}
+
 /* A new Bytes of `length` zero bytes (bytes.c). */
 HX_INTERNAL hx_bytes *hx_bytes_make( int length );
 

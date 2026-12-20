@@ -333,9 +333,11 @@ HL_PRIM int HL_NAME(__fs_stream_read)( hx_fs_handle *handle, hx_bytes *buffer, i
 	hx_fs_handle_live(handle);
 	if( offset < 0 || length < 0 || offset > buffer->length - length ) hl_error("read outside the buffer");
 	if( length == 0 ) return 0;
+	vbyte *data = hx_bytes_pin(buffer);
 	hl_blocking(true);
-	int read = hx_fs_stream_read(&handle->stream,buffer->data + offset,length);
+	int read = hx_fs_stream_read(&handle->stream,data + offset,length);
 	hl_blocking(false);
+	hx_bytes_unpin(data);
 	return read;
 }
 DEFINE_PRIM(_I32,__fs_stream_read,_ABSTRACT(hx_fs_handle) _ABSTRACT(hx_bytes) _I32 _I32);
@@ -344,9 +346,11 @@ DEFINE_PRIM(_I32,__fs_stream_read,_ABSTRACT(hx_fs_handle) _ABSTRACT(hx_bytes) _I
 HL_PRIM bool HL_NAME(__fs_stream_write)( hx_fs_handle *handle, hx_bytes *buffer, int offset, int length ) {
 	hx_fs_handle_live(handle);
 	if( offset < 0 || length < 0 || offset > buffer->length - length ) hl_error("write outside the buffer");
+	vbyte *data = hx_bytes_pin(buffer);
 	hl_blocking(true);
-	bool written = hx_fs_stream_write(&handle->stream,buffer->data + offset,length);
+	bool written = hx_fs_stream_write(&handle->stream,data + offset,length);
 	hl_blocking(false);
+	hx_bytes_unpin(data);
 	return written;
 }
 DEFINE_PRIM(_BOOL,__fs_stream_write,_ABSTRACT(hx_fs_handle) _ABSTRACT(hx_bytes) _I32 _I32);
@@ -427,10 +431,12 @@ HL_PRIM int HL_NAME(__fs_standard_read)( hx_bytes *buffer, int offset, int lengt
 #else
 	input.fd = 0;
 #endif
+	vbyte *data = hx_bytes_pin(buffer);
 	hl_blocking(true);
 	fflush(stdout);
-	int read = hx_fs_stream_read(&input,buffer->data + offset,length);
+	int read = hx_fs_stream_read(&input,data + offset,length);
 	hl_blocking(false);
+	hx_bytes_unpin(data);
 	return read;
 }
 DEFINE_PRIM(_I32,__fs_standard_read,_ABSTRACT(hx_bytes) _I32 _I32);
@@ -449,9 +455,11 @@ DEFINE_PRIM(_VOID,__fs_standard_binary,_NO_ARG);
 HL_PRIM bool HL_NAME(__fs_standard_write)( int stream, hx_bytes *buffer, int offset, int length ) {
 	if( offset < 0 || length < 0 || offset > buffer->length - length ) hl_error("write outside the buffer");
 	if( length == 0 ) return hx_fs_succeed();
+	vbyte *data = hx_bytes_pin(buffer);
 	hl_blocking(true);
-	size_t written = fwrite(buffer->data + offset,1,(size_t)length,stream == 2 ? stderr : stdout);
+	size_t written = fwrite(data + offset,1,(size_t)length,stream == 2 ? stderr : stdout);
 	hl_blocking(false);
+	hx_bytes_unpin(data);
 	return written == (size_t)length ? hx_fs_succeed() : hx_fs_standard_failed();
 }
 DEFINE_PRIM(_BOOL,__fs_standard_write,_I32 _ABSTRACT(hx_bytes) _I32 _I32);
