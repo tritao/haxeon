@@ -214,7 +214,8 @@ class InspectorPanel {
 				children.push(explorer.keyed("behavior-description", explorer.caption(synopsis.behavior)));
 				var codeHeaderStyle = explorer.rowStyle(6.0);
 				codeHeaderStyle.childAlignY = LayoutAlignmentY.Center;
-				children.push(explorer.keyed("code-header", Row([explorer.keyed("code-heading", explorer.label("HAXE")),
+				children.push(explorer.keyed("code-header",
+					Row([explorer.keyed("code-heading", explorer.label("HAXEON")),
 					explorer.keyed("code-space", Spacer(LayoutAxis.grow())),
 					explorer.keyed("copy-snippet", ShowcaseKit.button(explorer,
 					copied ? "Copied" : "Copy snippet", "inspector-copy-snippet", () -> {

@@ -57,7 +57,7 @@ class EffectsPage {
 
 	public static function build(explorer:UiExplorer, items:Array<Keyed>):Void {
 		explorer.pageHeading(items, "Effects",
-			"Compose blur, color matrix, shadow, opacity, and mask passes through the Haxe stylesheet.");
+			"Compose blur, color matrix, shadow, opacity, and mask passes through the Haxeon stylesheet.");
 		items.push(explorer.keyed("effects-playground", EffectsPlayground(explorer)));
 
 		items.push(explorer.keyed("effects-basic", explorer.panel("effects-basic-panel", [

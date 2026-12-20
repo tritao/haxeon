@@ -13,13 +13,13 @@ class WidgetDocsRegistry {
 		return switch role {
 			case AccessibilityRole.Button:
 				{
-					description: "A compositional action control. Haxe owns its interaction state and semantic action; the render tree contains a box and label.",
+					description: "A compositional action control. Haxeon owns its interaction state and semantic action; the render tree contains a box and label.",
 					behavior: "Activate with click, Enter or Space. It participates in keyboard focus and exposes an Activate accessibility action.",
 					code: 'Button("Save changes", style, onActivate, variant: ButtonVariant.Primary)'
 				};
 			case AccessibilityRole.Checkbox:
 				{
-					description: "A boolean selection control composed from ordinary Haxe layout and paint nodes.",
+					description: "A boolean selection control composed from ordinary Haxeon layout and paint nodes.",
 					behavior: "Click or press Space to toggle. Checked state is reflected in the semantic value and state bits.",
 					code: 'Checkbox("Show labels", checked, onChange)'
 				};
@@ -43,7 +43,7 @@ class WidgetDocsRegistry {
 				};
 			case AccessibilityRole.ScrollArea:
 				{
-					description: "A clipped viewport that translates persistent content using Haxe-owned scroll state.",
+					description: "A clipped viewport that translates persistent content using Haxeon-owned scroll state.",
 					behavior: "Wheel, touch/drag, and semantic forward/back actions update the scroll controller.",
 					code: 'ScrollView(content, style, ScrollAxis.Vertical)'
 				};
@@ -73,13 +73,13 @@ class WidgetDocsRegistry {
 				};
 			case AccessibilityRole.Group:
 				{
-					description: "A layout or grouping node in the Haxe-owned render tree.",
+					description: "A layout or grouping node in the Haxeon-owned render tree.",
 					behavior: "It composes children and contributes resolved bounds, clipping and z-order without adding a native widget abstraction.",
 					code: 'Column([Keyed("name", nameField)], LayoutStyle { childGap = 8.0 })'
 				};
 			case AccessibilityRole.Switch:
 				{
-					description: "A two-position control with switch semantics and Haxe-owned checked state.",
+					description: "A two-position control with switch semantics and Haxeon-owned checked state.",
 					behavior: "Click or press Space to toggle. Checked state is announced as a switch value.",
 					code: 'Toggle("Notifications", enabled, onChange)'
 				};
@@ -164,8 +164,8 @@ class WidgetDocsRegistry {
 	}
 
 	static function primitiveDocs():{description:String, behavior:String, code:String} return {
-		description: "A render primitive produced by a Haxe widget or layout composition.",
-		behavior: "Geometry and clipping are resolved natively; events and semantic identity remain connected to this Haxe node.",
+		description: "A render primitive produced by a Haxeon widget or layout composition.",
+		behavior: "Geometry and clipping are resolved natively; events and semantic identity remain connected to this Haxeon node.",
 		code: 'Text("Hello, Haxeon UI")'
 	};
 

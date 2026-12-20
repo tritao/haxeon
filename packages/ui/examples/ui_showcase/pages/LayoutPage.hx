@@ -19,7 +19,7 @@ import haxeon.ui.widgets.layout.Row;
 class LayoutPage {
 	public static function build(explorer:UiExplorer, items:Array<Keyed>):Void {
 		explorer.pageHeading(items, "Layout",
-			"Resize the window to watch the native layout transaction reflow these Haxe compositions.");
+			"Resize the window to watch the native layout transaction reflow these Haxeon compositions.");
 		var layoutCards:Array<Keyed> = [
 			explorer.keyed("row-column", explorer.panel("row-column", [
 				explorer.keyed("heading", explorer.heading("Weighted grow")),

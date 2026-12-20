@@ -209,7 +209,7 @@ class GraphicsPage {
 			explorer.keyed("copy",
 				explorer.caption("Stable widget IDs preserve state. Layout resolves geometry. Custom paint compiles into display lists. Unchanged submissions and paint caches can be reused across frames.")),
 			explorer.keyed("hint",
-				explorer.caption("Open Inspect and select the preview to compare Haxe identity, resolved geometry, and paint participation."))
+				explorer.caption("Open Inspect and select the preview to compare Haxeon identity, resolved geometry, and paint participation."))
 		])));
 		items.push(explorer.keyed("frame-preview", demoPanel(explorer, "Live frame workload",
 			"Real counters sampled from the explorer's most recently presented frame and renderer cache.",

@@ -74,7 +74,7 @@ class ListsPage {
 		items.push(explorer.keyed("list-status", explorer.panel("list-status", [
 			explorer.keyed("status", ListRangeStatus(explorer)),
 			explorer.keyed("copy",
-				explorer.caption("Scroll inside the list. ListView materializes only the viewport window and a small overscan as Haxe widgets.")),
+				explorer.caption("Scroll inside the list. ListView materializes only the viewport window and a small overscan as Haxeon widgets.")),
 			explorer.keyed("jump", explorer.button("Jump to row 415", "jump-row",
 				() -> explorer.state.listController.scrollTo(414)))
 		])));
@@ -93,7 +93,7 @@ class ListsPage {
 				explorer.keyed("selected", explorer.caption(selectedLabel))
 			], explorer.rowStyle(16.0))),
 			explorer.keyed("copy",
-				explorer.caption("Scroll inside the list. ListView materializes only the viewport window and a small overscan as Haxe widgets.")),
+				explorer.caption("Scroll inside the list. ListView materializes only the viewport window and a small overscan as Haxeon widgets.")),
 			explorer.keyed("actions", Row([
 				explorer.keyed("jump", explorer.button("Jump to row 415", "jump-row",
 					() -> explorer.state.listController.scrollTo(414))),
@@ -467,6 +467,7 @@ private class ShowcaseListModel implements ListViewModel {
 			padding = Insets(6.0, 2.0, 6.0, 2.0),
 			childAlignX = LayoutAlignmentX.Center,
 			childAlignY = LayoutAlignmentY.Center,
+			childDistribution = LayoutDistribution.Center,
 			background = badgeBg,
 			radius = CornerRadii.all(4.0)
 		};

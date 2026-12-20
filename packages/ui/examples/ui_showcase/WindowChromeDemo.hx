@@ -280,7 +280,7 @@ class WindowChromeDemo implements Disposable {
 			childGap = 14.0
 		};
 		var body = Column([
-			Keyed("heading", Text("Haxe owns the window frame", null, theme.tokens.textPrimary)),
+			Keyed("heading", Text("Haxeon owns the window frame", null, theme.tokens.textPrimary)),
 			Keyed("description",
 				Text("Drag the blue header, click the client button, and resize from any edge or corner.",
 				null,

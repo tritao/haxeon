@@ -28,7 +28,7 @@ class GesturesPage {
 	public static function build(explorer:UiExplorer, items:Array<Keyed>):Void {
 		var gestures = explorer.state.gestures;
 		explorer.pageHeading(items, "Gestures & Motion",
-			"Haxe recognizers arbitrate taps, holds and drags; frame-ticked tween and spring controllers animate ordinary UI state.");
+			"Haxeon recognizers arbitrate taps, holds and drags; frame-ticked tween and spring controllers animate ordinary UI state.");
 		var stageStyle = explorer.panelStyle();
 		stageStyle.height = LayoutAxis.fixed(174.0);
 		var cardStyle = LayoutStyle {width = LayoutAxis.grow(), height = LayoutAxis.fixed(48.0)};
@@ -101,7 +101,7 @@ class GesturesPage {
 		items.push(explorer.keyed("motion-playground", explorer.panel("motion-playground-card",
 			[explorer.keyed("heading", explorer.heading("Animated properties")),
 			explorer.keyed("copy",
-			explorer.caption("These cards move by rebuilding positioned layout from Haxe-owned tween and spring values.")),
+			explorer.caption("These cards move by rebuilding positioned layout from Haxeon-owned tween and spring values.")),
 			explorer.keyed("stage", Stack([
 				StackChild("tween-marker", motionMarker("Tween", UiExplorer.color(0.20, 0.52, 0.82)), tweenX, 12.0, 1),
 				StackChild("spring-marker", motionMarker("Spring", UiExplorer.color(0.24, 0.58, 0.48)), springX, 66.0,

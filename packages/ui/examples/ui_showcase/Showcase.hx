@@ -320,7 +320,7 @@ class Showcase implements Disposable {
 
 		title = styled("NativeKit Graphics Lab", 600.0, 29.0);
 		sidebarTitle = styled("NativeKit", 170.0, 27.0);
-		subtitle = styled("Typed Haxe graphics · retained display list · one compositor", 600.0, 14.0);
+		subtitle = styled("Typed Haxeon graphics · retained display list · one compositor", 600.0, 14.0);
 		vectorLabel = styled("VECTOR GRAPHICS", 270.0, 12.0);
 		paintLabel = styled("PAINT + IMAGE", 270.0, 12.0);
 		textLabel = styled("UNICODE TEXT + CARET", 580.0, 12.0);

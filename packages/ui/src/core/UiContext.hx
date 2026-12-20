@@ -496,7 +496,9 @@ class UiContext implements Disposable {
 		var live = root;
 		if (live == null || submitted.view == null || frame == null) return null;
 		submittingView = submitted.view;
-		session.verifyTree(live);
+		// When native layout was reused (e.g. a composite-only change), the node marks hold deferred
+		// updates until the next publish; only compare the native scene when live was actually published.
+		if (live.marks == 0) session.verifyTree(live);
 		var liveDump = comparableDump();
 		var savedForRoot = submitted.forRoot;
 		var delta = frame.deltaSeconds;

@@ -26,11 +26,11 @@ class OverviewPage {
 
 	public static function build(explorer:UiExplorer, items:Array<Keyed>):Void {
 		explorer.pageHeading(items, "Haxeon UI",
-			"A Haxe-native UI framework for stateful applications, accessible controls and rich graphics.");
+			"A Haxeon-native UI framework for stateful applications, accessible controls and rich graphics.");
 
 		items.push(explorer.keyed("overview-runtime", DemoGrid.build("overview-runtime-grid", [
 			explorer.keyed("framework-card", DemoCard.build("framework-card", "FRAMEWORK",
-				"Haxeon UI", "Widgets, state, styling, layout and semantics are owned in Haxe.",
+				"Haxeon UI", "Widgets, state, styling, layout and semantics are owned in Haxeon.",
 				explorer.panelStyle(), explorer.context.buildContext.theme.tokens.accent)),
 			explorer.keyed("host-card", DemoCard.build("host-card", "NATIVE DEPENDENCY",
 				explorer.platformLabel, "NativeKit supplies the window, platform input and graphics surface.",
@@ -84,7 +84,7 @@ class OverviewPage {
 		])));
 
 		items.push(explorer.keyed("overview-pipeline", explorer.panel("overview-pipeline-panel", [
-			explorer.keyed("pipeline-title", explorer.heading("From Haxe to pixels")),
+			explorer.keyed("pipeline-title", explorer.heading("From Haxeon to pixels")),
 			explorer.keyed("pipeline-copy",
 				explorer.caption("Haxeon keeps application behavior and UI policy together while its NativeKit dependency handles platform integration and presentation.")),
 			explorer.keyed("pipeline-stages", DemoGrid.build("pipeline-stages", [

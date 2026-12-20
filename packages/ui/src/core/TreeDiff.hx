@@ -111,7 +111,7 @@ class TreeDiff {
 	static function finish(result:TreeDiff):TreeDiff {
 		if (result.treeChanged) result.invalidationFlags |= UiDirtyFlag.NeedsBuild;
 		var nativeWork = UiDirtyFlag.NeedsBuild | UiDirtyFlag.NeedsTextLayout | UiDirtyFlag.NeedsLayout
-			| UiDirtyFlag.NeedsPaint | UiDirtyFlag.NeedsComposite | UiDirtyFlag.NeedsHitGeometry;
+			| UiDirtyFlag.NeedsPaint | UiDirtyFlag.NeedsHitGeometry;
 		result.nativeLayoutRequired = ((result.invalidationFlags & nativeWork) != UiDirtyFlag.empty());
 		return result;
 	}

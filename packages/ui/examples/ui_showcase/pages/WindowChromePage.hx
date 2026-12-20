@@ -10,7 +10,7 @@ import haxeon.ui.widgets.layout.Row;
 class WindowChromePage {
 	public static function build(explorer:UiExplorer, items:Array<Keyed>):Void {
 		explorer.pageHeading(items, "Custom window chrome",
-			"Compose a borderless native window from ordinary Haxe UI views and explicit hit-test regions.");
+			"Compose a borderless native window from ordinary Haxeon UI views and explicit hit-test regions.");
 
 		items.push(explorer.keyed("window-chrome-launch", explorer.panel("window-chrome-launch-panel",
 			[explorer.keyed("heading", explorer.heading("Open a real second window")),
