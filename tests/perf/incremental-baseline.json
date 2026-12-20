@@ -108,10 +108,9 @@
 			"raise_reason": "frozen inputs moved to d2b372307e9e: ADR 0047 stdlib migration, haxeon.toml, rootPackage, and stdlib/haxeon removal"
 		},
 		"server_live_bytes": {
-			"value": 1342491853,
+			"value": 1293837926,
 			"tolerance": 0.03,
-			"why": "The session's live data at the end of the last build, from a heap census there: deterministic to a fraction of a megabyte.",
-			"raise_reason": "frozen inputs moved to d2b372307e9e: ADR 0047 stdlib migration, haxeon.toml, rootPackage, and stdlib/haxeon removal"
+			"why": "The session's live data at the end of the last build, from a heap census there: deterministic to a fraction of a megabyte."
 		},
 		"server_live_growth_bytes": {
 			"value": 0,
@@ -119,10 +118,9 @@
 			"why": "Growth of the live data over the last two body edits, after the session has settled: steady to a fraction of a megabyte between runs. Keeping each build's compile result, whose IR mostly shares the session's, adds about eight megabytes a build, so the slack is a few megabytes."
 		},
 		"late_server_live_bytes": {
-			"value": 1372900557,
+			"value": 1324036915,
 			"tolerance": 0.03,
-			"why": "As server_live_bytes, at the end of the last body edit after the signature edit: what a declaration change replaced must not stay held. It stands above server_live_bytes by the versions the session still holds, which is to come down.",
-			"raise_reason": "frozen inputs moved to d2b372307e9e: ADR 0047 stdlib migration, haxeon.toml, rootPackage, and stdlib/haxeon removal"
+			"why": "As server_live_bytes, at the end of the last body edit after the signature edit: what a declaration change replaced must not stay held. It stands above server_live_bytes by the versions the session still holds, which is to come down."
 		},
 		"noop_instructions": {
 			"value": 14406316,

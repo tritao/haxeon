@@ -20,9 +20,10 @@
 			"raise_reason": "betweenBuilds LZ4 body/memo packing and ADR 0047 stdlib growth since Dec 17"
 		},
 		"vm_check_allocated_bytes": {
-			"value": 40778272,
+			"value": 42260048,
 			"tolerance": 0.02,
-			"why": "What the compile server on the VM allocated for the check: deterministic for a given compiler and project."
+			"why": "What the compile server on the VM allocated for the check: deterministic for a given compiler and project.",
+			"raise_reason": "41.56 MB at 0ba4d2ba2, which wrote it (+1.9%); 30f59f39e +0.1 MB, 03f8244db +0.55 MB"
 		},
 		"vm_build_empty_store_instructions": {
 			"value": 12447516343,

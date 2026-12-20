@@ -21,10 +21,10 @@
 			"raise_reason": "frozen inputs moved to 2150c644cba7: universal strict null safety and the unit cache: the old frozen inputs no longer type-check"
 		},
 		"live_bytes_ir": {
-			"value": 232783872,
+			"value": 239494758,
 			"tolerance": 0.03,
 			"why": "Live data at the end of the phase, from a heap census there: deterministic to a fraction of a megabyte for a given source tree; the slack absorbs ordinary code growth.",
-			"raise_reason": "frozen inputs moved to 2150c644cba7: universal strict null safety and the unit cache: the old frozen inputs no longer type-check"
+			"raise_reason": "239.2 MB at 30f59f39e, which pinned the input; 239.3-239.8 MB since (03f8244db, f13b02245): on the edge of its tolerance, which CI's runs cross"
 		},
 		"live_bytes_backend": {
 			"value": 180669645,
