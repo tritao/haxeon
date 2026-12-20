@@ -11,9 +11,12 @@ import haxeon.ui.LayoutAxis;
 import haxeon.ui.LayoutStyle;
 import haxeon.ui.Path;
 import haxeon.ui.core.BuildContext;
+import haxeon.ui.core.Builder;
 import haxeon.ui.core.Dependencies;
+import haxeon.ui.core.Handler;
 import haxeon.ui.core.Key;
 import haxeon.ui.core.RenderNode;
+import haxeon.ui.core.Shared;
 import haxeon.ui.core.Stateful;
 import std.reactive.Signal;
 import haxeon.ui.core.UiEvent;
@@ -49,7 +52,7 @@ struct TreeView implements Stateful<TreeViewState> implements Equatable {
 	 */
 
 	/** Where the hierarchy comes from: its roots, children, expansion defaults and item views. */
-	public final model:TreeViewModel;
+	public final model:Shared<TreeViewModel>;
 
 	/** The visible viewport's box, inside which the content scrolls. */
 	public final viewportStyle:LayoutStyle;
@@ -61,13 +64,13 @@ struct TreeView implements Stateful<TreeViewState> implements Equatable {
 	 * The caller's scroll position, to read or move it. Without one the tree keeps its own, which lives as long as its
 	 * mount.
 	 */
-	public final controller:Null<ScrollController>;
+	public final controller:Null<Shared<ScrollController>>;
 
 	/**
 	 * The caller's selection and expansion, and its way to change them or scroll to an item. Without one the tree keeps
 	 * its own, which lives as long as its mount.
 	 */
-	public final treeController:Null<TreeController>;
+	public final treeController:Null<Shared<TreeController>>;
 
 	/**
 	 * The item the caller selects, or null for none. The tree takes it when the caller gives a different one; the
@@ -86,65 +89,65 @@ struct TreeView implements Stateful<TreeViewState> implements Equatable {
 	public final expandedKeys:Null<Array<String>>;
 
 	/** Called with the newly selected key when the user selects an item. */
-	public final onSelectionChanged:Null<String->Void>;
+	public final onSelectionChanged:Null<Handler<String->Void>>;
 	/**
 	 * Synchronizes external state once the selection and expansion have loaded: called with the tree's controller once
 	 * per mount, after the first build that gives it, as `BuildContext.afterBuild` runs.
 	 */
-	public final onStateReady:Null<TreeController->Void>;
+	public final onStateReady:Null<Handler<TreeController->Void>>;
 
 	/**
 	 * Called with a leaf's key when the user activates it, by Enter or a double click, and `onActivate` did not take
 	 * the activation. Activating a branch expands or collapses it instead.
 	 */
-	public final onItemActivated:Null<String->Void>;
+	public final onItemActivated:Null<Handler<String->Void>>;
 	/**
 	 * Offered every activation first, on any row, with its event (for modifiers or the pointer position). Return true
 	 * to take it over; otherwise a branch expands or collapses and a leaf goes to `onItemActivated`.
 	 */
-	public final onActivate:Null<(String, UiEvent) -> Bool>;
+	public final onActivate:Null<Handler<(String, UiEvent) -> Bool>>;
 	/**
 	 * Called on each plain primary click with the row's key and the click count (2 for a double click), after the row
 	 * is selected and before any activation. Shift, Control and Super clicks in a `multiSelect` tree are not reported.
 	 */
-	public final onItemClicked:Null<String->Int->Void>;
+	public final onItemClicked:Null<Handler<String->Int->Void>>;
 	/** Optional non-blocking hint used to draw expand controls without loading children. */
-	public final hasChildrenHint:Null<String->Bool>;
+	public final hasChildrenHint:Null<Builder<String->Bool>>;
 	/** Toggle branches on every primary row click; otherwise toggle only on double-click. */
 	public final expandOnSingleClick:Bool;
 
 	/** Called with an item's key and the event when the user asks for its context menu. */
-	public final onItemContextMenu:Null<String->UiEvent->Void>;
+	public final onItemContextMenu:Null<Handler<String->UiEvent->Void>>;
 
 	/** Called with the selected item's key when the user presses F2. */
-	public final onItemRename:Null<String->Void>;
+	public final onItemRename:Null<Handler<String->Void>>;
 	/** Optional intra-tree drag/drop policy. Drops use stable model keys. */
-	public final canDragItem:Null<String->Bool>;
+	public final canDragItem:Null<Handler<String->Bool>>;
 
 	/**
 	 * Whether the dragged item (the first key) may be dropped on the target (the second); without it, no drop is
 	 * accepted.
 	 */
-	public final canDropItem:Null<(String, String) -> Bool>;
+	public final canDropItem:Null<Handler<(String, String) -> Bool>>;
 
 	/** Called with the dragged item's key and the target's when the user drops one on the other. */
-	public final onItemDrop:Null<(String, String) -> Void>;
+	public final onItemDrop:Null<Handler<(String, String) -> Void>>;
 	/** Optional row builder receiving the current expansion state. */
-	public final itemBuilder:Null<(String, Bool) -> View>;
+	public final itemBuilder:Null<Builder<(String, Bool) -> View>>;
 	/**
 	 * Offered each expand or collapse of a branch with its key, the requested state, and whether it came from
 	 * `toggleExpanded` (a click, Enter or the disclosure arrow) rather than `setExpanded` (the arrow keys, or code).
 	 * Return false to defer it; the tree then stays as it is and `onExpandedChanged` is not called.
 	 */
-	public final onExpansionRequested:Null<(String, Bool, Bool) -> Bool>;
+	public final onExpansionRequested:Null<Handler<(String, Bool, Bool) -> Bool>>;
 	/**
 	 * Called first by every `collapseAll`, even one with nothing to collapse, so an owner can cancel expansions it
 	 * deferred through `onExpansionRequested`.
 	 */
-	public final onCollapseAll:Null<Void->Void>;
+	public final onCollapseAll:Null<Handler<Void->Void>>;
 
 	/** Called with an item's key and whether it is now expanded, when the user expands or collapses it. */
-	public final onExpandedChanged:Null<String->Bool->Void>;
+	public final onExpandedChanged:Null<Handler<String->Bool->Void>>;
 	/** Horizontal indentation between tree hierarchy levels. */
 	public final indentWidth:Float;
 	/** Draw vertical indentation guides through all rows inside expanded branches. */
@@ -201,28 +204,28 @@ struct TreeView implements Stateful<TreeViewState> implements Equatable {
 		if (selectedPath != null) for (pathKey in selectedPath) if (pathKey == null || pathKey.isEmpty())
 			throw Exception("TreeView selected path keys must be non-empty");
 		this.selectedPath = selectedPath == null ? null : selectedPath.copy();
-		this.model = model;
+		this.model = Shared(model);
 		this.viewportStyle = viewportStyle ?? defaultViewportStyle(viewportHeight);
-		this.controller = controller;
-		this.treeController = treeController;
+		this.controller = controller == null ? null : Shared(controller);
+		this.treeController = treeController == null ? null : Shared(treeController);
 		this.fallbackViewportHeight = viewportHeight;
 		this.selectedKey = selectedKey;
-		this.onSelectionChanged = onSelectionChanged;
-		this.onItemActivated = onItemActivated;
-		this.onExpandedChanged = onExpandedChanged;
-		this.onStateReady = onStateReady;
-		this.onActivate = onActivate;
-		this.onItemClicked = onItemClicked;
-		this.hasChildrenHint = hasChildrenHint;
+		this.onSelectionChanged = onSelectionChanged == null ? null : Handler(onSelectionChanged);
+		this.onItemActivated = onItemActivated == null ? null : Handler(onItemActivated);
+		this.onExpandedChanged = onExpandedChanged == null ? null : Handler(onExpandedChanged);
+		this.onStateReady = onStateReady == null ? null : Handler(onStateReady);
+		this.onActivate = onActivate == null ? null : Handler(onActivate);
+		this.onItemClicked = onItemClicked == null ? null : Handler(onItemClicked);
+		this.hasChildrenHint = hasChildrenHint == null ? null : Builder(hasChildrenHint);
 		this.expandOnSingleClick = expandOnSingleClick;
-		this.onItemContextMenu = onItemContextMenu;
-		this.onItemRename = onItemRename;
-		this.canDragItem = canDragItem;
-		this.canDropItem = canDropItem;
-		this.onItemDrop = onItemDrop;
-		this.itemBuilder = itemBuilder;
-		this.onExpansionRequested = onExpansionRequested;
-		this.onCollapseAll = onCollapseAll;
+		this.onItemContextMenu = onItemContextMenu == null ? null : Handler(onItemContextMenu);
+		this.onItemRename = onItemRename == null ? null : Handler(onItemRename);
+		this.canDragItem = canDragItem == null ? null : Handler(canDragItem);
+		this.canDropItem = canDropItem == null ? null : Handler(canDropItem);
+		this.onItemDrop = onItemDrop == null ? null : Handler(onItemDrop);
+		this.itemBuilder = itemBuilder == null ? null : Builder(itemBuilder);
+		this.onExpansionRequested = onExpansionRequested == null ? null : Handler(onExpansionRequested);
+		this.onCollapseAll = onCollapseAll == null ? null : Handler(onCollapseAll);
 		this.indentWidth = indentWidth;
 		this.verticalGuidesOnly = verticalGuidesOnly;
 		this.guidesOnInteraction = guidesOnInteraction;
@@ -238,38 +241,11 @@ struct TreeView implements Stateful<TreeViewState> implements Equatable {
 	public function kind():StyleType
 		return Kind;
 
-	/** Whether `other` describes the same TreeView. */
-	public function equals(other:TreeView):Bool {
-		return model == other.model && controller == other.controller
-			&& treeController == other.treeController && selectedKey == other.selectedKey
-			&& sameKeys(selectedPath, other.selectedPath)
-			&& sameKeys(expandedKeys, other.expandedKeys) && onSelectionChanged == other.onSelectionChanged
-			&& onStateReady == other.onStateReady && onItemActivated == other.onItemActivated
-			&& onActivate == other.onActivate && onItemClicked == other.onItemClicked
-			&& hasChildrenHint == other.hasChildrenHint && expandOnSingleClick == other.expandOnSingleClick
-			&& onItemContextMenu == other.onItemContextMenu && onItemRename == other.onItemRename
-			&& canDragItem == other.canDragItem && canDropItem == other.canDropItem && onItemDrop == other.onItemDrop
-			&& itemBuilder == other.itemBuilder && onExpansionRequested == other.onExpansionRequested
-			&& onCollapseAll == other.onCollapseAll && onExpandedChanged == other.onExpandedChanged
-			&& indentWidth == other.indentWidth && verticalGuidesOnly == other.verticalGuidesOnly
-			&& guidesOnInteraction == other.guidesOnInteraction && compactLeafIndent == other.compactLeafIndent
-			&& multiSelect == other.multiSelect && virtualization == other.virtualization
-			&& fallbackViewportHeight == other.fallbackViewportHeight
-			&& std.Diff.mask(viewportStyle, other.viewportStyle) == 0;
-	}
-
-	internal static function sameKeys(a:Null<Array<String>>, b:Null<Array<String>>):Bool {
-		if (a == null || b == null) return a == b;
-		if (a.length != b.length) return false;
-		for (index in 0...a.length) if (a[index] != b[index]) return false;
-		return true;
-	}
-
 	public function createState(context:BuildContext):TreeViewState
 		return TreeViewState(context);
 
 	public function body(context:BuildContext, state:TreeViewState):ViewRoot {
-		var scroll = this.controller ?? state.scroll;
+		var scroll = this.controller?.value ?? state.scroll;
 		scroll.seedViewport(0.0, viewportStyle.height.sizing == LayoutSizing.Fixed ? viewportStyle.height.value : 0.0);
 		var tree = state.attach(this, scroll, context);
 		var guideVisibility = state.guides;
@@ -303,13 +279,15 @@ struct TreeView implements Stateful<TreeViewState> implements Equatable {
 		root.states = context.interactionStates.peek(root.id);
 		guideVisibility.root = root;
 		// The selection and expansion have loaded; a synchronization callback may change them, so it runs after the build.
-		var ready = onStateReady;
-		if (ready != null && !state.readyCalled) context.afterBuild(() -> {
-			if (state.readyCalled) return;
-			state.readyCalled = true;
-			var callback = ready;
-			if (callback != null && tree.syncedBy(callback)) context.requestBuildFeedbackBeforeLayout();
-		});
+		final ready = onStateReady;
+		if (ready != null && !state.readyCalled) {
+			final callback:Handler<TreeController->Void> = ready;
+			context.afterBuild(() -> {
+				if (state.readyCalled) return;
+				state.readyCalled = true;
+				if (tree.syncedBy(callback.call)) context.requestBuildFeedbackBeforeLayout();
+			});
+		}
 		return root;
 	}
 
@@ -342,7 +320,7 @@ class TreeViewState implements Disposable {
 	/** Attaches the tree's controller, the caller's or its own, to `view` and `scroll`. */
 	internal function attach(view:TreeView, scroll:ScrollController, context:BuildContext):TreeController {
 		this.context = context;
-		var tree = view.treeController;
+		var tree = view.treeController?.value;
 		if (tree == null) {
 			tree = own;
 			if (tree == null) {
@@ -454,6 +432,13 @@ class TreeController {
 		return result;
 	}
 
+	static function sameKeys(a:Null<Array<String>>, b:Null<Array<String>>):Bool {
+		if (a == null || b == null) return a == b;
+		if (a.length != b.length) return false;
+		for (index in 0...a.length) if (a[index] != b[index]) return false;
+		return true;
+	}
+
 	/** Tells the tree's body, outside a build, that the selection or expansion changed. */
 	function changed():Void revision.value++;
 
@@ -465,7 +450,7 @@ class TreeController {
 		if (current != null && current != mount && attachedContext == context && attachedFrame == frame)
 			throw Exception("A TreeController serves one mounted tree at a time");
 		var previous = described;
-		if (previous != null && previous.model != view.model) {
+		if (previous != null && previous.model.value != view.model.value) {
 			// Another model's items: the branch index is built again for it.
 			extentIndex = null;
 			itemIds = Map();
@@ -503,7 +488,7 @@ class TreeController {
 		}
 		if (path != null) {
 			givenKey = path[path.length - 1];
-			if (!givenSeen || !TreeView.sameKeys(path, givenPath)) {
+			if (!givenSeen || !sameKeys(path, givenPath)) {
 				givenPath = path;
 				// The ancestors open as the model's own expansion does, without a request or notification: they are given.
 				for (index in 0...path.length - 1) expandedKeys.set(path[index], true);
@@ -577,7 +562,7 @@ class TreeController {
 		selectionAnchor = nextKey;
 		selected = nextKey;
 		changed();
-		if (notify && nextKey != null && view.onSelectionChanged != null) view.onSelectionChanged(nextKey);
+		if (notify && nextKey != null && view.onSelectionChanged != null) view.onSelectionChanged.call(nextKey);
 		return true;
 	}
 
@@ -628,7 +613,7 @@ class TreeController {
 		selectionAnchor = anchor;
 		selected = nodeKey;
 		changed();
-		if (notify && view.onSelectionChanged != null) view.onSelectionChanged(nodeKey);
+		if (notify && view.onSelectionChanged != null) view.onSelectionChanged.call(nodeKey);
 		return true;
 	}
 
@@ -652,7 +637,7 @@ class TreeController {
 		}
 		selectionAnchor = nodeKey;
 		changed();
-		if (notify && selected != null && view.onSelectionChanged != null) view.onSelectionChanged(selected);
+		if (notify && selected != null && view.onSelectionChanged != null) view.onSelectionChanged.call(selected);
 		return true;
 	}
 
@@ -684,7 +669,8 @@ class TreeController {
 		if (entry == null) return false;
 		ensureEntryDetails(entry);
 		if (!entry.hasChildren) return false;
-		if (view.onExpansionRequested != null && !view.onExpansionRequested(nodeKey, expanded, toggle)) return true;
+		if (view.onExpansionRequested != null
+			&& !view.onExpansionRequested.call(nodeKey, expanded, toggle)) return true;
 		if (entry.expanded == expanded) return false;
 		expandedKeys.set(nodeKey, expanded);
 		changed();
@@ -696,14 +682,14 @@ class TreeController {
 		if (selected != null && !branchByKey.exists(selected)) {
 			selected = null;
 		}
-		if (view.onExpandedChanged != null) view.onExpandedChanged(nodeKey, expanded);
+		if (view.onExpandedChanged != null) view.onExpandedChanged.call(nodeKey, expanded);
 		return true;
 	}
 
 	/** Collapse known branches in one rebuild; optionally retain one open root level. */
 	public function collapseAll(keepRootsExpanded:Bool = false):Bool {
 		final view = this.view;
-		if (view.onCollapseAll != null) view.onCollapseAll();
+		if (view.onCollapseAll != null) view.onCollapseAll.call();
 		ensureTreeMetrics();
 		var collapsed:Map<String, Bool> = [];
 		for (key => value in expandedKeys) if (value) collapsed.set(key, true);
@@ -729,8 +715,8 @@ class TreeController {
 		scroll.jumpTo(scroll.offsetX, 0);
 		var notify = view.onExpandedChanged;
 		if (notify != null) {
-			for (key in collapsed.keys()) notify(key, false);
-			for (key in opened) notify(key, true);
+			for (key in collapsed.keys()) notify.call(key, false);
+			for (key in opened) notify.call(key, true);
 		}
 		return true;
 	}
@@ -768,7 +754,8 @@ class TreeController {
 		var index = indexOfKey(nodeKey);
 		if (index == null) throw Exception("TreeView scroll key is not visible");
 		var start = extentOffset(cast index);
-		scroll.revealRange(true, start, start + (cachedUniform ? cachedEstimatedExtent : view.model.extentAt(nodeKey)));
+		scroll.revealRange(true, start,
+			start + (cachedUniform ? cachedEstimatedExtent : view.model.value.extentAt(nodeKey)));
 	}
 
 	function handleNodeKey(context:BuildContext, entry:TreeEntry, event:UiEvent):Void {
@@ -776,7 +763,7 @@ class TreeController {
 		var menu = view.onItemContextMenu;
 		if (event.isContextMenuRequest() && menu != null) {
 			if (!isSelected(entry.key)) select(entry.key);
-			menu(entry.key, event);
+			menu.call(entry.key, event);
 			event.preventDefault();
 			event.stopPropagation();
 			return;
@@ -784,7 +771,7 @@ class TreeController {
 		var rename = view.onItemRename;
 		if (event.key == UiKey.F2 && rename != null) {
 			event.preventDefault();
-			rename(entry.key);
+			rename.call(entry.key);
 			return;
 		}
 		var nextKey:Null<String> = null;
@@ -837,12 +824,12 @@ class TreeController {
 	function requestActivate(nodeKey:String, event:UiEvent):Bool {
 		final view = this.view;
 		var handler = view.onActivate;
-		return handler != null && handler(nodeKey, event);
+		return handler != null && handler.call(nodeKey, event);
 	}
 
 	function activateItem(nodeKey:String):Void {
 		final view = this.view;
-		if (view.onItemActivated != null) view.onItemActivated(nodeKey);
+		if (view.onItemActivated != null) view.onItemActivated.call(nodeKey);
 	}
 
 	function adjacentKey(nodeKey:String, delta:Int):Null<String> {
@@ -889,14 +876,14 @@ class TreeController {
 			return;
 		}
 		var dependencyMark = context == null ? -1 : context.dependencyMarker();
-		var estimatedExtent = view.model.estimatedExtent();
+		var estimatedExtent = view.model.value.estimatedExtent();
 		if (estimatedExtent <= 0.0
 			|| !finite(estimatedExtent)) throw Exception("TreeView estimated extent must be finite and positive");
-		cachedUniform = view.model.extentIsUniform();
-		var rootCount = view.model.rootCount();
+		cachedUniform = view.model.value.extentIsUniform();
+		var rootCount = view.model.value.rootCount();
 		if (rootCount < 0) throw Exception("TreeView root count must be non-negative");
 		var roots:Array<String> = [];
-		var rootMetadata = view.model.rootRange(0, rootCount);
+		var rootMetadata = view.model.value.rootRange(0, rootCount);
 		if (rootMetadata == null
 			|| rootMetadata.length != rootCount)
 			throw Exception("TreeView root range returned an invalid number of entries");
@@ -962,10 +949,10 @@ class TreeController {
 
 	function populateExpandedBranch(branch:TreeBranch):Void {
 		final view = this.view;
-		var childCount = view.model.childCount(branch.key);
+		var childCount = view.model.value.childCount(branch.key);
 		if (childCount < 0) throw Exception('TreeView child count for ${branch.key} must be non-negative');
 		branch.detailsKnown = true;
-		branch.hasChildren = childCount > 0 || (view.hasChildrenHint != null && view.hasChildrenHint(branch.key));
+		branch.hasChildren = childCount > 0 || (view.hasChildrenHint != null && view.hasChildrenHint.call(branch.key));
 		if (!branch.hasChildren) {
 			branch.expanded = false;
 			branch.visibleCount = 1;
@@ -980,7 +967,7 @@ class TreeController {
 			? branch.guideContinuation.concat([view.verticalGuidesOnly || branch.hasNextSibling])
 			: branch.guideContinuation;
 		for (childIndex in 0...childCount) {
-			var childKey = view.model.childKeyAt(branch.key, childIndex);
+			var childKey = view.model.value.childKeyAt(branch.key, childIndex);
 			if (childKey == null
 				|| childKey.isEmpty()) throw Exception('TreeView child ${branch.key}:$childIndex has an empty key');
 			var child = buildBranch(childKey,
@@ -1089,11 +1076,11 @@ class TreeController {
 		final view = this.view;
 		if (entry.detailsKnown) return;
 		if (view.hasChildrenHint != null) {
-			entry.hasChildren = view.hasChildrenHint(entry.key);
+			entry.hasChildren = view.hasChildrenHint.call(entry.key);
 			entry.detailsKnown = true;
 			return;
 		}
-		var childCount = view.model.childCount(entry.key);
+		var childCount = view.model.value.childCount(entry.key);
 		if (childCount < 0) throw Exception('TreeView child count for ${entry.key} must be non-negative');
 		entry.hasChildren = childCount > 0;
 		entry.detailsKnown = true;
@@ -1107,7 +1094,7 @@ class TreeController {
 		for (index in first...last) {
 			var entry = entryAt(index);
 			ensureEntryDetails(entry);
-			var extent = view.model.extentAt(entry.key);
+			var extent = view.model.value.extentAt(entry.key);
 			if (extent <= 0.0
 				|| !finite(extent)) throw Exception('TreeView extent for ${entry.key} must be finite and positive');
 			entry.extent = extent;
@@ -1162,7 +1149,8 @@ class TreeController {
 		var entry = entryAt(index);
 		ensureEntryDetails(entry);
 		var nodeKey = entry.key;
-		var item = view.itemBuilder == null ? view.model.buildItem(nodeKey) : view.itemBuilder(nodeKey, entry.expanded);
+		var builder = view.itemBuilder;
+		var item = builder == null ? view.model.value.buildItem(nodeKey) : builder.call(nodeKey, entry.expanded);
 		if (item == null) throw Exception('TreeView model returned null for key $nodeKey');
 		return TreeViewRow(nodeKey, item,
 			entry, view.indentWidth, view.verticalGuidesOnly, view.compactLeafIndent, isSelected(nodeKey),
@@ -1180,7 +1168,7 @@ class TreeController {
 			if (selectWithModifiers(nodeKey, event.modifiers)) return;
 			select(nodeKey);
 			var count = clicks.register(nodeKey, event);
-			if (view.onItemClicked != null) view.onItemClicked(nodeKey, count);
+			if (view.onItemClicked != null) view.onItemClicked.call(nodeKey, count);
 			if (count == 2 && requestActivate(nodeKey, event)) return;
 			if (entry.hasChildren) {
 				// Single-click expansion applies to every click, including the
@@ -1203,7 +1191,7 @@ class TreeController {
 			// A menu on a selected row applies to the whole selection.
 			if (!isSelected(nodeKey)) select(nodeKey);
 			var handler = view.onItemContextMenu;
-			if (handler != null) handler(nodeKey, event);
+			if (handler != null) handler.call(nodeKey, event);
 		});
 	}
 
@@ -1211,7 +1199,7 @@ class TreeController {
 		final view = this.view;
 		if (expandedKeys.exists(nodeKey)) return expandedKeys.get(nodeKey);
 		if (rootInitialExpansion.exists(nodeKey)) return rootInitialExpansion.get(nodeKey);
-		var expanded = view.model.initiallyExpanded(nodeKey);
+		var expanded = view.model.value.initiallyExpanded(nodeKey);
 		if (expanded) expandedKeys.set(nodeKey, true);
 		return expanded;
 	}
@@ -1532,7 +1520,7 @@ class TreeRootMetadata {
  * and their default expansion state are supplied in one bulk range call so a
  * large root set does not cross the model boundary once per root.
  */
-interface TreeViewModel {
+interface TreeViewModel extends Reference {
 	/** How many roots there are. */
 	function rootCount():Int;
 	/** The keys and expansion defaults of `count` roots from `start`, in one call. */

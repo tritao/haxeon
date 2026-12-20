@@ -56,7 +56,7 @@ internal class TreeItemDrag implements haxeon.ui.animation.Animation implements 
 		}
 		var target = rowAt(UiEvent(UiEventKind.PointerMove, viewport.id, x, y));
 		var canDrop = owner.tree().canDropItem;
-		var next = target != null && canDrop != null && canDrop(from, target) ? target : null;
+		var next = target != null && canDrop != null && canDrop.call(from, target) ? target : null;
 		if (next != destination) {
 			destination = next;
 			hoverTime = 0;
@@ -77,8 +77,8 @@ internal class TreeItemDrag implements haxeon.ui.animation.Animation implements 
 			clear();
 			suppressClick = false;
 			var key = rowAt(event);
-			var canDrag:String->Bool = cast tree.tree().canDragItem;
-			if (key == null || canDrag == null || !canDrag(key)) return;
+			var canDrag = tree.tree().canDragItem;
+			if (key == null || canDrag == null || !canDrag.call(key)) return;
 			source = key;
 			pointer = event.pointerId;
 			startX = event.x;
@@ -96,7 +96,7 @@ internal class TreeItemDrag implements haxeon.ui.animation.Animation implements 
 			suppressClick = true;
 			var target = rowAt(event);
 			var canDrop = tree.tree().canDropItem;
-			var next = target != null && canDrop != null && canDrop(dragged, target) ? target : null;
+			var next = target != null && canDrop != null && canDrop.call(dragged, target) ? target : null;
 			if (destination != next) hoverTime = 0;
 			destination = next;
 			x = event.x;
@@ -113,9 +113,9 @@ internal class TreeItemDrag implements haxeon.ui.animation.Animation implements 
 			repaint();
 			if (moved) {
 				event.preventDefault();
-				var canDrop:(String, String) -> Bool = cast tree.tree().canDropItem;
-				var drop:(String, String) -> Void = cast tree.tree().onItemDrop;
-				if (target != null && canDrop != null && drop != null && canDrop(from, target)) drop(from, target);
+				var canDrop = tree.tree().canDropItem, drop = tree.tree().onItemDrop;
+				if (target == null || canDrop == null || drop == null || !canDrop.call(from, target)) return;
+				drop.call(from, target);
 			}
 		});
 		root.on(UiEventKind.PointerCancel, event -> {
