@@ -16,8 +16,10 @@ import portable.CollectorMode;
  * collects once after each compile's response, off the edit's path, and during a request only once it has allocated a fixed
  * fraction of what that collection found alive: a small edit then runs without a collection, and the peak stays a bounded
  * multiple of the session. A heap-sized trigger would instead grow with the garbage the heap keeps pages for. A request that
- * allocated a large part of the heap leaves the session scattered over sparse pages, so the collection after it also moves
- * the session together (`betweenRequests`); a small edit leaves the pages as they were, and its collection moves nothing.
+ * allocated a large part of the heap may leave the session scattered over sparse pages, so the collection after it also moves
+ * the session together (`betweenRequests`) where the pages it empties give back enough to repay the second collection that
+ * moves them: a small session's whole heap does not; a small edit leaves the pages as they were, and its collection moves
+ * nothing.
  *
  * A compile server and a language server mark concurrently: a full collection pauses only twice and briefly while worker
  * threads mark, for a write barrier while they do, so an edit never waits on a whole mark of the session. A language server,
@@ -38,8 +40,16 @@ class ProcessMemory {
 	static inline final IDLE_COPY_LIMIT_BYTES = 256.0 * MEGABYTE;
 	static inline final SERVER_MIN_TRIGGER_BYTES = 64.0 * MEGABYTE;
 
-	/** The part of the heap a request allocates from which the collection after it compacts: a build of much of the program. */
+	/** The part of the heap a request allocates from which the collection after it may compact: a build of much of the program. */
 	static inline final LARGE_REQUEST_HEAP_FRACTION = 0.25;
+
+	/**
+	 * What a server's compaction must give back, in bytes and as a part of the heap, for its pages to move: moving them is a
+	 * second collection of the whole heap, with the process stopped.
+	 */
+	static inline final COMPACT_LEAST_FREED_BYTES = 64.0 * MEGABYTE;
+
+	static inline final COMPACT_LEAST_FREED_FRACTION = 0.125;
 
 	@:processWide("the collector's count of allocated bytes at the last request's end, which is the process's")
 	static var allocatedAtRequestEnd = 0.0;
@@ -58,10 +68,11 @@ class ProcessMemory {
 
 	/**
 	 * Gives back the pages the last builds left sparse, once no request has come for a while (`CompilerServer`): the process stops
-	 * for it, which a small edit must not wait on.
+	 * for it, which a small edit must not wait on. With no request waiting any part of the heap repays the move, but not less
+	 * than the floor.
 	 */
 	public static function whileIdle():Void {
-		Collector.compact(IDLE_COPY_LIMIT_BYTES);
+		Collector.compactFreeing(IDLE_COPY_LIMIT_BYTES, COMPACT_LEAST_FREED_BYTES, 0);
 		Collector.trim();
 	}
 
@@ -74,20 +85,21 @@ class ProcessMemory {
 	 * trigger: fully, or only what the request allocated when young collections are on and no full collection is due. The
 	 * worker pool is stopped first: its parked threads' stack frames still hold the request's last pieces of work.
 	 *
-	 * After a request that allocated a large part of the heap it compacts as well, and returns true: the stop is longer, after a
-	 * build that was long, and the server holds the session's size from then on and not only once it has been idle.
+	 * After a request that allocated a large part of the heap it compacts as well where that gives back enough, and returns
+	 * whether it moved: the stop is longer, after a build that was long, and the server holds the session's size from then on
+	 * and not only once it has been idle.
 	 */
 	public static function betweenRequests():Bool {
 		Parallel.releaseWorkers();
 		var allocated = Collector.allocatedBytes(),
 			large = allocated - allocatedAtRequestEnd >= Collector.heapBytes() * LARGE_REQUEST_HEAP_FRACTION;
 		allocatedAtRequestEnd = allocated;
-		if (large)
-			Collector.compact(IDLE_COPY_LIMIT_BYTES);
-		else
+		var moved = large
+			&& Collector.compactFreeing(IDLE_COPY_LIMIT_BYTES, COMPACT_LEAST_FREED_BYTES, COMPACT_LEAST_FREED_FRACTION);
+		if (!large)
 			Collector.collect();
 		Collector.trim();
-		return large;
+		return moved;
 	}
 
 	static function applyProfile(defaultProfile:String):Void {

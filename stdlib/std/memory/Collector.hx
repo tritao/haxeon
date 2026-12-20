@@ -41,10 +41,19 @@ class Collector {
 	 * Collects everything, then moves what the emptiest pages still hold together and gives those pages back, copying no more
 	 * than `copyLimitBytes`. For the end of a phase whose data just died: its survivors lie scattered over pages that would
 	 * otherwise stay mapped. The program stops for it, with `setConcurrentMark` too: about twice as long as for a whole
-	 * collection that stops it. False when it only collected, without `allowMoving`.
+	 * collection that stops it. True when it moved pages; false when it only collected, as without `allowMoving`.
 	 */
 	@:only(hl) @:hlNative("haxeon_runtime",
 		"__collector_compact") public static extern function compact(copyLimitBytes:Int64):Bool;
+
+	/**
+	 * `compact`, where the pages move only when together they give back at least `leastFreedBytes` and `leastFreedFraction`
+	 * of the heap the collection left: moving them is the second collection, which a small or tightly packed heap does not
+	 * repay. For a program that compacts whatever it did, such as a server between requests.
+	 */
+	@:only(hl) @:hlNative("haxeon_runtime",
+		"__collector_compact_freeing") public static extern function compactFreeing(copyLimitBytes:Int64,
+			leastFreedBytes:Int64, leastFreedFraction:Float):Bool;
 
 	/** Collections since the process started. */
 	@:hlNative("haxeon_runtime", "__collector_collections") public static extern function collections():Int64;

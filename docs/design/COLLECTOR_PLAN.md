@@ -1008,8 +1008,10 @@ leaving `hl_gc_alloc_gen_owner` at `4.31%` of `cpu_core`, `gc_allocator_block_ho
 
 #### Progress (2026-12-17): compaction a program asks for, on the default heap
 
-`hl_gc_compact(limit)` (`std.memory.Collector.compact`) runs a full collection, then a second one that evacuates the
-sparsest pages the first one's marks show, up to `limit` bytes copied. It moves blocks of the fixed and variable size
+`hl_gc_compact(limit, least_freed, least_fraction)` (`std.memory.Collector.compact`, `compactFreeing`) runs a full
+collection, then a second one that evacuates the sparsest pages the first one's marks show, up to `limit` bytes copied, when
+those pages give back at least `least_freed` bytes and `least_fraction` of the heap (a phase end asks for nothing; a compile
+server for enough to repay the second collection). It moves blocks of the fixed and variable size
 classes as well as line pages, so the default VM has it. A one-shot compile calls it at its phase ends
 (`PhaseCollections`), where most of a phase's data has died: the self-compile's peak held
 270 MB of live data and 400 MB of free space in pages that survivors kept mapped.

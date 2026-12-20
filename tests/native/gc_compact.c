@@ -1,5 +1,5 @@
-/* hl_gc_compact: gives back the pages a phase's survivors lie scattered over, keeps what it moves, and moves nothing in a
-   process that hashed an object by its address. */
+/* hl_gc_compact: gives back the pages a phase's survivors lie scattered over, keeps what it moves, moves nothing when those
+   pages would give back less than it is asked to, and moves nothing in a process that hashed an object by its address. */
 #include <hl.h>
 #include <stdint.h>
 #include <stdio.h>
@@ -104,10 +104,15 @@ static int compacts(void) {
         double scattered = hl_gc_heap_bytes();
         note_addresses();
         scrub_stack();
-        if (!check(hl_gc_compact(0), "compacting with nothing to copy still collects")) return 1;
+        if (!check(!hl_gc_compact(0, 0, 0), "with nothing to copy it only collects")) return 1;
         if (!check(moved_from(g_before) == 0, "nothing moved beyond the copy limit")) return 1;
         scrub_stack();
-        if (!check(hl_gc_compact(64 * MEGABYTE), "compacts")) return 1;
+        if (!check(!hl_gc_compact(64 * MEGABYTE, 2 * scattered, 0), "pages freeing less than the floor stay")) return 1;
+        scrub_stack();
+        if (!check(!hl_gc_compact(64 * MEGABYTE, 0, 1), "pages freeing less than that part of the heap stay")) return 1;
+        if (!check(moved_from(g_before) == 0, "nothing moved for a give-back under what was asked")) return 1;
+        scrub_stack();
+        if (!check(hl_gc_compact(64 * MEGABYTE, 0, 0), "compacts")) return 1;
         hl_gc_trim();
         double compacted = hl_gc_heap_bytes();
         if (!check(moved_from(g_before) > SURVIVORS / 2, "the survivors moved")) return 1;
@@ -135,7 +140,7 @@ static int refuses(void) {
     note_addresses();
     scrub_stack();
     if (!check(!hl_gc_allow_moving(), "an object hashed by its address forbids moving")) return 1;
-    if (!check(!hl_gc_compact(64 * MEGABYTE), "compaction says it only collected")) return 1;
+    if (!check(!hl_gc_compact(64 * MEGABYTE, 0, 0), "compaction says it only collected")) return 1;
     if (!check(moved_from(g_before) == 0, "nothing moved")) return 1;
     if (!intact(0)) return 1;
     printf("PASS: nothing moves once an object was hashed by its address\n");

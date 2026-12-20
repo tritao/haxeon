@@ -84,9 +84,15 @@ HL_PRIM void HL_NAME(__collector_trim)( void ) {
 }
 DEFINE_PRIM(_VOID,__collector_trim,_NO_ARG);
 
+HL_PRIM bool HL_NAME(__collector_compact_freeing)( int64 copy_limit, int64 least_freed, double least_fraction ) {
+	hx_clear_dead_stack();
+	return hl_gc_compact((double)copy_limit, (double)least_freed, least_fraction);
+}
+DEFINE_PRIM(_BOOL,__collector_compact_freeing,_I64 _I64 _F64);
+
 HL_PRIM bool HL_NAME(__collector_compact)( int64 copy_limit ) {
 	hx_clear_dead_stack();
-	return hl_gc_compact((double)copy_limit);
+	return hl_gc_compact((double)copy_limit, 0, 0);
 }
 DEFINE_PRIM(_BOOL,__collector_compact,_I64);
 

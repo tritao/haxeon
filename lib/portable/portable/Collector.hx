@@ -45,12 +45,26 @@ class Collector {
 		#end
 	}
 
-	/** Collects everything, then empties the emptiest pages, copying at most `copyLimitBytes` (`std.memory.Collector.compact`). */
-	public static function compact(copyLimitBytes:Float):Void {
+	/**
+	 * Collects everything, then empties the emptiest pages, copying at most `copyLimitBytes`; returns whether it moved any
+	 * (`std.memory.Collector.compact`).
+	 */
+	public static function compact(copyLimitBytes:Float):Bool
+		return compactFreeing(copyLimitBytes, 0, 0);
+
+	/**
+	 * `compact`, moving the pages only when they give back at least `leastFreedBytes` and `leastFreedFraction` of the heap
+	 * (`std.memory.Collector.compactFreeing`).
+	 */
+	public static function compactFreeing(copyLimitBytes:Float, leastFreedBytes:Float, leastFreedFraction:Float):Bool {
 		#if (haxeon && hl)
-		std.memory.Collector.compact(haxe.Int64.fromFloat(copyLimitBytes));
+		return std.memory.Collector.compactFreeing(haxe.Int64.fromFloat(copyLimitBytes),
+			haxe.Int64.fromFloat(leastFreedBytes),
+			leastFreedFraction);
 		#elseif hl
-		Natives.compact(copyLimitBytes);
+		return Natives.compact(copyLimitBytes, leastFreedBytes, leastFreedFraction);
+		#else
+		return false;
 		#end
 	}
 
@@ -308,7 +322,7 @@ class Collector {
 	@:hlNative("std", "gc_major") static function major():Void;
 	@:hlNative("std", "gc_trim") static function trim():Void;
 	@:hlNative("std", "gc_allow_moving") static function allowMoving():Bool;
-	@:hlNative("std", "gc_compact") static function compact(limit:Float):Bool;
+	@:hlNative("std", "gc_compact") static function compact(limit:Float, leastFreed:Float, leastFraction:Float):Bool;
 	@:hlNative("std", "gc_set_min_trigger") static function setMinTrigger(bytes:Float):Void;
 	@:hlNative("std", "gc_set_live_ratio") static function setLiveRatio(ratio:Float):Void;
 	@:hlNative("std", "gc_set_heap_target") static function setHeapTarget(bytes:Float):Void;
