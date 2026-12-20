@@ -4,8 +4,8 @@ Date: 2026-12-20
 
 ## Status
 
-Accepted. Steps 1–4 are implemented; step 5 (hosts reporting the system text size) is open, because NativeKit's
-system appearance does not yet carry a text size and no host feeds the appearance to the environment. Builds on [ADR 0043](0043-one-cascade-for-style.md), whose cascade resolves every
+Accepted and implemented. The platforms whose setting is only checked by type (Windows, iOS, Android) have not been
+run with a changed text size. Builds on [ADR 0043](0043-one-cascade-for-style.md), whose cascade resolves every
 declaration in one place and whose rules refer to theme tokens, and on
 [ADR 0048](0048-styled-text-in-one-paragraph.md), whose spans resolve under their paragraph's style.
 
@@ -84,9 +84,14 @@ pixels in the theme. A length property
    tooltip padding, and the default row extents of the virtual list and grid. `Density` stays a separate axis (target
    size, not text size): its touch sizes are `rem` lengths too, so both apply. Grid tracks (`GridTrack.fixed`,
    `GridTemplate.fill`) stay pixels in this decision; a track in `em`/`rem` is a later change to `GridTemplate`.
-8. **Hosts report the system text size.** Each host sets `textScale` from its platform's setting at start and when it
-   changes, where NativeKit exposes one; until a platform does, its scale stays 1. The showcase gets a text size control
-   and a visual case at a larger scale.
+8. **Hosts report the system text size.** NativeKit's system appearance carries it (`text_scale`, 0 where a platform
+   has none: GNOME's text scaling factor, Windows' text size, Dynamic Type, Android's font scale, and the browser's
+   `font-size: medium`, which a page's own styles do not change; macOS has none). `haxeon.platform.system.Appearance`
+   reads it, and a connected context's environment follows it, with the color scheme and high contrast, read when the
+   binding connects and again when the window is activated or changes scale, since no platform reports a change of
+   the setting. The user's text size belongs to the host: an application that offers its own text size scales the
+   theme's root size, which composes with the user's instead of replacing it. The showcase's control does that, and a
+   visual case shows it at 1.5.
 
 A transition is keyed by a node's ID or else its widget type, so nodes of one type whose `em` lengths resolve
 differently can restart each other's transition; that holds today across classes, and is not changed here. The
@@ -110,8 +115,9 @@ style stores nothing more.
 4. **Type and spacing tokens in `rem`** (decisions 4 and 7). Checked by every web and native golden being
    pixel-identical at scale 1, then a showcase visual case at scale 1.5 with the showcase's text size control, and the
    inspector's source for a resolved length.
-5. **Hosts report the system text size** (decision 8), platform by platform as NativeKit exposes the setting; the web
-   host's is the browser's default font size over 16.
+5. **Hosts report the system text size** (decision 8): NativeKit's appearance, the platform query and the binding.
+   Checked on GTK by running the showcase under a text scaling factor of 1.5, and on the web by NativeKit's system
+   test.
 
 Each step keeps retained frames equal to full ones (the framework test, the marks fuzz, the soak with every verifier)
 and adds no allocation per frame.

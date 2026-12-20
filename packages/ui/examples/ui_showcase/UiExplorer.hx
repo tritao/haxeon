@@ -197,6 +197,7 @@ class UiExplorer implements Disposable {
 			return;
 		state.lightTheme = light;
 		context.setTheme(makeTheme(light));
+		applyTextSize();
 		if (onThemeChanged != null)
 			onThemeChanged(light);
 	}
@@ -221,15 +222,27 @@ class UiExplorer implements Disposable {
 	public function toggleDensity():Void
 		setDensity(state.density == Density.Pointer ? Density.Touch : Density.Pointer);
 
-	/** Shows the Explorer at `scale` times the default text size; what is sized in rems follows. */
+	/** The Explorer's own text size, over the user's system setting (the environment's text scale), which it keeps. */
+	public function textScale():Float
+		return state.textSize;
+
+	/**
+	 * Shows the Explorer at `scale` times its default text size, on top of the user's: it scales the theme's root size,
+	 * which every rem counts, so what is sized in rems follows.
+	 */
 	public function setTextScale(scale:Float):Void {
-		state.textScale = scale;
-		context.buildContext.environment.textScale = scale;
+		state.textSize = scale;
+		applyTextSize();
 	}
 
-	/** Steps the text size through 100%, 125% and 150%. */
-	public function cycleTextScale():Void
-		setTextScale(state.textScale >= 1.5 ? 1.0 : state.textScale + 0.25);
+	function applyTextSize():Void
+		context.buildContext.theme.tokens.rootFontSize = 16.0 * state.textSize;
+
+	/** Steps the text size up by a quarter to 150%, then back to 100%. */
+	public function cycleTextScale():Void {
+		var scale = textScale();
+		setTextScale(scale >= 1.5 ? 1.0 : ((scale + 0.25) * 4.0).floor() / 4.0);
+	}
 
 	/** `amount` rems at the Explorer's text size, for the showcase's own sizes. */
 	public function rem(amount:Float):Float

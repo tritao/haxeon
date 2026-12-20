@@ -52,9 +52,9 @@ class TopBar {
 				explorer.toggleDensity();
 			}, touchDensity, true, IconName.Sliders, null, "Toggle input density");
 
-		var percent = (explorer.state.textScale * 100.0 + 0.5).toInt();
+		var scale = explorer.textScale(), percent = (scale * 100.0 + 0.5).toInt();
 		var textSizeButton = ShowcaseKit.button(explorer, explorer.width < 920.0 ? "Aa" : 'Text $percent%',
-			"text-size-toggle", () -> explorer.cycleTextScale(), explorer.state.textScale != 1.0, true, null, null,
+			"text-size-toggle", () -> explorer.cycleTextScale(), scale != 1.0, true, null, null,
 			'Text size $percent%');
 
 		var themeLabel = explorer.width < 720.0
