@@ -16,6 +16,7 @@ import haxeon.ui.docking.DockWorkspaceModel;
 import haxeon.ui.icons.IconName;
 import haxeon.ui.plotting.PlotModel;
 import haxeon.ui.plotting.PlotView;
+import haxeon.ui.plotting.PlotView.PlotAppearance;
 import haxeon.ui.properties.PropertyDescriptor;
 import haxeon.ui.properties.PropertyEditorRegistry;
 import haxeon.ui.properties.PropertyInspector;
@@ -171,18 +172,12 @@ class WorkspacePage {
 			width = LayoutAxis.grow(),
 			height = LayoutAxis.grow()
 		};
-		var plot = PlotView(state.plotModel, plotStyle, "Frame Telemetry");
-		if (explorer.state.lightTheme) {
-			plot.setAppearance(UiExplorer.color(0.97, 0.98, 1.0),
-				UiExplorer.color(0.84, 0.87, 0.92, 0.9),
-				UiExplorer.color(0.42, 0.48, 0.58, 1.0),
-				6, 12.0);
-		} else {
-			plot.setAppearance(UiExplorer.color(0.05, 0.07, 0.11),
-				UiExplorer.color(0.18, 0.22, 0.30, 0.85),
-				UiExplorer.color(0.55, 0.62, 0.72, 0.95),
-				6, 12.0);
-		}
+		var appearance = explorer.state.lightTheme
+			? PlotAppearance(UiExplorer.color(0.97, 0.98, 1.0), UiExplorer.color(0.84, 0.87, 0.92, 0.9),
+			UiExplorer.color(0.42, 0.48, 0.58, 1.0), 6, 12.0)
+			: PlotAppearance(UiExplorer.color(0.05, 0.07, 0.11), UiExplorer.color(0.18, 0.22, 0.30, 0.85),
+			UiExplorer.color(0.55, 0.62, 0.72, 0.95), 6, 12.0);
+		var plot = PlotView(state.plotModel, plotStyle, "Frame Telemetry", appearance:);
 		var legend = Row([
 			Keyed("preset", explorer.caption('Curve: ${state.curvePreset}')),
 			Keyed("frame", Text("● Frame ms", null, UiExplorer.color(0.24, 0.64, 1.0),

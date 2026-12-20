@@ -232,11 +232,19 @@ class AppliedModifier {
 	}
 }
 
-private class ModifiedView implements View {
+private struct ModifiedView implements View implements Equatable {
+	final view:Child;
 
-	public function new(final view:View, final modifier:RootModifier) {}
+	/** A modifier is made for one build, so a view modified again is a change. */
+	final modifier:Shared<RootModifier>;
 
-	public function build(context:BuildContext):ViewRoot return context.build(view, modifier);
+
+	public function new(view:View, modifier:RootModifier) {
+		this.view = Child(view);
+		this.modifier = Shared(modifier);
+	}
+
+	public function build(context:BuildContext):ViewRoot return context.build(view.view, modifier.value);
 }
 
 private class ModifierListener {

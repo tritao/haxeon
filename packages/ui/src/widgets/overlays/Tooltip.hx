@@ -408,11 +408,14 @@ class TooltipState implements Observable implements Disposable {
 	}
 }
 
-private class AnonymousTooltipContent implements View {
+private struct AnonymousTooltipContent implements View implements Equatable {
+	final content:Child;
+
 	/** A hidden tooltip keeps its node, so it can show and be positioned, but builds no content until it is shown. */
 	final showContent:Bool;
 
-	public function new(final content:View, final style:LayoutStyle, showContent:Bool) {
+	public function new(content:View, final style:LayoutStyle, showContent:Bool) {
+		this.content = Child(content);
 		this.showContent = showContent;
 	}
 
@@ -423,7 +426,7 @@ private class AnonymousTooltipContent implements View {
 		var computed = node.computedStyle;
 		if (showContent) {
 			var child = context.withStyleParent(computed,
-				() -> context.buildKeyed(Key("content"), content));
+				() -> context.buildKeyed(Key("content"), content.view));
 			node.add(child);
 		}
 		return node;

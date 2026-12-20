@@ -493,10 +493,10 @@ private class TabDragState {
 }
 
 /** The strip the tabs built, as the scroll view's content. */
-private class TabsStripView implements View {
-	final strip:RenderNode;
-	public function new(strip:RenderNode) this.strip = strip;
-	public function build(context:BuildContext):ViewRoot return strip;
+private struct TabsStripView implements View implements Equatable {
+	final strip:Shared<RenderNode>;
+	public function new(strip:RenderNode) this.strip = Shared(strip);
+	public function build(context:BuildContext):ViewRoot return strip.value;
 }
 
 /** The state of one mounted `Tabs` (ADR 0044): a local strip's selection, its scroll and tab drag. */

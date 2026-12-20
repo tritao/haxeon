@@ -12,12 +12,13 @@ import haxeon.ui.Rect;
 import haxeon.ui.ResolvedLayoutItem;
 import haxeon.ui.core.BuildContext;
 import haxeon.ui.core.RenderNode;
+import haxeon.ui.core.Shared;
 import haxeon.ui.core.Stateful;
 import haxeon.ui.plotting.PlotModel;
 import haxeon.ui.semantics.Semantics;
 
 /** Retained Canvas plot for telemetry, graphs, and simulation diagnostics. */
-class PlotView implements Stateful<PlotPaintWatch> {
+struct PlotView implements Stateful<PlotPaintWatch> implements Equatable {
 	/** The style type of PlotView's nodes, "plot". */
 	public static final Kind = StyleType("plot");
 
@@ -26,25 +27,13 @@ class PlotView implements Stateful<PlotPaintWatch> {
 
 
 	/** The series plotted and their ranges. */
-	public final model:PlotModel;
+	public final model:Shared<PlotModel>;
 
 	/** The plot's box. */
 	public final style:LayoutStyle;
 
-	/** The color behind the plot. */
-	public private(set) var background:Color;
-
-	/** The color of the grid lines. */
-	public private(set) var gridColor:Color;
-
-	/** The color of the axes. */
-	public private(set) var axisColor:Color;
-
-	/** How many grid cells each axis is divided into. */
-	public private(set) var gridDivisions:Int;
-
-	/** Space between the box's edge and the plot area, in logical pixels. */
-	public private(set) var padding:Float;
+	/** Its colors, grid and padding. */
+	public final appearance:PlotAppearance;
 
 	/** Whether the plot takes pointer input. */
 	public final enabled:Bool;
@@ -52,44 +41,23 @@ class PlotView implements Stateful<PlotPaintWatch> {
 	/** Its accessible name; without one, assistive technology skips it. */
 	public final label:Null<String>;
 
-	/** A plot of `model`. Throws when there is no model. */
-	public function new(model:PlotModel, ?style:LayoutStyle, ?label:String, enabled:Bool = true, ?styleId:String) {
+	/** A plot of `model`, drawn with `appearance` or the standard one. Throws when there is no model. */
+	public function new(model:PlotModel, ?style:LayoutStyle, ?label:String, enabled:Bool = true, ?styleId:String,
+			?appearance:PlotAppearance) {
 		this.styleId = styleId;
 		if (model == null) throw Exception("Plots require model");
-		this.model = model;
+		this.model = Shared(model);
 		this.style = defaultStyle().overriddenBy(style);
-		background = Color.rgba(0.045, 0.05, 0.065, 1.0);
-		gridColor = Color.rgba(0.18, 0.2, 0.24, 0.8);
-		axisColor = Color.rgba(0.55, 0.58, 0.64, 0.9);
-		gridDivisions = 8;
-		padding = 12.0;
+		this.appearance = appearance ?? PlotAppearance.standard();
 		this.label = label == null ? "Plot" : label;
 		this.enabled = enabled;
-	}
-
-	/**
-	 * Sets the colors, grid and padding. Throws when `gridDivisions` is below 1 or `padding` is negative or not
-	 * finite.
-	 */
-	public function setAppearance(background:Color,
-			gridColor:Color,
-			axisColor:Color,
-			gridDivisions:Int = 8,
-			padding:Float = 12.0):Void {
-		if (gridDivisions < 1 || !finite(padding)
-			|| padding < 0.0) throw Exception("Plot appearance values are invalid");
-		this.background = background;
-		this.gridColor = gridColor;
-		this.axisColor = axisColor;
-		this.gridDivisions = gridDivisions;
-		this.padding = padding;
 	}
 
 	public function kind():StyleType
 		return Kind;
 
 	public function createState(context:BuildContext):PlotPaintWatch
-		return PlotPaintWatch(model);
+		return PlotPaintWatch(model.value);
 
 	public function body(context:BuildContext, watch:PlotPaintWatch):ViewRoot {
 		var nodeId = context.rootId("plot");
@@ -101,20 +69,21 @@ class PlotView implements Stateful<PlotPaintWatch> {
 		node.hitTestSelf = enabled;
 		node.cachePolicy = CachePolicy.Raster;
 		node.semantics = Semantics(AccessibilityRole.Group, label == null ? "Plot" : label);
-		watch.update(model, node);
+		watch.update(model.value, node);
 		node.onPaint((canvas, geometry) -> paint(canvas, geometry));
 		return node;
 	}
 
 	function paint(canvas:Canvas, geometry:ResolvedLayoutItem):Void {
-		canvas.fillRect(Rect(0.0, 0.0, geometry.width, geometry.height), background);
+		var model = this.model.value, padding = appearance.padding;
+		canvas.fillRect(Rect(0.0, 0.0, geometry.width, geometry.height), appearance.background);
 		var range = model.range();
 		if (range == null || geometry.width <= padding * 2.0 || geometry.height <= padding * 2.0) return;
 		var left = padding;
 		var top = padding;
 		var width = geometry.width - padding * 2.0;
 		var height = geometry.height - padding * 2.0;
-		var divisions = gridDivisions < 1 ? 1 : gridDivisions.min(64);
+		var divisions = appearance.gridDivisions.min(64);
 		var grid = PathBuilder();
 		for (index in 0...(divisions + 1)) {
 			var x = left + width * index / divisions;
@@ -122,9 +91,9 @@ class PlotView implements Stateful<PlotPaintWatch> {
 			grid.moveTo(x, top).lineTo(x, top + height);
 			grid.moveTo(left, y).lineTo(left + width, y);
 		}
-		canvas.strokeTransient(grid.build(), gridColor, 1.0, LineCap.Butt, LineJoin.Miter);
+		canvas.strokeTransient(grid.build(), appearance.gridColor, 1.0, LineCap.Butt, LineJoin.Miter);
 		var axes = PathBuilder().moveTo(left, top).lineTo(left, top + height).lineTo(left + width, top + height);
-		canvas.strokeTransient(axes.build(), axisColor, 1.0, LineCap.Butt, LineJoin.Miter);
+		canvas.strokeTransient(axes.build(), appearance.axisColor, 1.0, LineCap.Butt, LineJoin.Miter);
 
 		for (series in model.series()) {
 			if (!series.visible) continue;
@@ -159,6 +128,41 @@ class PlotView implements Stateful<PlotPaintWatch> {
 
 	static inline function finite(value:Float):Bool return value == value && value - value == 0.0;
 
+}
+
+/** How a plot draws its frame: its colors, grid and padding. */
+struct PlotAppearance implements Equatable {
+	/** The color behind the plot. */
+	public final background:Color;
+
+	/** The color of the grid lines. */
+	public final gridColor:Color;
+
+	/** The color of the axes. */
+	public final axisColor:Color;
+
+	/** How many grid cells each axis is divided into. */
+	public final gridDivisions:Int;
+
+	/** Space between the box's edge and the plot area, in logical pixels. */
+	public final padding:Float;
+
+	/** Throws when `gridDivisions` is below 1 or `padding` is negative or not finite. */
+	public function new(background:Color, gridColor:Color, axisColor:Color, gridDivisions:Int = 8,
+			padding:Float = 12.0) {
+		if (gridDivisions < 1 || !(padding == padding && padding - padding == 0.0) || padding < 0.0)
+			throw Exception("Plot appearance values are invalid");
+		this.background = background;
+		this.gridColor = gridColor;
+		this.axisColor = axisColor;
+		this.gridDivisions = gridDivisions;
+		this.padding = padding;
+	}
+
+	/** Dark, with eight grid cells on each axis. */
+	public static function standard():PlotAppearance
+		return PlotAppearance(Color.rgba(0.045, 0.05, 0.065, 1.0), Color.rgba(0.18, 0.2, 0.24, 0.8),
+			Color.rgba(0.55, 0.58, 0.64, 0.9));
 }
 
 /** A plot's state while it is mounted: the effect that repaints it when its model's data changes. */
