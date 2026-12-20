@@ -1,5 +1,6 @@
 package pages;
 
+import haxeon.ui.Length;
 import UiExplorer;
 import haxeon.ui.Color;
 import haxeon.ui.CornerRadii;
@@ -116,13 +117,14 @@ class WorkspacePage {
 				radius = CornerRadii.all(10.0)
 			};
 			tagItems.push(Keyed('tag-$index',
-				Padding(Text(tagText, null, null, TextStyleOverride(null, 11.0, null, null, null, TextWrap.None)),
+				Padding(Text(tagText, null, null,
+				TextStyleOverride(null, Length.rem(0.6875), null, null, null, TextWrap.None)),
 				Insets(0.0, 0.0, 0.0, 0.0), pillStyle)));
 		}
 
 		var titleRowChildren:Array<Keyed> = [
 			Keyed("label", Text(state.cardLabel, LayoutStyle {width = LayoutAxis.grow()},
-				state.enabled ? null : explorer.paletteMuted(), TextStyleOverride.text(16.0)))
+				state.enabled ? null : explorer.paletteMuted(), TextStyleOverride.text(Length.rem(1.0))))
 		];
 		if (state.showBadge)
 			titleRowChildren.push(Keyed("badge", CountBadge(tags.length)));
@@ -181,9 +183,9 @@ class WorkspacePage {
 		var legend = Row([
 			Keyed("preset", explorer.caption('Curve: ${state.curvePreset}')),
 			Keyed("frame", Text("● Frame ms", null, UiExplorer.color(0.24, 0.64, 1.0),
-				TextStyleOverride.text(12.0))),
+				TextStyleOverride.text(Length.rem(0.75)))),
 			Keyed("gpu", Text("● GPU ms", null, UiExplorer.color(0.22, 0.82, 0.54),
-				TextStyleOverride.text(12.0)))
+				TextStyleOverride.text(Length.rem(0.75))))
 		], LayoutStyle {
 			width = LayoutAxis.grow(),
 			direction = LayoutDirection.LeftToRight,
@@ -215,7 +217,7 @@ class WorkspacePage {
 		].join("\n");
 		return Padding(Column([
 			Keyed("head", explorer.heading("Live Property Snapshot")),
-			Keyed("json", Text(snapshot, null, null, TextStyleOverride.text(12.5)))
+			Keyed("json", Text(snapshot, null, null, TextStyleOverride.text(Length.rem(0.78125))))
 		], LayoutStyle {
 			width = LayoutAxis.grow(),
 			height = LayoutAxis.fit(),

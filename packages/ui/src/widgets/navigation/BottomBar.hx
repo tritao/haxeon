@@ -1,5 +1,6 @@
 package haxeon.ui.widgets.navigation;
 import haxeon.ui.CornerRadii;
+import haxeon.ui.Length;
 import haxeon.ui.core.Component;
 import haxeon.ui.core.Handler;
 import haxeon.ui.core.ViewRoot;
@@ -163,11 +164,11 @@ struct BottomBar implements Component implements Equatable {
 			};
 			var badge = NavUi.child(context, "badge", BadgeType, badgeStyle);
 			badge.hitTestSelf = false;
-			badge.add(NavUi.label(context, "count", countText, 10.0, NavUi.white));
+			badge.add(NavUi.label(context, "count", countText, Length.rem(0.625), NavUi.white));
 			iconBox.add(badge);
 		}
 		node.add(iconBox);
-		node.add(NavUi.label(context, "label", item.label, 12.0, foreground));
+		node.add(NavUi.label(context, "label", item.label, Length.rem(0.75), foreground));
 		return node;
 	}
 }

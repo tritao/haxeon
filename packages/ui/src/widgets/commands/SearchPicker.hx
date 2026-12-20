@@ -1,5 +1,6 @@
 package haxeon.ui.widgets.commands;
 
+import haxeon.ui.Length;
 import haxeon.ui.core.Stateful;
 import haxeon.ui.core.ViewRoot;
 import haxeon.ui.style.StyleType;
@@ -182,7 +183,7 @@ struct SearchPicker implements Stateful<SearchPickerState> implements Equatable 
 		var input = TextField(query, value -> {
 			release();
 			model.setQuery(value);
-		}, inputStyle, placeholder, TextStyle(15), tokens.textPrimary, placeholder:,
+		}, inputStyle, placeholder, TextStyle(context.rootSize() * 0.9375), tokens.textPrimary, placeholder:,
 			onSubmit: _ -> {
 			model.navigate(UiKey.Enter, haxeon.ui.core.UiEvent.UiModifier.empty(), 1);
 			onChanged();
@@ -197,7 +198,7 @@ struct SearchPicker implements Stateful<SearchPickerState> implements Equatable 
 		});
 		var inputChildren:Array<Keyed> = [];
 		if (!prefix.isEmpty()) inputChildren.push(Keyed("prefix",
-			Text(prefix, null, tokens.textSecondary, TextStyleOverride.text(15))));
+			Text(prefix, null, tokens.textSecondary, TextStyleOverride.text(Length.rem(0.9375)))));
 		inputChildren.push(Keyed("field", focusedInput));
 		var inputRowStyle = LayoutStyle {
 			width = LayoutAxis.grow(),
@@ -209,7 +210,7 @@ struct SearchPicker implements Stateful<SearchPickerState> implements Equatable 
 		if (model.count() == 0) {
 			listStyle.padding = Insets(10, 6, 10, 6);
 			rows.push(Keyed("empty",
-				Text(emptyText, listStyle, tokens.textSecondary, TextStyleOverride.text(14))));
+				Text(emptyText, listStyle, tokens.textSecondary, TextStyleOverride.text(Length.rem(0.875)))));
 		} else {
 			var _ = state.interactionRevision.value;
 			var hoveredIndex = state.hovered;

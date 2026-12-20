@@ -1,5 +1,6 @@
 package shell;
 
+import haxeon.ui.Length;
 import haxeon.ui.style.StyleType;
 import UiExplorer;
 import haxeon.ui.Insets;
@@ -73,7 +74,7 @@ class ExplorerShell {
 		};
 		var shell = AppShell(shellContent, TopBar.build(explorer),
 			null, null, shellStyle);
-		return DefaultTextStyle(shell, TextStyleOverride.text(15.0));
+		return DefaultTextStyle(shell, TextStyleOverride.text(Length.rem(0.9375)));
 	}
 }
 

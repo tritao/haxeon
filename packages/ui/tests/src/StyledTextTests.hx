@@ -1,3 +1,4 @@
+import haxeon.ui.Length;
 import haxeon.ui.Color;
 import haxeon.ui.FontCollection;
 import haxeon.ui.LayoutFrame;
@@ -106,7 +107,7 @@ private class StyledPage implements View {
 
 	public function build(context:BuildContext):ViewRoot
 		return Column([
-			Keyed("styled", Text(sentence(), null, null, TextStyleOverride.text(20.0))),
+			Keyed("styled", Text(sentence(), null, null, TextStyleOverride.text(Length.px(20.0)))),
 			Keyed("plain", Text(StyledText.of("no ").span(unstyled, "rules").plain(" here"))),
 			Keyed("found", HighlightedText("Read this, then call", mark.value)),
 			Keyed("live", LiveText("live", () -> live.value == 0 ? StyledText.of("zero")

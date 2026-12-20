@@ -1,4 +1,5 @@
 package haxeon.ui.widgets.navigation;
+import haxeon.ui.Length;
 import haxeon.ui.style.StyleIdentity;
 import haxeon.ui.style.StyleType;
 
@@ -47,8 +48,8 @@ internal class NavUi {
 	}
 
 	/** A single-line text node built under its own sub-scope. */
-	public static function label(context:BuildContext, local:String, value:String, size:Float, color:Color,
-			?letterSpacing:Float):RenderNode {
+	public static function label(context:BuildContext, local:String, value:String, size:Length, color:Color,
+			?letterSpacing:Length):RenderNode {
 		return context.withSlot(Key(local), () -> {
 			var textOverride = TextStyleOverride(null, size, letterSpacing);
 			return Text(value, null, color, textOverride).makeNode(context);

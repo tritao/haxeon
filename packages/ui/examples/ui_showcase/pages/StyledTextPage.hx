@@ -5,6 +5,7 @@ import haxeon.ui.Color;
 import haxeon.ui.FontCollection.FontFamily;
 import haxeon.ui.LayoutAxis;
 import haxeon.ui.LayoutStyle;
+import haxeon.ui.Length;
 import haxeon.ui.StyledText;
 import haxeon.ui.TextStyle;
 import haxeon.ui.core.TextStyleOverride;
@@ -63,7 +64,7 @@ class StyledTextPage {
 				paragraphStyle(), null, null, null, target -> explorer.state.styledLastLink = 'Followed: $target')),
 			explorer.keyed("followed", explorer.caption(explorer.state.styledLastLink)),
 			explorer.keyed("local", paragraph(StyledText.of("A span can change its own style: ")
-				.styled("larger", TextStyleOverride.text(22.0)).plain(", ")
+				.styled("larger", TextStyleOverride.text(Length.rem(1.375))).plain(", ")
 				.styled("tinted", TextStyleOverride.foreground(Color.rgba(0.20, 0.70, 0.55, 1.0)))
 				.plain(" or ").spanOf([Text.StrongClass, Text.EmphasisClass], "both bold and italic").plain(".")))
 		])));
@@ -80,10 +81,10 @@ class StyledTextPage {
 					.icon(IconName.Plus, "add", TextStyleOverride.foreground(Color.rgba(0.20, 0.70, 0.55, 1.0)))
 					.plain(" adds, a larger ")
 					.icon(IconName.Close, "close",
-					new TextStyleOverride(null, 30.0, null, null, null, null, null, null, null,
+					new TextStyleOverride(null, Length.rem(1.875), null, null, null, null, null, null, null,
 					Color.rgba(0.88, 0.30, 0.30, 1.0)))
 					.plain(" closes, and ").icon(IconName.ChevronRight).link("one leads on", "icons"),
-					paragraphStyle(), null, TextStyleOverride.text(20.0), null,
+					paragraphStyle(), null, TextStyleOverride.text(Length.rem(1.25)), null,
 					target -> explorer.state.styledLastLink = 'Followed: $target'))
 			])),
 			explorer.keyed("search", explorer.panel("styled-search-card", [
@@ -116,7 +117,7 @@ class StyledTextPage {
 			.plain(" and ")
 			.span(Text.CodeClass, "paint()")
 			.plain(" share one cached line layout. Inline overrides like ")
-			.styled("larger type", TextStyleOverride.text(19.0))
+			.styled("larger type", TextStyleOverride.text(Length.rem(1.1875)))
 			.plain(" or ")
 			.styled("semantic accents", TextStyleOverride.foreground(Color.rgba(0.18, 0.56, 0.86, 1.0)))
 			.plain(" align cleanly on the same baseline alongside interactive ")
@@ -152,7 +153,7 @@ class StyledTextPage {
 			text = switch (index + shift) % 6 {
 				case 0: text.plain(word);
 				case 1: text.span(Text.StrongClass, word);
-				case 2: text.styled(word, TextStyleOverride.text(13.0 + (index + shift) % 4 * 3.0));
+				case 2: text.styled(word, TextStyleOverride.text(Length.rem(0.8125 + (index + shift) % 4 * 0.1875)));
 				case 3: text.span(Text.EmphasisClass, word);
 				case 4: text.span(Text.CodeClass, word);
 				case _: text.span(Text.LinkClass, word);

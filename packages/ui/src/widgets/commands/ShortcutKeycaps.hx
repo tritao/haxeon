@@ -1,5 +1,6 @@
 package haxeon.ui.widgets.commands;
 import haxeon.ui.CornerRadii;
+import haxeon.ui.Length;
 import haxeon.ui.core.ViewRoot;
 
 import haxeon.ui.Color;
@@ -29,7 +30,7 @@ struct ShortcutKeycaps implements View implements Equatable {
 		var color = selected ? context.theme.tokens.textOnAccent : context.theme.tokens.textSecondary;
 		for (alternative in shortcut.split(",")) {
 			if (children.length > 0) children.push(Keyed("or-" + children.length,
-				Text("or", null, color, TextStyleOverride.text(11.0))));
+				Text("or", null, color, TextStyleOverride.text(Length.rem(0.6875)))));
 			var chords = whitespacePattern.split(alternative.trim());
 			for (chord in chords) {
 				if (chord.isEmpty()) continue;
@@ -43,7 +44,7 @@ struct ShortcutKeycaps implements View implements Equatable {
 				for (key in keys) {
 					if (key.isEmpty()) continue;
 					if (caps.length > 0) caps.push(Keyed("plus-" + caps.length,
-						Text("+", null, color, TextStyleOverride.text(11.0))));
+						Text("+", null, color, TextStyleOverride.text(Length.rem(0.6875)))));
 					caps.push(Keyed("key-" + caps.length, ShortcutKeycap(key, selected)));
 				}
 				var chordStyle = LayoutStyle {childGap = 4.0, childAlignY = LayoutAlignmentY.Center};
@@ -93,9 +94,9 @@ private struct ShortcutKeycap implements View implements Equatable {
 		var content:View = arrow == null ? Text(label,
 			null,
 			foreground,
-			TextStyleOverride(null, 12.0, null, null, null, haxeon.ui.TextStyle.TextWrap.None,
+			TextStyleOverride(null, Length.rem(0.75), null, null, null, haxeon.ui.TextStyle.TextWrap.None,
 			haxeon.ui.TextStyle.TextAlignment.Center,
-			16.0))
+			Length.rem(1.0)))
 			: haxeon.ui.widgets.Icon(arrow,
 			14.0,
 			foreground);

@@ -1,6 +1,7 @@
 package haxeon.ui.widgets.overlays;
 
 import haxeon.ui.CornerRadii;
+import haxeon.ui.Length;
 import haxeon.ui.style.StyleType;
 
 import haxeon.ui.core.Handler;
@@ -133,7 +134,7 @@ struct Menu implements Stateful<MenuState> implements Equatable {
 				};
 				children.push(Keyed(item.key,
 					Text(item.label, headingStyle, context.theme.tokens.textSecondary,
-					TextStyleOverride.text(11.0))));
+					TextStyleOverride.text(Length.rem(0.6875)))));
 				continue;
 			}
 			// Measurement consumes only padding and typography. Button row gap/direction/alignment do not

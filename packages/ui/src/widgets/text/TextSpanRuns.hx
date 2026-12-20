@@ -49,7 +49,7 @@ internal final class TextSpanRuns {
 			if (span.link != null && links != null) states = context.spanStates(links[link++].id, span.identity);
 			var resolved = resolve(span.identity, states);
 			var local = span.style;
-			var style = local == null ? resolved.text : local.applyText(resolved.text);
+			var style = local == null ? resolved.text : local.applyText(resolved.text, context.rootSize());
 			var color = local != null && local.color != null ? local.color : resolved.color;
 			if (span.icon != null) {
 				// An icon draws itself in its span's color; the character it stands as paints nothing.

@@ -1,5 +1,6 @@
 // The smoke opens windows and native surfaces, which a Wasm test run has none of.
 #if !wasm
+import haxeon.ui.Length;
 import haxeon.ui.CornerRadii;
 import haxeon.ui.style.StyleType;
 import haxeon.ui.widgets.text.TextField.TextFieldState;
@@ -804,9 +805,10 @@ class FrameworkSmoke {
 
 	public static function checkTextAndGeometry():Int {
 		var originalText = new TextStyle(16.0), originalParagraph = new ParagraphStyle(TextWrap.WordCharacter);
-		var typographyOverride = new TextStyleOverride(null, 20.0, null, null, null, TextWrap.None, null, 0.0);
-		var mergedText = typographyOverride.applyText(originalText);
-		var mergedParagraph = typographyOverride.applyParagraph(originalParagraph);
+		var typographyOverride = new TextStyleOverride(null, Length.px(20.0), null, null, null, TextWrap.None, null,
+			Length.px(0.0));
+		var mergedText = typographyOverride.applyText(originalText, 16.0);
+		var mergedParagraph = typographyOverride.applyParagraph(originalParagraph, mergedText.fontSize, 16.0);
 		var replacementText = originalText.withFontSize(30.0);
 		var replacementParagraph = originalParagraph.withWrap(TextWrap.Word);
 		if (replacementText.fontSize != 30.0
@@ -4043,13 +4045,14 @@ class FrameworkSmoke {
 			throw new Exception('A local split did not keep its dragged extent: ${localSemantics.numericValue}, ${localTrailing.width}');
 		var inheritedColor = Color.rgba(0.24, 0.31, 0.42, 1.0);
 		var nestedColor = Color.rgba(0.76, 0.42, 0.18, 1.0);
-		var outerStyle = TextStyleOverride.combine(TextStyleOverride.text(22.0, 1.25, inheritedColor),
-			TextStyleOverride.paragraph(null, TextAlignment.Center, 30.0, TextDirection.Rtl));
+		var outerStyle = TextStyleOverride.combine(TextStyleOverride.text(Length.px(22.0), Length.px(1.25),
+			inheritedColor),
+			TextStyleOverride.paragraph(null, TextAlignment.Center, Length.px(30.0), TextDirection.Rtl));
 		if (outerStyle == null) throw new Exception("Combining two text style overrides gave none");
 		var typography = new DefaultTextStyle(new Column([
 			new Keyed("outer", new Text("Outer")),
 			new Keyed("nested",
-				new DefaultTextStyle(new Text("Nested"), TextStyleOverride.text(28.0, null, nestedColor))),
+				new DefaultTextStyle(new Text("Nested"), TextStyleOverride.text(Length.px(28.0), null, nestedColor))),
 			new Keyed("after", new Text("After"))
 		]), outerStyle);
 		var typographyRoot = context.submit(typography, new LayoutFrame(320.0, 192.0));
@@ -4065,10 +4068,12 @@ class FrameworkSmoke {
 			!= TextAlignment.Center || nestedText.textColor != nestedColor
 			|| afterText.textStyle.fontSize != 22.0 || afterText.textColor != inheritedColor) return 215;
 		var inheritedField = new TextField("edit");
-		var inheritedFieldRoot = context.submit(new DefaultTextStyle(inheritedField, TextStyleOverride.text(19.0)),
+		var inheritedFieldRoot = context.submit(new DefaultTextStyle(inheritedField,
+			TextStyleOverride.text(Length.px(19.0))),
 			new LayoutFrame(320.0, 192.0));
 		if (inheritedFieldRoot.children[0].children[0].textStyle.fontSize != 19.0) return 216;
-		inheritedFieldRoot = context.submit(new DefaultTextStyle(inheritedField, TextStyleOverride.text(23.0)),
+		inheritedFieldRoot = context.submit(new DefaultTextStyle(inheritedField,
+			TextStyleOverride.text(Length.px(23.0))),
 			new LayoutFrame(320.0, 192.0));
 		var inheritedEditorState:TextFieldState = context.mountState(inheritedFieldRoot.id, TextFieldState);
 		var inheritedEditor:TextEditorState = cast inheritedEditorState.editor;

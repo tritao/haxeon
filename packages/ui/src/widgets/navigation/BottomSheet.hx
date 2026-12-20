@@ -1,5 +1,6 @@
 package haxeon.ui.widgets.navigation;
 import haxeon.ui.CornerRadii;
+import haxeon.ui.Length;
 import haxeon.ui.core.Child;
 import haxeon.ui.core.Handler;
 import haxeon.ui.core.ViewRoot;
@@ -184,7 +185,7 @@ struct BottomSheet implements Stateful<SheetMotion> implements Equatable {
 		if (!title.isEmpty()) {
 			var titleRow = LayoutStyle {width = LayoutAxis.grow(), padding = Insets(16.0, 0.0, 16.0, 10.0)};
 			var row = NavUi.child(context, "title-row", TitleType, titleRow);
-			var heading = NavUi.label(context, "title", title, 17.0, NavUi.text);
+			var heading = NavUi.label(context, "title", title, Length.rem(1.0625), NavUi.text);
 			heading.semantics = Semantics(AccessibilityRole.Heading, title);
 			row.add(heading);
 			panel.add(row);

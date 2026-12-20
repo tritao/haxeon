@@ -1,9 +1,11 @@
 package haxeon.ui.docking;
 import haxeon.ui.core.ViewRoot;
 import haxeon.ui.style.StyleIdentity;
+import haxeon.ui.style.StyleTarget;
 import haxeon.ui.style.StyleType;
 
 import haxeon.ui.widgets.Keyed;
+import haxeon.ui.widgets.controls.Button;
 import haxeon.ui.widgets.controls.Tabs;
 import haxeon.ui.widgets.layout.Column;
 import haxeon.ui.widgets.layout.SizedBox;
@@ -380,12 +382,15 @@ private class DockWorkspaceBuild {
 		};
 	}
 
+	static final TabHeaderTarget = StyleTarget(Button.Kind, null, [Tabs.HeaderClass]);
+
 	function tabLabelWidth(label:String, context:BuildContext, labelWidths:DockTextWidthCache):Float {
 		var fonts = context.fonts;
 		if (fonts == null) return label.codePointCount() * 8.0;
-		var style = context.resolveStyle(Text.roleTarget(TextRole.Button), null);
-		return labelWidths.measure(fonts, label, style.textStyle().withFontSize(context.theme.tokens.tabHeaderFontSize),
-			style.paragraphStyle());
+		// The label as a tab header styles it, so its rules' sizes and units count as they do on screen.
+		var header = context.resolveStyle(TabHeaderTarget, null);
+		var style = context.resolveStyle(Text.roleTarget(TextRole.Button), null, null, header);
+		return labelWidths.measure(fonts, label, style.textStyle(), style.paragraphStyle());
 	}
 
 	function hasPresentedPanel(node:DockNode):Bool {

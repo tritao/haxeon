@@ -6,6 +6,7 @@ import haxeon.ui.CornerRadii;
 import haxeon.ui.Insets;
 import haxeon.ui.LayoutAxis;
 import haxeon.ui.LayoutStyle;
+import haxeon.ui.Length;
 import haxeon.ui.TextStyle;
 import haxeon.ui.core.BuildContext;
 import haxeon.ui.core.Command;
@@ -152,7 +153,7 @@ class CommandsPage {
 			};
 			rows.push(explorer.keyed('keycap-row-$index', Row([
 				Keyed("label", Text(sample.label, LayoutStyle {width = LayoutAxis.grow()}, textColor,
-					TextStyleOverride.text(13.0))),
+					TextStyleOverride.text(Length.rem(0.8125)))),
 				Keyed("caps", ShortcutKeycaps(sample.chord, sample.selected))
 			], rowStyle)));
 		}
@@ -254,7 +255,8 @@ class CommandsPage {
 			var count = state.logEntries.length.min(8);
 			for (index in 0...count) {
 				var entry = state.logEntries[index];
-				logRows.push(explorer.keyed('log-$index', Text(entry, null, null, TextStyleOverride.text(12.5))));
+				logRows.push(explorer.keyed('log-$index',
+					Text(entry, null, null, TextStyleOverride.text(Length.rem(0.78125)))));
 			}
 		}
 
@@ -414,7 +416,7 @@ private class CommandDemoPickerModel implements SearchPickerModel {
 		};
 		var children:Array<Keyed> = [
 			Keyed("label", Text(cmd.label, LayoutStyle {width = LayoutAxis.grow()}, fg,
-				TextStyleOverride.text(13.0)))
+				TextStyleOverride.text(Length.rem(0.8125))))
 		];
 		var shortcuts = state.registry.shortcutsFor(cmd.id);
 		if (shortcuts.length > 0)

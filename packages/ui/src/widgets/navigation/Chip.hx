@@ -1,5 +1,6 @@
 package haxeon.ui.widgets.navigation;
 import haxeon.ui.CornerRadii;
+import haxeon.ui.Length;
 import haxeon.ui.core.Component;
 import haxeon.ui.core.Handler;
 import haxeon.ui.core.ViewRoot;
@@ -90,7 +91,7 @@ struct Chip implements Component implements Equatable {
 		node.onActivate((_:UiEvent) -> onClick.call());
 
 		var foreground = active ? NavUi.white : NavUi.text;
-		node.add(NavUi.label(context, "label", label, 14.0, foreground));
+		node.add(NavUi.label(context, "label", label, Length.rem(0.875), foreground));
 		if (chevron) node.add(context.buildKeyed(Key("trailing"), Icon(IconName.ChevronDown, 14.0, foreground)));
 		var clearAction = onClear;
 		if (clearAction != null) {

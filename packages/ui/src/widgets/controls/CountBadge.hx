@@ -1,5 +1,6 @@
 package haxeon.ui.widgets.controls;
 import haxeon.ui.CornerRadii;
+import haxeon.ui.Length;
 import haxeon.ui.core.ViewRoot;
 import haxeon.ui.style.StyleIdentity;
 import haxeon.ui.style.StyleType;
@@ -39,7 +40,8 @@ struct CountBadge implements View implements Equatable {
 		node.add(Text('$count',
 			null,
 			context.theme.tokens.textPrimary,
-			TextStyleOverride(null, 11, null, null, null, haxeon.ui.TextStyle.TextWrap.None)).build(context));
+			TextStyleOverride(null, Length.rem(0.6875), null, null, null,
+			haxeon.ui.TextStyle.TextWrap.None)).build(context));
 		node.walk(child -> child.hitTestSelf = false);
 		return node;
 	}

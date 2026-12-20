@@ -5,10 +5,13 @@ import haxeon.ui.LayoutAxis;
 import haxeon.ui.LayoutFrame;
 import haxeon.ui.LayoutSession;
 import haxeon.ui.LayoutStyle;
+import haxeon.ui.Length;
 import haxeon.ui.LengthUnit;
+import haxeon.ui.StyledText;
 import haxeon.ui.animation.AnimationController.Easing;
 import haxeon.ui.animation.AnimationScheduler;
 import haxeon.ui.core.RenderNode;
+import haxeon.ui.core.TextStyleOverride;
 import haxeon.ui.core.UiContext;
 import haxeon.ui.core.View;
 import haxeon.ui.style.ComputedStyle;
@@ -21,6 +24,7 @@ import haxeon.ui.style.StyleTarget;
 import haxeon.ui.style.StyleValue;
 import haxeon.ui.widgets.Keyed;
 import haxeon.ui.widgets.layout.Column;
+import haxeon.ui.widgets.text.DefaultTextStyle;
 import haxeon.ui.widgets.text.Text;
 
 // Lays text out with NativeKit UI's fonts; a Wasm test run has no native libraries.
@@ -152,5 +156,54 @@ function fonts():FontCollection {
 	scheduler.advance(0.1);
 	var settled = resolver.resolve(hovered, null, sheet);
 	near(settled.getRadii(StyleProperty.Radius).topLeft, 20, "radius at the end");
+}
+/** Every way to give a font size, in rems or ems, follows the user's text size once; retained frames match full ones. */
+@:test function fontSizesFollowTheTextScaleOnce():Void {
+	var fonts = fonts();
+	defer fonts.dispose();
+	var ui = UiContext(LayoutSession.create(), fonts);
+	function build():View
+		return Column([
+			Keyed("rem", Text("rem", null, null, TextStyleOverride.text(Length.rem(1.5)))),
+			Keyed("em", Text("em", null, null, TextStyleOverride.text(Length.em(2.0), Length.em(0.25)))),
+			Keyed("subtree", DefaultTextStyle(Text("subtree"), TextStyleOverride.text(Length.rem(0.75)))),
+			Keyed("nested", DefaultTextStyle(Text("nested", null, null, TextStyleOverride.text(Length.em(2.0))),
+				TextStyleOverride.text(Length.rem(0.5)))),
+			Keyed("span", Text(StyledText.of("a ").styled("span", TextStyleOverride.text(Length.rem(2.0)))))
+		]);
+	var frame = LayoutFrame(600, 400);
+	var bodySize = 0.0;
+	function check(scale:Float):Void {
+		ui.buildContext.environment.textScale = scale;
+		ui.submit(KeyedRoot("sizes", build), frame);
+		if (ui.verifyRetention(frame) != null)
+			throw Exception('a retained frame at text scale $scale differs from a full one');
+		var root = ui.root;
+		if (root == null) throw Exception("no root");
+		var found:Map<String, RenderNode> = Map();
+		root.walk(node -> if (node.text != "") found.set(node.text, node));
+		function size(text:String):Float {
+			var node = found.get(text);
+			if (node == null) throw Exception('no $text');
+			return node.textStyle.fontSize;
+		}
+		var rem = 16.0 * scale;
+		near(size("rem"), 1.5 * rem, 'a size in rems at $scale');
+		near(size("em"), 2.0 * bodySize, 'a size in ems of the body size at $scale');
+		var em = found.get("em");
+		near(em == null ? -1.0 : em.textStyle.letterSpacing, 0.5 * bodySize,
+			'letter spacing in ems of the size it lands on at $scale');
+		near(size("subtree"), 0.75 * rem, 'a subtree in rems at $scale');
+		near(size("nested"), rem, 'ems inside a subtree in rems at $scale');
+		var span = found.get("a span");
+		var runs = span == null ? null : span.textRuns;
+		if (runs == null || runs.shaping == null) throw Exception("no span runs");
+		near(runs.shaping[runs.shaping.length - 1].style.fontSize, 2.0 * rem, 'a span in rems at $scale');
+	}
+	// The theme's body size stays in pixels until its tokens move to rems.
+	bodySize = 16.0;
+	check(1.0);
+	check(1.5);
+	check(1.0);
 }
 #end

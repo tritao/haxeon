@@ -163,14 +163,16 @@ struct Text implements View implements Equatable {
 		var identity = roleIdentity(role);
 		var computed = parent != null ? context.resolveStyledUnder(parent, node.id, identity, null, null, local)
 			: context.resolveStyled(node.id, identity, null, null, local);
-		return applyText(node, computed, textStyle);
+		return applyText(context, node, computed, textStyle);
 	}
 
-	static function applyText(node:RenderNode, computed:ComputedStyle, textStyle:Null<TextStyleOverride>):RenderNode {
+	static function applyText(context:BuildContext, node:RenderNode, computed:ComputedStyle,
+			textStyle:Null<TextStyleOverride>):RenderNode {
 		var text = computed.textStyle(), paragraph = computed.paragraphStyle();
 		if (textStyle != null) {
-			text = textStyle.applyText(text);
-			paragraph = textStyle.applyParagraph(paragraph);
+			var rootSize = context.rootSize();
+			text = textStyle.applyText(text, rootSize);
+			paragraph = textStyle.applyParagraph(paragraph, text.fontSize, rootSize);
 		}
 		return node.applyTextComponents(text, paragraph, computed.getColor(StyleProperty.TextColor));
 	}
@@ -246,7 +248,7 @@ struct Text implements View implements Equatable {
 			: context.createResolvedNode(id, LayoutVisualKind.Text, nodeStyle);
 		context.applyStyledFlags(node, identity, computed);
 		node.text = value.text;
-		applyText(node, computed, textStyle);
+		applyText(context, node, computed, textStyle);
 		if (live) {
 			var liveNode:LiveTextNode = cast node;
 			liveNode.styleSpans(spanRuns(context, node, computed), value);

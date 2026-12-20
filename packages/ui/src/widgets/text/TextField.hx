@@ -1,5 +1,6 @@
 package haxeon.ui.widgets.text;
 import haxeon.ui.CornerRadii;
+import haxeon.ui.Length;
 import haxeon.ui.core.Builder;
 import haxeon.ui.core.Child;
 import haxeon.ui.core.Handler;
@@ -559,8 +560,8 @@ struct TextField implements Stateful<TextFieldState> implements Equatable {
 		if (showEllipsis) textNode = MiddleEllipsisText(editor.text,
 			false,
 			TextStyleOverride(textNodeTextStyle.font,
-			textNodeTextStyle.fontSize,
-			textNodeTextStyle.letterSpacing,
+			Length.px(textNodeTextStyle.fontSize),
+			Length.px(textNodeTextStyle.letterSpacing),
 			textNodeTextStyle.fontWeight,
 			textNodeTextStyle.fontStyle,
 			TextWrap.None,

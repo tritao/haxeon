@@ -3,6 +3,7 @@ import haxeon.ui.LayoutAxis;
 import haxeon.ui.LayoutFrame;
 import haxeon.ui.LayoutSession;
 import haxeon.ui.LayoutStyle;
+import haxeon.ui.Length;
 import haxeon.ui.StyledText;
 import haxeon.ui.core.BuildContext;
 import haxeon.ui.core.TextStyleOverride;
@@ -29,7 +30,8 @@ private class IconPage implements View {
 		return Column([
 			Keyed("iconed", Text(StyledText.of("Find ").icon(IconName.Search, "search").plain(" or add ")
 				.icon(IconName.Plus).plain(" here"), LayoutStyle {width = LayoutAxis.fixed(400)})),
-			Keyed("large", Text(StyledText.of("Big ").icon(IconName.Plus, null, new TextStyleOverride(null, 32.0))
+			Keyed("large",
+				Text(StyledText.of("Big ").icon(IconName.Plus, null, new TextStyleOverride(null, Length.px(32.0)))
 				.plain(" icon"), LayoutStyle {width = LayoutAxis.fixed(400)})),
 			Keyed("cut", MiddleEllipsisText(StyledText.of("A long label that ends in an icon ").icon(IconName.Close),
 				false))

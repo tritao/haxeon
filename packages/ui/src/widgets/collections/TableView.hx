@@ -1,5 +1,6 @@
 package haxeon.ui.widgets.collections;
 
+import haxeon.ui.Length;
 import haxeon.ui.core.ViewRoot;
 import haxeon.ui.style.StyleType;
 
@@ -555,11 +556,11 @@ private struct TableHeaderCell implements Stateful<TableColumnResizeState> imple
 		var labelChildren:Array<Keyed> = [
 			Keyed("label", Text(column.label, null,
 				isSorted ? tokens.textPrimary : tokens.textSecondary,
-				TextStyleOverride.text(12.0, fontWeight: FontWeight.SemiBold)))
+				TextStyleOverride.text(Length.rem(0.75), fontWeight: FontWeight.SemiBold)))
 		];
 		if (isSorted)
 			labelChildren.push(Keyed("sort", Text(sortSuffix, null, tokens.accent,
-				TextStyleOverride.text(12.0, fontWeight: FontWeight.SemiBold))));
+				TextStyleOverride.text(Length.rem(0.75), fontWeight: FontWeight.SemiBold))));
 		node.add(context.buildKeyed(Key("content"), Row(labelChildren, labelRowStyle)));
 		if (showDivider) {
 			var grip = context.createNode(context.rootId("table-header-divider"), LayoutVisualKind.Box, LayoutStyle {

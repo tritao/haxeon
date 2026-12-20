@@ -1,5 +1,6 @@
 package haxeon.ui.widgets.navigation;
 import haxeon.ui.CornerRadii;
+import haxeon.ui.Length;
 import haxeon.ui.core.Handler;
 import haxeon.ui.core.Stateful;
 import haxeon.ui.core.View;
@@ -147,7 +148,7 @@ struct ChoiceList implements Stateful<ChoiceListState> implements Equatable {
 		if (shown == 0) {
 			var emptyStyle = LayoutStyle {width = LayoutAxis.grow(), padding = Insets(16.0, 16.0, 16.0, 16.0)};
 			var empty = NavUi.child(context, "empty", EmptyType, emptyStyle);
-			empty.add(NavUi.label(context, "text", "No matches", 14.0, NavUi.secondary));
+			empty.add(NavUi.label(context, "text", "No matches", Length.rem(0.875), NavUi.secondary));
 			list.add(empty);
 		}
 		var maxHeight = maxListHeight != null ? maxListHeight.max(60.0) : (context.viewportHeight * 0.55).max(160.0);
@@ -189,10 +190,11 @@ struct ChoiceList implements Stateful<ChoiceListState> implements Equatable {
 			childGap = 2.0
 		};
 		var texts = NavUi.child(context, "texts", ChoiceRowTextType, textStyle);
-		texts.add(NavUi.label(context, "label", item.label, 16.0, chosen && !multi ? NavUi.accent : NavUi.text));
+		texts.add(NavUi.label(context, "label", item.label, Length.rem(1.0),
+			chosen && !multi ? NavUi.accent : NavUi.text));
 		var detail = item.detail;
 		if (detail != null && !detail.isEmpty())
-			texts.add(NavUi.label(context, "detail", detail, 13.0, NavUi.secondary));
+			texts.add(NavUi.label(context, "detail", detail, Length.rem(0.8125), NavUi.secondary));
 		row.add(texts);
 
 		if (!multi && chosen)

@@ -6,6 +6,7 @@ import haxeon.ui.CornerRadii;
 import haxeon.ui.Insets;
 import haxeon.ui.LayoutAxis;
 import haxeon.ui.LayoutStyle;
+import haxeon.ui.Length;
 import haxeon.ui.TextStyle;
 import haxeon.ui.core.BuildContext;
 import haxeon.ui.core.Component;
@@ -148,8 +149,8 @@ class ListsPage {
 					? UiExplorer.color(0.96, 0.97, 0.99) : UiExplorer.color(0.10, 0.13, 0.19))
 			};
 			var overrideStyle = column.key == "name"
-				? TextStyleOverride.text(13.0, fontWeight: haxeon.ui.TextStyle.FontWeight.Medium)
-				: TextStyleOverride.text(13.0);
+				? TextStyleOverride.text(Length.rem(0.8125), fontWeight: haxeon.ui.TextStyle.FontWeight.Medium)
+				: TextStyleOverride.text(Length.rem(0.8125));
 			return Text(textValue, cellStyle, color, overrideStyle);
 		}, viewportStyle, row -> sorted[row].name, null, 720.0, 340.0, 36.0,
 			state.tableSelectedRow, row -> {
@@ -258,7 +259,7 @@ class ListsPage {
 			var tile = Column([
 				Keyed("head", Row([
 					Keyed("dot", Padding(Text(""), Insets(0.0, 0.0, 0.0, 0.0), swatchStyle)),
-					Keyed("title", Text('Tile #${idx + 1}', null, null, TextStyleOverride.text(13.0)))
+					Keyed("title", Text('Tile #${idx + 1}', null, null, TextStyleOverride.text(Length.rem(0.8125))))
 				], LayoutStyle {
 					width = LayoutAxis.grow(),
 					direction = LayoutDirection.LeftToRight,
@@ -474,12 +475,12 @@ private class ShowcaseListModel implements ListViewModel {
 		var titleStyle = LayoutStyle {width = LayoutAxis.grow()};
 		return Row([
 			Keyed("badge", Padding(Text(badgeText, null, UiExplorer.color(1.0, 1.0, 1.0),
-				TextStyleOverride(null, 10.0, null, null, null, TextWrap.None)),
+				TextStyleOverride(null, Length.rem(0.625), null, null, null, TextWrap.None)),
 				Insets(0.0, 0.0, 0.0, 0.0), badgeStyle)),
 			Keyed("title", Text('ROW ${index + 1}  ·  Worker shard ${index % 64}', titleStyle, null,
-				TextStyleOverride(null, 13.0, null, null, null, TextWrap.None))),
+				TextStyleOverride(null, Length.rem(0.8125), null, null, null, TextWrap.None))),
 			Keyed("meta", Text('${((index * 17) % 90) + 10} µs', null, explorer.paletteMuted(),
-				TextStyleOverride(null, 11.0, null, null, null, TextWrap.None)))
+				TextStyleOverride(null, Length.rem(0.6875), null, null, null, TextWrap.None)))
 		], rowStyle);
 	}
 
@@ -592,7 +593,7 @@ private class ProjectTreeModel implements TreeViewModel {
 			: explorer.paletteMuted();
 		return Row([
 			Keyed("icon", Icon(icon, 14.0, iconColor)),
-			Keyed("label", Text(label, null, null, TextStyleOverride.text(13.0)))
+			Keyed("label", Text(label, null, null, TextStyleOverride.text(Length.rem(0.8125))))
 		], LayoutStyle {
 			width = LayoutAxis.grow(),
 			height = LayoutAxis.fixed(28.0),

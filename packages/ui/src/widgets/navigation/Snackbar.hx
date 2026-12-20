@@ -1,5 +1,6 @@
 package haxeon.ui.widgets.navigation;
 import haxeon.ui.CornerRadii;
+import haxeon.ui.Length;
 import haxeon.ui.core.Component;
 import haxeon.ui.core.Handler;
 import haxeon.ui.core.ViewRoot;
@@ -66,7 +67,7 @@ struct Snackbar implements Component implements Equatable {
 		rootStyle.radius = CornerRadii.all(8.0);
 		var node = NavUi.box(context, id, Kind, styleId, rootStyle);
 		node.semantics = Semantics(AccessibilityRole.Group, text);
-		var message = NavUi.label(context, "text", text, 14.0, NavUi.white);
+		var message = NavUi.label(context, "text", text, Length.rem(0.875), NavUi.white);
 		var messageStyle = message.style;
 		messageStyle.width = LayoutAxis.grow();
 		message.style = messageStyle;
@@ -92,7 +93,7 @@ struct Snackbar implements Component implements Equatable {
 						if (handler != null) handler();
 					});
 				}
-				button.add(NavUi.label(context, "label", actionLabel, 14.0, NavUi.rgb(0x9db4ff)));
+				button.add(NavUi.label(context, "label", actionLabel, Length.rem(0.875), NavUi.rgb(0x9db4ff)));
 				return button;
 			});
 			node.add(action);

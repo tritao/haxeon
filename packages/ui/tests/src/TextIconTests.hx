@@ -1,4 +1,5 @@
 import haxeon.ui.Color;
+import haxeon.ui.Length;
 import haxeon.ui.core.BuildContext;
 import haxeon.ui.core.Key;
 import haxeon.ui.core.RenderNode;
@@ -37,7 +38,7 @@ import std.test.Expect;
 
 	var blue = Color.fromBytes(0, 0, 255);
 	var local = context.buildKeyed(new Key("local"), new Text("local", null, blue,
-		TextStyleOverride.text(18.0, 2.0, Color.fromBytes(255, 0, 0)))).node();
+		TextStyleOverride.text(Length.px(18.0), Length.px(2.0), Color.fromBytes(255, 0, 0)))).node();
 	if (local.textStyle.fontSize != 18.0 || local.textStyle.letterSpacing != 2.0
 		|| local.textColor.blue != 1.0 || local.textColor.red != 0.0) return Expect.fail("check 3");
 
