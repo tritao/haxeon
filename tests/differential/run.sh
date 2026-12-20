@@ -378,6 +378,7 @@ in_background run_known_divergence lambda-unfixed-before-call
 in_background run_case callback-result-structure-variable 0
 in_background run_case callback-result-left-open 0
 in_background run_case callback-result-typedef-parameter 0
+in_background run_case typedef-generic-qualifier 0
 in_background run_case callback-result-declared-void 0
 in_background run_case generic-empty-literal-arguments 0
 # `value.match(pattern)`: a switch with one case that binds no names, as in Haxe.

@@ -799,43 +799,89 @@ class DeclarationIndex {
 		return resolveInner(type, span == null ? fallbackSpan : span, null,
 			substitutions == null ? noSubstitutions : substitutions, span == null);
 
-	/** Resolve a constructor qualifier through typedefs, preserving bound enum arguments. */
+	/**
+	 * Resolve a constructor qualifier through typedefs, preserving bound enum arguments. A generic typedef
+	 * (`typedef Choice<T> = Option<T>`) is followed to the enum it names instead: its constructors take their arguments as the
+	 * enum's own do.
+	 */
 	public function enumQualifierType(name:String):Null<CompilerType> {
-		var entry = typeEntry(name);
-		if (entry == null) {
-			readShape(name);
-			return null;
+		var current = name, followed:Null<Map<String, Bool>> = null;
+		while (true) {
+			var entry = typeEntry(current);
+			if (entry == null) {
+				readShape(current);
+				return null;
+			}
+			entry.recordShape(reads, current);
+			switch entry.kind {
+				case EnumType(_):
+					return entry.bareNominal(current, NominalKind.Enum);
+				case AliasType(alias) if (alias.typeParameters.length != 0):
+					var target = aliasTarget(alias);
+					if (target == null)
+						return null;
+					followed = follow(followed, current, target);
+					if (followed == null)
+						return null;
+					current = target;
+				case AliasType(alias):
+					var resolved = resolve(NamedType(current), alias.span);
+					return switch resolved {
+						case TInstance(Enum, _, _): resolved;
+						case _: null;
+					};
+				default:
+					return null;
+			}
 		}
-		entry.recordShape(reads, name);
-		return switch entry.kind {
-			case EnumType(_): entry.bareNominal(name, NominalKind.Enum);
-			case AliasType(alias):
-				var resolved = resolve(NamedType(name), alias.span);
-				switch resolved {
-					case TInstance(Enum, _, _): resolved;
-					case _: null;
-				};
-			default: null;
-		};
 	}
 
-	/** The enum abstract `name` declares or, through typedefs, names; values are reached through either, as in Haxe. */
+	/**
+	 * The enum abstract `name` declares or, through typedefs, names; values are reached through either, as in Haxe. A typedef is
+	 * followed to the declaration it names, not resolved: a generic one (`typedef Rest<T> = std.Rest<T>`) names its statics
+	 * without type arguments.
+	 */
 	public function enumAbstractQualifier(name:String):Null<String> {
-		var entry = typeEntry(name);
-		if (entry == null) {
-			readShape(name);
-			return null;
+		var current = name, followed:Null<Map<String, Bool>> = null;
+		while (true) {
+			var entry = typeEntry(current);
+			if (entry == null) {
+				readShape(current);
+				return null;
+			}
+			entry.recordShape(reads, current);
+			switch entry.kind {
+				case AbstractType(decl) if (decl.values != null):
+					return current;
+				case AliasType(alias):
+					var target = aliasTarget(alias);
+					if (target == null)
+						return null;
+					followed = follow(followed, current, target);
+					if (followed == null)
+						return null;
+					current = target;
+				default:
+					return null;
+			}
 		}
-		entry.recordShape(reads, name);
-		return switch entry.kind {
-			case AbstractType(decl) if (decl.values != null): name;
-			case AliasType(alias):
-				switch resolve(NamedType(name), alias.span) {
-					case TAbstract(target, _, _) if (enumAbstracts.existsById(target.symbol)): target.name;
-					case _: null;
-				};
+	}
+
+	/** The declaration typedef `alias` names (`std.Rest` for `typedef Rest<T> = std.Rest<T>`); null for any other type, or a parameter of its own. */
+	static function aliasTarget(alias:AstTypeAlias):Null<String>
+		return switch alias.type {
+			case NamedType(target) | AppliedType(target, _) if (alias.typeParameters.indexOf(target) < 0): target;
 			default: null;
 		};
+
+	/**
+	 * `followed`, made when null, with the typedef `from` it follows to `target`; null when `target` was followed already: a cycle of
+	 * typedefs names nothing.
+	 */
+	static function follow(followed:Null<Map<String, Bool>>, from:String, target:String):Null<Map<String, Bool>> {
+		var made = followed ?? [];
+		made.set(from, true);
+		return made.exists(target) ? null : made;
 	}
 
 	/**
