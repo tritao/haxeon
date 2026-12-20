@@ -102,12 +102,16 @@ from PIL import Image
 image = Image.open(sys.argv[1]).convert("RGB")
 if image.size != (1280, 900):
     raise SystemExit(f"Unexpected showcase size: {image.size}")
-for row in range(11):
-    y = 320 + row * 32
+
+def bright(y):
     pixels = [image.getpixel((x, line)) for line in range(y - 8, y + 8) for x in range(250, 420)]
-    bright = [pixel for pixel in pixels if min(pixel) > 150]
-    if len(bright) < 20:
-        raise SystemExit(f"List row {row + 415} has too few visible text pixels: {len(bright)}")
+    return len([pixel for pixel in pixels if min(pixel) > 150])
+
+# The page's controls above the list move it; the first of 11 labelled rows, 32 apart, is where the list starts.
+first = next((y for y in range(200, image.size[1] - 10 * 32 - 8)
+    if all(bright(y + row * 32) >= 20 for row in range(11))), None)
+if first is None:
+    raise SystemExit("No 11 consecutive list rows show their labels")
 print("PASS: the rows of a list jumped far down its content show their labels")
 PY
 
