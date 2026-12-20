@@ -48,7 +48,7 @@ class ControlsPage {
 
 		items.push(explorer.keyed("controls-row", Row([explorer.keyed("buttons",
 			explorer.panel("buttons-card", [explorer.keyed("heading", explorer.heading("Buttons")),
-			explorer.keyed("primary", Button("Primary action", ShowcaseKit.buttonStyle(), () -> {
+			explorer.keyed("primary", Button("Primary action", ShowcaseKit.buttonStyle(explorer), () -> {
 				controls.primaryClicks++;
 				controls.progress = (controls.progress + 0.08).min(1.0);
 				controls.lastButtonAction = 'Primary action activated (${controls.primaryClicks})';
@@ -225,9 +225,9 @@ class ControlsPage {
 
 	static function iconButtonSample(explorer:UiExplorer):IconButton {
 		var buttonStyle = LayoutStyle {
-			width = LayoutAxis.fixed(40.0),
-			height = LayoutAxis.fixed(40.0),
-			padding = Insets(10.0, 10.0, 10.0, 10.0)
+			width = LayoutAxis.fixed(explorer.rem(2.5)),
+			height = LayoutAxis.fixed(explorer.rem(2.5)),
+			padding = Insets(explorer.rem(0.625), explorer.rem(0.625), explorer.rem(0.625), explorer.rem(0.625))
 		};
 		return IconButton(IconName.Search, "Search", () -> {
 			explorer.state.controls.searchClicks++;

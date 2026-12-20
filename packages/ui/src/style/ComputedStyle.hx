@@ -507,17 +507,29 @@ class StyleSource {
 	/** Which layer set it: "framework", "theme", "application", "scoped", their "-state" rules, or "local". */
 	public final layer:String;
 
+	/** The length the rule declared, in ems or rems ("0.75em"), for a value resolved to pixels; empty otherwise. */
+	public final declared:String;
+
 	/** A value's origin. */
-	public function new(stylesheet:String, selector:String, rule:Int, layer:String) {
+	public function new(stylesheet:String, selector:String, rule:Int, layer:String, declared:String = "") {
 		this.stylesheet = stylesheet == null ? "" : stylesheet;
 		this.selector = selector == null ? "" : selector;
 		this.rule = rule;
 		this.layer = layer == null ? "" : layer;
+		this.declared = declared;
+	}
+
+	/** This origin, for a value it declared as `declared` (`StyleSource.declared`). */
+	public function declaring(declared:String):StyleSource {
+		var made = StyleSource(stylesheet, selector, rule, layer, declared);
+		made.requiredStates = requiredStates;
+		return made;
 	}
 
 	/** A description for inspection. */
 	public function toString():String
-		return stylesheet + " " + selector + " (rule " + rule + ", " + layer + ")";
+		return stylesheet + " " + selector + " (rule " + rule + ", " + layer + (declared == "" ? "" : ", " + declared)
+			+ ")";
 
 	/* Every distinct source a style has named, by content: a style stores a source as its index here. */
 	static final known:Array<StyleSource> = [];
@@ -531,7 +543,7 @@ class StyleSource {
 		if (source.id < 0) {
 			// Each text after its byte length, so no two sources share a key.
 			var content = source.stylesheet.byteLength() + ":" + source.stylesheet + source.selector.byteLength() + ":"
-				+ source.selector + source.rule + ":" + source.layer;
+				+ source.selector + source.rule + ":" + source.layer + ":" + source.declared;
 			var found = byContent.get(content);
 			if (found == null) {
 				if (known.length >= 0xffff - 2)
@@ -566,8 +578,13 @@ class StyleInspectionEntry {
 		this.source = source;
 	}
 
-	/** Formats common typed values for headless logs and the interactive inspector. */
+	/** Formats common typed values for headless logs and the interactive inspector, with the length declared for them. */
 	public function describe():String {
+		var described = describeValue();
+		return source == null || source.declared == "" ? described : described + " (" + source.declared + ")";
+	}
+
+	function describeValue():String {
 		return switch name {
 			case "background" | "borderColor" | "shadowColor" | "textColor" | "progressTrackColor"
 				| "progressFillColor" | "sliderTrackColor" | "sliderFillColor" | "sliderThumbColor":

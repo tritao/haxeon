@@ -26,7 +26,7 @@ struct CountBadge implements View implements Equatable {
 	public function build(context:BuildContext):ViewRoot {
 		var style = LayoutStyle {
 			width = LayoutAxis.fit(22),
-			height = LayoutAxis.fixed(18),
+			height = LayoutAxis.fixed(context.rem(1.125)),
 			direction = LayoutDirection.LeftToRight,
 			childDistribution = LayoutDistribution.Center,
 			padding = Insets(6, 0, 6, 0),

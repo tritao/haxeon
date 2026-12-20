@@ -62,15 +62,19 @@ import haxeon.ui.widgets.text.TextField;
 			?leadingIcon:IconName,
 			?style:LayoutStyle,
 			?accessibilityLabel:String):Button return Button(label,
-		buttonStyle().overriddenBy(style),
+		buttonStyle(explorer).overriddenBy(style),
 		action,
 		enabled:,
 		selected:,
 		leadingIcon:,
 		accessibilityLabel:);
 
-	public static function buttonStyle():LayoutStyle {
-		var style = LayoutStyle {height = LayoutAxis.fixed(38.0), padding = Insets(12.0, 9.0, 12.0, 9.0)};
+	/** The showcase's button size, in rems so it follows the text. */
+	public static function buttonStyle(explorer:UiExplorer):LayoutStyle {
+		var style = LayoutStyle {
+			height = LayoutAxis.fixed(explorer.rem(2.375)),
+			padding = Insets(explorer.rem(0.75), explorer.rem(0.5625), explorer.rem(0.75), explorer.rem(0.5625))
+		};
 		style.radius = CornerRadii.all(5.0);
 		return style;
 	}

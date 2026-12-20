@@ -77,7 +77,7 @@ struct Chip implements Component implements Equatable {
 		rootStyle.direction = LayoutDirection.LeftToRight;
 		rootStyle.childAlignY = LayoutAlignmentY.Center;
 		rootStyle.childDistribution = LayoutDistribution.Center;
-		rootStyle.height = LayoutAxis.fixed(36.0);
+		rootStyle.height = LayoutAxis.fixed(context.rem(2.25));
 		rootStyle.padding = Insets(14.0, 0.0, 14.0, 0.0);
 		rootStyle.childGap = 6.0;
 		rootStyle.background = active ? NavUi.chipActiveFill : NavUi.chipFill;
@@ -98,8 +98,8 @@ struct Chip implements Component implements Equatable {
 		if (clearAction != null) {
 			final clearHandler:Handler<Void->Void> = clearAction;
 			var clearStyle = LayoutStyle {
-				width = LayoutAxis.fixed(24.0),
-				height = LayoutAxis.fixed(24.0),
+				width = LayoutAxis.fixed(context.rem(1.5)),
+				height = LayoutAxis.fixed(context.rem(1.5)),
 				childAlignX = LayoutAlignmentX.Center,
 				childAlignY = LayoutAlignmentY.Center,
 				childDistribution = LayoutDistribution.Center

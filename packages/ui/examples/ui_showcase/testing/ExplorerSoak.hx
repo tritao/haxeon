@@ -93,15 +93,20 @@ class ExplorerSoak {
 			context.text(UiEventKind.TextInput, typed[below(typed.length)]);
 		} else if (roll < 95) {
 			openRandomPage(explorer);
-		} else if (roll < 97) {
+		} else if (roll < 96) {
 			explorer.toggleTheme();
+		} else if (roll < 97) {
+			explorer.cycleTextScale();
 		} else {
 			context.pointerLeave();
 		}
 		if (avoided.contains(explorer.state.selectedPage)) openRandomPage(explorer);
 	}
 
-	/** Brings the explorer to the same state at every checkpoint: the overview, light theme, nothing open or held, no inspector. */
+	/**
+	 * Brings the explorer to the same state at every checkpoint: the overview, light theme, default text size, nothing
+	 * open or held, no inspector.
+	 */
 	public function settle(explorer:UiExplorer):Void {
 		var context = explorer.context;
 		if (pressed) {
@@ -121,6 +126,7 @@ class ExplorerSoak {
 		explorer.state.inspector.open = false;
 		explorer.state.inspector.picking = false;
 		explorer.setLightTheme(true);
+		explorer.setTextScale(1.0);
 		explorer.openPage("overview");
 	}
 

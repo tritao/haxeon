@@ -32,7 +32,7 @@ class GesturesPage {
 		var stageStyle = explorer.panelStyle();
 		stageStyle.height = LayoutAxis.fixed(174.0);
 		var cardStyle = LayoutStyle {width = LayoutAxis.grow(), height = LayoutAxis.fixed(48.0)};
-		var buttonStyle = ShowcaseKit.buttonStyle();
+		var buttonStyle = ShowcaseKit.buttonStyle(explorer);
 		buttonStyle.width = LayoutAxis.grow();
 		buttonStyle.height = LayoutAxis.fixed(48.0);
 		var gestureCard = ShowcaseKit.button(explorer, "Touch, hold, or drag me", "gesture-card-button", () -> {

@@ -230,7 +230,7 @@ struct ComboBox<T:Equatable> implements Stateful<ComboBoxState<T>> implements Eq
 			actions: AccessibilityAction.Activate
 			| (isOpen ? AccessibilityAction.Collapse : AccessibilityAction.Expand));
 		var toggleStyle = LayoutStyle {
-			width = LayoutAxis.fixed(24),
+			width = LayoutAxis.fixed(context.rem(1.5)),
 			height = LayoutAxis.grow(),
 			childAlignX = LayoutAlignmentX.Center
 		};

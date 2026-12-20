@@ -106,6 +106,12 @@ function fonts():FontCollection {
 	near(text.getNumber(StyleProperty.FontSize), 30, "a font size in ems counts the parent's");
 	near(text.getNumber(StyleProperty.LetterSpacing), 3, "letter spacing in ems counts the node's own size");
 	near(text.getNumber(StyleProperty.ChildGap), 0, "a length in rems is not inherited as a unit");
+	// The inspector shows each resolved length with the one declared.
+	var described = [for (entry in column.entries()) entry.name => entry.describe()];
+	if (described.get("childGap") != "16 (1rem)") throw Exception('the gap describes as ${described.get("childGap")}');
+	if (described.get("padding") != "10, 5, 10, 5 (0.5em 0.25em 0.5em 0.25em)")
+		throw Exception('the padding describes as ${described.get("padding")}');
+	if (described.get("fontSize") != "20") throw Exception('a pixel size describes as ${described.get("fontSize")}');
 }
 
 /** The user's text size scales rems and what follows them, never pixels; the root token sets the rem. */

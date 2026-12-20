@@ -116,7 +116,7 @@ struct BottomBar implements Component implements Equatable {
 		var active = item.id == selected;
 		var itemStyle = LayoutStyle {
 			width = items.length > 0 ? LayoutAxis.percent(1.0 / items.length) : LayoutAxis.grow(),
-			height = LayoutAxis.fixed(56.0),
+			height = LayoutAxis.fixed(context.rem(3.5)),
 			direction = LayoutDirection.TopToBottom,
 			childAlignX = LayoutAlignmentX.Center,
 			childDistribution = LayoutDistribution.Center,
@@ -136,8 +136,8 @@ struct BottomBar implements Component implements Equatable {
 		var foreground = active ? accent : context.theme.tokens.textSecondary;
 
 		var iconBoxStyle = LayoutStyle {
-			width = LayoutAxis.fixed(56.0),
-			height = LayoutAxis.fixed(30.0),
+			width = LayoutAxis.fixed(context.rem(3.5)),
+			height = LayoutAxis.fixed(context.rem(1.875)),
 			childAlignX = LayoutAlignmentX.Center,
 			childDistribution = LayoutDistribution.Center,
 			radius = CornerRadii.all(15.0),
@@ -154,7 +154,7 @@ struct BottomBar implements Component implements Equatable {
 				zIndex = 1,
 				clipToParent = false,
 				width = LayoutAxis.fit(16.0),
-				height = LayoutAxis.fixed(16.0),
+				height = LayoutAxis.fixed(context.rem(1.0)),
 				padding = Insets(4.0, 0.0, 4.0, 0.0),
 				childAlignY = LayoutAlignmentY.Center,
 				childDistribution = LayoutDistribution.Center,

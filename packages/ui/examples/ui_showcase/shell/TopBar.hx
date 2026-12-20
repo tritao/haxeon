@@ -52,6 +52,11 @@ class TopBar {
 				explorer.toggleDensity();
 			}, touchDensity, true, IconName.Sliders, null, "Toggle input density");
 
+		var percent = (explorer.state.textScale * 100.0 + 0.5).toInt();
+		var textSizeButton = ShowcaseKit.button(explorer, explorer.width < 920.0 ? "Aa" : 'Text $percent%',
+			"text-size-toggle", () -> explorer.cycleTextScale(), explorer.state.textScale != 1.0, true, null, null,
+			'Text size $percent%');
+
 		var themeLabel = explorer.width < 720.0
 			? (explorer.state.lightTheme ? "Dark" : "Light")
 			: (explorer.state.lightTheme ? "Dark mode" : "Light mode");
@@ -62,6 +67,7 @@ class TopBar {
 		var actions:Array<Keyed> = [
 			explorer.keyed("command-palette", WindowChrome(WindowDecorationRegionKind.Client, paletteButton)),
 			explorer.keyed("density", WindowChrome(WindowDecorationRegionKind.Client, densityButton)),
+			explorer.keyed("text-size", WindowChrome(WindowDecorationRegionKind.Client, textSizeButton)),
 			explorer.keyed("theme", WindowChrome(WindowDecorationRegionKind.Client, themeButton)),
 			explorer.keyed("inspect", WindowChrome(WindowDecorationRegionKind.Client, inspectButton(explorer)))
 		];

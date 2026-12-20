@@ -205,8 +205,8 @@ struct ChoiceList implements Stateful<ChoiceListState> implements Equatable {
 
 	function buildCheckbox(context:BuildContext, checked:Bool):RenderNode {
 		var boxStyle = LayoutStyle {
-			width = LayoutAxis.fixed(20.0),
-			height = LayoutAxis.fixed(20.0),
+			width = LayoutAxis.fixed(context.rem(1.25)),
+			height = LayoutAxis.fixed(context.rem(1.25)),
 			childAlignX = LayoutAlignmentX.Center,
 			childAlignY = LayoutAlignmentY.Center,
 			childDistribution = LayoutDistribution.Center,

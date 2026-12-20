@@ -61,7 +61,7 @@ struct Snackbar implements Component implements Equatable {
 		rootStyle.direction = LayoutDirection.LeftToRight;
 		rootStyle.childAlignY = LayoutAlignmentY.Center;
 		rootStyle.padding = Insets(16.0, 0.0, 8.0, 0.0);
-		rootStyle.height = LayoutAxis.fixed(48.0);
+		rootStyle.height = LayoutAxis.fixed(context.rem(3.0));
 		rootStyle.childGap = 12.0;
 		rootStyle.background = NavUi.text;
 		rootStyle.radius = CornerRadii.all(8.0);

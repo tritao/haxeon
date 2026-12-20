@@ -41,6 +41,32 @@ class StyleValue {
 	public function applyTo(style:StyleBuilder, source:Null<StyleSource>):Void
 		writeTo(style, source);
 
+	/* The last source `declaredSource` made, from which source and for which text. */
+	var declaredFrom:Null<StyleSource> = null;
+	var declaredText:String = "";
+	var declaredMade:Null<StyleSource> = null;
+
+	/* `source` for a value declared as `text`, made once per source and text. */
+	function declaredSource(source:Null<StyleSource>, text:String):Null<StyleSource> {
+		if (source == null || text == "") return source;
+		if (declaredFrom != source || declaredText != text) {
+			declaredFrom = source;
+			declaredText = text;
+			declaredMade = source.declaring(text);
+		}
+		return declaredMade;
+	}
+
+	/* `amounts` with `unit`'s suffix each, for a source's declared length; empty in pixels. */
+	static function lengthText(unit:LengthUnit, amounts:Array<Float>):String {
+		var suffix = switch unit {
+			case Px: return "";
+			case Em: "em";
+			case Rem: "rem";
+		};
+		return [for (amount in amounts) '$amount$suffix'].join(" ");
+	}
+
 	/* Writes the value into `style`'s storage, by the setter of its kind. */
 	@:allow(haxeon.ui.style.StyleBuilder)
 	function writeTo(style:StyleBuilder, source:Null<StyleSource>):Void
@@ -412,7 +438,8 @@ private class StyleInsetsValue extends StyleValue {
 		super(property);
 	}
 	override function writeTo(style:StyleBuilder, source:Null<StyleSource>):Void {
-		style.setInsets(cast property, value, source);
+		style.setInsets(cast property, value, unit == Px ? source : declaredSource(source,
+			StyleValue.lengthText(unit, [value.left, value.top, value.right, value.bottom])));
 		style.markUnit(property, unit);
 	}
 	override public function inspect():Dynamic return value;
@@ -451,7 +478,8 @@ private class StyleRadiiValue extends StyleValue {
 		super(property);
 	}
 	override function writeTo(style:StyleBuilder, source:Null<StyleSource>):Void {
-		style.setRadii(cast property, value, source);
+		style.setRadii(cast property, value, unit == Px ? source : declaredSource(source,
+			StyleValue.lengthText(unit, [value.topLeft, value.topRight, value.bottomRight, value.bottomLeft])));
 		style.markUnit(property, unit);
 	}
 	override public function inspect():Dynamic return value;
@@ -470,8 +498,14 @@ private class StyleAxisValue extends StyleValue {
 	public function new(property:StyleAxisProperty, public final value:LayoutAxis, public final unit:LengthUnit) {
 		super(property);
 	}
+	/* The axis's lengths as declared: a fixed size, or the bounds it has. */
+	static function axisText(value:LayoutAxis, unit:LengthUnit):String {
+		if (value.sizing == LayoutSizing.Fixed) return StyleValue.lengthText(unit, [value.value]);
+		var bounds = value.max > 0.0 ? [value.min, value.max] : value.min > 0.0 ? [value.min] : [];
+		return bounds.length == 0 ? "" : StyleValue.lengthText(unit, bounds);
+	}
 	override function writeTo(style:StyleBuilder, source:Null<StyleSource>):Void {
-		style.setAxis(cast property, value, source);
+		style.setAxis(cast property, value, unit == Px ? source : declaredSource(source, axisText(value, unit)));
 		style.markUnit(property, unit);
 	}
 	override public function inspect():Dynamic return value;
@@ -499,7 +533,8 @@ private class StyleFloatValue extends StyleValue {
 		super(property);
 	}
 	override function writeTo(style:StyleBuilder, source:Null<StyleSource>):Void {
-		style.setNumber(cast property, value, source);
+		style.setNumber(cast property, value,
+			unit == Px ? source : declaredSource(source, StyleValue.lengthText(unit, [value])));
 		style.markUnit(property, unit);
 	}
 	override public function inspect():Dynamic return value;
@@ -734,7 +769,9 @@ private class StyleRadiusTokenValue extends StyleValue {
 		super(StyleProperty.Radius);
 	}
 	override function writeTo(style:StyleBuilder, source:Null<StyleSource>):Void {
-		style.setRadii(StyleProperty.Radius, CornerRadii.all(token.get(style.themeTokens())), source);
+		var radius = token.get(style.themeTokens());
+		style.setRadii(StyleProperty.Radius, CornerRadii.all(radius), unit == Px ? source : declaredSource(source,
+			StyleValue.lengthText(unit, [radius])));
 		style.markUnit(property, unit);
 	}
 	override function readTokens(tokens:ThemeTokens, values:Null<Array<Float>>):Void {
@@ -753,7 +790,9 @@ private class StyleInsetsTokenValue extends StyleValue {
 	}
 	override function writeTo(style:StyleBuilder, source:Null<StyleSource>):Void {
 		var value = token.get(style.themeTokens());
-		style.setInsets(cast property, value.insets, source);
+		var insets = value.insets;
+		style.setInsets(cast property, insets, value.unit == Px ? source : declaredSource(source,
+			StyleValue.lengthText(value.unit, [insets.left, insets.top, insets.right, insets.bottom])));
 		style.markUnit(property, value.unit);
 	}
 	override function readTokens(tokens:ThemeTokens, values:Null<Array<Float>>):Void {
@@ -779,7 +818,8 @@ private class StyleLengthTokenValue extends StyleValue {
 	}
 	override function writeTo(style:StyleBuilder, source:Null<StyleSource>):Void {
 		var length = token.get(style.themeTokens());
-		style.setNumber(cast property, length.amount, source);
+		style.setNumber(cast property, length.amount, length.unit == Px ? source : declaredSource(source,
+			StyleValue.lengthText(length.unit, [length.amount])));
 		style.markUnit(property, length.unit);
 	}
 	override function readTokens(tokens:ThemeTokens, values:Null<Array<Float>>):Void {

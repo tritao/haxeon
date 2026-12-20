@@ -21,6 +21,8 @@ class ExplorerState implements Observable {
 	public final listController:ListController;
 	public var lightTheme:Bool = true;
 	public var density:Density = Density.Pointer;
+	/** The text size the Explorer shows at, over the default (1). */
+	public var textScale:Float = 1.0;
 	public var commandPaletteOpen:Bool = false;
 	public var sidebarOpen:Bool = false;
 	public var selectedPage:String = "overview";

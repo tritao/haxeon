@@ -645,12 +645,15 @@ private struct TabCloseSlot implements Component implements Equatable {
 
 
 	public function body(context:BuildContext):ViewRoot {
-		var slotStyle = LayoutStyle {width = LayoutAxis.fixed(28), height = LayoutAxis.fixed(24)};
+		var slotStyle = LayoutStyle {
+			width = LayoutAxis.fixed(context.rem(1.75)),
+			height = LayoutAxis.fixed(context.rem(1.5))
+		};
 		var slot = context.createNode(context.rootId("tab-close-slot"), LayoutVisualKind.Box, slotStyle);
 		slot.hitTestSelf = true;
 		var closeStyle = LayoutStyle {
-			width = LayoutAxis.fixed(24),
-			height = LayoutAxis.fixed(24),
+			width = LayoutAxis.fixed(context.rem(1.5)),
+			height = LayoutAxis.fixed(context.rem(1.5)),
 			padding = Insets(4, 4, 4, 4)
 		};
 		var close = Button("",

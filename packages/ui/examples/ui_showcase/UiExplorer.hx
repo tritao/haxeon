@@ -221,6 +221,20 @@ class UiExplorer implements Disposable {
 	public function toggleDensity():Void
 		setDensity(state.density == Density.Pointer ? Density.Touch : Density.Pointer);
 
+	/** Shows the Explorer at `scale` times the default text size; what is sized in rems follows. */
+	public function setTextScale(scale:Float):Void {
+		state.textScale = scale;
+		context.buildContext.environment.textScale = scale;
+	}
+
+	/** Steps the text size through 100%, 125% and 150%. */
+	public function cycleTextScale():Void
+		setTextScale(state.textScale >= 1.5 ? 1.0 : state.textScale + 0.25);
+
+	/** `amount` rems at the Explorer's text size, for the showcase's own sizes. */
+	public function rem(amount:Float):Float
+		return context.buildContext.rem(amount);
+
 	public function currentDensity():Density
 		return state.density;
 
@@ -281,6 +295,9 @@ class UiExplorer implements Disposable {
 		}));
 		paletteCommands.register(Command("density.toggle", "Toggle Density (Pointer / Touch)", () -> {
 			toggleDensity();
+		}));
+		paletteCommands.register(Command("text.size", "Cycle Text Size (100% / 125% / 150%)", () -> {
+			cycleTextScale();
 		}));
 		paletteCommands.register(Command("inspector.toggle", "Toggle Inspector", () -> {
 			toggleInspector();

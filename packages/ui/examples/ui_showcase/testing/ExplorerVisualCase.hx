@@ -47,4 +47,5 @@ enum ExplorerVisualCase:Int {
 	StyledTextLight = 36;
 	Grid = 37;
 	GridCompact = 38;
+	ControlsLargeText = 39;
 }

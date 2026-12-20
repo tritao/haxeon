@@ -145,14 +145,15 @@ struct BinaryControl implements Component implements Equatable {
 		node.semantics = semantics;
 
 		var indicatorStyle = LayoutStyle {
-			width = LayoutAxis.fixed(toggle ? 34.0 : 19.0),
-			height = LayoutAxis.fixed(toggle ? 19.0 : 19.0)
+			width = LayoutAxis.fixed(context.rem(toggle ? 2.125 : 1.1875)),
+			height = LayoutAxis.fixed(context.rem(toggle ? 1.1875 : 1.1875))
 		};
 		if (!toggle) {
-			indicatorStyle.radius = CornerRadii.all(4.0);
+			indicatorStyle.radius = CornerRadii.all(context.rem(0.25));
 		} else {
-			indicatorStyle.radius = CornerRadii.all(10.0);
-			indicatorStyle.padding = Insets(2.0, 2.0, 2.0, 2.0);
+			indicatorStyle.radius = CornerRadii.all(context.rem(0.625));
+			var inset = context.rem(0.125);
+			indicatorStyle.padding = Insets(inset, inset, inset, inset);
 			indicatorStyle.childAlignY = LayoutAlignmentY.Center;
 		}
 		var indicatorIdentity = StyleIdentity(toggle ? ToggleIndicatorType : CheckboxIndicatorType);
@@ -161,8 +162,11 @@ struct BinaryControl implements Component implements Equatable {
 			toggle ? LayoutVisualKind.Box : LayoutVisualKind.Custom, indicatorComputed.toNodeStyle());
 		context.applyStyled(indicator, indicatorIdentity, indicatorComputed, authored, nodeId);
 		if (toggle) {
-			var thumbStyle = LayoutStyle {width = LayoutAxis.fixed(15.0), height = LayoutAxis.fixed(15.0)};
-			thumbStyle.radius = CornerRadii.all(7.5);
+			var thumbStyle = LayoutStyle {
+				width = LayoutAxis.fixed(context.rem(0.9375)),
+				height = LayoutAxis.fixed(context.rem(0.9375))
+			};
+			thumbStyle.radius = CornerRadii.all(context.rem(0.46875));
 			var thumbIdentity = StyleIdentity(ToggleThumbType);
 			var thumbComputed = context.resolveStyled(nodeId, thumbIdentity, thumbStyle, authored, null, false);
 			var thumb = context.createResolvedNode(context.rootId("thumb"), LayoutVisualKind.Box,

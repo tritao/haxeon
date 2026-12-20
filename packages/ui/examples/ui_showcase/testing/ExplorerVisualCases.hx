@@ -24,6 +24,7 @@ class ExplorerVisualCases {
 		state.inspector.hoveredNodeId = 0;
 		state.lightTheme = false;
 		explorer.context.setTheme(UiExplorer.makeTheme(false));
+		explorer.setTextScale(1.0);
 		state.controls.checked = true;
 		state.controls.enabled = true;
 		state.controls.volume = 0.68;
@@ -51,6 +52,9 @@ class ExplorerVisualCases {
 			case ExplorerVisualCase.Overview, ExplorerVisualCase.OverviewCompact:
 				state.selectedPage = "overview";
 			case ExplorerVisualCase.Controls: state.selectedPage = "controls";
+			case ExplorerVisualCase.ControlsLargeText:
+				state.selectedPage = "controls";
+				explorer.setTextScale(1.5);
 			case ExplorerVisualCase.ControlsLight:
 				state.selectedPage = "controls";
 				state.lightTheme = true;

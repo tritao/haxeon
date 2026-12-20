@@ -113,8 +113,11 @@ struct Radio implements Component implements Equatable {
 			states: selected ? AccessibilityState.Selected : AccessibilityState.empty(),
 			actions: AccessibilityAction.Activate);
 
-		var indicatorStyle = LayoutStyle {width = LayoutAxis.fixed(18.0), height = LayoutAxis.fixed(18.0)};
-		indicatorStyle.radius = CornerRadii.all(9.0);
+		var indicatorStyle = LayoutStyle {
+			width = LayoutAxis.fixed(context.rem(1.125)),
+			height = LayoutAxis.fixed(context.rem(1.125))
+		};
+		indicatorStyle.radius = CornerRadii.all(context.rem(0.5625));
 		indicatorStyle.childAlignX = LayoutAlignmentX.Center;
 		indicatorStyle.childAlignY = LayoutAlignmentY.Center;
 		indicatorStyle.childDistribution = LayoutDistribution.Center;
@@ -123,8 +126,11 @@ struct Radio implements Component implements Equatable {
 		var indicator = context.createResolvedNode(context.rootId("indicator"),
 			LayoutVisualKind.Box, indicatorComputed.toNodeStyle());
 		context.applyStyled(indicator, indicatorIdentity, indicatorComputed, authored, nodeId);
-		var dotStyle = LayoutStyle {width = LayoutAxis.fixed(12.0), height = LayoutAxis.fixed(12.0)};
-		dotStyle.radius = CornerRadii.all(6.0);
+		var dotStyle = LayoutStyle {
+			width = LayoutAxis.fixed(context.rem(0.75)),
+			height = LayoutAxis.fixed(context.rem(0.75))
+		};
+		dotStyle.radius = CornerRadii.all(context.rem(0.375));
 		dotStyle.childAlignX = LayoutAlignmentX.Center;
 		dotStyle.childAlignY = LayoutAlignmentY.Center;
 		dotStyle.childDistribution = LayoutDistribution.Center;
@@ -132,8 +138,11 @@ struct Radio implements Component implements Equatable {
 		var dotComputed = context.resolveStyled(nodeId, dotIdentity, dotStyle, authored, null, false);
 		var dot = context.createResolvedNode(context.rootId("dot"), LayoutVisualKind.Box, dotComputed.toNodeStyle());
 		context.applyStyled(dot, dotIdentity, dotComputed, authored, nodeId);
-		var markStyle = LayoutStyle {width = LayoutAxis.fixed(6.0), height = LayoutAxis.fixed(6.0)};
-		markStyle.radius = CornerRadii.all(3.0);
+		var markStyle = LayoutStyle {
+			width = LayoutAxis.fixed(context.rem(0.375)),
+			height = LayoutAxis.fixed(context.rem(0.375))
+		};
+		markStyle.radius = CornerRadii.all(context.rem(0.1875));
 		var markIdentity = StyleIdentity(MarkType);
 		var markComputed = context.resolveStyled(nodeId, markIdentity, markStyle, authored, null, false);
 		var mark = context.createResolvedNode(context.rootId("mark"), LayoutVisualKind.Box, markComputed.toNodeStyle());

@@ -202,7 +202,7 @@ struct BottomSheet implements Stateful<SheetMotion> implements Equatable {
 	function buildHeader(context:BuildContext, motion:SheetMotion, escaping dismiss:Void->Void):RenderNode {
 		var headerStyle = LayoutStyle {
 			width = LayoutAxis.grow(),
-			height = LayoutAxis.fixed(24.0),
+			height = LayoutAxis.fixed(context.rem(1.5)),
 			direction = LayoutDirection.TopToBottom,
 			childAlignX = LayoutAlignmentX.Center,
 			childDistribution = LayoutDistribution.Center
