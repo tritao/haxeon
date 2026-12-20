@@ -89,7 +89,7 @@ struct IconButton implements Component implements Equatable {
 			node.onActivate(activate);
 		}
 		var foreground = context.theme.buttonLabelColor(enabled, node.style.background);
-		node.add(Icon(icon, 16.0, foreground).build(context));
+		node.add(Icon(icon, null, foreground).build(context));
 		return node;
 	}
 }

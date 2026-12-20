@@ -592,7 +592,7 @@ private class ProjectTreeModel implements TreeViewModel {
 			? (explorer.state.lightTheme ? UiExplorer.color(0.20, 0.45, 0.85) : UiExplorer.color(0.46, 0.72, 1.0))
 			: explorer.paletteMuted();
 		return Row([
-			Keyed("icon", Icon(icon, 14.0, iconColor)),
+			Keyed("icon", Icon(icon, Length.rem(0.875), iconColor)),
 			Keyed("label", Text(label, null, null, TextStyleOverride.text(Length.rem(0.8125))))
 		], LayoutStyle {
 			width = LayoutAxis.grow(),

@@ -92,7 +92,8 @@ struct Chip implements Component implements Equatable {
 
 		var foreground = active ? NavUi.white : NavUi.text;
 		node.add(NavUi.label(context, "label", label, Length.rem(0.875), foreground));
-		if (chevron) node.add(context.buildKeyed(Key("trailing"), Icon(IconName.ChevronDown, 14.0, foreground)));
+		if (chevron) node.add(context.buildKeyed(Key("trailing"),
+			Icon(IconName.ChevronDown, Length.rem(0.875), foreground)));
 		var clearAction = onClear;
 		if (clearAction != null) {
 			final clearHandler:Handler<Void->Void> = clearAction;
@@ -113,7 +114,7 @@ struct Chip implements Component implements Equatable {
 					event.stopPropagation();
 					clearHandler.call();
 				});
-				clearNode.add(Icon(IconName.Close, 12.0, foreground).build(context));
+				clearNode.add(Icon(IconName.Close, Length.rem(0.75), foreground).build(context));
 				return clearNode;
 			});
 			node.add(clear);

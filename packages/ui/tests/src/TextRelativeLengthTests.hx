@@ -11,6 +11,7 @@ import haxeon.ui.StyledText;
 import haxeon.ui.animation.AnimationController.Easing;
 import haxeon.ui.animation.AnimationScheduler;
 import haxeon.ui.core.RenderNode;
+import haxeon.ui.core.RenderNode.LayoutVisualKind;
 import haxeon.ui.core.TextStyleOverride;
 import haxeon.ui.core.UiContext;
 import haxeon.ui.core.View;
@@ -22,7 +23,10 @@ import haxeon.ui.style.StyleSheet.StyleSelector;
 import haxeon.ui.style.StyleState;
 import haxeon.ui.style.StyleTarget;
 import haxeon.ui.style.StyleValue;
+import haxeon.ui.icons.IconName;
+import haxeon.ui.widgets.Icon;
 import haxeon.ui.widgets.Keyed;
+import haxeon.ui.widgets.controls.Spinner;
 import haxeon.ui.widgets.layout.Column;
 import haxeon.ui.widgets.text.DefaultTextStyle;
 import haxeon.ui.widgets.text.Text;
@@ -205,5 +209,35 @@ function fonts():FontCollection {
 	check(1.0);
 	check(1.5);
 	check(1.0);
+}
+/** Widget code sized from the context follows the text: an icon's default rem, an icon in ems, and a control's height. */
+@:test function widgetSizesFollowTheTextScale():Void {
+	var fonts = fonts();
+	defer fonts.dispose();
+	var ui = UiContext(LayoutSession.create(), fonts);
+	function build():View
+		return Column([
+			Keyed("plain", Icon(IconName.Plus)),
+			Keyed("em",
+				DefaultTextStyle(Icon(IconName.Check, Length.em(2.0)), TextStyleOverride.text(Length.px(10.0)))),
+			Keyed("px", Icon(IconName.Close, Length.px(12.0))),
+			Keyed("spinner", Spinner())
+		]);
+	var frame = LayoutFrame(600, 400);
+	for (scale in [1.0, 1.5, 1.0]) {
+		ui.buildContext.environment.textScale = scale;
+		ui.submit(KeyedRoot("widgets", build), frame);
+		if (ui.verifyRetention(frame) != null)
+			throw Exception('a retained frame at text scale $scale differs from a full one');
+		var root = ui.root;
+		if (root == null) throw Exception("no root");
+		var widths:Array<Float> = [];
+		root.walk(node -> if (node.visualKind == LayoutVisualKind.Custom) widths.push(node.style.width.value));
+		if (widths.length < 4) throw Exception('found ${widths.length} drawn nodes');
+		near(widths[0], 16.0 * scale, 'an icon\'s default size at $scale');
+		near(widths[1], 20.0, 'an icon in ems of the pixels it is under at $scale');
+		near(widths[2], 12.0, 'an icon in pixels at $scale');
+		near(widths[3], 24.0 * scale, 'a spinner from its rem token at $scale');
+	}
 }
 #end

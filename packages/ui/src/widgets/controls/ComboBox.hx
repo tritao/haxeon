@@ -1,5 +1,6 @@
 package haxeon.ui.widgets.controls;
 
+import haxeon.ui.Length;
 import haxeon.ui.core.ViewRoot;
 import haxeon.ui.style.StyleClass;
 import haxeon.ui.style.StyleType;
@@ -130,7 +131,7 @@ struct ComboBox<T:Equatable> implements Stateful<ComboBoxState<T>> implements Eq
 		state.adopt(value);
 
 	public function body(context:BuildContext, state:ComboBoxState<T>):ViewRoot {
-		var style = defaultStyle(context.theme.tokens).overriddenBy(this.style);
+		var style = defaultStyle(context).overriddenBy(this.style);
 		var rootStyle = style;
 		rootStyle.direction = LayoutDirection.TopToBottom;
 		rootStyle.padding = Insets(0.0, 0.0, 0.0, 0.0);
@@ -240,7 +241,7 @@ struct ComboBox<T:Equatable> implements Stateful<ComboBoxState<T>> implements Eq
 				if (shown != null) context.requestFocus(shown.id);
 			}
 		}, enabled:, classes: [AccessoryClass],
-			leadingIcon: isOpen ? IconName.ChevronUp : IconName.ChevronDown, iconSize: 16.0,
+			leadingIcon: isOpen ? IconName.ChevronUp : IconName.ChevronDown,
 			accessibilityLabel: isOpen ? "Hide options" : "Show options", semantics: toggleSemantics);
 		var input = TextField(query, next -> {
 			query = next == null ? "" : next;
@@ -257,7 +258,7 @@ struct ComboBox<T:Equatable> implements Stateful<ComboBoxState<T>> implements Eq
 			onSubmit: _ -> {
 			if (!state.open) open();
 			else submitActive();
-		}, leading: Icon(IconName.Search, 14.0,
+		}, leading: Icon(IconName.Search, Length.rem(0.875),
 			enabled ? context.theme.tokens.textSecondary : context.theme.tokens.textDisabled),
 			trailing: FieldControl(toggle));
 		var inputModifier = RootModifier();
@@ -381,10 +382,11 @@ struct ComboBox<T:Equatable> implements Stateful<ComboBoxState<T>> implements Eq
 	}
 
 
-	static function defaultStyle(tokens:haxeon.ui.theme.ThemeTokens):LayoutStyle {
+	static function defaultStyle(context:BuildContext):LayoutStyle {
+		var tokens = context.theme.tokens;
 		var result = LayoutStyle {
 			width = LayoutAxis.fixed(tokens.controlWidth),
-			height = LayoutAxis.fixed(tokens.controlHeight),
+			height = LayoutAxis.fixed(context.pixels(tokens.controlHeight)),
 			clipHorizontal = true
 		};
 		return result;

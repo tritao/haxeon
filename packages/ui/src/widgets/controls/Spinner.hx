@@ -64,7 +64,7 @@ struct Spinner implements Stateful<SpinnerPainter> implements Equatable {
 		return SpinnerPainter(context.animations, color ?? context.theme.tokens.accent, speed, variant);
 
 	public function body(context:BuildContext, painter:SpinnerPainter):ViewRoot {
-		var style = defaultStyle(context.theme.tokens).overriddenBy(this.style);
+		var style = defaultStyle(context).overriddenBy(this.style);
 		var node = context.createNode(context.rootId("spinner"), LayoutVisualKind.Custom, style);
 		node.semantics = Semantics(AccessibilityRole.ProgressBar, label, running ? "Indeterminate" : "Paused",
 			states: running ? AccessibilityState.Busy : AccessibilityState.empty());
@@ -76,10 +76,11 @@ struct Spinner implements Stateful<SpinnerPainter> implements Equatable {
 		return node;
 	}
 
-	static function defaultStyle(tokens:haxeon.ui.theme.ThemeTokens):LayoutStyle {
+	static function defaultStyle(context:BuildContext):LayoutStyle {
+		var tokens = context.theme.tokens;
 		var result = LayoutStyle {
-			width = LayoutAxis.fixed(tokens.spinnerSize),
-			height = LayoutAxis.fixed(tokens.spinnerSize)
+			width = LayoutAxis.fixed(context.pixels(tokens.spinnerSize)),
+			height = LayoutAxis.fixed(context.pixels(tokens.spinnerSize))
 		};
 		return result;
 	}

@@ -198,7 +198,7 @@ struct ChoiceList implements Stateful<ChoiceListState> implements Equatable {
 		row.add(texts);
 
 		if (!multi && chosen)
-			row.add(context.buildKeyed(Key("check"), Icon(IconName.Check, 18.0, NavUi.accent)));
+			row.add(context.buildKeyed(Key("check"), Icon(IconName.Check, Length.rem(1.125), NavUi.accent)));
 		return row;
 	}
 
@@ -215,7 +215,7 @@ struct ChoiceList implements Stateful<ChoiceListState> implements Equatable {
 			radius = CornerRadii.all(5.0)
 		};
 		var node = NavUi.child(context, "checkbox", ChoiceCheckboxType, boxStyle);
-		if (checked) node.add(Icon(IconName.Check, 14.0, NavUi.white).build(context));
+		if (checked) node.add(Icon(IconName.Check, Length.rem(0.875), NavUi.white).build(context));
 		else {
 			var innerStyle = LayoutStyle {
 				width = LayoutAxis.grow(),

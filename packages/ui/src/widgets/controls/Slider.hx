@@ -112,7 +112,7 @@ struct Slider implements Stateful<SliderState> implements Equatable {
 
 	public function body(context:BuildContext, state:SliderState):ViewRoot {
 		var nodeId = context.rootId("slider");
-		var style = defaultStyle(context.theme.tokens).overriddenBy(this.style);
+		var style = defaultStyle(context).overriddenBy(this.style);
 		// The user's last setting, until the caller gives a different value; the handlers below change it between builds.
 		var value = state.value;
 		var authored = enabled ? StyleState.empty() : StyleState.Disabled;
@@ -202,10 +202,11 @@ struct Slider implements Stateful<SliderState> implements Equatable {
 		return node;
 	}
 
-	static function defaultStyle(tokens:haxeon.ui.theme.ThemeTokens):LayoutStyle {
+	static function defaultStyle(context:BuildContext):LayoutStyle {
+		var tokens = context.theme.tokens;
 		var result = LayoutStyle {
 			width = LayoutAxis.fixed(tokens.sliderWidth),
-			height = LayoutAxis.fixed(tokens.choiceHeight)
+			height = LayoutAxis.fixed(context.pixels(tokens.choiceHeight))
 		};
 		return result;
 	}

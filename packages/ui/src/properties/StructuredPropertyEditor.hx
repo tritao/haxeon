@@ -1,5 +1,6 @@
 package haxeon.ui.properties;
 
+import haxeon.ui.Length;
 import haxeon.ui.style.StyleType;
 
 import haxeon.ui.core.*;
@@ -348,7 +349,7 @@ class StructuredPropertyEditor implements PropertyEditorExtension {
 							() -> editList(path, edit),
 							enabled: enabled && available,
 							leadingIcon: icon,
-							iconSize: 14,
+							iconSize: Length.rem(0.875),
 							accessibilityLabel: descriptor.label + " item " + childPath.join(".") + " " + label);
 
 						(simple ? row : actions).push(Keyed(suffix, button));

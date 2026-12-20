@@ -85,7 +85,6 @@ struct WindowTitleBar implements View implements Equatable {
 			action,
 			variant: ButtonVariant.Navigation,
 			leadingIcon: icon,
-			iconSize: 16,
 			accessibilityLabel: label + " window");
 
 

@@ -98,7 +98,7 @@ private struct ShortcutKeycap implements View implements Equatable {
 			haxeon.ui.TextStyle.TextAlignment.Center,
 			Length.rem(1.0)))
 			: haxeon.ui.widgets.Icon(arrow,
-			14.0,
+			Length.rem(0.875),
 			foreground);
 		var surfaceStyle = LayoutStyle {
 			width = LayoutAxis.grow(),

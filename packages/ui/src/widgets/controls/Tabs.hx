@@ -1,5 +1,6 @@
 package haxeon.ui.widgets.controls;
 import haxeon.ui.CornerRadii;
+import haxeon.ui.Length;
 import haxeon.ui.core.Builder;
 import haxeon.ui.core.Child;
 import haxeon.ui.core.Handler;
@@ -207,7 +208,7 @@ struct Tabs implements Stateful<TabsState> implements Equatable {
 		if (trailing != null) {
 			var headerStyle = LayoutStyle {
 				width = LayoutAxis.grow(),
-				height = LayoutAxis.fixed(context.theme.tokens.tabHeaderHeight),
+				height = LayoutAxis.fixed(context.pixels(context.theme.tokens.tabHeaderHeight)),
 				direction = LayoutDirection.LeftToRight,
 				childAlignY = haxeon.ui.LayoutStyle.LayoutAlignmentY.Center
 			};
@@ -242,7 +243,7 @@ struct Tabs implements Stateful<TabsState> implements Equatable {
 			escaping select:String->Void):RenderNode {
 		var stripStyle = LayoutStyle {
 			width = LayoutAxis.fit(),
-			height = LayoutAxis.fixed(context.theme.tokens.tabHeaderHeight),
+			height = LayoutAxis.fixed(context.pixels(context.theme.tokens.tabHeaderHeight)),
 			direction = LayoutDirection.LeftToRight,
 			childGap = 2.0
 		};
@@ -254,13 +255,13 @@ struct Tabs implements Stateful<TabsState> implements Equatable {
 		for (item in items) {
 			var tabKey = item.key;
 			var buttonStyle = LayoutStyle();
-			buttonStyle.height = LayoutAxis.fixed(context.theme.tokens.tabHeaderHeight);
+			buttonStyle.height = LayoutAxis.fixed(context.pixels(context.theme.tokens.tabHeaderHeight));
 			var tabName = item.label + (item.badgeCount > 0 ? ", " + item.badgeCount : "");
 			var tabSemantics = Semantics(AccessibilityRole.Tab, tabName, actions: AccessibilityAction.Select);
 			var button = Button(item.displayLabel == null ? item.label : item.displayLabel, buttonStyle,
 				enabled: item.enabled, variant: ButtonVariant.Navigation, selected: tabKey == active,
 				classes: [Tabs.HeaderClass], leadingIcon: item.icon, leadingView: item.iconView?.view,
-				trailingView: item.badgeCount > 0 ? CountBadge(item.badgeCount) : null, iconSize: 14.0,
+				trailingView: item.badgeCount > 0 ? CountBadge(item.badgeCount) : null, iconSize: Length.rem(0.875),
 				accessibilityLabel: tabName, onClickEvent: event -> {
 					if (event.kind == UiEventKind.Activate || event.button == 0) select(tabKey);
 				}, semantics: tabSemantics);
@@ -310,7 +311,7 @@ struct Tabs implements Stateful<TabsState> implements Equatable {
 			});
 			var headerStyle = LayoutStyle {
 				direction = LayoutDirection.TopToBottom,
-				height = LayoutAxis.fixed(context.theme.tokens.tabHeaderHeight)
+				height = LayoutAxis.fixed(context.pixels(context.theme.tokens.tabHeaderHeight))
 			};
 			var header = context.createNode(context.rootId("tab-header:" + tabKey), LayoutVisualKind.Box, headerStyle);
 			header.hitTestSelf = false;
@@ -335,7 +336,7 @@ struct Tabs implements Stateful<TabsState> implements Equatable {
 					width = LayoutAxis.grow(),
 					height = LayoutAxis.fixed(indicatorHeight),
 					positioning = haxeon.ui.LayoutStyle.LayoutPositioning.Absolute,
-					positionY = (context.theme.tokens.tabHeaderHeight - indicatorHeight).max(0.0),
+					positionY = (context.pixels(context.theme.tokens.tabHeaderHeight) - indicatorHeight).max(0.0),
 					zIndex = 1,
 					clipToParent = true,
 					background = context.theme.tokens.accent
@@ -358,7 +359,8 @@ struct Tabs implements Stateful<TabsState> implements Equatable {
 	/** Keep intrinsic header widths; overflow belongs to a clipped viewport, not the labels. */
 	function scrollStrip(strip:RenderNode, context:BuildContext, state:TabsState, active:String,
 			width:LayoutAxis):ViewRoot {
-		var style = LayoutStyle {width, height = LayoutAxis.fixed(context.theme.tokens.tabHeaderHeight)};
+		var style = LayoutStyle {width,
+			height = LayoutAxis.fixed(context.pixels(context.theme.tokens.tabHeaderHeight))};
 		var scroll = ScrollView(TabsStripView(strip),
 			style,
 			ScrollAxis.Horizontal,
@@ -656,7 +658,7 @@ private struct TabCloseSlot implements Component implements Equatable {
 			variant: ButtonVariant.Navigation,
 			classes: [Tabs.CloseClass],
 			leadingIcon: haxeon.ui.icons.IconName.Close,
-			iconSize: 14,
+			iconSize: Length.rem(0.875),
 			accessibilityLabel: "Close " + label,
 			onClickEvent: event -> {
 				event.stopPropagation();

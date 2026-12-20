@@ -100,7 +100,7 @@ struct Select<T:Equatable> implements Stateful<SelectState<T>> implements Equata
 		state.adopt(value);
 
 	public function body(context:BuildContext, state:SelectState<T>):ViewRoot {
-		var style = defaultStyle(context.theme.tokens).overriddenBy(this.style);
+		var style = defaultStyle(context).overriddenBy(this.style);
 		var rootStyle = style;
 		rootStyle.direction = LayoutDirection.TopToBottom;
 		rootStyle.padding = Insets(0.0, 0.0, 0.0, 0.0);
@@ -195,7 +195,6 @@ struct Select<T:Equatable> implements Stateful<SelectState<T>> implements Equata
 			// In the button's foreground, which keeps contrast with its state's background, as a combo box's toggle.
 			trailingIcon: isOpen ? IconName.ChevronUp : IconName.ChevronDown,
 			ellipsizeLabel: true,
-			iconSize: 16.0,
 			semantics: triggerSemantics
 		);
 		var triggerModifier = RootModifier();
@@ -279,10 +278,11 @@ struct Select<T:Equatable> implements Stateful<SelectState<T>> implements Equata
 
 	function isEnabledIndex(index:Int):Bool return index >= 0 && index < options.length && options[index].enabled;
 
-	static function defaultStyle(tokens:haxeon.ui.theme.ThemeTokens):LayoutStyle {
+	static function defaultStyle(context:BuildContext):LayoutStyle {
+		var tokens = context.theme.tokens;
 		var result = LayoutStyle {
 			width = LayoutAxis.fixed(tokens.controlWidth),
-			height = LayoutAxis.fixed(tokens.controlHeight)
+			height = LayoutAxis.fixed(context.pixels(tokens.controlHeight))
 		};
 		return result;
 	}

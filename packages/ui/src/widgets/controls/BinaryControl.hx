@@ -121,11 +121,11 @@ struct BinaryControl implements Component implements Equatable {
 
 	function buildControl(context:BuildContext,
 			nodeId:haxeon.ui.core.NodeId):RenderNode {
-		var tokens = context.theme.tokens, style = defaultStyle(tokens).overriddenBy(this.style);
+		var tokens = context.theme.tokens, style = defaultStyle(context).overriddenBy(this.style);
 		// The indicator before its label, whatever the caller's style says.
 		style.direction = LayoutDirection.LeftToRight;
 		style.childAlignY = LayoutAlignmentY.Center;
-		style.childGap = tokens.choiceLabelGap;
+		style.childGap = context.pixels(tokens.choiceLabelGap);
 		// The indicator and its thumb take the control's states.
 		var authored = StyleState.empty();
 		if (checked) authored |= StyleState.Checked;
@@ -206,8 +206,12 @@ struct BinaryControl implements Component implements Equatable {
 		return node;
 	}
 
-	static function defaultStyle(tokens:haxeon.ui.theme.ThemeTokens):LayoutStyle {
-		var result = LayoutStyle {padding = tokens.choicePadding, height = LayoutAxis.fixed(tokens.choiceHeight)};
+	static function defaultStyle(context:BuildContext):LayoutStyle {
+		var tokens = context.theme.tokens;
+		var result = LayoutStyle {
+			padding = tokens.choicePadding,
+			height = LayoutAxis.fixed(context.pixels(tokens.choiceHeight))
+		};
 		return result;
 	}
 }

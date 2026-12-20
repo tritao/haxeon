@@ -2,6 +2,7 @@ package haxeon.ui.theme;
 
 import haxeon.ui.Color;
 import haxeon.ui.Insets;
+import haxeon.ui.Length;
 
 /**
  * The colors and metrics a theme is built from. Each color says what it means (`accent`, `textPrimary`, `surface`,
@@ -115,7 +116,7 @@ class ThemeTokens implements Observable {
 	public var tooltipFontSize:Float = 13.0;
 
 	/** The height of tab headers, in logical pixels. */
-	public var tabHeaderHeight:Float = 36.0;
+	public var tabHeaderHeight:Length = Length.rem(2.25);
 
 	/** The font size of tab labels. */
 	public var tabHeaderFontSize:Float = 14.0;
@@ -139,22 +140,22 @@ class ThemeTokens implements Observable {
 	public var spacingLarge:Float = 12.0;
 
 	/** The height of a dropdown control: a select or a combo box. */
-	public var controlHeight:Float = 40.0;
+	public var controlHeight:Length = Length.rem(2.5);
 
 	/** The width a dropdown control takes when its caller sets none. */
 	public var controlWidth:Float = 240.0;
 
 	/** The height of a choice row: a checkbox, a toggle or a radio button with its label; and of a slider. */
-	public var choiceHeight:Float = 32.0;
+	public var choiceHeight:Length = Length.rem(2.0);
 
 	/** The space around a choice row's indicator and label. */
 	public var choicePadding:Insets = Insets(4.0, 5.0, 4.0, 5.0);
 
 	/** The gap between a choice's indicator and its label. */
-	public var choiceLabelGap:Float = 9.0;
+	public var choiceLabelGap:Length = Length.rem(0.5625);
 
 	/** The height of a text field with its icons: a search field. */
-	public var fieldHeight:Float = 38.0;
+	public var fieldHeight:Length = Length.rem(2.375);
 
 	/** The space inside a button, around its label. */
 	public var buttonPadding:Insets = Insets(12.0, 8.0, 12.0, 8.0);
@@ -172,7 +173,7 @@ class ThemeTokens implements Observable {
 	public var progressThickness:Float = 8.0;
 
 	/** The size of a spinner. */
-	public var spinnerSize:Float = 24.0;
+	public var spinnerSize:Length = Length.rem(1.5);
 
 	/** The default dark palette. */
 	public function new() {

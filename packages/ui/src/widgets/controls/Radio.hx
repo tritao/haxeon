@@ -98,7 +98,7 @@ struct Radio implements Component implements Equatable {
 	// Hover and press change only how the option looks: they rerun this scope, and the panel around it stays cached.
 
 	function buildRadio(context:BuildContext, nodeId:haxeon.ui.core.NodeId):RenderNode {
-		var style = defaultStyle(context.theme.tokens).overriddenBy(this.style);
+		var style = defaultStyle(context).overriddenBy(this.style);
 		// The indicator, its dot and its mark take the row's states.
 		var authored = StyleState.empty();
 		if (selected) authored |= StyleState.Selected;
@@ -157,13 +157,14 @@ struct Radio implements Component implements Equatable {
 		return node;
 	}
 
-	static function defaultStyle(tokens:haxeon.ui.theme.ThemeTokens):LayoutStyle {
+	static function defaultStyle(context:BuildContext):LayoutStyle {
+		var tokens = context.theme.tokens;
 		var result = LayoutStyle {
 			direction = LayoutDirection.LeftToRight,
 			width = LayoutAxis.grow(),
-			height = LayoutAxis.fixed(tokens.choiceHeight),
+			height = LayoutAxis.fixed(context.pixels(tokens.choiceHeight)),
 			padding = tokens.choicePadding,
-			childGap = tokens.choiceLabelGap,
+			childGap = context.pixels(tokens.choiceLabelGap),
 			childAlignY = LayoutAlignmentY.Center
 		};
 		return result;

@@ -4930,10 +4930,11 @@ class FrameworkSmoke {
 		var active = first.children[0].style.background;
 		var inactive = second.children[0].style.background;
 		var indicator = first.children[1].style.background;
+		var tabHeight = theme.tokens.tabHeaderHeight.pixels(theme.tokens.rootFontSize, theme.tokens.rootFontSize);
 		var result = active.red == theme.tokens.surface.red && active.green == theme.tokens.surface.green
 			&& inactive.alpha == 0.0 && indicator.red == theme.tokens.accent.red
 			&& indicator.green == theme.tokens.accent.green
-			&& first.children[1].style.positionY == theme.tokens.tabHeaderHeight - 2.0
+			&& first.children[1].style.positionY == tabHeight - 2.0
 			&& second.children.length == 1;
 		var bounds = second.children[0].globalBounds();
 		context.pointerDown(bounds.x + bounds.width * 0.5, bounds.y + bounds.height * 0.5, 0);

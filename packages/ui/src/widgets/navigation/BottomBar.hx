@@ -144,7 +144,7 @@ struct BottomBar implements Component implements Equatable {
 			background = active ? Color.rgba(accent.red, accent.green, accent.blue, 0.14) : NavUi.transparent
 		};
 		var iconBox = NavUi.child(context, "icon-box", IconBoxType, iconBoxStyle);
-		iconBox.add(context.buildKeyed(Key("icon"), Icon(item.icon, 22.0, foreground)));
+		iconBox.add(context.buildKeyed(Key("icon"), Icon(item.icon, Length.rem(1.375), foreground)));
 		if (item.badge != null && item.badge > 0) {
 			var countText = item.badge > 99 ? "99+" : '${item.badge}';
 			var badgeStyle = LayoutStyle {

@@ -72,10 +72,10 @@ size but is passed on as pixels.
    override layer, and units inside its value types would leave its bare scalar fields (gaps, positions) without them
    and make the structs a widget copies larger. A body that sizes a literal from the text calls `context.rem(amount)`
    (from the root size; reading it makes the body depend on the root token and the text scale, so it runs again when
-   either changes) or `context.em(amount)` (from the font size the body inherits). The sites that read size tokens into
-   literals use these, and the tokens they read become `rem` lengths. `Icon`'s size is optional and defaults to
-   `context.rem(1)`; `Button` and the other controls that pass 16 stop passing it, and those that pass 14 pass
-   `context.rem(0.875)`.
+   either changes) or `context.em(amount)` (from the font size the body inherits), and a `Length` token through
+   `context.pixels(length)`. The sites that read size tokens into literals use these, and the scalar tokens they read
+   become `rem` lengths. `Icon`'s size is an optional `Length`, resolved when it builds, defaulting to 1rem; `Button` and
+   the other controls that pass 16 stop passing it, and the rest pass the same pixels in rems (14 is `Length.rem(0.875)`).
 7. **The framework's spacing follows the text in `rem`,** chosen so that at text scale 1 every pixel is what it is now:
    control and tab padding and minimum heights, gaps between a control's icon and label, menu and list row padding,
    tooltip padding, and the default row extents of the virtual list and grid. `Density` stays a separate axis (target

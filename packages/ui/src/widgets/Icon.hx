@@ -1,4 +1,5 @@
 package haxeon.ui.widgets;
+import haxeon.ui.Length;
 import haxeon.ui.core.ViewRoot;
 
 import haxeon.ui.Image;
@@ -24,8 +25,8 @@ struct Icon implements View implements Equatable {
 	/** Which icon it shows. */
 	public final name:IconName;
 
-	/** The icon's box, `size` pixels square. */
-	public final style:LayoutStyle;
+	/** The side of its square box; in ems it counts the font size it is built under. */
+	public final size:Length;
 
 	/** Its color; the theme's text color when null. */
 	public final color:Null<Color>;
@@ -33,21 +34,20 @@ struct Icon implements View implements Equatable {
 	/** Its accessible name; without one it is decorative and assistive technology skips it. */
 	public final label:Null<String>;
 
-	/** The icon `name`, `size` pixels square. Throws when `size` is not positive and finite. */
-	public function new(name:IconName, size:Float = 16.0, ?color:Color, ?label:String) {
-		if (size <= 0.0
-			|| !size.isFinite()) throw Exception("Icons require positive finite size");
+	/** The icon `name`, `size` square, a rem by default, so it grows with the text. Throws when `size` is not positive. */
+	public function new(name:IconName, ?size:Length, ?color:Color, ?label:String) {
+		if (size != null && size.amount <= 0.0) throw Exception("Icons require a positive size");
 		this.name = name;
+		this.size = size == null ? Length.rem(1.0) : size;
 		this.color = color;
 		this.label = label;
-		style = LayoutStyle();
-		style.width = LayoutAxis.fixed(size);
-		style.height = LayoutAxis.fixed(size);
 	}
 
 	public function build(context:BuildContext):ViewRoot {
 		return context.withSlot(SlotKey, () -> {
-			var node = context.createNode(context.rootId("icon"), LayoutVisualKind.Custom, style);
+			var side = context.pixels(size);
+			var node = context.createNode(context.rootId("icon"), LayoutVisualKind.Custom,
+				LayoutStyle {width = LayoutAxis.fixed(side), height = LayoutAxis.fixed(side)});
 			node.hitTestSelf = false;
 			var paintColor = color == null ? context.theme.tokens.textPrimary : color;
 			node.onPaint((canvas, geometry:ResolvedLayoutItem) -> {

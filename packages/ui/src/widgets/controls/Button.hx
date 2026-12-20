@@ -1,4 +1,5 @@
 package haxeon.ui.widgets.controls;
+import haxeon.ui.Length;
 import haxeon.ui.core.ViewRoot;
 import haxeon.ui.style.StyleClass;
 import haxeon.ui.style.StyleIdentity;
@@ -124,7 +125,7 @@ struct Button implements Component implements Equatable {
 	public final trailingIcon:Null<IconName>;
 
 	/** The size of the leading and trailing icons, in logical pixels; 16 by default. */
-	public final iconSize:Float;
+	public final iconSize:Null<Length>;
 	final semanticDescription:Semantics;
 	/** Called when the button is activated by a click, a tap, or the keyboard. */
 	public final onClick:Null<Handler<Void->Void>>;
@@ -153,7 +154,7 @@ struct Button implements Component implements Equatable {
 			?trailingView:View,
 			?labelView:View,
 			?ellipsizeLabel:Bool,
-			?iconSize:Float,
+			?iconSize:Length,
 			?accessibilityLabel:String,
 			?onClickEvent:UiEvent->Void,
 			?semantics:Semantics,
@@ -177,7 +178,7 @@ struct Button implements Component implements Equatable {
 		this.leadingView = leadingView == null ? null : Child(leadingView);
 		this.trailingView = trailingView == null ? null : Child(trailingView);
 		this.trailingIcon = trailingIcon;
-		this.iconSize = iconSize == null ? 16.0 : iconSize;
+		this.iconSize = iconSize;
 		var described = semantics ?? Semantics(AccessibilityRole.Button, accessibilityLabel ?? this.label,
 			actions: AccessibilityAction.Activate);
 		var states = described.states;

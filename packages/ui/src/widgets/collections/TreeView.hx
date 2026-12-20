@@ -1491,8 +1491,7 @@ private struct TreeDisclosure implements View implements Equatable {
 				if (event.button == 0) activate(event);
 			});
 			node.on(UiEventKind.Activate, activate);
-			node.add(Icon(expanded ? IconName.ChevronDown : IconName.ChevronRight,
-				16.0,
+			node.add(Icon(expanded ? IconName.ChevronDown : IconName.ChevronRight, null,
 				context.theme.tokens.textPrimary).build(context));
 			return node;
 		});

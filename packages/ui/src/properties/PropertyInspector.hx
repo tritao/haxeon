@@ -1,5 +1,6 @@
 package haxeon.ui.properties;
 
+import haxeon.ui.Length;
 import haxeon.ui.core.ViewRoot;
 import haxeon.ui.style.StyleClass;
 import haxeon.ui.style.StyleType;
@@ -265,7 +266,7 @@ private struct PropertyInspectorSectionHeader implements View implements Equatab
 			variant: ButtonVariant.Secondary,
 			classes: [PropertyInspector.SectionHeaderClass],
 			leadingIcon: expanded ? IconName.ChevronDown : IconName.ChevronRight,
-			iconSize: 14.0);
+			iconSize: Length.rem(0.875));
 		return button.build(context);
 	}
 }

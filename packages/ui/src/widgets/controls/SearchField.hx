@@ -1,5 +1,6 @@
 package haxeon.ui.widgets.controls;
 
+import haxeon.ui.Length;
 import haxeon.ui.core.ChosenValue;
 import haxeon.ui.core.Handler;
 import haxeon.ui.core.Stateful;
@@ -88,7 +89,7 @@ struct SearchField implements Stateful<ChosenValue<String>> implements Equatable
 
 	public function body(context:BuildContext, chosen:ChosenValue<String>):ViewRoot {
 		var touchDensity = context.density == Density.Touch;
-		var style = defaultStyle(context.theme.tokens, touchDensity).overriddenBy(this.style);
+		var style = defaultStyle(context, touchDensity).overriddenBy(this.style);
 		var touchSized = touchDensity || (style.height.sizing == LayoutSizing.Fixed && style.height.value >= 40.0);
 		// What the user typed last, until the caller gives a different query.
 		var value = chosen.value;
@@ -97,7 +98,7 @@ struct SearchField implements Stateful<ChosenValue<String>> implements Equatable
 			var current = onChange;
 			if (current != null) current.call(query);
 		}
-		var icon = Icon(IconName.Search, touchSized ? 18.0 : 15.0,
+		var icon = Icon(IconName.Search, touchSized ? Length.rem(1.125) : Length.rem(0.9375),
 			enabled ? tokens.textSecondary : tokens.textDisabled);
 		var clear:Null<View> = null;
 		if (!value.isEmpty()) {
@@ -113,7 +114,7 @@ struct SearchField implements Stateful<ChosenValue<String>> implements Equatable
 				value = "";
 				chosen.value = "";
 				changed("");
-			}, enabled:, classes: [ComboBox.AccessoryClass], leadingIcon: IconName.Close, iconSize: 14.0,
+			}, enabled:, classes: [ComboBox.AccessoryClass], leadingIcon: IconName.Close, iconSize: Length.rem(0.875),
 				accessibilityLabel: "Clear search"));
 		}
 		// One field: the search icon and the clear button sit inside its box, as a combo box's do.
@@ -127,10 +128,12 @@ struct SearchField implements Stateful<ChosenValue<String>> implements Equatable
 		}, leading: icon, trailing: clear));
 	}
 
-	static function defaultStyle(tokens:haxeon.ui.theme.ThemeTokens, touchDensity:Bool):LayoutStyle {
+	static function defaultStyle(context:BuildContext, touchDensity:Bool):LayoutStyle {
+		var tokens = context.theme.tokens;
 		var result = LayoutStyle {
 			width = LayoutAxis.grow(),
-			height = LayoutAxis.fixed(touchDensity ? tokens.fieldHeight.max(44.0) : tokens.fieldHeight),
+			height = LayoutAxis.fixed(touchDensity ? context.pixels(tokens.fieldHeight).max(context.rem(2.75))
+				: context.pixels(tokens.fieldHeight)),
 			padding = tokens.fieldPadding,
 			childGap = tokens.spacingMedium,
 			childAlignY = LayoutAlignmentY.Center

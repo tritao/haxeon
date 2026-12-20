@@ -42,7 +42,7 @@ import std.test.Expect;
 	if (local.textStyle.fontSize != 18.0 || local.textStyle.letterSpacing != 2.0
 		|| local.textColor.blue != 1.0 || local.textColor.red != 0.0) return Expect.fail("check 3");
 
-	var icon = context.buildKeyed(new Key("search"), new Icon(IconName.Search, 20.0, blue, "Search")).node();
+	var icon = context.buildKeyed(new Key("search"), new Icon(IconName.Search, Length.px(20.0), blue, "Search")).node();
 	if (icon.visualKind != LayoutVisualKind.Custom || icon.hitTestSelf
 		|| icon.style.width.value != 20.0 || icon.style.height.value != 20.0
 		|| icon.semantics == null || icon.semantics.role != AccessibilityRole.Image

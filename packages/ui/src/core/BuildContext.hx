@@ -1,7 +1,9 @@
 package haxeon.ui.core;
 
+import haxeon.ui.Length;
 import haxeon.ui.core.Handler.HandlerPairs;
 
+import haxeon.ui.style.StyleProperty;
 import haxeon.ui.style.StyleType;
 import haxeon.ui.style.StyleScope;
 import haxeon.platform.window.Surface;
@@ -347,6 +349,22 @@ class BuildContext {
 	/** The size of a rem, in logical pixels: the theme's root size at the user's text size. */
 	public function rootSize():Float
 		return theme.tokens.rootFontSize * environment.textScale;
+
+	/** `amount` rems in logical pixels, for a size that follows the user's text size. */
+	public function rem(amount:Float):Float
+		return amount * rootSize();
+
+	/** `amount` ems in logical pixels: times the font size the widget being built inherits. */
+	public function em(amount:Float):Float
+		return amount * inheritedOrRoot().getNumber(StyleProperty.FontSize);
+
+	/** `length` in logical pixels, its ems counting the font size the widget being built inherits. */
+	public function pixels(length:Length):Float
+		return switch length.unit {
+			case Px: length.amount;
+			case Em: em(length.amount);
+			case Rem: rem(length.amount);
+		};
 
 	function readStyleTokens():Int {
 		var tokens = theme.tokens;
