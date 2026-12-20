@@ -887,9 +887,10 @@ class WasmGcTypePlan {
 
 	function reserveGenericTypes():Void {
 		var wrapperTypeIndex = arrayElements.length == 0 ? -1 : reserveType();
-		var sharedIteratorTypeIndex = iteratorElements.length == 0 ? -1 : reserveType();
+		// Each element type has an iterator type of its own: a type test or a checked cast tells an iterator's element type
+		// by it, as the iterator carries nothing else that names it.
 		for (element in iteratorElements)
-			iteratorTypeIndices.set(canonicalTypeId(element), sharedIteratorTypeIndex);
+			iteratorTypeIndices.set(canonicalTypeId(element), reserveType());
 		var storageByKey:Map<String, Int> = [];
 		for (element in arrayElements) {
 			var key = canonicalTypeId(element),
@@ -1120,9 +1121,9 @@ class WasmGcTypePlan {
 				}));
 			}
 		}
-		if (iteratorElements.length != 0) {
-			var arrayIndex = arrayType(iteratorElements[0]),
-				iteratorIndex = iteratorType(iteratorElements[0]);
+		for (element in iteratorElements) {
+			var arrayIndex = arrayType(element),
+				iteratorIndex = iteratorType(element);
 			// Haxe arrays are nullable references, so iterators preserve that in their source field.
 			setType(iteratorIndex, true, [], Struct([
 				{type: Value(Ref({nullable: true, heap: Type(arrayIndex)})), mutable: true},
