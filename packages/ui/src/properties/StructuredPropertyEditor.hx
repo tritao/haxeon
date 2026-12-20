@@ -494,16 +494,33 @@ private class StructuredDraft {
 }
 
 /** A structured value's controls, as a component whose mount keeps the drafts staged in them. */
-internal class StructuredValueEditor implements Stateful<StructuredValueEditorState> {
+internal struct StructuredValueEditor implements Stateful<StructuredValueEditorState> implements Equatable {
 	/** The kind of component it is, "structured-value-editor". */
 	public static final Kind = StyleType("structured-value-editor");
 
-	final apply:PropertyValue->Void;
+	final editor:Shared<StructuredPropertyEditor>;
+	final descriptor:Shared<PropertyDescriptor>;
+	final apply:Handler<PropertyValue->Void>;
 
-	public function new(final editor:StructuredPropertyEditor, final descriptor:PropertyDescriptor,
+	public function new(editor:StructuredPropertyEditor, descriptor:PropertyDescriptor,
 			final value:PropertyValue,
 			final enabled:Bool, escaping apply:PropertyValue->Void) {
-		this.apply = apply;
+		this.editor = Shared(editor);
+		this.descriptor = Shared(descriptor);
+		this.apply = Handler(apply);
+	}
+
+	/**
+	 * Whether `other` describes the same editor. Hand-written: its value is the editor's own payload, which only the editor
+	 * can compare (`StructuredPropertyEditor.same`), not `PropertyValue`.
+	 */
+	public function equals(other:StructuredValueEditor):Bool {
+		var same = switch ([value, other.value]) {
+			case [Custom(typeA, a), Custom(typeB, b)]: typeA == typeB && editor.value.same(a, b);
+			case [first, second]: PropertyValue.same(first, second);
+		};
+		return same && editor == other.editor && descriptor == other.descriptor && enabled == other.enabled
+			&& apply == other.apply;
 	}
 
 	public function kind():StyleType
@@ -513,7 +530,7 @@ internal class StructuredValueEditor implements Stateful<StructuredValueEditorSt
 		return StructuredValueEditorState();
 
 	public function body(context:BuildContext, state:StructuredValueEditorState):ViewRoot
-		return editor.describe(state, descriptor, value, enabled, apply).build(context);
+		return editor.value.describe(state, descriptor.value, value, enabled, next -> apply.call(next)).build(context);
 }
 
 /**

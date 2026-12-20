@@ -15,6 +15,7 @@ import haxeon.ui.TextStyle;
 import haxeon.ui.TextStyle.ParagraphStyle;
 import haxeon.ui.TextStyle.TextWrap;
 import haxeon.ui.core.BuildContext;
+import haxeon.ui.core.Handler;
 import haxeon.ui.core.RenderNode;
 import haxeon.ui.core.Stateful;
 import haxeon.ui.core.UiEvent;
@@ -168,7 +169,7 @@ class TextInputState implements Disposable {
  * It shows the user's edits at once and reports each through `onChange`; a description with another `value` than the
  * last one replaces the text.
  */
-class TextInput implements Stateful<TextInputState> {
+struct TextInput implements Stateful<TextInputState> implements Equatable {
 	/** The kind of component it is, "text-input". */
 	public static final Kind = StyleType("text-input");
 
@@ -181,10 +182,10 @@ class TextInput implements Stateful<TextInputState> {
 	public final value:String;
 
 	/** Called with the updated text after every user edit. */
-	public final onChange:Null<String->Void>;
+	public final onChange:Null<Handler<String->Void>>;
 
 	/** Called with the current text when the user presses Enter. */
-	public final onSubmit:Null<String->Void>;
+	public final onSubmit:Null<Handler<String->Void>>;
 
 	/** Box layout style; defaults to a stretching single-line field when omitted. */
 	public final style:LayoutStyle;
@@ -220,8 +221,8 @@ class TextInput implements Stateful<TextInputState> {
 			enabled:Bool = true, ?styleId:String) {
 		this.styleId = styleId;
 		this.value = value == null ? "" : value;
-		this.onChange = onChange;
-		this.onSubmit = onSubmit;
+		this.onChange = onChange == null ? null : Handler(onChange);
+		this.onSubmit = onSubmit == null ? null : Handler(onSubmit);
 		this.style = style == null ? defaultStyle() : style;
 		this.label = label;
 		this.textStyle = textStyle;
@@ -382,7 +383,7 @@ class TextInput implements Stateful<TextInputState> {
 		var isEnabled = enabled;
 		inline function emitChange(next:String):Void {
 			var cb = onChangeCb;
-			if (cb != null) cb(next);
+			if (cb != null) cb.call(next);
 		}
 		inline function hitOffset(x:Float):Int {
 			var layout = state.layout;
@@ -540,7 +541,7 @@ class TextInput implements Stateful<TextInputState> {
 						event.stopPropagation();
 					case UiKey.Enter:
 						var cb = onSubmitCb;
-						if (cb != null) cb(state.text);
+						if (cb != null) cb.call(state.text);
 						event.stopPropagation();
 					case UiKey.Escape:
 						if (state.hasSelection()) {
