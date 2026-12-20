@@ -4,6 +4,7 @@ import pages.DecorationsPage;
 import pages.EffectsPage;
 import pages.GesturesPage;
 import pages.GraphicsPage;
+import pages.GridPage;
 import pages.LayoutPage;
 import pages.ListsPage;
 import pages.OverlaysPage;
@@ -82,6 +83,19 @@ class ExplorerCatalog {
 		],
 		(explorer, items) -> {
 		LayoutPage.build(explorer, items);
+	}),
+		ExplorerPage("grid", "Grid", "components", "Columns and rows sized from their content",
+		[
+			"grid",
+			"columns",
+			"tracks",
+			"fraction",
+			"span",
+			"form",
+			"gallery"
+		],
+		(explorer, items) -> {
+		GridPage.build(explorer, items);
 	}),
 		ExplorerPage("lists", "Data & Collections", "components",
 		"Virtualized ListView, sortable TableView, TreeView, and VirtualGrid",

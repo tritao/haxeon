@@ -115,6 +115,8 @@ cases=(
     "ui-graphics-decorations|1200x800|uiVisual=33||"
     "ui-styled-text|1200x800|uiVisual=35||"
     "ui-styled-text-light|1200x800|uiVisual=36||"
+    "ui-grid|1200x800|uiVisual=37||"
+    "ui-grid-compact|700x800|uiVisual=38||"
     "ui-overview-zoom-110|1200x800|uiVisual=0|||1.1"
 )
 

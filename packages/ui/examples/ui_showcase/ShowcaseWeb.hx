@@ -7,6 +7,7 @@ import haxeon.ui.host.UiHostOptions;
 import runtime.wasm.HaxeonHost;
 import nativekit.ffi.NativeKitTypes;
 import std.StackTrace;
+import testing.ExplorerVisualCase;
 
 /** The showcase in the browser: the page configures it, then `main` runs `ShowcaseApp` in the page's canvas. */
 var configuration:Null<ShowcaseConfig>;
@@ -17,7 +18,8 @@ var active:Null<ShowcaseApp>;
 /** Called by the page before `main`: the canvas size, the lab (`mode` 1) or the explorer, a visual case, a benchmark. */
 function configure(width:Int, height:Int, mode:Int, visualCase:Int, benchmark:Int):Void {
 	var chosen = ShowcaseBenchmark.fromRaw(benchmark);
-	if (width <= 0 || height <= 0 || mode < 0 || mode > 1 || visualCase < -1 || visualCase > 36
+	if (width <= 0 || height <= 0 || mode < 0 || mode > 1
+		|| (visualCase != -1 && ExplorerVisualCase.fromRaw(visualCase) == null)
 		|| chosen == null || active != null)
 		throw BindingError.invalidArgument("ShowcaseWeb.configure", "Invalid showcase configuration");
 	canvasWidth = width;

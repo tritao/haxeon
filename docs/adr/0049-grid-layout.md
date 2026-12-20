@@ -4,10 +4,10 @@ Date: 2026-12-20
 
 ## Status
 
-Proposed. Builds on [ADR 0009](0009-retained-layout-engine.md), whose solver sizes and places every node in Haxe, on
-[ADR 0011](0011-frames-cost-what-changed.md), whose marks let a solve keep what did not change, and on
-[ADR 0043](0043-one-cascade-for-style.md), which made layout fields cascade properties and left grid (track) layout to
-a decision of its own.
+Accepted; all steps done (fill columns landed with step 2). Builds on [ADR 0009](0009-retained-layout-engine.md), whose
+solver sizes and places every node in Haxe, on [ADR 0011](0011-frames-cost-what-changed.md), whose marks let a solve
+keep what did not change, and on [ADR 0043](0043-one-cascade-for-style.md), which made layout fields cascade properties
+and left grid (track) layout to a decision of its own.
 
 ## Context
 

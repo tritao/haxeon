@@ -122,6 +122,7 @@ class ExplorerVisualCases {
 				state.selectedPage = "styled-text";
 				state.lightTheme = true;
 				explorer.context.setTheme(UiExplorer.makeTheme(true));
+			case ExplorerVisualCase.Grid, ExplorerVisualCase.GridCompact: state.selectedPage = "grid";
 			default: return false;
 		}
 		return true;

@@ -10,6 +10,13 @@ import haxeon.ui.LayoutStyle;
 import haxeon.ui.ResolvedLayoutItem;
 import haxeon.ui.TextStyle;
 import haxeon.ui.core.RenderNode;
+import haxeon.ui.core.UiContext;
+import haxeon.ui.core.View;
+import haxeon.ui.widgets.Keyed;
+import haxeon.ui.widgets.layout.Grid;
+import haxeon.ui.widgets.layout.GridCell;
+import haxeon.ui.widgets.layout.SizedBox;
+import haxeon.ui.widgets.text.Text;
 import std.test.Expect;
 
 /** Grid containers (ADR 0049), each solve retained and checked against a solve from scratch. */
@@ -85,6 +92,8 @@ class GridLayoutTests {
 		Expect.that((actual - expected).abs() < 0.51, '$label: $actual, expected $expected');
 }
 
+// Lays out through NativeKit UI's layout session; a Wasm test run has no native libraries.
+#if !wasm
 /** Fixed, fit and fraction columns share the width; an item spanning two columns takes both and their gap. */
 @:test function gridTracksShareTheWidth():Void {
 	var fonts = GridLayoutTests.fonts(), session = GridLayoutTests.session(fonts);
@@ -359,3 +368,32 @@ class GridLayoutTests {
 	session.dispose();
 	fonts.dispose();
 }
+
+/** `Grid` lays its children out in its template; `GridCell` places one that takes no style, as wide as its cell. */
+@:test function gridViewsPlaceTheirChildren():Void {
+	var fonts = GridLayoutTests.fonts();
+	defer fonts.dispose();
+	var ui = UiContext(LayoutSession.create(), fonts);
+	var view = Grid([
+		Keyed("first", SizedBox(Text("first"), LayoutAxis.fixed(40), LayoutAxis.fixed(20))),
+		Keyed("placed", GridCell(Text("placed"), GridPlacement.at(2), GridPlacement.at(1)))
+	], GridTemplate.of([
+		GridTrack.fixed(50),
+		GridTrack.fixed(60),
+		GridTrack.fixed(70)
+	]),
+		LayoutStyle {columnGap = 10.0, rowGap = 10.0});
+	function build():View return view;
+	ui.submit(KeyedRoot("grid", build), LayoutFrame(400, 300));
+	var root = ui.root;
+	if (root == null) return Expect.fail("no root");
+	var found:Null<RenderNode> = null;
+	root.walk(node -> if (node.text == "placed") found = node);
+	var placed = found?.parent;
+	if (placed == null) return Expect.fail("no cell");
+	var grid = root.children[0], bounds = placed.globalBounds(), origin = grid.globalBounds();
+	GridLayoutTests.near(bounds.x - origin.x, 130, "third column");
+	GridLayoutTests.near(bounds.y - origin.y, 30, "second row");
+	GridLayoutTests.near(bounds.width, 70, "as wide as its cell");
+}
+#end
