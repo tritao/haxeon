@@ -127,10 +127,18 @@ class StoredPurity extends RecordedQueryKind {
 		return id == null ? null : nodeAt(id);
 	}
 
-	/** Records or updates node `name` in the current transaction. */
+	/**
+	 * Records or updates node `name` in the current transaction. A node walked again that found what is stored, every read of it
+	 * unchanged since it was stored, keeps its stored record: that record is as current as the walk, and an unchanged restart
+	 * that walks it writes nothing.
+	 */
 	public function setNode(name:String, role:Int, module:Null<String>, entry:PurityDependencyEntry):Int {
 		var id = idOf(name);
 		var modName = module ?? "";
+		var before = nodeAt(id);
+		if (before != null && before.role == role && before.module == modName && sameInts(before.reads, entry.reads)
+			&& sameDeps(before.dependencies, entry.dependencies) && facts.currentSince(before.reads, before.revision))
+			return id;
 		var record = new PurityNodeRecord(role, modName, groupOf(modName), entry.revision, entry.reads,
 			entry.dependencies);
 		write(id, record);
