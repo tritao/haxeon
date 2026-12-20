@@ -469,7 +469,7 @@ class TypedLint {
 			service().configure(configuration.id, configuration.scopeId, configuration.defines.copy(),
 				configuration.ffi,
 				configuration.ffiIdentity, configuration.nullSafety.copy(), null, null, null,
-				configuration.escapingClosures.copy());
+				configuration.escapingClosures.copy(), null, null, configuration.compatHaxe);
 	}
 
 	/** Types the program of the file at `path` unless an earlier analysis did; false when it does not type. */
@@ -543,7 +543,7 @@ class TypedLint {
 			service().configure(configuration.id, configuration.scopeId, configuration.defines.copy(),
 				configuration.ffi,
 				configuration.ffiIdentity, configuration.nullSafety.copy(), null, null, null,
-				configuration.escapingClosures.copy());
+				configuration.escapingClosures.copy(), null, null, configuration.compatHaxe);
 			var options = service().compiler.options;
 			service().compiler.options = options.withInlining(false);
 			try {
