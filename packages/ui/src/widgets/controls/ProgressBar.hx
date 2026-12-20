@@ -94,12 +94,6 @@ struct ProgressBar implements Stateful<ProgressPainter> implements Equatable {
 	public function kind():StyleType
 		return Kind;
 
-	/** Whether `other` describes the same ProgressBar. */
-	public function equals(other:ProgressBar):Bool {
-		return styleId == other.styleId && label == other.label && value == other.value && minimum == other.minimum
-			&& maximum == other.maximum && mode == other.mode && animationDuration == other.animationDuration
-			&& style == other.style;
-	}
 
 	public function createState(context:BuildContext):ProgressPainter
 		return ProgressPainter(context.animations, (value - minimum) / (maximum - minimum));

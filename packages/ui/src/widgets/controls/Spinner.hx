@@ -59,13 +59,6 @@ struct Spinner implements Stateful<SpinnerPainter> implements Equatable {
 	public function kind():StyleType
 		return Kind;
 
-	/** Whether `other` describes the same Spinner. */
-	public function equals(other:Spinner):Bool {
-		return label == other.label && variant == other.variant && color == other.color
-			&& speed == other.speed && running == other.running
-			&& (style == null
-			|| other.style == null ? style == other.style : std.Diff.mask(style, other.style) == 0);
-	}
 
 	public function createState(context:BuildContext):SpinnerPainter
 		return SpinnerPainter(context.animations, color ?? context.theme.tokens.accent, speed, variant);
