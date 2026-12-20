@@ -3,7 +3,7 @@ package std.ffi;
 #if wasm
 #error "std.ffi calls C functions of shared libraries: it is not available on Wasm"
 #end
-// The runtime's C call bridge (native/runtime/native_call.c): open a shared library, resolve a symbol with a signature, call
+// The runtime's C call bridge (native/ffi/native_call.c): open a shared library, resolve a symbol with a signature, call
 // it. Each answers its value, or null or a non-zero status after recording why, which `lastError` reads back.
 
 /** An open shared library. */

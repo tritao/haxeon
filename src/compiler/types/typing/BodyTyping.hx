@@ -13,7 +13,6 @@ import compiler.syntax.Ast.AstType;
 import compiler.types.Type.CompilerType;
 import compiler.types.TypedAst.TypedExpression;
 import compiler.types.TypedAst.TypedFunction;
-import compiler.types.TypedAst.TypedStatement;
 import compiler.types.TypedAst.TypedSwitchCase;
 import compiler.types.analysis.Scope;
 import compiler.types.typing.switches.SwitchTypingRules.SwitchArmId;
@@ -137,7 +136,10 @@ interface BodyTyping {
 			declarationName:String):compiler.types.TypedBody.TypedExprId;
 	function posInfosExpression(span:SourceSpan):AstExpression;
 	function typeInlineInitializer(field:compiler.syntax.Ast.AstField, owner:String, expected:Null<CompilerType>,
-			typeParameters:Array<String>):{initializer:compiler.types.TypedBody, value:Null<TypedExpression>};
+			typeParameters:Array<String>):{
+				initializer:compiler.types.TypedBody,
+				value:Null<TypedExpression>
+			};
 
 	// Members, fields and receivers.
 	function findFieldType(type:CompilerType, name:String):Null<CompilerType>;
