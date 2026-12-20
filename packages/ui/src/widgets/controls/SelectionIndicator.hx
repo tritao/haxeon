@@ -17,7 +17,7 @@ internal class SelectionIndicator {
 		return SelectionIndicatorView(color);
 }
 
-private class SelectionIndicatorView implements View {
+private struct SelectionIndicatorView implements View implements Equatable {
 
 	public function new(final color:Color) {}
 

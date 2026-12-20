@@ -15,7 +15,7 @@ import haxeon.ui.core.View;
 import haxeon.ui.widgets.text.Text;
 
 /** Compact, decorative count inside the containing control's accessible label. */
-class CountBadge implements View {
+struct CountBadge implements View implements Equatable {
 	/** The style type of CountBadge's nodes, "count-badge". */
 	public static final Kind = StyleType("count-badge");
 

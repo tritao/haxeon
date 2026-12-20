@@ -1,4 +1,6 @@
 package haxeon.ui.widgets.commands;
+import haxeon.ui.core.Handler;
+import haxeon.ui.core.Shared;
 import haxeon.ui.core.ViewRoot;
 import haxeon.ui.style.StyleClass;
 import haxeon.ui.widgets.controls.Button;
@@ -12,7 +14,7 @@ import haxeon.ui.core.View;
 import haxeon.ui.icons.IconName;
 
 /** Button whose label, enabled state, and action are owned by a Command. */
-class CommandButton implements View {
+struct CommandButton implements View implements Equatable {
 	/** The class a command button adds to its `Button`. */
 	public static final CommandButtonClass = StyleClass("command-button");
 
@@ -21,10 +23,10 @@ class CommandButton implements View {
 	public final commandId:String;
 
 	/** The registry the commands come from; the build context's when null. */
-	public final registry:Null<CommandRegistry>;
+	public final registry:Null<Shared<CommandRegistry>>;
 
 	/** What the commands act on; the build context's when null. */
-	public final invocationContext:Null<CommandContext>;
+	public final invocationContext:Null<Shared<CommandContext>>;
 
 	/** The button's box; the default when null. */
 	public final style:Null<LayoutStyle>;
@@ -40,7 +42,7 @@ class CommandButton implements View {
 	public final classes:Array<StyleClass>;
 
 	/** Called with the outcome of each command run. */
-	public final onResult:Null<CommandResult->Void>;
+	public final onResult:Null<Handler<CommandResult->Void>>;
 
 	/** A button running the command `commandId`. */
 	public function new(commandId:String,
@@ -54,19 +56,19 @@ class CommandButton implements View {
 		if (commandId == null
 			|| commandId.isEmpty()) throw Exception("Command buttons require stable keys and command IDs");
 		this.commandId = commandId;
-		this.registry = registry;
-		this.invocationContext = invocationContext;
+		this.registry = registry == null ? null : Shared(registry);
+		this.invocationContext = invocationContext == null ? null : Shared(invocationContext);
 		this.style = style ?? null;
 		this.classes = classes == null ? [] : classes.copy();
-		this.onResult = onResult;
+		this.onResult = onResult == null ? null : Handler(onResult);
 		this.variant = variant;
 		this.displayLabel = displayLabel;
 		this.leadingIcon = leadingIcon;
 	}
 
 	public function build(context:BuildContext):ViewRoot {
-		var commands = registry == null ? context.commands : registry;
-		var invocation = invocationContext;
+		var commands = registry?.value ?? context.commands;
+		var invocation = invocationContext?.value;
 		var command = commands.get(commandId);
 		if (command == null) {
 			var missing = Button("Missing command: " + commandId, style, enabled: false);
@@ -79,7 +81,7 @@ class CommandButton implements View {
 		var button = Button(displayLabel == null ? command.label : displayLabel, style, () -> {
 			var actualContext = invocation == null ? context.commandContext : invocation;
 			var result = commands.executeContext(commandId, actualContext);
-			if (onResult != null) onResult(result);
+			if (onResult != null) onResult.call(result);
 		}, enabled: (flags & 1) != 0, variant:, selected: (flags & 2) != 0,
 			classes: [CommandButtonClass].concat(classes), leadingIcon:, accessibilityLabel: accessibleName);
 		return button.build(context);
