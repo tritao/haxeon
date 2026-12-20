@@ -461,7 +461,7 @@ private class PopupRig implements View {
 	public var backgroundWheels = 0;
 	final chosenSignal = new Signal(0);
 	final activeSignal = new Signal(0);
-	final options:Array<haxeon.ui.widgets.controls.Select.SelectOption<Dynamic>>;
+	final options:Array<haxeon.ui.widgets.controls.Select.SelectOption<Int>>;
 	final view:View;
 	final hostBody:Void->View;
 	final patched:Bool;
@@ -472,7 +472,7 @@ private class PopupRig implements View {
 		ui = new UiContext(null, fonts);
 		ui.buildContext.updateInPlace = patched;
 		ui.buildContext.environment.reducedMotion = true;
-		options = [for (index in 0...24) new haxeon.ui.widgets.controls.Select.SelectOption<Dynamic>("option-" + index,
+		options = [for (index in 0...24) new haxeon.ui.widgets.controls.Select.SelectOption<Int>("option-" + index,
 			"Option " + index,
 			index,
 			index != 3)];

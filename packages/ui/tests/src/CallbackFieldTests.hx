@@ -12,8 +12,10 @@ import haxeon.ui.semantics.AccessibilityRequest.AccessibilityRequestAction;
 import haxeon.ui.style.StyleType;
 import haxeon.ui.widgets.controls.BinaryControl;
 import haxeon.ui.widgets.controls.Checkbox;
+import haxeon.ui.widgets.controls.ComboBox;
 import haxeon.ui.widgets.controls.Radio;
 import haxeon.ui.widgets.controls.RadioGroup;
+import haxeon.ui.widgets.controls.Select;
 import haxeon.ui.widgets.controls.Slider;
 import haxeon.ui.widgets.layout.Spacer;
 import haxeon.ui.widgets.layout.SplitView;
@@ -129,6 +131,24 @@ function request(action:AccessibilityRequestAction, value:Null<String>,
 	var options = [new RadioOption("s", "Small", "small"), new RadioOption("l", "Large", "large")];
 	var failure = keptWithNewCallbacks(generation -> new RadioGroup(options, "small", _ -> seen = generation),
 		RadioGroup.Kind, pressKey(UiKey.Down), () -> seen);
+	if (failure != null) Expect.fail(failure);
+}
+
+/** A select described again with a new onChange keeps its body and calls the newest one. */
+@:test function selectKeptWithNewCallbacks():Void {
+	var seen = -1;
+	var options = [new SelectOption("s", "Small", "small"), new SelectOption("l", "Large", "large")];
+	var failure = keptWithNewCallbacks(generation -> new Select(options, "small", _ -> seen = generation),
+		Select.Kind, request(AccessibilityRequestAction.SetValue, "l"), () -> seen);
+	if (failure != null) Expect.fail(failure);
+}
+
+/** A combo box described again with a new onQueryChange keeps its body and calls the newest one. */
+@:test function comboBoxKeptWithNewCallbacks():Void {
+	var seen = -1;
+	var options = [new SelectOption("s", "Small", "small"), new SelectOption("l", "Large", "large")];
+	var failure = keptWithNewCallbacks(generation -> new ComboBox(options, "small",
+		onQueryChange: _ -> seen = generation), ComboBox.Kind, typeText("L"), () -> seen);
 	if (failure != null) Expect.fail(failure);
 }
 

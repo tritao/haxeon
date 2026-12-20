@@ -9,6 +9,7 @@ import haxeon.ui.Insets;
 import haxeon.ui.LayoutAxis;
 import haxeon.ui.LayoutStyle;
 import haxeon.ui.core.BuildContext;
+import haxeon.ui.core.Handler;
 import haxeon.ui.core.Key;
 import haxeon.ui.core.RenderNode;
 import haxeon.ui.core.RootModifier;
@@ -27,7 +28,7 @@ import haxeon.ui.widgets.controls.Button;
 import haxeon.ui.widgets.controls.SelectionPopup;
 
 /** Typed single-selection control with a positioned, keyboard-navigable option list. */
-struct Select<T> implements Stateful<SelectState<T>> implements Equatable {
+struct Select<T:Equatable> implements Stateful<SelectState<T>> implements Equatable {
 	/** The kind of component it is, "select". */
 	public static final Kind = StyleType("select");
 
@@ -64,8 +65,7 @@ struct Select<T> implements Stateful<SelectState<T>> implements Equatable {
 	public final style:Null<LayoutStyle>;
 
 	/** Called with the value of the option the user picks. */
-	public final onChange:T->Void;
-	final hasChangeHandler:Bool;
+	public final onChange:Null<Handler<T->Void>>;
 
 	/** The control's accessible name; without one it is named by the selected option. */
 	public final accessibilityLabel:Null<String>;
@@ -78,14 +78,12 @@ struct Select<T> implements Stateful<SelectState<T>> implements Equatable {
 			enabled:Bool = true, ?accessibilityLabel:String) {
 		this.options = options == null ? [] : options.copy();
 		this.value = value;
-		hasChangeHandler = onChange != null;
-		this.onChange = onChange == null ? (_:T) -> {}
-			: onChange;
+		this.onChange = onChange == null ? null : Handler(onChange);
 		this.style = style;
 
 		var keys:Map<String, Bool> = Map();
 		for (option in this.options) {
-			if (option == null || keys.exists(option.key)) throw Exception("Select option keys must be unique");
+			if (keys.exists(option.key)) throw Exception("Select option keys must be unique");
 			keys.set(option.key, true);
 		}
 		this.enabled = enabled;
@@ -94,15 +92,6 @@ struct Select<T> implements Stateful<SelectState<T>> implements Equatable {
 
 	public function kind():StyleType
 		return Kind;
-
-	/** Whether `other` describes the same Select. */
-	public function equals(other:Select<T>):Bool {
-		if (options.length != other.options.length) return false;
-		for (index in 0...options.length) if (!sameOption(options[index], other.options[index])) return false;
-		return sameValue(value, other.value) && enabled == other.enabled
-			&& onChange == other.onChange && accessibilityLabel == other.accessibilityLabel
-			&& sameStyle(style, other.style);
-	}
 
 	public function createState(context:BuildContext):SelectState<T>
 		return SelectState(value);
@@ -121,11 +110,13 @@ struct Select<T> implements Stateful<SelectState<T>> implements Equatable {
 		var root = context.createNode(context.rootId("select"), LayoutVisualKind.Box, rootStyle);
 		root.hitTestSelf = false;
 
+		// A kept body is described again with the caller's new callback: call the newest description's.
+		var latest:Void->Select<T> = context.latest();
 		// The user's last choice, until the caller gives a different value.
 		var value = state.value;
 		var selectedIndex = enabledValueIndex(value);
 		if (selectedIndex < 0) selectedIndex = firstEnabledIndex();
-		if (selectedIndex >= 0 && !sameValue(value, options[selectedIndex].value)) {
+		if (selectedIndex >= 0 && value != options[selectedIndex].value) {
 			value = options[selectedIndex].value;
 		}
 
@@ -170,12 +161,13 @@ struct Select<T> implements Stateful<SelectState<T>> implements Equatable {
 		var selectOption = (index:Int) -> {
 			if (!enabled || !isEnabledIndex(index)) return;
 			var option = options[index];
-			var changed = !sameValue(value, option.value);
+			var changed = value != option.value;
 			value = option.value;
 			state.value = value;
 			setActive(index);
 			close();
-			if (changed && hasChangeHandler) onChange(value);
+			var handler = latest().onChange;
+			if (changed && handler != null) handler.call(value);
 		};
 		var toggleOpen = () -> {
 			if (!enabled || firstEnabled < 0) return;
@@ -247,9 +239,7 @@ struct Select<T> implements Stateful<SelectState<T>> implements Equatable {
 		if (isOpen) {
 			var visibleIndices:Array<Int> = [];
 			for (index in 0...options.length) visibleIndices.push(index);
-			var popupOptions:Array<SelectOption<Dynamic>> = [];
-			for (option in options) popupOptions.push(cast option);
-			var popup = SelectionPopup(popupOptions,
+			var popup = SelectionPopup(options,
 				visibleIndices, value, active, builtTrigger.id, popupLink,
 				(index:Int) -> {
 					selectOption(index);
@@ -271,8 +261,7 @@ struct Select<T> implements Stateful<SelectState<T>> implements Equatable {
 	}
 
 	function enabledValueIndex(value:T):Int {
-		for (index in 0...options.length) if (options[index].enabled && sameValue(options[index].value,
-			value)) return index;
+		for (index in 0...options.length) if (options[index].enabled && options[index].value == value) return index;
 		return -1;
 	}
 
@@ -300,16 +289,6 @@ struct Select<T> implements Stateful<SelectState<T>> implements Equatable {
 		return result;
 	}
 
-	static function sameValue(left:Dynamic, right:Dynamic):Bool return left == right;
-
-	static function sameOption<T>(left:SelectOption<T>, right:SelectOption<T>):Bool
-		return left == right || left.key == right.key && left.label == right.label && sameValue(left.value, right.value)
-			&& left.enabled == right.enabled;
-
-	static function sameStyle(left:Null<LayoutStyle>, right:Null<LayoutStyle>):Bool {
-		if (left == null || right == null) return left == right;
-		return std.Diff.mask(left, right) == 0;
-	}
 }
 
 /** A select's state while it is mounted: the value the user chose, and its list's opening and active option. */
@@ -337,8 +316,8 @@ class SelectState<T> implements Observable {
 	}
 }
 
-/** Immutable typed option used by Select. */
-class SelectOption<T> {
+/** One keyed option of a Select or ComboBox; two are equal when their fields are. */
+struct SelectOption<T:Equatable> implements Equatable {
 	/** Identifies the option within its list. */
 	public final key:String;
 

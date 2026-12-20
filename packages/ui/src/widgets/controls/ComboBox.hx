@@ -10,6 +10,7 @@ import haxeon.ui.Insets;
 import haxeon.ui.LayoutAxis;
 import haxeon.ui.LayoutStyle;
 import haxeon.ui.core.BuildContext;
+import haxeon.ui.core.Handler;
 import haxeon.ui.core.Key;
 import haxeon.ui.core.RenderNode;
 import haxeon.ui.core.RootModifier;
@@ -30,7 +31,7 @@ import haxeon.ui.widgets.controls.Select;
 import haxeon.ui.widgets.controls.SelectionPopup.SelectionPopupLink;
 
 /** Typed editable selection control with filtered, keyboard-navigable options. */
-struct ComboBox<T> implements Stateful<ComboBoxState<T>> implements Equatable {
+struct ComboBox<T:Equatable> implements Stateful<ComboBoxState<T>> implements Equatable {
 	/** The kind of component it is, "combo-box". */
 	public static final Kind = StyleType("combo-box");
 
@@ -85,16 +86,10 @@ struct ComboBox<T> implements Stateful<ComboBoxState<T>> implements Equatable {
 	public final placeholder:String;
 
 	/** Called with the value of the option the user picks. */
-	public final onChange:T->Void;
+	public final onChange:Null<Handler<T->Void>>;
 
 	/** Called with the query each time the user edits it, for a caller that loads its options as the user types. */
-	public final onQueryChange:String->Void;
-
-	/** Whether the caller passed `onChange`, which otherwise does nothing. */
-	final hasChangeHandler:Bool;
-
-	/** Whether the caller passed `onQueryChange`, which otherwise does nothing. */
-	final hasQueryChangeHandler:Bool;
+	public final onQueryChange:Null<Handler<String->Void>>;
 
 	/**
 	 * A field that filters `options` by what the user types and selects one, showing `value` to start with. Throws when
@@ -110,32 +105,19 @@ struct ComboBox<T> implements Stateful<ComboBoxState<T>> implements Equatable {
 		this.options = options == null ? [] : options.copy();
 		var keys:Map<String, Bool> = Map();
 		for (option in this.options) {
-			if (option == null || keys.exists(option.key)) throw Exception("ComboBox option keys must be unique");
+			if (keys.exists(option.key)) throw Exception("ComboBox option keys must be unique");
 			keys.set(option.key, true);
 		}
 		this.value = value;
-		hasChangeHandler = onChange != null;
-		this.onChange = onChange == null ? (_:T) -> {}
-			: onChange;
+		this.onChange = onChange == null ? null : Handler(onChange);
 		this.style = style;
 		this.placeholder = placeholder == null || placeholder.isEmpty() ? "Search" : placeholder;
-		this.onQueryChange = onQueryChange == null ? (_:String) -> {}
-			: onQueryChange;
-		hasQueryChangeHandler = onQueryChange != null;
+		this.onQueryChange = onQueryChange == null ? null : Handler(onQueryChange);
 		this.enabled = enabled;
 	}
 
 	public function kind():StyleType
 		return Kind;
-
-	/** Whether `other` describes the same ComboBox. */
-	public function equals(other:ComboBox<T>):Bool {
-		if (options.length != other.options.length) return false;
-		for (index in 0...options.length) if (!sameOption(options[index], other.options[index])) return false;
-		return sameValue(value, other.value) && enabled == other.enabled
-			&& placeholder == other.placeholder && onChange == other.onChange && onQueryChange == other.onQueryChange
-			&& sameStyle(style, other.style);
-	}
 
 	public function createState(context:BuildContext):ComboBoxState<T> {
 		var index = selectedIndexOf(value);
@@ -156,10 +138,12 @@ struct ComboBox<T> implements Stateful<ComboBoxState<T>> implements Equatable {
 		var root = context.createNode(context.rootId("combo-box"), LayoutVisualKind.Box, rootStyle);
 		root.hitTestSelf = false;
 
+		// A kept body is described again with the caller's new callbacks: call the newest description's.
+		var latest:Void->ComboBox<T> = context.latest();
 		// The user's last choice, until the caller gives a different value.
 		var value = state.value;
 		var selectedIndex = selectedIndexOf(value);
-		if (selectedIndex >= 0 && !sameValue(value, options[selectedIndex].value)) {
+		if (selectedIndex >= 0 && value != options[selectedIndex].value) {
 			value = options[selectedIndex].value;
 		}
 		var selectedLabel = selectedIndex >= 0 ? options[selectedIndex].label : "";
@@ -213,7 +197,7 @@ struct ComboBox<T> implements Stateful<ComboBoxState<T>> implements Equatable {
 		var selectOption = (index:Int) -> {
 			if (!enabled || !isEnabledIndex(index)) return;
 			var option = options[index];
-			var changed = !sameValue(value, option.value);
+			var changed = value != option.value;
 			value = option.value;
 			state.value = value;
 			query = option.label;
@@ -221,7 +205,8 @@ struct ComboBox<T> implements Stateful<ComboBoxState<T>> implements Equatable {
 			state.label = query;
 			setActive(index);
 			close();
-			if (changed && hasChangeHandler) onChange(value);
+			var handler = latest().onChange;
+			if (changed && handler != null) handler.call(value);
 		};
 		var open = () -> {
 			if (!enabled || filteredIndices.length == 0) return;
@@ -260,7 +245,8 @@ struct ComboBox<T> implements Stateful<ComboBoxState<T>> implements Equatable {
 		var input = TextField(query, next -> {
 			query = next == null ? "" : next;
 			state.query = query;
-			if (hasQueryChangeHandler) onQueryChange(query);
+			var queryChanged = latest().onQueryChange;
+			if (queryChanged != null) queryChanged.call(query);
 			if (enabled) state.open = true;
 		}, inputStyle, placeholder, enabled:, classes: [TriggerClass],
 			semanticRole: AccessibilityRole.ComboBox,
@@ -321,9 +307,7 @@ struct ComboBox<T> implements Stateful<ComboBoxState<T>> implements Equatable {
 
 		root.focusTrap = isOpen;
 		if (isOpen && filteredIndices.length > 0) {
-			var popupOptions:Array<SelectOption<Dynamic>> = [];
-			for (option in options) popupOptions.push(cast option);
-			var popup = SelectionPopup(popupOptions,
+			var popup = SelectionPopup(options,
 				filteredIndices, value, active, builtInput.id, popupLink,
 				(index:Int) -> {
 					selectOption(index);
@@ -351,8 +335,7 @@ struct ComboBox<T> implements Stateful<ComboBoxState<T>> implements Equatable {
 	}
 
 	function enabledValueIndex(value:T):Int {
-		for (index in 0...options.length) if (options[index].enabled && sameValue(options[index].value,
-			value)) return index;
+		for (index in 0...options.length) if (options[index].enabled && options[index].value == value) return index;
 		return -1;
 	}
 
@@ -407,16 +390,6 @@ struct ComboBox<T> implements Stateful<ComboBoxState<T>> implements Equatable {
 		return result;
 	}
 
-	static function sameValue(left:Dynamic, right:Dynamic):Bool return left == right;
-
-	static function sameOption<T>(left:SelectOption<T>, right:SelectOption<T>):Bool
-		return left == right || left.key == right.key && left.label == right.label && sameValue(left.value, right.value)
-			&& left.enabled == right.enabled;
-
-	static function sameStyle(left:Null<LayoutStyle>, right:Null<LayoutStyle>):Bool {
-		if (left == null || right == null) return left == right;
-		return std.Diff.mask(left, right) == 0;
-	}
 }
 
 /**

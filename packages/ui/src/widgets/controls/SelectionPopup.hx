@@ -15,6 +15,8 @@ import haxeon.ui.core.BuildContext;
 import haxeon.ui.core.RootModifier;
 import haxeon.ui.core.UiEvent;
 import haxeon.ui.core.UiKey;
+import haxeon.ui.core.Handler;
+import haxeon.ui.core.Shared;
 import haxeon.ui.core.Stateful;
 import haxeon.ui.core.View;
 import haxeon.ui.core.NodeId;
@@ -41,7 +43,7 @@ internal class SelectionPopupLink {
  * The popup list shared by Select and ComboBox, as a controlled component: the caller owns the selected value and the
  * active option, and moving through the list or choosing an option reports to it.
  */
-internal struct SelectionPopup implements Stateful<SelectionPopupScrollState> implements Equatable {
+internal struct SelectionPopup<T:Equatable> implements Stateful<SelectionPopupScrollState> implements Equatable {
 	/** The style type of the options list, "selection-popup". */
 	public static final Kind = StyleType("selection-popup");
 
@@ -69,20 +71,20 @@ internal struct SelectionPopup implements Stateful<SelectionPopupScrollState> im
 
 	static final OptionClasses = [OptionClass];
 
-	final options:Array<SelectOption<Dynamic>>;
+	final options:Array<SelectOption<T>>;
 	final visibleIndices:Array<Int>;
-	final selectedValue:Dynamic;
+	final selectedValue:T;
 	final activeIndex:Int;
 	/** The trigger the popup opens against. */
 	final trigger:NodeId;
-	final link:SelectionPopupLink;
-	final onSelect:Int->Void;
-	final onClose:Void->Void;
-	final onActive:Int->Void;
+	final link:Shared<SelectionPopupLink>;
+	final onSelect:Handler<Int->Void>;
+	final onClose:Handler<Void->Void>;
+	final onActive:Handler<Int->Void>;
 
-	public function new(options:Array<SelectOption<Dynamic>>,
+	public function new(options:Array<SelectOption<T>>,
 			visibleIndices:Array<Int>,
-			selectedValue:Dynamic,
+			selectedValue:T,
 			activeIndex:Int,
 			trigger:NodeId,
 			link:SelectionPopupLink,
@@ -94,34 +96,22 @@ internal struct SelectionPopup implements Stateful<SelectionPopupScrollState> im
 		this.selectedValue = selectedValue;
 		this.activeIndex = activeIndex;
 		this.trigger = trigger;
-		this.link = link;
-		this.onSelect = onSelect;
-		this.onClose = onClose;
-		this.onActive = onActive;
+		this.link = Shared(link);
+		this.onSelect = Handler(onSelect);
+		this.onClose = Handler(onClose);
+		this.onActive = Handler(onActive);
 	}
 
 	public function kind():StyleType
 		return Kind;
-
-	/** Whether `other` describes the same SelectionPopup. */
-	public function equals(other:SelectionPopup):Bool {
-		if (link != other.link || !sameValue(selectedValue, other.selectedValue) || activeIndex != other.activeIndex
-			|| !trigger.equals(other.trigger) || options.length != other.options.length
-			|| visibleIndices.length != other.visibleIndices.length)
-			return false;
-		for (index in 0...options.length) if (options[index] != other.options[index]) return false;
-		for (index in 0...visibleIndices.length) if (visibleIndices[index] != other.visibleIndices[index]) return false;
-		return true;
-	}
-
 
 	public function createState(context:BuildContext):SelectionPopupScrollState
 		return SelectionPopupScrollState(activeIndex);
 
 	public function body(context:BuildContext, scrollState:SelectionPopupScrollState):ViewRoot {
 		var dropdownId = context.rootId("selection-popup");
-		var latest:Void->SelectionPopup = context.latest();
-		link.optionIds.truncate(0);
+		var latest:Void->SelectionPopup<T> = context.latest();
+		link.value.optionIds.truncate(0);
 		var scrollController:Null<ScrollController> = null;
 		var edge = (context.viewportWidth * 0.5).min(8.0);
 		var rowHeight = 32.0;
@@ -197,19 +187,18 @@ internal struct SelectionPopup implements Stateful<SelectionPopupScrollState> im
 
 		for (position in 0...visibleIndices.length) {
 			var originalIndex = visibleIndices[position];
-			var option:SelectOption<Dynamic> = options[originalIndex];
+			var option = options[originalIndex];
 			var optionStyle = LayoutStyle {width = LayoutAxis.grow(), height = LayoutAxis.fixed(rowHeight)};
 			// The selection check is painted in the first 20 px of the row; the label starts after it
 			// on every row, so the text lines up whether or not that row is the selected one.
 			optionStyle.padding = Insets(26.0, 5.0, 9.0, 5.0);
 			var optionEnabled = isEnabled(originalIndex);
-			var optionSelected = sameValue(option.value, selectedValue);
+			var optionSelected = option.value == selectedValue;
 			var optionSemantics = Semantics(AccessibilityRole.ListItem, option.label,
 				actions: optionEnabled ? AccessibilityAction.Select : AccessibilityAction.empty(),
 				setSize: visibleIndices.length, positionInSet: position + 1);
 			var optionButton = Button(option.label, optionStyle, () -> {
-				var handler = latest().onSelect;
-				if (handler != null) handler(originalIndex);
+				latest().onSelect.call(originalIndex);
 			}, enabled: optionEnabled, variant: ButtonVariant.Navigation, selected: optionSelected,
 				classes: OptionClasses,
 				trailingView: optionSelected ? SelectionIndicator.check(context.theme.tokens.textPrimary) : null,
@@ -218,8 +207,7 @@ internal struct SelectionPopup implements Stateful<SelectionPopupScrollState> im
 			var optionModifier = RootModifier();
 			optionModifier.on(UiEventKind.KeyDown, event -> {
 				if (event.key == UiKey.Escape) {
-					var close = latest().onClose;
-					if (close != null) close();
+					latest().onClose.call();
 					event.preventDefault();
 					return;
 				}
@@ -233,15 +221,15 @@ internal struct SelectionPopup implements Stateful<SelectionPopupScrollState> im
 					-1);
 				if (next < 0) return;
 				var popup = latest();
-				if (popup.onActive != null) popup.onActive(next);
+				popup.onActive.call(next);
 				var nextPosition = visiblePosition(next);
-				if (nextPosition >= 0 && nextPosition < popup.link.optionIds.length)
-					context.requestFocus(popup.link.optionIds[nextPosition]);
+				var optionIds = popup.link.value.optionIds;
+				if (nextPosition >= 0 && nextPosition < optionIds.length) context.requestFocus(optionIds[nextPosition]);
 				event.preventDefault();
 			});
 			var optionNode = context.withSlot(haxeon.ui.core.Key("option-" + option.key),
 				() -> context.build(optionButton, optionModifier));
-			link.optionIds.push(optionNode.id);
+			link.value.optionIds.push(optionNode.id);
 			optionParent.add(optionNode);
 		}
 
@@ -281,7 +269,6 @@ internal struct SelectionPopup implements Stateful<SelectionPopupScrollState> im
 		return -1;
 	}
 
-	static function sameValue(left:Dynamic, right:Dynamic):Bool return left == right;
 }
 
 
