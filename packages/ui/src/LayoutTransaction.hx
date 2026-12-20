@@ -120,6 +120,8 @@ internal struct LayoutTextShapingStyle {
 	public var letterSpacing:Float32;
 	public var fontWeight:Int;
 	public var fontStyle:Int;
+	public var objectWidth:Float32;
+	public var objectHeight:Float32;
 }
 
 /** `nkui_layout_text_run`: a shaping run of a record's text, in its run table. */
@@ -177,7 +179,7 @@ internal class LayoutSceneStore {
 	}
 
 	/** The words of a run table's entries. */
-	public static inline final ShapingStyleWords = 5;
+	public static inline final ShapingStyleWords = 7;
 	public static inline final ShapingRunWords = 4;
 	public static inline final PaintRunWords = 6;
 
@@ -747,7 +749,7 @@ internal class LayoutTransaction {
 			// Runs that all shape with the node's own style write no shaping tables: the record's style shapes it.
 			if (runs.shapesApartFrom(node.peekTextStyle())) {
 				for (run in runs.shaping)
-					if (styles.indexOf(run.style) < 0) styles.push(run.style);
+					if (styleIndex(run) < 0) styles.push(run);
 				shapingRuns = runs.shaping.length;
 			}
 			paintRuns = runs.paint.length;
@@ -768,19 +770,32 @@ internal class LayoutTransaction {
 		if (runs != null && runWords > 0) writeRuns(into, runs, shapingRuns > 0);
 	}
 
-	/** The distinct styles of the record being written, in the order its runs first use them. */
-	final styles:Array<TextStyle> = [];
+	/** A run for each distinct style of the record being written, object size included, in the order runs first use them. */
+	final styles:Array<TextShapingRun> = [];
+
+	/** Where `run`'s style is in `styles`; -1 when it is not. */
+	function styleIndex(run:TextShapingRun):Int {
+		for (index in 0...styles.length) {
+			var known = styles[index];
+			if (known.style == run.style && known.objectWidth == run.objectWidth
+				&& known.objectHeight == run.objectHeight) return index;
+		}
+		return -1;
+	}
 
 	/** Writes the run tables of the record being written, `styles` its distinct styles, after those written before. */
 	function writeRuns(into:LayoutSceneStore, runs:TextRuns, shaping:Bool):Void {
 		var cursor = runsUsed;
-		for (style in styles) {
+		for (styled in styles) {
+			var style = styled.style;
 			var entry:RawPtr<LayoutTextShapingStyle> = into.runs.at(cursor).castTo();
 			entry.ref.fontFamily = style.font.rawValue;
 			entry.ref.fontSize = cast style.fontSize;
 			entry.ref.letterSpacing = cast style.letterSpacing;
 			entry.ref.fontWeight = style.fontWeight.value;
 			entry.ref.fontStyle = style.fontStyle.rawValue;
+			entry.ref.objectWidth = cast styled.objectWidth;
+			entry.ref.objectHeight = cast styled.objectHeight;
 			cursor += LayoutSceneStore.ShapingStyleWords;
 		}
 		if (shaping)
@@ -788,8 +803,9 @@ internal class LayoutTransaction {
 				var entry:RawPtr<LayoutTextRun> = into.runs.at(cursor).castTo();
 				entry.ref.start = run.start;
 				entry.ref.end = run.end;
-				entry.ref.kind = UiLayoutTextRunKind.Text.rawValue;
-				entry.ref.style = styles.indexOf(run.style);
+				entry.ref.kind = run.isObject()
+					? UiLayoutTextRunKind.Object.rawValue : UiLayoutTextRunKind.Text.rawValue;
+				entry.ref.style = styleIndex(run);
 				cursor += LayoutSceneStore.ShapingRunWords;
 			}
 		for (run in runs.paint) {

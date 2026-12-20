@@ -38,10 +38,10 @@ final class TextRuns {
 	public function shapingEnd():Int
 		return shaping.length == 0 ? -1 : shaping[shaping.length - 1].end;
 
-	/** Whether a shaping run shapes its range with another style than `base`. */
+	/** Whether a shaping run shapes its range with another style than `base`, or is an inline object. */
 	public function shapesApartFrom(base:TextStyle):Bool {
 		for (run in shaping)
-			if (run.style != base) return true;
+			if (run.style != base || run.isObject()) return true;
 		return false;
 	}
 
@@ -75,7 +75,9 @@ final class TextRuns {
 	public function fingerprint():Int {
 		var hash = shaping.length * 31 + paint.length;
 		for (run in shaping)
-			hash = hash * 31 + run.start * 7 + run.end + std.Hashing.hash(run.style);
+			hash = hash * 31 + run.start * 7 + run.end + std.Hashing.hash(run.style) + std.Hashing.hash(run.objectWidth)
+				* 3
+				+ std.Hashing.hash(run.objectHeight);
 		for (run in paint) {
 			var paint = run.paint;
 			var color = paint.color, decorationColor = paint.decorationColor, mark = paint.mark;

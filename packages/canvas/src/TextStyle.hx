@@ -183,33 +183,57 @@ class TextPaintRun {
 }
 
 /**
- * An immutable half-open code point range shaped with its own font, size, weight, slant and letter spacing. A text's
- * shaping runs cover it in order, and neighbours of equal style shape as one; the paragraph style applies to them all.
+ * An immutable half-open code point range shaped with its own font, size, weight, slant and letter spacing, or an
+ * inline object. A text's shaping runs cover it in order, and text neighbours of equal style shape as one; the
+ * paragraph style applies to them all.
  */
 class TextShapingRun {
 	/** The first character shaped with `style`. */
 	public final start:Int;
 	/** The character after the last. */
 	public final end:Int;
-	/** What the range is shaped with. */
+	/** What the range is shaped with; for an object, the text it centres on when nothing is beside it. */
 	public final style:TextStyle;
+	/**
+	 * For an inline object, the box it takes in the line, both positive; zero for text. An object covers one character,
+	 * U+FFFC, sits centred on the text beside it, and draws nothing: its owner draws into the box its range reports.
+	 */
+	public final objectWidth:Float;
+	/** For an inline object, the height of its box; zero for text. */
+	public final objectHeight:Float;
 
-	/** Shapes the characters from `start` to `end` with `style`; only an empty text's one run is empty. */
-	public function new(start:Int, end:Int, style:TextStyle) {
+	/**
+	 * Shapes the characters from `start` to `end` with `style`; only an empty text's one run is empty. With an object
+	 * size, the run is an inline object of one character.
+	 */
+	public function new(start:Int, end:Int, style:TextStyle, objectWidth = 0.0, objectHeight = 0.0) {
 		if (start < 0 || end < start)
 			throw Exception("Text shaping runs require a range");
+		if (objectWidth != 0.0 || objectHeight != 0.0) {
+			if (!(objectWidth > 0.0 && objectHeight > 0.0 && Math.isFinite(objectWidth) && Math.isFinite(objectHeight)))
+				throw Exception("An inline object requires a positive, finite size");
+			if (end != start + 1)
+				throw Exception("An inline object covers one character");
+		}
 		this.start = start;
 		this.end = end;
 		this.style = style;
+		this.objectWidth = objectWidth;
+		this.objectHeight = objectHeight;
 	}
 
-	/** The same style over `start` to `end`. */
+	/** Whether this run is an inline object. */
+	public inline function isObject():Bool
+		return objectWidth > 0.0;
+
+	/** The same style, or object, over `start` to `end`. */
 	public function withRange(start:Int, end:Int):TextShapingRun
-		return TextShapingRun(start, end, style);
+		return TextShapingRun(start, end, style, objectWidth, objectHeight);
 
 	/** Whether `other` shapes the same range the same way. */
 	public function same(other:TextShapingRun):Bool
-		return start == other.start && end == other.end && style == other.style;
+		return start == other.start && end == other.end && style == other.style && objectWidth == other.objectWidth
+			&& objectHeight == other.objectHeight;
 }
 
 /**

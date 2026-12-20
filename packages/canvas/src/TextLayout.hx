@@ -112,6 +112,8 @@ class TextLayout extends CanvasResource {
 			nativeRun.set_end(run.end);
 			writeTextStyle(shapingStyleScratch, run.style);
 			nativeRun.set_style(shapingStyleScratch);
+			nativeRun.set_object_width(run.objectWidth);
+			nativeRun.set_object_height(run.objectHeight);
 			shapingRunScratch.push(nativeRun);
 		}
 		return shapingRunScratch;

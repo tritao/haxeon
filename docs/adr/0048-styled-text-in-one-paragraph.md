@@ -4,7 +4,7 @@ Date: 2026-12-19
 
 ## Status
 
-Accepted; steps 1 to 5 done, inline icons (step 6) to come. Builds on
+Accepted; all six steps done. Builds on
 [ADR 0043](0043-one-cascade-for-style.md), whose decision 3 made text styling part of the cascade, on
 [ADR 0009](0009-retained-layout-engine.md), whose solver measures text and whose scene record carries it, and on
 [ADR 0012](0012-text-model.md) for positions in text.
@@ -145,12 +145,19 @@ through the text path from measurement to the scene record and both engines, and
    out again. Tab follows the tree, so links take focus in text order. A paragraph without links has no children and
    costs nothing new. `LiveText`, written without a build, cannot make nodes, and refuses text with links.
 7. **Inline icons and views are object runs.** An inline object is a shaping run of one object-replacement code point
-   with the size the solver gives it. An icon is one whose size comes from the span's font size and which the UI
-   paints as the icon's path, in the span's colour, at the bounds the layout run reports; Skribidi's icon runs, which
-   need an icon collection the text engine does not use, are not. An inline view (a chip, a keycap) is the same run
-   with a child node: the solver lays the view out first, at its fit size, passes that size, and places the view at
-   the object's bounds, all within the one solve, so it asks for no layout feedback. Icons come first; views when a
-   widget needs one.
+   (U+FFFC) with a box, carried by `nkcanvas_text_run` and by the scene record as a run of kind
+   `NKUI_LAYOUT_TEXT_RUN_OBJECT` whose shaping style holds the box. NativeKit lays it out with
+   `skb_content_run_make_object`; the web engine gives it its box as its width and one grapheme, draws nothing for it,
+   and centres it as Skribidi does, on half the cap height of the text after it on the line, else before it. Objects
+   never merge with their neighbours, and the caret parity test checks their stops and their boxes on both engines.
+   Neither engine draws an object; `TextEngine::object_rect` reports where it sits, and the session's range query
+   answers a range of exactly one object with that box rather than the line's height across it. An icon
+   (`StyledText.icon(name, label)`) is such a run an em square in its span's text size, with a child node over its
+   code point (`icon:0`, `icon:1`) placed as a link's is (decision 6) and painting the icon's path in its span's colour;
+   it takes no pointer, and the paragraph's accessible text reads its label in its place, or skips it when it has none.
+   A truncation that cuts it out hides it. Skribidi's icon runs, which need an icon collection the text engine does not
+   use, are not used. An inline view (a chip, a keycap) would be the same run with a child node the solver lays out
+   first, at its fit size, passing that size, all within the one solve; it waits for a widget that needs one.
 8. **The search highlight moves onto spans.** `HighlightedText` becomes styled text whose matches are `MarkClass`
    spans, and `SearchTextLayout` and its custom content go.
 
@@ -172,7 +179,8 @@ need variation axes in Skribidi and the web engine and change nothing here when 
    span classes, and `HighlightedText` on it (decision 8).
 5. Links (decision 6): the session's range query on both engines, link nodes laid over their spans by the solver,
    their states, focus order and accessibility records.
-6. Inline icons as object runs (decision 7).
+6. Inline icons as object runs (decision 7): object runs on both engines with their boxes in the caret parity test,
+   the scene record's object runs, `StyledText.icon` and its nodes, and icons on the showcase page.
 
 Each step keeps behaviour for plain text: retained frames equal full ones (the UI framework test, the marks fuzz), the
 soak's retention check, and the native and web visual checks, whose goldens change only for text that now uses a

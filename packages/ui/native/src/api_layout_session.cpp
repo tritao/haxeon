@@ -22,7 +22,7 @@ namespace {
 
 static_assert(sizeof(nkui_layout_scene_header) == 64 && alignof(nkui_layout_scene_header) == 4,
               "the scene store header is sixteen words on every target");
-static_assert(sizeof(nkui_layout_text_shaping_style) == 20 && sizeof(nkui_layout_text_run) == 16 &&
+static_assert(sizeof(nkui_layout_text_shaping_style) == 28 && sizeof(nkui_layout_text_run) == 16 &&
                   sizeof(nkui_layout_text_paint_run) == 24,
               "run table entries are whole words, read in place from the run region");
 static_assert(sizeof(nkui_layout_scene_node) == 312 && alignof(nkui_layout_scene_node) == 4 &&
@@ -156,19 +156,23 @@ bool read_text_runs(const nkui_layout_scene_node &record, const SceneView &view,
     node.shaping_runs.reserve(record.shaping_run_count);
     for (uint32_t index = 0; index < record.shaping_run_count; ++index) {
         const nkui_layout_text_run run = runs[index];
-        if (run.kind != NKUI_LAYOUT_TEXT_RUN_TEXT || run.style >= record.shaping_style_count ||
-            run.start > kMaxRunOffset || run.end > kMaxRunOffset)
+        if ((run.kind != NKUI_LAYOUT_TEXT_RUN_TEXT && run.kind != NKUI_LAYOUT_TEXT_RUN_OBJECT) ||
+            run.style >= record.shaping_style_count || run.start > kMaxRunOffset || run.end > kMaxRunOffset)
             return false;
         const nkui_layout_text_shaping_style style = styles[run.style];
+        // An object's run takes a style with a box, and a text run one without; the engine checks the box itself.
+        const bool object = run.kind == NKUI_LAYOUT_TEXT_RUN_OBJECT;
         if ((style.font_family != NKCANVAS_FONT_FAMILY_DEFAULT && style.font_family != NKCANVAS_FONT_FAMILY_EMOJI &&
              style.font_family != NKCANVAS_FONT_FAMILY_MONOSPACE) ||
             !std::isfinite(style.font_size) || style.font_size <= 0.0f || !std::isfinite(style.letter_spacing) ||
-            style.font_weight < 100 || style.font_weight > 900 || style.font_style > NKCANVAS_FONT_STYLE_ITALIC)
+            style.font_weight < 100 || style.font_weight > 900 || style.font_style > NKCANVAS_FONT_STYLE_ITALIC ||
+            object != (style.object_width > 0.0f) || (!object && style.object_height != 0.0f))
             return false;
         node.shaping_runs.push_back({static_cast<int32_t>(run.start), static_cast<int32_t>(run.end), style.font_size,
                                      style.letter_spacing, static_cast<uint16_t>(style.font_weight),
                                      static_cast<nkcanvas::FontStyle>(style.font_style),
-                                     static_cast<nkcanvas::FontFamily>(style.font_family)});
+                                     static_cast<nkcanvas::FontFamily>(style.font_family), style.object_width,
+                                     style.object_height});
     }
     node.paint_runs.reserve(record.paint_run_count);
     for (uint32_t index = 0; index < record.paint_run_count; ++index) {
@@ -438,7 +442,8 @@ bool text_layout_from_api(const char *text, const nkcanvas_text_style *text_styl
         if (!text_options_from_api(&runs[index].style, paragraph_style, run_options))
             return false;
         shaping.push_back({runs[index].start, runs[index].end, run_options.font_size, run_options.letter_spacing,
-                           run_options.font_weight, run_options.font_style, run_options.family});
+                           run_options.font_weight, run_options.font_style, run_options.family,
+                           runs[index].object_width, runs[index].object_height});
     }
     // An empty text's one run gives its style, as nkcanvas_text_layout_create_runs takes it.
     if (!*text && !shaping.empty()) {
@@ -528,7 +533,15 @@ extern "C" nkcanvas_result nkui_layout_session_text_range_rects(
         nkcanvas::TextLayoutResult shaped;
         if (!engine->layout_utf8(value, width, options, shaping, &shaped) || shaped.id == 0)
             return NKCANVAS_ERROR_INVALID_ARGUMENT;
-        rectangles = engine->selection_rects({start, 0}, {end, 0});
+        // A range of one inline object gives the object's box rather than the line's height across it.
+        bool object = false;
+        for (uint32_t index = 0; index < run_count && !object; ++index)
+            object = runs[index].object_width > 0.0f && runs[index].start == start && runs[index].end == end;
+        nkcanvas::TextRect box;
+        if (!object)
+            rectangles = engine->selection_rects({start, 0}, {end, 0});
+        else if (engine->object_rect(start, box))
+            rectangles.push_back(box);
     }
     const uint32_t required = static_cast<uint32_t>(rectangles.size() * sizeof(nkcanvas_text_rect));
     if (!out_buffer) {

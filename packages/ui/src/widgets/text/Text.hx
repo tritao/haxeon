@@ -3,6 +3,7 @@ import haxeon.ui.core.ViewRoot;
 import haxeon.ui.style.StyleIdentity;
 import haxeon.ui.style.StyleType;
 
+import haxeon.ui.Canvas;
 import haxeon.ui.Color;
 import haxeon.ui.FontCollection.FontFamily;
 import haxeon.ui.StyledText;
@@ -13,6 +14,9 @@ import haxeon.ui.LayoutStyle;
 import haxeon.ui.TextStyle;
 import haxeon.ui.core.BuildContext;
 import haxeon.ui.core.TextStyleOverride;
+import haxeon.ui.icons.IconData;
+import haxeon.ui.icons.IconName;
+import haxeon.ui.ResolvedLayoutItem;
 import haxeon.ui.core.View;
 import haxeon.ui.semantics.Semantics;
 import haxeon.ui.style.StyleProperty;
@@ -111,8 +115,8 @@ struct Text implements View implements Equatable {
 			[StyleValue.colorToken(StyleProperty.TextMark, \ThemeTokens.textHighlight)])
 	];
 
-	/** A link's node: laid over its span by layout (`RenderNode.setTextRange`), it paints nothing. */
-	static final LinkStyle = LayoutStyle {positioning = LayoutPositioning.Absolute};
+	/** A link's or an inline icon's node, which layout lays over its span (`RenderNode.setTextRange`). */
+	static final SpanNodeStyle = LayoutStyle {positioning = LayoutPositioning.Absolute};
 
 	static final BodyIdentity = StyleIdentity(Kind);
 	static final HeadingIdentity = StyleIdentity(Kind, null, [HeadingClass]);
@@ -247,10 +251,40 @@ struct Text implements View implements Equatable {
 			var liveNode:LiveTextNode = cast node;
 			liveNode.styleSpans(spanRuns(context, node, computed), value);
 		} else if (!value.isPlain()) {
-			node.textRuns = spanRuns(context, node, computed).runs(value, linkNodes(context, node, activate));
+			var runs = spanRuns(context, node, computed);
+			node.textRuns = runs.runs(value, linkNodes(context, node, activate));
+			if (value.hasIcons()) addIcons(context, node, runs.iconColors);
 		}
-		node.semantics = Semantics(AccessibilityRole.Text, value.text);
+		node.semantics = Semantics(AccessibilityRole.Text, live ? value.text : value.spokenText());
 		return node;
+	}
+
+	/**
+	 * A child of `node` for each inline icon of the text, in order, laid over its character's box and painting the icon
+	 * in `colors`' color for it. It takes no pointer, and assistive technology reads the icon's label in the paragraph.
+	 */
+	function addIcons(context:BuildContext, node:RenderNode, colors:Array<Color>):Void {
+		var spans = value.spans;
+		if (spans == null) return;
+		var index = 0;
+		for (span in spans) {
+			var icon = span.icon;
+			if (icon == null) continue;
+			final name:IconName = icon;
+			final color = colors[index];
+			var iconNode = context.createNode(context.id('icon:${index}'), LayoutVisualKind.Custom, SpanNodeStyle);
+			iconNode.setTextRange(span.start, span.end);
+			iconNode.hitTestSelf = false;
+			iconNode.onPaint((canvas, geometry:ResolvedLayoutItem) -> {
+				if (geometry.width <= 0.0 || geometry.height <= 0.0) return;
+				canvas.save();
+				defer canvas.restore();
+				canvas.scale(geometry.width / 24.0, geometry.height / 24.0);
+				canvas.strokeTransient(IconData.build(name), color, 2.0, LineCap.Round, LineJoin.Round);
+			});
+			node.add(iconNode);
+			index++;
+		}
 	}
 
 	/**
@@ -266,7 +300,8 @@ struct Text implements View implements Equatable {
 			var link = span.link;
 			if (link == null) continue;
 			final target:String = link;
-			var linkNode = context.createNode(context.id('link:${links.length}'), LayoutVisualKind.Box, LinkStyle);
+			var linkNode = context.createNode(context.id('link:${links.length}'), LayoutVisualKind.Box,
+				SpanNodeStyle);
 			linkNode.setTextRange(span.start, span.end);
 			linkNode.focusable = true;
 			linkNode.cursor = CursorShape.Hand;

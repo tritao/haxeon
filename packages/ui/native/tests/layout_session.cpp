@@ -379,12 +379,15 @@ int main() {
             return submit(scene) == NKCANVAS_ERROR_INVALID_TRANSACTION;
         };
         if (!refused([](Scene &scene) { scene.nodes[2].paint_run_count = 40; }) ||
-            // Two styles of five words, then two runs of four: the second run's style and end, the first's kind, and
-            // then the paint run's flags.
-            !refused([](Scene &scene) { scene.runs[scene.nodes[2].run_offset + 10 + 4 + 3] = 2; }) ||
-            !refused([](Scene &scene) { scene.runs[scene.nodes[2].run_offset + 10 + 2] = 7; }) ||
-            !refused([](Scene &scene) { scene.runs[scene.nodes[2].run_offset + 10 + 4 + 1] = 4; }) ||
-            !refused([](Scene &scene) { scene.runs[scene.nodes[2].run_offset + 10 + 8 + 2] = 1u << 7; }))
+            // Two styles of seven words, then two runs of four: the second run's style and end, the first's kind, and
+            // then the paint run's flags; and a text run marked as an object, whose style has no box.
+            !refused([](Scene &scene) { scene.runs[scene.nodes[2].run_offset + 14 + 4 + 3] = 2; }) ||
+            !refused([](Scene &scene) { scene.runs[scene.nodes[2].run_offset + 14 + 2] = 7; }) ||
+            !refused([](Scene &scene) { scene.runs[scene.nodes[2].run_offset + 14 + 4 + 1] = 4; }) ||
+            !refused([](Scene &scene) { scene.runs[scene.nodes[2].run_offset + 14 + 8 + 2] = 1u << 7; }) ||
+            !refused([](Scene &scene) {
+                scene.runs[scene.nodes[2].run_offset + 14 + 2] = NKUI_LAYOUT_TEXT_RUN_OBJECT;
+            }))
             return 42;
         if (submit(bytes) != NKCANVAS_OK)
             return 43;
@@ -442,6 +445,35 @@ int main() {
             !range_rects(sentence, 120.0f, 9, 39, wrapped) || wrapped.size() < 2 ||
             !(wrapped[1].y > wrapped[0].y) || !range_rects(sentence, 0.0f, 9, 13, unlaid) || !unlaid.empty())
             return 47;
+        // An inline object takes its box in the line: its code point's rectangle is the box's width, and a tall one
+        // raises the line; two side by side stay two.
+        nkcanvas_text_run object_runs[] = {{0, 2, style, 0.0f, 0.0f},
+                                           {2, 3, style, 30.0f, 40.0f},
+                                           {3, 4, style, 30.0f, 40.0f},
+                                           {4, 7, style, 0.0f, 0.0f}};
+        const char *with_objects = "Go\xef\xbf\xbc\xef\xbf\xbc on";
+        nkui_layout_text_measure objects{}, text_only{};
+        std::vector<nkcanvas_text_rect> object_rect;
+        uint32_t object_bytes = 0;
+        if (nkui_layout_session_measure_text(session, with_objects, 0.0f, &style, object_runs, 4, &paragraph,
+                                             &objects) != NKCANVAS_OK ||
+            nkui_layout_session_measure_text(session, "Go on", 0.0f, &style, nullptr, 0, &paragraph, &text_only) !=
+                NKCANVAS_OK ||
+            !(objects.width >= text_only.width + 55.0f) || !(objects.height >= 40.0f) ||
+            nkui_layout_session_text_range_rects(session, with_objects, 600.0f, &style, object_runs, 4, &paragraph, 2,
+                                                 3, nullptr, &object_bytes) != NKCANVAS_OK ||
+            object_bytes != sizeof(nkcanvas_text_rect))
+            return 49;
+        object_rect.resize(1);
+        if (nkui_layout_session_text_range_rects(session, with_objects, 600.0f, &style, object_runs, 4, &paragraph, 2,
+                                                 3, reinterpret_cast<uint8_t *>(object_rect.data()),
+                                                 &object_bytes) != NKCANVAS_OK ||
+            std::fabs(object_rect[0].width - 30.0f) > 0.5f || std::fabs(object_rect[0].height - 40.0f) > 0.5f)
+            return 50;
+        object_runs[1].object_height = 0.0f;
+        if (nkui_layout_session_measure_text(session, with_objects, 0.0f, &style, object_runs, 4, &paragraph,
+                                             &objects) != NKCANVAS_ERROR_INVALID_ARGUMENT)
+            return 51;
         uint32_t too_small = 4;
         uint8_t small_buffer[4];
         if (nkui_layout_session_text_range_rects(session, sentence, 600.0f, &style, nullptr, 0, &paragraph, 9, 13,

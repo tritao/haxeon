@@ -1,6 +1,7 @@
 package haxeon.ui;
 
 import haxeon.ui.core.TextStyleOverride;
+import haxeon.ui.icons.IconName;
 import haxeon.ui.style.StyleClass;
 import haxeon.ui.style.StyleIdentity;
 import haxeon.ui.style.StyleType;
@@ -15,7 +16,7 @@ import std.text.StringBuilder;
  * changed")`. A span takes its style from the cascade, as the type `StyleType.TextSpan` with its classes, under its
  * paragraph's style, and its local `TextStyleOverride` over that. Only text properties apply to it: its font, size,
  * weight, slant, letter spacing and color, and the lines and mark only a span draws. Spans are not nodes: they have no
- * box, and they nest only by classes.
+ * box, and they nest only by classes. A link (`link`) and an icon (`icon`) are spans with a node laid over them.
  */
 abstract StyledText(StyledTextValue) {
 	/**
@@ -53,7 +54,8 @@ abstract StyledText(StyledTextValue) {
 	public static function marked(text:String, className:StyleClass, ranges:Array<{start:Int, end:Int}>):StyledText {
 		if (ranges == null || ranges.length == 0) return fromString(text);
 		var identity = TextSpan.identityOfClass(className);
-		return StyledText(text, [for (range in ranges) TextSpan(range.start, range.end, identity, null, null)]);
+		return StyledText(text, [for (range in ranges) TextSpan(range.start, range.end, identity, null, null, null,
+			null)]);
 	}
 
 	/** The whole text, spans and all. */
@@ -97,6 +99,47 @@ abstract StyledText(StyledTextValue) {
 		return append(text, TextSpan.identityOfClass(Text.LinkClass), style, target);
 	}
 
+	/**
+	 * This text followed by the icon `name`, inline: one character, U+FFFC, that the icon is drawn over, an em square
+	 * in the paragraph's text size and color, or in `style`'s, centred on the text beside it. Assistive technology
+	 * reads `label` in its place, and skips a decorative icon, one without a label.
+	 */
+	public function icon(name:IconName, ?label:String, ?style:TextStyleOverride):StyledText {
+		if (name == null) throw Exception("An inline icon needs a name");
+		return append(ObjectCharacter, TextSpan.identityOfClass(null), style, null, name, label);
+	}
+
+	/** The character an inline icon stands as in the text: U+FFFC, the object replacement character. */
+	public static inline final ObjectCharacter = "\u{FFFC}";
+
+	/**
+	 * The text as assistive technology reads it: each inline icon's character replaced by its label, or dropped when it
+	 * is decorative.
+	 */
+	public function spokenText():String {
+		var text = this.text();
+		var spans = this.spans();
+		if (spans == null || !hasIcons()) return text;
+		var buffer = StringBuilder();
+		var at = text.startIndex(), point = 0;
+		for (span in spans) {
+			var icon = span.icon;
+			if (icon == null) continue;
+			var from = at;
+			while (point < span.start) {
+				at = text.indexAfter(at);
+				point++;
+			}
+			buffer.append(text.slice(from, at));
+			var label = span.label;
+			if (label != null) buffer.append(label);
+			at = text.indexAfter(at);
+			point++;
+		}
+		buffer.append(text.slice(at, text.endIndex()));
+		return buffer.toString();
+	}
+
 	/** The text `span`, one of its spans, covers. */
 	public function spanText(span:TextSpan):String {
 		var text = this.text();
@@ -120,12 +163,20 @@ abstract StyledText(StyledTextValue) {
 		return false;
 	}
 
+	/** Whether any span is an inline icon. */
+	public function hasIcons():Bool {
+		var spans = this.spans();
+		if (spans != null) for (span in spans) if (span.icon != null) return true;
+		return false;
+	}
+
 	/** Whether `other` is the same text with the same spans. */
 	public inline function equals(other:StyledText):Bool
 		return this == (cast other:StyledTextValue);
 
 	/* `text` appended, as a span of `identity` unless that is null, without copying what came before (`StyledTextParts`). */
-	function append(text:String, identity:Null<StyleIdentity>, ?style:TextStyleOverride, ?link:String):StyledText {
+	function append(text:String, identity:Null<StyleIdentity>, ?style:TextStyleOverride, ?link:String, ?icon:IconName,
+			?label:String):StyledText {
 		if (text == null || text.isEmpty()) return cast this;
 		var start = this.count >= 0 ? this.count : this.text().codePointCount();
 		var end = start + text.codePointCount();
@@ -133,7 +184,7 @@ abstract StyledText(StyledTextValue) {
 		var parts = current == null ? StyledTextParts([this.head], []) : current.extending(this.pieceCount,
 			this.spanCount);
 		parts.pieces.push(text);
-		if (identity != null) parts.spans.push(TextSpan(start, end, identity, style, link));
+		if (identity != null) parts.spans.push(TextSpan(start, end, identity, style, link, icon, label));
 		return cast StyledTextValue("", parts, this.pieceCount == 0 ? 2 : this.pieceCount + 1,
 			identity == null ? this.spanCount : this.spanCount + 1, end);
 	}
@@ -221,20 +272,27 @@ struct TextSpan implements Equatable {
 	public final style:Null<TextStyleOverride>;
 	/** For a link, what it links to, which its paragraph's `Text.onLink` is called with; null for any other span. */
 	public final link:Null<String>;
+	/** For an inline icon, which icon it shows over its one character; null for any other span. */
+	public final icon:Null<IconName>;
+	/** For an inline icon, what assistive technology reads in its place; null for a decorative one. */
+	public final label:Null<String>;
 
 	@:allow(haxeon.ui.StyledText)
-	function new(start:Int, end:Int, identity:StyleIdentity, style:Null<TextStyleOverride>, link:Null<String>) {
+	function new(start:Int, end:Int, identity:StyleIdentity, style:Null<TextStyleOverride>, link:Null<String>,
+			icon:Null<IconName>, label:Null<String>) {
 		this.start = start;
 		this.end = end;
 		this.identity = identity;
 		this.style = style;
 		this.link = link;
+		this.icon = icon;
+		this.label = label;
 	}
 
-	/** Whether `other` covers the same range with the same classes, style and link. */
+	/** Whether `other` covers the same range with the same classes, style, link and icon. */
 	public function equals(other:TextSpan):Bool
 		return start == other.start && end == other.end && identity.classes == other.identity.classes
-			&& style == other.style && link == other.link;
+			&& style == other.style && link == other.link && icon == other.icon && label == other.label;
 
 	static final identities:Map<String, StyleIdentity> = [];
 

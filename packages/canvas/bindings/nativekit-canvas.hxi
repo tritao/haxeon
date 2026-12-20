@@ -1693,12 +1693,19 @@ interface NativeKitCanvas @target("portable") @library("nativekit_canvas") @depe
 	}
 	/**
 	 * A half-open code point range of a text shaped with its own font, size, weight, slant and
-	 * spacing.
+	 * spacing; or an inline object.
 	 */
 	struct nkcanvas_text_run {
 		start: i32;
 		end: i32;
 		style: nkcanvas_text_style;
+		/**
+		 * For an inline object, the box it takes in the line, both positive; zero for text. An object
+		 * covers one code point, the object replacement character U+FFFC, sits centred on the text
+		 * beside it, and draws nothing: its owner draws into the box its code point covers.
+		 */
+		object_width: f32;
+		object_height: f32;
 	}
 	/**
 	 * Text layout and glyph-atlas counters.

@@ -100,10 +100,18 @@ enum NK_ENUM(nkui_layout_visual_kind) {
 typedef uint32_t nkui_layout_text_run_kind;
 enum NK_ENUM(nkui_layout_text_run_kind) {
     /** Text shaped with one of the record's shaping styles. */
-    NKUI_LAYOUT_TEXT_RUN_TEXT = 1
+    NKUI_LAYOUT_TEXT_RUN_TEXT = 1,
+    /**
+     * An inline object: one code point, U+FFFC, taking the box its style's object size gives, centred on the text
+     * beside it, as nkcanvas_text_run's objects are. Nothing is drawn for it.
+     */
+    NKUI_LAYOUT_TEXT_RUN_OBJECT = 2
 };
 
-/** A distinct style a record's shaping runs use, in its run table: what nkcanvas_text_style gives a whole text. */
+/**
+ * A distinct style a record's shaping runs use, in its run table: what nkcanvas_text_style gives a whole text, and for
+ * an object's run its box, zero for text.
+ */
 typedef struct nkui_layout_text_shaping_style {
     /** An nkcanvas_font_family. */
     uint32_t font_family;
@@ -112,6 +120,8 @@ typedef struct nkui_layout_text_shaping_style {
     /** From 100 to 900, and an nkcanvas_font_style. */
     uint32_t font_weight;
     uint32_t font_style;
+    float object_width;
+    float object_height;
 } nkui_layout_text_shaping_style;
 
 /**
@@ -374,7 +384,8 @@ NKUI_API nkcanvas_result NK_CALL nkui_layout_session_measure_text(
  * Returns the rectangles the code points `start` to `end` of `text` cover when it is laid out as
  * nkui_layout_session_measure_text lays it out at `width`: packed nkcanvas_text_rect records relative to the text's
  * origin, one for each piece of the range side by side on a line, so a range across lines or bidi runs has several.
- * Text at a width of zero, or empty, has none.
+ * A range that is exactly one inline object's run gives that object's box. Text at a width of zero, or empty, has
+ * none.
  *
  * Query the required buffer size by passing NULL. On NKCANVAS_OK, `inout_bytes` is set to the exact byte count.
  */

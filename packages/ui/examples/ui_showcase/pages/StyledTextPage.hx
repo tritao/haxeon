@@ -8,6 +8,7 @@ import haxeon.ui.LayoutStyle;
 import haxeon.ui.StyledText;
 import haxeon.ui.TextStyle;
 import haxeon.ui.core.TextStyleOverride;
+import haxeon.ui.icons.IconName;
 import haxeon.ui.style.StyleClass;
 import haxeon.ui.style.StyleProperty;
 import haxeon.ui.style.StyleSheet.StyleSelector;
@@ -21,7 +22,7 @@ import haxeon.ui.widgets.text.Text;
 
 /**
  * Styled text (ADR 0048): paragraphs whose spans take their style from the theme's span classes and the application's
- * own span rules, links within a paragraph, a search highlight, and a long paragraph of mixed runs, the page's
+ * own span rules, links and inline icons within a paragraph, a search highlight, and a long paragraph of mixed runs, the page's
  * render-cost scene.
  */
 class StyledTextPage {
@@ -72,7 +73,18 @@ class StyledTextPage {
 				explorer.keyed("heading", explorer.heading("Application span rules")),
 				explorer.keyed("removed", paragraph(StyledText.of("Price: ").span(RemovedClass, "$40").plain(" $32"))),
 				explorer.keyed("keys", paragraph(StyledText.of("Press ").span(KeyClass, "Ctrl").plain(" + ")
-					.span(KeyClass, "K").plain(" to search, ").span(KeyClass, "Esc").plain(" to close.")))
+					.span(KeyClass, "K").plain(" to search, ").span(KeyClass, "Esc").plain(" to close."))),
+				explorer.keyed("icons", Text(StyledText.of("Icons sit in the line: ")
+					.icon(IconName.Search, "search", TextStyleOverride.foreground(Color.rgba(0.30, 0.55, 0.95, 1.0)))
+					.plain(" finds, ")
+					.icon(IconName.Plus, "add", TextStyleOverride.foreground(Color.rgba(0.20, 0.70, 0.55, 1.0)))
+					.plain(" adds, a larger ")
+					.icon(IconName.Close, "close",
+					new TextStyleOverride(null, 30.0, null, null, null, null, null, null, null,
+					Color.rgba(0.88, 0.30, 0.30, 1.0)))
+					.plain(" closes, and ").icon(IconName.ChevronRight).link("one leads on", "icons"),
+					paragraphStyle(), null, TextStyleOverride.text(20.0), null,
+					target -> explorer.state.styledLastLink = 'Followed: $target'))
 			])),
 			explorer.keyed("search", explorer.panel("styled-search-card", [
 				explorer.keyed("heading", explorer.heading("Search highlight")),

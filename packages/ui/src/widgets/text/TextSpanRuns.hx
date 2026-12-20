@@ -16,10 +16,14 @@ import haxeon.ui.style.TextCodes;
  * The runs of a paragraph's styled text (ADR 0048): each span resolved as its identity under the paragraph's style,
  * then its shaping runs and paint runs. A span takes the paragraph's text style, local changes included, wherever its
  * own rules leave the paragraph's computed value as it is, and its local style over both. Text no span shapes apart
- * makes no shaping runs, and text no span paints apart no paint runs, so plain text has no runs at all.
+ * makes no shaping runs, and text no span paints apart no paint runs, so plain text has no runs at all. An inline icon's
+ * span shapes as an object an em square in its text size, and keeps its color, in `iconColors`, for its icon to paint.
  */
 internal final class TextSpanRuns {
 	final resolved:Array<ResolvedSpan> = [];
+
+	/** The color of each inline icon of the text `runs` last made runs of, in order. */
+	public final iconColors:Array<Color> = [];
 
 	/**
 	 * Runs for spans of a paragraph `context` resolved as `paragraph`, which shapes its text with `base` and paints it
@@ -38,6 +42,7 @@ internal final class TextSpanRuns {
 		var shaping:Array<TextShapingRun> = [];
 		var paint:Array<TextPaintRun> = [];
 		var shapedApart = false, at = 0, link = 0;
+		iconColors.truncate(0);
 		for (span in spans) {
 			appendShaping(shaping, at, span.start, base);
 			var states = StyleState.empty();
@@ -45,9 +50,17 @@ internal final class TextSpanRuns {
 			var resolved = resolve(span.identity, states);
 			var local = span.style;
 			var style = local == null ? resolved.text : local.applyText(resolved.text);
+			var color = local != null && local.color != null ? local.color : resolved.color;
+			if (span.icon != null) {
+				// An icon draws itself in its span's color; the character it stands as paints nothing.
+				shaping.push(TextShapingRun(span.start, span.end, style, style.fontSize, style.fontSize));
+				iconColors.push(color);
+				shapedApart = true;
+				at = span.end;
+				continue;
+			}
 			if (style != base) shapedApart = true;
 			appendShaping(shaping, span.start, span.end, style);
-			var color = local != null && local.color != null ? local.color : resolved.color;
 			var painted = color == resolved.color ? resolved.paint : resolved.paintWith(color, baseColor);
 			if (painted != null) appendPaint(paint, span.start, span.end, painted);
 			at = span.end;
@@ -91,8 +104,8 @@ internal final class TextSpanRuns {
 	static function appendShaping(runs:Array<TextShapingRun>, start:Int, end:Int, style:TextStyle):Void {
 		if (end <= start) return;
 		var last = runs.length == 0 ? null : runs[runs.length - 1];
-		if (last != null && last.end == start && last.style == style) runs[runs.length - 1] = last.withRange(last.start,
-			end);
+		if (last != null && !last.isObject() && last.end == start && last.style == style) runs[runs.length - 1] =
+			last.withRange(last.start, end);
 		else runs.push(TextShapingRun(start, end, style));
 	}
 
