@@ -1,6 +1,7 @@
 package haxeon.ui.widgets.navigation;
 import haxeon.ui.CornerRadii;
 import haxeon.ui.core.Component;
+import haxeon.ui.core.Handler;
 import haxeon.ui.core.ViewRoot;
 import haxeon.ui.style.StyleType;
 
@@ -53,7 +54,7 @@ struct BottomBar implements Component implements Equatable {
 	public final selected:String;
 
 	/** Called with an item's key when the user chooses it. */
-	public final onSelect:String->Void;
+	public final onSelect:Handler<String->Void>;
 
 	/** The bar's box. */
 	public final style:LayoutStyle;
@@ -68,27 +69,13 @@ struct BottomBar implements Component implements Equatable {
 		this.styleId = styleId;
 		this.items = items == null ? [] : items.copy();
 		this.selected = selected == null ? "" : selected;
-		this.onSelect = onSelect;
+		this.onSelect = Handler(onSelect);
 		this.style = style ?? LayoutStyle();
 		this.bottomInset = bottomInset;
 	}
 
 	public function kind():StyleType
 		return Kind;
-
-	/** Whether `other` describes the same BottomBar. */
-	public function equals(other:BottomBar):Bool {
-		if (styleId != other.styleId || selected != other.selected || onSelect != other.onSelect
-			|| bottomInset != other.bottomInset || items.length != other.items.length
-			|| std.Diff.mask(style, other.style) != 0) return false;
-		for (index in 0...items.length) {
-			var a = items[index];
-			var b = other.items[index];
-			if (a.id != b.id || a.label != b.label || a.badge != b.badge || !std.Equality.equals(a.icon, b.icon))
-				return false;
-		}
-		return true;
-	}
 
 	public function body(context:BuildContext):ViewRoot return buildBar(context, context.rootId(Kind.name));
 
@@ -141,10 +128,10 @@ struct BottomBar implements Component implements Equatable {
 			states: active ? AccessibilityState.Selected : AccessibilityState.empty(),
 			actions: AccessibilityAction.Activate,
 			setSize: items.length, positionInSet: position + 1);
-		if (onSelect != null) {
-			var chosen = item.id;
-			node.onActivate((_:UiEvent) -> onSelect(chosen));
-		}
+		// A kept body is described again with the caller's new callbacks: call the newest description's.
+		var latest:Void->BottomBar = context.latest();
+		var chosen = item.id;
+		node.onActivate((_:UiEvent) -> latest().onSelect.call(chosen));
 
 		var accent = context.theme.tokens.accent;
 		var foreground = active ? accent : context.theme.tokens.textSecondary;
@@ -188,9 +175,16 @@ struct BottomBar implements Component implements Equatable {
 }
 
 /** One destination in a BottomBar; `badge` above zero shows a count. */
-typedef BottomBarItem = {
-	id:String,
-	icon:IconName,
-	label:String,
-	?badge:Int
-};
+struct BottomBarItem implements Equatable {
+	/** The key `onSelect` receives and `selected` names. */
+	public final id:String;
+
+	/** The icon above the label. */
+	public final icon:IconName;
+
+	/** The label, also its accessible name. */
+	public final label:String;
+
+	/** A count shown over the icon when above zero; null for none. */
+	public final badge:Null<Int> = null;
+}

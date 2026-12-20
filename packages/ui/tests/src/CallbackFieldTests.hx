@@ -22,6 +22,7 @@ import haxeon.ui.widgets.controls.Select;
 import haxeon.ui.widgets.controls.Slider;
 import haxeon.ui.widgets.layout.Spacer;
 import haxeon.ui.widgets.layout.SplitView;
+import haxeon.ui.widgets.navigation.BottomBar;
 import haxeon.ui.widgets.navigation.Chip;
 import haxeon.ui.widgets.navigation.ChoiceList;
 import haxeon.ui.widgets.navigation.Snackbar;
@@ -205,6 +206,16 @@ function request(action:AccessibilityRequestAction, value:Null<String>,
 	var seen = -1;
 	var failure = keptWithNewCallbacks(generation -> new Snackbar("Saved", "Undo", () -> seen = generation),
 		Snackbar.Kind, request(AccessibilityRequestAction.Activate, null, "Undo"), () -> seen);
+	if (failure != null) Expect.fail(failure);
+}
+
+/** A bottom bar described again with new items and a new onSelect keeps its body and calls the newest one. */
+@:test function bottomBarKeptWithNewCallbacks():Void {
+	var seen = -1;
+	var failure = keptWithNewCallbacks(generation -> new BottomBar([
+		new BottomBarItem(id: "home", icon: IconName.Search, label: "Home")
+	], "home", _ -> seen = generation), BottomBar.Kind, request(AccessibilityRequestAction.Activate, null, "Home"),
+		() -> seen);
 	if (failure != null) Expect.fail(failure);
 }
 #end
