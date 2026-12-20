@@ -1,4 +1,5 @@
 package haxeon.ui.widgets.navigation;
+import haxeon.ui.core.Handler;
 import haxeon.ui.core.Stateful;
 import haxeon.ui.core.View;
 import haxeon.ui.core.ViewRoot;
@@ -62,7 +63,7 @@ struct ChoiceList implements Stateful<ChoiceListState> implements Equatable {
 	public final multi:Bool;
 
 	/** Called with the chosen keys after each change. */
-	public final onChange:Array<String>->Void;
+	public final onChange:Handler<Array<String>->Void>;
 
 	/** The hint in the search field while it is empty. */
 	public final searchPlaceholder:String;
@@ -74,27 +75,13 @@ struct ChoiceList implements Stateful<ChoiceListState> implements Equatable {
 		this.items = items == null ? [] : items.copy();
 		this.selected = selected == null ? [] : selected.copy();
 		this.multi = multi;
-		this.onChange = onChange;
+		this.onChange = Handler(onChange);
 		this.searchPlaceholder = searchPlaceholder == null
 			|| searchPlaceholder.isEmpty() ? "Search" : searchPlaceholder;
 	}
 
 	public function kind():StyleType
 		return Kind;
-
-	/** Whether `other` describes the same ChoiceList. */
-	public function equals(other:ChoiceList):Bool {
-		if (styleId != other.styleId || multi != other.multi || onChange != other.onChange
-			|| searchPlaceholder != other.searchPlaceholder || items.length != other.items.length
-			|| selected.length != other.selected.length) return false;
-		for (index in 0...items.length) {
-			var a = items[index];
-			var b = other.items[index];
-			if (a.id != b.id || a.label != b.label || a.detail != b.detail || a.depth != b.depth) return false;
-		}
-		for (index in 0...selected.length) if (selected[index] != other.selected[index]) return false;
-		return true;
-	}
 
 	public function createState(context:BuildContext):ChoiceListState
 		return ChoiceListState();
@@ -108,14 +95,13 @@ struct ChoiceList implements Stateful<ChoiceListState> implements Equatable {
 	function isSelected(itemId:String):Bool return selected.indexOf(itemId) >= 0;
 
 	function choose(itemId:String):Void {
-		if (onChange == null) return;
 		if (!multi) {
-			onChange([itemId]);
+			onChange.call([itemId]);
 			return;
 		}
 		var next = selected.copy();
 		if (!next.remove(itemId)) next.push(itemId);
-		onChange(next);
+		onChange.call(next);
 	}
 
 	function buildList(context:BuildContext, id:NodeId, state:ChoiceListState):RenderNode {
@@ -150,8 +136,9 @@ struct ChoiceList implements Stateful<ChoiceListState> implements Equatable {
 		list.semantics = Semantics(AccessibilityRole.List, "Choices");
 		var shown = 0;
 		for (item in items) {
+			var detail = item.detail;
 			var matches = needle.isEmpty() || item.label.toLowerCase().contains(needle)
-				|| (item.detail != null && item.detail.toLowerCase().contains(needle));
+				|| (detail != null && detail.toLowerCase().contains(needle));
 			if (!matches) continue;
 			shown++;
 			list.add(context.withSlot(Key("item:" + item.id), () -> buildRow(context, item, shown)));
@@ -172,7 +159,7 @@ struct ChoiceList implements Stateful<ChoiceListState> implements Equatable {
 
 	function buildRow(context:BuildContext, item:ChoiceItem, position:Int):RenderNode {
 		var chosen = isSelected(item.id);
-		var depth = item.depth == null || item.depth < 0 ? 0 : item.depth;
+		var depth = item.depth.max(0);
 		var rowStyle = LayoutStyle {
 			width = LayoutAxis.grow(),
 			height = LayoutAxis.fit(RowHeight, 0.0),
@@ -189,7 +176,9 @@ struct ChoiceList implements Stateful<ChoiceListState> implements Equatable {
 			? AccessibilityState.Checked : AccessibilityState.Selected,
 			actions: AccessibilityAction.Activate, hierarchyLevel: depth + 1);
 		var itemId = item.id;
-		row.onActivate((_:UiEvent) -> choose(itemId));
+		// A kept body is described again with the caller's new callback: choose through the newest description.
+		var latest:Void->ChoiceList = context.latest();
+		row.onActivate((_:UiEvent) -> latest().choose(itemId));
 
 		if (multi) row.add(buildCheckbox(context, chosen));
 
@@ -253,12 +242,19 @@ private class RenderNodeView implements haxeon.ui.core.View {
 }
 
 /** One option in a ChoiceList; `depth` indents nested options. */
-typedef ChoiceItem = {
-	id:String,
-	label:String,
-	?detail:String,
-	?depth:Int
-};
+struct ChoiceItem implements Equatable {
+	/** Identifies the option within its list; the chosen keys are these. */
+	public final id:String;
+
+	/** The text the list shows for it. */
+	public final label:String;
+
+	/** A second line under the label, which the search also matches; none by default. */
+	public final detail:Null<String> = null;
+
+	/** How far it is nested under the options before it; 0, the top, by default. */
+	public final depth:Int = 0;
+}
 
 /** A choice list's state while it is mounted: the text its search filters by. */
 class ChoiceListState implements Observable {
