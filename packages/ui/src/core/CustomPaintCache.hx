@@ -333,8 +333,10 @@ internal class CustomPaintCache {
 		try {
 			canvas.withState(target -> {
 				target.resetTransform();
-				// RenderNode.paintContent paints outer shadows unclipped (clipped only by ancestor clips)
-				// and clips fills, borders, images, and custom handlers to node-local bounds.
+				// Custom painters own only node-local pixels. Nodes with outer ShadowDecoration
+				// paint their shadow unclipped in RenderNode.paintContent and clip the rest there.
+				if (!node.hasShadowDecoration())
+					target.clip(Rect(0.0, 0.0, geometry.width, geometry.height));
 				content(node, target);
 			});
 		} catch (error:Exception) {
