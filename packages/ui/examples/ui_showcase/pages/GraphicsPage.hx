@@ -227,6 +227,18 @@ class GraphicsPage {
 			+ ' · paint=${metrics.paintedNodes} rebuilt / ${metrics.paintSkippedNodes} skipped';
 	}
 
+	/** The workload tiles' nodes, paint and cache labels (UiExplorer.sampleLiveReadings). */
+	public static function workloadNodesText(metrics:Null<UiFrameMetrics>):String
+		return metrics == null ? "Nodes · pending" : 'Nodes · ${metrics.nodeCount} retained';
+
+	public static function workloadPaintText(metrics:Null<UiFrameMetrics>):String
+		return metrics == null ? "Paint · pending"
+			: 'Paint · ${metrics.paintedNodes} / ${metrics.paintedNodes + metrics.paintSkippedNodes} rebuilt';
+
+	public static function workloadCacheText(rendererStats:Null<RendererStats>, frames:Int):String
+		return rendererStats == null ? 'Frame · #$frames'
+			: 'Cache · ${rendererStats.rasterCacheHits} hits / ${rendererStats.rasterCacheEntries} entries';
+
 	/** The renderer's raster cache counters (UiExplorer.sampleLiveReadings). */
 	public static function rasterCacheText(rendererStats:Null<RendererStats>):String {
 		return rendererStats == null ? "Renderer counters become available after the first presented frame."
@@ -402,29 +414,14 @@ private struct LiveFrameWorkloadTiles implements Component implements Equatable 
 	public function kind():StyleType
 		return Kind;
 
+	/** Shows the explorer's sampled readings (`LiveReadings`), never the frames themselves. */
 	public function body(context:BuildContext):ViewRoot {
 		var app = explorer.value;
 		var live = app.state.live;
-		var _ = live.frameNodes;
-		var _ = live.submitWork;
-		var _ = live.rasterCache;
-		var metrics = app.latestFrameMetrics();
-		var stats = app.latestRendererStats();
-
-		var nodesLabel = metrics == null
-			? "Nodes · pending"
-			: 'Nodes · ${metrics.nodeCount} retained';
-		var paintLabel = metrics == null
-			? "Paint · pending"
-			: 'Paint · ${metrics.paintedNodes} / ${metrics.paintedNodes + metrics.paintSkippedNodes} rebuilt';
-		var cacheLabel = stats == null
-			? 'Frame · #${app.frames}'
-			: 'Cache · ${stats.rasterCacheHits} hits / ${stats.rasterCacheEntries} entries';
-
 		return Row([
-			app.keyed("frame-0", app.colorTile(nodesLabel, Color.rgba(0.18, 0.48, 0.82, 1.0))),
-			app.keyed("frame-1", app.colorTile(paintLabel, Color.rgba(0.20, 0.66, 0.50, 1.0))),
-			app.keyed("frame-2", app.colorTile(cacheLabel, Color.rgba(0.52, 0.30, 0.74, 1.0)))
+			app.keyed("frame-0", app.colorTile(live.workloadNodes, Color.rgba(0.18, 0.48, 0.82, 1.0))),
+			app.keyed("frame-1", app.colorTile(live.workloadPaint, Color.rgba(0.20, 0.66, 0.50, 1.0))),
+			app.keyed("frame-2", app.colorTile(live.workloadCache, Color.rgba(0.52, 0.30, 0.74, 1.0)))
 		], app.rowStyle(8.0)).build(context);
 	}
 }

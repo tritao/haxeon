@@ -21,6 +21,16 @@ class LiveReadings implements Observable {
 	/** The inspector's frame metrics, refreshed with the two above. */
 	public var frameMetrics:String = "";
 
+	/**
+	 * The rendering page's workload tiles: the last frame's retained nodes, and, refreshed with the readings above, its
+	 * paint work and the raster cache.
+	 */
+	public var workloadNodes:String = "";
+
+	public var workloadPaint:String = "";
+
+	public var workloadCache:String = "";
+
 	/** The focused text editor's diagnostics, and the platform's text input. */
 	public var textDiagnostics:String = "";
 

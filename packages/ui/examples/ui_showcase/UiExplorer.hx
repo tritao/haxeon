@@ -715,6 +715,9 @@ class UiExplorer implements Disposable {
 		var nodes = pages.OverviewPage.frameNodesText(metrics);
 		if (live.frameNodes != nodes)
 			live.frameNodes = nodes;
+		var workloadNodes = pages.GraphicsPage.workloadNodesText(metrics);
+		if (live.workloadNodes != workloadNodes)
+			live.workloadNodes = workloadNodes;
 		var diagnostics = pages.TextPage.diagnosticsText(textDiagnostics);
 		if (live.textDiagnostics != diagnostics)
 			live.textDiagnostics = diagnostics;
@@ -734,6 +737,12 @@ class UiExplorer implements Disposable {
 				live.rasterCache = cache;
 			if (live.frameMetrics != frame)
 				live.frameMetrics = frame;
+			var paint = pages.GraphicsPage.workloadPaintText(metrics),
+				workloadCache = pages.GraphicsPage.workloadCacheText(latestRendererStats(), frames);
+			if (live.workloadPaint != paint)
+				live.workloadPaint = paint;
+			if (live.workloadCache != workloadCache)
+				live.workloadCache = workloadCache;
 		}
 		if (!state.inspector.open)
 			return;
