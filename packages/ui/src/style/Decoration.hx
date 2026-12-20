@@ -56,6 +56,13 @@ class Decoration {
 	public function toString():String
 		return describe();
 
+	/** Value-bearing key used by `CustomPaintCache` so parameter edits invalidate cached decoration paint. */
+	public function cacheKey():String
+		return describe();
+
+	static function colorKey(color:Null<Color>):String
+		return color == null ? "null" : '${color.red},${color.green},${color.blue},${color.alpha}';
+
 	/** A copy of `left` before the midpoint of `amount`, and of `right` (or `left` without one) from it on. */
 	public static function discrete(left:Decoration, right:Decoration,
 			amount:Float):Decoration
@@ -149,6 +156,14 @@ class DecorationChain {
 		return values.join("|");
 	}
 
+	/** Value-bearing cache key for `CustomPaintCache` invalidation. */
+	public function cacheKey():String {
+		var values:Array<String> = [];
+		for (decoration in decorations)
+			values.push(decoration.cacheKey());
+		return values.join("|");
+	}
+
 	/** A description for inspection. */
 	public function toString():String
 		return "[" + key() + "]";
@@ -179,6 +194,9 @@ class BackgroundDecoration extends Decoration {
 
 	override public function copy():Decoration
 		return BackgroundDecoration(color);
+
+	override public function cacheKey():String
+		return 'background:${Decoration.colorKey(color)}';
 
 	override public function isEqual(other:Decoration):Bool {
 		if (other == null || other.kind != kind)
@@ -270,6 +288,9 @@ class BorderDecoration extends Decoration {
 	override public function copy():Decoration
 		return BorderDecoration(color, width, hairline);
 
+	override public function cacheKey():String
+		return 'border:${Decoration.colorKey(color)}:$width:$hairline';
+
 	override public function isEqual(other:Decoration):Bool {
 		if (other == null || other.kind != kind)
 			return false;
@@ -317,6 +338,9 @@ class GradientDecoration extends Decoration {
 	override public function copy():Decoration
 		return GradientDecoration(start, end);
 
+	override public function cacheKey():String
+		return 'gradient:${Decoration.colorKey(start)}:${Decoration.colorKey(end)}';
+
 	override public function isEqual(other:Decoration):Bool {
 		if (other == null || other.kind != kind)
 			return false;
@@ -355,6 +379,9 @@ class ImageDecoration extends Decoration {
 
 	override public function copy():Decoration
 		return ImageDecoration(image);
+
+	override public function cacheKey():String
+		return 'image:${image.identity}';
 
 	override public function isEqual(other:Decoration):Bool {
 		if (other == null || other.kind != kind)
@@ -439,6 +466,9 @@ class NineSliceDecoration extends Decoration {
 	override public function copy():Decoration
 		return NineSliceDecoration(image, left, top, right, bottom);
 
+	override public function cacheKey():String
+		return 'nine-slice:${image.identity}:$left,$top,$right,$bottom';
+
 	override public function isEqual(other:Decoration):Bool {
 		if (other == null || other.kind != kind)
 			return false;
@@ -500,6 +530,9 @@ class ShadowDecoration extends Decoration {
 
 	override public function copy():Decoration
 		return ShadowDecoration(color, offsetX, offsetY, blurRadius, spread);
+
+	override public function cacheKey():String
+		return 'shadow:${Decoration.colorKey(color)}:$offsetX,$offsetY,$blurRadius,$spread';
 
 	override public function isEqual(other:Decoration):Bool {
 		if (other == null || other.kind != kind)

@@ -1328,8 +1328,11 @@ class RenderNode {
 
 	/** The value of the decorations this node's style paints, or null when it paints none. */
 	@:allow(haxeon.ui.core.CustomPaintCache) function styleDecorationsKey():Null<String> {
-		var style = computedStyle == null ? null : computedStyle.getDecorationsReadOnly();
-		return style != null && style.decorations.length > 0 ? style.key() : null;
+		var style = computedStyle;
+		var chain = style == null ? null : style.getDecorationsReadOnly();
+		if (style == null || chain == null || chain.decorations.length == 0) return null;
+		var radii = style.getRadii(StyleProperty.Radius);
+		return chain.cacheKey() + '|r:${radii.topLeft},${radii.topRight},${radii.bottomRight},${radii.bottomLeft}';
 	}
 
 	/** Fingerprint for local compositor metadata; transforms are native placement. */
