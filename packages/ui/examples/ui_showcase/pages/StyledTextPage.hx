@@ -98,8 +98,32 @@ class StyledTextPage {
 		var measuring = explorer.state.styledMeasureFrame;
 		items.push(explorer.keyed("styled-runs", explorer.panel("styled-runs-card", [
 			explorer.keyed("heading", explorer.heading("Mixed runs")),
-			explorer.keyed("paragraph", paragraph(measuring < 0 ? mixedRuns(48, 0) : mixedRuns(400, measuring)))
+			explorer.keyed("paragraph", measuring < 0
+				? Text(mixedRunsProse(), paragraphStyle(), null, null, null,
+				target -> explorer.state.styledLastLink = 'Followed: $target')
+				: paragraph(mixedRuns(400, measuring)))
 		])));
+	}
+
+	/** Readable prose exercising multiple inline span classes, sizes, tints, and links within a single paragraph. */
+	static function mixedRunsProse():StyledText {
+		return StyledText.of("A single ")
+			.span(Text.StrongClass, "StyledText")
+			.plain(" paragraph splits into shaping runs only at ")
+			.span(Text.EmphasisClass, "style and bidi boundaries")
+			.plain(", so ")
+			.span(Text.CodeClass, "measure()")
+			.plain(" and ")
+			.span(Text.CodeClass, "paint()")
+			.plain(" share one cached line layout. Inline overrides like ")
+			.styled("larger type", TextStyleOverride.text(19.0))
+			.plain(" or ")
+			.styled("semantic accents", TextStyleOverride.foreground(Color.rgba(0.18, 0.56, 0.86, 1.0)))
+			.plain(" align cleanly on the same baseline alongside interactive ")
+			.link("span links", "mixed-runs")
+			.plain(" and keyboard hints such as ")
+			.span(KeyClass, "Tab")
+			.plain(", without allocating separate widget nodes per word.");
 	}
 
 	/**

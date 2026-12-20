@@ -1,3 +1,4 @@
+import pages.CommandsPage;
 import pages.ControlsPage;
 import pages.DecorationsPage;
 import pages.EffectsPage;
@@ -11,6 +12,7 @@ import pages.StyledTextPage;
 import pages.TextPage;
 import pages.WebViewPage;
 import pages.WindowChromePage;
+import pages.WorkspacePage;
 
 /** Canonical inventory for the Haxeon UI Explorer's pages and navigation. */
 class ExplorerCatalog {
@@ -81,24 +83,58 @@ class ExplorerCatalog {
 		(explorer, items) -> {
 		LayoutPage.build(explorer, items);
 	}),
-		ExplorerPage("lists", "Scrolling & Data", "components", "Scrolling and fixed-row virtualization",
+		ExplorerPage("lists", "Data & Collections", "components",
+		"Virtualized ListView, sortable TableView, TreeView, and VirtualGrid",
 		[
 			"scrollview",
 			"virtuallist",
 			"virtualization",
-			"10000 rows"
+			"10000 rows",
+			"table",
+			"tableview",
+			"tree",
+			"treeview",
+			"grid",
+			"virtualgrid",
+			"collections"
 		],
 		(explorer, items) -> {
 		ListsPage.build(explorer, items);
-	}),
-		ExplorerPage("overlays", "Navigation & Overlays", "components", "Tabs and floating UI",
+	}, "Data"),
+		ExplorerPage("commands", "Commands & Toolbars", "components",
+		"CommandRegistry, Toolbar, IconButton, CountBadge, ShortcutKeycaps, CommandMenu, and SearchPicker",
+		[
+			"command",
+			"toolbar",
+			"iconbutton",
+			"badge",
+			"countbadge",
+			"shortcut",
+			"keycaps",
+			"menu",
+			"picker",
+			"searchpicker"
+		],
+		(explorer, items) -> {
+		CommandsPage.build(explorer, items);
+	}, "Commands"),
+		ExplorerPage("overlays", "Navigation & Overlays", "components",
+		"Tabs, NavigationStack, Snackbar, BottomSheet, Chips, ChoiceList, and floating overlays",
 		[
 			"tabs",
 			"popup",
 			"menu",
 			"tooltip",
 			"dialog",
-			"overlay"
+			"overlay",
+			"navigation",
+			"navigationstack",
+			"snackbar",
+			"toast",
+			"bottomsheet",
+			"sheet",
+			"chip",
+			"choicelist"
 		],
 		(explorer, items) -> {
 		OverlaysPage.build(explorer, items);
@@ -237,6 +273,23 @@ class ExplorerCatalog {
 		(explorer, items) -> {
 		GraphicsPage.buildRendering(explorer, items);
 	}),
+		ExplorerPage("workspace", "Workspace Studio", "developer",
+		"DockWorkspace, live PropertyInspector with StructuredPropertyEditor, and PlotView telemetry",
+		[
+			"workspace",
+			"studio",
+			"dock",
+			"dockworkspace",
+			"inspector",
+			"propertyinspector",
+			"structured",
+			"plot",
+			"plotview",
+			"telemetry"
+		],
+		(explorer, items) -> {
+		WorkspacePage.build(explorer, items);
+	}, "Studio"),
 		ExplorerPage("window-chrome", "Window Chrome", "developer", "Custom native window decorations",
 		[
 			"window",

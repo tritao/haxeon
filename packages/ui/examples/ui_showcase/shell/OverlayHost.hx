@@ -1,15 +1,18 @@
 package shell;
 
 import UiExplorer;
+import haxeon.ui.Insets;
 import haxeon.ui.LayoutAxis;
 import haxeon.ui.LayoutStyle;
+import haxeon.ui.widgets.commands.CommandPalette;
 import haxeon.ui.widgets.layout.Column;
 import haxeon.ui.widgets.layout.Stack;
 import haxeon.ui.widgets.overlays.Dialog;
 import haxeon.ui.widgets.overlays.Menu;
 import haxeon.ui.widgets.overlays.Popup;
+import shell.CatalogSidebar;
 
-/** Builds global popup, menu and dialog layers above the Explorer shell. */
+/** Builds global popup, menu, drawer, command palette and dialog layers above the Explorer shell. */
 class OverlayHost {
 	public static function appendLayers(explorer:UiExplorer,
 			layers:Array<StackChild>):Void {
@@ -78,6 +81,44 @@ class OverlayHost {
 			}, selectFirstOnOpen: openedWithoutPointer);
 			layers.push(StackChild("menu-layer", menu, 0.0, 0.0, 20));
 		}
-	}
 
+		if (explorer.width < 800.0 && explorer.state.sidebarOpen) {
+			var drawerWidth = (explorer.width * 0.78).clamp(220.0, 280.0);
+			var drawerHeight = (explorer.height - 66.0).max(160.0);
+			var drawerStyle = LayoutStyle {
+				width = LayoutAxis.fixed(drawerWidth),
+				height = LayoutAxis.fixed(drawerHeight),
+				padding = Insets(0.0, 0.0, 0.0, 0.0),
+				background = explorer.paletteSidebar()
+			};
+			var drawer = Popup(CatalogSidebar(explorer), 0.0, 66.0, drawerStyle, () -> {
+				explorer.state.sidebarOpen = false;
+			}, label: "Component catalog", modal: false, dimBackdrop: true, dismissOnOutside: true,
+				dismissOnEscape: true, layerZIndex: 25);
+			layers.push(StackChild("sidebar-drawer-layer", drawer, 0.0, 0.0, 25));
+		}
+
+		if (explorer.width < 880.0 && explorer.state.inspector.open) {
+			var drawerWidth = (explorer.width * 0.84).clamp(260.0, 340.0).min(explorer.width);
+			var drawerHeight = (explorer.height - 66.0).max(160.0);
+			var drawerX = (explorer.width - drawerWidth).max(0.0);
+			var drawerStyle = LayoutStyle {
+				width = LayoutAxis.fixed(drawerWidth),
+				height = LayoutAxis.fixed(drawerHeight),
+				padding = Insets(0.0, 0.0, 0.0, 0.0),
+				background = explorer.paletteSidebar()
+			};
+			var drawer = Popup(explorer.buildInspector(), drawerX, 66.0, drawerStyle, explorer.closeInspector,
+				label: "Inspector", modal: false, dimBackdrop: true, dismissOnOutside: true,
+				dismissOnEscape: true, layerZIndex: 28);
+			layers.push(StackChild("inspector-drawer-layer", drawer, 0.0, 0.0, 28));
+		}
+
+		if (explorer.state.commandPaletteOpen) {
+			var palette = CommandPalette(explorer.paletteCommands, null, 0.0, 0.0, "", () -> {
+				explorer.closeCommandPalette();
+			}, null, true);
+			layers.push(StackChild("command-palette-layer", palette, 0.0, 0.0, 40));
+		}
+	}
 }

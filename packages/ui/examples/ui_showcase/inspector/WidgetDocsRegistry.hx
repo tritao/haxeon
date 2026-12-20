@@ -1,23 +1,7 @@
 package inspector;
 
-import haxeon.ui.Image;
-import haxeon.ui.core.RenderNode;
-
-import haxeon.ui.widgets.controls.Button;
-import haxeon.ui.widgets.controls.Checkbox;
-import haxeon.ui.widgets.controls.ComboBox;
-import haxeon.ui.widgets.controls.ProgressBar;
-import haxeon.ui.widgets.controls.Radio;
-import haxeon.ui.widgets.controls.Slider;
-import haxeon.ui.widgets.controls.Toolbar;
-import haxeon.ui.widgets.layout.Row;
-import haxeon.ui.widgets.overlays.Dialog;
-import haxeon.ui.widgets.overlays.Menu;
-import haxeon.ui.widgets.text.Text;
-import haxeon.ui.widgets.text.TextField;
-
-
 import haxeon.ui.Rect;
+import haxeon.ui.core.RenderNode;
 import haxeon.ui.semantics.Semantics;
 
 /** API synopsis keyed by the UI enum case index stored in inspector snapshots. */
@@ -31,99 +15,148 @@ class WidgetDocsRegistry {
 				{
 					description: "A compositional action control. Haxe owns its interaction state and semantic action; the render tree contains a box and label.",
 					behavior: "Activate with click, Enter or Space. It participates in keyboard focus and exposes an Activate accessibility action.",
-					code: 'var save = new Button("Save changes", style, onActivate, variant: ButtonVariant.Primary);'
+					code: 'Button("Save changes", style, onActivate, variant: ButtonVariant.Primary)'
 				};
 			case AccessibilityRole.Checkbox:
 				{
 					description: "A boolean selection control composed from ordinary Haxe layout and paint nodes.",
 					behavior: "Click or press Space to toggle. Checked state is reflected in the semantic value and state bits.",
-					code: 'new Checkbox("Show labels", checked, onChange)'
+					code: 'Checkbox("Show labels", checked, onChange)'
 				};
 			case AccessibilityRole.Radio:
 				{
 					description: "One option in an exclusive radio selection group.",
 					behavior: "Arrow keys move between enabled options; Space or Enter selects the focused option.",
-					code: 'new RadioGroup(options, selected, onChange)'
+					code: 'RadioGroup(options, selected, onChange)'
 				};
 			case AccessibilityRole.TextField:
 				{
 					description: "An editable text control backed by Haxeon editor state and native text-input services.",
 					behavior: "Pointer hit testing positions the caret; keyboard selection/editing and platform clipboard and IME are supported where available.",
-					code: 'new TextField(value, onChange, style, "Display name")'
+					code: 'TextField(value, onChange, style, "Display name")'
 				};
 			case AccessibilityRole.Slider:
 				{
 					description: "A continuous range control with pointer, keyboard and semantic value support.",
 					behavior: "Drag the thumb or track; arrow keys and accessibility increment/decrement adjust the snapped value.",
-					code: 'new Slider("Volume", value, 0, 1, 0.01, onChange)'
+					code: 'Slider("Volume", value, 0.0, 1.0, 0.01, onChange)'
 				};
 			case AccessibilityRole.ScrollArea:
 				{
 					description: "A clipped viewport that translates persistent content using Haxe-owned scroll state.",
 					behavior: "Wheel, touch/drag, and semantic forward/back actions update the scroll controller.",
-					code: 'new ScrollView(content, style, ScrollAxis.Vertical)'
+					code: 'ScrollView(content, style, ScrollAxis.Vertical)'
 				};
 			case AccessibilityRole.List, AccessibilityRole.ListItem:
 				{
 					description: "A list container or a realized item within a data-oriented view.",
 					behavior: "The model-backed list builds only visible rows plus a small overscan window, preserves stable item keys, and exposes collection semantics.",
-					code: 'new ListView(model, style, controller, viewportHeight)'
+					code: 'ListView(model, style, controller, viewportHeight)'
 				};
 			case AccessibilityRole.Image:
 				{
 					description: "A rendered image with an optional accessible name.",
 					behavior: "The image participates in normal layout, clipping and render order.",
-					code: 'new ImageView(image, "Profile photo")'
+					code: 'ImageView(image, "Profile photo")'
 				};
 			case AccessibilityRole.Heading:
 				{
 					description: "A heading that identifies a section of the current demo.",
 					behavior: "Headings expose a navigable semantic role while rendering with the shared text pipeline.",
-					code: 'new Text("Section title", headingStyle)'
+					code: 'Text("Section title", role: TextRole.Heading)'
+				};
+			case AccessibilityRole.Link:
+				{
+					description: "An inline or standalone interactive link inside text or navigation.",
+					behavior: "Click or press Enter to follow the link target; hover and focus styling follow theme tokens.",
+					code: 'TextSpan.link("Read docs", "docs")'
 				};
 			case AccessibilityRole.Group:
 				{
 					description: "A layout or grouping node in the Haxe-owned render tree.",
 					behavior: "It composes children and contributes resolved bounds, clipping and z-order without adding a native widget abstraction.",
-					code: 'new Column([keyed("name", nameField)])'
+					code: 'Column([Keyed("name", nameField)], LayoutStyle { childGap = 8.0 })'
 				};
 			case AccessibilityRole.Switch:
 				{
 					description: "A two-position control with switch semantics and Haxe-owned checked state.",
 					behavior: "Click or press Space to toggle. Checked state is announced as a switch value.",
-					code: 'new Toggle("Notifications", enabled, onChange)'
+					code: 'Toggle("Notifications", enabled, onChange)'
 				};
 			case AccessibilityRole.ComboBox:
 				{
 					description: "A typed selection control with either a compact trigger or an editable query field and a keyboard-navigable option list.",
 					behavior: "Click or press Enter/Space to open. ComboBox text filters options; arrow keys move between enabled options; long lists scroll, Enter selects, Escape or an outside click closes, and the list stays anchored to the control.",
-					code: 'new ComboBox(options, selected, onChange)'
+					code: 'ComboBox(options, selected, onChange)'
 				};
 			case AccessibilityRole.ProgressBar:
 				{
 					description: "A non-interactive determinate or indeterminate indicator driven by the shared animation scheduler.",
 					behavior: "Determinate values animate visually while accessibility receives the current value immediately. Indeterminate mode reports busy state and respects reduced motion.",
-					code: 'var progress = new ProgressBar(value, 0, 1, "Upload progress");\nprogress.mode = ProgressMode.Indeterminate;'
+					code: 'ProgressBar(value, 0.0, 1.0, "Upload progress", mode: ProgressMode.Indeterminate)'
 				};
 			case AccessibilityRole.Dialog:
 				{
 					description: "A modal surface for a focused task, composed above the application tree.",
 					behavior: "Dismiss or complete the task with its controls; modal semantics and focus are exposed with the dialog.",
-					code: 'new Dialog("Confirm", content, onDismiss)'
+					code: 'Dialog("Confirm", content, onDismiss)'
 				};
 			case AccessibilityRole.Menu,
 				AccessibilityRole.MenuBar, AccessibilityRole.MenuItem:
 				{
 					description: "A command surface or one of its actionable menu entries.",
 					behavior: "Menu commands expose their labels, enabled state and activation action.",
-					code: 'new Menu(items, width, height, onDismiss)'
+					code: 'Menu([MenuItem("open", "Open", onOpen)], x, y, onDismiss)'
 				};
 			case AccessibilityRole.TabList,
 				AccessibilityRole.Tab, AccessibilityRole.TabPanel:
 				{
 					description: "A tab navigation surface with an active tab and associated panel.",
 					behavior: "Use arrow keys to move between tabs and Enter or Space to activate the focused tab.",
-					code: 'new Tabs(tabs, selected, onChange)'
+					code: 'Tabs([TabItem("general", "General", panel)], selected, onChange)'
+				};
+			case AccessibilityRole.Toolbar:
+				{
+					description: "A horizontal bar grouping related command buttons and controls.",
+					behavior: "Supports keyboard focus traversal and compact command actions.",
+					code: 'Toolbar([Keyed("save", Button("Save", onClick: onSave))])'
+				};
+			case AccessibilityRole.Tree, AccessibilityRole.TreeItem:
+				{
+					description: "A hierarchical outline view with expandable branches and stable node keys.",
+					behavior: "Arrow keys navigate rows and expand or collapse branches; selection updates state.",
+					code: 'TreeView(model, controller, style)'
+				};
+			case AccessibilityRole.Grid, AccessibilityRole.Row, AccessibilityRole.Cell,
+				AccessibilityRole.ColumnHeader, AccessibilityRole.RowHeader:
+				{
+					description: "A structured tabular data surface with virtualized rows and column headers.",
+					behavior: "Supports keyboard row navigation, sorting headers, and fixed-height virtualization.",
+					code: 'TableView(columns, model, controller, style)'
+				};
+			case AccessibilityRole.Collection, AccessibilityRole.CollectionItem:
+				{
+					description: "A scrollable collection of repeating cards or items.",
+					behavior: "Realizes visible items with stable keys and collection accessibility semantics.",
+					code: 'ListView(model, style, controller, viewportHeight)'
+				};
+			case AccessibilityRole.Separator:
+				{
+					description: "A visual divider separating adjacent sections or resizable panes.",
+					behavior: "Non-interactive unless hosted by a SplitView resize handle.",
+					code: 'SplitView(leading, trailing, extent: 240.0)'
+				};
+			case AccessibilityRole.Status, AccessibilityRole.Alert:
+				{
+					description: "A live status or alert message communicating state changes to the user.",
+					behavior: "Exposes status or alert semantics without stealing keyboard focus.",
+					code: 'Text("Saved", color: theme.tokens.success, role: TextRole.Caption)'
+				};
+			case AccessibilityRole.Text:
+				{
+					description: "Shaped text rendered through the shared Haxeon text layout pipeline.",
+					behavior: "Inherits font metrics from DefaultTextStyle and theme tokens unless overridden.",
+					code: 'Text("Hello, Haxeon UI", role: TextRole.Body)'
 				};
 			default:
 				primitiveDocs();
@@ -133,7 +166,7 @@ class WidgetDocsRegistry {
 	static function primitiveDocs():{description:String, behavior:String, code:String} return {
 		description: "A render primitive produced by a Haxe widget or layout composition.",
 		behavior: "Geometry and clipping are resolved natively; events and semantic identity remain connected to this Haxe node.",
-		code: 'new Text("Hello, Haxeon UI")'
+		code: 'Text("Hello, Haxeon UI")'
 	};
 
 	public static function roleName(role:Null<AccessibilityRole>):String {

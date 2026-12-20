@@ -1,6 +1,5 @@
 package pages;
 
-
 import UiExplorer;
 import haxeon.ui.Canvas;
 import haxeon.ui.Color;
@@ -8,13 +7,21 @@ import haxeon.ui.Insets;
 import haxeon.ui.LayoutAxis;
 import haxeon.ui.LayoutStyle;
 import haxeon.ui.Rect;
+import haxeon.ui.core.BuildContext;
+import haxeon.ui.core.Shared;
+import haxeon.ui.core.Stateful;
+import haxeon.ui.core.ViewRoot;
 import haxeon.ui.style.Decoration;
 import haxeon.ui.style.StyleSheet;
+import haxeon.ui.style.StyleType;
 import haxeon.ui.style.StyleValue;
 import haxeon.ui.widgets.CanvasView;
 import haxeon.ui.widgets.Keyed;
+import haxeon.ui.widgets.controls.Slider;
+import haxeon.ui.widgets.controls.Toggle;
 import haxeon.ui.widgets.layout.Column;
 import haxeon.ui.widgets.layout.Row;
+import haxeon.ui.widgets.layout.ScopedStyleSheet;
 
 /** Showcase for first-class, stylesheet-driven post-layout decorations. */
 class DecorationsPage {
@@ -51,13 +58,7 @@ class DecorationsPage {
 	public static function build(explorer:UiExplorer, items:Array<Keyed>):Void {
 		explorer.pageHeading(items, "Decorations",
 			"Compose geometry and image decoration values through the same stylesheet cascade as every other visual property.");
-		items.push(explorer.keyed("decorations-intro", explorer.panel("decorations-intro-panel", [
-			explorer.keyed("heading", explorer.heading("Visual layers stay in the style system")),
-			explorer.keyed("copy",
-				explorer.caption("Backgrounds, gradients, borders, images, nine-slice frames, and shadows are ordered values. They can be selected by keys, inspected, copied, and transitioned without creating ad-hoc paint callbacks.")),
-			explorer.keyed("hint",
-				explorer.caption("Inspect a preview to see the resolved decoration chain. Resize the window to verify that geometry decorations follow the node bounds."))
-		])));
+		items.push(explorer.keyed("decorations-playground", DecorationsPlayground(explorer)));
 
 		items.push(explorer.keyed("decorations-basic", explorer.panel("decorations-basic-panel", [
 			explorer.keyed("heading", explorer.heading("Geometry and color")),
@@ -98,12 +99,17 @@ class DecorationsPage {
 		], style);
 	}
 
-	static function preview(explorer:UiExplorer, key:String, label:String):CanvasView {
+	@:allow(pages.DecorationsPlayground)
+	static function preview(explorer:UiExplorer, key:String, label:String, radius:Float = 0.0):CanvasView {
 		var style = LayoutStyle {
 			width = LayoutAxis.stretch(),
 			height = LayoutAxis.fixed(126.0),
 			clipToParent = false
 		};
+		if (radius > 0.0) {
+			style.radiusTopLeft = style.radiusTopRight = radius;
+			style.radiusBottomLeft = style.radiusBottomRight = radius;
+		}
 		return CanvasView((canvas:Canvas, geometry) -> {
 			var inset = 18.0;
 			var width = (geometry.width - inset * 2.0).max(30.0);
@@ -118,5 +124,108 @@ class DecorationsPage {
 				width * 0.26, height * 0.12), 3.0,
 				Color.rgba(1.0, 1.0, 1.0, 0.84));
 		}, style, label, styleId: key);
+	}
+}
+
+private class DecorationsPlaygroundState implements Observable {
+	public var cornerRadius:Float = 12.0;
+	public var borderWidth:Float = 2.0;
+	public var shadowBlur:Float = 10.0;
+	public var shadowOffsetY:Float = 5.0;
+	public var useGradient:Bool = true;
+
+	public function new() {}
+}
+
+private struct DecorationsPlayground implements Stateful<DecorationsPlaygroundState> implements Equatable {
+	public static final Kind = StyleType("decorations-playground");
+
+	final explorer:Shared<UiExplorer>;
+
+	public function new(explorer:UiExplorer)
+		this.explorer = Shared(explorer);
+
+	public function kind():StyleType
+		return Kind;
+
+	public function createState(context:BuildContext):DecorationsPlaygroundState
+		return DecorationsPlaygroundState();
+
+	public function body(context:BuildContext, state:DecorationsPlaygroundState):ViewRoot {
+		var app = explorer.value;
+		var decorations:Array<Decoration> = [];
+		if (state.shadowBlur > 0.0 || state.shadowOffsetY > 0.0)
+			decorations.push(ShadowDecoration(Color.rgba(0.03, 0.07, 0.16, 0.40), 0.0,
+				state.shadowOffsetY, state.shadowBlur, 0.0));
+		if (state.useGradient)
+			decorations.push(GradientDecoration(Color.rgba(0.10, 0.42, 0.84, 1.0),
+				Color.rgba(0.12, 0.72, 0.56, 1.0)));
+		else
+			decorations.push(BackgroundDecoration(app.state.lightTheme
+				? Color.rgba(0.95, 0.97, 1.0, 1.0) : Color.rgba(0.13, 0.19, 0.29, 1.0)));
+		if (state.borderWidth > 0.0)
+			decorations.push(BorderDecoration(state.useGradient
+				? Color.rgba(0.74, 0.90, 1.0, 0.88) : Color.rgba(0.45, 0.58, 0.78, 0.95),
+				state.borderWidth));
+
+		var sheet = StyleSheet("decorations-live");
+		sheet.rule(StyleSelector.id("decorations-live-preview"), [
+			StyleValue.decorations(DecorationChain.of(decorations))
+		]);
+
+		var sliderStyle = LayoutStyle {width = LayoutAxis.grow(), height = LayoutAxis.fixed(30.0)};
+		var colStyle = LayoutStyle {width = LayoutAxis.grow(), height = LayoutAxis.fit(), childGap = 6.0};
+		var previewColumnStyle = LayoutStyle {
+			width = LayoutAxis.grow(),
+			height = LayoutAxis.fit(),
+			padding = Insets(8.0, 12.0, 8.0, 12.0),
+			childGap = 8.0
+		};
+
+		var controlsColumn =
+			Column([app.keyed("radius-label", app.caption('Corner radius · ${state.cornerRadius.toInt()} px')),
+			app.keyed("radius-slider", Slider("Corner radius", state.cornerRadius, 0.0, 28.0, 1.0, value -> {
+				state.cornerRadius = value;
+			}, sliderStyle)),
+				app.keyed("border-label", app.caption('Border width · ${state.borderWidth.toInt()} px')),
+				app.keyed("border-slider", Slider("Border width", state.borderWidth, 0.0, 6.0, 1.0, value -> {
+			state.borderWidth = value;
+		}, sliderStyle)),
+			app.keyed("blur-label", app.caption('Shadow blur · ${state.shadowBlur.toInt()} px')),
+			app.keyed("blur-slider", Slider("Shadow blur", state.shadowBlur, 0.0, 24.0, 1.0, value -> {
+			state.shadowBlur = value;
+		}, sliderStyle)),
+			app.keyed("offset-label", app.caption('Shadow offset Y · ${state.shadowOffsetY.toInt()} px')),
+			app.keyed("offset-slider", Slider("Shadow offset Y", state.shadowOffsetY, 0.0, 16.0, 1.0, value -> {
+			state.shadowOffsetY = value;
+		}, sliderStyle)),
+			app.keyed("toggles", Row([app.keyed("gradient-toggle", Toggle("Gradient fill", state.useGradient, value -> {
+				state.useGradient = value;
+			})),
+				app.keyed("reset", app.button("Reset", "decorations-reset", () -> {
+			state.cornerRadius = 12.0;
+			state.borderWidth = 2.0;
+			state.shadowBlur = 10.0;
+			state.shadowOffsetY = 5.0;
+			state.useGradient = true;
+		}))], app.rowStyle(12.0)))], colStyle);
+
+		var livePreview = Column([
+			app.keyed("live-card", ScopedStyleSheet(sheet,
+				DecorationsPage.preview(app, "decorations-live-preview",
+				"Interactive decoration chain preview", state.cornerRadius))),
+			app.keyed("summary",
+				app.caption('radius=${state.cornerRadius.toInt()}px · border=${state.borderWidth.toInt()}px · shadow=(0, ${state.shadowOffsetY.toInt()}, ${state.shadowBlur.toInt()})'))
+		], previewColumnStyle);
+
+		return app.panel("decorations-playground-panel", [
+			app.keyed("heading", app.heading("Interactive decoration playground")),
+			app.keyed("copy",
+				app.caption("Adjust corner radius, border thickness, shadow geometry, and fill mode live via a scoped stylesheet.")),
+			app.keyed("content", Row([
+				app.keyed("controls", controlsColumn),
+				app.keyed("preview", livePreview)
+			], app.rowStyle(16.0)))
+		]).build(context);
 	}
 }

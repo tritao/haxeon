@@ -20,7 +20,10 @@ import haxeon.ui.LayoutFrame;
 import haxeon.ui.LayoutStyle;
 import haxeon.ui.Renderer;
 import haxeon.ui.animation.AnimationController;
+import haxeon.ui.core.Command;
+import haxeon.ui.core.CommandRegistry;
 import haxeon.ui.core.NodeId;
+import haxeon.ui.core.Shortcut;
 import haxeon.ui.core.TextStyleOverride;
 import haxeon.ui.core.UiContext;
 import haxeon.ui.core.UiDiagnostics;
@@ -33,6 +36,7 @@ import haxeon.ui.semantics.AccessibilityAudit.AccessibilityIssue;
 import haxeon.ui.semantics.Semantics;
 import haxeon.ui.semantics.Semantics.AccessibilityRole;
 import haxeon.ui.semantics.Semantics.AccessibilityState;
+import haxeon.ui.style.Density;
 import haxeon.ui.style.StyleSheet;
 import haxeon.ui.style.StyleValue;
 import haxeon.ui.theme.Theme;
@@ -89,6 +93,7 @@ class UiExplorer implements Disposable {
 	static inline var LIST_HEIGHT:Float = 350.0;
 
 	final context:UiContext;
+	final paletteCommands:CommandRegistry;
 	final state:ExplorerState;
 	final fonts:FontCollection;
 	final ownsFonts:Bool;
@@ -130,6 +135,8 @@ class UiExplorer implements Disposable {
 		this.onOpenWindowDemo = onOpenWindowDemo;
 		this.onThemeChanged = onThemeChanged;
 		context = UiContext(null, fonts, makeTheme(state.lightTheme));
+		context.density = state.density;
+		paletteCommands = CommandRegistry();
 		context.buildContext.styleSheet.rule(StyleSelector.id("retained-layer"), [
 			StyleValue.opacity(0.86)
 		]);
@@ -152,6 +159,8 @@ class UiExplorer implements Disposable {
 		listView = ListsPage.createListView(this);
 		DecorationsPage.installStyles(this);
 		StyledTextPage.installStyles(this);
+		populatePaletteCommands();
+		registerGlobalShortcuts();
 	}
 
 	/** Turns on the UI's checks and cost reports that `diagnostics` asks for. */
@@ -201,6 +210,91 @@ class UiExplorer implements Disposable {
 	public function currentTheme():Theme
 		return makeTheme(state.lightTheme);
 
+	/** Switches control sizing between Pointer and Touch density. */
+	public function setDensity(density:Density):Void {
+		if (state.density == density)
+			return;
+		state.density = density;
+		context.density = density;
+	}
+
+	public function toggleDensity():Void
+		setDensity(state.density == Density.Pointer ? Density.Touch : Density.Pointer);
+
+	public function currentDensity():Density
+		return state.density;
+
+	public function openCommandPalette():Void
+		state.commandPaletteOpen = true;
+
+	public function closeCommandPalette():Void
+		state.commandPaletteOpen = false;
+
+	public function toggleCommandPalette():Void
+		state.commandPaletteOpen = !state.commandPaletteOpen;
+
+	public function toggleSidebar():Void
+		state.sidebarOpen = !state.sidebarOpen;
+
+	public function toggleInspector():Void {
+		if (state.inspector.picking) {
+			state.inspector.picking = false;
+			state.inspector.hoveredNodeId = 0;
+		} else if (state.inspector.open) {
+			closeInspector();
+		} else {
+			state.inspector.open = true;
+			state.inspector.picking = width >= 880.0;
+			state.inspector.hoveredNodeId = width >= 880.0 ? inspector.InspectionOverlay.pointerTarget(this) : 0;
+		}
+	}
+
+	/** Selects and pins a specific node in the inspector tree. */
+	public function selectInspectedNode(nodeId:Int):Void {
+		if (nodeId == 0)
+			return;
+		state.inspector.selectedNodeId = nodeId;
+		state.inspector.hoveredNodeId = 0;
+		state.inspector.picking = false;
+		state.inspector.copiedSnippet = "";
+	}
+
+	/** Copies a widget snippet from the inspector to the platform clipboard. */
+	public function copyInspectorSnippet(code:String):Void {
+		if (code == null || code.length == 0)
+			return;
+		try {
+			context.buildContext.clipboard.writeText(code);
+		} catch (_:Exception) {}
+		state.inspector.copiedSnippet = code;
+	}
+
+	function populatePaletteCommands():Void {
+		for (page in ExplorerCatalog.all()) {
+			var pageId = page.id;
+			paletteCommands.register(Command("page." + pageId, 'Go to ${page.title}', () -> {
+				openPage(pageId);
+			}));
+		}
+		paletteCommands.register(Command("theme.toggle", "Toggle Light / Dark Theme", () -> {
+			toggleTheme();
+		}));
+		paletteCommands.register(Command("density.toggle", "Toggle Density (Pointer / Touch)", () -> {
+			toggleDensity();
+		}));
+		paletteCommands.register(Command("inspector.toggle", "Toggle Inspector", () -> {
+			toggleInspector();
+		}));
+	}
+
+	function registerGlobalShortcuts():Void {
+		var openPalette = Command("palette.open", "Open Command Palette", () -> {
+			toggleCommandPalette();
+		}, Shortcut(UiKey.K, UiModifier.Control));
+		openPalette.addShortcut(Shortcut(UiKey.K, UiModifier.Super));
+		context.commands.register(openPalette);
+	}
+
 	function supportsCapability(capability:Capabilities):Bool
 		return NativeKit.nk_get_capabilities().contains(capability);
 
@@ -235,6 +329,7 @@ class UiExplorer implements Disposable {
 		inspection.open = false;
 		inspection.picking = false;
 		inspection.hoveredNodeId = 0;
+		inspection.copiedSnippet = "";
 		inspectedSampled = false;
 		issuesSampled = false;
 		var live = state.live;
@@ -249,9 +344,11 @@ class UiExplorer implements Disposable {
 		if (ExplorerCatalog.find(id) == null)
 			return false;
 		state.selectedPage = id;
+		state.sidebarOpen = false;
 		state.inspector.selectedNodeId = 0;
 		state.inspector.hoveredNodeId = 0;
-		state.inspector.tab = "preview";
+		state.inspector.copiedSnippet = "";
+		state.inspector.tab = "overview";
 		return true;
 	}
 
@@ -341,7 +438,8 @@ class UiExplorer implements Disposable {
 
 	function syncWebView():Void {
 		var shouldShow = state.selectedPage == "webview" && !state.inspector.open && !state.overlays.dialogOpen
-			&& !state.overlays.popupOpen && !state.overlays.menuOpen;
+			&& !state.overlays.popupOpen && !state.overlays.menuOpen && !state.commandPaletteOpen
+			&& !(width < 800.0 && state.sidebarOpen);
 		if (!shouldShow) {
 			setWebViewVisible(false);
 			return;

@@ -8,15 +8,23 @@ import haxeon.ui.LayoutAxis;
 import haxeon.ui.LayoutStyle;
 import haxeon.ui.Paint;
 import haxeon.ui.Rect;
+import haxeon.ui.core.BuildContext;
+import haxeon.ui.core.Shared;
+import haxeon.ui.core.Stateful;
+import haxeon.ui.core.ViewRoot;
 import haxeon.ui.style.EffectChain;
 import haxeon.ui.style.Mask;
 import haxeon.ui.style.StyleSheet;
+import haxeon.ui.style.StyleType;
 import haxeon.ui.style.StyleValue;
 import haxeon.ui.style.VisualEffect;
 import haxeon.ui.widgets.CanvasView;
 import haxeon.ui.widgets.Keyed;
+import haxeon.ui.widgets.controls.Slider;
+import haxeon.ui.widgets.controls.Toggle;
 import haxeon.ui.widgets.layout.Column;
 import haxeon.ui.widgets.layout.Row;
+import haxeon.ui.widgets.layout.ScopedStyleSheet;
 
 /** Showcase for post-layout effects and their stylesheet-facing contracts. */
 class EffectsPage {
@@ -27,8 +35,10 @@ class EffectsPage {
 		]);
 		explorer.context.buildContext.styleSheet.rule(StyleSelector.id("effects-color"), [
 			StyleValue.effects(EffectChain.of([
-				ColorFactorEffect.brightness(1.12), ColorFactorEffect.contrast(1.18),
-				ColorFactorEffect.saturate(1.35), HueRotateEffect(10.0)
+				ColorFactorEffect.brightness(1.12),
+				ColorFactorEffect.contrast(1.18),
+				ColorFactorEffect.saturate(1.35),
+				HueRotateEffect(10.0)
 			]))
 		]);
 		explorer.context.buildContext.styleSheet.rule(StyleSelector.id("effects-shadow"), [
@@ -37,25 +47,17 @@ class EffectsPage {
 			]))
 		]);
 		explorer.context.buildContext.styleSheet.rule(StyleSelector.id("effects-mask"), [
-			StyleValue.effects(EffectChain.of([DropShadowEffect(0.0, 4.0, 4.0,
-				Color.rgba(0.05, 0.10, 0.20, 0.35))])),
+			StyleValue.effects(EffectChain.of([
+				DropShadowEffect(0.0, 4.0, 4.0, Color.rgba(0.05, 0.10, 0.20, 0.35))
+			])),
 			StyleValue.mask(Mask.linearGradient(0.0, 0.0, 1.0, 1.0, 0.28, 1.0))
-		]);
-		explorer.context.buildContext.styleSheet.rule(StyleSelector.id("effects-backdrop"), [
-			StyleValue.backdropEffects(EffectChain.of([BlurEffect(7.0)]))
 		]);
 	}
 
 	public static function build(explorer:UiExplorer, items:Array<Keyed>):Void {
 		explorer.pageHeading(items, "Effects",
-			"Compose blur, color, shadow, mask, and backdrop passes through the Haxe stylesheet.");
-		items.push(explorer.keyed("effects-intro", explorer.panel("effects-intro-panel", [
-			explorer.keyed("heading", explorer.heading("Effects are part of the visual contract")),
-			explorer.keyed("copy",
-				explorer.caption("Each preview is a normal CanvasView. The application stylesheet resolves its effect chain, the compositor allocates only the required intermediate targets, and Inspect exposes the chain, ink overflow, and estimated pass count.")),
-			explorer.keyed("hint",
-				explorer.caption("Resize the window or inspect a preview to see the effect bounds follow the resolved geometry."))
-		])));
+			"Compose blur, color matrix, shadow, opacity, and mask passes through the Haxe stylesheet.");
+		items.push(explorer.keyed("effects-playground", EffectsPlayground(explorer)));
 
 		items.push(explorer.keyed("effects-basic", explorer.panel("effects-basic-panel", [
 			explorer.keyed("heading", explorer.heading("Foreground effects")),
@@ -72,28 +74,14 @@ class EffectsPage {
 		])));
 
 		items.push(explorer.keyed("effects-composition", explorer.panel("effects-composition-panel", [
-			explorer.keyed("heading", explorer.heading("Masks and composition input")),
+			explorer.keyed("heading", explorer.heading("Masks and alpha composition")),
 			explorer.keyed("copy",
-				explorer.caption("Masks constrain source alpha. Backdrop effects remain registered in the style model while their live preview is temporarily disabled.")),
+				explorer.caption("Masks constrain source alpha while retaining downstream shadow and compositor passes.")),
 			explorer.keyed("samples", Row([
 				explorer.keyed("mask", sample(explorer, "effects-mask", "Gradient mask", "mask(linear-gradient)",
-					"The source fades toward one edge while retaining its shadow.")),
-				explorer.keyed("backdrop-disabled", disabledSample(explorer))
+					"The source fades toward one edge while retaining its shadow."))
 			], explorer.rowStyle(12.0)))
 		])));
-	}
-
-	static function disabledSample(explorer:UiExplorer):Column {
-		var style = explorer.panelStyle();
-		style.width = LayoutAxis.grow();
-		style.padding = Insets(12.0, 12.0, 12.0, 12.0);
-		style.childGap = 8.0;
-		return Column([
-			explorer.keyed("title", explorer.label("Backdrop blur")),
-			explorer.keyed("state", explorer.caption("Temporarily disabled in the live preview")),
-			explorer.keyed("description",
-				explorer.caption("The Haxe style rule remains registered for inspection while the native custom-paint pass dependency is finalized."))
-		], style);
 	}
 
 	static function sample(explorer:UiExplorer, key:String, title:String,
@@ -110,6 +98,7 @@ class EffectsPage {
 		], style);
 	}
 
+	@:allow(pages.EffectsPlayground)
 	static function preview(explorer:UiExplorer, key:String, caption:String):CanvasView {
 		var style = LayoutStyle {
 			width = LayoutAxis.stretch(),
@@ -136,5 +125,113 @@ class EffectsPage {
 			canvas.fillRectIfPositive(Rect(base.x + width * 0.08, base.y + height * 0.72,
 				width * 0.28, height * 0.12), Color.rgba(1.0, 1.0, 1.0, 0.82));
 		}, style, caption, styleId: key);
+	}
+}
+
+private class EffectsPlaygroundState implements Observable {
+	public var blurRadius:Float = 0.0;
+	public var saturation:Float = 1.2;
+	public var brightness:Float = 1.05;
+	public var opacity:Float = 1.0;
+	public var dropShadow:Bool = true;
+	public var gradientMask:Bool = false;
+
+	public function new() {}
+}
+
+private struct EffectsPlayground implements Stateful<EffectsPlaygroundState> implements Equatable {
+	public static final Kind = StyleType("effects-playground");
+
+	final explorer:Shared<UiExplorer>;
+
+	public function new(explorer:UiExplorer)
+		this.explorer = Shared(explorer);
+
+	public function kind():StyleType
+		return Kind;
+
+	public function createState(context:BuildContext):EffectsPlaygroundState
+		return EffectsPlaygroundState();
+
+	public function body(context:BuildContext, state:EffectsPlaygroundState):ViewRoot {
+		var app = explorer.value;
+		var effects:Array<VisualEffect> = [];
+		if (state.blurRadius > 0.0)
+			effects.push(BlurEffect(state.blurRadius));
+		if ((state.brightness - 1.0).abs() > 0.005)
+			effects.push(ColorFactorEffect.brightness(state.brightness));
+		if ((state.saturation - 1.0).abs() > 0.005)
+			effects.push(ColorFactorEffect.saturate(state.saturation));
+		if (state.dropShadow)
+			effects.push(DropShadowEffect(0.0, 6.0, 6.0, Color.rgba(0.02, 0.06, 0.14, 0.48)));
+
+		var declarations:Array<StyleValue> = [
+			StyleValue.opacity(state.opacity),
+			StyleValue.effects(EffectChain.of(effects))
+		];
+		if (state.gradientMask)
+			declarations.push(StyleValue.mask(Mask.linearGradient(0.0, 0.0, 1.0, 1.0, 0.25, 1.0)));
+
+		var sheet = StyleSheet("effects-live");
+		sheet.rule(StyleSelector.id("effects-live-preview"), declarations);
+
+		var sliderStyle = LayoutStyle {width = LayoutAxis.grow(), height = LayoutAxis.fixed(30.0)};
+		var colStyle = LayoutStyle {width = LayoutAxis.grow(), height = LayoutAxis.fit(), childGap = 6.0};
+		var previewColumnStyle = LayoutStyle {
+			width = LayoutAxis.grow(),
+			height = LayoutAxis.fit(),
+			padding = Insets(8.0, 12.0, 8.0, 12.0),
+			childGap = 8.0
+		};
+
+		var controlsColumn =
+			Column([app.keyed("blur-label", app.caption('Blur radius · ${state.blurRadius.toInt()} px')),
+			app.keyed("blur-slider", Slider("Blur radius", state.blurRadius, 0.0, 12.0, 1.0, value -> {
+				state.blurRadius = value;
+			}, sliderStyle)),
+				app.keyed("sat-label", app.caption('Saturation · ${(state.saturation * 100).toInt()}%')),
+				app.keyed("sat-slider", Slider("Saturation", state.saturation, 0.0, 2.0, 0.05, value -> {
+			state.saturation = value;
+		}, sliderStyle)),
+			app.keyed("bright-label", app.caption('Brightness · ${(state.brightness * 100).toInt()}%')),
+			app.keyed("bright-slider", Slider("Brightness", state.brightness, 0.6, 1.6, 0.05, value -> {
+			state.brightness = value;
+		}, sliderStyle)),
+			app.keyed("opacity-label", app.caption('Opacity · ${(state.opacity * 100).toInt()}%')),
+			app.keyed("opacity-slider", Slider("Opacity", state.opacity, 0.2, 1.0, 0.05, value -> {
+			state.opacity = value;
+		}, sliderStyle)),
+			app.keyed("toggles", Row([app.keyed("shadow-toggle", Toggle("Drop shadow", state.dropShadow, value -> {
+				state.dropShadow = value;
+			})),
+				app.keyed("mask-toggle", Toggle("Gradient mask", state.gradientMask, value -> {
+			state.gradientMask = value;
+		})),
+			app.keyed("reset", app.button("Reset", "effects-reset", () -> {
+			state.blurRadius = 0.0;
+			state.saturation = 1.2;
+			state.brightness = 1.05;
+			state.opacity = 1.0;
+			state.dropShadow = true;
+			state.gradientMask = false;
+		}))], app.rowStyle(12.0)))], colStyle);
+
+		var livePreview = Column([
+			app.keyed("live-card", ScopedStyleSheet(sheet,
+				EffectsPage.preview(app, "effects-live-preview",
+				"Interactive visual effect chain preview"))),
+			app.keyed("summary",
+				app.caption('blur=${state.blurRadius.toInt()}px · sat=${(state.saturation * 100).toInt()}% · opacity=${(state.opacity * 100).toInt()}% · passes=${effects.length}'))
+		], previewColumnStyle);
+
+		return app.panel("effects-playground-panel", [
+			app.keyed("heading", app.heading("Interactive effect playground")),
+			app.keyed("copy",
+				app.caption("Tune blur, color matrix factors, opacity, shadow, and gradient masking live through a scoped stylesheet.")),
+			app.keyed("content", Row([
+				app.keyed("controls", controlsColumn),
+				app.keyed("preview", livePreview)
+			], app.rowStyle(16.0)))
+		]).build(context);
 	}
 }

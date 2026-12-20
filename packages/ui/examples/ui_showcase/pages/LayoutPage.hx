@@ -1,13 +1,15 @@
 package pages;
 
-import haxeon.ui.Insets;
-
-
-
 import UiExplorer;
+import haxeon.ui.Insets;
 import haxeon.ui.LayoutAxis;
 import haxeon.ui.LayoutStyle;
+import haxeon.ui.core.BuildContext;
+import haxeon.ui.core.Shared;
+import haxeon.ui.core.Stateful;
 import haxeon.ui.core.View;
+import haxeon.ui.core.ViewRoot;
+import haxeon.ui.style.StyleType;
 import haxeon.ui.widgets.Keyed;
 import haxeon.ui.widgets.layout.Align;
 import haxeon.ui.widgets.layout.Column;
@@ -44,7 +46,7 @@ class LayoutPage {
 		} else
 			layoutPrimitives = Row(layoutCards, explorer.rowStyle(14.0));
 		items.push(explorer.keyed("layout-primitives", layoutPrimitives));
-		items.push(explorer.keyed("application-patterns", applicationPatterns(explorer)));
+		items.push(explorer.keyed("application-patterns", LayoutPatternsCard(explorer)));
 		items.push(explorer.keyed("layout-stack", explorer.panel("stack-demo", [
 			explorer.keyed("heading", explorer.heading("Stack + clipping")),
 			explorer.keyed("copy",
@@ -52,8 +54,33 @@ class LayoutPage {
 			explorer.keyed("stack", explorer.stackDemo())
 		])));
 	}
+}
 
-	static function applicationPatterns(explorer:UiExplorer):Column {
+private class LayoutPatternsState implements Observable {
+	public var toolbarSelection:String = "save";
+	public var baselineApplied:Bool = false;
+	public var flowSelection:String = "new";
+	public var status:String = "Toolbar: Save · Baseline: default · Flow: New file";
+
+	public function new() {}
+}
+
+private struct LayoutPatternsCard implements Stateful<LayoutPatternsState> implements Equatable {
+	public static final Kind = StyleType("layout-patterns-card");
+
+	final explorer:Shared<UiExplorer>;
+
+	public function new(explorer:UiExplorer)
+		this.explorer = Shared(explorer);
+
+	public function kind():StyleType
+		return Kind;
+
+	public function createState(context:BuildContext):LayoutPatternsState
+		return LayoutPatternsState();
+
+	public function body(context:BuildContext, state:LayoutPatternsState):ViewRoot {
+		var app = explorer.value;
 		var toolbarStyle = LayoutStyle {
 			width = LayoutAxis.grow(),
 			height = LayoutAxis.fixed(46.0),
@@ -61,7 +88,7 @@ class LayoutPage {
 			childAlignY = LayoutAlignmentY.Center,
 			childDistribution = LayoutDistribution.SpaceBetween,
 			padding = Insets(4.0, 8.0, 4.0, 8.0),
-			background = explorer.state.lightTheme
+			background = app.state.lightTheme
 				? UiExplorer.color(0.90, 0.93, 0.98) : UiExplorer.color(0.08, 0.12, 0.19)
 		};
 
@@ -87,34 +114,52 @@ class LayoutPage {
 			height = LayoutAxis.fit(),
 			aspectRatio = 2.0,
 			padding = Insets(8.0, 8.0, 8.0, 8.0),
-			background = explorer.state.lightTheme
+			background = app.state.lightTheme
 				? UiExplorer.color(0.86, 0.90, 0.96) : UiExplorer.color(0.07, 0.10, 0.16)
 		};
 
-		return explorer.panel("application-patterns", [
-			explorer.keyed("heading", explorer.heading("Application shell patterns")),
-			explorer.keyed("copy",
-				explorer.caption("Distribution, baseline alignment, wrapped flow, and bounded aspect-ratio content compose without spacer nodes.")),
-			explorer.keyed("distributed-toolbar", Row([
-				explorer.keyed("back", explorer.button("Back", "layout-back", () -> {})),
-				explorer.keyed("toolbar-label", explorer.label("SpaceBetween toolbar")),
-				explorer.keyed("save", explorer.button("Save", "layout-save", () -> {}))
-			], toolbarStyle)),
-			explorer.keyed("baseline-row", Row([
-				explorer.keyed("large", explorer.heading("Aa")),
-				explorer.keyed("label", explorer.label("Shared baseline")),
-				explorer.keyed("caption", explorer.caption("mixed text metrics")),
-				explorer.keyed("control", explorer.button("Apply", "baseline-apply", () -> {}))
-			], baselineStyle)),
-			explorer.keyed("wrapped-flow", Row([
-				explorer.keyed("new", explorer.button("New file", "flow-new", () -> {})),
-				explorer.keyed("recent", explorer.button("Open recent", "flow-recent", () -> {})),
-				explorer.keyed("share", explorer.button("Share", "flow-share", () -> {})),
-				explorer.keyed("export", explorer.button("Export", "flow-export", () -> {})),
-				explorer.keyed("settings", explorer.button("Settings", "flow-settings", () -> {}))
+		var selectFlow = (id:String, label:String) -> {
+			state.flowSelection = id;
+			state.status = 'Wrapped flow selected: $label';
+		};
+
+		return app.panel("application-patterns", [app.keyed("heading", app.heading("Application shell patterns")),
+			app.keyed("copy",
+			app.caption("Distribution, baseline alignment, wrapped flow, and bounded aspect-ratio content compose without spacer nodes.")),
+			app.keyed("distributed-toolbar", Row([app.keyed("back", app.button("Back", "layout-back", () -> {
+				state.toolbarSelection = "back";
+				state.status = "Toolbar action: navigated back";
+			}, state.toolbarSelection == "back")),
+				app.keyed("toolbar-label",
+				app.label(state.toolbarSelection == "back"
+				? "SpaceBetween toolbar · Back" : "SpaceBetween toolbar · Saved")),
+				app.keyed("save", app.button("Save", "layout-save", () -> {
+			state.toolbarSelection = "save";
+			state.status = "Toolbar action: changes saved";
+		}, state.toolbarSelection == "save"))], toolbarStyle)),
+			app.keyed("baseline-row", Row([app.keyed("large", app.heading("Aa")),
+			app.keyed("label", app.label("Shared baseline")),
+			app.keyed("caption",
+			app.caption(state.baselineApplied ? "baseline metrics applied" : "mixed text metrics")),
+			app.keyed("control", app.button(state.baselineApplied ? "Applied" : "Apply", "baseline-apply", () -> {
+			state.baselineApplied = !state.baselineApplied;
+			state.status = state.baselineApplied
+				? "Baseline row: typography metrics applied" : "Baseline row: reset to default metrics";
+		}, state.baselineApplied))], baselineStyle)),
+			app.keyed("wrapped-flow", Row([
+				app.keyed("new", app.button("New file", "flow-new", () -> selectFlow("new", "New file"),
+					state.flowSelection == "new")),
+				app.keyed("recent", app.button("Open recent", "flow-recent", () -> selectFlow("recent", "Open recent"),
+					state.flowSelection == "recent")),
+				app.keyed("share", app.button("Share", "flow-share", () -> selectFlow("share", "Share"),
+					state.flowSelection == "share")),
+				app.keyed("export", app.button("Export", "flow-export", () -> selectFlow("export", "Export"),
+					state.flowSelection == "export")),
+				app.keyed("settings", app.button("Settings", "flow-settings", () -> selectFlow("settings", "Settings"),
+					state.flowSelection == "settings"))
 			], flowStyle)),
-			explorer.keyed("aspect-preview", Align(explorer.caption("2:1 surface · min 160 · max 420"),
-				LayoutAlignmentX.Center, LayoutAlignmentY.Center, aspectStyle))
-		]);
+			app.keyed("pattern-status", app.caption(state.status)),
+			app.keyed("aspect-preview", Align(app.caption("2:1 surface · min 160 · max 420"),
+			LayoutAlignmentX.Center, LayoutAlignmentY.Center, aspectStyle))]).build(context);
 	}
 }

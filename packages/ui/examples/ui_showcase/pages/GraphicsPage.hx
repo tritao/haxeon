@@ -3,24 +3,29 @@ package pages;
 
 
 
-import haxeon.ui.core.UiFrameMetrics;
-import components.LiveCaption;
-import components.LiveCaption.LiveReading;
 import UiExplorer;
 import components.CubeView;
+import components.LiveCaption;
+import components.LiveCaption.LiveReading;
+import haxeon.ui.Canvas;
 import haxeon.ui.Color;
-import haxeon.ui.Paint;
 import haxeon.ui.Image;
 import haxeon.ui.Insets;
 import haxeon.ui.LayoutAxis;
-import haxeon.ui.Canvas;
 import haxeon.ui.LayoutStyle;
+import haxeon.ui.Paint;
 import haxeon.ui.Path;
 import haxeon.ui.Rect;
 import haxeon.ui.Renderer.RendererStats;
 import haxeon.ui.Transform2D;
+import haxeon.ui.core.BuildContext;
+import haxeon.ui.core.Component;
 import haxeon.ui.core.RenderNode;
+import haxeon.ui.core.Shared;
+import haxeon.ui.core.UiFrameMetrics;
 import haxeon.ui.core.View;
+import haxeon.ui.core.ViewRoot;
+import haxeon.ui.style.StyleType;
 import haxeon.ui.widgets.CanvasView;
 import haxeon.ui.widgets.ImageView;
 import haxeon.ui.widgets.Keyed;
@@ -163,7 +168,6 @@ class GraphicsPage {
 
 	static function imageSample(explorer:UiExplorer, label:String, source:Image,
 			fit:ImageFit):Column {
-		var key = label.toLowerCase().split(" ").join("-");
 		var image = ImageView(source,
 			label + " image preview", imageSampleStyle(explorer), fit:);
 		var style = LayoutStyle {width = LayoutAxis.percent(0.32), childGap = 6.0};
@@ -207,13 +211,9 @@ class GraphicsPage {
 			explorer.keyed("hint",
 				explorer.caption("Open Inspect and select the preview to compare Haxe identity, resolved geometry, and paint participation."))
 		])));
-		items.push(explorer.keyed("frame-preview", demoPanel(explorer, "Frame workload",
-			"A compact visualization of retained work: layout, paint compilation, and compositor submission.",
-			preview(explorer, "frame", [
-				"Layout 72%",
-				"Paint 46%",
-				"Submit 88%"
-			]))));
+		items.push(explorer.keyed("frame-preview", demoPanel(explorer, "Live frame workload",
+			"Real counters sampled from the explorer's most recently presented frame and renderer cache.",
+			LiveFrameWorkloadTiles(explorer))));
 		items.push(explorer.keyed("retained-revisions", retainedRevisionDemo(explorer)));
 	}
 
@@ -299,19 +299,6 @@ class GraphicsPage {
 			explorer.keyed("try",
 				explorer.caption("Try this: inspect the preview, resize the catalog pane, and switch themes."))
 		]);
-	}
-
-	static function preview(explorer:UiExplorer, key:String, labels:Array<String>):View {
-		var colors:Array<Color> = [
-			Color.rgba(0.18, 0.48, 0.82, 1.0),
-			Color.rgba(0.20, 0.66, 0.50, 1.0),
-			Color.rgba(0.52, 0.30, 0.74, 1.0)
-		];
-		var children:Array<Keyed> = [];
-		for (index in 0...labels.length)
-			children.push(explorer.keyed(key + "-" + index,
-				explorer.colorTile(labels[index], colors[index % colors.length])));
-		return Row(children, explorer.rowStyle(8.0));
 	}
 
 	static function pathPreview(explorer:UiExplorer):View {
@@ -402,5 +389,43 @@ class GraphicsPage {
 						GradientStop(1.0, Color.rgba(0.16, 0.70, 0.46, 1.0))
 					]);
 		}, previewStyle(explorer), key + " linear gradient preview");
+	}
+}
+
+private struct LiveFrameWorkloadTiles implements Component implements Equatable {
+	public static final Kind = StyleType("live-frame-workload-tiles");
+
+	final explorer:Shared<UiExplorer>;
+
+	public function new(explorer:UiExplorer)
+		this.explorer = Shared(explorer);
+
+	public function kind():StyleType
+		return Kind;
+
+	public function body(context:BuildContext):ViewRoot {
+		var app = explorer.value;
+		var live = app.state.live;
+		var _ = live.frameNodes;
+		var _ = live.submitWork;
+		var _ = live.rasterCache;
+		var metrics = app.latestFrameMetrics();
+		var stats = app.latestRendererStats();
+
+		var nodesLabel = metrics == null
+			? "Nodes · pending"
+			: 'Nodes · ${metrics.nodeCount} retained';
+		var paintLabel = metrics == null
+			? "Paint · pending"
+			: 'Paint · ${metrics.paintedNodes} / ${metrics.paintedNodes + metrics.paintSkippedNodes} rebuilt';
+		var cacheLabel = stats == null
+			? 'Frame · #${app.frames}'
+			: 'Cache · ${stats.rasterCacheHits} hits / ${stats.rasterCacheEntries} entries';
+
+		return Row([
+			app.keyed("frame-0", app.colorTile(nodesLabel, Color.rgba(0.18, 0.48, 0.82, 1.0))),
+			app.keyed("frame-1", app.colorTile(paintLabel, Color.rgba(0.20, 0.66, 0.50, 1.0))),
+			app.keyed("frame-2", app.colorTile(cacheLabel, Color.rgba(0.52, 0.30, 0.74, 1.0)))
+		], app.rowStyle(8.0)).build(context);
 	}
 }

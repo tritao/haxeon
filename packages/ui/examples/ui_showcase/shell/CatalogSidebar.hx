@@ -4,19 +4,24 @@ import ExplorerCatalog;
 import ExplorerPage;
 import UiExplorer;
 import components.SectionHeader;
+import components.ShowcaseKit;
 import haxeon.ui.Insets;
 import haxeon.ui.LayoutAxis;
 import haxeon.ui.LayoutStyle;
 import haxeon.ui.core.BuildContext;
 import haxeon.ui.core.Component;
 import haxeon.ui.core.Shared;
+import haxeon.ui.core.View;
 import haxeon.ui.core.ViewRoot;
 import haxeon.ui.style.StyleType;
+import haxeon.ui.theme.TextRole;
 import haxeon.ui.widgets.Keyed;
 import haxeon.ui.widgets.controls.Button;
 import haxeon.ui.widgets.controls.SearchField;
 import haxeon.ui.widgets.layout.Column;
+import haxeon.ui.widgets.layout.Padding;
 import haxeon.ui.widgets.scroll.ScrollView;
+import haxeon.ui.widgets.text.Text;
 
 /**
  * Search and navigation surface for the Explorer's page catalog, as a component of its own: it reads the selected page and
@@ -38,6 +43,7 @@ struct CatalogSidebar implements Component implements Equatable {
 		return content(explorer.value).build(context);
 
 	static function content(explorer:UiExplorer):Column {
+		var tokens = explorer.context.buildContext.theme.tokens;
 		var style = LayoutStyle {
 			width = LayoutAxis.grow(),
 			height = LayoutAxis.grow(),
@@ -50,13 +56,11 @@ struct CatalogSidebar implements Component implements Equatable {
 			width = LayoutAxis.grow(),
 			height = LayoutAxis.fixed(38.0),
 			padding = Insets(10.0, 7.0, 10.0, 7.0),
-			childGap = 8.0
+			childGap = 8.0,
+			background = tokens.surfaceSunken
 		};
 		searchStyle.radiusTopLeft = searchStyle.radiusTopRight = 6.0;
 		searchStyle.radiusBottomLeft = searchStyle.radiusBottomRight = 6.0;
-		searchStyle.background = explorer.state.lightTheme ? UiExplorer.color(0.91, 0.93, 0.97) : UiExplorer.color(0.09,
-			0.12,
-			0.18);
 		var search = SearchField(explorer.state.searchText, value -> {
 			explorer.state.searchText = value;
 		}, searchStyle, "Search…", label: "Search components");
@@ -71,6 +75,22 @@ struct CatalogSidebar implements Component implements Equatable {
 				navItems.push(SectionHeader.build("group-" + page.group, ExplorerCatalog.groupTitle(page.group)));
 			}
 			appendNav(explorer, navItems, page);
+		}
+		if (navItems.length == 0) {
+			var emptyStyle = LayoutStyle {
+				width = LayoutAxis.grow(),
+				height = LayoutAxis.fit(),
+				padding = Insets(8.0, 16.0, 8.0, 16.0),
+				childGap = 8.0
+			};
+			var clearStyle = LayoutStyle {height = LayoutAxis.fixed(32.0), padding = Insets(10.0, 6.0, 10.0, 6.0)};
+			navItems.push(explorer.keyed("empty-search",
+				Column([explorer.keyed("empty-title", explorer.text("No matching pages", tokens.textPrimary)),
+				explorer.keyed("empty-copy",
+				explorer.caption('No catalog entries match "${explorer.state.searchText}".')),
+				explorer.keyed("empty-clear", ShowcaseKit.button(explorer, "Clear search", "clear-search", () -> {
+					explorer.state.searchText = "";
+				}, false, true, null, clearStyle))], emptyStyle)));
 		}
 		var navStyle = LayoutStyle {width = LayoutAxis.grow(), height = LayoutAxis.fit(), childGap = 6.0};
 		var navScrollStyle = LayoutStyle {
@@ -92,9 +112,34 @@ struct CatalogSidebar implements Component implements Equatable {
 			padding = Insets(10.0, 8.0, 10.0, 8.0)
 		};
 		var navigationTitle = explorer.width < 760.0 ? page.compactTitle : page.title;
+		var badge:Null<View> = isDesktopOnlyOnWeb(page.id) ? desktopBadge(explorer) : null;
 		var item = Button(navigationTitle, style, () -> {
 			explorer.openPage(page.id);
-		}, variant: ButtonVariant.Navigation, selected: explorer.state.selectedPage == page.id);
+		}, variant: ButtonVariant.Navigation, selected: explorer.state.selectedPage == page.id,
+			trailingView: badge);
 		children.push(explorer.keyed("nav-" + page.id, item));
+	}
+
+	static function isDesktopOnlyOnWeb(pageId:String):Bool {
+		if (pageId != "webview" && pageId != "window-chrome")
+			return false;
+		#if wasm
+		return true;
+		#else
+		return false;
+		#end
+	}
+
+	static function desktopBadge(explorer:UiExplorer):View {
+		var tokens = explorer.context.buildContext.theme.tokens;
+		var badgeStyle = LayoutStyle {
+			width = LayoutAxis.fit(),
+			height = LayoutAxis.fit(),
+			background = tokens.surfaceSunken
+		};
+		badgeStyle.radiusTopLeft = badgeStyle.radiusTopRight = 4.0;
+		badgeStyle.radiusBottomLeft = badgeStyle.radiusBottomRight = 4.0;
+		return Padding(Text("Desktop", null, tokens.textSecondary, null, TextRole.Caption),
+			Insets(6.0, 2.0, 6.0, 2.0), badgeStyle);
 	}
 }

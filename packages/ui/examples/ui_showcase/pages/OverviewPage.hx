@@ -14,7 +14,6 @@ import haxeon.ui.LayoutAxis;
 import haxeon.ui.LayoutStyle;
 import haxeon.ui.widgets.Keyed;
 import haxeon.ui.widgets.layout.Column;
-import haxeon.ui.widgets.layout.Row;
 
 /** Landing page for the Haxeon UI framework and its live catalog. */
 class OverviewPage {
@@ -42,30 +41,46 @@ class OverviewPage {
 				explorer.panelStyle(), explorer.context.buildContext.theme.tokens.accent))
 		], explorer.rowStyle(10.0))));
 
+		var compact = explorer.width < 860.0;
+		var rowOneItems:Array<Keyed> = [
+			explorer.keyed("controls", destination(explorer, "Controls & state",
+				"Buttons, selection, ranges and progress.", "controls")),
+			explorer.keyed("text", destination(explorer, "Text & input",
+				"Editing, selection, IME and multilingual text.", "text")),
+			explorer.keyed("layout", destination(explorer, "Layout & data",
+				"Responsive composition, scrolling and virtualization.", "layout"))
+		];
+		var rowTwoItems:Array<Keyed> = [
+			explorer.keyed("graphics", destination(explorer, "Graphics & 3D",
+				"Paths, gradients, images and live 3D surfaces.", "graphics-paths")),
+			explorer.keyed("motion", destination(explorer, "Gestures & motion",
+				"Pointer gestures, tweens and spring animation.", "gestures")),
+			explorer.keyed("overlays", destination(explorer, "Navigation & overlays",
+				"Tabs, menus, popups, tooltips and dialogs.", "overlays"))
+		];
+		var rowOne:Array<Keyed> = compact ? rowOneItems : [
+			rowOneItems[0],
+			explorer.keyed("divider-one", divider(explorer, "divider-one")),
+			rowOneItems[1],
+			explorer.keyed("divider-two", divider(explorer, "divider-two")),
+			rowOneItems[2]
+		];
+		var rowTwo:Array<Keyed> = compact ? rowTwoItems : [
+			rowTwoItems[0],
+			explorer.keyed("divider-one", divider(explorer, "divider-one")),
+			rowTwoItems[1],
+			explorer.keyed("divider-two", divider(explorer, "divider-two")),
+			rowTwoItems[2]
+		];
+
 		items.push(explorer.keyed("overview-explore", explorer.panel("overview-explore-panel", [
 			explorer.keyed("explore-title", explorer.heading("Explore Haxeon UI")),
 			explorer.keyed("explore-copy",
 				explorer.caption("Start with a capability, then use Inspect to examine its layout, style and accessibility semantics.")),
-			explorer.keyed("explore-row-one", Row([
-				explorer.keyed("controls", destination(explorer, "Controls & state",
-					"Buttons, selection, ranges and progress.", "controls")),
-				explorer.keyed("divider-one", divider(explorer, "divider-one")),
-				explorer.keyed("text", destination(explorer, "Text & input",
-					"Editing, selection, IME and multilingual text.", "text")),
-				explorer.keyed("divider-two", divider(explorer, "divider-two")),
-				explorer.keyed("layout", destination(explorer, "Layout & data",
-					"Responsive composition, scrolling and virtualization.", "lists"))
-			], explorer.rowStyle(0.0))),
-			explorer.keyed("explore-row-two", Row([
-				explorer.keyed("graphics", destination(explorer, "Graphics & 3D",
-					"Paths, gradients, images and live 3D surfaces.", "graphics-paths")),
-				explorer.keyed("divider-one", divider(explorer, "divider-one")),
-				explorer.keyed("motion", destination(explorer, "Gestures & motion",
-					"Pointer gestures, tweens and spring animation.", "gestures")),
-				explorer.keyed("divider-two", divider(explorer, "divider-two")),
-				explorer.keyed("overlays", destination(explorer, "Navigation & overlays",
-					"Tabs, menus, popups, tooltips and dialogs.", "overlays"))
-			], explorer.rowStyle(0.0)))
+			explorer.keyed("explore-row-one", DemoGrid.build("explore-row-one", rowOne,
+				explorer.rowStyle(compact ? 10.0 : 0.0))),
+			explorer.keyed("explore-row-two", DemoGrid.build("explore-row-two", rowTwo,
+				explorer.rowStyle(compact ? 10.0 : 0.0)))
 		])));
 
 		items.push(explorer.keyed("overview-pipeline", explorer.panel("overview-pipeline-panel", [
@@ -90,13 +105,13 @@ class OverviewPage {
 		return Column([explorer.keyed("title", explorer.label(title)),
 			explorer.keyed("description", explorer.caption(description)),
 			explorer.keyed("open", explorer.button("Open", "open-" + page, () -> {
-				explorer.state.selectedPage = page;
+				explorer.openPage(page);
 			}))], destinationStyle(explorer));
 	}
 
 	static function destinationStyle(explorer:UiExplorer):LayoutStyle {
 		var style = explorer.panelStyle();
-		style.width = LayoutAxis.percent(0.332);
+		style.width = explorer.width < 860.0 ? LayoutAxis.grow() : LayoutAxis.percent(0.332);
 		// Insets are immutable, and the default is shared, so a change replaces the value.
 		style.padding = Insets(16.0, style.padding.top, 16.0, style.padding.bottom);
 		return style;

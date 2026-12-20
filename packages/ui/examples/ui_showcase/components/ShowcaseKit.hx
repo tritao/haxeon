@@ -24,7 +24,7 @@ import haxeon.ui.widgets.text.TextField;
 			width = LayoutAxis.grow(),
 			height = LayoutAxis.fixed(42.0),
 			padding = Insets(11.0, 8.0, 11.0, 8.0),
-			background = explorer.state.lightTheme ? color(0.92, 0.94, 0.98) : color(0.09, 0.12, 0.18)
+			background = explorer.context.buildContext.theme.tokens.surfaceSunken
 		};
 		style.radiusTopLeft = style.radiusTopRight = 5.0;
 		style.radiusBottomLeft = style.radiusBottomRight = 5.0;
@@ -38,7 +38,7 @@ import haxeon.ui.widgets.text.TextField;
 			width = LayoutAxis.grow(),
 			height = LayoutAxis.fixed(146.0),
 			padding = Insets(11.0, 8.0, 11.0, 8.0),
-			background = explorer.state.lightTheme ? color(0.92, 0.94, 0.98) : color(0.09, 0.12, 0.18)
+			background = explorer.context.buildContext.theme.tokens.surfaceSunken
 		};
 		style.radiusTopLeft = style.radiusTopRight = 5.0;
 		style.radiusBottomLeft = style.radiusBottomRight = 5.0;
@@ -61,12 +61,14 @@ import haxeon.ui.widgets.text.TextField;
 			selected:Bool = false,
 			enabled:Bool = true,
 			?leadingIcon:IconName,
-			?style:LayoutStyle):Button return Button(label,
+			?style:LayoutStyle,
+			?accessibilityLabel:String):Button return Button(label,
 		buttonStyle().overriddenBy(style),
 		action,
 		enabled:,
 		selected:,
-		leadingIcon:);
+		leadingIcon:,
+		accessibilityLabel:);
 
 	public static function buttonStyle():LayoutStyle {
 		var style = LayoutStyle {height = LayoutAxis.fixed(38.0), padding = Insets(12.0, 9.0, 12.0, 9.0)};
@@ -89,7 +91,7 @@ import haxeon.ui.widgets.text.TextField;
 			height = LayoutAxis.fit(),
 			padding = Insets(16.0, 14.0, 16.0, 14.0),
 			childGap = 10.0,
-			background = explorer.state.lightTheme ? color(0.97, 0.98, 1.0) : color(0.10, 0.14, 0.22)
+			background = explorer.context.buildContext.theme.tokens.surface
 		};
 		style.radiusTopLeft = style.radiusTopRight = 7.0;
 		style.radiusBottomLeft = style.radiusBottomRight = 7.0;
@@ -118,7 +120,7 @@ import haxeon.ui.widgets.text.TextField;
 			width = LayoutAxis.fixed(width),
 			height = LayoutAxis.fixed(height),
 			padding = Insets(10.0, 10.0, 10.0, 10.0),
-			background = explorer.state.lightTheme ? color(0.88, 0.91, 0.96) : color(0.07, 0.10, 0.16)
+			background = explorer.context.buildContext.theme.tokens.surfaceRaised
 		};
 		return style;
 	}
@@ -173,16 +175,11 @@ import haxeon.ui.widgets.text.TextField;
 
 	static function label(value:String):Text return text(value, null, TextRole.Label);
 
-	static function paletteBackground(explorer:UiExplorer):Color return explorer.state.lightTheme ? color(0.93,
-		0.95,
-		0.98) : color(0.065,
-		0.085,
-		0.13);
+	static function paletteBackground(explorer:UiExplorer):Color
+		return explorer.context.buildContext.theme.tokens.surfaceSunken;
 
-	static function paletteSidebar(explorer:UiExplorer):Color return explorer.state.lightTheme ? color(0.88,
-		0.91, 0.96) : color(0.08,
-		0.11,
-		0.17);
+	static function paletteSidebar(explorer:UiExplorer):Color
+		return explorer.context.buildContext.theme.tokens.surfaceRaised;
 
 	static function paletteText(explorer:UiExplorer):Color return explorer.context.buildContext.theme.tokens
 		.textPrimary;

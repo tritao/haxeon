@@ -1,10 +1,9 @@
 package inspector;
 
-import components.ShowcaseKit;
-
 import UiExplorer;
 import components.CodeSample;
 import components.PropertyRow;
+import components.ShowcaseKit;
 import haxeon.ui.Insets;
 import haxeon.ui.LayoutAxis;
 import haxeon.ui.LayoutStyle;
@@ -12,6 +11,7 @@ import haxeon.ui.core.UiInspector;
 import haxeon.ui.icons.IconName;
 import haxeon.ui.widgets.Keyed;
 import haxeon.ui.widgets.controls.Button;
+import haxeon.ui.widgets.controls.Tabs;
 import haxeon.ui.widgets.layout.Column;
 import haxeon.ui.widgets.layout.Row;
 import haxeon.ui.widgets.layout.Spacer;
@@ -32,34 +32,44 @@ class InspectorPanel {
 			childGap = 8.0,
 			background = explorer.paletteSidebar()
 		};
+		var tabsStyle = LayoutStyle {
+			width = LayoutAxis.grow(),
+			height = LayoutAxis.grow()
+		};
+		var tabs = Tabs([
+			TabItem("overview", "Overview", tabScroll(explorer)),
+			TabItem("layout-style", "Layout & Style", tabScroll(explorer)),
+			TabItem("semantics", "Semantics", tabScroll(explorer)),
+			TabItem("tree", "Tree", tabScroll(explorer))
+		], normalizeTab(explorer.state.inspector.tab), next -> {
+			explorer.state.inspector.tab = next;
+		}, tabsStyle, selectionMode: TabsSelectionMode.Controlled);
 		var children:Array<Keyed> = [
 			explorer.keyed("title", titleRow(explorer)),
 			explorer.keyed("subtitle", explorer.caption("Hover to preview · click to pin")),
-			explorer.keyed("tab-row-one",
-				Row([
-					explorer.keyed("preview", tabButton(explorer, "Preview", "preview")),
-					explorer.keyed("state", tabButton(explorer, "State", "state"))
-				],
-				explorer.rowStyle(6.0))),
-			explorer.keyed("tab-row-two",
-				Row([
-					explorer.keyed("semantics", tabButton(explorer, "Semantics", "semantics")),
-					explorer.keyed("tree", tabButton(explorer, "Tree", "tree"))
-				],
-				explorer.rowStyle(6.0)))
+			explorer.keyed("inspector-tabs", tabs),
+			explorer.keyed("audit-summary", InspectorAudit(explorer))
 		];
-		children.push(explorer.keyed("tab-row-three",
-			Row([
-				explorer.keyed("layout", tabButton(explorer, "Layout", "layout")),
-				explorer.keyed("style", tabButton(explorer, "Style", "style"))
-			],
-			explorer.rowStyle(6.0))));
-		var contentStyle = LayoutStyle {width = LayoutAxis.grow(), height = LayoutAxis.grow(), clipVertical = true};
-		var body = ScrollView(InspectorContent(explorer), contentStyle,
-			ScrollAxis.Vertical);
-		children.push(explorer.keyed("content", body));
-		children.push(explorer.keyed("audit-summary", InspectorAudit(explorer)));
 		return Column(children, style);
+	}
+
+	static function tabScroll(explorer:UiExplorer):ScrollView {
+		var contentStyle = LayoutStyle {
+			width = LayoutAxis.grow(),
+			height = LayoutAxis.grow(),
+			padding = Insets(0.0, 8.0, 0.0, 0.0),
+			clipVertical = true
+		};
+		return ScrollView(InspectorContent(explorer), contentStyle, ScrollAxis.Vertical);
+	}
+
+	public static function normalizeTab(tab:String):String {
+		return switch tab {
+			case "layout", "style", "layout-style": "layout-style";
+			case "semantics": "semantics";
+			case "tree": "tree";
+			default: "overview";
+		};
 	}
 
 	/** The content for the inspected node, as `InspectorContent` builds it. */
@@ -92,16 +102,19 @@ class InspectorPanel {
 
 	/** The drawer's buttons are shorter than the explorer's, to fit its narrow column. */
 	static function compactButtonStyle():LayoutStyle {
-		var style = LayoutStyle {height = LayoutAxis.fixed(30.0), padding = Insets(7.0, 5.0, 7.0, 5.0)};
-		return style;
+		return LayoutStyle {height = LayoutAxis.fixed(30.0), padding = Insets(7.0, 5.0, 7.0, 5.0)};
 	}
 
-	static function tabButton(explorer:UiExplorer, label:String, tab:String):Button {
-		var style = compactButtonStyle();
-		style.width = LayoutAxis.grow();
-		return ShowcaseKit.button(explorer, label, "inspector-tab-" + tab, () -> {
-			explorer.state.inspector.tab = tab;
-		}, explorer.state.inspector.tab == tab, true, null, style);
+	static function treeRowButton(explorer:UiExplorer, node:UiNodeSnapshot, depth:Int, selected:Bool):Button {
+		var targetId = node.id;
+		var rowStyle = LayoutStyle {
+			width = LayoutAxis.grow(),
+			height = LayoutAxis.fixed(30.0),
+			padding = Insets(8.0 + depth * 10.0, 4.0, 8.0, 4.0)
+		};
+		return Button(treeNodeText(node), rowStyle, () -> {
+			explorer.selectInspectedNode(targetId);
+		}, variant: ButtonVariant.Navigation, selected:, ellipsizeLabel: true);
 	}
 
 	static function buildContent(explorer:UiExplorer,
@@ -111,27 +124,13 @@ class InspectorPanel {
 		if (record == null) {
 			children.push(explorer.keyed("empty",
 				explorer.caption("Move over a widget in the preview to inspect it. Click to keep it selected.")));
-			return Column(children);
+			return Column(children, explorer.panelStyle());
 		}
 		var label = record.label == null || record.label.length == 0 ? "Unnamed node" : record.label;
 		children.push(explorer.keyed("selected-label", explorer.heading(label)));
 		children.push(explorer.keyed("selected-id",
 			explorer.caption('#${record.id} · ${WidgetDocsRegistry.visualName(record.visualKind)} · ${WidgetDocsRegistry.roleName(record.role)}')));
-		switch explorer.state.inspector.tab {
-			case "state":
-				children.push(explorer.keyed("state-heading", explorer.label("LIVE STATE")));
-				children.push(PropertyRow.build("state-focus",
-					'focused=${record.focused}  focusable=${record.focusable}'));
-				children.push(PropertyRow.build("state-pointer",
-					'hovered=${record.hovered}  pressed=${record.pressed}'));
-				children.push(PropertyRow.build("state-enabled",
-					'enabled=${record.enabled}  visible=${record.visible}'));
-				children.push(PropertyRow.build("state-value",
-					'value=${record.value == null ? "(none)" : record.value}'));
-				children.push(PropertyRow.build("state-semantic",
-					'semantic states: ${WidgetDocsRegistry.semanticStateNames(record.semanticStates)}'));
-				children.push(PropertyRow.build("state-bounds",
-					'bounds: ${WidgetDocsRegistry.rectText(record.bounds)}\nclip: ${WidgetDocsRegistry.rectText(record.clipBounds)}\nz-order: ${record.zIndex}'));
+		switch normalizeTab(explorer.state.inspector.tab) {
 			case "semantics":
 				children.push(explorer.keyed("sem-heading", explorer.label("ACCESSIBILITY")));
 				children.push(PropertyRow.build("sem-role", 'role: ${WidgetDocsRegistry.roleName(record.role)}'));
@@ -154,17 +153,22 @@ class InspectorPanel {
 					: explorer.context.buildContext.theme.tokens.warning)));
 			case "tree":
 				children.push(explorer.keyed("tree-heading", explorer.label("ANCESTRY")));
-				for (line in treeAncestry(record, records)) children.push(explorer.keyed("ancestor-" + children.length,
-					explorer.caption(line)));
+				var ancestry = treeAncestry(record, records);
+				for (index in 0...ancestry.length) {
+					var entry = ancestry[index];
+					children.push(explorer.keyed('ancestor-${entry.node.id}-$index',
+						treeRowButton(explorer, entry.node, entry.depth, entry.node.id == record.id)));
+				}
 				children.push(explorer.keyed("children-heading", explorer.label("CHILD NODES")));
 				var shown = 0;
 				for (child in records) if (child.parentId == record.id && shown < 8) {
-					children.push(explorer.keyed('child-${shown}', explorer.caption(treeNodeText(child))));
+					children.push(explorer.keyed('child-${child.id}-$shown',
+						treeRowButton(explorer, child, 0, false)));
 					shown++;
 				}
 				if (shown == 0) children.push(explorer.keyed("tree-leaf", explorer.caption("No child render nodes.")));
-			case "layout":
-				children.push(explorer.keyed("layout-heading", explorer.text("LAYOUT", explorer.paletteText())));
+			case "layout-style":
+				children.push(explorer.keyed("layout-heading", explorer.label("LAYOUT")));
 				children.push(PropertyRow.build("layout-bounds",
 					'bounds: ${WidgetDocsRegistry.rectText(record.bounds)}\ncontent: ${WidgetDocsRegistry.rectText(record.contentBounds)}',
 					explorer.paletteMuted()));
@@ -174,19 +178,13 @@ class InspectorPanel {
 				children.push(PropertyRow.build("layout-identity",
 					'type=${record.styleType == null ? "(none)" : record.styleType}\nparent=${record.parentId}',
 					explorer.paletteMuted()));
-			case "style":
 				// Only the inspected node's record has its style details.
-				var styled = record;
-				children.push(explorer.keyed("style-heading", explorer.text("COMPUTED STYLE", explorer.paletteText())));
+				children.push(explorer.keyed("style-heading", explorer.label("COMPUTED STYLE")));
 				children.push(PropertyRow.build("style-summary",
-					'${styled.styleEntries.length} properties · ${styled.matchingStyleRules.length} matching rules',
-					explorer.paletteMuted()));
-				children.push(explorer.keyed("style-metrics-heading",
-					explorer.text("FRAME METRICS", explorer.paletteText())));
-				children.push(PropertyRow.build("style-metrics", explorer.state.live.frameMetrics,
+					'${record.styleEntries.length} properties · ${record.matchingStyleRules.length} matching rules',
 					explorer.paletteMuted()));
 				var shownProperties = 0;
-				for (entry in styled.styleEntries) {
+				for (entry in record.styleEntries) {
 					if (shownProperties >= 14) break;
 					var source = entry.source == null ? "framework default" : entry.source.toString();
 					children.push(PropertyRow.build('style-property-$shownProperties',
@@ -194,29 +192,48 @@ class InspectorPanel {
 						explorer.paletteMuted()));
 					shownProperties++;
 				}
-				children.push(explorer.keyed("style-rules-heading",
-					explorer.text("MATCHING RULES", explorer.paletteText())));
+				children.push(explorer.keyed("style-rules-heading", explorer.label("MATCHING RULES")));
 				var shownRules = 0;
-				for (rule in styled.matchingStyleRules) {
+				for (rule in record.matchingStyleRules) {
 					if (shownRules >= 8) break;
 					children.push(explorer.keyed('style-rule-$shownRules',
-						explorer.text(rule.toString(), explorer.paletteMuted())));
+						explorer.caption(rule.toString())));
 					shownRules++;
 				}
 				if (shownRules == 0) children.push(explorer.keyed("style-no-rules",
-					explorer.text("No matching stylesheet rules.", explorer.paletteMuted())));
+					explorer.caption("No matching stylesheet rules.")));
+				children.push(explorer.keyed("style-metrics-heading", explorer.label("FRAME METRICS")));
+				children.push(PropertyRow.build("style-metrics", explorer.state.live.frameMetrics,
+					explorer.paletteMuted()));
 			default:
 				var synopsis = WidgetDocsRegistry.describe(record.role);
+				var copied = explorer.state.inspector.copiedSnippet == synopsis.code;
 				children.push(explorer.keyed("preview-heading", explorer.label("WHAT THIS IS")));
 				children.push(explorer.keyed("preview-description", explorer.caption(synopsis.description)));
 				children.push(explorer.keyed("behavior-heading", explorer.label("BEHAVIOR")));
 				children.push(explorer.keyed("behavior-description", explorer.caption(synopsis.behavior)));
-				children.push(explorer.keyed("code-heading", explorer.label("HAXE")));
+				var codeHeaderStyle = explorer.rowStyle(6.0);
+				codeHeaderStyle.childAlignY = LayoutAlignmentY.Center;
+				children.push(explorer.keyed("code-header", Row([explorer.keyed("code-heading", explorer.label("HAXE")),
+					explorer.keyed("code-space", Spacer(LayoutAxis.grow())),
+					explorer.keyed("copy-snippet", ShowcaseKit.button(explorer,
+					copied ? "Copied" : "Copy snippet", "inspector-copy-snippet", () -> {
+						explorer.copyInspectorSnippet(synopsis.code);
+					}, copied, true, copied ? IconName.Check : IconName.Copy, compactButtonStyle()))],
+						codeHeaderStyle)));
 				children.push(CodeSample.build("code-snippet", synopsis.code,
 					explorer.context.buildContext.theme.tokens.accent));
-				children.push(explorer.keyed("geometry-heading", explorer.label("RESOLVED GEOMETRY")));
-				children.push(explorer.keyed("geometry",
-					explorer.caption('bounds ${WidgetDocsRegistry.rectText(record.bounds)}\nclip ${WidgetDocsRegistry.rectText(record.clipBounds)}\nz ${record.zIndex}')));
+				children.push(explorer.keyed("state-heading", explorer.label("LIVE STATE")));
+				children.push(PropertyRow.build("state-focus",
+					'focused=${record.focused}  focusable=${record.focusable}'));
+				children.push(PropertyRow.build("state-pointer",
+					'hovered=${record.hovered}  pressed=${record.pressed}'));
+				children.push(PropertyRow.build("state-enabled",
+					'enabled=${record.enabled}  visible=${record.visible}'));
+				children.push(PropertyRow.build("state-value",
+					'value=${record.value == null ? "(none)" : record.value}'));
+				children.push(PropertyRow.build("state-semantic",
+					'semantic states: ${WidgetDocsRegistry.semanticStateNames(record.semanticStates)}'));
 		}
 		return Column(children, explorer.panelStyle());
 	}
@@ -240,7 +257,11 @@ class InspectorPanel {
 			+ 'total: ${milliseconds(metrics.totalSeconds)} ms';
 	}
 
-	static function treeAncestry(record:UiNodeSnapshot, records:Array<UiNodeSnapshot>):Array<String> {
+	static function treeAncestry(record:UiNodeSnapshot,
+			records:Array<UiNodeSnapshot>):Array<{
+				node:UiNodeSnapshot,
+				depth:Int
+			}> {
 		var chain:Array<UiNodeSnapshot> = [record];
 		var parentId = record.parentId;
 		while (parentId != 0 && chain.length < 32) {
@@ -250,18 +271,15 @@ class InspectorPanel {
 			parentId = parent.parentId;
 		}
 		chain.reverse();
-		var result:Array<String> = [];
-		for (index in 0...chain.length) {
-			var indent = "";
-			for (_ in 0...index) indent += "  ";
-			result.push(indent + treeNodeText(chain[index]));
-		}
+		var result:Array<{node:UiNodeSnapshot, depth:Int}> = [];
+		for (index in 0...chain.length)
+			result.push({node: chain[index], depth: index});
 		return result;
 	}
 
 	static function treeNodeText(record:UiNodeSnapshot):String {
 		var label = record.label == null || record.label.length == 0 ? "" : ' · ${record.label}';
-		return '#${record.id} ${WidgetDocsRegistry.visualName(record.visualKind)}${label} · ${WidgetDocsRegistry.roleName(record.role)} · z=${record.zIndex}';
+		return '#${record.id} ${WidgetDocsRegistry.visualName(record.visualKind)}${label} · ${WidgetDocsRegistry.roleName(record.role)}';
 	}
 
 	static function percent(value:Float):String return ((value * 1000.0).toInt() / 10.0) + "%";

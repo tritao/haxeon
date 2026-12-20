@@ -40,11 +40,11 @@ class ExplorerShell {
 		};
 		var pageScroll = ScrollView(PageView(explorer), scrollStyle,
 			ScrollAxis.Vertical);
+		var tokens = explorer.context.buildContext.theme.tokens;
 		var main:View = Column([explorer.keyed("page", pageScroll)], mainStyle);
 		if (explorer.state.inspector.open && explorer.width >= 880.0) {
 			var dividerStyle = LayoutStyle {
-				background = explorer.state.lightTheme
-					? UiExplorer.color(0.78, 0.82, 0.89) : UiExplorer.color(0.13, 0.17, 0.24)
+				background = tokens.border
 			};
 			main = SplitView(main, explorer.buildInspector(), resizableSide: SplitSide.Trailing,
 				extent: explorer.state.inspector.width, minimumExtent: 220.0, maximumExtent: 420.0, dividerExtent: 8.0,
@@ -53,17 +53,18 @@ class ExplorerShell {
 				});
 		}
 
-		var catalogDividerStyle = LayoutStyle {
-			background = explorer.state.lightTheme
-				? UiExplorer.color(0.78, 0.82, 0.89) : UiExplorer.color(0.13, 0.17, 0.24)
-		};
-		var shellContent:View = SplitView(CatalogSidebar(explorer), main, resizableSide: SplitSide.Leading,
-			extent: explorer.state.catalogWidth > 0.0
-			? explorer.state.catalogWidth : (explorer.width < 760.0 ? 176.0 : 212.0),
-			minimumExtent: explorer.width < 760.0 ? 160.0 : 176.0, maximumExtent: 300.0, dividerExtent: 8.0,
-			dividerStyle: catalogDividerStyle, onResize: value -> {
-				explorer.state.catalogWidth = value;
-			});
+		var shellContent:View = main;
+		if (explorer.width >= 800.0) {
+			var catalogDividerStyle = LayoutStyle {
+				background = tokens.border
+			};
+			shellContent = SplitView(CatalogSidebar(explorer), main, resizableSide: SplitSide.Leading,
+				extent: explorer.state.catalogWidth > 0.0 ? explorer.state.catalogWidth : 212.0,
+				minimumExtent: 176.0, maximumExtent: 300.0, dividerExtent: 8.0,
+				dividerStyle: catalogDividerStyle, onResize: value -> {
+					explorer.state.catalogWidth = value;
+				});
+		}
 
 		var shellStyle = LayoutStyle {
 			width = LayoutAxis.grow(),
