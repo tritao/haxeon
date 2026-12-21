@@ -361,14 +361,16 @@ internal class KeyHash {
 
 	public function new() {}
 
-	public function reset():KeyHash {a = SeedA;
-	b = SeedB;
-	return this;
+	public function reset():KeyHash {
+		a = SeedA;
+		b = SeedB;
+		return this;
 	}
 
-	public function addInt(value:Int):KeyHash {a = (a ^ value) * PrimeA;
-	b ^= value + 0x9e3779b9 + (b << 6) + (b >>> 2);
-	return this;
+	public function addInt(value:Int):KeyHash {
+		a = (a ^ value) * PrimeA;
+		b ^= value + 0x9e3779b9 + (b << 6) + (b >>> 2);
+		return this;
 	}
 
 	public function addBool(value:Bool):KeyHash

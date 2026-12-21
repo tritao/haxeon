@@ -38,6 +38,8 @@ class DeclarationReads {
 	 * kept with that file's module (`publishUnitReads`).
 	 */
 	public final declaredIn:Map<String, String> = [];
+	/** Declaration units actually typed in this build (not only re-checked by `DeclarationIndex`). */
+	public final typedDeclarations:Map<String, Bool> = [];
 
 	/** The units recording, outermost first; their frames are the database's top ones. */
 	final recordingUnits:Array<String> = [];
@@ -337,11 +339,14 @@ class DeclarationReads {
 	 * reads, which the file `path` declares: its shape and members and the signatures of `methods`, which it is made from, then
 	 * what its checks and its typing look up until the matching `end`. A recorder that keeps no reads starts none.
 	 */
-	public function beginDeclaration(name:String, path:String, methods:Array<compiler.syntax.Ast.AstFunction>):Bool {
+	public function beginDeclaration(name:String, path:String, methods:Array<compiler.syntax.Ast.AstFunction>,
+			typed:Bool = false):Bool {
 		if (unitsOnly)
 			return false;
 		var unit = DeclarationUnit.of(name);
 		declaredIn.set(unit, path);
+		if (typed)
+			typedDeclarations.set(unit, true);
 		begin(unit, false);
 		read(FactAspect.Shape, name);
 		read(FactAspect.Members, name);

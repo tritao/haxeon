@@ -67,7 +67,7 @@ class CompilerClient {
 	 * How long publishing a worker program retries its rename: on Windows Defender holds a file just written, and a build fell
 	 * back to one-shot compilation for a rename that would have worked a moment later.
 	 */
-	static inline final PUBLISH_RETRY_SECONDS = 5.0;
+	static inline final PUBLISH_RETRY_SECONDS = 10.0;
 
 	/**
 	 * The compiler build that names a worker program. A watch memoizes its choice to keep the same compiler across edits.

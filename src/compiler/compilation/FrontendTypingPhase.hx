@@ -251,6 +251,12 @@ class FrontendTypingPhase {
 				typedAgain = again;
 				setupAgain = true;
 			}
+			if (keptTyped != null && build.lowerToIr && hasStrippedStaticInitializers(keptTyped.classes)
+				&& hasMissingBootIr(context.state, keptTyped.classes)) {
+				keptTyped = null;
+				unkeptSources = null;
+				lazySlots = null;
+			}
 			var settledLazy = lazyRestart && keptTyped != null && unkeptSources != null
 				&& Maps.isEmpty(unkeptSources) && Maps.isEmpty(selected);
 			var typedResult:compiler.types.Typer.MeasuredTypedProgram = settledLazy && keptTyped != null ? {

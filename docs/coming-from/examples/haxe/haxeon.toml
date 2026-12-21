@@ -1,3 +1,4 @@
 entry = "Main"
 sourceRoots = ["src"]
 defines = ["verbose"]
+compat = ["haxe"]

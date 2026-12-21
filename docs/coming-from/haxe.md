@@ -161,6 +161,7 @@ commands, put the same entry, source root and define in `haxeon.toml`.
 entry = "Main"
 sourceRoots = ["src"]
 defines = ["verbose"]
+compat = ["haxe"]
 ```
 
 Check the program in the JIT.

@@ -696,6 +696,10 @@ class FrontendLoweringPhase {
 						specializations.push(fact);
 					}
 			var id = facts.id(compiler.semantic.DeclarationFacts.FactAspect.Unit, unit);
+			// A declaration only re-checked by DeclarationIndex (not re-typed by ProgramTyper) must not overwrite an
+			// existing record that also holds its typing reads.
+			if (declared != null && !reads.typedDeclarations.exists(unit) && facts.unitRecord(id) != null)
+				continue;
 			facts.recordUnit(id,
 				new compiler.semantic.DeclarationFacts.UnitReads(facts.revision, facts.withoutCoveredFields(read),
 				module, specializations,

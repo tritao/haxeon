@@ -772,7 +772,7 @@ class TypingSession implements compiler.types.analysis.PurityInference.PurityNam
 	public function typeDeclaration<T>(name:String, path:String, methods:Array<compiler.syntax.Ast.AstFunction>,
 			type:() -> T):T {
 		var recorder = reads();
-		if (recorder == null || !recorder.beginDeclaration(name, path, methods))
+		if (recorder == null || !recorder.beginDeclaration(name, path, methods, true))
 			return type();
 		var typed = try type() catch (error:haxe.Exception) {
 			recorder.end();

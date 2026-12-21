@@ -126,7 +126,7 @@ class WindowsWorkerStartMain {
 		File.saveContent(built, "program");
 		// PowerShell opens the file sharing only reads, so a rename (which needs delete access) fails until it lets go.
 		var script = "$f = [IO.File]::Open('" + built + "', 'Open', 'Read', 'Read'); [IO.File]::WriteAllText('" + ready
-			+ "', ''); Start-Sleep -Milliseconds 1200; $f.Close()";
+			+ "', ''); Start-Sleep -Milliseconds 500; $f.Close()";
 		var holder = new Process("powershell", ["-NoProfile", "-NonInteractive", "-Command", script]);
 		var deadline = Sys.time() + 30;
 		while (!FileSystem.exists(ready) && Sys.time() < deadline)

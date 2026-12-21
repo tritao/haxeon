@@ -15,8 +15,9 @@ class EventSubscription implements Disposable {
 	}
 
 	@:allow(haxeon.platform.window.Window, haxeon.platform.window.Surface)
-	function ownedBy(registry:DisposalRegistry):EventSubscription {owner = registry.register(dispose);
-	return this;
+	function ownedBy(registry:DisposalRegistry):EventSubscription {
+		owner = registry.register(dispose);
+		return this;
 	}
 
 	public function dispose():Void {

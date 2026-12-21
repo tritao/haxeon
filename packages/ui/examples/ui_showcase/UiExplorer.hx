@@ -407,18 +407,19 @@ class UiExplorer implements Disposable {
 	/** The context the host renders. */
 	public function hostContext():UiContext return context;
 
-	public function submitHostFrame(hostFrame:LayoutFrame):haxeon.ui.core.RenderNode {width = hostFrame.width;
-	height = hostFrame.height;
-	diagnosticStage = 3;
-	var submitted = submitRoot(hostFrame);
-	ExplorerFocusSequence.applyAfterSubmit(this);
-	submitted = applySmokeSelectState(hostFrame) ?? submitted;
-	syncWebView();
-	// Last, once what follows a submission (focus, the smoke test's select) has moved what the readings show.
-	sampleLiveReadings();
-	frames++;
-	diagnosticStage = 0;
-	return submitted;
+	public function submitHostFrame(hostFrame:LayoutFrame):haxeon.ui.core.RenderNode {
+		width = hostFrame.width;
+		height = hostFrame.height;
+		diagnosticStage = 3;
+		var submitted = submitRoot(hostFrame);
+		ExplorerFocusSequence.applyAfterSubmit(this);
+		submitted = applySmokeSelectState(hostFrame) ?? submitted;
+		syncWebView();
+		// Last, once what follows a submission (focus, the smoke test's select) has moved what the readings show.
+		sampleLiveReadings();
+		frames++;
+		diagnosticStage = 0;
+		return submitted;
 	}
 
 	public function dispose():Void {

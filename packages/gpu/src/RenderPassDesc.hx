@@ -58,9 +58,10 @@ class RenderPassDesc {
 	}
 
 	/** Sets the depth-stencil attachment, loading and storing by default. Returns this description. */
-	public function depth(image:Image, action:AttachmentAction = null):RenderPassDesc {depthStencil = image;
-	depthStencilAction = action == null ? AttachmentAction() : action;
-	return this;
+	public function depth(image:Image, action:AttachmentAction = null):RenderPassDesc {
+		depthStencil = image;
+		depthStencilAction = action == null ? AttachmentAction() : action;
+		return this;
 	}
 
 	@:allow(haxeon.gpu.Renderer)

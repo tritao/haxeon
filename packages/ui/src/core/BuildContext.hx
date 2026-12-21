@@ -641,29 +641,30 @@ class BuildContext {
 	 * component, when what it read changed, or with `force`, as a new description of the root, a new style or viewport,
 	 * or a reference build asks. That run is the frame's flush of its pending scopes.
 	 */
-	internal function frameRootNode(root:ScopedView, force:Bool):RenderNode {frameRootRan = false;
-	buildSerial++;
-	var owner = frameRoot;
-	if (owner != null && !owner.disposed) {
-		if (force) {
-			// The slots and the IDs they cache are bounded together: each cached ID has its path in its slot.
-			if (rootSlot.cachedEntries() >= 8192) {
-				rootSlot = Slot.root();
-				owner.keep(rootSlot.child(Key(root.kind().name)), null, null);
+	internal function frameRootNode(root:ScopedView, force:Bool):RenderNode {
+		frameRootRan = false;
+		buildSerial++;
+		var owner = frameRoot;
+		if (owner != null && !owner.disposed) {
+			if (force) {
+				// The slots and the IDs they cache are bounded together: each cached ID has its path in its slot.
+				if (rootSlot.cachedEntries() >= 8192) {
+					rootSlot = Slot.root();
+					owner.keep(rootSlot.child(Key(root.kind().name)), null, null);
+				}
+				owner.forceRun();
 			}
-			owner.forceRun();
+			var node = owner.root;
+			if (node == null) throw Exception("The frame's root component has no root");
+			return node;
 		}
-		var node = owner.root;
-		if (node == null) throw Exception("The frame's root component has no root");
-		return node;
-	}
-	claimed.clear();
-	frameRootRan = true;
-	if (rootSlot.cachedEntries() >= 8192) rootSlot = Slot.root();
-	slot = rootSlot;
-	mountingFrameRoot = true;
-	defer mountingFrameRoot = false;
-	return mountComponent(root);
+		claimed.clear();
+		frameRootRan = true;
+		if (rootSlot.cachedEntries() >= 8192) rootSlot = Slot.root();
+		slot = rootSlot;
+		mountingFrameRoot = true;
+		defer mountingFrameRoot = false;
+		return mountComponent(root);
 	}
 
 	var buildFeedbackRequested = false;
