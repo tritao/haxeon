@@ -292,7 +292,7 @@ internal class AccessibilityProjection {
 		var sameRoots = !everything && idOf(root) == idOf(this.root) && idOf(semanticRoot) == idOf(this.semanticRoot);
 		this.root = root;
 		this.semanticRoot = semanticRoot;
-		if (!sameRoots) {
+		if (!sameRoots || (semanticRoot != null && semanticRoot != root && hasAncestorIn(semanticRoot, deepIds))) {
 			projectAll();
 		} else {
 			for (index in 0...childrenChangedIds.count()) {
@@ -310,6 +310,7 @@ internal class AccessibilityProjection {
 					refresh(node);
 					var now = records.get(id);
 					if (now != null && passedOn(now) != passedOn(kept)) projectBelow(node);
+					else refreshFloatsClippedChildren(node);
 				} else rederiveWithin(node, true);
 			}
 			drainEmptySynthesized();
@@ -319,14 +320,12 @@ internal class AccessibilityProjection {
 				if (node == null) continue;
 				if (records.exists(id)) {
 					if (refreshedAt.get(id) != stamp) refresh(node);
-					// A floating child clipped to `node` derives its clip from `node.viewportBounds()`,
-					// so resizing `node` must also refresh any such child even if the child did not move.
-					for (child in node.children) {
-						var childId = child.id.value;
-						if (floatsClipped(child) && records.exists(childId) && refreshedAt.get(childId) != stamp)
-							refresh(child);
-					}
+					refreshFloatsClippedChildren(node);
 				} else refreshBelow(node);
+			}
+			if (placementsNoted && semanticRoot != null && semanticRoot != root) {
+				var trapId = semanticRoot.id.value;
+				if (records.exists(trapId) && refreshedAt.get(trapId) != stamp) refresh(semanticRoot);
 			}
 			for (index in 0...visitedIds.count()) {
 				var id = visitedIds.at(index);
@@ -541,7 +540,8 @@ internal class AccessibilityProjection {
 		scratch.truncate(0);
 		siblings.truncate(0);
 		if (semanticRoot != null)
-			projectNode(semanticRoot, Top, 0.0, 0.0, true, false, true);
+			projectNode(semanticRoot, Top, 0.0, 0.0, true, semanticRoot != root && ancestorTransformed(semanticRoot),
+				true);
 		closeParent(Top, 0);
 		commit();
 		removeScratch.truncate(0);
@@ -657,6 +657,8 @@ internal class AccessibilityProjection {
 			originY = origin.y;
 			enabled = !record.states.contains(AccessibilityState.Disabled);
 			surfaceLocal = record.flags & RelativeBounds == 0;
+		} else if (semanticRoot != null && semanticRoot != root && ancestorTransformed(semanticRoot)) {
+			surfaceLocal = true;
 		}
 		var at = run == null ? anchor.parent : anchor;
 		while (at != null && at != ownerNode) {
@@ -811,7 +813,9 @@ internal class AccessibilityProjection {
 		scratch.truncate(0);
 		siblings.truncate(0);
 		if (ownerId == Top) {
-			if (semanticRoot != null) projectNode(semanticRoot, Top, 0.0, 0.0, true, false, false);
+			if (semanticRoot != null)
+				projectNode(semanticRoot, Top, 0.0, 0.0, true,
+					semanticRoot != root && ancestorTransformed(semanticRoot), false);
 		} else {
 			var owner = nodesById.get(ownerId), record = records.get(ownerId);
 			if (owner == null || record == null) return;
@@ -890,7 +894,8 @@ internal class AccessibilityProjection {
 		var parentRecord = parentId == Top ? null : records.get(parentId);
 		if (parentId != Top && (parentNode == null || parentRecord == null)) return;
 		var enabled = parentRecord == null || !parentRecord.states.contains(AccessibilityState.Disabled);
-		var surfaceLocal = parentRecord != null && parentRecord.flags & RelativeBounds == 0;
+		var surfaceLocal = parentRecord != null ? parentRecord.flags & RelativeBounds == 0
+			: (semanticRoot != null && semanticRoot != root && ancestorTransformed(semanticRoot));
 		// The nodes between it and its parent, which pass their state on but are not projected.
 		var at = node.parent;
 		while (at != null && at != parentNode && node != semanticRoot) {
@@ -941,12 +946,27 @@ internal class AccessibilityProjection {
 		}
 	}
 
+	/**
+	 * A floating child clipped to `node` derives its clip from `node.viewportBounds()`, so resizing or moving `node`
+	 * must also refresh any such child even if the child itself did not move.
+	 */
+	function refreshFloatsClippedChildren(node:RenderNode):Void {
+		for (child in node.children) {
+			var childId = child.id.value;
+			if (floatsClipped(child) && records.exists(childId) && refreshedAt.get(childId) != stamp)
+				refresh(child);
+		}
+	}
+
 	/** The record of `node` with these values: `kept` when it would make that again. */
 	function makeRecord(node:RenderNode, parent:Int, key:Int, world:Rect, originX:Float, originY:Float, enabled:Bool,
 			surfaceLocal:Bool, semantics:Semantics, kept:Null<AccessibilitySnapshotNode>):AccessibilitySnapshotNode {
 		var style = node.storedStyle;
 		var floats = floatsClipped(node);
-		var clipsX = floats || style.clipHorizontal, clipsY = floats || style.clipVertical;
+		var trapped = node == semanticRoot && semanticRoot != root;
+		var inheritedClips = trapped ? ancestorClips(node) : 0;
+		var clipsX = floats || style.clipHorizontal || (inheritedClips & ClipsHorizontally != 0);
+		var clipsY = floats || style.clipVertical || (inheritedClips & ClipsVertically != 0);
 		var clips = (clipsX ? ClipsHorizontally : 0) | (clipsY ? ClipsVertically : 0);
 		var states = semantics.states;
 		if (node.focusable && enabled)
@@ -965,11 +985,11 @@ internal class AccessibilityProjection {
 		// Pass each rectangle directly so Wasm can keep its four coordinates unboxed.
 		if (surfaceLocal)
 			return recordAt(node, parent, key, states, actions, node.clippedViewportBounds(), clips,
-				clips == 0 ? NoClip : clipOf(node, node.clippedViewportBounds(), floats, clipsX, clipsY), semantics,
-				kept);
+				clips == 0 ? NoClip : clipOf(node, node.clippedViewportBounds(), floats, trapped, clipsX, clipsY),
+				semantics, kept);
 		return recordAt(node, parent, key, states, actions,
 			Rect(world.x - originX, world.y - originY, world.width, world.height), RelativeBounds | clips,
-			clips == 0 ? NoClip : clipOf(node, world, floats, clipsX, clipsY), semantics, kept);
+			clips == 0 ? NoClip : clipOf(node, world, floats, trapped, clipsX, clipsY), semantics, kept);
 	}
 
 	/**
@@ -981,18 +1001,87 @@ internal class AccessibilityProjection {
 		return style.positioning == LayoutPositioning.Absolute && style.clipToParent && node.parent != null;
 	}
 
+	/** Whether an ancestor strictly above `node` has a non-translation transform, making `node`'s subtree surface-local. */
+	static function ancestorTransformed(node:RenderNode):Bool {
+		var at = node.parent;
+		while (at != null) {
+			var transform = at.storedStyle.transform;
+			if (transform.a != 1.0 || transform.b != 0.0 || transform.c != 0.0 || transform.d != 1.0) return true;
+			at = at.parent;
+		}
+		return false;
+	}
+
+	/** Whether any ancestor strictly above `node` is present in `set`. */
+	static function hasAncestorIn(node:RenderNode, set:IdSet):Bool {
+		var at = node.parent;
+		while (at != null) {
+			if (set.has(at.id.value)) return true;
+			at = at.parent;
+		}
+		return false;
+	}
+
+	/** Which axes (`ClipsHorizontally` / `ClipsVertically`) ancestors above `node` clip it on. */
+	static function ancestorClips(node:RenderNode):Int {
+		var clips = 0;
+		var at = node;
+		while (at.parent != null) {
+			var parent = at.parent;
+			if (floatsClipped(at)) {
+				clips |= ClipsHorizontally | ClipsVertically;
+			} else if (at.storedStyle.positioning == LayoutPositioning.Absolute) {
+				break;
+			} else {
+				var style = parent.storedStyle;
+				if (style.clipHorizontal) clips |= ClipsHorizontally;
+				if (style.clipVertical) clips |= ClipsVertically;
+			}
+			at = parent;
+		}
+		return clips;
+	}
+
 	/**
 	 * The clip of `node`'s record, relative to `own`, the record's rectangle in the space of its parent's bounds, as
-	 * layout clips the node and its subtree: at its parent's bounds when it floats clipped to it, and at its own edges on
-	 * the axes it clips itself; on an axis it does not clip, nothing.
+	 * layout clips the node and its subtree: at its parent's bounds when it floats clipped to it, at any clipping
+	 * ancestors above `semanticRoot` when it is the focus-trap root, and at its own edges on the axes it clips itself;
+	 * on an axis it does not clip, nothing.
 	 */
-	static function clipOf(node:RenderNode, own:Rect, floats:Bool, clipsX:Bool, clipsY:Bool):Rect {
+	static function clipOf(node:RenderNode, own:Rect, floats:Bool, trapped:Bool, clipsX:Bool, clipsY:Bool):Rect {
 		var style = node.storedStyle;
 		var left = Float.NEGATIVE_INFINITY, top = Float.NEGATIVE_INFINITY;
 		var right = Float.POSITIVE_INFINITY, bottom = Float.POSITIVE_INFINITY;
-		var parent = node.parent;
-		if (floats && parent != null) {
-			var container = parent.viewportBounds();
+		if (trapped) {
+			var at = node;
+			while (at.parent != null) {
+				var parent = at.parent;
+				if (floatsClipped(at)) {
+					var container = parent.viewportBounds();
+					left = left.max(container.x);
+					top = top.max(container.y);
+					right = right.min(container.x + container.width);
+					bottom = bottom.min(container.y + container.height);
+				} else if (at.storedStyle.positioning == LayoutPositioning.Absolute) {
+					break;
+				} else {
+					var parentStyle = parent.storedStyle;
+					if (parentStyle.clipHorizontal || parentStyle.clipVertical) {
+						var container = parent.viewportBounds();
+						if (parentStyle.clipHorizontal) {
+							left = left.max(container.x);
+							right = right.min(container.x + container.width);
+						}
+						if (parentStyle.clipVertical) {
+							top = top.max(container.y);
+							bottom = bottom.min(container.y + container.height);
+						}
+					}
+				}
+				at = parent;
+			}
+		} else if (floats && node.parent != null) {
+			var container = node.parent.viewportBounds();
 			left = container.x;
 			top = container.y;
 			right = container.x + container.width;
@@ -1021,12 +1110,13 @@ internal class AccessibilityProjection {
 	}
 
 	/** The semantics `node` is projected with: its own, a scroll area's or group's for a scroll or clip, or none. */
-	static function semanticsOf(node:RenderNode):Null<Semantics> {
+	function semanticsOf(node:RenderNode):Null<Semantics> {
 		var own = node.semantics;
 		if (own != null) return own;
 		var style = node.storedStyle;
 		// One that clips is projected for its content, which NativeKit clips by its record.
-		if (!style.clipHorizontal && !style.clipVertical && node.scroll == null && !floatsClipped(node)) return null;
+		if (!style.clipHorizontal && !style.clipVertical && node.scroll == null && !floatsClipped(node)
+			&& !(node == semanticRoot && semanticRoot != root && ancestorClips(node) != 0)) return null;
 		for (child in node.children)
 			if (child.scroll != null) return scrollAreaSemantics;
 		return groupSemantics;

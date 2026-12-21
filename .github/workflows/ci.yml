@@ -35,6 +35,7 @@ jobs:
             os: linux
             runs_on: ubuntu-24.04
             timeout: 150
+            test_jobs: 4
           - name: linux-arm64
             platform: linux-arm64
             os: linux

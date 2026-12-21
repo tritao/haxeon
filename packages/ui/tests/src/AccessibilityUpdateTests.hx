@@ -349,6 +349,53 @@ class AccessibilityUpdateTests {
 		step("the content fitting", 600.0, () -> {});
 	}
 
+	/**
+	 * A focus trap (like an open Select or ComboBox without semantics of its own) inside a clipping ancestor must
+	 * inherit that ancestor's clip on its relative descendants while leaving escaping (`!clipToParent`) popups
+	 * unclipped, and must update that clip when the clipping ancestor resizes without moving the descendant.
+	 */
+	public static function checkClippedFocusTrapAndResizedAncestor():Void {
+		scoped var runtime = Runtime.start();
+		var fonts = FontCollection.create();
+		defer fonts.dispose();
+		fonts.addDefaultFonts();
+		var ui = new UiContext(null, fonts) {
+			verifyRetentionEvery = 1,
+			onRetentionMismatch = difference -> throw new Exception(difference)
+		};
+		defer ui.dispose();
+		var scene = new ClippedTrapScene();
+		function step(name:String, width:Float, change:Void->Void):Void {
+			change();
+			try {
+				ui.submit(scene, new LayoutFrame(width, 480.0));
+			} catch (error:Exception) {
+				throw new Exception('$name: $error');
+			}
+		}
+		// Initial frame: clipping ancestor is 92px wide, matching the 92x40 trigger button.
+		step("trap closed at 92px", 400.0, () -> {});
+		// Open the focus trap while the clipping ancestor shrinks from 92px to 85px.
+		step("trap opened and ancestor clipped to 85px", 400.0, () -> {
+			scene.clipWidth.value = 85.0;
+			scene.trapOpen.value = true;
+		});
+		// Resize the clipping ancestor further (85px -> 72px) while the trap stays open and the trigger does not move.
+		step("ancestor narrowed to 72px while trap stays open", 400.0, () -> {
+			scene.clipWidth.value = 72.0;
+		});
+		// Widen back to 120px while the trap stays open.
+		step("ancestor widened to 120px while trap stays open", 400.0, () -> {
+			scene.clipWidth.value = 120.0;
+		});
+		// Close the trap and shrink the clipping ancestor again (non-trapped path, 120 -> 85).
+		step("trap closed and ancestor narrowed to 85px", 400.0, () -> {
+			scene.trapOpen.value = false;
+			scene.clipWidth.value = 85.0;
+		});
+		trace("clipped focus trap and resized ancestor: all checks passed");
+	}
+
 	public static function checkScrollAccessibilityCoalescing():Void {
 		scoped var runtime = Runtime.start();
 		var fonts = FontCollection.create();
@@ -752,6 +799,53 @@ class SplitCollapseScene implements View {
 	}
 }
 
+/**
+ * A focus-trap container (without semantics of its own, like Select/ComboBox) nested inside a clipping ancestor whose
+ * width shrinks while the trap's 92x40 trigger stays put and an escaping popup floats outside the clip.
+ */
+class ClippedTrapScene implements View {
+	public final clipWidth = new Signal<Float>(92.0);
+	public final trapOpen = new Signal<Bool>(false);
+
+	public function new() {}
+
+	public function build(context:BuildContext):ViewRoot {
+		var root = AccessibilityUpdateTests.node(context, "clip-trap-root", 400, 480, null, null);
+		var clipperStyle = AccessibilityUpdateTests.columnStyle(clipWidth.value, 120);
+		clipperStyle.clipHorizontal = true;
+		clipperStyle.clipVertical = true;
+		var clipper = new RenderNode(context.id("clipper"), LayoutVisualKind.Box, clipperStyle);
+
+		var trap = AccessibilityUpdateTests.node(context, "trap-host", 92, 40, null, null);
+		trap.focusTrap = trapOpen.value;
+
+		var triggerStyle = new LayoutStyle {width = LayoutAxis.fixed(92), height = LayoutAxis.fixed(40)};
+		var trigger = new RenderNode(context.id("trap-trigger"), LayoutVisualKind.Box, triggerStyle);
+		trigger.semantics = new Semantics(AccessibilityRole.Button, "Choose");
+		trigger.focusable = true;
+		trap.add(trigger);
+
+		if (trapOpen.value) {
+			var popupStyle = AccessibilityUpdateTests.columnStyle(180, 60);
+			popupStyle.positioning = LayoutPositioning.Absolute;
+			popupStyle.positionX = 0.0;
+			popupStyle.positionY = 44.0;
+			popupStyle.clipToParent = false;
+			var popup = new RenderNode(context.id("trap-popup"), LayoutVisualKind.Box, popupStyle);
+			popup.semantics = new Semantics(AccessibilityRole.List, "Options");
+			var opt = AccessibilityUpdateTests.node(context, "trap-option", 160, 24, AccessibilityRole.ListItem,
+				"Option A");
+			opt.focusable = true;
+			popup.add(opt);
+			trap.add(popup);
+		}
+
+		clipper.add(trap);
+		root.add(clipper);
+		return root;
+	}
+}
+
 // Starts a NativeKit runtime; a Wasm test run has no native libraries.
 #if !wasm
 @:test function accessibilityUpdates():Void
@@ -765,4 +859,7 @@ class SplitCollapseScene implements View {
 
 @:test function floatingClipToParent():Void
 	AccessibilityUpdateTests.checkFloatingClipToParent();
+
+@:test function clippedFocusTrapAndResizedAncestor():Void
+	AccessibilityUpdateTests.checkClippedFocusTrapAndResizedAncestor();
 #end

@@ -936,6 +936,28 @@ class FrameworkSmoke {
 		fonts.add(TestFiles.TEXT_FONT);
 		var session = LayoutSession.create();
 		var context = new UiContext(session, fonts);
+		var rc = checkFrameworkCoreAndTextFields(fonts, context);
+		if (rc != 0) return rc;
+		rc = checkFrameworkEditingAndControls(fonts, context);
+		if (rc != 0) return rc;
+		rc = checkFrameworkCanvasAndEvents(context);
+		if (rc != 0) return rc;
+		rc = checkFrameworkScrollingAndLists(context);
+		if (rc != 0) return rc;
+		rc = checkFrameworkTreesMenusAndTabs(context);
+		if (rc != 0) return rc;
+		var theme = new Theme();
+		rc = checkFrameworkThemesAndStylesheets(context, theme);
+		if (rc != 0) return rc;
+		rc = checkFrameworkRolesSplitsAndCache(context, theme);
+		if (rc != 0) return rc;
+		rc = checkFrameworkWidgetsAndReactive(fonts, context);
+		if (rc != 0) return rc;
+		fonts.dispose();
+		return 0;
+	}
+
+	private static function checkFrameworkCoreAndTextFields(fonts:FontCollection, context:UiContext):Int {
 		context.diagnose(diagnostics);
 		MenuInteractionChecks.run(context);
 		if (!retainedStateUsageValid()) return 305;
@@ -1475,7 +1497,10 @@ class FrameworkSmoke {
 		if (!context.textInput.isOwner(hebrewRoot.id)) return 223;
 		context.text(UiEventKind.TextInput, "x");
 		if (arabicEditor.text != "مرحبا بالعالم" || hebrewEditor.text != "x") return 224;
+		return 0;
+	}
 
+	private static function checkFrameworkEditingAndControls(fonts:FontCollection, context:UiContext):Int {
 		SelectionDragChecks.run(fonts, context);
 		var wordArea = new TextField("one two\nthree four", multiline: true);
 		var wordAreaRoot = context.submit(new Keyed("word-navigation", wordArea), new LayoutFrame(256.0, 192.0));
@@ -1846,6 +1871,10 @@ class FrameworkSmoke {
 		var shadowInfo = shadowList.info();
 		if (shadowInfo.commandCount != 1 || shadowInfo.commandBytes != 72) return 240;
 		shadowList.dispose();
+		return 0;
+	}
+
+	private static function checkFrameworkCanvasAndEvents(context:UiContext):Int {
 		var canvasEvents = 0;
 		var canvasView = new CanvasView((canvas, geometry) -> {
 			canvas.fillRect(new Rect(0.0, 0.0, geometry.width, geometry.height), Color.rgba(0.3, 0.4, 0.5, 1.0));
@@ -2307,7 +2336,10 @@ class FrameworkSmoke {
 		context.pointerUp(4.0, 4.0, 0);
 		if (clicks != 5 || context.accessibilityAction(buttonNode.id.value,
 			haxeon.ui.semantics.AccessibilityRequest.AccessibilityRequestAction.Activate, null, -1, -1, 1)) return 11;
+		return 0;
+	}
 
+	private static function checkFrameworkScrollingAndLists(context:UiContext):Int {
 		var longContentStyle = new LayoutStyle {width = LayoutAxis.fixed(256.0), height = LayoutAxis.fixed(400.0)};
 		// One scroll position across the descriptions below, each the scroll view with its viewport's height: changing the
 		// height is building it again, as a rebuild does.
@@ -2715,6 +2747,10 @@ class FrameworkSmoke {
 		context.key(UiEventKind.KeyDown, UiKey.Down);
 		if (modelListController.selectedIndex != 50001 || modelSelection != 50001) return 167;
 		if (!modelListController.scrollTo(0) || modelController.offsetY != 0.0) return 165;
+		return 0;
+	}
+
+	private static function checkFrameworkTreesMenusAndTabs(context:UiContext):Int {
 		var treeBuiltKeys:Array<String> = [];
 		var treeSelection:String = "";
 		var treeExpansionKey:String = "";
@@ -3193,8 +3229,10 @@ class FrameworkSmoke {
 				tabsFrame);
 			if (!ellipsis.truncated) throw new Exception("Unicode ellipsis fixture did not exercise truncation");
 		}
+		return 0;
+	}
 
-		var theme = new Theme();
+	private static function checkFrameworkThemesAndStylesheets(context:UiContext, theme:Theme):Int {
 		if (theme.tokens.radiusMedium != 6.0 || theme.tokens.spacingMedium != 8.0) return 225;
 		// The theme's rules refer to its tokens, so a token change restyles without remaking the rules.
 		var tokenContext = new BuildContext(new StateStore(), null, null, null, theme);
@@ -3696,6 +3734,10 @@ class FrameworkSmoke {
 		if (inheritedStyle == null || inheritedStyle.getColor(StyleProperty.TextColor).red != 0.75
 			|| inheritedStyle.getNumber(StyleProperty.FontSize) != 22.0
 			|| inheritedTextSource == null || inheritedTextSource.stylesheet != "InheritanceSheet") return 224;
+		return 0;
+	}
+
+	private static function checkFrameworkRolesSplitsAndCache(context:UiContext, theme:Theme):Int {
 		context.setStyleSheet(new StyleSheet("Application"));
 		var lightNeutral = Color.rgba(0.87, 0.90, 0.95, 1.0);
 		var accentButton = Color.rgba(0.18, 0.39, 0.70, 1.0);
@@ -4140,7 +4182,10 @@ class FrameworkSmoke {
 		if (replacementRoot.style.background.red
 			!= 0.31)
 			throw new Exception("A newly mounted button under a stationary pointer must resolve its hover style before paint");
+		return 0;
+	}
 
+	private static function checkFrameworkWidgetsAndReactive(fonts:FontCollection, context:UiContext):Int {
 		// Remaining widgets resolve through the same application cascade, including
 		// paint-only properties consumed by their retained custom painters.
 		var migratedStyles = new StyleSheet("MigratedWidgets");
@@ -4533,7 +4578,6 @@ class FrameworkSmoke {
 		context.submit(new DockPanelSmoke(() -> {}, () -> cleaned++), cachedFrame);
 		context.dispose();
 		if (cleaned != 1) return 31;
-		fonts.dispose();
 		return 0;
 	}
 
