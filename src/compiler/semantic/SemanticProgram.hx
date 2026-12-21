@@ -98,17 +98,19 @@ class SemanticProgram {
 
 	public static function analyze(program:AstProgram,
 			?leftOut:Map<String, compiler.semantic.TargetOnly.LeftOutDeclaration>,
-			tolerateUnknownTypes = false):SemanticProgram {
-		return analyzeThrough(program, SignatureTyped, leftOut, tolerateUnknownTypes);
+			tolerateUnknownTypes = false, ?checks:compiler.types.DeclarationIndex.RecordedChecks):SemanticProgram {
+		return analyzeThrough(program, SignatureTyped, leftOut, tolerateUnknownTypes, checks);
 	}
 
 	/**
 	 * Build a semantic snapshot only through the requested declaration stage. `leftOut` is what `@:only` left out of the
-	 * build (`TargetOnly`), so that a declaration naming one, a base class among them, says where it is available.
+	 * build (`TargetOnly`), so that a declaration naming one, a base class among them, says where it is available. With `checks`
+	 * each class's, enum's and interface's signature checks are recorded under its declaration's unit, and skipped for a
+	 * declaration whose record holds.
 	 */
 	public static function analyzeThrough(program:AstProgram, through:DeclarationStage,
 			?leftOut:Map<String, compiler.semantic.TargetOnly.LeftOutDeclaration>,
-			tolerateUnknownTypes = false):SemanticProgram {
+			tolerateUnknownTypes = false, ?checks:compiler.types.DeclarationIndex.RecordedChecks):SemanticProgram {
 		if ((through:Int) > (SignatureTyped:Int))
 			throw new InternalError("Semantic analysis cannot type bodies or finalize without Typer");
 		var started = Sys.time() * 1000.0;
@@ -127,7 +129,7 @@ class SemanticProgram {
 			signaturesAt = shapesAt;
 		}
 		if ((through:Int) >= (SignatureTyped:Int)) {
-			declarations.validateProgramSignatures(inferred);
+			declarations.validateProgramSignatures(inferred, checks);
 			lifecycle.advanceAll(SignatureTyped);
 			signaturesAt = Sys.time() * 1000.0;
 		}

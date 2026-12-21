@@ -26,6 +26,7 @@ class DeclarationChangesMain {
 		canonicalRollbackConsistency();
 		lazyRestartCanonicalOnDemand();
 		enumShapeChanges();
+		keptChecks();
 		expectChange("a body edit", "function value():Int return 1; function main():Int return value();",
 			"function value():Int return 2; function main():Int return value();", false);
 		expectChange("a body edit of a function whose result is inferred",
@@ -247,6 +248,62 @@ class DeclarationChangesMain {
 		readers(old, [a]);
 		readers(next, []);
 		readers(shared[shared.length - 1], [a, b, c]);
+	}
+
+	/**
+	 * A class in a module an edit leaves alone is checked again when the edit changes what its checks read: a method it
+	 * overrides, an abstract method it has to write, a type it shows that turns internal. An edit that changes none of those
+	 * builds, and taking the edit back builds again.
+	 */
+	static function keptChecks():Void {
+		function edited(what:String, files:Array<Array<String>>, file:String, broken:String, message:String,
+				harmless:String):Void {
+			var compiler = new Compiler("stdlib"), original = "";
+			for (entry in files) {
+				compiler.update(entry[0], entry[1]);
+				if (entry[0] == file)
+					original = entry[1];
+			}
+			compiler.compile("Main");
+			compiler.update(file, harmless);
+			compiler.compile("Main");
+			compiler.update(file, broken);
+			var failed:Null<String> = null;
+			try
+				compiler.compile("Main")
+			catch (error:compiler.core.Diagnostic.CompileError)
+				failed = error.message;
+			if (failed == null || failed.indexOf(message) < 0)
+				throw new InternalError('$what: expected "$message" from a class the edit left alone, got ${failed == null ? "a build" : failed}');
+			compiler.update(file, original);
+			compiler.compile("Main");
+		}
+		var derived = [
+			"Derived.hx",
+			"class Derived extends Base { public function new() { super(); } override public function size(n:Int):Int return n + 1; }"
+		],
+			main = ["Main.hx", "class Main { static function main():Int return new Derived().size(1); }"];
+		edited("an inherited method's signature", [
+			["Base.hx", "class Base { public function new() {} public function size(n:Int):Int return n; }"],
+			derived,
+			main
+		], "Base.hx", "class Base { public function new() {} public function size(n:String):Int return 0; }",
+			"incompatible signature with inherited",
+			"class Base { public function new() {} public function size(n:Int):Int return n; public function other():Int return 0; }");
+		edited("a new abstract method", [
+			["Base.hx", "abstract class Base { public function new() {} public function size(n:Int):Int return n; }"],
+			derived,
+			main
+		], "Base.hx",
+			"abstract class Base { public function new() {} public function size(n:Int):Int return n; public abstract function area():Int; }",
+			"must write abstract method",
+			"abstract class Base { public function new() {} public function size(n:Int):Int return n; public function other():Int return 0; }");
+		edited("a type turning internal", [
+			["Kind.hx", "class Kind { public function new() {} }"],
+			["Use.hx", "class Use { public var kind:Kind; public function new() { kind = new Kind(); } }"],
+			["Main.hx", "class Main { static function main():Int { new Use(); return 0; } }"]
+		], "Kind.hx", "internal class Kind { public function new() {} }", "which is internal",
+			"class Kind { public function new() {} public var count:Int = 0; }");
 	}
 
 	/** An untaken build rolled back through `QueryDatabase` keeps `canonicalModules` and prints consistent. */

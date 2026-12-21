@@ -772,15 +772,8 @@ class TypingSession implements compiler.types.analysis.PurityInference.PurityNam
 	public function typeDeclaration<T>(name:String, path:String, methods:Array<compiler.syntax.Ast.AstFunction>,
 			type:() -> T):T {
 		var recorder = reads();
-		if (recorder == null || recorder.unitsOnly)
+		if (recorder == null || !recorder.beginDeclaration(name, path, methods))
 			return type();
-		var unit = compiler.semantic.DeclarationUnit.of(name);
-		recorder.declaredIn.set(unit, path);
-		recorder.begin(unit, false);
-		recorder.read(FactAspect.Shape, name);
-		recorder.read(FactAspect.Members, name);
-		for (method in methods)
-			recorder.readMember(FactAspect.Signature, name, method.name);
 		var typed = try type() catch (error:haxe.Exception) {
 			recorder.end();
 			throw error;

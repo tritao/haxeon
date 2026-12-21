@@ -332,6 +332,24 @@ class DeclarationReads {
 			database.beginRecording();
 	}
 
+	/**
+	 * Starts recording, as its declaration unit (`DeclarationUnit`), what the declaration of the class, enum or interface `name`
+	 * reads, which the file `path` declares: its shape and members and the signatures of `methods`, which it is made from, then
+	 * what its checks and its typing look up until the matching `end`. A recorder that keeps no reads starts none.
+	 */
+	public function beginDeclaration(name:String, path:String, methods:Array<compiler.syntax.Ast.AstFunction>):Bool {
+		if (unitsOnly)
+			return false;
+		var unit = DeclarationUnit.of(name);
+		declaredIn.set(unit, path);
+		begin(unit, false);
+		read(FactAspect.Shape, name);
+		read(FactAspect.Members, name);
+		for (method in methods)
+			readMember(FactAspect.Signature, name, method.name);
+		return true;
+	}
+
 	/** What a body typed once for several units records under while it is typed (`beginShared`): no unit's name. */
 	static inline final SHARED_BODY = "";
 

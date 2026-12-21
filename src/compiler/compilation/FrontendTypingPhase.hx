@@ -137,6 +137,10 @@ class FrontendTypingPhase {
 				&& context.state.declarationFacts.declarationsChangedAt <= context.state.semanticProgramAt
 				&& sameDeclarations(previousSemantic.program, canonicalProgram);
 			var semantic:SemanticProgram, leftOut = leftOutDeclarations(context, names);
+			// What each unit typed now reads is recorded while it is typed, and published with it (`publishUnitReads`); a compile
+			// that keeps no session records only the units it uses, as nothing invalidates by the rest.
+			var reads = new compiler.semantic.DeclarationReads(context.state.declarationFacts,
+				context.session == null && !context.options.checkReuse);
 			var lazyRestart = semanticAssembly.lazyRestart == true && !canReuseSemantic && !context.tolerateUnresolved;
 			// Reused declarations are the same declarations, from the same modules, so what they left out is the same too.
 			if (canReuseSemantic && previousSemantic != null) {
@@ -181,7 +185,8 @@ class FrontendTypingPhase {
 					if (!semantic.lifetimeGroups.exists(name))
 						semantic.lifetimeGroups.set(name, group);
 			} else {
-				semantic = SemanticProgram.analyze(canonicalProgram, leftOut, context.tolerateUnresolved);
+				semantic = SemanticProgram.analyze(canonicalProgram, leftOut, context.tolerateUnresolved,
+					recordedChecks(build, reads));
 				// The new index records again what the declarations name that there is not; the bodies that had a name there is
 				// not are typed again with the selected ones, so what they still miss is recorded, and nothing else is kept.
 				if (previousSemantic != null && context.tolerateUnresolved)
@@ -189,11 +194,7 @@ class FrontendTypingPhase {
 			}
 			toleratedFrom = semantic;
 			semantic.staticExtensions = semanticAssembly.staticExtensions;
-			// What each unit typed now reads is recorded while it is typed, and published with it (`publishUnitReads`); a compile
-			// that keeps no session records only the units it uses, as nothing invalidates by the rest.
-			var reads = new compiler.semantic.DeclarationReads(context.state.declarationFacts,
-				context.session == null && !context.options.checkReuse),
-				typeUses:Map<String, compiler.types.typing.ProgramTypeUses> = [],
+			var typeUses:Map<String, compiler.types.typing.ProgramTypeUses> = [],
 				nextRegistrationSummary:Null<compiler.types.typing.TypedProgramAssembler.KeptRegistrationSummary> =
 					null;
 			build.reads = reads;
@@ -394,18 +395,19 @@ class FrontendTypingPhase {
 					lazyRestart = false;
 					lazySlots = null;
 				}
+				reads = new compiler.semantic.DeclarationReads(context.state.declarationFacts,
+					context.session == null && !context.options.checkReuse);
 				if (canReuseSemantic && previousSemantic != null) {
 					semantic = previousSemantic.replaceBodies(canonicalProgram, selected);
 					carryTolerated(context, semantic, selected);
 				} else {
-					semantic = SemanticProgram.analyze(canonicalProgram, leftOut, context.tolerateUnresolved);
+					semantic = SemanticProgram.analyze(canonicalProgram, leftOut, context.tolerateUnresolved,
+						recordedChecks(build, reads));
 					if (previousSemantic != null && context.tolerateUnresolved)
 						reselectTolerating(previousSemantic, semantic, canonicalProgram, selected);
 				}
 				toleratedFrom = semantic;
 				semantic.staticExtensions = semanticAssembly.staticExtensions;
-				reads = new compiler.semantic.DeclarationReads(context.state.declarationFacts,
-					context.session == null && !context.options.checkReuse);
 				typeUses = [];
 				nextRegistrationSummary = null;
 				build.reads = reads;
@@ -635,6 +637,32 @@ class FrontendTypingPhase {
 			interfaces.push(entry);
 		for (entry in decls.natives)
 			natives.push(entry);
+	}
+
+	/**
+	 * How analysis checks the program's classes, enums and interfaces: each under its declaration's unit in `reads`. A
+	 * declaration is not checked again when its module's source is as the last good build had it, no declaration of the module
+	 * read a fact that changed (`SemanticAssembly.invalidDeclarations`), and it has a record, which its checks' reads are part
+	 * of. A build that tolerates unresolved names checks them all, as the checks are what lists those names.
+	 */
+	static function recordedChecks(build:FrontendBuild,
+			reads:compiler.semantic.DeclarationReads):compiler.types.DeclarationIndex.RecordedChecks {
+		var context = build.context,
+			facts = context.state.declarationFacts,
+			invalid = build.semanticAssembly.invalidDeclarations;
+		var kept:(String, String) -> Bool = (_, _) -> false;
+		if (invalid != null && context.session != null && !context.tolerateUnresolved && !reads.unitsOnly) {
+			var again:Map<String, Bool> = [];
+			for (name in build.names) {
+				var state = context.state.modules.get(name);
+				if (state != null && (state.lastGoodRevision != state.revision || invalid.exists(name)))
+					again.set(state.source.path, true);
+			}
+			kept = (name, path) -> !again.exists(path)
+				&& facts.unitRecord(facts.id(compiler.semantic.DeclarationFacts.FactAspect.Unit,
+				compiler.semantic.DeclarationUnit.of(name))) != null;
+		}
+		return {reads: reads, kept: kept, verify: context.options.checkReuse};
 	}
 
 	/** Reorders restored native declarations to match the previous build's emission order, preserving any new natives at the end. */

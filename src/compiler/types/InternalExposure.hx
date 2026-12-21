@@ -14,79 +14,85 @@ import compiler.syntax.Ast;
  * name internal types. Uses from another package are `InternalAccess`'s.
  */
 class InternalExposure {
-	public static function check(program:AstProgram, internalTypes:Map<String, SourceSpan>):Void {
-		if (!internalTypes.iterator().hasNext())
-			return;
-		var exposure = new InternalExposure(internalTypes);
-		for (decl in program.classes ?? [])
-			if (visible(decl.visibility, true)) {
-				var what = 'Class ${decl.name}',
-					publicByDefault = decl.isExtern == true || has(decl.metadata, "publicFields");
-				if (decl.base != null)
-					exposure.type(decl.base, what, decl.span);
-				exposure.types(decl.interfaces, what, decl.span);
-				exposure.constraints(decl.typeConstraints, what);
-				for (field in decl.fields ?? [])
-					if (visible(field.visibility, publicByDefault))
-						exposure.field(field, '${decl.name}.${field.name}');
-				for (method in decl.methods ?? [])
-					if (visible(method.visibility, publicByDefault) && !inheritsVisibility(method))
-						exposure.signature(method, '${decl.name}.${method.name}');
-			}
-		for (decl in program.interfaces ?? [])
-			if (visible(decl.visibility, true)) {
-				var what = 'Interface ${decl.name}';
-				exposure.types(decl.bases, what, decl.span);
-				exposure.constraints(decl.typeConstraints, what);
-				for (field in decl.fields ?? [])
-					exposure.field(field, '${decl.name}.${field.name}');
-				for (method in decl.methods ?? [])
-					if (method.visibility != AstVisibility.Private)
-						exposure.signature(method, '${decl.name}.${method.name}');
-			}
+	final internalTypes:Map<String, SourceSpan>;
+
+	/** The index whose units read each type this check names: a type that turns internal changes what its readers may show. */
+	final declarations:DeclarationIndex;
+
+	public function new(internalTypes:Map<String, SourceSpan>, declarations:DeclarationIndex) {
+		this.internalTypes = internalTypes;
+		this.declarations = declarations;
+	}
+
+	public function classDeclaration(decl:AstClass):Void
+		if (visible(decl.visibility, true)) {
+			var what = 'Class ${decl.name}',
+				publicByDefault = decl.isExtern == true || has(decl.metadata, "publicFields");
+			if (decl.base != null)
+				type(decl.base, what, decl.span);
+			types(decl.interfaces, what, decl.span);
+			constraints(decl.typeConstraints, what);
+			for (field in decl.fields ?? [])
+				if (visible(field.visibility, publicByDefault))
+					this.field(field, '${decl.name}.${field.name}');
+			for (method in decl.methods ?? [])
+				if (visible(method.visibility, publicByDefault) && !inheritsVisibility(method))
+					signature(method, '${decl.name}.${method.name}');
+		}
+
+	public function interfaceDeclaration(decl:AstInterface):Void
+		if (visible(decl.visibility, true)) {
+			var what = 'Interface ${decl.name}';
+			types(decl.bases, what, decl.span);
+			constraints(decl.typeConstraints, what);
+			for (field in decl.fields ?? [])
+				this.field(field, '${decl.name}.${field.name}');
+			for (method in decl.methods ?? [])
+				if (method.visibility != AstVisibility.Private)
+					signature(method, '${decl.name}.${method.name}');
+		}
+
+	public function enumDeclaration(decl:AstEnum):Void
+		if (visible(decl.visibility, true)) {
+			constraints(decl.typeConstraints, 'Enum ${decl.name}');
+			for (entry in decl.cases ?? [])
+				for (parameter in entry.params ?? [])
+					type(parameter.type, '${decl.name}.${entry.name}', entry.span);
+			for (method in decl.methods ?? [])
+				if (visible(method.visibility, false))
+					signature(method, '${decl.name}.${method.name}');
+		}
+
+	/** The declarations that have no unit of their own: typedefs, abstracts and a module's variables and functions. */
+	public function others(program:AstProgram):Void {
 		for (decl in program.aliases ?? [])
 			if (visible(decl.visibility, true)) {
-				exposure.type(decl.type, 'Typedef ${decl.name}', decl.span);
-				exposure.constraints(decl.typeConstraints, 'Typedef ${decl.name}');
-			}
-		for (decl in program.enums ?? [])
-			if (visible(decl.visibility, true)) {
-				exposure.constraints(decl.typeConstraints, 'Enum ${decl.name}');
-				for (entry in decl.cases ?? [])
-					for (parameter in entry.params ?? [])
-						exposure.type(parameter.type, '${decl.name}.${entry.name}', entry.span);
-				for (method in decl.methods ?? [])
-					if (visible(method.visibility, false))
-						exposure.signature(method, '${decl.name}.${method.name}');
+				type(decl.type, 'Typedef ${decl.name}', decl.span);
+				constraints(decl.typeConstraints, 'Typedef ${decl.name}');
 			}
 		for (decl in program.abstracts ?? [])
 			if (visible(decl.visibility, true)) {
 				var what = 'Abstract ${decl.name}',
 					publicByDefault = decl.isExtern == true || has(decl.metadata, "publicFields");
-				exposure.type(decl.underlying, what, decl.span);
-				exposure.types(decl.fromTypes, what, decl.span);
-				exposure.types(decl.toTypes, what, decl.span);
-				exposure.constraints(decl.typeConstraints, what);
+				type(decl.underlying, what, decl.span);
+				types(decl.fromTypes, what, decl.span);
+				types(decl.toTypes, what, decl.span);
+				constraints(decl.typeConstraints, what);
 				for (field in decl.fields ?? [])
 					if (visible(field.visibility, publicByDefault))
-						exposure.field(field, '${decl.name}.${field.name}');
+						this.field(field, '${decl.name}.${field.name}');
 				for (method in decl.methods ?? [])
 					if (visible(method.visibility, publicByDefault))
-						exposure.signature(method, '${decl.name}.${method.name}');
+						signature(method, '${decl.name}.${method.name}');
 			}
 		// A module's own variables and functions are public unless written otherwise.
 		for (field in program.fields ?? [])
 			if (visible(field.visibility, true))
-				exposure.field(field, field.name);
+				this.field(field, field.name);
 		for (fn in program.functions ?? [])
 			if (visible(fn.visibility, true))
-				exposure.signature(fn, fn.name);
+				signature(fn, fn.name);
 	}
-
-	final internalTypes:Map<String, SourceSpan>;
-
-	function new(internalTypes:Map<String, SourceSpan>)
-		this.internalTypes = internalTypes;
 
 	/** Whether other packages see a declaration written `visibility`, public when unwritten if `byDefault`. */
 	static function visible(visibility:AstVisibility, byDefault:Bool):Bool
@@ -137,11 +143,13 @@ class InternalExposure {
 				NativeAbstractType(_, _):
 		}
 
-	function require(name:String, what:String, span:SourceSpan):Void
+	function require(name:String, what:String, span:SourceSpan):Void {
+		declarations.readNamedType(name);
 		if (internalTypes.exists(name))
 			throw new CompileError(new Diagnostic(DiagnosticCode.INTERNAL_ACCESS,
 				'$what is public but exposes $name, which is internal: make it internal too, or keep $name out of it',
 				span));
+	}
 
 	static function has(metadata:Null<Array<AstMetadata>>, name:String):Bool {
 		for (entry in metadata ?? [])

@@ -98,6 +98,18 @@ class DeclarationId {
 		return name;
 }
 
+/**
+ * How a program's classes, enums and interfaces are checked when what each check reads is recorded: under the declaration's
+ * unit (`DeclarationUnit`) in `reads`. `kept(name, path)` says that the declaration `name`, declared in the file `path`, has
+ * a record of its checks that still holds, so they are not made again; with `verify` they are made all the same, to find a
+ * record that held without reason.
+ */
+typedef RecordedChecks = {
+	final reads:DeclarationReads;
+	final kept:(name:String, path:String) -> Bool;
+	final verify:Bool;
+}
+
 /** Indexed declaration, its key (`kind:name`), category, source name, and location. */
 typedef DeclarationSymbol = {
 	final id:String;
@@ -452,6 +464,11 @@ class DeclarationIndex {
 	/** The types written `internal`, with where each is declared: a reference to one is checked (`requireVisible`). */
 	final internalTypes:Map<String, SourceSpan>;
 
+	/** The classes, enums and interfaces whose checks this index made (`checkClass`, `checkEnum`, `checkInterface`). */
+	final checked:SymbolMap<Bool>;
+
+	var exposure:Null<InternalExposure> = null;
+
 	/** The packages the sources belong to, which decide where an `internal` declaration may be named; bound per compile. */
 	public var sourcePackages(default, null):compiler.SourcePackages = new compiler.SourcePackages([]);
 
@@ -629,6 +646,7 @@ class DeclarationIndex {
 			recursiveAliases = source.recursiveAliases;
 			fallbackSpan = source.fallbackSpan;
 			internalTypes = source.internalTypes;
+			checked = source.checked;
 			sourcePackages = source.sourcePackages;
 			leftOut = source.leftOut;
 			resolvedAliases = source.resolvedAliases.copy();
@@ -659,6 +677,7 @@ class DeclarationIndex {
 			typeParametersByOwner = new SymbolMap();
 			aliasSpans = new SymbolMap();
 			internalTypes = [];
+			checked = new SymbolMap();
 			resolvedAliases = new SymbolMap();
 			fallbackSpan = firstSpan(program, emptySpan);
 			aliasList = program.aliases;
@@ -770,11 +789,180 @@ class DeclarationIndex {
 	public function connectShapes():Void
 		validateCycles();
 
-	public function validateProgramSignatures(program:AstProgram):Void {
-		validateSignatures(program);
-		InternalExposure.check(program, internalTypes);
-		validateInheritedMethods(program);
+	/**
+	 * Checks the signatures of `program`'s declarations. A class's, an enum's and an interface's checks are its declaration's:
+	 * with `recorded` what they read is recorded under its unit, and a declaration whose record holds is not checked again.
+	 */
+	public function validateProgramSignatures(program:AstProgram, ?recorded:RecordedChecks):Void {
+		for (decl in program.abstracts) {
+			var substitutions = declarationSubstitutions(decl.name, decl.typeParameters);
+			resolve(decl.underlying, decl.span, substitutions);
+			var fromKeys = new SymbolMap<Bool>(), toKeys = new SymbolMap<Bool>();
+			for (type in decl.fromTypes)
+				validateAbstractConversion(decl.name, "from", resolve(type, decl.span, substitutions), fromKeys,
+					decl.span);
+			for (type in decl.toTypes)
+				validateAbstractConversion(decl.name, "to", resolve(type, decl.span, substitutions), toKeys, decl.span);
+			for (method in decl.methods)
+				resolveFunction(method, decl.name, substitutions);
+			validateIndexMethods(decl);
+		}
+		if (recorded == null) {
+			for (decl in program.enums)
+				checkEnum(decl);
+			for (decl in program.interfaces)
+				checkInterface(decl);
+			for (decl in program.classes)
+				checkClass(decl);
+		} else
+			checkRecorded(program, recorded);
+		for (fn in program.functions)
+			resolveFunction(fn, fn.name);
+		var exposure = internalExposure();
+		if (exposure != null)
+			exposure.others(program);
 		conversions.validate();
+	}
+
+	function checkRecorded(program:AstProgram, recorded:RecordedChecks):Void {
+		var reads = recorded.reads, depth = reads.depth, kept = recorded.kept;
+		bindReads(reads);
+		try {
+			for (decl in program.enums) {
+				var path = decl.span.file.origin.path;
+				if (kept(decl.name, path))
+					continue;
+				reads.beginDeclaration(decl.name, path, NO_METHODS);
+				checkEnum(decl);
+				reads.endTo(depth);
+			}
+			for (decl in program.interfaces) {
+				var path = decl.span.file.origin.path;
+				if (kept(decl.name, path))
+					continue;
+				reads.beginDeclaration(decl.name, path, decl.methods);
+				checkInterface(decl);
+				reads.endTo(depth);
+			}
+			for (decl in program.classes) {
+				var path = decl.span.file.origin.path;
+				if (kept(decl.name, path))
+					continue;
+				reads.beginDeclaration(decl.name, path, decl.methods);
+				checkClass(decl);
+				reads.endTo(depth);
+			}
+		} catch (error:haxe.Exception) {
+			reads.endTo(depth);
+			throw error;
+		}
+		if (recorded.verify)
+			verifyKept(program, kept);
+	}
+
+	/** Makes the checks of the declarations whose records held: one that fails now read something its record does not have. */
+	function verifyKept(program:AstProgram, kept:(name:String, path:String) -> Bool):Void {
+		var name = "";
+		try {
+			for (decl in program.enums)
+				if (kept(name = decl.name, decl.span.file.origin.path))
+					enumChecks(decl);
+			for (decl in program.interfaces)
+				if (kept(name = decl.name, decl.span.file.origin.path))
+					interfaceChecks(decl);
+			for (decl in program.classes)
+				if (kept(name = decl.name, decl.span.file.origin.path))
+					classChecks(decl);
+		} catch (error:CompileError) {
+			throw new InternalError('The record of the declaration of "$name" holds, but its checks now fail: ${error.message}');
+		}
+	}
+
+	static final NO_METHODS:Array<AstFunction> = [];
+
+	inline function unchecked(name:String):Bool {
+		var symbol = SymbolTable.intern(name);
+		if (checked.exists(symbol))
+			return false;
+		checked.set(symbol, true);
+		return true;
+	}
+
+	/**
+	 * Makes the checks of an enum's declaration, once for this index: whoever records the declaration's unit makes them while
+	 * it records, so that a record of a declaration always has what its checks read (`checkInterface` and `checkClass` alike).
+	 */
+	public function checkEnum(decl:AstEnum):Void
+		if (unchecked(decl.name))
+			enumChecks(decl);
+
+	public function checkInterface(decl:AstInterface):Void
+		if (unchecked(decl.name))
+			interfaceChecks(decl);
+
+	public function checkClass(decl:AstClass):Void
+		if (unchecked(decl.name))
+			classChecks(decl);
+
+	function enumChecks(decl:AstEnum):Void {
+		var substitutions:Map<String, CompilerType> = [];
+		for (parameter in decl.typeParameters)
+			substitutions.set(parameter, TTypeParameter(DeclarationId.of(decl.name), parameter));
+		for (caseDecl in decl.cases)
+			for (parameter in caseDecl.params)
+				resolve(parameter.type, parameter.span, substitutions);
+		var exposure = internalExposure();
+		if (exposure != null)
+			exposure.enumDeclaration(decl);
+	}
+
+	function interfaceChecks(decl:AstInterface):Void {
+		var substitutions:Map<String, CompilerType> = [];
+		for (parameter in decl.typeParameters)
+			substitutions.set(parameter, TTypeParameter(DeclarationId.of(decl.name), parameter));
+		for (method in decl.methods)
+			resolveFunction(method, decl.name + "." + method.name, substitutions);
+		var exposure = internalExposure();
+		if (exposure != null)
+			exposure.interfaceDeclaration(decl);
+	}
+
+	function classChecks(decl:AstClass):Void {
+		var substitutions:Map<String, CompilerType> = [];
+		for (parameter in decl.typeParameters)
+			substitutions.set(parameter, TTypeParameter(DeclarationId.of(decl.name), parameter));
+		// An unannotated field's type is checked when its initializer is typed; without one, nothing in it can give the type.
+		for (field in decl.fields)
+			if (field.type != null)
+				types.fieldType(decl.name, field, substitutions);
+			else if (field.initializer == null)
+				throw new CompileError(new Diagnostic(DiagnosticCode.ASSIGNMENT_OR_BINDING,
+					'Cannot infer type of field "${field.name}" without an initializer', field.span));
+		for (method in decl.methods)
+			resolveFunction(method, decl.name + "." + method.name, substitutions);
+		var exposure = internalExposure();
+		if (exposure != null)
+			exposure.classDeclaration(decl);
+		validateAbstractMethods(decl);
+		validateInheritedMethods(decl);
+	}
+
+	/** The check that no public declaration names an internal type, when the program has one. */
+	function internalExposure():Null<InternalExposure> {
+		var known = exposure;
+		if (known == null && !compiler.core.Maps.isEmpty(internalTypes))
+			exposure = known = new InternalExposure(internalTypes, this);
+		return known;
+	}
+
+	/** Records that the unit being typed read what `name` means, when it names a type: whether it is internal is part of that. */
+	public function readNamedType(name:String):Void {
+		var recorder = reads;
+		if (recorder != null && recorder.recording) {
+			var known = SymbolTable.known(name);
+			if (!known.isNone() && typeEntries.exists(known))
+				recorder.read(FactAspect.Shape, name);
+		}
 	}
 
 	function validate(program:AstProgram):DeclarationIndex {
@@ -1939,126 +2127,79 @@ class DeclarationIndex {
 		}
 	}
 
-	function validateSignatures(program:AstProgram):Void {
-		for (decl in program.abstracts) {
-			var substitutions = declarationSubstitutions(decl.name, decl.typeParameters);
-			resolve(decl.underlying, decl.span, substitutions);
-			var fromKeys = new SymbolMap<Bool>(), toKeys = new SymbolMap<Bool>();
-			for (type in decl.fromTypes)
-				validateAbstractConversion(decl.name, "from", resolve(type, decl.span, substitutions), fromKeys,
-					decl.span);
-			for (type in decl.toTypes)
-				validateAbstractConversion(decl.name, "to", resolve(type, decl.span, substitutions), toKeys, decl.span);
-			for (method in decl.methods)
-				resolveFunction(method, decl.name, substitutions);
-			validateIndexMethods(decl);
-		}
-		for (decl in program.enums) {
-			var substitutions:Map<String, CompilerType> = [];
-			for (parameter in decl.typeParameters)
-				substitutions.set(parameter, TTypeParameter(DeclarationId.of(decl.name), parameter));
-			for (caseDecl in decl.cases)
-				for (parameter in caseDecl.params)
-					resolve(parameter.type, parameter.span, substitutions);
-		}
-		for (decl in program.interfaces) {
-			var substitutions:Map<String, CompilerType> = [];
-			for (parameter in decl.typeParameters)
-				substitutions.set(parameter, TTypeParameter(DeclarationId.of(decl.name), parameter));
-			for (method in decl.methods)
-				resolveFunction(method, decl.name + "." + method.name, substitutions);
-		}
-		for (decl in program.classes) {
-			var substitutions:Map<String, CompilerType> = [];
-			for (parameter in decl.typeParameters)
-				substitutions.set(parameter, TTypeParameter(DeclarationId.of(decl.name), parameter));
-			// An unannotated field's type is checked when its initializer is typed; without one, nothing in it can give the type.
-			for (field in decl.fields)
-				if (field.type != null)
-					types.fieldType(decl.name, field, substitutions);
-				else if (field.initializer == null)
-					throw new CompileError(new Diagnostic(DiagnosticCode.ASSIGNMENT_OR_BINDING,
-						'Cannot infer type of field "${field.name}" without an initializer', field.span));
-			for (method in decl.methods)
-				resolveFunction(method, decl.name + "." + method.name, substitutions);
-		}
-		for (fn in program.functions)
-			resolveFunction(fn, fn.name);
-	}
-
-	/** A method occupies the inherited virtual slot by name; incompatible redeclarations cannot hide it safely. */
 	/**
-	 * Checks each class's methods against the ones it inherits. A pair whose signature, on either side, is left in part to the body
+	 * Checks a class's methods against the ones it inherits: a method occupies the inherited virtual slot by name, and an
+	 * incompatible redeclaration cannot hide it safely. A pair whose signature, on either side, is left in part to the body
 	 * is checked once the typer can give that signature (`validateInferredOverrides`), as Haxe checks an override on the typed body.
 	 */
-	function validateInheritedMethods(program:AstProgram):Void {
-		for (decl in program.classes)
-			validateAbstractMethods(decl);
-		for (decl in program.classes) {
-			var own = declarationSubstitutions(decl.name, decl.typeParameters);
-			var overrides = new SymbolMap<String>(), dynamicOverrides = new SymbolMap<Bool>();
-			var base = decl.base == null ? null : resolve(decl.base, decl.span, own),
-				hasToleratedBase = decl.base != null && base != null && isToleratedSupertype(decl.base, base);
-			while (base != null) {
-				var baseName = NominalInheritance.name(base);
-				if (baseName == null || !classes.exists(baseName))
-					break;
-				var parent = classes.get(baseName),
-					inherited = inheritance.substitutions(base);
-				for (method in decl.methods) {
-					if (method.name == "new")
-						continue;
-					for (original in parent.methods) {
-						if (method.name != original.name || method.isStatic && original.isStatic)
-							continue;
-						var methodSym = SymbolTable.intern(method.name);
-						if (!overrides.exists(methodSym))
-							overrides.set(methodSym, baseName);
-						if (original.isDynamic == true)
-							dynamicOverrides.set(methodSym, true);
-						var member = decl.name + "." + method.name,
-							ancestor = baseName + "." + original.name;
-						if (method.isStatic != original.isStatic)
-							fail('Method "$member" conflicts with inherited "$ancestor": static and instance methods cannot share a slot',
-								method.span);
-						if (IntrinsicMembers.isMember(ancestor, original))
-							fail('Method "$member" cannot replace "$ancestor", which the compiler expands at each call',
-								method.span);
-						if (!inferredPair(method, original)
-							&& !compatibleInheritedSignature(method, original, own, inherited, member))
-							fail('Method "$member" has an incompatible signature with inherited "$ancestor"',
-								method.span);
-						var kept = keptBeyond(method, original);
-						if (kept != null)
-							fail('Method "$member" may keep its argument "$kept" (@:escaping), which inherited "$ancestor" does not let it keep',
-								method.span);
-						var unscoped = unscopedBeyond(method, original);
-						if (unscoped != null)
-							fail('Method "$member" may keep its argument "$unscoped", which inherited "$ancestor" borrows only for the call (@:scoped)',
-								method.span);
-						if (method.visibility == AstVisibility.Private && original.visibility.reachable(false))
-							fail('Method "$member" cannot reduce the public visibility of inherited "$ancestor"',
-								method.span);
-					}
-				}
-				base = parent.base == null ? null : resolve(parent.base, parent.span, inherited);
-				if (parent.base != null && base != null && isToleratedSupertype(parent.base, base))
-					hasToleratedBase = true;
-			}
+	function validateInheritedMethods(decl:AstClass):Void {
+		var own = declarationSubstitutions(decl.name, decl.typeParameters);
+		var overrides = new SymbolMap<String>(), dynamicOverrides = new SymbolMap<Bool>();
+		var base = decl.base == null ? null : resolve(decl.base, decl.span, own),
+			hasToleratedBase = decl.base != null && base != null && isToleratedSupertype(decl.base, base);
+		while (base != null) {
+			var baseName = NominalInheritance.name(base);
+			if (baseName == null || !classes.exists(baseName))
+				break;
+			var parent = classes.get(baseName),
+				inherited = inheritance.substitutions(base);
 			for (method in decl.methods) {
-				var methodSym = SymbolTable.known(method.name),
-					overridden = methodSym.isNone() ? null : overrides.get(methodSym),
-					dynamicBase = !methodSym.isNone() && dynamicOverrides.exists(methodSym);
-				if (method.isOverride == true && overridden == null && !hasToleratedBase)
-					fail('Method "${decl.name}.${method.name}" is declared override but has no inherited instance method',
-						method.span);
-				if (dynamicBase && method.isOverride != true)
-					fail('Field ${method.name} should be declared with \'override\' since it is inherited from superclass $overridden',
-						method.span);
-				if (dynamicBase && method.isInline == true
-					|| overridden != null && !dynamicBase && method.isDynamic == true)
-					fail('Field ${method.name} has different property access than in superclass', method.span);
+				if (method.name == "new")
+					continue;
+				for (original in parent.methods) {
+					if (method.name != original.name || method.isStatic && original.isStatic)
+						continue;
+					// The inherited method's signature is a fact of its own, which this comparison reads.
+					var recorder = reads;
+					if (recorder != null && recorder.recording)
+						recorder.readMember(FactAspect.Signature, baseName, original.name);
+					var methodSym = SymbolTable.intern(method.name);
+					if (!overrides.exists(methodSym))
+						overrides.set(methodSym, baseName);
+					if (original.isDynamic == true)
+						dynamicOverrides.set(methodSym, true);
+					var member = decl.name + "." + method.name,
+						ancestor = baseName + "." + original.name;
+					if (method.isStatic != original.isStatic)
+						fail('Method "$member" conflicts with inherited "$ancestor": static and instance methods cannot share a slot',
+							method.span);
+					if (IntrinsicMembers.isMember(ancestor, original))
+						fail('Method "$member" cannot replace "$ancestor", which the compiler expands at each call',
+							method.span);
+					if (!inferredPair(method, original)
+						&& !compatibleInheritedSignature(method, original, own, inherited, member))
+						fail('Method "$member" has an incompatible signature with inherited "$ancestor"',
+							method.span);
+					var kept = keptBeyond(method, original);
+					if (kept != null)
+						fail('Method "$member" may keep its argument "$kept" (@:escaping), which inherited "$ancestor" does not let it keep',
+							method.span);
+					var unscoped = unscopedBeyond(method, original);
+					if (unscoped != null)
+						fail('Method "$member" may keep its argument "$unscoped", which inherited "$ancestor" borrows only for the call (@:scoped)',
+							method.span);
+					if (method.visibility == AstVisibility.Private && original.visibility.reachable(false))
+						fail('Method "$member" cannot reduce the public visibility of inherited "$ancestor"',
+							method.span);
+				}
 			}
+			base = parent.base == null ? null : resolve(parent.base, parent.span, inherited);
+			if (parent.base != null && base != null && isToleratedSupertype(parent.base, base))
+				hasToleratedBase = true;
+		}
+		for (method in decl.methods) {
+			var methodSym = SymbolTable.known(method.name),
+				overridden = methodSym.isNone() ? null : overrides.get(methodSym),
+				dynamicBase = !methodSym.isNone() && dynamicOverrides.exists(methodSym);
+			if (method.isOverride == true && overridden == null && !hasToleratedBase)
+				fail('Method "${decl.name}.${method.name}" is declared override but has no inherited instance method',
+					method.span);
+			if (dynamicBase && method.isOverride != true)
+				fail('Field ${method.name} should be declared with \'override\' since it is inherited from superclass $overridden',
+					method.span);
+			if (dynamicBase && method.isInline == true
+				|| overridden != null && !dynamicBase && method.isDynamic == true)
+				fail('Field ${method.name} has different property access than in superclass', method.span);
 		}
 	}
 

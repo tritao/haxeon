@@ -530,53 +530,59 @@ class ProgramTyper implements DeclarationTypeTable.DeclarationTyping {
 					main.span));
 		}
 		function typeEnumDecl(enumDecl:compiler.syntax.Ast.AstEnum):TypedEnum
-			return session.typeDeclaration(enumDecl.name, enumDecl.span.file.origin.path, NO_METHODS, () -> ({
-				name: enumDecl.name,
-				isRecursive: session.enumRepresentations.isRecursive(enumDecl.name),
-				equatable: DeclaredConformance.has(session,
-					TInstance(NominalKind.Enum, DeclarationId.of(enumDecl.name), []),
-					StdlibNames.EQUATABLE),
-				hashable: DeclaredConformance.has(session,
-					TInstance(NominalKind.Enum, DeclarationId.of(enumDecl.name), []),
-					StdlibNames.HASHABLE),
-				metadata: enumDecl.metadata,
-				cases: [for (caseDecl in enumDecl.cases)
-					{
-						name: caseDecl.name,
-						metadata: caseDecl.metadata,
-						params: [
-							for (param in caseDecl.params)
-								session.representation.enumStorageType(enumDecl.typeParameters, param,
-								TInstance(NominalKind.Enum, DeclarationId.of(enumDecl.name), []))
-						],
-						span: caseDecl.span
-					}],
-				span: enumDecl.span
-			}:TypedEnum));
+			return session.typeDeclaration(enumDecl.name, enumDecl.span.file.origin.path, NO_METHODS, () -> {
+				session.declarations.checkEnum(enumDecl);
+				return ({
+					name: enumDecl.name,
+					isRecursive: session.enumRepresentations.isRecursive(enumDecl.name),
+					equatable: DeclaredConformance.has(session,
+						TInstance(NominalKind.Enum, DeclarationId.of(enumDecl.name), []),
+						StdlibNames.EQUATABLE),
+					hashable: DeclaredConformance.has(session,
+						TInstance(NominalKind.Enum, DeclarationId.of(enumDecl.name), []),
+						StdlibNames.HASHABLE),
+					metadata: enumDecl.metadata,
+					cases: [for (caseDecl in enumDecl.cases)
+						{
+							name: caseDecl.name,
+							metadata: caseDecl.metadata,
+							params: [
+								for (param in caseDecl.params)
+									session.representation.enumStorageType(enumDecl.typeParameters, param,
+									TInstance(NominalKind.Enum, DeclarationId.of(enumDecl.name), []))
+							],
+							span: caseDecl.span
+						}],
+					span: enumDecl.span
+				}:TypedEnum);
+			});
 		function typeInterfaceDecl(interfaceDecl:compiler.syntax.Ast.AstInterface):TypedInterface
 			return session.typeDeclaration(interfaceDecl.name, interfaceDecl.span.file.origin.path,
-				interfaceDecl.methods, () -> ({
-					name: interfaceDecl.name,
-					bases: [
-						for (base in interfaceDecl.bases)
-							if (!StructProperties.isConstraintSyntax(base)
-							&& session.interfaceDecls.exists(BodyTyper.inheritanceName(base)))
-							BodyTyper.inheritanceName(base)
-					],
-					methods: [for (method in interfaceDecl.methods) if (method.isDynamic != true)
-						{
-							name: method.name,
-							arguments: [
-								for (argument in method.arguments)
-									session.representation.resolveMethodArgument(TInstance(NominalKind.Interface,
-									DeclarationId.of(interfaceDecl.name),
-									[for (_ in interfaceDecl.typeParameters) TDynamic]),
-									interfaceDecl.name, argument)
-									.physical
-							],
-							result: erasureType(interfaceDecl, method.result, method.span)
-						}]
-				}:TypedInterface));
+				interfaceDecl.methods, () -> {
+					session.declarations.checkInterface(interfaceDecl);
+					return ({
+						name: interfaceDecl.name,
+						bases: [
+							for (base in interfaceDecl.bases)
+								if (!StructProperties.isConstraintSyntax(base)
+								&& session.interfaceDecls.exists(BodyTyper.inheritanceName(base)))
+								BodyTyper.inheritanceName(base)
+						],
+						methods: [for (method in interfaceDecl.methods) if (method.isDynamic != true)
+							{
+								name: method.name,
+								arguments: [
+									for (argument in method.arguments)
+										session.representation.resolveMethodArgument(TInstance(NominalKind.Interface,
+										DeclarationId.of(interfaceDecl.name),
+										[for (_ in interfaceDecl.typeParameters) TDynamic]),
+										interfaceDecl.name, argument)
+										.physical
+								],
+								result: erasureType(interfaceDecl, method.result, method.span)
+							}]
+					}:TypedInterface);
+				});
 		var lazyPartial = partialKept && semantic.isLazy;
 		var unkeptInterfaces:Array<TypedInterface> = [];
 		var typedEnums = ProgramTyperReuse.mergeEnums(program.enums, keptTyped, partialKept, lazyPartial,
@@ -1975,6 +1981,8 @@ class ProgramTyper implements DeclarationTypeTable.DeclarationTyping {
 			return typeClassDeclaration(classDecl, selected, deferMethodBodies, specialization, fieldUnits);
 		// The declaration's record is of the declaration alone: its methods' bodies are units of their own, typed after it.
 		var typed = session.typeDeclaration(classDecl.name, classDecl.span.file.origin.path, classDecl.methods, () -> {
+			// A record of a declaration always has what its checks read: analysis made them under this unit, or they are made here.
+			session.declarations.checkClass(classDecl);
 			readInherited(classDecl);
 			return typeClassDeclaration(classDecl, selected, true, null, fieldUnits);
 		});
