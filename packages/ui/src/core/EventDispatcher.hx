@@ -365,11 +365,12 @@ class EventDispatcher {
 	}
 
 	internal function scroll(x:Float, y:Float, deltaX:Float, deltaY:Float,
-			modifiers:UiModifier = UiModifier.empty()):Void {
+			modifiers:UiModifier = UiModifier.empty(),
+			source:NativeKitTypes.ScrollSource = NativeKitTypes.ScrollSource.Unknown):Void {
 		var path = hitPath(x, y);
 		if (path.length > 0 && pathHasHandler(path, path.length - 1, UiEventKind.Scroll)) dispatchPath(path,
 			UiEvent(UiEventKind.Scroll, path[path.length - 1].id, x, y, deltaX, deltaY, 0, UiKey.Unknown,
-			modifiers));
+			modifiers, null, UiEventData.Scroll(source)));
 	}
 
 	internal function key(kind:UiEventKind, key:UiKey, modifiers:UiModifier = UiModifier.empty(),

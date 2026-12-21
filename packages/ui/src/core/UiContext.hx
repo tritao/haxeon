@@ -1421,12 +1421,13 @@ class UiContext implements Disposable {
 		events.setPointerCaptureHandler(handler);
 	}
 
-	/** Reports a scroll of (`deltaX`, `deltaY`) with the pointer at (`x`, `y`). */
+	/** Reports a scroll of (`deltaX`, `deltaY`) with the pointer at (`x`, `y`) by a device of kind `source`. */
 	public function scroll(x:Float, y:Float, deltaX:Float, deltaY:Float,
-			modifiers:UiModifier = UiModifier.empty()):Void {
+			modifiers:UiModifier = UiModifier.empty(),
+			source:NativeKitTypes.ScrollSource = NativeKitTypes.ScrollSource.Unknown):Void {
 		ensureLive();
 		updateModifiers(modifiers);
-		events.scroll(x, y, deltaX, deltaY, modifiers);
+		events.scroll(x, y, deltaX, deltaY, modifiers, source);
 	}
 
 	/**

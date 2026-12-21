@@ -1,5 +1,6 @@
 package haxeon.ui.core;
 
+import nativekit.ffi.NativeKitTypes.ScrollSource;
 import nativekit.ffi.NativeKitTypes.TouchTool;
 
 /** Routed event shared by capture, target, and bubble handlers. */
@@ -46,7 +47,10 @@ class UiEvent {
 	/** For `TextInput`, the text typed; for `TextEdit`, the input method's text being composed. */
 	public final text:Null<String>;
 
-	/** Details particular to the kind: touch for touch input, the composition for `TextEdit`, the request for accessibility. */
+	/**
+	 * Details particular to the kind: touch for touch input, the scrolling device for `Scroll`, the composition for
+	 * `TextEdit`, the request for accessibility.
+	 */
 	public final data:Null<UiEventData>;
 	/** Viewport coordinates retained under the explicit global names. */
 	public var globalX:Float {
@@ -178,6 +182,16 @@ class UiEvent {
 		pointerReleaseRequested = false;
 	}
 
+	/**
+	 * For `Scroll`, the kind of device that scrolled: a touchpad scrolls continuously by finger, a mouse wheel by notches.
+	 * `Unknown` when the platform cannot tell and for every other kind of event.
+	 */
+	public function scrollSource():ScrollSource
+		return switch data {
+			case Scroll(source): source;
+			default: ScrollSource.Unknown;
+		};
+
 	/** How many steps an accessibility increment or decrement asks for: its request's granularity, at least one. */
 	public function accessibilitySteps():Int
 		return switch data {
@@ -271,6 +285,9 @@ enum UiEventKind {
 enum UiEventData {
 	/** Touch or pen input: the tool, its pressure and tilt. */
 	Touch(touch:UiTouchData);
+
+	/** For `Scroll`, the kind of device that scrolled. */
+	Scroll(source:ScrollSource);
 
 	/** For `TextEdit`, the input method's composition. */
 	Composition(edit:haxeon.platform.input.TextEdit);

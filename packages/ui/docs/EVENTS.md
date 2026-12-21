@@ -1,8 +1,10 @@
 # Events
 
 `UiEvent.kind` is the closed `UiEventKind` enum, and `UiEvent.data` is a `UiEventData` case for the kinds that carry more
-than the event's fields: `Touch` for touch and pen input, `Composition` for `TextEdit`, and `Accessibility` for
-accessibility requests. A handler matches the case it expects; there is no untyped payload.
+than the event's fields: `Touch` for touch and pen input, `Scroll` for the kind of device that scrolled, `Composition`
+for `TextEdit`, and `Accessibility` for accessibility requests. A handler matches the case it expects; there is no
+untyped payload. `UiEvent.scrollSource()` reads the scrolling device directly: `Continuous` for a touchpad or touch
+screen, `Wheel` for a notched wheel, and `Unknown` when the platform cannot tell (Android, and most browsers).
 
 ## Phases
 

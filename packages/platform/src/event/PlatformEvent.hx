@@ -15,6 +15,7 @@ import nativekit.ffi.NativeKitTypes.Modifiers;
 import nativekit.ffi.NativeKitTypes.NavigationError;
 import nativekit.ffi.NativeKitTypes.PointerButton;
 import nativekit.ffi.NativeKitTypes.Result as NativeResult;
+import nativekit.ffi.NativeKitTypes.ScrollSource;
 import nativekit.ffi.NativeKitTypes.TouchAction;
 import nativekit.ffi.NativeKitTypes.TouchTool;
 import nativekit.ffi.NativeKitTypes.WindowStateFlags;
@@ -91,8 +92,8 @@ enum PlatformEvent {
 	PointerButton(source:Handle, button:PointerButton, action:InputAction,
 		modifiers:Modifiers, x:Float, y:Float);
 
-	/** The wheel or trackpad scrolled. */
-	PointerScroll(source:Handle, x:Float, y:Float);
+	/** The wheel or trackpad scrolled; `device` says which kind of device, when the platform can tell. */
+	PointerScroll(source:Handle, x:Float, y:Float, device:ScrollSource);
 
 	/** The pointer entered or left a window. */
 	PointerEnter(source:Handle, entered:Bool);

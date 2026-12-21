@@ -2516,6 +2516,23 @@ interface NativeKit @target("portable") @library("nativekit") {
 		NK_PENDING = 1;
 	}
 	/**
+	 * Kind of device that produced a scroll.
+	 */
+	enum nk_scroll_source : u32 {
+		/**
+		 * The platform did not say which kind of device scrolled.
+		 */
+		NK_SCROLL_SOURCE_UNKNOWN = 0;
+		/**
+		 * A wheel that turns in notches, scrolling by fixed steps.
+		 */
+		NK_SCROLL_SOURCE_WHEEL = 1;
+		/**
+		 * A touchpad, touchscreen or other device that scrolls continuously by finger movement.
+		 */
+		NK_SCROLL_SOURCE_CONTINUOUS = 2;
+	}
+	/**
 	 * Reference point used by nk_resource_seek().
 	 */
 	enum nk_seek_origin : u32 {
@@ -6030,6 +6047,14 @@ interface NativeKit @target("portable") @library("nativekit") {
 		 * Vertical scroll delta in logical pixels; smooth devices may report fractional values.
 		 */
 		y: f64;
+		/**
+		 * Kind of device that scrolled.
+		 */
+		source: nk_scroll_source;
+		/**
+		 * Reserved for future use; initialize to zero.
+		 */
+		reserved: u32;
 	}
 	/**
 	 * Header at the start of NK_EVENT_SHARE_RECEIVED data.

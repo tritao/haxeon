@@ -18,6 +18,7 @@ import std.time.Instant;
     `{"type":"tap","x","y"}` is begin and end 60 ms apart; `{"type":"drag","x","y","dx","dy","ms":200}` is begin at
     (x,y), moves every 16 ms, end at (x+dx,y+dy) after `ms` (a short `ms` makes a fling); `{"type":"back"}` is the system
     Back request (`backHandler`); `{"type":"resize","width","height"}` sets the window's logical size (fold, unfold).
+    `{"type":"scroll","dx","dy","source":"wheel"|"continuous"}` scrolls; without `source` the device is unknown.
     `type` is an alias of `kind` for every event.
     Delayed events retain their original deadlines, so overload remains measurable. */
 internal class ScriptedInput {
@@ -75,7 +76,14 @@ internal class ScriptedInput {
 			case "down", "up":
 				add(at, Button(kind == "down", number(item, "x", kind), number(item, "y", kind)));
 			case "scroll":
-				add(at, ScrollBy(number(item, "dx", kind), number(item, "dy", kind)));
+				var sourceValue = item.field("source");
+				var source = switch sourceValue == null || sourceValue.match(Null) ? null : sourceValue.asText() {
+					case null: NativeKitTypes.ScrollSource.Unknown;
+					case "wheel": NativeKitTypes.ScrollSource.Wheel;
+					case "continuous": NativeKitTypes.ScrollSource.Continuous;
+					case _: throw Exception("Scroll source must be wheel or continuous");
+				}
+				add(at, ScrollBy(number(item, "dx", kind), number(item, "dy", kind), source));
 			case "key":
 				add(at, Keystroke(integer(item, "key", kind, null), integer(item, "modifiers", kind, 0)));
 			case "text":
@@ -203,10 +211,10 @@ internal class ScriptedInput {
 				pump.dispatch(PointerButton(source, NativeKitTypes.PointerButton.Left,
 					down ? InputAction.Press : InputAction.Release, NativeKitTypes.Modifiers.empty(), x, y));
 				if (after != null) after(started.elapsed());
-			case ScrollBy(dx, dy):
+			case ScrollBy(dx, dy, device):
 				if (before != null) before(scheduledAt);
 				var started = Instant.now();
-				pump.dispatch(PointerScroll(source, dx, dy));
+				pump.dispatch(PointerScroll(source, dx, dy, device));
 				if (after != null) after(started.elapsed());
 			case TouchAt(action, x, y, id):
 				var pressure = action == NativeKitTypes.TouchAction.End || action == NativeKitTypes.TouchAction.Cancel
@@ -249,7 +257,7 @@ internal class ScriptedInput {
 private enum ScriptedEvent {
 	PointerTo(x:Float, y:Float);
 	Button(down:Bool, x:Float, y:Float);
-	ScrollBy(dx:Float, dy:Float);
+	ScrollBy(dx:Float, dy:Float, source:NativeKitTypes.ScrollSource);
 	Keystroke(key:Int, modifiers:Int);
 	TypeText(text:String);
 	Checkpoint(label:String);

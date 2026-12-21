@@ -1924,6 +1924,7 @@ class FrameworkSmoke {
 		var bubbled = 0;
 		var captured = 0;
 		var scrollEvents = 0;
+		var scrollSource = NativeKitTypes.ScrollSource.Unknown;
 		var keyEvents = 0;
 		var repeatEvents = 0;
 		var hoverEnters = 0;
@@ -2018,8 +2019,9 @@ class FrameworkSmoke {
 		if (!buttonNode.id.equals(initialId) || context.focus.focusedId == null
 			|| !context.focus.focusedId.equals(initialId)) return 6;
 
-		buttonNode.on(UiEventKind.Scroll, _ -> {
+		buttonNode.on(UiEventKind.Scroll, event -> {
 			scrollEvents++;
+			scrollSource = event.scrollSource();
 		});
 		buttonNode.on(UiEventKind.KeyDown, event -> {
 			if (event.key == UiKey.Enter && event.scancode == 28) keyEvents++;
@@ -2083,7 +2085,9 @@ class FrameworkSmoke {
 		if (input.consume(PointerMove(new Handle(18), 4.0, 4.0))) return 12;
 		if (!input.consume(PointerMove(source, 4.0, 4.0)) || hoverEnters != 0 || !input.consume(PointerScroll(source,
 			1.5,
-			-24.0)) || scrollEvents != 1) return 13;
+			-24.0,
+			NativeKitTypes.ScrollSource.Continuous)) || scrollEvents != 1
+			|| scrollSource != NativeKitTypes.ScrollSource.Continuous) return 13;
 		input.coordinateScale = 2;
 		var scaledBounds = buttonNode.globalBounds();
 		var scaledX = (scaledBounds.x + scaledBounds.width * 0.75) * 2;
@@ -2224,7 +2228,7 @@ class FrameworkSmoke {
 			InputAction.Press,
 			nativekit.ffi.NativeKitTypes.Modifiers.empty()));
 		input.consume(PointerMove(source, 4.0, 4.0));
-		input.consume(PointerScroll(source, 0, -40));
+		input.consume(PointerScroll(source, 0, -40, NativeKitTypes.ScrollSource.Wheel));
 		if (moveModifiers != UiModifier.Shift
 			|| wheelModifiers != UiModifier.Shift)
 			throw new Exception("modifier press must affect subsequent move and wheel events");
@@ -2238,7 +2242,7 @@ class FrameworkSmoke {
 			0,
 			InputAction.Release,
 			nativekit.ffi.NativeKitTypes.Modifiers.Shift));
-		input.consume(PointerScroll(source, 0, -40));
+		input.consume(PointerScroll(source, 0, -40, NativeKitTypes.ScrollSource.Wheel));
 		if (wheelModifiers != UiModifier.Shift)
 			throw new Exception("releasing one Shift must preserve the other Shift");
 		input.consume(Key(source,
@@ -2246,7 +2250,7 @@ class FrameworkSmoke {
 			0,
 			InputAction.Release,
 			nativekit.ffi.NativeKitTypes.Modifiers.Shift));
-		input.consume(PointerScroll(source, 0, -40));
+		input.consume(PointerScroll(source, 0, -40, NativeKitTypes.ScrollSource.Wheel));
 		if (!wheelModifiers.isEmpty()) throw new Exception("modifier release snapshot must not leave Shift stuck");
 		input.consume(Key(source,
 			nativekit.ffi.NativeKitTypes.Key.A,
@@ -2263,7 +2267,7 @@ class FrameworkSmoke {
 			!= (UiModifier.Control | UiModifier.Alt))
 			throw new Exception("foreign window must not change pointer modifiers");
 		input.consume(WindowStateChanged(source, nativekit.ffi.NativeKitTypes.WindowStateFlags.empty()));
-		input.consume(PointerScroll(source, 0, -40));
+		input.consume(PointerScroll(source, 0, -40, NativeKitTypes.ScrollSource.Wheel));
 		if (!wheelModifiers.isEmpty()) throw new Exception("focus loss must clear pointer modifiers");
 		input.consume(Key(source,
 			nativekit.ffi.NativeKitTypes.Key.LeftControl,
@@ -2271,7 +2275,7 @@ class FrameworkSmoke {
 			InputAction.Press,
 			nativekit.ffi.NativeKitTypes.Modifiers.empty()));
 		input.detach();
-		input.consume(PointerScroll(source, 0, -40));
+		input.consume(PointerScroll(source, 0, -40, NativeKitTypes.ScrollSource.Wheel));
 		if (!wheelModifiers.isEmpty()) throw new Exception("detach must clear pointer modifiers");
 		var sameTargetHandlers = 0;
 		var immediateTargetHandlers = 0;

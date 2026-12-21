@@ -158,9 +158,9 @@ internal class NativeInputAdapter {
 					context.pointerUp(x / coordinateScale, y / coordinateScale, button.rawValue,
 						UiModifier.fromRaw(modifiers.rawValue));
 				action == InputAction.Press || action == InputAction.Release;
-			case PointerScroll(eventSource, deltaX, deltaY) if (matches(eventSource)):
+			case PointerScroll(eventSource, deltaX, deltaY, device) if (matches(eventSource)):
 				context.scroll(pointerX / coordinateScale, pointerY / coordinateScale, deltaX / coordinateScale,
-					deltaY / coordinateScale, pointerModifiers);
+					deltaY / coordinateScale, pointerModifiers, device);
 				true;
 			case PointerEnter(eventSource, entered) if (matches(eventSource)):
 				if (!entered)
