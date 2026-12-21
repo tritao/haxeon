@@ -31,8 +31,101 @@ import haxeon.ui.widgets.text.Text;
  * and modifier keys alone keep waiting. A chord another command in the same
  * scope used is moved to this one, and the panel says so.
  */
-class ShortcutsPanel implements View implements Observable {
+struct ShortcutsPanel implements View implements Equatable {
+	/** The commands' shortcuts and the user's search and recording, kept by the caller while the panel shows. */
+	public final controller:Shared<ShortcutsPanelController>;
 
+	/** Width of each row's shortcut button. */
+	public final shortcutWidth:Float;
+
+	/** A panel over `controller`. */
+	public function new(controller:ShortcutsPanelController, shortcutWidth:Float = 240.0) {
+		this.controller = Shared(controller);
+		this.shortcutWidth = shortcutWidth;
+	}
+
+	public function build(context:BuildContext):ViewRoot {
+		var panel = controller.value;
+		var searchStyle = LayoutStyle();
+		searchStyle.width = LayoutAxis.grow();
+		var rows:Array<Keyed> = [];
+		for (group in panel.groups()) {
+			var headingStyle = LayoutStyle();
+			headingStyle.padding = Insets(0.0, 10.0, 0.0, 2.0);
+			rows.push(Keyed("group:" + group.name,
+				Text(SettingDefinition.labelFor(group.name), headingStyle)));
+			for (id in group.ids)
+				rows.push(Keyed("command:" + id, row(panel, id)));
+		}
+		if (rows.length == 0)
+			rows.push(Keyed("empty", Text("No commands match \"" + panel.filter + "\".")));
+		var listStyle = LayoutStyle {
+			width = LayoutAxis.grow(),
+			height = LayoutAxis.fit(),
+			direction = LayoutDirection.TopToBottom,
+			childGap = 2.0,
+			padding = Insets(4.0, 0.0, 12.0, 8.0)
+		};
+		var scrollStyle = fill();
+		var children:Array<Keyed> = [
+			Keyed("filter",
+				SearchField(panel.filter, panel.setFilter, searchStyle, "Filter by name or shortcut")),
+			Keyed("list",
+				ScrollView(Column(rows, listStyle), scrollStyle))
+		];
+		var notice = panel.notice;
+		if (notice != null)
+			children.push(Keyed("notice", Text(notice)));
+		var columnStyle = fill();
+		columnStyle.childGap = 8.0;
+		columnStyle.padding = Insets(0.0, 8.0, 0.0, 0.0);
+		return Column(children, columnStyle).build(context);
+	}
+
+	function row(panel:ShortcutsPanelController, id:String):View {
+		var labelStyle = LayoutStyle();
+		labelStyle.width = LayoutAxis.grow();
+		var label = panel.labelOf(id);
+		var children:Array<Keyed> = [Keyed("label", Text(label, labelStyle))];
+		var recording = panel.recordingId == id;
+		var captureStyle = LayoutStyle();
+		captureStyle.width = LayoutAxis.fixed(shortcutWidth);
+		var capture = Button(recording ? "Press a shortcut... (Esc cancels)" : panel.shortcutText(id), captureStyle,
+			() -> panel.record(id));
+		children.push(Keyed("capture", ShortcutCapture(capture, recording, panel)));
+		var commands = panel.bindings.commands;
+		if (commands.hasCustomShortcuts(id))
+			children.push(Keyed("reset", IconButton(IconName.Reset,
+				"Reset " + label + " to its default shortcut", () -> panel.reset(id))));
+		if (commands.shortcutsFor(id).length > 0)
+			children.push(Keyed("clear", IconButton(IconName.Close,
+				"Remove the shortcuts of " + label, () -> panel.clear(id))));
+		var rowStyle = LayoutStyle {
+			width = LayoutAxis.grow(),
+			height = LayoutAxis.fit(),
+			direction = LayoutDirection.LeftToRight,
+			childAlignY = LayoutAlignmentY.Center,
+			childGap = 8.0,
+			padding = Insets(12.0, 0.0, 0.0, 0.0)
+		};
+		return Row(children, rowStyle);
+	}
+
+	static function fill():LayoutStyle {
+		var style = LayoutStyle {
+			width = LayoutAxis.grow(),
+			height = LayoutAxis.grow(),
+			direction = LayoutDirection.TopToBottom
+		};
+		return style;
+	}
+}
+
+/**
+ * What a `ShortcutsPanel` edits and where the user is in it: the bindings, the search, the command waiting for a chord and
+ * the last notice. Keep one for as long as the panel shows; every change calls `onChanged` so the host rebuilds.
+ */
+class ShortcutsPanelController implements Observable {
 	/** The commands' shortcuts, which the panel edits. */
 	public final bindings:ShortcutBindings;
 
@@ -45,17 +138,14 @@ class ShortcutsPanel implements View implements Observable {
 
 	/** Called after every change of the panel's state, so the host rebuilds. */
 	public final onChanged:Null<Void->Void>;
-	/** Width of each row's shortcut button. */
-	public final shortcutWidth:Float;
 
-	/** A panel editing `bindings`. */
-	public function new(bindings:ShortcutBindings, ?onChanged:Void->Void, shortcutWidth:Float = 240.0) {
+	/** A controller editing `bindings`. */
+	public function new(bindings:ShortcutBindings, ?onChanged:Void->Void) {
 		this.bindings = bindings;
 		filter = "";
 		recordingId = null;
 		notice = null;
 		this.onChanged = onChanged;
-		this.shortcutWidth = shortcutWidth;
 	}
 
 	/** Filters the commands by name or shortcut. */
@@ -150,70 +240,8 @@ class ShortcutsPanel implements View implements Observable {
 		return result;
 	}
 
-	public function build(context:BuildContext):ViewRoot {
-		var searchStyle = LayoutStyle();
-		searchStyle.width = LayoutAxis.grow();
-		var rows:Array<Keyed> = [];
-		for (group in groups()) {
-			var headingStyle = LayoutStyle();
-			headingStyle.padding = Insets(0.0, 10.0, 0.0, 2.0);
-			rows.push(Keyed("group:" + group.name,
-				Text(SettingDefinition.labelFor(group.name), headingStyle)));
-			for (id in group.ids)
-				rows.push(Keyed("command:" + id, row(id)));
-		}
-		if (rows.length == 0)
-			rows.push(Keyed("empty", Text("No commands match \"" + filter + "\".")));
-		var listStyle = LayoutStyle {
-			width = LayoutAxis.grow(),
-			height = LayoutAxis.fit(),
-			direction = LayoutDirection.TopToBottom,
-			childGap = 2.0,
-			padding = Insets(4.0, 0.0, 12.0, 8.0)
-		};
-		var scrollStyle = fill();
-		var children:Array<Keyed> = [
-			Keyed("filter",
-				SearchField(filter, setFilter, searchStyle, "Filter by name or shortcut")),
-			Keyed("list",
-				ScrollView(Column(rows, listStyle), scrollStyle))
-		];
-		if (notice != null)
-			children.push(Keyed("notice", Text(notice)));
-		var columnStyle = fill();
-		columnStyle.childGap = 8.0;
-		columnStyle.padding = Insets(0.0, 8.0, 0.0, 0.0);
-		return Column(children, columnStyle).build(context);
-	}
-
-	function row(id:String):View {
-		var labelStyle = LayoutStyle();
-		labelStyle.width = LayoutAxis.grow();
-		var children:Array<Keyed> = [Keyed("label", Text(labelOf(id), labelStyle))];
-		var recording = recordingId == id;
-		var captureStyle = LayoutStyle();
-		captureStyle.width = LayoutAxis.fixed(shortcutWidth);
-		var capture = Button(recording ? "Press a shortcut... (Esc cancels)" : shortcutText(id), captureStyle,
-			() -> record(id));
-		children.push(Keyed("capture", ShortcutCapture(capture, recording, this)));
-		if (bindings.commands.hasCustomShortcuts(id))
-			children.push(Keyed("reset", IconButton(IconName.Reset,
-				"Reset " + labelOf(id) + " to its default shortcut", () -> reset(id))));
-		if (bindings.commands.shortcutsFor(id).length > 0)
-			children.push(Keyed("clear", IconButton(IconName.Close,
-				"Remove the shortcuts of " + labelOf(id), () -> clear(id))));
-		var rowStyle = LayoutStyle {
-			width = LayoutAxis.grow(),
-			height = LayoutAxis.fit(),
-			direction = LayoutDirection.LeftToRight,
-			childAlignY = LayoutAlignmentY.Center,
-			childGap = 8.0,
-			padding = Insets(12.0, 0.0, 0.0, 0.0)
-		};
-		return Row(children, rowStyle);
-	}
-
-	function labelOf(id:String):String {
+	/** The command's label, or its ID when it has none. */
+	public function labelOf(id:String):String {
 		var command = bindings.commands.get(id);
 		return command == null ? id : command.label;
 	}
@@ -226,15 +254,6 @@ class ShortcutsPanel implements View implements Observable {
 	function changed():Void
 		if (onChanged != null)
 			onChanged();
-
-	static function fill():LayoutStyle {
-		var style = LayoutStyle {
-			width = LayoutAxis.grow(),
-			height = LayoutAxis.grow(),
-			direction = LayoutDirection.TopToBottom
-		};
-		return style;
-	}
 }
 
 /** Command IDs listed under one heading. */
@@ -254,10 +273,9 @@ class ShortcutGroup {
 
 /** The shortcut button, which also takes the next key press while its row is recording. */
 private struct ShortcutCapture implements View implements Equatable {
-	final panel:Shared<ShortcutsPanel>;
+	final panel:Shared<ShortcutsPanelController>;
 
-
-	public function new(final button:Button, final recording:Bool, panel:ShortcutsPanel)
+	public function new(final button:Button, final recording:Bool, panel:ShortcutsPanelController)
 		this.panel = Shared(panel);
 
 	public function build(context:BuildContext):ViewRoot {

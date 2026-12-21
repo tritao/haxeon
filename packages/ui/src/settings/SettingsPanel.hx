@@ -11,6 +11,7 @@ import haxeon.ui.core.BuildContext;
 import haxeon.ui.core.Builder;
 import haxeon.ui.core.Child;
 import haxeon.ui.core.RenderNode;
+import haxeon.ui.core.Shared;
 import haxeon.ui.core.View;
 import haxeon.ui.properties.PropertyDescriptor;
 import haxeon.ui.properties.PropertyInspector;
@@ -28,12 +29,209 @@ import haxeon.ui.widgets.text.Text;
 /**
  * Editor-settings browser: a filter and Advanced switch over a category tree,
  * with the selected category's settings in a sectioned inspector.
- *
- * Keep one panel for as long as the dialog is open; it holds the filter,
- * selection and inspector state between frames. Every state change calls
- * onChanged so the host can rebuild.
  */
-class SettingsPanel implements View implements Observable implements Disposable {
+struct SettingsPanel implements View implements Equatable {
+	/** The settings and where the user is in them, kept by the caller while the dialog is open. */
+	public final controller:Shared<SettingsPanelController>;
+
+	/** The width of the settings' label column, unless `compact`. */
+	public final labelWidth:Float;
+
+	/** Whether it lays out for a narrow window: the header stacked, and labels above their controls. */
+	public final compact:Bool;
+
+	/** A panel over `controller`. */
+	public function new(controller:SettingsPanelController, labelWidth:Float = 260.0, compact:Bool = false) {
+		this.controller = Shared(controller);
+		this.labelWidth = labelWidth;
+		this.compact = compact;
+	}
+
+	public function build(context:BuildContext):ViewRoot {
+		var panel = controller.value;
+		panel.follow();
+		var headerStyle = LayoutStyle {
+			width = LayoutAxis.grow(),
+			height = LayoutAxis.fit(),
+			direction = LayoutDirection.LeftToRight,
+			childAlignY = LayoutAlignmentY.Center,
+			childGap = 12.0
+		};
+		var searchStyle = LayoutStyle();
+		searchStyle.width = LayoutAxis.grow();
+		var searchNode:Null<ViewRoot> = null,
+			categoryNode:Null<ViewRoot> = null,
+			inspectorNode:Null<ViewRoot> = null;
+		function firstControl(node:Null<ViewRoot>):Null<haxeon.ui.core.NodeId> {
+			var first:Null<haxeon.ui.core.NodeId> = null;
+			if (node != null) node.walk((child:haxeon.ui.core.NodeInfo) -> {
+				if (first == null && child.focusable && child.enabled
+					&& !child.hasStyleClass(PropertyInspector.SectionHeaderClass)
+					&& child.styleType != "scrollbar-thumb"
+					&& child.role != haxeon.ui.semantics.Semantics.AccessibilityRole.ScrollArea) first = child.id;
+			});
+			return first;
+		}
+		function focusRegion(node:Null<ViewRoot>):Bool {
+			var target = firstControl(node);
+			return target != null && context.requestFocus(target);
+		}
+		var search = SearchField(panel.filter, panel.setFilter, searchStyle, "Filter Settings",
+			onSubmit: _ -> focusRegion(inspectorNode));
+		var headerChildren:Array<Keyed> = [
+			Keyed("filter", SettingsFocusRegion(search, node -> searchNode = node)),
+			Keyed("modified", Toggle("Modified only", panel.modifiedOnly, panel.setModifiedOnly)),
+			Keyed("advanced", Toggle("Advanced Settings", panel.showAdvanced, panel.setShowAdvanced))
+		];
+		if (compact) headerStyle.direction = LayoutDirection.TopToBottom;
+		var header:View = compact ? Column(headerChildren, headerStyle) : Row(headerChildren,
+			headerStyle);
+
+		var treeStyle = fill();
+		var tree = TreeView(panel.treeModel,
+			treeStyle,
+			null,
+			400.0,
+			panel.selectedCategory,
+			panel.treeModel.groups(),
+			panel.select);
+
+		var inspectorView:View;
+		var shown = panel.currentSections(), selected = panel.selectedCategory;
+		if (shown == null || selected == null) {
+			inspectorView = Text(panel.filter.isEmpty()
+				? (panel.modifiedOnly ? "No modified settings." : "No settings.") : "No settings match \""
+				+ panel.filter + "\".");
+		} else {
+			var inspectorStyle = fill();
+			inspectorStyle.padding = Insets(12.0, 0.0, 4.0, 0.0);
+			inspectorView = PropertyInspector(null, inspectorStyle, panel.editorRegistry,
+				shown, null, SettingsCatalog.labelOf(selected) + " settings", labelWidth: compact ? 100 : labelWidth,
+				stackedRows: compact, searchQuery: panel.filter);
+		}
+
+		var columnStyle = fill();
+		columnStyle.childGap = 8.0;
+		var children:Array<Keyed> = [
+			Keyed("header", header),
+			Keyed("body",
+				compact ? compactBody(panel, SettingsFocusRegion(inspectorView, node -> inspectorNode = node),
+				node -> categoryNode = node) : SplitView(SettingsFocusRegion(tree, node -> categoryNode = node),
+				SettingsFocusRegion(inspectorView, node -> inspectorNode = node),
+				resizableSide: SplitSide.Leading, extent: panel.treeWidth, minimumExtent: 140.0, maximumExtent: 420.0,
+				dividerVisualExtent: 1.0, style: fill(), onResize: panel.setTreeWidth)),
+			Keyed("status",
+				Text(panel.catalog.store.lastError != null
+				? panel.catalog.store.lastError
+				: (shown == null ? 0 : countDescriptors(shown)) + " settings"
+				+ " · Changes save automatically"))
+		];
+		var restart = panel.catalog.store.restartChanges();
+		if (restart.length > 0 || panel.restartOnly) {
+			var summaryStyle = LayoutStyle();
+			summaryStyle.width = LayoutAxis.grow();
+			if (restart.length > 0) children.push(Keyed("restart-summary",
+				Text("Restart required for " + restart.length + (restart.length
+				== 1 ? " changed setting: " : " changed settings: ")
+				+ [for (setting in restart) setting.label].join(", "),
+				summaryStyle,
+				null,
+				haxeon.ui.core.TextStyleOverride.paragraph(haxeon.ui.TextStyle.TextWrap.WordCharacter))));
+		}
+		if (restart.length > 0 || panel.restartOnly) children.push(Keyed("restart-action",
+			haxeon.ui.widgets.controls.Button(panel.restartOnly ? "Show all settings" : "Show changed settings",
+			null,
+			panel.restartOnly ? panel.showAllSettings : panel.showRestartChanges)));
+		children.push(Keyed("keyboard-help",
+			Text("F6 / Shift+F6: move between search, categories, and settings",
+			null,
+			context.theme.tokens.textSecondary,
+			null,
+			haxeon.ui.theme.TextRole.Caption)));
+		var keys = haxeon.ui.core.RootModifier();
+		keys.on(haxeon.ui.core.UiEvent.UiEventKind.KeyDown, event -> {
+			if (event.key == haxeon.ui.core.UiKey.F
+				&& (event.modifiers.contains(haxeon.ui.core.UiEvent.UiModifier.Control)
+				|| event.modifiers.contains(haxeon.ui.core.UiEvent.UiModifier.Super))) {
+				if (focusRegion(searchNode)) {
+					event.preventDefault();
+					event.stopPropagation();
+				}
+				return;
+			}
+			var searchRoot = searchNode;
+			var inSearch = searchRoot != null && searchRoot.contains(event.target);
+			if (inSearch && event.key == haxeon.ui.core.UiKey.Down && event.modifiers.isEmpty()) {
+				if (focusRegion(categoryNode)) {
+					event.preventDefault();
+					event.stopPropagation();
+				}
+				return;
+			}
+			if (event.key != haxeon.ui.core.UiKey.F6
+				|| !event.modifiers.remove(haxeon.ui.core.UiEvent.UiModifier.Shift).isEmpty()) return;
+			var regions = [searchNode, categoryNode, inspectorNode];
+			var index = 0;
+			for (i in 0...regions.length) {
+				var region = regions[i];
+				if (region != null && region.contains(event.target)) index = i;
+			}
+			var step = event.modifiers.contains(haxeon.ui.core.UiEvent.UiModifier.Shift) ? -1 : 1;
+			for (offset in 1...4) if (focusRegion(regions[(index + step * offset + 6) % 3])) {
+				event.preventDefault();
+				event.stopPropagation();
+				break;
+			}
+		}, UiEventPhase.Capture);
+		var root = context.build(Column(children, columnStyle), keys);
+		if (panel.focusSearchPending) {
+			var target = firstControl(searchNode);
+			if (target != null) {
+				context.requestFocusAfterLayout(target);
+				panel.focusSearchPending = false;
+			}
+		}
+		return root;
+	}
+
+	static function countDescriptors(sections:Array<PropertyInspectorSection>):Int {
+		var count = 0;
+		for (section in sections) count += section.descriptors.length;
+		return count;
+	}
+
+	function compactBody(panel:SettingsPanelController, inspector:View, escaping onCategory:ViewRoot->Void):View {
+		var options = [for (category in panel.categories()) haxeon.ui.widgets.controls.Select.SelectOption(category,
+			[for (part in category.split("/")) SettingsCatalog.labelOf(part)].join(" › ")
+			+ " (" + panel.categoryCount(category) + ")",
+			category)];
+		var children:Array<Keyed> = [];
+		var selected = panel.selectedCategory;
+		if (options.length > 0 && selected != null) children.push(Keyed("category",
+			SettingsFocusRegion(haxeon.ui.widgets.controls.Select(options, selected,
+			panel.select),
+			onCategory)));
+		children.push(Keyed("inspector", inspector));
+		var style = fill();
+		style.childGap = 8;
+		return Column(children, style);
+	}
+
+	static function fill():LayoutStyle {
+		var style = LayoutStyle {
+			width = LayoutAxis.grow(),
+			height = LayoutAxis.grow(),
+			direction = LayoutDirection.TopToBottom
+		};
+		return style;
+	}
+}
+
+/**
+ * What a `SettingsPanel` shows and where the user is in it: the filter, the switches, the selected category and the inspector's
+ * sections. Keep one for as long as the dialog is open; every change calls `onChanged` so the host rebuilds.
+ */
+class SettingsPanelController implements Observable implements Disposable {
 
 	/** The settings, their categories and their store. */
 	public final catalog:SettingsCatalog;
@@ -49,7 +247,7 @@ class SettingsPanel implements View implements Observable implements Disposable 
 
 	/** Whether only changes waiting for a restart are listed; set with `showRestartChanges`. */
 	public private(set) var restartOnly:Bool = false;
-	@:unobservable var focusSearchPending:Bool = false;
+	@:unobservable internal var focusSearchPending:Bool = false;
 	@:unobservable var storeRevision:Int = -1;
 	@:unobservable var visibleCounts:Map<String, Int> = Map();
 	/** The category shown on the right, or null when nothing matches. */
@@ -58,16 +256,11 @@ class SettingsPanel implements View implements Observable implements Disposable 
 	/** Called after every change of the panel's state, so the host rebuilds. */
 	public final onChanged:Null<Void->Void>;
 
-	/** The width of the category tree, which the user can drag. */
-	@:unobservable public var treeWidth:Float;
-	/** The width of the settings' label column, unless `compact`. */
-	public final labelWidth:Float;
+	/** The width of the category tree, which the user can drag; set with `setTreeWidth`. */
+	@:unobservable public private(set) var treeWidth:Float;
 
 	/** Which control edits each kind of setting; register the application's own here. */
 	public final editorRegistry = haxeon.ui.properties.PropertyEditorRegistry();
-
-	/** Whether it lays out for a narrow window: the header stacked, and labels above their controls. */
-	public final compact:Bool;
 
 	/** The store state where a settings panel remembers whether advanced settings are listed. */
 	static inline var AdvancedState = "settings-panel:advanced";
@@ -75,14 +268,13 @@ class SettingsPanel implements View implements Observable implements Disposable 
 	/** The store state where it remembers the selected category. */
 	static inline var CategoryState = "settings-panel:category";
 
-	@:unobservable final treeModel:SettingsTreeModel;
+	@:unobservable internal final treeModel:SettingsTreeModel;
 	@:unobservable var sections:Null<Array<PropertyInspectorSection>>;
 	@:unobservable var sectionsKey:String;
 	@:unobservable var unsubscribeStore:Null<Void->Void>;
 
-	/** A panel over the settings in `store`. */
-	public function new(store:SettingsStore, ?onChanged:Void->Void, labelWidth:Float = 260.0,
-			compact:Bool = false) {
+	/** A controller over the settings in `store`. */
+	public function new(store:SettingsStore, ?onChanged:Void->Void) {
 		catalog = SettingsCatalog(store);
 		filter = "";
 		var advanced = store.getState(AdvancedState);
@@ -93,8 +285,6 @@ class SettingsPanel implements View implements Observable implements Disposable 
 		treeModel = SettingsTreeModel();
 		sections = null;
 		sectionsKey = "";
-		this.labelWidth = labelWidth;
-		this.compact = compact;
 		refresh();
 		var saved = store.getState(CategoryState);
 		var savedCategory = saved == null ? null : saved.asText();
@@ -157,6 +347,12 @@ class SettingsPanel implements View implements Observable implements Disposable 
 		refresh();
 	}
 
+	/** Sets the width of the category tree, as the user drags its divider. */
+	public function setTreeWidth(width:Float):Void {
+		treeWidth = width;
+		changed();
+	}
+
 	/** Selects a category, or the first category under a tree group such as "interface". */
 	public function select(key:String):Void {
 		var target = treeModel.categoryFor(key);
@@ -171,7 +367,7 @@ class SettingsPanel implements View implements Observable implements Disposable 
 
 	/** How many of `category`'s settings the current filter shows. */
 	public function categoryCount(category:String):Int {
-		if (storeRevision != catalog.store.revision) refresh();
+		follow();
 		var count = visibleCounts.get(category);
 		return count == null ? 0 : count;
 	}
@@ -181,7 +377,7 @@ class SettingsPanel implements View implements Observable implements Disposable 
 	 * category, filter or switches change. Null when nothing is selected.
 	 */
 	public function currentSections():Null<Array<PropertyInspectorSection>> {
-		if (storeRevision != catalog.store.revision) refresh();
+		follow();
 		var selected = selectedCategory;
 		if (selected == null) return null;
 		var searching = !filter.trim().isEmpty() || restartOnly;
@@ -207,174 +403,10 @@ class SettingsPanel implements View implements Observable implements Disposable 
 		return current.length == 0 ? null : current;
 	}
 
-	public function build(context:BuildContext):ViewRoot {
-		if (storeRevision != catalog.store.revision) refresh();
-		var headerStyle = LayoutStyle {
-			width = LayoutAxis.grow(),
-			height = LayoutAxis.fit(),
-			direction = LayoutDirection.LeftToRight,
-			childAlignY = LayoutAlignmentY.Center,
-			childGap = 12.0
-		};
-		var searchStyle = LayoutStyle();
-		searchStyle.width = LayoutAxis.grow();
-		var searchNode:Null<ViewRoot> = null,
-			categoryNode:Null<ViewRoot> = null,
-			inspectorNode:Null<ViewRoot> = null;
-		function firstControl(node:Null<ViewRoot>):Null<haxeon.ui.core.NodeId> {
-			var first:Null<haxeon.ui.core.NodeId> = null;
-			if (node != null) node.walk((child:haxeon.ui.core.NodeInfo) -> {
-				if (first == null && child.focusable && child.enabled
-					&& !child.hasStyleClass(PropertyInspector.SectionHeaderClass)
-					&& child.styleType != "scrollbar-thumb"
-					&& child.role != haxeon.ui.semantics.Semantics.AccessibilityRole.ScrollArea) first = child.id;
-			});
-			return first;
-		}
-		function focusRegion(node:Null<ViewRoot>):Bool {
-			var target = firstControl(node);
-			return target != null && context.requestFocus(target);
-		}
-		var search = SearchField(filter, setFilter, searchStyle, "Filter Settings",
-			onSubmit: _ -> focusRegion(inspectorNode));
-		var headerChildren:Array<Keyed> = [
-			Keyed("filter", SettingsFocusRegion(search, node -> searchNode = node)),
-			Keyed("modified", Toggle("Modified only", modifiedOnly, setModifiedOnly)),
-			Keyed("advanced", Toggle("Advanced Settings", showAdvanced, setShowAdvanced))
-		];
-		if (compact) headerStyle.direction = LayoutDirection.TopToBottom;
-		var header:View = compact ? Column(headerChildren, headerStyle) : Row(headerChildren,
-			headerStyle);
-
-		var treeStyle = fill();
-		var tree = TreeView(treeModel,
-			treeStyle,
-			null,
-			400.0,
-			selectedCategory,
-			treeModel.groups(),
-			select);
-
-		var inspectorView:View;
-		var shown = currentSections(), selected = selectedCategory;
-		if (shown == null || selected == null) {
-			inspectorView = Text(filter.isEmpty()
-				? (modifiedOnly ? "No modified settings." : "No settings.") : "No settings match \"" + filter + "\".");
-		} else {
-			var inspectorStyle = fill();
-			inspectorStyle.padding = Insets(12.0, 0.0, 4.0, 0.0);
-			inspectorView = PropertyInspector(null, inspectorStyle, editorRegistry,
-				shown, null, SettingsCatalog.labelOf(selected) + " settings", labelWidth: compact ? 100 : labelWidth,
-				stackedRows: compact, searchQuery: filter);
-		}
-
-		var columnStyle = fill();
-		columnStyle.childGap = 8.0;
-		var children:Array<Keyed> = [Keyed("header", header),
-			Keyed("body",
-			compact ? compactBody(SettingsFocusRegion(inspectorView, node -> inspectorNode = node),
-			node -> categoryNode = node) : SplitView(SettingsFocusRegion(tree, node -> categoryNode = node),
-			SettingsFocusRegion(inspectorView, node -> inspectorNode = node),
-			resizableSide: SplitSide.Leading, extent: treeWidth, minimumExtent: 140.0, maximumExtent: 420.0,
-			dividerVisualExtent: 1.0, style: fill(), onResize: width -> {
-				treeWidth = width;
-				changed();
-			})),
-				Keyed("status",
-				Text(catalog.store.lastError != null
-				? catalog.store.lastError
-				: (shown == null ? 0 : countDescriptors(shown)) + " settings"
-				+ " · Changes save automatically"))];
-		var restart = catalog.store.restartChanges();
-		if (restart.length > 0 || restartOnly) {
-			var summaryStyle = LayoutStyle();
-			summaryStyle.width = LayoutAxis.grow();
-			if (restart.length > 0) children.push(Keyed("restart-summary",
-				Text("Restart required for " + restart.length + (restart.length
-				== 1 ? " changed setting: " : " changed settings: ")
-				+ [for (setting in restart) setting.label].join(", "),
-				summaryStyle,
-				null,
-				haxeon.ui.core.TextStyleOverride.paragraph(haxeon.ui.TextStyle.TextWrap.WordCharacter))));
-		}
-		if (restart.length > 0 || restartOnly) children.push(Keyed("restart-action",
-			haxeon.ui.widgets.controls.Button(restartOnly ? "Show all settings" : "Show changed settings",
-			null,
-			restartOnly ? showAllSettings : showRestartChanges)));
-		children.push(Keyed("keyboard-help",
-			Text("F6 / Shift+F6: move between search, categories, and settings",
-			null,
-			context.theme.tokens.textSecondary,
-			null,
-			haxeon.ui.theme.TextRole.Caption)));
-		var keys = haxeon.ui.core.RootModifier();
-		keys.on(haxeon.ui.core.UiEvent.UiEventKind.KeyDown, event -> {
-			if (event.key == haxeon.ui.core.UiKey.F
-				&& (event.modifiers.contains(haxeon.ui.core.UiEvent.UiModifier.Control)
-				|| event.modifiers.contains(haxeon.ui.core.UiEvent.UiModifier.Super))) {
-				if (focusRegion(searchNode)) {
-					event.preventDefault();
-					event.stopPropagation();
-				}
-				return;
-			}
-			var searchRoot = searchNode;
-			var inSearch = searchRoot != null && searchRoot.contains(event.target);
-			if (inSearch && event.key == haxeon.ui.core.UiKey.Down && event.modifiers.isEmpty()) {
-				if (focusRegion(categoryNode)) {
-					event.preventDefault();
-					event.stopPropagation();
-				}
-				return;
-			}
-			if (event.key != haxeon.ui.core.UiKey.F6
-				|| !event.modifiers.remove(haxeon.ui.core.UiEvent.UiModifier.Shift).isEmpty()) return;
-			var regions = [searchNode, categoryNode, inspectorNode];
-			var index = 0;
-			for (i in 0...regions.length) {
-				var region = regions[i];
-				if (region != null && region.contains(event.target)) index = i;
-			}
-			var step = event.modifiers.contains(haxeon.ui.core.UiEvent.UiModifier.Shift) ? -1 : 1;
-			for (offset in 1...4) if (focusRegion(regions[(index + step * offset + 6) % 3])) {
-				event.preventDefault();
-				event.stopPropagation();
-				break;
-			}
-		}, UiEventPhase.Capture);
-		var root = context.build(Column(children, columnStyle), keys);
-		if (focusSearchPending) {
-			var target = firstControl(searchNode);
-			if (target != null) {
-				context.requestFocusAfterLayout(target);
-				focusSearchPending = false;
-			}
-		}
-		return root;
-	}
-
-	static function countDescriptors(sections:Array<PropertyInspectorSection>):Int {
-		var count = 0;
-		for (section in sections) count += section.descriptors.length;
-		return count;
-	}
-
-	function compactBody(inspector:View, escaping onCategory:ViewRoot->Void):View {
-		var options = [for (category in categories()) haxeon.ui.widgets.controls.Select.SelectOption(category,
-			[for (part in category.split("/")) SettingsCatalog.labelOf(part)].join(" › ")
-			+ " (" + categoryCount(category) + ")",
-			category)];
-		var children:Array<Keyed> = [];
-		var selected = selectedCategory;
-		if (options.length > 0 && selected != null) children.push(Keyed("category",
-			SettingsFocusRegion(haxeon.ui.widgets.controls.Select(options, selected,
-			select),
-			onCategory)));
-		children.push(Keyed("inspector", inspector));
-		var style = fill();
-		style.childGap = 8;
-		return Column(children, style);
-	}
+	/** Catches up with changes to the store made since the last refresh. */
+	internal function follow():Void
+		if (storeRevision != catalog.store.revision)
+			refresh();
 
 	/** Recomputes the tree after the filter or Advanced switch changed, keeping the selection when it still matches. */
 	function refresh():Void {
@@ -388,15 +420,6 @@ class SettingsPanel implements View implements Observable implements Disposable 
 	}
 
 	function changed():Void if (onChanged != null) onChanged();
-
-	static function fill():LayoutStyle {
-		var style = LayoutStyle {
-			width = LayoutAxis.grow(),
-			height = LayoutAxis.grow(),
-			direction = LayoutDirection.TopToBottom
-		};
-		return style;
-	}
 }
 
 /**

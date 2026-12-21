@@ -57,9 +57,9 @@ class SettingsTests {
 		explicit.preserveExplicitDefault = true;
 		registry.define("editor/indentation/width", PropertyType.Int, PropertyValue.Int(4), explicit);
 		var store = new SettingsStore(registry);
-		var panel = new SettingsPanel(store);
+		var panel = new SettingsPanelController(store);
 		panel.select("editor/fonts");
-		var reopened = new SettingsPanel(store);
+		var reopened = new SettingsPanelController(store);
 		check(reopened.selectedCategory == "editor/fonts", "reopening restores the selected category");
 		panel.setFilter("whole scale");
 		var descriptor = descriptorsOf(panel)[0];
@@ -90,7 +90,7 @@ class SettingsTests {
 		registry.define("editor/fonts/fallback", PropertyType.Text, PropertyValue.Text(""), advanced);
 		registry.define("terminal/fonts/size", PropertyType.Int, PropertyValue.Int(15));
 		var store = new SettingsStore(registry);
-		var panel = new SettingsPanel(store);
+		var panel = new SettingsPanelController(store);
 		check(panel.categoryCount("editor/fonts") == 2, "category counts hide advanced settings");
 		panel.setFilter("fonts");
 		check(panel.categoryCount("editor/fonts") == 3 && panel.categoryCount("terminal/fonts") == 1,
@@ -121,7 +121,7 @@ class SettingsTests {
 		check(restarted.restartChanges().length == 0, "saved startup overrides do not request another restart");
 		restarted.reset("editor/fonts/path");
 		check(restarted.restartChanges().length == 1, "resetting a startup override to default requires a restart");
-		var resetPanel = new SettingsPanel(restarted);
+		var resetPanel = new SettingsPanelController(restarted);
 		resetPanel.showRestartChanges();
 		check(restarted.isDefault("editor/fonts/path") && descriptorsOf(resetPanel).length == 1,
 			"restart filter includes resets to defaults that modified-only would hide");
@@ -508,7 +508,7 @@ class SettingsTests {
 	/** The dialog's state: selection follows the filter, and the inspector's sections are kept while nothing changes. */
 	public static function checkPanel():Void {
 		var changes = 0;
-		var panel = new SettingsPanel(new SettingsStore(catalogRegistry()), () -> changes++);
+		var panel = new SettingsPanelController(new SettingsStore(catalogRegistry()), () -> changes++);
 		check(panel.selectedCategory == "interface/editor", "the first category starts selected");
 		var sections = shown(panel);
 		check(sections == panel.currentSections(), "the sections are kept between frames");
@@ -538,14 +538,14 @@ class SettingsTests {
 		check(shown(panel)[1].descriptors.length == 2, "and shows advanced settings");
 	}
 
-	static function shown(panel:SettingsPanel):Array<PropertyInspectorSection> {
+	static function shown(panel:SettingsPanelController):Array<PropertyInspectorSection> {
 		var sections = panel.currentSections();
 		if (sections == null)
 			throw new Exception("the panel shows no inspector");
 		return sections;
 	}
 
-	static function descriptorsOf(panel:SettingsPanel):Array<PropertyDescriptor> {
+	static function descriptorsOf(panel:SettingsPanelController):Array<PropertyDescriptor> {
 		var sections = panel.currentSections();
 		return sections == null ? [] : [for (section in sections) for (descriptor in section.descriptors) descriptor];
 	}
@@ -655,10 +655,43 @@ class SettingsTests {
 		check(junk.commands.shortcutsFor("editor.palette").length == 0, "an empty list still means unbound");
 	}
 
+	/** Each panel builds from its controller, and what the controller changes shows in the next frame. */
+	public static function checkPanelsBuild():Void {
+		scoped var runtime = haxeon.platform.app.Runtime.start();
+		var fonts = haxeon.ui.FontCollection.create();
+		fonts.addDefaultFonts();
+		var ui = new haxeon.ui.core.UiContext(null, fonts);
+		var frame = new haxeon.ui.LayoutFrame(900, 600);
+		function hasText(root:haxeon.ui.core.RenderNode, value:String):Bool {
+			var found = false;
+			root.walk(node -> if (node.text == value) found = true);
+			return found;
+		}
+		var settings = new SettingsPanelController(new SettingsStore(catalogRegistry()));
+		var none = "No settings match \"nothing matches this\".";
+		var root = ui.submit(new SettingsPanel(settings), frame);
+		check(hasText(root, "F6 / Shift+F6: move between search, categories, and settings") && !hasText(root, none),
+			"the settings panel builds");
+		settings.setFilter("nothing matches this");
+		check(hasText(ui.submit(new SettingsPanel(settings), frame), none),
+			"the settings panel shows its controller's filter");
+		settings.dispose();
+		var shortcuts = new ShortcutsPanelController(new ShortcutBindings(sampleCommands([]),
+			new SettingsStore(sampleRegistry())));
+		check(hasText(ui.submit(new ShortcutsPanel(shortcuts), frame), "Save"),
+			"the shortcuts panel lists the commands");
+		shortcuts.setFilter("zzz");
+		check(hasText(ui.submit(new ShortcutsPanel(shortcuts), frame), "No commands match \"zzz\"."),
+			"the shortcuts panel shows its controller's filter");
+		ui.dispose();
+		fonts.dispose();
+	}
+
 	public static function checkShortcutsPanel():Void {
 		var log:Array<String> = [];
 		var changes = 0;
-		var panel = new ShortcutsPanel(new ShortcutBindings(sampleCommands(log), new SettingsStore(sampleRegistry())),
+		var panel = new ShortcutsPanelController(new ShortcutBindings(sampleCommands(log),
+			new SettingsStore(sampleRegistry())),
 			() -> changes++);
 		var groups = panel.groups();
 		check([for (group in groups) group.name].join(",") == "editor,scene,viewport",
@@ -744,3 +777,9 @@ class SettingsTests {
 
 @:test function shortcutsPanel():Void
 	SettingsTests.checkShortcutsPanel();
+
+// Starts a NativeKit runtime; a Wasm test run has no native libraries.
+#if !wasm
+@:test function panelsBuild():Void
+	SettingsTests.checkPanelsBuild();
+#end
