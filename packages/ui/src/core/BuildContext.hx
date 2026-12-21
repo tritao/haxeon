@@ -1387,18 +1387,7 @@ class BuildContext {
 		if (previous.capturedSheets != scopedSheets && !StyleScope.same(previous.capturedSheets, scopedSheets))
 			return "style-sheets";
 		// The comparison pairs the handlers of the two descriptions; the caller has a kept body adopt them.
-		var outer = HandlerPairs.recording;
-		handlerPairs.clear();
-		HandlerPairs.recording = handlerPairs;
-		var same = try sameInputs(previous.component, component) catch (error:Exception) {
-			HandlerPairs.recording = outer;
-			throw error;
-		};
-		HandlerPairs.recording = outer;
-		if (!same) {
-			handlerPairs.clear();
-			return "inputs";
-		}
+		if (!pairedInputs(previous.component, component)) return "inputs";
 		if (!handlerPairs.consistent(buildSerial, previous.identityId)) {
 			handlerPairs.clear();
 			return "shared-handler";
@@ -1462,6 +1451,33 @@ class BuildContext {
 	 * Whether `next` describes what `previous` did: by value when both are `Equatable` (structs, whose `==` the compiler
 	 * writes or their `equals` gives). A description that is not `Equatable` is never the same as another.
 	 */
+	/** Whether `next` equals `previous`, recording the handlers the comparison pairs (`handlerPairs`); unequal, none. */
+	function pairedInputs(previous:View, next:ScopedView):Bool {
+		var outer = HandlerPairs.recording;
+		handlerPairs.clear();
+		HandlerPairs.recording = handlerPairs;
+		var same = try sameInputs(previous, next) catch (error:Exception) {
+			HandlerPairs.recording = outer;
+			throw error;
+		};
+		HandlerPairs.recording = outer;
+		if (!same) handlerPairs.clear();
+		return same;
+	}
+
+	/**
+	 * Whether `next`, a root submitted again, equals `previous`, the description that built the submitted tree. Equal,
+	 * each handler of `previous` takes `next`'s callback, as a kept body's do (`keepBlocker`), and `previous` stays the
+	 * root's description. The adoption is in no build (`HandlerCell.adoptedBuild` -1), so no build finds it inconsistent.
+	 */
+	internal function keepsRoot(previous:View, next:ScopedView):Bool {
+		// The same description, an idle application's, has no other callbacks to take.
+		if (previous == (next:View)) return true;
+		if (!pairedInputs(previous, next)) return false;
+		handlerPairs.adopt(-1, 0);
+		return true;
+	}
+
 	internal static function sameInputs(previous:View, next:ScopedView):Bool {
 		if (!(previous is Equatable) || !(next is Equatable))
 			return false;

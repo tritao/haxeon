@@ -4249,13 +4249,13 @@ class FrameworkSmoke {
 		var dragEnds = 0;
 		var gestures = new GestureDetector(new SizedBox(new Text("Drag here"),
 			LayoutAxis.fixed(100.0),
-			LayoutAxis.fixed(60.0)), [new TapRecognizer((_:GestureEvent) -> {
+			LayoutAxis.fixed(60.0)), [GestureRecognizer.tap((_:GestureEvent) -> {
 				taps++;
-			}), new DoubleTapRecognizer((_:GestureEvent) -> {
+			}), GestureRecognizer.doubleTap((_:GestureEvent) -> {
 			doubleTaps++;
-		}), new LongPressRecognizer((_:GestureEvent) -> {
+		}), GestureRecognizer.longPress((_:GestureEvent) -> {
 			longPresses++;
-		}), new DragRecognizer(6.0, (_:GestureEvent) -> {
+		}), GestureRecognizer.drag(6.0, (_:GestureEvent) -> {
 			dragStarts++;
 		}, (_:GestureEvent) -> {
 			dragMoves++;

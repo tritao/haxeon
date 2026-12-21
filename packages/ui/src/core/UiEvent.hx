@@ -37,7 +37,10 @@ class UiEvent {
 	/** Which pointer, for touch and pen input with several at once; 0 for the mouse. */
 	public final pointerId:Int;
 
-	/** When the platform reported the event, in seconds; negative when unknown. */
+	/**
+	 * When the platform reported the event, in seconds; negative when unknown. A pointer press, move or release always has
+	 * one: the time it was dispatched when the platform gives none.
+	 */
 	public final timestamp:Float;
 
 	/** For `TextInput`, the text typed; for `TextEdit`, the input method's text being composed. */

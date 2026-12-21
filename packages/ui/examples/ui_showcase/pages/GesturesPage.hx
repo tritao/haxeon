@@ -38,19 +38,19 @@ class GesturesPage {
 		var gestureCard = ShowcaseKit.button(explorer, "Touch, hold, or drag me", "gesture-card-button", () -> {
 			gestures.message = "Button activation routed through the child view.";
 		}, false, true, null, buttonStyle);
-		var detector = GestureDetector(gestureCard, [TapRecognizer(_ -> {
+		var detector = GestureDetector(gestureCard, [GestureRecognizer.tap(_ -> {
 			gestures.tapCount++;
 			gestures.message = "Tap recognized.";
 		}),
-			DoubleTapRecognizer(_ -> {
+			GestureRecognizer.doubleTap(_ -> {
 			gestures.doubleTapCount++;
 			gestures.message = "Double tap recognized on the same target.";
 		}),
-			LongPressRecognizer(_ -> {
+			GestureRecognizer.longPress(_ -> {
 			gestures.longPressCount++;
 			gestures.message = "Long press recognized after a stationary hold.";
 		}),
-			DragRecognizer(8.0, _ -> {
+			GestureRecognizer.drag(8.0, _ -> {
 			gestures.dragCount++;
 			gestures.dragOriginX = gestures.dragCardX;
 			gestures.dragOriginY = gestures.dragCardY;

@@ -1,6 +1,5 @@
 package haxeon.ui.gestures;
 
-import haxeon.platform.app.PlatformClock;
 import haxeon.ui.core.NodeId;
 import haxeon.ui.core.RenderNode;
 import haxeon.ui.core.UiEvent;
@@ -36,7 +35,7 @@ private class GestureSequence {
 		suppressed = false;
 		pinch = null;
 		tracker = VelocityTracker();
-		tracker.add(PlatformClock.now(), event.x, event.y);
+		tracker.add(event.timestamp, event.x, event.y);
 	}
 }
 
@@ -48,7 +47,7 @@ private class PinchState {
 	public var focusY:Float;
 
 	public function new(public final first:GestureSequence, public final second:GestureSequence,
-			public final recognizers:Array<PinchRecognizer>,
+			public final recognizers:Array<GestureRecognizer>,
 			public final startDistance:Float) {
 		focusX = (first.x + second.x) * 0.5;
 		startFocusX = focusX;
@@ -118,7 +117,7 @@ class GestureArena {
 		revision++;
 		sequence.x = event.x;
 		sequence.y = event.y;
-		sequence.tracker.add(PlatformClock.now(), event.x, event.y);
+		sequence.tracker.add(event.timestamp, event.x, event.y);
 		if (sequence.pinch != null) {
 			updatePinch(sequence.pinch);
 			return;
@@ -138,14 +137,11 @@ class GestureArena {
 		for (recognizer in sequence.recognizers) {
 			if (recognizer.kind != GestureKind.Drag || distanceSquared <= recognizer.threshold * recognizer.threshold)
 				continue;
-			var drag:DragRecognizer = cast recognizer;
 			if (!sequence.dragging) {
 				sequence.dragging = true;
-				if (drag.hasStart)
-					drag.onStart(makeEvent(GestureKind.DragStart, sequence, dx, dy));
+				recognizer.onBegin?.call(makeEvent(GestureKind.DragStart, sequence, dx, dy));
 			}
-			if (drag.hasMove)
-				drag.onMove(makeEvent(GestureKind.Drag, sequence, dx, dy));
+			recognizer.onUpdate?.call(makeEvent(GestureKind.Drag, sequence, dx, dy));
 		}
 	}
 
@@ -164,18 +160,17 @@ class GestureArena {
 			return;
 		var dx = event.x - sequence.startX;
 		var dy = event.y - sequence.startY;
-		sequence.tracker.add(PlatformClock.now(), event.x, event.y);
-		sequence.tracker.compute(PlatformClock.now());
+		sequence.tracker.add(event.timestamp, event.x, event.y);
+		sequence.tracker.compute(event.timestamp);
 		var velocityX = sequence.tracker.velocityX;
 		var velocityY = sequence.tracker.velocityY;
 		for (recognizer in sequence.recognizers)
-			if (recognizer.kind == GestureKind.Swipe && recognizer.hasHandler) {
-				var swipe:SwipeRecognizer = cast recognizer;
+			if (recognizer.kind == GestureKind.Swipe) {
 				var absVelocityX = velocityX.abs();
-				if (dx.abs() > swipe.threshold && absVelocityX > swipe.minVelocity
+				if (dx.abs() > recognizer.threshold && absVelocityX > recognizer.minVelocity
 					&& absVelocityX > velocityY.abs())
-					swipe.onRecognized(makeEvent(GestureKind.Swipe, sequence, dx, dy, velocityX, velocityY,
-						dx < 0.0 ? SwipeRecognizer.Left : SwipeRecognizer.Right));
+					recognizer.onRecognized?.call(makeEvent(GestureKind.Swipe, sequence, dx, dy, velocityX, velocityY,
+						dx < 0.0 ? GestureRecognizer.SwipeLeft : GestureRecognizer.SwipeRight));
 			}
 		if (sequence.dragging) {
 			sequence.dragging = false;
@@ -190,14 +185,12 @@ class GestureArena {
 				&& elapsedSeconds - last.time <= recognizer.interval) {
 				var tapDx = event.x - last.x;
 				var tapDy = event.y - last.y;
-				if (tapDx * tapDx + tapDy * tapDy <= recognizer.threshold * recognizer.threshold) {
-					if (recognizer.hasHandler)
-						recognizer.onRecognized(makeEvent(GestureKind.DoubleTap, sequence, 0.0, 0.0));
-				}
+				if (tapDx * tapDx + tapDy * tapDy <= recognizer.threshold * recognizer.threshold)
+					recognizer.onRecognized?.call(makeEvent(GestureKind.DoubleTap, sequence, 0.0, 0.0));
 			}
 		for (recognizer in sequence.recognizers)
-			if (recognizer.kind == GestureKind.Tap && recognizer.hasHandler)
-				recognizer.onRecognized(makeEvent(GestureKind.Tap, sequence, 0.0, 0.0));
+			if (recognizer.kind == GestureKind.Tap)
+				recognizer.onRecognized?.call(makeEvent(GestureKind.Tap, sequence, 0.0, 0.0));
 		lastTaps.set(event.pointerId, LastTap(sequence.target, event.x, event.y, elapsedSeconds));
 	}
 
@@ -222,8 +215,7 @@ class GestureArena {
 			for (recognizer in sequence.recognizers)
 				if (recognizer.kind == GestureKind.LongPress && sequence.elapsed >= recognizer.interval) {
 					sequence.longPressed = true;
-					if (recognizer.hasHandler)
-						recognizer.onRecognized(makeEvent(GestureKind.LongPress, sequence, 0.0, 0.0));
+					recognizer.onRecognized?.call(makeEvent(GestureKind.LongPress, sequence, 0.0, 0.0));
 				}
 		}
 		if (hadActive)
@@ -248,21 +240,12 @@ class GestureArena {
 
 	function endDrag(sequence:GestureSequence, dx:Float, dy:Float, velocityX:Float, velocityY:Float):Void {
 		for (recognizer in sequence.recognizers)
-			if (recognizer.kind == GestureKind.Drag) {
-				var drag:DragRecognizer = cast recognizer;
-				drag.setVelocity(velocityX, velocityY);
-				if (drag.hasEnd)
-					drag.onEnd(makeEvent(GestureKind.DragEnd, sequence, dx, dy, velocityX, velocityY));
-			}
+			if (recognizer.kind == GestureKind.Drag)
+				recognizer.onEnd?.call(makeEvent(GestureKind.DragEnd, sequence, dx, dy, velocityX, velocityY));
 	}
 
-	function pinchRecognizers(sequence:GestureSequence):Array<PinchRecognizer> {
-		var result:Array<PinchRecognizer> = [];
-		for (recognizer in sequence.recognizers)
-			if (recognizer.kind == GestureKind.Pinch)
-				result.push(cast recognizer);
-		return result;
-	}
+	function pinchRecognizers(sequence:GestureSequence):Array<GestureRecognizer>
+		return [for (recognizer in sequence.recognizers) if (recognizer.kind == GestureKind.Pinch) recognizer];
 
 	/** A second pointer pressed on the same detector as a free one starts a pinch between the two. */
 	function tryBeginPinch(sequence:GestureSequence):Void {
@@ -289,8 +272,7 @@ class GestureArena {
 			other.moved = true;
 			sequence.moved = true;
 			for (recognizer in recognizers)
-				if (recognizer.hasBegin)
-					recognizer.onBegin(makePinchEvent(GestureKind.PinchStart, state));
+				recognizer.onBegin?.call(makePinchEvent(GestureKind.PinchStart, state));
 			return;
 		}
 	}
@@ -302,8 +284,7 @@ class GestureArena {
 		state.focusX = (state.first.x + state.second.x) * 0.5;
 		state.focusY = (state.first.y + state.second.y) * 0.5;
 		for (recognizer in state.recognizers)
-			if (recognizer.hasUpdate)
-				recognizer.onUpdate(makePinchEvent(GestureKind.PinchUpdate, state));
+			recognizer.onUpdate?.call(makePinchEvent(GestureKind.PinchUpdate, state));
 	}
 
 	/** Ends the pinch this sequence belongs to, if any; the other pointer stays suppressed until it lifts. */
@@ -314,8 +295,7 @@ class GestureArena {
 		state.first.pinch = null;
 		state.second.pinch = null;
 		for (recognizer in state.recognizers)
-			if (recognizer.hasEnd)
-				recognizer.onEnd(makePinchEvent(GestureKind.PinchEnd, state));
+			recognizer.onEnd?.call(makePinchEvent(GestureKind.PinchEnd, state));
 	}
 
 	function makePinchEvent(kind:GestureKind, state:PinchState):GestureEvent

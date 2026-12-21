@@ -1,45 +1,116 @@
 package haxeon.ui.gestures;
 
+import haxeon.ui.core.Handler;
 import haxeon.ui.core.NodeId;
 
-/** Configurable callback and threshold shared by concrete gesture recognizers. */
-class GestureRecognizer {
+/**
+ * What a gesture detector recognizes and what it calls: a value, so a detector built again with the same recognizers equals
+ * the last one. Made by `tap`, `doubleTap`, `longPress`, `drag`, `swipe` and `pinch`. Its callbacks are handlers, so a
+ * kept detector, and a gesture already in progress, call the caller's newest.
+ */
+struct GestureRecognizer implements Equatable {
+	/** A swipe toward the left: a swipe event's `direction`. */
+	public static inline var SwipeLeft:Int = -1;
+
+	/** A swipe toward the right: a swipe event's `direction`. */
+	public static inline var SwipeRight:Int = 1;
+
 	/** Which gesture it recognizes. */
 	public final kind:GestureKind;
 
-	/** The distance, in pixels, that decides the gesture: how far a tap may move, or how far a drag must. */
+	/**
+	 * The distance, in pixels, that decides the gesture: how far a tap or long press may move, how far apart a double
+	 * tap's taps may be, how far a drag or swipe must go.
+	 */
 	public final threshold:Float;
 
 	/** The time window, in seconds, for gestures that have one: a long press's hold or a double tap's gap. */
 	public final interval:Float;
 
-	/** Called when the gesture is recognized. */
-	public final onRecognized:GestureEvent->Void;
-	internal final hasHandler:Bool;
+	/** The slowest release, in px/s, that counts as a swipe; zero for the others. */
+	public final minVelocity:Float;
 
-	/**
-	 * A recognizer of `kind`. Throws when `threshold` or `interval` is negative or not finite, or `interval` is zero
-	 * for a double tap or long press.
-	 */
-	public function new(kind:GestureKind, threshold:Float, interval:Float,
-			onRecognized:Null<GestureEvent->Void>) {
-		if (!finite(threshold) || !finite(interval)
-			|| threshold < 0.0 || interval < 0.0
-			|| ((kind == GestureKind.DoubleTap || kind == GestureKind.LongPress) && interval == 0.0))
-			throw Exception("Gesture thresholds and intervals must be finite and valid");
+	/** Called when a tap, double tap, long press or swipe is recognized. */
+	public final onRecognized:Null<Handler<GestureEvent->Void>>;
+
+	/** Called when a drag or pinch begins. */
+	public final onBegin:Null<Handler<GestureEvent->Void>>;
+
+	/** Called for each move of a drag and each change of a pinch. */
+	public final onUpdate:Null<Handler<GestureEvent->Void>>;
+
+	/** Called when a drag or pinch ends; a drag's end event carries the release velocity. */
+	public final onEnd:Null<Handler<GestureEvent->Void>>;
+
+	/** Throws when `threshold`, `interval` or `minVelocity` is negative or not finite. */
+	function new(kind:GestureKind, threshold:Float, interval:Float, minVelocity:Float,
+			?onRecognized:GestureEvent->Void, ?onBegin:GestureEvent->Void, ?onUpdate:GestureEvent->Void,
+			?onEnd:GestureEvent->Void) {
+		if (!finite(threshold) || !finite(interval) || !finite(minVelocity) || threshold < 0.0 || interval < 0.0
+			|| minVelocity < 0.0)
+			throw Exception("Gesture thresholds, intervals and velocities must be finite and non-negative");
 		this.kind = kind;
 		this.threshold = threshold;
 		this.interval = interval;
-		hasHandler = onRecognized != null;
-		this.onRecognized = onRecognized == null ? _ -> {} : onRecognized;
+		this.minVelocity = minVelocity;
+		this.onRecognized = onRecognized == null ? null : Handler(onRecognized);
+		this.onBegin = onBegin == null ? null : Handler(onBegin);
+		this.onUpdate = onUpdate == null ? null : Handler(onUpdate);
+		this.onEnd = onEnd == null ? null : Handler(onEnd);
 	}
+
+	/** Calls `onTap` for a release within `movementTolerance` pixels of the press, without a long press or drag. */
+	public static function tap(?onTap:GestureEvent->Void, movementTolerance:Float = 8.0):GestureRecognizer
+		return GestureRecognizer(GestureKind.Tap, movementTolerance, 0.0, 0.0, onTap);
+
+	/**
+	 * Calls `onDoubleTap` for a second tap on the same target within `intervalSeconds` and `distanceTolerance` pixels of
+	 * the first. Throws when `intervalSeconds` is zero.
+	 */
+	public static function doubleTap(?onDoubleTap:GestureEvent->Void, intervalSeconds:Float = 0.30,
+			distanceTolerance:Float = 24.0):GestureRecognizer {
+		if (intervalSeconds == 0.0) throw Exception("A double tap needs a time window");
+		return GestureRecognizer(GestureKind.DoubleTap, distanceTolerance, intervalSeconds, 0.0, onDoubleTap);
+	}
+
+	/**
+	 * Calls `onLongPress` once the pointer has been held `durationSeconds` without moving `movementTolerance` pixels.
+	 * Throws when `durationSeconds` is zero.
+	 */
+	public static function longPress(?onLongPress:GestureEvent->Void, durationSeconds:Float = 0.50,
+			movementTolerance:Float = 8.0):GestureRecognizer {
+		if (durationSeconds == 0.0) throw Exception("A long press needs a hold time");
+		return GestureRecognizer(GestureKind.LongPress, movementTolerance, durationSeconds, 0.0, onLongPress);
+	}
+
+	/** A drag that begins once the pointer has moved `threshold` pixels: `onStart`, then `onMove`, then `onEnd`. */
+	public static function drag(threshold:Float = 6.0, ?onStart:GestureEvent->Void, ?onMove:GestureEvent->Void,
+			?onEnd:GestureEvent->Void):GestureRecognizer
+		return GestureRecognizer(GestureKind.Drag, threshold, 0.0, 0.0, null, onStart, onMove, onEnd);
+
+	/**
+	 * Calls `onSwipe` for a horizontal flick: a release faster than `minVelocity` px/s after moving `minDistance` pixels,
+	 * more horizontal than vertical. The event's `direction` is `SwipeLeft` or `SwipeRight`.
+	 */
+	public static function swipe(?onSwipe:GestureEvent->Void, minVelocity:Float = 600.0,
+			minDistance:Float = 48.0):GestureRecognizer
+		return GestureRecognizer(GestureKind.Swipe, minDistance, 0.0, minVelocity, onSwipe);
+
+	/**
+	 * A pinch between two pointers pressed on the same detector. Each event's `scale` is the pointers' distance over their
+	 * starting distance and its `focusX`/`focusY` their midpoint. While a pinch is active the two pointers make no tap, drag
+	 * or swipe.
+	 */
+	public static function pinch(?onBegin:GestureEvent->Void, ?onUpdate:GestureEvent->Void,
+			?onEnd:GestureEvent->Void):GestureRecognizer
+		return GestureRecognizer(GestureKind.Pinch, 0.0, 0.0, 0.0, null, onBegin, onUpdate, onEnd);
 
 	static inline function finite(value:Float):Bool
 		return value == value && value - value == 0.0;
 }
 
 /** What a gesture recognizer recognized, or which recognizer it is. */
-enum GestureKind {
+enum GestureKind implements Equatable {
 	/** One tap. */
 	Tap;
 	/** Two taps in quick succession. */
@@ -107,7 +178,7 @@ class GestureEvent {
 
 	/** The y of the pinch midpoint. */
 	public final focusY:Float;
-	/** Swipe events: SwipeRecognizer.Left or SwipeRecognizer.Right; zero otherwise. */
+	/** Swipe events: `GestureRecognizer.SwipeLeft` or `SwipeRight`; zero otherwise. */
 	public final direction:Int;
 
 	/** An event for recognized `kind` on `target`. */
@@ -130,120 +201,6 @@ class GestureEvent {
 		this.focusX = focusX;
 		this.focusY = focusY;
 		this.direction = direction;
-	}
-}
-
-/** Recognizes a pointer release without a long press or drag. */
-class TapRecognizer extends GestureRecognizer {
-	/** Calls `onTap` for a release within `movementTolerance` pixels of the press. */
-	public function new(?onTap:GestureEvent->Void, movementTolerance:Float = 8.0)
-		super(GestureKind.Tap, movementTolerance, 0.0, onTap);
-}
-
-/** Recognizes two taps on the same target within a time and distance window. */
-class DoubleTapRecognizer extends GestureRecognizer {
-	/** Calls `onDoubleTap` for a second tap within `intervalSeconds` and `distanceTolerance` pixels of the first. */
-	public function new(?onDoubleTap:GestureEvent->Void, intervalSeconds:Float = 0.30,
-			distanceTolerance:Float = 24.0)
-		super(GestureKind.DoubleTap, distanceTolerance, intervalSeconds, onDoubleTap);
-}
-
-/** Recognizes a stationary pointer held for the configured duration. */
-class LongPressRecognizer extends GestureRecognizer {
-	/**
-	 * Calls `onLongPress` once the pointer has been held `durationSeconds` without moving `movementTolerance` pixels.
-	 */
-	public function new(?onLongPress:GestureEvent->Void, durationSeconds:Float = 0.50,
-			movementTolerance:Float = 8.0)
-		super(GestureKind.LongPress, movementTolerance, durationSeconds, onLongPress);
-}
-
-/** Recognizes a threshold-crossing drag and reports start, updates, and end. */
-class DragRecognizer extends GestureRecognizer {
-	/** Called when the pointer has moved `threshold` pixels. */
-	public final onStart:GestureEvent->Void;
-
-	/** Called for each move after the drag began. */
-	public final onMove:GestureEvent->Void;
-
-	/** Called when the pointer is released after a drag. */
-	public final onEnd:GestureEvent->Void;
-	internal final hasStart:Bool;
-	internal final hasMove:Bool;
-	internal final hasEnd:Bool;
-	/** Velocity in px/s of the most recent drag release, written by the arena just before onEnd runs. */
-	public private(set) var velocityX:Float = 0.0;
-
-	/** The vertical velocity of the most recent release, in px/s. */
-	public private(set) var velocityY:Float = 0.0;
-
-	/** A drag that begins once the pointer has moved `threshold` pixels. */
-	public function new(threshold:Float = 6.0, ?onStart:GestureEvent->Void,
-			?onMove:GestureEvent->Void, ?onEnd:GestureEvent->Void) {
-		super(GestureKind.Drag, threshold, 0.0, null);
-		hasStart = onStart != null;
-		hasMove = onMove != null;
-		hasEnd = onEnd != null;
-		this.onStart = onStart == null ? _ -> {} : onStart;
-		this.onMove = onMove == null ? _ -> {} : onMove;
-		this.onEnd = onEnd == null ? _ -> {} : onEnd;
-	}
-
-	@:allow(haxeon.ui.gestures.GestureArena)
-	function setVelocity(x:Float, y:Float):Void {
-		velocityX = x;
-		velocityY = y;
-	}
-}
-
-/**
- * Recognizes a horizontal flick on release: faster than `minVelocity` px/s, farther than `minDistance` px, and more
- * horizontal than vertical. The event's `direction` is Left or Right and carries velocityX and velocityY.
- */
-class SwipeRecognizer extends GestureRecognizer {
-	/** A swipe toward the left. */
-	public static inline var Left:Int = -1;
-
-	/** A swipe toward the right. */
-	public static inline var Right:Int = 1;
-
-	/** The slowest release, in px/s, that counts as a swipe. */
-	public final minVelocity:Float;
-
-	/** Calls `onSwipe` for a release faster than `minVelocity` after moving `minDistance` pixels. */
-	public function new(?onSwipe:GestureEvent->Void, minVelocity:Float = 600.0, minDistance:Float = 48.0) {
-		super(GestureKind.Swipe, minDistance, 0.0, onSwipe);
-		this.minVelocity = minVelocity;
-	}
-}
-
-/**
- * Recognizes two pointers pressed on the same detector. Each callback receives a GestureEvent whose `scale` is the
- * pointer distance over its starting distance and whose `focusX`/`focusY` is their midpoint. While a pinch is active the
- * two pointers produce no tap, drag or swipe.
- */
-class PinchRecognizer extends GestureRecognizer {
-	/** Called when the second pointer goes down. */
-	public final onBegin:GestureEvent->Void;
-
-	/** Called as either pointer moves. */
-	public final onUpdate:GestureEvent->Void;
-
-	/** Called when either pointer is released. */
-	public final onEnd:GestureEvent->Void;
-	internal final hasBegin:Bool;
-	internal final hasUpdate:Bool;
-	internal final hasEnd:Bool;
-
-	/** A pinch with the given callbacks. */
-	public function new(?onBegin:GestureEvent->Void, ?onUpdate:GestureEvent->Void, ?onEnd:GestureEvent->Void) {
-		super(GestureKind.Pinch, 0.0, 0.0, null);
-		hasBegin = onBegin != null;
-		hasUpdate = onUpdate != null;
-		hasEnd = onEnd != null;
-		this.onBegin = onBegin == null ? _ -> {} : onBegin;
-		this.onUpdate = onUpdate == null ? _ -> {} : onUpdate;
-		this.onEnd = onEnd == null ? _ -> {} : onEnd;
 	}
 }
 

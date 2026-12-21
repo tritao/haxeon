@@ -142,7 +142,8 @@ class EventDispatcher {
 			y:Float,
 			modifiers:UiModifier = UiModifier.empty(),
 			pointerId:Int = 0,
-			data:Null<UiEventData> = null):Void {
+			data:Null<UiEventData> = null,
+			timestamp:Float = -1.0):Void {
 		rememberPointer(pointerId, x, y);
 		var path = hitPath(x, y);
 		var targetPath = capturedPath(pointerId);
@@ -161,7 +162,8 @@ class EventDispatcher {
 				null,
 				data,
 				0,
-				pointerId);
+				pointerId,
+				timestamp < 0.0 ? PlatformClock.now() : timestamp);
 			dispatchPath(targetPath, event);
 			// Only motion within a pressed gesture can suppress its click.
 			// Consumed hover (for example terminal mouse tracking) has no click.
@@ -264,9 +266,11 @@ class EventDispatcher {
 			button:Int,
 			modifiers:UiModifier = UiModifier.empty(),
 			pointerId:Int = 0,
-			data:Null<UiEventData> = null):Void {
+			data:Null<UiEventData> = null,
+			timestamp:Float = -1.0):Void {
 		var probe = pointerUpProbe;
 		var stageStarted = probe == null ? 0.0 : PlatformClock.now();
+		var at = timestamp < 0.0 ? PlatformClock.now() : timestamp;
 		rememberPointer(pointerId, x, y);
 		var releasePath = hitPath(x, y);
 		if (probe != null) {
@@ -290,7 +294,7 @@ class EventDispatcher {
 			if (path != pressedP) updatePathState(path, StyleState.Pressed, false);
 			if (pathHasHandler(path, path.length - 1, UiEventKind.PointerUp)) {
 				var upEvent = UiEvent(UiEventKind.PointerUp, target.id, x, y, 0.0, 0.0, button, UiKey.Unknown,
-					modifiers, null, data, 0, pointerId);
+					modifiers, null, data, 0, pointerId, at);
 				dispatchPath(path, upEvent);
 				if (upEvent.defaultPrevented) clickSuppressed = true;
 			}
@@ -306,7 +310,7 @@ class EventDispatcher {
 			&& pathHasHandler(releasePath, releasePath.length - 1, UiEventKind.Click)) {
 			dispatchPath(releasePath,
 				UiEvent(UiEventKind.Click, pressed, x, y, 0.0, 0.0, button, UiKey.Unknown, modifiers, null, data, 0,
-				pointerId));
+				pointerId, at));
 		}
 		if (probe != null) {
 			var now = PlatformClock.now();
@@ -506,7 +510,8 @@ class EventDispatcher {
 						null,
 						null,
 						0,
-						pointerId);
+						pointerId,
+						PlatformClock.now());
 					dispatchPath(path, event);
 				}
 			}
@@ -598,12 +603,12 @@ class EventDispatcher {
 		var common = 0;
 		while (common < previous.length && common < path.length
 			&& previous[common].id.equals(path[common].id)) common++;
-		var index = previous.length - 1;
-		while (index >= common) {
-			setState(previous[index], StyleState.Hovered, false);
-			if (pathHasHandler(previous, index, UiEventKind.HoverLeave)) dispatchPath(previous,
+		var leaving = previous.length - 1;
+		while (leaving >= common) {
+			setState(previous[leaving], StyleState.Hovered, false);
+			if (pathHasHandler(previous, leaving, UiEventKind.HoverLeave)) dispatchPath(previous,
 				UiEvent(UiEventKind.HoverLeave,
-				previous[index].id,
+				previous[leaving].id,
 				x,
 				y,
 				0.0,
@@ -615,8 +620,8 @@ class EventDispatcher {
 				null,
 				0,
 				pointerId),
-				index);
-			index--;
+				leaving);
+			leaving--;
 		}
 		for (index in common...path.length) {
 			setState(path[index], StyleState.Hovered, true);

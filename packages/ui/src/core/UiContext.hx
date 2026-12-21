@@ -414,23 +414,26 @@ class UiContext implements Disposable {
 
 	/**
 	 * Builds `view` as the frame's root, resolves native layout, and reconnects geometry by stable ID. A root that is a
-	 * component equal to the last one submitted (`BuildContext.sameInputs`) is submitted as unchanged: when nothing it read has
-	 * changed since, the submitted frame is reused, and only components that did are built again. An application's root
-	 * is such a component over observed state (`UiApplication`); a plain view is built whole every time.
+	 * component equal to the last one submitted is submitted as unchanged, and kept like any equal component's body
+	 * (`BuildContext.keepsRoot`): the last description stays, calling `view`'s callbacks. When nothing it read has changed
+	 * since, the submitted frame is reused, and only components that did are built again. An application's root is such a
+	 * component over observed state (`UiApplication`); a plain view is built whole every time.
 	 */
-	public function submit(view:View, frame:LayoutFrame):RenderNode {submittingView = view;
-	var focusBefore = focus.focusedId;
-	var previous = submitted.view;
-	var unchanged = view != null && previous != null && isComponent(view)
-		&& BuildContext.sameInputs(previous, (cast view:ScopedView));
-	var result = submitInternal(frame, unchanged, true, 0);
-	submittingView = null;
-	submitted.view = view;
-	// Focus moved during this frame: the nodes take on their focused state in the next one, so this frame's tree is
-	// not yet what a rebuild would give. The check waits for the following frame.
-	if (focus.focusedId != focusBefore)
-		return result;
-	return maybeVerifyRetention(frame, result);
+	public function submit(view:View, frame:LayoutFrame):RenderNode {
+		var focusBefore = focus.focusedId;
+		var previous = submitted.view;
+		var unchanged = view != null && previous != null && isComponent(view)
+			&& buildContext.keepsRoot(previous, (cast view:ScopedView));
+		var root = unchanged ? previous : view;
+		submittingView = root;
+		var result = submitInternal(frame, unchanged, true, 0);
+		submittingView = null;
+		submitted.view = root;
+		// Focus moved during this frame: the nodes take on their focused state in the next one, so this frame's tree is
+		// not yet what a rebuild would give. The check waits for the following frame.
+		if (focus.focusedId != focusBefore)
+			return result;
+		return maybeVerifyRetention(frame, result);
 	}
 
 
@@ -1339,15 +1342,17 @@ class UiContext implements Disposable {
 
 	/**
 	 * Reports the pointer at (`x`, `y`) in viewport coordinates; a host calls the pointer methods from platform input.
+	 * Each takes the `timestamp` the platform reported, in seconds, and uses the time of the call without one.
 	 */
 	public function pointerMove(x:Float,
 			y:Float,
 			modifiers:UiModifier = UiModifier.empty(),
 			pointerId:Int = 0,
-			data:Null<UiEventData> = null):Void {
+			data:Null<UiEventData> = null,
+			timestamp:Float = -1.0):Void {
 		ensureLive();
 		updateModifiers(modifiers);
-		events.pointerMove(x, y, modifiers, pointerId, data);
+		events.pointerMove(x, y, modifiers, pointerId, data, timestamp);
 		updateCursor();
 	}
 
@@ -1371,10 +1376,11 @@ class UiContext implements Disposable {
 			button:Int,
 			modifiers:UiModifier = UiModifier.empty(),
 			pointerId:Int = 0,
-			data:Null<UiEventData> = null):Void {
+			data:Null<UiEventData> = null,
+			timestamp:Float = -1.0):Void {
 		ensureLive();
 		updateModifiers(modifiers);
-		events.pointerUp(x, y, button, modifiers, pointerId, data);
+		events.pointerUp(x, y, button, modifiers, pointerId, data, timestamp);
 		updateCursor();
 	}
 
