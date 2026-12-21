@@ -5003,25 +5003,37 @@ class FrameworkSmoke {
 		return first.keys().hasNext() && reused && swept && count(canvas.retainedRects) == 0;
 	}
 
-	/** A fitted viewport follows its laid-out size without touching the camera, which navigation then takes over. */
-	@:access(haxeon.ui.widgets.GpuViewport) static function gpuViewportFitsToView():Bool {
-		function paintAt(viewport:GpuViewport, width:Float, height:Float):Void
-			viewport.paint(new Canvas(), new ResolvedLayoutItem(1, 0, 0.0, 0.0, width, height,
-				new Rect(0.0, 0.0, width, height), new Rect(0.0, 0.0, width, height), Transform2D.identity(), 0.0));
+	/**
+	 * A fitted viewport follows its laid-out size without touching the camera, which navigation then takes over until the
+	 * caller gives a different margin.
+	 */
+	@:access(haxeon.ui.widgets.GpuViewport) @:access(haxeon.ui.widgets.GpuViewportState)
+	static function gpuViewportFitsToView():Bool {
+		var ui = new UiContext(LayoutSession.create());
+		var content = new SmokeViewportContent(640.0, 480.0);
 		var camera = new ViewportCamera();
-		var viewport = new GpuViewport(new SmokeViewportContent(640.0, 480.0), camera).fitToView(0.0);
-		paintAt(viewport, 320.0, 180.0);
-		if (viewport.view().zoom != 0.375 || camera.zoom != 1.0 || camera.revision != 1) return false;
-		paintAt(viewport, 640.0, 480.0);
-		if (viewport.view().zoom != 1.0 || viewport.view().panX != 0.0) return false;
-		paintAt(viewport, 320.0, 180.0);
-		viewport.takeCamera();
-		if (viewport.view() != camera || camera.zoom != 0.375 || camera.panX != viewport.fitted.panX) return false;
-		paintAt(viewport, 640.0, 480.0);
-		if (camera.zoom != 0.375) return false;
-		var once = new GpuViewport(new SmokeViewportContent(640.0, 480.0)).fitToView();
-		once.fit(320.0, 240.0, 0.0);
-		return once.view() == once.camera && once.camera.zoom == 0.5;
+		var viewport = new GpuViewport(content, camera, fitMargin: 0.0);
+		var state = viewport.createState(ui.buildContext);
+		viewport.updateState(state);
+		function paintAt(width:Float, height:Float):Void
+			viewport.paint(state, new Canvas(), new ResolvedLayoutItem(1, 0, 0.0, 0.0, width, height,
+				new Rect(0.0, 0.0, width, height), new Rect(0.0, 0.0, width, height), Transform2D.identity(), 0.0));
+		paintAt(320.0, 180.0);
+		if (viewport.view(state).zoom != 0.375 || camera.zoom != 1.0 || camera.revision != 1) return false;
+		paintAt(640.0, 480.0);
+		if (viewport.view(state).zoom != 1.0 || viewport.view(state).panX != 0.0) return false;
+		paintAt(320.0, 180.0);
+		viewport.takeCamera(state);
+		if (viewport.view(state) != camera || camera.zoom != 0.375 || camera.panX != state.fitted.panX) return false;
+		paintAt(640.0, 480.0);
+		viewport.updateState(state);
+		if (camera.zoom != 0.375 || viewport.view(state) != camera) return false;
+		var refitted = new GpuViewport(content, camera, fitMargin: 8.0);
+		refitted.updateState(state);
+		var own = new GpuViewport(content);
+		var ownState = own.createState(ui.buildContext);
+		ui.dispose();
+		return refitted.view(state) == state.fitted && own.cameraOf(ownState) == ownState.ownCamera;
 	}
 
 	/** A painter's list is kept across frames until a value it read as it painted changes. */

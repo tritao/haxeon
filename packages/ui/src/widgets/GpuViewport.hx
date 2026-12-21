@@ -14,10 +14,12 @@ import haxeon.ui.Point;
 import haxeon.ui.Rect;
 import haxeon.ui.ResolvedLayoutItem;
 import haxeon.ui.core.BuildContext;
-import haxeon.ui.core.Key;
+import haxeon.ui.core.Builder;
+import haxeon.ui.core.Handler;
 import haxeon.ui.core.RenderNode;
+import haxeon.ui.core.Shared;
+import haxeon.ui.core.Stateful;
 import haxeon.ui.core.UiEvent;
-import haxeon.ui.core.View;
 import haxeon.ui.semantics.Semantics;
 import std.reactive.ReactiveRuntime;
 
@@ -28,42 +30,34 @@ import std.reactive.ReactiveRuntime;
  * camera navigation, retained invalidation, and pointer interaction. That
  * keeps simulation/CAD renderers independent from the UI tree.
  */
-class GpuViewport implements View {
-	static final SlotKey = haxeon.ui.core.Key("gpu-viewport");
-
+struct GpuViewport implements Stateful<GpuViewportState> implements Equatable {
 	/** The style type of GpuViewport's nodes, "gpu-viewport". */
 	public static final Kind = StyleType("gpu-viewport");
 
 	/** The ID style rules select it by, or null. */
 	public final styleId:Null<String>;
 
-
 	/** What the viewport shows: its size, revision and painting. */
-	public final content:ViewportContent;
+	public final content:Shared<ViewportContent>;
 
-	/** The pan and zoom, which a caller can share to read or move it. */
-	public final camera:ViewportCamera;
+	/** The pan and zoom, which a caller shares to read or move it; without one, the mounted viewport keeps its own. */
+	public final camera:Null<Shared<ViewportCamera>>;
 
 	/** The viewport's box. */
 	public final style:LayoutStyle;
 
-	/** The flat background, behind the content. */
-	public private(set) var background:Color;
+	/** What it paints behind the content. */
+	public final appearance:ViewportAppearance;
 
-	/** The background gradient's top color. */
-	public private(set) var backgroundTop:Color;
+	/**
+	 * While set, the content is fitted to the laid-out size with this margin and stays fitted as the viewport resizes. The
+	 * first pan or zoom continues from the fitted view on the camera and ends the fitting, until a different margin comes.
+	 */
+	public final fitMargin:Null<Float>;
 
-	/** The background gradient's bottom color. */
-	public private(set) var backgroundBottom:Color;
+	/** Paints over the content, in viewport coordinates, or null. */
+	public final overlay:Null<Builder<Canvas->ResolvedLayoutItem->Void>>;
 
-	/** The color of the background grid's lines. */
-	public private(set) var gridColor:Color;
-
-	/** The spacing of the grid's lines, in content units. */
-	public private(set) var gridSize:Float;
-
-	/** Whether the grid is drawn. */
-	public private(set) var gridEnabled:Bool;
 	/** Native pointer button used to pan; defaults to the primary button. */
 	public final panButton:Int;
 
@@ -73,198 +67,151 @@ class GpuViewport implements View {
 	/** Its accessible name; without one, assistive technology skips it. */
 	public final label:Null<String>;
 
-	/** Paints over the content, in viewport coordinates; set with `setOverlay`. */
-	public private(set) var overlay:Null<Canvas->ResolvedLayoutItem->Void>;
-	final handlers:Array<{kind:UiEventKind, handler:UiEvent->Void}> = [];
-	var draggingPointer:Null<Int>;
-	var lastPointerX:Float;
-	var lastPointerY:Float;
-	/** While set, paints through `fitted`, fitted to the laid-out size with this margin. */
-	var fitMargin:Null<Float> = null;
-	final fitted:ViewportCamera;
-	var paintedWidth = 0.0;
-	var paintedHeight = 0.0;
+	final handlers:Array<ViewportHandler> = [];
 
-	/** A viewport showing `content` through `camera`. Throws when there is no content. */
+	/** A viewport showing `content`. Throws when there is no content, or `fitMargin` is negative or not finite. */
 	public function new(content:ViewportContent, ?camera:ViewportCamera, ?style:LayoutStyle,
 			?label:String,
 			panButton:Int = 0,
-			enabled:Bool = true, ?styleId:String) {
+			enabled:Bool = true, ?styleId:String, ?appearance:ViewportAppearance, ?fitMargin:Float,
+			escaping ?overlay:Canvas->ResolvedLayoutItem->Void) {
 		this.styleId = styleId;
 		if (content == null) throw Exception("GPU viewports require content");
-		this.content = content;
-		this.camera = camera == null ? ViewportCamera() : camera;
-		fitted = ViewportCamera(1.0, 0.0, 0.0, this.camera.minZoom, this.camera.maxZoom);
+		if (fitMargin != null && (!finite(fitMargin) || fitMargin < 0.0))
+			throw Exception("Viewport fit margin must be finite and non-negative");
+		this.content = Shared(content);
+		this.camera = camera == null ? null : Shared(camera);
 		this.style = defaultStyle().overriddenBy(style);
-		this.background = Color.rgba(0.055, 0.065, 0.08, 1.0);
-		this.backgroundTop = Color.rgba(0.894, 0.910, 0.922, 1.0);
-		this.backgroundBottom = Color.rgba(0.847, 0.867, 0.882, 1.0);
-		this.gridColor = Color.rgba(0.18, 0.21, 0.26, 0.7);
-		this.gridSize = 1.0;
-		this.gridEnabled = true;
+		this.appearance = appearance == null ? ViewportAppearance.standard() : appearance;
+		this.fitMargin = fitMargin;
+		this.overlay = overlay == null ? null : Builder(overlay);
 		this.label = label == null ? "GPU viewport" : label;
-		this.overlay = null;
-		draggingPointer = null;
-		lastPointerX = 0.0;
-		lastPointerY = 0.0;
 		this.panButton = panButton;
 		this.enabled = enabled;
 	}
 
-	/** A viewport showing a GPU `surface` whose content is `width` by `height`. */
-	public static function fromSurface(key:String,
-			surface:GraphicsSurface,
-			width:Float,
-			height:Float,
-			?camera:ViewportCamera,
-			?style:LayoutStyle,
-			?label:String):GpuViewport return GpuViewport(GraphicsSurfaceViewportContent(surface, width,
-		height),
-		camera,
-		style,
-		label);
-
-	/** Adds `handler` for events of `kind` on the viewport, and returns it, for chaining. */
+	/** Adds `handler` for events of `kind` on the viewport, and returns the view, for chaining. */
 	public function on(kind:UiEventKind, escaping handler:UiEvent->Void):GpuViewport {
 		if (kind == null
 			|| handler == null) throw Exception("GPU viewport handlers require an event kind and callback");
-		handlers.push({kind: kind, handler: handler});
+		handlers.push(ViewportHandler(kind, Handler(handler)));
 		return this;
 	}
 
-	/** Fits the content once on `camera`, ending any fitToView. */
-	public function fit(width:Float, height:Float, margin:Float = 16.0):Bool {
-		fitMargin = null;
-		return camera.fit(content.width(), content.height(), width, height, margin);
+	public function kind():StyleType
+		return Kind;
+
+	public function createState(context:BuildContext):GpuViewportState {
+		var given = camera;
+		var own = ViewportCamera();
+		var limits = given == null ? own : given.value;
+		return GpuViewportState(own, ViewportCamera(1.0, 0.0, 0.0, limits.minZoom, limits.maxZoom));
 	}
 
-	/**
-	 * Fits the content to the viewport's laid-out size and keeps it fitted as
-	 * the viewport resizes. The first pan or zoom continues from the fitted view
-	 * on `camera` and ends the fitting.
-	 */
-	public function fitToView(margin:Float = 16.0):GpuViewport {
-		if (!finite(margin) || margin < 0.0) throw Exception("Viewport fit margin must be finite and non-negative");
-		fitMargin = margin;
-		return this;
-	}
+	public function updateState(state:GpuViewportState):Void
+		state.adopt(fitMargin);
 
-	/** Sets the flat background and the grid. Throws when `gridSize` is not positive and finite. */
-	public function setAppearance(background:Color, gridColor:Color, gridSize:Float = 1.0,
-			gridEnabled:Bool = true):Void {
-		if (!finite(gridSize) || gridSize <= 0.0) throw Exception("Viewport appearance values are invalid");
-		this.background = background;
-		this.backgroundTop = background;
-		this.backgroundBottom = background;
-		this.gridColor = gridColor;
-		this.gridSize = gridSize;
-		this.gridEnabled = gridEnabled;
-	}
-
-	/** Sets a vertical top-to-bottom viewport background gradient. */
-	public function setBackgroundGradient(top:Color, bottom:Color):Void {
-		if (top == null || bottom == null) throw Exception("Viewport gradient colors are required");
-		backgroundTop = top;
-		backgroundBottom = bottom;
-	}
-
-	/** Sets what is painted over the content, or removes it with null. */
-	public function setOverlay(overlay:Null<Canvas->ResolvedLayoutItem->Void>):Void {
-		this.overlay = overlay;
-	}
-
-	public function build(context:BuildContext):ViewRoot {
-		return context.withSlot(SlotKey, () -> {
-			var nodeId = context.rootId("viewport");
-			var identity = StyleIdentity(Kind, styleId);
-			var computed = context.resolveStyled(nodeId, identity, style);
-			var node = context.createResolvedNode(nodeId, LayoutVisualKind.Custom, computed.toNodeStyle());
-			context.applyStyled(node, identity, computed);
-			node.enabled = enabled;
-			node.hitTestSelf = enabled;
-			node.cachePolicy = CachePolicy.Raster;
-			node.semantics = Semantics(AccessibilityRole.Group, label == null ? "GPU viewport" : label);
-			node.onPaint((canvas, geometry) -> paint(canvas, geometry));
-			node.on(UiEventKind.PointerDown, event -> {
-				if (!enabled || event.button != panButton) return;
-				draggingPointer = event.pointerId;
-				lastPointerX = event.localX;
-				lastPointerY = event.localY;
-				event.capturePointer();
-				event.stopPropagation();
-			});
-			node.on(UiEventKind.PointerMove, event -> {
-				if (draggingPointer == null || event.pointerId != draggingPointer) return;
-				takeCamera();
-				camera.panByScreen(event.localX - lastPointerX, event.localY - lastPointerY);
-				lastPointerX = event.localX;
-				lastPointerY = event.localY;
-
-			});
-			node.on(UiEventKind.PointerUp, finishPointer);
-			node.on(UiEventKind.PointerCancel, finishPointer);
-			node.on(UiEventKind.Scroll, event -> {
-				if (!enabled || event.deltaY == 0.0) return;
-				takeCamera();
-				camera.zoomAt((1.1).pow(-event.deltaY / 100.0), event.localX, event.localY);
-
-				event.stopPropagation();
-			});
-			for (entry in handlers) node.on(entry.kind, entry.handler);
-			return node;
+	public function body(context:BuildContext, state:GpuViewportState):ViewRoot {
+		var nodeId = context.rootId("viewport");
+		var identity = StyleIdentity(Kind, styleId);
+		var computed = context.resolveStyled(nodeId, identity, style);
+		var node = context.createResolvedNode(nodeId, LayoutVisualKind.Custom, computed.toNodeStyle());
+		context.applyStyled(node, identity, computed);
+		node.enabled = enabled;
+		node.hitTestSelf = enabled;
+		node.cachePolicy = CachePolicy.Raster;
+		node.semantics = Semantics(AccessibilityRole.Group, label == null ? "GPU viewport" : label);
+		node.onPaint((canvas, geometry) -> paint(state, canvas, geometry));
+		node.on(UiEventKind.PointerDown, event -> {
+			if (!enabled || event.button != panButton) return;
+			state.draggingPointer = event.pointerId;
+			state.lastPointerX = event.localX;
+			state.lastPointerY = event.localY;
+			event.capturePointer();
+			event.stopPropagation();
 		});
+		node.on(UiEventKind.PointerMove, event -> {
+			if (state.draggingPointer == null || event.pointerId != state.draggingPointer) return;
+			takeCamera(state);
+			cameraOf(state).panByScreen(event.localX - state.lastPointerX, event.localY - state.lastPointerY);
+			state.lastPointerX = event.localX;
+			state.lastPointerY = event.localY;
+		});
+		node.on(UiEventKind.PointerUp, event -> finishPointer(state, event));
+		node.on(UiEventKind.PointerCancel, event -> finishPointer(state, event));
+		node.on(UiEventKind.Scroll, event -> {
+			if (!enabled || event.deltaY == 0.0) return;
+			takeCamera(state);
+			cameraOf(state).zoomAt((1.1).pow(-event.deltaY / 100.0), event.localX, event.localY);
+			event.stopPropagation();
+		});
+		for (entry in handlers) {
+			final handler = entry.handler;
+			node.on(entry.kind, event -> handler.call(event));
+		}
+		return node;
 	}
 
-	/** Hands navigation to `camera`, starting from the fitted view the user is looking at. */
-	function takeCamera():Void {
-		if (fitMargin == null) return;
-		if (paintedWidth > 0.0 && paintedHeight > 0.0)
-			camera.fit(content.width(), content.height(), paintedWidth, paintedHeight, fitMargin);
-		fitMargin = null;
+	/** The camera the user navigates: the caller's, or the mount's own. */
+	function cameraOf(state:GpuViewportState):ViewportCamera {
+		var given = camera;
+		return given == null ? state.ownCamera : given.value;
 	}
 
-	function view():ViewportCamera return fitMargin == null ? camera : fitted;
+	/** Hands navigation to the camera, starting from the fitted view the user is looking at. */
+	function takeCamera(state:GpuViewportState):Void {
+		var margin = state.fitting;
+		if (margin == null) return;
+		var shown = content.value;
+		if (state.paintedWidth > 0.0 && state.paintedHeight > 0.0)
+			cameraOf(state).fit(shown.width(), shown.height(), state.paintedWidth, state.paintedHeight, margin);
+		state.fitting = null;
+	}
 
-	function finishPointer(event:UiEvent):Void {
-		if (draggingPointer == null || event.pointerId != draggingPointer) return;
-		draggingPointer = null;
+	function view(state:GpuViewportState):ViewportCamera
+		return state.fitting == null ? cameraOf(state) : state.fitted;
+
+	static function finishPointer(state:GpuViewportState, event:UiEvent):Void {
+		if (state.draggingPointer == null || event.pointerId != state.draggingPointer) return;
+		state.draggingPointer = null;
 		event.releasePointer();
 	}
 
-	function paint(canvas:Canvas, geometry:ResolvedLayoutItem):Void {
-		paintedWidth = geometry.width;
-		paintedHeight = geometry.height;
-		var fitMargin = fitMargin;
+	function paint(state:GpuViewportState, canvas:Canvas, geometry:ResolvedLayoutItem):Void {
+		state.paintedWidth = geometry.width;
+		state.paintedHeight = geometry.height;
+		var shownContent = content.value;
+		var margin = state.fitting;
 		// The fitted view follows the size it paints at: written untracked, as painting tracks what it reads.
-		if (fitMargin != null && geometry.width > 0.0 && geometry.height > 0.0 && content.width() > 0.0
-			&& content.height() > 0.0) {
-			var margin:Float = fitMargin;
-			ReactiveRuntime.withoutTracking(() -> fitted.fit(content.width(), content.height(), geometry.width,
-				geometry.height, margin));
+		if (margin != null && geometry.width > 0.0 && geometry.height > 0.0 && shownContent.width() > 0.0
+			&& shownContent.height() > 0.0) {
+			var fitMargin:Float = margin;
+			ReactiveRuntime.withoutTracking(() -> state.fitted.fit(shownContent.width(), shownContent.height(),
+				geometry.width, geometry.height, fitMargin));
 		}
-		var shown = view();
-		content.revision();
+		var shown = view(state);
+		shownContent.revision();
 		canvas.fillLinearGradientRect(Rect(0.0, 0.0, geometry.width, geometry.height),
 			0.0,
 			0.0,
 			0.0,
 			geometry.height,
 			[
-				GradientStop(0.0, backgroundTop),
-				GradientStop(1.0, backgroundBottom)
+				GradientStop(0.0, appearance.backgroundTop),
+				GradientStop(1.0, appearance.backgroundBottom)
 			]);
 		canvas.withState(viewCanvas -> {
 			viewCanvas.translate(-shown.panX * shown.zoom, -shown.panY * shown.zoom);
 			viewCanvas.scale(shown.zoom, shown.zoom);
-			if (gridEnabled) paintGrid(viewCanvas, geometry);
-			content.paint(viewCanvas, Rect(0.0, 0.0, content.width(), content.height()));
+			if (appearance.gridEnabled) paintGrid(shown, viewCanvas, geometry);
+			shownContent.paint(viewCanvas, Rect(0.0, 0.0, shownContent.width(), shownContent.height()));
 		});
-		if (overlay != null) overlay(canvas, geometry);
+		var painter = overlay;
+		if (painter != null) painter.call(canvas, geometry);
 	}
 
-	function paintGrid(canvas:Canvas, geometry:ResolvedLayoutItem):Void {
-		if (gridSize <= 0.0 || !finite(gridSize)) return;
-		var shown = view();
+	function paintGrid(shown:ViewportCamera, canvas:Canvas, geometry:ResolvedLayoutItem):Void {
+		var gridSize = appearance.gridSize;
 		var topLeft = shown.viewportToWorld(0.0, 0.0);
 		var bottomRight = shown.viewportToWorld(geometry.width, geometry.height);
 		var startX = (topLeft.x / gridSize).floor().toInt() * gridSize;
@@ -287,7 +234,7 @@ class GpuViewport implements View {
 			count++;
 		}
 		if (x != startX || y != startY) canvas.strokeTransient(path.build(),
-			gridColor,
+			appearance.gridColor,
 			1.0 / shown.zoom,
 			LineCap.Butt,
 			LineJoin.Miter);
@@ -300,14 +247,101 @@ class GpuViewport implements View {
 	}
 
 	static inline function finite(value:Float):Bool return value == value && value - value == 0.0;
-
 }
 
 /**
- * Renderable content contract consumed by the shared GPU viewport node. The viewport keeps what it painted until a reactive
+ * A mounted viewport's state: its own camera when the caller shares none, the fitted view while it fits, the size it
+ * last painted at and the pointer that pans it.
+ */
+class GpuViewportState implements Observable {
+	@:unobservable internal final ownCamera:ViewportCamera;
+	@:unobservable internal final fitted:ViewportCamera;
+
+	/** The margin the content is fitted with, until the user takes the camera; painting reads it. */
+	internal var fitting:Null<Float> = null;
+
+	/** The caller's last margin, which only a different one replaces. */
+	@:unobservable var given:Null<Float> = null;
+
+	@:unobservable internal var draggingPointer:Null<Int> = null;
+	@:unobservable internal var lastPointerX = 0.0;
+	@:unobservable internal var lastPointerY = 0.0;
+	@:unobservable internal var paintedWidth = 0.0;
+	@:unobservable internal var paintedHeight = 0.0;
+
+	internal function new(ownCamera:ViewportCamera, fitted:ViewportCamera) {
+		this.ownCamera = ownCamera;
+		this.fitted = fitted;
+	}
+
+	/** Takes the caller's fit margin where it differs from the last one it gave. */
+	internal function adopt(margin:Null<Float>):Void {
+		if (margin == given) return;
+		given = margin;
+		fitting = margin;
+	}
+}
+
+/** What a viewport paints behind its content: a vertical background gradient, and a grid over it. */
+struct ViewportAppearance implements Equatable {
+	/** The background gradient's top color. */
+	public final backgroundTop:Color;
+
+	/** The background gradient's bottom color. */
+	public final backgroundBottom:Color;
+
+	/** The color of the grid's lines. */
+	public final gridColor:Color;
+
+	/** The spacing of the grid's lines, in content units. */
+	public final gridSize:Float;
+
+	/** Whether the grid is drawn. */
+	public final gridEnabled:Bool;
+
+	/** A gradient from `backgroundTop` to `backgroundBottom` under a grid. Throws when `gridSize` is not positive and finite. */
+	public function new(backgroundTop:Color, backgroundBottom:Color, gridColor:Color, gridSize:Float = 1.0,
+			gridEnabled:Bool = true) {
+		if (!(gridSize > 0.0)
+			|| gridSize - gridSize != 0.0) throw Exception("Viewport grid size must be positive and finite");
+		this.backgroundTop = backgroundTop;
+		this.backgroundBottom = backgroundBottom;
+		this.gridColor = gridColor;
+		this.gridSize = gridSize;
+		this.gridEnabled = gridEnabled;
+	}
+
+	/** A flat `background` under a grid. */
+	public static function flat(background:Color, gridColor:Color, gridSize:Float = 1.0,
+			gridEnabled:Bool = true):ViewportAppearance
+		return ViewportAppearance(background, background, gridColor, gridSize, gridEnabled);
+
+	/** A light gradient under a dark grid, what a viewport has unless it is given another. */
+	public static function standard():ViewportAppearance
+		return ViewportAppearance(Color.rgba(0.894, 0.910, 0.922, 1.0), Color.rgba(0.847, 0.867, 0.882, 1.0),
+			Color.rgba(0.18, 0.21, 0.26, 0.7));
+}
+
+/** An event handler of a viewport. */
+private struct ViewportHandler implements Equatable {
+	/** The events it handles. */
+	public final kind:UiEventKind;
+
+	/** What handles them. */
+	public final handler:Handler<UiEvent->Void>;
+
+	/** `handler` for events of `kind`. */
+	public function new(kind:UiEventKind, handler:Handler<UiEvent->Void>) {
+		this.kind = kind;
+		this.handler = handler;
+	}
+}
+
+/**
+ * Renderable content contract a GPU viewport shows. The viewport keeps what it painted until a reactive
  * value its painting read changes, `revision` among them: content that changes is `Observable`.
  */
-interface ViewportContent {
+interface ViewportContent extends Reference {
 	/** The content width, in logical pixels. */
 	function width():Float;
 

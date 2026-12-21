@@ -25,6 +25,7 @@ projections = ["bindings/nativekit-ui.hxmap"]
 
 [lint]
 preset = "all"
+enable = ["class-view"]
 disable = ["prefer-final"]
 
 [publish]
