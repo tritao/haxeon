@@ -1,10 +1,13 @@
-# Copies the runtime libraries a shared native CMake tree produced (-DFROM) to a project's native directory (-DTO). FROM
-# can list several directories, as for the libraries a console program ships beside its executable: one name from two of
-# them is an error, never a silent overwrite.
-# Libraries that are already there with the same content are skipped, so one a running program holds is not rewritten.
-# Import libraries and exports stay in the tree; the FFI link steps read them there. The names published are recorded in
-# TO/.haxeon-published, so a library that the tree stopped producing is removed again without touching other files of
-# the directory (the FFI libraries of the package, for one).
+# Publishes the runtime libraries a shared native CMake tree produced (-DFROM) to a project's native directory (-DTO).
+# FROM can list several directories, as for the libraries a console program ships beside its executable: one name from two
+# of them is an error, never a silent overwrite.
+# By default regular library files are copied (dereferencing absolute symlinks so shippable directories stay self-contained),
+# skipping libraries that are already there with the same content so one a running program holds is not rewritten. With
+# -DLINK=1 on POSIX, regular library files are published as symbolic links into FROM instead of byte-copied, relative soname
+# symlinks are preserved as relative links, and stale uncached cmake-ninja/ or cmake/ build trees containing CMakeCache.txt
+# under TO are removed. Import libraries and exports stay in the tree; the FFI link steps read them there. The names
+# published are recorded in TO/.haxeon-published, so a library that the tree stopped producing is removed again without
+# touching other files of the directory (the FFI libraries of the package, for one).
 #
 # On Windows a library a running program has loaded can be neither overwritten nor deleted, but it can be renamed. Such a
 # library is moved aside to <name>.replaced-<random> and the new one is published under its name: the running program
@@ -83,6 +86,15 @@ if(DEFINED PRUNE OR DEFINED UNPUBLISH)
   return()
 endif()
 file(MAKE_DIRECTORY "${TO}")
+if(LINK)
+  foreach(stale_tree cmake-ninja cmake)
+    if(IS_DIRECTORY "${TO}/${stale_tree}" AND NOT IS_SYMLINK "${TO}/${stale_tree}"
+        AND EXISTS "${TO}/${stale_tree}/CMakeCache.txt")
+      execute_process(COMMAND "${CMAKE_COMMAND}" -E rm -rf "${TO}/${stale_tree}"
+        RESULT_VARIABLE ignored OUTPUT_QUIET ERROR_QUIET)
+    endif()
+  endforeach()
+endif()
 set(libraries "")
 set(sources "")
 foreach(from IN LISTS FROM)
@@ -165,8 +177,17 @@ endforeach()
 foreach(library IN LISTS libraries)
   list(FIND libraries "${library}" index)
   list(GET sources ${index} from)
+  set(is_relative_symlink FALSE)
+  set(source_file "${from}/${library}")
   if(IS_SYMLINK "${from}/${library}")
     file(READ_SYMLINK "${from}/${library}" link_target)
+    if(NOT IS_ABSOLUTE "${link_target}")
+      set(is_relative_symlink TRUE)
+    else()
+      set(source_file "${link_target}")
+    endif()
+  endif()
+  if(is_relative_symlink)
     set(replace_link TRUE)
     if(IS_SYMLINK "${TO}/${library}")
       file(READ_SYMLINK "${TO}/${library}" current_target)
@@ -181,16 +202,31 @@ foreach(library IN LISTS libraries)
         message(FATAL_ERROR "Cannot publish symlink ${library} to ${TO}: ${status}")
       endif()
     endif()
+  elseif(LINK AND NOT CMAKE_HOST_WIN32)
+    set(replace_link TRUE)
+    if(IS_SYMLINK "${TO}/${library}")
+      file(READ_SYMLINK "${TO}/${library}" current_target)
+      if(current_target STREQUAL source_file)
+        set(replace_link FALSE)
+      endif()
+    endif()
+    if(replace_link)
+      file(REMOVE "${TO}/${library}")
+      file(CREATE_LINK "${source_file}" "${TO}/${library}" SYMBOLIC RESULT status)
+      if(NOT status STREQUAL "0")
+        message(FATAL_ERROR "Cannot publish symlink ${library} to ${TO}: ${status}")
+      endif()
+    endif()
   else()
     if(IS_SYMLINK "${TO}/${library}")
       file(REMOVE "${TO}/${library}")
     endif()
-    copy_library("${from}/${library}" "${TO}/${library}" TRUE)
+    copy_library("${source_file}" "${TO}/${library}" TRUE)
     if(NOT status EQUAL 0)
       move_aside("${TO}/${library}")
       if(moved)
         set(first_problem "${problem}")
-        copy_library("${from}/${library}" "${TO}/${library}" FALSE)
+        copy_library("${source_file}" "${TO}/${library}" FALSE)
         set(problem "${first_problem}${problem}")
         if(NOT status EQUAL 0)
           # Put the old library back under its name: with nothing there the next start fails with DLL not found.

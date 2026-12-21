@@ -114,9 +114,23 @@ if [[ $trees -ne 1 ]]; then
 fi
 if [[ $(uname -s) == Linux ]]; then
   top="$fixture/app/build/host/native/top/$(haxeon_shared_library top_count)"
-  readelf -d "$top" | grep -q 'R.*PATH.*\$ORIGIN:\$ORIGIN/\.\./base' || {
+  if [[ ! -L "$top" ]]; then
+    echo "FAIL: expected published top_count to be a symlink into the native cache: $top" >&2
+    exit 1
+  fi
+  top_target=$(readlink "$top")
+  if [[ "$top_target" != "$HAXEON_NATIVE_CACHE"/* ]]; then
+    echo "FAIL: expected published top_count symlink to point into $HAXEON_NATIVE_CACHE, got $top_target" >&2
+    exit 1
+  fi
+  base_soname="$fixture/app/build/host/native/base/$(haxeon_shared_library base_count)"
+  if [[ ! -L "$base_soname" || "$(readlink "$base_soname")" == /* ]]; then
+    echo "FAIL: expected published base_count soname link to remain a relative symlink" >&2
+    exit 1
+  fi
+  readelf -d "$top" | grep -q 'R.*PATH.*\$ORIGIN:\$ORIGIN/\.\./\.\./base-[0-9a-f]*/out:\$ORIGIN/\.\./base' || {
     readelf -d "$top" >&2
-    echo "FAIL: the published top_count does not find base_count in base's published directory first" >&2
+    echo "FAIL: the published top_count does not put base's cached out/ directory ahead of ../base in its run path" >&2
     exit 1
   }
 fi

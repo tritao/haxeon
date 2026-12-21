@@ -104,7 +104,7 @@ class NativeCMakeProvider {
 				"-DHAXEON_SDK_DIR=" + context.compilerHome,
 				"-DCMAKE_BUILD_TYPE="
 					+ configuration
-			].concat(cached ? publishedRunPath(context, dependencies) : [])
+			].concat(cached ? publishedRunPath(context, dependencies, dependencyTrees) : [])
 			.concat(dependencyTrees.length == 0 ? [] : [
 				"-DCMAKE_PREFIX_PATH=" + [for (dependency in dependencyTrees) dependency.buildDirectory].join(";")
 			])
@@ -253,6 +253,7 @@ class NativeCMakeProvider {
 				locked("cmake", [
 					"-DFROM=" + outputDirectory,
 					"-DTO=" + publishedDirectory,
+					"-DLINK=1",
 					"-P",
 					publishScript
 				], [
@@ -582,11 +583,14 @@ class NativeCMakeProvider {
 		return new ActionId('native-cmake-build:$identity:${context.environment.target.toString()}');
 
 	/**
-	 * Run paths for a cached tree's libraries: published copies resolve their own siblings beside themselves, and the
-	 * libraries of the packages they build on in those packages' published directories beside theirs. An absolute
-	 * build-tree run path would load another copy from the cache, splitting native handle registries between the two.
+	 * Run paths for a cached tree's libraries: siblings beside the library itself, then each dependency's cached `out/`
+	 * directory relative to the cache root (`../../<dep-tree>/out`), and finally each dependency's published sibling
+	 * directory (`../<dep>`). Because `ld.so` and `dyld` resolve symlinks before expanding `$ORIGIN`/`@loader_path`, the
+	 * cache-relative entries ensure symlinked libraries load each dependency once from its canonical cached inode, while the
+	 * sibling entries remain as fallback for copied layouts.
 	 */
-	static function publishedRunPath(context:LoweringContext, dependencies:Array<ResolvedPackage>):Array<String> {
+	static function publishedRunPath(context:LoweringContext, dependencies:Array<ResolvedPackage>,
+			dependencyTrees:Array<{root:Null<String>}>):Array<String> {
 		var origin = switch context.environment.target.os {
 			case TargetOs.Linux: "$ORIGIN";
 			case TargetOs.MacOS: "@loader_path";
@@ -594,11 +598,12 @@ class NativeCMakeProvider {
 		}
 		if (origin == null)
 			return [];
-		// A project's packages publish into sibling directories.
-		var paths = [origin].concat([
-			for (dependency in dependencies)
-				origin + "/../" + Path.withoutDirectory(context.layout.packageRoot(dependency.name))
-		]);
+		var paths = [origin];
+		for (dependency in dependencyTrees)
+			if (dependency.root != null)
+				paths.push(origin + "/../../" + Path.withoutDirectory(dependency.root) + "/out");
+		for (dependency in dependencies)
+			paths.push(origin + "/../" + Path.withoutDirectory(context.layout.packageRoot(dependency.name)));
 		return [
 			"-DCMAKE_BUILD_WITH_INSTALL_RPATH=ON",
 			"-DCMAKE_INSTALL_RPATH=" + paths.join(";"),
