@@ -1925,9 +1925,12 @@ class FrontendTypingPhase {
 		return result ?? selected;
 	}
 
-	/** Generated specializations contribute outgoing requests only after a root reaches them. */
+	/**
+	 * Generated specializations contribute outgoing requests only after a root reaches them. One is told by its name: a
+	 * session restored from a store has not loaded the typed function of a unit it keeps (`fn` is null).
+	 */
 	static function isDemandRoot(unit:String, fn:Null<TypedFunction>, owners:Map<String, String>):Bool {
-		if (compiler.semantic.GeneratedNames.isOwnerSpecialization(unit))
+		if (compiler.semantic.GeneratedNames.isSpecialization(unit))
 			return false;
 		if (fn == null)
 			return true;

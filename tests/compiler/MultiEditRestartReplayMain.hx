@@ -89,6 +89,7 @@ class MultiEditRestartReplayMain {
 			runServerDiskHandoff(baseRoot + "/handoff");
 			runRestartedClassIds(baseRoot + "/class-ids");
 			runRestartedValueLayout(baseRoot + "/value-layout");
+			runRestartedDroppedSpecialization(baseRoot + "/dropped-specialization");
 			runMultiEditSequence(baseRoot + "/checked-shifted", true);
 			Sys.println("PASS: MultiEditRestartReplayMain");
 		} catch (error) {
@@ -469,6 +470,68 @@ class MultiEditRestartReplayMain {
 		File.saveContent(layoutsPath,
 			layouts("public var x:Float;\n  public var y:Float;\n  public var z:Float;", "x = 1; y = 2; z = 3;"));
 		restartedWarm(root, "fields changed", session2, 9);
+	}
+
+	/**
+	 * A restarted session's first build changes the structure a generic class is made for. A method of the class made for the
+	 * old structure asked for specializations of its own: it is reached by nothing now, so they leave the typed program with
+	 * it, although the restarted session has not loaded the method's typed function. The written bytes do not tell: what
+	 * nothing reaches is not written.
+	 */
+	static function runRestartedDroppedSpecialization(root:String):Void {
+		var src = root + "/src";
+		FileSystem.createDirectory(root);
+		FileSystem.createDirectory(src);
+		var cachesPath = src + "/Caches.hx";
+		// The class and the function the method asks for are another module's, which the edit leaves as it was.
+		File.saveContent(src + "/Kinds.hx", "class KindBase {\n  public var slot = 0;\n  public function new() {}\n"
+			+ "  public function count():Int return 0;\n}\n"
+			+ "@:generic\nclass Kind<V> extends KindBase {\n  var values:Array<Null<V>> = [];\n"
+			+ "  public function write(value:V):Void values.push(value);\n"
+			+ "  override public function count():Int return values.length;\n}\n"
+			+ "class Registry {\n  public var kinds:Array<KindBase> = [];\n  public function new() {}\n"
+			+ "  public function register<K:KindBase>(kind:K):K {\n    kind.slot = kinds.length;\n    kinds.push(kind);\n"
+			+ "    return kind;\n  }\n}\n");
+		function caches(fields:String, made:String):String
+			return "import Kinds;\ntypedef Entry = {" + fields + "}\n"
+				+ "@:generic\nclass Cache<T> {\n  public final kind:Kind<T>;\n"
+				+ "  public function new() {\n    kind = new Kind<T>();\n  }\n"
+				+ "  public function register(registry:Registry):Void registry.register(kind);\n}\n"
+				+ "class Caches {\n  public static function count():Int {\n    var cache = new Cache<Entry>(), registry = new Registry();\n"
+				+ "    cache.register(registry);\n    cache.kind.write(" + made + ");\n"
+				+ "    var counted = 0;\n    for (kind in registry.kinds)\n      counted += kind.count();\n"
+				+ "    return counted + registry.kinds.length;\n  }\n}\n";
+		File.saveContent(cachesPath, caches("final a:Int;", "{a: 1}"));
+		File.saveContent(src + "/Main.hx", "import Caches;\nclass Main {\n"
+			+ "  public static function run():Int return Caches.count();\n"
+			+ "  public static function main():Void {\n    println(run());\n  }\n}\n");
+
+		var server1 = new CompilerSession();
+		restartedWarm(root, "initial", server1, 2);
+		expect(server1.saveQueryStore(restartedRequest(root, true)),
+			"dropped-specialization/initial: saveQueryStore failed");
+
+		var session2 = new CompilerSession();
+		File.saveContent(cachesPath, caches("final a:Int; final b:Int;", "{a: 1, b: 2}"));
+		restartedWarm(root, "structure changed", session2, 2);
+		var fresh = new CompilerSession();
+		CompilerDriver.compile(restartedRequest(root, false), _ -> {}, fresh);
+		var kept = specializedClasses(session2), made = specializedClasses(fresh);
+		expect(kept.join(" ") == made.join(" "),
+			'dropped-specialization: the restarted session holds the generic classes $kept, a fresh one $made');
+	}
+
+	/** The generic classes made for their arguments that `session`'s typed program holds, in order of name. */
+	static function specializedClasses(session:CompilerSession):Array<String> {
+		var held = @:privateAccess session.compiler,
+			typed = held == null ? null : held.state.typedDeclarations;
+		var names = typed == null ? [] : [
+			for (made in typed.classes)
+				if (compiler.semantic.GeneratedNames.isOwnerSpecialization(made.name))
+				made.name
+		];
+		names.sort((left, right) -> left < right ? -1 : left > right ? 1 : 0);
+		return names;
 	}
 
 	/** The request of a restart case's build of `root/src/Main.hx`: with the query store under `root`, or cold without one. */
