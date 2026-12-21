@@ -1271,6 +1271,22 @@ class IrInliner extends IrFactSource implements compiler.ir.passes.cleanup.IrCop
 		return labels;
 	}
 
+	/**
+	 * Whether the inliner reads the same of the classes `now` as of `last`: the same classes in the same order, each described alike
+	 * (`describe`), so that every class fact has the value it had. A class that gains a field the description leaves out is alike.
+	 */
+	static function describedAlike(last:Array<IrObject>, now:Array<IrObject>):Bool {
+		if (last.length != now.length)
+			return false;
+		for (index in 0...now.length) {
+			var before = last[index], object = now[index];
+			if (before != object
+				&& !compiler.ir.Ir.IrObjectTools.sameShape(before, object) && describe(before) != describe(object))
+				return false;
+		}
+		return true;
+	}
+
 	/** Include every field storage fact consulted by scalar replacement and load/store forwarding. */
 	static function describe(object:IrObject):String {
 		var out = new StringBuf();
@@ -1550,7 +1566,7 @@ class IrInliner extends IrFactSource implements compiler.ir.passes.cleanup.IrCop
 			options.strengthReduction);
 		if (layout.settings != wantSettings
 			|| !sameEnumArray(layout.enums, program.enums)
-			|| !compiler.ir.reuse.IrWalkTables.sameObjectList(layout.objects, program.objects))
+			|| !describedAlike(layout.objects, program.objects))
 			return null;
 		var maxDirty = count >> 4;
 		if (maxDirty < 16)
@@ -1631,6 +1647,16 @@ class IrInliner extends IrFactSource implements compiler.ir.passes.cleanup.IrCop
 				potentialIds.push(id);
 			}
 		}
+		// Adds the callers that the forms of `potentialIds`, from `head` on, reach.
+		function addCallers(head:Int):Void {
+			while (head < potentialIds.length) {
+				var slot = slots[potentialIds[head++]],
+					callers = slot < queries.callersOfForm.length ? queries.callersOfForm[slot] : null;
+				if (callers != null)
+					for (caller in callers)
+						addPotential(caller);
+			}
+		}
 
 		var callees = queries.callees,
 			forms = queries.forms,
@@ -1672,9 +1698,26 @@ class IrInliner extends IrFactSource implements compiler.ir.passes.cleanup.IrCop
 		for (impId in queries.callersOfImpure)
 			seeds.push(impId);
 
+		// The functions this run may inline again. Past a share of the program, the whole run's waves inline them for less than one by
+		// one here, though it looks at every function. One function whose form no caller splices reaches none.
+		var single = seeds.length == 1;
+		if (!single || inliner.looksInlinable(seeds[0])) {
+			for (seed in seeds)
+				addPotential(seed);
+			addCallers(0);
+			var many = potentialIds.length > (count >> 6) && potentialIds.length > 16;
+			if (many || single) {
+				for (id in potentialIds)
+					potential[id] = false;
+				potentialIds.truncate(0);
+			}
+			if (many)
+				return null;
+		}
+
 		// Who read what is changed in place from here: a run that stops before the end leaves it for no layout.
 		queries.changingIndex();
-		if (seeds.length == 1) {
+		if (single) {
 			var d = seeds[0], slot = slots[d], beforeRev = forms.valueChangedRevision(slot);
 			addPotential(d);
 			queries.removeCallerDeps(d, slot, facts, SOURCE, IMPURE);
@@ -1685,16 +1728,7 @@ class IrInliner extends IrFactSource implements compiler.ir.passes.cleanup.IrCop
 					var bfsStart = potentialIds.length;
 					for (caller in direct)
 						addPotential(caller);
-					var head = bfsStart;
-					while (head < potentialIds.length) {
-						var u = potentialIds[head++], uSlot = slots[u];
-						if (uSlot < callersOfForm.length) {
-							var nextList = callersOfForm[uSlot];
-							if (nextList != null)
-								for (caller in nextList)
-									addPotential(caller);
-						}
-					}
+					addCallers(bfsStart);
 					for (idx in bfsStart...potentialIds.length) {
 						var cid = potentialIds[idx];
 						queries.removeCallerDeps(cid, slots[cid], facts, SOURCE, IMPURE);
@@ -1704,18 +1738,6 @@ class IrInliner extends IrFactSource implements compiler.ir.passes.cleanup.IrCop
 				}
 			}
 		} else {
-			for (s in seeds)
-				addPotential(s);
-			var head = 0;
-			while (head < potentialIds.length) {
-				var u = potentialIds[head++], uSlot = slots[u];
-				if (uSlot < callersOfForm.length) {
-					var nextList = callersOfForm[uSlot];
-					if (nextList != null)
-						for (caller in nextList)
-							addPotential(caller);
-				}
-			}
 			for (id in potentialIds)
 				queries.removeCallerDeps(id, slots[id], facts, SOURCE, IMPURE);
 			for (id in potentialIds)
