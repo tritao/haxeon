@@ -1,7 +1,8 @@
 # HLB debug sections
 
-Since HLB version 7 (the dense format is at 8, `HlCode.VERSION`, which live builds write) a module carries
-a versioned debug-section stream after the constant table. A module of sections (HLB 9, which plain builds write) carries the
+Since HLB version 7 a dense module (now at 11, `HlCode.VERSION`: the image an AOT build links and the modules tests lower by
+themselves) carries a versioned debug-section stream after the constant table. A module of sections (HLB 9, which plain and live
+builds write) carries the
 opcode source spans and source snapshots as sub-sections of each module's section instead, in the same encodings
 ([MODULE_SECTIONS.md](../design/MODULE_SECTIONS.md), section 1). The stream starts with an unsigned section count. Each section contains
 an unsigned kind, version, flags, payload length, and exactly that many payload
@@ -24,10 +25,14 @@ Section kinds are independently versioned:
 - `1:1` — function identities. Each record associates a stable function ID and
   HLB function index with qualified/display names and its enclosing source span.
 - `2:2` — opcode source spans. The payload begins with a local table of
-  length-prefixed UTF-8 source paths, followed by function groups ordered by
-  stable function ID. Each mapping contains an opcode index, source-path index,
+  length-prefixed UTF-8 source paths, followed by function groups in rising order
+  of function index: the module's in a dense module, the section's own in a
+  module section. A group gives its index, its opcode count and its mappings,
+  one for each opcode. Each mapping contains an opcode index, source-path index,
   signed start/end offsets encoded as `offset + 1`, start line/column, end
-  line/column, a 32-bit FNV-1a hash of the UTF-8 source contents, and flags.
+  line/column, a 32-bit FNV-1a hash of the UTF-8 source contents (0 for
+  generated text), and flags. Offsets and lines are absolute in the file; the
+  design that would make them relative is section 10 of the module sections note.
 - `3:1` — compiled source snapshots. The payload contains entries ordered by
   signed 32-bit source hash. Each entry stores the hash followed by the length
   and exact UTF-8 bytes of the compiled source. Hashes are unique and zero is

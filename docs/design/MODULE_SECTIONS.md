@@ -71,8 +71,8 @@ declaration order.
   debug rows.
   - The local function-index space is the imports, then the natives, then the owned functions, so the existing operand
     encoding stays as it is.
-  - The debug rows hold positions relative to the declaration (slice A), with the declaration's anchor in the function
-    record.
+  - The debug rows hold absolute lines, as HLB 8's do. In memory a position counts from its declaration's anchor (slice A), and
+    the writer adds the anchor's line. Writing the anchor instead is designed, not built: section 10.
 - **Debug:** local debug files, opcode source spans by local function index, and source snapshots by content hash. The
   section has no function-identity table, because a function's key is its identity and display names are derived from it.
 
@@ -116,7 +116,8 @@ NUL-terminated strings, then each length).
   The module's build id (the `.build-id` beside it) is the SHA-256 of everything up to the section area: the area is the
   sections' bytes, which the directory names by length and digest, so the id follows the whole file at the cost of the
   directory.
-- **A section** starts with its kind, version and flags. Kind 1 version 1 is a module's code; flag bit 0 marks an LZ4
+- **A section** starts with its kind, version and flags. Kind 1 is a module's code, at version 3: version 2
+  gave object types their class id and version 3 the interfaces they implement. Flag bit 0 marks an LZ4
   payload (the decoded size, then one LZ4 block, as for debug sections), so import keys and duplicated literals compress.
   The payload:
   1. Counts: names, function imports, global imports, type imports, natives, types, owned globals, functions, ints,
@@ -144,11 +145,13 @@ NUL-terminated strings, then each length).
   qualified declaration paths, readable alone. Its stable id is its findex until the loader mints ids (slice 4).
 - **Debug.** Each function carries its lines and assignments as in HLB 8, with section-local files. After its functions a
   section has its debug sub-sections: a count, then each as HLB 8's debug sections are (kind, version, flags, size,
-  payload), never compressed on their own since the section's LZ4 covers them. Slice 2 writes two, in development builds:
+  payload), never compressed on their own since the section's LZ4 covers them. Development builds write two:
   the opcode source spans of its functions (kind 2 version 2, the function numbered by its index among the section's
   functions) and source snapshots (kind 3 version 1). A file's snapshot is in its module's section, else in the first
-  section whose code shows it. There is no function-identity sub-section: a function's identity is its key. The loader
-  checks the sub-sections and steps over them; tools read them through the static link (section 5).
+  section whose code shows it. Any build writes a third, the lifetime groups of the types the section defines (kind 4 version 1),
+  when a type names a group. There is no function-identity sub-section: a function's identity is its key. The loader reads the
+  lifetime groups, and checks the others and steps over them; tools read those through the static link (section 5). A patch's
+  loader keeps the spans and snapshots of the functions the patch carries, for the debugger.
 
 **What slice 2 writes** (`HlSectionWriter`):
 
@@ -456,7 +459,7 @@ and perf-guard, including startup.
 
 | # | Slice | Size (est.) | Extra checks | Depends on |
 |---|---|---|---|---|
-| A | Positions relative to their declaration (in progress elsewhere) | — | — | — |
+| A | Positions relative to their declaration. Landed in memory; the file still holds absolute ones (section 10) | — | — | — |
 | 1 | Fork: `link.c` and the HLB 9 reader beside the dense one. C tests on hand-built two-section modules cover every failure mode, plus `hldump`. Landed: `tests/native/code_link.c` (the `code-link` suite) | +1,500 C (+1,400 C tests) | fork tests; existing suites untouched (the compiler still writes HLB 8) | — |
 | 2 | Compiler: home modules, `HlSectionWriter`, `HlStaticLink`. Plain builds write HLB 9; live builds stay on HLB 8. AOT, `hl-stat` and the binary-size report link statically. **Split.** 2a landed: the writer, the static link, the readers (`HlModuleReader`, hl-stat, the size report, the debugger) and the check that the VM's link equals the static link (`code_link --compare`, the `module-sections` suite, then a `driver-sections` suite), with sections behind the typed option `--module-sections`. 2b landed: plain builds write sections, the option is gone, link and replay are deleted, the self-compile oracle and the checked-in bootstrap took their new base (section 3, "As built in slice 2b") | +1,100 / −150 | the self-compile takes its new base. New validation: the VM's link equals `HlStaticLink`'s. The ci debug-metadata suite | 1, A |
 | 3 | Plain warm builds without link and replay. One memo per module section, then folded into engine slice 7. **Split.** 3a landed: homes by declaration and the section memo (section 3, "As built in slice 3a"). 3b landed: functions kept as lowered, tables extended, the memo in section terms (section 3, "As built in slice 3b"); link and replay went with dense plain builds in 2b | −1,000 / +150 | `--check-reuse` | 2 |
@@ -639,3 +642,39 @@ Decided by the user on 2026-11-25:
    re-encodes it, about 600 functions, est. 0.05G, which is small. A section per printer would add about 512 directory
    entries for little gain.
 3. **A JIT cache by section digest** across full reloads is **out of scope**. It comes later, with the deferred lazy JIT.
+
+## 10. Positions from an anchor table (designed, not built)
+
+**Problem.** A section's bytes hold where its code stands in files: each function's debug rows hold absolute lines, and in a
+development build each opcode span also holds absolute offsets and the 32-bit hash of its whole file. So a section changes when
+nothing of its code did:
+
+- Lines moved above a declaration rewrite the rows and spans of every function after it.
+- Any edit of a file changes its hash, and with it every span that names the file, in every section. A generic class's code is in
+  the sections of the units that specialize it, so editing the class's file rewrites all of them.
+
+With 3,000 units that use one generic class, a field added to it encodes 3,001 sections again. A probe that left the hash out of
+the spans, and with it the rule that lowers a function again when its file changed, allocated 114 MiB less for that edit, of about
+540. That is the ceiling of both stages for such an edit.
+
+**Design.** Positions are written as they are held in memory, relative to an anchor, and a table resolves the anchors. In two stages,
+each a new version of the parts it changes:
+
+1. **The hash leaves the spans.** The span payload's table of source paths gives each path its file's hash, once, and a mapping names
+   the path alone; generated text, whose hash is 0 today, takes a flag. An edit of a file then changes one table row a section
+   instead of every span. The table has to stand outside the bytes the section's digest covers, or the section still counts as
+   changed and a patch still carries it.
+2. **Rows and spans count from an anchor.** A section lists its anchors, each a file, a line and an offset; a function names the ones
+   it counts from. Moving a declaration changes its row of the table and no function.
+
+**What it takes**, and why it is not a change to the writer alone:
+
+- **The VM.** `link.c` builds each function's `debug` rows at load (`read_debug`), and stack traces, the profiler and the debugger read
+  them as absolute lines. The loader resolves the anchors there, for modules and for patches.
+- **Patches.** HLP 12 carries whole sections, renames, guards and migrations. It has no place for an anchor table that changed while
+  its section did not, so the running module's lines would go stale: a patch needs one, and the VM has to apply it to code it does
+  not compile again.
+- **Snapshots.** A hash belongs to an anchor, not to a path: a live session's functions kept from before an edit show the text they
+  were compiled from, so one path can stand for several texts. The table is by path and hash, never by path alone.
+- **Readers.** `HlModuleReader`, `HlStaticLink`, the debugger and the size report read rows and spans too.
+- **Older modules.** The loader keeps reading the absolute layout: the checked-in bootstrap has it.
