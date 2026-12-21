@@ -150,7 +150,7 @@ class DiffIntrinsics {
 					fields = maskedFields(session, declaration, name, span);
 				statements.push(TemporaryDeclaration(mask, IntType, IntegerLiteral(0, span), span));
 				for (index in 0...fields.length)
-					statements.push(If(differsIn(left, right, fields[index].name, span),
+					statements.push(If(differs(left, right, fields[index].name, span),
 						[TemporaryAssignment(mask,
 						BitOr(TemporaryVariable(mask, span), IntegerLiteral(1 << index, span), span), span)],
 						[], span));
@@ -158,18 +158,20 @@ class DiffIntrinsics {
 			case "apply":
 				expectArguments(name, arguments, 3, span);
 				sameValueType(name, arguments, 3, typeOf, span);
-				var declaration = classOf(session, typeOf(arguments[0]), name, span),
+				// Each field of the target is written only from the same field of `after`, after it was compared, so the values
+				// read in place may be the target itself. `before` is read in place only when `after` is too.
+				var afterInPlace = readsInPlace(arguments[2]),
+					declaration = classOf(session, typeOf(arguments[0]), name, span),
 					target = hold(session, "target"),
-					before = hold(session, "before"),
-					after = hold(session, "after"),
-					mask = hold(session, "mask"),
-					fields = maskedFields(session, declaration, name, span),
 					statements:Array<AstStatement> = [
-						TemporaryDeclaration(target, null, Call("$value.place", [arguments[0]], span), span),
-						TemporaryDeclaration(before, null, arguments[1], span),
-						TemporaryDeclaration(after, null, arguments[2], span),
-						TemporaryDeclaration(mask, IntType, IntegerLiteral(0, span), span)
-					];
+						TemporaryDeclaration(target, null, Call("$value.place", [arguments[0]], span), span)
+					],
+					before = read(session, "before", arguments[1], afterInPlace && readsInPlace(arguments[1]),
+						statements, span),
+					after = read(session, "after", arguments[2], afterInPlace, statements, span),
+					mask = hold(session, "mask"),
+					fields = maskedFields(session, declaration, name, span);
+				statements.push(TemporaryDeclaration(mask, IntType, IntegerLiteral(0, span), span));
 				for (index in 0...fields.length) {
 					var field = fields[index];
 					if (!isWritable(field))
@@ -178,7 +180,7 @@ class DiffIntrinsics {
 							span);
 					statements.push(If(differs(before, after, field.name, span), [
 						synthesizedStatement(FieldAssignment(TemporaryVariable(target, span), field.name,
-							Member(TemporaryVariable(after, span), field.name, span), span), span),
+							Member(after, field.name, span), span), span),
 						TemporaryAssignment(mask,
 							BitOr(TemporaryVariable(mask, span), IntegerLiteral(1 << index, span), span), span)
 					], [], span));
@@ -187,16 +189,19 @@ class DiffIntrinsics {
 			case "assign":
 				expectArguments(name, arguments, 3, span);
 				sameValueType(name, arguments, 2, typeOf, span);
-				var declaration = classOf(session, typeOf(arguments[0]), name, span),
+				// Each field of the target is written only from the same field of the source, so the source read in place may
+				// be the target itself. It is read in place only when the mask that follows it is a literal or a stored value.
+				var maskRunsNothing = arguments[2].match(IntegerLiteral(_, _)) || readsInPlace(arguments[2]),
+					declaration = classOf(session, typeOf(arguments[0]), name, span),
 					target = hold(session, "target"),
-					source = hold(session, "source"),
-					mask = hold(session, "mask"),
-					fields = maskedFields(session, declaration, name, span),
 					statements:Array<AstStatement> = [
-						TemporaryDeclaration(target, null, Call("$value.place", [arguments[0]], span), span),
-						TemporaryDeclaration(source, null, arguments[1], span),
-						TemporaryDeclaration(mask, IntType, arguments[2], span)
-					];
+						TemporaryDeclaration(target, null, Call("$value.place", [arguments[0]], span), span)
+					],
+					source = read(session, "source", arguments[1], maskRunsNothing && readsInPlace(arguments[1]),
+						statements, span),
+					mask = hold(session, "mask"),
+					fields = maskedFields(session, declaration, name, span);
+				statements.push(TemporaryDeclaration(mask, IntType, arguments[2], span));
 				for (index in 0...fields.length) {
 					var field = fields[index];
 					if (!isWritable(field))
@@ -208,7 +213,7 @@ class DiffIntrinsics {
 						IntegerLiteral(0, span), span);
 					statements.push(If(selected, [
 						synthesizedStatement(FieldAssignment(TemporaryVariable(target, span), field.name,
-							Member(TemporaryVariable(source, span), field.name, span), span), span)
+							Member(source, field.name, span), span), span)
 					], [], span));
 				}
 				return BlockExpression(statements, TemporaryVariable(mask, span), span);
@@ -374,10 +379,7 @@ class DiffIntrinsics {
 				'Function "$name" expects $count argument${count == 1 ? "" : "s"}, got ${arguments.length}',
 				span);
 
-	static function differs(left:TemporaryLocal, right:TemporaryLocal, field:String, span:SourceSpan):AstExpression
-		return differsIn(TemporaryVariable(left, span), TemporaryVariable(right, span), field, span);
-
-	static function differsIn(left:AstExpression, right:AstExpression, field:String, span:SourceSpan):AstExpression
+	static function differs(left:AstExpression, right:AstExpression, field:String, span:SourceSpan):AstExpression
 		return synthesized(NotEqual(Member(left, field, span), Member(right, field, span), span), span);
 
 	/**

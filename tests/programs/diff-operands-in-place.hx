@@ -40,8 +40,8 @@ class MaskedOwner {
 }
 
 /**
- * `Diff.mask` and `Diff.fingerprint` read a local or its stored fields where they are, rather than through a copy, and
- * still compare the left value as it was when the right one changes it.
+ * The `Diff` operations read a local or its stored fields where they are, rather than through a copy, and still read an
+ * operand as it was when one evaluated after it changes it.
  */
 function main():Int {
 	var owner = new MaskedOwner();
@@ -53,5 +53,26 @@ function main():Int {
 	if (std.Diff.fingerprint(owner.after) != std.Diff.fingerprint(copied)) return 2;
 	if (std.Diff.mask(owner.before, owner.changeBefore()) != expected) return 3;
 	if (std.Diff.mask(owner.before, owner.after) != (expected | std.Diff.bit(\MaskedStyle.width))) return 4;
+
+	// `apply` compares `before` as it was when `after` changes it, and may be given its target as an operand.
+	var target = MaskedStyle(5.0, "five"), changed = new MaskedOwner();
+	changed.after.order = 7;
+	if (std.Diff.apply(target, changed.before, changed.changeBefore()) != std.Diff.bit(\MaskedStyle.order)
+		|| target.order != 7 || target.width != 5.0) return 5;
+	var aliased = new MaskedOwner();
+	aliased.after.label = "two";
+	aliased.after.width = 3.0;
+	if (std.Diff.apply(aliased.before, aliased.before, aliased.after)
+		!= (std.Diff.bit(\MaskedStyle.label) | std.Diff.bit(\MaskedStyle.width))
+		|| aliased.before.label != "two" || aliased.before.width != 3.0) return 6;
+
+	// `assign` copies the selected fields of a source read in place, which may be the target itself.
+	var assigned = new MaskedOwner();
+	assigned.after.order = 8;
+	assigned.after.visible = false;
+	var selected = std.Diff.bit(\MaskedStyle.order);
+	if (std.Diff.assign(assigned.before, assigned.after, selected) != selected || assigned.before.order != 8
+		|| !assigned.before.visible) return 7;
+	if (std.Diff.assign(assigned.before, assigned.before, selected) != selected || assigned.before.order != 8) return 8;
 	return 42;
 }
