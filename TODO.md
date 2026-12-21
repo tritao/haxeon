@@ -152,14 +152,6 @@ Concrete open gaps, follow-ups, and deferred work. Longer-term direction is in
   machine registers across operations; evaluate fused `OIsExactType` (replaces
   4-op exact-type guards) and fused bounds-checked `OGetArrayChecked` /
   `OSpanGet` (especially on ARM64).
-- **HashLink JIT `alloc_block` quadratic memory (`nregs × nblocks`).**
-  `alloc_block()` in `vendor/hashlink/src/jit_emit.c` zeroes a dense
-  `sizeof(ereg) * ctx->fun->nregs` `written_vars` table for every basic block on
-  `falloc`. Large struct-heavy functions (e.g. `FrameworkSmoke.checkFramework`
-  before `e6815ff86`, at 355K JIT instructions) spiked module-load RSS to
-  15.83 GB and 17.9 s. Replace the dense per-block `written_vars` array with a
-  sparse map/list or bitset-indexed table so JIT memory scales with actual
-  writes per block rather than `nregs × nblocks`.
 - **Code size.** Shorter anonymous-structure names and a size-aware inlining
   budget.
 
