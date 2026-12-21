@@ -1,0 +1,11 @@
+version = 1
+rootPackage = "std.schema"
+sourceRoots = ["src"]
+publish = false
+
+[package]
+name = "haxeon-schema"
+
+[dependencies]
+haxeon-expression = { path = "../expression" }
+haxeon-document = { path = "../document" }

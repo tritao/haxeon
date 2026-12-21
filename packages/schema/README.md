@@ -1,0 +1,129 @@
+# HXD schemas and typed serialization · std.schema
+
+## Round-trip a Haxeon struct
+
+```haxe
+import std.schema.Hxd;
+
+struct Options {
+    public final count:Int;
+    public final title:String;
+}
+
+function main():Void {
+    final text = Hxd.encode(new Options(3, "hello")).unwrap();
+    final options = Hxd.decode<Options>(text).unwrap();
+    println(options.title);
+}
+```
+
+The encoded document has one root and literal attributes.
+
+```hcl
+Options {
+  count = 3
+  title = "hello"
+}
+```
+
+Handle both Result branches for external data. The example uses unwrap for known inputs. Encoding produces a fresh document. Decoding evaluates the supplied fields, including references such as `Options.count`. A third argument to `Hxd.decode` supplies the evaluation context. The empty context provides no functions or suffixes.
+
+## Schema authority
+
+By default `Schema.derive<Options>()` reads the Haxeon type descriptor. Fields are required, including nullable fields that may explicitly hold null. Derivation recognizes String, Bool, Int, Float, arrays, nullable values and nested records. It does not import constructor defaults or annotation-based renaming. Nested records use the Record container rule. The generated codec checks their field types during typed decoding.
+
+To use an authored schema instead, pass the same contract to both operations. This example uses a different root name and supplies a missing count from an expression.
+
+```haxe
+final schema = Schema.parse('schema "Flags" {
+    block "Flags" {
+        field "count" { type = "Int" default = 2 * 4 }
+        field "title" { type = "String" }
+    }
+}').unwrap();
+final flags = Hxd.decode<Options>('Flags { title = "demo" }', schema).unwrap();
+final text = Hxd.encode(flags, schema).unwrap();
+```
+
+A runtime contract must fit the receiving Haxeon type. Unknown and missing fields are checked throughout the record tree. Defaults become explicit values in a new encoding. Use the document API to retain expressions, comments, spelling and source locations.
+
+## Bind a block hierarchy
+
+Use `Hxd.bind<T>(source, schema, context, path)` for a typed view of an editable document. The [house example](../document/examples/src/Main.hx) defines Building and Room structs for [house.hxd](../document/examples/house.hxd). Its context uses millimetres as the base length unit.
+
+```haxe
+final house = Hxd.bind<Building>(source, schema, context, path).unwrap();
+final room = house.value.room[0];
+println(room.header.labels[0]);
+println(room.width.amount);
+final inputs = house.model.dependencies("room.kitchen.width");
+final owner = house.owner(inputs[0]);
+final width = house.document.byId("a1")?.field("width");
+if (width != null) {
+    final updated = house.edit([{field: width, value: Number(10000, "length")}]).unwrap();
+    println(updated.document.source);
+}
+```
+
+| HXD | Haxeon field |
+| --- | --- |
+| Block kind, labels, optional ID | `header:BlockHeader` with `kind`, `labels`, `id` |
+| Named attribute | Same name and corresponding value type |
+| Measured number | `Quantity` with `amount:Float` in host base units and `dimension:String` |
+| Omitted field with a default | Evaluated default, absent from the source |
+| Optional field without a default | `Null<T>` |
+| Permitted child kind such as room | `room:Array<Room>` in source order, empty when absent |
+
+The schema must leave `header` free and give each child kind a distinct name separate from its attributes. The path callback assigns each block a unique prefix. Use stable IDs to distinguish duplicate labels. The document retains sibling order across different kinds. Read direct references from `model.dependencies(key)` and use `owner(key)` to trace a field to its original block.
+
+Treat the typed value as a snapshot. Mutating arrays does not update the document. Use `edit` for batches of existing text, boolean or numeric literals. Pass numeric amounts in the configured base unit. A 10000 mm edit to an 8m field writes 10m. Edits replace the whole value span, including any comments inside that expression. Formula and reference targets are rejected. Edit their driving inputs instead. The candidate is reparsed, validated, evaluated and decoded before success. On failure keep the original binding. Obtain fresh field handles after every successful change.
+
+Persist `binding.document.source` to retain labels, IDs and formulas. Keep callbacks deterministic and the schema and path policy fixed across edits.
+
+See [binding tests](tests/src/BindingTests.hx) for mixed children, repeated labels and rollback, and [the sky fixture](tests/src/SkyTests.hx) for a second domain.
+
+## Incremental edits
+
+Scalar and structural edits reuse the previous evaluator automatically. Use `updated.model.evaluatedKeys()` and `updated.model.reusedKeys()` to inspect work. In the house example a building width edit evaluates `building.width` and `room.kitchen.width`. The other four values are inherited, including a default depth. Changing a label that changes the host path creates new keys for that block and invalidates references to its old path.
+
+Call `binding.refresh()` to apply changes to the host's registered units or functions without editing source. If a callback reads an external price and its identity is unchanged, explicitly invalidate each direct consumer, for example `binding.refresh(["inputs.cost"])`. The evaluator follows dependents automatically. Use the returned binding after success. Host state itself is outside the transaction.
+
+For a parsed document without a typed binding, pass the previous evaluator as the fourth argument of `schema.validate(document, context, path, previous)`. An optional fifth argument lists keys to invalidate. The schema still checks every field, including cached values. Source edits still parse the candidate and reconstruct the complete typed projection. See [evaluation semantics](../expression/README.md#incremental-evaluation).
+
+## Structural transactions
+
+Use `binding.restructure` for batches of child insertions, subtree deletions and label changes. For example, the [house application](../document/examples/src/Main.hx) renames Living to Study and adds a room that uses the new name.
+
+```haxe
+final living = house.document.byId("b1");
+if (living == null) throw Exception("Missing living room");
+final expanded = house.restructure([
+    Rename(living, 0, "Study"),
+    Insert(house.document.roots[0], 'room "Guest" #b3 { width = room.study.width / 2 }')
+]).unwrap();
+final guest = expanded.document.byId("b3");
+if (guest == null) throw Exception("Missing guest room");
+final reduced = expanded.restructure([Delete(guest)]).unwrap();
+```
+
+All handles must come from the original snapshot of the batch. The returned binding has fresh handles. Keep previous snapshots for undo. Schema validation, evaluation and typed decoding must all succeed before a new binding is returned. A source change that would redirect an active schema default is rejected because the default belongs to the separate schema file.
+
+* `Insert(parent, source)` appends one complete child block. Supply the final names of referenced blocks and write any desired ID in the header. IDs from the original tree cannot be recycled in that batch.
+* `Rename(block, index, label)` replaces a zero-based label. The application's path callback determines which references need rewriting. Simultaneous name swaps work because surviving expressions refer to the original blocks by identity. Strings and comments are left alone.
+* `Delete(block)` removes a non-root subtree. A surviving reference into that subtree fails the transaction even if another block takes its name. Delete dependent blocks in the same transaction when appropriate.
+
+See [source-level constraints](../document/README.md#edit-blocks). Scalar and structural batches are separate operations. Each successful structural edit rebuilds the typed snapshot. Generating new labeled source from a detached struct remains outside this API.
+
+## Scope of the experimental record codec
+
+The plain Hxd.encode and Hxd.decode profile accepts one unlabeled block with no header ID or child blocks. Nested structs use record literals. Field and record keys must be HXD identifiers. Supported numerics are signed 32-bit Int and finite Float. Arithmetic uses Float. Values carrying physical dimensions are rejected to prevent implicit unit loss. Project them into explicit base-unit fields as in the [house report](../document/examples/src/Main.hx).
+
+The implementation specializes the existing compiler-generated JSON codecs at the concrete type. It uses JSON internally as an intermediate representation and checks the decoded field tree against a re-encoding because the generated reader can skip or supply fields. Budget for these extra conversions when processing large documents.
+
+## General document validation
+
+The [bootstrap](src/hxd.schema.hxd) describes the schema vocabulary. The schema label names the single allowed root kind. Block rules can specify an exact label count and permitted child kinds. A field defaults to required unless a default expression is supplied or required is false. Supported types are String, Bool, Float, Int, Any, Record, named dimensions such as `quantity:length`, and combinations of `List<T>` and `Null<T>`.
+
+Call `schema.validate(document, context, path)` with a unique prefix per block. The callback receives a block after its label count check. Defaults evaluate when used in the consumer's context and leave source text untouched. Validation returns an evaluator or the first error. Use `schema.rule(kind)` to inspect the contract. Treat returned maps and arrays as read-only.
+
+See the [codec tests](tests/src/CodecTests.hx) and [contract tests](tests/src/SchemaTests.hx).

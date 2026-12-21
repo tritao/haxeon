@@ -1,0 +1,11 @@
+Building "Riverside" #a1 {
+  width = 8000mm
+  room "Living" #b1 {
+    width = 5000mm
+    origin = [0mm, 0mm]
+  }
+  room "Kitchen" #b2 {
+    width = building.width - room.living.width
+    depth = 2 * (1500mm + 500mm)
+  }
+}

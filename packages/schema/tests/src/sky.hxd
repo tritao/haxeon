@@ -1,0 +1,13 @@
+SkyProfile "dawn" {
+  version = 2
+  assetId = "dawn-test"
+  atmosphere {
+    haze = 0.15 // retain this annotation
+    height = 75000
+  }
+  clouds { cover = 0.75 }
+  body "primary" #57b5463d62161253 {
+    kind = "sun"
+    orbitPeriod = 90000
+  }
+}

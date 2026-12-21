@@ -1,0 +1,19 @@
+// The structural vocabulary used to describe HXD contracts.
+schema "schema" {
+  block "schema" {
+    labels = 1
+    children = ["block"]
+  }
+  block "block" {
+    labels = 1
+    children = ["field"]
+    field "children" { type = "List<String>" required = false }
+    field "labels" { type = "Int" required = false }
+  }
+  block "field" {
+    labels = 1
+    field "type" { type = "String" }
+    field "required" { type = "Bool" required = false }
+    field "default" { type = "Any" required = false }
+  }
+}

@@ -1,0 +1,8 @@
+version = 1
+entry = "Main"
+publish = false
+
+[dependencies]
+haxeon-document = { path = ".." }
+haxeon-expression = { path = "../../expression" }
+haxeon-schema = { path = "../../schema" }

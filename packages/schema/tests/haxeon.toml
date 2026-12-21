@@ -1,0 +1,12 @@
+version = 1
+sourceRoots = ["src"]
+scopeSourceRoots = false
+publish = false
+
+[package]
+name = "schema-tests"
+
+[dependencies]
+haxeon-document = { path = "../../document" }
+haxeon-expression = { path = "../../expression" }
+haxeon-schema = { path = ".." }

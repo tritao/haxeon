@@ -1,0 +1,9 @@
+// Small regression case for Beartooth's labeled sky blocks.
+SkyProfile "dawn" {
+  atmosphere {
+    haze = 0.15 // retain this annotation
+  }
+  body "moon" #57b5463d62161253 {
+    visible = true
+  }
+}

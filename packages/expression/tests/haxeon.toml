@@ -1,0 +1,10 @@
+version = 1
+sourceRoots = ["src"]
+scopeSourceRoots = false
+publish = false
+
+[package]
+name = "expression-tests"
+
+[dependencies]
+haxeon-expression = { path = ".." }

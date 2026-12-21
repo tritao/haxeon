@@ -1,0 +1,269 @@
+import std.document.Block;
+import std.expression.Context;
+import std.schema.BlockHeader;
+import std.schema.Hxd;
+import std.schema.Quantity;
+import std.schema.Schema;
+import std.test.Expect;
+
+struct BoundRoom {
+	public final header:BlockHeader;
+	public final width:Quantity;
+	public final depth:Quantity;
+	public final origin:Null<Array<Quantity>>;
+}
+struct BoundHouse {
+	public final header:BlockHeader;
+	public final width:Quantity;
+	public final room:Array<BoundRoom>;
+}
+
+function housePath(b:Block):String return b.kind == "Building" ? "building" : "room." + b.labels[0].toLowerCase();
+
+@:test function bindHouse():Void {
+	final schema = Schema.parse(Embed.text("../../../document/examples/house.schema.hxd")).unwrap();
+	final source = Embed.text("../../../document/examples/house.hxd").replace("8000mm", "8m // exterior");
+	final ctx = new Context();
+	ctx.units.set("mm", {factor: 1.0, dimension: "length"});
+	ctx.units.set("m", {factor: 1000.0, dimension: "length"});
+	final bound = Hxd.bind<BoundHouse>(source, schema, ctx, housePath).unwrap();
+	final root = bound.value;
+	Expect.equal(root.header.labels[0], "Riverside");
+	Expect.that(root.header.id == "a1" && root.room[1].header.id == "b2");
+	Expect.that(root.room[1].width.amount == 3000 && root.room[1].width.dimension == "length");
+	Expect.that(root.room[0].depth.amount == 4000 && root.room[1].origin == null);
+	final origin = root.room[0].origin;
+	Expect.that(origin != null && origin[1].dimension == "length");
+	Expect.that(bound.owner("room.living.depth") == bound.document.byId("b1"));
+	Expect.that(bound.owner("room.living.missing") == null);
+	final refs = bound.model.dependencies("room.kitchen.width");
+	Expect.that(bound.owner(refs[1]) == bound.document.byId("b1"));
+	final width = bound.document.roots[0].fields[0];
+	final edit = bound.edit([{field: width, value: Number(10000, "length")}]).unwrap();
+	Expect.equal(edit.document.source, source.replace("8m //", "10m //"));
+	Expect.that(edit.value.room[1].width.amount == 5000 && edit.value.room[1].header.id == "b2");
+	Expect.that(edit.edit([{field: width, value: Number(12000, "length")}]).isErr());
+	Expect.that(bound.edit([{field: width, value: Number(3, "time")}]).isErr());
+	final formula = bound.document.roots[0].children[1].fields[0];
+	Expect.that(bound.edit([{field: formula, value: Number(10, "length")}]).isErr());
+	Expect.equal(bound.document.source, source);
+}
+
+struct Leaf {
+	public final header:BlockHeader;
+	public final active:Bool;
+}
+struct Branch {
+	public final header:BlockHeader;
+	public final leaf:Array<Leaf>;
+}
+struct Scene {
+	public final header:BlockHeader;
+	public final title:String;
+	public final divisor:Int;
+	public final ratio:Float;
+	public final branch:Array<Branch>;
+	public final leaf:Array<Leaf>;
+}
+
+function nodePath(block:Block):String return block.id ?? "scene";
+
+@:test function hierarchy():Void {
+	final schema =
+		Schema.parse('schema "Scene" {
+  block "Scene" {
+    children=["branch","leaf"]
+    field "title" { type="String" }
+    field "divisor" { type="Int" }
+    field "ratio" { type="Float" }
+  }
+  block "branch" { children=["leaf"] }
+  block "leaf" { field "active" { type="Bool" } }
+ }')
+		.unwrap();
+	final source =
+		'Scene {
+   title="night" divisor=2 ratio=10/scene.divisor
+   branch "same" #a { leaf "nested" #d { active=true } }
+   leaf "top" #c { active=d.active }
+   branch "same" #b {}
+ }';
+	final bound = Hxd.bind<Scene>(source, schema, new Context(), nodePath).unwrap();
+	Expect.that(bound.value.header.id == null && bound.value.header.labels.length == 0);
+	Expect.that(bound.value.branch[0].header.id == "a" && bound.value.branch[1].header.id == "b");
+	Expect.equal(bound.value.branch[1].leaf.length, 0);
+	Expect.equal(bound.value.leaf[0].header.kind, "leaf");
+	Expect.that(bound.value.leaf[0].active);
+	final title = bound.document.roots[0].fields[0];
+	final divisor = bound.document.roots[0].fields[1];
+	final active = bound.document.roots[0].children[0].children[0].fields[0];
+	final changed = bound.edit([{field: active, value: Boolean(false)},
+		{field: title, value: Text('a "quote" 🌙')}]).unwrap();
+	Expect.that(!changed.value.leaf[0].active && !changed.value.branch[0].leaf[0].active);
+	Expect.equal(changed.value.title, 'a "quote" 🌙');
+	Expect.that(changed.document.source.find("active=d.active") != null);
+	Expect.that(bound.edit([{field: title, value: Text("new")}, {field: divisor, value: Number(0, "")}]).isErr());
+	Expect.equal(bound.document.source, source);
+	Expect.that(bound.value.ratio == 5 && bound.value.title == "night");
+	Expect.that(Hxd.bind<Scene>(source, schema, new Context(), b -> b.kind).isErr());
+}
+
+struct OnlyHeader {
+	public final header:BlockHeader;
+}
+
+@:test function ambiguousBindings():Void {
+	for (fields in [
+		'field "header" { type="String" required=false }',
+		'children=["A","A"]',
+		'children=["A"] field "A" { type="Bool" required=false }'
+	]) {
+		final schema = Schema.parse('schema "A" { block "A" { $fields } }').unwrap();
+		Expect.that(Hxd.bind<OnlyHeader>("A {}", schema, new Context(), nodePath).isErr());
+	}
+	final schema = Schema.parse('schema "A" { block "A" { field "x" { type="Int" } } }').unwrap();
+	Expect.that(Hxd.bind<OnlyHeader>("A { x=1 }", schema, new Context(), nodePath).isErr());
+}
+
+@:test function structuralHouse():Void {
+	final schema = Schema.parse(Embed.text("../../../document/examples/house.schema.hxd")).unwrap();
+	final source = Embed.text("../../../document/examples/house.hxd").replace("room.living.width",
+		"room /* living */ . living.width // room.living.width");
+	final ctx = new Context();
+	ctx.units.set("mm", {factor: 1.0, dimension: "length"});
+	final bound = Hxd.bind<BoundHouse>(source, schema, ctx, housePath).unwrap();
+	final root = bound.document.roots[0];
+	final living = root.children[0];
+	final renamed = bound.restructure([Rename(living, 0, "Study")]).unwrap();
+	Expect.equal(renamed.document.source,
+		source.replace('"Living"', '"Study"').replace(". living.width", ". study.width"));
+	Expect.that(renamed.value.room[0].header.id == "b1" && renamed.value.room[1].width.amount == 3000);
+	Expect.equal(renamed.model.dependencies("room.kitchen.width")[1], "room.study.width");
+	Expect.that(bound.restructure([Delete(living)]).isErr());
+	Expect.that(bound.restructure([Rename(living, 0, "Kitchen")]).isErr());
+	final added = bound.restructure([Insert(root, 'room "Study" #b3 { width = room.living.width }')]).unwrap();
+	Expect.that(added.value.room[2].header.id == "b3" && added.value.room[2].depth.amount == 4000);
+	Expect.equal(added.restructure([Delete(added.document.roots[0].children[2])]).unwrap().document.source, source);
+	Expect.that(added.restructure([Delete(living)]).isErr());
+	Expect.that(bound.restructure([Insert(root, 'room "X" #b1 { width=4mm }')]).isErr());
+	Expect.that(bound.restructure([Insert(root, 'room "X" #b4 { width=true }')]).isErr());
+	Expect.equal(bound.restructure([Delete(living), Delete(root.children[1])]).unwrap().value.room.length, 0);
+	Expect.equal(bound.document.source, source);
+}
+
+struct Garden {
+	public final header:BlockHeader;
+	public final leaf:Array<Leaf>;
+	public final visible:Bool;
+}
+
+@:test function schemaReferenceProtection():Void {
+	final schema =
+		Schema.parse('schema "Garden" {
+   block "Garden" {
+     children=["leaf"]
+     field "visible" { type="Bool" default=first.active }
+   }
+   block "leaf" { labels=1 field "active" { type="Bool" } }
+ }')
+		.unwrap();
+	final source = 'Garden { leaf "first" #ab { active=true } leaf "second" #bc { active=false } }';
+	final bound = Hxd.bind<Garden>(source, schema, new Context(),
+		b -> b.kind == "Garden" ? "garden" : b.labels[0]).unwrap();
+	final root = bound.document.roots[0];
+	final first = root.children[0];
+	final second = root.children[1];
+	Expect.that(bound.value.visible);
+	Expect.that(bound.restructure([Rename(first, 0, "second"), Rename(second, 0, "first")]).isErr());
+	Expect.that(bound.restructure([Delete(first), Insert(root, 'leaf "first" #ca { active=false }')]).isErr());
+	Expect.that(bound.restructure([Insert(root, 'leaf "first" #ca { active=false }')]).isErr());
+	Expect.that(bound.restructure([Insert(root, 'leaf #ca { active=false }')]).isErr());
+	final replaced = bound.restructure([Delete(second),
+		Insert(root, 'leaf "third" #ca { active=first.active }')]).unwrap();
+	Expect.that(replaced.value.visible && replaced.value.leaf[1].active && replaced.value.leaf[1].header.id == "ca");
+	Expect.equal(bound.document.source, source);
+}
+
+@:test function incrementalHouse():Void {
+	final schema = Schema.parse(Embed.text("../../../document/examples/house.schema.hxd")).unwrap();
+	final source = Embed.text("../../../document/examples/house.hxd").replace("5000mm", "tap(5000mm)");
+	final ctx = new Context();
+	ctx.units.set("mm", {factor: 1.0, dimension: "length"});
+	var calls = 0;
+	ctx.functions.set("tap", args -> {
+		calls++;
+		return Ok(args[0]);
+	});
+	final original = Hxd.bind<BoundHouse>(source, schema, ctx, housePath).unwrap();
+	Expect.equal(original.model.evaluatedKeys().length, 6);
+	final width = original.document.roots[0].fields[0];
+	final widened = original.edit([{field: width, value: Number(10000, "length")}]).unwrap();
+	Expect.equal(widened.model.evaluatedKeys().join(","), "building.width,room.kitchen.width");
+	Expect.equal(widened.model.reusedKeys().length, 4);
+	Expect.equal(calls, 1);
+	Expect.that(widened.value.room[1].width.amount == 5000);
+	final more = widened.restructure([Insert(widened.document.roots[0],
+		'room "Guest" #c { width=room.kitchen.width / 2 }')]).unwrap();
+	Expect.equal(more.model.evaluatedKeys().join(","), "room.guest.width,room.guest.depth");
+	Expect.equal(more.model.reusedKeys().length, 6);
+	Expect.that(more.value.room[2].width.amount == 2500);
+	final changed = more.edit([{field: more.document.roots[0].fields[0], value: Number(11000, "length")}]).unwrap();
+	Expect.equal(changed.model.evaluatedKeys().join(","), "building.width,room.kitchen.width,room.guest.width");
+	Expect.that(changed.value.room[2].width.amount == 3000);
+	final fewer = changed.restructure([Delete(changed.document.roots[0].children[2])]).unwrap();
+	Expect.equal(fewer.model.evaluatedKeys().length, 0);
+	Expect.equal(fewer.model.reusedKeys().length, 6);
+	Expect.that(fewer.model.resolve("room.guest.width").isErr());
+	Expect.equal(calls, 1);
+	final renamed = fewer.restructure([Rename(fewer.document.roots[0].children[0], 0, "Study")]).unwrap();
+	Expect.equal(renamed.model.reusedKeys().length, 2);
+	Expect.equal(renamed.model.dependencies("room.kitchen.width").join(","), "building.width,room.study.width");
+	Expect.equal(calls, 2);
+	final cold = Hxd.bind<BoundHouse>(renamed.document.source, schema, ctx, housePath).unwrap();
+	Expect.that(cold.value.room[1].width.amount == renamed.value.room[1].width.amount);
+	Expect.equal(cold.model.dependencies("room.kitchen.width").join(","),
+		renamed.model.dependencies("room.kitchen.width").join(","));
+	Expect.equal(calls, 3);
+	Expect.that(original.value.room[1].width.amount == 3000);
+}
+
+struct Inputs {
+	public final header:BlockHeader;
+	public final factor:Int;
+	public final cost:Float;
+	public final total:Float;
+}
+
+@:test function failedCandidateAndRefresh():Void {
+	final schema =
+		Schema.parse('schema "Inputs" { block "Inputs" {
+   field "factor" {type="Int"}
+   field "cost" {type="Float" default=price()}
+   field "total" {type="Float" default=inputs.cost/inputs.factor}
+ } }')
+		.unwrap();
+	final ctx = new Context();
+	var price = 24.0;
+	var calls = 0;
+	ctx.functions.set("price", _ -> {
+		calls++;
+		return Ok(Number(price, ""));
+	});
+	final bound = Hxd.bind<Inputs>("Inputs { factor=2 }", schema, ctx, _ -> "inputs").unwrap();
+	final factor = bound.document.roots[0].fields[0];
+	Expect.that(bound.edit([{field: factor, value: Number(0, "")}]).isErr());
+	Expect.that(bound.value.total == 12);
+	Expect.equal(bound.model.evaluatedKeys().length, 3);
+	Expect.equal(bound.model.dependencies("inputs.total").join(","), "inputs.cost,inputs.factor");
+	Expect.equal(calls, 1);
+	final valid = bound.edit([{field: factor, value: Number(3, "")}]).unwrap();
+	Expect.that(valid.value.total == 8);
+	Expect.equal(calls, 1);
+	price = 36.0;
+	final refreshed = valid.refresh(["inputs.cost"]).unwrap();
+	Expect.that(refreshed.value.total == 12);
+	Expect.equal(refreshed.model.evaluatedKeys().join(","), "inputs.cost,inputs.total");
+	Expect.equal(calls, 2);
+	Expect.that(valid.value.total == 8);
+	Expect.equal(valid.model.reusedKeys().join(","), "inputs.cost");
+}

@@ -1,0 +1,13 @@
+schema "Building" {
+  block "Building" {
+    labels = 1
+    children = ["room"]
+    field "width" { type = "quantity:length" }
+  }
+  block "room" {
+    labels = 1
+    field "width" { type = "quantity:length" }
+    field "depth" { type = "quantity:length" default = 4000mm }
+    field "origin" { type = "List<quantity:length>" required = false }
+  }
+}

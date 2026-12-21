@@ -8,6 +8,9 @@
 | `gpu` | `haxeon-gpu` | `haxeon.gpu.*` |
 | `canvas` | `haxeon-canvas` | `haxeon.canvas.*` |
 | `editor` | `haxeon-editor` | `haxeon.editor.*` |
+| [`document`](document/README.md) (experimental, unpublished) | `haxeon-document` | `std.document.*` |
+| [`expression`](expression/README.md) (experimental, unpublished) | `haxeon-expression` | `std.expression.*` |
+| [`schema`](schema/README.md) (experimental, unpublished) | `haxeon-schema` | `std.schema.*` |
 | `ui` | `haxeon-ui` | `haxeon.ui.*` |
 | `agentkit` | `haxeon-agentkit` | `haxeon.agent.*` |
 | `agentkit-nativekit` | `haxeon-agentkit-nativekit` | `haxeon.agent.nativekit.*` |

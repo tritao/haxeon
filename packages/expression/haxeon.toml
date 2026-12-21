@@ -1,0 +1,7 @@
+version = 1
+rootPackage = "std.expression"
+sourceRoots = ["src"]
+publish = false
+
+[package]
+name = "haxeon-expression"

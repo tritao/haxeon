@@ -1,0 +1,10 @@
+version = 1
+rootPackage = "std.document"
+sourceRoots = ["src"]
+publish = false
+
+[package]
+name = "haxeon-document"
+
+[dependencies]
+haxeon-expression = { path = "../expression" }
