@@ -436,6 +436,8 @@ class BuiltinFunctionCalls {
 				arguments.toSyntax(), span,
 				argument -> b.exprTypeAt(calls.callArguments.typeExpressionValueId(argument, scope)),
 				argument -> compiler.types.typing.keypaths.KeyPathTyping.knownId(session, b,
+				calls.callArguments.typeExpressionValueId(argument, scope)),
+				argument -> DiffIntrinsics.readsInPlaceId(b,
 				calls.callArguments.typeExpressionValueId(argument, scope))),
 				scope, expectedType);
 		}

@@ -49,19 +49,19 @@ class DiffIntrinsics {
 	public static function expand(session:TypingSession, name:String, typeArgument:Null<CompilerType>,
 			arguments:Array<AstExpression>, span:SourceSpan,
 			typeOf:AstExpression->CompilerType,
-			pathOf:AstExpression->Null<compiler.types.typing.keypaths.KeyPathTyping.KeyPathDefinition>):AstExpression {
+			pathOf:AstExpression->Null<compiler.types.typing.keypaths.KeyPathTyping.KeyPathDefinition>,
+			readsInPlace:AstExpression->Bool):AstExpression {
 		var operation = name.substr(name.lastIndexOf(".") + 1);
 		switch operation {
 			case "fingerprint":
 				expectArguments(name, arguments, 1, span);
 				var type = typeOf(arguments[0]),
 					declaration = classOf(session, type, name, span),
-					value = hold(session, "fingerprint-value"),
-					hash = hold(session, "fingerprint-hash"),
-					statements:Array<AstStatement> = [
-						TemporaryDeclaration(value, null, arguments[0], span),
-						TemporaryDeclaration(hash, IntType, IntegerLiteral(17, span), span)
-					];
+					statements:Array<AstStatement> = [],
+					value = read(session, "fingerprint-value", arguments[0], readsInPlace(arguments[0]), statements,
+						span),
+					hash = hold(session, "fingerprint-hash");
+				statements.push(TemporaryDeclaration(hash, IntType, IntegerLiteral(17, span), span));
 				maskedFields(session, declaration, name, span);
 				for (entry in conformanceFields(session, type)) {
 					var field = entry.field, fieldType = entry.type;
@@ -69,7 +69,7 @@ class DiffIntrinsics {
 						fail(DiagnosticCode.CONFORMANCE,
 							'Cannot synthesize Diff.fingerprint for "${compiler.semantic.SemanticSignature.display(type)}": field "${field.name}" does not conform to Hashable',
 							field.span);
-					var fieldValue = synthesized(Member(TemporaryVariable(value, span), field.name, span), span),
+					var fieldValue = synthesized(Member(value, field.name, span), span),
 						fieldHash = Call(StdlibNames.HASHING_HASH, [fieldValue], span),
 						mixed = Add(Mul(TemporaryVariable(hash, span), IntegerLiteral(31, span), span), fieldHash,
 							span);
@@ -139,18 +139,18 @@ class DiffIntrinsics {
 			case "mask":
 				expectArguments(name, arguments, 2, span);
 				sameValueType(name, arguments, 2, typeOf, span);
-				var declaration = classOf(session, typeOf(arguments[0]), name, span),
-					left = hold(session, "left"),
-					right = hold(session, "right"),
+				// The left value is read where it is only when the right one is too: evaluating the right one could change it.
+				var rightInPlace = readsInPlace(arguments[1]),
+					declaration = classOf(session, typeOf(arguments[0]), name, span),
+					statements:Array<AstStatement> = [],
+					left = read(session, "left", arguments[0], rightInPlace && readsInPlace(arguments[0]), statements,
+						span),
+					right = read(session, "right", arguments[1], rightInPlace, statements, span),
 					mask = hold(session, "mask"),
-					fields = maskedFields(session, declaration, name, span),
-					statements:Array<AstStatement> = [
-						TemporaryDeclaration(left, null, arguments[0], span),
-						TemporaryDeclaration(right, null, arguments[1], span),
-						TemporaryDeclaration(mask, IntType, IntegerLiteral(0, span), span)
-					];
+					fields = maskedFields(session, declaration, name, span);
+				statements.push(TemporaryDeclaration(mask, IntType, IntegerLiteral(0, span), span));
 				for (index in 0...fields.length)
-					statements.push(If(differs(left, right, fields[index].name, span),
+					statements.push(If(differsIn(left, right, fields[index].name, span),
 						[TemporaryAssignment(mask,
 						BitOr(TemporaryVariable(mask, span), IntegerLiteral(1 << index, span), span), span)],
 						[], span));
@@ -375,9 +375,34 @@ class DiffIntrinsics {
 				span);
 
 	static function differs(left:TemporaryLocal, right:TemporaryLocal, field:String, span:SourceSpan):AstExpression
-		return synthesized(NotEqual(Member(TemporaryVariable(left, span), field, span),
-			Member(TemporaryVariable(right, span), field, span), span),
-			span);
+		return differsIn(TemporaryVariable(left, span), TemporaryVariable(right, span), field, span);
+
+	static function differsIn(left:AstExpression, right:AstExpression, field:String, span:SourceSpan):AstExpression
+		return synthesized(NotEqual(Member(left, field, span), Member(right, field, span), span), span);
+
+	/**
+	 * The expression that reads `value` while its fields are compared: `value` itself where it reads in place, or a
+	 * temporary holding it, declared in `statements`. A struct copied to a temporary boxes, and its fields are only read.
+	 */
+	static function read(session:TypingSession, purpose:String, value:AstExpression, inPlace:Bool,
+			statements:Array<AstStatement>, span:SourceSpan):AstExpression {
+		if (inPlace) return value;
+		var local = hold(session, purpose);
+		statements.push(TemporaryDeclaration(local, null, value, span));
+		return TemporaryVariable(local, span);
+	}
+
+	/**
+	 * Whether the typed `id` reads a value where it is stored, so reading it again reads the same value and runs nothing: a
+	 * local, or a stored field of one, through any number of fields. A getter or a call does not.
+	 */
+	public static function readsInPlaceId(builder:compiler.types.TypedBody.TypedBodyBuilder,
+			id:compiler.types.TypedBody.TypedExprId):Bool
+		return switch builder.exprKindAt(id) {
+			case KLocal | KCaptured: true;
+			case KField: readsInPlaceId(builder, builder.exprArg0At(id));
+			default: false;
+		};
 
 	/** A temporary, named by its ordinal in the function being typed, so the same source gives the same name in any session. */
 	static function hold(session:TypingSession, purpose:String):TemporaryLocal
