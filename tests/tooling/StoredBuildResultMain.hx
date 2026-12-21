@@ -57,8 +57,8 @@ class StoredBuildResultMain {
 
 	/**
 	 * `CompilerClient.withQueryStore` resolves the build cache and unit cache with precedence:
-	 * - build cache: explicit `--build-cache=` > `HAXEON_BUILD_CACHE` > `HAXEON_QUERY_STORE` > `<buildRoot>/.haxeon/queries`
-	 * - unit cache: explicit `--unit-cache=` > `HAXEON_UNIT_CACHE` > `<buildRoot>/.haxeon/unit-cache`
+	 * - build cache: explicit `--build-cache=` > `HAXEON_BUILD_CACHE` > `HAXEON_QUERY_STORE` > `UserCache.directory("queries")`
+	 * - unit cache: explicit `--unit-cache=` > `HAXEON_UNIT_CACHE` > `UserCache.directory("unit-cache")`
 	 */
 	static function testWithQueryStoreAutoDetection(root:String):Void {
 		var buildRoot = Path.join([root, "client-build"]),
@@ -83,22 +83,16 @@ class StoredBuildResultMain {
 		}
 		try {
 			clearEnv();
-			// Default build cache path + unit cache path.
+			// Default build cache path + unit cache path in shared UserCache.
 			var defaultResult = CompilerClient.withQueryStore(["--target=hl"], buildRoot, sdkDir);
 			var defaultCache = cacheFlags(defaultResult);
-			expect(defaultCache.length == 1 && defaultCache[0] == "--build-cache=" + Path.join([
-				buildRoot,
-				".haxeon",
-				"queries"
-			]),
-				"defaults to <buildRoot>/.haxeon/queries: " + defaultCache.join(", "));
+			expect(defaultCache.length == 1 && defaultCache[0] == "--build-cache="
+				+ build.UserCache.directory("queries"),
+				"defaults to UserCache queries directory: " + defaultCache.join(", "));
 			var defaultUnit = unitFlags(defaultResult);
-			expect(defaultUnit.length == 1 && defaultUnit[0] == "--unit-cache=" + Path.join([
-				buildRoot,
-				".haxeon",
-				"unit-cache"
-			]),
-				"defaults to <buildRoot>/.haxeon/unit-cache: " + defaultUnit.join(", "));
+			expect(defaultUnit.length == 1 && defaultUnit[0] == "--unit-cache="
+				+ build.UserCache.directory("unit-cache"),
+				"defaults to UserCache unit-cache directory: " + defaultUnit.join(", "));
 
 			// Build cache env vars: HAXEON_BUILD_CACHE > HAXEON_QUERY_STORE.
 			Sys.putEnv("HAXEON_QUERY_STORE", "/legacy/env/cache");
@@ -119,6 +113,13 @@ class StoredBuildResultMain {
 			expect(explicitCache.length == 1 && explicitCache[0] == "--build-cache=off",
 				"explicit --build-cache=off takes precedence over env: " + explicitCache.join(", "));
 
+			var explicitCacheDir = cacheFlags(CompilerClient.withQueryStore([
+				"--target=hl",
+				"--build-cache=/explicit/cache"
+			], buildRoot, sdkDir));
+			expect(explicitCacheDir.length == 1 && explicitCacheDir[0] == "--build-cache=/explicit/cache",
+				"explicit --build-cache=<dir> takes precedence over env: " + explicitCacheDir.join(", "));
+
 			// Unit cache env var and explicit flag.
 			Sys.putEnv("HAXEON_UNIT_CACHE", "/env/unit-cache");
 			var fromUnitEnv = unitFlags(CompilerClient.withQueryStore(["--target=hl"], buildRoot, sdkDir));
@@ -131,6 +132,13 @@ class StoredBuildResultMain {
 			], buildRoot, sdkDir));
 			expect(explicitUnitOff.length == 1 && explicitUnitOff[0] == "--unit-cache=off",
 				"explicit --unit-cache=off takes precedence over env: " + explicitUnitOff.join(", "));
+
+			var explicitUnitDir = unitFlags(CompilerClient.withQueryStore([
+				"--target=hl",
+				"--unit-cache=/explicit/unit-cache"
+			], buildRoot, sdkDir));
+			expect(explicitUnitDir.length == 1 && explicitUnitDir[0] == "--unit-cache=/explicit/unit-cache",
+				"explicit --unit-cache=<dir> takes precedence over env: " + explicitUnitDir.join(", "));
 
 			// CompilerArguments.parse accepts --build-cache and --unit-cache, and rejects retired --base-cache / --query-store* flags.
 			var parsedPrimary = CompilerArguments.parse([

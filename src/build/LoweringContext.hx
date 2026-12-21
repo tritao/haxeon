@@ -64,10 +64,10 @@ class LoweringContext {
 	/** The command line's warning rules (`haxeon build -W`), applied after the packages' own (`CompilerInputs.warnings`). */
 	public final warnings:Array<compiler.WarningRule>;
 
-	/** Build cache directory or `"off"` (`CompilerClient.withQueryStore`); null uses the default under the build directory. */
+	/** Build cache directory or `"off"` (`CompilerClient.withQueryStore`); null uses the shared user cache default. */
 	public final buildCache:Null<String>;
 
-	/** Compilation unit cache directory or `"off"` (`CompilerClient.withQueryStore`); null uses the default under the build directory. */
+	/** Compilation unit cache directory or `"off"` (`CompilerClient.withQueryStore`); null uses the shared user cache default. */
 	public final unitCache:Null<String>;
 
 	/** The loopback port the compile worker serves a profiler on (`haxeon build --compiler-profile-port`); null for none. */

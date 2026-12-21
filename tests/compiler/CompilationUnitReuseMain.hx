@@ -969,7 +969,7 @@ class CompilationUnitReuseMain {
 		try {
 			Sys.putEnv("HAXEON_UNIT_CACHE", "");
 			var defaultFlags = unitFlags(CompilerClient.withQueryStore(["--target=hl"], workDir));
-			var expectedDefault = "--unit-cache=" + Path.join([workDir, ".haxeon", "unit-cache"]);
+			var expectedDefault = "--unit-cache=" + build.UserCache.directory("unit-cache");
 			assert(defaultFlags.length == 1 && defaultFlags[0] == expectedDefault,
 				'expected default unit cache flag $expectedDefault, got ${defaultFlags.join(", ")}');
 

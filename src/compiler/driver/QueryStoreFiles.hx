@@ -207,10 +207,18 @@ class QueryStoreFiles {
 	 */
 	public static function evict(root:String, current:String, keptSeconds:Float = KEPT_SECONDS,
 			keptBytes:Float = KEPT_BYTES):Void {
-		var now = Sys.time(), stores:Array<{directory:String, used:Float, bytes:Float}> = [], total = 0.0;
-		for (name in FileSystem.readDirectory(root)) {
+		var entries:Null<Array<String>> = try FileSystem.readDirectory(root) catch (_:haxe.Exception) null;
+		if (entries == null)
+			return;
+		var now = Sys.time(),
+			normalizedCurrent = haxe.io.Path.normalize(current),
+			stores:Array<{directory:String, used:Float, bytes:Float}> = [],
+			total = 0.0;
+		for (name in entries) {
 			var directory = haxe.io.Path.join([root, name]);
-			if (!FileSystem.isDirectory(directory))
+			var isDir = try FileSystem.exists(directory)
+				&& FileSystem.isDirectory(directory) catch (_:haxe.Exception) false;
+			if (!isDir)
 				continue;
 			var used = haxe.io.Path.join([directory, USED]),
 				bytes = 0.0;
@@ -219,7 +227,7 @@ class QueryStoreFiles {
 					bytes += FileSystem.stat(file.path).size
 				catch (_:haxe.Exception) {}
 			total += bytes;
-			if (directory != current) {
+			if (haxe.io.Path.normalize(directory) != normalizedCurrent) {
 				var usedTime = 0.0;
 				try
 					if (FileSystem.exists(used))
@@ -275,11 +283,13 @@ class QueryStoreFiles {
 			try
 				FileSystem.deleteFile(file.path)
 			catch (_:haxe.Exception) {}
-		for (name in FileSystem.readDirectory(directory))
-			if (name.indexOf(SUFFIX + ".tmp.") >= 0)
-				try
-					FileSystem.deleteFile(haxe.io.Path.join([directory, name]))
-				catch (_:haxe.Exception) {}
+		var entries:Null<Array<String>> = try FileSystem.readDirectory(directory) catch (_:haxe.Exception) null;
+		if (entries != null)
+			for (name in entries)
+				if (name.indexOf(SUFFIX + ".tmp.") >= 0)
+					try
+						FileSystem.deleteFile(haxe.io.Path.join([directory, name]))
+					catch (_:haxe.Exception) {}
 	}
 
 	/** Removes the segments before the newest whole one, which it replaced. */
@@ -312,10 +322,16 @@ class QueryStoreFiles {
 
 	/** Every segment file in `directory`, the store's and those it replaced, by number. */
 	static function files(directory:String):Array<SegmentFile> {
-		if (!FileSystem.exists(directory) || !FileSystem.isDirectory(directory))
+		var entries:Null<Array<String>> = try {
+			if (!FileSystem.exists(directory) || !FileSystem.isDirectory(directory))
+				null;
+			else
+				FileSystem.readDirectory(directory);
+		} catch (_:haxe.Exception) null;
+		if (entries == null)
 			return [];
 		var result:Array<SegmentFile> = [];
-		for (name in FileSystem.readDirectory(directory))
+		for (name in entries)
 			if (StringTools.endsWith(name, SUFFIX)) {
 				var stem = name.substr(0, name.length - SUFFIX.length), whole = StringTools.endsWith(stem, WHOLE);
 				var number = Std.parseInt(whole ? stem.substr(0, stem.length - WHOLE.length) : stem) ?? 0;

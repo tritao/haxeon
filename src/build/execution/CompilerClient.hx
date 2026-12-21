@@ -826,15 +826,16 @@ class CompilerClient {
 	}
 
 	/**
-	 * `arguments`, a build the worker serves, with the build cache (query store) it keeps under the build root (ADR 0025, D1),
-	 * so a worker that starts again builds on the work of the one before: unless the request names a cache mode
+	 * `arguments`, a build the worker serves, with the build cache (query store) it keeps in the shared user cache
+	 * (`UserCache.directory("queries")`, ADR 0025, D1), so a worker that starts again builds on the work of the one before
+	 * while total disk usage stays bounded globally across projects: unless the request names a cache mode
 	 * (`--build-cache=off` among them) or is live, whose sessions keep their history otherwise.
 	 * A build without a worker keeps none.
 	 *
 	 * Build cache precedence: explicit `--build-cache=` flag > `HAXEON_BUILD_CACHE` env var
-	 * > `HAXEON_QUERY_STORE` env var > `<buildRoot>/.haxeon/queries`.
+	 * > `HAXEON_QUERY_STORE` env var > `UserCache.directory("queries")`.
 	 * Unit cache precedence: explicit `--unit-cache=` flag > `HAXEON_UNIT_CACHE` env var
-	 * > `<buildRoot>/.haxeon/unit-cache` (`--unit-cache=off` or `HAXEON_UNIT_CACHE=off` disables it).
+	 * > `UserCache.directory("unit-cache")` (`--unit-cache=off` or `HAXEON_UNIT_CACHE=off` disables it).
 	 */
 	public static function withQueryStore(arguments:Array<String>, buildRoot:String, ?home:String):Array<String> {
 		var hasStore = false, hasUnit = false, live = false;
@@ -854,7 +855,7 @@ class CompilerClient {
 			if (envStore != null && envStore != "on")
 				result = result.concat(["--build-cache=" + envStore]);
 			else
-				result = result.concat(["--build-cache=" + Path.join([buildRoot, ".haxeon", "queries"])]);
+				result = result.concat(["--build-cache=" + build.UserCache.directory("queries")]);
 		}
 		if (!hasUnit) {
 			var resolved = resolvedUnitCache(null, buildRoot);
@@ -865,7 +866,7 @@ class CompilerClient {
 
 	/**
 	 * Resolves the effective `--unit-cache=` value (`explicit` > `HAXEON_UNIT_CACHE` env var
-	 * > `<buildRoot>/.haxeon/unit-cache`). Returns `"off"` when unit caching is disabled.
+	 * > `UserCache.directory("unit-cache")`). Returns `"off"` when unit caching is disabled.
 	 * Read-only fallback layers are configured separately via `HAXEON_UNIT_CACHE_READONLY`.
 	 */
 	public static function resolvedUnitCache(explicit:Null<String>, buildRoot:String):String {
@@ -874,7 +875,7 @@ class CompilerClient {
 		var envUnit = firstNonEmptyEnv("HAXEON_UNIT_CACHE", "");
 		if (envUnit != null && envUnit != "on")
 			return envUnit;
-		return Path.join([buildRoot, ".haxeon", "unit-cache"]);
+		return build.UserCache.directory("unit-cache");
 	}
 
 	static function firstNonEmptyEnv(primary:String, fallback:String):Null<String> {
