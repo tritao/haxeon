@@ -497,7 +497,14 @@ class ProgramTyper implements DeclarationTypeTable.DeclarationTyping {
 		if (keptTyped == null)
 			prepareNativeLayouts(program.classes);
 		else if (partialKept) {
-			var unkeptNativeClasses = [for (c in program.classes) if (isUnkept(c.span)) c];
+			var keptClassNames:Map<String, Bool> = [
+				for (cls in keptTyped.classes)
+					if (cls.specializationOrigin == null) cls.name => true
+			];
+			var unkeptNativeClasses = [
+				for (c in program.classes)
+					if (isUnkept(c.span) || !keptClassNames.exists(c.name)) c
+			];
 			if (unkeptNativeClasses.length > 0)
 				prepareNativeLayouts(unkeptNativeClasses, keptTyped.classes);
 		}
