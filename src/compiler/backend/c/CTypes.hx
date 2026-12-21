@@ -221,11 +221,17 @@ class CTypes {
 				if (kind(field.type) == Packed)
 					write(parameter(field.type));
 			buffer.add('struct ${structName(index, target)} { /* ${typeName(index)} */\n');
-			if (kind(index) == Obj)
+			var empty = kind(index) != Obj;
+			if (!empty)
 				buffer.add("\thl_type *t;\n");
 			for (field in objectFields)
-				if (!isVoid(field.type))
+				if (!isVoid(field.type)) {
 					buffer.add('\t${cType(field.type, target)} f${field.index}; /* ${field.name} */\n');
+					empty = false;
+				}
+			// A struct with no fields takes a byte, as `hl_get_obj_rt` gives it: C has no empty struct.
+			if (empty)
+				buffer.add("\tunsigned char empty;\n");
 			buffer.add("};\n");
 		}
 		for (index in indices)

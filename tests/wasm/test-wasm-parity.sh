@@ -32,6 +32,7 @@ inline_cases=(
 	structure-key-identity
 	structure-views
 	structure-optional-absent
+	struct-empty
 	inline-enum-canonical-flat
 	q3-enum-observers
 	q3-nullary-enum-string

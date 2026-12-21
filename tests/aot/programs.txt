@@ -570,6 +570,7 @@ struct-closure-abi
 struct-closure-dynamic
 struct-closure-dynamic-array
 struct-constructor-flow
+struct-empty
 struct-field-equality
 struct-flat-layout
 struct-flat-storage
