@@ -755,6 +755,7 @@ class ProgramTyper implements DeclarationTypeTable.DeclarationTyping {
 		var canTrackSummary = !lazyPartial && kept != null && !kept.check && kept.keepRegistrationSummary != null;
 		var trackBaseClassCount = typedClasses.length;
 		var trackBaseEnums = typedEnums.copy();
+		var unkeptLazyClasses:Null<Array<TypedClass>> = null;
 		if (lazyPartial) {
 			var unkeptTypedClasses = [
 				for (classDecl in typedClasses)
@@ -763,6 +764,7 @@ class ProgramTyper implements DeclarationTypeTable.DeclarationTyping {
 					|| (selected != null && owners.exists(classDecl.name))))
 					classDecl
 			];
+			unkeptLazyClasses = unkeptTypedClasses;
 			var unkeptTypedEnums = [
 				for (enumDecl in typedEnums)
 					if (enumDecl.specializationOrigin == null && isUnkept(enumDecl.span))
@@ -1096,6 +1098,8 @@ class ProgramTyper implements DeclarationTypeTable.DeclarationTyping {
 			codecs:Map<String, TypedFunction> = [],
 			rawMethods:Map<String, TypedFunction> = [],
 			flagMethods:Map<String, TypedFunction> = [];
+		if (lazyPartial && unkeptLazyClasses != null)
+			retainLazyValueEqualities(typedClasses, typedInterfaces, unkeptLazyClasses, fallbackOrigin, equalities);
 		function requestCount():Int
 			return session.programOutput.requests.count() + Lambda.count(session.keyPaths.definitions)
 				+ session.representation.genericOwnerRequestCount()
@@ -1271,6 +1275,71 @@ class ProgramTyper implements DeclarationTypeTable.DeclarationTyping {
 				finalizationMs: finalizationDoneAt - assemblyDoneAt
 			}
 		};
+	}
+
+	/**
+	 * On a lazy body-only restart (ADR 0025, F5.3c), kept classes are skipped by `registerProgramTypes` so their
+	 * type-argument modules stay unparsed. Kept `Equatable` structs still need their value-equality providers in the
+	 * program whenever a body edit introduces a `Dynamic` equality (`IrValueDynamicDispatch`), or `ProgramUnits` would
+	 * prune them. Carry each kept struct's helper directly from `session.keptHelper` without touching `classDecls`, and
+	 * request generation only when no kept helper is available.
+	 */
+	function retainLazyValueEqualities(typedClasses:Array<TypedClass>, typedInterfaces:Array<TypedInterface>,
+			unkeptTypedClasses:Array<TypedClass>, fallbackOrigin:Null<String>,
+			equalities:Map<String, TypedFunction>):Void {
+		var unkeptSet:Map<String, Bool> = [for (decl in unkeptTypedClasses) decl.name => true];
+		var ifaceBases:Map<String, Array<String>> = [for (iface in typedInterfaces) iface.name => iface.bases];
+		var equatableCache:Map<String, Bool> = [
+			StdlibNames.EQUATABLE => true,
+			StdlibNames.HASHABLE => true,
+			StdlibNames.COMPARABLE => true
+		];
+		function isEquatableInterface(name:String, visiting:Map<String, Bool>):Bool {
+			var known = equatableCache.get(name);
+			if (known != null)
+				return known;
+			if (visiting.exists(name))
+				return false;
+			visiting.set(name, true);
+			var bases = ifaceBases.get(name);
+			var conforms = false;
+			if (bases != null)
+				for (base in bases)
+					if (isEquatableInterface(base, visiting)) {
+						conforms = true;
+						break;
+					}
+			equatableCache.set(name, conforms);
+			return conforms;
+		}
+		for (classDecl in typedClasses) {
+			if (!classDecl.isValue || classDecl.isNativeValue || unkeptSet.exists(classDecl.name))
+				continue;
+			var origin = classDecl.methods.length > 0 ? classDecl.methods[0].name : fallbackOrigin;
+			if (origin == null)
+				continue;
+			var conforms = false;
+			for (iface in classDecl.interfaces)
+				if (isEquatableInterface(iface, [])) {
+					conforms = true;
+					break;
+				}
+			if (!conforms)
+				continue;
+			var genericParameters = classDecl.genericParameters;
+			var type = TInstance(NominalKind.Class,
+				DeclarationId.of(classDecl.specializationOrigin ?? classDecl.name),
+				classDecl.specializationArguments
+				?? (genericParameters == null ? [] : [for (_ in genericParameters) TDynamic]));
+			if (session.representation.containsTypeParameter(type, []))
+				continue;
+			var helperName = session.helperNames.named(ValueEqualityGenerator.PREFIX, type);
+			var keptEq = session.keptHelper(helperName, classDecl.span);
+			if (keptEq != null)
+				equalities.set(keptEq.name, keptEq);
+			else
+				ValueEqualityGenerator.request(session, type, classDecl.span);
+		}
 	}
 
 	/** Whether the specializations of `declaration` type and keep only the members their program reaches. */

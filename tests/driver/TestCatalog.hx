@@ -199,6 +199,7 @@ class TestCatalog {
 		"FinalLocalMain",
 		"GenericStructuralMain",
 		"ValueEqualityIncrementalMain",
+		"ValueEqualityRestartMain",
 		"DeclaredEqualityInliningMain",
 		"DiffFingerprintDependencyMain",
 		"FloatEqualityIrMain",
