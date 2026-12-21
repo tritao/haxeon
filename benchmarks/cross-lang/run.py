@@ -115,9 +115,20 @@ def build(lang, problem, spec, work, root=ROOT):
             raise Skip("run scripts/bootstrap-tools.sh and scripts/build-native.sh")
         (work / "src").mkdir(exist_ok=True)
         shutil.copy(src, work / "src" / "App.hx")
-        (work / "haxeon.json").write_text(json.dumps(dict(
-            version=1, package=dict(name="bench"), entry="App", sources=["src/App.hx"],
-            sourceRoots=["src"], target="host", defines=[], nullSafety="off", outputDir="build")))
+        (work / "haxeon.toml").write_text(
+            'version = 1\n'
+            'entry = "App"\n'
+            'sources = ["src/App.hx"]\n'
+            'sourceRoots = ["src"]\n'
+            'target = "host"\n'
+            'defines = []\n'
+            'compat = ["haxe"]\n'
+            'nullSafety = "off"\n'
+            'outputDir = "build"\n'
+            '\n'
+            '[package]\n'
+            'name = "bench"\n'
+        )
         build_cmd = [str(root / "scripts" / "haxeon"), "build"]
         if lang == "haxeon-aot":
             if not shutil.which("cmake"):

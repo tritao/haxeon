@@ -1,5 +1,6 @@
 import json
 import tempfile
+import tomllib
 import unittest
 from pathlib import Path
 from unittest.mock import patch
@@ -31,8 +32,9 @@ class RunnerTest(unittest.TestCase):
                 work = Path(tmp) / lang
                 with self.assertRaisesRegex(run.Skip, "stop before compilation"):
                     run.build(lang, "binarytrees", run.PROBLEMS["binarytrees"], work)
-                manifest = json.loads((work / "haxeon.json").read_text())
+                manifest = tomllib.loads((work / "haxeon.toml").read_text())
                 self.assertEqual(manifest["nullSafety"], "off")
+                self.assertEqual(manifest["compat"], ["haxe"])
 
     def test_rounds(self):
         calls, rows = self.measure(iter([b"abc", b"abc\n"] * 3))

@@ -22,6 +22,7 @@ class Counted extends Span<Int32> {
 /** Memory the collector owns and frees (HashLink's standard library). */
 @:hlNative("std")
 private class Blocks {
+	@:only(hl)
 	public static function alloc_bytes(size:Int):RawPtr<Int32>
 		return cast null;
 }
