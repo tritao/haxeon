@@ -1299,7 +1299,7 @@ class CallResolver {
 
 	function tryTypeOptionalNewId(name:String, arguments:AstExprList, span:SourceSpan, scope:Scope,
 			expectedType:Null<CompilerType>):TypedExprId {
-		if (name == "Array" || name == "List") {
+		if (name == "Array") {
 			if (arguments.length != 0)
 				fail(DiagnosticCode.CALL_FORM, 'Constructor "$name" expects 0 arguments, got ${arguments.length}',
 					span);
@@ -1347,7 +1347,7 @@ class CallResolver {
 				return candidate;
 			pkg = compiler.core.QualifiedName.parent(pkg);
 		}
-		if (sourceName == "Array" || sourceName == "List" || sourceName == "Map"
+		if (sourceName == "Array" || sourceName == "Map"
 			|| isConstructibleTypeName(sourceName))
 			return sourceName;
 		var prelude = StdlibNames.preludeDeclaration(sourceName);

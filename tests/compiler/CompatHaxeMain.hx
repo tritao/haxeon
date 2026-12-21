@@ -4,6 +4,7 @@ import compiler.core.Diagnostic.CompileError;
 import compiler.core.DiagnosticCode;
 import compiler.core.UsageError;
 import compiler.driver.CompilerArguments;
+import compiler.ir.inspect.IrInterpreter;
 import project.PackageManifest;
 
 /**
@@ -86,6 +87,7 @@ class CompatHaxeMain {
 		testRejectedWithoutCompat('import hl.Abstract;\nfunction id(h:Abstract<"m">):Abstract<"m"> return h;\nfunction main():Void {}\n',
 			"runtime.NativeHandle");
 		testAllowedWithCompat();
+		testLegacyNamesFreeWithoutCompat();
 		testCompatPrefixNotExposed();
 		testPureStdAllowedByDefault();
 		testRuntimeInternalsAllowedByDefault();
@@ -94,6 +96,22 @@ class CompatHaxeMain {
 		testArgumentsAndCacheKeys();
 		testManifestParsing();
 		Sys.println("PASS: --compat=haxe and compat = [\"haxe\"] gate legacy haxe.*/sys.* and top-level compat classes cleanly");
+	}
+
+	/** Without compatibility a legacy module's names are free: a program may declare its own `List` or `Lambda`. */
+	static function testLegacyNamesFreeWithoutCompat():Void {
+		var compiler = new Compiler("stdlib");
+		compiler.update("Main.hx", [
+			"struct List implements Equatable { public final items:Array<Int>; }",
+			"class Lambda { public final value = 40; public function new() {} }",
+			"function main():Int {",
+			"  var list = new List([1, 1]);",
+			"  return list == new List([1, 1]) ? new Lambda().value + list.items.length : 0;",
+			"}"
+		].join("\n"));
+		var result:Dynamic = new IrInterpreter(compiler.compile("Main").ir).run("Main.main");
+		if (result != 42)
+			throw new haxe.Exception('Expected a program declaring List and Lambda to return 42, got $result');
 	}
 
 	static function testRejectedWithoutCompat(source:String, expectedReplacement:String):Void {

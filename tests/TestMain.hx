@@ -2370,6 +2370,8 @@ class TestMain {
 		Sys.println("PASS: erased generic argument edits remain hot-patch compatible");
 		expectCompileError("function consume(value:Missing):Int { return 0; } function main():Int { return 0; }",
 			'Unknown type "Missing"');
+		expectCompileError("function consume(value:Missing<Int>):Int { return 0; } function main():Int { return 0; }",
+			'Unknown type "Missing"');
 		expectCompileError("typedef Loop = Loop; function main():Int { return 0; }",
 			'Cyclic type alias involving "Loop"');
 		expectCompileError("class Loop extends Loop { } function main():Int { return 0; }",

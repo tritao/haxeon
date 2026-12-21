@@ -17,6 +17,7 @@ class OptionalNewMain {
 		testClassStructAbstract();
 		testQualifiedAndImported();
 		testGenericsAndCollections();
+		testCollectionTypedefs();
 		testInitializerBlocks();
 		testNestedUiTree();
 		testNonAmbiguity();
@@ -149,14 +150,32 @@ class OptionalNewMain {
 			'\tvar arr = Array<Int>();',
 			'\tarr.push(9);',
 			'\tvar arrSized = Array<Int>(3);',
-			'\tvar list = List<Int>();',
-			'\tlist.push(1);',
-			'\treturn b1.value + b2.value + pair.first + pairInferred.first + pairInferred.second + w.unwrap() + (m.get("k") ?? 0) + (m2.get("a") ?? 0) + arr[0] + arrSized.length + list[0];',
+			'\treturn b1.value + b2.value + pair.first + pairInferred.first + pairInferred.second + w.unwrap() + (m.get("k") ?? 0) + (m2.get("a") ?? 0) + arr[0] + arrSized.length;',
 			'}'
 		].join("\n");
-		// 42 + 8 + 5 + 3 + 4 + 6 + 11 + 2 + 9 + 3 + 1 = 94
+		// 42 + 8 + 5 + 3 + 4 + 6 + 11 + 2 + 9 + 3 = 93
 		assertEqual("generics and collections optional new", compileAndRun([{path: "Main.hx", source: source}], "Main"),
-			94);
+			93);
+	}
+
+	/** `new` through a typedef to `Array` or `Map` makes an empty collection, as `new` of the target does. */
+	static function testCollectionTypedefs():Void {
+		var source = [
+			'typedef Ints = Array<Int>;',
+			'typedef Counts = Map<String, Int>;',
+			'typedef Items<T> = Array<T>;',
+			'function main():Int {',
+			'\tvar ints = new Ints();',
+			'\tints.push(30);',
+			'\tvar counts = Counts();',
+			'\tcounts.set("k", 10);',
+			'\tvar items:Items<Int> = new Items();',
+			'\titems.push(2);',
+			'\tvar sized = new Items<String>();',
+			'\treturn ints[0] + (counts.get("k") ?? 0) + items[0] + sized.length;',
+			'}'
+		].join("\n");
+		assertEqual("collection typedef construction", compileAndRun([{path: "Main.hx", source: source}], "Main"), 42);
 	}
 
 	static function testInitializerBlocks():Void {

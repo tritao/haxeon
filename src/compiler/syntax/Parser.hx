@@ -4098,18 +4098,6 @@ class Parser {
 		}
 		if (match(TokenKind.New)) {
 			var start = spanOf(previous());
-			if (check(TokenKind.Identifier) && textOf(current()) == "List") {
-				advance();
-				var typeArguments = check(TokenKind.Less) ? parseTypeArguments() : [];
-				consume(TokenKind.LeftParen);
-				var end = spanOf(consume(TokenKind.RightParen));
-				if (typeArguments.length > 0) {
-					if (typeArguments.length != 1)
-						fail(previous(), 'List expects 1 type argument, got ${typeArguments.length}');
-					return parsePostfix(b.emitNewArray(typeArguments[0], b.emitIntLiteral(0, end), start.merge(end)));
-				}
-				return parsePostfix(b.emitArrayLiteral(0, 0, start.merge(end)));
-			}
 			if (check(TokenKind.Identifier) && textOf(current()) == "Array") {
 				advance();
 				if (match(TokenKind.LeftParen)) {
@@ -4316,10 +4304,6 @@ class Parser {
 					if (name == "Map" && typeArguments.length == 2 && check(TokenKind.RightParen)) {
 						var closeEnd = spanOf(advance());
 						expression = b.emitNewMap(typeArguments[0], typeArguments[1], referenceSpan.merge(closeEnd));
-					} else if (name == "List" && typeArguments.length == 1 && check(TokenKind.RightParen)) {
-						var closeEnd = spanOf(advance());
-						expression = b.emitNewArray(typeArguments[0], b.emitIntLiteral(0, closeEnd),
-							referenceSpan.merge(closeEnd));
 					} else if (name == "Array" && typeArguments.length == 1) {
 						if (check(TokenKind.RightParen)) {
 							var closeEnd = spanOf(advance());

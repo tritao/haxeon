@@ -1002,13 +1002,16 @@ class ModuleAnalyzer {
 	 * A type's path is its package and name, not its module: a type a module declares beside its main type, at the path of a
 	 * standard library type, redefines that type, which Haxe rejects. It is rejected here whether or not the build loads the
 	 * standard type, so every target reports it alike. A module at the standard module's own path replaces that module
-	 * instead, as an earlier class path does in Haxe.
+	 * instead, as an earlier class path does in Haxe. A legacy Haxe 4 module is standard only in a build with Haxe 4
+	 * compatibility: without it, its names are free.
 	 */
 	function checkStandardTypeNames(moduleName:String, ast:compiler.syntax.Ast.AstProgram):Void {
+		var compatHaxe = options != null && options.compatHaxe;
 		var prefix = ast.packageName == null ? "" : Std.string(ast.packageName) + ".";
 		function check(name:String, isPrivate:Bool, span:compiler.core.Source.SourceSpan):Void {
 			var path = prefix + name;
-			if (!isPrivate && path != moduleName && sourceLoader.isStandardModule(path))
+			if (!isPrivate && path != moduleName && (compatHaxe || !isGatedCompatModule(path))
+				&& sourceLoader.isStandardModule(path))
 				throw new CompileError(new compiler.core.Diagnostic(DiagnosticCode.LOOKUP_OR_DECLARATION,
 					'Type name $path is redefined from module $moduleName', span));
 		}

@@ -1362,11 +1362,6 @@ class DeclarationIndex {
 					TKeyPath(resolveInner(arguments[0], span, resolving, substitutions, syntheticSpan),
 						resolveInner(arguments[1], span, resolving, substitutions, syntheticSpan),
 						name == "WritableKeyPath");
-				} else if (name == "List") {
-					requireVisible(name, span);
-					if (arguments.length != 1)
-						fail('Type "List" expects 1 type argument, got ${arguments.length}', span);
-					CompilerTypes.array(resolveInner(arguments[0], span, resolving, substitutions, syntheticSpan));
 				} else if (name == "Iterator" || name == "Iterable") {
 					requireVisible(name, span);
 					if (arguments.length != 1)
@@ -1466,17 +1461,18 @@ class DeclarationIndex {
 					} else {
 						readShape(name);
 						rejectLeftOut(name, span);
-						if ((tolerated != null || tolerateUnresolvedReadOnly)
-							&& !isKnownNonGenericType(name, substitutions)) {
-							for (argument in arguments)
-								resolveInner(argument, span, resolving, substitutions, syntheticSpan);
-							var unknown = Diagnostic.unresolved(DiagnosticCode.LOOKUP_OR_DECLARATION,
-								UnresolvedNameKind.WantedType, name, span);
-							if (syntheticSpan || !tolerate(unknown))
-								throw new CompileError(unknown);
+						if (isKnownNonGenericType(name, substitutions)) {
+							fail('Type "$name" does not accept type arguments', span);
 							TDynamic;
 						} else {
-							fail('Type "$name" does not accept type arguments', span);
+							var tolerant = tolerated != null || tolerateUnresolvedReadOnly;
+							if (tolerant)
+								for (argument in arguments)
+									resolveInner(argument, span, resolving, substitutions, syntheticSpan);
+							var unknown = Diagnostic.unresolved(DiagnosticCode.LOOKUP_OR_DECLARATION,
+								UnresolvedNameKind.WantedType, name, span);
+							if (!tolerant || syntheticSpan || !tolerate(unknown))
+								throw new CompileError(unknown);
 							TDynamic;
 						}
 					}

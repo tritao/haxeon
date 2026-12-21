@@ -330,6 +330,14 @@ class ConstructionCalls {
 				typeConstructionId(name, [], arguments, span, scope, expectedType, false);
 			case AppliedType(name, targetArguments): typeConstructionId(name, targetArguments, arguments, span, scope,
 				expectedType, true);
+			case ArrayType(_) | MapType(_, _):
+				if (arguments.length != 0)
+					fail(DiagnosticCode.CALL_FORM,
+						'Constructor "${alias.name}" expects 0 arguments, got ${arguments.length}', span);
+				var type = inferred ? expectedType : session.declarations.resolve(target, span,
+					session.currentContext.typeSubstitutions);
+				bodyTyper.typeExpressionId(target.match(ArrayType(_)) ? ArrayLiteral([], span) : MapLiteral([], span),
+					scope, type);
 			default:
 				throw new CompileError(new Diagnostic(DiagnosticCode.CALL_FORM,
 					'Type "${alias.name}" cannot be constructed', span));
