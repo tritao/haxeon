@@ -1,0 +1,12 @@
+version = 1
+entry = "EditorLayoutScaleBenchmark"
+sourceRoots = ["."]
+scopeSourceRoots = false
+target = "host"
+outputDir = "build/editor-layout-scale"
+
+[package]
+name = "ui-editor-layout-scale-bench"
+
+[dependencies]
+haxeon-ui = { path = ".." }

@@ -275,9 +275,11 @@ class FrameworkSmoke {
 			> 2) throw new Exception("opening an unwrapped document shaped " + counts.shaped + " of " + counts.total
 			+ " groups");
 		var full = new haxeon.ui.widgets.text.TextEditorLayout(fonts, editor.text, 600.0, editor.textStyle, style);
-		full.selectionRects(new TextPosition(0, 0), new TextPosition(editor.text.codePointCount(), 0));
-		if (full.shapedGroups().shaped != full.shapedGroups().total)
-			throw new Exception("the reference layout did not shape every group");
+		// A full-document selection across 20,000 virtualized lines stays O(1) by emitting summary rects for unrealized gaps.
+		var spanning = full.selectionRects(new TextPosition(0, 0), new TextPosition(editor.text.codePointCount(), 0));
+		if (spanning.length == 0 || full.shapedGroups().shaped > 4)
+			throw new Exception("a spanning selection over virtualized lines shaped "
+				+ full.shapedGroups().shaped + " segments");
 		function sameAsFull(label:String):Void {
 			var actual = editor.layout.visualRows(), expected = full.visualRows();
 			if (actual.length
@@ -467,19 +469,18 @@ class FrameworkSmoke {
 		};
 		var canvas = new Canvas();
 		editor.layout.paint(canvas, Color.rgba(1.0, 1.0, 1.0), 0.0, editor.layout.measure().height);
-		var originalRanges = paintedRanges;
+		if (editor.layout.realizedCount != editor.layout.paragraphCount)
+			throw new Exception("a small document must keep every line realized");
 		canvas.reset();
 		for (step in 0...7) {
-			var beforeRanges = paintedRanges;
 			var offsets = new haxeon.editor.TextDocument(editor.text);
 			var start = step == 0 ? 0 : offsets.paragraphRangeAtIndex(step >= 3 ? 190 : 63).start;
 			var end = step == 2 ? offsets.paragraphRangeAtIndex(67).start : start;
 			if (step == 5) {
 				var many = new StringBuilder();
 				for (_ in 0...140) many.append("overflow α🙂\n");
-				// Exercise local splitting above the hard 128-paragraph bound.
 				if (!editor.replace(start, start, many.toString()))
-					throw new Exception("chunk overflow insertion was ignored");
+					throw new Exception("multi-line insertion was ignored");
 				offsets = new haxeon.editor.TextDocument(editor.text);
 				start = offsets.paragraphRangeAtIndex(190).start;
 				end = start;
@@ -490,7 +491,7 @@ class FrameworkSmoke {
 				end = offsets.codepointCount;
 				inserted = "";
 			}
-			if (!editor.replace(start, end, inserted)) throw new Exception("newline chunk replacement was ignored");
+			if (!editor.replace(start, end, inserted)) throw new Exception("newline segment replacement was ignored");
 			var expected = new TextEditorState(fonts, editor.text);
 			expected.paragraphStyle = expected.paragraphStyle.withLineHeight(24.0);
 			expected.updateLayout(400.0);
@@ -498,34 +499,16 @@ class FrameworkSmoke {
 			var expectedSize = expected.layout.measure();
 			if ((actualSize.height - expectedSize.height).abs() > 0.001
 				|| (actualSize.width - expectedSize.width).abs()
-				> 0.001) throw new Exception("newline chunk metrics differ from fresh layout");
+				> 0.001) throw new Exception("newline segment metrics differ from fresh layout");
 			var current = new haxeon.editor.TextDocument(editor.text);
 			paintedRanges = [];
 			editor.layout.paint(canvas, Color.rgba(1.0, 1.0, 1.0), 0.0, actualSize.height);
 			canvas.reset();
-			if (step == 0) {
-				if (paintedRanges.length != originalRanges.length)
-					throw new Exception("one newline repartitioned unrelated chunks");
-				for (index in 0...paintedRanges.length) if (paintedRanges[index]
-					!= originalRanges[index] + (index == 0 ? 0 : 1))
-					throw new Exception("one newline moved an unrelated chunk boundary");
-			}
-			if (step == 4) {
-				if (paintedRanges.length != beforeRanges.length)
-					throw new Exception("ordinary typing repartitioned stable chunks");
-				var delta = current.codepointCount - offsets.codepointCount;
-				for (index in 0...paintedRanges.length) {
-					var shifted = index % 2 == 0 ? beforeRanges[index] > start : beforeRanges[index] >= start;
-					if (paintedRanges[index]
-						!= beforeRanges[index] + (shifted ? delta : 0))
-						throw new Exception("ordinary typing changed an unrelated chunk boundary");
-				}
-			}
 			var rangeIndex = 0;
 			while (rangeIndex < paintedRanges.length) {
 				if (current.paragraphIndexAtOffset(paintedRanges[rangeIndex
 					+ 1]) - current.paragraphIndexAtOffset(paintedRanges[rangeIndex]) + 1
-					> 128) throw new Exception("edited chunk exceeded the paragraph bound");
+					> 64) throw new Exception("provider range exceeded the 64-line group bound");
 				rangeIndex += 2;
 			}
 			for (offset in 0...current.codepointCount + 1) {
