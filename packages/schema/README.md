@@ -127,3 +127,7 @@ The [bootstrap](src/hxd.schema.hxd) describes the schema vocabulary. The schema 
 Call `schema.validate(document, context, path)` with a unique prefix per block. The callback receives a block after its label count check. Defaults evaluate when used in the consumer's context and leave source text untouched. Validation returns an evaluator or the first error. Use `schema.rule(kind)` to inspect the contract. Treat returned maps and arrays as read-only.
 
 See the [codec tests](tests/src/CodecTests.hx) and [contract tests](tests/src/SchemaTests.hx).
+
+### Incremental typed projection
+
+A trusted consumer can use `binding.editProjected(changes, projector)` for scalar edits. HXD still parses the candidate and validates every schema field. The projector receives the new evaluator and must produce the same typed result as decoding the document, including all transitive changes in `evaluatedKeys()`. Return null for unsupported changes to invoke normal decoding. Share only immutable values. Structural edits always use the full decoder.

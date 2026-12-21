@@ -40,6 +40,16 @@ function housePath(b:Block):String return b.kind == "Building" ? "building" : "r
 	Expect.that(bound.owner(refs[1]) == bound.document.byId("b1"));
 	final width = bound.document.roots[0].fields[0];
 	final edit = bound.edit([{field: width, value: Number(10000, "length")}]).unwrap();
+	var projected = false;
+	final changes = [{field: width, value: std.expression.Value.Number(10000, "length")}];
+	final fast = bound.editProjected(changes, model -> {
+		projected = model.evaluatedKeys().contains("room.kitchen.width") && model.reusedKeys().length > 0;
+		return edit.value;
+	}).unwrap();
+	Expect.that(projected && fast.document.source == edit.document.source);
+	Expect.that(fast.owner("room.living.depth") == fast.document.byId("b1"));
+	final fallback = bound.editProjected(changes, _ -> null).unwrap();
+	Expect.that(fallback.value.room[1].width.amount == 5000);
 	Expect.equal(edit.document.source, source.replace("8m //", "10m //"));
 	Expect.that(edit.value.room[1].width.amount == 5000 && edit.value.room[1].header.id == "b2");
 	Expect.that(edit.edit([{field: width, value: Number(12000, "length")}]).isErr());

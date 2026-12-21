@@ -38,7 +38,7 @@ class Binding<T> {
 
 	internal static function build<R>(document:Document, schema:Schema, context:Context, path:Block->String,
 			decode:JsonValue->Result<R, String>, ?previous:Evaluator,
-			?invalidate:Array<String>):Result<Binding<R>, String> {
+			?invalidate:Array<String>, ?projectEdit:Evaluator->Null<R>):Result<Binding<R>, String> {
 		final blocks:Map<String, Block> = [];
 		final prefixes:Map<Int, String> = [];
 		final model = try schema.validate(document, context, block -> {
@@ -47,6 +47,11 @@ class Binding<T> {
 			prefixes.set(block.start, prefix);
 			return prefix;
 		}, previous, invalidate);
+		if (projectEdit != null) {
+			final updated = projectEdit(model);
+			if (updated != null) return Ok(new Binding(updated, document, model, schema, context, path, decode,
+				blocks));
+		}
 		final tree = try project(document.roots[0], schema, model, prefixes);
 		final value = try decode(tree);
 		return Ok(new Binding(value, document, model, schema, context, path, decode, blocks));
@@ -88,7 +93,16 @@ class Binding<T> {
 	}
 
 	/** Replace scalar literals in a single transaction. Measured numbers are given in base units. */
-	public function edit(changes:Array<{field:Field, value:Value}>):Result<Binding<T>, String> {
+	public function edit(changes:Array<{field:Field, value:Value}>):Result<Binding<T>, String>
+		return editProjected(changes, null);
+
+	/**
+	 * A trusted typed projector may share unchanged branches after schema validation.
+	 * Account for all evaluated keys, including transitive dependencies. Return null
+	 * to use the standard decoder. Never mutate the preceding snapshot.
+	 */
+	public function editProjected(changes:Array<{field:Field, value:Value}>,
+			projectEdit:Null<Evaluator->Null<T>>):Result<Binding<T>, String> {
 		if (changes.length == 0) return Ok(this);
 		final edits:Array<{field:Field, text:String}> = [];
 		for (change in changes) {
@@ -116,7 +130,7 @@ class Binding<T> {
 			case Ok(doc): doc;
 			case Err(problem): return Err('Byte ${problem.offset}: ${problem.message}');
 		}
-		return build(candidate, schema, context, path, decode, model);
+		return build(candidate, schema, context, path, decode, model, null, projectEdit);
 	}
 
 	static function project(block:Block, schema:Schema, model:Evaluator,
