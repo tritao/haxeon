@@ -617,9 +617,10 @@ class WatchRun {
 
 	/** Records `path` if it is a file; a missing path or a directory is left out. */
 	static function record(path:String, result:Map<String, String>):Void {
-		var stat = statOrNull(path);
+		var normalized = Path.normalize(path);
+		var stat = statOrNull(normalized);
 		if (stat != null && !isDirectory(stat))
-			result.set(path, signature(path, stat));
+			result.set(normalized, signature(normalized, stat));
 	}
 
 	static function collect(root:String, extension:String, result:Map<String, String>):Void {

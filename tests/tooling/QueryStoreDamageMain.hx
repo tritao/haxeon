@@ -67,6 +67,9 @@ class QueryStoreDamageMain {
 	}
 
 	static function damage(store:String, change:Bytes->Bytes):Void {
+		#if hl
+		hl.Gc.major();
+		#end
 		var path = QueryStoreFiles.newestFirst(store)[0];
 		File.saveBytes(path, change(File.getBytes(path)));
 	}

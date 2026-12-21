@@ -302,10 +302,16 @@ class InlineEnumPayloadsMain {
 			IrVerifier.verify(vmProgram);
 			var hlCode = HlLower.lower(IrArrayFactory.physical(vmProgram));
 			HlValidator.validate(hlCode);
-			var hlPath = '/tmp/haxeon-inline-enum-payloads-${inlining ? "inline" : "noinline"}.hl';
+			var tempDir = Sys.getEnv("TMPDIR");
+			if (tempDir == null || tempDir == "")
+				tempDir = Sys.getEnv("TEMP");
+			if (tempDir == null || tempDir == "")
+				tempDir = "out";
+			var hlPath = '$tempDir/haxeon-inline-enum-payloads-${inlining ? "inline" : "noinline"}.hl';
 			HlWriter.writeFile(hlCode, hlPath);
 			var sdk = Sys.getEnv("HAXEON_SDK");
-			var hlBin = (sdk != null && sdk != "" ? sdk : "out/sdk") + "/bin/hl";
+			var suffix = Sys.systemName() == "Windows" ? ".exe" : "";
+			var hlBin = (sdk != null && sdk != "" ? sdk : "out/sdk") + "/bin/hl" + suffix;
 			try {
 				var process = new sys.io.Process(hlBin, [hlPath]);
 				var err = process.stderr.readAll().toString();

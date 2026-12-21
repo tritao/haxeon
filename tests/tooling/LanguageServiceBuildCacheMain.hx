@@ -378,13 +378,25 @@ class LanguageServiceBuildCacheMain {
 	}
 
 	static function removeTree(path:String):Void {
+		#if hl
+		hl.Gc.major();
+		#end
+		removeTreeInner(path);
+	}
+
+	static function removeTreeInner(path:String):Void {
 		if (!FileSystem.exists(path))
 			return;
 		if (FileSystem.isDirectory(path)) {
 			for (entry in FileSystem.readDirectory(path))
-				removeTree(Path.join([path, entry]));
-			FileSystem.deleteDirectory(path);
-		} else
-			FileSystem.deleteFile(path);
+				removeTreeInner(Path.join([path, entry]));
+			try
+				FileSystem.deleteDirectory(path)
+			catch (_:haxe.Exception) {}
+		} else {
+			try
+				FileSystem.deleteFile(path)
+			catch (_:haxe.Exception) {}
+		}
 	}
 }

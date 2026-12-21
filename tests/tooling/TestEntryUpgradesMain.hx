@@ -181,7 +181,7 @@ class TestEntryUpgradesMain {
 			stderr = process.stderr.readAll().toString(),
 			code = process.exitCode() ?? -1;
 		process.close();
-		return {code: code, output: stdout + stderr};
+		return {code: code, output: (stdout + stderr).split("\r\n").join("\n")};
 	}
 
 	static function expect(condition:Bool, message:String):Void

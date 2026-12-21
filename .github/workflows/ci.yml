@@ -155,7 +155,7 @@ jobs:
         if: matrix.platform == 'windows'
         shell: pwsh
         # Through the pinned Haxe, as the Debug CRT step below: `haxeon.ps1 dev test-driver` ran silent past the job's hour.
-        run: ./.tools/haxe/haxe.exe --cwd . common.hxml --run cli.dev.BuildMain test 8
+        run: ./.tools/haxe/haxe.exe --cwd . common.hxml --run cli.dev.BuildMain test 4
 
       # Builds go through a compile server on Windows too: a second build of a project reuses the first one's. Without one
       # every build falls back to a one-shot compile and live edits reload instead of patching, which nothing else reports.

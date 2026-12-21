@@ -67,7 +67,7 @@ class CxxHeaderImporter {
 		if (excludedHeaders != null)
 			for (excludedHeader in excludedHeaders)
 				excluded.push(ClangAstTools.pathKey(FileSystem.fullPath(excludedHeader)));
-		var builder = new CxxAstBuilder(sourcePath, roots, excluded, frontend.layouts, frontend.vtableLayouts,
+		var builder = new CxxAstBuilder(sourcePath, target, roots, excluded, frontend.layouts, frontend.vtableLayouts,
 			selectedDeclarations, cxxOwnership);
 		builder.visit(frontend.ast, [], null, sourcePath);
 		var model = builder.finish(target);
@@ -84,6 +84,7 @@ class CxxHeaderImporter {
 
 private class CxxAstBuilder {
 	final sourcePath:String;
+	final darwinTarget:Bool;
 	final roots:Array<String>;
 	final excluded:Array<String>;
 	final layouts:Map<String, RecordLayout>;
@@ -99,11 +100,13 @@ private class CxxAstBuilder {
 	final selectedDeclarations:Null<Array<String>>;
 	final cxxOwnership:Null<Map<String, String>>;
 
-	public function new(sourcePath:String, roots:Array<String>, excluded:Array<String>,
+	public function new(sourcePath:String, target:String, roots:Array<String>, excluded:Array<String>,
 			layouts:Map<String, RecordLayout>,
 			vtableLayouts:Map<String, VtableLayout>, selectedDeclarations:Null<Array<String>>,
 			?cxxOwnership:Map<String, String>) {
 		this.sourcePath = sourcePath;
+		var lowerTarget = target.toLowerCase();
+		this.darwinTarget = lowerTarget.indexOf("darwin") >= 0 || lowerTarget.indexOf("apple") >= 0;
 		this.roots = roots;
 		this.excluded = excluded;
 		this.layouts = layouts;
@@ -424,12 +427,18 @@ private class CxxAstBuilder {
 			bases, fields, methods, ClangAstTools.sourceSpan(node, sourcePath));
 	}
 
+	function normalizeSymbol(symbol:String):String {
+		// Clang's AST mangledName on Mach-O/Darwin includes the assembler's leading `_` prefix,
+		// whereas dlsym() prepends `_` itself.
+		return darwinTarget && symbol.length > 1 && StringTools.startsWith(symbol, "_") ? symbol.substr(1) : symbol;
+	}
+
 	function makeMethod(node:Dynamic, owner:String, access:String, namespaces:Array<String>):CxxMethod {
 		var kind:Null<String> = ClangAstTools.stringField(node, "kind"),
 			name:Null<String> = ClangAstTools.stringField(node, "name"),
 			type:Dynamic = ClangAstTools.field(node, "type"),
 			qualifiedType:String = stringOr(ClangAstTools.stringField(type, "qualType"), "void ()"),
-			symbol:String = stringOr(ClangAstTools.stringField(node, "mangledName"), ""),
+			symbol:String = normalizeSymbol(stringOr(ClangAstTools.stringField(node, "mangledName"), "")),
 			constructor = kind == "CXXConstructorDecl",
 			destructor = kind == "CXXDestructorDecl";
 		return new CxxMethod(owner, name == null ? "" : name, owner + "::" + (name == null ? "" : name), symbol, access,
@@ -446,7 +455,7 @@ private class CxxAstBuilder {
 		var qualifiedType:String = stringOr(ClangAstTools.stringField(ClangAstTools.field(node, "type"), "qualType"),
 			"void ()");
 		return new CxxFunction(name, qualified,
-			stringOr(ClangAstTools.stringField(node, "mangledName"), ""),
+			normalizeSymbol(stringOr(ClangAstTools.stringField(node, "mangledName"), "")),
 			parameters(node, namespaceOf(qualified), null),
 			parseType(resultType(qualifiedType), namespaceOf(qualified), null),
 			qualifiedType.indexOf("noexcept") >= 0, ClangAstTools.sourceSpan(node, sourcePath));

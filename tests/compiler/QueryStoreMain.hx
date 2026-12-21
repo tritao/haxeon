@@ -497,9 +497,8 @@ class QueryStoreMain {
 		expect(QueryStoreFiles.count(directory) == 1, "a compaction leaves one segment");
 		// A segment streamed to its file, its section lengths written back and its checksum taken over the file, is the one laid
 		// out in memory.
-		var written =
-			[for (name in sys.FileSystem.readDirectory(directory)) if (StringTools.endsWith(name, ".segment")) name];
-		expect(written.length == 1 && sys.io.File.getBytes(directory + "/" + written[0]).compare(laidOut) == 0,
+		var newest = QueryStoreFiles.newestFirst(directory);
+		expect(newest.length >= 1 && sys.io.File.getBytes(newest[0]).compare(laidOut) == 0,
 			"a streamed segment is the segment laid out in memory, byte for byte");
 		// A segment the compaction replaced but could not remove (one a process maps, on Windows) is not the store's, and goes when
 		// a process holding the lock can remove it.

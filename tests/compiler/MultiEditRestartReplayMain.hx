@@ -570,14 +570,25 @@ class MultiEditRestartReplayMain {
 	}
 
 	static function removeTree(path:String):Void {
+		#if hl
+		hl.Gc.major();
+		#end
+		removeTreeInner(path);
+	}
+
+	static function removeTreeInner(path:String):Void {
 		if (!FileSystem.exists(path))
 			return;
 		if (FileSystem.isDirectory(path)) {
 			for (entry in FileSystem.readDirectory(path))
-				removeTree(path + "/" + entry);
-			FileSystem.deleteDirectory(path);
+				removeTreeInner(path + "/" + entry);
+			try
+				FileSystem.deleteDirectory(path)
+			catch (_:haxe.Exception) {}
 		} else {
-			FileSystem.deleteFile(path);
+			try
+				FileSystem.deleteFile(path)
+			catch (_:haxe.Exception) {}
 		}
 	}
 

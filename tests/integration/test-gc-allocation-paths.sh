@@ -4,6 +4,9 @@ root=$(cd "$(dirname "$0")/../.." && pwd)
 source "$root/scripts/lib/env.sh"
 work=$(mktemp -d "${TMPDIR:-/tmp}/haxeon-gc-allocation.XXXXXX")
 trap 'rm -rf "$work"' EXIT
+if command -v cygpath >/dev/null 2>&1; then
+	work=$(cygpath -m "$work")
+fi
 library=$("$root/scripts/hashlink-path.sh" --lib-dir)
 guards=$(haxeon_native_test gc_allocation_paths)
 for mode in 0 1; do
