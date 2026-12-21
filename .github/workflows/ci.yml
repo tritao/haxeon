@@ -36,11 +36,41 @@ jobs:
         # Each limit leaves room for a slow runner and still stops a hung job; a limit a passing run reaches is raised, not met
         # by dropping suites.
         include:
-          - name: test
-            platform: test
+          - name: linux-fast
+            platform: linux-fast
             os: linux
             runs_on: ubuntu-24.04
-            timeout: 150
+            timeout: 45
+            test_jobs: 4
+          - name: linux-driver
+            platform: linux-driver
+            os: linux
+            runs_on: ubuntu-24.04
+            timeout: 75
+            test_jobs: 4
+          - name: linux-wasm
+            platform: linux-wasm
+            os: linux
+            runs_on: ubuntu-24.04
+            timeout: 75
+            test_jobs: 4
+          - name: linux-aot
+            platform: linux-aot
+            os: linux
+            runs_on: ubuntu-24.04
+            timeout: 75
+            test_jobs: 4
+          - name: linux-self-hosting
+            platform: linux-self-hosting
+            os: linux
+            runs_on: ubuntu-24.04
+            timeout: 75
+            test_jobs: 4
+          - name: linux-integration
+            platform: linux-integration
+            os: linux
+            runs_on: ubuntu-24.04
+            timeout: 75
             test_jobs: 4
           - name: linux-arm64
             platform: linux-arm64
@@ -58,13 +88,13 @@ jobs:
             platform: macos
             os: macos
             runs_on: macos-15-intel
-            timeout: 300
+            timeout: 180
             test_jobs: 4
           - name: macos-arm64
             platform: macos-arm64
             os: macos
             runs_on: macos-15
-            timeout: 180
+            timeout: 150
             test_jobs: 4
     runs-on: ${{ matrix.runs_on }}
     timeout-minutes: ${{ matrix.timeout }}
@@ -97,13 +127,13 @@ jobs:
             haxeon-unit-cache-${{ runner.os }}-${{ runner.arch }}-
 
       - name: Set up Node.js runtime
-        if: matrix.platform == 'test'
+        if: matrix.platform == 'linux-wasm' || matrix.platform == 'linux-integration'
         uses: actions/setup-node@v4
         with:
           node-version: "22.21.1"
 
       - name: Set up Chrome for Wasm GC
-        if: matrix.platform == 'test'
+        if: matrix.platform == 'linux-wasm'
         uses: browser-actions/setup-chrome@v2
         id: setup-chrome
         with:
@@ -120,28 +150,6 @@ jobs:
         shell: pwsh
         timeout-minutes: 10
         run: ./tests/integration/test-windows-worker-start.ps1
-
-      # The native GC and JIT helper tests (programs linked with libhl.lib, the static VM core, since e7052822), each alone and
-      # with a time limit, while the core step below stalls before its first result on Windows. It does not fail the job.
-      - name: Native helper tests (diagnostic)
-        if: matrix.platform == 'windows'
-        shell: bash
-        continue-on-error: true
-        timeout-minutes: 25
-        run: |
-          for test in gc-allocation-paths gc-empty-pages gc-owner-pages jit-inline-allocation jit-boxed-allocation string-map-hash; do
-            echo "::group::$test"
-            start=$SECONDS
-            status=0
-            timeout -k 10 300 bash "tests/integration/test-$test.sh" || status=$?
-            echo "$test: exit $status after $((SECONDS - start)) s (124: timed out)"
-            echo "::endgroup::"
-          done
-          # The driver prints a batch's results when the batch ends: the runtime suite alone says whether the stall is there.
-          start=$SECONDS
-          status=0
-          timeout -k 10 900 ./.tools/haxe/haxe.exe --cwd . common.hxml --run cli.dev.BuildMain test 8 --suite runtime || status=$?
-          echo "runtime suite: exit $status after $((SECONDS - start)) s (124: timed out)"
 
       - name: Run cross-platform core tests
         if: matrix.platform == 'windows'
@@ -229,28 +237,56 @@ jobs:
         run: bash tests/integration/test-cxx-project-ffi-cmake.sh
 
       - name: Browser Wasm GC smoke gate
-        if: matrix.platform == 'test'
+        if: matrix.platform == 'linux-wasm'
         env:
           CHROME_BIN: ${{ steps.setup-chrome.outputs.chrome-path }}
         run: tests/wasm/test-wasm-gc-chrome.sh
 
       - name: Wasm backend runtime gates
-        if: matrix.platform == 'test'
+        if: matrix.platform == 'linux-wasm'
         run: tests/wasm/test-wasm-backend.sh
 
       - name: Set up Wasmtime GC runtime
-        if: matrix.platform == 'test'
+        if: matrix.platform == 'linux-wasm'
         uses: bytecodealliance/actions/wasmtime/setup@v1
         with:
           version: "47.0.0"
 
       - name: Wasm GC runtime gate
-        if: matrix.platform == 'test'
+        if: matrix.platform == 'linux-wasm'
         run: tests/wasm/test-wasm-gc-wasmtime.sh
 
-      - name: Compiler, differential, and runtime gates
-        if: matrix.platform != 'windows'
-        run: scripts/test.sh
+      - name: Fast checks (format, type-check, docs, boundaries)
+        if: matrix.platform == 'linux-fast'
+        run: scripts/test.sh ci --only format-check,self-build,package-modules,no-nul-literals,test-registration,host-bindings,cli-boundary,api-model,docs-guides,integer-text,null-safety-setting
+
+      - name: Test driver (compiler, runtime, programs, tooling)
+        if: matrix.platform == 'linux-driver'
+        run: scripts/test.sh ci --only driver-default
+
+      - name: Wasm parity and runtime suites
+        if: matrix.platform == 'linux-wasm'
+        run: scripts/test.sh ci --only wasm-backend,wasm-parity,static-init-order-wasm,structural-iteration-wasm,dynamic-string-wasm,compiler-gaps-wasm,null-reassignment-wasm,mixed-array-wasm,enum-typedef-wasm,nullable-enum-pattern-wasm,wasm-gc-wasmtime
+
+      - name: AOT C backend suites
+        if: matrix.platform == 'linux-aot'
+        run: scripts/test.sh ci --only aot-programs,aot-programs-release,aot-programs-sanitized,aot-compiler
+
+      - name: Self-hosting and differential suites
+        if: matrix.platform == 'linux-self-hosting'
+        run: scripts/test.sh ci --only self-hosting,bootstrap-loads,differential-tests
+
+      - name: Integration suites
+        if: matrix.platform == 'linux-integration'
+        run: scripts/test.sh ci --exclude format-check,self-build,package-modules,no-nul-literals,test-registration,host-bindings,cli-boundary,api-model,docs-guides,integer-text,null-safety-setting,driver-default,wasm-backend,wasm-parity,static-init-order-wasm,structural-iteration-wasm,dynamic-string-wasm,compiler-gaps-wasm,null-reassignment-wasm,mixed-array-wasm,enum-typedef-wasm,nullable-enum-pattern-wasm,wasm-gc-wasmtime,aot-programs,aot-programs-release,aot-programs-sanitized,aot-compiler,self-hosting,bootstrap-loads,differential-tests
+
+      - name: Compiler, differential, and runtime gates (full on schedule/dispatch)
+        if: (matrix.platform == 'linux-arm64' || matrix.platform == 'macos' || matrix.platform == 'macos-arm64') && (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch')
+        run: scripts/test.sh ci
+
+      - name: Platform runtime, AOT, and native gates
+        if: (matrix.platform == 'linux-arm64' || matrix.platform == 'macos' || matrix.platform == 'macos-arm64') && github.event_name != 'schedule' && github.event_name != 'workflow_dispatch'
+        run: scripts/test.sh ci --exclude format-check,docs-guides,wasm-backend,wasm-parity,static-init-order-wasm,structural-iteration-wasm,dynamic-string-wasm,compiler-gaps-wasm,null-reassignment-wasm,mixed-array-wasm,enum-typedef-wasm,nullable-enum-pattern-wasm,wasm-gc-wasmtime,self-hosting,aot-programs-release,aot-programs-sanitized
 
       # The haxeon-cli suite, which scripts/test.sh runs on the other platforms.
       - name: Project CLI smoke test
@@ -269,12 +305,12 @@ jobs:
       # fixed point (bootstrap-compiler.sh --self) is not gated: it holds only until the next compiler change, and refreshing
       # it (bootstrap-compiler.sh) is a step of its own.
       - name: LSP end-to-end
-        if: matrix.platform == 'test' || matrix.platform == 'macos-arm64'
+        if: matrix.platform == 'linux-integration' || matrix.platform == 'macos-arm64'
         timeout-minutes: 10
         run: node tests/integration/test-lsp-e2e.mjs
 
       - name: Hot reload and GDB metadata gate
-        if: matrix.platform == 'test' || matrix.platform == 'linux-arm64'
+        if: matrix.platform == 'linux-integration' || matrix.platform == 'linux-arm64'
         run: ./tests/integration/test-gdb-hot-reload.sh
 
   android-app:

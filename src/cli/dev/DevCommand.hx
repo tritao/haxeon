@@ -129,6 +129,7 @@ class DevCommand {
 			gate = false,
 			list = false,
 			only:Array<String> = [],
+			exclude:Array<String> = [],
 			index = 0;
 		while (index < arguments.length) {
 			var argument = arguments[index++];
@@ -137,7 +138,7 @@ class DevCommand {
 					gate = true;
 				case "--list":
 					list = true;
-				case "--jobs" | "--only":
+				case "--jobs" | "--only" | "--exclude":
 					if (index >= arguments.length)
 						throw new InternalError('Option "$argument" takes a value');
 					var value = arguments[index++];
@@ -145,8 +146,10 @@ class DevCommand {
 						jobs = Std.parseInt(value);
 						if (jobs == null || jobs < 1)
 							throw new InternalError("--jobs takes a whole number of at least 1");
-					} else
+					} else if (argument == "--only")
 						only = only.concat(value.split(",").filter(name -> name != ""));
+					else
+						exclude = exclude.concat(value.split(",").filter(name -> name != ""));
 				case _ if (StringTools.startsWith(argument, "-")):
 					throw new InternalError('Unknown test option: $argument');
 				case _:
@@ -164,7 +167,8 @@ class DevCommand {
 			mode: selectedMode,
 			jobs: jobs == null || jobs < 1 ? (gate ? 4 : 16) : jobs,
 			gate: gate,
-			only: only
+			only: only,
+			exclude: exclude
 		});
 	}
 

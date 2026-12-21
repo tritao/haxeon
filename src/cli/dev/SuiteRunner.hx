@@ -23,6 +23,9 @@ typedef SuiteRunOptions = {
 
 	/** Run only these suites of the mode, when not empty. */
 	final only:Array<String>;
+
+	/** Skip these suites of the mode, when not empty. */
+	final ?exclude:Array<String>;
 }
 
 private typedef SuiteResult = {
@@ -68,11 +71,19 @@ class SuiteRunner {
 
 	public static function run(home:String, options:SuiteRunOptions):Int {
 		var suites = SuiteManifest.select(SuiteManifest.parse(Path.join([home, "tests", "suites.txt"])), options.mode);
+		var allSuites = suites;
 		if (options.only.length > 0) {
 			for (name in options.only)
-				if (suites.filter(suite -> suite.name == name).length == 0)
+				if (allSuites.filter(suite -> suite.name == name).length == 0)
 					throw new InternalError('Suite "$name" is not in mode ${options.mode}');
 			suites = suites.filter(suite -> options.only.indexOf(suite.name) >= 0);
+		}
+		var exclude = options.exclude;
+		if (exclude != null && exclude.length > 0) {
+			for (name in exclude)
+				if (allSuites.filter(suite -> suite.name == name).length == 0)
+					throw new InternalError('Suite "$name" is not in mode ${options.mode}');
+			suites = suites.filter(suite -> exclude.indexOf(suite.name) < 0);
 		}
 		var stamp = DateTools.format(Date.now(), "%Y%m%d-%H%M%S"),
 			commit = git(home, ["rev-parse", "--short=8", "HEAD"]),
