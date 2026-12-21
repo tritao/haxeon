@@ -2,7 +2,6 @@ package haxeon.ui.widgets.overlays;
 import haxeon.ui.LengthUnit;
 import haxeon.ui.core.Builder;
 import haxeon.ui.core.Child;
-import haxeon.ui.core.Handler;
 import haxeon.ui.core.Shared;
 import haxeon.ui.core.ViewRoot;
 import haxeon.ui.style.StyleIdentity;
@@ -153,8 +152,8 @@ struct Tooltip implements Stateful<TooltipState> implements Equatable {
 	public final y:Float;
 	/** Fill the available row width when the anchor needs to clip long text. */
 	public final fillAnchor:Bool;
-	/** Optional condition checked when the pointer enters the anchor. */
-	public final showWhen:Null<Handler<Void->Bool>>;
+	/** Show only when text in the anchor is cut short, to give it whole: checked when the pointer or focus arrives. */
+	public final onlyWhenTruncated:Bool;
 	/** Require pointer motion over the anchor, rather than layout-induced hover. */
 	public final requirePointerMovement:Bool;
 	/** Change this value to dismiss a tooltip when its surrounding content moves. */
@@ -168,7 +167,7 @@ struct Tooltip implements Stateful<TooltipState> implements Equatable {
 			?placement:TooltipPlacement, delaySeconds:Float = 0.8, ?hoverGroup:TooltipHoverGroup,
 			?groupMember:String, groupVisible:Bool = false, ?boundsProvider:Void->Rect,
 			startAtAnchorMiddle:Bool = false,
-			fillAnchor:Bool = false, ?showWhen:Void->Bool, requirePointerMovement:Bool = false,
+			fillAnchor:Bool = false, onlyWhenTruncated:Bool = false, requirePointerMovement:Bool = false,
 			dismissRevision:Int = 0, ?styleId:String) {
 		this.styleId = styleId;
 		if (anchor == null || content == null) throw Exception("Tooltip requires an anchor and content view");
@@ -186,7 +185,7 @@ struct Tooltip implements Stateful<TooltipState> implements Equatable {
 		this.boundsProvider = boundsProvider == null ? null : Builder(boundsProvider);
 		this.startAtAnchorMiddle = startAtAnchorMiddle;
 		this.fillAnchor = fillAnchor;
-		this.showWhen = showWhen == null ? null : Handler(showWhen);
+		this.onlyWhenTruncated = onlyWhenTruncated;
 		this.requirePointerMovement = requirePointerMovement;
 		this.dismissRevision = dismissRevision;
 	}
@@ -214,18 +213,19 @@ struct Tooltip implements Stateful<TooltipState> implements Equatable {
 			visible);
 		var tooltip = AnonymousTooltipContent(content.view, tooltipStyle, visible);
 		var rootStyle = fillAnchor ? fillRootStyle() : fitRootStyle();
+		var anchorRoot:Null<ViewRoot> = null;
 		var anchorModifier = RootModifier();
 		anchorModifier.on(UiEventKind.HoverEnter, _ -> {
 			tip.focused = false;
 			pointer.suppressed = false;
-			tip.visible = !requirePointerMovement && shows();
+			tip.visible = !requirePointerMovement && shows(anchorRoot);
 		});
 		if (requirePointerMovement) anchorModifier.on(UiEventKind.PointerMove, event -> {
 			var moved = !pointer.known || pointer.x != event.x || pointer.y != event.y;
 			pointer.x = event.x;
 			pointer.y = event.y;
 			pointer.known = true;
-			if (moved && (!tip.visible || pointer.suppressed) && shows()) {
+			if (moved && (!tip.visible || pointer.suppressed) && shows(anchorRoot)) {
 				pointer.suppressed = false;
 				tip.visible = true;
 			}
@@ -233,7 +233,7 @@ struct Tooltip implements Stateful<TooltipState> implements Equatable {
 		anchorModifier.on(UiEventKind.Focus, event -> {
 			pointer.suppressed = false;
 			tip.focused = !context.interactionStates.peek(event.target).contains(StyleState.Hovered)
-				&& shows();
+				&& shows(anchorRoot);
 		}, UiEventPhase.Capture);
 		anchorModifier.on(UiEventKind.Blur, _ -> {
 			tip.focused = false;
@@ -249,12 +249,13 @@ struct Tooltip implements Stateful<TooltipState> implements Equatable {
 			var result = context.styled(rootId, LayoutVisualKind.Box,
 				StyleIdentity(LayerType), rootStyle);
 			var rootComputed = result.computedStyle;
-			var anchorNode = context.withStyleParent(rootComputed,
+			var built = context.withStyleParent(rootComputed,
 				() -> context.withSlot(Key("anchor"),
 				() -> context.build(anchor.view, anchorModifier)));
+			anchorRoot = built;
 			var tooltipNode = context.withStyleParent(rootComputed,
 				() -> context.buildKeyed(Key("tooltip"), tooltip));
-			result.add(anchorNode);
+			result.add(built);
 			result.add(tooltipNode);
 			return result;
 		});
@@ -270,10 +271,15 @@ struct Tooltip implements Stateful<TooltipState> implements Equatable {
 		return root;
 	}
 
-	/** Whether the tooltip may show now, asked when the pointer or focus arrives. */
-	function shows():Bool {
-		var when = showWhen;
-		return when == null || when.call();
+	/** Whether the tooltip may show over the anchor built as `root` now, asked when the pointer or focus arrives. */
+	function shows(root:Null<ViewRoot>):Bool
+		return !onlyWhenTruncated || root != null && truncates(root);
+
+	/** Whether `root`, or a node below it, shows its text cut short. */
+	static function truncates(root:ViewRoot):Bool {
+		var cut = false;
+		root.walk(node -> if (!cut && node.resolved?.shownText != null) cut = true);
+		return cut;
 	}
 
 	function buildPositioned(context:BuildContext, tip:TooltipState):RenderNode {
@@ -289,12 +295,13 @@ struct Tooltip implements Stateful<TooltipState> implements Equatable {
 		if (fillAnchor) style.width = LayoutAxis.grow();
 		var root = context.createNode(context.rootId("layers"), LayoutVisualKind.Box, style);
 		root.hitTestSelf = false;
+		var header:Null<ViewRoot> = null;
 		var headerModifier = RootModifier();
 		if (fillAnchor) headerModifier.width = LayoutAxis.stretch();
 		headerModifier.on(UiEventKind.Focus, event -> {
 			pointer.suppressed = false;
 			tip.focused = !context.interactionStates.peek(event.target).contains(StyleState.Hovered)
-				&& shows();
+				&& shows(header);
 		}, UiEventPhase.Capture);
 		headerModifier.on(UiEventKind.Blur, _ -> {
 			tip.focused = false;
@@ -305,7 +312,7 @@ struct Tooltip implements Stateful<TooltipState> implements Equatable {
 		headerModifier.on(UiEventKind.HoverEnter, _ -> {
 			tip.focused = false;
 			pointer.suppressed = false;
-			if (!requirePointerMovement && shows()) {
+			if (!requirePointerMovement && shows(header)) {
 				var d = delay, group = hoverGroup;
 				if (group != null) group.enter(groupMember);
 				else if (d != null) d.start();
@@ -317,7 +324,7 @@ struct Tooltip implements Stateful<TooltipState> implements Equatable {
 			pointer.x = event.x;
 			pointer.y = event.y;
 			pointer.known = true;
-			if (moved && (!tip.visible || pointer.suppressed) && shows()) {
+			if (moved && (!tip.visible || pointer.suppressed) && shows(header)) {
 				pointer.suppressed = false;
 				var d = delay, group = hoverGroup;
 				if (group != null) group.enter(groupMember);
@@ -337,8 +344,9 @@ struct Tooltip implements Stateful<TooltipState> implements Equatable {
 			else if (d != null) d.cancel();
 			else tip.visible = false;
 		}, UiEventPhase.Capture);
-		var header = context.build(anchor.view, headerModifier);
-		root.add(header);
+		var built = context.build(anchor.view, headerModifier);
+		header = built;
+		root.add(built);
 		var tipStyle = LayoutStyle {
 			positioning = LayoutPositioning.Absolute,
 			overlay = true,
@@ -367,7 +375,7 @@ struct Tooltip implements Stateful<TooltipState> implements Equatable {
 		// Below its header (from the header's middle with startAtAnchorMiddle), above it, or beside it centred and on
 		// the other side when it does not fit; kept inside the rail.
 		var beside = placement == Right;
-		tipNode.anchor = LayoutAnchor(AnchorTarget.Node(header.id.value),
+		tipNode.anchor = LayoutAnchor(AnchorTarget.Node(built.id.value),
 			side: beside ? AnchorSide.After : placement == Above ? AnchorSide.Above : AnchorSide.Below,
 			gap: beside ? 8.0 : 4.0, align: beside || startAtAnchorMiddle ? 0.5 : 0.0, boxAlign: beside ? 0.5 : 0.0,
 			flip: beside, within: rail == null ? AnchorBounds.Viewport : AnchorBounds.Area(rail), margin: EDGE);

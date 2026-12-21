@@ -16,7 +16,9 @@ import haxeon.ui.host.UiHostRuntime.UiHostFrameState;
 import haxeon.ui.widgets.Keyed;
 import haxeon.ui.widgets.controls.Button;
 import haxeon.ui.widgets.layout.Column;
+import haxeon.ui.widgets.layout.SizedBox;
 import haxeon.ui.widgets.overlays.Tooltip;
+import haxeon.ui.widgets.text.MiddleEllipsisText;
 import haxeon.ui.widgets.text.Text;
 import std.reactive.Signal;
 
@@ -239,14 +241,23 @@ class TooltipContentTests {
 			root = ui.submit(side, frame);
 			check(hints(root) == 0, "the tooltip stayed visible after keyboard focus left");
 		}
-		var suppressed = new Tooltip(new Button("Anchor"), new Text("Hint"),
-			placement: TooltipPlacement.Right, showWhen: () -> false);
-		root = ui.submit(suppressed, frame);
+		// A tooltip that gives cut text whole shows over a cut label, and over a whole one does not start its delay.
+		var whole = Tooltip(Button("Anchor"), Text("Hint"),
+			placement: TooltipPlacement.Right, onlyWhenTruncated: true);
+		root = ui.submit(whole, frame);
 		anchor = cast root.children[0].resolved;
 		ui.pointerMove(anchor.x + 4, anchor.y + 4);
-		root = settle(ui, suppressed, frame, 0.2, 8, _ -> false);
+		root = settle(ui, whole, frame, 0.2, 8, _ -> false);
 		check(hints(root) == 0 && ui.animations.activeCount == 0,
-			"an ineligible positioned tooltip started a timer or showed content");
+			"a tooltip over text shown whole started a timer or showed content");
+		ui.pointerLeave();
+		var cut = Tooltip(SizedBox(MiddleEllipsisText("A label far too long for its box"), LayoutAxis.fixed(60)),
+			Text("Hint"), placement: TooltipPlacement.Right, onlyWhenTruncated: true);
+		root = ui.submit(cut, frame);
+		anchor = cast root.children[0].resolved;
+		ui.pointerMove(anchor.x + 4, anchor.y + 4);
+		root = settle(ui, cut, frame, 0.2, 8, tree -> hints(tree) > 0);
+		check(hints(root) == 1, "a tooltip over cut text did not show");
 		for (mode in ["signal", "feedback", "content"]) checkScopedTooltip(ui, frame, mode);
 		fonts.dispose();
 	}

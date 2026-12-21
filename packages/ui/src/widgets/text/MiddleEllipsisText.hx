@@ -13,9 +13,10 @@ import haxeon.ui.core.ViewRoot;
 
 /**
  * Fits a single-line label with an ellipsis, preserving both ends by default or only the prefix. Layout cuts the text at
- * the width it gives the label (`RenderNode.truncation`); its accessible label stays the whole text.
+ * the width it gives the label (`RenderNode.truncation`), and its node's `resolved.shownText` is then the text shown; its
+ * accessible label stays the whole text. A tooltip with `onlyWhenTruncated` gives the whole text when it is cut.
  */
-class MiddleEllipsisText implements View {
+struct MiddleEllipsisText implements View implements Equatable {
 	static final SlotKey = haxeon.ui.core.Key("middle-ellipsis-text");
 
 
@@ -27,17 +28,6 @@ class MiddleEllipsisText implements View {
 
 	/** Changes to the inherited text style. */
 	public final textStyle:Null<TextStyleOverride>;
-
-	/** Whether the last layout had to shorten the text. */
-	public var truncated:Bool {
-		get {
-			var built = node;
-			var resolved = built == null ? null : built.resolved;
-			return resolved != null && resolved.shownText != null;
-		}
-	}
-
-	var node:Null<RenderNode> = null;
 
 	/** A single line showing `value`, shortened with an ellipsis when it does not fit. */
 	public function new(value:StyledText, middle:Bool = true, ?textStyle:TextStyleOverride) {
@@ -58,7 +48,6 @@ class MiddleEllipsisText implements View {
 			built.truncation = middle ? TextTruncation.Middle : TextTruncation.End;
 			var described = built.semantics;
 			if (described != null) built.semantics = described.with(label: value.text);
-			node = built;
 			return built;
 		});
 	}

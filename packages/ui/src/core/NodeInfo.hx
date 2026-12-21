@@ -13,6 +13,12 @@ abstract NodeInfo(RenderNode) {
 	}
 
 
+	/** Where layout placed the node, with the text it shows when that is cut short, or null before layout. */
+	public var resolved:Null<haxeon.ui.ResolvedLayoutItem> {
+		inline get return this.resolved;
+	}
+
+
 	/** Whether the node takes keyboard focus. */
 	public var focusable:Bool {
 		inline get return this.focusable;

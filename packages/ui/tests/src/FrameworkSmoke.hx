@@ -3222,14 +3222,15 @@ class FrameworkSmoke {
 		for (value in ["🙂🙂🙂🙂🙂🙂🙂🙂-a-very-long-filename.txt", "日本語の長いファイル名-a-very-long-filename.hx"]) {
 			var ellipsisStyle = new LayoutStyle();
 			ellipsisStyle.width = LayoutAxis.fixed(31);
-			var ellipsis = new haxeon.ui.widgets.text.MiddleEllipsisText(value);
+			var ellipsis = haxeon.ui.widgets.text.MiddleEllipsisText(value);
 			context.submit(new Keyed("unicode-ellipsis-row",
 				new Row([new Keyed("label", ellipsis)], ellipsisStyle)),
 				tabsFrame);
-			context.submit(new Keyed("unicode-ellipsis-row",
+			var ellipsisRow = context.submit(new Keyed("unicode-ellipsis-row",
 				new Row([new Keyed("label", ellipsis)], ellipsisStyle)),
 				tabsFrame);
-			if (!ellipsis.truncated) throw new Exception("Unicode ellipsis fixture did not exercise truncation");
+			if (ellipsisRow.children[0].resolved?.shownText == null)
+				throw new Exception("Unicode ellipsis fixture did not exercise truncation");
 		}
 		return 0;
 	}
@@ -6114,7 +6115,7 @@ class FrameworkSmoke {
 		for (index in 0...40) {
 			var content = new LayoutStyle();
 			content.height = LayoutAxis.fixed(500);
-			var label = new haxeon.ui.widgets.text.MiddleEllipsisText("A long transient label");
+			var label = haxeon.ui.widgets.text.MiddleEllipsisText("A long transient label");
 			var children:Array<Keyed> = [new Keyed("label", label)];
 			var scroll = new ScrollView(new Column(children, content));
 			context.submit(scroll, frame);

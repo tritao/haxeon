@@ -197,8 +197,7 @@ struct Menu implements Stateful<MenuState> implements Equatable {
 				});
 				anchor = itemModifier.modify(button);
 			}
-			var tooltip = Tooltip(anchor, Text(item.label), 0.0, 28.0, fillAnchor: true,
-				showWhen: () -> label.truncated);
+			var tooltip = Tooltip(anchor, Text(item.label), 0.0, 28.0, fillAnchor: true, onlyWhenTruncated: true);
 			children.push(Keyed(item.key, tooltip));
 		}
 		if (measureWidths) {

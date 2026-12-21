@@ -29,7 +29,7 @@ private class Files implements TreeViewModel {
 	public function revision():Int return 1;
 	public function buildItem(key:String):View return new Row([
 		new Keyed("label",
-			new SizedBox(new haxeon.ui.widgets.text.MiddleEllipsisText(key + ".hx", false)))
+			new SizedBox(haxeon.ui.widgets.text.MiddleEllipsisText(key + ".hx", false)))
 	]);
 }
 
