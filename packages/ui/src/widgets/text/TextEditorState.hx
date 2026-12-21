@@ -1244,6 +1244,13 @@ class TextEditorState implements SemanticsValueSource implements Disposable {
 		if (viewportHeight > 0.0) {
 			var maximumY = (layout.measure().height - viewportHeight).max(0.0);
 			scrollOffsetY = scrollOffsetY.clamp(0.0, maximumY);
+			layout.setViewport(scrollOffsetY, viewportHeight);
+			var shift = layout.takeScrollShift();
+			if (shift != 0.0) {
+				var adjustedMax = (layout.measure().height - viewportHeight).max(0.0);
+				scrollOffsetY = (scrollOffsetY + shift).clamp(0.0, adjustedMax);
+			}
+			layout.scrollAnchorY = scrollOffsetY;
 		}
 		if (paragraphStyle.wrap != TextWrap.None) {
 			scrollOffsetX = 0.0;
