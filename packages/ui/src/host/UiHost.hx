@@ -240,6 +240,7 @@ internal class HostedUiApp implements App {
 			logicalWidth = size.out_width;
 			logicalHeight = size.out_height;
 		}
+		if (tick.width <= 0 || tick.height <= 0 || logicalWidth <= 0 || logicalHeight <= 0) return;
 		ui.setScale(tick.width / logicalWidth);
 		ui.resize(logicalWidth, logicalHeight, tick.width, tick.height);
 		ui.setSurfaceReady(true);

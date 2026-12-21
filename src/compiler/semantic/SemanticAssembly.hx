@@ -1413,6 +1413,9 @@ class SemanticAssembly {
 					&& !state.units.hasTyped(name) && !invalid.exists(name))
 					invalidate(invalid, invalidationReasons, name, SourceRevision, owner, null, "new");
 			}
+		} else if (lastUnitCheck == null || lastUnitCheck.pending.length == 0) {
+			// No fact changed in this build and no prior invalidation is pending, so kept declarations still hold.
+			declarationsChecked = true;
 		}
 		// Rehydrated modules can retain field initializer fingerprints without
 		// retaining the generated constructor body. Treat that missing body as
