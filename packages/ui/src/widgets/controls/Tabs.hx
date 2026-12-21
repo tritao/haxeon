@@ -64,7 +64,7 @@ struct Tabs implements Stateful<TabsState> implements Equatable {
 			StyleValue.colorToken(StyleProperty.Background, \ThemeTokens.surfaceHover),
 			StyleValue.colorToken(StyleProperty.TextColor, \ThemeTokens.textPrimary)
 		]),
-		ThemeRules.rule(ThemeRules.select(Button.Kind, HeaderClass, StyleState.Focused), [
+		ThemeRules.rule(ThemeRules.select(Button.Kind, HeaderClass, StyleState.FocusVisible), [
 			StyleValue.borderWidth(0.0),
 			StyleValue.colorToken(StyleProperty.Background, \ThemeTokens.surfaceHover)
 		]),
@@ -74,7 +74,7 @@ struct Tabs implements Stateful<TabsState> implements Equatable {
 		]),
 		ThemeRules.clearBackground(Button.Kind, HeaderClass, StyleState.Disabled),
 		ThemeRules.clearBackground(Button.Kind, CloseClass),
-		ThemeRules.clearBackground(Button.Kind, CloseClass, StyleState.Focused),
+		ThemeRules.clearBackground(Button.Kind, CloseClass, StyleState.FocusVisible),
 		ThemeRules.clearBackground(Button.Kind, CloseClass, StyleState.Pressed),
 		ThemeRules.background(Button.Kind, \ThemeTokens.surfaceHover, CloseClass, StyleState.Hovered),
 		ThemeRules.clearBackground(Button.Kind, CloseClass, StyleState.Disabled)

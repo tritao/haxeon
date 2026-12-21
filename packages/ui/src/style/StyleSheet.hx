@@ -339,6 +339,7 @@ class StyleSelector {
 		if (stateMask.contains(StyleState.Hovered)) states.push("hovered");
 		if (stateMask.contains(StyleState.Pressed)) states.push("pressed");
 		if (stateMask.contains(StyleState.Focused)) states.push("focused");
+		if (stateMask.contains(StyleState.FocusVisible)) states.push("focus-visible");
 		if (stateMask.contains(StyleState.Disabled)) states.push("disabled");
 		if (stateMask.contains(StyleState.Selected)) states.push("selected");
 		if (stateMask.contains(StyleState.Checked)) states.push("checked");

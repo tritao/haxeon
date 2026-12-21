@@ -253,6 +253,7 @@ class UiInspector {
 		if (flags.contains(StyleState.Hovered)) names.push("hovered");
 		if (flags.contains(StyleState.Pressed)) names.push("pressed");
 		if (flags.contains(StyleState.Focused)) names.push("focused");
+		if (flags.contains(StyleState.FocusVisible)) names.push("focus-visible");
 		if (flags.contains(StyleState.Disabled)) names.push("disabled");
 		if (flags.contains(StyleState.Selected)) names.push("selected");
 		if (flags.contains(StyleState.Checked)) names.push("checked");

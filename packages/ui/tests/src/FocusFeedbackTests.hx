@@ -3,6 +3,7 @@ import haxeon.ui.FontCollection;
 import haxeon.ui.LayoutAxis;
 import haxeon.ui.LayoutFrame;
 import haxeon.ui.LayoutStyle;
+import haxeon.ui.ResolvedLayoutItem;
 import haxeon.ui.core.BuildContext;
 import haxeon.ui.core.RenderNode;
 import haxeon.ui.core.RenderNode.LayoutVisualKind;
@@ -11,8 +12,11 @@ import haxeon.ui.core.UiEvent;
 import haxeon.ui.core.UiKey;
 import haxeon.ui.core.View;
 import haxeon.ui.core.ViewRoot;
+import haxeon.ui.style.StyleProperty;
 import haxeon.ui.style.StyleState;
+import haxeon.ui.widgets.Keyed;
 import haxeon.ui.widgets.controls.Button;
+import haxeon.ui.widgets.layout.Column;
 import haxeon.ui.widgets.overlays.Menu;
 import std.reactive.Signal;
 
@@ -81,6 +85,67 @@ class FocusFeedbackTests {
 		fonts.dispose();
 		runtime.dispose();
 	}
+
+	/** Pointer focus suppresses FocusVisible; keyboard navigation enables it and pointer input clears it again. */
+	public static function checkFocusVisibleModality():Void {
+		scoped var runtime = Runtime.start();
+		var fonts = FontCollection.create();
+		fonts.addDefaultFonts();
+		var ui = new UiContext(null, fonts), frame = new LayoutFrame(300, 200);
+		function submit():RenderNode
+			return ui.submit(new KeyedRoot("fv", () -> new Column([
+				Keyed("first", new Button("First", null, () -> {}, variant: ButtonVariant.Navigation)),
+				Keyed("second", new Button("Second", null, () -> {}, variant: ButtonVariant.Navigation))
+			], LayoutStyle {childGap = 8.0})), frame);
+		function findButtons(tree:RenderNode):Array<RenderNode> {
+			var found:Array<RenderNode> = [];
+			tree.walk(node -> if (node.focusable) found.push(node));
+			return found;
+		}
+		var root = submit();
+		var buttons = findButtons(root);
+		check(buttons.length == 2, "two focusable buttons");
+		var first = buttons[0], second = buttons[1];
+		var fg:ResolvedLayoutItem = cast first.resolved;
+		var sg:ResolvedLayoutItem = cast second.resolved;
+		var fx = fg.x + fg.width * 0.5, fy = fg.y + fg.height * 0.5;
+		var sx = sg.x + sg.width * 0.5, sy = sg.y + sg.height * 0.5;
+		function borderWidth(node:RenderNode):Float {
+			var cs = node.computedStyle;
+			return cs == null ? 0.0 : cs.getNumber(StyleProperty.BorderWidth);
+		}
+		// Clicking a button focuses it without FocusVisible (no keyboard focus ring).
+		ui.pointerDown(fx, fy, 0);
+		ui.pointerUp(fx, fy, 0);
+		buttons = findButtons(submit());
+		first = buttons[0];
+		second = buttons[1];
+		check(first.states.contains(StyleState.Focused), "pointer click sets Focused");
+		check(!first.states.contains(StyleState.FocusVisible), "pointer click does not set FocusVisible");
+		check(borderWidth(first) == 0.0, "pointer-focused navigation button has no focus ring");
+		// Bare modifier keys must not turn on FocusVisible.
+		ui.key(UiEventKind.KeyDown, UiKey.LeftShift);
+		buttons = findButtons(submit());
+		first = buttons[0];
+		check(!first.states.contains(StyleState.FocusVisible), "bare Shift does not set FocusVisible");
+		// Keyboard Tab moves focus and activates FocusVisible + focus ring.
+		ui.key(UiEventKind.KeyDown, UiKey.Tab);
+		buttons = findButtons(submit());
+		second = buttons[1];
+		check(second.states.contains(StyleState.Focused), "Tab sets Focused on second button");
+		check(second.states.contains(StyleState.FocusVisible), "Tab sets FocusVisible on second button");
+		check(borderWidth(second) > 0.0, "keyboard-focused navigation button shows focus ring");
+		// Clicking again clears FocusVisible.
+		ui.pointerDown(sx, sy, 0);
+		ui.pointerUp(sx, sy, 0);
+		buttons = findButtons(submit());
+		second = buttons[1];
+		check(second.states.contains(StyleState.Focused), "re-clicking keeps Focused");
+		check(!second.states.contains(StyleState.FocusVisible), "re-clicking clears FocusVisible");
+		check(borderWidth(second) == 0.0, "re-clicked navigation button hides focus ring");
+		ui.dispose();
+		fonts.dispose();
+	}
 }
 
 // Starts a NativeKit runtime; a Wasm test run has no native libraries.
@@ -90,6 +155,9 @@ class FocusFeedbackTests {
 
 @:test function focusedCustomNodeMatchesFreshBuild():Void
 	FocusFeedbackTests.checkFocusedCustomNodeMatchesFreshBuild();
+
+@:test function focusVisibleModality():Void
+	FocusFeedbackTests.checkFocusVisibleModality();
 #end
 
 /** A focusable square with no style rules and no state-dependent look. */

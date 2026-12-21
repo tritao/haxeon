@@ -19,4 +19,7 @@ enum abstract StyleState(Int) implements Flags {
 
 	/** The box is checked, as a check box or toggle. */
 	var Checked = 1 << 5;
+
+	/** The box has keyboard-visible focus (set on keyboard navigation, cleared on pointer input). */
+	var FocusVisible = 1 << 6;
 }

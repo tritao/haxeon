@@ -49,7 +49,7 @@ struct PropertyInspector implements Stateful<PropertyInspectorMount> implements 
 			StyleValue.borderWidth(0.0)
 		]),
 		ThemeRules.background(Button.Kind, \ThemeTokens.surfaceHover, SectionHeaderClass, StyleState.Hovered),
-		ThemeRules.border(Button.Kind, \ThemeTokens.focusRing, 1.0, SectionHeaderClass, StyleState.Focused)
+		ThemeRules.border(Button.Kind, \ThemeTokens.focusRing, 1.0, SectionHeaderClass, StyleState.FocusVisible)
 	];
 
 

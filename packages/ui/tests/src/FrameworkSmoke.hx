@@ -4095,6 +4095,7 @@ class FrameworkSmoke {
 		var themedRoot = context.submit(new Keyed("Themed", themedButton), themedFrame);
 		if (!frameMetricsValid(context, false)) return 236;
 		if (!context.focusWidget(themedRoot.id)) return 80;
+		context.key(UiEventKind.KeyDown, UiKey.Tab);
 		themedRoot = context.submit(new Keyed("Themed", themedButton), themedFrame);
 		var themedStyle = themedRoot.computedStyle;
 		if (themedRoot.style.background != theme.tokens.accent || themedStyle == null

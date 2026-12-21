@@ -49,14 +49,14 @@ struct Button implements Component implements Equatable {
 			StyleValue.radiusToken(\ThemeTokens.radiusMedium)
 		]),
 		ThemeRules.background(Kind, \ThemeTokens.accentPressed, null, StyleState.Selected),
-		ThemeRules.border(Kind, \ThemeTokens.textOnAccent, 1.0, null, StyleState.Focused),
+		ThemeRules.border(Kind, \ThemeTokens.textOnAccent, 1.0, null, StyleState.FocusVisible),
 		ThemeRules.background(Kind, \ThemeTokens.accentHover, null, StyleState.Hovered),
 		ThemeRules.background(Kind, \ThemeTokens.accentPressed, null, StyleState.Pressed),
 		ThemeRules.background(Kind, \ThemeTokens.surfaceSunken, null, StyleState.Disabled),
 		ThemeRules.background(Kind, \ThemeTokens.surfaceRaised, NavigationClass),
 		ThemeRules.background(Kind, \ThemeTokens.surfaceHover, NavigationClass, StyleState.Hovered),
 		ThemeRules.background(Kind, \ThemeTokens.surfaceSunken, NavigationClass, StyleState.Pressed),
-		ThemeRules.border(Kind, \ThemeTokens.focusRing, 1.0, NavigationClass, StyleState.Focused),
+		ThemeRules.border(Kind, \ThemeTokens.focusRing, 1.0, NavigationClass, StyleState.FocusVisible),
 		ThemeRules.background(Kind, \ThemeTokens.selection, NavigationClass, StyleState.Selected),
 		// A state rule outranks a class's resting rule, so each class says what it looks like disabled: its resting
 		// background, with the label dimmed, not the base button's sunken one.
@@ -71,7 +71,7 @@ struct Button implements Component implements Equatable {
 			StyleValue.colorToken(StyleProperty.BorderColor, \ThemeTokens.borderStrong)
 		]),
 		ThemeRules.background(Kind, \ThemeTokens.surfaceSunken, SecondaryClass, StyleState.Pressed),
-		ThemeRules.rule(ThemeRules.select(Kind, SecondaryClass, StyleState.Focused), [
+		ThemeRules.rule(ThemeRules.select(Kind, SecondaryClass, StyleState.FocusVisible), [
 			StyleValue.colorToken(StyleProperty.BorderColor, \ThemeTokens.focusRing)
 		]),
 		ThemeRules.background(Kind, \ThemeTokens.selection, SecondaryClass, StyleState.Selected),

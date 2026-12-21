@@ -13,10 +13,11 @@ import std.reactive.ReactiveRuntime;
 class InteractionStateStore implements Disposable {
 	/** Every state a widget can have. */
 	public static final Every:StyleState = StyleState.Hovered | StyleState.Pressed | StyleState.Focused
-		| StyleState.Disabled | StyleState.Selected | StyleState.Checked;
+		| StyleState.FocusVisible | StyleState.Disabled | StyleState.Selected | StyleState.Checked;
 
 	/** The states routing sets: input on the widget, not authored by it. */
-	public static final Routed:StyleState = StyleState.Hovered | StyleState.Pressed | StyleState.Focused;
+	public static final Routed:StyleState = StyleState.Hovered | StyleState.Pressed | StyleState.Focused
+		| StyleState.FocusVisible;
 
 	final values:IntNodeMap<InteractionEntry> = IntNodeMap(64);
 	var count:Int = 0;
@@ -142,7 +143,7 @@ class InteractionStateStore implements Disposable {
 	/** The states each field covers: one per routed state, then the authored ones together. */
 	public static inline function fieldStates(field:Int):StyleState {
 		return field == 0 ? StyleState.Hovered : field == 1 ? StyleState.Pressed : field == 2
-			? StyleState.Focused : Authored;
+			? (StyleState.Focused | StyleState.FocusVisible) : Authored;
 	}
 
 	public private(set) var before:StyleState = StyleState.empty();

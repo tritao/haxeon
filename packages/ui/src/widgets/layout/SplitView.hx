@@ -36,7 +36,7 @@ struct SplitView implements Stateful<SplitState> implements Equatable {
 	/** The theme's rules for the divider, over its tokens. */
 	public static final Rules:Array<StyleRule> = [
 		ThemeRules.background(DividerType, \ThemeTokens.separator),
-		ThemeRules.background(DividerType, \ThemeTokens.accent, null, StyleState.Focused),
+		ThemeRules.background(DividerType, \ThemeTokens.accent, null, StyleState.FocusVisible),
 		ThemeRules.background(DividerType, \ThemeTokens.accentHover, null, StyleState.Hovered),
 		ThemeRules.background(DividerType, \ThemeTokens.accentPressed, null, StyleState.Pressed)
 	];

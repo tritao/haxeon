@@ -59,9 +59,12 @@ class EventDispatcher {
 		hitTestProvider = null;
 		pointerCaptureHandler = null;
 		platformPointerCaptured = false;
+		keyboardFocusVisible = false;
 		lastCommandResult = null;
 		onCommandResult = null;
 	}
+
+	var keyboardFocusVisible:Bool = false;
 
 	/** Installs the application-level shortcut route used after widget dispatch. */
 	public function setCommandRegistry(registry:Null<CommandRegistry>):Void commandRegistry = registry;
@@ -181,6 +184,12 @@ class EventDispatcher {
 			data:Null<UiEventData> = null,
 			timestamp:Float = -1.0):Void {
 		if (capturedIds.exists(pointerId)) pointerCancel(pointerId, x, y, modifiers, data);
+		// Pointer interaction clears keyboard-visible focus modality so mouse clicks do not leave focus rings.
+		if (keyboardFocusVisible) {
+			keyboardFocusVisible = false;
+			var currentFocused = focus.focusedNode();
+			if (currentFocused != null) setState(currentFocused, StyleState.FocusVisible, false);
+		}
 		// Suppression belongs to one press/release sequence, never a later one.
 		suppressedClicks.remove(pointerId);
 		rememberPointer(pointerId, x, y);
@@ -366,6 +375,12 @@ class EventDispatcher {
 	internal function key(kind:UiEventKind, key:UiKey, modifiers:UiModifier = UiModifier.empty(),
 			scancode:Int = 0):Bool {
 		var node = focus.focusedNode();
+		if ((kind == UiEventKind.KeyDown || kind == UiEventKind.KeyRepeat) && !isModifierKey(key)) {
+			if (!keyboardFocusVisible) {
+				keyboardFocusVisible = true;
+				if (node != null) setState(node, StyleState.FocusVisible, true);
+			}
+		}
 		if (node == null) {
 			if (kind == UiEventKind.KeyDown || kind == UiEventKind.KeyRepeat) {
 				var handled = routeCommand(key, modifiers, [], kind == UiEventKind.KeyRepeat);
@@ -795,9 +810,18 @@ class EventDispatcher {
 		node.invoke(event);
 	}
 
+	static function isModifierKey(key:UiKey):Bool {
+		return key == UiKey.LeftShift || key == UiKey.RightShift || key == UiKey.LeftControl
+			|| key == UiKey.RightControl || key == UiKey.LeftAlt || key == UiKey.RightAlt
+			|| key == UiKey.LeftSuper || key == UiKey.RightSuper || key == UiKey.Unknown;
+	}
+
 	function updateDirectState(node:RenderNode, kind:UiEventKind):Void {
-		if (kind == UiEventKind.Focus) setState(node, StyleState.Focused, true);
-		else if (kind == UiEventKind.Blur || kind == UiEventKind.FocusLost) setState(node, StyleState.Focused, false);
+		if (kind == UiEventKind.Focus) {
+			setState(node, StyleState.Focused, true);
+			setState(node, StyleState.FocusVisible, keyboardFocusVisible);
+		} else if (kind == UiEventKind.Blur || kind == UiEventKind.FocusLost)
+			setState(node, StyleState.Focused | StyleState.FocusVisible, false);
 	}
 
 	function updatePathState(path:Array<RenderNode>, state:StyleState, enabled:Bool):Void {

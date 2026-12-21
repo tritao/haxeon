@@ -112,7 +112,7 @@ struct Text implements View implements Equatable {
 			[StyleValue.colorToken(StyleProperty.TextColor, \ThemeTokens.accentHover)]),
 		ThemeRules.rule(ThemeRules.select(SpanKind, LinkClass, StyleState.Pressed),
 			[StyleValue.colorToken(StyleProperty.TextColor, \ThemeTokens.accentPressed)]),
-		ThemeRules.rule(ThemeRules.select(SpanKind, LinkClass, StyleState.Focused),
+		ThemeRules.rule(ThemeRules.select(SpanKind, LinkClass, StyleState.FocusVisible),
 			[StyleValue.colorToken(StyleProperty.TextMark, \ThemeTokens.textHighlight)])
 	];
 

@@ -45,7 +45,7 @@ struct Select<T:Equatable> implements Stateful<SelectState<T>> implements Equata
 		]),
 		ThemeRules.background(Button.Kind, \ThemeTokens.surfaceHover, TriggerClass, StyleState.Hovered),
 		ThemeRules.background(Button.Kind, \ThemeTokens.surfaceRaised, TriggerClass, StyleState.Pressed),
-		ThemeRules.rule(ThemeRules.select(Button.Kind, TriggerClass, StyleState.Focused), [
+		ThemeRules.rule(ThemeRules.select(Button.Kind, TriggerClass, StyleState.FocusVisible), [
 			StyleValue.colorToken(StyleProperty.Background, \ThemeTokens.surfaceSunken),
 			StyleValue.colorToken(StyleProperty.BorderColor, \ThemeTokens.accent),
 			StyleValue.borderWidth(2.0)

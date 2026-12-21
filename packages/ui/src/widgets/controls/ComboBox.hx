@@ -67,7 +67,7 @@ struct ComboBox<T:Equatable> implements Stateful<ComboBoxState<T>> implements Eq
 		]),
 		ThemeRules.background(Button.Kind, \ThemeTokens.surfaceRaised, AccessoryClass, StyleState.Hovered),
 		ThemeRules.background(Button.Kind, \ThemeTokens.surfaceSunken, AccessoryClass, StyleState.Pressed),
-		ThemeRules.border(Button.Kind, \ThemeTokens.focusRing, 1.0, AccessoryClass, StyleState.Focused),
+		ThemeRules.border(Button.Kind, \ThemeTokens.focusRing, 1.0, AccessoryClass, StyleState.FocusVisible),
 		ThemeRules.clearBackground(Button.Kind, AccessoryClass, StyleState.Selected),
 		ThemeRules.clearBackground(Button.Kind, AccessoryClass, StyleState.Disabled)
 	];
