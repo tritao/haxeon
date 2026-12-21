@@ -106,7 +106,7 @@ check_program() {
 	if [[ $name == jit-inline-allocation || ($build_mode == release && $OSTYPE == linux*) ]]; then
 		allocation_flags+=(--inline-allocation)
 	fi
-	if ! haxeon_compile "${allocation_flags[@]}" --target=hlc --build-mode="$build_mode" --output="$work/$name" --entry="$name" --root="$root" \
+	if ! haxeon_compile ${allocation_flags[@]+"${allocation_flags[@]}"} --target=hlc --build-mode="$build_mode" --output="$work/$name" --entry="$name" --root="$root" \
 		--root=stdlib "$source_file" > "$work/hlc.log" 2>&1; then
 		if grep -q "C backend:" "$work/hlc.log"; then
 			echo "UNSUPPORTED $name: $(grep -o 'C backend: .*' "$work/hlc.log" | head -1 | cut -c1-160)" > "$work/.verdict"

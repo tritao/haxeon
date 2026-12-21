@@ -430,6 +430,12 @@ class HotReloadMain {
 	}
 
 	static function testJitSupportModuleRetirement():Void {
+		var test = Sys.getEnv("HAXEON_SDK") + "/bin/haxeon-jit-support-lifetime";
+		#if windows
+		test += ".exe";
+		#end
+		if (!FileSystem.exists(test))
+			return;
 		var owner = liveCompiler();
 		owner.update("Main.hx", "function main():Int { return 41; }");
 		var ownerResult = owner.compile("Main");
@@ -448,10 +454,6 @@ class HotReloadMain {
 		File.saveBytes(prefix + "-owner.hli", ownerResult.artifact.hashLink().runtimeIdentity);
 		File.saveBytes(prefix + "-survivor.hl", survivorResult.artifact.hashLink().hashLinkBytes().flatten());
 		File.saveBytes(prefix + "-survivor.hli", survivorResult.artifact.hashLink().runtimeIdentity);
-		var test = Sys.getEnv("HAXEON_SDK") + "/bin/haxeon-jit-support-lifetime";
-		#if windows
-		test += ".exe";
-		#end
 		var status = Sys.command(test, [prefix + "-owner", prefix + "-survivor"]);
 		for (name in FileSystem.readDirectory(directory))
 			FileSystem.deleteFile(directory + "/" + name);

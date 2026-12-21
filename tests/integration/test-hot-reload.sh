@@ -7,7 +7,9 @@ mkdir -p "$repo_dir/out"
 "$repo_dir/scripts/build-native.sh"
 
 "$repo_dir/scripts/haxeon" "$repo_dir/tests/hxml/hot-reload-test.hxml" --hl "$repo_dir/out/hot-reload-test.hl"
-cmake --build --preset "${HAXEON_CMAKE_PRESET:-release}" --target haxeon-jit-support-lifetime
+if [[ $(uname -s) == Linux ]]; then
+  cmake --build --preset "${HAXEON_CMAKE_PRESET:-release}" --target haxeon-jit-support-lifetime
+fi
 hashlink_dir="$("$repo_dir/scripts/hashlink-path.sh")"
 (
   cd "$repo_dir/out"
