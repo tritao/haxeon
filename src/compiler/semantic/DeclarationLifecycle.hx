@@ -12,67 +12,40 @@ enum abstract DeclarationStage(Int) from Int to Int {
 	var Finalized = 4;
 }
 
-/** Candidate-local declaration state machine. */
+/**
+ * Candidate-local declaration state machine. Every declaration of a candidate is at the same stage: analysis and typing move
+ * them together, and a declaration that joins later (a module registered on demand) is at the stage the others reached.
+ */
 class DeclarationLifecycle {
-	/** The identities and their stages side by side, so advancing all of them walks arrays rather than a map's iterator. */
-	final ids:Array<String>;
+	final declarations:DeclarationIndex;
+	var current:DeclarationStage;
 
-	final current:Array<DeclarationStage>;
-	final positions:Map<String, Int>;
-
-	/** The declarations of `declarations`, each at `initial`; or, with `restarting`, that lifecycle's, sharing its identities. */
-	public function new(declarations:Null<DeclarationIndex>, ?initial:DeclarationStage = Declared,
-			?restarting:DeclarationLifecycle) {
-		var startStage:DeclarationStage = initial ?? Declared;
-		if (restarting != null) {
-			ids = restarting.ids;
-			positions = restarting.positions;
-			current = [for (_ in restarting.ids) startStage];
-		} else {
-			ids = [];
-			current = [];
-			positions = [];
-			if (declarations != null)
-				for (symbol in declarations.symbols) {
-					var position = positions.get(symbol.id);
-					if (position == null) {
-						positions.set(symbol.id, ids.length);
-						ids.push(symbol.id);
-						current.push(startStage);
-					} else
-						current[position] = startStage;
-				}
-		}
+	public function new(declarations:DeclarationIndex, initial:DeclarationStage = Declared) {
+		this.declarations = declarations;
+		current = initial;
 	}
 
-	/** The same declarations, each at `initial`: a lifecycle of its own that shares this one's identities. */
+	/** The same declarations, each at `initial`: a lifecycle of its own. */
 	public function restarted(initial:DeclarationStage):DeclarationLifecycle
-		return new DeclarationLifecycle(null, initial, this);
+		return new DeclarationLifecycle(declarations, initial);
 
 	public function stage(id:String):DeclarationStage {
-		var position = positions.get(id);
-		if (position == null)
+		if (!declarations.symbols.exists(id))
 			throw new InternalError('Unknown declaration lifecycle identity "$id"');
-		return current[position];
+		return current;
 	}
 
-	public function advanceAll(next:DeclarationStage):Void
-		for (position in 0...ids.length) {
-			var stage = current[position];
-			if ((next:Int) < (stage:Int))
-				continue;
-			if ((next:Int) > (stage:Int) + 1)
-				throw new InternalError('Declaration "${ids[position]}" cannot advance from ${name(stage)} to ${name(next)}');
-			current[position] = next;
-		}
+	public function advanceAll(next:DeclarationStage):Void {
+		if ((next:Int) < (current:Int))
+			return;
+		if ((next:Int) > (current:Int) + 1)
+			throw new InternalError('Declarations cannot advance from ${name(current)} to ${name(next)}');
+		current = next;
+	}
 
 	public function requireAtLeast(required:DeclarationStage):Void
-		for (position in 0...ids.length)
-			if ((current[position]:Int) < (required:Int))
-				throw new InternalError('Declaration "${ids[position]}" is ${name(current[position])}; ${name(required)} is required');
-
-	public function snapshot():Map<String, DeclarationStage>
-		return [for (position in 0...ids.length) ids[position] => current[position]];
+		if ((current:Int) < (required:Int))
+			throw new InternalError('Declarations are ${name(current)}; ${name(required)} is required');
 
 	public static function name(stage:DeclarationStage):String
 		return switch stage {

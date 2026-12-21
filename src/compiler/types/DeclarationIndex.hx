@@ -1047,29 +1047,33 @@ class DeclarationIndex {
 			indexTypeParameters(enumDecl.name, enumDecl.typeParameters, enumDecl.typeConstraints);
 			if (enumDecl.methods != null)
 				for (method in enumDecl.methods)
-					indexTypeParameters(enumDecl.name + "." + method.name,
-						method.typeParameters == null ? [] : method.typeParameters, method.typeConstraints);
+					indexMethodTypeParameters(enumDecl.name, method);
 		}
 		for (abstractDecl in program.abstracts) {
 			indexTypeParameters(abstractDecl.name, abstractDecl.typeParameters, abstractDecl.typeConstraints);
 			for (method in abstractDecl.methods)
-				indexTypeParameters(abstractDecl.name + "." + method.name,
-					method.typeParameters == null ? [] : method.typeParameters, method.typeConstraints);
+				indexMethodTypeParameters(abstractDecl.name, method);
 		}
 		for (interfaceDecl in program.interfaces) {
 			indexTypeParameters(interfaceDecl.name, interfaceDecl.typeParameters, interfaceDecl.typeConstraints);
 			for (method in interfaceDecl.methods)
-				indexTypeParameters(interfaceDecl.name + "." + method.name,
-					method.typeParameters == null ? [] : method.typeParameters, method.typeConstraints);
+				indexMethodTypeParameters(interfaceDecl.name, method);
 		}
 		for (classDecl in program.classes) {
 			indexTypeParameters(classDecl.name, classDecl.typeParameters, classDecl.typeConstraints);
 			for (method in classDecl.methods)
-				indexTypeParameters(classDecl.name + "." + method.name,
-					method.typeParameters == null ? [] : method.typeParameters, method.typeConstraints);
+				indexMethodTypeParameters(classDecl.name, method);
 		}
 		for (fn in program.functions)
 			indexTypeParameters(fn.name, fn.typeParameters == null ? [] : fn.typeParameters, fn.typeConstraints);
+	}
+
+	/** A method's type parameters, under its qualified name: made only for a method that constrains one. */
+	inline function indexMethodTypeParameters(owner:String, method:AstFunction):Void {
+		var constraints = method.typeConstraints;
+		if (constraints != null && constraints.length > 0)
+			indexTypeParameters(owner + "." + method.name, method.typeParameters == null ? [] : method.typeParameters,
+				constraints);
 	}
 
 	public function indexLocalTypeParameters(owner:String, substitutions:Map<String, CompilerType>,
@@ -2398,19 +2402,13 @@ class DeclarationIndex {
 		return name;
 	}
 
+	/** Declares a type, whose entry the caller sets next: a name that has one already is declared twice. */
 	function declareType(name:String, kind:DeclarationKind, span:SourceSpan):Void {
 		if (name == "Flat" || name == "Portable")
 			fail('Type name "$name" is reserved for a compiler representation constraint', span);
-		var typeKinds:Array<DeclarationKind> = [
-			DeclarationKind.Alias,
-			DeclarationKind.Enum,
-			DeclarationKind.Abstract,
-			DeclarationKind.Interface,
-			DeclarationKind.Class
-		];
-		for (existing in typeKinds)
-			if (symbols.exists('$existing:$name'))
-				fail('Duplicate type name "$name"', span);
+		var known = SymbolTable.known(name);
+		if (!known.isNone() && typeEntries.exists(known))
+			fail('Duplicate type name "$name"', span);
 		declare(kind, name, span);
 	}
 
@@ -2419,7 +2417,7 @@ class DeclarationIndex {
 		if (symbols.exists(key))
 			fail('Duplicate declaration "$name"', span);
 		symbols.set(key, {
-			id: '$kind:$name',
+			id: key,
 			kind: kind,
 			name: name,
 			span: span
