@@ -41,12 +41,13 @@ class FormatCommand {
 		var haxeon = Path.join([home, "scripts", "haxeon"]);
 		if (check) {
 			var ordered = batched(files,
-				batch -> ProcessStatus.run(haxeon, ["lint"].concat(batch))),
+				batch -> ProcessStatus.run(haxeon, ["lint", "--only", "unused-imports,import-order"].concat(batch))),
 				formatted = batched(files, batch -> ProcessStatus.run(haxeon, ["fmt", "--check"].concat(batch)));
 			return formatted > ordered ? formatted : ordered;
 		}
 		// Imports first, so the formatter lays out what remains of them in their final order.
-		var ordered = batched(files, batch -> quiet(haxeon, ["lint", "--fix"].concat(batch)));
+		var ordered = batched(files,
+			batch -> quiet(haxeon, ["lint", "--fix", "--only", "unused-imports,import-order"].concat(batch)));
 		return ordered != 0 ? ordered : batched(files, batch -> ProcessStatus.run(haxeon, ["fmt"].concat(batch)));
 	}
 
