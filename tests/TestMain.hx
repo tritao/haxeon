@@ -949,6 +949,10 @@ class TestMain {
 		expectCompileError('function main():Int { throw; }', 'Expected expression');
 		expectCompileError('function noop():Void { return; } function main():Int { throw noop(); }',
 			'Cannot throw a Void value');
+		expectCompileError('function noop():Void {} function main():Int { var result = noop(); return 0; }',
+			'Local "result" cannot hold a Void value');
+		expectCompileError('function noop():Void {} function main():Int { var result:Void = noop(); return 0; }',
+			'Local "result" cannot be of type Void');
 		Frontend.compile('@:nullSafety(Off) function main():Int { try { throw null; } catch (error:Dynamic) { return error == null ? 42 : 0; } }');
 		expectCompileError('function main():Int { try { return 42; } catch (error:Array<Int>) { return 0; } }',
 			'Unsupported catch binding type');

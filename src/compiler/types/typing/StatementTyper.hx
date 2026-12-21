@@ -331,6 +331,8 @@ class StatementTyper {
 					declaredType = selfReferenceType(name, arguments, span);
 				default:
 			}
+		if (declaredType != null && TypeRelations.equals(declaredType, TVoid))
+			fail(DiagnosticCode.ASSIGNMENT_OR_BINDING, 'Local "$name" cannot be of type Void', span);
 		if (declaredType != null)
 			registerDeclaredType(declaredType);
 		var predeclared:Null<LocalBinding> = null, recursiveCell:Null<String> = null;
@@ -347,6 +349,8 @@ class StatementTyper {
 		var builder = b();
 		var valueId = bodyTyper.typeColumnarExpressionId(body, initId, scope, declaredType);
 		var valueType = builder.exprTypeAt(valueId);
+		if (TypeRelations.equals(valueType, TVoid))
+			fail(DiagnosticCode.ASSIGNMENT_OR_BINDING, 'Local "$name" cannot hold a Void value', span);
 		// `var x = null` is a `Null<?>` whose `?` the first assignment of a value fills (`Monomorphs`).
 		if (declaredType == null && TypeRelations.equals(valueType, TNull)) {
 			var variable = session.monomorphs.create('the type of local "$name"', span);
