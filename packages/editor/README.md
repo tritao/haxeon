@@ -14,21 +14,24 @@ and vectors; editors wrap them in their own color and camera types, and other
 renderers (such as a documentation site's model viewer) can build the same
 environment from them, so every view of a part reads the same.
 
-`TextDocument` stores text in roughly 2 KiB UTF-8 segments. It prefers a nearby
-newline, but also splits long paragraphs at code-point boundaries. Each
-segment has its own `TextOffsetMap`; paragraph ranges that cross segment
-boundaries are joined when queried. An edit rebuilds the affected segments and
-the segment prefix index while leaving other segments' offset arrays in place.
+`TextDocument` and `TextDocumentBuffer` store text as a persistent
+(path-copying) `SumTree<TextChunk, TextSummary>` rope of 1–2 KiB UTF-8 chunks
+with flat value `struct` summaries (`TextSummary`). Each chunk keeps compact
+UTF-8 bytes as its single source of truth, with an ASCII fast path and lazy
+sparse offset checkpoints for multi-byte text. An edit path-copies only the
+touched chunks and tree spine, leaving previous `TextSnapshot` values
+completely immutable in O(1) time and space.
 
-The document exposes code-point range replacement and slicing, coordinate
-conversion, and paragraph lookup. `text` is assembled lazily for clients that
-need a complete string. UIKit's retained editor layout consumes paragraph
-slices directly. The compatibility `TextField.value` and `onChange(String)`
-APIs still assemble the complete value; shared-document fields can instead
-report local `EditTransaction`s without that copy. `TextDocument.revision`
-lets a field detect edits made by its owner between UI submissions. Long-
-paragraph shaping remains linear in paragraph size; bounding document index
-segments alone does not bound that layout work.
+The document exposes code-point range replacement and slicing, O(log n) UTF-8 /
+UTF-16 / line-column coordinate conversions, paragraph lookup, O(1) persistent
+`snapshot()`, and composable `ChangeDesc` edit histories (`changeSince`,
+`lastChange`). `text` is assembled lazily on demand without duplicating every
+chunk string in memory. UIKit's retained editor layout consumes paragraph slices
+and change descriptions directly. The compatibility `TextField.value` and
+`onChange(String)` APIs still assemble the complete value; shared-document
+fields can instead report local `EditTransaction`s without that copy.
+`TextDocument.revision` lets a field detect edits made by its owner between UI
+submissions.
 
 Pass `document:` to `TextField` (with `multiline: true` for an area) when the
 application owns the document. The field applies native and keyboard edits to that same
