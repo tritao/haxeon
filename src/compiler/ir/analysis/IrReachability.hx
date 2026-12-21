@@ -534,6 +534,9 @@ class IrReachabilityWalk {
 	 * the walk went to a name that now has a function or a class: what it found there may be no more.
 	 */
 	public function goOn(program:IrProgram, growth:IrWalkGrowth):Bool {
+		// This walk reads more of a class's fields than the types they hold.
+		if (growth.widened.length > 0)
+			return false;
 		for (fn in growth.joined)
 			if (absent.exists(fn.symbol.symbolId()))
 				return false;

@@ -255,11 +255,8 @@ class IrObjectTools {
 	public static function sameShape(left:IrObject, right:IrObject):Bool {
 		if (left == right)
 			return true;
-		if (left.name != right.name || left.isValue != right.isValue || left.base != right.base
-			|| !sameRole(left, right) || !sameNames(left.interfaces, right.interfaces)
-			|| left.fields.length != right.fields.length
-			|| left.methods.length != right.methods.length || !sameNativeLayout(left.nativeLayout, right.nativeLayout)
-			|| !sameOptionalFields(left.optionalFields, right.optionalFields))
+		if (left.fields.length != right.fields.length || !sameOptionalFields(left.optionalFields, right.optionalFields)
+			|| !sameShapeBesideFields(left, right))
 			return false;
 		for (index in 0...left.fields.length) {
 			var a = left.fields[index], b = right.fields[index];
@@ -267,6 +264,15 @@ class IrObjectTools {
 				|| !sameFieldLayout(a.nativeLayout, b.nativeLayout))
 				return false;
 		}
+		return true;
+	}
+
+	/** `sameShape` but for the classes' fields: their names, kind, base, role, interfaces, layout as a whole and methods. */
+	public static function sameShapeBesideFields(left:IrObject, right:IrObject):Bool {
+		if (left.name != right.name || left.isValue != right.isValue || left.base != right.base
+			|| !sameRole(left, right) || !sameNames(left.interfaces, right.interfaces)
+			|| left.methods.length != right.methods.length || !sameNativeLayout(left.nativeLayout, right.nativeLayout))
+			return false;
 		for (index in 0...left.methods.length) {
 			var a = left.methods[index], b = right.methods[index];
 			if (a.name != b.name || a.functionName.name != b.functionName.name)

@@ -10,6 +10,12 @@ import compiler.ir.IrTypeIdentity;
  * reads of a function it does not follow, its declaration (`sameDeclaration`). A walk kept across builds holds while the program's
  * tables are the same (`holds`) (`IrWalkMemo`).
  */
+/** A class whose fields changed between two programs and still hold every type they held, with the types they gained. */
+typedef IrWidenedClass = {
+	final object:IrObject;
+	final gained:Array<IrType>;
+}
+
 class IrWalkTables {
 	final objects:Array<IrObject>;
 	final interfaces:Array<IrInterface>;
@@ -253,19 +259,60 @@ class IrWalkTables {
 	}
 
 	/**
-	 * The classes `program` has beyond these, when nothing else sets its tables apart: it has every class of these, of the same shape
-	 * and in the same order. Null when anything else differs.
+	 * What `program`'s classes add to these, when nothing else sets its tables apart: the classes it has beyond these, into
+	 * `joined`, and the ones whose fields changed and still hold every type they held (`widenedBy`), into `widened`. It has every
+	 * class of these in the same order, each of the same shape or widened. False when anything else differs.
 	 */
-	public function joinedClasses(program:IrProgram):Null<Array<IrObject>> {
-		var joined:Array<IrObject> = [], at = 0;
-		for (object in program.objects)
-			if (at < objects.length
-				&& (object == objects[at] || object.name == objects[at].name
-				&& IrObjectTools.sameShape(object, objects[at])))
+	public function grownClasses(program:IrProgram, joined:Array<IrObject>, widened:Array<IrWidenedClass>):Bool {
+		var at = 0;
+		for (object in program.objects) {
+			var held = at < objects.length ? objects[at] : null;
+			if (held != null && (object == held || object.name == held.name && IrObjectTools.sameShape(object, held)))
 				at++;
-			else
-				joined.push(object);
-		return at == objects.length && holdsBesideClasses(program) ? joined : null;
+			else {
+				var gained = held == null || object.name != held.name ? null : widenedBy(held, object);
+				if (gained != null) {
+					widened.push({object: object, gained: gained});
+					at++;
+				} else
+					joined.push(object);
+			}
+		}
+		return at == objects.length && holdsBesideClasses(program);
+	}
+
+	/**
+	 * The types the fields of `now` hold that the fields of `held` did not, when `now` is `held` with other fields that hold every
+	 * type they held: a walk that read which types the class's fields hold found all it found, and the types gained are what
+	 * it may find more by. Null when the classes differ in anything else, for a value class, whose fields are its layout, or when the optional fields changed.
+	 */
+	static function widenedBy(held:IrObject, now:IrObject):Null<Array<IrType>> {
+		if (held.isValue || now.isValue || held.nativeLayout != null || now.nativeLayout != null
+			|| !IrObjectTools.sameOptionalFields(held.optionalFields, now.optionalFields)
+			|| !IrObjectTools.sameShapeBesideFields(held, now))
+			return null;
+		var gained:Array<IrType> = [];
+		for (field in held.fields) {
+			var kept = false;
+			for (other in now.fields)
+				if (IrTypeIdentity.same(field.type, other.type)) {
+					kept = true;
+					break;
+				}
+			if (!kept)
+				return null;
+		}
+		for (field in now.fields) {
+			var had = false;
+			for (other in held.fields)
+				if (IrTypeIdentity.same(field.type, other.type)) {
+					had = true;
+					break;
+				}
+			if (!had)
+				gained.push(field.type);
+		}
+		return gained;
 	}
 
 	/** Whether `program`'s tables but its classes give a walk what these gave it. */

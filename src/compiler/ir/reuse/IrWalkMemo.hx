@@ -26,6 +26,9 @@ typedef IrWalkGrowth = {
 
 	/** The classes the tables did not have. */
 	final classes:Array<IrObject>;
+
+	/** The classes the tables had with other fields, which hold every type they held (`IrWalkTables.widenedBy`). */
+	final widened:Array<compiler.ir.reuse.IrWalkTables.IrWidenedClass>;
 }
 
 /**
@@ -254,18 +257,13 @@ class IrWalkMemo<S, R> extends QueryKindBase {
 		growth = goOn == null || result == null || maxChangedRevision > verified ? null : {
 			joined: [],
 			changed: [],
-			classes: []
+			classes: [],
+			widened: []
 		};
 		if (known == null || !known.holds(program)) {
 			var grows = growth;
-			if (grows != null) {
-				var classes = known == null ? null : known.joinedClasses(program);
-				if (classes == null)
-					growth = null;
-				else
-					for (object in classes)
-						grows.classes.push(object);
-			}
+			if (grows != null && (known == null || !known.grownClasses(program, grows.classes, grows.widened)))
+				growth = null;
 			var made = IrWalkTables.of(program), stored = storedTables;
 			tables = made;
 			storedTables = null;

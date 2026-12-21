@@ -564,6 +564,11 @@ private class IrTypeAwareWalkState {
 					site.candidateIds.push(id);
 			reachDependencies(object, dependencySymbols);
 		}
+		// A created class makes the types its fields hold created (`createClass`): the ones it gained, now.
+		for (entry in growth.widened)
+			if (createdClassIds.exists(SymbolTable.intern(entry.object.name)))
+				for (type in entry.gained)
+					create(IrTypeTools.valueType(type));
 		for (fn in growth.changed)
 			followEdges(fn);
 		return finish();
