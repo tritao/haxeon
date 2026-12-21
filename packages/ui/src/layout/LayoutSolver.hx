@@ -966,21 +966,22 @@ internal class LayoutSolver {
 	 * source otherwise; a floating box refers to its parent when clipped to it (`clippedToSource`: by its bounds on both
 	 * axes), else to the viewport. Its clip is then the source's own, narrowed by the source's bounds.
 	 */
-	function clipSourceOf(box:LayoutBox):Null<LayoutBox> {clippedToSource = false;
-	var at = box;
-	while (true) {
-		var parent = at.parentBox;
-		if (parent == null) return null;
-		var style = at.node.storedStyle;
-		if (style.positioning == LayoutPositioning.Absolute) {
-			if (!style.clipToParent) return null;
-			clippedToSource = true;
-			return parent;
+	function clipSourceOf(box:LayoutBox):Null<LayoutBox> {
+		clippedToSource = false;
+		var at = box;
+		while (true) {
+			var parent = at.parentBox;
+			if (parent == null) return null;
+			var style = at.node.storedStyle;
+			if (style.positioning == LayoutPositioning.Absolute) {
+				if (!style.clipToParent) return null;
+				clippedToSource = true;
+				return parent;
+			}
+			var parentStyle = parent.node.storedStyle;
+			if (parentStyle.clipHorizontal || parentStyle.clipVertical) return parent;
+			at = parent;
 		}
-		var parentStyle = parent.node.storedStyle;
-		if (parentStyle.clipHorizontal || parentStyle.clipVertical) return parent;
-		at = parent;
-	}
 	}
 
 	/** Whether the clip source `clipSourceOf` last found clips by its bounds on both axes. */

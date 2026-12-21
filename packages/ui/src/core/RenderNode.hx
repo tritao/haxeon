@@ -844,10 +844,11 @@ class RenderNode {
 	}
 
 	/** Records what its style rules select on; `BuildContext.styled` does this for a styled node. */
-	public function setStyleIdentity(identity:haxeon.ui.style.StyleIdentity):RenderNode {styleType = identity.type;
-	styleId = identity.id;
-	styleClasses = identity.classes;
-	return this;
+	public function setStyleIdentity(identity:haxeon.ui.style.StyleIdentity):RenderNode {
+		styleType = identity.type;
+		styleId = identity.id;
+		styleClasses = identity.classes;
+		return this;
 	}
 
 	/**
@@ -1125,10 +1126,11 @@ class RenderNode {
 	@:allow(haxeon.ui.widgets.text.Text) @:allow(haxeon.ui.widgets.text
 		.TextField) function applyTextComponents(text:TextStyle,
 			paragraph:ParagraphStyle,
-			color:Color):RenderNode {textColor = color;
-	textStyle = text;
-	paragraphStyle = paragraph;
-	return this;
+			color:Color):RenderNode {
+		textColor = color;
+		textStyle = text;
+		paragraphStyle = paragraph;
+		return this;
 	}
 
 	/** Capture listeners run before target delivery. Non-bubbling focus events still capture root to target;
