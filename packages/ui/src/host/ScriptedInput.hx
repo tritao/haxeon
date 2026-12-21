@@ -63,8 +63,8 @@ internal class ScriptedInput {
 
 	/** Adds the events `item`, timed `at`, stands for: a tap or drag is the touch events it is made of. */
 	static function expand(item:JsonValue, at:Float, into:Array<TimedEvent>):Void {
-		function add(at:Float, event:ScriptedEvent):Void
-			into.push(TimedEvent(at, into.length, event));
+		function add(time:Float, event:ScriptedEvent):Void
+			into.push(TimedEvent(time, into.length, event));
 		var kindValue = item.field("kind");
 		if (kindValue == null || kindValue.match(Null)) kindValue = item.field("type");
 		var kind = kindValue == null ? null : kindValue.asText();

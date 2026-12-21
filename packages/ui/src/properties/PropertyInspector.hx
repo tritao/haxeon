@@ -172,7 +172,7 @@ struct PropertyInspector implements Stateful<PropertyInspectorMount> implements 
 		var result = {var children: Array<Keyed> = [];
 		for (section in sections) {
 			var expanded = state.isExpanded(section.id), id = section.id;
-			var header = PropertyInspectorSectionHeader("header", section.label, expanded, () -> {
+			var header = PropertyInspectorSectionHeader(section.label, expanded, () -> {
 				if (state.setExpanded(id, !expanded) && onSectionExpanded != null) onSectionExpanded(id, !expanded);
 			});
 			children.push(Keyed("section:" + section.id + ":header", header));
@@ -251,7 +251,7 @@ struct PropertyInspector implements Stateful<PropertyInspectorMount> implements 
 private struct PropertyInspectorSectionHeader implements View implements Equatable {
 	final onToggle:Handler<Void->Void>;
 
-	public function new(final key:String, final label:String, final expanded:Bool, escaping onToggle:Void->Void) {
+	public function new(final label:String, final expanded:Bool, escaping onToggle:Void->Void) {
 		this.onToggle = Handler(onToggle);
 	}
 
