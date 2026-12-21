@@ -47,6 +47,18 @@ class StoreNatives {
 	public static inline function mappedBytes():Float
 		return nativeMappedBytes();
 
+	/** Deterministically releases a store memory mapping backing `bytes` (safe no-op for non-mapped bytes). */
+	public static function unmap(bytes:Null<Bytes>):Void {
+		if (bytes == null)
+			return;
+		#if haxeon
+		nativeUnmap(bytes);
+		#else
+		if (Std.isOfType(bytes, MappedBytes))
+			nativeUnmapRaw((cast bytes:MappedBytes).owner);
+		#end
+	}
+
 	@:hlNative("haxeon_runtime", "__store_mapped_bytes")
 	static function nativeMappedBytes():Float
 		return 0;
@@ -56,10 +68,16 @@ class StoreNatives {
 	@:hlNative("haxeon_runtime", "__store_map")
 	static function nativeMap(path:String):Null<Bytes>
 		return null;
+
+	@:hlNative("haxeon_runtime", "__store_unmap")
+	static function nativeUnmap(bytes:Bytes):Void {}
 	#elseif hl
 	@:hlNative("haxeon_runtime", "__store_map_raw")
 	static function nativeMapRaw(path:String):Null<hl.Abstract<"store_mapping">>
 		return null;
+
+	@:hlNative("haxeon_runtime", "__store_unmap_raw")
+	static function nativeUnmapRaw(mapping:hl.Abstract<"store_mapping">):Void {}
 
 	@:hlNative("haxeon_runtime", "__store_mapping_data")
 	static function nativeMappingData(mapping:hl.Abstract<"store_mapping">):hl.Bytes
@@ -100,7 +118,7 @@ class StoreNatives {
 #if (hl && !haxeon)
 /** Read-only `haxe.io.Bytes` backed by a GC-finalized `store_mapping` handle (`native/runtime/store.c`). */
 private class MappedBytes extends Bytes {
-	final owner:hl.Abstract<"store_mapping">;
+	public final owner:hl.Abstract<"store_mapping">;
 
 	public function new(owner:hl.Abstract<"store_mapping">, data:hl.Bytes, length:Int) {
 		super(data, length);

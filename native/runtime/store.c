@@ -259,6 +259,25 @@ HL_PRIM int HL_NAME(__store_mapping_size)(store_mapping *mapping) {
 }
 DEFINE_PRIM(_I32,__store_mapping_size,_ABSTRACT(store_mapping));
 
+/* Deterministically unmaps `bytes` if it is backed by a `store_mapping` (safe no-op otherwise). */
+HL_PRIM void HL_NAME(__store_unmap)(hx_bytes *bytes) {
+	if (bytes == NULL || bytes->owner == NULL) return;
+	store_mapping *mapping = (store_mapping *)bytes->owner;
+	if (mapping->finalize != store_unmap) return;
+	store_unmap(mapping);
+	bytes->data = NULL;
+	bytes->length = 0;
+	bytes->owner = NULL;
+}
+DEFINE_PRIM(_VOID,__store_unmap,_ABSTRACT(hx_bytes));
+
+/* Deterministically unmaps a raw `store_mapping` handle (safe no-op if already unmapped). */
+HL_PRIM void HL_NAME(__store_unmap_raw)(store_mapping *mapping) {
+	if (mapping == NULL) return;
+	store_unmap(mapping);
+}
+DEFINE_PRIM(_VOID,__store_unmap_raw,_ABSTRACT(store_mapping));
+
 /* How many bytes of segments are mapped now (`__store_map`), until the collector finalizes their mappings. */
 HL_PRIM double HL_NAME(__store_mapped_bytes)(void) {
 #ifdef HL_WIN

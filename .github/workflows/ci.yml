@@ -84,17 +84,34 @@ jobs:
             runs_on: windows-2022
             # With room for the project templates step, which builds the app's native packages twice.
             timeout: 120
-          - name: macos
-            platform: macos
+          - name: windows-debug-crt
+            platform: windows-debug-crt
+            os: windows
+            runs_on: windows-2022
+            timeout: 120
+          - name: macos-driver
+            platform: macos-driver
             os: macos
             runs_on: macos-15-intel
-            timeout: 180
+            timeout: 120
             test_jobs: 4
-          - name: macos-arm64
-            platform: macos-arm64
+          - name: macos-integration
+            platform: macos-integration
+            os: macos
+            runs_on: macos-15-intel
+            timeout: 120
+            test_jobs: 4
+          - name: macos-arm64-driver
+            platform: macos-arm64-driver
             os: macos
             runs_on: macos-15
-            timeout: 150
+            timeout: 120
+            test_jobs: 4
+          - name: macos-arm64-integration
+            platform: macos-arm64-integration
+            os: macos
+            runs_on: macos-15
+            timeout: 120
             test_jobs: 4
     runs-on: ${{ matrix.runs_on }}
     timeout-minutes: ${{ matrix.timeout }}
@@ -113,7 +130,7 @@ jobs:
         run: test "$(uname -m)" = aarch64
 
       - name: Verify Apple Silicon runner
-        if: matrix.platform == 'macos-arm64'
+        if: matrix.platform == 'macos-arm64-driver' || matrix.platform == 'macos-arm64-integration'
         run: test "$(uname -m)" = arm64
 
       - uses: ./.github/actions/setup-host
@@ -220,16 +237,16 @@ jobs:
           ./scripts/haxeon.ps1 dev test-driver 8 --suite compiler --test ParserRecovery
 
       - name: Build with the MSVC Debug CRT
-        if: matrix.platform == 'windows'
+        if: matrix.platform == 'windows-debug-crt'
         shell: pwsh
         run: |
           cmake --preset windows-msvc-debug -S .
           cmake --build --preset windows-msvc-debug --parallel
 
       - name: Run core tests with the MSVC Debug CRT
-        if: matrix.platform == 'windows'
+        if: matrix.platform == 'windows-debug-crt'
         shell: pwsh
-        run: ./.tools/haxe/haxe.exe --cwd . common.hxml --run cli.dev.BuildMain test 8
+        run: ./.tools/haxe/haxe.exe --cwd . common.hxml --run cli.dev.BuildMain test 4
 
       - name: C++ CMake FFI integration
         if: matrix.platform == 'windows'
@@ -261,7 +278,7 @@ jobs:
         run: scripts/test.sh ci --only format-check,self-build,package-modules,no-nul-literals,test-registration,host-bindings,cli-boundary,api-model,docs-guides,integer-text,null-safety-setting
 
       - name: Test driver (compiler, runtime, programs, tooling)
-        if: matrix.platform == 'linux-driver'
+        if: matrix.platform == 'linux-driver' || matrix.platform == 'macos-driver' || matrix.platform == 'macos-arm64-driver'
         run: scripts/test.sh ci --only driver-default
 
       - name: Wasm parity and runtime suites
@@ -281,12 +298,20 @@ jobs:
         run: scripts/test.sh ci --exclude format-check,self-build,package-modules,no-nul-literals,test-registration,host-bindings,cli-boundary,api-model,docs-guides,integer-text,null-safety-setting,driver-default,wasm-backend,wasm-parity,static-init-order-wasm,structural-iteration-wasm,dynamic-string-wasm,compiler-gaps-wasm,null-reassignment-wasm,mixed-array-wasm,enum-typedef-wasm,nullable-enum-pattern-wasm,wasm-gc-wasmtime,aot-programs,aot-programs-release,aot-programs-sanitized,aot-compiler,self-hosting,bootstrap-loads,differential-tests
 
       - name: Compiler, differential, and runtime gates (full on schedule/dispatch)
-        if: (matrix.platform == 'linux-arm64' || matrix.platform == 'macos' || matrix.platform == 'macos-arm64') && (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch')
+        if: matrix.platform == 'linux-arm64' && (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch')
         run: scripts/test.sh ci
 
+      - name: macOS non-driver gates (full on schedule/dispatch)
+        if: (matrix.platform == 'macos-integration' || matrix.platform == 'macos-arm64-integration') && (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch')
+        run: scripts/test.sh ci --exclude driver-default
+
       - name: Platform runtime, AOT, and native gates
-        if: (matrix.platform == 'linux-arm64' || matrix.platform == 'macos' || matrix.platform == 'macos-arm64') && github.event_name != 'schedule' && github.event_name != 'workflow_dispatch'
+        if: matrix.platform == 'linux-arm64' && github.event_name != 'schedule' && github.event_name != 'workflow_dispatch'
         run: scripts/test.sh ci --exclude format-check,docs-guides,wasm-backend,wasm-parity,static-init-order-wasm,structural-iteration-wasm,dynamic-string-wasm,compiler-gaps-wasm,null-reassignment-wasm,mixed-array-wasm,enum-typedef-wasm,nullable-enum-pattern-wasm,wasm-gc-wasmtime,self-hosting,aot-programs-release,aot-programs-sanitized
+
+      - name: macOS runtime, AOT, and native gates
+        if: (matrix.platform == 'macos-integration' || matrix.platform == 'macos-arm64-integration') && github.event_name != 'schedule' && github.event_name != 'workflow_dispatch'
+        run: scripts/test.sh ci --exclude format-check,docs-guides,driver-default,wasm-backend,wasm-parity,static-init-order-wasm,structural-iteration-wasm,dynamic-string-wasm,compiler-gaps-wasm,null-reassignment-wasm,mixed-array-wasm,enum-typedef-wasm,nullable-enum-pattern-wasm,wasm-gc-wasmtime,self-hosting,aot-programs-release,aot-programs-sanitized
 
       # The haxeon-cli suite, which scripts/test.sh runs on the other platforms.
       - name: Project CLI smoke test
@@ -305,7 +330,7 @@ jobs:
       # fixed point (bootstrap-compiler.sh --self) is not gated: it holds only until the next compiler change, and refreshing
       # it (bootstrap-compiler.sh) is a step of its own.
       - name: LSP end-to-end
-        if: matrix.platform == 'linux-integration' || matrix.platform == 'macos-arm64'
+        if: matrix.platform == 'linux-integration' || matrix.platform == 'macos-arm64-integration'
         timeout-minutes: 10
         run: node tests/integration/test-lsp-e2e.mjs
 

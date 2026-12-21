@@ -1263,6 +1263,11 @@ class Compiler {
 		heldSources = new haxe.ds.ObjectMap();
 	}
 
+	/** Deterministically releases any memory-mapped query store segments held by this compiler. */
+	public function close():Void {
+		state.queries.close();
+	}
+
 	/**
 	 * The source of each module of the current state, of the modules it removed, and of the states a rejected or retracted
 	 * publication returns to.

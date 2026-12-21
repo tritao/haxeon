@@ -67,9 +67,6 @@ class QueryStoreDamageMain {
 	}
 
 	static function damage(store:String, change:Bytes->Bytes):Void {
-		#if hl
-		hl.Gc.major();
-		#end
 		var path = QueryStoreFiles.newestFirst(store)[0];
 		File.saveBytes(path, change(File.getBytes(path)));
 	}
@@ -90,6 +87,7 @@ class QueryStoreDamageMain {
 		var lines:Array<String> = [], session = new CompilerSession();
 		CompilerDriver.compileOnce(request, line -> lines.push(line), session, _ -> {});
 		session.saveQueryStore(request);
+		session.reset();
 		return {
 			answered: [for (line in lines) if (StringTools.endsWith(line, "(stored result)")) line].length > 0,
 			discarded: [for (line in lines) if (StringTools.startsWith(line, "query store discarded")) line].length > 0

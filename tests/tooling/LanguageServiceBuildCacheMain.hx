@@ -378,9 +378,6 @@ class LanguageServiceBuildCacheMain {
 	}
 
 	static function removeTree(path:String):Void {
-		#if hl
-		hl.Gc.major();
-		#end
 		removeTreeInner(path);
 	}
 

@@ -200,6 +200,9 @@ class QueryDatabase {
 		return dropped;
 	}
 
+	/** Segment byte buffers loaded into this database, kept so `close()` can unmap them deterministically. */
+	var mappedSegments:Array<haxe.io.Bytes> = [];
+
 	/** The project store revision a delta can extend, or zero when a whole save is required. */
 	public var savedAt(default, null) = 0;
 
@@ -321,6 +324,7 @@ class QueryDatabase {
 		}
 		if (readers.length == 0)
 			return false;
+		mappedSegments = segments.copy();
 		loadedIndependent = independentSegments;
 		var byName = new Map<String, QueryKindBase>(),
 			eagerLoaded = new Map<String, QueryKindBase>(),
@@ -583,6 +587,27 @@ class QueryDatabase {
 		loadedSegments = [];
 		segmentKinds = [];
 		tablesLoadedCount = 0;
+	}
+
+	/** Deterministically releases any memory-mapped query store segments held by this database. */
+	public function close():Void {
+		for (kind in segmentKinds) {
+			if (kind.pendingDatabase == this)
+				kind.pendingDatabase = null;
+			kind.endSegment();
+			kind.savedSegmentKeys = null;
+			kind.activeKeySegment = -1;
+		}
+		loadedSegments = [];
+		segmentKinds = [];
+		pendingLazyCount = 0;
+		tablesLoadedCount = 0;
+		var segments = mappedSegments;
+		mappedSegments = [];
+		#if hl
+		for (bytes in segments)
+			portable.StoreNatives.unmap(bytes);
+		#end
 	}
 
 	/**

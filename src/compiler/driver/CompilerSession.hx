@@ -140,8 +140,10 @@ class CompilerSession {
 			Sys.stderr().writeString("query store not written: " + unwritten + "\n");
 		// Then its sources' texts go, which the process-wide table of files (`SourceSpan`) would keep past the compiler.
 		var discarded = compiler;
-		if (discarded != null)
+		if (discarded != null) {
 			discarded.retireSources();
+			discarded.close();
+		}
 		clearSessionState();
 		queryStore = null;
 		queryStoreTip = 0;
@@ -730,8 +732,8 @@ class CompilerSession {
 		if (store == null)
 			return false;
 		report("query store discarded: " + message);
-		QueryStoreFiles.discard(store);
 		reset();
+		QueryStoreFiles.discard(store);
 		return true;
 	}
 
