@@ -33,13 +33,17 @@ Without `--platforms` it updates the app's ejected runners. SDK-managed runners 
 
 ## migrate
 
-`haxeon migrate` rewrites a project's `haxeon.json` as `haxeon.toml`. It checks that the TOML reads back to the same settings, then
-removes the JSON file. `haxeon migrate --dry-run` prints the TOML instead and changes nothing; `--project PATH` names
-another project.
+`haxeon migrate` rewrites a project's `haxeon.json` (or a variant such as `haxeon.<variant>.json`) or a workspace's
+`*.workspace.json` as the matching `.toml` file. It checks that the TOML reads back to the same settings, then removes
+the JSON file. `haxeon migrate --dry-run` prints the TOML instead and changes nothing; `--project PATH` names a project
+manifest or its directory, and `--workspace PATH` names a workspace file or its directory. Without either flag, `migrate`
+looks for `haxeon.json` in the current directory and falls back to a `*.workspace.json` file there.
 
 ```sh
 haxeon migrate --dry-run
 haxeon migrate
+haxeon migrate --project app/haxeon.live.json
+haxeon migrate --workspace materia.workspace.json
 ```
 
 ## clean

@@ -18,13 +18,14 @@ default, while `--check` reports files that would change; a directory stands for
 the `.hx` files under it. Use `--stdin` for editor or pipeline integration.
 
 The style comes from the project: the nearest `format` section above a file, else
-tabs and 120 columns. From the file's directory upwards, a manifest (`haxeon.toml` or
-`haxeon.json`) with a `format` section decides, then a
-[workspace file](build-run.md#workspace) (`NAME.workspace.json`) in the same directory
+tabs and 120 columns. From the file's directory upwards, a manifest (`haxeon.toml`)
+with a `format` section decides, then a
+[workspace file](build-run.md#workspace) (`NAME.workspace.toml`, preferring TOML over
+legacy `NAME.workspace.json`) in the same directory
 with one, then the parent directory's. So a package's tests manifest without a `format`
 section takes the package's, and a source no such manifest encloses (a workspace's tools
-or docs) takes the workspace's. Two workspace files of one directory with different
-settings are an error. `haxeon fmt`, `haxeon lint --fix` and the language server all read
+or docs) takes the workspace's. Two workspace files of the same format in one directory
+with different settings are an error. `haxeon fmt`, `haxeon lint --fix` and the language server all read
 it (the language server ignores an editor's tab settings), so a file formats the same
 everywhere.
 
@@ -35,7 +36,7 @@ indentWidth = 2
 lineWidth = 100
 ```
 
-(`"format": {"indent": "spaces", "indentWidth": 2, "lineWidth": 100}` in a `haxeon.json` or a workspace file.)
+(`"format": {"indent": "spaces", "indentWidth": 2, "lineWidth": 100}` in a legacy `.workspace.json` file.)
 
 `indent` is `tabs` or `spaces`, `indentWidth` the width of one level (the columns
 a tab counts for), `lineWidth` the column limit; every key is optional and an
@@ -297,19 +298,22 @@ The opt-in rule `layering` checks a workspace rather than files: it takes no fil
 arguments, reads syntax and manifests only, and has no `--fix`.
 
 ```bash
-haxeon lint --only layering --workspace materia.workspace.json
-haxeon lint --only layering --workspace materia.workspace.json --layering policy.json
+haxeon lint --only layering --workspace materia.workspace.toml
+haxeon lint --only layering --workspace materia.workspace.toml --layering policy.toml
 ```
 
 Its units are the manifests the workspace's projects reach through path
-dependencies. The policy is the `layering` key of the workspace file, or of the file
-`--layering` names:
+dependencies. The policy is the `[layering]` section of the workspace file, or of the file
+`--layering` names (TOML or legacy JSON):
 
-```json
-"layering": {
-  "layers": [["projectkit", "kinematicskit", "scenekit"], ["collisionkit", "simkit"], ["robotkit-*"]],
-  "applicationOnly": ["robotkit"]
-}
+```toml
+[layering]
+layers = [
+  ["projectkit", "kinematicskit", "scenekit"],
+  ["collisionkit", "simkit"],
+  ["robotkit-*"],
+]
+applicationOnly = ["robotkit"]
 ```
 
 Layers come lowest first and name units by package name; a trailing `*` matches any

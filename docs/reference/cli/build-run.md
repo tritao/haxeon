@@ -471,28 +471,41 @@ build passes one for each source root of each package whose `closureParameters` 
 once, everything runs from one work queue under one job limit, and tests run as graph nodes.
 
 ```sh
-haxeon workspace test --workspace materia.workspace.json --skip-tag cadkit --skip-tag mujoco
+haxeon workspace test --workspace materia.workspace.toml --skip-tag cadkit --skip-tag mujoco
 ```
+
+When `--workspace` is omitted, Haxeon uses the `*.workspace.toml` file in the current directory (falling back to a
+legacy `*.workspace.json` file). Run `haxeon migrate --workspace FILE` to convert a legacy `.workspace.json` file to
+`.workspace.toml`.
 
 The workspace file lists the member projects. Paths are relative to the file:
 
-```json
-{
-  "version": 1,
-  "buildDir": "build/workspace",
-  "projects": [
-    { "path": "animkit/tests/haxeon.toml", "name": "animkit" },
-    { "path": "stockkit/tests/haxeon.toml", "name": "stockkit", "tags": ["cadkit"] },
-    { "path": "kit/tests/haxeon.toml", "name": "kit", "cache": false, "inputs": ["../fixtures"] }
-  ]
-}
+```toml
+version = 1
+buildDir = "build/workspace"
+
+[[projects]]
+path = "animkit/tests/haxeon.toml"
+name = "animkit"
+
+[[projects]]
+path = "stockkit/tests/haxeon.toml"
+name = "stockkit"
+tags = ["cadkit"]
+
+[[projects]]
+path = "kit/tests/haxeon.toml"
+name = "kit"
+cache = false
+inputs = ["../fixtures"]
 ```
 
 - `tags` let a run skip projects that need something the machine may lack (`--skip-tag TAG`, `--only NAME`).
-- An optional `format` key, as in a manifest (`"format": {"indent": "spaces", "indentWidth": 2}`), is the style of the
+- An optional `[format]` section, as in a manifest (`indent = "spaces"`, `indentWidth = 2`), is the style of the
   sources under the file's directory that no manifest with a `format` section encloses
-  ([fmt](test-quality.md#fmt)). The formatter finds the file by its name, `NAME.workspace.json`.
-- An optional `layering` key holds the policy `haxeon lint --only layering` checks
+  ([fmt](test-quality.md#fmt)). The formatter finds the file by its name, `NAME.workspace.toml` (preferring TOML over
+  legacy `NAME.workspace.json`).
+- An optional `[layering]` section holds the policy `haxeon lint --only layering` checks
   ([lint](test-quality.md#lint)); the workspace commands ignore it.
 - CMake packages are identified by (source, target), not package name, so projects that request the same native
   tree share one configure, one build, and one set of runtime libraries.

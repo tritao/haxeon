@@ -50,9 +50,12 @@ private typedef PublishOptions = {
 
 /** Project, package, dependency, clean and workspace commands. */
 class CliProjectCommands {
-	/** `haxeon migrate [--project PATH] [--dry-run]`: the project's haxeon.json rewritten as the haxeon.toml that replaces it. */
+	/**
+	 * `haxeon migrate [--project PATH | --workspace PATH] [--dry-run]`: rewrites a JSON project manifest (`haxeon.json` or
+	 * `haxeon.<variant>.json`) or workspace manifest (`*.workspace.json`) as the matching `.toml` file.
+	 */
 	public static function migrate(arguments:Array<String>):Int {
-		var projectPath = ".", dryRun = false, index = 0;
+		var projectPath:Null<String> = null, workspacePath:Null<String> = null, dryRun = false, index = 0;
 		while (index < arguments.length) {
 			var argument = arguments[index++];
 			if (argument == "--dry-run")
@@ -63,23 +66,93 @@ class CliProjectCommands {
 				projectPath = arguments[index++];
 			} else if (StringTools.startsWith(argument, "--project="))
 				projectPath = argument.substr("--project=".length);
+			else if (argument == "--workspace") {
+				if (index >= arguments.length)
+					throw new UsageError('Option "--workspace" requires a value');
+				workspacePath = arguments[index++];
+			} else if (StringTools.startsWith(argument, "--workspace="))
+				workspacePath = argument.substr("--workspace=".length);
 			else
 				throw new UsageError('Unknown migrate option "$argument"');
 		}
-		var manifestPath = projectManifestForMigration(projectPath);
+		if (projectPath != null && workspacePath != null)
+			throw new UsageError('Cannot combine "--project" with "--workspace"');
+		if (workspacePath != null)
+			return migrateWorkspace(workspacePath, dryRun);
+		if (projectPath != null)
+			return migrateProject(projectPath, dryRun);
+		var directory = Cli.resolvePath(".", Sys.getCwd());
+		if (FileSystem.exists(Path.join([directory, PackageManifest.JSON_NAME])))
+			return migrateProject(directory, dryRun);
+		var jsonWorkspaces = WorkspaceManifest.filesWithSuffix(directory, WorkspaceManifest.JSON_SUFFIX);
+		if (jsonWorkspaces.length == 1)
+			return migrateWorkspaceFile(jsonWorkspaces[0], dryRun);
+		if (jsonWorkspaces.length > 1)
+			throw new UsageError('Multiple workspace files found in $directory ('
+				+ [for (file in jsonWorkspaces) Path.withoutDirectory(file)].join(", ") + '); pass --workspace PATH');
+		if (FileSystem.exists(Path.join([directory, PackageManifest.TOML_NAME])))
+			throw new UsageError('${Path.join([directory, PackageManifest.TOML_NAME])} is already TOML');
+		var tomlWorkspaces = WorkspaceManifest.filesWithSuffix(directory, WorkspaceManifest.TOML_SUFFIX);
+		if (tomlWorkspaces.length > 0)
+			throw new UsageError('${tomlWorkspaces[0]} is already TOML');
+		throw new UsageError('Project file not found: ${Path.join([directory, PackageManifest.JSON_NAME])}');
+	}
+
+	static function migrateProject(projectPath:String, dryRun:Bool):Int {
+		var manifestPath = projectManifestForMigration(projectPath, dryRun);
 		if (PackageManifest.isToml(manifestPath))
 			throw new UsageError(FileSystem.exists(manifestPath)
 				? '$manifestPath is already TOML' : 'Project file not found: $manifestPath');
 		if (!FileSystem.exists(manifestPath))
 			throw new UsageError('Project file not found: $manifestPath');
-		var tomlPath = Path.join([Path.directory(manifestPath), PackageManifest.TOML_NAME]);
-		if (FileSystem.exists(tomlPath))
-			throw new UsageError('${Path.directory(manifestPath)} has both ${PackageManifest.TOML_NAME} and ${PackageManifest.JSON_NAME}; remove ${PackageManifest.JSON_NAME}');
+		var tomlPath = Path.withExtension(manifestPath, "toml");
+		if (tomlPath == manifestPath)
+			throw new UsageError('$manifestPath is not a JSON manifest');
 		var toml = PackageManifest.migrateToToml(manifestPath, File.getContent(manifestPath));
 		if (dryRun) {
 			Sys.print(toml);
 			return 0;
 		}
+		if (FileSystem.exists(tomlPath))
+			throw new UsageError('${Path.directory(manifestPath)} has both ${Path.withoutDirectory(tomlPath)} and ${Path.withoutDirectory(manifestPath)}; remove ${Path.withoutDirectory(manifestPath)}');
+		File.saveContent(tomlPath, toml);
+		FileSystem.deleteFile(manifestPath);
+		Sys.println('Migrated ${Cli.displayPath(manifestPath)} to ${Cli.displayPath(tomlPath)}');
+		return 0;
+	}
+
+	static function migrateWorkspace(workspacePath:String, dryRun:Bool):Int {
+		var path = Cli.resolvePath(workspacePath, Sys.getCwd());
+		if (!FileSystem.isDirectory(path))
+			return migrateWorkspaceFile(path, dryRun);
+		var jsonWorkspaces = WorkspaceManifest.filesWithSuffix(path, WorkspaceManifest.JSON_SUFFIX);
+		if (jsonWorkspaces.length == 1)
+			return migrateWorkspaceFile(jsonWorkspaces[0], dryRun);
+		if (jsonWorkspaces.length > 1)
+			throw new UsageError('Multiple workspace files found in $path ('
+				+ [for (file in jsonWorkspaces) Path.withoutDirectory(file)].join(", ") + '); pass --workspace PATH');
+		var tomlWorkspaces = WorkspaceManifest.filesWithSuffix(path, WorkspaceManifest.TOML_SUFFIX);
+		if (tomlWorkspaces.length > 0)
+			throw new UsageError('${tomlWorkspaces[0]} is already TOML');
+		throw new UsageError('No *${WorkspaceManifest.JSON_SUFFIX} file found in $path');
+	}
+
+	static function migrateWorkspaceFile(manifestPath:String, dryRun:Bool):Int {
+		if (WorkspaceManifest.isToml(manifestPath))
+			throw new UsageError(FileSystem.exists(manifestPath)
+				? '$manifestPath is already TOML' : 'Workspace file not found: $manifestPath');
+		if (!FileSystem.exists(manifestPath))
+			throw new UsageError('Workspace file not found: $manifestPath');
+		var tomlPath = Path.withExtension(manifestPath, "toml");
+		if (tomlPath == manifestPath)
+			throw new UsageError('$manifestPath is not a JSON workspace file');
+		var toml = WorkspaceManifest.migrateToToml(manifestPath, File.getContent(manifestPath));
+		if (dryRun) {
+			Sys.print(toml);
+			return 0;
+		}
+		if (FileSystem.exists(tomlPath))
+			throw new UsageError('${Path.directory(manifestPath)} has both ${Path.withoutDirectory(tomlPath)} and ${Path.withoutDirectory(manifestPath)}; remove ${Path.withoutDirectory(manifestPath)}');
 		File.saveContent(tomlPath, toml);
 		FileSystem.deleteFile(manifestPath);
 		Sys.println('Migrated ${Cli.displayPath(manifestPath)} to ${Cli.displayPath(tomlPath)}');
@@ -289,7 +362,7 @@ class CliProjectCommands {
 	/** `haxeon workspace plan`: lower every member project onto one graph and report what the merge saves. */
 	public static function workspaceCommand(arguments:Array<String>):Int {
 		var subcommand = arguments.length == 0 ? "" : arguments.shift(),
-			path = "materia.workspace.json",
+			path:Null<String> = null,
 			skipTags:Array<String> = [],
 			only:Array<String> = [],
 			showActions = false,
@@ -305,6 +378,8 @@ class CliProjectCommands {
 				showActions = true;
 			else if (argument == "--no-test-cache")
 				noTestCache = true;
+			else if (StringTools.startsWith(argument, "--workspace="))
+				path = argument.substr("--workspace=".length);
 			else if (argument == "--workspace" || argument == "--skip-tag" || argument == "--only"
 				|| argument == "--jobs" || argument == "--compilers") {
 				if (index >= arguments.length)
@@ -328,8 +403,12 @@ class CliProjectCommands {
 			} else
 				throw new UsageError('Unknown workspace option "$argument"');
 		}
-		var jobs = requestedJobs != null ? requestedJobs : CliBuildOptions.defaultWorkspaceJobs();
-		var workspace = WorkspaceManifest.load(Cli.resolvePath(path, Sys.getCwd())),
+		var jobs = requestedJobs != null ? requestedJobs : CliBuildOptions.defaultWorkspaceJobs(),
+			cwd = Sys.getCwd(),
+			resolvedPath = path != null ? Cli.resolvePath(path, cwd) : WorkspaceManifest.find(cwd);
+		if (resolvedPath == null)
+			throw new UsageError('No *${WorkspaceManifest.TOML_SUFFIX} or *${WorkspaceManifest.JSON_SUFFIX} file found in $cwd; pass --workspace PATH');
+		var workspace = WorkspaceManifest.load(resolvedPath),
 			selected = [for (member in workspace.projects) {
 				var skipped = only.length > 0 ? only.indexOf(member.name) < 0 : false;
 				for (tag in skipTags)
@@ -592,10 +671,15 @@ class CliProjectCommands {
 	}
 
 	/** The manifest `haxeon migrate --project` names: the file, or the haxeon.toml or legacy haxeon.json of the directory. */
-	static function projectManifestForMigration(projectPath:String):String {
+	static function projectManifestForMigration(projectPath:String, dryRun:Bool):String {
 		var path = Cli.resolvePath(projectPath, Sys.getCwd());
 		if (!FileSystem.isDirectory(path))
 			return path;
+		if (dryRun) {
+			var json = Path.join([path, PackageManifest.JSON_NAME]);
+			if (FileSystem.exists(json))
+				return json;
+		}
 		var found = PackageManifest.findForMigration(path);
 		return found != null ? found : Path.join([path, PackageManifest.JSON_NAME]);
 	}

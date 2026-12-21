@@ -85,14 +85,15 @@ class CliHelp {
 				},
 				{
 					name: "migrate",
-					summary: "Turn the project's haxeon.json into haxeon.toml",
+					summary: "Turn haxeon.json or *.workspace.json into TOML",
 					details: [
-						"Usage: haxeon migrate [--dry-run] [--project PATH]",
+						"Usage: haxeon migrate [--dry-run] [--project PATH | --workspace PATH]",
 						"",
-						"Writes haxeon.toml with the same settings, checks that it reads back to them, and removes haxeon.json.",
+						"Writes the matching .toml file with the same settings, checks that it reads back to them, and removes the .json file.",
 						"",
-						"  --dry-run                    Print the haxeon.toml instead of writing it",
-						"  --project PATH               The haxeon.json, or its directory (default: this directory)"
+						"  --dry-run                    Print the TOML instead of writing it",
+						"  --project PATH               A project manifest (haxeon.json or haxeon.<variant>.json), or its directory",
+						"  --workspace PATH             A workspace file (*.workspace.json), or its directory"
 					]
 				},
 				{
@@ -237,7 +238,7 @@ class CliHelp {
 					details: [
 						"Usage: haxeon workspace " + WORKSPACE_COMMANDS.join("|") + " [options]",
 						"",
-						"  --workspace PATH             The workspace file (default materia.workspace.json)",
+						"  --workspace PATH             The workspace file (default: the *.workspace.toml or *.workspace.json here)",
 						"  --skip-tag TAG, --only NAME  Choose the projects",
 						"  --jobs N, --compilers N      Job limit and simultaneous compiles",
 						"  --no-test-cache              Run every test, cached or not",
@@ -273,7 +274,7 @@ class CliHelp {
 						"  --check                      Report files that would change instead of rewriting them",
 						"  --stdin                      Format standard input to standard output",
 						"The style comes from the nearest [format] section above a file, of haxeon.toml or",
-						"NAME.workspace.json (default: tabs, 120 columns)."
+						"NAME.workspace.toml (or legacy NAME.workspace.json; default: tabs, 120 columns)."
 					]
 				},
 				{

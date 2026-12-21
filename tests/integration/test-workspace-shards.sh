@@ -61,4 +61,12 @@ done
 output=$(run_cli workspace test --workspace "$workspace_dir/workspace.json" --jobs 4 2>&1)
 [[ "$output" == *"pass (cached)  suite#1of3"* && "$output" == *"pass (cached)  suite#3of3"* ]]
 
+# The same workspace in *.workspace.toml works with --workspace and with default auto-discovery.
+printf 'version = 1\nbuildDir = "build/workspace"\n\n[[projects]]\npath = "suite/haxeon.toml"\nname = "suite"\nshards = 3\n' \
+	> "$workspace_dir/demo.workspace.toml"
+output=$(run_cli workspace test --workspace "$workspace_dir/demo.workspace.toml" --jobs 4 2>&1)
+[[ "$output" == *"pass (cached)  suite#1of3"* && "$output" == *"pass (cached)  suite#3of3"* ]]
+output=$( (cd "$workspace_dir" && HAXEON_SDK="$sdk" HAXEON_SOURCE_CACHE="$source_cache" HAXEON_COMPILER_SOURCE="$repo_dir/src" "$repo_dir/scripts/haxeon" workspace plan) 2>&1 )
+[[ "$output" == *"demo.workspace.toml: 1 projects"* ]]
+
 echo "PASS: workspace test shards run every group once, in parallel actions"

@@ -129,7 +129,96 @@ function main() {
 	log = '$work/add-missing.log';
 	expectStatus(haxeon(["add", "missing"], app, log), 2, log, "add of a package the registry lacks");
 	expectText(log, 'The registry has no package "missing"', "the error for a package the registry lacks");
-	println("PASS: create writes TOML, migrate converts JSON, both manifests are refused, add keeps comments and adds registry packages");
+
+	// Variant manifests: `haxeon migrate --project dir/haxeon.<variant>.json` outputs `dir/haxeon.<variant>.toml`
+	// even when `dir/haxeon.toml` exists, and `--dry-run` succeeds even when the target already exists.
+	var liveJson =
+		'{"version": 1, "package": {"name": "app-live"}, "entry": "Main", "sourceRoots": ["src"], "defines": ["live_mode"]}\n';
+	write(app, "haxeon.live.json", liveJson);
+	log = '$work/migrate-variant-dry.log';
+	expectStatus(haxeon(["migrate", "--dry-run", "--project", '$app/haxeon.live.json'], work, log), 0, log,
+		"migrate --dry-run on variant manifest");
+	expectText(log, 'defines = ["live_mode"]', "variant manifest dry-run output");
+	if (!exists('$app/haxeon.live.json') || exists('$app/haxeon.live.toml'))
+		Script.fail("FAIL: variant migrate --dry-run modified files");
+
+	log = '$work/migrate-variant.log';
+	expectStatus(haxeon(["migrate", "--project", '$app/haxeon.live.json'], work, log), 0, log,
+		"migrate on variant manifest beside haxeon.toml");
+	if (exists('$app/haxeon.live.json') || !exists('$app/haxeon.live.toml') || !exists('$app/haxeon.toml'))
+		Script.fail("FAIL: variant migrate did not write haxeon.live.toml while keeping haxeon.toml");
+	// Recreate haxeon.live.json beside haxeon.live.toml: --dry-run still prints, non-dry-run refuses both.
+	write(app, "haxeon.live.json", liveJson);
+	log = '$work/migrate-variant-existing-dry.log';
+	expectStatus(haxeon(["migrate", "--dry-run", "--project", '$app/haxeon.live.json'], work, log), 0, log,
+		"variant migrate --dry-run when target already exists");
+	expectText(log, 'defines = ["live_mode"]', "variant migrate --dry-run output when target exists");
+	log = '$work/migrate-variant-existing.log';
+	expectStatus(haxeon(["migrate", "--project", '$app/haxeon.live.json'], work, log), 2, log,
+		"variant migrate when target already exists");
+	expectText(log, "has both haxeon.live.toml and haxeon.live.json", "error naming both variant files");
+	Files.delete('$app/haxeon.live.json').unwrap();
+
+	// Workspace migration: --workspace PATH (with --dry-run and real migration) and auto-detection in cwd.
+	var wsDir = '$work/ws';
+	Files.createDirectory('$wsDir/sub/src').unwrap();
+	write(wsDir, "sub/haxeon.toml", 'version = 1\nentry = "Main"\nsourceRoots = ["src"]\n\n[package]\nname = "sub"\n');
+	write(wsDir, "sub/src/Main.hx", "function main() {}\n");
+	var wsJson = '{\n\t"version": 1,\n\t"buildDir": "build/ws",\n'
+		+ '\t"format": {"indent": "spaces", "indentWidth": 3},\n'
+		+ '\t"layering": {"layers": [["sub"]]},\n'
+		+ '\t"projects": [{"path": "sub/haxeon.toml", "name": "sub", "tags": ["fast"], "shards": 2}]\n}\n';
+	write(wsDir, "demo.workspace.json", wsJson);
+	log = '$work/migrate-ws-dry.log';
+	expectStatus(haxeon(["migrate", "--dry-run", "--workspace", '$wsDir/demo.workspace.json'], work, log), 0, log,
+		"migrate --dry-run --workspace");
+	for (line in [
+		"version = 1",
+		"buildDir = \"build/ws\"",
+		"[format]\nindent = \"spaces\"\nindentWidth = 3",
+		"[layering]\nlayers = [\n  [\"sub\"],\n]",
+		"[[projects]]\npath = \"sub/haxeon.toml\"\nname = \"sub\"\ntags = [\"fast\"]\nshards = 2",
+	])
+		expectText(log, line, "the migrated workspace manifest");
+	if (!exists('$wsDir/demo.workspace.json') || exists('$wsDir/demo.workspace.toml'))
+		Script.fail("FAIL: migrate --dry-run --workspace modified files");
+
+	// Auto-detect *.workspace.json when running `haxeon migrate` in the workspace directory.
+	log = '$work/migrate-ws.log';
+	expectStatus(haxeon(["migrate"], wsDir, log), 0, log, "migrate auto-detecting *.workspace.json");
+	if (exists('$wsDir/demo.workspace.json') || !exists('$wsDir/demo.workspace.toml'))
+		Script.fail("FAIL: migrate did not replace demo.workspace.json with demo.workspace.toml");
+	// Migrating again refuses an already-TOML workspace.
+	log = '$work/migrate-ws-again.log';
+	expectStatus(haxeon(["migrate"], wsDir, log), 2, log, "migrate on already-TOML workspace");
+	expectText(log, "is already TOML", "already-TOML workspace error");
+	// Recreating .workspace.json beside .workspace.toml: --dry-run succeeds, real migrate refuses both.
+	write(wsDir, "demo.workspace.json", wsJson);
+	log = '$work/migrate-ws-existing-dry.log';
+	expectStatus(haxeon(["migrate", "--dry-run", "--workspace", '$wsDir/demo.workspace.json'], work, log), 0, log,
+		"migrate --dry-run --workspace when target already exists");
+	log = '$work/migrate-ws-existing.log';
+	expectStatus(haxeon(["migrate", "--workspace", '$wsDir/demo.workspace.json'], work, log), 2, log,
+		"migrate --workspace when target already exists");
+	expectText(log, "has both demo.workspace.toml and demo.workspace.json", "error naming both workspace files");
+	Files.delete('$wsDir/demo.workspace.json').unwrap();
+
+	// Migrated demo.workspace.toml works with workspace plan, fmt, and lint --only layering!
+	log = '$work/ws-plan.log';
+	expectStatus(haxeon(["workspace", "plan"], wsDir, log), 0, log,
+		"workspace plan auto-discovering demo.workspace.toml");
+	expectText(log, "demo.workspace.toml: 1 projects", "workspace plan output");
+	log = '$work/ws-layering.log';
+	expectStatus(haxeon(["lint", "--only", "layering", "--workspace", '$wsDir/demo.workspace.toml'], wsDir, log), 0,
+		log,
+		"lint --only layering on demo.workspace.toml");
+	write(wsDir, "Loose.hx", "class Loose {\nfunction f() {}\n}\n");
+	log = '$work/ws-fmt.log';
+	expectStatus(haxeon(["fmt", "Loose.hx"], wsDir, log), 0, log, "fmt using demo.workspace.toml");
+	if (Files.readText('$wsDir/Loose.hx').unwrap() != "class Loose {\n   function f() {}\n}\n")
+		Script.fail('FAIL: fmt did not use demo.workspace.toml format:\n${Files.readText('$wsDir/Loose.hx').unwrap()}');
+
+	println("PASS: create writes TOML, migrate converts JSON/variants/workspaces, both manifests are refused, add keeps comments and adds registry packages");
 }
 
 function haxeon(arguments:Array<String>, directory:String, log:String):Int
