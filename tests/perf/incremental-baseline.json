@@ -161,10 +161,9 @@
 			"why": "Main-thread instructions of the signature edit, measured as body_edit_instructions is."
 		},
 		"method_edit_instructions": {
-			"value": 5445959592,
+			"value": 4870038274,
 			"tolerance": 0.03,
-			"why": "Main-thread instructions of an edit that adds a method nothing calls yet, after the signature edit, measured as body_edit_instructions is. The program's functions are not the last build's, so no table kept by a function's place holds: what an edit that adds or removes a function costs before its own work.",
-			"raise_reason": "frozen inputs moved to 26c2040013f3: Wave 2 stdlib migration; move Lambda and StringTools to stdlib/compat"
+			"why": "Main-thread instructions of an edit that adds a method nothing calls yet, after the signature edit, measured as body_edit_instructions is. The program's functions are not the last build's, so no table kept by a function's place holds: what an edit that adds or removes a function costs before its own work."
 		},
 		"generated_300_body_edit_instructions": {
 			"value": 96553146,

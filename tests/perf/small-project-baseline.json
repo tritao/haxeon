@@ -8,10 +8,10 @@
 			"raise_reason": "betweenBuilds LZ4 body/memo packing and ADR 0047 stdlib growth since Dec 17"
 		},
 		"vm_build_allocated_bytes": {
-			"value": 79281248,
+			"value": 81284560,
 			"tolerance": 0.02,
 			"why": "What the compile server on the VM allocated for the build (its worker allocations): deterministic for a given compiler and project.",
-			"raise_reason": "betweenBuilds LZ4 body/memo packing and ADR 0047 stdlib growth since Dec 17"
+			"raise_reason": "c46c12138 records what each type's declaration read, to keep the typed declarations a declaration edit leaves alone: 79.78 -> 81.31 MB on this build"
 		},
 		"vm_check_instructions": {
 			"value": 11057024455,
@@ -38,10 +38,10 @@
 			"raise_reason": "betweenBuilds LZ4 body/memo packing and ADR 0047 stdlib growth since Dec 17"
 		},
 		"aot_build_allocated_bytes": {
-			"value": 79104280,
+			"value": 81133688,
 			"tolerance": 0.02,
 			"why": "What the compile server with haxeon-aot allocated for the build (its worker allocations): deterministic for a given compiler and project.",
-			"raise_reason": "betweenBuilds LZ4 body/memo packing and ADR 0047 stdlib growth since Dec 17"
+			"raise_reason": "c46c12138 records what each type's declaration read, to keep the typed declarations a declaration edit leaves alone: 79.79 -> 81.35 MB on this build"
 		},
 		"aot_check_instructions": {
 			"value": 1443640381,
@@ -50,10 +50,10 @@
 			"raise_reason": "betweenBuilds LZ4 body/memo packing and ADR 0047 stdlib growth since Dec 17"
 		},
 		"aot_check_allocated_bytes": {
-			"value": 41571880,
+			"value": 42682648,
 			"tolerance": 0.02,
 			"why": "What the compile server with haxeon-aot allocated for the check: deterministic for a given compiler and project.",
-			"raise_reason": "betweenBuilds LZ4 body/memo packing and ADR 0047 stdlib growth since Dec 17"
+			"raise_reason": "42.19 MB before c46c12138, from the causes vm_check_allocated_bytes names; 42.57 MB after it, which records what each type's declaration read"
 		},
 		"aot_build_empty_store_instructions": {
 			"value": 2418166088,
