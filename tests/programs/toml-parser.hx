@@ -209,6 +209,54 @@ function main():Int {
 	if (reread.name != "tab\there \"quoted\" é" || reread.large != 5000000000.0
 		|| Reflect.field(reread.dependencies, "needs quotes").path != "../x" || reread.native.cmake.source != "cmake")
 		return 31;
+
+	// Printing arrays of tables (`[[section]]`) and arrays of arrays (multi-line).
+	var workspacePrinted = TomlPrinter.print(TomlParser.parse([
+		"version = 1",
+		"[layering]",
+		"layers = [[\"low\"], [\"mid\", \"high\"]]",
+		"[[projects]]",
+		"path = \"a/haxeon.toml\"",
+		"name = \"a\"",
+		"[[projects]]",
+		"path = \"b/haxeon.toml\"",
+		"tags = [\"slow\"]",
+	].join("\n")), [
+		"version",
+		"layering",
+		"layers",
+		"projects",
+		"path",
+		"name",
+		"tags"
+	]);
+	var workspaceExpected = [
+		"version = 1",
+		"",
+		"[layering]",
+		"layers = [",
+		"  [\"low\"],",
+		"  [\"mid\", \"high\"],",
+		"]",
+		"",
+		"[[projects]]",
+		"path = \"a/haxeon.toml\"",
+		"name = \"a\"",
+		"",
+		"[[projects]]",
+		"path = \"b/haxeon.toml\"",
+		"tags = [\"slow\"]",
+		""
+	].join("\n");
+	if (workspacePrinted != workspaceExpected)
+		return 32;
+	var rereadWorkspace:Dynamic = TomlParser.parse(workspacePrinted),
+		rereadProjects:Array<Dynamic> = cast rereadWorkspace.projects,
+		rereadLayers:Array<Dynamic> = cast rereadWorkspace.layering.layers;
+	if (rereadProjects.length != 2 || rereadProjects[0].name != "a"
+		|| (rereadProjects[1].tags:Array<Dynamic>)[0] != "slow" || rereadLayers.length != 2
+		|| (rereadLayers[1]:Array<Dynamic>)[1] != "high")
+		return 33;
 	return 42;
 }
 

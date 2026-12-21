@@ -1,8 +1,12 @@
 package build;
 
 import compiler.core.InternalError;
+import compiler.core.UsageError;
 import haxe.Json;
 import haxe.io.Path;
+import portable.toml.TomlParser;
+import portable.toml.TomlPrinter;
+import project.ManifestSchema;
 import project.ManifestSchema.ManifestObject;
 import sys.FileSystem;
 import sys.io.File;
@@ -50,11 +54,31 @@ class WorkspaceProject {
 }
 
 /**
- * Explicit list of projects that build as one graph:
- * `{"version": 1, "buildDir": "build/workspace", "projects": [{"path": "kit/tests/haxeon.toml", "name": "kit", "tags": []}]}`.
+ * Explicit list of projects that build as one graph, in `NAME.workspace.toml` (or legacy `NAME.workspace.json`):
+ *
+ *   version = 1
+ *   buildDir = "build/workspace"
+ *
+ *   [[projects]]
+ *   path = "kit/tests/haxeon.toml"
+ *   name = "kit"
+ *   tags = []
+ *
  * Paths are relative to the workspace file. Tags let a caller skip projects that need MuJoCo, a display, or CadKit.
  */
 class WorkspaceManifest {
+	/** The primary workspace manifest suffix: `materia.workspace.toml`. */
+	public static inline final TOML_SUFFIX = ".workspace.toml";
+
+	/** The legacy JSON workspace manifest suffix, still accepted for transition and `haxeon migrate --workspace`. */
+	public static inline final JSON_SUFFIX = ".workspace.json";
+
+	/** The order a written workspace manifest's keys take; other keys follow alphabetically. */
+	static final FIELD_ORDER = [
+		"version", "buildDir", "format", "indent", "indentWidth", "lineWidth", "layering", "layers", "applicationOnly",
+		"projects", "path", "name", "tags", "cache", "inputs", "shards"
+	];
+
 	public final path:String;
 	public final root:String;
 	public final buildRoot:String;
@@ -67,18 +91,98 @@ class WorkspaceManifest {
 		this.projects = projects.copy();
 	}
 
-	public static function load(path:String):WorkspaceManifest {
-		var absolute = Path.normalize(FileSystem.fullPath(path)),
-			root = Path.directory(absolute),
-			parsed:Dynamic;
+	public static function isToml(path:String):Bool
+		return Path.extension(path).toLowerCase() == "toml";
+
+	public static function isWorkspaceTomlName(name:String):Bool
+		return StringTools.endsWith(name, TOML_SUFFIX);
+
+	public static function isWorkspaceJsonName(name:String):Bool
+		return StringTools.endsWith(name, JSON_SUFFIX);
+
+	public static function isWorkspaceName(name:String):Bool
+		return isWorkspaceTomlName(name) || isWorkspaceJsonName(name);
+
+	/** Files (not directories) in `directory` ending with `suffix`, sorted by name. */
+	public static function filesWithSuffix(directory:String, suffix:String):Array<String> {
+		if (!FileSystem.exists(directory) || !FileSystem.isDirectory(directory))
+			return [];
+		var names = FileSystem.readDirectory(directory);
+		names.sort(Reflect.compare);
+		var result:Array<String> = [];
+		for (name in names) {
+			if (!StringTools.endsWith(name, suffix))
+				continue;
+			var full = Path.join([directory, name]);
+			if (!FileSystem.isDirectory(full))
+				result.push(Path.normalize(full));
+		}
+		return result;
+	}
+
+	/**
+	 * The workspace file in `directory`, preferring `*.workspace.toml` over `*.workspace.json`, or null when there is none.
+	 * Multiple files of the preferred format in the same directory are a usage error.
+	 */
+	public static function find(directory:String):Null<String> {
+		var toml = filesWithSuffix(directory, TOML_SUFFIX);
+		if (toml.length == 1)
+			return toml[0];
+		if (toml.length > 1)
+			throw new UsageError('Multiple workspace files found in $directory ('
+				+ [for (file in toml) Path.withoutDirectory(file)].join(", ") + '); pass --workspace PATH');
+		var json = filesWithSuffix(directory, JSON_SUFFIX);
+		if (json.length == 1)
+			return json[0];
+		if (json.length > 1)
+			throw new UsageError('Multiple workspace files found in $directory ('
+				+ [for (file in json) Path.withoutDirectory(file)].join(", ") + '); pass --workspace PATH');
+		return null;
+	}
+
+	/** The objects and arrays a workspace file holds: TOML for a `.toml` file, else JSON. */
+	public static function decode(path:String, content:String):Dynamic {
 		try {
-			parsed = Json.parse(File.getContent(absolute));
+			return isToml(path) ? TomlParser.parse(content) : Json.parse(content);
+		} catch (error:haxe.Exception) {
+			throw new InternalError('Invalid workspace file $path: $error');
+		}
+	}
+
+	/** A workspace manifest's objects as `*.workspace.toml` text. */
+	public static function toToml(raw:Dynamic):String
+		return TomlPrinter.print(raw, FIELD_ORDER);
+
+	/**
+	 * The `*.workspace.toml` that says what the `*.workspace.json` at `path` says. Checks that the schema is valid, the printed
+	 * TOML reads back to the same values (a JSON null means what a missing key means), and the TOML parses cleanly.
+	 */
+	public static function migrateToToml(path:String, content:String):String {
+		parse(path, content, false);
+		var raw = decode(path, content), text = toToml(raw), tomlPath = Path.withExtension(path, "toml");
+		if (!ManifestSchema.sameValue(raw, TomlParser.parse(text)))
+			throw new InternalError('$path cannot be written as TOML without changing it');
+		parse(tomlPath, text, false);
+		return text;
+	}
+
+	public static function load(path:String):WorkspaceManifest {
+		var absolute = Path.normalize(FileSystem.fullPath(path)), content:String;
+		try {
+			content = File.getContent(absolute);
 		} catch (error:haxe.Exception) {
 			throw new InternalError('Invalid workspace file $absolute: $error');
 		}
-		var document = ManifestObject.tryOf(parsed, absolute),
+		return parse(absolute, content, true);
+	}
+
+	public static function parse(path:String, content:String, validatePaths:Bool = true):WorkspaceManifest {
+		var absolute = Path.normalize(path),
+			root = Path.directory(absolute),
+			parsed = decode(absolute, content),
+			document = ManifestObject.tryOf(parsed, absolute),
 			version:Dynamic = document == null ? null : document.rawField("version");
-		if (document == null || version != 1)
+		if (document == null || !isVersionOne(version))
 			throw new InternalError('Workspace file $absolute must declare "version": 1');
 		var buildDir = document.nullableString("buildDir"),
 			entries = document.optionalArray("projects");
@@ -97,7 +201,7 @@ class WorkspaceManifest {
 				declaredName = entry.nullableString("name"),
 				name = declaredName == null ? defaultName(relative) : declaredName,
 				tags = entry.stringArray("tags", []);
-			if (!FileSystem.exists(manifestPath))
+			if (validatePaths && !FileSystem.exists(manifestPath))
 				throw new InternalError('Workspace project "$name" not found: $manifestPath');
 			if (seen.exists(name))
 				throw new InternalError('Duplicate workspace project name "$name"');
@@ -106,7 +210,7 @@ class WorkspaceManifest {
 				inputs = entry.stringArray("inputs", []),
 				declaredShards = entry.optionalNumber("shards"),
 				projectDirectory = Path.directory(manifestPath);
-			// Read as a number, not an Int: a JSON 1.5 must be refused, not truncated to 1 on the way in.
+			// Read as a number, not an Int: a JSON/TOML 1.5 must be refused, not truncated to 1 on the way in.
 			if (declaredShards != null && (declaredShards != Math.floor(declaredShards) || declaredShards < 1))
 				throw new InternalError('Workspace project "$name": "shards" must be a whole number of at least 1');
 			projects.push(new WorkspaceProject(name, manifestPath, tags, cache,
@@ -117,6 +221,14 @@ class WorkspaceManifest {
 			root,
 			buildDir == null ? "build/workspace" : buildDir
 		])), projects);
+	}
+
+	static function isVersionOne(version:Dynamic):Bool {
+		if (version == null)
+			return false;
+		var numeric:Float = if (version is Int)(cast version:Int) else if (version is Float)(cast version:Float)
+			else Math.NaN;
+		return !Math.isNaN(numeric) && Math.ffloor(numeric) == numeric && Std.int(numeric) == 1;
 	}
 
 	/** `animkit/tests/haxeon.toml` becomes `animkit/tests`. */

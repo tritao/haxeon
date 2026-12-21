@@ -126,6 +126,21 @@ if "$cli" fmt --check "$workspace_dir/tools/scripts/Loose.hx" >/dev/null 2>"$wor
 	exit 1
 fi
 
+# A *.workspace.toml file is preferred over legacy *.workspace.json files in the same directory.
+printf 'version = 1\n\n[format]\nindent = "spaces"\nindentWidth = 4\n\n[[projects]]\npath = "kit/haxeon.toml"\n' \
+	> "$workspace_dir/demo.workspace.toml"
+printf 'class Plain {\nfunction f():Int {\nreturn 1;\n}\n}\n' > "$workspace_dir/tools/scripts/TomlLoose.hx"
+"$cli" fmt "$workspace_dir/tools/scripts/TomlLoose.hx"
+grep -q '^        return 1;$' "$workspace_dir/tools/scripts/TomlLoose.hx"
+# Two *.workspace.toml files in the same directory that disagree are an error.
+printf 'version = 1\n\n[format]\nindent = "tabs"\n\n[[projects]]\npath = "kit/haxeon.toml"\n' \
+	> "$workspace_dir/other.workspace.toml"
+if "$cli" fmt --check "$workspace_dir/tools/scripts/TomlLoose.hx" >/dev/null 2>"$workspace_dir/error-toml.txt" \
+	|| ! grep -q 'differs' "$workspace_dir/error-toml.txt"; then
+	echo "expected two *.workspace.toml files with different format settings to be an error" >&2
+	exit 1
+fi
+
 # A malformed setting is an error naming the manifest, never ignored, and the old flags are gone.
 printf 'version = 1\n\n[format]\nindent = "wide"\n' > "$plain_dir/haxeon.toml"
 if "$cli" fmt --check "$plain_dir/Plain.hx" >/dev/null 2>"$plain_dir/error.txt" || ! grep -q 'format.indent' "$plain_dir/error.txt"; then

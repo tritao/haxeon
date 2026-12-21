@@ -10,6 +10,8 @@ import sys.io.File;
  */
 class LayeringMain {
 	static final POLICY = '"layering":{"layers":[["low","app"],["mid"],["high*"]],"applicationOnly":["umbrella"]}';
+	static final TOML_POLICY =
+		'[layering]\nlayers = [\n  ["low", "app"],\n  ["mid"],\n  ["high*"],\n]\napplicationOnly = ["umbrella"]\n';
 
 	static function main():Void {
 		var base = Path.join([FileSystem.absolutePath("out"), "lint-layering-" + Std.random(0x7fffffff)]);
@@ -55,8 +57,29 @@ class LayeringMain {
 			'"ghost" matches no unit');
 		expectError(base, "a unit in two layers", '"layering":{"layers":[["low"],["lo*"]]}',
 			"is in layer 1 and layer 2");
+		// Verify TOML workspace and TOML policy files work identically.
+		expectToml(base, "clean-toml", _ -> {}, []);
+		expectToml(base, "higher-layer-toml", root -> {
+			library(root, "mid", ["low", "high"]);
+		}, ["mid/haxeon.toml:6: mid (layer 2) depends on high (layer 3), a higher layer"]);
 		FileTree.remove(base);
 		Sys.println("PASS: lint layering reports each check on its broken workspace and nothing on the clean one");
+	}
+
+	static function expectToml(base:String, name:String, change:String->Void, expected:Array<String>):Void {
+		var root = fixture(base, name, POLICY);
+		write(root, "demo.workspace.toml",
+			'version = 1\n\n$TOML_POLICY\n[[projects]]\npath = "app/haxeon.toml"\nname = "app"\n');
+		write(root, "policy.toml", TOML_POLICY);
+		change(root);
+		var expanded = [for (line in expected) Path.join([root, StringTools.replace(line, "$" + "{root}", root)])];
+		var ws = Path.join([root, "demo.workspace.toml"]);
+		var foundEmbedded = cli.lint.LayeringLint.check(ws, ws);
+		if (foundEmbedded.join("\n") != expanded.join("\n"))
+			throw 'layering TOML embedded, $name: expected\n${expanded.join("\n")}\nfound\n${foundEmbedded.join("\n")}';
+		var foundSeparate = cli.lint.LayeringLint.check(ws, Path.join([root, "policy.toml"]));
+		if (foundSeparate.join("\n") != expanded.join("\n"))
+			throw 'layering TOML policy, $name: expected\n${expanded.join("\n")}\nfound\n${foundSeparate.join("\n")}';
 	}
 
 	static function expect(base:String, name:String, change:String->Void, expected:Array<String>):Void {

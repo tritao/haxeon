@@ -25,6 +25,37 @@ class ManifestSchema {
 			|| value.indexOf("\\") >= 0)
 			throw new InternalError('Invalid $label "$value"');
 	}
+
+	/**
+	 * Whether a JSON value and a TOML value represent the same data: a JSON null field, which TOML cannot write, means what a
+	 * missing key means.
+	 */
+	public static function sameValue(json:Dynamic, toml:Dynamic):Bool {
+		if (json is Array) {
+			if (!(toml is Array))
+				return false;
+			var left:Array<Dynamic> = cast json, right:Array<Dynamic> = cast toml;
+			if (left.length != right.length)
+				return false;
+			for (index in 0...left.length)
+				if (!sameValue(left[index], right[index]))
+					return false;
+			return true;
+		}
+		if (isObject(json)) {
+			if (!isObject(toml))
+				return false;
+			var fields = [for (field in Reflect.fields(json)) if (Reflect.field(json, field) != null) field];
+			if (fields.length != Reflect.fields(toml).length)
+				return false;
+			for (field in fields)
+				if (!Reflect.hasField(toml, field)
+					|| !sameValue(Reflect.field(json, field), Reflect.field(toml, field)))
+					return false;
+			return true;
+		}
+		return json == toml;
+	}
 }
 
 /**

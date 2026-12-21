@@ -149,6 +149,7 @@ class BuildSystemMain {
 		testNativeDependencyScanning();
 		testZigToolchain();
 		testRootPackage();
+		testWorkspaceManifestToml();
 		Sys.println("PASS: build model, executor, fingerprints, target toolchains, demand-driven native outputs, and package discovery");
 	}
 
@@ -2491,6 +2492,129 @@ class BuildSystemMain {
 		];
 		expect(coreWsUnits.length == 1,
 			'WorkspaceBuild.lower must deduplicate shared core CompilationUnit action (got ${coreWsUnits.length})');
+		FileTree.remove(root);
+	}
+
+	static function testWorkspaceManifestToml():Void {
+		var root = temporaryDirectory("workspace-toml");
+		writePackage(Path.join([root, "kit/tests"]), '{"version":1,"package":{"name":"kit-tests"},"entry":"Main"}',
+			["src/Main.hx"]);
+		writePackage(Path.join([root, "sim/tests"]), '{"version":1,"package":{"name":"sim-tests"},"entry":"Main"}',
+			["src/Main.hx"]);
+
+		var tomlPath = Path.join([root, "demo.workspace.toml"]),
+			jsonPath = Path.join([root, "demo.workspace.json"]);
+		var jsonContent = Json.stringify({
+			version: 1,
+			buildDir: "out/ws",
+			format: {indent: "spaces", indentWidth: 2, lineWidth: 100},
+			layering: {layers: [["kit-tests"], ["sim-tests"]], applicationOnly: ["sim-tests"]},
+			projects: [
+				{
+					path: "kit/tests/haxeon.toml",
+					name: "kit",
+					tags: ["fast", "core"],
+					cache: false,
+					inputs: ["../fixtures"],
+					shards: 3
+				},
+				{path: "sim/tests/haxeon.toml"}
+			]
+		});
+		File.saveContent(jsonPath, jsonContent);
+		var migratedToml = build.WorkspaceManifest.migrateToToml(jsonPath, jsonContent);
+		expect(migratedToml.indexOf("version = 1\nbuildDir = \"out/ws\"\n") >= 0
+			&& migratedToml.indexOf("[format]\nindent = \"spaces\"\nindentWidth = 2\nlineWidth = 100\n") >= 0
+			&& migratedToml.indexOf("[layering]\nlayers = [\n  [\"kit-tests\"],\n  [\"sim-tests\"],\n]\napplicationOnly = [\"sim-tests\"]\n")
+			>= 0
+			&& migratedToml.indexOf("[[projects]]\npath = \"kit/tests/haxeon.toml\"\nname = \"kit\"\ntags = [\"fast\", \"core\"]\ncache = false\ninputs = [\"../fixtures\"]\nshards = 3\n")
+			>= 0
+			&& migratedToml.indexOf("[[projects]]\npath = \"sim/tests/haxeon.toml\"\n") >= 0,
+			'migrated workspace TOML must preserve schema in idiomatic TOML:\n$migratedToml');
+		File.saveContent(tomlPath, migratedToml);
+
+		// Equivalence between .workspace.toml and .workspace.json.
+		var fromToml = build.WorkspaceManifest.load(tomlPath),
+			fromJson = build.WorkspaceManifest.load(jsonPath);
+		expect(fromToml.root == fromJson.root && fromToml.buildRoot == fromJson.buildRoot
+			&& fromToml.projects.length == 2 && fromJson.projects.length == 2,
+			"TOML and JSON workspace manifests must produce identical roots and project counts");
+		for (index in 0...2) {
+			var left = fromToml.projects[index], right = fromJson.projects[index];
+			expect(left.name == right.name && left.manifestPath == right.manifestPath
+				&& left.tags.join(",") == right.tags.join(",") && left.cacheTests == right.cacheTests
+				&& left.testInputs.join(",") == right.testInputs.join(",") && left.shards == right.shards,
+				'workspace project $index must match identically between TOML and JSON');
+		}
+		expect(fromToml.projects[0].name == "kit" && fromToml.projects[0].hasTag("core")
+			&& !fromToml.projects[0].cacheTests && fromToml.projects[0].shards == 3
+			&& fromToml.projects[0].testInputs[0] == Path.normalize(Path.join([root, "kit/fixtures"]))
+			&& fromToml.projects[1].name == "sim/tests" && fromToml.projects[1].cacheTests
+			&& fromToml.projects[1].shards == 1,
+			"TOML workspace project fields and defaults must parse accurately");
+
+		// Error cases on .workspace.toml.
+		function expectWorkspaceError(name:String, content:String, expected:String):Void {
+			var badPath = Path.join([root, '$name.workspace.toml']);
+			File.saveContent(badPath, content);
+			var message:Null<String> = null;
+			try {
+				build.WorkspaceManifest.load(badPath);
+			} catch (error:compiler.core.InternalError) {
+				message = error.message;
+			}
+			expect(message != null && message.indexOf(expected) >= 0,
+				'workspace error "$name": expected "$expected", got $message');
+			FileSystem.deleteFile(badPath);
+		}
+		expectWorkspaceError("syntax", "version = [1\n", "Invalid workspace file");
+		expectWorkspaceError("version-missing", '[[projects]]\npath = "kit/tests/haxeon.toml"\n',
+			'must declare "version": 1');
+		expectWorkspaceError("version-float", 'version = 1.5\n[[projects]]\npath = "kit/tests/haxeon.toml"\n',
+			'must declare "version": 1');
+		expectWorkspaceError("no-projects", "version = 1\n", "must list at least one project");
+		expectWorkspaceError("no-path", 'version = 1\n[[projects]]\nname = "kit"\n', 'needs a "path"');
+		expectWorkspaceError("missing-manifest", 'version = 1\n[[projects]]\npath = "ghost/haxeon.toml"\n',
+			"not found");
+		expectWorkspaceError("duplicate-name",
+			'version = 1\n[[projects]]\npath = "kit/tests/haxeon.toml"\nname = "dup"\n[[projects]]\npath = "sim/tests/haxeon.toml"\nname = "dup"\n',
+			'Duplicate workspace project name "dup"');
+		expectWorkspaceError("bad-shards",
+			'version = 1\n[[projects]]\npath = "kit/tests/haxeon.toml"\nshards = 1.5\n',
+			'"shards" must be a whole number of at least 1');
+
+		// WorkspaceManifest.find prefers *.workspace.toml over *.workspace.json, falls back to JSON, and rejects duplicates.
+		expect(build.WorkspaceManifest.find(root) == Path.normalize(tomlPath),
+			"WorkspaceManifest.find must prefer *.workspace.toml over *.workspace.json");
+		FileSystem.deleteFile(tomlPath);
+		expect(build.WorkspaceManifest.find(root) == Path.normalize(jsonPath),
+			"WorkspaceManifest.find must fall back to *.workspace.json");
+		File.saveContent(tomlPath, migratedToml);
+		var secondToml = Path.join([root, "other.workspace.toml"]);
+		File.saveContent(secondToml, migratedToml);
+		var ambiguousError:Null<String> = null;
+		try {
+			build.WorkspaceManifest.find(root);
+		} catch (error:compiler.core.UsageError) {
+			ambiguousError = error.message;
+		}
+		expect(ambiguousError != null && ambiguousError.indexOf("Multiple workspace files") >= 0,
+			'multiple *.workspace.toml files must be a usage error, got $ambiguousError');
+		FileSystem.deleteFile(secondToml);
+
+		// ProjectFormat prefers *.workspace.toml over *.workspace.json in the same directory.
+		File.saveContent(jsonPath,
+			'{"version":1,"projects":[{"path":"kit/tests/haxeon.toml"}],"format":{"indent":"tabs","indentWidth":4,"lineWidth":120}}\n');
+		var formatterConfig = new compiler.formatter.ProjectFormat().forFile(Path.join([root, "Loose.hx"]));
+		expect(!formatterConfig.useTabs && formatterConfig.indentWidth == 2 && formatterConfig.lineWidth == 100,
+			"ProjectFormat must prefer *.workspace.toml over *.workspace.json in the same directory");
+
+		// migrateToToml works without requiring member project files to exist on disk.
+		var offlineJson = '{"version":1,"projects":[{"path":"missing/haxeon.toml","name":"missing"}]}';
+		var offlineToml = build.WorkspaceManifest.migrateToToml("virtual.workspace.json", offlineJson);
+		expect(offlineToml.indexOf("[[projects]]\npath = \"missing/haxeon.toml\"\nname = \"missing\"\n") >= 0,
+			"WorkspaceManifest.migrateToToml must validate schema without requiring disk paths");
+
 		FileTree.remove(root);
 	}
 

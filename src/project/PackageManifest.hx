@@ -597,37 +597,10 @@ class PackageManifest {
 	public static function migrateToToml(path:String, content:String):String {
 		parse(path, content);
 		var raw = decode(path, content), text = toToml(raw), tomlPath = Path.withExtension(path, "toml");
-		if (!sameValue(raw, TomlParser.parse(text)))
+		if (!ManifestSchema.sameValue(raw, TomlParser.parse(text)))
 			throw new InternalError('$path cannot be written as TOML without changing it');
 		parse(tomlPath, text);
 		return text;
-	}
-
-	static function sameValue(json:Dynamic, toml:Dynamic):Bool {
-		if (json is Array) {
-			if (!(toml is Array))
-				return false;
-			var left:Array<Dynamic> = cast json, right:Array<Dynamic> = cast toml;
-			if (left.length != right.length)
-				return false;
-			for (index in 0...left.length)
-				if (!sameValue(left[index], right[index]))
-					return false;
-			return true;
-		}
-		if (ManifestSchema.isObject(json)) {
-			if (!ManifestSchema.isObject(toml))
-				return false;
-			var fields = [for (field in Reflect.fields(json)) if (Reflect.field(json, field) != null) field];
-			if (fields.length != Reflect.fields(toml).length)
-				return false;
-			for (field in fields)
-				if (!Reflect.hasField(toml, field)
-					|| !sameValue(Reflect.field(json, field), Reflect.field(toml, field)))
-					return false;
-			return true;
-		}
-		return json == toml;
 	}
 
 	public static function parse(path:String, content:String):PackageManifest {

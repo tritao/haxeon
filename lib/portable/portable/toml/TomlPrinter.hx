@@ -2,8 +2,9 @@ package portable.toml;
 
 /**
  * Writes the values `TomlParser` reads (and `haxe.Json.parse` gives) as a TOML document. The top-level object's objects become
- * `[section]`s, and an object in a section that holds further objects a `[section.name]`; any other object is an inline table, so
- * `{"dependencies": {"a": {"path": "../a"}}}` prints as `[dependencies]` then `a = { path = "../a" }`.
+ * `[section]`s, an object in a section that holds further objects a `[section.name]`, and a non-empty array of tables
+ * `[[section]]` (or `[[section.name]]`); any other object is an inline table, so `{"dependencies": {"a": {"path": "../a"}}}`
+ * prints as `[dependencies]` then `a = { path = "../a" }`.
  *
  * Keys print in `order` where they are listed there (at any depth), then the rest alphabetically, so the output does not depend on
  * the runtime's field order. TOML has no null: a null field is left out, and a null in an array is an error. An integral float of more
@@ -31,27 +32,55 @@ class TomlPrinter {
 
 	/** The keys of `value` that print as `key = value` lines, then the sections under `path`. */
 	function table(value:Dynamic, path:Array<String>, root:Bool):Void {
-		var names = sortedFields(value), sections = [];
+		var names = sortedFields(value), sections:Array<{name:String, array:Bool}> = [];
 		for (name in names) {
 			var field:Dynamic = Reflect.field(value, name);
 			if (field == null)
 				continue;
 			if (isTable(field) && (root || holdsTable(field)))
-				sections.push(name);
+				sections.push({name: name, array: false});
+			else if (isTableArray(field))
+				sections.push({name: name, array: true});
 			else {
 				output.add(key(name));
 				output.add(" = ");
-				write(field);
+				if (isArrayOfArrays(field))
+					writeMultilineArray(cast field);
+				else
+					write(field);
 				output.add("\n");
 			}
 		}
-		for (name in sections) {
-			var sectionPath = path.concat([name]);
-			if (output.length > 0)
-				output.add("\n");
-			output.add("[" + [for (part in sectionPath) key(part)].join(".") + "]\n");
-			table(Reflect.field(value, name), sectionPath, false);
+		for (section in sections) {
+			var sectionPath = path.concat([section.name]),
+				header = [for (part in sectionPath) key(part)].join(".");
+			if (section.array) {
+				var items:Array<Dynamic> = cast Reflect.field(value, section.name);
+				for (item in items) {
+					if (output.length > 0)
+						output.add("\n");
+					output.add("[[" + header + "]]\n");
+					table(item, sectionPath, false);
+				}
+			} else {
+				if (output.length > 0)
+					output.add("\n");
+				output.add("[" + header + "]\n");
+				table(Reflect.field(value, section.name), sectionPath, false);
+			}
 		}
+	}
+
+	function writeMultilineArray(items:Array<Dynamic>):Void {
+		output.add("[\n");
+		for (item in items) {
+			if (item == null)
+				throw new haxe.Exception("TOML has no null: an array holds one");
+			output.add("  ");
+			write(item);
+			output.add(",\n");
+		}
+		output.add("]");
 	}
 
 	function write(value:Dynamic):Void {
@@ -175,4 +204,28 @@ class TomlPrinter {
 	static function isTable(value:Dynamic):Bool
 		return value != null && Reflect.isObject(value) && !(value is String) && !(value is Array)
 			&& !(value is TomlDateTime);
+
+	static function isTableArray(value:Dynamic):Bool {
+		if (!(value is Array))
+			return false;
+		var items:Array<Dynamic> = cast value;
+		if (items.length == 0)
+			return false;
+		for (item in items)
+			if (!isTable(item))
+				return false;
+		return true;
+	}
+
+	static function isArrayOfArrays(value:Dynamic):Bool {
+		if (!(value is Array))
+			return false;
+		var items:Array<Dynamic> = cast value;
+		if (items.length == 0)
+			return false;
+		for (item in items)
+			if (!(item is Array))
+				return false;
+		return true;
+	}
 }

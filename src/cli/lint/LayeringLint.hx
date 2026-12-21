@@ -8,6 +8,7 @@ import compiler.syntax.Lexer;
 import compiler.syntax.Token;
 import haxe.Json;
 import haxe.io.Path;
+import portable.toml.TomlParser;
 import project.PackageManifest;
 import sys.FileSystem;
 import sys.io.File;
@@ -160,9 +161,12 @@ class LayeringLint {
 
 	/** Gives each unit its layer and returns the `applicationOnly` units; throws on a policy that names a unit wrongly. */
 	function applyPolicy(policyPath:String):Array<LayeringUnit> {
-		var document:Dynamic = try Json.parse(File.getContent(policyPath)) catch (error:haxe.Exception)
-			throw new InternalError('Invalid layering policy $policyPath: $error'),
-			policy:Dynamic = Reflect.field(document, "layering");
+		var document:Dynamic = try {
+			var content = File.getContent(policyPath);
+			WorkspaceManifest.isToml(policyPath) ? TomlParser.parse(content) : Json.parse(content);
+		} catch (error:haxe.Exception)
+			throw new InternalError('Invalid layering policy $policyPath: $error');
+		var policy:Dynamic = Reflect.field(document, "layering");
 		if (policy == null)
 			throw new InternalError('$policyPath has no "layering" key');
 		var layers:Null<Array<Array<String>>> = Reflect.field(policy, "layers"),

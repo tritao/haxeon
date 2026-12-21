@@ -18,13 +18,14 @@ import sys.io.File;
  *   indentWidth = 4
  *   lineWidth = 120
  *
- * (`"format": {"indent": "tabs", "indentWidth": 4, "lineWidth": 120}` in a `.workspace.json` file.)
+ * (`"format": {"indent": "tabs", "indentWidth": 4, "lineWidth": 120}` in a legacy `.workspace.json` file.)
  *
  * The lookup walks up from the file's directory. In each directory a manifest (haxeon.toml) with a `format` section
- * decides; else a workspace file there (`NAME.workspace.json`, as `haxeon workspace --workspace` reads) with one; else the parent
+ * decides; else a workspace file there (`NAME.workspace.toml`, preferring TOML over legacy `NAME.workspace.json`, as
+ * `haxeon workspace --workspace` reads) with one; else the parent
  * directory is asked. So a nested manifest without a `format` section (a package's tests) takes its enclosing project's, and a
  * source in a directory no manifest with a `format` section encloses (a workspace's tools and docs) takes its workspace's. Two
- * workspace files of one directory that give different settings are an error.
+ * workspace files of the same format in one directory that give different settings are an error.
  *
  * Every key is optional. `indentWidth` is the width of one indentation level: the number of spaces, or the columns a tab counts for
  * when lines are measured.
@@ -33,8 +34,11 @@ class ProjectFormat {
 	/** The manifest file name (`haxeon.toml`). */
 	static inline final MANIFEST = "haxeon.toml";
 
-	/** The suffix of a workspace file's name: `materia.workspace.json`. */
-	static inline final WORKSPACE_SUFFIX = ".workspace.json";
+	/** The primary suffix of a workspace file's name: `materia.workspace.toml`. */
+	static inline final WORKSPACE_TOML_SUFFIX = ".workspace.toml";
+
+	/** The legacy JSON suffix of a workspace file's name: `materia.workspace.json`. */
+	static inline final WORKSPACE_JSON_SUFFIX = ".workspace.json";
 
 	/** Directory -> the configuration that applies to files in it, filled as lookups walk up. */
 	final cache = new Map<String, FormatConfig>();
@@ -74,18 +78,25 @@ class ProjectFormat {
 	}
 
 	/**
-	 * The `format` section of the workspace files in `directory`, or null when none has one. Two that differ are an error: which
-	 * one a file follows would depend on the order the directory lists them in.
+	 * The `format` section of the workspace files in `directory`, preferring `*.workspace.toml` over legacy `*.workspace.json`,
+	 * or null when none has one. Two of the active format that differ are an error: which one a file follows would depend on
+	 * the order the directory lists them in.
 	 */
 	static function workspaceFormat(directory:String):Null<FormatConfig> {
 		if (!FileSystem.isDirectory(directory))
 			return null;
 		var names = FileSystem.readDirectory(directory);
 		names.sort(Reflect.compare);
+		var toml = workspaceFormatWithSuffix(directory, names, WORKSPACE_TOML_SUFFIX);
+		return toml != null ? toml : workspaceFormatWithSuffix(directory, names, WORKSPACE_JSON_SUFFIX);
+	}
+
+	static function workspaceFormatWithSuffix(directory:String, names:Array<String>,
+			suffix:String):Null<FormatConfig> {
 		var config:Null<FormatConfig> = null, origin = "";
 		for (name in names) {
 			var path = Path.join([directory, name]);
-			if (!StringTools.endsWith(name, WORKSPACE_SUFFIX) || FileSystem.isDirectory(path))
+			if (!StringTools.endsWith(name, suffix) || FileSystem.isDirectory(path))
 				continue;
 			var found = read(path);
 			if (found == null)
@@ -107,12 +118,11 @@ class ProjectFormat {
 	 * ignored.
 	 */
 	public static function read(manifest:String):Null<FormatConfig> {
-		var raw:Dynamic;
+		var isToml = Path.extension(manifest).toLowerCase() == "toml", raw:Dynamic;
 		try
-			raw = Path.extension(manifest) == "toml"
-				? TomlParser.parse(File.getContent(manifest)) : Json.parse(File.getContent(manifest))
+			raw = isToml ? TomlParser.parse(File.getContent(manifest)) : Json.parse(File.getContent(manifest))
 		catch (error:haxe.Exception)
-			throw new InternalError('$manifest: not valid ${Path.extension(manifest) == "toml" ? "TOML" : "JSON"}: $error');
+			throw new InternalError('$manifest: not valid ${isToml ? "TOML" : "JSON"}: $error');
 		var section:Dynamic = Reflect.field(raw, "format");
 		if (section == null)
 			return null;
