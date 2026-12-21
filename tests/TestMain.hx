@@ -147,10 +147,18 @@ class TestMain {
 		expectCompileError('function main():Int return true >= false ? 42 : 0;',
 			"Comparison requires matching numeric operands");
 		Sys.println("PASS: String ordering accepts matching strings without weakening mixed or boolean ordering");
-		// A type's path is its package and name: a root `Math` beside a module's main type is the standard library's, which
-		// Haxe rejects whether or not anything uses it; one in a package is a different path.
-		expectCompileError('class Math { public static function add(a:Int, b:Int):Int return a + b; } function main():Int return Math.add(20, 22);',
-			"Type name Math is redefined from module Main", true);
+		// A type's path is its package and name: a `std.Math` beside a module's main type is the standard library's, which
+		// Haxe rejects whether or not anything uses it; one in another package is a different path.
+		var redefinedMath = new Compiler("stdlib");
+		redefinedMath.update("std/Main.hx",
+			"package std; class Math { public static function add(a:Int, b:Int):Int return a + b; } function main():Int return Math.add(20, 22);");
+		try {
+			redefinedMath.compile("std.Main");
+			throw 'compiler accepted invalid source; expected "Type name std.Math is redefined from module std.Main"';
+		} catch (error:CompileError) {
+			if (error.diagnostic.message != "Type name std.Math is redefined from module std.Main")
+				throw error;
+		}
 		var packagedMath = new Compiler("stdlib");
 		packagedMath.update("app/Main.hx",
 			"package app; class Math { public static function add(a:Int, b:Int):Int return a + b; } function main():Int return Math.add(20, 22);");
@@ -2424,8 +2432,8 @@ class TestMain {
 		expectUncheckedError('function load():String return "ready"; function consume(value:Dynamic):Void {} function main():Int { var value:Null<String> = null; if (value == null) { try value = load() catch (error:Dynamic) consume(error); } return value.length; }',
 			'Field "length" requires an object');
 		Frontend.compile('function main():Int { while (true) { var value:Int; try { value = 42; } catch (error:Dynamic) { break; } return value; } return 0; }');
-		expectCompileError("class Math { public static function answer():Int return 42; } function main():Int return Math.answer();",
-			"Type name Math is redefined from module Main");
+		expectCompileError("package std; class Math { public static function answer():Int return 42; } function main():Int return Math.answer();",
+			"Type name std.Math is redefined from module Main");
 		Frontend.compile('class Constants { public static inline final ANSWER = 42; static inline final LABEL = "answer"; static final VALUES = new Array<Int>(0); } function main():Int return Constants.ANSWER;');
 		Frontend.compile('typedef Pair = { final left:Int; final right:Int; }; function sum(pair:Pair):Int return pair.left + pair.right; function main():Int return sum({left: 20, right: 22});');
 		Frontend.compile('typedef Entry = {name:String, ?count:Int}; function read(entry:Entry):String return entry.name; function main():Int return 0;');

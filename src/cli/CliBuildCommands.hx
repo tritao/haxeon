@@ -743,8 +743,12 @@ class CliBuildCommands {
 				ProgramProject.directory("hxml", "HAXEON_HXML_CACHE",
 					ContentDigest.makeHex(Bytes.ofString(key)).substr(0, 16)),
 				// A class path holds any package, as Haxe's do, and legacy Haxe CLI invocations enable Haxe 4 compat.
+				// Use a root off-rule instead of per-file ownPaths so the implicit working-directory class path is never walked.
 				PackageManifest.program(main, main, sources, compilation.classPaths, false, compilation.defines,
-					compilation.noInline ? false : null, dependencies, compilation.nullSafety, false, ["haxe"]),
+					compilation.noInline ? false : null, dependencies,
+					[new compiler.NullSafetyRule("",
+					compiler.NullSafetyRule.NullSafetyMode.Off)].concat(compilation.nullSafety),
+					false, ["haxe"], compiler.NullSafetyRule.NullSafetyMode.Strict),
 				output
 			),
 			options = CliBuildOptions.programOptions(compilation.debug ? "development" : "release",

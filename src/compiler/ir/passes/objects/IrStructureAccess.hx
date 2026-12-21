@@ -15,6 +15,7 @@ import compiler.ir.IrPassScratch;
 import compiler.ir.IrRuntimeFailure;
 import compiler.ir.IrTypeIdentity;
 import compiler.ir.IrTypeIds;
+import compiler.ir.IrTypeTools;
 import compiler.ir.IrValueId;
 import compiler.ir.analysis.IrExactValues;
 import compiler.ir.passes.nullability.IrNullableScalarFlow;
@@ -74,6 +75,9 @@ class IrStructureAccess extends IrFunctionPass {
 	/** Whether every access is demoted (the Wasm backend's run), not only those to fields stored otherwise. */
 	final demotesAll:Bool;
 
+	/** Whether Dynamic-to-Array casts in generated structure readers check/retype storage (`TargetProfile.nativeArrayChecks`). */
+	final checkArrayCasts:Bool;
+
 	/**
 	 * The helpers asked for, by `helperKey`: every build asks again for each kept function's, so an ask names no string and the
 	 * names are made once, in `finish`.
@@ -84,8 +88,9 @@ class IrStructureAccess extends IrFunctionPass {
 	var madeAny = false;
 
 	public function new(objects:Array<IrObject>, scratch:IrPassScratch, stageMemos:Null<IrStageMemos>,
-			demotesAll:Bool) {
+			demotesAll:Bool, checkArrayCasts:Bool = true) {
 		this.demotesAll = demotesAll;
+		this.checkArrayCasts = checkArrayCasts;
 		this.objectList = objects;
 		this.stageMemos = stageMemos;
 		this.builder = scratch.bodyBuilder;
@@ -418,7 +423,7 @@ class IrStructureAccess extends IrFunctionPass {
 		for (helper in made)
 			added.push(IrFunctionStages.derived(STAGE, helper.name, this, IrFunctionStages.FROM_NAME, stageMemos,
 				builder, _ -> {
-					var made = byNameHelper(helper.name, helper.write, helper.type);
+					var made = byNameHelper(helper.name, helper.write, helper.type, checkArrayCasts);
 					made.encodedBody();
 					made;
 				}));
@@ -431,7 +436,7 @@ class IrStructureAccess extends IrFunctionPass {
 		return type << 1 | (write ? 1 : 0);
 
 	/** The reader or writer `name` of the field type `type`: a null object fails; any other has its field read or set by name. */
-	static function byNameHelper(name:String, write:Bool, type:IrType):IrFunction {
+	static function byNameHelper(name:String, write:Bool, type:IrType, checkArrayCasts:Bool):IrFunction {
 		var b = new IrBuilder(),
 			receiver = b.argument("receiver", Dyn),
 			field = b.argument("field", Bytes),
@@ -445,8 +450,19 @@ class IrStructureAccess extends IrFunctionPass {
 		if (value != null) {
 			b.call(StdlibNames.DYNAMIC_ACCESS_SET_FIELD, [receiver, field, b.toDyn(value)], Void);
 			b.returnValue(b.constVoid());
-		} else
-			b.returnValue(b.safeCast(b.call(StdlibNames.DYNAMIC_ACCESS_FIELD, [receiver, field], Dyn), type));
+		} else {
+			var read = b.call(StdlibNames.DYNAMIC_ACCESS_FIELD, [receiver, field], Dyn);
+			// IrTargetLowering runs before this stage, so a Dynamic field read as a concrete array must check/retype it here.
+			switch type {
+				case Array(element) if (checkArrayCasts && !IrTypeTools.isDynamic(element)):
+					var typed = b.safeCast(read, type),
+						view = b.safeCast(b.toDyn(typed), Array(Dyn)),
+						checked = b.call("__array_check_cast", [view, b.typeValue(element)], Array(Dyn));
+					b.returnValue(b.safeCast(b.toDyn(checked), type));
+				default:
+					b.returnValue(b.safeCast(read, type));
+			}
+		}
 		return b.finish(name, write ? Void : type,
 			Provider(type,
 			ProviderOperations.detailed(ProviderOperation.StructureAccess, write ? "set" : "get")));

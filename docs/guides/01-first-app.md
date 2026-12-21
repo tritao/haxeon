@@ -53,6 +53,10 @@ ui = { registry = "haxeon", version = "^0.3", platforms = ["linux", "macos", "we
 
 [compatibility]
 haxeon = "^0.3"
+
+[lint]
+preset = "all"
+disable = ["prefer-final"]
 ```
 
 - `entry` is the class whose `main` starts the program, and `sourceRoots` the directories that hold the code.

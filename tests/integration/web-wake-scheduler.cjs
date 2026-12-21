@@ -62,17 +62,18 @@ function start({supported = true, wakeOnDemand = true} = {}) {
     assert.deepEqual(browser.frameStats, {ticks: 1, submissions: 3, presentations: 2});
 
     for (let i = 0; i < 10; i++) browser.host.haxeonWake();
-    assert.equal(browser.microtasks.length, 1, "an event burst should queue one tick");
-    browser.drain();
+    assert.equal(browser.frames.size, 1, "an event burst should queue one frame");
+    browser.frame();
     assert.equal(browser.app.ticks, 2);
 
     browser.app.delay = 0.25;
     browser.host.haxeonWake();
-    browser.drain();
+    browser.frame();
     assert.equal([...browser.timers.values()][0].delay, 250);
     browser.host.haxeonWake();
     assert.equal(browser.timers.size, 0, "native work should interrupt the pending timer");
-    browser.drain();
+    assert.equal(browser.frames.size, 1, "interrupting a timer should schedule a frame");
+    browser.frame();
     assert.equal(browser.app.ticks, 4);
     browser.app.delay = Infinity;
     browser.timer();
@@ -81,7 +82,7 @@ function start({supported = true, wakeOnDemand = true} = {}) {
 
     browser.app.duringTick = () => browser.host.haxeonWake();
     browser.host.haxeonWake();
-    browser.drain();
+    browser.frame();
     assert.equal(browser.frames.size, 1, "a wake during a tick should schedule another frame");
     browser.app.duringTick = null;
     browser.frame();
@@ -90,7 +91,7 @@ function start({supported = true, wakeOnDemand = true} = {}) {
     const wake = browser.host.haxeonWake;
     wake();
     browser.app.status = 2;
-    browser.drain();
+    browser.frame();
     assert.equal(browser.dataset.haxeonApp, "stopped");
     assert.equal(browser.host.haxeonWake, undefined);
     wake();

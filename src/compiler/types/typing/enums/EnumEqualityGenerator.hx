@@ -43,7 +43,8 @@ class EnumEqualityGenerator {
 		return HelperNames.nameOf(REFLECTIVE_PREFIX, type);
 
 	/** Requests the helper comparing values of `type`, and returns the type it is keyed by (see `ValueEqualityGenerator.request`). */
-	public static function request(session:TypingSession, type:CompilerType, span:SourceSpan):CompilerType {
+	public static function request(session:TypingSession, type:CompilerType,
+			span:SourceSpan):CompilerType {
 		type = session.helperType(type);
 		requestNamed(session, session.helperNames.named(EQUALS_PREFIX, type), type, span);
 		return type;
@@ -56,7 +57,8 @@ class EnumEqualityGenerator {
 	 * code asking for them is what puts the enum's values in `Dynamic`, so a warm build asks again exactly when it should; one
 	 * no such operation reaches is dropped from the program.
 	 */
-	public static function requestReflective(session:TypingSession, type:CompilerType, span:SourceSpan):CompilerType {
+	public static function requestReflective(session:TypingSession, type:CompilerType,
+			span:SourceSpan):CompilerType {
 		type = session.helperType(type);
 		// Asked for with the comparison: each build's program-wide requests repeat it.
 		if (requestNamed(session, session.helperNames.named(REFLECTIVE_PREFIX, type), type, span)

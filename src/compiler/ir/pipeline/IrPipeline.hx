@@ -835,7 +835,8 @@ class IrPipeline {
 	 * writers of all, so their checked casts are lowered with the rest.
 	 */
 	static function structureAccess(assembly:IrAssembly, context:IrPipelineContext):IrFunctionPass
-		return new IrStructureAccess(assembly.objects, context.passScratch, context.stageMemos, false);
+		return new IrStructureAccess(assembly.objects, context.passScratch, context.stageMemos, false,
+			context.profile.nativeArrayChecks);
 
 	/** Declares the class id read the type test helpers call, when some were made. */
 	static function classIdNative(assembly:IrAssembly, pass:IrFunctionPass):Void {

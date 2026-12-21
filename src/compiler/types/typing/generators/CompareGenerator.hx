@@ -32,7 +32,8 @@ class CompareGenerator {
 		return HelperNames.nameOf(COMPARE_PREFIX, type);
 
 	/** Requests the helper ordering values of `type`, and returns the type it is keyed by (see `HashGenerator.request`). */
-	public static function request(session:TypingSession, type:CompilerType, span:SourceSpan):CompilerType {
+	public static function request(session:TypingSession, type:CompilerType,
+			span:SourceSpan):CompilerType {
 		type = session.helperType(type);
 		var name = session.helperNames.named(COMPARE_PREFIX, type);
 		session.requestHelper(CompareHelper(name, {type: type, span: span}));

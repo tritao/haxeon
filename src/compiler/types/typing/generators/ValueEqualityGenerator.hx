@@ -35,7 +35,8 @@ class ValueEqualityGenerator {
 	 * reaches closed, since the helper is a unit of its own, as the body being typed represents it (`TypingSession.helperType`).
 	 * Name the helper from that type.
 	 */
-	public static function request(session:TypingSession, type:CompilerType, span:SourceSpan):CompilerType {
+	public static function request(session:TypingSession, type:CompilerType,
+			span:SourceSpan):CompilerType {
 		type = erasedStructs(session, session.helperType(type));
 		var name = session.helperNames.named(PREFIX, type);
 		session.requestHelper(ValueEqualityHelper(name, {type: type, span: span}));

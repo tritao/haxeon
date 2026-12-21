@@ -15,6 +15,7 @@ interface BoundaryBuffers @target("portable-abi32") @library("boundary_buffers")
 HXI
 cat > "$temporary_dir/out-buffer.hx" <<'HX'
 import BoundaryBuffers;
+@:nullSafety(Off)
 function main():Int {
   if (BoundaryBuffers.read_record(null) != 17) return 2;
   var record = new boundary_record();

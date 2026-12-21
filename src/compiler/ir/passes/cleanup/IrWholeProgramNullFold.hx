@@ -10,6 +10,7 @@ import compiler.ir.IrDeclarationEquality;
 import compiler.ir.IrFunction;
 import compiler.ir.IrOpcode;
 import compiler.ir.IrPassScratch;
+import compiler.ir.IrReceiverCheck;
 import compiler.ir.IrTypeIds;
 import compiler.ir.IrTypeTools;
 import compiler.ir.IrValueId;
@@ -441,6 +442,7 @@ class IrWholeProgramNullFold {
 		var sccp = IrSccp.worker();
 		if (IrSccp.mayHaveBodyCandidates(edited) && sccp.analyze(edited) > 0)
 			sccp.apply(edited, scratch);
+		IrReceiverCheckElision.runBody(edited, scratch);
 		IrDeadPureValues.runBody(edited, scratch);
 		round.places.push(place);
 		round.made.push(IrFunction.ofOwnedBody(edited.freeze(kept, scratch.bodyBuilder), fn));
@@ -645,6 +647,13 @@ class IrWholeProgramNullFold {
 				var next = body.nextRow(row), kind = answers.kindOf(body, row);
 				if (kind != FOLD_NONE) {
 					var out = body.output(row), where = body.position(row);
+					if (body.opcode(row) == IrOpcode.FieldGet) {
+						var checked = body.newValue("$receiver-check", body.typeId(Void));
+						body.beginRow();
+						body.pushOperand(body.operand(row, 0));
+						var check = body.endRow(IrOpcode.Call, checked, IrReceiverCheck.symbol(), where);
+						body.linkBefore(b, next, check);
+					}
 					body.beginRow();
 					var replacement = switch kind {
 						case FOLD_BOOL: body.endRow(IrOpcode.ConstBool, out, 0, where);

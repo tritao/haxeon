@@ -49,7 +49,8 @@ class EnumTextGenerator {
 			span)));
 
 	/** Requests the helper printing values of `type`, and returns the type it is keyed by. */
-	static function request(session:TypingSession, type:CompilerType, span:SourceSpan):CompilerType {
+	static function request(session:TypingSession, type:CompilerType,
+			span:SourceSpan):CompilerType {
 		type = session.helperType(type);
 		session.requestHelper(EnumTextHelper(session.helperNames.named(PREFIX, type),
 			{type: type, span: span}));

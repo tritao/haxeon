@@ -952,7 +952,8 @@ class PackageManifest {
 	public static function program(name:String, entry:Null<String>, sources:Array<String>, sourceRoots:Array<String>,
 			scopeSourceRoots:Bool, defines:Array<String>, inlineEnabled:Null<Bool>,
 			dependencies:Map<String, project.sources.PackageSource>, ?nullSafetyRules:Array<NullSafetyRule>,
-			documentationRequired:Bool = false, ?compat:Array<String>):PackageManifest {
+			documentationRequired:Bool = false, ?compat:Array<String>,
+			?nullSafety:NullSafetyMode):PackageManifest {
 		var declared:Map<String, PackageDependency> = [];
 		for (dependency => source in dependencies)
 			declared.set(dependency, new PackageDependency(new PackageId(dependency), source));
@@ -960,7 +961,7 @@ class PackageManifest {
 			defines,
 			"build",
 			declared, null, null, new PackageCompatibility(), inlineEnabled,
-			NullSafetyMode.Off,
+			nullSafety == null ? NullSafetyMode.Off : nullSafety,
 			nullSafetyRules == null ? [] : nullSafetyRules, null, null, null, null, null, null, null,
 			documentationRequired, null, null, compat);
 	}

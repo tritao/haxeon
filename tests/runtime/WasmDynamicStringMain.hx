@@ -9,8 +9,8 @@ class WasmDynamicStringMain {
 	static function main():Void {
 		var compiler = new Compiler("stdlib");
 		compiler.configure("wasm-dynamic-string", "wasm-dynamic-string", ["wasm", "target=wasm32"]);
-		// The program calls a null function on purpose, as DynamicStringMain's does.
-		compiler.options = new CompileOptions({nullSafety: [new NullSafetyRule("", Off)]});
+		// The program calls a null function on purpose, as DynamicStringMain's does, and uses Reflect/Std.
+		compiler.options = new CompileOptions({nullSafety: [new NullSafetyRule("", Off)], compatHaxe: true});
 		var source = File.getContent("tests/fixtures/dynamic-string-methods/Main.hx");
 		for (incremental in [false, true]) {
 			compiler.update("Main.hx", incremental ? StringTools.replace(source, "return 42;", "return 43;") : source);

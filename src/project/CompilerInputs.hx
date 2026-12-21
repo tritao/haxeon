@@ -219,11 +219,16 @@ class CompilerInputs {
 	 * holds however it is compiled. Strict, the default, needs no rule.
 	 */
 	public static function packageRules(resolvedPackage:ResolvedPackage):PackageRules {
-		var paths = ownPaths(resolvedPackage),
-			mode = resolvedPackage.manifest.nullSafety,
+		var mode = resolvedPackage.manifest.nullSafety,
 			nullSafety:Array<NullSafetyRule> = [],
 			localWarnings:Array<compiler.WarningRule> = [],
-			fetchedWarnings:Array<compiler.WarningRule> = [];
+			fetchedWarnings:Array<compiler.WarningRule> = [],
+			needsPaths = mode != NullSafetyMode.Strict
+				|| switch resolvedPackage.source {
+					case Path(_), Workspace(_): resolvedPackage.manifest.warnings.length > 0;
+					case Git(_, _), Registry(_, _, _), Haxelib(_, _): true;
+				},
+					paths = needsPaths ? ownPaths(resolvedPackage) : [];
 		if (mode != NullSafetyMode.Strict)
 			for (path in paths)
 				nullSafety.push(new NullSafetyRule(path, mode));
