@@ -27,10 +27,30 @@ runs:
         HOMEBREW_NO_INSTALL_CLEANUP: "1"
         HOMEBREW_NO_INSTALLED_DEPENDENTS_CHECK: "1"
       run: |
+        mkdir -p "$HOME/.local/bin"
+        echo "$HOME/.local/bin" >> "$GITHUB_PATH"
+        export PATH="$HOME/.local/bin:$PATH"
+        # Fetch prebuilt ripgrep and ninja directly so Intel macOS runners do not compile Rust/C++ from source via Homebrew.
+        if ! command -v rg >/dev/null 2>&1; then
+          rg_arch="$(uname -m)"
+          case "$rg_arch" in
+            arm64) rg_target="aarch64-apple-darwin" ;;
+            *) rg_target="x86_64-apple-darwin" ;;
+          esac
+          rg_tmp="$(mktemp -d)"
+          curl -fsSL "https://github.com/BurntSushi/ripgrep/releases/download/14.1.1/ripgrep-14.1.1-${rg_target}.tar.gz" | tar -xz -C "$rg_tmp"
+          install -m 0755 "$rg_tmp/ripgrep-14.1.1-${rg_target}/rg" "$HOME/.local/bin/rg"
+          rm -rf "$rg_tmp"
+        fi
+        if ! command -v ninja >/dev/null 2>&1; then
+          ninja_tmp="$(mktemp -d)"
+          curl -fsSL -o "$ninja_tmp/ninja.zip" "https://github.com/ninja-build/ninja/releases/download/v1.12.1/ninja-mac.zip"
+          unzip -q "$ninja_tmp/ninja.zip" -d "$ninja_tmp"
+          install -m 0755 "$ninja_tmp/ninja" "$HOME/.local/bin/ninja"
+          rm -rf "$ninja_tmp"
+        fi
         missing=()
         command -v cmake >/dev/null 2>&1 || missing+=(cmake)
-        command -v ninja >/dev/null 2>&1 || missing+=(ninja)
-        command -v rg >/dev/null 2>&1 || missing+=(ripgrep)
         command -v autoconf >/dev/null 2>&1 || missing+=(autoconf)
         command -v automake >/dev/null 2>&1 || missing+=(automake)
         command -v glibtoolize >/dev/null 2>&1 || missing+=(libtool)
