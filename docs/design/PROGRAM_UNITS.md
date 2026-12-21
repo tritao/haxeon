@@ -72,8 +72,8 @@ fails the build.
 replaces them. It must cost no more on a build that cannot lose a unit, and nothing on a no-op.
 
 **The session keeps the last mark.** A build marks afresh only when an edit can unmark something:
-- the sweep's triggers: a module left the program, a declaration other than a body changed, the static extensions or the roots
-  changed, or a changed body names less than its last scan found;
+- the sweep's triggers: a module left the program, the static extensions or the roots changed, or a changed declaration or body no
+  longer gives what it gave first ([REACHABILITY_REUSE.md](REACHABILITY_REUSE.md), 2b to 2d);
 - a unit's record lost a `Unit` read;
 - a unit was removed or invalidated;
 - a specialized owner left the program;

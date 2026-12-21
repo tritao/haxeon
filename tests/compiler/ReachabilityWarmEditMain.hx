@@ -120,6 +120,7 @@ class ReachabilityWarmEditMain {
 			closureJoins(check);
 			declarationsChange(check);
 			classGainsField(check);
+			unitsMarkHolds(check);
 		}
 		if (failures.length > 0)
 			throw failures.join("\n");
@@ -416,6 +417,55 @@ class ReachabilityWarmEditMain {
 		edited("a field of a string", "var note:Null<String>;", 1, 0);
 		edited("a field of an enum", "var held:Null<Shape>;", 0, 1);
 		edited("the field of a string again", "var note:Null<String>;", 0, 1);
+	}
+
+	/**
+	 * A declaration of a class the program creates changes: the mark of the program's units, which records what each created class's
+	 * declaration gave first (`ProgramUnits.declare`), holds while the declaration still gives it, and is made afresh when a member,
+	 * an initializer or a base is gone. Each warm module is a fresh build's, and checking reuse marks afresh and compares.
+	 */
+	static function unitsMarkHolds(check:Bool):Void {
+		var base = "class Base { public function new() {} public function name():Int return 3; }",
+			plain = "class Item extends Base { public var x:Int; public function new(x:Int) { super(); this.x = x; } "
+				+ "public function twice():Int return x * 2; }",
+			files = [
+				"Base.hx" => base,
+				"Item.hx" => plain,
+				"Main.hx"
+					=> "class Main { static function main():Int { var item = new Item(4); return item.twice() + item.name(); } }"
+			],
+			session = newCompiler(files, check);
+		session.compile("Main");
+		var scope = session.sessionScope;
+		function edited(label:String, path:String, text:String, holds:Null<Bool>):Void {
+			var before = scope.programUnits?.givers;
+			files.set(path, text);
+			session.update(path, text);
+			var warm = session.compile("Main").artifact.hashLink().hashLinkBytes().flatten(),
+				fresh = newCompiler(files, false).compile("Main").artifact.hashLink().hashLinkBytes().flatten();
+			if (warm.compare(fresh) != 0)
+				throw '$label: the warm module differs from a fresh one';
+			var after = scope.programUnits?.givers;
+			if (holds != null && (before != null && after == before) != holds)
+				throw '$label${check ? ", checked" : ""}: the mark of the program\'s units was ${holds ? "made afresh" : "kept"}';
+		}
+		var noted = StringTools.replace(plain, "public var x:Int;", "public var x:Int; public var note:Null<String>;");
+		edited("a field", "Item.hx", noted, true);
+		edited("the field gone", "Item.hx", plain, true);
+		edited("a method", "Item.hx", StringTools.replace(plain, "return x * 2; }",
+			"return x * 2; public function thrice():Int return x * 3; }"), null);
+		edited("the method gone", "Item.hx", plain, false);
+		edited("a static field with an initializer", "Item.hx",
+			StringTools.replace(plain, "public var x:Int;", "public var x:Int; static var made:Int = 7;"), null);
+		edited("the static field gone", "Item.hx", plain, false);
+		edited("a field with an initializer", "Item.hx",
+			StringTools.replace(plain, "public var x:Int;", "public var x:Int; var made:Int = 7;"), null);
+		edited("the initializer gone", "Item.hx",
+			StringTools.replace(plain, "public var x:Int;", "public var x:Int; var made:Null<Int>;"), false);
+		edited("the field without it gone", "Item.hx", plain, true);
+		edited("another base", "Item.hx",
+			StringTools.replace(plain, "return x * 2; }", "return x * 2; public function name():Int return 5; }")
+			.split(" extends Base").join("").split("super(); ").join(""), false);
 	}
 
 	static function newCompiler(files:Map<String, String>, check:Bool):Compiler {

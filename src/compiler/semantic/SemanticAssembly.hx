@@ -170,10 +170,10 @@ typedef SemanticAssemblyResult = {
 	final namedLess:Bool;
 
 	/**
-	 * Whether a declaration the demand walk follows changed though the walk was kept (`DemandedBodies.followAgain`): what the
-	 * program's units give of declarations is not in the record of their mark, which is made afresh (`ProgramUnits`).
+	 * The modules a declaration the demand walk follows changed in though the walk was kept (`DemandedBodies.followAgain`), whose
+	 * classes the mark of the program's units follows again too (`ProgramUnits.declareAgain`).
 	 */
-	final declarationsFollowedAgain:Bool;
+	final declarationsFollowedAgain:Array<String>;
 
 	/**
 	 * With `--check-reuse`, when `wholeReach` is null: everything the program reaches all the same, from which the prune checks that
@@ -277,7 +277,7 @@ class SemanticAssembly {
 			selected: [],
 			wholeReach: null,
 			knownReach: null,
-			declarationsFollowedAgain: false,
+			declarationsFollowedAgain: [],
 			namedLess: false,
 			checkedReach: null,
 			invalidations: keepInvalidations ? result.invalidations : [],
@@ -1625,7 +1625,7 @@ class SemanticAssembly {
 		// bodies also name less walks whole.
 		var heldGivers = givers != null && !reachMayDrop
 			&& DemandedBodies.holdsAfter(givers, walk, invalid) ? givers : null;
-		// So does one that changed a declaration: the units are then marked afresh (`ProgramUnits`), which needs all the program
+		// So does one that changed a declaration: the units may then be marked afresh (`ProgramUnits`), which needs all the program
 		// reaches to tell which library bodies stay.
 		if ((namedLess || declarationsAgain.length > 0) && heldGivers == null)
 			reachMayDrop = true;
@@ -2094,7 +2094,7 @@ class SemanticAssembly {
 			wholeReach: wholeReach,
 			knownReach: knownReach,
 			namedLess: namedLess && wholeReach == null,
-			declarationsFollowedAgain: declarationsAgain.length > 0 && wholeReach == null,
+			declarationsFollowedAgain: wholeReach == null ? declarationsAgain : [],
 			checkedReach: checkedReach,
 			invalidations: invalidationReasons == null ? [] : orderedInvalidations(invalidationReasons),
 			entryPoint: entryPoint,

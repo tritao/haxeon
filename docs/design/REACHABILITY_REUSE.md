@@ -1,6 +1,6 @@
 # Keeping reachability walks across edits
 
-Status: steps 1 to 3 done; a declaration edit still marks the program's units afresh (2c). What each walk follows is in [REACHABILITY_WALK.md](REACHABILITY_WALK.md),
+Status: steps 1 to 3 done. What each walk follows is in [REACHABILITY_WALK.md](REACHABILITY_WALK.md),
 [DEMAND_TYPING.md](DEMAND_TYPING.md) and [PROGRAM_UNITS.md](PROGRAM_UNITS.md). This note is about how a session keeps their results.
 
 ## The problem
@@ -59,7 +59,7 @@ than before. Both walks now keep what gave each edge first (`EdgeGivers`), made 
 keeps the walk when it still names each thing it named first and the walk reached nothing the record did not. The program then reaches
 what the record's walk reached, which also tells `ProgramUnits` which library bodies stay roots. `ProgramUnits` takes an edge as a unit
 or a created class; a unit followed again that still gives each edge it gave first keeps the mark extended instead of marking afresh.
-What else each walk reads is unchanged: a declaration change, a module leaving, changed static extensions or demand roots still walk
+What else each walk reads is unchanged: a declaration change (until 2c and 2d), a module leaving, changed static extensions or demand roots still walk
 afresh, and a unit that only typed code roots (a specialization asked for in this build) is a root of that build alone, so a record is
 kept only when such roots find nothing the lasting roots did not.
 
@@ -72,7 +72,17 @@ class of a library, a static initializer). A build that changed a module's decla
 (`DemandedBodies.followAgain`), with the module's functions the record followed, whose unqualified names mean what the module now
 declares. It keeps the result while nothing the record followed is gone, each changed giver still gives what it gave first, and the
 build reached nothing the record did not; else it walks whole, as it does when a library declares a function it did not, which no
-recorded edge leads to. `ProgramUnits` still marks afresh after a declaration edit, reading what the kept walk reached.
+recorded edge leads to.
+
+**2d. The program's units hold across a declaration edit (done).** What marks a created class's members is its declaration, not the
+unit that creates it, so the record names the class as their giver: its instance initializers, constructor, methods and base
+(`ProgramUnits.declare`). An edit the demand walk was kept through follows again the created classes of the modules it changed, and
+every specialized owner, and the mark stands while each still gives what it gave first. A field's initializer is a root by its
+declaration alone, which no giver records, so the mark is made afresh when a changed module no longer makes one a root or no longer
+declares a unit of the mark (`lostRoot`). A declaration that adds a unit extends the mark without a record, as a body does, and the
+next edit marks afresh.
+
+Adding a field without an initializer to a class 3,000 units use spends 62 ms publishing the program where it spent 173 ms.
 
 **3. The walks over IR go on with what an edit adds (done).** A walk hands `IrWalkMemo` a function that goes on from where it ended
 (`end`). When a program only adds to what the walk read, the memo calls it with what is new (`IrWalkGrowth`): the functions and classes

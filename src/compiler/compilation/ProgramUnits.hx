@@ -143,8 +143,8 @@ typedef ProgramUnitsBuild = {
 	/** Whether a changed body names less though the demand walk was kept (`SemanticAssemblyResult.namedLess`). */
 	final namedLess:Bool;
 
-	/** Whether a declaration changed though the demand walk was kept (`SemanticAssemblyResult.declarationsFollowedAgain`). */
-	final declarationsFollowedAgain:Bool;
+	/** The modules a declaration changed in though the demand walk was kept (`SemanticAssemblyResult.declarationsFollowedAgain`). */
+	final declarationsFollowedAgain:Array<String>;
 
 	/**
 	 * With `--check-reuse`, when `wholeReach` is null: what a whole-program demand walk reaches
@@ -177,7 +177,8 @@ typedef ProgramUnitsBuild = {
  * Adding units and edges cannot take a unit out, so a build that can lose none extends the last build's mark from what it typed and
  * recorded; one that can (`lost`) marks afresh. A marking afresh notes what gave each edge first (`EdgeGivers`, an edge being a unit
  * or a created class), and while the mark holds that record, a unit followed again that still gives each edge it gave first takes
- * nothing out, whatever else it stopped giving (docs/design/REACHABILITY_REUSE.md). `--check-reuse` marks afresh in every build and
+ * nothing out, whatever else it stopped giving (docs/design/REACHABILITY_REUSE.md). A created class's declaration gives edges too
+ * (`declare`), so a class of a module whose declarations changed is followed again the same way. `--check-reuse` marks afresh in every build and
  * compares.
  */
 class ProgramUnits {
@@ -228,7 +229,7 @@ class ProgramUnits {
 	/** What gave each edge first, which a marking afresh notes; null for one that does not, and for an extension. */
 	final recording:Null<EdgeGivers>;
 
-	/** The unit whose edges are being followed, `""` for a root or a created class's declaration. */
+	/** The unit whose edges are being followed, or the created class (`DECLARED`); `""` for a root. */
 	var giving = "";
 
 	/**
@@ -249,6 +250,9 @@ class ProgramUnits {
 	static inline final UNITS = "";
 
 	static inline final CLASSES = "class";
+
+	/** Before a created class's name in the giver its declaration is: no unit's name holds a space. */
+	static inline final DECLARED = "class ";
 
 	function new(build:ProgramUnitsBuild, last:Null<ProgramUnitsMark>, builtMap:Map<String, Bool>,
 			reach:Null<Map<String, Bool>>, records:Bool) {
@@ -371,19 +375,24 @@ class ProgramUnits {
 							marker.live(name, state);
 					}
 			}
+		marker.declareAgain();
 		marker.run();
 		return marker.keptFirsts ? marker.made(true) : null;
 	}
 
 	/**
-	 * Whether the build can have taken out a unit of the last mark: the program reaches less, a declaration changed, a changed body names less while the mark
-	 * holds no record of what gave each edge first (`ProgramUnitsMark.givers`), a module left the build, a specialized
+	 * Whether the build can have taken out a unit of the last mark: the program reaches less, a declaration changed or a changed body
+	 * names less while the mark holds no record of what gave each edge first (`ProgramUnitsMark.givers`), a changed declaration no
+	 * longer makes a unit a root (`lostRoot`), a module left the build, a specialized
 	 * owner is gone, a set-up unit that is no root by itself is no longer asked for, a unit of the mark is stale or lost its record,
 	 * a record lost a `Unit` read, or a unit typed again no longer made something of the mark it made before. A unit without a fact
 	 * counts when something was made for it.
 	 */
 	static function lost(build:ProgramUnitsBuild, last:ProgramUnitsMark, built:Map<String, Bool>):Bool {
-		if (build.wholeReach != null || build.declarationsFollowedAgain || build.namedLess && last.givers == null)
+		var declarationsChanged = build.declarationsFollowedAgain.length > 0;
+		if (build.wholeReach != null || (declarationsChanged || build.namedLess) && last.givers == null)
+			return true;
+		if (declarationsChanged && lostRoot(build, last))
 			return true;
 		if (built != last.builtSet)
 			for (module in last.built)
@@ -474,6 +483,27 @@ class ProgramUnits {
 					&& fn.originKind != FunctionOriginKind.Specialization && counts(child, state))
 					return true;
 			}
+		}
+		return false;
+	}
+
+	/**
+	 * Whether a module whose declarations changed no longer declares a unit of the last mark, or no longer makes one a root that no
+	 * record tells the reason of: a field's initializer. What asked for the module's other units still does, or is a giver
+	 * (`ProgramUnitsMark.givers`).
+	 */
+	static function lostRoot(build:ProgramUnitsBuild, last:ProgramUnitsMark):Bool {
+		var changed = [for (module in build.declarationsFollowedAgain) module => true],
+			facts = build.session.declarationFacts;
+		for (id in 0...facts.resultLimit) {
+			var record = last.hasId(id) ? facts.unitRecord(id) : null;
+			if (record == null || !changed.exists(record.module))
+				continue;
+			var name = facts.name(id);
+			if (compiler.semantic.InitializerUnit.ownerClass(name) != null
+				? !root(build, name, build.session.modules.get(record.module), null, null)
+				: !compiler.semantic.GeneratedNames.isSpecialization(name) && !build.owners.exists(name))
+				return true;
 		}
 		return false;
 	}
@@ -736,46 +766,91 @@ class ProgramUnits {
 		unitNotesChanged = true;
 	}
 
-	/**
-	 * Marks a created class and its base chain: its constructor, all declared methods, and its instance field initializers. What it
-	 * marks is the declaration's, which only a marking afresh decides again, not the edges of the unit that creates the class.
-	 */
+	/** Marks a created class and its base chain, each by what its declaration gives (`declare`), not the unit that creates it. */
 	function create(name:String):Void {
-		var record = recording, units = givesUnits, classes = givesClasses, giver = giving;
-		if (record != null)
-			record.take(CLASSES, name, giver);
+		var units = givesUnits, classes = givesClasses, giver = giving;
 		if (classes != null)
 			classes.set(name, true);
-		giving = "";
 		givesUnits = null;
 		givesClasses = null;
-		createChain(name);
+		var current:Null<String> = name, seen = 0;
+		while (current != null) {
+			if (recording != null)
+				recording.take(CLASSES, current, giving);
+			if (created.exists(current) || seen++ >= 64)
+				break;
+			created.set(current, true);
+			if (recording != null)
+				recording.types.set(current, true);
+			giving = DECLARED + current;
+			current = declare(current);
+		}
 		giving = giver;
 		givesUnits = units;
 		givesClasses = classes;
 	}
 
-	function createChain(name:String):Void {
-		var current:Null<String> = name, seen = 0;
-		while (current != null && !created.exists(current) && seen++ < 64) {
-			created.set(current, true);
-			var typedClass = typedClassOf(current);
-			if (typedClass != null)
-				for (field in typedClass.fields)
-					if (!field.isStatic && field.initializer != null)
-						live(compiler.semantic.InitializerUnit.of(current, field.name), null);
-			var declaration = classOf(current);
-			if (declaration == null)
+	/** Marks what the declaration of the created class `name` gives: its instance field initializers, constructor and methods. Its base. */
+	function declare(name:String):Null<String> {
+		var typedClass = typedClassOf(name);
+		if (typedClass != null)
+			for (field in typedClass.fields)
+				if (!field.isStatic && field.initializer != null)
+					live(compiler.semantic.InitializerUnit.of(name, field.name), null);
+		var declaration = classOf(name);
+		if (declaration == null)
+			return null;
+		// An implicit constructor is derived (`SemanticAssemblyResult.derived`), not among the declared methods.
+		live(name + ".new", null);
+		for (method in declaration.methods)
+			live(name + "." + method.name, null);
+		return switch declaration.base {
+			case NamedType(base), AppliedType(base, _): base;
+			default: null;
+		};
+	}
+
+	/**
+	 * Follows again the classes the last mark's record created whose declaration may have changed: those of the modules a declaration
+	 * changed in, and every specialized owner, whose fields are its generic class's.
+	 */
+	function declareAgain():Void {
+		var held = last == null ? null : last.givers;
+		if (held == null || build.declarationsFollowedAgain.length == 0)
+			return;
+		var changed:Map<String, Bool> = [];
+		for (module in build.declarationsFollowedAgain) {
+			var canonical = build.session.canonicalOf(module);
+			if (canonical == null) {
+				keptFirsts = false;
 				return;
-			// An implicit constructor is derived (`SemanticAssemblyResult.derived`), not among the declared methods.
-			live(current + ".new", null);
-			for (method in declaration.methods)
-				live(current + "." + method.name, null);
-			current = switch declaration.base {
-				case NamedType(base), AppliedType(base, _): base;
-				default: null;
-			};
+			}
+			for (declaration in canonical.classes)
+				changed.set(declaration.name, true);
 		}
+		for (name in held.types.keys())
+			if (changed.exists(name) || compiler.semantic.GeneratedNames.isOwnerSpecialization(name)) {
+				givesUnits = [];
+				givesClasses = [];
+				giving = DECLARED + name;
+				created.set(name, true);
+				var base = declare(name);
+				if (base != null)
+					create(base);
+				checkFirsts(held, DECLARED + name);
+			}
+	}
+
+	/** Ends following `giver` again: whether it still gives each edge it gave first in `held` joins `keptFirsts`. */
+	function checkFirsts(held:EdgeGivers, giver:String):Void {
+		var units = givesUnits, classes = givesClasses;
+		giving = "";
+		givesUnits = null;
+		givesClasses = null;
+		if (units != null && classes != null
+			&& !held.keeps(giver,
+			(context, subject) -> context == CLASSES ? classes.exists(subject) : units.exists(subject)))
+			keptFirsts = false;
 	}
 
 	/**
@@ -812,14 +887,10 @@ class ProgramUnits {
 		while (queue.length > 0) {
 			var name = queue.pop() ?? "";
 			follow(name);
-			var held = last == null ? null : last.givers, units = givesUnits, classes = givesClasses;
+			var held = last == null ? null : last.givers;
+			if (held != null)
+				checkFirsts(held, name);
 			giving = "";
-			givesUnits = null;
-			givesClasses = null;
-			if (held != null && units != null && classes != null
-				&& !held.keeps(name,
-				(context, subject) -> context == CLASSES ? classes.exists(subject) : units.exists(subject)))
-				keptFirsts = false;
 		}
 	}
 
