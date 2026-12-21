@@ -24,7 +24,20 @@ class Schema {
 	public final root:String;
 	final rules:Map<String, BlockRule> = [];
 
-	function new(root:String) this.root = root;
+	final defaults:Null<(Block, String) -> Null<Expression>>;
+
+	function new(root:String, ?defaults:(Block, String) -> Null<Expression>) {
+		this.root = root;
+		this.defaults = defaults;
+	}
+
+	/** Derive a contract with contextual expressions for omitted fields.
+	    Authored fields take precedence. Returning null keeps the static rule. */
+	public function withDefaults(@:escaping resolve:(Block, String) -> Null<Expression>):Schema {
+		final contract = new Schema(root, resolve);
+		for (kind => rule in rules) contract.rules.set(kind, rule);
+		return contract;
+	}
 
 	public function rule(kind:String):Null<BlockRule> return rules.get(kind);
 
@@ -183,7 +196,10 @@ class Schema {
 				return Err('Unknown $prefix.${field.name} at byte ${field.start}');
 			for (name => field in rule.fields) {
 				final key = prefix + "." + name;
-				final expr = node.field(name)?.expression ?? field.fallback;
+				final resolver = defaults;
+				var expr:Null<Expression> = node.field(name)?.expression;
+				if (expr == null && resolver != null) expr = resolver(node, name);
+				if (expr == null) expr = field.fallback;
 				if (expr == null) {
 					if (field.required) return Err('Missing $key');
 					continue;

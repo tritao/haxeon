@@ -86,8 +86,8 @@ class Binding<T> {
 	function defaultReferences(block:Block):Array<String> {
 		final refs:Array<String>= [];
 		final rule = schema.rule(block.kind);
-		if (rule != null) for (name => field in rule.fields)
-			if (field.fallback != null && block.field(name) == null)
+		if (rule != null) for (name in rule.fields.keys())
+			if (block.field(name) == null)
 			for (ref in model.dependencies(path(block) + "." + name)) refs.push(ref);
 		return refs;
 	}
@@ -151,9 +151,9 @@ class Binding<T> {
 				return Err('Ambiguous child binding $prefix.$kind');
 			groups.set(kind, []);
 		}
-		for (name => field in rule.fields) {
+		for (name in rule.fields.keys()) {
 			var json = JsonValue.Null;
-			if (block.field(name) != null || field.fallback != null) {
+			if (model.hasBinding(prefix + "." + name)) {
 				final value = try model.resolve(prefix + "." + name);
 				json = try Hxd.toJson(value, true);
 			}

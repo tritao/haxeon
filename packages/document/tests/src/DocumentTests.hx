@@ -179,3 +179,11 @@ import std.test.Expect;
 	final inlineDoc = Document.parse("X #a {}").unwrap();
 	Expect.equal(inlineDoc.setField(inlineDoc.roots[0], "size", "1").unwrap().source, "X #a { size = 1 }");
 }
+
+@:test function removeAssignment():Void {
+	final doc = Document.parse('room "Café" { width = 2m // keep\n depth = 1m }').unwrap();
+	final field = doc.roots[0].fields[0];
+	final next = doc.removeField(field).unwrap();
+	Expect.equal(next.source, 'room "Café" {  // keep\n depth = 1m }');
+	Expect.that(next.removeField(field).isErr());
+}

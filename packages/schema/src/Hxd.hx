@@ -85,8 +85,8 @@ internal function payload(schema:Schema, source:String, ctx:Context):Result<Json
 	final rule = schema.rule(schema.root);
 	if (rule == null) return Err("Missing root contract");
 	final fields:Array<JsonField> = [];
-	for (name => field in rule.fields) {
-		if (root.field(name) == null && field.fallback == null) continue;
+	for (name in rule.fields.keys()) {
+		if (!model.hasBinding(schema.root + "." + name)) continue;
 		final value = try model.resolve(schema.root + "." + name);
 		fields.push(new JsonField(name, try toJson(value)));
 	}

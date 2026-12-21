@@ -62,6 +62,8 @@ class Evaluator {
 	}
 
 	/** Direct references visited for this binding, in evaluation order. */
+	public function hasBinding(key:String):Bool return bindings.exists(key);
+
 	public function dependencies(key:String):Array<String> return edges.get(key)?.copy() ?? [];
 
 	public function resolve(key:String):Result<Value, String> return lookup(key, 0);

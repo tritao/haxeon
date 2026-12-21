@@ -277,3 +277,24 @@ struct Inputs {
 	Expect.that(valid.value.total == 8);
 	Expect.equal(valid.model.reusedKeys().join(","), "inputs.cost");
 }
+
+@:test function contextualDefaults():Void {
+	final schema = Schema.parse(Embed.text("../../../document/examples/house.schema.hxd")).unwrap();
+	final source = 'Building "Test" #a { width = 8m room "A" #b {} room "B" #c { width = 3m } }';
+	final ctx = new Context();
+	ctx.units.set("mm", {factor: 1.0, dimension: "length"});
+	ctx.units.set("m", {factor: 1000.0, dimension: "length"});
+	final derived = schema.withDefaults((block, name) -> block.kind == "room" && name == "width" ? Path([
+		"building",
+		"width"
+	]) : null);
+	Expect.that(Hxd.bind<BoundHouse>(source, schema, ctx, housePath).isErr());
+	final bound = Hxd.bind<BoundHouse>(source, derived, ctx, housePath).unwrap();
+	Expect.equal(bound.value.room[0].width.amount, 8000.0);
+	Expect.equal(bound.value.room[0].depth.amount, 4000.0);
+	final width = bound.document.roots[0].fields[0];
+	final edit = bound.edit([{field: width, value: Number(9000, "length")}]).unwrap();
+	Expect.equal(edit.value.room[0].width.amount, 9000.0);
+	Expect.equal(edit.value.room[1].width.amount, 3000.0);
+	Expect.that(edit.document.source.contains('room "A" #b {}'));
+}

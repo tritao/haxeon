@@ -96,6 +96,12 @@ class Document {
 		return splice([{start: close, end: close, text: " " + assignment + " "}]);
 	}
 
+	/** Remove one assignment while retaining surrounding comments and whitespace. */
+	public function removeField(field:Field):Result<Document, Problem> {
+		if (fields.get(field.start) != field) return Err(new Problem(field.start, "Stale field"));
+		return splice([{start: field.keyStart, end: field.end, text: ""}]);
+	}
+
 	/** Replace fields atomically. Handles from another parse are stale. */
 	public function edit(changes:Array<{field:Field, text:String}>):Result<Document, Problem> {
 		if (changes.length == 0) return Ok(this);
