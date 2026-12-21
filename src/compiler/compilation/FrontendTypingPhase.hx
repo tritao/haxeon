@@ -253,9 +253,12 @@ class FrontendTypingPhase {
 			}
 			if (keptTyped != null && build.lowerToIr && hasStrippedStaticInitializers(keptTyped.classes)
 				&& hasMissingBootIr(context.state, keptTyped.classes)) {
+				// Typing every declaration again needs the whole program, and a lazy restart holds only the modules it loaded:
+				// assembly keeps a build lazy only while it has the boot IR.
+				if (lazyRestart)
+					throw new InternalError("A lazy restart keeps static initializers whose boot IR is missing");
 				keptTyped = null;
 				unkeptSources = null;
-				lazySlots = null;
 			}
 			var settledLazy = lazyRestart && keptTyped != null && unkeptSources != null
 				&& Maps.isEmpty(unkeptSources) && Maps.isEmpty(selected);

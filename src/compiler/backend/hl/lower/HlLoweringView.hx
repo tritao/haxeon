@@ -110,7 +110,7 @@ class HlLoweringView extends compiler.ir.pipeline.IrFunctionPass.IrFactSource {
 	/** What a lowered function depends on besides the program: the build's settings, as one text. */
 	final settings:String;
 
-	/** Compare the texts of two objects `sameObject` finds the same, and fail if they differ (`--check-reuse`). */
+	/** Compare the texts of two objects, shapes or fields found the same, and fail if they differ (`--check-reuse`). */
 	final checkObjects:Bool;
 
 	/** The fields of the program never null once constructed, by class (`IrNonNullFields`); null when lowering has none. */
@@ -406,7 +406,12 @@ class HlLoweringView extends compiler.ir.pipeline.IrFunctionPass.IrFactSource {
 				return kept.facts.internedAs(IrObjectTools.printBesideFields(after)) == last ? last : last + 1;
 			if (!known || before == null || after == null)
 				return known && before == after ? last : last + 1;
-			return before == after || IrObjectTools.sameBesideFields(before, after) ? last : last + 1;
+			var same = before == after || IrObjectTools.sameBesideFields(before, after);
+			if (same && checkObjects && before != after
+				&& Std.string(IrObjectTools.withFields(before, [])) != Std.string(IrObjectTools.withFields(after, [])))
+				throw new compiler.core
+					.InternalError('--check-reuse: the shape of ${after.name} compares the same as the one lowering read, but is not');
+			return same ? last : last + 1;
 		}
 		if (kind == FIELD) {
 			var fieldAnswers = answers.fields;
@@ -421,7 +426,11 @@ class HlLoweringView extends compiler.ir.pipeline.IrFunctionPass.IrFactSource {
 				return kept.facts.internedAs(IrObjectTools.printField(after)) == last ? last : last + 1;
 			if (!known || before == null || after == null)
 				return known && before == after ? last : last + 1;
-			return before == after || compiler.ir.IrDeclarationEquality.sameField(before, after) ? last : last + 1;
+			var same = before == after || compiler.ir.IrDeclarationEquality.sameField(before, after);
+			if (same && checkObjects && before != after && Std.string(before) != Std.string(after))
+				throw new compiler.core
+					.InternalError('--check-reuse: field $key compares the same as the one lowering read, but is not');
+			return same ? last : last + 1;
 		}
 		if (kind == NON_NULL) {
 			// Compared in place: the names are made only when they changed.
