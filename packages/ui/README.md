@@ -142,6 +142,9 @@ metrics.
 Set `LayoutStyle.wrapMode` to `LayoutWrapMode.Wrap` to flow children onto
 additional rows or columns. `rowGap` and `columnGap` keep the two axes
 unambiguous; wrapping distributes main-axis free space independently per line.
+`LayoutStyle.lineDistribution` shares the room across the flow among the lines,
+with the same policies as `childDistribution`; within its line a child aligns as
+`childAlignX`, `childAlignY` or its own `alignSelfY` say.
 Set `LayoutStyle.alignSelfY` to override the parent cross-axis alignment for an
 individual child; `LayoutSelfAlignment.Baseline` is meaningful in horizontal
 rows.

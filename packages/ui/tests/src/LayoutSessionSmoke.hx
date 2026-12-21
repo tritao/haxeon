@@ -753,6 +753,7 @@ class LayoutSessionSmoke {
 		panelStyle.childAlignY = LayoutAlignmentY.Center;
 		panelStyle.childDistribution = LayoutDistribution.Center;
 		panelStyle.wrapMode = LayoutWrapMode.Wrap;
+		panelStyle.lineDistribution = LayoutDistribution.Center;
 		panelStyle.rowGap = 6.5;
 		panelStyle.columnGap = 4.25;
 		panelStyle.transform = Transform2D.identity().translated(100.0, 20.0);

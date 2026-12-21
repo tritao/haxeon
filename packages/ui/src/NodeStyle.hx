@@ -42,6 +42,9 @@ struct NodeStyle implements Diffable implements Equatable {
 	/** Controls whether children flow onto additional rows or columns. */
 	public var wrapMode:LayoutWrapMode;
 
+	/** How a wrapping flow shares the room its lines leave across it. */
+	public var lineDistribution:LayoutDistribution;
+
 	/** Vertical gap between wrapped rows or grid rows; `childGap` when zero. */
 	public var rowGap:Float;
 
@@ -128,6 +131,7 @@ struct NodeStyle implements Diffable implements Equatable {
 		childDistribution = LayoutDistribution.Start;
 		positioning = LayoutPositioning.Flow;
 		wrapMode = LayoutWrapMode.NoWrap;
+		lineDistribution = LayoutDistribution.Start;
 		rowGap = 0.0;
 		columnGap = 0.0;
 		alignSelfX = LayoutSelfAlignment.Inherit;
@@ -163,6 +167,7 @@ struct NodeStyle implements Diffable implements Equatable {
 			childDistribution = style.childDistribution,
 			positioning = style.positioning,
 			wrapMode = style.wrapMode,
+			lineDistribution = style.lineDistribution,
 			rowGap = style.rowGap,
 			columnGap = style.columnGap,
 			alignSelfX = style.alignSelfX,
@@ -212,6 +217,8 @@ struct NodeStyle implements Diffable implements Equatable {
 			result.positioning = overrides.positioning;
 		if ((set & std.Diff.bit(\LayoutStyle.wrapMode)) != 0)
 			result.wrapMode = overrides.wrapMode;
+		if ((set & std.Diff.bit(\LayoutStyle.lineDistribution)) != 0)
+			result.lineDistribution = overrides.lineDistribution;
 		if ((set & std.Diff.bit(\LayoutStyle.rowGap)) != 0)
 			result.rowGap = overrides.rowGap;
 		if ((set & std.Diff.bit(\LayoutStyle.columnGap)) != 0)

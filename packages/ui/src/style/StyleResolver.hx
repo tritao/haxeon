@@ -89,6 +89,7 @@ internal class StyleResolver {
 	static final LocalGroup3:Int = std.Diff.bit(\LayoutStyle.aspectRatio)
 		| std.Diff.bit(\LayoutStyle.positioning)
 		| std.Diff.bit(\LayoutStyle.wrapMode)
+		| std.Diff.bit(\LayoutStyle.lineDistribution)
 		| std.Diff.bit(\LayoutStyle.rowGap)
 		| std.Diff.bit(\LayoutStyle.columnGap)
 		| std.Diff.bit(\LayoutStyle.alignSelfX)
@@ -633,6 +634,8 @@ internal class StyleResolver {
 			if ((fields & std.Diff.bit(\LayoutStyle.positioning)) != 0) hash = mix(hash,
 				Hashing.hash(local.positioning));
 			if ((fields & std.Diff.bit(\LayoutStyle.wrapMode)) != 0) hash = mix(hash, Hashing.hash(local.wrapMode));
+			if ((fields & std.Diff.bit(\LayoutStyle.lineDistribution)) != 0) hash = mix(hash,
+				Hashing.hash(local.lineDistribution));
 			if ((fields & std.Diff.bit(\LayoutStyle.rowGap)) != 0) hash = mix(hash, Hashing.hash(local.rowGap));
 			if ((fields & std.Diff.bit(\LayoutStyle.columnGap)) != 0) hash = mix(hash,
 				Hashing.hash(local.columnGap));
@@ -731,6 +734,8 @@ internal class StyleResolver {
 			if ((fields & std.Diff.bit(\LayoutStyle.positioning)) != 0
 				&& a.positioning != b.positioning) return false;
 			if ((fields & std.Diff.bit(\LayoutStyle.wrapMode)) != 0 && a.wrapMode != b.wrapMode) return false;
+			if ((fields & std.Diff.bit(\LayoutStyle.lineDistribution)) != 0
+				&& a.lineDistribution != b.lineDistribution) return false;
 			if ((fields & std.Diff.bit(\LayoutStyle.rowGap)) != 0 && !sameExactly(a.rowGap, b.rowGap)) return false;
 			if ((fields & std.Diff.bit(\LayoutStyle.columnGap)) != 0
 				&& !sameExactly(a.columnGap, b.columnGap)) return false;
@@ -887,6 +892,8 @@ internal class StyleResolver {
 		if ((changed & std.Diff.bit(\LayoutStyle.aspectRatio)) != 0) result.setNumber(StyleProperty.AspectRatio,
 			local.aspectRatio, source);
 		if ((changed & std.Diff.bit(\LayoutStyle.wrapMode)) != 0) result.setWrapMode(local.wrapMode, source);
+		if ((changed & std.Diff.bit(\LayoutStyle.lineDistribution)) != 0)
+			result.setLineDistribution(local.lineDistribution, source);
 		if ((changed & std.Diff.bit(\LayoutStyle.rowGap)) != 0) result.setNumber(StyleProperty.RowGap, local.rowGap,
 			source);
 		if ((changed & std.Diff.bit(\LayoutStyle.columnGap)) != 0) result.setNumber(StyleProperty.ColumnGap,

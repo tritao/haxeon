@@ -247,6 +247,10 @@ class StyleValue {
 	public static function aspectRatio(value:Float):StyleValue
 		return StyleFloatValue(StyleProperty.AspectRatio, value, LengthUnit.Px);
 
+	/** Sets `StyleProperty.LineDistribution`. */
+	public static function lineDistribution(value:LayoutDistribution):StyleValue
+		return StyleScalarValue(StyleProperty.LineDistribution, StyleScalarValue.fromDistribution(value));
+
 	/** Sets `StyleProperty.WrapMode`. */
 	public static function wrapMode(value:LayoutWrapMode):StyleValue
 		return StyleScalarValue(StyleProperty.WrapMode, StyleScalarValue.fromWrapMode(value));
@@ -571,6 +575,7 @@ private class StyleScalarValue extends StyleValue {
 			case DistributionValue: style.setChildDistribution(toDistribution(value), source);
 			case PositioningValue: style.setPositioning(toPositioning(value), source);
 			case WrapModeValue: style.setWrapMode(toWrapMode(value), source);
+			case LineDistributionValue: style.setLineDistribution(toDistribution(value), source);
 			case AlignSelfXValue: style.setAlignSelfX(toAlignSelf(value), source);
 			case AlignSelfYValue: style.setAlignSelfY(toAlignSelf(value), source);
 			case _: throw Exception('Unknown scalar style property ${property.name}');
@@ -582,7 +587,7 @@ private class StyleScalarValue extends StyleValue {
 			case DirectionValue: toDirection(value);
 			case AlignXValue: toAlignX(value);
 			case AlignYValue: toAlignY(value);
-			case DistributionValue: toDistribution(value);
+			case DistributionValue | LineDistributionValue: toDistribution(value);
 			case PositioningValue: toPositioning(value);
 			case WrapModeValue: toWrapMode(value);
 			case AlignSelfXValue | AlignSelfYValue: toAlignSelf(value);

@@ -282,6 +282,11 @@ class StyleBuilder {
 		mark(StyleProperty.Positioning, StyleSource.codeOf(source));
 	}
 
+	internal function setLineDistribution(value:LayoutDistribution, source:Null<StyleSource>):Void {
+		values.node.lineDistribution = value;
+		mark(StyleProperty.LineDistribution, StyleSource.codeOf(source));
+	}
+
 	internal function setWrapMode(value:LayoutWrapMode, source:Null<StyleSource>):Void {
 		values.node.wrapMode = value;
 		mark(StyleProperty.WrapMode, StyleSource.codeOf(source));

@@ -89,6 +89,14 @@ struct LayoutStyle implements Diffable implements Equatable {
 			return wrapMode = value;
 		}
 	}
+	/** How a wrapping flow shares the room its lines leave across it; inside a line, children align as `childAlign` says. */
+	@:nullSafety(Off) public var lineDistribution:LayoutDistribution {
+		get;
+		inline set(value) {
+			assigned |= std.Diff.bit(\LayoutStyle.lineDistribution);
+			return lineDistribution = value;
+		}
+	}
 	/** Vertical gap between wrapped rows or grid rows; `childGap` when zero. */
 	public var rowGap:Float = 0.0 {
 		get;
@@ -302,6 +310,7 @@ struct LayoutStyle implements Diffable implements Equatable {
 		childDistribution = LayoutDistribution.Start;
 		positioning = LayoutPositioning.Flow;
 		wrapMode = LayoutWrapMode.NoWrap;
+		lineDistribution = LayoutDistribution.Start;
 		alignSelfX = LayoutSelfAlignment.Inherit;
 		alignSelfY = LayoutSelfAlignment.Inherit;
 		gridItem = DefaultGridItem;

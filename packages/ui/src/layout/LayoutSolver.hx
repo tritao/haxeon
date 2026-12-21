@@ -2035,7 +2035,7 @@ internal class LayoutSolver {
 		var horizontal = style.direction == LayoutDirection.LeftToRight;
 		var mainGap = gapAlong(box.node, horizontal), crossGap = gapAlong(box.node, !horizontal);
 		var children = box.children;
-		var total = 0.0, currentLine = -1, currentCross = 0.0;
+		var total = 0.0, currentLine = -1, currentCross = 0.0, lines = 0;
 		for (childBox in children) {
 			var childStyle = childBox.node.storedStyle;
 			if (childStyle.positioning == LayoutPositioning.Absolute) {
@@ -2046,14 +2046,16 @@ internal class LayoutSolver {
 					if (currentLine >= 0) total += currentCross + crossGap;
 					currentLine = childBox.line;
 					currentCross = 0.0;
+					lines++;
 				}
 				var size = horizontal ? childBox.height : childBox.width;
 				if (size > currentCross) currentCross = size;
 			}
 		}
 		if (currentLine >= 0) total += currentCross;
-		var crossFree = ((horizontal ? innerHeight : innerWidth) - total).max(0.0);
-		var crossOffset = horizontal ? alignY(style.childAlignY, crossFree) : alignX(style.childAlignX, crossFree);
+		var lineSpread = distribute(style.lineDistribution, lines,
+			((horizontal ? innerHeight : innerWidth) - total).max(0.0));
+		var crossOffset = lineSpread.leading, lineGap = crossGap + lineSpread.gap;
 		var i = 0;
 		while (i < children.length) {
 			if (children[i].node.storedStyle.positioning == LayoutPositioning.Absolute) {
@@ -2100,7 +2102,7 @@ internal class LayoutSolver {
 					}
 				}
 			}
-			crossOffset += cross + crossGap;
+			crossOffset += cross + lineGap;
 			i = j;
 		}
 	}

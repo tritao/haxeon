@@ -35,6 +35,7 @@ internal enum abstract StyleValueKind(Int) {
 	var AlignSelfXValue = 18;
 	var GridValue = 19;
 	var GridItemValue = 20;
+	var LineDistributionValue = 21;
 }
 
 /** Which record of a computed style holds a property's value. */
@@ -55,7 +56,7 @@ internal enum abstract StyleRecord(Int) {
  */
 class StylePropertyBase {
 	/** How many properties there are. */
-	static inline var Count:Int = 61;
+	static inline var Count:Int = 62;
 
 	static var nextSlot:Int = 0;
 
@@ -142,6 +143,7 @@ class StyleTypedProperty<T> extends StylePropertyBase {
 			case DistributionValue: StyleValue.distribution(style.values.node.childDistribution);
 			case PositioningValue: StyleValue.positioning(style.values.node.positioning);
 			case WrapModeValue: StyleValue.wrapMode(style.values.node.wrapMode);
+			case LineDistributionValue: StyleValue.lineDistribution(style.values.node.lineDistribution);
 			case AlignSelfXValue: StyleValue.alignSelfX(style.values.node.alignSelfX);
 			case AlignSelfYValue: StyleValue.alignSelfY(style.values.node.alignSelfY);
 			case GridValue: StyleValue.grid(style.values.node.grid);
@@ -162,6 +164,7 @@ class StyleTypedProperty<T> extends StylePropertyBase {
 			case DistributionValue: StyleValue.distribution(builder.values.node.childDistribution);
 			case PositioningValue: StyleValue.positioning(builder.values.node.positioning);
 			case WrapModeValue: StyleValue.wrapMode(builder.values.node.wrapMode);
+			case LineDistributionValue: StyleValue.lineDistribution(builder.values.node.lineDistribution);
 			case AlignSelfXValue: StyleValue.alignSelfX(builder.values.node.alignSelfX);
 			case AlignSelfYValue: StyleValue.alignSelfY(builder.values.node.alignSelfY);
 			case GridValue: StyleValue.grid(builder.values.node.grid);
@@ -190,6 +193,7 @@ class StyleTypedProperty<T> extends StylePropertyBase {
 				? LayoutPositioning.Absolute : LayoutPositioning.Flow);
 			case WrapModeValue: StyleValue.wrapMode(StyleProperty.WrapMode.defaultValue == LayoutWrapMode.NoWrap
 				? LayoutWrapMode.Wrap : LayoutWrapMode.NoWrap);
+			case LineDistributionValue: StyleValue.lineDistribution(LayoutDistribution.SpaceBetween);
 			case AlignSelfXValue: StyleValue.alignSelfX(LayoutSelfAlignment.Center);
 			case AlignSelfYValue: StyleValue.alignSelfY(LayoutSelfAlignment.Center);
 			case GridValue: StyleValue.grid(GridTemplate.of([GridTrack.fit()]));
@@ -351,6 +355,11 @@ class StyleProperty {
 	public static final WrapMode:StyleTypedProperty<LayoutWrapMode> =
 		StyleTypedProperty<LayoutWrapMode>(WrapModeValue, "wrapMode", StyleRecord.Node,
 		std.Diff.bit(\NodeStyle.wrapMode), LayoutWrapMode.NoWrap, false, StyleImpact.Layout);
+
+	/** How the room across a wrapping flow is shared among its lines. Start by default. */
+	public static final LineDistribution:StyleTypedProperty<LayoutDistribution> =
+		StyleTypedProperty<LayoutDistribution>(LineDistributionValue, "lineDistribution", StyleRecord.Node,
+		std.Diff.bit(\NodeStyle.lineDistribution), LayoutDistribution.Start, false, StyleImpact.Layout);
 
 	/** Space between wrapped lines or grid rows, in logical pixels; `ChildGap` when zero. */
 	public static final RowGap:StyleLengthProperty = StyleLengthProperty("rowGap", \StyleBuilder.values.node.rowGap,
@@ -651,6 +660,7 @@ class StyleProperty {
 			baseProperty(Width), baseProperty(Height), baseProperty(Direction),
 			baseProperty(ChildAlignX), baseProperty(ChildAlignY), baseProperty(ChildDistribution),
 			baseProperty(Positioning), baseProperty(AspectRatio), baseProperty(WrapMode),
+			baseProperty(LineDistribution),
 			baseProperty(RowGap), baseProperty(ColumnGap), baseProperty(AlignSelfX), baseProperty(AlignSelfY),
 			baseProperty(Grid),
 			baseProperty(StyleProperty.GridItem),
