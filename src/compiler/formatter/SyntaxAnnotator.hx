@@ -387,6 +387,9 @@ class SyntaxAnnotator {
 		var before = FormatTokenTools.syntaxKind(tokens[syntaxIndexes[cursor]]);
 		if (before == TokenKind.New)
 			return true;
+		// A function's return type is followed by its body, which may start `x = 1` (`function f():T {`).
+		if (before == TokenKind.Colon && endsFunctionParameters(tokens, syntaxIndexes, cursor - 1))
+			return false;
 		if (before == TokenKind.Identifier || before == TokenKind.Class || before == TokenKind.Struct
 			|| before == TokenKind.Interface || before == TokenKind.Enum || before == TokenKind.Extends
 			|| before == TokenKind.Implements || before == TokenKind.Switch || before == TokenKind.Function
@@ -394,6 +397,40 @@ class SyntaxAnnotator {
 			|| before == TokenKind.For || before == TokenKind.Case)
 			return false;
 		return isTypeIdentifierText(lastIdentifier);
+	}
+
+	/** Whether the `)` at syntax position `close` ends a function's parameter list (`function f<T>(...)`, `function(...)`). */
+	static function endsFunctionParameters(tokens:Array<FormatToken>, syntaxIndexes:Array<Int>, close:Int):Bool {
+		if (close < 0 || FormatTokenTools.syntaxKind(tokens[syntaxIndexes[close]]) != TokenKind.RightParen)
+			return false;
+		var cursor = close, depth = 0;
+		while (cursor >= 0) {
+			var kind = FormatTokenTools.syntaxKind(tokens[syntaxIndexes[cursor]]);
+			if (kind == TokenKind.RightParen)
+				depth++;
+			else if (kind == TokenKind.LeftParen && --depth == 0)
+				break;
+			cursor--;
+		}
+		cursor--;
+		if (cursor >= 0 && FormatTokenTools.syntaxKind(tokens[syntaxIndexes[cursor]]) == TokenKind.Greater) {
+			depth = 0;
+			while (cursor >= 0) {
+				var kind = FormatTokenTools.syntaxKind(tokens[syntaxIndexes[cursor]]);
+				if (kind == TokenKind.Greater)
+					depth++;
+				else if (kind == TokenKind.Less && --depth == 0)
+					break;
+				cursor--;
+			}
+			cursor--;
+		}
+		if (cursor < 0)
+			return false;
+		var kind = FormatTokenTools.syntaxKind(tokens[syntaxIndexes[cursor]]);
+		return kind == TokenKind.Function
+			|| ((kind == TokenKind.Identifier || kind == TokenKind.New) && cursor >= 1
+			&& FormatTokenTools.syntaxKind(tokens[syntaxIndexes[cursor - 1]]) == TokenKind.Function);
 	}
 
 	static function isTypeIdentifierText(name:Null<String>):Bool {

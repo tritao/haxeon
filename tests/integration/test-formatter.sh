@@ -30,6 +30,9 @@ fi
 # A constructor's first assignment starts a statement. An initializer follows a type name.
 constructor=$(printf '%s\n' 'class A { function new() { x = 1; y = 2; } }' | "$cli" fmt --stdin)
 [[ "$constructor" == *$'function new() {\n    x = 1;\n    y = 2;'* ]]
+# So does the first assignment of a function whose return type is a type name.
+returning=$(printf '%s\n' 'class A { function with<T>(v:T):A { x = 1; return this; } }' | "$cli" fmt --stdin)
+[[ "$returning" == *$'function with<T>(v:T):A {\n    x = 1;\n    return this;'* ]]
 initializer=$(printf '%s\n' 'function f() { return new A(1) { x = 1 }; }' | "$cli" fmt --stdin)
 [[ "$initializer" == *'new A(1) {x = 1};'* ]]
 
