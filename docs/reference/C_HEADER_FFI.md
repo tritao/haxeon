@@ -243,10 +243,11 @@ and what a failure throws are language-facing policy, not ABI facts.
 
 Bridgeable functions are projected into a generated Haxe module named
 after the HXI interface. The initial projection accepts 8/16/32-bit integers,
-64-bit integers, `float`, `double`, pointers, and `void` results. Unsupported
-declarations such as by-value aggregates remain available in the raw ABI model
-but are omitted from the source module until their Haxe representation is
-defined.
+64-bit integers, `float`, `double`, pointers, and `void` results. Structures
+passed and returned by value are projected too, through libffi aggregate
+descriptors (see the structure section below). Declarations the projection
+cannot represent remain available in the raw ABI model but are omitted from the
+source module.
 
 Each projected function carries private `@:cNative(library, symbol, signature)`
 metadata. The typer preserves that descriptor and emits a dedicated
