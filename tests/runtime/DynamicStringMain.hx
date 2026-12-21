@@ -31,7 +31,7 @@ class DynamicStringMain {
 
 	static function configured():Compiler {
 		var compiler = new Compiler("stdlib");
-		compiler.options = new CompileOptions({nullSafety: [new NullSafetyRule("", Off)]});
+		compiler.options = new CompileOptions({compatHaxe: true, nullSafety: [new NullSafetyRule("", Off)]});
 		return compiler;
 	}
 

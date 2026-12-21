@@ -19,7 +19,7 @@ class LiveObjectLayoutMain {
 		migratesWhileThreadsRun();
 		refuses("a field changes type", edited(),
 			edit("ticks:Int = 100", "ticks:Float = 100.0", "ticks++;", "ticks += 1.0;", "return total + ticks;",
-			"return total + Std.int(ticks);"), ObjectFieldTypeChanged("App.ticks"));
+			"return total + Math.trunc(ticks);"), ObjectFieldTypeChanged("App.ticks"));
 		refuses("an added method overrides another added one", original(),
 			added("Base", "public function label():Int return 1;")
 			.split("class Widget extends Base {\n")
@@ -90,7 +90,8 @@ class LiveObjectLayoutMain {
 			+ "  return tick();\n"
 			+ "}\n"
 			+ "function reflected():Int {\n"
-			+ "  var value:Null<Int> = Reflect.field(App.current, \"ticks\");\n"
+			+ "  var current:Dynamic = App.current;\n"
+			+ "  var value:Null<Int> = current.ticks;\n"
 			+ "  return value == null ? -1 : value;\n"
 			+ "}\n";
 
@@ -257,7 +258,7 @@ class LiveObjectLayoutMain {
 	 */
 	static function migratesWhileThreadsRun():Void {
 		function source(field:String, check:String):String
-			return "import std.thread.Thread;\n"
+			return "import std.thread.Thread;\nimport std.time.Clock;\n"
 				+ "class Item {\n  public var value:Int;\n" + field
 				+ "  public function new(value:Int) this.value = value;\n"
 				+ "  public function check():Int " + check + "\n}\n"
@@ -270,13 +271,13 @@ class LiveObjectLayoutMain {
 				+ "      var checkOf:Item->Int = Work.check;\n      var makeOf:Int->Item = Work.make;\n      var fresh = [for (i in 0...2000) makeOf(i)];\n"
 				+ "      for (item in Work.kept) Work.unsetMade += checkOf(item);\n"
 				+ "      for (item in Work.lasting) Work.unset += checkOf(item);\n"
-				+ "      Work.kept = fresh;\n      Work.rounds++;\n    }\n    } catch (error:Dynamic) {\n      Work.failure = Std.string(error);\n    }\n"
+				+ "      Work.kept = fresh;\n      Work.rounds++;\n    }\n    } catch (error:Dynamic) {\n      Work.failure = '' + error;\n    }\n"
 				+ "    Work.done = true;\n  });\n"
-				+ "  while (Work.rounds < 10) Sys.sleep(0.001);\n  return 0;\n}\n"
+				+ "  while (Work.rounds < 10) Clock.sleep(0.001);\n  return 0;\n}\n"
 				+ "function rounds():Int return Work.done ? -1 : Work.rounds;\n"
 				+ "function failure():String return Work.failure;\n"
 				+ "function unsetMade():Int return Work.unsetMade;\n"
-				+ "function finish():Int {\n  Work.stop = true;\n  while (!Work.done) Sys.sleep(0.001);\n  return Work.unset;\n}\n"
+				+ "function finish():Int {\n  Work.stop = true;\n  while (!Work.done) Clock.sleep(0.001);\n  return Work.unset;\n}\n"
 				+ "function main():Int return 0;\n";
 		var without = source("", "return 0;"),
 			// A slow initializer on many objects keeps the migration long enough for an unsynchronized worker to see it.

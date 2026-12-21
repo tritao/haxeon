@@ -878,6 +878,7 @@ class DeclarationIndex {
 		}
 	}
 
+	@:processWide("empty method list, never mutated")
 	static final NO_METHODS:Array<AstFunction> = [];
 
 	inline function unchecked(name:String):Bool {

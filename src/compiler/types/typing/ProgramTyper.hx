@@ -2115,6 +2115,7 @@ class ProgramTyper implements DeclarationTypeTable.DeclarationTyping {
 		};
 	}
 
+	@:processWide("empty method list, never mutated")
 	static final NO_METHODS:Array<AstFunction> = [];
 
 	/**

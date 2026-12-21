@@ -372,16 +372,16 @@ class LiveClosureGuardMain {
 	/** A handler only a waiting thread's local holds: deleting it is refused while the thread runs, and patches once it ended. */
 	static function refusesDeletingAHandlerAThreadHolds():Void {
 		function program(handler:Bool):String
-			return "import std.thread.Thread;\n"
+			return "import std.thread.Thread;\nimport std.time.Clock;\n"
 				+ "class Work {\n  public static var ready = false;\n  public static var stop = false;\n"
 				+ "  public static var finished = false;\n  public static var result = 0;\n}\n"
 				+ (handler ? "function handleTick(x:Int):Int return x + 5;\n" : "")
 				+ "function start():Int {\n  Thread.spawn(\"work\", function() {\n"
 				+ (handler ? "    var held:Int->Int = handleTick;\n" : "")
-				+ "    Work.ready = true;\n    while (!Work.stop) Sys.sleep(0.001);\n"
+				+ "    Work.ready = true;\n    while (!Work.stop) Clock.sleep(0.001);\n"
 				+ (handler ? "    Work.result = held(1);\n" : "")
-				+ "    Work.finished = true;\n  });\n  while (!Work.ready) Sys.sleep(0.001);\n  return 0;\n}\n"
-				+ "function finish():Int {\n  Work.stop = true;\n  while (!Work.finished) Sys.sleep(0.001);\n  return Work.result;\n}\n"
+				+ "    Work.finished = true;\n  });\n  while (!Work.ready) Clock.sleep(0.001);\n  return 0;\n}\n"
+				+ "function finish():Int {\n  Work.stop = true;\n  while (!Work.finished) Clock.sleep(0.001);\n  return Work.result;\n}\n"
 				+ "function main():Int return 0;\n";
 		// Built without inlining: the inliner would turn the thread's call through `held` into the handler's body, and the
 		// thread would hold no closure for the guard to find.

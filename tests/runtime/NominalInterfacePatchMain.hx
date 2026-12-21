@@ -24,13 +24,13 @@ class NominalInterfacePatchMain {
 		+ "function scoreOf(reader:Reader):Int return reader.score();\n" // The variable through the interface: a retained object of an earlier load is read and written by name.
 		+ "function countOf(reader:Reader):Int { var before = reader.count; reader.count = before + 1; var after = reader.count; reader.count = before; return after - before == 1 ? before : -1; }\n"
 		+ "function probe(value:Dynamic):Int {\n"
-		+ " if (!Std.isOfType(value, Reader) || !Std.isOfType(value, BaseReader)) return 1;\n"
-		+ " if (Std.isOfType(value, Other)) return 2;\n"
-		+ " var cached:Reader=cast Reflect.field(value,\"saved\"); if (!Std.isOfType(cached,Reader) || !Std.isOfType(cached,BaseReader) || Std.isOfType(cached,Other)) return 4;\n"
+		+ " if (!(value is Reader) || !(value is BaseReader)) return 1;\n"
+		+ " if (value is Other) return 2;\n"
+		+ " var raw:Dynamic=value; var cached:Reader=cast raw.saved; if (!(cached is Reader) || !(cached is BaseReader) || (cached is Other)) return 4;\n"
 		+ " var view:Reader=cast value;\n"
 		+ ' return view.score()==7 && scoreOf(view)==7 && countOf(view)==5 && contractVersion()==$version ? 42 : 3;\n}\n'
 		+ (extra
-		? "function added():Int { var value:Dynamic=new Added(); if (!Std.isOfType(value,Reader) || Std.isOfType(value,Other)) return 1; var view:Reader=cast value; return view.score()==9 && scoreOf(view)==9 && countOf(view)==6?42:2; }\n"
+		? "function added():Int { var value:Dynamic=new Added(); if (!(value is Reader) || (value is Other)) return 1; var view:Reader=cast value; return view.score()==9 && scoreOf(view)==9 && countOf(view)==6?42:2; }\n"
 		: "") + "function main():Int return probe(make())" + (extra ? "+(added()==42?0:10)" : "") + ";\n";
 	static function main():Void {
 		var compiler = configuredCompiler();
@@ -77,7 +77,7 @@ class NominalInterfacePatchMain {
 		changedCompiler.update("Contract.hx", contract(4).split("score():Int").join("score(extra:Int):Int"));
 		changedCompiler.update("Main.hx",
 			source(true, 4).split("score():Int").join("score(extra:Int):Int").split(".score()").join(".score(0)")
-			+ "function reject(value:Dynamic):Int return Std.isOfType(value,Reader)?1:42;\n");
+			+ "function reject(value:Dynamic):Int return (value is Reader)?1:42;\n");
 		var incompatible = changedCompiler.compile("Main"),
 			replacement = LoadedModule.load(incompatible.artifact.hashLink().hashLinkBytes().flatten(),
 				incompatible.artifact.hashLink().runtimeIdentity).unwrap();

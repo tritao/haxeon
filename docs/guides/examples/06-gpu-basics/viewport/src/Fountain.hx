@@ -1,4 +1,3 @@
-import haxe.io.Bytes;
 import haxeon.gpu.AttachmentAction;
 import haxeon.gpu.Batch;
 import haxeon.gpu.Buffer;
@@ -13,6 +12,7 @@ import haxeon.gpu.RenderPassDesc;
 import haxeon.gpu.Renderer;
 import haxeon.gpu.Shader;
 import haxeon.gpu.VertexLayout;
+import std.bytes.Bytes;
 
 import shaders.Fountain as Shaders;
 

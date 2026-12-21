@@ -1,4 +1,3 @@
-import haxe.io.Bytes;
 import haxeon.gpu.Buffer;
 import haxeon.gpu.BufferDesc;
 import haxeon.gpu.CommandBuffer;
@@ -11,6 +10,7 @@ import haxeon.gpu.VertexLayout;
 import haxeon.platform.window.FrameTick;
 import haxeon.platform.window.Surface;
 import haxeon.platform.window.SurfaceFrame;
+import std.bytes.Bytes;
 
 import shaders.Particles;
 

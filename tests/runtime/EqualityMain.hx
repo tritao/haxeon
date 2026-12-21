@@ -20,7 +20,7 @@ struct Record implements Equatable {
   public function new(label:String, point:Point) { this.label = label; this.point = point; }
 }
 class Identity { public function new() {} }
-enum Box<T> { Wrap(value:T); Empty; }
+enum Box<T:Equatable> implements Equatable { Wrap(value:T); Empty; }
 function main():Int {
   var first = new Record("arm", new Point(1.0, 2.0));
   var second = new Record("arm", new Point(1.0, 2.0));
@@ -40,7 +40,7 @@ function main():Int {
   var dynamicLeft:Dynamic = [1, 2];
   var dynamicRight:Dynamic = [1, 2];
   if (Equality.equals(dynamicLeft, dynamicRight)) return 8;
-  if (!Type.enumEq(Wrap(2), Wrap(2))) return 9;
+  if (!Equality.equals(Wrap(2), Wrap(2))) return 9;
   var map = new Map<Point, String>();
   map.set(new Point(4.0, 5.0), "point");
   if (map.get(new Point(4.0, 5.0)) != "point") return 10;

@@ -44,7 +44,7 @@ function main():Int {
 	try {
 		var invalid:Array<String> = numbers;
 	} catch (error:Dynamic) {
-		rejected = Std.string(error).indexOf("Array element type mismatch") >= 0;
+		rejected = '$error'.indexOf("Array element type mismatch") >= 0;
 	}
 	if (!rejected)
 		return 8;
@@ -56,7 +56,7 @@ function main():Int {
 	try {
 		var invalid:Array<Base> = children;
 	} catch (error:Dynamic) {
-		rejected = Std.string(error).indexOf("Array element type mismatch") >= 0;
+		rejected = '$error'.indexOf("Array element type mismatch") >= 0;
 	}
 	if (!rejected)
 		return 9;
