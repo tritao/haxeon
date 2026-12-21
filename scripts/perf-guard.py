@@ -829,11 +829,12 @@ SCALING_UNITS = (300, 1200)
 def generated_request(tree, stdlib, verbosity):
     """The request for the generated program at `tree`, from the manifest gen.py writes there, in development mode, the mode
     `haxeon build` asks for."""
-    with open(os.path.join(tree, "haxeon.json")) as source:
-        manifest = json.load(source)
+    with open(os.path.join(tree, "haxeon.toml"), "rb") as source:
+        manifest = tomllib.load(source)
     return cli_request(tree, manifest["package"]["name"], manifest["entry"],
                        [os.path.join(tree, root) for root in manifest["sourceRoots"]], stdlib, "development",
-                       [os.path.join(tree, path) for path in manifest["sources"]], verbosity) + ["--compat=haxe"]
+                       [os.path.join(tree, path) for path in manifest["sources"]], verbosity) + [
+                           f"--compat={layer}" for layer in manifest.get("compat", [])]
 
 
 def generated_program(units, tree, edit=None):

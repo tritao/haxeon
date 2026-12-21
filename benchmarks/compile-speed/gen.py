@@ -236,9 +236,9 @@ class Holder<T> {{
         write(out / f"src/g{g}/Group.hx",
               f"package g{g};\n\nclass Group {{\n\tpublic static function runAll(acc:Int):Int {{\n{body}\t\treturn acc;\n\t}}\n}}\n")
     write(out / "src/Main.hx", haxe_main(len(groups(units))))
-    write(out / "haxeon.json", json.dumps(dict(
-        version=1, package=dict(name="bench"), entry="Main", sources=["src/Main.hx"], sourceRoots=["src"],
-        target="host", defines=[], outputDir="build"), indent=2) + "\n")
+    # The program is written in Haxe, and prints with Sys: the haxe compatibility layer's.
+    write(out / "haxeon.toml", 'version = 1\nentry = "Main"\nsources = ["src/Main.hx"]\nsourceRoots = ["src"]\n'
+          'target = "host"\ncompat = ["haxe"]\noutputDir = "build"\n\n[package]\nname = "bench"\n')
 
 
 
