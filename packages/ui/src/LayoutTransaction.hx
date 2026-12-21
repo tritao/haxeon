@@ -845,7 +845,9 @@ internal class LayoutTransaction {
 	}
 
 	static function validAxis(axis:LayoutAxis):Bool {
-		if (!finite(axis.value) || axis.value < 0.0 || !finite(axis.min) || axis.min < 0.0 || !finite(axis.max)
+		// A grow axis's value is its basis, negative for its content's size.
+		if (!finite(axis.value) || axis.value < 0.0 && axis.sizing != LayoutSizing.Grow || !finite(axis.min)
+			|| axis.min < 0.0 || !finite(axis.max)
 			|| axis.max < 0.0 || !finite(axis.growWeight) || axis.growWeight <= 0.0)
 			return false;
 		if (axis.sizing == LayoutSizing.Percent)

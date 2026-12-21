@@ -510,11 +510,12 @@ private class StyleAxisValue extends StyleValue {
 	public function new(property:StyleAxisProperty, public final value:LayoutAxis, public final unit:LengthUnit) {
 		super(property);
 	}
-	/* The axis's lengths as declared: a fixed size, or the bounds it has. */
+	/* The axis's lengths as declared: a fixed size, or the bounds it has and then a grow basis. */
 	static function axisText(value:LayoutAxis, unit:LengthUnit):String {
 		if (value.sizing == LayoutSizing.Fixed) return StyleValue.lengthText(unit, [value.value]);
-		var bounds = value.max > 0.0 ? [value.min, value.max] : value.min > 0.0 ? [value.min] : [];
-		return bounds.length == 0 ? "" : StyleValue.lengthText(unit, bounds);
+		var lengths = value.max > 0.0 ? [value.min, value.max] : value.min > 0.0 ? [value.min] : [];
+		if (value.sizing == LayoutSizing.Grow && value.value >= 0.0) lengths.push(value.value);
+		return lengths.length == 0 ? "" : StyleValue.lengthText(unit, lengths);
 	}
 	override function writeTo(style:StyleBuilder, source:Null<StyleSource>):Void {
 		style.setAxis(cast property, value, unit == Px ? source : declaredSource(source, axisText(value, unit)));

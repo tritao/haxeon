@@ -2,8 +2,12 @@ import haxeon.ui.LayoutAxis;
 import haxeon.ui.LayoutStyle;
 import haxeon.ui.ResolvedLayoutItem;
 import haxeon.ui.core.RenderNode;
+import std.test.Expect;
 
-/** Flow containers: wrapped lines shared across the flow, each solve retained and checked against a solve from scratch. */
+/**
+ * Flow containers: wrapped lines shared across the flow and growing children's bases, each solve retained and checked
+ * against a solve from scratch.
+ */
 class FlexLayoutTests {
 	/** A left-to-right wrapping row of `width` by `height` holding five 100 by 40 boxes, ids 10 to 14: two lines. */
 	public static function wrappedRow(id:Int, width:Float, height:Float):RenderNode {
@@ -27,6 +31,24 @@ class FlexLayoutTests {
 
 	public static function y(items:Array<ResolvedLayoutItem>, id:Int):Float
 		return GridLayoutTests.item(items, id).y;
+
+	/** A left-to-right row of `width` holding its children. */
+	public static function row(id:Int, width:Float, children:Array<RenderNode>):RenderNode {
+		var row = RenderNode.box(id);
+		var style = row.style;
+		style.width = LayoutAxis.fixed(width);
+		style.direction = LayoutDirection.LeftToRight;
+		row.style = style;
+		for (child in children) row.add(child);
+		return row;
+	}
+
+	/** A box sized along a row by `width`, holding content `contentWidth` wide. */
+	public static function holding(id:Int, width:LayoutAxis, contentWidth:Float):RenderNode {
+		var node = GridLayoutTests.box(id, width, LayoutAxis.fit());
+		node.add(GridLayoutTests.box(id * 10, LayoutAxis.fixed(contentWidth), LayoutAxis.fixed(20)));
+		return node;
+	}
 }
 
 // Lays out through NativeKit UI's layout session; a Wasm test run has no native libraries.
@@ -90,4 +112,61 @@ class FlexLayoutTests {
 	session.dispose();
 	fonts.dispose();
 }
+
+/** Growing children share the room left after their content; from a basis of zero they share the whole row. */
+@:test function growingChildrenStartFromTheirBasis():Void {
+	var fonts = GridLayoutTests.fonts(), session = GridLayoutTests.session(fonts);
+	var fromContent = FlexLayoutTests.row(2, 600, [
+		FlexLayoutTests.holding(3, LayoutAxis.grow(), 50),
+		FlexLayoutTests.holding(4, LayoutAxis.grow(), 200)
+	]);
+	// 350 left after 50 and 200: 175 each.
+	var items = GridLayoutTests.submit(session, GridLayoutTests.rooted(1, fromContent));
+	GridLayoutTests.near(GridLayoutTests.item(items, 3).width, 225, "from content: narrow");
+	GridLayoutTests.near(GridLayoutTests.item(items, 4).width, 375, "from content: wide");
+	var fromZero = FlexLayoutTests.row(2, 600, [
+		FlexLayoutTests.holding(3, LayoutAxis.grow(0, 0, 1, 0), 50),
+		FlexLayoutTests.holding(4, LayoutAxis.grow(0, 0, 1, 0), 200)
+	]);
+	var root = GridLayoutTests.rooted(1, fromZero);
+	items = GridLayoutTests.submit(session, root);
+	GridLayoutTests.near(GridLayoutTests.item(items, 3).width, 300, "from zero: narrow");
+	GridLayoutTests.near(GridLayoutTests.item(items, 4).width, 300, "from zero: wide");
+	// A basis never takes a child below its content's minimum.
+	var wide = fromZero.children[1].children[0];
+	var wideStyle = wide.style;
+	wideStyle.width = LayoutAxis.fixed(450);
+	wide.style = wideStyle;
+	items = GridLayoutTests.submit(session, root);
+	Expect.that(GridLayoutTests.item(items, 4).width >= 449.5, "content minimum kept");
+	GridLayoutTests.near(GridLayoutTests.item(items, 3).width + GridLayoutTests.item(items, 4).width, 600,
+		"row filled");
+	session.dispose();
+	fonts.dispose();
+}
+
+/** A wrapping row breaks its lines at its children's bases, then each line's children grow to fill it. */
+@:test function basesBreakWrappedLines():Void {
+	var fonts = GridLayoutTests.fonts(), session = GridLayoutTests.session(fonts);
+	var gallery = FlexLayoutTests.row(2, 600, [
+		for (i in 0...5) GridLayoutTests.box(10 + i, LayoutAxis.grow(0, 0, 1, 140), LayoutAxis.fixed(20))
+	]);
+	var style = gallery.style;
+	style.wrapMode = LayoutWrapMode.Wrap;
+	gallery.style = style;
+	// Four bases of 140 fit in 600 and grow to 150; the fifth starts a line and takes all of it.
+	var items = GridLayoutTests.submit(session, GridLayoutTests.rooted(1, gallery));
+	GridLayoutTests.near(GridLayoutTests.item(items, 13).x, 450, "fourth on the first line");
+	GridLayoutTests.near(GridLayoutTests.item(items, 13).width, 150, "first line shared");
+	GridLayoutTests.near(GridLayoutTests.item(items, 14).y, 20, "fifth on the second line");
+	GridLayoutTests.near(GridLayoutTests.item(items, 14).width, 600, "second line taken");
+	session.dispose();
+	fonts.dispose();
+}
 #end
+
+/** A basis is a length, scaled with an axis's other lengths; one from content stays so. */
+@:test function basesScaleAsLengths():Void {
+	Expect.that(LayoutAxis.grow(1, 0, 1, 2).scaledLengths(16).value == 32, "basis scaled");
+	Expect.that(LayoutAxis.grow(1).scaledLengths(16).value < 0, "content basis kept");
+}

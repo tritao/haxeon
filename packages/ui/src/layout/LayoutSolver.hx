@@ -1736,7 +1736,7 @@ internal class LayoutSolver {
 			grid.assign(box, horizontal, inner, outer, clips);
 			return;
 		}
-		var used = 0.0, weights = 0.0;
+		var used = 0.0, weights = 0.0, belowMinimum = false;
 		for (childBox in box.children) {
 			var childStyle = childBox.node.storedStyle;
 			var axis = horizontal ? childStyle.width : childStyle.height;
@@ -1761,7 +1761,15 @@ internal class LayoutSolver {
 					default: least.max(fit.min(room));
 				}
 			} else {
-				size = axis.sizing == LayoutSizing.Percent ? inner * axis.value : fit;
+				size = switch axis.sizing {
+					case LayoutSizing.Percent: inner * axis.value;
+					// A grow axis's value is its basis: where it starts, within its maximum; `grow` keeps it to its minimum.
+					case LayoutSizing.Grow if (axis.value >= 0.0): axis.max > 0.0
+						? axis.value.min(axis.max) : axis.value;
+					default: fit;
+				}
+				childBox.growHeld = false;
+				if (axis.sizing == LayoutSizing.Grow && axis.value >= 0.0 && size < least) belowMinimum = true;
 				used += size;
 				if (axis.sizing == LayoutSizing.Grow && axis.growWeight > 0.0 && (axis.max <= 0.0 || size < axis.max))
 					weights += axis.growWeight;
@@ -1775,20 +1783,46 @@ internal class LayoutSolver {
 			return;
 		}
 		var remaining = inner - used - gapAlong(box.node, horizontal) * (box.flowChildren - 1);
-		if (remaining > 0.01 && weights > 0.0) grow(box, horizontal, remaining, weights, 0, box.children.length);
-		else if (remaining < -0.01 && !clips) shrink(box, horizontal, -remaining);
+		if (belowMinimum || remaining > 0.01 && weights > 0.0)
+			remaining = grow(box, horizontal, remaining, weights, 0, box.children.length);
+		if (remaining < -0.01 && !clips) shrink(box, horizontal, -remaining);
 	}
 
-	/** Shares `remaining` among the growing flow children in `box.children[start...end]` by weight, up to their maximums. */
-	function grow(box:LayoutBox, horizontal:Bool, remaining:Float, weights:Float, start:Int, end:Int):Void {
+	/**
+	 * Shares `remaining` among the growing flow children in `box.children[start...end]` by weight, up to their maximums,
+	 * and returns what is left. A child that started from a basis and whose share would leave it below its minimum takes
+	 * the minimum and shares no further, as CSS freezes a flex item at its minimum, so the others share less.
+	 */
+	function grow(box:LayoutBox, horizontal:Bool, remaining:Float, weights:Float, start:Int, end:Int):Float {
 		var children = box.children;
+		var held = true;
+		while (held) {
+			held = false;
+			var share = remaining > 0.0 && weights > 0.0 ? remaining / weights : 0.0;
+			for (i in start...end) {
+				var childBox = children[i];
+				var childStyle = childBox.node.storedStyle;
+				var axis = horizontal ? childStyle.width : childStyle.height;
+				if (childStyle.positioning == LayoutPositioning.Absolute || axis.sizing != LayoutSizing.Grow
+					|| axis.value < 0.0 || childBox.growHeld) continue;
+				var size = horizontal ? childBox.width : childBox.height;
+				var least = horizontal ? childBox.minWidth : childBox.minHeight;
+				if (size + share * axis.growWeight >= least - 0.01) continue;
+				childBox.growHeld = held = true;
+				if (axis.growWeight > 0.0 && (axis.max <= 0.0 || size < axis.max)) weights -= axis.growWeight;
+				remaining -= least - size;
+				if (horizontal) childBox.width = least;
+				else childBox.height = least;
+			}
+		}
 		while (remaining > 0.01 && weights > 0.0) {
 			var share = remaining / weights, given = 0.0, capped = 0.0;
 			for (i in start...end) {
 				var childBox = children[i];
 				var childStyle = childBox.node.storedStyle;
 				var axis = horizontal ? childStyle.width : childStyle.height;
-				if (childStyle.positioning != LayoutPositioning.Absolute && axis.sizing == LayoutSizing.Grow) {
+				if (childStyle.positioning != LayoutPositioning.Absolute && axis.sizing == LayoutSizing.Grow
+					&& !childBox.growHeld) {
 					var size = horizontal ? childBox.width : childBox.height;
 					if (axis.max <= 0.0 || size < axis.max) {
 						var next = size + share * axis.growWeight;
@@ -1806,6 +1840,7 @@ internal class LayoutSolver {
 			if (capped == 0.0) break;
 			weights -= capped;
 		}
+		return remaining;
 	}
 
 	function trackChildStacking(childBox:LayoutBox, index:Int, keptKey:Int):Int {
@@ -1878,15 +1913,20 @@ internal class LayoutSolver {
 		var gap = gapAlong(node, horizontal);
 		var children = box.children;
 		var line = -1, lineStart = 0, lineSize = 0.0, lineUsed = 0.0, lineWeights = 0.0, lineCount = 0;
+		var lineBelow = false;
 		for (i in 0...children.length) {
 			var childBox = children[i];
 			var childStyle = childBox.node.storedStyle;
 			if (childStyle.positioning != LayoutPositioning.Absolute) {
 				var size = horizontal ? childBox.width : childBox.height;
-				if (line < 0 || (lineCount > 0 && lineSize + gap + size > available)) {
+				// A child that starts from a basis breaks lines at no less than its minimum, as it is laid out.
+				var axis = horizontal ? childStyle.width : childStyle.height;
+				var basis = axis.sizing == LayoutSizing.Grow && axis.value >= 0.0;
+				var extent = basis ? size.max(horizontal ? childBox.minWidth : childBox.minHeight) : size;
+				if (line < 0 || (lineCount > 0 && lineSize + gap + extent > available)) {
 					if (line >= 0) {
 						var remaining = available - lineUsed - gap * (lineCount - 1);
-						if (remaining > 0.01 && lineWeights > 0.0)
+						if (lineBelow || remaining > 0.01 && lineWeights > 0.0)
 							grow(box, horizontal, remaining, lineWeights, lineStart, i);
 					}
 					line++;
@@ -1895,10 +1935,11 @@ internal class LayoutSolver {
 					lineUsed = 0.0;
 					lineWeights = 0.0;
 					lineCount = 0;
+					lineBelow = false;
 				}
-				lineSize += (lineCount > 0 ? gap : 0.0) + size;
+				lineSize += (lineCount > 0 ? gap : 0.0) + extent;
 				lineUsed += size;
-				var axis = horizontal ? childStyle.width : childStyle.height;
+				if (extent > size) lineBelow = true;
 				if (axis.sizing == LayoutSizing.Grow && axis.growWeight > 0.0
 					&& (axis.max <= 0.0 || size < axis.max)) lineWeights += axis.growWeight;
 				lineCount++;
@@ -1907,7 +1948,7 @@ internal class LayoutSolver {
 		}
 		if (line >= 0) {
 			var remaining = available - lineUsed - gap * (lineCount - 1);
-			if (remaining > 0.01 && lineWeights > 0.0)
+			if (lineBelow || remaining > 0.01 && lineWeights > 0.0)
 				grow(box, horizontal, remaining, lineWeights, lineStart, children.length);
 		}
 		box.lines = line + 1;
@@ -2668,6 +2709,8 @@ internal class LayoutBox {
 	/** For a wrapping parent's child, the line it is on; for a wrapping box, its number of lines. */
 	public var line:Int = 0;
 	public var lines:Int = 0;
+	/** For a growing child, whether this solve held it at its minimum because its share left it smaller. */
+	public var growHeld:Bool = false;
 	/** For a grid container, its placement and tracks (ADR 0049). */
 	public var grid:Null<GridLayout> = null;
 	public var text:Null<TextSize> = null;

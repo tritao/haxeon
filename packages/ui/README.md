@@ -131,6 +131,10 @@ GROW axes also accept a positive `growWeight`. Equal weights preserve the
 normal equal-share behavior; for example, `LayoutAxis.grow(0.0, 0.0, 4.0)`
 receives four times the unconstrained space of a sibling with weight `1.0`.
 Space a weighted child cannot take past its maximum goes to the other growing children.
+A growing child starts from its content's size; give `LayoutAxis.grow` a
+`basis` to start from that length instead, as CSS `flex-basis` does, so
+`LayoutAxis.grow(0.0, 0.0, 1.0, 0.0)` siblings share a row equally whatever
+their content, down to their content's minimum.
 Main-axis free space is controlled with `LayoutStyle.childDistribution`, which
 supports start, center, end, space-between, space-around, and space-evenly.
 `childAlignX` and `childAlignY` now describe cross-axis alignment; distribution

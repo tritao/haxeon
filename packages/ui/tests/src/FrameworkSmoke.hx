@@ -3302,7 +3302,7 @@ class FrameworkSmoke {
 			throw new Exception("An edit of a resolved style must leave the style as it is");
 		var cachedThird = cacheResolver.resolve(cacheTarget, null, null, cacheSheet);
 		if (cacheResolver.cacheHits != 2 || cachedThird.getColor(StyleProperty.Background).red != 0.3
-			|| cachedThird.getAxis(StyleProperty.Width).value != 0.0) return 231;
+			|| cachedThird.getAxis(StyleProperty.Width).value >= 0.0) return 231;
 		// The cache holds the styles of the sheets it resolves against now: another sheet starts it over, and coming back
 		// resolves again rather than finding what the first sheet left.
 		var sheetResolver = new StyleResolver();
