@@ -133,6 +133,17 @@ class StructureOpeningsMain {
 			"	return derived.value.x + derived.value.y;",
 			"}"
 		]);
+		closed("an empty array whose elements a later use fixes, passed to an optional argument or a nullable branch", [
+			"function count(?into:Array<Pair>):Int return into == null ? 0 : into.length;",
+			"function main():Int {",
+			"	var pairs = [], more = [];",
+			"	var counted = count(pairs) + count(counted() ? more : null);",
+			"	pairs.push({x: 20, y: 22});",
+			"	more.push({x: 1, y: 2});",
+			"	return counted + pairs[0].x + more[0].y;",
+			"}",
+			"function counted():Bool return true;"
+		]);
 		Sys.println("PASS: generic type parameters open structure shapes only for values that may be foreign");
 	}
 

@@ -272,8 +272,9 @@ class Monomorphs {
 				fill(cell, left);
 			case [TNullable(a), TNullable(b)], [TArray(a), TArray(b)], [TIterator(a), TIterator(b)]:
 				unifyWithin(a, b, meeting);
-			// A value converts to its nullable: what fixes `?` in `Null<?>` is the value's own type.
-			case [_, TNullable(b)] if (isUnbound(b) && !isNullish(left)):
+			// A value converts to its nullable, so it meets the nullable's own type: the value fixes `?` in `Null<?>`, and an
+			// optional `Array<Pair>` argument fixes the element of a `[]` passed to it, as it does for one that is not optional.
+			case [_, TNullable(b)] if (!isNullish(left)):
 				unifyWithin(left, b, meeting);
 			// And a nullable meets its value's type: an optional unannotated argument `?x` stored in an Int field is a `Null<Int>`.
 			case [TNullable(a), _] if (isUnbound(a) && !isNullish(right)):
