@@ -13,10 +13,30 @@ runs:
         gdb autoconf automake libtool libpcre2-dev libuv1-dev
         libffi-dev libfontconfig1-dev libgl1-mesa-dev libgles2-mesa-dev libgtk-3-dev libwebkit2gtk-4.1-dev xvfb imagemagick
 
+    - name: Set up Node.js on macOS
+      if: runner.os == 'macOS'
+      uses: actions/setup-node@v4
+      with:
+        node-version: "22.21.1"
+
     - name: Install macOS build dependencies
       if: runner.os == 'macOS'
       shell: bash
-      run: brew install cmake ninja node ripgrep autoconf automake libtool
+      env:
+        HOMEBREW_NO_AUTO_UPDATE: "1"
+        HOMEBREW_NO_INSTALL_CLEANUP: "1"
+        HOMEBREW_NO_INSTALLED_DEPENDENTS_CHECK: "1"
+      run: |
+        missing=()
+        command -v cmake >/dev/null 2>&1 || missing+=(cmake)
+        command -v ninja >/dev/null 2>&1 || missing+=(ninja)
+        command -v rg >/dev/null 2>&1 || missing+=(ripgrep)
+        command -v autoconf >/dev/null 2>&1 || missing+=(autoconf)
+        command -v automake >/dev/null 2>&1 || missing+=(automake)
+        command -v glibtoolize >/dev/null 2>&1 || missing+=(libtool)
+        if (( ${#missing[@]} > 0 )); then
+          brew install "${missing[@]}"
+        fi
 
     # A program that cannot start (a missing DLL) or crashes fails with its status, instead of waiting on a loader or error
     # dialog nobody can close: HashLink's own SetErrorMode does not reach the programs the tests and the release smoke test

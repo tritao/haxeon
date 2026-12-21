@@ -2,7 +2,13 @@ name: compiler-and-runtime
 
 on:
   push:
+    paths-ignore:
+      - '**/*.md'
+      - 'docs/**'
   pull_request:
+    paths-ignore:
+      - '**/*.md'
+      - 'docs/**'
   # A complete run on main every night, and on demand: pushes cancel the run they supersede, which on a busy main can mean
   # no run finishes on every platform for a whole day.
   schedule:
