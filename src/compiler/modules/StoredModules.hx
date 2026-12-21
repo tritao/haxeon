@@ -126,11 +126,28 @@ class StoredModules extends compiler.query.QueryKind.QueryKindBase {
 			include:ModuleState->Bool):portable.io.SegmentedBytes {
 		var boot = new UnitInitializers(state.typedDeclarations);
 		var unit = new StoredModules(), subset:Map<String, ModuleState> = [], functions:Map<Int, Bool> = [];
-		var symbolOwners:Map<Int, ModuleState> = [];
-		for (mod in state.modules)
+		// The modules holding lowered functions, by function and by the classes they declare.
+		var symbolOwners:Map<Int, ModuleState> = [], classOwners:Map<Int, ModuleState> = [];
+		for (mod in state.modules) {
+			var lowered = false;
 			for (symbol => entry in mod.units.all)
-				if (entry.ir != null && !entry.irPending && entry.typed != null)
+				if (entry.ir != null && !entry.irPending && entry.typed != null) {
 					symbolOwners.set(IrSymbol.of(symbol).id, mod);
+					lowered = true;
+				}
+			var outline = mod.outline;
+			if (lowered && outline != null)
+				for (name in outline.classes)
+					classOwners.set(IrSymbol.of(name).id, mod);
+		}
+		var bases:Map<Int, Int> = [];
+		var declarations = state.typedDeclarations;
+		if (declarations != null)
+			for (declared in declarations.classes) {
+				var base = declared.base;
+				if (base != null)
+					bases.set(IrSymbol.of(declared.name).id, IrSymbol.of(base).id);
+			}
 		var queue:Array<ModuleState> = [];
 		function addModule(mod:ModuleState):Void {
 			if (subset.exists(mod.name))
@@ -138,11 +155,22 @@ class StoredModules extends compiler.query.QueryKind.QueryKindBase {
 			subset.set(mod.name, mod);
 			queue.push(mod);
 		}
+		// A class and the classes it inherits methods from.
+		function addClass(id:Int):Void {
+			var at:Null<Int> = id;
+			while (at != null) {
+				var owner = classOwners.get(at);
+				if (owner != null)
+					addModule(owner);
+				at = bases.get(at);
+			}
+		}
 		for (mod in state.modules)
 			if (include(mod))
 				addModule(mod);
-		// Transitively include any module that owns a function referenced by a saved IR body,
-		// so restoring a unit segment never leaves a dangling call to an uncached module.
+		// Transitively include the modules of what a saved IR body reaches, as the reachability walk follows it: the functions it
+		// calls, the classes it constructs and those it calls a method through, so restoring a unit segment never leaves a
+		// dangling call to an uncached module: a build does not type what a restored body reaches.
 		var cursor = 0;
 		while (cursor < queue.length) {
 			var mod = queue[cursor++];
@@ -158,6 +186,10 @@ class StoredModules extends compiler.query.QueryKind.QueryKindBase {
 								var owner = symbolOwners.get(body.symbol(row).id);
 								if (owner != null)
 									addModule(owner);
+							case compiler.ir.IrOpcode.NewObject:
+								addClass(body.symbol(row).id);
+							case compiler.ir.IrOpcode.MethodCall:
+								addClass(body.valueSymbolId(body.operand(row, 0)).toInt());
 							default:
 						}
 				}

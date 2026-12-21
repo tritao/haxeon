@@ -214,6 +214,7 @@ class CompilationUnitReuseMain {
 			testDriverUnitCacheFlag(Path.join([tmpRoot, "driver-work"]));
 			testDriverMultiPackageUnitCache(Path.join([tmpRoot, "driver-multi-pkg"]));
 			testDependencyStructInPackageStruct(Path.join([tmpRoot, "dependency-struct"]));
+			testUnitHoldsCalledMethodClass(Path.join([tmpRoot, "called-method-class"]));
 			testParallelMultiPackageDiscoveryDeterminism(Path.join([tmpRoot, "parallel-discovery"]));
 			testBuildLayerUnitCacheFlags(Path.join([tmpRoot, "build-layer"]));
 			testMultiUnitLoadWithoutBundle(Path.join([tmpRoot, "no-bundle"]));
@@ -846,6 +847,62 @@ class CompilationUnitReuseMain {
 		build("moved-cached.hl", cacheDir);
 		assert(same("moved-uncached.hl", "moved-cached.hl"),
 			"moving the declarations of a struct holding a restored unit's struct must build as without the unit cache");
+	}
+
+	/**
+	 * A unit holds the class a function it keeps calls a method of. Here one session only imports `support.Effect`, so its
+	 * `support` unit keeps the module untyped, while the `app` unit of a session that runs it keeps `support.Runtime.flush`,
+	 * whose call to `run` goes through the class. No function makes an effect, so nothing the build types reaches `run`.
+	 * Loaded together, the units must not keep `flush` without `run`.
+	 */
+	static function testUnitHoldsCalledMethodClass(root:String):Void {
+		for (directory in ["support", "app"])
+			FileSystem.createDirectory(Path.join([root, directory]));
+		File.saveContent(Path.join([root, "support", "Source.hx"]), "package support;\n\nclass Source {\n"
+			+ "\tpublic function new() {}\n\n\tpublic function stale():Int\n\t\treturn 0;\n}\n");
+		File.saveContent(Path.join([root, "support", "Effect.hx"]),
+			"package support;\n\nclass Effect extends Source {\n"
+			+ "\tvar runs = 0;\n\n\tpublic function new()\n\t\tsuper();\n\n"
+			+ "\toverride public function stale():Int\n\t\treturn runs;\n\n"
+			+ "\tpublic function run():Int {\n\t\truns++;\n\t\treturn runs;\n\t}\n}\n");
+		File.saveContent(Path.join([root, "support", "Runtime.hx"]), "package support;\n\nclass Runtime {\n"
+			+ "\tpublic static function flush(effects:Array<Effect>):Int {\n\t\tvar total = 0;\n"
+			+ "\t\tfor (effect in effects)\n\t\t\ttotal += effect.run();\n\t\treturn total;\n\t}\n}\n");
+		File.saveContent(Path.join([root, "app", "Use.hx"]), "package app;\n\nclass Use {\n"
+			+ "\tpublic static function go(effects:Array<support.Effect>):Int\n\t\treturn support.Runtime.flush(effects);\n}\n");
+		var named = "import support.Effect;\n\nfunction main():Int\n\treturn 1;\n",
+			runs = "function main():Int\n\treturn app.Use.go([]);\n";
+		function session(?stored:compiler.query.QueryStore.StoredQueries):Compiler {
+			var created = new Compiler("stdlib", null, null, stored);
+			created.livePatching = false;
+			created.addSourceRoot(root, true);
+			return created;
+		}
+		function unit(compiled:Compiler, name:String):Bytes {
+			var segment = CompilationUnitLoader.extractSegmentBytes(CompilationUnitBuilder.capture(compiled.state, {
+				unitName: name, compilerVersion: COMPILER_VERSION, targetProfileKey: TARGET_PROFILE,
+				optionsKey: compiled.options.key(), dependencyInterfaces: [],
+				moduleFilter: CompilationUnitBuilder.packagePrefixFilter(name)
+			}));
+			if (segment == null)
+				throw new InternalError('CompilationUnitReuseMain failed: expected a $name segment');
+			return segment;
+		}
+		var naming = session(), running = session(), fresh = session();
+		naming.update("Main.hx", named);
+		naming.compile("Main", null, false);
+		for (compiled in [running, fresh])
+			compiled.update("Main.hx", runs);
+		var expected = fresh.compile("Main", null, false);
+		running.compile("Main", null, false);
+		var warm = session(new compiler.query.QueryStore.StoredQueries(CompilationUnitBuilder.STORE_IDENTITY_PREFIX,
+			[unit(naming, "support"), unit(running, "app")], true, true, true));
+		assert(warm.storeLoaded, "the two units must load together");
+		warm.update("Main.hx", runs);
+		var result = warm.compile("Main", null, false);
+		assert(restoredModules(result) > 0, "the build must restore the units' modules");
+		assert(runIr(result) == 0 && sameBytes(result, expected),
+			"a unit keeping a method call must build as without the units");
 	}
 
 	static function testParallelMultiPackageDiscoveryDeterminism(workDir:String):Void {
