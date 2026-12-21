@@ -2617,7 +2617,7 @@ class HlLower {
 		var graph = scratch.graph.reset(body),
 			receiverClassId = compiler.ir.analysis.IrNonNullFacts.receiverClassId(body),
 			receiver = !receiverClassId.isNone()
-				&& compiler.ir.analysis.IrNonNullFacts.isMethodReceiver(body, view.objectById(receiverClassId)),
+				&& compiler.ir.analysis.IrNonNullFacts.isMethodReceiver(body, view.shapeById(receiverClassId)),
 			nonNull = compiler.ir.analysis.IrNonNullFacts.analyzeBody(body, graph, scratch.nonNull, receiver,
 				view.nonNullById, view.nonNullArgumentsById(fnSymbol), view.nonNullReturnById, view.nonNullGlobalById),
 			exactTypes = scratch.exactTypes.reset(body, graph);
@@ -5102,7 +5102,7 @@ class HlLower {
 
 	/** The published type index of object `name` when the program does not declare it, else null (see `requireObjectType`). */
 	function publishedObjectType(name:String):Null<Int> {
-		if (view.object(name) != null)
+		if (view.shape(name) != null)
 			return null;
 		var published = symbols.objectDefinition(name);
 		return published == null ? null : published.index;
@@ -5171,10 +5171,9 @@ class HlLower {
 				requestKeys.recordFieldSlot(cached.owner, name, cached.index, keys, recordedAnswers);
 			return cached.index;
 		}
-		var owner = typeName, first = true;
+		var owner = typeName, ownerId = typeId;
 		while (true) {
-			var descriptor = first ? view.objectById(typeId, owner) : view.object(owner);
-			first = false;
+			var descriptor = view.shapeById(ownerId);
 			if (descriptor == null) {
 				// An object only a function the program no longer has names: its fields are where the running module has them.
 				var published:Null<{index:Int, owner:String}> = null;
@@ -5196,15 +5195,12 @@ class HlLower {
 				}
 				throw new HlMissingEntity('Unknown IR object "$owner"');
 			}
-			var declares = false;
-			for (field in descriptor.fields)
-				if (field.name == name)
-					declares = true;
-			if (declares)
+			if (view.field(ownerId, name) != null)
 				break;
 			if (descriptor.base == null)
 				throw new HlMissingEntity('Unknown IR field "$typeName.$name"');
 			owner = Std.string(descriptor.base);
+			ownerId = SymbolTable.intern(owner);
 		}
 		var index = symbols.objectFieldIndex(owner, name);
 		if (index == null)
@@ -5302,28 +5298,26 @@ class HlLower {
 
 	function objectFieldNativeLayoutForType(typeName:String, name:String,
 			?typeId:SymbolId):Null<compiler.ir.Ir.IrScalarStorage> {
-		var descriptor = typeId != null ? view.objectById(typeId, typeName) : view.object(typeName);
+		var id = typeId ?? SymbolTable.intern(typeName), descriptor = view.shapeById(id);
 		if (descriptor == null)
 			return null;
-		for (field in descriptor.fields)
-			if (field.name == name)
-				return compiler.ir.IrFieldStorage.scalar(field.type, field.nativeLayout);
+		var field = view.field(id, name);
+		if (field != null)
+			return compiler.ir.IrFieldStorage.scalar(field.type, field.nativeLayout);
 		return descriptor.base == null ? null : objectFieldNativeLayoutForType(Std.string(descriptor.base), name);
 	}
 
 	/** Whether `name`, the type of `value`, is a value object: one other objects hold inline, not a reference. */
 	function isValueObject(value:IrValueId, name:String):Bool {
-		var descriptor = view.objectById(requireBody().valueSymbolId(value), name);
+		var descriptor = view.shapeById(requireBody().valueSymbolId(value));
 		return descriptor != null && descriptor.isValue;
 	}
 
 	/** The implementing function of `name` when `value` is an instance of a value class, whose methods are not virtual. */
 	function valueMethodFunction(valueType:IrType, object:IrValueId, name:String):Null<String> {
-		var typeName = switch valueType {
-			case Obj(objectSym): objectSym.name();
-			default: return null;
-		};
-		var descriptor = view.objectById(requireBody().valueSymbolId(object), typeName);
+		if (!valueType.match(Obj(_)))
+			return null;
+		var descriptor = view.shapeById(requireBody().valueSymbolId(object));
 		if (descriptor == null || !descriptor.isValue)
 			return null;
 		for (method in descriptor.methods)
@@ -5354,7 +5348,7 @@ class HlLower {
 			return null;
 		var owner:Null<String> = typeName;
 		while (owner != null) {
-			var descriptor = view.object(owner);
+			var descriptor = view.shape(owner);
 			if (descriptor == null)
 				return null;
 			for (method in descriptor.methods)

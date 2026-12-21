@@ -99,6 +99,7 @@ class TestCatalog {
 		"HeldEnumCreationWarmEditMain",
 		"HeldClassCreationWarmEditMain",
 		"NonNullWarmEditMain",
+		"LoweringFieldFactsMain",
 		"StructuralWarmEditMain",
 		"InterfaceVariablesWarmEditMain",
 		"StaticExtensionsWarmEditMain",

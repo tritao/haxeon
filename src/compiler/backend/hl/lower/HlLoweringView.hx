@@ -4,6 +4,8 @@ import compiler.core.Symbol.SymbolId;
 import compiler.core.Symbol.SymbolMap;
 import compiler.core.Symbol.SymbolTable;
 import compiler.ir.Ir.IrObject;
+import compiler.ir.Ir.IrObjectField;
+import compiler.ir.Ir.IrObjectTools;
 
 /** The tables and settings that determine all HashLink lowering facts for a run. */
 typedef HlLoweringInputs = {
@@ -14,13 +16,17 @@ typedef HlLoweringInputs = {
 }
 
 /**
- * The answers lowering's facts were last worked out from, by fact (`IrStageFacts`), typed: an object, a class's non-null field
- * names (`IrNonNullFields.namesOf`), or a key's text. The session
+ * The answers lowering's facts were last worked out from, by fact (`IrStageFacts`), typed: an object, one of its fields, a class's
+ * non-null field names (`IrNonNullFields.namesOf`), or a key's text. The session
  * keeps them with its lowered functions (`HlFunctionQueries`): a fact keeps its value while its answer is the same, and takes another
  * when it is not.
  */
 class HlLoweringAnswers implements compiler.ir.reuse.IrStageFacts.IrFactPrints {
 	public final objects:Array<Null<IrObject>> = [];
+
+	/** By fact id, the field of a `FIELD` fact, null when its class declares none of that name. */
+	public final fields:Array<Null<IrObjectField>> = [];
+
 	/** By fact id, the non-null field names for `NON_NULL` facts. */
 	public final fieldNames:Array<Null<haxe.ds.ReadOnlyArray<String>>> = [];
 	public final texts:Array<Null<String>> = [];
@@ -35,6 +41,8 @@ class HlLoweringAnswers implements compiler.ir.reuse.IrStageFacts.IrFactPrints {
 			answered[id] = false;
 		if (id < objects.length)
 			objects[id] = null;
+		if (id < fields.length)
+			fields[id] = null;
 		if (id < fieldNames.length)
 			fieldNames[id] = null;
 		if (id < texts.length)
@@ -46,6 +54,8 @@ class HlLoweringAnswers implements compiler.ir.reuse.IrStageFacts.IrFactPrints {
 			return null;
 		return switch kind {
 			case HlLoweringView.OBJECT: HlLoweringView.objectPrint(objects[id]);
+			case HlLoweringView.SHAPE: HlLoweringView.shapePrint(objects[id]);
+			case HlLoweringView.FIELD: HlLoweringView.fieldPrint(fields[id]);
 			case HlLoweringView.NON_NULL:
 				var names = id < fieldNames.length ? fieldNames[id] : null;
 				names == null ? "" : names.join(",");
@@ -55,8 +65,8 @@ class HlLoweringAnswers implements compiler.ir.reuse.IrStageFacts.IrFactPrints {
 }
 
 /**
- * The only way lowering a function sees an entity other than that function: an object type (its fields, base, methods and value
- * layout), the typed-method key of a dispatch function, the non-null fields of a class, the arguments of a function never null on
+ * The only way lowering a function sees an entity other than that function: an object type (whole, or its shape and the fields
+ * asked for by name), the typed-method key of a dispatch function, the non-null fields of a class, the arguments of a function never null on
  * entry, and the settings it lowers with.
  * Lowering holds neither the program nor the object table, so it reads nothing about them that is not one of these.
  *
@@ -68,7 +78,12 @@ class HlLoweringAnswers implements compiler.ir.reuse.IrStageFacts.IrFactPrints {
 class HlLoweringView extends compiler.ir.pipeline.IrFunctionPass.IrFactSource {
 	/**
 	 * The kinds of fact: an object type, the typed-method key of a dispatch function, the non-null fields of a class, the settings,
-	 * the arguments of a function never null on entry, whether a function's return is never null.
+	 * the arguments of a function never null on entry, whether a function's return is never null, whether a static field is, an
+	 * object type apart from its fields, and one field of an object type.
+	 *
+	 * Code that asks for a class's base, methods or kind (`shape`) and for the fields it names (`field`) reads nothing of the
+	 * class's other fields, so it stays as lowered when the class gains, loses or changes one of those. Code that lays out every
+	 * field (a value object's locals) reads the whole object.
 	 */
 	public static inline final OBJECT = 0;
 
@@ -78,6 +93,11 @@ class HlLoweringView extends compiler.ir.pipeline.IrFunctionPass.IrFactSource {
 	static inline final ARGUMENTS = 4;
 	static inline final RETURNS = 5;
 	static inline final GLOBALS = 6;
+	public static inline final SHAPE = 7;
+	public static inline final FIELD = 8;
+
+	/** Between a class's name and a field's in the key of a `FIELD` fact: no field's name holds one. */
+	static inline final FIELD_OF = " ";
 
 	public static inline final SPACE = "hl-lowering";
 
@@ -103,7 +123,10 @@ class HlLoweringView extends compiler.ir.pipeline.IrFunctionPass.IrFactSource {
 	var workerFactLog:Null<HlLowerOverlay.HlWorkerFactLog> = null;
 
 	/** The ids of the facts by kind and `SymbolId`, as `IrStageFacts.id` gave them, so a key is interned once per lowering. */
-	final known:Array<SymbolMap<Int>> = [for (_ in 0...7) new SymbolMap()];
+	final known:Array<SymbolMap<Int>> = [for (_ in 0...9) new SymbolMap()];
+
+	/** By class and field name, the key of the field's fact, made once per lowering. */
+	final fieldKeys:SymbolMap<SymbolMap<SymbolId>> = new SymbolMap();
 
 	/**
 	 * A view over `objects` as they are filled in (lowering) or as they stand (a pass asking what lowering would see); with
@@ -212,14 +235,50 @@ class HlLoweringView extends compiler.ir.pipeline.IrFunctionPass.IrFactSource {
 		return id.isNone() ? null : objects.get(id);
 	}
 
-	/** Fast `SymbolId` object lookup (zero string hashing). */
-	public inline function objectById(id:SymbolId, ?name:String):Null<IrObject> {
-		readById(OBJECT, id);
+	public function hasObject(name:String):Bool
+		return object(name) != null;
+
+	/** Object `name` for what it is apart from its fields: its base, methods, interfaces and kind. The caller reads no field of it. */
+	public function shape(name:String):Null<IrObject> {
+		var id = recording ? SymbolTable.intern(name) : SymbolTable.known(name);
+		if (recording)
+			readById(SHAPE, id);
 		return id.isNone() ? null : objects.get(id);
 	}
 
-	public function hasObject(name:String):Bool
-		return object(name) != null;
+	/** `shape` of the object `id` names. */
+	public inline function shapeById(id:SymbolId):Null<IrObject> {
+		readById(SHAPE, id);
+		return id.isNone() ? null : objects.get(id);
+	}
+
+	/** The field `name` that object `type` itself declares, or null when it declares none or is not an object of the program. */
+	public function field(type:SymbolId, name:String):Null<IrObjectField> {
+		if (type.isNone())
+			return null;
+		if (recording) {
+			var nameId = SymbolTable.intern(name), byName = fieldKeys.get(type);
+			if (byName == null) {
+				byName = new SymbolMap();
+				fieldKeys.set(type, byName);
+			}
+			var key = byName.get(nameId);
+			if (key == null) {
+				key = SymbolTable.intern(type.name() + FIELD_OF + name);
+				byName.set(nameId, key);
+			}
+			readById(FIELD, key);
+		}
+		return declaredField(objects.get(type), name);
+	}
+
+	static function declaredField(object:Null<IrObject>, name:String):Null<IrObjectField> {
+		if (object != null)
+			for (field in object.fields)
+				if (field.name == name)
+					return field;
+		return null;
+	}
 
 	/** Gives lowering the program's non-null fields (`nonNullFields`). */
 	public function useNonNullFields(fields:compiler.ir.analysis.IrNonNullFields):Void
@@ -347,6 +406,31 @@ class HlLoweringView extends compiler.ir.pipeline.IrFunctionPass.IrFactSource {
 					.InternalError('--check-reuse: object ${after.name} compares the same as the one lowering read, but is not');
 			return same ? last : last + 1;
 		}
+		if (kind == SHAPE) {
+			var keyId = SymbolTable.known(key);
+			var before = objectAnswers[id], after = keyId.isNone() ? null : objects.get(keyId);
+			objectAnswers[id] = after;
+			if (loaded)
+				return kept.facts.internedAs(shapePrint(after)) == last ? last : last + 1;
+			if (!known || before == null || after == null)
+				return known && before == after ? last : last + 1;
+			return before == after || sameShape(before, after) ? last : last + 1;
+		}
+		if (kind == FIELD) {
+			var fieldAnswers = answers.fields;
+			while (fieldAnswers.length <= id)
+				fieldAnswers.push(null);
+			var split = key.lastIndexOf(FIELD_OF),
+				owner = SymbolTable.known(key.substr(0, split)),
+				before = fieldAnswers[id],
+				after = owner.isNone() ? null : declaredField(objects.get(owner), key.substr(split + 1));
+			fieldAnswers[id] = after;
+			if (loaded)
+				return kept.facts.internedAs(fieldPrint(after)) == last ? last : last + 1;
+			if (!known || before == null || after == null)
+				return known && before == after ? last : last + 1;
+			return before == after || compiler.ir.IrDeclarationEquality.sameField(before, after) ? last : last + 1;
+		}
 		if (kind == NON_NULL) {
 			// Compared in place: the names are made only when they changed.
 			var fields = nonNullFields,
@@ -378,6 +462,19 @@ class HlLoweringView extends compiler.ir.pipeline.IrFunctionPass.IrFactSource {
 			return kept.facts.internedAs(after) == last ? last : last + 1;
 		return known && before == after ? last : last + 1;
 	}
+
+	static function sameShape(before:IrObject, after:IrObject):Bool
+		return IrObjectTools.sameShapeBesideFields(before, after)
+			&& IrObjectTools.sameOptionalFields(before.optionalFields, after.optionalFields);
+
+	/** An object's shape as a fact's print: the object's without its fields. */
+	public static function shapePrint(object:Null<IrObject>):String
+		return object == null ? "-" : objectPrint(IrObjectTools.withFields(object, []));
+
+	/** A field as a fact's print: that of an object that has nothing but the field. */
+	public static function fieldPrint(field:Null<IrObjectField>):String
+		return field == null
+			? "-" : objectPrint({name: "", isValue: false, base: null, interfaces: [], fields: [field], methods: []});
 
 	/** An object as a fact's print: its canonical encoding, the same for two objects exactly when they are the same. */
 	public static function objectPrint(object:Null<IrObject>):String

@@ -19,13 +19,9 @@ class IrDeclarationEquality {
 			|| !IrObjectTools.sameOptionalFields(a.optionalFields, b.optionalFields)
 			|| a.fields.length != b.fields.length || a.methods.length != b.methods.length)
 			return false;
-		for (index in 0...a.fields.length) {
-			var left = a.fields[index], right = b.fields[index];
-			if (left.name != right.name || !IrTypeIdentity.same(left.type, right.type)
-				|| (left.nonNull == true) != (right.nonNull == true)
-				|| !sameFieldLayout(left.nativeLayout, right.nativeLayout))
+		for (index in 0...a.fields.length)
+			if (!sameField(a.fields[index], b.fields[index]))
 				return false;
-		}
 		for (index in 0...a.methods.length) {
 			var left = a.methods[index], right = b.methods[index];
 			if (left.name != right.name || left.functionName != right.functionName)
@@ -33,6 +29,12 @@ class IrDeclarationEquality {
 		}
 		return true;
 	}
+
+	/** Every part of an object's field. */
+	public static function sameField(left:compiler.ir.Ir.IrObjectField, right:compiler.ir.Ir.IrObjectField):Bool
+		return left.name == right.name && IrTypeIdentity.same(left.type, right.type)
+			&& (left.nonNull == true) == (right.nonNull == true)
+			&& sameFieldLayout(left.nativeLayout, right.nativeLayout);
 
 	/** Every part of an `IrInterface`. */
 	public static function sameInterface(a:IrInterface, b:IrInterface):Bool {
