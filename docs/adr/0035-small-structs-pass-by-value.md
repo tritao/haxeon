@@ -82,3 +82,59 @@ Two ways out were considered.
 2. Reference data onto AST reference nodes, and generated reasons onto file views, with spans still classes. Done.
 3. Struct payloads inline in enum cases.
 4. `SourceSpan` becomes a struct; measure the self-compile's allocation, peak and instructions.
+
+## Amendment: a value stored whole into a field is read, not kept
+
+### Context
+
+The scalar convention's rule that a callee which keeps a value stays on boxes counted every `FieldSet` of the argument as
+keeping it (`IrScalarArguments.fieldOnly`). A constructor that stores its struct argument, `this.style = style`, is the
+common case of that, and a struct field is inline: the store copies the argument's slots into the owner, and nothing holds
+the argument afterwards. So every constructor of the UI's views and render nodes took its style as a box, and the boxes
+followed from it:
+
+- An optional struct argument of such a callee reached it through a component wrapper (`$optional-components:T`) that the
+  caller allocated at every call, even when the argument was left out (`IrOptionalScalarFlow.emitCall`).
+- A value argument (a view such as `Text`) passed to a callee that keeps its style was boxed at each call.
+
+On the UI's frame allocation test (one row of a page changed), those were about a fifth of what a frame allocated.
+
+### Decision
+
+1. A `FieldSet` that stores the argument whole into a field of another object counts as reading it when the field's declared
+   type is the argument's value class, looked up through the owner's bases: the field is inline, so the store is a copy of
+   the argument's slots. One predicate answers this for the choice and for the clone's scalar replacement, which writes the
+   slots into the field (`IrScalarReplacement.parentSlotTypeIsInline`, which now walks bases too). A store into a field of a
+   different type (`Null<T>`, `Dynamic`, an interface) still keeps the value, as does a store into the argument or into one
+   of its own fields.
+2. `keepsValue` stays the guard: a clone that cannot write the slots in place (a layout with a presence slot, a store the
+   single-block rule for handlers excludes) still makes the argument as an object, and the candidate is dropped as before.
+   The choice reads every object's field types and bases already (its walk tables compare each object's shape); a clone
+   records, for each store of a value into a field, whether that field holds it inline (`INLINE_FIELD`).
+3. No size rule is added for this. Clones of functions taking a whole style already split it into its slots, and the cost of
+   passing slots is the same whichever way the callee uses them.
+4. A join of the argument with a default made in the callee (`style == null ? LayoutStyle() : style`, `style ?? T()`) is the
+   next case: the clone still rebuilds the joined value as an object. It is a separate step, below, as is what is left of
+   passing a style from a field into a callee that reads it through calls (`Text.makeNodeOf`).
+
+### Consequences
+
+- The UI's frame allocation test measures 9,864 bytes a frame against 12,664; the optional-argument wrappers and the view
+  boxes are gone from its census.
+- Every package gains the same in constructors and setters that store a struct argument, and struct methods that store an
+  argument into their own field become receiver-preserving candidates. On Wasm a function whose result is a value keeps its
+  boxes (the Wasm scalar ABI passes arguments only), so a setter returning its argument gains only on HashLink.
+- More functions become candidates, so more clones: the change has to hold on every scalar ABI target (HashLink, wasm32,
+  Wasm GC, C), through the reuse checks, and in the edit replay guards, which compare warm builds with fresh ones.
+
+### Steps
+
+1. The `FieldSet` rule, with a program fixture (`scalar-argument-field-stores`): stores into the class's own field and a
+   base's, under a branch, inside `try`, beside reads of the argument, into two fields, of an optional argument left out
+   and given, a struct method storing into its receiver, and a caller changing its copy after the call, with the allocation
+   checked as nothing on HashLink; a warm edit of the owner's field type and base (`ScalarArgumentsWarmEditMain`); the
+   program suite with `--check-reuse`, Wasm parity, the UI suite and its frame budget.
+2. Joins of an argument with a fresh default in a clone: find why the joined value is rebuilt as an object, and keep it as
+   slots.
+3. Measure again, and decide from the census whether the style records need the UI change (grouped, shared immutable
+   records) or the remaining cost is the nodes themselves.

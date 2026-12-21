@@ -122,6 +122,8 @@ inline_cases=(
 	struct-array-dynamic-equality
 	struct-array-dynamic-store
 	value-argument-snapshots
+	scalar-argument-field-stores
+	diff-operands-in-place
 	function-global-null
 	interface-value-carriers
 	interface-value-dispatch-table

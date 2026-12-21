@@ -76,24 +76,28 @@ class IrScalarReplacement {
 		return false;
 	}
 
-	/** Whether `field` of the object type `destination` holds a `typeName` value inline. */
-	static function parentSlotTypeIsInline(destination:IrType, field:String, typeName:String,
+	/**
+	 * Whether `field` of the object type `destination`, declared by its class or a base, holds a `typeName` value inline: its
+	 * type is that value class, not `Null<T>`, `Dynamic` or an interface.
+	 */
+	public static function parentSlotTypeIsInline(destination:IrType, field:String, typeName:String,
 			objects:IrObjectTable):Bool {
-		var parentName = switch destination {
-			case Obj(nameSym): var name = nameSym.name();
-				name;
+		var parentName:Null<String> = switch destination {
+			case Obj(nameSym): nameSym.name();
 			default: return false;
 		};
-		var parent = objects.get(parentName);
-		if (parent == null)
-			return false;
-		for (candidate in parent.fields)
-			if (candidate.name == field)
-				return switch candidate.type {
-					case Obj(nameSym): var name = nameSym.name();
-						name == typeName;
-					default: false;
-				};
+		while (parentName != null) {
+			var parent = objects.get(parentName);
+			if (parent == null)
+				return false;
+			for (candidate in parent.fields)
+				if (candidate.name == field)
+					return switch candidate.type {
+						case Obj(nameSym): nameSym.name() == typeName;
+						default: false;
+					};
+			parentName = parent.base;
+		}
 		return false;
 	}
 

@@ -151,6 +151,13 @@ class IrScalarArguments extends compiler.ir.pipeline.IrFunctionPass {
 	static inline final ANY = 4;
 
 	/**
+	 * The fact of a store of a value into an object's field, by `class\u0001field\u0001value class`: 1 when the field, declared
+	 * by the class or a base, holds that value inline (`IrScalarReplacement.parentSlotTypeIsInline`), else 0. A clone writes a
+	 * value argument stored there into the field's slots, so it is read for each such store a body makes.
+	 */
+	static inline final INLINE_FIELD = 5;
+
+	/**
 	 * The request (`IrFactReader.request`) a rewrite or a clone makes for each receiver-preserving clone its body calls, by the
 	 * clone's name: a session replays a held one's, so `finish` learns which clones are called without reading every body.
 	 */
@@ -861,6 +868,10 @@ class IrScalarArguments extends compiler.ir.pipeline.IrFunctionPass {
 				return methodNames.exists(key) ? 1 : 0;
 			case LAYOUT:
 				return layouts(key);
+			case INLINE_FIELD:
+				var parts = key.split("\u0001");
+				return IrScalarReplacement.parentSlotTypeIsInline(Obj(SymbolTable.intern(parts[0])), parts[1], parts[2],
+					objectTable()) ? 1 : 0;
 			case _:
 				var split = key.indexOf("\u0001");
 				return intern(resolveMethod(Obj(SymbolTable.intern(key.substr(0, split))),
@@ -1008,7 +1019,8 @@ class IrScalarArguments extends compiler.ir.pipeline.IrFunctionPass {
 
 	/**
 	 * Reads, through `reader`, the layout of each object the types of `body` name (`LAYOUT`): its values', its result's and its
-	 * type operands'. Without a session no fact is checked again, so nothing is read.
+	 * type operands'; and, for each store of a value into a field, whether the field holds it inline (`INLINE_FIELD`). Without a
+	 * session no fact is checked again, so nothing is read.
 	 */
 	function readLayouts(body:IrBody, reader:compiler.ir.reuse.IrFactReader):Void {
 		if (stageMemos == null)
@@ -1025,8 +1037,18 @@ class IrScalarArguments extends compiler.ir.pipeline.IrFunctionPass {
 		for (block in 0...body.blockCount()) {
 			var row = body.firstRow(block);
 			while (row >= 0) {
-				if (body.opcode(row) == IrOpcode.TypeValue)
-					readType(body.aux(row));
+				switch body.opcode(row) {
+					case IrOpcode.TypeValue:
+						readType(body.aux(row));
+					case IrOpcode.FieldSet:
+						switch [body.valueType(body.operand(row, 0)), body.valueType(body.operand(row, 1))] {
+							case [Obj(owner), Obj(value)] if (isValue(Obj(value))):
+								reader.read(INLINE_FIELD, owner.name() + "\u0001" + body.symbol(row).name + "\u0001"
+									+ value.name());
+							default:
+						}
+					default:
+				}
 				row = body.nextRow(row);
 			}
 		}
@@ -1443,6 +1465,12 @@ class IrScalarArguments extends compiler.ir.pipeline.IrFunctionPass {
 						case IrOpcode.FieldGet if (aliases.exists(body.operand(row, 0))):
 						case IrOpcode.FieldSet if (aliases.exists(body.operand(row, 0))
 							&& !aliases.exists(body.operand(row, 1))):
+						// Stored whole into another object's field of its own value type: the field is inline, so the store copies the
+						// slots and nothing holds the value after it. `keepsValue` still drops the clone if it cannot write them there.
+						case IrOpcode.FieldSet if (!aliases.exists(body.operand(row, 0))
+							&& (body.operand(row, 1):Int) == (arg:Int)
+							&& IrScalarReplacement.parentSlotTypeIsInline(body.valueType(body.operand(row, 0)),
+							body.symbol(row).name, IrTypeTools.valueObjectName(body.valueType(arg)), objectTable())):
 						// Another module's method, which the clone hands the value as an object (`keepsValue`).
 						case IrOpcode.CallClosure if (!aliases.exists(body.operand(row, 0))
 							&& compiler.ir.passes.objects.IrInterfaceDispatch.isForeignCall(body, row)):

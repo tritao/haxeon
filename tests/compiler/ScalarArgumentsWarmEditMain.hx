@@ -90,9 +90,44 @@ class ScalarArgumentsWarmEditMain {
 		}
 	}
 
+	/**
+	 * A clone that stores its value argument whole into a field writes the argument's slots there, which it may only while the
+	 * field holds that value inline: an edit of the field's type, or of the class that declares it, makes the clone again.
+	 */
+	static function checkFieldStoreEdits():Void {
+		var keep = "class Keep { public var p:Pos; public function new() p = new Pos(0, 0);"
+			+ " public function put(v:Pos):Void p = v; }",
+			files = [
+				"Pos.hx" => posSource,
+				"Keep.hx" => keep,
+				"Main.hx" => "class Main { static function main():Int { var k = new Keep(); k.put(new Pos(1, 2));"
+					+ " return k == null ? 1 : 0; } }"
+			];
+		for (check in [false, true]) {
+			var session = newCompiler(files, check);
+			session.compile("Main");
+			for (edited in [
+				StringTools.replace(keep, "public var p:Pos;", "public var p:Null<Pos>;"),
+				"class KeepBase { public var p:Pos; public function new() p = new Pos(0, 0); }"
+					+ " class Keep extends KeepBase { public function new() super(); public function put(v:Pos):Void p = v; }",
+				keep
+			]) {
+				files.set("Keep.hx", edited);
+				session.update("Keep.hx", edited);
+				session.addSourceRoot("stdlib");
+				var warm = session.compile("Main"), fresh = newCompiler(files, false).compile("Main");
+				if (warm.artifact.hashLink().hashLinkBytes().flatten()
+					.compare(fresh.artifact.hashLink().hashLinkBytes().flatten()) != 0)
+					throw 'Warm and fresh modules differ after editing Keep to: $edited${check ? ", checked" : ""}';
+			}
+			files.set("Keep.hx", keep);
+		}
+	}
+
 	static function main():Void {
 		checkCloneOrder();
 		checkCloneEdits();
+		checkFieldStoreEdits();
 		var failures:Array<String> = [];
 		edit(failures, "a body edit that changes no candidate", files -> files.set("Plain.hx",
 			StringTools.replace(plainSource, "n + 1", "n + 2")), ["Twice.of"], ["Plain.next"], [
