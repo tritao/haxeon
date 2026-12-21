@@ -132,15 +132,19 @@ jobs:
       - uses: ./.github/actions/setup-host
 
       - name: Native build
+        id: build
         run: scripts/build-native.sh
 
       - name: Edit replay
         run: python3 tests/integration/test-edit-replay.py "$REPLAYED_EDITS"
 
+      # Each check runs whatever the one before it found: one that fails must not hide the next.
       - name: Store restart
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
         run: bash tests/integration/test-store-restart.sh
 
       - name: Edit replay across restarts
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
         run: python3 tests/integration/test-edit-replay.py --restart "$RESTARTED_EDITS"
 
       - name: Upload the replay's logs
