@@ -123,6 +123,7 @@ inline_cases=(
 	struct-array-dynamic-store
 	value-argument-snapshots
 	scalar-argument-field-stores
+	struct-joins
 	diff-operands-in-place
 	function-global-null
 	interface-value-carriers

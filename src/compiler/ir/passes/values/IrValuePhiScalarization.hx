@@ -11,6 +11,7 @@ import compiler.ir.IrFunction;
 import compiler.ir.IrObjectTable;
 import compiler.ir.IrOpcode;
 import compiler.ir.IrPassScratch;
+import compiler.ir.IrPassScratch.IrValueMarks;
 import compiler.ir.IrPosition;
 import compiler.ir.IrProgramIndex;
 import compiler.ir.IrSymbol;
@@ -116,6 +117,12 @@ private class IrBodyValuePhis {
 	final layouts:IrInlineValueLayout;
 	final alwaysPresent:Null<SymbolMap<Bool>>;
 	final scratch:IrPassScratch;
+
+	/** `isolated`'s tables: the input and its inline value fields, and per block id whether the edge leads to it. */
+	final aliases = new IrValueMarks();
+
+	final after:Array<Bool> = [];
+	final work:Array<Int> = [];
 
 	public function new(table:IrObjectTable, layouts:IrInlineValueLayout,
 			alwaysPresent:Null<SymbolMap<Bool>>, scratch:IrPassScratch) {
@@ -240,7 +247,7 @@ private class IrBodyValuePhis {
 						else {
 							if (!isPacket) {
 								if (graph == null)
-									graph = scratch.bodyGraph.reset(body);
+									graph = scratch.bodyGraph.reset(body, true);
 								if (!isolated(body, graph, value, from, id, out))
 									valid = false;
 							}
@@ -263,48 +270,98 @@ private class IrBodyValuePhis {
 	}
 
 	/**
-	 * Whether `input`, reaching phi `output` of block `destination` from block `from`, is read only by field accesses that come
-	 * before that edge: construction can span several blocks, but a later access could observe an alias of the snapshot.
+	 * Whether `input`, reaching phi `output` of block `destination` from block `from`, is used only by field accesses, none of
+	 * which can run after that edge is taken: they may span any blocks before it, but a later one could observe that the phi's
+	 * value is now a copy. The same holds of the references to its inline value fields. A block is after the edge when the
+	 * destination leads to it, through handlers too, without passing the input's allocation, which makes another value.
 	 */
 	function isolated(body:IrBody, graph:IrBodyGraph, input:IrValueId, from:Int, destination:Int,
 			output:IrValueId):Bool {
+		// Without static handlers the graph does not say which handler an exception enters.
+		if (graph.hasTry && !graph.staticHandlers)
+			return false;
+		var home = collectAliases(body, input);
+		if (home < 0)
+			return false;
+		markAfter(graph, destination, home);
 		for (block in 0...body.blockCount()) {
-			var row = body.firstRow(block), id = body.blockId(block);
+			var row = body.firstRow(block),
+				id = body.blockId(block),
+				late = !graph.isReachable(id) || (id < after.length && after[id]);
 			while (row >= 0) {
-				var opcode = body.opcode(row);
-				if (opcode.isTerminator()) {
-					switch opcode {
-						case IrOpcode.Return, IrOpcode.Throw, IrOpcode.Rethrow, IrOpcode.Branch:
-							if (body.operand(row, 0) == input)
-								return false;
-						default:
-					}
-				} else if (opcode == IrOpcode.Phi) {
+				var opcode = body.opcode(row), count = body.operandCount(row);
+				if (opcode == IrOpcode.Phi) {
 					// A phi's inputs are edge uses, which only this check covers.
-					for (index in 0...body.operandCount(row))
-						if (body.operand(row, index) == input
-							&& (body.output(row) != output || id != destination || body.auxInt(row, index) != from))
+					for (index in 0...count)
+						if (aliases.has(body.operand(row, index))
+							&& (body.operand(row, index) != input || body.output(row) != output || id != destination
+							|| body.auxInt(row, index) != from))
 							return false;
 				} else {
-					var used = false;
-					for (index in 0...body.operandCount(row))
-						if (body.operand(row, index) == input)
-							used = true;
-					if (used) {
-						if (!graph.dominates(id, from))
+					for (index in 0...count) {
+						var used = body.operand(row, index);
+						if (!aliases.has(used))
+							continue;
+						if (late || opcode.isTerminator())
 							return false;
-						switch opcode {
-							case IrOpcode.FieldGet if (body.operand(row, 0) == input):
-							case IrOpcode.FieldSet if (body.operand(row, 0) == input && body.operand(row, 1) != input):
-							default:
-								return false;
-						}
+						if (used == input && (index != 0 || opcode != IrOpcode.FieldGet && opcode != IrOpcode.FieldSet))
+							return false;
 					}
 				}
 				row = body.nextRow(row);
 			}
 		}
 		return true;
+	}
+
+	/** Marks `input` and the inline value fields read from it, at any depth; the id of the block that allocates `input`, or -1. */
+	function collectAliases(body:IrBody, input:IrValueId):Int {
+		aliases.clear();
+		aliases.add(input);
+		var home = -1, changed = true;
+		while (changed) {
+			changed = false;
+			for (block in 0...body.blockCount()) {
+				var row = body.firstRow(block);
+				while (row >= 0) {
+					var opcode = body.opcode(row);
+					if (opcode == IrOpcode.ValueInit) {
+						if (body.output(row) == input)
+							home = body.blockId(block);
+					} else if (opcode == IrOpcode.FieldGet && aliases.has(body.operand(row, 0))
+						&& !aliases.has(body.output(row)) && valueName(body, body.output(row)) != null) {
+						aliases.add(body.output(row));
+						changed = true;
+					}
+					row = body.nextRow(row);
+				}
+			}
+		}
+		return home;
+	}
+
+	/** Marks in `after` the blocks `destination` leads to without passing block `home`. */
+	function markAfter(graph:IrBodyGraph, destination:Int, home:Int):Void {
+		for (index in 0...after.length)
+			after[index] = false;
+		work.truncate(0);
+		function reach(id:Int):Void {
+			while (after.length <= id)
+				after.push(false);
+			if (id != home && !after[id]) {
+				after[id] = true;
+				work.push(id);
+			}
+		}
+		reach(destination);
+		while (work.length > 0) {
+			var id = work.pop();
+			if (id == null)
+				break;
+			if (graph.isReachable(id))
+				for (index in 0...graph.successorCount(id))
+					reach(graph.successor(id, index));
+		}
 	}
 
 	function declared(type:IrType, field:String):IrObjectField {

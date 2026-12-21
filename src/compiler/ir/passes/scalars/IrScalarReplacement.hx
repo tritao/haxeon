@@ -551,7 +551,8 @@ class IrBodyScalarReplacement {
 				while (entry >= 0) {
 					var target = domTree.frontierTarget(entry);
 					entry = domTree.frontierStep(entry);
-					if (placed[target] == placedStamp || !dominates(homeId, target))
+					// The allocation starts every field again, so nothing from an earlier turn of a loop reaches past it.
+					if (placed[target] == placedStamp || target == homeId || !dominates(homeId, target))
 						continue;
 					placed[target] = placedStamp;
 					var phis = phisAt[target];

@@ -1,0 +1,42 @@
+; A value made in the block a loop returns to starts from zero on each turn: a field written later in the turn does not reach
+; the next turn's read of it.
+test scalar-replacement force-phis
+object Point value {
+  x: I32
+  y: I32
+}
+function Main.turns(%0 more: Bool, %1 x: I32): I32 {
+b0:
+  Jump #1
+b1:
+  %2 point: Obj(Point) = ValueInit
+  %3 before: I32 = FieldGet %2 @x
+  FieldSet %2, %1 @x
+  Branch %0 [2, 3]
+b2:
+  FieldSet %2, %1 @y
+  Jump #3
+b3:
+  %4 readY: I32 = FieldGet %2 @y
+  Branch %0 [1, 4]
+b4:
+  %5 sum: I32 = Add %3, %4
+  Return %5
+}
+expect
+function Main.turns(%0 more: Bool, %1 x: I32): I32 {
+b0:
+  Jump #1
+b1:
+  %2 point.x: I32 = ConstInt
+  %3 point.y: I32 = ConstInt
+  Branch %0 [2, 3]
+b2:
+  Jump #3
+b3:
+  %4 point.y: I32 = Phi %3, %1 [1, 2]
+  Branch %0 [1, 4]
+b4:
+  %5 sum: I32 = Add %2, %4
+  Return %5
+}

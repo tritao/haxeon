@@ -1,0 +1,178 @@
+; A value used after the edge into the join stays one object with the joined value, which writes to either show: used again on
+; the next turn of a loop it was made before, in a handler entered from after the join, or written through a reference to one
+; of its value fields. A value a loop makes anew on each turn is not the joined one of the last turn, and is split.
+test value-phi-scalarization
+object Axis value {
+  v: I32
+}
+object Style value {
+  order: I32
+  width: Obj(Axis)
+}
+function Main.loop(%0 pick: Bool, %1 more: Bool, %2 order: I32): I32 {
+b0:
+  %3 kept: Obj(Style) = ValueInit
+  Jump #1
+b1:
+  %4 seen: I32 = FieldGet %3 @order
+  Branch %0 [2, 3]
+b2:
+  %5 fresh: Obj(Style) = ValueInit
+  Jump #4
+b3:
+  Jump #4
+b4:
+  %6 joined: Obj(Style) = Phi %5, %3 [2, 3]
+  FieldSet %6, %2 @order
+  Branch %1 [1, 5]
+b5:
+  Return %4
+}
+
+function Main.handler(%0 pick: Bool, %1 order: I32): I32 {
+b0:
+  %2 kept: Obj(Style) = ValueInit
+  BeginTry [5, 4, 0]
+  Branch %0 [1, 2]
+b1:
+  %3 fresh: Obj(Style) = ValueInit
+  Jump #3
+b2:
+  Jump #3
+b3:
+  %4 joined: Obj(Style) = Phi %3, %2 [1, 2]
+  FieldSet %4, %1 @order
+  %5 called: Void = Call %1 @Main.fail
+  EndTry [5, 0]
+  Jump #4
+b4:
+  Return %1
+b5:
+  %6 error: Dyn = Catch
+  %7 seen: I32 = FieldGet %2 @order
+  Return %7
+}
+
+function Main.child(%0 pick: Bool, %1 order: I32): I32 {
+b0:
+  %2 kept: Obj(Style) = ValueInit
+  %3 width: Obj(Axis) = FieldGet %2 @width
+  Branch %0 [1, 2]
+b1:
+  %4 fresh: Obj(Style) = ValueInit
+  Jump #3
+b2:
+  Jump #3
+b3:
+  %5 joined: Obj(Style) = Phi %4, %2 [1, 2]
+  FieldSet %3, %1 @v
+  %6 readWidth: Obj(Axis) = FieldGet %5 @width
+  %7 read: I32 = FieldGet %6 @v
+  Return %7
+}
+
+function Main.anew(%0 pick: Bool, %1 more: Bool, %2 order: I32): I32 {
+b0:
+  Jump #1
+b1:
+  %3 made: Obj(Style) = ValueInit
+  FieldSet %3, %2 @order
+  Branch %0 [2, 3]
+b2:
+  %4 fresh: Obj(Style) = ValueInit
+  Jump #4
+b3:
+  Jump #4
+b4:
+  %5 joined: Obj(Style) = Phi %4, %3 [2, 3]
+  %6 read: I32 = FieldGet %5 @order
+  %7 readWidth: Obj(Axis) = FieldGet %5 @width
+  %8 readValue: I32 = FieldGet %7 @v
+  %9 sum: I32 = Add %6, %8
+  Branch %1 [1, 5]
+b5:
+  Return %9
+}
+expect
+function Main.loop(%0 pick: Bool, %1 more: Bool, %2 order: I32): I32 {
+b0:
+  %3 kept: Obj(Style) = ValueInit
+  Jump #1
+b1:
+  %4 seen: I32 = FieldGet %3 @order
+  Branch %0 [2, 3]
+b2:
+  %5 fresh: Obj(Style) = ValueInit
+  Jump #4
+b3:
+  Jump #4
+b4:
+  %6 joined: Obj(Style) = Phi %5, %3 [2, 3]
+  FieldSet %6, %2 @order
+  Branch %1 [1, 5]
+b5:
+  Return %4
+}
+
+function Main.handler(%0 pick: Bool, %1 order: I32): I32 {
+b0:
+  %2 kept: Obj(Style) = ValueInit
+  BeginTry [5, 4, 0]
+  Branch %0 [1, 2]
+b1:
+  %3 fresh: Obj(Style) = ValueInit
+  Jump #3
+b2:
+  Jump #3
+b3:
+  %4 joined: Obj(Style) = Phi %3, %2 [1, 2]
+  FieldSet %4, %1 @order
+  %5 called: Void = Call %1 @Main.fail
+  EndTry [5, 0]
+  Jump #4
+b4:
+  Return %1
+b5:
+  %6 error: Dyn = Catch
+  %7 seen: I32 = FieldGet %2 @order
+  Return %7
+}
+
+function Main.child(%0 pick: Bool, %1 order: I32): I32 {
+b0:
+  %2 kept: Obj(Style) = ValueInit
+  %3 width: Obj(Axis) = FieldGet %2 @width
+  Branch %0 [1, 2]
+b1:
+  %4 fresh: Obj(Style) = ValueInit
+  Jump #3
+b2:
+  Jump #3
+b3:
+  %5 joined: Obj(Style) = Phi %4, %2 [1, 2]
+  FieldSet %3, %1 @v
+  %6 readWidth: Obj(Axis) = FieldGet %5 @width
+  %7 read: I32 = FieldGet %6 @v
+  Return %7
+}
+
+function Main.anew(%0 pick: Bool, %1 more: Bool, %2 order: I32): I32 {
+b0:
+  Jump #1
+b1:
+  %3 "made.$inline:6:scalar:5:width:1:v:value": I32 = ConstInt
+  Branch %0 [2, 3]
+b2:
+  %4 "fresh.$inline:6:scalar:5:order:value": I32 = ConstInt
+  %5 "fresh.$inline:6:scalar:5:width:1:v:value": I32 = ConstInt
+  Jump #4
+b3:
+  Jump #4
+b4:
+  %6 "$value-phi-slot": I32 = Phi %4, %2 [2, 3]
+  %7 "$value-phi-slot": I32 = Phi %5, %3 [2, 3]
+  %8 sum: I32 = Add %6, %7
+  Branch %1 [1, 5]
+b5:
+  Return %8
+}

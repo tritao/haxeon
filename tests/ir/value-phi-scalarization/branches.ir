@@ -1,0 +1,62 @@
+; A value whose fields are written on both sides of a branch before the join, in blocks that do not dominate the edge, is
+; split with the other: only the order of the accesses and the edge counts.
+test value-phi-scalarization
+object Axis value {
+  v: I32
+}
+object Style value {
+  order: I32
+  width: Obj(Axis)
+}
+function Main.join(%0 pick: Bool, %1 wide: Bool, %2 order: I32): I32 {
+b0:
+  Branch %0 [1, 2]
+b1:
+  %3 fresh: Obj(Style) = ValueInit
+  FieldSet %3, %2 @order
+  Jump #6
+b2:
+  %4 built: Obj(Style) = ValueInit
+  Branch %1 [3, 4]
+b3:
+  FieldSet %4, %2 @order
+  Jump #5
+b4:
+  %5 one: I32 = ConstInt #1
+  FieldSet %4, %5 @order
+  Jump #5
+b5:
+  %6 width: Obj(Axis) = FieldGet %4 @width
+  FieldSet %6, %2 @v
+  Jump #6
+b6:
+  %7 joined: Obj(Style) = Phi %3, %4 [1, 5]
+  %8 readOrder: I32 = FieldGet %7 @order
+  %9 readWidth: Obj(Axis) = FieldGet %7 @width
+  %10 readValue: I32 = FieldGet %9 @v
+  %11 sum: I32 = Add %8, %10
+  Return %11
+}
+expect
+function Main.join(%0 pick: Bool, %1 wide: Bool, %2 order: I32): I32 {
+b0:
+  Branch %0 [1, 2]
+b1:
+  %3 "fresh.$inline:6:scalar:5:width:1:v:value": I32 = ConstInt
+  Jump #6
+b2:
+  Branch %1 [3, 4]
+b3:
+  Jump #5
+b4:
+  %4 one: I32 = ConstInt #1
+  Jump #5
+b5:
+  %5 "built.$inline:6:scalar:5:order:value": I32 = Phi %4, %2 [4, 3]
+  Jump #6
+b6:
+  %6 "$value-phi-slot": I32 = Phi %2, %5 [1, 5]
+  %7 "$value-phi-slot": I32 = Phi %3, %2 [1, 5]
+  %8 sum: I32 = Add %6, %7
+  Return %8
+}

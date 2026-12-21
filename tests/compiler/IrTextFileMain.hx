@@ -123,6 +123,12 @@ class IrTextFileMain {
 						options.contains("force-phis"), options.contains("construct-fields"));
 					body;
 				}];
+			case "value-phi-scalarization":
+				var layouts = new compiler.ir.passes.values.IrInlineValueLayout(table);
+				[for (fn in functions)
+					compiler.ir.passes.values.IrValuePhiScalarization.runBody(IrBodyBuilder.copy(fn), table, layouts,
+					null,
+					scratch)];
 			default:
 				throw 'no pass $name';
 		};

@@ -107,15 +107,23 @@ On the UI's frame allocation test (one row of a page changed), those were about 
    slots into the field (`IrScalarReplacement.parentSlotTypeIsInline`, which now walks bases too). A store into a field of a
    different type (`Null<T>`, `Dynamic`, an interface) still keeps the value, as does a store into the argument or into one
    of its own fields.
-2. `keepsValue` stays the guard: a clone that cannot write the slots in place (a layout with a presence slot, a store the
-   single-block rule for handlers excludes) still makes the argument as an object, and the candidate is dropped as before.
+2. `keepsValue` stays the guard: a clone that cannot write the slots in place (a store the single-block rule for
+   handlers excludes) still makes the argument as an object, and the candidate is dropped as before.
    The choice reads every object's field types and bases already (its walk tables compare each object's shape); a clone
    records, for each store of a value into a field, whether that field holds it inline (`INLINE_FIELD`).
 3. No size rule is added for this. Clones of functions taking a whole style already split it into its slots, and the cost of
    passing slots is the same whichever way the callee uses them.
-4. A join of the argument with a default made in the callee (`style == null ? LayoutStyle() : style`, `style ?? T()`) is the
-   next case: the clone still rebuilds the joined value as an object. It is a separate step, below, as is what is left of
-   passing a style from a field into a callee that reads it through calls (`Text.makeNodeOf`).
+4. A join of the argument with a default made in the callee (`style == null ? LayoutStyle() : style`, `style ?? T()`) is
+   split into one join per field when no access to either value can run after the edge into the join
+   (`IrValuePhiScalarization.isolated`): where the destination of the edge leads, handlers included, without passing the
+   value's allocation. That is what makes a copy at the edge the same as sharing the value, and it is asked of references to
+   the value's inline fields too. The rule before it, that each access be in a block that dominates the edge, was both too
+   strict and too weak. A copy of a nullable struct field writes the value on each side of a branch, neither of which
+   dominates, so no style could be split once it had one (`grid`); and a dominating block in a loop can run again after the
+   edge.
+5. A value allocated in a loop's header gets no join of its fields in that block: the allocation starts each field from zero,
+   where the join gave a field not yet written the last turn's value. `IrEscapeSroa` had this rule; `IrScalarReplacement` now
+   does.
 
 ### Consequences
 
@@ -134,7 +142,9 @@ On the UI's frame allocation test (one row of a page changed), those were about 
    and given, a struct method storing into its receiver, and a caller changing its copy after the call, with the allocation
    checked as nothing on HashLink; a warm edit of the owner's field type and base (`ScalarArgumentsWarmEditMain`); the
    program suite with `--check-reuse`, Wasm parity, the UI suite and its frame budget.
-2. Joins of an argument with a fresh default in a clone: find why the joined value is rebuilt as an object, and keep it as
-   slots.
+2. Joins of an argument with a fresh default in a clone (decisions 4 and 5), with a program fixture (`struct-joins`), which
+   also writes the values joined after the join, across loops and in handlers, and the passes' own cases as IR text
+   (`tests/ir/value-phi-scalarization`, `tests/ir/scalar-replacement/loop-header.ir`). The UI's frame measures 7,136 bytes.
+   Left of it: a style passed from a field into a callee that reads it through calls (`Text.makeNodeOf`).
 3. Measure again, and decide from the census whether the style records need the UI change (grouped, shared immutable
    records) or the remaining cost is the nodes themselves.

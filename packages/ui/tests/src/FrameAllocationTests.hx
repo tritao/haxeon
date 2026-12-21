@@ -49,7 +49,7 @@ struct ValueRow implements Component implements Equatable {
  */
 class FrameAllocations {
 	/** What a frame that changes one row may allocate, in bytes. */
-	public static inline var ActiveFrameBytes = 12288.0;
+	public static inline var ActiveFrameBytes = 9216.0;
 	/** How much more a frame may allocate on the larger page, in bytes: what grows with a tree's depth or a map's size. */
 	public static inline var PageSizeSlackBytes = 1024.0;
 
