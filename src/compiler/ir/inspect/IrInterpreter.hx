@@ -597,6 +597,12 @@ class IrInterpreter {
 					&& !Reflect.isFunction(arguments[0]);
 			case "__reflect_array_length": interpArray(arguments[0]).values.length;
 			case "__reflect_array_get": interpArray(arguments[0]).values[Std.int(arguments[1])];
+			case "__call_stack_frames", "__exception_stack_frames", "std.StackTrace.callStackFrames",
+				"std.StackTrace.exceptionStackFrames":
+				null;
+			case "__stack_frame_symbols", "__call_stack", "__exception_stack", "std.StackTrace.stackFrameSymbols",
+				"std.StackTrace.nativeCallStack", "std.StackTrace.nativeExceptionStack":
+				new InterpArray([]);
 			default:
 				var width = IrInstructions.sizedBoxWidth(name);
 				if (width == null)
@@ -1285,9 +1291,10 @@ private class InterpMapWalk {
 
 	public function new() {}
 
-	public function moved(dropped:Int):InterpMapWalk {drops = [for (_ in 0...dropped) 0];
-	next = new InterpMapWalk();
-	return next;
+	public function moved(dropped:Int):InterpMapWalk {
+		drops = [for (_ in 0...dropped) 0];
+		next = new InterpMapWalk();
+		return next;
 	}
 
 	public function drop(index:Int, position:Int):Void {
@@ -1297,8 +1304,9 @@ private class InterpMapWalk {
 		dropped[index] = position;
 	}
 
-	public function cleared():InterpMapWalk {next = new InterpMapWalk();
-	return next;
+	public function cleared():InterpMapWalk {
+		next = new InterpMapWalk();
+		return next;
 	}
 
 	public function translate(position:Int):Int {

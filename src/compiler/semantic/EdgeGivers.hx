@@ -58,8 +58,9 @@ class EdgeGivers {
 	}
 
 	/** Ends the walk's record, which lets go of what it took. */
-	public function done():EdgeGivers {taken = null;
-	return this;
+	public function done():EdgeGivers {
+		taken = null;
+		return this;
 	}
 
 	/** Whether the walk followed `giver`, so that the record holds the edges it gave first. */

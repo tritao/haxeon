@@ -158,8 +158,9 @@ internal var failure:FileError = NotFound;
 internal function lastError():FileError
 	return failure;
 
-internal function fail<T>(error:FileError, answer:T):T {failure = error;
-return answer;
+internal function fail<T>(error:FileError, answer:T):T {
+	failure = error;
+	return answer;
 }
 
 /** `path` in the in-memory filesystem, beneath `root` when there is one, or null after recording why. */

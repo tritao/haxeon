@@ -239,6 +239,11 @@ class FrontendTypingPhase {
 					var assembled = assembleRestoredKeptDeclarations(build, false, true, again);
 					keptTyped = assembled.declarations;
 					unkeptSources = assembled.unkeptSources;
+				} else if (build.lowerToIr && hasStrippedStaticInitializers(sessionTyped.classes)
+					&& hasUnkeptStaticInitializer(canonicalProgram, again, context.state, names)) {
+					// An edited static initializer can shift `__init$partN` chunks shared with restored stripped initializers.
+					keptTyped = null;
+					unkeptSources = null;
 				} else {
 					keptTyped = sessionTyped;
 					unkeptSources = again;

@@ -148,7 +148,8 @@ class BytesBuffer {
 		return b;
 
 	/** The bytes added so far, without copying them. */
-	public function getBytes():Bytes {shared = true;
-	return Bytes.view(b, 0, pos);
+	public function getBytes():Bytes {
+		shared = true;
+		return Bytes.view(b, 0, pos);
 	}
 }

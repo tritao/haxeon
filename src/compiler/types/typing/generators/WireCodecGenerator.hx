@@ -159,33 +159,34 @@ class WireCodecGenerator {
 	}
 
 	public static function requestForFormat(session:TypingSession, type:CompilerType, span:SourceSpan,
-			format:CodecFormat):CompilerType {type = session.helperType(type);
-	if (!isRequestType(session, type, format)) {
-		var label = switch format {
-			case MessagePack: "MessagePack";
-			case JsonWire: "JSON";
-			case Json: "Json";
-			case Toml: "Toml";
-		};
-		BodyTyper.fail(DiagnosticCode.ANNOTATION_OR_SCHEMA,
-			'$label does not support type "$type" in the current wire profile', span);
-	}
-	var key = typeKey(type), request:WireCodecRequest = {type: type, span: span};
-	var helper:HelperRequest = switch format {
-		case MessagePack: WireCodecHelper(key, request);
-		case JsonWire: JsonCodecHelper(key, request);
-		case Json: PlainJsonCodecHelper(key, request);
-		case Toml: TomlCodecHelper(key, request);
-	};
-	var added = session.requestHelper(helper);
-	// Helpers are emitted after the requesting unit's read sink has closed.
-	var reads = session.declarations.reads;
-	if (added && reads != null && reads.recording)
-		switch type {
-			case TInt, TInt64, TFloat, TBool, TString, TBytes:
-			default: readWireShape(session, reads, type, format, new Map());
+			format:CodecFormat):CompilerType {
+		type = session.helperType(type);
+		if (!isRequestType(session, type, format)) {
+			var label = switch format {
+				case MessagePack: "MessagePack";
+				case JsonWire: "JSON";
+				case Json: "Json";
+				case Toml: "Toml";
+			};
+			BodyTyper.fail(DiagnosticCode.ANNOTATION_OR_SCHEMA,
+				'$label does not support type "$type" in the current wire profile', span);
 		}
-	return type;
+		var key = typeKey(type), request:WireCodecRequest = {type: type, span: span};
+		var helper:HelperRequest = switch format {
+			case MessagePack: WireCodecHelper(key, request);
+			case JsonWire: JsonCodecHelper(key, request);
+			case Json: PlainJsonCodecHelper(key, request);
+			case Toml: TomlCodecHelper(key, request);
+		};
+		var added = session.requestHelper(helper);
+		// Helpers are emitted after the requesting unit's read sink has closed.
+		var reads = session.declarations.reads;
+		if (added && reads != null && reads.recording)
+			switch type {
+				case TInt, TInt64, TFloat, TBool, TString, TBytes:
+				default: readWireShape(session, reads, type, format, new Map());
+			}
+		return type;
 	}
 
 	/** Generate wrappers and value codecs requested while typing source bodies. */
@@ -2215,26 +2216,27 @@ class WireCodecGenerator {
 	}
 
 	function generatedFunction(name:String, arguments:Array<TypedArgument>, result:CompilerType, rootMark:Int,
-			request:WireCodecRequest, kind:String, type:CompilerType):TypedFunction {locals = [];
-	var rootCount = b.stmtStack.length - rootMark,
-		rootStart = b.commitStmts(rootMark),
-		compactBody = b.finishDirect(rootStart, rootCount);
-	return {
-		name: name, role: ProviderFunction(type,
-			ProviderOperations.detailed(format == MessagePack ? ProviderOperation.Wire : ProviderOperation.Json,
-			kind)),
-		origin: HelperRequests.subjectOrigin(type),
-		originKind: compiler.types.TypedAst.FunctionOriginKind.Helper,
-		typeArguments: null,
-		owner: null,
-		isStatic: true,
-		isConstructor: false,
-		arguments: arguments,
-		result: result,
-		body: compactBody,
-		cells: [],
-		cellCaptures: [],
-		span: request.span
-	};
+			request:WireCodecRequest, kind:String, type:CompilerType):TypedFunction {
+		locals = [];
+		var rootCount = b.stmtStack.length - rootMark,
+			rootStart = b.commitStmts(rootMark),
+			compactBody = b.finishDirect(rootStart, rootCount);
+		return {
+			name: name, role: ProviderFunction(type,
+				ProviderOperations.detailed(format == MessagePack ? ProviderOperation.Wire : ProviderOperation.Json,
+				kind)),
+			origin: HelperRequests.subjectOrigin(type),
+			originKind: compiler.types.TypedAst.FunctionOriginKind.Helper,
+			typeArguments: null,
+			owner: null,
+			isStatic: true,
+			isConstructor: false,
+			arguments: arguments,
+			result: result,
+			body: compactBody,
+			cells: [],
+			cellCaptures: [],
+			span: request.span
+		};
 	}
 }

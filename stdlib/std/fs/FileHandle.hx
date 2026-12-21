@@ -190,14 +190,14 @@ class FileHandle implements Reader implements Writer implements Disposable {
 	 * system reported as it closed (a write it could not finish).
 	 */
 	public function close():Result<Void, IoError> {
-	#if wasm
-	full = null;
-	return Ok();
-	#else
-	var held = handle;
-	handle = null;
-	return held == null || streamClose(held) ? Ok() : Err(FileNatives.lastStreamError());
-	#end
+		#if wasm
+		full = null;
+		return Ok();
+		#else
+		var held = handle;
+		handle = null;
+		return held == null || streamClose(held) ? Ok() : Err(FileNatives.lastStreamError());
+		#end
 	}
 
 	/** Closes the file, as `close` does, without its answer. */

@@ -4496,27 +4496,29 @@ class ExpressionTyper {
 	}
 
 	public function elaborateNumericIntLiteralId(value:Int, target:CompilerType,
-			span:SourceSpan):TypedExprId {target = compiler.types.Monomorphs.follow(target);
-	var b = bodyTyper.activeBuilder;
-	if (isTypeParameter(target)) {
-		var mark = b.markExprs();
-		var argsStart = b.commitExprs(mark);
-		return b.emitParameterOperationIds(NumericIntLiteral(value, target), argsStart, 0, target, span);
-	}
-	if (target.match(TFloat))
-		return b.emitFloatLiteral(value, TFloat, span);
-	return emitIntLiteralId(value, target, span);
+			span:SourceSpan):TypedExprId {
+		target = compiler.types.Monomorphs.follow(target);
+		var b = bodyTyper.activeBuilder;
+		if (isTypeParameter(target)) {
+			var mark = b.markExprs();
+			var argsStart = b.commitExprs(mark);
+			return b.emitParameterOperationIds(NumericIntLiteral(value, target), argsStart, 0, target, span);
+		}
+		if (target.match(TFloat))
+			return b.emitFloatLiteral(value, TFloat, span);
+		return emitIntLiteralId(value, target, span);
 	}
 
 	public function elaborateNumericFloatLiteralId(value:Float, target:CompilerType,
-			span:SourceSpan):TypedExprId {target = compiler.types.Monomorphs.follow(target);
-	var b = bodyTyper.activeBuilder;
-	if (isTypeParameter(target)) {
-		var mark = b.markExprs();
-		var argsStart = b.commitExprs(mark);
-		return b.emitParameterOperationIds(NumericFloatLiteral(value, target), argsStart, 0, target, span);
-	}
-	return emitFloatLiteralId(value, target, span);
+			span:SourceSpan):TypedExprId {
+		target = compiler.types.Monomorphs.follow(target);
+		var b = bodyTyper.activeBuilder;
+		if (isTypeParameter(target)) {
+			var mark = b.markExprs();
+			var argsStart = b.commitExprs(mark);
+			return b.emitParameterOperationIds(NumericFloatLiteral(value, target), argsStart, 0, target, span);
+		}
+		return emitFloatLiteralId(value, target, span);
 	}
 
 	static function isTypeParameter(type:CompilerType):Bool

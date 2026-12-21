@@ -90,11 +90,13 @@ class SpecEffects {
 	public static var point:SpecPoint = new SpecPoint();
 	public static var log:Int = 0;
 	public static var indices:Int = 0;
-	public static function path():WritableKeyPath<SpecRoot, Int> {log = log * 10 + 1;
-	return \SpecRoot.child.width;
+	public static function path():WritableKeyPath<SpecRoot, Int> {
+		log = log * 10 + 1;
+		return \SpecRoot.child.width;
 	}
-	public static function holder():SpecRoot {log = log * 10 + 2;
-	return root;
+	public static function holder():SpecRoot {
+		log = log * 10 + 2;
+		return root;
 	}
 	public static function value():Int {
 		log = log * 10 + 3;

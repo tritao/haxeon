@@ -437,15 +437,16 @@ class BodyTyper implements BodyTyping {
 	var partialBody = false;
 
 	/** Types a body that failed again with `type`, as far as it types (`partialBody`). */
-	function typePartialFunction(type:() -> TypedFunction):TypedFunction {partialBody = true;
-	try {
-		var typed = type();
-		partialBody = false;
-		return typed;
-	} catch (error:haxe.Exception) {
-		partialBody = false;
-		throw error;
-	}
+	function typePartialFunction(type:() -> TypedFunction):TypedFunction {
+		partialBody = true;
+		try {
+			var typed = type();
+			partialBody = false;
+			return typed;
+		} catch (error:haxe.Exception) {
+			partialBody = false;
+			throw error;
+		}
 	}
 
 	/** Runs `type`, which types the function `name`: what an editor's analysis tolerates there is its (`DeclarationIndex.toleratedIn`). */
@@ -4701,9 +4702,10 @@ class BodyTyper implements BodyTyping {
 	 * is still being inferred (the default is read from its own initializer) gives a type variable, and that is no answer: null.
 	 */
 	function constantReferenceType(name:String, owner:Null<String>,
-			span:SourceSpan):Null<CompilerType> {name = session.staticReference(name);
-	var type = name.indexOf(".") < 0 ? bareConstantType(name, owner, span) : qualifiedConstantType(name, span);
-	return type == null || compiler.types.Monomorphs.contains(type) ? null : type;
+			span:SourceSpan):Null<CompilerType> {
+		name = session.staticReference(name);
+		var type = name.indexOf(".") < 0 ? bareConstantType(name, owner, span) : qualifiedConstantType(name, span);
+		return type == null || compiler.types.Monomorphs.contains(type) ? null : type;
 	}
 
 	function bareConstantType(name:String, owner:Null<String>, span:SourceSpan):Null<CompilerType> {

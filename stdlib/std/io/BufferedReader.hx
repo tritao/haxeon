@@ -92,9 +92,10 @@ class BufferedReader implements Reader {
 	}
 
 	/** Reads ahead into the empty buffer: whether the source had anything left. */
-	function fill():Result<Bool, IoError> {start = 0;
-	end = 0;
-	end = try source.read(buffer, 0, buffer.length);
-	return Ok(end > 0);
+	function fill():Result<Bool, IoError> {
+		start = 0;
+		end = 0;
+		end = try source.read(buffer, 0, buffer.length);
+		return Ok(end > 0);
 	}
 }

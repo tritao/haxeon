@@ -62,104 +62,105 @@ class TypeRelations {
 	}
 
 	public function conversion(actual:CompilerType,
-			expected:CompilerType):ConversionPlan {actual = Monomorphs.follow(actual);
-	expected = Monomorphs.follow(expected);
-	// A null where a type variable is expected is wrapped as a null of that type, which the variable's type replaces when it is
-	// settled (`Some(null)`, before what the value meets fixes the parameter); it does not fill the variable.
-	if (Monomorphs.isUnbound(expected) && actual.match(TNull))
-		return WrapNullable;
-	if (Monomorphs.isUnbound(actual) || Monomorphs.isUnbound(expected))
-		return Identity;
-	if (equals(actual, expected))
-		return Identity;
-	if (isNativeValue(actual) || isNativeValue(expected))
-		return Incompatible;
-	if ((switch (actual) {
-		case TInt: true;
-		default: false;
-	}) && (switch (expected) {
-		case TFloat: true;
-		default: false;
-	}))
-		return IntToFloat;
-	if ((switch (actual) {
-		case TInt: true;
-		default: false;
-	}) && (switch (expected) {
-		case TInt64: true;
-		default: false;
-	}))
-		return IntToInt64;
-	if (actual.match(TNativeScalar("f32")) && expected.match(TFloat))
-		return Float32ToFloat;
-	if (widensInteger(actual, expected))
-		return IntegerWidening;
-	if ((switch (actual) {
-		case TDynamic: true;
-		default: false;
-	}))
-		return switch expected {
-		case TNull, TVoid, TNever: Incompatible;
-		default: FromDynamic;
-	};
-	if ((switch (actual) {
-		case TNull: true;
-		default: false;
-	}) && acceptsNull(expected))
-		return WrapNullable;
-	// An enum value, or a type parameter's of an enum, is an `EnumValue` boxed as it is for `Dynamic`, which the abstract holds.
-	if (isEnumValueType(expected) && convertsToEnumValue(actual))
-		return ToDynamic;
-	if (abstractConversion(actual, expected))
-		return AbstractCast;
-	// Reading a nullable number as the number is a conversion toward an expected type, never part of assignability: a
-	// conditional or array literal mixing Null<Int> and Int stays Null<Int>, so its null is kept.
-	switch actual {
-		case TNullable(element) if (hasNullDefault(expected) && !conversion(element, expected).match(Incompatible)):
-			return UnwrapNullableDefault;
-		default:
-	}
-	if (!isAssignableCore(actual, expected, false))
-		return Incompatible;
-	switch actual {
-		case TNullable(element) if ((acceptsNull(expected) || isTypeParameter(expected))
-			&& isAssignable(element, expected)):
-			return UnwrapNullable;
-		default:
-	}
-	// The same descriptor typed as the wider type value, as a class reference upcast is: a local declared `Enum<Dynamic>`
-	// holds any enum, and a generic call on it is made at `Dynamic`.
-	if (widensTypeValue(actual, expected))
-		return ReferenceCast;
-	return switch expected {
-		case TDynamic: ToDynamic;
-		// Past `equals`, a structure is expected of another structure or an instance, an array of structures of another.
-		case TAnonymous(_, _): StructureView;
-		case TArray(expectedElement) if (switch actual {
-			case TArray(actualElement): structureElements(actualElement, expectedElement);
+			expected:CompilerType):ConversionPlan {
+		actual = Monomorphs.follow(actual);
+		expected = Monomorphs.follow(expected);
+		// A null where a type variable is expected is wrapped as a null of that type, which the variable's type replaces when it is
+		// settled (`Some(null)`, before what the value meets fixes the parameter); it does not fill the variable.
+		if (Monomorphs.isUnbound(expected) && actual.match(TNull))
+			return WrapNullable;
+		if (Monomorphs.isUnbound(actual) || Monomorphs.isUnbound(expected))
+			return Identity;
+		if (equals(actual, expected))
+			return Identity;
+		if (isNativeValue(actual) || isNativeValue(expected))
+			return Incompatible;
+		if ((switch (actual) {
+			case TInt: true;
 			default: false;
-		}): StructureView;
-		// Dropping a path's write grant changes its semantic type while keeping
-		// the same descriptor reference, just like a class reference upcast.
-		case TKeyPath(_, _, _): ReferenceCast;
-		case TInstance(kind, name, _):
-			switch kind {
-				case NominalKind.Interface:
-					switch actual {
-						case TInstance(actualKind, _, _):
-							switch actualKind {
-								case NominalKind.Class, NominalKind.Interface,
-									NominalKind.Enum: ToInterface(name.name);
-								default: Identity;
-							}
-						default: Identity;
-					}
-				default: ReferenceCast;
-			}
-		case TFunction(_, _, _): ReferenceCast;
-		case TNullable(_): WrapNullable;
-		default: Identity;
-	};
+		}) && (switch (expected) {
+			case TFloat: true;
+			default: false;
+		}))
+			return IntToFloat;
+		if ((switch (actual) {
+			case TInt: true;
+			default: false;
+		}) && (switch (expected) {
+			case TInt64: true;
+			default: false;
+		}))
+			return IntToInt64;
+		if (actual.match(TNativeScalar("f32")) && expected.match(TFloat))
+			return Float32ToFloat;
+		if (widensInteger(actual, expected))
+			return IntegerWidening;
+		if ((switch (actual) {
+			case TDynamic: true;
+			default: false;
+		}))
+			return switch expected {
+			case TNull, TVoid, TNever: Incompatible;
+			default: FromDynamic;
+		};
+		if ((switch (actual) {
+			case TNull: true;
+			default: false;
+		}) && acceptsNull(expected))
+			return WrapNullable;
+		// An enum value, or a type parameter's of an enum, is an `EnumValue` boxed as it is for `Dynamic`, which the abstract holds.
+		if (isEnumValueType(expected) && convertsToEnumValue(actual))
+			return ToDynamic;
+		if (abstractConversion(actual, expected))
+			return AbstractCast;
+		// Reading a nullable number as the number is a conversion toward an expected type, never part of assignability: a
+		// conditional or array literal mixing Null<Int> and Int stays Null<Int>, so its null is kept.
+		switch actual {
+			case TNullable(element) if (hasNullDefault(expected) && !conversion(element, expected).match(Incompatible)):
+				return UnwrapNullableDefault;
+			default:
+		}
+		if (!isAssignableCore(actual, expected, false))
+			return Incompatible;
+		switch actual {
+			case TNullable(element) if ((acceptsNull(expected) || isTypeParameter(expected))
+				&& isAssignable(element, expected)):
+				return UnwrapNullable;
+			default:
+		}
+		// The same descriptor typed as the wider type value, as a class reference upcast is: a local declared `Enum<Dynamic>`
+		// holds any enum, and a generic call on it is made at `Dynamic`.
+		if (widensTypeValue(actual, expected))
+			return ReferenceCast;
+		return switch expected {
+			case TDynamic: ToDynamic;
+			// Past `equals`, a structure is expected of another structure or an instance, an array of structures of another.
+			case TAnonymous(_, _): StructureView;
+			case TArray(expectedElement) if (switch actual {
+				case TArray(actualElement): structureElements(actualElement, expectedElement);
+				default: false;
+			}): StructureView;
+			// Dropping a path's write grant changes its semantic type while keeping
+			// the same descriptor reference, just like a class reference upcast.
+			case TKeyPath(_, _, _): ReferenceCast;
+			case TInstance(kind, name, _):
+				switch kind {
+					case NominalKind.Interface:
+						switch actual {
+							case TInstance(actualKind, _, _):
+								switch actualKind {
+									case NominalKind.Class, NominalKind.Interface,
+										NominalKind.Enum: ToInterface(name.name);
+									default: Identity;
+								}
+							default: Identity;
+						}
+					default: ReferenceCast;
+				}
+			case TFunction(_, _, _): ReferenceCast;
+			case TNullable(_): WrapNullable;
+			default: Identity;
+		};
 	}
 
 	/**

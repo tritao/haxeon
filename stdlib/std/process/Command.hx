@@ -67,8 +67,9 @@ class Command {
 	}
 
 	/** Starts the program in the directory `path`; `DirectoryNotFound` when it is not one. By default, this process's. */
-	public function directory(path:Path):Command {workingDirectory = path.toString();
-	return this;
+	public function directory(path:Path):Command {
+		workingDirectory = path.toString();
+		return this;
 	}
 
 	/** Sets the environment variable `name` to `value` for the program, over what it inherits. */
@@ -83,33 +84,38 @@ class Command {
 		return change(name, null);
 
 	/** Starts the program with no environment variables but those `env` sets afterwards. */
-	public function clearEnv():Command {environmentCleared = true;
-	changedNames.truncate(0);
-	changedValues.truncate(0);
-	return this;
+	public function clearEnv():Command {
+		environmentCleared = true;
+		changedNames.truncate(0);
+		changedValues.truncate(0);
+		return this;
 	}
 
 	/** What the program's standard input is. */
-	public function stdin(redirect:Redirect):Command {inputMode = redirect;
-	return this;
+	public function stdin(redirect:Redirect):Command {
+		inputMode = redirect;
+		return this;
 	}
 
 	/** What the program's standard output is. */
-	public function stdout(redirect:Redirect):Command {outputMode = redirect;
-	return this;
+	public function stdout(redirect:Redirect):Command {
+		outputMode = redirect;
+		return this;
 	}
 
 	/** What the program's standard error is. */
-	public function stderr(redirect:Redirect):Command {errorMode = redirect;
-	return this;
+	public function stderr(redirect:Redirect):Command {
+		errorMode = redirect;
+		return this;
 	}
 
 	/**
 	 * Lets the program outlive its `Child`: closing it, or this process exiting, leaves the program running. On Windows
 	 * it also runs without a console window.
 	 */
-	public function detached(enabled:Bool = true):Command {startDetached = enabled;
-	return this;
+	public function detached(enabled:Bool = true):Command {
+		startDetached = enabled;
+		return this;
 	}
 
 	/**
@@ -117,8 +123,9 @@ class Command {
 	 * starts as well (on Windows they always do). A program in its own group is not in the terminal's foreground: it
 	 * should not read the terminal.
 	 */
-	public function group(enabled:Bool = true):Command {ownGroup = enabled;
-	return this;
+	public function group(enabled:Bool = true):Command {
+		ownGroup = enabled;
+		return this;
 	}
 
 	/** Starts the program; each stream not set otherwise is this program's own (`Inherit`). */

@@ -227,8 +227,9 @@ class PluginSlot {
 		return true;
 	}
 
-	function fail(message:String):Dynamic {status = Failed(message);
-	throw Exception('plugin slot "$name": $message');
+	function fail(message:String):Dynamic {
+		status = Failed(message);
+		throw Exception('plugin slot "$name": $message');
 	}
 
 	function validateCandidate(plugin:Plugin, module:Dynamic):Void {

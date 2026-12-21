@@ -319,8 +319,9 @@ class JsonReader {
 		return Failed(error);
 	}
 
-	function fail(error:JsonError):JsonToken {failure = error;
-	return Failed(error);
+	function fail(error:JsonError):JsonToken {
+		failure = error;
+		return Failed(error);
 	}
 
 	static function isDigit(code:Int):Bool

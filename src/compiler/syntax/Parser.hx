@@ -552,10 +552,11 @@ class Parser {
 	}
 
 	/** Parse as much current source as possible for editor features. */
-	public function parseProgramRecovering():RecoveredParse {recovering = true;
-	recoveryDiagnostics = [];
-	var program = parseProgram();
-	return {program: program, diagnostics: recoveryDiagnostics.copy()};
+	public function parseProgramRecovering():RecoveredParse {
+		recovering = true;
+		recoveryDiagnostics = [];
+		var program = parseProgram();
+		return {program: program, diagnostics: recoveryDiagnostics.copy()};
 	}
 
 	function synchronizeTopLevel(declarationStart:Int):Void {

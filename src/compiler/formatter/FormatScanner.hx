@@ -31,156 +31,157 @@ class FormatScanner {
 	}
 
 	/** Returns a token stream whose text concatenates byte-for-byte to the input. */
-	public function scan():Array<FormatToken> {source = file.bytes;
-	position = 0;
-	protectedRanges = findFormatterOffRanges();
-	protectedIndex = 0;
-	var result:Array<FormatToken> = [];
-	while (position < source.length) {
-		if (protectedIndex < protectedRanges.length && position == protectedRanges[protectedIndex].start) {
-			var protectedRange = protectedRanges[protectedIndex++];
-			push(result, FormatTokenKind.FormatterOff, protectedRange.start, protectedRange.end);
-			position = protectedRange.end;
-			continue;
-		}
-		var code = source.get(position);
-		if (code == "\r".code || code == "\n".code) {
-			var newlineEnd = position + 1;
-			if (code == "\r".code && newlineEnd < source.length && source.get(newlineEnd) == "\n".code)
-				newlineEnd++;
-			push(result, FormatTokenKind.Newline, position, newlineEnd);
-			position = newlineEnd;
-			continue;
-		}
-		if (code == " ".code || code == "\t".code) {
-			var whitespaceEnd = position + 1;
-			while (whitespaceEnd < source.length
-				&& (source.get(whitespaceEnd) == " ".code || source.get(whitespaceEnd) == "\t".code))
-				whitespaceEnd++;
-			push(result, FormatTokenKind.Whitespace, position, whitespaceEnd);
-			position = whitespaceEnd;
-			continue;
-		}
-		// A `#!` line at the very start of the file (a script's interpreter, as Haxe allows) is kept as it is.
-		if (position == 0 && code == "#".code && source.length > 1 && source.get(1) == "!".code) {
-			var lineEnd = 2;
-			while (lineEnd < source.length && source.get(lineEnd) != "\r".code && source.get(lineEnd) != "\n".code)
-				lineEnd++;
-			push(result, FormatTokenKind.Directive, 0, lineEnd);
-			position = lineEnd;
-			continue;
-		}
-		var directiveEnd = code == "#".code ? ConditionalCompilation.directiveEnd(file, position) : position;
-		if (directiveEnd > position) {
-			push(result, FormatTokenKind.Directive, position, directiveEnd);
-			position = directiveEnd;
-			continue;
-		}
-		if (code == "/".code && position + 1 < source.length && source.get(position + 1) == "/".code) {
-			var lineEnd = position + 2;
-			while (lineEnd < source.length && source.get(lineEnd) != "\r".code && source.get(lineEnd) != "\n".code)
-				lineEnd++;
-			var lineText = file.slice(position, lineEnd),
-				lineKind = StringTools.startsWith(lineText, "///")
-					? FormatTokenKind.DocComment : FormatTokenKind.LineComment;
-			push(result, lineKind, position, lineEnd);
-			position = lineEnd;
-			continue;
-		}
-		if (code == "/".code && position + 1 < source.length && source.get(position + 1) == "*".code) {
-			var blockEnd = position + 2;
-			while (blockEnd + 1 < source.length
-				&& !(source.get(blockEnd) == "*".code && source.get(blockEnd + 1) == "/".code))
-				blockEnd++;
-			if (blockEnd + 1 < source.length)
-				blockEnd += 2;
-			var blockText = file.slice(position, blockEnd),
-				blockKind = StringTools.startsWith(blockText, "/**")
-					? FormatTokenKind.DocComment : FormatTokenKind.BlockComment;
-			push(result, blockKind, position, blockEnd);
-			position = blockEnd;
-			continue;
-		}
+	public function scan():Array<FormatToken> {
+		source = file.bytes;
+		position = 0;
+		protectedRanges = findFormatterOffRanges();
+		protectedIndex = 0;
+		var result:Array<FormatToken> = [];
+		while (position < source.length) {
+			if (protectedIndex < protectedRanges.length && position == protectedRanges[protectedIndex].start) {
+				var protectedRange = protectedRanges[protectedIndex++];
+				push(result, FormatTokenKind.FormatterOff, protectedRange.start, protectedRange.end);
+				position = protectedRange.end;
+				continue;
+			}
+			var code = source.get(position);
+			if (code == "\r".code || code == "\n".code) {
+				var newlineEnd = position + 1;
+				if (code == "\r".code && newlineEnd < source.length && source.get(newlineEnd) == "\n".code)
+					newlineEnd++;
+				push(result, FormatTokenKind.Newline, position, newlineEnd);
+				position = newlineEnd;
+				continue;
+			}
+			if (code == " ".code || code == "\t".code) {
+				var whitespaceEnd = position + 1;
+				while (whitespaceEnd < source.length
+					&& (source.get(whitespaceEnd) == " ".code || source.get(whitespaceEnd) == "\t".code))
+					whitespaceEnd++;
+				push(result, FormatTokenKind.Whitespace, position, whitespaceEnd);
+				position = whitespaceEnd;
+				continue;
+			}
+			// A `#!` line at the very start of the file (a script's interpreter, as Haxe allows) is kept as it is.
+			if (position == 0 && code == "#".code && source.length > 1 && source.get(1) == "!".code) {
+				var lineEnd = 2;
+				while (lineEnd < source.length && source.get(lineEnd) != "\r".code && source.get(lineEnd) != "\n".code)
+					lineEnd++;
+				push(result, FormatTokenKind.Directive, 0, lineEnd);
+				position = lineEnd;
+				continue;
+			}
+			var directiveEnd = code == "#".code ? ConditionalCompilation.directiveEnd(file, position) : position;
+			if (directiveEnd > position) {
+				push(result, FormatTokenKind.Directive, position, directiveEnd);
+				position = directiveEnd;
+				continue;
+			}
+			if (code == "/".code && position + 1 < source.length && source.get(position + 1) == "/".code) {
+				var lineEnd = position + 2;
+				while (lineEnd < source.length && source.get(lineEnd) != "\r".code && source.get(lineEnd) != "\n".code)
+					lineEnd++;
+				var lineText = file.slice(position, lineEnd),
+					lineKind = StringTools.startsWith(lineText, "///")
+						? FormatTokenKind.DocComment : FormatTokenKind.LineComment;
+				push(result, lineKind, position, lineEnd);
+				position = lineEnd;
+				continue;
+			}
+			if (code == "/".code && position + 1 < source.length && source.get(position + 1) == "*".code) {
+				var blockEnd = position + 2;
+				while (blockEnd + 1 < source.length
+					&& !(source.get(blockEnd) == "*".code && source.get(blockEnd + 1) == "/".code))
+					blockEnd++;
+				if (blockEnd + 1 < source.length)
+					blockEnd += 2;
+				var blockText = file.slice(position, blockEnd),
+					blockKind = StringTools.startsWith(blockText, "/**")
+						? FormatTokenKind.DocComment : FormatTokenKind.BlockComment;
+				push(result, blockKind, position, blockEnd);
+				position = blockEnd;
+				continue;
+			}
 
-		var start = position;
-		if (code == "\"".code || code == "'".code) {
-			position++;
-			scanString(code);
-			push(result, FormatTokenKind.Syntax(TokenKind.StringLiteral), start, position);
-			continue;
-		}
-		if (code == "~".code && position + 1 < source.length && source.get(position + 1) == "/".code) {
-			position += 2;
-			scanRegex();
-			while (position < source.length && isIdentifierPart(source.get(position)))
+			var start = position;
+			if (code == "\"".code || code == "'".code) {
 				position++;
-			push(result, FormatTokenKind.Syntax(TokenKind.RegexLiteral), start, position);
-			continue;
-		}
-		if (isIdentifierStart(code)) {
-			position++;
-			while (position < source.length && isIdentifierPart(source.get(position)))
+				scanString(code);
+				push(result, FormatTokenKind.Syntax(TokenKind.StringLiteral), start, position);
+				continue;
+			}
+			if (code == "~".code && position + 1 < source.length && source.get(position + 1) == "/".code) {
+				position += 2;
+				scanRegex();
+				while (position < source.length && isIdentifierPart(source.get(position)))
+					position++;
+				push(result, FormatTokenKind.Syntax(TokenKind.RegexLiteral), start, position);
+				continue;
+			}
+			if (isIdentifierStart(code)) {
 				position++;
-			var identifier = file.slice(start, position);
-			push(result, FormatTokenKind.Syntax(keyword(identifier)), start, position);
-			continue;
-		}
-		if (isDigit(code)) {
-			position++;
-			if (code == "0".code && position < source.length) {
-				var prefix = source.get(position);
-				if (prefix == "x".code || prefix == "X".code) {
+				while (position < source.length && isIdentifierPart(source.get(position)))
+					position++;
+				var identifier = file.slice(start, position);
+				push(result, FormatTokenKind.Syntax(keyword(identifier)), start, position);
+				continue;
+			}
+			if (isDigit(code)) {
+				position++;
+				if (code == "0".code && position < source.length) {
+					var prefix = source.get(position);
+					if (prefix == "x".code || prefix == "X".code) {
+						position++;
+						while (position < source.length
+							&& (isHexDigit(source.get(position)) || source.get(position) == "_".code))
+							position++;
+						push(result, FormatTokenKind.Syntax(TokenKind.Integer), start, position);
+						continue;
+					}
+					if (prefix == "b".code || prefix == "B".code) {
+						position++;
+						while (position < source.length
+							&& (isBinaryDigit(source.get(position)) || source.get(position) == "_".code))
+							position++;
+						push(result, FormatTokenKind.Syntax(TokenKind.Integer), start, position);
+						continue;
+					}
+				}
+				while (position < source.length && (isDigit(source.get(position)) || source.get(position) == "_".code))
+					position++;
+				var numberKind = TokenKind.Integer;
+				if (position + 1 < source.length && source.get(position) == ".".code
+					&& isDigit(source.get(position + 1))) {
+					numberKind = TokenKind.Float;
 					position++;
 					while (position < source.length
-						&& (isHexDigit(source.get(position)) || source.get(position) == "_".code))
+						&& (isDigit(source.get(position)) || source.get(position) == "_".code))
 						position++;
-					push(result, FormatTokenKind.Syntax(TokenKind.Integer), start, position);
-					continue;
 				}
-				if (prefix == "b".code || prefix == "B".code) {
-					position++;
-					while (position < source.length
-						&& (isBinaryDigit(source.get(position)) || source.get(position) == "_".code))
-						position++;
-					push(result, FormatTokenKind.Syntax(TokenKind.Integer), start, position);
-					continue;
-				}
-			}
-			while (position < source.length && (isDigit(source.get(position)) || source.get(position) == "_".code))
-				position++;
-			var numberKind = TokenKind.Integer;
-			if (position + 1 < source.length && source.get(position) == ".".code
-				&& isDigit(source.get(position + 1))) {
-				numberKind = TokenKind.Float;
-				position++;
-				while (position < source.length
-					&& (isDigit(source.get(position)) || source.get(position) == "_".code))
-					position++;
-			}
-			if (position < source.length
-				&& (source.get(position) == "e".code || source.get(position) == "E".code)) {
-				numberKind = TokenKind.Float;
-				position++;
 				if (position < source.length
-					&& (source.get(position) == "+".code || source.get(position) == "-".code))
+					&& (source.get(position) == "e".code || source.get(position) == "E".code)) {
+					numberKind = TokenKind.Float;
 					position++;
-				while (position < source.length
-					&& (isDigit(source.get(position)) || source.get(position) == "_".code))
-					position++;
+					if (position < source.length
+						&& (source.get(position) == "+".code || source.get(position) == "-".code))
+						position++;
+					while (position < source.length
+						&& (isDigit(source.get(position)) || source.get(position) == "_".code))
+						position++;
+				}
+				push(result, FormatTokenKind.Syntax(numberKind), start, position);
+				continue;
 			}
-			push(result, FormatTokenKind.Syntax(numberKind), start, position);
-			continue;
-		}
 
-		var syntaxKind = scanPunctuation();
-		if (syntaxKind != null)
-			push(result, FormatTokenKind.Syntax(syntaxKind), start, position);
-		else {
-			position = start + 1;
-			push(result, FormatTokenKind.Whitespace, start, position);
+			var syntaxKind = scanPunctuation();
+			if (syntaxKind != null)
+				push(result, FormatTokenKind.Syntax(syntaxKind), start, position);
+			else {
+				position = start + 1;
+				push(result, FormatTokenKind.Whitespace, start, position);
+			}
 		}
-	}
-	return result;
+		return result;
 	}
 
 	/** The scanner's fundamental losslessness oracle. */
