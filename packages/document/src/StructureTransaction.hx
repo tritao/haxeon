@@ -5,13 +5,18 @@ import std.document.Document.Patch;
 import std.json.Json;
 import std.text.StringBuilder;
 
+private typedef Addition = {source:String, verbatim:Bool}
+
 /** Plan against the original snapshot, then rewrite surviving references in the candidate. */
 internal class StructureTransaction {
 	final doc:Document;
 	final bytes:Bytes;
 	final original:Map<Int, Block> = [];
 	final removed:Map<Int, Bool> = [];
-	final inserted:Map<Int, Array<String>> = [];
+	final inserted:Map<Int, Array<Addition>> = [];
+	// Transferred roots leave their old sibling list but survive reference validation.
+	final transfers:Map<Int, Block> = [];
+	final carried:Map<Int, Bool> = [];
 	final patches:Array<Patch> = [];
 
 	public function new(doc:Document) {
@@ -25,7 +30,21 @@ internal class StructureTransaction {
 		for (child in block.children) index(child);
 	}
 
+	function carry(block:Block):Result<Void, Problem> {
+		if (carried.exists(block.start)) return Err(new Problem(block.start, "Overlapping moves"));
+		carried.set(block.start, true);
+		for (child in block.children) _ = try carry(child);
+		return Ok();
+	}
+
+	function append(parent:Block, source:String, verbatim:Bool):Void {
+		final items = inserted.get(parent.start) ?? [];
+		items.push({source: source, verbatim: verbatim});
+		inserted.set(parent.start, items);
+	}
+
 	function erase(block:Block):Void {
+		if (transfers.exists(block.start)) return;
 		removed.set(block.start, true);
 		for (child in block.children) erase(child);
 	}
@@ -51,10 +70,10 @@ internal class StructureTransaction {
 		return {start: block.start, end: block.end, text: ""};
 	}
 
-	function insertion(parent:Block, items:Array<String>):Patch {
+	function insertion(parent:Block, items:Array<Addition>):Patch {
 		final close = parent.end - 1;
 		final start = lineStart(close);
-		if (start < 0) return {start: close, end: close, text: " " + items.join(" ") + " "};
+		if (start < 0) return {start: close, end: close, text: " " + [for (item in items) item.source].join(" ") + " "};
 		final indent = bytes.getString(start, close - start);
 		final newline = start >= 2 && bytes.get(start - 2) == 13 ? "\r\n" : "\n";
 		var childIndent = indent + "  ";
@@ -65,7 +84,13 @@ internal class StructureTransaction {
 		}
 		final output = new StringBuilder();
 		for (item in items) {
-			for (line in item.replace("\r\n", "\n").split("\n")) {
+			if (item.verbatim) {
+				output.append(childIndent);
+				output.append(item.source);
+				output.append(newline);
+				continue;
+			}
+			for (line in item.source.replace("\r\n", "\n").split("\n")) {
 				output.append(childIndent);
 				output.append(line);
 				output.append(newline);
@@ -83,21 +108,33 @@ internal class StructureTransaction {
 
 	public function apply(changes:Array<StructureEdit>, path:Block->String,
 			implicit:Null<Block->Array<String>>):Result<Document, Problem> {
+		// Record moves before deleting parents, regardless of command order.
+		for (change in changes) switch change {
+			case Move(block, parent):
+				if (original.get(block.start) != block || original.get(parent.start) != parent)
+					return Err(new Problem(block.start, "Stale block"));
+				if (block.id == null || doc.roots.contains(block))
+					return Err(new Problem(block.start, "Move requires a non-root block with an ID"));
+				_ = try carry(block);
+				transfers.set(block.start, block);
+			default:
+		}
 		for (change in changes) {
 			final block = switch change {
-				case Insert(b, _) | Delete(b) | Rename(b, _, _): b;
+				case Insert(b, _) | Move(_, b) | Delete(b) | Rename(b, _, _): b;
 			}
 			if (original.get(block.start) != block) return Err(new Problem(block.start, "Stale block"));
+			if (carried.exists(block.start)) return Err(new Problem(block.start, "Overlapping move and edit"));
 			switch change {
+				case Move(target, parent):
+					append(parent, bytes.getString(target.start, target.end - target.start), true);
 				case Insert(parent, source):
 					final fragment = try Document.parse(source);
 					final root = fragment.roots[0];
 					if (fragment.roots.length != 1 || root.start != 0 || root.end != source.byteLength())
 						return Err(new Problem(0, "Insert one block without surrounding trivia"));
 					_ = try checkIds(root);
-					final items = inserted.get(parent.start) ?? [];
-					items.push(source);
-					inserted.set(parent.start, items);
+					append(parent, source, false);
 				case Delete(target):
 					if (doc.roots.contains(target)) return Err(new Problem(target.start, "Cannot delete a root"));
 					erase(target);
@@ -109,6 +146,11 @@ internal class StructureTransaction {
 					patches.push({start: span.start, end: span.end, text: Json.print(Text(label))});
 			}
 		}
+		// An ancestor deletion already removes the old text of its moved descendants.
+		for (target in transfers) {
+			if (!patches.exists(p -> p.start <= target.start && target.end <= p.end))
+				patches.push(deletion(target));
+		}
 		for (at => items in inserted) {
 			final parent = original.get(at);
 			if (parent == null || removed.exists(at)) return Err(new Problem(at, "Deleted insertion parent"));
@@ -119,6 +161,11 @@ internal class StructureTransaction {
 		// including anonymous blocks. Build the whole translation before handling swaps.
 		final pairs:Array<{before:Block, after:Block}> = [];
 		for (i in 0...doc.roots.length) pairs.push({before: doc.roots[i], after: candidate.roots[i]});
+		for (target in transfers) {
+			final next = candidate.byId(target.id ?? "");
+			if (next == null) return Err(new Problem(target.start, "Missing moved block"));
+			pairs.push({before: target, after: next});
+		}
 		final erased:Map<String, Bool> = [];
 		for (at => block in original) if (removed.exists(at)) erased.set(path(block), true);
 		final moved:Map<String, String> = [];
@@ -132,7 +179,7 @@ internal class StructureTransaction {
 			seen.set(next, true);
 			if (old != next) moved.set(old, next);
 			var i = 0;
-			for (child in pair.before.children) if (!removed.exists(child.start)) {
+			for (child in pair.before.children) if (!removed.exists(child.start) && !transfers.exists(child.start)) {
 				pairs.push({before: child, after: pair.after.children[i++]});
 			}
 		}

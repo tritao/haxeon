@@ -45,6 +45,8 @@ Use [Binding.restructure](../schema/README.md#structural-transactions) for schem
 
 Each inserted source fragment must start at the block kind and end at its closing brace. Insertions append in request order. Deletion removes the block and its otherwise empty line when possible. Comments inside a deleted block disappear with it. Trailing comments outside it survive.
 
+Use `Move(block, parent)` to append an identified non-root subtree to another parent. The bytes from its kind through its closing brace travel with it. Surrounding comments stay at the original location. You can delete its old parent in the same transaction. Both handles must belong to the original document, and edits inside a moving subtree require a separate transaction.
+
 Existing references have the form `prefix.field`. When the prefix changes, only its identifier tokens are replaced. Rewrites that require a different number of path segments or names outside the path grammar are rejected. Label changes that leave the host path stable can use arbitrary string text.
 
 `document.format()` normalizes indentation of lines beginning with block headers, field names and closing braces. It preserves expressions, line breaks and comments. `problem.describe(source)` reports a one-based line and Unicode code-point column alongside the original byte offset.

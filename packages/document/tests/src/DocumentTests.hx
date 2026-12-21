@@ -143,3 +143,22 @@ import std.test.Expect;
 		case Ok(_): throw Exception("Expected incomplete expression");
 	}
 }
+
+@:test function transferSubtree():Void {
+	final payload = 'item #c { name="façade" /* } */\r\n    nested #d { x=2 } }';
+	final doc = Document.parse('root #f { a #a { ' + payload + ' } b #b { x=item.c.name } }').unwrap();
+	final a = doc.roots[0].children[0], b = doc.roots[0].children[1], item = a.children[0];
+	function path(block:std.document.Block):String return block.kind + "." + block.id;
+	final moved = doc.restructure([Move(item, b)], path).unwrap();
+	Expect.that(moved.source.contains(payload) && moved.source.contains("x=item.c.name"));
+	Expect.equal(moved.roots[0].children[0].children.length, 0);
+	Expect.that(moved.roots[0].children[1].children[0] == moved.byId("c"));
+	Expect.that(doc.restructure([Delete(a), Move(item, b)], path).unwrap().source.contains(payload));
+	Expect.that(doc.restructure([Move(item, b), Delete(a)], path).unwrap().source.contains(payload));
+	Expect.that(doc.restructure([Move(item, item.children[0])], path).isErr());
+	Expect.that(doc.restructure([Move(item, b), Move(item, b)], path).isErr());
+	Expect.that(doc.restructure([Move(item, b), Delete(b)], path).isErr());
+	Expect.that(doc.restructure([Move(item, b), Delete(item.children[0])], path).isErr());
+	Expect.that(moved.restructure([Move(item, b)], path).isErr());
+	Expect.that(doc.source.contains(payload));
+}
