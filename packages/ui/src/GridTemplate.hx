@@ -3,7 +3,8 @@ package haxeon.ui;
 /**
  * The tracks of a grid container (ADR 0049): its columns, its explicit rows, and the track rows past those take. Immutable:
  * the factories copy the lists they are given. Two templates are equal when their tracks are, so a template built again
- * each frame is no change to the style.
+ * each frame is no change to the style. Its sizes count one unit (ADR 0050): in ems or rems, the style builder turns
+ * the template into pixels, so a label column of `GridTrack.fit(8)` in rems grows with the user's text size.
  */
 struct GridTemplate implements Hashable {
 	/** The column tracks; a fill grid's one column is the track it repeats. */
@@ -18,34 +19,58 @@ struct GridTemplate implements Hashable {
 	/** For a fill grid, the least width of its repeated columns; 0 for a grid of explicit columns. */
 	public final fillWidth:Float;
 
+	/** The unit of its tracks' sizes, minimums and maximums and of `fillWidth`; a fraction's weight has none. */
+	public final unit:LengthUnit;
+
 	final key:Int;
 
-	function new(columns:Array<GridTrack>, rows:Array<GridTrack>, autoRows:GridTrack, fillWidth:Float) {
+	function new(columns:Array<GridTrack>, rows:Array<GridTrack>, autoRows:GridTrack, fillWidth:Float,
+			unit:LengthUnit) {
 		this.columns = columns;
 		this.rows = rows;
 		this.autoRows = autoRows;
 		this.fillWidth = fillWidth;
-		var hash = std.Hashing.hash(fillWidth) * 31 + std.Hashing.hash(autoRows);
+		this.unit = unit;
+		var hash = (std.Hashing.hash(fillWidth) * 31 + std.Hashing.hash(autoRows)) * 31 + std.Hashing.hash(unit);
 		for (track in columns) hash = hash * 31 + std.Hashing.hash(track);
 		hash = hash * 31 + columns.length;
 		for (track in rows) hash = hash * 31 + std.Hashing.hash(track);
 		this.key = hash * 31 + rows.length;
 	}
 
-	/** A grid of the column tracks `columns`, the explicit row tracks `rows`, and further rows of `autoRows` (fit). */
-	public static function of(columns:Array<GridTrack>, ?rows:Array<GridTrack>, ?autoRows:GridTrack):GridTemplate {
+	/**
+	 * A grid of the column tracks `columns`, the explicit row tracks `rows`, and further rows of `autoRows` (fit), their
+	 * sizes in `unit`.
+	 */
+	public static function of(columns:Array<GridTrack>, ?rows:Array<GridTrack>, ?autoRows:GridTrack,
+			unit:LengthUnit = Px):GridTemplate {
 		if (columns.length == 0) throw Exception("A grid needs at least one column");
-		return GridTemplate(columns.copy(), rows == null ? [] : rows.copy(), autoRows ?? GridTrack.fit(), 0.0);
+		return GridTemplate(columns.copy(), rows == null ? [] : rows.copy(), autoRows ?? GridTrack.fit(), 0.0, unit);
 	}
 
 	/**
 	 * A grid of as many equal columns at least `minWidth` wide as fit its width with their gaps, at least one, sharing
-	 * that width; rows as `of` takes them.
+	 * that width; rows as `of` takes them. `minWidth` and the rows' sizes count `unit`.
 	 */
-	public static function fill(minWidth:Float, ?rows:Array<GridTrack>, ?autoRows:GridTrack):GridTemplate {
+	public static function fill(minWidth:Float, ?rows:Array<GridTrack>, ?autoRows:GridTrack,
+			unit:LengthUnit = Px):GridTemplate {
 		if (!(minWidth > 0.0) || !minWidth.isFinite()) throw Exception("A fill grid's column width must be positive");
 		return GridTemplate([GridTrack.fraction(1.0, minWidth)], rows == null ? [] : rows.copy(),
-			autoRows ?? GridTrack.fit(), minWidth);
+			autoRows ?? GridTrack.fit(), minWidth, unit);
+	}
+
+	/**
+	 * The template in pixels, `em` and `rem` the sizes of those units: itself when its unit is pixels. The style builder
+	 * resolves a declared template this way; a widget that lays out a grid itself passes `BuildContext`'s sizes.
+	 */
+	public function pixels(em:Float, rem:Float):GridTemplate {
+		var size = switch unit {
+			case Px: return this;
+			case Em: em;
+			case Rem: rem;
+		};
+		return GridTemplate([for (track in columns) track.scaled(size)], [for (track in rows) track.scaled(size)],
+			autoRows.scaled(size), fillWidth * size, LengthUnit.Px);
 	}
 
 	/** Whether its columns repeat to fill its width. */
@@ -56,7 +81,7 @@ struct GridTemplate implements Hashable {
 
 	/** Whether `other` has the same tracks. */
 	public function equals(other:GridTemplate):Bool {
-		if (key != other.key || fillWidth != other.fillWidth || autoRows != other.autoRows
+		if (key != other.key || fillWidth != other.fillWidth || unit != other.unit || autoRows != other.autoRows
 			|| columns.length != other.columns.length || rows.length != other.rows.length) return false;
 		for (i in 0...columns.length) if (columns[i] != other.columns[i]) return false;
 		for (i in 0...rows.length) if (rows[i] != other.rows[i]) return false;
@@ -90,7 +115,7 @@ struct GridTrack implements Hashable {
 		this.max = max;
 	}
 
-	/** Exactly `size` logical pixels. */
+	/** Exactly `size`, in its template's unit. */
 	public static function fixed(size:Float):GridTrack return GridTrack(GridTrackSizing.Fixed, size, size, 0.0);
 
 	/** As large as the largest of its items, within `min` and `max` (0 for no maximum). */
@@ -102,6 +127,11 @@ struct GridTrack implements Hashable {
 		if (!(weight > 0.0)) throw Exception("A fraction track's weight must be positive");
 		return GridTrack(GridTrackSizing.Fraction, weight, min, 0.0);
 	}
+
+	/* The track with its sizes times `size`; a fraction keeps its weight. */
+	@:allow(haxeon.ui.GridTemplate)
+	function scaled(size:Float):GridTrack
+		return GridTrack(sizing, sizing == GridTrackSizing.Fixed ? value * size : value, min * size, max * size);
 }
 
 /** How a grid track takes its size. */

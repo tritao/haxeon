@@ -1,5 +1,7 @@
 import haxeon.ui.CornerRadii;
 import haxeon.ui.FontCollection;
+import haxeon.ui.GridTemplate;
+import haxeon.ui.GridTemplate.GridTrack;
 import haxeon.ui.Insets;
 import haxeon.ui.LayoutAxis;
 import haxeon.ui.LayoutFrame;
@@ -131,6 +133,61 @@ function fonts():FontCollection {
 	lengths.ui.buildContext.theme.tokens.rootFontSize = 10.0;
 	lengths.submit();
 	near(lengths.column().getNumber(StyleProperty.ChildGap), 10, "a gap in rems of a smaller root");
+}
+
+/* The grid the column lays its children out with. */
+function columnGrid(lengths:Lengths):Null<GridTemplate> {
+	var root = lengths.ui.root;
+	if (root == null) throw Exception("no root");
+	var found:Null<GridTemplate> = null;
+	root.walk(node -> if (node.styleType == Column.Kind.name) found = node.style.grid);
+	return found;
+}
+
+/**
+ * A grid template in rems resolves to pixels and follows the text scale and the root size; a fraction keeps its weight,
+ * and a template in ems from local style counts the node's own font size.
+ */
+@:test function gridTracksFollowTheTextScale():Void {
+	var fonts = fonts();
+	defer fonts.dispose();
+	var lengths = Lengths(fonts);
+	var sheet = StyleSheet("Grid lengths");
+	sheet.rule(StyleSelector.widget(Column.Kind), [
+		StyleValue.fontSize(20.0),
+		StyleValue.grid(GridTemplate.of([GridTrack.fixed(10.0), GridTrack.fit(2.0, 20.0), GridTrack.fraction(2.0, 1.0)],
+			[GridTrack.fixed(3.0)], GridTrack.fit(1.0), Rem))
+	]);
+	lengths.ui.buildContext.setStyleSheet(sheet);
+	function check(rem:Float, label:String):Void {
+		lengths.submit();
+		var grid = columnGrid(lengths);
+		if (grid == null || grid.unit != Px) throw Exception('$label: the computed grid is not in pixels');
+		near(grid.columns[0].value, 10 * rem, '$label: a fixed column');
+		near(grid.columns[1].min, 2 * rem, '$label: a fit column\'s minimum');
+		near(grid.columns[1].max, 20 * rem, '$label: a fit column\'s maximum');
+		near(grid.columns[2].value, 2, '$label: a fraction\'s weight');
+		near(grid.columns[2].min, rem, '$label: a fraction\'s minimum');
+		near(grid.rows[0].value, 3 * rem, '$label: an explicit row');
+		near(grid.autoRows.min, rem, '$label: the auto rows\' minimum');
+	}
+	check(16, "at text scale 1");
+	var described = [for (entry in lengths.column().entries()) entry.name => entry.describe()];
+	var grid = described.get("grid") ?? "";
+	if (!grid.endsWith(" (10rem 2rem 1rem)")) throw Exception('the grid describes as $grid');
+	lengths.ui.buildContext.environment.textScale = 2.0;
+	check(32, "at text scale 2");
+	lengths.ui.buildContext.environment.textScale = 1.0;
+	lengths.ui.buildContext.theme.tokens.rootFontSize = 10.0;
+	check(10, "under a root of 10");
+	var local = Lengths(fonts);
+	local.ui.buildContext.setStyleSheet(sheet);
+	local.local = LayoutStyle {grid = GridTemplate.fill(5.0, null, null, Em)};
+	local.submit();
+	var fill = columnGrid(local);
+	if (fill == null) throw Exception("no local grid");
+	near(fill.fillWidth, 100, "a fill grid's column width in ems of the node's font size");
+	near(fill.columns[0].min, 100, "a fill grid's repeated column in ems");
 }
 
 /** A later declaration in pixels, or local style, replaces a length in ems. */

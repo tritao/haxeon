@@ -9,6 +9,7 @@ import haxeon.ui.GridTemplate.GridTrack;
 import haxeon.ui.Insets;
 import haxeon.ui.LayoutAxis;
 import haxeon.ui.LayoutStyle;
+import haxeon.ui.LengthUnit;
 import haxeon.ui.core.View;
 import haxeon.ui.widgets.Keyed;
 import haxeon.ui.widgets.layout.Grid;
@@ -55,7 +56,8 @@ class GridPage {
 			children.push(explorer.keyed('label-$index', explorer.label(rows[index][0])));
 			children.push(explorer.keyed('field-$index', field(explorer, rows[index][1])));
 		}
-		return Grid(children, GridTemplate.of([GridTrack.fit(), GridTrack.fraction(1.0, 160.0)]), style);
+		return Grid(children, GridTemplate.of([GridTrack.fit(), GridTrack.fraction(1.0, 10.0)], null, null, Rem),
+			style);
 	}
 
 	static function field(explorer:UiExplorer, value:String):View {
@@ -96,7 +98,7 @@ class GridPage {
 			var color = UiExplorer.color(0.25 + 0.35 * hue, 0.35 + 0.2 * (1.0 - hue), 0.65 - 0.3 * hue);
 			children.push(explorer.keyed('card-$index', tile('Card ${index + 1}', color)));
 		}
-		return Grid(children, GridTemplate.fill(120.0), style);
+		return Grid(children, GridTemplate.fill(7.5, null, null, Rem), style);
 	}
 
 	static function tile(label:String, background:Color, ?item:GridItem):View {

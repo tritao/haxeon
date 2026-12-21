@@ -44,7 +44,9 @@ pixels in the theme. A length property
    of a number is a `StyleLengthProperty` (sizes, padding, gaps, positions, border width, shadow offsets, blur and
    spread, font size, letter spacing and line height); `StyleValue.length` and `lengthToken` take only those, so a
    unit on opacity, a transform origin or the aspect ratio is a compile error. Insets, axis and radii properties are all
-   lengths; the typed values (`Decorations`, `Effects`, `Grid`) have no unit.
+   lengths; the typed values `Decorations` and `Effects` have no unit. A `GridTemplate` carries its own unit, for its
+   tracks' sizes, minimums and maximums and a fill grid's column width (a fraction's weight has none), so a template
+   from a rule or from local style resolves alike, and the computed style holds it in pixels.
 2. **Units resolve in the builder, in a fixed order, as CSS computes them.** The builder applies declarations in cascade
    order as now; a declaration in `Em` or `Rem` stores its amount and marks the property's slot with its unit, and any
    later write of the property (a later declaration, inheritance, local style, a transition's value) clears the mark.
@@ -82,8 +84,8 @@ pixels in the theme. A length property
 7. **The framework's spacing follows the text in `rem`,** chosen so that at text scale 1 every pixel is what it is now:
    control and tab padding and minimum heights, gaps between a control's icon and label, menu and list row padding,
    tooltip padding, and the default row extents of the virtual list and grid. `Density` stays a separate axis (target
-   size, not text size): its touch sizes are `rem` lengths too, so both apply. Grid tracks (`GridTrack.fixed`,
-   `GridTemplate.fill`) stay pixels in this decision; a track in `em`/`rem` is a later change to `GridTemplate`.
+   size, not text size): its touch sizes are `rem` lengths too, so both apply. A grid's tracks take the unit of their
+   template (decision 1): the showcase's form and gallery grids count rems.
 8. **Hosts report the system text size.** NativeKit's system appearance carries it (`text_scale`, 0 where a platform
    has none: GNOME's text scaling factor, Windows' text size, Dynamic Type, Android's font scale, and the browser's
    `font-size: medium`, which a page's own styles do not change; macOS has none). `haxeon.platform.system.Appearance`
@@ -118,6 +120,9 @@ style stores nothing more.
 5. **Hosts report the system text size** (decision 8): NativeKit's appearance, the platform query and the binding.
    Checked on GTK by running the showcase under a text scaling factor of 1.5, and on the web by NativeKit's system
    test.
+6. **Grid templates in `em`/`rem`** (decision 1): `GridTemplate`'s unit, its `pixels`, the builder's resolution and the
+   inspector's declared sizes; the showcase's grids in rems. Test: a rule's template in rems under two text scales and
+   a smaller root, and a local fill grid in ems of the node's font size. Every golden is unchanged.
 
 Each step keeps retained frames equal to full ones (the framework test, the marks fuzz, the soak with every verifier)
 and adds no allocation per frame.

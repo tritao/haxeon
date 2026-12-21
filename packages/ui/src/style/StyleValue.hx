@@ -3,6 +3,7 @@ package haxeon.ui.style;
 
 import haxeon.ui.LengthInsets;
 import haxeon.ui.Color;
+import haxeon.ui.GridTemplate.GridTrackSizing;
 import haxeon.ui.Insets;
 import haxeon.ui.Length;
 import haxeon.ui.LengthUnit;
@@ -453,8 +454,15 @@ private class StyleGridValue extends StyleValue {
 	public function new(public final value:Null<GridTemplate>) {
 		super(StyleProperty.Grid);
 	}
-	override function writeTo(style:StyleBuilder, source:Null<StyleSource>):Void
-		style.setGrid(value, source);
+	/* The column tracks' declared sizes: a fixed track's size, another's least size when it has one. */
+	static function gridText(value:GridTemplate):String {
+		var sizes = [for (track in value.columns) track.sizing == GridTrackSizing.Fixed ? track.value : track.min];
+		return StyleValue.lengthText(value.unit, sizes);
+	}
+	override function writeTo(style:StyleBuilder, source:Null<StyleSource>):Void {
+		var grid = value;
+		style.setGrid(grid, grid == null || grid.unit == Px ? source : declaredSource(source, gridText(grid)));
+	}
 	override public function inspect():Dynamic return value;
 	override public function sameAs(other:StyleValue):Bool
 		return other != null && property == other.property && (other is StyleGridValue)

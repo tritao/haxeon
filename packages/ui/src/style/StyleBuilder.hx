@@ -153,6 +153,9 @@ class StyleBuilder {
 				case AxisValue:
 					var axis:StyleAxisProperty = cast property;
 					axis.writePath.set(this, axis.writePath.get(this).scaledLengths(size));
+				case GridValue:
+					var grid = values.node.grid;
+					if (grid != null) values.node.grid = grid.pixels(size, size);
 				case _: throw Exception('Style property ${property.name} is not a length');
 			}
 		}
@@ -297,6 +300,8 @@ class StyleBuilder {
 	internal function setGrid(value:Null<GridTemplate>, source:Null<StyleSource>):Void {
 		values.node.grid = value;
 		mark(StyleProperty.Grid, StyleSource.codeOf(source));
+		// A template carries its unit, so one from a local style resolves as a declared one does.
+		if (value != null) markUnit(StyleProperty.Grid, value.unit);
 	}
 
 	internal function setGridItem(value:GridItem, source:Null<StyleSource>):Void {
