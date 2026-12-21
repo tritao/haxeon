@@ -20,6 +20,16 @@ Generator source labels retain their original paths to preserve reviewed HXI con
 
 The extracted NativeKit bindings and wrappers retain their Apache License 2.0 license; see `LICENSE`.
 
+## Transport façade
+
+`haxeon.platform.interop.TransportInterop` is the managed façade over NativeKit's asynchronous TCP and WebSocket
+transports, which apps such as Materia build their device links on. Its TCP helpers keep byte-stream semantics.
+`websocket(host, port, path, timeout, secure)` opts into NativeKit's complete-message and UTF-8 text modes;
+`receiveMessage` returns null only when drained, preserves empty messages, and resizes for a complete message up to
+its 4 MiB receive budget. Observe connection and terminal transport events through the owner's `EventPump`, dispose
+subscriptions before closing handles, and keep one shared event pump per runtime. `TransportTests` covers a loopback
+link.
+
 ## Managed API and migration
 
 Use `RuntimeOptions`, `WindowOptions`, `WindowDecorationRegion`, `SurfaceOptions`, `WebViewOptions`,
@@ -181,7 +191,7 @@ by domain:
 - `dialog`: dialog options and filters.
 - `input`: `TextInput`, `TextInputState`, and `TextEdit`.
 - `resource`: `Resource`, `ResourceAsset`, `ResourceCache`, and `ResourceCacheLoad`.
-- `interop`: `GraphicsImageRef`, `DisposalRegistry`, and `DisposalRegistration`.
+- `interop`: `TransportInterop`, `TransportSendQueue`, `GraphicsImageRef`, `DisposalRegistry`, and `DisposalRegistration`.
 
 Each public type has its own matching file. `internal` contains disposal machinery
 and native event decoding; it is excluded from the public API reference and is
