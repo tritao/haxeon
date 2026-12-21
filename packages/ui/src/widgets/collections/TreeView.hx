@@ -1365,14 +1365,18 @@ private struct TreeViewRow implements Component implements Equatable {
 			style.width = LayoutAxis.stretch();
 			var node = context.createNode(id, LayoutVisualKind.Custom, style);
 			node.states = flags;
-			// Hover is read as the row paints, so a hover change repaints it (UiContext) without rebuilding anything.
+			// Hover and keyboard focus ring are read as the row paints, so changes repaint it (UiContext) without rebuilding anything.
 			var normalHover = context.theme.tokens.surfaceHover;
 			var selectedColor = context.theme.tokens.selection;
+			var focusRing = context.theme.tokens.focusRing;
 			node.onPaint((canvas, geometry) -> {
-				var hovered = context.interactionStates.read(id, StyleState.Hovered).contains(StyleState.Hovered);
+				var states = context.interactionStates.read(id, StyleState.Hovered | StyleState.FocusVisible);
+				var hovered = states.contains(StyleState.Hovered);
 				if (selected
 					|| hovered) canvas.fillRectIfPositive(haxeon.ui.Rect(0.0, 0.0, geometry.width, geometry.height),
 					selected ? selectedColor : normalHover);
+				if (states.contains(StyleState.FocusVisible))
+					canvas.drawRectBorder(haxeon.ui.Rect(0.0, 0.0, geometry.width, geometry.height), 1.0, focusRing);
 			});
 			node.focusable = true;
 			var actions = AccessibilityAction.Activate | AccessibilityAction.Select;

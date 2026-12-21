@@ -75,11 +75,11 @@ class ProgramTyperReuse {
 
 	/** Merges kept and newly typed enums across fresh, full-kept, eager-partial, and lazy-partial builds. */
 	public static function mergeEnums(programEnums:Array<AstEnum>, keptTyped:Null<TypedDeclarations>,
-			partialKept:Bool, lazyPartial:Bool, unkeptSources:Null<Map<String, Bool>>,
+			partialKept:Bool, lazyPartial:Bool, partialIndex:Null<PartialKeptIndex>,
 			lazySlots:Null<LazyDeclarationSlots>, typeEnumDecl:AstEnum->TypedEnum):Array<TypedEnum> {
 		if (keptTyped == null)
 			return [for (enumDecl in programEnums) typeEnumDecl(enumDecl)];
-		if (!partialKept)
+		if (!partialKept || partialIndex == null)
 			return [
 				for (declaration in keptTyped.enums)
 					if (declaration.specializationOrigin == null) declaration
@@ -91,37 +91,33 @@ class ProgramTyperReuse {
 			];
 			var addedEnums:Array<{at:Int, item:TypedEnum}> = [];
 			for (enumDecl in programEnums)
-				if (isUnkeptSource(unkeptSources, enumDecl.span)) {
+				if (partialIndex.needsEnum(enumDecl.name, enumDecl.span)) {
 					var at = lazySlots != null ? (lazySlots.enumBefore.get(enumDecl.span.file.origin.path)
 						?? keptEnums.length) : keptEnums.length;
 					addedEnums.push({at: at, item: typeEnumDecl(enumDecl)});
 				}
 			return spliceLazy(keptEnums, addedEnums);
 		}
-		var keptEnums = [
-			for (declaration in keptTyped.enums)
-				if (declaration.specializationOrigin == null) declaration.name => declaration
-		];
 		return [for (enumDecl in programEnums) {
-			var cached = !isUnkeptSource(unkeptSources, enumDecl.span) ? keptEnums.get(enumDecl.name) : null;
+			var cached = partialIndex.keptEnum(enumDecl.name, enumDecl.span);
 			cached != null ? cached : typeEnumDecl(enumDecl);
 		}];
 	}
 
 	/** Merges kept and newly typed interfaces, recording freshly typed unkept interfaces on lazy-partial builds. */
 	public static function mergeInterfaces(programInterfaces:Array<AstInterface>, keptTyped:Null<TypedDeclarations>,
-			partialKept:Bool, lazyPartial:Bool, unkeptSources:Null<Map<String, Bool>>,
+			partialKept:Bool, lazyPartial:Bool, partialIndex:Null<PartialKeptIndex>,
 			lazySlots:Null<LazyDeclarationSlots>, unkeptInterfaces:Array<TypedInterface>,
 			typeInterfaceDecl:AstInterface->TypedInterface):Array<TypedInterface> {
 		if (keptTyped == null)
 			return [for (interfaceDecl in programInterfaces) typeInterfaceDecl(interfaceDecl)];
-		if (!partialKept)
+		if (!partialKept || partialIndex == null)
 			return keptTyped.interfaces;
 		if (lazyPartial) {
 			var keptInterfaces = keptTyped.interfaces.copy();
 			var addedInterfaces:Array<{at:Int, item:TypedInterface}> = [];
 			for (interfaceDecl in programInterfaces)
-				if (isUnkeptSource(unkeptSources, interfaceDecl.span)) {
+				if (partialIndex.needsInterface(interfaceDecl.name, interfaceDecl.span)) {
 					var at = lazySlots != null ? (lazySlots.interfaceBefore.get(interfaceDecl.span.file.origin.path)
 						?? keptInterfaces.length) : keptInterfaces.length;
 					var typedIface = typeInterfaceDecl(interfaceDecl);
@@ -130,10 +126,8 @@ class ProgramTyperReuse {
 				}
 			return spliceLazy(keptInterfaces, addedInterfaces);
 		}
-		var keptInterfaces = [for (declaration in keptTyped.interfaces) declaration.name => declaration];
 		return [for (interfaceDecl in programInterfaces) {
-			var cached = !isUnkeptSource(unkeptSources, interfaceDecl.span)
-				? keptInterfaces.get(interfaceDecl.name) : null;
+			var cached = partialIndex.keptInterface(interfaceDecl.name, interfaceDecl.span);
 			cached != null ? cached : typeInterfaceDecl(interfaceDecl);
 		}];
 	}
@@ -424,7 +418,7 @@ class ProgramTyperReuse {
 	 */
 	public static function refreshLazyPartialCachedClasses(session:TypingSession, parsed:Array<AstClass>,
 			cached:Array<TypedClass>, selected:Null<Map<String, Bool>>, refreshing:Map<String, Bool>,
-			owners:Map<String, Bool>, unkeptSources:Map<String, Bool>, lazySlots:Null<LazyDeclarationSlots>,
+			owners:Map<String, Bool>, partialIndex:PartialKeptIndex, lazySlots:Null<LazyDeclarationSlots>,
 			isExternClass:AstClass->Bool,
 			typeClass:(AstClass, Null<Map<String, Bool>>) -> TypedClass):Array<TypedClass> {
 		var keptClasses:Array<TypedClass> = [];
@@ -443,7 +437,7 @@ class ProgramTyperReuse {
 		}
 		var additions:Array<{at:Int, item:TypedClass}> = [];
 		for (declaration in parsed) {
-			if (!unkeptSources.exists(declaration.span.file.origin.path) || isExternClass(declaration))
+			if (isExternClass(declaration) || !partialIndex.needsClass(declaration.name, declaration.span))
 				continue;
 			var at = lazySlots != null ? (lazySlots.classBefore.get(declaration.span.file.origin.path)
 				?? keptClasses.length) : keptClasses.length;
@@ -453,25 +447,20 @@ class ProgramTyperReuse {
 	}
 
 	/**
-	 * Refreshes classes when `keptTyped` holds restored source declarations for unchanged modules and `unkeptSources` names
-	 * the modules edited since the store was written (ADR 0025, F5.3): keeps unchanged restored classes and types only edited
-	 * or refreshed classes in `program.classes` order.
+	 * Refreshes classes when `keptTyped` holds restored source declarations for unchanged modules and `partialIndex` tracks
+	 * edited sources and declarations pruned from `keptTyped` (ADR 0025, F5.3): keeps unchanged restored classes and types only
+	 * edited, pruned, or refreshed classes in `program.classes` order.
 	 */
 	public static function refreshPartialCachedClasses(parsed:Array<AstClass>, cached:Array<TypedClass>,
 			selected:Null<Map<String, Bool>>, refreshing:Map<String, Bool>,
-			unkeptSources:Map<String, Bool>, deferredBaseOwners:Array<AstClass>,
+			partialIndex:PartialKeptIndex, deferredBaseOwners:Array<AstClass>,
 			isExternClass:AstClass->Bool,
 			typeClass:(AstClass, Null<Map<String, Bool>>) -> TypedClass):Array<TypedClass> {
-		var cachedByName:Map<String, TypedClass> = [
-			for (entry in cached)
-				if (entry.specializationOrigin == null) entry.name => entry
-		];
 		var result:Array<TypedClass> = [];
 		for (declaration in parsed) {
 			if (isExternClass(declaration))
 				continue;
-			var cachedClass = unkeptSources.exists(declaration.span.file.origin.path)
-				? null : cachedByName.get(declaration.name);
+			var cachedClass = partialIndex.keptClass(declaration.name, declaration.span);
 			if (cachedClass != null && !refreshing.exists(cachedClass.name)) {
 				if (declaration.base != null
 					&& (cachedClass.base == null
@@ -602,4 +591,58 @@ class ProgramTyperReuse {
 		for (worker in workers)
 			session.mergeWorkerEndState(workerSession(worker));
 	}
+}
+
+/**
+ * Unified lookup of what a `partialKept` build must type, validate, or lay out: a declaration needs work whenever
+ * its source file is in `unkeptSources` OR it was pruned from `keptTyped` in an earlier build (e.g. a cached unit
+ * saved by a smaller entry point). Centralizing this prevents partial-cache sites from assuming `!isUnkept(span)`
+ * implies presence in `keptTyped`.
+ */
+class PartialKeptIndex {
+	final unkeptSources:Map<String, Bool>;
+	final includeMissing:Bool;
+	final keptClasses:Map<String, TypedClass> = [];
+	final keptEnums:Map<String, TypedEnum> = [];
+	final keptInterfaces:Map<String, TypedInterface> = [];
+	final keptNatives:Map<String, Bool> = [];
+
+	public function new(keptTyped:TypedDeclarations, unkeptSources:Map<String, Bool>, includeMissing:Bool) {
+		this.unkeptSources = unkeptSources;
+		this.includeMissing = includeMissing;
+		for (cls in keptTyped.classes)
+			if (cls.specializationOrigin == null)
+				keptClasses.set(cls.name, cls);
+		for (en in keptTyped.enums)
+			if (en.specializationOrigin == null)
+				keptEnums.set(en.name, en);
+		for (iface in keptTyped.interfaces)
+			keptInterfaces.set(iface.name, iface);
+		for (native in keptTyped.natives)
+			keptNatives.set(native.name, true);
+	}
+
+	public inline function isUnkeptSpan(span:SourceSpan):Bool
+		return unkeptSources.exists(span.file.origin.path);
+
+	public inline function hasKeptNative(name:String, span:SourceSpan):Bool
+		return !isUnkeptSpan(span) && (!includeMissing || keptNatives.exists(name));
+
+	public inline function keptClass(name:String, span:SourceSpan):Null<TypedClass>
+		return isUnkeptSpan(span) ? null : keptClasses.get(name);
+
+	public inline function keptEnum(name:String, span:SourceSpan):Null<TypedEnum>
+		return isUnkeptSpan(span) ? null : keptEnums.get(name);
+
+	public inline function keptInterface(name:String, span:SourceSpan):Null<TypedInterface>
+		return isUnkeptSpan(span) ? null : keptInterfaces.get(name);
+
+	public inline function needsClass(name:String, span:SourceSpan):Bool
+		return isUnkeptSpan(span) || (includeMissing && !keptClasses.exists(name));
+
+	public inline function needsEnum(name:String, span:SourceSpan):Bool
+		return isUnkeptSpan(span) || (includeMissing && !keptEnums.exists(name));
+
+	public inline function needsInterface(name:String, span:SourceSpan):Bool
+		return isUnkeptSpan(span) || (includeMissing && !keptInterfaces.exists(name));
 }

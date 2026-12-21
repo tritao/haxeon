@@ -6,7 +6,13 @@ import haxeon.ui.core.Handler;
 import haxeon.ui.core.RenderNode;
 import haxeon.ui.core.Shared;
 import haxeon.ui.core.ViewRoot;
+import haxeon.ui.style.StyleIdentity;
+import haxeon.ui.style.StyleProperty;
+import haxeon.ui.style.StyleSheet.StyleRule;
+import haxeon.ui.style.StyleState;
 import haxeon.ui.style.StyleType;
+import haxeon.ui.theme.ThemeRules;
+import haxeon.ui.theme.ThemeTokens;
 
 import haxeon.ui.widgets.Keyed;
 import haxeon.ui.widgets.layout.Row;
@@ -35,6 +41,14 @@ struct VirtualGrid implements Stateful<VirtualGridState> implements Equatable {
 
 	/** The kind of component it is, "virtual-grid". */
 	public static final Kind = StyleType("virtual-grid");
+
+	/** The style type of each grid cell, "virtual-grid-cell". */
+	public static final CellType = StyleType("virtual-grid-cell");
+
+	/** The theme's rules for grid cells, over its tokens. */
+	public static final Rules:Array<StyleRule> = [
+		ThemeRules.border(CellType, \ThemeTokens.focusRing, 1.0, null, StyleState.FocusVisible)
+	];
 
 
 	/** How many rows the grid has. */
@@ -291,10 +305,23 @@ private struct VirtualGridCell implements View implements Equatable {
 
 	public function build(context:BuildContext):ViewRoot {
 		return context.withSlot(SlotKey, () -> {
+			var id = context.rootId("grid-cell");
+			var focusable = onCellActivate != null || onCellKeyDown != null;
 			var style = LayoutStyle {width = LayoutAxis.fixed(columnWidth), height = LayoutAxis.fixed(rowHeight)};
-			var node = context.createNode(context.rootId("grid-cell"), LayoutVisualKind.Box, style);
-			node.focusable = onCellActivate != null || onCellKeyDown != null;
 			var selected = cellSelected != null && cellSelected.call(rowIndex, columnIndex);
+			var node:RenderNode;
+			var computed:Null<haxeon.ui.style.ComputedStyle> = null;
+			if (focusable) {
+				var identity = StyleIdentity(VirtualGrid.CellType);
+				var authored = selected ? StyleState.Selected : StyleState.empty();
+				var resolved = context.resolveStyledLocal(id, identity, style, authored);
+				computed = resolved;
+				node = context.createResolvedNode(id, LayoutVisualKind.Box, resolved.toNodeStyle());
+				context.applyStyledFlags(node, identity, resolved, authored);
+			} else {
+				node = context.createNode(id, LayoutVisualKind.Box, style);
+			}
+			node.focusable = focusable;
 			var semantics = Semantics(AccessibilityRole.Cell,
 				states: selected ? AccessibilityState.Selected : AccessibilityState.empty(),
 				actions: onCellActivate != null ? AccessibilityAction.Activate : AccessibilityAction.empty(), rowCount:,
@@ -310,6 +337,24 @@ private struct VirtualGridCell implements View implements Equatable {
 			onCellBuilt?.call(rowIndex, columnIndex, node.id);
 			node.semantics = semantics;
 			node.add(context.buildKeyed(Key("content"), child.view));
+			if (focusable && computed != null) {
+				var borderWidth = computed.getNumber(StyleProperty.BorderWidth);
+				var borderColor = computed.getColor(StyleProperty.BorderColor);
+				if (borderWidth > 0.0 && borderColor.alpha > 0.0) {
+					var ring = context.createNode(context.rootId("grid-cell-focus-ring"), LayoutVisualKind.Custom,
+						LayoutStyle {
+							positioning = LayoutPositioning.Absolute,
+							width = LayoutAxis.grow(),
+							height = LayoutAxis.grow()
+						});
+					ring.hitTestSelf = false;
+					ring.onPaint((canvas, geometry) -> {
+						canvas.drawRectBorder(haxeon.ui.Rect(0.0, 0.0, geometry.width, geometry.height), borderWidth,
+							borderColor);
+					});
+					node.add(ring);
+				}
+			}
 			return node;
 		});
 	}

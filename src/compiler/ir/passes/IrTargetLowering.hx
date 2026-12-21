@@ -100,10 +100,13 @@ class IrTargetLowering extends IrFunctionPass {
 		};
 	}
 
-	function profileFlags():Int
+	public static function profileFlagsOf(profile:TargetProfile):Int
 		return (profile.nativeArrayChecks ? 1 : 0) | (profile.nativeStringFastPaths ? 2 : 0)
 			| (profile.dynamicObjectLiterals ? 4 : 0) | (profile.headerlessValueClasses ? 8 : 0)
 			| (profile.kind == TargetKind.HashLink ? 16 : 0) | (profile.uniformReferenceStorage ? 32 : 0);
+
+	function profileFlags():Int
+		return profileFlagsOf(profile);
 
 	override public function rewrites():Null<Array<IrOpcode>>
 		return [IrOpcode.Call, IrOpcode.ArrayGet, IrOpcode.ArraySet, IrOpcode.SafeCast, IrOpcode.ToDyn];
@@ -149,15 +152,26 @@ class IrTargetLowering extends IrFunctionPass {
 	override public function finish(functions:Array<IrFunction>):Array<IrFunction>
 		return functions;
 
+	/** Lowers a single synthesized function (e.g. a structure reader) through this stage's rules. */
+	public static function lowerFunction(fn:IrFunction, profile:TargetProfile, index:IrProgramIndex,
+			?builder:IrBodyBuilder):IrFunction {
+		var pass = new IrTargetLowering(profile, index, false);
+		return pass.lowerBody(fn, new IrFactReader(pass, null, null), builder);
+	}
+
 	override public function transform(fn:IrFunction, summary:Int, reader:IrFactReader):IrFunction {
 		reader.read(PROFILE, "");
 		if (verifyGenerated)
 			IrVerifier.verifyTargetFree(fn, declarations);
+		return lowerBody(fn, reader);
+	}
+
+	function lowerBody(fn:IrFunction, reader:IrFactReader, ?builder:IrBodyBuilder):IrFunction {
 		var body = fn.encodedBody();
 		var plan = rewritePlan(body, reader);
 		if (plan == Unchanged)
 			return fn;
-		var edited = body.forEditing(IrBodyBuilder.worker());
+		var edited = body.forEditing(builder != null ? builder : IrBodyBuilder.worker());
 		if (plan == Appending)
 			edited.prepareForAppend();
 		new IrTargetBodyLowering(this, edited, reader).run();

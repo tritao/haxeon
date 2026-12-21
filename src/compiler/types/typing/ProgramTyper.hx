@@ -384,31 +384,52 @@ class ProgramTyper implements DeclarationTypeTable.DeclarationTyping {
 		validateEnums(program.enums, semantic.replacedEnums, owners, kept != null && kept.check);
 		bodyTyper.expressionTyper.prepareNativeTypeAnnotations(program);
 		var partialKept = keptTyped != null && unkeptSources != null;
+		var partialIndex:Null<ProgramTyperReuse.PartialKeptIndex> = keptTyped != null && unkeptSources != null
+			? new ProgramTyperReuse.PartialKeptIndex(keptTyped, unkeptSources, !semantic.isLazy) : null;
 		// Whether the natives and the checks of each declaration are kept with the declarations, or made again for every module.
 		var keptSetup = partialKept && !setupAgain;
-		inline function isUnkept(span:SourceSpan):Bool
-			return unkeptSources != null && unkeptSources.exists(span.file.origin.path);
 		var typedNatives:Array<TypedNative> = keptTyped == null || partialKept && setupAgain ? []
 			: keptSetup ? keptTyped.natives.copy() : keptTyped.natives;
 		var keptNativeCount = typedNatives.length;
 		assembler.registerAliasTypes(program.aliases, typedNatives, bodyTyper.lowerType);
 		if (keptTyped == null || partialKept)
 			for (fn in program.functions) {
-				if (keptSetup && !isUnkept(fn.span))
+				var missingExtern = keptSetup && partialIndex != null && fn.isExtern == true
+					&& !StdlibNames.isIntrinsic(fn.name) && !partialIndex.hasKeptNative(fn.name, fn.span);
+				if (keptSetup && partialIndex != null && !partialIndex.isUnkeptSpan(fn.span) && !missingExtern)
 					continue;
 				if (session.externals.exists(fn.name))
 					BodyTyper.fail(DiagnosticCode.DECLARATION_CONFLICT,
 						'Function "${fn.name}" conflicts with a registered native', fn.span);
 				checkOverloads(fn, null);
-				if (fn.isExtern == true && !StdlibNames.isIntrinsic(fn.name))
+				if (fn.isExtern == true && !StdlibNames.isIntrinsic(fn.name)
+					&& (!keptSetup || partialIndex == null || !partialIndex.hasKeptNative(fn.name, fn.span)))
 					typedNatives.push(externTyper.typeExtern(fn));
 			}
 		if (keptTyped == null || partialKept)
 			for (classDecl in program.classes) {
-				if (keptSetup && !isUnkept(classDecl.span))
-					continue;
 				var defaultLibrary = externTyper.nativeLibrary(classDecl.name, classDecl.metadata),
 					externClass = classDecl.isExtern == true || defaultLibrary != null;
+				if (keptSetup && partialIndex != null) {
+					var needsSetup = externClass ? partialIndex.isUnkeptSpan(classDecl.span)
+						: partialIndex.needsClass(classDecl.name, classDecl.span);
+					if (!needsSetup) {
+						var missingExternMethod = false;
+						for (method in classDecl.methods)
+							if ((!externClass && method.isExtern == true && isIntrinsic(classDecl, method)))
+								continue;
+							else if (externClass || method.isExtern == true) {
+								var nativeName = method.name.indexOf(".") >= 0
+									? method.name : classDecl.name + "." + method.name;
+								if (!partialIndex.hasKeptNative(nativeName, classDecl.span)) {
+									missingExternMethod = true;
+									break;
+								}
+							}
+						if (!missingExternMethod)
+							continue;
+					}
+				}
 				requireIntrinsics(classDecl);
 				for (method in classDecl.methods)
 					checkOverloads(method, classDecl);
@@ -424,20 +445,37 @@ class ProgramTyper implements DeclarationTypeTable.DeclarationTyping {
 								method.span);
 						var nativeName = method.name.indexOf(".") >= 0
 							? method.name : classDecl.name + "." + method.name;
-						typedNatives.push(externTyper.typeExtern(method, nativeName, null, defaultLibrary, null,
-							defaultLibrary != null));
+						if (!keptSetup || partialIndex == null
+							|| !partialIndex.hasKeptNative(nativeName, classDecl.span))
+							typedNatives.push(externTyper.typeExtern(method, nativeName, null, defaultLibrary, null,
+								defaultLibrary != null));
 					}
 			}
 		if (keptTyped == null || partialKept)
 			for (abstractDecl in program.abstracts) {
-				if (keptSetup && !isUnkept(abstractDecl.span))
-					continue;
+				if (keptSetup && partialIndex != null && !partialIndex.isUnkeptSpan(abstractDecl.span)) {
+					var missingExternMethod = false;
+					for (method in abstractDecl.methods)
+						if (abstractDecl.isExtern == true || method.isExtern == true) {
+							var nativeName = method.name.indexOf(".") >= 0
+								? method.name : abstractDecl.name + "." + method.name;
+							if (!partialIndex.hasKeptNative(nativeName, abstractDecl.span)) {
+								missingExternMethod = true;
+								break;
+							}
+						}
+					if (!missingExternMethod)
+						continue;
+				}
 				var defaultLibrary = abstractDecl.isExtern == true ? externTyper.nativeLibrary(abstractDecl.name,
 					abstractDecl.metadata) : null;
 				for (method in abstractDecl.methods)
 					if (abstractDecl.isExtern == true || method.isExtern == true) {
 						var nativeName = method.name.indexOf(".") >= 0
 							? method.name : abstractDecl.name + "." + method.name;
+						if (keptSetup && partialIndex != null
+							&& partialIndex.hasKeptNative(nativeName, abstractDecl.span))
+							continue;
 						var receiverType = method.isStatic
 							|| method.name == "new" ? null : session.declarations.resolve(abstractDecl.underlying,
 							abstractDecl.span,
@@ -458,27 +496,31 @@ class ProgramTyper implements DeclarationTypeTable.DeclarationTyping {
 			// A C native binding replaces a function's body, so only an extern function can carry one; on any other function the
 			// body would silently run instead of the native. (`@:hlNative` with a body binds the native, as in Haxe.)
 			for (fn in program.functions)
-				if ((!keptSetup || isUnkept(fn.span)) && fn.isExtern != true)
+				if ((!keptSetup || partialIndex == null || partialIndex.isUnkeptSpan(fn.span)) && fn.isExtern != true)
 					rejectNativeBinding(fn, fn.name);
 			for (classDecl in program.classes)
-				if ((!keptSetup || isUnkept(classDecl.span)) && classDecl.isExtern != true
+				if ((!keptSetup || partialIndex == null || partialIndex.needsClass(classDecl.name, classDecl.span))
+					&& classDecl.isExtern != true
 					&& externTyper.nativeLibrary(classDecl.name, classDecl.metadata) == null)
 					for (method in classDecl.methods)
 						if (method.isExtern != true)
 							rejectNativeBinding(method, classDecl.name + "." + method.name);
 			for (abstractDecl in program.abstracts)
-				if ((!keptSetup || isUnkept(abstractDecl.span)) && abstractDecl.isExtern != true)
+				if ((!keptSetup || partialIndex == null || partialIndex.isUnkeptSpan(abstractDecl.span))
+					&& abstractDecl.isExtern != true)
 					for (method in abstractDecl.methods)
 						if (method.isExtern != true)
 							rejectNativeBinding(method, abstractDecl.name + "." + method.name);
 			for (abstractDecl in program.abstracts)
-				if (!keptSetup || isUnkept(abstractDecl.span))
+				if (!keptSetup || partialIndex == null || partialIndex.isUnkeptSpan(abstractDecl.span))
 					AbstractProperties.validate(session, abstractDecl);
 			for (interfaceDecl in program.interfaces)
-				if (!keptSetup || isUnkept(interfaceDecl.span))
+				if (!keptSetup || partialIndex == null
+					|| partialIndex.needsInterface(interfaceDecl.name, interfaceDecl.span))
 					InterfaceProperties.validate(interfaceDecl);
 			for (classDecl in program.classes)
-				if ((!keptSetup || isUnkept(classDecl.span)) && classDecl.isExtern != true)
+				if ((!keptSetup || partialIndex == null || partialIndex.needsClass(classDecl.name, classDecl.span))
+					&& classDecl.isExtern != true)
 					ClassProperties.validate(session, classDecl);
 		}
 		for (native in typedNatives)
@@ -496,14 +538,10 @@ class ProgramTyper implements DeclarationTypeTable.DeclarationTyping {
 		// Body typing reads native layouts, and an unannotated declaration's body is typed as soon as its type is first needed.
 		if (keptTyped == null)
 			prepareNativeLayouts(program.classes);
-		else if (partialKept) {
-			var keptClassNames:Map<String, Bool> = [
-				for (cls in keptTyped.classes)
-					if (cls.specializationOrigin == null) cls.name => true
-			];
+		else if (partialKept && partialIndex != null) {
 			var unkeptNativeClasses = [
 				for (c in program.classes)
-					if (isUnkept(c.span) || !keptClassNames.exists(c.name)) c
+					if (partialIndex.needsClass(c.name, c.span)) c
 			];
 			if (unkeptNativeClasses.length > 0)
 				prepareNativeLayouts(unkeptNativeClasses, keptTyped.classes);
@@ -586,23 +624,23 @@ class ProgramTyper implements DeclarationTypeTable.DeclarationTyping {
 		var lazyPartial = partialKept && semantic.isLazy;
 		var unkeptInterfaces:Array<TypedInterface> = [];
 		var typedEnums = ProgramTyperReuse.mergeEnums(program.enums, keptTyped, partialKept, lazyPartial,
-			unkeptSources, lazySlots, typeEnumDecl),
+			partialIndex, lazySlots, typeEnumDecl),
 			typedInterfaces = ProgramTyperReuse.mergeInterfaces(program.interfaces, keptTyped, partialKept,
-				lazyPartial, unkeptSources, lazySlots, unkeptInterfaces, typeInterfaceDecl),
+				lazyPartial, partialIndex, lazySlots, unkeptInterfaces, typeInterfaceDecl),
 			deferredBaseOwners:Array<AstClass> = [],
 			typedClasses:Array<TypedClass> = keptTyped == null
 				? typeDeclaredClasses(program.classes, selected)
-				: unkeptSources == null ? ProgramTyperReuse.refreshCachedClasses(cachedClassDeclarations,
+				: partialIndex == null ? ProgramTyperReuse.refreshCachedClasses(cachedClassDeclarations,
 				keptTyped.classes,
 				selected, refreshing,
 				decl -> requestBaseOwner(decl, session.representation.erasedNominalSubstitutions(decl.name)),
 				(decl, sel) -> typeClass(decl, sel))
 				: lazyPartial ? ProgramTyperReuse.refreshLazyPartialCachedClasses(session, program.classes,
-				keptTyped.classes, selected, refreshing, owners, unkeptSources, lazySlots, isExternClass,
+				keptTyped.classes, selected, refreshing, owners, partialIndex, lazySlots, isExternClass,
 				(decl, sel) -> typeClass(decl, sel))
 				: ProgramTyperReuse.refreshPartialCachedClasses(program.classes, keptTyped.classes, selected,
 				refreshing,
-				unkeptSources, deferredBaseOwners, isExternClass, (decl, sel) -> typeClass(decl, sel, setupAgain)),
+				partialIndex, deferredBaseOwners, isExternClass, (decl, sel) -> typeClass(decl, sel, setupAgain)),
 			typedFunctions:Array<TypedFunction> = [];
 		// Unchanged code keeps the generic owners and generated classes it uses, whether or not the declaration metadata of the
 		// previous program is reused. Owners are asked for again and typed from the current declarations, so a program that
@@ -629,7 +667,7 @@ class ProgramTyper implements DeclarationTypeTable.DeclarationTyping {
 			typedClasses = [for (cached in typedClasses) if (cached.specializationOrigin == null) cached];
 		if (keptTyped == null || partialKept)
 			for (enumDecl in typedEnums)
-				if (!partialKept || isUnkept(enumDecl.span))
+				if (!partialKept || partialIndex == null || partialIndex.needsEnum(enumDecl.name, enumDecl.span))
 					for (caseDecl in enumDecl.cases)
 						for (parameter in caseDecl.params)
 							if (NativeLayout.containsNativeMemoryOnlyType(parameter))
@@ -646,7 +684,8 @@ class ProgramTyper implements DeclarationTypeTable.DeclarationTyping {
 			}
 			for (interfaceIndex in 0...program.interfaces.length) {
 				var parsedIface = program.interfaces[interfaceIndex];
-				if (partialKept && !isUnkept(parsedIface.span))
+				if (partialKept && partialIndex != null
+					&& !partialIndex.needsInterface(parsedIface.name, parsedIface.span))
 					continue;
 				var ifaceSym = typedInterfaceByName == null ? SymbolId.NONE : SymbolTable.known(parsedIface.name);
 				var interfaceDecl = typedInterfaceByName != null
@@ -756,18 +795,18 @@ class ProgramTyper implements DeclarationTypeTable.DeclarationTyping {
 		var trackBaseClassCount = typedClasses.length;
 		var trackBaseEnums = typedEnums.copy();
 		var unkeptLazyClasses:Null<Array<TypedClass>> = null;
-		if (lazyPartial) {
+		if (lazyPartial && partialIndex != null) {
 			var unkeptTypedClasses = [
 				for (classDecl in typedClasses)
 					if (classDecl.specializationOrigin == null
-					&& (isUnkept(classDecl.span) || refreshing.exists(classDecl.name)
+					&& (partialIndex.needsClass(classDecl.name, classDecl.span) || refreshing.exists(classDecl.name)
 					|| (selected != null && owners.exists(classDecl.name))))
 					classDecl
 			];
 			unkeptLazyClasses = unkeptTypedClasses;
 			var unkeptTypedEnums = [
 				for (enumDecl in typedEnums)
-					if (enumDecl.specializationOrigin == null && isUnkept(enumDecl.span))
+					if (enumDecl.specializationOrigin == null && partialIndex.needsEnum(enumDecl.name, enumDecl.span))
 					enumDecl
 			];
 			assembler.registerProgramTypes(typedFunctions, unkeptTypedClasses, unkeptInterfaces,
@@ -996,9 +1035,10 @@ class ProgramTyper implements DeclarationTypeTable.DeclarationTyping {
 		}
 		// Lazy restarts skip registering kept declarations, but their field and native types still expose enums.
 		var keptEnums:Null<Map<String, TypedEnum>> = lazyPartial ? [for (decl in typedEnums) decl.name => decl] : null;
-		if (lazyPartial) {
+		if (lazyPartial && partialIndex != null) {
 			for (classDecl in typedClasses)
-				if (classDecl.specializationOrigin == null && isUnkept(classDecl.span))
+				if (classDecl.specializationOrigin == null
+					&& partialIndex.needsClass(classDecl.name, classDecl.span))
 					requestFieldReflection(classDecl);
 				else
 					for (field in classDecl.fields)

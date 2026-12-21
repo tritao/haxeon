@@ -15,9 +15,11 @@ import haxeon.ui.core.ViewRoot;
 import haxeon.ui.style.StyleProperty;
 import haxeon.ui.style.StyleState;
 import haxeon.ui.widgets.Keyed;
+import haxeon.ui.widgets.collections.ListView;
 import haxeon.ui.widgets.controls.Button;
 import haxeon.ui.widgets.layout.Column;
 import haxeon.ui.widgets.overlays.Menu;
+import haxeon.ui.widgets.text.Text;
 import std.reactive.Signal;
 
 /** Root factory dependencies must survive the focus feedback of a modal menu. */
@@ -146,6 +148,57 @@ class FocusFeedbackTests {
 		ui.dispose();
 		fonts.dispose();
 	}
+
+	/** Collection rows show their focus ring only under keyboard FocusVisible, not pointer clicks. */
+	public static function checkCollectionFocusVisibleModality():Void {
+		scoped var runtime = Runtime.start();
+		var fonts = FontCollection.create();
+		fonts.addDefaultFonts();
+		var ui = new UiContext(null, fonts), frame = new LayoutFrame(300, 200);
+		var model = new FocusListModel();
+		var viewport = new LayoutStyle {width = LayoutAxis.fixed(220), height = LayoutAxis.fixed(160)};
+		function submit():RenderNode
+			return ui.submit(new KeyedRoot("cfv", () -> new ListView(model, viewport, null, 160)), frame);
+		function findRows(tree:RenderNode):Array<RenderNode> {
+			var found:Array<RenderNode> = [];
+			tree.walk(node -> if (node.styleType == ListView.RowType) found.push(node));
+			return found;
+		}
+		function borderWidth(node:RenderNode):Float {
+			var cs = node.computedStyle;
+			return cs == null ? 0.0 : cs.getNumber(StyleProperty.BorderWidth);
+		}
+		var rows = findRows(submit());
+		check(rows.length >= 2, "at least two list rows rendered");
+		var first = rows[0];
+		var fg:ResolvedLayoutItem = cast first.resolved;
+		var fx = fg.x + fg.width * 0.5, fy = fg.y + fg.height * 0.5;
+		// Clicking row 0 focuses it without FocusVisible (no keyboard focus ring).
+		ui.pointerDown(fx, fy, 0);
+		ui.pointerUp(fx, fy, 0);
+		rows = findRows(submit());
+		first = rows[0];
+		check(first.states.contains(StyleState.Focused), "pointer click sets Focused on list row");
+		check(!first.states.contains(StyleState.FocusVisible), "pointer click does not set FocusVisible on list row");
+		check(borderWidth(first) == 0.0, "pointer-focused list row has no focus ring");
+		// ArrowDown moves focus via keyboard and activates FocusVisible + focus ring on row 1.
+		ui.key(UiEventKind.KeyDown, UiKey.Down);
+		rows = findRows(submit());
+		var second = rows[1];
+		check(second.states.contains(StyleState.Focused), "Down sets Focused on second list row");
+		check(second.states.contains(StyleState.FocusVisible), "Down sets FocusVisible on second list row");
+		check(borderWidth(second) > 0.0, "keyboard-focused list row shows focus ring");
+		// Clicking row 0 again clears FocusVisible.
+		ui.pointerDown(fx, fy, 0);
+		ui.pointerUp(fx, fy, 0);
+		rows = findRows(submit());
+		first = rows[0];
+		check(first.states.contains(StyleState.Focused), "re-clicking row 0 keeps Focused");
+		check(!first.states.contains(StyleState.FocusVisible), "re-clicking row 0 clears FocusVisible");
+		check(borderWidth(first) == 0.0, "re-clicked list row hides focus ring");
+		ui.dispose();
+		fonts.dispose();
+	}
 }
 
 // Starts a NativeKit runtime; a Wasm test run has no native libraries.
@@ -158,7 +211,35 @@ class FocusFeedbackTests {
 
 @:test function focusVisibleModality():Void
 	FocusFeedbackTests.checkFocusVisibleModality();
+
+@:test function collectionFocusVisibleModality():Void
+	FocusFeedbackTests.checkCollectionFocusVisibleModality();
 #end
+
+private class FocusListModel implements ListViewModel {
+	public function new() {}
+
+	public function count():Int
+		return 3;
+
+	public function keyAt(index:Int):String
+		return 'row-$index';
+
+	public function estimatedExtent():Float
+		return 32.0;
+
+	public function extentIsUniform():Bool
+		return true;
+
+	public function extentAt(index:Int):Float
+		return 32.0;
+
+	public function totalExtent():Null<Float>
+		return 96.0;
+
+	public function buildItem(index:Int):View
+		return new Text('Row $index');
+}
 
 /** A focusable square with no style rules and no state-dependent look. */
 private class FocusableSquare implements View {

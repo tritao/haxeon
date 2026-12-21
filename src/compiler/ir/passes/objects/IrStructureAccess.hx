@@ -12,15 +12,17 @@ import compiler.ir.IrFunction;
 import compiler.ir.IrObjectTable;
 import compiler.ir.IrOpcode;
 import compiler.ir.IrPassScratch;
+import compiler.ir.IrProgramIndex;
 import compiler.ir.IrRuntimeFailure;
 import compiler.ir.IrTypeIdentity;
 import compiler.ir.IrTypeIds;
-import compiler.ir.IrTypeTools;
 import compiler.ir.IrValueId;
 import compiler.ir.analysis.IrExactValues;
+import compiler.ir.passes.IrTargetLowering;
 import compiler.ir.passes.nullability.IrNullableScalarFlow;
 import compiler.ir.pipeline.IrFunctionPass;
 import compiler.ir.pipeline.IrFunctionStages;
+import compiler.ir.pipeline.TargetProfile;
 import compiler.ir.reuse.IrFactReader;
 import compiler.ir.reuse.IrStageMemos;
 
@@ -54,6 +56,9 @@ class IrStructureAccess extends IrFunctionPass {
 	/** The kind of the stage's facts: how a shape's record stores a field, keyed `shape\u0001field`. */
 	static inline final FIELD_STORAGE = 0;
 
+	/** The target profile flags used to lower synthesized structure helpers (`IrTargetLowering.profileFlagsOf`). */
+	static inline final PROFILE = 1;
+
 	static inline final PREFIX = "$structure:";
 
 	static final REWRITES = [IrOpcode.StructureGet, IrOpcode.StructureSet];
@@ -61,6 +66,7 @@ class IrStructureAccess extends IrFunctionPass {
 	/** The objects as the stage was given them, which its facts are computed from (`factsUnchanged`). */
 	final objectList:Array<IrObject>;
 
+	var programIndex:Null<IrProgramIndex> = null;
 	var objectTable:Null<IrObjectTable> = null;
 	final stageMemos:Null<IrStageMemos>;
 	final builder:IrBodyBuilder;
@@ -75,8 +81,8 @@ class IrStructureAccess extends IrFunctionPass {
 	/** Whether every access is demoted (the Wasm backend's run), not only those to fields stored otherwise. */
 	final demotesAll:Bool;
 
-	/** Whether Dynamic-to-Array casts in generated structure readers check/retype storage (`TargetProfile.nativeArrayChecks`). */
-	final checkArrayCasts:Bool;
+	/** The target profile used to lower synthesized helpers through `IrTargetLowering`. */
+	final profile:TargetProfile;
 
 	/**
 	 * The helpers asked for, by `helperKey`: every build asks again for each kept function's, so an ask names no string and the
@@ -88,19 +94,26 @@ class IrStructureAccess extends IrFunctionPass {
 	var madeAny = false;
 
 	public function new(objects:Array<IrObject>, scratch:IrPassScratch, stageMemos:Null<IrStageMemos>,
-			demotesAll:Bool, checkArrayCasts:Bool = true) {
+			demotesAll:Bool, ?profile:TargetProfile) {
 		this.demotesAll = demotesAll;
-		this.checkArrayCasts = checkArrayCasts;
+		this.profile = profile != null ? profile : TargetProfile.wasm;
 		this.objectList = objects;
 		this.stageMemos = stageMemos;
 		this.builder = scratch.bodyBuilder;
 		this.demotion = new IrStructureDemotion(scratch);
 	}
 
+	function irProgramIndex():IrProgramIndex {
+		var known = programIndex;
+		if (known == null)
+			programIndex = known = IrProgramIndex.ofTables(objectList);
+		return known;
+	}
+
 	function irObjectTable():IrObjectTable {
 		var known = objectTable;
 		if (known == null)
-			objectTable = known = IrObjectTable.ofIndex(IrProgramIndex.ofTables(objectList));
+			objectTable = known = IrObjectTable.ofIndex(irProgramIndex());
 		return known;
 	}
 
@@ -193,10 +206,13 @@ class IrStructureAccess extends IrFunctionPass {
 	override public function parallelMemoized():Bool
 		return true;
 
-	/** The facts are how the records store their fields: unchanged when the objects are. */
+	/** The facts are how the records store their fields and the target profile flags for synthesized helpers. */
 	override public function factsUnchanged(stage:compiler.ir.reuse.IrStageMemos.IrStageQueries,
-			summariesChanged:Bool, signaturesChanged:Bool):Bool
-		return stage.sameObjects(objectList);
+			summariesChanged:Bool, signaturesChanged:Bool):Bool {
+		var sameObjects = stage.sameObjects(objectList),
+			sameProfile = stage.sameExtra(IrTargetLowering.profileFlagsOf(profile));
+		return sameObjects && sameProfile;
+	}
 
 	override public function hasSummary():Bool
 		return false;
@@ -217,8 +233,10 @@ class IrStructureAccess extends IrFunctionPass {
 	override public function prepare(functions:Array<IrFunction>, summaries:Array<Int>,
 			names:compiler.ir.pipeline.IrFunctionIndex):Void {}
 
-	/** The storage code of the field the key `shape\u0001field` names (`IrStructureDemotion.storageCode`). */
+	/** The storage code of the field the key `shape\u0001field` names (`IrStructureDemotion.storageCode`), or the target profile flags. */
 	override public function fact(kind:Int, key:String):Int {
+		if (kind == PROFILE)
+			return IrTargetLowering.profileFlagsOf(profile);
 		var split = key.indexOf("\u0001"), shape = key.substr(0, split), field = key.substr(split + 1);
 		return IrStructureDemotion.storageCode(declaredPlain(shape, field),
 			IrNullableScalarFlow.splitScalar(irObjectTable(), shape, field));
@@ -422,8 +440,10 @@ class IrStructureAccess extends IrFunctionPass {
 		var added:Array<IrFunction> = [];
 		for (helper in made)
 			added.push(IrFunctionStages.derived(STAGE, helper.name, this, IrFunctionStages.FROM_NAME, stageMemos,
-				builder, _ -> {
-					var made = byNameHelper(helper.name, helper.write, helper.type, checkArrayCasts);
+				builder, reader -> {
+					reader.read(PROFILE, "");
+					var made = byNameHelper(helper.name, helper.write, helper.type);
+					made = IrTargetLowering.lowerFunction(made, profile, irProgramIndex(), builder);
 					made.encodedBody();
 					made;
 				}));
@@ -436,7 +456,7 @@ class IrStructureAccess extends IrFunctionPass {
 		return type << 1 | (write ? 1 : 0);
 
 	/** The reader or writer `name` of the field type `type`: a null object fails; any other has its field read or set by name. */
-	static function byNameHelper(name:String, write:Bool, type:IrType, checkArrayCasts:Bool):IrFunction {
+	static function byNameHelper(name:String, write:Bool, type:IrType):IrFunction {
 		var b = new IrBuilder(),
 			receiver = b.argument("receiver", Dyn),
 			field = b.argument("field", Bytes),
@@ -452,16 +472,7 @@ class IrStructureAccess extends IrFunctionPass {
 			b.returnValue(b.constVoid());
 		} else {
 			var read = b.call(StdlibNames.DYNAMIC_ACCESS_FIELD, [receiver, field], Dyn);
-			// IrTargetLowering runs before this stage, so a Dynamic field read as a concrete array must check/retype it here.
-			switch type {
-				case Array(element) if (checkArrayCasts && !IrTypeTools.isDynamic(element)):
-					var typed = b.safeCast(read, type),
-						view = b.safeCast(b.toDyn(typed), Array(Dyn)),
-						checked = b.call("__array_check_cast", [view, b.typeValue(element)], Array(Dyn));
-					b.returnValue(b.safeCast(b.toDyn(checked), type));
-				default:
-					b.returnValue(b.safeCast(read, type));
-			}
+			b.returnValue(b.safeCast(read, type));
 		}
 		return b.finish(name, write ? Void : type,
 			Provider(type,

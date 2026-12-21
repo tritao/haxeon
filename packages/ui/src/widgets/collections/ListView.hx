@@ -3,7 +3,12 @@ package haxeon.ui.widgets.collections;
 import haxeon.ui.core.Handler;
 import haxeon.ui.core.Shared;
 import haxeon.ui.core.ViewRoot;
+import haxeon.ui.style.StyleIdentity;
+import haxeon.ui.style.StyleSheet.StyleRule;
+import haxeon.ui.style.StyleState;
 import haxeon.ui.style.StyleType;
+import haxeon.ui.theme.ThemeRules;
+import haxeon.ui.theme.ThemeTokens;
 
 import haxeon.ui.Color;
 import haxeon.ui.LayoutAxis;
@@ -35,6 +40,14 @@ import haxeon.ui.widgets.scroll.ScrollView;
 struct ListView implements Stateful<ListViewState> implements Equatable {
 	/** The kind of component it is, "list-view". */
 	public static final Kind = StyleType("list-view");
+
+	/** The style type of each row, "list-view-row". */
+	public static final RowType = StyleType("list-view-row");
+
+	/** The theme's rules for list rows, over its tokens. */
+	public static final Rules:Array<StyleRule> = [
+		ThemeRules.border(RowType, \ThemeTokens.focusRing, 1.0, null, StyleState.FocusVisible)
+	];
 
 	/**
 	 * Identifies the list among its siblings, so its scroll position and selection survive rebuilds: required, and
@@ -550,12 +563,18 @@ private struct ListViewRow implements Component implements Equatable {
 		// Built here, so what the item reads reruns this row alone.
 		var child = model.value.buildItem(index);
 		if (child == null) throw Exception('ListView model returned null for index $index');
+		var id = context.rootId("list-item");
 		var style = LayoutStyle {
 			width = LayoutAxis.grow(),
 			height = LayoutAxis.fixed(extent),
 			background = selected ? context.theme.tokens.selection : Color.rgba(0.0, 0.0, 0.0, 0.0)
 		};
-		var node = context.createNode(context.rootId("list-item"), LayoutVisualKind.Box, style);
+		var identity = StyleIdentity(ListView.RowType);
+		var authored = enabled ? StyleState.empty() : StyleState.Disabled;
+		if (selected) authored |= StyleState.Selected;
+		var computed = context.resolveStyledLocal(id, identity, style, authored);
+		var node = context.createResolvedNode(id, LayoutVisualKind.Box, computed.toNodeStyle());
+		context.applyStyledFlags(node, identity, computed, authored);
 		node.focusable = enabled;
 		node.enabled = enabled;
 		var states = enabled ? AccessibilityState.Focusable : AccessibilityState.Disabled;

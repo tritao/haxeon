@@ -836,7 +836,7 @@ class IrPipeline {
 	 */
 	static function structureAccess(assembly:IrAssembly, context:IrPipelineContext):IrFunctionPass
 		return new IrStructureAccess(assembly.objects, context.passScratch, context.stageMemos, false,
-			context.profile.nativeArrayChecks);
+			context.profile);
 
 	/** Declares the class id read the type test helpers call, when some were made. */
 	static function classIdNative(assembly:IrAssembly, pass:IrFunctionPass):Void {

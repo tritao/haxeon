@@ -2,7 +2,12 @@ package haxeon.ui.widgets.collections;
 
 import haxeon.ui.Length;
 import haxeon.ui.core.ViewRoot;
+import haxeon.ui.style.StyleIdentity;
+import haxeon.ui.style.StyleSheet.StyleRule;
+import haxeon.ui.style.StyleState;
 import haxeon.ui.style.StyleType;
+import haxeon.ui.theme.ThemeRules;
+import haxeon.ui.theme.ThemeTokens;
 
 import haxeon.ui.Color;
 import haxeon.ui.Insets;
@@ -37,6 +42,14 @@ struct TableView implements Stateful<TableState> implements Equatable {
 
 	/** The kind of component it is, "table-view". */
 	public static final Kind = StyleType("table-view");
+
+	/** The style type of each column header cell, "table-header-cell". */
+	public static final HeaderCellType = StyleType("table-header-cell");
+
+	/** The theme's rules for table header cells, over its tokens. */
+	public static final Rules:Array<StyleRule> = [
+		ThemeRules.border(HeaderCellType, \ThemeTokens.focusRing, 1.0, null, StyleState.FocusVisible)
+	];
 
 	static inline var minimumColumnWidth:Float = 24.0;
 
@@ -500,7 +513,11 @@ private struct TableHeaderCell implements Stateful<TableColumnResizeState> imple
 			padding = Insets(10.0, 0.0, 0.0, 0.0),
 			background = drag.hovered || drag.resizing ? tokens.surfaceHover : tokens.surfaceRaised
 		};
-		var node = context.createNode(context.rootId("table-header-cell"), LayoutVisualKind.Box, style);
+		var id = context.rootId("table-header-cell");
+		var identity = StyleIdentity(TableView.HeaderCellType);
+		var computed = context.resolveStyledLocal(id, identity, style, StyleState.empty());
+		var node = context.createResolvedNode(id, LayoutVisualKind.Box, computed.toNodeStyle());
+		context.applyStyledFlags(node, identity, computed);
 		node.focusable = true;
 		var semantics = Semantics(AccessibilityRole.ColumnHeader, column.label,
 			actions: AccessibilityAction.Activate, columnIndex:);
