@@ -163,8 +163,41 @@ class IrInlineEnumEligibility {
 		}
 		memo.begin(stageMemos.database);
 		decide(program, reflectableObjects, builder, memo);
-		memo.end(stageMemos.database, decision());
+		var made = decision();
+		memo.end(stageMemos.database, made, (grown, growth) -> decidesTheSame(grown, growth) ? made : null);
 	}
+
+	/**
+	 * Whether a program that only adds `growth` to the one decided is decided the same: it adds no function and no class, and
+	 * the types its classes' fields gained are ones the decision takes nothing from (`inertField`). The classes so widened are
+	 * reference classes without a native layout (`IrWalkTables.grownClasses`), of whose fields the decision reads the types alone.
+	 */
+	static function decidesTheSame(grown:IrProgram, growth:compiler.ir.reuse.IrWalkMemo.IrWalkGrowth):Bool {
+		if (growth.joined.length > 0 || growth.changed.length > 0 || growth.classes.length > 0)
+			return false;
+		var objects = IrObjectTable.ofIndex(IrProgramIndex.of(grown));
+		for (widened in growth.widened)
+			for (type in widened.gained)
+				if (!inertField(IrTypeTools.valueType(type), objects))
+					return false;
+		return true;
+	}
+
+	/**
+	 * Whether a field of the type `type` gives its class no dependency (`depend`) and no container of callables
+	 * (`containerCallable`): a reference class, or a type that names no declaration and holds no other type.
+	 */
+	static function inertField(type:IrType, objects:IrObjectTable):Bool
+		return switch type {
+			case Nullable(inner): inertField(inner, objects);
+			case Obj(symbol):
+				var object = objects.get(symbol.name());
+				object == null || !object.isValue;
+			case Void | I32 | I64 | Bool | F32 | F64 | Bytes | I8 | U8 | I16 | U16 | U32 | U64 | RawPtr | ManagedBytes
+				| Dyn | SharedRef
+				| TypeRef: true;
+			default: false;
+		};
 
 	/**
 	 * What the decision reads besides the program's tables and declarations and the functions' uses: the entry point, the

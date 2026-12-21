@@ -119,6 +119,7 @@ class ReachabilityWarmEditMain {
 				'Gen.twice("b").length - 1');
 			closureJoins(check);
 			declarationsChange(check);
+			classGainsField(check);
 		}
 		if (failures.length > 0)
 			throw failures.join("\n");
@@ -388,6 +389,35 @@ class ReachabilityWarmEditMain {
 	}
 
 	/** Inlining is off, so the program's functions are the sources' and each call stays a call. */
+	/**
+	 * A reference class that gains a field: the inline enum eligibility takes of such a class the types its fields hold, so it holds
+	 * its decision over a field of a type it takes nothing from (`IrInlineEnumEligibility.inertField`), and decides again over one
+	 * that holds an enum.
+	 */
+	static function classGainsField(check:Bool):Void {
+		var files = initialSources(), session = newCompiler(files, check);
+		session.compile("Main");
+		var step = compiler.ir.passes.enums.IrInlineEnumEligibility.STEP.of(session.sessionScope.stageMemos);
+		function edited(label:String, field:String, grown:Int, walked:Int):Void {
+			var grew = step.growCount,
+				ran = step.walkCount,
+				text = StringTools.replace(shapesSource, "class Shapes { var x:Null<Int>;",
+					'class Shapes { var x:Null<Int>; $field');
+			files.set("Shapes.hx", text);
+			session.update("Shapes.hx", text);
+			var warm = session.compile("Main").artifact.hashLink().hashLinkBytes().flatten(),
+				fresh = newCompiler(files, false).compile("Main").artifact.hashLink().hashLinkBytes().flatten();
+			if (warm.compare(fresh) != 0)
+				throw '$label: the warm module differs from a fresh one';
+			if (step.growCount - grew != grown || step.walkCount - ran != walked)
+				throw '$label${check ? ", checked" : ""}: the eligibility went on ${step.growCount - grew} times and decided ${step.walkCount - ran}, not $grown and $walked';
+		}
+		edited("a field of a number", "var count:Int = 0;", 1, 0);
+		edited("a field of a string", "var note:Null<String>;", 1, 0);
+		edited("a field of an enum", "var held:Null<Shape>;", 0, 1);
+		edited("the field of a string again", "var note:Null<String>;", 0, 1);
+	}
+
 	static function newCompiler(files:Map<String, String>, check:Bool):Compiler {
 		var session = new Compiler("stdlib");
 		session.livePatching = false;
