@@ -162,3 +162,20 @@ import std.test.Expect;
 	Expect.that(moved.restructure([Move(item, b)], path).isErr());
 	Expect.that(doc.source.contains(payload));
 }
+
+@:test function setField():Void {
+	final source = 'X "João" #a {\r\n  size /* note */ = 3mm\r\n}';
+	final doc = Document.parse(source).unwrap();
+	final root = doc.roots[0];
+	final added = doc.setField(root, "color", '"red"').unwrap();
+	Expect.equal(added.source, source.replace("}", '  color = "red"\r\n}'));
+	Expect.that(added.setField(root, "color", "1").isErr());
+	Expect.that(added.setField(added.roots[0], "color", "2", "size").isErr());
+	Expect.that(doc.setField(root, "bad key", "1").isErr());
+	Expect.that(doc.setField(root, "color", "1 x = 2").isErr());
+	Expect.that(doc.setField(root, "color", "1", "unknown").isErr());
+	final next = doc.setField(root, "type", '"wide"', "size").unwrap();
+	Expect.equal(next.source, source.replace("size", "type").replace("3mm", '"wide"'));
+	final inlineDoc = Document.parse("X #a {}").unwrap();
+	Expect.equal(inlineDoc.setField(inlineDoc.roots[0], "size", "1").unwrap().source, "X #a { size = 1 }");
+}

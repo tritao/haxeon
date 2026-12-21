@@ -62,6 +62,40 @@ class Document {
 		return new StructureTransaction(this).apply(changes, path, implicit);
 	}
 
+	/** Set a field on an identified block, optionally replacing a different key.
+	    Keep the original spacing and comments between the key and its value. */
+	public function setField(block:Block, name:String, text:String, ?replace:String):Result<Document, Problem> {
+		if (block.id == null
+			|| byId(block.id) != block) return Err(new Problem(block.start, "Expected a current block with an ID"));
+		if (!Parser.identifier(name)) return Err(new Problem(block.start, "Invalid field name"));
+		final field = block.field(replace ?? name);
+		if (replace != null && field == null) return Err(new Problem(block.start, "Missing field to replace"));
+		if (replace != null && replace != name && block.field(name) != null)
+			return Err(new Problem(block.start, "Field already exists"));
+		try {
+			new Parser(text).replacement();
+		} catch (failure:ParseFailure) {
+			return Err(failure.problem);
+		}
+		if (field != null) {
+			final changes:Array<Patch> = [{start: field.start, end: field.end, text: text}];
+			if (field.name != name)
+				changes.push({start: field.keyStart, end: field.keyStart + field.name.byteLength(), text: name});
+			return splice(changes);
+		}
+		final bytes = Bytes.ofString(source);
+		final close = block.end - 1;
+		var start = close;
+		while (start > 0 && (bytes.get(start - 1) == 32 || bytes.get(start - 1) == 9)) start--;
+		final assignment = name + " = " + text;
+		if (start > 0 && bytes.get(start - 1) == 10) {
+			final indent = bytes.getString(start, close - start);
+			final newline = start >= 2 && bytes.get(start - 2) == 13 ? "\r\n" : "\n";
+			return splice([{start: start, end: start, text: indent + "  " + assignment + newline}]);
+		}
+		return splice([{start: close, end: close, text: " " + assignment + " "}]);
+	}
+
 	/** Replace fields atomically. Handles from another parse are stale. */
 	public function edit(changes:Array<{field:Field, text:String}>):Result<Document, Problem> {
 		if (changes.length == 0) return Ok(this);
