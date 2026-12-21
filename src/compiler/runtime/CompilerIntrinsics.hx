@@ -46,6 +46,11 @@ class CompilerIntrinsics {
 			TDynamic));
 		definitions.push(native("__reflect_set_field", "haxeon_runtime", "__reflect_set_field",
 			[TDynamic, TString, TDynamic], TVoid));
+		// A literal's own fields, the runtime's store too: the object is the runtime's dynamic object, never a class instance, so its
+		// stores skip the per-class dispatch that field reflection may put in place of `__reflect_set_field` (IrObjectReflection).
+		definitions.push(native(compiler.ir.passes.IrTargetLowering.DYNAMIC_OBJECT_SET_FIELD, "haxeon_runtime",
+			"__reflect_set_field",
+			[TDynamic, TString, TDynamic], TVoid));
 		definitions.push(native("__iterator_new", "haxeon_runtime", "__iterator_new", [TDynamic],
 			TNativeAbstract("hx_iterator")));
 		definitions.push(pureNative("__iterator_has_next", "haxeon_runtime", "__iterator_has_next",

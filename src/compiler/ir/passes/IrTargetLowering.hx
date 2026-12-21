@@ -40,7 +40,8 @@ import compiler.ir.reuse.IrFactReader;
  *   (`__std_string` or `runtime.ValueText.of` of its box) `__string_from_int` or `__string_from_f64`; elsewhere a
  *   concatenation is a chain of pairs;
  * - dynamic objects of the runtime's own (`dynamicObjectLiterals`): a Dynamic object literal is one of those
- *   (`__reflect_dynamic_object`) rather than the standard library's `runtime.DynamicObject`;
+ *   (`__reflect_dynamic_object`) rather than the standard library's `runtime.DynamicObject`, and its fields are stored by the
+ *   runtime's store for it (`__dynamic_object_set_field`), which no class's field reflection stands in for;
  * - value classes without a header (`headerlessValueClasses`): an array native hands one back as the element pointer it is, as
  *   it cannot box it into a Dynamic or cast it back;
  * - HashLink frame storage: `RawPtr.frameBytes` (`FRAME_BYTES`) is `IrHlFrameStorage.FRAME_BYTES`.
@@ -70,7 +71,8 @@ class IrTargetLowering extends IrFunctionPass {
 	static inline final ARRAY_ALLOC_REF = "__array_alloc_ref";
 	static inline final ARRAY_CHECK_CAST = "__array_check_cast";
 	static inline final DYNAMIC_OBJECT_NATIVE = "__reflect_dynamic_object";
-	static inline final DYNAMIC_OBJECT_SET_FIELD = "__reflect_set_field";
+	/** The runtime's store of a Dynamic object literal's own field, which field reflection leaves alone (`IrObjectReflection`). */
+	public static inline final DYNAMIC_OBJECT_SET_FIELD = "__dynamic_object_set_field";
 
 	final profile:TargetProfile;
 	final indexRef:IrProgramIndex;
@@ -422,7 +424,7 @@ private class IrTargetBodyLowering {
 			literalCreates.push(row);
 			body.setValueType(body.output(row), body.typeId(Dyn));
 		} else if (name == StdlibNames.DYNAMIC_OBJECT_INITIALIZE)
-			body.setOperation(row, IrOpcode.Call, symbol("__reflect_set_field"));
+			body.setOperation(row, IrOpcode.Call, symbol(IrTargetLowering.DYNAMIC_OBJECT_SET_FIELD));
 		else if (name == IrTargetLowering.FRAME_BYTES)
 			body.setOperation(row, IrOpcode.Call, symbol(IrHlFrameStorage.FRAME_BYTES));
 		else if (name == "__array_alloc_ref")

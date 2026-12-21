@@ -2018,6 +2018,8 @@ typedef IrObjectReflectionCache = {
 	final objectsIn:Array<compiler.ir.Ir.IrObject>;
 	final reflectableIn:Array<String>;
 	final tableDispatch:Bool;
+	/** The class ids the dispatchers searched (`IrObjectReflection.generate`), or null when they tested each layout. */
+	final classIds:Null<compiler.ir.Ir.IrClassIdState>;
 	final reachedIn:Null<compiler.core.Symbol.SymbolMap<Bool>>;
 	final functionsIn:Array<IrFunction>;
 	final sensitiveMethodNames:SymbolMap<Bool>;

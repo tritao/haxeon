@@ -39,10 +39,31 @@ private typedef ReflectedLayout = {
 }
 
 /**
+ * How a HashLink dispatcher finds a value's layout from its class id (`IrClassIds`), where the ids are the program's: a class's
+ * subclasses have the ids after its own, so the layout of each id is the nearest layout among the class and the classes it extends.
+ */
+private typedef LayoutDispatch = {
+	/** Sorted half-open runs of class ids that take one layout, with the layout's index. */
+	final runs:Array<{first:Int, end:Int, layout:Int}>;
+
+	/**
+	 * What a value without a class id can be, tested in turn: an object of a class the build numbered none for (one made by
+	 * reflection), by its exact class and the index of the layout it takes, then the layouts that are no class (values).
+	 */
+	final exact:Array<{name:String, layout:Int}>;
+	final tested:Array<Int>;
+}
+
+/**
  * Field reflection over compiled object layouts, for runtimes that cannot look up object fields by
  * name (Wasm). Each `__reflect_object_*` native a program declares becomes a generated function
  * that tests the value against every reflectable object type, most derived first, and calls that
  * layout's generated function to compare field names. HashLink reflects through its own runtime and never declares these natives.
+ *
+ * Where the runtime's own reflection would show a HashLink object other than as Haxe does (`hasSpecialFields`), its natives get a
+ * dispatcher too, to a function per layout. With the program's class ids it reads the value's id once and finds the layout by a binary
+ * search over runs of ids (`LayoutDispatch`), so a reflective access to anything else, such as a dynamic object, costs the same however
+ * many layouts the program has; without them, as in a live session, it tests the layouts in turn.
  */
 class IrObjectReflection {
 	public static inline final STAGE = "object-reflection";
@@ -53,23 +74,25 @@ class IrObjectReflection {
 	/** What a helper reads: a reflected layout, by name. */
 	static inline final LAYOUT = 1;
 
-	/** What a helper reads: the layouts a native's dispatcher tests, in order, by the native's name. */
+	/** What a helper reads: the layouts a native's dispatcher tests, in order, and how it finds them by class id, by the native's name. */
 	static inline final LAYOUTS = 2;
 
 	/**
 	 * With `tableDispatch`, only the per-layout functions are generated and each native stays declared, listing them as
 	 * the functions its backend implementation calls: the backend finds a value's layout from the type id in its header
 	 * (linear Wasm), which costs the same however many layouts the program has. Each helper is made through `helpers`
-	 * (`IrDerivedHelpers`), which a session gives so a helper whose declarations are unchanged is last build's.
+	 * (`IrDerivedHelpers`), which a session gives so a helper whose declarations are unchanged is last build's. `classIds`, when they
+	 * are the program's and numbered from the class tree (`IrClassIdState.subtrees`), let HashLink's dispatchers search by class id.
 	 */
 	public static function generate(facts:ProgramFacts, natives:Array<IrNative>, objects:Array<IrObject>,
 			reflectable:Array<String>, functions:Array<IrFunction>, tableDispatch:Bool = false,
 			?reached:compiler.core.Symbol.SymbolMap<Bool>,
-			checking:Bool = false, ?helpers:IrDerivedHelpers):Array<IrNative> {
+			checking:Bool = false, ?helpers:IrDerivedHelpers, ?classIds:IrClassIdState):Array<IrNative> {
 		var derived = helpers ?? new IrDerivedHelpers(STAGE),
 			nativesByName:Map<String, IrNative> = [for (native in natives) native.name => native],
 			layoutsByName:Map<String, ReflectedLayout> = [],
-			dispatched:Map<String, Array<ReflectedLayout>> = [];
+			dispatched:Map<String, Array<ReflectedLayout>> = [],
+			dispatches:Map<String, LayoutDispatch> = [];
 		derived.print = (kind, key) -> switch kind {
 			case NATIVE:
 				var native = nativesByName.get(key);
@@ -78,8 +101,9 @@ class IrObjectReflection {
 				var layout = layoutsByName.get(key);
 				layout == null ? "" : layoutPrint(layout);
 			case _:
-				var used = dispatched.get(key);
-				used == null ? "" : [for (layout in used) layout.name].join("\n");
+				var used = dispatched.get(key), dispatch = dispatches.get(key);
+				used == null ? "" : [for (layout in used) layout.name].join("\n")
+					+ (dispatch == null ? "" : "\n" + dispatchPrint(dispatch));
 		};
 		var symbols = helperSymbols();
 		var objectTable:Null<IrObjectTable> = null;
@@ -100,8 +124,10 @@ class IrObjectReflection {
 		for (native in natives) {
 			// A helper is generated for a native that reached code calls, which is also the native whose dependencies the walk reached; a native
 			// nothing calls stays a declaration.
-			if (reached != null && symbols.indexOf(native.symbol) >= 0
-				&& !reached.exists(compiler.core.Symbol.SymbolTable.intern(native.name))) {
+			// A literal's own store is the runtime's, for the runtime's own object (`IrTargetLowering.DYNAMIC_OBJECT_SET_FIELD`).
+			if (native.name == compiler.ir.passes.IrTargetLowering.DYNAMIC_OBJECT_SET_FIELD
+				|| (reached != null && symbols.indexOf(native.symbol) >= 0
+				&& !reached.exists(compiler.core.Symbol.SymbolTable.intern(native.name)))) {
 				remaining.push(native);
 				continue;
 			}
@@ -131,7 +157,10 @@ class IrObjectReflection {
 						result: native.result
 					});
 					dispatched.set(native.name, affected);
-					functions.push(hashLinkReflection(native, fallback, affected, functions, derived));
+					var dispatch = classIds == null ? null : dispatchOf(affected, classIds, objects, objectsByName());
+					if (dispatch != null)
+						dispatches.set(native.name, dispatch);
+					functions.push(hashLinkReflection(native, fallback, affected, functions, derived, dispatch));
 					verify(native, affected, start);
 					continue;
 				}
@@ -167,6 +196,9 @@ class IrObjectReflection {
 			});
 			verify(native, layouts, start);
 		}
+		if (dispatches.iterator().hasNext()
+			&& !Lambda.exists(remaining, native -> native.name == IrClassTypeTests.CLASS_ID))
+			remaining.push(IrClassTypeTests.CLASS_ID_NATIVE);
 		return remaining;
 	}
 
@@ -474,7 +506,7 @@ class IrObjectReflection {
 
 	/** Preserve logical fields when HashLink storage uses inline values or scalar closure ABIs. */
 	static function hashLinkReflection(native:IrNative, fallback:String, layouts:Array<ReflectedLayout>,
-			functions:Array<IrFunction>, derived:IrDerivedHelpers):IrFunction {
+			functions:Array<IrFunction>, derived:IrDerivedHelpers, dispatch:Null<LayoutDispatch>):IrFunction {
 		for (layout in layouts) {
 			var parameters = [for (index in 1...native.arguments.length)
 				{
@@ -534,7 +566,7 @@ class IrObjectReflection {
 					for (index in 1...native.arguments.length)
 						builder.argument('argument$index', native.arguments[index])
 				];
-			forEachLayout(builder, object, layouts,
+			forEachLayout(builder, object, layouts, dispatch,
 				(layout,
 				typed) -> builder.returnValue(builder.call(layoutName(native, layout), [typed].concat(arguments),
 				native.result)));
@@ -676,7 +708,7 @@ class IrObjectReflection {
 				reader.read(LAYOUT, layout.name);
 			var builder = new IrBuilder(),
 				object = builder.argument("object", Dyn);
-			forEachLayout(builder, object, layouts,
+			forEachLayout(builder, object, layouts, null,
 				(layout, _) -> builder.returnValue(builder.constInt(layout.fields.length)));
 			builder.returnValue(builder.constInt(0));
 			builder.finish(native.name, I32, Ordinary);
@@ -912,7 +944,7 @@ class IrObjectReflection {
 			var builder = new IrBuilder(),
 				object = builder.argument("object", Dyn),
 				arguments = [for (parameter in parameters) builder.argument(parameter.name, parameter.type)];
-			forEachLayout(builder, object, layouts,
+			forEachLayout(builder, object, layouts, null,
 				(layout,
 				typed) -> builder.returnValue(builder.call(layoutName(native, layout), [typed].concat(arguments),
 				result)));
@@ -923,16 +955,115 @@ class IrObjectReflection {
 
 	/** Runs `body` on the value cast to the first matching layout; `body` must terminate its block. */
 	static function forEachLayout(builder:IrBuilder, object:IrValue, layouts:Array<ReflectedLayout>,
-			body:(ReflectedLayout, IrValue) -> Void):Void
-		for (layout in layouts) {
-			var type:IrType = Obj(SymbolTable.intern(layout.name)),
-				matched = builder.createBlock(),
-				next = builder.createBlock();
-			builder.branch(builder.call("__std_is_of_type", [object, builder.typeValue(type)], Bool), matched, next);
+			dispatch:Null<LayoutDispatch>, body:(ReflectedLayout, IrValue) -> Void):Void {
+		function take(layout:ReflectedLayout):Void
+			body(layout, builder.safeCast(object, Obj(SymbolTable.intern(layout.name))));
+		function test(condition:IrValue, layout:ReflectedLayout):Void {
+			var matched = builder.createBlock(), next = builder.createBlock();
+			builder.branch(condition, matched, next);
 			builder.select(matched);
-			body(layout, builder.safeCast(object, type));
+			take(layout);
 			builder.select(next);
 		}
+		function isOf(layout:ReflectedLayout):IrValue
+			return builder.call("__std_is_of_type", [object, builder.typeValue(Obj(SymbolTable.intern(layout.name)))],
+				Bool);
+		if (dispatch == null) {
+			for (layout in layouts)
+				test(isOf(layout), layout);
+			return;
+		}
+		var runs = dispatch.runs,
+			id = builder.call(IrClassTypeTests.CLASS_ID, [object], I32),
+			numbered = builder.createBlock(),
+			unnumbered = builder.createBlock(),
+			none = builder.createBlock();
+		builder.branch(builder.less(id, builder.constInt(0)), unnumbered, numbered);
+		builder.select(unnumbered);
+		for (entry in dispatch.exact)
+			test(builder.exactTypeTest(object, Obj(SymbolTable.intern(entry.name))), layouts[entry.layout]);
+		for (index in dispatch.tested)
+			test(isOf(layouts[index]), layouts[index]);
+		builder.jump(none);
+		builder.select(numbered);
+		function search(low:Int, high:Int):Void {
+			if (high - low == 1) {
+				var from = builder.createBlock(), inside = builder.createBlock();
+				builder.branch(builder.less(id, builder.constInt(runs[low].first)), none, from);
+				builder.select(from);
+				builder.branch(builder.less(id, builder.constInt(runs[low].end)), inside, none);
+				builder.select(inside);
+				take(layouts[runs[low].layout]);
+				return;
+			}
+			var middle = (low + high) >> 1, left = builder.createBlock(), right = builder.createBlock();
+			builder.branch(builder.less(id, builder.constInt(runs[middle].first)), left, right);
+			builder.select(left);
+			search(low, middle);
+			builder.select(right);
+			search(middle, high);
+		}
+		if (runs.length == 0)
+			builder.jump(none);
+		else
+			search(0, runs.length);
+		builder.select(none);
+	}
+
+	/**
+	 * The class id dispatch of `layouts` (most derived first, as `layoutsOf` orders them): each layout's class takes the ids of its
+	 * subtree, painted bases first so that a subclass's own layout wins over its base's; a class without an id is tested exactly, with
+	 * the layout of its nearest class that has one; a layout that is no class keeps the runtime's test.
+	 */
+	static function dispatchOf(layouts:Array<ReflectedLayout>, classIds:IrClassIdState, objects:Array<IrObject>,
+			byObjectName:IrObjectTable):LayoutDispatch {
+		var subtrees = classIds.subtrees;
+		if (subtrees == null)
+			throw new InternalError("A class id dispatch needs the ids of a numbered tree");
+		var owners = [for (_ in 0...classIds.next) -1],
+			byName:Map<String, Int> = [],
+			tested:Array<Int> = [],
+			index = layouts.length;
+		while (index-- > 0) {
+			var layout = layouts[index], range = layout.isValue ? null : subtrees.get(layout.name);
+			if (range == null) {
+				tested.unshift(index);
+				continue;
+			}
+			byName.set(layout.name, index);
+			for (id in range.first...range.end)
+				owners[id] = index;
+		}
+		var runs:Array<{first:Int, end:Int, layout:Int}> = [], id = 0;
+		while (id < owners.length) {
+			var owner = owners[id], end = id + 1;
+			while (end < owners.length && owners[end] == owner)
+				end++;
+			if (owner >= 0)
+				runs.push({first: id, end: end, layout: owner});
+			id = end;
+		}
+		var exact:Array<{name:String, layout:Int}> = [];
+		for (object in objects)
+			if (!object.isValue && !classIds.ids.exists(object.name)) {
+				var current:Null<IrObject> = object, layout:Null<Int> = null;
+				while (current != null && layout == null) {
+					layout = byName.get(current.name);
+					var base = current.base;
+					current = base == null ? null : byObjectName.get(base);
+				}
+				if (layout != null)
+					exact.push({name: object.name, layout: layout});
+			}
+		exact.sort((left, right) -> Reflect.compare(left.name, right.name));
+		return {runs: runs, exact: exact, tested: tested};
+	}
+
+	/** The text of a dispatch, which the helpers made from it read (`LAYOUTS`). */
+	static function dispatchPrint(dispatch:LayoutDispatch):String
+		return [for (run in dispatch.runs) '${run.first}-${run.end}=${run.layout}'].join(",") + ";"
+			+ [for (entry in dispatch.exact) entry.name + "=" + entry.layout].join(",") + ";"
+			+ dispatch.tested.join(",");
 
 	/** Runs `body` for the field named `fieldName`; `body` must terminate its block. */
 	static function forEachField(builder:IrBuilder, fieldName:IrValue, layout:ReflectedLayout,

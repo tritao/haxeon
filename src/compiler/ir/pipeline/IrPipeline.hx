@@ -985,11 +985,13 @@ class IrPipeline {
 			natives = assembly.natives,
 			objects = assembly.objects,
 			reflectable = assembly.reflectableObjects,
+			classIds = numbersClasses(assembly, context) ? context.classIds : null,
 			memos = context.stageMemos,
 			cache = memos != null ? memos.objectReflectionCache.active(memos.checks) : null;
 		if (cache != null && memos != null
 			&& ProgramFacts.sameObservableFieldBits(cache.facts, generator.facts)
 			&& cache.tableDispatch == context.profile.nativeReflectionDispatch
+			&& cache.classIds == classIds
 			&& IrDeclarationEquality.sameNatives(cache.nativesIn, natives)
 			&& IrDeclarationEquality.sameObjects(cache.objectsIn, objects)
 			&& IrDeclarationEquality.sameStringArrays(cache.reflectableIn, reflectable)
@@ -1046,7 +1048,7 @@ class IrPipeline {
 		assembly.natives = IrObjectReflection.generate(generator.facts, natives, objects,
 			reflectable, functions, context.profile.nativeReflectionDispatch,
 			assembly.reachedNatives, context.options.checkReuse,
-			derivedHelpers(IrObjectReflection.STAGE, context));
+			derivedHelpers(IrObjectReflection.STAGE, context), classIds);
 		freezeKept(functions, context);
 		var nativesOut = assembly.natives;
 		if (canCache && memos != null && nativesIn != null && objectsIn != null && reflectableIn != null
@@ -1075,6 +1077,7 @@ class IrPipeline {
 				objectsIn: objectsIn,
 				reflectableIn: reflectableIn,
 				tableDispatch: context.profile.nativeReflectionDispatch,
+				classIds: classIds,
 				reachedIn: assembly.reachedNatives == null ? null : assembly.reachedNatives.copy(),
 				functionsIn: functionsIn,
 				sensitiveMethodNames: sensitiveMethodNames,
