@@ -179,6 +179,7 @@ class TestCatalog {
 		"InterpreterClosureCastMain",
 		"SpecializedMapIncrementalMain",
 		"AliasMapOwnerMain",
+		"ObservableEnumWriteMain",
 		"SpecializationMembersMain",
 		"FieldAliasFlowMain",
 		"MemberModuleShadowMain",

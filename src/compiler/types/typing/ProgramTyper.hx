@@ -2388,17 +2388,9 @@ class ProgramTyper implements DeclarationTypeTable.DeclarationTyping {
 					'Observable class "${classDecl.name}" must extend an Observable base class',
 					classDecl.span);
 		}
-		for (field in DiffIntrinsics.storedFields(classDecl)) {
-			var fieldType = session.declarations.types.fieldType(classDecl.name, field, classSemanticSubstitutions);
-			var enumField = switch fieldType {
-				case TInstance(NominalKind.Enum, _, _), TNullable(TInstance(NominalKind.Enum, _, _)): true;
-				default: false;
-			};
-			if (enumField && DeclaredConformance.supportsEquality(session, fieldType))
-				EnumEqualityGenerator.request(session, fieldType, field.span);
-			else if (DeclaredConformance.usesEquality(session, fieldType))
-				ValueEqualityGenerator.request(session, fieldType, field.span);
-		}
+		for (field in DiffIntrinsics.storedFields(classDecl))
+			DeclaredConformance.requestObservableChange(session,
+				session.declarations.types.fieldType(classDecl.name, field, classSemanticSubstitutions), field.span);
 	}
 
 	function validateDeclaredConformance(classDecl:AstClass, declaredType:CompilerType,

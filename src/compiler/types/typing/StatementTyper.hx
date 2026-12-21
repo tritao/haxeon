@@ -806,6 +806,7 @@ class StatementTyper {
 					}
 					valId = session.nullSafety.guardLegacyToStrictFieldReceiverId(builder, valId, instanceField,
 						thisType);
+					valId = observableStoredId(thisType, valId, instanceField, span);
 					return builder.emitFieldAssignId(receiverId, name,
 						session.representation.storedFieldId(builder, thisType, name, valId, span), span);
 				}
@@ -1030,6 +1031,7 @@ class StatementTyper {
 							}
 						}
 						valId = session.nullSafety.guardLegacyToStrictFieldId(builder, valId, expected, className.name);
+						valId = observableStoredId(objType, valId, expected, span);
 						return builder.emitFieldAssignId(objId, fieldName, valId, span);
 					}
 				}
@@ -1096,6 +1098,8 @@ class StatementTyper {
 				bodyTyper.propertySetterCallId(objectId, propertySetter, valId, span)), span);
 		} else {
 			valId = session.nullSafety.guardLegacyToStrictFieldReceiverId(builder, valId, expected, objectType);
+			if (expected != null)
+				valId = observableStoredId(objectType, valId, expected, span);
 			valId = session.representation.storedFieldId(builder, objectType, fieldName, valId, span);
 			builder.emitFieldAssignId(objectId, fieldName, valId, span);
 		};
@@ -1112,6 +1116,23 @@ class StatementTyper {
 			}
 		}
 		return statement;
+	}
+
+	/**
+	 * `valId` as the new value of an `owner` field of type `fieldType`. A write to an Observable's field compares the old value
+	 * with the new one by the new value's type, which must then be the field's: a `T` stored in a `Null<T>` field, which the
+	 * coercion leaves unwrapped as the two share a representation, is wrapped, so the old value may be null. The writing code
+	 * asks for the comparison (`DeclaredConformance.requestObservableChange`), so the program holding the write holds it.
+	 */
+	function observableStoredId(owner:Null<CompilerType>, valId:TypedExprId, fieldType:CompilerType,
+			span:SourceSpan):TypedExprId {
+		if (owner == null || !DeclaredConformance.has(session, owner, StdlibNames.OBSERVABLE))
+			return valId;
+		var builder = b();
+		if (fieldType.match(TNullable(_)) && !builder.exprTypeAt(valId).match(TNullable(_) | TNull))
+			valId = builder.emitNullableWrapId(valId, fieldType, span);
+		DeclaredConformance.requestObservableChange(session, builder.exprTypeAt(valId), span);
+		return valId;
 	}
 
 	function methodAssignmentId(objectId:TypedExprId, name:String, valueExpr:AstExprRef, span:SourceSpan, scope:Scope,

@@ -180,6 +180,22 @@ class DeclaredConformance {
 					"This map key/value type has no compiler-owned runtime ABI", span);
 		});
 
+	/**
+	 * Requests the comparison a write to an Observable's field of type `type` makes of the old and the new value
+	 * (`IrValueAndArrayLowering.observableFieldChanged`): the enum's or the value type's generated equality. Code writing the
+	 * field asks for it, so the helper stays in every program that holds the write.
+	 */
+	public static function requestObservableChange(session:TypingSession, type:CompilerType, span:SourceSpan):Void {
+		var enumField = switch type {
+			case TInstance(NominalKind.Enum, _, _), TNullable(TInstance(NominalKind.Enum, _, _)): true;
+			default: false;
+		};
+		if (enumField && supportsEquality(session, type))
+			EnumEqualityGenerator.request(session, type, span);
+		else if (usesEquality(session, type))
+			ValueEqualityGenerator.request(session, type, span);
+	}
+
 	/** Map operations need the same generated equality/hash helpers as ordinary value operations. */
 	public static function requestHashableMapKey(session:TypingSession, type:CompilerType, span:SourceSpan):Void {
 		switch type {
