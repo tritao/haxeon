@@ -262,7 +262,7 @@ class IrFunctionValues<V> extends QueryKindBase {
 		lazySources.push({reader: input, segment: table.currentSegment()});
 		var names = identity.names;
 		var pages = names != null ? input.resolvePages(names) : null;
-		if (from.length == 0 && free.length == 0) {
+		if (from.length == 0 && free.length == 0 && sourceIdx == 0) {
 			var named = compiler.ir.IrSymbol.functionKeysGiven();
 			if (named > heads.length)
 				QueryRead.extend(heads, named + (named >> 4));

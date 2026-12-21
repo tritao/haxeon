@@ -1,9 +1,9 @@
 import compiler.core.InternalError;
 import haxe.io.Bytes;
-import std.code.ReloadablePlugin;
 import std.code.PluginSlot;
 import std.code.PluginSlot.PluginSlotStatus;
 import std.code.PluginState;
+import std.code.ReloadablePlugin;
 
 class PluginSlotMain {
 	static function main():Void {

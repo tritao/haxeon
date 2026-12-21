@@ -1,5 +1,5 @@
-import compiler.Compiler;
 import compiler.CompileOptions;
+import compiler.Compiler;
 
 /** A retained generic lambda can own an adapter, which owns its capture environment. */
 class NestedAdapterRetentionMain {

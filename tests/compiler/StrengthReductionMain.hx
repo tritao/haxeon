@@ -1,8 +1,8 @@
-import compiler.ir.codec.IrBodyCodec;
 import compiler.ir.Ir;
 import compiler.ir.IrBuilder;
 import compiler.ir.IrFunction;
 import compiler.ir.IrOpcode;
+import compiler.ir.codec.IrBodyCodec;
 import compiler.ir.passes.cleanup.IrStrengthReduction;
 import haxe.io.FPHelper;
 

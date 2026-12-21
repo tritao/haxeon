@@ -4,9 +4,9 @@ import compiler.Compiler;
 import compiler.Compiler.CompileResult;
 import compiler.backend.BackendTargets;
 import compiler.backend.wasm.WasmBackend;
-import compiler.ir.IrFunction.IrRetention;
 import compiler.driver.CompilerArguments;
 import compiler.driver.CompilerSession;
+import compiler.ir.IrFunction.IrRetention;
 
 class HostExportRootsMain {
 	static function retention(result:CompileResult, name:String):IrRetention {

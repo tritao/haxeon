@@ -1,6 +1,6 @@
 import compiler.core.InternalError;
-import compiler.ir.IrBodyGraph;
 import compiler.ir.Ir;
+import compiler.ir.IrBodyGraph;
 import compiler.ir.IrBuilder;
 import compiler.ir.IrFunction;
 import compiler.ir.IrVerifier;

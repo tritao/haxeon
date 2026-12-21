@@ -1,10 +1,10 @@
-import compiler.ir.analysis.IrLoopForest;
-import compiler.ir.IrBodyGraph;
 import compiler.ir.Ir;
+import compiler.ir.IrBodyGraph;
 import compiler.ir.IrBuilder;
 import compiler.ir.IrFunction;
 import compiler.ir.IrOpcode;
 import compiler.ir.IrPosition;
+import compiler.ir.analysis.IrLoopForest;
 
 /** The loops of a body (`IrLoopForest`): nesting, innermost loops and membership. */
 class LoopForestMain {
