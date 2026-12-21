@@ -1161,6 +1161,20 @@ class WarmEditCatalogueMain {
 				edit: ["Main.hx" => "class Main { static function main():Int return Sum.seed(); }"]
 			},
 			{
+				kind: "add a field to a structure that a function adapter's arguments name",
+				files: [
+					"Growth.hx" => "typedef Growth = { final a:Int; }",
+					"Walk.hx" => "class Walk { public static function on(x:Int, g:Growth):Int return x + g.a; }",
+					"Sink.hx"
+						=> "class Sink { public static function end(f:(Int, Growth) -> Null<Int>, g:Growth):Int { var r = f(1, g); return r == null ? 0 : r; } }",
+					"Main.hx" => "class Main { static function main():Int return Sink.end(Walk.on, {a: 2}); }"
+				],
+				edit: [
+					"Growth.hx" => "typedef Growth = { final a:Int; final b:Int; }",
+					"Main.hx" => "class Main { static function main():Int return Sink.end(Walk.on, {a: 2, b: 3}); }"
+				]
+			},
+			{
 				kind: "edit a literal beside unchanged code that holds tags of a payload-free enum",
 				files: [
 					"Light.hx" => "enum Light { Red; Green; }",
