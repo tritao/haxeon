@@ -122,14 +122,17 @@ async function scenario(cwd, args, body) {
   }
 }
 
-/** A project whose entry is `entry`, with probe `files` copied into `src` and further `sourceRoots`. */
-async function project(entry, files, sourceRoots = []) {
+/**
+ * A project whose entry is `entry`, with probe `files` copied into `src`, further `sourceRoots`, and further `settings` of its
+ * manifest by key (strings and lists of them, which JSON writes as TOML does).
+ */
+async function project(entry, files, sourceRoots = [], settings = {}) {
   const directory = await mkdtemp(join(tmpdir(), "debug-scenario-"));
   await mkdir(join(directory, "src"));
   for (const file of files) await copyFile(join(probes, file), join(directory, "src", basename(file)));
-  const roots = ["src", ...sourceRoots].map(path => JSON.stringify(path)).join(", ");
-  await writeFile(join(directory, "haxeon.toml"),
-    `version = 1\nentry = "${entry}"\nsourceRoots = [${roots}]\n\n[package]\nname = "debug_scenario"\n`);
+  const lines = Object.entries({entry, sourceRoots: ["src", ...sourceRoots], ...settings})
+    .map(([key, value]) => `${key} = ${JSON.stringify(value)}\n`);
+  await writeFile(join(directory, "haxeon.toml"), `version = 1\n${lines.join("")}\n[package]\nname = "debug_scenario"\n`);
   return directory;
 }
 
@@ -311,7 +314,7 @@ async function stepping(cwd) {
     const [point] = await debug.setBreakpoints(path, [{line: seed, column}]);
     assert.ok(point.verified && point.column === column, JSON.stringify(point));
     await debug.request("configurationDone");
-    let {threadId, frame, frames} = await debug.stop({file, line: seed, name: "main"});
+    let {threadId, frame, frames} = await debug.stop({file, line: seed, name: "DapSteppingProbe.main"});
     assert.ok(frame.column > 1, JSON.stringify(frame));
 
     await writeFile(path, "// edited after the build\n" + original);
@@ -344,7 +347,7 @@ async function stepping(cwd) {
       assert.equal((await debug.locals(frame)).value(name), value);
     }
     await debug.request("stepOut", {threadId});
-    await debug.stop({file, line: call, name: "main"});
+    await debug.stop({file, line: call, name: "DapSteppingProbe.main"});
     await debug.request("next", {threadId});
     ({frame} = await debug.stop({file, line: branch}));
     assert.equal((await debug.locals(frame)).value("answer"), "41");
@@ -599,7 +602,7 @@ async function hotReload(cwd) {
   return "the debugger records a module's lifecycle through hot reload and retirement";
 }
 
-/** Each scenario's project: its entry, its probes, and source roots besides `src`. */
+/** Each scenario's project: its entry, source roots besides `src`, and further manifest settings. */
 const scenarios = {
   interaction: ["DapInteractionProbe"],
   scopes: ["DapScopeProbe"],
@@ -612,7 +615,9 @@ const scenarios = {
   inlineFunctions: ["DapInlineProbe"],
   threads: ["DapThreadProbe"],
   threadBreakpoints: ["DapThreadRaceProbe"],
-  hotReload: ["DapHotReloadProbe", [join(root, "src"), join(root, "lib/portable")]]
+  // The probe builds the compiler, whose sources are built as the compiler's own build does: on the haxe compatibility layer,
+  // without null safety.
+  hotReload: ["DapHotReloadProbe", [join(root, "src"), join(root, "lib/portable")], {compat: ["haxe"], nullSafety: "off"}]
 };
 const runs = {interaction, scopes, stepping, watchpoints, logpoints, exceptions, functionBreakpoints,
   topLevelFunctionBreakpoints, inlineFunctions, threads, threadBreakpoints,
@@ -623,9 +628,9 @@ async function main() {
   const only = process.argv.slice(2);
   const chosen = name => only.length === 0 || only.includes(name);
   if (chosen("basics")) await basics();
-  for (const [name, [entry, sourceRoots]] of Object.entries(scenarios)) {
+  for (const [name, [entry, sourceRoots, settings]] of Object.entries(scenarios)) {
     if (!chosen(name)) continue;
-    const cwd = await project(entry, [entry + ".hx"], sourceRoots);
+    const cwd = await project(entry, [entry + ".hx"], sourceRoots, settings);
     try {
       console.log("PASS: " + await runs[name](cwd));
     } finally {

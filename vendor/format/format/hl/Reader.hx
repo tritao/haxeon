@@ -168,9 +168,12 @@ class Reader {
 		var nfields = uindex();
 		var nproto = uindex();
 		var nbindings = uindex();
+		// HLB 11 lists the interfaces each object and struct type implements, which nothing here reads.
+		var ninterfaces = version >= 11 ? uindex() : 0;
 		p.fields = [for( i in 0...nfields ) { name : getString(), t : HAt(uindex()) }];
 		p.proto = [for( i in 0...nproto ) { name : getString(), findex : uindex(), pindex : index() }];
 		p.bindings = [for( i in 0...nbindings ) { fid : uindex(), mid : uindex() }];
+		for( _ in 0...ninterfaces ) uindex();
 		return p;
 	}
 
@@ -313,7 +316,7 @@ class Reader {
 		if( i.readString(3) != "HLB" )
 			throw "Invalid HL file";
 		version = _read();
-		if( version <= 1 || version == 9 || version > 10 )
+		if( version <= 1 || version == 9 || version > 11 )
 			throw "HL Version " + version + " is not supported";
 		flags = haxe.EnumFlags.ofInt(uindex());
 		var nints = uindex();
@@ -500,6 +503,9 @@ class Reader {
 		1,
 		// OStackArea
 		2,
+		// OStructGet
+		6,
+		6,
 	];
 
 }
