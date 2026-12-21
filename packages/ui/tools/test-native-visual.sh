@@ -115,8 +115,9 @@ if first is None:
 print("PASS: the rows of a list jumped far down its content show their labels")
 PY
 
-# The Styled Text page: the links of its mixed-run paragraph are underlined on their own lines, none below the
-# paragraph's panel, and the application's strikethrough crosses the old price.
+# The Styled Text page: every link underline sits under its own link's text, on whatever line the page's layout puts
+# it, and the application's strikethrough crosses the old price. The probes find the decorations by color rather than
+# by position, so a change to the page's layout does not move them off their target.
 python3 - "$styled" <<'PY'
 import sys
 from PIL import Image
@@ -124,20 +125,58 @@ from PIL import Image
 image = Image.open(sys.argv[1]).convert("RGB")
 if image.size != (1280, 900):
     raise SystemExit(f"Unexpected showcase size: {image.size}")
+width, height = image.size
+pixels = image.load()
 
 def link(pixel):
     red, green, blue = pixel
     return blue > 180 and blue - red > 120
 
-def count(test, left, top, right, bottom):
-    return sum(1 for y in range(top, bottom) for x in range(left, right) if test(image.getpixel((x, y))))
+def strike(pixel):
+    red, green, blue = pixel
+    return red > 180 and green < 120 and blue < 120
 
-if count(link, 250, 690, 1010, 780) < 200:
-    raise SystemExit("The mixed-run paragraph shows too few link pixels")
-stray = count(link, 242, 781, 1020, 890)
-if stray:
-    raise SystemExit(f"{stray} link pixels lie below the mixed-run paragraph")
-if count(lambda pixel: pixel[0] > 180 and pixel[1] < 120, 295, 460, 340, 482) < 10:
+def ink(pixel):
+    return min(pixel) > 150 or link(pixel)
+
+# The page's column, between the sidebar and the Inspector, whose selected tab is underlined in the accent color.
+column_left, column_right = width * 18 // 100, width * 82 // 100
+
+def runs(test, minimum):
+    """Horizontal runs in the page's column of at least `minimum` pixels passing `test`, as (y, left, right)."""
+    found = []
+    for y in range(height):
+        start = None
+        for x in range(column_left, column_right + 1):
+            inside = x < column_right and test(pixels[x, y])
+            if inside and start is None:
+                start = x
+            elif not inside and start is not None:
+                if x - start >= minimum:
+                    found.append((y, start, x))
+                start = None
+    return found
+
+def count(test, left, top, right, bottom):
+    return sum(1 for y in range(max(top, 0), min(bottom, height)) for x in range(left, right) if test(pixels[x, y]))
+
+# Underlines are the long runs of link color. An underline may be several rows thick: keep the top row of each.
+long_runs = runs(link, 20)
+underlines = [run for run in long_runs
+    if not any(other[0] == run[0] - 1 and other[1] < run[2] and run[1] < other[2] for other in long_runs)]
+if len(underlines) < 2:
+    raise SystemExit(f"Too few link underlines: {len(underlines)}")
+for y, left, right in underlines:
+    glyphs = count(link, left, y - 14, right, y - 1)
+    if glyphs < (right - left) // 2:
+        raise SystemExit(f"The link underline at {left},{y} has no link text above it ({glyphs} pixels)")
+
+strikes = runs(strike, 12)
+if not strikes:
     raise SystemExit("The old price is not struck through")
+y, left, right = max(strikes, key=lambda run: run[2] - run[1])
+above, below = count(ink, left, y - 6, right, y - 1), count(ink, left, y + 2, right, y + 7)
+if above < 5 or below < 5:
+    raise SystemExit(f"The strikethrough at {left},{y} does not cross its text ({above} above, {below} below)")
 print("PASS: styled paragraphs decorate their own lines")
 PY
