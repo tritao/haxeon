@@ -224,7 +224,8 @@ class FrontendTypingPhase {
 			// and so are the natives and each declaration's checks, which are the whole program's.
 			var invalidDeclarations = semanticAssembly.invalidDeclarations,
 				sessionTyped = context.state.typedDeclarations,
-				setupAgain = false;
+				setupAgain = false,
+				typedAgain:Null<Map<String, Bool>> = null;
 			if (keptTyped == null && context.session != null && !context.tolerateUnresolved && !lazyRestart
 				&& invalidDeclarations != null && sessionTyped != null) {
 				var again:Map<String, Bool> = [];
@@ -233,8 +234,16 @@ class FrontendTypingPhase {
 					if (state != null && (state.lastGoodRevision != state.revision || invalidDeclarations.exists(name)))
 						again.set(state.source.path, true);
 				}
-				keptTyped = sessionTyped;
-				unkeptSources = again;
+				// A session restored from a store holds the generated declarations alone: the others are on their modules.
+				if (context.state.storedModules.holdsRestoredDeclarations(context.state)) {
+					var assembled = assembleRestoredKeptDeclarations(build, false, true, again);
+					keptTyped = assembled.declarations;
+					unkeptSources = assembled.unkeptSources;
+				} else {
+					keptTyped = sessionTyped;
+					unkeptSources = again;
+				}
+				typedAgain = again;
 				setupAgain = true;
 			}
 			var settledLazy = lazyRestart && keptTyped != null && unkeptSources != null
@@ -380,7 +389,7 @@ class FrontendTypingPhase {
 							canonicalProgram = materializeProgram();
 						lazyRestart = false;
 					}
-					var rebuilt = assembleRestoredKeptDeclarations(build, true, true);
+					var rebuilt = assembleRestoredKeptDeclarations(build, true, true, typedAgain);
 					keptTyped = rebuilt.declarations;
 					unkeptSources = rebuilt.unkeptSources;
 					lazySlots = null;
@@ -771,8 +780,12 @@ class FrontendTypingPhase {
 		return false;
 	}
 
+	/**
+	 * The typed declarations of the modules restored as they were, from their own (`ModuleState.typedDeclarations`), and the source
+	 * paths of the others; a module in `typedAgain` is among the others, its declarations being typed again.
+	 */
 	static function assembleRestoredKeptDeclarations(build:FrontendBuild, skipStoredStaticInits:Bool = false,
-			allowStaticEviction:Bool = true):{
+			allowStaticEviction:Bool = true, ?typedAgain:Map<String, Bool>):{
 				declarations:compiler.types.TypedDeclarations,
 				unkeptSources:Map<String, Bool>,
 				lazySlots:compiler.types.typing.ProgramTyper.LazyDeclarationSlots
@@ -792,7 +805,8 @@ class FrontendTypingPhase {
 			var state = context.state.modules.get(name);
 			if (state == null)
 				continue;
-			var decls = state.lastGoodRevision == state.revision ? state.typedDeclarations : null;
+			var decls = state.lastGoodRevision == state.revision
+				&& (typedAgain == null || !typedAgain.exists(state.source.path)) ? state.typedDeclarations : null;
 			if (decls != null && build.lowerToIr && allowStaticEviction) {
 				if (skipStoredStaticInits && hasStrippedStaticInitializers(decls.classes))
 					decls = null;
@@ -810,14 +824,16 @@ class FrontendTypingPhase {
 		}
 		// If an unkept (edited) module declares or removed a non-inline static initializer or `static dynamic` method,
 		// its fields can share or shift `__init$partN` / `__init$methodK` chunks with restored classes; evict stripped
-		// static initializers so `bootFunction` can regenerate any affected chunk from real ASTs.
+		// static initializers so `bootFunction` can regenerate any affected chunk from real ASTs. A module whose declarations are
+		// typed again may have removed one without its earlier declarations to tell: an edited module's went with its text.
 		if (build.lowerToIr && allowStaticEviction && !skipStoredStaticInits
 			&& hasStrippedStaticInitializers(classes)
-			&& (hasMissingDynamicMethodCount(context.state, countDynamicMethods(classes))
+			&& (typedAgain != null
+			|| hasMissingDynamicMethodCount(context.state, countDynamicMethods(classes))
 			|| (!Maps.isEmpty(unkeptSources)
 			&& hasUnkeptStaticInitializer(build.semanticAssembly.canonicalProgram, unkeptSources, context.state,
 			names)))) {
-			return assembleRestoredKeptDeclarations(build, true, true);
+			return assembleRestoredKeptDeclarations(build, true, true, typedAgain);
 		}
 		natives = orderNatives(natives, context.state.lastBuild.nativeOrder);
 		return {

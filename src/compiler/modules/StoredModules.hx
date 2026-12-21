@@ -49,6 +49,9 @@ class StoredModules extends compiler.query.QueryKind.QueryKindBase {
 	/** True when the generated declarations were restored and every source they name still matches. */
 	var restoredSourcesMatch = false;
 
+	/** The declarations `restore` read: the generated ones alone, each module's own being restored onto the module. */
+	var restoredDeclarations:Null<TypedDeclarations> = null;
+
 	/** By module, what the store holds of it: the digest of its record, and the state it was written from. */
 	var written:Map<String, WrittenRecord<ModuleState>> = [];
 
@@ -326,6 +329,15 @@ class StoredModules extends compiler.query.QueryKind.QueryKindBase {
 	}
 
 	/**
+	 * Whether the session's typed declarations are still those `restore` read: the generated declarations alone, with each module's
+	 * own on the module (`ModuleState.typedDeclarations`), rather than the whole program a build typed.
+	 */
+	public function holdsRestoredDeclarations(state:SessionState):Bool {
+		var restored = restoredDeclarations;
+		return restored != null && state.typedDeclarations == restored;
+	}
+
+	/**
 	 * Whether the loaded store's `ProgramNames` alias universe and entry module match this build, so unchanged restored
 	 * modules already have current declaration prints (`DeclarationFacts.prints`, ADR 0025, F5.3).
 	 */
@@ -432,6 +444,7 @@ class StoredModules extends compiler.query.QueryKind.QueryKindBase {
 						var reader = ModuleRecordReader.forPreviousDeclarations(input, fileOf);
 						var restored = StoredModuleCodec.readDeclarations(reader);
 						state.typedDeclarations = restored.declarations;
+						restoredDeclarations = restored.declarations;
 						state.purity.restoreFromStore(restored.pure, restored.noReturn,
 							restored.outsidePure, restored.outsideNoReturn, restored.annotatedPure,
 							restored.purityTables);

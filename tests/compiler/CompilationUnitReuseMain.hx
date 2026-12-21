@@ -167,6 +167,38 @@ class CompilationUnitReuseMain {
 		+ "\t}\n"
 		+ "}\n";
 
+	static final SHAPES_COLOR = "package shapes;\n\n"
+		+ "struct Color {\n"
+		+ "\tpublic final r:Float;\n"
+		+ "\tpublic final g:Float;\n"
+		+ "\tpublic function new(r:Float, g:Float) {\n"
+		+ "\t\tthis.r = r;\n"
+		+ "\t\tthis.g = g;\n"
+		+ "\t}\n"
+		+ "}\n";
+
+	static final PAINT_PAINT = "package paint;\n\n"
+		+ "import shapes.Color;\n\n"
+		+ "struct Paint {\n"
+		+ "\tpublic final color:Color;\n"
+		+ "\tpublic final width:Float;\n"
+		+ "\tpublic function new(color:Color, width:Float) {\n"
+		+ "\t\tthis.color = color;\n"
+		+ "\t\tthis.width = width;\n"
+		+ "\t}\n"
+		+ "\tpublic function scaled(factor:Float = 2.0):Float return width * factor;\n"
+		+ "}\n";
+
+	static final PAINT_APP = "package app;\n\n"
+		+ "import paint.Paint;\n"
+		+ "import shapes.Color;\n"
+		+ "class Main {\n"
+		+ "\tpublic static function main():Int {\n"
+		+ "\t\tvar paint = new Paint(new Color(0.5, 0.25), 2.0);\n"
+		+ "\t\treturn paint.color.g * 4 + paint.scaled() == 5.0 ? 5 : 1;\n"
+		+ "\t}\n"
+		+ "}\n";
+
 	static function main():Void {
 		var tmpRoot = Path.join([
 			Sys.getEnv("TMPDIR") ?? "/tmp",
@@ -181,6 +213,7 @@ class CompilationUnitReuseMain {
 			testPackageUnitReuseAndInvalidation(Path.join([tmpRoot, "pkg-work"]));
 			testDriverUnitCacheFlag(Path.join([tmpRoot, "driver-work"]));
 			testDriverMultiPackageUnitCache(Path.join([tmpRoot, "driver-multi-pkg"]));
+			testDependencyStructInPackageStruct(Path.join([tmpRoot, "dependency-struct"]));
 			testParallelMultiPackageDiscoveryDeterminism(Path.join([tmpRoot, "parallel-discovery"]));
 			testBuildLayerUnitCacheFlags(Path.join([tmpRoot, "build-layer"]));
 			testMultiUnitLoadWithoutBundle(Path.join([tmpRoot, "no-bundle"]));
@@ -769,6 +802,50 @@ class CompilationUnitReuseMain {
 			"editing mathlib must still reuse unchanged cached units (stdlib / corelib)");
 		assert(File.getBytes(outAppTwoEditedUncached).compare(File.getBytes(outAppTwoEditedCached)) == 0,
 			"edited package build with --unit-cache must be byte-identical to --unit-cache=off");
+	}
+
+	/**
+	 * A package's struct holding a struct of the package below it, built with the unit cache: the lower package's unit is restored,
+	 * and its struct's layout comes from the module's own restored declarations, on a fresh build and after an edit that moves the
+	 * declarations of the struct holding it.
+	 */
+	static function testDependencyStructInPackageStruct(workDir:String):Void {
+		var appDir = Path.join([workDir, "app"]),
+			shapesDir = Path.join([workDir, "packages", "shapes"]),
+			paintDir = Path.join([workDir, "packages", "paint"]),
+			cacheDir = Path.join([workDir, "unit-cache"]);
+		for (directory in [Path.join([appDir, "app"]), shapesDir, paintDir])
+			FileSystem.createDirectory(directory);
+		var paintPath = Path.join([paintDir, "Paint.hx"]), appPath = Path.join([appDir, "app", "Main.hx"]);
+		File.saveContent(Path.join([shapesDir, "Color.hx"]), SHAPES_COLOR);
+		File.saveContent(paintPath, PAINT_PAINT);
+		File.saveContent(appPath, PAINT_APP);
+		function build(output:String, unitCache:String):Void
+			CompilerDriver.compile(CompilerArguments.parse([
+				"--stdlib=stdlib",
+				'--root=$appDir',
+				'--package-root=paint=$paintDir',
+				'--package-root=shapes=$shapesDir',
+				'--dependency-root=$paintDir',
+				'--dependency-root=$shapesDir',
+				"--entry=app.Main",
+				'--output=${Path.join([workDir, output])}',
+				'--unit-cache=$unitCache',
+				appPath
+			]), _ -> {}, new CompilerSession(COMPILER_VERSION));
+		function same(left:String, right:String):Bool
+			return File.getBytes(Path.join([workDir, left])).compare(File.getBytes(Path.join([workDir, right]))) == 0;
+		build("uncached.hl", "off");
+		build("cached.hl", cacheDir);
+		assert(same("uncached.hl", "cached.hl"),
+			"a struct of a restored unit's struct must build as without the unit cache");
+		// A default argument's lines are part of its declaration: moving them types the struct holding the other again.
+		File.saveContent(paintPath,
+			StringTools.replace(PAINT_PAINT, "package paint;\n", "package paint;\n\n// moved\n"));
+		build("moved-uncached.hl", "off");
+		build("moved-cached.hl", cacheDir);
+		assert(same("moved-uncached.hl", "moved-cached.hl"),
+			"moving the declarations of a struct holding a restored unit's struct must build as without the unit cache");
 	}
 
 	static function testParallelMultiPackageDiscoveryDeterminism(workDir:String):Void {
