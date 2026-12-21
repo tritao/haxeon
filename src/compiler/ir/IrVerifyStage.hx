@@ -196,6 +196,10 @@ class IrVerifyAnswers implements compiler.ir.reuse.IrStageFacts.IrFactPrints {
 	final signatures = new IrVerifyAnswerColumn<IrVerifier.IrSignature>(IrVerifier.sameSignature, signaturePrint);
 	final objects = new IrVerifyAnswerColumn<IrObject>(IrDeclarationEquality.sameObject,
 		o -> compiler.ir.codec.CanonicalIrCodec.encodeObject(o).toHex());
+	final shapes = new IrVerifyAnswerColumn<IrObject>(compiler.ir.Ir.IrObjectTools.sameBesideFields,
+		compiler.ir.Ir.IrObjectTools.printBesideFields);
+	final fields = new IrVerifyAnswerColumn<compiler.ir.Ir.IrObjectField>(IrDeclarationEquality.sameField,
+		compiler.ir.Ir.IrObjectTools.printField);
 	final interfaces = new IrVerifyAnswerColumn<IrInterface>(IrDeclarationEquality.sameInterface,
 		i -> compiler.ir.codec.CanonicalIrCodec.encodeInterface(i).toHex());
 	final enums = new IrVerifyAnswerColumn<IrEnum>(IrDeclarationEquality.sameEnum,
@@ -349,6 +353,10 @@ class IrVerifyAnswers implements compiler.ir.reuse.IrStageFacts.IrFactPrints {
 			case IrVerifyProgram.OBJECTS: objects.settle(placeIn(objects, id), null, program.object(key), known, held,
 				last,
 				facts);
+			case IrVerifyProgram.OBJECT_SHAPES: shapes.settle(placeIn(shapes, id), null, program.object(key), known,
+				held, last, facts);
+			case IrVerifyProgram.OBJECT_FIELDS: fields.settle(placeIn(fields, id), null, program.objectField(key),
+				known, held, last, facts);
 			case IrVerifyProgram.INTERFACES: interfaces.settle(placeIn(interfaces, id), null,
 				program.interfaceAnswer(key), known, held, last, facts);
 			case IrVerifyProgram.ENUMS: enums.settle(placeIn(enums, id), null, program.enumAnswer(key), known, held,
@@ -399,6 +407,8 @@ class IrVerifyAnswers implements compiler.ir.reuse.IrStageFacts.IrFactPrints {
 		return switch kind {
 			case IrVerifyProgram.SIGNATURES: signatures.printAt(place);
 			case IrVerifyProgram.OBJECTS: objects.printAt(place);
+			case IrVerifyProgram.OBJECT_SHAPES: shapes.printAt(place);
+			case IrVerifyProgram.OBJECT_FIELDS: fields.printAt(place);
 			case IrVerifyProgram.INTERFACES: interfaces.printAt(place);
 			case IrVerifyProgram.ENUMS: enums.printAt(place);
 			case IrVerifyProgram.GLOBALS: globals.printAt(place);
@@ -423,6 +433,8 @@ class IrVerifyAnswers implements compiler.ir.reuse.IrStageFacts.IrFactPrints {
 		switch kind {
 			case IrVerifyProgram.SIGNATURES: signatures.release(place);
 			case IrVerifyProgram.OBJECTS: objects.release(place);
+			case IrVerifyProgram.OBJECT_SHAPES: shapes.release(place);
+			case IrVerifyProgram.OBJECT_FIELDS: fields.release(place);
 			case IrVerifyProgram.INTERFACES: interfaces.release(place);
 			case IrVerifyProgram.ENUMS: enums.release(place);
 			case IrVerifyProgram.GLOBALS: globals.release(place);
@@ -456,6 +468,8 @@ class IrVerifyAnswers implements compiler.ir.reuse.IrStageFacts.IrFactPrints {
 	public function clear():Void {
 		signatures.clear();
 		objects.clear();
+		shapes.clear();
+		fields.clear();
 		interfaces.clear();
 		enums.clear();
 		globals.clear();

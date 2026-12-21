@@ -1367,7 +1367,7 @@ class IrVerifier {
 
 	@:allow(compiler.ir.IrVerifyProgram)
 	static function verifyFunction(fn:IrFunction, signatures:IrVerifyTable<IrSignature>,
-			objects:IrVerifyTable<IrObject>,
+			objects:IrVerifyObjects,
 			interfaces:IrVerifyTable<IrInterface>, enums:IrVerifyTable<IrEnum>, globals:IrVerifyTable<IrType>,
 			scalarFunctions:IrVerifyTable<Bool>, carrierSlots:IrVerifyTable<Bool>, physicalValues:IrVerifyTable<Bool>,
 			closureCasts:IrVerifyTable<String>, classIds:IrVerifyTable<Int>):Void {
@@ -1806,7 +1806,7 @@ class IrVerifier {
 	}
 
 	static function verifyRow(fn:IrFunction, body:IrBody, row:Int, signatures:IrVerifyTable<IrSignature>,
-			objects:IrVerifyTable<IrObject>, interfaces:IrVerifyTable<IrInterface>, enums:IrVerifyTable<IrEnum>,
+			objects:IrVerifyObjects, interfaces:IrVerifyTable<IrInterface>, enums:IrVerifyTable<IrEnum>,
 			globals:IrVerifyTable<IrType>):Void {
 		var opcode = body.opcode(row), out = body.output(row), outType = out.exists() ? body.valueType(out) : Void;
 		// A width type declares a result, a field, an element or a payload; a value is held in its compute type.
@@ -1875,7 +1875,7 @@ class IrVerifier {
 			case IrOpcode.ConstNull:
 				switch outType {
 					case Obj(_):
-						var object = objects.getById(body.valueSymbolId(out));
+						var object = objects.shapeById(body.valueSymbolId(out));
 						if (object != null && object.inlineEnum != null)
 							throw new InternalError("IR inline enum null must use a tag-zero packet");
 					default:
@@ -2034,7 +2034,7 @@ class IrVerifier {
 				// Where it is valid is checked with the body's facts (`verifyExactCast`); here, what it casts.
 				var source = body.valueType(body.operand(row, 0)),
 					target = switch outType {
-						case Obj(_): objects.getById(body.valueSymbolId(out));
+						case Obj(_): objects.shapeById(body.valueSymbolId(out));
 						default: null;
 					},
 						reference = switch source {
@@ -2085,7 +2085,7 @@ class IrVerifier {
 				var typeName = body.symbol(row).name;
 				if (!isObjectType(outType, typeName))
 					throw new InternalError('Unknown or mismatched IR object "$typeName"');
-				var object:Null<IrObject> = objects.getById(body.valueSymbolId(out));
+				var object:Null<IrObject> = objects.shapeById(body.valueSymbolId(out));
 				if (object == null)
 					throw new InternalError('Unknown or mismatched IR object "$typeName"');
 				if (object.isValue)
@@ -2093,7 +2093,7 @@ class IrVerifier {
 			case IrOpcode.ValueInit:
 				var typeName = IrTypeTools.valueObjectName(outType),
 					outSym = body.valueSymbolId(out),
-					object = outSym.isNone() ? objects.get(typeName) : objects.getById(outSym);
+					object = outSym.isNone() ? objects.shape(typeName) : objects.shapeById(outSym);
 				if (object == null || !object.isValue || !isObjectType(outType, typeName))
 					throw new InternalError('Unknown or mismatched IR value "$typeName"');
 			case IrOpcode.FieldGet:
@@ -2125,7 +2125,7 @@ class IrVerifier {
 							name;
 						default: throw new InternalError('A structure field "$fieldName" accessed on a value that is not a structure');
 					},
-						record = objects.getById(body.valueSymbolId(structReceiver)),
+						record = objects.shapeById(body.valueSymbolId(structReceiver)),
 						field = record == null ? null : findField(record, fieldName, objects),
 						accessed = opcode == IrOpcode.StructureGet ? outType : body.valueType(body.operand(row, 1));
 				if (field == null || !sameType(accessed, IrTypeTools.valueType(field.type)))
@@ -2240,7 +2240,7 @@ class IrVerifier {
 	 * which a target may declare as one.
 	 */
 	static function verifyIntrinsic(intrinsic:IrIntrinsic, name:String, native:Bool, body:IrBody, row:Int, out:IrType,
-			objects:IrVerifyTable<IrObject>):Void {
+			objects:IrVerifyObjects):Void {
 		var count = body.operandCount(row);
 		inline function argumentType(index:Int):IrType
 			return body.valueType(body.operand(row, index));
@@ -2271,7 +2271,7 @@ class IrVerifier {
 					var operand = body.operand(row, index),
 						type = body.valueType(operand);
 					var valid = switch type {
-						case Obj(_): var object = objects.getById(body.valueSymbolId(operand));
+						case Obj(_): var object = objects.shapeById(body.valueSymbolId(operand));
 							object != null && !object.isValue;
 						// Managed references retain identity at erased boundaries; the operation never creates a box.
 						case Bytes, ManagedBytes, Virtual(_), Structure(_), Dyn, SharedRef, Array(_), Iterator(_),
@@ -2318,7 +2318,7 @@ class IrVerifier {
 
 	/** A call names its target with a symbol and a C native with its name; both are verified by name. */
 	static function verifyCall(body:IrBody, row:Int, native:Bool, out:IrType, signatures:IrVerifyTable<IrSignature>,
-			objects:IrVerifyTable<IrObject>, interfaces:IrVerifyTable<IrInterface>):Void {
+			objects:IrVerifyObjects, interfaces:IrVerifyTable<IrInterface>):Void {
 		var name = body.symbol(row).name, count = body.operandCount(row);
 		inline function argumentType(index:Int):IrType
 			return body.valueType(body.operand(row, index));
@@ -2352,10 +2352,10 @@ class IrVerifier {
 			throw new InternalError('Wrong IR result type for "$name": got ${IrTypeIdentity.text(out)}, expected ${IrTypeIdentity.text(signature.result)}');
 	}
 
-	static function requireObject(body:IrBody, value:IrValueId, objects:IrVerifyTable<IrObject>):IrObject {
+	static function requireObject(body:IrBody, value:IrValueId, objects:IrVerifyObjects):IrObject {
 		return switch body.valueType(value) {
 			case Obj(nameSym): var name = nameSym.name();
-				var object = objects.getById(body.valueSymbolId(value));
+				var object = objects.shapeById(body.valueSymbolId(value));
 				if (object == null)
 					throw new InternalError('Unknown IR object "$name"');
 				object;
@@ -2383,15 +2383,15 @@ class IrVerifier {
 	 * Requires that `type` is an object whose first fields, its root class's, are a base pointer and a length: the runtime
 	 * reads a span by their offsets (HashLink's `vspan`), and the typer makes span reads only of `runtime.memory.Span`.
 	 */
-	static function expectSpan(type:IrType, symbol:SymbolId, objects:IrVerifyTable<IrObject>):Void {
+	static function expectSpan(type:IrType, symbol:SymbolId, objects:IrVerifyObjects):Void {
 		var name = switch type {
 			case Obj(nameSym): var name = nameSym.name();
 				name;
 			default: throw new InternalError('IR span read of a value of type $type, which is no object');
 		};
-		var root = objects.getById(symbol);
+		var root = objects.whole.getById(symbol);
 		while (root != null && root.base != null)
-			root = objects.get(root.base);
+			root = objects.whole.get(root.base);
 		if (root == null)
 			throw new InternalError('IR span read of "$name", whose classes are not all declared');
 		var fields = root.fields;
@@ -2401,13 +2401,13 @@ class IrVerifier {
 			throw new InternalError('IR span read of "$name", which does not begin with base:RawPtr, length:Int and owner:RawPtr as a span does');
 	}
 
-	static function findField(object:IrObject, name:String, objects:IrVerifyTable<IrObject>):Null<IrObjectField> {
-		for (field in object.fields)
-			if (field.name == name)
-				return field;
+	static function findField(object:IrObject, name:String, objects:IrVerifyObjects):Null<IrObjectField> {
+		var own = objects.field(object, name);
+		if (own != null)
+			return own;
 		var baseName = object.base;
-		if (baseName != null && objects.exists(baseName)) {
-			var base = objects.get(baseName);
+		if (baseName != null && objects.declared(baseName)) {
+			var base = objects.shape(baseName);
 			if (base != null)
 				return findField(base, name, objects);
 		}
@@ -2455,20 +2455,20 @@ class IrVerifier {
 		return true;
 	}
 
-	static function findMethodFunction(object:IrObject, name:String, objects:IrVerifyTable<IrObject>):Null<String> {
+	static function findMethodFunction(object:IrObject, name:String, objects:IrVerifyObjects):Null<String> {
 		for (method in object.methods)
 			if (method.name == name)
 				return method.functionName.name;
 		var baseName = object.base;
-		if (baseName == null || !objects.exists(baseName))
+		if (baseName == null || !objects.declared(baseName))
 			return null;
-		var base = objects.get(baseName);
+		var base = objects.shape(baseName);
 		return base == null ? null : findMethodFunction(base, name, objects);
 	}
 
 	static function methodSignature(type:IrType, receiverSymbol:SymbolId, name:String,
 			signatures:IrVerifyTable<IrSignature>,
-			objects:IrVerifyTable<IrObject>,
+			objects:IrVerifyObjects,
 			interfaces:IrVerifyTable<IrInterface>):Null<{
 				arguments:Array<IrType>,
 				result:IrType,
@@ -2476,7 +2476,7 @@ class IrVerifier {
 			}> {
 		return switch type {
 			case Obj(objectNameSym): var objectName = objectNameSym.name();
-				var object = objects.getById(receiverSymbol);
+				var object = objects.shapeById(receiverSymbol);
 				if (object == null)
 					throw new InternalError('Unknown IR object "$objectName"');
 				var functionName = findMethodFunction(object, name, objects);
@@ -2517,10 +2517,10 @@ class IrVerifier {
 		return null;
 	}
 
-	static function requireObjectType(type:IrType, objects:IrVerifyTable<IrObject>):IrObject {
+	static function requireObjectType(type:IrType, objects:IrVerifyObjects):IrObject {
 		return switch type {
 			case Obj(nameSym): var name = nameSym.name();
-				var object = objects.get(name);
+				var object = objects.shape(name);
 				if (object == null)
 					throw new InternalError('Unknown IR object "$name"');
 				object;
@@ -2616,10 +2616,10 @@ class IrVerifier {
 			default: false;
 		};
 
-	static function isIdentityReference(type:IrType, objects:IrVerifyTable<IrObject>):Bool
+	static function isIdentityReference(type:IrType, objects:IrVerifyObjects):Bool
 		return switch type {
 			case Obj(nameSym): var name = nameSym.name();
-				var object = objects.get(name);
+				var object = objects.shape(name);
 				object != null && !object.isValue;
 			case Bytes, ManagedBytes, Virtual(_), Structure(_), Dyn, SharedRef, Array(_), Iterator(_): true;
 			case Nullable(inner): isIdentityReference(inner, objects);
@@ -2654,17 +2654,17 @@ class IrVerifier {
 	public static function compatibleType(actual:IrType, expected:IrType,
 			objects:compiler.core.Symbol.SymbolMap<IrObject>, interfaces:Map<String, IrInterface>):Bool
 		return compatible(actual, expected,
-			new IrVerifyTable<IrObject>(IrVerifyProgram.OBJECTS, (key:String) -> {
+			new IrVerifyObjects(new IrVerifyTable<IrObject>(IrVerifyProgram.OBJECTS, (key:String) -> {
 				var id = compiler.core.Symbol.SymbolTable.known(key);
 				id.isNone() ? null : objects.get(id);
 			}, (key:String) -> {
 			var id = compiler.core.Symbol.SymbolTable.known(key);
 			!id.isNone() && objects.exists(id);
-		}),
+		})),
 			new IrVerifyTable<IrInterface>(IrVerifyProgram.INTERFACES, (key:String) -> interfaces.get(key),
 			(key:String) -> interfaces.exists(key)));
 
-	static function compatible(actual:IrType, expected:IrType, objects:IrVerifyTable<IrObject>,
+	static function compatible(actual:IrType, expected:IrType, objects:IrVerifyObjects,
 			interfaces:IrVerifyTable<IrInterface>):Bool {
 		if (sameType(actual, expected))
 			return true;
@@ -2674,7 +2674,7 @@ class IrVerifier {
 			case Obj(actualNameSym): var actualName = actualNameSym.name();
 				switch expected {
 					case Obj(_):
-						var object = objects.get(actualName);
+						var object = objects.shape(actualName);
 						if (object == null) false;
 						else {
 							var base = object.base;
@@ -3294,6 +3294,12 @@ class IrVerifyProgram {
 	public static inline final INLINE_ENUMS = 9;
 	public static inline final CLASS_IDS = 10;
 
+	/** A class but for its fields (`IrObjectTools.sameBesideFields`): what a check that names the fields it reads reads of it. */
+	public static inline final OBJECT_SHAPES = 11;
+
+	/** A field a class declares itself, by the class's name, `IrVerifyObjects.FIELD_OF` and the field's. */
+	public static inline final OBJECT_FIELDS = 12;
+
 	final checkBodies:Bool;
 
 	/** Made again when a provider, which may be an inline enum's escape helper, joins or leaves (`update`). */
@@ -3304,6 +3310,9 @@ class IrVerifyProgram {
 
 	final signatures:IrVerifyTable<IrSignature>;
 	final objects:IrVerifyTable<IrObject>;
+
+	/** `objects`, as the checks of a function read it. */
+	final objectReads:IrVerifyObjects;
 	final interfaces:IrVerifyTable<IrInterface>;
 	final enums:IrVerifyTable<IrEnum>;
 	final globals:IrVerifyTable<IrType>;
@@ -3328,6 +3337,7 @@ class IrVerifyProgram {
 		this.held = held;
 		this.signatures = signatures;
 		this.objects = objects;
+		objectReads = new IrVerifyObjects(objects);
 		this.interfaces = interfaces;
 		this.enums = enums;
 		this.globals = globals;
@@ -3426,6 +3436,12 @@ class IrVerifyProgram {
 	public function object(key:String):Null<IrObject>
 		return objects.answer(key);
 
+	/** The answer of the field fact `key` (`IrVerifyProgram.OBJECT_FIELDS`). */
+	public function objectField(key:String):Null<IrObjectField> {
+		var split = key.lastIndexOf(IrVerifyObjects.FIELD_OF);
+		return compiler.ir.Ir.IrObjectTools.declaredField(objects.answer(key.substr(0, split)), key.substr(split + 1));
+	}
+
 	public function interfaceAnswer(key:String):Null<IrInterface>
 		return interfaces.answer(key);
 
@@ -3469,7 +3485,7 @@ class IrVerifyProgram {
 	public function verify(fn:IrFunction):Void {
 		try {
 			IrEnumTagStorage.verifyFunction(fn, isTag);
-			IrVerifier.verifyFunction(fn, signatures, objects, interfaces, enums, globals, scalarFunctions,
+			IrVerifier.verifyFunction(fn, signatures, objectReads, interfaces, enums, globals, scalarFunctions,
 				carrierSlots,
 				physicalValues, closureCasts, classIds);
 			if (checkBodies) {
@@ -3533,4 +3549,65 @@ class IrVerifyTable<V> {
 	/** What a read of `key` gets, as the fact's answer. */
 	public function answer(key:String):Null<V>
 		return read(key);
+
+	/** `answer`, by the key's symbol. */
+	public inline function answerById(id:SymbolId):Null<V> {
+		var byId = readById;
+		return byId != null ? byId(id) : read(id.name());
+	}
+
+	/** Whether the table knows `key`, as `exists` tells it, without recording a read. */
+	public function knows(key:String):Bool
+		return read(key) != null || has(key);
+
+	/** The reader a read is recorded in now, or null. */
+	public inline function recording():Null<compiler.ir.reuse.IrFactReader>
+		return useTlsReader ? threadReader.value : reader;
+}
+
+/**
+ * The program's objects as the checks of a function read them: a class but for its fields (`IrVerifyProgram.OBJECT_SHAPES`), and
+ * the fields a check names, each a fact of its own (`OBJECT_FIELDS`). A function so checked is not checked again when a class it
+ * uses gains a field. A check that reads a class's fields as a whole reads `whole`.
+ */
+class IrVerifyObjects {
+	/** Between a class's name and a field's in a field fact's key: no name holds a space. */
+	public static inline final FIELD_OF = " ";
+
+	public final whole:IrVerifyTable<IrObject>;
+
+	public function new(whole:IrVerifyTable<IrObject>)
+		this.whole = whole;
+
+	/** The class `key`, of which the caller reads no field. */
+	public function shape(key:String):Null<IrObject> {
+		var recording = whole.recording();
+		if (recording != null)
+			recording.read(IrVerifyProgram.OBJECT_SHAPES, key);
+		return whole.answer(key);
+	}
+
+	/** `shape`, by the class's symbol. */
+	public function shapeById(id:SymbolId):Null<IrObject> {
+		var recording = whole.recording();
+		if (recording != null)
+			recording.read(IrVerifyProgram.OBJECT_SHAPES, id.name());
+		return whole.answerById(id);
+	}
+
+	/** Whether the program declares the class `key`. */
+	public function declared(key:String):Bool {
+		var recording = whole.recording();
+		if (recording != null)
+			recording.read(IrVerifyProgram.OBJECT_SHAPES, key);
+		return whole.knows(key);
+	}
+
+	/** The field `name` that `object`, read as a shape, declares itself, or null. */
+	public function field(object:IrObject, name:String):Null<IrObjectField> {
+		var recording = whole.recording();
+		if (recording != null)
+			recording.read(IrVerifyProgram.OBJECT_FIELDS, object.name + FIELD_OF + name);
+		return compiler.ir.Ir.IrObjectTools.declaredField(object, name);
+	}
 }

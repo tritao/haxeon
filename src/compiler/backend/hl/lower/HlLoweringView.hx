@@ -53,9 +53,9 @@ class HlLoweringAnswers implements compiler.ir.reuse.IrStageFacts.IrFactPrints {
 		if (id >= answered.length || !answered[id])
 			return null;
 		return switch kind {
-			case HlLoweringView.OBJECT: HlLoweringView.objectPrint(objects[id]);
-			case HlLoweringView.SHAPE: HlLoweringView.shapePrint(objects[id]);
-			case HlLoweringView.FIELD: HlLoweringView.fieldPrint(fields[id]);
+			case HlLoweringView.OBJECT: IrObjectTools.print(objects[id]);
+			case HlLoweringView.SHAPE: IrObjectTools.printBesideFields(objects[id]);
+			case HlLoweringView.FIELD: IrObjectTools.printField(fields[id]);
 			case HlLoweringView.NON_NULL:
 				var names = id < fieldNames.length ? fieldNames[id] : null;
 				names == null ? "" : names.join(",");
@@ -269,15 +269,7 @@ class HlLoweringView extends compiler.ir.pipeline.IrFunctionPass.IrFactSource {
 			}
 			readById(FIELD, key);
 		}
-		return declaredField(objects.get(type), name);
-	}
-
-	static function declaredField(object:Null<IrObject>, name:String):Null<IrObjectField> {
-		if (object != null)
-			for (field in object.fields)
-				if (field.name == name)
-					return field;
-		return null;
+		return IrObjectTools.declaredField(objects.get(type), name);
 	}
 
 	/** Gives lowering the program's non-null fields (`nonNullFields`). */
@@ -397,7 +389,7 @@ class HlLoweringView extends compiler.ir.pipeline.IrFunctionPass.IrFactSource {
 			var before = objectAnswers[id], after = keyId.isNone() ? null : objects.get(keyId);
 			objectAnswers[id] = after;
 			if (loaded)
-				return kept.facts.internedAs(objectPrint(after)) == last ? last : last + 1;
+				return kept.facts.internedAs(IrObjectTools.print(after)) == last ? last : last + 1;
 			if (!known || before == null || after == null)
 				return known && before == after ? last : last + 1;
 			var same = compiler.ir.IrDeclarationEquality.sameObject(before, after);
@@ -411,10 +403,10 @@ class HlLoweringView extends compiler.ir.pipeline.IrFunctionPass.IrFactSource {
 			var before = objectAnswers[id], after = keyId.isNone() ? null : objects.get(keyId);
 			objectAnswers[id] = after;
 			if (loaded)
-				return kept.facts.internedAs(shapePrint(after)) == last ? last : last + 1;
+				return kept.facts.internedAs(IrObjectTools.printBesideFields(after)) == last ? last : last + 1;
 			if (!known || before == null || after == null)
 				return known && before == after ? last : last + 1;
-			return before == after || sameShape(before, after) ? last : last + 1;
+			return before == after || IrObjectTools.sameBesideFields(before, after) ? last : last + 1;
 		}
 		if (kind == FIELD) {
 			var fieldAnswers = answers.fields;
@@ -423,10 +415,10 @@ class HlLoweringView extends compiler.ir.pipeline.IrFunctionPass.IrFactSource {
 			var split = key.lastIndexOf(FIELD_OF),
 				owner = SymbolTable.known(key.substr(0, split)),
 				before = fieldAnswers[id],
-				after = owner.isNone() ? null : declaredField(objects.get(owner), key.substr(split + 1));
+				after = owner.isNone() ? null : IrObjectTools.declaredField(objects.get(owner), key.substr(split + 1));
 			fieldAnswers[id] = after;
 			if (loaded)
-				return kept.facts.internedAs(fieldPrint(after)) == last ? last : last + 1;
+				return kept.facts.internedAs(IrObjectTools.printField(after)) == last ? last : last + 1;
 			if (!known || before == null || after == null)
 				return known && before == after ? last : last + 1;
 			return before == after || compiler.ir.IrDeclarationEquality.sameField(before, after) ? last : last + 1;
@@ -462,21 +454,4 @@ class HlLoweringView extends compiler.ir.pipeline.IrFunctionPass.IrFactSource {
 			return kept.facts.internedAs(after) == last ? last : last + 1;
 		return known && before == after ? last : last + 1;
 	}
-
-	static function sameShape(before:IrObject, after:IrObject):Bool
-		return IrObjectTools.sameShapeBesideFields(before, after)
-			&& IrObjectTools.sameOptionalFields(before.optionalFields, after.optionalFields);
-
-	/** An object's shape as a fact's print: the object's without its fields. */
-	public static function shapePrint(object:Null<IrObject>):String
-		return object == null ? "-" : objectPrint(IrObjectTools.withFields(object, []));
-
-	/** A field as a fact's print: that of an object that has nothing but the field. */
-	public static function fieldPrint(field:Null<IrObjectField>):String
-		return field == null
-			? "-" : objectPrint({name: "", isValue: false, base: null, interfaces: [], fields: [field], methods: []});
-
-	/** An object as a fact's print: its canonical encoding, the same for two objects exactly when they are the same. */
-	public static function objectPrint(object:Null<IrObject>):String
-		return object == null ? "-" : compiler.ir.codec.CanonicalIrCodec.encodeObject(object).toHex();
 }

@@ -7,7 +7,7 @@ import compiler.Compiler;
  * What lowering reads of a class, in a warm session: code that names a class's fields reads those fields and the class's shape
  * (`HlLoweringView.field`, `HlLoweringView.shape`), not the class whole. A class that gains a field keeps the lowered code of the
  * unchanged functions that read its other fields; one whose fields move to other slots, or whose base gains a field, builds the
- * bytes of a fresh build.
+ * bytes of a fresh build. The verifier reads a class the same way (`IrVerifyObjects`), and checks none of those functions again.
  */
 class LoweringFieldFactsMain {
 	static inline final READERS = 24;
@@ -74,11 +74,19 @@ class LoweringFieldFactsMain {
 		var lowered = warm.metrics.moduleFunctions - warm.metrics.linkedFunctions;
 		if (keeps && lowered >= READERS)
 			throw 'the warm build lowered $lowered functions again$label, with $READERS readers the edit leaves alone';
+		var verified = -1;
+		for (pass in warm.metrics.irPassCosts)
+			if (pass.name == "verifier")
+				verified = pass.read;
+		// Checking reuse, every function is verified again.
+		if (keeps && !check && (verified < 0 || verified >= READERS))
+			throw 'the warm build verified $verified functions again$label, with $READERS readers the edit leaves alone';
 	}
 
 	static function newCompiler(files:Map<String, String>, check:Bool):Compiler {
 		var compiler = new Compiler("stdlib");
 		compiler.livePatching = false;
+		compiler.meterPasses = true;
 		compiler.options = new CompileOptions({checkReuse: check});
 		compiler.addSourceRoot("stdlib");
 		for (path => text in files)
