@@ -531,12 +531,11 @@ class IrReachabilityWalk {
 
 	/**
 	 * Goes on from where the walk ended, in `program`, which adds `growth` to the program walked. False, and nothing followed, when
-	 * the walk went to a name that now has a function or a class: what it found there may be no more.
+	 * the walk went to a name that now has a function or a class: what it found there may be no more. A class that only has other
+	 * fields (`IrWalkGrowth.widened`) adds nothing: the walk reads a class's methods, base and kind, and the types its fields hold
+	 * are read of the program at hand once it ended (`trimTables`).
 	 */
 	public function goOn(program:IrProgram, growth:IrWalkGrowth):Bool {
-		// This walk reads more of a class's fields than the types they hold.
-		if (growth.widened.length > 0)
-			return false;
 		for (fn in growth.joined)
 			if (absent.exists(fn.symbol.symbolId()))
 				return false;
