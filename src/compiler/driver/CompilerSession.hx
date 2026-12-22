@@ -50,6 +50,7 @@ class CompilerSession {
 	 * session over.
 	 */
 	var checksReuse = false;
+	var keepsSession = true;
 	var unrecordedPublication:Null<{output:String, marker:String}>;
 	var requestSources:Map<String, String> = [];
 
@@ -271,7 +272,8 @@ class CompilerSession {
 				path: path, text: read(path)
 			}],
 			identity = identityOf(request, interfaces, projections);
-		if (configuration != identity || checksReuse != request.options.checkReuse)
+		if (configuration != identity || checksReuse != request.options.checkReuse
+			|| keepsSession != request.options.keepSession || !request.options.keepSession)
 			reset();
 		if (compiler == null) {
 			interfaces = [for (path in interfacePaths) {
@@ -357,6 +359,7 @@ class CompilerSession {
 					request.dependencyRoots.indexOf(root.path) >= 0);
 			configuration = identity;
 			checksReuse = request.options.checkReuse;
+			keepsSession = request.options.keepSession;
 		} else {
 			active = existing;
 			if (request.verbosity.atLeast(Verbosity.Normal))

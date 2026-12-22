@@ -934,8 +934,8 @@ typedef TypedField = {
 
 	/**
 	 * Whether `@:nullSafety(Off)` turns the checker off for the field, so a strict class does not promise it is never null. Read
-	 * from the declaration when the field is typed: `metadata` keeps only names once a build releases declaration expressions
-	 * (`BuildRetentionPolicy.releaseExpressionsAfterTyping`), as a stored field does.
+	 * from the declaration when the field is typed: `metadata` keeps only names once a one-shot build releases declaration
+	 * expressions (`BuildRetentionPolicy.releaseExpressionsAfterTyping`).
 	 */
 	final nullSafetyOff:Bool;
 

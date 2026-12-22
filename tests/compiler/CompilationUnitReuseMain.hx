@@ -220,6 +220,7 @@ class CompilationUnitReuseMain {
 			testMultiUnitLoadWithoutBundle(Path.join([tmpRoot, "no-bundle"]));
 			testReadOnlyFallbackCache(Path.join([tmpRoot, "readonly-cache"]));
 			testNullSafetyRulesKeyUnits(Path.join([tmpRoot, "null-safety-rules"]));
+			testWireMetadataPreservedAcrossUnitReuse(Path.join([tmpRoot, "wire-metadata"]));
 		} catch (error:Dynamic) {
 			if (FileSystem.exists(tmpRoot))
 				FileTree.remove(tmpRoot);
@@ -1246,6 +1247,149 @@ class CompilationUnitReuseMain {
 			"a build under strict rules does not load the unit built under warn from its stamp");
 		unitCompile(warn);
 		assert(reusesUnit(appCompile(warn, true)), "the unit built under warn again is reused under warn");
+	}
+
+	/**
+	 * A `@:wire` class or enum with parameterized metadata (`@:id(1)`, `@:rename("...")`) stored in a compilation unit or
+	 * query store must keep its metadata arguments and spans when reused by downstream projects, and a `--no-keep-session`
+	 * request on a `CompilerSession` must not mutate a retained session's AST metadata in place.
+	 */
+	static function testWireMetadataPreservedAcrossUnitReuse(workDir:String):Void {
+		var libDir = Path.join([workDir, "wirelib"]),
+			appADir = Path.join([workDir, "appA"]),
+			appBDir = Path.join([workDir, "appB"]),
+			cacheDir = Path.join([workDir, "cache"]),
+			stamp = Path.join([workDir, "wirelib.hxcu.stamp"]),
+			unusedOut = Path.join([workDir, "unused.hl"]);
+		for (dir in [workDir, libDir, appADir, appBDir])
+			FileSystem.createDirectory(dir);
+		var msgPath = Path.join([libDir, "WireMsg.hx"]),
+			appAPath = Path.join([appADir, "MainA.hx"]),
+			appBPath = Path.join([appBDir, "MainB.hx"]);
+		File.saveContent(msgPath, "package wirelib;\n"
+			+ "@:wire class WireMsg {\n"
+			+ "\t@:id(1) public var code:Int;\n"
+			+ "\t@:id(2) @:rename(\"msg\") public var text:String;\n"
+			+ "\tpublic function new(code:Int, text:String) {\n"
+			+ "\t\tthis.code = code;\n"
+			+ "\t\tthis.text = text;\n"
+			+ "\t}\n"
+			+ "}\n"
+			+ "@:wire enum WireEvt {\n"
+			+ "\t@:id(1) Ping(v:Int);\n"
+			+ "\t@:id(2) @:rename(\"p\") Pong(s:String);\n"
+			+ "}\n");
+		File.saveContent(appAPath, "import wirelib.WireMsg;\n"
+			+ "class MainA {\n"
+			+ "\tpublic static function main():Int {\n"
+			+ "\t\tvar m = new WireMsg(1, \"a\");\n"
+			+ "\t\treturn m.code;\n"
+			+ "\t}\n"
+			+ "}\n");
+		File.saveContent(appBPath, "import wirelib.WireMsg;\n"
+			+ "import wirelib.WireMsg.WireEvt;\n"
+			+ "import std.wire.MessagePack;\n"
+			+ "import std.wire.JsonWire;\n"
+			+ "class MainB {\n"
+			+ "\tpublic static function main():Int {\n"
+			+ "\t\tvar m = new WireMsg(42, \"hi\");\n"
+			+ "\t\tvar dm = MessagePack.decode<WireMsg>(MessagePack.encode(m)).unwrap();\n"
+			+ "\t\tvar jm = JsonWire.decode<WireMsg>(JsonWire.encode(m)).unwrap();\n"
+			+ "\t\tvar e:WireEvt = Pong(\"ok\");\n"
+			+ "\t\tvar je = JsonWire.encode(e);\n"
+			+ "\t\treturn dm.code == 42 && jm.text == \"hi\" && je.indexOf(\"2:p\") >= 0 ? 42 : 1;\n"
+			+ "\t}\n"
+			+ "}\n");
+		var packageFlags = [
+			"--build-mode=development",
+			'--root=$libDir',
+			'--package-root=wirelib=$libDir',
+			'--dependency-root=$libDir'
+		];
+		CompilerDriver.compileUnit(CompilerArguments.parse([
+			"--stdlib=stdlib",
+			"--compile-unit=wirelib",
+			'--unit-cache=$cacheDir',
+			'--unit-stamp=$stamp',
+			'--output=$unusedOut'
+		].concat(packageFlags).concat([msgPath])), _ -> {}, new CompilerSession(COMPILER_VERSION));
+
+		var resultA = CompilerDriver.compile(CompilerArguments.parse([
+			"--stdlib=stdlib",
+			'--root=$appADir',
+			"--entry=MainA",
+			'--output=${Path.join([workDir, "appA.hl"])}',
+			'--unit-cache=$cacheDir',
+			'--unit-input=$stamp'
+		].concat(packageFlags).concat([appAPath])), _ -> {}, new CompilerSession(COMPILER_VERSION));
+		assert(restoredModules(resultA) > 0, "appA must seed wirelib from unit cache");
+
+		function hasWireString(result:compiler.Compiler.CompileResult, needle:String):Bool {
+			for (fn in result.ir.functions) {
+				var body = fn.encodedBody();
+				for (block in 0...body.blockCount()) {
+					var row = body.firstRow(block);
+					while (row >= 0) {
+						if (body.opcode(row) == compiler.ir.IrOpcode.ConstString
+							&& body.string(row) == needle)
+							return true;
+						row = body.nextRow(row);
+					}
+				}
+			}
+			return false;
+		}
+
+		var freshOut = Path.join([workDir, "appB-fresh.hl"]),
+			cachedOut = Path.join([workDir, "appB.hl"]),
+			sessionOut = Path.join([workDir, "appB-session.hl"]);
+		var freshB = CompilerDriver.compile(CompilerArguments.parse([
+			"--stdlib=stdlib",
+			'--root=$appBDir',
+			"--entry=MainB",
+			'--output=$freshOut',
+			"--unit-cache=off"
+		].concat(packageFlags).concat([
+			msgPath,
+			appBPath
+		])), _ -> {}, new CompilerSession(COMPILER_VERSION));
+		var resultB = CompilerDriver.compile(CompilerArguments.parse([
+			"--stdlib=stdlib",
+			'--root=$appBDir',
+			"--entry=MainB",
+			'--output=$cachedOut',
+			'--unit-cache=$cacheDir',
+			'--unit-input=$stamp'
+		].concat(packageFlags).concat([
+			msgPath,
+			appBPath
+		])), _ -> {}, new CompilerSession(COMPILER_VERSION));
+		assert(restoredModules(resultB) > 0, "appB must seed wirelib from unit cache");
+		assert(File.getContent(freshOut + ".descriptors.json") == File.getContent(cachedOut + ".descriptors.json"),
+			"appB descriptors must match fresh build");
+		assert(hasWireString(resultB, "msg") && hasWireString(resultB, "2:p"),
+			"appB must preserve @:id and @:rename metadata from cached wirelib unit");
+		assert(hasWireString(freshB, "msg") && hasWireString(freshB, "2:p"),
+			"fresh appB must emit @:id and @:rename wire keys");
+
+		// Mixing a --no-keep-session request on the same CompilerSession must not strip metadata on cached ASTs.
+		var sharedSession = new CompilerSession(COMPILER_VERSION);
+		var baseArgs = [
+			"--stdlib=stdlib",
+			'--root=$appBDir',
+			"--entry=MainB",
+			'--output=$sessionOut',
+			"--unit-cache=off"
+		].concat(packageFlags).concat([
+			msgPath,
+			appBPath
+		]);
+		CompilerDriver.compile(CompilerArguments.parse(baseArgs), _ -> {}, sharedSession);
+		CompilerDriver.compile(CompilerArguments.parse(baseArgs.concat([compiler.CompileOptions.NO_KEEP_SESSION])),
+			_ -> {}, sharedSession);
+		var afterNoKeep = CompilerDriver.compile(CompilerArguments.parse(baseArgs), _ -> {}, sharedSession);
+		assert(hasWireString(afterNoKeep, "msg") && hasWireString(afterNoKeep, "2:p"),
+			"warm compile after --no-keep-session on the same session must preserve @:id and @:rename metadata");
 	}
 
 	static function restoredModules(result:compiler.Compiler.CompileResult):Int {

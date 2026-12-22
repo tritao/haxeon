@@ -199,3 +199,83 @@ rg -Fxq '{"version":1,"value":{"first":1}}' "$project_dir/warm.out" &&
  rg -Fxq '{"version":1,"value":{"label":"second","value":2}}' "$project_dir/warm.out" ||
  { cat "$project_dir/warm.out"; exit 1; }
 echo 'PASS: reordering one wire typedef only retypes its own codec user'
+
+# Two projects sharing a dependency package with @:wire class/enum (@:id/@:rename) on the resident compiler daemon
+# must preserve metadata arguments across cached compilation units.
+mkdir -p "$project_dir/shared/lib/src" "$project_dir/shared/appA/src" "$project_dir/shared/appB/src"
+cat > "$project_dir/shared/lib/haxeon.toml" <<'TOML'
+version = 1
+sourceRoots = ["src"]
+[package]
+name = "wirelib"
+TOML
+cat > "$project_dir/shared/lib/src/WireMsg.hx" <<'HX'
+package wirelib;
+@:wire class WireMsg {
+ @:id(1) public var code:Int;
+ @:id(2) @:rename("msg") public var text:String;
+ public function new(code:Int, text:String) {
+  this.code = code;
+  this.text = text;
+ }
+}
+@:wire enum WireEvt {
+ @:id(1) Ping(v:Int);
+ @:id(2) @:rename("p") Pong(s:String);
+}
+HX
+cat > "$project_dir/shared/appA/haxeon.toml" <<'TOML'
+version = 1
+entry = "MainA"
+sourceRoots = ["src"]
+target = "host"
+outputDir = "build"
+[package]
+name = "appA"
+[dependencies]
+wirelib = { path = "../lib" }
+TOML
+cat > "$project_dir/shared/appA/src/MainA.hx" <<'HX'
+import wirelib.WireMsg;
+class MainA {
+ static function main():Void {
+  var m = new WireMsg(1, "a");
+  println(m.code);
+ }
+}
+HX
+cat > "$project_dir/shared/appB/haxeon.toml" <<'TOML'
+version = 1
+entry = "MainB"
+sourceRoots = ["src"]
+target = "host"
+outputDir = "build"
+[package]
+name = "appB"
+[dependencies]
+wirelib = { path = "../lib" }
+TOML
+cat > "$project_dir/shared/appB/src/MainB.hx" <<'HX'
+import wirelib.WireMsg;
+import wirelib.WireMsg.WireEvt;
+import std.wire.MessagePack;
+import std.wire.JsonWire;
+class MainB {
+ static function main():Void {
+  var m = new WireMsg(42, "hi");
+  var dm = MessagePack.decode<WireMsg>(MessagePack.encode(m)).unwrap();
+  var jm = JsonWire.decode<WireMsg>(JsonWire.encode(m)).unwrap();
+  var je = JsonWire.encode((Pong("ok"):WireEvt));
+  println('${dm.code}:${jm.text}:$je');
+ }
+}
+HX
+HAXEON_COMPILER_SERVER=1 HAXEON_COMPILER_SESSION_DIR="$project_dir/shared-session" \
+ "$repo_dir/scripts/haxeon" build --project "$project_dir/shared/appA/haxeon.toml" \
+ > "$project_dir/shared-appA.log" 2>&1 || { cat "$project_dir/shared-appA.log"; exit 1; }
+HAXEON_COMPILER_SERVER=1 HAXEON_COMPILER_SESSION_DIR="$project_dir/shared-session" \
+ "$repo_dir/scripts/haxeon" run --quiet --project "$project_dir/shared/appB/haxeon.toml" \
+ > "$project_dir/shared-appB.out" 2>&1 || { cat "$project_dir/shared-appB.out"; exit 1; }
+rg -Fq '42:hi:{"version":1,"value":[["2:p",["ok"]]]}' "$project_dir/shared-appB.out" ||
+ { cat "$project_dir/shared-appB.out"; exit 1; }
+echo 'PASS: shared @:wire library preserves @:id and @:rename metadata across projects on the compiler server'

@@ -1,6 +1,10 @@
 package compiler.modules;
 
 import compiler.compilation.SessionState;
+import compiler.syntax.Ast.AstExpression;
+import compiler.syntax.Ast.AstMetadata;
+import compiler.syntax.Ast.AstObjectField;
+import compiler.syntax.Ast.AstReference;
 import compiler.types.analysis.PurityInference;
 import compiler.types.analysis.PurityInference.PurityTables;
 import compiler.modules.ModuleRecordCodec.ModuleRecordReader;
@@ -94,6 +98,72 @@ class StoredModuleCodec {
 	static function sameSpan(left:compiler.core.Source.SourceSpan, right:compiler.core.Source.SourceSpan):Bool
 		return left.start == right.start && left.end == right.end && left.file.path == right.file.path;
 
+	static function sameMetadata(left:Array<AstMetadata>, right:Array<AstMetadata>):Bool {
+		if (left.length != right.length)
+			return false;
+		for (i in 0...left.length) {
+			var a = left[i], b = right[i];
+			if (a.name != b.name || a.arguments.length != b.arguments.length || !sameSpan(a.span, b.span))
+				return false;
+			for (ai in 0...a.arguments.length)
+				if (!sameMetadataExpression(a.arguments[ai], b.arguments[ai]))
+					return false;
+		}
+		return true;
+	}
+
+	static function sameMetadataExpression(left:AstExpression, right:AstExpression):Bool
+		return switch [left, right] {
+			case [IntegerLiteral(a, sa), IntegerLiteral(b, sb)]: a == b && sameSpan(sa, sb);
+			case [HexBitsLiteral(a, sa), HexBitsLiteral(b, sb)]: a == b && sameSpan(sa, sb);
+			case [Int64Literal(a, sa), Int64Literal(b, sb)]: a == b && sameSpan(sa, sb);
+			case [FloatLiteral(a, sa), FloatLiteral(b, sb)]: a == b && sameSpan(sa, sb);
+			case [StringLiteral(a, sa), StringLiteral(b, sb)]: a == b && sameSpan(sa, sb);
+			case [BoolLiteral(a, sa), BoolLiteral(b, sb)]: a == b && sameSpan(sa, sb);
+			case [NullLiteral(sa), NullLiteral(sb)]: sameSpan(sa, sb);
+			case [Variable(a, sa, ra), Variable(b, sb, rb)]:
+				a == b && sameSpan(sa, sb) && sameReference(ra, rb);
+			case [Member(oa, na, sa), Member(ob, nb, sb)]:
+				na == nb && sameSpan(sa, sb) && sameMetadataExpression(oa, ob);
+			case [Negate(a, sa), Negate(b, sb)]: sameSpan(sa, sb) && sameMetadataExpression(a, b);
+			case [ArrayLiteral(a, sa), ArrayLiteral(b, sb)]:
+				sameSpan(sa, sb) && sameMetadataExpressions(a, b);
+			case [ObjectLiteral(fa, sa), ObjectLiteral(fb, sb)]:
+				if (!sameSpan(sa, sb) || fa.length != fb.length)
+					false;
+				else {
+					var same = true;
+					for (i in 0...fa.length)
+						if (fa[i].name != fb[i].name || !sameSpan(fa[i].span, fb[i].span)
+							|| !sameMetadataExpression(fa[i].value, fb[i].value)) {
+							same = false;
+							break;
+						}
+					same;
+				}
+			case [NamedArgument(na, va, sa), NamedArgument(nb, vb, sb)]:
+				na == nb && sameSpan(sa, sb) && sameMetadataExpression(va, vb);
+			case [Call(na, aa, sa, ra), Call(nb, ab, sb, rb)]:
+				na == nb && sameSpan(sa, sb) && sameReference(ra, rb) && sameMetadataExpressions(aa, ab);
+			case [MethodCall(oa, na, aa, sa), MethodCall(ob, nb, ab, sb)]:
+				na == nb && sameSpan(sa, sb) && sameMetadataExpression(oa, ob) && sameMetadataExpressions(aa, ab);
+			case [EmptyExpression(sa), EmptyExpression(sb)]: sameSpan(sa, sb);
+			default: false;
+		};
+
+	static function sameMetadataExpressions(left:Array<AstExpression>, right:Array<AstExpression>):Bool {
+		if (left.length != right.length)
+			return false;
+		for (i in 0...left.length)
+			if (!sameMetadataExpression(left[i], right[i]))
+				return false;
+		return true;
+	}
+
+	static function sameReference(left:Null<AstReference>, right:Null<AstReference>):Bool
+		return left == null || right == null ? left == null && right == null
+			: left.isBare == right.isBare && left.written == right.written;
+
 	static function sameSourceClass(left:TypedClass, right:TypedClass):Bool {
 		if (left.name != right.name || !sameTexts(left.genericParameters, right.genericParameters)
 			|| left.isValue != right.isValue || left.isFlat != right.isFlat || left.isPortable != right.isPortable
@@ -109,7 +179,8 @@ class StoredModuleCodec {
 				|| lf.writeAccess != rf.writeAccess || lf.isStatic != rf.isStatic || lf.isInline != rf.isInline
 				|| TypedAstTools.hasInitializer(lf) != TypedAstTools.hasInitializer(rf)
 				|| lf.nullSafetyOff != rf.nullSafetyOff
-				|| lf.isFinal != rf.isFinal || !sameSpan(lf.span, rf.span))
+				|| lf.isFinal != rf.isFinal || !sameSpan(lf.span, rf.span)
+				|| !sameMetadata(lf.metadata, rf.metadata))
 				return false;
 		}
 		var lm = [for (m in left.methods) if (!isSynthesizedFieldConstructor(left, m)) m],
@@ -136,11 +207,13 @@ class StoredModuleCodec {
 		if (left.name != right.name || (left.isRecursive ?? false) != (right.isRecursive ?? false)
 			|| (left.equatable ?? false) != (right.equatable ?? false)
 			|| (left.hashable ?? false) != (right.hashable ?? false) || left.cases.length != right.cases.length
+			|| !sameMetadata(left.metadata, right.metadata)
 			|| !sameSpan(left.span, right.span))
 			return false;
 		for (i in 0...left.cases.length) {
 			var lc = left.cases[i], rc = right.cases[i];
-			if (lc.name != rc.name || !sameTypes(lc.params, rc.params) || !sameSpan(lc.span, rc.span))
+			if (lc.name != rc.name || !sameTypes(lc.params, rc.params) || !sameMetadata(lc.metadata, rc.metadata)
+				|| !sameSpan(lc.span, rc.span))
 				return false;
 		}
 		return true;
@@ -244,7 +317,7 @@ class StoredModuleCodec {
 			output.flag(field.isInline);
 			output.flag(field.isFinal);
 			output.flag(field.nullSafetyOff);
-			writer.texts([for (meta in field.metadata) meta.name]);
+			writeMetadata(writer, field.metadata);
 			output.flag(TypedAstTools.hasInitializer(field));
 			writer.span(field.span);
 			var fieldWarnings = field.warnings;
@@ -298,13 +371,13 @@ class StoredModuleCodec {
 				isInline = input.flag(),
 				isFinal = input.flag(),
 				nullSafetyOff = input.flag(),
-				metaNames = reader.texts(),
+				metadata = readMetadata(reader),
 				hasInit = input.flag(),
 				at = reader.span(),
 				warnings = reader.diagnostics();
 			{
 				name:fieldName,
-					metadata:[for (metaName in metaNames) {name: metaName, arguments: [], span: at}],
+					metadata:metadata,
 					type:type,
 					initializer:null,
 					inlineValue:null,
@@ -388,9 +461,11 @@ class StoredModuleCodec {
 		output.flag(entry.isRecursive ?? false);
 		output.flag(entry.equatable ?? false);
 		output.flag(entry.hashable ?? false);
+		writeMetadata(writer, entry.metadata);
 		output.count(entry.cases.length);
 		for (caseDecl in entry.cases) {
 			output.text(caseDecl.name);
+			writeMetadata(writer, caseDecl.metadata);
 			writer.types.types(caseDecl.params);
 			writer.span(caseDecl.span);
 		}
@@ -402,12 +477,13 @@ class StoredModuleCodec {
 		var name = input.text(),
 			isRecursive = input.flag(),
 			equatable = input.flag(),
-			hashable = input.flag();
+			hashable = input.flag(),
+			metadata = readMetadata(reader);
 		var cases:Array<compiler.types.TypedAst.TypedEnumCase> = [for (_ in 0...input.count()) {
-			var caseName = input.text(), params = reader.types.types();
+			var caseName = input.text(), caseMetadata = readMetadata(reader), params = reader.types.types();
 			{
 				name:caseName,
-					metadata:[],
+					metadata:caseMetadata,
 					params:params,
 					span:reader.span()
 			};
@@ -417,9 +493,202 @@ class StoredModuleCodec {
 			isRecursive: isRecursive,
 			equatable: equatable,
 			hashable: hashable,
-			metadata: [],
+			metadata: metadata,
 			cases: cases,
 			span: reader.span()
+		};
+	}
+
+	static function writeMetadata(writer:ModuleRecordWriter, metadata:Array<AstMetadata>):Void {
+		var output = writer.output;
+		output.count(metadata.length);
+		for (entry in metadata) {
+			output.text(entry.name);
+			writer.span(entry.span);
+			output.count(entry.arguments.length);
+			for (argument in entry.arguments)
+				writeMetadataExpression(writer, argument);
+		}
+	}
+
+	static function readMetadata(reader:ModuleRecordReader):Array<AstMetadata> {
+		var input = reader.input;
+		return [for (_ in 0...input.count()) {
+			var name = input.text(), at = reader.span();
+			var arguments:Array<AstExpression> = [for (_ in 0...input.count()) readMetadataExpression(reader)];
+			{
+				name:name,
+					arguments:arguments,
+					span:at
+			};
+		}];
+	}
+
+	static function writeReference(writer:ModuleRecordWriter, reference:Null<AstReference>):Void {
+		var output = writer.output;
+		output.flag(reference != null);
+		if (reference != null) {
+			output.flag(reference.isBare);
+			writer.optionalText(reference.written);
+		}
+	}
+
+	static function readReference(reader:ModuleRecordReader):Null<AstReference> {
+		var input = reader.input;
+		if (!input.flag())
+			return null;
+		var isBare = input.flag(), written = reader.optionalText();
+		return AstReference.of(isBare, written);
+	}
+
+	static function writeMetadataExpression(writer:ModuleRecordWriter, expr:AstExpression):Void {
+		var output = writer.output;
+		switch expr {
+			case IntegerLiteral(value, span):
+				output.scalar(1);
+				output.int(value);
+				writer.span(span);
+			case HexBitsLiteral(bits, span):
+				output.scalar(2);
+				output.int(bits);
+				writer.span(span);
+			case Int64Literal(value, span):
+				output.scalar(3);
+				output.int(value.high);
+				output.int(value.low);
+				writer.span(span);
+			case FloatLiteral(value, span):
+				output.scalar(4);
+				output.float(value);
+				writer.span(span);
+			case StringLiteral(value, span):
+				output.scalar(5);
+				output.text(value);
+				writer.span(span);
+			case BoolLiteral(value, span):
+				output.scalar(6);
+				output.flag(value);
+				writer.span(span);
+			case NullLiteral(span):
+				output.scalar(7);
+				writer.span(span);
+			case Variable(name, span, reference):
+				output.scalar(8);
+				output.text(name);
+				writer.span(span);
+				writeReference(writer, reference);
+			case Member(object, name, span):
+				output.scalar(9);
+				writeMetadataExpression(writer, object);
+				output.text(name);
+				writer.span(span);
+			case Negate(value, span):
+				output.scalar(10);
+				writeMetadataExpression(writer, value);
+				writer.span(span);
+			case ArrayLiteral(values, span):
+				output.scalar(11);
+				output.count(values.length);
+				for (value in values)
+					writeMetadataExpression(writer, value);
+				writer.span(span);
+			case ObjectLiteral(fields, span):
+				output.scalar(12);
+				output.count(fields.length);
+				for (field in fields) {
+					output.text(field.name);
+					writeMetadataExpression(writer, field.value);
+					writer.span(field.span);
+				}
+				writer.span(span);
+			case NamedArgument(name, value, span):
+				output.scalar(13);
+				output.text(name);
+				writeMetadataExpression(writer, value);
+				writer.span(span);
+			case Call(name, arguments, span, reference):
+				output.scalar(14);
+				output.text(name);
+				output.count(arguments.length);
+				for (argument in arguments)
+					writeMetadataExpression(writer, argument);
+				writer.span(span);
+				writeReference(writer, reference);
+			case MethodCall(object, name, arguments, span):
+				output.scalar(15);
+				writeMetadataExpression(writer, object);
+				output.text(name);
+				output.count(arguments.length);
+				for (argument in arguments)
+					writeMetadataExpression(writer, argument);
+				writer.span(span);
+			default:
+				output.scalar(0);
+				writer.span(compiler.syntax.Parser.expressionSpan(expr));
+		}
+	}
+
+	static function readMetadataExpression(reader:ModuleRecordReader):AstExpression {
+		var input = reader.input;
+		return switch input.scalar() {
+			case 1:
+				var value = input.int();
+				IntegerLiteral(value, reader.span());
+			case 2:
+				var bits = input.int();
+				HexBitsLiteral(bits, reader.span());
+			case 3:
+				var high = input.int(), low = input.int();
+				Int64Literal(haxe.Int64.make(high, low), reader.span());
+			case 4:
+				var value = input.float();
+				FloatLiteral(value, reader.span());
+			case 5:
+				var value = input.text();
+				StringLiteral(value, reader.span());
+			case 6:
+				var value = input.flag();
+				BoolLiteral(value, reader.span());
+			case 7:
+				NullLiteral(reader.span());
+			case 8:
+				var name = input.text(), at = reader.span(), reference = readReference(reader);
+				Variable(name, at, reference);
+			case 9:
+				var object = readMetadataExpression(reader), name = input.text();
+				Member(object, name, reader.span());
+			case 10:
+				var value = readMetadataExpression(reader);
+				Negate(value, reader.span());
+			case 11:
+				var values:Array<AstExpression> = [for (_ in 0...input.count()) readMetadataExpression(reader)];
+				ArrayLiteral(values, reader.span());
+			case 12:
+				var fields:Array<AstObjectField> = [for (_ in 0...input.count()) {
+					var fieldName = input.text(), value = readMetadataExpression(reader);
+					{
+						name:fieldName,
+							value:value,
+							span:reader.span()
+					};
+				}];
+				ObjectLiteral(fields, reader.span());
+			case 13:
+				var name = input.text(), value = readMetadataExpression(reader);
+				NamedArgument(name, value, reader.span());
+			case 14:
+				var name = input.text();
+				var arguments:Array<AstExpression> = [for (_ in 0...input.count()) readMetadataExpression(reader)];
+				var at = reader.span(), reference = readReference(reader);
+				Call(name, arguments, at, reference);
+			case 15:
+				var object = readMetadataExpression(reader), name = input.text();
+				var arguments:Array<AstExpression> = [for (_ in 0...input.count()) readMetadataExpression(reader)];
+				MethodCall(object, name, arguments, reader.span());
+			case 0:
+				EmptyExpression(reader.span());
+			case _:
+				throw new compiler.core.InternalError("invalid metadata expression tag in a module declaration record");
 		};
 	}
 
