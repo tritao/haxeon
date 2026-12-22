@@ -943,31 +943,33 @@ class WasmOptimizer {
 			frames:Array<ControlFrame> = [],
 			index = 0,
 			length = body.length,
+			bounds = controlBounds(body),
 			changed = false;
 		while (index < length) {
 			var instruction = body[index];
 			switch instruction {
 				case I32Const(value) if (index + 1 < length && body[index + 1].match(If(_))):
 					var ifPos = index + 1,
-						bounds = findControlBounds(body, ifPos);
-					if (bounds.endPos >= 0) {
+						elsePos = bounds.elses[ifPos],
+						endPos = bounds.ends[ifPos];
+					if (endPos >= 0) {
 						var result = switch body[ifPos] {
 							case If(r): r;
 							default: null;
 						};
 						if (value != 0) {
-							var thenEnd = bounds.elsePos >= 0 ? bounds.elsePos : bounds.endPos;
+							var thenEnd = elsePos >= 0 ? elsePos : endPos;
 							next.push(Block(result));
 							for (pos in ifPos + 1...thenEnd)
 								next.push(body[pos]);
 							next.push(End);
-						} else if (bounds.elsePos >= 0) {
+						} else if (elsePos >= 0) {
 							next.push(Block(result));
-							for (pos in bounds.elsePos + 1...bounds.endPos)
+							for (pos in elsePos + 1...endPos)
 								next.push(body[pos]);
 							next.push(End);
 						}
-						index = bounds.endPos + 1;
+						index = endPos + 1;
 						changed = true;
 						continue;
 					}
@@ -975,23 +977,24 @@ class WasmOptimizer {
 					index++;
 				case I32Eqz if (index + 1 < length && body[index + 1].match(If(_))):
 					var ifPos = index + 1,
-						bounds = findControlBounds(body, ifPos);
-					if (bounds.elsePos >= 0 && bounds.endPos >= 0) {
+						elsePos = bounds.elses[ifPos],
+						endPos = bounds.ends[ifPos];
+					if (elsePos >= 0 && endPos >= 0) {
 						next.push(body[ifPos]);
-						for (pos in bounds.elsePos + 1...bounds.endPos)
+						for (pos in elsePos + 1...endPos)
 							next.push(body[pos]);
 						next.push(Else);
-						for (pos in ifPos + 1...bounds.elsePos)
+						for (pos in ifPos + 1...elsePos)
 							next.push(body[pos]);
 						next.push(End);
-						index = bounds.endPos + 1;
+						index = endPos + 1;
 						changed = true;
 						continue;
 					}
 					next.push(instruction);
 					index++;
 				case Block(result):
-					var endPos = findControlBounds(body, index).endPos;
+					var endPos = bounds.ends[index];
 					if (endPos >= 0 && !hasBranchTo(body, index + 1, endPos, 0)) {
 						emitShifted(next, body, index + 1, endPos, -1);
 						index = endPos + 1;
@@ -1002,7 +1005,7 @@ class WasmOptimizer {
 					next.push(instruction);
 					index++;
 				case Loop(result):
-					var endPos = findControlBounds(body, index).endPos;
+					var endPos = bounds.ends[index];
 					if (endPos >= 0 && !hasBranchTo(body, index + 1, endPos, 0)) {
 						emitShifted(next, body, index + 1, endPos, -1);
 						index = endPos + 1;
@@ -1021,9 +1024,8 @@ class WasmOptimizer {
 					next.push(instruction);
 					index++;
 				case If(null):
-					var bounds = findControlBounds(body, index),
-						elsePos = bounds.elsePos,
-						endPos = bounds.endPos;
+					var elsePos = bounds.elses[index],
+						endPos = bounds.ends[index];
 					// Empty `if; end` -> `drop` (condition).
 					if (elsePos < 0 && endPos == index + 1) {
 						next.push(Drop);
@@ -1104,7 +1106,7 @@ class WasmOptimizer {
 						switch body[elsePos + 1] {
 							case Br(depth) if (canBranchZero(frames, depth)
 								&& !isFallthroughBr(body, elsePos + 1, depth,
-								frames.concat([{kind: KIf, result: null}]))
+								frames.concat([{kind: KIf, result: null}]), bounds)
 								&& !hasBranchTo(body, index + 1, elsePos, 0)):
 								next.push(I32Eqz);
 								next.push(BrIf(depth - 1));
@@ -1119,18 +1121,19 @@ class WasmOptimizer {
 					next.push(instruction);
 					index++;
 				case If(I32):
-					var bounds = findControlBounds(body, index);
-					if (bounds.elsePos == index + 2 && bounds.endPos == bounds.elsePos + 2) {
-						switch [body[index + 1], body[bounds.elsePos + 1]] {
+					var elsePos = bounds.elses[index],
+						endPos = bounds.ends[index];
+					if (elsePos == index + 2 && endPos == elsePos + 2) {
+						switch [body[index + 1], body[elsePos + 1]] {
 							case [I32Const(1), I32Const(0)]:
 								next.push(I32Eqz);
 								next.push(I32Eqz);
-								index = bounds.endPos + 1;
+								index = endPos + 1;
 								changed = true;
 								continue;
 							case [I32Const(0), I32Const(1)]:
 								next.push(I32Eqz);
-								index = bounds.endPos + 1;
+								index = endPos + 1;
 								changed = true;
 								continue;
 							default:
@@ -1160,14 +1163,14 @@ class WasmOptimizer {
 					var afterDead = skipDeadTail(body, index + 1);
 					if (afterDead > index + 1)
 						changed = true;
-					if (isFallthroughBr(body, afterDead - 1, depth, frames)) {
+					if (isFallthroughBr(body, afterDead - 1, depth, frames, bounds)) {
 						index = afterDead;
 						changed = true;
 						continue;
 					}
 					next.push(instruction);
 					index = afterDead;
-				case BrIf(depth) if (isFallthroughBr(body, index, depth, frames)):
+				case BrIf(depth) if (isFallthroughBr(body, index, depth, frames, bounds)):
 					next.push(Drop);
 					index++;
 					changed = true;
@@ -1217,22 +1220,29 @@ class WasmOptimizer {
 		return pos;
 	}
 
-	/** Finds the matching `Else` (at depth 0, or -1) and `End` for a control opener at `opener`. */
-	static function findControlBounds(body:Array<WasmInstruction>, opener:Int):{elsePos:Int, endPos:Int} {
-		var depth = 0, elsePos = -1;
-		for (pos in opener + 1...body.length)
+	/**
+	 * The `Else` and `End` of each control opener of `body`, and the `End` of each `Else`, by position: -1 where there is none.
+	 * One walk finds them all, as looking ahead from each opener costs a nested body its length times its depth.
+	 */
+	static function controlBounds(body:Array<WasmInstruction>):ControlBounds {
+		var elses = [for (_ in 0...body.length) -1],
+			ends = [for (_ in 0...body.length) -1],
+			openers:Array<Int> = [];
+		for (pos in 0...body.length)
 			switch body[pos] {
 				case Block(_) | Loop(_) | If(_) | Try(_) | TryTable(_, _):
-					depth++;
-				case Else if (depth == 0 && elsePos < 0):
-					elsePos = pos;
-				case End:
-					if (depth == 0)
-						return {elsePos: elsePos, endPos: pos};
-					depth--;
+					openers.push(pos);
+				case Else if (openers.length > 0 && elses[openers[openers.length - 1]] < 0):
+					elses[openers[openers.length - 1]] = pos;
+				case End if (openers.length > 0):
+					var opener = openers[openers.length - 1], elsePos = elses[opener];
+					openers.pop();
+					ends[opener] = pos;
+					if (elsePos >= 0)
+						ends[elsePos] = pos;
 				default:
 			}
-		return {elsePos: elsePos, endPos: -1};
+		return {elses: elses, ends: ends};
 	}
 
 	/**
@@ -1240,7 +1250,7 @@ class WasmOptimizer {
 	 * to the `End` of its target frame without executing any intervening instruction.
 	 */
 	static function isFallthroughBr(body:Array<WasmInstruction>, brPos:Int, depth:Int,
-			frames:Array<ControlFrame>):Bool {
+			frames:Array<ControlFrame>, bounds:ControlBounds):Bool {
 		if (depth < 0 || depth >= frames.length)
 			return false;
 		for (k in 0...depth + 1) {
@@ -1254,7 +1264,7 @@ class WasmOptimizer {
 				return false;
 			var frame = frames[frames.length - 1 - k];
 			if (frame.kind == KIf && body[pos] == Else) {
-				var endPos = findControlBounds(body, pos).endPos;
+				var endPos = bounds.ends[pos];
 				if (endPos < 0)
 					return false;
 				pos = endPos + 1;
@@ -1500,6 +1510,11 @@ private enum FrameKind {
 	KIf;
 	KTry;
 	KTryTable;
+}
+
+private typedef ControlBounds = {
+	final elses:Array<Int>;
+	final ends:Array<Int>;
 }
 
 private typedef ControlFrame = {
