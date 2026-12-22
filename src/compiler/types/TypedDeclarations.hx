@@ -19,8 +19,12 @@ class TypedDeclarations {
 	public final interfaces:Array<TypedInterface>;
 	public final natives:Array<TypedNative>;
 
-	/** Native declaration positions by owner, in program order. Shared by every module projection. */
-	final nativePositions:Map<String, Array<Int>> = [];
+	/** Where each list declares a name. */
+	final classPositions:DeclarationPositions;
+
+	final enumPositions:DeclarationPositions;
+	final interfacePositions:DeclarationPositions;
+	final nativePositions:DeclarationPositions;
 
 	/** Semantic generic instances mapped to their physical specialized owners. */
 	public final genericOwnerAliases:Map<String, String>;
@@ -32,37 +36,73 @@ class TypedDeclarations {
 		this.interfaces = interfaces;
 		this.natives = natives;
 		this.genericOwnerAliases = genericOwnerAliases;
-		for (position in 0...natives.length) {
-			var owner = compiler.core.QualifiedName.parentOrEmpty(natives[position].name),
-				group = nativePositions.get(owner);
-			if (group == null) {
-				group = [];
-				nativePositions.set(owner, group);
-			}
-			group.push(position);
-		}
+		classPositions = new DeclarationPositions(() -> [for (entry in classes) entry.name]);
+		enumPositions = new DeclarationPositions(() -> [for (entry in enums) entry.name]);
+		interfacePositions = new DeclarationPositions(() -> [for (entry in interfaces) entry.name]);
+		nativePositions = new DeclarationPositions(() -> [
+			for (entry in natives) compiler.core.QualifiedName.parentOrEmpty(entry.name)
+		]);
 	}
 
-	/** A module can declare several owners whose native functions interleave in the program. */
-	public function nativesOf(owners:Map<String, Bool>):Array<TypedNative> {
-		var positions:Array<Int> = [], ordered = true;
-		for (owner in owners.keys()) {
-			var group = nativePositions.get(owner);
-			if (group == null)
-				continue;
-			if (positions.length > 0 && positions[positions.length - 1] > group[0])
-				ordered = false;
-			for (position in group)
-				positions.push(position);
-		}
-		if (!ordered)
-			positions.sort((left, right) -> left - right);
-		return [for (position in positions) natives[position]];
-	}
+	/** The classes `names` declare, in program order. */
+	public function classesOf(names:Map<String, Bool>):Array<TypedClass>
+		return [for (position in classPositions.of(names)) classes[position]];
+
+	/** The enums `names` declare, in program order. */
+	public function enumsOf(names:Map<String, Bool>):Array<TypedEnum>
+		return [for (position in enumPositions.of(names)) enums[position]];
+
+	/** The interfaces `names` declare, in program order. */
+	public function interfacesOf(names:Map<String, Bool>):Array<TypedInterface>
+		return [for (position in interfacePositions.of(names)) interfaces[position]];
+
+	/** The native functions of `owners`, in program order: a module can declare several, whose functions interleave there. */
+	public function nativesOf(owners:Map<String, Bool>):Array<TypedNative>
+		return [for (position in nativePositions.of(owners)) natives[position]];
 
 	public static function of(program:TypedProgram):TypedDeclarations
 		return new TypedDeclarations(program.classes, program.enums, program.interfaces, program.natives,
 			program.genericOwnerAliases);
+}
+
+/** Where a list of declarations holds each name, so that taking one module's does not go over the program's. */
+private class DeclarationPositions {
+	/** The names of the list, read when positions are first asked for; null from then on. */
+	var unread:Null<() -> Array<String>>;
+
+	/** By name its last position, and by position the one before it of the same name, or -1. */
+	final last:Map<String, Int> = [];
+
+	final before:Array<Int> = [];
+
+	public function new(@:escaping names:() -> Array<String>) {
+		unread = names;
+	}
+
+	function read(names:Array<String>):Void
+		for (position in 0...names.length) {
+			before.push(last.get(names[position]) ?? -1);
+			last.set(names[position], position);
+		}
+
+	/** The positions of `names`, in order. */
+	public function of(names:Map<String, Bool>):Array<Int> {
+		var list = unread;
+		if (list != null) {
+			unread = null;
+			read(list());
+		}
+		var found:Array<Int> = [];
+		for (name in names.keys()) {
+			var position = last.get(name) ?? -1;
+			while (position >= 0) {
+				found.push(position);
+				position = before[position];
+			}
+		}
+		found.sort((left, right) -> left - right);
+		return found;
+	}
 }
 
 /**
@@ -104,19 +144,11 @@ class ModuleTypedDeclarations {
 			declared.set(alias.declarationName, true);
 		for (name in outline.nameParts.privateTypes)
 			declared.set(name, true);
-		var classes:Array<TypedClass> = [];
-		for (entry in declarations.classes)
-			if (entry.specializationOrigin == null && declared.exists(entry.name)
-				&& !compiler.compilation.ModuleFunctionEdges.generatedTypeName(entry.name))
-				classes.push(entry);
-		var enums:Array<TypedEnum> = [];
-		for (entry in declarations.enums)
-			if (entry.specializationOrigin == null && declared.exists(entry.name))
-				enums.push(entry);
-		var interfaces:Array<TypedInterface> = [];
-		for (entry in declarations.interfaces)
-			if (declared.exists(entry.name))
-				interfaces.push(entry);
+		var classes = declarations.classesOf(declared)
+			.filter(entry -> entry.specializationOrigin == null
+			&& !compiler.compilation.ModuleFunctionEdges.generatedTypeName(entry.name)),
+			enums = declarations.enumsOf(declared).filter(entry -> entry.specializationOrigin == null),
+			interfaces = declarations.interfacesOf(declared);
 		declared.set(moduleName, true);
 		return new ModuleTypedDeclarations(classes, enums, interfaces, declarations.nativesOf(declared));
 	}
