@@ -35,6 +35,7 @@ Roots, each stated:
 4. **Native callbacks**: the functions native declarations generate calls to (`generatedFunctionDependencies`), the enum and class
    constructors that a callback signature or a reflected native type names (their types are created), and reflection roots by Wasm's rules.
 5. **Dynamic stringification**: each class's `toString` when `__std_string` is used, as now.
+   A throw reaches the `toString` of the class it throws, which the runtime prints when nothing catches it.
 6. **Declared live-host entries** in builds that have a host.
 7. **The runtime-failure hook** (ADR 0033). HashLink's entry calls `RuntimeError.install`, which reaches `RuntimeError.raise`. The
    entry prune keeps `raise` on every target; the backend's walk (`IrReachability.mayFailCheck`) roots it once a reached function has

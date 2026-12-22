@@ -95,23 +95,29 @@ class IrReachability {
 	/** Follows `walk` into the functions that code generated for the natives it reached calls, until it reaches nothing more. */
 	public static function followGenerated(program:IrProgram, walk:IrReachabilityWalk, failures = true):Void {
 		var stringRoots = false, failureRooted = !failures, dependenciesDone:Map<String, Bool> = [];
+		// Dynamic stringification calls each class's toString, as HashLink's `__string` proto does.
+		function keepStrings():Void {
+			if (stringRoots)
+				return;
+			stringRoots = true;
+			for (object in program.objects) {
+				var method = stringMethod(program, object.name);
+				if (method != null)
+					walk.visit(method);
+			}
+		}
 		while (true) {
 			var before = walk.count;
+			if (walk.throwsUnknown)
+				keepStrings();
 			for (native in program.natives) {
 				if (!walk.uses(native.name))
 					continue;
 				// A runtime field lookup can return a bound method without any method-call edge.
 				if (!walk.keepLiveClasses && native.symbol == "__reflect_field")
 					walk.keepReflectedMethods(program);
-				// Dynamic stringification calls each class's toString, as HashLink's `__string` proto does.
-				if (native.symbol == "__std_string" && !stringRoots) {
-					stringRoots = true;
-					for (object in program.objects) {
-						var method = stringMethod(program, object.name);
-						if (method != null)
-							walk.visit(method);
-					}
-				}
+				if (native.symbol == "__std_string")
+					keepStrings();
 				if (native.generatedFunctionDependencies != null)
 					for (dependency in native.generatedFunctionDependencies)
 						if (!dependenciesDone.exists(dependency)
@@ -465,6 +471,9 @@ class IrReachabilityWalk {
 
 	public var endsUnreachable(default, null) = false;
 
+	/** Whether a reached function throws a value whose class it does not tell (`IrEdgeKind.Thrown`). */
+	public var throwsUnknown(default, null) = false;
+
 	var reflectsMethods = false;
 
 	/** Whether any reached function can send a Float/Float32 value into Dynamic or enum payload formatting. */
@@ -646,6 +655,8 @@ class IrReachabilityWalk {
 				accessed.set(compiler.core.Symbol.SymbolId.fromInt(IrEdges.subject(edge)), true);
 			case IrEdgeKind.Fatal:
 				endsUnreachable = true;
+			case IrEdgeKind.Thrown:
+				throwsUnknown = true;
 			default:
 				throw new InternalError('This walk follows no edge of kind ${(IrEdges.kindOf(edge) : Int)}');
 		}

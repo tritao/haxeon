@@ -28,8 +28,27 @@ class ReachabilityPruneMain {
 		}
 	}
 
+	/** The runtime prints what nothing catches, so a class that is thrown keeps its `toString` though no code calls it. */
+	static function thrownText():Void {
+		for (live in [false, true]) {
+			var session = new Compiler("stdlib");
+			session.livePatching = live;
+			session.options = new compiler.CompileOptions({checkReuse: true, verifyIr: true});
+			session.update("Main.hx",
+				"class Failure extends Exception { override public function toString():String return \"failure\"; } "
+				+ "class Quiet { public final v:Int = 1; public function new() {} public function toString():String return \"quiet\"; } "
+				+ "function main():Int { if (new Quiet().v == 2) throw new Failure(\"\"); return 0; }");
+			var ir = session.compile("Main", null, false).ir,
+				kept = [for (fn in ir.functions) if (!ir.stubbedFunctions.exists(SymbolTable.intern(fn.name))) fn.name];
+			expect(kept.contains("Failure.toString"), 'a thrown class keeps its toString (live: $live)');
+			expect(!kept.contains("Quiet.toString"),
+				'a class nothing throws or prints does not keep its toString (live: $live)');
+		}
+	}
+
 	static function main():Void {
 		libraryDispatch();
+		thrownText();
 		var adapter = new Compiler("stdlib");
 		adapter.options = new compiler.CompileOptions({checkReuse: true, verifyIr: true});
 		adapter.update("Library.hx",

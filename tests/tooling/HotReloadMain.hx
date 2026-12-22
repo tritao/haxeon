@@ -42,6 +42,7 @@ class HotReloadMain {
 		testLiveReachability();
 		testLivePrunedReach();
 		testMovedLines();
+		testEscapedException();
 		testRetainedPatchedClosure();
 		if (LoadedModule.retryRetirements() != 0)
 			throw "released closure kept module retirement blocked after its frame unwound";
@@ -612,6 +613,26 @@ class HotReloadMain {
 				throw 'step $step: the patched module does not run the edited program';
 		}
 		loaded.dispose();
+	}
+
+	/** An exception nothing in the module catches reaches the host with its text, though nothing in the module prints it. */
+	static function testEscapedException():Void {
+		for (thrown in ["new Exception(\"boom\")", "new Odd()"]) {
+			var compiler = liveCompiler();
+			compiler.update("Main.hx",
+				"class Odd { public function new() {} public function toString():String return \"boom\"; } "
+				+ 'function fail():Int { throw $thrown; } function main():Int { return fail(); }');
+			var result = compiler.compile("Main").artifact.hashLink(),
+				loaded = LoadedModule.load(result.hashLinkBytes().flatten(), result.runtimeIdentity).unwrap(),
+				text = "";
+			try
+				loaded.callInt(loaded.requireFunctionId("Main.fail"))
+			catch (error:Exception)
+				text = error.message;
+			if (text.indexOf("boom") < 0)
+				throw 'the host got "$text" for an escaped $thrown';
+			loaded.dispose();
+		}
 	}
 
 	/**

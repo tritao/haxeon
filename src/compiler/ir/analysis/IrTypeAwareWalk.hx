@@ -738,6 +738,8 @@ private class IrTypeAwareWalkState {
 				site(edge, false);
 			case IrEdgeKind.InterfaceSite:
 				site(edge, true);
+			case IrEdgeKind.Thrown:
+				stringUsed = true;
 			default:
 				throw new compiler.core
 					.InternalError('The type-aware walk follows no edge of kind ${(IrEdges.kindOf(edge) : Int)}');
