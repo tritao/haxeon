@@ -59,7 +59,7 @@ enum abstract FactAspect(Int) to Int {
 	/** One class field, including its access rules and declared type. A missing field is a dependency too. */
 	var ClassField = 14;
 
-	/** The members that can affect how an ordinary generic class represents its parameters. */
+	/** The members that can decide how a generic class holds its type parameters (`GenericOwnerMembers`). */
 	var GenericMembers = 15;
 
 	/** Body inputs to generic representation and call decisions, independent of source positions. */

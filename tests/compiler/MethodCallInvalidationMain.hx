@@ -1,5 +1,6 @@
 import compiler.Compiler;
 import compiler.core.Diagnostic.CompileError;
+using compiler.compilation.BackendArtifact.BackendArtifacts;
 
 /**
  * In a command-line build (no semantic index), a caller of an instance method is regenerated when that method's
@@ -72,6 +73,50 @@ class MethodCallInvalidationMain {
 			throw "generic parameter usage changed without rechecking main";
 	}
 
+	/** A method added to a generic class, changed or removed leaves the class's users as they are until it can decide its layout. */
+	static function checkGenericMethods():Void {
+		for (generic in ["", "@:generic "]) {
+			var compiler = new Compiler("stdlib"),
+				main = "function main():Int return new Holder(21).map(v -> v * 2).value;";
+			function holder(extra:String):String
+				return "import Opt; " + generic
+					+ "class Holder<T> { public var value:T; public function new(v:T) { value = v; } "
+					+ "public function map<U>(f:T->U):Holder<U> return new Holder(f(value)); " + extra + " }";
+			var types = "enum Opt<T> { None; Some(v:T); } typedef Pair<T> = {left:T, right:T};";
+			compiler.update("Opt.hx", types);
+			compiler.update("Main.hx", main);
+			function edit(label:String, extra:String, retypes:Bool):Void {
+				compiler.update("Holder.hx", holder(extra));
+				var warm = compiler.compile("Main", null, false),
+					found = warm.retyped.contains("Main.main");
+				if (found != retypes)
+					throw '$generic$label ${found ? "retyped" : "did not retype"} main: ${warm.retyped}';
+				var fresh = new Compiler("stdlib");
+				fresh.update("Opt.hx", types);
+				fresh.update("Holder.hx", holder(extra));
+				fresh.update("Main.hx", main);
+				if (warm.artifact.hashLink().hashLinkBytes().flatten()
+					.compare(fresh.compile("Main", null, false).artifact.hashLink().hashLinkBytes().flatten()) != 0)
+					throw '$generic$label: the warm module differs from a fresh one';
+			}
+			var start = "public function same(other:T):T return other;";
+			edit("the first build", "", true);
+			edit("a method", "public function count():Int return 3;", false);
+			edit("its result changed", "public function count():Float return 3.5;", false);
+			edit("one that takes and gives the parameter", start, false);
+			edit("its body changed", "public function same(other:T):T return value;", false);
+			edit("it holds the parameter in an enum",
+				"public function same(other:T):T { var kept:Opt<T> = Some(other); return other; }", true);
+			edit("the enum gone", start, true);
+			edit("a method with a generic enum", start + " public function opt():Opt<T> return Some(value);", true);
+			edit("it gives a structure", start + " public function opt():Pair<T> return {left: value, right: value};",
+				true);
+			edit("it gives a map", start + " public function opt():Map<String, T> return [\"a\" => value];", true);
+			edit("an inferred structure", start + " public function opt() return {left: value};", true);
+			edit("they are gone", "", true);
+		}
+	}
+
 	static function checkMovedGenericMethod():Void {
 		var compiler = new Compiler("stdlib");
 		function update(extra:String, expression:String):Void
@@ -105,6 +150,7 @@ class MethodCallInvalidationMain {
 	static function main():Void {
 		checkMovedGenericMethod();
 		checkGenericFields();
+		checkGenericMethods();
 		checkMemberReads();
 		check("local",
 			"class Main { static function main():Int { var gate = new Gate(); return gate.worst() > 0.5 ? 0 : 1; } }",

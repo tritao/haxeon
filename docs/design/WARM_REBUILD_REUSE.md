@@ -143,6 +143,10 @@ and no edge between declarations is kept by hand.
   representation dependencies. A field lookup records the name on each class it searches, including misses,
   so adding a shadowing field invalidates inherited reads. Method calls track the selected signature.
   Operations that enumerate members still depend on the full member list.
+  What uses a generic class reads the members that can decide how the class holds its type parameters (`GenericOwnerMembers`):
+  a method counts when a type in its signature or body holds a parameter inside another type, or when its result is inferred.
+  So a method that only takes or gives a `T` is added, changed or removed without typing the class's users again, and one that
+  comes to hold a `T` in an enum or a structure is one of those members from then on, which types them again.
   For explicitly typed generic methods the call check compares the signature, types mentioned in the body,
   writes to parameters and iteration aliases. Inferred signatures keep the entire position-independent body.
   A specialization still reads the position-sensitive body for debug mappings and generated names. When

@@ -1412,7 +1412,8 @@ class TypeRepresentation {
 		for (method in owner.methods) {
 			if (method.isStatic || method.typeParameters != null
 				&& method.typeParameters.indexOf(parameter) >= 0) continue;
-			// The method's signature and body decide it.
+			// The method's signature and body decide it, unless they hold no parameter in a way that could.
+			if (!compiler.types.analysis.GenericOwnerMembers.method(owner, method)) continue;
 			walk.methods.push(owner.name + "." + method.name);
 			for (argument in method.arguments) if (enumContainsParameter(argument.type, parameter, walk)) found = true;
 			if (enumContainsParameter(method.result, parameter, walk)) found = true;
