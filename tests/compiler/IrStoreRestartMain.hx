@@ -138,6 +138,31 @@ class IrStoreRestartMain {
 		expect(run(plainEditResult) == 27, "the edited plain restarted build runs the edit");
 		expect(plainEditResult.metrics.reuse != "ir", "the edited plain restarted build does not reuse stale IR");
 
+		// The segments of an edit hold the snapshot as what changed, whether the process that writes one loaded the snapshot before
+		// it or wrote it: a restart from either chain, and from an edit on top of it, reuses the final IR of its last build.
+		function restartedReuse(segments:Array<haxe.io.Bytes>, now:Map<String, String>, result:Int,
+				what:String):Compiler {
+			var restarted = new Compiler("stdlib", null, null, new StoredQueries(IDENTITY, segments));
+			restarted.livePatching = false;
+			expect(restarted.storeLoaded, '$what loads');
+			update(restarted, now);
+			var built = restarted.compile("Main");
+			expect(run(built) == result, '$what runs');
+			expect(built.metrics.reuse == "ir", '$what reused ${built.metrics.reuse}, expected "ir"');
+			return restarted;
+		}
+		var afterLoad = plainEdited.state.queries.save(IDENTITY, false).bytes();
+		restartedReuse([plainWhole, afterLoad], sources, 27, "the build from a loaded snapshot's segment");
+		plainFirst.update("Main.hx", EDITED_MAIN);
+		plainFirst.compile("Main");
+		var afterWrite = plainFirst.state.queries.save(IDENTITY, false).bytes();
+		var again = restartedReuse([plainWhole, afterWrite], sources, 27,
+			"the build from a written snapshot's segment");
+		update(again, SOURCES);
+		expect(run(again.compile("Main")) == 23, "the undone edit runs");
+		var undone = again.state.queries.save(IDENTITY, false).bytes();
+		restartedReuse([plainWhole, afterWrite, undone], SOURCES, 23, "the build from three segments");
+
 		// A store of another identity is not loaded.
 		expect(!new Compiler("stdlib", null, null, new StoredQueries("another configuration", [whole])).storeLoaded,
 			"a store of another identity loads");

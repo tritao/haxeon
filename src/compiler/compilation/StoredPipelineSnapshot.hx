@@ -2,6 +2,7 @@ package compiler.compilation;
 
 import compiler.compilation.PipelineSnapshot.PipelineInputs;
 import compiler.core.InternalError;
+import compiler.ir.Ir.IrProgram;
 import compiler.ir.IrFunction;
 import compiler.ir.codec.CanonicalIrCodec;
 import compiler.ir.codec.IrFunctionTable;
@@ -11,6 +12,25 @@ import compiler.query.QueryStore.QueryObjectTable;
 import compiler.query.QueryStore.QueryStoreLoad;
 import compiler.query.QueryStore.QueryStoreReader;
 import compiler.query.QueryStore.QueryStoreWriter;
+import compiler.query.StoredBytes;
+import haxe.io.Bytes;
+import haxe.io.BytesInput;
+import haxe.io.BytesOutput;
+
+/** The large parts of a snapshot, which an edit changes little of and a segment holds as what changed (`StoredBytes`). */
+private enum abstract SnapshotPart(Int) to Int {
+	/** The program tables the pipeline was given. */
+	var InputTables = 0;
+
+	/** The generator facts it was given (`PipelineInputs.factsState`). */
+	var Facts = 1;
+
+	/** The program tables of its result. */
+	var ResultTables = 2;
+
+	/** The result's classes: their parents, their id ranges and which are created. */
+	var Classes = 3;
+}
 
 /**
  * Persists the last plain build's `PipelineSnapshot` in the query store (`pipeline-snapshot`) so an unchanged restarted build
@@ -21,12 +41,18 @@ import compiler.query.QueryStore.QueryStoreWriter;
 class StoredPipelineSnapshot extends compiler.query.QueryKind.QueryKindBase {
 	public static inline final KIND = "pipeline-snapshot";
 
+	/** The number of `SnapshotPart`s. */
+	static inline final PARTS = 4;
+
 	final table:IrFunctionTable;
 
 	/** The snapshot the next save writes, and the one it last wrote or loaded. */
 	var recorded:Null<RecordedSnapshot> = null;
 
 	var written:Null<RecordedSnapshot> = null;
+
+	/** By `SnapshotPart`, what the store holds of it. */
+	final parts = [for (_ in 0...PARTS) new StoredBytes()];
 
 	/** Lazily held header of a stored snapshot, avoiding full IR + map decoding when inputs do not match. */
 	var pending:Null<PendingSnapshot> = null;
@@ -87,7 +113,7 @@ class StoredPipelineSnapshot extends compiler.query.QueryKind.QueryKindBase {
 		if (fnMismatch != null)
 			return {snapshot: null, mismatch: fnMismatch};
 		var afterFacts = inputs.factsState ?? (inputs.facts != null ? inputs.facts.inputState(profile) : null);
-		if (afterFacts == null || held.factsState != afterFacts)
+		if (afterFacts == null || parts[SnapshotPart.Facts].bytes().toString() != afterFacts)
 			return {snapshot: null, mismatch: "generator facts"};
 		var loaded = materializePending();
 		return loaded == null ? {snapshot: null, mismatch: "no earlier build"} : {
@@ -146,24 +172,21 @@ class StoredPipelineSnapshot extends compiler.query.QueryKind.QueryKindBase {
 			var facts = inputs.facts, profile = current.profile;
 			if (facts == null || profile == null)
 				throw new InternalError("StoredPipelineSnapshot cannot serialize inputs without ProgramFacts and TargetProfile");
-			factsState = facts.inputState(profile);
-			current.factsState = factsState;
+			current.factsState = facts.inputState(profile);
 		}
 		output.text(inputs.environment);
-		output.bytes(CanonicalIrCodec.encodeTables(inputs.tables));
-		output.text(factsState);
+		var last = written;
+		for (part in 0...PARTS)
+			parts[part].write(output, encodePart(cast part, current), since != 0,
+				() -> last == null ? null : encodePart(cast part, last));
 		writeFunctions(inputs.functions, output);
 		writeFunctions(inputs.initializers, output);
-		output.bytes(CanonicalIrCodec.encodeTables(ir));
-		writeOptionalStringMap(ir.classIds.parents, output);
-		writeOptionalSubtrees(ir.classIds.subtrees, output);
 		writeFunctions(ir.functions, output);
 		writeStringMap(ir.positionalFingerprints, output);
 		writeSymbolSet(ir.prunedFunctions, output);
 		writeSymbolSet(ir.stubbedFunctions, output);
 		writeFlagMap(ir.uninitializedGlobals, output);
 		writeOptionalSymbolSet(ir.reachedNatives, output);
-		writeOptionalFlagMap(ir.createdClasses, output);
 		var mainFunction = ir.mainFunction;
 		output.flag(mainFunction != null);
 		if (mainFunction != null)
@@ -171,22 +194,31 @@ class StoredPipelineSnapshot extends compiler.query.QueryKind.QueryKindBase {
 		written = current;
 	}
 
+	static function encodePart(part:SnapshotPart, recorded:RecordedSnapshot):Bytes {
+		var ir = recorded.snapshot.ir;
+		return switch part {
+			case InputTables: CanonicalIrCodec.encodeTables(recorded.snapshot.inputs.tables);
+			case Facts: Bytes.ofString(recorded.factsState ?? "");
+			case ResultTables: CanonicalIrCodec.encodeTables(ir);
+			default: encodeClasses(ir);
+		};
+	}
+
 	override function loadKeys(input:QueryStoreReader):Void {}
 
 	override function loadMemos(input:QueryStoreReader, load:QueryStoreLoad):Void {
 		if (!input.flag())
 			return;
-		var environment = input.text(), tablesAt = input.tell();
-		input.skipBytes();
-		var factsState = input.text(), functionsAt = input.tell();
+		var environment = input.text();
+		for (part in parts)
+			part.load(input);
+		var functionsAt = input.tell();
 		recorded = null;
 		written = null;
 		pending = {
 			reader: input,
 			segment: table.currentSegment(),
 			environment: environment,
-			tablesAt: tablesAt,
-			factsState: factsState,
 			functionsAt: functionsAt
 		};
 	}
@@ -199,40 +231,31 @@ class StoredPipelineSnapshot extends compiler.query.QueryKind.QueryKindBase {
 		var input = held.reader, savedPos = input.tell();
 		var loaded = try {
 			table.withSegment(held.segment, () -> {
-				input.seek(held.tablesAt);
-				var tables = CanonicalIrCodec.decodeTables(input.bytes());
+				var tables = CanonicalIrCodec.decodeTables(parts[SnapshotPart.InputTables].bytes()),
+					factsState = parts[SnapshotPart.Facts].bytes().toString();
 				input.seek(held.functionsAt);
 				var functions = readFunctions(input),
 					initializers = readFunctions(input),
-					ir = CanonicalIrCodec.decodeTables(input.bytes()),
-					parents = readOptionalStringMap(input),
-					subtrees = readOptionalSubtrees(input);
-				ir.classIds = {
-					ids: ir.classIds.ids,
-					next: ir.classIds.next,
-					ofProgram: ir.classIds.ofProgram,
-					parents: parents,
-					subtrees: subtrees
-				};
+					ir = CanonicalIrCodec.decodeTables(parts[SnapshotPart.ResultTables].bytes());
+				decodeClasses(parts[SnapshotPart.Classes].bytes(), ir);
 				ir.functions = readFunctions(input);
 				ir.positionalFingerprints = readStringMap(input);
 				ir.prunedFunctions = readSymbolSet(input);
 				ir.stubbedFunctions = readSymbolSet(input);
 				ir.uninitializedGlobals = readFlagMap(input);
 				ir.reachedNatives = readOptionalSymbolSet(input);
-				ir.createdClasses = readOptionalFlagMap(input);
 				ir.mainFunction = input.flag() ? input.text() : null;
 				var inputs:PipelineInputs = {
 					functions: functions,
 					initializers: initializers,
 					tables: tables,
 					facts: null,
-					factsState: held.factsState,
+					factsState: factsState,
 					environment: held.environment
 				};
 				({
 					snapshot: new PipelineSnapshot(inputs, ir),
-					factsState: held.factsState,
+					factsState: factsState,
 					profile: null
 				}:RecordedSnapshot);
 			});
@@ -255,47 +278,73 @@ class StoredPipelineSnapshot extends compiler.query.QueryKind.QueryKindBase {
 	function readFunctions(input:QueryStoreReader):Array<IrFunction>
 		return [for (_ in 0...input.count()) table.loadedAt(input.int())];
 
-	static function writeOptionalStringMap(values:Null<Map<String, String>>, output:QueryStoreWriter):Void {
-		output.flag(values != null);
-		if (values != null)
-			writeStringMap(values, output);
+	static function encodeClasses(ir:IrProgram):Bytes {
+		var output = new BytesOutput();
+		output.bigEndian = false;
+		writeRows(output, ir.classIds.parents, parent -> writeName(output, parent));
+		writeRows(output, ir.classIds.subtrees, range -> {
+			output.writeInt32(range.first);
+			output.writeInt32(range.end);
+		});
+		writeRows(output, ir.createdClasses, created -> output.writeByte(created ? 1 : 0));
+		return output.getBytes();
 	}
 
-	static function readOptionalStringMap(input:QueryStoreReader):Null<Map<String, String>>
-		return input.flag() ? readStringMap(input) : null;
-
-	static function writeOptionalSubtrees(values:Null<Map<String, {final first:Int;
-	final end:Int;
-	}>>,
-		output:QueryStoreWriter):Void {
-		output.flag(values != null);
-		if (values == null)
-			return;
-		var keys = [for (key in values.keys()) key];
-		keys.sort(Reflect.compare);
-		output.count(keys.length);
-		for (key in keys) {
-			var range = values.get(key);
-			output.text(key);
-			output.scalar(range == null ? 0 : range.first);
-			output.scalar(range == null ? 0 : range.end);
-		}
-	}
-
-	static function readOptionalSubtrees(input:QueryStoreReader):Null<Map<String, {final first:Int;
-	final end:Int;
-	}>> {
-		if (!input.flag())
-			return null;
-		var result:Map<String, {final first:Int;
+	/** Sets what `encodeClasses` wrote in `ir`. */
+	static function decodeClasses(bytes:Bytes, ir:IrProgram):Void {
+		var input = new BytesInput(bytes);
+		input.bigEndian = false;
+		var parents:Map<String, String> = [],
+			subtrees:Map<String, {final first:Int;
 		final end:Int;
-		}> = [];
-		for (_ in 0...input.count()) {
-			var key = input.text(), first = input.scalar(), end = input.scalar();
-			result.set(key, {first: first, end: end});
-		}
-		return result;
+		}> = [],
+			created:Map<String, Bool> = [];
+		var hasParents = readRows(input, name -> parents.set(name, readName(input))),
+			hasSubtrees = readRows(input, name -> {
+				var first = input.readInt32(), end = input.readInt32();
+				subtrees.set(name, {first: first, end: end});
+			}),
+				hasCreated = readRows(input, name -> created.set(name, input.readByte() != 0));
+		ir.classIds = {
+			ids: ir.classIds.ids,
+			next: ir.classIds.next,
+			ofProgram: ir.classIds.ofProgram,
+			parents: hasParents ? parents : null,
+			subtrees: hasSubtrees ? subtrees : null
+		};
+		ir.createdClasses = hasCreated ? created : null;
 	}
+
+	/** Writes each name of `rows`, in order, followed by what `row` writes of its value, or that there is no table. */
+	static function writeRows<V>(output:BytesOutput, rows:Null<Map<String, V>>, row:V->Void):Void {
+		if (rows == null) {
+			output.writeInt32(-1);
+			return;
+		}
+		var entries = [for (name => value in rows) {name: name, value: value}];
+		entries.sort((left, right) -> Reflect.compare(left.name, right.name));
+		output.writeInt32(entries.length);
+		for (entry in entries) {
+			writeName(output, entry.name);
+			row(entry.value);
+		}
+	}
+
+	static function readRows(input:BytesInput, row:String->Void):Bool {
+		var count = input.readInt32();
+		for (_ in 0...count)
+			row(readName(input));
+		return count >= 0;
+	}
+
+	static function writeName(output:BytesOutput, name:String):Void {
+		var bytes = Bytes.ofString(name);
+		output.writeInt32(bytes.length);
+		output.write(bytes);
+	}
+
+	static function readName(input:BytesInput):String
+		return input.readString(input.readInt32());
 
 	static function writeStringMap(values:Map<String, String>, output:QueryStoreWriter):Void {
 		var keys = [for (key in values.keys()) key];
@@ -330,15 +379,6 @@ class StoredPipelineSnapshot extends compiler.query.QueryKind.QueryKindBase {
 			result.set(input.text(), true);
 		return result;
 	}
-
-	static function writeOptionalFlagMap(values:Null<Map<String, Bool>>, output:QueryStoreWriter):Void {
-		output.flag(values != null);
-		if (values != null)
-			writeFlagMap(values, output);
-	}
-
-	static function readOptionalFlagMap(input:QueryStoreReader):Null<Map<String, Bool>>
-		return input.flag() ? readFlagMap(input) : null;
 
 	static function writeSymbolSet(values:compiler.core.Symbol.SymbolMap<Bool>, output:QueryStoreWriter):Void {
 		var keys = [for (key in values.keys()) if (values.get(key) == true) key.name()];
@@ -376,7 +416,5 @@ private typedef PendingSnapshot = {
 	final reader:QueryStoreReader;
 	final segment:compiler.ir.codec.IrFunctionTable.IrFunctionSegment;
 	final environment:String;
-	final tablesAt:Int;
-	final factsState:String;
 	final functionsAt:Int;
 }
