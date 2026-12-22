@@ -715,7 +715,8 @@ class IrValueArrayProgramRewrite {
 					cachedObjectCount = program.objects.length;
 					cachedObjectTable = IrObjectTable.ofIndex(IrProgramIndex.of(program));
 				}
-				rewriteIndexed(program, entry.element, pointerBits, target, index, shared.nextSlotNamespace++, scratch,
+				rewriteIndexed(program, entry.element, pointerBits, target, index,
+					shared.allocateSlotNamespace(entry.element), scratch,
 					stageMemos, valueDeclarations, shared, cachedObjectTable, cacheOriginNames, cacheDerivedSlots,
 					cacheSpaceNames);
 			}
@@ -915,8 +916,8 @@ class IrValueArrayProgramRewrite {
 		var scratch = new IrPassScratch();
 		var index = new ValueArrayFunctionIndex([element], scratch.bodyBuilder),
 			shared = ValueArrayProgramState.of(program);
-		rewriteIndexed(program, element, pointerBits, target, index, shared.nextSlotNamespace++, scratch, null, null,
-			shared);
+		rewriteIndexed(program, element, pointerBits, target, index, shared.allocateSlotNamespace(element), scratch,
+			null, null, shared);
 		ensureDynamicNatives(program, shared.nativeNames);
 	}
 
@@ -1548,7 +1549,7 @@ class IrValueArrayRequests {
 
 /** Per-build summary of program functions and natives shared across value-array elements, avoiding repeated O(N) scans. */
 private class ValueArrayProgramState {
-	public var nextSlotNamespace = 0;
+	final nextSlotNamespaceByElement = new Map<String, Int>();
 	/** The enum tag unbox adapters, by symbol, with the type each declares. */
 	public final tagUnboxes = new SymbolMap<IrType>();
 
@@ -1558,6 +1559,12 @@ private class ValueArrayProgramState {
 	public final nativeNames = new SymbolMap<Bool>();
 
 	function new() {}
+
+	public function allocateSlotNamespace(element:IrType):Int {
+		var key = IrTypeIdentity.text(element), namespace = nextSlotNamespaceByElement.get(key) ?? 0;
+		nextSlotNamespaceByElement.set(key, namespace + 1);
+		return namespace;
+	}
 
 	public static function of(program:IrProgram):ValueArrayProgramState {
 		var state = new ValueArrayProgramState();
@@ -1573,9 +1580,10 @@ private class ValueArrayProgramState {
 		if (castTo != null)
 			dynamicCasts.set(fn.symbol.symbolId(), castTo);
 		switch fn.kind {
-			case ValueArraySlot(namespace, _, _):
-				if (namespace >= nextSlotNamespace)
-					nextSlotNamespace = namespace + 1;
+			case ValueArraySlot(namespace, element, _):
+				var key = IrTypeIdentity.text(element), next = nextSlotNamespaceByElement.get(key) ?? 0;
+				if (namespace >= next)
+					nextSlotNamespaceByElement.set(key, namespace + 1);
 			case EnumTagAdapter(type, isBox):
 				if (!isBox)
 					tagUnboxes.set(fn.symbol.symbolId(), type);

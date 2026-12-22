@@ -468,7 +468,7 @@ class RenderNode {
 		var box = layoutBox;
 		if (box == null)
 			return replacedGeometry != null;
-		return box.solver != null;
+		return box.solver != null && (box.attached || box.item != null);
 	}
 
 	/** Whether the last solve laid it out: it is in that solve's tree. */

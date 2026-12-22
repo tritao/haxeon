@@ -2343,7 +2343,11 @@ class IrBodyLowering {
 					return builder.load(TypedLocal.RECEIVER, receiverType);
 			}
 		}
-		return lowerExpr(gen, body, id, builder, localTypes);
+		var value = lowerExpr(gen, body, id, builder, localTypes);
+		return switch value.type {
+			case Nullable(Obj(nameSym)): gen.abiBoundaryCast(builder, value, Obj(nameSym));
+			default: value;
+		};
 	}
 
 	/** A call's operands after its receiver. */
