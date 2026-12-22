@@ -79,10 +79,17 @@ unit that creates it, so the record names the class as their giver: its instance
 (`ProgramUnits.declare`). An edit the demand walk was kept through follows again the created classes of the modules it changed, and
 every specialized owner, and the mark stands while each still gives what it gave first. A field's initializer is a root by its
 declaration alone, which no giver records, so the mark is made afresh when a changed module no longer makes one a root or no longer
-declares a unit of the mark (`lostRoot`). A declaration that adds a unit extends the mark without a record, as a body does, and the
-next edit marks afresh.
+declares a unit of the mark (`lostRoot`).
 
 Adding a field without an initializer to a class 3,000 units use spends 62 ms publishing the program where it spent 173 ms.
+
+**2e. The program's units go on with what an edit adds (done).** An extension that adds units notes what gave each new edge first, in
+a record over the last one (`EdgeGivers.base`), so the next edit still knows every reason. As in a marking afresh, a unit that only
+its own build has as a root, because it typed it, is followed last, and the record goes when that finds more. A new library body is
+one of those: only the demand walk tells whether it stays. The demand walk itself keeps no record of a function an edit added, so the
+declaration edit after one still walks whole and marks afresh.
+
+A field added after one with an initializer publishes in 62 ms where it took 226 ms, at 3,000 units.
 
 **3. The walks over IR go on with what an edit adds (done).** A walk hands `IrWalkMemo` a function that goes on from where it ended
 (`end`). When a program only adds to what the walk read, the memo calls it with what is new (`IrWalkGrowth`): the functions and classes

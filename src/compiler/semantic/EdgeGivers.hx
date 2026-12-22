@@ -11,6 +11,10 @@ package compiler.semantic;
  * a name is read in. The giver `""` stands for a root that only an edit that makes the walk start afresh changes: its edges are
  * taken, so that no function counts as giving them first, but not listed. A walk that follows declarations names them as givers
  * too, and tells which of them it followed (`types`, `statics`). Made by one walk (`done`), never written after.
+ *
+ * A walk that only adds to what another reached makes a record over that one's (`base`), of the edges none gave before: what it
+ * reached has its reason in what the first record's walk reached or in what this one did before, so the induction goes on. A
+ * record stands on one made afresh, never on another: it takes in what that one adds (`done`).
  */
 class EdgeGivers {
 	/** What the walk reached, each of which it followed: the walk's own set. */
@@ -24,14 +28,23 @@ class EdgeGivers {
 
 	public final statics:Map<String, Bool> = [];
 
+	/** The record made afresh that this one adds to, or null for one made afresh. */
+	public final base:Null<EdgeGivers>;
+
+	/** The record this one was made over, whose own part joins this one when the walk ends; null once it has. */
+	var over:Null<EdgeGivers>;
+
 	/** While the walk records, by context, the subjects of the edges taken. */
 	var taken:Null<Map<String, Map<String, Bool>>> = [];
 
 	/** By giver, the edges it gave first, context and subject in turn. */
 	final firsts:Map<String, Array<String>> = [];
 
-	public function new(reached:Map<String, Bool>)
+	public function new(reached:Map<String, Bool>, ?over:EdgeGivers) {
 		this.reached = reached;
+		this.over = over;
+		base = over == null ? null : over.base ?? over;
+	}
 
 	/** Notes that `giver` gives the edge of `subject` in `context`; whether none gave it before, so the walk follows it now. */
 	public function take(context:String, subject:String, giver:String):Bool {
@@ -57,19 +70,47 @@ class EdgeGivers {
 		return true;
 	}
 
-	/** Ends the walk's record, which lets go of what it took. */
+	/** Ends the walk's record, which lets go of what it took and takes in what the one it was made over adds to `base`. */
 	public function done():EdgeGivers {
 		taken = null;
+		var before = over;
+		over = null;
+		if (before != null && before != base) {
+			for (name in before.reached.keys())
+				reached.set(name, true);
+			for (name in before.types.keys())
+				types.set(name, true);
+			for (name in before.statics.keys())
+				statics.set(name, true);
+			for (giver => list in before.firsts) {
+				var mine = firsts.get(giver);
+				firsts.set(giver, mine == null ? list : list.concat(mine));
+			}
+		}
 		return this;
 	}
 
 	/** Whether the walk followed `giver`, so that the record holds the edges it gave first. */
-	public inline function followed(giver:String):Bool
-		return reached.exists(giver);
+	public function followed(giver:String):Bool
+		return reached.exists(giver) || base != null && base.reached.exists(giver);
+
+	/** Whether the walk followed the declaration of the type `name`. */
+	public function followedType(name:String):Bool
+		return types.exists(name) || base != null && base.types.exists(name);
+
+	/** The types whose declarations the walk followed. */
+	public function typeNames():Array<String> {
+		var names = [for (name in types.keys()) name];
+		if (base != null)
+			for (name in base.types.keys())
+				if (!types.exists(name))
+					names.push(name);
+		return names;
+	}
 
 	/** Whether `giver` gave an edge first, which `keeps` then checks it still gives. */
-	public inline function gaveFirst(giver:String):Bool
-		return firsts.exists(giver);
+	public function gaveFirst(giver:String):Bool
+		return firsts.exists(giver) || base != null && base.firsts.exists(giver);
 
 	/** Whether `giver` still gives each edge it gave first, `gives` telling whether it gives an edge, by its context and subject. */
 	public function keeps(giver:String, gives:(String, String) -> Bool):Bool {
@@ -82,6 +123,6 @@ class EdgeGivers {
 				index += 2;
 			}
 		}
-		return true;
+		return base == null || base.keeps(giver, gives);
 	}
 }

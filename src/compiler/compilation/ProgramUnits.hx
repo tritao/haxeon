@@ -37,8 +37,8 @@ class ProgramUnitsMark {
 	public final unitNotes:Map<String, Array<String>>;
 
 	/**
-	 * What gave each edge first in the marking afresh this mark comes from, while the builds since only followed units again
-	 * (`ProgramUnits.extended`); null when an extension added units, whose reasons it does not hold.
+	 * What gave each edge first in the marking afresh this mark comes from, and in the extensions since that added units; null when
+	 * one added a unit that only its own build has a reason for (`ProgramUnits.extended`).
 	 */
 	public final givers:Null<EdgeGivers>;
 
@@ -226,7 +226,10 @@ class ProgramUnits {
 	var typedClassesByName:Null<Map<String, compiler.types.TypedAst.TypedClass>> = null;
 	final created:Map<String, Bool> = [];
 
-	/** What gave each edge first, which a marking afresh notes; null for one that does not, and for an extension. */
+	/**
+	 * What gave each edge first, which a marking afresh notes, and an extension of a mark that holds it, of the edges it adds; null
+	 * for one that does not.
+	 */
 	final recording:Null<EdgeGivers>;
 
 	/** The unit whose edges are being followed, or the created class (`DECLARED`); `""` for a root. */
@@ -257,7 +260,7 @@ class ProgramUnits {
 	function new(build:ProgramUnitsBuild, last:Null<ProgramUnitsMark>, builtMap:Map<String, Bool>,
 			reach:Null<Map<String, Bool>>, records:Bool) {
 		this.build = build;
-		recording = records ? new EdgeGivers(visited) : null;
+		recording = records ? new EdgeGivers(visited, last == null ? null : last.givers) : null;
 		modules = build.session.modules;
 		facts = build.session.declarationFacts;
 		baseBuiltSet = builtMap;
@@ -333,14 +336,24 @@ class ProgramUnits {
 
 	/**
 	 * The last mark with what this build adds, once `lost` found the build cannot have taken a unit out of it. The new roots are
-	 * what the build typed and recorded, and the specialized owners and set-up units the last build did not have.
+	 * what the build typed and recorded, and the specialized owners and set-up units the last build did not have. As in a marking
+	 * afresh, what only this build has as a root (`lastingRoot`) is followed last, and the record goes when that finds more.
 	 */
 	static function extended(build:ProgramUnitsBuild, last:ProgramUnitsMark,
 			builtMap:Map<String, Bool>):Null<ProgramUnitsMark> {
-		var marker = new ProgramUnits(build, last, builtMap, null, false);
-		marker.markTyped();
+		var marker = new ProgramUnits(build, last, builtMap, null, last.givers != null);
+		var facts = marker.facts, passing:Array<{name:String, state:Null<ModuleState>}> = [];
+		function added(name:String, state:Null<ModuleState>):Void
+			if (marker.lastingRoot(name, state))
+				marker.live(name, state);
+			else
+				passing.push({name: name, state: state});
+		for (name in build.typedByName.keys())
+			if (last.has(name))
+				marker.live(name, null, true);
+			else
+				added(name, marker.holderOf(name, null));
 		marker.markLastingRoots();
-		var facts = marker.facts;
 		// A record written in this build that gained a `Unit` read (or an edited field initializer) is followed though
 		// the last mark has its unit.
 		facts.forEachOpenWrite((id, before) -> {
@@ -348,8 +361,11 @@ class ProgramUnits {
 			if (record == null || !marker.hasModule(record.module))
 				return;
 			var name = facts.name(id);
-			if (!last.hasId(id))
-				marker.markIfRoot(name, marker.modules.get(record.module));
+			if (!last.hasId(id)) {
+				var state = marker.modules.get(record.module);
+				if (root(build, name, state, null, marker.typedClassOf))
+					added(name, state);
+			}
 			// With what gave each edge first, a record that lost a read is followed again too, to check it gave none of them first.
 			else if (!sameReads(cast before, record)
 				&& (last.givers != null || gainedUnitRead(facts, cast before, record))
@@ -377,7 +393,23 @@ class ProgramUnits {
 			}
 		marker.declareAgain();
 		marker.run();
-		return marker.keptFirsts ? marker.made(true) : null;
+		var visits = marker.visits;
+		for (unit in passing)
+			marker.live(unit.name, unit.state);
+		marker.run();
+		return marker.keptFirsts ? marker.made(marker.visits == visits) : null;
+	}
+
+	/**
+	 * Whether unit `name`, which an extension adds, is a root of the next builds too, as `root` tells it: a library body is one only
+	 * while the program reaches it, which an extension that does not know what it reaches cannot tell.
+	 */
+	function lastingRoot(name:String, state:Null<ModuleState>):Bool {
+		var known = build.knownReach;
+		return root(build, name, state, known, typedClassOf)
+			&& (known != null || state == null || !state.packageCode
+			|| compiler.semantic.GeneratedNames.isSpecialization(name)
+			|| compiler.semantic.InitializerUnit.ownerClass(name) != null);
 	}
 
 	/**
@@ -594,8 +626,8 @@ class ProgramUnits {
 	}
 
 	/**
-	 * The mark this marking found, with what gave each edge first when `recorded` holds: the record this marking made, or the last
-	 * mark's when this one extends it with no unit it did not have.
+	 * The mark this marking found, with what gave each edge first: the last mark's record when this one extends it with no unit it did
+	 * not have, else the one this marking made when `recorded` holds.
 	 */
 	function made(recorded:Bool):ProgramUnitsMark {
 		var prev = last;
@@ -605,8 +637,8 @@ class ProgramUnits {
 			&& sameSetUp(prev.setUp, build.setUp))
 			return prev;
 		var record = recording;
-		var givers = !recorded ? null : record != null ? record.done() : prev != null
-			&& added.length == 0 ? prev.givers : null;
+		var givers = prev != null && added.length == 0 ? prev.givers : recorded
+			&& record != null ? record.done() : null;
 		joined.sort(Reflect.compare);
 		var setUp = build.setUp;
 		var nextBuilt = joined.length == 0
@@ -642,7 +674,7 @@ class ProgramUnits {
 	function markTyped():Void {
 		if (reach == null) {
 			for (name in build.typedByName.keys())
-				live(name, null, last != null);
+				live(name, null);
 		} else {
 			for (name in build.typedByName.keys())
 				markIfRoot(name, holderOf(name, null));
@@ -775,12 +807,12 @@ class ProgramUnits {
 		givesClasses = null;
 		var current:Null<String> = name, seen = 0;
 		while (current != null) {
-			if (recording != null)
+			if (recording != null && !recorded(CLASSES, current))
 				recording.take(CLASSES, current, giving);
 			if (created.exists(current) || seen++ >= 64)
 				break;
 			created.set(current, true);
-			if (recording != null)
+			if (recording != null && !recorded(CLASSES, current))
 				recording.types.set(current, true);
 			giving = DECLARED + current;
 			current = declare(current);
@@ -828,7 +860,7 @@ class ProgramUnits {
 			for (declaration in canonical.classes)
 				changed.set(declaration.name, true);
 		}
-		for (name in held.types.keys())
+		for (name in held.typeNames())
 			if (changed.exists(name) || compiler.semantic.GeneratedNames.isOwnerSpecialization(name)) {
 				givesUnits = [];
 				givesClasses = [];
@@ -839,6 +871,12 @@ class ProgramUnits {
 					create(base);
 				checkFirsts(held, DECLARED + name);
 			}
+	}
+
+	/** Whether the last mark's record has the edge of `subject`, which something gave first then. */
+	function recorded(context:String, subject:String):Bool {
+		var held = last == null ? null : last.givers;
+		return held != null && (context == CLASSES ? held.followedType(subject) : held.followed(subject));
 	}
 
 	/** Ends following `giver` again: whether it still gives each edge it gave first in `held` joins `keptFirsts`. */
@@ -859,7 +897,7 @@ class ProgramUnits {
 	 */
 	function live(name:String, holder:Null<ModuleState>, again = false):Void {
 		var givers = recording, units = givesUnits;
-		if (givers != null)
+		if (givers != null && !recorded(UNITS, name))
 			givers.take(UNITS, name, giving);
 		if (units != null)
 			units.set(name, true);

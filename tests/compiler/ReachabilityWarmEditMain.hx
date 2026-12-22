@@ -437,7 +437,7 @@ class ReachabilityWarmEditMain {
 			session = newCompiler(files, check);
 		session.compile("Main");
 		var scope = session.sessionScope;
-		function edited(label:String, path:String, text:String, holds:Null<Bool>):Void {
+		function edited(label:String, path:String, text:String, expected:MarkExpected):Void {
 			var before = scope.programUnits?.givers;
 			files.set(path, text);
 			session.update(path, text);
@@ -446,26 +446,54 @@ class ReachabilityWarmEditMain {
 			if (warm.compare(fresh) != 0)
 				throw '$label: the warm module differs from a fresh one';
 			var after = scope.programUnits?.givers;
-			if (holds != null && (before != null && after == before) != holds)
-				throw '$label${check ? ", checked" : ""}: the mark of the program\'s units was ${holds ? "made afresh" : "kept"}';
+			if (before == null || after == null)
+				throw '$label: the mark holds no record of what gave each edge first';
+			var made = after == before ? Same : (after.base ?? after) == (before.base ?? before) ? Extended : Afresh;
+			if (made != expected)
+				throw '$label${check ? ", checked" : ""}: the mark\'s record is $made, not $expected';
 		}
-		var noted = StringTools.replace(plain, "public var x:Int;", "public var x:Int; public var note:Null<String>;");
-		edited("a field", "Item.hx", noted, true);
-		edited("the field gone", "Item.hx", plain, true);
-		edited("a method", "Item.hx", StringTools.replace(plain, "return x * 2; }",
-			"return x * 2; public function thrice():Int return x * 3; }"), null);
-		edited("the method gone", "Item.hx", plain, false);
+		function item(from:String, to:String):String
+			return StringTools.replace(plain, from, to);
+		var noted = item("public var x:Int;", "public var x:Int; public var note:Null<String>;"),
+			thrice = "return x * 2; public function thrice():Int return x * 3; }",
+			main = files.get("Main.hx") ?? "";
+		edited("a field", "Item.hx", noted, Same);
+		edited("the field gone", "Item.hx", plain, Same);
+		edited("a method", "Item.hx", item("return x * 2; }", thrice), Extended);
+		// The demand walk holds no record of a function an edit added, so the next declaration edit walks whole.
+		edited("a field with the method", "Item.hx",
+			StringTools.replace(noted, "return x * 2; }", thrice), Afresh);
+		edited("a second method", "Item.hx",
+			StringTools.replace(noted, "return x * 2; }",
+			"return x * 2; public function thrice():Int return x * 3; public function four():Int return 4; }"),
+			Extended);
+		edited("the first added method gone", "Item.hx",
+			item("return x * 2; }", "return x * 2; public function four():Int return 4; }"), Afresh);
+		edited("the methods gone", "Item.hx", plain, Afresh);
 		edited("a static field with an initializer", "Item.hx",
-			StringTools.replace(plain, "public var x:Int;", "public var x:Int; static var made:Int = 7;"), null);
-		edited("the static field gone", "Item.hx", plain, false);
+			item("public var x:Int;", "public var x:Int; static var made:Int = 7;"), Extended);
+		edited("a field with the static one", "Item.hx",
+			item("public var x:Int;", "public var x:Int; static var made:Int = 7; public var note:Null<String>;"),
+			Same);
+		edited("the static fields gone", "Item.hx", plain, Afresh);
 		edited("a field with an initializer", "Item.hx",
-			StringTools.replace(plain, "public var x:Int;", "public var x:Int; var made:Int = 7;"), null);
+			item("public var x:Int;", "public var x:Int; var made:Int = 7;"), Extended);
 		edited("the initializer gone", "Item.hx",
-			StringTools.replace(plain, "public var x:Int;", "public var x:Int; var made:Null<Int>;"), false);
-		edited("the field without it gone", "Item.hx", plain, true);
+			item("public var x:Int;", "public var x:Int; var made:Null<Int>;"), Afresh);
+		edited("the field without it gone", "Item.hx", plain, Same);
+		// What an extension added is taken out again when what gave it first in the extension no longer does.
+		files.set("Gen.hx", "class Gen { @:generic public static function twice<T>(x:T):Array<T> return [x, x]; }");
+		session.update("Gen.hx", files.get("Gen.hx") ?? "");
+		edited("a specialization", "Main.hx", StringTools.replace(main, "item.twice()", 'Gen.twice("a").length'),
+			Afresh);
+		edited("a second specialization", "Main.hx",
+			StringTools.replace(main, "item.twice()", 'Gen.twice("a").length + Gen.twice(1.5).length'), Extended);
+		edited("the second gone", "Main.hx", StringTools.replace(main, "item.twice()", 'Gen.twice("a").length'),
+			Afresh);
+		edited("the first gone", "Main.hx", main, Afresh);
 		edited("another base", "Item.hx",
-			StringTools.replace(plain, "return x * 2; }", "return x * 2; public function name():Int return 5; }")
-			.split(" extends Base").join("").split("super(); ").join(""), false);
+			item("return x * 2; }", "return x * 2; public function name():Int return 5; }")
+			.split(" extends Base").join("").split("super(); ").join(""), Afresh);
 	}
 
 	static function newCompiler(files:Map<String, String>, check:Bool):Compiler {
@@ -478,6 +506,18 @@ class ReachabilityWarmEditMain {
 			session.update(path, text);
 		return session;
 	}
+}
+
+/** What a warm build's mark of the program's units holds of what gave each edge first (`EdgeGivers`). */
+enum MarkExpected {
+	/** The last mark's record. */
+	Same;
+
+	/** The last mark's record with what the build added. */
+	Extended;
+
+	/** A record made afresh. */
+	Afresh;
 }
 
 /** Whether a warm build keeps the verifier's prepared program, preparing the functions that joined and left, or prepares it again. */
