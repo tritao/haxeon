@@ -112,6 +112,10 @@ class IrStageFacts extends QueryKindBase {
 	final runsBefore:Array<Int> = [];
 
 	final free:Array<Int> = [];
+
+	/** What the store's last segment lacks of the facts' names (`save`). */
+	final storedKeys = new compiler.query.StoredKeys();
+
 	var lastRun = 0;
 
 	/** The last revision a fact was read or verified at: a sweep leaves the kind alone when no build used it since. */
@@ -162,6 +166,9 @@ class IrStageFacts extends QueryKindBase {
 	}
 
 	override function supportsLazyLoad():Bool
+		return true;
+
+	override function keysFollowEarlierSegments():Bool
 		return true;
 
 	override function requiredTable():Null<compiler.query.QueryStore.QueryObjectTable>
@@ -311,6 +318,7 @@ class IrStageFacts extends QueryKindBase {
 			changes[made] = 0;
 			readerHead[made] = 0;
 			noteObjectsRead(made, null);
+			storedKeys.note(made);
 		}
 		spaceFacts[space].push(made);
 		liveCount++;
@@ -684,7 +692,7 @@ class IrStageFacts extends QueryKindBase {
 	}
 
 	/**
-	 * Writes every fact's name, then the facts that changed after revision `since` with their values, then the texts numbered since
+	 * Writes the facts' names (`StoredKeys`), then the facts that changed after revision `since` with their values, then the texts numbered since
 	 * the last segment (all of them for a whole store, `since` 0).
 	 */
 	override function save(output:compiler.query.QueryStore.QueryStoreWriter, since:Int):Void {
@@ -695,20 +703,14 @@ class IrStageFacts extends QueryKindBase {
 		output.int(spaceNames.length);
 		for (name in spaceNames)
 			output.text(name);
-		output.int(spaceOf.length);
-		var written = [];
-		for (id in 0...spaceOf.length) {
-			if (spaceOf[id] < 0 || verifiedAt[id] == 0 && changes[id] == 0) {
-				output.int(0);
-				continue;
-			}
-			output.int(1);
-			output.int(spaceOf[id]);
-			output.int(kinds[id]);
-			output.text(keys[id]);
-			if (changes[id] > since)
-				written.push(id);
+		if (since == 0 || !storedKeys.writeChanges(output, spaceOf.length, id -> writeName(id, output))) {
+			output.int(compiler.query.QueryStoreFormat.QueryStoreFormat.KEYS_SPARSE);
+			output.int(spaceOf.length);
+			for (id in 0...spaceOf.length)
+				writeName(id, output);
+			storedKeys.wrote(spaceOf.length);
 		}
+		var written = [for (id in 0...spaceOf.length) if (spaceOf[id] >= 0 && changes[id] > since) id];
 		output.int(written.length);
 		for (id in written) {
 			output.int(id);
@@ -724,6 +726,16 @@ class IrStageFacts extends QueryKindBase {
 		output.int(lastInterned);
 		interned.write(output, since == 0 ? 0 : internedSaved);
 		internedSaved = lastInterned;
+	}
+
+	/** Writes the space, the kind and the key of fact `id`, or that it was dropped. */
+	function writeName(id:Int, output:compiler.query.QueryStore.QueryStoreWriter):Void {
+		output.flag(spaceOf[id] >= 0);
+		if (spaceOf[id] < 0)
+			return;
+		output.int(spaceOf[id]);
+		output.int(kinds[id]);
+		output.text(keys[id]);
 	}
 
 	/**
@@ -746,20 +758,31 @@ class IrStageFacts extends QueryKindBase {
 		if (spaceCount < 0 || spaceCount > QueryRead.KEY_MASK + 1)
 			throw new compiler.core.InternalError("invalid fact space count in query store");
 		var loadedSpaces = [for (_ in 0...spaceCount) spaceFor(input.text())];
-		var count = input.int();
+		var form = input.int(), count = input.int();
 		if (count < 0 || count > QueryRead.KEY_MASK + 1)
 			throw new compiler.core.InternalError("invalid fact count in query store");
-		// Each segment repeats the key table. rawId grows these columns for new IDs
-		// beyond the segment's count when earlier segments hold additional facts.
 		if (count > verifiedAt.length) {
 			QueryRead.extend(verifiedAt, count);
 			QueryRead.extend(changes, count);
 		}
+		function space():Int {
+			var index = input.int();
+			if (index < 0 || index >= loadedSpaces.length)
+				throw new compiler.core.InternalError("invalid fact key in query store");
+			return loadedSpaces[index];
+		}
+		if (form == compiler.query.QueryStoreFormat.QueryStoreFormat.KEYS_CHANGED) {
+			loadedIds = compiler.query.StoredKeys.readChanges(input, loadedIds, count, () -> {
+				var of = space(), kind = input.count();
+				rawId(of, kind, input.text());
+			});
+			loadedMemosAt = input.tell();
+			return;
+		}
 		var result:Array<Int> = [];
 		result.resize(count);
 		if (keys.length == 0 && free.length == 0) {
-			// Restoring the first segment appends one row per live key. Reserve the upper bound
-			// without creating entries for holes or charging later segments for existing keys.
+			// The first segment's facts take the ids they had, so the next segment this process writes has few to name.
 			spaceOf.reserve(count);
 			kinds.reserve(count);
 			keys.reserve(count);
@@ -767,43 +790,31 @@ class IrStageFacts extends QueryKindBase {
 			computedIn.reserve(count);
 			readerHead.reserve(count);
 			versionValued.reserve(count);
-			for (space in loadedSpaces)
-				spaceIndexed[space] = false;
-			for (i in 0...count) {
-				if (input.int() == 0)
-					result[i] = -1;
-				else {
-					var spaceIdx = input.int(), kind = input.int(), key = input.text();
-					if (spaceIdx < 0 || spaceIdx >= loadedSpaces.length || kind < 0)
-						throw new compiler.core.InternalError("invalid fact key in query store");
-					var space = loadedSpaces[spaceIdx], made = keys.length;
-					spaceOf.push(space);
-					kinds.push(kind);
-					keys.push(key);
-					values.push(0);
-					computedIn.push(0);
-					readerHead.push(0);
-					versionValued.push(false);
-					spaceFacts[space].push(made);
+			for (loaded in loadedSpaces)
+				spaceIndexed[loaded] = false;
+			for (id in 0...count) {
+				var held = input.flag(), of = held ? space() : -1;
+				spaceOf.push(of);
+				kinds.push(held ? input.count() : 0);
+				keys.push(held ? input.text() : "");
+				values.push(0);
+				computedIn.push(0);
+				readerHead.push(0);
+				versionValued.push(false);
+				result[id] = held ? id : -1;
+				if (held) {
+					spaceFacts[of].push(id);
 					liveCount++;
-					result[i] = made;
-				}
+				} else
+					free.push(id);
 			}
-		} else {
-			for (i in 0...count) {
-				if (input.int() == 0)
-					result[i] = -1;
-				else {
-					var spaceIdx = input.int(), kind = input.int(), key = input.text();
-					if (spaceIdx < 0 || spaceIdx >= loadedSpaces.length || kind < 0)
-						throw new compiler.core.InternalError("invalid fact key in query store");
-					// Unchanged slots need no index. Holes and reused slots can change the mapping.
-					var space = loadedSpaces[spaceIdx];
-					result[i] = i < keys.length && spaceOf[i] == space && kinds[i] == kind && keys[i] == key
-						? i : rawId(space, kind, key);
-				}
-			}
-		}
+		} else
+			for (id in 0...count)
+				if (input.flag()) {
+					var of = space(), kind = input.count();
+					result[id] = rawId(of, kind, input.text());
+				} else
+					result[id] = -1;
 		loadedIds = result;
 		loadedMemosAt = input.tell();
 	}
@@ -854,6 +865,9 @@ class IrStageFacts extends QueryKindBase {
 			lastInterned = last;
 		internedSaved = lastInterned;
 	}
+
+	override function finishLoad():Void
+		storedKeys.follow(loadedIds, spaceOf, spaceOf.length);
 
 	override function endSegment():Void
 		loadedIds = [];
@@ -920,6 +934,7 @@ class IrStageFacts extends QueryKindBase {
 			verifiedAt[id] = 0;
 			noteObjectsRead(id, null);
 			free.push(id);
+			storedKeys.note(id);
 			dropped++;
 		}
 		if (dropped > 0) {
