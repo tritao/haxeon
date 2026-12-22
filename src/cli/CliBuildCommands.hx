@@ -133,20 +133,22 @@ class CliBuildCommands {
 			projectConfigPath = testProject(projectConfigPath);
 		if (program == null && !FileSystem.exists(projectConfigPath))
 			throw new UsageError('Project file not found: $projectConfigPath (run "haxeon create . --template console" to create one)');
-		var requestedTarget:Null<Target> = options.target == null ? null : CliBuildOptions.parseTarget(options.target);
+		var requestedTarget:Null<Target> = options.target == null ? null : CliBuildOptions.parseTarget(options.target),
+			requireNativeInputs = command != Check && command != Doc;
 		// A checkout whose compiler built ahead of time is stale says so once, unless the build prints no progress.
 		AotCompiler.announceStale = !options.quiet && !options.plan && options.verbosity.atLeast(Verbosity.Minimal);
 		function resolveProject():ResolvedProject {
 			var currentProgram = program;
 			var resolved = currentProgram != null ? ProjectDiscovery.resolve(projectConfigPath, requestedTarget, false,
-				currentProgram.manifest) : Cli.discoverProject(projectConfigPath, requestedTarget);
+				currentProgram.manifest, requireNativeInputs) : Cli.discoverProject(projectConfigPath,
+				requestedTarget, requireNativeInputs);
 			// A build a debugger attaches to keeps every function, so each can take a breakpoint and be stepped into.
 			if (options.noInline || options.debugPort != null)
 				resolved = ProjectDiscovery.resolve(projectConfigPath, requestedTarget, false,
-					resolved.manifest.withInlining(false));
+					resolved.manifest.withInlining(false), requireNativeInputs);
 			if (options.compatHaxe != null)
 				resolved = ProjectDiscovery.resolve(projectConfigPath, requestedTarget, false,
-					resolved.manifest.withCompatHaxe(options.compatHaxe));
+					resolved.manifest.withCompatHaxe(options.compatHaxe), requireNativeInputs);
 			if (options.buildDirectory != null)
 				resolved = resolved.withBuildDirectory(options.buildDirectory);
 			// A tests project that names no entry runs the functions its sources mark @:test, from an entry written for them.
@@ -155,7 +157,7 @@ class CliBuildCommands {
 				var root = TestEntry.write(resolved, Path.join([resolved.buildDirectory, "test-entry"]),
 					options.defines, testTarget, testTarget.isWasm() ? wasmTestFilter(options.runtimeArguments) : "");
 				resolved = ProjectDiscovery.resolve(projectConfigPath, requestedTarget, false,
-					resolved.manifest.withGeneratedEntry(TestEntry.MODULE, root));
+					resolved.manifest.withGeneratedEntry(TestEntry.MODULE, root), requireNativeInputs);
 				if (options.buildDirectory != null)
 					resolved = resolved.withBuildDirectory(options.buildDirectory);
 			}

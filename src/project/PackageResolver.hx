@@ -26,10 +26,12 @@ class PackageResolver {
 	 * The project of the manifest at `manifestPath`, or of `program`, a root manifest made in memory (`PackageManifest.program`):
 	 * then `manifestPath` only places it, in the directory that must exist, and no file is read for it. `locked` follows
 	 * `lockfile`, whose graph the result must match; a registry entry whose version is gone (an upgraded SDK no longer has it)
-	 * or out of the manifest's range is picked again within the range, unless `strict` (`--locked`).
+	 * or out of the manifest's range is picked again within the range, unless `strict` (`--locked`). When `requireNativeInputs`
+	 * is `false` (used by `haxeon check`, `haxeon doc` and `haxeon workspace check`), native build inputs under `[native]` are
+	 * normalized without requiring them to exist on disk; Haxe sources, generators and FFI files are still validated.
 	 */
 	public function resolve(manifestPath:String, ?lockfile:PackageLockfile, locked:Bool = false, ?target:Target,
-			?program:PackageManifest, strict:Bool = false):ResolvedProject {
+			?program:PackageManifest, strict:Bool = false, requireNativeInputs:Bool = true):ResolvedProject {
 		if (locked && lockfile == null)
 			throw new InternalError("haxeon.lock is required for --locked resolution");
 		var absoluteManifest = program != null ? Path.join([
@@ -117,29 +119,31 @@ class PackageResolver {
 				ffiAudits:Array<ResolvedFfiAudit> = [];
 			var native = manifest.native;
 			if (native != null) {
-				nativeSources = resolveFiles(resolvedRoot, native.sources, manifest.packageName,
-					"native source");
-				includeDirs = [
+				nativeSources = requireNativeInputs ? resolveFiles(resolvedRoot, native.sources, manifest.packageName,
+					"native source") : resolveOptionalPaths(resolvedRoot, native.sources);
+				includeDirs = requireNativeInputs ? [
 					for (includeDir in native.includeDirs)
 						resolveDirectory(resolvedRoot, includeDir, "native include directory", manifest.packageName)
-				];
+				] : resolveOptionalPaths(resolvedRoot, native.includeDirs);
 				var cmake = native.cmake;
 				if (cmake != null) {
-					resolveDirectory(resolvedRoot, cmake.source, "native CMake source directory",
-						manifest.packageName);
-					nativeCMakeInputs = [
+					if (requireNativeInputs)
+						resolveDirectory(resolvedRoot, cmake.source, "native CMake source directory",
+							manifest.packageName);
+					nativeCMakeInputs = requireNativeInputs ? [
 						for (input in cmake.inputs)
 							resolveInput(resolvedRoot, input, "native CMake input", manifest.packageName)
-					];
+					] : resolveOptionalPaths(resolvedRoot, cmake.inputs);
 				}
 				var cargo = native.cargo;
 				if (cargo != null) {
-					nativeCargoManifest = resolveFiles(resolvedRoot, [cargo.manifest], manifest.packageName,
-						"native Cargo manifest")[0];
-					nativeCargoInputs = [
+					nativeCargoManifest = requireNativeInputs ? resolveFiles(resolvedRoot, [cargo.manifest],
+						manifest.packageName, "native Cargo manifest")[0]
+						: resolveOptionalPath(resolvedRoot, cargo.manifest);
+					nativeCargoInputs = requireNativeInputs ? [
 						for (input in cargo.inputs)
 							resolveInput(resolvedRoot, input, "native Cargo input", manifest.packageName)
-					];
+					] : resolveOptionalPaths(resolvedRoot, cargo.inputs);
 				}
 			}
 			var ffi = manifest.ffi;
@@ -356,6 +360,17 @@ class PackageResolver {
 		if (!FileSystem.exists(path))
 			throw new InternalError(MissingPath.describe('Package "$packageName" $kind', path));
 		return FileSystem.fullPath(path);
+	}
+
+	static function resolveOptionalPath(root:String, relative:String):String {
+		var path = Path.normalize(Path.isAbsolute(relative) ? relative : Path.join([root, relative]));
+		return FileSystem.exists(path) ? FileSystem.fullPath(path) : path;
+	}
+
+	static function resolveOptionalPaths(root:String, paths:Array<String>):Array<String> {
+		var result = [for (relative in paths) resolveOptionalPath(root, relative)];
+		result.sort(Reflect.compare);
+		return result;
 	}
 
 	/** Every `.hx` file under `sourceRoots`, as full paths, sorted. */

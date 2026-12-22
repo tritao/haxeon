@@ -424,7 +424,8 @@ class CliProjectCommands {
 			throw new InternalError("No workspace projects selected");
 		var checkOnly = subcommand == "check",
 			started = Sys.time() * 1000.0,
-			lowered = WorkspaceBuild.lower(workspace, selected, manifest -> Cli.discoverProject(manifest),
+			lowered = WorkspaceBuild.lower(workspace, selected,
+				manifest -> Cli.discoverProject(manifest, null, !checkOnly),
 				Cli.haxeonHome(), [], checkOnly),
 			elapsed = Sys.time() * 1000.0 - started;
 		if (subcommand != "plan") {

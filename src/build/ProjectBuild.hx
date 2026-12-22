@@ -142,7 +142,7 @@ class ProjectBuild {
 			buildTarget, null,
 			instrument ? project.manifest.instrument : null),
 			plan = BuildPlanner.project(project, BuildIntent.Build, environment.target,
-				nativesFromHost ? NativeArtifactDemand.None : NativeArtifactDemand.Shared,
+				nativesFromHost || scope == Check ? NativeArtifactDemand.None : NativeArtifactDemand.Shared,
 				options.aheadOfTime == true, nativesFromHost, options.consoleProgram == true),
 			lowerStarted = Sys.time() * 1000.0;
 		var execution = PlanLowerer.lower(plan,

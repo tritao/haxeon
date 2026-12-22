@@ -65,9 +65,10 @@ class PlanLowerer {
 					artifactActions.set(artifact.id.key(), [actionId]);
 				}
 			// The packages whose directories under `native/` this plan writes.
-			var nativePackages = new Map<String, Bool>();
+			var nativePackages = new Map<String, Bool>(),
+				skipNative = context.nativesFromHost || context.checkOnly;
 			for (resolvedPackage in project.packages.packages)
-				if (!context.nativesFromHost && (resolvedPackage.nativeSources.length > 0
+				if (!skipNative && (resolvedPackage.nativeSources.length > 0
 					|| (resolvedPackage.manifest.native != null
 					&& (resolvedPackage.manifest.native.cmake != null
 					|| resolvedPackage.manifest.native.cargo != null)))) {
@@ -86,7 +87,7 @@ class PlanLowerer {
 					nativePackages.set(resolvedPackage.name, true);
 				}
 			var prune:Null<ExecutionAction> = null;
-			if (!context.nativesFromHost) {
+			if (!skipNative) {
 				for (artifact in plan.artifacts)
 					if (artifact.id.kind == ArtifactKind.FfiInterface)
 						nativePackages.set(artifact.id.packageId, true);
