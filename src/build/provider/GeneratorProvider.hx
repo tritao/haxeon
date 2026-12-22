@@ -32,6 +32,13 @@ class GeneratorProvider {
 			];
 		if (config.prefix != null)
 			arguments.push(config.prefix);
+		var unitKinds = [for (kind in config.unitTypes.keys()) kind];
+		unitKinds.sort(Reflect.compare);
+		for (kind in unitKinds) {
+			var mapped = config.unitTypes.get(kind);
+			if (mapped != null)
+				arguments.push('--unit-type=$kind=$mapped');
+		}
 		var inputs = [command, generator.inputPath];
 		var cliBytecode = Path.join([HashLinkPath.directory(context.compilerHome), "haxeon-cli.hl"]);
 		if (FileSystem.exists(cliBytecode))

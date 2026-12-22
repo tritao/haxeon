@@ -428,13 +428,16 @@ class GenerateManifest {
 	public final packageName:String;
 	public final name:String;
 	public final prefix:Null<String>;
+	public final unitTypes:Map<String, String>;
 
-	public function new(kind:String, input:String, packageName:String, name:String, ?prefix:String) {
+	public function new(kind:String, input:String, packageName:String, name:String, ?prefix:String,
+			?unitTypes:Map<String, String>) {
 		this.kind = kind;
 		this.input = input;
 		this.packageName = packageName;
 		this.name = name;
 		this.prefix = prefix;
+		this.unitTypes = unitTypes == null ? new Map() : unitTypes;
 	}
 }
 
@@ -857,8 +860,9 @@ class PackageManifest {
 			if (table == null)
 				throw new UsageError('$context must be a table');
 			for (key in table.keys())
-				if (key != "kind" && key != "input" && key != "package" && key != "name" && key != "prefix")
-					throw new UsageError('$context has unknown setting "$key" (known: kind, input, package, name, prefix)');
+				if (key != "kind" && key != "input" && key != "package" && key != "name" && key != "prefix"
+					&& key != "unitTypes")
+					throw new UsageError('$context has unknown setting "$key" (known: kind, input, package, name, prefix, unitTypes)');
 			var kind = try table.requiredString("kind") catch (error:InternalError) {
 				throw new UsageError(error.message);
 			};
@@ -883,6 +887,22 @@ class PackageManifest {
 			};
 			if (prefix != null && !~/^[A-Z][A-Za-z0-9_]*$/.match(prefix))
 				throw new UsageError('$context "prefix" must be a valid uppercase Haxe identifier prefix, not "$prefix"');
+			var unitTypes = new Map<String, String>();
+			var rawUnits = try table.optionalObject("unitTypes", context) catch (error:InternalError) {
+				throw new UsageError(error.message);
+			};
+			if (rawUnits != null) {
+				for (unitKind in rawUnits.keys()) {
+					if (!~/^[A-Za-z_][A-Za-z0-9_]*$/.match(unitKind))
+						throw new UsageError('$context "unitTypes" key "$unitKind" must be a valid quantity kind identifier');
+					var unitType = try rawUnits.requiredString(unitKind) catch (error:InternalError) {
+						throw new UsageError(error.message);
+					};
+					if (!~/^(?:[a-z][a-z0-9_]*\.)*[A-Z][A-Za-z0-9_]*$/.match(unitType))
+						throw new UsageError('$context "unitTypes.$unitKind" must be a valid Haxe type path, not "$unitType"');
+					unitTypes.set(unitKind, unitType);
+				}
+			}
 			if (seenNames.exists(name))
 				throw new UsageError('$path "generate" declares duplicate generator name "$name"');
 			seenNames.set(name, true);
@@ -890,7 +910,7 @@ class PackageManifest {
 			if (seenOutputs.exists(fullOutput))
 				throw new UsageError('$path "generate" declares duplicate target module "$fullOutput"');
 			seenOutputs.set(fullOutput, true);
-			result.push(new GenerateManifest(kind, input, pkg, name, prefix));
+			result.push(new GenerateManifest(kind, input, pkg, name, prefix, unitTypes));
 		}
 		return result;
 	}

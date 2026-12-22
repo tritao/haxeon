@@ -16,6 +16,22 @@ class Expect {
 		if (actual != expected)
 			TestRun.record('expected $expected, got $actual', location);
 
+	/**
+	 * Expects `actual` to be within `tolerance` of `expected` (`Math.abs(actual - expected) <= tolerance`).
+	 * Non-finite values match only when equal (so matching infinities pass); `NaN` and negative tolerances always fail.
+	 */
+	public static function near(actual:Float, expected:Float, tolerance:Float = 1e-6, ?message:String,
+			?location:SourceLocation):Void {
+		var valid = !Math.isNaN(tolerance) && tolerance >= 0
+			&& !Math.isNaN(actual) && !Math.isNaN(expected)
+			&& (actual == expected || (Math.isFinite(actual) && Math.isFinite(expected)
+			&& Math.abs(actual - expected) <= tolerance));
+		if (!valid) {
+			var detail = 'expected $expected (±$tolerance), got $actual';
+			TestRun.record(message != null ? '$message: $detail' : detail, location);
+		}
+	}
+
 	/** Expects `result` to be `Ok`, and answers its value; a failure writes the error, and answers null. */
 	public static function ok<T, E>(result:Result<T, E>, ?location:SourceLocation):Null<T>
 		return switch result {

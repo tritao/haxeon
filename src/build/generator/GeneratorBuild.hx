@@ -9,15 +9,28 @@ import sys.io.File;
 /** CLI entry point for hermetic `[[generate]]` build-graph actions (`haxeon __generate ...`). */
 class GeneratorBuild {
 	public static function run(args:Array<String>):Int {
-		if (args.length < 6 || args.length > 7)
-			throw new UsageError("Invalid generator request (expected: kind input package name output manifest [prefix])");
-		var kind = args[0],
-			inputPath = args[1],
-			packageName = args[2],
-			className = args[3],
-			outputPath = args[4],
-			manifestPath = args[5],
-			prefix:Null<String> = args.length == 7 && args[6] != "" ? args[6] : null;
+		var positional:Array<String> = [];
+		var unitTypes = new Map<String, String>();
+		for (arg in args) {
+			if (StringTools.startsWith(arg, "--unit-type=")) {
+				var spec = arg.substr("--unit-type=".length);
+				var eq = spec.indexOf("=");
+				if (eq <= 0 || eq == spec.length - 1)
+					throw new UsageError('Invalid --unit-type specification: "$arg"');
+				unitTypes.set(spec.substr(0, eq), spec.substr(eq + 1));
+			} else {
+				positional.push(arg);
+			}
+		}
+		if (positional.length < 6 || positional.length > 7)
+			throw new UsageError("Invalid generator request (expected: kind input package name output manifest [prefix] [--unit-type=kind=type]...)");
+		var kind = positional[0],
+			inputPath = positional[1],
+			packageName = positional[2],
+			className = positional[3],
+			outputPath = positional[4],
+			manifestPath = positional[5],
+			prefix:Null<String> = positional.length == 7 && positional[6] != "" ? positional[6] : null;
 
 		if (!FileSystem.exists(inputPath) || FileSystem.isDirectory(inputPath))
 			throw new UsageError('Generator input file not found: $inputPath');
@@ -25,7 +38,7 @@ class GeneratorBuild {
 		var generated = switch kind {
 			case "hxd-schema":
 				HxdSchemaGenerator.generate(File.getContent(inputPath), Path.withoutDirectory(inputPath),
-					packageName, className, prefix);
+					packageName, className, prefix, unitTypes);
 			default:
 				throw new UsageError('Unsupported generator kind "$kind"');
 		};

@@ -390,6 +390,18 @@ class WorkspaceGeneratorMain {
 			"first [[generate]] entry must preserve kind, input, package, name, and null prefix");
 		expect(valid.generators[1].prefix == "Hxd", "optional prefix must be preserved");
 
+		var withUnits = PackageManifest.parse("haxeon.toml",
+			'version = 1\n[package]\nname = "cad"\n\n[[generate]]\nkind = "hxd-schema"\ninput = "schemas/part.schema.hxd"\npackage = "cad.parametric"\nname = "PartHxdGenerated"\nunitTypes = { length = "materia.units.Metres", angle = "materia.units.Radians" }\n');
+		expect(withUnits.generators[0].unitTypes.get("length") == "materia.units.Metres"
+			&& withUnits.generators[0].unitTypes.get("angle") == "materia.units.Radians",
+			"unitTypes table must parse and preserve mapped physical unit types");
+		expectThrows(() -> PackageManifest.parse("haxeon.toml",
+			'version = 1\n[package]\nname = "cad"\n[[generate]]\nkind = "hxd-schema"\ninput = "a.hxd"\npackage = "cad"\nname = "Gen"\nunitTypes = { length = "not_a_type" }\n'),
+			"invalid unitTypes value must fail validation");
+		expectThrows(() -> PackageManifest.parse("haxeon.toml",
+			'version = 1\n[package]\nname = "cad"\n[[generate]]\nkind = "hxd-schema"\ninput = "a.hxd"\npackage = "cad"\nname = "Gen"\nunitTypes = { "bad-kind" = "units.Metres" }\n'),
+			"invalid unitTypes key must fail validation");
+
 		expectThrows(() -> PackageManifest.parse("haxeon.toml",
 			'version = 1\n[package]\nname = "cad"\n[[generate]]\nkind = "unknown"\ninput = "a.hxd"\npackage = "cad"\nname = "Gen"\n'),
 			"unsupported generator kind must fail validation");
@@ -464,6 +476,34 @@ schema "rig" {
 			"RigHxdGenerated", "Hxd");
 		expect(prefixed.indexOf("struct HxdJointAxis {") >= 0 && prefixed.indexOf("struct HxdRig {") >= 0,
 			"custom prefix must apply directly to every block kind");
+
+		// Typed physical unit mapping mode
+		var unitCode = build.generator.HxdSchemaGenerator.generate(schema, "rig.schema.hxd", "demo.hxd",
+			"RigHxdGenerated", null, [
+				"length" => "materia.units.Metres",
+				"angle" => "demo.hxd.Radians"
+			]);
+		expect(unitCode.indexOf("import materia.units.Metres;") >= 0,
+			"cross-package unitTypes entry must emit an import");
+		expect(unitCode.indexOf("import demo.hxd.Radians;") < 0,
+			"same-package unitTypes entry must not emit a redundant self-import");
+		expect(unitCode.indexOf("import std.schema.Quantity;") < 0,
+			"Quantity must not be imported when every quantity kind is mapped via unitTypes");
+		expect(unitCode.indexOf("public final offset:Metres;") >= 0,
+			"mapped defaulted quantity must emit its typed scalar abstract");
+		expect(unitCode.indexOf("public final limit:Null<Radians>;") >= 0,
+			"mapped optional quantity must emit Null<UnitType>");
+		var partialUnitCode = build.generator.HxdSchemaGenerator.generate(schema, "rig.schema.hxd", "demo.hxd",
+			"RigHxdGenerated", null, ["length" => "materia.units.Metres"]);
+		expect(partialUnitCode.indexOf("import std.schema.Quantity;") >= 0
+			&& partialUnitCode.indexOf("public final offset:Metres;") >= 0
+			&& partialUnitCode.indexOf("public final limit:Null<Quantity>;") >= 0,
+			"unmapped quantity kinds must fall back to Quantity alongside mapped types");
+		expectThrows(() -> build.generator.HxdSchemaGenerator.generate(schema, "rig.schema.hxd", "demo.hxd",
+			"RigHxdGenerated", null, [
+				"length" => "a.Units",
+				"angle" => "b.Units"
+			]), "colliding unitTypes short names must be rejected");
 
 		// Validation errors
 		expectThrows(() -> build.generator.HxdSchemaGenerator

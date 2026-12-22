@@ -63,7 +63,7 @@ class HxdSchemaGenerator {
 
 	/** Parse `schemaSource` and emit a deterministic, strict-null-safe `.hx` module. */
 	public static function generate(schemaSource:String, sourceLabel:String, packageName:String, className:String,
-			?prefix:String):String {
+			?prefix:String, ?unitTypes:Map<String, String>):String {
 		var parsed = parseSchema(schemaSource, sourceLabel);
 		var structNames = new Map<String, String>();
 		var usedStructNames = new Map<String, String>();
@@ -105,6 +105,8 @@ class HxdSchemaGenerator {
 
 		var needsQuantity = false;
 		var needsJsonValue = false;
+		var extraImports = new Map<String, Bool>();
+		var shortToFull = new Map<String, String>();
 		function mapBaseType(schemaType:String):String {
 			if (StringTools.startsWith(schemaType, "List<") && StringTools.endsWith(schemaType, ">"))
 				return "Array<" + mapBaseType(schemaType.substr(5, schemaType.length - 6)) + ">";
@@ -122,8 +124,23 @@ class HxdSchemaGenerator {
 					"JsonValue";
 				default:
 					if (StringTools.startsWith(schemaType, "quantity:") && schemaType.length > 9) {
-						needsQuantity = true;
-						"Quantity";
+						var quantityKind = schemaType.substr(9);
+						var resolvedUnitTypes = unitTypes;
+						var mapped = resolvedUnitTypes == null ? null : resolvedUnitTypes.get(quantityKind);
+						if (mapped != null) {
+							var lastDot = mapped.lastIndexOf(".");
+							var shortName = lastDot >= 0 ? mapped.substr(lastDot + 1) : mapped;
+							var prior = shortToFull.get(shortName);
+							if (prior != null && prior != mapped)
+								throw new UsageError('$sourceLabel: unitTypes "$prior" and "$mapped" collide on short name "$shortName"');
+							shortToFull.set(shortName, mapped);
+							if (lastDot > 0 && mapped.substr(0, lastDot) != packageName)
+								extraImports.set(mapped, true);
+							shortName;
+						} else {
+							needsQuantity = true;
+							"Quantity";
+						}
 					} else
 						throw new UsageError('$sourceLabel: unsupported HXD schema type "$schemaType"');
 			};
@@ -166,6 +183,9 @@ class HxdSchemaGenerator {
 			imports.push("std.json.JsonValue");
 		if (needsQuantity)
 			imports.push("std.schema.Quantity");
+		for (imp in extraImports.keys())
+			if (imports.indexOf(imp) < 0)
+				imports.push(imp);
 		imports.sort(Reflect.compare);
 
 		var out:Array<String> = [];
