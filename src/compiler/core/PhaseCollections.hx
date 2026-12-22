@@ -23,7 +23,10 @@ class PhaseCollections {
 	/** Only compact a server phase once its heap is large enough to matter. */
 	static inline final SERVER_MIN_HEAP_BYTES = 256.0 * MEGABYTE;
 
-	/** On warm server compiles, only compact a phase that allocated at least this much since the previous compaction. */
+	/**
+	 * A server build that starts from what a session or a query store holds only compacts a phase once this much was allocated since
+	 * the previous compaction: it keeps nearly all it holds, so a collection stops it and frees nothing.
+	 */
 	static inline final SERVER_MIN_ALLOC_BYTES = 512.0 * MEGABYTE;
 
 	/** Moving survivors must reclaim at least this much of the heap to repay the second collection. */
@@ -38,7 +41,10 @@ class PhaseCollections {
 	public static function markRequestEnd(allocatedBytes:Float):Void
 		allocatedAtLastServerCheck = allocatedBytes;
 
-	/** Ends phase `name`: collects when `enabled` (`CompileOptions.phaseCollections`), or on a cold/large server phase when `compactWhenLarge`. */
+	/**
+	 * Ends phase `name`: collects when `enabled` (`CompileOptions.phaseCollections`), or on a large server
+	 * phase when `compactWhenLarge`, which a `coldBuild`, one of the whole program from nothing, has more of.
+	 */
 	public static function end(name:String, enabled:Bool, compactWhenLarge:Bool = false, coldBuild:Bool = false):Void {
 		Parallel.releaseWorkers();
 		// The boundary's mark: a census there (`HAXEON_PEAK_CENSUS=ir-end`) is the phase's live data, which the performance guard gates.

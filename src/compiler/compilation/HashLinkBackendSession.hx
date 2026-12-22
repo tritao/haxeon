@@ -306,7 +306,7 @@ class HashLinkBackendSession implements BackendSession {
 		var assembledAt = Sys.time() * 1000.0;
 		PeakProbe.mark("backend-assembled");
 		PhaseCollections.end("backend", context.options.phaseCollections, context.options.keepSession,
-			!context.state.compiledOnce);
+			context.state.buildsFromNothing());
 		var allocationAfterAssembly = AllocationMeter.sample();
 		snapshotCache = attachSourceTexts(context, assembly.module, candidateAssembler.developmentMetadata,
 			manifestPlan, snapshotCache);

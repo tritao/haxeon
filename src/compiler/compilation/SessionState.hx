@@ -116,6 +116,10 @@ class SessionState {
 	public var publishedAbi:Null<RuntimeAbiDescriptor> = null;
 	public var compiledOnce = false;
 
+	/** Whether the build under way makes the whole program: the session's first, with no module restored from a query store. */
+	public function buildsFromNothing():Bool
+		return !compiledOnce && !storedModules.restoredAny();
+
 	/**
 	 * The session's class ids (`IrClassIds`): a class keeps its id while the session lives, so a running module's types and the
 	 * dispatch tables a patch brings agree. A resumed session restores them with the module's identity.
