@@ -39,6 +39,7 @@ private class SlotNameNode {
  * source path separate from the generated physical name lets field-place lowering preserve aliases and diagnostics.
  */
 class IrInlineValueLayout {
+	@:threadScoped("per-thread trie of pure deterministic slot-name strings")
 	static final slotCache = new sys.thread.Tls<Null<Map<String, SlotNameNode>>>();
 
 	final objects:IrObjectTable;
