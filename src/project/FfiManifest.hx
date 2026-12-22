@@ -208,3 +208,50 @@ class ResolvedFfiImport {
 		return result;
 	}
 }
+
+/** One `[[ffi.audit]]` entry with paths resolved against its owning package root. */
+class ResolvedFfiAudit {
+	public final packageName:String;
+	public final packageRoot:String;
+	public final manifestPath:String;
+	public final config:project.PackageManifest.FfiAuditManifest;
+	public final header:String;
+	public final output:String;
+	public final includes:Array<String>;
+	public final excludeHeaders:Array<String>;
+	public final dependencyHxi:Array<String>;
+	public final sourceLabel:String;
+
+	public function new(packageName:String, packageRoot:String, manifestPath:String,
+			config:project.PackageManifest.FfiAuditManifest, header:String, output:String, includes:Array<String>,
+			excludeHeaders:Array<String>, dependencyHxi:Array<String>, sourceLabel:String) {
+		this.packageName = packageName;
+		this.packageRoot = packageRoot;
+		this.manifestPath = manifestPath;
+		this.config = config;
+		this.header = header;
+		this.output = output;
+		this.includes = includes.copy();
+		this.excludeHeaders = excludeHeaders.copy();
+		this.dependencyHxi = dependencyHxi.copy();
+		this.sourceLabel = sourceLabel;
+	}
+
+	/** The HXI interface name this audit produces: explicit `interface`, else the importer's default for the header. */
+	public function interfaceName():String
+		return config.interfaceName ?? compiler.ffi.hxi.HxiModel.HxiInterface.defaultName(header);
+
+	/** Resolves paths against `packageRoot` without requiring generated outputs or dependencies to exist yet. */
+	public static function resolve(packageName:String, packageRoot:String, manifestPath:String,
+			config:project.PackageManifest.FfiAuditManifest):ResolvedFfiAudit {
+		var root = Path.normalize(FileSystem.exists(packageRoot) ? FileSystem.fullPath(packageRoot) : packageRoot);
+		function resolvePath(value:String):String {
+			var joined = Path.normalize(Path.isAbsolute(value) ? value : Path.join([root, value]));
+			return FileSystem.exists(joined) ? Path.normalize(FileSystem.fullPath(joined)) : joined;
+		}
+		return new ResolvedFfiAudit(packageName, root, manifestPath, config, resolvePath(config.header),
+			resolvePath(config.output), [for (dir in config.includes) resolvePath(dir)],
+			[for (excluded in config.excludeHeaders) resolvePath(excluded)],
+			[for (dep in config.dependencyHxi) resolvePath(dep)], config.sourceLabel ?? config.header);
+	}
+}

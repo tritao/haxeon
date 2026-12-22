@@ -34,6 +34,7 @@ class CliHelp {
 		"  --no-inline                  Compile without inlining, whatever the project says",
 		"  --compat=haxe                Enable legacy Haxe 4 compatibility APIs (haxe.*, sys.*)",
 		"  --no-compat=haxe             Disable legacy Haxe 4 compatibility APIs (override manifest)",
+		"  --frozen-ffi                 Fail if any [[ffi.audit]] .hxi file is stale instead of regenerating (default on CI)",
 		"  --build-cache=<dir>|off      Keep build cache in <dir> (or HAXEON_BUILD_CACHE), or off to disable",
 		"  --self-hosted                Compile with bootstrap/compiler.hl",
 	];
@@ -41,7 +42,9 @@ class CliHelp {
 	public static final FFI_IMPORT_USAGE =
 		"Usage: haxeon ffi import [--manifest=<file>] --target=<triple> --output=<file> [--language=c|c++] [--cxx-profile=default|direct|virtual] [--std=<standard>] [--clang=<path>] [--cxx-trivial-values] [--cxx-lifetimes] [--cxx-virtual] [--cxx-thunks=<file>] [--cxx-owned=<factory>=<release>] [--cxx-select=<qualified-declaration>] [--library=<name>] [--interface=<name>] [--haxe-output-dir=<directory>] [--haxe-source-manifest=<file>] [--depends=<interface>] [--include=<dir>] [--define=<name[=value]>] [--compile-commands=<path>] [--source-label=<path>] [--exclude-header=<path>] <header>";
 	public static final FFI_AUDIT_USAGE =
-		"Usage: haxeon ffi audit --target=<triple> --target=<triple> [--profile=portable|portable-abi64|portable-abi32] [--format=text|json] [--output=<file>] [--library=<name>] [--interface=<name>] [--depends=<interface>] [--dependency-hxi=<path>] [--include=<dir>] [--source-label=<path>] [--exclude-header=<path>] <header>";
+		"Usage: haxeon ffi audit --target=<triple> --target=<triple> [--profile=portable|portable-abi64|portable-abi32] [--format=text|json] [--output=<file>] [--library=<name>] [--interface=<name>] [--depends=<interface>] [--dependency-hxi=<path>] [--include=<dir>] [--define=<name[=value]>] [--source-label=<path>] [--exclude-header=<path>] [--inputs-sha256=<hex>] <header>";
+	public static final FFI_SYNC_USAGE =
+		"Usage: haxeon ffi sync [--check] [--force] [--project PATH | --workspace PATH]";
 	public static final FFI_CHECK_USAGE =
 		"Usage: haxeon ffi check [--profile=portable-abi64|portable-abi32] <interface.hxi>...";
 	public static final FFI_PROJECT_USAGE =
@@ -57,6 +60,7 @@ class CliHelp {
 		"heap allocations" => AllocationReport.USAGE,
 		"ffi import" => FFI_IMPORT_USAGE,
 		"ffi audit" => FFI_AUDIT_USAGE,
+		"ffi sync" => FFI_SYNC_USAGE,
 		"ffi check" => FFI_CHECK_USAGE,
 		"ffi project" => FFI_PROJECT_USAGE
 	];
@@ -376,6 +380,7 @@ class CliHelp {
 					details: [
 						"Usage: haxeon ffi import ...   (docs/reference/C_HEADER_FFI.md)",
 						"       haxeon ffi audit ...",
+						"       haxeon ffi sync [--check] [--force] [--project PATH | --workspace PATH]",
 						"       haxeon ffi check ...",
 						"       haxeon ffi project ..."
 					]

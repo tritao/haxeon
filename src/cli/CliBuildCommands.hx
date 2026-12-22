@@ -9,6 +9,7 @@ import build.NativeTargetSupport;
 import build.ProjectBuild;
 import build.Sdk;
 import build.Target;
+import build.provider.FfiProvider;
 import build.execution.OutputCapture;
 import build.execution.ProcessRunner;
 import build.execution.ProcessStatus;
@@ -165,6 +166,10 @@ class CliBuildCommands {
 			resolutionMs = Sys.time() * 1000.0 - resolveStarted,
 			target = options.target == null ? project.manifest.target : options.target,
 			targetInfo = requestedTarget == null ? Target.parse(target) : requestedTarget;
+		if (!options.plan && program == null)
+			FfiProvider.syncProjectAudits(project, options.frozenFfi || FfiProvider.isCiEnvironment(),
+				args -> Cli.runCompilerRole("ffi-audit", "compiler.ffi.AuditMain", args), Cli.displayPath,
+				options.quiet);
 		if (command == Check || command == Doc) {
 			if (options.debugPort != null || options.diagnosticsPort != null || options.launchPlan != null)
 				throw new UsageError('"--debug-port", "--diagnostics-port" and "--launch-plan" require "haxeon run"');

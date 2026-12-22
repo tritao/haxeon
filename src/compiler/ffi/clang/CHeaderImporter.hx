@@ -36,9 +36,9 @@ class CHeaderImporter {
 	public static function importHeader(header:String, target:String, includes:Array<String>, clang:String = "clang",
 			?library:String, ?interfaceName:String,
 			?dependencies:Array<String>, ?excludedHeaders:Array<String>,
-			?dependencyDeclarations:Map<String, HxiDeclaration>):HxiInterface {
+			?dependencyDeclarations:Map<String, HxiDeclaration>, ?defines:Array<String>):HxiInterface {
 		return importHeaderModel(header, target, includes, clang, library, interfaceName, dependencies, excludedHeaders,
-			null, null, dependencyDeclarations);
+			defines, null, dependencyDeclarations);
 	}
 
 	/** C importer entry point with the shared Clang frontend options. */

@@ -141,15 +141,16 @@ class Cli {
 			|| (error is compiler.formatter.TokenPreservation.TokenMismatch)
 			? 2 : (expectedFailure(error) ? 1 : 70);
 
-	/** `haxeon ffi import|audit ...`: the C and C++ header importer and the cross-target C ABI auditor. */
+	/** `haxeon ffi import|audit|sync|check|project ...`: C/C++ header importer, ABI auditor, sync and HXI tools. */
 	static function ffi(arguments:Array<String>):Int {
 		var command = arguments.length == 0 ? "" : arguments.shift();
 		return switch command {
 			case "import": runCompilerRole("ffi-import", "compiler.ffi.ImportMain", arguments);
 			case "audit": runCompilerRole("ffi-audit", "compiler.ffi.AuditMain", arguments);
+			case "sync": FfiSyncCommand.run(arguments);
 			case "check": runCompilerRole("ffi-check", "compiler.ffi.CheckMain", arguments);
 			case "project": runCompilerRole("ffi-project", "compiler.ffi.ProjectMain", arguments);
-			case _: throw new UsageError('Usage: haxeon ffi import|audit|check|project ... (unknown ffi command "$command")');
+			case _: throw new UsageError('Usage: haxeon ffi import|audit|sync|check|project ... (unknown ffi command "$command")');
 		};
 	}
 

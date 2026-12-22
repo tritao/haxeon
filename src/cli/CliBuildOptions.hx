@@ -52,6 +52,9 @@ typedef BuildOptions = {
 	/** `--compat=haxe` / `--no-compat=haxe`: override the project's Haxe 4 compatibility setting (ADR 0047); null keeps the manifest's. */
 	final compatHaxe:Null<Bool>;
 
+	/** `--frozen-ffi`: fail fast if any declarative `[[ffi.audit]]` `.hxi` is stale instead of regenerating it. */
+	final frozenFfi:Bool;
+
 	/**
 	 * `--build-cache=<dir>|off`: where the compile worker keeps its build cache, or `"off"`
 	 * to disable it; null keeps the default under the build directory so a restarted worker builds on prior work (ADR 0025).
@@ -221,6 +224,7 @@ class CliBuildOptions {
 			compilerOnly = false,
 			noInline = false,
 			compatHaxe:Null<Bool> = null,
+			frozenFfi = false,
 			buildCache:Null<String> = null,
 			gradleInputs:Null<String> = null,
 			standardLibrary = false,
@@ -262,6 +266,8 @@ class CliBuildOptions {
 				compilerOnly = true;
 			else if (argument == "--no-inline")
 				noInline = true;
+			else if (argument == "--frozen-ffi")
+				frozenFfi = true;
 			else if (StringTools.startsWith(argument, "--compat="))
 				compatHaxe = parseCompatOption("--compat", argument.substr("--compat=".length), true);
 			else if (argument == "--compat") {
@@ -462,6 +468,7 @@ class CliBuildOptions {
 			compilerOnly: compilerOnly,
 			noInline: noInline,
 			compatHaxe: compatHaxe,
+			frozenFfi: frozenFfi,
 			buildCache: buildCache,
 			gradleInputs: gradleInputs,
 			standardLibrary: standardLibrary,
@@ -517,6 +524,7 @@ class CliBuildOptions {
 			compilerOnly: false,
 			noInline: false,
 			compatHaxe: compatHaxe,
+			frozenFfi: false,
 			buildCache: null,
 			gradleInputs: null,
 			standardLibrary: false,

@@ -7,6 +7,7 @@ import build.WorkspaceManifest;
 import build.execution.Executor;
 import build.execution.JobServer;
 import build.native.NativeCMakeProvider;
+import build.provider.FfiProvider;
 import compiler.core.InternalError;
 import compiler.core.TextDigest;
 import compiler.core.UsageError;
@@ -368,9 +369,10 @@ class CliProjectCommands {
 			showActions = false,
 			requestedJobs:Null<Int> = null,
 			compilers = 3,
-			noTestCache = false;
+			noTestCache = false,
+			frozenFfi = false;
 		if (subcommand != "plan" && subcommand != "build" && subcommand != "test")
-			throw new UsageError('Usage: haxeon workspace plan|build|test [--workspace PATH] [--skip-tag TAG] [--only NAME] [--jobs N] [--compilers N] [--no-test-cache] [--actions]');
+			throw new UsageError('Usage: haxeon workspace plan|build|test [--workspace PATH] [--skip-tag TAG] [--only NAME] [--jobs N] [--compilers N] [--no-test-cache] [--frozen-ffi] [--actions]');
 		var index = 0;
 		while (index < arguments.length) {
 			var argument = arguments[index++];
@@ -378,6 +380,8 @@ class CliProjectCommands {
 				showActions = true;
 			else if (argument == "--no-test-cache")
 				noTestCache = true;
+			else if (argument == "--frozen-ffi")
+				frozenFfi = true;
 			else if (StringTools.startsWith(argument, "--workspace="))
 				path = argument.substr("--workspace=".length);
 			else if (argument == "--workspace" || argument == "--skip-tag" || argument == "--only"
@@ -423,6 +427,9 @@ class CliProjectCommands {
 				Cli.haxeonHome(), []),
 			elapsed = Sys.time() * 1000.0 - started;
 		if (subcommand != "plan") {
+			FfiProvider.syncProjectsAudits([for (member in lowered.projects) member.project],
+				frozenFfi || FfiProvider.isCiEnvironment(),
+				args -> Cli.runCompilerRole("ffi-audit", "compiler.ffi.AuditMain", args), Cli.displayPath);
 			var execution = subcommand == "test" ? WorkspaceBuild.withTests(lowered, Cli.haxeonHome(),
 				!noTestCache) : lowered.plan,
 				executor = new Executor(lowered.environment, jobs);

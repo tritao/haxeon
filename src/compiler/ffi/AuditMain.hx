@@ -17,6 +17,7 @@ class AuditMain {
 	public static function run(arguments:Array<String>):Int {
 		var targets:Array<String> = [],
 			includes:Array<String> = [],
+			defines:Array<String> = [],
 			paths:Array<String> = [],
 			format = "text",
 			profile:Null<String> = null,
@@ -24,6 +25,7 @@ class AuditMain {
 			library:Null<String> = null,
 			interfaceName:Null<String> = null,
 			sourceLabel:Null<String> = null,
+			inputsSha256:Null<String> = null,
 			dependencies:Array<String> = [],
 			excludedHeaders:Array<String> = [],
 			dependencyPaths:Array<String> = [];
@@ -32,6 +34,8 @@ class AuditMain {
 				targets.push(argument.substring(9));
 			else if (StringTools.startsWith(argument, "--include="))
 				includes.push(argument.substring(10));
+			else if (StringTools.startsWith(argument, "--define="))
+				defines.push(argument.substring(9));
 			else if (StringTools.startsWith(argument, "--format="))
 				format = argument.substring(9);
 			else if (StringTools.startsWith(argument, "--profile="))
@@ -50,12 +54,16 @@ class AuditMain {
 				sourceLabel = argument.substring(15);
 			else if (StringTools.startsWith(argument, "--exclude-header="))
 				excludedHeaders.push(argument.substring(17));
+			else if (StringTools.startsWith(argument, "--inputs-sha256="))
+				inputsSha256 = argument.substring(16);
 			else if (StringTools.startsWith(argument, "--"))
 				throw new InternalError('Unknown FFI audit option "$argument"');
 			else
 				paths.push(argument);
 		if (paths.length != 1 || targets.length < 2 || (format != "text" && format != "json"))
 			throw new InternalError(cli.CliHelp.FFI_AUDIT_USAGE);
+		if (inputsSha256 != null && inputsSha256.length == 0)
+			throw new InternalError('Option "--inputs-sha256=" requires a non-empty digest');
 		var dependencyInterfaces:Array<HxiInterface> = [];
 		// A portable dependency is checked on each profile the audit covers.
 		var profiles = profile == null ? ["portable-abi64"] : profile == HxiInterface.PORTABLE ? [
@@ -70,7 +78,7 @@ class AuditMain {
 			dependencyInterfaces.push(model);
 		}
 		var report = HxiAudit.audit(paths[0], targets, includes, profile, library, interfaceName, dependencies,
-			excludedHeaders, dependencyInterfaces);
+			excludedHeaders, dependencyInterfaces, defines);
 		if (format == "json")
 			Sys.println(Json.stringify(report, null, "  "));
 		else {
@@ -84,8 +92,7 @@ class AuditMain {
 			var temporary = output + ".tmp." + Std.int(Sys.time() * 1000000);
 			File.saveContent(temporary,
 				HxiAudit.canonical(paths[0], targets[0], includes, library, interfaceName, sourceLabel, excludedHeaders,
-				dependencies,
-				profile == null ? "portable-abi64" : profile));
+				dependencies, profile == null ? "portable-abi64" : profile, defines, inputsSha256));
 			FileSystem.rename(temporary, output);
 			Sys.println('wrote canonical ABI -> $output');
 		}

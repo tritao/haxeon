@@ -1,5 +1,6 @@
 package build.provider;
 
+import build.FfiAuditSync;
 import build.Target;
 import build.Target.TargetAbi;
 import build.Target.TargetArch;
@@ -12,9 +13,85 @@ import compiler.core.InternalError;
 import haxe.io.Path;
 import project.FfiManifest.ResolvedFfiImport;
 import project.ResolvedPackage;
+import project.ResolvedProject;
+import sys.FileSystem;
+import sys.io.File;
 
-/** Lowers a project FFI recipe into a deterministic header-import action. */
+/** Lowers a project FFI recipe into a deterministic header-import action and checks declarative `[[ffi.audit]]` stamps. */
 class FfiProvider {
+	/** Whether the current environment indicates CI (`CI=true` or `CI=1`). */
+	public static function isCiEnvironment():Bool {
+		var ci = Sys.getEnv("CI");
+		if (ci == null)
+			return false;
+		var lower = StringTools.trim(ci).toLowerCase();
+		return lower == "true" || lower == "1";
+	}
+
+	/**
+	 * Fast auto-check hook for builds: verifies `// @hxi-inputs-sha256:` stamps on every `[[ffi.audit]]` entry in
+	 * `projects` (~1-2 ms, zero `clang` cost when fresh). On a mismatch:
+	 * - When `frozen` (`--frozen-ffi` or CI): fails fast naming the stale `.hxi` and `haxeon ffi sync`.
+	 * - Locally: regenerates only the stale entry via `runAudit` if `clang` is available; if `clang` is absent,
+	 *   fails when the `.hxi` is missing or warns clearly when an existing `.hxi` is stale.
+	 */
+	public static function syncProjectsAudits(projects:Array<ResolvedProject>, frozen:Bool,
+			runAudit:Array<String>->Int, ?displayPath:String->String, quiet:Bool = false,
+			?clangAvailable:() -> Bool):Void {
+		var hasAny = false;
+		for (project in projects)
+			for (pkg in project.packages.packages)
+				if (pkg.ffiAudits.length > 0) {
+					hasAny = true;
+					break;
+				}
+		if (!hasAny)
+			return;
+		var plan = FfiAuditSync.planFromResolvedProjects(projects),
+			display = displayPath ?? (p -> p),
+			checkClang = clangAvailable ?? FfiAuditSync.isClangAvailable;
+		for (item in plan) {
+			var audit = item.audit,
+				outputPath = audit.output;
+			// Published packages may not ship C headers; skip silently if header is absent and `.hxi` already exists.
+			if (!FileSystem.exists(audit.header) && FileSystem.exists(outputPath))
+				continue;
+			var expectedHash = FfiAuditSync.computeInputHash(audit, item.dependencyHxi);
+			var staleReason:Null<String> = null;
+			if (!FileSystem.exists(outputPath))
+				staleReason = "missing";
+			else {
+				var currentStamp = FfiAuditSync.readStamp(File.getContent(outputPath));
+				if (currentStamp == null)
+					staleReason = "missing @hxi-inputs-sha256 stamp";
+				else if (currentStamp != expectedHash)
+					staleReason = "inputs changed";
+			}
+			if (staleReason == null)
+				continue;
+			var shown = display(outputPath);
+			if (frozen)
+				throw new InternalError('$shown is stale ($staleReason); run "haxeon ffi sync"');
+			if (!checkClang()) {
+				if (!FileSystem.exists(outputPath))
+					throw new InternalError('$shown is missing and clang is not installed; install clang and run "haxeon ffi sync"');
+				if (!quiet)
+					Sys.stderr().writeString('warning: $shown is stale ($staleReason), but clang is not available; run "haxeon ffi sync" on a machine with clang\n');
+				continue;
+			}
+			if (!quiet)
+				Sys.println('haxeon: updating stale FFI interface $shown ($staleReason)...');
+			FfiAuditSync.ensureParentDirectory(outputPath);
+			var status = runAudit(FfiAuditSync.auditArguments(item, expectedHash));
+			if (status != 0)
+				throw new InternalError('FFI audit failed for ${display(audit.header)} -> $shown (exit $status)');
+		}
+	}
+
+	/** Convenience single-project overload of `syncProjectsAudits`. */
+	public static function syncProjectAudits(project:ResolvedProject, frozen:Bool, runAudit:Array<String>->Int,
+			?displayPath:String->String, quiet:Bool = false, ?clangAvailable:() -> Bool):Void
+		syncProjectsAudits([project], frozen, runAudit, displayPath, quiet, clangAvailable);
 	public static function action(resolvedPackage:ResolvedPackage, ffi:ResolvedFfiImport, context:LoweringContext,
 			actionId:ActionId,
 			output:String):ExecutionAction {

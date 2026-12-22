@@ -5,6 +5,7 @@ import compiler.core.InternalError;
 import compiler.core.UsageError;
 import haxe.io.Path;
 import project.FfiManifest.FfiImportManifest;
+import project.FfiManifest.ResolvedFfiAudit;
 import project.FfiManifest.ResolvedFfiImport;
 import project.ResolvedPackage.ResolvedGenerator;
 import project.PackageLockfile.PackageLockEntry;
@@ -112,7 +113,8 @@ class PackageResolver {
 				nativeCargoInputs:Array<String> = [],
 				ffiInterfaces:Array<String> = [],
 				ffiProjections:Array<String> = [],
-				ffiImports:Array<ResolvedFfiImport> = [];
+				ffiImports:Array<ResolvedFfiImport> = [],
+				ffiAudits:Array<ResolvedFfiAudit> = [];
 			var native = manifest.native;
 			if (native != null) {
 				nativeSources = resolveFiles(resolvedRoot, native.sources, manifest.packageName,
@@ -149,6 +151,9 @@ class PackageResolver {
 						"FFI manifest")[0];
 					ffiImports.push(FfiImportManifest.resolve(ffiManifestPath, resolvedRoot));
 				}
+				for (auditConfig in ffi.audits)
+					ffiAudits.push(ResolvedFfiAudit.resolve(manifest.packageName, resolvedRoot, resolvedManifest,
+						auditConfig));
 				ffiProjections = projectionsFor(manifest.packageName,
 					resolveFiles(resolvedRoot, ffi.projections, manifest.packageName, "FFI projection"),
 					ffiInterfaces,
@@ -241,7 +246,7 @@ class PackageResolver {
 				sourceRoots,
 				unscopedSourceRoots, sources,
 				resolvedDependencies, nativeSources, includeDirs, nativeCMakeInputs, ffiInterfaces, ffiProjections,
-				ffiImports, acquired.source, nativeCargoManifest, nativeCargoInputs, generators);
+				ffiImports, acquired.source, nativeCargoManifest, nativeCargoInputs, generators, ffiAudits);
 			visited.set(resolvedManifest, resolvedPackage);
 			ordered.push(resolvedPackage);
 			// A live registry package keeps the lockfile's entry as it is: its version (in range) and the checksum a release wrote.

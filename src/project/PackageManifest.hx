@@ -79,15 +79,82 @@ typedef FfiInterfaceEntry = {
 	final platforms:Array<String>;
 }
 
+/**
+ * One declarative cross-target C ABI audit recipe (`[[ffi.audit]]` in `haxeon.toml`), synced by `haxeon ffi sync`
+ * and fast-checked during builds via its embedded `// @hxi-inputs-sha256:` stamp.
+ */
+class FfiAuditManifest {
+	public static final PROFILES = ["portable", "portable-abi64", "portable-abi32"];
+
+	public static final DEFAULT_TARGETS_PORTABLE = [
+		"x86_64-linux-gnu",
+		"x86_64-w64-windows-gnu",
+		"x86_64-apple-darwin",
+		"arm64-apple-darwin",
+		"wasm32-unknown-wasi",
+		"wasm32-unknown-emscripten"
+	];
+
+	public static final DEFAULT_TARGETS_ABI64 = [
+		"x86_64-linux-gnu",
+		"x86_64-w64-windows-gnu",
+		"x86_64-apple-darwin",
+		"arm64-apple-darwin"
+	];
+
+	public static final DEFAULT_TARGETS_ABI32 = ["wasm32-unknown-wasi", "wasm32-unknown-emscripten"];
+
+	public final header:String;
+	public final output:String;
+	public final library:Null<String>;
+	public final interfaceName:Null<String>;
+	public final profile:String;
+	public final targets:Array<String>;
+	public final includes:Array<String>;
+	public final excludeHeaders:Array<String>;
+	public final depends:Array<String>;
+	public final dependencyHxi:Array<String>;
+	public final sourceLabel:Null<String>;
+	public final defines:Array<String>;
+
+	public function new(header:String, output:String, ?library:String, ?interfaceName:String,
+			profile:String = "portable", ?targets:Array<String>, ?includes:Array<String>,
+			?excludeHeaders:Array<String>, ?depends:Array<String>, ?dependencyHxi:Array<String>, ?sourceLabel:String,
+			?defines:Array<String>) {
+		this.header = header;
+		this.output = output;
+		this.library = library;
+		this.interfaceName = interfaceName;
+		this.profile = profile;
+		this.targets = targets != null ? targets.copy() : defaultTargetsFor(profile);
+		this.includes = includes == null ? [] : includes.copy();
+		this.excludeHeaders = excludeHeaders == null ? [] : excludeHeaders.copy();
+		this.depends = depends == null ? [] : depends.copy();
+		this.dependencyHxi = dependencyHxi == null ? [] : dependencyHxi.copy();
+		this.sourceLabel = sourceLabel;
+		this.defines = defines == null ? [] : defines.copy();
+	}
+
+	public static function defaultTargetsFor(profile:String):Array<String>
+		return switch profile {
+			case "portable-abi64": DEFAULT_TARGETS_ABI64.copy();
+			case "portable-abi32": DEFAULT_TARGETS_ABI32.copy();
+			default: DEFAULT_TARGETS_PORTABLE.copy();
+		};
+}
+
 class FfiManifest {
 	public final imports:Array<String>;
 	public final interfaces:Array<FfiInterfaceEntry>;
 	public final projections:Array<String>;
+	public final audits:Array<FfiAuditManifest>;
 
-	public function new(imports:Array<String>, interfaces:Array<FfiInterfaceEntry>, projections:Array<String>) {
+	public function new(imports:Array<String>, interfaces:Array<FfiInterfaceEntry>, projections:Array<String>,
+			?audits:Array<FfiAuditManifest>) {
 		this.imports = imports.copy();
 		this.interfaces = interfaces.copy();
 		this.projections = projections.copy();
+		this.audits = audits == null ? [] : audits.copy();
 	}
 
 	/** The interface files a build for `platform` loads. */
@@ -745,10 +812,11 @@ class PackageManifest {
 		if (ffiData != null) {
 			var imports = ffiData.stringArray("imports", []),
 				interfaces = ffiInterfaces(ffiData, path),
-				projections = ffiData.stringArray("projections", []);
-			if (imports.length == 0 && interfaces.length == 0 && projections.length == 0)
-				throw new InternalError('$path "ffi" requires "imports", "interfaces", or "projections"');
-			ffi = new FfiManifest(imports, interfaces, projections);
+				projections = ffiData.stringArray("projections", []),
+				audits = ffiAudits(ffiData, path);
+			if (imports.length == 0 && interfaces.length == 0 && projections.length == 0 && audits.length == 0)
+				throw new InternalError('$path "ffi" requires "imports", "interfaces", "projections", or "audit"');
+			ffi = new FfiManifest(imports, interfaces, projections, audits);
 		}
 		return new PackageManifest(version, packageName, entry, legacySources, sourceRoots, unscopedSourceRoots,
 			scopeSourceRoots, rootPackage, workspace, target, defines,
@@ -1177,6 +1245,76 @@ class PackageManifest {
 				path: entry.requiredString("path"),
 				platforms: platforms
 			});
+		}
+		return result;
+	}
+
+	/** `[[ffi.audit]]`: declarative cross-target C ABI audit recipes synced by `haxeon ffi sync`. */
+	static function ffiAudits(ffiData:ManifestObject, path:String):Array<FfiAuditManifest> {
+		var entries = ffiData.optionalArray("audit");
+		if (entries == null)
+			return [];
+		var result:Array<FfiAuditManifest> = [];
+		var seenOutputs = new Map<String, Bool>();
+		for (index in 0...entries.length) {
+			var context = '$path ffi.audit[$index]';
+			var table = ManifestObject.tryOf(entries[index], context);
+			if (table == null)
+				throw new UsageError('$context must be a table');
+			for (key in table.keys())
+				if (key != "header" && key != "output" && key != "library" && key != "interface"
+					&& key != "profile" && key != "targets" && key != "includes" && key != "excludeHeaders"
+					&& key != "depends" && key != "dependencyHxi" && key != "sourceLabel" && key != "defines")
+					throw new UsageError('$context has unknown setting "$key" (known: header, output, library, '
+						+ 'interface, profile, targets, includes, excludeHeaders, depends, dependencyHxi, sourceLabel, defines)');
+			var header = try table.requiredString("header") catch (error:InternalError) {
+				throw new UsageError(error.message);
+			};
+			var output = try table.requiredString("output") catch (error:InternalError) {
+				throw new UsageError(error.message);
+			};
+			var normalizedOutput = Path.normalize(output);
+			if (seenOutputs.exists(normalizedOutput))
+				throw new UsageError('$context duplicates output "$output"');
+			seenOutputs.set(normalizedOutput, true);
+			var library = try table.optionalNullableString("library") catch (error:InternalError) {
+				throw new UsageError(error.message);
+			};
+			var interfaceName = try table.optionalNullableString("interface") catch (error:InternalError) {
+				throw new UsageError(error.message);
+			};
+			var profile = try table.optionalString("profile", "portable") catch (error:InternalError) {
+				throw new UsageError(error.message);
+			};
+			if (FfiAuditManifest.PROFILES.indexOf(profile) < 0)
+				throw new UsageError('$context "profile" must be one of '
+					+ [for (p in FfiAuditManifest.PROFILES) '"$p"'].join(", ") + ', not "$profile"');
+			var targets:Null<Array<String>> = table.has("targets") ? (try table.stringArray("targets", [])
+				catch (error:InternalError) {
+					throw new UsageError(error.message);
+				}) : null;
+			if (targets != null && targets.length < 2)
+				throw new UsageError('$context "targets" must contain at least 2 target triples');
+			var includes = try table.stringArray("includes", []) catch (error:InternalError) {
+				throw new UsageError(error.message);
+			};
+			var excludeHeaders = try table.stringArray("excludeHeaders", []) catch (error:InternalError) {
+				throw new UsageError(error.message);
+			};
+			var depends = try table.stringArray("depends", []) catch (error:InternalError) {
+				throw new UsageError(error.message);
+			};
+			var dependencyHxi = try table.stringArray("dependencyHxi", []) catch (error:InternalError) {
+				throw new UsageError(error.message);
+			};
+			var sourceLabel = try table.optionalNullableString("sourceLabel") catch (error:InternalError) {
+				throw new UsageError(error.message);
+			};
+			var defines = try table.stringArray("defines", []) catch (error:InternalError) {
+				throw new UsageError(error.message);
+			};
+			result.push(new FfiAuditManifest(header, output, library, interfaceName, profile, targets, includes,
+				excludeHeaders, depends, dependencyHxi, sourceLabel, defines));
 		}
 		return result;
 	}
