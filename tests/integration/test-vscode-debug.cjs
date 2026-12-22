@@ -429,8 +429,8 @@ async function exceptions(cwd) {
     await debug.request("configurationDone");
     let {threadId, frame, frames} = await debug.stop({file, line: caught});
     const first = await debug.request("exceptionInfo", {threadId});
-    assert.ok(first.exceptionId === "String" && first.description === "caught-probe" && first.breakMode === "always"
-      && first.details.typeName === "String" && first.details.stackTrace.includes(`${file}:${caught}`), JSON.stringify(first));
+    assert.ok(first.exceptionId === "std.Exception" && first.description === "caught-probe" && first.breakMode === "always"
+      && first.details.typeName === "std.Exception" && first.details.stackTrace.includes(`${file}:${caught}`), JSON.stringify(first));
     assert.ok(frames.length >= 2 && frames[1].source?.name === file, JSON.stringify(frames));
     await debug.request("continue", {threadId});
     ({threadId, frame} = await debug.stop({file, line: marker}));
@@ -438,7 +438,7 @@ async function exceptions(cwd) {
     await debug.request("continue", {threadId});
     ({threadId} = await debug.stop({file, line: uncaught}));
     const second = await debug.request("exceptionInfo", {threadId});
-    assert.ok(second.exceptionId === "String" && second.description === "uncaught-probe"
+    assert.ok(second.exceptionId === "std.Exception" && second.description === "uncaught-probe"
       && second.details.message === "uncaught-probe" && second.details.stackTrace.includes(`${file}:${uncaught}`),
       JSON.stringify(second));
     await debug.request("continue", {threadId});

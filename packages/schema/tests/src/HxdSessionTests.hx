@@ -1,5 +1,4 @@
 import std.expression.Units;
-import std.expression.Value;
 import std.schema.BlockHeader;
 import std.schema.HxdDocument;
 import std.schema.HxdPath;
@@ -34,7 +33,8 @@ struct SessionRoot {
 	public final item:Array<SessionItem>;
 }
 
-final SESSION_SCHEMA_TEXT = 'schema "scene" {
+final SESSION_SCHEMA_TEXT =
+	'schema "scene" {
   block "scene" {
     labels = 1
     children = ["param", "group", "item"]
@@ -57,7 +57,8 @@ final SESSION_SCHEMA_TEXT = 'schema "scene" {
   }
 }';
 
-final SESSION_SOURCE = '// Leading comment
+final SESSION_SOURCE =
+	'// Leading comment
 scene "Main" #a0 {
   title = "Workshop"
   param "Base Width" #a1 {
@@ -246,17 +247,16 @@ function openFixture(?hooks:HxdSessionHooks<SessionRoot>):HxdSession<SessionRoot
 	var previewChanges = 0;
 	var commitChanges = 0;
 	var disposed = false;
-	final session = openFixture({
-		onValidate: (_, candidate, _) -> {
-			if (candidate.value.param[0].value.amount <= 0.0) return Err("param value must stay positive");
-			return Ok();
-		},
+	final session = openFixture({onValidate: (_, candidate, _) -> {
+		if (candidate.value.param[0].value.amount <= 0.0) return Err("param value must stay positive");
+		return Ok();
+	},
 		onChange: (_, _, isPreview) -> {
-			if (isPreview) previewChanges++ else commitChanges++;
-		},
+		if (isPreview) previewChanges++ else commitChanges++;
+	},
 		onDispose: _ -> {
-			disposed = true;
-		}
+		disposed = true;
+	}
 	});
 
 	// Hook rejects negative value without mutating session

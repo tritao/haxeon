@@ -65,17 +65,17 @@ class NativeCMakeProvider {
 					project == null ? [] : (sharedCMakeDependencies([project], context).get(identity) ?? []);
 				}
 			} else [for (dependency in dependencies) tree(dependency, context)],
-			libraryPrefix = context.environment.target.os == TargetOs.Windows ? "" : "lib",
-			cmakeLibrary = cmake.library,
-			legacyOutput = if (shared) {
-				var root = sharedRoot
-					?? throw new InternalError('Shared CMake package "${resolvedPackage.name}" has no root');
-				cmakeLibrary == null ? Path.join([root, "out", cmake.target]) : Path.join([
-					root,
-					"out",
-					libraryPrefix + cmakeLibrary + context.environment.toolchain.sharedLibrarySuffix
-				]);
-			} else if (cached) {
+				libraryPrefix = context.environment.target.os == TargetOs.Windows ? "" : "lib",
+				cmakeLibrary = cmake.library,
+				legacyOutput = if (shared) {
+			var root = sharedRoot
+				?? throw new InternalError('Shared CMake package "${resolvedPackage.name}" has no root');
+			cmakeLibrary == null ? Path.join([root, "out", cmake.target]) : Path.join([
+				root,
+				"out",
+				libraryPrefix + cmakeLibrary + context.environment.toolchain.sharedLibrarySuffix
+			]);
+		} else if (cached) {
 			var root = sharedRoot
 				?? throw new InternalError('Cached CMake package "${resolvedPackage.name}" has no root');
 			cmakeLibrary == null ? Path.join([

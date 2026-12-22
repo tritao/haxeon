@@ -74,6 +74,12 @@ class Patch {
 				return true;
 			cursor[0] += 4 + size;
 		}
+		for (_ in 0...readIndex(cursor)) {
+			skipText(cursor);
+			if (cursor[0] < 0 || cursor[0] + 4 > length)
+				return true;
+			cursor[0] += 4;
+		}
 		for (_ in 0...readIndex(cursor))
 			skipText(cursor);
 		for (_ in 0...readIndex(cursor) * 3)
@@ -82,7 +88,7 @@ class Patch {
 		return guards != 0 || cursor[0] < 0 || cursor[0] > length;
 	}
 
-	static inline final SECTIONS_VERSION:Int = 12;
+	static inline final SECTIONS_VERSION:Int = 13;
 
 	/** Steps over a length-prefixed text at `cursor[0]`; -1 past the end. */
 	function skipText(cursor:Array<Int>):Void {

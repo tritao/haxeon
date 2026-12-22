@@ -230,7 +230,8 @@ class CompilerInputs {
 			if (resolvedPackage.manifest.compatHaxe)
 				compatHaxe = true;
 		return new CompilerInputs(compilerTarget(buildTarget), entry, roots, packageRoots, dependencyRoots, sources,
-			ffiInterfaces, ffiProjections, generatedFfi, generatedSources, defines, project.manifest.inlineEnabled != false, nullSafety,
+			ffiInterfaces, ffiProjections, generatedFfi, generatedSources, defines,
+			project.manifest.inlineEnabled != false, nullSafety,
 			localWarnings, fetchedWarnings, [
 				for (resolvedPackage in project.packages.packages)
 					new compiler.SourcePackages.SourcePackage(resolvedPackage.name, resolvedPackage.root,

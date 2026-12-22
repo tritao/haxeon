@@ -3,7 +3,7 @@ function caughtThrow():Int { // @formatter:off: the debugger test addresses this
 		throw "caught-probe";
 	} catch (error:Int) {
 		return 0;
-	} catch (error:String) {
+	} catch (error:std.Exception) {
 		return 12;
 	}
 }

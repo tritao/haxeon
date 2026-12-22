@@ -212,8 +212,10 @@ class Units {
 	public static inline function angularVelocity(radPerS:Float):Value return Value.Number(radPerS, ANGULAR_VELOCITY);
 
 	/** Construct a linear acceleration quantity in canonical m/s^2. */
-	public static inline function linearAcceleration(mPerS2:Float):Value return Value.Number(mPerS2, LINEAR_ACCELERATION);
+	public static inline function linearAcceleration(mPerS2:Float):Value return Value.Number(mPerS2,
+		LINEAR_ACCELERATION);
 
 	/** Construct an angular acceleration quantity in canonical rad/s^2. */
-	public static inline function angularAcceleration(radPerS2:Float):Value return Value.Number(radPerS2, ANGULAR_ACCELERATION);
+	public static inline function angularAcceleration(radPerS2:Float):Value return Value.Number(radPerS2,
+		ANGULAR_ACCELERATION);
 }
