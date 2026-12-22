@@ -117,6 +117,7 @@ class BuildSystemMain {
 		#if (target.threaded && !eval)
 		testSharedLockSlots();
 		testCompilesStartFirst();
+		testNativeAndCompileOverlap();
 		#end
 		testLockedStepsCoalesce();
 		testToolchainProbeRetries();
@@ -1574,6 +1575,80 @@ class BuildSystemMain {
 		expect(result.actions[0].id.key() == "z-compile",
 			"a ready compile starts before the steps of a longer chain: "
 			+ [for (r in result.actions) r.id.key()].join(", "));
+		FileTree.remove(root);
+	}
+
+	/**
+	 * Native CMake/Ninja builds and HL Haxe compilation have no blocking edge between them, and with multiple workers a
+	 * queue of compilation units must not starve a ready native process action.
+	 */
+	static function testNativeAndCompileOverlap():Void {
+		var root = temporaryDirectory("native-compile-overlap");
+		writePackage(Path.join([root, "lib"]),
+			'{"version":1,"package":{"name":"lib"},"sourceRoots":["src"],"native":{"cmake":{"source":"native","target":"lib_native","library":"lib_native"}}}',
+			["src/Lib.hx", "native/CMakeLists.txt"]);
+		writePackage(Path.join([root, "app"]),
+			'{"version":1,"package":{"name":"app"},"entry":"Main","sourceRoots":["src"],"dependencies":{"lib":{"path":"../lib"}}}',
+			["src/Main.hx"]);
+		var project = ProjectDiscovery.discover(Path.join([root, "app", "haxeon.toml"])),
+			env = new BuildEnvironment(project.root, Path.join([project.root, "build"])),
+			plan = BuildPlanner.project(project, BuildIntent.Build, env.target, NativeArtifactDemand.Shared),
+			execution = PlanLowerer.lower(plan, new LoweringContext(env, {
+				project: project,
+				output: Path.join([project.buildDirectory, "host", "main.hl"]),
+				compilerHome: sdk()
+			})),
+			compile = Needed.present(compilerAction(execution), "compile-project action"),
+			compileDeps = [for (dep in compile.dependencies) dep.key()];
+		for (dep in compileDeps)
+			expect(!StringTools.startsWith(dep, "native-cmake-"),
+				'HL compile-project must not wait on native CMake action "$dep"');
+		var cmakeActions = [
+			for (item in execution.actions)
+				if (StringTools.startsWith(item.id.key(), "native-cmake-")) item
+		];
+		expect(cmakeActions.length >= 2, "expected native CMake configure and build actions in lowered plan");
+		expect(cli.AppRunner.nativeTargets(project).join(",") == "lib_native",
+			"AppRunner.nativeTargets must return the project's native CMake targets");
+
+		// With 2 workers and 2 ready compiler actions plus 1 ready native process action, the process action must overlap
+		// with the first compiler instead of starving behind both compilers.
+		var marker = Path.join([root, "native-started"]),
+			overlapped = false,
+			windows = Sys.systemName() == "Windows",
+			waitForMarker = () -> {
+				var deadline = Sys.time() + 1.5;
+				while (Sys.time() < deadline) {
+					if (FileSystem.exists(marker))
+						return true;
+					Sys.sleep(0.01);
+				}
+				return FileSystem.exists(marker);
+			},
+				unitA = ExecutionAction.create(new ActionId("compile-unit:a"), [], [], [], "unit A",
+				Compiler("fixture-a", [], root, new Map(), () -> {
+					if (waitForMarker())
+						overlapped = true;
+					return 0;
+				}), new ActionFlags().delegated()),
+					unitB = ExecutionAction.create(new ActionId("compile-unit:b"), [], [], [], "unit B",
+					Compiler("fixture-b", [], root, new Map(), () -> {
+			if (waitForMarker())
+				overlapped = true;
+			return 0;
+		}), new ActionFlags().delegated()),
+			nativeCmd = windows ? Sys.executablePath() : "sh",
+			nativeArgs = windows ? ["--version"] : [
+				"-c",
+				'echo ok > "${marker}"'
+			],
+			nativeProc = ExecutionAction.create(new ActionId("native-cmake-configure:lib"), [], [], [], "configure",
+			Process(nativeCmd, nativeArgs, root, new Map()), new ActionFlags().delegated());
+		var execResult = new Executor(env, 2, _ -> {}).execute(new ExecutionPlan([unitA, unitB, nativeProc]));
+		expect(execResult.exitCode == 0, "overlap execution must succeed");
+		if (!windows)
+			expect(overlapped && FileSystem.exists(marker),
+				"with 2 workers, a ready native process action must not starve behind 2 ready compiler actions");
 		FileTree.remove(root);
 	}
 	#end
