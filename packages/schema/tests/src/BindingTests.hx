@@ -298,3 +298,126 @@ struct Inputs {
 	Expect.equal(edit.value.room[1].width.amount, 3000.0);
 	Expect.that(edit.document.source.contains('room "A" #b {}'));
 }
+
+abstract BoundMetres(Float) {
+	inline function new(value:Float) this = value;
+	public var value(get, never):Float;
+	inline function get_value():Float return this;
+	public static inline function of(value:Float):BoundMetres return new BoundMetres(value);
+}
+
+abstract BoundCount(Int) {
+	inline function new(value:Int) this = value;
+	public var value(get, never):Int;
+	inline function get_value():Int return this;
+	public static inline function of(value:Int):BoundCount return new BoundCount(value);
+}
+
+abstract BoundLabel(String) {
+	inline function new(value:String) this = value;
+	public var value(get, never):String;
+	inline function get_value():String return this;
+	public static inline function of(value:String):BoundLabel return new BoundLabel(value);
+}
+
+abstract BoundFlag(Bool) {
+	inline function new(value:Bool) this = value;
+	public var value(get, never):Bool;
+	inline function get_value():Bool return this;
+	public static inline function of(value:Bool):BoundFlag return new BoundFlag(value);
+}
+
+struct TypedRoom {
+	public final header:BlockHeader;
+	public final width:BoundMetres;
+	public final depth:BoundMetres;
+	public final origin:Null<Array<BoundMetres>>;
+}
+
+struct TypedHouse {
+	public final header:BlockHeader;
+	public final width:BoundMetres;
+	public final room:Array<TypedRoom>;
+}
+
+struct ScalarAbstractPanel {
+	public final header:BlockHeader;
+	public final span:BoundMetres;
+	public final clearance:Null<BoundMetres>;
+	public final offsets:Array<BoundMetres>;
+	public final slots:BoundCount;
+	public final optSlots:Null<BoundCount>;
+	public final tag:BoundLabel;
+	public final enabled:BoundFlag;
+	public final raw:Quantity;
+}
+
+struct RawFloatQuantityPanel {
+	public final header:BlockHeader;
+	public final span:Float;
+}
+
+@:test function bindScalarAbstractsAndQuantities():Void {
+	// 1. Bind house.hxd (quantity:length fields) directly to Float-backed BoundMetres with SI scaling.
+	final houseSchema = Schema.parse(Embed.text("../../../document/examples/house.schema.hxd")).unwrap();
+	final houseSource = Embed.text("../../../document/examples/house.hxd").replace("8000mm", "8m // exterior");
+	final si = std.expression.Units.si();
+	final boundSi = Hxd.bind<TypedHouse>(houseSource, houseSchema, si, housePath).unwrap();
+	Expect.that(Math.abs(boundSi.value.width.value - 8.0) < 1e-9);
+	Expect.that(Math.abs(boundSi.value.room[0].width.value - 5.0) < 1e-9);
+	Expect.that(Math.abs(boundSi.value.room[1].width.value - 3.0) < 1e-9);
+	Expect.that(Math.abs(boundSi.value.room[0].depth.value - 4.0) < 1e-9);
+	final origin = boundSi.value.room[0].origin;
+	Expect.that(origin != null && origin.length == 2 && Math.abs(origin[0].value - 0.0) < 1e-9);
+	Expect.that(boundSi.value.room[1].origin == null);
+
+	// 2. Binding.edit round-trip updates formula-driven BoundMetres fields and preserves comments.
+	final widthField = boundSi.document.roots[0].fields[0];
+	final edited = boundSi.edit([{field: widthField, value: Number(10.0, "length")}]).unwrap();
+	Expect.equal(edited.document.source, houseSource.replace("8m //", "10m //"));
+	Expect.that(Math.abs(edited.value.width.value - 10.0) < 1e-9);
+	Expect.that(Math.abs(edited.value.room[1].width.value - 5.0) < 1e-9);
+
+	// 3. Int/String/Bool/Float scalar abstracts + Null<Abs> + Array<Abs> + Quantity side-by-side.
+	final panelSchema =
+		Schema.parse('schema "Panel" {
+  block "Panel" {
+    field "span" { type = "quantity:length" }
+    field "clearance" { type = "quantity:length" required = false }
+    field "offsets" { type = "List<quantity:length>" }
+    field "slots" { type = "Int" }
+    field "optSlots" { type = "Int" required = false }
+    field "tag" { type = "String" }
+    field "enabled" { type = "Bool" }
+    field "raw" { type = "quantity:length" }
+  }
+}')
+		.unwrap();
+	final mmCtx = std.expression.Units.metricMm();
+	final panelA =
+		Hxd.bind<ScalarAbstractPanel>('Panel { span = 1.5m clearance = 25mm offsets = [10mm, 0.2m] slots = 4 optSlots = 2 tag = "top" enabled = true raw = 0.5m }',
+		panelSchema, mmCtx, _ -> "panel").unwrap();
+	Expect.equal(panelA.value.span.value, 1500.0);
+	Expect.that(panelA.value.clearance != null && panelA.value.clearance.value == 25.0);
+	Expect.equal(panelA.value.offsets.length, 2);
+	Expect.equal(panelA.value.offsets[0].value, 10.0);
+	Expect.equal(panelA.value.offsets[1].value, 200.0);
+	Expect.equal(panelA.value.slots.value, 4);
+	Expect.that(panelA.value.optSlots != null && panelA.value.optSlots.value == 2);
+	Expect.equal(panelA.value.tag.value, "top");
+	Expect.that(panelA.value.enabled.value);
+	Expect.equal(panelA.value.raw.amount, 500.0);
+	Expect.equal(panelA.value.raw.dimension, "length");
+
+	// Optional scalar-abstract fields decode as null when omitted.
+	final panelB =
+		Hxd.bind<ScalarAbstractPanel>('Panel { span = 2m offsets = [] slots = 1 tag = "bare" enabled = false raw = 100mm }',
+		panelSchema, mmCtx, _ -> "panel").unwrap();
+	Expect.equal(panelB.value.span.value, 2000.0);
+	Expect.that(panelB.value.clearance == null && panelB.value.optSlots == null);
+
+	// Untyped raw Float still refuses silently discarding a quantity dimension.
+	final rawSchema = Schema.parse('schema "Panel" { block "Panel" { field "span" { type = "quantity:length" } } }')
+		.unwrap();
+	Expect.that(Hxd.bind<RawFloatQuantityPanel>('Panel { span = 1m }', rawSchema, si, _ -> "panel").isErr());
+}

@@ -9,6 +9,15 @@ import std.json.JsonField;
 import std.json.JsonObject;
 import std.json.JsonValue;
 
+internal enum BindShape {
+	Scalar;
+	FloatAbstract;
+	Record(type:String, fields:Map<String, BindShape>);
+	Recursive(type:String);
+	Nullable(element:BindShape);
+	ListOf(element:BindShape);
+}
+
 /** Serialize a plain record as a single HXD block. Use one authoritative schema per call. */
 @:generic function encode<T>(value:T, ?schema:Schema):Result<String, String> {
 	final contract = schema == null ? try Schema.derive<T>() : schema;
@@ -34,7 +43,129 @@ import std.json.JsonValue;
 		case Ok(value): value;
 		case Err(problem): return Err(problem.describe(source));
 	}
-	return Binding.build(doc, schema, context, path, tree -> decodeTree<T>(tree, schema.root));
+	final info = typeInfo<T>();
+	final records:Map<String, Map<String, BindShape>> = [];
+	final rootMap:Map<String, BindShape> = [];
+	records.set(info.type, rootMap);
+	final pending = [for (f in info.fields) {node: f, target: rootMap, key: f.name}];
+	var idx = 0;
+	while (idx < pending.length) {
+		final item = pending[idx++];
+		var cur = item.node;
+		final wrappers:Array<String> = [];
+		var isFloatAbstract = false;
+		while (true) {
+			final t = cur.type;
+			if (t.startsWith("Null<") && t.endsWith(">")) {
+				var found = null;
+				for (arg in cur.arguments) if (arg.name == "element") {
+					found = arg;
+					break;
+				}
+				if (found == null) break;
+				wrappers.push("Null");
+				cur = found;
+			} else if (t.startsWith("Array<") && t.endsWith(">")) {
+				var found = null;
+				for (arg in cur.arguments) if (arg.name == "element") {
+					found = arg;
+					break;
+				}
+				if (found == null) break;
+				wrappers.push("List");
+				cur = found;
+			} else if (t.startsWith("abstract:")) {
+				var found = null;
+				for (arg in cur.arguments) if (arg.name == "representation") {
+					found = arg;
+					break;
+				}
+				if (found == null) break;
+				cur = found;
+				if (cur.type == "Float") {
+					isFloatAbstract = true;
+					break;
+				}
+			} else break;
+		}
+		var leaf:BindShape = if (isFloatAbstract) {
+			BindShape.FloatAbstract;
+		} else if (cur.recursive) {
+			BindShape.Recursive(cur.type);
+		} else if (cur.fields.length > 0) {
+			final childMap:Map<String, BindShape> = [];
+			records.set(cur.type, childMap);
+			for (child in cur.fields) pending.push({node: child, target: childMap, key: child.name});
+			BindShape.Record(cur.type, childMap);
+		} else {
+			BindShape.Scalar;
+		};
+		var wi = wrappers.length;
+		while (wi-- > 0) leaf = wrappers[wi] == "Null" ? BindShape.Nullable(leaf) : BindShape.ListOf(leaf);
+		item.target.set(item.key, leaf);
+	}
+	final shape = BindShape.Record(info.type, rootMap);
+	return Binding.build(doc, schema, context, path,
+		tree -> decodeTree<T>(adaptForBind(tree, shape, records), schema.root));
+}
+
+/**
+ * Adapts a projected HXD JSON tree to the target struct's shape: when a field expects a `Float`-backed scalar
+ * abstract (including inside `Null<T>` or `Array<T>`), unwraps a projected quantity object
+ * `{"amount": n, "dimension": d}` to its scaled scalar `n`. `Quantity` fields and untyped `Float` fields are left
+ * untouched.
+ */
+internal function adaptForBind(tree:JsonValue, shape:BindShape,
+		records:Map<String, Map<String, BindShape>>):JsonValue {
+	return switch shape {
+		case Scalar: tree;
+		case FloatAbstract:
+			switch tree {
+				case Object(fields):
+					final amount = tree.field("amount");
+					final dimension = tree.field("dimension");
+					var count = 0;
+					for (_ in fields) count++;
+					if (count == 2 && amount != null && dimension != null) {
+						switch [amount, dimension] {
+							case [Number(_) | Integer(_), Text(_)]: amount;
+							default: tree;
+						}
+					} else tree;
+				default: tree;
+			}
+		case Nullable(element):
+			switch tree {
+				case Null: tree;
+				default: adaptForBind(tree, element, records);
+			}
+		case ListOf(element):
+			switch tree {
+				case List(items):
+					List([for (item in items) adaptForBind(item, element, records)]);
+				default: tree;
+			}
+		case Record(_, fields):
+			adaptRecordForBind(tree, fields, records);
+		case Recursive(type):
+			final fields = records.get(type);
+			fields == null ? tree : adaptRecordForBind(tree, fields, records);
+	}
+}
+
+internal function adaptRecordForBind(tree:JsonValue, fields:Map<String, BindShape>,
+		records:Map<String, Map<String, BindShape>>):JsonValue {
+	return switch tree {
+		case Object(entries):
+			final out:Array<JsonField> = [];
+			for (entry in entries) {
+				final fieldShape = fields.get(entry.name);
+				out.push(new JsonField(entry.name,
+					fieldShape == null ? entry.value : adaptForBind(entry.value, fieldShape, records)));
+			}
+			Object(JsonObject.of(out));
+		default: tree;
+	}
 }
 
 @:generic internal function decodeTree<T>(tree:JsonValue, root:String):Result<T, String> {

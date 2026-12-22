@@ -116,7 +116,46 @@ class Schema {
 	/** Derive the root contract for a plain Haxeon record. Generated codecs check nested record fields. */
 	@:generic public static function derive<T>():Result<Schema, String> {
 		final info = typeInfo<T>();
-		return fromFields(info.name, [for (f in info.fields) {name: f.name, type: descriptorType(f.type)}]);
+		return fromFields(info.name, [for (f in info.fields) {
+			var cur = f;
+			final wrappers:Array<String> = [];
+			while (true) {
+				final t = cur.type;
+				if (t.startsWith("Array<") && t.endsWith(">")) {
+					var found = null;
+					for (arg in cur.arguments) if (arg.name == "element") {
+						found = arg;
+						break;
+					}
+					if (found == null) break;
+					wrappers.push("List");
+					cur = found;
+				} else if (t.startsWith("Null<") && t.endsWith(">")) {
+					var found = null;
+					for (arg in cur.arguments) if (arg.name == "element") {
+						found = arg;
+						break;
+					}
+					if (found == null) break;
+					wrappers.push("Null");
+					cur = found;
+				} else if (t.startsWith("abstract:")) {
+					var found = null;
+					for (arg in cur.arguments) if (arg.name == "representation") {
+						found = arg;
+						break;
+					}
+					if (found == null) break;
+					cur = found;
+				} else break;
+			}
+			var resolved = descriptorType(cur.type);
+			var i = wrappers.length;
+			while (i-- > 0) resolved = wrappers[i] + "<" + resolved + ">";
+			{
+				name:f.name, type:resolved
+			};
+		}]);
 	}
 
 	static function descriptorType(type:String):String {

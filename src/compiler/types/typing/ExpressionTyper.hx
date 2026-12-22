@@ -1896,9 +1896,10 @@ class ExpressionTyper {
 				| "flat"
 				| "forward" | "from" | "hiddenUnless" | "hlNative" | "hlType" | "id" | "isVar" | "keep" | "nonBlocking"
 				| "metadata"
-				| "noCompletion" | "noInline" | "nullSafety" | "op" | "optional" | "portable" | "privateAccess"
+				| "noCompletion" | "noInline" | "nullSafety" | "omitNull" | "op" | "optional" | "portable"
+				| "privateAccess"
 				| "pure"
-				| "renamedFrom" | "repr" | "value" | "wire": true;
+				| "rename" | "renamedFrom" | "repr" | "value" | "wire": true;
 			case _: false;
 		};
 

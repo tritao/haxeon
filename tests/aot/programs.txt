@@ -686,6 +686,7 @@ wire-final-record
 wire-named-record
 wire-pinned-record
 wire-nested-value
+wire-scalar-abstracts
 xml-edit-errors
 xml-urdf
 float-to-int-range

@@ -25,6 +25,7 @@ inline_cases=(
 	observable-switch-cfg
 	enum-jump-table
 	wire-nested-value
+	wire-scalar-abstracts
 	readonly-array-context
 	equality-array-conformance
 	stdlib-fphelper

@@ -161,6 +161,9 @@ class WireCodecGenerator {
 	public static function requestForFormat(session:TypingSession, type:CompilerType, span:SourceSpan,
 			format:CodecFormat):CompilerType {
 		type = session.helperType(type);
+		var abstractError = abstractWireViolation(session, type, format);
+		if (abstractError != null)
+			BodyTyper.fail(DiagnosticCode.ANNOTATION_OR_SCHEMA, abstractError, span);
 		if (!isRequestType(session, type, format)) {
 			var label = switch format {
 				case MessagePack: "MessagePack";
@@ -292,23 +295,16 @@ class WireCodecGenerator {
 				throw new InternalError('Missing reachable wire codec "$key"');
 			var type = reached.type;
 			if (supportsEncode()) {
-				if (switch type {
-					case TMap(TInt, _): true;
-					default: false;
-				})
-					needsIntComparator = true;
-				if (switch type {
-					case TMap(TString, _): true;
-					default: false;
-				})
-					needsStringComparator = true;
 				switch type {
-					case TMap(TInstance(NominalKind.Enum, _, _), _):
-						var mapKey = switch type {
-							case TMap(keyType, _): keyType;
-							default: throw new InternalError("Enum comparator requires an enum map key");
-						};
-						enumComparatorTypes.set(typeKey(mapKey), mapKey);
+					case TMap(keyType, _):
+						var keyRep = TypeRelations.abstractRepresentation(keyType);
+						switch keyRep {
+							case TInt: needsIntComparator = true;
+							case TString: needsStringComparator = true;
+							case TInstance(NominalKind.Enum, _, _):
+								enumComparatorTypes.set(typeKey(keyRep), keyRep);
+							default:
+						}
 					default:
 				}
 			}
@@ -395,6 +391,8 @@ class WireCodecGenerator {
 			case TInstance(NominalKind.Enum, name, _):
 				reads.read(WireShape, name.name);
 			case TMap(TInstance(NominalKind.Enum, name, _), _):
+				reads.read(WireShape, name.name);
+			case TMap(TAbstract(name, _, _), _):
 				reads.read(WireShape, name.name);
 			default:
 		}
@@ -495,6 +493,40 @@ class WireCodecGenerator {
 			default: false;
 		};
 
+	static function isWireScalarRepresentation(type:CompilerType):Bool
+		return switch type {
+			case TInt, TInt64, TFloat, TBool, TString, TBytes: true;
+			default: false;
+		};
+
+	/**
+	 * Returns a clear diagnostic when `type` is (or directly wraps in `Null`/`Array`/`Map`) an `abstract` whose
+	 * underlying type is multi-field anonymous (not an explicit `@:wire` typedef) or unsupported by the wire profile.
+	 */
+	static function abstractWireViolation(session:TypingSession, type:CompilerType, format:CodecFormat):Null<String> {
+		return switch type {
+			case TAbstract(name, _, _):
+				var rep = TypeRelations.abstractRepresentation(type);
+				switch rep {
+					case TAnonymous(_, fields) if (fields.length != 1):
+						var alias = wireAlias(session, rep);
+						var explicitlyWired = alias != null && Lambda.exists(alias.metadata, m -> m.name == "wire");
+						if (!explicitlyWired)
+							return 'Wire abstract "${name.name}" cannot wrap multi-field anonymous type "${compiler.semantic.SemanticSignature.display(rep)}"; use a scalar underlying type or a @:wire record';
+						null;
+					default:
+						if (!isRequestType(session, rep, format))
+							return 'Wire abstract "${name.name}" has unsupported underlying type "${compiler.semantic.SemanticSignature.display(rep)}"';
+						null;
+				}
+			case TNullable(element), TArray(element):
+				abstractWireViolation(session, element, format);
+			case TMap(key, value):
+				abstractWireViolation(session, key, format) ?? abstractWireViolation(session, value, format);
+			default: null;
+		};
+	}
+
 	static function isRequestType(session:TypingSession, type:CompilerType, format:CodecFormat):Bool {
 		if (format == Json && isJsonValue(type))
 			return true;
@@ -503,7 +535,8 @@ class WireCodecGenerator {
 			case TNullable(element): isRequestType(session, element, format);
 			case TArray(element): isRequestType(session, element, format) && RuntimeType.arrayName(element) != null;
 			case TMap(key, value): isMapKeyType(session, key) && isRequestType(session, value, format);
-			case TAbstract(_, _, representation): isRequestType(session, representation, format);
+			case TAbstract(_, _, representation):
+				abstractWireViolation(session, type, format) == null && isRequestType(session, representation, format);
 			case TAnonymous(_, _): true;
 			case TInstance(NominalKind.Class, name, arguments): arguments.length == 0
 				&& session.classDecls.existsById(name.symbol);
@@ -516,7 +549,7 @@ class WireCodecGenerator {
 	}
 
 	static function isMapKeyType(session:TypingSession, type:CompilerType):Bool
-		return switch type {
+		return switch TypeRelations.abstractRepresentation(type) {
 			case TString, TInt: true;
 			case TInstance(NominalKind.Enum, name, arguments): arguments.length == 0
 				&& isNullaryWireEnum(session, name.name);
@@ -580,7 +613,7 @@ class WireCodecGenerator {
 					visit(field.type, span);
 			case TMap(key, value):
 				switch key {
-					case TInstance(NominalKind.Enum, _, _): visit(key, span);
+					case TInstance(NominalKind.Enum, _, _), TAbstract(_, _, _): visit(key, span);
 					default:
 				}
 				visit(value, span);
@@ -683,6 +716,9 @@ class WireCodecGenerator {
 			if (fieldOmitNull && !isNullableType(field.type))
 				BodyTyper.fail(DiagnosticCode.ANNOTATION_OR_SCHEMA,
 					'@:omitNull on "$owner.${field.name}" requires a Null<T> field', position);
+			var abstractError = abstractWireViolation(session, field.type, format);
+			if (abstractError != null)
+				BodyTyper.fail(DiagnosticCode.ANNOTATION_OR_SCHEMA, abstractError, position);
 			if (!isRequestType(session, field.type, format))
 				BodyTyper.fail(DiagnosticCode.ANNOTATION_OR_SCHEMA,
 					'Wire record field "$owner.${field.name}" has unsupported type "${field.type}"',
@@ -720,6 +756,9 @@ class WireCodecGenerator {
 			enums:Map<String, TypedEnum>,
 			reachable:Map<String, WireCodecRequest>, visiting:Map<String, Bool>, path:Array<String>,
 			span:SourceSpan):Void {
+		var abstractError = abstractWireViolation(session, type, format);
+		if (abstractError != null)
+			BodyTyper.fail(DiagnosticCode.ANNOTATION_OR_SCHEMA, abstractError, span);
 		if (!isRequestType(session, type, format))
 			BodyTyper.fail(DiagnosticCode.ANNOTATION_OR_SCHEMA,
 				'MessagePack does not support type "$type" in the current wire profile', span);
@@ -797,6 +836,11 @@ class WireCodecGenerator {
 					}
 			case TMap(keyType, valueType):
 				switch keyType {
+					case TAbstract(_, _, _):
+						visit(keyType, span);
+					default:
+				}
+				switch TypeRelations.abstractRepresentation(keyType) {
 					case TInstance(NominalKind.Enum, name, _):
 						validateWireMarker(session.enumDecls.getById(name.symbol).metadata, true);
 						var declaration = requiredEnum(enums, name.name, span),
@@ -839,11 +883,14 @@ class WireCodecGenerator {
 				BodyTyper.fail(DiagnosticCode.ANNOTATION_OR_SCHEMA,
 					'MessagePack record field "${declaration.name}.${field.name}" must have direct storage',
 					field.span);
+			var abstractError = abstractWireViolation(session, field.type, format);
+			if (abstractError != null)
+				BodyTyper.fail(DiagnosticCode.ANNOTATION_OR_SCHEMA, abstractError, field.span);
 			if (!isRequestType(session, field.type, format))
 				BodyTyper.fail(DiagnosticCode.ANNOTATION_OR_SCHEMA,
 					'MessagePack record field "${declaration.name}.${field.name}" has unsupported type "${field.type}"',
 					field.span);
-			if (field.initializer != null && !isWireDefaultExpression(field.initializer))
+			if (field.initializer != null && !isWireDefaultExpression(session, field.initializer))
 				BodyTyper.fail(DiagnosticCode.ANNOTATION_OR_SCHEMA,
 					'MessagePack record field "${declaration.name}.${field.name}" has an unsupported wire default; use a literal, null, enum constructor, or simple array/map literal',
 					field.span);
@@ -1061,16 +1108,18 @@ class WireCodecGenerator {
 		], TInt, rootMark, request, "map-enum-compare", type);
 	}
 
-	function mapKeyComparator(session:TypingSession, type:CompilerType, span:SourceSpan):TypedExprId
-		return switch type {
+	function mapKeyComparator(session:TypingSession, type:CompilerType, span:SourceSpan):TypedExprId {
+		var rep = TypeRelations.abstractRepresentation(type);
+		return switch rep {
 			case TString: b.emitFunctionRef(askCodec(session, stringCompareName()),
-				TFunction([TString, TString], TInt, []), span);
+				TFunction([type, type], TInt, []), span);
 			case TInt: b.emitFunctionRef(askCodec(session, intCompareName()),
-				TFunction([TInt, TInt], TInt, []), span);
-			case TInstance(NominalKind.Enum, _, _): b.emitFunctionRef(askCodec(session, enumComparatorName(type)),
+				TFunction([type, type], TInt, []), span);
+			case TInstance(NominalKind.Enum, _, _): b.emitFunctionRef(askCodec(session, enumComparatorName(rep)),
 				TFunction([type, type], TInt, []), span);
 			default: throw new InternalError('No MessagePack map key comparator for "$type"');
 		};
+	}
 
 	function valueEncoder(session:TypingSession, type:CompilerType, classes:Map<String, TypedClass>,
 			enums:Map<String, TypedEnum>,
@@ -1156,7 +1205,7 @@ class WireCodecGenerator {
 				b.pushStmt(b.emitVarId(indexName, intLiteral(0, span), span));
 				var mapMark = b.markStmts(),
 					mapKey = b.emitIndexIds(keys, index, keyType, span);
-				emitMapKeyEncodeStatements(writerId, mapKey, keyType, enums, span);
+				emitMapKeyEncodeStatements(session, writerId, mapKey, keyType, enums, span);
 				b.pushStmt(b.emitExpressionStmtId(b.emitCall2(askCodec(session, valueEncodeName(valueType)), writerId,
 					b.emitMapGetIds(valueId, mapKey, valueType, span), TVoid, span), span));
 				b.pushStmt(b.emitAssignId(indexName, b.emitBinary(KAdd, index, intLiteral(1, span), TInt, span), span));
@@ -1769,7 +1818,7 @@ class WireCodecGenerator {
 			valueType:CompilerType, readerId:TypedExprId, keyName:TypedLocal, span:SourceSpan):Void {
 		var key = local(keyName, keyType, span),
 			map = local(resultName, resultType, span);
-		emitMapKeyDecodeStatements(readerId, keyName, keyType, enums, span);
+		emitMapKeyDecodeStatements(session, classes, enums, readerId, keyName, keyType, span);
 		emitDecodeValueAssignment(session, classes, enums, valId -> b.emitMapAssignId(map, key, valId, span),
 			valueType, readerId, span);
 	}
@@ -1855,21 +1904,47 @@ class WireCodecGenerator {
 			default: false;
 		};
 
-	function isWireDefaultExpression(body:TypedBody):Bool
-		return isWireDefaultExprId(body, TypedBody.initializerExpr(body));
+	function isWireDefaultExpression(session:TypingSession, body:TypedBody):Bool
+		return isWireDefaultExprId(session, body, TypedBody.initializerExpr(body));
 
-	function isWireDefaultExprId(body:TypedBody, id:TypedExprId):Bool
+	function isWireDefaultExprId(session:TypingSession, body:TypedBody, id:TypedExprId):Bool
 		return switch body.exprKindAt(id) {
 			case KIntLiteral | KInt64Literal | KFloatLiteral | KStringLiteral | KBoolLiteral | KNullLiteral
 				| KEnumLiteral: true;
-			case KNullableWrap | KCast | KAbiCast | KParameterConversion | KIntToFloat | KIntToInt64 | KFloatToInt:
-				isWireDefaultExprId(body, body.exprArg0At(id));
+			case KNullableWrap | KCast | KAbiCast | KParameterConversion | KIntToFloat | KIntToInt64 | KFloatToInt
+				| KNegate:
+				isWireDefaultExprId(session, body, body.exprArg0At(id));
+			case KCall:
+				// Accept zero-cost inline scalar-abstract constructors/factories (e.g. `Metres.of(1.5)`, `Metres.zero()`, `new Metres(0.0)`).
+				var rawType = body.types[body.exprTypeAt(id)],
+					exprType = switch rawType {
+						case TNullable(inner): inner;
+						default: rawType;
+					};
+				switch exprType {
+					case TAbstract(name, _,
+						_) if (isWireScalarRepresentation(TypeRelations.abstractRepresentation(exprType))):
+						var callee = body.strings[body.exprArg0At(id)],
+							argsStart = body.exprArg1At(id),
+							argsCount = body.exprAuxAt(id),
+							signature = session.signatureOf(callee);
+						var ok = StringTools.startsWith(callee, name.name + ".") && signature != null
+							&& signature.isInline == true;
+						if (ok)
+							for (i in 0...argsCount)
+								if (!isWireDefaultExprId(session, body, body.poolAt(argsStart + i))) {
+									ok = false;
+									break;
+								}
+						ok;
+					default: false;
+				}
 			case KEnumConstruct:
 				var meta = body.exprAuxAt(id), ok = true;
 				if (meta >= 0) {
 					var start = body.poolAt(meta), count = body.poolAt(meta + 1);
 					for (i in 0...count)
-						if (!isWireDefaultExprId(body, body.poolAt(start + i))) {
+						if (!isWireDefaultExprId(session, body, body.poolAt(start + i))) {
 							ok = false;
 							break;
 						}
@@ -1878,7 +1953,7 @@ class WireCodecGenerator {
 			case KArrayLiteral:
 				var start = body.exprArg0At(id), count = body.exprArg1At(id), ok = true;
 				for (i in 0...count)
-					if (!isWireDefaultExprId(body, body.poolAt(start + i))) {
+					if (!isWireDefaultExprId(session, body, body.poolAt(start + i))) {
 						ok = false;
 						break;
 					}
@@ -1886,8 +1961,8 @@ class WireCodecGenerator {
 			case KMapLiteral:
 				var start = body.exprArg0At(id), count = body.exprArg1At(id), ok = true;
 				for (i in 0...count)
-					if (!isWireDefaultExprId(body, body.poolAt(start + i * 2))
-						|| !isWireDefaultExprId(body, body.poolAt(start + i * 2 + 1))) {
+					if (!isWireDefaultExprId(session, body, body.poolAt(start + i * 2))
+						|| !isWireDefaultExprId(session, body, body.poolAt(start + i * 2 + 1))) {
 						ok = false;
 						break;
 					}
@@ -1951,9 +2026,12 @@ class WireCodecGenerator {
 			default: null;
 		};
 
-	function emitMapKeyEncodeStatements(writerId:TypedExprId, keyId:TypedExprId, type:CompilerType,
-			enums:Map<String, TypedEnum>, span:SourceSpan):Void {
+	function emitMapKeyEncodeStatements(session:TypingSession, writerId:TypedExprId, keyId:TypedExprId,
+			type:CompilerType, enums:Map<String, TypedEnum>, span:SourceSpan):Void {
 		switch type {
+			case TAbstract(_, _, representation):
+				var castKey = session.representation.boundaryCastId(b, keyId, representation);
+				emitMapKeyEncodeStatements(session, writerId, castKey, representation, enums, span);
 			case TInstance(NominalKind.Enum, name, _):
 				var declaration = requiredEnum(enums, name.name, span),
 					cases = wireEnumCases(declaration, span),
@@ -1968,9 +2046,13 @@ class WireCodecGenerator {
 		}
 	}
 
-	function emitMapKeyDecodeStatements(readerId:TypedExprId, keyName:TypedLocal, type:CompilerType,
-			enums:Map<String, TypedEnum>, span:SourceSpan):Void {
+	function emitMapKeyDecodeStatements(session:TypingSession, classes:Map<String, TypedClass>,
+			enums:Map<String, TypedEnum>, readerId:TypedExprId, keyName:TypedLocal, type:CompilerType,
+			span:SourceSpan):Void {
 		switch type {
+			case TAbstract(_, _, _):
+				b.pushStmt(b.emitAssignId(keyName,
+					decodeValueExpression(session, classes, enums, readerId, type, span), span));
 			case TInstance(NominalKind.Enum, name, _):
 				var declaration = requiredEnum(enums, name.name, span),
 					cases = wireEnumCases(declaration, span),
@@ -2079,6 +2161,7 @@ class WireCodecGenerator {
 					case TString: "map_string_";
 					case TInt: "map_int_";
 					case TInstance(NominalKind.Enum, _, _): "map_enum_" + typeSegment(typeKey(key));
+					case TAbstract(_, _, _): "map_abstract_" + typeSegment(typeKey(key));
 					default: throw new InternalError('No MessagePack map key for "$key"');
 				}) + typeSegment(typeKey(value));
 			case TInstance(NominalKind.Class, name, _): "class_" + nominalKey(name.name);

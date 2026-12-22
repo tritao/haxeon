@@ -1471,6 +1471,13 @@ class TestMain {
 			'MessagePack record schema cannot be recursive (class_RecursiveMapWire -> map_string_22:class_RecursiveMapWire -> class_RecursiveMapWire)');
 		expectCompileError('function main():Int { var values:Map<Bool, Int> = []; return std.wire.MessagePack.encode(values).length; }',
 			'MessagePack does not support type "TMap(TBool,TInt)" in the current wire profile', true);
+		expectCompileError('abstract BadPair({a:Int, b:Int}) { public inline function new(a:Int, b:Int) this = {a: a, b: b}; } function main():Int { return std.wire.MessagePack.encode(new BadPair(1, 2)).length; }',
+			'Wire abstract "BadPair" cannot wrap multi-field anonymous type "{a:Int,b:Int}"; use a scalar underlying type or a @:wire record',
+			true);
+		expectCompileError('abstract BadFn(Int->Int) { public inline function new(f:Int->Int) this = f; } @:wire struct WrapFn { public final f:BadFn; } function main():Int { return std.wire.MessagePack.encode(new WrapFn(new BadFn(x -> x))).length; }',
+			'Wire abstract "BadFn" has unsupported underlying type "(Int)->Int"', true);
+		expectCompileError('abstract BadDyn(Dynamic) {} typedef Holder = { var value:BadDyn; } function main():Int { var h:Holder = {value: cast null}; return std.wire.JsonWire.encode(h).length; }',
+			'Wire abstract "BadDyn" has unsupported underlying type "Dynamic"', true);
 		expectCompileError('@:wire enum MissingEnumId { @:id(1) First; Value; } function main():Int { return std.wire.MessagePack.encode(Value).length; }',
 			'Wire member "MissingEnumId.Value" needs @:id(n): cannot mix named and numbered members', true);
 		expectCompileError('@:wire enum DuplicateEnumId { @:id(1) Left; @:id(1) Right; } function main():Int { return std.wire.MessagePack.encode(Left).length; }',

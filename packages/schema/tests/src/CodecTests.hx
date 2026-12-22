@@ -105,3 +105,33 @@ struct Data {
 	final untyped = 'Config { options={title="missing count"} tags=[] enabled=false ratio=3 note=null }';
 	Expect.that(Hxd.decode<Config>(untyped).isErr());
 }
+
+abstract CodecMetres(Float) {
+	inline function new(value:Float) this = value;
+	public var value(get, never):Float;
+	inline function get_value():Float return this;
+	public static inline function of(value:Float):CodecMetres return new CodecMetres(value);
+}
+
+abstract CodecCount(Int) {
+	inline function new(value:Int) this = value;
+	public var value(get, never):Int;
+	inline function get_value():Int return this;
+	public static inline function of(value:Int):CodecCount return new CodecCount(value);
+}
+
+struct AbstractSettings {
+	public final length:CodecMetres;
+	public final extra:Null<CodecMetres>;
+	public final counts:Array<CodecCount>;
+}
+
+@:test function derivedScalarAbstractRoundtrip():Void {
+	final input = new AbstractSettings(CodecMetres.of(2.5), null, [CodecCount.of(1), CodecCount.of(3)]);
+	final encoded = Hxd.encode(input).unwrap();
+	final decoded = Hxd.decode<AbstractSettings>(encoded).unwrap();
+	Expect.equal(decoded.length.value, 2.5);
+	Expect.that(decoded.extra == null);
+	Expect.equal(decoded.counts.length, 2);
+	Expect.equal(decoded.counts[1].value, 3);
+}
