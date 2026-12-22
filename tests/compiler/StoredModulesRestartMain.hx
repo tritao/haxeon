@@ -78,6 +78,7 @@ class StoredModulesRestartMain {
 		movedInlinedDeclarationAfterRestart();
 		movedDeclarationsStayLazyAfterRestart();
 		editedPurityAfterRestart();
+		bodyEditReadsInferredResultAfterRestart();
 		checkedRestartKeepsOpenedStructures();
 		bodyEditAfterRestartKeepsStaticExtensions();
 		bodyEditKeepsReflectedEnum();
@@ -908,6 +909,25 @@ class StoredModulesRestartMain {
 			expect(result.metrics.modulesParsed <= 5,
 				'a restarted build of "$body" parsed ${result.metrics.modulesParsed} modules');
 		}
+	}
+
+	/** A body edited after a restart that calls a function whose result is inferred, in a module the restart has not loaded. */
+	static function bodyEditReadsInferredResultAfterRestart():Void {
+		var sources = [
+			"Lib.hx" => "class Lib { public static function count() return 3; }",
+			"Main.hx" => "function main():Int return Lib.count() + 1;"
+		];
+		var first = compiler(sources);
+		first.livePatching = false;
+		first.compile("Main", null, false);
+		var restarted = loaded([save(first, true)]);
+		restarted.livePatching = false;
+		sources.set("Main.hx", "function main():Int return Lib.count() + 2;");
+		update(restarted, sources);
+		var fresh = compiler(sources);
+		fresh.livePatching = false;
+		expect(sameBytes(fresh.compile("Main", null, false), restarted.compile("Main", null, false)),
+			"a restarted body edit calling an inferred result wrote other bytes than a fresh build");
 	}
 
 	/**

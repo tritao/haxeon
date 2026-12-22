@@ -8,6 +8,7 @@ import compiler.syntax.Ast.AstClass;
 import compiler.syntax.Ast.AstEnum;
 import compiler.syntax.Ast.AstFunction;
 import compiler.syntax.Ast.AstInterface;
+import compiler.syntax.Ast.AstProgram;
 import compiler.syntax.AstFunctions;
 import haxe.ds.ObjectMap;
 
@@ -191,6 +192,10 @@ class DeclarationKeys {
 	var own = new ObjectMap<AstFunction, DeclarationKey>();
 
 	var ownMade = false;
+
+	/** How many of the modules the program loaded since it was made (`SemanticProgram.registered`) have their functions' keys here. */
+	var registeredHeld = 0;
+
 	final semantic:SemanticProgram;
 
 	/** The keys of the functions of the modules looked up so far, `none` for one without (`forgetLookups`). */
@@ -204,6 +209,7 @@ class DeclarationKeys {
 			parentOwn = parent.own;
 			parentLookedUp = parent.lookedUp;
 			ownMade = true;
+			registeredHeld = parent.registeredHeld;
 		} else {
 			parentOwn = null;
 			parentLookedUp = null;
@@ -232,7 +238,11 @@ class DeclarationKeys {
 		for (module in modules)
 			for (entry in module.elsewhere)
 				own.set(entry.fn, entry.key);
-		var program = semantic.program;
+		addProgram(semantic.program);
+	}
+
+	/** Makes the keys of the functions of `program`'s declarations that no module's keys hold. */
+	function addProgram(program:AstProgram):Void {
 		for (decl in program.classes) {
 			var module = modules.get(decl.span.file.origin);
 			if (module == null || !module.holdsClassMethods(decl.methods))
@@ -292,6 +302,7 @@ class DeclarationKeys {
 		lookedUp = new ObjectMap();
 		own = new ObjectMap();
 		ownMade = false;
+		registeredHeld = 0;
 	}
 
 	/** The keys of `fn`, found in the module its span's file is the first time it is looked up. */
@@ -301,6 +312,8 @@ class DeclarationKeys {
 			return known;
 		if (!ownMade)
 			makeOwn();
+		while (registeredHeld < semantic.registered.length)
+			addProgram(semantic.registered[registeredHeld++]);
 		known = own.get(fn);
 		if (known != null)
 			return known;

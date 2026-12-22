@@ -93,6 +93,9 @@ class SemanticProgram {
 	/** Whether this semantic program was constructed lazily for demand-loaded materialization (ADR 0025, F5.3c). */
 	public var isLazy(default, null):Bool = false;
 
+	/** What each module loaded since this program was made declares (`registerModule`), in the order they were. */
+	public final registered:Array<AstProgram> = [];
+
 	/** Cached `@:parallel` parameter and thread-safe declaration metadata across declaration-preserving body edits. */
 	public var parallelSafetyMetadata:Null<compiler.types.analysis.ParallelSafetyChecker.ParallelMetadata> = null;
 
@@ -184,6 +187,7 @@ class SemanticProgram {
 	public function registerModule(moduleProgram:AstProgram):Void {
 		var inferred = AccessorSignatures.withPropertyTypes(moduleProgram);
 		declarations.registerProgram(inferred);
+		registered.push(inferred);
 		for (fn in inferred.functions)
 			program.functions.push(fn);
 		for (abs in inferred.abstracts)
