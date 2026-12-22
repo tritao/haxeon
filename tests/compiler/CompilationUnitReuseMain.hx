@@ -222,6 +222,8 @@ class CompilationUnitReuseMain {
 			testNullSafetyRulesKeyUnits(Path.join([tmpRoot, "null-safety-rules"]));
 			testWireMetadataPreservedAcrossUnitReuse(Path.join([tmpRoot, "wire-metadata"]));
 			testStoredFieldInitializerHydration(Path.join([tmpRoot, "stored-field-inits"]));
+			testCrossPackageFfiCacheReuse(Path.join([tmpRoot, "ffi-scope"]));
+			testUnscopedSourcePackageNaming(Path.join([tmpRoot, "unscoped-name"]));
 		} catch (error:Dynamic) {
 			if (FileSystem.exists(tmpRoot))
 				FileTree.remove(tmpRoot);
@@ -1454,6 +1456,171 @@ class CompilationUnitReuseMain {
 		assert(restoredModules(result) > 0, "app must restore initlib from unit cache");
 		assert(runIr(result) == 42,
 			"hydrating annotated (low=-1) and unannotated (pos=43) stored field initializers must produce 42");
+	}
+
+	/**
+	 * A dependency unit's cache key must hash only its own (and transitive deps') FFI files,
+	 * not unrelated packages' `.hxi` interfaces passed in a downstream app compile.
+	 */
+	static function testCrossPackageFfiCacheReuse(workDir:String):Void {
+		var coreDir = Path.join([workDir, "corelib", "src"]);
+		var otherDir = Path.join([workDir, "otherpkg"]);
+		var appDir = Path.join([workDir, "app", "src"]);
+		var ffiOtherDir = Path.join([workDir, "build", "ffi", "otherpkg"]);
+		var ffiCoreDir = Path.join([workDir, "build", "ffi", "corelib"]);
+		var cacheDir = Path.join([workDir, "cache"]);
+		FileSystem.createDirectory(workDir);
+		FileSystem.createDirectory(Path.join([workDir, "corelib"]));
+		FileSystem.createDirectory(coreDir);
+		FileSystem.createDirectory(otherDir);
+		FileSystem.createDirectory(Path.join([workDir, "app"]));
+		FileSystem.createDirectory(appDir);
+		FileSystem.createDirectory(Path.join([workDir, "build"]));
+		FileSystem.createDirectory(Path.join([workDir, "build", "ffi"]));
+		FileSystem.createDirectory(ffiOtherDir);
+		FileSystem.createDirectory(ffiCoreDir);
+
+		var corePath = Path.join([coreDir, "BaseMath.hx"]);
+		var appPath = Path.join([appDir, "Main.hx"]);
+		var otherHxi = Path.join([ffiOtherDir, "other.hxi"]);
+		var coreHxi = Path.join([ffiCoreDir, "core.hxi"]);
+		File.saveContent(corePath, CORELIB_BASE);
+		File.saveContent(appPath,
+			"import corelib.BaseMath;\nclass Main { public static function main():Int return BaseMath.double(20) + 2; }\n");
+		File.saveContent(otherHxi, 'interface OtherNative @target("portable-abi64") @library("other") {}\n');
+		File.saveContent(coreHxi, 'interface CoreNative @target("portable-abi64") @library("core") {}\n');
+
+		var unusedOut = Path.join([workDir, "unused.hl"]);
+		var coreStamp = Path.join([workDir, "corelib.stamp"]);
+		var coreReq = CompilerArguments.parse([
+			"--stdlib=stdlib",
+			"--compile-unit=corelib",
+			'--unit-cache=$cacheDir',
+			'--unit-stamp=$coreStamp',
+			'--output=$unusedOut',
+			'--source-package=corelib=${Path.join([workDir, "corelib"])}',
+			'--root=$coreDir',
+			'--package-root=corelib=$coreDir',
+			'--dependency-root=$coreDir',
+			corePath
+		]);
+		CompilerDriver.compileUnit(coreReq, _ -> {}, new CompilerSession(COMPILER_VERSION));
+
+		// Downstream app carries an unrelated `otherpkg` `.hxi` interface; `corelib` must still hit the cache!
+		var appOut = Path.join([workDir, "app.hl"]);
+		var appReq = CompilerArguments.parse([
+			"--stdlib=stdlib",
+			'--root=$appDir',
+			'--root=$coreDir',
+			'--source-package=corelib=${Path.join([workDir, "corelib"])}',
+			'--source-package=otherpkg=$otherDir',
+			'--package-root=corelib=$coreDir',
+			'--dependency-root=$coreDir',
+			'--ffi-interface=$otherHxi',
+			"--entry=Main",
+			'--output=$appOut',
+			'--unit-cache=$cacheDir',
+			'--unit-input=$coreStamp',
+			corePath,
+			appPath
+		]);
+		var appRes = CompilerDriver.compile(appReq, _ -> {}, new CompilerSession(COMPILER_VERSION));
+		assert(restoredModules(appRes) > 0,
+			"downstream app with unrelated otherpkg .hxi must still reuse cached corelib unit");
+		assert(!Lambda.exists(appRes.retyped, fn -> StringTools.startsWith(fn, "corelib.BaseMath.")),
+			'downstream app with unrelated otherpkg .hxi must not retype corelib.BaseMath (retyped=${appRes.retyped})');
+		assert(runIr(appRes) == 42, "reused corelib unit must compute 42");
+
+		// When corelib itself has an `.hxi` interface, adding it to the downstream request must invalidate the unit key.
+		var appWithCoreHxi = CompilerArguments.parse([
+			"--stdlib=stdlib",
+			'--root=$appDir',
+			'--root=$coreDir',
+			'--source-package=corelib=${Path.join([workDir, "corelib"])}',
+			'--source-package=otherpkg=$otherDir',
+			'--package-root=corelib=$coreDir',
+			'--dependency-root=$coreDir',
+			'--ffi-interface=$coreHxi',
+			'--ffi-interface=$otherHxi',
+			"--entry=Main",
+			'--output=${Path.join([workDir, "app-core-hxi.hl"])}',
+			'--unit-cache=$cacheDir',
+			'--unit-input=$coreStamp',
+			corePath,
+			appPath
+		]);
+		var resCoreHxi = CompilerDriver.compile(appWithCoreHxi, _ -> {}, new CompilerSession(COMPILER_VERSION));
+		assert(restoredModules(resCoreHxi) < restoredModules(appRes),
+			'adding corelib\'s own .hxi must invalidate corelib\'s cached unit key (with=${resCoreHxi.metrics.storedModulesRestored}, without=${appRes.metrics.storedModulesRestored})');
+		assert(runIr(resCoreHxi) == 42, "cold fallback after corelib .hxi change must still compute 42");
+	}
+
+	/**
+	 * When `scopeSourceRoots = false` (no `--package-root` flag), `CompilationUnitSession` must name the
+	 * unit from its owning `--source-package` rather than guessing `shared` or `dep_src` and falling back
+	 * to dumping every module in the build.
+	 */
+	static function testUnscopedSourcePackageNaming(workDir:String):Void {
+		var kitDir = Path.join([workDir, "mykit"]);
+		var kitSrc = Path.join([kitDir, "src"]);
+		var sharedDir = Path.join([kitSrc, "shared"]);
+		var appDir = Path.join([workDir, "app", "src"]);
+		var cacheDir = Path.join([workDir, "cache"]);
+		FileSystem.createDirectory(workDir);
+		FileSystem.createDirectory(kitDir);
+		FileSystem.createDirectory(kitSrc);
+		FileSystem.createDirectory(sharedDir);
+		FileSystem.createDirectory(Path.join([workDir, "app"]));
+		FileSystem.createDirectory(appDir);
+
+		var kitFile = Path.join([sharedDir, "Answer.hx"]);
+		var appFile = Path.join([appDir, "Main.hx"]);
+		File.saveContent(kitFile,
+			"package shared;\nclass Answer { public static function value():Int return 42; }\n");
+		File.saveContent(appFile,
+			"import shared.Answer;\nclass Main { public static function main():Int return Answer.value(); }\n");
+
+		var unusedOut = Path.join([workDir, "unused.hl"]);
+		var kitStamp = Path.join([workDir, "mykit.stamp"]);
+		var kitReq = CompilerArguments.parse([
+			"--stdlib=stdlib",
+			"--compile-unit=mykit",
+			'--unit-cache=$cacheDir',
+			'--unit-stamp=$kitStamp',
+			'--output=$unusedOut',
+			'--source-package=mykit=$kitDir',
+			'--root=$kitSrc',
+			'--dependency-root=$kitSrc',
+			kitFile
+		]);
+		var discovered = CompilationUnitSession.discoverDependencyPackages(kitReq);
+		assert(discovered.length == 1 && discovered[0].unitName == "mykit",
+			'unscoped source root must use source-package name "mykit" (got ${[for (p in discovered) p.unitName]})');
+		CompilerDriver.compileUnit(kitReq, _ -> {}, new CompilerSession(COMPILER_VERSION));
+		assert(FileSystem.exists(Path.join([cacheDir, "mykit"])),
+			"unscoped unit must be stored under cacheDir/mykit");
+		assert(!FileSystem.exists(Path.join([cacheDir, "shared"])),
+			"unscoped unit must not be stored under inferred module prefix shared/");
+		assert(FileSystem.exists(kitStamp)
+			&& StringTools.trim(File.getContent(kitStamp)).indexOf("/mykit/") >= 0,
+			"--unit-stamp for unscoped package must point into mykit/");
+
+		var appReq = CompilerArguments.parse([
+			"--stdlib=stdlib",
+			'--root=$appDir',
+			'--root=$kitSrc',
+			'--source-package=mykit=$kitDir',
+			'--dependency-root=$kitSrc',
+			"--entry=Main",
+			'--output=${Path.join([workDir, "app.hl"])}',
+			'--unit-cache=$cacheDir',
+			'--unit-input=$kitStamp',
+			kitFile,
+			appFile
+		]);
+		var appRes = CompilerDriver.compile(appReq, _ -> {}, new CompilerSession(COMPILER_VERSION));
+		assert(restoredModules(appRes) > 0, "downstream app must restore unscoped unit mykit from cache");
+		assert(runIr(appRes) == 42, "restored unscoped unit mykit must compute 42");
 	}
 
 	static function restoredModules(result:compiler.Compiler.CompileResult):Int {

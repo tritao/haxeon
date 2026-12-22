@@ -52,12 +52,13 @@ class CompilationUnitSession {
 			if (!cache.hasUnitDirectory(STDLIB_UNIT_NAME))
 				return null;
 			var targetProfile = targetProfileKey(request);
+			var baseOpts = stdlibOptionsKey(request);
 			var pkgOpts = packageOptionsKey(request);
 			var rules = scopedNullSafety(request);
 
 			var stdScan = CompilationUnitBuilder.scanStdlib(request.stdlib, null, rules.length > 0);
 			var stdArtifact = CompilationUnitLoader.load(cache, STDLIB_UNIT_NAME, compilerVersion, targetProfile,
-				unitOptionsKey(stdlibOptionsKey(request), rules, stdScan.moduleNames), stdScan.sourceDigest, []);
+				unitOptionsKey(baseOpts, rules, stdScan.moduleNames), stdScan.sourceDigest, []);
 			if (stdArtifact == null)
 				return null;
 
@@ -67,7 +68,7 @@ class CompilationUnitSession {
 			var unitInputs = request.unitInputs;
 			var loadedDirect = false;
 			if (unitInputs != null && unitInputs.length > 0) {
-				var directUnits = loadDirectUnitInputs(request, unitInputs, compilerVersion, targetProfile, pkgOpts,
+				var directUnits = loadDirectUnitInputs(request, unitInputs, compilerVersion, targetProfile, baseOpts,
 					rules);
 				if (directUnits != null) {
 					for (unit in directUnits)
@@ -78,18 +79,22 @@ class CompilationUnitSession {
 					loadedDirect = true;
 				}
 			}
-			if (!loadedDirect)
-				for (pkg in discoverDependencyPackages(request)) {
+			if (!loadedDirect) {
+				var packages = discoverDependencyPackages(request);
+				var ffiScope = buildFfiScope(request, packages);
+				for (pkg in packages) {
 					var depInterfaces = buildDependencyInterfaces(stdInterface, pkg.dependencies, interfaceDigests);
 					if (depInterfaces == null)
 						continue;
 					var pkgArtifact = CompilationUnitLoader.load(cache, pkg.unitName, compilerVersion, targetProfile,
-						unitOptionsKey(pkgOpts, rules, packageModulePaths(pkg)), pkg.sourceDigest, depInterfaces);
+						unitOptionsKey(baseOpts, rules, packageModulePaths(pkg), ffiScope.forUnit(pkg)),
+						pkg.sourceDigest, depInterfaces);
 					if (pkgArtifact != null) {
 						matched.push(pkgArtifact);
 						interfaceDigests.set(pkg.unitName, pkgArtifact.header.interfaceDigest);
 					}
 				}
+			}
 
 			var stored = CompilationUnitLoader.loadMultiUnitSeed(cache, matched, compilerVersion, targetProfile,
 				pkgOpts, request.options.shiftStoreIds);
@@ -147,7 +152,9 @@ class CompilationUnitSession {
 			keepKeys.set(stdArtifact.header.cacheKey.toHex(), true);
 
 			// 2. Dependency package units in deterministic topological order.
+			var baseOpts = stdlibOptionsKey(request);
 			var packages = discoverDependencyPackages(request);
+			var ffiScope = buildFfiScope(request, packages);
 			var stdInterface = stdArtifact.header.interfaceDigest;
 			for (pkg in packages) {
 				if (!hasCompiledModules(active, pkg.moduleFilter))
@@ -156,7 +163,7 @@ class CompilationUnitSession {
 				if (depInterfaces == null)
 					continue;
 				var resolvedDeps:Array<UnitDependencyInterface> = depInterfaces;
-				var unitOpts = unitOptionsKey(pkgOpts, rules, packageModulePaths(pkg));
+				var unitOpts = unitOptionsKey(baseOpts, rules, packageModulePaths(pkg), ffiScope.forUnit(pkg));
 				var pkgArtifact = CompilationUnitLoader.load(cache, pkg.unitName, compilerVersion, targetProfile,
 					unitOpts, pkg.sourceDigest, resolvedDeps);
 				if (pkgArtifact == null) {
@@ -253,7 +260,9 @@ class CompilationUnitSession {
 			}
 
 			// 2. Resolve dependency package interfaces in topological order up to `unitName`.
+			var baseOpts = stdlibOptionsKey(request);
 			var packages = discoverDependencyPackages(request);
+			var ffiScope = buildFfiScope(request, packages);
 			var interfaceDigests:Map<String, UnitDigest> = [STDLIB_UNIT_NAME => stdInterface];
 			var targetArtifact:Null<CompilationUnitArtifact> = null;
 			for (pkg in packages) {
@@ -261,7 +270,7 @@ class CompilationUnitSession {
 				if (depInterfaces == null)
 					continue;
 				var resolvedDeps:Array<UnitDependencyInterface> = depInterfaces;
-				var unitOpts = unitOptionsKey(pkgOpts, rules, packageModulePaths(pkg));
+				var unitOpts = unitOptionsKey(baseOpts, rules, packageModulePaths(pkg), ffiScope.forUnit(pkg));
 				var pkgArtifact = CompilationUnitLoader.load(cache, pkg.unitName, compilerVersion, targetProfile,
 					unitOpts, pkg.sourceDigest, resolvedDeps);
 				if (pkgArtifact == null && (pkg.unitName == unitName || hasCompiledModules(active, pkg.moduleFilter))) {
@@ -287,7 +296,15 @@ class CompilationUnitSession {
 			// 3. Fallback when `unitName` was supplied via `--root=` rather than `--dependency-root=`.
 			if (targetArtifact == null) {
 				var prefixFilter = CompilationUnitBuilder.packagePrefixFilter(unitName);
-				var filter = hasCompiledModules(active, prefixFilter) ? prefixFilter
+				var matchesPrefix = hasCompiledModules(active, prefixFilter);
+				// Never dump all unrelated non-stdlib modules into a named unit's `.hxcu` when dependency roots
+				// were supplied but none matched `unitName`.
+				if (!matchesPrefix && request.dependencyRoots.length > 0) {
+					storeArtifactsParallel(cache, pendingStores);
+					cache.prune(DEFAULT_MAX_ENTRIES_PER_UNIT, DEFAULT_MAX_TOTAL_BYTES, keepKeys);
+					return null;
+				}
+				var filter = matchesPrefix ? prefixFilter
 					: (mod:ModuleState) -> !mod.source.isStandardLibrarySource;
 				var stdOnly:Array<UnitDependencyInterface> = [
 					{unitName: STDLIB_UNIT_NAME, interfaceDigest: stdInterface}
@@ -324,11 +341,13 @@ class CompilationUnitSession {
 	 * the modules it holds for a unit the request names no package for.
 	 */
 	static function loadDirectUnitInputs(request:CompilerRequest, inputs:Array<String>, compilerVersion:String,
-			targetProfile:String, optionsKey:String, rules:Array<NullSafetyRule>):Null<Array<CompilationUnitArtifact>> {
-		var packagePaths:Map<String, Array<String>> = [];
-		if (rules.length > 0)
-			for (pkg in discoverDependencyPackages(request))
-				packagePaths.set(pkg.unitName, packageModulePaths(pkg));
+			targetProfile:String, baseOptionsKey:String,
+			rules:Array<NullSafetyRule>):Null<Array<CompilationUnitArtifact>> {
+		var packages = discoverDependencyPackages(request);
+		var ffiScope = buildFfiScope(request, packages);
+		var packageByName:Map<String, DependencyPackageUnit> = [];
+		for (pkg in packages)
+			packageByName.set(pkg.unitName, pkg);
 		var loaded:Array<CompilationUnitArtifact> = [];
 		for (entry in inputs) {
 			var hxcuPath = resolveUnitInputPath(entry);
@@ -337,12 +356,13 @@ class CompilationUnitSession {
 			var artifact = CompilationUnitCache.loadFile(hxcuPath);
 			if (artifact == null)
 				return null;
-			var paths = packagePaths.get(artifact.header.unitName);
-			if (paths == null)
-				paths = [for (module in artifact.unitInterface.modules) module.moduleName];
+			var pkg = packageByName.get(artifact.header.unitName);
+			var paths = pkg != null
+				? packageModulePaths(pkg) : [for (module in artifact.unitInterface.modules) module.moduleName];
+			var ffiKey = pkg != null ? ffiScope.forUnit(pkg) : ffiScope.globalKey;
 			if (artifact.header.compilerVersion != compilerVersion
 				|| artifact.header.targetProfileKey != targetProfile
-				|| artifact.header.optionsKey != unitOptionsKey(optionsKey, rules, paths))
+				|| artifact.header.optionsKey != unitOptionsKey(baseOptionsKey, rules, paths, ffiKey))
 				return null;
 			if (CompilationUnitLoader.extractSegmentBytes(artifact) == null)
 				return null;
@@ -437,7 +457,9 @@ class CompilationUnitSession {
 			var initialScan = CompilationUnitBuilder.scanPackageUnit([depRoot], null, null);
 			if (initialScan.moduleNames.length == 0)
 				continue;
-			var inferredName = inferUnscopedUnitName(depRoot, initialScan.moduleNames, rawUnits);
+			var matchedPackage = matchSourcePackage(depRoot, request.options.sourcePackages);
+			var inferredName = matchedPackage != null ? matchedPackage : inferUnscopedUnitName(depRoot,
+				initialScan.moduleNames, rawUnits);
 			var existing = rawUnits.get(inferredName);
 			if (existing == null) {
 				rawUnits.set(inferredName, {roots: [depRoot], packagePrefix: null});
@@ -627,6 +649,32 @@ class CompilationUnitSession {
 		return false;
 	}
 
+	static function matchSourcePackage(depRoot:String,
+			sourcePackages:Array<compiler.SourcePackages.SourcePackage>):Null<String> {
+		var key = normalizedPathKey(depRoot);
+		var bestName:Null<String> = null;
+		var bestLen = -1;
+		for (pkg in sourcePackages) {
+			if (pkg.name == STDLIB_UNIT_NAME || pkg.name == CompilationUnitLoader.BUNDLE_UNIT_NAME)
+				continue;
+			var rootKey = normalizedPathKey(pkg.root);
+			if (isInsideRoot(key, rootKey) && rootKey.length > bestLen) {
+				bestLen = rootKey.length;
+				bestName = pkg.name;
+			}
+		}
+		return bestName;
+	}
+
+	static function isInsideRoot(pathKey:String, rootKey:String):Bool {
+		if (rootKey == "" || pathKey == "")
+			return false;
+		if (pathKey == rootKey)
+			return true;
+		var prefix = StringTools.endsWith(rootKey, "/") ? rootKey : rootKey + "/";
+		return StringTools.startsWith(pathKey, prefix);
+	}
+
 	static function inferUnscopedUnitName(depRoot:String, moduleNames:Array<String>,
 			existing:Map<String, {roots:Array<String>, packagePrefix:Null<String>}>):String {
 		var commonTop:Null<String> = null;
@@ -704,7 +752,8 @@ class CompilationUnitSession {
 	 * most units are out of reach of, so a package's rules keep no other unit from being reused. A unit compile and a whole
 	 * program's compile give a unit the same key when the same rules reach it, though the program's compile has every package's.
 	 */
-	static function unitOptionsKey(baseKey:String, rules:Array<NullSafetyRule>, modulePaths:Array<String>):String {
+	static function unitOptionsKey(baseKey:String, rules:Array<NullSafetyRule>, modulePaths:Array<String>,
+			?ffiDigest:String):String {
 		var reaching:Array<String> = [];
 		for (rule in rules)
 			for (path in modulePaths)
@@ -712,7 +761,8 @@ class CompilationUnitSession {
 					reaching.push(rule.argument());
 					break;
 				}
-		return reaching.length == 0 ? baseKey : baseKey + "\nnull-safety:" + reaching.join(" ");
+		var result = ffiDigest == null || ffiDigest == "" ? baseKey : baseKey + "\nffi:" + ffiDigest;
+		return reaching.length == 0 ? result : result + "\nnull-safety:" + reaching.join(" ");
 	}
 
 	/** The paths of `pkg`'s modules, and its package (which every module of a package unit is in), for `unitOptionsKey`. */
@@ -721,10 +771,88 @@ class CompilationUnitSession {
 		return prefix == null ? pkg.moduleNames : pkg.moduleNames.concat([prefix]);
 	}
 
-	static function computeFfiDigest(request:CompilerRequest):UnitDigest {
+	/**
+	 * Partitions `request.ffiInterfaces` and `request.ffiProjections` by owning package so each unit's cache key
+	 * hashes only the FFI files belonging to itself or its transitive dependencies (plus any unowned/external FFI
+	 * files not inside any known package root or `<build>/ffi/<pkg>/` directory).
+	 */
+	static function buildFfiScope(request:CompilerRequest, packages:Array<DependencyPackageUnit>):{
+		globalKey:String,
+		forUnit:DependencyPackageUnit->String
+	} {
+		if (request.ffiInterfaces.length == 0 && request.ffiProjections.length == 0)
+			return {globalKey: "", forUnit: _ -> ""};
+
+		var allOwners:Map<String, Bool> = [];
+		var packageByName:Map<String, DependencyPackageUnit> = [];
+		var ownerRoots:Array<{owner:String, rootKey:String}> = [];
+		for (pkg in packages) {
+			allOwners.set(pkg.unitName, true);
+			packageByName.set(pkg.unitName, pkg);
+			for (root in pkg.roots)
+				ownerRoots.push({owner: pkg.unitName, rootKey: normalizedPathKey(root)});
+		}
+		for (srcPkg in request.options.sourcePackages) {
+			allOwners.set(srcPkg.name, true);
+			ownerRoots.push({owner: srcPkg.name, rootKey: normalizedPathKey(srcPkg.root)});
+		}
+		ownerRoots.sort((a, b) -> b.rootKey.length - a.rootKey.length);
+
+		function ownerOf(path:String):Null<String> {
+			var norm = normalizedPathKey(path);
+			for (entry in ownerRoots)
+				if (isInsideRoot(norm, entry.rootKey))
+					return entry.owner;
+			var parent = Path.directory(norm);
+			var owner = Path.withoutDirectory(parent);
+			var grandParent = Path.withoutDirectory(Path.directory(parent));
+			if (grandParent == "ffi" && allOwners.exists(owner))
+				return owner;
+			return null;
+		}
+
+		var ifaceEntries = [for (p in request.ffiInterfaces) {path: p, owner: ownerOf(p)}];
+		var projEntries = [for (p in request.ffiProjections) {path: p, owner: ownerOf(p)}];
+		var globalKey = computeFfiDigestPaths(request.ffiInterfaces, request.ffiProjections).toHex();
+		var unitKeys:Map<String, String> = [];
+
+		function reach(pkgName:String, seen:Map<String, Bool>):Void {
+			if (seen.exists(pkgName))
+				return;
+			seen.set(pkgName, true);
+			var dep = packageByName.get(pkgName);
+			if (dep != null)
+				for (child in dep.dependencies)
+					reach(child, seen);
+		}
+
+		return {globalKey: globalKey,
+			forUnit: (pkg: DependencyPackageUnit) -> {
+				var cached = unitKeys.get(pkg.unitName);
+				if (cached != null)
+					return cached;
+				var closure:Map<String, Bool> = [];
+				reach(pkg.unitName, closure);
+				var ifaces:Array<String> = [];
+				for (entry in ifaceEntries)
+					if (entry.owner == null || closure.exists(entry.owner))
+						ifaces.push(entry.path);
+				var projs:Array<String> = [];
+				for (entry in projEntries)
+					if (entry.owner == null || closure.exists(entry.owner))
+						projs.push(entry.path);
+				var key = ifaces.length == 0 && projs.length == 0 ? ""
+					: computeFfiDigestPaths(ifaces, projs).toHex();
+				unitKeys.set(pkg.unitName, key);
+				return key;
+			}
+		};
+	}
+
+	static function computeFfiDigestPaths(rawInterfaces:Array<String>, rawProjections:Array<String>):UnitDigest {
 		var digest = new WideDigest();
 		digest.string(FFI_DIGEST_DOMAIN);
-		var interfaces = request.ffiInterfaces.copy();
+		var interfaces = rawInterfaces.copy();
 		interfaces.sort(Reflect.compare);
 		digest.int(interfaces.length);
 		for (path in interfaces) {
@@ -732,7 +860,7 @@ class CompilationUnitSession {
 			if (FileSystem.exists(path) && !FileSystem.isDirectory(path))
 				digest.bytes(File.getBytes(path));
 		}
-		var projections = request.ffiProjections.copy();
+		var projections = rawProjections.copy();
 		projections.sort(Reflect.compare);
 		digest.int(projections.length);
 		for (path in projections) {
@@ -743,4 +871,7 @@ class CompilationUnitSession {
 		digest.finish();
 		return UnitDigest.ofWideDigest(digest);
 	}
+
+	static function computeFfiDigest(request:CompilerRequest):UnitDigest
+		return computeFfiDigestPaths(request.ffiInterfaces, request.ffiProjections);
 }
