@@ -461,6 +461,8 @@ class TestCatalog {
 		"InheritedDocumentationServiceMain",
 		"ProtocolMain",
 		"LspProtocolMain",
+		"LspRecoveryNavigationMain",
+		"LspWorkspaceManifestMain",
 		"BuildSystemMain",
 		"PackageRegistryMain",
 		"WorkspaceGeneratorMain",
