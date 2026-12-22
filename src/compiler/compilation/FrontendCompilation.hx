@@ -614,14 +614,16 @@ class FrontendCompilation {
 		if (tables.result != null)
 			return tables.result;
 		// The tables phase ends once its frame is gone: a dead slot there may still name the typed program it let go.
-		PhaseCollections.end("tables", context.options.phaseCollections);
+		PhaseCollections.end("tables", context.options.phaseCollections, context.options.keepSession,
+			!context.state.compiledOnce);
 		var build = tables.build;
 		if (build == null)
 			throw new InternalError("The frontend ended with neither a result nor a build to lower");
 		FrontendIrAssemblyPhase.runIrPipeline(build);
 		compiler.ir.IrBody.releaseEditScratch();
 		PeakProbe.mark("ir-done");
-		PhaseCollections.end("ir", context.options.phaseCollections);
+		PhaseCollections.end("ir", context.options.phaseCollections, context.options.keepSession,
+			!context.state.compiledOnce);
 		FrontendIrAssemblyPhase.selectChangedFunctions(build);
 		FrontendLoweringPhase.releaseTypedBodies(build);
 		var irAssemblyDoneAt = now();
@@ -691,7 +693,8 @@ class FrontendCompilation {
 			}
 		}
 		// Typing ends here: its scopes, flow facts and resolutions are dead, and publication lowers the typed program it left.
-		PhaseCollections.end("typing", context.options.phaseCollections);
+		PhaseCollections.end("typing", context.options.phaseCollections, context.options.keepSession,
+			!context.state.compiledOnce);
 		if (!SemanticAssembly.isSettledLazy(build.semanticAssembly))
 			TypingWarnings.publish(context, build.names, build.typed(), rollbackModules,
 				build.semanticAssembly.defaultCopies, build.semanticAssembly.defaultUnits);

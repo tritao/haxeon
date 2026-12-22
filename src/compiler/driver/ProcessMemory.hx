@@ -1,6 +1,7 @@
 package compiler.driver;
 
 import compiler.core.Parallel;
+import compiler.core.PhaseCollections;
 import portable.Collector;
 import portable.CollectorMode;
 
@@ -94,6 +95,7 @@ class ProcessMemory {
 		var allocated = Collector.allocatedBytes(),
 			large = allocated - allocatedAtRequestEnd >= Collector.heapBytes() * LARGE_REQUEST_HEAP_FRACTION;
 		allocatedAtRequestEnd = allocated;
+		PhaseCollections.markRequestEnd(allocated);
 		var moved = large
 			&& Collector.compactFreeing(IDLE_COPY_LIMIT_BYTES, COMPACT_LEAST_FREED_BYTES, COMPACT_LEAST_FREED_FRACTION);
 		if (!large)

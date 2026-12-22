@@ -94,9 +94,24 @@ class NativeTypeDescriptorCodec {
 						descriptorJson(descriptor, replacements)
 				]
 			}, null, "  ");
-		for (replacement in replacements)
-			json = StringTools.replace(json, '"${replacement.marker}"', replacement.number);
-		return json + "\n";
+		if (replacements.length == 0)
+			return json + "\n";
+		var numbers:Map<String, String> = [for (replacement in replacements) replacement.marker => replacement.number];
+		var out = new StringBuf(), copied = 0, at = json.indexOf("\"__HAXEON_", 0);
+		while (at >= 0) {
+			var end = json.indexOf("\"", at + 1);
+			if (end < 0)
+				break;
+			var number = numbers.get(json.substring(at + 1, end));
+			if (number != null) {
+				out.addSub(json, copied, at - copied);
+				out.add(number);
+				copied = end + 1;
+			}
+			at = json.indexOf("\"__HAXEON_", end + 1);
+		}
+		out.addSub(json, copied, json.length - copied);
+		return out.toString() + "\n";
 	}
 
 	static function orderedDescriptors(descriptors:Array<NativeTypeDescriptorData>):Array<NativeTypeDescriptorData> {

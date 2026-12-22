@@ -40,6 +40,28 @@ class NativeAnnotationsMain {
 		var decoded = NativeTypeDescriptorCodec.decode(NativeTypeDescriptorCodec.encode([position]));
 		expect(NativeTypeDescriptorCodec.toJson(decoded).indexOf('"value": 0.25') >= 0,
 			"typed annotation values must survive descriptor artifact serialization");
+		// Verify single-pass float marker replacement matches exact values and leaves literal marker-like strings untouched.
+		var floatStress = Frontend.typeFile(new SourceFile("FloatStress.hx",
+			"@:annotation struct FloatPair { public var min:Float; public var max:Float; public var tag:String; } "
+			+ "@:FloatPair(0.25, 4294967295.0, \"__HAXEON_NOT_A_MARKER__\") struct First { public var x:Float = 1.5; } "
+			+ "@:FloatPair(-3.75, 100.5, \"__HAXEON_FLOAT_VALUE_999__\") struct Second { public var y:Float = -0.125; }"),
+			Frontend.DEFAULT_TARGET, true);
+		var floatJson = NativeTypeDescriptorCodec.toJson([
+			requireDescriptor(floatStress.nativeTypeDescriptors, "First"),
+			requireDescriptor(floatStress.nativeTypeDescriptors, "Second")
+		]);
+		expect(floatJson.indexOf('"value": 0.25') >= 0
+			&& floatJson.indexOf('"value": 4294967295.0') >= 0
+			&& floatJson.indexOf('"value": -3.75') >= 0
+			&& floatJson.indexOf('"value": 100.5') >= 0
+			&& floatJson.indexOf('"value": 1.5') >= 0
+			&& floatJson.indexOf('"value": -0.125') >= 0
+			&& floatJson.indexOf('"__HAXEON_NOT_A_MARKER__"') >= 0
+			&& floatJson.indexOf('"__HAXEON_FLOAT_VALUE_999__"') >= 0
+			&& floatJson.indexOf('"__HAXEON_FLOAT_VALUE_0__"') < 0,
+			"single-pass descriptor JSON writer must replace all float markers and preserve literal strings");
+		expect(haxe.Json.parse(floatJson).descriptors.length == 2,
+			"single-pass descriptor JSON writer must emit valid JSON");
 		var defaultedAnnotation = Frontend.typeFile(new SourceFile("AnnotationDefaults.hx",
 			"@:annotation struct Options { public var label:String; public var enabled:Bool = true; public var retries:Int = 3; } "
 			+ "@:Options(retries = 5, label = \"server\") struct Config { public var id:Int; } "

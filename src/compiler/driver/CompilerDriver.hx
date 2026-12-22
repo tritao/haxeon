@@ -419,7 +419,7 @@ class CompilerDriver {
 		});
 		var printer = new DiagnosticPrinter(request, compilerSession.sourcePlaces),
 			warned = diagnostics == null ? report : diagnostics;
-		compiler.reportWarnings(result.moduleNames, warnings -> warned(printer.warnings(warnings)));
+		compiler.reportWarnings(roots, warnings -> warned(printer.warnings(warnings)));
 		compilerSession.saveSingleUnitCache(request, unitName);
 		progressReport('compiled unit $unitName (' + Std.string(result.moduleNames.length) + " modules)");
 		return result;
