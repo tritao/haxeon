@@ -3479,10 +3479,45 @@ class ProgramTyper implements DeclarationTypeTable.DeclarationTyping {
 			instanceInitializers:Array<TypedField> = [],
 			hasConstructor = false,
 			signatures:Null<SymbolMap<TypedFunction>> = null;
-		if (!deferBodies)
+		var needsConstructorInitializers = !deferBodies
+			&& (specialization != null || selected == null || selected.exists(classDecl.name + ".new"));
+		if (needsConstructorInitializers)
 			for (field in fields)
-				if (!field.isStatic && field.initializer != null)
-					instanceInitializers.push(field);
+				if (!field.isStatic) {
+					if (field.initializer != null)
+						instanceInitializers.push(field);
+					else if (compiler.types.TypedAst.TypedAstTools.hasStrippedInitializer(field)) {
+						var astField:Null<compiler.syntax.Ast.AstField> = null;
+						for (declaredField in classDecl.fields)
+							if (!declaredField.isStatic && declaredField.name == field.name) {
+								astField = declaredField;
+								break;
+							}
+						if (astField != null && astField.initializer != null) {
+							var initUnit = requiredTypes().fieldInitializer(classDecl, astField, field.type);
+							if (initUnit.initializer != null) {
+								if (initUnit.output != null && units != null)
+									units.push(initUnit.output);
+								instanceInitializers.push({
+									name: field.name,
+									metadata: field.metadata,
+									type: field.type,
+									initializer: initUnit.initializer,
+									inlineValue: field.inlineValue,
+									isDynamicMethod: field.isDynamicMethod,
+									readAccess: field.readAccess,
+									writeAccess: field.writeAccess,
+									isStatic: field.isStatic,
+									isInline: field.isInline,
+									isFinal: field.isFinal,
+									span: field.span,
+									nullSafetyOff: field.nullSafetyOff,
+									warnings: initUnit.warnings
+								});
+							}
+						}
+					}
+				}
 		// With `units`, each method is a unit, typed into an output kept in declaration order.
 		var methodsTyped:Array<Null<TypedFunction>> = [for (_ in classDecl.methods) null],
 			methodUnits:Null<Array<Null<TypingOutput>>> = units == null ? null : [for (_ in classDecl.methods) null];
