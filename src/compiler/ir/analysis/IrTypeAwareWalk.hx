@@ -540,7 +540,8 @@ private class IrTypeAwareWalkState {
 
 	/**
 	 * What the walk finds going on from where it ended, in `program`, which adds `growth` to the program walked. Null, and nothing
-	 * followed, when a name it went to now has a function or a class, whose place something else took, or a provider joined.
+	 * followed, when a name it went to now has a function or a class, whose place something else took, a provider joined, or a class
+	 * gained a method one it extends has, which a call through the class went to before.
 	 */
 	public function goOn(program:IrProgram, growth:IrWalkGrowth):Null<IrWalkResult> {
 		for (fn in growth.joined)
@@ -550,7 +551,15 @@ private class IrTypeAwareWalkState {
 			if (createdClassIds.exists(SymbolTable.intern(object.name))
 				|| followed.has(IrEdges.edge(IrEdgeKind.Value, IrTypeIds.id(Obj(SymbolTable.intern(object.name))))))
 				return null;
-		walked = IrProgramIndex.of(program);
+		var grown = IrProgramIndex.of(program);
+		for (entry in growth.widened) {
+			var base = entry.object.base;
+			if (base != null)
+				for (method in entry.methods)
+					if (grown.findMethodSymbol(base, method.name) != null)
+						return null;
+		}
+		walked = grown;
 		// The sets the walk gave before stay what they were.
 		reached = reached.copy();
 		calledNatives = calledNatives.copy();
@@ -564,11 +573,20 @@ private class IrTypeAwareWalkState {
 					site.candidateIds.push(id);
 			reachDependencies(object, dependencySymbols);
 		}
-		// A created class makes the types its fields hold created (`createClass`): the ones it gained, now.
-		for (entry in growth.widened)
-			if (createdClassIds.exists(SymbolTable.intern(entry.object.name)))
+		for (entry in growth.widened) {
+			// What `createClass` takes of a created class: the types its fields hold and its methods, here the ones it gained.
+			if (createdClassIds.exists(SymbolTable.intern(entry.object.name))) {
 				for (type in entry.gained)
 					create(IrTypeTools.valueType(type));
+				if (keepCreatedClassMethods)
+					for (method in entry.methods)
+						reach(method.functionName, false);
+			}
+			// The code generated for a class reads its members and those it inherits.
+			if (classDependencies != null && dependencySymbols.length > 0)
+				for (object in index.subtypesOf(entry.object.name))
+					reachDependencies(object, dependencySymbols);
+		}
 		for (fn in growth.changed)
 			followEdges(fn);
 		return finish();

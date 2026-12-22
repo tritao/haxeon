@@ -120,6 +120,7 @@ class ReachabilityWarmEditMain {
 			closureJoins(check);
 			declarationsChange(check);
 			classGainsField(check);
+			classGainsMembers(check);
 			unitsMarkHolds(check);
 		}
 		if (failures.length > 0)
@@ -387,6 +388,55 @@ class ReachabilityWarmEditMain {
 		edited("a static field whose initializer calls a function", "var x:Null<Int>;",
 			"var x:Null<Int>; static var start:Int = Used.three();", false);
 		edited("the static field gone", " static var start:Int = Used.three();", "", false);
+	}
+
+	/**
+	 * A class gains methods and fields: the walks go on with what it gained and what the code generated for it, and for a class that
+	 * extends it, now calls. They start afresh when a method takes the place of an inherited one or goes. Every module is a fresh
+	 * build's, and checking reuse walks each program again to compare.
+	 */
+	static function classGainsMembers(check:Bool):Void {
+		var files = [
+			"Base.hx" => "",
+			"Main.hx" => "import Base; class Main { static function main():Int { var made = new Sub(3); "
+				+ "var any:Dynamic = made; any.x = 4; var seen:Dynamic = any.x; var text = \"$any$seen\"; "
+				+ "return made.x + made.same() + text.length; } }"
+		];
+		function base(inBase:String, inSub:String, inIdle:String):String
+			return "class Base { public var x:Int; public function new(x:Int) this.x = x; public function same():Int return x; "
+				+ inBase
+				+ " }\nclass Sub extends Base { public function new(x:Int) super(x); " + inSub
+				+ " }\nclass Idle { public function new() {} " + inIdle + " }";
+		files.set("Base.hx", base("", "", ""));
+		var session = newCompiler(files, check);
+		session.compile("Main");
+		var memos = session.sessionScope.stageMemos, walks = [IrEntryPrune.DISPATCH_WALK, IrEntryPrune.PRUNE_WALK];
+		function edited(label:String, inBase:String, inSub:String, inIdle:String, grown:Int, walked:Int):Void {
+			var grew = [for (walk in walks) walk.of(memos).growCount],
+				ran = [for (walk in walks) walk.of(memos).walkCount],
+				text = base(inBase, inSub, inIdle);
+			files.set("Base.hx", text);
+			session.update("Base.hx", text);
+			var warm = session.compile("Main").artifact.hashLink().hashLinkBytes().flatten(),
+				fresh = newCompiler(files, false).compile("Main").artifact.hashLink().hashLinkBytes().flatten();
+			if (warm.compare(fresh) != 0)
+				throw '$label: the warm module differs from a fresh one';
+			for (index in 0...walks.length) {
+				var memo = walks[index].of(memos);
+				if (memo.growCount - grew[index] != grown || memo.walkCount - ran[index] != walked)
+					throw '$label${check ? ", checked" : ""}: walk $index went on ${memo.growCount - grew[index]} times and ran ${memo.walkCount - ran[index]}, not $grown and $walked';
+			}
+		}
+		var count = "public function count():Int return 7;",
+			text = "public function toString():String return \"base\";";
+		edited("a method nothing calls", count, "", "", 1, 0);
+		edited("a method the string conversion of a class that extends it calls", count + text, "", "", 1, 0);
+		edited("a method in place of the inherited one", count + text,
+			"override public function toString():String return \"sub\";", "", 0, 1);
+		edited("the methods gone", "", "", "", 0, 1);
+		// A program that reads fields by name keeps the methods of every class, created or not.
+		edited("a method of a class nothing creates", "", "", "public function toString():String return \"idle\";", 1,
+			0);
 	}
 
 	/** Inlining is off, so the program's functions are the sources' and each call stays a call. */

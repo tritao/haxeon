@@ -27,7 +27,7 @@ typedef IrWalkGrowth = {
 	/** The classes the tables did not have. */
 	final classes:Array<IrObject>;
 
-	/** The classes the tables had with other fields, which hold every type they held (`IrWalkTables.widenedBy`). */
+	/** The classes the tables had, which hold every type they held in other fields or have more methods (`IrWalkTables.widenedBy`). */
 	final widened:Array<compiler.ir.reuse.IrWalkTables.IrWidenedClass>;
 }
 

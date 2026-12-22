@@ -168,7 +168,7 @@ class IrInlineEnumEligibility {
 	}
 
 	/**
-	 * Whether a program that only adds `growth` to the one decided is decided the same: it adds no function and no class, and
+	 * Whether a program that only adds `growth` to the one decided is decided the same: it adds no function, class or method, and
 	 * the types its classes' fields gained are ones the decision takes nothing from (`inertField`). The classes so widened are
 	 * reference classes without a native layout (`IrWalkTables.grownClasses`), of whose fields the decision reads the types alone.
 	 */
@@ -176,10 +176,13 @@ class IrInlineEnumEligibility {
 		if (growth.joined.length > 0 || growth.changed.length > 0 || growth.classes.length > 0)
 			return false;
 		var objects = IrObjectTable.ofIndex(IrProgramIndex.of(grown));
-		for (widened in growth.widened)
+		for (widened in growth.widened) {
+			if (widened.methods.length > 0)
+				return false;
 			for (type in widened.gained)
 				if (!inertField(IrTypeTools.valueType(type), objects))
 					return false;
+		}
 		return true;
 	}
 

@@ -99,11 +99,16 @@ that joined, and the functions read that give new edges. The walk follows those 
 It starts afresh when something may have lost its place:
 
 - an edge lost the function that gave it first, or a function the walk read left;
-- a class, native, global or enum row changed, which a method added to a class is when its row lists it;
+- a native, global or enum row changed, or a class's in more than fields that still hold every type they held and methods it gained;
+- a class gained a method that one it extends has, which a call through the class went to before;
 - a name the walk had gone to, finding no function or class, has one now; or a provider joined.
 
 A new closure went from 1,270 to 1,082 ms and a new method with its call from 1,289 to 1,141 ms. Taking them back still walks afresh. The
 kept walks hold about 5 MB in the server.
+
+A class that gains methods adds to what the walk found: the walk reaches them when it keeps every method of a created class, and asks
+again what the code generated for the class, and for each that extends it, calls. The reachability of a plain build and the null fold
+(`IrReachability`) look methods up as they go, so they still start afresh, as does the choice of inline enums.
 
 The steps that choose representations (inline enums, closed tags, scalar arguments) still run again for a new closure, though they find
 what they found. What they read of a function is a set of facts too, so the rules of steps 2 and 3 could serve them.

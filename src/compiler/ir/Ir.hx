@@ -269,16 +269,27 @@ class IrObjectTools {
 
 	/** `sameShape` but for the classes' fields: their names, kind, base, role, interfaces, layout as a whole and methods. */
 	public static function sameShapeBesideFields(left:IrObject, right:IrObject):Bool {
-		if (left.name != right.name || left.isValue != right.isValue || left.base != right.base
-			|| !sameRole(left, right) || !sameNames(left.interfaces, right.interfaces)
-			|| left.methods.length != right.methods.length || !sameNativeLayout(left.nativeLayout, right.nativeLayout))
-			return false;
-		for (index in 0...left.methods.length) {
-			var a = left.methods[index], b = right.methods[index];
-			if (a.name != b.name || a.functionName.name != b.functionName.name)
-				return false;
+		var gained = left.methods.length == right.methods.length ? gainedMethods(left, right) : null;
+		return gained != null && gained.length == 0;
+	}
+
+	/**
+	 * The methods `now` has and `held` does not, when `now` is `held` but for its fields and those: the methods of `held` are all
+	 * there, in the same order and naming the same functions. Null when anything else differs.
+	 */
+	public static function gainedMethods(held:IrObject, now:IrObject):Null<Array<IrObjectMethod>> {
+		if (held.name != now.name || held.isValue != now.isValue || held.base != now.base || !sameRole(held, now)
+			|| !sameNames(held.interfaces, now.interfaces) || !sameNativeLayout(held.nativeLayout, now.nativeLayout))
+			return null;
+		var gained:Array<IrObjectMethod> = [], at = 0;
+		for (method in now.methods) {
+			var known = at < held.methods.length ? held.methods[at] : null;
+			if (known != null && known.name == method.name && known.functionName.name == method.functionName.name)
+				at++;
+			else
+				gained.push(method);
 		}
-		return true;
+		return at == held.methods.length ? gained : null;
 	}
 
 	static function sameNativeLayout(left:Null<IrObjectNativeLayout>, right:Null<IrObjectNativeLayout>):Bool

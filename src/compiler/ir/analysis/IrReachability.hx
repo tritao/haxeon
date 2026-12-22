@@ -531,7 +531,8 @@ class IrReachabilityWalk {
 
 	/**
 	 * Goes on from where the walk ended, in `program`, which adds `growth` to the program walked. False, and nothing followed, when
-	 * the walk went to a name that now has a function or a class: what it found there may be no more. A class that only has other
+	 * the walk went to a name that now has a function or a class: what it found there may be no more; nor when a class has more
+	 * methods, which a method lookup of the walk may now find. A class that only has other
 	 * fields (`IrWalkGrowth.widened`) adds nothing: the walk reads a class's methods, base and kind, and the types its fields hold
 	 * are read of the program at hand once it ended (`trimTables`).
 	 */
@@ -541,6 +542,9 @@ class IrReachabilityWalk {
 				return false;
 		for (object in growth.classes)
 			if (liveClasses.exists(object.name) || instantiated.exists(object.name))
+				return false;
+		for (entry in growth.widened)
+			if (entry.methods.length > 0)
 				return false;
 		walked = IrProgramIndex.of(program);
 		// The set the walk gave before stays what it was.
