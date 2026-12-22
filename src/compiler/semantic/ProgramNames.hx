@@ -561,6 +561,29 @@ class ProgramNames {
 	}
 
 	/**
+	 * The module that declares `name`, a type, a member of one or a module's function: that of the longest prefix a module in
+	 * `among` declares, by its own name or an other name's target, or is; null when none does.
+	 */
+	public function moduleDeclaring(name:String, among:String->Bool):Null<String> {
+		var path = name;
+		while (true) {
+			var module = declarationModule(path);
+			if (module != null && among(module))
+				return module;
+			var target = otherNameTargets.get(path);
+			module = target == null ? null : declarationModule(target);
+			if (module != null && among(module))
+				return module;
+			if (among(path))
+				return path;
+			var dot = path.lastIndexOf(".");
+			if (dot <= 0)
+				return null;
+			path = path.substr(0, dot);
+		}
+	}
+
+	/**
 	 * Points each other name (`OtherName`) at its target's declaration, through other names naming other names. A cycle of them
 	 * stops where it started, each naming the typedef it is, which the typer reports.
 	 */

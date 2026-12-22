@@ -880,11 +880,14 @@ class DeclarationFacts extends compiler.query.RecordedQueryKind {
 	}
 
 	/** Keep the unit records of the selected modules and the records their reads reach, including
-	 * shared specializations. Preserve the key numbers referenced by owned prints and dependency edges. */
-	public function snapshotModules(@:escaping include:String->Bool):compiler.query.QueryDatabase.QuerySnapshotSection
-		return {kind: this, write: output -> writeSelected(output, include)};
+	 * shared specializations. Preserve the key numbers referenced by owned prints and dependency edges, and by the purity nodes
+	 * of the modules (`StoredPurity.snapshotModules`). */
+	public function snapshotModules(@:escaping include:String->Bool,
+			purity:StoredPurity):compiler.query.QueryDatabase.QuerySnapshotSection
+		return {kind: this, write: output -> writeSelected(output, include, purity)};
 
-	function writeSelected(output:compiler.query.QueryStore.QueryStoreWriter, include:String->Bool):Void {
+	function writeSelected(output:compiler.query.QueryStore.QueryStoreWriter, include:String->Bool,
+			purity:StoredPurity):Void {
 		var records = storedSince(0), seen = haxe.io.Bytes.alloc(names.length), pending:Array<Int> = [];
 		function visit(id:Int):Void {
 			if (seen.get(id) == 0) {
@@ -915,6 +918,7 @@ class DeclarationFacts extends compiler.query.RecordedQueryKind {
 			}
 		}
 		prints.visitKeys(include, retain);
+		purity.visitReads(include, retain);
 		for (id in kept) {
 			var record = unitRecord(id);
 			if (record != null && record.specializations != null)

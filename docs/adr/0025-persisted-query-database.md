@@ -1071,6 +1071,10 @@ require parsing and canonicalizing every module on restart are in `SemanticAssem
 - **What keeps a restarted edit lazy:** that no *declaration* changed. A unit the edited module can no longer give (the body of
   a generic's specialization) is a unit to make again, for which its readers' modules are parsed. An enum's members are printed
   without positions, so text above an enum changes none.
+- **Purity answers of an edited body:** a restart restores the program's purity answers, and an edited body can move one, whose
+  readers are then typed again (`ProgramPurity.updateRestored`). The stored nodes that read what changed are walked again, loading
+  the declarations they name alone (`LoadedDeclarations`), and the fixpoint is settled over the stored graph. The build loads the
+  whole program only when an answer something read moved. A compilation unit's artifact holds its modules' nodes for this.
 
 #### Slice C3 & Lazy Store Loading (format v24)
 

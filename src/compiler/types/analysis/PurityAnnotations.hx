@@ -22,10 +22,14 @@ class PurityAnnotations {
 	/** Annotated functions and read-only compiler intrinsics; purity inference seeds from these. */
 	public static function isDeclaredPure(name:String, signatures:Map<String, AstFunction>,
 			classDecls:Map<String, AstClass>):Bool
+		return isPureByName(name) || hasPureAnnotation(name, signatures, classDecls);
+
+	/** Whether `name` is of a function the compiler knows to be pure without a declaration. */
+	public static function isPureByName(name:String):Bool
 		return StringTools.startsWith(name, compiler.types.typing.generators.FlagsGenerator.PREFIX)
 			|| StringTools.startsWith(name, compiler.types.typing.enums.RawEnumGenerator.PREFIX)
-			|| compiler.runtime.CompilerIntrinsics.isPure(name) || compiler.types.typing.DiffIntrinsics.isConstant(name)
-			|| hasPureAnnotation(name, signatures, classDecls);
+			|| compiler.runtime.CompilerIntrinsics.isPure(name)
+			|| compiler.types.typing.DiffIntrinsics.isConstant(name);
 
 	/** `@:pure` on a function, or on the class of a static method. */
 	public static function hasPureAnnotation(name:String, signatures:Map<String, AstFunction>,

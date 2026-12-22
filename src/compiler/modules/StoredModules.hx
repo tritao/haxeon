@@ -204,7 +204,8 @@ class StoredModules extends compiler.query.QueryKind.QueryKindBase {
 		function inUnit(name:String):Bool
 			return subset.exists(name);
 		return state.queries.snapshot(storeIdentity, [
-			state.declarationFacts.snapshotModules(inUnit),
+			state.declarationFacts.snapshotModules(inUnit, state.purity.stored),
+			state.purity.stored.snapshotModules(inUnit),
 			state.declarationFacts.prints.snapshotModules(inUnit),
 			state.declarationFacts.prints.snapshotValidation(inUnit),
 			{kind: state.loweringFacts.openness},

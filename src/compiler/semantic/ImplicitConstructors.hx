@@ -194,7 +194,7 @@ class ImplicitConstructors {
 	}
 
 	/** The names `type` mentions. */
-	static function namedTypes(type:AstType):Array<String>
+	public static function namedTypes(type:AstType):Array<String>
 		return switch type {
 			case NamedType(name): [name];
 			case AppliedType(name,

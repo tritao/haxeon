@@ -727,6 +727,15 @@ class SemanticAssembly {
 						break;
 					}
 				}
+		// The edited bodies' purity answers (ADR 0025 F5.3): one that moves types its readers again, which can be in any module.
+		if (stayLazy) {
+			var purity = context.state.purity;
+			stayLazy = purity.updateRestored([for (name in names)
+				if (!lazySet.exists(SymbolTable.known(name))) name],
+				name -> programNames.moduleDeclaring(name, module -> modules.exists(module)),
+				name -> session.queries.untracked(() -> session.canonicalModules.get(session.queries,
+				session.inputs.moduleId(name))));
+		}
 		// Materialize any lazy module whose class/interface is inherited by an eager class so derived methods are exact.
 		if (stayLazy) {
 			var depQueue:Array<String> = [];
@@ -1296,7 +1305,7 @@ class SemanticAssembly {
 
 		// Purity and no-return are whole-program facts over the canonical program, kept up to date with it: each answer a typed body
 		// read (`FactAspect.Purity`, `FactAspect.NoReturn`) that moves moves its readers, which are typed again.
-		// On a lazy body-only restart, restored purity and no-return answers are kept without parsing unchanged modules (ADR 0025, F5.3c).
+		// A build that stays lazy brought them up to date already (`ProgramPurity.updateRestored`).
 		var purity = context.state.purity,
 			keepPurityNodes = context.session != null;
 		if (!stayLazy) {
@@ -1808,34 +1817,7 @@ class SemanticAssembly {
 				var mod = owners.get(target);
 				if (mod != null && lazySet.exists(SymbolTable.known(mod)))
 					return mod;
-				mod = programNames.declarationModule(target);
-				if (mod != null && lazySet.exists(SymbolTable.known(mod)))
-					return mod;
-				var other = programNames.otherNameTargets.get(target);
-				if (other != null) {
-					mod = programNames.declarationModule(other);
-					if (mod != null && lazySet.exists(SymbolTable.known(mod)))
-						return mod;
-				}
-				if (lazySet.exists(SymbolTable.known(target)))
-					return target;
-				var dot = target.lastIndexOf(".");
-				while (dot > 0) {
-					var parent = target.substr(0, dot);
-					mod = programNames.declarationModule(parent);
-					if (mod != null && lazySet.exists(SymbolTable.known(mod)))
-						return mod;
-					other = programNames.otherNameTargets.get(parent);
-					if (other != null) {
-						mod = programNames.declarationModule(other);
-						if (mod != null && lazySet.exists(SymbolTable.known(mod)))
-							return mod;
-					}
-					if (lazySet.exists(SymbolTable.known(parent)))
-						return parent;
-					dot = parent.lastIndexOf(".");
-				}
-				return null;
+				return programNames.moduleDeclaring(target, module -> lazySet.exists(SymbolTable.known(module)));
 			}
 			function materializeLazyModule(semantic:SemanticProgram, moduleName:String):Void {
 				var modSym = SymbolTable.known(moduleName);

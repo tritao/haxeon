@@ -120,6 +120,15 @@ class StoredPurity extends RecordedQueryKind {
 		return held == null ? null : cast held;
 	}
 
+	/** Whether the store or this session holds a node. */
+	public function hasNodes():Bool {
+		ensureLoaded();
+		for (id in 0...names.length)
+			if (nodeAt(id) != null)
+				return true;
+		return false;
+	}
+
 	/** Current purity node record for `name`, loading lazily from the store on first access. */
 	public function nodeByName(name:String):Null<PurityNodeRecord> {
 		ensureLoaded();
@@ -205,8 +214,35 @@ class StoredPurity extends RecordedQueryKind {
 	override function changedSince(since:Int):Bool
 		return pendingDatabase == null && writtenSince(since);
 
-	override function save(output:QueryStoreWriter, since:Int):Void {
-		var keys = storedSince(since);
+	override function save(output:QueryStoreWriter, since:Int):Void
+		writeNodes(output, storedSince(since));
+
+	/** The nodes of the modules `include` takes, for a snapshot of them. */
+	public function snapshotModules(@:escaping include:String->Bool):compiler.query.QueryDatabase.QuerySnapshotSection
+		return {
+			kind: this,
+			write: output -> writeNodes(output, nodesOf(include))
+		};
+
+	/** Calls `visit` with each declaration fact the nodes of the modules `include` takes read. */
+	public function visitReads(include:String->Bool, visit:Int->Void):Void
+		for (id in nodesOf(include)) {
+			var record = nodeAt(id);
+			if (record != null)
+				for (read in record.reads)
+					if (QueryRead.kind(read) == facts.index)
+						visit(QueryRead.key(read));
+		}
+
+	function nodesOf(include:String->Bool):Array<Int> {
+		ensureLoaded();
+		return [for (id in 0...names.length) {
+			var record = nodeAt(id);
+			if (record != null && include(record.module)) id;
+		}];
+	}
+
+	function writeNodes(output:QueryStoreWriter, keys:Array<Int>):Void {
 		keys.sort((left, right) -> Reflect.compare(names[left], names[right]));
 		output.count(keys.length);
 		for (key in keys) {

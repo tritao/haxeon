@@ -77,6 +77,7 @@ class StoredModulesRestartMain {
 		manifestTracksEnumConstantUses();
 		movedInlinedDeclarationAfterRestart();
 		movedDeclarationsStayLazyAfterRestart();
+		editedPurityAfterRestart();
 		checkedRestartKeepsOpenedStructures();
 		bodyEditAfterRestartKeepsStaticExtensions();
 		bodyEditKeepsReflectedEnum();
@@ -850,6 +851,63 @@ class StoredModulesRestartMain {
 		first.update("Lib.hx", edited.get("Lib.hx") ?? "");
 		expect(sameBytes(fresh, build(first)),
 			"moved declarations in a running session wrote other bytes than a fresh build");
+	}
+
+	/**
+	 * A body edited after a restart that changes whether its function is pure types again what read that answer, in modules the
+	 * restart has not loaded too; one that leaves the answers as they are loads what the edited body names alone.
+	 */
+	static function editedPurityAfterRestart():Void {
+		var user = "class Box { public var text:Null<String>; public function new() text = 'a'; }\n"
+			+ "@:nullSafety(Strict) class User { public static function run():Int { var box = new Box(); "
+			+ "if (box.text != null) { Lib.touch(box); new Made().visit(box); return box.text.length; } return 0; } }",
+			mid = "class Mid { public static function writes(box:User.Box):Void box.text = null;\n"
+				+ "public static function reads(box:User.Box):Void { var text = box.text; } }",
+			entry = "function main():Int { Mid.writes(new User.Box()); Mid.reads(new User.Box()); return User.run(); }";
+		// The edited body is also an interface's default, which a class of another module is given a copy of.
+		function touching(body:String, ?visited:String):Map<String, String>
+			return [
+				"Lib.hx" => 'class Lib { public static function touch(box:User.Box):Void { $body } }\n'
+					+ 'interface Visitor { function visit(box:User.Box):Void { ${visited ?? "var seen = box.text;"} } }',
+				"Made.hx" => "class Made implements Lib.Visitor { public function new() {} }",
+				"Mid.hx" => mid,
+				"User.hx" => user,
+				"Main.hx" => entry
+			];
+		function build(target:Compiler):compiler.Compiler.CompileResult {
+			target.livePatching = false;
+			return target.compile("Main", null, false);
+		}
+		function rejected(target:Compiler):Bool
+			return try {
+				build(target);
+				false;
+			} catch (error:Dynamic) Std.string(error).indexOf("nullable") >= 0;
+		var first = compiler(touching("var text = box.text;"));
+		build(first);
+		var segments = [save(first, true)];
+		function restart(body:String, ?visited:String):Compiler {
+			var restarted = loaded(segments);
+			update(restarted, touching(body, visited));
+			return restarted;
+		}
+		for (body in ["box.text = null;", "Mid.writes(box);"]) {
+			expect(rejected(compiler(touching(body))),
+				'a fresh build keeps the narrowing across a call that does "$body"');
+			expect(rejected(restart(body)), 'a restarted build keeps the narrowing across a call edited to do "$body"');
+		}
+		var reads = "var text = box.text;", writes = "box.text = null;";
+		expect(rejected(compiler(touching(reads, writes))),
+			"a fresh build keeps the narrowing across a default that writes");
+		expect(rejected(restart(reads, writes)),
+			"a restarted build keeps the narrowing across a default edited to write");
+		for (body in ["var text = box.text; var again = text;", "Mid.reads(box);"]) {
+			var result = build(restart(body));
+			expect(sameBytes(build(compiler(touching(body))), result),
+				'a restarted build of "$body" wrote other bytes than a fresh build');
+			expect(result.metrics.modulesParsed <= 5,
+				'a restarted build of "$body" parsed ${result.metrics.modulesParsed} modules');
+		}
 	}
 
 	/**
