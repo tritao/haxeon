@@ -372,7 +372,7 @@ class HashLinkBackendSession implements BackendSession {
 			else
 				queries.storedManifest.invalidate();
 		}
-		candidateAssembler.wroteSections(written.cache, written.written);
+		candidateAssembler.wroteSections(assembly.unchanged, written.cache, written.written);
 		if (context.options.checkReuse)
 			checkBuildId(written.bytes, written.buildId);
 		if (freshModule != null) {

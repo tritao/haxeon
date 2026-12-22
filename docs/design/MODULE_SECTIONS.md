@@ -207,7 +207,7 @@ constants and functions (step 5).
    per-opcode schema names which operands are table references, as `HlOpcodeSchema` does on the compiler side. Then
    check each import's expected type against the definition's: after unification this is a pointer compare.
 6. **Debug.** Find each anchor's place, once every section has given its files', deduplicate debug files by path, and give each
-   opcode its file and absolute line. Fill `function_names` from the keys.
+   opcode its place and line (section 10). Fill `function_names` from the keys.
    The loader also gives each key a stable id (see 4).
 
 **Cost.** Linear in entries plus operands. Estimated at about 10–15 ms for the compiler (simulated 9–11 ms), against
@@ -662,12 +662,16 @@ changes no other section either. Section 1 gives the encoding.
 
 - **An anchor no text of the build has** is placed by the section that names it, with its text's hash: generated code, and in a
   live session the functions kept from before an edit that removed their declaration, which show the text they were compiled from.
-- **The loader** resolves a section's anchors after it has read every interface, so in memory a function's rows are absolute, as
-  stack traces, the profiler and the debugger read them.
+- **The loader** resolves a section's anchors after it has read every interface. A function's rows keep counting from them: a row is a
+  place, one of the module's (`hl_code.debugplaces`: a declaration, or a whole file for absolute rows), and a line counted from it.
+  Stack traces, the profiler and the debugger ask for the file and line (`hl_function_position`).
 - **Patches.** The link state of a live module keeps where each declaration is, as it keeps its other keys. A patch carries the
   section of an edited file, whose places replace the ones it had, so its other sections, and those of later patches, are placed
   in the current text. A refused patch puts the former places back.
-- **Not built: the rows of running functions.** A function a patch does not carry keeps the absolute rows it was loaded with, so
-  its lines are those of the text before an edit that only moved it, until its code changes.
+- **Running functions.** A patch that moves a declaration changes its place, and so the lines of every function that counts from it,
+  in whatever section, without touching one. A line added inside a function changes its rows and not its code: the patch brings
+  the rows, and the function runs on. A build that changes no code makes no patch, so its places reach the running module with the
+  next one: the session keeps comparing with the sections the module has (`HlModuleAssembler.sectionDigests`). What a debugger was
+  given at load, the spans with the snapshots they are right in, stays as it was.
 - **Readers.** `HlStaticLink` resolves anchors as the loader does, so a dense module has the encoding it had.
 - **Older modules.** The loader and the static link keep reading absolute rows: the checked-in bootstrap has them.

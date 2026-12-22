@@ -647,8 +647,14 @@ static void same_code( const char *what, hl_code *l, hl_code *d ) {
 			if( ok && extra_count(p) ) ok = memcmp(p->extra, q->extra, sizeof(int) * extra_count(p)) == 0;
 			else if( ok && p->op == OCall2 ) ok = p->extra == q->extra;
 		}
-		if( ok && l->hasdebug ) ok = memcmp(x->debug, y->debug, sizeof(int) * 2 * x->nops) == 0
-			&& memcmp(x->assigns, y->assigns, sizeof(int) * 3 * x->nassigns) == 0;
+		for(int k=0;ok && l->hasdebug && k<x->nops;k++) {
+			// The files are the same (checked above), but not what the rows count from.
+			int file = -1, line = -1, dense_file = -1, dense_line = -1;
+			hl_function_position(l, x, k, &file, &line);
+			hl_function_position(d, y, k, &dense_file, &dense_line);
+			ok = file == dense_file && line == dense_line;
+		}
+		if( ok && l->hasdebug ) ok = memcmp(x->assigns, y->assigns, sizeof(int) * 3 * x->nassigns) == 0;
 		check(ok, "%s: function %d", what, i);
 	}
 	if( failures == before ) printf("ok: %s\n", what);
@@ -1781,8 +1787,9 @@ static unit *anchored_main( int add ) {
 	return u;
 }
 
-/* Point.value, which returns `result`, in a text of lib/Point.hx with `hash` that has it at `line` and `offset`. */
-static unit *anchored_point( int result, int hash, int line, int offset, bool broken ) {
+/* Point.value, which returns `result`, in a text of lib/Point.hx with `hash` that has it at `line` and `offset`,
+   with `inner` lines added before its last. */
+static unit *anchored_point( int result, int hash, int line, int offset, bool broken, int inner ) {
 	unit *u = unit_new("lib.Point", true);
 	int i32 = t_prim(u, HI32), tvalue = t_fun(u, 0, no_args, i32);
 	int missing = broken ? import_fn(u, "lib.Missing", "nothing", tvalue) : -1;
@@ -1793,8 +1800,14 @@ static unit *anchored_point( int result, int hash, int line, int offset, bool br
 	f = fn_begin(u, "Point.value", tvalue, 1, regs);
 	op(u, f, own, 0, OInt, 2, 0, lit_int(u, result));
 	if( broken ) op(u, f, own, 1, OCall0, 2, 0, missing);
-	op(u, f, own, 1, ORet, 1, 0);
+	op(u, f, own, 1 + inner, ORet, 1, 0);
 	return u;
+}
+
+/* The line an opcode of `f` shows, or -1. */
+static int line_of( hl_code *c, hl_function *f, int opcode ) {
+	int file, line;
+	return f && f->debug && hl_function_position(c, f, opcode, &file, &line) ? line : -1;
 }
 
 /* The line of an opcode the patch to the module's revision gave the function in `slot`, and its span; -1 when it has no such
@@ -1809,7 +1822,7 @@ static int patched_line( hl_module *m, int slot, int opcode, hl_source_span *spa
 			hl_debug_infos *infos = NULL;
 			if( !hl_module_patch_debug_function_get(m, region, i, &index, &f, &infos) || f->findex != slot || f->debug == NULL ) continue;
 			if( span && !hl_module_patch_debug_source_span_get(m, region, i, opcode, span) ) return -1;
-			return f->debug[opcode * 2 + 1];
+			return line_of(m->code, f, opcode);
 		}
 	}
 	return -1;
@@ -1818,7 +1831,7 @@ static int patched_line( hl_module *m, int slot, int opcode, hl_source_span *spa
 /* Positions count from the declarations the section of their file places: at load, in a patch without that section, and as they
    were when a patch that placed them elsewhere is refused. */
 static void test_anchors( void ) {
-	unit *units[] = { anchored_main(1), anchored_point(4, 88, 10, 100, false) }, *u;
+	unit *units[] = { anchored_main(1), anchored_point(4, 88, 10, 100, false, 0) }, *u;
 	buf b = image(units, 2, true, "app.Main", "Main.main", false);
 	char *load_error = NULL;
 	hl_code *c = hl_code_read(b.d, b.len, &load_error);
@@ -1826,12 +1839,13 @@ static void test_anchors( void ) {
 	hl_source_span span;
 	const char *error;
 	int line;
+#	define RUNNING_LINE(slot, opcode) line_of(m->code, hl_module_running_function(m, slot), opcode)
 	check(c != NULL, "a module of anchored sections loads: %s", load_error ? load_error : "");
 	if( c == NULL ) return;
 	check(c->ndebugfiles == 2 && strcmp(c->debugfiles[0], "lib/Point.hx") == 0, "files are numbered in order of first use");
-	check(c->functions[0].debug[0] == 0 && c->functions[0].debug[1] == 12, "an inlined line counts from its declaration (%d)", c->functions[0].debug[1]);
-	check(c->functions[0].debug[2] == 1 && c->functions[0].debug[3] == 3 && c->functions[0].debug[5] == 4, "and the ones after it from theirs");
-	check(c->functions[1].debug[1] == 10 && c->functions[1].debug[3] == 11, "a function's own lines count from its declaration");
+	check(line_of(c, c->functions, 0) == 12, "an inlined line counts from its declaration (%d)", line_of(c, c->functions, 0));
+	check(line_of(c, c->functions, 1) == 3 && line_of(c, c->functions, 2) == 4, "and the ones after it from theirs");
+	check(line_of(c, c->functions + 1, 0) == 10 && line_of(c, c->functions + 1, 1) == 11, "a function's own lines count from its declaration");
 	hl_code_destroy(c);
 	free(b.d);
 	// A name no section places.
@@ -1841,23 +1855,39 @@ static void test_anchors( void ) {
 	check(c == NULL && load_error && strstr(load_error, "which no section places"), "an anchor no section places is refused: %s", load_error ? load_error : "");
 	free(b.d);
 
-	m = patch_load_units(anchored_main(1), anchored_point(4, 88, 10, 100, false));
+	m = patch_load_units(anchored_main(1), anchored_point(4, 88, 10, 100, false, 0));
 	if( m == NULL ) return;
 	check(patch_call(m, 0) == 5, "the module returns 5 (got %d)", patch_call(m, 0));
-	u = anchored_point(6, 89, 13, 130, false);
-	error = patch_apply(m, 0, 1, &u, 1, NULL, 0, NULL);
+	// The same code, further down: the section of the file alone, and nothing is compiled.
+	{
+		int jit = m->patch_jit_count, places = m->code->ndebugplaces;
+		u = anchored_point(4, 91, 20, 200, false, 0);
+		error = patch_apply(m, 0, 1, &u, 1, NULL, 0, NULL);
+		check(error == NULL && m->patch_jit_count == jit && m->code->ndebugplaces == places, "a patch that moves code compiles nothing: %s", error ? error : "");
+		check(RUNNING_LINE(1, 0) == 20 && RUNNING_LINE(1, 1) == 21, "a running function shows where its code is now (%d)", RUNNING_LINE(1, 0));
+		check(RUNNING_LINE(0, 0) == 22 && RUNNING_LINE(0, 1) == 3, "and so does one of another section that has it inlined (%d)", RUNNING_LINE(0, 0));
+		// A line added inside the function moves its last alone.
+		u = anchored_point(4, 92, 20, 200, false, 2);
+		error = patch_apply(m, 1, 2, &u, 1, NULL, 0, NULL);
+		check(error == NULL && m->patch_jit_count == jit, "a line added inside a function compiles nothing: %s", error ? error : "");
+		check(RUNNING_LINE(1, 0) == 20 && RUNNING_LINE(1, 1) == 23, "and shows in it (%d)", RUNNING_LINE(1, 1));
+	}
+	u = anchored_point(6, 89, 13, 130, false, 0);
+	error = patch_apply(m, 2, 3, &u, 1, NULL, 0, NULL);
 	check(error == NULL && patch_call(m, 0) == 7, "a patch of anchored sections applies: %s", error ? error : "");
 	line = patched_line(m, 1, 1, NULL);
 	check(line == 14, "its lines count from where it places them (%d)", line);
-	u = anchored_point(8, 90, 50, 500, true);
-	error = patch_apply(m, 1, 2, &u, 1, NULL, 0, NULL);
+	u = anchored_point(8, 90, 50, 500, true, 0);
+	error = patch_apply(m, 3, 4, &u, 1, NULL, 0, NULL);
 	check(error != NULL, "a patch with a missing import is refused");
+	check(RUNNING_LINE(1, 1) == 14 && RUNNING_LINE(0, 0) == 15, "and moves no lines (%d, %d)", RUNNING_LINE(1, 1), RUNNING_LINE(0, 0));
 	u = anchored_main(2);
-	error = patch_apply(m, 1, 2, &u, 1, NULL, 0, NULL);
+	error = patch_apply(m, 3, 4, &u, 1, NULL, 0, NULL);
 	check(error == NULL && patch_call(m, 0) == 8, "a patch without the section of a file applies: %s", error ? error : "");
 	line = patched_line(m, 0, 0, &span);
 	check(line == 15 && span.line == 15 && span.start == 135 && span.source_hash == 89 && span.flags == 1,
 		"its lines count from where the last patch that applied placed them (%d, span %d at %d of %d)", line, span.line, span.start, span.source_hash);
+#	undef RUNNING_LINE
 	if( failures == 0 ) printf("ok: positions count from the declarations of their files\n");
 }
 

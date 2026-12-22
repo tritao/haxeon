@@ -306,12 +306,17 @@ class HlModuleAssembler {
 	public function liveSections():Null<compiler.backend.hl.HlSectionWriter.HlSectionCache>
 		return livePatching ? published.sections : null;
 
-	/** Records the sections the module this assembler assembled was written as (`sectionDigests`, `liveSections`). */
-	public function wroteSections(cache:compiler.backend.hl.HlSectionWriter.HlSectionCache,
+	/**
+	 * Records the sections the module this assembler assembled was written as (`sectionDigests`, `liveSections`). An `unchanged`
+	 * live build is the running module's revision again and sends it nothing, so the running module still has the sections it had: the
+	 * next patch brings those the build wrote otherwise, whose declarations moved.
+	 */
+	public function wroteSections(unchanged:Bool, cache:compiler.backend.hl.HlSectionWriter.HlSectionCache,
 			written:Array<compiler.backend.hl.HlSectionWriter.HlWrittenSection>):Void {
 		if (livePatching)
 			published.sections = cache;
-		sectionDigests = [for (section in written) section.path => section.digest];
+		if (!unchanged || !livePatching)
+			sectionDigests = [for (section in written) section.path => section.digest];
 		// A session keeps every function it lowered for the builds that follow, which read only those of a changed section again.
 		// A live build's are left as they are: its patches read the published functions' code (`referencesAny`).
 		var tables = loweredTables;
