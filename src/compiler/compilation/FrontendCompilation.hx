@@ -695,9 +695,8 @@ class FrontendCompilation {
 		// Typing ends here: its scopes, flow facts and resolutions are dead, and publication lowers the typed program it left.
 		PhaseCollections.end("typing", context.options.phaseCollections, context.options.keepSession,
 			context.state.buildsFromNothing());
-		if (!SemanticAssembly.isSettledLazy(build.semanticAssembly))
-			TypingWarnings.publish(context, build.names, build.typed(), rollbackModules,
-				build.semanticAssembly.defaultCopies, build.semanticAssembly.defaultUnits);
+		TypingWarnings.publish(context, build.names, build.typed(), rollbackModules,
+			build.semanticAssembly.defaultCopies, build.semanticAssembly.defaultUnits);
 		FrontendTypingPhase.rebuildSemanticIndex(build,
 			build.indexSemantics ? FrontendTypingPhase.typedFieldTypes(build) : null);
 		PeakProbe.mark("semantic-index-done");

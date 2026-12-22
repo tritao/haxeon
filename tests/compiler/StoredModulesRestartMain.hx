@@ -79,6 +79,7 @@ class StoredModulesRestartMain {
 		movedDeclarationsStayLazyAfterRestart();
 		editedPurityAfterRestart();
 		plainOverrideMovesPurity();
+		warningsStandAfterRestart();
 		bodyEditReadsInferredResultAfterRestart();
 		editedFunctionsStayLazyAfterRestart();
 		checkedRestartKeepsOpenedStructures();
@@ -946,6 +947,29 @@ class StoredModulesRestartMain {
 			expect(rejected(compiler(edited)), "a fresh build keeps the narrowing across a call an override can take");
 			expect(rejected(first), 'a running session missed an "$modifier" override that writes');
 			expect(rejected(restarted), 'a restarted session missed an "$modifier" override that writes');
+		}
+	}
+
+	/** The warnings of modules a restart does not load, their parse's and their typing's, are those a fresh build gives. */
+	static function warningsStandAfterRestart():Void {
+		var sources = [
+			"Lib.hx"
+				=> "class Lib { public static function unused():Int { var left = 1; return 2; } public static function fail():Int throw 'x'; }",
+			"Main.hx" => "function main():Int return Lib.unused() + Lib.fail();"
+		];
+		var first = compiler(sources);
+		first.livePatching = false;
+		var built = first.compile("Main", null, false),
+			given = warnings(first, built),
+			segments = [save(first, true)];
+		expect(given.indexOf("left") >= 0 && given.indexOf("non-Exception") >= 0, 'the first build warns: $given');
+		for (main in [sources.get("Main.hx") ?? "", "function main():Int return Lib.unused() + Lib.fail() + 1;"]) {
+			sources.set("Main.hx", main);
+			var restarted = loaded(segments);
+			restarted.livePatching = false;
+			update(restarted, sources);
+			var after = warnings(restarted, restarted.compile("Main", null, false));
+			expect(after == given, 'a restarted build of "$main" gave other warnings: $after');
 		}
 	}
 

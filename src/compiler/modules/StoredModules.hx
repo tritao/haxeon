@@ -617,6 +617,7 @@ class StoredModules extends compiler.query.QueryKind.QueryKindBase {
 		record.bodyReferences = stored.bodyReferences;
 		record.structures = stored.structures;
 		module.typingWarnings = stored.typingWarnings;
+		module.parseWarnings = stored.parseWarnings;
 	}
 
 	/** Structural equality on persisted source-declaration headers (forwards to `StoredModuleCodec.sameModuleDeclarations`). */
@@ -726,6 +727,7 @@ class StoredModules extends compiler.query.QueryKind.QueryKindBase {
 			output.text(key);
 			writer.diagnostics(state.typingWarnings.get(key));
 		}
+		writer.diagnostics(state.parseWarnings);
 		var referencing = [for (key in bodyReferences.keys()) key];
 		referencing.sort(Reflect.compare);
 		output.count(referencing.length);
@@ -884,6 +886,7 @@ class StoredModules extends compiler.query.QueryKind.QueryKindBase {
 			var key = input.text();
 			typingWarnings.set(key, reader.diagnostics() ?? []);
 		}
+		var parseWarnings = reader.diagnostics() ?? [];
 		var bodyReferences:Map<String, StoredReferences> = [];
 		for (_ in 0...input.count()) {
 			var key = input.text(), values = reader.texts(), typesStart = input.count();
@@ -924,7 +927,8 @@ class StoredModules extends compiler.query.QueryKind.QueryKindBase {
 			anchorKeys.push(input.text());
 		}
 		return new RestoredModule(outline, parse, moduleDeclarations, canonicalScope, staticExtensionKey, units,
-			inferredSignatures, declarationTypeDigests, typingWarnings, bodyReferences, structures, anchorStarts,
+			inferredSignatures, declarationTypeDigests, typingWarnings, parseWarnings, bodyReferences, structures,
+			anchorStarts,
 			anchorEnds, anchorKeys);
 	}
 }
@@ -1031,6 +1035,7 @@ private class RestoredModule {
 	public final inferredSignatures:Map<String, InferredSignature>;
 	public final declarationTypeDigests:Map<String, String>;
 	public final typingWarnings:Map<String, Array<Diagnostic>>;
+	public final parseWarnings:Array<Diagnostic>;
 	public final bodyReferences:Map<String, StoredReferences>;
 	public final structures:Null<ModuleStructures>;
 	public final anchorStarts:Array<Int>;
@@ -1041,6 +1046,7 @@ private class RestoredModule {
 			canonicalScope:String, staticExtensionKey:String, units:Array<RestoredUnit>,
 			inferredSignatures:Map<String, InferredSignature>,
 			declarationTypeDigests:Map<String, String>, typingWarnings:Map<String, Array<Diagnostic>>,
+			parseWarnings:Array<Diagnostic>,
 			bodyReferences:Map<String, StoredReferences>, structures:Null<ModuleStructures>,
 			anchorStarts:Array<Int>, anchorEnds:Array<Int>, anchorKeys:Array<String>) {
 		this.outline = outline;
@@ -1052,6 +1058,7 @@ private class RestoredModule {
 		this.inferredSignatures = inferredSignatures;
 		this.declarationTypeDigests = declarationTypeDigests;
 		this.typingWarnings = typingWarnings;
+		this.parseWarnings = parseWarnings;
 		this.bodyReferences = bodyReferences;
 		this.structures = structures;
 		this.anchorStarts = anchorStarts;
