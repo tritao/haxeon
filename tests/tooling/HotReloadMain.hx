@@ -59,7 +59,7 @@ class HotReloadMain {
 		compiler.update("Seed.hx",
 			"function ratio():Float { return 1.0 + 0.5; } function label():String { return \"initial\"; }");
 		compiler.update("ExceptionProbe.hx",
-			"function probe():Int { try { throw \"probe\"; } catch (error:Int) { return 0; } catch (error:String) { return 41; } }");
+			"function probe():Int { var thrown:Dynamic = \"probe\"; try { throw thrown; } catch (error:Int) { return 0; } catch (error:String) { return 41; } }");
 		compiler.update("Main.hx",
 			"function main():Int { var result = Probe.read() + ExceptionProbe.probe() - 41; if (result < 0) return Worker.run(); return result; }");
 		var initial = compiler.compile("Main");
@@ -140,7 +140,7 @@ class HotReloadMain {
 			throw "initial patch retained an unexpected number of code allocations";
 
 		compiler.update("ExceptionProbe.hx",
-			"function probe():Int { try { throw \"probe\"; } catch (error:Int) { return 0; } catch (error:String) { return 42; } }");
+			"function probe():Int { var thrown:Dynamic = \"probe\"; try { throw thrown; } catch (error:Int) { return 0; } catch (error:String) { return 42; } }");
 		var exceptionPatch = compiler.compile("Main"),
 			exceptionModule = exceptionPatch.artifact.hashLink().module,
 			hasTrap = false,

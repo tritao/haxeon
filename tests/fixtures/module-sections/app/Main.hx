@@ -47,8 +47,8 @@ class Main {
 		var scale = (factor:Float) -> total * factor;
 		try {
 			Shapes.check(-1);
-		} catch (error:String) {
-			trace('caught $error');
+		} catch (error:Exception) {
+			trace('caught ${error.message}');
 		}
 		trace('$greeting ${Math.round(scale(10))} $names $sum ${counts.get("square")} $x,$y $visits ${steps[0]}');
 		trace({next: null, value: 7});
