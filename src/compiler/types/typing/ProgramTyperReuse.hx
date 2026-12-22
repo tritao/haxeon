@@ -270,10 +270,12 @@ class ProgramTyperReuse {
 
 	/**
 	 * The cached classes this build types again: those a selected function is named under (`owners`), or whose file changed. The
-	 * others' unannotated fields keep the types they were typed with (`seedFieldTypes`), given before anything reads them.
+	 * others' unannotated fields keep the types they were typed with (`seedFieldTypes`), given before anything reads them, except
+	 * in `unkeptSources`, whose classes are typed with their initializers though their source is the same.
 	 */
 	public static function classesToRefresh(declarations:Array<Null<AstClass>>, cached:Array<TypedClass>,
-			selected:Null<Map<String, Bool>>, owners:Map<String, Bool>, types:DeclarationTypeTable):Map<String, Bool> {
+			selected:Null<Map<String, Bool>>, owners:Map<String, Bool>, types:DeclarationTypeTable,
+			unkeptSources:Null<Map<String, Bool>>):Map<String, Bool> {
 		var refreshing:Map<String, Bool> = [];
 		var inferredBases:Null<Map<String, Bool>> = null;
 		for (index in 0...cached.length) {
@@ -291,7 +293,7 @@ class ProgramTyperReuse {
 						inferredBases = [];
 					inferredBases.set(cachedClass.name, true);
 				}
-			} else if (inferred)
+			} else if (inferred && !isUnkeptSource(unkeptSources, declaration.span))
 				seedFieldTypes(declaration, cachedClass, types);
 		}
 		// A subclass implementing an interface through an inherited inferred method must re-check its interface conformance

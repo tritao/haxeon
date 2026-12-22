@@ -25,6 +25,7 @@ import compiler.semantic.SemanticSignature;
 import compiler.syntax.Ast.AstClass;
 import compiler.syntax.Ast.AstProgram;
 import compiler.syntax.CanonicalDigest.PositionsCount;
+import compiler.types.Typer.TypingRequest;
 import compiler.types.Type.CompilerType;
 import compiler.types.TypedAst.TypedAstTools;
 import compiler.types.TypedAst.TypedFunction;
@@ -263,6 +264,42 @@ class FrontendTypingPhase {
 			}
 			var settledLazy = lazyRestart && keptTyped != null && unkeptSources != null
 				&& Maps.isEmpty(unkeptSources) && Maps.isEmpty(selected);
+			// Both typings of a build ask for the same thing: what the second one leaves out it would take as kept from the last build.
+			function typingRequest(keptTyped:Null<compiler.types.TypedDeclarations>,
+					unkeptSources:Null<Map<String, Bool>>,
+					lazySlots:Null<compiler.types.typing.ProgramTyper.LazyDeclarationSlots>):TypingRequest
+				return {
+					selected: selected,
+					externals: context.natives.signatures(),
+					entryPoint: semanticAssembly.entryPoint,
+					entrySpan: semanticAssembly.entrySpan,
+					requireMain: build.lowerToIr || context.requireEntry,
+					specializations: context.state.genericSpecializations,
+					syntaxResolutions: syntaxResolutions,
+					nativeAbiTarget: context.nativeLayoutTarget(),
+					keptTyped: keptTyped,
+					unkeptSources: unkeptSources,
+					setupAgain: setupAgain,
+					nativeOrder: nativeOrder,
+					lazySlots: lazySlots,
+					facts: semanticAssembly.facts,
+					retained: retainedFromPrevious(context, names, selected, semanticAssembly.invalidated,
+						semanticAssembly.owners, build.lowerToIr),
+					kept: keptDeclarations(context, names, semanticAssembly.owners, typeUses,
+						summary -> nextRegistrationSummary = summary),
+					reverseTypingOrder: context.options.reverseTypingOrder,
+					nullSafety: context.options.nullSafety,
+					lambdaTrailingValues: context.options.lambdaTrailingValues,
+					compatHaxe: context.options.compatHaxe,
+					everyMember: context.livePatching,
+					defaults: selectedDefaults(build),
+					// The editor indexes the bodies checked alone, and lint reads them.
+					keepCheckedBodies: build.indexSemantics || context.readsBodies,
+					unitLintFacts: context.session != null,
+					repairedSyntax: repairedSyntax(build),
+					previousSpecialization: previousSpecialization(context.session),
+					invalidated: semanticAssembly.invalidated
+				};
 			var typedResult:compiler.types.Typer.MeasuredTypedProgram = settledLazy && keptTyped != null ? {
 				program: settledTypedProgram(build, keptTyped),
 				metrics: {
@@ -289,43 +326,13 @@ class FrontendTypingPhase {
 				ownerSpecializations: [],
 				inferredSignatures: [],
 				checkedBodies: []
-			} : try Typer.type(semantic, {
-				selected: selected,
-				externals: context.natives.signatures(),
-				entryPoint: semanticAssembly.entryPoint,
-				entrySpan: semanticAssembly.entrySpan,
-				requireMain: build.lowerToIr || context.requireEntry,
-				specializations: context.state.genericSpecializations,
-				syntaxResolutions: syntaxResolutions,
-				nativeAbiTarget: context.nativeLayoutTarget(),
-				keptTyped: keptTyped,
-				unkeptSources: unkeptSources,
-				setupAgain: setupAgain,
-				nativeOrder: nativeOrder,
-				lazySlots: lazySlots,
-				facts: semanticAssembly.facts,
-				retained: retainedFromPrevious(context, names, selected, semanticAssembly.invalidated,
-					semanticAssembly.owners, build.lowerToIr),
-				kept: keptDeclarations(context, names, semanticAssembly.owners, typeUses,
-					summary -> nextRegistrationSummary = summary),
-				reverseTypingOrder: context.options.reverseTypingOrder,
-				nullSafety: context.options.nullSafety,
-				lambdaTrailingValues: context.options.lambdaTrailingValues,
-				compatHaxe: context.options.compatHaxe,
-				everyMember: context.livePatching,
-				defaults: selectedDefaults(build),
-				// The editor indexes the bodies checked alone, and lint reads them.
-				keepCheckedBodies: build.indexSemantics || context.readsBodies,
-				unitLintFacts: context.session != null,
-				repairedSyntax: repairedSyntax(build),
-				previousSpecialization: previousSpecialization(context.session),
-				invalidated: semanticAssembly.invalidated
-			}) catch (error:haxe.Exception) {
-				semantic.declarations.bindTolerated(null, null);
-				semantic.declarations.tolerateUnresolvedReadOnly = (semantic.tolerated != null);
-				semantic.declarations.bindReads(null);
-				throw error;
-			};
+			} : try Typer.type(semantic,
+				typingRequest(keptTyped, unkeptSources, lazySlots)) catch (error:haxe.Exception) {
+					semantic.declarations.bindTolerated(null, null);
+					semantic.declarations.tolerateUnresolvedReadOnly = (semantic.tolerated != null);
+					semantic.declarations.bindReads(null);
+					throw error;
+				};
 			semantic.declarations.bindTolerated(null, null);
 			semantic.declarations.tolerateUnresolvedReadOnly = (semantic.tolerated != null);
 			build.allocationAfterProgramTyping = AllocationMeter.sample();
@@ -440,41 +447,13 @@ class FrontendTypingPhase {
 				semantic.declarations.bindSourcePackages(new compiler.SourcePackages(context.options.sourcePackages));
 				semantic.declarations.tolerateUnresolvedReadOnly = false;
 				semantic.declarations.bindTolerated(semantic.tolerated, semantic.toleratedIn);
-				typedResult = try Typer.type(semantic, {
-					selected: selected,
-					externals: context.natives.signatures(),
-					entryPoint: semanticAssembly.entryPoint,
-					entrySpan: semanticAssembly.entrySpan,
-					requireMain: build.lowerToIr || context.requireEntry,
-					specializations: context.state.genericSpecializations,
-					syntaxResolutions: syntaxResolutions,
-					nativeAbiTarget: context.nativeLayoutTarget(),
-					keptTyped: keptTyped,
-					unkeptSources: unkeptSources,
-					nativeOrder: nativeOrder,
-					lazySlots: lazySlots,
-					facts: semanticAssembly.facts,
-					retained: retainedFromPrevious(context, names, selected, semanticAssembly.invalidated,
-						semanticAssembly.owners, build.lowerToIr),
-					kept: keptDeclarations(context, names, semanticAssembly.owners, typeUses,
-						summary -> nextRegistrationSummary = summary),
-					reverseTypingOrder: context.options.reverseTypingOrder,
-					nullSafety: context.options.nullSafety,
-					lambdaTrailingValues: context.options.lambdaTrailingValues,
-					compatHaxe: context.options.compatHaxe,
-					everyMember: context.livePatching,
-					defaults: selectedDefaults(build),
-					keepCheckedBodies: build.indexSemantics || context.readsBodies,
-					unitLintFacts: context.session != null,
-					repairedSyntax: repairedSyntax(build),
-					previousSpecialization: previousSpecialization(context.session),
-					invalidated: semanticAssembly.invalidated
-				}) catch (error:haxe.Exception) {
-					semantic.declarations.bindTolerated(null, null);
-					semantic.declarations.tolerateUnresolvedReadOnly = (semantic.tolerated != null);
-					semantic.declarations.bindReads(null);
-					throw error;
-				};
+				typedResult = try Typer.type(semantic,
+					typingRequest(keptTyped, unkeptSources, lazySlots)) catch (error:haxe.Exception) {
+						semantic.declarations.bindTolerated(null, null);
+						semantic.declarations.tolerateUnresolvedReadOnly = (semantic.tolerated != null);
+						semantic.declarations.bindReads(null);
+						throw error;
+					};
 				semantic.declarations.bindTolerated(null, null);
 				semantic.declarations.tolerateUnresolvedReadOnly = (semantic.tolerated != null);
 				typedNew = typedResult.program;

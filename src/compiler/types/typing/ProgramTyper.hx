@@ -346,7 +346,7 @@ class ProgramTyper implements DeclarationTypeTable.DeclarationTyping {
 			ProgramTyperReuse.bindCachedNativeLayouts(session, keptTyped.classes);
 			cachedClassDeclarations = ProgramTyperReuse.cachedDeclarations(semantic.program.classes, keptTyped.classes);
 			refreshing = ProgramTyperReuse.classesToRefresh(cachedClassDeclarations, keptTyped.classes, selected,
-				owners, requiredTypes());
+				owners, requiredTypes(), unkeptSources);
 		}
 		var program = semantic.program;
 		var lazyKept = keptTyped != null && semantic.isLazy;

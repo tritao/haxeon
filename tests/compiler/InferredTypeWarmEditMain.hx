@@ -32,6 +32,9 @@ class InferredTypeWarmEditMain {
 	static final baseSource = "class Base { public function new() {} public function value() return 1; }";
 	static final childSource =
 		"class Child extends Base { public function new() super(); override public function value():Int return 2; }";
+	// The file's classes are typed again with `RecordUser`, whose base an edit changes.
+	static final recordSource =
+		"class Record { public static final NONE = new Record(); public final list = [1]; function new() {} public function size() return list.length; } class RecordUser extends Base { public function new() super(); }";
 	static final pairSource = "@:value class Pair { public final a:Int; public function new(seed:Int) a = seed; }";
 	static final middleSource =
 		"class Middle { public static var y = Other.x; public static var a = Lib.annotated(); public static var z = Lib.count(); public static var list = [for (i in 0...2) i * 2]; public static function viaLib() return Lib.count() * 2; }";
@@ -52,6 +55,8 @@ class InferredTypeWarmEditMain {
 			var child:Base = new Child();
 			println(child.value());
 			println(paired);
+			println(Record.NONE.size() + new Record.RecordUser().value());
+			println(Shapes.sum({x: 3, y: 4}));
 			var via = Middle.viaLib();
 			var taken = Lib.take(3);
 			var prop = Lib.prop;
@@ -73,6 +78,8 @@ class InferredTypeWarmEditMain {
 			"Pair.hx" => pairSource,
 			"Base.hx" => baseSource,
 			"Child.hx" => childSource,
+			"Record.hx" => recordSource,
+			"Shapes.hx" => "typedef Point = {x:Int, y:Int};\nfunction sum(point:Point):Int return point.x + point.y;\n",
 			"Main.hx" => mainSource
 		];
 
@@ -96,6 +103,12 @@ class InferredTypeWarmEditMain {
 			StringTools.replace(libSource, "annotated():Int return 3;", "annotated():Float return 3.5;")));
 		edit(failures, "an unannotated function read as a value changes its result",
 			files -> files.set("Lib.hx", StringTools.replace(libSource, "scale() return 2;", "scale() return 2.5;")));
+		// `Base` changes, so `Record.hx` is typed again with it; it opens `Point` too (ADR 0040), whose readers are then typed in a second
+		// typing of the same build.
+		edit(failures, "a class typed again, twice in one build, beside the one that changed has unannotated fields",
+			files -> files.set("Base.hx",
+			"import Shapes.Point;\n" + StringTools.replace(baseSource, "public function value()",
+			"public function open():Int { var any:Dynamic = {x: 1, y: 2}; var point:Point = any; return point.x; } public function value()")));
 		edit(failures, "an instance field's initializer changes its type",
 			files -> files.set("Box.hx", StringTools.replace(boxSource, "v = 1;", "v = 1.5;")));
 		edit(failures, "a field initialized from an unannotated function whose body changes its result",
