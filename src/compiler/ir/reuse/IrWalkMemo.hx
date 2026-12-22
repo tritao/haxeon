@@ -721,6 +721,33 @@ class IrWalkMemo<S, R> extends QueryKindBase {
 		return key < summaries.length && functions[key] == fn ? summaries[key] : null;
 	}
 
+	/** The result of the last completed walk (before `end` replaces it), or null if none. */
+	public function previousResult():Null<R> {
+		ensureLoaded();
+		return result;
+	}
+
+	/** Whether key 0 (tables, given arguments, roles, or non-inert membership) changed since the last verified walk. */
+	public function wholeChanged():Bool {
+		ensureLoaded();
+		return changes.length == 0 || changes[0] > verified;
+	}
+
+	/** Whether the function with key `key` changed its summary or signature since the last verified walk. */
+	public function functionChanged(key:Int):Bool {
+		ensureLoaded();
+		var slot = 2 * key + 1;
+		return slot >= changes.length || changes[slot] > verified
+			|| (slot + 1 < changes.length && changes[slot + 1] > verified);
+	}
+
+	/** Whether the function with key `key` changed its signature since the last verified walk. */
+	public function signatureChanged(key:Int):Bool {
+		ensureLoaded();
+		var slot = 2 * key + 2;
+		return slot >= changes.length || changes[slot] > verified;
+	}
+
 	/** The summary of `fn`, one of the functions settled, recorded as a read of the walk under way. */
 	public function summary(fn:IrFunction):S {
 		ensureLoaded();

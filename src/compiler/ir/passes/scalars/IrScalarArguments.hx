@@ -45,6 +45,7 @@ private typedef ScalarArgumentChoice = {
 	final freshOnly:Array<String>;
 	final terminalOnly:Array<String>;
 	final methodNames:Array<String>;
+	final closureTargets:Array<String>;
 }
 
 /**
@@ -81,7 +82,8 @@ class IrScalarArguments extends compiler.ir.pipeline.IrFunctionPass {
 			choice.pinned,
 			choice.freshOnly,
 			choice.terminalOnly,
-			choice.methodNames
+			choice.methodNames,
+			choice.closureTargets
 		])
 			writeNames(names, output);
 	}
@@ -92,13 +94,15 @@ class IrScalarArguments extends compiler.ir.pipeline.IrFunctionPass {
 			pinned = readNames(input),
 			freshOnly = readNames(input),
 			terminalOnly = readNames(input),
-			methodNames = readNames(input);
+			methodNames = readNames(input),
+			closureTargets = readNames(input);
 		return {
 			candidates: candidates,
 			pinned: pinned,
 			freshOnly: freshOnly,
 			terminalOnly: terminalOnly,
-			methodNames: methodNames
+			methodNames: methodNames,
+			closureTargets: closureTargets
 		};
 	}
 
@@ -198,6 +202,7 @@ class IrScalarArguments extends compiler.ir.pipeline.IrFunctionPass {
 	final stageMemos:Null<compiler.ir.reuse.IrStageMemos>;
 	/** The fact of each object's layout (`LAYOUT`), by name. */
 	final layouts:String->Int;
+	var closureTargetsChosen:Array<String> = [];
 	var choiceKept = false;
 
 	/** The version each candidate's clone is made from: its input's (`IrFunction.version`) as the stage starts. */
@@ -317,40 +322,262 @@ class IrScalarArguments extends compiler.ir.pipeline.IrFunctionPass {
 			return;
 		}
 		var memo = CHOICE.of(known),
+			prev = memo.previousResult(),
+			prevFns = prev != null && !known.checks ? snapshotPrevCandidates(memo, prev) : null,
 			kept = memo.kept(known.database, program, functions, [argumentsOnly ? "arguments only" : ""], [],
 				choiceRead, stageRun);
 		if (kept != null) {
 			choiceKept = true;
-			candidateOrder = kept.candidates;
-			pinnedOrder = kept.pinned;
-			for (name in kept.candidates) {
-				var fn = candidateNamed(name);
-				candidates.set(fn.symbol.symbolId(), fn);
-				inputs.set(name, fn.version);
-			}
-			for (name in kept.pinned) {
-				var fn = candidateNamed(name);
-				pinnedCandidates.set(fn.symbol.symbolId(), fn);
-				inputs.set(name, fn.version);
-			}
-			for (name in kept.freshOnly)
-				freshOnly.set(name, true);
-			for (name in kept.terminalOnly)
-				terminalOnly.set(name, true);
-			for (name in kept.methodNames)
-				methodNames.set(name, true);
+			applyChoice(kept);
 			if (known.checks)
 				checkChoice(functions, summaries, kept);
 		} else {
+			var canIncremental = prev != null && !memo.wholeChanged() && !known.checks;
 			memo.begin(known.database);
-			choose(functions, summaries, memo);
-			memo.end(known.database, chosen());
-			for (fn in candidates)
-				inputs.set(fn.name, fn.version);
-			for (fn in pinnedCandidates)
-				inputs.set(fn.name, fn.version);
+			if (canIncremental && prev != null && prevFns != null
+				&& tryIncrementalChoice(functions, summaries, memo, prev, prevFns)) {
+				choiceKept = true;
+				memo.end(known.database, prev);
+			} else {
+				clearChoiceState();
+				choose(functions, summaries, memo);
+				var next = chosen();
+				memo.end(known.database, next);
+				for (fn in candidates)
+					inputs.set(fn.name, fn.version);
+				for (fn in pinnedCandidates)
+					inputs.set(fn.name, fn.version);
+			}
 		}
 		anyCandidate = !candidates.isEmpty() || !pinnedCandidates.isEmpty();
+	}
+
+	function clearChoiceState():Void {
+		candidates.clear();
+		pinnedCandidates.clear();
+		freshOnly.clear();
+		terminalOnly.clear();
+		methodNames.clear();
+		clones = [];
+		pinnedClones = [];
+		candidateOrder = [];
+		pinnedOrder = [];
+		closureTargetsChosen = [];
+		inputs.clear();
+	}
+
+	function applyChoice(kept:ScalarArgumentChoice):Void {
+		candidateOrder = kept.candidates;
+		pinnedOrder = kept.pinned;
+		closureTargetsChosen = kept.closureTargets;
+		for (name in kept.candidates) {
+			var fn = candidateNamed(name);
+			candidates.set(fn.symbol.symbolId(), fn);
+			inputs.set(name, fn.version);
+		}
+		for (name in kept.pinned) {
+			var fn = candidateNamed(name);
+			pinnedCandidates.set(fn.symbol.symbolId(), fn);
+			inputs.set(name, fn.version);
+		}
+		for (name in kept.freshOnly)
+			freshOnly.set(name, true);
+		for (name in kept.terminalOnly)
+			terminalOnly.set(name, true);
+		for (name in kept.methodNames)
+			methodNames.set(name, true);
+	}
+
+	static function snapshotPrevCandidates(memo:compiler.ir.reuse.IrWalkMemo<IrScalarChoiceRead, ScalarArgumentChoice>,
+			prev:ScalarArgumentChoice):Map<String, Null<IrFunction>> {
+		var result:Map<String, Null<IrFunction>> = [];
+		for (name in prev.candidates)
+			result.set(name, memo.functionOf(IrSymbol.of(name)));
+		for (name in prev.pinned)
+			result.set(name, memo.functionOf(IrSymbol.of(name)));
+		return result;
+	}
+
+	static function sameArgumentNames(left:IrFunction, right:IrFunction):Bool {
+		if (left.arguments.length != right.arguments.length)
+			return false;
+		for (index in 0...left.arguments.length)
+			if (left.arguments[index].name != right.arguments[index].name)
+				return false;
+		return true;
+	}
+
+	/**
+	 * Re-checks only functions that changed since the previous verified choice when tables, membership,
+	 * roles, and closure targets are unchanged. Returns true iff the previous choice remains the exact
+	 * fixed-point of `choose` and all changed candidates kept their parameter names, avoiding
+	 * re-specializing thousands of unchanged candidates on warm edits.
+	 */
+	function tryIncrementalChoice(functions:Array<IrFunction>, summaries:Array<Int>,
+			memo:compiler.ir.reuse.IrWalkMemo<IrScalarChoiceRead, ScalarArgumentChoice>,
+			prev:ScalarArgumentChoice, prevFns:Map<String, Null<IrFunction>>):Bool {
+		var closureTargets:Map<String, Bool> = [];
+		for (index in 0...functions.length) {
+			var names = memo.summary(functions[index]).closures;
+			for (name in names)
+				closureTargets.set(name, true);
+		}
+		var sortedClosures = [for (name in closureTargets.keys()) name];
+		sortedClosures.sort(Reflect.compare);
+		if (!sameNames(sortedClosures, prev.closureTargets))
+			return false;
+		var prevCand:Map<String, Bool> = [for (name in prev.candidates) name => true];
+		var prevPinned:Map<String, Bool> = [for (name in prev.pinned) name => true];
+		var prevFresh:Map<String, Bool> = [for (name in prev.freshOnly) name => true];
+		var prevTerminal:Map<String, Bool> = [for (name in prev.terminalOnly) name => true];
+		var changedCands:Array<IrFunction> = [];
+		var changedPinned:Array<IrFunction> = [];
+		for (position in 0...functions.length) {
+			var fn = functions[position];
+			var key = fn.symbol.functionKey();
+			if (!memo.functionChanged(key))
+				continue;
+			if (memo.signatureChanged(key))
+				return false;
+			var wasCand = prevCand.exists(fn.name);
+			var wasPinned = prevPinned.exists(fn.name);
+			if (!wasCand && !wasPinned) {
+				// A previously rejected candidate whose body changed might now be accepted.
+				if (summaries[position] & SIGNATURE != 0 && mayBeCandidate(fn))
+					return false;
+				continue;
+			}
+			// `CANDIDATE` fact text includes parameter names (e.g. "this" vs another name), which
+			// `IrWalkTables.sameSignature` does not compare. Bail out to full `choose` if any changed.
+			var oldFn = prevFns.get(fn.name);
+			if (oldFn == null || !sameArgumentNames(oldFn, fn))
+				return false;
+			var info = evaluateEligibility(fn);
+			if (info.eligible != wasCand || info.pinnedEligible != wasPinned
+				|| info.fresh != prevFresh.exists(fn.name)
+				|| info.terminal != prevTerminal.exists(fn.name))
+				return false;
+			if (wasCand)
+				changedCands.push(fn);
+			if (wasPinned)
+				changedPinned.push(fn);
+		}
+		applyChoice(prev);
+		if (changedCands.length == 0 && changedPinned.length == 0)
+			return true;
+		var candidateBodies:Map<String, IrBody> = [
+			for (candidate in candidates) candidate.name => candidate.encodedBody()
+		];
+		var allCandidates = candidateBodies.copy();
+		for (pinned in pinnedCandidates)
+			allCandidates.set(pinned.name, pinned.encodedBody());
+		for (fn in changedCands) {
+			var body = fn.encodedBody();
+			var retainedValue = false;
+			for (index in 0...body.argumentCount()) {
+				var arg = body.argument(index);
+				if (isValue(body.valueType(arg))) {
+					if (!fieldOnly(body, arg, allCandidates))
+						retainedValue = true;
+					if (freshOnly.exists(body.name)
+						&& body.valueName(arg) == "this"
+						&& !receiverSnapshotOnly(body, arg, candidateBodies, terminalOnly.exists(body.name)))
+						retainedValue = true;
+				}
+			}
+			var specialized = specialize(body, false);
+			if (keepsValue(body, specialized, 0))
+				retainedValue = true;
+			if (retainedValue && !closureTargets.exists(body.name)) {
+				clearChoiceState();
+				return false;
+			}
+			clones.set(body.name, specialized);
+		}
+		for (fn in changedPinned) {
+			var body = fn.encodedBody();
+			var retainedValue = false;
+			for (index in 1...body.argumentCount()) {
+				var arg = body.argument(index);
+				if (isValue(body.valueType(arg)) && !fieldOnly(body, arg, allCandidates))
+					retainedValue = true;
+			}
+			var specialized = specialize(body, true);
+			if (keepsValue(body, specialized, 1))
+				retainedValue = true;
+			if (retainedValue) {
+				clearChoiceState();
+				return false;
+			}
+			pinnedClones.set(body.name, specialized);
+		}
+		return true;
+	}
+
+	function evaluateEligibility(fn:IrFunction):{
+		eligible:Bool,
+		pinnedEligible:Bool,
+		fresh:Bool,
+		terminal:Bool
+	} {
+		var body = fn.encodedBody();
+		var resultType = IrTypeIds.type(body.result),
+			hasValue = isValue(resultType),
+			eligible = true,
+			pinnedEligible = !argumentsOnly,
+			pinnedHasValue = hasValue,
+			argumentCount = 0,
+			pinnedArgumentCount = 1,
+			fresh = false,
+			terminal = false;
+		if (argumentsOnly && hasValue)
+			eligible = false;
+		if (hasValue) {
+			if (!hasScalarLayout(resultType))
+				eligible = false;
+			argumentCount++;
+			pinnedArgumentCount++;
+		}
+		for (index in 0...body.argumentCount()) {
+			var arg = body.argument(index), type = body.valueType(arg);
+			if (!isValue(type)) {
+				argumentCount++;
+				if (index != 0)
+					pinnedArgumentCount++;
+				continue;
+			}
+			hasValue = true;
+			if (index != 0)
+				pinnedHasValue = true;
+			if (body.valueName(arg) == "this" && !receiverReadOnly(body)) {
+				if (receiverSnapshotOnly(body, arg, null))
+					fresh = true;
+				else if (receiverSnapshotOnly(body, arg, null, true)) {
+					fresh = true;
+					terminal = true;
+				} else
+					eligible = false;
+			}
+			if (!hasScalarLayout(type)) {
+				eligible = false;
+				if (index != 0)
+					pinnedEligible = false;
+			}
+			argumentCount += slots(type).length;
+			if (index != 0)
+				pinnedArgumentCount += slots(type).length;
+		}
+		if (argumentCount > MaxArguments)
+			eligible = false;
+		if (pinnedArgumentCount > MaxArguments || isValue(resultType) && !hasScalarLayout(resultType))
+			pinnedEligible = false;
+		return {
+			eligible: hasValue && eligible,
+			pinnedEligible: pinnedEligible && pinnedHasValue && body.argumentCount() > 0
+				&& body.valueName(body.argument(0)) == "this" && isValue(body.valueType(body.argument(0))),
+			fresh: fresh,
+			terminal: terminal
+		};
 	}
 
 	/** The function `name` of the program, a candidate. */
@@ -381,7 +608,8 @@ class IrScalarArguments extends compiler.ir.pipeline.IrFunctionPass {
 			pinned: pinnedOrder,
 			freshOnly: sorted(freshOnly.keys()),
 			terminalOnly: sorted(terminalOnly.keys()),
-			methodNames: sorted(methodNames.keys())
+			methodNames: sorted(methodNames.keys()),
+			closureTargets: closureTargetsChosen
 		};
 	}
 
@@ -430,69 +658,25 @@ class IrScalarArguments extends compiler.ir.pipeline.IrFunctionPass {
 			for (name in names)
 				closureTargets.set(name, true);
 		}
+		var sortedClosures = [for (name in closureTargets.keys()) name];
+		sortedClosures.sort(Reflect.compare);
+		closureTargetsChosen = sortedClosures;
 		// Methods that call out may snapshot only a fresh receiver: a field place can be changed by an alias
 		// while the method runs, and must keep its original receiver ABI.
 		for (position in 0...functions.length) {
 			var fn = functions[position];
 			if (summaries[position] & SIGNATURE == 0 || !mayBeCandidate(fn))
 				continue;
-			var body = fn.encodedBody();
-			var resultType = IrTypeIds.type(body.result),
-				hasValue = isValue(resultType),
-				eligible = true,
-				pinnedEligible = !argumentsOnly,
-				pinnedHasValue = hasValue,
-				argumentCount = 0,
-				pinnedArgumentCount = 1;
-			if (argumentsOnly && hasValue)
-				eligible = false;
-			if (hasValue) {
-				if (!hasScalarLayout(resultType))
-					eligible = false;
-				// The results come back through one area, an argument however many leaves it holds.
-				argumentCount++;
-				pinnedArgumentCount++;
-			}
-			for (index in 0...body.argumentCount()) {
-				var arg = body.argument(index), type = body.valueType(arg);
-				if (!isValue(type)) {
-					argumentCount++;
-					if (index != 0)
-						pinnedArgumentCount++;
-					continue;
-				}
-				hasValue = true;
-				if (index != 0)
-					pinnedHasValue = true;
-				if (body.valueName(arg) == "this" && !receiverReadOnly(body)) {
-					if (receiverSnapshotOnly(body, arg, null))
-						freshOnly.set(body.name, true);
-					else if (receiverSnapshotOnly(body, arg, null, true)) {
-						freshOnly.set(body.name, true);
-						terminalOnly.set(body.name, true);
-					} else
-						eligible = false;
-				}
-				if (!hasScalarLayout(type)) {
-					eligible = false;
-					if (index != 0)
-						pinnedEligible = false;
-				}
-				argumentCount += slots(type).length;
-				if (index != 0)
-					pinnedArgumentCount += slots(type).length;
-			}
-			// The HashLink JIT accepts at most 256 arguments per emitted call. Dynamic calls retain the original ABI.
-			if (argumentCount > MaxArguments)
-				eligible = false;
-			if (hasValue && eligible) {
+			var info = evaluateEligibility(fn);
+			if (info.fresh)
+				freshOnly.set(fn.name, true);
+			if (info.terminal)
+				terminalOnly.set(fn.name, true);
+			if (info.eligible) {
 				candidates.set(fn.symbol.symbolId(), fn);
 				candidateOrder.push(fn.name);
 			}
-			if (pinnedArgumentCount > MaxArguments || isValue(resultType) && !hasScalarLayout(resultType))
-				pinnedEligible = false;
-			if (pinnedEligible && pinnedHasValue && body.argumentCount() > 0
-				&& body.valueName(body.argument(0)) == "this" && isValue(body.valueType(body.argument(0)))) {
+			if (info.pinnedEligible) {
 				pinnedCandidates.set(fn.symbol.symbolId(), fn);
 				pinnedOrder.push(fn.name);
 			}
@@ -505,20 +689,60 @@ class IrScalarArguments extends compiler.ir.pipeline.IrFunctionPass {
 			}
 		// Do not redirect a call if reconstructing its value arguments would allocate in the clone. In particular,
 		// handler edges can keep an otherwise field-only value alive across blocks.
+		// Track which surviving candidates reference each callee so rounds 2+ only re-specialize callers of
+		// candidates rejected in the previous round instead of re-running specialize() over the whole program.
+		var callersOf:Map<String, Array<IrFunction>> = [];
+		var pinnedCallersOf:Map<String, Array<IrFunction>> = [];
+		inline function addEdge(map:Map<String, Array<IrFunction>>, target:String, caller:IrFunction):Void {
+			var list = map.get(target);
+			if (list == null) {
+				list = [];
+				map.set(target, list);
+			}
+			list.push(caller);
+		}
+		function recordEdges(fn:IrFunction, isPinned:Bool):Void {
+			var body = fn.encodedBody();
+			var seen:Map<String, Bool> = [];
+			var targetMap = isPinned ? pinnedCallersOf : callersOf;
+			for (block in 0...body.blockCount()) {
+				var row = body.firstRow(block);
+				while (row >= 0) {
+					var target:Null<String> = switch body.opcode(row) {
+						case IrOpcode.Call: body.symbol(row).name;
+						case IrOpcode.MethodCall:
+							resolveMethod(body.valueType(body.operand(row, 0)), body.symbol(row).name);
+						default: null;
+					};
+					if (target != null && !seen.exists(target) && target != fn.name) {
+						seen.set(target, true);
+						addEdge(targetMap, target, fn);
+					}
+					row = body.nextRow(row);
+				}
+			}
+		}
+		clones = [];
+		pinnedClones = [];
+		var checkCands:Null<Array<IrFunction>> = null;
+		var checkPinned:Null<Array<IrFunction>> = null;
+		var firstRound = true;
 		var changed = true;
 		while (changed) {
 			changed = false;
-			clones = [];
-			pinnedClones = [];
 			var candidateBodies = [for (candidate in candidates) candidate.name => candidate.encodedBody()],
 				allCandidates = candidateBodies.copy();
 			for (pinned in pinnedCandidates)
 				allCandidates.set(pinned.name, pinned.encodedBody());
-			for (fn in functions) {
+			var rejected:Array<String> = [];
+			var candList = firstRound ? functions : (checkCands ?? []);
+			for (fn in candList) {
 				var fnId = fn.symbol.symbolId(),
 					candidate = candidates.get(fnId),
 					body = candidate == null ? null : candidate.encodedBody();
 				if (body != null) {
+					if (firstRound)
+						recordEdges(fn, false);
 					var retainedValue = false;
 					for (index in 0...body.argumentCount()) {
 						var arg = body.argument(index);
@@ -536,16 +760,21 @@ class IrScalarArguments extends compiler.ir.pipeline.IrFunctionPass {
 						retainedValue = true;
 					if (retainedValue && !closureTargets.exists(body.name)) {
 						candidates.remove(fnId);
+						clones.remove(body.name);
+						rejected.push(body.name);
 						changed = true;
 					} else
 						clones.set(body.name, specialized);
 				}
 			}
-			for (fn in functions) {
+			var pinList = firstRound ? functions : (checkPinned ?? []);
+			for (fn in pinList) {
 				var fnId = fn.symbol.symbolId(),
 					candidate = pinnedCandidates.get(fnId),
 					body = candidate == null ? null : candidate.encodedBody();
 				if (body != null) {
+					if (firstRound)
+						recordEdges(fn, true);
 					var retainedValue = false;
 					for (index in 1...body.argumentCount()) {
 						var arg = body.argument(index);
@@ -557,9 +786,34 @@ class IrScalarArguments extends compiler.ir.pipeline.IrFunctionPass {
 						retainedValue = true;
 					if (retainedValue) {
 						pinnedCandidates.remove(fnId);
+						pinnedClones.remove(body.name);
+						rejected.push(body.name);
 						changed = true;
 					} else
 						pinnedClones.set(body.name, specialized);
+				}
+			}
+			firstRound = false;
+			if (changed) {
+				var seenC:Map<String, Bool> = [];
+				var seenP:Map<String, Bool> = [];
+				checkCands = [];
+				checkPinned = [];
+				for (name in rejected) {
+					var callers = callersOf.get(name);
+					if (callers != null)
+						for (caller in callers)
+							if (!seenC.exists(caller.name) && hasCandidate(caller.name)) {
+								seenC.set(caller.name, true);
+								checkCands.push(caller);
+							}
+					var pCallers = pinnedCallersOf.get(name);
+					if (pCallers != null)
+						for (caller in pCallers)
+							if (!seenP.exists(caller.name) && hasPinned(caller.name)) {
+								seenP.set(caller.name, true);
+								checkPinned.push(caller);
+							}
 				}
 			}
 		}

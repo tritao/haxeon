@@ -24,12 +24,23 @@ typedef IrInlineValueSlot = {
 	final declared:IrType;
 }
 
+/** Cached slot-name trie node (per-thread, immutable strings once populated). */
+private class SlotNameNode {
+	public var value:Null<String> = null;
+	public var present:Null<String> = null;
+	public var children:Null<Map<String, SlotNameNode>> = null;
+
+	public function new() {}
+}
+
 /**
  * Backend-independent shape of an inline value. References, arrays and ordinary objects stay single slots; nested value
  * objects expand recursively. Optional values contribute a presence slot followed by their payload slots. Keeping the
  * source path separate from the generated physical name lets field-place lowering preserve aliases and diagnostics.
  */
 class IrInlineValueLayout {
+	static final slotCache = new sys.thread.Tls<Null<Map<String, SlotNameNode>>>();
+
 	final objects:IrObjectTable;
 
 	public function new(objects:IrObjectTable)
@@ -166,12 +177,58 @@ class IrInlineValueLayout {
 		return object != null && object.isValue;
 	}
 
-	/** A collision-free internal identifier, independent of source field spelling. */
+	/** A collision-free internal identifier, independent of source field spelling. Cached per thread. */
 	public static function slotName(prefix:String, path:Array<String>, presence:Bool):String {
-		var result = '$' + 'inline:' + prefix.length + ':' + prefix;
-		for (part in path)
-			result += ':' + part.length + ':' + part;
-		return result + (presence ? ':present' : ':value');
+		var roots = slotCache.value;
+		if (roots == null) {
+			roots = new Map<String, SlotNameNode>();
+			slotCache.value = roots;
+		}
+		var current:SlotNameNode;
+		var foundRoot = roots.get(prefix);
+		if (foundRoot == null) {
+			current = new SlotNameNode();
+			roots.set(prefix, current);
+		} else {
+			current = foundRoot;
+		}
+		for (part in path) {
+			var children = current.children;
+			if (children == null) {
+				children = new Map<String, SlotNameNode>();
+				current.children = children;
+			}
+			var foundChild = children.get(part);
+			if (foundChild == null) {
+				var created = new SlotNameNode();
+				children.set(part, created);
+				current = created;
+			} else {
+				current = foundChild;
+			}
+		}
+		var cached = presence ? current.present : current.value;
+		if (cached != null)
+			return cached;
+		var buf = new StringBuf();
+		buf.addChar('$'.code);
+		buf.add('inline:');
+		buf.add(prefix.length);
+		buf.add(':');
+		buf.add(prefix);
+		for (part in path) {
+			buf.add(':');
+			buf.add(part.length);
+			buf.add(':');
+			buf.add(part);
+		}
+		buf.add(presence ? ':present' : ':value');
+		var built = buf.toString();
+		if (presence)
+			current.present = built;
+		else
+			current.value = built;
+		return built;
 	}
 
 	/** The flag's (`presence`) or the payload's slot of a field `name` stored as an optional scalar: its own slots, no path. */

@@ -99,6 +99,13 @@ class ScalarArgumentsWarmEditMain {
 				"UseSum.run",
 				"UseTwice.run"
 			]);
+		// A candidate body edit that preserves eligibility must reuse CHOICE incrementally and rewrite no caller.
+		edit(failures, "an edit of one candidate's body that keeps it one", files -> files.set("Twice.hx",
+			StringTools.replace(twiceSource, "p.x * 2", "p.x * 3")), ["Twice.of"], [], [
+				"UseSum.run",
+				"UseTwice.run",
+				"Plain.next"
+			]);
 		// What a call of a candidate reads of it includes its parameters' names: the first one's says whether it takes a receiver.
 		edit(failures, "an edit of one candidate's signature", files -> files.set("Twice.hx",
 			"class Twice { public static function of(q:Pos):Int return q.x * 2; }"), ["Twice.of"], ["UseTwice.run"], [

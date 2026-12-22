@@ -197,7 +197,7 @@ class IrFunctionStages {
 	 * the program (an element type) names the `part`: its runs share the stage's kind, each with keys of its own.
 	 */
 	public static inline final PARALLEL_MIN_FUNCTIONS = 64;
-	static inline final PARALLEL_MEMOIZED_MIN_FUNCTIONS = 512;
+	static inline final PARALLEL_MEMOIZED_MIN_FUNCTIONS = 64;
 
 	public static function irThreads():Int
 		return compiler.core.Parallel.configuredThreads("HAXEON_IR_THREADS");
