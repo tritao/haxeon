@@ -308,19 +308,6 @@ class IrObjectTools {
 	public static function sameBesideFields(left:IrObject, right:IrObject):Bool
 		return sameShapeBesideFields(left, right) && sameOptionalFields(left.optionalFields, right.optionalFields);
 
-	/** An object as a fact's print: its canonical encoding, the same for two objects exactly when they are the same. */
-	public static function print(object:Null<IrObject>):String
-		return object == null ? "-" : compiler.ir.codec.CanonicalIrCodec.encodeObject(object).toHex();
-
-	/** What `sameBesideFields` compares, as a fact's print: the object's without its fields. */
-	public static function printBesideFields(object:Null<IrObject>):String
-		return object == null ? "-" : print(withFields(object, []));
-
-	/** A field as a fact's print: that of an object that has nothing but the field. */
-	public static function printField(field:Null<IrObjectField>):String
-		return field == null
-			? "-" : print({name: "", isValue: false, base: null, interfaces: [], fields: [field], methods: []});
-
 	/** The field `name` that `object` declares itself, or null. */
 	public static function declaredField(object:Null<IrObject>, name:String):Null<IrObjectField> {
 		if (object != null)

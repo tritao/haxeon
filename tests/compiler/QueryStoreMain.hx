@@ -348,7 +348,40 @@ class QueryStoreMain {
 		expect(table.names.length == names.length, "duplicate names do not extend the table");
 	}
 
+	/** `DigestNumbers` finds each number by what it stands for, after its table grew, after some were dropped and from a store. */
+	static function checkDigestNumbers():Void {
+		var count = 1000, digest = new WideDigest(), numbers = new compiler.query.DigestNumbers();
+		function of(index:Int):WideDigest {
+			digest.reset();
+			digest.string("text " + index);
+			digest.finish();
+			return digest;
+		}
+		function holds(table:compiler.query.DigestNumbers, what:String, expected:Int->Int):Void
+			for (index in 0...count)
+				expect(table.get(of(index)) == expected(index), '$what: number of text $index');
+		holds(numbers, "an empty table", _ -> 0);
+		for (index in 0...count)
+			numbers.set(of(index), index + 1);
+		holds(numbers, "a grown table", index -> index + 1);
+		numbers.set(of(7), count + 1);
+		numbers.retain(number -> number % 2 == 1);
+		holds(numbers, "a table with half dropped", index -> index == 7 ? count + 1 : index % 2 == 0 ? index + 1 : 0);
+		var writer = @:privateAccess new QueryStoreWriter();
+		numbers.write(writer, count >> 1);
+		var reader = @:privateAccess QueryStoreReader.open(writer.finish([1, 1]).bytes()),
+			loaded = new compiler.query.DigestNumbers();
+		if (reader == null)
+			throw "a segment of numbers opens";
+		loaded.set(of(7), 3);
+		loaded.set(of(1), 2);
+		loaded.read(reader);
+		holds(loaded, "a table read from a store", index -> index == 7 ? count + 1 : index == 1 ? 2
+			: index % 2 == 0 && index + 1 > count >> 1 ? index + 1 : 0);
+	}
+
 	static function main():Void {
+		checkDigestNumbers();
 		checkStringIds();
 		checkOwnedBytes();
 		var names = ["", "café", "🐝", "ascii", "café", "終"];

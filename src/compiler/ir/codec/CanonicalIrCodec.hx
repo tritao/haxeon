@@ -306,7 +306,14 @@ class CanonicalIrCodec {
 		return result;
 	}
 
-	public static function writeObjectEntry(output:BytesOutput, object:IrObject):Void {
+	public static function writeObjectEntry(output:BytesOutput, object:IrObject):Void
+		writeObject(output, object, object.fields);
+
+	/** What `IrObjectTools.sameBesideFields` compares: the object as one that has no fields. */
+	public static function writeObjectBesideFields(output:BytesOutput, object:IrObject):Void
+		writeObject(output, object, []);
+
+	static function writeObject(output:BytesOutput, object:IrObject, fields:Array<IrObjectField>):Void {
 		IrTypeCodec.writeString(output, object.name);
 		output.writeByte(object.isValue ? 1 : 0);
 		writeNullableString(output, object.base);
@@ -318,21 +325,9 @@ class CanonicalIrCodec {
 			output.writeInt32(objectLayout.size);
 			output.writeInt32(objectLayout.alignment);
 		}
-		writeCount(output, object.fields.length);
-		for (field in object.fields) {
-			IrTypeCodec.writeString(output, field.name);
-			IrTypeCodec.writeType(output, field.type, 0);
-			var fieldLayout = field.nativeLayout;
-			output.writeByte(fieldLayout == null ? 0 : 1);
-			if (fieldLayout != null) {
-				output.writeInt32(fieldLayout.offset);
-				output.writeInt32(fieldLayout.size);
-				output.writeInt32(fieldLayout.alignment);
-				output.writeByte(fieldLayout.signed ? 1 : 0);
-				output.writeByte(fieldLayout.inlineRecord ? 1 : 0);
-			}
-			output.writeByte(field.nonNull == true ? 1 : 0);
-		}
+		writeCount(output, fields.length);
+		for (field in fields)
+			writeObjectField(output, field);
 		writeCount(output, object.methods.length);
 		for (method in object.methods) {
 			IrTypeCodec.writeString(output, method.name);
@@ -346,6 +341,21 @@ class CanonicalIrCodec {
 		if (nullableResult != null)
 			IrTypeCodec.writeType(output, nullableResult, 0);
 		writeStrings(output, object.optionalFields ?? []);
+	}
+
+	public static function writeObjectField(output:BytesOutput, field:IrObjectField):Void {
+		IrTypeCodec.writeString(output, field.name);
+		IrTypeCodec.writeType(output, field.type, 0);
+		var fieldLayout = field.nativeLayout;
+		output.writeByte(fieldLayout == null ? 0 : 1);
+		if (fieldLayout != null) {
+			output.writeInt32(fieldLayout.offset);
+			output.writeInt32(fieldLayout.size);
+			output.writeInt32(fieldLayout.alignment);
+			output.writeByte(fieldLayout.signed ? 1 : 0);
+			output.writeByte(fieldLayout.inlineRecord ? 1 : 0);
+		}
+		output.writeByte(field.nonNull == true ? 1 : 0);
 	}
 
 	static function writeObjects(output:BytesOutput, objects:Array<IrObject>):Void {

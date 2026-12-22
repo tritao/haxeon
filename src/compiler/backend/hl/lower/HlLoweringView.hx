@@ -6,6 +6,7 @@ import compiler.core.Symbol.SymbolTable;
 import compiler.ir.Ir.IrObject;
 import compiler.ir.Ir.IrObjectField;
 import compiler.ir.Ir.IrObjectTools;
+import compiler.ir.codec.CanonicalIrCodec;
 
 /** The tables and settings that determine all HashLink lowering facts for a run. */
 typedef HlLoweringInputs = {
@@ -49,18 +50,34 @@ class HlLoweringAnswers implements compiler.ir.reuse.IrStageFacts.IrFactPrints {
 			texts[id] = null;
 	}
 
-	public function printOf(id:Int, kind:Int):Null<String> {
+	public function printOf(id:Int, kind:Int, output:compiler.ir.codec.DigestOutput):Bool {
 		if (id >= answered.length || !answered[id])
-			return null;
-		return switch kind {
-			case HlLoweringView.OBJECT: IrObjectTools.print(objects[id]);
-			case HlLoweringView.SHAPE: IrObjectTools.printBesideFields(objects[id]);
-			case HlLoweringView.FIELD: IrObjectTools.printField(fields[id]);
+			return false;
+		switch kind {
+			case HlLoweringView.OBJECT | HlLoweringView.SHAPE:
+				var object = objects[id];
+				output.writeByte(object == null ? 0 : 1);
+				if (object != null && kind == HlLoweringView.OBJECT)
+					CanonicalIrCodec.writeObjectEntry(output, object);
+				else if (object != null)
+					CanonicalIrCodec.writeObjectBesideFields(output, object);
+			case HlLoweringView.FIELD:
+				var field = fields[id];
+				output.writeByte(field == null ? 0 : 1);
+				if (field != null)
+					CanonicalIrCodec.writeObjectField(output, field);
 			case HlLoweringView.NON_NULL:
-				var names = id < fieldNames.length ? fieldNames[id] : null;
-				names == null ? "" : names.join(",");
-			case _: texts[id];
-		};
+				var names = (id < fieldNames.length ? fieldNames[id] : null) ?? [];
+				output.writeInt32(names.length);
+				for (name in names)
+					output.text(name);
+			case _:
+				var text = texts[id];
+				if (text == null)
+					return false;
+				output.text(text);
+		}
+		return true;
 	}
 }
 
@@ -389,7 +406,7 @@ class HlLoweringView extends compiler.ir.pipeline.IrFunctionPass.IrFactSource {
 			var before = objectAnswers[id], after = keyId.isNone() ? null : objects.get(keyId);
 			objectAnswers[id] = after;
 			if (loaded)
-				return kept.facts.internedAs(IrObjectTools.print(after)) == last ? last : last + 1;
+				return kept.facts.settlePrinted(answers, id, kind, last);
 			if (!known || before == null || after == null)
 				return known && before == after ? last : last + 1;
 			var same = compiler.ir.IrDeclarationEquality.sameObject(before, after);
@@ -403,7 +420,7 @@ class HlLoweringView extends compiler.ir.pipeline.IrFunctionPass.IrFactSource {
 			var before = objectAnswers[id], after = keyId.isNone() ? null : objects.get(keyId);
 			objectAnswers[id] = after;
 			if (loaded)
-				return kept.facts.internedAs(IrObjectTools.printBesideFields(after)) == last ? last : last + 1;
+				return kept.facts.settlePrinted(answers, id, kind, last);
 			if (!known || before == null || after == null)
 				return known && before == after ? last : last + 1;
 			var same = before == after || IrObjectTools.sameBesideFields(before, after);
@@ -423,7 +440,7 @@ class HlLoweringView extends compiler.ir.pipeline.IrFunctionPass.IrFactSource {
 				after = owner.isNone() ? null : IrObjectTools.declaredField(objects.get(owner), key.substr(split + 1));
 			fieldAnswers[id] = after;
 			if (loaded)
-				return kept.facts.internedAs(IrObjectTools.printField(after)) == last ? last : last + 1;
+				return kept.facts.settlePrinted(answers, id, kind, last);
 			if (!known || before == null || after == null)
 				return known && before == after ? last : last + 1;
 			var same = before == after || compiler.ir.IrDeclarationEquality.sameField(before, after);
@@ -446,7 +463,7 @@ class HlLoweringView extends compiler.ir.pipeline.IrFunctionPass.IrFactSource {
 				fieldNameAnswers[id] = names;
 			}
 			if (loaded)
-				return kept.facts.internedAs((fieldNameAnswers[id] ?? []).join(",")) == last ? last : last + 1;
+				return kept.facts.settlePrinted(answers, id, kind, last);
 			return known && same ? last : last + 1;
 		}
 		var text = kind == TYPED ? {
@@ -460,7 +477,7 @@ class HlLoweringView extends compiler.ir.pipeline.IrFunctionPass.IrFactSource {
 			before = textAnswers[id];
 		textAnswers[id] = after;
 		if (loaded)
-			return kept.facts.internedAs(after) == last ? last : last + 1;
+			return kept.facts.settlePrinted(answers, id, kind, last);
 		return known && before == after ? last : last + 1;
 	}
 }

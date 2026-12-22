@@ -128,10 +128,16 @@ class IrStageFacts extends QueryKindBase {
 	var readCountExact = true;
 	var maxVerifiedLoaded = 0;
 
-	/** The texts `intern` numbered: a fact whose value is a whole-program choice the stage spells out takes the text's number. */
-	final interned:Map<String, Int> = [];
+	/**
+	 * The numbers `intern` gave texts, and a store the prints of answers (`IrFactPrints`): a fact whose value is a whole-program
+	 * choice the stage spells out takes the text's number.
+	 */
+	final interned = new compiler.query.DigestNumbers();
 
-	var pendingInterned:Null<Array<{reader:compiler.query.QueryStore.QueryStoreReader, at:Int, count:Int}>> = null;
+	/** Where a text or an answer to be numbered is written. */
+	final printed = new compiler.ir.codec.DigestOutput();
+
+	var pendingInterned:Null<Array<{reader:compiler.query.QueryStore.QueryStoreReader, at:Int}>> = null;
 
 	var lastInterned = 0;
 
@@ -628,31 +634,39 @@ class IrStageFacts extends QueryKindBase {
 		for (batch in pending) {
 			var reader = batch.reader, saved = reader.tell();
 			reader.seek(batch.at);
-			for (_ in 0...batch.count) {
-				var text = reader.text(), number = reader.int();
-				interned.set(text, number);
-			}
+			interned.read(reader);
 			reader.seek(saved);
 		}
 	}
 
 	/** A number for `text`, the same every time it is asked for in the session and different for another text. */
 	public function intern(text:String):Int {
+		printed.reset();
+		printed.text(text);
+		return internPrinted();
+	}
+
+	/** The number of what `printed` was written, given now when it has none. */
+	function internPrinted():Int {
 		ensureLoaded();
 		ensureInternedLoaded();
-		var known = interned.get(text);
-		if (known != null)
+		var digest = printed.finish(), known = interned.get(digest);
+		if (known != 0)
 			return known;
 		var made = ++lastInterned;
-		interned.set(text, made);
+		interned.set(digest, made);
 		return made;
 	}
 
-	/** The number `intern` gave `text`, or 0 when it gave none: for comparing a print with a fact's value without keeping it. */
-	public function internedAs(text:String):Int {
+	/**
+	 * The value of fact `id`, of `kind`, which a store gave as the print of its answer, `last`: the same when the answer `prints` now
+	 * holds for it prints the same, else another.
+	 */
+	public function settlePrinted(prints:IrFactPrints, id:Int, kind:Int, last:Int):Int {
 		ensureLoaded();
 		ensureInternedLoaded();
-		return interned.get(text) ?? 0;
+		printed.reset();
+		return prints.printOf(id, kind, printed) && interned.get(printed.finish()) == last ? last : last + 1;
 	}
 
 	/** The numbers `intern` gave that a segment holds: those above it are written by the next. */
@@ -707,14 +721,8 @@ class IrStageFacts extends QueryKindBase {
 				output.int(storedValue(id));
 		}
 		ensureInternedLoaded();
-		var from = since == 0 ? 0 : internedSaved,
-			texts = [for (text => number in interned) if (number > from) text];
 		output.int(lastInterned);
-		output.int(texts.length);
-		for (text in texts) {
-			output.text(text);
-			output.int(interned.get(text) ?? 0);
-		}
+		interned.write(output, since == 0 ? 0 : internedSaved);
 		internedSaved = lastInterned;
 	}
 
@@ -724,8 +732,8 @@ class IrStageFacts extends QueryKindBase {
 	 */
 	function storedValue(id:Int):Int {
 		var prints = printers.get(spaceSymbols[spaceOf[id]]);
-		var text = prints == null ? null : prints.printOf(id, kinds[id]);
-		return text == null ? values[id] : intern(text);
+		printed.reset();
+		return prints != null && prints.printOf(id, kinds[id], printed) ? internPrinted() : values[id];
 	}
 
 	/** By the fact the segment being loaded held, its id in this process; -1 for one not loaded. */
@@ -838,18 +846,10 @@ class IrStageFacts extends QueryKindBase {
 			versionValued[id] = isVersion;
 			computedIn[id] = 0;
 		}
-		var last = input.int(), internCount = input.int();
-		if (internCount > 0) {
-			var at = input.tell();
-			for (_ in 0...internCount) {
-				input.int();
-				input.int();
-			}
-			var pending = pendingInterned;
-			if (pending == null)
-				pendingInterned = pending = [];
-			pending.push({reader: input, at: at, count: internCount});
-		}
+		var last = input.int(), pending = pendingInterned;
+		if (pending == null)
+			pendingInterned = pending = [];
+		pending.push({reader: input, at: input.tell()});
 		if (last > lastInterned)
 			lastInterned = last;
 		internedSaved = lastInterned;
@@ -931,9 +931,7 @@ class IrStageFacts extends QueryKindBase {
 					spaceFacts[spaceOf[id]].push(id);
 			compactReaders();
 			ensureInternedLoaded();
-			var stale = [for (text => number in interned) if (!kept.exists(number)) text];
-			for (text in stale)
-				interned.remove(text);
+			interned.retain(number -> kept.exists(number));
 		}
 		return dropped;
 	}
@@ -1022,12 +1020,12 @@ class IrFactVisits<V> implements IrFactReaders {
 }
 
 /**
- * What prints a stage's facts as a store writes them (`IrStageFacts.printWith`): the answer each was last worked out from, as text
- * that is the same for two answers exactly when the stage finds them the same, or stricter.
+ * What prints a stage's facts as a store writes them (`IrStageFacts.printWith`): the answer each was last worked out from, written
+ * the same for two answers exactly when the stage finds them the same, or stricter.
  */
 interface IrFactPrints {
-	/** The print of the answer fact `id`, of `kind`, was last worked out from; null when it has none in this process. */
-	function printOf(id:Int, kind:Int):Null<String>;
+	/** Prints the answer fact `id`, of `kind`, was last worked out from to `output`; false when it has none in this process. */
+	function printOf(id:Int, kind:Int, output:compiler.ir.codec.DigestOutput):Bool;
 
 	/** Release the answer before the fact's id can be reused by a different kind. */
 	function dropAnswer(id:Int, kind:Int):Void;
